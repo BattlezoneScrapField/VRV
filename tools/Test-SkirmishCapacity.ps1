@@ -25,6 +25,9 @@ function Get-Digest([string]$Path) {
 	} finally { $sha.Dispose() }
 }
 
+# Race variables of computers #11..#14 (integer slots; radio buttons need them).
+$extraRaceInts = @(4, 6, 27, 31)
+
 function Write-Fixture([string]$Name, [string[]]$Paths, [bool]$Ffa, [bool]$Binary = $false) {
 	$teamplay = if ($Ffa) { 0 } else { 1 }
 	[IO.File]::WriteAllText((Join-Path $source "$Name.inf"), @"
@@ -68,17 +71,19 @@ foreach ($case in $cases) {
 	$stem = Join-Path (Join-Path $maps $case.Name) "$($case.Name)_vrv"
 	$inf = [IO.File]::ReadAllText("$stem.inf")
 	$settings = @{}
-	foreach ($m in [regex]::Matches($inf, '(?m)^(options_instant_(int|float|bool)(\d+))\s*=\s*(-?\d+)')) {
+	foreach ($m in [regex]::Matches($inf, '(?m)^(options_instant_(int|float|bool)(\d+))\s*=\s*(-?\d+(?:\.\d+)?)\s')) {
 		Assert (-not $settings.ContainsKey($m.Groups[1].Value)) "$($case.Name): duplicate option key."
 		Assert ([int]$m.Groups[3].Value -le 31) "$($case.Name): option index exceeds the engine namespace."
-		$settings[$m.Groups[1].Value] = [int]$m.Groups[4].Value
+		$isFloatValue = $m.Groups[4].Value.Contains('.')
+		Assert ($isFloatValue -eq ($m.Groups[2].Value -eq 'float')) "$($case.Name): $($m.Groups[1].Value) value type does not match the variable."
+		$settings[$m.Groups[1].Value] = [double]$m.Groups[4].Value
 	}
-	Assert ($settings.options_instant_int31 -eq $case.Count) "$($case.Name): wrong capacity."
+	Assert ($settings.options_instant_float0 -eq $case.Count) "$($case.Name): wrong capacity."
 	Assert ($settings.options_instant_bool2 -eq [int]$case.Ffa) "$($case.Name): wrong base-layout flag."
 	$page = if ($case.Count -eq 1) { 'VRV' } else { "VRVffa$($case.Count)" }
 	Assert ($inf.Contains("ExtraOptions = `"$page`"")) "$($case.Name): wrong teams page."
 	foreach ($cpu in 2..14) {
-		$key = if ($cpu -ge 11) { "options_instant_float$($cpu - 11)" } else { "options_instant_int$(5 + $cpu)" }
+		$key = if ($cpu -ge 11) { "options_instant_int$($extraRaceInts[$cpu - 11])" } else { "options_instant_int$(5 + $cpu)" }
 		Assert ($settings.ContainsKey($key)) "$($case.Name): missing race/reset for computer $cpu."
 		Assert (($settings[$key] -ne 0) -eq ($cpu -le $case.Count)) "$($case.Name): hidden or missing computer $cpu."
 	}
@@ -92,7 +97,14 @@ foreach ($case in $cases) {
 }
 
 & (Join-Path $PSScriptRoot 'New-InstantPages.ps1') -OutDir $pages
-Assert (@(Get-ChildItem -LiteralPath $pages -Filter '*.cfg').Count -eq 15) 'Expected main, one-base and 2..14-base pages.'
+$allPages = @(Get-ChildItem -LiteralPath $pages -Filter '*.cfg')
+Assert ($allPages.Count -eq 15) 'Expected the main screen, one-base and 2..14-base pages.'
+foreach ($file in $allPages) {
+	$cfg = [IO.File]::ReadAllText($file.FullName)
+	# The shell aborts on Value(0.0): "'integer' argument expected (pos 1) but found type 'floating point'".
+	Assert (-not [regex]::IsMatch($cfg, 'Value\(\s*-?\d*\.\d*\s*\)')) "$($file.Name): button Value() must be an integer."
+	Assert (-not $cfg.Contains('UseVar("options.instant.float')) "$($file.Name): controls must not bind float variables."
+}
 foreach ($count in 2..14) {
 	$cfg = [IO.File]::ReadAllText((Join-Path $pages "bzshell_instant_xo_VRVffa$count.cfg"))
 	Assert ([regex]::Matches($cfg, 'CreateControl\("Row\d+Label"').Count -eq $count + 1) "Page ${count}: wrong number of sides."
@@ -100,15 +112,25 @@ foreach ($count in 2..14) {
 	foreach ($row in 0..$count) {
 		$group = if ($row -ge 11) { "options.instant.int$($row - 11)" } else { "options.instant.int$(16 + $row)" }
 		Assert ($cfg.Contains("SetIntegerRange(`"$group`", 1, $($count + 1));")) "Page ${count}: wrong group range for side $row."
-		if ($row -ge 11) {
-			Assert ($cfg.Contains("UseVar(`"options.instant.float$($row - 11)`");")) "Page ${count}: missing extended race binding."
-			Assert ($cfg.Contains('Value(105.0);')) "Page ${count}: float race needs a float button value."
+		if ($row -ge 2) {
+			$race = if ($row -ge 11) { "options.instant.int$($extraRaceInts[$row - 11])" } else { "options.instant.int$(5 + $row)" }
+			$binding = [regex]::Match($cfg, "(?s)CreateControl\(`"Row${row}RaceISDF`".*?UseVar\(`"([^`"]+)`"\);\s*Value\((\d+)\);")
+			Assert ($binding.Success -and $binding.Groups[1].Value -eq $race -and $binding.Groups[2].Value -eq '105') "Page ${count}: wrong race binding for side $row."
+			Assert ($race -ne $group) "Page ${count}: race and group of side $row share a variable."
 		}
 	}
 	$last = [regex]::Match($cfg, "(?s)CreateControl\(`"Row${count}Label`".*?Position\(0, (\d+)\)")
 	Assert ($last.Success -and ([int]$last.Groups[1].Value + 18 -lt 350)) "Page ${count}: last row overlaps the back button."
 	Assert (-not [regex]::IsMatch($cfg, 'options\.instant\.(?:int|float)(?:3[2-9]|[4-9]\d)\b')) "Page ${count}: out-of-range option binding."
 }
+# Every side's race and group, and every main-screen setting, has its own variable.
+$mainVars = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant.cfg')), 'UseVar\("(options\.instant\.[^"]+)"\)') |
+	ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+$sideVars = @(2..14 | ForEach-Object { if ($_ -ge 11) { "options.instant.int$($extraRaceInts[$_ - 11])" } else { "options.instant.int$(5 + $_)" } }) +
+	@(0..14 | ForEach-Object { if ($_ -ge 11) { "options.instant.int$($_ - 11)" } else { "options.instant.int$(16 + $_)" } })
+Assert (@($sideVars | Sort-Object -Unique).Count -eq $sideVars.Count) 'Two side settings share a variable.'
+foreach ($v in $sideVars) { Assert ($mainVars -notcontains $v) "$v is also a main-screen setting." }
+
 foreach ($hash in $before) {
 	Assert ((Get-Digest $hash.Path) -eq $hash.Hash) 'Source map files must remain unchanged.'
 }

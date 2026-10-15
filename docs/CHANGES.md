@@ -28,13 +28,22 @@
   their race's selected AI set instead of falling back to stock or getting
   no plan. Existing plans for the actual team retain priority.
 - Generated map descriptions select a Computers & Alliances page for the
-  actual base count and set `options.instant.int31` to that capacity. All
+  actual base count and set `options.instant.float0` to that capacity. All
   unused races are cleared on map selection. Ice Path now exposes all 14
   available computer bases instead of just its five `Enemy_` bases.
 - The first ten CPUs retain their race/alliance variables. CPUs 11-14 use
-  `options.instant.float0..3` for races and `int0..3` for alliance groups;
-  skills come from the main screen's Difficulty. All option indices stay
-  within the engine's 0..31 range, and all 15 side rows fit the teams page.
+  `options.instant.int4`, `int6`, `int27`, `int31` for races and `int0..3`
+  for alliance groups; skills come from the main screen's Difficulty. All
+  option indices stay within the engine's 0..31 range, and all 15 side rows
+  fit the teams page.
+- Fixed: opening Computers & Alliances on an FFA map with 11-14 bases
+  aborted the game ("'integer' argument expected (pos 1) but found type
+  'floating point'" at `Row11RaceNone`). Race buttons of CPUs 11-14 were
+  bound to float variables with `Value(0.0)`; the shell accepts only integer
+  button values. Those races now use integer slots; the map capacity and the
+  first AIP switch, which only the map `.inf` sets, moved to `float0`/`float1`.
+  The unused `.inf` keys `int4` (AI scrap, now Computer Force) and `int27`
+  (starting force, now Player Force) are no longer written.
 - CPU save arrays now hold 14 slots. Start a new game when upgrading from
   the earlier 10-slot build; its saves use a different mission-state layout.
 - The computer teams run in `shared/CpuDirector.cpp` (placement, starting
@@ -45,10 +54,10 @@
   MPI DLL (`MPInstant.cpp`): AI and player turret/non-turret skills, AI and
   human scrap cheats, the MPI scrap bonus per human and +10 every 2000 turns,
   the bigger MPI starting force and 60 starting scrap, the first AIP switch
-  after `int6` seconds (ivar26), and the human starting force from the
-  starting list (`string3`, mask `int27`, as ivar7/svar6). The settings come
+  after `float1` seconds (ivar26), and the human starting force from the
+  starting list (`string3`, mask from Player Force, as ivar7/svar6). The settings come
   from VRV's option pages (`options.instant.bool1` set by the map `.inf`,
-  `int0..int6`, `int27`); without them the map page's Difficulty and Computer
+  `int5`, `float1`); without them the map page's Difficulty and Computer
   Force stand in. Stock IA maps keep the 1.3 IA rules.
 - The computers' recycler and starting units take the starting variant of the
   human recycler (`[GameObjectClass] startingVariant`, else the name suffix:

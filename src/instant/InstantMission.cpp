@@ -515,6 +515,20 @@ static int GetInstantInt(int Index)
 	return IFace_GetInteger(varName);
 }
 
+// Values the map .inf sets as floats; returned rounded to an integer.
+static int GetInstantFloatAsInt(int Index)
+{
+	char varName[64];
+	sprintf_s(varName, "options.instant.float%d", Index);
+	const float value = IFace_GetFloat(varName);
+	return (int)((value < 0.0f) ? (value - 0.5f) : (value + 0.5f));
+}
+
+// Race variables of computers #11..#14. The shell's radio buttons need
+// integer variables, so these use the integer slots the .inf does not set.
+// Keep equal to $ExtraRaceInts in tools/New-InstantPages.ps1.
+static const int kExtraRaceInts[CpuDirector::MAX_CPUS - CpuDirector::MAX_MPI_CPUS] = { 4, 6, 27, 31 };
+
 void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &HumanBase, char *CPURecy, size_t CPURecySize)
 {
 	memset(&s, 0, sizeof(s));
@@ -522,10 +536,10 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	// Which computers did the shell ask for? Computer #1 always plays;
 	// #2..#14 only with a race selected, within this map's capacity.
 	// Old option pages without a capacity retain their 10-CPU limit.
-	s.FfaSkirmish = m_Skirmish && (GetInstantInt(31) > 0) &&
+	const int capacity = GetInstantFloatAsInt(0);
+	s.FfaSkirmish = m_Skirmish && (capacity > 0) &&
 		(IFace_GetInteger("options.instant.bool2") != 0);
 	const int maxCPUs = s.FfaSkirmish ? CpuDirector::MAX_CPUS : CpuDirector::MAX_MPI_CPUS;
-	const int capacity = GetInstantInt(31);
 	s.NumWanted = (capacity > 0) ? ((capacity < maxCPUs) ? capacity : maxCPUs) : maxCPUs;
 	for(int k = 0; k < s.NumWanted; ++k)
 	{
@@ -538,10 +552,8 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 		{
 			// int0..3 are no longer skills: Difficulty on the main screen
 			// sets those. Keep all option indices within the engine's 0..31.
-			char varName[32];
-			sprintf_s(varName, "options.instant.float%d", k - CpuDirector::MAX_MPI_CPUS);
-			const float race = IFace_GetFloat(varName);
-			s.WantedRace[k] = ((race >= 'a') && (race <= 'z')) ? (int)race : 0;
+			const int race = GetInstantInt(kExtraRaceInts[k - CpuDirector::MAX_MPI_CPUS]);
+			s.WantedRace[k] = ((race >= 'a') && (race <= 'z')) ? race : 0;
 			s.WantedGroup[k] = GetInstantInt(k - CpuDirector::MAX_MPI_CPUS);
 		}
 	}
@@ -565,13 +577,13 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 		// skill (Easy 1, Medium 2, Hard 3), Computer Force their force and
 		// scrap cheat (Small 1, Medium 2, Large 3); the human side's units
 		// play at skill 3, as in MPI. The first AIP switch comes from the
-		// map .inf (int6, ivar26).
+		// map .inf (float1, ivar26).
 		s.TurretSkill = m_Difficulty + 1;
 		s.Skill = m_Difficulty + 1;
 		s.HumanTurretSkill = 3;
 		s.HumanSkill = 3;
 		s.Force = m_CompForce + 1;
-		s.FirstAIPSwitch = GetInstantInt(6);
+		s.FirstAIPSwitch = GetInstantFloatAsInt(1);
 	}
 	else
 	{
@@ -690,8 +702,8 @@ void instantMission::SetupHumanForce(const Vector &HumanBase)
 bool instantMission::BuildStartingList(const Vector &HumanBase)
 {
 	// options.instant.string3: the list (stratstartingvsr.odf), with one
-	// [StratStarting] cfg<n> per unit; options.instant.int27: which of
-	// them to build, bit n-1 for cfg<n> (0 none, 3 small, 51 large, -1 huge).
+	// [StratStarting] cfg<n> per unit; Player Force picks which of them
+	// to build, bit n-1 for cfg<n> (3 small, 51 medium, -1 everything).
 	char list[64];
 	IFace_GetString("options.instant.string3", list, sizeof(list));
 	if((list[0] == '\0') && DoesFileExist("stratstartingvsr.odf"))
@@ -840,8 +852,9 @@ if(m_HumanScrapCheat < 0)
 			IFace_GetString("options.instant.string1", recy1, sizeof(recy1));
 			IFace_GetString("options.instant.string2", recy2, sizeof(recy2));
 			IFace_GetString("options.instant.string3", list, sizeof(list));
-			VrvLog("Shell: AIP set '%s', recyclers '%s'/'%s', list '%s', force mask %d, sniper %d, VSR mode %d; map page force %d/%d, difficulty %d",
-				m_CustomAIPStr, recy1, recy2, list, GetInstantInt(27), GetInstantInt(28), GetInstantInt(29),
+			VrvLog("Shell: AIP set '%s', recyclers '%s'/'%s', list '%s', capacity %d, FFA %d, sniper %d, VSR mode %d; map page force %d/%d, difficulty %d",
+				m_CustomAIPStr, recy1, recy2, list, GetInstantFloatAsInt(0), IFace_GetInteger("options.instant.bool2"),
+				GetInstantInt(28), GetInstantInt(29),
 				m_MyForce, m_CompForce, m_Difficulty);
 		}
 

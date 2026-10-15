@@ -80,11 +80,12 @@ starting force from svar6, kill/time limits, recycler protection (ivar25).
   `shared/CpuDirector.cpp`; Instant.dll plays it single player on every
   wrapped strat map, Strategy02 under ivar12 (command-line runs tested, menu
   and hosted playtest pending).
-- MPI settings in Instant Action (VRV page 3, `options.instant.*`): bool1 MPI
-  rules; int0/int1 AI turret/non-turret skill (ivar21/22, default 3); int2/int3
-  player turret/non-turret skill (ivar17/18, default 3); int4 AI scrap cheat
-  (ivar24, default 2); int5 human scrap cheat (ivar23, default 0); int6 first
+- MPI settings in Instant Action (`options.instant.*`): bool1 MPI rules; AI
+  skill from Difficulty, AI force and scrap cheat from Computer Force, human
+  units at skill 3; int5 human scrap cheat (ivar23, default 0); float1 first
   AIP switch in seconds (ivar26; 0 = 180, < 0 never). Defaults from `NV`.
+  Button values must be integers (the shell aborts on `Value(0.0)`), so
+  every radio button binds an `int` variable; see `src/instant/InstantMission.h`.
 
 ### 2.3 FFA strategy and FFA MPI — `wip` (`MI` "FFA Path Instructions.txt", "Map inf vars.txt", `CL` "FFA Alliance code")
 - Teamplay off, up to 14-15 players, one base area per player (`Player_1..15`).

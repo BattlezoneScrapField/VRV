@@ -16,11 +16,13 @@
 // Shell variables:
 //   options.instant.hisrace     race of computer #1
 //   options.instant.int7..int15 race of computers #2..#10 (0 = none)
-//   options.instant.float0..3   race of computers #11..#14 (0 = none)
+//   options.instant.int4, int6, int27, int31
+//                               race of computers #11..#14 (0 = none); radio
+//                               buttons need integer variables
 //   options.instant.int16       alliance group of the human (1..15)
 //   options.instant.int17..26   alliance group of computers #1..#10
 //   options.instant.int0..3     alliance group of computers #11..#14
-//   options.instant.int31       this map's computer capacity (1..14)
+//   options.instant.float0      this map's computer capacity (1..14)
 //   options.instant.string0..2  AIP base name, human recycler, CPU recycler
 //   options.instant.bool0       player respawn
 //   options.instant.bool2       FFA skirmish: player bases can host computers
@@ -31,9 +33,8 @@
 //   shell.instant.computerforce computer force and scrap cheat
 //   shell.instant.playerforce  human starting force (Small/Medium/Large)
 //   options.instant.int5        human scrap cheat 0..3     (ivar23)
-//   options.instant.int6        seconds before the AI leaves AIP 0
+//   options.instant.float1      seconds before the AI leaves AIP 0
 //                               without a human recycler; 0 = 180, < 0 never (ivar26)
-//   options.instant.int27       starting force mask over the starting list (ivar7)
 //   options.instant.int28       sniper: 0 start only, 1 start and respawn, 2 off (ivar16)
 //   options.instant.string3     starting list, e.g. stratstartingvsr.odf (svar6)
 class instantMission : public DLLBase

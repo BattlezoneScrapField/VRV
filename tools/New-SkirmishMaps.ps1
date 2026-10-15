@@ -78,7 +78,6 @@ foreach ($root in $Source) {
 		# MPI settings, defaults as in VSR's vsr-netvars.txt. ivar23 is the
 		# FFA alliance on strat maps, so the human scrap cheat starts at 0;
 		# ivar26 only means "first AIP switch" on maps made for MPI (ivar12 = 1).
-		$aiScrap = Get-NetVar $infLines "ivar24" 2 0 3
 		$isMpi = (Get-NetVar $infLines "ivar12" 0 0 1) -eq 1
 		$firstSwitch = if ($isMpi) { Get-NetVar $infLines "ivar26" 0 -1 900 } else { 0 }
 		$sniper = Get-NetVar $infLines "ivar16" 1 0 2
@@ -104,7 +103,8 @@ foreach ($root in $Source) {
 		$cycle = @(105, 101, 99, 102) # ISDF, Hadean, Cerberi, Scion
 		foreach ($c in 2..14) {
 			$race = if ($c -le $bases) { $cycle[($c - 2) % $cycle.Count] } else { 0 }
-			$raceVar = if ($c -ge 11) { "float$($c - 11)" } else { "int$(5 + $c)" }
+			# Radio buttons need integers; keep in step with New-InstantPages.ps1.
+			$raceVar = if ($c -ge 11) { "int$(@(4, 6, 27, 31)[$c - 11])" } else { "int$(5 + $c)" }
 			$cpuLines += "options_instant_$raceVar = $race  // computer #$c race"
 		}
 		$cpuLines += "options_instant_int16 = 1  // your alliance group"
@@ -150,11 +150,9 @@ foreach ($root in $Source) {
 			"options_instant_string2 = `"ivrecycpu`"  // CPU starting recycler",
 			"options_instant_bool1 = 1  // VRV option pages in use",
 			"options_instant_bool2 = $([int]$isFfa)  // FFA: player starts can host computers",
-			"options_instant_int31 = $bases  // maximum computers on this map",
-			"options_instant_int4 = $aiScrap  // AI scrap cheat (ivar24)",
+			"options_instant_float0 = $bases.0  // maximum computers on this map",
 			"options_instant_int5 = 0  // human scrap cheat (ivar23)",
-			"options_instant_int6 = $firstSwitch  // seconds before the AI leaves AIP 0; 0 = 180, -1 = never (ivar26)",
-			"options_instant_int27 = 3  // starting force: 0 none, 3 small, 51 large, -1 huge (ivar7)",
+			"options_instant_float1 = $firstSwitch.0  // seconds before the AI leaves AIP 0; 0 = 180, -1 = never (ivar26)",
 			"options_instant_int28 = $sniper  // sniper: 0 start only, 1 start and respawn, 2 off (ivar16)",
 			"options_instant_int29 = $mode  // VSR mode: 0 Standard, 1 Plus, 2 Experimental, 3 Stock (ivar127)",
 			"options_instant_string3 = `"$startList`"  // starting list (svar6)"

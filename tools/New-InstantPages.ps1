@@ -111,8 +111,8 @@ function Write-Radio([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Text
 	W "`t`t`tText(`"$Text`");"
 	W "`t`t`tCursor(`"Highlight`");"
 	W "`t`t`tUseVar(`"$Var`");"
-	$valueText = if ($Var -like "options.instant.float*") { "$Value.0" } else { "$Value" }
-	W "`t`t`tValue($valueText);"
+	# The engine reads Value() as an integer: a float literal aborts the game.
+	W "`t`t`tValue($Value);"
 	if ($Commands.Count -gt 0) { W "`t`t`tNotifyParent(`"Button::Select`", `"Set$Name`");" }
 	W "`t`t}"
 	if ($Commands.Count -gt 0) {
@@ -417,8 +417,13 @@ function Write-MainPage([string]$FileName) {
 # --------------------------------------------------------------------------
 # Page 2: Computers & Alliances. NumCpus = the map's computer bases.
 
+# Radio buttons need integer variables. Computers #11..#14 take the integer
+# slots that the map .inf no longer uses (capacity and the AIP-0 timer moved
+# to float0/float1); keep this list equal to kExtraRaceInts in Instant.dll.
+$ExtraRaceInts = @(4, 6, 27, 31)
+
 function Get-CpuRaceVar([int]$Computer) {
-	if ($Computer -ge 11) { return "options.instant.float$($Computer - 11)" }
+	if ($Computer -ge 11) { return "options.instant.int$($ExtraRaceInts[$Computer - 11])" }
 	return "options.instant.int$(5 + $Computer)"
 }
 
