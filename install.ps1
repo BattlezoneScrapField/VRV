@@ -16,10 +16,13 @@ Creates, inside the BZCC folder:
 Nothing that Steam owns is modified. Run with -Uninstall to remove all of it.
 
 .PARAMETER BzDir
-The BZCC install folder (the one holding battlezone2.exe).
+The BZCC install folder (the one holding battlezone2.exe). Found through
+Steam when left out: the Steam folder from the registry, its library list
+(steamapps\libraryfolders.vdf) and the game's appmanifest_624970.acf.
 
 .PARAMETER Config
-Which build to install: release or debug.
+Which build to install from a source checkout: release or debug. A release
+package has its DLLs in Missions\ next to this script and uses those.
 
 .PARAMETER KeepVsrLuaMission
 Use the LuaMission.dll that ships with VSR instead of the stock BZCC one.
@@ -30,7 +33,7 @@ Remove VRV.cfg, VRV.bat and the VRV folder from the BZCC folder.
 #>
 [CmdletBinding()]
 Param(
-	[string]$BzDir = "V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R",
+	[string]$BzDir,
 	[ValidateSet("release", "debug")]
 	[string]$Config = "release",
 	[switch]$KeepVsrLuaMission,
@@ -39,6 +42,43 @@ Param(
 
 $ErrorActionPreference = "Stop"
 $Repo = $PSScriptRoot
+$AppId = "624970"
+
+# The BZCC folder from Steam: every library in libraryfolders.vdf that has
+# the game's appmanifest, then the manifest's installdir under common\.
+function Find-BzDir {
+	$steam = $null
+	foreach ($key in @("HKCU:\Software\Valve\Steam", "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam")) {
+		$item = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+		if ($item -and $item.SteamPath) { $steam = $item.SteamPath; break }
+		if ($item -and $item.InstallPath) { $steam = $item.InstallPath; break }
+	}
+	if (-not $steam) { return $null }
+	$libraries = @($steam)
+	$vdf = Join-Path $steam "steamapps\libraryfolders.vdf"
+	if (Test-Path $vdf) {
+		foreach ($m in [regex]::Matches((Get-Content -Raw $vdf), '"path"\s+"([^"]+)"')) {
+			$libraries += $m.Groups[1].Value -replace '\\\\', '\'
+		}
+	}
+	foreach ($lib in $libraries) {
+		$manifest = Join-Path $lib "steamapps\appmanifest_$AppId.acf"
+		if (-not (Test-Path $manifest)) { continue }
+		$dir = [regex]::Match((Get-Content -Raw $manifest), '"installdir"\s+"([^"]+)"').Groups[1].Value
+		if (-not $dir) { continue }
+		$candidate = Join-Path $lib "steamapps\common\$dir"
+		if (Test-Path (Join-Path $candidate "battlezone2.exe")) { return (Resolve-Path $candidate).Path }
+	}
+	return $null
+}
+
+if (-not $BzDir) {
+	$BzDir = Find-BzDir
+	if (-not $BzDir) {
+		throw "Battlezone Combat Commander was not found through Steam. Run again with -BzDir `"<folder with battlezone2.exe>`"."
+	}
+	Write-Host "Battlezone Combat Commander: $BzDir"
+}
 $Target = Join-Path $BzDir "VRV"
 
 # VSR config mod plus its asset packs, in the order VSR's 1325933293.ini lists them.
@@ -81,7 +121,10 @@ if ($Uninstall) {
 	return
 }
 
-$Build = Join-Path $Repo "build\$Config"
+# A release package carries the DLLs in Missions\; a source checkout builds
+# them into build\<Config>.
+$Build = Join-Path $Repo "Missions"
+if (-not (Test-Path (Join-Path $Build "Instant.dll"))) { $Build = Join-Path $Repo "build\$Config" }
 $Dlls = @("Strategy02", "Instant", "deathmatch01", "mpinstant", "StratCTF")
 foreach ($d in $Dlls) {
 	if (-not (Test-Path (Join-Path $Build "$d.dll"))) {
@@ -95,7 +138,7 @@ foreach ($id in $AssetIds) { $sources[$id] = Join-Path $Workshop $id }
 $missing = $sources.GetEnumerator() | Where-Object { -not (Test-Path $_.Value) }
 if ($missing) {
 	$list = ($missing | ForEach-Object { $_.Key }) -join ", "
-	throw "Workshop items not installed: $list. Subscribe to VSR on Steam and let it download."
+	throw "Workshop items not installed: $list (looked in $Workshop). Subscribe to Vet Strat Recycler Variant (VSR) on the Steam Workshop with its required items, start BZCC once so Steam downloads them, then run this again."
 }
 
 Remove-VRV
@@ -112,7 +155,8 @@ if (Test-Path $data) {
 
 foreach ($d in $Dlls) {
 	Copy-Item (Join-Path $Build "$d.dll") $Missions
-	Copy-Item (Join-Path $Build "$d.pdb") $Missions
+	$pdb = Join-Path $Build "$d.pdb"
+	if (Test-Path $pdb) { Copy-Item $pdb $Missions }
 }
 if (-not $KeepVsrLuaMission) {
 	Copy-Item (Join-Path $BzDir "Missions\LuaMission.dll") $Missions
@@ -157,5 +201,7 @@ $bat = @(
 )
 $bat | Out-File -Encoding ascii (Join-Path $BzDir "VRV.bat")
 
-Write-Host "VRV ($Config) installed into $Target"
+$version = Join-Path $Repo "VERSION"
+$label = if (Test-Path $version) { "VRV $((Get-Content $version -TotalCount 1).Trim())" } else { "VRV" }
+Write-Host "$label installed into $Target"
 Write-Host "Start it with: $(Join-Path $BzDir 'VRV.bat')"

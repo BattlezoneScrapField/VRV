@@ -11,36 +11,47 @@ for exactly what may and may not go into this repository.
 
 ## What VRV adds
 
-- **Every multiplayer strat map is an Instant Action skirmish.** `install.ps1`
-  turns each installed VSR strat map into an Instant Action entry named
-  `[VRV] <map name>` (179 maps with the current VSR packs). It uses VSR's own
-  option pages: one computer slot per available base, up to 14 on FFA maps,
-  each with its own race and alliance group, the AIP set and recyclers.
-- **Skirmish engine** (`src/instant/InstantMission.cpp`): FFA computers use
-  teams 2-15 at the map's `Player_<team>` or `Enemy_<team>` bases; other maps
-  keep teams 6-15 and can use free spawnpoints far from the human when the
-  map has no labelled computer base. Alliances by group (same group =
-  allies, so free-for-all and computer allies both work); per-computer AIP,
-  scrap, siege/anti-assault switching and defeat; victory when every hostile
-  computer has lost its recycler. Stock IA maps keep the stock behaviour.
-- **Safer AIP choice**: an AIP file is used only if it exists; a set that ships
-  fewer stages keeps its current plan instead of leaving the computer idle.
+- **Every multiplayer strat map is an Instant Action skirmish**
+  (`[VRV] <map name>`, 179 maps with the current VSR packs), against up to 14
+  computers on FFA maps, each with its own race and alliance group, on VRV's
+  own Instant Action screen (MPI rules, VSR modes, AI plan sets).
+- **Smarter computers**: VSR's AIP extras plus AI_Unit's BZCC Stock Expansion
+  ideas, and an optional named AI Commander.
+- **New orders**: Find Pool for scavengers, Heal All for service trucks, and
+  Go To that answers fire (Ctrl+Space for a forced Go To).
+- **VSR features** for strategy and Instant Action: ST options, ST Capture,
+  MPI, portals, attached weapons, Cerberi Demon carriers and more.
 - **Bug fixes** in the 1.3 code base, listed in [docs/CHANGES.md](docs/CHANGES.md)
   and, for the VSR author, in [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
-- `VRV.log` in the profile folder says which mode ran, where each computer was
-  placed and which AIP it got.
+- `VRV.log` in the profile folder records the mode, computer placement, plans
+  and VRV's orders.
 
 ## Status
 
-| DLL | Base | VSR behavior |
-|---|---|---|
-| `Strategy02.dll` | 1.3 public `Strategy02` | not yet (see [docs/BEHAVIOR_SPEC.md](docs/BEHAVIOR_SPEC.md)) |
-| `Instant.dll` | 1.3 public `InstantMission` + VRV skirmish engine | VSR IA layout (`Player_1`, `Enemy_6..15`, CPU 2-10 races) done; ODF features not yet |
-| `deathmatch01.dll` | 1.3 public `Deathmatch01` | not yet |
-| `mpinstant.dll` | 1.3 public `MPInstant` / `StratInstant` | not yet |
-| `StratCTF.dll` | 1.3 public `StratCTF` | n/a |
+Version 0.0.1 (`VERSION`), a test release. Release notes:
+[CHANGELOG.md](CHANGELOG.md); what changed against the 1.3 source, file by
+file: [docs/CHANGES.md](docs/CHANGES.md); the status of each VSR behaviour:
+[docs/BEHAVIOR_SPEC.md](docs/BEHAVIOR_SPEC.md).
 
-Release notes: [CHANGELOG.md](CHANGELOG.md) (current version in `VERSION`). What changed against the 1.3 source, file by file, is listed in [docs/CHANGES.md](docs/CHANGES.md).
+| DLL | Base |
+|---|---|
+| `Strategy02.dll` | 1.3 public `Strategy02` + VSR ST options, ST Capture, MPI |
+| `Instant.dll` | 1.3 public `InstantMission` + VRV skirmish engine |
+| `deathmatch01.dll` | 1.3 public `Deathmatch01` |
+| `mpinstant.dll` | 1.3 public `MPInstant` / `StratInstant` |
+| `StratCTF.dll` | 1.3 public `StratCTF` |
+
+## Release package
+
+```
+build.cmd release
+powershell -NoProfile -File tools\New-Release.ps1   :: dist\VRV-<version>\ and dist\VRV-<version>.zip
+```
+
+The package has the DLLs, VRV's data, the installer with `install.cmd` /
+`uninstall.cmd`, the changelog and the tester notes
+([docs/TESTING.md](docs/TESTING.md) as its README). It contains no VSR or
+stock game file.
 
 ## Build
 
@@ -55,16 +66,19 @@ build.cmd debug Strategy02   :: one DLL, debug build
 
 `BZCC_DIR` overrides the game folder, `VCVARS` the path to `vcvars32.bat`.
 
-Check map capacity, text/binary wrappers, option bindings and teams-page fit:
+Checks (each prints PASS or stops at the first failure):
 
 ```
-powershell -NoProfile -File tools\Test-SkirmishCapacity.ps1
+powershell -NoProfile -File tools\Test-SkirmishCapacity.ps1  :: map capacity, wrappers, option pages
+powershell -NoProfile -File tools\Test-TauntFiles.ps1        :: every taunt category has a file
+powershell -NoProfile -File tools\Test-AiOverrides.ps1       :: AI Commander craft, Heal All label
+powershell -NoProfile -File tools\Test-KeyBindings.ps1       :: Ctrl+Space binding, forced Go To, no interface names
 ```
 
 ## Run locally
 
 ```
-powershell -File install.ps1            :: copies build\release into <BZCC>\VRV
+powershell -File install.ps1            :: copies build\release into <BZCC>\VRV (game found through Steam, or -BzDir)
 <BZCC>\VRV.bat                         :: starts the game with /config VRV.cfg
 powershell -File install.ps1 -Uninstall :: removes everything install.ps1 created
 ```

@@ -32,6 +32,10 @@ redistributed.
 
 ### Installation
 
+- The release archive installs with `install.cmd` and uninstalls with
+  `uninstall.cmd`; the installer finds the game through Steam (or takes
+  `-BzDir`) and checks that VSR and its required workshop items are there.
+  Tester notes: `README.md` in the archive (`docs/TESTING.md`).
 - `install.ps1` sets up a local install next to the game: `VRV.cfg`,
   `VRV.bat` and a `VRV` folder with the DLLs, VRV's data and directory
   junctions to the VSR workshop item and its asset packs. `-Uninstall`
