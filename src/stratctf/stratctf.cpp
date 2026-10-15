@@ -1,6 +1,6 @@
 #include "../shared/DllBase.h"
 #include "stratctf.h"
-#include "../shared/StartingVehicles.h"
+#include "../shared/StartKit.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/DLLUtils.h"
 
@@ -363,7 +363,7 @@ void StratCTF::SetupTeam(int Team)
 
 	// Drop skill level while we build things.
 	m_CreatingStartingVehicles=true;
-	StartingVehicleManager::CreateVehicles(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition);
+	StartKit::Spawn(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition);
 	m_CreatingStartingVehicles=false;
 
 	SetScrap(Team, 40);
@@ -478,7 +478,7 @@ void StratCTF::Init(void)
 		memset(b_array, 0, b_count*sizeof(bool));
 #ifndef EDITOR
 
-	StartingVehicleManager::Init();
+	StartKit::ReadList();
 
 	// Read from the map's .trn file whether we respawn at altitude or
 	// not.
@@ -1421,7 +1421,7 @@ bool StratCTF::Load(bool missionSave)
 	SetAutoGroupUnits(false);
 
 	// Make sure we always call this
-	StartingVehicleManager::Load(missionSave);
+	StartKit::Load(missionSave);
 
 	// We're a 1.3 DLL.
 	WantBotKillMessages();
@@ -1493,7 +1493,7 @@ bool StratCTF::PostLoad(bool missionSave)
 bool StratCTF::Save(bool missionSave)
 {
 	// Make sure we always call this
-	StartingVehicleManager::Save(missionSave);
+	StartKit::Save(missionSave);
 
 	if (missionSave)
 		return true;

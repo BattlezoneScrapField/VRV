@@ -33,6 +33,12 @@ jobs:
             $null = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $file).Path, [ref]$tokens, [ref]$parseErrors)
             if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
           }
+      - name: Check publishable content
+        run: |
+          & .\tools\Test-Publishable.ps1 -SelfTest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .\tools\Test-Publishable.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check key bindings, AI and skirmish maps
         run: |
           $ErrorActionPreference = 'Stop'

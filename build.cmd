@@ -62,11 +62,11 @@ if /i "%CONFIG%"=="debug" (
   set "LFLAGS_CFG=/DEBUG /OPT:REF /OPT:ICF"
 )
 
-set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartingVehicles.cpp shared\TRNAllies.cpp"
+set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
 set "SRC_Instant=instant\InstantMain.cpp instant\InstantMission.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp"
-set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartingVehicles.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
-set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartingVehicles.cpp shared\TRNAllies.cpp"
+set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
+set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
 
 set "FAILED="
 for %%T in (%TARGETS%) do (

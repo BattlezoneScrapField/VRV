@@ -75,6 +75,8 @@ $sums = foreach ($file in Get-ChildItem -LiteralPath $out -Recurse -File | Sort-
 }
 [System.IO.File]::WriteAllText((Join-Path $out "SHA256SUMS.txt"), (($sums -join "`r`n") + "`r`n"), $ascii)
 
+& (Join-Path $PSScriptRoot "Test-Publishable.ps1") -Path $out
+if ($LASTEXITCODE) { throw "Release package holds unpublishable content: $out" }
 Compress-Archive -LiteralPath $out -DestinationPath $zip
 $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$zip.sha256", "$zipHash  $name.zip`r`n", $ascii)

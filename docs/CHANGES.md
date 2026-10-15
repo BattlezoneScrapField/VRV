@@ -15,6 +15,13 @@
 - Build: MSVC v143, x86, static CRT (`/MT`) so players do not need a newer
   VC++ redistributable, `/fp:precise` for lockstep-safe floating point.
 
+## Replaced template modules
+
+- The starting-vehicles reader is VRV's own `src/shared/StartKit.{h,cpp}`
+  (`StartKit::ReadList/Spawn/SpawnInFormation/Save/Load`). Same lobby
+  bitmask, placement and save layout (entry count, then 64 bytes per entry).
+- The template's unused multiplayer vehicle-list module is removed.
+
 ## VRV skirmish engine (Instant.dll)
 
 - Maps without the stock `RecyclerEnemy` path run as a skirmish. FFA maps
@@ -175,7 +182,7 @@ For every team and game mode of Strategy02 and Instant:
   allied teams (PreDamage).
 - ivar117 = 1: the map's loose starting scrap is removed.
 - ivar118 > 0: players, recyclers and starting vehicles face the map center
-  (`StartingVehicleManager::CreateVehicles` takes a facing flag).
+  (`StartKit::Spawn` takes a facing flag).
 - ivar120: a respawned pilot cannot be hurt for that many seconds, until
   they get into a ship or fire (PostBulletInit). A new empty ship cannot be
   hurt for as long, until someone gets in.

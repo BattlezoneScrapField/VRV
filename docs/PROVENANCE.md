@@ -8,7 +8,10 @@ must come from one of the sources below.
 1. **Battlezone II 1.3 public DLL source** (`BZ2 1.3.7.2-b132L Dll Source Code`).
    Released by the 1.3 team "to give aspiring DLL authors a template to work
    from". It carries no formal license; keep its files recognisable and record
-   every change in `docs/CHANGES.md`.
+   every change in `docs/CHANGES.md`. A template file that carries the
+   original studio's copyright header is never committed as is: VRV writes
+   its own replacement (`src/shared/StartKit` replaced the starting-vehicles
+   reader this way).
 2. **BZCC SDK headers** (`ScriptUtils.h`, `AiCmds.h`) and `battlezone2.lib`
    from the game install. They are referenced from the install at build time
    and are not copied into this repository.
@@ -29,6 +32,20 @@ must come from one of the sources below.
   does not allow redistribution.
 - VSR's own data files (ODFs, maps, configs, models). VRV loads them from the
   user's installed workshop items and only ships its own overrides.
+
+## Never published
+
+`tools/Test-Publishable.ps1` enforces this list; the `pre-commit` and
+`pre-push` hooks in `.githooks/` and the GitHub Actions checks run it, and
+`tools/New-Release.ps1` runs it on the package before zipping.
+
+- Copyright notices in `src/`, and the names of the studios or publishers
+  behind Battlezone II and BZCC anywhere in the repository or a release.
+- Decompiler output of any kind.
+- SDK and game files (`ScriptUtils.h`, `AiCmds.h`, `*.lib`), binaries, PDBs,
+  Ghidra projects, `reference/` and `vsr_study/`.
+
+Enable the hooks once per clone: `git config core.hooksPath .githooks`.
 
 ## Working rule for VSR features
 

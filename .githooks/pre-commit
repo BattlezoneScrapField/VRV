@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit that stages unpublishable content (docs/PROVENANCE.md).
+# Enable once per clone: git config core.hooksPath .githooks
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Test-Publishable.ps1 -Staged

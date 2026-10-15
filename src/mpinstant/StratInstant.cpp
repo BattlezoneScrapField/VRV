@@ -2,10 +2,9 @@
 #include <string.h>
 
 #include "../shared/DllBase.h"
-#include "../shared/MPVehicles.h"
 #include "../shared/SubMission.h"
 #include "../shared/Taunts.h"
-#include "../shared/StartingVehicles.h"
+#include "../shared/StartKit.h"
 #include "../shared/DLLUtils.h"
 
 #include "StratInstant.h"
@@ -227,7 +226,7 @@ void StratInstant::SetupTeam(int Team)
 	Where.z=m_TeamPos[3*Team+2];
 	// Drop skill level while we build things.
 	m_CreatingStartingVehicles=true;
-	StartingVehicleManager::CreateVehicles(Team, TeamRace, m_StartingVehiclesMask, Where);
+	StartKit::Spawn(Team, TeamRace, m_StartingVehiclesMask, Where);
 	m_CreatingStartingVehicles=false;
 
 	SetScrap(Team, 40);
@@ -321,7 +320,7 @@ void StratInstant::Init(void)
 	m_DidInit=true;
 
 #ifndef EDITOR
-	StartingVehicleManager::Init();
+	StartKit::ReadList();
 
 	// Read from the map's .trn file whether we respawn at altitude or
 	// not.
@@ -929,7 +928,7 @@ bool StratInstant::Load(bool missionSave)
 	WantBotKillMessages();
 
 	// Make sure we always call this
-	StartingVehicleManager::Load(missionSave);
+	StartKit::Load(missionSave);
 
 	// Do this for everyone as well.
 	ClearObjectives();
@@ -1010,7 +1009,7 @@ bool StratInstant::PostLoad(bool missionSave)
 bool StratInstant::Save(bool missionSave)
 {
 	// Make sure we always call this
-	StartingVehicleManager::Save(missionSave);
+	StartKit::Save(missionSave);
 
 	if (missionSave)
 		return true;

@@ -1,6 +1,6 @@
 #include "../shared/DllBase.h"
 #include "VRVStrat.h"
-#include "../shared/StartingVehicles.h"
+#include "../shared/StartKit.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/DLLUtils.h"
 #include "../shared/MapUtils.h"
@@ -542,9 +542,9 @@ void Strategy02::SetupTeam(int Team)
 	// Drop skill level while we build things.
 	m_CreatingStartingVehicles=true;
 	if(m_FaceCenter)
-		StartingVehicleManager::CreateVehiclesInFormation(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition, front, Variant);
+		StartKit::SpawnInFormation(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition, front, Variant);
 	else
-		StartingVehicleManager::CreateVehicles(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition, false, Variant);
+		StartKit::Spawn(Team, TeamRace, m_StartingVehiclesMask, spawnpointPosition, false, Variant);
 	m_CreatingStartingVehicles=false;
 	int rank = 0; // teammates placed in the formation so far
 
@@ -692,7 +692,7 @@ void Strategy02::Init(void)
 		memset(b_array, 0, b_count*sizeof(bool));
 #ifndef EDITOR
 
-	StartingVehicleManager::Init();
+	StartKit::ReadList();
 
 	m_FriendlySpawnMaxAlly = FRIENDLY_SPAWNPOINT_MAX_ALLY;
 	m_FriendlySpawnMinEnemy = FRIENDLY_SPAWNPOINT_MIN_ENEMY;
@@ -2436,7 +2436,7 @@ bool Strategy02::Load(bool missionSave)
 	SetAutoGroupUnits(false);
 
 	// Make sure we always call this
-	StartingVehicleManager::Load(missionSave);
+	StartKit::Load(missionSave);
 
 	// We're a 1.3 DLL.
 	WantBotKillMessages();
@@ -2537,7 +2537,7 @@ bool Strategy02::PostLoad(bool missionSave)
 bool Strategy02::Save(bool missionSave)
 {
 	// Make sure we always call this
-	StartingVehicleManager::Save(missionSave);
+	StartKit::Save(missionSave);
 
 	if (missionSave)
 		return true;

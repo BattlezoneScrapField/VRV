@@ -8,6 +8,18 @@
 *.idb
 .vs/
 
+# Never published (docs/PROVENANCE.md, tools/Test-Publishable.ps1): SDK and
+# game files, the 1.3 template as shipped, study and decompiler output.
+*.dll
+*.exe
+ScriptUtils.h
+AiCmds.h
+/reference/
+vsr_study/
+decompiled/
+*.gpr
+*.rep/
+
 # Local reference notes and Windows game launcher shortcuts.
 /BATTLEZONE/
 *.lnk

@@ -36,9 +36,18 @@ These checks need neither BZCC nor its SDK and run in GitHub Actions under
 Windows PowerShell 5.1 and PowerShell 7:
 
 ```powershell
+.\tools\Test-Publishable.ps1
 .\tools\Test-KeyBindings.ps1
 .\tools\Test-AiOverrides.ps1
 .\tools\Test-SkirmishCapacity.ps1
+```
+
+`Test-Publishable.ps1` blocks what must never reach GitHub (see
+[PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
+commit and push, once per clone:
+
+```powershell
+git config core.hooksPath .githooks
 ```
 
 With the game installed, also check taunt coverage:

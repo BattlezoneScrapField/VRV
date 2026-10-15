@@ -1,0 +1,14 @@
+#!/bin/sh
+# Refuses a push whose new commits hold unpublishable content anywhere in
+# their trees (docs/PROVENANCE.md). Git passes "<local ref> <local sha>
+# <remote ref> <remote sha>" lines on stdin.
+# Enable once per clone: git config core.hooksPath .githooks
+remote="$1"
+revs=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+	case "$local_sha" in
+		*[!0]*) revs="$revs,$local_sha" ;;
+	esac
+done
+[ -z "$revs" ] && exit 0
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Test-Publishable.ps1 -Remote "$remote" -Revisions "${revs#,}"
