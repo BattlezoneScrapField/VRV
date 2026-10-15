@@ -27,7 +27,9 @@
 //   order and attacks that enemy. Ctrl+Space (bound by
 //   tools/New-KeyBindings.ps1: it sets options.instant.bool31, then gives the
 //   usual Space order) marks the selected units' Go To as forced: they drive
-//   on as before. The mark lasts until the Go To ends. The key sets an
+//   on as before. The order is what gets marked (Go To orders given right
+//   after the key), as the game clears the selection with the order; a
+//   new plain Go To clears the mark. The key sets an
 //   existing engine variable instead of a mission command: a command made
 //   with IFace_CreateCommand outlives the mission, and making it again in
 //   the next mission aborts the game ("already exists"). Turrets are left alone. Off in network
@@ -62,6 +64,12 @@ private:
 	void UpdateTruck(int t, int TPS);
 	void UpdateFighter(int f);
 	Handle HealTarget(Handle Truck) const;
+
+	float
+		f_first,
+		m_FighterWhereX[MAX_FIGHTERS], // destination of the Go To being watched
+		m_FighterWhereZ[MAX_FIGHTERS],
+		f_last;
 
 	Handle
 		h_first,

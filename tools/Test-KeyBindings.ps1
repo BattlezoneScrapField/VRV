@@ -39,6 +39,12 @@ try {
 	$src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
 	$orders = [IO.File]::ReadAllText((Join-Path $src 'shared\UnitOrders.cpp'))
 	Assert ($orders.Contains('"options.instant.bool31"')) 'UnitOrders.cpp must read options.instant.bool31.'
+	# The game clears the selection when it gives the order, so the forced
+	# mark goes on the Go To order itself (its start or new destination).
+	$fighter = [regex]::Match($orders, '(?s)void UnitOrders::UpdateFighter\(.*?\n\}').Value
+	Assert ($fighter -ne '') 'UpdateFighter not found.'
+	Assert (-not $fighter.Contains('IsSelected(')) 'Forced Go To must not depend on the selection.'
+	Assert ($fighter.Contains('GetCurrentCommandWhere(')) 'Forced Go To must spot a new Go To by its destination.'
 	# No mission DLL makes interface names: they outlive the mission and the
 	# next mission aborts with "Unable to create '<name>' since hash ... already exists".
 	$sources = @(Get-ChildItem -LiteralPath $src -Recurse -File -Filter '*.cpp' | Where-Object { $_.Name -ne 'cintools.cpp' })

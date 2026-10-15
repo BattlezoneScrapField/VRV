@@ -47,7 +47,13 @@ static const float kHEAL_UNITS_NEAR = 150.0f;
 // A truck this close to its recycler is home.
 static const float kHEAL_HOME = 60.0f;
 // Ctrl+Space marks the selected units on Go To for this long.
-static const int kFORCE_WINDOW_SECONDS = 1;
+// Go To orders that units take within this long after Ctrl+Space are
+// forced. The key sets the flag and gives the order together, the order
+// reaches the units a turn or two later, and the selection is gone by
+// then, so the order itself is what gets marked.
+static const float kFORCE_WINDOW_SECONDS = 1.0f;
+// A Go To whose destination moves this far is a new order.
+static const float kNEW_GOTO_DISTANCE = 5.0f;
 // Set to 1 by the Ctrl+Space binding; read and cleared here. An unused
 // shell variable that exists for the whole session.
 static const char *kFORCE_GOTO_VAR = "options.instant.bool31";
@@ -106,6 +112,7 @@ UnitOrders::UnitOrders(void)
 
 void UnitOrders::Init(void)
 {
+	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
 }
@@ -585,14 +592,23 @@ void UnitOrders::UpdateFighter(int f)
 		return;
 	}
 	const int shotMs = (int)(GetLastEnemyShot(h) * 1000.0f);
-	if(!m_FighterInGoto[f])
+	const Vector where = GetCurrentCommandWhere(h);
+	const bool started = !m_FighterInGoto[f];
+	const bool moved = (fabsf(where.x - m_FighterWhereX[f]) > kNEW_GOTO_DISTANCE) ||
+		(fabsf(where.z - m_FighterWhereZ[f]) > kNEW_GOTO_DISTANCE);
+	if(started || moved)
 	{
+		// A new Go To order: forced when Ctrl+Space came with it. Hits from
+		// before the Go To began do not count.
+		if(started)
+			m_FighterShotMs[f] = shotMs;
 		m_FighterInGoto[f] = 1;
-		m_FighterForced[f] = 0;
-		m_FighterShotMs[f] = shotMs;
+		m_FighterWhereX[f] = where.x;
+		m_FighterWhereZ[f] = where.z;
+		m_FighterForced[f] = (m_TurnCounter <= m_ForceUntil) ? 1 : 0;
+		if(m_FighterForced[f])
+			VrvLog("Forced Go To: unit %d to (%.0f, %.0f)", h, where.x, where.z);
 	}
-	if((m_TurnCounter <= m_ForceUntil) && IsSelected(h))
-		m_FighterForced[f] = 1;
 	if(m_FighterForced[f] || (shotMs <= m_FighterShotMs[f]))
 		return;
 	m_FighterShotMs[f] = shotMs;
@@ -622,7 +638,7 @@ void UnitOrders::Execute(int TPS)
 		if(IFace_GetInteger(kFORCE_GOTO_VAR) != 0)
 		{
 			IFace_SetInteger(kFORCE_GOTO_VAR, 0);
-			m_ForceUntil = m_TurnCounter + kFORCE_WINDOW_SECONDS * 20; // turns; generous at any TPS
+			m_ForceUntil = m_TurnCounter + (int)(kFORCE_WINDOW_SECONDS * TPS);
 			VrvLog("Forced Go To: Ctrl+Space");
 		}
 		const int localTeam = GetLocalPlayerTeamNumber();
@@ -682,6 +698,7 @@ bool UnitOrders::Save(bool missionSave)
 	if(missionSave)
 		return true;
 	bool ret = true;
+	ret = ret && Write(&f_first + 1, (int)(&f_last - &f_first - 1));
 	ret = ret && Write(&h_first + 1, (int)(&h_last - &h_first - 1));
 	ret = ret && Write(&i_first + 1, (int)(&i_last - &i_first - 1));
 	return ret;
@@ -692,6 +709,7 @@ bool UnitOrders::Load(bool missionSave)
 	if(missionSave)
 		return true;
 	bool ret = true;
+	ret = ret && Read(&f_first + 1, (int)(&f_last - &f_first - 1));
 	ret = ret && Read(&h_first + 1, (int)(&h_last - &h_first - 1));
 	ret = ret && Read(&i_first + 1, (int)(&i_last - &i_first - 1));
 	return ret;

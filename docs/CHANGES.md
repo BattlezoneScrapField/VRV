@@ -265,8 +265,11 @@ For every team and game mode of Strategy02 and Instant:
   behaviour, a forced Go To: `tools/New-KeyBindings.ps1` copies the game's
   `bzgame_keys.cfg` into VRV's data at install and binds Ctrl+Space to
   `options.instant.bool31 1` (an unused shell variable; the DLL reads and
-  clears it and marks the selected units' Go To as forced until it ends)
-  followed by the usual Space order. Off in network games: the key press is
+  clears it) followed by the usual Space order. The Go To orders units take
+  within a second of the key are forced until they end; a new plain Go To
+  (a new destination) clears the mark. The first build marked the selected
+  units instead, but the game clears the selection with the order, so
+  Ctrl+Space marked nothing. Off in network games: the key press is
   local and lockstep needs every machine to give the same orders.
 - Fixed before release: the first Ctrl+Space build made a mission command
   with `IFace_CreateCommand`. Interface names outlive the mission, so the
