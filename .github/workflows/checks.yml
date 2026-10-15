@@ -1,0 +1,41 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  powershell:
+    name: ${{ matrix.shell }} fixtures
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse PowerShell scripts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('install.ps1') + @(Get-ChildItem tools -Filter '*.ps1' -File | ForEach-Object FullName)) {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $file).Path, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+          }
+      - name: Check key bindings, AI and skirmish maps
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tools\Test-KeyBindings.ps1
+          & .\tools\Test-AiOverrides.ps1
+          & .\tools\Test-SkirmishCapacity.ps1

@@ -49,12 +49,12 @@ $written = 0
 $seen = @{}
 
 foreach ($root in $Source) {
-	if (-not (Test-Path $root)) { continue }
-	foreach ($bzn in Get-ChildItem -Path $root -Recurse -Filter *.bzn -File) {
+	if (-not (Test-Path -LiteralPath $root)) { continue }
+	foreach ($bzn in Get-ChildItem -LiteralPath $root -Recurse -Filter *.bzn -File) {
 		$base = [System.IO.Path]::GetFileNameWithoutExtension($bzn.Name)
 		if ($base -like "*_vrv") { continue }
 		$inf = Join-Path $bzn.DirectoryName "$base.inf"
-		if (-not (Test-Path $inf)) { continue }
+		if (-not (Test-Path -LiteralPath $inf)) { continue }
 		$infLines = Get-Content -LiteralPath $inf
 		if (-not ($infLines -match '^\s*\[NetVars\]')) { continue } # not a multiplayer map
 
@@ -157,7 +157,7 @@ foreach ($root in $Source) {
 			"options_instant_int29 = $mode  // VSR mode: 0 Standard, 1 Plus, 2 Experimental, 3 Stock (ivar127)",
 			"options_instant_string3 = `"$startList`"  // starting list (svar6)"
 		) + $cpuLines
-		$infOut | Out-File -Encoding ascii (Join-Path $dir "${base}_vrv.inf")
+		$infOut | Out-File -Encoding ascii -LiteralPath (Join-Path $dir "${base}_vrv.inf")
 		$written++
 	}
 }

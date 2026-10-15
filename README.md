@@ -1,126 +1,121 @@
-# VRV — Vacuum Recycler Variant
+<p align="center">
+  <img src="docs/assets/vrv-banner.svg" alt="VRV — Vacuum Recycler Variant for Battlezone Combat Commander" width="100%">
+</p>
 
-VRV is an open-source set of mission DLLs for Battlezone Combat Commander (BZCC, Steam
-appid 624970), aimed at playing the Vet Strat Recycler Variant (VSR) game data
-with mission code that anyone can read, fix and extend.
+<p align="center">
+  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/release-0.0.1%20%C2%B7%20test-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.0.1 test release"></a>
+  <a href="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml"><img src="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml/badge.svg" alt="PowerShell checks"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20x86-8bb8ff?style=flat-square&amp;labelColor=101c30" alt="Windows x86">
+</p>
 
-The VSR mod ships its own closed-source mission DLLs. VRV replaces them with
-code built from the public Battlezone II 1.3 DLL source and new code written
-from VSR's published behavior notes. See [docs/PROVENANCE.md](docs/PROVENANCE.md)
-for exactly what may and may not go into this repository.
+<p align="center">
+  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases/download/v0.0.1/VRV-0.0.1.zip"><strong>Download 0.0.1</strong></a>
+  &nbsp; · &nbsp;
+  <a href="docs/TESTING.md">Tester guide</a>
+  &nbsp; · &nbsp;
+  <a href="CHANGELOG.md">Changelog</a>
+  &nbsp; · &nbsp;
+  <a href="https://github.com/vacterro/vacuum_recycler_variant/issues/new/choose">Report a bug</a>
+  &nbsp; · &nbsp;
+  <a href="docs/README.ru.md">Русский</a>
+</p>
 
-## What VRV adds
+VRV adds skirmish options, smarter computer opponents and new unit orders to
+**Battlezone Combat Commander**, using the game data from **Vet Strat Recycler
+Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
+1.3 mission sources and new VRV code. You can read and build the source here.
 
-- **Every multiplayer strat map is an Instant Action skirmish**
-  (`[VRV] <map name>`, 179 maps with the current VSR packs), against up to 14
-  computers on FFA maps, each with its own race and alliance group, on VRV's
-  own Instant Action screen (MPI rules, VSR modes, AI plan sets).
-- **Smarter computers**: VSR's AIP extras plus AI_Unit's BZCC Stock Expansion
-  ideas, and an optional named AI Commander.
-- **New orders**: Find Pool for scavengers, Heal All for service trucks, and
-  Go To that answers fire (Ctrl+Space for a forced Go To).
-- **VSR features** for strategy and Instant Action: ST options, ST Capture,
-  MPI, portals, attached weapons, Cerberi Demon carriers and more.
-- **Bug fixes** in the 1.3 code base, listed in [docs/CHANGES.md](docs/CHANGES.md)
-  and, for the VSR author, in [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
-- `VRV.log` in the profile folder records the mode, computer placement, plans
-  and VRV's orders.
+**0.0.1 is the first public test release.** Installer and data-generation checks
+pass; gameplay reports across maps and modes are welcome.
 
-## Status
+## Start playing
 
-Version 0.0.1 (`VERSION`), a test release. Release notes:
-[CHANGELOG.md](CHANGELOG.md); what changed against the 1.3 source, file by
-file: [docs/CHANGES.md](docs/CHANGES.md); the status of each VSR behaviour:
-[docs/BEHAVIOR_SPEC.md](docs/BEHAVIOR_SPEC.md).
+You need Battlezone Combat Commander on Steam, Windows PowerShell 5.1 or later,
+and [VSR](https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293) with
+**all eight required asset packs**, including its map packs. The
+[tester guide](docs/TESTING.md#you-need) lists their names and Workshop IDs.
+Let Steam finish downloading them, then start and close the game once.
 
-| DLL | Base |
+1. Download **[VRV-0.0.1.zip](https://github.com/vacterro/vacuum_recycler_variant/releases/download/v0.0.1/VRV-0.0.1.zip)** from the release assets.
+2. Extract the complete archive outside the game's `VRV` folder.
+3. Open the extracted `VRV-0.0.1` folder and run **`install.cmd`**.
+4. Start Steam, then run **`VRV.bat`** from the game folder. In Instant Action,
+   choose a map labelled **`[VRV]`**.
+
+The installer finds the game through Steam. You can also select its folder:
+
+```powershell
+.\install.cmd -BzDir "D:\SteamLibrary\steamapps\common\BZ2R"
+```
+
+VRV uses a separate pilot and saves under
+`Documents\My Games\Battlezone Combat Commander\VRV`. Create a new pilot on
+first launch. To remove the mod, close the game and run `uninstall.cmd`.
+Your VRV profile is kept. Reinstall after a VSR update to regenerate maps and
+AI settings from the updated files.
+
+## What changes
+
+| Feature | In the game |
 |---|---|
-| `Strategy02.dll` | 1.3 public `Strategy02` + VSR ST options, ST Capture, MPI |
-| `Instant.dll` | 1.3 public `InstantMission` + VRV skirmish engine |
-| `deathmatch01.dll` | 1.3 public `Deathmatch01` |
-| `mpinstant.dll` | 1.3 public `MPInstant` / `StratInstant` |
-| `StratCTF.dll` | 1.3 public `StratCTF` |
+| **More skirmishes** | Installed multiplayer strategy maps become Instant Action maps: 179 with the tested VSR packs. |
+| **Up to 14 computers** | FFA maps use their available bases; each computer has its own race and alliance group. |
+| **Smarter opponents** | Escort, service, patrol and base-defence behaviours, plus an optional named AI Commander. |
+| **New orders** | Scavengers get **Find Pool**; service trucks get **Heal All**. Go To units answer incoming fire; **Ctrl+Space** gives a forced Go To. |
+| **VSR modes** | Strategy options, ST Capture, MPI, portals, attached weapons and Cerberi Demon carriers. Feature status is tracked in the [behaviour spec](docs/BEHAVIOR_SPEC.md). |
+| **Mission fixes** | Fixes to the public 1.3 mission code, with [changes by file](docs/CHANGES.md) and [bug notes](docs/BUGFIX_LIST_GBD.md). |
 
-## Release package
+### Testing 0.0.1
 
-```
-build.cmd release
-powershell -NoProfile -File tools\New-Release.ps1   :: dist\VRV-<version>\ and dist\VRV-<version>.zip
-```
+Try several maps, different races and alliances, and two or more missions in
+one game session. For multiplayer, every player needs the same VRV version
+and the required VSR data. The [tester guide](docs/TESTING.md#please-test)
+has the checklist and log locations.
 
-The package has the DLLs, VRV's data, the installer with `install.cmd` /
-`uninstall.cmd`, the changelog and the tester notes
-([docs/TESTING.md](docs/TESTING.md) as its README). It contains no VSR or
-stock game file.
+Known limitations:
 
-## Build
+- Reactive Go To is disabled in network games.
+- Heal All uses command slot 6, where the engine puts Hunt.
+- Saves from earlier test builds are incompatible; start a new game.
+- Some VSR behaviours still need gameplay coverage. See the
+  [behaviour spec](docs/BEHAVIOR_SPEC.md) and [release notes](CHANGELOG.md).
 
-Requirements: Visual Studio 2022 Build Tools with the C++ workload (MSVC x86),
-and an installed copy of BZCC, which provides `ScriptUtils.h`, `AiCmds.h` and
-`battlezone2.lib`.
+## Build and contribute
 
-```
-build.cmd release            :: all DLLs into build\release
-build.cmd debug Strategy02   :: one DLL, debug build
-```
+Build requirements: Visual Studio 2022 Build Tools with the C++ workload
+(MSVC x86), plus an installed copy of BZCC for its SDK headers and import library.
 
-`BZCC_DIR` overrides the game folder, `VCVARS` the path to `vcvars32.bat`.
-
-Checks (each prints PASS or stops at the first failure):
-
-```
-powershell -NoProfile -File tools\Test-SkirmishCapacity.ps1  :: map capacity, wrappers, option pages
-powershell -NoProfile -File tools\Test-TauntFiles.ps1        :: every taunt category has a file
-powershell -NoProfile -File tools\Test-AiOverrides.ps1       :: AI Commander craft, Heal All label
-powershell -NoProfile -File tools\Test-KeyBindings.ps1       :: Ctrl+Space binding, forced Go To, no interface names
+```powershell
+git clone https://github.com/vacterro/vacuum_recycler_variant.git
+cd vacuum_recycler_variant
+$env:BZCC_DIR = 'D:\SteamLibrary\steamapps\common\BZ2R'
+.\build.cmd release
 ```
 
-## Run locally
+The five DLLs are written to `build\release`. To create and verify a player package:
 
-```
-powershell -File install.ps1            :: copies build\release into <BZCC>\VRV (game found through Steam, or -BzDir)
-<BZCC>\VRV.bat                         :: starts the game with /config VRV.cfg
-powershell -File install.ps1 -Uninstall :: removes everything install.ps1 created
-```
-
-The install needs the VSR workshop item and its asset packs downloaded by Steam;
-the VRV folder links to them with directory junctions and puts the VRV DLLs in
-front, so the game picks VRV code with VSR data. The game runs with its own
-profile under `My Games\Battlezone Combat Commander\VRV` (new pilot, separate
-saves and logs). The game log does not say which file a mission DLL came from;
-check the running process instead:
-
-```
-(Get-Process battlezone2).Modules | Where-Object ModuleName -like '*.dll' | Select-Object FileName
+```powershell
+.\tools\New-Release.ps1
+.\tools\Test-Release.ps1
 ```
 
-Mission DLLs are looked up as `missions\<name>.dll` under each added directory,
-which is why they live in `VRV\Core\Missions`.
+The package includes an installer, tester notes, documentation and payload
+checksums; `dist\VRV-0.0.1.zip.sha256` identifies the archive. GitHub Actions
+runs the self-contained key-binding, AI and skirmish checks on Windows
+PowerShell 5.1 and PowerShell 7. Building the DLLs and testing the full package
+also require the local BZCC SDK.
 
-Instant Action lists the generated skirmish maps as `[VRV] <map name>`; the
-copies live in `VRV\Core\Missions\Instant\VRV Skirmish` and are rebuilt by
-every install from the maps on that machine (nothing from VSR is
-redistributed).
+See [development notes](docs/DEVELOPMENT.md) for commands, source layout and
+multiplayer constraints, and [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports
+and pull requests.
 
-Start games through the shell menus. Loading a map straight from the command
-line skips the shell setup (races, AIP names), so the mission has nothing to
-build and ends at once.
+## Credits and source origins
 
-## Multiplayer notes
+VRV is maintained by [vacterro / vacuum34](https://github.com/vacterro).
+Thanks to the Battlezone II 1.3 team for the public mission sources, the VSR
+team (General BlackDragon, Feared_1 and others) for VSR, and AI_Unit (JJ173)
+for BZCC Stock Expansion ideas and attributed taunt content.
 
-BZCC runs multiplayer in lockstep: every machine runs the same DLL code on the
-same inputs and must reach the same state. Never branch game state on the local
-player, never read wall-clock time or uninitialised memory, and keep floating
-point at `/fp:precise` (set in `build.cmd`). The DLLs keep the stock file names
-because maps select their DLL by name (`dllName` inside the `.bzn`); VRV is
-loaded as a config, so all players in a game load the same files.
-
-## Layout
-
-| Path | What |
-|---|---|
-| `src/shared/` | Shared mission framework from the 1.3 source, ported to the BZCC SDK |
-| `src/strategy/` | `Strategy02.dll` |
-| `src/instant/`, `src/mpinstant/`, `src/deathmatch/`, `src/stratctf/` | The other mission DLLs |
-| `mod/` | Files installed into the game: `VRV.cfg`, later `Data/` overrides |
-| `docs/` | Behavior spec, provenance rules, change log |
+VSR and stock game assets are loaded from the player's installation. Source
+origins and upstream terms are recorded in [PROVENANCE.md](docs/PROVENANCE.md)
+and [CREDITS.md](CREDITS.md).

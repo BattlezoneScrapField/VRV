@@ -36,10 +36,20 @@ redistributed.
   `uninstall.cmd`; the installer finds the game through Steam (or takes
   `-BzDir`) and checks that VSR and its required workshop items are there.
   Tester notes: `README.md` in the archive (`docs/TESTING.md`).
+- All eight VSR asset packs are mandatory. Installation and removal support
+  paths with spaces, brackets and non-ASCII characters; the CMD launchers
+  preserve failures and leave the error visible.
+- The archive includes checksums for every payload file and an adjacent
+  `.zip.sha256` file. The installed version is saved as `VRV\VERSION`.
+- English and Russian tester guides, source-origin notes and credits are
+  included. GitHub provides bug-report forms and Windows PowerShell checks.
 - `install.ps1` sets up a local install next to the game: `VRV.cfg`,
   `VRV.bat` and a `VRV` folder with the DLLs, VRV's data and directory
   junctions to the VSR workshop item and its asset packs. `-Uninstall`
   removes all of it; nothing Steam owns is changed.
+- Removal detaches directory junctions without following them, including
+  broken links. Preexisting or subsequently edited `steam_appid.txt` files
+  are preserved.
 - Start the game with `VRV.bat` (`battlezone2.exe /nointro /config VRV.cfg`).
   VRV uses its own profile folder, `My Games\Battlezone Combat Commander\VRV`,
   with its own pilots, saves and logs.

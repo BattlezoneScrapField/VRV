@@ -7,19 +7,35 @@ computer opponents and new orders for your units. What is new is listed in
 `CHANGELOG.md`.
 
 This is a test build. Thanks for trying it; bug reports are the point.
+Russian instructions are included in the archive as `docs/README.ru.md`.
 
 ## You need
 
 - Battlezone Combat Commander on Steam.
-- The VSR mod from the Steam Workshop (Vet Strat Recycler Variant) with the
-  items it requires (Steam subscribes them with it). Start the game once
-  after subscribing so Steam downloads everything.
-- Windows with PowerShell (built in).
+- [Vet Strat Recycler Variant (VSR)](https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293)
+  from the Steam Workshop, with all eight required asset packs below.
+  Let Steam finish downloading them, then start and close the game once.
+- Windows with Windows PowerShell 5.1 (built into Windows 10/11).
+
+All eight packs are required, including the map packs. The installer reports
+the Workshop IDs of any missing items.
+
+| Workshop ID | Required item |
+|---|---|
+| 3532748119 | VSR Asset Pack |
+| 1329659846 | Aegeis' VSR map pack |
+| 2785557433 | FE:R Shared Asset Pack |
+| 2785542655 | FE:R Hadean Asset Pack |
+| 2814914461 | FE:R Cerberi Asset Pack |
+| 2049956570 | ISDF Model Pack |
+| 3493379153 | FE:R Scion Asset Pack |
+| 2467249743 | Gravey's VSR Map Pack |
 
 ## Install
 
 1. Close the game.
-2. Unzip this archive anywhere.
+2. Extract the complete archive to a folder outside the game's `VRV` folder.
+   Open the extracted `VRV-0.0.1` folder; do not run files inside the ZIP.
 3. Run `install.cmd`.
 
 The installer finds the game through Steam. If it cannot, run it from a
@@ -37,6 +53,7 @@ first start.
 
 Running `install.cmd` again reinstalls (do it after a VSR update too: the
 skirmish maps and AI settings are made from your installed VSR files).
+The installed version is recorded in the game's `VRV\VERSION` file.
 
 ## Play
 
@@ -63,17 +80,25 @@ it works). Instant Action lists the VRV skirmish maps as `[VRV] <map name>`.
 
 ## Report a problem
 
-Send what you did, the map and your settings, and these files from
-`Documents\My Games\Battlezone Combat Commander\`:
+Send the VRV version (`0.0.1`), what you did, the map and your settings,
+whether it was single-player or multiplayer, and these files from
+`Documents\My Games\Battlezone Combat Commander\` after closing the game:
 
-- `VRV\VRV.log` (VRV's own log; copy it after closing the game)
+- `VRV\VRV.log` (VRV's own log)
 - the newest `Battlezone*.log` (after a crash it is named
   `Battlezone-Crashed <date>.log`)
+
+Also include `SHA256SUMS.txt` from the extracted release. It identifies the
+DLLs, installer and data files in this package. If the install fails, send
+the error text shown by `install.cmd`.
 
 ## Uninstall
 
 Close the game and run `uninstall.cmd`. It removes everything the installer
 added; your VRV profile in `Documents\My Games` stays.
+For a manually selected game folder, pass the same path again:
+`uninstall.cmd -BzDir "D:\SteamLibrary\steamapps\common\BZ2R"`.
+Existing `steam_appid.txt` files, or ones edited after installation, stay.
 
 ## Known limitations
 

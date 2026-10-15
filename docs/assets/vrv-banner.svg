@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="title desc">
+  <title id="title">VRV — Vacuum Recycler Variant</title>
+  <desc id="desc">A dark blue command display with a mint recycler emblem. Mission DLLs for Battlezone Combat Commander: skirmish, smarter AI, new orders.</desc>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#17283d" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="360" rx="18" fill="#0b1424"/>
+  <rect x="1" y="1" width="1278" height="358" rx="17" fill="url(#grid)" stroke="#24354b"/>
+  <path d="M0 283H1280M1001 0V360" stroke="#24354b"/>
+  <path d="M0 284H1280" stroke="#050d19"/>
+  <path d="M37 35H63M37 35V61M1217 35H1243V61M37 299V325H63M1217 325H1243V299" fill="none" stroke="#5ce0b1" stroke-width="2"/>
+  <g transform="translate(158 143)">
+    <path d="M0-91 79-46V46L0 91-79 46V-46Z" fill="#102c32" stroke="#5ce0b1" stroke-width="2"/>
+    <path d="M0-108 94-54V54L0 108-94 54V-54Z" fill="none" stroke="#294850" stroke-dasharray="6 8"/>
+    <path d="M-37-22-13-55H23L39-29H16L7-42-11-17Z" fill="#5ce0b1"/>
+    <path d="M47-10 64 27 46 58H15L27 38H43L30 10Z" fill="#5ce0b1"/>
+    <path d="M0 56H-40L-59 24-44-3-32 17-40 30H-9Z" fill="#5ce0b1"/>
+    <path d="M-9-16 10-5 10 17-9 28-28 17V-5Z" fill="#0b1424" stroke="#8bb8ff" stroke-width="2"/>
+  </g>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="299" y="72" font-size="13" font-weight="600" letter-spacing="3" fill="#8bb8ff">BATTLEZONE COMBAT COMMANDER</text>
+    <text x="292" y="181" font-size="111" font-weight="800" letter-spacing="-5" fill="#f2f6ff">VRV</text>
+    <text x="300" y="226" font-size="25" letter-spacing="1" fill="#c6d5e7">Vacuum Recycler Variant</text>
+    <text x="1063" y="74" font-size="12" letter-spacing="2" fill="#8da1b9">UP TO</text>
+    <text x="1047" y="186" font-size="112" font-weight="300" fill="#5ce0b1">14</text>
+    <text x="1049" y="223" font-size="14" letter-spacing="2" fill="#c6d5e7">COMPUTER TEAMS</text>
+    <text x="74" y="325" font-size="13" font-weight="600" letter-spacing="2" fill="#5ce0b1">MISSION DLLS</text>
+    <text x="302" y="325" font-size="13" letter-spacing="2" fill="#b3c5dc">SKIRMISH</text>
+    <circle cx="449" cy="320" r="2" fill="#526d8a"/>
+    <text x="478" y="325" font-size="13" letter-spacing="2" fill="#b3c5dc">SMARTER AI</text>
+    <circle cx="649" cy="320" r="2" fill="#526d8a"/>
+    <text x="678" y="325" font-size="13" letter-spacing="2" fill="#b3c5dc">NEW ORDERS</text>
+    <text x="1072" y="325" font-size="12" letter-spacing="2" fill="#8da1b9">EST. 2026</text>
+  </g>
+</svg>

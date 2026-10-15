@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a gameplay improvement or development tool.
+title: "[Idea]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to improve?
+      description: Describe the map, mode or situation. English or Russian is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What should the player see or be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: References or examples
+      description: Public documentation, screenshots or gameplay examples, if available.

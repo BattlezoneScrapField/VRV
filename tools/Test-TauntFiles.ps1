@@ -5,7 +5,7 @@ the game's own Taunts<suffix>.otf (bz2r_loc\bz2r_en) or one in mod\Data.
 #>
 [CmdletBinding()]
 Param(
-	[string]$BzDir = "V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R",
+	[Parameter(Mandatory)] [string]$BzDir,
 	[string]$Source
 )
 

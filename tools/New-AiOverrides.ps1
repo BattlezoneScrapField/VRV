@@ -158,8 +158,8 @@ function Set-OdfValues([System.Collections.Generic.List[string]]$Lines, [string]
 
 $index = @{}
 foreach ($dir in $Source) {
-	if (-not (Test-Path $dir)) { continue }
-	Get-ChildItem -Path $dir -Recurse -File -Filter "*.odf" -ErrorAction SilentlyContinue | ForEach-Object {
+	if (-not (Test-Path -LiteralPath $dir)) { continue }
+	Get-ChildItem -LiteralPath $dir -Recurse -File -Filter "*.odf" -ErrorAction SilentlyContinue | ForEach-Object {
 		$name = $_.BaseName.ToLowerInvariant()
 		if (-not $index.ContainsKey($name)) { $index[$name] = $_.FullName }
 	}
@@ -191,7 +191,7 @@ function Get-RootClass([string]$Name) {
 
 # --------------------------------------------------------------------------
 
-if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
+if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 $written = 0

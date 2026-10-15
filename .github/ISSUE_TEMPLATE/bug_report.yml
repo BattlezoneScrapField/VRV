@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a gameplay or installation problem in VRV.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing VRV. Close the game before copying logs.
+        You can write this report in English or Russian.
+  - type: input
+    id: version
+    attributes:
+      label: VRV version
+      description: From the release name or the game's VRV/VERSION file.
+      placeholder: "0.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Game mode
+      options:
+        - Instant Action
+        - Multiplayer strategy
+        - MPI
+        - ST Capture
+        - Deathmatch / StratCTF
+        - Installation / removal
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows version, map and settings
+      placeholder: "Windows 11; Ice Path; Experimental; 14 computers; AI Commander on"
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, what happened, and what did you expect?
+      placeholder: |
+        1. Start ...
+        2. ...
+        Expected:
+        Actual:
+    validations:
+      required: true
+  - type: textarea
+    id: network
+    attributes:
+      label: Multiplayer details
+      description: For network games, include player count and whether VRV versions and VSR data match.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, screenshots or installer errors
+      description: |
+        After closing the game, attach VRV/VRV.log and the newest Battlezone*.log
+        from Documents/My Games/Battlezone Combat Commander. You can also attach
+        the release's SHA256SUMS.txt. For install errors, copy the error text here.

@@ -9,7 +9,7 @@ rem (dllName in the .bzn), and VRV ships as a config mod, so every player in a
 rem game loads the same files and the names never collide with the stock ones.
 rem
 rem Environment overrides:
-rem   BZCC_DIR  - BZCC install folder holding ScriptUtils.h and battlezone2.lib
+rem   BZCC_DIR  - required: BZCC folder holding ScriptUtils.h and battlezone2.lib
 rem   VCVARS    - path to vcvars32.bat
 
 setlocal EnableExtensions EnableDelayedExpansion
@@ -26,7 +26,10 @@ if not "%~1"=="" (
 )
 if "%TARGETS%"=="" set "TARGETS=Strategy02 Instant deathmatch01 mpinstant StratCTF"
 
-if "%BZCC_DIR%"=="" set "BZCC_DIR=V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R"
+if "%BZCC_DIR%"=="" (
+  echo ERROR: Set BZCC_DIR to the BZCC install folder holding ScriptUtils.h and battlezone2.lib.
+  exit /b 1
+)
 if "%VCVARS%"=="" (
   for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VCVARS=%%I\VC\Auxiliary\Build\vcvars32.bat"
 )
@@ -35,7 +38,7 @@ if not exist "%VCVARS%" (
   exit /b 1
 )
 if not exist "%BZCC_DIR%\ScriptUtils.h" (
-  echo ERROR: %BZCC_DIR%\ScriptUtils.h not found. Set BZCC_DIR to the BZCC install folder.
+  echo ERROR: "%BZCC_DIR%\ScriptUtils.h" not found. Set BZCC_DIR to the BZCC install folder.
   exit /b 1
 )
 

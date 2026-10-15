@@ -31,8 +31,8 @@ $latin1 = [System.Text.Encoding]::GetEncoding(28591)
 
 $found = $null
 foreach ($dir in $Source) {
-	if (-not (Test-Path $dir)) { continue }
-	$found = Get-ChildItem -Path $dir -Recurse -File -Filter "bzgame_keys.cfg" -ErrorAction SilentlyContinue | Select-Object -First 1
+	if (-not (Test-Path -LiteralPath $dir)) { continue }
+	$found = Get-ChildItem -LiteralPath $dir -Recurse -File -Filter "bzgame_keys.cfg" -ErrorAction SilentlyContinue | Select-Object -First 1
 	if ($found) { break }
 }
 if (-not $found) { throw "bzgame_keys.cfg not found in the game data." }

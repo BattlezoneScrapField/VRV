@@ -5,18 +5,21 @@ Packs a VRV release for players: dist\VRV-<version>\ and dist\VRV-<version>.zip.
 .DESCRIPTION
 The package holds the built DLLs (Missions\), VRV's data (mod\), the
 installer with the install-time generators, install.cmd / uninstall.cmd,
-the changelog and the tester notes (docs\TESTING.md as README.md). It holds
+the changelog, referenced documentation, and the tester notes
+(docs\TESTING.md as README.md). It holds
 no VSR or stock game file: the installer makes VRV's data from the player's
 own installed files. Build first: build.cmd release.
 #>
 [CmdletBinding()]
 Param(
+	[ValidateSet("release", "debug")]
 	[string]$Config = "release"
 )
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path $PSScriptRoot -Parent
-$version = (Get-Content (Join-Path $repo "VERSION") -TotalCount 1).Trim()
+$version = (Get-Content -LiteralPath (Join-Path $repo "VERSION") -TotalCount 1).Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
 $name = "VRV-$version"
 $dist = Join-Path $repo "dist"
 $out = Join-Path $dist $name
@@ -25,46 +28,56 @@ $build = Join-Path $repo "build\$Config"
 $dlls = @("Strategy02", "Instant", "deathmatch01", "mpinstant", "StratCTF")
 
 foreach ($d in $dlls) {
-	if (-not (Test-Path (Join-Path $build "$d.dll"))) { throw "$d.dll missing in $build. Run build.cmd $Config first." }
+	if (-not (Test-Path -LiteralPath (Join-Path $build "$d.dll") -PathType Leaf)) { throw "$d.dll missing in $build. Run build.cmd $Config first." }
 }
-if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-if (Test-Path $zip) { Remove-Item -Force $zip }
-New-Item -ItemType Directory -Force (Join-Path $out "Missions"), (Join-Path $out "tools") | Out-Null
+$tools = @("New-AiOverrides.ps1", "New-SkirmishMaps.ps1", "New-KeyBindings.ps1")
+$files = @("install.ps1", "install.cmd", "uninstall.cmd", "VERSION", "CHANGELOG.md", "CREDITS.md")
+$docs = @("CHANGES.md", "BUGFIX_LIST_GBD.md", "BEHAVIOR_SPEC.md", "PROVENANCE.md", "IDEAS_StockExpansion.md", "README.ru.md")
+foreach ($f in $files + @("mod\VRV.cfg", "docs\TESTING.md") + @($tools | ForEach-Object { "tools\$_" }) + @($docs | ForEach-Object { "docs\$_" })) {
+	if (-not (Test-Path -LiteralPath (Join-Path $repo $f) -PathType Leaf)) { throw "Release file missing: $f" }
+}
 
-foreach ($d in $dlls) { Copy-Item (Join-Path $build "$d.dll") (Join-Path $out "Missions") }
-Copy-Item -Recurse (Join-Path $repo "mod") $out
-foreach ($t in @("New-AiOverrides.ps1", "New-SkirmishMaps.ps1", "New-KeyBindings.ps1")) {
-	Copy-Item (Join-Path $repo "tools\$t") (Join-Path $out "tools")
+# Validate the absolute output before replacing an earlier package. Reject
+# junctions anywhere in the old package so deletion stays inside dist.
+function Assert-RegularTree([string]$Path) {
+	$item = Get-Item -LiteralPath $Path -Force
+	if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Release output contains a link: $Path" }
+	if ($item.PSIsContainer) {
+		foreach ($child in Get-ChildItem -LiteralPath $Path -Force) { Assert-RegularTree $child.FullName }
+	}
 }
-foreach ($f in @("install.ps1", "VERSION", "CHANGELOG.md")) { Copy-Item (Join-Path $repo $f) $out }
-Copy-Item (Join-Path $repo "docs\TESTING.md") (Join-Path $out "README.md")
+$dist = [IO.Path]::GetFullPath($dist)
+$out = [IO.Path]::GetFullPath($out)
+if ((Split-Path $out -Parent) -ine $dist) { throw "Release output is outside dist: $out" }
+if ((Test-Path -LiteralPath $dist) -and ((Get-Item -LiteralPath $dist -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "dist must be a regular directory." }
+if (Test-Path -LiteralPath $out) {
+	Assert-RegularTree $out
+	Remove-Item -LiteralPath $out -Recurse -Force
+}
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+New-Item -ItemType Directory -Force (Join-Path $out "Missions"), (Join-Path $out "tools"), (Join-Path $out "docs") | Out-Null
+
+foreach ($d in $dlls) { Copy-Item -LiteralPath (Join-Path $build "$d.dll") -Destination (Join-Path $out "Missions") }
+Copy-Item -LiteralPath (Join-Path $repo "mod") -Destination $out -Recurse
+foreach ($t in $tools) {
+	Copy-Item -LiteralPath (Join-Path $repo "tools\$t") -Destination (Join-Path $out "tools")
+}
+foreach ($f in $files) { Copy-Item -LiteralPath (Join-Path $repo $f) -Destination $out }
+foreach ($d in $docs) { Copy-Item -LiteralPath (Join-Path $repo "docs\$d") -Destination (Join-Path $out "docs") }
+Copy-Item -LiteralPath (Join-Path $repo "docs\TESTING.md") -Destination (Join-Path $out "README.md")
 
 $ascii = [System.Text.Encoding]::ASCII
-[System.IO.File]::WriteAllText((Join-Path $out "install.cmd"), (@(
-	"@echo off",
-	"rem Installs VRV $version into Battlezone Combat Commander (found through Steam).",
-	"rem Close the game first. Arguments go to install.ps1, e.g. -BzDir ""D:\SteamLibrary\steamapps\common\BZ2R"".",
-	"powershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0install.ps1"" %*",
-	"pause"
-) -join "`r`n") + "`r`n", $ascii)
-[System.IO.File]::WriteAllText((Join-Path $out "uninstall.cmd"), (@(
-	"@echo off",
-	"rem Removes VRV from Battlezone Combat Commander. Close the game first.",
-	"powershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0install.ps1"" -Uninstall %*",
-	"pause"
-) -join "`r`n") + "`r`n", $ascii)
-
-# Checksums of the DLLs, for bug reports.
-$sha = [System.Security.Cryptography.SHA256]::Create()
-$sums = foreach ($d in $dlls) {
-	$bytes = [System.IO.File]::ReadAllBytes((Join-Path $out "Missions\$d.dll"))
-	$hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "").ToLowerInvariant()
-	"$hash  Missions/$d.dll"
+# Hash every package file, including installer and data, for bug reports.
+$sums = foreach ($file in Get-ChildItem -LiteralPath $out -Recurse -File | Sort-Object FullName) {
+	$hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+	$relative = $file.FullName.Substring($out.Length + 1).Replace('\', '/')
+	"$hash  $relative"
 }
-$sha.Dispose()
 [System.IO.File]::WriteAllText((Join-Path $out "SHA256SUMS.txt"), (($sums -join "`r`n") + "`r`n"), $ascii)
 
-Compress-Archive -Path $out -DestinationPath $zip
-$files = @(Get-ChildItem -Recurse -File $out).Count
-Write-Host "Release $name : $files files, $([math]::Round((Get-Item $zip).Length / 1KB)) KB -> $zip"
+Compress-Archive -LiteralPath $out -DestinationPath $zip
+$zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText("$zip.sha256", "$zipHash  $name.zip`r`n", $ascii)
+$fileCount = @(Get-ChildItem -LiteralPath $out -Recurse -File).Count
+Write-Host "Release $name : $fileCount files, $([math]::Round((Get-Item -LiteralPath $zip).Length / 1KB)) KB -> $zip"
 return $zip
