@@ -154,6 +154,7 @@ public:
 
 	// Anchor ordnance (VSR "DLLAnchor").
 	virtual void PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
+	virtual void ProcessCommand(unsigned long crc) { m_Cpu.ProcessCommand(crc); }
 
 private:
 	// Rest of calls are internal functions, thus made private.

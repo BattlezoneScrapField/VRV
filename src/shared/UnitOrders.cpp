@@ -46,6 +46,10 @@ static const float kHEAL_ENEMY_BASE = 400.0f;
 static const float kHEAL_UNITS_NEAR = 150.0f;
 // A truck this close to its recycler is home.
 static const float kHEAL_HOME = 60.0f;
+// Ctrl+Space marks the selected units on Go To for this long.
+static const int kFORCE_WINDOW_SECONDS = 1;
+static const char *kFORCE_GOTO_COMMAND = "vrv.forcegoto";
+
 // Seconds between looks: while repairing (is it still safe?) and when idle.
 static const int kHEAL_BUSY_LOOK_SECONDS = 5;
 static const int kHEAL_IDLE_LOOK_SECONDS = 5;
@@ -53,6 +57,14 @@ static const int kHEAL_IDLE_LOOK_SECONDS = 5;
 static bool IsClass(const char *ObjClass, const char *Name)
 {
 	return _stricmp(ObjClass, Name) == 0;
+}
+
+// Craft that fight: reactive Go To applies to these (not turrets).
+static bool IsFighterClass(const char *ObjClass)
+{
+	return IsClass(ObjClass, "CLASS_WINGMAN") || IsClass(ObjClass, "CLASS_HOVER") ||
+		IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") ||
+		IsClass(ObjClass, "CLASS_WALKER") || IsClass(ObjClass, "CLASS_MORPHTANK");
 }
 
 static float DistanceTo(Handle a, Handle b)
@@ -109,6 +121,16 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 		const int e = FreeSlot(m_Extractor, m_NumExtractors, MAX_EXTRACTORS);
 		if(e >= 0)
 			m_Extractor[e] = h;
+	}
+	else if(IsFighterClass(ObjClass))
+	{
+		const int u = FreeSlot(m_Fighter, m_NumFighters, MAX_FIGHTERS);
+		if(u >= 0)
+		{
+			m_Fighter[u] = h;
+			m_FighterInGoto[u] = 0;
+			m_FighterForced[u] = 0;
+		}
 	}
 	else if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH"))
 	{
@@ -549,12 +571,80 @@ void UnitOrders::UpdateTruck(int t, int TPS)
 	m_TruckOrder[t] = CMD_NONE;
 }
 
+void UnitOrders::ProcessCommand(unsigned long crc)
+{
+	if(m_ReactiveGoto && (crc == CalcCRC(kFORCE_GOTO_COMMAND)))
+		m_ForceUntil = m_TurnCounter + kFORCE_WINDOW_SECONDS * 20; // turns; generous at any TPS
+}
+
+// Reactive Go To: a combat craft of the local player on a Go To order that
+// an enemy shot first turns on that enemy, unless its Go To is forced.
+void UnitOrders::UpdateFighter(int f)
+{
+	const Handle h = m_Fighter[f];
+	if(GetCurrentCommand(h) != CMD_GO)
+	{
+		m_FighterInGoto[f] = 0;
+		m_FighterForced[f] = 0;
+		return;
+	}
+	const int shotMs = (int)(GetLastEnemyShot(h) * 1000.0f);
+	if(!m_FighterInGoto[f])
+	{
+		m_FighterInGoto[f] = 1;
+		m_FighterForced[f] = 0;
+		m_FighterShotMs[f] = shotMs;
+	}
+	if((m_TurnCounter <= m_ForceUntil) && IsSelected(h))
+		m_FighterForced[f] = 1;
+	if(m_FighterForced[f] || (shotMs <= m_FighterShotMs[f]))
+		return;
+	m_FighterShotMs[f] = shotMs;
+
+	const Handle shooter = GetWhoShotMe(h);
+	if((shooter == 0) || !IsAlive2(shooter))
+		return;
+	const int team = GetTeamNum(h);
+	const int other = GetTeamNum(shooter);
+	if((other == 0) || (other == team) || IsTeamAllied(team, other))
+		return;
+	Attack(h, shooter, kPLAYER_PRIORITY);
+	m_FighterInGoto[f] = 0;
+	VrvLog("Reactive Go To: unit %d drops its Go To and attacks %d", h, shooter);
+}
+
 void UnitOrders::Execute(int TPS)
 {
 	if(TPS <= 0)
 		TPS = 10;
 	if((++m_TurnCounter % kCHECK_TURNS) != 0)
 		return;
+
+	if(m_ReactiveGoto)
+	{
+		// The command the Ctrl+Space binding runs (once per loaded DLL).
+		static bool s_CommandMade = false;
+		if(!s_CommandMade)
+		{
+			IFace_CreateCommand(kFORCE_GOTO_COMMAND);
+			s_CommandMade = true;
+		}
+		const int localTeam = GetLocalPlayerTeamNumber();
+		for(int f = 0; f < m_NumFighters; ++f)
+		{
+			if(m_Fighter[f] == 0)
+				continue;
+			if(!IsAround(m_Fighter[f]))
+			{
+				m_Fighter[f] = 0;
+				continue;
+			}
+			if(GetTeamNum(m_Fighter[f]) == localTeam)
+				UpdateFighter(f);
+		}
+		while((m_NumFighters > 0) && (m_Fighter[m_NumFighters - 1] == 0))
+			--m_NumFighters;
+	}
 	AssignPools();
 	for(int s = 0; s < m_NumScavs; ++s)
 	{

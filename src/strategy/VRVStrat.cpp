@@ -780,6 +780,8 @@ void Strategy02::Init(void)
 	// ivar121: the order a new morph tank gets; nav beacons stay on the map.
 	m_Cpu.SetMorphDeployType(GetVarItemInt("network.session.ivar121"));
 	m_Cpu.SetKeepNavsInside(true);
+	// Reactive Go To in local games only: the Ctrl+Space key is local.
+	m_Cpu.SetReactiveGoto(!IsNetworkOn());
 	m_RespawnInvulnerableSecs = GetVarItemInt("network.session.ivar120");
 	if(m_RespawnInvulnerableSecs < 0)
 		m_RespawnInvulnerableSecs = 0;

@@ -143,6 +143,10 @@ public:
 	// VSR world rules (see WorldRules.h).
 	void SetMorphDeployType(int Type) { m_World.SetMorphDeployType(Type); }
 	void SetKeepNavsInside(bool On) { m_World.SetKeepNavsInside(On); }
+	// Reactive Go To for the local player's combat craft (UnitOrders);
+	// local games only.
+	void SetReactiveGoto(bool On) { m_Orders.SetReactiveGoto(On); }
+	void ProcessCommand(unsigned long crc) { m_Orders.ProcessCommand(crc); }
 	void PreOrdnanceHit(Handle Shooter, Handle Victim, int OrdnanceTeam, const char *OrdnanceODF)
 	{
 		m_World.PreOrdnanceHit(Shooter, Victim, OrdnanceTeam, OrdnanceODF);

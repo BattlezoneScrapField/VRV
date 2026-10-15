@@ -186,6 +186,7 @@ public:
 
 	// Anchor ordnance (VSR "DLLAnchor").
 	virtual void PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
+	virtual void ProcessCommand(unsigned long crc) { m_Cpu.ProcessCommand(crc); }
 
 	// ivar50 (player friendly fire) and ivar120 (respawn invulnerability).
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);

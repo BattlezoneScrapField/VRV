@@ -22,18 +22,31 @@
 //   building to repair it services damaged units around it, else drives back
 //   to its recycler and looks again every few seconds. Any other order from
 //   the player ends the job.
+// - Reactive Go To (local games only, SetReactiveGoto): a combat craft of
+//   the local player on a Go To order that an enemy shoots first drops the
+//   order and attacks that enemy. Ctrl+Space (the "vrv.forcegoto" command,
+//   bound by tools/New-KeyBindings.ps1 together with the usual Space order)
+//   marks the selected units' Go To as forced: they drive on as before. The
+//   mark lasts until the Go To ends. Turrets are left alone. Off in network
+//   games: the key press is local, and an order the other machines do not
+//   see would break lockstep.
 //
 // Lockstep-safe: game state only.
 class UnitOrders
 {
 public:
-	enum { MAX_POOLS = 128, MAX_EXTRACTORS = 128, MAX_SCAVS = 64, MAX_TRUCKS = 32 };
+	enum { MAX_POOLS = 128, MAX_EXTRACTORS = 128, MAX_SCAVS = 64, MAX_TRUCKS = 32, MAX_FIGHTERS = 128 };
 
 	UnitOrders(void);
 	void Init(void);
 
 	void AddObject(Handle h, const char *ObjClass);
 	void Execute(int TPS);
+
+	// Reactive Go To for the local player's combat craft (see above).
+	void SetReactiveGoto(bool On) { m_ReactiveGoto = On ? 1 : 0; }
+	// Interface commands ("vrv.forcegoto").
+	void ProcessCommand(unsigned long crc);
 
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
@@ -46,6 +59,7 @@ private:
 	void AssignPools(void);
 	void UpdateScav(int s, int TPS);
 	void UpdateTruck(int t, int TPS);
+	void UpdateFighter(int f);
 	Handle HealTarget(Handle Truck) const;
 
 	Handle
@@ -55,6 +69,7 @@ private:
 		m_Scav[MAX_SCAVS],
 		m_Truck[MAX_TRUCKS],
 		m_TruckTarget[MAX_TRUCKS], // what a Heal All truck repairs now
+		m_Fighter[MAX_FIGHTERS],
 		h_last;
 
 	int
@@ -71,6 +86,12 @@ private:
 		m_TruckJob[MAX_TRUCKS],      // 1 while Heal All runs
 		m_TruckOrder[MAX_TRUCKS],    // the command Heal All gave it last
 		m_TruckNextLook[MAX_TRUCKS], // turn of its next look around
+		m_ReactiveGoto,
+		m_ForceUntil,                  // Ctrl+Space marks selected Go To units until this turn
+		m_NumFighters,
+		m_FighterInGoto[MAX_FIGHTERS], // 1 while on a Go To order
+		m_FighterForced[MAX_FIGHTERS], // 1: that Go To is forced
+		m_FighterShotMs[MAX_FIGHTERS], // GetLastEnemyShot() when the Go To began (ms)
 		i_last;
 };
 

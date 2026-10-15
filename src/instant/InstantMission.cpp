@@ -242,6 +242,8 @@ void instantMission::Setup(void)
 	m_Skirmish=0;
 	m_MpiRules=false;
 	m_Cpu.Init();
+	// Instant Action is always a local game.
+	m_Cpu.SetReactiveGoto(true);
 
 	m_Powerup1=NULL;
 	m_Powerup2=NULL;

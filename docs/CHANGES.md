@@ -258,6 +258,16 @@ For every team and game mode of Strategy02 and Instant:
   an enemy recycler or factory; with no building to repair, service the
   most damaged unit within 150 m, else drive back to the recycler and look
   again every 5 seconds. Any other order ends the job.
+- Reactive Go To (Instant Action, and Strategy02 in a local game): a combat
+  craft of the player (not a turret) on a plain Go To that an enemy shoots
+  first drops the Go To and attacks that enemy (`GetLastEnemyShot`,
+  `GetWhoShotMe`; `shared/UnitOrders.cpp`). Ctrl+Space gives the old
+  behaviour, a forced Go To: `tools/New-KeyBindings.ps1` copies the game's
+  `bzgame_keys.cfg` into VRV's data at install and binds Ctrl+Space to
+  `vrv.forcegoto` (a mission command; the DLL marks the selected units'
+  Go To as forced until it ends) followed by the usual Space order. Off in
+  network games: the key press is local and lockstep needs every machine
+  to give the same orders.
 - Taunts: the "player joined" category reads `Taunts_join.otf`, the name
   BZCC and VSR ship (1.3 looked for `_enter`; bug A15).
 - `install.ps1` refuses to run while the game is running: reinstalling

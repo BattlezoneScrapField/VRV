@@ -5,7 +5,8 @@ Installs a local VRV test build into Battlezone Combat Commander.
 .DESCRIPTION
 Creates, inside the BZCC folder:
   VRV.cfg            core config that loads VRV first, then the VSR data
-  VRV\Core\          VRV data overrides copied from mod\Data, and
+  VRV\Core\          VRV data overrides copied from mod\Data, AI overrides and
+                     the key file (tools\New-AiOverrides.ps1, New-KeyBindings.ps1), and
   VRV\Core\Missions\ VRV mission DLLs copied from build\<Config>
   VRV\deps\...       directory junctions to the installed VSR workshop items
   VRV.bat            launcher (starts battlezone2.exe with /config VRV.cfg)
@@ -127,6 +128,9 @@ foreach ($s in $sources.GetEnumerator()) {
 # command, smarter AI), searched before VSR and the stock data.
 $aiSources = @($Core) + @($sources.Keys | ForEach-Object { Join-Path $Target "deps\$_" }) + @(Join-Path $BzDir "bz2r_res")
 $aiCount = & (Join-Path $Repo "tools\New-AiOverrides.ps1") -Source $aiSources -OutDir (Join-Path $Core "AI")
+
+# Key bindings: the game's key file plus VRV's keys (Ctrl+Space: forced Go To).
+$null = & (Join-Path $Repo "tools\New-KeyBindings.ps1") -Source $aiSources -OutDir (Join-Path $Core "Config\Game")
 
 # Every multiplayer strat map also becomes an Instant Action skirmish.
 $skirmishDir = Join-Path $Core "Missions\Instant\VRV Skirmish"
