@@ -18,7 +18,7 @@ function Assert([bool]$Condition, [string]$Message) {
 	if (-not $Condition) { throw $Message }
 }
 
-$bind = 'Bind("+ctrl Space", "vrv.forcegoto;control.command.action.trigger");'
+$bind = 'Bind("+ctrl Space", "options.instant.bool31 1;control.command.action.trigger");'
 try {
 	$stock = "// Game keys`r`nBind(`"+ctrl E`", `"mission.edit`");`r`nBind(`"-ctrl ;`", `"network.chateditline '/chatall';network.chatline.entered`");`r`n"
 	[IO.File]::WriteAllText((Join-Path $game 'bzgame_keys.cfg'), $stock, [Text.Encoding]::ASCII)
@@ -27,7 +27,7 @@ try {
 	$text = [IO.File]::ReadAllText((Join-Path $out 'bzgame_keys.cfg'))
 	Assert ($text.Contains('Bind("+ctrl E", "mission.edit");')) 'The game key bindings must stay.'
 	Assert ($text.Contains("network.chateditline '/chatall'")) 'The game key bindings must stay unchanged.'
-	Assert (([regex]::Matches($text, [regex]::Escape($bind))).Count -eq 1) 'Ctrl+Space must be bound once to vrv.forcegoto and the Space order.'
+	Assert (([regex]::Matches($text, [regex]::Escape($bind))).Count -eq 1) 'Ctrl+Space must be bound once to the force flag and the Space order.'
 
 	# Its own output first in the search order: still one VRV block.
 	& (Join-Path $PSScriptRoot 'New-KeyBindings.ps1') -Source @($out, $game) -OutDir $out | Out-Null
@@ -35,9 +35,18 @@ try {
 	Assert (([regex]::Matches($again, [regex]::Escape($bind))).Count -eq 1) 'A second run must not add the binding twice.'
 	Assert ($again -eq $text) 'A second run must write the same file.'
 
-	# The DLL creates the command the binding runs.
-	$orders = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\UnitOrders.cpp'))
-	Assert ($orders.Contains('"vrv.forcegoto"')) 'UnitOrders.cpp must create vrv.forcegoto.'
+	# The DLL reads the variable the binding sets.
+	$src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
+	$orders = [IO.File]::ReadAllText((Join-Path $src 'shared\UnitOrders.cpp'))
+	Assert ($orders.Contains('"options.instant.bool31"')) 'UnitOrders.cpp must read options.instant.bool31.'
+	# No mission DLL makes interface names: they outlive the mission and the
+	# next mission aborts with "Unable to create '<name>' since hash ... already exists".
+	$sources = @(Get-ChildItem -LiteralPath $src -Recurse -File -Filter '*.cpp' | Where-Object { $_.Name -ne 'cintools.cpp' })
+	Assert ($sources.Count -gt 10) 'Mission sources not found.'
+	foreach ($file in $sources) {
+		$code = [regex]::Replace([IO.File]::ReadAllText($file.FullName), '(?s)/\*.*?\*/|//[^\r\n]*', '')
+		Assert (-not [regex]::IsMatch($code, '\bIFace_Create(Command|Integer|Float|String)\s*\(')) "$($file.Name) creates an interface name."
+	}
 
 	Write-Host "PASS: $script:checks checks; Ctrl+Space forced Go To binding."
 } finally {

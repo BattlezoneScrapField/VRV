@@ -264,10 +264,15 @@ For every team and game mode of Strategy02 and Instant:
   `GetWhoShotMe`; `shared/UnitOrders.cpp`). Ctrl+Space gives the old
   behaviour, a forced Go To: `tools/New-KeyBindings.ps1` copies the game's
   `bzgame_keys.cfg` into VRV's data at install and binds Ctrl+Space to
-  `vrv.forcegoto` (a mission command; the DLL marks the selected units'
-  Go To as forced until it ends) followed by the usual Space order. Off in
-  network games: the key press is local and lockstep needs every machine
-  to give the same orders.
+  `options.instant.bool31 1` (an unused shell variable; the DLL reads and
+  clears it and marks the selected units' Go To as forced until it ends)
+  followed by the usual Space order. Off in network games: the key press is
+  local and lockstep needs every machine to give the same orders.
+- Fixed before release: the first Ctrl+Space build made a mission command
+  with `IFace_CreateCommand`. Interface names outlive the mission, so the
+  next mission in the same session aborted the game ("Unable to create
+  'vrv.forcegoto' since hash 0xA1FA141F already exists"). No VRV DLL makes
+  interface names now (`tools/Test-KeyBindings.ps1` checks the sources).
 - Taunts: the "player joined" category reads `Taunts_join.otf`, the name
   BZCC and VSR ship (1.3 looked for `_enter`; bug A15).
 - `install.ps1` refuses to run while the game is running: reinstalling

@@ -48,7 +48,9 @@ static const float kHEAL_UNITS_NEAR = 150.0f;
 static const float kHEAL_HOME = 60.0f;
 // Ctrl+Space marks the selected units on Go To for this long.
 static const int kFORCE_WINDOW_SECONDS = 1;
-static const char *kFORCE_GOTO_COMMAND = "vrv.forcegoto";
+// Set to 1 by the Ctrl+Space binding; read and cleared here. An unused
+// shell variable that exists for the whole session.
+static const char *kFORCE_GOTO_VAR = "options.instant.bool31";
 
 // Seconds between looks: while repairing (is it still safe?) and when idle.
 static const int kHEAL_BUSY_LOOK_SECONDS = 5;
@@ -571,12 +573,6 @@ void UnitOrders::UpdateTruck(int t, int TPS)
 	m_TruckOrder[t] = CMD_NONE;
 }
 
-void UnitOrders::ProcessCommand(unsigned long crc)
-{
-	if(m_ReactiveGoto && (crc == CalcCRC(kFORCE_GOTO_COMMAND)))
-		m_ForceUntil = m_TurnCounter + kFORCE_WINDOW_SECONDS * 20; // turns; generous at any TPS
-}
-
 // Reactive Go To: a combat craft of the local player on a Go To order that
 // an enemy shot first turns on that enemy, unless its Go To is forced.
 void UnitOrders::UpdateFighter(int f)
@@ -622,12 +618,12 @@ void UnitOrders::Execute(int TPS)
 
 	if(m_ReactiveGoto)
 	{
-		// The command the Ctrl+Space binding runs (once per loaded DLL).
-		static bool s_CommandMade = false;
-		if(!s_CommandMade)
+		// Ctrl+Space was pressed: mark the selected units' Go To as forced.
+		if(IFace_GetInteger(kFORCE_GOTO_VAR) != 0)
 		{
-			IFace_CreateCommand(kFORCE_GOTO_COMMAND);
-			s_CommandMade = true;
+			IFace_SetInteger(kFORCE_GOTO_VAR, 0);
+			m_ForceUntil = m_TurnCounter + kFORCE_WINDOW_SECONDS * 20; // turns; generous at any TPS
+			VrvLog("Forced Go To: Ctrl+Space");
 		}
 		const int localTeam = GetLocalPlayerTeamNumber();
 		for(int f = 0; f < m_NumFighters; ++f)

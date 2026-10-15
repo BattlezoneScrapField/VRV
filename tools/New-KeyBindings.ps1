@@ -7,9 +7,9 @@ bindings added, into VRV's data folder (searched before the game's).
 VRV ships no copy of the game's key file. This script takes the first
 bzgame_keys.cfg in the given data folders (the game's search order) and adds:
 
-  Ctrl+Space  vrv.forcegoto (the mission DLL marks the selected units' Go To
-              as forced, src/shared/UnitOrders.cpp), then the usual Space
-              order (control.command.action.trigger)
+  Ctrl+Space  options.instant.bool31 1 (the mission DLL reads it and marks
+              the selected units' Go To as forced, src/shared/UnitOrders.cpp),
+              then the usual Space order (control.command.action.trigger)
 
 Bind() runs console commands; several are separated by ';' (the game's own
 file does this for the chat keys).
@@ -49,7 +49,7 @@ while (($lines.Count -gt 0) -and ($lines[$lines.Count - 1].Trim() -eq "")) { $li
 $lines.Add("")
 $lines.Add("// VRV key bindings, added by New-KeyBindings.ps1 at install to $($found.Name).")
 $lines.Add("// Ctrl+Space: forced Go To (the units drive on even when shot at), then the usual Space order.")
-$lines.Add("Bind(`"+ctrl Space`", `"vrv.forcegoto;control.command.action.trigger`");")
+$lines.Add("Bind(`"+ctrl Space`", `"options.instant.bool31 1;control.command.action.trigger`");")
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $out = Join-Path $OutDir "bzgame_keys.cfg"

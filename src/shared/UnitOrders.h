@@ -24,10 +24,13 @@
 //   the player ends the job.
 // - Reactive Go To (local games only, SetReactiveGoto): a combat craft of
 //   the local player on a Go To order that an enemy shoots first drops the
-//   order and attacks that enemy. Ctrl+Space (the "vrv.forcegoto" command,
-//   bound by tools/New-KeyBindings.ps1 together with the usual Space order)
-//   marks the selected units' Go To as forced: they drive on as before. The
-//   mark lasts until the Go To ends. Turrets are left alone. Off in network
+//   order and attacks that enemy. Ctrl+Space (bound by
+//   tools/New-KeyBindings.ps1: it sets options.instant.bool31, then gives the
+//   usual Space order) marks the selected units' Go To as forced: they drive
+//   on as before. The mark lasts until the Go To ends. The key sets an
+//   existing engine variable instead of a mission command: a command made
+//   with IFace_CreateCommand outlives the mission, and making it again in
+//   the next mission aborts the game ("already exists"). Turrets are left alone. Off in network
 //   games: the key press is local, and an order the other machines do not
 //   see would break lockstep.
 //
@@ -45,8 +48,6 @@ public:
 
 	// Reactive Go To for the local player's combat craft (see above).
 	void SetReactiveGoto(bool On) { m_ReactiveGoto = On ? 1 : 0; }
-	// Interface commands ("vrv.forcegoto").
-	void ProcessCommand(unsigned long crc);
 
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
