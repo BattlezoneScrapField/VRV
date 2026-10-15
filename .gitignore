@@ -6,3 +6,7 @@
 *.lib
 *.idb
 .vs/
+
+# Local reference notes and Windows game launcher shortcuts.
+/BATTLEZONE/
+*.lnk

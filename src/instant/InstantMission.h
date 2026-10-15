@@ -9,25 +9,27 @@
 // - Stock IA maps (they have a "RecyclerEnemy" path) play exactly as in 1.3:
 //   one CPU team, everything placed at the map's labelled paths.
 // - Any other map (VSR IA maps, multiplayer strat maps wrapped for IA) is a
-//   skirmish run by CpuDirector: up to 10 computer teams, each with its own
-//   race, AIP and alliance group, placed at Enemy_<team> paths or at free
-//   spawnpoints.
+//   skirmish run by CpuDirector: up to 14 computer teams on FFA maps, each
+//   with its own race, AIP and alliance group. FFA also uses Player_2..15
+//   bases; other maps keep Enemy_6..15 or free spawnpoints.
 //
 // Shell variables:
 //   options.instant.hisrace     race of computer #1
 //   options.instant.int7..int15 race of computers #2..#10 (0 = none)
-//   options.instant.int16       alliance group of the human (1..11)
+//   options.instant.float0..3   race of computers #11..#14 (0 = none)
+//   options.instant.int16       alliance group of the human (1..15)
 //   options.instant.int17..26   alliance group of computers #1..#10
+//   options.instant.int0..3     alliance group of computers #11..#14
+//   options.instant.int31       this map's computer capacity (1..14)
 //   options.instant.string0..2  AIP base name, human recycler, CPU recycler
 //   options.instant.bool0       player respawn
+//   options.instant.bool2       FFA skirmish: player bases can host computers
 //   options.instant.bool1       the VRV option pages are in use (set by the
 //                               map .inf); a skirmish always plays by the MPI
 //                               rules, with these settings, as the MPI netvars:
-//   options.instant.int0        AI turret skill 0..3       (ivar21)
-//   options.instant.int1        AI non-turret skill 0..3   (ivar22)
-//   options.instant.int2        player turret skill 0..3   (ivar17)
-//   options.instant.int3        player non-turret skill    (ivar18)
-//   options.instant.int4        AI scrap cheat 0..3        (ivar24)
+//   shell.instant.difficulty   computer skill; human units use skill 3
+//   shell.instant.computerforce computer force and scrap cheat
+//   shell.instant.playerforce  human starting force (Small/Medium/Large)
 //   options.instant.int5        human scrap cheat 0..3     (ivar23)
 //   options.instant.int6        seconds before the AI leaves AIP 0
 //                               without a human recycler; 0 = 180, < 0 never (ivar26)

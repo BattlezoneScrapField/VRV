@@ -29,8 +29,9 @@ class CpuDirector
 {
 public:
 	enum {
-		MAX_CPUS = 10,
-		FIRST_CPU_TEAM = 6, // computers use teams 6..15
+		MAX_CPUS = 14,     // FFA skirmish: human team 1, computers 2..15
+		MAX_MPI_CPUS = 10, // multiplayer MPI keeps its existing settings
+		FIRST_CPU_TEAM = 6, // non-FFA computers use teams 6..15
 		MAX_CPU_SCAVS = 15, // scavs per computer that trigger a cleanup
 		MIN_CPU_SCAVS_AFTER_CLEANUP = 5,
 		DEFAULT_FIRST_AIP_SWITCH = 180, // seconds
@@ -50,6 +51,7 @@ public:
 	struct Settings
 	{
 		int NumWanted;
+		bool FfaSkirmish;           // use Player_2..15 as well as Enemy_2..15 bases
 		int WantedRace[MAX_CPUS];   // ASCII race letter of each computer asked for
 		int WantedGroup[MAX_CPUS];  // alliance group; same group = allies
 		const char *AIPBase;        // custom AIP base name, "" for stock

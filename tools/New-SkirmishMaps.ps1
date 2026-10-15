@@ -9,7 +9,7 @@ strategy02.dll and has an .inf with [NetVars]), writes into -OutDir:
   <map>\<map>_vrv.bzn   copy of the map whose dllName is Instant.dll, VRV's
                         skirmish engine (text and binary .bzn both handled).
   <map>\<map>_vrv.inf   Instant Action description using VRV's IA option
-                        pages (AIP set, CPU 1-10 races, alliance groups, MPI
+                        pages (AIP set, CPU 1-14 races, alliance groups, MPI
                         rules); the MPI settings start at the map's own
                         [NetVars] values (ivar17/18/21/22/24/26).
 
@@ -78,40 +78,43 @@ foreach ($root in $Source) {
 		# MPI settings, defaults as in VSR's vsr-netvars.txt. ivar23 is the
 		# FFA alliance on strat maps, so the human scrap cheat starts at 0;
 		# ivar26 only means "first AIP switch" on maps made for MPI (ivar12 = 1).
-		$aiTurret = Get-NetVar $infLines "ivar21" 3 0 3
-		$aiOther = Get-NetVar $infLines "ivar22" 3 0 3
-		$humanTurret = Get-NetVar $infLines "ivar17" 3 0 3
-		$humanOther = Get-NetVar $infLines "ivar18" 3 0 3
 		$aiScrap = Get-NetVar $infLines "ivar24" 2 0 3
 		$isMpi = (Get-NetVar $infLines "ivar12" 0 0 1) -eq 1
 		$firstSwitch = if ($isMpi) { Get-NetVar $infLines "ivar26" 0 -1 900 } else { 0 }
 		$sniper = Get-NetVar $infLines "ivar16" 1 0 2
 		$mode = switch -regex ($humanRecy) { '12svsr' { 1 } '12xvsr' { 2 } '_vsr' { 0 } default { 3 } }
 
-		# Computer bases on this map: one per Enemy_<n> path. Nearly every ST
-		# map has one (Enemy_11); FFA maps have several and get the page
-		# set with computer teams for exactly that many.
-		$bases = @([regex]::Matches($text, '(?i)enemy_(\d+)') | ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique).Count
-		$bases = [Math]::Max(1, [Math]::Min(10, $bases))
+		# FFA maps use player starts as well as MPI's Enemy_<n> starts.
+		# Count each usable team once; team 1 belongs to the human. Other
+		# strategy maps keep their existing Enemy_6..15 computer layout.
+		$isFfa = (Get-NetVar $infLines "ivar3" 1 0 1) -eq 0
+		$minTeam = if ($isFfa) { 2 } else { 6 }
+		$pathPattern = if ($isFfa) { '(?i)(?:enemy|player)_(\d+)\b' } else { '(?i)enemy_(\d+)\b' }
+		$bases = @([regex]::Matches($text, $pathPattern) |
+			ForEach-Object { [int]$_.Groups[1].Value } |
+			Where-Object { $_ -ge $minTeam -and $_ -le 15 } |
+			Sort-Object -Unique).Count
+		$bases = [Math]::Max(1, [Math]::Min(14, $bases))
 		$pages = if ($bases -le 1) { "VRV" } else { "VRVffa$bases" }
 
-		# Computers #2..#10 (int7..int15) beyond the map's bases are cleared,
+		# Computers #2..#14 beyond the map's bases are cleared,
 		# so a choice made on a bigger map does not carry over. On an FFA map
 		# every computer plays, each in its own alliance group.
 		$cpuLines = @()
 		$cycle = @(105, 101, 99, 102) # ISDF, Hadean, Cerberi, Scion
-		foreach ($c in 2..10) {
+		foreach ($c in 2..14) {
 			$race = if ($c -le $bases) { $cycle[($c - 2) % $cycle.Count] } else { 0 }
-			$cpuLines += "options_instant_int$(5 + $c) = $race  // computer #$c race"
+			$raceVar = if ($c -ge 11) { "float$($c - 11)" } else { "int$(5 + $c)" }
+			$cpuLines += "options_instant_$raceVar = $race  // computer #$c race"
 		}
 		$cpuLines += "options_instant_int16 = 1  // your alliance group"
-		foreach ($c in 1..10) {
+		foreach ($c in 1..14) {
 			$group = if ($bases -le 1) { 2 } else { $c + 1 }
-			$cpuLines += "options_instant_int$(16 + $c) = $group  // computer #$c alliance group"
+			$groupIndex = if ($c -ge 11) { $c - 11 } else { 16 + $c }
+			$cpuLines += "options_instant_int$groupIndex = $group  // computer #$c alliance group"
 		}
 
 		$dir = Join-Path $OutDir $base
-		New-Item -ItemType Directory -Force $dir | Out-Null
 		$newBzn = Join-Path $dir "${base}_vrv.bzn"
 
 		# The copy runs Instant.dll, VRV's skirmish engine.
@@ -127,9 +130,9 @@ foreach ($root in $Source) {
 			$patched = if ($at -ge 0) { $text.Substring(0, $at) + $to + $text.Substring($at + $from.Length) } else { $text }
 		}
 		if ($patched -notmatch '(?i)Instant\.dll') {
-			Remove-Item -Recurse -Force $dir
 			continue # unknown layout; leave this map out rather than ship a broken copy
 		}
+		New-Item -ItemType Directory -Force $dir | Out-Null
 		[System.IO.File]::WriteAllBytes($newBzn, $latin1.GetBytes($patched))
 
 		$infOut = @(
@@ -146,10 +149,8 @@ foreach ($root in $Source) {
 			"options_instant_string1 = `"$humanRecy`"  // human starting recycler",
 			"options_instant_string2 = `"ivrecycpu`"  // CPU starting recycler",
 			"options_instant_bool1 = 1  // VRV option pages in use",
-			"options_instant_int0 = $aiTurret  // AI turret skill (ivar21)",
-			"options_instant_int1 = $aiOther  // AI non-turret skill (ivar22)",
-			"options_instant_int2 = $humanTurret  // player turret skill (ivar17)",
-			"options_instant_int3 = $humanOther  // player non-turret skill (ivar18)",
+			"options_instant_bool2 = $([int]$isFfa)  // FFA: player starts can host computers",
+			"options_instant_int31 = $bases  // maximum computers on this map",
 			"options_instant_int4 = $aiScrap  // AI scrap cheat (ivar24)",
 			"options_instant_int5 = 0  // human scrap cheat (ivar23)",
 			"options_instant_int6 = $firstSwitch  // seconds before the AI leaves AIP 0; 0 = 180, -1 = never (ivar26)",

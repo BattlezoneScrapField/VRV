@@ -120,6 +120,22 @@ starting force from svar6, kill/time limits, recycler protection (ivar25).
   the points load (Death Island, 4 points), capture is not yet played.
 
 ### 2.5 Instant Action — `wip` (`F1`)
+- VRV FFA skirmishes expose one computer slot per usable map base, up to
+  14 computers plus the human. For maps with teamplay off (`ivar3 = 0`),
+  `Player_2..15` and `Enemy_2..15` are computer bases; a team with both paths
+  counts once and uses `Enemy_<team>` first. The human commands team 1 at
+  `Player_1`; an old IA pilot-mode selection cannot reserve another team.
+  Other strategy maps keep their `Enemy_6..15` computer layout. The map's
+  generated `.inf` selects the matching Computers & Alliances page, resets
+  unused races and records the capacity, which Instant.dll also enforces.
+  Ice Path has `Player_2..10` and `Enemy_11..15`: 14 computer slots, rather
+  than the five obtained by counting only `Enemy_` paths. This is a VRV
+  extension requested by the operator; multiplayer MPI keeps its 10-CPU
+  settings. If a selected AIP set supplies team plans only for teams 6..15,
+  FFA teams 2..5 may use its team-6 plan after their own and generic plan
+  names are tried. This is an explicit fallback template; existing plans
+  for the actual team always take priority.
+  Status: implemented; live menu/gameplay check pending.
 - The Instant Action DLL spawns the VSR variants of vehicles instead of the
   stock ones: the player's craft and the starting units of the human side are
   the variant of the human recycler (`ivrecy_vsr` gives `ivscout_vsr`, the

@@ -520,13 +520,30 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	memset(&s, 0, sizeof(s));
 
 	// Which computers did the shell ask for? Computer #1 always plays;
-	// #2..#10 only with a race selected. An unset alliance page puts all
-	// computers together against the human.
-	s.NumWanted = CpuDirector::MAX_CPUS;
-	for(int k = 0; k < CpuDirector::MAX_CPUS; ++k)
+	// #2..#14 only with a race selected, within this map's capacity.
+	// Old option pages without a capacity retain their 10-CPU limit.
+	s.FfaSkirmish = m_Skirmish && (GetInstantInt(31) > 0) &&
+		(IFace_GetInteger("options.instant.bool2") != 0);
+	const int maxCPUs = s.FfaSkirmish ? CpuDirector::MAX_CPUS : CpuDirector::MAX_MPI_CPUS;
+	const int capacity = GetInstantInt(31);
+	s.NumWanted = (capacity > 0) ? ((capacity < maxCPUs) ? capacity : maxCPUs) : maxCPUs;
+	for(int k = 0; k < s.NumWanted; ++k)
 	{
-		s.WantedRace[k] = (k == 0) ? m_CPUTeamRace : GetInstantInt(6 + k);
-		s.WantedGroup[k] = GetInstantInt(17 + k);
+		if(k < CpuDirector::MAX_MPI_CPUS)
+		{
+			s.WantedRace[k] = (k == 0) ? m_CPUTeamRace : GetInstantInt(6 + k);
+			s.WantedGroup[k] = GetInstantInt(17 + k);
+		}
+		else
+		{
+			// int0..3 are no longer skills: Difficulty on the main screen
+			// sets those. Keep all option indices within the engine's 0..31.
+			char varName[32];
+			sprintf_s(varName, "options.instant.float%d", k - CpuDirector::MAX_MPI_CPUS);
+			const float race = IFace_GetFloat(varName);
+			s.WantedRace[k] = ((race >= 'a') && (race <= 'z')) ? (int)race : 0;
+			s.WantedGroup[k] = GetInstantInt(k - CpuDirector::MAX_MPI_CPUS);
+		}
 	}
 
 	// Note: contents of options.instant.string# not copied to member
@@ -751,6 +768,10 @@ void instantMission::DoGenericStrategy()
 		// Stock IA maps place everything at labelled paths. Anything else
 		// (VSR IA maps, wrapped multiplayer maps) is set up as a skirmish.
 		m_Skirmish = PathExists("RecyclerEnemy") ? 0 : 1;
+		// FFA uses team 1 for the human commander. A pilot-mode choice
+		// left over from an old IA map must not reserve team 3 as well.
+		if(m_Skirmish && (IFace_GetInteger("options.instant.bool2") != 0))
+			m_MyGoal = 1;
 
 		// A skirmish is single player MPI: it always plays by the MPI
 		// rules. VRV's option pages (options.instant.bool1, set by the

@@ -14,11 +14,12 @@ for exactly what may and may not go into this repository.
 - **Every multiplayer strat map is an Instant Action skirmish.** `install.ps1`
   turns each installed VSR strat map into an Instant Action entry named
   `[VRV] <map name>` (179 maps with the current VSR packs). It uses VSR's own
-  Instant Action option pages, so the settings match MPI: computers #1-#10,
+  option pages: one computer slot per available base, up to 14 on FFA maps,
   each with its own race and alliance group, the AIP set and recyclers.
-- **Skirmish engine** (`src/instant/InstantMission.cpp`): up to 10 computer
-  teams (teams 6-15) placed at `Enemy_<team>` paths, or at free spawnpoints far
-  from the human when the map has none; alliances by group (same group =
+- **Skirmish engine** (`src/instant/InstantMission.cpp`): FFA computers use
+  teams 2-15 at the map's `Player_<team>` or `Enemy_<team>` bases; other maps
+  keep teams 6-15 and can use free spawnpoints far from the human when the
+  map has no labelled computer base. Alliances by group (same group =
   allies, so free-for-all and computer allies both work); per-computer AIP,
   scrap, siege/anti-assault switching and defeat; victory when every hostile
   computer has lost its recycler. Stock IA maps keep the stock behaviour.
@@ -53,6 +54,12 @@ build.cmd debug Strategy02   :: one DLL, debug build
 ```
 
 `BZCC_DIR` overrides the game folder, `VCVARS` the path to `vcvars32.bat`.
+
+Check map capacity, text/binary wrappers, option bindings and teams-page fit:
+
+```
+powershell -NoProfile -File tools\Test-SkirmishCapacity.ps1
+```
 
 ## Run locally
 

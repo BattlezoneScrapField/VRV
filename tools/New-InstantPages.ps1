@@ -13,7 +13,7 @@ names (ExtraOptions = "<name>" runs bzshell_instant_xo_<name>.cfg) from the
 ExtraOptions button, here "Computers & Alliances":
 
   VRV         maps with one computer base: a note, nothing to set
-  VRVffa<N>   FFA maps with N = 2..10 computer bases: races of computers
+  VRVffa<N>   FFA maps with N = 2..14 computer bases: races of computers
               #2..#N and the alliance groups of every side
 
 Variables are the ones Instant.dll reads (see src/instant/InstantMission.cpp):
@@ -111,7 +111,8 @@ function Write-Radio([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Text
 	W "`t`t`tText(`"$Text`");"
 	W "`t`t`tCursor(`"Highlight`");"
 	W "`t`t`tUseVar(`"$Var`");"
-	W "`t`t`tValue($Value);"
+	$valueText = if ($Var -like "options.instant.float*") { "$Value.0" } else { "$Value" }
+	W "`t`t`tValue($valueText);"
 	if ($Commands.Count -gt 0) { W "`t`t`tNotifyParent(`"Button::Select`", `"Set$Name`");" }
 	W "`t`t}"
 	if ($Commands.Count -gt 0) {
@@ -416,13 +417,26 @@ function Write-MainPage([string]$FileName) {
 # --------------------------------------------------------------------------
 # Page 2: Computers & Alliances. NumCpus = the map's computer bases.
 
+function Get-CpuRaceVar([int]$Computer) {
+	if ($Computer -ge 11) { return "options.instant.float$($Computer - 11)" }
+	return "options.instant.int$(5 + $Computer)"
+}
+
+function Get-AllianceGroupVar([int]$Computer) {
+	if ($Computer -ge 11) { return "options.instant.int$($Computer - 11)" }
+	return "options.instant.int$(16 + $Computer)"
+}
+
 function Write-TeamsPage([string]$FileName, [int]$NumCpus) {
 	$script:out = [System.Text.StringBuilder]::new()
 	Write-Header "page 2, computers and alliances ($NumCpus computer base(s) on this map)"
 	if ($NumCpus -ge 2) {
 		W "ConfigureVarSys()"
 		W "{"
-		foreach ($i in 16..(16 + $NumCpus)) { W "`tSetIntegerRange(`"options.instant.int$i`", 1, $($NumCpus + 1));" }
+		foreach ($row in 0..$NumCpus) {
+			$groupVar = Get-AllianceGroupVar $row
+			W "`tSetIntegerRange(`"$groupVar`", 1, $($NumCpus + 1));"
+		}
 		W "}"
 		W ""
 	}
@@ -445,14 +459,14 @@ function Write-TeamsPage([string]$FileName, [int]$NumCpus) {
 			$name = if ($row -eq 0) { "You" } else { "Computer #$row" }
 			Write-Title "Row${row}Label" 0 $y 90 $name
 			if ($row -ge 2) {
-				$var = "options.instant.int$(5 + $row)"
+				$var = Get-CpuRaceVar $row
 				$x = 92
 				foreach ($r in $Races) {
 					Write-Radio "Row${row}Race$($r.Name)" $x $y (84 - $ButtonGap) $r.Name $var $r.Value
 					$x += 84
 				}
 			}
-			$groupVar = "options.instant.int$(16 + $row)"
+			$groupVar = Get-AllianceGroupVar $row
 			Write-Title "Row${row}Group" 520 $y 70 "Group %d" "TINY" $groupVar
 			Write-Slider "Row${row}GroupSlider" 590 $y 180 $groupVar
 		}
@@ -501,7 +515,7 @@ $script:written = @()
 Write-MainPage "bzshell_instant.cfg"
 # ExtraOptions = "VRV": one computer base; "VRVffa<N>": N computer bases.
 Write-TeamsPage "bzshell_instant_xo_VRV.cfg" 1
-foreach ($n in 2..10) {
+foreach ($n in 2..14) {
 	Write-TeamsPage "bzshell_instant_xo_VRVffa$n.cfg" $n
 }
 

@@ -17,10 +17,26 @@
 
 ## VRV skirmish engine (Instant.dll)
 
-- Maps without the stock `RecyclerEnemy` path run as a skirmish: up to 10
-  computer teams (6-15) at `Enemy_<team>` paths or free spawnpoints, races from
-  `options.instant.hisrace` and `int7..int15`, alliance groups from `int16`
-  (human) and `int17..int26` (computers), all as written by VSR's IA pages.
+- Maps without the stock `RecyclerEnemy` path run as a skirmish. FFA maps
+  (`ivar3 = 0`) expose up to 14 computers at `Player_2..15` / `Enemy_2..15`,
+  one base per team, with `Enemy_` preferred. Ordinary strategy maps retain
+  their `Enemy_6..15` layout; multiplayer MPI retains its 10-CPU settings.
+- FFA always gives the human commander team 1, so a pilot-mode choice left
+  over from an old IA map cannot consume a second team needed by a computer.
+- Teams 2-5 can use the selected AIP set's team-6 template when their own
+  and generic plan names are missing, so additional computers can use
+  their race's selected AI set instead of falling back to stock or getting
+  no plan. Existing plans for the actual team retain priority.
+- Generated map descriptions select a Computers & Alliances page for the
+  actual base count and set `options.instant.int31` to that capacity. All
+  unused races are cleared on map selection. Ice Path now exposes all 14
+  available computer bases instead of just its five `Enemy_` bases.
+- The first ten CPUs retain their race/alliance variables. CPUs 11-14 use
+  `options.instant.float0..3` for races and `int0..3` for alliance groups;
+  skills come from the main screen's Difficulty. All option indices stay
+  within the engine's 0..31 range, and all 15 side rows fit the teams page.
+- CPU save arrays now hold 14 slots. Start a new game when upgrading from
+  the earlier 10-slot build; its saves use a different mission-state layout.
 - The computer teams run in `shared/CpuDirector.cpp` (placement, starting
   forces, alliances, AIP choice, scrap, siege/anti-assault/late-game switches,
   defeat, load/save), so Strategy02 can reuse it for MPI. Victory when all

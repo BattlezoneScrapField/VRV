@@ -153,7 +153,10 @@ void CpuDirector::Setup(const Settings &s)
 		++numWanted;
 	}
 
-	// Bases: Enemy_<team> paths in team order, then free spawnpoints.
+	// FFA skirmishes can use the player bases too; team 1 stays human.
+	// Multiplayer MPI and ordinary strategy maps keep teams 6..15.
+	const int firstCpuTeam = s.FfaSkirmish ? 2 : FIRST_CPU_TEAM;
+	// Bases in team order, preferring Enemy_<team>, then free spawnpoints.
 	Vector basePos[MAX_CPUS];
 	int baseTeam[MAX_CPUS];
 	int numBases = 0;
@@ -162,12 +165,14 @@ void CpuDirector::Setup(const Settings &s)
 		if((m_HumanTeams[j] >= 0) && (m_HumanTeams[j] < MAX_TEAMS))
 			teamUsed[m_HumanTeams[j]] = true;
 
-	for(int team = FIRST_CPU_TEAM; (team < MAX_TEAMS) && (numBases < numWanted); ++team)
+	for(int team = firstCpuTeam; (team < MAX_TEAMS) && (numBases < numWanted); ++team)
 	{
 		if(teamUsed[team])
 			continue;
 		char pathName[32];
 		sprintf_s(pathName, "Enemy_%d", team);
+		if(!PathExists(pathName) && s.FfaSkirmish)
+			sprintf_s(pathName, "Player_%d", team);
 		if(!PathExists(pathName))
 			continue;
 		basePos[numBases] = PathStart(pathName);
@@ -223,7 +228,7 @@ void CpuDirector::Setup(const Settings &s)
 				break;
 			taken[best] = true;
 
-			int team = FIRST_CPU_TEAM;
+			int team = firstCpuTeam;
 			while((team < MAX_TEAMS) && teamUsed[team])
 				++team;
 			if(team >= MAX_TEAMS)
@@ -414,7 +419,18 @@ bool CpuDirector::FindAIPFile(char *AIPFile, size_t AIPFileSize, const char *Bas
 
 	// Stock 1.3 naming: CPU race, human race, type.
 	sprintf_s(AIPFile, AIPFileSize, "%s%c%c%c.aip", Base, cpuRace, (char)m_HumanRace, ext);
-	return DoesFileExist(AIPFile);
+	if(DoesFileExist(AIPFile))
+		return true;
+
+	// VSR's MPI sets supply team plans starting at team 6.
+	// Additional FFA teams 2..5 use that template when their own and
+	// generic names are absent; SetPlan still runs it for the real team.
+	if((m_CPUTeamNum[k] >= 2) && (m_CPUTeamNum[k] < FIRST_CPU_TEAM))
+	{
+		sprintf_s(AIPFile, AIPFileSize, "%s%c%d_%c.aip", Base, cpuRace, FIRST_CPU_TEAM, ext);
+		return DoesFileExist(AIPFile);
+	}
+	return false;
 }
 
 CpuDirector::PlanResult CpuDirector::TryPlan(int k, AIPType Type)

@@ -1765,8 +1765,8 @@ void Strategy02::SetupCpuTeams(void)
 	const char *pAIP = DLLUtils::GetCheckedNetworkSvar(3, NETLIST_AIPs);
 	s.AIPBase = (pAIP != NULL) ? pAIP : "";
 
-	s.NumWanted = CpuDirector::MAX_CPUS;
-	for(int k = 0; k < CpuDirector::MAX_CPUS; ++k)
+	s.NumWanted = CpuDirector::MAX_MPI_CPUS;
+	for(int k = 0; k < s.NumWanted; ++k)
 	{
 		char varName[64];
 		sprintf_s(varName, "network.session.ivar%d", (k == 0) ? 13 : (95 + k));
@@ -1830,7 +1830,7 @@ void Strategy02::SetupCpuTeams(void)
 	// Tell the players when the map had no room for every computer.
 	{
 		int Wanted = 0;
-		for(int k = 0; k < CpuDirector::MAX_CPUS; ++k)
+		for(int k = 0; k < s.NumWanted; ++k)
 			if((k == 0) || (s.WantedRace[k] != 0))
 				++Wanted;
 		if(m_Cpu.NumCPUs() < Wanted)
