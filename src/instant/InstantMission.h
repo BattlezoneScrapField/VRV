@@ -26,6 +26,7 @@
 //   options.instant.string0..2  AIP base name, human recycler, CPU recycler
 //   options.instant.bool0       player respawn
 //   options.instant.bool2       FFA skirmish: player bases can host computers
+//   options.instant.bool3       AI Commander: named commander and lieutenants
 //   options.instant.bool1       the VRV option pages are in use (set by the
 //                               map .inf); a skirmish always plays by the MPI
 //                               rules, with these settings, as the MPI netvars:

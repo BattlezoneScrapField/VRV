@@ -102,6 +102,8 @@ void CpuDirector::CopyCommonSettings(const Settings &s)
 	m_HumanTurretSkill = Clamp(s.HumanTurretSkill, -1, 3);
 	m_HumanSkill = Clamp(s.HumanSkill, -1, 3);
 	m_NumHumans = (s.NumHumans > 0) ? s.NumHumans : 1;
+	m_Ai.SetNumHumans(m_NumHumans);
+	m_Ai.SetCommanderOption(s.AiCommander);
 	m_FirstAIPSwitch = (s.FirstAIPSwitch == 0) ? DEFAULT_FIRST_AIP_SWITCH : s.FirstAIPSwitch;
 	m_HumanGroup = s.HumanGroup;
 	m_SetAlliances = s.SetAlliances;

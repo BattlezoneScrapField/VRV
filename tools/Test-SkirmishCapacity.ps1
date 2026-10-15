@@ -123,6 +123,16 @@ foreach ($count in 2..14) {
 	Assert ($last.Success -and ([int]$last.Groups[1].Value + 18 -lt 350)) "Page ${count}: last row overlaps the back button."
 	Assert (-not [regex]::IsMatch($cfg, 'options\.instant\.(?:int|float)(?:3[2-9]|[4-9]\d)\b')) "Page ${count}: out-of-range option binding."
 }
+# Main screen: AI Commander Off/On on options.instant.bool3, and the last row
+# (Aware12Items) still inside the 372-unit window.
+$main = [IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant.cfg'))
+foreach ($b in @(@{ Name = 'AiCommanderOff'; Value = 0 }, @{ Name = 'AiCommanderOn'; Value = 1 })) {
+	$m = [regex]::Match($main, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"([^`"]+)`"\);\s*Value\((\d+)\);")
+	Assert ($m.Success -and $m.Groups[1].Value -eq 'options.instant.bool3' -and [int]$m.Groups[2].Value -eq $b.Value) "Main screen: $($b.Name) must set options.instant.bool3 to $($b.Value)."
+}
+$aware = [regex]::Match($main, '(?s)CreateControl\("Aware12Items".*?Position\(\d+, (\d+)\)')
+Assert ($aware.Success -and ([int]$aware.Groups[1].Value + 12 -le 372)) 'Main screen: the last row overflows the window.'
+
 # Every side's race and group, and every main-screen setting, has its own variable.
 $mainVars = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant.cfg')), 'UseVar\("(options\.instant\.[^"]+)"\)') |
 	ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)

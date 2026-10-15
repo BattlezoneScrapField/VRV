@@ -1,0 +1,5 @@
+Taunts_attack.otf: from AI_Unit's BZCC Stock Expansion
+(https://github.com/JJ173/BZCC-StockExpansion, Locale/Taunts/Taunts_attack.otf,
+commit 77dba4a). Free to use with credit to AI_Unit (repository README).
+VRV prints these when a computer commander goes for a player.
+One typographic apostrophe is replaced by an ASCII one for the game font.

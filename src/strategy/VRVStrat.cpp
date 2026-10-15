@@ -1803,6 +1803,8 @@ void Strategy02::SetupCpuTeams(void)
 	s.NumHumans = CountPlayers();
 	s.FirstAIPSwitch = GetVarItemInt("network.session.ivar26");
 	s.HumanGroup = 1;
+	// AI Commander (ivar124, as in AI_Unit's MPI shell; VSR does not use it).
+	s.AiCommander = (GetVarItemInt("network.session.ivar124") != 0);
 
 	// The human side: team 1's team group (teams 1-5). In FFA the humans
 	// are teams 1-10, the computers take 11-15 and the FFA alliance

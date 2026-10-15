@@ -8,12 +8,13 @@
 static const char *TauntHeaders[] =
 {
 	"_start.otf",
-	"_enter.otf",
+	"_join.otf", // BZCC and VSR ship Taunts_join.otf; 1.3 looked for _enter
 	"_leave.otf",
 	"_kill.otf",
 	"_lose.otf",
 	"_win.otf",
 	"_rand.otf",
+	"_attack.otf",
 };
 
 /*
@@ -703,6 +704,11 @@ void InitTaunts(int* pGameTime, int* pLastMessagePrintedAt, int* pTPS, const cha
 // games, even if the local setting is to not display them.
 void DoTaunt(TauntTypes Taunt)
 {
+	DoTauntAs(Taunt, NULL);
+}
+
+void DoTauntAs(TauntTypes Taunt, const char *Name)
+{
 	static char TempBuffer[512];
 
 	if(Taunt >= TAUNTS_MAX)
@@ -757,7 +763,7 @@ void DoTaunt(TauntTypes Taunt)
 	}
 
 	LastTauntPrinted[Taunt] = Which;
-	sprintf_s(TempBuffer, "%s : %s\n", CPUTeamName, TauntList[Taunt][Which]); //TauntIndices[Taunt].TauntList[Which]);
+	sprintf_s(TempBuffer, "%s : %s\n", (Name != NULL) ? Name : CPUTeamName, TauntList[Taunt][Which]); //TauntIndices[Taunt].TauntList[Which]);
 
 	// Message squelching -- only do this *AFTER* all calls to Random()
 	// and things that can affect gamestate. Need to do null pointer checks

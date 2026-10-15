@@ -6,7 +6,7 @@ and its second page, "Computers & Alliances" (bzshell_instant_xo_VRV*.cfg).
 .DESCRIPTION
 Main screen (replaces the game's Instant Action screen): map list, preview,
 description, races, Difficulty / Computer Force / Player Force, VSR mode, AI
-plan set, sniper, respawn and scrap bonus. The game fills List, Map,
+plan set, sniper, respawn, scrap bonus and AI Commander. The game fills List, Map,
 MapSpecs, MyRaceList and CPURaceList by name, shows Aware12Items or
 Aware13Items by the map's Aware_v13 flag, and opens the page the map's .inf
 names (ExtraOptions = "<name>" runs bzshell_instant_xo_<name>.cfg) from the
@@ -383,6 +383,10 @@ function Write-MainPage([string]$FileName) {
 	$y += $step
 	Write-RadioRow "Scrap" $x0 $y $label "Scrap Bonus:" "options.instant.int5" @(
 		@{ Name = "Scrap0"; Text = "None"; Value = 0 }, @{ Name = "Scrap1"; Text = "+1"; Value = 1 }, @{ Name = "Scrap2"; Text = "+2"; Value = 2 }, @{ Name = "Scrap3"; Text = "+3"; Value = 3 }) $four
+	$y += $step
+	# AI_Unit's AI Commander: each computer team gets a named commander.
+	Write-RadioRow "AiCommander" $x0 $y $label "AI Commander:" "options.instant.bool3" @(
+		@{ Name = "AiCommanderOff"; Text = "Off"; Value = 0 }, @{ Name = "AiCommanderOn"; Text = "On"; Value = 1 }) $three
 	$y += $step + 6
 
 	# Old (1.2) maps only: pilot or commander.

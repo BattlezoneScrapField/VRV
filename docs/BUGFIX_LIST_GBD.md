@@ -132,6 +132,12 @@ the cull, the last pass reads `m_CPUScavList[15]`, one past the array. Fix: `i <
 turn rate plus one (11 players at 10 TPS). The 5-human MPI limit is only enforced by killing
 extra players every 10 seconds. Fix: skip the bonus scrap when the period is 0 or less.
 
+### A15. Low — "player joined" taunts never load
+
+`Shared/Taunts.cpp` line 11: `TauntHeaders[1]` is `"_enter.otf"`, but BZCC and VSR ship
+`Taunts_join.otf` (`bz2r_loc/bz2r_en`, `VSR/Extras/Taunts`), so `DoTaunt(TAUNTS_NewHuman)` never
+has a line to print. Fix: `"_join.otf"`.
+
 ## B. VSR mod (workshop 1325933293)
 
 ### B1. High — VSR `LuaMission.dll` and `Strategy02.dll` export no Lua C API

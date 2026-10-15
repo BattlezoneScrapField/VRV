@@ -9,6 +9,7 @@ enum TauntTypes {
 	TAUNTS_HumanRecyDestroyed,
 	TAUNTS_CPURecyDestroyed,
 	TAUNTS_Random,
+	TAUNTS_Attack, // a commander goes for a player (AI_Unit's Taunts_attack.otf)
 	TAUNTS_MAX,
 };
 
@@ -22,6 +23,9 @@ void InitTaunts(int* pGameTime, int* pLastMessagePrintedAt, int* pTPS, const cha
 
 // Prints a taunt from the specified category. 
 void DoTaunt(TauntTypes Taunt);
+
+// Prints a taunt from the specified category in Name's name.
+void DoTauntAs(TauntTypes Taunt, const char *Name);
 
 // Sets the CPU Team name.
 void SetTauntCPUName(const char *Name);

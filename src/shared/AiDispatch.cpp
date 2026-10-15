@@ -34,6 +34,26 @@ static const int kAPC_MIN_WAIT = 30; // seconds between APC moves
 static const int kAPC_MAX_WAIT = 90;
 // A pool this close to an enemy recycler is the enemy's; turrets keep off.
 static const float kENEMY_POOL_DISTANCE = 400.0f;
+// Idle fighters, guarding escorts, the commander and lieutenants react to
+// enemies this close; under kFALLBACK_HEALTH they fall back to the base
+// edge instead, unless they are already within kHOME_DISTANCE of it.
+static const float kREACT_RANGE = 200.0f;
+static const float kFALLBACK_HEALTH = 0.3f;
+static const float kHOME_DISTANCE = 100.0f;
+// The commander and lieutenants are looked at this often.
+static const int kLEADER_SECONDS = 2;
+// An idle lieutenant defends the commander with this chance, else roams.
+static const float kLT_DEFEND_CHANCE = 0.25f;
+
+// Computer team and lieutenant names (AI_Unit's CPUNames).
+static const char *kLeaderNames[] =
+{
+	"SIR BRAMBLEY", "GrizzlyOne95", "BlackDragon", "Spymaster",
+	"Autarch Katherlyn", "blue_banana", "Zorn", "Gravey",
+	"VTrider", "Ultraken", "Darkvale", "Econchump",
+	"Sev", "TheBonelord", "Lithium", "Uncle Kunckles",
+};
+static const int kNUM_LEADER_NAMES = (int)(sizeof(kLeaderNames) / sizeof(kLeaderNames[0]));
 
 static bool IsClass(const char *ObjClass, const char *Name)
 {
@@ -59,6 +79,7 @@ static int RandomIndex(int Count)
 AiDispatch::AiDispatch(void)
 {
 	Init();
+	m_Taunt = NULL;
 }
 
 void AiDispatch::Init(void)
@@ -88,6 +109,8 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	CloseODF(AIPFile);
 
 	m_TeamHasPlan[Team] = true;
+	if(m_CommanderOn && (m_TeamName[Team] == 0))
+		m_TeamName[Team] = 1 + RandomIndex(kNUM_LEADER_NAMES);
 	m_TeamDifficulty[Team] = (difficulty < 0) ? 0 : ((difficulty > kMAX_LEVEL) ? kMAX_LEVEL : difficulty);
 	m_TeamUnitsService[Team] = unitsService;
 	m_TeamMaxPatrol[Team] = maxPatrol;
@@ -346,6 +369,10 @@ void AiDispatch::AddObject(Handle h, const char *ODFName, const char *ObjClass)
 		m_UnitFlags[u] = (canRepair ? UNIT_CAN_REPAIR : 0) | (canReload ? UNIT_CAN_RELOAD : 0);
 	}
 
+	// AI Commander: the team's commander and lieutenants come first.
+	if(isOffensive && m_CommanderOn && PromoteLeader(u, team))
+		return;
+
 	// Patrol or hunt, with the unit's chances, while the team is below
 	// its maximum. The order goes out on the next turn, once the unit
 	// is in the world.
@@ -392,6 +419,7 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_UnitServiceChance[u] = 0.0f;
 	m_UnitRepairRatio[u] = 0.15f;
 	m_UnitFlags[u] = UNIT_CAN_REPAIR | UNIT_CAN_RELOAD;
+	m_UnitName[u] = 0;
 	return u;
 }
 
@@ -604,16 +632,160 @@ void AiDispatch::Leash(int u)
 		Goto(h, GroundNear(base, 50.0f, 75.0f), 0);
 }
 
-// A pool for an idle turret to guard: the closest, a random or the farthest
-// of the pools not held by an enemy base.
-bool AiDispatch::PoolForTurret(int u, Vector &Where)
+// A hurt unit falls back to its base's edge. False when it is healthy
+// enough, has no base, or is already home (it fights there).
+bool AiDispatch::FallBack(int u)
+{
+	const Handle h = m_Unit[u];
+	if(GetHealth(h) >= kFALLBACK_HEALTH)
+		return false;
+	const Handle recy = GetObjectByTeamSlot(m_UnitTeam[u], DLL_TEAM_SLOT_RECYCLER);
+	if(recy == 0)
+		return false;
+	Vector pos, base;
+	GetPosition(h, pos);
+	GetPosition(recy, base);
+	if(DistanceXZ(pos, base) < kHOME_DISTANCE)
+		return false;
+	Goto(h, GroundNear(base, 40.0f, 60.0f), 0);
+	return true;
+}
+
+// Idle fighter: attack an enemy that is close (or fall back when hurt),
+// else stay near the base.
+void AiDispatch::ReactIdle(int u)
+{
+	const Handle h = m_Unit[u];
+	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	if(enemy == 0)
+	{
+		Leash(u);
+		return;
+	}
+	if(!FallBack(u))
+		Attack(h, enemy, 0);
+}
+
+// Busy escort: one that guards a building or constructor (not an assault
+// unit) attacks enemies that come close to what it guards.
+void AiDispatch::WatchGuarded(int u)
+{
+	const Handle h = m_Unit[u];
+	const Handle guarded = m_UnitTarget[u];
+	if((guarded == 0) || !IsAround(guarded) || (GetCurrentCommand(h) == CMD_ATTACK))
+		return;
+	for(int a = 0; a < MAX_ASSAULT; ++a)
+		if(m_Assault[a] == guarded)
+			return;
+	const Handle enemy = GetNearestEnemy(guarded, true, false, kREACT_RANGE);
+	if(enemy != 0)
+		Attack(h, enemy, 0);
+}
+
+const char *AiDispatch::TeamName(int Team) const
+{
+	const int n = ((Team > 0) && (Team < MAX_TEAMS)) ? m_TeamName[Team] : 0;
+	return ((n > 0) && (n <= kNUM_LEADER_NAMES)) ? kLeaderNames[n - 1] : "Computer";
+}
+
+// AI Commander: a new fighter becomes the team's commander when it has
+// none, else a lieutenant while the team has fewer than one per human
+// player beyond the first. True if it was promoted.
+bool AiDispatch::PromoteLeader(int u, int Team)
+{
+	const Handle h = m_Unit[u];
+	char label[64];
+	const Handle commander = m_TeamCommander[Team];
+	if((commander == 0) || !IsAround(commander) || (GetTeamNum(commander) != Team))
+	{
+		m_TeamCommander[Team] = h;
+		m_UnitRole[u] = ROLE_COMMANDER;
+		sprintf_s(label, "Cmd. %s", TeamName(Team));
+		SetObjectiveName(h, label);
+		VrvLog("Team %d: %s commands", Team, label);
+		return true;
+	}
+
+	if(CountRole(Team, ROLE_LIEUTENANT) >= m_NumHumans - 1)
+		return false;
+	// A name that is neither the team's nor another lieutenant's.
+	bool used[kNUM_LEADER_NAMES];
+	memset(used, 0, sizeof(used));
+	if(m_TeamName[Team] > 0)
+		used[m_TeamName[Team] - 1] = true;
+	for(int v = 0; v < m_NumUnits; ++v)
+		if((v != u) && (m_UnitTeam[v] == Team) && (m_UnitRole[v] == ROLE_LIEUTENANT) && IsAround(m_Unit[v]) && (m_UnitName[v] > 0))
+			used[m_UnitName[v] - 1] = true;
+	int unused[kNUM_LEADER_NAMES];
+	int numUnused = 0;
+	for(int n = 0; n < kNUM_LEADER_NAMES; ++n)
+		if(!used[n])
+			unused[numUnused++] = n;
+	if(numUnused == 0)
+		return false;
+	m_UnitName[u] = 1 + unused[RandomIndex(numUnused)];
+	m_UnitRole[u] = ROLE_LIEUTENANT;
+	sprintf_s(label, "Lt. %s", kLeaderNames[m_UnitName[u] - 1]);
+	SetObjectiveName(h, label);
+	VrvLog("Team %d: %s joins", Team, label);
+	return true;
+}
+
+// Commander: attack an enemy within reach unless already attacking (a
+// taunt when it goes for a player); idle, roam the pools.
+void AiDispatch::Commander(int u)
 {
 	const Handle h = m_Unit[u];
 	const int team = m_UnitTeam[u];
-	Vector pos;
-	GetPosition(h, pos);
+	if(GetCurrentCommand(h) != CMD_ATTACK)
+	{
+		const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+		if(enemy != 0)
+		{
+			if((m_Taunt != NULL) && IsPlayer(enemy))
+				m_Taunt(TeamName(team));
+			Attack(h, enemy, 0);
+			return;
+		}
+	}
+	if(!IsIdle(h))
+		return;
+	Vector where;
+	if(PoolToRoam(team, where))
+		Goto(h, where, 0);
+}
 
-	int pools[MAX_POOLS];
+// Lieutenant, when idle: attack an enemy within reach (fall back when
+// hurt), defend the commander now and then, else roam the pools.
+void AiDispatch::Lieutenant(int u)
+{
+	const Handle h = m_Unit[u];
+	if(!IsIdle(h))
+		return;
+	const int team = m_UnitTeam[u];
+	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	if(enemy != 0)
+	{
+		if(!FallBack(u))
+			Attack(h, enemy, 0);
+		return;
+	}
+	const Handle commander = m_TeamCommander[team];
+	if((commander != 0) && IsAround(commander) && (GetTeamNum(commander) == team) &&
+		(GetRandomFloat(1.0f) < kLT_DEFEND_CHANCE))
+	{
+		Defend2(h, commander, 0);
+		return;
+	}
+	Vector where;
+	if(PoolToRoam(team, where))
+		Goto(h, where, 0);
+}
+
+// The pools (indices into m_Pools) not held by an enemy base of Team.
+int AiDispatch::SafePools(int Team, int *Pools) const
+{
+	const int team = Team;
 	int numPools = 0;
 	for(int p = 0; p < MAX_POOLS; ++p)
 	{
@@ -634,8 +806,33 @@ bool AiDispatch::PoolForTurret(int u, Vector &Where)
 			enemyBase = (DistanceXZ(ppos, rpos) < kENEMY_POOL_DISTANCE);
 		}
 		if(!enemyBase)
-			pools[numPools++] = p;
+			Pools[numPools++] = p;
 	}
+	return numPools;
+}
+
+// A pool for a leader to roam to: a random one away from enemy bases.
+bool AiDispatch::PoolToRoam(int Team, Vector &Where)
+{
+	int pools[MAX_POOLS];
+	const int numPools = SafePools(Team, pools);
+	if(numPools == 0)
+		return false;
+	GetPosition(m_Pools[pools[RandomIndex(numPools)]], Where);
+	Where = GroundNear(Where, 30.0f, 50.0f);
+	return true;
+}
+
+// A pool for an idle turret to guard: the closest, a random or the farthest
+// of the pools not held by an enemy base.
+bool AiDispatch::PoolForTurret(int u, Vector &Where)
+{
+	const Handle h = m_Unit[u];
+	Vector pos;
+	GetPosition(h, pos);
+
+	int pools[MAX_POOLS];
+	const int numPools = SafePools(m_UnitTeam[u], pools);
 	if(numPools == 0)
 		return false;
 
@@ -903,6 +1100,19 @@ void AiDispatch::Execute(int TPS)
 		OrderUnit(u);
 	}
 
+	if((TPS > 0) && ((m_TurnCounter % (kLEADER_SECONDS * TPS)) == 0))
+	{
+		for(int u = 0; u < m_NumUnits; ++u)
+		{
+			if(!IsAround(m_Unit[u]) || (GetTeamNum(m_Unit[u]) != m_UnitTeam[u]))
+				continue;
+			if(m_UnitRole[u] == ROLE_COMMANDER)
+				Commander(u);
+			else if(m_UnitRole[u] == ROLE_LIEUTENANT)
+				Lieutenant(u);
+		}
+	}
+
 	if((TPS <= 0) || ((m_TurnCounter % (kDISPATCH_SECONDS * TPS)) != 0))
 		return;
 
@@ -931,6 +1141,8 @@ void AiDispatch::Execute(int TPS)
 		case ROLE_ESCORT:
 			if(idle || (GetHealth(h) < kESCORT_REPAIR_HEALTH))
 				OrderUnit(u);
+			else
+				WatchGuarded(u);
 			break;
 		case ROLE_SERVICER:
 			if(idle)
@@ -942,7 +1154,7 @@ void AiDispatch::Execute(int TPS)
 			break;
 		case ROLE_NONE:
 			if(idle)
-				Leash(u);
+				ReactIdle(u);
 			break;
 		case ROLE_TURRET:
 			m_UnitIdleChecks[u] = idle ? (m_UnitIdleChecks[u] + 1) : 0;

@@ -19,7 +19,7 @@ condition scripts) keeps a credit line naming AI_Unit and the source file.
 | 4 | Turrets are dispatched to guard a pool or a scrap field: the closest, a random one or the farthest, never the last pool (the one by the enemy base) | `_CPUManager.lua` `HandleTurret` (credits BlackDragon's dispatcher) | yes: VRV's idle-turret move gains pool guarding |
 | 5 | Leash: an idle unit more than 450 m from its base returns to the base's edge (50-75 m out) to intercept attackers | `_CPUManager.lua` `ReturnUnitToBaseIfTooFar` | yes, for patrol/defence roles |
 | 6 | APCs patrol slowly near the map center, moving every 30-90 s, attacking enemies within 200 m first | `_CPUManager.lua` `HandleAPCPatrol` | yes, for computer APCs |
-| 7 | A named commander unit and lieutenants with chat taunts; lieutenants retreat under 30 % health, follow the commander a quarter of the time, otherwise roam between pools | `_CPUManager.lua` `HandleCommander`, `HandleLieutenant`, `_TauntManager.lua` | later (needs own unit ODFs and taunt text) |
+| 7 | A named commander unit and lieutenants with chat taunts; lieutenants retreat under 30 % health, follow the commander a quarter of the time, otherwise roam between pools | `_CPUManager.lua` `HandleCommander`, `HandleLieutenant`, `_TauntManager.lua`, `Locale/Taunts/Taunts_attack.otf` | yes, as an option: VRV promotes the team's own fighters instead of building `*vcmdr_s` / `*vlt_c` |
 | 8 | Anti-air units patrol `anti-air_<n>` paths | `_CPUManager.lua` `HandleAntiAir` | when maps have such paths |
 | 9 | Per-team weapon loadouts by the buildings the team has (unfinished in the source) | `_WeaponManager.lua` | no (VSR's difficulty weapons already cover it) |
 | 10 | A carrier/drone manager of its own | `_CarrierManager.lua` | compare with VRV's `Carriers.cpp` when the Demon is playtested |
@@ -30,3 +30,35 @@ condition scripts) keeps a credit line naming AI_Unit and the source file.
 Items 2-6 go into `shared/AiDispatch.cpp` for computer teams that run an AIP
 (the human side's units are never touched). Credit: AI_Unit, BZCC Stock
 Expansion.
+
+Second pass (T-18), also in `shared/AiDispatch.cpp`:
+
+- "Don't sit idle" (from `HandleAssaultDefender`, `HandleLieutenant`,
+  `HandleAPCPatrol`): an idle fighter attacks an enemy within 200 m; under
+  30 % health it falls back to its base's edge (40-60 m out) unless it is
+  already within 100 m of the base. An escort with no assault unit to guard
+  attacks enemies within 200 m of the building or constructor it guards.
+- AI Commander (item 7), off by default as in Stock Expansion
+  (`options.instant.aiCommander` there; VRV: `options.instant.bool3`, and
+  `network.session.ivar124` in MPI like Stock Expansion's MPI shell). Each
+  computer team draws a name from Stock Expansion's `CPUNames`. Stock
+  Expansion builds `*vcmdr_s` and `*vlt_c` at the start; VRV has no such
+  ODFs for the VSR races, so it promotes the team's first fighter to
+  "Cmd. <name>" (again when it is lost) and one more per human player
+  beyond the first to "Lt. <name>". Commander: unless attacking, it attacks
+  an enemy within 200 m (a chat taunt from `Taunts_attack.otf` when that is
+  a player); idle, it roams to a pool away from enemy bases. Lieutenant,
+  when idle: enemy within 200 m: attack, or fall back under 30 % health;
+  else defend the commander with a 25 % chance, else roam the pools.
+  Looked at every 2 seconds.
+
+Not taken, and why:
+
+- Item 1 (Lua plan conditions): the conditions belong to the AIPs. VSR's
+  Cerberi plans (`VSR_c*_0.lua`) already gate their attacks this way; adding
+  conditions to the ISDF, Scion and Hadean plans means rewriting VSR's AIP
+  data, which waits for an agreement with VSR's authors. Stock Expansion's
+  own `bzcc_x_*` plans need its unit ODFs (`AIUnitType`, `ibsbay_c_a2`,
+  base layout paths), so they cannot run on VSR data as they are.
+- Item 8 (anti-air paths): no VSR map has `anti-air_<n>` paths and VSR's
+  ODFs carry no `AIUnitType` to pick anti-air units by.

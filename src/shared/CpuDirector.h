@@ -67,6 +67,7 @@ public:
 		int NumHumans;              // human players, for the MPI scrap bonus
 		int FirstAIPSwitch;         // seconds until AIP 0 moves on without a human recycler building; 0 = 180, < 0 = never
 		int HumanGroup;             // alliance group of the human side
+		bool AiCommander;           // AI Commander option (AiDispatch): named commander and lieutenants
 		bool SetAlliances;          // Ally()/UnAlly() by group
 		int NumHumanTeams;
 		int HumanTeams[MAX_TEAMS];  // teams of the human side; [0] is the commander team
@@ -104,7 +105,10 @@ public:
 
 	// Human players in the game, for the MPI scrap bonus (multiplayer
 	// counts change as players join and leave).
-	void SetNumHumans(int NumHumans) { m_NumHumans = (NumHumans > 0) ? NumHumans : 1; }
+	void SetNumHumans(int NumHumans) { m_NumHumans = (NumHumans > 0) ? NumHumans : 1; m_Ai.SetNumHumans(m_NumHumans); }
+
+	// A commander attacking a player calls this (a chat taunt). Not saved.
+	void SetTauntHandler(AiDispatch::TauntHandler Handler) { m_Ai.SetTauntHandler(Handler); }
 
 	// Sets the AIP of type Type for computer k, or for all of them. Returns
 	// true if at least one plan changed.

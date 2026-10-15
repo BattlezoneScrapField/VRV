@@ -68,6 +68,11 @@ function Remove-VRV {
 if (-not (Test-Path (Join-Path $BzDir "battlezone2.exe"))) {
 	throw "battlezone2.exe not found in '$BzDir'. Pass -BzDir."
 }
+# Reinstalling removes the VRV folder first: with the game running that
+# deletes the data junctions under it and then stops at the locked DLLs.
+if (Get-Process battlezone2 -ErrorAction SilentlyContinue) {
+	throw "Battlezone Combat Commander is running. Close the game, then run this again."
+}
 
 if ($Uninstall) {
 	Remove-VRV

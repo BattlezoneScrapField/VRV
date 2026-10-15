@@ -228,6 +228,25 @@ For every team and game mode of Strategy02 and Instant:
   main buildings; idle turrets may guard a pool away from enemy bases; idle
   fighters more than 450 m from base return to its edge; APCs fight what is
   near or move about near the map center.
+- More of AI_Unit's Stock Expansion AI for every computer team with a plan
+  (Instant Action, skirmish, MPI): an idle fighter attacks an enemy within
+  200 m, or falls back to its base's edge under 30 % health; an escort that
+  guards a building or constructor attacks enemies within 200 m of it.
+- AI Commander (AI_Unit's option, off by default; `options.instant.bool3`
+  on the Instant Action screen, `network.session.ivar124` in MPI): every
+  computer team gets a name; its first fighter becomes "Cmd. <name>" (and
+  the next one when it is lost), plus one "Lt. <name>" per human player
+  beyond the first. The commander attacks enemies within 200 m even while
+  busy, with a chat taunt from `Taunts_attack.otf` (AI_Unit's, in
+  `mod/Data/Taunts`) when it goes for a player, and roams the pools away
+  from enemy bases. Lieutenants fight, fall back when hurt, defend the
+  commander one time in four, else roam. Saves of earlier builds do not load
+  (the AI state grew).
+- Taunts: the "player joined" category reads `Taunts_join.otf`, the name
+  BZCC and VSR ship (1.3 looked for `_enter`; bug A15).
+- `install.ps1` refuses to run while the game is running: reinstalling
+  removes the VRV folder first, which deleted the data junctions under a
+  running game and then stopped at its locked DLLs.
 
 ## deathmatch01.dll
 

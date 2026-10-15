@@ -33,6 +33,18 @@
 // - an idle fighter more than 450 m from its base returns to the base's edge;
 // - APCs attack enemies within 200 m, else move about near the map center
 //   every 30-90 seconds.
+// - an idle fighter with an enemy within 200 m attacks it; under 30 %
+//   health it falls back to its base's edge instead;
+// - an escort that guards a building or constructor (no assault unit to
+//   guard) attacks enemies that come within 200 m of it;
+// - AI Commander option (off by default): each computer team gets a name;
+//   its first fighter becomes "Cmd. <name>" (again whenever it is lost),
+//   and one more fighter per human player beyond the first becomes
+//   "Lt. <name>". The commander attacks enemies within 200 m even when
+//   busy (with a chat taunt when it goes for a player) and roams the pools
+//   away from enemy bases when idle. A lieutenant, when idle, attacks
+//   enemies within 200 m (falls back to base under 30 % health), defends
+//   the commander one time in four, else roams the pools.
 //
 // ODF-driven, for every team ([GameObjectClass] of the unit):
 // - BZCClasslabel = "DLLPatrolship" / "DLLMinelayer" / "DLLHuntUnit": the
@@ -64,6 +76,15 @@ public:
 	// The AIP a team now runs (every SetPlan()).
 	void SetTeamPlan(int Team, const char *AIPFile);
 
+	// AI Commander option and the number of human players (lieutenants).
+	void SetCommanderOption(bool On) { m_CommanderOn = On; }
+	void SetNumHumans(int NumHumans) { m_NumHumans = (NumHumans > 0) ? NumHumans : 1; }
+
+	// Called when a commander attacks a player (a chat taunt). Not saved:
+	// set it again after loading.
+	typedef void (*TauntHandler)(const char *TeamName);
+	void SetTauntHandler(TauntHandler Handler) { m_Taunt = Handler; }
+
 	// Every object added to or removed from the world.
 	void AddObject(Handle h, const char *ODFName, const char *ObjClass);
 	void DeleteObject(Handle h);
@@ -79,7 +100,8 @@ public:
 	bool PostLoad(bool missionSave);
 
 private:
-	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC };
+	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC,
+		ROLE_COMMANDER, ROLE_LIEUTENANT };
 
 	bool FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const;
 	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
@@ -94,6 +116,15 @@ private:
 	void ServeAssault(int u);
 	void MoveApc(int u);
 	void Leash(int u);
+	void ReactIdle(int u);
+	void WatchGuarded(int u);
+	bool PromoteLeader(int u, int Team);
+	void Commander(int u);
+	void Lieutenant(int u);
+	bool PoolToRoam(int Team, Vector &Where);
+	int SafePools(int Team, int *Pools) const;
+	bool FallBack(int u);
+	const char *TeamName(int Team) const;
 	bool PoolForTurret(int u, Vector &Where);
 	int CountGuards(Handle Target, int Role) const;
 	static void Track(Handle *List, int Max, Handle h);
@@ -107,6 +138,7 @@ private:
 		b_first,
 		m_TeamHasPlan[MAX_TEAMS],
 		m_TeamUnitsService[MAX_TEAMS],
+		m_CommanderOn,
 		b_last;
 
 	float
@@ -126,6 +158,7 @@ private:
 		m_Pools[MAX_POOLS],
 		m_Assault[MAX_ASSAULT],
 		m_Towers[MAX_TOWERS],
+		m_TeamCommander[MAX_TEAMS],
 		h_last;
 
 	int
@@ -146,7 +179,12 @@ private:
 		m_NumReplace,
 		m_ReplaceTeam[MAX_REPLACE],
 		m_ReplaceODFInts[8 * MAX_REPLACE], // ODF names, 32 bytes each
+		m_NumHumans,
+		m_TeamName[MAX_TEAMS],    // 1 + index into the name list, 0 = none yet
+		m_UnitName[MAX_UNITS],    // lieutenants: 1 + index into the name list
 		i_last;
+
+	TauntHandler m_Taunt;
 
 	enum { UNIT_CAN_REPAIR = 1, UNIT_CAN_RELOAD = 2 };
 };

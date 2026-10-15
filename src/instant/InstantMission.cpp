@@ -18,6 +18,12 @@ const int kRACE_ISDF = 105; // ascii for 'i'
 const int kRACE_SCION = 102; // ascii for 'f'
 
 
+// A computer commander goes for a player.
+static void CommanderTaunt(const char *TeamName)
+{
+	DoTauntAs(TAUNTS_Attack, TeamName);
+}
+
 // Constructor
 instantMission::instantMission(void)
 {
@@ -38,6 +44,7 @@ instantMission::instantMission(void)
 	m_CustomAIPStr = (char*)(&m_CustomAIPInts[0]);
 	m_CustomAIPStrLen = sizeof(m_CustomAIPInts);
 	TRNAllies::SetupTRNAllies(GetMapTRNFilename());
+	m_Cpu.SetTauntHandler(CommanderTaunt);
 }
 
 
@@ -601,6 +608,7 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	s.HumanGroup = IFace_GetInteger("options.instant.int16");
 	if(s.HumanGroup <= 0)
 		s.HumanGroup = 1;
+	s.AiCommander = (IFace_GetInteger("options.instant.bool3") != 0);
 	s.SetAlliances = true;
 
 	// The human side: the strat team (commander), plus team 1 when the
@@ -852,9 +860,9 @@ if(m_HumanScrapCheat < 0)
 			IFace_GetString("options.instant.string1", recy1, sizeof(recy1));
 			IFace_GetString("options.instant.string2", recy2, sizeof(recy2));
 			IFace_GetString("options.instant.string3", list, sizeof(list));
-			VrvLog("Shell: AIP set '%s', recyclers '%s'/'%s', list '%s', capacity %d, FFA %d, sniper %d, VSR mode %d; map page force %d/%d, difficulty %d",
+			VrvLog("Shell: AIP set '%s', recyclers '%s'/'%s', list '%s', capacity %d, FFA %d, sniper %d, VSR mode %d, AI commander %d; map page force %d/%d, difficulty %d",
 				m_CustomAIPStr, recy1, recy2, list, GetInstantFloatAsInt(0), IFace_GetInteger("options.instant.bool2"),
-				GetInstantInt(28), GetInstantInt(29),
+				GetInstantInt(28), GetInstantInt(29), IFace_GetInteger("options.instant.bool3"),
 				m_MyForce, m_CompForce, m_Difficulty);
 		}
 
