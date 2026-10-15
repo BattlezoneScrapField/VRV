@@ -1,0 +1,225 @@
+#ifndef CPU_DIRECTOR_H__
+#define CPU_DIRECTOR_H__
+
+#include <ScriptUtils.h>
+
+#include "AiDispatch.h"
+#include "Portals.h"
+#include "Attachments.h"
+#include "WorldRules.h"
+#include "Carriers.h"
+#include "UnitOrders.h"
+
+// Runs the computer teams of a skirmish: where their bases go, their
+// starting forces, alliances, AIP plans, scrap, siege and assault
+// reactions, and defeat. Used by Instant.dll for every map that is not a
+// stock IA map; meant to be shared with Strategy02.dll for MPI.
+//
+// Two rule sets:
+// - IA rules: the 1.3 Instant Action behavior (scrap rate from the
+//   computer force, 40 starting scrap, plain starting force).
+// - MPI rules: the 1.3 MPI behavior (MPInstant.cpp): an extra scrap
+//   bonus that shrinks with the number of humans, +10 scrap every 2000
+//   turns for a large computer force, a bigger starting force, 60
+//   starting scrap, separate turret/non-turret skills for both sides.
+//
+// Everything here is lockstep-safe: it only reads the Settings it is given
+// and game state, so every machine in a multiplayer game does the same.
+class CpuDirector
+{
+public:
+	enum {
+		MAX_CPUS = 10,
+		FIRST_CPU_TEAM = 6, // computers use teams 6..15
+		MAX_CPU_SCAVS = 15, // scavs per computer that trigger a cleanup
+		MIN_CPU_SCAVS_AFTER_CLEANUP = 5,
+		DEFAULT_FIRST_AIP_SWITCH = 180, // seconds
+	};
+
+	enum AIPType {
+		AIPType0 = 0,
+		AIPType1,
+		AIPType2,
+		AIPType3,
+		AIPTypeA,
+		AIPTypeL,
+		AIPTypeS,
+		MAX_AIP_TYPE,
+	};
+
+	struct Settings
+	{
+		int NumWanted;
+		int WantedRace[MAX_CPUS];   // ASCII race letter of each computer asked for
+		int WantedGroup[MAX_CPUS];  // alliance group; same group = allies
+		const char *AIPBase;        // custom AIP base name, "" for stock
+		int HumanRace;              // used in stock AIP names
+		const char *RecyclerODF;    // CPU recycler, first letter replaced by the race; "" for *vrecycpu
+		const char *Variant;        // ODF suffix of the starting units, e.g. "_vsr" (see GetStartingVariant)
+		bool MpiRules;              // MPI rules instead of IA rules (see class comment)
+		int Force;                  // 0..3: starting force and scrap cheat of the computers
+		int TurretSkill;            // SetSkill() for computer turrets
+		int Skill;                  // SetSkill() for other computer units
+		int HumanTurretSkill;       // SetSkill() for human-side turrets, -1 = leave alone
+		int HumanSkill;             // SetSkill() for other human-side units, -1 = leave alone
+		int NumHumans;              // human players, for the MPI scrap bonus
+		int FirstAIPSwitch;         // seconds until AIP 0 moves on without a human recycler building; 0 = 180, < 0 = never
+		int HumanGroup;             // alliance group of the human side
+		bool SetAlliances;          // Ally()/UnAlly() by group
+		int NumHumanTeams;
+		int HumanTeams[MAX_TEAMS];  // teams of the human side; [0] is the commander team
+		int NumHumanBases;
+		Vector HumanBases[MAX_TEAMS]; // computer bases keep away from these
+	};
+
+	CpuDirector(void);
+
+	// Clears all state. Setup() and SetupSingle() call it themselves.
+	void Init(void);
+
+	// Picks a base for every wanted computer (Enemy_<team> paths first, then
+	// free spawnpoints far from the human bases), builds the starting forces
+	// and sets alliances. Call Start() once the human side is built too.
+	void Setup(const Settings &s);
+
+	// Stock IA maps: one computer on Team. Call before building its units
+	// at the map's labelled paths, then SetRecycler().
+	void SetupSingle(int Team, int Race, const Settings &s);
+	void SetRecycler(int k, Handle h);
+
+	// Gives every computer its first plan (AIP 0, or 1/3 when a human
+	// recycler building already stands). Returns true if a plan was set.
+	bool Start(void);
+
+	int NumCPUs(void) const { return m_NumCPUs; }
+	int Team(int k) const { return m_CPUTeamNum[k]; }
+	int Race(int k) const { return m_CPURace[k]; }
+	Handle Recycler(int k) const { return m_CPURecycler[k]; }
+	bool IsDefeated(int k) const { return m_CPUDefeated[k] != 0; }
+	bool IsHostile(int k) const { return m_CPUGroup[k] != m_HumanGroup; }
+	bool IsHumanTeam(int Team) const;
+	int FindCPU(int Team) const;
+
+	// Human players in the game, for the MPI scrap bonus (multiplayer
+	// counts change as players join and leave).
+	void SetNumHumans(int NumHumans) { m_NumHumans = (NumHumans > 0) ? NumHumans : 1; }
+
+	// Sets the AIP of type Type for computer k, or for all of them. Returns
+	// true if at least one plan changed.
+	bool SetPlan(int k, AIPType Type);
+	bool SetAllPlans(AIPType Type);
+
+	// Late game (the human builds artillery or bombers): every computer
+	// switches to its late plan once. Returns true if a plan changed.
+	bool StartLateGame(void);
+
+	// Object callbacks. AddObject returns true when it switched plans
+	// (the human built a recycler building).
+	bool AddObject(Handle h, const char *ObjClass, const char *ODFName, float RandomNum);
+	void DeleteObject(Handle h, const char *ObjClass);
+
+	// Once per Execute(): scrap income and the AIP switches (first stage,
+	// siege, anti-assault). Returns true if any plan changed.
+	bool Execute(int TPS);
+
+	// Notes computers that lost their recycler (and factory). Returns how
+	// many hostile computers are still in the game, or -1 if there is no
+	// hostile computer at all.
+	int UpdateDefeats(void);
+
+	void ApplyAlliances(void);
+
+	// The map's starting loose scrap goes away (VSR ivar117 = 1).
+	void RemoveLooseScrap(void) { m_Ai.RemoveLooseScrap(); }
+
+	// VSR world rules (see WorldRules.h).
+	void SetMorphDeployType(int Type) { m_World.SetMorphDeployType(Type); }
+	void SetKeepNavsInside(bool On) { m_World.SetKeepNavsInside(On); }
+	void PreOrdnanceHit(Handle Shooter, Handle Victim, int OrdnanceTeam, const char *OrdnanceODF)
+	{
+		m_World.PreOrdnanceHit(Shooter, Victim, OrdnanceTeam, OrdnanceODF);
+	}
+
+	bool Save(bool missionSave);
+	bool Load(bool missionSave);
+	bool PostLoad(bool missionSave);
+
+private:
+	void CopyCommonSettings(const Settings &s);
+	bool FindAIPFile(char *AIPFile, size_t AIPFileSize, const char *Base, int k, AIPType Type) const;
+	void BuildStartingForce(int k, const Vector &Base);
+	void AddScav(int k, Handle scavHandle);
+	enum PlanResult { PLAN_SET, PLAN_MISSING, PLAN_BLOCKED };
+	PlanResult TryPlan(int k, AIPType Type);
+	bool FirstSwitch(void);
+	Handle NearestSiegeEnemy(int k) const;
+	void DeployRecycler(int k);
+
+	bool
+		b_first,
+		m_MpiRules,
+		m_SetAlliances,
+		m_PastAIP0,       // the computers moved on from AIP 0
+		m_LateGame,
+		m_CPUSiegeOn[MAX_CPUS],
+		m_CPUAntiAssault[MAX_CPUS],
+		m_CPUHaveArmory[MAX_CPUS],
+		m_CPUDefeated[MAX_CPUS],
+		m_CPUDeployed[MAX_CPUS], // its recycler deployed once
+		b_last;
+
+	Handle
+		h_first,
+		m_CPURecycler[MAX_CPUS],
+		m_CPUScavList[MAX_CPUS][MAX_CPU_SCAVS],
+		h_last;
+
+	int
+		i_first,
+		m_NumCPUs,
+		m_HumanGroup,
+		m_HumanRace,
+		m_Force,
+		m_TurretSkill,
+		m_Skill,
+		m_HumanTurretSkill,
+		m_HumanSkill,
+		m_NumHumans,
+		m_FirstAIPSwitch,   // seconds, < 0 = never
+		m_TurnCounter,
+		m_AssaultCounter,   // human assault tanks and walkers
+		m_NumHumanTeams,
+		m_HumanTeams[MAX_TEAMS],
+		m_CPUTeamNum[MAX_CPUS],
+		m_CPURace[MAX_CPUS],
+		m_CPUGroup[MAX_CPUS],
+		m_CPULastPlan[MAX_CPUS],    // -1 until a plan was set
+		m_CPUMissingPlans[MAX_CPUS], // bit per AIPType whose file does not exist
+		m_CPUSiegeCounter[MAX_CPUS],
+		m_CPUCommBunkerCount[MAX_CPUS],
+		m_NumCPUScavs[MAX_CPUS],
+		m_CPUDeployTries[MAX_CPUS],
+		m_CPUDeployWaits[MAX_CPUS], // checks the recycler spent on one deploy order
+		m_AIPBaseInts[16],       // custom AIP base (64 bytes), stored as ints for Load/Save
+		m_RecyclerODFInts[16],   // CPU recycler ODF (64 bytes)
+		m_VariantInts[4],        // starting variant (16 bytes)
+		i_last;
+
+	char *AIPBase(void) { return reinterpret_cast<char *>(m_AIPBaseInts); }
+	const char *AIPBase(void) const { return reinterpret_cast<const char *>(m_AIPBaseInts); }
+	char *RecyclerODF(void) { return reinterpret_cast<char *>(m_RecyclerODFInts); }
+	const char *RecyclerODF(void) const { return reinterpret_cast<const char *>(m_RecyclerODFInts); }
+	// VSR AIP extras: difficulty weapons, unit service, patrol/hunt, idle
+	// turrets. Saved after the arrays above.
+	AiDispatch m_Ai;
+	Portals m_Portals;
+	Attachments m_Attachments;
+	WorldRules m_World;
+	Carriers m_Carriers;
+	UnitOrders m_Orders;
+
+	char *Variant(void) { return reinterpret_cast<char *>(m_VariantInts); }
+	const char *Variant(void) const { return reinterpret_cast<const char *>(m_VariantInts); }
+};
+
+#endif // CPU_DIRECTOR_H__

@@ -1,0 +1,38 @@
+# Provenance rules
+
+VRV exists so that its code can be published. Every line in this repository
+must come from one of the sources below.
+
+## Allowed sources
+
+1. **Battlezone II 1.3 public DLL source** (`BZ2 1.3.7.2-b132L Dll Source Code`).
+   Released by the 1.3 team "to give aspiring DLL authors a template to work
+   from". It carries no formal license; keep its files recognisable and record
+   every change in `docs/CHANGES.md`.
+2. **BZCC SDK headers** (`ScriptUtils.h`, `AiCmds.h`) and `battlezone2.lib`
+   from the game install. They are referenced from the install at build time
+   and are not copied into this repository.
+3. **New code written for VRV.** Behavior may follow VSR, but it is written
+   from a description of what the player sees and how the feature is
+   configured: VSR's published documents (`VSR Documents/`, map `.inf` and
+   `.trn` conventions, ODF parameters), observed gameplay, and public forum
+   posts. `docs/BEHAVIOR_SPEC.md` collects those descriptions.
+4. **Openly licensed projects**, under their license terms, with attribution
+   (for example ExtraUtilities2, LGPL-3.0).
+
+## Not allowed
+
+- Anything taken from decompiled or disassembled VSR binaries, or from the
+  VSR PDB files: no copied, transliterated, "cleaned up" or paraphrased
+  functions, no data tables or constants lifted from them.
+- Code from the unlicensed Lua port of VSR, or any other source whose license
+  does not allow redistribution.
+- VSR's own data files (ODFs, maps, configs, models). VRV loads them from the
+  user's installed workshop items and only ships its own overrides.
+
+## Working rule for VSR features
+
+Write the behavior down in `docs/BEHAVIOR_SPEC.md` first, in plain words and
+with the public source it came from. Implement from that entry, not from any
+VSR binary. When observed behavior and the published notes disagree, test in
+game and record the result in the spec.

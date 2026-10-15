@@ -1,0 +1,154 @@
+#ifndef AI_DISPATCH_H__
+#define AI_DISPATCH_H__
+
+#include <ScriptUtils.h>
+
+// VSR-style extras for computer teams that run an AIP, configured by the
+// AIP and by per-unit "<unit>_config.odf" files (described in VSR's public
+// changelog; see docs/BEHAVIOR_SPEC.md section 5):
+//
+// - [Start] Difficulty = 1..4 (Easy, Medium, Hard, Extreme): every new unit
+//   gets a random weapon per hardpoint from [<Level>WeaponSlot<n>]
+//   weaponName1..16 (weapon powerup ODFs) and a random weapon mask from
+//   WeaponMask1..16, at least MinWeaponMask.
+// - [Start] UnitsService = true: every 10 seconds, with the unit's
+//   AIServiceChance, a damaged (AIRepairHealthRatio, default 0.15) or empty
+//   unit goes to get repaired or reloaded; ODF CanAIRepair / CanAIReload =
+//   false opt a unit out.
+// - [IdleDispatcher] MaxPatrolUnits / MaxHuntUnits / MaxEscortUnits: a new
+//   offensive unit patrols a "<team>Patrol<n>" path with its AIPatrolChance,
+//   hunts (random scrap, else the nearest enemy) with its AIHuntChance, or
+//   escorts with its AIEscortChance (the team's newest constructor, else its
+//   recycler), while the team has fewer than the maximum.
+// - Turrets that sit idle are sent, BZ1 style, to defend the base, to guard
+//   a scrap pool (the closest, a random or the farthest one, never one by an
+//   enemy base), to a scrap field or near an enemy base.
+//
+// Ideas from AI_Unit's BZCC Stock Expansion (docs/IDEAS_StockExpansion.md),
+// for computer teams with a plan, on idle units only (the AIP keeps priority):
+// - escorts guard the team's assault units first (two at most each); hurt
+//   (under 40 % health) or empty (under 30 % ammo) they go for service;
+// - service trucks follow an assault unit (one each), else repair gun towers
+//   under 70 % and the recycler, factory and armory under 80 %;
+// - an idle fighter more than 450 m from its base returns to the base's edge;
+// - APCs attack enemies within 200 m, else move about near the map center
+//   every 30-90 seconds.
+//
+// ODF-driven, for every team ([GameObjectClass] of the unit):
+// - BZCClasslabel = "DLLPatrolship" / "DLLMinelayer" / "DLLHuntUnit": the
+//   unit patrols a random "<team>Patrol<n>" path, lays mines along a random
+//   "<team>MLay<n>" path, or hunts.
+// - PerceivedTeam = 0..15: the team other units see it as, from the start.
+// - ReplaceOnDeath = "<odf>", ReplaceTeam, ReplaceHeight: when the object is
+//   destroyed, that ODF is built where it was. ReplaceExplode = false (the
+//   default): as soon as the object is destroyed, before it explodes and
+//   leaves scrap; true: after its explosion, on the next turn.
+//
+// Lockstep-safe: only game state, ODF data and GetRandomFloat() go in.
+class AiDispatch
+{
+public:
+	enum {
+		MAX_UNITS = 256, // tracked computer units
+		MAX_SCRAP = 1024, // tracked scrap pieces (hunt targets, starting scrap)
+		MAX_REPLACE = 32, // replacements waiting for the next turn
+		MAX_REPLACEABLE = 128, // objects replaced before they explode
+		MAX_POOLS = 64,        // scrap pools (turrets guard them)
+		MAX_ASSAULT = 64,      // assault units of computer teams
+		MAX_TOWERS = 64,       // gun towers of computer teams
+	};
+
+	AiDispatch(void);
+	void Init(void);
+
+	// The AIP a team now runs (every SetPlan()).
+	void SetTeamPlan(int Team, const char *AIPFile);
+
+	// Every object added to or removed from the world.
+	void AddObject(Handle h, const char *ODFName, const char *ObjClass);
+	void DeleteObject(Handle h);
+
+	// Once per Execute().
+	void Execute(int TPS);
+
+	// Removes the loose scrap the map started with (VSR ivar117 = 1).
+	void RemoveLooseScrap(void);
+
+	bool Save(bool missionSave);
+	bool Load(bool missionSave);
+	bool PostLoad(bool missionSave);
+
+private:
+	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC };
+
+	bool FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const;
+	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
+	float ConfigFloat(const char *Config, int Difficulty, const char *Name) const;
+	bool PickPath(int Team, const char *Kind, char *Path, size_t PathSize) const;
+	int AddUnit(Handle h, int Team);
+	void OrderUnit(int u);
+	void BuildReplacements(void);
+	bool QueueReplacement(Handle h, bool BeforeExplosion);
+	void CheckReplaceable(void);
+	void Escort(int u);
+	void ServeAssault(int u);
+	void MoveApc(int u);
+	void Leash(int u);
+	bool PoolForTurret(int u, Vector &Where);
+	int CountGuards(Handle Target, int Role) const;
+	static void Track(Handle *List, int Max, Handle h);
+	Handle RandomScrap(void);
+	void Hunt(int u);
+	void MoveTurret(int u);
+	void CheckService(int u);
+	int CountRole(int Team, int Role) const;
+
+	bool
+		b_first,
+		m_TeamHasPlan[MAX_TEAMS],
+		m_TeamUnitsService[MAX_TEAMS],
+		b_last;
+
+	float
+		f_first,
+		m_UnitServiceChance[MAX_UNITS],
+		m_UnitRepairRatio[MAX_UNITS],
+		m_ReplacePos[3 * MAX_REPLACE],
+		f_last;
+
+	Handle
+		h_first,
+		m_Unit[MAX_UNITS],
+		m_Scrap[MAX_SCRAP],
+		m_TeamConstructor[MAX_TEAMS], // newest constructor, escorted when no assault unit is
+		m_Replaceable[MAX_REPLACEABLE], // ReplaceExplode = false objects
+		m_UnitTarget[MAX_UNITS],  // what an escort or service truck looks after
+		m_Pools[MAX_POOLS],
+		m_Assault[MAX_ASSAULT],
+		m_Towers[MAX_TOWERS],
+		h_last;
+
+	int
+		i_first,
+		m_TurnCounter,
+		m_NumUnits,
+		m_NumScrap,
+		m_TeamDifficulty[MAX_TEAMS],
+		m_TeamMaxPatrol[MAX_TEAMS],
+		m_TeamMaxHunt[MAX_TEAMS],
+		m_TeamMaxEscort[MAX_TEAMS],
+		m_NumReplaceable,
+		m_ReplaceableDone[MAX_REPLACEABLE], // 1 once replaced, until it leaves the world
+		m_UnitTeam[MAX_UNITS],
+		m_UnitRole[MAX_UNITS],
+		m_UnitFlags[MAX_UNITS],   // UNIT_* bits
+		m_UnitIdleChecks[MAX_UNITS],
+		m_NumReplace,
+		m_ReplaceTeam[MAX_REPLACE],
+		m_ReplaceODFInts[8 * MAX_REPLACE], // ODF names, 32 bytes each
+		i_last;
+
+	enum { UNIT_CAN_REPAIR = 1, UNIT_CAN_RELOAD = 2 };
+};
+
+#endif // AI_DISPATCH_H__
