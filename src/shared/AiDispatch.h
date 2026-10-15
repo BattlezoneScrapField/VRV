@@ -68,6 +68,7 @@ public:
 		MAX_POOLS = 64,        // scrap pools (turrets guard them)
 		MAX_ASSAULT = 64,      // assault units of computer teams
 		MAX_TOWERS = 64,       // gun towers of computer teams
+		MAX_WAITING = 128,     // starting units waiting for their team's plan
 	};
 
 	AiDispatch(void);
@@ -108,6 +109,7 @@ private:
 	float ConfigFloat(const char *Config, int Difficulty, const char *Name) const;
 	bool PickPath(int Team, const char *Kind, char *Path, size_t PathSize) const;
 	int AddUnit(Handle h, int Team);
+	void AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass, int Team);
 	void OrderUnit(int u);
 	void BuildReplacements(void);
 	bool QueueReplacement(Handle h, bool BeforeExplosion);
@@ -159,6 +161,7 @@ private:
 		m_Assault[MAX_ASSAULT],
 		m_Towers[MAX_TOWERS],
 		m_TeamCommander[MAX_TEAMS],
+		m_Waiting[MAX_WAITING],
 		h_last;
 
 	int
@@ -180,6 +183,7 @@ private:
 		m_ReplaceTeam[MAX_REPLACE],
 		m_ReplaceODFInts[8 * MAX_REPLACE], // ODF names, 32 bytes each
 		m_NumHumans,
+		m_NumWaiting,
 		m_TeamName[MAX_TEAMS],    // 1 + index into the name list, 0 = none yet
 		m_UnitName[MAX_UNITS],    // lieutenants: 1 + index into the name list
 		i_last;

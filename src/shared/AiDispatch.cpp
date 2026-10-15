@@ -42,6 +42,9 @@ static const float kFALLBACK_HEALTH = 0.3f;
 static const float kHOME_DISTANCE = 100.0f;
 // The commander and lieutenants are looked at this often.
 static const int kLEADER_SECONDS = 2;
+// Units built in these first turns, before their team has a plan (the
+// computers' starting forces), join the dispatcher when the plan is set.
+static const int kWAIT_TURNS = 300;
 // An idle lieutenant defends the commander with this chance, else roams.
 static const float kLT_DEFEND_CHANCE = 0.25f;
 
@@ -108,15 +111,48 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxHuntUnits", &maxHunt, 0);
 	CloseODF(AIPFile);
 
+	const bool firstPlan = !m_TeamHasPlan[Team];
 	m_TeamHasPlan[Team] = true;
 	if(m_CommanderOn && (m_TeamName[Team] == 0))
+	{
 		m_TeamName[Team] = 1 + RandomIndex(kNUM_LEADER_NAMES);
+		VrvLog("Team %d is %s (AI Commander on, %d human(s))", Team, TeamName(Team), m_NumHumans);
+	}
 	m_TeamDifficulty[Team] = (difficulty < 0) ? 0 : ((difficulty > kMAX_LEVEL) ? kMAX_LEVEL : difficulty);
 	m_TeamUnitsService[Team] = unitsService;
 	m_TeamMaxPatrol[Team] = maxPatrol;
 	m_TeamMaxHunt[Team] = maxHunt;
 	VrvLog("Team %d plan %s: difficulty %d, units service %s, max patrol %d, max hunt %d", Team, AIPFile,
 		m_TeamDifficulty[Team], unitsService ? "on" : "off", maxPatrol, maxHunt);
+
+	if(firstPlan)
+	{
+		int joined = 0;
+		int kept = 0;
+		for(int w = 0; w < m_NumWaiting; ++w)
+		{
+			const Handle h = m_Waiting[w];
+			if((h == 0) || !IsAround(h))
+				continue;
+			if(GetTeamNum(h) != Team)
+			{
+				m_Waiting[kept++] = h;
+				continue;
+			}
+			char odf[64];
+			char objClass[64];
+			if(GetObjInfo(h, Get_CFG, odf) && GetObjInfo(h, Get_GOClass, objClass))
+			{
+				AddTeamUnit(h, odf, objClass, Team);
+				++joined;
+			}
+		}
+		for(int w = kept; w < m_NumWaiting; ++w)
+			m_Waiting[w] = 0;
+		m_NumWaiting = kept;
+		if(joined > 0)
+			VrvLog("Team %d: %d starting unit(s) join the dispatcher", Team, joined);
+	}
 }
 
 
@@ -264,17 +300,9 @@ void AiDispatch::AddObject(Handle h, const char *ODFName, const char *ObjClass)
 	// Escorts guard the team's newest constructor.
 	if(IsClass(ObjClass, "CLASS_CONSTRUCTIONRIG") || IsClass(ObjClass, "CLASS_CONSTRUCTIONRIGT"))
 		m_TeamConstructor[team] = h;
-	// Pools for turrets to guard; assault units and gun towers of computer
-	// teams for escorts and service trucks.
+	// Pools for turrets to guard.
 	if(IsClass(ObjClass, "CLASS_DEPOSIT"))
 		Track(m_Pools, MAX_POOLS, h);
-	if((team > 0) && m_TeamHasPlan[team])
-	{
-		if(IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") || IsClass(ObjClass, "CLASS_WALKER"))
-			Track(m_Assault, MAX_ASSAULT, h);
-		else if(IsClass(ObjClass, "CLASS_TURRET"))
-			Track(m_Towers, MAX_TOWERS, h);
-	}
 
 	// ODF-driven features, any team.
 	char file[96];
@@ -329,8 +357,28 @@ void AiDispatch::AddObject(Handle h, const char *ODFName, const char *ObjClass)
 		return;
 	}
 
-	if((team == 0) || !m_TeamHasPlan[team])
+	if(team == 0)
 		return;
+	if(!m_TeamHasPlan[team])
+	{
+		// A starting unit: it joins when the team gets its plan.
+		if((m_TurnCounter < kWAIT_TURNS) && (m_NumWaiting < MAX_WAITING))
+			m_Waiting[m_NumWaiting++] = h;
+		return;
+	}
+	AddTeamUnit(h, ODFName, ObjClass, team);
+}
+
+// A unit of a computer team that runs a plan: assault units and gun towers
+// for escorts and service trucks, then its role and weapons.
+void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass, int team)
+{
+	if(IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") || IsClass(ObjClass, "CLASS_WALKER"))
+		Track(m_Assault, MAX_ASSAULT, h);
+	else if(IsClass(ObjClass, "CLASS_TURRET"))
+		Track(m_Towers, MAX_TOWERS, h);
+	char file[96];
+	sprintf_s(file, "%s.odf", ODFName);
 
 	// Service trucks and APCs of a computer team get their own jobs.
 	if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH") || IsClass(ObjClass, "CLASS_APC"))
