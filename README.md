@@ -40,7 +40,7 @@ for exactly what may and may not go into this repository.
 | `mpinstant.dll` | 1.3 public `MPInstant` / `StratInstant` | not yet |
 | `StratCTF.dll` | 1.3 public `StratCTF` | n/a |
 
-What changed against the 1.3 source so far is listed in [docs/CHANGES.md](docs/CHANGES.md).
+Release notes: [CHANGELOG.md](CHANGELOG.md) (current version in `VERSION`). What changed against the 1.3 source, file by file, is listed in [docs/CHANGES.md](docs/CHANGES.md).
 
 ## Build
 
