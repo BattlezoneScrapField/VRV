@@ -491,7 +491,10 @@ void UnitOrders::UpdateTruck(int t, int TPS)
 	}
 	if(!m_TruckJob[t])
 		return;
-	if((command != CMD_NONE) && (command != m_TruckOrder[t]))
+	// A Service order of the player's own (another target) counts as well.
+	const Handle who = (command == CMD_SERVICE) ? GetCurrentWho(truck) : 0;
+	const bool playerService = (who != 0) && (m_TruckTarget[t] != 0) && (who != m_TruckTarget[t]);
+	if(((command != CMD_NONE) && (command != m_TruckOrder[t])) || playerService)
 	{
 		// The player gave another order: the job is off.
 		VrvLog("Heal All: truck %d got command %d, job off", truck, command);
