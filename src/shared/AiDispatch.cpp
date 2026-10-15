@@ -667,12 +667,14 @@ void AiDispatch::ReactIdle(int u)
 }
 
 // Busy escort: one that guards a building or constructor (not an assault
-// unit) attacks enemies that come close to what it guards.
+// unit) attacks enemies that come close to what it guards. Only while it
+// is guarding, so a trip for repair or reload is not cut short.
 void AiDispatch::WatchGuarded(int u)
 {
 	const Handle h = m_Unit[u];
 	const Handle guarded = m_UnitTarget[u];
-	if((guarded == 0) || !IsAround(guarded) || (GetCurrentCommand(h) == CMD_ATTACK))
+	const int command = GetCurrentCommand(h);
+	if((guarded == 0) || !IsAround(guarded) || ((command != CMD_DEFEND) && (command != CMD_FOLLOW)))
 		return;
 	for(int a = 0; a < MAX_ASSAULT; ++a)
 		if(m_Assault[a] == guarded)
@@ -737,7 +739,10 @@ void AiDispatch::Commander(int u)
 {
 	const Handle h = m_Unit[u];
 	const int team = m_UnitTeam[u];
-	if(GetCurrentCommand(h) != CMD_ATTACK)
+	const int command = GetCurrentCommand(h);
+	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
+		return; // on the way to service; it fights again afterwards
+	if(command != CMD_ATTACK)
 	{
 		const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 		if(enemy != 0)
