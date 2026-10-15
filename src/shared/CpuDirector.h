@@ -109,6 +109,8 @@ public:
 
 	// A commander attacking a player calls this (a chat taunt). Not saved.
 	void SetTauntHandler(AiDispatch::TauntHandler Handler) { m_Ai.SetTauntHandler(Handler); }
+	// Computer k's name for chat with the AI Commander on, else NULL.
+	const char *LeaderName(int k) const { return ((k >= 0) && (k < m_NumCPUs)) ? m_Ai.LeaderName(m_CPUTeamNum[k]) : NULL; }
 
 	// Sets the AIP of type Type for computer k, or for all of them. Returns
 	// true if at least one plan changed.
@@ -152,6 +154,7 @@ public:
 
 private:
 	void CopyCommonSettings(const Settings &s);
+	void SetupCommanders(void);
 	bool FindAIPFile(char *AIPFile, size_t AIPFileSize, const char *Base, int k, AIPType Type) const;
 	void BuildStartingForce(int k, const Vector &Base);
 	void AddScav(int k, Handle scavHandle);

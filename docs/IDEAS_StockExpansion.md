@@ -19,7 +19,7 @@ condition scripts) keeps a credit line naming AI_Unit and the source file.
 | 4 | Turrets are dispatched to guard a pool or a scrap field: the closest, a random one or the farthest, never the last pool (the one by the enemy base) | `_CPUManager.lua` `HandleTurret` (credits BlackDragon's dispatcher) | yes: VRV's idle-turret move gains pool guarding |
 | 5 | Leash: an idle unit more than 450 m from its base returns to the base's edge (50-75 m out) to intercept attackers | `_CPUManager.lua` `ReturnUnitToBaseIfTooFar` | yes, for patrol/defence roles |
 | 6 | APCs patrol slowly near the map center, moving every 30-90 s, attacking enemies within 200 m first | `_CPUManager.lua` `HandleAPCPatrol` | yes, for computer APCs |
-| 7 | A named commander unit and lieutenants with chat taunts; lieutenants retreat under 30 % health, follow the commander a quarter of the time, otherwise roam between pools | `_CPUManager.lua` `HandleCommander`, `HandleLieutenant`, `_TauntManager.lua`, `Locale/Taunts/Taunts_attack.otf` | yes, as an option: VRV promotes the team's own fighters instead of building `*vcmdr_s` / `*vlt_c` |
+| 7 | A named commander unit and lieutenants with chat taunts; lieutenants retreat under 30 % health, follow the commander a quarter of the time, otherwise roam between pools | `_CPUManager.lua` `HandleCommander`, `HandleLieutenant`, `_TauntManager.lua`, `Locale/Taunts/Taunts_attack.otf`, `ivcmdr_s.odf` | yes, as an option: a commander craft per race and VSR variant, built at the team's recycler |
 | 8 | Anti-air units patrol `anti-air_<n>` paths | `_CPUManager.lua` `HandleAntiAir` | when maps have such paths |
 | 9 | Per-team weapon loadouts by the buildings the team has (unfinished in the source) | `_WeaponManager.lua` | no (VSR's difficulty weapons already cover it) |
 | 10 | A carrier/drone manager of its own | `_CarrierManager.lua` | compare with VRV's `Carriers.cpp` when the Demon is playtested |
@@ -42,10 +42,15 @@ Second pass (T-18), also in `shared/AiDispatch.cpp`:
   (`options.instant.aiCommander` there; VRV: `options.instant.bool3`, and
   `network.session.ivar124` in MPI like Stock Expansion's MPI shell). Each
   computer team draws a name from Stock Expansion's `CPUNames`. Stock
-  Expansion builds `*vcmdr_s` and `*vlt_c` at the start; VRV has no such
-  ODFs for the VSR races, so it promotes the team's first fighter to
-  "Cmd. <name>" (again when it is lost) and one more per human player
-  beyond the first to "Lt. <name>". Commander: unless attacking, it attacks
+  Expansion builds `*vcmdr_s` and `*vlt_c` at the start. VRV writes a
+  commander craft per scout and VSR variant at install (`*vcmdr<variant>`,
+  `New-AiOverrides.ps1`) with the AI settings of `ivcmdr_s.odf`
+  (`CanAIPForceIdle`, `DoIdleDispatch` off; tenacious attack; engage range
+  175), and builds it at the team's recycler as "Cmd. <name>", with one
+  "Lt. <name>" per human player beyond the first; lost, they come back two
+  minutes later. (The first build promoted the team's first fighter; the
+  AIP then used it like any other unit and nobody could tell it was the
+  commander.) Commander: unless attacking, it attacks
   an enemy within 200 m (a chat taunt from `Taunts_attack.otf` when that is
   a player); idle, it roams to a pool away from enemy bases. Lieutenant,
   when idle: enemy within 200 m: attack, or fall back under 30 % health;

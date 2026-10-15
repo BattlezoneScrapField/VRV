@@ -37,14 +37,17 @@
 //   health it falls back to its base's edge instead;
 // - an escort that guards a building or constructor (no assault unit to
 //   guard) attacks enemies that come within 200 m of it;
-// - AI Commander option (off by default): each computer team gets a name;
-//   its first fighter becomes "Cmd. <name>" (again whenever it is lost),
-//   and one more fighter per human player beyond the first becomes
-//   "Lt. <name>". The commander attacks enemies within 200 m even when
-//   busy (with a chat taunt when it goes for a player) and roams the pools
-//   away from enemy bases when idle. A lieutenant, when idle, attacks
-//   enemies within 200 m (falls back to base under 30 % health), defends
-//   the commander one time in four, else roams the pools.
+// - AI Commander option (off by default): each computer team gets a name
+//   and a commander of its own, "Cmd. <name>", built at its recycler from
+//   the team's commander ODF (VRV's "*vcmdr<variant>", a scout the AIP
+//   cannot take over; tools/New-AiOverrides.ps1), plus one "Lt. <name>"
+//   per human player beyond the first. A lost commander comes back with
+//   its lieutenants two minutes later. The commander attacks enemies
+//   within 200 m even when busy (with a chat taunt when it goes for a
+//   player) and roams the pools away from enemy bases when idle. A
+//   lieutenant, when idle, attacks enemies within 200 m (falls back to base
+//   under 30 % health), defends the commander one time in four, else roams
+//   the pools.
 //
 // ODF-driven, for every team ([GameObjectClass] of the unit):
 // - BZCClasslabel = "DLLPatrolship" / "DLLMinelayer" / "DLLHuntUnit": the
@@ -79,6 +82,14 @@ public:
 
 	// AI Commander option and the number of human players (lieutenants).
 	void SetCommanderOption(bool On) { m_CommanderOn = On; }
+	bool CommanderOption(void) const { return m_CommanderOn; }
+	// The ODF a team's commander and lieutenants are built from.
+	void SetCommanderODF(int Team, const char *ODF);
+	// Where the team's leaders are built while it has no recycler building
+	// or factory yet (its starting recycler vehicle, or its base).
+	void SetCommanderBase(int Team, const Vector &Where);
+	// The team's name for chat, or NULL without the AI Commander.
+	const char *LeaderName(int Team) const;
 	void SetNumHumans(int NumHumans) { m_NumHumans = (NumHumans > 0) ? NumHumans : 1; }
 
 	// Called when a commander attacks a player (a chat taunt). Not saved:
@@ -120,7 +131,12 @@ private:
 	void Leash(int u);
 	void ReactIdle(int u);
 	void WatchGuarded(int u);
-	bool PromoteLeader(int u, int Team);
+	int FindUnit(Handle h) const;
+	bool IsLeaderAlive(Handle h, int Team) const;
+	void SpawnLeaders(int TPS);
+	void MakeLeader(int u, int Team, bool IsCommander);
+	char *LeaderODF(int Team) { return (char *)&m_TeamLeaderODFInts[8 * Team]; }
+	const char *LeaderODF(int Team) const { return (const char *)&m_TeamLeaderODFInts[8 * Team]; }
 	void Commander(int u);
 	void Lieutenant(int u);
 	bool PoolToRoam(int Team, Vector &Where);
@@ -141,6 +157,7 @@ private:
 		m_TeamHasPlan[MAX_TEAMS],
 		m_TeamUnitsService[MAX_TEAMS],
 		m_CommanderOn,
+		m_TeamHasBase[MAX_TEAMS], // SetCommanderBase() was called
 		b_last;
 
 	float
@@ -148,6 +165,7 @@ private:
 		m_UnitServiceChance[MAX_UNITS],
 		m_UnitRepairRatio[MAX_UNITS],
 		m_ReplacePos[3 * MAX_REPLACE],
+		m_TeamBase[3 * MAX_TEAMS], // SetCommanderBase()
 		f_last;
 
 	Handle
@@ -186,6 +204,8 @@ private:
 		m_NumWaiting,
 		m_TeamName[MAX_TEAMS],    // 1 + index into the name list, 0 = none yet
 		m_UnitName[MAX_UNITS],    // lieutenants: 1 + index into the name list
+		m_TeamLeaderTurn[MAX_TEAMS], // turn a lost commander may come back, 0 = not waiting
+		m_TeamLeaderODFInts[8 * MAX_TEAMS], // commander ODF names, 32 bytes each
 		i_last;
 
 	TauntHandler m_Taunt;

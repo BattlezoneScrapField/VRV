@@ -1,4 +1,5 @@
 #include "UnitOrders.h"
+#include "MapUtils.h"
 #include "ObjectScan.h"
 #include "VrvLog.h"
 
@@ -34,6 +35,20 @@ static const int kGIVE_UP_SECONDS = 90;
 static const int kMAX_TRIES = 3;
 // Pools looked at for enemies, nearest first.
 static const int kPOOLS_CHECKED_FOR_ENEMIES = 5;
+
+// Heal All: at this health a target counts as repaired.
+static const float kHEALED = 0.98f;
+// Targets with an enemy craft this close, or this close to an enemy
+// recycler or factory, are left out.
+static const float kHEAL_DANGER = 150.0f;
+static const float kHEAL_ENEMY_BASE = 400.0f;
+// Damaged units this close to the truck are serviced when no building is.
+static const float kHEAL_UNITS_NEAR = 150.0f;
+// A truck this close to its recycler is home.
+static const float kHEAL_HOME = 60.0f;
+// Seconds between looks: while repairing (is it still safe?) and when idle.
+static const int kHEAL_BUSY_LOOK_SECONDS = 5;
+static const int kHEAL_IDLE_LOOK_SECONDS = 5;
 
 static bool IsClass(const char *ObjClass, const char *Name)
 {
@@ -94,6 +109,16 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 		const int e = FreeSlot(m_Extractor, m_NumExtractors, MAX_EXTRACTORS);
 		if(e >= 0)
 			m_Extractor[e] = h;
+	}
+	else if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH"))
+	{
+		const int t = FreeSlot(m_Truck, m_NumTrucks, MAX_TRUCKS);
+		if(t >= 0)
+		{
+			m_Truck[t] = h;
+			m_TruckTarget[t] = 0;
+			m_TruckJob[t] = 0;
+		}
 	}
 	else if(IsClass(ObjClass, "CLASS_SCAVENGER") || IsClass(ObjClass, "CLASS_SCAVENGERH"))
 	{
@@ -338,6 +363,189 @@ void UnitOrders::AssignPools(void)
 	}
 }
 
+// Heal All: what Truck repairs next. Its recycler, factory and armory
+// first; then the friendly building nearest its base; then a damaged unit
+// around it. Targets near enemies or an enemy base are left out. 0: none.
+Handle UnitOrders::HealTarget(Handle Truck) const
+{
+	static std::vector<Handle> handles;
+	static std::vector<Vector> dangers; // enemy craft
+	static std::vector<Vector> bases;   // enemy recyclers and factories
+	const int team = GetTeamNum(Truck);
+	Vector truckPos;
+	GetPosition(Truck, truckPos);
+
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		count = 0;
+
+	dangers.clear();
+	bases.clear();
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		const int t = GetTeamNum(h);
+		if((t == 0) || (t == team) || IsTeamAllied(team, t) || !IsCraftOrPerson(h) || !IsAlive2(h))
+			continue;
+		Vector pos;
+		GetPosition(h, pos);
+		dangers.push_back(pos);
+	}
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if((t == team) || IsTeamAllied(team, t))
+			continue;
+		static const int slots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
+		for(int b = 0; b < 2; ++b)
+		{
+			const Handle h = GetObjectByTeamSlot(t, slots[b]);
+			if(h == 0)
+				continue;
+			Vector pos;
+			GetPosition(h, pos);
+			bases.push_back(pos);
+		}
+	}
+
+	struct Safety
+	{
+		static bool Check(const Vector &Pos)
+		{
+			for(size_t d = 0; d < dangers.size(); ++d)
+				if(DistanceSquared3(dangers[d], Pos) < kHEAL_DANGER * kHEAL_DANGER)
+					return false;
+			for(size_t b = 0; b < bases.size(); ++b)
+				if(DistanceSquared3(bases[b], Pos) < kHEAL_ENEMY_BASE * kHEAL_ENEMY_BASE)
+					return false;
+			return true;
+		}
+	};
+
+	// The main buildings, in order.
+	static const int mainSlots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY };
+	for(int m = 0; m < 3; ++m)
+	{
+		const Handle h = GetObjectByTeamSlot(team, mainSlots[m]);
+		if((h == 0) || (GetHealth(h) >= kHEALED))
+			continue;
+		Vector pos;
+		GetPosition(h, pos);
+		if(Safety::Check(pos))
+			return h;
+	}
+
+	// The rest: buildings nearest the base, else units near the truck.
+	Vector basePos = truckPos;
+	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if(recy != 0)
+		GetPosition(recy, basePos);
+	Handle building = 0;
+	float buildingDist = 1.0e30f;
+	Handle unit = 0;
+	float unitHealth = kHEALED;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		const int t = GetTeamNum(h);
+		if((h == Truck) || (t == 0) || ((t != team) && !IsTeamAllied(team, t)))
+			continue;
+		const float health = GetHealth(h);
+		if((health <= 0.0f) || (health >= kHEALED))
+			continue;
+		const bool isBuilding = IsBuilding(h);
+		if(!isBuilding && !IsCraftButNotPerson(h))
+			continue;
+		Vector pos;
+		GetPosition(h, pos);
+		if(isBuilding)
+		{
+			const float d = DistanceSquared3(pos, basePos);
+			if((d < buildingDist) && Safety::Check(pos))
+			{
+				buildingDist = d;
+				building = h;
+			}
+		}
+		else if((health < unitHealth) && (DistanceSquared3(pos, truckPos) < kHEAL_UNITS_NEAR * kHEAL_UNITS_NEAR))
+		{
+			unitHealth = health;
+			unit = h;
+		}
+	}
+	return (building != 0) ? building : unit;
+}
+
+void UnitOrders::UpdateTruck(int t, int TPS)
+{
+	const Handle truck = m_Truck[t];
+	const int command = GetCurrentCommand(truck);
+	if(command == CMD_HUNT)
+	{
+		// A new "Heal All".
+		m_TruckJob[t] = 1;
+		m_TruckTarget[t] = 0;
+		m_TruckOrder[t] = CMD_HUNT;
+		m_TruckNextLook[t] = 0;
+	}
+	if(!m_TruckJob[t])
+		return;
+	if((command != CMD_NONE) && (command != m_TruckOrder[t]))
+	{
+		// The player gave another order: the job is off.
+		VrvLog("Heal All: truck %d got command %d, job off", truck, command);
+		m_TruckJob[t] = 0;
+		m_TruckTarget[t] = 0;
+		return;
+	}
+
+	const Handle target = m_TruckTarget[t];
+	const bool working = (target != 0) && IsAround(target) && (GetHealth(target) < kHEALED) && (command == CMD_SERVICE);
+	if(m_TurnCounter < m_TruckNextLook[t])
+	{
+		if(working || (command == CMD_GO))
+			return;
+		if((command == CMD_NONE) && (target == 0))
+			return; // home and idle until the next look
+	}
+
+	const Handle next = HealTarget(truck);
+	if(next != 0)
+	{
+		if((next != target) || !working)
+		{
+			Service(truck, next, kPLAYER_PRIORITY);
+			char odf[64] = "";
+			GetObjInfo(next, Get_CFG, odf);
+			VrvLog("Heal All: truck %d repairs %s (%.0f %%)", truck, odf, 100.0f * GetHealth(next));
+		}
+		m_TruckTarget[t] = next;
+		m_TruckOrder[t] = CMD_SERVICE;
+		m_TruckNextLook[t] = m_TurnCounter + kHEAL_BUSY_LOOK_SECONDS * TPS;
+		return;
+	}
+
+	// Nothing to repair: back to the recycler, then wait there.
+	m_TruckTarget[t] = 0;
+	m_TruckNextLook[t] = m_TurnCounter + kHEAL_IDLE_LOOK_SECONDS * TPS;
+	const Handle recy = GetObjectByTeamSlot(GetTeamNum(truck), DLL_TEAM_SLOT_RECYCLER);
+	if((recy != 0) && (DistanceTo(truck, recy) > kHEAL_HOME))
+	{
+		if(command != CMD_GO)
+		{
+			Vector home;
+			GetPosition(recy, home);
+			Goto(truck, GroundNear(home, 25.0f, 40.0f), kPLAYER_PRIORITY);
+		}
+		m_TruckOrder[t] = CMD_GO;
+		return;
+	}
+	if(command != CMD_NONE)
+		Stop(truck, kPLAYER_PRIORITY);
+	m_TruckOrder[t] = CMD_NONE;
+}
+
 void UnitOrders::Execute(int TPS)
 {
 	if(TPS <= 0)
@@ -359,6 +567,21 @@ void UnitOrders::Execute(int TPS)
 	}
 	while((m_NumScavs > 0) && (m_Scav[m_NumScavs - 1] == 0))
 		--m_NumScavs;
+
+	for(int t = 0; t < m_NumTrucks; ++t)
+	{
+		if(m_Truck[t] == 0)
+			continue;
+		if(!IsAround(m_Truck[t]))
+		{
+			m_Truck[t] = 0;
+			m_TruckJob[t] = 0;
+			continue;
+		}
+		UpdateTruck(t, TPS);
+	}
+	while((m_NumTrucks > 0) && (m_Truck[m_NumTrucks - 1] == 0))
+		--m_NumTrucks;
 }
 
 

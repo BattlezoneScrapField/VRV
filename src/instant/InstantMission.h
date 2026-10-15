@@ -164,6 +164,8 @@ private:
 
 	// Taunts once a computer plan changed, except for the very first plan.
 	void NotePlanChange(bool Changed);
+	// A taunt (TauntTypes) in computer #1's name with the AI Commander on.
+	void Taunt(int Type);
 
 	// And set up extra race-specific vehicles at pathpoints in the map.
 	void SetupExtraVehicles(void);

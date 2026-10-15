@@ -234,14 +234,30 @@ For every team and game mode of Strategy02 and Instant:
   guards a building or constructor attacks enemies within 200 m of it.
 - AI Commander (AI_Unit's option, off by default; `options.instant.bool3`
   on the Instant Action screen, `network.session.ivar124` in MPI): every
-  computer team gets a name; its first fighter becomes "Cmd. <name>" (and
-  the next one when it is lost), plus one "Lt. <name>" per human player
-  beyond the first. The commander attacks enemies within 200 m even while
-  busy, with a chat taunt from `Taunts_attack.otf` (AI_Unit's, in
-  `mod/Data/Taunts`) when it goes for a player, and roams the pools away
-  from enemy bases. Lieutenants fight, fall back when hurt, defend the
-  commander one time in four, else roam. Saves of earlier builds do not load
-  (the AI state grew).
+  computer team gets a name and a commander craft of its own, "Cmd. <name>",
+  built at its recycler (its base while the recycler is still a vehicle),
+  plus one "Lt. <name>" per human player beyond the first. The craft is
+  `<race>vcmdr<variant>`: `New-AiOverrides.ps1` writes one per scout and
+  VSR variant (`ivcmdr_vsr` inherits `ivscout_vsr`, `cvcmdr` the stock
+  Cerberi scout for Stock mode), unitName "Commander", with AI_Unit's
+  commander AI settings, so the AIP cannot take it over or send it away.
+  A lost commander comes back with its lieutenants two minutes later. The
+  commander attacks enemies within 200 m even while busy, with a chat taunt
+  from `Taunts_attack.otf` (AI_Unit's, in `mod/Data/Taunts`) when it goes
+  for a player, and roams the pools away from enemy bases. Lieutenants
+  fight, fall back when hurt, defend the commander one time in four, else
+  roam. With the option on, Instant Action's chat taunts (game start, plan
+  changes, kills, recyclers) come in computer #1's name instead of
+  "Computer Team"; the game start taunt waits until the computers have
+  their names. Saves of earlier builds do not load (the AI state grew).
+- Service trucks (root class `service`, `serviceh`): the Hunt command,
+  labelled "Heal All" (`New-AiOverrides.ps1`). `shared/UnitOrders.cpp`
+  turns it into: repair the recycler, factory and armory, then every other
+  friendly building, nearest the base first and outward over the map,
+  leaving out anything with an enemy craft within 150 m or within 400 m of
+  an enemy recycler or factory; with no building to repair, service the
+  most damaged unit within 150 m, else drive back to the recycler and look
+  again every 5 seconds. Any other order ends the job.
 - Taunts: the "player joined" category reads `Taunts_join.otf`, the name
   BZCC and VSR ship (1.3 looked for `_enter`; bug A15).
 - `install.ps1` refuses to run while the game is running: reinstalling

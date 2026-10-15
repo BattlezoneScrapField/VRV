@@ -99,8 +99,13 @@ void instantMission::NotePlanChange(bool Changed)
 	if(!Changed)
 		return;
 	if(m_SetFirstAIP)
-		DoTaunt(TAUNTS_Random);
+		Taunt(TAUNTS_Random);
 	m_SetFirstAIP=true;
+}
+
+void instantMission::Taunt(int Type)
+{
+	DoTauntAs((TauntTypes)Type, m_Cpu.LeaderName(0));
 }
 
 
@@ -248,8 +253,7 @@ void instantMission::Setup(void)
 	PreloadODF("ivrecycpu");
 	PreloadODF("fvrecycpu");
 
-	m_LastTauntPrintedAt=-2000; // Force first message to be printed...
-	DoTaunt(TAUNTS_GameStart);
+	m_LastTauntPrintedAt=-2000; // Force first message to be printed (after the computers start)
 }
 
 
@@ -383,7 +387,7 @@ void instantMission::TestObjectives()
 	// at all (everyone allied) only the human recycler can end the game.
 	if(m_Cpu.UpdateDefeats() == 0)
 	{
-		DoTaunt(TAUNTS_CPURecyDestroyed);
+		Taunt(TAUNTS_CPURecyDestroyed);
 		SucceedMission(GetTime()+5.0f, "instantw.txt");
 		m_EndCounter++;
 		return;
@@ -400,7 +404,7 @@ void instantMission::TestObjectives()
 		}
 		else
 		{
-			DoTaunt(TAUNTS_HumanRecyDestroyed);
+			Taunt(TAUNTS_HumanRecyDestroyed);
 			FailMission(GetTime()+5.0f, "instantl.txt");
 			m_EndCounter++;
 		}
@@ -985,6 +989,7 @@ if(m_HumanScrapCheat < 0)
 		// AIP 0, or straight to 1/3 when a human recycler building
 		// already stands.
 		NotePlanChange(m_Cpu.Start());
+		Taunt(TAUNTS_GameStart);
 
 		BuildPowerupSpots();
 		// objectives .. later make this optional
@@ -1114,7 +1119,7 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 		SetAsUser(PlayerH, 1);
 		AddPilotByHandle(PlayerH);
 
-		DoTaunt(TAUNTS_HumanShipDestroyed);
+		Taunt(TAUNTS_HumanShipDestroyed);
 	}
 	else
 	{

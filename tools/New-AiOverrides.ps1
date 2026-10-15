@@ -17,6 +17,14 @@ VRV's data folder, which the game searches first:
 - Scavengers (root class scavenger, scavengerh): the Hunt command, labelled
   "Find Pool"; the mission DLL turns that order into "find a free pool and
   deploy on it".
+- Service trucks (root class service, serviceh): the Hunt command, labelled
+  "Heal All"; the mission DLL turns it into "repair the base, then whatever
+  else needs it" (src/shared/UnitOrders.cpp).
+
+New ODFs for the AI Commander (AI_Unit's BZCC Stock Expansion, ivcmdr_s.odf):
+for every scout "<r>vscout<variant>" the game has, "<r>vcmdr<variant>"
+inherits it as unitName "Commander" with AI_Unit's commander AI settings:
+the AIP cannot take it over or send it away, and it keeps after its target.
 
 Only root ODFs (whose classLabel is a class, not another ODF) get the
 profile; their variants inherit it through ODF inheritance unless they set a
@@ -44,6 +52,7 @@ $latin1 = [System.Text.Encoding]::GetEncoding(28591)
 # Root classes that get the combat profile / the scavenger "Find Pool".
 $CombatClasses = @("wingman", "morphtank", "walker", "assaulttank", "assaulthover")
 $ScavClasses = @("scavenger", "scavengerh")
+$ServiceClasses = @("service", "serviceh")
 
 # Plain AI processes replaced by AttachWingman (lower case).
 $PlainProcesses = @("tankfriend", "tankenemy", "wingmanfriend", "wingmanenemy", "scoutfriend", "scoutenemy")
@@ -72,6 +81,23 @@ $ScavProfile = [ordered]@{
 		"canHunt" = "1"
 		"modeText11" = "`"Find Pool`""
 	}
+}
+$ServiceProfile = [ordered]@{
+	"CraftClass" = [ordered]@{
+		"canHunt" = "1"
+		"modeText11" = "`"Heal All`""
+	}
+}
+# The AI Commander's craft settings (AI_Unit, ivcmdr_s.odf).
+$CommanderProfile = [ordered]@{
+	"CanAIPForceIdle" = "false"
+	"DoIdleDispatch" = "false"
+	"ClosestEnemyGoodEyes" = "true"
+	"SitAttackAllowCounterattack" = "true"
+	"SitAttackAllowIndependence" = "true"
+	"OffensiveProcessIsTenaciousAITeam" = "true"
+	"RetargetOnStrafe" = "true"
+	"engageRange" = "175"
 }
 
 # --------------------------------------------------------------------------
@@ -177,13 +203,14 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 	$rootClass = Get-RootClass $name
 	$isCombat = $CombatClasses -contains $rootClass
 	$isScav = $ScavClasses -contains $rootClass
-	if (-not ($isCombat -or $isScav)) { continue }
+	$isService = $ServiceClasses -contains $rootClass
+	if (-not ($isCombat -or $isScav -or $isService)) { continue }
 	$isRoot = -not $index.ContainsKey($label.ToLowerInvariant())
 
 	$changes = [ordered]@{}
 	$gameObject = [ordered]@{}
 	if ($isRoot) {
-		$prof = if ($isCombat) { $CombatProfile } else { $ScavProfile }
+		$prof = if ($isCombat) { $CombatProfile } elseif ($isScav) { $ScavProfile } else { $ServiceProfile }
 		foreach ($k in $prof["CraftClass"].Keys) { $changes[$k] = $prof["CraftClass"][$k] }
 	} else {
 		$hunt = Get-OdfValue $lines "CraftClass" "canHunt"
@@ -209,5 +236,25 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 	if ($isRoot) { $roots++ }
 }
 
-Write-Host "AI overrides: $written ODF(s), $roots root(s)"
+# AI Commander craft: one per scout and variant (ivscout_vsr -> ivcmdr_vsr).
+$commanders = 0
+foreach ($name in @($index.Keys | Sort-Object)) {
+	if ($name -notmatch '^([a-z])vscout(_[a-z0-9]+)?$') { continue }
+	$cmdr = "$($Matches[1])vcmdr$($Matches[2])" # before Get-RootClass, which reuses $Matches
+	if ((Get-RootClass $name) -notin $CombatClasses) { continue }
+	if ($index.ContainsKey($cmdr)) { continue } # the game has one of its own
+	$list = [System.Collections.Generic.List[string]]::new()
+	$list.Add("// VRV AI Commander craft, written by New-AiOverrides.ps1 at install from $name.")
+	$list.Add("// Idea and AI settings: AI_Unit's BZCC Stock Expansion (ivcmdr_s.odf).")
+	$list.Add("[GameObjectClass]")
+	$list.Add("classLabel = `"$name`"")
+	$list.Add("unitName = `"Commander`"")
+	$list.Add("")
+	$list.Add("[CraftClass]")
+	foreach ($k in $CommanderProfile.Keys) { $list.Add("$k = $($CommanderProfile[$k])") }
+	[System.IO.File]::WriteAllBytes((Join-Path $OutDir "$cmdr.odf"), $latin1.GetBytes(($list -join "`r`n") + "`r`n"))
+	$commanders++
+}
+
+Write-Host "AI overrides: $written ODF(s), $roots root(s); $commanders commander ODF(s)"
 return $written

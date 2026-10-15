@@ -42,6 +42,8 @@ static const float kFALLBACK_HEALTH = 0.3f;
 static const float kHOME_DISTANCE = 100.0f;
 // The commander and lieutenants are looked at this often.
 static const int kLEADER_SECONDS = 2;
+// A lost commander is replaced (with its lieutenants) after this long.
+static const int kLEADER_RESPAWN_SECONDS = 120;
 // Units built in these first turns, before their team has a plan (the
 // computers' starting forces), join the dispatcher when the plan is set.
 static const int kWAIT_TURNS = 300;
@@ -373,6 +375,8 @@ void AiDispatch::AddObject(Handle h, const char *ODFName, const char *ObjClass)
 // for escorts and service trucks, then its role and weapons.
 void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass, int team)
 {
+	if(FindUnit(h) >= 0)
+		return; // a leader built by SpawnLeaders() is already in
 	if(IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") || IsClass(ObjClass, "CLASS_WALKER"))
 		Track(m_Assault, MAX_ASSAULT, h);
 	else if(IsClass(ObjClass, "CLASS_TURRET"))
@@ -416,10 +420,6 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 		CloseODF(file);
 		m_UnitFlags[u] = (canRepair ? UNIT_CAN_REPAIR : 0) | (canReload ? UNIT_CAN_RELOAD : 0);
 	}
-
-	// AI Commander: the team's commander and lieutenants come first.
-	if(isOffensive && m_CommanderOn && PromoteLeader(u, team))
-		return;
 
 	// Patrol or hunt, with the unit's chances, while the team is below
 	// its maximum. The order goes out on the next turn, once the unit
@@ -738,26 +738,112 @@ const char *AiDispatch::TeamName(int Team) const
 	return ((n > 0) && (n <= kNUM_LEADER_NAMES)) ? kLeaderNames[n - 1] : "Computer";
 }
 
-// AI Commander: a new fighter becomes the team's commander when it has
-// none, else a lieutenant while the team has fewer than one per human
-// player beyond the first. True if it was promoted.
-bool AiDispatch::PromoteLeader(int u, int Team)
+const char *AiDispatch::LeaderName(int Team) const
+{
+	return (m_CommanderOn && (Team > 0) && (Team < MAX_TEAMS) && (m_TeamName[Team] > 0)) ? TeamName(Team) : NULL;
+}
+
+void AiDispatch::SetCommanderODF(int Team, const char *ODF)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS) || (ODF == NULL))
+		return;
+	strncpy_s(LeaderODF(Team), 8 * sizeof(int), ODF, _TRUNCATE);
+}
+
+void AiDispatch::SetCommanderBase(int Team, const Vector &Where)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	m_TeamBase[3 * Team] = Where.x;
+	m_TeamBase[3 * Team + 1] = Where.y;
+	m_TeamBase[3 * Team + 2] = Where.z;
+	m_TeamHasBase[Team] = true;
+}
+
+int AiDispatch::FindUnit(Handle h) const
+{
+	for(int u = 0; u < m_NumUnits; ++u)
+		if(m_Unit[u] == h)
+			return u;
+	return -1;
+}
+
+bool AiDispatch::IsLeaderAlive(Handle h, int Team) const
+{
+	return (h != 0) && IsAround(h) && (GetTeamNum(h) == Team);
+}
+
+// AI Commander: every team with a commander ODF gets its commander built at
+// its recycler (else its factory), with one lieutenant per human player
+// beyond the first. A lost commander comes back, with lieutenants up to
+// that count, kLEADER_RESPAWN_SECONDS later.
+void AiDispatch::SpawnLeaders(int TPS)
+{
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		const char *odf = LeaderODF(team);
+		if(!m_TeamHasPlan[team] || (odf[0] == '\0'))
+			continue;
+		const Handle commander = m_TeamCommander[team];
+		if(IsLeaderAlive(commander, team))
+			continue;
+		if(commander != 0)
+		{
+			// Lost: the replacement waits (m_TeamLeaderTurn: when it may come).
+			if(m_TeamLeaderTurn[team] == 0)
+			{
+				m_TeamLeaderTurn[team] = m_TurnCounter + kLEADER_RESPAWN_SECONDS * TPS;
+				VrvLog("Team %d: Cmd. %s is down (%s)", team, TeamName(team),
+					IsAround(commander) ? "changed team" : "destroyed");
+			}
+			if(m_TurnCounter < m_TeamLeaderTurn[team])
+				continue;
+		}
+		Handle home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+		if(home == 0)
+			home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_FACTORY);
+		Vector where;
+		if(home != 0)
+			GetPosition(home, where);
+		else if(m_TeamHasBase[team])
+			where = Vector(m_TeamBase[3 * team], m_TeamBase[3 * team + 1], m_TeamBase[3 * team + 2]);
+		else
+			continue;
+
+		const int lieutenants = m_NumHumans - 1 - CountRole(team, ROLE_LIEUTENANT);
+		for(int n = -1; n < lieutenants; ++n)
+		{
+			const Handle h = BuildObject(odf, team, GroundNear(where, 30.0f, 60.0f));
+			if(h == 0)
+				break;
+			int u = FindUnit(h);
+			if(u < 0)
+				u = AddUnit(h, team);
+			if(u < 0)
+				break;
+			MakeLeader(u, team, n < 0);
+		}
+		m_TeamLeaderTurn[team] = 0;
+	}
+}
+
+// Names a unit of the team its commander or a lieutenant.
+void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 {
 	const Handle h = m_Unit[u];
 	char label[64];
-	const Handle commander = m_TeamCommander[Team];
-	if((commander == 0) || !IsAround(commander) || (GetTeamNum(commander) != Team))
+	m_UnitTarget[u] = 0;
+	m_UnitIdleChecks[u] = 0;
+	if(IsCommander)
 	{
 		m_TeamCommander[Team] = h;
 		m_UnitRole[u] = ROLE_COMMANDER;
 		sprintf_s(label, "Cmd. %s", TeamName(Team));
 		SetObjectiveName(h, label);
-		VrvLog("Team %d: %s commands", Team, label);
-		return true;
+		VrvLog("Team %d: %s takes the field (%s)", Team, label, LeaderODF(Team));
+		return;
 	}
 
-	if(CountRole(Team, ROLE_LIEUTENANT) >= m_NumHumans - 1)
-		return false;
 	// A name that is neither the team's nor another lieutenant's.
 	bool used[kNUM_LEADER_NAMES];
 	memset(used, 0, sizeof(used));
@@ -771,14 +857,11 @@ bool AiDispatch::PromoteLeader(int u, int Team)
 	for(int n = 0; n < kNUM_LEADER_NAMES; ++n)
 		if(!used[n])
 			unused[numUnused++] = n;
-	if(numUnused == 0)
-		return false;
-	m_UnitName[u] = 1 + unused[RandomIndex(numUnused)];
+	m_UnitName[u] = (numUnused > 0) ? (1 + unused[RandomIndex(numUnused)]) : 0;
 	m_UnitRole[u] = ROLE_LIEUTENANT;
-	sprintf_s(label, "Lt. %s", kLeaderNames[m_UnitName[u] - 1]);
+	sprintf_s(label, "Lt. %s", (m_UnitName[u] > 0) ? kLeaderNames[m_UnitName[u] - 1] : TeamName(Team));
 	SetObjectiveName(h, label);
 	VrvLog("Team %d: %s joins", Team, label);
-	return true;
 }
 
 // Commander: attack an enemy within reach unless already attacking (a
@@ -1155,6 +1238,8 @@ void AiDispatch::Execute(int TPS)
 
 	if((TPS > 0) && ((m_TurnCounter % (kLEADER_SECONDS * TPS)) == 0))
 	{
+		if(m_CommanderOn)
+			SpawnLeaders(TPS);
 		for(int u = 0; u < m_NumUnits; ++u)
 		{
 			if(!IsAround(m_Unit[u]) || (GetTeamNum(m_Unit[u]) != m_UnitTeam[u]))

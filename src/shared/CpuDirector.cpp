@@ -122,12 +122,41 @@ void CpuDirector::SetupSingle(int Team, int Race, const Settings &s)
 	m_CPUTeamNum[0] = Team;
 	m_CPURace[0] = Race;
 	m_CPUGroup[0] = s.HumanGroup + 1;
+	SetupCommanders();
+}
+
+// AI Commander: each computer's commander ODF, the race's "*vcmdr" in the
+// starting variant (written by tools/New-AiOverrides.ps1), else its scout.
+void CpuDirector::SetupCommanders(void)
+{
+	if(!m_Ai.CommanderOption())
+		return;
+	for(int k = 0; k < m_NumCPUs; ++k)
+	{
+		char odf[64];
+		if(!RaceVariantODF(odf, sizeof(odf), m_CPURace[k], "*vcmdr", Variant()) &&
+			!RaceVariantODF(odf, sizeof(odf), m_CPURace[k], "*vscout", Variant()))
+			continue;
+		m_Ai.SetCommanderODF(m_CPUTeamNum[k], odf);
+		if(m_CPURecycler[k] != 0)
+		{
+			Vector where;
+			GetPosition(m_CPURecycler[k], where);
+			m_Ai.SetCommanderBase(m_CPUTeamNum[k], where);
+		}
+		VrvLog("Computer #%d (team %d): commander %s", k + 1, m_CPUTeamNum[k], odf);
+	}
 }
 
 void CpuDirector::SetRecycler(int k, Handle h)
 {
 	if((k >= 0) && (k < m_NumCPUs) && (h != 0))
+	{
 		m_CPURecycler[k] = h;
+		Vector where;
+		GetPosition(h, where);
+		m_Ai.SetCommanderBase(m_CPUTeamNum[k], where);
+	}
 }
 
 void CpuDirector::Setup(const Settings &s)
@@ -296,6 +325,7 @@ void CpuDirector::Setup(const Settings &s)
 
 		BuildStartingForce(k, basePos[k]);
 	}
+	SetupCommanders();
 }
 
 void CpuDirector::BuildStartingForce(int k, const Vector &Base)
