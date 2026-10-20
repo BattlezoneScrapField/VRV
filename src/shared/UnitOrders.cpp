@@ -1645,7 +1645,7 @@ void UnitOrders::UpdateCommandPanel(void)
 	const bool showPod = (mode & 4) != 0;
 	const bool podOn = (m_Tail.podTeam < 0) || (m_Tail.podTeam == localTeam);
 	const char *names[] = { "VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand6",
-		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger" };
+		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc" };
 	char nativeSix[80]="";
 	IFace_GetString("control.command.item6.text",nativeSix,sizeof(nativeSix));
 	const bool nativeSixVisible=IFace_IsVisible("|CommandPanel.Command6");
@@ -1655,10 +1655,14 @@ void UnitOrders::UpdateCommandPanel(void)
 	const bool nativeTurret=nativeSixVisible && _stricmp(nativeSix,"Defend Pools")==0;
 	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Heal All")==0;
 	const bool nativeScav=nativeSixVisible && _stricmp(nativeSix,"Find Pool")==0;
+	// The Workshop item's APCs have no native row 6 (see UpdateCommandPanel's
+	// role 64): VRV draws "Air Raid" so the player sees the order exists.
+	const bool nativeApc=nativeSixVisible && _stricmp(nativeSix,"Air Raid")==0;
 	const bool shows[] = { (mode & 1) != 0, (mode & 2) != 0, showPod && !podOn, showPod && podOn,
 		(mode & 1) != 0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam) && !nativeHunt,
-		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav };
-	for(int i = 0; i < 8; ++i)
+		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav,
+		(mode & 64) != 0 && !nativeApc };
+	for(int i = 0; i < 9; ++i)
 	{
 		const bool show = shows[i];
 		// Reconcile real activity even after a panel recreation, not just our

@@ -67,8 +67,8 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\("NORENDERMENU"\)').Count -eq 8) 'Every root must hide during Escape/menu rendering.'
-	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'})) {
+	Assert ([regex]::Matches($panel, 'Style\("NORENDERMENU"\)').Count -eq 9) 'Every root must hide during Escape/menu rendering.'
+	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "CommandPanelButton")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}
 	foreach($key in @(6,7,8,9)) {

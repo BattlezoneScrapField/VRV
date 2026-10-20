@@ -134,7 +134,7 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 		active["VrvCommand8"] == ((Mask & 2) != 0) && active["VrvCommand9"] == expected9Off &&
 		active["VrvCommand9On"] == expected9On && active["VrvCommand6"] == ((Mask & 1) != 0 && !(Mask & 8) && !IncompatibleHuntSelection(1)) &&
 		active["VrvCommand6Turret"] == ((Mask & 8) != 0) && active["VrvCommand6Medic"] == ((Mask & 16) != 0) &&
-		active["VrvCommand6Scavenger"] == ((Mask & 32) != 0), What);
+		active["VrvCommand6Scavenger"] == ((Mask & 32) != 0) && active["VrvCommand6Apc"] == ((Mask & 64) != 0), What);
 }
 
 int main()
@@ -223,6 +223,17 @@ int main()
 	CheckRows(ui, 11, "turret exposes Defend, Secure Pools and Defend Pools");
 	ui.PanelKey(8, 10);
 	Check(securedTurrets == 1, "turret 8 starts Secure Pools");
+	objects[0].cls = "CLASS_APC";
+	CheckRows(ui, 64, "APC selection shows Air Raid on row 6, and nothing on 7 or 8");
+	{
+		const size_t beforeRaid = roleOrders.size();
+		ui.PanelKey(6, 10);
+		Check(roleOrders.size() == beforeRaid + 1, "APC 6 gives the Air Raid order without a native row");
+	}
+	row6 = "Air Raid"; visible["|CommandPanel.Command6"] = true;
+	ui.UpdateCommandPanel();
+	Check(!active["VrvCommand6Apc"], "a native Air Raid row is reused, never drawn twice");
+	row6 = ""; visible["|CommandPanel.Command6"] = false;
 	objects[0].cls = "CLASS_WINGMAN";
 	objects.push_back({1, "CLASS_SERVICE", true});
 	CheckRows(ui, 0, "mixed medic/combat selection has no incompatible tactical rows");
@@ -255,7 +266,7 @@ int main()
 	ui.PanelKey(6, 10); ui.PanelKey(7, 10); ui.PanelKey(8, 10);
 	Check(hunted == 514 && defended == 2 && securedUnits == 3, "sole-host combat rows execute their real handlers");
 	for(const auto &role : std::vector<std::pair<const char*,int>>{{"CLASS_TURRETTANK",11},
-		{"CLASS_SERVICE",16},{"CLASS_SERVICEH",16},{"CLASS_SCAVENGER",32},{"CLASS_SCAVENGERH",32}})
+		{"CLASS_SERVICE",16},{"CLASS_SERVICEH",16},{"CLASS_SCAVENGER",32},{"CLASS_SCAVENGERH",32},{"CLASS_APC",64}})
 	{
 		objects[0].cls = role.first;
 		CheckRows(ui, role.second, "MPI role6 caption matches the selected unit role");

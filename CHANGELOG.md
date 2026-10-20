@@ -37,6 +37,8 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   for unit prototypes the engine made at map load (seen in play: no Air Raid
   row, and no Hunt row on VSR scouts either), so APCs became a key 6 role
   order (mask 64) like turrets, medics and scavengers.
+  VRV draws its own "6 Air Raid" row for selected APCs where the engine
+  shows none, so the order is always on screen.
 - Hover Aces Advanced: a menu value outside its range (seen in play: every
   slider at 1, knobs off their tracks) is replaced at once by the setting in
   force and never taken or stored.

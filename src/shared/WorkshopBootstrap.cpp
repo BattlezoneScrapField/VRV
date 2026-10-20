@@ -247,7 +247,7 @@ void EnsureWorkshopRuntimeUi()
     IFace_ExecScaled(files[0],false);
     IFace_ExecScaled(files[1],true);
     IFace_Exec(files[2]);
-    for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger",
+    for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
                          "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
