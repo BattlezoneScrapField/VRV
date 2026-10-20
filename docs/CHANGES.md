@@ -1,5 +1,123 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased map-listing fix
+
+- The multiplayer map list is built from BZN files under `missions\multiplayer`
+  (strings in `battlezone2.exe`: `\missions\multiplayer`, `\missions\instant`),
+  while `New-SkirmishMaps.ps1` wrote only `<map>.inf` there. A map whose
+  geometry lives in `Maps\` was therefore described but never listed.
+  `tools/Add-MpiMapFiles.ps1` copies each such map beside its description,
+  byte for byte, and both `install.ps1` and `tools/Install-LocalMaps.ps1` run
+  it; the pack itself is never modified. VSR's own maps were unaffected
+  because their BZN files already sit under `missions\multiplayer`.
+  `tools/Test-LocalMaps.ps1` now also requires the BZN beside the INF, a
+  single `<map>.inf` in the multiplayer subtree and a `[VRV MPI]` description.
+
+## Unreleased defensive-controller fixes
+
+- `HealAll::PlayerOrder`: a player's Go To no longer ends Heal All when it
+  happens to be the command Heal All itself gave. `LookBase`'s home leg is
+  recognized by its destination beside the team's recycler (within 45 m); a
+  Go To anywhere else still ends the job, as does any other non-Hunt order.
+  The recycler is also liveness-checked before it can define the home leg.
+- `HealAll`: orders Heal All gives are stamped with `m_OrderTurn` (not
+  saved). For `(TPS + 1) / 2` turns the engine may still report the previous
+  command; `PlayerOrder` and the Hunt-start path ignore that stale command so
+  a new job cannot be cancelled at birth and a running job cannot be ended by
+  its own queued order. Resets cover dead trucks, job end, `AddObject`,
+  `Import`, `LoadTail` and `PostLoadTail`. Save layout is unchanged.
+- `HealAll::BaseCalls`, `FindPatients`, `HealTarget`, `LookBase`: recycler,
+  factory, armory and enemy base slots are used only while the object is
+  around, alive, and owned by the expected team. `HealTarget`'s unit
+  fallback now applies `Safety::Check`, so Base mode honors its documented
+  rule to leave alone damaged units with an enemy craft or enemy base near
+  them.
+- `UnitDefense::LiveSlot`: one liveness/ownership check for every engine team
+  slot. Applied to `SecurePoolSafe`, `SecureStation`, `RepairSpot`,
+  `BuildView`, `StartSecureTurrets`, `StartSecureUnits` and `Defended`, so a
+  destroyed building that still answers its slot for a turn cannot anchor a
+  station, repair trip or Secure exclusion.
+- `UnitDefense::UpdateUnit` (`STATE_STRIKE`): every raider, not only a
+  picket, comes home when `V.numBaseFoes > 0`, matching the documented "none
+  while the base is attacked" rule. The log names the reason.
+- `UnitDefense::AssignStrikes`: the per-target striker count and the raiding
+  cap count only this team's non-Secure units from the match-wide registry.
+  Another team's raiders or a Secure unit can no longer suppress a raid.
+- `UnitDefense::UpdateTurret`: the at-station recovery no longer excludes
+  deployed turrets. A deployed turret pushed more than `3 * kSTATION_OK`
+  from its accepted place packs up for the Go To by itself and drives back,
+  which is what the header documents.
+- Tests: `Test-HealAll.ps1` + `tools/tests/HealAllTests.cpp` compile the
+  production `HealAll.cpp` against order/world fixtures (player Go To versus
+  home leg, handoff window, stale and foreign slot rejection, Base-mode
+  safety, patient tiers). `Test-Defense.ps1` extracts `LiveSlot`,
+  `AssignStrikes`, `Defended` and `RepairSpot`, and its fixture adds raid
+  abort, cross-team raid accounting, deployed-turret recovery and dead-slot
+  cases.
+
+## Unreleased APC hold and attack spacing
+
+- `AiDispatch::MoveApcs`: a `CMD_GO` no longer falls through to the native
+  process to the end. The craft is flown natively and, within
+  `kAPC_HOLD_STOP = 60 m` of the ordered point (one full turn at top speed),
+  the mission DLL issues `Stop`, so the engine never begins its landing;
+  `APC_HELD` de-duplicates that Stop until the engine reports the change,
+  and the ordered point becomes the orbit anchor. The anchor is adopted only
+  when the craft is that close, so a station left behind by a replaced order
+  is ignored (`APC_HOLD` / `APC_HELD` / `APC_NATIVE` in `m_ApcMode`, plus
+  `m_ApcStation`, reset in `Init`, `Load` and `AddUnit`).
+- `AiDispatch::StartApcAttack` + `MoveApcs`: an attack is now approach plus
+  drop. Each APC computes its own station on a `kAPC_DROP_RADIUS = 55 m` ring
+  around the target at `u * kAPC_GOLDEN_ANGLE` (golden angle, so any number
+  of APCs spreads evenly), issues `Goto` to it, and issues `Deploy` only
+  within `kAPC_DROP_ARRIVE = 12 m` of that station; an APC already on
+  station unloads at once. A finished approach off-station re-issues the
+  Go To instead of landing where it drifted. A `CMD_ATTACK` handed to an APC
+  by the player is converted to the same ring approach.
+- `MoveApcs`: a deployed APC that unloaded through `m_ApcDropped` and has no
+  soldiers left (`GetAmmo` at or below `kOUT_OF_AMMO`) is sent
+  `CMD_UNDEPLOY` once idle, so the craft returns to circling; a deploy the
+  player ordered is never undone. The engine lands a craft whose Go To
+  finishes, so an APC found deployed in `APC_ATTACK` is recorded as having
+  dropped for our attack too, even when the landing beat the DLL's `Deploy`.
+  `IsPlayer` still means a craft a human is flying, so such an APC is neither
+  moved nor ordered by the DLL.
+- Tests: `tools/Test-ApcHover.ps1` extracts `MoveApc`, `StartApcAttack` and
+  `MoveApcs` with the orbit constants and the `AiCommand` prototypes, and
+  `tools/tests/ApcPatrolTests.cpp` covers the Go To hold point, no repeated
+  Stop, the orbit radius, ring spacing above 60 m, station-only unloading,
+  dead-target handling, empty APCs, take-off after a drop and player deploys.
+  `tools/tests/DefenseTests.cpp` adds the Secure Pools turret-share loop
+  (`(fresh * share + 50) / 100`, at least one) and the share clamps.
+
+## VRV 0.3.7 gameplay fixes
+
+- `UnitDefense`: turret Defend finds the base by scanning live friendly
+  recycler/factory objects when the engine's team slot is still empty in the
+  tick the recycler registers, so the first Defend of a match no longer
+  refuses with "no live recycler/factory anchor". An attacked post is
+  answered past the 150 m close band: an enemy inside its own weapon range
+  of the post (up to 350 m) counts as a threat, the responder follows the
+  attacker out to the shooter range instead of turning back at 250 m, and
+  the help sweep also covers posts at the base when the base's own foe list
+  is empty.
+- `UnitDefense`: enemy-base bearings for turret fronts and combat pickets;
+  bounded edge_path placement and full terrain approaches; revalidation of
+  old patrol goals; accepted Secure mode encoded in the existing saved slot.
+- `AiDispatch`: use the shared ground gate for CPU turret destinations and
+  recover invalid native/AIP movement orders once per second.
+- `UnitOrders`, `VrvPreferences`, menu generation: Auto Pod enabled in new
+  games, 25% default repair, independent AutoBuild rows and first-producer
+  priority, alternating Cap builds and concurrent native production. HNTA
+  appends both selections and next producer; older layouts remain readable.
+  Auto Target/scout painting honor active Jammer range and team filters.
+- `CpuDirector`, `InstantMission`: native IA colors for opposing mirror
+  races, grouped by alliances and restored from saved settings.
+- `UnitRadio`: retain native constructor reports instead of synthesizing a
+  second construction/upgrade acknowledgement.
+- Production behavior covered by defense, automation, settings, command UI,
+  and save/handle-conversion fixtures; live engine acceptance remains separate.
+
 ## Port to the BZCC SDK
 
 - Headers come from the BZCC install (`#include <ScriptUtils.h>`); include
@@ -223,7 +341,10 @@ For every team and game mode of Strategy02 and Instant:
     `SitAttackAllowCounterattack`; strafing instead of standing after a flee
     at every skill, longer strafes, more evasion (random, sight, ordnance)
     and better leading (`omegaScale`, `alphaScale`);
-  - scavengers: the Hunt command, labelled "Find Pool".
+  - scavengers: the Hunt command, labelled "Find Pool";
+  - APCs: the stock `emit_contrail2` on both dust hardpoints becomes visible
+    in the air (`effectFlags` widened to every flag, from 25 m up and moving),
+    so a flying APC leaves a light trail over its hover circle.
 - `shared/UnitOrders.cpp`: a scavenger given "Find Pool" drives to the
   nearest free scrap pool (one with no enemy near it first) and deploys on
   it; after 90 s without deploying it tries another pool, up to three.
@@ -234,7 +355,8 @@ For every team and game mode of Strategy02 and Instant:
   or empty; service trucks follow assault units or repair gun towers and the
   main buildings; idle turrets may guard a pool away from enemy bases; idle
   fighters more than 450 m from base return to its edge; APCs fight what is
-  near or move about near the map center.
+  near, else circle the spot where they stopped, in the air
+  (`AiDispatch::MoveApcs`).
 - More of AI_Unit's Stock Expansion AI for every computer team with a plan
   (Instant Action, skirmish, MPI): an idle fighter attacks an enemy within
   200 m, or falls back to its base's edge under 30 % health; an escort that
@@ -278,6 +400,442 @@ For every team and game mode of Strategy02 and Instant:
   units instead, but the game clears the selection with the order, so
   Ctrl+Space marked nothing. Off in network games: the key press is
   local and lockstep needs every machine to give the same orders.
+- Reactive Go To for turrets and Go To Nav: the player's turrets on a Go
+  To answer the first shooter like combat craft (they were left out), and
+  Go To Nav (line 2) counts as a Go To. Go To Nav has the nav as its target
+  (`GetCurrentWho`) and its place (`GetCurrentCommandWhere`) follows the
+  unit's route, so a new target, not a moved place, is a new order there
+  (the first build took every few metres for a new order); after a fight
+  the unit goes back to the nav (`Goto(h, nav)`). Go To Nav given with
+  Ctrl, either way round (Ctrl+2 then the nav, or 2 then Ctrl with the
+  nav's number), is forced. The game's key bindings never see Ctrl with a
+  number key (tried `Bind("+ctrl -shift 2")`, `Bind("+ctrl 2")` and
+  `Bind("LeftCtrl")`: none ran, while Ctrl+Space does), so in local games
+  the DLL reads Ctrl from Windows (`GetAsyncKeyState`, user32) at every
+  look: a Go To Nav within 4 s of Ctrl being down is forced, and so are the
+  other units of that order within a second. Checked with key presses sent
+  to the game: Ctrl+2 then 1, and 2 then Ctrl+1, gave forced Go To Nav
+  orders; 2 then 1 a plain one that answered fire. VRV.log: `Go To: unit H
+  to (x, z), target T[, forced]` for every new Go To.
+- Defend Pools turrets answer fire on the way (`shared/UnitDefense.cpp`):
+  a turret on its Go To to its place that an enemy hits
+  (`GetLastEnemyShot`, `GetWhoShotMe`) attacks the shooter at once; when the
+  shooter is dead or gone, or after 60 s, it goes on to its place. Another
+  order of the player in between ends the job. Game state only, so network
+  games too. VRV.log: `Defend Pools: turret H shot on its way, attacks E`,
+  `... goes on to its place`.
+- Reactive Go To drives on: when the fight is over (the enemy is dead, or
+  the unit is 250 m from where it turned or has fought 90 s), the unit goes
+  back to its Go To; an enemy that hit it meanwhile within 200 m is attacked
+  first, so it answers everyone on the way. A player's own order ends it.
+  The resume state is not saved, so saves of 0.0.1 keep loading.
+- The command panel is the engine's: each command has a fixed line (combat
+  craft: 1 Follow Me, 2 Go To Nav, 3 Attack, 4 Hold, 5 Pick Me Up, 6 Hunt,
+  9 Bailout, 0 Recycle; the Scion's morph commands on 7 and 8). A DLL can
+  only relabel a command (ODF `modeTextN`) and give it a new meaning; it
+  cannot add a line or a sub-menu. Local games log each panel layout once
+  (`Panel <odf>: 1 ... | 2 ...` in VRV.log, from
+  `control.command.item<n>.text`).
+- Defend, Shift+4 (`shared/UnitDefense.cpp`): combat craft and artillery
+  stop hunting and spread over the team's scavengers. About half guard the
+  deployed ones and patrol around them, the other half escort the roaming
+  ones (at most two per scavenger); assault tanks, walkers, artillery and
+  craft under 24 m/s (velocForward) take the guard posts first, fast hover
+  craft the escorts. An attacked post (enemy within 150 m, an enemy inside
+  its own weapon range of it up to 350 m, or hit by an enemy within 350 m)
+  gets its own guards plus the nearest combat units on any job, a third of
+  all; an escort within 200 m helps too, and a post at the base is helped
+  this way when the base has no foe of its own. After the fight (enemy
+  dead, or 260 m from the post / 250 m from open ground) everyone goes back
+  to their post or scavenger. Roles
+  and posts are evened out every 4 s with as few moves as possible. A unit
+  that is shot answers a shooter within 250 m of it and of what it
+  defends. Idle units strike defenseless enemy economy: extractors and
+  deployed scavengers first, then scavengers, service trucks and
+  constructors, within 300 m of the unit and 450 m of its post, with no
+  enemy combat craft, turret or gun tower within 120 m of the target; two
+  units per target, back to their post when it is destroyed or their own
+  post is attacked. With no scavenger the units patrol the recycler. Any
+  other order of the player ends the job. The Hold that Shift+4 also gives
+  arrives after Defend has started; a Hold within 3 s of the start is
+  replaced by Defend's orders (the first build took it for the player's
+  next order and ended every job: "got command 17, job off"). Trigger:
+  `Bind("+shift -ctrl 4", "options.instant.bool30 1")`
+  (`tools/New-KeyBindings.ps1`); the DLL reads the unused shell variable,
+  starts Defend for the local player's selected craft and, for a second,
+  for craft that take a Hold order (`CMD_DEFEND` without a target, since
+  the game clears the selection with an order). Local games only, like
+  Ctrl+Space. The command panel and its slots stay the engine's.
+- Tried before: Defend on Pick Me Up (line 5; the operator kept Pick Me
+  Up); key 7 and a click on line 7 (a label written into
+  `control.command.item7.text` never showed: the engine rewrites the line
+  every frame); the Scion's Force Morph and Unlock Morph relabelled
+  "Defend" and Force UnMorph as a two-way "Morph/UnMorph" (line 7 still
+  morphed the craft first; the operator chose Shift+4 and the stock
+  slots).
+- Units, scavengers and extractors come from a scan of every object once a
+  second: the game does not call `AddObject` for the objects of a loaded
+  game, and a rescan in `PostLoad` did not find them either (key 7 found
+  "0 selected unit(s)" in a loaded game).
+- Defend Pools, slot 6 of turrets: the Hunt command (`canHunt`), labelled
+  "Defend Pools". The turrets spread evenly over the team's deployed
+  scavengers and extractors (from the scan, not from scrap pool objects:
+  the first build found "no deployed pool" next to deployed ones) except
+  the one nearest the recycler. Each turret goes to the pool with the least
+  defense: friendly turrets and gun towers within 90 m plus turrets on
+  their way there (the ordered turrets do not count where they stand), the
+  nearest turret-pool pair first, so every pool gets one before any gets
+  two and turrets ordered one at a time fill the gaps. The place is 38 m
+  from the pool on the side facing the nearest enemy recycler or factory
+  (else the nearest enemy craft, else away from the base); turrets at one
+  pool fan out at 0, +-35, +-70 ... degrees, skipping places within 15 m of
+  a turret or tower. A deployed turret gets a Go To at once (it packs up by
+  itself; an undeploy order left it standing deployed), stops at its place
+  and deploys by itself (8 s, `timeDeploy`); `Deploy()` works the deploy
+  control like a key, so it comes only after 20 s (at 6 s it broke off the
+  deploy under way, again and again). VRV.log: `Defend Pools: team N, T
+  turret(s), P deployed pool(s), base pool B` and `-> pool ... (defense D)`.
+- Defend, second version (`shared/UnitDefense.cpp`): three jobs instead of
+  two. Guards patrol the deployed scavengers and extractors more than 220 m
+  from the recycler (else the factory); escorts stay with the roaming
+  scavengers more than 120 m from it; pickets patrol 300 m out from the
+  base on the side facing the nearest enemy recycler or factory, at 0,
+  +-40, +-80 ... degrees from that direction, 40 m around their place. The
+  pools at the base are left to the base (the first version sent guards
+  to the pool next to the recycler). Roaming scavengers, far posts and the
+  base each count as one thing to look after; each job gets units in
+  proportion (at least one escort with roaming scavengers, one picket with
+  a base, at most two escorts per scavenger), and every 4 s units keep
+  their job while it keeps its share: escorts lose their slowest, guards
+  and pickets their fastest; free units take the job furthest below its
+  share, fast ones escort and heavy ones guard first. An enemy within
+  350 m of the recycler or factory (or 150 m of a pool at the base) is
+  intercepted by two defenders per attacker, pickets first, then the
+  nearest others on patrol, at most two thirds of all units; they chase it
+  up to 450 m from the base. Raids: an idle unit goes for an enemy
+  extractor or deployed scavenger within 600 m of it and 800 m of what it
+  looks after (the first version: 300 m and 450 m, so escorts drove past
+  deployed scavengers in plain sight); scavengers, service trucks and
+  constructors from 300 m as before; escorts only within 300 m of their
+  scavenger and while it is not threatened; at most half of all units raid
+  at once, none while the base is attacked. Refresh: a unit on its way
+  that moved less than 6 m in 12 s gets the next patrol point; an escort
+  more than 150 m from its scavenger drives after it, then guards it
+  again; a unit below the repair health goes through a service pod within
+  400 m with no enemy within 120 m of it, else to the team's (or an
+  ally's) service bay (`DLL_TEAM_SLOT_SERVICE`, `CMD_GET_REPAIR`; it drives
+  up to the bay when the order ends short of it), and back to its job at
+  90 % health or after 60 s. VRV.log: `Defend: unit H intercepts E at the
+  base`, `raids <odf>`, `stuck, new patrol point`, `goes for repair`.
+- Defend Pools refresh: a turret whose pool's object is gone takes a
+  deployed scavenger or extractor at the same spot as its pool (an upgrade
+  makes a new object), else does Defend Pools again (`CMD_HUNT`) to another
+  pool; a turret pushed off its place drives back.
+- The Defend and Defend Pools jobs are saved after the hunt fights
+  (`UnitDefense::SaveTail`, tag `DEF1`: the Defend units, then each turret's
+  job, pool, place and slot) and resume after loading; the units' roles are
+  worked out again.
+- Find Pool: a scavenger left without a free pool, or that could not deploy
+  on any of its three, scavenges (`CMD_SCAVENGE`) instead of stopping; no
+  message ("no free pool found" and "could not deploy on a pool" are gone).
+- Scavenger autonomy (`UnitOrders::ScavAutonomy`; local games, human
+  teams; Esc > VRV Orders): every 2 s each team sends one scavenger that
+  is scavenging or idle, at least 50 % healthy and without a job, to a
+  free pool within 350 m with no enemy combat craft, turret or gun tower
+  within 150 m and no enemy recycler or factory within 400 m: of all such
+  pairs the one with the least distance divided by health. The deploy is a
+  Find Pool job; one that fails after 90 s leaves that pool alone for
+  120 s and the scavenger scavenges. An idle scavenger (5 s on `CMD_NONE`,
+  no job) scavenges; idle again within 20 s, or on Scavenge without moving
+  10 m in 30 s, it drives to within 60 m of its recycler and scavenges
+  from there every 30 s. Below the repair health it goes for repair like
+  a Defend unit, then back to its pool job or to scavenging. Hold, Follow
+  and every other order of the player are left alone. VRV.log:
+  `Scavenger autonomy: ...`.
+- Hunt refresh (local games, human teams): a unit seen on Hunt that the
+  game leaves idle for 5 s gets Hunt again (`Hunt: ... stood idle, hunts
+  again`); turrets and Defend units excepted.
+- Auto Service Pod, Shift+7 (`Bind("+shift -ctrl 7",
+  "options.instant.bool23 1")`, local games): switches the local team's
+  recycler on and off. Every 5..15 s (Esc > VRV Orders, default 10), with
+  the recycler deployed, the scrap for the pod's `scrapCost` and fewer than
+  8 service pods within 200 m, the pod is made 45 m in front of the
+  recycler (`BuildObject`) and its `scrapCost` taken from the team's scrap.
+  The first build gave the recycler `Build(recycler, pod)` and, at the next
+  look, `CMD_DONE` (GBD's LUA.md: a recycler or factory starts on the
+  CMD_DONE after Build); in play that `CMD_DONE` also reached the units the
+  player had selected, and all nine Defend units dropped their job ("got
+  command 34"). Now the recycler gets no order and the player's builds go
+  on; Defend also takes `CMD_DONE` on a unit as no order. The pod is the
+  recycler's build item whose classLabel chain reaches `servicepod`
+  (`FindBuildItem`, `ODFHasClassLabel` in `MapUtils.h`: apserv, apserv_vsr).
+  VRV.log: `Auto pods: ...`.
+- AutoBuild at Cap (`UnitOrders::AutoBuildStep`, local games, the local
+  team, once a second; T-50): with the team's scrap at `GetMaxScrap`, the
+  chosen producer (`DLL_TEAM_SLOT_RECYCLER` or `_FACTORY`, deployed, idle:
+  `IsBusy`, `CMD_NONE`) and its chosen `[FactoryClass] buildItemN` (through
+  ODF inheritance; skipped when the item's last classLabel is a building),
+  the producer gets `Build(producer, item, 1)` and, at the next look,
+  `SetCommand(producer, CMD_DONE, 1)`: it builds the unit itself and pays
+  for it, and the unit drives out (a new unit: its job, its group). The
+  first build made the unit with `BuildObject` in front of the factory after
+  its `buildTime`; in play that looked like a spawn, not a factory build.
+  Priority 1, not 0: a `CMD_DONE` at priority 0 reached the units the player
+  had selected (auto pods, "got command 34"). A `Build` at priority 1 takes
+  the player's selection away (eight selected units before the `Build`,
+  none at the `CMD_DONE`), so the auto builds start only while nothing of
+  the team is selected (`AnySelected`); test: auto pods stopped while a
+  squad was selected for 20 s and went on after Tab. VRV.log: `AutoBuild:
+  scrap full (C), factory queues <odf>`, `... builds <odf>`, `... finished
+  <odf>`, `... did not start <odf>` (no `IsBusy` within 4 s), and `the
+  CMD_DONE reached N selected unit(s)` should it ever happen. Setting
+  `bool28`: 0 off, 1..9 the recycler's item, 11..19 the factory's. The page
+  has a row of nine buttons per producer with each item's `unitName` under
+  it: the DLL writes the names into string variables (recycler `string29,
+  30, 31, 4, 9, 11..14`, factory `string20..28`) while the game runs, as it
+  stands still in the Esc menu. `string6`, `7` and `10` are left alone:
+  workshop item 2319157982 (another mod, its own `BZCInstant.dll`) uses
+  `string6`, `7`, `10..14` on its pages and its maps set `string10`. The
+  state is saved after the Defend jobs (tag `HNT3`; `HNT2` saves of the T-49
+  build load without it). The Esc menu settings live in the session's shell
+  variables: a restart of the game brings the defaults back.
+- New units driving out of their factory on the game's first Go To start
+  their job when they are out (at most 20 s): a Defend started at once
+  ended at the next look ("got command 3, job off"); tested with AutoBuild
+  tanks, which now keep Defend and intercept at the base.
+- Auto Service Pod, second build: the recycler builds the pod itself
+  (`Build` and `CMD_DONE` at priority 1, only while it is idle and nothing
+  is selected), instead of `BuildObject` in front of it.
+- Shift+4 closes the command menu (`IFace_ConsoleCmd("control.command.cancel")`,
+  the stock "Close Menu" line) after the DLL has read the selection: the
+  game closes it for an order, and Shift+4 is not one to the game.
+- Defend units restored from a save take the order they have from the save
+  as Defend's own (`orderCmd`, `orderWho`, the Go To's place; Follow counts
+  as the escort's Defend2): the first load test ended every job at once
+  ("got command 17 / 4 / 3, job off").
+- Heal All: another service truck of the side (or an ally) below 75 %
+  health within 400 m, safe like any target, comes before the main
+  buildings, nearest first; the trucks keep each other going.
+- Quiet auto units. Every VRV order to a player's unit goes at priority 0,
+  so that the unit stays the player's, and at priority 0 the unit says its
+  report (goMsg, attackMsg...) as if the player had ordered it.
+  `SetVerbose(h, false)` on the units of a VRV job, the first build, made
+  no difference by ear: it only silences priority 1 (GBD's LUA.md, AI
+  Orders), and priority 1 takes the unit out of the player's hands. So:
+  - every order report (16 `*Msg` keys of `[CraftClass]`, not the
+    `select*Msg` lines nor `diedMsg`) of combat craft, turrets, artillery,
+    service trucks and scavengers, every race, plays `vrv_quiet.wav`, 50 ms
+    of silence that `tools/New-AiOverrides.ps1` writes next to its ODF
+    copies (variants that set a report themselves are copied too). The
+    game's values go to `[VrvRadio]` of the same copy. Heard in play before:
+    "No mercy" / "Target down" on every Hunt and Defend attack (Hunt alone
+    gave 145 in one test game), "Repair engaged" (a truck's `otherMsg`),
+    "Will be repairing", "On my way". Lines found with faster-whisper on
+    the stock `bz2r_en` files;
+  - `shared/UnitRadio.cpp` plays the reports back for the local player's
+    own orders: `CpuDirector::Execute` calls `BeforeOrders` before and
+    `AfterOrders` after the turn's VRV orders; a command (and target, or Go
+    To place) that changed in between two turns, on a unit the player had
+    selected within 2 s (`IsSelected`), and that is not the player's last
+    order coming back by itself (a truck back on Hunt after a Service), is
+    the player's: the report for it from `[VrvRadio]` (the game's fallbacks:
+    followMeMsg to followMsg, the rest to otherMsg) plays with
+    `StartAudio3D(wav, player, AUDIO_CAT_UNIT_DLG)`, one a turn, then that
+    unit is quiet for 3 s (the game turns Follow Me into Defend by
+    itself); the kill of the target of such an Attack plays `killedMsg`.
+    VRV.log: `Radio: unit H (odf) took order C from the player: wav`.
+    With "talkative" on, VRV's own orders (the changes during the turn)
+    are reported as well, while nothing else plays;
+  - unless "talkative" is on (Esc > VRV Orders, `bool27`, default off;
+    `UnitOrders::Quiet`, local games), VRV gives fewer orders: Defend
+    guards and pickets take their place once instead of patrolling
+    (`UnitDefense::SetQuiet`), and idle scavengers at home try to scavenge
+    every 120 s instead of 30 s.
+- Heal All, second version (`shared/HealAll.cpp`, out of UnitOrders):
+  medics. Every 2 s (`kPLAN_SECONDS`, the turn saved per team) a team's
+  Heal All trucks are shared out: base calls first (recycler, factory,
+  other buildings below their thresholds, or still below 98 % with a truck
+  on them), `BaseShare` percent of the trucks, nearest first, spread over
+  the calls; the rest over the team's combat craft (`IsHeavyCraft`, moved
+  to `MapUtils.h` with `CraftSpeed`: Defend uses the same): one each to the
+  heavy craft in the field (away from the recycler, or on Attack or Hunt),
+  a second each, one each to the other craft in the field, then the craft
+  at the base, then round after round. Within a round the craft with the
+  most medics now come first, so that a plan that changes nothing keeps
+  every pair; a craft with a medic counts as in the field until it is
+  within 180 m of the recycler (the medics swapped at the 300 m edge in
+  the first test). Then the trucks keep their craft while it has room,
+  the rest take the nearest pairs. A medic looks every second: its craft
+  below `PatientPercent` (default 90 %), else a truck of its side below
+  75 % within 120 m, else the most hurt craft of its side within 120 m
+  (not while its craft is more than 250 m away): `Service`; else `Follow`
+  its craft. Trucks with no craft (mode Base, Defend medics with nobody on
+  Defend, no army) do the old job (`HealTarget`). A truck that goes back
+  to its Hunt by itself when a Service ends keeps its job (the first build
+  started the job over every time). Saved with `UnitOrders::SaveTail`,
+  tag `HNT4` after the AutoBuild block; a save from before has its trucks
+  in UnitOrders' old arrays (`HealAll::Import`, the command it has at the
+  first look is taken as Heal All's), which every save still fills
+  (`Export`). VRV.log: `Heal All: truck H is medic of <odf> P (heavy,
+  field, N medic(s))`, `... answers the base call of <odf> (N %)`,
+  `... has no patient, repairs the base`, `Heal All: medic H repairs <odf>
+  U (N %)`. Test (dunes save, 10 trucks): 9 trucks over 6 heavy craft, 1
+  or 2 each; a later save loaded with the same pairs.
+- Heal All's settings, Esc > VRV Orders > Heal All >>
+  (`vrv_escape_heal.cfg`): mode (Medics, Defend medics, Base), the base
+  call thresholds of the recycler (50 %), factory (30 %) and other
+  buildings (0: never), the share of trucks a call takes (50 %), the
+  health below which medics repair (90 %). Every `options.instant`
+  variable is taken, so the page has variables of its own (`vrv.heal.*`),
+  made by `vrv_heal_vars.cfg` (`ConfigureVarSys`, `CreateInteger`,
+  `SetIntegerRange`), which the DLL runs with `IFace_Exec` at the start of
+  every mission (UnitOrders' constructor, only when the file exists:
+  reading a variable that does not exist crashes) and the page runs too.
+  Making a variable that is there already does nothing from a cfg file
+  (VSR runs its `vsrbasesetup.cfg` the same way every mission); the
+  `IFace_Create*` calls of a DLL abort instead. Checked in play: the page
+  shows the defaults, a change is in VRV.log (`Orders: changed in the
+  menu: Heal All ...`), and survives Esc.
+- New units: the job is given when the unit still has the command the game
+  gave it when it was built, or none (a new scavenger from the recycler has
+  a Go To out of the base, `CMD_GO`; the first build took that for the
+  player's order and left it alone). VRV.log: `New unit: <odf> H (command
+  C) starts <job>` or `... has command C from the player, left alone`.
+- Shift+4 on units already on Defend keeps their job: the Hold that comes
+  with it counts as Defend's own again (it ended the job, "got command
+  17").
+- Instant Action sets the VRV Orders menu link in the constructor as well:
+  a loaded game skips `Setup()`, and the first build left the page at the
+  profile's zeros ("0%", "0 s") in a loaded game.
+- New units (local games, the local team, built 10 s or more after the
+  start): 1.5 s after it is built, a unit the player has not ordered yet
+  starts its job: scavengers Find Pool, service trucks Heal All, turrets
+  Defend Pools (all three the Hunt command), combat craft Defend or Hunt
+  (artillery Defend). With stacked groups on it first joins the first group
+  of its own type that has room (`SetBestGroup`), not a group of its own.
+  VRV.log: `New unit: <odf> H starts <job>`.
+- Esc > VRV Orders (`tools/New-InstantPages.ps1` writes
+  `vrv_escape_orders.cfg`, `tools/New-EscapeMenu.ps1` runs it): a page of
+  its own, the size of the Play page, opened by "VRV Orders >>" in the hover
+  aces block and left by "<< Play Options" (the Play page has no free room
+  for more rows). Variables: `bool20` scavenger autonomy (0 on, 1 off),
+  `bool21` repair health 1..50 %, `bool22` pod interval 5..15 s, `bool24`
+  new units (0 Defend, 1 Hunt, 2 Off), `bool25` stacked groups (0 on, 1 off),
+  `bool26` = 1 once a game has written them. The defaults (on, 10 %, 10 s,
+  Defend, on) are what an untouched profile (zeros) means; `bool26` keeps a
+  value the page's ranges clamped before the first game from counting. A
+  new game takes the menu's values, a loaded one its own; the menu shows
+  the game's values and Instant.dll applies changes once a second. Other
+  games (MPI, network) use the defaults. The settings, the autonomy's state,
+  the Hunt refresh and the auto pods are saved in the tail (`HNT2`: the
+  hunt fights, the `UnitOrders::Tail` block, then `DEF1`); `HNT1` saves
+  still load.
+- Hunt looks around (`shared/UnitOrders.cpp`, `shared/AiDispatch.cpp`): the
+  game's Hunt heads for a target it picked and drove past enemies on the
+  way. Every second a fighter on the engine's Hunt (any team, network games
+  too) takes the nearest enemy within 250 m that is not its target and is
+  closer than 0.6 of the distance to the target (or it has none): an Attack
+  at priority 0, then `SetCommand(CMD_HUNT)` when that enemy is gone or the
+  unit idles; any other command in between is the player's and stands. The
+  unit and the enemy it left Hunt for are saved last in the mission data
+  (`UnitOrders::SaveTail`, tag `HNT1`), so a joining player resumes the same
+  way. The computers' hunters (`ROLE_HUNT`, Goto to random scrap at priority
+  1, which ignores enemies) look around every second the same way and get a
+  new hunt order as soon as they idle, not at the next 10 s dispatch.
+  VRV.log: `Hunt: team N unit H attacks E on its way (D m)`.
+- Hover aces (`shared/HoverAces.cpp`): some scouts, tanks and other hover
+  craft (mortar bikes left out, as VSR keeps them out of its hover physics)
+  fly like veteran players in a fight. The game's AI never balances a craft
+  on its thrust and a DLL cannot steer its controls, so the DLL sets the
+  ace's vertical speed every turn while an enemy is within range: it holds a
+  height above the ground, bobbing up and down over 5 s, hovers for its air
+  time and drops for its rest time; its own AI keeps moving, strafing and
+  shooting. Two groups with their own settings: the computers hostile to the
+  human side, and the allies (the human side's own craft and its allied
+  computers). A craft a player flies (`IsPlayer`) is never lifted, and a
+  craft that changes sides (sniped) takes its new side's settings.
+  Settings, with their ranges and defaults (`kOPTION`, the same for both):
+
+  | Setting | Range | Default | IA enemy / ally | Multiplayer enemy / ally |
+  |---|---|---|---|---|
+  | On | off/on | on | `bool4` / `bool12` | `ivar105` / `ivar113` (1 is off) |
+  | Chance, % of hover craft | 0-100 | 30 | `bool5` / `bool13` | `ivar106` / `ivar114` |
+  | Height, m | 4-40 | 16 | `bool6` / `bool14` | `ivar107` (both) |
+  | Bob, +-m | 0-20 | 6 | `bool7` / `bool15` | `ivar108` (both) |
+  | Air time, s | 2-60 | 11 | `bool8` / `bool16` | `ivar109` (both) |
+  | Rest, s | 0-30 | 4 | `bool9` / `bool17` | `ivar110` (both) |
+  | Range, m | 50-500 | 220 | `bool10` / `bool18` | `ivar111` (both) |
+  | Lift (fastest climb), m/s | 2-30 | 12 | `bool11` / `bool19` | `ivar112` (both) |
+
+  Instant Action sets them on page 2 (Computers, Alliances & Hover Aces):
+  four rows under the alliance groups (enemy, then ally), written by
+  `tools/New-InstantPages.ps1`; on the 14-computer page the side rows close
+  up to 17 units apart to make room. Presets in the bottom row, beside
+  "<< Main Settings", set both groups at once (`Cmd("options.instant.boolN
+  v")` per value; the defaults are Flying):
+
+  | Preset | Chance | Height | Bob | Air | Rest | Range | Lift |
+  |---|---|---|---|---|---|---|---|
+  | Light | 5 % | 10 | 3 | 7 s | 7 s | 180 | 8 |
+  | Medium | 12 % | 14 | 5 | 9 s | 5 s | 200 | 10 |
+  | Flying | 30 % | 16 | 6 | 11 s | 4 s | 220 | 12 |
+  | Vets Around | 60 % | 20 | 7 | 14 s | 3 s | 260 | 14 |
+
+  The in-game Esc menu (Instant Action) has the presets and each side's
+  on/off and chance on the Play page, in its empty lower left under "3rd
+  person laser sight": `mod/Data/Config/Escape/vrv_escape_aces.cfg` (from
+  `New-InstantPages.ps1`) is a window the size of the Play page, run and
+  shown with it by the player's own `bzescape.cfg` that
+  `tools/New-EscapeMenu.ps1` writes at install (eight lines added: the
+  `Exec`, `Activate`/`Deactivate` with the screen, `FadeIn` with the Play tab,
+  `FadeOut` with the others, each last in its event so the block is drawn
+  over the page; checked in game). The Play page file, which the main
+  menu's options screen shares, and the multiplayer `bznopause.cfg` stay
+  the game's. At the start and after loading Instant.dll writes the
+  settings in force into the menu's variables (`PrimeInstantOptions`), so
+  the menu shows them: a game loaded from the main menu or started from the
+  command line found them unset (0 %, off) or another game's. It then looks
+  once a second (`PollInstantOptions`, skirmish maps, never in a network
+  game) and applies each value that changed, within its range, on top of
+  the settings in force (VRV.log `Hover aces (side): N value(s) changed in
+  the menu`). Checked by clicking the menu in a running game: Vets Around
+  gave both sides 60 %, 20 m, 14 s up. The first build looked only with
+  `bool1` set, which a loaded game does not have, and took a whole side's
+  values, so one changed chance with the rest unset gave the defaults. So that a new
+  chance also applies to craft already built, every hover craft of either
+  side draws its roll when built (whatever the settings) and is an ace
+  while roll * 100 < its side's chance; up to 512 craft, and craft whose
+  roll is over both chances cost no engine calls but a once-a-second sweep.
+ Every integer slot
+  `options.instant.int0..31` is taken, so they use the shell's `bool4..19`
+  slots; those are integer variables (the DLL already reads `bool1..3`,
+  `bool30`, `bool31` with `IFace_GetInteger`), and the page widens their
+  ranges with `SetIntegerRange`. The map `.inf` from
+  `tools/New-SkirmishMaps.ps1` sets the defaults when a map is chosen. Maps
+  without VRV's pages (`bool1` = 0), and a group with any value out of its
+  range, get the defaults: a game started from the command line reads what
+  the profile held (seen: chance 0, height under 4). Multiplayer (Strategy02
+  MPI) reads the netvars above, 0 = default; only `ivar113`/`114` next to
+  the enemy's were free (ivar115-121, 124, 127 are VSR/VRV options, 116, 125
+  and 126 FE Remastered's), so the allies share the enemy's other values
+  there. No lobby page sets them yet, so network games play with the
+  defaults unless the map's `[NetVars]` set them. Network safety: a craft
+  becomes an ace when it is built, by one `GetRandomFloat` draw (synced), not
+  from its handle, because handles change on load; the settings and the
+  aces (handle, rhythm offset, engaged flag) are saved last in the mission
+  data (`CpuDirector::SaveTail`, after `PlayerRestore` in Strategy02), so a
+  loaded game and a player joining a running game get the same state. The
+  tail (tag `HVA3`: handles, rolls, engaged flags) is read only when
+  `CpuDirector::m_TailVersion` (the 16th int of the
+  AIP base name in VRV 0.0.1, always 0 there) marks it: the first build read
+  it from every save, and reading past the end of a 0.0.1 save failed the
+  whole load ("SAVEGAME CORRUPT AT OFFSET", "Damaged or invalid save file");
+  0.0.1 saves now load without it (checked with a 0.0.1 test save);
+  the engaged check and the hover rhythm count from `CpuDirector`'s saved
+  turn counter; integer timing only (no `sinf`). A save without this block
+  loads with no aces. VRV.log: `Hover aces (enemy|ally):
+  <settings>` at the start, `Hover ace (enemy|ally): team N <odf>` and
+  `Hover ace: unit H hovers`.
 - Fixed before release: the first Ctrl+Space build made a mission command
   with `IFace_CreateCommand`. Interface names outlive the mission, so the
   next mission in the same session aborted the game ("Unable to create
@@ -288,6 +846,101 @@ For every team and game mode of Strategy02 and Instant:
 - `install.ps1` refuses to run while the game is running: reinstalling
   removes the VRV folder first, which deleted the data junctions under a
   running game and then stopped at its locked DLLs.
+- VRV 0.2.5 additions (`shared/UnitOrders.cpp`, `shared/UnitDefense.cpp`,
+  `shared/VrvLog.cpp`, `tools/New-KeyBindings.ps1`, `tools/Test-KeyBindings.ps1`,
+  `Watch-VrvLog.ps1`, `Stop-WatchVrvLog.ps1`):
+  - Secure Pools (`Shift+6`, `UnitOrders::SecureSelected`,
+    `UnitDefense::StartSecureTurrets`, `UnitDefense::StartSecureUnits`):
+    orders selected combat units and turrets to distribute across empty scrap
+    pools and isolated enemy extractors along the map perimeter, routing around
+    the center of the map. Resolves BZCC `VAR_BOOL` truncation by binding
+    `Shift+6` to separate `options.instant.bool29 1` (`kSECURE_VAR`), avoiding
+    overlap with `options.instant.bool30` (`Shift+4` Defend).
+  - Queue build hotkey passthrough on producer menus (`Shift+4`, `Shift+6`,
+    `Shift+7` in `DefendSelected`, `SecureSelected`, `ToggleAutoPods`): when a
+    producer (Recycler, Factory, Armory, Rig) is selected or when no combat
+    craft/turrets are selected, the hotkeys check `control.command.itemX.text`
+    and forward directly to `control.command.itemX.trigger` without cancelling
+    the menu, allowing players to queue 5x Service Trucks (`Shift+6` on
+    Recycler), 5x Walkers (`Shift+6` on Factory), 5x Tugs (`Shift+4` on
+    Recycler), 5x Rocket Tanks (`Shift+4` on Factory), and 5x Service Pods
+    (`Shift+7` on Recycler).
+  - Scavenger autonomy strictly respects `CMD_SCAVENGE` (`UnitOrders::ScavAutonomy`):
+    scavengers collecting loose scrap under `CMD_SCAVENGE` are never assigned to
+    empty scrap pools; pool assignment is limited strictly to idle scavengers
+    standing with `CMD_NONE`.
+  - Non-exclusive log mirroring and live monitoring (`shared/VrvLog.cpp`,
+    `Watch-VrvLog.ps1`, `Stop-WatchVrvLog.ps1`, `Stop-WatchVrvLog.cmd`):
+    writes dual output using `_SH_DENYNO`, enabling live tailing via PowerShell
+    with `FileShare.ReadWrite` and clean one-click process termination.
+- VRV 0.2.2 additions (`shared/UnitOrders.cpp`, `shared/UnitDefense.cpp`,
+  `shared/UnitRadio.cpp`, `shared/AiDispatch.cpp`, `shared/MapUtils.h`,
+  `tools/New-AiOverrides.ps1`, `tools/New-InstantPages.ps1`):
+  - Auto Target (`vrv.orders.autotarget` in `vrv_heal_vars.cfg` and
+    `vrv_escape_orders.cfg`, default 0): when on and the local player has no
+    live hostile `GetUserTarget`, `UpdateAutoTarget` locks onto the nearest
+    visible enemy combat or economy craft within 180 m, weighting targets in
+    front of `GetLookFront` and `GetWhoShotMe(player)`.
+  - Smart Pick Me Up (`UpdatePickMeUp`, `RestorePreviousOrder`,
+    `UnitDefense::RestoreDefendOrder`): when 2+ friendly craft have
+    `CMD_RESCUE`, only the single best craft (nearest, preferring combat and
+    hover craft with higher health) keeps `CMD_RESCUE`; all others have
+    their previous order or job restored immediately.
+  - Role-based group stacking and consolidation (`StackIntoSameGroup`,
+    `ConsolidateGroups`, `RegisterFighter`): new units join an existing
+    group (< 10 units) matching their role (`ROLE_SERVICE`,
+    `ROLE_SCAVENGER`, `ROLE_TURRET`) or cleaned ODF name; every 3 s while
+    nothing is selected, split pure groups of the same key with combined
+    size <= 10 are merged, and all living human-team fighters on the map are
+    registered in `m_Fighter` (evicting AI/turret slots if full).
+  - AutoBuild prerequisite check, ODF metadata cache and rank fallback
+    (`GetCachedODFInfo`, `CanTeamBuildODF`, `ObjectProvidesRequirement`,
+    `CleanODFName`): caches ODF inheritance chains, `requireName1..N`,
+    `provideName1..N`, `buildItem1..9`, `scrapCost` and building/scout flags
+    in memory so prerequisite checks perform zero repeated disk I/O per
+    second; when `m_Build.item` is locked by missing tech prerequisites,
+    `AutoBuildStep` falls back down `m_Build.item` to `1` and queues the
+    highest-rank available combat unit.
+  - Scout radar and HUD target painting (`UpdateScoutPaint`, `IsScoutODF`):
+    friendly scouts reveal hostile craft and buildings within 450 m via
+    `SetVisibleTo` and paint up to one primary target per scout on the radar
+    and 3D HUD via `SetObjectiveOn` / `SetObjectiveOff` without touching the
+    commander's `SetUserTarget` (`T`).
+  - Heavy Hunt approach, line-of-fire unblocking and ammo resupply:
+    `iv_walker`, `fv_walker` and `hover` join `$CombatClasses`, and
+    `rockettankfriend`/`rockettankenemy` join `$PlainProcesses` in
+    `New-AiOverrides.ps1`; `CLASS_ARTILLERY` joins `IsFighterClass`. Heavy
+    craft standing on `CMD_HUNT` are picked up after 1 s and approach
+    targets beyond 175 m via `Goto` (`SafeGroundNear`) before switching to
+    `Attack`. `UnblockLineOfFire` steps a Defend or Hunt attacker 22 m
+    laterally for 2 s when an allied craft blocks its line of fire.
+    `UnitDefense::UpdateRepair` and `UnitOrders::UpdateHunter` resupply on
+    both low health and low ammo (<= 8 %), scanning `CLASS_POWERUP_AMMO` as
+    well as service/repair pods within 750 m (unclaimed pods first) and
+    approaching the service bay via `SafeGroundNear` within 55 m before
+    `CMD_GET_REPAIR`.
+  - Terrain safety, starting tower floor placement, raid corridor check and
+    loose-scrap zones: `TryBuildingGroundNear` and `GroundNearForODF` place
+    starting building towers (`*bspir`: `fbspir_vsr` Gun Spire, `ebspir_vsr`
+    Defender) on flat ground at exact `TerrainFindFloor` height (without
+    `+kfSPAWN_HEIGHT`, falling back to `*vturr` on steep rings) so they never
+    pull a 5 m square terrain plateau out of the ground. `IsFlatGround` and
+    `SafeGroundNear` keep patrol points, pickets, escorts, depot approaches
+    and AI leaders off steep cliff walls; wedged Defend units get a small
+    velocity hop after 7 s (`kSTUCK_DISTANCE` 16 m). `PathDangerous` blocks
+    raids whose 165 m corridor passes enemy fighters or gun towers or whose
+    target is within 280 m of an enemy base. `UnitDefense::Scan` groups loose
+    `CLASS_SCRAP` into 95 m `ScrapZone`s so `ScavAutonomy` and `ScavIdle`
+    spread scavengers across underserved safe clusters before returning to
+    the recycler.
+  - AI Commander and Lieutenant combat & 2D radio: Commander craft get
+    `AttachWingman`, skill 3, combat strafe/evasion parameters and weapon
+    randomization through ODF inheritance (`FindConfig` depth 8), strafe on
+    flat ground, repair/reload at the service bay, and hop free when stuck.
+    `UnitRadio` plays reports over 2D `AudioMessage` (with 3D fallback),
+    queries `IsAutonomousOrder`, silences `stopMsg`, and ignores internal
+    `Follow <-> Defend` transitions, factory rollout and native AI
+    auto-engagements while selected.
 
 ## deathmatch01.dll
 
@@ -328,6 +981,15 @@ For every team and game mode of Strategy02 and Instant:
   strat map as `<map>_vrv.bzn` with `dllName = Instant.dll` (text and binary
   .bzn) plus an Instant Action `.inf`.
 - `VRV.log` (shared/VrvLog.cpp) records mode, placement and AIP choices.
+
+## Sole-host MPI parity
+
+- `UnitOrders`: the sole MPI host gets Recycler command 9 (Auto Service Pod),
+  like a local game. The capture/application path for Hunt/Defend/Secure is
+  unchanged; key 9 is a local toggle and does not carry a selection.
+- `build.cmd` stamps `VERSION` into `VRV_VERSION_STR`. Both mission DLLs log
+  `VRV <version>: mission DLL active` in `VRV.log`; the generated Esc pages
+  show the same version in the VRV Orders and Hover Aces titles.
 
 ## Bug fixes
 

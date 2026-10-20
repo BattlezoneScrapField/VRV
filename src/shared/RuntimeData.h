@@ -1,0 +1,201 @@
+#ifndef VRV_RUNTIME_DATA_H
+#define VRV_RUNTIME_DATA_H
+
+// Text-only projection of VRV edits onto installed originals. No engine or OS API.
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <regex>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace vrv { namespace runtime {
+constexpr size_t MaxFileBytes = 4 * 1024 * 1024;
+inline std::string Trim(const std::string& s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    return first == s.npos ? "" : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+}
+inline std::string Lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+inline bool SafeName(const std::string& name, const std::string& suffix) {
+    if (name.size() <= suffix.size() || name.size() > 128 || name.substr(name.size()-suffix.size()) != suffix) return false;
+    return std::all_of(name.begin(), name.end(), [](unsigned char c) {
+        return std::isalnum(c) || c == '_' || c == '-' || c == '.';
+    }) && name.find("..") == name.npos;
+}
+inline std::vector<std::string> Lines(const std::string& text) {
+    if (text.size() > MaxFileBytes || text.find('\0') != text.npos) throw std::runtime_error("invalid text input");
+    std::vector<std::string> lines;
+    std::istringstream stream(text);
+    for (std::string line; std::getline(stream, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+    }
+    return lines;
+}
+inline std::string Join(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const auto& line : lines) { text += line; text += "\r\n"; }
+    if (text.size() > MaxFileBytes) throw std::runtime_error("projected file too large");
+    return text;
+}
+inline std::string Bounded(std::string text) {
+    if(text.size()>MaxFileBytes || text.find('\0')!=text.npos) throw std::runtime_error("invalid projected text");
+    return text;
+}
+inline std::string Section(const std::string& line) {
+    const auto t = Trim(line);
+    if(t.size()>2 && t[0]=='[') {
+        const auto end=t.find(']');
+        if(end!=t.npos) {
+            const auto tail=Trim(t.substr(end+1));
+            if(tail.empty() || tail[0]==';' || tail.compare(0,2,"//")==0) return Lower(Trim(t.substr(1,end-1)));
+        }
+    }
+    return "";
+}
+inline std::string Key(const std::string& line) {
+    const auto at = line.find('=');
+    const auto key = at == line.npos ? "" : Lower(Trim(line.substr(0,at)));
+    if (key.empty() || !std::all_of(key.begin(),key.end(),[](unsigned char c){return std::isalnum(c)||c=='_';})) return "";
+    return key;
+}
+// Comments inside quoted values remain data.
+inline std::string Value(const std::string& line) {
+    auto value = Trim(line.substr(line.find('=')+1));
+    bool quote = false;
+    for (size_t i=0; i<value.size(); ++i) {
+        if (value[i]=='"') quote=!quote;
+        if (!quote && (value[i]==';' || (value[i]=='/' && i+1<value.size() && value[i+1]=='/'))) { value.resize(i); break; }
+    }
+    return Trim(value);
+}
+inline std::string Get(const std::vector<std::string>& lines, const std::string& section, const std::string& key) {
+    std::string current, result;
+    for (const auto& line : lines) {
+        const auto s=Section(line); if (!s.empty()) { current=s; continue; }
+        if (current==section && Key(line)==key) result=Value(line);
+    }
+    return result;
+}
+inline void Set(std::vector<std::string>& lines, const std::string& section, const std::string& key, const std::string& value) {
+    std::string current;
+    size_t end=lines.size(); bool sectionSeen=false, replaced=false;
+    for (size_t i=0;i<lines.size();++i) {
+        const auto s=Section(lines[i]);
+        if (!s.empty()) {
+            if (current==section) end=i;
+            current=s; if (s==section) sectionSeen=true;
+        } else if (current==section && Key(lines[i])==key) {
+            lines[i]=key+" = "+value+" // VRV"; replaced=true;
+        }
+    }
+    if (replaced) return;
+    if (!sectionSeen) { lines.push_back("["+section+"]"); end=lines.size(); }
+    else if (current==section) end=lines.size();
+    lines.insert(lines.begin()+end,key+" = "+value+" // VRV");
+}
+inline std::string ProjectOdf(const std::string& original, const std::string& recipe) {
+    auto lines=Lines(original);
+    std::string section; std::map<std::string,std::string> edits;
+    // Remember before replacing the source radio reports.
+    for (const auto& line : Lines(recipe)) {
+        const auto s=Section(line); if (!s.empty()) {
+            section=s;
+            if (s!="vrvrecipe" && s!="set.gameobjectclass" && s!="set.craftclass" && s!="remember.craftclass") throw std::runtime_error("unknown recipe section");
+            continue;
+        }
+        const auto k=Key(line); if (k.empty()) { if (!Trim(line).empty()) throw std::runtime_error("invalid recipe line"); continue; }
+        if (!edits.emplace(section+"/"+k,Value(line)).second) throw std::runtime_error("duplicate recipe key");
+    }
+    const auto source=edits.find("vrvrecipe/source");
+    if (source==edits.end() || !SafeName(source->second,".odf")) throw std::runtime_error("invalid recipe source");
+    for (const auto& edit : edits) {
+        const auto slash=edit.first.find('/');
+        if (edit.first.substr(0,slash)!="remember.craftclass") continue;
+        const auto key=edit.first.substr(slash+1), value=Get(lines,"craftclass",key);
+        if (!value.empty()) Set(lines,"vrvradio",key,value);
+    }
+    for (const auto& edit : edits) {
+        const auto slash=edit.first.find('/'); const auto group=edit.first.substr(0,slash);
+        if (group.compare(0,4,"set.")==0) Set(lines,group.substr(4),edit.first.substr(slash+1),edit.second);
+    }
+    return Join(lines);
+}
+inline std::string RecipeSource(const std::string& recipe) {
+    const auto source=Get(Lines(recipe),"vrvrecipe","source");
+    if (!SafeName(source,".odf")) throw std::runtime_error("invalid recipe source");
+    return source;
+}
+inline std::string ProjectKeys(const std::string& original, const std::string& additions) {
+    auto lines=Lines(original);
+    const auto at=std::find_if(lines.begin(),lines.end(),[](const std::string& line){return line.find("// VRV key bindings")==0;});
+    lines.erase(at,lines.end());
+    return Bounded(Join(lines)+additions);
+}
+inline std::string ProjectCommand(const std::string& original, const std::string& additions) {
+    auto text=Join(Lines(original));
+    // A source already projected by VRV is not a clean dependency.
+    if (text.find("VRV COMMAND ROOTS BEGIN")!=text.npos) throw std::runtime_error("command source already projected");
+    for(int key=6;key<=9;++key) {
+        const auto digit=std::to_string(key);
+        const std::regex event("(OnEvent\\(\"PressCommand"+digit+"\"\\)\\s*\\{\\s*)Cmd\\(\"control\\.command\\.item"+digit+"\\.trigger\"\\);");
+        text=std::regex_replace(text,event,"$1Cmd(\"script.vrv.tactical.key"+digit+"\");");
+    }
+    const std::regex anchor(R"vrv(OnEvent\("PressCommand0"\)\s*\{\s*Cmd\("control.command.item0.trigger"\);\s*\}\s*\})vrv");
+    const auto count=std::distance(std::sregex_iterator(text.begin(),text.end(),anchor),std::sregex_iterator());
+    if (count!=1) throw std::runtime_error("unsupported command panel");
+    std::smatch match; std::regex_search(text,match,anchor);
+    text.insert(static_cast<size_t>(match.position()+match.length()),"\r\n"+additions);
+    return Bounded(std::move(text));
+}
+// Match a block without counting quoted/commented braces.
+inline size_t ClosingBrace(const std::string& text, size_t open) {
+    int depth=0; bool quote=false, comment=false;
+    for (size_t i=open;i<text.size();++i) {
+        const char c=text[i];
+        if (comment) { if(c=='\n') comment=false; continue; }
+        if(c=='"') { quote=!quote; continue; }
+        if(quote) continue;
+        if(c=='/' && i+1<text.size() && text[i+1]=='/') { comment=true; ++i; continue; }
+        if(c=='{') ++depth;
+        if(c=='}' && --depth==0) return i;
+    }
+    throw std::runtime_error("unclosed UI event");
+}
+inline std::string ProjectEscape(const std::string& original, bool network) {
+    auto text=Join(Lines(original));
+    if(text.find("VrvEscape")!=text.npos || text.find("vrv_escape_")!=text.npos) throw std::runtime_error("escape source already projected");
+    const std::regex page(R"vrv(Exec\("bzescape_[^"]+\.cfg"\);)vrv");
+    size_t last=std::string::npos;
+    for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
+    if(last==std::string::npos) throw std::runtime_error("unsupported escape pages");
+    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\n");
+    const std::vector<std::string> events=network ? std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Input","Game"}
+        : std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input"};
+    for(const auto& event:events) {
+        const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
+        if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported escape event");
+        std::smatch match; std::regex_search(text,match,pattern);
+        const size_t open=static_cast<size_t>(match.position()+match.length()-1), close=ClosingBrace(text,open);
+        const bool activate=event=="Control::ActivateSelf", deactivate=event=="Control::DeactivateSelf";
+        const std::string action=activate ? (network?"Deactivate":"Activate") : deactivate?"Deactivate":event=="Play"?"FadeIn":"FadeOut";
+        std::string insert="\r\n"+action+"(\"|VrvEscapeAces\"); // VRV\r\n";
+        if(!activate || network) {
+            const std::string pageAction=(activate||deactivate)?"Deactivate":"FadeOut";
+            insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
+        }
+        if(activate||deactivate) insert+="Cmd(\"script.vrv.escape."+std::string(activate?"enter":"leave")+"\"); // VRV\r\n";
+        const std::string navigation=activate?(network?"Activate":"Deactivate"):deactivate?"Deactivate":(network && event=="Game")?"FadeIn":"FadeOut";
+        insert+=navigation+"(\"|VrvEscapeNetwork\"); // VRV\r\n";
+        text.insert(close,insert);
+    }
+    return Bounded(std::move(text));
+}
+} }
+#endif

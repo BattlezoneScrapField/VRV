@@ -1,0 +1,66 @@
+#ifndef VRV_HUNT_TACTICS_H__
+#define VRV_HUNT_TACTICS_H__
+#include <ScriptUtils.h>
+#include <vector>
+class UnitDefense;
+
+// Explicit order cohorts, independent of legacy fighter/save-array limits.
+// All decisions use the accepted order and world state; local UI is outside.
+class HuntTactics
+{
+public:
+	enum Mode { CHAOS, GROUP, ADAPTIVE };
+	HuntTactics() { Init(); }
+	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; }
+	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent);
+	void Execute(int Turn, int TPS, UnitDefense &Defense, int RepairPercent, bool Force=false);
+	void Cancel(Handle h);
+	bool HasJob(Handle h) const;
+	bool Owns(Handle h, int Cmd, Handle Who) const;
+	bool Restore(Handle h);
+	bool Save() { return Transfer(false); }
+	bool Load() { Init(); return Transfer(true); }
+	void PostLoad();
+	size_t Size() const { return m_Members.size(); }
+	int Cohort(Handle h) const;
+
+private:
+	struct Member
+	{
+		Handle h, target, lastWho, repairSpot;
+		int group, slot, lastCmd, orderTurn, progressTurn, stalls, searchStep;
+		int repairTurn, repairRetry, repairDepot, graceTurn, flankUntil;
+		float speed, targetHealth;
+		int damageTurn;
+		int heavy, role; // Adaptive: 0 main force, 1 scout, 2 flank.
+		Vector goal, progress;
+		Member() : h(0),target(0),lastWho(0),repairSpot(0),group(0),slot(0),lastCmd(-1),orderTurn(0),
+			progressTurn(0),stalls(0),searchStep(0),repairTurn(0),repairRetry(0),repairDepot(0),graceTurn(0),flankUntil(0),speed(24),heavy(0),
+			goal(0,0,0),progress(0,0,0) { role=0; targetHealth=1; damageTurn=0; }
+	};
+	struct Group
+	{
+		int id,team,mode,turn;
+		Handle target;
+		Vector anchor;
+		Group() : id(0),team(0),mode(CHAOS),turn(-1),target(0),anchor(0,0,0) {}
+	};
+	struct Target { Handle h; int team,base,claims; Vector pos; };
+	std::vector<Member> m_Members;
+	std::vector<Group> m_Groups;
+	int m_NextID, m_NextTurn, m_CurrentTurn;
+	// Derived from the current map, never added to historical save records.
+	float m_MinX, m_MaxX, m_MinZ, m_MaxZ;
+	bool m_AreaValid;
+	bool RefreshArea();
+	bool Inside(const Vector &Point) const;
+	bool Ground(const Vector &Wanted, Vector &Out) const;
+	bool ChaosGoal(Member &M, const Group &G, int Count, const Vector &From, UnitDefense &Defense, Vector &Out);
+	bool Transfer(bool Loading);
+	bool Resupply(Member &M,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent);
+	void Move(Member &M,const Vector &Goal,int Turn);
+	void Fire(Member &M,Handle Target,int Turn);
+	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0) const;
+	void Collect(std::vector<Target> &Targets) const;
+};
+#endif

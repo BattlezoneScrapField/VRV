@@ -1,0 +1,94 @@
+#include "NativeMissionRouter.h"
+#include "dll_base_impl.inc"
+#include <iostream>
+#include <stdexcept>
+static int checks=0,kind=0,seenWorld=-1,seenInitial=0,seenCommand=0,seenChat=0,seenPostRun=0;
+static void Check(bool ok,const char* text) {++checks;if(!ok) throw std::runtime_error(text);}
+static void Reset() {routeRecords.clear();routeCursor=0;writeLimit=10000;network=false;kind=0;seenWorld=-1;seenInitial=0;seenCommand=0;seenChat=0;seenPostRun=0;}
+struct FakeInstant: DLLBase {
+    bool Load(bool missionSave) override {kind=2;if(missionSave)return true;int payload=0;return Read(&payload,1)&&payload==222;}
+    bool Save(bool missionSave) override {if(missionSave)return true;int payload=222;return Write(&payload,1);}
+    void SetWorld(int w) override {seenWorld=w;}
+    void InitialSetup() override {++seenInitial;}
+    void ProcessCommand(unsigned long) override {seenCommand=2;}
+    void ChatMessageSent(int,long,const char*) override {seenChat=2;}
+    void PreDamage(int,Handle,const char*,DAMAGE& damage) override {damage.value=2;}
+    void PostRun() override {seenPostRun=2;}
+};
+struct FakeStrategy: DLLBase {
+    bool LoadWithStartKitCount(int count) {kind=1;int payload=0;return Read(&payload,1)&&payload==1000+count;}
+    bool Load(bool missionSave) override {kind=1;if(missionSave)return true;int count=0;return Read(&count,1)&&LoadWithStartKitCount(count);}
+    bool Save(bool missionSave) override {if(missionSave)return true;int count=2,payload=1002;return Write(&count,1)&&Write(&payload,1);}
+    void SetWorld(int w) override {seenWorld=w;}
+    void InitialSetup() override {++seenInitial;}
+    void ProcessCommand(unsigned long) override {seenCommand=1;}
+    void ChatMessageSent(int,long,const char*) override {seenChat=1;}
+    void PreDamage(int,Handle,const char*,DAMAGE& damage) override {damage.value=1;}
+    void PostRun() override {seenPostRun=1;}
+};
+using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
+namespace StartKit {
+static int s_Count=0;
+static constexpr int kMaxEntries=32,kEntryBytes=64;
+static char s_Odf[kMaxEntries][kEntryBytes];
+#include "start_kit_load.inc"
+}
+int main() {
+    try {
+        for(bool instant:{false,true}) {
+            Reset();Router original(instant);
+            Check(original.Save(false),"save failed");
+            const auto records=routeRecords;
+            Check(records.size()==(instant?3u:2u),"route envelope changed Strategy record layout");
+            for(bool staleSelection:{false,true}) {
+                routeRecords=records;routeCursor=0;
+                Router restored(staleSelection);restored.SetWorld(2);restored.InitialSetup();
+                Check(restored.Load(false)&&kind==(instant?2:1),"save route followed stale shell selection");
+                Check(routeCursor==records.size(),"save route shifted the typed record stream");
+                Check(seenWorld==2,"saved delegate lost world binding");
+                restored.ProcessCommand(77);restored.ChatMessageSent(3,10,"text");DAMAGE damage;restored.PreDamage(0,1,"",damage);
+                Check(seenCommand==(instant?2:1)&&seenChat==seenCommand&&damage.value==seenCommand,"callbacks reached wrong saved delegate");
+                restored.PostRun();Check(seenPostRun==(instant?2:1),"PostRun did not reach the selected mission release hook");
+            }
+            routeRecords=records;routeCursor=0;network=true;Router networkLoad(false);
+            Check(networkLoad.Load(false)!=instant,"network accepted an IA state or rejected legacy Strategy");
+        }
+        for(int count:{0,1,2,32}) {
+            Reset();int payload=1000+count;Write(&count,1);Write(&payload,1);Router legacy(true);
+            Check(legacy.Load(false)&&kind==1&&routeCursor==2,"legacy Strategy count was discarded or reread");
+        }
+        for(int invalid:{-1,-1448236592,33,1000000}) {
+            Reset();Write(&invalid,1);Router corrupt(true);
+            Check(!corrupt.Load(false),"unknown route header accepted");
+        }
+        Reset();Router empty(false);Check(!empty.Load(false),"empty stream accepted");
+        Reset();Router native(true);Check(native.Save(false),"native control save failed");const auto saved=routeRecords;
+        for(size_t length=0;length<saved.size();++length) {
+            routeRecords.assign(saved.begin(),saved.begin()+length);routeCursor=0;Router truncated(false);
+            Check(!truncated.Load(false),"truncated IA envelope or payload accepted");
+        }
+        routeRecords=saved;int badVersion=2;std::memcpy(routeRecords[1].bytes.data(),&badVersion,sizeof(int));routeCursor=0;
+        Router unknownVersion(false);Check(!unknownVersion.Load(false),"unknown version accepted");
+        for(size_t fail=0;fail<3;++fail) {
+            Reset();writeLimit=fail;Router noSpace(true);Check(!noSpace.Save(false),"failed envelope/payload write accepted");
+        }
+        for(bool instant:{false,true}) {
+            Reset();Router fresh(instant);
+            Check(fresh.Load(true)&&kind==(instant?2:1)&&routeCursor==0,"new BZN consumed saved-state records");
+            Check(fresh.Save(true)&&routeRecords.empty(),"map save gained a runtime envelope");
+        }
+        // Execute the actual StartKit reader with a prefetched typed count and
+        // with its original direct stream entry; both consume identical bytes.
+        for(int count:{0,2,32}) {
+            for(bool prefetched:{false,true}) {
+                Reset();Write(&count,1);
+                for(int i=0;i<count;++i) routeRecords.push_back({false,std::vector<char>(64,static_cast<char>('a'+i%26))});
+                int first=0;if(prefetched) Check(Read(&first,1),"count prefetch failed");
+                StartKit::Load(false,prefetched?&first:nullptr);
+                Check(StartKit::s_Count==count&&routeCursor==routeRecords.size(),"actual StartKit stream alignment changed");
+                for(int i=0;i<count;++i) Check(StartKit::s_Odf[i][63]=='a'+i%26,"actual StartKit entry bytes changed");
+            }
+        }
+        std::cout<<"PASS: "<<checks<<" native saved-route and legacy stream checks\n";return 0;
+    } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
+}

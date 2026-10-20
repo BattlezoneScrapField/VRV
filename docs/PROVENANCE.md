@@ -21,7 +21,10 @@ must come from one of the sources below.
    `.trn` conventions, ODF parameters), observed gameplay, and public forum
    posts. `docs/BEHAVIOR_SPEC.md` collects those descriptions.
 4. **Openly licensed projects**, under their license terms, with attribution
-   (for example ExtraUtilities2, LGPL-3.0).
+   (ExtraUtilities2 by VTrider, LGPL-3.0, was used as a basis and as a
+   reference while building VRV: its published Lua/C++ API documentation and
+   design approach informed VRV's own code; VRV's code is written anew and no
+   EXU2 source file or binary is included).
 
 ## Not allowed
 
@@ -37,13 +40,23 @@ must come from one of the sources below.
 
 `tools/Test-Publishable.ps1` enforces this list; the `pre-commit` and
 `pre-push` hooks in `.githooks/` and the GitHub Actions checks run it, and
-`tools/New-Release.ps1` runs it on the package before zipping.
+`tools/New-Release.ps1` runs it on the package before zipping, and
+`tools/New-WorkshopItem.ps1` on the Workshop item folder. What each channel
+publishes, and the terms of every upstream part, are in
+[LICENSING.md](LICENSING.md).
 
 - Copyright notices in `src/`, and the names of the studios or publishers
   behind Battlezone II and BZCC anywhere in the repository or a release.
 - Decompiler output of any kind.
 - SDK and game files (`ScriptUtils.h`, `AiCmds.h`, `*.lib`), binaries, PDBs,
   Ghidra projects, `reference/` and `vsr_study/`.
+- Local imported maps and upstream multiplayer shell derivatives. The two
+  package builders use the explicit `tools/Get-PackageData.ps1` inventory;
+  unlisted local data is not copied. The frozen 0.3.0 baseline contains eight
+  upstream shell derivatives and must not be published; see `LICENSING.md`.
+  `mod\Data\Maps` also holds the owner's own vacuum34 map pack. It stays
+  local by the same rule (the installer still carries it into a local VRV
+  install); `tools\Test-LocalMaps.ps1` verifies it without publishing it.
 
 Enable the hooks once per clone: `git config core.hooksPath .githooks`.
 

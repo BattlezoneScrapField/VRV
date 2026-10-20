@@ -1,0 +1,249 @@
+# VRV controls and orders
+
+These are VRV's additions to the stock game and VSR: tactical defense,
+field medics, pool jobs, reactive travel and automatic unit management.
+
+## New keys
+
+| Key | What it does | Where |
+|---|---|---|
+| **6** | **Hunt**: Chaos, Group or Adaptive, chosen in Esc > VRV Orders. | Local games; sole MPI host uses the mission defaults |
+| **Ctrl+Space** | Bypasses VRV's reactive Go To: the selected units continue to their destination when fired on. | Local games |
+| **7** | **Defend**: combat craft and artillery guard pools, scavengers and base; turrets take spaced perimeter stations. | Local games and sole MPI host |
+| **F**, while aiming at a selectable owned craft | **Follow Me** for that craft. With remote MPI peers this uses native selection and the native Follow row. | IA and MPI; two-client engine test pending |
+| **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. When no safe forward pool exists, they defend friendly pools. | Local games and sole MPI host |
+| **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | Local games and sole MPI host |
+| **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
+
+"Local games" are Instant Action and MPI with networking off. Commands 7
+and 8 apply on the main combat-unit menu; nav and production menus keep
+their own entries. Recycler and factory build slots, including 7/8/9,
+remain available; Recycler 9 is VRV's Auto Pod toggle. Service trucks keep
+their medic commands without combat Defend/Secure rows. Network transport for the custom tactical commands is
+unfinished for multiple clients. With exactly one player and the local game
+hosting MPI, tactical rows, role-specific command 6 and Recycler Auto Pod are
+available. Adding another player disables these local tactical inputs.
+
+MPI still runs Heal All, Find Pool, Hunt, turret Defend Pools, reactive Go To,
+new-unit jobs, scavenger autonomy and group recovery for every human team.
+New units use the shared defaults. Forced Go To modifiers, the custom
+live Esc settings and AutoBuild remain local-game features; the sole host also
+gets Recycler Auto Pod. Full IA input/settings parity is not implemented.
+## Command slot 6
+
+| Unit | Slot reads | What it does |
+|---|---|---|
+| Combat craft | **6 Hunt** | Hunts by itself and attacks any enemy that comes within 250 m on the way, instead of driving past it to a target far away; then hunts on. |
+| Scavenger | **6 Find Pool** | Drives to the nearest free scrap pool (one without enemies near it first) and deploys. Scavengers ordered together each take their own pool; one that cannot deploy tries another, up to three. The ones left without a pool scavenge. |
+| Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow them into battle and repair them and anyone of your side near them, a hurt truck first. A truck whose craft dies takes another one at once. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
+| Turret | **6 Defend Pools** | Turrets spread over your deployed pools, skipping the one next to the recycler, and deploy on the side facing the enemy. |
+
+Any other order ends the job. On service trucks the engine puts Hunt, and
+so Heal All, on slot 6.
+
+Turrets on Defend, Defend Pools or Secure Pools keep the place they were
+sent to. Enemy craft are weighed when a pool or station is chosen; after
+that a turret answers them where it stands. Only a fixed threat, an enemy
+gun, tower or producer covering its place, sends it somewhere else.
+
+## APCs
+
+An APC never lands on a Go To. It flies to the point and wheels over it
+like a gull; APCs sent to the same point share it and fly concentric
+circles, 18 m apart, so they never meet. Ground is touched only to unload.
+
+An attack is an air assault from every side. Each APC on a target takes a
+side of its own: the first its approach side, each next one the middle of
+the widest gap left. It flies round the target on a ring 140 m out to its
+side, turns in, lands 55 m from the target and puts its soldiers down. A
+moving target takes the stations with it. When the soldiers are out the
+APC takes off again and circles. Your own Attack order on an APC is flown
+the same way; an APC you fly yourself is never touched.
+
+## Go To answers fire
+
+A combat craft or turret on a plain Go To (Space, or Go To Nav on line 2)
+that an enemy shoots first turns on the shooter. When the fight is over it
+drives on to its destination, answering every attacker on the way. Turrets
+on their way to a pool (Defend Pools) answer a shooter at once, then go on
+to their place. Use Ctrl+Space or Ctrl with Go To Nav when the units must
+not stop. The forced modifiers are local-game inputs; ordinary reactive Go To also runs in MPI.
+
+## Defend (7)
+
+Turrets take perimeter stations around your recycler (factory as fallback).
+Esc > VRV Orders > **Turret Defend Deepness** limits deployment distance:
+10% stays beside the base, up to 85 m from its anchor; 100% allows expansion
+toward forward territory while avoiding enemy producers and unsafe routes.
+The default is 40%. Existing guns and incoming turret reservations fill gaps
+before crowding another station. Well covered bases permit further stations.
+Flat ground, building clearance and sampled visibility influence placement.
+The slider applies to new orders; each existing order retains its own depth.
+
+The selected craft spread evenly over three jobs: **guards** patrol your
+deployed scavengers away from the base, **escorts** stay with the
+scavengers driving about, **pickets** patrol a line in front of your base,
+on the side facing the enemy. The pools next to your base are left to the
+base. Heavy and slow craft take the guard and picket jobs, fast hover craft
+the escorts.
+
+- An attacked scavenger or extractor gets its own guards and a third of the
+  others; the rest keep their posts. An enemy shooting a post from its own
+  weapon range (up to 350 m) counts, and a responder follows the attacker
+  out to that range instead of turning back at 250 m.
+- A post at the base normally belongs to the base defence; when the base
+  itself sees no attacker, its guards and the nearest combat craft still
+  answer the burning extractor.
+- Turrets ordered to Defend take their stations at match start, even in the
+  tick the recycler registers and the engine's team slot is still empty.
+- An enemy at your base is intercepted by two defenders for each attacker,
+  pickets first.
+- Idle defenders raid lone enemy economy: deployed scavengers and
+  extractors up to 420 m away, scavengers, service trucks and constructors
+  closer by, only when away from enemy bases and along a safe corridor;
+  never more than half of them at once.
+- The job keeps itself going: a craft stuck on its way hops free onto flat
+  ground and picks a new point, a craft with a friendly unit blocking its
+  line of fire steps aside to clear its shot, an escort left behind drives
+  after its scavenger, a craft below the repair health (Esc > VRV Orders)
+  or out of ammo gets resupplied at an unclaimed pod or the service bay, and
+  everyone returns to their job afterwards.
+
+Any order of your own ends the job. When you order **Pick Me Up** (slot 5)
+on a group of two or more units, only the single best unit drives to pick
+you up while the rest of the group immediately return to their previous
+orders or jobs. Defend, Defend Pools and Secure Pools carry on after a game
+is saved and loaded.
+
+## On their own (Esc > VRV Orders)
+
+In Instant Action, Esc > Play > **VRV Orders >>** opens VRV's own page;
+changes apply at once, and "<< Play Options" goes back.
+
+| Setting | What it does |
+|---|---|
+| **Scavengers on their own** | A scavenger never stands about unless you told it to hold. One at a time, the nearest healthy scavenger drives to a free pool nearby that has no enemies near it and deploys; scavenging units spread across safe loose-scrap clusters when three or more crowd one spot; an idle one checks for underserved loose-scrap clusters first and only drives home when none remain. |
+| **Repair below N %** | Scavengers, Defend units and Hunt units this hurt (or out of ammo, 8 % or less) go to an unclaimed service/ammo pod within 750 m or your service bay, then back to work. Default 10 %. |
+| **Auto Service Pod every N s** | The interval for Recycler 9 (5 to 15 s, default 10). The recycler builds the pod itself while idle, with enough scrap and fewer than 8 nearby pods. |
+| **Secure Pools: deploy N % of turrets** | The share of selected turrets sent to forward pools on key 8 (10 % to 100 %, default 50 %). Deployed turrets are prioritized to stay at their station over mobile or idle ones. |
+| **Defend Pools: dispatch N % of turrets** | The share of selected turrets sent to your deployed pools on Defend Pools (6); the others hold where they are (10 % to 100 %, default 50 %). |
+| **New units start on their own** | A unit you build starts its job: scavengers Find Pool, service trucks Heal All, turrets Defend Pools, combat craft **Defend** or **Hunt** (your choice), artillery Defend. **Off**: as in the stock game. |
+| **New units join the group of their own type** | A unit gets its initial group once. Starting Service trucks share one group, and starting scavengers another. Your later moves to another group or out of a group are kept. When every slot is occupied, new combat types share one existing combat group until it has ten members, then use another. Inaccessible teammate slots are recovered. Teamplay squads use F2-F6; FFA uses F2-F10. When all visible groups have ten members, AutoBuild waits. |
+| **Auto Target: lock nearest enemy in combat** | Off (default) / On: while you have no live hostile target locked, your craft locks onto the nearest visible enemy combat or economy unit within 180 m, preferring targets in front of your aim and whoever is shooting you. |
+| **AutoBuild when your scrap is full** | Pick one button: a recycler item or a factory item (the names are your race's, e.g. Factory 3 Tank). Whenever your scrap reaches its limit (Cap), the producer is idle and your team has the unit's prerequisite buildings, it builds that unit itself (falling back down `buildItemN..1` to the strongest available combat unit if the selected item's tech is not ready yet), and if your team has zero live mobile scavengers the recycler immediately builds one as soon as you have the scrap for it. **Off**: nothing. |
+| **Units on these jobs report on the radio** | Off (default): the units VRV gives orders to (combat craft, turrets, artillery, service trucks, scavengers; every race) do their jobs without a word, and VRV gives fewer orders (Defend guards and pickets take their place once instead of patrolling, idle scavengers at home try to scavenge every 120 s instead of 30 s). Your own orders are always answered over the 2D radio, as in the game, and so is the kill of a target you sent them after. On: they also report VRV's orders, and the patrols are back. |
+
+**Heal All >>** on that page opens the service trucks' own page:
+
+| Setting | What it does |
+|---|---|
+| **Medics / Defend medics / Base** | Medics (default): as above, over all your combat craft. Defend medics: only over the units on Defend, around the base and the scavengers. Base: the trucks repair the base first (recycler, factory, armory, the other buildings from the base outward), then units near them, and wait at the recycler. |
+| **Base call: recycler below N %** | Below this health the recycler calls trucks home to repair it until it is whole, enemies or not (default 50 %; 0: never). |
+| **Base call: factory below N %** | The same for the factory (default 30 %). |
+| **Base call: any other building below N %** | The same for every other building (default 0: never). |
+| **A base call takes N % of the trucks** | The nearest trucks answer, spread over the calls, the recycler first; the others stay medics (default 50 %). |
+| **Medics repair below N %** | A medic repairs its craft, or anyone near it, below this health; above it, it just follows (default 90 %). |
+
+Units on Hunt that the game leaves standing hunt again by themselves. The
+auto pods and AutoBuild start a build only while you have nothing selected
+(a build order from the mission would take your selection away), so they
+wait while you give orders. VRV Orders, Heal All, Auto Target, the turret
+share and both sides' Hover Aces settings persist across game restarts in
+`VRV-preferences.txt` in VRV's user-data folder. New games use these preferences;
+each saved game retains its own settings. Loading a save does not replace
+the new-game preferences; subsequent edits update only the options you change.
+AutoBuild defaults to **Factory 3 (Tank)**. An explicit different choice,
+including **Off**, is remembered. Menu edits are captured when saving or quitting.
+MPI uses the shared automation defaults and new-unit jobs. Live settings,
+AutoBuild and automatic pods still need verified network transport.
+
+## Instant Action settings
+
+VRV adds per-computer races and alliances, expanded CPU counts, **AI Commander**
+and separate **Hover Aces** settings for each side. The inherited game and VSR
+options retain their existing meanings; this guide covers VRV's additions.
+
+Page 2, **Computers, Alliances & Hover Aces** (the button that opens the
+map's extra options): the race and alliance group of every computer, sized
+to the map's bases, and the hover aces of each side. Computers in the same
+group are allies; a lone computer is always an enemy.
+
+**Hover aces**: some hover craft take to the air in a fight like veteran
+pilots. The enemy side and your side (your AI craft and allied computers,
+never the craft you fly) each have: on/off, chance, height, bob, air time,
+rest, the enemy range that starts a hover, and lift. Presets next to
+"<< Main Settings" set both sides at once:
+
+| Preset | Chance | Style |
+|---|---|---|
+| Light | 5 % | low and short |
+| Medium | 12 % | |
+| Flying | 30 % | the default |
+| Vets Around | 60 % | higher and longer |
+
+In a running Instant Action game, **Esc > Play** shows the presets and each
+side's on/off and chance; a change takes effect at once, also for craft
+already in the field. **Advanced** opens each side's full settings.
+Setup and live presets use the same calm motion: the default Flying preset
+uses 12 m height, 2 m bob and 6 m/s lift. Bob is limited to 0–6 m and lift
+to 2–12 m/s; older saved values are bounded to those limits. Airborne pitch
+and bank use modest targets and a combined 0.35 rad/s limit, preserving
+native AI yaw, steering and landing.
+
+**AutoBaseNav** in **Esc > VRV Orders** starts On. It maintains one native
+**Base** NAV for each human base at the recycler's initial Drop Off/Deploy
+destination, or its initial position when no deployment order is active.
+Moving the recycler leaves that anchor in place. Off removes the generated
+marker; switching On restores it at the original base. Existing player NAVs
+remain independent. Saves retain the switch, anchor and marker.
+
+Analog **Pitch** and **Steer** start at **40%** and **70%**. Adjust them in
+the game's **Input > Movement** settings; VRV remembers subsequent choices.
+
+## Multiplayer variables
+
+VRV-specific settings for map makers and hosts, read from the session's ivars.
+
+| ivar | Meaning |
+|---|---|
+| 105-112 | Hover aces of the enemy computers |
+| 113, 114 | Hover aces of your side: on/off and chance |
+| 124 | AI Commander |
+
+Inherited game and VSR variables, including MPI and ST Capture, are documented
+in [BEHAVIOR_SPEC.md](BEHAVIOR_SPEC.md). Their presence is not a VRV improvement.
+
+## Logs
+
+`Documents\My Games\Battlezone Combat Commander\VRV\VRV.log` records the
+mode, each computer's base and plan, and VRV's orders: `Hunt: ... attacks
+... on its way`, `Go To: ... forced`, `Reactive Go To`, `Defend Pools: ...`,
+`Hover aces (enemy|ally): ...`, `Defend: ...` (intercepts, raids, repair),
+`Scavenger autonomy: ...`, `Auto pods: ...`, `New unit: ...`, `Orders: ...`
+(the VRV Orders settings), and once per unit type the command panel layout
+(`Panel <odf>: 1 ... | 2 ...`). Close the game before you open it.
+## Hunt modes
+
+In a local game, choose Chaos, Group or Adaptive in Esc > VRV Orders, then
+select combat units and use Hunt (6 or the command-panel row). The heading and
+short captions on the Orders page explain which buttons belong to Hunt.
+In the development build after 0.3.0, Chaos continuously circles the field in
+several lanes and both directions, intercepts nearby enemies and resumes
+circling after combat. It does not switch to attacking an enemy base.
+Destinations stay inside the authored playable rectangle (terrain bounds when
+no boundary path exists); a hunter found outside receives an inward order.
+The prepared 0.3.0 package retains the earlier Chaos behavior.
+Group keeps a distinct formation for each order;
+selecting F1 and F2 together creates one group. Adaptive puts fast scouts ahead,
+light flankers to the sides and heavy units in the main force. Separate orders
+remain independent; a later manual command releases only the affected units.
+Modes and active groups survive saves. Local selection commands are not yet
+synchronized in MPI.
+
+## Escape landing
+
+The two lower-right Play-page buttons open VRV Orders and Heal All directly.
+Their Orders / Play / Heal radio controls choose the next Escape landing page
+in local games. Play restores the standard default. The shared radio value
+allows one choice and saves it immediately, without waiting for play to resume.
+

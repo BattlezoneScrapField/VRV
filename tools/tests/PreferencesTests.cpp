@@ -1,0 +1,364 @@
+#include <map>
+#include <string>
+#include <vector>
+#include <cstring>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
+#include <set>
+#define private public
+#include "UnitOrders.h"
+#include "HoverAces.h"
+#undef private
+#include "ControllerFixtureInit.h"
+#include "VrvPreferences.h"
+static std::map<std::string,int> menu;
+static std::wstring output;
+static std::vector<unsigned char> bytes;
+static size_t cursor;
+static bool network;
+static bool server;
+static int players=2;
+static int checks,failures,tacticalPolls,panelKeyCalls;
+static int commandRegistrations;
+static std::set<std::string> activeControls;
+bool IsNetworkOn() { return network; }
+static bool CanUseTacticalInput() { return !network || (server && players==1); }
+static void AddToMessagesBox(const char*) {}
+static void ShowVrvMessage(const char*) {}
+static int GetLocalPlayerTeamNumber() { return 1; }
+bool GetOutputPath(size_t &size,wchar_t *p) { size=output.size()+1; if(p) wcscpy_s(p,size,output.c_str()); return true; }
+int IFace_GetInteger(const char *key) { return menu[key]; }
+void IFace_SetInteger(const char *key,int value) { menu[key]=value; }
+static bool DoesFileExist(const char*) { return true; }
+static void IFace_Exec(const char*) {
+    for(int i=0;i<VrvPreferences::ORDERS;++i) if(!menu.count(VrvPreferences::options[i].name)) menu[VrvPreferences::options[i].name]=VrvPreferences::options[i].initial;
+}
+static void IFace_CreateCommand(const char* name) {
+    const std::string prefix=std::string(name)+".";
+    for(const auto& entry:menu) if(entry.first.compare(0,prefix.size(),prefix)==0) {fprintf(stderr,"Command conflicts with variable scope: %s\n",name);exit(1);}
+    ++commandRegistrations;
+}
+static void IFace_CreateInteger(const char *name,int value) { menu[name]=value; }
+static void IFace_Activate(const char *name) { activeControls.insert(name); }
+static void IFace_Deactivate(const char *name) { activeControls.erase(name); }
+static bool IFace_IsActive(const char *name) {return activeControls.count(name[0]=='|'?name:std::string("|")+name)!=0;}
+static unsigned long CalcCRC(const char *name) { unsigned long hash=2166136261u; while(*name) { hash^=(unsigned char)*name++; hash*=16777619u; } return hash; }
+static void VrvLog(const char*,...) {}
+void ConvertHandles(Handle*,int) {}
+bool Write(const void *p,int n) { const auto *b=(const unsigned char*)p; bytes.insert(bytes.end(),b,b+n); return true; }
+bool Read(void *p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy(p,bytes.data()+cursor,n); cursor+=n; return true; }
+UnitDefense::UnitDefense() { Init(); }
+void UnitDefense::Init() { InitDefenseFixture(*this); }
+bool UnitDefense::SaveTail(bool) { int marker=1234; return Write(&marker,1); }
+bool UnitDefense::LoadTail(bool mission) { int marker; return mission || (Read(&marker,1) && marker==1234); }
+HealAll::HealAll() { Init(); }
+void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings); }
+const char *HealAll::ModeName(int) { return "fixture"; }
+bool HealAll::SaveTail(bool) { return Write(&m_Settings,(int)sizeof(m_Settings)); }
+bool HealAll::LoadTail(bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
+void UnitOrders::ShowBuildNames() {}
+void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
+void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
+void UnitOrders::FollowAimed(int) {}
+static void IFace_ConsoleCmd(const char*) {}
+#include "orders_impl.inc"
+#include "hover_impl.inc"
+struct MenuOperation {const char *kind,*value;};
+#include "escape_events.inc"
+template<size_t N> static void MenuEvent(UnitOrders &u,const MenuOperation (&operations)[N]) {
+    for(const auto &op:operations) {
+        if(!strcmp(op.kind,"Cmd")) u.EscapeCommand(CalcCRC(op.value));
+        else if(!strcmp(op.kind,"FadeIn")||!strcmp(op.kind,"Activate")) IFace_Activate(op.value);
+        else IFace_Deactivate(op.value);
+    }
+    u.RefreshEscape();
+}
+static bool OnlyPage(const char *name) {
+    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
+        if(activeControls.count(page)!=(strcmp(page,name)==0)) return false;
+    return true;
+}
+static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
+static void Prime(UnitOrders &u) { u.m_MenuOptions=true; u.Options(1); }
+static void Poll(UnitOrders &u) {
+    u.m_TurnCounter+=20; u.Options(1);
+    // The production Execute/Save/destructor hook persists these menu changes.
+    u.~UnitOrders(); new(&u) UnitOrders(); u.m_MenuOptions=false;
+}
+static void ClearFile() { wchar_t path[1100]; VrvPreferences::Path(path,_countof(path)); _wremove(path); menu.clear(); }
+int main(int argc,char **argv) {
+    {
+        struct GuardedHover { HoverAces hover; unsigned int after[2]; } guard;
+        guard.after[0]=0x13579bdu; guard.after[1]=0x2468aceu;
+        guard.hover.Init();
+        Check(guard.after[0]==0x13579bdu && guard.after[1]==0x2468aceu,"initializing all 34 Hover preferences cannot overwrite the next object");
+    }
+    if(argc!=2) return 2;
+    {
+        UnitOrders ui; menu["options.entered"]=1; menu["options.page"]=0;
+        menu["vrv.escape.landing"]=0; activeControls.clear();
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.opengame"));
+        MenuEvent(ui,navAdvanced);
+        Check(OnlyPage("|VrvEscapeHover"),"generated Play Advanced button opens full Aces settings exclusively");
+        MenuEvent(ui,navOrders);
+        Check(OnlyPage("|VrvEscapeOrders"),"generated Play Orders button selects Orders exclusively after observer refresh");
+        // Model the second click already queued while the old page was active.
+        MenuEvent(ui,navHeal);
+        Check(OnlyPage("|VrvEscapeHeal"),"queued click on both generated navigation buttons leaves only Heal active");
+        for(int i=0;i<10;++i) {
+            MenuEvent(ui,healOrders);Check(OnlyPage("|VrvEscapeOrders"),"generated Heal to Orders transition stays exclusive");
+            MenuEvent(ui,ordersHeal);Check(OnlyPage("|VrvEscapeHeal"),"generated Orders to Heal transition stays exclusive");
+        }
+        MenuEvent(ui,healOrders);MenuEvent(ui,ordersBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeOrders")&&!activeControls.count("|VrvEscapeHeal"),"generated Back restores only Play and its Aces block");
+        Check(menu["vrv.escape.landing"]==0,"navigation buttons do not change the landing preference");
+        const int polls=tacticalPolls,keys=panelKeyCalls;
+        ui.EscapeCommand(CalcCRC("script.vrv.tactical.key7"));
+        Check(tacticalPolls==polls+1&&panelKeyCalls==keys,"IA Defend button captures input rather than mutating its UI-world controller");
+        activeControls.clear();menu.clear();
+    }
+    const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";
+    ClearFile();
+    {
+        UnitOrders ui; const int registered=commandRegistrations;
+        UnitOrders second;
+        Check(commandRegistrations==registered,"repeated missions do not re-register persistent Escape commands");
+        for(int mode=0;mode<3;++mode) {
+            const char *choice=mode==0?"script.vrv.escape.play":(mode==1?"script.vrv.escape.orders":"script.vrv.escape.heal");
+            ui.EscapeCommand(CalcCRC(choice));
+            Check(menu["vrv.escape.landing"]==mode,"one landing choice replaces the previous radio value immediately while paused");
+            ui.EscapeCommand(CalcCRC("script.vrv.escape.enter"));
+            Check(activeControls.count("|EscapePlay")==size_t(mode==0) && activeControls.count("|VrvEscapeAces")==size_t(mode==0) &&
+                activeControls.count("|VrvEscapeOrders")==size_t(mode==1) && activeControls.count("|VrvEscapeHeal")==size_t(mode==2),"Escape opens exactly the chosen page without Execute polling");
+            int profile[VrvPreferences::COUNT]; VrvPreferences::Load(profile);
+            Check(profile[VrvPreferences::ORDERS-1]==mode,"landing selection persists before simulation resumes");
+        }
+        UnitOrders next;
+        Check(menu["vrv.escape.landing"]==2,"a fresh mission restores the landing preference");
+        menu["vrv.escape.landing"]=999; ui.EscapeCommand(CalcCRC("script.vrv.escape.enter"));
+        Check(menu["vrv.escape.landing"]==0 && activeControls.count("|EscapePlay"),"invalid landing defaults to standard Play");
+        const auto prior=activeControls;
+        Check(!ui.EscapeCommand(CalcCRC("unrelated.command")) && activeControls==prior,"foreign interface commands are left to the mission base");
+        network=true; menu["vrv.escape.landing"]=2; ui.EscapeCommand(CalcCRC("script.vrv.escape.enter"));
+        Check(activeControls.count("|NoPauseGame") && activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|EscapePlay") && !activeControls.count("|VrvEscapeOrders") && !activeControls.count("|VrvEscapeHeal"),"MPI entry keeps Game alone even when the SP landing preference is Heal");
+        server=true; players=1;
+        for(int landing=0;landing<3;++landing) {
+            menu["vrv.escape.landing"]=landing;activeControls.insert("|NoPauseGame");activeControls.insert("|VrvEscapeOrders");
+            ui.EscapeCommand(CalcCRC("script.vrv.escape.enter"));
+            Check(activeControls.count("|NoPauseGame") && activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|EscapePlay") && !activeControls.count("|VrvEscapeOrders") && !activeControls.count("|VrvEscapeHeal") && !activeControls.count("|VrvEscapeHover"),"every MPI reopen removes the previous custom page and retains only native Game");
+        }
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openorders"));
+        Check(activeControls.count("|VrvEscapeOrders") && !activeControls.count("|NoPauseGame"),"sole MPI host can open Orders from Game");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openheal"));
+        Check(activeControls.count("|VrvEscapeHeal") && !activeControls.count("|VrvEscapeOrders"),"sole MPI host opens Heal without overlapping Orders");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openaces"));
+        Check(activeControls.count("|VrvEscapeHover") && !activeControls.count("|VrvEscapeHeal"),"MPI opens full enemy/ally Aces settings");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.opengame"));
+        Check(activeControls.count("|NoPauseGame") && activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|VrvEscapeHover"),"MPI Back returns to Game and its navigation");
+        menu["options.instant.bool27"]=1; menu["vrv.heal.patient"]=99;
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.defaults"));
+        Check(menu["options.instant.bool27"]==0 && menu["vrv.heal.patient"]==90,"MPI restore defaults includes quiet autonomous radio and Heal All");
+        players=2; const auto multi=activeControls;
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openaces"));
+        Check(activeControls==multi,"remote-player sessions do not accept unsynchronized live settings");
+        server=true;players=1;activeControls.insert("|EscapePanel");menu["options.entered"]=1;menu["options.page"]=4;menu["vrv.escape.observedopen"]=0;
+        ui.RefreshEscape();
+        Check(activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|VrvEscapeOrders"),"independent UI observer shows MPI navigation without patched native callbacks");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openorders"));ui.RefreshEscape();
+        Check(activeControls.count("|VrvEscapeOrders") && !activeControls.count("|NoPauseGame"),"UI observer keeps an explicitly opened custom page");
+        menu["options.page"]=0;activeControls.insert("|EscapePlay");ui.RefreshEscape();
+        Check(!activeControls.count("|VrvEscapeOrders") && activeControls.count("|VrvEscapeAces"),"cached native Play handler cannot leave Orders underneath");
+        menu["options.page"]=4;activeControls.erase("|EscapePlay");activeControls.insert("|NoPauseGame");ui.RefreshEscape();
+        Check(!activeControls.count("|VrvEscapeAces") && activeControls.count("|VrvEscapeNetwork"),"native Game transition removes Play overlay and restores navigation");
+        activeControls.erase("|EscapePanel");menu["options.entered"]=0;ui.RefreshEscape();
+        Check(!activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|VrvEscapeOrders"),"closing native Esc also closes every custom root");
+        network=false;
+    }
+    ClearFile();
+    {
+        network=true; server=true; players=1;
+        UnitOrders mpi; Prime(mpi);
+        Check(!mpi.Talkative() && mpi.m_Build.item==3,"new MPI host starts with explicit quiet radio and Factory Tank defaults");
+        menu["options.instant.bool27"]=1; menu["vrv.heal.patient"]=84;
+        mpi.m_TurnCounter+=20; mpi.Options(1);
+        Check(mpi.Talkative() && mpi.m_Heal.GetSettings().PatientPercent==84,"MPI simulation applies menu radio and Heal changes");
+        mpi.EscapeCommand(CalcCRC("script.vrv.escape.defaults"));
+        mpi.m_TurnCounter+=20; mpi.Options(1);
+        Check(!mpi.Talkative() && mpi.m_Heal.GetSettings().PatientPercent==90,"MPI simulation applies restored defaults");
+        network=false;
+    }
+    ClearFile();
+    {
+        UnitOrders u;
+        Check(u.m_Tail.podTeam==-1,"new game enables Auto Pod pending recycler/team creation");
+        Check(u.m_Tail.settings.RepairPercent==25,"new-game repair threshold is25 percent");
+        Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY && u.m_Build.item==3,"fresh AutoBuild default is Factory 3 Tank");
+        Check(u.m_AutoRecyclerItem==1,"fresh Recycler AutoBuild selects slot1 Scavenger");
+        Prime(u); Check(menu["options.instant.bool28"]==13,"Tank 3 is selected in the fresh menu");
+        Check(u.m_AutoBaseNav==1&&menu["vrv.orders.autobasenav"]==1,"AutoBaseNav starts enabled");
+        Check(menu["inputbind.pitch.scale"]==4&&menu["inputbind.steer.scale"]==7,"native Pitch and Steer default to40 and70 percent");
+        Check(menu["vrv.orders.buildrecycleritem"]==1,"fresh Recycler menu selects slot1 Scavenger");
+        menu["vrv.orders.buildfactoryitem"]=7; menu["vrv.orders.buildrecycleritem"]=4; menu["vrv.orders.repairpercent"]=27; menu["vrv.heal.mode"]=2;
+        menu["vrv.orders.autotarget"]=1; menu["vrv.orders.turretsecureshare"]=80;
+        menu["vrv.orders.turretdefendshare"]=30;
+        menu["vrv.orders.autobasenav"]=0;menu["inputbind.pitch.scale"]=3;menu["inputbind.steer.scale"]=6;
+        menu["vrv.orders.securemode"]=2;
+        menu["vrv.orders.huntmode"]=2;
+        menu["vrv.orders.defenddeepness"]=85;
+    } // Quit while paused must persist the current menu, without a simulation tick.
+    menu.clear();
+    {
+        UnitOrders next; Prime(next);
+        Check(next.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY && next.m_Build.item==7,"chosen AutoBuild survives a new game process menu");
+        Check(next.m_AutoRecyclerItem==4&&next.m_AutoFactoryItem==7,"independent producer choices both survive a fresh session");
+        Check(next.m_Tail.settings.RepairPercent==27 && next.m_Heal.GetSettings().Mode==2,"Orders and Heal All survive a fresh session");
+        Check(next.m_AutoTarget==1 && next.m_TurretSecureShare==80,"Auto Target and turret share survive a fresh session");
+        Check(next.m_TurretDefendShare==30&&next.m_Defense.GetTurretDefendShare()==30,"Defend Pools share persists independently of Secure Pools");
+        Check(next.m_AutoBaseNav==0&&menu["inputbind.pitch.scale"]==3&&menu["inputbind.steer.scale"]==6,"Base nav Off and custom native input scales survive a new session");
+        Check(next.m_Defense.GetSecureMode(1)==2,"Secure Pools mode survives a fresh session and affects the controller");
+        Check(next.m_HuntMode==2,"Hunt mode survives a fresh game session");
+        Check(next.m_DefendDeepness==85,"Defend Deepness survives a fresh game session");
+        menu["vrv.orders.buildpriority"]=0; Poll(next);
+    }
+    menu.clear();
+    { UnitOrders off; Prime(off); Check(off.m_Build.producer==UnitOrders::AUTOBUILD_OFF,"explicit Off is remembered rather than forced back to Tank"); }
+    { UnitOrders reused; Prime(reused); menu["vrv.orders.buildpriority"]=2;menu["vrv.orders.buildfactoryitem"]=5; reused.Init(); Prime(reused);
+      Check(reused.m_Build.item==5,"mission object reuse retains paused menu edits"); }
+    ClearFile();
+    {
+        UnitOrders source; Prime(source);
+        source.m_Tail.podTeam=0; // An explicit player Off belongs to the save.
+        menu["vrv.orders.defenddeepness"]=60;
+        menu["vrv.orders.buildfactoryitem"]=8;menu["vrv.orders.buildrecycleritem"]=6; source.m_AutoBuildNext=UnitOrders::AUTOBUILD_RECYCLER;
+        menu["vrv.orders.autotarget"]=1; menu["vrv.orders.turretsecureshare"]=70;
+        menu["vrv.orders.turretdefendshare"]=90;
+        menu["vrv.heal.patient"]=77; menu["vrv.orders.repairpercent"]=24;
+        menu["vrv.orders.securemode"]=1;
+        menu["vrv.orders.huntmode"]=1;
+        menu["vrv.orders.autobasenav"]=0;
+        source.m_BaseNavKnown[1]=true;source.m_BaseNav[1]=123;
+        source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
+        bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
+        const auto save=bytes;
+        int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
+        menu.clear(); UnitOrders restored; cursor=0; Check(restored.LoadTail(false),"versioned settings reload"); Prime(restored);
+        Check(restored.m_Tail.podTeam==0,"loading a save preserves explicit Auto Pod Off despite the new default");
+        Check(restored.m_Build.item==8 && restored.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY,"save owns AutoBuild rather than global preferences");
+        Check(restored.m_AutoRecyclerItem==6&&restored.m_AutoFactoryItem==8&&restored.m_AutoBuildNext==UnitOrders::AUTOBUILD_RECYCLER,
+            "save retains both row choices and the next producer in the Cap cycle");
+        Check(restored.m_AutoTarget==1 && menu["vrv.orders.autotarget"]==1,"save owns Auto Target");
+        Check(restored.m_TurretSecureShare==70 && menu["vrv.orders.turretsecureshare"]==70,"save turret share is not overwritten by the menu");
+        Check(restored.m_TurretDefendShare==90&&menu["vrv.orders.turretdefendshare"]==90,"save owns its separate Defend Pools share");
+        Check(restored.m_AutoBaseNav==0&&restored.m_BaseNav[1]==123&&restored.m_BaseNavKnown[1]&&restored.m_BaseNavPosition[5]==-220,
+            "HNTC save retains explicit Off, original base anchor and the generated nav handle");
+        Check(menu["vrv.orders.securemode"]==1 && restored.m_Defense.GetSecureMode(1)==1,"save owns Secure Pools mode instead of the profile");
+        Check(menu["vrv.orders.huntmode"]==1 && restored.m_HuntMode==1,"save owns Hunt mode instead of new-game profile");
+        Check(menu["vrv.orders.defenddeepness"]==60 && restored.m_DefendDeepness==60,"HNT9 save owns Deepness instead of new-game preferences");
+        Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
+        VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
+        bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
+        auto historical=save;
+        Check(originalTag==0x44544E48 && restored.ApcTailFollows(),"HNTD announces the APC block that follows the mission tail");
+        if(originalTag==0x44544E48) {
+            // The orders bytes of HNTD are HNTC's; the APC block is written after them by CpuDirector.
+            const int tag12=0x43544E48;memcpy(historical.data(),&tag12,4);bytes=historical;cursor=0;
+            UnitOrders old12;Check(old12.LoadTail(false)&&cursor==bytes.size()&&!old12.ApcTailFollows()&&old12.m_BaseNav[1]==123,
+                "HNTC loads its exact layout and reads no APC block");
+            originalTag=tag12;
+        }
+        if(originalTag==0x43544E48) {
+            historical.resize(historical.size()-(sizeof(int)+MAX_TEAMS*(sizeof(Handle)+sizeof(bool)+3*sizeof(float))));
+            const int tag11=0x42544E48;memcpy(historical.data(),&tag11,4);bytes=historical;cursor=0;
+            UnitOrders old11;Check(old11.LoadTail(false)&&cursor==bytes.size()&&old11.m_AutoBaseNav==1,
+                "HNTB loads its exact historical prefix and defaults base navigation on");
+            originalTag=tag11;
+        }
+        if(originalTag==0x42544E48) {
+            historical.resize(historical.size()-4);const int tag10=0x41544E48;
+            memcpy(historical.data(),&tag10,4);bytes=historical;cursor=0;
+            UnitOrders old10;Check(old10.LoadTail(false)&&cursor==bytes.size()&&old10.m_TurretDefendShare==50,
+                "HNTA loads without the new share and defaults Defend Pools to50 percent");
+            originalTag=tag10;
+        }
+        if(originalTag==0x41544E48) {
+            historical.resize(historical.size()-12);const int tag9=0x39544E48;
+            memcpy(historical.data(),&tag9,4);bytes=historical;cursor=0;
+            UnitOrders old9;Check(old9.LoadTail(false)&&cursor==bytes.size()&&old9.m_AutoFactoryItem==8&&old9.m_AutoRecyclerItem==1,
+                "HNT9 migration retains its selected producer and defaults the new independent second row");
+            originalTag=tag9;
+        }
+        if(originalTag==0x39544E48) {
+            historical.resize(historical.size()-4); const int tag8=0x38544E48;
+            memcpy(historical.data(),&tag8,4); bytes=historical; cursor=0;
+            UnitOrders old8; Check(old8.LoadTail(false)&&old8.m_DefendDeepness==40&&cursor==bytes.size(),"HNT8 reads no new field and defaults Deepness to40");
+            originalTag=tag8;
+        }
+        const int tag5=0x35544E48; memcpy(bytes.data(),&tag5,sizeof(tag5));
+        if(originalTag==0x36544E48) bytes.resize(bytes.size()-4);
+        if(originalTag==0x37544E48) bytes.resize(bytes.size()-8);
+        if(originalTag==0x38544E48) bytes.resize(bytes.size()-32); // two old settings, mode, empty dynamic header.
+        cursor=0;
+        UnitOrders old; Check(old.LoadTail(false),"HNT5 save without appended Auto Target still loads");
+        Check(cursor==bytes.size(),"HNT5 consumes exactly its historical byte layout");
+        if(originalTag==0x37544E48 || originalTag==0x38544E48) {
+            bytes=historical; const int tag6=0x36544E48; memcpy(bytes.data(),&tag6,sizeof(tag6)); bytes.resize(bytes.size()-(originalTag==0x38544E48?28:4)); cursor=0;
+            UnitOrders old6; Check(old6.LoadTail(false) && old6.m_AutoTarget==1,"HNT6 retains Auto Target without requiring a Secure mode record");
+            Check(cursor==bytes.size(),"HNT6 consumes exactly its historical byte layout");
+        } else { Check(true,"HNT6 legacy source"); Check(true,"HNT6 legacy source layout"); }
+        if(originalTag==0x38544E48) {
+            bytes=historical; const int tag7=0x37544E48; memcpy(bytes.data(),&tag7,sizeof(tag7)); bytes.resize(bytes.size()-24); cursor=0;
+            UnitOrders old7; Check(old7.LoadTail(false) && old7.m_SecureMode==1 && old7.m_Hunt.Size()==0,"HNT7 keeps Secure Pools and starts with no Hunt cohorts");
+            Check(cursor==bytes.size(),"HNT7 consumes exactly its historical byte layout");
+        }
+        bytes=save; bytes.pop_back(); cursor=0; UnitOrders bad;
+        Check(!bad.LoadTail(false),"truncated new settings block is rejected");
+    }
+    ClearFile();
+    {
+        HoverAces h; h.PrimeInstantOptions(); menu["options.instant.bool5"]=83; menu["options.instant.bool12"]=0;
+        Check(h.m_Settings[0].Bob==2&&h.m_Settings[0].Lift==6&&h.m_Settings[0].Height==12,"fresh Aces defaults use moderate bob, lift and height");
+    }
+    menu.clear();
+    {
+        HoverAces next; next.PrimeInstantOptions();
+        Check(next.m_Settings[0].Chance==83 && next.m_Settings[1].On==0,"enemy and ally Hover Aces survive a fresh session");
+        menu["options.instant.bool5"]=42; menu["options.instant.bool14"]=21;
+        next.m_NumCraft=1;next.m_Handle[0]=42;next.m_Roll[0]=0.1f;next.m_Engaged[0]=true;next.m_Landed[0]=true;
+        bytes.clear(); Check(next.Save(false),"hover save captures paused menu edits"); const auto save=bytes;
+        int global[VrvPreferences::COUNT]; VrvPreferences::Load(global); global[VrvPreferences::ORDERS+1]=10; VrvPreferences::Store(global);
+        menu.clear(); HoverAces loaded; bytes=save; cursor=0; Check(loaded.Load(false),"hover settings reload"); loaded.PrimeInstantOptions();
+        Check(loaded.m_Settings[0].Chance==42 && loaded.m_Settings[1].Height==21,"saved Hover Aces override profile defaults");
+        Check(loaded.m_Landed[0],"HVA4 keeps native landing ownership across save/join");
+        bytes=save;const int oldBob=20,oldLift=30;
+        memcpy(bytes.data()+(2+3)*sizeof(int),&oldBob,sizeof(int));
+        memcpy(bytes.data()+(2+7)*sizeof(int),&oldLift,sizeof(int));cursor=0;
+        HoverAces oldMotion;Check(oldMotion.Load(false)&&oldMotion.m_Settings[0].Bob==6&&oldMotion.m_Settings[0].Lift==12,
+            "old maximum-motion saves load and clamp to the new moderate limits");
+        bytes=save;const int hva3=0x33415648;memcpy(bytes.data(),&hva3,4);bytes.resize(bytes.size()-1);cursor=0;
+        HoverAces legacy;Check(legacy.Load(false) && !legacy.m_Landed[0] && cursor==bytes.size(),"HVA3 remains readable without reading a nonexistent landing block");
+        VrvPreferences::Load(global); Check(global[VrvPreferences::ORDERS+1]==10,"hover save loading does not overwrite session defaults");
+    }
+    ClearFile();
+    {
+        int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=17; VrvPreferences::Store(global);
+        network=true; UnitOrders u; u.m_MenuOptions=true; u.m_OptionsPrimed=true;
+        HoverAces h; h.m_PollPrimed=true; menu["vrv.orders.buildfactoryitem"]=9; menu["options.instant.bool5"]=99;
+    }
+    network=false; int global[VrvPreferences::COUNT]; VrvPreferences::Load(global);
+    Check(global[6]==17 && global[VrvPreferences::ORDERS+1]==30,"network sessions never write local simulation preferences");
+    wchar_t path[1100]; VrvPreferences::Path(path,_countof(path)); FILE *f=NULL; _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\noptions.instant.bool28 18\nvrv.orders.repairpercent 10\n",f);fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::BUILD_FACTORY]==8&&global[VrvPreferences::BUILD_RECYCLER]==1&&global[VrvPreferences::BUILD_PRIORITY]==2,
+        "old single-selector preferences migrate to two independent rows and the same first producer");
+    Check(global[1]==25,"old profile's10-percent default migrates to the requested25-percent default");
+    global[1]=10;VrvPreferences::Store(global);VrvPreferences::Load(global);
+    Check(global[1]==10,"a new profile can still explicitly select10 percent without later migration overriding it");
+    _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\noptions.instant.bool28 10\nvrv.orders.repairpercent 999\nvrv.heal.mode 1\nunknown.setting 5\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[6]==13 && global[1]==25 && global[9]==1,"malformed preferences keep valid fields and default invalid ones");
+    printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
+    return failures?1:0;
+}

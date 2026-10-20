@@ -28,6 +28,16 @@ function Get-Digest([string]$Path) {
 # Race variables of computers #11..#14 (integer slots; radio buttons need them).
 $extraRaceInts = @(4, 6, 27, 31)
 
+# Hover aces: options.instant.bool<4 + n> (hostile computers) and
+# bool<12 + n> (allies) with the ranges and defaults of kOPTION in
+# HoverAces.cpp; the pages and the map .inf must agree with it.
+$aces = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\HoverAces.cpp'))
+$table = [regex]::Match($aces, '(?s)kOPTION\[NUM_OPTIONS\] = \{(.*?)\};')
+$hoverOptions = @([regex]::Matches($table.Groups[1].Value, '\{\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\s*\}') | ForEach-Object {
+	@{ Min = [int]$_.Groups[1].Value; Max = [int]$_.Groups[2].Value; Default = [int]$_.Groups[3].Value } })
+$firstHoverBool = [int][regex]::Match($aces, 'kFIRST_INSTANT_BOOL = (\d+);').Groups[1].Value
+$hoverVars = @(0..(2 * $hoverOptions.Count - 1) | ForEach-Object { "options.instant.bool$($firstHoverBool + $_)" })
+
 function Write-Fixture([string]$Name, [string[]]$Paths, [bool]$Ffa, [bool]$Binary = $false) {
 	$teamplay = if ($Ffa) { 0 } else { 1 }
 	[IO.File]::WriteAllText((Join-Path $source "$Name.inf"), @"
@@ -80,6 +90,10 @@ foreach ($case in $cases) {
 	}
 	Assert ($settings.options_instant_float0 -eq $case.Count) "$($case.Name): wrong capacity."
 	Assert ($settings.options_instant_bool2 -eq [int]$case.Ffa) "$($case.Name): wrong base-layout flag."
+	for ($i = 0; $i -lt $hoverVars.Count; $i++) {
+		$key = $hoverVars[$i].Replace('.', '_')
+		Assert ($settings[$key] -eq $hoverOptions[$i % 8].Default) "$($case.Name): $key is not the HoverAces.cpp default."
+	}
 	$page = if ($case.Count -eq 1) { 'VRV' } else { "VRVffa$($case.Count)" }
 	Assert ($inf.Contains("ExtraOptions = `"$page`"")) "$($case.Name): wrong teams page."
 	foreach ($cpu in 2..14) {
@@ -96,6 +110,17 @@ foreach ($case in $cases) {
 	Assert ($bzn -match 'Instant\.dll' -and $bzn -notmatch 'strategy02\.dll') "$($case.Name): mission DLL was not patched."
 }
 
+$catalogue = Join-Path $work 'catalogue'
+$catalogueCount = & (Join-Path $PSScriptRoot 'New-SkirmishMaps.ps1') -Source $source -OutDir $catalogue -ReuseSourceMap
+Assert ($catalogueCount -eq $cases.Count) 'Direct-source catalogue must retain every supported map.'
+Assert (@(Get-ChildItem -LiteralPath $catalogue -Recurse -Filter '*.bzn' -File).Count -eq 0) 'Direct-source catalogue must not contain copied map geometry.'
+foreach ($case in $cases) {
+	$directInf = Join-Path (Join-Path $catalogue $case.Name) "$($case.Name).inf"
+	$legacyInf = Join-Path (Join-Path $maps $case.Name) "$($case.Name)_vrv.inf"
+	Assert (Test-Path -LiteralPath $directInf -PathType Leaf) "$($case.Name): catalogue must retain the subscribed BZN basename."
+	Assert ([IO.File]::ReadAllText($directInf) -eq [IO.File]::ReadAllText($legacyInf)) "$($case.Name): catalogue must retain the same IA options and capacity."
+}
+
 & (Join-Path $PSScriptRoot 'New-InstantPages.ps1') -OutDir $pages
 $allPages = @(Get-ChildItem -LiteralPath $pages -Filter '*.cfg')
 Assert ($allPages.Count -eq 15) 'Expected the main screen, one-base and 2..14-base pages.'
@@ -104,6 +129,47 @@ foreach ($file in $allPages) {
 	# The shell aborts on Value(0.0): "'integer' argument expected (pos 1) but found type 'floating point'".
 	Assert (-not [regex]::IsMatch($cfg, 'Value\(\s*-?\d*\.\d*\s*\)')) "$($file.Name): button Value() must be an integer."
 	Assert (-not $cfg.Contains('UseVar("options.instant.float')) "$($file.Name): controls must not bind float variables."
+}
+Assert ($hoverOptions.Count -eq 8 -and $firstHoverBool -eq 4) 'HoverAces.cpp: option table not found.'
+$hoverTop = 0
+foreach ($count in 1..14) {
+	$name = if ($count -eq 1) { 'bzshell_instant_xo_VRV.cfg' } else { "bzshell_instant_xo_VRVffa$count.cfg" }
+	$cfg = [IO.File]::ReadAllText((Join-Path $pages $name))
+	for ($i = 0; $i -lt $hoverVars.Count; $i++) {
+		$o = $hoverOptions[$i % 8]
+		Assert ($cfg.Contains("SetIntegerRange(`"$($hoverVars[$i])`", $($o.Min), $($o.Max));")) "${name}: wrong range for $($hoverVars[$i])."
+	}
+	foreach ($b in @(@{ Name = 'HoverOff'; Var = 0; Value = 0 }, @{ Name = 'HoverOn'; Var = 0; Value = 1 },
+			@{ Name = 'AllyOff'; Var = 8; Value = 0 }, @{ Name = 'AllyOn'; Var = 8; Value = 1 })) {
+		$m = [regex]::Match($cfg, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"([^`"]+)`"\);\s*Value\((\d+)\);")
+		Assert ($m.Success -and $m.Groups[1].Value -eq $hoverVars[$b.Var] -and [int]$m.Groups[2].Value -eq $b.Value) "${name}: $($b.Name) must set $($hoverVars[$b.Var]) to $($b.Value)."
+	}
+	$sliders = @([regex]::Matches($cfg, '(?s)CreateControl\("(?:Hover|Ally)\w+Slider", "SLIDER"\).*?UseVar\("([^"]+)"\)') | ForEach-Object { $_.Groups[1].Value })
+	Assert (($sliders -join ',') -eq ((@($hoverVars[1..7]) + @($hoverVars[9..15])) -join ',')) "${name}: hover sliders must bind the enemy then the ally settings in order."
+	$rows = @([regex]::Matches($cfg, '(?s)CreateControl\("(?:Hover|Ally)\w+", "(?:STATIC|BUTTON|SLIDER)"\)\s*\{\s*(?:ColorGroup\("\w+"\);\s*)?Geometry\("LEFT", "TOP"\);\s*Position\(\d+, (\d+)\)') |
+		ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique)
+	Assert ($rows.Count -eq 4 -and ($rows[3] + 18 -lt 360)) "${name}: hover rows overlap the back button."
+	for ($r = 1; $r -lt $rows.Count; $r++) { Assert ($rows[$r] - $rows[$r - 1] -ge 18) "${name}: hover rows overlap each other." }
+	$presetChances = @()
+	foreach ($preset in @('Light', 'Medium', 'Flying', 'Vets')) {
+		$button = [regex]::Match($cfg, "(?s)CreateControl\(`"Preset$preset`", `"BUTTON`"\).*?Position\((\d+), 0\);\s*Size\((\d+),")
+		Assert ($button.Success -and ([int]$button.Groups[1].Value + [int]$button.Groups[2].Value -le 770) -and ([int]$button.Groups[1].Value -gt 210)) "${name}: preset $preset is not in the bottom row beside the back button."
+		$block = [regex]::Match($cfg, "(?s)OnEvent\(`"SetPreset$preset`"\)\s*\{(.*?)\}")
+		Assert $block.Success "${name}: preset $preset has no event."
+		$set = @{}
+		foreach ($c in [regex]::Matches($block.Groups[1].Value, 'Cmd\("(options\.instant\.bool\d+) (\d+)"\);')) { $set[$c.Groups[1].Value] = [int]$c.Groups[2].Value }
+		Assert ($set.Count -eq $hoverVars.Count) "${name}: preset $preset must set every hover variable."
+		for ($i = 0; $i -lt $hoverVars.Count; $i++) {
+			$o = $hoverOptions[$i % 8]
+			$v = $set[$hoverVars[$i]]
+			Assert ($null -ne $v -and $v -ge $o.Min -and $v -le $o.Max) "${name}: preset $preset puts $($hoverVars[$i]) out of range."
+			if ($preset -eq 'Flying') { Assert ($v -eq $o.Default) "${name}: Flying must equal the HoverAces.cpp defaults ($($hoverVars[$i]))." }
+		}
+		Assert ($set[$hoverVars[1]] -eq $set[$hoverVars[9]]) "${name}: preset $preset must set both sides alike."
+		$presetChances += $set[$hoverVars[1]]
+	}
+	Assert (($presetChances -join ',') -eq '5,12,30,60') "${name}: preset chances must be 5, 12, 30, 60 %."
+	$hoverTop = $rows[0]
 }
 foreach ($count in 2..14) {
 	$cfg = [IO.File]::ReadAllText((Join-Path $pages "bzshell_instant_xo_VRVffa$count.cfg"))
@@ -120,7 +186,7 @@ foreach ($count in 2..14) {
 		}
 	}
 	$last = [regex]::Match($cfg, "(?s)CreateControl\(`"Row${count}Label`".*?Position\(0, (\d+)\)")
-	Assert ($last.Success -and ([int]$last.Groups[1].Value + 18 -lt 350)) "Page ${count}: last row overlaps the back button."
+	Assert ($last.Success -and ([int]$last.Groups[1].Value + 18 -lt $hoverTop)) "Page ${count}: last row overlaps the hover aces."
 	Assert (-not [regex]::IsMatch($cfg, 'options\.instant\.(?:int|float)(?:3[2-9]|[4-9]\d)\b')) "Page ${count}: out-of-range option binding."
 }
 # Main screen: AI Commander Off/On on options.instant.bool3, and the last row
@@ -140,6 +206,9 @@ $sideVars = @(2..14 | ForEach-Object { if ($_ -ge 11) { "options.instant.int$($e
 	@(0..14 | ForEach-Object { if ($_ -ge 11) { "options.instant.int$($_ - 11)" } else { "options.instant.int$(16 + $_)" } })
 Assert (@($sideVars | Sort-Object -Unique).Count -eq $sideVars.Count) 'Two side settings share a variable.'
 foreach ($v in $sideVars) { Assert ($mainVars -notcontains $v) "$v is also a main-screen setting." }
+foreach ($v in $hoverVars) {
+	Assert ($sideVars -notcontains $v -and $mainVars -notcontains $v) "$v is also used by another setting."
+}
 
 foreach ($hash in $before) {
 	Assert ((Get-Digest $hash.Path) -eq $hash.Hash) 'Source map files must remain unchanged.'

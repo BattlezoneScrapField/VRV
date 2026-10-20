@@ -3,10 +3,17 @@
 #include <math.h>
 
 #include "../shared/Taunts.h"
+#include "../shared/WorkshopBootstrap.h"
 #include "InstantMission.h"
+
+void instantMission::ProcessCommand(unsigned long CRC)
+{
+	if(!m_Cpu.EscapeCommand(CRC)) DLLBase::ProcessCommand(CRC);
+}
 #include "../shared/MapUtils.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/VrvLog.h"
+#include "../shared/VrvTestHooks.h"
 
 /*
 InstantMission
@@ -43,6 +50,8 @@ instantMission::instantMission(void)
 
 	m_CustomAIPStr = (char*)(&m_CustomAIPInts[0]);
 	m_CustomAIPStrLen = sizeof(m_CustomAIPInts);
+	// A loaded game skips Setup(): its Esc menu has VRV Orders as well.
+	m_Cpu.SetMenuOrders(true);
 	TRNAllies::SetupTRNAllies(GetMapTRNFilename());
 	m_Cpu.SetTauntHandler(CommanderTaunt);
 }
@@ -87,7 +96,7 @@ Handle instantMission::BuildStartingVehicleNear(int aTeam, int aRace, const char
 	char TempODF[64];
 	StartingODF(TempODF, sizeof(TempODF), aTeam, aRace, ODF1, ODF2);
 
-	Handle h = BuildObject(TempODF, aTeam, GroundNear(Near, MinRadius, MaxRadius));
+	Handle h = BuildObject(TempODF, aTeam, GroundNearForODF(TempODF, Near, MinRadius, MaxRadius));
 	if((h != 0) && (aGrp >= 0))
 		SetGroup(h, aGrp);
 	return h;
@@ -242,8 +251,9 @@ void instantMission::Setup(void)
 	m_Skirmish=0;
 	m_MpiRules=false;
 	m_Cpu.Init();
-	// Instant Action is always a local game.
+	// Instant Action is always a local game; its Esc menu has VRV Orders.
 	m_Cpu.SetReactiveGoto(true);
+	m_Cpu.SetMenuOrders(true);
 
 	m_Powerup1=NULL;
 	m_Powerup2=NULL;
@@ -346,7 +356,7 @@ void instantMission::CreateObjectives()
 			SetObjectiveOn(m_Obj1);
 			SetObjectiveName(m_Obj1, "Capture Target");
 			ClearObjectives();
-			AddObjective("inst0101.otf", WHITE, 8.0f);
+			AddObjective("inst0101.otf", WHITE, 7.0f);
 		}
 		break;
 	case 1: // attack
@@ -356,7 +366,7 @@ void instantMission::CreateObjectives()
 			SetObjectiveOn(m_Obj1);
 			SetObjectiveName(m_Obj1, "Destroy Target");  // later this could be health/ ammo
 			ClearObjectives();
-			AddObjective("inst0102.otf", WHITE, 8.0f);
+			AddObjective("inst0102.otf", WHITE, 7.0f);
 			// we need to know if the goal is
 			// protect-destory
 		}
@@ -370,7 +380,7 @@ void instantMission::CreateObjectives()
 			SetObjectiveOn(m_Obj1);
 			SetObjectiveName(m_Obj1, "Protect Target");
 			ClearObjectives();
-			AddObjective("inst0103.otf", WHITE, 8.0f);
+			AddObjective("inst0103.otf", WHITE, 7.0f);
 		}
 		break;
 	}
@@ -414,12 +424,19 @@ void instantMission::TestObjectives()
 }
 
 
+void instantMission::PostRun(void)
+{
+	ReleaseWorkshopRuntimeData();
+}
+
 void instantMission::Execute(void)
 {
+	EnsureWorkshopRuntimeUi();
 	m_ElapsedGameTime++;
 	m_Player=GetPlayerHandle();
 	m_TurnCounter++;
 	DoGenericStrategy();
+	VrvTestScenario(m_TurnCounter, m_GameTPS);
 }
 
 
@@ -476,6 +493,7 @@ bool instantMission::Load(bool missionSave)
 		ret=ret && Read(i_array, i_count);
 
 	ret=ret && m_Cpu.Load(missionSave);
+	ret=ret && m_Cpu.LoadTail(missionSave);
 	return ret;
 }
 
@@ -506,6 +524,7 @@ bool instantMission::Save(bool missionSave)
 		ret=ret && Write(i_array, i_count);
 
 	ret=ret && m_Cpu.Save(missionSave);
+	ret=ret && m_Cpu.SaveTail(missionSave);
 	return ret;
 }
 
@@ -517,7 +536,13 @@ bool instantMission::PostLoad(bool missionSave)
 	if(h_array != NULL)
 		ConvertHandles(h_array, h_count);
 
-	return m_Cpu.PostLoad(missionSave);
+	const bool ret = m_Cpu.PostLoad(missionSave);
+	// The Esc menu shows this game's hover aces; later changes apply.
+	if(m_Skirmish && !IsNetworkOn())
+		m_Cpu.PrimeHoverOptions();
+	const bool loaded = m_Cpu.PostLoadTail(missionSave) && ret;
+	if(loaded) m_Cpu.ApplyInstantTeamColors();
+	return loaded;
 }
 
 
@@ -615,6 +640,18 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	if(s.HumanGroup <= 0)
 		s.HumanGroup = 1;
 	s.AiCommander = (IFace_GetInteger("options.instant.bool3") != 0);
+	// Hover aces: VRV's page 2 (its maps set options.instant.bool1), else
+	// the defaults.
+	if(m_Skirmish && (IFace_GetInteger("options.instant.bool1") != 0))
+	{
+		HoverAces::FromInstantOptions(HoverAces::ENEMY, s.Hover);
+		HoverAces::FromInstantOptions(HoverAces::ALLY, s.HoverAlly);
+	}
+	else
+	{
+		HoverAces::Defaults(s.Hover);
+		HoverAces::Defaults(s.HoverAlly);
+	}
 	s.SetAlliances = true;
 
 	// The human side: the strat team (commander), plus team 1 when the
@@ -730,6 +767,7 @@ bool instantMission::BuildStartingList(const Vector &HumanBase)
 	static const int kForceMasks[3] = { 3, 51, -1 };
 	const int mask = kForceMasks[(m_MyForce < 0) ? 0 : ((m_MyForce > 2) ? 2 : m_MyForce)];
 	int built = 0;
+	std::vector<Handle> startingUnits;
 	for(int n = 1; n <= 32; ++n)
 	{
 		char key[16];
@@ -744,12 +782,14 @@ bool instantMission::BuildStartingList(const Vector &HumanBase)
 		char odf[80];
 		if(!RaceVariantODF(odf, sizeof(odf), m_HumanTeamRace, cfg, m_Variant))
 			continue;
-		Handle h = BuildObject(odf, m_StratTeam, GroundNear(HumanBase, 30.0f, 120.0f));
+		Handle h = BuildObject(odf, m_StratTeam, GroundNearForODF(odf, HumanBase, 30.0f, 120.0f));
 		SetRandomHeadingAngle(h);
 		SetBestGroup(h);
 		++built;
+		startingUnits.push_back(h);
 	}
 	CloseODF(list);
+	SetStartingSquadGroups(startingUnits);
 	VrvLog("Human starting force: %d unit(s) from %s (mask %d)", built, list, mask);
 	return true;
 }
@@ -966,10 +1006,14 @@ if(m_HumanScrapCheat < 0)
 		}
 		else
 			SetupStockCPU(cpuSettings);
+		// The Esc menu shows this game's hover aces; later changes apply.
+		if(m_Skirmish && !IsNetworkOn())
+			m_Cpu.PrimeHoverOptions();
 
 		SetupExtraVehicles();
 
 		SetupHumanForce(HumanBase);
+		m_Cpu.ApplyInstantTeamColors();
 
 		// Only old-style maps w/ opposite races can do thug mode
 		if(!m_AwareV13)
@@ -998,6 +1042,11 @@ if(m_HumanScrapCheat < 0)
 		//		CreateObjectives();
 		SetScrap(1, 40);
 	}
+
+	// Hover aces settings changed in the Esc menu (skirmish maps; the menu
+	// is local, so never in a network game).
+	if(m_Skirmish && !IsNetworkOn())
+		m_Cpu.PollHoverOptions(m_GameTPS);
 
 	// Computer scrap and plan switches (siege, anti-assault, first stage).
 	int HumanScrapPeriod = 0;

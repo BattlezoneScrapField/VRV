@@ -23,3 +23,14 @@ decompiled/
 # Local reference notes and Windows game launcher shortcuts.
 /BATTLEZONE/
 *.lnk
+
+# Locally imported maps and upstream shell pages are reference inputs only.
+/mod/Data/Maps/
+/mod/Data/Config/Shell/bzshell_multi*.cfg
+
+# Workshop art stays local; only its spec is tracked (workshop/media/README.md).
+/workshop/media/*
+!/workshop/media/README.md
+
+# Windows folder settings written by Explorer and cloud sync tools.
+desktop.ini

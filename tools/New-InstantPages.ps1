@@ -12,23 +12,51 @@ Aware13Items by the map's Aware_v13 flag, and opens the page the map's .inf
 names (ExtraOptions = "<name>" runs bzshell_instant_xo_<name>.cfg) from the
 ExtraOptions button, here "Computers & Alliances":
 
-  VRV         maps with one computer base: a note, nothing to set
+  VRV         maps with one computer base: a note and the hover aces
   VRVffa<N>   FFA maps with N = 2..14 computer bases: races of computers
-              #2..#N and the alliance groups of every side
+              #2..#N, the alliance groups of every side and the hover aces
+
+Hover aces (four rows at the bottom of every page 2), for the hostile
+computers and, separately, for your side and its allied computers: on/off,
+the share of hover craft that are aces, their height, bob, air time, rest,
+the enemy range that starts a hover and their lift. Four presets next to
+"<< Main Settings" (Light, Medium, Flying, Vets Around) set both at once.
+The in-game Esc menu gets the presets and each side's on/off and chance too
+(vrv_escape_aces.cfg, shown on the Play page by the escape screen that
+New-EscapeMenu.ps1 writes at install), with a button to VRV's own Esc page,
+VRV Orders (vrv_escape_orders.cfg): scavenger autonomy, the repair health,
+the auto Service Pod interval, the job of new units, stacked groups and
+whether units on these jobs talk on the radio, and AutoBuild at Cap (the
+producer and which of its build items, with the names of the player's race).
 
 Variables are the ones Instant.dll reads (see src/instant/InstantMission.cpp):
 Difficulty, Computer Force and Player Force keep the game's own variables and
 mean, in a skirmish, the computers' AI skill, their force and scrap cheat, and
-the human starting force. Output: mod\Data\Config\Shell.
+the human starting force. Output: mod\Data\Config\Shell and, for the Esc
+menu, mod\Data\Config\Escape.
 #>
 [CmdletBinding()]
 Param(
-	[string]$OutDir
+	[string]$OutDir,
+	[string]$EscapeOutDir
 )
 
 $ErrorActionPreference = "Stop"
+# Read literal data without module auto-loading: a Windows PowerShell child
+# of pwsh can inherit module paths that hide Import-PowerShellDataFile.
+# The version is shown in the in-game Esc pages so a player can confirm
+# which build the running mod loaded.
+$vrvVersion = 'dev'
+$versionFile = Join-Path (Split-Path $PSScriptRoot -Parent) 'VERSION'
+if (Test-Path -LiteralPath $versionFile) { $vrvVersion = (Get-Content -LiteralPath $versionFile -TotalCount 1).Trim() }
+$presetAst = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VrvDefaults.psd1'))).Ast
+if ($presetAst.EndBlock.Statements.Count -ne 1) { throw 'VrvDefaults.psd1 must contain one literal hashtable.' }
+$preset = $presetAst.EndBlock.Statements[0].PipelineElements[0].Expression.SafeGetValue()
 if (-not $OutDir) {
 	$OutDir = Join-Path (Split-Path $PSScriptRoot -Parent) "mod\Data\Config\Shell"
+}
+if (-not $EscapeOutDir) {
+	$EscapeOutDir = Join-Path (Split-Path $OutDir -Parent) "Escape"
 }
 
 # Both screens: the same large window (virtual units; the screen is about
@@ -331,7 +359,7 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t`t`tBevelSize(3);"
 	W "`t`t`t`tStyle(`"ROLLOVER`", `"OUTLINE`");"
 	W "`t`t`t`tFont(`"TINY`");"
-	W "`t`t`t`tText(`"Computers & Alliances  (more computers on FFA maps) >>`");"
+	W "`t`t`t`tText(`"Computers, Alliances & Hover Aces  (more computers on FFA maps) >>`");"
 	W "`t`t`t`tCursor(`"Highlight`");"
 	W "`t`t`t`tNotifyParent(`"Button::Press`", `"OpenExtras`");"
 	W "`t`t`t}"
@@ -354,7 +382,7 @@ function Write-MainPage([string]$FileName) {
 		@{ Name = "CPUSmall"; Text = "Small"; Value = 0 }, @{ Name = "CPUMedium"; Text = "Medium"; Value = 1 }, @{ Name = "CPULarge"; Text = "Large"; Value = 2 }) $three
 	$y += $step
 	Write-RadioRow "Player" $x0 $y $label "Player Force:" "shell.instant.playerforce" @(
-		@{ Name = "PlayerSmall"; Text = "Small"; Value = 0 }, @{ Name = "PlayerMedium"; Text = "Medium"; Value = 1 }, @{ Name = "PlayerLarge"; Text = "Large"; Value = 2 }) $three
+		@{ Name = "PlayerSmall"; Text = "Small"; Value = 0 }, @{ Name = "PlayerMedium"; Text = "Large"; Value = 1 }, @{ Name = "PlayerLarge"; Text = "Huge"; Value = 2 }) $three
 	$y += $step + 6
 
 	$modeButtons = @($Modes | ForEach-Object {
@@ -408,6 +436,9 @@ function Write-MainPage([string]$FileName) {
 	W "`t{"
 	W "`t`tCmd(`"shell.instant.load`");"
 	W "`t`tcmd(`"shell.instant.loadData`");"
+	foreach ($setting in @($preset.InstantShell.Keys | Sort-Object)) {
+		W "`t`tCmd(`"shell.instant.$setting $($preset.InstantShell[$setting])`");"
+	}
 	W "`t}"
 	W "`tOnEvent(`"Control::ActivateSelf`")"
 	W "`t{"
@@ -436,19 +467,124 @@ function Get-AllianceGroupVar([int]$Computer) {
 	return "options.instant.int$(16 + $Computer)"
 }
 
+# Hover aces (src/shared/HoverAces.cpp): some hover craft fly like veteran
+# pilots. Two groups with their own settings: the hostile computers
+# (options.instant.bool4..bool11) and the human side with its allied
+# computers (bool12..bool19). The shell's bool slots are integer variables,
+# and every integer slot is taken. Keep the order, the ranges and the
+# defaults equal to kOPTION in HoverAces.cpp and the .inf defaults in
+# New-SkirmishMaps.ps1. On is a pair of radio buttons, the others are
+# sliders whose label shows the value.
+$HoverGroups = @(
+	@{ Prefix = "Hover"; Label = "Enemy Aces:"; FirstBool = 4 },
+	@{ Prefix = "Ally";  Label = "Ally Aces:";  FirstBool = 12 }
+)
+$HoverOptions = @(
+	@{ Name = "On";     Min = 0;  Max = 1;   Default = 1;   Label = "" },
+	@{ Name = "Chance"; Min = 0;  Max = 100; Default = 30;  Label = "Chance %d%%" },
+	@{ Name = "Height"; Min = 4;  Max = 30;  Default = 12;  Label = "Height %d m" },
+	@{ Name = "Bob";    Min = 0;  Max = 6;   Default = 2;   Label = "Bob +-%d m" },
+	@{ Name = "Air";    Min = 2;  Max = 60;  Default = 11;  Label = "Air time %d s" },
+	@{ Name = "Rest";   Min = 0;  Max = 30;  Default = 4;   Label = "Rest %d s" },
+	@{ Name = "Range";  Min = 50; Max = 500; Default = 220; Label = "Range %d m" },
+	@{ Name = "Lift";   Min = 2;  Max = 12;  Default = 6;   Label = "Lift %d m/s" }
+)
+# Presets, in the bottom row next to "<< Main Settings": one press switches
+# both groups on and sets all their values, from rare and low to veterans
+# everywhere. Values in $HoverOptions order (On, Chance, Height, Bob, Air,
+# Rest, Range, Lift); Flying is the default (kOPTION in HoverAces.cpp).
+$HoverPresets = @(
+	@{ Name = "Light";  Text = "Light 5%";        Values = @(1, 5, 8, 1, 7, 7, 180, 4) },
+	@{ Name = "Medium"; Text = "Medium 12%";      Values = @(1, 12, 10, 2, 9, 5, 200, 5) },
+	@{ Name = "Flying"; Text = "Flying 30%";      Values = @(1, 30, 12, 2, 11, 4, 220, 6) },
+	@{ Name = "Vets";   Text = "Vets Around 60%"; Values = @(1, 60, 16, 3, 14, 3, 260, 8) }
+)
+$PresetX = 296
+$PresetStep = 118
+
+# Two rows of four per group at the bottom of page 2, above "<< Main
+# Settings": the hostile computers, then the allies.
+$HoverRowY = @(286, 304, 322, 340)
+$HoverCellWidth = 192
+
+function Get-HoverVar([int]$Group, [int]$Option) { return "options.instant.bool$($HoverGroups[$Group].FirstBool + $Option)" }
+
+function Write-HoverSection {
+	for ($g = 0; $g -lt $HoverGroups.Count; $g++) {
+		$p = $HoverGroups[$g].Prefix
+		for ($i = 0; $i -lt $HoverOptions.Count; $i++) {
+			$o = $HoverOptions[$i]
+			$x = $HoverCellWidth * ($i % 4)
+			$y = $HoverRowY[2 * $g + [Math]::Floor($i / 4)]
+			$var = Get-HoverVar $g $i
+			if ($o.Name -eq "On") {
+				Write-Title "${p}OnTitle" $x $y 86 $HoverGroups[$g].Label
+				Write-Radio "${p}Off" ($x + 88) $y (52 - $ButtonGap) "Off" $var 0
+				Write-Radio "${p}On" ($x + 140) $y (52 - $ButtonGap) "On" $var 1
+			} else {
+				Write-Title "$p$($o.Name)Value" $x $y 86 $o.Label "TINY" $var
+				Write-Slider "$p$($o.Name)Slider" ($x + 88) $y 96 $var
+			}
+		}
+	}
+}
+
+function Write-HoverPresets {
+	W "`t`tCreateControl(`"PresetTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tGeometry(`"LEFT`", `"BOTTOM`");"
+	W "`t`t`tPosition($($PresetX - 82), 0);"
+	W "`t`t`tSize(80, $RowHeight);"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t`tFont(`"SMALL`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"Ace presets:`");"
+	W "`t`t}"
+	for ($p = 0; $p -lt $HoverPresets.Count; $p++) {
+		$preset = $HoverPresets[$p]
+		W "`t`tCreateControl(`"Preset$($preset.Name)`", `"BUTTON`")"
+		W "`t`t{"
+		W "`t`t`tColorGroup(`"LISTBOX`");"
+		W "`t`t`tGeometry(`"LEFT`", `"BOTTOM`");"
+		W "`t`t`tPosition($($PresetX + $PresetStep * $p), 0);"
+		W "`t`t`tSize($($PresetStep - $ButtonGap), $RowHeight);"
+		W "`t`t`tBorderSize(3);"
+		W "`t`t`tBevelSize(3);"
+		W "`t`t`tStyle(`"ROLLOVER`", `"OUTLINE`");"
+		W "`t`t`tFont(`"TINY`");"
+		W "`t`t`tText(`"$($preset.Text)`");"
+		W "`t`t`tCursor(`"Highlight`");"
+		W "`t`t`tNotifyParent(`"Button::Press`", `"SetPreset$($preset.Name)`");"
+		W "`t`t}"
+		W "`t`tOnEvent(`"SetPreset$($preset.Name)`")"
+		W "`t`t{"
+		for ($g = 0; $g -lt $HoverGroups.Count; $g++) {
+			for ($i = 0; $i -lt $HoverOptions.Count; $i++) {
+				W "`t`t`tCmd(`"$(Get-HoverVar $g $i) $($preset.Values[$i])`");"
+			}
+		}
+		W "`t`t}"
+	}
+}
+
 function Write-TeamsPage([string]$FileName, [int]$NumCpus) {
 	$script:out = [System.Text.StringBuilder]::new()
-	Write-Header "page 2, computers and alliances ($NumCpus computer base(s) on this map)"
+	Write-Header "page 2, computers, alliances and hover aces ($NumCpus computer base(s) on this map)"
+	W "ConfigureVarSys()"
+	W "{"
 	if ($NumCpus -ge 2) {
-		W "ConfigureVarSys()"
-		W "{"
 		foreach ($row in 0..$NumCpus) {
 			$groupVar = Get-AllianceGroupVar $row
 			W "`tSetIntegerRange(`"$groupVar`", 1, $($NumCpus + 1));"
 		}
-		W "}"
-		W ""
 	}
+	for ($g = 0; $g -lt $HoverGroups.Count; $g++) {
+		for ($i = 0; $i -lt $HoverOptions.Count; $i++) {
+			W "`tSetIntegerRange(`"$(Get-HoverVar $g $i)`", $($HoverOptions[$i].Min), $($HoverOptions[$i].Max));"
+		}
+	}
+	W "}"
+	W ""
 	W "CreateControl(`"ExtraOptions`", `"WINDOW`")"
 	W "{"
 	W "`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"
@@ -459,10 +595,12 @@ function Write-TeamsPage([string]$FileName, [int]$NumCpus) {
 	if ($NumCpus -lt 2) {
 		Write-Title "Note1" 0 0 760 "This map has one computer base: computer #1 (its race is on the main screen) plays alone."
 		Write-Title "Note2" 0 16 760 "More computers and alliance groups are set here on FFA maps." "TINY"
+		Write-Title "AcesNote" 0 ($HoverRowY[0] - 20) 760 "Hover aces rise into the air in a fight like veteran pilots. Enemy: hostile computers. Ally: your side's craft (never the one you fly) and allied computers." "TINY"
 	} else {
 		Write-Title "RaceTitle" 0 0 450 "Race ($NumCpus computer bases; computer #1's race is on the main screen)"
 		Write-Title "GroupTitle" 520 0 250 "Alliance group (same group = allies)"
-		$rowStep = [Math]::Min(26, [int](300 / ($NumCpus + 1)))
+		# The last row (its button borders included) ends above the hover aces.
+		$rowStep = [Math]::Min(26, [Math]::Floor(($HoverRowY[0] - 4 - 22 - 15) / $NumCpus))
 		foreach ($row in 0..$NumCpus) {
 			$y = 22 + $rowStep * $row
 			$name = if ($row -eq 0) { "You" } else { "Computer #$row" }
@@ -480,6 +618,8 @@ function Write-TeamsPage([string]$FileName, [int]$NumCpus) {
 			Write-Slider "Row${row}GroupSlider" 590 $y 180 $groupVar
 		}
 	}
+	Write-HoverSection
+	Write-HoverPresets
 
 	# Back to the main screen.
 	W "`t`tCreateControl(`"CloseExtraOptions`", `"BUTTON`")"
@@ -521,6 +661,659 @@ if (Test-Path $OutDir) {
 }
 $script:written = @()
 
+# --------------------------------------------------------------------------
+# Hover aces in the game's Esc menu (Instant Action, changed while the game
+# runs; Instant.dll looks once a second). A window the size of the Play page
+# (bzescape_play.cfg: 760 x 345, centred), shown with it: the escape screen
+# that New-EscapeMenu.ps1 writes at install runs this file and fades the
+# window in and out with the Play tab. Its rows sit in the Play page's empty
+# lower left, under "3rd person laser sight" (the in-game page has no
+# language selection there), styled like the page's own rows.
+
+function Write-EscapeAces([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: hover aces on the Play page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W "ConfigureVarSys()"
+	W "{"
+	for ($g = 0; $g -lt $HoverGroups.Count; $g++) {
+		for ($i = 0; $i -lt $HoverOptions.Count; $i++) {
+			W "`tSetIntegerRange(`"$(Get-HoverVar $g $i)`", $($HoverOptions[$i].Min), $($HoverOptions[$i].Max));"
+		}
+	}
+	W "}"
+	W ""
+	W "CreateControl(`"VrvEscapeAces`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 345);"
+	W "`tStyle(`"TRANSPARENT`", `"INERT`");"
+	W ""
+	W "`tCreateControl(`"Aces`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 230);"
+	W "`t`tSize(320, 115);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	$title = {
+		param([string]$Name, [int]$Y, [string]$Text, [string]$Var)
+		W "`t`tCreateControl(`"$Name`", `"STATIC`")"
+		W "`t`t{"
+		W "`t`t`tPosition(0, $Y);"
+		W "`t`t`tSize(320, 8);"
+		W "`t`t`tFont(`"Small`");"
+		W "`t`t`tJustifyText(`"LEFT`");"
+		W "`t`t`tText(`"$Text`");"
+		if ($Var) { W "`t`t`tUseVar(`"$Var`");" }
+		W "`t`t`tStyle(`"TRANSPARENT`");"
+		W "`t`t}"
+	}
+	$button = {
+		param([string]$Name, [int]$X, [int]$Y, [string]$Text, [string]$Var, [int]$Value, [string]$Event)
+		W "`t`tCreateControl(`"$Name`", `"BUTTON`")"
+		W "`t`t{"
+		W "`t`t`tColorGroup(`"LISTBOX`");"
+		W "`t`t`tPosition($X, $Y);"
+		W "`t`t`tSize(65, 4);"
+		W "`t`t`tBorderSize(4);"
+		W "`t`t`tBevelSize(2);"
+		if ($Var) { W "`t`t`tStyle(`"ROLLOVER`", `"RADIO`", `"OUTLINE`");" } else { W "`t`t`tStyle(`"ROLLOVER`", `"OUTLINE`");" }
+		W "`t`t`tFont(`"TINY`");"
+		W "`t`t`tText(`"$Text`");"
+		W "`t`t`tCursor(`"Highlight`");"
+		if ($Var) {
+			W "`t`t`tUseVar(`"$Var`");"
+			W "`t`t`tValue($Value);"
+		} else {
+			W "`t`t`tNotifyParent(`"Button::Press`", `"$Event`");"
+		}
+		W "`t`t}"
+	}
+
+	& $title "PresetTitle" 0 "Hover aces (Instant Action, live):" $null
+	# VRV's own page of unit orders settings, in place of the Play page.
+	for ($p = 0; $p -lt $HoverPresets.Count; $p++) {
+		$preset = $HoverPresets[$p]
+		$short = if ($preset.Name -eq "Vets") { "Vets $($preset.Values[1])%" } else { $preset.Text }
+		& $button "Preset$($preset.Name)" (5 + 80 * $p) 16 $short $null 0 "SetPreset$($preset.Name)"
+		W "`t`tOnEvent(`"SetPreset$($preset.Name)`")"
+		W "`t`t{"
+		for ($g = 0; $g -lt $HoverGroups.Count; $g++) {
+			for ($i = 0; $i -lt $HoverOptions.Count; $i++) {
+				# Live and setup presets use the same moderate motion settings.
+				$value = $preset.Values[$i]
+				W "`t`t`tCmd(`"$(Get-HoverVar $g $i) $value`");"
+			}
+		}
+		W "`t`t}"
+	}
+	$sides = @(
+		@{ Prefix = "Hover"; Y = 30; Text = "Enemy aces: %d%% of hover craft" },
+		@{ Prefix = "Ally";  Y = 60; Text = "Your side's aces: %d%% of hover craft" }
+	)
+	for ($g = 0; $g -lt $sides.Count; $g++) {
+		$s = $sides[$g]
+		& $title "$($s.Prefix)Title" $s.Y $s.Text (Get-HoverVar $g 1)
+		& $button "$($s.Prefix)Off" 5 ($s.Y + 16) "Off" (Get-HoverVar $g 0) 0 $null
+		& $button "$($s.Prefix)On" 85 ($s.Y + 16) "On" (Get-HoverVar $g 0) 1 $null
+		W "`t`tCreateControl(`"$($s.Prefix)ChanceSlider`", `"SLIDER`")"
+		W "`t`t{"
+		W "`t`t`tColorGroup(`"LISTBOX`");"
+		W "`t`t`tPosition(165, $($s.Y + 15));"
+		W "`t`t`tSize(145, 6);"
+		W "`t`t`tBorderSize(3);"
+		W "`t`t`tBevelSize(3);"
+		W "`t`t`tStyle(`"ROLLOVER`");"
+		W "`t`t`tCursor(`"Highlight`");"
+		W "`t`t`tUseVar(`"$(Get-HoverVar $g 1)`");"
+		W "`t`t}"
+	}
+	# The stock page puts every row on a 30-unit rhythm (title, then buttons
+	# 16 below) and every button on an 80-unit column grid; this row follows.
+	& $title "AdvancedTitle" 90 "Hover aces in detail:" $null
+	& $button "Advanced" 5 106 "Advanced >>" $null 0 "OpenAdvanced"
+	W '`t`tOnEvent("OpenAdvanced") { Cmd("script.vrv.escape.openaces"); }'.Replace('`t',"`t")
+	W "`t}"
+	# Screenshot authority: two marked buttons at lower right of the Play
+	# page, with the landing radios beneath them. Both sit on the stock grid
+	# of the right column (RightPlayOptionsPanel 140 + row 250 + button 5 =
+	# x 395, columns every 80 units, Size 65, BorderSize 4) and on its rows:
+	# the buttons share the Mouse Acceleration buttons' line (y 306) and the
+	# radios take the next row (title y 320, buttons y 336).
+	W @'
+	CreateControl("Navigation", "WINDOW")
+	{
+		Position(550, 300);
+		Size(160, 16);
+		Style("TRANSPARENT", "INERT");
+		CreateControl("OpenOrders", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(5, 6); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+			Font("TINY"); Text("VRV Orders >>"); Cursor("Highlight");
+			NotifyParent("Button::Press", "OpenOrders");
+		}
+		CreateControl("OpenHeal", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(85, 6); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+			Font("TINY"); Text("Heal All >>"); Cursor("Highlight");
+			NotifyParent("Button::Press", "OpenHeal");
+		}
+		OnEvent("OpenOrders")
+		{
+			Cmd("script.vrv.escape.openorders");
+		}
+		OnEvent("OpenHeal")
+		{
+			Cmd("script.vrv.escape.openheal");
+		}
+	}
+	CreateControl("Landing", "WINDOW")
+	{
+		Position(390, 320);
+		Size(250, 25);
+		Style("TRANSPARENT", "INERT");
+		CreateControl("Title", "STATIC")
+		{
+			Position(0, 0); Size(250, 8); Font("Small"); JustifyText("LEFT");
+			Text("Esc menu opens on:"); Style("TRANSPARENT");
+		}
+'@
+	foreach($landing in @(@{Name='Play'; Text='Play'; X=5; Value=0; Cmd='play'}, @{Name='Orders'; Text='VRV Orders'; X=85; Value=1; Cmd='orders'}, @{Name='Heal'; Text='Heal All'; X=165; Value=2; Cmd='heal'})) {
+		W @"
+		CreateControl("Land$($landing.Name)", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position($($landing.X), 16); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("$($landing.Text)"); Cursor("Highlight");
+			UseVar("vrv.escape.landing"); Value($($landing.Value));
+			NotifyParent("Button::Select", "Land$($landing.Name)");
+		}
+		OnEvent("Land$($landing.Name)") { Cmd("script.vrv.escape.$($landing.Cmd)"); }
+"@
+	}
+	W "`t}"
+	W "}"
+
+	W @'
+CreateControl("VrvEscapeNetwork", "WINDOW")
+{
+	Geometry("HCENTRE", "VCENTRE"); Position(0, 0); Size(760, 345);
+	Style("TRANSPARENT", "INERT");
+	CreateControl("Navigation", "WINDOW")
+	{
+		Position(505, 10); Size(230, 16); Style("TRANSPARENT", "INERT");
+'@
+	foreach($link in @(@{Name='Orders'; X=0; Text='VRV Orders'; Cmd='openorders'}, @{Name='Heal'; X=80; Text='Heal All'; Cmd='openheal'}, @{Name='Aces'; X=160; Text='Aces'; Cmd='openaces'})) {
+		W @"
+		CreateControl("$($link.Name)", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position($($link.X), 0); Size(66, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+			Font("TINY"); Text("$($link.Text)"); Cursor("Highlight");
+			NotifyParent("Button::Press", "$($link.Name)");
+		}
+		OnEvent("$($link.Name)") { Cmd("script.vrv.escape.$($link.Cmd)"); }
+"@
+	}
+	W "`t}"
+	W "}"
+
+	W @'
+CreateControl("VrvEscapeHover", "WINDOW")
+{
+	Geometry("HCENTRE", "VCENTRE"); Position(0, 0); Size(760, 345);
+	BorderSize(10); BevelSize(5); TabSize(180, 10);
+'@
+	W "`tStyle(`"OUTLINE`", `"INERT`"); Title(`"Hover Aces $vrvVersion`"); TitleFont(`"MEDIUM`");"
+	for($group=0;$group -lt 2;$group++) {
+		$x=30+360*$group
+		W "`tCreateControl(`"Group$group`", `"STATIC`") { Position($x, 18); Size(300, 10); Font(`"Small`"); Text(`"$($HoverGroups[$group].Label)`"); Style(`"TRANSPARENT`"); }"
+		for($option=0;$option -lt $HoverOptions.Count;$option++) {
+			$y=45+28*$option; $var=Get-HoverVar $group $option
+			$label=if($option -eq 0){'Enabled: %d'}else{$HoverOptions[$option].Label}
+			W "`tCreateControl(`"Label$group$option`", `"STATIC`") { Position($x, $y); Size(140, 9); Font(`"Small`"); Text(`"$label`"); UseVar(`"$var`"); Style(`"TRANSPARENT`"); }"
+			W "`tCreateControl(`"Slider$group$option`", `"SLIDER`") { ColorGroup(`"LISTBOX`"); Position($($x+150), $y); Size(150, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar(`"$var`"); }"
+		}
+	}
+	W @'
+	CreateControl("Defaults", "BUTTON")
+	{
+		ColorGroup("LISTBOX"); Position(35, 300); Size(150, 4);
+		BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+		Font("TINY"); Text("Restore VRV defaults"); Cursor("Highlight");
+		NotifyParent("Button::Press", "Defaults");
+	}
+	OnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }
+	CreateControl("Orders", "BUTTON")
+	{
+		ColorGroup("LISTBOX"); Position(215, 300); Size(100, 4);
+		BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+		Font("TINY"); Text("VRV Orders"); Cursor("Highlight");
+		NotifyParent("Button::Press", "Orders");
+	}
+	OnEvent("Orders") { Cmd("script.vrv.escape.openorders"); }
+	CreateControl("Back", "BUTTON")
+	{
+		ColorGroup("LISTBOX"); Position(345, 300); Size(100, 4);
+		BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE");
+		Font("TINY"); Text("<< Back"); Cursor("Highlight");
+		NotifyParent("Button::Press", "Back");
+	}
+	OnEvent("Back") { Cmd("script.vrv.escape.opengame"); }
+}
+CreateControl("VrvEscapeRouter", "STATIC")
+{
+	Size(1,1); Style("TRANSPARENT", "INERT");
+	CreateControl("Refresh", "Timer")
+	{
+		PollInterval(30); NotifyParent("Timer::Timeout", "Refresh");
+	}
+	OnEvent("Refresh") { Cmd("script.vrv.escape.refresh"); }
+}
+'@
+
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
+# --------------------------------------------------------------------------
+# VRV Orders in the game's Esc menu (Instant Action; Instant.dll looks once a
+# second, src/shared/UnitOrders.cpp): a page of its own, the size of the
+# Play page and styled like it, opened by "VRV Orders >>" in the hover aces
+# block and left by "<< Play Options" (the Play tab is still the selected
+# one). The escape screen that New-EscapeMenu.ps1 writes runs this file and
+# fades the page out with every tab and with the screen.
+
+# The settings: variables as UnitOrders.cpp reads them, their ranges.
+$OrderOptions = @(
+	@{ Var = "options.instant.bool20"; Min = 0; Max = 1; Default = 0 },  # scavenger autonomy, 0 = on
+	@{ Var = "vrv.orders.repairpercent"; Min = 1; Max = 50; Default = 25 }, # separate from the engine's pre-existing zero-valued bools
+	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 },
+	@{ Var = "options.instant.bool24"; Min = 0; Max = 2; Default = 0 },  # new units: Defend, Hunt, Off
+	@{ Var = "options.instant.bool25"; Min = 0; Max = 1; Default = 0 },  # stacked groups, 0 = on
+	@{ Var = "options.instant.bool27"; Min = 0; Max = 1; Default = 0 },  # talkative auto units, 1 = on
+	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
+	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 0 } # Side, Mid, Aggressive
+	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 0 } # Chaos, Group, Adaptive
+	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 40 }
+	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
+	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
+	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
+	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 50 }
+	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.escape.landing"; Min = 0; Max = 2; Default = 0 }
+	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
+)
+# AutoBuild: the DLL writes the names of the recycler's and the factory's
+# build items 1..9 into these string variables (UnitOrders.cpp
+# kRECYCLER_NAME_STRINGS, kFACTORY_NAME_STRINGS).
+$BuildNameStrings = @{
+	Recycler = @(29, 30, 31, 4, 9, 11, 12, 13, 14)
+	Factory = @(20, 21, 22, 23, 24, 25, 26, 27, 28)
+}
+
+# The rows of the VRV Orders and Heal All pages.
+$title = {
+	param([string]$Name, [int]$Y, [string]$Text, [string]$Var, [string]$Font = "Small")
+	W "`t`tCreateControl(`"$Name`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, $Y);"
+	W "`t`t`tSize(660, 8);"
+	W "`t`t`tFont(`"$Font`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"$Text`");"
+	if ($Var) { W "`t`t`tUseVar(`"$Var`");" }
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+}
+$button = {
+	param([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Text, [string]$Var, [int]$Value, [string]$Event)
+	W "`t`tCreateControl(`"$Name`", `"BUTTON`")"
+	W "`t`t{"
+	W "`t`t`tColorGroup(`"LISTBOX`");"
+	W "`t`t`tPosition($X, $Y);"
+	W "`t`t`tSize($Width, 4);"
+	W "`t`t`tBorderSize(4);"
+	W "`t`t`tBevelSize(2);"
+	if ($Var) { W "`t`t`tStyle(`"ROLLOVER`", `"RADIO`", `"OUTLINE`");" } else { W "`t`t`tStyle(`"ROLLOVER`", `"OUTLINE`");" }
+	W "`t`t`tFont(`"TINY`");"
+	W "`t`t`tText(`"$Text`");"
+	W "`t`t`tCursor(`"Highlight`");"
+	if ($Var) {
+		W "`t`t`tUseVar(`"$Var`");"
+		W "`t`t`tValue($Value);"
+	} else {
+		W "`t`t`tNotifyParent(`"Button::Press`", `"$Event`");"
+	}
+	W "`t`t}"
+}
+$slider = {
+	param([string]$Name, [int]$Y, [string]$Var)
+	W "`t`tCreateControl(`"$Name`", `"SLIDER`")"
+	W "`t`t{"
+	W "`t`t`tColorGroup(`"LISTBOX`");"
+	W "`t`t`tPosition(5, $($Y + 15));"
+	W "`t`t`tSize(225, 6);"
+	W "`t`t`tBorderSize(3);"
+	W "`t`t`tBevelSize(3);"
+	W "`t`t`tStyle(`"ROLLOVER`");"
+	W "`t`t`tCursor(`"Highlight`");"
+	W "`t`t`tUseVar(`"$Var`");"
+	W "`t`t}"
+}
+
+function Write-EscapeOrders([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the VRV Orders page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W "ConfigureVarSys()"
+	W "{"
+	foreach ($o in $OrderOptions) {
+		if ($o.ContainsKey("Default")) {
+			W "`tCreateInteger(`"$($o.Var)`", $($o.Default));"
+		}
+		W "`tSetIntegerRange(`"$($o.Var)`", $($o.Min), $($o.Max));"
+	}
+	W "}"
+	W ""
+	W "CreateControl(`"VrvEscapeOrders`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 345);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tTabSize(180, 10);"
+	W "`tStyle(`"OUTLINE`", `"INERT`");"
+	W "`tTitle(`"VRV Orders $vrvVersion`");"
+	W "`tTitleFont(`"MEDIUM`");"
+	W ""
+	W "`tCreateControl(`"Orders`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 20);"
+	W "`t`tSize(660, 300);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	# A name the DLL writes into a string variable, centred under a button.
+	$label = {
+		param([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Var)
+		W "`t`tCreateControl(`"$Name`", `"STATIC`")"
+		W "`t`t{"
+		W "`t`t`tPosition($X, $Y);"
+		W "`t`t`tSize($Width, 8);"
+		W "`t`t`tFont(`"TINY`");"
+		W "`t`t`tJustifyText(`"CENTER`");"
+		W "`t`t`tText(`"%s`");"
+		W "`t`t`tUseVar(`"$Var`");"
+		W "`t`t`tStyle(`"TRANSPARENT`");"
+		W "`t`t}"
+	}
+
+	# Rows 28 apart (the Play page's are 30): everything fits on one page.
+	$v = $OrderOptions
+	& $title "ScavTitle" 0 "Scavenger autonomy: find safe pools and repair:" $null
+	& $button "ScavOff" 5 16 65 "Off" $v[0].Var 1 $null
+	& $button "ScavOn" 85 16 65 "On" $v[0].Var 0 $null
+	W '`t`tCreateControl("DefendTurretsTitle", "STATIC") { Position(350, 0); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Defend Pools: dispatch %d%% turrets"); UseVar("vrv.orders.turretdefendshare"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("DefendTurretsSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 15); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.turretdefendshare"); }'.Replace('`t',"`t")
+	& $title "RepairTitle" 28 "Repair below %d%% health: scavengers / Defend" $v[1].Var
+	W '`t`tCreateControl("BaseNavTitle", "STATIC") { Position(350, 28); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("AutoBaseNav: initial base marker"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	& $button "BaseNavOff" 355 44 65 "Off" "vrv.orders.autobasenav" 0 $null
+	& $button "BaseNavOn" 435 44 65 "On" "vrv.orders.autobasenav" 1 $null
+	& $slider "RepairSlider" 28 $v[1].Var
+	W "`t`tCreateControl(`"PodTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 56);"
+	W "`t`t`tSize(330, 8);"
+	W "`t`t`tFont(`"Small`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"Auto Service Pod (Key 9): every %d s`");"
+	W "`t`t`tUseVar(`"$($v[2].Var)`");"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+	& $slider "PodSlider" 56 $v[2].Var
+	W "`t`tCreateControl(`"SecureTurretsTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(350, 56);"
+	W "`t`t`tSize(310, 8);"
+	W "`t`t`tFont(`"Small`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"Secure Pools: deploy %d%% turrets (rest hold)`");"
+	W "`t`t`tUseVar(`"vrv.orders.turretsecureshare`");"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+	W "`t`tCreateControl(`"SecureTurretsSlider`", `"SLIDER`")"
+	W "`t`t{"
+	W "`t`t`tColorGroup(`"LISTBOX`");"
+	W "`t`t`tPosition(355, 71);"
+	W "`t`t`tSize(225, 6);"
+	W "`t`t`tBorderSize(3);"
+	W "`t`t`tBevelSize(3);"
+	W "`t`t`tStyle(`"ROLLOVER`");"
+	W "`t`t`tCursor(`"Highlight`");"
+	W "`t`t`tUseVar(`"vrv.orders.turretsecureshare`");"
+	W "`t`t}"
+	& $title "NewTitle" 84 "New units start on their own; combat craft:" $null
+	& $button "NewDefend" 5 100 65 "Defend" $v[3].Var 0 $null
+	& $button "NewHunt" 85 100 65 "Hunt" $v[3].Var 1 $null
+	& $button "NewOff" 165 100 65 "Off" $v[3].Var 2 $null
+	W '`t`tCreateControl("DefendDepthTitle", "STATIC") { Position(350, 84); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Next turret Defend Deepness: %d%%"); UseVar("vrv.orders.defenddeepness"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("DefendDepthSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 99); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.defenddeepness"); }'.Replace('`t',"`t")
+	& $title "NewNote" 113 "Scavengers Find Pool, service trucks Heal All, turrets Defend Pools; Off: as in the game." $null "TINY"
+	W "`t`tCreateControl(`"StackTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 126);"
+	W "`t`t`tSize(330, 8);"
+	W "`t`t`tFont(`"Small`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"New units join group of their type:`");"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+	& $button "StackOff" 5 142 65 "Off" $v[4].Var 1 $null
+	& $button "StackOn" 85 142 65 "On" $v[4].Var 0 $null
+	W "`t`tCreateControl(`"AutoTargetTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(350, 126);"
+	W "`t`t`tSize(310, 8);"
+	W "`t`t`tFont(`"Small`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"Auto Target: lock nearest enemy in combat:`");"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+	& $button "AutoTargetOff" 355 142 65 "Off" "vrv.orders.autotarget" 0 $null
+	& $button "AutoTargetOn" 435 142 65 "On" "vrv.orders.autotarget" 1 $null
+	& $title "TalkTitle" 154 "Automatic units: radio and patrol:" $null
+	& $button "TalkOff" 5 170 65 "Off" $v[5].Var 0 $null
+	& $button "TalkOn" 85 170 65 "On" $v[5].Var 1 $null
+	W "`t`tCreateControl(`"SecureModeTitle`", `"STATIC`")"
+	W "`t`t{"
+	W "`t`t`tPosition(350, 154);"
+	W "`t`t`tSize(310, 8);"
+	W "`t`t`tFont(`"Small`");"
+	W "`t`t`tJustifyText(`"LEFT`");"
+	W "`t`t`tText(`"Secure Pools: tactics for next orders:`");"
+	W "`t`t`tStyle(`"TRANSPARENT`");"
+	W "`t`t}"
+	& $button "SecureSide" 355 170 65 "Side" "vrv.orders.securemode" 0 $null
+	& $button "SecureMid" 435 170 65 "Mid" "vrv.orders.securemode" 1 $null
+	& $button "SecureAggressive" 515 170 65 "Aggressive" "vrv.orders.securemode" 2 $null
+	# Hunt sits in the right column like Secure Pools: heading on the row
+	# below AutoBuild, choices on the button line shared with the page
+	# navigation, a short explanation centred under each choice.
+	& $button "HuntChaos" 355 272 65 "Chaos" "vrv.orders.huntmode" 0 $null
+	& $button "HuntGroup" 435 272 65 "Group" "vrv.orders.huntmode" 1 $null
+	& $button "HuntAdaptive" 515 272 65 "Adaptive" "vrv.orders.huntmode" 2 $null
+	foreach ($hint in @(
+		@{ Name = "HuntTitle"; X = 350; Y = 256; Width = 310; Font = "Small"; Justify = "LEFT"; Text = "Hunt (6): tactics for new Hunt orders" },
+		@{ Name = "HuntChaosNote"; X = 349; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Circle + intercept" },
+		@{ Name = "HuntGroupNote"; X = 429; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Stay in formation" },
+		@{ Name = "HuntAdaptiveNote"; X = 509; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Flank + heavy" }
+	)) {
+		W "`t`tCreateControl(`"$($hint.Name)`", `"STATIC`")"
+		W "`t`t{"
+		W "`t`t`tPosition($($hint.X), $($hint.Y));"
+		W "`t`t`tSize($($hint.Width), 8);"
+		W "`t`t`tFont(`"$($hint.Font)`");"
+		W "`t`t`tJustifyText(`"$($hint.Justify)`");"
+		W "`t`t`tText(`"$($hint.Text)`");"
+		W "`t`t`tStyle(`"TRANSPARENT`");"
+		W "`t`t}"
+	}
+	& $title "BuildTitle" 184 "AutoBuild at Cap: alternate rows; click Recycler or Factory to choose who builds first." $null
+	$rows = @(@{ Name = "Recycler"; Y = 199; Base = 0 }, @{ Name = "Factory"; Y = 225; Base = 10 })
+	foreach ($r in $rows) {
+		$priority = if($r.Name -eq 'Recycler') {1} else {2}
+		& $button "Build$($r.Name)First" 0 $r.Y 60 $r.Name 'vrv.orders.buildpriority' $priority $null
+		for ($n = 1; $n -le 9; $n++) {
+			$x = 70 + 62 * ($n - 1)
+			& $button "Build$($r.Name)$n" $x $r.Y 50 "$n" "vrv.orders.build$($r.Name.ToLowerInvariant())item" $n $null
+			& $label "Build$($r.Name)Name$n" ($x - 5) ($r.Y + 12) 60 "options.instant.string$($BuildNameStrings[$r.Name][$n - 1])"
+		}
+	}
+	& $button "BuildOff" 0 251 60 "Off" 'vrv.orders.buildpriority' 0 $null
+	& $button "BackToPlay" 5 272 65 "<< Back" $null 0 "BackToPlay"
+	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
+	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
+	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")
+	W "`t`tOnEvent(`"OpenHeal`")"
+	W "`t`t{"
+	W "`t`t`tCmd(`"script.vrv.escape.openheal`");"
+	W "`t`t}"
+	W "`t`tOnEvent(`"BackToPlay`")"
+	W "`t`t{"
+	W "`t`t`tCmd(`"script.vrv.escape.opengame`");"
+	W "`t`t}"
+	W "`t}"
+	W "}"
+
+
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
+# --------------------------------------------------------------------------
+# Heal All in the game's Esc menu: a page of its own, opened by "Heal All >>"
+# on the VRV Orders page. Every options.instant variable is taken, so its
+# settings are variables of its own, made by vrv_heal_vars.cfg: the DLL runs
+# that file at the start of every mission (src/shared/UnitOrders.cpp), the
+# page runs it too, in case the escape screen is made first. Making a
+# variable that is there already does nothing from a cfg file.
+
+# The variables as HealAll.cpp reads them (UnitOrders.cpp kOPT_HEAL_*),
+# their ranges and HealAll::DefaultSettings.
+$HealOptions = @(
+	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 0 },        # 0 medics, 1 Defend medics, 2 base
+	@{ Var = "vrv.heal.recycler"; Min = 0; Max = 95; Default = 50 },  # base call below this health (%), 0 never
+	@{ Var = "vrv.heal.factory"; Min = 0; Max = 95; Default = 30 },
+	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 0 },
+	@{ Var = "vrv.heal.share"; Min = 10; Max = 100; Default = 50 },   # percent of the trucks a base call takes
+	@{ Var = "vrv.heal.patient"; Min = 50; Max = 100; Default = 90 }, # medics repair below this health (%)
+	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 0 }, # 0 off, 1 auto target nearest enemy
+	@{ Var = "vrv.orders.turretsecureshare"; Min = 10; Max = 100; Default = 50 }
+	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 50 }, # percent of turrets sent on secure
+	@{ Var = "vrv.orders.autobasenav"; Min = 0; Max = 1; Default = 1 },
+	@{ Var = "vrv.orders.repairpercent"; Min = 1; Max = 50; Default = 25 },
+	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 }
+)
+
+function Write-HealVars([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// VRV: the variables of the Heal All page of the in-game Esc menu."
+	W "// Run by the mission DLL at the start of every mission and by vrv_escape_heal.cfg."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "ConfigureVarSys()"
+	W "{"
+	foreach ($o in @($HealOptions) + @($OrderOptions)) {
+		W "`tCreateInteger(`"$($o.Var)`", $($o.Default));"
+		W "`tSetIntegerRange(`"$($o.Var)`", $($o.Min), $($o.Max));"
+	}
+	W '`tCreateInteger("script.vrv.escape.pages.ready", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("script.vrv.escape.refreshready", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.escape.observedopen", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.escape.tabseen", -1);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.escape.custom", -1);'.Replace('`t',"`t")
+	W "}"
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
+function Write-EscapeHeal([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the Heal All page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W ""
+	W "CreateControl(`"VrvEscapeHeal`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 345);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tTabSize(180, 10);"
+	W "`tStyle(`"OUTLINE`", `"INERT`");"
+	W "`tTitle(`"VRV Heal All`");"
+	W "`tTitleFont(`"MEDIUM`");"
+	W ""
+	W "`tCreateControl(`"Heal`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 20);"
+	W "`t`tSize(660, 300);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	$v = $HealOptions
+	& $title "ModeTitle" 0 "Service trucks on Heal All (Hunt) work as:" $null
+	& $button "ModeMedics" 5 16 65 "Medics" $v[0].Var 0 $null
+	& $button "ModeDefend" 85 16 65 "Defend medics" $v[0].Var 1 $null
+	& $button "ModeBase" 165 16 65 "Base" $v[0].Var 2 $null
+	& $title "ModeNote" 29 "Medics: spread evenly, heavy craft in the field first; they follow and repair them. Defend medics: units on Defend." $null "TINY"
+	& $title "RecyclerTitle" 42 "Base call: the recycler below %d%% health calls trucks home to repair it (0: never)" $v[1].Var
+	& $slider "RecyclerSlider" 42 $v[1].Var
+	& $title "FactoryTitle" 70 "Base call: the factory below %d%% health (0: never)" $v[2].Var
+	& $slider "FactorySlider" 70 $v[2].Var
+	& $title "BuildingsTitle" 98 "Base call: any other building below %d%% health (0: never)" $v[3].Var
+	& $slider "BuildingsSlider" 98 $v[3].Var
+	& $title "ShareTitle" 126 "A base call takes %d%% of the trucks, the nearest first; the others stay medics" $v[4].Var
+	& $slider "ShareSlider" 126 $v[4].Var
+	& $title "PatientTitle" 154 "Medics repair their units, and anyone near them, below %d%% health" $v[5].Var
+	& $slider "PatientSlider" 154 $v[5].Var
+	& $title "QuietNote" 184 "Trucks on Heal All repair and follow without radio reports; any order from you ends their job." $null "TINY"
+	& $button "BackToOrders" 5 272 65 "<< VRV Orders" $null 0 "BackToOrders"
+	& $button "BackToGame" 85 272 65 "<< Back" $null 0 "BackToGame"
+	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	W "`t`tOnEvent(`"BackToOrders`")"
+	W "`t`t{"
+	W "`t`t`tCmd(`"script.vrv.escape.openorders`");"
+	W "`t`t}"
+	W "`t}"
+	W "}"
+
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
 Write-MainPage "bzshell_instant.cfg"
 # ExtraOptions = "VRV": one computer base; "VRVffa<N>": N computer bases.
 Write-TeamsPage "bzshell_instant_xo_VRV.cfg" 1
@@ -528,4 +1321,9 @@ foreach ($n in 2..14) {
 	Write-TeamsPage "bzshell_instant_xo_VRVffa$n.cfg" $n
 }
 
-Write-Host "Wrote $($script:written.Count) pages to $OutDir"
+Write-EscapeAces (Join-Path $EscapeOutDir "vrv_escape_aces.cfg")
+Write-EscapeOrders (Join-Path $EscapeOutDir "vrv_escape_orders.cfg")
+Write-HealVars (Join-Path $EscapeOutDir "vrv_heal_vars.cfg")
+Write-EscapeHeal (Join-Path $EscapeOutDir "vrv_escape_heal.cfg")
+
+Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

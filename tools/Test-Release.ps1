@@ -121,6 +121,10 @@ try {
 		}
 	}
 	Assert (@(Get-ChildItem -LiteralPath $payload -Recurse -File | Where-Object { $_.Extension -in @('.pdb', '.lib', '.obj', '.exe') -or $_.Name -eq 'LuaMission.dll' }).Count -eq 0) 'Package contains developer or stock binaries.'
+	$expectedData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') | ForEach-Object { $_.Relative } | Sort-Object)
+	$modRoot = Join-Path $payload 'mod'
+	$actualData = @(Get-ChildItem -LiteralPath $modRoot -Recurse -File | ForEach-Object { $_.FullName.Substring($modRoot.Length + 1).Replace('\', '/') } | Sort-Object)
+	Assert (@(Compare-Object $expectedData $actualData).Count -eq 0) 'Package data differs from the reviewed inventory (missing data or local imports).'
 	Assert (@(Get-ChildItem -LiteralPath (Join-Path $payload 'Missions') -File).Count -eq 5) 'Expected exactly five mission DLLs.'
 	$configText = Get-Content -LiteralPath (Join-Path $payload 'mod\VRV.cfg') -Raw
 	foreach ($id in @('VSR') + $assetIds) { Assert ($configText.Contains("\deps\$id")) "Config omits dependency: $id" }
@@ -146,6 +150,10 @@ try {
 	Write-Fixture (Join-Path $game 'battlezone2.exe') 'fixture game executable'
 	Write-Fixture (Join-Path $game 'Missions\LuaMission.dll') 'fixture stock LuaMission'
 	Write-Fixture (Join-Path $game 'bz2r_res\bzgame_keys.cfg') 'Bind("+ctrl E", "mission.edit");'
+	Write-Fixture (Join-Path $game 'bz2r_res\bzgame_command.cfg') "CreateControl(`"CommandPanel`", `"STATIC`")`r`n{`r`n`tCreateControl(`"Command7`", `"CommandPanelButton`")`r`n`t{`r`n`t}`r`n`tOnEvent(`"PressCommand0`")`r`n`t{`r`n`t`tCmd(`"control.command.item0.trigger`");`r`n`t}`r`n}`r`n"
+	# An escape screen without the game's events: the installer leaves it alone
+	# (Test-EscapeMenu.ps1 covers the real layout).
+	Write-Fixture (Join-Path $game 'bz2r_res\bzescape.cfg') "CreateControl(`"Escape`", `"WINDOW`")`r`n{`r`n}`r`n"
 	Write-Fixture (Join-Path $vsr 'ivscout.odf') "[GameObjectClass]`r`nclassLabel = `"wingman`"`r`naiName = `"ScoutFriend`"`r`n[CraftClass]`r`n"
 	Write-Fixture (Join-Path $vsr 'ivserv.odf') "[GameObjectClass]`r`nclassLabel = `"service`"`r`n[CraftClass]`r`n"
 	Write-Fixture (Join-Path $vsr 'test.bzn') "binarySave [1] = false`r`ndllName = strategy02.dll`r`npathName = Player_1`r`npathName = Enemy_2`r`n"
@@ -173,7 +181,7 @@ try {
 
 	$oldInstall = Join-Path $core 'keep-until-valid.txt'
 	Write-Fixture $oldInstall 'existing VRV'
-	foreach ($relative in @('Missions\Instant.dll', 'tools\New-AiOverrides.ps1', 'mod\VRV.cfg')) {
+	foreach ($relative in @('Missions\Instant.dll', 'tools\New-AiOverrides.ps1', 'tools\VrvDefaults.psd1', 'tools\Start-VrvMpi.ps1', 'mod\VRV.cfg')) {
 		$file = Join-Path $payload $relative
 		[IO.File]::Move($file, "$file.unavailable")
 		try {

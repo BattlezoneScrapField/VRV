@@ -1,0 +1,538 @@
+// Execute the production UI methods against a deterministic interface shim.
+#include <vector>
+#include <map>
+#include <string>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <limits.h>
+#include <set>
+#include <algorithm>
+#define private public
+#include "UnitOrders.h"
+#include "UnitRadio.h"
+#undef private
+#include "ControllerFixtureInit.h"
+
+struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; };
+static std::vector<Object> objects;
+static std::map<std::string, int> values;
+static std::map<std::string, bool> active;
+static std::map<std::string, bool> visible;
+static std::vector<std::string> commands;
+static bool network;
+static bool server = true;
+static int players = 2;
+static int world = 0;
+static bool distinctWorldHandles = false;
+static Handle HandleFor(int sequence) { return sequence | (distinctWorldHandles ? (world + 1) << 20 : 0); }
+static Object &ObjectFor(Handle h) { return objects[(h & 0xFFFFF) - 1]; }
+static std::vector<Handle> roleOrders;
+static const char *row2 = "Go To Nav";
+static const char *row1 = "Follow Me";
+static const char *row6 = "";
+static int checks, writes, activations, defended, securedUnits, securedTurrets, pods, hunted;
+static int localTeamReads, selectionReads, huntTeam, huntMode, huntTPS, huntRepair;
+static std::vector<Handle> huntSelection;
+static int cancelledHunts, secureTeam, secureMode, secureShare;
+static Handle aimed;
+static std::vector<Handle> followed;
+static Handle existingDefense;
+static const int kPLAYER_PRIORITY = 0;
+static void Check(bool Pass, const char *What)
+{
+	++checks;
+	if(!Pass) { fprintf(stderr, "FAIL: %s\n", What); exit(1); }
+}
+static int IFace_GetInteger(const char *Name) { return values[Name]; }
+static void IFace_SetInteger(const char *Name, int Value) { ++writes; values[Name] = Value; }
+static void IFace_Activate(const char *Name) { ++activations; active[Name] = true; }
+static void IFace_Deactivate(const char *Name) { ++activations; active[Name] = false; }
+static bool IFace_IsActive(const char *Name) { return active[Name]; }
+static bool IFace_IsVisible(const char *Name) { return visible[Name]; }
+static void IFace_ConsoleCmd(const char *Name) { commands.push_back(Name); }
+static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:row2, _TRUNCATE); }
+static bool IsNetworkOn() { return network; }
+static bool ImServer() { return server; }
+static int CountPlayers() { return players; }
+static int GetCurWorld() { return world; }
+static int GetLocalPlayerTeamNumber() { ++localTeamReads; return 1; }
+static int GetTeamNum(Handle h) { return ObjectFor(h).team; }
+static int GetGroup(Handle h) { return ObjectFor(h).group; }
+static Handle GetPlayerHandle(int) { return HandleFor(1); }
+static bool IsSelected(Handle h) { ++selectionReads; return ObjectFor(h).selected; }
+static bool IsAround(Handle h) { const int seq=h & 0xFFFFF; return seq>0 && (size_t)seq<=objects.size() && h==HandleFor(seq); }
+static Handle GetHandle(int sequence) { return sequence>0 && (size_t)sequence<=objects.size() ? HandleFor(sequence) : 0; }
+static bool IsAlive2(Handle h) { return IsAround(h) && ObjectFor(h).alive; }
+static bool IsPlayer(Handle h) { return ObjectFor(h).player; }
+static Handle GetLocalUserSelectHandle() { return aimed; }
+static bool IsCraftButNotPerson(Handle h) { return ObjectFor(h).cls && strcmp(ObjectFor(h).cls,"CLASS_BUILDING")!=0; }
+static void Follow(Handle h,Handle player,int priority) { Check(player==HandleFor(1) && priority==0,"Follow uses player's craft at manual priority"); followed.push_back(h); }
+enum { Get_GOClass, Get_CFG };
+enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFEND,
+	CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_RESCUE, CMD_RECYCLE, CMD_STOP, CMD_SCAVENGE,
+	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE };
+static void SetCommand(Handle h, int command, int priority) {
+	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
+	roleOrders.push_back(h);
+	ObjectFor(h).command=command;
+}
+static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
+static bool IsSquadCraft(Handle) {return false;}
+static bool IsDeployed(Handle) {return false;}
+static bool GetObjInfo(Handle h, int, char *Out) { strcpy_s(Out, 64, ObjectFor(h).cls); return true; }
+static void CleanODFName(char*) {}
+static bool GetODFStringInherited(const char*,const char *section,const char *key,char *out,size_t size) {
+	// Recyclers have an original CraftClass deploy acknowledgement but no
+	// VRV-silenced ODF override. A generic fallback would synthesize it twice.
+	if(!strcmp(section,"CraftClass")&&!strcmp(key,"user1Msg")) { strcpy_s(out,size,"deployed.wav"); return true; }
+	out[0]='\0'; return false;
+}
+static bool GetAllGameObjectHandles(size_t &Count, Handle *Out)
+{
+	Count = objects.size();
+	if(Out) for(size_t i = 0; i < Count; ++i) Out[i] = HandleFor((int)i + 1);
+	return true;
+}
+static bool IsClass(const char *Class, const char *Name) { return _stricmp(Class, Name) == 0; }
+static bool IsFighterClass(const char *Class);
+static bool IsTurretCraft(Handle h) { return IsClass(ObjectFor(h).cls, "CLASS_TURRETTANK"); }
+static float CraftSpeed(Handle) { return 24.0f; }
+static bool IsHeavyCraft(const char *, float) { return false; }
+static void VrvLog(const char *, ...) {}
+static void AddToMessagesBox(const char *) {}
+static void ShowVrvMessage(const char *) {}
+HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
+UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
+bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
+bool UnitDefense::StartBaseTurret(Handle,int depth) { Check(depth>=10&&depth<=100,"turret Defend carries valid Deepness"); ++defended; return true; }
+void UnitDefense::Cancel(Handle h) {if(h==existingDefense) existingDefense=0;}
+bool UnitDefense::HasJob(Handle h) const {return h==existingDefense;}
+int UnitDefense::StartSecureUnits(int team, const Handle *, int Count, const Handle *, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedUnits += Count; return Count; }
+int UnitDefense::StartSecureTurrets(int team, const Handle *, int Count, const Handle *, int, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedTurrets += Count; return Count; }
+UnitOrders::UnitOrders() { InitOrdersFixture(*this); m_PanelMode = -1; m_ReactiveGoto = 1; m_Tail.settings.RepairPercent = 10; m_TurretSecureShare = 50; m_DefendDeepness=40; }
+UnitOrders::~UnitOrders() {}
+UnitRadio::UnitRadio() { memset(this, 0, sizeof(*this)); }
+void UnitOrders::ToggleAutoPods() { ++pods; }
+void UnitOrders::FlushOptions() {}
+void UnitOrders::StackIntoSameGroup(Handle) {}
+bool HuntTactics::HasJob(Handle) const {return false;}
+void HuntTactics::Cancel(Handle) { ++cancelledHunts; }
+int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,int tps,UnitDefense&,int repair) {
+	hunted+=(int)units.size(); huntTeam=team; huntMode=mode; huntTPS=tps; huntRepair=repair; huntSelection=units;
+	return (int)units.size();
+}
+#include "mpi_ui_impl.inc"
+
+static void CheckRows(UnitOrders &UI, int Mask, const char *What)
+{
+	UI.UpdateCommandPanel();
+	const bool podOn = (UI.m_Tail.podTeam == GetLocalPlayerTeamNumber());
+	const bool expected9Off = ((Mask & 4) != 0) && !podOn;
+	const bool expected9On = ((Mask & 4) != 0) && podOn;
+	Check(UI.m_PanelMode == Mask && active["VrvCommand7"] == ((Mask & 1) != 0) &&
+		active["VrvCommand8"] == ((Mask & 2) != 0) && active["VrvCommand9"] == expected9Off &&
+		active["VrvCommand9On"] == expected9On && active["VrvCommand6"] == ((Mask & 1) != 0 && !(Mask & 8) && !IncompatibleHuntSelection(1)) &&
+		active["VrvCommand6Turret"] == ((Mask & 8) != 0) && active["VrvCommand6Medic"] == ((Mask & 16) != 0) &&
+		active["VrvCommand6Scavenger"] == ((Mask & 32) != 0), What);
+}
+
+int main()
+{
+	network=true; distinctWorldHandles=true; world=2;
+	UnitRadio::ObserveSelection({HandleFor(42)});
+	world=0;
+	Check(SelectedForRadio(HandleFor(42)),"MPI radio resolves selection across visual and simulation handles");
+	Check(!SelectedForRadio(HandleFor(43)),"MPI radio does not claim unselected autonomous units");
+	UnitRadio::ObserveSelection({});
+	Check(!SelectedForRadio(HandleFor(42)),"deselection clears the local radio bridge");
+	network=false; distinctWorldHandles=false;
+	struct Limit { const char *name; int min, max, initial; };
+	const Limit sliders[] = {
+		{ "vrv.orders.repairpercent", 1, 50, 25 }, { "vrv.orders.podseconds", 5, 15, 10 },
+		{ "vrv.orders.turretsecureshare", 10, 100, 50 }, { "vrv.heal.recycler", 0, 95, 50 },
+		{ "vrv.heal.factory", 0, 95, 30 }, { "vrv.heal.buildings", 0, 95, 0 },
+		{ "vrv.heal.share", 10, 100, 50 }, { "vrv.heal.patient", 50, 100, 90 }
+	};
+	for(const Limit &limit : sliders)
+	{
+		for(int invalid : { INT_MIN, limit.min - 1, limit.max + 1, INT_MAX })
+		{
+			values[limit.name] = invalid;
+			NormalizeMenuSliders();
+			Check(values[limit.name] == limit.initial, "corrupt slider value resets to its default before rendering");
+		}
+		for(int valid : { limit.min, limit.initial, limit.max })
+		{
+			values[limit.name] = valid;
+			const int previousWrites = writes;
+			NormalizeMenuSliders();
+			Check(values[limit.name] == valid && writes == previousWrites, "valid slider setting survives without a write");
+		}
+	}
+	UnitOrders ui;
+	visible["|CommandPanel"] = visible["|CommandPanel.Command2"] = true;
+	objects.push_back({ 1, "CLASS_WINGMAN", true });
+	CheckRows(ui, 3, "combat selection exposes Defend 7 and Secure Pools 8");
+	ui.PanelKey(6, 10);
+	Check(hunted == 1, "6 dispatches the captured combat selection to Hunt");
+	for(int i = 1; i < 512; ++i) objects.push_back({1, "CLASS_WINGMAN", true});
+	ui.PanelKey(6, 10);
+	Check(hunted == 513, "command-panel Hunt dispatches all 512 selected craft without legacy-array truncation");
+	objects.resize(1);
+	ui.PanelKey(7, 10);
+	Check(defended == 1 && commands.back() == "control.command.cancel", "7 starts Defend for the selected combat craft");
+	ui.PanelKey(8, 10);
+	Check(securedUnits == 1 && commands.back() == "control.command.cancel", "8 starts Secure Pools for the selected combat craft");
+	const int previousActivations = activations;
+	for(int i = 0; i < 100; ++i) ui.UpdateCommandPanel();
+	Check(activations == previousActivations, "stable selection never toggles rows on later simulation ticks");
+	objects[0].cls = "CLASS_MORPHTANK";
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;
+	CheckRows(ui, 3, "Scion combat units get the tactical rows even when native morph rows are visible");
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = false;
+	row2 = "Nav Bravo";
+	CheckRows(ui, 0, "nav submenu remains accessible");
+	ui.PanelKey(8, 10);
+	Check(commands.back() == "control.command.item8.trigger", "nav entry 8 remains a native command");
+	row2 = "Go To Nav";
+	visible["|CommandPanel.Command2"] = false;
+	CheckRows(ui, 0, "stale Go To Nav caption on a hidden native row cannot expose orders");
+	visible["|CommandPanel.Command2"] = true;
+	for(const char *role : { "CLASS_SERVICE", "CLASS_SERVICEH", "CLASS_SCAVENGER", "CLASS_SCAVENGERH",
+		"CLASS_FACTORY", "CLASS_ARMORY", "CLASS_CONSTRUCTIONRIG", "CLASS_CONSTRUCTIONRIGT", "CLASS_POWERPLANT" })
+	{
+		objects[0].cls = role;
+		CheckRows(ui, 0, "medics, economy units and producers receive no tactical rows");
+		const int oldDefended = defended, oldSecured = securedUnits;
+		ui.PanelKey(7, 10); ui.PanelKey(8, 10); ui.PanelKey(9, 10);
+		Check(defended == oldDefended && securedUnits == oldSecured && pods == 0 &&
+			commands.back() == "control.command.item9.trigger", "noncombat keys forward to native production/commands exactly once");
+	}
+	objects[0].cls = "CLASS_RECYCLER";
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;
+	CheckRows(ui, 4, "recycler keeps production 7 and 8, puts Auto Pod on 9");
+	ui.PanelKey(9, 10);
+	Check(pods == 1, "recycler 9 toggles Auto Pod");
+	visible["|CommandPanel.Command9"] = true;
+	CheckRows(ui, 0, "a real native production item 9 is never covered");
+	ui.PanelKey(9, 10);
+	Check(pods == 1 && commands.back() == "control.command.item9.trigger", "real native row 9 keeps its original action");
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = visible["|CommandPanel.Command9"] = false;
+	objects[0].cls = "CLASS_TURRETTANK";
+	CheckRows(ui, 11, "turret exposes Defend, Secure Pools and Defend Pools");
+	ui.PanelKey(8, 10);
+	Check(securedTurrets == 1, "turret 8 starts Secure Pools");
+	objects[0].cls = "CLASS_WINGMAN";
+	objects.push_back({1, "CLASS_SERVICE", true});
+	CheckRows(ui, 0, "mixed medic/combat selection has no incompatible tactical rows");
+	objects[1].cls = "CLASS_TURRETTANK";
+	CheckRows(ui, 3, "mixed turret/combat selection exposes Defend and Secure Pools");
+	ui.PanelKey(8, 10);
+	Check(securedTurrets == 2 && securedUnits == 2, "mixed compatible selection dispatches to each supported role");
+	objects.pop_back();
+	objects[0].team = 2;
+	CheckRows(ui, 0, "enemy selection exposes no local tactical orders");
+	objects[0].team = 1;
+	objects[0].selected = false;
+	CheckRows(ui, 0, "closed selection exposes no tactical rows");
+	active["VrvCommand7"] = active["VrvCommand8"] = active["VrvCommand9"] = true;
+	CheckRows(ui, 0, "wrongly activated controls are hidden even when cached mode remains zero");
+	objects[0].selected = true;
+	visible["|CommandPanel"] = false;
+	CheckRows(ui, 0, "hidden native panel hides every independent row");
+	visible["|CommandPanel"] = true;
+	ui.m_ReactiveGoto = 0;
+	CheckRows(ui, 0, "missions without VRV orders leave the panel native");
+	ui.m_ReactiveGoto = 1;
+	network = true;
+	CheckRows(ui, 0, "unfinished network transport never advertises a wrong local order");
+	players = 1;
+	server = false;
+	CheckRows(ui, 0, "a client cannot assume sole-host input authority");
+	server = true;
+	CheckRows(ui, 3, "sole MPI host exposes combat Hunt, Defend and Secure Pools");
+	ui.PanelKey(6, 10); ui.PanelKey(7, 10); ui.PanelKey(8, 10);
+	Check(hunted == 514 && defended == 2 && securedUnits == 3, "sole-host combat rows execute their real handlers");
+	for(const auto &role : std::vector<std::pair<const char*,int>>{{"CLASS_TURRETTANK",11},
+		{"CLASS_SERVICE",16},{"CLASS_SERVICEH",16},{"CLASS_SCAVENGER",32},{"CLASS_SCAVENGERH",32}})
+	{
+		objects[0].cls = role.first;
+		CheckRows(ui, role.second, "MPI role6 caption matches the selected unit role");
+		const size_t previous = roleOrders.size();
+		ui.PanelKey(6, 10);
+		Check(roleOrders.size() == previous + 1 && roleOrders.back() == 1 && commands.back() == "control.command.cancel",
+			"MPI role6 changes the selected unit order and closes the selection");
+	}
+	objects[0].cls = "CLASS_RECYCLER";
+	CheckRows(ui, 4, "sole MPI host exposes Recycler Auto Pod 9");
+	const int previousPods = pods;
+	ui.PanelKey(9, 10);
+	Check(pods == previousPods + 1, "sole-host recycler 9 toggles Auto Pod");
+	objects[0].cls = "CLASS_TURRETTANK";
+	row2 = "Nav Bravo";
+	CheckRows(ui, 0, "MPI role6 does not cover a navigation submenu");
+	row2 = "Go To Nav";
+	players = 2;
+	CheckRows(ui, 0, "joining second player immediately removes sole-host tactical inputs");
+	const size_t previousRoleOrders = roleOrders.size();
+	ui.RoleOrderSelected(10);
+	Check(roleOrders.size() == previousRoleOrders, "role6 cannot mutate simulation after another player joins");
+	// The engine keeps selection in a visual world. Queue the complete event
+	// there, then apply from lockstep after local selection has disappeared.
+	objects = {{1,"CLASS_WINGMAN",true}};
+	players=1; world=1;
+	values["vrv.orders.hunttrigger"]=1;
+	const int beforeBridgeHunt=hunted;
+	ui.PollTacticalInput();
+	Check(hunted==beforeBridgeHunt && SoloTacticalQueue().size()==1 && values["vrv.orders.hunttrigger"]==0,
+		"visual callback captures once without changing simulation");
+	ui.PollTacticalInput();
+	Check(SoloTacticalQueue().size()==1,"repeated visual callbacks do not duplicate one input");
+	objects[0].selected=false; world=0;
+	ui.ApplyTacticalInput(20);
+	Check(hunted==beforeBridgeHunt+1 && huntTPS==20 && SoloTacticalQueue().empty(),
+		"lockstep applies the captured cohort without consulting current selection");
+	ui.ApplyTacticalInput(20);
+	Check(hunted==beforeBridgeHunt+1,"a captured input is applied exactly once");
+	for(const char* role:{"CLASS_TURRETTANK","CLASS_SERVICE","CLASS_SCAVENGER"}) {
+		objects={{1,role,true}}; world=2; values["vrv.orders.hunttrigger"]=1;
+		const auto before=roleOrders.size();
+		ui.PollTacticalInput();
+		Check(roleOrders.size()==before && SoloTacticalQueue().size()==1,"role6 capture leaves the visual world unchanged");
+		objects[0].selected=false;world=0;ui.ApplyTacticalInput(10);
+		Check(roleOrders.size()==before+1,"lockstep applies each typed role6 snapshot");
+	}
+	objects={{1,"CLASS_WINGMAN",true}}; world=1; values["options.instant.bool30"]=1;
+	ui.PollTacticalInput(); const int beforeJoined=defended;
+	players=2;world=0;ui.ApplyTacticalInput(10);
+	Check(defended==beforeJoined && SoloTacticalQueue().empty(),"a joining client revokes queued sole-host input");
+	players=1;world=1;values["options.instant.bool30"]=1;ui.PollTacticalInput();
+	objects[0].team=2;world=0;ui.ApplyTacticalInput(10);
+	Check(defended==beforeJoined,"ownership changes invalidate a captured command before mutation");
+	objects={{1,"CLASS_SCAVENGER",true}};world=1;values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput();
+	UnitOrders::ClearTacticalInput();world=0;const auto beforeReset=roleOrders.size();ui.ApplyTacticalInput(10);
+	Check(roleOrders.size()==beforeReset,"mission reset cannot replay a stale visual input");
+	objects={{1,"CLASS_WINGMAN",true}};world=0;values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput();
+	Check(SoloTacticalQueue().empty(),"lockstep callback never captures local selection as visual input");
+	values["vrv.orders.hunttrigger"]=0;
+	objects={{1,"CLASS_WINGMAN",false,true,false,1},{1,"CLASS_WINGMAN",false,true,false,2},
+		{1,"CLASS_SERVICE",false,true,false,3},{2,"CLASS_WINGMAN",false,true,false,1}};
+	values["control.group.select2"]=values["control.group.select3"]=1;
+	world=1;values["vrv.orders.hunttrigger"]=1;
+	const int beforeGroups=hunted;
+	ui.PollTacticalInput();
+	Check(SoloTacticalQueue().size()==1,
+		"native MPI group toggles capture the union of selected friendly groups without script-selection bits");
+	values["control.group.select2"]=values["control.group.select3"]=0;
+	world=0;ui.ApplyTacticalInput(10);
+	Check(hunted==beforeGroups+2 && huntSelection==std::vector<Handle>({1,2}),"group snapshot is unaffected by later UI selection changes");
+	// Internet MPI uses different engine slots for the same sequence in each
+	// world. The old same-handle fixture concealed the real Workshop failure.
+	distinctWorldHandles=true;
+	for(int visualWorld : {1,2})
+	{
+		objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_WINGMAN",true}};
+		world=visualWorld; values["vrv.orders.hunttrigger"]=1;
+		const Handle visualHandle=HandleFor(1); const int before=hunted;
+		ui.PollTacticalInput();
+		Check(SoloTacticalQueue().size()==1,"collector queues one event from either visual world");
+		objects[0].selected=objects[1].selected=false;world=0;
+		Check(!IsAround(visualHandle),"fixture rejects the captured visual handle in simulation");
+		ui.ApplyTacticalInput(30);
+		Check(hunted==before+2 && huntSelection==std::vector<Handle>({HandleFor(1),HandleFor(2)}) && huntTPS==30,
+			"both visual worlds resolve the complete selection to simulation handles at30 TPS");
+	}
+	for(const char* role : {"CLASS_TURRETTANK","CLASS_SERVICE","CLASS_SCAVENGER"})
+	{
+		objects={{1,role,true}};world=2;values["vrv.orders.hunttrigger"]=1;
+		ui.PollTacticalInput();world=0;const auto before=roleOrders.size();ui.ApplyTacticalInput(30);
+		Check(roleOrders.size()==before+1 && roleOrders.back()==HandleFor(1),"each role order resolves to its simulation-world handle");
+	}
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_WINGMAN",true}};
+	world=1;values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput();
+	objects.pop_back();world=0;const int beforeMissing=hunted;ui.ApplyTacticalInput(30);
+	Check(hunted==beforeMissing,"one vanished sequence rejects the entire batch without applying the surviving subset");
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_WINGMAN",true}};
+	world=2;values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput();
+	objects[1].team=2;world=0;ui.ApplyTacticalInput(30);
+	Check(hunted==beforeMissing,"world resolution preserves complete-batch ownership validation");
+	distinctWorldHandles=false;
+	for(const auto& mixed:std::vector<std::pair<const char*,const char*>>{{"CLASS_WINGMAN","CLASS_SCAVENGER"},
+		{"CLASS_WINGMAN","CLASS_SERVICE"},{"CLASS_SERVICE","CLASS_SCAVENGER"},{"CLASS_TURRETTANK","CLASS_WINGMAN"}}) {
+		objects={{1,mixed.first,true},{1,mixed.second,true}};
+		const int beforeMixed=hunted;const auto beforeMixedRoles=roleOrders.size();const auto beforeMixedCommands=commands.size();
+		ui.PanelKey(6,10);
+		Check(hunted==beforeMixed && roleOrders.size()==beforeMixedRoles && commands.size()==beforeMixedCommands,
+			"mixed role selection rejects whole Hunt/Heal/Pool request without native fallback or partial order");
+		world=1;values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput();
+		Check(SoloTacticalQueue().empty(),"network collector never queues incompatible mixed role6");
+	}
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_SCAVENGER",true}};
+	const int beforeFilteredHunt=hunted;const auto beforeFilteredCommands=commands.size();
+	ui.HuntSelected(10);
+	Check(hunted==beforeFilteredHunt && commands.size()==beforeFilteredCommands,"Hunt capture cannot silently filter scavengers out of an incompatible selection");
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_SERVICE",true}};
+	const int beforeFilteredSecure=securedUnits;ui.SecureSelected(10);
+	Check(securedUnits==beforeFilteredSecure,"Secure capture cannot silently filter medics out of an incompatible selection");
+	UnitRadio radio;
+	UnitRadio::Unit unit = {};
+	unit.h = 1;
+	strcpy_s(radio.m_Type[0].wav[UnitRadio::R_USER1], "build.wav");
+	strcpy_s(radio.m_Type[0].wav[UnitRadio::R_OTHER], "other.wav");
+	for(const char *cls : { "CLASS_CONSTRUCTIONRIG", "CLASS_CONSTRUCTIONRIGT" })
+	{
+		objects[0].cls = cls;
+		Check(radio.TypeOf(1)==-1,"constructor keeps native radio and is excluded from synthesized acknowledgements");
+		Check(strcmp(radio.Wav(unit, radio.ReportFor(unit, CMD_UPGRADE, 2)), "build.wav") == 0,
+			"constructor Upgrade uses its existing construction acknowledgement");
+	}
+	objects[0].cls = "CLASS_WINGMAN";
+	Check(radio.ReportFor(unit, CMD_UPGRADE, 2) == UnitRadio::R_OTHER, "other units retain their own Upgrade report");
+	objects[0].cls = "CLASS_CONSTRUCTIONRIG";
+	radio.m_Type[0].wav[UnitRadio::R_USER1][0] = '\0';
+	Check(strcmp(radio.Wav(unit, radio.ReportFor(unit, CMD_UPGRADE, 2)), "other.wav") == 0,
+		"constructor without a build voice retains the existing fallback");
+	// The shared simulation path uses an explicit snapshot, even when the
+	// local player is another team and nothing is locally selected.
+	objects.clear();
+	std::vector<Handle> remote;
+	for(int i=0;i<2048;++i) { objects.push_back({2,"CLASS_WINGMAN",false}); remote.push_back(i+1); }
+	std::reverse(remote.begin(), remote.end());
+	const int localReads=localTeamReads, selectedReads=selectionReads;
+	const size_t commandCount=commands.size();
+	Check(ui.StartHuntOrder(2,remote,HuntTactics::GROUP,20,23)==2048 && huntSelection==remote &&
+		huntTeam==2 && huntMode==HuntTactics::GROUP && huntTPS==20 && huntRepair==23,
+		"shared Hunt path accepts full remote-team snapshot, explicit mode/policy and canonical order");
+	Check(localTeamReads==localReads && selectionReads==selectedReads && commands.size()==commandCount,
+		"shared Hunt application reads no local selection/team and emits no UI command");
+	const int beforeRefusals=hunted;
+	Check(ui.StartHuntOrder(1,remote,0,10,10)==0,"wrong owning team refuses whole Hunt before any start");
+	objects.back().team=3;
+	Check(ui.StartHuntOrder(2,remote,0,10,10)==0,"mixed-owner snapshot refuses whole Hunt"); objects.back().team=2;
+	objects.back().alive=false;
+	Check(ui.StartHuntOrder(2,remote,0,10,10)==0,"dead selected object refuses whole Hunt"); objects.back().alive=true;
+	objects.back().player=true;
+	Check(ui.StartHuntOrder(2,remote,0,10,10)==0,"player ship cannot be given autonomous Hunt"); objects.back().player=false;
+	objects.back().cls="CLASS_SERVICE";
+	Check(ui.StartHuntOrder(2,remote,0,10,10)==0,"medic in captured list refuses incompatible whole Hunt"); objects.back().cls="CLASS_WINGMAN";
+	auto duplicate=remote; duplicate.push_back(remote[0]);
+	Check(ui.StartHuntOrder(2,duplicate,0,10,10)==0,"duplicate snapshot object refuses whole Hunt");
+	Check(ui.StartHuntOrder(0,remote,0,10,10)==0 && ui.StartHuntOrder(MAX_TEAMS,remote,0,10,10)==0 &&
+		ui.StartHuntOrder(2,remote,3,10,10)==0 && ui.StartHuntOrder(2,remote,0,0,10)==0 &&
+		ui.StartHuntOrder(2,remote,0,10,0)==0 && ui.StartHuntOrder(2,remote,0,10,51)==0 &&
+		ui.StartHuntOrder(2,std::vector<Handle>(),0,10,10)==0,"invalid shared Hunt parameters refuse without effects");
+	Check(hunted==beforeRefusals,"all shared Hunt refusals leave existing backend jobs untouched");
+	const int oldDefenders=defended;
+	Check(ui.StartDefendOrder(2,remote)==2048 && defended==oldDefenders+2048,
+		"shared Defend accepts every remote-team craft beyond the old controller limit");
+	const int oldSecure=securedUnits;
+	ui.m_Defense.SetSecureMode(1,UnitDefense::SECURE_SIDE);
+	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_MID,70)==2048 && securedUnits==oldSecure+2048 &&
+		secureTeam==2 && secureMode==UnitDefense::SECURE_MID && secureShare==70,
+		"shared Secure accepts complete remote-team selection and explicit mode/share");
+	Check(ui.m_Defense.GetSecureMode(1)==UnitDefense::SECURE_SIDE && ui.m_Defense.GetTurretSecureShare()==50,
+		"one team's Secure order preserves other team mode and legacy default share");
+	ui.m_Defense.m_TurretSecureShare=0;
+	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_MID,50)==2048&&ui.m_Defense.GetTurretSecureShare()==50,
+		"invalid inherited default share restores documented50 percent rather than clamping to10");
+	const int oldCancelled=cancelledHunts, oldDefended=defended, oldSecured=securedUnits;
+	objects.back().team=3;
+	Check(ui.StartDefendOrder(2,remote)==0 && ui.StartSecureOrder(2,remote,0,50)==0,
+		"shared tactical paths reject complete mixed-owner snapshot"); objects.back().team=2;
+	Check(ui.StartDefendOrder(2,duplicate)==0 && ui.StartSecureOrder(2,duplicate,0,50)==0 &&
+		ui.StartSecureOrder(2,remote,3,50)==0 && ui.StartSecureOrder(2,remote,0,9)==0 &&
+		ui.StartSecureOrder(2,remote,0,101)==0,"invalid tactical snapshot/mode/share never partially starts");
+	Check(cancelledHunts==oldCancelled && defended==oldDefended && securedUnits==oldSecured,
+		"refused Defend/Secure leaves all previous jobs untouched");
+	objects.clear(); remote.clear();
+	for(int i=0;i<200;++i) { objects.push_back({2,"CLASS_TURRETTANK",false}); remote.push_back(i+1); }
+	const int oldTurrets=securedTurrets;
+	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_AGGRESSIVE,40)==200 && securedTurrets==oldTurrets+200,
+		"shared Secure accepts all200 turrets beyond old32 capture and96 registry limits");
+	Check(ui.StartDefendOrder(2,remote,80)==200,"turrets also accept the base-perimeter Defend role");
+	Check(localTeamReads==localReads&&selectionReads==selectedReads&&commands.size()==commandCount,
+		"all shared tactical entry points remain independent of local team, selection and UI commands");
+	objects.clear();
+	for(int i=0;i<512;++i) objects.push_back({1,"CLASS_WINGMAN",true});
+	const int oldLocalCombat=securedUnits;
+	ui.SecureSelected(10);
+	Check(securedUnits==oldLocalCombat+512,"local Secure uses the same complete512-unit snapshot without legacy128 truncation");
+	objects.clear();
+	for(int i=0;i<200;++i) objects.push_back({1,"CLASS_TURRETTANK",true});
+	const int oldLocalTurrets=securedTurrets;
+	ui.SecureSelected(10);
+	Check(securedTurrets==oldLocalTurrets+200,"local Secure uses full200-turret snapshot without legacy32 truncation");
+	// F captures only the aimed selectable craft, independent of group selection.
+	objects={{1,"CLASS_WINGMAN",true}}; network=false; server=true; players=1;
+	world=0;distinctWorldHandles=false;visible["|CommandPanel"]=true;visible["|CommandPanel.Command2"]=true;row2="Go To Nav";
+	row6="Hunt";visible["|CommandPanel.Command6"]=true;active["|CommandPanel.Command6"]=true;
+	ui.UpdateCommandPanel();
+	Check(active["|CommandPanel.Command6"]&&!active["VrvCommand6"],"matching native Hunt row renders once without a custom overlay");
+	visible["|CommandPanel.Command6"]=false;ui.UpdateCommandPanel();
+	Check(active["VrvCommand6"],"custom Hunt still appears when the native command is absent");
+	row6="";
+	// IA also has visual worlds; menu input must not mutate their controllers.
+	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",true}};
+	distinctWorldHandles=true;world=2;ui.m_HealVars=true;
+	values["vrv.orders.defenddeepness"]=85;values["options.instant.bool30"]=1;
+	const int beforeOffline=defended;ui.PollTacticalInput(true);
+	Check(defended==beforeOffline&&SoloTacticalQueue().size()==1,"offline visual-world Defend captures once without mutating its controller");
+	Check(SoloTacticalQueue()[0].mode==85,"Defend captures live Deepness from the UI instead of a stale world-instance setting");
+	objects[1].selected=false;world=0;ui.ApplyTacticalInput(10);
+	Check(defended==beforeOffline+1&&SoloTacticalQueue().empty(),"offline turret Defend resolves in simulation after selection is cleared");
+	ui.m_HealVars=false;distinctWorldHandles=false;world=0;
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_TURRETTANK",true}};
+	world=2;distinctWorldHandles=true;row2="Nav Bravo";
+	const size_t beforeNativeNav=commands.size();values["vrv.orders.hunttrigger"]=1;ui.PollTacticalInput(true);
+	Check(commands.size()==beforeNativeNav+1&&commands.back()=="control.command.item6.trigger"&&SoloTacticalQueue().empty(),
+		"mixed combat/turret selection retains native navigation submenu slot6");
+	row2="Go To Nav";world=0;distinctWorldHandles=false;
+	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
+	existingDefense=2;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+	const size_t beforeAuto=roleOrders.size();ui.StartNewUnits(10);
+	Check(roleOrders.size()==beforeAuto&&ui.m_NumNewUnits==0,"new-unit automation cannot overwrite a turret's already accepted Defend job");
+	ui.StartRoleOrder(1,{2},8);
+	Check(existingDefense==0&&roleOrders.back()==2,"explicit Defend Pools still cancels a fresh perimeter job immediately");
+	existingDefense=0;
+	objects={{1,"CLASS_RECYCLER",false},{1,"CLASS_RECYCLERVEHICLE",false},{1,"CLASS_WINGMAN",false}};
+	distinctWorldHandles=false;world=0;
+	UnitRadio nativeRadio;
+	Check(nativeRadio.TypeOf(1)==-1&&nativeRadio.TypeOf(2)==-1,"native recycler acknowledgements are excluded from synthesized radio");
+	Check(nativeRadio.TypeOf(3)>=0,"other craft retain the existing synthesized radio fallback");
+	network=false; objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false},{2,"CLASS_WINGMAN",true}};
+	aimed=2; const size_t beforeFollow=followed.size(); ui.FollowAimed(10);ui.ApplyTacticalInput(10);
+	Check(followed.size()==beforeFollow+1&&followed.back()==2,"IA F gives Follow me to the aimed unselected unit only");
+	for(Handle invalid : {0,3}) { aimed=invalid; ui.FollowAimed(10); }
+	objects[1].alive=false; aimed=2; ui.FollowAimed(10); objects[1].alive=true;
+	Check(followed.size()==beforeFollow+1,"empty reticle, enemies and dead craft cannot receive Follow");
+	network=true; server=true; players=1; distinctWorldHandles=true; world=1; aimed=HandleFor(2);
+	ui.FollowAimed(10);
+	Check(followed.size()==beforeFollow+1&&SoloTacticalQueue().size()==1,"MPI reticle callback only captures a sequence");
+	world=0; ui.ApplyTacticalInput(10);
+	Check(followed.size()==beforeFollow+2&&followed.back()==HandleFor(2),"MPI F resolves the aimed identity in the simulation world");
+	world=1; aimed=HandleFor(2); ui.FollowAimed(10); world=0; objects[1].team=2; ui.ApplyTacticalInput(10);
+	Check(followed.size()==beforeFollow+2,"ownership is checked again when a queued Follow is applied");
+	objects[1].team=1; world=1; ui.FollowAimed(10); world=0; players=2; ui.ApplyTacticalInput(10);
+	Check(followed.size()==beforeFollow+2&&SoloTacticalQueue().empty(),"joining player invalidates pending local Follow input");
+	// With remote peers present F uses native, synchronized selection/orders.
+	server=false; world=1; objects[0].selected=false; objects[1].selected=false; objects[2].selected=false;
+	aimed=HandleFor(2); const size_t nativeCommands=commands.size(); ui.FollowAimed(10);
+	Check(commands.size()==nativeCommands+2&&commands.back()=="control.command.action.trigger"&&SoloTacticalQueue().empty(),"MPI client F requests native reticle selection without a local simulation order");
+	visible["|CommandPanel.Command1"]=true;
+	ui.PollNativeFollow();
+	Check(commands.size()==nativeCommands+2,"native Follow waits for actual selection acknowledgement");
+	objects[0].selected=true; ui.PollNativeFollow();
+	Check(commands.size()==nativeCommands+2,"native Follow never orders an unrelated selected unit");
+	objects[0].selected=false; objects[1].selected=true; row1="Build"; ui.PollNativeFollow();
+	Check(commands.size()==nativeCommands+2,"native Follow refuses a production or other command row");
+	row1="Follow Me"; visible["|CommandPanel.Command1"]=false; ui.PollNativeFollow();
+	Check(commands.size()==nativeCommands+2,"cached Follow caption cannot authorize a hidden row");
+	visible["|CommandPanel.Command1"]=true; ui.PollNativeFollow(); ui.PollNativeFollow();
+	Check(commands.size()==nativeCommands+3&&commands.back()=="control.command.item1.trigger"&&followed.size()==beforeFollow+2,"MPI client sends native Follow exactly once after the aimed unit is selected");
+	ui.FollowAimed(10); objects[1].selected=false; const size_t expired=commands.size();
+	for(int i=0;i<15;++i) ui.PollNativeFollow();
+	objects[1].selected=true; ui.PollNativeFollow();
+	Check(commands.size()==expired,"unacknowledged native selection expires without a delayed surprise order");
+	printf("PASS: %d executed slider-boundary and command-panel transition checks.\n", checks);
+}

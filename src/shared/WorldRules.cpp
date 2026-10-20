@@ -56,13 +56,6 @@ void WorldRules::AddObject(Handle h, const char *ODFName, const char *ObjClass, 
 {
 	const int team = GetTeamNum(h);
 
-	// ivar121: a new morph tank of a human team gets its order next turn.
-	if((m_MorphDeployType >= 1) && (m_MorphDeployType <= 3) && !IsComputer &&
-		IsClass(ObjClass, "CLASS_MORPHTANK") && (m_NumMorphs < MAX_MORPHS))
-	{
-		m_Morph[m_NumMorphs++] = h;
-	}
-
 	// Deploy animations of aircraft, APCs and bombers.
 	if(IsClass(ObjClass, "CLASS_AIR") || IsClass(ObjClass, "CLASS_APC") || IsClass(ObjClass, "CLASS_BOMBER"))
 	{
@@ -418,16 +411,6 @@ void WorldRules::Execute(int TPS)
 		TPS = 10;
 	m_TPS = TPS;
 	++m_TurnCounter;
-
-	// ivar121 orders for last turn's morph tanks.
-	for(int m = 0; m < m_NumMorphs; ++m)
-	{
-		const Handle h = m_Morph[m];
-		m_Morph[m] = 0;
-		if(IsAround(h))
-			SetCommand(h, CMD_MORPH_SETDEPLOYED + (m_MorphDeployType - 1), 0);
-	}
-	m_NumMorphs = 0;
 
 	UpdateAnimations();
 	if(m_NumNavs > 0)

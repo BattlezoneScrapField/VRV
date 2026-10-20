@@ -1,6 +1,9 @@
 #include "CpuDirector.h"
 #include "MapUtils.h"
+#include "SkirmishLayout.h"
 #include "VrvLog.h"
+#include "VrvMessages.h"
+#include "BaseLayout.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -21,6 +24,9 @@ static const int kCPU_REINFORCEMENT_TURNS = 2000;
 // A recycler still on one deploy order after this many 5-second checks is
 // sent to deploy somewhere else.
 static const int kDEPLOY_STUCK_CHECKS = 4;
+
+// m_TailVersion of a save that has SaveTail() data ("VRVT").
+static const int kTAIL_VERSION = 0x54565256;
 
 static const char *kStockAIPBase = "stock_";
 
@@ -47,9 +53,17 @@ static bool IsCommBunkerClass(const char *ObjClass)
 }
 
 
+// UnitOrders asks this whether an order on one of the side's craft is the
+// APC controller's own (the radio keeps those off the air).
+static bool ApcOwnsOrder(const void *Owner, Handle h, int Cmd, Handle Who)
+{
+	return static_cast<const AiDispatch *>(Owner)->OwnsApcOrder(h, Cmd, Who);
+}
+
 CpuDirector::CpuDirector(void)
 {
 	Init();
+	m_Orders.SetOrderOwner(ApcOwnsOrder, &m_Ai);
 }
 
 void CpuDirector::Init(void)
@@ -67,6 +81,10 @@ void CpuDirector::Init(void)
 	m_HumanSkill = -1;
 	m_NumHumans = 1;
 	m_FirstAIPSwitch = DEFAULT_FIRST_AIP_SWITCH;
+	m_TailVersion = kTAIL_VERSION;
+	m_LoadTail = false;
+	m_ApcLoaded = false;
+	m_Aces.Init();
 }
 
 int CpuDirector::FindCPU(int Team) const
@@ -83,6 +101,36 @@ bool CpuDirector::IsHumanTeam(int Team) const
 		if(m_HumanTeams[j] == Team)
 			return true;
 	return false;
+}
+
+void CpuDirector::ApplyInstantTeamColors(void) const
+{
+	if(IsNetworkOn()) return;
+	// Use a readable blue human side and red primary opponent in every IA
+	// race pairing; additional hostile alliances retain distinct native colors.
+	SetFFATeamColors(TEAMCOLOR_TYPE_DEFAULT);
+	const int human = m_NumHumanTeams > 0 ? m_HumanTeams[0] : 1;
+	int red = 32, green = 96, blue = 255;
+	for(int j = 0; j < m_NumHumanTeams; ++j) SetTeamColor(m_HumanTeams[j],red,green,blue);
+	int primary = -1;
+	for(int k = 0; k < m_NumCPUs; ++k)
+		if(m_CPUGroup[k] != m_HumanGroup) { primary = k; break; }
+	for(int k = 0; k < m_NumCPUs; ++k)
+	{
+		int source = human;
+		if(m_CPUGroup[k] != m_HumanGroup)
+		{
+			int first = k;
+			for(int j = 0; j < k; ++j)
+				if(m_CPUGroup[j] == m_CPUGroup[k]) { first = j; break; }
+			source = m_CPUTeamNum[first];
+		}
+		GetFFATeamColor(TEAMCOLOR_TYPE_DEFAULT,source,red,green,blue);
+		if(m_CPUGroup[k] == m_HumanGroup) { red = 32; green = 96; blue = 255; }
+		else if(primary >= 0 && m_CPUGroup[k] == m_CPUGroup[primary]) { red = 255; green = 32; blue = 32; }
+		SetTeamColor(m_CPUTeamNum[k],red,green,blue);
+	}
+	VrvLog("IA: blue human side, red primary enemy (%d CPU teams)",m_NumCPUs);
 }
 
 
@@ -104,6 +152,8 @@ void CpuDirector::CopyCommonSettings(const Settings &s)
 	m_NumHumans = (s.NumHumans > 0) ? s.NumHumans : 1;
 	m_Ai.SetNumHumans(m_NumHumans);
 	m_Ai.SetCommanderOption(s.AiCommander);
+	m_Aces.SetSettings(HoverAces::ENEMY, s.Hover);
+	m_Aces.SetSettings(HoverAces::ALLY, s.HoverAlly);
 	m_FirstAIPSwitch = (s.FirstAIPSwitch == 0) ? DEFAULT_FIRST_AIP_SWITCH : s.FirstAIPSwitch;
 	m_HumanGroup = s.HumanGroup;
 	m_SetAlliances = s.SetAlliances;
@@ -187,13 +237,18 @@ void CpuDirector::Setup(const Settings &s)
 	// FFA skirmishes can use the player bases too; team 1 stays human.
 	// Multiplayer MPI and ordinary strategy maps keep teams 6..15.
 	const int firstCpuTeam = s.FfaSkirmish ? 2 : FIRST_CPU_TEAM;
-	// Bases in team order, preferring Enemy_<team>, then free spawnpoints.
+	// Team numbers and map positions are separate resources. A map may
+	// expose Player_N bases without matching Enemy_N paths.
 	Vector basePos[MAX_CPUS];
+	SkirmishLayout::Point bases[MAX_CPUS], humans[MAX_TEAMS];
+	const int numHumans = Clamp(s.NumHumanBases, 0, MAX_TEAMS);
+	for(int h = 0; h < numHumans; ++h)
+		humans[h] = { s.HumanBases[h].x, s.HumanBases[h].z };
 	int baseTeam[MAX_CPUS];
 	int numBases = 0;
 	bool teamUsed[MAX_TEAMS] = { false };
 	for(int j = 0; j < m_NumHumanTeams; ++j)
-		if((m_HumanTeams[j] >= 0) && (m_HumanTeams[j] < MAX_TEAMS))
+		if((m_HumanTeams[j] > 0) && (m_HumanTeams[j] < MAX_TEAMS))
 			teamUsed[m_HumanTeams[j]] = true;
 
 	for(int team = firstCpuTeam; (team < MAX_TEAMS) && (numBases < numWanted); ++team)
@@ -206,77 +261,64 @@ void CpuDirector::Setup(const Settings &s)
 			sprintf_s(pathName, "Player_%d", team);
 		if(!PathExists(pathName))
 			continue;
-		basePos[numBases] = PathStart(pathName);
-		baseTeam[numBases] = team;
-		teamUsed[team] = true;
-		++numBases;
+		const Vector pos = PathStart(pathName);
+		const SkirmishLayout::Point candidate = { pos.x, pos.z };
+		if(SkirmishLayout::ChooseComputerBase(&candidate, 1, humans, numHumans, bases, numBases, 40.0f) < 0)
+			continue; // Duplicate paths must not place two recyclers on top of each other.
+		basePos[numBases] = pos;
+		bases[numBases] = candidate;
+		const int owner = s.MpiRules && !s.FfaSkirmish ?
+			SkirmishLayout::FreeComputerTeam(firstCpuTeam,teamUsed,MAX_TEAMS) : team;
+		if(owner<0) break;
+		baseTeam[numBases++] = owner;
+		teamUsed[owner] = true;
 	}
 
 	if(numBases < numWanted)
 	{
-		SpawnpointInfo* pInfo = NULL;
-		const size_t count = GetAllSpawnpoints(pInfo, 0);
-		const size_t usable = (count < 64) ? count : 64;
-		bool taken[64] = { false };
+		std::vector<Vector> positions;
+		SpawnpointInfo *info = NULL;
+		const size_t count = GetAllSpawnpoints(info, 0);
+		if(info != NULL)
+			for(size_t sp = 0; sp < count; ++sp)
+				positions.push_back(info[sp].m_Position);
+		for(int team = 1; team < MAX_TEAMS; ++team)
+		{
+			char pathName[32];
+			sprintf_s(pathName, "Enemy_%d", team);
+			if(PathExists(pathName))
+				positions.push_back(PathStart(pathName));
+			sprintf_s(pathName, "Player_%d", team);
+			if(PathExists(pathName))
+				positions.push_back(PathStart(pathName));
+		}
+		std::vector<SkirmishLayout::Point> candidates;
+		for(size_t i = 0; i < positions.size(); ++i)
+			candidates.push_back({ positions[i].x, positions[i].z });
 
 		for(size_t tier = 0; tier < sizeof(kfBASE_SEPARATIONS) / sizeof(kfBASE_SEPARATIONS[0]); ++tier)
-		while(numBases < numWanted)
+		while((numBases < numWanted) && !candidates.empty())
 		{
-			const float separation = kfBASE_SEPARATIONS[tier];
-			int best = -1;
-			float bestDist = -1.0f;
-			for(size_t sp = 0; sp < usable; ++sp)
-			{
-				if(taken[sp])
-					continue;
-				const Vector &p = pInfo[sp].m_Position;
-
-				// Distance to the nearest human base.
-				float dHuman = 1.0e30f;
-				for(int b = 0; b < s.NumHumanBases; ++b)
-				{
-					const float d = DistanceXZ(p, s.HumanBases[b]);
-					if(d < dHuman)
-						dHuman = d;
-				}
-				if(dHuman < separation)
-					continue;
-
-				bool tooClose = false;
-				for(int b = 0; b < numBases; ++b)
-					if(DistanceXZ(p, basePos[b]) < separation)
-						tooClose = true;
-				if(tooClose)
-					continue;
-
-				if(dHuman > bestDist)
-				{
-					bestDist = dHuman;
-					best = (int)sp;
-				}
-			}
-			if(best < 0)
-				break;
-			taken[best] = true;
-
 			int team = firstCpuTeam;
 			while((team < MAX_TEAMS) && teamUsed[team])
 				++team;
 			if(team >= MAX_TEAMS)
 				break;
+			const int best = SkirmishLayout::ChooseComputerBase(&candidates[0], (int)candidates.size(),
+				humans, numHumans, bases, numBases, kfBASE_SEPARATIONS[tier]);
+			if(best < 0)
+				break;
 			teamUsed[team] = true;
-
-			basePos[numBases] = pInfo[best].m_Position;
-			baseTeam[numBases] = team;
-			++numBases;
+			basePos[numBases] = positions[best];
+			bases[numBases] = candidates[best];
+			baseTeam[numBases++] = team;
 		}
 	}
-
 	if(numBases < numWanted)
 	{
 		char msg[128];
 		sprintf_s(msg, "This map has room for %d computer base(s); %d requested.", numBases, numWanted);
-		AddToMessagesBox(msg);
+		ShowVrvMessage(msg);
 	}
 
 	m_NumCPUs = (numBases < numWanted) ? numBases : numWanted;
@@ -298,7 +340,7 @@ void CpuDirector::Setup(const Settings &s)
 	if((m_NumCPUs == 1) || !anyHostile)
 	{
 		if((m_NumCPUs > 1) && !anyHostile)
-			AddToMessagesBox("Every computer was allied with you; they all fight you instead.");
+			ShowVrvMessage("Every computer was allied with you; they all fight you instead.");
 		for(int k = 0; k < m_NumCPUs; ++k)
 			if(m_CPUGroup[k] == m_HumanGroup)
 				m_CPUGroup[k] = m_HumanGroup + 1;
@@ -374,14 +416,40 @@ void CpuDirector::BuildStartingForce(int k, const Vector &Base)
 	// Deployed by Execute(): an AIP with IdleAllCraft cancels any order
 	// given before it loads.
 
-	int built = 0;
+	int built = 0, defenseSlot = 0;
+	const Vector front=BaseFront(team,Base);
 	for(size_t u = 0; u < sizeof(units) / sizeof(units[0]); ++u)
 	{
 		if((m_Force < units[u].minForce) || (units[u].mpi && !m_MpiRules))
 			continue;
 		if(!RaceVariantODF(odf, sizeof(odf), race, units[u].odf1, Variant()))
 			RaceVariantODF(odf, sizeof(odf), race, units[u].odf2, Variant());
-		if(BuildObject(odf, team, GroundNear(Base, units[u].minR, units[u].maxR)) != 0)
+		Vector spawnPos;
+		const CachedODFInfo *info=GetCachedODFInfo(odf);
+		const bool defense=info && vrv::layout::BuildingRole(info->baseClassLabel)==vrv::layout::DEFENSE;
+		if(defense)
+		{
+			size_t count=0;GetAllGameObjectHandles(count,NULL);std::vector<Handle> handles(count);
+			std::vector<Vector> occupied;
+			if(count && GetAllGameObjectHandles(count,handles.data()))
+				for(Handle other:handles) if(IsAround(other)) {Vector p;GetPosition(other,p);occupied.push_back(p);}
+			if(!UnitDefense::BaseBuildingSite(Base,front,vrv::layout::DEFENSE,defenseSlot++,occupied,spawnPos)) continue;
+			if(!IsBuildingODF(odf)) spawnPos.y+=kfSPAWN_HEIGHT;
+		}
+		else if(IsBuildingODF(odf))
+		{
+			if(!TryBuildingGroundNear(Base, units[u].minR, units[u].maxR, spawnPos))
+			{
+				if(!RaceVariantODF(odf, sizeof(odf), race, units[u].odf2, Variant()))
+					continue;
+				spawnPos = GroundNearForODF(odf, Base, units[u].minR, units[u].maxR);
+			}
+		}
+		else
+		{
+			spawnPos = GroundNear(Base, units[u].minR, units[u].maxR);
+		}
+		if(BuildObject(odf, team, spawnPos) != 0)
 			++built;
 	}
 	VrvLog("Computer #%d: %d starting unit(s)", k + 1, built);
@@ -433,6 +501,64 @@ void CpuDirector::ApplyAlliances(void)
 
 // --------------------------------------------------------------------------
 // AIP plans
+
+Vector CpuDirector::BaseFront(int Team, const Vector &Home) const
+{
+	Vector toward(0.5f*(GetTerrainMinX()+GetTerrainMaxX()),0,0.5f*(GetTerrainMinZ()+GetTerrainMaxZ()));
+	float nearest=1.0e30f;
+	for(int team=1;team<MAX_TEAMS;++team)
+	{
+		if(team==Team || IsTeamAllied(Team,team)) continue;
+		Handle base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+		if(!base || !IsAround(base) || !IsAlive2(base)) base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_FACTORY);
+		if(!base || !IsAround(base) || !IsAlive2(base)) base=GetPlayerHandle(team);
+		if(!base || !IsAround(base)) continue;
+		Vector p;GetPosition(base,p);const float distance=DistanceXZ(Home,p);
+		if(distance<nearest) {nearest=distance;toward=p;}
+	}
+	const float distance=DistanceXZ(Home,toward);
+	return distance>1.0f ? Vector((toward.x-Home.x)/distance,0,(toward.z-Home.z)/distance) : Vector(0,0,1);
+}
+
+bool CpuDirector::PrepareBaseLayout(int k, const char *AIPFile)
+{
+	if(!AIPFile || !AIPFile[0] || k<0 || k>=m_NumCPUs || m_CPUDefeated[k]) return false;
+	const int team=m_CPUTeamNum[k];
+	Handle base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+	if(!base || !IsAround(base)) base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_FACTORY);
+	if(!base || !IsAround(base)) base=m_CPURecycler[k];
+	if(!base || !IsAround(base)) return false;
+	size_t bytes=0;LoadFile(AIPFile,NULL,bytes);
+	if(!bytes || bytes>vrv::runtime::MaxFileBytes) return false;
+	std::string text(bytes,'\0');if(!LoadFile(AIPFile,&text[0],bytes)) return false;
+	text.resize(bytes);if(!text.empty() && text.back()=='\0') text.pop_back();
+	const auto sites=vrv::layout::Sites(text,team);
+	if(sites.empty()) return false;
+	size_t count=0;GetAllGameObjectHandles(count,NULL);std::vector<Handle> handles(count);
+	std::vector<Vector> occupied;
+	if(!count || !GetAllGameObjectHandles(count,handles.data())) return false;
+	for(Handle h:handles) if(IsAround(h) && IsBuilding(h)) {Vector p;GetPosition(h,p);occupied.push_back(p);}
+	Vector home;GetPosition(base,home);const Vector front=BaseFront(team,home);
+	std::vector<Vector> places;
+	int slots[7]={};
+	for(const auto &site:sites)
+	{
+		const CachedODFInfo *info=GetCachedODFInfo(site.odf.c_str());
+		if(!info || !info->exists || !info->isBuilding) return false;
+		const auto role=vrv::layout::BuildingRole(info->baseClassLabel);Vector place;
+		if(!UnitDefense::BaseBuildingSite(home,front,role,slots[role]++,occupied,place)) return false;
+		places.push_back(place);occupied.push_back(place);
+	}
+	// Publish only a complete placement, retaining the previous valid path
+	// set if terrain or occupied foundations leave no useful layout.
+	for(size_t i=0;i<sites.size();++i)
+	{
+		size_t points=0;GetPathPoints(sites[i].name.c_str(),points,NULL);
+		if(points) SetPathPoint(sites[i].name.c_str(),0,places[i].x,places[i].z);
+		else AddPathPoint(sites[i].name.c_str(),places[i].x,places[i].z);
+	}
+	return true;
+}
 
 bool CpuDirector::FindAIPFile(char *AIPFile, size_t AIPFileSize, const char *Base, int k, AIPType Type) const
 {
@@ -505,6 +631,9 @@ CpuDirector::PlanResult CpuDirector::TryPlan(int k, AIPType Type)
 		return PLAN_MISSING;
 	}
 
+	const auto layout=vrv::layout::AipName(AIPFile,m_CPUTeamNum[k]);
+	if(layout.size()<sizeof(AIPFile) && DoesFileExist(layout.c_str()) && PrepareBaseLayout(k,layout.c_str()))
+		strcpy_s(AIPFile,layout.c_str());
 	VrvLog("Computer #%d (team %d): AIP %s", k + 1, m_CPUTeamNum[k], AIPFile);
 	::SetPlan(AIPFile, m_CPUTeamNum[k]);
 	m_Ai.SetTeamPlan(m_CPUTeamNum[k], AIPFile);
@@ -637,6 +766,7 @@ bool CpuDirector::AddObject(Handle h, const char *ObjClass, const char *ODFName,
 		const int skill = isTurret ? m_HumanTurretSkill : m_HumanSkill;
 		if(skill >= 0)
 			SetSkill(h, skill);
+		m_Aces.AddObject(h, ObjClass, ODFName, HoverAces::ALLY);
 
 		// The human deployed a recycler: the computers move on from AIP 0.
 		if(IsClass(ObjClass, "CLASS_RECYCLER"))
@@ -650,6 +780,8 @@ bool CpuDirector::AddObject(Handle h, const char *ObjClass, const char *ODFName,
 	const int k = FindCPU(team);
 	if(k < 0)
 		return false;
+
+	m_Aces.AddObject(h, ObjClass, ODFName, IsHostile(k) ? HoverAces::ENEMY : HoverAces::ALLY);
 
 	if(IsCommBunkerClass(ObjClass))
 		++m_CPUCommBunkerCount[k];
@@ -779,13 +911,42 @@ bool CpuDirector::Execute(int TPS)
 {
 	++m_TurnCounter;
 	bool changed = false;
+	if(TPS>0)
+		for(int k=0;k<m_NumCPUs;++k) if(m_TurnCounter%(10*TPS)==(k+1)%(10*TPS))
+			PrepareBaseLayout(k,GetPlan(m_CPUTeamNum[k]));
+	if(IsNetworkOn() && GetCurWorld()==0) m_Orders.RefreshEscape();
+	if(TPS>0 && m_TurnCounter%TPS==1)
+		for(int k=0;k<m_NumCPUs;++k)
+		{
+			char name[64]; sprintf_s(name,"Computer %d (Team %d)",k+1,m_CPUTeamNum[k]);
+			SetTeamNameForStat(m_CPUTeamNum[k],name);
+		}
+	// MPI edits are consumed only by the sole host's simulation. Never poll
+	// local gameplay settings in prediction worlds or with remote players.
+	if(IsNetworkOn() && GetCurWorld()==0 && ImServer() && CountPlayers()==1)
+		m_Aces.PollInstantOptions(TPS);
 
+	// Orders before this are the player's, the ones until AfterOrders VRV's.
+	m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);
 	m_Ai.Execute(TPS);
 	m_Portals.Execute(TPS);
 	m_Attachments.Execute();
 	m_World.Execute(TPS);
 	m_Carriers.Execute(TPS);
 	m_Orders.Execute(TPS);
+	m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);
+	{
+		int group[MAX_TEAMS];
+		for(int t = 0; t < MAX_TEAMS; ++t)
+			group[t] = HoverAces::NO_GROUP;
+		for(int j = 0; j < m_NumHumanTeams; ++j)
+			if((m_HumanTeams[j] > 0) && (m_HumanTeams[j] < MAX_TEAMS))
+				group[m_HumanTeams[j]] = HoverAces::ALLY;
+		for(int k = 0; k < m_NumCPUs; ++k)
+			if((m_CPUTeamNum[k] > 0) && (m_CPUTeamNum[k] < MAX_TEAMS))
+				group[m_CPUTeamNum[k]] = IsHostile(k) ? HoverAces::ENEMY : HoverAces::ALLY;
+		m_Aces.Execute(m_TurnCounter, TPS, group);
+	}
 
 	// Scrap income. The base rate rises with the force (avoid a divide by
 	// zero at force 3); MPI adds a bonus that shrinks with every human and
@@ -887,7 +1048,7 @@ int CpuDirector::UpdateDefeats(void)
 		{
 			char msg[128];
 			sprintf_s(msg, "Computer #%d has lost its base.", k + 1);
-			AddToMessagesBox(msg);
+			ShowVrvMessage(msg);
 		}
 	}
 
@@ -936,12 +1097,54 @@ bool CpuDirector::Load(bool missionSave)
 	ret = ret && Read(&b_first + 1, (int)(&b_last - &b_first - 1));
 	ret = ret && Read(&h_first + 1, (int)(&h_last - &h_first - 1));
 	ret = ret && Read(&i_first + 1, (int)(&i_last - &i_first - 1));
+	m_LoadTail = (m_TailVersion == kTAIL_VERSION);
+	m_TailVersion = kTAIL_VERSION;
 	ret = ret && m_Ai.Load(missionSave);
 	ret = ret && m_Portals.Load(missionSave);
 	ret = ret && m_Attachments.Load(missionSave);
 	ret = ret && m_World.Load(missionSave);
 	ret = ret && m_Carriers.Load(missionSave);
 	ret = ret && m_Orders.Load(missionSave);
+	return ret;
+}
+
+bool CpuDirector::SaveTail(bool missionSave)
+{
+	bool ret = m_Aces.Save(missionSave);
+	ret = ret && m_Orders.SaveTail(missionSave);
+	// The orders tail says HNTD, so a loader knows this block follows it.
+	if(!missionSave)
+		ret = ret && m_Ai.SaveApcs();
+	return ret;
+}
+
+bool CpuDirector::LoadTail(bool missionSave)
+{
+	m_ApcLoaded = false;
+	if(!missionSave && !m_LoadTail)
+	{
+		// A VRV 0.0.1 save ends here: clear the tail state, read nothing.
+		m_Aces.Load(true);
+		m_Orders.LoadTail(true);
+		VrvLog("Save from VRV 0.0.1: no hover aces or hunt fights saved in it");
+		return true;
+	}
+	bool ret = m_Aces.Load(missionSave);
+	ret = ret && m_Orders.LoadTail(missionSave);
+	m_ApcLoaded = ret && !missionSave && m_Orders.ApcTailFollows();
+	if(m_ApcLoaded)
+		ret = m_ApcLoaded = m_Ai.LoadApcs();
+	return ret;
+}
+
+bool CpuDirector::PostLoadTail(bool missionSave)
+{
+	if(!missionSave && !m_LoadTail)
+		return true;
+	bool ret = m_Aces.PostLoad(missionSave);
+	ret = m_Orders.PostLoadTail(missionSave) && ret;
+	if(m_ApcLoaded)
+		m_Ai.PostLoadApcs();
 	return ret;
 }
 
@@ -957,5 +1160,6 @@ bool CpuDirector::PostLoad(bool missionSave)
 	m_Carriers.PostLoad(missionSave);
 	m_Orders.PostLoad(missionSave);
 	ApplyAlliances();
+	for(int k=0;k<m_NumCPUs;++k) PrepareBaseLayout(k,GetPlan(m_CPUTeamNum[k]));
 	return true;
 }

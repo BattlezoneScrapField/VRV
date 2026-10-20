@@ -52,7 +52,10 @@ namespace StartKit
 	{
 		char odf[kEntryBytes + 16];
 		RaceVariantODF(odf, sizeof(odf), TeamRace, s_Odf[Index], Variant);
-		return BuildObject(odf, Team, Pos);
+		Vector spawnPos = Pos;
+		if(IsBuildingODF(odf))
+			spawnPos.y = TerrainFindFloor(spawnPos.x, spawnPos.z);
+		return BuildObject(odf, Team, spawnPos);
 	}
 
 	void Spawn(int Team, char TeamRace, int Bitmask, const Vector &Where, bool FaceCenter, const char *Variant)
@@ -60,18 +63,23 @@ namespace StartKit
 		if(!s_Read)
 			return;
 
+		std::vector<Handle> built;
 		for(int i = 0; i < s_Count; ++i)
 		{
 			if((Bitmask & (1 << i)) == 0)
 				continue;
 
-			const Handle h = BuildEntry(i, Team, TeamRace, GroundNear(Where, kScatterMin, kScatterMax), Variant);
+			char odf[kEntryBytes + 16];
+			RaceVariantODF(odf, sizeof(odf), TeamRace, s_Odf[i], Variant);
+			const Handle h = BuildObject(odf, Team, GroundNearForODF(odf, Where, kScatterMin, kScatterMax));
 			if(FaceCenter)
 				FaceMapCenter(h);
 			else
 				SetRandomHeadingAngle(h);
 			SetBestGroup(h);
+			built.push_back(h);
 		}
+		SetStartingSquadGroups(built);
 	}
 
 	void SpawnInFormation(int Team, char TeamRace, int Bitmask, const Vector &Where, const Vector &Front, const char *Variant)
@@ -83,6 +91,7 @@ namespace StartKit
 		const float rightX = Front.z;
 		const float rightZ = -Front.x;
 		int placed = 0;
+		std::vector<Handle> built;
 		for(int i = 0; i < s_Count; ++i)
 		{
 			if((Bitmask & (1 << i)) == 0)
@@ -102,7 +111,9 @@ namespace StartKit
 			const Handle h = BuildEntry(i, Team, TeamRace, pos, Variant);
 			FaceMapCenter(h);
 			SetBestGroup(h);
+			built.push_back(h);
 		}
+		SetStartingSquadGroups(built);
 	}
 
 	void Save(bool MissionSave)
@@ -115,12 +126,13 @@ namespace StartKit
 			Write(s_Odf[i], kEntryBytes);
 	}
 
-	void Load(bool MissionSave)
+	void Load(bool MissionSave, const int *PrefetchedCount)
 	{
 		if(MissionSave)
 			return;
 
-		Read(&s_Count, 1);
+		if(PrefetchedCount) s_Count = *PrefetchedCount;
+		else Read(&s_Count, 1);
 		if(s_Count < 0)
 			s_Count = 0;
 		if(s_Count > kMaxEntries)

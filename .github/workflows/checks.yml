@@ -27,7 +27,7 @@ jobs:
       - name: Parse PowerShell scripts
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($file in @('install.ps1') + @(Get-ChildItem tools -Filter '*.ps1' -File | ForEach-Object FullName)) {
+          foreach ($file in @('install.ps1', 'workshop\setup\VRV-Setup.ps1') + @(Get-ChildItem tools -Filter '*.ps1' -File | ForEach-Object FullName)) {
             $tokens = $null
             $parseErrors = $null
             $null = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $file).Path, [ref]$tokens, [ref]$parseErrors)
@@ -39,9 +39,30 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & .\tools\Test-Publishable.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Check key bindings, AI and skirmish maps
+      - name: Check key bindings, AI, skirmish maps and the Workshop kit
         run: |
           $ErrorActionPreference = 'Stop'
           & .\tools\Test-KeyBindings.ps1
           & .\tools\Test-AiOverrides.ps1
+          & .\tools\Test-RuntimeData.ps1
+          & .\tools\Test-RuntimeSession.ps1
+          & .\tools\Test-RuntimeUi.ps1
           & .\tools\Test-SkirmishCapacity.ps1
+          & .\tools\Test-NativeCatalogue.ps1
+          & .\tools\Test-NativeMissionRouter.ps1
+          & .\tools\Test-MpiPreset.ps1
+          & .\tools\Test-EscapeMenu.ps1
+          & .\tools\Test-WorkshopSetup.ps1
+          & .\tools\Test-PackageData.ps1
+          & .\tools\Test-MpiRules.ps1
+          & .\tools\Test-SaveCompatibility.ps1
+          & .\tools\Test-GroupOrders.ps1
+          & .\tools\Test-Defense.ps1
+          & .\tools\Test-Automation.ps1
+          & .\tools\Test-Preferences.ps1
+          & .\tools\Test-HoverMotion.ps1
+          & .\tools\Test-ApcHover.ps1
+          & .\tools\Test-Scavenger.ps1
+          & .\tools\Test-Hunt.ps1
+          & .\tools\Test-MpiProbe.ps1
+          & .\tools\Test-MpiIntent.ps1

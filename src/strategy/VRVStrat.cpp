@@ -1,8 +1,30 @@
 #include "../shared/DllBase.h"
 #include "VRVStrat.h"
+#include "../shared/WorkshopBootstrap.h"
+
+void Strategy02::ProcessCommand(unsigned long CRC)
+{
+	if(!m_Cpu.EscapeCommand(CRC)) DLLBase::ProcessCommand(CRC);
+}
+
+void Strategy02::PostRun(void)
+{
+	UnitOrders::ClearTacticalInput();
+	UnitRadio::ObserveSelection({});
+	ReleaseWorkshopRuntimeData();
+}
+
+void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
+{
+	m_MpiProbe.Observe(Sender,SentTurn,Message);
+}
 #include "../shared/StartKit.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/DLLUtils.h"
+#ifdef VRV_DIRECT_SOURCE_MAPS
+#include "../instant/InstantMission.h"
+#include "../shared/NativeMissionRouter.h"
+#endif
 #include "../shared/MapUtils.h"
 #include "../shared/VrvLog.h"
 
@@ -70,8 +92,11 @@ static char TempODFName[64];
 // Don't do much in constructor; do in InitialSetup()
 Strategy02::Strategy02(void)
 {
+	WantChatMessageSent = true; // Observer is inert unless explicitly enabled.
 	EnableHighTPS(m_GameTPS);
 	AllowRandomTracks(true); // If the user wants random music, we're fine with that.
+	m_Cpu.SetReactiveGoto(true);
+	m_Cpu.SetMenuOrders(true);
 
 	b_count = &b_last - &b_first - 1;
 	b_array = &b_first + 1;
@@ -777,11 +802,10 @@ void Strategy02::Init(void)
 	m_AlliedPilotTakesShip = (GetVarItemInt("network.session.ivar55") != 0);
 	// ivar119: restore players on rejoin, 1 by name, 2 by slot.
 	m_Restore.Init(GetVarItemInt("network.session.ivar119"));
-	// ivar121: the order a new morph tank gets; nav beacons stay on the map.
-	m_Cpu.SetMorphDeployType(GetVarItemInt("network.session.ivar121"));
 	m_Cpu.SetKeepNavsInside(true);
-	// Reactive Go To in local games only: the Ctrl+Space key is local.
-	m_Cpu.SetReactiveGoto(!IsNetworkOn());
+	// VRV tactical orders, reactive Go To and autonomous roles run in MP and SP:
+	m_Cpu.SetReactiveGoto(true);
+	m_Cpu.SetMenuOrders(true);
 	m_RespawnInvulnerableSecs = GetVarItemInt("network.session.ivar120");
 	if(m_RespawnInvulnerableSecs < 0)
 		m_RespawnInvulnerableSecs = 0;
@@ -1807,28 +1831,62 @@ void Strategy02::SetupCpuTeams(void)
 	s.HumanGroup = 1;
 	// AI Commander (ivar124, as in AI_Unit's MPI shell; VSR does not use it).
 	s.AiCommander = (GetVarItemInt("network.session.ivar124") != 0);
+	// Hover aces: ivar105 = 1 switches the hostile computers' off,
+	// ivar106..112 set them; ivar113 = 1 switches the human side's off,
+	// ivar114 is its chance (0 = default); see HoverAces.h.
+	HoverAces::FromNetVars(HoverAces::ENEMY, s.Hover);
+	HoverAces::FromNetVars(HoverAces::ALLY, s.HoverAlly);
 
-	// The human side: team 1's team group (teams 1-5). In FFA the humans
-	// are teams 1-10, the computers take 11-15 and the FFA alliance
-	// settings already made decide who is allied.
-	int First = 1;
-	int Last = 10;
+	// Reserve the whole human teamplay side, or the FFA lobby's player
+	// slots (including explicit slot-to-team assignments and live players).
+	bool human[MAX_TEAMS] = { false };
 	if(IsTeamplayOn())
 	{
-		First = GetFirstAlliedTeam(1);
-		Last = GetLastAlliedTeam(1);
-		if((First < 1) || (Last >= MAX_TEAMS) || (First > Last))
+		int first = GetFirstAlliedTeam(1), last = GetLastAlliedTeam(1);
+		if((first < 1) || (last >= MAX_TEAMS) || (first > last))
 		{
-			First = 1;
-			Last = 5;
+			first = 1;
+			last = 5;
+		}
+		for(int t = first; t <= last; ++t)
+			human[t] = true;
+	}
+	else
+	{
+		int limit = GetVarItemInt("network.session.ivar2");
+		if((limit < 1) || (limit >= MAX_TEAMS))
+			limit = (CountPlayers() > 0) ? CountPlayers() : 1;
+		for(int slot = 1; (slot <= limit) && (slot < MAX_TEAMS); ++slot)
+		{
+			char var[64];
+			sprintf_s(var, "network.session.ivar%d", 34 + slot);
+			const int assigned = GetVarItemInt(var);
+			human[((assigned > 0) && (assigned < MAX_TEAMS)) ? assigned : slot] = true;
+		}
+	}
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if(GetPlayerHandle(t) != 0)
+			human[t] = true;
+		if(!human[t])
+			continue;
+		s.HumanTeams[s.NumHumanTeams++] = t;
+		const Handle recy = GetObjectByTeamSlot(t, DLL_TEAM_SLOT_RECYCLER);
+		if(recy != 0)
+			GetPosition(recy, s.HumanBases[s.NumHumanBases++]);
+		else if(m_TeamIsSetUp[t])
+			s.HumanBases[s.NumHumanBases++] = Vector(m_TeamPos[3*t], m_TeamPos[3*t+1], m_TeamPos[3*t+2]);
+		else if(!IsTeamplayOn())
+		{
+			char path[32];
+			sprintf_s(path, "Player_%d", t);
+			if(PathExists(path))
+				s.HumanBases[s.NumHumanBases++] = PathStart(path);
 		}
 	}
 	s.SetAlliances = IsTeamplayOn();
-	for(int t = First; t <= Last; ++t)
-		s.HumanTeams[s.NumHumanTeams++] = t;
-	if(PathExists("Player_1"))
+	if((s.NumHumanBases == 0) && PathExists("Player_1"))
 		s.HumanBases[s.NumHumanBases++] = PathStart("Player_1");
-
 	m_Cpu.Setup(s);
 
 	// Tell the players when the map had no room for every computer.
@@ -2060,6 +2118,7 @@ void Strategy02::ExecuteCapture(void)
 
 void Strategy02::Execute(void)
 {
+	EnsureWorkshopRuntimeUi();
 	if (!m_DidInit)
 	{
 		Init();
@@ -2432,11 +2491,21 @@ EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHand
 
 bool Strategy02::Load(bool missionSave)
 {
+	return LoadData(missionSave, nullptr);
+}
+
+bool Strategy02::LoadWithStartKitCount(int Count)
+{
+	return LoadData(false, &Count);
+}
+
+bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
+{
 	EnableHighTPS(m_GameTPS);
 	SetAutoGroupUnits(false);
 
 	// Make sure we always call this
-	StartKit::Load(missionSave);
+	StartKit::Load(missionSave, PrefetchedCount);
 
 	// We're a 1.3 DLL.
 	WantBotKillMessages();
@@ -2505,6 +2574,7 @@ bool Strategy02::Load(bool missionSave)
 
 	ret = m_Cpu.Load(missionSave) && ret;
 	ret = m_Restore.Load(missionSave) && ret;
+	ret = m_Cpu.LoadTail(missionSave) && ret;
 	return ret;
 }
 
@@ -2531,6 +2601,9 @@ bool Strategy02::PostLoad(bool missionSave)
 
 	ret = m_Cpu.PostLoad(missionSave) && ret;
 	ret = m_Restore.PostLoad(missionSave) && ret;
+	ret = m_Cpu.PostLoadTail(missionSave) && ret;
+	// Older MPI saves recorded the old local-only automation switch as off.
+	m_Cpu.SetReactiveGoto(true);
 	return ret;
 }
 
@@ -2573,6 +2646,7 @@ bool Strategy02::Save(bool missionSave)
 
 	ret = m_Cpu.Save(missionSave) && ret;
 	ret = m_Restore.Save(missionSave) && ret;
+	ret = m_Cpu.SaveTail(missionSave) && ret;
 	return ret;
 }
 
@@ -2692,6 +2766,19 @@ PreGetInReturnCodes Strategy02::PreGetIn(const int curWorld, Handle pilotHandle,
 
 DLLBase *BuildMission(void)
 {
+	PrepareWorkshopRuntimeData();
+#ifdef VRV_DIRECT_SOURCE_MAPS
+	// The Workshop catalogue can reference subscribed strategy maps directly.
+	// Their original BZN still names Strategy02.dll; no rewritten BZN is needed.
+	if(DoesFileExist("vrv_runtime.list"))
+	{
+		// The current IA map description supplies this flag only for a new
+		// local mission. Saved games select their class from their own stream.
+		const bool instant=!IsNetworkOn() && IFace_GetInteger("options.instant.bool1")!=0;
+		VrvLog("Mission route: native router (new IA %d)",instant);
+		return new vrv::NativeMissionRouter<instantMission,Strategy02>(instant);
+	}
+#endif
 	return new Strategy02;
 }
 

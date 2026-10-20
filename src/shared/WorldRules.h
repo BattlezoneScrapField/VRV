@@ -5,10 +5,6 @@
 
 // VSR world rules that apply to every team and game mode, written from
 // VSR's public notes (docs/BEHAVIOR_SPEC.md sections 1, 3 and 4):
-//
-// - ivar121 "MorphTankAutoDeployType": a morph tank of a human team gets
-//   CMD_MORPH_SETDEPLOYED (1), CMD_MORPH_SETUNDEPLOYED (2) or
-//   CMD_MORPH_UNLOCK (3) as soon as it is built.
 // - Aircraft, APCs and bombers play their "deploy" animation when they
 //   deploy, and backwards when they undeploy.
 // - Strategy: a nav beacon placed outside the map is moved back inside.
@@ -39,15 +35,13 @@ public:
 		MAX_ANCHOR_ODFS = 32,
 		MAX_COMMS = 16,
 		MAX_UNDEPLOYS = 8,
-		MAX_MORPHS = 16,
+		MAX_LEGACY_MORPHS = 16,
 		MAX_LOOSE_SCRAP = 1024,
 	};
 
 	WorldRules(void);
 	void Init(void);
 
-	// ivar121 (0 none, 1 morphed, 2 unmorphed, 3 unlocked).
-	void SetMorphDeployType(int Type) { m_MorphDeployType = Type; }
 	// Strategy games keep nav beacons inside the map.
 	void SetKeepNavsInside(bool On) { m_KeepNavsInside = On; }
 
@@ -92,17 +86,17 @@ private:
 		m_Comm[MAX_COMMS],
 		m_UndeployBuilding[MAX_UNDEPLOYS],
 		m_UndeployOrder[MAX_UNDEPLOYS],
-		m_Morph[MAX_MORPHS],
+		m_LegacyMorph[MAX_LEGACY_MORPHS], // reserved: retain the VRV 0.0.1 handle block
 		h_last;
 
 	int
 		i_first,
 		m_TurnCounter,
 		m_TPS, // turns per second, from Execute()
-		m_MorphDeployType,
+		m_LegacyMorphDeployType, // reserved: retired behavior, never executed
 		m_NumAnimated,
 		m_NumNavs,
-		m_NumMorphs,
+		m_LegacyNumMorphs, // reserved: keep subsequent integer offsets unchanged
 		m_NumAnchored,
 		m_AnchorUntil[MAX_ANCHORED], // turn
 		m_NumAnchorODFs,

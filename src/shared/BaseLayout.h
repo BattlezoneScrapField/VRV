@@ -1,0 +1,123 @@
+#ifndef VRV_BASE_LAYOUT_H__
+#define VRV_BASE_LAYOUT_H__
+#include "RuntimeAi.h"
+#include <cstdint>
+
+namespace vrv { namespace layout {
+using namespace vrv::runtime;
+inline std::string AipName(const std::string &original,int team) {
+    const std::string prefix="vrv_base_"+std::to_string(team)+"_";
+    return original.compare(0,prefix.size(),prefix)==0 ? original : prefix+original;
+}
+inline std::string SiteName(const std::string &odf,int team) {
+    uint32_t hash=2166136261u;
+    for(unsigned char c:Lower(odf)) {hash^=c;hash*=16777619u;}
+    return "vrv_site_"+std::to_string(team)+"_"+std::to_string(hash);
+}
+inline bool BuildTypeKey(const std::string &key) {
+    return key.size()>9 && key.compare(0,9,"buildtype")==0 &&
+        std::all_of(key.begin()+9,key.end(),[](unsigned char c){return c>='0'&&c<='9';});
+}
+inline std::string AipData(const std::string &source) {
+    std::string result;bool quoted=false,lineComment=false,block=false;
+    for(size_t i=0;i<source.size();++i) {
+        const char c=source[i],next=i+1<source.size()?source[i+1]:'\0';
+        if(c=='\n') {lineComment=false;result+='\n';continue;}
+        if(lineComment) continue;
+        if(block) {if(c=='*'&&next=='/') {block=false;++i;result+=' ';}continue;}
+        if(!quoted && c=='/' && next=='*') {block=true;++i;result+=' ';continue;}
+        if(!quoted && (c==';' || (c=='/'&&next=='/'))) {lineComment=true;continue;}
+        if(c=='"') quoted=!quoted;
+        result+=c;
+    }
+    return result;
+}
+inline std::string ProjectAip(const std::string &original,int team) {
+    const auto data=AipData(original);const auto lines=Lines(data);const auto ini=ParseIni(data);
+    std::map<std::string,std::map<std::string,std::string>> edits;
+    for(const auto &section:ini) {
+        if(section.first.compare(0,4,"plan") || Lower(Unquote(IniValue(ini,section.first,"plantype")))!="basebuildminimums") continue;
+        for(const auto &field:section.second) {
+            if(!BuildTypeKey(field.first)) continue;
+            const auto number=field.first.substr(9),odf=Unquote(field.second);
+            if(odf.empty() || !IniValue(ini,section.first,"buildloc"+number).empty()) continue;
+            edits[section.first]["buildloc"+number]="\""+SiteName(odf,team)+"\"";
+            edits[section.first]["pathpointscanbemissing"]="true";
+        }
+    }
+    if(edits.empty()) return {};
+    std::string result,current;std::set<std::string> written;
+    auto flush=[&]() {const auto section=edits.find(current);if(section!=edits.end())
+        for(const auto &field:section->second) if(!written.count(field.first)) result+=field.first+" = "+field.second+" // VRV\r\n";};
+    for(const auto &line:lines) {
+        const auto section=Section(line);
+        if(!section.empty()) {flush();written.clear();current=section;}
+        const auto group=edits.find(current);const auto key=Key(line);
+        if(group!=edits.end() && group->second.count(key)) {
+            result+=key+" = "+group->second.at(key)+" // VRV\r\n";written.insert(key);
+        } else if(!Trim(line).empty()) result+=line+"\r\n";
+    }
+    flush();return result;
+}
+inline std::vector<int> Teams(const std::string &name) {
+    std::smatch match;std::vector<int> teams;
+    static const std::regex teamFile(".*[a-z]([0-9]{1,2})_[0123als]\\.aip",std::regex::icase);
+    if(std::regex_match(name,match,teamFile)) {
+        const int source=std::stoi(match[1].str());
+        if(source==6) for(int t=2;t<=5;++t) teams.push_back(t); // FindAIPFile's existing FFA fallback.
+        if(source>0 && source<16) teams.push_back(source);
+    } else for(int t=1;t<16;++t) teams.push_back(t);
+    return teams;
+}
+inline std::map<std::string,std::string> ProjectAips(const std::map<std::string,std::string> &originals) {
+    std::map<std::string,std::string> outputs;size_t bytes=0;
+    for(const auto &source:originals) for(int team:Teams(source.first)) {
+        const auto name=AipName(source.first,team);if(name.size()>63 || !SafeName(name,".aip")) continue;
+        auto text=ProjectAip(source.second,team);
+        if(!text.empty()) {
+            bytes+=text.size();if(outputs.size()>=4096 || bytes>64*1024*1024) throw std::runtime_error("base AIP output budget exceeded");
+            outputs.emplace(name,std::move(text));
+        }
+    }
+    return outputs;
+}
+struct Site {std::string name,odf;};
+inline std::vector<Site> Sites(const std::string &aip,int team) {
+    const auto ini=ParseIni(aip);std::map<std::string,std::string> unique;
+    const auto prefix="vrv_site_"+std::to_string(team)+"_";
+
+    for(const auto &section:ini) {
+        if(Lower(Unquote(IniValue(ini,section.first,"plantype")))!="basebuildminimums") continue;
+        for(const auto &field:section.second) {
+            if(!BuildTypeKey(field.first)) continue;
+            const auto location=Unquote(IniValue(ini,section.first,"buildloc"+field.first.substr(9)));
+            if(location.compare(0,prefix.size(),prefix)==0) unique.emplace(location,Unquote(field.second));
+        }
+    }
+    std::vector<Site> result;for(const auto &site:unique) result.push_back({site.first,site.second});return result;
+}
+enum Role { DEFENSE, FACTORY, ARMORY, TECH, POWER, SERVICE, OTHER };
+inline Role BuildingRole(const std::string &root) {
+    const auto c=Lower(root);
+    if(c=="turret" || c=="turrettank" || c=="shieldtower") return DEFENSE;
+    if(c=="factory") return FACTORY;
+    if(c=="armory") return ARMORY;
+    if(c=="techcenter" || c=="bomberbay") return TECH;
+    if(c=="powerplant" || c=="powerlung") return POWER;
+    if(c=="servicebay" || c=="supplydepot") return SERVICE;
+    return OTHER;
+}
+struct Offset {float forward,lateral;};
+inline Offset Candidate(Role role,int slot,int attempt) {
+    static const float lanes[]={0,1,-1,2,-2,3,-3};
+    const float lane=lanes[(slot+attempt)%7];
+    if(role==DEFENSE) return {140.0f+35.0f*(attempt/7+slot/7),70.0f*lane};
+    // Bases can back onto a cliff. Rear flanks beside the recycler are
+    // still sheltered by the forward gun line and keep construction viable.
+    if(attempt>=21) return {attempt>=28?0.0f:-30.0f,90.0f*lane};
+    const float depth=role==TECH?160.0f:role==POWER?70.0f:role==SERVICE?60.0f:90.0f;
+    const float side=role==FACTORY?70.0f:role==ARMORY?-70.0f:role==SERVICE?140.0f:0.0f;
+    return {-depth-30.0f*(attempt/7),side+60.0f*lane};
+}
+} }
+#endif

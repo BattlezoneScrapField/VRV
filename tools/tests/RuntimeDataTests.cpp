@@ -1,0 +1,134 @@
+#include "RuntimeData.h"
+#include "RuntimeAi.h"
+#include "RuntimeSources.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+using namespace vrv::runtime;
+static int checks=0;
+static void Check(bool ok) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)); }
+template<class F> void Reject(F action) { bool rejected=false; try { action(); } catch(const std::exception&) { rejected=true; } Check(rejected); }
+static std::string Read(const std::filesystem::path& p) {
+    std::ifstream file(p,std::ios::binary); if(!file) throw std::runtime_error("missing fixture: "+p.string());
+    return std::string(std::istreambuf_iterator<char>(file),{});
+}
+int main(int argc,char** argv) {
+    try {
+        Check(SafeName("ivtank_vsr.vrvpatch",".vrvpatch"));
+        for(const auto& name:{"../ivtank.odf","C:ivtank.odf","a\\ivtank.odf","a/ivtank.odf","..odf","ivtank.exe"}) Check(!SafeName(name,".odf"));
+        const std::string source="// preserved\n[GameObjectClass]\nclassLabel=\"wingman\"\naiName=\"TankFriend\"\n[CraftClass]\nGOmsg=\"a//b.wav\" // comment\ncanHunt=0\ncanHunt=0\nselectMsg=\"untouched.wav\"\n[Other]\ncanHunt=0\n";
+        const std::string recipe="[VRVRecipe]\nsource=ivtank.odf\n[Set.GameObjectClass]\naiName=\"AttachWingman\"\n[Set.CraftClass]\ncanHunt=1\ngoMsg=\"vrv_quiet.wav\"\n[Remember.CraftClass]\ngoMsg=1\n";
+        const auto projected=ProjectOdf(source,recipe);
+        const auto lines=Lines(projected);
+        Check(Get(lines,"vrvradio","gomsg")=="\"a//b.wav\"");
+        Check(Get(lines,"craftclass","gomsg")=="\"vrv_quiet.wav\"");
+        Check(Get(lines,"craftclass","canhunt")=="1");
+        Check(Get(lines,"other","canhunt")=="0");
+        Check(Get(lines,"craftclass","selectmsg")=="\"untouched.wav\"");
+        Check(projected.find("// preserved")!=projected.npos);
+        Check(Get(lines,"gameobjectclass","ainame")=="\"AttachWingman\"");
+        Check(Get(Lines(ProjectOdf("[Other]\nkeep=7\n",recipe)),"craftclass","canhunt")=="1");
+        Reject([&]{ProjectOdf(source,recipe+"[Unknown]\nx=1\n");});
+        Reject([&]{ProjectOdf(source,"[VRVRecipe]\nsource=../a.odf\n");});
+        Reject([&]{ProjectOdf(source,recipe+"[Set.CraftClass]\ncanHunt=2\n");});
+        Reject([]{Lines(std::string(MaxFileBytes+1,'a'));});
+        Reject([]{Lines(std::string("x\0y",3));});
+        Reject([]{ProjectKeys("valid",std::string(MaxFileBytes,'a'));});
+        Reject([]{ProjectKeys("valid",std::string("x\0y",3));});
+        const auto keys=ProjectKeys("Bind(\"F1\",\"help\");\n// VRV key bindings\nobsolete\n","// VRV key bindings\nnew\n");
+        Check(keys.find("help")!=keys.npos && keys.find("obsolete")==keys.npos);
+        Check(ProjectKeys(keys,"// VRV key bindings\nnew\n")==keys);
+        const std::string panel="CreateControl(\"CommandPanel\",\"WINDOW\")\n{\nOnEvent(\"PressCommand0\") { Cmd(\"control.command.item0.trigger\"); }\n}\n";
+        Check(ProjectCommand(panel,"OWN_ROWS").find("OWN_ROWS")!=std::string::npos);
+        const auto routed=ProjectCommand(panel+"OnEvent(\"PressCommand7\") {Cmd(\"control.command.item7.trigger\");}\n","OWN_ROWS");
+        Check(routed.find("script.vrv.tactical.key7")!=std::string::npos&&routed.find("control.command.item0.trigger")!=std::string::npos);
+        Reject([&]{ProjectCommand(panel+panel,"ROWS");});
+        Reject([&]{ProjectCommand("unknown","ROWS");});
+        Reject([&]{ProjectCommand(panel+"// VRV COMMAND ROOTS BEGIN","ROWS");});
+        std::string escape="Exec(\"bzescape_play.cfg\");\nCreateControl(\"EscapePanel\",\"WINDOW\") {\n";
+        for(const auto& event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Game"}) escape+="OnEvent(\""+std::string(event)+"\") { Cmd(\"original.}\"); // { ignored\n }\n";
+        escape+="}\n";
+        for(bool network:{false,true}) {
+            const auto out=ProjectEscape(escape,network);
+            Check(out.find("Cmd(\"original.}\");")!=out.npos);
+            Check(out.find("script.vrv.escape.enter")!=out.npos);
+            Check(out.find("Exec(\"vrv_escape_heal.cfg\");")!=out.npos);
+            Check(out.find("FadeIn(\"|VrvEscapeAces\");")!=out.npos);
+            Check(out.find("FadeIn(\"|VrvEscapeNetwork\");")!=out.npos == network);
+            if(network) {
+                const auto start=out.find("OnEvent(\"Game\")");
+                Check(out.substr(start,ClosingBrace(out,out.find('{',start))-start).find("FadeIn(\"|VrvEscapeNetwork\");")!=out.npos);
+            }
+            Reject([&]{ProjectEscape(out,network);});
+        }
+        Reject([&]{ProjectEscape(escape+"OnEvent(\"Play\") {}",false);});
+        Reject([&]{ProjectEscape("unknown",false);});
+        Reject([]{ClosingBrace("{ // no end",0);});
+        Check(Section("[CraftClass] // current source comment")=="craftclass");
+        std::map<std::string,Ini> inheritance={{"root",ParseIni("[GameObjectClass]\nclassLabel=\"wingman\"\n")},{"variant",ParseIni("[GameObjectClass]\nclassLabel=\"root\"\n")}};
+        Check(RootClass(inheritance,"variant")=="wingman");
+        inheritance["root"]=ParseIni("[GameObjectClass]\nclassLabel=\"variant\"\n");
+        Check(RootClass(inheritance,"variant").empty());
+        Reject([]{ProjectAi({},"[VRVAiPolicy]\nversion=2\n");});
+        Reject([]{ProjectAi({},"[VRVAiPolicy]\nversion=1\n");});
+        Reject([]{ParseIni("[Policy]\nkey=1\nkey=2\n",true);});
+        const std::string quiet="RIFF"+std::string(40,'\0'), spoken="RIFF"+std::string("voice\0bytes",11);
+        const auto radio=ProjectRadio({{"unit.odf","[VrvRadio]\ngoMsg=\"voice.wav\"\notherMsg=\"voice.wav\"\nattackMsg=\"../outside.wav\"\n"}},quiet,[&](const std::string& name){Check(name=="voice.wav");return spoken;});
+        Check(radio.size()==2 && radio.at("voice.wav")==quiet && radio.at("vrv_voice_voice.wav")==spoken);
+        Reject([&]{ProjectRadio({},"invalid",[](const std::string&){return "";});});
+        std::map<std::string,std::string> archived={{"variant.odf","[GameObjectClass]\nclassLabel=\"packed_base\"\n"}};
+        int archiveReads=0;
+        CompleteAiOriginals(archived,[&](const std::string& name) {
+            ++archiveReads;
+            return name=="packed_base.odf" ? "[GameObjectClass]\nclassLabel=\"wingman\"\n" : "";
+        });
+        Check(archived.size()==2 && archiveReads==2);
+        Check(RootClass({{"variant",ParseIni(archived.at("variant.odf"))},{"packed_base",ParseIni(archived.at("packed_base.odf"))}},"variant")=="wingman");
+        Check(SafeOdfName("projectile(not used).odf"));
+        Check(!SafeOdfName("../outside.odf"));
+        Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/workshop/content/624970/123456/VRV/Missions/Instant.dll")).filename()=="624970");
+        Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/common/BZ2R/battlezone2.exe")).filename()=="624970");
+        Check(WorkshopRoot(std::filesystem::path("X:/unrelated/Instant.dll")).empty());
+        if(argc==4) {
+            const std::filesystem::path originals=argv[1], recipes=argv[2], out=argv[3];
+            std::filesystem::create_directory(out);
+            auto write=[&](const std::string& name,const std::string& text){std::ofstream file(out/name,std::ios::binary); file<<text; if(!file) throw std::runtime_error("fixture write failed");};
+            std::map<std::string,std::string> current;
+            for(const auto& name:DiscoverOdfs({originals})) current.emplace(name,Read(originals/name));
+            CompleteAiOriginals(current,[&](const std::string& name) {
+                const auto packed=originals.parent_path()/"packed"/name;
+                return std::filesystem::is_regular_file(packed) ? Read(packed) : std::string();
+            });
+            Check(current.count("packed_tank.odf")==1);
+            const auto policy=Read(recipes/"vrv_ai_policy.ini");
+            const auto ai=ProjectAi(current,policy);
+            Check(ai.count("ivarchived_vsr.odf")==1);
+            Check(Get(Lines(ai.at("packed_tank.odf")),"craftclass","gomsg")=="\"vrv_quiet.wav\"");
+            Check(Get(Lines(ai.at("ivarchived_vsr.odf")),"craftclass","gomsg")=="\"vrv_quiet.wav\"");
+            Check(Get(Lines(ai.at("ivarchived_vsr.odf")),"vrvradio","gomsg")=="\"packed.wav\"");
+            Check(Get(Lines(ai.at("ivtank_vsr.odf")),"craftclass","attackmsg")=="\"vrv_quiet.wav\"");
+            for(const auto& file:ai) write(file.first,file.second);
+            Reject([&]{AiSourceRoots("../outside\n",{originals},originals,originals/"absent");});
+            Reject([&]{AiSourceRoots("99999999\n",{originals},originals,originals/"absent");});
+            Reject([&]{ProjectAi({{"../unit.odf",""}},policy);});
+            const auto tree=out.parent_path()/("discovery-"+out.filename().string());
+            const auto workshop=tree/"steamapps"/"workshop"/"content"/"624970";
+            const auto dependency=workshop/"123456"/"units"/"nested", stock=tree/"stock", addon=tree/"addon";
+            std::filesystem::create_directories(dependency);
+            std::filesystem::create_directories(stock); std::filesystem::create_directories(addon);
+            {std::ofstream file(dependency/"Unit (new).ODF");file<<"[GameObjectClass]\nclassLabel=\"wingman\"\n";}
+            {std::ofstream file(stock/"unit (new).odf");file<<"[GameObjectClass]\nclassLabel=\"wingman\"\n";}
+            const auto roots=AiSourceRoots("123456\n",{tree/"absent",workshop},stock,addon);
+            Check(roots.size()==3);
+            const auto names=DiscoverOdfs(roots);
+            Check(names.size()==1 && names.count("unit (new).odf"));
+            write("bzgame_keys.cfg",ProjectKeys(Read(originals/"bzgame_keys.cfg"),Read(recipes/"vrv_runtime_keys.cfg")));
+            write("bzgame_command.cfg",ProjectCommand(Read(originals/"bzgame_command.cfg"),Read(recipes/"vrv_runtime_command.cfg")));
+            write("bzescape.cfg",ProjectEscape(Read(originals/"bzescape.cfg"),false));
+            write("bznopause.cfg",ProjectEscape(Read(originals/"bznopause.cfg"),true));
+        }
+        std::cout<<"PASS: "<<checks<<" native runtime checks\n";
+        return 0;
+    } catch(const std::exception& error) { std::cerr<<error.what()<<"\n"; return 1; }
+}

@@ -1,0 +1,74 @@
+// Execute the production loader against an observable engine resource boundary.
+#include <algorithm>
+#include <cstdarg>
+#include <iostream>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+static bool runtimeUiPending=false, network=false;
+static std::set<std::string> resources;
+static std::vector<std::string> executed, deactivated;
+struct SessionBoundary {
+    bool remove=false;
+    void RetainFiles() {remove=false;}
+    void RemoveFilesOnRelease() {remove=true;}
+    ~SessionBoundary() {executed.emplace_back(remove?"remove-session":"retain-session");}
+};
+static std::unique_ptr<SessionBoundary> activeRuntimeSession;
+static bool DoesFileExist(const char* name) { return resources.count(name)!=0; }
+static bool IsNetworkOn() { return network; }
+static void IFace_Exec(const char* name) { executed.emplace_back(std::string("raw:")+name); }
+[[maybe_unused]] static void IFace_ExecScaled(const char* name,bool menu) { executed.emplace_back(std::string(menu?"menu:":"hud:")+name); }
+static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name); }
+static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
+static void VrvLog(const char*,...) {}
+#include "runtime_ui_impl.inc"
+static int checks=0;
+static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
+static void Reset(bool net) {
+    runtimeUiPending=true; network=net; executed.clear(); deactivated.clear();
+    resources={"vrv_runtime_command.cfg",net?"bznopause.cfg":"bzescape.cfg","vrv_runtime_keys.cfg"};
+}
+int main() {
+    try {
+        Reset(false); runtimeUiPending=false;
+        EnsureWorkshopRuntimeUi();
+        Check(executed.empty()&&deactivated.empty(),"legacy/no-preparation must not modify UI");
+        for(bool net:{false,true}) {
+            Reset(net);
+            EnsureWorkshopRuntimeUi();
+            const std::vector<std::string> expected={"hud:vrv_runtime_command.cfg",net?"menu:bznopause.cfg":"menu:bzescape.cfg","raw:vrv_runtime_keys.cfg"};
+            Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
+            Check(!runtimeUiPending,"successful UI load consumes preparation once");
+            Check(deactivated.size()==13,"all custom controls start inactive");
+            Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
+            EnsureWorkshopRuntimeUi();
+            Check(executed==expected&&deactivated.size()==13,"every later gameplay tick must be a no-op");
+            const auto required=resources;
+            for(const auto& missing:required) {
+                Reset(net); resources.erase(missing);
+                EnsureWorkshopRuntimeUi();
+                Check(executed.empty()&&deactivated.empty(),"missing resource must refuse before any UI side effect");
+                Check(!runtimeUiPending,"failed generation does not retry each gameplay tick");
+            }
+        }
+        Reset(false);
+        ReleaseWorkshopRuntimeData();
+        Check(executed.empty()&&!runtimeUiPending,"legacy release changed the VFS or left UI pending");
+        activeRuntimeSession=std::make_unique<SessionBoundary>();
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"raw:vrv_runtime_source.cfg","remove-session"},"cleanup deleted files before unmounting the VFS");
+        Check(!activeRuntimeSession,"release retained a live lease");
+        ReleaseWorkshopRuntimeData();
+        Check(executed.size()==2,"second release changed resources again");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"retain-session"},"missing unmount config deleted mounted files");
+        Check(!runtimeUiPending&&!activeRuntimeSession,"failed unmount left UI/lease state active");
+        std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
+        return 0;
+    } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
+}

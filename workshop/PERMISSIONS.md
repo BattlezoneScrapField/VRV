@@ -1,0 +1,76 @@
+# Permission requests before the public Workshop release
+
+[docs/LICENSING.md](../docs/LICENSING.md) explains why these are needed.
+Send them before the item goes public; keep it Hidden or Friends only until
+the answers are in. Record each answer here (date, who, what was allowed),
+and keep a screenshot or a link to the message.
+
+| Who | Why | Status |
+|---|---|---|
+| Feared_1, General BlackDragon (VSR) | VSR page: "Please do not use any converted VSR BZCC content without permission." | not asked |
+| Gravey (Graves), Gravey's VSR Map Pack | Pack page: "Use of these maps in other mods may only be done via permission first." | not asked |
+| Aegeis, Aegeis VSR Map Pack and MPI AIP levels 4-5 | Pack page: "for use with VSR only" | not asked |
+
+## VSR team (Feared_1, General BlackDragon)
+
+> Hi Feared_1, hi GBD,
+>
+> I am vacuum34. I would like to publish VRV (Vacuum Recycler Variant) on
+> the BZCC Workshop and ask for your permission first, because the VSR page
+> asks for it.
+>
+> What VRV is: five open-source mission DLLs (Strategy02, Instant,
+> deathmatch01, mpinstant, StratCTF) built from the public BZ2 1.3 mission
+> source plus new code. They run on the VSR data players already have:
+> https://github.com/vacterro/vacuum_recycler_variant
+>
+> What the Workshop item would and would not do:
+>
+> - It lists VSR and its eight packs as required items and loads VSR's data
+>   from the player's own VSR item. No VSR file is uploaded.
+> - A setup script on the player's computer makes local copies: VSR's
+>   multiplayer strat maps as Instant Action skirmishes, and patched copies
+>   of some unit ODFs (Hunt command, AI process and aim settings). These
+>   copies stay on that computer.
+> - VSR behaviour (ST options, ST Capture, MPI, portals, carriers ...) is
+>   written from the VSR Documents and from play, not from VSR's DLLs.
+> - The page credits the VSR team and every pack author and says VRV is not
+>   made or endorsed by the VSR team.
+>
+> Is this OK with you? If you want anything changed (name, wording, what it
+> touches, a different way to depend on VSR), tell me and I will change it
+> before it goes public. I also have a list of bugs I found in the 1.3
+> source and in VSR, each with a tested fix, and can send it to you.
+
+## Gravey
+
+> Hi Gravey,
+>
+> I am vacuum34, making VRV, a set of open mission DLLs that runs on VSR's
+> data: https://github.com/vacterro/vacuum_recycler_variant
+>
+> Your map pack page asks for permission before the maps are used in other
+> mods, so I am asking. VRV would list your pack as a required item (as VSR
+> does), load the maps from the player's own copy, and make a local Instant
+> Action copy of each strat map on the player's computer so they can be
+> played against computers. Nothing of the pack is uploaded, and the
+> Workshop page credits you.
+>
+> May VRV do that? If not, I will leave your pack out of VRV.
+
+## Aegeis
+
+> Hi Aegeis,
+>
+> I am vacuum34, making VRV, a set of open mission DLLs that runs on VSR's
+> data: https://github.com/vacterro/vacuum_recycler_variant
+>
+> Your map pack says it is for use with VSR only, so I would like to ask
+> whether VRV may use it. VRV runs on VSR and would list your pack as a
+> required item, load it from the player's own copy, make local Instant
+> Action copies of its strat maps, patch three of its unit ODFs locally
+> (Hunt command and AI settings), and offer your level 4 and 5 MPI plans on
+> its Instant Action screen. Nothing of yours is uploaded, and the Workshop
+> page credits you.
+>
+> Is that OK with you?

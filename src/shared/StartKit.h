@@ -29,7 +29,7 @@ namespace StartKit
 	// The host's list goes out with the game state, so a joining machine
 	// spawns from the same list as the host.
 	void Save(bool MissionSave);
-	void Load(bool MissionSave);
+	void Load(bool MissionSave, const int *PrefetchedCount = NULL);
 }
 
 #endif // START_KIT_H__

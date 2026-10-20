@@ -1,13 +1,19 @@
 #include "UnitOrders.h"
 #include "MapUtils.h"
 #include "ObjectScan.h"
+#include "SkirmishLayout.h"
 #include "VrvLog.h"
+#include "VrvMessages.h"
+#include "VrvPreferences.h"
+#include "UnitRadio.h"
 
 #include <AiCmds.h>
 
 #include <math.h>
+#include <cmath>
 #include <stdio.h>
 #include <string.h>
+#include <set>
 
 // Scavenger orders are looked at every this many turns.
 static const int kCHECK_TURNS = 2;
@@ -36,16 +42,6 @@ static const int kMAX_TRIES = 3;
 // Pools looked at for enemies, nearest first.
 static const int kPOOLS_CHECKED_FOR_ENEMIES = 5;
 
-// Heal All: at this health a target counts as repaired.
-static const float kHEALED = 0.98f;
-// Targets with an enemy craft this close, or this close to an enemy
-// recycler or factory, are left out.
-static const float kHEAL_DANGER = 150.0f;
-static const float kHEAL_ENEMY_BASE = 400.0f;
-// Damaged units this close to the truck are serviced when no building is.
-static const float kHEAL_UNITS_NEAR = 150.0f;
-// A truck this close to its recycler is home.
-static const float kHEAL_HOME = 60.0f;
 // Ctrl+Space marks the selected units on Go To for this long.
 // Go To orders that units take within this long after Ctrl+Space are
 // forced. The key sets the flag and gives the order together, the order
@@ -57,22 +53,246 @@ static const float kNEW_GOTO_DISTANCE = 5.0f;
 // Set to 1 by the Ctrl+Space binding; read and cleared here. An unused
 // shell variable that exists for the whole session.
 static const char *kFORCE_GOTO_VAR = "options.instant.bool31";
+// m_FighterInGoto while a reactive Go To unit fights; it drives on after.
+static const int kGOTO_FIGHTING = 2;
+// The fight ends this far from where the unit turned, or after this long.
+static const float kRESUME_LEASH = 250.0f;
+static const int kRESUME_MAX_FIGHT_SECONDS = 90;
+// After a kill, an enemy that hit it meanwhile this close is next.
+static const float kANSWER_RANGE = 200.0f;
+// A Go To that ends this close needs no resuming.
+static const float kRESUME_DONE = 15.0f;
+// Command panel lines read for the log (control.command.item<n>.text), and
+// how many layouts one mission logs at most.
+static const int kPANEL_LINES = 10;
+static const int kPANEL_LOG_MAX = 64;
+// Set to 1 by key 7 (Defend); read and cleared here.
+static const char *kDEFEND_VAR = "options.instant.bool30";
+// Set to 1 by key 8 (Secure Pools); read and cleared here.
+static const char *kSECURE_VAR = "options.instant.bool29";
+static const char *kHUNT_VAR = "vrv.orders.hunttrigger";
+static const char *kOPT_HUNT_MODE_VAR = "vrv.orders.huntmode";
+static const char *kOPT_DEFEND_DEPTH_VAR = "vrv.orders.defenddeepness";
+static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
+// Go To Nav (line 2) with Ctrl held, either way round (Ctrl+2 then the nav,
+// or 2 then Ctrl with the nav's number), is forced. The game's key bindings
+// never see Ctrl with a number key, so local games read it from Windows:
+// a Go To Nav within this long of Ctrl being down is forced, and so are
+// the ones the other selected units take within kFORCE_WINDOW_SECONDS.
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
+#pragma comment(lib, "user32.lib")
+static const int kVK_SHIFT = 0x10;
+static const int kVK_CONTROL = 0x11;
+static const float kCTRL_NAV_SECONDS = 4.0f;
+// Units that take the Hold order this soon after key 7 start Defend.
+static const float kHOLD_WINDOW_SECONDS = 1.0f;
 
-// Seconds between looks: while repairing (is it still safe?) and when idle.
-static const int kHEAL_BUSY_LOOK_SECONDS = 5;
-static const int kHEAL_IDLE_LOOK_SECONDS = 5;
+// Hunt: an enemy this close is attacked on the way, and only when it is
+// this much closer than the hunt's own target (as AiDispatch's hunters).
+static const float kHUNT_SCAN_RANGE = 250.0f;
+static const float kHUNT_SWITCH_SHARE = 0.6f;
+// Marker of the SaveTail() block ("HNT1"); a VRV 0.0.1 save has none.
+static const int kTAIL_TAG = 0x31544E48;
+
+// Marker of the SaveTail() block from VRV 0.0.2 on ("HNT2"): the hunt
+// fights, then m_Tail and UnitDefense's jobs; "HNT3" adds m_Build last.
+static const int kTAIL_TAG2 = 0x32544E48;
+static const int kTAIL_TAG3 = 0x33544E48;
+// "HNT4": Heal All (HealAll::SaveTail) after m_Build.
+static const int kTAIL_TAG4 = 0x34544E48;
+// "HNT5": execution state needed to resume the same turn after a network join.
+static const int kTAIL_TAG5 = 0x35544E48;
+// "HNT6": HNT5 followed by the save's Auto Target setting.
+static const int kTAIL_TAG6 = 0x36544E48;
+static const int kTAIL_TAG7 = 0x37544E48; // HNT6 followed by Secure Pools mode.
+static const int kTAIL_TAG8 = 0x38544E48; // HNT7 followed by Hunt mode and dynamic cohorts.
+static const int kTAIL_TAG9 = 0x39544E48; // HNT8 followed by turret Defend depth.
+static const int kTAIL_TAG10 = 0x41544E48; // HNTA: independent AutoBuild choices and next Cap producer.
+static const int kTAIL_TAG11 = 0x42544E48; // HNTB: independent Defend Pools turret share.
+static const int kTAIL_TAG12 = 0x43544E48; // HNTC: AutoBaseNav setting, anchors and beacons.
+static const int kTAIL_TAG13 = 0x44544E48; // HNTD: HNTC, then the APC block (AiDispatch::SaveApcs) after this tail.
+
+// Scavenger autonomy: a pass every few seconds; a free pool this close to a
+// scavenger that is at least this healthy; pools this close to an enemy
+// recycler or factory are left alone, and so is a pool a scavenger could
+// not deploy on, for this long.
+static const int kAUTO_SECONDS = 2;
+static const float kAUTO_POOL_RANGE = 350.0f;
+static const float kAUTO_DEPLOY_HEALTH = 0.5f;
+static const float kAUTO_ENEMY_BASE = 400.0f;
+static const int kAUTO_POOL_RETRY_SECONDS = 120;
+// Idle this long: it scavenges. Idle again within kSCAVENGE_FAILED_SECONDS
+// of that (no scrap left): it drives home, to within kHOME_DISTANCE of the
+// recycler, and scavenges again from there every kHOME_RETRY_SECONDS.
+static const int kIDLE_SECONDS = 5;
+static const int kSCAVENGE_FAILED_SECONDS = 20;
+static const int kHOME_RETRY_SECONDS = 30;
+// The same while quiet (Settings::Talkative off): each try is a radio line.
+static const int kHOME_RETRY_SECONDS_QUIET = 120;
+static const float kHOME_DISTANCE = 120.0f;
+// A scavenger on Scavenge that moved less than this in this long finds no
+// scrap either.
+static const float kSCAVENGE_MOVED = 10.0f;
+static const int kSCAVENGE_STUCK_SECONDS = 30;
+// Repair trips: service pods this close count; repaired at this health; a
+// trip ends after this long; the bay repairs units this close to it; after
+// a trip that did not repair it, or with nowhere to go, it tries again after
+// these.
+static const float kREPAIR_POD_RANGE = 400.0f;
+static const float kREPAIRED = 0.9f;
+static const int kREPAIR_MAX_SECONDS = 60;
+static const float kREPAIR_AT_DEPOT = 40.0f;
+static const int kREPAIR_AGAIN_SECONDS = 5;
+static const int kREPAIR_RETRY_SECONDS = 20;
+enum { SCAV_NONE, SCAV_POOL, SCAV_REPAIR };
+enum { IDLE_SCAVENGE, IDLE_SCAVENGED, IDLE_HOME };
+
+// Hunt refresh: a hunter left idle this long hunts again.
+static const int kHUNT_IDLE_SECONDS = 5;
+// Hunt that stands: the AI processes of assault tanks and rocket tanks
+// (AssaultTankProcess, SupportProcess) take the Hunt command VRV's AI
+// overrides give them (canHunt) and stand still on it. A hunter that has
+// moved less than this in this long on Hunt, shooting at nothing, is hunted
+// for by VRV (HuntStands).
+static const float kHUNT_STALL_MOVED = 10.0f;
+static const int kHUNT_STALL_SECONDS = 5;
+
+// Auto Service Pod: Shift+P sets this (an unused shell variable, as
+// kFORCE_GOTO_VAR); at most this many pods near the recycler.
+static const char *kPOD_VAR = "options.instant.bool23";
+static const int kMAX_AUTO_PODS = 8;
+static const float kAUTO_POD_RADIUS = 200.0f;
+
+// Esc > VRV Orders: the variables, their ranges and the defaults. Autonomy
+// is stored as "off" so that a profile that never set it (0) has it on.
+static const char *kOPT_AUTO_OFF_VAR = "options.instant.bool20";
+static const char *kOPT_REPAIR_VAR = "vrv.orders.repairpercent";
+static const char *kOPT_POD_VAR = "vrv.orders.podseconds";
+static const char *kOPT_NEW_UNITS_VAR = "options.instant.bool24";
+static const char *kOPT_STACK_OFF_VAR = "options.instant.bool25";
+static const char *kOPT_TALK_VAR = "options.instant.bool27";
+// AutoBuild: 0 off, 1..9 the recycler's build item, 11..19 the factory's.
+static const char *kOPT_BUILD_VAR = "options.instant.bool28";
+static const char *kOPT_BUILD_RECYCLER = "vrv.orders.buildrecycleritem";
+static const char *kOPT_BUILD_FACTORY = "vrv.orders.buildfactoryitem";
+static const char *kOPT_BUILD_PRIORITY = "vrv.orders.buildpriority";
+static const int kBUILD_FACTORY_BASE = 10;
+// The names of the recycler's and the factory's build items 1..9 for the
+// menu. No stock page or map uses these; 11..14 only another mod's own
+// pages (workshop 2319157982, which VRV does not load); 6, 7 and 10 are
+// left alone (that mod's maps set string10).
+static const int kRECYCLER_NAME_STRINGS[9] = { 29, 30, 31, 4, 9, 11, 12, 13, 14 };
+static const int kFACTORY_NAME_STRINGS[9] = { 20, 21, 22, 23, 24, 25, 26, 27, 28 };
+// AutoBuild: orders to the producer use this priority (see AutoBuildStep);
+// a build that has not started this long after its CMD_DONE is given up.
+static const int kBUILD_PRIORITY = 1;
+static const float kBUILD_START_SECONDS = 4.0f;
+static const char *const kPRODUCER_NAME[] = { "off", "recycler", "factory" };
+// Set to 1 once a game has written the settings: before that the values
+// are the profile's untouched zeros, or clamped by the menu's ranges.
+static const char *kOPT_SET_VAR = "options.instant.bool26";
+static const int kREPAIR_PERCENT_MIN = 1, kREPAIR_PERCENT_MAX = 50, kREPAIR_PERCENT_DEFAULT = 25;
+static const int kPOD_SECONDS_MIN = 5, kPOD_SECONDS_MAX = 15, kPOD_SECONDS_DEFAULT = 10;
+// Esc > VRV Orders > Heal All: every options.instant variable is taken, so
+// the page has variables of its own, made by this file
+// (mod\Data\Config\Escape, written by tools\New-InstantPages.ps1). The DLL
+// runs it at the start of every mission, as the escape screen does; making
+// a variable that is there already does nothing from a cfg file (VSR runs
+// its vsrbasesetup.cfg the same way). Reading a variable that does not
+// exist would crash, so nothing is read without the file.
+static const char *kHEAL_VARS_CFG = "vrv_heal_vars.cfg";
+static const char *kESCAPE_ORDERS_CFG = "vrv_escape_orders.cfg";
+static const char *kOPT_HEAL_MODE_VAR = "vrv.heal.mode";
+static const char *kOPT_HEAL_RECYCLER_VAR = "vrv.heal.recycler";
+static const char *kOPT_HEAL_FACTORY_VAR = "vrv.heal.factory";
+static const char *kOPT_HEAL_BUILDINGS_VAR = "vrv.heal.buildings";
+static const char *kOPT_HEAL_SHARE_VAR = "vrv.heal.share";
+static const char *kOPT_HEAL_PATIENT_VAR = "vrv.heal.patient";
+static const char *kOPT_AUTOTARGET_VAR = "vrv.orders.autotarget";
+static const char *kOPT_TURRET_SECURE_SHARE_VAR = "vrv.orders.turretsecureshare";
+static const char *kOPT_TURRET_DEFEND_SHARE_VAR = "vrv.orders.turretdefendshare";
+static const char *kOPT_SECURE_MODE_VAR = "vrv.orders.securemode";
+enum { kTURRET_SECURE_SHARE_DEFAULT = 50, kTURRET_SECURE_SHARE_MIN = 10, kTURRET_SECURE_SHARE_MAX = 100 };
+
+// New units: a craft built this long after the start is new; it starts its
+// job this long after it was built (the game has put it in a group then).
+static const int kNEW_UNIT_START_SECONDS = 10;
+static const char *const kNEW_UNITS_NAME[] = { "Defend", "Hunt", "off" };
+static const float kNEW_UNIT_SECONDS = 1.5f;
+static const int kNEW_UNIT_EXIT_SECONDS = 20;
 
 static bool IsClass(const char *ObjClass, const char *Name)
 {
 	return _stricmp(ObjClass, Name) == 0;
 }
 
-// Craft that fight: reactive Go To applies to these (not turrets).
+// A team a human plays (computer teams follow their AI plan).
+static bool IsHumanTeam(int Team)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return false;
+	if(GetPlayerHandle(Team) != 0)
+		return true;
+	if(IsTeamplayOn())
+	{
+		const int first = GetFirstAlliedTeam(Team), last = GetLastAlliedTeam(Team);
+		for(int t = first; (t > 0) && (t < MAX_TEAMS) && (t <= last); ++t)
+			if(GetPlayerHandle(t) != 0)
+				return true;
+	}
+	return false;
+}
+
+// The Service Pod a recycler builds (its build item with classLabel
+// "servicepod"). False when it has none.
+static bool PodODF(Handle Recycler, char *Out, size_t OutSize)
+{
+	char cfg[64] = "";
+	Out[0] = '\0';
+	if((Recycler == 0) || !GetObjInfo(Recycler, Get_CFG, cfg))
+		return false;
+	return FindBuildItem(cfg, "servicepod", Out, OutSize);
+}
+
+static bool IsTurretCraft(Handle h)
+{
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	return IsClass(objClass, "CLASS_TURRETTANK");
+}
+
+// Craft that fight: reactive Go To and Hunt apply to these and to turrets.
 static bool IsFighterClass(const char *ObjClass)
 {
 	return IsClass(ObjClass, "CLASS_WINGMAN") || IsClass(ObjClass, "CLASS_HOVER") ||
 		IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") ||
-		IsClass(ObjClass, "CLASS_WALKER") || IsClass(ObjClass, "CLASS_MORPHTANK");
+		IsClass(ObjClass, "CLASS_WALKER") || IsClass(ObjClass, "CLASS_MORPHTANK") ||
+		IsClass(ObjClass, "CLASS_ARTILLERY");
+}
+
+static bool IsBaseCraft(Handle h)
+{
+	if((h == 0) || !IsAround(h))
+		return false;
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	return IsClass(objClass, "CLASS_RECYCLERVEHICLE") || IsClass(objClass, "CLASS_RECYCLER") ||
+		IsClass(objClass, "CLASS_CONSTRUCTIONRIG") || IsClass(objClass, "CLASS_CONSTRUCTIONRIGT");
+}
+
+static bool IsSquadCraft(Handle h)
+{
+	if(IsPlayer(h))
+		return false;
+	if((h == 0) || !IsAround(h) || !IsCraftButNotPerson(h) || IsPlayer(h) || IsDeployed(h))
+		return false;
+	if(IsBuilding(h) || IsBaseCraft(h))
+		return false;
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	if(IsClass(objClass, "CLASS_SERVICEPOD"))
+		return false;
+	return true;
 }
 
 static float DistanceTo(Handle a, Handle b)
@@ -87,7 +307,7 @@ static float DistanceTo(Handle a, Handle b)
 static void TellOwner(Handle Scav, const char *Text)
 {
 	if(GetTeamNum(Scav) == GetLocalPlayerTeamNumber())
-		AddToMessagesBox(Text);
+		ShowVrvMessage(Text);
 }
 
 // A slot in Array (Count entries used) that is free or whose object is
@@ -105,20 +325,403 @@ static int FreeSlot(Handle *Array, int &Count, int Max)
 }
 
 
-UnitOrders::UnitOrders(void)
+// SetIntegerRange does not repair an existing profile value. Normalize the
+// slider variables before any escape page can draw, including in multiplayer
+// where local menu values must never become simulation settings.
+static void NormalizeMenuSliders(void)
 {
+	const struct Slider { const char *name; int min, max, initial; } sliders[] = {
+		{ kOPT_DEFEND_DEPTH_VAR, 10, 100, 40 },
+		{ kOPT_REPAIR_VAR, 1, 50, 25 },
+		{ kOPT_POD_VAR, 5, 15, 10 },
+		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, 50 },
+		{ kOPT_TURRET_DEFEND_SHARE_VAR, 10, 100, 50 },
+		{ kOPT_HEAL_RECYCLER_VAR, 0, 95, 50 },
+		{ kOPT_HEAL_FACTORY_VAR, 0, 95, 30 },
+		{ kOPT_HEAL_BUILDINGS_VAR, 0, 95, 0 },
+		{ kOPT_HEAL_SHARE_VAR, 10, 100, 50 },
+		{ kOPT_HEAL_PATIENT_VAR, 50, 100, 90 }
+	};
+	for(size_t i = 0; i < sizeof(sliders) / sizeof(sliders[0]); ++i)
+	{
+		const int value = IFace_GetInteger(sliders[i].name);
+		if((value < sliders[i].min) || (value > sliders[i].max))
+			IFace_SetInteger(sliders[i].name, sliders[i].initial);
+	}
+}
+
+static bool CanUseTacticalInput(void)
+{
+	return !IsNetworkOn() || (ImServer() && CountPlayers() == 1);
+}
+
+UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false)
+{
+	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
+	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
+	if(m_HealVars)
+	{
+		IFace_Exec(kHEAL_VARS_CFG);
+		NormalizeMenuSliders();
+		// Mission commands survive mission/DLL reloads in the engine VarSys.
+		// A VarSys guard (not a DLL static) prevents duplicate registration.
+		if(IFace_GetInteger("script.vrv.escape.ready") != 1)
+		{
+			const char *commands[] = { "script.vrv.escape.enter", "script.vrv.escape.leave", "script.vrv.escape.play", "script.vrv.escape.orders", "script.vrv.escape.heal" };
+			for(size_t i=0;i<_countof(commands);++i) IFace_CreateCommand(commands[i]);
+			IFace_CreateInteger("script.vrv.escape.ready", 1);
+		}
+		int profile[VrvPreferences::COUNT]; VrvPreferences::Load(profile);
+		IFace_SetInteger(kESCAPE_LANDING_VAR, profile[VrvPreferences::ORDERS-1]);
+		if(IFace_GetInteger("script.vrv.escape.refreshready")!=1)
+		{
+			IFace_CreateCommand("script.vrv.escape.refresh");
+			IFace_SetInteger("script.vrv.escape.refreshready",1);
+		}
+		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
+		{
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+				IFace_CreateCommand(command);
+			IFace_SetInteger("script.vrv.escape.pages.ready",1);
+		}
+		if(IFace_GetInteger("script.vrv.tactical.ready") != 1)
+		{
+			IFace_CreateCommand("script.vrv.tactical.refresh");
+			IFace_CreateInteger("script.vrv.tactical.ready",1);
+		}
+		if(IFace_GetInteger("script.vrv.tactical.keys.ready") != 1)
+		{
+			const char* commands[]={"script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
+			for(const auto* command:commands)IFace_CreateCommand(command);
+			IFace_CreateInteger("script.vrv.tactical.keys.ready",1);
+		}
+	}
+}
+
+static bool &PodToggleRequest(void);
+
+// ProcessCommand runs synchronously from UI events even while Esc pauses
+// Execute. Escape events change presentation; tactical events enter the local
+// command adapter before the engine can clear its selection.
+bool UnitOrders::EscapeCommand(unsigned long CRC)
+{
+	if(CRC==CalcCRC("script.vrv.escape.refresh")) {RefreshEscape();return true;}
+	int page=-1;
+	if(CRC==CalcCRC("script.vrv.escape.openaces")) page=0;
+	if(CRC==CalcCRC("script.vrv.escape.openorders")) page=1;
+	if(CRC==CalcCRC("script.vrv.escape.openheal")) page=2;
+	if(CRC==CalcCRC("script.vrv.escape.opengame")) page=3;
+	const bool defaults=CRC==CalcCRC("script.vrv.escape.defaults");
+	if(page>=0 || defaults)
+	{
+		if(!m_HealVars) return true;
+		if(page!=3 && !CanUseTacticalInput())
+		{
+			ShowVrvMessage("VRV live settings currently require a sole MPI host.");
+			return true;
+		}
+		if(defaults)
+		{
+			int values[VrvPreferences::COUNT]; VrvPreferences::Defaults(values);
+			VrvPreferences::Apply(values,0,VrvPreferences::COUNT);
+			return true; // Simulation polling applies the edits after the UI event.
+		}
+		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover"}) IFace_Deactivate(name);
+		IFace_SetInteger("vrv.escape.observedopen",1);
+		IFace_SetInteger("vrv.escape.tabseen",IFace_GetInteger("options.page"));
+		IFace_SetInteger("vrv.escape.custom",page==3?-1:page);
+		if(page==3)
+		{
+			if(IsNetworkOn()) {IFace_SetInteger("options.page",4);IFace_Activate("|NoPauseGame");IFace_Activate("|VrvEscapeNetwork");}
+			else {IFace_Activate("|EscapePlay");IFace_Activate("|VrvEscapeAces");IFace_Deactivate("|EscapePlay.AchMovCreGroup");}
+		}
+		else if(page==0) IFace_Activate("|VrvEscapeHover");
+		else IFace_Activate(page==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
+		return true;
+	}
+	if(CRC == CalcCRC("script.vrv.tactical.refresh")) { PollTacticalInput(true); return true; }
+	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
+	for(int key=6;key<=9;++key)
+	{
+		char name[64];sprintf_s(name,"script.vrv.tactical.key%d",key);
+		if(CRC!=CalcCRC(name))continue;
+		if(!IsNetworkOn() && key==9) PanelKey(key,m_LastTPS>0?m_LastTPS:10);
+		else if(key<9)
+		{
+			const char* flags[]={kHUNT_VAR,kDEFEND_VAR,kSECURE_VAR};
+			IFace_SetInteger(flags[key-6],1);PollTacticalInput(true);
+		}
+		// Auto Pod is team state owned by the simulation instance. The UI
+		// world only validates the selected recycler by the visible panel row,
+		// then asks world 0 to toggle it.
+		else
+		{
+			// The row is visible only after the UI timer refreshed this mode.
+			if(m_PanelMode & 4) PodToggleRequest() = true;
+			else IFace_ConsoleCmd("control.command.item9.trigger");
+		}
+		return true;
+	}
+	const bool enter=CRC==CalcCRC("script.vrv.escape.enter");
+	const bool leave=CRC==CalcCRC("script.vrv.escape.leave");
+	int choice=-1;
+	if(CRC==CalcCRC("script.vrv.escape.play")) choice=0;
+	if(CRC==CalcCRC("script.vrv.escape.orders")) choice=1;
+	if(CRC==CalcCRC("script.vrv.escape.heal")) choice=2;
+	if(!enter && !leave && choice<0) return false;
+	if(!m_HealVars) return true;
+	if(choice>=0)
+	{
+		IFace_SetInteger(kESCAPE_LANDING_VAR, choice);
+		if(!IsNetworkOn())
+		{
+			int profile[VrvPreferences::COUNT]; VrvPreferences::Load(profile);
+			profile[VrvPreferences::ORDERS-1]=choice;
+			VrvPreferences::Store(profile);
+		}
+		return true;
+	}
+	if(leave)
+	{
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		FlushOptions(); return true;
+	}
+	// Native MPI always enters on Game. Do not apply an Instant Action
+	// landing preference on top of that native window.
+	if(IsNetworkOn())
+	{
+		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover"}) IFace_Deactivate(name);
+		IFace_SetInteger("options.page",4);
+		IFace_Activate("|NoPauseGame"); IFace_Activate("|VrvEscapeNetwork");
+		return true;
+	}
+	// With remote players, retain native landing until settings have a shared
+	// turn transport. A sole host can use the same pages as local play.
+	if(!CanUseTacticalInput()) return true;
+	int mode=IFace_GetInteger(kESCAPE_LANDING_VAR);
+	if(mode<0 || mode>2) { mode=0; IFace_SetInteger(kESCAPE_LANDING_VAR,0); }
+	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeHover");
+	if(mode==0)
+	{
+		IFace_Activate("|EscapePlay"); IFace_Activate("|VrvEscapeAces");
+		IFace_Deactivate("|EscapePlay.AchMovCreGroup");
+	}
+	else
+	{
+		IFace_Deactivate("|EscapePlay"); IFace_Deactivate("|VrvEscapeAces");
+		IFace_Activate(mode==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
+	}
+	return true;
+}
+
+// Native escape handlers may already be cached when a mission DLL loads.
+// Observe actual native page changes from an independent UI timer instead of
+// relying on a second definition of EscapePanel replacing those handlers.
+void UnitOrders::RefreshEscape(void)
+{
+	if(!m_HealVars) return;
+	const bool open=IFace_GetInteger("options.entered")!=0;
+	const bool wasOpen=IFace_GetInteger("vrv.escape.observedopen")!=0;
+	const int tab=IFace_GetInteger("options.page");
+	int custom=IFace_GetInteger("vrv.escape.custom");
+	const bool nativeReturned=custom>=0 &&
+		(IFace_IsActive("NoPauseGame") || IFace_IsActive("EscapePlay"));
+	if((!open && wasOpen) || (open && (!wasOpen || tab!=IFace_GetInteger("vrv.escape.tabseen") || nativeReturned)))
+	{
+		VrvLog("Escape UI: open %d, tab %d, previous custom %d",open?1:0,tab,custom);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		custom=-1;
+		IFace_SetInteger("vrv.escape.custom",-1);
+		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
+		IFace_SetInteger("vrv.escape.tabseen",open?tab:-1);
+	}
+	if(!open) return;
+	if(!wasOpen && !IsNetworkOn())
+	{
+		const int landing=IFace_GetInteger(kESCAPE_LANDING_VAR);
+		if(landing==1 || landing==2) EscapeCommand(CalcCRC(landing==1?"script.vrv.escape.openorders":"script.vrv.escape.openheal"));
+		custom=IFace_GetInteger("vrv.escape.custom");
+	}
+	const bool play=custom<0 && tab==0;
+	const bool game=custom<0 && IsNetworkOn() && tab==4;
+	if(IFace_IsActive("VrvEscapeAces")!=play) {if(play) IFace_Activate("|VrvEscapeAces");else IFace_Deactivate("|VrvEscapeAces");}
+	if(IFace_IsActive("VrvEscapeNetwork")!=game) {if(game) IFace_Activate("|VrvEscapeNetwork");else IFace_Deactivate("|VrvEscapeNetwork");}
+}
+
+UnitOrders::~UnitOrders(void)
+{
+	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
 }
 
 void UnitOrders::Init(void)
 {
+	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
+	PersistMenuPreferences(); // The engine can reuse the mission object for a new game.
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
+	memset(m_HuntTarget, 0, sizeof(m_HuntTarget));
+	memset(m_FighterGotoWho, 0, sizeof(m_FighterGotoWho));
+	m_CtrlSeen = -1;
+	m_CtrlUsed = -1;
+	m_CtrlOrderUntil = -1;
+	memset(m_HuntStillX, 0, sizeof(m_HuntStillX));
+	memset(m_HuntStillZ, 0, sizeof(m_HuntStillZ));
+	memset(m_HuntDriven, 0, sizeof(m_HuntDriven));
+	memset(m_HuntFlankUntil, 0, sizeof(m_HuntFlankUntil));
+	memset(m_HuntRepairSpot, 0, sizeof(m_HuntRepairSpot));
+	memset(m_HuntRepairDepot, 0, sizeof(m_HuntRepairDepot));
+	memset(m_HuntRepairStarted, 0, sizeof(m_HuntRepairStarted));
+	memset(m_HuntRepairRetry, 0, sizeof(m_HuntRepairRetry));
+	memset(m_FighterPrevCmd, 0, sizeof(m_FighterPrevCmd));
+	memset(m_FighterPrevWho, 0, sizeof(m_FighterPrevWho));
+	memset(m_FighterPrevX, 0, sizeof(m_FighterPrevX));
+	memset(m_FighterPrevZ, 0, sizeof(m_FighterPrevZ));
+	memset(m_RescueUnit, 0, sizeof(m_RescueUnit));
+	memset(m_RescueWindowUntil, 0, sizeof(m_RescueWindowUntil));
+	m_Shift4Turn = -1000;
+	for(int f = 0; f < MAX_FIGHTERS; ++f)
+		m_HuntStillTurn[f] = -1;
+	memset(m_FighterTarget, 0, sizeof(m_FighterTarget));
+	memset(m_FighterBreakX, 0, sizeof(m_FighterBreakX));
+	memset(m_FighterBreakZ, 0, sizeof(m_FighterBreakZ));
+	memset(m_FighterBreakTurn, 0, sizeof(m_FighterBreakTurn));
+	m_PanelSeen[0] = '\0';
+	m_PanelLogged = 0;
+	m_PanelMode = -1;
+	m_Defense.Init();
+	ResetTail();
+	memset(m_NewUnit, 0, sizeof(m_NewUnit));
+	memset(m_NewUnitTurn, 0, sizeof(m_NewUnitTurn));
+	memset(m_NewUnitCmd, 0, sizeof(m_NewUnitCmd));
+	m_NumNewUnits = 0;
+	m_PodDoneTurn = 0;
+	m_PodCheck = false;
+	m_LastTPS = 10;
+	m_MenuOptions = false;
+	m_TailLoaded = false;
+	m_ApcTailFollows = false;
+	m_OptionsPrimed = false;
+	m_SecureMode = UnitDefense::SECURE_SIDE;
+	m_HuntMode = HuntTactics::CHAOS;
+	m_DefendDeepness = 40;
+	m_NativeFollowSequence = m_NativeFollowFrames = 0;
+	m_Hunt.Init();
+	m_OptionsTurn = 0;
+	m_OptionsSeen = m_Tail.settings;
+	memset(&m_Build, 0, sizeof(m_Build));
+	m_Build.producer = AUTOBUILD_FACTORY;
+	m_Build.item = 3;
+	m_AutoRecyclerItem = 1;
+	m_AutoFactoryItem = 3;
+	m_AutoBuildNext = AUTOBUILD_FACTORY;
+	VrvPreferences::Defaults(m_PreferencesSeen);
+	static_assert(_countof(m_PreferencesSeen) == VrvPreferences::COUNT, "Preference field count");
+	m_BuildNamesRecycler = -1;
+	m_BuildNamesFactory = -1;
+	m_BuildSeen = -1;
+	m_Heal.Init();
+	m_HealSeen = m_Heal.GetSettings();
+	m_AutoTarget = 0;
+	m_AutoTargetSeen = 0;
+	m_AutoTargetLast = 0;
+	m_AutoTargetTurn = -1000;
+	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
+	m_TurretSecureShareSeen = kTURRET_SECURE_SHARE_DEFAULT;
+	m_Defense.SetTurretSecureShare(m_TurretSecureShare);
+	m_TurretDefendShare = 50;
+	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
+	m_AutoBaseNav = 1;
+	memset(m_BaseNav, 0, sizeof(m_BaseNav));
+	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
+	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
+	memset(m_ScoutPainted, 0, sizeof(m_ScoutPainted));
+	m_ScoutPaintTurn = -1000;
+}
+
+void UnitOrders::ResetTail(void)
+{
+	memset(&m_Tail, 0, sizeof(m_Tail));
+	// Resolve the new game's team after its recycler exists. Saved 0 remains
+	// an explicit Off and overwrites this default when a save is loaded.
+	m_Tail.podTeam = -1;
+	m_Tail.settings.ScavAuto = 1;
+	m_Tail.settings.RepairPercent = kREPAIR_PERCENT_DEFAULT;
+	m_Tail.settings.PodSeconds = kPOD_SECONDS_DEFAULT;
+	m_Tail.settings.NewUnits = NEW_DEFEND;
+	m_Tail.settings.StackGroups = 1;
+	m_Tail.settings.Talkative = 0;
+	for(int s = 0; s < MAX_SCAVS; ++s)
+	{
+		m_Tail.scavIdleSince[s] = -1;
+		m_Tail.scavResumePool[s] = -1;
+	}
+	for(int f = 0; f < MAX_FIGHTERS; ++f)
+		m_Tail.huntIdleSince[f] = -1;
+}
+
+int UnitOrders::RegisterFighter(Handle h, const char *ObjClass)
+{
+	if((h == 0) || !(IsFighterClass(ObjClass) || IsClass(ObjClass, "CLASS_TURRETTANK")))
+		return -1;
+	for(int f = 0; f < m_NumFighters; ++f)
+		if(m_Fighter[f] == h)
+			return f;
+	int u = FreeSlot(m_Fighter, m_NumFighters, MAX_FIGHTERS);
+	if((u < 0) && IsHumanTeam(GetTeamNum(h)))
+	{
+		// Evict an AI-team or turret entry so human-team combat craft are never dropped.
+		for(int f = 0; f < m_NumFighters; ++f)
+		{
+			if((m_Fighter[f] != 0) && (!IsHumanTeam(GetTeamNum(m_Fighter[f])) || IsTurretCraft(m_Fighter[f])))
+			{
+				u = f;
+				break;
+			}
+		}
+	}
+	if(u >= 0)
+	{
+		m_Fighter[u] = h;
+		m_FighterInGoto[u] = 0;
+		m_FighterForced[u] = 0;
+		m_FighterTarget[u] = 0;
+		m_FighterGotoWho[u] = 0;
+		m_HuntTarget[u] = 0;
+		m_HuntStillTurn[u] = -1;
+		m_HuntDriven[u] = 0;
+		m_HuntFlankUntil[u] = 0;
+		m_HuntRepairSpot[u] = 0;
+		m_HuntRepairDepot[u] = 0;
+		m_HuntRepairStarted[u] = 0;
+		m_HuntRepairRetry[u] = 0;
+		m_FighterPrevCmd[u] = CMD_NONE;
+		m_FighterPrevWho[u] = 0;
+		m_FighterPrevX[u] = 0.0f;
+		m_FighterPrevZ[u] = 0.0f;
+		m_Tail.huntOn[u] = 0;
+		m_Tail.huntIdleSince[u] = -1;
+	}
+	return u;
 }
 
 void UnitOrders::AddObject(Handle h, const char *ObjClass)
 {
+	m_Defense.AddObject(h, ObjClass);
+	// A craft a human team built: it gets its job soon
+	// (StartNewUnits). The starting force is left as it is.
+	if(m_ReactiveGoto && (m_NumNewUnits < MAX_NEW_UNITS) && (m_TurnCounter > kNEW_UNIT_START_SECONDS * m_LastTPS) &&
+		(IsFighterClass(ObjClass) || IsClass(ObjClass, "CLASS_ARTILLERY") || IsClass(ObjClass, "CLASS_TURRETTANK") ||
+		IsClass(ObjClass, "CLASS_SCAVENGER") || IsClass(ObjClass, "CLASS_SCAVENGERH") ||
+		IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH")) &&
+		IsHumanTeam(GetTeamNum(h)))
+	{
+		m_NewUnit[m_NumNewUnits] = h;
+		m_NewUnitTurn[m_NumNewUnits] = m_TurnCounter;
+		m_NewUnitCmd[m_NumNewUnits] = -1;
+		++m_NumNewUnits;
+	}
 	if(IsClass(ObjClass, "CLASS_DEPOSIT"))
 	{
 		const int p = FreeSlot(m_Pool, m_NumPools, MAX_POOLS);
@@ -131,25 +734,12 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 		if(e >= 0)
 			m_Extractor[e] = h;
 	}
-	else if(IsFighterClass(ObjClass))
-	{
-		const int u = FreeSlot(m_Fighter, m_NumFighters, MAX_FIGHTERS);
-		if(u >= 0)
-		{
-			m_Fighter[u] = h;
-			m_FighterInGoto[u] = 0;
-			m_FighterForced[u] = 0;
-		}
-	}
+	else if(IsFighterClass(ObjClass) || IsClass(ObjClass, "CLASS_TURRETTANK"))
+		RegisterFighter(h, ObjClass);
 	else if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH"))
 	{
-		const int t = FreeSlot(m_Truck, m_NumTrucks, MAX_TRUCKS);
-		if(t >= 0)
-		{
-			m_Truck[t] = h;
-			m_TruckTarget[t] = 0;
-			m_TruckJob[t] = 0;
-		}
+		if(IsHumanTeam(GetTeamNum(h)))
+			m_Heal.AddObject(h, ObjClass);
 	}
 	else if(IsClass(ObjClass, "CLASS_SCAVENGER") || IsClass(ObjClass, "CLASS_SCAVENGERH"))
 	{
@@ -160,6 +750,13 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 			m_ScavPool[s] = -1;
 			m_ScavTries[s] = 0;
 			m_ScavDeployOrdered[s] = 0;
+			m_Tail.scavAuto[s] = SCAV_NONE;
+			m_Tail.scavIdleSince[s] = -1;
+			m_Tail.scavIdleStep[s] = IDLE_SCAVENGE;
+			m_Tail.scavIdleTurn[s] = 0;
+			m_Tail.scavRepairSpot[s] = 0;
+			m_Tail.scavRepairRetry[s] = 0;
+			m_Tail.scavResumePool[s] = -1;
 		}
 	}
 }
@@ -281,6 +878,7 @@ void UnitOrders::UpdateScav(int s, int TPS)
 		{
 			VrvLog("Find Pool: scavenger %d deployed (%s)", scav, objClass);
 			m_ScavPool[s] = -1;
+			m_Tail.scavAuto[s] = SCAV_NONE;
 			return;
 		}
 		if(command != CMD_UNDEPLOY)
@@ -296,6 +894,7 @@ void UnitOrders::UpdateScav(int s, int TPS)
 	{
 		VrvLog("Find Pool: scavenger %d got command %d, job off", scav, command);
 		m_ScavPool[s] = -1;
+		m_Tail.scavAuto[s] = SCAV_NONE;
 		return;
 	}
 
@@ -304,11 +903,21 @@ void UnitOrders::UpdateScav(int s, int TPS)
 	if(lost || tooLong)
 	{
 		m_ScavPool[s] = -1;
-		const int next = (++m_ScavTries[s] < kMAX_TRIES) ? FindPool(scav) : -1;
+		// The autonomy's own job: that pool is left alone for a while and
+		// the scavenger goes back to scavenging.
+		const bool autoJob = (m_Tail.scavAuto[s] == SCAV_POOL);
+		if(autoJob)
+		{
+			m_Tail.scavAuto[s] = SCAV_NONE;
+			if(tooLong && !lost)
+				m_Tail.poolRetry[p] = m_TurnCounter + kAUTO_POOL_RETRY_SECONDS * TPS;
+		}
+		const int next = (!autoJob && (++m_ScavTries[s] < kMAX_TRIES)) ? FindPool(scav) : -1;
 		if(next < 0)
 		{
-			Stop(scav, 0);
-			TellOwner(scav, "Scavenger: could not deploy on a pool.");
+			// No pool for it: it scavenges instead of standing about.
+			VrvLog("Find Pool: scavenger %d found no pool to deploy on, scavenges", scav);
+			SetCommand(scav, CMD_SCAVENGE, kPLAYER_PRIORITY);
 			return;
 		}
 		SendToPool(s, next);
@@ -358,6 +967,7 @@ void UnitOrders::AssignPools(void)
 		}
 		m_ScavPool[s] = -1;
 		m_ScavTries[s] = 0;
+		m_Tail.scavAuto[s] = SCAV_NONE;
 		hunters[numHunters++] = s;
 	}
 
@@ -381,11 +991,11 @@ void UnitOrders::AssignPools(void)
 		}
 		if(bestH < 0)
 		{
-			// No pool left for the rest.
+			// No pool left for the rest: they scavenge instead.
 			for(int h = 0; h < numHunters; ++h)
 			{
-				Stop(m_Scav[hunters[h]], kPLAYER_PRIORITY);
-				TellOwner(m_Scav[hunters[h]], "Scavenger: no free pool found.");
+				SetCommand(m_Scav[hunters[h]], CMD_SCAVENGE, kPLAYER_PRIORITY);
+				VrvLog("Find Pool: no free pool for scavenger %d, scavenges", m_Scav[hunters[h]]);
 			}
 			return;
 		}
@@ -394,198 +1004,16 @@ void UnitOrders::AssignPools(void)
 	}
 }
 
-// Heal All: what Truck repairs next. Its recycler, factory and armory
-// first; then the friendly building nearest its base; then a damaged unit
-// around it. Targets near enemies or an enemy base are left out. 0: none.
-Handle UnitOrders::HealTarget(Handle Truck) const
-{
-	static std::vector<Handle> handles;
-	static std::vector<Vector> dangers; // enemy craft
-	static std::vector<Vector> bases;   // enemy recyclers and factories
-	const int team = GetTeamNum(Truck);
-	Vector truckPos;
-	GetPosition(Truck, truckPos);
-
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
-		count = 0;
-
-	dangers.clear();
-	bases.clear();
-	for(size_t i = 0; i < count; ++i)
-	{
-		const Handle h = handles[i];
-		const int t = GetTeamNum(h);
-		if((t == 0) || (t == team) || IsTeamAllied(team, t) || !IsCraftOrPerson(h) || !IsAlive2(h))
-			continue;
-		Vector pos;
-		GetPosition(h, pos);
-		dangers.push_back(pos);
-	}
-	for(int t = 1; t < MAX_TEAMS; ++t)
-	{
-		if((t == team) || IsTeamAllied(team, t))
-			continue;
-		static const int slots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
-		for(int b = 0; b < 2; ++b)
-		{
-			const Handle h = GetObjectByTeamSlot(t, slots[b]);
-			if(h == 0)
-				continue;
-			Vector pos;
-			GetPosition(h, pos);
-			bases.push_back(pos);
-		}
-	}
-
-	struct Safety
-	{
-		static bool Check(const Vector &Pos)
-		{
-			for(size_t d = 0; d < dangers.size(); ++d)
-				if(DistanceSquared3(dangers[d], Pos) < kHEAL_DANGER * kHEAL_DANGER)
-					return false;
-			for(size_t b = 0; b < bases.size(); ++b)
-				if(DistanceSquared3(bases[b], Pos) < kHEAL_ENEMY_BASE * kHEAL_ENEMY_BASE)
-					return false;
-			return true;
-		}
-	};
-
-	// The main buildings, in order.
-	static const int mainSlots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY };
-	for(int m = 0; m < 3; ++m)
-	{
-		const Handle h = GetObjectByTeamSlot(team, mainSlots[m]);
-		if((h == 0) || (GetHealth(h) >= kHEALED))
-			continue;
-		Vector pos;
-		GetPosition(h, pos);
-		if(Safety::Check(pos))
-			return h;
-	}
-
-	// The rest: buildings nearest the base, else units near the truck.
-	Vector basePos = truckPos;
-	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
-	if(recy != 0)
-		GetPosition(recy, basePos);
-	Handle building = 0;
-	float buildingDist = 1.0e30f;
-	Handle unit = 0;
-	float unitHealth = kHEALED;
-	for(size_t i = 0; i < count; ++i)
-	{
-		const Handle h = handles[i];
-		const int t = GetTeamNum(h);
-		if((h == Truck) || (t == 0) || ((t != team) && !IsTeamAllied(team, t)))
-			continue;
-		const float health = GetHealth(h);
-		if((health <= 0.0f) || (health >= kHEALED))
-			continue;
-		const bool isBuilding = IsBuilding(h);
-		if(!isBuilding && !IsCraftButNotPerson(h))
-			continue;
-		Vector pos;
-		GetPosition(h, pos);
-		if(isBuilding)
-		{
-			const float d = DistanceSquared3(pos, basePos);
-			if((d < buildingDist) && Safety::Check(pos))
-			{
-				buildingDist = d;
-				building = h;
-			}
-		}
-		else if((health < unitHealth) && (DistanceSquared3(pos, truckPos) < kHEAL_UNITS_NEAR * kHEAL_UNITS_NEAR))
-		{
-			unitHealth = health;
-			unit = h;
-		}
-	}
-	return (building != 0) ? building : unit;
-}
-
-void UnitOrders::UpdateTruck(int t, int TPS)
-{
-	const Handle truck = m_Truck[t];
-	const int command = GetCurrentCommand(truck);
-	if(command == CMD_HUNT)
-	{
-		// A new "Heal All".
-		m_TruckJob[t] = 1;
-		m_TruckTarget[t] = 0;
-		m_TruckOrder[t] = CMD_HUNT;
-		m_TruckNextLook[t] = 0;
-	}
-	if(!m_TruckJob[t])
-		return;
-	// A Service order of the player's own (another target) counts as well.
-	const Handle who = (command == CMD_SERVICE) ? GetCurrentWho(truck) : 0;
-	const bool playerService = (who != 0) && (m_TruckTarget[t] != 0) && (who != m_TruckTarget[t]);
-	if(((command != CMD_NONE) && (command != m_TruckOrder[t])) || playerService)
-	{
-		// The player gave another order: the job is off.
-		VrvLog("Heal All: truck %d got command %d, job off", truck, command);
-		m_TruckJob[t] = 0;
-		m_TruckTarget[t] = 0;
-		return;
-	}
-
-	const Handle target = m_TruckTarget[t];
-	const bool working = (target != 0) && IsAround(target) && (GetHealth(target) < kHEALED) && (command == CMD_SERVICE);
-	if(m_TurnCounter < m_TruckNextLook[t])
-	{
-		if(working || (command == CMD_GO))
-			return;
-		if((command == CMD_NONE) && (target == 0))
-			return; // home and idle until the next look
-	}
-
-	const Handle next = HealTarget(truck);
-	if(next != 0)
-	{
-		if((next != target) || !working)
-		{
-			Service(truck, next, kPLAYER_PRIORITY);
-			char odf[64] = "";
-			GetObjInfo(next, Get_CFG, odf);
-			VrvLog("Heal All: truck %d repairs %s (%.0f %%)", truck, odf, 100.0f * GetHealth(next));
-		}
-		m_TruckTarget[t] = next;
-		m_TruckOrder[t] = CMD_SERVICE;
-		m_TruckNextLook[t] = m_TurnCounter + kHEAL_BUSY_LOOK_SECONDS * TPS;
-		return;
-	}
-
-	// Nothing to repair: back to the recycler, then wait there.
-	m_TruckTarget[t] = 0;
-	m_TruckNextLook[t] = m_TurnCounter + kHEAL_IDLE_LOOK_SECONDS * TPS;
-	const Handle recy = GetObjectByTeamSlot(GetTeamNum(truck), DLL_TEAM_SLOT_RECYCLER);
-	if((recy != 0) && (DistanceTo(truck, recy) > kHEAL_HOME))
-	{
-		if(command != CMD_GO)
-		{
-			Vector home;
-			GetPosition(recy, home);
-			Goto(truck, GroundNear(home, 25.0f, 40.0f), kPLAYER_PRIORITY);
-		}
-		m_TruckOrder[t] = CMD_GO;
-		return;
-	}
-	if(command != CMD_NONE)
-		Stop(truck, kPLAYER_PRIORITY);
-	m_TruckOrder[t] = CMD_NONE;
-}
-
 // Reactive Go To: a combat craft of the local player on a Go To order that
-// an enemy shot first turns on that enemy, unless its Go To is forced.
-void UnitOrders::UpdateFighter(int f)
+// an enemy shot first turns on that enemy, unless its Go To is forced, and
+// drives on to its Go To when the fight is over.
+void UnitOrders::UpdateFighter(int f, int TPS)
 {
 	const Handle h = m_Fighter[f];
-	if(GetCurrentCommand(h) != CMD_GO)
+	const int command = GetCurrentCommand(h);
+	if((m_FighterInGoto[f] == kGOTO_FIGHTING) && UpdateFighterFight(f, command, TPS))
+		return;
+	if(command != CMD_GO)
 	{
 		m_FighterInGoto[f] = 0;
 		m_FighterForced[f] = 0;
@@ -593,21 +1021,35 @@ void UnitOrders::UpdateFighter(int f)
 	}
 	const int shotMs = (int)(GetLastEnemyShot(h) * 1000.0f);
 	const Vector where = GetCurrentCommandWhere(h);
+	const Handle who = GetCurrentWho(h);
 	const bool started = !m_FighterInGoto[f];
-	const bool moved = (fabsf(where.x - m_FighterWhereX[f]) > kNEW_GOTO_DISTANCE) ||
-		(fabsf(where.z - m_FighterWhereZ[f]) > kNEW_GOTO_DISTANCE);
+	// A Go To Nav has the nav as its target, and its place follows the
+	// unit's route: only a new target is a new order then.
+	const bool moved = (who != m_FighterGotoWho[f]) || ((who == 0) &&
+		((fabsf(where.x - m_FighterWhereX[f]) > kNEW_GOTO_DISTANCE) || (fabsf(where.z - m_FighterWhereZ[f]) > kNEW_GOTO_DISTANCE)));
 	if(started || moved)
 	{
-		// A new Go To order: forced when Ctrl+Space came with it. Hits from
-		// before the Go To began do not count.
+		// A new Go To order: forced when Ctrl+Space or Ctrl+2 came with it.
+		// Hits from before the Go To began do not count.
 		if(started)
 			m_FighterShotMs[f] = shotMs;
 		m_FighterInGoto[f] = 1;
 		m_FighterWhereX[f] = where.x;
 		m_FighterWhereZ[f] = where.z;
-		m_FighterForced[f] = (m_TurnCounter <= m_ForceUntil) ? 1 : 0;
-		if(m_FighterForced[f])
-			VrvLog("Forced Go To: unit %d to (%.0f, %.0f)", h, where.x, where.z);
+		m_FighterGotoWho[f] = who;
+		// Go To Nav with Ctrl: a fresh Ctrl press, or the same order going
+		// to the other selected units.
+		const bool ctrlRecent = (m_CtrlSeen >= 0) && (m_CtrlSeen > m_CtrlUsed) &&
+			((m_TurnCounter - m_CtrlSeen) <= (int)(kCTRL_NAV_SECONDS * TPS));
+		const bool forcedNav = (who != 0) && (ctrlRecent || (m_TurnCounter <= m_CtrlOrderUntil));
+		if((who != 0) && ctrlRecent)
+		{
+			m_CtrlUsed = m_CtrlSeen;
+			m_CtrlOrderUntil = m_TurnCounter + (int)(kFORCE_WINDOW_SECONDS * TPS);
+		}
+		m_FighterForced[f] = ((m_TurnCounter <= m_ForceUntil) || forcedNav) ? 1 : 0;
+		VrvLog("Go To: unit %d to (%.0f, %.0f), target %d%s", h, where.x, where.z, who,
+			m_FighterForced[f] ? ", forced" : "");
 	}
 	if(m_FighterForced[f] || (shotMs <= m_FighterShotMs[f]))
 		return;
@@ -621,27 +1063,809 @@ void UnitOrders::UpdateFighter(int f)
 	if((other == 0) || (other == team) || IsTeamAllied(team, other))
 		return;
 	Attack(h, shooter, kPLAYER_PRIORITY);
-	m_FighterInGoto[f] = 0;
+	Vector pos;
+	GetPosition(h, pos);
+	m_FighterInGoto[f] = kGOTO_FIGHTING;
+	m_FighterTarget[f] = shooter;
+	m_FighterBreakX[f] = pos.x;
+	m_FighterBreakZ[f] = pos.z;
+	m_FighterBreakTurn[f] = m_TurnCounter;
 	VrvLog("Reactive Go To: unit %d drops its Go To and attacks %d", h, shooter);
+}
+
+// A reactive Go To unit in its fight. Returns false when the player gave a
+// new Go To (UpdateFighter takes it as one), true otherwise.
+bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
+{
+	const Handle h = m_Fighter[f];
+	if(Command == CMD_GO)
+	{
+		m_FighterInGoto[f] = 0;
+		return false;
+	}
+	Vector pos;
+	GetPosition(h, pos);
+	// Loaded from a save: the fight started now, here.
+	if(m_FighterBreakTurn[f] == 0)
+	{
+		m_FighterBreakTurn[f] = m_TurnCounter;
+		m_FighterBreakX[f] = pos.x;
+		m_FighterBreakZ[f] = pos.z;
+	}
+	const float dx = pos.x - m_FighterBreakX[f];
+	const float dz = pos.z - m_FighterBreakZ[f];
+	const bool tooFar = (dx * dx + dz * dz) > (kRESUME_LEASH * kRESUME_LEASH);
+	const bool tooLong = (m_TurnCounter - m_FighterBreakTurn[f]) > (kRESUME_MAX_FIGHT_SECONDS * TPS);
+
+	if(Command == CMD_ATTACK)
+	{
+		const Handle who = GetCurrentWho(h);
+		if((m_FighterTarget[f] != 0) && (who != m_FighterTarget[f]))
+		{
+			// An Attack order of the player's own.
+			m_FighterInGoto[f] = 0;
+			m_FighterTarget[f] = 0;
+			return true;
+		}
+		if(tooFar || tooLong)
+			ResumeGoto(f);
+		return true;
+	}
+	if(Command != CMD_NONE)
+	{
+		// Another order of the player's own.
+		m_FighterInGoto[f] = 0;
+		m_FighterTarget[f] = 0;
+		return true;
+	}
+
+	// The fight is over. Whoever hit it meanwhile and is close is next.
+	const int shotMs = (int)(GetLastEnemyShot(h) * 1000.0f);
+	if((shotMs > m_FighterShotMs[f]) && !tooFar && !tooLong)
+	{
+		m_FighterShotMs[f] = shotMs;
+		const Handle shooter = GetWhoShotMe(h);
+		if((shooter != 0) && (shooter != m_FighterTarget[f]) && IsAlive2(shooter) && (DistanceTo(h, shooter) < kANSWER_RANGE))
+		{
+			const int team = GetTeamNum(h);
+			const int other = GetTeamNum(shooter);
+			if((other != 0) && (other != team) && !IsTeamAllied(team, other))
+			{
+				Attack(h, shooter, kPLAYER_PRIORITY);
+				m_FighterTarget[f] = shooter;
+				VrvLog("Reactive Go To: unit %d attacks %d next", h, shooter);
+				return true;
+			}
+		}
+	}
+	ResumeGoto(f);
+	return true;
+}
+
+// Back on the way to the Go To the fight interrupted.
+void UnitOrders::ResumeGoto(int f)
+{
+	const Handle h = m_Fighter[f];
+	Vector pos;
+	GetPosition(h, pos);
+	// Go To Nav: back to the nav, wherever it is now.
+	const Handle who = m_FighterGotoWho[f];
+	if((who != 0) && IsAround(who))
+	{
+		Vector wpos;
+		GetPosition(who, wpos);
+		m_FighterWhereX[f] = wpos.x;
+		m_FighterWhereZ[f] = wpos.z;
+	}
+	const float x = m_FighterWhereX[f];
+	const float z = m_FighterWhereZ[f];
+	m_FighterTarget[f] = 0;
+	m_FighterBreakTurn[f] = 0;
+	m_FighterShotMs[f] = (int)(GetLastEnemyShot(h) * 1000.0f);
+	if(((pos.x - x) * (pos.x - x) + (pos.z - z) * (pos.z - z)) < (kRESUME_DONE * kRESUME_DONE))
+	{
+		m_FighterInGoto[f] = 0;
+		Stop(h, kPLAYER_PRIORITY);
+		return;
+	}
+	if((who != 0) && IsAround(who))
+		Goto(h, who, kPLAYER_PRIORITY);
+	else
+		Goto(h, Vector(x, TerrainFindFloor(x, z), z), kPLAYER_PRIORITY);
+	// Still the same Go To: UpdateFighter goes on watching it.
+	m_FighterInGoto[f] = 1;
+	VrvLog("Reactive Go To: unit %d drives on to (%.0f, %.0f)", h, x, z);
+}
+
+// Capture the whole selection before the engine clears it. One accepted
+// order is one cohort even when multiple F-key groups were selected.
+static std::vector<Handle> CaptureLocalSelection(int Team)
+{
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	std::vector<Handle> handles(count), selected;
+	if(count && GetAllGameObjectHandles(count, handles.data()))
+		for(size_t i = 0; i < count; ++i)
+		{
+			const Handle h = handles[i];
+			if(!h || !IsAround(h) || !IsAlive2(h) || GetTeamNum(h) != Team || !IsSelected(h) || IsPlayer(h)) continue;
+			selected.push_back(h);
+		}
+	// MPI's command-group selection is held by GroupPanel's own toggle vars;
+	// it need not set GameObject's script-selection bit. Read those only in
+	// the local collector, then carry an immutable unit snapshot to world zero.
+	if(selected.empty() && IsNetworkOn())
+	{
+		bool groups[10] = {};
+		for(int i=0;i<10;++i) { char name[64]; sprintf_s(name,"control.group.select%d",i+1); groups[i]=IFace_GetInteger(name)==1; }
+		for(size_t i=0;i<count;++i)
+		{
+			const Handle h=handles[i];
+			if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h)!=Team) continue;
+			const int group=GetGroup(h);
+			if(group>=0 && group<10 && groups[group]) selected.push_back(h);
+		}
+	}
+	return selected;
+}
+
+static std::vector<Handle> CaptureTacticalSelection(int Team, bool AllowTurrets)
+{
+	auto selected=CaptureLocalSelection(Team);
+	for(Handle h:selected)
+	{
+		char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+		if(!IsFighterClass(cls) && !(AllowTurrets && IsTurretCraft(h))) return {};
+	}
+	return selected;
+}
+
+static bool IncompatibleHuntSelection(int Team)
+{
+	unsigned roles=0;
+	for(Handle h:CaptureLocalSelection(Team))
+	{
+		char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+		roles|=IsFighterClass(cls)?1:IsTurretCraft(h)?2:
+			(IsClass(cls,"CLASS_SERVICE")||IsClass(cls,"CLASS_SERVICEH"))?4:
+			(IsClass(cls,"CLASS_SCAVENGER")||IsClass(cls,"CLASS_SCAVENGERH"))?8:16;
+	}
+	return (roles&(roles-1))!=0;
+}
+
+int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int Mode, int TPS, int RepairPercent)
+{
+	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || Mode < HuntTactics::CHAOS || Mode > HuntTactics::ADAPTIVE ||
+		TPS <= 0 || RepairPercent < kREPAIR_PERCENT_MIN || RepairPercent > kREPAIR_PERCENT_MAX)
+		return 0;
+	// Validate the entire snapshot before HuntTactics cancels an existing job.
+	// Preserve the caller's canonical order; local handle values are not IDs.
+	std::set<Handle> unique;
+	for(Handle h : Units)
+	{
+		if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h) != Team || !unique.insert(h).second)
+			return 0;
+		char cls[64] = "";
+		GetObjInfo(h, Get_GOClass, cls);
+		if(!IsFighterClass(cls)) return 0;
+	}
+	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, RepairPercent);
+}
+
+int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness)
+{
+	if(Deepness < 10 || Deepness > 100 || !m_Defense.PrepareOrder(Team, Units, true)) return 0;
+	int started = 0;
+	for(Handle h : Units)
+	{
+		m_Hunt.Cancel(h);
+		if(IsTurretCraft(h) ? m_Defense.StartBaseTurret(h,Deepness) : m_Defense.StartDefend(h)) ++started;
+	}
+	return started;
+}
+
+int UnitOrders::StartSecureOrder(int Team, const std::vector<Handle> &Units, int Mode, int TurretShare)
+{
+	if(Mode < UnitDefense::SECURE_SIDE || Mode > UnitDefense::SECURE_AGGRESSIVE ||
+		TurretShare < kTURRET_SECURE_SHARE_MIN || TurretShare > kTURRET_SECURE_SHARE_MAX) return 0;
+	std::vector<Handle> combat, turrets;
+	combat.reserve(Units.size()); turrets.reserve(Units.size());
+	if(!m_Defense.PrepareOrder(Team, Units, true)) return 0;
+	for(Handle h : Units)
+	{
+		if(IsTurretCraft(h)) turrets.push_back(h);
+		else combat.push_back(h);
+	}
+	m_Defense.SetSecureMode(Team, Mode);
+	for(Handle h : combat) m_Hunt.Cancel(h);
+	int previousShare = m_Defense.GetTurretSecureShare();
+	if(previousShare < kTURRET_SECURE_SHARE_MIN || previousShare > kTURRET_SECURE_SHARE_MAX)
+		previousShare = kTURRET_SECURE_SHARE_DEFAULT;
+	m_Defense.SetTurretSecureShare(TurretShare);
+	int accepted = 0;
+	if(!turrets.empty()) accepted += m_Defense.StartSecureTurrets(Team, turrets.data(), (int)turrets.size(), m_Pool, m_NumPools);
+	if(!combat.empty()) accepted += m_Defense.StartSecureUnits(Team, combat.data(), (int)combat.size(), m_Pool, m_NumPools);
+	m_Defense.SetTurretSecureShare(previousShare);
+	return accepted;
+}
+
+void UnitOrders::HuntSelected(int TPS)
+{
+	FlushOptions(); // Include a mode selected while the Esc menu paused polling.
+	const int team = GetLocalPlayerTeamNumber();
+	const std::vector<Handle> selected = CaptureTacticalSelection(team, false);
+	if(selected.empty()) { if(CaptureLocalSelection(team).empty()) IFace_ConsoleCmd("control.command.item6.trigger"); return; }
+	VrvOrders::Command command = { VrvOrders::Hunt,team,m_HuntMode,m_Tail.settings.RepairPercent,0,0,selected };
+	const int accepted = ApplyTacticalOrder(command,TPS);
+	if(accepted != (int)selected.size()) VrvLog("Hunt: refused selection of %d craft", (int)selected.size());
+	IFace_ConsoleCmd("control.command.cancel");
+}
+
+// Native Hunt (including new-unit automation and older saves) also uses
+// the dynamic controller. Local selection/settings stay outside MPI.
+void UnitOrders::AdoptHunts(int TPS)
+{
+	if(IsNetworkOn()) return;
+	size_t count = 0; GetAllGameObjectHandles(count, NULL);
+	std::vector<Handle> handles(count);
+	if(!count || !GetAllGameObjectHandles(count, handles.data())) return;
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		if(!IsHumanTeam(team)) continue;
+		std::vector<Handle> pending;
+		for(size_t i = 0; i < count; ++i)
+		{
+			const Handle h = handles[i];
+			if(GetTeamNum(h) != team || GetCurrentCommand(h) != CMD_HUNT || m_Hunt.HasJob(h) || m_Defense.HasJob(h)) continue;
+			char cls[64] = ""; GetObjInfo(h, Get_GOClass, cls);
+			if(IsFighterClass(cls)) pending.push_back(h);
+		}
+		if(!pending.empty()) m_Hunt.Start(team, pending, m_HuntMode, m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+	}
+}
+
+// Key 7: selected combat craft start Defend (protecting
+// scavengers, extractors, and base).
+void UnitOrders::DefendSelected(int TPS)
+{
+	FlushOptions();
+	const int team = GetLocalPlayerTeamNumber();
+	const std::vector<Handle> selected = CaptureTacticalSelection(team, true);
+	if(selected.empty())
+	{
+		if(CaptureLocalSelection(team).empty()) IFace_ConsoleCmd("control.command.item7.trigger");
+		return;
+	}
+	VrvOrders::Command command = { VrvOrders::Defend,team,m_DefendDeepness,0,0,0,selected };
+	const int started = ApplyTacticalOrder(command,TPS);
+	VrvLog("Defend: key 7, %d selected, %d started", (int)selected.size(), started);
+	IFace_ConsoleCmd("control.command.cancel");
+}
+
+// key 8: the local player's selected combat craft and turrets start
+// Secure Pools: distributing across empty edge scrap pools and enemy
+// extractors, routing around the map center.
+void UnitOrders::SecureSelected(int TPS)
+{
+	FlushOptions();
+	const int team = GetLocalPlayerTeamNumber();
+	const std::vector<Handle> selected = CaptureTacticalSelection(team, true);
+	if(selected.empty())
+	{
+		if(CaptureLocalSelection(team).empty()) IFace_ConsoleCmd("control.command.item8.trigger");
+		return;
+	}
+	VrvOrders::Command command = { VrvOrders::Secure,team,m_SecureMode,0,m_TurretSecureShare,0,selected };
+	const int started = ApplyTacticalOrder(command,TPS);
+	VrvLog("Secure Pools: key 8, %d selected, %d accepted", (int)selected.size(), started);
+	IFace_ConsoleCmd("control.command.cancel");
+}
+
+// Local games: the command panel's lines for the selected unit, once per
+// unit type and layout. The panel shows the engine's commands in the
+// engine's order; this records which number each one got.
+void UnitOrders::LogPanel(void)
+{
+	if(m_PanelLogged >= kPANEL_LOG_MAX)
+		return;
+	char lines[512];
+	lines[0] = '\0';
+	bool any = false;
+	for(int n = 1; n <= kPANEL_LINES; ++n)
+	{
+		const int key = (n == 10) ? 0 : n;
+		char name[48];
+		char text[48] = "";
+		sprintf_s(name, "control.command.item%d.text", key);
+		IFace_GetString(name, text, sizeof(text));
+		if(text[0] == '\0')
+			continue;
+		any = true;
+		char part[64];
+		sprintf_s(part, "%s%d %s", (lines[0] != '\0') ? " | " : "", key, text);
+		strcat_s(lines, part);
+	}
+	if(!any || (strcmp(lines, m_PanelSeen) == 0))
+		return;
+	strcpy_s(m_PanelSeen, lines);
+
+	// Which unit it is: the first selected one of the local team.
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count + 1);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		count = 0;
+	const int team = GetLocalPlayerTeamNumber();
+	char cfg[64] = "?";
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((GetTeamNum(h) == team) && IsSelected(h) && GetObjInfo(h, Get_CFG, cfg))
+			break;
+	}
+	++m_PanelLogged;
+	VrvLog("Panel %s: %s", cfg, lines);
+}
+
+// Root controls stay independent of the engine, which recursively activates
+// CommandPanel's children when changing selection. Native item text alone is
+// insufficient: the engine retains captions for rows it has hidden.
+// A sole host has no remote input to synchronize. Settings, hardware modifiers
+// and build automation retain their separate offline-only boundary.
+struct SoloTacticalCommand
+{
+	int key, team, mode, repair, share, role;
+	std::vector<int> sequences;
+};
+
+static std::vector<SoloTacticalCommand> &SoloTacticalQueue(void)
+{
+	static std::vector<SoloTacticalCommand> commands;
+	return commands;
+}
+
+// The SDK returns zero when the reticle has no selectable unit. Collect
+// only in the local input callback; never query the reticle in simulation.
+void UnitOrders::FollowAimed(int /*TPS*/)
+{
+	m_NativeFollowFrames=0;
+	if(!m_ReactiveGoto) return;
+	const Handle h = GetLocalUserSelectHandle();
+	const int team = GetLocalPlayerTeamNumber();
+	if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h)!=team || !IsCraftButNotPerson(h)) return;
+	if(IsNetworkOn() && !CanUseTacticalInput())
+	{
+		// Multiplayer already transports native selection and Follow Me.
+		// Select through that path, then wait for its actual panel/selection
+		// acknowledgement; never inject a local handle into lockstep.
+		const int sequence=h & 0xFFFFF;
+		if(!sequence || GetHandle(sequence)!=h) return;
+		m_NativeFollowSequence=sequence; m_NativeFollowFrames=12;
+		IFace_ConsoleCmd("control.command.cancel");
+		IFace_ConsoleCmd("control.command.action.trigger");
+		return;
+	}
+	{
+		const int sequence = h & 0xFFFFF;
+		if(!sequence || GetHandle(sequence)!=h || SoloTacticalQueue().size()>=64) return;
+		SoloTacticalQueue().push_back({1,team,0,0,0,0,{sequence}});
+	}
+}
+
+void UnitOrders::PollNativeFollow(void)
+{
+	if(m_NativeFollowFrames<=0) return;
+	--m_NativeFollowFrames;
+	const int team=GetLocalPlayerTeamNumber();
+	const Handle h=GetHandle(m_NativeFollowSequence);
+	if(!IsAround(h) || !IsAlive2(h) || GetTeamNum(h)!=team || IsPlayer(h)) { m_NativeFollowFrames=0; return; }
+	const auto selection=CaptureLocalSelection(team);
+	if(selection.size()!=1 || selection[0]!=h) return;
+	char row[80]=""; IFace_GetString("control.command.item1.text",row,sizeof(row));
+	if(!IFace_IsVisible("|CommandPanel.Command1") || _stricmp(row,"Follow Me")!=0) return;
+	m_NativeFollowFrames=0;
+	IFace_ConsoleCmd("control.command.item1.trigger");
+	VrvLog("Follow me: native MPI input, team %d unit sequence %d",team,m_NativeFollowSequence);
+}
+
+int UnitOrders::StartFollowOrder(int Team, const std::vector<Handle> &Units)
+{
+	if(Team<=0 || Team>=MAX_TEAMS || Units.size()!=1) return 0;
+	const Handle h=Units[0], player=GetPlayerHandle(Team);
+	if(!player || !IsAround(player) || !IsAlive2(player) || !IsAround(h) || !IsAlive2(h) ||
+		IsPlayer(h) || GetTeamNum(h)!=Team || !IsCraftButNotPerson(h)) return 0;
+	m_Hunt.Cancel(h);
+	m_Defense.Cancel(h);
+	Follow(h,player,kPLAYER_PRIORITY);
+	VrvLog("Follow me: team %d unit %d -> player %d",Team,h,player);
+	return 1;
+}
+
+// Key 9 in MPI is processed by the UI world, whose UnitOrders instance does
+// not own the simulation's m_Tail. Static storage is shared by every world
+// instance in this DLL, like SoloTacticalQueue; world 0 consumes the request.
+static bool &PodToggleRequest(void)
+{
+	static bool request = false;
+	return request;
+}
+
+void UnitOrders::ClearTacticalInput(void)
+{
+	SoloTacticalQueue().clear();
+	PodToggleRequest() = false;
+	IFace_SetInteger(kHUNT_VAR,0);
+	IFace_SetInteger(kDEFEND_VAR,0);
+	IFace_SetInteger(kSECURE_VAR,0);
+}
+
+// Collect only from local UI events/visual callbacks. Local group toggles and
+// selection flags never enter the simulation application path.
+void UnitOrders::PollTacticalInput(bool UiEvent)
+{
+	if(UiEvent || GetCurWorld()!=0) PollNativeFollow();
+	if((GetCurWorld() == 0 && !UiEvent) || !m_ReactiveGoto) return;
+	UnitRadio::ObserveSelection(CaptureLocalSelection(GetLocalPlayerTeamNumber()));
+	UpdateCommandPanel();
+	const char *flags[] = { kHUNT_VAR, kDEFEND_VAR, kSECURE_VAR };
+	for(int i = 0; i < 3; ++i)
+	{
+		if(!IFace_GetInteger(flags[i])) continue;
+		IFace_SetInteger(flags[i], 0);
+		const int key = 6 + i;
+		if(key == 6 && IncompatibleHuntSelection(GetLocalPlayerTeamNumber()))
+		{
+			char row[80]=""; IFace_GetString("control.command.item2.text",row,sizeof(row));
+			if(IFace_IsVisible("|CommandPanel.Command2") && _stricmp(row,"Go To Nav")==0) continue;
+		}
+		const int mask = key == 6 ? 57 : key == 7 ? 1 : 2;
+		if(!CanUseTacticalInput() || !(m_PanelMode & mask))
+		{
+			char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
+			if(_stricmp(row,"Go To Nav")==0 && IFace_IsVisible("|CommandPanel.Command2") &&
+				IncompatibleHuntSelection(GetLocalPlayerTeamNumber()))
+			{
+				VrvLog("MPI input: rejected key %d, incompatible selection",key);
+				continue;
+			}
+			char command[64]; sprintf_s(command,"control.command.item%d.trigger",key);
+			IFace_ConsoleCmd(command);
+			continue;
+		}
+		SoloTacticalCommand command = { key, GetLocalPlayerTeamNumber(),
+			key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode, m_Tail.settings.RepairPercent,
+			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 56, {} };
+		// The UI-world instance need not own the simulation's live settings.
+		// Capture valid menu values with the selection, even in Instant Action.
+		if(m_HealVars)
+		{
+			const int mode=IFace_GetInteger(key==8?kOPT_SECURE_MODE_VAR:key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
+			if(key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=2)) command.mode=mode;
+			const int repair=IFace_GetInteger(kOPT_REPAIR_VAR), share=IFace_GetInteger(key == 6 ? kOPT_TURRET_DEFEND_SHARE_VAR : kOPT_TURRET_SECURE_SHARE_VAR);
+			if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
+			if(share>=10 && share<=100) command.share=share;
+		}
+		const auto units = CaptureLocalSelection(command.team);
+		if(units.empty() || SoloTacticalQueue().size() >= 64) continue;
+		// BZCC handles contain a world-local slot above the 20-bit sequence.
+		// The SDK's GetHandle(sequence) resolves that identity in the current
+		// world. Verify the encoding here before carrying it across worlds;
+		// never pass a visual-world handle to the simulation or filter a batch.
+		for(Handle h : units)
+		{
+			const int sequence = h & 0xFFFFF;
+			if(!sequence || GetHandle(sequence) != h) { command.sequences.clear(); break; }
+			command.sequences.push_back(sequence);
+		}
+		if(command.sequences.size() != units.size())
+		{
+			VrvLog("MPI input: rejected key %d, unresolvable selection identity",key);
+			continue;
+		}
+		VrvLog("Tactical input: captured key %d, team %d, %d units, world %d, network %d",key,command.team,(int)command.sequences.size(),GetCurWorld(),IsNetworkOn()?1:0);
+		SoloTacticalQueue().push_back(std::move(command));
+		IFace_ConsoleCmd("control.command.cancel");
+	}
+}
+
+void UnitOrders::ApplyTacticalInput(int TPS)
+{
+	if(GetCurWorld() != 0) return;
+	if(!CanUseTacticalInput()) { ClearTacticalInput(); return; }
+	std::vector<SoloTacticalCommand> commands;
+	commands.swap(SoloTacticalQueue());
+	for(const auto &command : commands)
+	{
+		std::vector<Handle> units;
+		units.reserve(command.sequences.size());
+		for(int sequence : command.sequences) units.push_back(GetHandle(sequence));
+		const auto action = command.key == 1 ? VrvOrders::Follow : command.key == 6 ? (command.role ? VrvOrders::Role : VrvOrders::Hunt) :
+			command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
+		VrvOrders::Command acceptedCommand = { action,command.team,command.mode,command.repair,command.share,command.role,units };
+		const int accepted = ApplyTacticalOrder(acceptedCommand,TPS);
+		if(command.key==7 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
+			ShowVrvMessage("Defend: no eligible unit or safe perimeter position; previous orders kept.");
+		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
+	}
+}
+
+void UnitOrders::UpdateCommandPanel(void)
+{
+	int mode = 0;
+	const int localTeam = GetLocalPlayerTeamNumber();
+	const bool soloNetwork = IsNetworkOn() && CanUseTacticalInput();
+	if(IFace_IsVisible("|CommandPanel") && IncompatibleHuntSelection(localTeam))
+	{
+		char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
+		if(_stricmp(row,"Go To Nav")==0 && IFace_IsVisible("|CommandPanel.Command2")) IFace_Deactivate("|CommandPanel.Command6");
+	}
+	if(m_ReactiveGoto && CanUseTacticalInput() && IFace_IsVisible("|CommandPanel"))
+	{
+		int common = 63;
+		bool selected = false;
+		for(Handle h : CaptureLocalSelection(localTeam))
+		{
+			selected = true;
+			char cls[64] = "";
+			GetObjInfo(h, Get_GOClass, cls);
+			int role = 0;
+			if(IsFighterClass(cls)) role = 3; // Defend, Secure Pools
+			else if(IsTurretCraft(h)) role = 11;
+			else if(soloNetwork && (IsClass(cls, "CLASS_SERVICE") || IsClass(cls, "CLASS_SERVICEH"))) role = 16;
+			else if(soloNetwork && (IsClass(cls, "CLASS_SCAVENGER") || IsClass(cls, "CLASS_SCAVENGERH"))) role = 32;
+			// Auto Pod builds native commands on the host's own recycler, so a
+			// sole host can use it like a local game. This block already requires
+			// sole-host input authority; joining clients never reach it.
+			else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;
+			common &= role;
+		}
+		if(selected) mode = common;
+	}
+	// Nav/build submenus keep the same selection. Check an actually visible
+	// main-menu row as well as its caption before exposing tactical orders.
+	if(mode & 59)
+	{
+		char row[80] = "";
+		IFace_GetString("control.command.item2.text", row, sizeof(row));
+		if(!IFace_IsVisible("|CommandPanel.Command2") || _stricmp(row, "Go To Nav") != 0)
+			mode = 0;
+	}
+	// For recycler (bit 4), never cover a real 9th native production item.
+	if((mode & 4) && IFace_IsVisible("|CommandPanel.Command9"))
+		mode &= ~4;
+	m_PanelMode = mode;
+	const bool showPod = (mode & 4) != 0;
+	const bool podOn = (m_Tail.podTeam < 0) || (m_Tail.podTeam == localTeam);
+	const char *names[] = { "VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand6",
+		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger" };
+	char nativeSix[80]="";
+	IFace_GetString("control.command.item6.text",nativeSix,sizeof(nativeSix));
+	const bool nativeSixVisible=IFace_IsVisible("|CommandPanel.Command6");
+	// Native PressCommand6 already uses our tactical key adapter. Reuse a
+	// correctly labelled native row instead of drawing a second copy over it.
+	const bool nativeHunt=nativeSixVisible && _stricmp(nativeSix,"Hunt")==0;
+	const bool nativeTurret=nativeSixVisible && _stricmp(nativeSix,"Defend Pools")==0;
+	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Heal All")==0;
+	const bool nativeScav=nativeSixVisible && _stricmp(nativeSix,"Find Pool")==0;
+	const bool shows[] = { (mode & 1) != 0, (mode & 2) != 0, showPod && !podOn, showPod && podOn,
+		(mode & 1) != 0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam) && !nativeHunt,
+		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav };
+	for(int i = 0; i < 8; ++i)
+	{
+		const bool show = shows[i];
+		// Reconcile real activity even after a panel recreation, not just our
+		// cached mode. Stable rows are never reactivated on every game turn.
+		if(IFace_IsActive(names[i]) == show) continue;
+		if(show) IFace_Activate(names[i]);
+		else IFace_Deactivate(names[i]);
+	}
+}
+
+void UnitOrders::PanelKey(int Key, int TPS)
+{
+	UpdateCommandPanel();
+	if((m_PanelMode & 56) && (Key == 6)) RoleOrderSelected(TPS);
+	else if((m_PanelMode & 1) && (Key == 6)) HuntSelected(TPS);
+	else if((m_PanelMode & 1) && (Key == 7)) DefendSelected(TPS);
+	else if((m_PanelMode & 2) && (Key == 8)) SecureSelected(TPS);
+	else if((m_PanelMode & 4) && (Key == 9)) ToggleAutoPods();
+	else
+	{
+		char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
+		if(Key>=6 && Key<=8 && _stricmp(row,"Go To Nav")==0 && IFace_IsVisible("|CommandPanel.Command2") &&
+			IncompatibleHuntSelection(GetLocalPlayerTeamNumber())) return;
+		char cmd[64];
+		sprintf_s(cmd, "control.command.item%d.trigger", Key);
+		IFace_ConsoleCmd(cmd);
+	}
+	UpdateCommandPanel();
+}
+
+// MPI's native panel omits Hunt, which carries these three role orders.
+// Validate the entire captured selection before changing any unit's order.
+void UnitOrders::RoleOrderSelected(int TPS)
+{
+	if(!CanUseTacticalInput()) return;
+	const int team = GetLocalPlayerTeamNumber();
+	const auto selected = CaptureLocalSelection(team);
+	VrvOrders::Command command = { VrvOrders::Role,team,0,0,0,m_PanelMode & 56,selected };
+	const int accepted = ApplyTacticalOrder(command, TPS);
+	if(accepted)
+	{
+		VrvLog("Role order: key 6, mask %d, %d selected", m_PanelMode, (int)selected.size());
+		IFace_ConsoleCmd("control.command.cancel");
+	}
+}
+
+int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare)
+{
+	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || (Role != 8 && Role != 16 && Role != 32)) return 0;
+	if(Role == 8 && TurretShare == 0) TurretShare = 50; // Native MPI role commands carry no local menu setting.
+	if(Role == 8 && (TurretShare < 10 || TurretShare > 100)) return 0;
+	std::set<Handle> seen;
+	for(Handle h : Units)
+	{
+		if(!IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h) != Team || !seen.insert(h).second) return 0;
+		char cls[64] = ""; GetObjInfo(h, Get_GOClass, cls);
+		if(!((Role == 8 && IsTurretCraft(h)) ||
+			(Role == 16 && (IsClass(cls,"CLASS_SERVICE") || IsClass(cls,"CLASS_SERVICEH"))) ||
+			(Role == 32 && (IsClass(cls,"CLASS_SCAVENGER") || IsClass(cls,"CLASS_SCAVENGERH"))))) return 0;
+	}
+	if(Role == 8) m_Defense.SetTurretDefendShare(TurretShare);
+	for(Handle h : Units) { m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }
+	return (int)Units.size();
+}
+
+int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
+{
+	if(TPS <= 0) return 0;
+	switch(Command.action)
+	{
+	case VrvOrders::Hunt: return StartHuntOrder(Command.team,Command.units,Command.mode,TPS,Command.repair);
+	case VrvOrders::Defend: return StartDefendOrder(Command.team,Command.units,Command.mode ? Command.mode : 40);
+	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
+	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
+	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
+	default: return 0;
+	}
 }
 
 void UnitOrders::Execute(int TPS)
 {
 	if(TPS <= 0)
 		TPS = 10;
-	if((++m_TurnCounter % kCHECK_TURNS) != 0)
-		return;
-
-	if(m_ReactiveGoto)
+	m_LastTPS = TPS;
+	const bool localInputs = !IsNetworkOn();
+	const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput());
+	ApplyTacticalInput(TPS);
+	if(IsNetworkOn() && (GetCurWorld() == 0) && PodToggleRequest())
 	{
-		// Ctrl+Space was pressed: mark the selected units' Go To as forced.
-		if(IFace_GetInteger(kFORCE_GOTO_VAR) != 0)
+		PodToggleRequest() = false;
+		if(CanUseTacticalInput()) ToggleAutoPods();
+	}
+	if(localInputs) UpdateCommandPanel();
+	if(m_ReactiveGoto && localInputs)
+	{
+		if(IFace_GetInteger(kHUNT_VAR) != 0)
+		{
+			IFace_SetInteger(kHUNT_VAR, 0);
+			PanelKey(6, TPS);
+		}
+		if(localInputs && (IFace_GetInteger(kFORCE_GOTO_VAR) != 0))
 		{
 			IFace_SetInteger(kFORCE_GOTO_VAR, 0);
 			m_ForceUntil = m_TurnCounter + (int)(kFORCE_WINDOW_SECONDS * TPS);
 			VrvLog("Forced Go To: Ctrl+Space");
 		}
+		const int defendVar = localInputs ? IFace_GetInteger(kDEFEND_VAR) : 0;
+		if(defendVar != 0)
+		{
+			IFace_SetInteger(kDEFEND_VAR, 0);
+			m_Shift4Turn = m_TurnCounter;
+			PanelKey(7, TPS);
+		}
+		const int secureVar = localInputs ? IFace_GetInteger(kSECURE_VAR) : 0;
+		if(secureVar != 0)
+		{
+			IFace_SetInteger(kSECURE_VAR, 0);
+			PanelKey(8, TPS);
+		}
+		const bool podTriggered = localInputs && (IFace_GetInteger(kPOD_VAR) != 0);
+		if(podTriggered)
+		{
+			IFace_SetInteger(kPOD_VAR, 0);
+			PanelKey(9, TPS);
+		}
+	}
+
+	if((++m_TurnCounter % kCHECK_TURNS) != 0)
+		return;
+	if(!localInputs)
+	{
+		// Preserve native queue/command shortcuts in MP. Console triggers
+		// enter the engine's synchronized order stream; no DLL order is given.
+		const char *flags[] = { kDEFEND_VAR, kSECURE_VAR, kHUNT_VAR };
+		const char *commands[] = { "control.command.item7.trigger", "control.command.item8.trigger", "control.command.item6.trigger" };
+		for(int i = 0; !CanUseTacticalInput() && i < 3; ++i)
+			if(IFace_GetInteger(flags[i]) != 0)
+			{
+				IFace_SetInteger(flags[i], 0);
+				IFace_ConsoleCmd(commands[i]);
+			}
+		IFace_SetInteger(kPOD_VAR, 0); // Network pod transport is still pending.
+		IFace_SetInteger(kFORCE_GOTO_VAR, 0);
+	}
+
+	if(m_ReactiveGoto)
+	{
+		if(localAutomation && m_MenuOptions)
+		{
+			Options(TPS);
+			PersistMenuPreferences();
+		}
+		if(m_TurnCounter % TPS < kCHECK_TURNS) UpdateBaseNav();
 		const int localTeam = GetLocalPlayerTeamNumber();
+		for(int team = 1; team < MAX_TEAMS; ++team)
+		{
+			if(!IsHumanTeam(team))
+				continue;
+			UpdatePickMeUp(team, TPS);
+		}
+		if(localInputs)
+			UpdateScoutPaint(localTeam, TPS);
+		UpdateAutoTarget(localTeam, TPS);
+		StartNewUnits(TPS);
+		if(localInputs) AdoptHunts(TPS);
+		// The controller consumes saved world state, never local input. Existing
+		// host-created jobs must also progress after a subsequent player joins.
+		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+		if((m_TurnCounter % (3 * TPS)) < kCHECK_TURNS)
+		{
+			// Ensure all human-team fighters (including loaded saves or >128 total map units)
+			// are registered in m_Fighter, and consolidate split groups if StackGroups is on.
+			static std::vector<Handle> allH;
+			size_t nAll = 0;
+			GetAllGameObjectHandles(nAll, NULL);
+			if(nAll > 0)
+			{
+				allH.resize(nAll);
+				if(GetAllGameObjectHandles(nAll, &allH[0]))
+				{
+					for(size_t i = 0; i < nAll; ++i)
+					{
+						const Handle oh = allH[i];
+						if(!IsCraftButNotPerson(oh) || !IsAlive2(oh) || !IsHumanTeam(GetTeamNum(oh)))
+							continue;
+						char cls[64] = "";
+						GetObjInfo(oh, Get_GOClass, cls);
+						if(IsFighterClass(cls))
+							RegisterFighter(oh, cls);
+						else if(IsClass(cls, "CLASS_SERVICE") || IsClass(cls, "CLASS_SERVICEH"))
+						{
+							// Starting trucks predate SetupPlayer, so AddObject could
+							// not yet identify their human team. CPU medics use AiDispatch.
+							m_Heal.AddObject(oh, cls);
+							if((m_TurnCounter <= kNEW_UNIT_START_SECONDS * TPS) &&
+								(m_Tail.settings.NewUnits != NEW_OFF) && (GetCurrentCommand(oh) == CMD_NONE))
+								SetCommand(oh, CMD_HUNT, kPLAYER_PRIORITY);
+						}
+					}
+				}
+			}
+			// Consolidate split groups only when StackGroups is on.
+			if(m_Tail.settings.StackGroups)
+			{
+				for(int team = 1; team < MAX_TEAMS; ++team)
+				{
+					if(IsHumanTeam(team))
+						ConsolidateGroups(team);
+				}
+			}
+		}
+		// Ctrl down now, or pressed since the last look.
+		if(localInputs && ((GetAsyncKeyState(kVK_CONTROL) & 0x8001) != 0))
+			m_CtrlSeen = m_TurnCounter;
 		for(int f = 0; f < m_NumFighters; ++f)
 		{
 			if(m_Fighter[f] == 0)
@@ -651,12 +1875,46 @@ void UnitOrders::Execute(int TPS)
 				m_Fighter[f] = 0;
 				continue;
 			}
-			if(GetTeamNum(m_Fighter[f]) == localTeam)
-				UpdateFighter(f);
+			const Handle fh = m_Fighter[f];
+			if(m_Hunt.HasJob(fh)) continue;
+			const int fteam = GetTeamNum(fh);
+			if(IsHumanTeam(fteam))
+			{
+				const int fcmd = GetCurrentCommand(fh);
+				if(fcmd != CMD_RESCUE)
+				{
+					m_FighterPrevCmd[f] = fcmd;
+					m_FighterPrevWho[f] = GetCurrentWho(fh);
+					const Vector w = GetCurrentCommandWhere(fh);
+					m_FighterPrevX[f] = w.x;
+					m_FighterPrevZ[f] = w.z;
+				}
+				if(!m_Defense.HasJob(fh))
+					UpdateFighter(f, TPS);
+			}
 		}
 		while((m_NumFighters > 0) && (m_Fighter[m_NumFighters - 1] == 0))
 			--m_NumFighters;
+		if((m_TurnCounter % (5 * kCHECK_TURNS)) == 0)
+			LogPanel();
 	}
+	// Hunters look around once a second each, spread over the turns.
+	{
+		const int checksPerSecond = (TPS > kCHECK_TURNS) ? (TPS / kCHECK_TURNS) : 1;
+		const int check = m_TurnCounter / kCHECK_TURNS;
+		for(int f = 0; f < m_NumFighters; ++f)
+		{
+			if((m_Fighter[f] == 0) || (((check + f) % checksPerSecond) != 0))
+				continue;
+			if(!IsAround(m_Fighter[f]))
+			{
+				m_HuntTarget[f] = 0;
+				continue;
+			}
+			if(!m_Hunt.HasJob(m_Fighter[f])) UpdateHunter(f, TPS);
+		}
+	}
+
 	AssignPools();
 	for(int s = 0; s < m_NumScavs; ++s)
 	{
@@ -673,20 +1931,2045 @@ void UnitOrders::Execute(int TPS)
 	while((m_NumScavs > 0) && (m_Scav[m_NumScavs - 1] == 0))
 		--m_NumScavs;
 
-	for(int t = 0; t < m_NumTrucks; ++t)
+	m_Heal.Execute(m_TurnCounter, TPS, m_Defense);
+
+	// The shared automation settings also apply to defenders in MPI.
+	m_Defense.SetRepairRatio(m_ReactiveGoto ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
+	m_Defense.SetQuiet(Quiet());
+	m_Defense.Execute(m_TurnCounter, TPS);
+	if(m_ReactiveGoto && localAutomation)
 	{
-		if(m_Truck[t] == 0)
+		AutoPods(TPS);
+		AutoBuildDone();
+		AutoPodDone();
+		if((m_TurnCounter % (kCHECK_TURNS * ((TPS > kCHECK_TURNS) ? (TPS / kCHECK_TURNS) : 1))) == 0)
+			AutoBuildStep(TPS);
+	}
+	// This loop depends on synchronized unit orders and world state only.
+	if(m_ReactiveGoto)
+		ScavAutonomy(TPS);
+}
+
+bool UnitOrders::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
+{
+	if((h == 0) || !IsAround(h))
+		return false;
+	if(m_Defense.IsAutonomousOrder(h, Cmd, Who))
+		return true;
+	if(m_Hunt.Owns(h, Cmd, Who)) return true;
+	if(m_Heal.IsAutonomousOrder(h, Cmd))
+		return true;
+	if(m_OwnerCheck && m_OwnerCheck(m_Owner, h, Cmd, Who))
+		return true;
+	for(int f = 0; f < m_NumFighters; ++f)
+	{
+		if(m_Fighter[f] != h)
 			continue;
-		if(!IsAround(m_Truck[t]))
+		if(m_FighterInGoto[f] == kGOTO_FIGHTING)
 		{
-			m_Truck[t] = 0;
-			m_TruckJob[t] = 0;
+			if((Cmd == CMD_NONE) || ((Cmd == CMD_ATTACK) && (Who == m_FighterTarget[f])))
+				return true;
+		}
+		if(m_Tail.huntOn[f])
+		{
+			if((Cmd == CMD_HUNT) || (Cmd == CMD_NONE) || (Cmd == CMD_GET_REPAIR) || (Cmd == CMD_GET_RELOAD))
+				return true;
+			if((Cmd == CMD_GO) && ((m_HuntDriven[f] == 2) || (m_HuntFlankUntil[f] != 0) || (m_HuntRepairSpot[f] != 0)))
+				return true;
+			if((Cmd == CMD_ATTACK) && ((Who == m_HuntTarget[f]) || (m_HuntTarget[f] == 0) ||
+				((Who != 0) && IsAround(Who) && (DistanceTo(h, Who) <= kHUNT_SCAN_RANGE))))
+				return true;
+		}
+		break;
+	}
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		if(m_Scav[s] != h)
+			continue;
+		if((m_ScavPool[s] >= 0) && ((Cmd == CMD_GO) || (Cmd == CMD_DEPLOY) || (Cmd == CMD_UNDEPLOY) || (Cmd == CMD_NONE)))
+			return true;
+		if((m_Tail.scavAuto[s] == SCAV_REPAIR) && ((Cmd == CMD_GO) || (Cmd == CMD_GET_REPAIR) || (Cmd == CMD_NONE)))
+			return true;
+		break;
+	}
+	return false;
+}
+
+void UnitOrders::RestorePreviousOrder(Handle h)
+{
+	if((h == 0) || !IsAround(h))
+		return;
+	if(m_Defense.RestoreDefendOrder(h))
+		return;
+	if(m_Hunt.Restore(h)) return;
+	for(int f = 0; f < m_NumFighters; ++f)
+	{
+		if(m_Fighter[f] != h)
+			continue;
+		if(m_Tail.huntOn[f])
+		{
+			SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+			return;
+		}
+		if(m_FighterInGoto[f])
+		{
+			ResumeGoto(f);
+			return;
+		}
+		const int prev = m_FighterPrevCmd[f];
+		const Handle who = m_FighterPrevWho[f];
+		if((prev == CMD_ATTACK) && (who != 0) && IsAround(who))
+		{
+			Attack(h, who, kPLAYER_PRIORITY);
+			return;
+		}
+		if(((prev == CMD_DEFEND) || (prev == CMD_FOLLOW)) && (who != 0) && IsAround(who))
+		{
+			Defend2(h, who, kPLAYER_PRIORITY);
+			return;
+		}
+		if(prev == CMD_GO)
+		{
+			Goto(h, SafeGroundNear(m_FighterPrevX[f], m_FighterPrevZ[f], 20.0f), kPLAYER_PRIORITY);
+			return;
+		}
+		break;
+	}
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		if(m_Scav[s] != h)
+			continue;
+		if(m_ScavPool[s] >= 0)
+			SendToPool(s, m_ScavPool[s]);
+		else
+			SetCommand(h, CMD_SCAVENGE, kPLAYER_PRIORITY);
+		return;
+	}
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	if(IsClass(objClass, "CLASS_SERVICE") || IsClass(objClass, "CLASS_SERVICEH"))
+	{
+		SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+		return;
+	}
+	Stop(h, kPLAYER_PRIORITY);
+}
+
+// Pick Me Up: a whole or healthy craft goes for the player before a
+// barely-alive one, however close the wreck is; the lower floor is only
+// used when the group has nothing above it.
+static const float kPICKUP_HEALTHY = 0.7f;
+static const float kPICKUP_MIN = 0.4f;
+
+// Smart Pick Me Up (CMD_RESCUE): when a group of 2+ units gets CMD_RESCUE,
+// only the single best unit keeps CMD_RESCUE and comes to pick up the player;
+// all other units in the group immediately resume their previous orders/jobs.
+void UnitOrders::UpdatePickMeUp(int Team, int TPS)
+{
+	const Handle player = GetPlayerHandle(Team);
+	if(player == 0)
+		return;
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return;
+	Handle rescue[64];
+	int numRescue = 0;
+	for(size_t i = 0; (i < count) && (numRescue < 64); ++i)
+	{
+		const Handle h = handles[i];
+		if((h == player) || (GetTeamNum(h) != Team) || !IsCraftButNotPerson(h) || !IsAlive2(h))
+			continue;
+		if(GetCurrentCommand(h) == CMD_RESCUE)
+			rescue[numRescue++] = h;
+	}
+	if(numRescue == 0)
+	{
+		if((m_RescueUnit[Team] != 0) && (m_TurnCounter > m_RescueWindowUntil[Team]))
+			m_RescueUnit[Team] = 0;
+		return;
+	}
+	if(numRescue == 1)
+	{
+		const Handle only = rescue[0];
+		if((m_RescueUnit[Team] != 0) && (m_RescueUnit[Team] != only) && IsAround(m_RescueUnit[Team]) &&
+			(GetCurrentCommand(m_RescueUnit[Team]) == CMD_RESCUE))
+		{
+			if(m_TurnCounter <= m_RescueWindowUntil[Team])
+			{
+				RestorePreviousOrder(only);
+				return;
+			}
+			RestorePreviousOrder(m_RescueUnit[Team]);
+		}
+		m_RescueUnit[Team] = only;
+		m_RescueWindowUntil[Team] = m_TurnCounter + TPS;
+		return;
+	}
+	// 2+ units on CMD_RESCUE: pick the single best unit for the player.
+	Vector ppos;
+	GetPosition(player, ppos);
+	Handle best = 0;
+	float bestScore = 1.0e30f;
+	int tier[64];
+	int bestTier = 0;
+	for(int i = 0; i < numRescue; ++i)
+	{
+		const float health = GetHealth(rescue[i]);
+		tier[i] = (health >= kPICKUP_HEALTHY) ? 2 : (health >= kPICKUP_MIN) ? 1 : 0;
+		if(tier[i] > bestTier)
+			bestTier = tier[i];
+	}
+	if((m_RescueUnit[Team] != 0) && (m_TurnCounter <= m_RescueWindowUntil[Team]))
+	{
+		for(int i = 0; i < numRescue; ++i)
+			if((rescue[i] == m_RescueUnit[Team]) && (tier[i] == bestTier))
+				best = m_RescueUnit[Team];
+	}
+	if(best == 0)
+	{
+		for(int i = 0; i < numRescue; ++i)
+		{
+			const Handle h = rescue[i];
+			if(tier[i] < bestTier)
+				continue; // a barely-alive craft never drives off while a whole one can go
+			char objClass[64] = "";
+			GetObjInfo(h, Get_GOClass, objClass);
+			Vector upos;
+			GetPosition(h, upos);
+			float score = DistanceXZ(upos, ppos);
+			if(IsFighterClass(objClass))
+				score -= 400.0f;
+			if(IsClass(objClass, "CLASS_HOVER") || IsClass(objClass, "CLASS_ASSAULTHOVER"))
+				score -= 90.0f;
+			score -= GetHealth(h) * 120.0f;
+			if((best == 0) || (score < bestScore))
+			{
+				best = h;
+				bestScore = score;
+			}
+		}
+	}
+	m_RescueUnit[Team] = best;
+	m_RescueWindowUntil[Team] = m_TurnCounter + TPS;
+	for(int i = 0; i < numRescue; ++i)
+	{
+		if(rescue[i] == best)
+			continue;
+		RestorePreviousOrder(rescue[i]);
+		VrvLog("Pick Me Up: group rescue keeps unit %d, restores unit %d", best, rescue[i]);
+	}
+}
+
+struct RadarJammer
+{
+	Vector pos;
+	int team, dampFilter, scannerFilter;
+	float range;
+};
+
+static bool JammerTeamFilter(int Filter, int Owner, int Other)
+{
+	const bool same = Owner == Other;
+	const bool allied = same || IsTeamAllied(Owner,Other);
+	switch(Filter)
+	{
+	case 0: return true;
+	case 1: return same;
+	case 2: return allied;
+	case 3: return !allied;
+	case 4: return !same;
+	default: return false;
+	}
+}
+
+static std::vector<RadarJammer> TargetJammers(const std::vector<Handle> &Objects)
+{
+	std::vector<RadarJammer> jammers;
+	for(Handle h : Objects)
+	{
+		if(!h || !IsAround(h) || !IsAlive2(h) || !IsPowered(h)) continue;
+		char cls[64] = "", cfg[64] = "", value[64] = "";
+		GetObjInfo(h,Get_GOClass,cls);
+		if(!IsClass(cls,"CLASS_JAMMER")) continue;
+		RadarJammer jammer;
+		GetPosition(h,jammer.pos); jammer.team=GetTeamNum(h);
+		jammer.range=100.0f; jammer.dampFilter=2; jammer.scannerFilter=3;
+		if(GetObjInfo(h,Get_CFG,cfg))
+		{
+			if(GetODFStringInherited(cfg,"JammerTowerClass","jammerRange",value,sizeof(value))) jammer.range=(float)atof(value);
+			if(GetODFStringInherited(cfg,"JammerTowerClass","DampTeamFilter",value,sizeof(value))) jammer.dampFilter=atoi(value);
+			if(GetODFStringInherited(cfg,"JammerTowerClass","JamScannerTeamFilter",value,sizeof(value))) jammer.scannerFilter=atoi(value);
+		}
+		if(jammer.team > 0 && jammer.range > 0 && jammer.range < 1000000.0f) jammers.push_back(jammer);
+	}
+	return jammers;
+}
+
+static bool JammerBlocksTarget(int Team, const Vector &Observer, int TargetTeam, const Vector &Target,
+	const std::vector<RadarJammer> &Jammers)
+{
+	for(const RadarJammer &jammer : Jammers)
+	{
+		const float range2=jammer.range*jammer.range;
+		if(JammerTeamFilter(jammer.dampFilter,jammer.team,TargetTeam) && DistanceSquared3(Target,jammer.pos)<=range2) return true;
+		if(JammerTeamFilter(jammer.scannerFilter,jammer.team,Team) && DistanceSquared3(Observer,jammer.pos)<=range2) return true;
+	}
+	return false;
+}
+
+void UnitOrders::UpdateAutoTarget(int Team, int TPS)
+{
+	if(!m_AutoTarget || (Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	const Handle player = GetPlayerHandle(Team);
+	if((player == 0) || !IsAround(player) || !IsAlive2(player))
+		return;
+	const Handle cur = GetUserTarget(Team);
+	if((cur != 0) && IsAround(cur) && (GetCurHealth(cur) > 0))
+	{
+		const int curTeam = GetTeamNum(cur);
+		if((curTeam > 0) && (curTeam != Team) && !IsTeamAllied(Team, curTeam))
+			return;
+	}
+	if((m_TurnCounter - m_AutoTargetTurn) < ((TPS >= 4) ? (TPS / 2) : 1))
+		return;
+
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return;
+
+	Vector ppos, front;
+	GetPosition(player, ppos);
+	GetLookFront(player, front);
+	const Handle shooter = GetWhoShotMe(player);
+	const std::vector<RadarJammer> jammers=TargetJammers(handles);
+
+	Handle best = 0;
+	float bestScore = 1.0e30f;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == 0) || (h == player) || !IsAround(h) || (GetCurHealth(h) <= 0))
+			continue;
+		if((h == m_AutoTargetLast) && ((m_TurnCounter - m_AutoTargetTurn) < 3 * TPS))
+			continue;
+		const int other = GetTeamNum(h);
+		if((other <= 0) || (other == Team) || IsTeamAllied(Team, other))
+			continue;
+		if(!IsVisibleTo(h, Team))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		const bool combatTarget = IsFighterClass(objClass) || IsClass(objClass, "CLASS_TURRETTANK") ||
+			IsClass(objClass, "CLASS_TURRET") || IsClass(objClass, "CLASS_SCAVENGER") ||
+			IsClass(objClass, "CLASS_SCAVENGERH") || IsClass(objClass, "CLASS_SERVICE") ||
+			IsClass(objClass, "CLASS_SERVICEH") || IsClass(objClass, "CLASS_CONSTRUCTIONRIG") ||
+			IsClass(objClass, "CLASS_CONSTRUCTIONRIGT") || IsClass(objClass, "CLASS_RECYCLERVEHICLE");
+		if(!combatTarget && !IsCraftButNotPerson(h))
+			continue;
+		Vector epos;
+		GetPosition(h, epos);
+		if(JammerBlocksTarget(Team,ppos,other,epos,jammers)) continue;
+		const float d = DistanceXZ(ppos, epos);
+		if(d > 180.0f)
+			continue;
+		float score = d;
+		if(d > 1.0f)
+		{
+			const float dx = (epos.x - ppos.x) / d;
+			const float dz = (epos.z - ppos.z) / d;
+			const float dot = dx * front.x + dz * front.z;
+			if(dot > 0.5f)
+				score -= 45.0f * dot;
+		}
+		if(h == shooter)
+			score -= 60.0f;
+		if((best == 0) || (score < bestScore))
+		{
+			best = h;
+			bestScore = score;
+		}
+	}
+	if(best != 0)
+	{
+		SetUserTarget(Team, best);
+		m_AutoTargetLast = best;
+		m_AutoTargetTurn = m_TurnCounter;
+	}
+}
+
+void UnitOrders::UpdateScoutPaint(int Team, int TPS)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	if((m_TurnCounter - m_ScoutPaintTurn) < ((TPS >= 4) ? (TPS / 2) : 1))
+		return;
+	m_ScoutPaintTurn = m_TurnCounter;
+
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return;
+	const std::vector<RadarJammer> jammers=TargetJammers(handles);
+
+	const Handle player = GetPlayerHandle(Team);
+	const float kScoutRadarRange = 450.0f;
+
+	Handle scouts[32];
+	Vector scoutPos[32];
+	int numScouts = 0;
+
+	Handle enemies[256];
+	Vector enemyPos[256];
+	bool enemyPriority[256];
+	int numEnemies = 0;
+
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == 0) || !IsAround(h) || (GetCurHealth(h) <= 0))
+			continue;
+		const int t = GetTeamNum(h);
+		if(t <= 0)
+			continue;
+		if((t == Team) || IsTeamAllied(Team, t))
+		{
+			if((h == player) || (numScouts >= 32) || !IsCraftButNotPerson(h) || !IsAlive2(h))
+				continue;
+			char cfg[64] = "";
+			if(GetObjInfo(h, Get_CFG, cfg) && IsScoutODF(cfg))
+			{
+				scouts[numScouts] = h;
+				GetPosition(h, scoutPos[numScouts]);
+				++numScouts;
+			}
+		}
+		else if(numEnemies < 256)
+		{
+			char objClass[64] = "";
+			GetObjInfo(h, Get_GOClass, objClass);
+			const bool combatTarget = IsFighterClass(objClass) || IsClass(objClass, "CLASS_TURRETTANK") ||
+				IsClass(objClass, "CLASS_TURRET") || IsClass(objClass, "CLASS_SCAVENGER") ||
+				IsClass(objClass, "CLASS_SCAVENGERH") || IsClass(objClass, "CLASS_EXTRACTOR") ||
+				IsClass(objClass, "CLASS_SERVICE") || IsClass(objClass, "CLASS_SERVICEH") ||
+				IsClass(objClass, "CLASS_CONSTRUCTIONRIG") || IsClass(objClass, "CLASS_CONSTRUCTIONRIGT") ||
+				IsClass(objClass, "CLASS_RECYCLERVEHICLE");
+			if(!combatTarget && !IsCraftButNotPerson(h) && !IsBuilding(h))
+				continue;
+			enemies[numEnemies] = h;
+			GetPosition(h, enemyPos[numEnemies]);
+			enemyPriority[numEnemies] = combatTarget;
+			++numEnemies;
+		}
+	}
+
+	Handle desired[MAX_SCOUT_PAINTED];
+	int numDesired = 0;
+
+	for(int s = 0; s < numScouts; ++s)
+	{
+		const Handle sh = scouts[s];
+		const Vector &spos = scoutPos[s];
+		Handle curTarget = GetTarget(sh);
+		if(curTarget == 0)
+			curTarget = GetCurrentWho(sh);
+
+		Handle chosen = 0;
+		float bestScore = 1.0e30f;
+
+		for(int e = 0; e < numEnemies; ++e)
+		{
+			const float d = DistanceXZ(spos, enemyPos[e]);
+			if(d > kScoutRadarRange)
+				continue;
+			const Handle eh = enemies[e];
+			if(JammerBlocksTarget(Team,spos,GetTeamNum(eh),enemyPos[e],jammers)) continue;
+			SetVisibleTo(eh, Team, true);
+
+			bool alreadyChosen = false;
+			for(int k = 0; k < numDesired; ++k)
+			{
+				if(desired[k] == eh)
+				{
+					alreadyChosen = true;
+					break;
+				}
+			}
+
+			float score = d + (enemyPriority[e] ? 0.0f : 160.0f) + (alreadyChosen ? 250.0f : 0.0f);
+			if(eh == curTarget)
+				score -= 300.0f;
+			if((chosen == 0) || (score < bestScore))
+			{
+				chosen = eh;
+				bestScore = score;
+			}
+		}
+
+		if((chosen != 0) && (numDesired < MAX_SCOUT_PAINTED))
+		{
+			bool exists = false;
+			for(int k = 0; k < numDesired; ++k)
+			{
+				if(desired[k] == chosen)
+				{
+					exists = true;
+					break;
+				}
+			}
+			if(!exists)
+				desired[numDesired++] = chosen;
+		}
+	}
+
+	// Clear any previously scout-painted targets that are dead or no longer painted.
+	for(int i = 0; i < MAX_SCOUT_PAINTED; ++i)
+	{
+		const Handle oldH = m_ScoutPainted[i];
+		if(oldH == 0)
+			continue;
+		bool keep = false;
+		if(IsAround(oldH) && (GetCurHealth(oldH) > 0))
+		{
+			const int other = GetTeamNum(oldH);
+			if((other > 0) && (other != Team) && !IsTeamAllied(Team, other))
+			{
+				for(int k = 0; k < numDesired; ++k)
+				{
+					if(desired[k] == oldH)
+					{
+						keep = true;
+						break;
+					}
+				}
+			}
+		}
+		if(!keep)
+		{
+			if(IsAround(oldH))
+				SetObjectiveOff(oldH);
+			m_ScoutPainted[i] = 0;
+		}
+	}
+
+	// Paint newly acquired scout targets on radar and HUD without touching UserTarget (T).
+	for(int k = 0; k < numDesired; ++k)
+	{
+		const Handle newH = desired[k];
+		bool tracked = false;
+		for(int i = 0; i < MAX_SCOUT_PAINTED; ++i)
+		{
+			if(m_ScoutPainted[i] == newH)
+			{
+				tracked = true;
+				break;
+			}
+		}
+		if(tracked)
+			continue;
+		if(IsObjectiveOn(newH, Team))
+			continue;
+		for(int i = 0; i < MAX_SCOUT_PAINTED; ++i)
+		{
+			if(m_ScoutPainted[i] == 0)
+			{
+				SetObjectiveOn(newH);
+				m_ScoutPainted[i] = newH;
+				break;
+			}
+		}
+	}
+}
+
+
+
+
+
+
+
+
+
+static int MaxVisibleSquadGroup(void)
+{
+	return SkirmishLayout::LastSquadGroup(IsTeamplayOn());
+}
+
+void UnitOrders::StackIntoSameGroup(Handle h)
+{
+	if((h == 0) || !IsAround(h) || IsPlayer(h) || !IsSquadCraft(h))
+		return;
+	const int before = GetGroup(h);
+	const int chosen = SetAutomaticSquadGroup(h);
+	if(chosen > 0 && chosen != before)
+		VrvLog("StackGroups: new unit %d joined group %d", h, chosen);
+}
+
+void UnitOrders::ConsolidateGroups(int Team)
+{
+	const int maxGroup = MaxVisibleSquadGroup();
+	std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count + 1);
+	if(count && !GetAllGameObjectHandles(count, &handles[0]))
+		return;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if(GetTeamNum(h) != Team || !IsAlive2(h))
+			continue;
+		if(IsBaseCraft(h))
+			continue;
+		// Zero is an intentional ungrouped unit too. Preserve it and every
+		// visible player group; only recover inaccessible teammate slots.
+		if(!IsSquadCraft(h) || GetGroup(h) <= maxGroup)
+			continue;
+		const int oldGroup = GetGroup(h);
+		const int chosen = SetAutomaticSquadGroup(h);
+		if(chosen > 0 && chosen != oldGroup)
+			VrvLog("ConsolidateGroups: recovered inaccessible unit %d from %d to %d", h, oldGroup, chosen);
+	}
+}
+
+// Talkative auto units off (local games). A VRV order to a player's unit
+// goes at priority 0, and at priority 0 the unit says its radio line (goMsg,
+// attackMsg...) as if the player had ordered it; SetVerbose(false) only
+// silences priority 1 (GBD LUA.md, AI Orders), which takes the unit out of
+// the player's hands (kPLAYER_PRIORITY). So quiet means fewer orders: no
+// patrol rounds (UnitDefense::SetQuiet), and idle scavengers at home try
+// again less often (kHOME_RETRY_SECONDS_QUIET). Attack and kill reports are
+// silent in the ODFs instead (tools/New-AiOverrides.ps1).
+bool UnitOrders::Quiet(void) const
+{
+	return m_ReactiveGoto && !m_Tail.settings.Talkative;
+}
+
+// New units of the local team start their VRV job, and with StackGroups
+// join a group of their own type (see UnitOrders.h).
+void UnitOrders::StartNewUnits(int TPS)
+{
+	int kept = 0;
+	for(int i = 0; i < m_NumNewUnits; ++i)
+	{
+		const Handle h = m_NewUnit[i];
+		if((h == 0) || !IsAround(h) || IsPlayer(h))
+			continue;
+		// Explicit tactical jobs take ownership immediately, even while the
+		// engine still reports the factory's initial CMD_GO or idle command.
+		if(m_Defense.HasJob(h) || m_Hunt.HasJob(h)) continue;
+		const int command = GetCurrentCommand(h);
+		if(m_NewUnitCmd[i] < 0)
+		{
+			m_NewUnitCmd[i] = command; // what the game gave it
+			// Choose the initial group once, before waiting for rollout. A
+			// player's later group move must not be undone when rollout ends.
+			if(m_Tail.settings.StackGroups && IsSquadCraft(h) &&
+				(command == CMD_NONE || command == CMD_GO || command == CMD_STOP))
+				StackIntoSameGroup(h);
+		}
+		if((m_TurnCounter - m_NewUnitTurn[i]) < (int)(kNEW_UNIT_SECONDS * TPS))
+		{
+			m_NewUnit[kept] = h;
+			m_NewUnitTurn[kept] = m_NewUnitTurn[i];
+			m_NewUnitCmd[kept] = m_NewUnitCmd[i];
+			++kept;
 			continue;
 		}
-		UpdateTruck(t, TPS);
+		// Still driving out of the factory on the game's first Go To: its job
+		// starts when it is out (a Defend started now ends at the next look,
+		// "got command 3, job off"), at most kNEW_UNIT_EXIT_SECONDS later.
+		if((command == CMD_GO) && (command == m_NewUnitCmd[i]) &&
+			((m_TurnCounter - m_NewUnitTurn[i]) < kNEW_UNIT_EXIT_SECONDS * TPS))
+		{
+			m_NewUnit[kept] = h;
+			m_NewUnitTurn[kept] = m_NewUnitTurn[i];
+			m_NewUnitCmd[kept] = m_NewUnitCmd[i];
+			++kept;
+			continue;
+		}
+		const Settings &set = m_Tail.settings;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		const bool scav = IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH");
+		char odf[64] = "";
+		GetObjInfo(h, Get_CFG, odf);
+		if(set.NewUnits == NEW_OFF)
+			continue;
+		// A command other than the game's first one (or none) is the player's.
+		if((command != CMD_NONE) && (command != CMD_STOP) && (command != m_NewUnitCmd[i]))
+		{
+			VrvLog("New unit: %s %d has command %d from the player, left alone", odf, h, command);
+			continue;
+		}
+		const bool truck = IsClass(objClass, "CLASS_SERVICE") || IsClass(objClass, "CLASS_SERVICEH");
+		const bool turret = IsClass(objClass, "CLASS_TURRETTANK");
+		const bool artillery = IsClass(objClass, "CLASS_ARTILLERY");
+		const char *job = NULL;
+		if(scav || truck || turret || (IsFighterClass(objClass) && !artillery && (set.NewUnits == NEW_HUNT)))
+		{
+			// Find Pool, Heal All, Defend Pools and Hunt are the Hunt command.
+			SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+			job = scav ? "Find Pool" : (truck ? "Heal All" : (turret ? "Defend Pools" : "Hunt"));
+		}
+		else if((IsFighterClass(objClass) || artillery) && m_Defense.StartDefend(h))
+			job = "Defend";
+		if(job != NULL)
+			VrvLog("New unit: %s %d (command %d) starts %s", odf, h, command, job);
 	}
-	while((m_NumTrucks > 0) && (m_Truck[m_NumTrucks - 1] == 0))
-		--m_NumTrucks;
+	m_NumNewUnits = kept;
+}
+
+
+// --------------------------------------------------------------------------
+// Scavenger autonomy (see UnitOrders.h)
+
+void UnitOrders::ScavAutonomy(int TPS)
+{
+	if(m_TurnCounter < m_Tail.nextAuto)
+		return;
+	m_Tail.nextAuto = m_TurnCounter + kAUTO_SECONDS * TPS;
+
+	bool teams[MAX_TEAMS];
+	memset(teams, 0, sizeof(teams));
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		const Handle scav = m_Scav[s];
+		if((scav != 0) && IsAround(scav) && IsHumanTeam(GetTeamNum(scav)))
+			teams[GetTeamNum(scav)] = true;
+	}
+
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		if(!teams[team])
+			continue;
+		// Pools free and safe for this team: -1 not looked at yet.
+		signed char poolOk[MAX_POOLS];
+		memset(poolOk, -1, sizeof(poolOk));
+		int bestS = -1, bestP = -1;
+		float bestScore = 1.0e30f;
+		bool idle[MAX_SCAVS];
+		bool stuckScav[MAX_SCAVS];
+		memset(idle, 0, sizeof(idle));
+		memset(stuckScav, 0, sizeof(stuckScav));
+		for(int s = 0; s < m_NumScavs; ++s)
+		{
+			const Handle scav = m_Scav[s];
+			if((scav == 0) || !IsAround(scav) || (GetTeamNum(scav) != team))
+				continue;
+			char objClass[64] = "";
+			GetObjInfo(scav, Get_GOClass, objClass);
+			if(IsDeployed(scav) || IsClass(objClass, "CLASS_EXTRACTOR"))
+			{
+				m_Tail.scavIdleSince[s] = -1;
+				continue;
+			}
+			const int command = GetCurrentCommand(scav);
+			Vector pos;
+			GetPosition(scav, pos);
+			if((command != CMD_SCAVENGE) || (fabsf(pos.x - m_Tail.scavMovedX[s]) > kSCAVENGE_MOVED) ||
+				(fabsf(pos.z - m_Tail.scavMovedZ[s]) > kSCAVENGE_MOVED))
+			{
+				m_Tail.scavMovedX[s] = pos.x;
+				m_Tail.scavMovedZ[s] = pos.z;
+				m_Tail.scavMovedTurn[s] = m_TurnCounter;
+			}
+			// On Scavenge but going nowhere: no scrap within its reach.
+			const bool stuck = (command == CMD_SCAVENGE) && (m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE) &&
+				((m_TurnCounter - m_Tail.scavMovedTurn[s]) >= kSCAVENGE_STUCK_SECONDS * TPS);
+			const bool standing = (command == CMD_NONE) && (m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE);
+			if(!standing)
+				m_Tail.scavIdleSince[s] = -1;
+			else if(m_Tail.scavIdleSince[s] < 0)
+				m_Tail.scavIdleSince[s] = m_TurnCounter;
+			if(!m_Tail.settings.ScavAuto)
+				continue;
+			if(ScavRepair(s, TPS))
+				continue;
+			// With autonomy enabled, one healthy scavenger takes a free pool
+			// before loose-scrap redistribution. Hold, Go To and Follow stay manual.
+			idle[s] = stuck || (standing && ((m_TurnCounter - m_Tail.scavIdleSince[s]) >= kIDLE_SECONDS * TPS));
+			stuckScav[s] = stuck;
+			const float health = GetHealth(scav);
+			if((m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE) &&
+				(standing || (command == CMD_SCAVENGE)) && (health >= kAUTO_DEPLOY_HEALTH))
+			{
+				for(int p = 0; p < m_NumPools; ++p)
+				{
+					if((m_Pool[p] == 0) || !IsAround(m_Pool[p]))
+						continue;
+					const float d = DistanceTo(scav, m_Pool[p]);
+					if(d > kAUTO_POOL_RANGE)
+						continue;
+					const float score = d / health;
+					if(score >= bestScore)
+						continue;
+					if(poolOk[p] < 0)
+					{
+						Vector where;
+						GetPosition(m_Pool[p], where);
+						poolOk[p] = ((m_TurnCounter >= m_Tail.poolRetry[p]) && !PoolTaken(p, 0) &&
+							!m_Defense.EnemyNear(team, where, kPOOL_DANGER_DISTANCE) &&
+							!m_Defense.NearEnemyBase(team, where, kAUTO_ENEMY_BASE)) ? 1 : 0;
+					}
+					if(poolOk[p] == 0)
+						continue;
+					bestScore = score;
+					bestS = s;
+					bestP = p;
+				}
+			}
+			if(bestS == s)
+				continue; // Do not issue a competing scrap order to the chosen unit.
+
+			// Spread scavenging scavengers across loose scrap zones: if 3+ friendly
+			// scavengers crowd the same spot while another safe scrap zone is underserved,
+			// redirect excess scavengers there.
+			if((command == CMD_SCAVENGE) && (m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE) &&
+				(m_Defense.ScavsNearScrap(team, pos, 95.0f, scav) >= 2))
+			{
+				const Handle zoneScrap = m_Defense.PickScrapZone(team, scav, pos, 2);
+				if((zoneScrap != 0) && IsAround(zoneScrap))
+				{
+					Vector zpos;
+					GetPosition(zoneScrap, zpos);
+					if(DistanceXZ(pos, zpos) > 120.0f)
+					{
+						Goto(scav, SafeGroundNear(zpos.x, zpos.z, 25.0f), kPLAYER_PRIORITY);
+						m_Tail.scavIdleStep[s] = IDLE_SCAVENGE;
+						m_Tail.scavMovedTurn[s] = m_TurnCounter;
+						VrvLog("Scavenger autonomy: scavenger %d spreads to scrap zone at (%.0f, %.0f)", scav, zpos.x, zpos.z);
+						continue;
+					}
+				}
+			}
+
+
+		}
+		// One scavenger per team and pass deploys.
+		if(bestS >= 0)
+		{
+			VrvLog("Scavenger autonomy: team %d scavenger %d (%.0f %%) takes a free pool", team, m_Scav[bestS],
+				100.0f * GetHealth(m_Scav[bestS]));
+			SendToPool(bestS, bestP);
+			m_Tail.scavAuto[bestS] = SCAV_POOL;
+			m_Tail.scavIdleSince[bestS] = -1;
+		}
+		for(int s = 0; s < m_NumScavs; ++s)
+			if(idle[s] && (s != bestS))
+				ScavIdle(s, TPS, stuckScav[s]);
+	}
+}
+
+// Low health: to a service pod or the service bay, then back to what it
+// did. True while the scavenger is on that trip (or was just sent).
+bool UnitOrders::ScavRepair(int s, int TPS)
+{
+	const Handle scav = m_Scav[s];
+	const int command = GetCurrentCommand(scav);
+	const float health = GetHealth(scav);
+	if(m_Tail.scavAuto[s] == SCAV_REPAIR)
+	{
+		const Handle spot = m_Tail.scavRepairSpot[s];
+		if((command != CMD_NONE) && (command != CMD_GO) && (command != CMD_GET_REPAIR))
+		{
+			VrvLog("Scavenger autonomy: scavenger %d got command %d on its repair trip", scav, command);
+			m_Tail.scavAuto[s] = SCAV_NONE;
+			m_Tail.scavResumePool[s] = -1;
+			return false;
+		}
+		const bool healed = health >= kREPAIRED;
+		const bool gone = (spot == 0) || !IsAround(spot);
+		const bool tooLong = (m_TurnCounter - m_Tail.scavRepairStarted[s]) > kREPAIR_MAX_SECONDS * TPS;
+		if(!healed && !gone && !tooLong)
+		{
+			if(m_Tail.scavRepairDepot[s])
+			{
+				Vector at;
+				GetPosition(spot, at);
+				const float dist = DistanceTo(scav, spot);
+				if(dist > 55.0f)
+				{
+					if(command != CMD_GO)
+						Goto(scav, SafeGroundNear(at.x, at.z, 35.0f), kPLAYER_PRIORITY);
+					return true;
+				}
+				if((command == CMD_NONE) && (dist > kREPAIR_AT_DEPOT))
+					Goto(scav, SafeGroundNear(at.x, at.z, 22.0f), kPLAYER_PRIORITY);
+				return true;
+			}
+			if(command != CMD_NONE)
+				return true; // on its way
+		}
+		VrvLog("Scavenger autonomy: scavenger %d back from repair at %.0f %%", scav, 100.0f * health);
+		m_Tail.scavAuto[s] = SCAV_NONE;
+		m_Tail.scavRepairSpot[s] = 0;
+		m_Tail.scavRepairRetry[s] = healed ? 0 : (m_TurnCounter + kREPAIR_AGAIN_SECONDS * TPS);
+		ScavResume(s);
+		return true;
+	}
+
+	if((health >= m_Tail.settings.RepairPercent / 100.0f) || (m_TurnCounter < m_Tail.scavRepairRetry[s]))
+		return false;
+	// Only from its own work: scavenging, standing about, or a pool job.
+	const bool own = (command == CMD_SCAVENGE) || (command == CMD_NONE) ||
+		((m_ScavPool[s] >= 0) && ((command == CMD_GO) || (command == CMD_DEPLOY)));
+	if(!own)
+		return false;
+	bool depot = false;
+	Vector pos;
+	GetPosition(scav, pos);
+	const Handle spot = m_Defense.RepairSpot(GetTeamNum(scav), pos, kREPAIR_POD_RANGE, depot);
+	if(spot == 0)
+	{
+		m_Tail.scavRepairRetry[s] = m_TurnCounter + kREPAIR_RETRY_SECONDS * TPS;
+		return false;
+	}
+	m_Tail.scavResumePool[s] = m_ScavPool[s];
+	m_ScavPool[s] = -1;
+	m_Tail.scavAuto[s] = SCAV_REPAIR;
+	m_Tail.scavRepairSpot[s] = spot;
+	m_Tail.scavRepairDepot[s] = depot ? 1 : 0;
+	m_Tail.scavRepairStarted[s] = m_TurnCounter;
+	UnitDefense::SendForRepair(scav, spot, depot);
+	VrvLog("Scavenger autonomy: scavenger %d at %.0f %% goes for repair (%s)", scav, 100.0f * health,
+		depot ? "service bay" : "service pod");
+	return true;
+}
+
+// After a repair trip: the pool job it broke off, else scavenging.
+void UnitOrders::ScavResume(int s)
+{
+	const int p = m_Tail.scavResumePool[s];
+	m_Tail.scavResumePool[s] = -1;
+	if((p >= 0) && (p < m_NumPools) && (m_Pool[p] != 0) && IsAround(m_Pool[p]) && !PoolTaken(p, m_Scav[s]))
+	{
+		SendToPool(s, p);
+		m_Tail.scavAuto[s] = SCAV_POOL;
+		return;
+	}
+	SetCommand(m_Scav[s], CMD_SCAVENGE, kPLAYER_PRIORITY);
+}
+
+// A scavenger standing about: direct it to an underserved safe scrap cluster
+// anywhere on the map first; only drive home to the recycler when no safe
+// loose scrap remains.
+void UnitOrders::ScavIdle(int s, int TPS, bool Stuck)
+{
+	const Handle scav = m_Scav[s];
+	const int team = GetTeamNum(scav);
+	Vector pos;
+	GetPosition(scav, pos);
+	const Handle zoneScrap = m_Defense.PickScrapZone(team, scav, pos, 2);
+	if((zoneScrap != 0) && IsAround(zoneScrap))
+	{
+		Vector zpos;
+		GetPosition(zoneScrap, zpos);
+		if(DistanceXZ(pos, zpos) > 95.0f)
+		{
+			Goto(scav, SafeGroundNear(zpos.x, zpos.z, 25.0f), kPLAYER_PRIORITY);
+			m_Tail.scavIdleStep[s] = IDLE_SCAVENGE;
+		}
+		else
+		{
+			SetCommand(scav, CMD_SCAVENGE, kPLAYER_PRIORITY);
+			m_Tail.scavIdleStep[s] = IDLE_SCAVENGED;
+		}
+		m_Tail.scavIdleTurn[s] = m_TurnCounter;
+		m_Tail.scavIdleSince[s] = -1;
+		m_Tail.scavMovedTurn[s] = m_TurnCounter;
+		VrvLog("Scavenger autonomy: scavenger %d sent to underserved scrap zone (%d)", scav, zoneScrap);
+		return;
+	}
+	const int since = m_TurnCounter - m_Tail.scavIdleTurn[s];
+	const int retry = (Quiet() ? kHOME_RETRY_SECONDS_QUIET : kHOME_RETRY_SECONDS) * TPS;
+	int &step = m_Tail.scavIdleStep[s];
+	if(Stuck && (step != IDLE_HOME))
+		step = IDLE_SCAVENGED;
+	else if(Stuck && (since < retry))
+		return; // home, waiting
+	if(!Stuck && ((step == IDLE_SCAVENGE) || ((step == IDLE_SCAVENGED) && (since >= kSCAVENGE_FAILED_SECONDS * TPS)) ||
+		((step == IDLE_HOME) && (since >= retry))))
+	{
+		SetCommand(scav, CMD_SCAVENGE, kPLAYER_PRIORITY);
+		VrvLog("Scavenger autonomy: scavenger %d stands about, scavenges", scav);
+		step = IDLE_SCAVENGED;
+	}
+	else if((step == IDLE_SCAVENGED) || Stuck)
+	{
+		step = IDLE_HOME;
+		const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+		if((recy != 0) && (DistanceTo(scav, recy) > kHOME_DISTANCE))
+		{
+			Vector home;
+			GetPosition(recy, home);
+			Goto(scav, GroundNear(home, 30.0f, 60.0f), kPLAYER_PRIORITY);
+			VrvLog("Scavenger autonomy: scavenger %d has nothing to scavenge, drives home", scav);
+		}
+	}
+	else
+		return; // home, waiting
+	m_Tail.scavIdleTurn[s] = m_TurnCounter;
+	m_Tail.scavIdleSince[s] = -1;
+}
+
+// --------------------------------------------------------------------------
+// Auto Service Pod (Shift+P)
+
+void UnitOrders::ToggleAutoPods(void)
+{
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if(m_Tail.podTeam < 0 || m_Tail.podTeam == team)
+	{
+		m_Tail.podTeam = 0;
+		if(recy != 0)
+			TellOwner(recy, "Recycler: auto Service Pod off.");
+		VrvLog("Auto pods: off");
+		return;
+	}
+	char odf[64];
+	if(!PodODF(recy, odf, sizeof(odf)))
+	{
+		ShowVrvMessage("Recycler: no Service Pod to build.");
+		VrvLog("Auto pods: team %d's recycler %d builds no service pod", team, recy);
+		return;
+	}
+	m_Tail.podTeam = team;
+	m_Tail.podNext = 0;
+	char text[96];
+	sprintf_s(text, "Recycler: a Service Pod every %d s.", m_Tail.settings.PodSeconds);
+	TellOwner(recy, text);
+	VrvLog("Auto pods: on, team %d builds %s every %d s", team, odf, m_Tail.settings.PodSeconds);
+}
+
+// While the recycler is deployed and idle, the team has the pod's scrap and
+// fewer than kMAX_AUTO_PODS pods lie near it, the recycler builds a pod
+// itself: Build() and, at the next look, CMD_DONE (AutoPodDone), both at
+// priority 1 like AutoBuild's.
+// Keep the initial base anchor even after the recycler moves or is replaced.
+// Every machine uses world state; local menu edits are admitted by Options().
+void UnitOrders::UpdateBaseNav(void)
+{
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		if(!IsHumanTeam(team)) continue;
+		if(!m_BaseNavKnown[team])
+		{
+			const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+			if(!recy || !IsAround(recy)) continue;
+			Vector base;
+			const int command = GetCurrentCommand(recy);
+			if(command == CMD_DROPOFF || command == CMD_DEPLOY) base = GetCurrentCommandWhere(recy);
+			else GetPosition(recy, base);
+			if(!std::isfinite(base.x) || !std::isfinite(base.z)) continue;
+			base.y = TerrainFindFloor(base.x, base.z);
+			if(!std::isfinite(base.y)) continue;
+			m_BaseNavPosition[3*team] = base.x;
+			m_BaseNavPosition[3*team+1] = base.y;
+			m_BaseNavPosition[3*team+2] = base.z;
+			m_BaseNavKnown[team] = true;
+		}
+		Handle &nav = m_BaseNav[team];
+		if(nav && IsAround(nav))
+		{
+			char objClass[64] = "";
+			GetObjInfo(nav, Get_GOClass, objClass);
+			if(GetTeamNum(nav) != team || !IsClass(objClass, "CLASS_NAVBEACON")) nav = 0;
+		}
+		if(!m_AutoBaseNav)
+		{
+			if(nav && IsAround(nav)) RemoveObject(nav);
+			nav = 0;
+			continue;
+		}
+		if(nav && IsAround(nav)) continue;
+		const Vector base(m_BaseNavPosition[3*team], m_BaseNavPosition[3*team+1], m_BaseNavPosition[3*team+2]);
+		nav = BuildObject("ibnav", team, base);
+		if(nav)
+		{
+			SetObjectiveName(nav, "Base");
+			VrvLog("AutoBaseNav: team %d Base at (%.0f, %.0f)", team, base.x, base.z);
+		}
+	}
+}
+
+void UnitOrders::AutoPods(int TPS)
+{
+	if(m_Tail.podTeam < 0)
+	{
+		const int owner = GetLocalPlayerTeamNumber();
+		if(owner <= 0 || owner >= MAX_TEAMS) return;
+		const Handle recy = GetObjectByTeamSlot(owner,DLL_TEAM_SLOT_RECYCLER);
+		char odf[64];
+		if(!recy || !IsAround(recy) || !PodODF(recy,odf,sizeof(odf))) return;
+		m_Tail.podTeam = owner;
+		m_Tail.podNext = m_TurnCounter + m_Tail.settings.PodSeconds * TPS;
+		VrvLog("Auto pods: on by default, team %d builds %s every %d s",owner,odf,m_Tail.settings.PodSeconds);
+	}
+	const int team = m_Tail.podTeam;
+	if(team == 0)
+		return;
+	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if(m_PodCheck && (recy != 0))
+	{
+		m_PodCheck = false;
+		int selected = 0;
+		const int done = SelectedOnDone(team, recy, selected);
+		if(done > 0)
+			VrvLog("Auto pods: the CMD_DONE reached %d selected unit(s)", done);
+		if(!IsBusy(recy))
+			VrvLog("Auto pods: the recycler did not start the pod (command %d)", GetCurrentCommand(recy));
+	}
+	if((m_TurnCounter < m_Tail.podNext) || (recy == 0))
+		return;
+	m_Tail.podNext = m_TurnCounter + m_Tail.settings.PodSeconds * TPS;
+	char objClass[64] = "";
+	GetObjInfo(recy, Get_GOClass, objClass);
+	if(!IsClass(objClass, "CLASS_RECYCLER") || IsBusy(recy) || (GetCurrentCommand(recy) != CMD_NONE) ||
+		(m_Build.state != BUILD_IDLE && m_Build.kind == AUTOBUILD_RECYCLER))
+		return; // the player's own build (or AutoBuild's) first
+	if(m_Build.producer != AUTOBUILD_OFF && GetMaxScrap(team)>0 && GetScrap(team)>=GetMaxScrap(team))
+		return; // At Cap, the player's selected unit has priority over a service pod.
+	char odf[64];
+	if(!PodODF(recy, odf, sizeof(odf)))
+		return;
+	char cost[16];
+	const int scrap = GetODFStringInherited(odf, "GameObjectClass", "scrapCost", cost, sizeof(cost)) ? atoi(cost) : 0;
+	if(GetScrap(team) < scrap)
+		return;
+	Vector where;
+	GetPosition(recy, where);
+	const int near = m_Defense.PodsNear(where, kAUTO_POD_RADIUS);
+	if(near >= kMAX_AUTO_PODS)
+		return;
+	if(AnySelected(team))
+	{
+		m_Tail.podNext = m_TurnCounter + TPS; // after the player's selection
+		return;
+	}
+	Build(recy, odf, kBUILD_PRIORITY);
+	m_PodDoneTurn = m_TurnCounter + 1;
+	VrvLog("Auto pods: team %d recycler builds %s (%d scrap; %d pod(s) near)", team, odf, scrap, near);
+}
+
+// The CMD_DONE that starts the pod's build, at the look after the Build.
+void UnitOrders::AutoPodDone(void)
+{
+	if((m_PodDoneTurn == 0) || (m_TurnCounter < m_PodDoneTurn))
+		return;
+	m_PodDoneTurn = 0;
+	const Handle recy = (m_Tail.podTeam != 0) ? GetObjectByTeamSlot(m_Tail.podTeam, DLL_TEAM_SLOT_RECYCLER) : 0;
+	if(recy == 0)
+		return;
+	SetCommand(recy, CMD_DONE, kBUILD_PRIORITY);
+	m_PodCheck = true;
+}
+
+// True when the local player has any of Team's objects selected: a Build
+// order from the DLL takes the selection away (the producer's build menu
+// takes its place), so the auto builds wait for an empty one.
+bool UnitOrders::AnySelected(int Team) const
+{
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count + 1);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		return false;
+	for(size_t i = 0; i < count; ++i)
+		if((GetTeamNum(handles[i]) == Team) && IsSelected(handles[i]))
+			return true;
+	return false;
+}
+
+// True when Team has at least one live mobile scavenger (not deployed as an extractor).
+bool UnitOrders::HasLiveScavenger(int Team) const
+{
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		const Handle h = m_Scav[s];
+		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurHealth(h) <= 0) || IsDeployed(h))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		if(IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH"))
+			return true;
+	}
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return false;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return false;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurHealth(h) <= 0) || IsDeployed(h))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		if(IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH"))
+			return true;
+	}
+	return false;
+}
+
+bool UnitOrders::HasSquadSpace(int Team) const
+{
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return true;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return false;
+	int squads = 0;
+	for(size_t i = 0; i < count; ++i)
+		if((GetTeamNum(handles[i]) == Team) && IsAlive2(handles[i]) && IsSquadCraft(handles[i]))
+			++squads;
+	return squads < MaxVisibleSquadGroup() * 10;
+}
+
+// The local team's selected units (but Producer), and how many of them
+// are on CMD_DONE: a CMD_DONE at priority 0 reached them.
+int UnitOrders::SelectedOnDone(int Team, Handle Producer, int &Selected) const
+{
+	Selected = 0;
+	int done = 0;
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count + 1);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		return 0;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == Producer) || (GetTeamNum(h) != Team) || !IsSelected(h))
+			continue;
+		++Selected;
+		if(GetCurrentCommand(h) == CMD_DONE)
+			++done;
+	}
+	return done;
+}
+
+// --------------------------------------------------------------------------
+// AutoBuild at Cap (see UnitOrders.h)
+
+void UnitOrders::AutoBuildOptions(bool Initial)
+{
+	if(!m_HealVars) return;
+	if(!Initial || !m_TailLoaded)
+	{
+		const int priority = IFace_GetInteger(kOPT_BUILD_PRIORITY);
+		const int recycler = IFace_GetInteger(kOPT_BUILD_RECYCLER);
+		const int factory = IFace_GetInteger(kOPT_BUILD_FACTORY);
+		if(priority >= AUTOBUILD_OFF && priority <= AUTOBUILD_FACTORY)
+		{
+			if(Initial || priority != m_Build.producer) m_AutoBuildNext = priority;
+			m_Build.producer = priority;
+		}
+		if(recycler >= 1 && recycler <= 9) m_AutoRecyclerItem = recycler;
+		if(factory >= 1 && factory <= 9) m_AutoFactoryItem = factory;
+	}
+	m_Build.item = m_Build.producer == AUTOBUILD_RECYCLER ? m_AutoRecyclerItem : m_AutoFactoryItem;
+	IFace_SetInteger(kOPT_BUILD_PRIORITY,m_Build.producer);
+	IFace_SetInteger(kOPT_BUILD_RECYCLER,m_AutoRecyclerItem);
+	IFace_SetInteger(kOPT_BUILD_FACTORY,m_AutoFactoryItem);
+	// Keep the historical preference as a migration/compatibility mirror.
+	m_BuildSeen = m_Build.producer == AUTOBUILD_OFF ? 0 : m_Build.item+(m_Build.producer == AUTOBUILD_FACTORY ? 10 : 0);
+	IFace_SetInteger(kOPT_BUILD_VAR,m_BuildSeen);
+}
+
+Handle UnitOrders::BuildProducer(int Team, int Kind) const
+{
+	const Handle h = GetObjectByTeamSlot(Team, (Kind == AUTOBUILD_RECYCLER) ? DLL_TEAM_SLOT_RECYCLER : DLL_TEAM_SLOT_FACTORY);
+	if(h == 0 || !IsAround(h) || !IsAlive2(h))
+		return 0;
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	return (IsClass(objClass, "CLASS_RECYCLER") || IsClass(objClass, "CLASS_FACTORY")) ? h : 0;
+}
+
+// The menu's names of the recycler's and the factory's build items 1..9
+// (empty without the producer), written again when a producer changes.
+void UnitOrders::ShowBuildNames(void)
+{
+	const int team = GetLocalPlayerTeamNumber();
+	for(int kind = AUTOBUILD_RECYCLER; kind <= AUTOBUILD_FACTORY; ++kind)
+	{
+		const Handle producer = BuildProducer(team, kind);
+		Handle &shown = (kind == AUTOBUILD_RECYCLER) ? m_BuildNamesRecycler : m_BuildNamesFactory;
+		if(producer == shown)
+			continue;
+		shown = producer;
+		const int *strings = (kind == AUTOBUILD_RECYCLER) ? kRECYCLER_NAME_STRINGS : kFACTORY_NAME_STRINGS;
+		char cfg[64] = "";
+		if(producer != 0)
+			GetObjInfo(producer, Get_CFG, cfg);
+		for(int n = 1; n <= 9; ++n)
+		{
+			char var[48];
+			sprintf_s(var, "options.instant.string%d", strings[n - 1]);
+			char key[16];
+			sprintf_s(key, "buildItem%d", n);
+			char odf[64] = "";
+			char name[64] = "";
+			if((cfg[0] != '\0') && GetODFStringInherited(cfg, "FactoryClass", key, odf, sizeof(odf)) && DoesODFExist(odf) &&
+				!GetODFStringInherited(odf, "GameObjectClass", "unitName", name, sizeof(name)))
+				strcpy_s(name, odf);
+			IFace_SetString(var, name);
+		}
+	}
+}
+
+// The producer builds the unit itself: Build() queues it and a CMD_DONE at
+// the next look starts it (GBD's LUA.md, Build), both at priority 1 (a
+// CMD_DONE at priority 0 reached the units the player had selected). The
+// Build takes the player's selection away, so it waits until nothing is
+// selected. Once a second: with the scrap full and the producer idle, the
+// next one is queued; a build that does not start within
+// kBUILD_START_SECONDS is given up.
+void UnitOrders::AutoBuildStep(int TPS)
+{
+	const int team = GetLocalPlayerTeamNumber();
+	int kind = m_AutoBuildNext >= AUTOBUILD_RECYCLER && m_AutoBuildNext <= AUTOBUILD_FACTORY ? m_AutoBuildNext : m_Build.producer;
+	Handle planned = m_Build.producer != AUTOBUILD_OFF ? BuildProducer(team,kind) : 0;
+	if(m_Build.producer != AUTOBUILD_OFF && (!planned || IsBusy(planned) || GetCurrentCommand(planned) != CMD_NONE || !IsPowered(planned)))
+	{
+		kind = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
+		planned = BuildProducer(team,kind);
+	}
+	const int wantedItem = kind == AUTOBUILD_RECYCLER ? m_AutoRecyclerItem : m_AutoFactoryItem;
+	const bool full = GetMaxScrap(team) > 0 && GetScrap(team) >= GetMaxScrap(team);
+	Handle producer = m_Build.state != BUILD_IDLE ? BuildProducer(team,m_Build.kind) : planned;
+	if((m_Build.state != BUILD_IDLE) && (producer == 0))
+	{
+		VrvLog("AutoBuild: %s lost while it built %s", kPRODUCER_NAME[m_Build.kind], m_Build.odf);
+		m_Build.state = BUILD_IDLE;
+		return;
+	}
+	switch(m_Build.state)
+	{
+	case BUILD_QUEUED:
+		return; // its CMD_DONE comes at the next look (AutoBuildDone)
+	case BUILD_DONE_SENT:
+	{
+		// Did the CMD_DONE reach anyone else? (It did at priority 0.)
+		int selected = 0;
+		const int done = SelectedOnDone(team, producer, selected);
+		if((m_Build.checked == 0) && (done > 0))
+			VrvLog("AutoBuild: the CMD_DONE reached %d selected unit(s)", done);
+		m_Build.checked = 1;
+		if(IsBusy(producer))
+		{
+			m_Build.state = BUILD_BUSY;
+			m_Build.stateTurn = m_TurnCounter;
+			VrvLog("AutoBuild: %s builds %s", kPRODUCER_NAME[m_Build.kind], m_Build.odf);
+		}
+		else if((m_TurnCounter - m_Build.stateTurn) > (int)(kBUILD_START_SECONDS * TPS))
+		{
+			m_Build.state = BUILD_IDLE;
+			VrvLog("AutoBuild: %s did not start %s (command %d)", kPRODUCER_NAME[m_Build.kind], m_Build.odf,
+				GetCurrentCommand(producer));
+		}
+		return;
+	}
+	case BUILD_BUSY:
+		if(IsBusy(producer))
+		{
+			// Native producers own their running jobs. Monitor the next queued
+			// order while both can continue producing independently.
+			if(!full || !planned || planned == producer || IsBusy(planned) || m_Build.producer == AUTOBUILD_OFF) return;
+			m_Build.state = BUILD_IDLE;
+			producer = planned;
+			break;
+		}
+		m_Build.state = BUILD_IDLE;
+		VrvLog("AutoBuild: %s finished %s", kPRODUCER_NAME[m_Build.kind], m_Build.odf);
+		return;
+	default:
+		break;
+	}
+
+	// Whenever AutoBuild is enabled and the commander has zero live scavengers,
+	// ensure the recycler builds at least one scavenger immediately once its
+	// scrap cost is met (without waiting for full scrap cap).
+	if(!HasSquadSpace(team))
+		return;
+	if((m_Build.producer != AUTOBUILD_OFF) && !HasLiveScavenger(team) && !full)
+	{
+		const Handle recy = BuildProducer(team, AUTOBUILD_RECYCLER);
+		if((recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && !IsBusy(recy) &&
+			(GetCurrentCommand(recy) == CMD_NONE) && !AnySelected(team))
+		{
+			char rcfg[64] = "";
+			GetObjInfo(recy, Get_CFG, rcfg);
+			const CachedODFInfo *recyInfo = GetCachedODFInfo(rcfg);
+			if((recyInfo != NULL) && recyInfo->exists)
+			{
+				for(int item = 1; item <= 9; ++item)
+				{
+					const char *cand = recyInfo->buildItems[item];
+					if((cand == NULL) || (cand[0] == '\0'))
+						continue;
+					const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
+					if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
+						continue;
+					if(!IsClass(itemInfo->baseClassLabel, "scavenger") && !IsClass(itemInfo->baseClassLabel, "scavengerh"))
+						continue;
+					const int curScrap = GetScrap(team);
+					if(((itemInfo->scrapCost <= 0) || (curScrap >= itemInfo->scrapCost)) && CanTeamBuildODF(team, cand))
+					{
+						Build(recy, cand, kBUILD_PRIORITY);
+						m_Build.kind = AUTOBUILD_RECYCLER;
+						m_Build.state = BUILD_QUEUED;
+						m_Build.stateTurn = m_TurnCounter;
+						m_Build.checked = 0;
+						strcpy_s(m_Build.odf, cand);
+						VrvLog("AutoBuild: team %d has no scavenger, recycler queues %s (scrap %d/%d)", team, cand,
+							curScrap, itemInfo->scrapCost);
+						return;
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	if((producer == 0) || (wantedItem < 1))
+		return;
+	if(IsBuilding(producer) && !IsPowered(producer))
+		return;
+	const int maxScrap = GetMaxScrap(team);
+	const int curScrap = GetScrap(team);
+	if((maxScrap <= 0) || (curScrap < maxScrap))
+		return;
+	if(IsBusy(producer) || (GetCurrentCommand(producer) != CMD_NONE) || AnySelected(team))
+		return; // the player's own build first; and not while the player has something selected
+	if(kind == AUTOBUILD_RECYCLER && m_PodDoneTurn != 0) return;
+	char cfg[64] = "";
+	GetObjInfo(producer, Get_CFG, cfg);
+	const CachedODFInfo *prodInfo = GetCachedODFInfo(cfg);
+	if((prodInfo == NULL) || !prodInfo->exists)
+		return;
+
+	const char *chosenODF = NULL;
+	int chosenItem = 0;
+	for(int item = wantedItem; item >= 1; --item)
+	{
+		const char *cand = prodInfo->buildItems[item];
+		if((cand == NULL) || (cand[0] == '\0'))
+			continue;
+		const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
+		if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
+			continue;
+		// When falling back from a higher-rank item whose tech prerequisites are
+		// not met yet, only fall back to combat units (never spam constructors,
+		// tugs, APCs, scavengers, or pods).
+		if((item < wantedItem) && !IsCombatClassLabelName(itemInfo->baseClassLabel))
+			continue;
+		if((itemInfo->scrapCost > 0) && (itemInfo->scrapCost > curScrap))
+			continue;
+		if(!CanTeamBuildODF(team, cand))
+			continue;
+		chosenODF = cand;
+		chosenItem = item;
+		break;
+	}
+	if(chosenODF == NULL)
+		return;
+
+	Build(producer, chosenODF, kBUILD_PRIORITY);
+	m_Build.kind = kind;
+	m_AutoBuildNext = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
+	m_Build.state = BUILD_QUEUED;
+	m_Build.stateTurn = m_TurnCounter;
+	m_Build.checked = 0;
+	strcpy_s(m_Build.odf, chosenODF);
+	if(chosenItem < wantedItem)
+		VrvLog("AutoBuild: scrap full (%d), %s item %d locked -> fallback item %d (%s)", maxScrap, kPRODUCER_NAME[m_Build.kind],
+			wantedItem, chosenItem, chosenODF);
+	else
+		VrvLog("AutoBuild: scrap full (%d), %s queues %s", maxScrap, kPRODUCER_NAME[m_Build.kind], chosenODF);
+}
+
+// The CMD_DONE that starts a queued build, at the look after the Build.
+void UnitOrders::AutoBuildDone(void)
+{
+	if((m_Build.state != BUILD_QUEUED) || (m_TurnCounter <= m_Build.stateTurn))
+		return;
+	const Handle producer = BuildProducer(GetLocalPlayerTeamNumber(), m_Build.kind);
+	m_Build.state = BUILD_DONE_SENT;
+	m_Build.stateTurn = m_TurnCounter;
+	if(producer != 0)
+		SetCommand(producer, CMD_DONE, kBUILD_PRIORITY);
+}
+
+// --------------------------------------------------------------------------
+// Esc > VRV Orders (Instant Action)
+
+static void ReadHealMenu(HealAll::Settings &S)
+{
+	S.Mode = IFace_GetInteger(kOPT_HEAL_MODE_VAR);
+	S.RecyclerPercent = IFace_GetInteger(kOPT_HEAL_RECYCLER_VAR);
+	S.FactoryPercent = IFace_GetInteger(kOPT_HEAL_FACTORY_VAR);
+	S.BuildingsPercent = IFace_GetInteger(kOPT_HEAL_BUILDINGS_VAR);
+	S.BaseShare = IFace_GetInteger(kOPT_HEAL_SHARE_VAR);
+	S.PatientPercent = IFace_GetInteger(kOPT_HEAL_PATIENT_VAR);
+}
+
+static void WriteHealMenu(const HealAll::Settings &S)
+{
+	IFace_SetInteger(kOPT_HEAL_MODE_VAR, S.Mode);
+	IFace_SetInteger(kOPT_HEAL_RECYCLER_VAR, S.RecyclerPercent);
+	IFace_SetInteger(kOPT_HEAL_FACTORY_VAR, S.FactoryPercent);
+	IFace_SetInteger(kOPT_HEAL_BUILDINGS_VAR, S.BuildingsPercent);
+	IFace_SetInteger(kOPT_HEAL_SHARE_VAR, S.BaseShare);
+	IFace_SetInteger(kOPT_HEAL_PATIENT_VAR, S.PatientPercent);
+}
+
+static void LogHeal(const char *When, const HealAll::Settings &S)
+{
+	VrvLog("Orders: %sHeal All %s; base calls: recycler below %d %%, factory below %d %%, other buildings below %d %%, "
+		"%d %% of the trucks; medics repair below %d %%", When, HealAll::ModeName(S.Mode), S.RecyclerPercent,
+		S.FactoryPercent, S.BuildingsPercent, S.BaseShare, S.PatientPercent);
+}
+
+// Heal All's page: a new game takes the menu's values, a loaded one its
+// own (from the first look, as Options); then every change in the menu.
+void UnitOrders::HealOptions(void)
+{
+	if(!m_HealVars)
+		return;
+	HealAll::Settings &heal = m_Heal.GetSettings();
+	if(!m_OptionsPrimed)
+	{
+		if(!m_Heal.Loaded())
+		{
+			ReadHealMenu(heal);
+			HealAll::CheckSettings(heal);
+		}
+		WriteHealMenu(heal);
+		m_HealSeen = heal;
+		LogHeal("", heal);
+		return;
+	}
+	HealAll::Settings now;
+	ReadHealMenu(now);
+	if(memcmp(&now, &m_HealSeen, sizeof(now)) == 0)
+		return;
+	HealAll::Settings check = now;
+	HealAll::CheckSettings(check);
+	// Only the values that changed and are in range.
+	if((now.Mode != m_HealSeen.Mode) && (check.Mode == now.Mode))
+		heal.Mode = now.Mode;
+	if((now.RecyclerPercent != m_HealSeen.RecyclerPercent) && (check.RecyclerPercent == now.RecyclerPercent))
+		heal.RecyclerPercent = now.RecyclerPercent;
+	if((now.FactoryPercent != m_HealSeen.FactoryPercent) && (check.FactoryPercent == now.FactoryPercent))
+		heal.FactoryPercent = now.FactoryPercent;
+	if((now.BuildingsPercent != m_HealSeen.BuildingsPercent) && (check.BuildingsPercent == now.BuildingsPercent))
+		heal.BuildingsPercent = now.BuildingsPercent;
+	if((now.BaseShare != m_HealSeen.BaseShare) && (check.BaseShare == now.BaseShare))
+		heal.BaseShare = now.BaseShare;
+	if((now.PatientPercent != m_HealSeen.PatientPercent) && (check.PatientPercent == now.PatientPercent))
+		heal.PatientPercent = now.PatientPercent;
+	m_HealSeen = now;
+	LogHeal("changed in the menu: ", heal);
+}
+
+void UnitOrders::Options(int TPS)
+{
+	Settings &set = m_Tail.settings;
+	if(!m_OptionsPrimed)
+	{
+		if(m_HealVars && !m_TailLoaded && IsNetworkOn())
+		{
+			int defaults[VrvPreferences::COUNT]; VrvPreferences::Defaults(defaults);
+			VrvPreferences::Apply(defaults,0,VrvPreferences::ORDERS);
+			IFace_SetInteger(kOPT_SET_VAR,1);
+		}
+		if(m_HealVars && !m_TailLoaded && !IsNetworkOn())
+		{
+			int profile[VrvPreferences::COUNT];
+			VrvPreferences::Load(profile);
+			VrvPreferences::Apply(profile, 0, VrvPreferences::ORDERS);
+			IFace_SetInteger(kOPT_SET_VAR, 1);
+		}
+		// A new game takes the menu's values; a loaded one keeps its own.
+		if(!m_TailLoaded && (IFace_GetInteger(kOPT_SET_VAR) == 1))
+		{
+			const int off = IFace_GetInteger(kOPT_AUTO_OFF_VAR);
+			const int percent = IFace_GetInteger(kOPT_REPAIR_VAR);
+			const int seconds = IFace_GetInteger(kOPT_POD_VAR);
+			const int newUnits = IFace_GetInteger(kOPT_NEW_UNITS_VAR);
+			set.ScavAuto = (off == 1) ? 0 : 1;
+			if((newUnits >= NEW_DEFEND) && (newUnits <= NEW_OFF))
+				set.NewUnits = newUnits;
+			set.StackGroups = (IFace_GetInteger(kOPT_STACK_OFF_VAR) == 1) ? 0 : 1;
+			set.Talkative = (IFace_GetInteger(kOPT_TALK_VAR) == 1) ? 1 : 0;
+			const int build = IFace_GetInteger(kOPT_BUILD_VAR);
+			m_Build.producer = AUTOBUILD_OFF;
+			m_Build.item = 0;
+			if((build >= 1) && (build <= 9))
+			{
+				m_Build.producer = AUTOBUILD_RECYCLER;
+				m_Build.item = build;
+			}
+			else if((build >= kBUILD_FACTORY_BASE + 1) && (build <= kBUILD_FACTORY_BASE + 9))
+			{
+				m_Build.producer = AUTOBUILD_FACTORY;
+				m_Build.item = build - kBUILD_FACTORY_BASE;
+			}
+			if((percent >= kREPAIR_PERCENT_MIN) && (percent <= kREPAIR_PERCENT_MAX))
+				set.RepairPercent = percent;
+			if((seconds >= kPOD_SECONDS_MIN) && (seconds <= kPOD_SECONDS_MAX))
+				set.PodSeconds = seconds;
+		}
+		if(m_HealVars)
+		{
+			if(!m_TailLoaded) m_AutoBaseNav = IFace_GetInteger("vrv.orders.autobasenav") == 1 ? 1 : 0;
+			IFace_SetInteger("vrv.orders.autobasenav", m_AutoBaseNav);
+			if(!m_TailLoaded)
+				m_AutoTarget = (IFace_GetInteger(kOPT_AUTOTARGET_VAR) == 1) ? 1 : 0;
+			m_AutoTargetSeen = m_AutoTarget;
+			IFace_SetInteger(kOPT_AUTOTARGET_VAR, m_AutoTarget);
+			int share = m_TailLoaded ? m_TurretSecureShare : IFace_GetInteger(kOPT_TURRET_SECURE_SHARE_VAR);
+			if((share < kTURRET_SECURE_SHARE_MIN) || (share > kTURRET_SECURE_SHARE_MAX))
+				share = kTURRET_SECURE_SHARE_DEFAULT;
+			m_TurretSecureShare = share;
+			m_TurretSecureShareSeen = share;
+			IFace_SetInteger(kOPT_TURRET_SECURE_SHARE_VAR, m_TurretSecureShare);
+			m_Defense.SetTurretSecureShare(m_TurretSecureShare);
+			if(!m_TailLoaded) m_TurretDefendShare = IFace_GetInteger(kOPT_TURRET_DEFEND_SHARE_VAR);
+			if(m_TurretDefendShare < 10 || m_TurretDefendShare > 100) m_TurretDefendShare = 50;
+			IFace_SetInteger(kOPT_TURRET_DEFEND_SHARE_VAR, m_TurretDefendShare);
+			m_Defense.SetTurretDefendShare(m_TurretDefendShare);
+			if(!m_TailLoaded) m_SecureMode = IFace_GetInteger(kOPT_SECURE_MODE_VAR);
+			if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
+			IFace_SetInteger(kOPT_SECURE_MODE_VAR, m_SecureMode);
+			m_Defense.SetSecureMode(GetLocalPlayerTeamNumber(), m_SecureMode);
+			if(!m_TailLoaded) m_HuntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
+			if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::ADAPTIVE) m_HuntMode = HuntTactics::CHAOS;
+			IFace_SetInteger(kOPT_HUNT_MODE_VAR, m_HuntMode);
+			if(!m_TailLoaded) m_DefendDeepness=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
+			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=40;
+			IFace_SetInteger(kOPT_DEFEND_DEPTH_VAR,m_DefendDeepness);
+		}
+		IFace_SetInteger(kOPT_AUTO_OFF_VAR, set.ScavAuto ? 0 : 1);
+		IFace_SetInteger(kOPT_REPAIR_VAR, set.RepairPercent);
+		IFace_SetInteger(kOPT_POD_VAR, set.PodSeconds);
+		IFace_SetInteger(kOPT_NEW_UNITS_VAR, set.NewUnits);
+		IFace_SetInteger(kOPT_STACK_OFF_VAR, set.StackGroups ? 0 : 1);
+		IFace_SetInteger(kOPT_TALK_VAR, set.Talkative);
+		AutoBuildOptions(true);
+		m_BuildSeen = (m_Build.producer == AUTOBUILD_OFF) ? 0 :
+			(m_Build.item + ((m_Build.producer == AUTOBUILD_FACTORY) ? kBUILD_FACTORY_BASE : 0));
+		IFace_SetInteger(kOPT_BUILD_VAR, m_BuildSeen);
+		IFace_SetInteger(kOPT_SET_VAR, 1);
+		m_OptionsSeen = set;
+		HealOptions(); // its first look, before m_OptionsPrimed
+		m_OptionsPrimed = true;
+		if(m_HealVars)
+			VrvPreferences::Capture(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
+		m_OptionsTurn = m_TurnCounter;
+		VrvLog("Orders: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, stacked groups %s, "
+			"auto target %s, turret secure %d %%, talkative %s", set.ScavAuto ? "on" : "off", set.RepairPercent, set.PodSeconds, kNEW_UNITS_NAME[set.NewUnits],
+			set.StackGroups ? "on" : "off", m_AutoTarget ? "on" : "off", m_TurretSecureShare, set.Talkative ? "on" : "off");
+		VrvLog("Orders: AutoBuild at Cap: %s, item %d", kPRODUCER_NAME[m_Build.producer], m_Build.item);
+		ShowBuildNames();
+		return;
+	}
+	if((m_TurnCounter - m_OptionsTurn) < TPS)
+		return;
+	m_OptionsTurn = m_TurnCounter;
+	HealOptions();
+	if(m_HealVars)
+	{
+		m_AutoBaseNav = IFace_GetInteger("vrv.orders.autobasenav") == 1 ? 1 : 0;
+		const int mode = IFace_GetInteger(kOPT_SECURE_MODE_VAR);
+		const int defendShare = IFace_GetInteger(kOPT_TURRET_DEFEND_SHARE_VAR);
+		if(defendShare >= 10 && defendShare <= 100 && defendShare != m_TurretDefendShare)
+		{
+			m_TurretDefendShare = defendShare;
+			m_Defense.SetTurretDefendShare(defendShare);
+		}
+		const int huntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
+		const int depth=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
+		if(depth>=10 && depth<=100) m_DefendDeepness=depth;
+		if(huntMode >= HuntTactics::CHAOS && huntMode <= HuntTactics::ADAPTIVE) m_HuntMode = huntMode;
+		if((mode >= UnitDefense::SECURE_SIDE) && (mode <= UnitDefense::SECURE_AGGRESSIVE) && (mode != m_SecureMode))
+		{
+			m_SecureMode = mode;
+			m_Defense.SetSecureMode(GetLocalPlayerTeamNumber(), mode);
+			VrvLog("Orders: Secure Pools mode %d", mode);
+		}
+		m_Defense.SetSecureMode(GetLocalPlayerTeamNumber(), m_SecureMode);
+		const int autoTarget = (IFace_GetInteger(kOPT_AUTOTARGET_VAR) == 1) ? 1 : 0;
+		if(autoTarget != m_AutoTargetSeen)
+		{
+			m_AutoTargetSeen = autoTarget;
+			m_AutoTarget = autoTarget;
+			VrvLog("Orders: changed in the menu: auto target %s", m_AutoTarget ? "on" : "off");
+		}
+		const int share = IFace_GetInteger(kOPT_TURRET_SECURE_SHARE_VAR);
+		if((share >= kTURRET_SECURE_SHARE_MIN) && (share <= kTURRET_SECURE_SHARE_MAX) && (share != m_TurretSecureShareSeen))
+		{
+			m_TurretSecureShareSeen = share;
+			m_TurretSecureShare = share;
+			m_Defense.SetTurretSecureShare(m_TurretSecureShare);
+			VrvLog("Orders: changed in the menu: turret secure share %d %%", m_TurretSecureShare);
+		}
+	}
+	// Independent AutoBuild rows and the starting producer.
+	AutoBuildOptions(false);
+	ShowBuildNames();
+	Settings now;
+	now.ScavAuto = (IFace_GetInteger(kOPT_AUTO_OFF_VAR) == 1) ? 0 : 1;
+	now.RepairPercent = IFace_GetInteger(kOPT_REPAIR_VAR);
+	now.PodSeconds = IFace_GetInteger(kOPT_POD_VAR);
+	now.NewUnits = IFace_GetInteger(kOPT_NEW_UNITS_VAR);
+	now.StackGroups = (IFace_GetInteger(kOPT_STACK_OFF_VAR) == 1) ? 0 : 1;
+	now.Talkative = (IFace_GetInteger(kOPT_TALK_VAR) == 1) ? 1 : 0;
+	if(memcmp(&now, &m_OptionsSeen, sizeof(now)) == 0)
+		return;
+	if(now.ScavAuto != m_OptionsSeen.ScavAuto)
+		set.ScavAuto = now.ScavAuto;
+	if((now.RepairPercent != m_OptionsSeen.RepairPercent) && (now.RepairPercent >= kREPAIR_PERCENT_MIN) &&
+		(now.RepairPercent <= kREPAIR_PERCENT_MAX))
+		set.RepairPercent = now.RepairPercent;
+	if((now.PodSeconds != m_OptionsSeen.PodSeconds) && (now.PodSeconds >= kPOD_SECONDS_MIN) && (now.PodSeconds <= kPOD_SECONDS_MAX))
+		set.PodSeconds = now.PodSeconds;
+	if((now.NewUnits != m_OptionsSeen.NewUnits) && (now.NewUnits >= NEW_DEFEND) && (now.NewUnits <= NEW_OFF))
+		set.NewUnits = now.NewUnits;
+	if(now.StackGroups != m_OptionsSeen.StackGroups)
+		set.StackGroups = now.StackGroups;
+	if(now.Talkative != m_OptionsSeen.Talkative)
+		set.Talkative = now.Talkative;
+	m_OptionsSeen = now;
+	VrvLog("Orders: changed in the menu: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, "
+		"stacked groups %s, talkative %s", set.ScavAuto ? "on" : "off", set.RepairPercent, set.PodSeconds,
+		kNEW_UNITS_NAME[set.NewUnits], set.StackGroups ? "on" : "off", set.Talkative ? "on" : "off");
+}
+
+void UnitOrders::PersistMenuPreferences(void)
+{
+	if(m_MenuOptions && m_OptionsPrimed && m_HealVars && !IsNetworkOn())
+		VrvPreferences::Changed(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
+}
+
+void UnitOrders::FlushOptions(void)
+{
+	if(!m_MenuOptions || IsNetworkOn()) return;
+	m_OptionsTurn = m_TurnCounter - 1;
+	Options(1); // Save may be requested while simulation polling is paused.
+	PersistMenuPreferences();
+}
+
+
+// Hunt that looks around (see UnitOrders.h), and Hunt refresh: a hunter of
+// a human team that the game leaves idle hunts again, one it leaves
+// standing on Hunt is hunted for by VRV (local games).
+void UnitOrders::UpdateHunter(int f, int TPS)
+{
+	const Handle h = m_Fighter[f];
+	const int team = GetTeamNum(h);
+	const int command = GetCurrentCommand(h);
+	if(m_ReactiveGoto && IsHumanTeam(team) && !m_Defense.HasJob(h) && !IsTurretCraft(h))
+	{
+		// Resupply trip (low health or empty ammo, prioritizing pods over bay).
+		const float health = GetHealth(h);
+		const bool usesAmmo = GetMaxAmmo(h) > 0.0f;
+		const float ammo = usesAmmo ? GetAmmo(h) : 1.0f;
+		if(m_HuntRepairSpot[f] != 0)
+		{
+			const Handle spot = m_HuntRepairSpot[f];
+			if((command != CMD_NONE) && (command != CMD_GO) && (command != CMD_GET_REPAIR) && (command != CMD_GET_RELOAD))
+			{
+				m_HuntRepairSpot[f] = 0;
+			}
+			else
+			{
+				const bool healed = (m_Tail.settings.RepairPercent <= 0) || (health >= kREPAIRED);
+				const bool reloaded = !usesAmmo || (ammo >= 0.85f);
+				const bool done = healed && reloaded;
+				const bool gone = (spot == 0) || !IsAround(spot);
+				const bool tooLong = (m_TurnCounter - m_HuntRepairStarted[f]) > kREPAIR_MAX_SECONDS * TPS;
+				if(!done && !gone && !tooLong)
+				{
+					if(m_HuntRepairDepot[f])
+					{
+						Vector at;
+						GetPosition(spot, at);
+						const float dist = DistanceTo(h, spot);
+						if(dist > 55.0f)
+						{
+							if(command != CMD_GO)
+								Goto(h, SafeGroundNear(at.x, at.z, 35.0f), kPLAYER_PRIORITY);
+							return;
+						}
+						if((command == CMD_NONE) && (dist > kREPAIR_AT_DEPOT))
+							Goto(h, SafeGroundNear(at.x, at.z, 22.0f), kPLAYER_PRIORITY);
+					}
+					return;
+				}
+				m_HuntRepairSpot[f] = 0;
+				m_HuntRepairRetry[f] = done ? 0 : (m_TurnCounter + kREPAIR_AGAIN_SECONDS * TPS);
+				if(m_Tail.huntOn[f])
+				{
+					if(!m_HuntDriven[f] || !HuntNearest(f))
+						SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+				}
+				return;
+			}
+		}
+		else if(m_Tail.huntOn[f] || (command == CMD_NONE) || (command == CMD_HUNT) || (command == CMD_ATTACK))
+		{
+			const bool needHealth = (m_Tail.settings.RepairPercent > 0) && (health < m_Tail.settings.RepairPercent / 100.0f);
+			const bool needAmmo = usesAmmo && (ammo <= 0.08f);
+			if((needHealth || needAmmo) && (m_TurnCounter >= m_HuntRepairRetry[f]))
+			{
+				bool depot = false;
+				Vector pos;
+				GetPosition(h, pos);
+				const Handle spot = m_Defense.RepairSpot(team, pos, 750.0f, depot, needHealth, needAmmo);
+				if(spot != 0)
+				{
+					m_HuntRepairSpot[f] = spot;
+					m_HuntRepairDepot[f] = depot ? 1 : 0;
+					m_HuntRepairStarted[f] = m_TurnCounter;
+					m_HuntTarget[f] = 0;
+					UnitDefense::SendForRepair(h, spot, depot);
+					VrvLog("Hunt: unit %d (hp %.0f%%, ammo %.0f%%) goes for resupply (%s)", h, 100.0f * health, 100.0f * ammo,
+						depot ? "service bay" : "pod");
+					return;
+				}
+				m_HuntRepairRetry[f] = m_TurnCounter + kREPAIR_RETRY_SECONDS * TPS;
+			}
+		}
+
+		// Lateral line-of-fire unblocking while attacking.
+		if(m_HuntFlankUntil[f] != 0)
+		{
+			if(m_TurnCounter < m_HuntFlankUntil[f])
+				return;
+			m_HuntFlankUntil[f] = 0;
+			if((m_HuntTarget[f] != 0) && IsAround(m_HuntTarget[f]))
+			{
+				Attack(h, m_HuntTarget[f], kPLAYER_PRIORITY);
+				return;
+			}
+		}
+		else if(command == CMD_ATTACK)
+		{
+			const Handle who = GetCurrentWho(h);
+			Vector flankPos;
+			if((who != 0) && m_Defense.UnblockLineOfFire(h, who, flankPos))
+			{
+				if(m_HuntTarget[f] == 0)
+					m_HuntTarget[f] = who;
+				Goto(h, flankPos, kPLAYER_PRIORITY);
+				m_HuntFlankUntil[f] = m_TurnCounter + 2 * TPS;
+				return;
+			}
+		}
+	}
+
+	if(m_ReactiveGoto)
+	{
+		if(command != CMD_HUNT)
+			m_HuntStillTurn[f] = -1;
+		if(command == CMD_HUNT)
+		{
+			m_Tail.huntOn[f] = 1;
+			m_Tail.huntIdleSince[f] = -1;
+		}
+		else if(command == CMD_NONE)
+		{
+			if(m_Tail.huntOn[f] && (m_HuntTarget[f] == 0) && IsHumanTeam(team) && !m_Defense.HasJob(h) && !IsTurretCraft(h))
+			{
+				if(m_Tail.huntIdleSince[f] < 0)
+					m_Tail.huntIdleSince[f] = m_TurnCounter;
+				else if((m_TurnCounter - m_Tail.huntIdleSince[f]) >= kHUNT_IDLE_SECONDS * TPS)
+				{
+					if(!m_HuntDriven[f] || !HuntNearest(f))
+						SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+					m_Tail.huntIdleSince[f] = -1;
+					VrvLog("Hunt: team %d unit %d stood idle, hunts again", team, h);
+					return;
+				}
+			}
+		}
+		else if(!((command == CMD_ATTACK) && (m_HuntTarget[f] != 0)) &&
+			!((command == CMD_GO) && (m_HuntDriven[f] == 2) && (m_HuntTarget[f] != 0)) &&
+			(command != CMD_GET_REPAIR) && (command != CMD_GET_RELOAD))
+		{
+			m_Tail.huntOn[f] = 0;
+			m_Tail.huntIdleSince[f] = -1;
+			m_HuntDriven[f] = 0;
+		}
+	}
+	if(m_HuntTarget[f] != 0)
+	{
+		const Handle target = m_HuntTarget[f];
+		// If SupportProcess / AssaultTankProcess ignored Attack(h, target, 0) on a
+		// distant enemy and left command == CMD_HUNT, drive toward target via Goto!
+		if((command == CMD_HUNT) && m_HuntDriven[f] && IsAround(target))
+		{
+			Vector tpos;
+			GetPosition(target, tpos);
+			Goto(h, SafeGroundNear(tpos.x, tpos.z, 25.0f), kPLAYER_PRIORITY);
+			m_HuntDriven[f] = 2;
+			return;
+		}
+		const bool approaching = (m_HuntDriven[f] == 2) && (command == CMD_GO);
+		const bool onTarget = ((command == CMD_ATTACK) && (GetCurrentWho(h) == target)) || approaching;
+		if(onTarget && IsAround(target))
+		{
+			if(m_HuntDriven[f])
+			{
+				if(HuntLookAround(f, target))
+					return;
+				if(approaching)
+				{
+					const float d = DistanceTo(h, target);
+					if(d <= 175.0f)
+					{
+						Attack(h, target, kPLAYER_PRIORITY);
+						m_HuntDriven[f] = 1;
+					}
+					else
+					{
+						Vector tpos;
+						GetPosition(target, tpos);
+						const Vector w = GetCurrentCommandWhere(h);
+						if(DistanceXZ(tpos, w) > 45.0f)
+							Goto(h, SafeGroundNear(tpos.x, tpos.z, 25.0f), kPLAYER_PRIORITY);
+					}
+				}
+			}
+			return;
+		}
+		m_HuntTarget[f] = 0;
+		if(onTarget || (command == CMD_NONE) || (command == CMD_HUNT))
+		{
+			if(!m_HuntDriven[f] || !HuntNearest(f))
+				SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+			return;
+		}
+		// Any other command is the player's: it stands.
+		m_HuntDriven[f] = 0;
+	}
+	if((command != CMD_HUNT) || m_Defense.HasJob(h) || IsTurretCraft(h))
+		return;
+	if(m_ReactiveGoto && IsHumanTeam(team) && HuntStands(f, TPS))
+		return;
+	HuntLookAround(f, GetTarget(h));
+}
+
+// An enemy within kHUNT_SCAN_RANGE that is not Current and clearly closer
+// than it (or any, without Current) gets an Attack. True when it did.
+bool UnitOrders::HuntLookAround(int f, Handle Current)
+{
+	const Handle h = m_Fighter[f];
+	const Handle enemy = GetNearestEnemy(h, true, false, kHUNT_SCAN_RANGE);
+	if((enemy == 0) || (enemy == Current))
+		return false;
+	const float d = DistanceTo(h, enemy);
+	if((Current != 0) && IsAround(Current) && (d >= kHUNT_SWITCH_SHARE * DistanceTo(h, Current)))
+		return false;
+	Attack(h, enemy, kPLAYER_PRIORITY);
+	m_HuntTarget[f] = enemy;
+	if(m_HuntDriven[f] == 2)
+		m_HuntDriven[f] = 1;
+	VrvLog("Hunt: team %d unit %d attacks %d on its way (%.0f m)", GetTeamNum(h), h, enemy, d);
+	return true;
+}
+
+// A hunter on Hunt that has not moved for kHUNT_STALL_SECONDS (1s for heavy
+// units whose AI process ignores Hunt) and shoots at nothing: VRV hunts for
+// it from now on. True when it attacks or drives toward an enemy.
+bool UnitOrders::HuntStands(int f, int TPS)
+{
+	const Handle h = m_Fighter[f];
+	Vector pos;
+	GetPosition(h, pos);
+	if((m_HuntStillTurn[f] < 0) || (GetTarget(h) != 0) || (fabsf(pos.x - m_HuntStillX[f]) > kHUNT_STALL_MOVED) ||
+		(fabsf(pos.z - m_HuntStillZ[f]) > kHUNT_STALL_MOVED))
+	{
+		m_HuntStillX[f] = pos.x;
+		m_HuntStillZ[f] = pos.z;
+		m_HuntStillTurn[f] = m_TurnCounter;
+		return false;
+	}
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	const bool heavyClass = IsClass(objClass, "CLASS_ASSAULTTANK") || IsClass(objClass, "CLASS_WALKER") ||
+		IsClass(objClass, "CLASS_ARTILLERY") || IsClass(objClass, "CLASS_ASSAULTHOVER");
+	const int stallSec = heavyClass ? 1 : kHUNT_STALL_SECONDS;
+	if((m_TurnCounter - m_HuntStillTurn[f]) < stallSec * TPS)
+		return false;
+	m_HuntStillTurn[f] = -1;
+	if(!m_HuntDriven[f])
+	{
+		char odf[64] = "";
+		GetObjInfo(h, Get_CFG, odf);
+		VrvLog("Hunt: team %d unit %d (%s) stands on Hunt, VRV hunts for it", GetTeamNum(h), h, odf);
+	}
+	m_HuntDriven[f] = 1;
+	return HuntNearest(f);
+}
+
+// VRV's hunt: an Attack on the nearest enemy on the map (or Goto approach
+// when a heavy unit's AI process cannot perceive a distant target). False
+// when there is none.
+bool UnitOrders::HuntNearest(int f)
+{
+	const Handle h = m_Fighter[f];
+	Vector pos;
+	GetPosition(h, pos);
+	Handle enemy = m_Defense.NearestEnemy(GetTeamNum(h), pos);
+	if(enemy == 0)
+		enemy = GetNearestEnemy(h, true, true, 1.0e6f);
+	if(enemy == 0)
+		return false;
+	const float d = DistanceTo(h, enemy);
+	m_HuntTarget[f] = enemy;
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	const bool supportHeavy = IsClass(objClass, "CLASS_ASSAULTTANK") || IsClass(objClass, "CLASS_WALKER") ||
+		IsClass(objClass, "CLASS_ARTILLERY");
+	if(supportHeavy && (d > 175.0f))
+	{
+		Vector epos;
+		GetPosition(enemy, epos);
+		Goto(h, SafeGroundNear(epos.x, epos.z, 25.0f), kPLAYER_PRIORITY);
+		m_HuntDriven[f] = 2;
+		VrvLog("Hunt: team %d heavy unit %d approaches distant %d (%.0f m)", GetTeamNum(h), h, enemy, d);
+		return true;
+	}
+	Attack(h, enemy, kPLAYER_PRIORITY);
+	m_HuntDriven[f] = 1;
+	VrvLog("Hunt: team %d unit %d hunts %d (%.0f m)", GetTeamNum(h), h, enemy, d);
+	return true;
 }
 
 
@@ -697,6 +3980,8 @@ bool UnitOrders::Save(bool missionSave)
 {
 	if(missionSave)
 		return true;
+	FlushOptions();
+	m_Heal.Export(m_Truck, m_TruckTarget, m_TruckJob, m_TruckOrder, m_TruckNextLook, m_NumTrucks, MAX_TRUCKS);
 	bool ret = true;
 	ret = ret && Write(&f_first + 1, (int)(&f_last - &f_first - 1));
 	ret = ret && Write(&h_first + 1, (int)(&h_last - &h_first - 1));
@@ -720,5 +4005,222 @@ bool UnitOrders::PostLoad(bool missionSave)
 	if(missionSave)
 		return true;
 	ConvertHandles(&h_first + 1, (int)(&h_last - &h_first - 1));
+	// A save from before HNT4 has its Heal All trucks in the old arrays.
+	if(!m_Heal.Loaded())
+		m_Heal.Import(m_Truck, m_TruckTarget, m_TruckJob, m_NumTrucks);
 	return true;
+}
+
+bool UnitOrders::SaveTail(bool missionSave)
+{
+	if(missionSave)
+		return true;
+	FlushOptions();
+	int tag = kTAIL_TAG13;
+	bool ret = Write(&tag, 1);
+	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
+	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
+	ret = ret && m_Defense.SaveTail(missionSave);
+	ret = ret && Write(&m_Build, (int)sizeof(m_Build));
+	ret = ret && m_Heal.SaveTail(missionSave);
+	ret = ret && TransferRuntime(false);
+	ret = ret && Write(&m_AutoTarget, 1);
+	ret = ret && Write(&m_SecureMode, 1);
+	ret = ret && Write(&m_HuntMode, 1);
+	ret = ret && m_Hunt.Save();
+	ret = ret && Write(&m_DefendDeepness, 1);
+	ret = ret && Write(&m_AutoRecyclerItem,1);
+	ret = ret && Write(&m_AutoFactoryItem,1);
+	ret = ret && Write(&m_AutoBuildNext,1);
+	ret = ret && Write(&m_TurretDefendShare,1);
+	ret = ret && Write(&m_AutoBaseNav,1);
+	ret = ret && Write(m_BaseNav,MAX_TEAMS);
+	ret = ret && Write(m_BaseNavKnown,MAX_TEAMS);
+	ret = ret && Write(m_BaseNavPosition,3*MAX_TEAMS);
+	return ret;
+}
+
+template<class T>
+static bool TransferOrderState(bool Loading, T *Data, int Count)
+{
+	return Loading ? Read(Data, Count) : Write(Data, Count);
+}
+
+// Keep the added block separate from all old save layouts. The same field
+// list reads and writes it; UI observations and hardware input stay local.
+bool UnitOrders::TransferRuntime(bool Loading)
+{
+	bool ret = true;
+	ret = ret && TransferOrderState(Loading, m_FighterGotoWho, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntStillX, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntStillZ, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntStillTurn, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntDriven, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntFlankUntil, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntRepairSpot, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntRepairDepot, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntRepairStarted, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_HuntRepairRetry, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterPrevCmd, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterPrevWho, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterPrevX, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterPrevZ, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_RescueUnit, MAX_TEAMS);
+	ret = ret && TransferOrderState(Loading, m_RescueWindowUntil, MAX_TEAMS);
+	ret = ret && TransferOrderState(Loading, m_FighterTarget, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterBreakX, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterBreakZ, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_FighterBreakTurn, MAX_FIGHTERS);
+	ret = ret && TransferOrderState(Loading, m_NewUnit, MAX_NEW_UNITS);
+	ret = ret && TransferOrderState(Loading, m_NewUnitTurn, MAX_NEW_UNITS);
+	ret = ret && TransferOrderState(Loading, m_NewUnitCmd, MAX_NEW_UNITS);
+	ret = ret && TransferOrderState(Loading, &m_NumNewUnits, 1);
+	ret = ret && TransferOrderState(Loading, &m_PodDoneTurn, 1);
+	ret = ret && TransferOrderState(Loading, &m_PodCheck, 1);
+	ret = ret && TransferOrderState(Loading, &m_LastTPS, 1);
+	ret = ret && TransferOrderState(Loading, &m_TurretSecureShare, 1);
+	if(Loading && ((m_NumNewUnits < 0) || (m_NumNewUnits > MAX_NEW_UNITS) || (m_LastTPS <= 0)))
+		return false;
+	if(Loading)
+		m_Defense.SetTurretSecureShare(m_TurretSecureShare);
+	return ret;
+}
+
+// "HNT1" (VRV 0.0.1 test builds after the release): the hunt fights only;
+// "HNT2": also m_Tail and the Defend jobs; "HNT3": then m_Build; "HNT4":
+// then Heal All.
+bool UnitOrders::LoadTail(bool missionSave)
+{
+	m_AutoBaseNav = 1;
+	memset(m_BaseNav, 0, sizeof(m_BaseNav));
+	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
+	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
+	m_TurretDefendShare = 50;
+	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
+	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
+	m_NativeFollowSequence=m_NativeFollowFrames=0;
+	m_Hunt.Init();
+	m_HuntMode = HuntTactics::CHAOS;
+	m_DefendDeepness = 40;
+	m_AutoTarget = 0;
+	m_SecureMode = UnitDefense::SECURE_SIDE;
+	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
+	memset(m_HuntTarget, 0, sizeof(m_HuntTarget));
+	ResetTail();
+	memset(&m_Build, 0, sizeof(m_Build));
+	m_Heal.Init();
+	m_TailLoaded = false;
+	m_ApcTailFollows = false;
+	m_OptionsPrimed = false;
+	if(missionSave)
+		return m_Defense.LoadTail(true);
+	int tag = 0;
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13)))
+		return true; // a VRV 0.0.1 save: nobody is between hunt fights
+	// HNTD is HNTC with the APC block after the whole mission tail;
+	// HNTC preserves the complete HNTB prefix, then appends its own block.
+	m_ApcTailFollows = tag == kTAIL_TAG13;
+	if(m_ApcTailFollows) tag = kTAIL_TAG12;
+	const bool hasBaseNav = tag == kTAIL_TAG12;
+	if(hasBaseNav) tag = kTAIL_TAG11;
+	if(!Read(m_HuntTarget, MAX_FIGHTERS))
+	{
+		memset(m_HuntTarget, 0, sizeof(m_HuntTarget));
+		return false;
+	}
+	if(tag == kTAIL_TAG)
+		return true;
+	if(!Read(&m_Tail, (int)sizeof(m_Tail)))
+	{
+		ResetTail();
+		return false;
+	}
+	// Settings out of range (a damaged save) fall back to the defaults.
+	Settings &set = m_Tail.settings;
+	set.ScavAuto = set.ScavAuto ? 1 : 0;
+	set.StackGroups = set.StackGroups ? 1 : 0;
+	set.Talkative = set.Talkative ? 1 : 0;
+	if((set.RepairPercent < kREPAIR_PERCENT_MIN) || (set.RepairPercent > kREPAIR_PERCENT_MAX))
+		set.RepairPercent = kREPAIR_PERCENT_DEFAULT;
+	if((set.PodSeconds < kPOD_SECONDS_MIN) || (set.PodSeconds > kPOD_SECONDS_MAX))
+		set.PodSeconds = kPOD_SECONDS_DEFAULT;
+	if((set.NewUnits < NEW_DEFEND) || (set.NewUnits > NEW_OFF))
+		set.NewUnits = NEW_DEFEND;
+	m_TailLoaded = true;
+	if(!m_Defense.LoadTail(missionSave))
+		return false;
+	if(tag == kTAIL_TAG2)
+		return true;
+	if(!Read(&m_Build, (int)sizeof(m_Build)))
+	{
+		memset(&m_Build, 0, sizeof(m_Build));
+		return false;
+	}
+	m_Build.odf[sizeof(m_Build.odf) - 1] = '\0';
+	if((m_Build.producer < AUTOBUILD_OFF) || (m_Build.producer > AUTOBUILD_FACTORY) || (m_Build.item < 0) || (m_Build.item > 9))
+		memset(&m_Build, 0, sizeof(m_Build));
+	if(m_Build.item >= 1 && m_Build.item <= 9)
+	{
+		if(m_Build.producer == AUTOBUILD_RECYCLER) m_AutoRecyclerItem=m_Build.item;
+		if(m_Build.producer == AUTOBUILD_FACTORY) m_AutoFactoryItem=m_Build.item;
+	}
+	m_AutoBuildNext=m_Build.producer;
+	// A build under way goes on by itself; this side waits for it to end.
+	if((tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (m_Build.state != BUILD_IDLE))
+		m_Build.state = BUILD_BUSY;
+	if(tag == kTAIL_TAG3)
+		return true;
+	if(!m_Heal.LoadTail(missionSave))
+		return false;
+	if(((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)) return false;
+	if(((tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !Read(&m_AutoTarget, 1)) return false;
+	if(((tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !Read(&m_SecureMode, 1)) return false;
+	if(tag == kTAIL_TAG8 || tag == kTAIL_TAG9 || (tag == kTAIL_TAG10 || tag == kTAIL_TAG11))
+	{
+		if(!Read(&m_HuntMode, 1) || !m_Hunt.Load()) return false;
+		if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::ADAPTIVE) return false;
+	}
+	if((tag == kTAIL_TAG9 || (tag == kTAIL_TAG10 || tag == kTAIL_TAG11)) && (!Read(&m_DefendDeepness,1) || m_DefendDeepness<10 || m_DefendDeepness>100)) return false;
+	if((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))
+	{
+		if(!Read(&m_AutoRecyclerItem,1) || !Read(&m_AutoFactoryItem,1) || !Read(&m_AutoBuildNext,1)) return false;
+		if(m_AutoRecyclerItem<1 || m_AutoRecyclerItem>9 || m_AutoFactoryItem<1 || m_AutoFactoryItem>9 ||
+			m_AutoBuildNext<AUTOBUILD_OFF || m_AutoBuildNext>AUTOBUILD_FACTORY) return false;
+	}
+	if(tag == kTAIL_TAG11)
+	{
+		if(!Read(&m_TurretDefendShare,1) || m_TurretDefendShare < 10 || m_TurretDefendShare > 100) return false;
+	}
+	if(hasBaseNav)
+	{
+		if(!Read(&m_AutoBaseNav,1) || m_AutoBaseNav < 0 || m_AutoBaseNav > 1 ||
+			!Read(m_BaseNav,MAX_TEAMS) || !Read(m_BaseNavKnown,MAX_TEAMS) ||
+			!Read(m_BaseNavPosition,3*MAX_TEAMS)) return false;
+		for(int i=0;i<3*MAX_TEAMS;++i) if(!std::isfinite(m_BaseNavPosition[i])) return false;
+	}
+	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
+	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
+	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
+	return true;
+}
+
+bool UnitOrders::PostLoadTail(bool missionSave)
+{
+	if(missionSave)
+		return true;
+	ConvertHandles(m_BaseNav, MAX_TEAMS);
+	ConvertHandles(m_HuntTarget, MAX_FIGHTERS);
+	m_Hunt.PostLoad();
+	if(!m_TailLoaded)
+		return true;
+	ConvertHandles(m_Tail.scavRepairSpot, MAX_SCAVS);
+	ConvertHandles(m_FighterGotoWho, MAX_FIGHTERS);
+	ConvertHandles(m_HuntRepairSpot, MAX_FIGHTERS);
+	ConvertHandles(m_FighterPrevWho, MAX_FIGHTERS);
+	ConvertHandles(m_RescueUnit, MAX_TEAMS);
+	ConvertHandles(m_FighterTarget, MAX_FIGHTERS);
+	ConvertHandles(m_NewUnit, MAX_NEW_UNITS);
+	bool ret = m_Defense.PostLoadTail(missionSave);
+	ret = m_Heal.PostLoadTail(missionSave) && ret;
+	return ret;
 }

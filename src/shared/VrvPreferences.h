@@ -1,0 +1,161 @@
+#ifndef VRV_PREFERENCES_H__
+#define VRV_PREFERENCES_H__
+
+#include <ScriptUtils.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifdef near
+#undef near
+#endif
+#ifdef far
+#undef far
+#endif
+
+// Local preferences are separate from mission state. Loading a save only
+// displays its own settings; only subsequent user edits update this file.
+namespace VrvPreferences
+{
+enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, ORDERS = 26, COUNT = 42 };
+struct Option { const char *name; int min, max, initial; };
+static const Option options[COUNT] = {
+	{ "options.instant.bool20", 0, 1, 0 },
+	{ "vrv.orders.repairpercent", 1, 50, 25 },
+	{ "vrv.orders.podseconds", 5, 15, 10 },
+	{ "options.instant.bool24", 0, 2, 0 },
+	{ "options.instant.bool25", 0, 1, 0 },
+	{ "options.instant.bool27", 0, 1, 0 },
+	{ "options.instant.bool28", 0, 19, 13 }, // Factory 3: Tank.
+	{ "vrv.orders.autotarget", 0, 1, 0 },
+	{ "vrv.orders.turretsecureshare", 10, 100, 50 },
+	{ "vrv.heal.mode", 0, 2, 0 },
+	{ "vrv.heal.recycler", 0, 95, 50 },
+	{ "vrv.heal.factory", 0, 95, 30 },
+	{ "vrv.heal.buildings", 0, 95, 0 },
+	{ "vrv.heal.share", 10, 100, 50 },
+	{ "vrv.heal.patient", 50, 100, 90 },
+	{ "vrv.orders.securemode", 0, 2, 0 },
+	{ "vrv.orders.huntmode", 0, 2, 0 },
+	{ "vrv.orders.defenddeepness", 10, 100, 40 },
+	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },
+	{ "vrv.orders.buildfactoryitem", 1, 9, 3 },
+	{ "vrv.orders.buildpriority", 0, 2, 2 },
+	{ "vrv.orders.turretdefendshare", 10, 100, 50 },
+	{ "vrv.orders.autobasenav", 0, 1, 1 },
+	{ "inputbind.pitch.scale", 0, 10, 4 }, // Native input scales display ten percent per step.
+	{ "inputbind.steer.scale", 0, 10, 7 },
+	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
+	{ "options.instant.bool4", 0, 1, 1 },
+	{ "options.instant.bool5", 0, 100, 30 },
+	{ "options.instant.bool6", 4, 30, 12 },
+	{ "options.instant.bool7", 0, 6, 2 },
+	{ "options.instant.bool8", 2, 60, 11 },
+	{ "options.instant.bool9", 0, 30, 4 },
+	{ "options.instant.bool10", 50, 500, 220 },
+	{ "options.instant.bool11", 2, 12, 6 },
+	{ "options.instant.bool12", 0, 1, 1 },
+	{ "options.instant.bool13", 0, 100, 30 },
+	{ "options.instant.bool14", 4, 30, 12 },
+	{ "options.instant.bool15", 0, 6, 2 },
+	{ "options.instant.bool16", 2, 60, 11 },
+	{ "options.instant.bool17", 0, 30, 4 },
+	{ "options.instant.bool18", 50, 500, 220 },
+	{ "options.instant.bool19", 2, 12, 6 }
+};
+inline bool Valid(int i, int value)
+{
+	return (value >= options[i].min) && (value <= options[i].max) && !((i == 6) && (value == 10));
+}
+inline void Defaults(int *values)
+{
+	for(int i = 0; i < COUNT; ++i) values[i] = options[i].initial;
+}
+inline bool Path(wchar_t *path, size_t capacity)
+{
+	size_t size = 0;
+	GetOutputPath(size, NULL);
+	wchar_t root[1024];
+	if((size == 0) || (size > _countof(root)) || !GetOutputPath(size, root)) return false;
+	const size_t length = wcslen(root);
+	const wchar_t *separator = (length && ((root[length - 1] == L'\\') || (root[length - 1] == L'/'))) ? L"" : L"\\";
+	return swprintf_s(path, capacity, L"%s%sVRV-preferences.txt", root, separator) > 0;
+}
+inline bool Load(int *values)
+{
+	Defaults(values);
+	if(IsNetworkOn()) return false;
+	wchar_t path[1100];
+	if(!Path(path, _countof(path))) return false;
+	FILE *file = NULL;
+	if(_wfopen_s(&file, path, L"r") != 0) return false;
+	char line[256];
+	if(!fgets(line, sizeof(line), file) || strcmp(line, "VRV-preferences 1\n")) { fclose(file); return false; }
+	bool seen[COUNT] = {};
+	while(fgets(line, sizeof(line), file))
+	{
+		char name[96], extra;
+		int value;
+		if(sscanf_s(line, "%95s %d %c", name, (unsigned)sizeof(name), &value, &extra, 1u) != 2) continue;
+		for(int i = 0; i < COUNT; ++i)
+			if((strcmp(name, options[i].name) == 0) && Valid(i, value)) { values[i] = value; seen[i] = true; }
+	}
+	// Profiles from the single-selector menu retain that producer's choice.
+	const int old = values[6];
+	if(!seen[BUILD_PRIORITY]) values[BUILD_PRIORITY] = old == 0 ? 0 : old < 10 ? 1 : 2;
+	if(!seen[BUILD_RECYCLER] && old > 0 && old < 10) values[BUILD_RECYCLER] = old;
+	if(!seen[BUILD_FACTORY] && old > 10 && old < 20) values[BUILD_FACTORY] = old-10;
+	// Migrate the old untouched repair default; new profiles can still
+	// explicitly choose 10, and mission saves retain their own threshold.
+	if(!seen[BUILD_PRIORITY] && values[1]==10) values[1]=25;
+	const bool ok = !ferror(file);
+	fclose(file);
+	return ok;
+}
+inline bool Store(const int *values)
+{
+	if(IsNetworkOn()) return false;
+	wchar_t path[1100], temporary[1120];
+	if(!Path(path, _countof(path)) || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
+	FILE *file = NULL;
+	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
+	bool ok = fputs("VRV-preferences 1\n", file) >= 0;
+	for(int i = 0; i < COUNT; ++i)
+		ok = (fprintf(file, "%s %d\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
+	if(fclose(file) != 0) ok = false;
+	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+	if(!ok) _wremove(temporary);
+	return ok;
+}
+inline void Capture(int *values, int first, int end)
+{
+	for(int i = first; i < end; ++i)
+	{
+		const int value = IFace_GetInteger(options[i].name);
+		values[i] = Valid(i, value) ? value : options[i].initial;
+	}
+}
+inline void Apply(const int *values, int first, int end)
+{
+	for(int i = first; i < end; ++i) IFace_SetInteger(options[i].name, values[i]);
+}
+inline bool Changed(int *seen, int first, int end)
+{
+	if(IsNetworkOn()) return false;
+	int now[COUNT];
+	Capture(now, first, end);
+	bool changed = false;
+	for(int i = first; i < end; ++i) changed = changed || (now[i] != seen[i]);
+	if(!changed) return true;
+	int profile[COUNT];
+	Load(profile);
+	for(int i = first; i < end; ++i) if(now[i] != seen[i]) profile[i] = now[i];
+	if(!Store(profile)) return false;
+	for(int i = first; i < end; ++i) seen[i] = now[i];
+	return true;
+}
+}
+#endif

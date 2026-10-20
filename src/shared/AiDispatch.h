@@ -17,7 +17,9 @@
 //   false opt a unit out.
 // - [IdleDispatcher] MaxPatrolUnits / MaxHuntUnits / MaxEscortUnits: a new
 //   offensive unit patrols a "<team>Patrol<n>" path with its AIPatrolChance,
-//   hunts (random scrap, else the nearest enemy) with its AIHuntChance, or
+//   hunts (random scrap, else the nearest enemy; on the way it looks all
+//   around every second and attacks any enemy within 250 m, so it does not
+//   drive past one) with its AIHuntChance, or
 //   escorts with its AIEscortChance (the team's newest constructor, else its
 //   recycler), while the team has fewer than the maximum.
 // - Turrets that sit idle are sent, BZ1 style, to defend the base, to guard
@@ -31,8 +33,9 @@
 // - service trucks follow an assault unit (one each), else repair gun towers
 //   under 70 % and the recycler, factory and armory under 80 %;
 // - an idle fighter more than 450 m from its base returns to the base's edge;
-// - APCs attack enemies within 200 m, else move about near the map center
-//   every 30-90 seconds.
+// - APCs attack enemies within 200 m; an idle APC of any team circles the
+//   spot it stopped above, on its own orbit radius, pushing clear of the
+//   other APCs so two of them never overlap.
 // - an idle fighter with an enemy within 200 m attacks it; under 30 %
 //   health it falls back to its base's edge instead;
 // - an escort that guards a building or constructor (no assault unit to
@@ -110,10 +113,21 @@ public:
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
+	// The APC controller's state, after the mission's own tail (CpuDirector),
+	// so a loaded game or a network join flies the same circles and assaults.
+	// The APC controller gave h this order (UnitRadio keeps it off the air).
+	bool OwnsApcOrder(Handle h, int Cmd, Handle Who) const;
+	bool SaveApcs(void);
+	bool LoadApcs(void);
+	void PostLoadApcs(void);
 
 private:
 	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC,
 		ROLE_COMMANDER, ROLE_LIEUTENANT };
+	// What the hover controller may do with an APC this turn: stay out of the
+	// native process, remember an ordered point, wait out our own Stop, fly
+	// round the target to its own flank, or turn in to its landing station.
+	enum { APC_NATIVE = 0, APC_HOLD, APC_HELD, APC_ATTACK, APC_FLANK };
 
 	bool FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const;
 	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
@@ -128,6 +142,11 @@ private:
 	void Escort(int u);
 	void ServeAssault(int u);
 	void MoveApc(int u);
+	void StartApcAttack(int u, Handle Target);
+	void FlankApc(int u, const Vector &Pos);
+	Vector ApcStation(int u, const Vector &Target) const;
+	void MoveApcs(int TPS);
+	bool TransferApcs(bool Loading);
 	void Leash(int u);
 	void ReactIdle(int u);
 	void WatchGuarded(int u);
@@ -148,7 +167,10 @@ private:
 	static void Track(Handle *List, int Max, Handle h);
 	Handle RandomScrap(void);
 	void Hunt(int u);
+	void HuntLook(int u);
 	void MoveTurret(int u);
+	bool GotoTurret(int u, const Vector &Wanted);
+	void CheckTurretTerrain(int u);
 	void CheckService(int u);
 	int CountRole(int Team, int Role) const;
 
@@ -207,6 +229,23 @@ private:
 		m_TeamLeaderTurn[MAX_TEAMS], // turn a lost commander may come back, 0 = not waiting
 		m_TeamLeaderODFInts[8 * MAX_TEAMS], // commander ODF names, 32 bytes each
 		i_last;
+
+	// APC hover and assault state. Declared after i_last: Save() serializes
+	// only the marked ranges, so the old layout stays as it was; SaveApcs()
+	// writes this block after the mission tail.
+	float
+		m_ApcAnchor[2 * MAX_UNITS], // x, z
+		m_ApcPhase[MAX_UNITS],
+		m_ApcRadius[MAX_UNITS],
+		m_ApcStation[2 * MAX_UNITS], // x, z: ordered hold point, else attack station
+		m_ApcBearing[MAX_UNITS],     // assault: this APC's side of the target, radians
+		m_ApcWaypoint[2 * MAX_UNITS]; // assault: the flank point it is flying to
+	int
+		m_ApcSeen[MAX_UNITS],
+		m_ApcMode[MAX_UNITS],   // APC_*
+		m_ApcDropped[MAX_UNITS], // unloaded by our own attack order
+		m_ApcRing[MAX_UNITS],   // idle: which of the concentric circles it flies
+		m_ApcTarget[MAX_UNITS]; // attack target handle
 
 	TauntHandler m_Taunt;
 

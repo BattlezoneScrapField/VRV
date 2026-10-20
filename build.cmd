@@ -1,7 +1,8 @@
 @echo off
 rem Build the VRV mission DLLs for Battlezone Combat Commander (x86, MSVC v143).
 rem
-rem Usage: build.cmd [release^|debug] [dll ...]
+rem Usage: build.cmd [release^|debug^|test] [dll ...]
+rem        build.cmd native [dll ...] - isolated native Workshop preview build
 rem   With no dll names every DLL is built: Strategy02 Instant deathmatch01 mpinstant StratCTF
 rem
 rem The DLLs carry the stock file names on purpose: maps pick their DLL by name
@@ -11,11 +12,16 @@ rem
 rem Environment overrides:
 rem   BZCC_DIR  - required: BZCC folder holding ScriptUtils.h and battlezone2.lib
 rem   VCVARS    - path to vcvars32.bat
+rem   VRV_DIRECT_SOURCE_MAPS=1 - experimental Workshop catalogue build only.
+rem                              Not enabled in ordinary releases.
 
 setlocal EnableExtensions EnableDelayedExpansion
 set "HERE=%~dp0"
 set "CONFIG=%~1"
 if "%CONFIG%"=="" set "CONFIG=release"
+if /i "%CONFIG%"=="native" set "VRV_DIRECT_SOURCE_MAPS=1"
+rem build.cmd test: a release build with the in-game test scenarios (src\shared\VrvTestHooks.h).
+if /i "%CONFIG%"=="test" set "VRV_TEST_HOOKS=1"
 shift
 set "TARGETS="
 :collect
@@ -50,9 +56,15 @@ set "OUT=%HERE%build\%CONFIG%"
 
 set "CFLAGS=/nologo /c /EHsc /W3 /Zi /GS /Gy /std:c++17 /permissive /Zc:wchar_t /Zc:forScope /Zc:inline /utf-8"
 set "CFLAGS=%CFLAGS% /D WIN32 /D _WINDOWS /D _CRT_SECURE_NO_WARNINGS /D _CRT_NONSTDC_NO_DEPRECATE"
+rem The mission DLL logs this version and shows it in Esc > VRV Orders.
+set "VRV_VERSION=dev"
+if exist "%HERE%VERSION" set /p VRV_VERSION=<"%HERE%VERSION"
+set "CFLAGS=%CFLAGS% /D VRV_VERSION_STR=\"%VRV_VERSION%\""
 set "CFLAGS=%CFLAGS% /I "%BZCC_DIR%" /I "%HERE%src""
 rem Lockstep multiplayer needs bit-identical float results on every machine.
 set "CFLAGS=%CFLAGS% /fp:precise"
+if "%VRV_DIRECT_SOURCE_MAPS%"=="1" set "CFLAGS=%CFLAGS% /D VRV_DIRECT_SOURCE_MAPS"
+if "%VRV_TEST_HOOKS%"=="1" set "CFLAGS=%CFLAGS% /D VRV_TEST_HOOKS"
 rem Static CRT: players may have an older VC++ redistributable than this toolset needs.
 if /i "%CONFIG%"=="debug" (
   set "CFLAGS=%CFLAGS% /Od /MTd /D _DEBUG"
@@ -62,8 +74,11 @@ if /i "%CONFIG%"=="debug" (
   set "LFLAGS_CFG=/DEBUG /OPT:REF /OPT:ICF"
 )
 
-set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
-set "SRC_Instant=instant\InstantMain.cpp instant\InstantMission.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
+set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
+set "SRC_Strategy02=%SRC_Strategy02% shared\WorkshopBootstrap.cpp"
+if "%VRV_DIRECT_SOURCE_MAPS%"=="1" set "SRC_Strategy02=%SRC_Strategy02% instant\InstantMission.cpp shared\Taunts.cpp"
+set "SRC_Instant=instant\InstantMain.cpp instant\InstantMission.cpp shared\CpuDirector.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
+set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp"
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp"
 set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
 set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"

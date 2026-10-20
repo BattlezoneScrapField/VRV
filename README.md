@@ -3,15 +3,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases/tag/v0.0.1"><img src="https://img.shields.io/badge/release-0.0.1%20%C2%B7%20test-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.0.1 test release"></a>
+  <a href="docs/releases/v0.3.8.md"><img src="https://img.shields.io/badge/release-0.3.8%20%C2%B7%20Workshop-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.3.8 Workshop release"></a>
   <a href="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml"><img src="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml/badge.svg" alt="PowerShell checks"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20x86-8bb8ff?style=flat-square&amp;labelColor=101c30" alt="Windows x86">
 </p>
 
 <p align="center">
-  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases/download/v0.0.1/VRV-0.0.1.zip"><strong>Download 0.0.1</strong></a>
+  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases"><strong>Release downloads</strong></a>
   &nbsp; · &nbsp;
   <a href="docs/TESTING.md">Tester guide</a>
+  &nbsp; · &nbsp;
+  <a href="docs/CONTROLS.md">Controls</a>
   &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
   &nbsp; · &nbsp;
@@ -25,47 +27,47 @@ VRV adds skirmish options, smarter computer opponents and new unit orders to
 Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 1.3 mission sources and new VRV code. You can read and build the source here.
 
-**0.0.1 is the first public test release.** Installer and data-generation checks
-pass; gameplay reports across maps and modes are welcome.
+**Current release: 0.3.8.** Subscribe through Workshop and select VRV in Mods;
+no setup scripts are required. Full IA-to-MPI parity remains future work.
+Historical 0.3.0 packages contain local imports and belong in the local archive.
+The 0.3.8 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
+
+Local Hunt now offers Chaos, Group and Adaptive modes, with separate order
+cohorts and complete large-force selections. Secure Pools offers Side, Mid
+and Aggressive modes. The lower-right Play-page buttons open Orders or Heal
+All; exclusive landing radios remember which page Escape opens.
 
 ## Start playing
 
-You need Battlezone Combat Commander on Steam, Windows PowerShell 5.1 or later,
+You need Battlezone Combat Commander on Steam
 and [VSR](https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293) with
 **all eight required asset packs**, including its map packs. The
 [tester guide](docs/TESTING.md#you-need) lists their names and Workshop IDs.
 Let Steam finish downloading them, then start and close the game once.
 
-1. Download **[VRV-0.0.1.zip](https://github.com/vacterro/vacuum_recycler_variant/releases/download/v0.0.1/VRV-0.0.1.zip)** from the release assets.
-2. Extract the complete archive outside the game's `VRV` folder.
-3. Open the extracted `VRV-0.0.1` folder and run **`install.cmd`**.
-4. Start Steam, then run **`VRV.bat`** from the game folder. In Instant Action,
-   choose a map labelled **`[VRV]`**.
-
-The installer finds the game through Steam. You can also select its folder:
-
-```powershell
-.\install.cmd -BzDir "D:\SteamLibrary\steamapps\common\BZ2R"
-```
+1. Subscribe to **[VRV](https://steamcommunity.com/sharedfiles/filedetails/?id=3820486276)**,
+   VSR and all required items. Wait for Steam to finish downloading.
+2. Start the game, open **Mods**, select **VRV** and let the game restart.
+3. Create a VRV pilot. In Instant Action, choose a map labelled **`[VRV]`**.
+   For MPI, create a multiplayer lobby and select a `[VRV] MPI` map.
 
 VRV uses a separate pilot and saves under
 `Documents\My Games\Battlezone Combat Commander\VRV`. Create a new pilot on
-first launch. To remove the mod, close the game and run `uninstall.cmd`.
-Your VRV profile is kept. Reinstall after a VSR update to regenerate maps and
-AI settings from the updated files.
+first launch. To remove the mod, select another mod and unsubscribe.
+Your VRV profile is kept. After dependency updates, start a new mission;
+the game reads the updated files automatically.
 
 ## What changes
 
 | Feature | In the game |
 |---|---|
-| **More skirmishes** | Installed multiplayer strategy maps become Instant Action maps: 179 with the tested VSR packs. |
+| **More skirmishes** | Installed multiplayer strategy maps become Instant Action maps: 179 with the tested VSR packs. A local install also picks up the 10 vacuum34 maps from `mod\Data\Maps`; for the Steam Workshop route, `tools\Install-LocalMaps.ps1` puts them in the profile `addon` folder. |
 | **Up to 14 computers** | FFA maps use their available bases; each computer has its own race and alliance group. |
-| **Smarter opponents** | Escort, service, patrol and base-defence behaviours, plus an optional named AI Commander. |
-| **New orders** | Scavengers get **Find Pool**; service trucks get **Heal All**. Go To units answer incoming fire; **Ctrl+Space** gives a forced Go To. |
-| **VSR modes** | Strategy options, ST Capture, MPI, portals, attached weapons and Cerberi Demon carriers. Feature status is tracked in the [behaviour spec](docs/BEHAVIOR_SPEC.md). |
-| **Mission fixes** | Fixes to the public 1.3 mission code, with [changes by file](docs/CHANGES.md) and [bug notes](docs/BUGFIX_LIST_GBD.md). |
+| **Smarter opponents** | Escort, service, patrol and base-defence behaviours, plus an optional named AI Commander. **Hover aces** take to the air in a fight like veteran pilots, on the enemy side and on yours; Instant Action page 2 sets each side's chance, height and timing. |
+| **New orders** | Scavengers get **Find Pool**; service trucks get **Heal All**; combat craft get **Defend** (7) and **Secure Pools** (8), turrets **Defend Pools** (6). Local tactical keys need no Shift. Go To units answer incoming fire and drive on; **Ctrl+Space** suppresses the response. Hunters engage enemies they pass. |
+| **Less unit management** | Automatic medic roles, scavenger jobs, repair trips and grouping by type. AutoBuild alternates independently selected Recycler/Factory units at Cap; click a producer's label to choose who starts. Both can build in parallel. Auto Pod starts on, and automatic repair defaults to 25% health. |
 
-### Testing 0.0.1
+### Testing 0.3.8
 
 Try several maps, different races and alliances, and two or more missions in
 one game session. For multiplayer, every player needs the same VRV version
@@ -74,11 +76,12 @@ has the checklist and log locations.
 
 Known limitations:
 
-- Reactive Go To is disabled in network games.
-- Heal All uses command slot 6, where the engine puts Hunt.
-- Saves from earlier test builds are incompatible; start a new game.
-- Some VSR behaviours still need gameplay coverage. See the
-  [behaviour spec](docs/BEHAVIOR_SPEC.md) and [release notes](CHANGELOG.md).
+- MPI acceptance is limited to one host/client; two-client and late-join checks remain open.
+- Custom tactical inputs, live Esc settings, AutoBuild and automatic Service
+  Pods still need verified network transport. MPI runs shared unit automation;
+  full IA parity and two-client/late-join verification remain open.
+- See [MPI verification](docs/MPI_FIXES.md) for the current coverage and
+  [release notes](CHANGELOG.md) for changes by version.
 
 ## Build and contribute
 
@@ -100,7 +103,7 @@ The five DLLs are written to `build\release`. To create and verify a player pack
 ```
 
 The package includes an installer, tester notes, documentation and payload
-checksums; `dist\VRV-0.0.1.zip.sha256` identifies the archive. GitHub Actions
+checksums; `dist\VRV-0.3.0.zip.sha256` identifies the archive. GitHub Actions
 runs the self-contained key-binding, AI and skirmish checks on Windows
 PowerShell 5.1 and PowerShell 7. Building the DLLs and testing the full package
 also require the local BZCC SDK.
@@ -112,10 +115,14 @@ and pull requests.
 ## Credits and source origins
 
 VRV is maintained by [vacterro / vacuum34](https://github.com/vacterro).
-Thanks to the Battlezone II 1.3 team for the public mission sources, the VSR
-team (General BlackDragon, Feared_1 and others) for VSR, and AI_Unit (JJ173)
-for BZCC Stock Expansion ideas and attributed taunt content.
+Thanks to Nathan Mates, Ken Miller, General BlackDragon and the Battlezone II
+1.3 team for the public mission sources; the VSR team (General BlackDragon,
+Zero Angel (Ocelot), Feared_1 and the VSR community) for VSR; the authors of
+VSR's asset and map packs and AI plans; and AI_Unit (JJ173) for BZCC Stock
+Expansion ideas and attributed taunt content. Everyone is listed in
+[CREDITS.md](CREDITS.md).
 
 VSR and stock game assets are loaded from the player's installation. Source
-origins and upstream terms are recorded in [PROVENANCE.md](docs/PROVENANCE.md)
-and [CREDITS.md](CREDITS.md).
+origins are recorded in [PROVENANCE.md](docs/PROVENANCE.md); terms and
+permissions in [LICENSING.md](docs/LICENSING.md). The Steam Workshop kit is
+in [workshop/](workshop/README.md).

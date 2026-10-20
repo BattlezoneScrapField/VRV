@@ -1,0 +1,767 @@
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <vector>
+#include "ScriptUtils.h"
+#define private public
+#include "AiDispatch.h"
+#undef private
+
+struct Object
+{
+	bool alive;
+	int team;
+	Vector pos;
+};
+
+static Object objects[64];
+static bool player, deployed, deploying, undeploying, idle, selected;
+static Vector velocity[64];
+static Vector frontOf[64];
+static Vector omegaOf[64];
+static int velocityWrites;
+static AiCommand command;
+static Vector commandWhere;
+static Handle commandWho;
+static Handle nearestEnemy;
+static float ammo;
+static int stopCalls, deployCalls, undeployCalls;
+static std::vector<Handle> gotoHandles;
+static std::vector<Vector> gotoWhere;
+// Multi-craft flights: each craft keeps its own command and deploy state.
+static bool perCraft;
+static AiCommand cmdOf[64];
+static Vector whereOf[64];
+static Handle whoOf[64];
+static bool deployedOf[64];
+static Vector dropAt[64];
+
+static bool IsAround(Handle h) { return (h > 0) && (h < 64) && objects[h].alive; }
+static int GetTeamNum(Handle h) { return objects[h].team; }
+static bool IsIdle(Handle) { return idle; }
+static bool IsPlayer(Handle) { return player; }
+static bool IsSelected(Handle) { return selected; }
+static bool IsDeployed(Handle h) { return perCraft ? deployedOf[h] : deployed; }
+static bool IsDeploying(Handle) { return deploying; }
+static bool IsUnDeploying(Handle) { return undeploying; }
+static void GetPosition(Handle h, Vector &v) { v = objects[h].pos; }
+static float TerrainFindFloor(float, float) { return 0.0f; }
+static Vector GetVelocity(Handle h) { return velocity[h]; }
+static void SetVelocity(Handle h, const Vector &v) { velocity[h] = v; ++velocityWrites; }
+static void GetFront(Handle h, Vector &v) { v = frontOf[h]; }
+static Vector GetOmega(Handle h) { return omegaOf[h]; }
+static void SetOmega(Handle h, const Vector &w) { omegaOf[h] = w; }
+static AiCommand GetCurrentCommand(Handle h) { return perCraft ? cmdOf[h] : command; }
+static Vector GetCurrentCommandWhere(Handle h) { return perCraft ? whereOf[h] : commandWhere; }
+static Handle GetCurrentWho(Handle h) { return perCraft ? whoOf[h] : commandWho; }
+static void Stop(Handle h, int) { ++stopCalls; if(perCraft) cmdOf[h] = CMD_NONE; }
+static void Goto(Handle h, const Vector &w, int)
+{
+	gotoHandles.push_back(h);
+	gotoWhere.push_back(w);
+	if(perCraft) { cmdOf[h] = CMD_GO; whereOf[h] = w; }
+}
+static void Deploy(Handle h);
+static void SetCommand(Handle, int cmd, int) { if(cmd == CMD_UNDEPLOY) ++undeployCalls; }
+static float GetAmmo(Handle) { return ammo; }
+static bool IsAlive2(Handle h) { return IsAround(h); }
+static Handle GetNearestEnemy(Handle, bool, bool, float) { return nearestEnemy; }
+static void VrvLog(const char *, ...) {}
+static std::vector<unsigned char> apcStream;
+static size_t apcRead;
+template<class T> static bool Write(T *data, int count)
+{
+	const unsigned char *bytes = (const unsigned char *)data;
+	apcStream.insert(apcStream.end(), bytes, bytes + sizeof(T) * count);
+	return true;
+}
+template<class T> static bool Read(T *data, int count)
+{
+	const size_t size = sizeof(T) * count;
+	if(apcRead + size > apcStream.size()) return false;
+	memcpy(data, apcStream.data() + apcRead, size);
+	apcRead += size;
+	return true;
+}
+static void ConvertHandles(Handle *, int) {}
+static float DistanceXZ(const Vector &a, const Vector &b)
+{
+	return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
+}
+
+static void Deploy(Handle h)
+{
+	++deployCalls;
+	if(perCraft) { deployedOf[h] = true; dropAt[h] = objects[h].pos; cmdOf[h] = CMD_NONE; }
+}
+
+AiDispatch::AiDispatch(void) { memset(this, 0, sizeof(*this)); }
+
+#include "apc_orbit.inc"
+
+static int checks, failures;
+static void Check(bool good, const char *label)
+{
+	++checks;
+	if(!good)
+	{
+		++failures;
+		fprintf(stderr, "FAIL: %s\n", label);
+	}
+}
+
+static void Reset(void)
+{
+	memset(objects, 0, sizeof(objects));
+	memset(velocity, 0, sizeof(velocity));
+	memset(omegaOf, 0, sizeof(omegaOf));
+	for(int i = 0; i < 64; ++i) frontOf[i] = Vector(0.0f, 0.0f, 1.0f);
+	for(int i = 0; i < 64; ++i) objects[i].alive = true;
+	player = deployed = deploying = undeploying = selected = false;
+	idle = true;
+	velocityWrites = 0;
+	command = CMD_NONE;
+	commandWhere = Vector(0.0f, 0.0f, 0.0f);
+	commandWho = 0;
+	nearestEnemy = 0;
+	ammo = 1.0f;
+	stopCalls = deployCalls = undeployCalls = 0;
+	gotoHandles.clear();
+	gotoWhere.clear();
+	perCraft = false;
+	for(int i = 0; i < 64; ++i)
+	{
+		cmdOf[i] = CMD_NONE;
+		whereOf[i] = Vector();
+		whoOf[i] = 0;
+		deployedOf[i] = false;
+		dropAt[i] = Vector();
+	}
+}
+
+static void AddApc(AiDispatch &d, int u, Handle h, float x, float z, float y)
+{
+	d.m_Unit[u] = h;
+	d.m_UnitTeam[u] = 5;
+	d.m_UnitRole[u] = AiDispatch::ROLE_APC;
+	d.m_TeamHasPlan[5] = true;
+	d.m_ApcSeen[u] = 0;
+	d.m_ApcMode[u] = AiDispatch::APC_NATIVE;
+	d.m_ApcTarget[u] = 0;
+	if(u >= d.m_NumUnits) d.m_NumUnits = u + 1;
+	objects[h].team = 5;
+	objects[h].pos = Vector(x, y, z);
+	objects[h].alive = true;
+}
+
+static float Distance2D(const Vector &a, const Vector &b)
+{
+	return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
+}
+
+static float Speed2D(const Vector &v)
+{
+	return sqrtf(v.x * v.x + v.z * v.z);
+}
+
+// One simulation step at 10 TPS: controller then motion.
+// The game's convention: a positive omega.y turns the nose from +z towards -x.
+static void Turn(Handle h, float dt)
+{
+	const float a = omegaOf[h].y * dt, c = cosf(a), s = sinf(a);
+	const Vector f = frontOf[h];
+	frontOf[h] = Vector(f.x * c - f.z * s, 0.0f, f.z * c + f.x * s);
+}
+
+static void Step(AiDispatch &d, Handle h)
+{
+	d.MoveApcs(10);
+	objects[h].pos.x += velocity[h].x / 10.0f;
+	objects[h].pos.z += velocity[h].z / 10.0f;
+	objects[h].pos.y = 75.0f;
+	Turn(h, 0.1f);
+}
+
+static void StepPair(AiDispatch &d, int turns)
+{
+	for(int turn = 0; turn < turns; ++turn)
+	{
+		d.MoveApcs(10);
+		for(Handle h = 1; h <= 2; ++h)
+		{
+			objects[h].pos.x += velocity[h].x / 10.0f;
+			objects[h].pos.z += velocity[h].z / 10.0f;
+			objects[h].pos.y = 75.0f;
+		}
+	}
+}
+
+// Velocity sequence of one APC in a fixed scenario, for the lockstep check.
+static void OrbitRun(int turns, std::vector<float> &vx, std::vector<float> &vz)
+{
+	Reset();
+	AiDispatch d;
+	AddApc(d, 0, 1, 120.0f, 130.0f, 75.0f);
+	for(int turn = 0; turn < turns; ++turn)
+	{
+		d.m_TurnCounter = turn;
+		d.MoveApcs(10);
+		vx.push_back(velocity[1].x);
+		vz.push_back(velocity[1].z);
+		objects[1].pos.x += velocity[1].x / 10.0f;
+		objects[1].pos.z += velocity[1].z / 10.0f;
+		objects[1].pos.y = 75.0f;
+	}
+}
+
+int main()
+{
+	// One idle flying APC circles its anchor, keeping altitude.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		velocity[1] = Vector(0.0f, 1.5f, 0.0f);
+		d.MoveApcs(10);
+		Check(velocityWrites == 1, "one idle flying APC is given a velocity");
+		Check(Speed2D(velocity[1]) > 5.0f && Speed2D(velocity[1]) <= kAPC_ORBIT_MAX_SPEED + 0.01f,
+			"the first move heads for the circle at a legal speed");
+		Check(velocity[1].y == 1.5f, "vertical velocity stays native");
+		Check(fabsf(d.m_ApcAnchor[0] - 100.0f) < 0.01f && fabsf(d.m_ApcAnchor[1] - 100.0f) < 0.01f,
+			"a lone APC anchors where it stopped");
+		Check(d.m_ApcRadius[0] == kAPC_ORBIT_RADIUS, "the first slot gets the base radius");
+
+		// Settle on the circle, then watch about one lap.
+		for(int turn = 0; turn < 40; ++turn) Step(d, 1);
+		float worst = 0.0f;
+		float travelled = 0.0f;
+		const Vector start = objects[1].pos;
+		Vector last = start;
+		const int lap = (int)(10.0f * 6.28318530718f * kAPC_ORBIT_RADIUS / kAPC_ORBIT_SPEED);
+		for(int turn = 0; turn < lap - 10; ++turn)
+		{
+			Step(d, 1);
+			const float off = fabsf(Distance2D(objects[1].pos, Vector(d.m_ApcAnchor[0], 0.0f, d.m_ApcAnchor[1]))
+				- d.m_ApcRadius[0]);
+			if(off > worst) worst = off;
+			travelled += Distance2D(objects[1].pos, last);
+			last = objects[1].pos;
+		}
+		Check(worst < 3.0f, "the steady APC stays on its circle");
+		Check(Speed2D(velocity[1]) > 9.0f && Speed2D(velocity[1]) <= kAPC_ORBIT_SPEED + 0.01f,
+			"the settled orbit runs at the configured cruise speed");
+		Check(travelled > 80.0f, "the APC covers the circle at cruise speed");
+		Check(travelled > 3.0f * Distance2D(objects[1].pos, start),
+			"the path is a circle, not a straight run to a point");
+		Check(objects[1].pos.y == 75.0f, "circling never changes altitude");
+		// It flies nose first round the circle, never sideways or backwards.
+		float worstHeading = 0.0f;
+		for(int turn = 0; turn < 60; ++turn)
+		{
+			Step(d, 1);
+			const float flying = atan2f(velocity[1].x, velocity[1].z), facing = atan2f(frontOf[1].x, frontOf[1].z);
+			const float off = fabsf(ApcWrap(flying - facing));
+			if(off > worstHeading) worstHeading = off;
+		}
+		Check(worstHeading < 0.35f, "a circling APC faces the way it flies");
+		Check(fabsf(omegaOf[1].y - kAPC_ORBIT_SPEED / kAPC_ORBIT_RADIUS) < 0.3f,
+			"its yaw rate is the circle's own turn, to the left");
+		Check(omegaOf[1].x == 0.0f && omegaOf[1].z == 0.0f, "pitch and roll stay native");
+	}
+
+	// Two APCs idle in one spot get circles that do not cross.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 300.0f, 300.0f, 75.0f);
+		AddApc(d, 1, 2, 300.0f, 300.0f, 75.0f);
+		d.MoveApcs(10);
+		d.MoveApcs(10);
+		const float centres = Distance2D(Vector(d.m_ApcAnchor[0], 0.0f, d.m_ApcAnchor[1]),
+			Vector(d.m_ApcAnchor[2], 0.0f, d.m_ApcAnchor[3]));
+		Check(centres < 0.01f, "two APCs stopped at one point wheel over that same point");
+		Check(fabsf(d.m_ApcRadius[0] - d.m_ApcRadius[1]) >= kAPC_ORBIT_RADIUS_STEP - 0.01f,
+			"they fly concentric rings far enough apart never to meet");
+
+		StepPair(d, 60);
+		float closest = 1e9f;
+		float fastest = 0.0f;
+		for(int turn = 0; turn < 100; ++turn)
+		{
+			d.MoveApcs(10);
+			for(Handle h = 1; h <= 2; ++h)
+			{
+				objects[h].pos.x += velocity[h].x / 10.0f;
+				objects[h].pos.z += velocity[h].z / 10.0f;
+				objects[h].pos.y = 75.0f;
+				if(Speed2D(velocity[h]) > fastest) fastest = Speed2D(velocity[h]);
+			}
+			const float apart = Distance2D(objects[1].pos, objects[2].pos);
+			if(apart < closest) closest = apart;
+		}
+		Check(closest > kAPC_COLLISION, "two circling APCs stay clear of each other");
+		// The outer ring climbs above the inner one; the inner keeps its height.
+		for(int turn = 0; turn < 150; ++turn)
+		{
+			d.MoveApcs(10);
+			for(Handle h = 1; h <= 2; ++h)
+			{
+				objects[h].pos.x += velocity[h].x / 10.0f;
+				objects[h].pos.z += velocity[h].z / 10.0f;
+				objects[h].pos.y += velocity[h].y / 10.0f;
+				velocity[h].y = 0.0f; // the native process holds whatever height it is left at
+			}
+		}
+		const Handle inner = (d.m_ApcRing[0] == 0) ? 1 : 2, outer = (inner == 1) ? 2 : 1;
+		Check(fabsf(objects[inner].pos.y - 75.0f) < 0.01f, "the inner ring keeps the native altitude");
+		Check(fabsf(objects[outer].pos.y - objects[inner].pos.y - kAPC_RING_LIFT) < 1.0f,
+			"the outer ring flies one step higher, apart in height as well");
+		Check(fastest <= kAPC_ORBIT_MAX_SPEED + 0.01f, "the separation push stays within the speed cap");
+	}
+
+	// Player-flown, deployed, transitioning, grounded, ordered and foreign
+	// craft keep their own process and no orbit state.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		player = true;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "an APC a human flies is never moved");
+		player = false;
+		deployed = true;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "a deployed APC is never moved");
+		deployed = false;
+		deploying = true;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "an APC mid-deploy is never moved");
+		deploying = false;
+		undeploying = true;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "an APC taking off is never moved");
+		undeploying = false;
+		idle = false;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "an APC busy with a command is never given orbit velocity");
+		idle = true;
+		objects[1].pos.y = 5.0f;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "an APC on the ground is never moved");
+		Check(d.m_ApcSeen[0] == 0, "no orbit state is kept for a craft the controller leaves alone");
+		objects[1].pos.y = 75.0f;
+		d.m_UnitRole[0] = AiDispatch::ROLE_PATROL;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "a non-APC role is never moved");
+		d.m_UnitRole[0] = AiDispatch::ROLE_APC;
+		objects[1].alive = false;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "a dead APC is never moved");
+		objects[1].alive = true;
+		objects[1].team = 6;
+		d.MoveApcs(10);
+		Check(velocityWrites == 0, "a slot whose craft changed team is never moved");
+	}
+
+	// Losing the work (an attack, a Go To) drops the old anchor.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		d.MoveApcs(10);
+		Check(d.m_ApcSeen[0] == 1, "the orbit is live");
+		objects[1].pos = Vector(400.0f, 75.0f, 400.0f);
+		idle = false;
+		d.MoveApcs(10);
+		Check(d.m_ApcSeen[0] == 0, "an ordered APC loses its orbit");
+		idle = true;
+		d.MoveApcs(10);
+		Check(d.m_ApcSeen[0] == 1 && d.m_ApcAnchor[0] > 399.0f,
+			"after losing the craft the anchor is recaptured where it is now");
+	}
+
+	// One that starts facing backwards turns round within seconds.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		for(int turn = 0; turn < 40; ++turn) Step(d, 1);
+		frontOf[1] = Vector(-velocity[1].x, 0.0f, -velocity[1].z);
+		const float len = sqrtf(frontOf[1].x * frontOf[1].x + frontOf[1].z * frontOf[1].z);
+		frontOf[1].x /= len; frontOf[1].z /= len;
+		for(int turn = 0; turn < 40; ++turn) Step(d, 1);
+		const float off = fabsf(ApcWrap(atan2f(velocity[1].x, velocity[1].z) - atan2f(frontOf[1].x, frontOf[1].z)));
+		Check(off < 0.35f, "an APC facing backwards turns nose first within four seconds");
+	}
+
+	// The controller's own orders are known as its own (the radio stays quiet),
+	// a player's are not.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		d.MoveApcs(10);
+		Check(d.OwnsApcOrder(1, CMD_NONE, 0), "the idle circle is the controller's");
+		Check(!d.OwnsApcOrder(1, CMD_ATTACK, 9), "a player's attack is not");
+		objects[9].team = 6;
+		objects[9].pos = Vector(600.0f, 0.0f, 600.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		commandWhere = gotoWhere.empty() ? Vector() : gotoWhere.back();
+		Check(d.OwnsApcOrder(1, CMD_GO, 0), "an assault leg is the controller's");
+		commandWhere = Vector(-50.0f, 0.0f, 900.0f);
+		Check(!d.OwnsApcOrder(1, CMD_GO, 0), "a Go To somewhere else is the player's");
+		Check(!d.OwnsApcOrder(2, CMD_NONE, 0), "a craft the controller does not fly is never claimed");
+	}
+
+	// Same input, same output: the orbit is lockstep deterministic.
+	{
+		std::vector<float> ax, az, bx, bz;
+		OrbitRun(40, ax, az);
+		OrbitRun(40, bx, bz);
+		Check(ax == bx && az == bz, "two identical runs produce the same orbit velocities");
+	}
+
+	// A Go To far from its point is left to the native flight: no forced stop
+	// and no injected velocity, so the craft still travels.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		command = CMD_GO;
+		commandWhere = Vector(600.0f, 0.0f, 600.0f);
+		d.MoveApcs(10);
+		Check(stopCalls == 0, "a Go To far from its point is not interrupted");
+		Check(velocityWrites == 0, "the native flight owns a travelling APC");
+		Check(d.m_ApcMode[0] == AiDispatch::APC_HOLD, "the ordered point is remembered on the way");
+	}
+
+	// Near its ordered point the Go To is stopped before the engine lands the
+	// craft, and the ordered point, not the stopping spot, becomes the anchor.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		command = CMD_GO;
+		commandWhere = Vector(140.0f, 0.0f, 100.0f);
+		d.MoveApcs(10);
+		Check(stopCalls == 1, "a Go To is stopped short of the ordered point instead of landing");
+		Check(velocityWrites == 0, "the stop is a command, not a velocity override");
+		Check(objects[1].pos.y == 75.0f, "the craft is still in the air when the Go To ends");
+
+		command = CMD_STOP; // the engine's acknowledgement of that stop
+		d.MoveApcs(10);
+		Check(stopCalls == 1, "the hold does not spam Stop while the engine catches up");
+
+		command = CMD_NONE;
+		idle = true;
+		d.MoveApcs(10);
+		Check(fabsf(d.m_ApcAnchor[0] - 140.0f) < 0.01f && fabsf(d.m_ApcAnchor[1] - 100.0f) < 0.01f,
+			"the APC hovers over the point it was ordered to, not where it stopped");
+
+		// It keeps circling that point and never settles on the ground.
+		float nearest = 1e9f;
+		for(int turn = 0; turn < 120; ++turn)
+		{
+			Step(d, 1);
+			const float d2 = Distance2D(objects[1].pos, Vector(140.0f, 0.0f, 100.0f));
+			if(d2 < nearest) nearest = d2;
+		}
+		Check(nearest > 5.0f, "the hold point stays a circle, not a landing pad");
+		Check(objects[1].pos.y == 75.0f, "a held APC never loses altitude");
+		Check(deployCalls == 0, "a Go To never unloads the APC");
+	}
+
+	// An attack puts the APC on a station of its own around the target.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		AddApc(d, 1, 2, 240.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		Check((int)gotoWhere.size() == 2, "each attacking APC is given its approach");
+		if(gotoWhere.size() == 2)
+		{
+			Check(fabsf(DistanceXZ(gotoWhere[0], objects[9].pos) - kAPC_DROP_RADIUS) < 1.0f,
+				"the first APC turns straight in to the station on its own side");
+			Check(fabsf(DistanceXZ(gotoWhere[1], objects[9].pos) - kAPC_FLANK_RADIUS) < 1.0f,
+				"the second flies round on the outer ring instead of following it in");
+		}
+		Check(fabsf(fabsf(ApcWrap(d.m_ApcBearing[0] - d.m_ApcBearing[1])) - 3.14159265f) < 0.01f,
+			"the second APC takes the far side of the target");
+		Check(deployCalls == 0, "an APC away from its station has not unloaded yet");
+	}
+
+	// The approach ends in the drop, and only at this APC's own station.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		Check(gotoWhere.size() == 1, "the attack approach is a Go To to the station");
+		const Vector station = gotoWhere.empty() ? Vector() : gotoWhere[0];
+
+		// The engine flies the craft to the station. Anywhere else it must
+		// keep flying; on the station it unloads.
+		objects[1].pos = Vector(station.x + 40.0f, 75.0f, station.z);
+		command = CMD_GO;
+		commandWhere = station;
+		d.MoveApcs(10);
+		Check(deployCalls == 0, "an APC short of its station does not unload");
+
+		objects[1].pos = Vector(station.x + 3.0f, 75.0f, station.z + 2.0f);
+		d.MoveApcs(10);
+		Check(deployCalls == 1, "an APC on its own station unloads");
+	}
+
+	// An APC that starts on its station unloads at once.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 555.0f, 500.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		Check(deployCalls == 1, "an APC already on station unloads immediately");
+	}
+
+	// An empty APC has nothing to put down and starts no attack.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(350.0f, 0.0f, 200.0f);
+		nearestEnemy = 9;
+		ammo = 0.0f;
+		d.MoveApc(0);
+		Check(gotoWhere.empty(), "an empty APC is not sent to attack");
+		ammo = 1.0f;
+		d.MoveApc(0);
+		Check(gotoWhere.size() == 1, "an APC with soldiers attacks an enemy in range through a station");
+	}
+
+	// A hand-issued attack on a dead target ends without a drop.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		command = CMD_ATTACK;
+		commandWho = 12; // never marked alive in this scenario
+		objects[12].alive = false;
+		d.MoveApcs(10);
+		Check(stopCalls == 1 && deployCalls == 0 && gotoWhere.empty(),
+			"an attack on a dead target is dropped");
+	}
+
+	// An APC whose Go To ended on its station without unloading still drops
+	// its soldiers there instead of sitting on the ground.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		const Vector station = gotoWhere.empty() ? Vector() : gotoWhere[0];
+		objects[1].pos = Vector(station.x, 5.0f, station.z);
+		command = CMD_NONE; // the engine finished the Go To and landed
+		d.MoveApcs(10);
+		Check(deployCalls == 1, "a finished approach on station unloads instead of idling on the ground");
+	}
+
+	// An APC that dropped its soldiers for our attack takes off again: the
+	// ground is only a drop stop. Its own load is what it goes back for.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		const Vector station = gotoWhere.empty() ? Vector() : gotoWhere[0];
+
+		// It reaches its station and puts the soldiers down.
+		objects[1].pos = Vector(station.x, 75.0f, station.z);
+		d.MoveApcs(10);
+		Check(deployCalls == 1, "the APC unloads on its station");
+
+		// Troops out: the empty craft is sent back up instead of staying down.
+		deployCalls = 0;
+		deployed = true;
+		objects[1].pos = Vector(station.x, 5.0f, station.z);
+		ammo = 0.0f;
+		d.MoveApcs(10);
+		Check(undeployCalls == 1, "an empty APC that dropped for our attack takes off again");
+		Check(velocityWrites == 0, "the take-off is native, not a velocity override");
+
+		// A deploy the player ordered with a full load is left alone.
+		Reset();
+		AddApc(d, 0, 1, 200.0f, 200.0f, 5.0f);
+		deployed = true;
+		ammo = 1.0f;
+		d.MoveApcs(10);
+		Check(undeployCalls == 0, "a player-ordered deploy with soldiers aboard is not sent off");
+	}
+
+	// The engine lands a craft whose Go To finishes, so an APC can be down
+	// before the DLL issues its Deploy. That landing still counts as the
+	// attack's drop, and the craft goes back up once its soldiers are out.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 200.0f, 200.0f, 75.0f);
+		objects[9].team = 6;
+		objects[9].pos = Vector(500.0f, 0.0f, 500.0f);
+		command = CMD_ATTACK;
+		commandWho = 9;
+		d.MoveApcs(10);
+		Check(d.m_ApcMode[0] == AiDispatch::APC_ATTACK, "an attack leaves the APC approaching its station");
+		Check(gotoWhere.size() == 1, "an attack orders the APC to its own station");
+
+		// Native landing before our Deploy: soldiers still aboard.
+		deployed = true;
+		ammo = 1.0f;
+		d.MoveApcs(10);
+		Check(d.m_ApcDropped[0] == 1, "a landing during the attack counts as our drop");
+		Check(undeployCalls == 0, "a landed APC with soldiers aboard stays down");
+
+		// Soldiers out: the craft takes off and circles again.
+		ammo = 0.0f;
+		d.MoveApcs(10);
+		Check(undeployCalls == 1, "an APC landed by the engine during its attack takes off when empty");
+	}
+
+	// A stale hold station is not adopted by a craft that stopped elsewhere.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		command = CMD_GO;
+		commandWhere = Vector(140.0f, 0.0f, 100.0f);
+		d.MoveApcs(10);
+		command = CMD_STOP;
+		d.MoveApcs(10);
+		// The player flies the craft far away and stops it there.
+		objects[1].pos = Vector(-800.0f, 75.0f, -800.0f);
+		idle = false;
+		command = CMD_STOP;
+		d.MoveApcs(10);
+		idle = true;
+		command = CMD_NONE;
+		d.MoveApcs(10);
+		Check(fabsf(d.m_ApcAnchor[0] + 800.0f) < 0.01f && fabsf(d.m_ApcAnchor[1] + 800.0f) < 0.01f,
+			"a stale ordered point is not adopted after the craft was flown elsewhere");
+	}
+
+	// Four APCs coming from one side: each takes its own side of the target,
+	// bends round it on the outer ring and lands on its own station, so the
+	// soldiers come down all around instead of in one heap.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		for(int i = 0; i < 4; ++i)
+		{
+			AddApc(d, i, (Handle)(1 + i), -420.0f - 15.0f * i, -25.0f * i, 75.0f);
+			cmdOf[1 + i] = CMD_ATTACK;
+			whoOf[1 + i] = 9;
+		}
+		objects[9].team = 6;
+		objects[9].pos = Vector(0.0f, 0.0f, 0.0f);
+		float closestFlank = 1e9f;
+		int turns = 0;
+		for(; (turns < 4000) && (deployCalls < 4); ++turns)
+		{
+			d.m_TurnCounter = turns;
+			d.MoveApcs(10);
+			for(Handle h = 1; h <= 4; ++h)
+			{
+				if(deployedOf[h] || (cmdOf[h] != CMD_GO))
+					continue;
+				// The engine flies the Go To at 25 m/s and ends it on arrival.
+				const float dx = whereOf[h].x - objects[h].pos.x, dz = whereOf[h].z - objects[h].pos.z;
+				const float left = sqrtf(dx * dx + dz * dz);
+				if(left <= 2.5f)
+				{
+					objects[h].pos.x = whereOf[h].x;
+					objects[h].pos.z = whereOf[h].z;
+					cmdOf[h] = CMD_NONE;
+				}
+				else
+				{
+					objects[h].pos.x += dx / left * 2.5f;
+					objects[h].pos.z += dz / left * 2.5f;
+				}
+				if(d.m_ApcMode[h - 1] == AiDispatch::APC_FLANK)
+				{
+					const float out = DistanceXZ(objects[h].pos, objects[9].pos);
+					if(out < closestFlank) closestFlank = out;
+				}
+			}
+		}
+		Check(deployCalls == 4, "every APC of the assault lands and unloads");
+		float sides[4];
+		for(int i = 0; i < 4; ++i)
+		{
+			const Vector &drop = dropAt[1 + i];
+			Check(fabsf(DistanceXZ(drop, objects[9].pos) - kAPC_DROP_RADIUS) <= kAPC_DROP_ARRIVE + 0.5f,
+				"each APC unloads on its own station of the drop ring");
+			sides[i] = atan2f(drop.z, drop.x);
+		}
+		float tightest = 10.0f;
+		for(int i = 0; i < 4; ++i)
+			for(int j = i + 1; j < 4; ++j)
+			{
+				const float apart = fabsf(ApcWrap(sides[i] - sides[j]));
+				if(apart < tightest) tightest = apart;
+			}
+		Check(tightest > 1.2f, "four APCs come down on four different sides of the target");
+		Check(closestFlank > kAPC_FLANK_RADIUS * 0.8f, "the flank legs bend round the target instead of crossing it");
+		Check(turns < 4000, "the assault ends in a bounded time");
+	}
+
+	// The assault state survives a save: the block written is read back whole.
+	{
+		AiDispatch a;
+		a.m_ApcMode[3] = AiDispatch::APC_FLANK;
+		a.m_ApcBearing[3] = 1.25f;
+		a.m_ApcWaypoint[6] = 40.0f;
+		a.m_ApcRing[4] = 2;
+		a.m_ApcTarget[3] = 9;
+		a.m_ApcSeen[4] = 1;
+		apcStream.clear();
+		apcRead = 0;
+		Check(a.SaveApcs(), "the APC block is written");
+		AiDispatch b;
+		Check(b.LoadApcs(), "the APC block is read back");
+		Check(b.m_ApcMode[3] == AiDispatch::APC_FLANK && b.m_ApcBearing[3] == 1.25f && b.m_ApcWaypoint[6] == 40.0f &&
+			b.m_ApcRing[4] == 2 && b.m_ApcTarget[3] == 9 && b.m_ApcSeen[4] == 1,
+			"a loaded game or a network join resumes the same circles and assaults");
+		Check(apcRead == apcStream.size(), "the reader takes exactly the bytes the writer wrote");
+		apcStream.clear();
+		apcRead = 0;
+		a.m_ApcMode[0] = 99;
+		a.SaveApcs();
+		AiDispatch c;
+		Check(!c.LoadApcs(), "a damaged APC block is refused instead of flown");
+	}
+
+	printf("%s: %d APC patrol checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures ? 1 : 0;
+}

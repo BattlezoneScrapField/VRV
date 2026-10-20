@@ -10,10 +10,25 @@ strategy02.dll and has an .inf with [NetVars]), writes into -OutDir:
                         skirmish engine (text and binary .bzn both handled).
   <map>\<map>_vrv.inf   Instant Action description using VRV's IA option
                         pages (AIP set, CPU 1-14 races, alliance groups, MPI
-                        rules); the MPI settings start at the map's own
-                        [NetVars] values (ivar17/18/21/22/24/26).
+                        rules). Both layouts use VrvDefaults.psd1 for their
+                        starting preset, including the AIP and recycler list.
+  <MpiOutDir>/<map>.inf multiplayer description with the same preset. The
+                        original map and its layout remain unchanged.
 
-The maps stay on the user's machine; nothing here is redistributed.
+Map geometry stays on the user's machine. Native catalogue output contains
+only VRV metadata and original listing markers, never rewritten geometry.
+
+.PARAMETER ReuseSourceMap
+Experimental build-time catalogue. Writes an original-name IA INF;
+the BZN is loaded from the subscribed map pack. Requires a Strategy02.dll
+built with VRV_DIRECT_SOURCE_MAPS=1. IA/MP INF name coexistence still needs
+engine verification; do not use this mode in a published package yet.
+
+.PARAMETER CatalogueOutDir
+For ReuseSourceMap: a separate root for original VRV listing markers. Mount it
+AFTER every subscribed map source. The engine lists BZN files, but the earlier
+subscribed BZN supplies the geometry. Each native INF contains IA options and
+MPI NetVars together, avoiding a same-name description collision.
 
 .OUTPUTS
 The number of maps written.
@@ -21,24 +36,89 @@ The number of maps written.
 [CmdletBinding()]
 Param(
 	[Parameter(Mandatory)] [string[]]$Source,
-	[Parameter(Mandatory)] [string]$OutDir
+	[Parameter(Mandatory)] [string]$OutDir,
+	[string]$MpiOutDir,
+	# Build-time catalogue: own IA metadata points at the subscribed original
+	# map. Strategy02.dll chooses VRV's IA mission when networking is off.
+	[switch]$ReuseSourceMap,
+	[string]$CatalogueOutDir
 )
 
 $ErrorActionPreference = "Stop"
 $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+$catalogueMarker="// VRV catalogue marker. Load geometry from higher-priority subscribed originals.`r`n"
+$catalogueHeader='// VRV native map description (generated).'
+if($CatalogueOutDir) {
+	if(-not $ReuseSourceMap -or $MpiOutDir) {throw 'CatalogueOutDir requires ReuseSourceMap and one combined description; omit MpiOutDir.'}
+	$CatalogueOutDir=[IO.Path]::GetFullPath($CatalogueOutDir).TrimEnd('\')
+	$metadataRoot=[IO.Path]::GetFullPath($OutDir).TrimEnd('\')
+	foreach($inputRoot in @($Source | ForEach-Object {[IO.Path]::GetFullPath($_).TrimEnd('\')})) {
+		if($metadataRoot -ieq $inputRoot -or $metadataRoot.StartsWith($inputRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or $inputRoot.StartsWith($metadataRoot+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Native metadata must be separate from source roots.'}
+	}
+	foreach($other in @($metadataRoot)+@($Source | ForEach-Object {[IO.Path]::GetFullPath($_).TrimEnd('\')})) {
+		if($CatalogueOutDir -ieq $other -or $CatalogueOutDir.StartsWith($other+'\',[StringComparison]::OrdinalIgnoreCase) -or $other.StartsWith($CatalogueOutDir+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Catalogue markers must be separate from source and metadata roots.'}
+	}
+	foreach($outputRoot in @($CatalogueOutDir,$metadataRoot)) {
+	$check=$outputRoot
+	while($check) {
+		if(Test-Path -LiteralPath $check) {
+			$entry=Get-Item -LiteralPath $check -Force
+			if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw "Catalogue path contains a link: $check"}
+		}
+		$parent=Split-Path $check -Parent
+		if($parent -eq $check) {break}; $check=$parent
+	}
+	}
+}
+# Read literal data without module auto-loading: a Windows PowerShell child
+# of pwsh can inherit module paths that hide Import-PowerShellDataFile.
+$presetAst = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VrvDefaults.psd1'))).Ast
+if ($presetAst.EndBlock.Statements.Count -ne 1) { throw 'VrvDefaults.psd1 must contain one literal hashtable.' }
+$preset = $presetAst.EndBlock.Statements[0].PipelineElements[0].Expression.SafeGetValue()
+
+# Preserve the map's metadata and unrelated variables. Only this section's
+# preset keys are replaced; a key in another section is never touched.
+function Set-InfSection([string[]]$Lines, [string]$Section, $Values) {
+	$result = [System.Collections.Generic.List[string]]::new()
+	$current = ''; $seenSection = $false; $remaining = @{}
+	foreach ($key in $Values.Keys) { $remaining[$key] = $Values[$key] }
+	foreach ($line in $Lines) {
+		if ($line -match '^\s*\[([^\]]+)\]') {
+			if ($current -eq $Section) {
+				foreach ($key in @($remaining.Keys | Sort-Object)) { $result.Add("$key = $($remaining[$key])"); $remaining.Remove($key) }
+			}
+			$current = $Matches[1]
+			if ($current -eq $Section) { $seenSection = $true }
+		}
+		if (($current -eq $Section) -and ($line -match '^\s*([^=\s]+)\s*=')) {
+			$key = $Matches[1]
+			if ($Values.Contains($key)) {
+				if ($remaining.ContainsKey($key)) { $result.Add("$key = $($remaining[$key])"); $remaining.Remove($key) }
+				continue
+			}
+		}
+		$result.Add($line)
+	}
+	if (-not $seenSection) { $result.Add("[$Section]") }
+	foreach ($key in @($remaining.Keys | Sort-Object)) { $result.Add("$key = $($remaining[$key])") }
+	return $result.ToArray()
+}
 
 # An MPI netvar of the map, clamped to Min..Max, or Default when the map has none.
 function Get-NetVar([string[]]$Lines, [string]$Key, [int]$Default, [int]$Min, [int]$Max) {
-	$text = Get-InfValue $Lines $Key
+	$text = Get-InfValue $Lines $Key 'NetVars'
 	$value = 0
 	if (-not $text -or -not [int]::TryParse($text, [ref]$value)) { return $Default }
 	return [Math]::Max($Min, [Math]::Min($Max, $value))
 }
 
-function Get-InfValue([string[]]$Lines, [string]$Key) {
+function Get-InfValue([string[]]$Lines, [string]$Key, [string]$Section = 'DESCRIPTION') {
+	$current = ''
 	foreach ($line in $Lines) {
-		if ($line -match "^\s*$([regex]::Escape($Key))\s*=\s*`"?([^`"/]*?)`"?\s*(//.*)?$") {
-			return $Matches[1].Trim()
+		if ($line -match '^\s*\[([^\]]+)\]') { $current = $Matches[1]; continue }
+		if ($current -ine $Section) { continue }
+		if ($line -match ('^\s*' + [regex]::Escape($Key) + '\s*=\s*(?:"(?<value>[^"]*)"|(?<value>[^/;]*?))\s*(?://.*|;.*)?$')) {
+			return $Matches['value'].Trim()
 		}
 	}
 	return $null
@@ -70,19 +150,6 @@ foreach ($root in $Source) {
 		if (-not $name) { $name = $base }
 		$tga = Get-InfValue $infLines "mapTga"
 		$des = Get-InfValue $infLines "mapDesc"
-		$humanRecy = Get-InfValue $infLines "svar5"
-		if (-not $humanRecy) { $humanRecy = "ivrecy_vsr" }
-		$startList = Get-InfValue $infLines "svar6"
-		if (-not $startList) { $startList = "stratstartingvsr.odf" }
-
-		# MPI settings, defaults as in VSR's vsr-netvars.txt. ivar23 is the
-		# FFA alliance on strat maps, so the human scrap cheat starts at 0;
-		# ivar26 only means "first AIP switch" on maps made for MPI (ivar12 = 1).
-		$isMpi = (Get-NetVar $infLines "ivar12" 0 0 1) -eq 1
-		$firstSwitch = if ($isMpi) { Get-NetVar $infLines "ivar26" 0 -1 900 } else { 0 }
-		$sniper = Get-NetVar $infLines "ivar16" 1 0 2
-		$mode = switch -regex ($humanRecy) { '12svsr' { 1 } '12xvsr' { 2 } '_vsr' { 0 } default { 3 } }
-
 		# FFA maps use player starts as well as MPI's Enemy_<n> starts.
 		# Count each usable team once; team 1 belongs to the human. Other
 		# strategy maps keep their existing Enemy_6..15 computer layout.
@@ -94,13 +161,57 @@ foreach ($root in $Source) {
 			Where-Object { $_ -ge $minTeam -and $_ -le 15 } |
 			Sort-Object -Unique).Count
 		$bases = [Math]::Max(1, [Math]::Min(14, $bases))
+		$cycle = @(105, 101, 99, 102) # ISDF, Hadean, Cerberi, Scion
+		if ($MpiOutDir -or $CatalogueOutDir) {
+			$net = @{}
+			if($CatalogueOutDir) {
+				# Preserve unrelated map NetVars as values, without copying its
+				# source file/header. Own defaults below replace only their keys.
+				$current=''
+				foreach($line in $infLines) {
+					if($line -match '^\s*\[([^\]]+)\]') {$current=$Matches[1];continue}
+					if($current -ine 'NetVars' -or $line -notmatch '^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(.*)$') {continue}
+					$key=$Matches[1]; $value=$Matches[2]; $quoted=$false
+					for($i=0;$i -lt $value.Length;$i++) {
+						if($value[$i] -eq '"') {$quoted=-not $quoted;continue}
+						if(-not $quoted -and ($value[$i] -eq ';' -or ($value[$i] -eq '/' -and $i+1 -lt $value.Length -and $value[$i+1] -eq '/'))) {$value=$value.Substring(0,$i);break}
+					}
+					$net[$key]=$value.Trim()
+				}
+			}
+			foreach ($key in $preset.NetVars.Keys) {
+				$value = $preset.NetVars[$key]
+				$net[$key] = if ($key -like 'svar*') { '"' + $value + '"' } else { $value }
+			}
+			# Strategy maps become MPI here: their stock ST asset check omits
+			# the CPU units and virtual classes. Keep map-specific asset lists.
+			$assetCheck = Get-InfValue $infLines 'svar8' 'NetVars'
+			if (-not $assetCheck -or $assetCheck -imatch '^STvsrcheck(?:\.odf)?$') {
+				$net.svar8 = '"MPIVSRCheck.odf"'
+			}
+			# FFA retains its map layout and player slots; both layouts use MPI.
+			$net.ivar3 = [int](-not $isFfa)
+			$net.ivar2 = $preset.NetVars.ivar2
+			# Match IA's race cycle and clear CPUs beyond this map's capacity;
+			# never inherit stale computer choices from the source description.
+			foreach ($cpu in 2..10) {
+				$net["ivar$(94 + $cpu)"] = if ($cpu -le $bases) { $cycle[($cpu - 2) % $cycle.Count] } else { 0 }
+			}
+			$extra = if ($isFfa) { 'VSRffampi' } else { 'VSRstmpi' }
+			$net.svar7 = '"' + $extra + '"'
+			if($MpiOutDir) {
+				$mpi = Set-InfSection $infLines 'DESCRIPTION' @{ missionName = '"[VRV MPI] ' + $name + '"' }
+				$mpi = Set-InfSection $mpi 'NetVars' $net
+				New-Item -ItemType Directory -Force $MpiOutDir | Out-Null
+				[IO.File]::WriteAllBytes((Join-Path $MpiOutDir "$base.inf"), $latin1.GetBytes(($mpi -join "`r`n") + "`r`n"))
+			}
+		}
 		$pages = if ($bases -le 1) { "VRV" } else { "VRVffa$bases" }
 
 		# Computers #2..#14 beyond the map's bases are cleared,
 		# so a choice made on a bigger map does not carry over. On an FFA map
 		# every computer plays, each in its own alliance group.
 		$cpuLines = @()
-		$cycle = @(105, 101, 99, 102) # ISDF, Hadean, Cerberi, Scion
 		foreach ($c in 2..14) {
 			$race = if ($c -le $bases) { $cycle[($c - 2) % $cycle.Count] } else { 0 }
 			# Radio buttons need integers; keep in step with New-InstantPages.ps1.
@@ -115,6 +226,7 @@ foreach ($root in $Source) {
 		}
 
 		$dir = Join-Path $OutDir $base
+		if($CatalogueOutDir -and (Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Native metadata directory is a link.'}
 		$newBzn = Join-Path $dir "${base}_vrv.bzn"
 
 		# The copy runs Instant.dll, VRV's skirmish engine.
@@ -133,7 +245,9 @@ foreach ($root in $Source) {
 			continue # unknown layout; leave this map out rather than ship a broken copy
 		}
 		New-Item -ItemType Directory -Force $dir | Out-Null
-		[System.IO.File]::WriteAllBytes($newBzn, $latin1.GetBytes($patched))
+		if (-not $ReuseSourceMap) {
+			[System.IO.File]::WriteAllBytes($newBzn, $latin1.GetBytes($patched))
+		}
 
 		$infOut = @(
 			"[DESCRIPTION]",
@@ -145,19 +259,52 @@ foreach ($root in $Source) {
 			"RaceCPU = 102",
 			"// VRV's Instant Action option pages ($bases computer base(s) on this map).",
 			"ExtraOptions = `"$pages`"",
-			"options_instant_string0 = `"VSR_`"  // AIP base name",
-			"options_instant_string1 = `"$humanRecy`"  // human starting recycler",
-			"options_instant_string2 = `"ivrecycpu`"  // CPU starting recycler",
 			"options_instant_bool1 = 1  // VRV option pages in use",
 			"options_instant_bool2 = $([int]$isFfa)  // FFA: player starts can host computers",
 			"options_instant_float0 = $bases.0  // maximum computers on this map",
-			"options_instant_int5 = 0  // human scrap cheat (ivar23)",
-			"options_instant_float1 = $firstSwitch.0  // seconds before the AI leaves AIP 0; 0 = 180, -1 = never (ivar26)",
-			"options_instant_int28 = $sniper  // sniper: 0 start only, 1 start and respawn, 2 off (ivar16)",
-			"options_instant_int29 = $mode  // VSR mode: 0 Standard, 1 Plus, 2 Experimental, 3 Stock (ivar127)",
-			"options_instant_string3 = `"$startList`"  // starting list (svar6)"
+			# Hover aces, page 2: keep equal to $HoverOptions in New-InstantPages.ps1.
+			"options_instant_bool4 = 1  // hover aces of the hostile computers: 0 off, 1 on (ivar105 = 1 is off)",
+			"options_instant_bool5 = 30  // hover aces: percent of the computers' hover craft (ivar106)",
+			"options_instant_bool6 = 12  // hover aces: height in metres (ivar107)",
+			"options_instant_bool7 = 2  // hover aces: bob in metres (ivar108)",
+			"options_instant_bool8 = 11  // hover aces: seconds in the air (ivar109)",
+			"options_instant_bool9 = 4  // hover aces: seconds down between hovers (ivar110)",
+			"options_instant_bool10 = 220  // hover aces: enemy range in metres (ivar111)",
+			"options_instant_bool11 = 6  // hover aces: lift in metres per second (ivar112)",
+			"options_instant_bool12 = 1  // ally hover aces (your side, allied computers): 0 off, 1 on (ivar113 = 1 is off)",
+			"options_instant_bool13 = 30  // ally hover aces: percent of hover craft (ivar114)",
+			"options_instant_bool14 = 12  // ally hover aces: height in metres",
+			"options_instant_bool15 = 2  // ally hover aces: bob in metres",
+			"options_instant_bool16 = 11  // ally hover aces: seconds in the air",
+			"options_instant_bool17 = 4  // ally hover aces: seconds down between hovers",
+			"options_instant_bool18 = 220  // ally hover aces: enemy range in metres",
+			"options_instant_bool19 = 6  // ally hover aces: lift in metres per second"
 		) + $cpuLines
-		$infOut | Out-File -Encoding ascii -LiteralPath (Join-Path $dir "${base}_vrv.inf")
+		$instantDefaults = @{}
+		foreach ($setting in $preset.Instant.Keys) {
+			$value = $preset.Instant[$setting]
+			$instantDefaults[$setting] = if ($setting -like '*_string*') { '"' + $value + '"' } else { $value }
+		}
+		$infOut = Set-InfSection $infOut 'DESCRIPTION' $instantDefaults
+		if($CatalogueOutDir) {
+			$infOut=Set-InfSection $infOut 'NetVars' $net
+			$infOut=@($catalogueHeader)+$infOut
+			if($base -eq '.' -or $base -eq '..' -or $base.EndsWith('.') -or $base.EndsWith(' ')) {throw 'Invalid catalogue basename.'}
+			$markerDir=Join-Path $CatalogueOutDir $base
+			if((Test-Path -LiteralPath $markerDir) -and ((Get-Item -LiteralPath $markerDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Catalogue marker directory is a link.'}
+			New-Item -ItemType Directory -Force $markerDir | Out-Null
+			$markerFile=Join-Path $markerDir "$base.bzn"
+			if(Test-Path -LiteralPath $markerFile) {
+				$entry=Get-Item -LiteralPath $markerFile -Force
+				if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or [IO.File]::ReadAllText($markerFile) -cne $catalogueMarker) {throw 'Refusing to overwrite a foreign catalogue file.'}
+			} else {[IO.File]::WriteAllText($markerFile,$catalogueMarker,[Text.Encoding]::ASCII)}
+		}
+		$infName = if ($ReuseSourceMap) { "$base.inf" } else { "${base}_vrv.inf" }
+		if($CatalogueOutDir -and (Test-Path -LiteralPath (Join-Path $dir $infName))) {
+			$entry=Get-Item -LiteralPath (Join-Path $dir $infName) -Force
+			if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or -not [IO.File]::ReadAllText($entry.FullName).StartsWith($catalogueHeader)) {throw 'Refusing to overwrite foreign native metadata.'}
+		}
+		$infOut | Out-File -Encoding ascii -LiteralPath (Join-Path $dir $infName)
 		$written++
 	}
 }

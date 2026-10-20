@@ -1,0 +1,234 @@
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+#include "ScriptUtils.h"
+#define private public
+#include "HealAll.h"
+#undef private
+
+enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_HUNT, CMD_STOP, CMD_SERVICE, CMD_DEPLOY, CMD_UNDEPLOY,
+	CMD_GET_REPAIR, CMD_GET_RELOAD };
+enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
+enum { Get_GOClass, Get_CFG };
+
+struct Object
+{
+	int team;
+	bool alive, craft, person, building;
+	float health;
+	int cmd, who;
+	Vector pos, where;
+	const char *cls, *cfg;
+};
+
+static Object objects[512];
+static Handle bases[MAX_TEAMS][8];
+static int checks, failures;
+
+static bool IsAround(Handle h) { return (h > 0) && (h < 512) && (objects[h].team != 0); }
+static bool IsAlive2(Handle h) { return IsAround(h) && objects[h].alive; }
+static int GetTeamNum(Handle h) { return objects[h].team; }
+static bool IsTeamAllied(int a, int b) { return a == b; }
+static bool IsPlayer(Handle) { return false; }
+static bool IsCraftButNotPerson(Handle h) { return objects[h].craft; }
+static bool IsCraftOrPerson(Handle h) { return objects[h].craft || objects[h].person; }
+static bool IsBuilding(Handle h) { return objects[h].building; }
+static float GetHealth(Handle h) { return objects[h].health; }
+static void GetPosition(Handle h, Vector &v) { v = objects[h].pos; }
+static Handle GetObjectByTeamSlot(int t, int s)
+{
+	return ((t >= 0) && (t < MAX_TEAMS) && (s >= 0) && (s < 8)) ? bases[t][s] : 0;
+}
+static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
+static Handle GetCurrentWho(Handle h) { return objects[h].who; }
+static Vector GetCurrentCommandWhere(Handle h) { return objects[h].where; }
+static void GetObjInfo(Handle h, int field, char *out)
+{
+	out[0] = '\0';
+	if(field == Get_GOClass) strcpy_s(out, 64, objects[h].cls ? objects[h].cls : "CLASS_WINGMAN");
+	else if(field == Get_CFG) strcpy_s(out, 64, objects[h].cfg ? objects[h].cfg : "wingman");
+}
+static bool GetAllGameObjectHandles(size_t &count, Handle *out)
+{
+	count = 0;
+	for(Handle h = 1; h < 512; ++h)
+		if(IsAround(h))
+		{
+			if(out) out[count] = h;
+			++count;
+		}
+	return true;
+}
+static float CraftSpeed(Handle) { return 24.0f; }
+static bool IsHeavyCraft(const char *, float) { return false; }
+static Vector GroundNear(const Vector &v, float, float) { return v; }
+static float DistanceSquared3(const Vector &a, const Vector &b)
+{
+	return (a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) + (a.z-b.z)*(a.z-b.z);
+}
+static float DistanceXZ(const Vector &a, const Vector &b)
+{
+	return sqrtf((a.x-b.x)*(a.x-b.x) + (a.z-b.z)*(a.z-b.z));
+}
+static void Goto(Handle h, const Vector &v, int) { objects[h].cmd = CMD_GO; objects[h].where = v; objects[h].who = 0; }
+static void Stop(Handle h, int) { objects[h].cmd = CMD_NONE; objects[h].who = 0; }
+static void Service(Handle h, Handle who, int) { objects[h].cmd = CMD_SERVICE; objects[h].who = who; }
+static void Follow(Handle h, Handle who, int) { objects[h].cmd = CMD_FOLLOW; objects[h].who = who; }
+static void VrvLog(const char *, ...) {}
+static bool Read(void *, int) { return true; }
+static bool Write(const void *, int) { return true; }
+static void ConvertHandles(Handle *, int) {}
+
+class UnitDefense
+{
+public:
+	bool HasJob(Handle) const;
+};
+bool UnitDefense::HasJob(Handle) const { return false; }
+
+#include "heal_impl.inc"
+
+static void Check(bool good, const char *label)
+{
+	++checks;
+	if(!good)
+	{
+		++failures;
+		fprintf(stderr, "FAIL: %s\n", label);
+	}
+}
+
+static void Reset(HealAll &h)
+{
+	memset(objects, 0, sizeof(objects));
+	memset(bases, 0, sizeof(bases));
+	for(int i = 0; i < 512; ++i)
+	{
+		objects[i].alive = true;
+		objects[i].health = 1.0f;
+	}
+	objects[1].team = 1; objects[1].craft = true;
+	objects[1].cls = "CLASS_SERVICE"; objects[1].cfg = "service";
+	objects[2].team = 1; objects[2].building = true;
+	objects[2].cls = "CLASS_RECYCLER"; objects[2].cfg = "recycler";
+	bases[1][DLL_TEAM_SLOT_RECYCLER] = 2;
+	h = HealAll();
+	h.m_NumTrucks = 1;
+	h.m_Truck[0].h = 1;
+	h.m_Turn = 100;
+	h.m_TPS = 10;
+}
+
+static UnitDefense defense;
+
+int main()
+{
+	HealAll h;
+
+	// A Go To that ends beside the recycler is Heal All's own home leg; any
+	// other Go To is the player's and ends the job.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].order = CMD_GO;
+	objects[1].cmd = CMD_GO;
+	objects[1].where = Vector(15, 0, 0);
+	Check(!h.PlayerOrder(0, CMD_GO), "a Go To beside the recycler is Heal All's own home leg");
+	objects[1].where = Vector(300, 0, 0);
+	Check(h.PlayerOrder(0, CMD_GO), "a player's Go To away from the recycler ends the job");
+	bases[1][DLL_TEAM_SLOT_RECYCLER] = 0;
+	Check(h.PlayerOrder(0, CMD_GO), "without a recycler no Go To can be mistaken for the home leg");
+
+	// The engine can report the previous order for a few turns after ours.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].order = CMD_SERVICE;
+	h.m_Truck[0].orderWho = 5;
+	h.m_OrderTurn[0] = 100;
+	h.m_Turn = 100;
+	objects[1].cmd = CMD_GO;
+	Check(!h.PlayerOrder(0, CMD_GO), "a stale command inside the handoff window is not the player's");
+	h.m_Turn = 105;
+	Check(h.PlayerOrder(0, CMD_GO), "the handoff window expires and later commands count");
+
+	// Same order and target are ours; another target is not.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].order = CMD_SERVICE;
+	h.m_Truck[0].orderWho = 5;
+	objects[1].cmd = CMD_SERVICE;
+	objects[1].who = 5;
+	Check(!h.PlayerOrder(0, CMD_SERVICE), "our own Service on our patient is not a player order");
+	objects[1].who = 6;
+	Check(h.PlayerOrder(0, CMD_SERVICE), "Service on another object is the player's order");
+
+	// Execute: Hunt starts the job, a stale order does not end it, a later
+	// player order does.
+	Reset(h);
+	h.m_Truck[0].job = 0;
+	objects[1].cmd = CMD_HUNT;
+	h.Execute(100, 10, defense);
+	Check(h.m_Truck[0].job == 1, "Hunt starts Heal All");
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].order = CMD_HUNT;
+	h.m_Turn = 100;
+	h.m_OrderTurn[0] = 100;
+	objects[1].cmd = CMD_GO;
+	objects[1].where = Vector(600, 0, 0);
+	h.Execute(100, 10, defense);
+	Check(h.m_Truck[0].job == 1, "a queued Go To does not end Heal All during the handoff");
+	h.Execute(200, 10, defense);
+	Check(h.m_Truck[0].job == 0, "a real player Go To later ends the job");
+
+	// A destroyed building that still answers its team slot is not a target.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].role = 0;
+	objects[1].pos = Vector(500, 0, 0);
+	objects[2].alive = false;
+	objects[2].health = 0.4f;
+	objects[1].cmd = CMD_NONE;
+	h.LookBase(0, 10);
+	Check(objects[1].cmd != CMD_GO, "a destroyed recycler never sends a truck home");
+	Check(h.HealTarget(1) == 0, "a destroyed building slot is not a repair target");
+
+	// A team slot pointing at another team's building is ignored.
+	Reset(h);
+	bases[1][DLL_TEAM_SLOT_RECYCLER] = 4;
+	objects[4].team = 2;
+	objects[4].building = true;
+	objects[4].health = 0.4f;
+	objects[4].cls = "CLASS_RECYCLER";
+	Check(h.HealTarget(1) == 0, "another team's building in our slot is not a repair target");
+	h.m_Settings.RecyclerPercent = 95;
+	Check(h.BaseCalls(1, NULL, 0) == 0, "a foreign building in our slot never raises a base call");
+
+	// Base mode leaves a damaged unit alone while an enemy is near it, and
+	// repairs it once the enemy is gone.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].role = 0;
+	h.m_Settings.Mode = HealAll::MODE_BASE;
+	objects[5].team = 1; objects[5].craft = true; objects[5].health = 0.5f;
+	objects[5].pos = Vector(100, 0, 0); objects[5].cls = "CLASS_WINGMAN";
+	objects[6].team = 2; objects[6].craft = true; objects[6].pos = Vector(120, 0, 0);
+	Check(h.HealTarget(1) == 0, "Base mode leaves a unit with an enemy near it");
+	objects[6].pos = Vector(600, 0, 0);
+	Check(h.HealTarget(1) == 5, "Base mode repairs the unit once no enemy is near");
+
+	// The base for field/base tiers is a live recycler only.
+	Reset(h);
+	h.m_Settings.Mode = HealAll::MODE_MEDICS;
+	objects[5].team = 1; objects[5].craft = true; objects[5].health = 1.0f;
+	objects[5].pos = Vector(100, 0, 0); objects[5].cls = "CLASS_WINGMAN";
+	objects[5].cmd = CMD_NONE;
+	Check(h.FindPatients(1, defense) == 1, "a combat craft is a patient");
+	Check(h.m_Patient[0].tier == HealAll::TIER_BASE, "a craft at a live base is a base patient");
+	objects[2].alive = false;
+	Check(h.FindPatients(1, defense) == 1, "the patient is still found");
+	Check(h.m_Patient[0].tier == HealAll::TIER_FIELD, "without a live recycler the craft counts as field");
+
+	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures ? 1 : 0;
+}

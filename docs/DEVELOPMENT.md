@@ -32,6 +32,10 @@ skirmish copies from the player's own installed data.
 
 ## Checks
 
+`tools\Test-Hunt.ps1` executes the production Hunt controller with 512/2048-unit
+selections, independent cohorts, tactical roles, repair and stalled-attack
+recovery, and save/handle conversion. It needs MSVC but no game SDK.
+
 These checks need neither BZCC nor its SDK and run in GitHub Actions under
 Windows PowerShell 5.1 and PowerShell 7:
 
@@ -40,7 +44,51 @@ Windows PowerShell 5.1 and PowerShell 7:
 .\tools\Test-KeyBindings.ps1
 .\tools\Test-AiOverrides.ps1
 .\tools\Test-SkirmishCapacity.ps1
+.\tools\Test-MpiPreset.ps1
+.\tools\Test-MpiMapFiles.ps1
+.\tools\Test-EscapeMenu.ps1
 ```
+
+With MSVC Build Tools, also run `tools\Test-MpiRules.ps1` (no game SDK
+required). It executes the production group/spawn policy and the mission's
+actual state-transfer/handle-conversion methods against a byte-buffer SDK
+shim. It also executes slider normalization and command-panel transitions,
+and checks local-input boundaries. These fixtures do not verify the game's
+keyboard dispatch, rendered panel or two-client synchronization.
+
+`tools\Test-Defense.ps1` executes production Defend and Secure Pools methods
+against cliff, slope, hostile base, guarded pool and interrupted-route fixtures.
+It checks safe fallback orders and preserves manual turret commands, including
+the base-anchor scan used when the engine's team slot is not filled yet and
+the widened post alarm. These fixtures verify decisions; engine pathfinding
+still needs an in-game check.
+
+`tools\Test-LocalMaps.ps1` checks the local map pack in `mod\Data\Maps` and,
+when a VRV install is found, that every map in it reaches `Core\Maps` and is
+listed for Instant Action and MPI. With `-AddonDir` it also checks the profile
+overlay used by the Workshop route. The pack is deliberately not published
+(see [PROVENANCE.md](PROVENANCE.md)); a clone without it skips the check.
+
+`tools\Install-LocalMaps.ps1` puts the same pack into the VRV profile's
+`addon` folder, which both the local config and the Workshop item mount first.
+That is the route for playing the owner's maps through Steam with the
+Workshop item: the native item ships no local maps and cannot generate them.
+Re-run it after changing the pack; `-Remove` takes the overlay away again.
+
+`tools\Test-Automation.ps1` executes the production AutoBuild/Auto Pod and
+IA mirror-race color and Jammer methods with missing/restored producers,
+parallel/alternating Cap production, manual Off, interval scheduling, native
+Jammer team filters and multiple hostile/allied CPU groups. Base AIP fixtures
+check logical fronts, explicit map anchors, original plan semantics and local
+projection budgets; `-AipSource <directories>` checks installed AIP inventories.
+
+`tools\Test-Preferences.ps1` executes the production settings, local preference
+file and HNT5/HNT6 save readers against restart, paused-edit and independent
+save fixtures, including Hover Aces and the multiplayer file-write boundary.
+
+`tools\Test-Scavenger.ps1` executes autonomous pool selection through the
+actual approach and deploy methods. It checks reservations, occupied pools,
+danger, disabled autonomy and retained Hold/Go To/Follow orders.
 
 `Test-Publishable.ps1` blocks what must never reach GitHub (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
@@ -97,6 +145,40 @@ BZCC uses lockstep multiplayer: all players must run the same mission code
 and reach the same state from the same inputs. Keep gameplay deterministic;
 avoid branching simulation state on the local player, wall-clock time or
 uninitialised memory. Preserve `/fp:precise`.
+
+Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
+
+- Settings come from `network.session.ivar*`, which the host's lobby sends to
+  every player. `options.*` shell variables are local to each machine and are
+  read only by `Instant.dll`, which is single player.
+- A player joining a running game gets the host's DLL state through
+  `Save(false)` / `Load(false)` / `PostLoad(false)`; the SDK notes that sounds
+  are "not saved in a .sav file or a network join". Anything that decides
+  what the simulation does must be saved, or a joining player starts with
+  different state and drifts out of sync.
+- Handles change when a game is loaded (`ConvertHandles` in `PostLoad`), so a
+  value computed from a handle (a hash, a modulo) is not the same before and
+  after a load or a join. Decide such things when the object is built, from
+  `GetRandomFloat` (the game's synced random numbers, already drawn in
+  `AddObject` for computer units as in the 1.3 source), and save the result.
+- The game's save reader fails the whole load when a DLL reads past the end
+  of its data (game log `SAVEGAME CORRUPT AT OFFSET`, then `Unable to load
+  file`; on screen "Damaged or invalid save file"), and a DLL cannot ask
+  where its data ends. New state therefore goes after everything an older
+  version saved (`CpuDirector::SaveTail`), and a marker inside the old layout
+  says it is there (`m_TailVersion`, the 16th int of the AIP base name in VRV
+  0.0.1, which was always 0); a 0.0.1 save loads without it.
+- Scheduling counts turns from a saved counter (`CpuDirector`'s
+  `m_TurnCounter`), never from when the DLL last looked: a timer that starts
+  when the DLL loads fires on different turns for a joining player.
+- Physics from the DLL (`SetVelocity` every turn) is safe when every machine
+  computes it from the same game state with the same DLL; VSR's own hover
+  physics works in network games the same way.
+- Netvars: `ivar105..114` hold the hover aces settings. Before taking
+  another one, search the stock, VSR and installed workshop `.inf`/`.cfg`/
+  `.lua` files for it: ivar5/6 are the stock map filter and vehicle list,
+  ivar51-66 are used by many workshop maps, ivar116/125/126 by FE
+  Remastered's Lua.
 
 The DLLs keep the stock file names because maps select them by `dllName`
 inside the `.bzn`. VRV is a config mod, and every player must load that config

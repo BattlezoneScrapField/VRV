@@ -42,7 +42,7 @@ The shell pages (`SH`) write them; the map `.inf` files give defaults (`MI`
 | ivar118 | > 0: players and starting units spawn facing the map center | wip (facing; the symmetric formation is section 3) |
 | ivar119 | Restore player on rejoin: 0 = off, 1 = by name, 2 = by slot | wip (section 3) |
 | ivar120 | Seconds of invulnerability for respawned pilots and new empty ships | wip (pilots until they enter a ship or fire; empty ships until someone gets in) |
-| ivar121 | `F1`, `SH` "MorphTankAutoDeployType": command given to a morph tank as soon as a factory builds it: 0 none, 1 morphed (`CMD_MORPH_SETDEPLOYED`), 2 unmorphed (`CMD_MORPH_SETUNDEPLOYED`), 3 unlocked (`CMD_MORPH_UNLOCK`) | wip (human teams; computer teams keep their AIP's control) |
+| ivar121 | `F1`, `SH` "MorphTankAutoDeployType": VSR's automatic morph command for newly built morph tanks (0 none, 1 morphed, 2 unmorphed, 3 unlocked) | retired in VRV; listed only as VSR reference, not an active VRV setting |
 | ivar127 | VSR mode chosen in the shell: 0 Standard, 1 Plus, 2 Experimental, 3 Stock | shell (the mode buttons set the recycler and starting list; the DLL only follows them) |
 | svar3 | MPI AIP base name (VSR uses `VSR_`) | wip |
 | svar11 | Name of team group 3 (CPU teams 11-15), e.g. "Bots" | shell (team group names are shown by the lobby) |

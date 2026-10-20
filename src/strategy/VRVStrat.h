@@ -4,6 +4,7 @@
 #include "../shared/DllBase.h"
 #include "../shared/CpuDirector.h"
 #include "../shared/PlayerRestore.h"
+#include "../shared/MpiProbe.h"
 #include <vector>
 
 // ST Capture: capturegoal1..16.
@@ -14,7 +15,11 @@ const int MAX_EMPTY_SHIPS = 32;
 
 class Strategy02 : public DLLBase
 {
+public:
+	// Native factory routing already consumed this legacy typed count record.
+	bool LoadWithStartKitCount(int Count);
 private:
+	bool LoadData(bool missionSave, const int *PrefetchedCount);
 	// WARNING: If you make an array in here based on MAX_PLAYERS, be
 	// *SURE* to properly shuffle its contents down in the
 	// DeletePlayer() call.  Otherwise, things will be incorrectly
@@ -148,6 +153,8 @@ public:
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
 	bool Save(bool missionSave);
+	void ProcessCommand(unsigned long CRC) override;
+	void ChatMessageSent(int Sender, long SentTurn, const char *Message) override;
 
 	// Callback when an object has been built into the world.
 	void AddObject(Handle h);
@@ -160,6 +167,7 @@ public:
 	EjectKillRetCodes ObjectKilled(int DeadObjectHandle, int KillersHandle);
 	EjectKillRetCodes ObjectSniped(int DeadObjectHandle, int KillersHandle);
 	void Execute(void);
+	void PostRun(void) override;
 	const char *GetNextRandomVehicleODF(int Team);
 
 	// Notification to the DLL: a sniper shell has hit a piloted
@@ -272,6 +280,7 @@ private:
 
 	// Helper function for SetupTeam(), returns an appropriate spawnpoint.
 	Vector GetSpawnpointForTeam(int Team);
+	MpiProbe m_MpiProbe; // Local diagnostic only; outside all raw save spans.
 }; // end of 'class Strategy02'
 
 #endif // STRATEGY_02_H__

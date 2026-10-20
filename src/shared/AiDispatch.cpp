@@ -1,11 +1,13 @@
 #include "AiDispatch.h"
 #include "MapUtils.h"
+#include "UnitDefense.h"
 #include "VrvLog.h"
 
 #include <AiCmds.h>
 
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 // [Start] Difficulty 1..4 picks the "<Level>WeaponSlot<n>" sections.
 static const char *kLevelNames[] = { "", "Easy", "Medium", "Hard", "Extreme" };
@@ -15,6 +17,10 @@ static const int kMAX_CHOICES = 16;
 
 // Service, hunting and idle turrets are looked at this often.
 static const int kDISPATCH_SECONDS = 10;
+// Hunters look around every second: an enemy this close is attacked on the
+// way, and one this much closer than the enemy being attacked takes over.
+static const float kHUNT_SCAN_RANGE = 250.0f;
+static const float kHUNT_SWITCH_SHARE = 0.6f;
 // An idle turret moves after this many idle checks in a row.
 static const int kTURRET_IDLE_CHECKS = 3;
 // A unit at or below this ammo ratio counts as out of ammo.
@@ -30,8 +36,55 @@ static const float kBASE_REPAIR_HEALTH = 0.8f;
 static const float kSERVICE_RANGE = 300.0f;
 static const float kLEASH_DISTANCE = 450.0f;
 static const float kAPC_ENGAGE_RANGE = 200.0f;
-static const int kAPC_MIN_WAIT = 30; // seconds between APC moves
-static const int kAPC_MAX_WAIT = 90;
+// An idle APC circles above the spot where it stopped, the way gulls wheel
+// over one point: the engine's APC process holds it in the air but never
+// moves it, so the mission DLL adds the horizontal motion itself. APCs that
+// stop at the same point share it as the centre of concentric circles, one
+// ring each, so a group keeps wheeling over the very point it was sent to;
+// a short-range repulsion handles the moments a craft changes rings.
+static const float kAPC_ORBIT_RADIUS = 32.0f;      // metres, innermost ring
+static const float kAPC_ORBIT_RADIUS_STEP = 18.0f; // per ring, wider than a collision
+static const int kAPC_ORBIT_RINGS = 5;             // rings around one point
+static const float kAPC_FLOCK_JOIN = 45.0f;        // stopping this close joins that point
+static const float kAPC_ORBIT_SPEED = 12.0f;       // metres per second
+static const float kAPC_ORBIT_MAX_SPEED = 18.0f;   // with separation push
+static const float kAPC_ORBIT_STEER = 0.6f;        // radial correction gain
+static const float kAPC_COLLISION = 14.0f;         // craft collisionRadius 7 each
+static const float kAPC_SEPARATION = 24.0f;        // metres, transient clearing
+static const float kAPC_SEPARATION_GAIN = 1.2f;
+// The orbit velocity is set directly, so the craft would slide sideways or
+// backwards round its circle. Its yaw is turned with the flight instead:
+// the circle's own turn rate plus a correction towards the direction of
+// travel, through native angular velocity (pitch and roll stay native).
+static const float kAPC_YAW_GAIN = 1.5f;          // per radian of heading error
+static const float kAPC_YAW_MAX = 1.2f;           // radians per second
+// The rings of one point are also stacked in height: ring 0 flies the
+// native altitude, each ring further out this much above it, so circling
+// craft are apart vertically as well as across.
+static const float kAPC_RING_LIFT = 12.0f;        // metres per ring
+static const float kAPC_LIFT_GAIN = 0.5f;          // per metre of height error
+static const float kAPC_LIFT_MAX = 3.0f;           // metres per second
+// A Go To is flown natively until the craft is this close to the ordered
+// point; the mission DLL then stops it there, before the engine starts its
+// landing, and the orbit takes the ordered point as its anchor. The margin
+// covers a whole turn at the craft's top speed.
+static const float kAPC_HOLD_STOP = 60.0f;
+// An air assault: every APC on one target takes its own side of it (the
+// first its own approach side, each next one the middle of the widest free
+// gap), flies round on an outer ring to that side and only then turns in to
+// land on its station, so the soldiers come down all around the target
+// instead of the craft streaming at one point.
+static const float kAPC_DROP_RADIUS = 55.0f;
+static const float kAPC_DROP_ARRIVE = 12.0f;
+static const float kAPC_FLANK_RADIUS = 140.0f;   // the outer ring of the approach
+static const float kAPC_FLANK_STEP = 1.1f;       // radians of that ring per leg
+static const float kAPC_FLANK_ARRIVE = 45.0f;    // next leg before the Go To can end
+static const float kAPC_FLANK_FINAL = 0.35f;     // radians off its side: turn in
+static const float kAPC_STATION_MOVED = 15.0f;   // a moving target re-aims the drop
+// Anchors are placed so the two orbit circles keep this gap between their
+// rims: the circles never cross, so two APCs on their own circles never
+// meet even when both are in the air.
+static const float kAPC_CIRCLE_GAP = 16.0f;
 // A pool this close to an enemy recycler is the enemy's; turrets keep off.
 static const float kENEMY_POOL_DISTANCE = 400.0f;
 // Idle fighters, guarding escorts, the commander and lieutenants react to
@@ -93,6 +146,12 @@ void AiDispatch::Init(void)
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
+	// APC state lives outside the saved ranges (SaveApcs writes it).
+	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
+	memset(m_ApcMode, 0, sizeof(m_ApcMode));
+	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
+	memset(m_ApcDropped, 0, sizeof(m_ApcDropped));
+	memset(m_ApcRing, 0, sizeof(m_ApcRing));
 }
 
 void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
@@ -161,34 +220,56 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 // --------------------------------------------------------------------------
 // Unit configuration
 
-// "<odf>_config", else "<classLabel>_config", else "<baseName>_config".
+// "<odf>_config", else "<classLabel>_config" / "<baseName>_config" through
+// ODF inheritance (e.g. fvcmdr_vsr -> fvscout_vsr -> fvscout -> fvscout_config).
 bool AiDispatch::FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const
 {
 	if((ODFName == NULL) || (ODFName[0] == '\0'))
 		return false;
 
-	sprintf_s(Config, ConfigSize, "%s_config", ODFName);
-	if(DoesODFExist(Config))
-		return true;
-
-	char file[96];
-	sprintf_s(file, "%s.odf", ODFName);
-	if(!OpenODF(file))
+	char current[64];
+	strcpy_s(current, ODFName);
+	CleanODFName(current);
+	if(current[0] == '\0')
 		return false;
-	bool found = false;
-	static const char *keys[] = { "classLabel", "baseName" };
-	for(size_t k = 0; (k < sizeof(keys) / sizeof(keys[0])) && !found; ++k)
+
+	for(int depth = 0; depth < 8; ++depth)
 	{
-		char name[64];
-		name[0] = '\0';
-		if(GetODFString(file, "GameObjectClass", keys[k], sizeof(name), name, "") && name[0])
+		sprintf_s(Config, ConfigSize, "%s_config", current);
+		if(DoesODFExist(Config))
+			return true;
+
+		char file[96];
+		sprintf_s(file, "%s.odf", current);
+		if(!OpenODF(file))
+			return false;
+		char label[64] = "";
+		char base[64] = "";
+		GetODFString(file, "GameObjectClass", "classLabel", sizeof(label), label, "");
+		GetODFString(file, "GameObjectClass", "baseName", sizeof(base), base, "");
+		CloseODF(file);
+		CleanODFName(label);
+		CleanODFName(base);
+
+		if(base[0] != '\0')
 		{
-			sprintf_s(Config, ConfigSize, "%s_config", name);
-			found = DoesODFExist(Config);
+			sprintf_s(Config, ConfigSize, "%s_config", base);
+			if(DoesODFExist(Config))
+				return true;
 		}
+		if((label[0] != '\0') && (_stricmp(label, current) != 0) && DoesODFExist(label))
+		{
+			strcpy_s(current, label);
+			continue;
+		}
+		if((base[0] != '\0') && (_stricmp(base, current) != 0) && DoesODFExist(base))
+		{
+			strcpy_s(current, base);
+			continue;
+		}
+		break;
 	}
-	CloseODF(file);
-	return found;
+	return false;
 }
 
 // A value of the difficulty's sections; the first hardpoint that has it wins.
@@ -359,6 +440,20 @@ void AiDispatch::AddObject(Handle h, const char *ODFName, const char *ObjClass)
 		return;
 	}
 
+	// APCs of any side are tracked: an idle one circles its spot in the air
+	// (MoveApcs), whichever team owns it. No plan is needed for that, so
+	// they are taken before the starting-unit waiting list.
+	if((team > 0) && IsClass(ObjClass, "CLASS_APC"))
+	{
+		const int u = AddUnit(h, team);
+		if(u >= 0)
+		{
+			m_UnitRole[u] = ROLE_APC;
+			m_UnitIdleChecks[u] = 0;
+		}
+		return;
+	}
+
 	if(team == 0)
 		return;
 	if(!m_TeamHasPlan[team])
@@ -377,6 +472,14 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 {
 	if(FindUnit(h) >= 0)
 		return; // a leader built by SpawnLeaders() is already in
+	// An APC that waited for its team's plan in an older save still circles.
+	if(IsClass(ObjClass, "CLASS_APC"))
+	{
+		const int u = AddUnit(h, team);
+		if(u >= 0)
+			m_UnitRole[u] = ROLE_APC;
+		return;
+	}
 	if(IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") || IsClass(ObjClass, "CLASS_WALKER"))
 		Track(m_Assault, MAX_ASSAULT, h);
 	else if(IsClass(ObjClass, "CLASS_TURRET"))
@@ -384,12 +487,13 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 	char file[96];
 	sprintf_s(file, "%s.odf", ODFName);
 
-	// Service trucks and APCs of a computer team get their own jobs.
-	if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH") || IsClass(ObjClass, "CLASS_APC"))
+	// Service trucks of a computer team get their own job. APCs were taken by
+	// AddObject already (ROLE_APC), because any side's idle APC circles.
+	if(IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH"))
 	{
 		const int u = AddUnit(h, team);
 		if(u >= 0)
-			m_UnitRole[u] = IsClass(ObjClass, "CLASS_APC") ? ROLE_APC : ROLE_SERVICER;
+			m_UnitRole[u] = ROLE_SERVICER;
 		return;
 	}
 
@@ -468,6 +572,10 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_UnitRepairRatio[u] = 0.15f;
 	m_UnitFlags[u] = UNIT_CAN_REPAIR | UNIT_CAN_RELOAD;
 	m_UnitName[u] = 0;
+	m_ApcSeen[u] = 0;
+	m_ApcMode[u] = APC_NATIVE;
+	m_ApcTarget[u] = 0;
+	m_ApcDropped[u] = 0;
 	return u;
 }
 
@@ -644,26 +752,550 @@ void AiDispatch::ServeAssault(int u)
 	}
 }
 
-// APC: fight what is near, else move about near the map center now and then.
+// APC: fight what is near. An idle one keeps circling its own spot in the
+// air (MoveApcs); an attack is an approach to a station of this APC's own on
+// a ring around the target, so several APCs put soldiers down all around it.
 void AiDispatch::MoveApc(int u)
 {
+	// A player's APC circles too, but picks no fights of its own.
+	if(!m_TeamHasPlan[m_UnitTeam[u]])
+		return;
 	const Handle h = m_Unit[u];
+	// Troop unloading owns the craft; a landed APC takes no new attack.
+	if(IsDeployed(h) || IsDeploying(h) || IsUnDeploying(h))
+		return;
+	// An empty APC has no soldiers left to put down.
+	if(GetAmmo(h) <= kOUT_OF_AMMO)
+		return;
 	const Handle enemy = GetNearestEnemy(h, true, false, kAPC_ENGAGE_RANGE);
 	if(enemy != 0)
+		StartApcAttack(u, enemy);
+}
+
+static float ApcWrap(float Angle)
+{
+	while(Angle > 3.14159265359f) Angle -= 6.28318530718f;
+	while(Angle <= -3.14159265359f) Angle += 6.28318530718f;
+	return Angle;
+}
+
+// The landing station on this APC's side of the target, where it is now.
+Vector AiDispatch::ApcStation(int u, const Vector &Target) const
+{
+	const float x = Target.x + cosf(m_ApcBearing[u]) * kAPC_DROP_RADIUS;
+	const float z = Target.z + sinf(m_ApcBearing[u]) * kAPC_DROP_RADIUS;
+	return Vector(x, TerrainFindFloor(x, z), z);
+}
+
+// Each APC on a target takes a side of its own. The first keeps the side it
+// comes from; each next one takes the middle of the widest gap left between
+// the sides already taken, so any number of craft ends up evenly all around.
+void AiDispatch::StartApcAttack(int u, Handle target)
+{
+	const Handle h = m_Unit[u];
+	Vector where, pos;
+	GetPosition(target, where);
+	GetPosition(h, pos);
+	float taken[MAX_UNITS];
+	int numTaken = 0;
+	for(int v = 0; v < m_NumUnits; ++v)
 	{
-		Attack(h, enemy, 0);
+		if((v == u) || (m_UnitRole[v] != ROLE_APC) || (m_ApcTarget[v] != target) ||
+			((m_ApcMode[v] != APC_ATTACK) && (m_ApcMode[v] != APC_FLANK)))
+			continue;
+		// Sorted on insertion: the gap search below walks them in order.
+		int k = numTaken++;
+		while((k > 0) && (taken[k - 1] > m_ApcBearing[v]))
+		{
+			taken[k] = taken[k - 1];
+			--k;
+		}
+		taken[k] = m_ApcBearing[v];
+	}
+	float bearing = atan2f(pos.z - where.z, pos.x - where.x);
+	if(numTaken > 0)
+	{
+		float widest = -1.0f;
+		for(int k = 0; k < numTaken; ++k)
+		{
+			const float next = (k + 1 < numTaken) ? taken[k + 1] : taken[0] + 6.28318530718f;
+			const float gap = next - taken[k];
+			if(gap > widest + 0.0001f)
+			{
+				widest = gap;
+				bearing = ApcWrap(taken[k] + 0.5f * gap);
+			}
+		}
+	}
+	m_ApcTarget[u] = target;
+	m_ApcBearing[u] = bearing;
+	m_ApcSeen[u] = 0;
+	VrvLog("APC %d: assault on %d from %.0f deg (%d other APC(s) on it)", h, target, bearing * 57.2957795f, numTaken);
+	FlankApc(u, pos);
+}
+
+// One leg of the approach: round the outer ring towards this APC's side, at
+// most kAPC_FLANK_STEP per leg so the path bends round the target instead of
+// crossing it, then in to the station, where the craft lands and unloads.
+void AiDispatch::FlankApc(int u, const Vector &Pos)
+{
+	const Handle h = m_Unit[u];
+	Vector where;
+	GetPosition(m_ApcTarget[u], where);
+	const Vector station = ApcStation(u, where);
+	m_ApcStation[2 * u + 0] = station.x;
+	m_ApcStation[2 * u + 1] = station.z;
+	const float side = atan2f(Pos.z - where.z, Pos.x - where.x);
+	const float turn = ApcWrap(m_ApcBearing[u] - side);
+	if(fabsf(turn) <= kAPC_FLANK_FINAL)
+	{
+		m_ApcMode[u] = APC_ATTACK;
+		if(DistanceXZ(Pos, station) <= kAPC_DROP_ARRIVE)
+		{
+			Deploy(h); // already on station
+			m_ApcDropped[u] = 1;
+			m_ApcMode[u] = APC_NATIVE;
+			VrvLog("APC %d: unloads at (%.0f, %.0f)", h, Pos.x, Pos.z);
+		}
+		else
+		{
+			Goto(h, station, 0);
+			VrvLog("APC %d: turns in to its station (%.0f, %.0f)", h, station.x, station.z);
+		}
 		return;
 	}
-	// m_UnitIdleChecks: dispatch rounds left before the next move.
-	if(m_UnitIdleChecks[u] > 0)
-	{
-		--m_UnitIdleChecks[u];
+	const float leg = side + ((turn > 0.0f) ? ((turn < kAPC_FLANK_STEP) ? turn : kAPC_FLANK_STEP)
+		: ((turn > -kAPC_FLANK_STEP) ? turn : -kAPC_FLANK_STEP));
+	const float x = where.x + cosf(leg) * kAPC_FLANK_RADIUS;
+	const float z = where.z + sinf(leg) * kAPC_FLANK_RADIUS;
+	m_ApcMode[u] = APC_FLANK;
+	m_ApcWaypoint[2 * u + 0] = x;
+	m_ApcWaypoint[2 * u + 1] = z;
+	Goto(h, Vector(x, TerrainFindFloor(x, z), z), 0);
+}
+
+// Per turn: an APC with no work of its own circles above the place where it
+// last stood idle, whichever team owns it. Velocity only; the native APC
+// process keeps the altitude and the craft's own attitude. Only game state
+// and the synced turn counter go in, so every machine flies the same circles.
+//
+// A Go To never ends on the ground: the craft is stopped short of the
+// ordered point and circles that point instead, so only an attack approach
+// (APC_ATTACK) is allowed to put down.
+void AiDispatch::MoveApcs(int TPS)
+{
+	if(TPS <= 0)
 		return;
+	const float dt = 1.0f / (float)TPS;
+	for(int u = 0; u < m_NumUnits; ++u)
+	{
+		const Handle h = m_Unit[u];
+		if((m_UnitRole[u] != ROLE_APC) || (h == 0) || !IsAround(h) || (GetTeamNum(h) != m_UnitTeam[u]))
+		{
+			m_ApcSeen[u] = 0;
+			m_ApcMode[u] = APC_NATIVE;
+			continue;
+		}
+		// A craft a human is flying is never moved or ordered by the mission
+		// DLL; an APC he has merely ordered follows the same rules as a
+		// computer team's, so a stopped one circles instead of sitting still.
+		if(IsPlayer(h))
+		{
+			m_ApcSeen[u] = 0;
+			m_ApcMode[u] = APC_NATIVE;
+			m_ApcDropped[u] = 0;
+			continue;
+		}
+		// The craft has put its soldiers down for one of our attacks: it takes
+		// off again and goes back to circling, so the ground is only ever
+		// touched for a drop. A deploy the player ordered is left alone.
+		if(IsDeployed(h))
+		{
+			m_ApcSeen[u] = 0;
+			// The engine lands a craft whose Go To finishes, so an APC on an
+			// attack approach may be down before the DLL issues its Deploy.
+			// Either way the drop belongs to our attack and it goes back up.
+			if((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK))
+				m_ApcDropped[u] = 1;
+			m_ApcMode[u] = APC_NATIVE;
+			if(m_ApcDropped[u] && (GetAmmo(h) <= kOUT_OF_AMMO) && IsIdle(h))
+			{
+				SetCommand(h, CMD_UNDEPLOY, 0);
+				m_ApcDropped[u] = 0;
+			}
+			continue;
+		}
+		if(IsDeploying(h) || IsUnDeploying(h))
+		{
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+
+		Vector pos;
+		GetPosition(h, pos);
+		const int command = GetCurrentCommand(h);
+
+		// An assault is the one order that ends on the ground: round the
+		// outer ring to this APC's own side, then in to its station and down.
+		if((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK))
+		{
+			const Handle target = m_ApcTarget[u];
+			if((target == 0) || !IsAround(target) || !IsAlive2(target))
+			{
+				// Nothing left to surround: the craft wheels where it is.
+				m_ApcMode[u] = APC_NATIVE;
+				m_ApcSeen[u] = 0;
+				if(command == CMD_GO)
+					Stop(h, 0);
+				continue;
+			}
+			const bool flank = m_ApcMode[u] == APC_FLANK;
+			const Vector goal = flank ? Vector(m_ApcWaypoint[2 * u + 0], 0.0f, m_ApcWaypoint[2 * u + 1]) :
+				Vector(m_ApcStation[2 * u + 0], 0.0f, m_ApcStation[2 * u + 1]);
+			if(command == CMD_GO)
+			{
+				const Vector where = GetCurrentCommandWhere(h);
+				const bool ownGoal = (fabsf(where.x - goal.x) <= 2.0f) && (fabsf(where.z - goal.z) <= 2.0f);
+				if(!ownGoal)
+				{
+					m_ApcMode[u] = APC_NATIVE; // a new order replaced the assault
+				}
+				else if(flank)
+				{
+					if(DistanceXZ(pos, goal) <= kAPC_FLANK_ARRIVE)
+						FlankApc(u, pos);
+				}
+				else if(DistanceXZ(pos, goal) <= kAPC_DROP_ARRIVE)
+				{
+					Deploy(h);
+					m_ApcDropped[u] = 1;
+					m_ApcMode[u] = APC_NATIVE;
+					VrvLog("APC %d: unloads at (%.0f, %.0f)", h, pos.x, pos.z);
+				}
+				else
+				{
+					// A target on the move takes its ring of stations with it.
+					Vector at;
+					GetPosition(target, at);
+					const Vector station = ApcStation(u, at);
+					if(DistanceXZ(station, goal) > kAPC_STATION_MOVED)
+					{
+						m_ApcStation[2 * u + 0] = station.x;
+						m_ApcStation[2 * u + 1] = station.z;
+						Goto(h, station, 0);
+					}
+				}
+				m_ApcSeen[u] = 0;
+				continue;
+			}
+			if((command == CMD_NONE) || (command == CMD_STOP))
+			{
+				// The Go To ended before the next leg was given: on the
+				// station the craft unloads now, otherwise it flies on.
+				if(!flank && (DistanceXZ(pos, goal) <= kAPC_DROP_ARRIVE))
+				{
+					Deploy(h);
+					m_ApcDropped[u] = 1;
+					m_ApcMode[u] = APC_NATIVE;
+				}
+				else
+				{
+					FlankApc(u, pos);
+				}
+				m_ApcSeen[u] = 0;
+				continue;
+			}
+			m_ApcMode[u] = APC_NATIVE; // service, deploy, follow... take over
+		}
+
+		// A Go To is a place to hover over, never a place to land. The craft
+		// is stopped short of the destination, before the engine starts its
+		// landing, and the ordered point becomes the orbit anchor.
+		if(command == CMD_GO)
+		{
+			const Vector where = GetCurrentCommandWhere(h);
+			const bool sameStation = (fabsf(where.x - m_ApcStation[2 * u + 0]) <= 1.0f) &&
+				(fabsf(where.z - m_ApcStation[2 * u + 1]) <= 1.0f);
+			// Our Stop has been sent and the engine has not caught up yet:
+			// wait it out instead of sending the same order every turn.
+			if(m_ApcMode[u] == APC_HELD)
+			{
+				if(sameStation)
+				{
+					m_ApcSeen[u] = 0;
+					continue;
+				}
+				m_ApcMode[u] = APC_HOLD; // a new Go To replaced the held one
+			}
+			if((m_ApcMode[u] != APC_HOLD) || !sameStation)
+			{
+				m_ApcMode[u] = APC_HOLD;
+				m_ApcStation[2 * u + 0] = where.x;
+				m_ApcStation[2 * u + 1] = where.z;
+			}
+			if(DistanceXZ(pos, where) > kAPC_HOLD_STOP)
+			{
+				m_ApcSeen[u] = 0; // still flying there natively
+				continue;
+			}
+			Stop(h, 0);
+			m_ApcMode[u] = APC_HELD;
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+
+		// A hand-issued attack becomes the same assault from every side.
+		if(command == CMD_ATTACK)
+		{
+			const Handle target = GetCurrentWho(h);
+			if((target != 0) && IsAround(target) && IsAlive2(target))
+				StartApcAttack(u, target);
+			else
+				Stop(h, 0);
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+
+		// Every other order (service, deploy, follow, hunt...) stays native.
+		if(command != CMD_NONE)
+		{
+			m_ApcSeen[u] = 0;
+			if(command != CMD_STOP) // the stop of a hold is ours
+				m_ApcMode[u] = APC_NATIVE;
+			continue;
+		}
+		if(!IsIdle(h))
+		{
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+
+		// On the ground the native process owns the craft; only a flying APC
+		// circles.
+		if((pos.y - TerrainFindFloor(pos.x, pos.z)) < 10.0f)
+		{
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+		if(!m_ApcSeen[u])
+		{
+			m_ApcSeen[u] = 1;
+			m_ApcPhase[u] = (float)(m_TurnCounter % 628) * 0.01f + (float)(u % 8) * 0.78539816339f;
+			float ax = pos.x, az = pos.z;
+			if(((m_ApcMode[u] == APC_HOLD) || (m_ApcMode[u] == APC_HELD)) &&
+				(DistanceXZ(pos, Vector(m_ApcStation[2 * u + 0], 0.0f, m_ApcStation[2 * u + 1])) <= kAPC_HOLD_STOP + kAPC_ORBIT_RADIUS))
+			{
+				// The craft was stopped on its own Go To: circle the ordered
+				// point, not the spot where it happened to stop. A station left
+				// behind by an order that no longer belongs to this craft is
+				// too far away to pass this test and is ignored.
+				ax = m_ApcStation[2 * u + 0];
+				az = m_ApcStation[2 * u + 1];
+			}
+			m_ApcMode[u] = APC_NATIVE;
+			// Join the nearest point other APCs already wheel over, on the
+			// first ring nobody there flies; a full point is left alone.
+			int flock = -1;
+			float flockDistance = kAPC_FLOCK_JOIN;
+			for(int v = 0; v < m_NumUnits; ++v)
+			{
+				if((v == u) || !m_ApcSeen[v] || (m_UnitRole[v] != ROLE_APC))
+					continue;
+				const float d = DistanceXZ(Vector(ax, 0.0f, az), Vector(m_ApcAnchor[2 * v + 0], 0.0f, m_ApcAnchor[2 * v + 1]));
+				if(d <= flockDistance)
+				{
+					flock = v;
+					flockDistance = d;
+				}
+			}
+			int ring = 0;
+			if(flock >= 0)
+			{
+				const float fx = m_ApcAnchor[2 * flock + 0], fz = m_ApcAnchor[2 * flock + 1];
+				for(ring = 0; ring < kAPC_ORBIT_RINGS; ++ring)
+				{
+					bool used = false;
+					for(int v = 0; (v < m_NumUnits) && !used; ++v)
+						used = (v != u) && m_ApcSeen[v] && (m_UnitRole[v] == ROLE_APC) && (m_ApcRing[v] == ring) &&
+							(fabsf(m_ApcAnchor[2 * v + 0] - fx) < 0.5f) && (fabsf(m_ApcAnchor[2 * v + 1] - fz) < 0.5f);
+					if(!used)
+						break;
+				}
+				if(ring < kAPC_ORBIT_RINGS)
+				{
+					ax = fx;
+					az = fz;
+				}
+				else
+				{
+					ring = 0;
+					flock = -1;
+				}
+			}
+			m_ApcRing[u] = ring;
+			m_ApcRadius[u] = kAPC_ORBIT_RADIUS + (float)ring * kAPC_ORBIT_RADIUS_STEP;
+			const float ownRadius = m_ApcRadius[u];
+			// A circle round a new point clears every other point's circles:
+			// centres at least the two radii plus a gap apart. A few passes
+			// settle a crowd instead of one push per neighbour.
+			if(flock < 0)
+				for(int pass = 0; pass < 4; ++pass)
+					for(int v = 0; v < m_NumUnits; ++v)
+					{
+						if((v == u) || !m_ApcSeen[v] || (m_UnitRole[v] != ROLE_APC))
+							continue;
+						const float required = ownRadius + m_ApcRadius[v] + kAPC_CIRCLE_GAP;
+						float dx = ax - m_ApcAnchor[2 * v + 0];
+						float dz = az - m_ApcAnchor[2 * v + 1];
+						float d = sqrtf(dx * dx + dz * dz);
+						if(d >= required)
+							continue;
+						if(d < 0.01f)
+						{
+							dx = cosf((float)(u % 16) * 0.3926990817f);
+							dz = sinf((float)(u % 16) * 0.3926990817f);
+							d = 1.0f;
+						}
+						const float push = required - d;
+						ax += dx / d * push;
+						az += dz / d * push;
+					}
+			m_ApcAnchor[2 * u + 0] = ax;
+			m_ApcAnchor[2 * u + 1] = az;
+			VrvLog("APC %d: wheels over (%.0f, %.0f), ring %d (%.0f m)", h, ax, az, ring, ownRadius);
+		}
+
+		const float radius = m_ApcRadius[u];
+		m_ApcPhase[u] += (kAPC_ORBIT_SPEED / radius) * dt;
+		if(m_ApcPhase[u] > 6.28318530718f)
+			m_ApcPhase[u] -= 6.28318530718f;
+
+		// Tangential speed around the anchor, plus a pull back to the circle.
+		const float ax = m_ApcAnchor[2 * u + 0];
+		const float az = m_ApcAnchor[2 * u + 1];
+		float rx = pos.x - ax, rz = pos.z - az;
+		float rd = sqrtf(rx * rx + rz * rz);
+		if(rd < 0.01f)
+		{
+			rx = cosf(m_ApcPhase[u]);
+			rz = sinf(m_ApcPhase[u]);
+			rd = 1.0f;
+		}
+		rx /= rd;
+		rz /= rd;
+		float radial = (radius - rd) * kAPC_ORBIT_STEER;
+		if(radial > kAPC_ORBIT_SPEED)
+			radial = kAPC_ORBIT_SPEED;
+		if(radial < -kAPC_ORBIT_SPEED)
+			radial = -kAPC_ORBIT_SPEED;
+		float vx = -rz * kAPC_ORBIT_SPEED + rx * radial;
+		float vz = rx * kAPC_ORBIT_SPEED + rz * radial;
+
+		// Keep clear of every other APC in the dispatch list.
+		for(int v = 0; v < m_NumUnits; ++v)
+		{
+			if((v == u) || (m_UnitRole[v] != ROLE_APC))
+				continue;
+			const Handle other = m_Unit[v];
+			if((other == 0) || !IsAround(other) || (GetTeamNum(other) != m_UnitTeam[v]))
+				continue;
+			Vector where;
+			GetPosition(other, where);
+			float dx = pos.x - where.x, dz = pos.z - where.z;
+			const float d = sqrtf(dx * dx + dz * dz);
+			if((d <= 0.01f) || (d >= kAPC_SEPARATION))
+				continue;
+			const float push = (kAPC_SEPARATION - d) * kAPC_SEPARATION_GAIN;
+			vx += dx / d * push;
+			vz += dz / d * push;
+		}
+		const float speed = sqrtf(vx * vx + vz * vz);
+		if(speed > kAPC_ORBIT_MAX_SPEED)
+		{
+			vx *= kAPC_ORBIT_MAX_SPEED / speed;
+			vz *= kAPC_ORBIT_MAX_SPEED / speed;
+		}
+
+		// Ring 0 keeps the native altitude: the APC process holds it and owns
+		// lift-off and landing. An outer ring holds its place in the stack
+		// above the ring-0 craft of the same point; with none there it too
+		// stays native.
+		Vector vel = GetVelocity(h);
+		vel.x = vx;
+		vel.z = vz;
+		if(m_ApcRing[u] > 0)
+		{
+			for(int v = 0; v < m_NumUnits; ++v)
+			{
+				if((v == u) || !m_ApcSeen[v] || (m_UnitRole[v] != ROLE_APC) || (m_ApcRing[v] != 0) ||
+					(fabsf(m_ApcAnchor[2 * v + 0] - ax) >= 0.5f) || (fabsf(m_ApcAnchor[2 * v + 1] - az) >= 0.5f))
+					continue;
+				const Handle leader = m_Unit[v];
+				if((leader == 0) || !IsAround(leader))
+					continue;
+				Vector top;
+				GetPosition(leader, top);
+				float climb = (top.y + kAPC_RING_LIFT * (float)m_ApcRing[u] - pos.y) * kAPC_LIFT_GAIN;
+				if(climb > kAPC_LIFT_MAX) climb = kAPC_LIFT_MAX;
+				if(climb < -kAPC_LIFT_MAX) climb = -kAPC_LIFT_MAX;
+				vel.y = climb;
+				break;
+			}
+		}
+		SetVelocity(h, vel);
+
+		// Nose along the flight path. Headings are measured from +z towards
+		// +x; in the game a positive omega.y turns the nose the other way, to
+		// the left seen from above (observed in play: the opposite sign left
+		// every APC flying tail first). A counter-clockwise circle turns left
+		// at speed/radius; a heading error to the right asks for a right turn.
+		Vector front(0.0f, 0.0f, 1.0f);
+		GetFront(h, front);
+		const float flight = sqrtf(vx * vx + vz * vz);
+		const float level = sqrtf(front.x * front.x + front.z * front.z);
+		if((flight > 1.0f) && (level > 0.1f))
+		{
+			const float error = ApcWrap(atan2f(vx, vz) - atan2f(front.x, front.z));
+			float yaw = kAPC_ORBIT_SPEED / radius - kAPC_YAW_GAIN * error;
+			if(yaw > kAPC_YAW_MAX) yaw = kAPC_YAW_MAX;
+			if(yaw < -kAPC_YAW_MAX) yaw = -kAPC_YAW_MAX;
+			Vector omega = GetOmega(h);
+			omega.y = yaw;
+			SetOmega(h, omega);
+		}
 	}
-	m_UnitIdleChecks[u] = (kAPC_MIN_WAIT + RandomIndex(kAPC_MAX_WAIT - kAPC_MIN_WAIT + 1)) / kDISPATCH_SECONDS;
-	const float spread = 0.25f * (GetTerrainMaxX() - GetTerrainMinX());
-	const Vector center(0.5f * (GetTerrainMinX() + GetTerrainMaxX()), 0.0f, 0.5f * (GetTerrainMinZ() + GetTerrainMaxZ()));
-	Goto(h, GroundNear(center, 0.0f, (spread > 50.0f) ? spread : 500.0f), 0);
+}
+
+// True when (Cmd, Who) on h is the APC controller's own order: an assault
+// leg or station, the stop that holds a Go To in the air, the take-off after
+// a drop, or the idle circle. The radio stays quiet for these.
+bool AiDispatch::OwnsApcOrder(Handle h, int Cmd, Handle Who) const
+{
+	for(int u = 0; u < m_NumUnits; ++u)
+	{
+		if((m_Unit[u] != h) || (m_UnitRole[u] != ROLE_APC))
+			continue;
+		const int mode = m_ApcMode[u];
+		if((mode == APC_FLANK) || (mode == APC_ATTACK))
+		{
+			if((Cmd == CMD_NONE) || (Cmd == CMD_STOP) || (Cmd == CMD_DEPLOY))
+				return true;
+			if(Cmd == CMD_GO)
+			{
+				const Vector where = GetCurrentCommandWhere(h);
+				const float gx = (mode == APC_FLANK) ? m_ApcWaypoint[2 * u + 0] : m_ApcStation[2 * u + 0];
+				const float gz = (mode == APC_FLANK) ? m_ApcWaypoint[2 * u + 1] : m_ApcStation[2 * u + 1];
+				return (fabsf(where.x - gx) <= 2.0f) && (fabsf(where.z - gz) <= 2.0f);
+			}
+			return false;
+		}
+		if(mode == APC_HELD)
+			return (Cmd == CMD_STOP) || (Cmd == CMD_NONE);
+		if(m_ApcDropped[u] && (Cmd == CMD_UNDEPLOY))
+			return true;
+		return m_ApcSeen[u] && (Cmd == CMD_NONE);
+	}
+	return false;
 }
 
 // Leash: an idle fighter far from its base goes back to the base's edge.
@@ -813,7 +1445,7 @@ void AiDispatch::SpawnLeaders(int TPS)
 		const int lieutenants = m_NumHumans - 1 - CountRole(team, ROLE_LIEUTENANT);
 		for(int n = -1; n < lieutenants; ++n)
 		{
-			const Handle h = BuildObject(odf, team, GroundNear(where, 30.0f, 60.0f));
+			const Handle h = BuildObject(odf, team, SafeGroundNear(where, 30.0f, 60.0f));
 			if(h == 0)
 				break;
 			int u = FindUnit(h);
@@ -834,6 +1466,18 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 	char label[64];
 	m_UnitTarget[u] = 0;
 	m_UnitIdleChecks[u] = 0;
+	SetSkill(h, 3);
+	m_UnitServiceChance[u] = 1.0f;
+	m_UnitRepairRatio[u] = 0.40f;
+	m_UnitFlags[u] = UNIT_CAN_REPAIR | UNIT_CAN_RELOAD;
+
+	char config[64];
+	if(FindConfig(LeaderODF(Team), config, sizeof(config)))
+	{
+		const int diff = (m_TeamDifficulty[Team] >= 3) ? m_TeamDifficulty[Team] : 3;
+		RandomizeWeapons(h, config, diff);
+	}
+
 	if(IsCommander)
 	{
 		m_TeamCommander[Team] = h;
@@ -864,25 +1508,164 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 	VrvLog("Team %d: %s joins", Team, label);
 }
 
-// Commander: attack an enemy within reach unless already attacking (a
-// taunt when it goes for a player); idle, roam the pools.
+// Runtime unstuck and combat maneuver state for AI Commanders and Lieutenants.
+static Handle s_LeaderHandle[AiDispatch::MAX_UNITS];
+static float s_LeaderAnchorX[AiDispatch::MAX_UNITS];
+static float s_LeaderAnchorZ[AiDispatch::MAX_UNITS];
+static int s_LeaderAnchorTurn[AiDispatch::MAX_UNITS];
+
+static bool UpdateLeaderStuckAndCombat(Handle h, int u, int Team, int TurnCounter, Handle FightTarget)
+{
+	Vector pos;
+	GetPosition(h, pos);
+	const float floorY = TerrainFindFloor(pos.x, pos.z);
+	if(s_LeaderHandle[u] != h)
+	{
+		s_LeaderHandle[u] = h;
+		s_LeaderAnchorX[u] = pos.x;
+		s_LeaderAnchorZ[u] = pos.z;
+		s_LeaderAnchorTurn[u] = TurnCounter;
+	}
+	else
+	{
+		const float dx = pos.x - s_LeaderAnchorX[u];
+		const float dz = pos.z - s_LeaderAnchorZ[u];
+		if((dx * dx + dz * dz) > (15.0f * 15.0f))
+		{
+			s_LeaderAnchorX[u] = pos.x;
+			s_LeaderAnchorZ[u] = pos.z;
+			s_LeaderAnchorTurn[u] = TurnCounter;
+		}
+		else if((GetCurrentCommand(h) != CMD_NONE) && (FightTarget == 0) && ((TurnCounter - s_LeaderAnchorTurn[u]) >= 60))
+		{
+			// Stuck on a cliff wall or obstacle for ~6s: hop off toward flat ground.
+			s_LeaderAnchorTurn[u] = TurnCounter;
+			const Vector safe = SafeGroundNear(pos, 22.0f, 40.0f);
+			float vx = safe.x - pos.x;
+			float vz = safe.z - pos.z;
+			const float len = sqrtf(vx * vx + vz * vz);
+			if(len > 1.0f)
+			{
+				vx = (vx / len) * 18.0f;
+				vz = (vz / len) * 18.0f;
+			}
+			SetVelocity(h, Vector(vx, 10.0f, vz));
+			return true;
+		}
+	}
+
+	if((FightTarget != 0) && IsAround(FightTarget) && ((pos.y - floorY) < 4.5f))
+	{
+		Vector tpos;
+		GetPosition(FightTarget, tpos);
+		const float dx = tpos.x - pos.x;
+		const float dz = tpos.z - pos.z;
+		const float dist = sqrtf(dx * dx + dz * dz);
+		if((dist > 8.0f) && (dist < 190.0f))
+		{
+			const float ux = dx / dist;
+			const float uz = dz / dist;
+			const float rx = uz;
+			const float rz = -ux;
+			const float sign = (((TurnCounter / 20) + u) & 1) ? 1.0f : -1.0f;
+			const float health = GetHealth(h);
+			float radial = 0.0f;
+			if((dist < 75.0f) || (health < 0.55f))
+				radial = -14.0f;
+			else if(dist > 145.0f)
+				radial = 12.0f;
+			const float strafe = 15.0f * sign;
+			const float nextX = pos.x + (ux * radial + rx * strafe) * 1.2f;
+			const float nextZ = pos.z + (uz * radial + rz * strafe) * 1.2f;
+			if(IsFlatGround(nextX, nextZ, floorY, 0.60f, 10.0f))
+			{
+				Vector vel = GetVelocity(h);
+				const float vy = ((pos.y - floorY) < 2.2f) ? 8.5f : vel.y;
+				SetVelocity(h, Vector(ux * radial + rx * strafe, vy, uz * radial + rz * strafe));
+			}
+		}
+	}
+	(void)Team;
+	return false;
+}
+
+// Commander: attack an enemy within reach (switching to closer threats,
+// dodging/strafing in combat, repairing/falling back when hurt), else roam
+// safe flat ground near the pools.
 void AiDispatch::Commander(int u)
 {
 	const Handle h = m_Unit[u];
 	const int team = m_UnitTeam[u];
+	SetSkill(h, 3);
 	const int command = GetCurrentCommand(h);
 	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
-		return; // on the way to service; it fights again afterwards
-	if(command != CMD_ATTACK)
 	{
-		const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
-		if(enemy != 0)
+		if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+			FallBack(u);
+		return; // on the way to service; it fights again afterwards
+	}
+
+	const float health = GetHealth(h);
+	const bool lowAmmo = (GetMaxAmmo(h) > 0) && (GetAmmo(h) <= kOUT_OF_AMMO);
+	if((health < 0.40f) || lowAmmo)
+	{
+		const Handle bay = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_SERVICE);
+		if(bay != 0)
+		{
+			SetCommand(h, (health < 0.40f) ? CMD_GET_REPAIR : CMD_GET_RELOAD, 0);
+			return;
+		}
+		if((health < kFALLBACK_HEALTH) && FallBack(u))
+			return;
+	}
+
+	Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	const Handle shooter = GetWhoShotMe(h);
+	if((shooter != 0) && IsAround(shooter) && IsAlive2(shooter))
+	{
+		const int st = GetTeamNum(shooter);
+		if((st > 0) && (st != team) && !IsTeamAllied(team, st))
+		{
+			Vector pos, spos;
+			GetPosition(h, pos);
+			GetPosition(shooter, spos);
+			if(DistanceXZ(pos, spos) < kREACT_RANGE)
+				enemy = shooter;
+		}
+	}
+
+	if(enemy != 0)
+	{
+		if((health < kFALLBACK_HEALTH) && FallBack(u))
+			return;
+		const Handle curTarget = (command == CMD_ATTACK) ? GetCurrentWho(h) : 0;
+		if((command != CMD_ATTACK) || (curTarget == 0) || !IsAround(curTarget))
 		{
 			if((m_Taunt != NULL) && IsPlayer(enemy))
 				m_Taunt(TeamName(team));
 			Attack(h, enemy, 0);
-			return;
 		}
+		else if(curTarget != enemy)
+		{
+			Vector pos, epos, cpos;
+			GetPosition(h, pos);
+			GetPosition(enemy, epos);
+			GetPosition(curTarget, cpos);
+			if(DistanceXZ(pos, epos) < 0.65f * DistanceXZ(pos, cpos))
+				Attack(h, enemy, 0);
+		}
+		UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, enemy);
+		return;
+	}
+
+	if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, (command == CMD_ATTACK) ? GetCurrentWho(h) : 0))
+	{
+		Vector where;
+		if(PoolToRoam(team, where))
+			Goto(h, where, 0);
+		else
+			Leash(u);
+		return;
 	}
 	if(!IsIdle(h))
 		return;
@@ -891,21 +1674,39 @@ void AiDispatch::Commander(int u)
 		Goto(h, where, 0);
 }
 
-// Lieutenant, when idle: attack an enemy within reach (fall back when
-// hurt), defend the commander now and then, else roam the pools.
+// Lieutenant: attack an enemy within reach (fall back when hurt, strafe in
+// combat), defend the commander now and then, else roam the pools.
 void AiDispatch::Lieutenant(int u)
 {
 	const Handle h = m_Unit[u];
-	if(!IsIdle(h))
-		return;
 	const int team = m_UnitTeam[u];
+	SetSkill(h, 3);
+	const int command = GetCurrentCommand(h);
+	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
+	{
+		if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+			FallBack(u);
+		return;
+	}
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	if(enemy != 0)
 	{
-		if(!FallBack(u))
+		if(FallBack(u))
+			return;
+		if(command != CMD_ATTACK)
 			Attack(h, enemy, 0);
+		UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, enemy);
 		return;
 	}
+	if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+	{
+		Vector where;
+		if(PoolToRoam(team, where))
+			Goto(h, where, 0);
+		return;
+	}
+	if(!IsIdle(h))
+		return;
 	const Handle commander = m_TeamCommander[team];
 	if((commander != 0) && IsAround(commander) && (GetTeamNum(commander) == team) &&
 		(GetRandomFloat(1.0f) < kLT_DEFEND_CHANCE))
@@ -947,7 +1748,8 @@ int AiDispatch::SafePools(int Team, int *Pools) const
 	return numPools;
 }
 
-// A pool for a leader to roam to: a random one away from enemy bases.
+// A pool for a leader to roam to: a random one away from enemy bases, on
+// flat ground away from canyon cliff walls.
 bool AiDispatch::PoolToRoam(int Team, Vector &Where)
 {
 	int pools[MAX_POOLS];
@@ -955,7 +1757,7 @@ bool AiDispatch::PoolToRoam(int Team, Vector &Where)
 	if(numPools == 0)
 		return false;
 	GetPosition(m_Pools[pools[RandomIndex(numPools)]], Where);
-	Where = GroundNear(Where, 30.0f, 50.0f);
+	Where = SafeGroundNear(Where, 24.0f, 45.0f);
 	return true;
 }
 
@@ -992,8 +1794,8 @@ bool AiDispatch::PoolForTurret(int u, Vector &Where)
 		}
 	}
 	GetPosition(m_Pools[pick], Where);
-	Where = GroundNear(Where, 15.0f, 35.0f);
-	return true;
+	const Vector wanted = SafeGroundNear(Where, 15.0f, 35.0f);
+	return UnitDefense::ReachableGround(pos,wanted,Where);
 }
 
 // ReplaceOnDeath: a destroyed object (no health left; a recycled,
@@ -1113,6 +1915,40 @@ Handle AiDispatch::RandomScrap(void)
 	return (m_NumScrap > 0) ? m_Scrap[RandomIndex(m_NumScrap)] : 0;
 }
 
+// A hunter between dispatches: it looks all around itself instead of
+// driving past enemies to its scrap or its far target, and hunts on as soon
+// as it is idle.
+void AiDispatch::HuntLook(int u)
+{
+	const Handle h = m_Unit[u];
+	if(IsIdle(h))
+	{
+		OrderUnit(u);
+		return;
+	}
+	const Handle enemy = GetNearestEnemy(h, true, false, kHUNT_SCAN_RANGE);
+	if(enemy == 0)
+		return;
+	Vector pos, epos;
+	GetPosition(h, pos);
+	GetPosition(enemy, epos);
+	if(GetCurrentCommand(h) == CMD_ATTACK)
+	{
+		const Handle target = GetCurrentWho(h);
+		if(target == enemy)
+			return;
+		if((target != 0) && IsAround(target))
+		{
+			Vector tpos;
+			GetPosition(target, tpos);
+			if(DistanceXZ(pos, epos) >= kHUNT_SWITCH_SHARE * DistanceXZ(pos, tpos))
+				return;
+		}
+	}
+	Attack(h, enemy, 1);
+	VrvLog("Hunt: team %d unit %d attacks %d on its way (%.0f m)", m_UnitTeam[u], h, enemy, DistanceXZ(pos, epos));
+}
+
 // Hunt: a random piece of scrap, or the nearest enemy when there is none.
 void AiDispatch::Hunt(int u)
 {
@@ -1128,6 +1964,31 @@ void AiDispatch::Hunt(int u)
 		Attack(h, enemy, 1);
 }
 
+bool AiDispatch::GotoTurret(int u, const Vector &Wanted)
+{
+	Vector from, place;
+	GetPosition(m_Unit[u],from);
+	if(!UnitDefense::ReachableGround(from,Wanted,place)) return false;
+	Goto(m_Unit[u],place,0);
+	return true;
+}
+
+void AiDispatch::CheckTurretTerrain(int u)
+{
+	const Handle h = m_Unit[u];
+	if(GetCurrentCommand(h) != CMD_GO) return;
+	Vector from, place;
+	GetPosition(h,from);
+	const Handle target = GetCurrentWho(h);
+	Vector wanted = GetCurrentCommandWhere(h);
+	if(target && IsAround(target)) GetPosition(target,wanted);
+	if(UnitDefense::ReachableGround(from,wanted,place) && DistanceXZ(place,wanted)<1.0f) return;
+	Stop(h,0);
+	m_UnitIdleChecks[u] = 0;
+	MoveTurret(u);
+	VrvLog("CPU turret %d: rejected cliff or map-edge destination (%.0f, %.0f)",h,wanted.x,wanted.z);
+}
+
 // BZ1-style idle turret: defend the base, go to a scrap field, or move up
 // near an enemy base.
 void AiDispatch::MoveTurret(int u)
@@ -1139,7 +2000,7 @@ void AiDispatch::MoveTurret(int u)
 	// Guarding a pool first (Stock Expansion), then the old three.
 	if((RandomIndex(5) < 2) && PoolForTurret(u, where))
 	{
-		Goto(h, where, 0);
+		GotoTurret(u,where);
 		return;
 	}
 	switch(RandomIndex(3))
@@ -1150,7 +2011,7 @@ void AiDispatch::MoveTurret(int u)
 		if(recy == 0)
 			return;
 		GetPosition(recy, where);
-		Goto(h, GroundNear(where, 40.0f, 100.0f), 0);
+		if(!GotoTurret(u,GroundNear(where,40.0f,100.0f))) Stop(h,0);
 		return;
 	}
 	case 1:
@@ -1159,7 +2020,7 @@ void AiDispatch::MoveTurret(int u)
 		if(scrap == 0)
 			return;
 		GetPosition(scrap, where);
-		Goto(h, GroundNear(where, 10.0f, 40.0f), 0);
+		if(!GotoTurret(u,GroundNear(where,10.0f,40.0f))) Stop(h,0);
 		return;
 	}
 	default:
@@ -1172,7 +2033,16 @@ void AiDispatch::MoveTurret(int u)
 		if(numEnemies == 0)
 			return;
 		GetPosition(GetObjectByTeamSlot(enemies[RandomIndex(numEnemies)], DLL_TEAM_SLOT_RECYCLER), where);
-		Goto(h, GroundNear(where, 150.0f, 250.0f), 0);
+		if(!GotoTurret(u,GroundNear(where,150.0f,250.0f)))
+		{
+			const Handle base = GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+			if(base && IsAround(base))
+			{
+				GetPosition(base,where);
+				if(GotoTurret(u,GroundNear(where,40.0f,100.0f))) return;
+			}
+			Stop(h,0);
+		}
 		return;
 	}
 	}
@@ -1221,6 +2091,8 @@ void AiDispatch::Execute(int TPS)
 {
 	++m_TurnCounter;
 
+	MoveApcs(TPS);
+
 	if((TPS > 0) && ((m_TurnCounter % ((TPS + 1) / 2)) == 0))
 		UpdateBaseHulls();
 
@@ -1250,6 +2122,15 @@ void AiDispatch::Execute(int TPS)
 				Lieutenant(u);
 		}
 	}
+
+	if((TPS > 0) && ((m_TurnCounter % TPS) == 0))
+		for(int u = 0; u < m_NumUnits; ++u)
+		{
+			if((m_UnitRole[u] == ROLE_HUNT) && (m_Unit[u] != 0) && IsAround(m_Unit[u]) && (GetTeamNum(m_Unit[u]) == m_UnitTeam[u]))
+				HuntLook(u);
+			else if(m_UnitRole[u] == ROLE_TURRET && m_Unit[u] && IsAround(m_Unit[u]) && GetTeamNum(m_Unit[u]) == m_UnitTeam[u])
+				CheckTurretTerrain(u);
+		}
 
 	if((TPS <= 0) || ((m_TurnCounter % (kDISPATCH_SECONDS * TPS)) != 0))
 		return;
@@ -1332,6 +2213,13 @@ bool AiDispatch::Load(bool missionSave)
 {
 	if(missionSave)
 		return true;
+	// A save without SaveApcs() data: the first idle turn recaptures the
+	// circles. LoadApcs() replaces this when the block is there.
+	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
+	memset(m_ApcMode, 0, sizeof(m_ApcMode));
+	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
+	memset(m_ApcDropped, 0, sizeof(m_ApcDropped));
+	memset(m_ApcRing, 0, sizeof(m_ApcRing));
 	bool ret = true;
 	ret = ret && Read(&b_first + 1, (int)(&b_last - &b_first - 1));
 	ret = ret && Read(&f_first + 1, (int)(&f_last - &f_first - 1));
@@ -1346,4 +2234,60 @@ bool AiDispatch::PostLoad(bool missionSave)
 		return true;
 	ConvertHandles(&h_first + 1, (int)(&h_last - &h_first - 1));
 	return true;
+}
+
+// The APC block: the same field list writes and reads it. A network join
+// gets exactly the circles and assaults the other machines fly.
+template<class T>
+static bool TransferApcField(bool Loading, T *Data, int Count)
+{
+	return Loading ? Read(Data, Count) : Write(Data, Count);
+}
+
+bool AiDispatch::TransferApcs(bool Loading)
+{
+	bool ret = TransferApcField(Loading, m_ApcAnchor, 2 * MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcPhase, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcRadius, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcStation, 2 * MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcBearing, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcWaypoint, 2 * MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcSeen, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcMode, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcDropped, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcRing, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_ApcTarget, MAX_UNITS);
+	return ret;
+}
+
+bool AiDispatch::SaveApcs(void)
+{
+	int count = MAX_UNITS;
+	return Write(&count, 1) && TransferApcs(false);
+}
+
+bool AiDispatch::LoadApcs(void)
+{
+	int count = 0;
+	if(!Read(&count, 1) || (count != MAX_UNITS) || !TransferApcs(true))
+		return false;
+	for(int u = 0; u < MAX_UNITS; ++u)
+	{
+		const float values[] = { m_ApcAnchor[2 * u], m_ApcAnchor[2 * u + 1], m_ApcPhase[u], m_ApcRadius[u],
+			m_ApcStation[2 * u], m_ApcStation[2 * u + 1], m_ApcBearing[u], m_ApcWaypoint[2 * u], m_ApcWaypoint[2 * u + 1] };
+		for(float v : values)
+			if(!(fabsf(v) < 1.0e7f))
+				return false;
+		if((m_ApcMode[u] < APC_NATIVE) || (m_ApcMode[u] > APC_FLANK) || (m_ApcRing[u] < 0) ||
+			(m_ApcRing[u] >= kAPC_ORBIT_RINGS))
+			return false;
+		m_ApcSeen[u] = m_ApcSeen[u] ? 1 : 0;
+		m_ApcDropped[u] = m_ApcDropped[u] ? 1 : 0;
+	}
+	return true;
+}
+
+void AiDispatch::PostLoadApcs(void)
+{
+	ConvertHandles(m_ApcTarget, MAX_UNITS);
 }

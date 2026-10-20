@@ -1,0 +1,64 @@
+[h2]VRV 0.3.8 - turrets hold, APC air assault, aligned Esc menu[/h2]
+[list]
+[*][b]Turrets hold their ground[/b]: a Secure Pools turret on or approaching its pool no longer packs up when enemy craft arrive; only enemy guns, towers or producers covering its place send it elsewhere. Defend (7) sends turrets to their base stations even while raiders are at the base.
+[*][b]APC air assault[/b]: APCs never land on a Go To. They wheel over the point like gulls, nose first, on concentric circles stacked 12 m apart in height. An attack comes from every side: each APC takes its own side of the target, flies round on a 140 m ring, turns in, lands 55 m out and unloads, then takes off and circles again.
+[*][b]Quiet APCs[/b]: APCs answer only your own orders on the radio, not every leg of their flight.
+[*][b]Heal All and Defend[/b]: medic trucks keep their job through their own orders and ignore dead or foreign objects; Base mode leaves units near enemies alone. Every Defend raider comes home when the base is attacked, and a deployed turret pushed off its station drives back.
+[*][b]Esc menu on the game's grid[/b]: VRV Orders >> and Heal All >> share the Mouse Acceleration line, 'Esc menu opens on' is a labelled row, and every VRV Orders and Heal All heading and button lines up.
+[*][b]Saves and network joins[/b] carry the APC circles and assaults, so every machine flies the same craft.
+[*]Validated with production controller fixtures, SDK builds and in-game APC runs; two-client MPI acceptance remains pending.
+[/list]
+[h2]VRV 0.3.7 - enemy-facing defense and automation defaults[/h2]
+[list]
+[*]Instant Action uses blue for your side and red for the primary hostile alliance; additional hostile alliances retain distinct colors.
+[*]Defend Pools has its own 10%-100% turret dispatch slider (default 50%); 100% sends all eligible turrets. Combat Secure Pools accepts defended objectives while retaining terrain checks.
+[*]Esc > Play > Advanced opens the full per-side Aces settings.
+[*]Combat and turret Defend stations face the living enemy base, with playable-boundary and full terrain approach checks.
+[*]CPU turret destinations use the same safety gate, including recovery from existing orders toward cliff walls.
+[*]Accepted Deepness and Secure Pools policy remain with the order; menu changes leave occupied stations in place.
+[*]Auto Pod defaults on for new games. Automatic repair defaults to below 25% health.
+[*]AutoBuild has independent Recycler/Factory selections and a first-producer toggle. Cap builds alternate, run in parallel, and use the available producer when the other is busy/missing. Defaults: Scavenger1, Tank3, Factory first.
+[*]IA mirror-race opponents receive distinct native team colors; allies share a color.
+[*]Constructors retain native radio acknowledgements without a duplicate synthesized construction-start reply.
+[*]Each powered fixed gun lowers its zone mobile demand by a quarter, reaching zero after four. Active attacks restore help priority. IA notices hide after seven seconds.
+[*]Auto Target and scout painting honor active Jammer range and native team filters.
+[*]CPU starting guns prefer the front. Native BaseBuildMinimums gains checked anchors: guns ahead, production/tech behind, support on flanks. Map-authored anchors and special loop semantics are preserved.
+[*]Smart Pick Me Up sends a whole or healthy craft before a damaged one. Defend sends combat units on any job, not guards only, to an extractor under fire away from the base.
+[*]Defend answers a burning extractor: an enemy shooting it from its own weapon range (up to 350 m) raises the alarm, guards follow the attacker instead of turning back at 250 m, and the first turret Defend of a match takes its positions even before the engine fills the team slot.
+[*]Validated with production controller fixtures and SDK builds. Live engine acceptance remains separate.
+[/list]
+[h2]VRV 0.3.6 - menu exclusivity, Hunt rendering and turret Defend[/h2]
+[list]
+[*]Orders and Heal navigation now selects one page through the exclusive controller, including rapid queued clicks.
+[*]Reuse a matching visible native Hunt/role-6 row instead of drawing the custom row over it.
+[*]Apply local tactical/F input in simulation world0 and capture current Deepness with the selection.
+[*]Prevent an old Hunt or new-unit automation from replacing an accepted turret perimeter Defend job. Explicit manual Defend Pools still takes precedence.
+[*]Generated-callback, native/custom-row, offline-world and delayed-order regression fixtures pass; replacement DLL live acceptance remains pending.
+[/list]
+
+[h2]Previous: VRV 0.3.5 - full quick-preset bob/lift and natural ace attitude[/h2]
+[list]
+[*]Esc Play Aces quick presets always use Bob20 and Lift30 for both sides. Other values and pre-game setup presets remain unchanged.
+[*]Airborne AI Aces pitch with climb/thrust and bank into strafe/turns through bounded native angular velocity, retaining native yaw and AI controls. Player craft and native landing are excluded.
+[*]Includes all 0.3.4 turret Defend, Deepness, aimed F and recycler-radio changes.
+[*]Executed motion, preset, persistence and input fixtures. Actual engine handling and two-client acceptance require playtesting.
+[/list]
+
+[h2]Previous: VRV 0.3.4 - turret Defend, Deepness and aimed Follow Me[/h2]
+[list]
+[*]Turrets accept Defend (7), reserving spaced perimeter positions with terrain, building-clearance and sampled sight-line checks.
+[*]Deepness (10-100%, default 40%) limits expansion; well covered bases permit farther stations. HNT9 saves the setting and older saves remain readable.
+[*]F orders the selectable owned craft under the reticle to Follow Me. MPI with remote peers dispatches native selection and Follow Me after validating the actual selected craft and visible row.
+[*]Recyclers keep native acknowledgements without an additional synthesized report.
+[*]Executed controller/input/persistence checks and SDK builds. In-game F, audible recycler deduplication and two-client engine acceptance still need playtesting.
+[/list]
+
+[h2]Previous: VRV 0.3.3 - MPI Escape, native radio and landing[/h2]
+[list]
+[*]MPI opens Game alone. Native tab changes and closing/reopening Esc no longer leave VRV pages stacked behind another page.
+[*]Sole MPI host: Recycler 9 now toggles Auto Pod as in a local game; the row is hidden when another player joins.
+[*]Version 0.3.3 is logged at mission start and shown in Esc > VRV Orders and Hover Aces titles.
+[*]Silence command sound names retained by cached MPI prototypes; preserve original local voices for explicit player acknowledgements. No upstream sounds are shipped.
+[*]Brake Aces before landing and keep native suspension in control for the rest phase. HVA4 preserves that state; HVA3 remains readable.
+[*]Checked with real keyboard/mouse transitions and recorded game audio on one Internet MPI host. Multiple clients remain outside acceptance.
+[/list]

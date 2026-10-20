@@ -1,0 +1,255 @@
+#include "WorkshopBootstrap.h"
+#include "VrvLog.h"
+#include "RuntimeData.h"
+#include "RuntimeAi.h"
+#include "RuntimeSources.h"
+#include "RuntimeSession.h"
+#include "BaseLayout.h"
+#include <ScriptUtils.h>
+#include <Windows.h>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace {
+bool runtimeUiPending=false;
+std::unique_ptr<vrv::runtime::RuntimeSession> activeRuntimeSession;
+const char moduleAnchor=0;
+std::filesystem::path ModulePath(HMODULE module)
+{
+    std::wstring path(32768,L'\0');
+    const auto length=GetModuleFileNameW(module,&path[0],static_cast<DWORD>(path.size()));
+    if(!length || length>=path.size()) throw std::runtime_error("module path unavailable");
+    path.resize(length);
+    return std::filesystem::path(path);
+}
+std::string ReadResource(const std::string& name)
+{
+    size_t length=0;
+    LoadFile(name.c_str(),nullptr,length);
+    if(!length || length>vrv::runtime::MaxFileBytes) throw std::runtime_error("missing or oversized resource: "+name);
+    std::string text(length,'\0');
+    if(!LoadFile(name.c_str(),&text[0],length)) throw std::runtime_error("cannot load resource: "+name);
+    text.resize(length);
+    // Some SDK versions include the final terminator in the returned size.
+    if(!text.empty() && text.back()=='\0') text.pop_back();
+    return text;
+}
+std::string ReadRadioResource(const std::string& name)
+{
+    if(!DoesFileExist(name.c_str())) return {};
+    size_t length=0; LoadFile(name.c_str(),nullptr,length);
+    if(!length || length>vrv::runtime::MaxFileBytes) return {};
+    std::string bytes(length,'\0');
+    if(!LoadFile(name.c_str(),&bytes[0],length)) return {};
+    bytes.resize(length);
+    // LoadFile may include a terminator; RIFF carries its exact binary length.
+    if(bytes.size()>=8 && bytes.substr(0,4)=="RIFF") {
+        unsigned size=0; for(int i=0;i<4;++i) size|=static_cast<unsigned char>(bytes[4+i])<<(8*i);
+        if(size<=bytes.size()-8) bytes.resize(size+8);
+    }
+    return bytes;
+}
+void PlainDirectory(const std::filesystem::path& path)
+{
+    std::error_code error;
+    std::filesystem::create_directory(path,error);
+    if(error) throw std::runtime_error("cannot create runtime directory");
+    const auto attributes=GetFileAttributesW(path.c_str());
+    if(attributes==INVALID_FILE_ATTRIBUTES || !(attributes&FILE_ATTRIBUTE_DIRECTORY) || (attributes&FILE_ATTRIBUTE_REPARSE_POINT))
+        throw std::runtime_error("runtime directory is not a plain directory");
+}
+void WriteFile(const std::filesystem::path& path, const std::string& data)
+{
+    // CREATE_NEW refuses preexisting files, including links. Only newly created
+    // session directories are used; dependency and previous output stay intact.
+    HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE) throw std::runtime_error("cannot create runtime file");
+    DWORD written=0;
+    const bool ok=::WriteFile(file,data.data(),static_cast<DWORD>(data.size()),&written,nullptr) && written==data.size();
+    CloseHandle(file);
+    if(!ok) throw std::runtime_error("cannot write runtime file");
+}
+std::vector<std::filesystem::path> CurrentSourceRoots()
+{
+    using namespace vrv::runtime;
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("native module identity unavailable");
+    const auto executable=ModulePath(nullptr), ownModule=ModulePath(module);
+    size_t length=0; GetOutputPath(length,nullptr);
+    if(!length || length>32768) throw std::runtime_error("invalid profile path");
+    std::wstring profile(length,L'\0');
+    if(!GetOutputPath(length,&profile[0])) throw std::runtime_error("profile path unavailable");
+    profile.resize(wcslen(profile.c_str()));
+    return AiSourceRoots(ReadResource("vrv_ai_roots.list"),{WorkshopRoot(ownModule),WorkshopRoot(executable)},
+        executable.parent_path()/"bz2r_res",std::filesystem::path(profile)/"addon");
+}
+std::map<std::string,std::string> CurrentAiOriginals()
+{
+    using namespace vrv::runtime;
+    const auto roots=CurrentSourceRoots();
+    std::map<std::string,std::string> originals;
+    size_t bytes=0;
+    for(const auto& name:DiscoverOdfs(roots)) {
+        // Filesystem traversal supplies names only. The clean VFS chooses the
+        // actual bytes so addon/dependency search priority remains the engine's.
+        auto text=ReadResource(name);
+        bytes+=text.size(); if(bytes>64*1024*1024) throw std::runtime_error("AI source data too large");
+        originals.emplace(name,std::move(text));
+    }
+    CompleteAiOriginals(originals,[](const std::string& name) {
+        return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string();
+    });
+    VrvLog("Native runtime discovery: %d current ODF names including archived ancestors",static_cast<int>(originals.size()));
+    return originals;
+}
+}
+
+bool PrepareWorkshopRuntimeData()
+{
+    using namespace vrv::runtime;
+    runtimeUiPending=false;
+    std::unique_ptr<RuntimeSession> pendingSession;
+    // Legacy installs do not carry this manifest and retain their normal path.
+    if(!DoesFileExist("vrv_runtime.list")) return false;
+    try {
+        if(!DoesFileExist("vrv_runtime_source.cfg")) throw std::runtime_error("source stream config missing");
+        IFace_Exec("vrv_runtime_source.cfg");
+        // Release only after the engine has stopped resolving this projection.
+        if(activeRuntimeSession) activeRuntimeSession->RemoveFilesOnRelease();
+        activeRuntimeSession.reset();
+        std::map<std::string,std::string> projected;
+        size_t total=0;
+        if(DoesFileExist("vrv_ai_policy.ini")) {
+            projected=ProjectAi(CurrentAiOriginals(),ReadResource("vrv_ai_policy.ini"));
+        } else for(const auto& line:Lines(ReadResource("vrv_runtime.list"))) {
+            const auto recipeName=Trim(line);
+            if(recipeName.empty()) continue;
+            if(!SafeName(recipeName,".vrvpatch") || projected.size()>=4096) throw std::runtime_error("invalid runtime manifest");
+            const auto recipe=ReadResource(recipeName), source=RecipeSource(recipe);
+            auto output=ProjectOdf(ReadResource(source),recipe);
+            total+=output.size();
+            if(total>64*1024*1024) throw std::runtime_error("runtime bundle too large");
+            if(!projected.emplace(source,std::move(output)).second) throw std::runtime_error("duplicate runtime source");
+        }
+        const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
+        for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
+        std::map<std::string,std::string> aips;
+        for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
+        auto layouts=vrv::layout::ProjectAips(aips);
+        for(auto &file:layouts) {
+            projected.emplace(file.first,std::move(file.second));
+            // AIP Lua callbacks are keyed by the exact AIP basename.
+            const auto split=file.first.find('_',9);
+            const auto source=file.first.substr(split+1);
+            const auto sourceLua=source.substr(0,source.size()-4)+".lua";
+            if(DoesFileExist(sourceLua.c_str()))
+                projected.emplace(file.first.substr(0,file.first.size()-4)+".lua",ReadResource(sourceLua));
+        }
+        VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
+        projected.emplace("bzgame_keys.cfg",ProjectKeys(ReadResource("bzgame_keys.cfg"),ReadResource("vrv_runtime_keys.cfg")));
+        const auto command=ProjectCommand(ReadResource("bzgame_command.cfg"),ReadResource("vrv_runtime_command.cfg"));
+        projected.emplace("bzgame_command.cfg",command);
+        projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
+        projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
+        projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
+        // Read every original before mounting output. Refreshing the same game
+        // session can never read back its own silenced ODFs as source data.
+        total=0;
+        // Installed AIP projections add about 49 MB to the existing bounded
+        // AI/audio/UI bundle. Keep an explicit aggregate cap for both parts.
+        for(const auto& file:projected) { total+=file.second.size(); if(total>128*1024*1024) throw std::runtime_error("runtime bundle too large"); }
+        size_t length=0; GetOutputPath(length,nullptr);
+        if(!length || length>32768) throw std::runtime_error("invalid profile path");
+        std::wstring profile(length,L'\0');
+        if(!GetOutputPath(length,&profile[0])) throw std::runtime_error("profile path unavailable");
+        profile.resize(wcslen(profile.c_str()));
+        const auto runtime=std::filesystem::path(profile)/L"Runtime";
+        PlainDirectory(runtime);
+        const auto collected=RuntimeSession::Collect(runtime);
+        if(collected) VrvLog("Native runtime cache: %d abandoned sessions removed",static_cast<int>(collected));
+        std::vector<std::string> outputs;
+        for(const auto& file:projected) outputs.push_back(file.first);
+        pendingSession=std::make_unique<RuntimeSession>(runtime,outputs);
+        const auto& session=pendingSession->Path();
+        for(const auto& file:projected) WriteFile(session/file.first,file.second);
+        const auto leafAscii=session.filename().string();
+        const auto configName=leafAscii+".cfg";
+        WriteFile(runtime/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
+        // IFace_Exec accepts resource names, not arbitrary absolute paths.
+        // The loader indexes only Runtime's config files, never old sessions.
+        IFace_Exec("vrv_runtime_loader.cfg");
+        if(!DoesFileExist(configName.c_str())) throw std::runtime_error("runtime config not indexed");
+        IFace_Exec(configName.c_str());
+        bool valid=false;
+        if(OpenODF("vrv_runtime_probe.odf")) {
+            int value=0;
+            valid=GetODFInt("vrv_runtime_probe.odf","VRV","value",&value,0) && value==719;
+            CloseODF("vrv_runtime_probe.odf");
+        }
+        if(!valid) { IFace_Exec("vrv_runtime_source.cfg"); throw std::runtime_error("runtime mount could not be verified"); }
+        for(const auto& file:radio) if(file.first.compare(0,10,"vrv_voice_")!=0) {
+            PurgeAudioMessage(file.first.c_str());
+            PreloadAudioMessage(file.first.c_str());
+        }
+        VrvLog("Native runtime radio: %d quiet resources and preserved player voices",static_cast<int>(radio.size()/2));
+        VrvLog("Native runtime data: %d originals projected and mounted",static_cast<int>(projected.size()));
+        pendingSession->RetainFiles();
+        activeRuntimeSession=std::move(pendingSession);
+        runtimeUiPending=true;
+        return true;
+    } catch(const std::exception& error) {
+        if(DoesFileExist("vrv_runtime_source.cfg")) IFace_Exec("vrv_runtime_source.cfg");
+        else if(pendingSession) pendingSession->RetainFiles();
+        pendingSession.reset();
+        VrvLog("Native runtime data unavailable: %s",error.what());
+        return false;
+    }
+}
+
+void ReleaseWorkshopRuntimeData()
+{
+    runtimeUiPending=false;
+    if(!activeRuntimeSession) return;
+    IFace_Deactivate("VrvEscapeRouter");
+    if(DoesFileExist("vrv_runtime_source.cfg")) {
+        IFace_Exec("vrv_runtime_source.cfg");
+        activeRuntimeSession->RemoveFilesOnRelease();
+    } else {
+        // The VFS may still index these files. Leave a recoverable generation
+        // rather than deleting beneath the next mission's early resource load.
+        activeRuntimeSession->RetainFiles();
+        VrvLog("Native runtime release: source config missing; files retained for recovery");
+    }
+    activeRuntimeSession.reset();
+}
+
+void EnsureWorkshopRuntimeUi()
+{
+    if(!runtimeUiPending) return;
+    runtimeUiPending=false;
+    const char* escape=IsNetworkOn()?"bznopause.cfg":"bzescape.cfg";
+    const char* files[]={"vrv_runtime_command.cfg",escape,"vrv_runtime_keys.cfg"};
+    // Check all inputs before executing any; IFace_Exec aborts on a missing file.
+    for(const auto* file:files) {
+        if(!DoesFileExist(file)) {
+            VrvLog("Native runtime UI unavailable: missing %s",file);
+            return;
+        }
+    }
+    // The HUD was initialized before BuildMission. Preserve the engine-owned
+    // command controls and load only independent VRV additions.
+    // These controls belong to different scale domains. Loading the escape
+    // screen at HUD scale clips its columns and bottom controls on widescreen.
+    IFace_ExecScaled(files[0],false);
+    IFace_ExecScaled(files[1],true);
+    IFace_Exec(files[2]);
+    for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger",
+                         "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
+                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+    IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
+    VrvLog("Native runtime UI: controls and bindings loaded");
+}

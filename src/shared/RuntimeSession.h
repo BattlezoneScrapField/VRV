@@ -1,0 +1,136 @@
+#pragma once
+#include "RuntimeAi.h"
+#include <Windows.h>
+#include <filesystem>
+#include <cstring>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace vrv { namespace runtime {
+// The open manifest is also the session lease. A second game or cleanup pass
+// cannot acquire it until the owner exits or explicitly releases the stream.
+class RuntimeSession {
+    std::filesystem::path directory;
+    HANDLE lease=INVALID_HANDLE_VALUE;
+    bool removeOnClose=true;
+    static constexpr const char* Magic="VRV runtime session 1\n";
+    // Bounded AI ODFs, radio aliases, base AIPs/Lua callbacks and native UI.
+    static constexpr size_t MaxFiles=16384,MaxManifestBytes=MaxFiles*256+64;
+    static bool Plain(const std::filesystem::path& path,bool folder) {
+        const auto attrs=GetFileAttributesW(path.c_str());
+        return attrs!=INVALID_FILE_ATTRIBUTES && !(attrs&FILE_ATTRIBUTE_REPARSE_POINT) &&
+            static_cast<bool>(attrs&FILE_ATTRIBUTE_DIRECTORY)==folder;
+    }
+    static bool SessionName(const std::wstring& name) {
+        if(name.compare(0,8,L"Session-")!=0) return false;
+        unsigned parts=1,digits=0;
+        for(size_t i=8;i<name.size();++i) {
+            if(name[i]>=L'0' && name[i]<=L'9') {++digits;continue;}
+            if(name[i]!=L'-' || !digits || ++parts>3) return false;
+            digits=0;
+        }
+        return parts==3 && digits!=0;
+    }
+    static bool OutputName(const std::string& name) {
+        return SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
+            SafeName(name,".aip") || SafeName(name,".lua");
+    }
+    static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
+        HANDLE lock=INVALID_HANDLE_VALUE;
+        try {
+            // No recursive deletion. Every target must be one direct child of
+            // the plain cache root and one file listed by its ownership record.
+            if(session.parent_path()!=root || !SessionName(session.filename().wstring()) ||
+                !Plain(root,true) || !Plain(session,true)) return false;
+            const auto manifest=session/L"vrv_session.manifest";
+            if(!Plain(manifest,false)) return false;
+            lock=CreateFileW(manifest.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+            if(lock==INVALID_HANDLE_VALUE) return false;
+            BY_HANDLE_FILE_INFORMATION info{};
+            LARGE_INTEGER size{};
+            if(!GetFileInformationByHandle(lock,&info) || (info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) ||
+                !GetFileSizeEx(lock,&size) || size.QuadPart<=0 || size.QuadPart>MaxManifestBytes) {
+                CloseHandle(lock);return false;
+            }
+            std::string text(static_cast<size_t>(size.QuadPart),'\0');DWORD read=0;
+            if(!::ReadFile(lock,&text[0],static_cast<DWORD>(text.size()),&read,nullptr) || read!=text.size() ||
+                text.compare(0,strlen(Magic),Magic)!=0) {CloseHandle(lock);return false;}
+            std::set<std::string> names,folded;
+            for(const auto& line:Lines(text.substr(strlen(Magic)))) {
+                if(!OutputName(line) || !folded.insert(Lower(line)).second || names.size()>=MaxFiles) {CloseHandle(lock);return false;}
+                names.insert(line);
+            }
+            if(names.empty()) {CloseHandle(lock);return false;}
+            // Refuse the entire cleanup before removing anything if an unknown
+            // entry, nested directory or link appeared in this session.
+            for(const auto& entry:std::filesystem::directory_iterator(session)) {
+                if(!Plain(entry.path(),false) || (entry.path()!=manifest && !names.count(entry.path().filename().string()))) {
+                    CloseHandle(lock);return false;
+                }
+            }
+            const auto config=root/(session.filename().wstring()+L".cfg");
+            if(std::filesystem::exists(config) && !Plain(config,false)) {CloseHandle(lock);return false;}
+            for(const auto& name:names) {
+                const auto file=session/name;
+                if(std::filesystem::exists(file) && !DeleteFileW(file.c_str())) {CloseHandle(lock);return false;}
+            }
+            if(std::filesystem::exists(config) && !DeleteFileW(config.c_str())) {CloseHandle(lock);return false;}
+            CloseHandle(lock);lock=INVALID_HANDLE_VALUE;
+            if(!DeleteFileW(manifest.c_str())) return false;
+            return RemoveDirectoryW(session.c_str())!=0;
+        } catch(...) {
+            if(lock!=INVALID_HANDLE_VALUE) CloseHandle(lock);
+            return false;
+        }
+    }
+public:
+    RuntimeSession(const std::filesystem::path& root,const std::vector<std::string>& names) {
+        if(!root.is_absolute() || root.lexically_normal()!=root || !Plain(root,true) || names.empty() || names.size()>MaxFiles)
+            throw std::runtime_error("invalid runtime session inputs");
+        std::set<std::string> unique;
+        std::string record=Magic;
+        for(const auto& name:names) {
+            if(!OutputName(name) || !unique.insert(Lower(name)).second) throw std::runtime_error("invalid runtime session output");
+            record+=name+'\n';
+        }
+        static volatile LONG serial=0;
+        directory=root/(L"Session-"+std::to_wstring(GetCurrentProcessId())+L"-"+
+            std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(InterlockedIncrement(&serial)));
+        const auto manifest=directory/L"vrv_session.manifest";
+        if(!CreateDirectoryW(directory.c_str(),nullptr)) throw std::runtime_error("cannot create unique runtime session");
+        lease=CreateFileW(manifest.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        DWORD written=0;
+        if(lease==INVALID_HANDLE_VALUE || !::WriteFile(lease,record.data(),static_cast<DWORD>(record.size()),&written,nullptr) ||
+            written!=record.size() || !FlushFileBuffers(lease)) {
+            if(lease!=INVALID_HANDLE_VALUE) {CloseHandle(lease);lease=INVALID_HANDLE_VALUE;DeleteFileW(manifest.c_str());}
+            RemoveDirectoryW(directory.c_str());
+            throw std::runtime_error("cannot record runtime session ownership");
+        }
+    }
+    RuntimeSession(const RuntimeSession&)=delete;
+    RuntimeSession& operator=(const RuntimeSession&)=delete;
+    ~RuntimeSession() {
+        if(lease!=INVALID_HANDLE_VALUE) CloseHandle(lease);
+        if(removeOnClose) RemoveOwned(directory.parent_path(),directory);
+    }
+    // Mounted files outlive the DLL if an unload bypasses the mission hook.
+    // Only the caller that unmounted the engine stream can authorize deletion.
+    void RetainFiles() noexcept {removeOnClose=false;}
+    void RemoveFilesOnRelease() noexcept {removeOnClose=true;}
+    const std::filesystem::path& Path() const {return directory;}
+    static size_t Collect(const std::filesystem::path& root) noexcept {
+        size_t removed=0;
+        try {
+            if(!Plain(root,true)) return 0;
+            std::vector<std::filesystem::path> candidates;
+            for(const auto& entry:std::filesystem::directory_iterator(root)) {
+                if(SessionName(entry.path().filename().wstring())) candidates.push_back(entry.path());
+            }
+            for(const auto& entry:candidates) if(RemoveOwned(root,entry)) ++removed;
+        } catch(...) {}
+        return removed;
+    }
+};
+}}

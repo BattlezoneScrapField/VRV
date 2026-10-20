@@ -141,6 +141,7 @@ public:
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
 	bool Save(bool missionSave);
+	void ProcessCommand(unsigned long CRC) override;
 
 	// Callback when an object has been built into the world.
 	void AddObject(Handle h);
@@ -150,6 +151,7 @@ public:
 	EjectKillRetCodes ObjectKilled(int DeadObjectHandle, int KillersHandle);
 	EjectKillRetCodes ObjectSniped(int DeadObjectHandle, int KillersHandle);
 	void Execute(void);
+	void PostRun(void) override;
 	virtual void DoGenericStrategy();
 
 	// Anchor ordnance (VSR "DLLAnchor").

@@ -179,3 +179,23 @@ team stays idle. Fix: check `DoesFileExist()` and fall back to the stock AIP set
 - Comparing export tables of the shipped DLLs (`dumpbin /exports`).
 - Running BZCC 2.0.206.10 with VSR data and reading the game logs in
   `Documents\My Games\Battlezone Combat Commander`.
+
+## D. Open reports, not reproduced yet
+
+### D1. High — commander hand-off (Ctrl+M) ends in a resync
+
+VSR, map Supply Lanes, Oct 15, 2026. Commander A gave command to thug B so B could build
+tech. B ordered the build and gave command back (Ctrl+M). When the constructor finished, B's
+HUD switched to commander again, then dropped, and 4 players resynced. Chat:
+
+```
+>> B gave up base command
+>> A took base command
+FIXME: team 6 user has wrong DPID 00000001 vs 012F5D31
+Checking gamestate of <third player>
+Caution: player A may have invalid vehicles
+```
+
+Every one of these lines is an engine string (`bz2r_loc/localization_table.csv`: `Network:GaveCmdStr`, `TookCmdStr`, `TeamUserWrongDPIDStr`, `SyncError2Str`, `PossibleCheatStr`), so the hand-off and the failing check are in `battlezone2.exe`. Whether a mission DLL triggers it is not known yet.
+
+Next step: Two humans on one team, any ST map. The commander gives command (Ctrl+M); the new commander orders a constructor to build; the command goes back (Ctrl+M) before the building is finished. Watch the former commander's HUD and the chat when the building completes. Repeat with stock Strategy02 (no VSR): a stock repro is an engine bug for the BZCC developers, a VSR-only repro points at the VSR DLL.

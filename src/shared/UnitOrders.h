@@ -2,58 +2,203 @@
 #define UNIT_ORDERS_H__
 
 #include <ScriptUtils.h>
+#include "HuntTactics.h"
+#include "TacticalOrder.h"
+
+#include "HealAll.h"
+#include "UnitDefense.h"
+
+// Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
+#ifndef VRV_VERSION_STR
+#define VRV_VERSION_STR "dev"
+#endif
 
 // VRV's extra unit orders, given through the engine's Hunt command (command
 // panel; VRV's AI overrides turn canHunt on, tools/New-AiOverrides.ps1):
 //
-// - Combat craft hunt by themselves (the AttachWingman AI process does it;
-//   nothing to do here).
+// - Combat craft hunt by themselves (the AttachWingman AI process), but the
+//   game's Hunt heads for a target it picked and drives past enemies on the
+//   way. Every second a fighter on Hunt (any team, network games too) looks
+//   all around itself: an enemy within kHUNT_SCAN_RANGE that is not its
+//   target, and is clearly closer than the target, gets an Attack; when that
+//   enemy is dead (or the unit idles) it goes back to Hunt. Another order
+//   from the player ends it. Saved with SaveTail().
 // - A scavenger told to Hunt ("Find Pool") drives to a free scrap pool,
 //   preferring one with no enemy near it, and deploys on it. Scavengers
 //   ordered together each get their own pool, nearest pairs first. A pool is
 //   free when no extractor or deployed scavenger stands on it and no other
 //   scavenger is on its way there. A scavenger that circles its pool deploys
 //   where it is; one that has not deployed after kGIVE_UP_SECONDS tries the
-//   next pool. Orders use priority 0 so the player keeps control.
-// - A service truck told to Hunt ("Heal All") repairs its side: its
-//   recycler, factory and armory first, then the other friendly buildings,
-//   nearest the base first, so it works outward over the map. It leaves out
-//   anything with an enemy within kHEAL_DANGER or near an enemy base. With no
-//   building to repair it services damaged units around it, else drives back
-//   to its recycler and looks again every few seconds. Any other order from
-//   the player ends the job.
-// - Reactive Go To (local games only, SetReactiveGoto): a combat craft of
-//   the local player on a Go To order that an enemy shoots first drops the
-//   order and attacks that enemy. Ctrl+Space (bound by
+//   next pool. Scavengers left without a pool scavenge instead (no message).
+//   Orders use priority 0 so the player keeps control.
+// - Scavenger autonomy (human teams; local Esc settings or MP defaults): a
+//   scavenger never stands about unless told to (Hold). Every few seconds
+//   each team sends one scavenger that is scavenging or idle to a free pool
+//   within kAUTO_POOL_RANGE that has no enemy near it and is not near an
+//   enemy base: of all such pairs the nearest, a healthy scavenger before a
+//   hurt one (none below kAUTO_DEPLOY_HEALTH); the deploy itself is a Find
+//   Pool job. A pool it could not deploy on is left alone for a while. An
+//   idle scavenger scavenges; one that is idle again soon after (no scrap
+//   left), or that has not moved for kSCAVENGE_STUCK_SECONDS on Scavenge,
+//   drives home to the recycler and scavenges again from there now and
+//   then. A scavenger below the repair health goes to a service pod or
+//   the service bay (when the team has one), then back to what it did.
+// - Hunt refresh (human teams): a unit on Hunt that the game
+//   leaves idle hunts again after kHUNT_IDLE_SECONDS. One that stands on
+//   Hunt (assault and rocket tanks: their AI process does not hunt) is
+//   hunted for by VRV: an Attack on the nearest enemy on the map, the next
+//   one after the kill, closer enemies met on the way first.
+// - Quiet auto units (local games): every VRV order is a line on the radio
+//   (priority 0 talks as a player's order; SetVerbose only silences
+//   priority 1, which takes the unit out of the player's hands). Unless
+//   Settings::Talkative, VRV gives fewer orders: Defend guards and pickets
+//   take their place once instead of patrolling, idle scavengers at home
+//   try to scavenge again less often. The attack and kill reports of every
+//   combat craft are silent in VRV's ODF copies (tools/New-AiOverrides.ps1),
+// - Auto Service Pod (key 9 on a selected recycler; local games and a sole
+//   MPI host): switches the local team's recycler to build a Service Pod (its
+//   build item with classLabel "servicepod") every Settings::PodSeconds,
+//   while it is deployed and idle, the team has the scrap and fewer than
+//   kMAX_AUTO_PODS pods lie near the recycler, and the player has nothing
+//   selected (Build and CMD_DONE at priority 1, as AutoBuild). In MPI the UI
+//   world validates the visible row and passes the request to the simulation
+//   instance through PodToggleRequest(); older bindings may still set
+//   options.instant.bool23, which the local loop reads.
+// - New units (all human teams): a craft built after
+//   the start starts its VRV job kNEW_UNIT_SECONDS later unless the player
+//   ordered it first (it still has the command the game gave it when it
+//   was built, or none; a new scavenger scavenges by itself; one driving
+//   out of its factory on the game's Go To starts when it is out): scavengers
+//   Find Pool (else they scavenge), service
+//   trucks Heal All, turrets Defend Pools, combat craft Defend or Hunt
+//   (artillery Defend), as Settings::NewUnits says. With StackGroups it
+//   also joins the first group of its own type that has room
+//   (SetBestGroup), instead of taking a group of its own.
+// - AutoBuild at Cap (local games, the local team; Esc > VRV Orders): when
+//   the team's scrap is full (GetMaxScrap), independently selected recycler
+//   and factory items alternate, starting with the highlighted producer.
+//   An unavailable/busy producer yields to the other; native builds can run
+//   in parallel. Each makes its chosen build item (buildItem1..9 of its ODF, not a
+//   building), while the producer is idle: the producer builds it itself
+//   (Build and CMD_DONE at priority 1, AutoBuildStep; only while the player
+//   has nothing selected, as a Build takes the selection away), paying as it
+//   always does, and the unit drives out of it. Then, at Cap again, the next one.
+//   The menu has a row of
+//   items for each producer and shows their names (the player's race):
+//   kRECYCLER_NAME_STRINGS and kFACTORY_NAME_STRINGS, filled while the game
+//   runs, as the game stands still in the Esc menu.
+// - Settings (Esc > VRV Orders in Instant Action, SetMenuOptions; other
+//   games keep the defaults): scavenger autonomy on/off
+//   (options.instant.bool20, 0 = on), the repair health in percent (bool21),
+//   the auto pod interval in seconds (bool22), new units Defend / Hunt /
+//   Off (bool24: 0 / 1 / 2), group stacking (bool25, 0 = on) and
+//   talkative auto units (bool27, 1 = on) and AutoBuild (vrv.orders.buildpriority,
+//   buildrecycleritem, buildfactoryitem; bool28 mirrors the old primary choice); bool26 is
+//   1 once a game wrote them (a fresh profile gets the defaults). A new
+//   game takes VRV-preferences.txt values (Factory 3 Tank when unset), a loaded one its own; the menu shows the
+//   game's values and changes apply at once (polled once a second). The
+//   repair health also applies to Defend units (UnitDefense::SetRepairRatio).
+// - A service truck told to Hunt ("Heal All"): a medic of the team's
+//   combat craft, or it repairs the base (HealAll.h; settings on their own
+//   page, Esc > VRV Orders > Heal All).
+// - Reactive Go To (SetReactiveGoto): a combat craft or
+//   turret of a human team on a Go To order (Space, or Go To Nav on
+//   line 2, which goes to the nav beacon as a target) that an enemy shoots
+//   first drops the order and attacks that enemy. Ctrl+Space (bound by
 //   tools/New-KeyBindings.ps1: it sets options.instant.bool31, then gives the
 //   usual Space order) marks the selected units' Go To as forced: they drive
 //   on as before. The order is what gets marked (Go To orders given right
 //   after the key), as the game clears the selection with the order; a
-//   new plain Go To clears the mark. The key sets an
+//   new plain Go To clears the mark. A Go To Nav given with Ctrl, either
+//   way round (Ctrl+2 then the nav, or 2 then Ctrl with the nav's number),
+//   is forced too: the game's bindings never see Ctrl with a number key, so
+//   the DLL reads Ctrl from Windows (GetAsyncKeyState; local games only)
+//   and forces a Go To Nav that comes within kCTRL_NAV_SECONDS of Ctrl. When the fight is over (the enemy is
+//   dead, or the unit got kRESUME_LEASH away from where it turned), it
+//   drives on to its Go To, answering every attacker on the way the same
+//   way. The key sets an
 //   existing engine variable instead of a mission command: a command made
 //   with IFace_CreateCommand outlives the mission, and making it again in
-//   the next mission aborts the game ("already exists"). Turrets are left alone. Off in network
-//   games: the key press is local, and an order the other machines do not
-//   see would break lockstep.
+//   the next mission aborts the game ("already exists"). The forced modifiers
+//   are local-only; ordinary reactive Go To uses synchronized world state.
+// - Defend and Defend Pools: UnitDefense.h. Defend is key 7 and Secure Pools
+//   is key 8 (local games): the bindings (tools/New-KeyBindings.ps1) set
+//   options.instant.bool30 and bool29, read and cleared here; the local player's
+//   selected craft start Defend or Secure Pools. Key 4 stays pure stock Hold.
+//   The command panel stays the engine's.
+// - Command panel log (local games): the panel's lines for the selected
+//   unit go to VRV.log once per unit type and layout ("Panel ivtank_vsr:
+//   1 Attack | 2 Go To | ..."), so slot numbers are known from play.
 //
-// Lockstep-safe: game state only.
+// Autonomy, Hunt refresh, pickup and group recovery run on all human teams.
+// Selection keys, hardware modifiers, live menu settings and auto builds are local.
+// Runtime state is versioned after VRV 0.0.1 data (SaveTail), so old saves keep
+// loading. Turrets on Hunt are Defend Pools (UnitDefense), never hunters.
 class UnitOrders
 {
 public:
 	enum { MAX_POOLS = 128, MAX_EXTRACTORS = 128, MAX_SCAVS = 64, MAX_TRUCKS = 32, MAX_FIGHTERS = 128 };
 
 	UnitOrders(void);
+	~UnitOrders(void);
 	void Init(void);
 
 	void AddObject(Handle h, const char *ObjClass);
 	void Execute(int TPS);
 
-	// Reactive Go To for the local player's combat craft (see above).
+	// Enables world-state automation; local input is separately guarded by
+	// IsNetworkOn(). The integer stays in its original saved-layout position.
 	void SetReactiveGoto(bool On) { m_ReactiveGoto = On ? 1 : 0; }
+	// The settings come from and show in the Esc menu (Instant Action).
+	void SetMenuOptions(bool On) { m_MenuOptions = On; }
+	// Talkative: units report VRV's orders on the radio too (UnitRadio).
+	bool Talkative(void) const { return m_Tail.settings.Talkative != 0; }
+	bool Shift4JustPressed(void) const { return (m_TurnCounter > 0) && (m_Shift4Turn == m_TurnCounter); }
+	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
+	bool EscapeCommand(unsigned long CRC);
+	void RefreshEscape(void); // local presentation observer; independent of cached native events
+	// Simulation entry point for a fully captured/authorized command. Does not
+	// read local selection, hardware, interface values or profile settings.
+	// The caller owns sender authorization and common-turn delivery. This does
+	// not enable an MPI adapter; mode/repair policy must be supplied explicitly.
+	int StartHuntOrder(int Team, const std::vector<Handle> &Units, int Mode, int TPS, int RepairPercent);
+	int StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness = 40);
+	int StartSecureOrder(int Team, const std::vector<Handle> &Units, int Mode, int TurretShare);
+	int StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare = 50);
+	int ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS);
+	// Local UI input capture and lockstep application are separate. The
+	// local bridge is enabled only for a sole host; multi-client transport must
+	// supply the same explicit simulation calls through the MPI intent journal.
+	void PollTacticalInput(bool UiEvent = false);
+	void ApplyTacticalInput(int TPS);
+	static void ClearTacticalInput(void);
+
+	// Esc > VRV Orders.
+	struct Settings
+	{
+		int ScavAuto;      // 1: scavenger autonomy on
+		int RepairPercent; // 1..50: below this health go for repair
+		int PodSeconds;    // 5..15: auto Service Pod interval
+		int NewUnits;      // NEW_*: the job a newly built unit starts
+		int StackGroups;   // 1: a new unit joins a group of its own type
+		int Talkative;     // 1: units on VRV jobs talk on the radio as usual
+	};
+	enum { NEW_DEFEND, NEW_HUNT, NEW_OFF };
 
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
+	// State added after VRV 0.0.1, saved last in the mission data so its
+	// saves still load (CpuDirector::SaveTail).
+	bool SaveTail(bool missionSave);
+	bool LoadTail(bool missionSave);
+	// The loaded tail is HNTD: AiDispatch::LoadApcs() reads the block after it.
+	bool ApcTailFollows(void) const { return m_ApcTailFollows; }
+	// Another controller that gives this side's units orders of its own (the
+	// APCs of AiDispatch): its orders count as autonomous for the radio.
+	typedef bool (*OrderOwner)(const void *Owner, Handle h, int Cmd, Handle Who);
+	void SetOrderOwner(OrderOwner Check, const void *Owner) { m_OwnerCheck = Check; m_Owner = Owner; }
+	bool PostLoadTail(bool missionSave);
 
 private:
 	int FindPool(Handle Scav) const;
@@ -61,9 +206,53 @@ private:
 	void SendToPool(int s, int p);
 	void AssignPools(void);
 	void UpdateScav(int s, int TPS);
-	void UpdateTruck(int t, int TPS);
-	void UpdateFighter(int f);
-	Handle HealTarget(Handle Truck) const;
+	void UpdateFighter(int f, int TPS);
+	bool UpdateFighterFight(int f, int Command, int TPS);
+	void ResumeGoto(int f);
+	void UpdateHunter(int f, int TPS);
+	bool HuntLookAround(int f, Handle Current);
+	bool HuntStands(int f, int TPS);
+	bool HuntNearest(int f);
+	void LogPanel(void);
+	void UpdateCommandPanel(void);
+	void PanelKey(int Key, int TPS);
+	void HuntSelected(int TPS);
+	void RoleOrderSelected(int TPS);
+	void AdoptHunts(int TPS);
+	void DefendSelected(int TPS);
+	void SecureSelected(int TPS);
+	void ScavAutonomy(int TPS);
+	bool ScavRepair(int s, int TPS);
+	void ScavIdle(int s, int TPS, bool Stuck);
+	void ScavResume(int s);
+	void ToggleAutoPods(void);
+	void AutoPods(int TPS);
+	void UpdateBaseNav(void);
+	void Options(int TPS);
+	void HealOptions(void);
+	void FlushOptions(void);
+	void PersistMenuPreferences(void);
+	void ResetTail(void);
+	bool TransferRuntime(bool Loading);
+	void StartNewUnits(int TPS);
+	bool Quiet(void) const;
+	void AutoBuildStep(int TPS);
+	void AutoBuildOptions(bool Initial);
+	void AutoBuildDone(void);
+	void AutoPodDone(void);
+	int SelectedOnDone(int Team, Handle Producer, int &Selected) const;
+	bool AnySelected(int Team) const;
+	bool HasLiveScavenger(int Team) const;
+	bool HasSquadSpace(int Team) const;
+	void ShowBuildNames(void);
+	Handle BuildProducer(int Team, int Kind) const;
+	int RegisterFighter(Handle h, const char *ObjClass);
+	void UpdatePickMeUp(int Team, int TPS);
+	void RestorePreviousOrder(Handle h);
+	void StackIntoSameGroup(Handle h);
+	void ConsolidateGroups(int Team);
+	void UpdateAutoTarget(int Team, int TPS);
+	void UpdateScoutPaint(int Team, int TPS);
 
 	float
 		f_first,
@@ -76,8 +265,8 @@ private:
 		m_Pool[MAX_POOLS],
 		m_Extractor[MAX_EXTRACTORS],
 		m_Scav[MAX_SCAVS],
-		m_Truck[MAX_TRUCKS],
-		m_TruckTarget[MAX_TRUCKS], // what a Heal All truck repairs now
+		m_Truck[MAX_TRUCKS],       // VRV 0.1.0's Heal All, kept for its saves (HealAll::Export)
+		m_TruckTarget[MAX_TRUCKS],
 		m_Fighter[MAX_FIGHTERS],
 		h_last;
 
@@ -92,16 +281,138 @@ private:
 		m_ScavTries[MAX_SCAVS],   // pools tried for this order
 		m_ScavDeployOrdered[MAX_SCAVS],
 		m_NumTrucks,
-		m_TruckJob[MAX_TRUCKS],      // 1 while Heal All runs
-		m_TruckOrder[MAX_TRUCKS],    // the command Heal All gave it last
-		m_TruckNextLook[MAX_TRUCKS], // turn of its next look around
+		m_TruckJob[MAX_TRUCKS],      // the same
+		m_TruckOrder[MAX_TRUCKS],
+		m_TruckNextLook[MAX_TRUCKS],
 		m_ReactiveGoto,
 		m_ForceUntil,                  // Ctrl+Space marks selected Go To units until this turn
 		m_NumFighters,
-		m_FighterInGoto[MAX_FIGHTERS], // 1 while on a Go To order
+		m_FighterInGoto[MAX_FIGHTERS], // 1 while on a Go To order, 2 while it fights and will drive on
 		m_FighterForced[MAX_FIGHTERS], // 1: that Go To is forced
 		m_FighterShotMs[MAX_FIGHTERS], // GetLastEnemyShot() when the Go To began (ms)
 		i_last;
+
+	// Saved by SaveTail().
+	Handle m_HuntTarget[MAX_FIGHTERS];    // the enemy it left Hunt for, 0 = none
+	// Saved by SaveTail() from VRV 0.0.2 on (Tail; HNT2), as raw bytes: a
+	// change to this struct needs a new tag, or older saves stop loading.
+	struct Tail
+	{
+		Settings settings;
+		int scavAuto[MAX_SCAVS];      // SCAV_* job of the autonomy
+		int scavIdleSince[MAX_SCAVS]; // turn it was first seen idle, -1 busy
+		int scavIdleStep[MAX_SCAVS];  // IDLE_*: what an idle scavenger does next
+		int scavIdleTurn[MAX_SCAVS];  // turn of the last idle order
+		Handle scavRepairSpot[MAX_SCAVS];
+		int scavRepairDepot[MAX_SCAVS];
+		int scavRepairStarted[MAX_SCAVS];
+		int scavRepairRetry[MAX_SCAVS]; // no repair trip before this turn
+		int scavResumePool[MAX_SCAVS];  // the pool job a repair trip broke off, -1 none
+		float scavMovedX[MAX_SCAVS];    // where it was when it last moved
+		float scavMovedZ[MAX_SCAVS];
+		int scavMovedTurn[MAX_SCAVS];
+		int poolRetry[MAX_POOLS];       // the autonomy leaves the pool alone until this turn
+		int huntOn[MAX_FIGHTERS];       // 1 while the unit is on Hunt
+		int huntIdleSince[MAX_FIGHTERS];
+		int podTeam;                    // auto pods: -1 new-game default pending, 0 off, >0 owning team
+		int podNext;                    // turn of the next pod
+		int nextAuto;                   // turn of the next autonomy pass
+	} m_Tail;
+	// AutoBuild at Cap; saved by SaveTail() after UnitDefense's jobs (HNT3).
+	enum { AUTOBUILD_OFF, AUTOBUILD_RECYCLER, AUTOBUILD_FACTORY };
+	enum { BUILD_IDLE, BUILD_QUEUED, BUILD_DONE_SENT, BUILD_BUSY };
+	struct AutoBuild
+	{
+		int producer;   // AUTOBUILD_*: Off or the user's first producer
+		int item;       // compatibility mirror of that producer's selected buildItemN
+		int kind;       // the producer of the build under way
+		int state;      // BUILD_*
+		int stateTurn;  // turn the state began
+		int checked;    // the CMD_DONE check is logged
+		char odf[64];   // the unit under way
+	} m_Build;
+	// Runtime state follows in HNT5/HNT6; menu observation fields stay local.
+	Handle m_BuildNamesRecycler; // the producers whose item names the menu shows
+	Handle m_BuildNamesFactory;
+	int m_BuildSeen;             // the menu's value seen last
+	enum { MAX_NEW_UNITS = 128 };
+	Handle m_NewUnit[MAX_NEW_UNITS]; // built lately, waiting for their job
+	int m_NewUnitTurn[MAX_NEW_UNITS];
+	int m_NewUnitCmd[MAX_NEW_UNITS]; // the command the game gave it first, -1 not seen yet
+	int m_NumNewUnits;
+	int m_PodDoneTurn;  // the pod's CMD_DONE is due at this turn, 0 none
+	bool m_PodCheck;    // log what the CMD_DONE did, at the next look
+	int m_LastTPS;
+	bool m_MenuOptions;   // settings from the Esc menu
+	bool m_TailLoaded;    // m_Tail came from a save
+	bool m_ApcTailFollows; // the save being loaded has the APC block (not saved)
+	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
+	const void *m_Owner = nullptr;
+	bool m_OptionsPrimed; // the menu shows m_Tail.settings
+	int m_PreferencesSeen[42]; // local only; never placed in a raw save block
+	int m_SecureMode; // HNT7, separate from historical raw settings
+	Settings m_OptionsSeen;
+	int m_OptionsTurn;
+
+	// Saved by the HNT5 tail, except UI observations and keyboard modifiers.
+	Handle m_FighterGotoWho[MAX_FIGHTERS]; // the Go To's target object (Go To Nav: the nav), 0 = a place
+	int m_CtrlSeen;                        // last turn Ctrl was down (local games), -1 never
+	int m_CtrlUsed;                        // the m_CtrlSeen a forced Go To Nav took
+	int m_CtrlOrderUntil;                  // the other units of that order until this turn
+	// Hunt that stands (local games): where the hunter was when it last
+	// moved on Hunt (turn -1: not looked at), and 1 once VRV hunts for it
+	// (after a load the game's Hunt gets another go first).
+	float m_HuntStillX[MAX_FIGHTERS];
+	float m_HuntStillZ[MAX_FIGHTERS];
+	int m_HuntStillTurn[MAX_FIGHTERS];
+	int m_HuntDriven[MAX_FIGHTERS];
+	int m_HuntFlankUntil[MAX_FIGHTERS];
+	Handle m_HuntRepairSpot[MAX_FIGHTERS];
+	int m_HuntRepairDepot[MAX_FIGHTERS];
+	int m_HuntRepairStarted[MAX_FIGHTERS];
+	int m_HuntRepairRetry[MAX_FIGHTERS];
+	int m_FighterPrevCmd[MAX_FIGHTERS];
+	Handle m_FighterPrevWho[MAX_FIGHTERS];
+	float m_FighterPrevX[MAX_FIGHTERS];
+	float m_FighterPrevZ[MAX_FIGHTERS];
+	Handle m_RescueUnit[MAX_TEAMS];
+	int m_RescueWindowUntil[MAX_TEAMS];
+	int m_Shift4Turn;
+	Handle m_FighterTarget[MAX_FIGHTERS]; // the enemy it turned on
+	float m_FighterBreakX[MAX_FIGHTERS];  // where it turned
+	float m_FighterBreakZ[MAX_FIGHTERS];
+	int m_FighterBreakTurn[MAX_FIGHTERS];
+	char m_PanelSeen[512];                // panel lines logged last
+	int m_PanelLogged;
+	int m_PanelMode; // local UI only: bits 1 Defend, 2 Secure Pools, 4 Auto Pod
+	UnitDefense m_Defense;
+	// Heal All; saved by SaveTail() after m_Build (HNT4). Its settings are
+	// read from the menu as m_Tail.settings are.
+	HealAll m_Heal;
+	HealAll::Settings m_HealSeen; // the menu's values seen last
+	bool m_HealVars;              // the menu's variables exist (kHEAL_VARS_CFG)
+	int m_AutoTarget;
+	int m_AutoTargetSeen;
+	Handle m_AutoTargetLast;
+	int m_AutoTargetTurn;
+	int m_TurretSecureShare;
+	int m_TurretSecureShareSeen;
+	enum { MAX_SCOUT_PAINTED = 16 };
+	Handle m_ScoutPainted[MAX_SCOUT_PAINTED];
+	int m_ScoutPaintTurn;
+	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
+	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
+	int m_AutoRecyclerItem, m_AutoFactoryItem, m_AutoBuildNext; // HNTA, independent rows and next Cap producer.
+	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
+	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.
+	Handle m_BaseNav[MAX_TEAMS];
+	bool m_BaseNavKnown[MAX_TEAMS];
+	float m_BaseNavPosition[3 * MAX_TEAMS];
+	void FollowAimed(int TPS);
+	void PollNativeFollow(void);
+	int m_NativeFollowSequence, m_NativeFollowFrames; // UI state only, never saved.
+	int StartFollowOrder(int Team, const std::vector<Handle> &Units);
+	HuntTactics m_Hunt;
 };
 
 #endif // UNIT_ORDERS_H__

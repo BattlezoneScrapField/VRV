@@ -111,7 +111,7 @@ function Remove-VrvTree([string]$Path) {
 
 function Remove-VRV {
 	Remove-VrvTree $Target
-	foreach ($f in @("VRV.cfg", "VRV.bat")) {
+	foreach ($f in @("VRV.cfg", "VRV.bat", "VRV-MPI.bat")) {
 		$p = Join-Path $BzDir $f
 		if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
 	}
@@ -169,7 +169,7 @@ if ($missing) {
 }
 
 # Check package and stock files before touching an existing VRV installation.
-foreach ($file in @("mod\VRV.cfg", "tools\New-AiOverrides.ps1", "tools\New-KeyBindings.ps1", "tools\New-SkirmishMaps.ps1")) {
+foreach ($file in @("mod\VRV.cfg", "tools\New-AiOverrides.ps1", "tools\New-KeyBindings.ps1", "tools\New-EscapeMenu.ps1", "tools\New-SkirmishMaps.ps1", "tools\VrvDefaults.psd1", "tools\Start-VrvMpi.ps1")) {
 	if (-not (Test-Path -LiteralPath (Join-Path $Repo $file) -PathType Leaf)) { throw "Installer file missing: $file. Extract the complete archive, then run this again." }
 }
 $luaMission = Join-Path $BzDir "Missions\LuaMission.dll"
@@ -214,11 +214,25 @@ $aiCount = & (Join-Path $Repo "tools\New-AiOverrides.ps1") -Source $aiSources -O
 # Key bindings: the game's key file plus VRV's keys (Ctrl+Space: forced Go To).
 $null = & (Join-Path $Repo "tools\New-KeyBindings.ps1") -Source $aiSources -OutDir (Join-Path $Core "Config\Game")
 
+
+# Esc menu: the game's escape screen with VRV's hover aces block on the Play
+# page (Instant Action; the block is mod\Data\Config\Escape\vrv_escape_aces.cfg).
+$null = & (Join-Path $Repo "tools\New-EscapeMenu.ps1") -Source $aiSources -OutDir (Join-Path $Core "Config\Escape")
+
 # Every multiplayer strat map also becomes an Instant Action skirmish.
 $skirmishDir = Join-Path $Core "Missions\Instant\VRV Skirmish"
-$mapSources = @($sources.Values)
-$count = & (Join-Path $Repo "tools\New-SkirmishMaps.ps1") -Source $mapSources -OutDir $skirmishDir
+$mpiDir = Join-Path $Core 'Missions\Multiplayer\VRV MPI'
+$mapSources = @(Join-Path $Core "Maps") + @($sources.Values)
+$count = & (Join-Path $Repo "tools\New-SkirmishMaps.ps1") -Source $mapSources -OutDir $skirmishDir -MpiOutDir $mpiDir
 Write-Host "Skirmish maps for Instant Action: $count"
+# Those descriptions name entries but are not listed themselves: the list is
+# built from BZN files under Missions\Multiplayer. VSR's maps already sit
+# there; the owner's pack lives in Core\Maps, so its maps are copied beside
+# their descriptions. A fresh clone has no pack, so this is skipped there.
+if (Test-Path -LiteralPath (Join-Path $Core "Maps") -PathType Container) {
+	$localMaps = & (Join-Path $Repo "tools\Add-MpiMapFiles.ps1") -MapsDir (Join-Path $Core "Maps") -MpiDir $mpiDir
+	Write-Host "Local maps for multiplayer: $localMaps"
+}
 
 Copy-Item -LiteralPath (Join-Path $Repo "mod\VRV.cfg") -Destination (Join-Path $BzDir "VRV.cfg")
 if (Test-Path -LiteralPath (Join-Path $Repo "VERSION")) {
@@ -233,16 +247,23 @@ if (-not (Test-Path -LiteralPath $appid)) {
 	New-Item -ItemType File -Force (Join-Path $BzDir "VRV.steam_appid.created") | Out-Null
 }
 
+$version = Join-Path $Repo "VERSION"
+$label = if (Test-Path -LiteralPath $version) { "VRV $((Get-Content -LiteralPath $version -TotalCount 1).Trim())" } else { "VRV" }
 $bat = @(
 	"@echo off",
 	"rem Starts BZCC with the VRV core config. Steam must be running.",
 	"rem Extra arguments are passed on, e.g.: VRV.bat /win",
 	"cd /d `"%~dp0`"",
+	"echo $label",
 	"start `"`" battlezone2.exe /nointro /config VRV.cfg %*"
 )
 $bat | Out-File -Encoding ascii -LiteralPath (Join-Path $BzDir "VRV.bat")
+Copy-Item -LiteralPath (Join-Path $Repo 'tools\Start-VrvMpi.ps1') -Destination $Target
+@(
+    '@echo off',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0VRV\Start-VrvMpi.ps1" -BzDir "%~dp0." %*',
+    'exit /b %errorlevel%'
+) | Out-File -Encoding ascii -LiteralPath (Join-Path $BzDir 'VRV-MPI.bat')
 
-$version = Join-Path $Repo "VERSION"
-$label = if (Test-Path -LiteralPath $version) { "VRV $((Get-Content -LiteralPath $version -TotalCount 1).Trim())" } else { "VRV" }
 Write-Host "$label installed into $Target"
 Write-Host "Start it with: $(Join-Path $BzDir 'VRV.bat')"

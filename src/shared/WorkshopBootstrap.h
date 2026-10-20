@@ -1,0 +1,10 @@
+#ifndef VRV_WORKSHOP_BOOTSTRAP_H
+#define VRV_WORKSHOP_BOOTSTRAP_H
+// In-process projection is opt-in through the native bundle's manifest.
+// False means the clean base stream remains active. Never launches a process.
+bool PrepareWorkshopRuntimeData();
+// Runs once on the next gameplay update after successful preparation.
+void EnsureWorkshopRuntimeUi();
+// End of mission: unmount before releasing files indexed by the engine VFS.
+void ReleaseWorkshopRuntimeData();
+#endif

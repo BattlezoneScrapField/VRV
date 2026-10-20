@@ -1,0 +1,91 @@
+<# Executes production defense movement and Secure Pools decisions against terrain/combat fixtures. #>
+[CmdletBinding()]
+param([string]$SourceRoot, [switch]$LegacyCapacityOnly)
+$ErrorActionPreference='Stop'
+$repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
+$vcvars=$env:VCVARS
+if(-not $vcvars) {
+    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if($vs) { $vcvars=Join-Path $vs 'VC\Auxiliary\Build\vcvars32.bat' }
+}
+if(-not $vcvars -or -not(Test-Path -LiteralPath $vcvars)) { throw 'MSVC Build Tools are required.' }
+$tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$work=Join-Path $tempRoot ('VRV-defense-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+    $source=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitDefense.cpp'))
+    $map=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\MapUtils.h'))
+    function Method([string]$Text,[string]$Signature) {
+        $body=[regex]::Match($Text,'(?s)'+[regex]::Escape($Signature)+'.*?\n\}').Value
+        if(-not $body) { throw "Production method missing: $Signature" }
+        return $body+"`n"
+    }
+    $impl=(Method $map 'inline float DistanceXZ(')+(Method $map 'inline bool IsFlatGround(')+
+        (Method $map 'inline Vector SafeGroundNear(const Vector &')+(Method $map 'inline Vector SafeGroundNear(float ')
+    $impl+=Method $map 'inline void CleanODFName('
+    $impl+=Method $map 'inline float BuildingFootprintDelta('
+    $start=$source.IndexOf('// Orders to a player')
+    $impl+=$source.Substring($start,$source.IndexOf('UnitDefense::UnitDefense(void)')-$start)
+    $impl+=Method $source 'static bool IsEnemyOf('
+    # Every team-slot read goes through LiveSlot, which sits below the
+    # constructor and so is not carried by the slice itself.
+    $impl+=Method $source 'static Handle LiveSlot('
+    # SecurePoolSafe (inside the production slice) leans on this helper, which
+    # sits below the constructor and so is not carried by the slice itself.
+    if($source.Contains('static bool SecureEscapeLeg(')) { $impl+=Method $source 'static bool SecureEscapeLeg(' }
+    foreach($name in @('BeginDefend','GiveGoto','GiveAttack','GiveDefend','Patrol','UpdateSecureUnit','UpdateUnit',
+        'UpdateTurret','StartTurrets','AssignRoles','AssignPosts')) { $impl+=Method $source "void UnitDefense::$name(" }
+    foreach($name in @('StartSecureUnits','StartSecureTurrets','PostIndex','RoamerIndex','CollectPosts','BaseFortifications')) { $impl+=Method $source "int UnitDefense::$name(" }
+    foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
+    if($source.Contains('bool UnitDefense::SecureRoute(')) { $impl+=Method $source 'bool UnitDefense::SecureRoute(' }
+    if($source.Contains('bool UnitDefense::SecureStation(')) { $impl+=Method $source 'bool UnitDefense::SecureStation(' }
+    $impl+=Method $source 'Handle UnitDefense::NearestEnemy('
+    $impl+=Method $source 'Handle UnitDefense::ThreatNear('
+    foreach($name in @('PicketPlace','Home','EnemySide')) { $impl+=Method $source "Vector UnitDefense::$name(" }
+    $impl+=Method $source 'Handle UnitDefense::EnemyBase('
+    foreach($signature in @('bool UnitDefense::SecurePoolSafe(', 'void UnitDefense::ResumeDefend(', 'void UnitDefense::ResumeDefendPools(')) {
+        if($source.Contains($signature)) { $impl+=Method $source $signature }
+    }
+    foreach($signature in @('int UnitDefense::Register(', 'void UnitDefense::AddObject(', 'bool UnitDefense::StartDefend(', 'bool UnitDefense::HasJob(',
+        'bool UnitDefense::CanAcceptOrder(', 'bool UnitDefense::PrepareOrder(')) {
+        if($source.Contains($signature)) { $impl+=Method $source $signature }
+    }
+    # The base anchor fallback and the post alarm, with the sweep that uses them.
+    foreach($signature in @('void UnitDefense::BuildView(', 'void UnitDefense::HelpPosts(',
+        'void UnitDefense::AssignStrikes(', 'bool UnitDefense::Defended(')) {
+        if($source.Contains($signature)) { $impl+=Method $source $signature }
+    }
+    if($source.Contains('Handle UnitDefense::RepairSpot(')) { $impl+=Method $source 'Handle UnitDefense::RepairSpot(' }
+    foreach($signature in @('Handle UnitDefense::BaseAnchor(', 'Handle UnitDefense::PostAlarm(', 'bool UnitDefense::IsBaseClass(')) {
+        if($source.Contains($signature)) { $impl+=Method $source $signature }
+    }
+    $ai=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/AiDispatch.cpp'))
+    $impl+="`n"+[regex]::Match($ai,'(?m)^static const float kENEMY_POOL_DISTANCE[^\r\n]+;').Value+"`n"
+    foreach($signature in @('bool AiDispatch::PoolForTurret(', 'bool AiDispatch::GotoTurret(', 'void AiDispatch::MoveTurret(',
+        'void AiDispatch::CheckTurretTerrain(', 'int AiDispatch::SafePools(')) { $impl+=Method $ai $signature }
+    $cpu=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/CpuDirector.cpp'))
+    foreach($signature in @('Vector CpuDirector::BaseFront(', 'bool CpuDirector::PrepareBaseLayout(')) {
+        $impl+=(Method $cpu $signature).Replace('CpuDirector::','CpuLayoutFixture::')
+    }
+    [IO.File]::WriteAllText((Join-Path $work 'defense_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
+#pragma once
+typedef int Handle;
+enum { MAX_TEAMS=16 };
+struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){} };
+'@,[Text.Encoding]::ASCII)
+    $shared=Join-Path $repo 'src\shared'
+    $fixture=Join-Path $PSScriptRoot 'tests\DefenseTests.cpp'
+    $runner=Join-Path $work 'build.cmd'
+    $exe=Join-Path $work 'defense.exe'
+    $defines=if($LegacyCapacityOnly) { '/DVRV_LEGACY_CAPACITY_ONLY' } else { '' }
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $defines /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\defense.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+    & $env:ComSpec /d /c $runner
+    if($LASTEXITCODE) { throw 'Defense fixture did not compile.' }
+    & $exe
+    if($LASTEXITCODE) { throw 'Defense fixture failed.' }
+} finally {
+    if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-defense-*') { throw 'Unexpected fixture cleanup path.' }
+    Remove-Item -LiteralPath $work -Recurse -Force
+}

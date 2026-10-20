@@ -1,0 +1,185 @@
+// Compile the real mission class declarations and serialization methods
+// against a byte-buffer SDK shim. Engine movement/audio are outside this test.
+#include <vector>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define private public
+#include "UnitOrders.h"
+#undef private
+#include "ControllerFixtureInit.h"
+
+static std::vector<unsigned char> bytes;
+static size_t cursor;
+static int checks;
+static void Check(bool Pass, const char *What)
+{
+	++checks;
+	if(!Pass) { fprintf(stderr, "FAIL: %s\n", What); exit(1); }
+}
+bool Read(void *Data, int Size)
+{
+	if((Size < 0) || (cursor + Size > bytes.size())) return false;
+	if(Size) memcpy(Data, &bytes[cursor], Size);
+	cursor += Size;
+	return true;
+}
+bool Write(const void *Data, int Size)
+{
+	if(Size < 0) return false;
+	const unsigned char *begin = (const unsigned char *)Data;
+	bytes.insert(bytes.end(), begin, begin + Size);
+	return true;
+}
+void ConvertHandles(Handle *Data, int Count)
+{
+	for(int i = 0; i < Count; ++i) if(Data[i]) Data[i] += 100000;
+}
+
+// Fixture construction creates empty records; the test explicitly seeds
+// every job it checks. These constructors do not run the engine's setup.
+HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
+UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
+UnitOrders::UnitOrders() { InitOrdersFixture(*this); }
+UnitOrders::~UnitOrders() {}
+
+// Globals used only by the legacy DEF1 branch of PostLoadTail.
+struct SavedTurret { Handle h; int job; Handle pool; int slot; float x, z; };
+static SavedTurret s_LoadedTurrets[96];
+static int s_NumLoadedTurrets;
+static int s_ThreatReach[1]; // Loader only clears this derived cache.
+#include "mpi_state_impl.inc"
+
+int main()
+{
+	UnitOrders source, joined;
+	source.m_LastTPS = 15;
+	source.m_TurretSecureShare = 60;
+	source.m_NumNewUnits = 2;
+	source.m_NewUnit[0] = 11;
+	source.m_NewUnitTurn[0] = 307;
+	source.m_NewUnitCmd[0] = 3;
+	source.m_FighterPrevWho[0] = 12;
+	source.m_HuntRepairSpot[0] = 13;
+	source.m_RescueUnit[1] = 14;
+	source.m_RescueUnit[2] = 15;
+	source.m_RescueWindowUntil[1] = 400;
+	source.m_RescueWindowUntil[2] = 500;
+	source.m_FighterTarget[0] = 16;
+	source.m_FighterGotoWho[0] = 17;
+	source.m_HuntFlankUntil[0] = 600;
+	source.m_FighterBreakTurn[0] = 300;
+	Check(source.TransferRuntime(false), "order runtime saves");
+	const std::vector<unsigned char> orderBytes = bytes;
+	cursor = 0;
+	Check(joined.TransferRuntime(true), "order runtime loads");
+	Check(cursor == bytes.size(), "order reader consumes exactly its block");
+	Check(joined.m_NewUnitTurn[0] == 307 && joined.m_NewUnitCmd[0] == 3, "pending rollout is retained");
+	Check(joined.m_RescueUnit[1] == 14 && joined.m_RescueUnit[2] == 15, "players retain separate rescuers");
+	Check(joined.m_RescueWindowUntil[1] == 400 && joined.m_RescueWindowUntil[2] == 500, "pickup windows survive join");
+	bytes.clear();
+	Check(joined.TransferRuntime(false), "joined order runtime resaves");
+	Check(bytes == orderBytes, "order runtime round trip is byte-identical");
+	joined.m_TailLoaded = true;
+	joined.m_BaseNav[1] = 18; joined.m_BaseNav[2] = 19;
+	Check(joined.PostLoadTail(false), "joined order handles convert");
+	Check(joined.m_BaseNav[1] == 100018 && joined.m_BaseNav[2] == 100019,
+		"base navigation handles for both human teams remap after a join");
+	Check(joined.m_NewUnit[0] == 100011 && joined.m_FighterPrevWho[0] == 100012, "rollout and previous-order handles remap");
+	Check(joined.m_HuntRepairSpot[0] == 100013 && joined.m_FighterTarget[0] == 100016, "repair and combat handles remap");
+	Check(joined.m_RescueUnit[1] == 100014 && joined.m_RescueUnit[2] == 100015 &&
+		joined.m_FighterGotoWho[0] == 100017, "both players and the nav target remap");
+
+	UnitDefense defense, resumed;
+	defense.m_NumUnits = defense.m_NumTurrets = defense.m_NumFoes = 1;
+	defense.m_NumScavEntries = defense.m_NumGuns = defense.m_NumSoft = 1;
+	defense.m_NumPods = defense.m_NumScrapZones = defense.m_NumDeposits = defense.m_NumShotPosts = 1;
+	defense.m_Unit[0].h = 20;
+	defense.m_Unit[0].post = 21;
+	defense.m_Unit[0].target = 22;
+	defense.m_Unit[0].respondPost = 23;
+	defense.m_Unit[0].orderWho = 24;
+	defense.m_Unit[0].repairSpot = 25;
+	defense.m_Unit[0].job = true;
+	defense.m_Unit[0].role = 4; // ROLE_SECURE, distinct from a restarted Defend job.
+	defense.m_Unit[0].nextPatrol = 700;
+	defense.m_Turret[0].h = 30;
+	defense.m_Turret[0].pool = 31;
+	defense.m_Turret[0].fight = 32;
+	defense.m_Turret[0].job = 4;
+	defense.m_Turret[0].slot = 31; // Accepted Secure policy and angle in the existing saved integer.
+	defense.m_Foe[0].h = 40;
+	defense.m_ScavEntry[0].h = 41;
+	defense.m_Gun[0].h = 42;
+	defense.m_Soft[0].h = 43;
+	defense.m_Pod[0].h = 44;
+	defense.m_ScrapZone[0].sample = 45;
+	defense.m_Deposit[0] = 46;
+	defense.m_ShotPost[0] = 47;
+	defense.m_ScanTurn = 300;
+	defense.m_NextTick = 310;
+	defense.m_NextAssign[1] = 900;
+	bytes.clear();
+	Check(defense.TransferRuntime(false), "defense runtime saves");
+	const std::vector<unsigned char> defenseBytes = bytes;
+	cursor = 0;
+	Check(resumed.TransferRuntime(true), "defense runtime loads");
+	Check(cursor == bytes.size(), "defense reader consumes exactly its block");
+	Check(resumed.m_Unit[0].job && resumed.m_Unit[0].role == 4 && resumed.m_Unit[0].nextPatrol == 700,
+		"join preserves a secure job instead of restarting Defend");
+	Check(resumed.m_ScanTurn == 300 && resumed.m_NextTick == 310 && resumed.m_NextAssign[1] == 900,
+		"scan and assignment schedule is retained");
+	bytes.clear();
+	Check(resumed.TransferRuntime(false), "joined defense runtime resaves");
+	Check(bytes == defenseBytes, "defense round trip is byte-identical");
+	Check(resumed.PostLoadTail(false), "defense handles convert");
+	Check(resumed.m_NumLoadedUnits == 0, "DEF2 never restarts jobs through the legacy loader");
+	Check(resumed.m_Unit[0].h == 100020 && resumed.m_Unit[0].repairSpot == 100025 &&
+		resumed.m_Unit[0].post == 100021 && resumed.m_Unit[0].target == 100022 &&
+		resumed.m_Unit[0].respondPost == 100023 && resumed.m_Unit[0].orderWho == 100024, "all defender handles remap");
+	Check(resumed.m_Turret[0].h == 100030 && resumed.m_Turret[0].pool == 100031 &&
+		resumed.m_Turret[0].fight == 100032, "all turret handles remap");
+	Check(resumed.m_Turret[0].job==4&&resumed.m_Turret[0].slot==31,"held Secure policy and angle survive save and handle conversion");
+	Check(resumed.m_Foe[0].h == 100040 && resumed.m_ScavEntry[0].h == 100041 &&
+		resumed.m_Gun[0].h == 100042 && resumed.m_Soft[0].h == 100043 &&
+		resumed.m_Pod[0].h == 100044 && resumed.m_ScrapZone[0].sample == 100045 &&
+		resumed.m_Deposit[0] == 100046 && resumed.m_ShotPost[0] == 100047, "all scan cache handles remap");
+	bytes = defenseBytes;
+	const int invalid = -1;
+	memcpy(&bytes[0], &invalid, sizeof(invalid));
+	cursor = 0;
+	Check(!resumed.TransferRuntime(true), "negative record count refuses before reading records");
+	bytes = defenseBytes;
+	bytes.pop_back();
+	cursor = 0;
+	Check(!resumed.TransferRuntime(true), "truncated snapshot refuses");
+	// The old DEF2 payload encoding remains readable under its original bounds.
+	bytes.clear();
+	int tag=0x32464544;
+	Write(&tag,1); bytes.insert(bytes.end(),defenseBytes.begin(),defenseBytes.end());
+	cursor=0; UnitDefense legacy;
+	Check(legacy.LoadTail(false)&&cursor==bytes.size()&&legacy.m_NumUnits==1&&legacy.m_NumTurrets==1,
+		"DEF2 reads the unchanged legacy count/element record layout");
+	const int beyondLegacy=193;
+	memcpy(bytes.data()+sizeof(int),&beyondLegacy,sizeof(beyondLegacy)); cursor=0;
+	Check(!legacy.LoadTail(false),"DEF2 keeps its original192-unit validation bound");
+	UnitDefense expanded;
+	expanded.m_Unit.resize(512); expanded.m_NumUnits=512;
+	expanded.m_Turret.resize(200); expanded.m_NumTurrets=200;
+	for(int i=0;i<512;++i){expanded.m_Unit[i].h=1000+i;expanded.m_Unit[i].job=true;expanded.m_Unit[i].role=4;}
+	for(int i=0;i<200;++i){expanded.m_Turret[i].h=3000+i;expanded.m_Turret[i].job=1;}
+	expanded.m_Turret[199].job=6; expanded.m_Turret[199].slot=85;
+	bytes.clear();
+	Check(expanded.SaveTail(false),"DEF3 writes expanded complete registries");
+	int writtenTag=0; memcpy(&writtenTag,bytes.data(),sizeof(writtenTag));
+	Check(writtenTag==0x33464544,"new registries use an explicit DEF3 version");
+	const auto expandedBytes=bytes;
+	cursor=0; UnitDefense complete;
+	Check(complete.LoadTail(false)&&cursor==bytes.size()&&complete.m_NumUnits==512&&complete.m_NumTurrets==200,
+		"DEF3 restores all512 defenders and200 turrets");
+	Check(complete.m_Turret[199].job==6&&complete.m_Turret[199].slot==85,"perimeter turret job and its order depth survive state transfer");
+	bytes.clear(); Check(complete.SaveTail(false)&&bytes==expandedBytes,"expanded registry round trip is byte-identical");
+	Check(complete.PostLoadTail(false)&&complete.m_Unit[511].h==101511&&complete.m_Turret[199].h==103199,
+		"every expanded-registry handle remaps on join");
+	printf("PASS: %d executed join-state, round-trip and handle-remapping checks.\n", checks);
+}

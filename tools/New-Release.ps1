@@ -30,12 +30,13 @@ $dlls = @("Strategy02", "Instant", "deathmatch01", "mpinstant", "StratCTF")
 foreach ($d in $dlls) {
 	if (-not (Test-Path -LiteralPath (Join-Path $build "$d.dll") -PathType Leaf)) { throw "$d.dll missing in $build. Run build.cmd $Config first." }
 }
-$tools = @("New-AiOverrides.ps1", "New-SkirmishMaps.ps1", "New-KeyBindings.ps1")
+$tools = @("New-AiOverrides.ps1", "New-SkirmishMaps.ps1", "Add-MpiMapFiles.ps1", "New-KeyBindings.ps1", "New-EscapeMenu.ps1", "VrvDefaults.psd1", "Start-VrvMpi.ps1")
 $files = @("install.ps1", "install.cmd", "uninstall.cmd", "VERSION", "CHANGELOG.md", "CREDITS.md")
-$docs = @("CHANGES.md", "BUGFIX_LIST_GBD.md", "BEHAVIOR_SPEC.md", "PROVENANCE.md", "IDEAS_StockExpansion.md", "README.ru.md")
+$docs = @("CHANGES.md", "BUGFIX_LIST_GBD.md", "BEHAVIOR_SPEC.md", "PROVENANCE.md", "LICENSING.md", "CONTROLS.md", "IDEAS_StockExpansion.md", "README.ru.md")
 foreach ($f in $files + @("mod\VRV.cfg", "docs\TESTING.md") + @($tools | ForEach-Object { "tools\$_" }) + @($docs | ForEach-Object { "docs\$_" })) {
 	if (-not (Test-Path -LiteralPath (Join-Path $repo $f) -PathType Leaf)) { throw "Release file missing: $f" }
 }
+$packageData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo)
 
 # Validate the absolute output before replacing an earlier package. Reject
 # junctions anywhere in the old package so deletion stays inside dist.
@@ -58,7 +59,11 @@ if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 New-Item -ItemType Directory -Force (Join-Path $out "Missions"), (Join-Path $out "tools"), (Join-Path $out "docs") | Out-Null
 
 foreach ($d in $dlls) { Copy-Item -LiteralPath (Join-Path $build "$d.dll") -Destination (Join-Path $out "Missions") }
-Copy-Item -LiteralPath (Join-Path $repo "mod") -Destination $out -Recurse
+foreach ($entry in $packageData) {
+	$destination = Join-Path (Join-Path $out 'mod') $entry.Relative
+	New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
+	Copy-Item -LiteralPath $entry.Source -Destination $destination
+}
 foreach ($t in $tools) {
 	Copy-Item -LiteralPath (Join-Path $repo "tools\$t") -Destination (Join-Path $out "tools")
 }

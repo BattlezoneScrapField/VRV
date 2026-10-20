@@ -1,0 +1,1081 @@
+#include "HealAll.h"
+#include "MapUtils.h"
+#include "ObjectScan.h"
+#include "UnitDefense.h"
+#include "VrvLog.h"
+
+#include <AiCmds.h>
+
+#include <math.h>
+#include <string.h>
+
+#include <vector>
+
+// Orders to a player's truck use priority 0, so that it stays the player's
+// (priority 1 takes it out of the unit list until the order ends). Its
+// reports for Service and Follow are silent in VRV's ODF copies
+// (tools/New-AiOverrides.ps1).
+static const int kPLAYER_PRIORITY = 0;
+// At this health a target counts as repaired.
+static const float kHEALED = 0.98f;
+// Base mode: targets with an enemy craft this close, or this close to an
+// enemy recycler or factory, are left out.
+static const float kHEAL_DANGER = 150.0f;
+static const float kHEAL_ENEMY_BASE = 400.0f;
+// Base mode: damaged units this close to the truck are serviced when no
+// building is.
+static const float kHEAL_UNITS_NEAR = 150.0f;
+// A friendly service truck below this health and this close comes first:
+// the trucks keep each other going.
+static const float kHEAL_TRUCK_HURT = 0.75f;
+static const float kHEAL_TRUCKS_NEAR = 400.0f;
+// A truck this close to its recycler is home.
+static const float kHEAL_HOME = 60.0f;
+// Base mode: seconds between looks.
+static const int kHEAL_LOOK_SECONDS = 5;
+
+// Medics: the trucks of a team are shared out every this many seconds, and
+// each one looks around every kMEDIC_LOOK_SECONDS.
+static const int kPLAN_SECONDS = 2;
+static const int kMEDIC_LOOK_SECONDS = 1;
+// A medic repairs units of its side this close to it (its patient from
+// anywhere). It leaves another unit for its patient when that is this far.
+static const float kMEDIC_RANGE = 120.0f;
+static const float kMEDIC_LEASH = 250.0f;
+// A craft this close to its recycler, on no Attack or Hunt, is at the base;
+// one with a medic only within this share of it.
+static const float kAT_BASE = 300.0f;
+static const float kAT_BASE_KEEP = 0.6f;
+// Heavy craft in the field get this many medics each before the others.
+static const int kHEAVY_FIRST = 2;
+
+static const char *const kMODE_NAME[] = { "Medics", "Defend medics", "Base" };
+// Truck::order of a truck taken over from a save before HealAll's own.
+static const int kORDER_ADOPT = -1;
+// No order from Heal All yet (m_OrderTurn): never inside the handoff window.
+static const int kNO_ORDER_TURN = -1000000;
+
+static bool IsClass(const char *ObjClass, const char *Name)
+{
+	return _stricmp(ObjClass, Name) == 0;
+}
+
+static bool IsServiceClass(const char *ObjClass)
+{
+	return IsClass(ObjClass, "CLASS_SERVICE") || IsClass(ObjClass, "CLASS_SERVICEH");
+}
+
+// Craft that fight and can be followed (turrets stand still: left out).
+static bool IsPatientClass(const char *ObjClass)
+{
+	return IsClass(ObjClass, "CLASS_WINGMAN") || IsClass(ObjClass, "CLASS_HOVER") ||
+		IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_ASSAULTHOVER") ||
+		IsClass(ObjClass, "CLASS_WALKER") || IsClass(ObjClass, "CLASS_MORPHTANK") || IsClass(ObjClass, "CLASS_ARTILLERY");
+}
+
+static Vector PositionOf(Handle h)
+{
+	Vector pos;
+	GetPosition(h, pos);
+	return pos;
+}
+
+static float Distance(Handle a, Handle b)
+{
+	return sqrtf(DistanceSquared3(PositionOf(a), PositionOf(b)));
+}
+
+static bool Friendly(int Team, Handle h)
+{
+	const int t = GetTeamNum(h);
+	return (t != 0) && ((t == Team) || IsTeamAllied(Team, t));
+}
+
+static const char *OdfOf(Handle h, char *Out, size_t OutSize)
+{
+	Out[0] = '\0';
+	GetObjInfo(h, Get_CFG, Out);
+	Out[OutSize - 1] = '\0';
+	return Out;
+}
+
+// Heavy or not, by handle: reading the ODF for every craft at every plan
+// is slow, the answer never changes.
+static bool IsHeavy(Handle h, const char *ObjClass)
+{
+	enum { CACHE = 256 };
+	static Handle s_Handle[CACHE];
+	static bool s_Heavy[CACHE];
+	const int slot = (int)(((unsigned int)h * 2654435761u) % CACHE);
+	if(s_Handle[slot] != h)
+	{
+		s_Handle[slot] = h;
+		s_Heavy[slot] = IsHeavyCraft(ObjClass, CraftSpeed(h));
+	}
+	return s_Heavy[slot];
+}
+
+HealAll::HealAll(void)
+{
+	Init();
+}
+
+void HealAll::Init(void)
+{
+	DefaultSettings(m_Settings);
+	memset(m_Truck, 0, sizeof(m_Truck));
+	m_NumTrucks = 0;
+	memset(m_PlanTurn, 0, sizeof(m_PlanTurn));
+	m_Turn = 0;
+	m_TPS = 10;
+	m_Loaded = false;
+	for(int t = 0; t < MAX_TRUCKS; ++t)
+		m_OrderTurn[t] = kNO_ORDER_TURN;
+	m_NumPatients = 0;
+}
+
+void HealAll::DefaultSettings(Settings &S)
+{
+	S.Mode = MODE_MEDICS;
+	S.RecyclerPercent = 50;
+	S.FactoryPercent = 30;
+	S.BuildingsPercent = 0;
+	S.BaseShare = 50;
+	S.PatientPercent = 90;
+}
+
+bool HealAll::CheckSettings(Settings &S)
+{
+	Settings d;
+	DefaultSettings(d);
+	bool ok = true;
+	struct Range
+	{
+		static void Clamp(int &Value, int Min, int Max, int Default, bool &Ok)
+		{
+			if((Value < Min) || (Value > Max))
+			{
+				Value = Default;
+				Ok = false;
+			}
+		}
+	};
+	Range::Clamp(S.Mode, 0, NUM_MODES - 1, d.Mode, ok);
+	Range::Clamp(S.RecyclerPercent, 0, 95, d.RecyclerPercent, ok);
+	Range::Clamp(S.FactoryPercent, 0, 95, d.FactoryPercent, ok);
+	Range::Clamp(S.BuildingsPercent, 0, 95, d.BuildingsPercent, ok);
+	Range::Clamp(S.BaseShare, 10, 100, d.BaseShare, ok);
+	Range::Clamp(S.PatientPercent, 50, 100, d.PatientPercent, ok);
+	return ok;
+}
+
+const char *HealAll::ModeName(int Mode)
+{
+	return ((Mode >= 0) && (Mode < NUM_MODES)) ? kMODE_NAME[Mode] : "?";
+}
+
+void HealAll::AddObject(Handle h, const char *ObjClass)
+{
+	if(!IsServiceClass(ObjClass))
+		return;
+	for(int i = 0; i < m_NumTrucks; ++i)
+		if(m_Truck[i].h == h)
+			return; // Periodic human-team discovery must preserve the truck's job.
+	int t = 0;
+	while((t < m_NumTrucks) && (m_Truck[t].h != 0) && IsAround(m_Truck[t].h))
+		++t;
+	if(t >= MAX_TRUCKS)
+		return;
+	if(t == m_NumTrucks)
+		++m_NumTrucks;
+	memset(&m_Truck[t], 0, sizeof(m_Truck[t]));
+	m_Truck[t].h = h;
+	m_OrderTurn[t] = kNO_ORDER_TURN;
+}
+
+// --------------------------------------------------------------------------
+
+void HealAll::Execute(int Turn, int TPS, const UnitDefense &Defense)
+{
+	m_Turn = Turn;
+	m_TPS = (TPS > 0) ? TPS : 10;
+	bool teams[MAX_TEAMS] = { false };
+	for(int t = 0; t < m_NumTrucks; ++t)
+	{
+		Truck &T = m_Truck[t];
+		if(T.h == 0)
+			continue;
+		if(!IsAround(T.h))
+		{
+			memset(&T, 0, sizeof(T));
+			m_OrderTurn[t] = kNO_ORDER_TURN;
+			continue;
+		}
+		const int command = GetCurrentCommand(T.h);
+		// A new "Heal All". A truck on the job goes back to its Hunt by itself
+		// when a Service ends: it keeps its patient. While an order of ours may
+		// still be queued, the visible command is stale: change nothing.
+		const bool handoff = (m_Turn - m_OrderTurn[t] < (m_TPS + 1) / 2);
+		if(!handoff)
+		{
+			if((command == CMD_HUNT) && T.job)
+				T.order = CMD_HUNT;
+			else if(command == CMD_HUNT)
+			{
+				const Handle h = T.h;
+				memset(&T, 0, sizeof(T));
+				T.h = h;
+				T.job = 1;
+				T.order = CMD_HUNT;
+				m_OrderTurn[t] = kNO_ORDER_TURN;
+			}
+		}
+		if(!T.job)
+			continue;
+		if(T.order == kORDER_ADOPT)
+		{
+			// Taken over from an older save: what it does is Heal All's.
+			T.order = command;
+			T.orderWho = ((command == CMD_SERVICE) || (command == CMD_FOLLOW)) ? GetCurrentWho(T.h) : 0;
+		}
+		if(PlayerOrder(t, command))
+		{
+			VrvLog("Heal All: truck %d got command %d, job off", T.h, command);
+			const Handle h = T.h;
+			memset(&T, 0, sizeof(T));
+			T.h = h;
+			m_OrderTurn[t] = kNO_ORDER_TURN;
+			continue;
+		}
+		const int team = GetTeamNum(T.h);
+		if((team > 0) && (team < MAX_TEAMS))
+			teams[team] = true;
+	}
+	while((m_NumTrucks > 0) && (m_Truck[m_NumTrucks - 1].h == 0))
+		--m_NumTrucks;
+
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		if(teams[team] && (Turn >= m_PlanTurn[team]))
+		{
+			m_PlanTurn[team] = Turn + ((TPS > 0) ? kPLAN_SECONDS * TPS : kPLAN_SECONDS);
+			Plan(team, TPS, Defense);
+		}
+	}
+	for(int t = 0; t < m_NumTrucks; ++t)
+		if(m_Truck[t].job && (Turn >= m_Truck[t].nextLook))
+			Look(t, TPS);
+}
+
+// True when the truck has a command Heal All did not give it: the
+// player's, which ends the job.
+bool HealAll::PlayerOrder(int t, int Command) const
+{
+	if((t < 0) || (t >= MAX_TRUCKS))
+		return false;
+	const Truck &T = m_Truck[t];
+	// A command given this recently may still be queued: the engine can show
+	// the previous order for a few turns. Do not mistake that for the
+	// player's command and end the job.
+	if(m_Turn - m_OrderTurn[t] < (m_TPS + 1) / 2)
+		return false;
+	if((Command == CMD_NONE) || (Command == CMD_HUNT))
+		return false;
+	if(Command != T.order)
+		return (Command != CMD_STOP) || (T.order != CMD_NONE);
+	if((Command == CMD_SERVICE) || (Command == CMD_FOLLOW))
+		return GetCurrentWho(T.h) != T.orderWho;
+	if((Command == CMD_GO) && (T.order == CMD_GO))
+	{
+		// LookBase drives a truck with nothing to repair to a point beside its
+		// recycler (within 40 m) and marks that order as its own. Any other
+		// Go To is the player's and ends the job.
+		const Handle recy = GetObjectByTeamSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER);
+		if((recy == 0) || !IsAround(recy))
+			return true;
+		return DistanceXZ(GetCurrentCommandWhere(T.h), PositionOf(recy)) > 45.0f;
+	}
+	return false;
+}
+
+bool HealAll::IsAutonomousOrder(Handle h, int Cmd) const
+{
+	for(int t = 0; t < m_NumTrucks; ++t)
+	{
+		if(m_Truck[t].h != h)
+			continue;
+		return (m_Truck[t].job != 0) && !PlayerOrder(t, Cmd);
+	}
+	return false;
+}
+
+void HealAll::Give(int t, int Command, Handle Who)
+{
+	Truck &T = m_Truck[t];
+	switch(Command)
+	{
+	case CMD_SERVICE:
+		Service(T.h, Who, kPLAYER_PRIORITY);
+		break;
+	case CMD_FOLLOW:
+		Follow(T.h, Who, kPLAYER_PRIORITY);
+		break;
+	case CMD_STOP:
+		Stop(T.h, kPLAYER_PRIORITY);
+		Command = CMD_NONE;
+		break;
+	}
+	T.order = Command;
+	T.orderWho = Who;
+	if((t >= 0) && (t < MAX_TRUCKS))
+		m_OrderTurn[t] = m_Turn;
+}
+
+// --------------------------------------------------------------------------
+// Sharing the trucks out
+
+// Buildings of Team that call for trucks, most urgent first: the recycler,
+// the factory, then the others from the lowest health. A building stays
+// called until it is whole while a truck is on it.
+int HealAll::BaseCalls(int Team, Handle *Calls, int Max) const
+{
+	struct Called
+	{
+		static bool By(const HealAll &H, int Team, Handle B)
+		{
+			for(int t = 0; t < H.m_NumTrucks; ++t)
+				if(H.m_Truck[t].job && (H.m_Truck[t].role == ROLE_BASE) && (H.m_Truck[t].call == B) &&
+					(GetTeamNum(H.m_Truck[t].h) == Team))
+					return true;
+			return false;
+		}
+	};
+	int n = 0;
+	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	const Handle fact = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_FACTORY);
+	const Handle mains[2] = { recy, fact };
+	const int percents[2] = { m_Settings.RecyclerPercent, m_Settings.FactoryPercent };
+	for(int m = 0; m < 2; ++m)
+	{
+		const Handle b = mains[m];
+		if((b == 0) || !IsAround(b) || !IsAlive2(b) || (GetTeamNum(b) != Team) || (n >= Max))
+			continue;
+		const float health = GetHealth(b);
+		if((health > 0.0f) && (((percents[m] > 0) && (health * 100.0f < (float)percents[m])) ||
+			((health < kHEALED) && Called::By(*this, Team, b))))
+			Calls[n++] = b;
+	}
+
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		count = 0;
+	const int first = n;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == recy) || (h == fact) || (GetTeamNum(h) != Team) || !IsAlive2(h) || !IsBuilding(h))
+			continue;
+		const float health = GetHealth(h);
+		if((health <= 0.0f) || !(((m_Settings.BuildingsPercent > 0) && (health * 100.0f < (float)m_Settings.BuildingsPercent)) ||
+			((health < kHEALED) && Called::By(*this, Team, h))))
+			continue;
+		// Lowest health first; the list keeps at most Max.
+		int at = n;
+		while((at > first) && (GetHealth(Calls[at - 1]) > health))
+			--at;
+		if(at >= Max)
+			continue;
+		if(n < Max)
+			++n;
+		for(int k = n - 1; k > at; --k)
+			Calls[k] = Calls[k - 1];
+		Calls[at] = h;
+	}
+	return n;
+}
+
+// The craft of Team that medics can stick to, with their tier.
+int HealAll::FindPatients(int Team, const UnitDefense &Defense)
+{
+	m_NumPatients = 0;
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		return 0;
+	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	const bool haveBase = (recy != 0) && IsAround(recy) && IsAlive2(recy) && (GetTeamNum(recy) == Team);
+	const Vector base = haveBase ? PositionOf(recy) : Vector(0.0f, 0.0f, 0.0f);
+	for(size_t i = 0; (i < count) && (m_NumPatients < MAX_PATIENTS); ++i)
+	{
+		const Handle h = handles[i];
+		if((GetTeamNum(h) != Team) || !IsCraftButNotPerson(h) || !IsAlive2(h) || IsPlayer(h))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		if(!IsPatientClass(objClass))
+			continue;
+		if((m_Settings.Mode == MODE_DEFEND) && !Defense.HasJob(h))
+			continue;
+		const Vector pos = PositionOf(h);
+		const int command = GetCurrentCommand(h);
+		// A craft with a medic stays in the field until it is well inside
+		// the base, so that its medics do not swap at the edge.
+		bool tended = false;
+		for(int t = 0; (t < m_NumTrucks) && !tended; ++t)
+			tended = m_Truck[t].job && (m_Truck[t].role == ROLE_MEDIC) && (m_Truck[t].patient == h);
+		const float atBase = tended ? kAT_BASE * kAT_BASE_KEEP : kAT_BASE;
+		const bool field = !haveBase || (command == CMD_ATTACK) || (command == CMD_HUNT) ||
+			(DistanceXZ(pos, base) > atBase);
+		const bool heavy = IsHeavy(h, objClass);
+		Patient &P = m_Patient[m_NumPatients++];
+		P.h = h;
+		P.tier = field ? (heavy ? TIER_HEAVY_FIELD : TIER_FIELD) : (heavy ? TIER_HEAVY_BASE : TIER_BASE);
+		P.need = 0;
+		P.have = 0;
+		P.x = pos.x;
+		P.z = pos.z;
+	}
+	return m_NumPatients;
+}
+
+// How many of Medics trucks each patient gets: one to every heavy craft in
+// the field, a second one to each, one to every other craft in the field,
+// then to the heavy and the other craft at the base; then round after round
+// over all of them, the field's heavy craft one ahead. Within a round the
+// craft that already have a medic come first (they keep it), then the ones
+// nearest a truck of the team.
+void HealAll::Share(int Medics)
+{
+	int left = Medics;
+	struct Give
+	{
+		static void Round(HealAll &H, int Tier, int UpTo, int &Left)
+		{
+			for(int p = 0; (p < H.m_NumPatients) && (Left > 0); ++p)
+			{
+				Patient &P = H.m_Patient[p];
+				if((P.tier == Tier) && (P.need < UpTo))
+				{
+					++P.need;
+					--Left;
+				}
+			}
+		}
+	};
+	Give::Round(*this, TIER_HEAVY_FIELD, 1, left);
+	Give::Round(*this, TIER_HEAVY_FIELD, kHEAVY_FIRST, left);
+	Give::Round(*this, TIER_FIELD, 1, left);
+	Give::Round(*this, TIER_HEAVY_BASE, 1, left);
+	Give::Round(*this, TIER_BASE, 1, left);
+	for(int round = 2; (left > 0) && (m_NumPatients > 0); ++round)
+	{
+		Give::Round(*this, TIER_HEAVY_FIELD, round + kHEAVY_FIRST - 1, left);
+		Give::Round(*this, TIER_FIELD, round, left);
+		Give::Round(*this, TIER_HEAVY_BASE, round, left);
+		Give::Round(*this, TIER_BASE, round, left);
+	}
+}
+
+void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
+{
+	int medics[MAX_TRUCKS];
+	int numMedics = 0;
+	for(int t = 0; t < m_NumTrucks; ++t)
+		if(m_Truck[t].job && (GetTeamNum(m_Truck[t].h) == Team))
+			medics[numMedics++] = t;
+	if(numMedics == 0)
+		return;
+	int roleBefore[MAX_TRUCKS];
+	Handle whoBefore[MAX_TRUCKS];
+	for(int m = 0; m < numMedics; ++m)
+	{
+		const Truck &T = m_Truck[medics[m]];
+		roleBefore[m] = T.role;
+		whoBefore[m] = (T.role == ROLE_BASE) ? T.call : ((T.role == ROLE_MEDIC) ? T.patient : 0);
+	}
+	bool free[MAX_TRUCKS];
+	for(int m = 0; m < numMedics; ++m)
+		free[m] = true;
+
+	// Base calls: BaseShare of the trucks, the ones on a call first, then
+	// the nearest, spread over the calls (the most urgent first).
+	Handle calls[MAX_CALLS];
+	const int numCalls = BaseCalls(Team, calls, MAX_CALLS);
+	if(numCalls > 0)
+	{
+		int forBase = (numMedics * m_Settings.BaseShare + 99) / 100;
+		if(forBase < 1)
+			forBase = 1;
+		int need[MAX_CALLS];
+		int have[MAX_CALLS];
+		const int used = (numCalls < forBase) ? numCalls : forBase;
+		for(int c = 0; c < used; ++c)
+		{
+			need[c] = forBase / used + ((c < forBase % used) ? 1 : 0);
+			have[c] = 0;
+		}
+		for(int m = 0; m < numMedics; ++m)
+		{
+			const Truck &T = m_Truck[medics[m]];
+			if(T.role != ROLE_BASE)
+				continue;
+			for(int c = 0; c < used; ++c)
+				if((T.call == calls[c]) && (have[c] < need[c]))
+				{
+					++have[c];
+					free[m] = false;
+					break;
+				}
+		}
+		for(;;)
+		{
+			int bestM = -1, bestC = -1;
+			float bestD = 1.0e30f;
+			for(int c = 0; c < used; ++c)
+			{
+				if(have[c] >= need[c])
+					continue;
+				const Vector at = PositionOf(calls[c]);
+				for(int m = 0; m < numMedics; ++m)
+				{
+					if(!free[m])
+						continue;
+					const float d = DistanceSquared3(PositionOf(m_Truck[medics[m]].h), at);
+					if(d < bestD)
+					{
+						bestD = d;
+						bestM = m;
+						bestC = c;
+					}
+				}
+			}
+			if(bestM < 0)
+				break;
+			Truck &T = m_Truck[medics[bestM]];
+			T.role = ROLE_BASE;
+			T.call = calls[bestC];
+			++have[bestC];
+			free[bestM] = false;
+		}
+	}
+
+	// The rest: medics, or the base job.
+	int numField = 0;
+	for(int m = 0; m < numMedics; ++m)
+		if(free[m])
+			++numField;
+	if((numField > 0) && (m_Settings.Mode != MODE_BASE) && (FindPatients(Team, Defense) > 0))
+	{
+		// The order within a round: the craft with the most medics now first,
+		// so that every truck keeps its patient while nothing changes; then
+		// the craft nearest a free truck.
+		static float key[MAX_PATIENTS];
+		static int now[MAX_PATIENTS];
+		Vector medicPos[MAX_TRUCKS];
+		for(int m = 0; m < numMedics; ++m)
+			medicPos[m] = PositionOf(m_Truck[medics[m]].h);
+		for(int p = 0; p < m_NumPatients; ++p)
+		{
+			key[p] = 1.0e30f;
+			now[p] = 0;
+			for(int m = 0; m < numMedics; ++m)
+			{
+				if(!free[m])
+					continue;
+				const Truck &T = m_Truck[medics[m]];
+				if((T.role == ROLE_MEDIC) && (T.patient == m_Patient[p].h))
+					++now[p];
+				const float dx = medicPos[m].x - m_Patient[p].x;
+				const float dz = medicPos[m].z - m_Patient[p].z;
+				if(dx * dx + dz * dz < key[p])
+					key[p] = dx * dx + dz * dz;
+			}
+		}
+		for(int p = 1; p < m_NumPatients; ++p)
+		{
+			const Patient P = m_Patient[p];
+			const float k = key[p];
+			const int n = now[p];
+			int q = p;
+			for(; (q > 0) && ((now[q - 1] < n) || ((now[q - 1] == n) && (key[q - 1] > k))); --q)
+			{
+				m_Patient[q] = m_Patient[q - 1];
+				key[q] = key[q - 1];
+				now[q] = now[q - 1];
+			}
+			m_Patient[q] = P;
+			key[q] = k;
+			now[q] = n;
+		}
+		Share(numField);
+		// Trucks keep their patient while it has room, nearest first.
+		for(;;)
+		{
+			int bestM = -1, bestP = -1;
+			float bestD = 1.0e30f;
+			for(int m = 0; m < numMedics; ++m)
+			{
+				const Truck &T = m_Truck[medics[m]];
+				if(!free[m] || (T.role != ROLE_MEDIC))
+					continue;
+				for(int p = 0; p < m_NumPatients; ++p)
+				{
+					const Patient &P = m_Patient[p];
+					if((P.h != T.patient) || (P.have >= P.need))
+						continue;
+					const Vector pos = PositionOf(T.h);
+					const float d = (pos.x - P.x) * (pos.x - P.x) + (pos.z - P.z) * (pos.z - P.z);
+					if(d < bestD)
+					{
+						bestD = d;
+						bestM = m;
+						bestP = p;
+					}
+				}
+			}
+			if(bestM < 0)
+				break;
+			++m_Patient[bestP].have;
+			free[bestM] = false;
+		}
+		// The others: the nearest pair of a free truck and a patient with
+		// room, again and again.
+		for(;;)
+		{
+			int bestM = -1, bestP = -1;
+			float bestD = 1.0e30f;
+			for(int m = 0; m < numMedics; ++m)
+			{
+				if(!free[m])
+					continue;
+				const Vector pos = PositionOf(m_Truck[medics[m]].h);
+				for(int p = 0; p < m_NumPatients; ++p)
+				{
+					const Patient &P = m_Patient[p];
+					if(P.have >= P.need)
+						continue;
+					const float d = (pos.x - P.x) * (pos.x - P.x) + (pos.z - P.z) * (pos.z - P.z);
+					if(d < bestD)
+					{
+						bestD = d;
+						bestM = m;
+						bestP = p;
+					}
+				}
+			}
+			if(bestM < 0)
+				break;
+			Truck &T = m_Truck[medics[bestM]];
+			T.role = ROLE_MEDIC;
+			T.patient = m_Patient[bestP].h;
+			T.call = 0;
+			++m_Patient[bestP].have;
+			free[bestM] = false;
+		}
+	}
+	for(int m = 0; m < numMedics; ++m)
+	{
+		Truck &T = m_Truck[medics[m]];
+		if(free[m])
+		{
+			T.role = ROLE_NONE;
+			T.patient = 0;
+			T.call = 0;
+		}
+		else if(T.role == ROLE_BASE)
+			T.patient = 0;
+		const Handle who = (T.role == ROLE_BASE) ? T.call : ((T.role == ROLE_MEDIC) ? T.patient : 0);
+		if((T.role == roleBefore[m]) && (who == whoBefore[m]))
+			continue;
+		// A new job: look now.
+		T.nextLook = m_Turn;
+		char odf[64];
+		if(T.role == ROLE_BASE)
+			VrvLog("Heal All: truck %d answers the base call of %s (%.0f %%)", T.h, OdfOf(who, odf, sizeof(odf)),
+				100.0f * GetHealth(who));
+		else if(T.role == ROLE_MEDIC)
+		{
+			int medicsOn = 0;
+			for(int k = 0; k < numMedics; ++k)
+				if((m_Truck[medics[k]].role == ROLE_MEDIC) && (m_Truck[medics[k]].patient == who))
+					++medicsOn;
+			int tier = 0;
+			for(int p = 0; p < m_NumPatients; ++p)
+				if(m_Patient[p].h == who)
+					tier = m_Patient[p].tier;
+			static const char *const kTIER_NAME[] = { "heavy, field", "field", "heavy, base", "base" };
+			VrvLog("Heal All: truck %d is medic of %s %d (%s, %d medic(s))", T.h, OdfOf(who, odf, sizeof(odf)), who,
+				kTIER_NAME[tier], medicsOn);
+		}
+		else
+			VrvLog("Heal All: truck %d has no patient, repairs the base", T.h);
+	}
+	(void)TPS;
+}
+
+// --------------------------------------------------------------------------
+// What a truck does
+
+void HealAll::Look(int t, int TPS)
+{
+	Truck &T = m_Truck[t];
+	if(T.role == ROLE_BASE)
+	{
+		T.nextLook = m_Turn + kMEDIC_LOOK_SECONDS * TPS;
+		const Handle b = T.call;
+		if((b == 0) || !IsAround(b) || (GetHealth(b) >= kHEALED))
+			return; // the next plan gives it another job
+		T.target = b;
+		if(!((GetCurrentCommand(T.h) == CMD_SERVICE) && (GetCurrentWho(T.h) == b)))
+			Give(t, CMD_SERVICE, b);
+		return;
+	}
+	if(T.role == ROLE_MEDIC)
+	{
+		T.nextLook = m_Turn + kMEDIC_LOOK_SECONDS * TPS;
+		LookMedic(t);
+		return;
+	}
+	LookBase(t, TPS);
+}
+
+// The unit a medic repairs now: its patient when hurt; else a hurt truck
+// of its side near it, so the trucks keep each other going; else the most
+// hurt craft of its side near it. Below PatientPercent only, and nobody
+// while the patient is far away. 0: nobody.
+Handle HealAll::HealNear(int t) const
+{
+	const Truck &T = m_Truck[t];
+	const float below = (float)m_Settings.PatientPercent / 100.0f;
+	const float heal = (below < kHEALED) ? below : kHEALED;
+	if((T.patient != 0) && IsAround(T.patient) && (GetHealth(T.patient) < heal))
+		return T.patient;
+	const Vector pos = PositionOf(T.h);
+	if((T.patient != 0) && IsAround(T.patient) && (Distance(T.h, T.patient) > kMEDIC_LEASH))
+		return 0;
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		return 0;
+	const int team = GetTeamNum(T.h);
+	Handle truck = 0;
+	float truckHealth = kHEAL_TRUCK_HURT;
+	Handle unit = 0;
+	float unitHealth = heal;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == T.h) || !Friendly(team, h) || !IsCraftButNotPerson(h) || !IsAlive2(h))
+			continue;
+		const float health = GetHealth(h);
+		if((health <= 0.0f) || (health >= unitHealth && health >= truckHealth))
+			continue;
+		if(DistanceSquared3(PositionOf(h), pos) > kMEDIC_RANGE * kMEDIC_RANGE)
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		if(IsServiceClass(objClass))
+		{
+			if(health < truckHealth)
+			{
+				truckHealth = health;
+				truck = h;
+			}
+		}
+		else if(IsPatientClass(objClass) && (health < unitHealth))
+		{
+			unitHealth = health;
+			unit = h;
+		}
+	}
+	return (truck != 0) ? truck : unit;
+}
+
+void HealAll::LookMedic(int t)
+{
+	Truck &T = m_Truck[t];
+	if((T.patient == 0) || !IsAround(T.patient))
+		return; // the next plan gives it another patient
+	const int command = GetCurrentCommand(T.h);
+	const Handle who = GetCurrentWho(T.h);
+	const Handle heal = HealNear(t);
+	if(heal != 0)
+	{
+		if((heal != T.target) || !((command == CMD_SERVICE) && (who == heal)))
+		{
+			Give(t, CMD_SERVICE, heal);
+			if(heal != T.target)
+			{
+				char odf[64];
+				VrvLog("Heal All: medic %d repairs %s %d (%.0f %%)", T.h, OdfOf(heal, odf, sizeof(odf)), heal, 100.0f * GetHealth(heal));
+			}
+		}
+		T.target = heal;
+		return;
+	}
+	T.target = 0;
+	if(!((command == CMD_FOLLOW) && (who == T.patient)))
+		Give(t, CMD_FOLLOW, T.patient);
+}
+
+// Base: what Truck repairs next. Another badly hurt truck of its side near
+// it; its recycler, factory and armory; then the friendly building nearest
+// its base; then a damaged unit around it. Targets near enemies or an
+// enemy base are left out. 0: none.
+Handle HealAll::HealTarget(Handle Truck) const
+{
+	static std::vector<Handle> handles;
+	static std::vector<Vector> dangers; // enemy craft
+	static std::vector<Vector> bases;   // enemy recyclers and factories
+	const int team = GetTeamNum(Truck);
+	const Vector truckPos = PositionOf(Truck);
+
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		count = 0;
+
+	dangers.clear();
+	bases.clear();
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		const int t = GetTeamNum(h);
+		if((t == 0) || (t == team) || IsTeamAllied(team, t) || !IsCraftOrPerson(h) || !IsAlive2(h))
+			continue;
+		dangers.push_back(PositionOf(h));
+	}
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if((t == team) || IsTeamAllied(team, t))
+			continue;
+		static const int slots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
+		for(int b = 0; b < 2; ++b)
+		{
+			const Handle h = GetObjectByTeamSlot(t, slots[b]);
+			if((h != 0) && IsAround(h) && IsAlive2(h) && (GetTeamNum(h) == t))
+				bases.push_back(PositionOf(h));
+		}
+	}
+
+	struct Safety
+	{
+		static bool Check(const Vector &Pos)
+		{
+			for(size_t d = 0; d < dangers.size(); ++d)
+				if(DistanceSquared3(dangers[d], Pos) < kHEAL_DANGER * kHEAL_DANGER)
+					return false;
+			for(size_t b = 0; b < bases.size(); ++b)
+				if(DistanceSquared3(bases[b], Pos) < kHEAL_ENEMY_BASE * kHEAL_ENEMY_BASE)
+					return false;
+			return true;
+		}
+	};
+
+	// Another service truck of the side that is badly hurt, nearest first.
+	{
+		Handle truck = 0;
+		float truckDist = kHEAL_TRUCKS_NEAR * kHEAL_TRUCKS_NEAR;
+		for(size_t i = 0; i < count; ++i)
+		{
+			const Handle h = handles[i];
+			if((h == Truck) || !Friendly(team, h) || !IsAlive2(h))
+				continue;
+			const float health = GetHealth(h);
+			if((health <= 0.0f) || (health >= kHEAL_TRUCK_HURT))
+				continue;
+			char objClass[64] = "";
+			GetObjInfo(h, Get_GOClass, objClass);
+			if(!IsServiceClass(objClass))
+				continue;
+			const Vector pos = PositionOf(h);
+			const float d = DistanceSquared3(pos, truckPos);
+			if((d < truckDist) && Safety::Check(pos))
+			{
+				truckDist = d;
+				truck = h;
+			}
+		}
+		if(truck != 0)
+			return truck;
+	}
+
+	// The main buildings, in order.
+	static const int mainSlots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY };
+	for(int m = 0; m < 3; ++m)
+	{
+		const Handle h = GetObjectByTeamSlot(team, mainSlots[m]);
+		if((h == 0) || !IsAround(h) || !IsAlive2(h) || (GetTeamNum(h) != team) || (GetHealth(h) >= kHEALED))
+			continue;
+		if(Safety::Check(PositionOf(h)))
+			return h;
+	}
+
+	// The rest: buildings nearest the base, else units near the truck.
+	Vector basePos = truckPos;
+	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if((recy != 0) && IsAround(recy) && IsAlive2(recy))
+		basePos = PositionOf(recy);
+	Handle building = 0;
+	float buildingDist = 1.0e30f;
+	Handle unit = 0;
+	float unitHealth = kHEALED;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == Truck) || !Friendly(team, h) || !IsAlive2(h))
+			continue;
+		const float health = GetHealth(h);
+		if((health <= 0.0f) || (health >= kHEALED))
+			continue;
+		const bool isBuilding = IsBuilding(h);
+		if(!isBuilding && !IsCraftButNotPerson(h))
+			continue;
+		const Vector pos = PositionOf(h);
+		if(isBuilding)
+		{
+			const float d = DistanceSquared3(pos, basePos);
+			if((d < buildingDist) && Safety::Check(pos))
+			{
+				buildingDist = d;
+				building = h;
+			}
+		}
+		else if((health < unitHealth) && (DistanceSquared3(pos, truckPos) < kHEAL_UNITS_NEAR * kHEAL_UNITS_NEAR) &&
+			Safety::Check(pos))
+		{
+			unitHealth = health;
+			unit = h;
+		}
+	}
+	return (building != 0) ? building : unit;
+}
+
+// Base mode, and a medic with no patient: repair what HealTarget finds,
+// else wait at the recycler.
+void HealAll::LookBase(int t, int TPS)
+{
+	Truck &T = m_Truck[t];
+	const int command = GetCurrentCommand(T.h);
+	const Handle target = T.target;
+	const bool working = (target != 0) && IsAround(target) && (GetHealth(target) < kHEALED) && (command == CMD_SERVICE);
+	const Handle next = HealTarget(T.h);
+	if(next != 0)
+	{
+		if((next != target) || !working)
+		{
+			Give(t, CMD_SERVICE, next);
+			char odf[64];
+			VrvLog("Heal All: truck %d repairs %s (%.0f %%)", T.h, OdfOf(next, odf, sizeof(odf)), 100.0f * GetHealth(next));
+		}
+		T.target = next;
+		T.nextLook = m_Turn + kHEAL_LOOK_SECONDS * TPS;
+		return;
+	}
+
+	// Nothing to repair: back to the recycler, then wait there.
+	T.target = 0;
+	T.nextLook = m_Turn + kHEAL_LOOK_SECONDS * TPS;
+	const Handle recy = GetObjectByTeamSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER);
+	if((recy != 0) && IsAround(recy) && IsAlive2(recy) && (Distance(T.h, recy) > kHEAL_HOME))
+	{
+		if(command != CMD_GO)
+			Goto(T.h, GroundNear(PositionOf(recy), 25.0f, 40.0f), kPLAYER_PRIORITY);
+		T.order = CMD_GO;
+		T.orderWho = 0;
+		m_OrderTurn[t] = m_Turn;
+		return;
+	}
+	if(command != CMD_NONE)
+		Give(t, CMD_STOP, 0);
+	else
+		T.order = CMD_NONE;
+}
+
+// --------------------------------------------------------------------------
+// Load / save
+
+void HealAll::Export(Handle *Trucks, Handle *Targets, int *Jobs, int *Orders, int *NextLooks, int &Count, int Max) const
+{
+	Count = (m_NumTrucks < Max) ? m_NumTrucks : Max;
+	for(int t = 0; t < Max; ++t)
+	{
+		const bool used = t < Count;
+		Trucks[t] = used ? m_Truck[t].h : 0;
+		Targets[t] = used ? m_Truck[t].target : 0;
+		Jobs[t] = used ? m_Truck[t].job : 0;
+		Orders[t] = used ? m_Truck[t].order : 0;
+		NextLooks[t] = used ? m_Truck[t].nextLook : 0;
+	}
+}
+
+void HealAll::Import(const Handle *Trucks, const Handle *Targets, const int *Jobs, int Count)
+{
+	memset(m_Truck, 0, sizeof(m_Truck));
+	for(int t = 0; t < MAX_TRUCKS; ++t)
+		m_OrderTurn[t] = kNO_ORDER_TURN;
+	m_NumTrucks = (Count < MAX_TRUCKS) ? Count : MAX_TRUCKS;
+	for(int t = 0; t < m_NumTrucks; ++t)
+	{
+		m_Truck[t].h = Trucks[t];
+		m_Truck[t].target = Targets[t];
+		m_Truck[t].job = Jobs[t] ? 1 : 0;
+		// The command it has at the first look is taken as Heal All's.
+		m_Truck[t].order = kORDER_ADOPT;
+	}
+}
+
+bool HealAll::SaveTail(bool missionSave)
+{
+	if(missionSave)
+		return true;
+	bool ret = Write(&m_Settings, (int)sizeof(m_Settings));
+	ret = ret && Write(&m_NumTrucks, 1);
+	ret = ret && Write(m_Truck, (int)sizeof(m_Truck));
+	ret = ret && Write(m_PlanTurn, MAX_TEAMS);
+	return ret;
+}
+
+bool HealAll::LoadTail(bool missionSave)
+{
+	m_Loaded = false;
+	if(missionSave)
+		return true;
+	if(!Read(&m_Settings, (int)sizeof(m_Settings)) || !Read(&m_NumTrucks, 1) || !Read(m_Truck, (int)sizeof(m_Truck)) ||
+		!Read(m_PlanTurn, MAX_TEAMS))
+	{
+		Init();
+		return false;
+	}
+	CheckSettings(m_Settings);
+	if((m_NumTrucks < 0) || (m_NumTrucks > MAX_TRUCKS))
+		m_NumTrucks = MAX_TRUCKS;
+	for(int t = 0; t < MAX_TRUCKS; ++t)
+		m_OrderTurn[t] = kNO_ORDER_TURN;
+	m_Loaded = true;
+	return true;
+}
+
+bool HealAll::PostLoadTail(bool missionSave)
+{
+	if(missionSave || !m_Loaded)
+		return true;
+	for(int t = 0; t < MAX_TRUCKS; ++t)
+	{
+		Truck &T = m_Truck[t];
+		ConvertHandles(&T.h, 1);
+		ConvertHandles(&T.patient, 1);
+		ConvertHandles(&T.call, 1);
+		ConvertHandles(&T.target, 1);
+		ConvertHandles(&T.orderWho, 1);
+	}
+	return true;
+}

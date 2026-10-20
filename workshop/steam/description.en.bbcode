@@ -1,0 +1,93 @@
+[img]https://i.ibb.co/2YPvk7cQ/otd546d2.png[/img]
+
+[h1]VRV - Vacuum Recycler Variant[/h1]
+[b]Overhauled mission DLLs for VSR: Instant Action, MPI Co-op, Strategy and ST Capture. 179 maps, up to 14 AI computers, smart combat AI, hover aces, and autonomous units: service trucks act as field medics, scavengers find and deploy pools, and combat craft defend your economy and secure scrap fields. Full IA-to-MPI parity remains in development.[/b]
+
+VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] game data you already have: physics, balance, races, units and maps. It replaces only mission DLLs with engines built from BZ2 1.3 mission source and modern code. No files of VSR, its asset packs or the stock game are altered or redistributed.
+
+[h2]What is new in 0.3.8[/h2]
+[list]
+[*][b]Turrets hold their ground[/b]: Secure Pools turrets keep their pool when enemy craft arrive; Defend (7) mans base stations even during a raid.
+[*][b]APC air assault[/b]: no landing on Go To; APCs wheel nose first over the point on circles stacked in height. Attacks come from every side: each APC lands on its own station around the target and unloads.
+[*]Quiet APC radio, steadier Heal All and Defend, an Esc menu on the game's grid; saves and network joins keep the APC state.
+[/list]
+
+[h2]Controls and Tactical Orders[/h2]
+VRV enhances the command panel with direct 1-button tactical hotkeys. Player orders immediately take units off automated jobs.
+
+[img]https://i.ibb.co/PZWPsqnQ/ql50flhx.png[/img]
+[img]https://i.ibb.co/spC8pKWd/0ypbm015.gif[/img]
+
+[h3]Essential Hotkeys[/h3]
+[table]
+[tr][th]Hotkey / Command[/th][th]Unit / Target[/th][th]Tactical Behavior[/th][/tr]
+[tr][td][b]7[/b][/td][td]Combat craft / Artillery[/td][td][b]Defend[/b]: Guards protect extractors, escorts shadow mobile scavengers, pickets patrol base perimeter. Intercepts raiders, raids isolated enemy economy.[/td][/tr]
+[tr][td][b]8[/b][/td][td]Combat craft / Turrets[/td][td][b]Secure Pools[/b]: Flanks around map center to capture free scrap pools (favoring map edges) and destroy lone enemy extractors. Turrets deploy facing enemy.[/td][/tr]
+[tr][td][b]9[/b][/td][td]Recycler[/td][td][b]Auto Service Pod[/b]: Toggles automatic pod drops from Recycler every 5-15s while idle with scrap (stops if >=8 pods nearby).[/td][/tr]
+[tr][td][b]Space[/b] (Go To)[/td][td]Any combat unit[/td][td][b]Reactive Go To[/b]: Moves to destination, turns to engage attackers, then resumes route after combat.[/td][/tr]
+[tr][td][b]Ctrl+Space[/b][/td][td]Any unit[/td][td][b]Forced Go To[/b]: Moves straight to destination, strictly ignoring hostile fire along the path.[/td][/tr]
+[tr][td][b]Ctrl+2[/b] / [b]Nav#[/b][/td][td]Any unit[/td][td][b]Forced Go To Nav[/b]: Moves to specified Nav beacon without stopping to fight.[/td][/tr]
+[tr][td][b]Slot 5[/b] (Pick Me Up)[/td][td]Group selection (2+ units)[/td][td][b]Smart Pickup[/b]: The healthiest eligible craft answers, so a whole or lightly damaged unit goes before a barely-alive one; other units immediately resume previous posts and orders.[/td][/tr]
+[/table]
+
+[h3]Command Slot 6 (Autonomous Roles)[/h3]
+[list]
+[*][b]6 on Combat Craft (Hunt)[/b]: Autonomous patrol engaging any enemy within 250m. Assists heavy assault units and walkers.
+[*][b]6 on Scavenger (Find Pool)[/b]: Navigates to nearest safe scrap pool and deploys; scavenges loose scrap if pools are full.
+[*][b]6 on Service Truck (Heal All)[/b]: Field medics distribute across combat units (heavies get 2 medics). Repairs allies and retreats home if base is critically damaged.
+[*][b]6 on Turret (Defend Pools)[/b]: Dispatches the configured turret share to forward pools, facing the enemy. 100% sends all.
+[/list]
+
+[h3]Tactical AI and Micro-Management[/h3]
+[list]
+[*][b]Anti-Stuck & Line-of-Fire[/b]: Stuck units jump free to clear ground; units blocking friendly fire step aside.
+[*][b]Self-Sustaining Logistics[/b]: Defend and Hunt units low on hull (<25%, default) or ammo (<8%) disengage to service at nearby pods or bay, then resume their roles.
+[*][b]Scavenger Distribution[/b]: Scavengers avoid crowding loose scrap (max 2/pile) and route to open scrap fields.
+[/list]
+
+[h3]In-Game VRV Orders Menu (Esc > Play > VRV Orders >>)[/h3]
+[list]
+[*][b]Turret Dispatch Ratios[/b]: Independent Defend Pools and Secure Pools sliders (10%-100%, default 50%) set how many turrets go.
+[*][b]Auto Target in Combat[/b]: Locks nearest visible enemy within 180m when unassigned, prioritizing frontal attackers.
+[*][b]AutoBuild at Cap[/b]: Auto-builds selected combat craft at full scrap; auto-builds emergency scavenger if none remain.
+[*][b]New Units Autonomy & Groups[/b]: Fresh units start their roles immediately and merge into matching unit-type groups.
+[*][b]Quiet Radio[/b]: Suppresses autonomous order chatter while preserving voice confirmations for player commands.
+[*][b]Heal All Sub-Menu[/b]: Medic follow policies (All Army, Defend-only, Base-only) and base repair thresholds.
+[/list]
+
+[b]Aces Advanced[/b]: Esc > Play > Advanced opens all eight settings for each side during a game.
+
+[img]https://i.ibb.co/prhKwncZ/lk9ldxlh.png[/img]
+[img]https://i.ibb.co/Xf7jGntS/1xqs4eej.png[/img]
+[h2]Key Features[/h2]
+[h3]Instant Action Skirmish on 179 Maps[/h3]
+[list]
+[*]Every installed multiplayer strategy map becomes an Instant Action skirmish: [b]179 maps[/b] with the VSR, Aegeis and Gravey map packs.
+[*][b]Up to 14 AI Computers[/b] on FFA layouts, each with custom race selection and alliance diplomacy (2v2, FFA, co-op with AI allies).
+[*]Full game setup panel: Difficulty, AI Scrap Bonus, Player Force, VSR Mode, AI Plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), Sniper rules, and AI Commander.
+[/list]
+
+[h3]Advanced Computer AI and Hover Aces[/h3]
+[list]
+[*]Computers escort constructors and assault columns, maintain repair convoys, secure forward scrap fields, and tactically retreat wounded fighters.
+[*][b]AI Commander[/b]: Roaming enemy commanders patrol their sector, coordinate raids, and taunt the human player in combat.
+[*][b]Hover Aces[/b]: Craft realistically jump, elevate, and strafe mid-air during intense combat engagements (presets: Light, Medium, Flying, Vets Around).
+[/list]
+
+[h2]Multiplayer & MPI Co-op[/h2]
+[b]MPI co-op, Strategy PvP and ST Capture[/b] use the VRV mission DLLs. Two-client acceptance is still pending.
+[list]
+[*]Background automation includes field medics, scavenger pool finding, turret defense, smart pickup and group consolidation. Live multiplayer behavior still needs verification.
+[*]All players in a network match must have identical VRV and VSR versions installed.
+[*]Host setup and Hover Aces synchronization remain subject to two-client testing.
+[/list]
+
+[h2]Credits[/h2]
+[list]
+[*][b]VSR Team[/b]: General BlackDragon, Zero Angel, Feared_1, Vearie, and the VSR community.
+[*][b]Asset Creators[/b]: General BlackDragon, Jayden, Aegeis, Gravey, Boxhead, ExE, and community map authors.
+[*][b]BZ2 1.3 Engine & Mission Source[/b]: Nathan Mates, Ken Miller, and BZ2 1.3 developers.
+[*][b]BZCC Stock Expansion[/b]: AI_Unit (JJ173).
+[*][b]ExtraUtilities2[/b]: VTrider (https://github.com/VTrider/ExtraUtilities2
+https://steamcommunity.com/sharedfiles/filedetails/?id=3515140097).
+[/list]

@@ -1,0 +1,309 @@
+<#
+.SYNOPSIS
+Checks the hover aces block of the in-game Esc menu: New-EscapeMenu.ps1 adds
+it to the game's escape screen exactly once (also when run on its own
+output) and leaves a file without the expected events alone; the block
+(vrv_escape_aces.cfg from New-InstantPages.ps1) binds the hover aces
+variables and its presets match page 2's; the VRV Orders page
+(vrv_escape_orders.cfg) is run, opened from the block, faded out with every
+tab, and binds the variables UnitOrders.cpp reads, with its ranges; so does
+the Heal All page (vrv_escape_heal.cfg, opened from VRV Orders), whose own
+variables vrv_heal_vars.cfg makes with HealAll.cpp's defaults and ranges.
+#>
+[CmdletBinding()]
+Param([string]$SourceRoot)
+
+$ErrorActionPreference = 'Stop'
+$repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
+$work = Join-Path ([IO.Path]::GetTempPath()) "VRV-escape-$([guid]::NewGuid().ToString('N'))"
+$game = Join-Path $work 'game'
+$out = Join-Path $work 'out'
+$pages = Join-Path $work 'Shell'
+New-Item -ItemType Directory -Force $game | Out-Null
+$script:checks = 0
+
+function Assert([bool]$Condition, [string]$Message) {
+	$script:checks++
+	if (-not $Condition) { throw $Message }
+}
+
+function Count([string]$Text, [string]$Literal) { return ([regex]::Matches($Text, [regex]::Escape($Literal))).Count }
+
+try {
+	# The game's escape screen, cut down to what the script touches.
+	$events = @('Control::ActivateSelf', 'Control::Activate', 'Control::DeactivateSelf', 'Play', 'Graphic', 'Sound', 'Load', 'Input', 'Quit')
+	$stock = "// Escape`r`nExec(`"bzescape_play.cfg`");`r`nExec(`"bzescape_load.cfg`");`r`n`r`nCreateControl(`"EscapePanel`", `"WINDOW`")`r`n{`r`n" +
+		(($events | ForEach-Object { "`tOnEvent(`"$_`")`r`n`t{`r`n`t`tCmd(`"x.$($_.Replace(':', ''))`");`r`n`t}`r`n" }) -join '') + "}`r`n"
+	[IO.File]::WriteAllText((Join-Path $game 'bzescape.cfg'), $stock, [Text.Encoding]::ASCII)
+
+	$written = & (Join-Path $repo 'tools/New-EscapeMenu.ps1') -Source @($game) -OutDir $out
+	Assert ($null -ne $written) 'The escape screen must be written.'
+	$text = [IO.File]::ReadAllText((Join-Path $out 'bzescape.cfg'))
+	Assert ((Count $text 'Exec("vrv_escape_aces.cfg");') -eq 1) 'The block must be run once.'
+	Assert ($text.IndexOf('Exec("vrv_escape_aces.cfg");') -gt $text.IndexOf('Exec("bzescape_load.cfg");')) 'The block runs after the game''s pages.'
+	Assert ((Count $text 'Exec("vrv_escape_orders.cfg");') -eq 1) 'The VRV Orders page must be run once.'
+	Assert ($text.IndexOf('Exec("vrv_escape_orders.cfg");') -gt $text.IndexOf('Exec("vrv_escape_aces.cfg");')) 'The page runs after the block.'
+	Assert ((Count $text 'Exec("vrv_escape_heal.cfg");') -eq 1) 'The Heal All page must be run once.'
+	Assert ($text.IndexOf('Exec("vrv_escape_heal.cfg");') -gt $text.IndexOf('Exec("vrv_escape_orders.cfg");')) 'The Heal All page runs after VRV Orders.'
+	# Per event: the block's action, then the page's (none on ActivateSelf).
+	$expect = @{ 'Control::ActivateSelf' = @('Activate', $null); 'Control::DeactivateSelf' = @('Deactivate', 'Deactivate')
+		'Play' = @('FadeIn', 'FadeOut'); 'Graphic' = @('FadeOut', 'FadeOut'); 'Sound' = @('FadeOut', 'FadeOut')
+		'Load' = @('FadeOut', 'FadeOut'); 'Input' = @('FadeOut', 'FadeOut') }
+	foreach ($e in $expect.GetEnumerator()) {
+		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
+		$callback=if($e.Key -eq 'Control::ActivateSelf') { '\s*Cmd\("script\.vrv\.escape\.enter"\);[^\r\n]*' } elseif($e.Key -eq 'Control::DeactivateSelf') { '\s*Cmd\("script\.vrv\.escape\.leave"\);[^\r\n]*' } else { '' }
+		$navAction=if($e.Key -in @('Control::ActivateSelf','Control::DeactivateSelf')) {'Deactivate'} else {'FadeOut'}
+		$m = [regex]::Match($text, "(?s)OnEvent\(`"$([regex]::Escape($e.Key))`"\)\s*\{\s*Cmd\([^;]*;\s*$($e.Value[0])\(`"\|VrvEscapeAces`"\);$pageAction$callback\s*$navAction\(`"\|VrvEscapeNetwork`"\);[^\r\n]*\s*\}")
+		Assert $m.Success "Event $($e.Key) must run the game's commands, then $($e.Value[0]) the block and $($e.Value[1]) the pages last."
+	}
+	Assert ((Count $text '|VrvEscapeAces') -eq $expect.Count) 'No other event touches the block.'
+	Assert ((Count $text '|VrvEscapeOrders') -eq ($expect.Count - 1)) 'No other event touches the page.'
+	Assert ((Count $text '|VrvEscapeHeal') -eq ($expect.Count - 1)) 'No other event touches the Heal All page.'
+	foreach ($e in $events) { Assert ($text.Contains("Cmd(`"x.$($e.Replace(':', ''))`");")) "The game's $e commands must stay." }
+
+	# Its own output first in the search order: the same file again.
+	& (Join-Path $repo 'tools/New-EscapeMenu.ps1') -Source @($out, $game) -OutDir $out | Out-Null
+	Assert ([IO.File]::ReadAllText((Join-Path $out 'bzescape.cfg')) -eq $text) 'A second run must write the same file.'
+
+	# An escape screen without the Play event is left alone.
+	$other = Join-Path $work 'other'
+	New-Item -ItemType Directory -Force $other | Out-Null
+	[IO.File]::WriteAllText((Join-Path $other 'bzescape.cfg'), $stock.Replace('OnEvent("Play")', 'OnEvent("Game")'), [Text.Encoding]::ASCII)
+	$none = Join-Path $work 'none'
+	$result = & (Join-Path $repo 'tools/New-EscapeMenu.ps1') -Source @($other) -OutDir $none -WarningAction SilentlyContinue
+	Assert ($null -eq $result -and -not (Test-Path (Join-Path $none 'bzescape.cfg'))) 'An unknown escape screen must stay the game''s.'
+
+	# The block itself.
+	& (Join-Path $repo 'tools/New-InstantPages.ps1') -OutDir $pages | Out-Null
+	$block = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_aces.cfg'))
+	$page = [IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant_xo_VRV.cfg'))
+	Assert ($block.Contains('CreateControl("VrvEscapeAces", "WINDOW")')) 'The block window must be VrvEscapeAces.'
+	Assert ($block.IndexOf('Exec("vrv_heal_vars.cfg");') -ge 0 -and $block.IndexOf('Exec("vrv_heal_vars.cfg");') -lt $block.IndexOf('CreateControl("VrvEscapeAces"')) 'Landing variables exist before the first page binds its radio controls.'
+	Assert ($block.Contains('Size(760, 345);')) 'The block window must cover the Play page.'
+	foreach ($b in @(@{ Name = 'HoverOff'; Var = 'bool4'; Value = 0 }, @{ Name = 'HoverOn'; Var = 'bool4'; Value = 1 },
+			@{ Name = 'AllyOff'; Var = 'bool12'; Value = 0 }, @{ Name = 'AllyOn'; Var = 'bool12'; Value = 1 })) {
+		$m = [regex]::Match($block, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"options\.instant\.([a-z]+\d+)`"\);\s*Value\((\d+)\);")
+		Assert ($m.Success -and $m.Groups[1].Value -eq $b.Var -and [int]$m.Groups[2].Value -eq $b.Value) "Esc menu: $($b.Name) must set $($b.Var) to $($b.Value)."
+	}
+	foreach ($s in @(@{ Name = 'HoverChanceSlider'; Var = 'bool5' }, @{ Name = 'AllyChanceSlider'; Var = 'bool13' })) {
+		$m = [regex]::Match($block, "(?s)CreateControl\(`"$($s.Name)`", `"SLIDER`"\).*?UseVar\(`"options\.instant\.([a-z]+\d+)`"\)")
+		Assert ($m.Success -and $m.Groups[1].Value -eq $s.Var) "Esc menu: $($s.Name) must bind $($s.Var)."
+	}
+	foreach ($v in 4..19) {
+		$range = [regex]::Match($page, "SetIntegerRange\(`"options\.instant\.bool$v`", -?\d+, -?\d+\);").Value
+		Assert ($range -and $block.Contains($range)) "Esc menu: bool$v must have page 2's range."
+	}
+	foreach ($preset in @('Light', 'Medium', 'Flying', 'Vets')) {
+		$a = [regex]::Match($block, "(?s)OnEvent\(`"SetPreset$preset`"\)\s*\{(.*?)\}").Groups[1].Value
+		$b = [regex]::Match($page, "(?s)OnEvent\(`"SetPreset$preset`"\)\s*\{(.*?)\}").Groups[1].Value
+		foreach($slot in 4..19) {
+			$pattern='Cmd\("options\.instant\.bool'+$slot+' (-?\d+)"\)'
+			$quick=[regex]::Match($a,$pattern); $setup=[regex]::Match($b,$pattern)
+			$expected=[int]$setup.Groups[1].Value
+			Assert ($quick.Success -and $setup.Success -and [int]$quick.Groups[1].Value -eq $expected) "Esc $preset slot${slot}: live motion settings must match the moderate setup preset."
+		}
+		$expectedBob=@{Light=1;Medium=2;Flying=2;Vets=3}[$preset]
+		$expectedLift=@{Light=4;Medium=5;Flying=6;Vets=8}[$preset]
+		Assert ($b.Contains('Cmd("options.instant.bool7 '+$expectedBob+'");') -and $b.Contains('Cmd("options.instant.bool11 '+$expectedLift+'");')) 'Setup preset Bob/Lift use the requested moderate values.'
+	}
+	# The Play page's left column starts at x 50 and its right one at 390
+	# (bzescape_play.cfg); its last left row ends near y 225.
+	$aces = [regex]::Match($block, '(?s)CreateControl\("Aces", "WINDOW"\)\s*\{\s*Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
+	Assert ($aces.Success -and [int]$aces.Groups[1].Value -eq 50 -and [int]$aces.Groups[2].Value -ge 228) 'Esc menu: the block starts under the left column.'
+	$inner = [int]$aces.Groups[3].Value
+	Assert ([int]$aces.Groups[1].Value + $inner -le 385) 'Esc menu: the block must stay left of the right column.'
+	Assert ([int]$aces.Groups[2].Value + [int]$aces.Groups[4].Value -le 345) 'Esc menu: the block must end inside the Play page.'
+	$navAt=$block.IndexOf('CreateControl("Navigation", "WINDOW")')
+	Assert ($navAt -gt $aces.Index) 'Lower-right navigation must be separate from the hover settings column.'
+	foreach ($m in [regex]::Matches($block.Substring($aces.Index + $aces.Length, $navAt-$aces.Index-$aces.Length), 'Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
+		Assert ([int]$m.Groups[1].Value + [int]$m.Groups[3].Value -le $inner) 'Esc menu: a row is wider than the block.'
+		Assert ([int]$m.Groups[2].Value + [int]$m.Groups[4].Value -le [int]$aces.Groups[4].Value) 'Esc menu: a row is below the block.'
+	}
+	$nav=$block.Substring($navAt)
+	$ordersPage=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_orders.cfg'))
+	$varsPage=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_heal_vars.cfg'))
+	Assert ($varsPage.Contains('CreateInteger("vrv.orders.autobasenav", 1);')) 'AutoBaseNav variable exists and defaults On.'
+	foreach($toggle in @(@{Name='BaseNavOff';Value=0},@{Name='BaseNavOn';Value=1})) {
+		$buttonBody=[regex]::Match($ordersPage,'(?s)CreateControl\("'+$toggle.Name+'", "BUTTON"\).*?UseVar\("vrv.orders.autobasenav"\);\s*Value\((\d+)\);')
+		Assert ($buttonBody.Success -and [int]$buttonBody.Groups[1].Value -eq $toggle.Value) 'Base nav buttons bind their explicit On/Off values.'
+	}
+	# Every VRV button on the Play page sits on the stock grid: stock buttons
+	# are Size(65, 4) with BorderSize(4), columns start at x 55 (left) and 395
+	# (right) every 80 units, and button lines are 16 below a row title on the
+	# 30-unit row rhythm (left 246/276/306/336, right 306/336 here).
+	$window = { param([string]$Name) [regex]::Match($block, '(?s)CreateControl\("' + $Name + '", "WINDOW"\)\s*\{\s*Position\((\d+), (\d+)\);') }
+	$origins = @{}
+	foreach ($name in @('Aces', 'Navigation', 'Landing')) {
+		$w = & $window $name
+		Assert $w.Success "Esc menu: window $name is missing."
+		$origins[$name] = @([int]$w.Groups[1].Value, [int]$w.Groups[2].Value, $w.Index)
+	}
+	$order = @('Aces', 'Navigation', 'Landing') | Sort-Object { $origins[$_][2] }
+	for ($k = 0; $k -lt $order.Count; $k++) {
+		$name = $order[$k]; $from = $origins[$name][2]
+		$end = $block.IndexOf('CreateControl("VrvEscapeNetwork"')
+		if ($end -lt 0) { $end = $block.Length }
+		$to = if ($k + 1 -lt $order.Count) { $origins[$order[$k + 1]][2] } else { $end }
+		foreach ($m in [regex]::Matches($block.Substring($from, $to - $from), '(?s)CreateControl\("(\w+)", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\); ?\s*Size\((\d+), (\d+)\);\s*BorderSize\((\d+)\)')) {
+			$x = $origins[$name][0] + [int]$m.Groups[2].Value; $y = $origins[$name][1] + [int]$m.Groups[3].Value
+			$label = "$name/$($m.Groups[1].Value) at ($x, $y)"
+			Assert ([int]$m.Groups[4].Value -eq 65 -and [int]$m.Groups[5].Value -eq 4 -and [int]$m.Groups[6].Value -eq 4) "Esc menu: $label is not a stock-size button."
+			Assert ((($x - 55) % 80 -eq 0 -and $x -le 295) -or (($x - 395) % 80 -eq 0 -and $x -ge 395 -and $x -le 635)) "Esc menu: $label is off the column grid."
+			Assert (($y - 246) % 30 -eq 0 -and $y -ge 246 -and $y -le 336) "Esc menu: $label is off the row lines."
+		}
+	}
+	Assert ($origins['Navigation'][0] + 5 -eq 555 -and $origins['Navigation'][1] + 6 -eq 306) 'Orders and Heal buttons share the Mouse Acceleration line after its On button.'
+	foreach($landing in @(@{Name='Play'; Value=0},@{Name='Orders'; Value=1},@{Name='Heal'; Value=2})) {
+		$match=[regex]::Match($nav,'(?s)CreateControl\("Land'+$landing.Name+'".*?UseVar\("vrv\.escape\.landing"\); Value\((\d)\);')
+		Assert ($match.Success -and [int]$match.Groups[1].Value -eq $landing.Value) "Exclusive landing radio missing: $($landing.Name)"
+	}
+	Assert ($nav.Contains('Cmd("script.vrv.escape.openheal");') -and $nav.Contains('Cmd("script.vrv.escape.openorders");')) 'Both lower-right buttons enter the exclusive page transition.'
+	Assert ($block.Contains('Text("Advanced >>");') -and $block.Contains('Cmd("script.vrv.escape.openaces");')) 'Play Advanced opens the full Aces settings page.'
+	# The VRV Orders page: opened from the block, back to the Play page, the
+	# variables UnitOrders.cpp reads, with its ranges.
+	$orders = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_orders.cfg'))
+	$code = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\UnitOrders.cpp'))
+	Assert ($orders.Contains('CreateControl("VrvEscapeOrders", "WINDOW")')) 'The page window must be VrvEscapeOrders.'
+	Assert ($orders.Contains('Size(760, 345);')) 'The page must be the size of the Play page.'
+	$open = [regex]::Match($block, '(?s)OnEvent\("OpenOrders"\)\s*\{(.*?)\}').Groups[1].Value
+	Assert ($block.Contains('NotifyParent("Button::Press", "OpenOrders");') -and $open.Contains('Cmd("script.vrv.escape.openorders");') -and
+		$open -notmatch 'FadeIn|FadeOut') 'Orders button must use the exclusive controller, without queued fades.'
+	$back = [regex]::Match($orders, '(?s)OnEvent\("BackToPlay"\)\s*\{(.*?)\}').Groups[1].Value
+	Assert ($back.Contains('Cmd("script.vrv.escape.opengame");') -and $back -notmatch 'FadeIn|FadeOut') 'Back uses the controller to restore the native page and Aces block.'
+	foreach ($b in @(@{ Name = 'ScavOff'; Var = 'bool20'; Value = 1 }, @{ Name = 'ScavOn'; Var = 'bool20'; Value = 0 },
+			@{ Name = 'NewDefend'; Var = 'bool24'; Value = 0 }, @{ Name = 'NewHunt'; Var = 'bool24'; Value = 1 },
+			@{ Name = 'NewOff'; Var = 'bool24'; Value = 2 }, @{ Name = 'StackOff'; Var = 'bool25'; Value = 1 },
+			@{ Name = 'StackOn'; Var = 'bool25'; Value = 0 }, @{ Name = 'TalkOff'; Var = 'bool27'; Value = 0 },
+			@{ Name = 'TalkOn'; Var = 'bool27'; Value = 1 })) {
+		$m = [regex]::Match($orders, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"options\.instant\.([a-z]+\d+)`"\);\s*Value\((\d+)\);")
+		Assert ($m.Success -and $m.Groups[1].Value -eq $b.Var -and [int]$m.Groups[2].Value -eq $b.Value) "VRV Orders: $($b.Name) must set $($b.Var) to $($b.Value)."
+	}
+	foreach ($s in @(@{ Name = 'RepairSlider'; Var = 'vrv.orders.repairpercent' }, @{ Name = 'PodSlider'; Var = 'vrv.orders.podseconds' })) {
+		$m = [regex]::Match($orders, "(?s)CreateControl\(`"$($s.Name)`", `"SLIDER`"\).*?UseVar\(`"([^`"]+)`"\)")
+		Assert ($m.Success -and $m.Groups[1].Value -eq $s.Var) "VRV Orders: $($s.Name) must bind $($s.Var)."
+	}
+	$m = [regex]::Match($orders, "(?s)CreateControl\(`"SecureTurretsSlider`", `"SLIDER`"\).*?UseVar\(`"vrv\.orders\.turretsecureshare`"\)")
+	Assert $m.Success "VRV Orders: SecureTurretsSlider must bind vrv.orders.turretsecureshare."
+	Assert ([regex]::IsMatch($orders,'(?s)CreateControl\("DefendTurretsSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.turretdefendshare"\)')) 'Defend Pools exposes its independent turret share slider.'
+	$depth=[regex]::Match($orders,'(?s)CreateControl\("DefendDepthSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.defenddeepness"\)')
+	Assert $depth.Success 'Turret Defend Deepness must expose its own slider.'
+	Assert ($orders.Contains('Text("Next turret Defend Deepness: %d%%");')) 'The next-order Deepness must be visible beside its slider.'
+	$depthVars=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_heal_vars.cfg'))
+	Assert ($depthVars.Contains('SetIntegerRange("vrv.orders.defenddeepness", 10, 100);')) 'Deepness uses the requested10 to100 percent limits.'
+	foreach ($mode in @(@{Name='SecureSide'; Value=0}, @{Name='SecureMid'; Value=1}, @{Name='SecureAggressive'; Value=2})) {
+		$pattern='(?s)CreateControl\("'+$mode.Name+'".*?UseVar\("vrv\.orders\.securemode"\);\s*Value\('+$mode.Value+'\);'
+		Assert ([regex]::IsMatch($orders,$pattern)) "Secure Pools mode button missing or bound incorrectly: $($mode.Name)"
+	}
+	foreach ($mode in @(@{Name='HuntChaos'; Value=0}, @{Name='HuntGroup'; Value=1}, @{Name='HuntAdaptive'; Value=2})) {
+		$pattern='(?s)CreateControl\("'+$mode.Name+'".*?UseVar\("vrv\.orders\.huntmode"\);\s*Value\('+$mode.Value+'\);'
+		Assert ([regex]::IsMatch($orders,$pattern)) "Hunt mode button missing or bound incorrectly: $($mode.Name)"
+	}
+	# Both pages follow the Play page grid: every choice and navigation button
+	# is a stock Size(65, 4) button in a column of the left (x 5, 85, 165) or
+	# right (x 355, 435, 515) half, and every row heading is left-justified.
+	# The AutoBuild table (Build*) is a grid of its own.
+	$healPage = [IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_heal.cfg'))
+	foreach ($page in @(@{ Name = 'VRV Orders'; Text = $orders }, @{ Name = 'Heal All'; Text = $healPage })) {
+		foreach ($m in [regex]::Matches($page.Text, '(?s)CreateControl\("(\w+)", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
+			$name = $m.Groups[1].Value
+			if ($name -like 'Build*') { continue }
+			Assert ([int]$m.Groups[4].Value -eq 65 -and [int]$m.Groups[5].Value -eq 4) "$($page.Name): $name is not a stock-size button."
+			Assert (@(5, 85, 165, 355, 435, 515) -contains [int]$m.Groups[2].Value) "$($page.Name): $name at x $($m.Groups[2].Value) is off the column grid."
+		}
+		foreach ($m in [regex]::Matches($page.Text, '(?s)CreateControl\("(\w+Title)", "STATIC"\)\s*\{([^{}]*)\}')) {
+			Assert ($m.Groups[2].Value.Contains('JustifyText("LEFT")')) "$($page.Name): heading $($m.Groups[1].Value) is not left-justified."
+		}
+	}
+	$buildOff = [regex]::Match($orders, '(?s)CreateControl\("BuildOff", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);')
+	$buildFirst = [regex]::Match($orders, '(?s)CreateControl\("BuildFactoryFirst", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);')
+	Assert ($buildOff.Groups[1].Value -eq $buildFirst.Groups[1].Value -and [int]$buildOff.Groups[2].Value -eq [int]$buildFirst.Groups[2].Value + 26) 'AutoBuild Off is the third row of the Recycler/Factory column.'
+	foreach ($hint in @(
+		@{Name='HuntTitle'; X=350; Y=256; Text='Hunt (6): tactics for new Hunt orders'},
+		@{Name='HuntChaosNote'; X=349; Y=286; Text='Circle + intercept'},
+		@{Name='HuntGroupNote'; X=429; Y=286; Text='Stay in formation'},
+		@{Name='HuntAdaptiveNote'; X=509; Y=286; Text='Flank + heavy'}
+	)) {
+		$hintBlock=[regex]::Match($orders,'(?s)CreateControl\("'+$hint.Name+'", "STATIC"\)\s*\{([^}]+)\}').Groups[1].Value
+		Assert ($hintBlock.Contains('Text("'+$hint.Text+'");')) "Hunt heading or mode explanation missing: $($hint.Name)"
+		$rect=[regex]::Match($hintBlock,'Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
+		Assert ($rect.Success -and [int]$rect.Groups[1].Value -eq $hint.X -and [int]$rect.Groups[2].Value -eq $hint.Y -and
+			[int]$rect.Groups[1].Value+[int]$rect.Groups[3].Value -le 660 -and
+			[int]$rect.Groups[2].Value+[int]$rect.Groups[4].Value -le 300) "Hunt explanation must fit beside navigation and above/below its buttons: $($hint.Name)"
+	}
+	foreach ($v in @('bool20', 'bool23', 'bool24', 'bool25', 'bool26', 'bool27', 'bool28')) {
+		Assert ($code.Contains("`"options.instant.$v`"")) "UnitOrders.cpp must read options.instant.$v."
+	}
+	# AutoBuild's item names: the strings the DLL fills, shown as they are.
+	foreach($choice in @(
+		@{Name='BuildOff';Var='vrv.orders.buildpriority';Value=0},
+		@{Name='BuildRecyclerFirst';Var='vrv.orders.buildpriority';Value=1},
+		@{Name='BuildFactoryFirst';Var='vrv.orders.buildpriority';Value=2})) {
+		$m=[regex]::Match($orders,'(?s)CreateControl\("'+$choice.Name+'".*?UseVar\("'+[regex]::Escape($choice.Var)+'"\);\s*Value\((\d+)\);')
+		Assert ($m.Success -and [int]$m.Groups[1].Value -eq $choice.Value) "AutoBuild priority choice missing: $($choice.Name)"
+	}
+	foreach ($kind in @('Recycler', 'Factory')) {
+		$list = [regex]::Match($code, "k$($kind.ToUpper())_NAME_STRINGS\[9\] = \{ ([0-9, ]+) \};")
+		Assert $list.Success "UnitOrders.cpp: k$($kind.ToUpper())_NAME_STRINGS not found."
+		$strings = @($list.Groups[1].Value -split ',\s*' | ForEach-Object { [int]$_ })
+		Assert ($strings.Count -eq 9) "UnitOrders.cpp: k$($kind.ToUpper())_NAME_STRINGS must list 9 strings."
+		for ($n = 1; $n -le 9; $n++) {
+			$choice=[regex]::Match($orders,'(?s)CreateControl\("Build'+$kind+$n+'".*?UseVar\("vrv.orders.build'+$kind.ToLowerInvariant()+'item"\);\s*Value\((\d+)\);')
+			Assert ($choice.Success -and [int]$choice.Groups[1].Value -eq $n) "Independent AutoBuild radio choice missing: $kind $n"
+			$var = "options.instant.string$($strings[$n - 1])"
+			$m = [regex]::Match($orders, "(?s)CreateControl\(`"Build$($kind)Name$n`", `"STATIC`"\).*?Text\(`"%s`"\);\s*UseVar\(`"$([regex]::Escape($var))`"\)")
+			Assert $m.Success "VRV Orders: Build$($kind)Name$n must show $var."
+		}
+	}
+	$ranges = @{ 'vrv.orders.repairpercent' = 'kREPAIR_PERCENT_MIN = (\d+), kREPAIR_PERCENT_MAX = (\d+)'; 'vrv.orders.podseconds' = 'kPOD_SECONDS_MIN = (\d+), kPOD_SECONDS_MAX = (\d+)' }
+	foreach ($r in $ranges.GetEnumerator()) {
+		$m = [regex]::Match($code, $r.Value)
+		Assert $m.Success "UnitOrders.cpp: the range of $($r.Key) not found."
+		Assert ($orders.Contains("SetIntegerRange(`"$($r.Key)`", $($m.Groups[1].Value), $($m.Groups[2].Value));")) "VRV Orders: $($r.Key) must have the DLL's range."
+	}
+	# The Heal All page: opened from VRV Orders and back, its variables made
+	# by vrv_heal_vars.cfg (which the DLL runs) with HealAll.cpp's defaults
+	# and ranges, and read by UnitOrders.cpp.
+	$heal = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_heal.cfg'))
+	$vars = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_heal_vars.cfg'))
+	$healCode = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\HealAll.cpp'))
+	Assert ($heal.Contains('CreateControl("VrvEscapeHeal", "WINDOW")')) 'The Heal All window must be VrvEscapeHeal.'
+	Assert ($heal.Contains('Size(760, 345);')) 'The Heal All page must be the size of the Play page.'
+	Assert ($heal.Contains('Exec("vrv_heal_vars.cfg");')) 'The Heal All page must make its variables.'
+	Assert ($code.Contains('kHEAL_VARS_CFG = "vrv_heal_vars.cfg"')) 'UnitOrders.cpp must run vrv_heal_vars.cfg.'
+	$openHeal = [regex]::Match($orders, '(?s)OnEvent\("OpenHeal"\)\s*\{(.*?)\}').Groups[1].Value
+	Assert ($orders.Contains('NotifyParent("Button::Press", "OpenHeal");') -and $openHeal.Contains('Cmd("script.vrv.escape.openheal");') -and
+		$openHeal -notmatch 'FadeIn|FadeOut') 'Orders to Heal uses the exclusive controller.'
+	$backHeal = [regex]::Match($heal, '(?s)OnEvent\("BackToOrders"\)\s*\{(.*?)\}').Groups[1].Value
+	Assert ($backHeal.Contains('Cmd("script.vrv.escape.openorders");') -and $backHeal -notmatch 'FadeIn|FadeOut') 'Heal to Orders uses the exclusive controller.'
+	foreach ($b in @(@{ Name = 'ModeMedics'; Value = 0 }, @{ Name = 'ModeDefend'; Value = 1 }, @{ Name = 'ModeBase'; Value = 2 })) {
+		$m = [regex]::Match($heal, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"vrv\.heal\.mode`"\);\s*Value\((\d+)\);")
+		Assert ($m.Success -and [int]$m.Groups[1].Value -eq $b.Value) "Heal All: $($b.Name) must set vrv.heal.mode to $($b.Value)."
+	}
+	$healVars = @(
+		@{ Var = 'mode'; Field = 'Mode'; Slider = $null; Const = 'kOPT_HEAL_MODE_VAR' },
+		@{ Var = 'recycler'; Field = 'RecyclerPercent'; Slider = 'RecyclerSlider'; Const = 'kOPT_HEAL_RECYCLER_VAR' },
+		@{ Var = 'factory'; Field = 'FactoryPercent'; Slider = 'FactorySlider'; Const = 'kOPT_HEAL_FACTORY_VAR' },
+		@{ Var = 'buildings'; Field = 'BuildingsPercent'; Slider = 'BuildingsSlider'; Const = 'kOPT_HEAL_BUILDINGS_VAR' },
+		@{ Var = 'share'; Field = 'BaseShare'; Slider = 'ShareSlider'; Const = 'kOPT_HEAL_SHARE_VAR' },
+		@{ Var = 'patient'; Field = 'PatientPercent'; Slider = 'PatientSlider'; Const = 'kOPT_HEAL_PATIENT_VAR' })
+	foreach ($h in $healVars) {
+		$var = "vrv.heal.$($h.Var)"
+		Assert ($code.Contains("$($h.Const) = `"$var`"")) "UnitOrders.cpp must read $var."
+		$default = [regex]::Match($healCode, "S\.$($h.Field) = (\w+);")
+		$range = [regex]::Match($healCode, "Range::Clamp\(S\.$($h.Field), ([^,]+), ([^,]+), d\.$($h.Field), ok\);")
+		Assert ($default.Success -and $range.Success) "HealAll.cpp: the default or range of $($h.Field) not found."
+		$min = $range.Groups[1].Value; $max = $range.Groups[2].Value
+		if ($max -eq 'NUM_MODES - 1') { $max = '2' }
+		$dv = $default.Groups[1].Value
+		if ($dv -eq 'MODE_MEDICS') { $dv = '0' }
+		Assert ($vars.Contains("CreateInteger(`"$var`", $dv);")) "vrv_heal_vars.cfg must make $var with HealAll's default $dv."
+		Assert ($vars.Contains("SetIntegerRange(`"$var`", $min, $max);")) "vrv_heal_vars.cfg: $var must have HealAll's range $min..$max."
+		if ($h.Slider) {
+			$m = [regex]::Match($heal, "(?s)CreateControl\(`"$($h.Slider)`", `"SLIDER`"\).*?UseVar\(`"([^`"]+)`"\)")
+			Assert ($m.Success -and $m.Groups[1].Value -eq $var) "Heal All: $($h.Slider) must bind $var."
+		}
+	}
+	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders and Heal All pages."
+} finally {
+	Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}

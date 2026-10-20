@@ -9,6 +9,8 @@
 #include "WorldRules.h"
 #include "Carriers.h"
 #include "UnitOrders.h"
+#include "UnitRadio.h"
+#include "HoverAces.h"
 
 // Runs the computer teams of a skirmish: where their bases go, their
 // starting forces, alliances, AIP plans, scrap, siege and assault
@@ -68,6 +70,8 @@ public:
 		int FirstAIPSwitch;         // seconds until AIP 0 moves on without a human recycler building; 0 = 180, < 0 = never
 		int HumanGroup;             // alliance group of the human side
 		bool AiCommander;           // AI Commander option (AiDispatch): named commander and lieutenants
+		HoverAces::Settings Hover;     // hover aces of the hostile computers (HoverAces)
+		HoverAces::Settings HoverAlly; // ... of the human side and its allied computers
 		bool SetAlliances;          // Ally()/UnAlly() by group
 		int NumHumanTeams;
 		int HumanTeams[MAX_TEAMS];  // teams of the human side; [0] is the commander team
@@ -102,6 +106,9 @@ public:
 	bool IsHostile(int k) const { return m_CPUGroup[k] != m_HumanGroup; }
 	bool IsHumanTeam(int Team) const;
 	int FindCPU(int Team) const;
+	// IA mirror matches use distinct native team colors for opposing groups.
+	// Reapply from saved races/groups after loading; never alters network colors.
+	void ApplyInstantTeamColors(void) const;
 
 	// Human players in the game, for the MPI scrap bonus (multiplayer
 	// counts change as players join and leave).
@@ -141,11 +148,17 @@ public:
 	void RemoveLooseScrap(void) { m_Ai.RemoveLooseScrap(); }
 
 	// VSR world rules (see WorldRules.h).
-	void SetMorphDeployType(int Type) { m_World.SetMorphDeployType(Type); }
 	void SetKeepNavsInside(bool On) { m_World.SetKeepNavsInside(On); }
+	// Instant Action: hover aces settings changed in the Esc menu (local
+	// games only, see HoverAces::PollInstantOptions).
+	void PollHoverOptions(int TPS) { m_Aces.PollInstantOptions(TPS); }
+	void PrimeHoverOptions(void) { m_Aces.PrimeInstantOptions(); }
 	// Reactive Go To for the local player's combat craft (UnitOrders);
 	// local games only.
 	void SetReactiveGoto(bool On) { m_Orders.SetReactiveGoto(On); }
+	// Unit orders settings from the Esc menu (Esc > VRV Orders; Instant Action).
+	void SetMenuOrders(bool On) { m_Orders.SetMenuOptions(On); }
+	bool EscapeCommand(unsigned long CRC) { return m_Orders.EscapeCommand(CRC); }
 	void PreOrdnanceHit(Handle Shooter, Handle Victim, int OrdnanceTeam, const char *OrdnanceODF)
 	{
 		m_World.PreOrdnanceHit(Shooter, Victim, OrdnanceTeam, OrdnanceODF);
@@ -154,6 +167,14 @@ public:
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
+	// State added after VRV 0.0.1 (hover aces, hunt fights) goes last in the
+	// mission's save, after everything 0.0.1 saved. The game's save reader
+	// fails the whole load ("SAVEGAME CORRUPT AT OFFSET") when a DLL reads past
+	// its data, so LoadTail() reads only when m_TailVersion says the tail is
+	// there; 0.0.1 saves load without it.
+	bool SaveTail(bool missionSave);
+	bool LoadTail(bool missionSave);
+	bool PostLoadTail(bool missionSave);
 
 private:
 	void CopyCommonSettings(const Settings &s);
@@ -163,6 +184,8 @@ private:
 	void AddScav(int k, Handle scavHandle);
 	enum PlanResult { PLAN_SET, PLAN_MISSING, PLAN_BLOCKED };
 	PlanResult TryPlan(int k, AIPType Type);
+	Vector BaseFront(int Team, const Vector &Home) const;
+	bool PrepareBaseLayout(int k, const char *AIPFile);
 	bool FirstSwitch(void);
 	Handle NearestSiegeEnemy(int k) const;
 	void DeployRecycler(int k);
@@ -212,7 +235,9 @@ private:
 		m_NumCPUScavs[MAX_CPUS],
 		m_CPUDeployTries[MAX_CPUS],
 		m_CPUDeployWaits[MAX_CPUS], // checks the recycler spent on one deploy order
-		m_AIPBaseInts[16],       // custom AIP base (64 bytes), stored as ints for Load/Save
+		m_AIPBaseInts[15],       // custom AIP base (60 bytes), stored as ints for Load/Save
+		m_TailVersion,           // kTAIL_VERSION: this save has SaveTail() data. In VRV
+		                         // 0.0.1 this was the AIP base's 16th int, always 0.
 		m_RecyclerODFInts[16],   // CPU recycler ODF (64 bytes)
 		m_VariantInts[4],        // starting variant (16 bytes)
 		i_last;
@@ -229,6 +254,10 @@ private:
 	WorldRules m_World;
 	Carriers m_Carriers;
 	UnitOrders m_Orders;
+	UnitRadio m_Radio; // not saved
+	HoverAces m_Aces; // saved by SaveTail(), last in the mission data
+	bool m_LoadTail;  // the save being loaded has SaveTail() data (not saved)
+	bool m_ApcLoaded; // LoadTail() read the APC block (not saved)
 
 	char *Variant(void) { return reinterpret_cast<char *>(m_VariantInts); }
 	const char *Variant(void) const { return reinterpret_cast<const char *>(m_VariantInts); }

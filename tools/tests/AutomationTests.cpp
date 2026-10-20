@@ -1,0 +1,141 @@
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <cmath>
+#include <vector>
+#define private public
+#include "UnitOrders.h"
+#undef private
+#include "ControllerFixtureInit.h"
+enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,Get_GOClass,Get_CFG };
+enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY };
+struct Object { bool alive=true,busy=false,powered=true;int cmd=0;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
+struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[10][64]={}; };
+static Object objects[4];static int bases[2]={1,0};
+static CachedODFInfo recycler,factory,scout,tank,scav;
+static bool selected,liveScav=true,squadSpace=true,buildable=true;
+static int scrap=50,cap=50,builtProducer,buildCalls,checks,failures;
+static Vector recyclerPos,dropoffPos,navPos;
+static int navCalls,navRemoved;
+static const char *navName;
+static char builtODF[64];
+static int GetLocalPlayerTeamNumber() {return 1;}
+static Handle GetObjectByTeamSlot(int,int slot) {return bases[slot];}
+static bool IsHumanTeam(int team) {return team==1;}
+static int GetTeamNum(Handle) {return 1;}
+static bool IsAround(Handle h) {return h>0&&h<4&&objects[h].alive;}
+static bool IsAlive2(Handle h) {return IsAround(h);}
+static bool IsBuilding(Handle) {return true;}
+static bool IsPowered(Handle h) {return objects[h].powered;}
+static bool IsBusy(Handle h) {return objects[h].busy;}
+static int GetCurrentCommand(Handle h) {return objects[h].cmd;}
+static void GetObjInfo(Handle h,int field,char *out) {strcpy_s(out,64,field==Get_CFG?objects[h].cfg:objects[h].cls);}
+static void GetPosition(Handle,Vector &p) {p=recyclerPos;}
+static Vector GetCurrentCommandWhere(Handle) {return dropoffPos;}
+static float TerrainFindFloor(float,float) {return 5.0f;}
+static Handle BuildObject(const char *odf,int team,const Vector &p) {
+    if(strcmp(odf,"ibnav")||team!=1) abort();
+    ++navCalls;navPos=p;objects[3]=Object();objects[3].cls="CLASS_NAVBEACON";return 3;
+}
+static void RemoveObject(Handle h) {if(h!=3) abort();++navRemoved;objects[h].alive=false;}
+static void SetObjectiveName(Handle h,const char *name) {if(h!=3) abort();navName=name;}
+static int GetScrap(int) {return scrap;}
+static int GetMaxScrap(int) {return cap;}
+static bool CanTeamBuildODF(int,const char*) {return buildable;}
+static bool IsCombatClassLabelName(const char *s) {return !strcmp(s,"wingman");}
+static const CachedODFInfo *GetCachedODFInfo(const char *s) {
+    if(!strcmp(s,"recycler")) return &recycler;if(!strcmp(s,"factory")) return &factory;
+    if(!strcmp(s,"scout")) return &scout;if(!strcmp(s,"tank")) return &tank;if(!strcmp(s,"scav")) return &scav;return NULL;
+}
+static bool GetODFStringInherited(const char*,const char*,const char*,char *out,size_t size) {strcpy_s(out,size,"5");return true;}
+static bool PodODF(Handle h,char *out,size_t size) {if(!IsAround(h)) return false;strcpy_s(out,size,"pod");return true;}
+static void TellOwner(Handle,const char*) {}
+static void AddToMessagesBox(const char*) {}
+static int objectiveCalls;
+static float lastShowTime;
+static bool messageNetwork;
+enum { WHITE=0xffffff };
+static bool IsNetworkOn() {return messageNetwork;}
+static void AddObjective(const char*,long,float showTime) {++objectiveCalls;lastShowTime=showTime;}
+#include "VrvMessages.h"
+static void VrvLog(const char*,...) {}
+static void Build(Handle h,const char *odf,int priority) {builtProducer=h;strcpy_s(builtODF,odf);++buildCalls;if(priority!=1) abort();}
+static void SetCommand(Handle h,int cmd,int priority) {objects[h].cmd=cmd;objects[h].busy=true;if(priority!=1) abort();}
+UnitDefense::UnitDefense() {InitDefenseFixture(*this);}
+int UnitDefense::PodsNear(const Vector&,float) const {return 0;}
+HealAll::HealAll() {memset(this,0,sizeof(*this));}
+// Select Scout explicitly to exercise a non-default Recycler choice; fresh
+// Scavenger defaults execute the production constructor in PreferencesTests.
+UnitOrders::UnitOrders() {InitOrdersFixture(*this);ResetTail();m_Build.producer=AUTOBUILD_FACTORY;m_Build.item=3;m_AutoRecyclerItem=2;m_AutoFactoryItem=3;m_AutoBuildNext=AUTOBUILD_FACTORY;}
+UnitOrders::~UnitOrders() {}
+bool UnitOrders::HasLiveScavenger(int) const {return liveScav;}
+bool UnitOrders::HasSquadSpace(int) const {return squadSpace;}
+bool UnitOrders::AnySelected(int) const {return selected;}
+int UnitOrders::SelectedOnDone(int,Handle,int &count) const {count=0;return 0;}
+#include "automation_impl.inc"
+static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
+static void Reset(UnitOrders &u) {
+    objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";
+    bases[0]=1;bases[1]=0;selected=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
+    recycler=CachedODFInfo();factory=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
+    strcpy_s(scav.baseClassLabel,"scavenger");strcpy_s(recycler.buildItems[1],"scav");strcpy_s(recycler.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
+    u=UnitOrders();u.m_TurnCounter=100;
+}
+int main() {
+    UnitOrders u;Reset(u);u.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"missing factory at Cap queues recycler Scout2");
+    Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY&&u.m_Build.item==3&&u.m_Build.kind==UnitOrders::AUTOBUILD_RECYCLER,"fallback retains selected Factory Tank while saving actual recycler producer");
+    ++u.m_TurnCounter;u.AutoBuildDone();u.AutoBuildStep(10);objects[1].busy=false;objects[1].cmd=CMD_NONE;u.AutoBuildStep(10);
+    bases[1]=2;u.AutoBuildStep(10);Check(builtProducer==2&&!strcmp(builtODF,"tank"),"configured Factory Tank resumes once factory exists");
+    Reset(u);scrap=49;u.AutoBuildStep(10);Check(buildCalls==0,"Scout fallback waits for full Cap");
+    Reset(u);liveScav=false;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"no-factory full Cap always selects Scout2");
+    Reset(u);liveScav=false;scrap=20;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"missing scavenger still recovers below Cap");
+    Reset(u);u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"explicit AutoBuild Off does not queue fallback Scouts");
+    Reset(u);selected=true;u.AutoBuildStep(10);Check(buildCalls==0,"fallback preserves player's active selection");
+    Reset(u);objects[1].busy=true;u.AutoBuildStep(10);Check(buildCalls==0,"fallback does not interrupt a manual recycler build");
+    Reset(u);squadSpace=false;u.AutoBuildStep(10);Check(buildCalls==0,"fallback respects squad capacity");
+    Reset(u);recycler.buildItems[2][0]=0;u.AutoBuildStep(10);Check(buildCalls==0,"missing Scout2 never falls through to scavenger spam");
+    Reset(u);bases[1]=2;objects[2].alive=false;u.AutoBuildStep(10);Check(builtProducer==1&&!strcmp(builtODF,"scout"),"destroyed factory slot triggers the same Scout fallback");
+    Reset(u);bases[1]=2;objects[2].busy=true;u.AutoBuildStep(10);
+    Check(builtProducer==1&&!strcmp(builtODF,"scout")&&objects[2].busy,"busy factory lets recycler produce in parallel without cancelling native factory work");
+    Reset(u);bases[1]=2;u.m_AutoRecyclerItem=7;strcpy_s(recycler.buildItems[7],"tank");objects[2].busy=true;u.AutoBuildStep(10);
+    Check(builtProducer==1&&!strcmp(builtODF,"tank"),"recycler fallback uses its independent selected unit instead of a hardcoded Scout");
+    Reset(u);bases[1]=2;u.m_Build.producer=UnitOrders::AUTOBUILD_RECYCLER;u.m_AutoBuildNext=UnitOrders::AUTOBUILD_RECYCLER;u.AutoBuildStep(10);
+    Check(builtProducer==1&&u.m_AutoBuildNext==UnitOrders::AUTOBUILD_FACTORY,"Recycler-first chooses Recycler for the first Cap and Factory next");
+    ++u.m_TurnCounter;u.AutoBuildDone();u.AutoBuildStep(10);u.AutoBuildStep(10);
+    Check(builtProducer==2&&!strcmp(builtODF,"tank")&&objects[1].busy,"next Cap starts Factory while automatic Recycler build continues");
+    Reset(u);bases[1]=2;u.AutoBuildStep(10);++u.m_TurnCounter;u.AutoBuildDone();u.AutoBuildStep(10);u.AutoBuildStep(10);
+    Check(builtProducer==1&&objects[2].busy,"next Cap can start Recycler while automatic Factory build continues");
+    Reset(u);bases[0]=0;u.AutoPods(10);Check(u.m_Tail.podTeam==-1,"default Auto Pod waits until recycler exists");
+    bases[0]=1;u.AutoPods(10);Check(u.m_Tail.podTeam==1&&buildCalls==0,"Auto Pod defaults on and waits its configured first interval");
+    u.m_TurnCounter=u.m_Tail.podNext;u.AutoPods(10);Check(buildCalls==0,"selected AutoBuild unit has priority over a pod at full Cap");
+    scrap=40;u.m_TurnCounter=u.m_Tail.podNext;u.AutoPods(10);Check(buildCalls==1&&!strcmp(builtODF,"pod"),"default Auto Pod actually queues the pod at its interval below Cap");
+    u.ToggleAutoPods();u.m_TurnCounter+=1000;u.AutoPods(10);Check(u.m_Tail.podTeam==0&&buildCalls==1,"manual Auto Pod Off is not reenabled by later updates");
+    Reset(u);u.ToggleAutoPods();u.AutoPods(10);Check(u.m_Tail.podTeam==0&&buildCalls==0,"toggling before first simulation update disables the pending default");
+    objectiveCalls=0;ShowVrvMessage("first");Check(objectiveCalls==1&&lastShowTime==7,"IA notification explicitly expires after7 seconds");
+    ShowVrvMessage("second");Check(objectiveCalls==2&&lastShowTime==7,"each new notice renews the native7-second display time");
+    messageNetwork=true;ShowVrvMessage("chat");Check(objectiveCalls==2,"network notification uses chat without opening an objective panel");
+    Reset(u);u.m_AutoBaseNav=1;navCalls=navRemoved=0;navName="";
+    recyclerPos=Vector(20,3,30);dropoffPos=Vector(120,99,130);objects[1].cmd=CMD_DROPOFF;
+    u.UpdateBaseNav();
+    Check(navCalls==1&&navPos.x==120&&navPos.z==130&&navPos.y==5&&!strcmp(navName,"Base"),"Base nav uses initial recycler Drop Off target and terrain height");
+    recyclerPos=Vector(900,0,900);dropoffPos=Vector(800,0,800);u.UpdateBaseNav();
+    Check(navCalls==1&&u.m_BaseNavPosition[3]==120,"repeated updates and recycler movement neither duplicate nor move the initial marker");
+    objects[3].alive=false;u.UpdateBaseNav();
+    Check(navCalls==2&&navPos.x==120,"destroyed Base nav returns at the captured base");
+    u.m_AutoBaseNav=0;u.UpdateBaseNav();u.UpdateBaseNav();
+    Check(navRemoved==1&&navCalls==2&&u.m_BaseNav[1]==0,"Off removes only its generated beacon once and stops rebuilding");
+    u.m_AutoBaseNav=1;u.UpdateBaseNav();
+    Check(navCalls==3&&navPos.x==120,"reenabling AutoBaseNav retains the original base anchor");
+    objects[3].cls="CLASS_RECYCLER";u.m_AutoBaseNav=0;u.UpdateBaseNav();
+    Check(navRemoved==1,"invalid loaded nav handle never deletes a non-nav object");
+    Reset(u);u.m_AutoBaseNav=0;navCalls=0;recyclerPos=Vector(0,0,0);objects[1].cmd=CMD_NONE;u.UpdateBaseNav();
+    Check(navCalls==0&&u.m_BaseNavKnown[1],"Off still captures a valid base at map origin without spawning");
+    u.m_AutoBaseNav=1;recyclerPos=Vector(200,0,200);u.UpdateBaseNav();
+    Check(navCalls==1&&navPos.x==0&&navPos.z==0,"enabling later uses the initial recycler position even at map origin");
+    Reset(u);u.m_AutoBaseNav=1;bases[0]=0;navCalls=0;u.UpdateBaseNav();
+    Check(navCalls==0&&!u.m_BaseNavKnown[1],"missing recycler waits for initial base creation");
+    bases[0]=1;objects[1].cmd=CMD_DEPLOY;dropoffPos=Vector(NAN,0,0);u.UpdateBaseNav();
+    Check(navCalls==0&&!u.m_BaseNavKnown[1],"invalid deployment coordinates never create a nav");
+    printf("%s: %d production automation checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
+}

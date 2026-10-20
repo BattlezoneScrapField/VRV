@@ -1,4 +1,4 @@
-# VRV 0.0.1 — test build
+# VRV 0.3.8 — test build
 
 VRV (Vacuum Recycler Variant) is an open replacement for the mission DLLs of
 the Vet Strat Recycler Variant (VSR) mod for Battlezone Combat Commander. It
@@ -15,10 +15,9 @@ Russian instructions are included in the archive as `docs/README.ru.md`.
 - [Vet Strat Recycler Variant (VSR)](https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293)
   from the Steam Workshop, with all eight required asset packs below.
   Let Steam finish downloading them, then start and close the game once.
-- Windows with Windows PowerShell 5.1 (built into Windows 10/11).
+- Windows. No external setup program or script is required.
 
-All eight packs are required, including the map packs. The installer reports
-the Workshop IDs of any missing items.
+All eight packs are required, including the map packs. Subscribe to each required item and wait for Steam to finish downloading.
 
 | Workshop ID | Required item |
 |---|---|
@@ -31,34 +30,15 @@ the Workshop IDs of any missing items.
 | 3493379153 | FE:R Scion Asset Pack |
 | 2467249743 | Gravey's VSR Map Pack |
 
-## Install
+## Install and play
 
-1. Close the game.
-2. Extract the complete archive to a folder outside the game's `VRV` folder.
-   Open the extracted `VRV-0.0.1` folder; do not run files inside the ZIP.
-3. Run `install.cmd`.
+Subscribe to VRV, VSR and all required packs. Start the game, choose VRV in
+**Mods**, and let it restart. Create a pilot and choose a `[VRV]` Instant Action
+map, or create a multiplayer lobby and choose a `[VRV] MPI` map.
 
-The installer finds the game through Steam. If it cannot, run it from a
-command prompt with the folder that holds `battlezone2.exe`:
-`install.cmd -BzDir "D:\SteamLibrary\steamapps\common\BZ2R"`.
-If Windows refuses to write into the game folder, run `install.cmd` as
-administrator.
-
-It adds to the game folder: `VRV.bat`, `VRV.cfg`, a `VRV` folder (the DLLs,
-VRV's data and links to the VSR workshop folders) and, when missing,
-`steam_appid.txt`. Nothing else in the game or the workshop folders changes.
-VRV keeps its own pilot, saves and logs in
-`Documents\My Games\Battlezone Combat Commander\VRV`, so make a new pilot on
-first start.
-
-Running `install.cmd` again reinstalls (do it after a VSR update too: the
-skirmish maps and AI settings are made from your installed VSR files).
-The installed version is recorded in the game's `VRV\VERSION` file.
-
-## Play
-
-Start Steam, then run `VRV.bat` from the game folder (a desktop shortcut to
-it works). Instant Action lists the VRV skirmish maps as `[VRV] <map name>`.
+No Setup, CMD, PowerShell or installer is needed. New missions read current
+dependency data automatically. Pilots, saves, preferences and logs stay under
+`Documents\My Games\Battlezone Combat Commander\VRV`.
 
 ## Please test
 
@@ -71,8 +51,38 @@ it works). Instant Action lists the VRV skirmish maps as `[VRV] <map name>`.
 - AI Commander On: each computer team has a named "Cmd." craft that hunts
   around its base and taunts you; it returns two minutes after you kill it.
 - Your units: scavenger "Find Pool", service truck "Heal All" (command slot
-  6), and Go To: units on a plain Go To turn on whoever shoots them first;
-  Ctrl+Space gives a Go To that ignores fire.
+  6), and Go To: units on a plain Go To turn on whoever shoots them first
+  and drive on after the fight; Ctrl+Space gives a Go To that ignores fire.
+- Defend (Key 7): combat craft guard and escort your scavengers. At match
+  start turrets take their perimeter positions at once; a single enemy
+  shooting an extractor from its own weapon range pulls its guards and the
+  nearest combat craft, even away from the base.
+  Turrets: 6 Defend Pools. Key 8: Secure Pools. Key 9: Toggle Auto Service Pods.
+- Hunt (6 on combat craft): units attack enemies they pass (`VRV.log`:
+  `Hunt: ... attacks ... on its way`) and hunt on after the kill.
+- Go To Nav (2) answers fire like Go To; Ctrl+2 then the nav, or 2 then
+  Ctrl+the nav's number, drives on whatever happens (`Go To: ... forced`).
+  Turrets on a Go To or on their way to a pool (Defend Pools) turn on
+  whoever shoots them, then go on.
+- Hover aces (Computers, Alliances & Hover Aces page): some hover craft
+  rise and bob in a fight, enemy ones and, with Ally Aces on, yours. Try
+  the presets (Light, Medium, Flying, Vets Around), then Off, Chance 100 %,
+  a big height and a long air time for each side; in a running game, the
+  same presets, on/off and chance in the Esc menu (Play page);
+  `VRV.log` lists the settings (`Hover aces (enemy|ally): ...`) and each
+  ace. In a network game, check that nobody drops out of sync while aces
+  fly, and that a player who joins late sees them too.
+- APCs in the air: an APC never lands on a move order. A Go To is held by
+  circling the ordered point (it stops short of it before the engine can
+  start a landing), not the spot where it happened to stop; each APC has its
+  own circle (two APCs never share one) and a light contrail follows it.
+  An attack spreads the APCs: each flies to its own station on a ring around
+  the target and only that APC unloads there, so the drop is even around the
+  perimeter instead of one point. Ground is touched only for the drop; once
+  empty, the APC takes off and circles again, and a landing the engine made
+  itself when the Go To finished still counts as that drop. A deployed APC
+  the player ordered stays put. Check several APCs together and in a network
+  game.
 - Two or more missions in a row without restarting the game.
 - Multiplayer strategy with VSR options, MPI against computers, ST Capture,
   Cerberi Demon carriers, portals (VSR Experimental). Every player must have
@@ -80,7 +90,7 @@ it works). Instant Action lists the VRV skirmish maps as `[VRV] <map name>`.
 
 ## Report a problem
 
-Send the VRV version (`0.0.1`), what you did, the map and your settings,
+Send the VRV version (`0.3.8`), what you did, the map and your settings,
 whether it was single-player or multiplayer, and these files from
 `Documents\My Games\Battlezone Combat Commander\` after closing the game:
 
@@ -88,23 +98,21 @@ whether it was single-player or multiplayer, and these files from
 - the newest `Battlezone*.log` (after a crash it is named
   `Battlezone-Crashed <date>.log`)
 
-Also include `SHA256SUMS.txt` from the extracted release. It identifies the
-DLLs, installer and data files in this package. If the install fails, send
-the error text shown by `install.cmd`.
+The publisher handoff includes `ITEM_SHA256SUMS.txt` and the ZIP checksum.
+Mention the Workshop version and whether Steam had finished updating.
 
-## Uninstall
+## Remove
 
-Close the game and run `uninstall.cmd`. It removes everything the installer
-added; your VRV profile in `Documents\My Games` stays.
-For a manually selected game folder, pass the same path again:
-`uninstall.cmd -BzDir "D:\SteamLibrary\steamapps\common\BZ2R"`.
-Existing `steam_appid.txt` files, or ones edited after installation, stay.
+Select another mod in **Mods**, then unsubscribe from VRV. Your profile and
+saves remain available.
 
 ## Known limitations
 
+- MPI acceptance for 0.3.8 is limited to one host/client; two-client synchronization and late join remain unverified.
+
 - Go To that answers fire is off in network games.
 - Heal All is on command slot 6; the game decides the slot order.
-- Saves from earlier VRV test builds do not load.
+- Native IA saves and legacy Instant/Strategy saves keep separate routes; private experimental untagged IA saves are unsupported.
 - More in `CHANGELOG.md`.
 
 ## Credits

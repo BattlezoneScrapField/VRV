@@ -1,0 +1,162 @@
+<#
+.SYNOPSIS
+Runs both package builders on disposable inputs containing local imports.
+#>
+[CmdletBinding()]
+Param(
+	[string]$BuilderRoot,
+	[ValidateSet('all', 'release', 'workshop', 'native')][string]$Builder = 'all'
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+if (-not $BuilderRoot) { $BuilderRoot = $repo }
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$work = Join-Path $tempRoot ('VRV-package-data-' + [guid]::NewGuid().ToString('N'))
+$script:checks = 0
+function Assert([bool]$Condition, [string]$Message) {
+	$script:checks++
+	if (-not $Condition) { throw $Message }
+}
+function Write-Fixture([string]$Path, [string]$Text) {
+	New-Item -ItemType Directory -Force -Path (Split-Path $Path -Parent) | Out-Null
+	[IO.File]::WriteAllText($Path, $Text, [Text.Encoding]::ASCII)
+}
+
+try {
+	New-Item -ItemType Directory -Path $work | Out-Null
+	foreach ($dir in @('tools', 'docs')) { Copy-Item -LiteralPath (Join-Path $repo $dir) -Destination $work -Recurse }
+	foreach ($name in @('New-Release.ps1', 'New-WorkshopItem.ps1')) {
+		Copy-Item -LiteralPath (Join-Path $BuilderRoot "tools/$name") -Destination (Join-Path $work "tools/$name")
+	}
+	foreach ($name in @('install.ps1', 'install.cmd', 'uninstall.cmd', 'VERSION', 'CHANGELOG.md', 'CREDITS.md')) {
+		Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $work
+	}
+	foreach ($dir in @('item', 'setup', 'steam')) {
+		New-Item -ItemType Directory -Force -Path (Join-Path $work 'workshop') | Out-Null
+		Copy-Item -LiteralPath (Join-Path $repo "workshop/$dir") -Destination (Join-Path $work 'workshop') -Recurse
+	}
+	foreach ($name in @('PLAYING.md', 'PLAYING.ru.md','PLAYING.native.md','PLAYING.native.ru.md')) {
+		Copy-Item -LiteralPath (Join-Path $repo "workshop/$name") -Destination (Join-Path $work 'workshop')
+	}
+	$owned = @(& (Join-Path $repo 'tools/Get-PackageData.ps1'))
+	foreach ($entry in $owned) {
+		$destination = Join-Path $work ('mod/' + $entry.Relative)
+		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
+		Copy-Item -LiteralPath $entry.Source -Destination $destination
+	}
+	foreach ($dll in @('Strategy02', 'Instant', 'deathmatch01', 'mpinstant', 'StratCTF')) {
+		Write-Fixture (Join-Path $work "build/release/$dll.dll") 'VRV fixture mission binary'
+		Write-Fixture (Join-Path $work "build/native/$dll.dll") 'VRV fixture mission binary: Mission route: native router'
+	}
+	$source=Join-Path $work 'installed originals'
+	Write-Fixture (Join-Path $source 'ivscout.odf') "// PRIVATE SOURCE SENTINEL`r`n[GameObjectClass]`r`nclassLabel=wingman`r`n[CraftClass]`r`n"
+	Write-Fixture (Join-Path $source 'bzgame_keys.cfg') '// PRIVATE SOURCE SENTINEL'
+	Write-Fixture (Join-Path $source 'bzgame_command.cfg') "// PRIVATE SOURCE SENTINEL`r`nCreateControl(`"CommandPanel`",`"WINDOW`")`r`n{`r`nOnEvent(`"PressCommand0`") {Cmd(`"control.command.item0.trigger`");}`r`n}`r`n"
+	Write-Fixture (Join-Path $source 'native.bzn') "binarySave [1] = false`r`ndllName = strategy02.dll`r`nmsn_filename = native.bzn`r`nPlayer_1 Enemy_2`r`n"
+	Write-Fixture (Join-Path $source 'native.inf') "// PRIVATE SOURCE SENTINEL`r`n[DESCRIPTION]`r`nmissionName = `"Native`"`r`n[NetVars]`r`nivar3 = 1`r`n"
+	$imports = @('Data/Maps/Local [map]/local.bzn', 'Data/Config/Shell/bzshell_multi_VSRst2.cfg', 'Data/Config/Escape/local-copy.cfg', 'Data/unknown-import.txt')
+	$originalHashes = @{}
+	foreach ($relative in $imports) {
+		$path = Join-Path $work ('mod/' + $relative)
+		Write-Fixture $path 'LOCAL IMPORT - never package'
+		$originalHashes[$relative] = (Get-FileHash -LiteralPath $path).Hash
+	}
+	$preview = Join-Path $work 'preview.dds'
+	Write-Fixture $preview 'DDS fixture preview'
+	$version = (Get-Content -LiteralPath (Join-Path $work 'VERSION') -Raw).Trim()
+	$cases = if ($Builder -eq 'all') { @('release', 'workshop','native') } else { @($Builder) }
+	foreach ($case in $cases) {
+		if ($case -eq 'release') {
+			& (Join-Path $work 'tools/New-Release.ps1') | Out-Null
+			$outputRoot = Join-Path $work "dist/VRV-$version"
+			$dataRoot = Join-Path $outputRoot 'mod'
+			$expected = $owned
+			$zip = Join-Path $work "dist/VRV-$version.zip"
+			Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'unzipped')
+			Assert (-not (Test-Path -LiteralPath (Join-Path $work "unzipped/VRV-$version/mod/Data/Maps"))) 'Archive must exclude local maps.'
+		} else {
+			$outputRoot = Join-Path $work 'dist/workshop/fixture'
+			$modeArgs=@{}
+			if($case -eq 'native') {$modeArgs=@{Native=$true;Source=@($source)}}
+			& (Join-Path $work 'tools/New-WorkshopItem.ps1') -ItemId '1234567890' -Preview $preview -OutDir $outputRoot @modeArgs | Out-Null
+			$dataRoot = Join-Path $outputRoot 'VRV'
+			$expected = @($owned | Where-Object { $_.Relative -ne 'VRV.cfg' })
+			Assert (Test-Path -LiteralPath (Join-Path $outputRoot '1234567890.dds')) 'Workshop preview must be retained.'
+			if($case -eq 'native') {
+				Assert (-not(Test-Path -LiteralPath (Join-Path $outputRoot 'VRV Setup'))) 'Native item retained an external setup.'
+				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
+				Assert (@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn').Count -eq 0) 'Native high-priority data includes geometry/markers.'
+				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
+				Assert ($markers.Count -eq 1 -and $markers[0].Length -lt 128) 'Native catalogue marker missing or includes source geometry.'
+				$config=[IO.File]::ReadAllText((Join-Path $outputRoot '1234567890.cfg'))
+				$catalogue=$config.IndexOf('AddLocalWorkshopDirRecurse("Catalogue")')
+				Assert ($catalogue -gt $config.IndexOf('AddDirRecurse("@rootdir\bz2r_res")')) 'Catalogue precedes stock map originals.'
+				Assert ($config -notmatch 'AddGlobalConfigMod\(|Generated|VRV_NATIVE_DEPENDENCIES') 'Native mount recurses the whole item or retains the external setup path.'
+				$ids=@('1325933293\VSR','3532748119','1329659846','2785557433','2785542655','2814914461','2049956570','3493379153','2467249743')
+				foreach($id in $ids) {$at=$config.IndexOf('AddDirRecurse("@workshop\'+$id+'")');Assert ($at -ge 0 -and $at -lt $catalogue) "Native dependency $id is absent or below markers."}
+				Assert (Test-Path -LiteralPath (Join-Path $dataRoot 'RuntimeRecipes/vrv_ai_policy.ini')) 'Native runtime policy missing.'
+				foreach($file in Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -ne '.dll') {
+					Assert (-not [IO.File]::ReadAllText($file.FullName).Contains('PRIVATE SOURCE SENTINEL')) 'Native package copied upstream source.'
+				}
+				$description=[IO.File]::ReadAllText((Join-Path $outputRoot '1234567890.des'))
+				Assert (-not $description.Contains('VRV-Setup.cmd')) 'Native in-game description requires a setup script.'
+				$nativeBinary=Join-Path $work 'build/native/Strategy02.dll'
+				$nativeBytes=[IO.File]::ReadAllBytes($nativeBinary)
+				$packageHash=(Get-FileHash -LiteralPath (Join-Path $outputRoot '1234567890.cfg')).Hash
+				try {
+					Write-Fixture $nativeBinary 'ordinary Strategy fixture without native factory'
+					$failure=$null
+					try {& (Join-Path $work 'tools/New-WorkshopItem.ps1') -Native -Source @($source) -OutDir $outputRoot | Out-Null} catch {$failure=$_.Exception.Message}
+					Assert ($null -ne $failure -and $failure.Contains('Native Strategy02 build missing')) 'Native package accepted an ordinary mission binary.'
+					Assert ((Get-FileHash -LiteralPath (Join-Path $outputRoot '1234567890.cfg')).Hash -eq $packageHash) 'Wrong native binary replaced the existing package.'
+				} finally {[IO.File]::WriteAllBytes($nativeBinary,$nativeBytes)}
+				$failure=$null
+				try {& (Join-Path $work 'tools/New-WorkshopItem.ps1') -Native -OutDir $outputRoot | Out-Null} catch {$failure=$_.Exception.Message}
+				Assert ($null -ne $failure -and $failure.Contains('requires ordered installed -Source')) 'Native builder guessed missing source roots.'
+				Assert ((Get-FileHash -LiteralPath (Join-Path $outputRoot '1234567890.cfg')).Hash -eq $packageHash) 'Missing native sources replaced the existing package.'
+			}
+		}
+		foreach ($entry in $expected) {
+			$relative = if ($case -eq 'release') { $entry.Relative } else { $entry.Relative.Substring('Data/'.Length) }
+			Assert ((Get-FileHash -LiteralPath (Join-Path $dataRoot $relative)).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "$case lost or changed owned data: $relative"
+		}
+		foreach ($relative in $imports) {
+			$packaged = if ($case -eq 'release') { $relative } else { $relative.Substring('Data/'.Length) }
+			Assert (-not (Test-Path -LiteralPath (Join-Path $dataRoot $packaged))) "$case included local import: $relative"
+			Assert ((Get-FileHash -LiteralPath (Join-Path $work ('mod/' + $relative))).Hash -eq $originalHashes[$relative]) "$case modified local import: $relative"
+		}
+		# Missing reviewed input must refuse before replacing the last package.
+		$sentinel = Join-Path $outputRoot 'keep-existing.txt'
+		Write-Fixture $sentinel 'keep previous output'
+		$missing = Join-Path $work 'mod/Data/Config/Escape/vrv_escape_heal.cfg'
+		Move-Item -LiteralPath $missing -Destination ($missing + '.held')
+		try {
+			$failure = $null
+			try {
+				if ($case -eq 'release') { & (Join-Path $work 'tools/New-Release.ps1') | Out-Null }
+				else { & (Join-Path $work 'tools/New-WorkshopItem.ps1') -Preview $preview -OutDir $outputRoot @modeArgs | Out-Null }
+			} catch { $failure = $_.Exception.Message }
+			Assert ($null -ne $failure -and $failure.Contains('Package data missing:')) "$case must report missing reviewed data."
+			Assert (Test-Path -LiteralPath $sentinel) "$case replaced an existing package before validating inputs."
+		} finally { Move-Item -LiteralPath ($missing + '.held') -Destination $missing }
+	}
+	# Reparse-point inputs are never followed, even inside an approved directory.
+	$escape = Join-Path $work 'mod/Data/Config/Escape'
+	$held = Join-Path $work 'held-escape'
+	Move-Item -LiteralPath $escape -Destination $held
+	try {
+		New-Item -ItemType Junction -Path $escape -Target $held | Out-Null
+		$failure = $null
+		try { & (Join-Path $work 'tools/Get-PackageData.ps1') | Out-Null } catch { $failure = $_.Exception.Message }
+		Assert ($null -ne $failure -and $failure.Contains('contains a link:')) 'Reviewed paths must reject a linked parent.'
+	} finally {
+		if ((Get-Item -LiteralPath $escape -Force -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($escape) }
+		Move-Item -LiteralPath $held -Destination $escape
+	}
+	Write-Host "PASS: $script:checks package-data checks; actual builders exclude imports, preserve owned bytes and previous output, reject linked inputs."
+} finally {
+	$full = [IO.Path]::GetFullPath($work)
+	if ((Split-Path $full -Parent) -ine $tempRoot -or [IO.Path]::GetFileName($full) -notlike 'VRV-package-data-*') { throw 'Unsafe fixture cleanup path.' }
+	if (Test-Path -LiteralPath $full) { Remove-Item -LiteralPath $full -Recurse -Force }
+}
