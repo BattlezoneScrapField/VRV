@@ -1,5 +1,27 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased APC Air Raid
+
+- `AiDispatch::MoveApcs`: Hunt on an APC of a team without a plan (a human
+  team) marks it `APC_RAID_JOIN`; `StartRaids` forms that turn's joiners of a
+  team into squads (pairs when `RaidTargetCount` has a building per pair,
+  else threes; up to three craft are one squad) and `RaidNext` sends each
+  one through `StartApcAttack`. `PickRaidTarget` scores tiers (seen
+  building, heavy or slow unit by `IsHeavyCraft`, any unit, unseen building)
+  plus distance (extractors at half) and drops a target other squads hold
+  (`RaidClaims`) behind every other choice; ties go by position, not handle.
+  `IsVisibleTo` is skipped in a network game.
+- A raider moves on when its target dies, sends itself `CMD_GET_RELOAD` when
+  empty (repeated every 10 s while it waits), takes off again when refilled,
+  and keeps the raid through its own stop, deploy, undeploy and refill;
+  the player's Go To, Attack or other orders end it. `OwnsApcOrder` claims
+  the refill and take-off.
+- `SaveApcs` writes the block count as `MAX_UNITS + 0x52410000` and appends
+  `m_ApcRaid`/`m_ApcSquad`; `LoadApcs` still accepts the plain `MAX_UNITS`
+  block of older saves.
+- `tools/New-AiOverrides.ps1` and `RuntimeAi.h`: APC roots get `canHunt = 1`
+  and `modeText11 = "Air Raid"` (optional policy group `Craft.apcorders`).
+
 ## Unreleased map-listing fix
 
 - The multiplayer map list is built from BZN files under `missions\multiplayer`

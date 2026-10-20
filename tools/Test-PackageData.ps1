@@ -55,7 +55,23 @@ try {
 	Write-Fixture (Join-Path $source 'bzgame_command.cfg') "// PRIVATE SOURCE SENTINEL`r`nCreateControl(`"CommandPanel`",`"WINDOW`")`r`n{`r`nOnEvent(`"PressCommand0`") {Cmd(`"control.command.item0.trigger`");}`r`n}`r`n"
 	Write-Fixture (Join-Path $source 'native.bzn') "binarySave [1] = false`r`ndllName = strategy02.dll`r`nmsn_filename = native.bzn`r`nPlayer_1 Enemy_2`r`n"
 	Write-Fixture (Join-Path $source 'native.inf') "// PRIVATE SOURCE SENTINEL`r`n[DESCRIPTION]`r`nmissionName = `"Native`"`r`n[NetVars]`r`nivar3 = 1`r`n"
-	$imports = @('Data/Maps/Local [map]/local.bzn', 'Data/Config/Shell/bzshell_multi_VSRst2.cfg', 'Data/Config/Escape/local-copy.cfg', 'Data/unknown-import.txt')
+	# Stand-ins for vacuum34's own maps, which the native item publishes; a
+	# stale copy under an old name beside them must stay local.
+	$ownedList = & (Join-Path $repo 'tools/Get-PackageData.ps1') -OwnedMapNames
+	foreach ($folder in $ownedList.Maps.Keys) {
+		$name = $ownedList.Maps[$folder]
+		foreach ($suffix in $ownedList.Files) {
+			$text = switch ($suffix) {
+				'.bzn' { "binarySave [1] = false`r`ndllName = strategy02.dll`r`nmsn_filename = $name.bzn`r`nPlayer_1 Enemy_2`r`n" }
+				'.inf' { "[DESCRIPTION]`r`nmissionName = `"$name`"`r`n[NetVars]`r`nivar3 = 1`r`n" }
+				default { "VRV own map fixture $name$suffix" }
+			}
+			Write-Fixture (Join-Path $work "mod/Data/Maps/$folder/$name$suffix") $text
+		}
+	}
+	$ownedMaps = @(& (Join-Path $work 'tools/Get-PackageData.ps1') -OwnedMaps)
+	Assert ($ownedMaps.Count -eq $ownedList.Maps.Count * $ownedList.Files.Count) 'Own map inventory is incomplete.'
+	$imports = @('Data/Maps/Local [map]/local.bzn', 'Data/Maps/Hard/hard3.TRN', 'Data/Config/Shell/bzshell_multi_VSRst2.cfg', 'Data/Config/Escape/local-copy.cfg', 'Data/unknown-import.txt')
 	$originalHashes = @{}
 	foreach ($relative in $imports) {
 		$path = Join-Path $work ('mod/' + $relative)
@@ -88,10 +104,17 @@ try {
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
 				Assert (@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn').Count -eq 0) 'Native high-priority data includes geometry/markers.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
-				Assert ($markers.Count -eq 1 -and $markers[0].Length -lt 128) 'Native catalogue marker missing or includes source geometry.'
+				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
+				foreach ($entry in $ownedMaps) {
+					$shipped = Join-Path $outputRoot ('Maps/Missions/Multiplayer/vacuum34/' + $entry.Relative.Substring('Data/Maps/'.Length))
+					Assert ((Test-Path -LiteralPath $shipped) -and (Get-FileHash -LiteralPath $shipped).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "Native item lost or changed own map file: $($entry.Relative)"
+				}
+				Assert (@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Maps') -Recurse -File).Count -eq $ownedMaps.Count) 'Native item copied map files outside the own map inventory.'
 				$config=[IO.File]::ReadAllText((Join-Path $outputRoot '1234567890.cfg'))
 				$catalogue=$config.IndexOf('AddLocalWorkshopDirRecurse("Catalogue")')
 				Assert ($catalogue -gt $config.IndexOf('AddDirRecurse("@rootdir\bz2r_res")')) 'Catalogue precedes stock map originals.'
+				$mapsMount=$config.IndexOf('AddLocalWorkshopDirRecurse("Maps")')
+				Assert ($mapsMount -gt $config.IndexOf('AddDirRecurse("@rootdir\bz2r_res")') -and $mapsMount -lt $catalogue) 'Own maps are not mounted between stock originals and their markers.'
 				Assert ($config -notmatch 'AddGlobalConfigMod\(|Generated|VRV_NATIVE_DEPENDENCIES') 'Native mount recurses the whole item or retains the external setup path.'
 				$ids=@('1325933293\VSR','3532748119','1329659846','2785557433','2785542655','2814914461','2049956570','3493379153','2467249743')
 				foreach($id in $ids) {$at=$config.IndexOf('AddDirRecurse("@workshop\'+$id+'")');Assert ($at -ge 0 -and $at -lt $catalogue) "Native dependency $id is absent or below markers."}

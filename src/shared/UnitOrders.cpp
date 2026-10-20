@@ -2253,6 +2253,23 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 	GetLookFront(player, front);
 	const Handle shooter = GetWhoShotMe(player);
 	const std::vector<RadarJammer> jammers=TargetJammers(handles);
+	// The engine drops a target its pilot's own radar cannot reach (seen
+	// in play: the lock blinked and reset), so Auto Target looks no further
+	// than nine tenths of the player's craft rangeScan, 180 m at most.
+	float reach = 180.0f;
+	char playerCfg[64] = "", scan[32] = "";
+	if(GetObjInfo(player, Get_CFG, playerCfg) && (playerCfg[0] != '\0'))
+	{
+		char *dot = strrchr(playerCfg, '.');
+		if((dot != NULL) && (_stricmp(dot, ".odf") == 0))
+			*dot = '\0';
+		if(GetODFStringInherited(playerCfg, "CraftClass", "rangeScan", scan, sizeof(scan)))
+		{
+			const float radar = 0.9f * (float)atof(scan);
+			if((radar > 0.0f) && (radar < reach))
+				reach = radar;
+		}
+	}
 
 	Handle best = 0;
 	float bestScore = 1.0e30f;
@@ -2281,7 +2298,7 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		GetPosition(h, epos);
 		if(JammerBlocksTarget(Team,ppos,other,epos,jammers)) continue;
 		const float d = DistanceXZ(ppos, epos);
-		if(d > 180.0f)
+		if(d > reach)
 			continue;
 		float score = d;
 		if(d > 1.0f)
@@ -3513,6 +3530,15 @@ void UnitOrders::Options(int TPS)
 			VrvPreferences::Load(profile);
 			VrvPreferences::Apply(profile, 0, VrvPreferences::ORDERS);
 			IFace_SetInteger(kOPT_SET_VAR, 1);
+		}
+		// Pitch and Steer are the player's own input, not mission state: a
+		// loaded game or a network join takes them from the profile as well
+		// (the defaults in a network game), never from the pilot's last values.
+		if(m_HealVars && (m_TailLoaded || IsNetworkOn()))
+		{
+			int profile[VrvPreferences::COUNT];
+			VrvPreferences::Load(profile);
+			VrvPreferences::Apply(profile, VrvPreferences::INPUT_PITCH, VrvPreferences::INPUT_STEER + 1);
 		}
 		// A new game takes the menu's values; a loaded one keeps its own.
 		if(!m_TailLoaded && (IFace_GetInteger(kOPT_SET_VAR) == 1))

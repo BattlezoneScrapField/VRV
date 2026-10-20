@@ -15,9 +15,9 @@ establish new upstream permission or verify current external licensing terms.
 
 | Channel | Contents |
 |---|---|
-| GitHub repository | VRV source (`src/`), VRV's own data (`mod/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
+| GitLab repository (gitlab.com/vacuum34/vrv) | VRV source (`src/`), VRV's own data (`mod/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
 | New release ZIP | Five VRV mission DLLs, the explicit reviewed data inventory, installer, generators, documentation, checksums |
-| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, VRV Setup with the generators, documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview |
+| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, VRV Setup with the generators, documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview. The native item (0.3.9+) also carries vacuum34's ten own maps |
 
 `tools/Get-PackageData.ps1` selects 22 reviewed source files: the VRV config,
 15 generated Instant Action pages, four generated Escape pages and the two
@@ -27,11 +27,18 @@ and unknown local files are excluded. Missing reviewed inputs or linked input
 paths refuse before an existing package is replaced. The inventory works
 without Git and must be extended when new owned data is added.
 
+From 0.3.9 the native Workshop item also carries vacuum34's own map pack:
+`Get-PackageData.ps1 -OwnedMaps` lists ten maps by folder and name (90 files,
+the map's own `.bzn`, `.inf`, `.des`, terrain, sky, water and images) and the
+builder copies them into the item's `Maps` folder. The owner confirmed on
+2026-10-20 that he made all ten. Stale copies under an old name (`hard3.*`,
+`white.*`) and any other map in `mod/Data/Maps` stay local.
+
 ### Local inputs and the frozen 0.3.0 baseline
 
 | Scope | Current finding | Distribution treatment |
 |---|---|---|
-| `mod/Data/Maps` | 98 local imported files, 219,219,253 bytes | Preserved locally, ignored by Git and excluded by both new builders; no permission inferred |
+| `mod/Data/Maps` | 98 local files, 219,219,253 bytes: vacuum34's own ten maps plus stale copies | Ignored by Git. The release ZIP excludes it; the native Workshop item (0.3.9+) ships only the 90 inventoried own-map files |
 | Eight `mod/Data/Config/Shell/bzshell_multi*_VSR*.cfg` pages | Local derivatives retain most of the installed VSR shell text | Preserved locally, ignored by Git and excluded from new packages; the installed VSR supplies its own pages |
 | Frozen `dist/VRV-0.3.0.zip` and `dist/workshop/VRV` | Both contain those eight shell derivatives **and all 98 imported map files** | Preserve as the requested test baseline, **do not publish these frozen payloads**; prepare a corrected successor with a new version |
 | Public-template mission framework | Existing attribution and source restrictions below still apply | SDK and study material stay outside packages; local scan results do not grant an upstream license |
@@ -56,6 +63,7 @@ sentinels, and prove those input files remain unchanged.
 |---|---|---|---|
 | Mission framework (`src/shared/*` from the template, the five mission skeletons) | Battlezone II 1.3 public DLL source, `BZ2 1.3.7.2-b132L`: Nathan Mates and the 1.3 team; `MathUtils` and `ScriptUtilsExtention` by Ken Miller and General BlackDragon; FFA and alliance code in Strategy by General BlackDragon | No formal license. Released "to give aspiring DLL authors a template to work from". Its readme recommends new DLL names so that different DLLs never meet in one network game; VRV keeps the stock names because, as a config mod, every player runs the same DLLs | Ported to the BZCC SDK and changed; in-file author notes kept; every change listed in [CHANGES.md](CHANGES.md). The two template files that carry a studio copyright header (`StartingVehicles`, `MPVehicles`) are not used: `StartKit` is VRV's own replacement |
 | New VRV code and data | vacuum34 (vacterro) | See "VRV's own license" below | Everything not listed in this table |
+| vacuum34 map pack: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow, Wireless | vacuum34 (vacterro) | VRV's own | Native Workshop item, `Maps` folder (0.3.9+); not in Git or the release ZIP |
 | BZCC SDK (`ScriptUtils.h`, `AiCmds.h`, `battlezone2.lib`) | The game's SDK | Part of the game | Read from the player's game folder at build time; never copied |
 | VSR behaviour | VSR team | Published documents in the VSR item | Re-implemented from descriptions ([BEHAVIOR_SPEC.md](BEHAVIOR_SPEC.md)); no code, data table or constant from VSR's binaries |
 | `mod/Data/Taunts/Taunts_attack.otf`, AI Commander ideas and settings, computer names | AI_Unit (JJ173), [BZCC Stock Expansion](https://github.com/JJ173/BZCC-StockExpansion) | README: "All content in this repository is free to use for personal or public projects. All I ask is that you credit AI_Unit if you use anything from here." | Credited in `CREDITS.md`, `mod/Data/Taunts/CREDITS.txt`, the changelog and the Workshop description |

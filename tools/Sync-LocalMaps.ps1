@@ -3,10 +3,11 @@
 Copies the owner's local map pack into mod\Data\Maps for a VRV install.
 
 .DESCRIPTION
-VRV's published package never contains maps (docs/PROVENANCE.md). The owner's
-own pack lives outside the repository and is copied here so install.ps1 picks
-it up: every child of mod\Data\Maps is copied into VRV\Core, and every
-strategy map in it becomes an Instant Action and MPI entry.
+Git never tracks maps (docs/PROVENANCE.md). The owner's own pack lives outside
+the repository and is copied here so install.ps1 picks it up: every child of
+mod\Data\Maps is copied into VRV\Core, and every strategy map in it becomes an
+Instant Action and MPI entry. The native Workshop builder reads the ten maps
+listed by Get-PackageData.ps1 -OwnedMaps from here too.
 
 The copy is additive and idempotent: files already present with the same size
 are left alone, so a re-run after adding one map only copies the new one.

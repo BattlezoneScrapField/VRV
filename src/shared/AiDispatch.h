@@ -36,6 +36,12 @@
 // - APCs attack enemies within 200 m; an idle APC of any team circles the
 //   spot it stopped above, on its own orbit radius, pushing clear of the
 //   other APCs so two of them never overlap.
+// - Air Raid: Hunt (command 6) on a human team's APCs. The craft given it
+//   together split into squads of two or three; each squad flies an air
+//   assault on a target of its own: seen enemy buildings first (extractors
+//   preferred), then heavy or slow units, then any unit, then buildings out
+//   of sight. A squad moves on when its target falls; an empty raider goes
+//   to refill its soldiers and rejoins full. Any other order ends it.
 // - an idle fighter with an enemy within 200 m attacks it; under 30 %
 //   health it falls back to its base's edge instead;
 // - an escort that guards a building or constructor (no assault unit to
@@ -128,6 +134,9 @@ private:
 	// native process, remember an ordered point, wait out our own Stop, fly
 	// round the target to its own flank, or turn in to its landing station.
 	enum { APC_NATIVE = 0, APC_HOLD, APC_HELD, APC_ATTACK, APC_FLANK };
+	// Air Raid (the Hunt command on a human team's APCs): not raiding, asked
+	// to join this turn, raiding with its squad, or gone to refill soldiers.
+	enum { APC_RAID_NONE = 0, APC_RAID_JOIN, APC_RAID_ON, APC_RAID_RELOAD };
 
 	bool FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const;
 	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
@@ -145,6 +154,11 @@ private:
 	void StartApcAttack(int u, Handle Target);
 	void FlankApc(int u, const Vector &Pos);
 	Vector ApcStation(int u, const Vector &Target) const;
+	void StartRaids(void);
+	bool RaidNext(int u);
+	Handle PickRaidTarget(int u, const Vector &From) const;
+	int RaidClaims(int Team, Handle Target, int Squad) const;
+	int RaidTargetCount(int Team) const;
 	void MoveApcs(int TPS);
 	bool TransferApcs(bool Loading);
 	void Leash(int u);
@@ -245,7 +259,9 @@ private:
 		m_ApcMode[MAX_UNITS],   // APC_*
 		m_ApcDropped[MAX_UNITS], // unloaded by our own attack order
 		m_ApcRing[MAX_UNITS],   // idle: which of the concentric circles it flies
-		m_ApcTarget[MAX_UNITS]; // attack target handle
+		m_ApcTarget[MAX_UNITS], // attack target handle
+		m_ApcRaid[MAX_UNITS],   // APC_RAID_*
+		m_ApcSquad[MAX_UNITS];  // Air Raid: the squad of 2-3 craft it flies with
 
 	TauntHandler m_Taunt;
 

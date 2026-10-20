@@ -223,6 +223,18 @@ int main(int argc,char **argv) {
     }
     menu.clear();
     { UnitOrders off; Prime(off); Check(off.m_Build.producer==UnitOrders::AUTOBUILD_OFF,"explicit Off is remembered rather than forced back to Tank"); }
+    // A loaded game keeps its mission settings but takes Pitch and Steer from
+    // the profile, not the pilot's stale values, and never stores those back.
+    menu.clear();
+    {
+        UnitOrders loaded; loaded.m_TailLoaded=true;
+        menu["inputbind.pitch.scale"]=1; menu["inputbind.steer.scale"]=1;
+        Prime(loaded);
+        Check(menu["inputbind.pitch.scale"]==3&&menu["inputbind.steer.scale"]==6,"a loaded game applies the profile's Pitch and Steer");
+        loaded.PersistMenuPreferences();
+    }
+    menu.clear();
+    { UnitOrders next; Prime(next); Check(menu["inputbind.pitch.scale"]==3&&menu["inputbind.steer.scale"]==6,"the pilot's stale input scales never overwrite the profile"); }
     { UnitOrders reused; Prime(reused); menu["vrv.orders.buildpriority"]=2;menu["vrv.orders.buildfactoryitem"]=5; reused.Init(); Prime(reused);
       Check(reused.m_Build.item==5,"mission object reuse retains paused menu edits"); }
     ClearFile();

@@ -8,7 +8,7 @@ installed by each player. Terms and permissions are recorded in
 ## VRV
 
 Vacuum Recycler Variant is made and maintained by
-[vacuum34 (vacterro)](https://github.com/vacterro).
+[vacuum34 (vacterro)](https://gitlab.com/vacuum34).
 
 ## Battlezone II 1.3 mission sources
 

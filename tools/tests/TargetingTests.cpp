@@ -38,7 +38,9 @@ static bool GetObjInfo(Handle h,int field,char *out) {
     else if(IsBuilding(h)) sprintf_s(out,64,"jam%d",h);
     else strcpy_s(out,64,objects[h].scout?"scout":"tank");return true;
 }
+static float playerRadar;
 static bool GetODFStringInherited(const char *cfg,const char *section,const char *key,char *out,size_t size) {
+    if(!strcmp(cfg,"tank")&&!strcmp(section,"CraftClass")&&!strcmp(key,"rangeScan")&&playerRadar>0) {sprintf_s(out,size,"%.1f",playerRadar);return true;}
     if(strncmp(cfg,"jam",3)||strcmp(section,"JammerTowerClass")) return false;
     const Object &jammer=objects[atoi(cfg+3)];
     if(!strcmp(key,"jammerRange")) sprintf_s(out,size,"%.1f",jammer.range);
@@ -82,6 +84,11 @@ int main() {
     objects[4].scanner=1;u.UpdateAutoTarget(1,10);Check(userTarget==2,"scanner filter permits unjammed opposing observers");
     Reset(u);objects[4].range=0;u.UpdateAutoTarget(1,10);Check(userTarget==2,"zero Jammer range disables its effect");
     Reset(u,false);objects[2].visible=false;u.UpdateAutoTarget(1,10);Check(locks==0,"native radar visibility still gates automatic targeting");
+    Reset(u,false);playerRadar=100;objects[2].pos=Vector(120,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"Auto Target never reaches past the pilot's own radar");
+    Reset(u,false);playerRadar=100;objects[2].pos=Vector(80,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"an enemy inside the pilot's radar is still targeted");
+    Reset(u,false);playerRadar=400;objects[2].pos=Vector(175,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"a long radar keeps the 180 m reach");
+    Reset(u,false);playerRadar=400;objects[2].pos=Vector(185,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"Auto Target still never reaches past 180 m");
+    playerRadar=0;
     Reset(u);objects[2].pos=Vector(-100,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"target can be acquired after leaving the Jammer field");
     Reset(u);objects[3].team=1;objects[3].scout=true;u.UpdateScoutPaint(1,10);
     Check(painted==0&&locks==0,"scout painting does not force visibility through active Jammer fields");

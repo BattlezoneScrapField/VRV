@@ -28,7 +28,7 @@ try {
     if($start -lt 0 -or $end -lt 0) { throw 'Production APC orbit constants are missing.' }
     $impl=$ai.Substring($start,$end-$start+('kAPC_CIRCLE_GAP = 16.0f;').Length)+"`n"
     # Constants the controller reads that the orbit block does not carry.
-    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO')) {
+    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID')) {
         if($impl.Contains("float $name =")) { continue }
         $m=[regex]::Match($ai,'static const (float|int) '+$name+' = [^;]+;')
         if(-not $m.Success) { throw "Production APC constant is missing: $name" }
@@ -39,6 +39,12 @@ try {
     $impl+=Method $ai 'Vector AiDispatch::ApcStation('
     $impl+=Method $ai 'void AiDispatch::StartApcAttack('
     $impl+=Method $ai 'void AiDispatch::FlankApc('
+    $impl+=Method $ai 'static bool IsClass('
+    $impl+=Method $ai 'int AiDispatch::RaidTargetCount('
+    $impl+=Method $ai 'int AiDispatch::RaidClaims('
+    $impl+=Method $ai 'Handle AiDispatch::PickRaidTarget('
+    $impl+=Method $ai 'bool AiDispatch::RaidNext('
+    $impl+=Method $ai 'void AiDispatch::StartRaids('
     $impl+=Method $ai 'void AiDispatch::MoveApcs('
     $impl+=Method $ai ("template<class T>`nstatic bool TransferApcField(")
     foreach($name in @('TransferApcs','SaveApcs','LoadApcs','OwnsApcOrder')) { $impl+=Method $ai "bool AiDispatch::$name(" }
@@ -50,7 +56,8 @@ typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){} };
 enum AiCommand { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION,
-    CMD_PICKUP, CMD_DROPOFF, CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD };
+    CMD_PICKUP, CMD_DROPOFF, CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT };
+enum { Get_GOClass = 1 };
 AiCommand GetCurrentCommand(Handle h);
 Vector GetCurrentCommandWhere(Handle h);
 Handle GetCurrentWho(Handle h);
@@ -67,7 +74,7 @@ Handle GetNearestEnemy(Handle h, bool a, bool b, float range);
     $fixture=Join-Path $PSScriptRoot 'tests\ApcPatrolTests.cpp'
     $runner=Join-Path $work 'build.cmd'
     $exe=Join-Path $work 'apchover.exe'
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\apchover.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT /F33554432 /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\apchover.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE) { throw 'APC hover fixture did not compile.' }
     & $exe

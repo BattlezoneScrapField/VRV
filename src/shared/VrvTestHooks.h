@@ -11,16 +11,116 @@
 //   apc   four APCs of the player's team attack one enemy building from the
 //         same side (the air assault must come down all around it) and three
 //         more are sent to one point (they must wheel over it, not land).
+//   raid  six APCs of the player's team are selected (VRV.log then shows the
+//         command panel's rows, Air Raid on 6 among them) and given Hunt, the
+//         Air Raid, against three new enemy buildings; two more circle a
+//         point in front of the player for a look at their doors. Every
+//         second each craft's deploy state is logged.
 
 #include <ScriptUtils.h>
 
 #ifdef VRV_TEST_HOOKS
 #include <stdlib.h>
 #include <string.h>
+#include <AiCmds.h>
 #include "VrvLog.h"
+
+// The first hostile team that owns anything at all: a computer's recycler
+// may still be a vehicle, outside its team slot.
+static inline int VrvTestEnemy(int Team)
+{
+	int enemy = 0;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	Handle *all = new Handle[count + 1];
+	if(count && GetAllGameObjectHandles(count, all))
+		for(size_t i = 0; (i < count) && !enemy; ++i)
+		{
+			const int t = GetTeamNum(all[i]);
+			if((t > 0) && (t != Team) && !IsTeamAllied(Team, t) && IsAlive2(all[i]))
+				enemy = t;
+		}
+	delete[] all;
+	return enemy;
+}
+
+static inline void VrvTestRaid(int Turn, int TPS)
+{
+	static Handle s_Apc[8];
+	static int s_Start = -1;
+	if((s_Start < 0) && (Turn >= 15 * TPS))
+	{
+		s_Start = Turn;
+		const int team = GetLocalPlayerTeamNumber();
+		Vector p(0.0f, 0.0f, 0.0f), front(0.0f, 0.0f, 1.0f);
+		GetPosition(GetPlayerHandle(team), p);
+		GetFront(GetPlayerHandle(team), front);
+		const int enemy = VrvTestEnemy(team);
+		const float spots[3][2] = { { 450.0f, 0.0f }, { -450.0f, 120.0f }, { 60.0f, 500.0f } };
+		for(int b = 0; b < 3; ++b)
+		{
+			const float x = p.x + spots[b][0], z = p.z + spots[b][1];
+			const Handle h = BuildObject("ibpgen", enemy, Vector(x, TerrainFindFloor(x, z), z));
+			VrvLog("TEST raid: enemy building %d at (%.0f, %.0f)", h, x, z);
+		}
+		for(int i = 0; i < 8; ++i)
+		{
+			const float x = p.x - 60.0f - 25.0f * (i % 4), z = p.z + ((i < 4) ? 40.0f : -40.0f) + 10.0f * (i / 4);
+			s_Apc[i] = BuildObject("ivapc", team, Vector(x, TerrainFindFloor(x, z) + 20.0f, z));
+		}
+		// The two watched craft circle a point 140 m in front of the player.
+		const Vector watch(p.x + front.x * 140.0f, 0.0f, p.z + front.z * 140.0f);
+		for(int i = 6; i < 8; ++i)
+			Goto(s_Apc[i], Vector(watch.x, TerrainFindFloor(watch.x, watch.z), watch.z), 0);
+		VrvLog("TEST raid: team %d, enemy %d, watch point (%.0f, %.0f)", team, enemy, watch.x, watch.z);
+	}
+	if(s_Start < 0)
+		return;
+	const int t = Turn - s_Start;
+	if(t == 3 * TPS)
+		for(int i = 0; i < 6; ++i)
+			SetSelected(s_Apc[i], true);
+	if(t == 5 * TPS)
+	{
+		for(int n = 0; n <= 10; ++n)
+		{
+			char name[48], row[64] = "";
+			sprintf_s(name, "control.command.item%d.text", n);
+			IFace_GetString(name, row, sizeof(row));
+			VrvLog("TEST raid: panel row %d \"%s\"", n, row);
+		}
+	}
+	if(t == 6 * TPS)
+		for(int i = 0; i < 6; ++i)
+		{
+			SetSelected(s_Apc[i], false);
+			SetCommand(s_Apc[i], CMD_HUNT, 0);
+		}
+	if((t <= 180 * TPS) && (t % TPS == 0))
+		for(int i = 0; i < 8; ++i)
+		{
+			if(!IsAround(s_Apc[i]))
+				continue;
+			Vector q(0.0f, 0.0f, 0.0f);
+			GetPosition(s_Apc[i], q);
+			VrvLog("TEST raid %d t=%d: (%.0f, %.0f) agl %.0f cmd %d who %d dep %d deploying %d undeploying %d ammo %.2f", i,
+				t / TPS, q.x, q.z, q.y - TerrainFindFloor(q.x, q.z), (int)GetCurrentCommand(s_Apc[i]),
+				GetCurrentWho(s_Apc[i]), IsDeployed(s_Apc[i]) ? 1 : 0, IsDeploying(s_Apc[i]) ? 1 : 0,
+				IsUnDeploying(s_Apc[i]) ? 1 : 0, GetAmmo(s_Apc[i]));
+		}
+}
 
 static inline void VrvTestScenario(int Turn, int TPS)
 {
+	{
+		char which[32] = "";
+		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "raid") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestRaid(Turn, TPS);
+			return;
+		}
+	}
 	static Handle s_Apc[8];
 	static int s_NumApcs = 0;
 	static Handle s_Target = 0;

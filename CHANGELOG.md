@@ -5,6 +5,32 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## Unreleased
+
+- APC Air Raid on command 6 (Hunt, relabelled by VRV's ODF overrides). The
+  APCs you order together split into squads of two or three, pairs while
+  the enemy has a building for every pair; each squad flies the air assault
+  from every side on a target of its own: buildings in sight first
+  (extractors preferred), then heavy or slow units, then any unit, then
+  buildings out of sight, a target another squad already has last. A squad
+  goes straight on when its target falls; an empty raider refills its
+  soldiers and rejoins. Saves and network joins keep the raid (APC block
+  tag "RA"; older saves load with no raid).
+
+## VRV 0.3.9 — 2026-10-20
+
+- vacuum34's ten own maps come with the Workshop item: Brave Lil Toaster,
+  Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow
+  and Wireless. Each is a `[VRV]` map in Instant Action and in the MPI lobby,
+  189 maps in all. The item keeps them in `Maps\Missions\Multiplayer\vacuum34`,
+  mounted after the stock resources and before the catalogue markers;
+  `tools/Get-PackageData.ps1 -OwnedMaps` lists the 90 files (stale copies
+  under an old name stay local).
+- A profile `addon` overlay from `tools/Install-LocalMaps.ps1` is no longer
+  needed with the Workshop item; remove it with `-Remove`, or multiplayer
+  lists these maps twice.
+- No gameplay change against 0.3.8.
+
 ## VRV 0.3.8 — 2026-10-20
 
 - Turrets keep the place they were sent to. A Secure Pools turret that

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <vector>
 
 // [Start] Difficulty 1..4 picks the "<Level>WeaponSlot<n>" sections.
 static const char *kLevelNames[] = { "", "Easy", "Medium", "Hard", "Extreme" };
@@ -81,6 +82,19 @@ static const float kAPC_FLANK_STEP = 1.1f;       // radians of that ring per leg
 static const float kAPC_FLANK_ARRIVE = 45.0f;    // next leg before the Go To can end
 static const float kAPC_FLANK_FINAL = 0.35f;     // radians off its side: turn in
 static const float kAPC_STATION_MOVED = 15.0f;   // a moving target re-aims the drop
+// Air Raid (Hunt on a human team's APCs): the selected craft split into
+// squads of two or three, and each squad takes a target of its own, so the
+// raid falls on many buildings at once instead of twenty craft on one. Seen
+// buildings come first (extractors at half their distance), then heavy or
+// slow units, then any unit, then buildings out of sight. A target that
+// kAPC_RAID_MAX_SQUADS squads already raid drops behind every other choice,
+// and among those each squad on it costs kAPC_RAID_CLAIM more.
+static const float kAPC_RAID_TIER = 100000.0f;
+static const float kAPC_RAID_CLAIM = 20000.0f;
+static const int kAPC_RAID_MAX_SQUADS = 1;
+static const float kAPC_RAID_EXTRACTOR = 0.5f;
+// A raider back from refilling its soldiers rejoins with this much aboard.
+static const float kAPC_RAID_REARM = 0.99f;
 // Anchors are placed so the two orbit circles keep this gap between their
 // rims: the circles never cross, so two APCs on their own circles never
 // meet even when both are in the air.
@@ -152,6 +166,8 @@ void AiDispatch::Init(void)
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
 	memset(m_ApcDropped, 0, sizeof(m_ApcDropped));
 	memset(m_ApcRing, 0, sizeof(m_ApcRing));
+	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
+	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
 }
 
 void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
@@ -576,6 +592,8 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_ApcMode[u] = APC_NATIVE;
 	m_ApcTarget[u] = 0;
 	m_ApcDropped[u] = 0;
+	m_ApcRaid[u] = APC_RAID_NONE;
+	m_ApcSquad[u] = 0;
 	return u;
 }
 
@@ -874,6 +892,171 @@ void AiDispatch::FlankApc(int u, const Vector &Pos)
 	Goto(h, Vector(x, TerrainFindFloor(x, z), z), 0);
 }
 
+// The enemy buildings a raid of this team could go for.
+int AiDispatch::RaidTargetCount(int Team) const
+{
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	std::vector<Handle> objects(count);
+	if(!count || !GetAllGameObjectHandles(count, objects.data()))
+		return 0;
+	int n = 0;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = objects[i];
+		if(!h || !IsAround(h) || !IsAlive2(h) || !IsBuilding(h))
+			continue;
+		const int other = GetTeamNum(h);
+		if((other > 0) && (other != Team) && !IsTeamAllied(Team, other))
+			++n;
+	}
+	return n;
+}
+
+// How many raid squads of the team other than Squad are on Target.
+int AiDispatch::RaidClaims(int Team, Handle Target, int Squad) const
+{
+	int squads[MAX_UNITS];
+	int n = 0;
+	for(int v = 0; v < m_NumUnits; ++v)
+	{
+		if((m_UnitRole[v] != ROLE_APC) || (m_UnitTeam[v] != Team) || (m_ApcRaid[v] != APC_RAID_ON) ||
+			(m_ApcTarget[v] != Target) || (m_ApcSquad[v] == Squad))
+			continue;
+		bool counted = false;
+		for(int k = 0; (k < n) && !counted; ++k)
+			counted = squads[k] == m_ApcSquad[v];
+		if(!counted)
+			squads[n++] = m_ApcSquad[v];
+	}
+	return n;
+}
+
+// A target for a raider's squad, from where it is now (kAPC_RAID_TIER and
+// the claims above): 0 when the enemy has nothing left to raid.
+Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
+{
+	const int team = m_UnitTeam[u];
+	// What a team sees is not the same on every machine of a network game:
+	// there the raid goes by what is there, so every machine picks alike.
+	const bool everything = IsNetworkOn();
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	std::vector<Handle> objects(count);
+	if(!count || !GetAllGameObjectHandles(count, objects.data()))
+		return 0;
+	Handle best = 0;
+	float bestScore = 0.0f;
+	Vector bestPos(0.0f, 0.0f, 0.0f);
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = objects[i];
+		if(!h || !IsAround(h) || !IsAlive2(h))
+			continue;
+		const int other = GetTeamNum(h);
+		if((other <= 0) || (other == team) || IsTeamAllied(team, other))
+			continue;
+		const bool building = IsBuilding(h);
+		if(!building && !IsCraftButNotPerson(h))
+			continue;
+		const bool seen = everything || IsVisibleTo(h, team);
+		if(!building && !seen)
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		int tier = building ? (seen ? 0 : 3) : (IsHeavyCraft(objClass, CraftSpeed(h)) ? 1 : 2);
+		Vector pos;
+		GetPosition(h, pos);
+		float distance = DistanceXZ(From, pos);
+		if(IsClass(objClass, "CLASS_EXTRACTOR"))
+			distance *= kAPC_RAID_EXTRACTOR;
+		const int claims = RaidClaims(team, h, m_ApcSquad[u]);
+		if(claims >= kAPC_RAID_MAX_SQUADS)
+			tier += 4;
+		const float score = (float)tier * kAPC_RAID_TIER + (float)claims * kAPC_RAID_CLAIM + distance;
+		// Ties go by position, never by handle: handles differ after a join.
+		if((best == 0) || (score < bestScore) || ((score == bestScore) &&
+			((pos.x < bestPos.x) || ((pos.x == bestPos.x) && (pos.z < bestPos.z)))))
+		{
+			best = h;
+			bestScore = score;
+			bestPos = pos;
+		}
+	}
+	return best;
+}
+
+// A raider's next assault: its own target while that stands, else the one a
+// squad mate is on, else a new one for the squad. False when nothing is left.
+bool AiDispatch::RaidNext(int u)
+{
+	const int team = m_UnitTeam[u];
+	Handle target = 0;
+	for(int pass = 0; (pass < 2) && (target == 0); ++pass)
+		for(int v = 0; (v < m_NumUnits) && (target == 0); ++v)
+		{
+			if(((pass == 0) != (v == u)) || (m_UnitRole[v] != ROLE_APC) || (m_UnitTeam[v] != team) ||
+				(m_ApcRaid[v] != APC_RAID_ON) || (m_ApcSquad[v] != m_ApcSquad[u]))
+				continue;
+			const Handle t = m_ApcTarget[v];
+			const int other = ((t != 0) && IsAround(t) && IsAlive2(t)) ? GetTeamNum(t) : 0;
+			if((other > 0) && (other != team) && !IsTeamAllied(team, other))
+				target = t;
+		}
+	Vector pos;
+	GetPosition(m_Unit[u], pos);
+	if(target == 0)
+		target = PickRaidTarget(u, pos);
+	if(target == 0)
+		return false;
+	StartApcAttack(u, target);
+	return true;
+}
+
+// The craft given Hunt this turn form a raid of their team. They split into
+// squads of two or three, pairs while the enemy has a building for every
+// pair, threes otherwise, and squad after squad picks a target of its own.
+void AiDispatch::StartRaids(void)
+{
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		int joined[MAX_UNITS];
+		int n = 0;
+		for(int u = 0; u < m_NumUnits; ++u)
+			if((m_UnitRole[u] == ROLE_APC) && (m_UnitTeam[u] == team) && (m_ApcRaid[u] == APC_RAID_JOIN))
+				joined[n++] = u;
+		if(n == 0)
+			continue;
+		int squads = 1;
+		if(n > 3)
+			squads = (RaidTargetCount(team) >= n / 2) ? (n / 2) : ((n + 2) / 3);
+		for(int s = 0, k = 0; s < squads; ++s)
+		{
+			// Even sizes: the first n % squads squads take one craft more.
+			const int size = n / squads + ((s < n % squads) ? 1 : 0);
+			for(int i = 0; i < size; ++i, ++k)
+			{
+				const int u = joined[k];
+				m_ApcRaid[u] = APC_RAID_ON;
+				m_ApcSquad[u] = m_TurnCounter * 128 + s + 1;
+				m_ApcTarget[u] = 0;
+				m_ApcDropped[u] = 0;
+				m_ApcSeen[u] = 0;
+			}
+		}
+		VrvLog("APC raid: team %d sends %d craft in %d squad(s)", team, n, squads);
+		for(int k = 0; k < n; ++k)
+		{
+			const int u = joined[k];
+			if(RaidNext(u))
+				continue;
+			// Nothing to raid yet: the craft circles and looks again.
+			Stop(m_Unit[u], 0);
+			m_ApcMode[u] = APC_HELD;
+		}
+	}
+}
+
 // Per turn: an APC with no work of its own circles above the place where it
 // last stood idle, whichever team owns it. Velocity only; the native APC
 // process keeps the altitude and the craft's own attitude. Only game state
@@ -894,6 +1077,7 @@ void AiDispatch::MoveApcs(int TPS)
 		{
 			m_ApcSeen[u] = 0;
 			m_ApcMode[u] = APC_NATIVE;
+			m_ApcRaid[u] = APC_RAID_NONE;
 			continue;
 		}
 		// A craft a human is flying is never moved or ordered by the mission
@@ -904,6 +1088,23 @@ void AiDispatch::MoveApcs(int TPS)
 			m_ApcSeen[u] = 0;
 			m_ApcMode[u] = APC_NATIVE;
 			m_ApcDropped[u] = 0;
+			m_ApcRaid[u] = APC_RAID_NONE;
+			continue;
+		}
+		// Hunt on a human team's APC is the Air Raid. A craft already raiding
+		// keeps its place while the engine catches up with our own order.
+		const bool raidOrder = (GetCurrentCommand(h) == CMD_HUNT) && !m_TeamHasPlan[m_UnitTeam[u]];
+		if(raidOrder && !((m_ApcRaid[u] == APC_RAID_ON) && ((m_ApcMode[u] == APC_HELD) ||
+			(m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK))))
+		{
+			m_ApcRaid[u] = APC_RAID_JOIN;
+			m_ApcMode[u] = APC_NATIVE;
+			m_ApcSeen[u] = 0;
+			continue;
+		}
+		if(raidOrder)
+		{
+			m_ApcSeen[u] = 0;
 			continue;
 		}
 		// The craft has put its soldiers down for one of our attacks: it takes
@@ -912,6 +1113,19 @@ void AiDispatch::MoveApcs(int TPS)
 		if(IsDeployed(h))
 		{
 			m_ApcSeen[u] = 0;
+			// A raider that went to refill takes off again with a full load.
+			if((m_ApcRaid[u] == APC_RAID_RELOAD) && (GetAmmo(h) >= kAPC_RAID_REARM) && IsIdle(h))
+			{
+				SetCommand(h, CMD_UNDEPLOY, 0);
+				m_ApcRaid[u] = APC_RAID_ON;
+				VrvLog("APC %d: refilled, back to raid squad %d", h, m_ApcSquad[u]);
+				continue;
+			}
+			// A craft that stood on the ground when its assault began still
+			// shows deployed while our Go To lifts it: that is the way up, not
+			// the drop.
+			if(((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK)) && (GetCurrentCommand(h) == CMD_GO))
+				continue;
 			// The engine lands a craft whose Go To finishes, so an APC on an
 			// attack approach may be down before the DLL issues its Deploy.
 			// Either way the drop belongs to our attack and it goes back up.
@@ -942,9 +1156,12 @@ void AiDispatch::MoveApcs(int TPS)
 			const Handle target = m_ApcTarget[u];
 			if((target == 0) || !IsAround(target) || !IsAlive2(target))
 			{
-				// Nothing left to surround: the craft wheels where it is.
+				// Nothing left to surround: a raider flies on to its squad's
+				// next target, any other craft wheels where it is.
 				m_ApcMode[u] = APC_NATIVE;
 				m_ApcSeen[u] = 0;
+				if((m_ApcRaid[u] == APC_RAID_ON) && (GetAmmo(h) > kOUT_OF_AMMO) && RaidNext(u))
+					continue;
 				if(command == CMD_GO)
 					Stop(h, 0);
 				continue;
@@ -959,6 +1176,7 @@ void AiDispatch::MoveApcs(int TPS)
 				if(!ownGoal)
 				{
 					m_ApcMode[u] = APC_NATIVE; // a new order replaced the assault
+					m_ApcRaid[u] = APC_RAID_NONE;
 				}
 				else if(flank)
 				{
@@ -1013,6 +1231,7 @@ void AiDispatch::MoveApcs(int TPS)
 		// landing, and the ordered point becomes the orbit anchor.
 		if(command == CMD_GO)
 		{
+			m_ApcRaid[u] = APC_RAID_NONE; // the player's own Go To
 			const Vector where = GetCurrentCommandWhere(h);
 			const bool sameStation = (fabsf(where.x - m_ApcStation[2 * u + 0]) <= 1.0f) &&
 				(fabsf(where.z - m_ApcStation[2 * u + 1]) <= 1.0f);
@@ -1047,6 +1266,7 @@ void AiDispatch::MoveApcs(int TPS)
 		// A hand-issued attack becomes the same assault from every side.
 		if(command == CMD_ATTACK)
 		{
+			m_ApcRaid[u] = APC_RAID_NONE;
 			const Handle target = GetCurrentWho(h);
 			if((target != 0) && IsAround(target) && IsAlive2(target))
 				StartApcAttack(u, target);
@@ -1057,9 +1277,14 @@ void AiDispatch::MoveApcs(int TPS)
 		}
 
 		// Every other order (service, deploy, follow, hunt...) stays native.
+		// A raider keeps its raid through its own stop, take-off, drop and
+		// refill; any other order is the player's and ends the raid.
 		if(command != CMD_NONE)
 		{
 			m_ApcSeen[u] = 0;
+			if((command != CMD_STOP) && (command != CMD_UNDEPLOY) && (command != CMD_DEPLOY) &&
+				!((command == CMD_GET_RELOAD) && (m_ApcRaid[u] == APC_RAID_RELOAD)))
+				m_ApcRaid[u] = APC_RAID_NONE;
 			if(command != CMD_STOP) // the stop of a hold is ours
 				m_ApcMode[u] = APC_NATIVE;
 			continue;
@@ -1076,6 +1301,33 @@ void AiDispatch::MoveApcs(int TPS)
 		{
 			m_ApcSeen[u] = 0;
 			continue;
+		}
+
+		// A raider with nothing to do, looked at when it comes free and then
+		// once a second: on to the next target, or off to refill its
+		// soldiers when none are left (that order again every ten seconds
+		// while it waits empty in the air).
+		if((m_ApcRaid[u] != APC_RAID_NONE) && (!m_ApcSeen[u] || (((m_TurnCounter + u) % TPS) == 0)))
+		{
+			const float load = GetAmmo(h);
+			if((m_ApcRaid[u] == APC_RAID_RELOAD) && (load >= kAPC_RAID_REARM))
+				m_ApcRaid[u] = APC_RAID_ON;
+			if(load <= kOUT_OF_AMMO)
+			{
+				if((m_ApcRaid[u] == APC_RAID_ON) || (((m_TurnCounter + u) % (10 * TPS)) == 0))
+				{
+					SetCommand(h, CMD_GET_RELOAD, 0);
+					m_ApcRaid[u] = APC_RAID_RELOAD;
+					m_ApcSeen[u] = 0;
+					VrvLog("APC %d: raid squad %d goes to refill its soldiers", h, m_ApcSquad[u]);
+					continue;
+				}
+			}
+			else if((m_ApcRaid[u] == APC_RAID_ON) && RaidNext(u))
+			{
+				m_ApcSeen[u] = 0;
+				continue;
+			}
 		}
 		if(!m_ApcSeen[u])
 		{
@@ -1264,6 +1516,7 @@ void AiDispatch::MoveApcs(int TPS)
 			SetOmega(h, omega);
 		}
 	}
+	StartRaids();
 }
 
 // True when (Cmd, Who) on h is the APC controller's own order: an assault
@@ -1275,6 +1528,10 @@ bool AiDispatch::OwnsApcOrder(Handle h, int Cmd, Handle Who) const
 	{
 		if((m_Unit[u] != h) || (m_UnitRole[u] != ROLE_APC))
 			continue;
+		// A raider's refill and its take-off after it are the raid's own.
+		if(((m_ApcRaid[u] == APC_RAID_RELOAD) && (Cmd == CMD_GET_RELOAD)) ||
+			((m_ApcRaid[u] != APC_RAID_NONE) && (Cmd == CMD_UNDEPLOY)))
+			return true;
 		const int mode = m_ApcMode[u];
 		if((mode == APC_FLANK) || (mode == APC_ATTACK))
 		{
@@ -2220,6 +2477,8 @@ bool AiDispatch::Load(bool missionSave)
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
 	memset(m_ApcDropped, 0, sizeof(m_ApcDropped));
 	memset(m_ApcRing, 0, sizeof(m_ApcRing));
+	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
+	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
 	bool ret = true;
 	ret = ret && Read(&b_first + 1, (int)(&b_last - &b_first - 1));
 	ret = ret && Read(&f_first + 1, (int)(&f_last - &f_first - 1));
@@ -2260,17 +2519,36 @@ bool AiDispatch::TransferApcs(bool Loading)
 	return ret;
 }
 
+// The block's leading count: MAX_UNITS alone before Air Raid, with this tag
+// added when the raid state follows the fields above.
+static const int kAPC_BLOCK_RAID = 0x52410000; // "RA"
+
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS;
-	return Write(&count, 1) && TransferApcs(false);
+	int count = MAX_UNITS + kAPC_BLOCK_RAID;
+	return Write(&count, 1) && TransferApcs(false) &&
+		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS);
 }
 
 bool AiDispatch::LoadApcs(void)
 {
 	int count = 0;
-	if(!Read(&count, 1) || (count != MAX_UNITS) || !TransferApcs(true))
+	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID)) || !TransferApcs(true))
 		return false;
+	// A block from before Air Raid: no craft is raiding.
+	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
+	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
+	if((count == MAX_UNITS + kAPC_BLOCK_RAID) &&
+		!(TransferApcField(true, m_ApcRaid, MAX_UNITS) && TransferApcField(true, m_ApcSquad, MAX_UNITS)))
+		return false;
+	for(int u = 0; u < MAX_UNITS; ++u)
+	{
+		if((m_ApcRaid[u] < APC_RAID_NONE) || (m_ApcRaid[u] > APC_RAID_RELOAD))
+			return false;
+		// A join is settled in the turn it is asked for; never one in a save.
+		if(m_ApcRaid[u] == APC_RAID_JOIN)
+			m_ApcRaid[u] = APC_RAID_NONE;
+	}
 	for(int u = 0; u < MAX_UNITS; ++u)
 	{
 		const float values[] = { m_ApcAnchor[2 * u], m_ApcAnchor[2 * u + 1], m_ApcPhase[u], m_ApcRadius[u],

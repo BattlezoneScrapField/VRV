@@ -115,6 +115,8 @@ if (-not $Preview) { $Preview = Join-Path $workshop "media\Mod.dds" }
 $hasPreview = Test-Path -LiteralPath $Preview -PathType Leaf
 $packageData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -DataOnly)
 if($Native) {
+	# vacuum34's own maps ship with their geometry in the item's Maps folder.
+	$ownedMaps=@(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -OwnedMaps)
 	# Distinct native output prevents a regular release DLL from silently
 	# becoming an IA catalogue with the wrong factory/save implementation.
 	$binary=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $build 'Strategy02.dll')))
@@ -172,8 +174,22 @@ foreach ($entry in $packageData) {
 
 if($Native) {
 	& (Join-Path $PSScriptRoot 'New-RuntimeData.ps1') -Source $Source -OutDir (Join-Path $data 'RuntimeRecipes') | Out-Null
-	$count=& (Join-Path $PSScriptRoot 'New-SkirmishMaps.ps1') -Source $Source -OutDir (Join-Path $data 'Missions/Instant/VRV Skirmish') -ReuseSourceMap -CatalogueOutDir (Join-Path $OutDir 'Catalogue/Missions/Instant/VRV Skirmish')
+	# Maps is mounted after every dependency, so it is the last source root.
+	# The engine lists multiplayer maps from BZN files under
+	# missions\multiplayer, so each map folder sits there, as in Gravey's pack.
+	$mapsDir=Join-Path $OutDir 'Maps'
+	foreach($entry in $ownedMaps) {
+		$destination=Join-Path $mapsDir ('Missions/Multiplayer/vacuum34/'+$entry.Relative.Substring('Data/Maps/'.Length))
+		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
+		Copy-Item -LiteralPath $entry.Source -Destination $destination
+	}
+	$catalogue=Join-Path $OutDir 'Catalogue/Missions/Instant/VRV Skirmish'
+	$count=& (Join-Path $PSScriptRoot 'New-SkirmishMaps.ps1') -Source (@($Source)+@($mapsDir)) -OutDir (Join-Path $data 'Missions/Instant/VRV Skirmish') -ReuseSourceMap -CatalogueOutDir $catalogue
 	if(-not $count) {throw 'Native Workshop catalogue is empty.'}
+	foreach($map in @($ownedMaps | Where-Object {$_.Relative -like '*.bzn'})) {
+		$name=[IO.Path]::GetFileNameWithoutExtension($map.Source)
+		if(-not(Test-Path -LiteralPath (Join-Path $catalogue "$name/$name.bzn"))) {throw "Own map $name is missing from the native catalogue."}
+	}
 	[IO.File]::WriteAllText((Join-Path $documents 'BUILD_MODE'),'Native preview; local verification candidate, not proof of Steam subscription acceptance.',[Text.Encoding]::ASCII)
 } else {
 	Copy-Item -LiteralPath (Join-Path $workshop "setup\VRV-Setup.cmd") -Destination $setup

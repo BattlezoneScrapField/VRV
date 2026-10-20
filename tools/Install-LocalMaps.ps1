@@ -3,9 +3,10 @@
 Installs the owner's local map pack into the VRV profile for the Workshop route.
 
 .DESCRIPTION
-VRV's published Workshop item never contains the owner's maps, and its native
-config cannot generate files on a player's computer. Both VRV configs mount
-the profile addon folder first:
+Since 0.3.9 the native Workshop item carries the owner's ten maps itself, so
+this overlay is only for an older item or a map not yet released; remove an
+old overlay with -Remove, or multiplayer lists those maps twice. Both VRV
+configs mount the profile addon folder first:
 
   Documents\My Games\Battlezone Combat Commander\VRV\addon
 

@@ -22,7 +22,7 @@ and keep a screenshot or a link to the message.
 > What VRV is: five open-source mission DLLs (Strategy02, Instant,
 > deathmatch01, mpinstant, StratCTF) built from the public BZ2 1.3 mission
 > source plus new code. They run on the VSR data players already have:
-> https://github.com/vacterro/vacuum_recycler_variant
+> https://gitlab.com/vacuum34/vrv
 >
 > What the Workshop item would and would not do:
 >
@@ -47,7 +47,7 @@ and keep a screenshot or a link to the message.
 > Hi Gravey,
 >
 > I am vacuum34, making VRV, a set of open mission DLLs that runs on VSR's
-> data: https://github.com/vacterro/vacuum_recycler_variant
+> data: https://gitlab.com/vacuum34/vrv
 >
 > Your map pack page asks for permission before the maps are used in other
 > mods, so I am asking. VRV would list your pack as a required item (as VSR
@@ -63,7 +63,7 @@ and keep a screenshot or a link to the message.
 > Hi Aegeis,
 >
 > I am vacuum34, making VRV, a set of open mission DLLs that runs on VSR's
-> data: https://github.com/vacterro/vacuum_recycler_variant
+> data: https://gitlab.com/vacuum34/vrv
 >
 > Your map pack says it is for use with VSR only, so I would like to ask
 > whether VRV may use it. VRV runs on VSR and would list your pack as a

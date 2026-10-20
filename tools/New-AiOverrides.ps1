@@ -129,6 +129,13 @@ $TurretProfile = [ordered]@{
 		"modeText11" = "`"Defend Pools`""
 	}
 }
+# APCs: Hunt (command 6) is VRV's Air Raid (AiDispatch.cpp).
+$ApcOrdersProfile = [ordered]@{
+	"CraftClass" = [ordered]@{
+		"canHunt" = "1"
+		"modeText11" = "`"Air Raid`""
+	}
+}
 # The flying APC's light trail. The stock APC already has a thin
 # emit_contrail2 on both dust hardpoints (hp_dust_1/2), but its flag mask
 # switches it off while the craft is undeployed, i.e. in the air. The mask
@@ -308,7 +315,7 @@ if($RecipeOnly -or $PolicyOnly) {
 	foreach($entry in @(
 		@('Craft.combat',$CombatProfile.CraftClass), @('Craft.scavenger',$ScavProfile.CraftClass),
 		@('Craft.service',$ServiceProfile.CraftClass), @('Craft.turret',$TurretProfile.CraftClass),
-		@('Craft.apc',$ApcProfile),
+		@('Craft.apc',$ApcProfile), @('Craft.apcorders',$ApcOrdersProfile.CraftClass),
 		@('Quiet',$QuietMsgs), @('Commander',$CommanderProfile))) {
 		$policy+='['+$entry[0]+']'
 		foreach($key in $entry[1].Keys) { $policy+="$key = $($entry[1][$key])" }
@@ -331,7 +338,7 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 	$isApc = $ApcClasses -contains $rootClass
 	$isQuiet = $QuietClasses -contains $rootClass
 	$quiet = if ($isQuiet) { $QuietMsgs } else { $null }
-	$hasHunt = $isCombat -or $isScav -or $isService -or $isTurret
+	$hasHunt = $isCombat -or $isScav -or $isService -or $isTurret -or $isApc
 	if (-not ($hasHunt -or $isQuiet -or $isApc)) { continue }
 	$isRoot = -not $index.ContainsKey($label.ToLowerInvariant())
 
@@ -347,7 +354,7 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 	}
 	if ($isRoot) {
 		$prof = if ($isCombat) { $CombatProfile } elseif ($isScav) { $ScavProfile } elseif ($isService) { $ServiceProfile }
-			elseif ($isTurret) { $TurretProfile } else { $null }
+			elseif ($isTurret) { $TurretProfile } elseif ($isApc) { $ApcOrdersProfile } else { $null }
 		if ($prof) { foreach ($k in $prof["CraftClass"].Keys) { $changes[$k] = $prof["CraftClass"][$k] } }
 		if ($quiet) { foreach ($k in $quiet.Keys) { $changes[$k] = $quiet[$k] } }
 	} else {

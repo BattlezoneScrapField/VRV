@@ -37,6 +37,7 @@ gets Recycler Auto Pod. Full IA input/settings parity is not implemented.
 | Scavenger | **6 Find Pool** | Drives to the nearest free scrap pool (one without enemies near it first) and deploys. Scavengers ordered together each take their own pool; one that cannot deploy tries another, up to three. The ones left without a pool scavenge. |
 | Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow them into battle and repair them and anyone of your side near them, a hurt truck first. A truck whose craft dies takes another one at once. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
 | Turret | **6 Defend Pools** | Turrets spread over your deployed pools, skipping the one next to the recycler, and deploy on the side facing the enemy. |
+| APC | **6 Air Raid** | The APCs you order together split into squads of two or three and each squad raids a target of its own (see [APCs](#apcs)). |
 
 Any other order ends the job. On service trucks the engine puts Hunt, and
 so Heal All, on slot 6.
@@ -59,6 +60,20 @@ side, turns in, lands 55 m from the target and puts its soldiers down. A
 moving target takes the stations with it. When the soldiers are out the
 APC takes off again and circles. Your own Attack order on an APC is flown
 the same way; an APC you fly yourself is never touched.
+
+**Air Raid (6)** turns the APCs you select into raiding squads. Four or
+more split into pairs while the enemy has a building for every pair, else
+into threes; up to three stay one squad. Each squad takes a target of its
+own and flies the air assault above on it, so the raid lands on many
+buildings at once instead of every craft on one. Targets, in this order:
+enemy buildings in sight (extractors count at half their distance), heavy
+or slow units (assault tanks, walkers, artillery, anything under 24 m/s),
+any other unit, buildings out of sight. A target another squad already
+raids comes last. When the target falls, the squad flies straight on to
+the next one; a raider whose soldiers are all dead goes to refill them and
+rejoins with a full load. Any other order ends the raid for that APC. In a
+network game the raid ignores sight, so every machine picks the same
+targets.
 
 ## Go To answers fire
 

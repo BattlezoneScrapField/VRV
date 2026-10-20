@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/v0.3.8.md"><img src="https://img.shields.io/badge/release-0.3.8%20%C2%B7%20Workshop-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.3.8 Workshop release"></a>
-  <a href="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml"><img src="https://github.com/vacterro/vacuum_recycler_variant/actions/workflows/checks.yml/badge.svg" alt="PowerShell checks"></a>
+  <a href="docs/releases/v0.3.9.md"><img src="https://img.shields.io/badge/release-0.3.9%20%C2%B7%20Workshop-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.3.9 Workshop release"></a>
+  <a href="https://gitlab.com/vacuum34/vrv"><img src="https://img.shields.io/badge/source-GitLab-fc6d26?style=flat-square&amp;labelColor=101c30" alt="Source on GitLab"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20x86-8bb8ff?style=flat-square&amp;labelColor=101c30" alt="Windows x86">
 </p>
 
 <p align="center">
-  <a href="https://github.com/vacterro/vacuum_recycler_variant/releases"><strong>Release downloads</strong></a>
+  <a href="https://gitlab.com/vacuum34/vrv/-/releases"><strong>Release downloads</strong></a>
   &nbsp; · &nbsp;
   <a href="docs/TESTING.md">Tester guide</a>
   &nbsp; · &nbsp;
@@ -17,7 +17,7 @@
   &nbsp; · &nbsp;
   <a href="CHANGELOG.md">Changelog</a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/vacterro/vacuum_recycler_variant/issues/new/choose">Report a bug</a>
+  <a href="https://gitlab.com/vacuum34/vrv/-/issues/new">Report a bug</a>
   &nbsp; · &nbsp;
   <a href="docs/README.ru.md">Русский</a>
 </p>
@@ -27,10 +27,10 @@ VRV adds skirmish options, smarter computer opponents and new unit orders to
 Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 1.3 mission sources and new VRV code. You can read and build the source here.
 
-**Current release: 0.3.8.** Subscribe through Workshop and select VRV in Mods;
+**Current release: 0.3.9.** Subscribe through Workshop and select VRV in Mods;
 no setup scripts are required. Full IA-to-MPI parity remains future work.
 Historical 0.3.0 packages contain local imports and belong in the local archive.
-The 0.3.8 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
+The 0.3.9 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
 
 Local Hunt now offers Chaos, Group and Adaptive modes, with separate order
 cohorts and complete large-force selections. Secure Pools offers Side, Mid
@@ -61,13 +61,13 @@ the game reads the updated files automatically.
 
 | Feature | In the game |
 |---|---|
-| **More skirmishes** | Installed multiplayer strategy maps become Instant Action maps: 179 with the tested VSR packs. A local install also picks up the 10 vacuum34 maps from `mod\Data\Maps`; for the Steam Workshop route, `tools\Install-LocalMaps.ps1` puts them in the profile `addon` folder. |
+| **More skirmishes** | 189 Instant Action maps: the 179 multiplayer strategy maps of the tested VSR packs plus vacuum34's 10 own maps, which the Workshop item carries since 0.3.9. |
 | **Up to 14 computers** | FFA maps use their available bases; each computer has its own race and alliance group. |
 | **Smarter opponents** | Escort, service, patrol and base-defence behaviours, plus an optional named AI Commander. **Hover aces** take to the air in a fight like veteran pilots, on the enemy side and on yours; Instant Action page 2 sets each side's chance, height and timing. |
 | **New orders** | Scavengers get **Find Pool**; service trucks get **Heal All**; combat craft get **Defend** (7) and **Secure Pools** (8), turrets **Defend Pools** (6). Local tactical keys need no Shift. Go To units answer incoming fire and drive on; **Ctrl+Space** suppresses the response. Hunters engage enemies they pass. |
 | **Less unit management** | Automatic medic roles, scavenger jobs, repair trips and grouping by type. AutoBuild alternates independently selected Recycler/Factory units at Cap; click a producer's label to choose who starts. Both can build in parallel. Auto Pod starts on, and automatic repair defaults to 25% health. |
 
-### Testing 0.3.8
+### Testing 0.3.9
 
 Try several maps, different races and alliances, and two or more missions in
 one game session. For multiplayer, every player needs the same VRV version
@@ -89,8 +89,8 @@ Build requirements: Visual Studio 2022 Build Tools with the C++ workload
 (MSVC x86), plus an installed copy of BZCC for its SDK headers and import library.
 
 ```powershell
-git clone https://github.com/vacterro/vacuum_recycler_variant.git
-cd vacuum_recycler_variant
+git clone https://gitlab.com/vacuum34/vrv.git
+cd vrv
 $env:BZCC_DIR = 'D:\SteamLibrary\steamapps\common\BZ2R'
 .\build.cmd release
 ```
@@ -114,7 +114,7 @@ and pull requests.
 
 ## Credits and source origins
 
-VRV is maintained by [vacterro / vacuum34](https://github.com/vacterro).
+VRV is maintained by [vacterro / vacuum34](https://gitlab.com/vacuum34).
 Thanks to Nathan Mates, Ken Miller, General BlackDragon and the Battlezone II
 1.3 team for the public mission sources; the VSR team (General BlackDragon,
 Zero Angel (Ocelot), Feared_1 and the VSR community) for VSR; the authors of

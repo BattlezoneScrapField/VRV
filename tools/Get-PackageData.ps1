@@ -4,15 +4,66 @@ Lists the reviewed VRV data files for both package builders.
 .DESCRIPTION
 Local imports are not release inputs. New owned data must be added here after
 its origin is reviewed. This list works from a source archive without Git.
+
+-OwnedMaps lists the owner's own vacuum34 map pack instead (mod\Data\Maps, an
+ignored local input copied there by Sync-LocalMaps.ps1). Only the folders
+named below and only each map's own files are listed; other maps in
+mod\Data\Maps and stale copies under an old name stay local.
 #>
 [CmdletBinding()]
 Param(
 	[string]$SourceRoot = (Split-Path $PSScriptRoot -Parent),
-	[switch]$DataOnly
+	[switch]$DataOnly,
+	[switch]$OwnedMaps,
+	# The folder -> map name list alone, for fixtures in a clone without the pack.
+	[switch]$OwnedMapNames
 )
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $SourceRoot 'mod'))
+
+# Folder -> map name. Made by vacuum34, published with the native Workshop item.
+$ownedMapList = [ordered]@{
+	'Brave Lil Toaster' = 'braveliltoaster'
+	'Gram' = 'gram'
+	'Hard' = 'vsrhard'
+	'Illuminate' = 'Illuminate'
+	'Imposter' = 'imposter'
+	'Ramide' = 'ramide'
+	'Special' = 'vsrspecial'
+	'Stable' = 'stable'
+	'White as Snow' = 'whiteassnow'
+	'Wireless' = 'Wireless'
+}
+$ownedMapFiles = @('.bzn', '.inf', '.des', '.trn', '.ter', '.sky', '.wat', '.dds', '_load.dds')
+if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles } }
+
+function Assert-NoLink([string]$Path, [string]$Label) {
+	$item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+	if (-not $item) { throw "Package data missing: $Label ($Path)" }
+	if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package data contains a link: $Path" }
+	$item
+}
+
+if ($OwnedMaps) {
+	$maps = Join-Path $root 'Data/Maps'
+	foreach ($path in @($root, (Join-Path $root 'Data'), $maps)) { Assert-NoLink $path 'Data/Maps' | Out-Null }
+	$result = foreach ($folder in $ownedMapList.Keys) {
+		$name = $ownedMapList[$folder]
+		Assert-NoLink (Join-Path $maps $folder) "Data/Maps/$folder" | Out-Null
+		# Real file names keep their case (Illuminate.bzn beside illuminate.dds).
+		$wanted = @($ownedMapFiles | ForEach-Object { "$name$_" })
+		$files = @(Get-ChildItem -LiteralPath (Join-Path $maps $folder) -File -Force | Where-Object { $wanted -icontains $_.Name })
+		foreach ($suffix in $ownedMapFiles) {
+			if (-not ($files | Where-Object { $_.Name -ieq "$name$suffix" })) { throw "Package data missing: Data/Maps/$folder/$name$suffix" }
+		}
+		foreach ($file in $files) {
+			if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package data contains a link: $($file.FullName)" }
+			[pscustomobject]@{ Relative = "Data/Maps/$folder/$($file.Name)"; Source = $file.FullName }
+		}
+	}
+	return $result
+}
 $relativePaths = @(
 	'VRV.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',

@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.8
+VRV - Vacuum Recycler Variant 0.3.9
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on installed multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9; 0.3.8 keeps turrets on their posts and adds an APC air assault from every side. Full IA-to-MPI parity is still in development.
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9; 0.3.9 adds 10 maps by vacuum34. Full IA-to-MPI parity is still in development.
 ```
 
 ## Description
@@ -38,11 +38,17 @@ VRV - Vacuum Recycler Variant: Instant Action skirmishes on installed multiplaye
 [img]https://i.ibb.co/2YPvk7cQ/otd546d2.png[/img]
 
 [h1]VRV - Vacuum Recycler Variant[/h1]
-[b]Overhauled mission DLLs for VSR: Instant Action, MPI Co-op, Strategy and ST Capture. 179 maps, up to 14 AI computers, smart combat AI, hover aces, and autonomous units: service trucks act as field medics, scavengers find and deploy pools, and combat craft defend your economy and secure scrap fields. Full IA-to-MPI parity remains in development.[/b]
+[b]Overhauled mission DLLs for VSR: Instant Action, MPI Co-op, Strategy and ST Capture. 189 maps, up to 14 AI computers, smart combat AI, hover aces, and autonomous units: service trucks act as field medics, scavengers find and deploy pools, and combat craft defend your economy and secure scrap fields. Full IA-to-MPI parity remains in development.[/b]
 
 VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] game data you already have: physics, balance, races, units and maps. It replaces only mission DLLs with engines built from BZ2 1.3 mission source and modern code. No files of VSR, its asset packs or the stock game are altered or redistributed.
 
-[h2]What is new in 0.3.8[/h2]
+[b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
+
+[h2]What is new in 0.3.9[/h2]
+[list]
+[*][b]10 new maps by vacuum34[/b] come with VRV: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless, in Instant Action and MPI. 189 maps in all.
+[/list]
+[h3]0.3.8[/h3]
 [list]
 [*][b]Turrets hold their ground[/b]: Secure Pools turrets keep their pool when enemy craft arrive; Defend (7) mans base stations even during a raid.
 [*][b]APC air assault[/b]: no landing on Go To; APCs wheel nose first over the point on circles stacked in height. Attacks come from every side: each APC lands on its own station around the target and unloads.
@@ -73,6 +79,7 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 [*][b]6 on Scavenger (Find Pool)[/b]: Navigates to nearest safe scrap pool and deploys; scavenges loose scrap if pools are full.
 [*][b]6 on Service Truck (Heal All)[/b]: Field medics distribute across combat units (heavies get 2 medics). Repairs allies and retreats home if base is critically damaged.
 [*][b]6 on Turret (Defend Pools)[/b]: Dispatches the configured turret share to forward pools, facing the enemy. 100% sends all.
+[*][b]6 on APC (Air Raid)[/b]: Selected APCs split into squads of 2-3, each raiding its own target from every side: buildings first (extractors preferred), then heavy units, then any unit.
 [/list]
 
 [h3]Tactical AI and Micro-Management[/h3]
@@ -95,11 +102,11 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 [b]Aces Advanced[/b]: Esc > Play > Advanced opens all eight settings for each side during a game.
 
 [img]https://i.ibb.co/prhKwncZ/lk9ldxlh.png[/img]
-[img]https://i.ibb.co/Xf7jGntS/1xqs4eej.png[/img]
+[img]https://i.ibb.co/8LYgccLd/1r8o7e8t.gif[/img][img]https://i.ibb.co/Xf7jGntS/1xqs4eej.png[/img]
 [h2]Key Features[/h2]
-[h3]Instant Action Skirmish on 179 Maps[/h3]
+[h3]Instant Action Skirmish on 189 Maps[/h3]
 [list]
-[*]Every installed multiplayer strategy map becomes an Instant Action skirmish: [b]179 maps[/b] with the VSR, Aegeis and Gravey map packs.
+[*]Every installed multiplayer strategy map becomes an Instant Action skirmish: [b]189 maps[/b], 179 from the VSR, Aegeis and Gravey map packs and 10 vacuum34 maps that come with VRV.
 [*][b]Up to 14 AI Computers[/b] on FFA layouts, each with custom race selection and alliance diplomacy (2v2, FFA, co-op with AI allies).
 [*]Full game setup panel: Difficulty, AI Scrap Bonus, Player Force, VSR Mode, AI Plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), Sniper rules, and AI Commander.
 [/list]
@@ -122,7 +129,7 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 [h2]Credits[/h2]
 [list]
 [*][b]VSR Team[/b]: General BlackDragon, Zero Angel, Feared_1, Vearie, and the VSR community.
-[*][b]Asset Creators[/b]: General BlackDragon, Jayden, Aegeis, Gravey, Boxhead, ExE, and community map authors.
+[*][b]Asset Creators[/b]: General BlackDragon, Jayden, Aegeis, Gravey, Boxhead, ExE, and community map authors; vacuum34 for the 10 VRV maps.
 [*][b]BZ2 1.3 Engine & Mission Source[/b]: Nathan Mates, Ken Miller, and BZ2 1.3 developers.
 [*][b]BZCC Stock Expansion[/b]: AI_Unit (JJ173).
 [*][b]ExtraUtilities2[/b]: VTrider (https://github.com/VTrider/ExtraUtilities2
@@ -137,6 +144,12 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.9 - 10 vacuum34 maps, 189 maps in all[/h2]
+[list]
+[*][b]10 new maps by vacuum34[/b] now come with the Workshop item: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless. Each appears as a [VRV] map in Instant Action and in the MPI lobby; 189 maps in all.
+[*]Players who copied these maps into Documents\My Games\Battlezone Combat Commander\VRV\addon by hand can delete that copy; otherwise the multiplayer list shows them twice.
+[*]Gameplay and settings are the same as in 0.3.8; only the version number in the DLLs and menus changes.
+[/list]
 [h2]VRV 0.3.8 - turrets hold, APC air assault, aligned Esc menu[/h2]
 [list]
 [*][b]Turrets hold their ground[/b]: a Secure Pools turret on or approaching its pool no longer packs up when enemy craft arrive; only enemy guns, towers or producers covering its place send it elsewhere. Defend (7) sends turrets to their base stations even while raiders are at the base.
@@ -265,7 +278,7 @@ VRV runs on VSR's game data and replaces its mission DLLs: Strategy02.dll (strat
 
 [h2]Skirmish[/h2]
 [list]
-[*]Every installed multiplayer strategy map becomes an Instant Action map, [VRV] <map>, with 179 maps across the VSR, Aegeis and Gravey map packs. A local map pack can add more on your machine; it is not part of the Workshop item.
+[*]Every installed multiplayer strategy map becomes an Instant Action map, [VRV] <map>, with 189 maps: 179 across the VSR, Aegeis and Gravey map packs and 10 vacuum34 maps that come with the Workshop item.
 [*]FFA maps: as many computers as the map has bases, up to 14; other strat maps keep their layout.
 [*]Every computer has its own race and alliance group; computers in one group are allies, a lone computer is always an enemy.
 [*]Plan sets: VSR, Boxhead Easy/Medium/Hard, Aegeis 4/5, Stock. A missing plan keeps the computer on its current one instead of leaving it idle.

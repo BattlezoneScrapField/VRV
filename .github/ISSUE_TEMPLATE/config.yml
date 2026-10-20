@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Installation and tester guide
-    url: https://github.com/vacterro/vacuum_recycler_variant/blob/main/docs/TESTING.md
+    url: https://gitlab.com/vacuum34/vrv/-/blob/main/docs/TESTING.md
     about: Required Workshop packs, installation, test scenarios and log locations.
   - name: Инструкция на русском
-    url: https://github.com/vacterro/vacuum_recycler_variant/blob/main/docs/README.ru.md
+    url: https://gitlab.com/vacuum34/vrv/-/blob/main/docs/README.ru.md
     about: Установка, запуск, обязательные пакеты и отправка багрепорта.

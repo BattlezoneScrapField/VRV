@@ -66,14 +66,21 @@ still needs an in-game check.
 `tools\Test-LocalMaps.ps1` checks the local map pack in `mod\Data\Maps` and,
 when a VRV install is found, that every map in it reaches `Core\Maps` and is
 listed for Instant Action and MPI. With `-AddonDir` it also checks the profile
-overlay used by the Workshop route. The pack is deliberately not published
-(see [PROVENANCE.md](PROVENANCE.md)); a clone without it skips the check.
+overlay. Git never tracks the pack (see [PROVENANCE.md](PROVENANCE.md)); a
+clone without it skips the check.
 
-`tools\Install-LocalMaps.ps1` puts the same pack into the VRV profile's
-`addon` folder, which both the local config and the Workshop item mount first.
-That is the route for playing the owner's maps through Steam with the
-Workshop item: the native item ships no local maps and cannot generate them.
-Re-run it after changing the pack; `-Remove` takes the overlay away again.
+Since 0.3.9 the native Workshop item ships the ten maps listed by
+`tools\Get-PackageData.ps1 -OwnedMaps` in `Maps\Missions\Multiplayer\vacuum34`
+(the multiplayer list only sees BZN files under `missions\multiplayer`). The
+`Maps` folder is mounted after the stock resources and before `Catalogue`;
+`New-WorkshopItem.ps1 -Native` lists the maps in the catalogue and refuses to
+build without them. Copy the pack into
+`mod\Data\Maps` (`tools\Sync-LocalMaps.ps1`) before a Workshop release.
+
+`tools\Install-LocalMaps.ps1` puts the pack into the VRV profile's `addon`
+folder, which both configs mount first. With 0.3.9 or later from Workshop it
+is not needed: remove an old overlay with `-Remove`, or the maps are listed
+twice in multiplayer.
 
 `tools\Test-Automation.ps1` executes the production AutoBuild/Auto Pod and
 IA mirror-race color and Jammer methods with missing/restored producers,
@@ -90,7 +97,7 @@ save fixtures, including Hover Aces and the multiplayer file-write boundary.
 actual approach and deploy methods. It checks reservations, occupied pools,
 danger, disabled autonomy and retained Hold/Go To/Follow orders.
 
-`Test-Publishable.ps1` blocks what must never reach GitHub (see
+`Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
 commit and push, once per clone:
 

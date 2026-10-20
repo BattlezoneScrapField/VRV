@@ -54,9 +54,11 @@ publishes, and the terms of every upstream part, are in
   package builders use the explicit `tools/Get-PackageData.ps1` inventory;
   unlisted local data is not copied. The frozen 0.3.0 baseline contains eight
   upstream shell derivatives and must not be published; see `LICENSING.md`.
-  `mod\Data\Maps` also holds the owner's own vacuum34 map pack. It stays
-  local by the same rule (the installer still carries it into a local VRV
-  install); `tools\Test-LocalMaps.ps1` verifies it without publishing it.
+  `mod\Data\Maps` also holds the owner's own vacuum34 map pack. Git never
+  tracks it. Since 0.3.9 the native Workshop item publishes the ten maps
+  named in `Get-PackageData.ps1 -OwnedMaps`, their own files only; anything
+  else in `mod\Data\Maps` stays local. The installer still carries the pack
+  into a local VRV install, and `tools\Test-LocalMaps.ps1` verifies it.
 
 Enable the hooks once per clone: `git config core.hooksPath .githooks`.
 

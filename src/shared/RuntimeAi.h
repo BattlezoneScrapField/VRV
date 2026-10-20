@@ -107,13 +107,16 @@ inline std::map<std::string,std::string> ProjectAi(const std::map<std::string,st
         const auto label=Lower(Unquote(IniValue(ini,"gameobjectclass","classlabel"))), root=RootClass(source,name);
         const bool combat=member("class.combat",root), scav=member("class.scavenger",root), service=member("class.service",root), turret=member("class.turret",root);
         const bool apc=member("class.apc",root);
-        const bool quiet=member("class.quiet",root), hunt=combat||scav||service||turret;
+        // APC Air Raid (Hunt) is optional too: an older policy has no group.
+        const bool apcOrders=apc && policy.count("craft.apcorders");
+        const bool quiet=member("class.quiet",root), hunt=combat||scav||service||turret||apcOrders;
         if(!hunt && !quiet && !apc) continue;
         auto lines=Lines(file.second);
         std::map<std::string,std::string> craft,object;
         if(!source.count(label)) {
             const auto profile=combat?"craft.combat":scav?"craft.scavenger":service?"craft.service":turret?"craft.turret":"";
             if(*profile) craft=policy.at(profile);
+            if(apcOrders) for(const auto& entry:policy.at("craft.apcorders")) craft[entry.first]=entry.second;
             if(quiet) for(const auto& entry:policy.at("quiet")) craft[entry.first]=entry.second;
         } else {
             const auto canHunt=Lower(Unquote(IniValue(ini,"craftclass","canhunt")));

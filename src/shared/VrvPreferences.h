@@ -20,7 +20,7 @@
 // displays its own settings; only subsequent user edits update this file.
 namespace VrvPreferences
 {
-enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, ORDERS = 26, COUNT = 42 };
+enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, INPUT_PITCH = 23, INPUT_STEER = 24, ORDERS = 26, COUNT = 42 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },

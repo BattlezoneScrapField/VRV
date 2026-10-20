@@ -62,7 +62,34 @@ static void Goto(Handle h, const Vector &w, int)
 	if(perCraft) { cmdOf[h] = CMD_GO; whereOf[h] = w; }
 }
 static void Deploy(Handle h);
-static void SetCommand(Handle, int cmd, int) { if(cmd == CMD_UNDEPLOY) ++undeployCalls; }
+// Air Raid: what the enemy has, what the raiding team sees of it.
+static bool buildingOf[64], visibleOf[64], allied, networkOn;
+static const char *classOf[64];
+static float speedOf[64];
+static int reloadCalls;
+static void SetCommand(Handle h, int cmd, int)
+{
+	if(cmd == CMD_UNDEPLOY) ++undeployCalls;
+	if(cmd == CMD_GET_RELOAD) ++reloadCalls;
+	if(perCraft) cmdOf[h] = (AiCommand)cmd;
+}
+static bool GetAllGameObjectHandles(size_t &count, Handle *out)
+{
+	count = 63;
+	if(out) for(int i = 0; i < 63; ++i) out[i] = (Handle)(i + 1);
+	return true;
+}
+static bool IsBuilding(Handle h) { return buildingOf[h]; }
+static bool IsCraftButNotPerson(Handle h) { return !buildingOf[h] && (classOf[h] != NULL); }
+static bool IsVisibleTo(Handle h, int) { return visibleOf[h]; }
+static bool IsNetworkOn(void) { return networkOn; }
+static bool IsTeamAllied(int, int) { return allied; }
+static bool GetObjInfo(Handle h, int, char *out) { strcpy(out, classOf[h] ? classOf[h] : ""); return true; }
+static float CraftSpeed(Handle h) { return speedOf[h]; }
+static bool IsHeavyCraft(const char *c, float speed)
+{
+	return !strcmp(c, "CLASS_ASSAULTTANK") || !strcmp(c, "CLASS_WALKER") || ((speed > 0.0f) && (speed < 24.0f));
+}
 static float GetAmmo(Handle) { return ammo; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static Handle GetNearestEnemy(Handle, bool, bool, float) { return nearestEnemy; }
@@ -136,7 +163,53 @@ static void Reset(void)
 		whoOf[i] = 0;
 		deployedOf[i] = false;
 		dropAt[i] = Vector();
+		buildingOf[i] = visibleOf[i] = false;
+		classOf[i] = NULL;
+		speedOf[i] = 0.0f;
 	}
+	allied = networkOn = false;
+	reloadCalls = 0;
+}
+
+static void AddApc(AiDispatch &d, int u, Handle h, float x, float z, float y);
+
+// A human team's APC (team 1, no plan): Hunt is its Air Raid.
+static void AddRaider(AiDispatch &d, int u, Handle h, float x, float z)
+{
+	AddApc(d, u, h, x, z, 75.0f);
+	d.m_UnitTeam[u] = 1;
+	d.m_TeamHasPlan[1] = false;
+	objects[h].team = 1;
+	cmdOf[h] = CMD_HUNT;
+}
+
+// An object of the enemy team 2.
+static void AddEnemy(Handle h, float x, float z, const char *objClass, bool building, bool visible, float speed = 30.0f)
+{
+	objects[h].team = 2;
+	objects[h].pos = Vector(x, 0.0f, z);
+	objects[h].alive = true;
+	classOf[h] = objClass;
+	buildingOf[h] = building;
+	visibleOf[h] = visible;
+	speedOf[h] = speed;
+}
+
+// Squads that raid this target, and the craft on it.
+static int SquadsOn(const AiDispatch &d, Handle target, int *craft)
+{
+	int squads[64], n = 0;
+	*craft = 0;
+	for(int u = 0; u < d.m_NumUnits; ++u)
+	{
+		if((d.m_ApcRaid[u] != AiDispatch::APC_RAID_ON) || (d.m_ApcTarget[u] != target))
+			continue;
+		++*craft;
+		bool seen = false;
+		for(int k = 0; k < n; ++k) seen = seen || (squads[k] == d.m_ApcSquad[u]);
+		if(!seen) squads[n++] = d.m_ApcSquad[u];
+	}
+	return n;
 }
 
 static void AddApc(AiDispatch &d, int u, Handle h, float x, float z, float y)
@@ -734,6 +807,235 @@ int main()
 		Check(tightest > 1.2f, "four APCs come down on four different sides of the target");
 		Check(closestFlank > kAPC_FLANK_RADIUS * 0.8f, "the flank legs bend round the target instead of crossing it");
 		Check(turns < 4000, "the assault ends in a bounded time");
+	}
+
+	// Air Raid: six raiders and four seen buildings make three pairs, each on a
+	// building of its own; the extractor is raided first.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		for(int i = 0; i < 6; ++i)
+			AddRaider(d, i, (Handle)(1 + i), 10.0f * i, 0.0f);
+		AddEnemy(20, 1000.0f, 0.0f, "CLASS_FACTORY", true, true);
+		AddEnemy(21, 0.0f, 1000.0f, "CLASS_ARMORY", true, true);
+		AddEnemy(22, -1000.0f, 0.0f, "CLASS_RECYCLER", true, true);
+		AddEnemy(23, 0.0f, -1300.0f, "CLASS_EXTRACTOR", true, true);
+		d.m_TurnCounter = 5;
+		d.MoveApcs(10);
+		int raiding = 0, ordered = 0;
+		for(int i = 0; i < 6; ++i)
+		{
+			raiding += d.m_ApcRaid[i] == AiDispatch::APC_RAID_ON;
+			ordered += cmdOf[1 + i] == CMD_GO;
+		}
+		Check(raiding == 6 && ordered == 6, "every APC given Hunt joins the raid and flies off at once");
+		int covered = 0, crowded = 0, craft = 0;
+		for(Handle t = 20; t <= 23; ++t)
+		{
+			const int squads = SquadsOn(d, t, &craft);
+			covered += squads > 0;
+			crowded += squads > 1;
+			if(squads == 1) Check(craft == 2, "a squad of a six-craft raid is a pair");
+		}
+		Check(covered == 3 && crowded == 0, "three pairs take three different buildings, never one together");
+		Check(SquadsOn(d, 23, &craft) == 1, "the extractor is a raid target before buildings nearer");
+		Check(d.m_ApcSquad[0] == d.m_ApcSquad[1] && d.m_ApcTarget[0] == d.m_ApcTarget[1] &&
+			fabsf(ApcWrap(d.m_ApcBearing[0] - d.m_ApcBearing[1])) > 1.0f,
+			"squad mates go for one target from different sides");
+	}
+
+	// Five raiders, one building: a squad of three takes it, the other two
+	// go for the heavy unit before the light one, not for the same building.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		for(int i = 0; i < 5; ++i)
+			AddRaider(d, i, (Handle)(1 + i), 10.0f * i, 0.0f);
+		AddEnemy(20, 800.0f, 0.0f, "CLASS_FACTORY", true, true);
+		AddEnemy(21, 0.0f, 900.0f, "CLASS_ASSAULTTANK", false, true, 18.0f);
+		AddEnemy(22, 0.0f, 200.0f, "CLASS_HOVER", false, true, 40.0f);
+		d.MoveApcs(10);
+		int craft = 0;
+		Check(SquadsOn(d, 20, &craft) == 1 && craft == 3, "with one building the raid makes threes and one takes it");
+		Check(SquadsOn(d, 21, &craft) == 1 && craft == 2, "the next squad goes for the heavy unit");
+		Check(SquadsOn(d, 22, &craft) == 0, "the light unit waits while heavier prey is there");
+	}
+
+	// No building in sight: heavy units first, then any unit; one out of
+	// sight is still raided when nothing else is left, a hidden unit never.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		AddRaider(d, 1, 2, 10.0f, 0.0f);
+		AddEnemy(20, 300.0f, 0.0f, "CLASS_FACTORY", true, false);
+		AddEnemy(21, 900.0f, 0.0f, "CLASS_WALKER", false, true, 12.0f);
+		AddEnemy(22, 100.0f, 0.0f, "CLASS_WINGMAN", false, true, 40.0f);
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 21 && d.m_ApcTarget[1] == 21, "with no building seen the raid goes for the heavy unit");
+		Check(d.m_ApcSquad[0] == d.m_ApcSquad[1], "two raiders are one squad");
+	}
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		AddEnemy(20, 900.0f, 0.0f, "CLASS_FACTORY", true, false);
+		AddEnemy(21, 100.0f, 0.0f, "CLASS_WINGMAN", false, false, 40.0f);
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 20, "a building out of sight is raided when nothing is seen, a hidden unit never");
+	}
+
+	// In a network game every machine raids alike: sight is not asked.
+	Reset();
+	{
+		perCraft = true;
+		networkOn = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		AddEnemy(20, 900.0f, 0.0f, "CLASS_FACTORY", true, false);
+		AddEnemy(21, 100.0f, 0.0f, "CLASS_WALKER", false, true, 12.0f);
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 20, "a network game raids the buildings that are there, seen or not");
+	}
+
+	// A computer team's Hunt stays its plan's own.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		cmdOf[1] = CMD_HUNT;
+		AddEnemy(20, 500.0f, 0.0f, "CLASS_FACTORY", true, true);
+		d.MoveApcs(10);
+		Check(d.m_ApcRaid[0] == AiDispatch::APC_RAID_NONE && gotoWhere.empty(), "a computer's Hunt is not an Air Raid");
+	}
+
+	// The squad's target falls: the raiders fly on to the next one at once;
+	// the engine still showing Hunt does not start a new raid; a Go To of the
+	// player's ends it.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		AddRaider(d, 1, 2, 10.0f, 0.0f);
+		AddEnemy(20, 500.0f, 0.0f, "CLASS_FACTORY", true, true);
+		AddEnemy(21, -900.0f, 0.0f, "CLASS_ARMORY", true, true);
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 20 && d.m_ApcTarget[1] == 20, "the pair raids the nearer building");
+		const int squad = d.m_ApcSquad[0];
+		cmdOf[1] = CMD_HUNT; // the engine has not shown our Go To yet
+		d.MoveApcs(10);
+		Check(d.m_ApcSquad[0] == squad && d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON,
+			"a raider still showing Hunt keeps its squad instead of starting over");
+		cmdOf[1] = CMD_GO;
+		whereOf[1] = gotoWhere.empty() ? Vector() : gotoWhere.front();
+		d.m_ApcWaypoint[0] = whereOf[1].x; d.m_ApcWaypoint[1] = whereOf[1].z;
+		d.m_ApcStation[0] = whereOf[1].x; d.m_ApcStation[1] = whereOf[1].z;
+		objects[20].alive = false;
+		const int stops = stopCalls;
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 21 && d.m_ApcTarget[1] == 21 && stopCalls == stops,
+			"with its target gone the squad flies on to the next one without stopping");
+		cmdOf[1] = CMD_GO;
+		whereOf[1] = Vector(4000.0f, 0.0f, 4000.0f);
+		d.MoveApcs(10);
+		Check(d.m_ApcRaid[0] == AiDispatch::APC_RAID_NONE && d.m_ApcRaid[1] == AiDispatch::APC_RAID_ON,
+			"the player's Go To ends that craft's raid only");
+	}
+
+	// Nothing to raid: the craft circles and looks again; a target that turns
+	// up is taken.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		d.MoveApcs(10);
+		Check(stopCalls == 1 && d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON && gotoWhere.empty(),
+			"with no enemy left the raider stops in the air and stays raiding");
+		d.MoveApcs(10);
+		Check(d.m_ApcSeen[0] == 1, "meanwhile it circles");
+		AddEnemy(20, 600.0f, 0.0f, "CLASS_FACTORY", true, true);
+		d.m_TurnCounter = 10;
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 20 && !gotoWhere.empty(), "a target that turns up is raided");
+	}
+
+	// An empty raider goes to refill its soldiers and rejoins full.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		cmdOf[1] = CMD_NONE;
+		d.m_ApcRaid[0] = AiDispatch::APC_RAID_ON;
+		d.m_ApcSquad[0] = 7;
+		AddEnemy(20, 600.0f, 0.0f, "CLASS_FACTORY", true, true);
+		ammo = 0.0f;
+		d.MoveApcs(10);
+		Check(reloadCalls == 1 && d.m_ApcRaid[0] == AiDispatch::APC_RAID_RELOAD && gotoWhere.empty(),
+			"an empty raider goes to refill instead of raiding");
+		Check(d.OwnsApcOrder(1, CMD_GET_RELOAD, 0), "the refill order is the raid's own");
+		d.MoveApcs(10);
+		Check(d.m_ApcRaid[0] == AiDispatch::APC_RAID_RELOAD, "the refill order keeps the raid");
+		deployedOf[1] = true;
+		cmdOf[1] = CMD_NONE;
+		ammo = 1.0f;
+		d.MoveApcs(10);
+		Check(undeployCalls == 1 && d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON, "refilled, it takes off back into the raid");
+		deployedOf[1] = false;
+		cmdOf[1] = CMD_NONE;
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 20 && !gotoWhere.empty(), "back in the air it raids again");
+	}
+
+	// A raider standing on the ground when the raid starts lifts off on our
+	// Go To; standing there deployed is not taken for its drop.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 0.0f, 0.0f);
+		objects[1].pos.y = 2.0f;
+		deployedOf[1] = true;
+		AddEnemy(20, 600.0f, 0.0f, "CLASS_FACTORY", true, true);
+		d.MoveApcs(10);
+		Check(cmdOf[1] == CMD_GO && d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON, "a landed raider is sent off");
+		d.MoveApcs(10);
+		Check((d.m_ApcMode[0] == AiDispatch::APC_FLANK || d.m_ApcMode[0] == AiDispatch::APC_ATTACK) && d.m_ApcDropped[0] == 0,
+			"still deployed on its way up, it keeps its assault and has dropped nothing");
+		deployedOf[1] = false;
+		objects[1].pos.y = 75.0f;
+		d.MoveApcs(10);
+		Check(d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON && (d.m_ApcMode[0] == AiDispatch::APC_FLANK || d.m_ApcMode[0] == AiDispatch::APC_ATTACK),
+			"in the air it flies the assault, still raiding");
+	}
+
+	// The raid survives a save; a block from before Air Raid loads with none.
+	{
+		AiDispatch a;
+		a.m_ApcRaid[2] = AiDispatch::APC_RAID_RELOAD;
+		a.m_ApcSquad[2] = 641;
+		apcStream.clear();
+		apcRead = 0;
+		Check(a.SaveApcs(), "the APC block with the raid is written");
+		AiDispatch b;
+		Check(b.LoadApcs() && b.m_ApcRaid[2] == AiDispatch::APC_RAID_RELOAD && b.m_ApcSquad[2] == 641 &&
+			apcRead == apcStream.size(), "a loaded game or a joiner keeps the raid and its squads");
+		apcStream.clear();
+		apcRead = 0;
+		int count = AiDispatch::MAX_UNITS;
+		Write(&count, 1);
+		a.TransferApcs(false);
+		AiDispatch c;
+		c.m_ApcRaid[2] = AiDispatch::APC_RAID_ON;
+		Check(c.LoadApcs() && c.m_ApcRaid[2] == AiDispatch::APC_RAID_NONE && apcRead == apcStream.size(),
+			"an older save's APC block loads, with no raid");
 	}
 
 	// The assault state survives a save: the block written is read back whole.

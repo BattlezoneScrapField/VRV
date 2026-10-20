@@ -2,7 +2,7 @@
 
 ## Report a bug
 
-Use the [bug report form](https://github.com/vacterro/vacuum_recycler_variant/issues/new?template=bug_report.yml).
+Use the [bug report form](https://gitlab.com/vacuum34/vrv/-/issues/new).
 Include your VRV version, map, game mode, relevant settings and steps to
 reproduce the problem. For network games, say whether all players used the
 same VRV version and VSR data.
@@ -15,7 +15,7 @@ your package. For an installer failure, include the error text.
 ## Suggest a change
 
 Describe the player-visible behaviour you want and the map or mode where it
-would help. The [feature request form](https://github.com/vacterro/vacuum_recycler_variant/issues/new?template=feature_request.yml)
+would help. The [feature request form](https://gitlab.com/vacuum34/vrv/-/issues/new)
 provides a short outline.
 
 ## Send a pull request
