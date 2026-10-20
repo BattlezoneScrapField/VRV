@@ -434,6 +434,21 @@ void HoverAces::PollInstantOptions(int TPS)
 	{
 		int value[NUM_OPTIONS];
 		ReadInstantOptions(g, value);
+		// A value outside its range was never the player's (seen in play:
+		// every Advanced slider at 1, knobs off their tracks): the menu gets
+		// the setting in force back, and nothing is taken from it.
+		const int first = FirstInstantBool(g);
+		for(int i = 0; i < NUM_OPTIONS; ++i)
+		{
+			if((value[i] >= kOPTION[i].Min) && (value[i] <= kOPTION[i].Max))
+				continue;
+			char varName[64];
+			sprintf_s(varName, "options.instant.bool%d", first + i);
+			VrvLog("Hover aces (%s): bool%d = %d is out of range, the menu shows %d again", kGROUP_NAME[(g == ALLY) ? 1 : 0],
+				first + i, value[i], Field(m_Settings[g], i));
+			value[i] = Field(m_Settings[g], i);
+			IFace_SetInteger(varName, value[i]);
+		}
 		if(memcmp(value, m_Seen[g], sizeof(value)) == 0)
 			continue;
 		// Each value the menu changed, within its range, on top of the

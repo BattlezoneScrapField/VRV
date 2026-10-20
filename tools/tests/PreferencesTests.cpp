@@ -358,6 +358,12 @@ int main(int argc,char **argv) {
         bytes=save;const int hva3=0x33415648;memcpy(bytes.data(),&hva3,4);bytes.resize(bytes.size()-1);cursor=0;
         HoverAces legacy;Check(legacy.Load(false) && !legacy.m_Landed[0] && cursor==bytes.size(),"HVA3 remains readable without reading a nonexistent landing block");
         VrvPreferences::Load(global); Check(global[VrvPreferences::ORDERS+1]==10,"hover save loading does not overwrite session defaults");
+        // Every Advanced slider at 1 (Height below its 4 m floor): the menu gets the settings back.
+        for(int b=4;b<=19;++b) {char name[48];sprintf_s(name,"options.instant.bool%d",b);menu[name]=1;}
+        loaded.PollInstantOptions(1);
+        Check(menu["options.instant.bool6"]==loaded.m_Settings[0].Height&&loaded.m_Settings[0].Height>=4&&menu["options.instant.bool10"]>=50,
+            "out-of-range menu values are replaced by the settings in force");
+        Check(loaded.m_Settings[0].Chance==1,"an in-range value the menu shows is still taken");
     }
     ClearFile();
     {

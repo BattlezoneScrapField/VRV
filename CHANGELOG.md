@@ -32,6 +32,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   the lock no longer blinks and resets.
 - Pitch and Steer: a 0 the engine reports before its input variables exist
   is never stored as the player's choice (it left both at 10 %).
+- Hover Aces Advanced: a menu value outside its range (seen in play: every
+  slider at 1, knobs off their tracks) is replaced at once by the setting in
+  force and never taken or stored.
 
 ## VRV 0.3.9 — 2026-10-20
 
