@@ -73,6 +73,9 @@ static const char *kSECURE_VAR = "options.instant.bool29";
 static const char *kHUNT_VAR = "vrv.orders.hunttrigger";
 static const char *kOPT_HUNT_MODE_VAR = "vrv.orders.huntmode";
 static const char *kOPT_DEFEND_DEPTH_VAR = "vrv.orders.defenddeepness";
+// APC ground wait after a drop, seconds (AiDispatch::APC_WAIT_*).
+static const char *kOPT_APC_WAIT_VAR = "vrv.orders.apcwait";
+static const int kAPC_WAIT_MIN = 10, kAPC_WAIT_MAX = 120, kAPC_WAIT_DEFAULT = 30;
 static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
 // Go To Nav (line 2) with Ctrl held, either way round (Ctrl+2 then the nav,
 // or 2 then Ctrl with the nav's number), is forced. The game's key bindings
@@ -332,6 +335,7 @@ static void NormalizeMenuSliders(void)
 {
 	const struct Slider { const char *name; int min, max, initial; } sliders[] = {
 		{ kOPT_DEFEND_DEPTH_VAR, 10, 100, 40 },
+		{ kOPT_APC_WAIT_VAR, 10, 120, 30 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
 		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, 50 },
@@ -606,6 +610,7 @@ void UnitOrders::Init(void)
 	m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 40;
+	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
 	m_NativeFollowSequence = m_NativeFollowFrames = 0;
 	m_Hunt.Init();
 	m_OptionsTurn = 0;
@@ -3634,6 +3639,9 @@ void UnitOrders::Options(int TPS)
 			if(!m_TailLoaded) m_DefendDeepness=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
 			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=40;
 			IFace_SetInteger(kOPT_DEFEND_DEPTH_VAR,m_DefendDeepness);
+			if(!m_TailLoaded) m_ApcWaitSeconds = IFace_GetInteger(kOPT_APC_WAIT_VAR);
+			if((m_ApcWaitSeconds < kAPC_WAIT_MIN) || (m_ApcWaitSeconds > kAPC_WAIT_MAX)) m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
+			IFace_SetInteger(kOPT_APC_WAIT_VAR, m_ApcWaitSeconds);
 		}
 		IFace_SetInteger(kOPT_AUTO_OFF_VAR, set.ScavAuto ? 0 : 1);
 		IFace_SetInteger(kOPT_REPAIR_VAR, set.RepairPercent);
@@ -3676,6 +3684,8 @@ void UnitOrders::Options(int TPS)
 		const int huntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
 		const int depth=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
 		if(depth>=10 && depth<=100) m_DefendDeepness=depth;
+		const int apcWait = IFace_GetInteger(kOPT_APC_WAIT_VAR);
+		if((apcWait >= kAPC_WAIT_MIN) && (apcWait <= kAPC_WAIT_MAX)) m_ApcWaitSeconds = apcWait;
 		if(huntMode >= HuntTactics::CHAOS && huntMode <= HuntTactics::ADAPTIVE) m_HuntMode = huntMode;
 		if((mode >= UnitDefense::SECURE_SIDE) && (mode <= UnitDefense::SECURE_AGGRESSIVE) && (mode != m_SecureMode))
 		{

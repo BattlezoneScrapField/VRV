@@ -35,7 +35,9 @@
 // - an idle fighter more than 450 m from its base returns to the base's edge;
 // - APCs attack enemies within 200 m; an idle APC of any team circles the
 //   spot it stopped above, on its own orbit radius, pushing clear of the
-//   other APCs so two of them never overlap.
+//   other APCs so two of them never overlap. A Go To (Go To Nav too) is
+//   flown to the ordered place and circled there. After a drop the craft
+//   waits on the ground at most ApcWaitSeconds() while its soldiers fight.
 // - Air Raid: Hunt (command 6) on a human team's APCs. The craft given it
 //   together split into squads of two or three; each squad flies an air
 //   assault on a target of its own: seen enemy buildings first (extractors
@@ -126,6 +128,13 @@ public:
 	bool SaveApcs(void);
 	bool LoadApcs(void);
 	void PostLoadApcs(void);
+
+	// Esc > VRV Heal All: how long an APC that put its soldiers down stays on
+	// the ground while they fight, before it calls them back and lifts off.
+	// Mission state: saved in the APC block, the same on every machine.
+	enum { APC_WAIT_MIN = 10, APC_WAIT_MAX = 120, APC_WAIT_DEFAULT = 30 };
+	void SetApcWaitSeconds(int Seconds);
+	int ApcWaitSeconds(void) const { return m_ApcWaitSeconds; }
 
 private:
 	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC,
@@ -264,7 +273,8 @@ private:
 		m_ApcRing[MAX_UNITS],   // idle: which of the concentric circles it flies
 		m_ApcTarget[MAX_UNITS], // attack target handle
 		m_ApcRaid[MAX_UNITS],   // APC_RAID_*
-		m_ApcSquad[MAX_UNITS];  // Air Raid: the squad of 2-3 craft it flies with
+		m_ApcSquad[MAX_UNITS],  // Air Raid: the squad of 2-3 craft it flies with
+		m_ApcWaitSeconds;       // APC_WAIT_*: longest stay on the ground after a drop
 
 	TauntHandler m_Taunt;
 

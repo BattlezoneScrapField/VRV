@@ -934,6 +934,8 @@ bool CpuDirector::Execute(int TPS)
 	m_World.Execute(TPS);
 	m_Carriers.Execute(TPS);
 	m_Orders.Execute(TPS);
+	// The Esc menu's APC ground wait (the local or sole-host menu only).
+	m_Ai.SetApcWaitSeconds(m_Orders.ApcWaitSeconds());
 	m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);
 	{
 		int group[MAX_TEAMS];
@@ -1134,6 +1136,8 @@ bool CpuDirector::LoadTail(bool missionSave)
 	m_ApcLoaded = ret && !missionSave && m_Orders.ApcTailFollows();
 	if(m_ApcLoaded)
 		ret = m_ApcLoaded = m_Ai.LoadApcs();
+	// The loaded game keeps its own APC wait (the default in older saves).
+	m_Orders.SetApcWaitSeconds(m_Ai.ApcWaitSeconds());
 	return ret;
 }
 

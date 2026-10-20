@@ -945,6 +945,7 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 0 } # Side, Mid, Aggressive
 	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 0 } # Chaos, Group, Adaptive
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 40 }
+	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
@@ -1274,7 +1275,7 @@ function Write-EscapeHeal([string]$Path) {
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
 	W "`tStyle(`"OUTLINE`", `"INERT`");"
-	W "`tTitle(`"VRV Heal All`");"
+	W "`tTitle(`"VRV Heal All & APC`");"
 	W "`tTitleFont(`"MEDIUM`");"
 	W ""
 	W "`tCreateControl(`"Heal`", `"WINDOW`")"
@@ -1299,6 +1300,10 @@ function Write-EscapeHeal([string]$Path) {
 	& $title "PatientTitle" 154 "Medics repair their units, and anyone near them, below %d%% health" $v[5].Var
 	& $slider "PatientSlider" 154 $v[5].Var
 	& $title "QuietNote" 184 "Trucks on Heal All repair and follow without radio reports; any order from you ends their job." $null "TINY"
+	# APCs: how long a craft that put its soldiers down waits on the ground
+	# (AiDispatch::ApcWaitSeconds, kept in the mission by CpuDirector).
+	& $title "ApcWaitTitle" 200 "APC drop: the craft waits on the ground up to %d s while its soldiers fight, then calls them back" "vrv.orders.apcwait"
+	& $slider "ApcWaitSlider" 200 "vrv.orders.apcwait"
 	& $button "BackToOrders" 5 272 65 "<< VRV Orders" $null 0 "BackToOrders"
 	& $button "BackToGame" 85 272 65 "<< Back" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")

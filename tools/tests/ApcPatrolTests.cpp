@@ -136,7 +136,7 @@ static void Deploy(Handle h)
 	if(perCraft) { deployedOf[h] = true; dropAt[h] = objects[h].pos; cmdOf[h] = CMD_NONE; }
 }
 
-AiDispatch::AiDispatch(void) { memset(this, 0, sizeof(*this)); }
+AiDispatch::AiDispatch(void) { memset(this, 0, sizeof(*this)); m_ApcWaitSeconds = APC_WAIT_DEFAULT; }
 
 #include "apc_orbit.inc"
 
@@ -560,6 +560,98 @@ int main()
 		Check(deployCalls == 0, "a Go To never unloads the APC");
 	}
 
+	// Go To Nav: the engine names the nav, and the command's place moves
+	// along with the craft. The nav is the destination: the craft flies there
+	// natively and is held over it, not stopped where it was (seen in play:
+	// APCs sent to a nav circled on the spot).
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		objects[7].pos = Vector(500.0f, 0.0f, -300.0f); // the nav
+		objects[7].team = 5;
+		command = CMD_GO;
+		commandWho = 7;
+		commandWhere = objects[1].pos; // follows the craft
+		for(int turn = 0; turn < 20; ++turn)
+		{
+			objects[1].pos.x += 2.5f;
+			commandWhere = objects[1].pos;
+			d.MoveApcs(10);
+		}
+		Check(stopCalls == 0, "a Go To Nav is not stopped where the craft is");
+		Check(velocityWrites == 0, "the native flight takes the craft to the nav");
+		Check(d.m_ApcMode[0] == AiDispatch::APC_HOLD && fabsf(d.m_ApcStation[0] - 500.0f) < 0.01f &&
+			fabsf(d.m_ApcStation[1] + 300.0f) < 0.01f, "the nav, not the command's moving place, is the hold point");
+		objects[1].pos = Vector(470.0f, 75.0f, -300.0f);
+		commandWhere = objects[1].pos;
+		d.MoveApcs(10);
+		Check(stopCalls == 1, "near the nav the Go To is held in the air");
+		command = CMD_NONE;
+		commandWho = 0;
+		d.MoveApcs(10);
+		Check(fabsf(d.m_ApcAnchor[0] - 500.0f) < 0.01f && fabsf(d.m_ApcAnchor[1] + 300.0f) < 0.01f,
+			"the craft circles over the nav it was sent to");
+	}
+	// Go To on a base building the same way: the building is the destination.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		objects[8].pos = Vector(-400.0f, 0.0f, 0.0f);
+		objects[8].team = 5;
+		buildingOf[8] = true;
+		command = CMD_GO;
+		commandWho = 8;
+		commandWhere = objects[1].pos;
+		d.MoveApcs(10);
+		Check(stopCalls == 0 && fabsf(d.m_ApcStation[0] + 400.0f) < 0.01f, "a Go To on a building flies to the building");
+	}
+	// A Go To to a point while the engine still names an old target: the point.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		objects[8].pos = Vector(-400.0f, 0.0f, 0.0f);
+		command = CMD_GO;
+		commandWho = 8;
+		commandWhere = Vector(300.0f, 0.0f, 300.0f);
+		d.MoveApcs(10);
+		Check(stopCalls == 0 && fabsf(d.m_ApcStation[0] - 300.0f) < 0.01f && fabsf(d.m_ApcStation[1] - 300.0f) < 0.01f,
+			"a Go To to a fixed point keeps that point whatever Who the engine still shows");
+	}
+
+	// The ground wait after a drop is the player's setting: the craft calls its
+	// soldiers back after that many seconds of fighting, not sooner or later.
+	for(int wait = 10; wait <= 120; wait += 110)
+	{
+		Reset();
+		AiDispatch d;
+		d.SetApcWaitSeconds(wait);
+		Check(d.ApcWaitSeconds() == wait, "the ground wait takes a value in range");
+		AddApc(d, 0, 1, 0.0f, 0.0f, 2.0f);
+		d.m_ApcDropped[0] = 1;
+		d.m_ApcPhase[0] = 0.0f;
+		d.m_ApcTarget[0] = 9;
+		objects[9].team = 6;
+		objects[9].pos = Vector(30.0f, 0.0f, 0.0f);
+		deployed = true;
+		ammo = 0.0f; // every soldier is out
+		for(int turn = 0; turn < 10 * wait - 5; ++turn) d.MoveApcs(10);
+		Check(undeployCalls == 0, "the craft waits on the ground while its soldiers fight");
+		for(int turn = 0; turn < 10; ++turn) d.MoveApcs(10);
+		Check(undeployCalls == 1, "after the ground wait it calls its soldiers back");
+	}
+	{
+		AiDispatch d;
+		d.SetApcWaitSeconds(45);
+		d.SetApcWaitSeconds(5);
+		d.SetApcWaitSeconds(121);
+		Check(d.ApcWaitSeconds() == 45, "a ground wait outside 10..120 s is ignored");
+		AiDispatch e;
+		Check(e.ApcWaitSeconds() == 30, "the ground wait is 30 s by default");
+	}
+
 	// An attack puts the APC on a station of its own around the target.
 	Reset();
 	{
@@ -737,9 +829,9 @@ int main()
 		Check(undeployCalls == 0, "a landed APC with soldiers aboard stays down");
 
 		// Soldiers out: the craft takes off and circles again, at the latest
-		// after kAPC_FIGHT_SECONDS of fighting.
+		// after the ground wait of fighting.
 		ammo = 0.0f;
-		for(int turn = 0; turn < 10 * (int)kAPC_FIGHT_SECONDS + 5; ++turn) d.MoveApcs(10);
+		for(int turn = 0; turn < 10 * d.m_ApcWaitSeconds + 5; ++turn) d.MoveApcs(10);
 		Check(undeployCalls == 1, "an APC landed by the engine during its attack takes off when empty after the longest fight");
 		// Still on its native drop attack when the fight is over: it goes up all the same.
 		Reset();
@@ -1132,6 +1224,35 @@ int main()
 		c.m_ApcRaid[2] = AiDispatch::APC_RAID_ON;
 		Check(c.LoadApcs() && c.m_ApcRaid[2] == AiDispatch::APC_RAID_NONE && apcRead == apcStream.size(),
 			"an older save's APC block loads, with no raid");
+
+		// A block with the raid but before the ground wait: the default wait.
+		apcStream.clear();
+		apcRead = 0;
+		count = AiDispatch::MAX_UNITS + kAPC_BLOCK_RAID;
+		Write(&count, 1);
+		a.TransferApcs(false);
+		Write(a.m_ApcRaid, AiDispatch::MAX_UNITS);
+		Write(a.m_ApcSquad, AiDispatch::MAX_UNITS);
+		AiDispatch f;
+		f.m_ApcWaitSeconds = 77;
+		Check(f.LoadApcs() && f.m_ApcWaitSeconds == 30 && f.m_ApcRaid[2] == AiDispatch::APC_RAID_RELOAD &&
+			apcRead == apcStream.size(), "a 0.3.10 APC block loads with the default ground wait");
+
+		// The ground wait travels with the game (save, network join).
+		apcStream.clear();
+		apcRead = 0;
+		a.SetApcWaitSeconds(95);
+		Check(a.SaveApcs(), "the APC block with the ground wait is written");
+		AiDispatch g;
+		Check(g.LoadApcs() && g.ApcWaitSeconds() == 95 && apcRead == apcStream.size(),
+			"a loaded game or a joiner keeps the ground wait");
+		apcStream.clear();
+		apcRead = 0;
+		a.m_ApcWaitSeconds = 500;
+		a.SaveApcs();
+		AiDispatch k;
+		Check(!k.LoadApcs(), "a ground wait out of range is a damaged block");
+		a.m_ApcWaitSeconds = 30;
 	}
 
 	// The assault state survives a save: the block written is read back whole.

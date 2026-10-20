@@ -21,7 +21,7 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   soldiers out; the bare Deploy() it used before landed the craft with every
   soldier still aboard (seen in play: APCs down, ramps open, doing nothing).
   The craft waits while its soldiers fight the target and any enemy within
-  120 m (90 s at most), then calls them back and takes off to circle the
+  120 m (30 s by default, see below), then calls them back and takes off to circle the
   spot or raid on. Soldiers that cannot reach it within 25 s are left to
   walk home; a craft that put nobody down lifts off after 20 s.
 - The drop station keeps to the target's ground (within 12 m in height,
@@ -42,6 +42,15 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - Hover Aces Advanced: a menu value outside its range (seen in play: every
   slider at 1, knobs off their tracks) is replaced at once by the setting in
   force and never taken or stored.
+- APCs follow Go To Nav and Go To on a building. The engine names the nav as
+  the order's target and moves the order's place along with the craft, so
+  VRV took every such APC for arrived and held it where it was (seen in
+  play: APCs sent to a nav or to the base circled on the spot). The nav or
+  building is now the destination; the craft flies there and circles it.
+- APC ground wait after a drop: Esc > Heal All (now "VRV Heal All & APC"),
+  10 to 120 s, 30 s by default (it was a fixed 90 s plus 25 s for boarding).
+  Kept in saves and network joins (APC block tag "WA"; older saves load
+  with 30 s) and in VRV-preferences.txt.
 
 ## VRV 0.3.9 — 2026-10-20
 

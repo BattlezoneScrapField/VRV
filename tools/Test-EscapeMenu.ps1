@@ -190,6 +190,10 @@ try {
 	Assert ($orders.Contains('Text("Next turret Defend Deepness: %d%%");')) 'The next-order Deepness must be visible beside its slider.'
 	$depthVars=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_heal_vars.cfg'))
 	Assert ($depthVars.Contains('SetIntegerRange("vrv.orders.defenddeepness", 10, 100);')) 'Deepness uses the requested10 to100 percent limits.'
+	$apcPage=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_heal.cfg'))
+	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait has its own slider.'
+	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitTitle", "STATIC"\).*?%d s.*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait shows its seconds.'
+	Assert ($depthVars.Contains('CreateInteger("vrv.orders.apcwait", 30);') -and $depthVars.Contains('SetIntegerRange("vrv.orders.apcwait", 10, 120);')) 'The APC ground wait is 30 s by default, 10 to 120 s.'
 	foreach ($mode in @(@{Name='SecureSide'; Value=0}, @{Name='SecureMid'; Value=1}, @{Name='SecureAggressive'; Value=2})) {
 		$pattern='(?s)CreateControl\("'+$mode.Name+'".*?UseVar\("vrv\.orders\.securemode"\);\s*Value\('+$mode.Value+'\);'
 		Assert ([regex]::IsMatch($orders,$pattern)) "Secure Pools mode button missing or bound incorrectly: $($mode.Name)"

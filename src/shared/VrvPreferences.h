@@ -20,7 +20,7 @@
 // displays its own settings; only subsequent user edits update this file.
 namespace VrvPreferences
 {
-enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, INPUT_PITCH = 23, INPUT_STEER = 24, ORDERS = 26, COUNT = 42 };
+enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, INPUT_PITCH = 24, INPUT_STEER = 25, ORDERS = 27, COUNT = 43 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -46,6 +46,7 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.buildpriority", 0, 2, 2 },
 	{ "vrv.orders.turretdefendshare", 10, 100, 50 },
 	{ "vrv.orders.autobasenav", 0, 1, 1 },
+	{ "vrv.orders.apcwait", 10, 120, 30 }, // APC ground wait after a drop, seconds
 	// Native input scales display ten percent per step. 0 is what the engine
 	// reports before its input variables exist: never a choice (it stuck at 10 %).
 	{ "inputbind.pitch.scale", 1, 10, 4 },

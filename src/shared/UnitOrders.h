@@ -194,6 +194,10 @@ public:
 	bool LoadTail(bool missionSave);
 	// The loaded tail is HNTD: AiDispatch::LoadApcs() reads the block after it.
 	bool ApcTailFollows(void) const { return m_ApcTailFollows; }
+	// Esc > VRV Heal All: the APC ground wait after a drop. The mission value
+	// lives in AiDispatch's APC block; CpuDirector hands it over both ways.
+	int ApcWaitSeconds(void) const { return m_ApcWaitSeconds; }
+	void SetApcWaitSeconds(int Seconds) { m_ApcWaitSeconds = Seconds; }
 	// Another controller that gives this side's units orders of its own (the
 	// APCs of AiDispatch): its orders count as autonomous for the radio.
 	typedef bool (*OrderOwner)(const void *Owner, Handle h, int Cmd, Handle Who);
@@ -349,7 +353,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[42]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[43]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -407,6 +411,7 @@ private:
 	int m_ScoutPaintTurn;
 	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
 	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
+	int m_ApcWaitSeconds; // saved by AiDispatch (APC block), not in this tail.
 	int m_AutoRecyclerItem, m_AutoFactoryItem, m_AutoBuildNext; // HNTA, independent rows and next Cap producer.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.

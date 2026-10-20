@@ -83,7 +83,8 @@ static const float kAPC_FLANK_ARRIVE = 45.0f;    // next leg before the Go To ca
 static const float kAPC_FLANK_FINAL = 0.35f;     // radians off its side: turn in
 static const float kAPC_STATION_MOVED = 15.0f;   // a moving target re-aims the drop
 static const float kAPC_GROUND_SECONDS = 20.0f;  // down with soldiers still aboard: take off
-static const float kAPC_FIGHT_SECONDS = 90.0f;   // longest stay while its soldiers fight
+// The longest stay while its soldiers fight is the player's choice:
+// ApcWaitSeconds(), Esc > VRV Heal All.
 static const float kAPC_DROP_CLEAR = 120.0f;     // enemies this close keep the soldiers out
 static const float kAPC_BOARD_SECONDS = 25.0f;   // soldiers called back: longest wait for them
 static const float kAPC_STATION_RISE = 12.0f;    // station ground this close in height to the target's
@@ -175,6 +176,15 @@ void AiDispatch::Init(void)
 	memset(m_ApcRing, 0, sizeof(m_ApcRing));
 	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
 	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
+	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
+}
+
+void AiDispatch::SetApcWaitSeconds(int Seconds)
+{
+	if((Seconds < APC_WAIT_MIN) || (Seconds > APC_WAIT_MAX) || (Seconds == m_ApcWaitSeconds))
+		return;
+	m_ApcWaitSeconds = Seconds;
+	VrvLog("APC: wait on the ground after a drop up to %d s", Seconds);
 }
 
 void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
@@ -1144,6 +1154,27 @@ void AiDispatch::StartRaids(void)
 	}
 }
 
+// Where a player's Go To takes the craft. Go To Nav (or Go To on any
+// object) names that object, and GetCurrentCommandWhere() then moves along
+// with the craft itself (seen in play: APCs sent to a nav were stopped at
+// once and circled where they were). The object's own place is the
+// destination then. Only a place that rides with the craft is taken for
+// that: after the controller's own Go To to a point, the engine may still
+// name the assault target (an attack's Who outlives it).
+static const float kAPC_GOTO_RIDES = 20.0f;
+static Vector ApcGotoPoint(Handle h, const Vector &Pos)
+{
+	const Vector where = GetCurrentCommandWhere(h);
+	const Handle who = GetCurrentWho(h);
+	if((who != 0) && (who != h) && IsAround(who) && (DistanceXZ(where, Pos) <= kAPC_GOTO_RIDES))
+	{
+		Vector at;
+		GetPosition(who, at);
+		return at;
+	}
+	return where;
+}
+
 // Per turn: an APC with no work of its own circles above the place where it
 // last stood idle, whichever team owns it. Velocity only; the native APC
 // process keeps the altitude and the craft's own attitude. Only game state
@@ -1230,7 +1261,7 @@ void AiDispatch::MoveApcs(int TPS)
 			}
 			m_ApcMode[u] = APC_NATIVE;
 			// The ground is only a drop stop: the craft goes up once its
-			// soldiers have fought (target down or kAPC_FIGHT_SECONDS), and
+			// soldiers have fought (target down or m_ApcWaitSeconds), and
 			// after kAPC_GROUND_SECONDS if none got out (seen in play: craft
 			// that landed with nobody out sat there for good, ramps open).
 			// m_ApcPhase, the orbit's, times it meanwhile.
@@ -1251,12 +1282,12 @@ void AiDispatch::MoveApcs(int TPS)
 			{
 				m_ApcPhase[u] += dt;
 				// Its soldiers fight the target while it stands, and any enemy
-				// still within kAPC_DROP_CLEAR after it, up to kAPC_FIGHT_SECONDS:
+				// still within kAPC_DROP_CLEAR after it, up to m_ApcWaitSeconds:
 				// taking off calls them back aboard. A clear field: they board,
 				// and the craft goes up to circle the spot (or raid on).
 				const Handle target = m_ApcTarget[u];
 				const bool fighting = (((target != 0) && IsAround(target) && IsAlive2(target)) ||
-					(GetNearestEnemy(h, true, false, kAPC_DROP_CLEAR) != 0)) && (m_ApcPhase[u] < kAPC_FIGHT_SECONDS);
+					(GetNearestEnemy(h, true, false, kAPC_DROP_CLEAR) != 0)) && (m_ApcPhase[u] < (float)m_ApcWaitSeconds);
 				// Our drop's own attack keeps the craft busy; it ends with the fight.
 				const bool ourAttack = (GetCurrentCommand(h) == CMD_ATTACK) && (GetCurrentWho(h) == target);
 				if((GetAmmo(h) <= kOUT_OF_AMMO) && (IsIdle(h) || ourAttack) && !fighting)
@@ -1373,7 +1404,7 @@ void AiDispatch::MoveApcs(int TPS)
 		if(command == CMD_GO)
 		{
 			m_ApcRaid[u] = APC_RAID_NONE; // the player's own Go To
-			const Vector where = GetCurrentCommandWhere(h);
+			const Vector where = ApcGotoPoint(h, pos);
 			const bool sameStation = (fabsf(where.x - m_ApcStation[2 * u + 0]) <= 1.0f) &&
 				(fabsf(where.z - m_ApcStation[2 * u + 1]) <= 1.0f);
 			// Our Stop has been sent and the engine has not caught up yet:
@@ -2619,6 +2650,7 @@ bool AiDispatch::Load(bool missionSave)
 		return true;
 	// A save without SaveApcs() data: the first idle turn recaptures the
 	// circles. LoadApcs() replaces this when the block is there.
+	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
 	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
 	memset(m_ApcMode, 0, sizeof(m_ApcMode));
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
@@ -2667,26 +2699,35 @@ bool AiDispatch::TransferApcs(bool Loading)
 }
 
 // The block's leading count: MAX_UNITS alone before Air Raid, with this tag
-// added when the raid state follows the fields above.
+// added when the raid state follows the fields above, and with the wait tag
+// when the ground wait after a drop follows the raid state.
 static const int kAPC_BLOCK_RAID = 0x52410000; // "RA"
+static const int kAPC_BLOCK_WAIT = 0x57410000; // "WA"
 
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS + kAPC_BLOCK_RAID;
+	int count = MAX_UNITS + kAPC_BLOCK_WAIT;
 	return Write(&count, 1) && TransferApcs(false) &&
-		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS);
+		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS) &&
+		Write(&m_ApcWaitSeconds, 1);
 }
 
 bool AiDispatch::LoadApcs(void)
 {
 	int count = 0;
-	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID)) || !TransferApcs(true))
+	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID) &&
+		(count != MAX_UNITS + kAPC_BLOCK_WAIT)) || !TransferApcs(true))
 		return false;
 	// A block from before Air Raid: no craft is raiding.
 	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
 	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
-	if((count == MAX_UNITS + kAPC_BLOCK_RAID) &&
+	if((count != MAX_UNITS) &&
 		!(TransferApcField(true, m_ApcRaid, MAX_UNITS) && TransferApcField(true, m_ApcSquad, MAX_UNITS)))
+		return false;
+	// A block from before the wait setting: the default wait.
+	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
+	if((count == MAX_UNITS + kAPC_BLOCK_WAIT) && (!Read(&m_ApcWaitSeconds, 1) ||
+		(m_ApcWaitSeconds < APC_WAIT_MIN) || (m_ApcWaitSeconds > APC_WAIT_MAX)))
 		return false;
 	for(int u = 0; u < MAX_UNITS; ++u)
 	{
