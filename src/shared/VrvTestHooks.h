@@ -16,12 +16,15 @@
 //         Air Raid, against three new enemy buildings; two more circle a
 //         point in front of the player for a look at their doors. Every
 //         second each craft's deploy state is logged.
+//   nav   three APCs of the player's team get Go To on a new nav 500 m away
+//         (they must fly to it and circle it, not circle where they are).
 
 #include <ScriptUtils.h>
 
 #ifdef VRV_TEST_HOOKS
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <AiCmds.h>
 #include "VrvLog.h"
 
@@ -131,6 +134,55 @@ static inline void VrvTestRaid(int Turn, int TPS)
 		}
 }
 
+// nav: a nav beacon 500 m from the player and three APCs given the engine's
+// Go To on it. Every two seconds each craft's distance to its goal and the
+// order's Who and place are logged; they must reach the nav and circle it.
+// (A player's Go To Nav also names the nav as Who, but its place then rides
+// with the craft; tools/tests/ApcPatrolTests.cpp covers that case.)
+static inline void VrvTestNav(int Turn, int TPS)
+{
+	static Handle s_Apc[3];
+	static Handle s_Nav = 0;
+	static int s_Start = -1;
+	if((s_Start < 0) && (Turn >= 15 * TPS))
+	{
+		s_Start = Turn;
+		const int team = GetLocalPlayerTeamNumber();
+		Vector p(0.0f, 0.0f, 0.0f);
+		GetPosition(GetPlayerHandle(team), p);
+		const float nx = p.x - 350.0f, nz = p.z + 350.0f;
+		s_Nav = BuildObject("ibnav", team, Vector(nx, TerrainFindFloor(nx, nz), nz));
+		for(int i = 0; i < 3; ++i)
+		{
+			const float x = p.x + 40.0f + 25.0f * i, z = p.z - 40.0f;
+			s_Apc[i] = BuildObject("ivapc", team, Vector(x, TerrainFindFloor(x, z) + 20.0f, z));
+		}
+		VrvLog("TEST nav: team %d, nav %d at (%.0f, %.0f)", team, s_Nav, nx, nz);
+	}
+	if(s_Start < 0)
+		return;
+	const int t = Turn - s_Start;
+	if(t == 3 * TPS)
+		for(int i = 0; i < 3; ++i)
+			Goto(s_Apc[i], s_Nav, 0);
+	if((t <= 120 * TPS) && (t % (2 * TPS) == 0))
+	{
+		Vector n(0.0f, 0.0f, 0.0f);
+		GetPosition(s_Nav, n);
+		for(int i = 0; i < 3; ++i)
+		{
+			if(!IsAround(s_Apc[i]))
+				continue;
+			Vector q(0.0f, 0.0f, 0.0f);
+			GetPosition(s_Apc[i], q);
+			const Vector w = GetCurrentCommandWhere(s_Apc[i]);
+			VrvLog("TEST nav %d t=%d: (%.0f, %.0f) agl %.0f to nav %.0f cmd %d who %d where (%.0f, %.0f) dep %d", i, t / TPS,
+				q.x, q.z, q.y - TerrainFindFloor(q.x, q.z), sqrtf((q.x - n.x) * (q.x - n.x) + (q.z - n.z) * (q.z - n.z)),
+				(int)GetCurrentCommand(s_Apc[i]), GetCurrentWho(s_Apc[i]), w.x, w.z, IsDeployed(s_Apc[i]) ? 1 : 0);
+		}
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
@@ -139,6 +191,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "raid") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestRaid(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "nav") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestNav(Turn, TPS);
 			return;
 		}
 	}
