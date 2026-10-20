@@ -177,6 +177,11 @@ void AiDispatch::Init(void)
 	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
 	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
 	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
+	memset(m_LeaderHandle, 0, sizeof(m_LeaderHandle));
+	memset(m_LeaderAnchor, 0, sizeof(m_LeaderAnchor));
+	memset(m_LeaderAnchorTurn, 0, sizeof(m_LeaderAnchorTurn));
+	memset(m_TurretGoal, 0, sizeof(m_TurretGoal));
+	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
 }
 
 void AiDispatch::SetApcWaitSeconds(int Seconds)
@@ -611,6 +616,8 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_ApcDropped[u] = 0;
 	m_ApcRaid[u] = APC_RAID_NONE;
 	m_ApcSquad[u] = 0;
+	m_LeaderHandle[u] = 0;
+	m_TurretGoalSet[u] = 0;
 	return u;
 }
 
@@ -695,12 +702,20 @@ void AiDispatch::Escort(int u)
 {
 	const Handle h = m_Unit[u];
 	const int team = m_UnitTeam[u];
-	if(GetHealth(h) < kESCORT_REPAIR_HEALTH)
+	const int command = GetCurrentCommand(h);
+	// Already on its way to service: the same order again would restart
+	// the trip every dispatch.
+	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
+		return;
+	// Service only where the team has a bay or a truck; without one the
+	// order ends at once and the escort would never guard again.
+	const bool service = (GetObjectByTeamSlot(team, DLL_TEAM_SLOT_SERVICE) != 0) || (CountRole(team, ROLE_SERVICER) > 0);
+	if(service && (GetHealth(h) < kESCORT_REPAIR_HEALTH))
 	{
 		SetCommand(h, CMD_GET_REPAIR, 0);
 		return;
 	}
-	if(GetAmmo(h) < kESCORT_RELOAD_AMMO)
+	if(service && (GetAmmo(h) < kESCORT_RELOAD_AMMO))
 	{
 		SetCommand(h, CMD_GET_RELOAD, 0);
 		return;
@@ -733,6 +748,8 @@ void AiDispatch::Escort(int u)
 	if(who == 0)
 		return;
 	m_UnitTarget[u] = who;
+	if((command == CMD_DEFEND) && (GetCurrentWho(h) == who))
+		return; // guarding it already
 	Defend2(h, who, 0);
 }
 
@@ -1943,38 +1960,37 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 	VrvLog("Team %d: %s joins", Team, label);
 }
 
-// Runtime unstuck and combat maneuver state for AI Commanders and Lieutenants.
-static Handle s_LeaderHandle[AiDispatch::MAX_UNITS];
-static float s_LeaderAnchorX[AiDispatch::MAX_UNITS];
-static float s_LeaderAnchorZ[AiDispatch::MAX_UNITS];
-static int s_LeaderAnchorTurn[AiDispatch::MAX_UNITS];
-
-static bool UpdateLeaderStuckAndCombat(Handle h, int u, int Team, int TurnCounter, Handle FightTarget)
+// Unstuck and combat maneuvers of AI Commanders and Lieutenants. The anchor
+// state is mission state (SaveApcs): the hop and the strafe change the
+// craft's velocity, so every machine must take them on the same turn.
+bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 {
+	const Handle h = m_Unit[u];
+	const int TurnCounter = m_TurnCounter;
 	Vector pos;
 	GetPosition(h, pos);
 	const float floorY = TerrainFindFloor(pos.x, pos.z);
-	if(s_LeaderHandle[u] != h)
+	if(m_LeaderHandle[u] != h)
 	{
-		s_LeaderHandle[u] = h;
-		s_LeaderAnchorX[u] = pos.x;
-		s_LeaderAnchorZ[u] = pos.z;
-		s_LeaderAnchorTurn[u] = TurnCounter;
+		m_LeaderHandle[u] = h;
+		m_LeaderAnchor[2 * u + 0] = pos.x;
+		m_LeaderAnchor[2 * u + 1] = pos.z;
+		m_LeaderAnchorTurn[u] = TurnCounter;
 	}
 	else
 	{
-		const float dx = pos.x - s_LeaderAnchorX[u];
-		const float dz = pos.z - s_LeaderAnchorZ[u];
+		const float dx = pos.x - m_LeaderAnchor[2 * u + 0];
+		const float dz = pos.z - m_LeaderAnchor[2 * u + 1];
 		if((dx * dx + dz * dz) > (15.0f * 15.0f))
 		{
-			s_LeaderAnchorX[u] = pos.x;
-			s_LeaderAnchorZ[u] = pos.z;
-			s_LeaderAnchorTurn[u] = TurnCounter;
+			m_LeaderAnchor[2 * u + 0] = pos.x;
+			m_LeaderAnchor[2 * u + 1] = pos.z;
+			m_LeaderAnchorTurn[u] = TurnCounter;
 		}
-		else if((GetCurrentCommand(h) != CMD_NONE) && (FightTarget == 0) && ((TurnCounter - s_LeaderAnchorTurn[u]) >= 60))
+		else if((GetCurrentCommand(h) != CMD_NONE) && (FightTarget == 0) && ((TurnCounter - m_LeaderAnchorTurn[u]) >= 60))
 		{
 			// Stuck on a cliff wall or obstacle for ~6s: hop off toward flat ground.
-			s_LeaderAnchorTurn[u] = TurnCounter;
+			m_LeaderAnchorTurn[u] = TurnCounter;
 			const Vector safe = SafeGroundNear(pos, 22.0f, 40.0f);
 			float vx = safe.x - pos.x;
 			float vz = safe.z - pos.z;
@@ -2020,7 +2036,6 @@ static bool UpdateLeaderStuckAndCombat(Handle h, int u, int Team, int TurnCounte
 			}
 		}
 	}
-	(void)Team;
 	return false;
 }
 
@@ -2035,7 +2050,7 @@ void AiDispatch::Commander(int u)
 	const int command = GetCurrentCommand(h);
 	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
 	{
-		if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+		if(LeaderManeuver(u, 0))
 			FallBack(u);
 		return; // on the way to service; it fights again afterwards
 	}
@@ -2089,11 +2104,11 @@ void AiDispatch::Commander(int u)
 			if(DistanceXZ(pos, epos) < 0.65f * DistanceXZ(pos, cpos))
 				Attack(h, enemy, 0);
 		}
-		UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, enemy);
+		LeaderManeuver(u, enemy);
 		return;
 	}
 
-	if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, (command == CMD_ATTACK) ? GetCurrentWho(h) : 0))
+	if(LeaderManeuver(u, (command == CMD_ATTACK) ? GetCurrentWho(h) : 0))
 	{
 		Vector where;
 		if(PoolToRoam(team, where))
@@ -2119,7 +2134,7 @@ void AiDispatch::Lieutenant(int u)
 	const int command = GetCurrentCommand(h);
 	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD))
 	{
-		if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+		if(LeaderManeuver(u, 0))
 			FallBack(u);
 		return;
 	}
@@ -2130,10 +2145,10 @@ void AiDispatch::Lieutenant(int u)
 			return;
 		if(command != CMD_ATTACK)
 			Attack(h, enemy, 0);
-		UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, enemy);
+		LeaderManeuver(u, enemy);
 		return;
 	}
-	if(UpdateLeaderStuckAndCombat(h, u, team, m_TurnCounter, 0))
+	if(LeaderManeuver(u, 0))
 	{
 		Vector where;
 		if(PoolToRoam(team, where))
@@ -2405,9 +2420,14 @@ bool AiDispatch::GotoTurret(int u, const Vector &Wanted)
 	GetPosition(m_Unit[u],from);
 	if(!UnitDefense::ReachableGround(from,Wanted,place)) return false;
 	Goto(m_Unit[u],place,0);
+	m_TurretGoal[2*u+0]=place.x; m_TurretGoal[2*u+1]=place.z; m_TurretGoalSet[u]=1;
 	return true;
 }
 
+// A turret's Go To (ours, the AIP's or native) is checked once, from where
+// the turret is when it is first seen: the straight line from a point on
+// the way is no route (seen in play: destinations accepted at the start
+// were rejected mid-route and the turret re-planned again and again).
 void AiDispatch::CheckTurretTerrain(int u)
 {
 	const Handle h = m_Unit[u];
@@ -2417,7 +2437,13 @@ void AiDispatch::CheckTurretTerrain(int u)
 	const Handle target = GetCurrentWho(h);
 	Vector wanted = GetCurrentCommandWhere(h);
 	if(target && IsAround(target)) GetPosition(target,wanted);
-	if(UnitDefense::ReachableGround(from,wanted,place) && DistanceXZ(place,wanted)<1.0f) return;
+	if(m_TurretGoalSet[u] && (fabsf(wanted.x-m_TurretGoal[2*u+0])<=2.0f) && (fabsf(wanted.z-m_TurretGoal[2*u+1])<=2.0f)) return;
+	if(UnitDefense::ReachableGround(from,wanted,place) && DistanceXZ(place,wanted)<1.0f)
+	{
+		m_TurretGoal[2*u+0]=wanted.x; m_TurretGoal[2*u+1]=wanted.z; m_TurretGoalSet[u]=1;
+		return;
+	}
+	m_TurretGoalSet[u]=0;
 	Stop(h,0);
 	m_UnitIdleChecks[u] = 0;
 	MoveTurret(u);
@@ -2651,6 +2677,8 @@ bool AiDispatch::Load(bool missionSave)
 	// A save without SaveApcs() data: the first idle turn recaptures the
 	// circles. LoadApcs() replaces this when the block is there.
 	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
+	memset(m_LeaderHandle, 0, sizeof(m_LeaderHandle));
+	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
 	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
 	memset(m_ApcMode, 0, sizeof(m_ApcMode));
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
@@ -2703,20 +2731,31 @@ bool AiDispatch::TransferApcs(bool Loading)
 // when the ground wait after a drop follows the raid state.
 static const int kAPC_BLOCK_RAID = 0x52410000; // "RA"
 static const int kAPC_BLOCK_WAIT = 0x57410000; // "WA"
+static const int kAPC_BLOCK_LEAD = 0x444C0000; // "LD": leader anchors and turret goals follow the wait
 
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS + kAPC_BLOCK_WAIT;
+	int count = MAX_UNITS + kAPC_BLOCK_LEAD;
 	return Write(&count, 1) && TransferApcs(false) &&
 		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS) &&
-		Write(&m_ApcWaitSeconds, 1);
+		Write(&m_ApcWaitSeconds, 1) && TransferLeads(false);
+}
+
+bool AiDispatch::TransferLeads(bool Loading)
+{
+	bool ret = TransferApcField(Loading, m_LeaderHandle, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_LeaderAnchor, 2 * MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_LeaderAnchorTurn, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_TurretGoal, 2 * MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_TurretGoalSet, MAX_UNITS);
+	return ret;
 }
 
 bool AiDispatch::LoadApcs(void)
 {
 	int count = 0;
 	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID) &&
-		(count != MAX_UNITS + kAPC_BLOCK_WAIT)) || !TransferApcs(true))
+		(count != MAX_UNITS + kAPC_BLOCK_WAIT) && (count != MAX_UNITS + kAPC_BLOCK_LEAD)) || !TransferApcs(true))
 		return false;
 	// A block from before Air Raid: no craft is raiding.
 	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
@@ -2726,9 +2765,21 @@ bool AiDispatch::LoadApcs(void)
 		return false;
 	// A block from before the wait setting: the default wait.
 	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
-	if((count == MAX_UNITS + kAPC_BLOCK_WAIT) && (!Read(&m_ApcWaitSeconds, 1) ||
+	if(((count == MAX_UNITS + kAPC_BLOCK_WAIT) || (count == MAX_UNITS + kAPC_BLOCK_LEAD)) && (!Read(&m_ApcWaitSeconds, 1) ||
 		(m_ApcWaitSeconds < APC_WAIT_MIN) || (m_ApcWaitSeconds > APC_WAIT_MAX)))
 		return false;
+	// A block from before: leaders take a fresh anchor and turret orders are
+	// checked again, from where the craft stand now.
+	memset(m_LeaderHandle, 0, sizeof(m_LeaderHandle));
+	memset(m_LeaderAnchor, 0, sizeof(m_LeaderAnchor));
+	memset(m_TurretGoal, 0, sizeof(m_TurretGoal));
+	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
+	if((count == MAX_UNITS + kAPC_BLOCK_LEAD) && !TransferLeads(true))
+		return false;
+	for(int u = 0; u < MAX_UNITS; ++u)
+		if(!(fabsf(m_LeaderAnchor[2 * u]) < 1.0e7f) || !(fabsf(m_LeaderAnchor[2 * u + 1]) < 1.0e7f) ||
+			!(fabsf(m_TurretGoal[2 * u]) < 1.0e7f) || !(fabsf(m_TurretGoal[2 * u + 1]) < 1.0e7f))
+			return false;
 	for(int u = 0; u < MAX_UNITS; ++u)
 	{
 		if((m_ApcRaid[u] < APC_RAID_NONE) || (m_ApcRaid[u] > APC_RAID_RELOAD))
@@ -2757,4 +2808,5 @@ bool AiDispatch::LoadApcs(void)
 void AiDispatch::PostLoadApcs(void)
 {
 	ConvertHandles(m_ApcTarget, MAX_UNITS);
+	ConvertHandles(m_LeaderHandle, MAX_UNITS);
 }

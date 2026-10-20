@@ -28,7 +28,7 @@ try {
     if($start -lt 0 -or $end -lt 0) { throw 'Production APC orbit constants are missing.' }
     $impl=$ai.Substring($start,$end-$start+('kAPC_CIRCLE_GAP = 16.0f;').Length)+"`n"
     # Constants the controller reads that the orbit block does not carry.
-    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_GOTO_RIDES')) {
+    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT')) {
         if($impl.Contains("float $name =")) { continue }
         $m=[regex]::Match($ai,'static const (float|int) '+$name+' = [^;]+;')
         if(-not $m.Success) { throw "Production APC constant is missing: $name" }
@@ -52,7 +52,11 @@ try {
     $impl+=Method $ai 'void AiDispatch::SetApcWaitSeconds('
     $impl+=Method $ai 'void AiDispatch::MoveApcs('
     $impl+=Method $ai ("template<class T>`nstatic bool TransferApcField(")
-    foreach($name in @('TransferApcs','SaveApcs','LoadApcs','OwnsApcOrder')) { $impl+=Method $ai "bool AiDispatch::$name(" }
+    foreach($name in @('TransferApcs','SaveApcs','TransferLeads','LoadApcs','OwnsApcOrder')) { $impl+=Method $ai "bool AiDispatch::$name(" }
+    # The escort's service choice (AiDispatch::Escort) and what it counts.
+    $impl+=Method $ai 'int AiDispatch::CountRole('
+    $impl+=Method $ai 'int AiDispatch::CountGuards('
+    $impl+=Method $ai 'void AiDispatch::Escort('
     [IO.File]::WriteAllText((Join-Path $work 'apc_orbit.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once
@@ -61,7 +65,8 @@ typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){} };
 enum AiCommand { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION,
-    CMD_PICKUP, CMD_DROPOFF, CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT };
+    CMD_PICKUP, CMD_DROPOFF, CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_DEFEND };
+enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
 enum { Get_GOClass = 1 };
 AiCommand GetCurrentCommand(Handle h);
 Vector GetCurrentCommandWhere(Handle h);

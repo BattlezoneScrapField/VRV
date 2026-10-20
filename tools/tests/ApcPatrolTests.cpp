@@ -68,7 +68,7 @@ static void Deploy(Handle h);
 static bool buildingOf[64], visibleOf[64], allied, networkOn;
 static const char *classOf[64];
 static float speedOf[64];
-static int reloadCalls;
+static int reloadCalls, repairCalls;
 static void Attack(Handle h, Handle who, int)
 {
 	Deploy(h);
@@ -78,6 +78,7 @@ static void SetCommand(Handle h, int cmd, int)
 {
 	if(cmd == CMD_UNDEPLOY) ++undeployCalls;
 	if(cmd == CMD_GET_RELOAD) ++reloadCalls;
+	if(cmd == CMD_GET_REPAIR) ++repairCalls;
 	if(cmd == CMD_DEPLOY) { Deploy(h); return; }
 	if(perCraft) cmdOf[h] = (AiCommand)cmd;
 }
@@ -99,6 +100,13 @@ static bool IsHeavyCraft(const char *c, float speed)
 	return !strcmp(c, "CLASS_ASSAULTTANK") || !strcmp(c, "CLASS_WALKER") || ((speed > 0.0f) && (speed < 24.0f));
 }
 static float GetAmmo(Handle) { return ammo; }
+// Escorts: health, the team's service bay, the guard order.
+static float healthOf[64];
+static Handle serviceBay;
+static float GetHealth(Handle h) { return healthOf[h]; }
+static Handle GetObjectByTeamSlot(int, int slot) { return (slot == DLL_TEAM_SLOT_SERVICE) ? serviceBay : 0; }
+static int defendCalls;
+static void Defend2(Handle h, Handle who, int) { ++defendCalls; cmdOf[h] = CMD_DEFEND; whoOf[h] = who; }
 // The playable map: terrain -2000..2000, no edge_path.
 static float GetTerrainMinX(void) { return -2000.0f; }
 static float GetTerrainMaxX(void) { return 2000.0f; }
@@ -183,6 +191,9 @@ static void Reset(void)
 	}
 	allied = networkOn = false;
 	reloadCalls = 0;
+	for(int i = 0; i < 64; ++i) healthOf[i] = 1.0f;
+	serviceBay = 0;
+	defendCalls = 0;
 }
 
 static void AddApc(AiDispatch &d, int u, Handle h, float x, float z, float y);
@@ -650,6 +661,43 @@ int main()
 		Check(d.ApcWaitSeconds() == 45, "a ground wait outside 10..120 s is ignored");
 		AiDispatch e;
 		Check(e.ApcWaitSeconds() == 30, "the ground wait is 30 s by default");
+	}
+
+	// Escorts: a hurt one goes for repair only where the team has a bay or a
+	// truck, is not ordered again on its way, and guards on otherwise.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 0.0f);
+		d.m_UnitRole[0] = AiDispatch::ROLE_ESCORT;
+		objects[3].team = 5; // the constructor it guards
+		d.m_TeamConstructor[5] = 3;
+		healthOf[1] = 0.2f;
+		d.Escort(0);
+		Check((cmdOf[1] == CMD_DEFEND) && (whoOf[1] == 3), "a hurt escort with no bay or truck guards on");
+		const int guards = defendCalls;
+		d.Escort(0);
+		Check(defendCalls == guards, "an escort already guarding its charge is not ordered again");
+		serviceBay = 9;
+		d.Escort(0);
+		Check(cmdOf[1] == CMD_GET_REPAIR, "a hurt escort goes for repair where the team has a service bay");
+		cmdOf[1] = CMD_GET_REPAIR;
+		const int before = defendCalls, repairs = repairCalls;
+		d.Escort(0);
+		Check((cmdOf[1] == CMD_GET_REPAIR) && (defendCalls == before) && (repairCalls == repairs), "an escort on its repair trip is left on it");
+		serviceBay = 0;
+		AddApc(d, 1, 2, 50.0f, 0.0f, 0.0f);
+		d.m_UnitRole[1] = AiDispatch::ROLE_SERVICER;
+		cmdOf[1] = CMD_NONE;
+		d.Escort(0);
+		Check(cmdOf[1] == CMD_GET_REPAIR, "a service truck of the team is a repair source too");
+		healthOf[1] = 1.0f;
+		ammo = 0.0f;
+		cmdOf[1] = CMD_NONE;
+		d.m_UnitRole[1] = AiDispatch::ROLE_NONE;
+		d.Escort(0);
+		Check((cmdOf[1] == CMD_DEFEND), "an empty escort with nothing to reload at guards on");
 	}
 
 	// An attack puts the APC on a station of its own around the target.
@@ -1253,6 +1301,38 @@ int main()
 		AiDispatch k;
 		Check(!k.LoadApcs(), "a ground wait out of range is a damaged block");
 		a.m_ApcWaitSeconds = 30;
+
+		// Leader anchors and turret goals travel with the game as well.
+		apcStream.clear();
+		apcRead = 0;
+		a.m_LeaderHandle[4] = 12;
+		a.m_LeaderAnchor[8] = 310.0f;
+		a.m_LeaderAnchor[9] = -45.0f;
+		a.m_LeaderAnchorTurn[4] = 777;
+		a.m_TurretGoal[10] = 120.0f;
+		a.m_TurretGoal[11] = 64.0f;
+		a.m_TurretGoalSet[5] = 1;
+		Check(a.SaveApcs(), "the APC block with leaders and turret goals is written");
+		AiDispatch m;
+		Check(m.LoadApcs() && m.m_LeaderHandle[4] == 12 && m.m_LeaderAnchor[8] == 310.0f && m.m_LeaderAnchor[9] == -45.0f &&
+			m.m_LeaderAnchorTurn[4] == 777 && m.m_TurretGoal[10] == 120.0f && m.m_TurretGoal[11] == 64.0f &&
+			m.m_TurretGoalSet[5] == 1 && apcRead == apcStream.size(),
+			"a loaded game or a joiner keeps the leaders' anchors and the turrets' checked goals");
+
+		// A block from before them: fresh anchors, goals checked again.
+		apcStream.clear();
+		apcRead = 0;
+		count = AiDispatch::MAX_UNITS + kAPC_BLOCK_WAIT;
+		Write(&count, 1);
+		a.TransferApcs(false);
+		Write(a.m_ApcRaid, AiDispatch::MAX_UNITS);
+		Write(a.m_ApcSquad, AiDispatch::MAX_UNITS);
+		Write(&a.m_ApcWaitSeconds, 1);
+		AiDispatch n;
+		n.m_LeaderHandle[4] = 99;
+		n.m_TurretGoalSet[5] = 1;
+		Check(n.LoadApcs() && n.m_LeaderHandle[4] == 0 && n.m_TurretGoalSet[5] == 0 && apcRead == apcStream.size(),
+			"a block without leaders or goals loads with none");
 	}
 
 	// The assault state survives a save: the block written is read back whole.

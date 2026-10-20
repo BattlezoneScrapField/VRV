@@ -173,6 +173,7 @@ private:
 	int RaidTargetCount(int Team) const;
 	void MoveApcs(int TPS);
 	bool TransferApcs(bool Loading);
+	bool TransferLeads(bool Loading);
 	void Leash(int u);
 	void ReactIdle(int u);
 	void WatchGuarded(int u);
@@ -184,6 +185,7 @@ private:
 	const char *LeaderODF(int Team) const { return (const char *)&m_TeamLeaderODFInts[8 * Team]; }
 	void Commander(int u);
 	void Lieutenant(int u);
+	bool LeaderManeuver(int u, Handle FightTarget);
 	bool PoolToRoam(int Team, Vector &Where);
 	int SafePools(int Team, int *Pools) const;
 	bool FallBack(int u);
@@ -275,6 +277,18 @@ private:
 		m_ApcRaid[MAX_UNITS],   // APC_RAID_*
 		m_ApcSquad[MAX_UNITS],  // Air Raid: the squad of 2-3 craft it flies with
 		m_ApcWaitSeconds;       // APC_WAIT_*: longest stay on the ground after a drop
+
+	// Saved after the APC fields (SaveApcs), so a loaded game or a network
+	// join steers the leaders and turrets exactly like the other machines.
+	// Leaders: the spot a commander or lieutenant was last seen moving from,
+	// and since when (LeaderManeuver: a craft stuck there hops free).
+	Handle m_LeaderHandle[MAX_UNITS];
+	float m_LeaderAnchor[2 * MAX_UNITS]; // x, z
+	int m_LeaderAnchorTurn[MAX_UNITS];
+	// Turrets: the Go To destination already checked for cliffs and the map
+	// edge, so a turret on its way there is not re-planned from mid-route.
+	float m_TurretGoal[2 * MAX_UNITS]; // x, z
+	int m_TurretGoalSet[MAX_UNITS];
 
 	TauntHandler m_Taunt;
 

@@ -51,6 +51,17 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   10 to 120 s, 30 s by default (it was a fixed 90 s plus 25 s for boarding).
   Kept in saves and network joins (APC block tag "WA"; older saves load
   with 30 s) and in VRV-preferences.txt.
+- Computer turrets keep the destination they set out for. The cliff check
+  ran again every second from wherever the turret was, and a straight line
+  from a point on its way often crossed a ridge the route went round, so the
+  turret was stopped and sent somewhere else (seen in play: five such
+  re-plans in four minutes). A Go To is now checked once, when first seen.
+- Computer escorts under 40 % health go for repair only where their team has
+  a service bay or a service truck, and are not ordered again on the way;
+  without either they keep guarding instead of standing idle.
+- AI Commander and lieutenants: the stuck-hop and strafe state is saved with
+  the game (APC block tag "LD"), so a loaded game or a network join moves
+  them on the same turns as the other machines.
 
 ## VRV 0.3.9 — 2026-10-20
 

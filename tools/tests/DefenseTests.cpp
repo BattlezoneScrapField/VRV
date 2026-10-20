@@ -55,12 +55,13 @@ static bool LoadFile(const char *name,char *out,size_t &bytes) {
     const auto file=layoutFiles.find(name);if(file==layoutFiles.end()) {bytes=0;return false;}
     if(!out) {bytes=file->second.size();return false;}memcpy(out,file->second.data(),file->second.size());bytes=file->second.size();return true;
 }
-static float TerrainFindFloor(float x,float) {
+static float TerrainFindFloor(float x,float z) {
     if(terrain==1) return x>20 ? 80.0f : 0.0f; // Flat ledge behind a vertical wall.
     if(terrain==2) return 2*x; // No usable ground anywhere.
     if(terrain==3) return x*0.1f; // Ordinary climbable slope.
     if(terrain==4) return x>170 ? 80.0f : 0.0f; // Long approach to a cliff-top plateau.
     if(terrain==5) return x < -20 ? 80.0f : 0.0f; // Home backed directly onto a cliff.
+    if(terrain==6) return (x>100 && x<120 && z>40) ? 80.0f : 0.0f; // A ridge north of an open lane.
     return 0;
 }
 static Vector GroundNear(const Vector &v,float,float) { return v; }
@@ -178,6 +179,20 @@ int main() {
     Check(objects[2].cmd!=CMD_GO||objects[2].where.x<=170,"active native/AIP turret order to a wall is cancelled or safely replanned");
     terrain=0;objects[2].cmd=CMD_GO;objects[2].where=Vector(100,0,0);cpu.CheckTurretTerrain(0);
     Check(objects[2].cmd==CMD_GO&&objects[2].where.x==100,"valid native/AIP turret movement remains in force");
+    // A destination checked at the start stays in force while the turret
+    // drives round: from a point on the way the straight line may cross a
+    // ridge the route goes round (seen in play: turrets re-planned mid-route).
+    Reset(d);terrain=6;{AiDispatch lane;lane.m_Unit[0]=2;lane.m_UnitTeam[0]=1;objects[2].pos=Vector(0,0,0);
+        Check(lane.GotoTurret(0,Vector(200,0,0))&&objects[2].cmd==CMD_GO&&objects[2].where.x==200,"CPU turret takes an open lane");
+        objects[2].pos=Vector(60,0,100);Vector probe;
+        Check(!UnitDefense::ReachableGround(objects[2].pos,Vector(200,0,0),probe)||DistanceXZ(probe,Vector(200,0,0))>=1.0f,
+            "the straight line from the detour crosses the ridge");
+        lane.CheckTurretTerrain(0);
+        Check(objects[2].cmd==CMD_GO&&objects[2].where.x==200,"a turret on its way keeps the destination checked at the start");
+        objects[2].where=Vector(300,0,-300);objects[2].pos=Vector(0,0,0);lane.CheckTurretTerrain(0);
+        Check(objects[2].cmd==CMD_GO&&objects[2].where.x==300,"a new AIP destination is checked again and kept when open");
+        objects[2].pos=Vector(60,0,100);objects[2].where=Vector(200,0,-80);lane.CheckTurretTerrain(0);
+        Check(objects[2].cmd!=CMD_GO||objects[2].where.x!=200||objects[2].where.z!=-80,"a new destination behind the ridge is still refused");}
     Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);
     view.fixedDefenses=3;const Vector ordinaryPicket=d.PicketPlace(view,0);
     view.fixedDefenses=4;const Vector boldPicket=d.PicketPlace(view,0);
