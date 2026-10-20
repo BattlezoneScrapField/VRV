@@ -235,6 +235,14 @@ int main(int argc,char **argv) {
     }
     menu.clear();
     { UnitOrders next; Prime(next); Check(menu["inputbind.pitch.scale"]==3&&menu["inputbind.steer.scale"]==6,"the pilot's stale input scales never overwrite the profile"); }
+    // The engine reads 0 before its input variables exist: never stored.
+    ClearFile(); menu.clear();
+    {
+        UnitOrders zero; Prime(zero);
+        menu["inputbind.pitch.scale"]=0; menu["inputbind.steer.scale"]=0; zero.PersistMenuPreferences();
+    }
+    menu.clear();
+    { UnitOrders next; Prime(next); Check(menu["inputbind.pitch.scale"]==4&&menu["inputbind.steer.scale"]==7,"a 0 input scale is never kept; Pitch and Steer stay 40 and 70 percent"); }
     { UnitOrders reused; Prime(reused); menu["vrv.orders.buildpriority"]=2;menu["vrv.orders.buildfactoryitem"]=5; reused.Init(); Prime(reused);
       Check(reused.m_Build.item==5,"mission object reuse retains paused menu edits"); }
     ClearFile();

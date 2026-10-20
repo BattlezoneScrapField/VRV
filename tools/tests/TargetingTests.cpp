@@ -53,6 +53,7 @@ static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
 }
 static float DistanceSquared3(const Vector &a,const Vector &b) {return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z);}
 static float DistanceXZ(const Vector &a,const Vector &b) {return sqrtf((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z));}
+static void VrvLog(const char *,...) {}
 UnitDefense::UnitDefense() {InitDefenseFixture(*this);}
 HealAll::HealAll() {memset(this,0,sizeof(*this));}
 UnitOrders::UnitOrders() {InitOrdersFixture(*this);m_AutoTarget=1;m_AutoTargetTurn=m_ScoutPaintTurn=-1000;m_TurnCounter=100;}
@@ -88,6 +89,13 @@ int main() {
     Reset(u,false);playerRadar=100;objects[2].pos=Vector(80,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"an enemy inside the pilot's radar is still targeted");
     Reset(u,false);playerRadar=400;objects[2].pos=Vector(175,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"a long radar keeps the 180 m reach");
     Reset(u,false);playerRadar=400;objects[2].pos=Vector(185,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"Auto Target still never reaches past 180 m");
+    // A lock the engine drops at once teaches the reach and bans that target a while.
+    Reset(u,false);objects[2].pos=Vector(150,0,0);u.UpdateAutoTarget(1,10);
+    Check(userTarget==2&&u.m_AutoTargetDist>149,"a visible enemy at 150 m is picked");
+    userTarget=0;u.m_TurnCounter+=10;u.UpdateAutoTarget(1,10);
+    Check(u.m_AutoTargetReach>0&&u.m_AutoTargetReach<150&&userTarget==0,"the engine's drop teaches a shorter reach and the dropped target is not taken again");
+    objects[3].team=2;objects[3].pos=Vector(100,0,0);u.m_TurnCounter+=10;u.UpdateAutoTarget(1,10);
+    Check(userTarget==3,"an enemy inside the learned reach is still picked");
     playerRadar=0;
     Reset(u);objects[2].pos=Vector(-100,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"target can be acquired after leaving the Jammer field");
     Reset(u);objects[3].team=1;objects[3].scout=true;u.UpdateScoutPaint(1,10);

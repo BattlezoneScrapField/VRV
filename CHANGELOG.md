@@ -16,6 +16,22 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   goes straight on when its target falls; an empty raider refills its
   soldiers and rejoins. Saves and network joins keep the raid (APC block
   tag "RA"; older saves load with no raid).
+- APC drops now put soldiers on the ground. At its station the APC is given
+  its own native attack on the target, which lands it and sends the
+  soldiers out; the bare Deploy() it used before landed the craft with every
+  soldier still aboard (seen in play: APCs down, ramps open, doing nothing).
+  The craft waits while its soldiers fight the target and any enemy within
+  120 m (90 s at most), then calls them back and takes off to circle the
+  spot or raid on. Soldiers that cannot reach it within 25 s are left to
+  walk home; a craft that put nobody down lifts off after 20 s.
+- The drop station keeps to the target's ground (within 12 m in height,
+  trying 55/45/65/35/80 m), so a craft no longer lands on a ledge above its
+  soldiers. Air Raid skips targets at or past the playable map edge.
+- Auto Target: when the engine drops a lock it has just taken, VRV learns
+  that reach (15 m short of it) and leaves that target alone for 15 s, so
+  the lock no longer blinks and resets.
+- Pitch and Steer: a 0 the engine reports before its input variables exist
+  is never stored as the player's choice (it left both at 10 %).
 
 ## VRV 0.3.9 — 2026-10-20
 

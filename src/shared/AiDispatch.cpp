@@ -82,6 +82,11 @@ static const float kAPC_FLANK_STEP = 1.1f;       // radians of that ring per leg
 static const float kAPC_FLANK_ARRIVE = 45.0f;    // next leg before the Go To can end
 static const float kAPC_FLANK_FINAL = 0.35f;     // radians off its side: turn in
 static const float kAPC_STATION_MOVED = 15.0f;   // a moving target re-aims the drop
+static const float kAPC_GROUND_SECONDS = 20.0f;  // down with soldiers still aboard: take off
+static const float kAPC_FIGHT_SECONDS = 90.0f;   // longest stay while its soldiers fight
+static const float kAPC_DROP_CLEAR = 120.0f;     // enemies this close keep the soldiers out
+static const float kAPC_BOARD_SECONDS = 25.0f;   // soldiers called back: longest wait for them
+static const float kAPC_STATION_RISE = 12.0f;    // station ground this close in height to the target's
 // Air Raid (Hunt on a human team's APCs): the selected craft split into
 // squads of two or three, and each squad takes a target of its own, so the
 // raid falls on many buildings at once instead of twenty craft on one. Seen
@@ -95,6 +100,8 @@ static const int kAPC_RAID_MAX_SQUADS = 1;
 static const float kAPC_RAID_EXTRACTOR = 0.5f;
 // A raider back from refilling its soldiers rejoins with this much aboard.
 static const float kAPC_RAID_REARM = 0.99f;
+// Targets this close to the playable edge, or past it, are never raided.
+static const float kAPC_RAID_EDGE = 40.0f;
 // Anchors are placed so the two orbit circles keep this gap between their
 // rims: the circles never cross, so two APCs on their own circles never
 // meet even when both are in the air.
@@ -797,12 +804,53 @@ static float ApcWrap(float Angle)
 	return Angle;
 }
 
+// Put the soldiers down: the APC's own attack on the target, from the
+// station it has flown to. The native process lands within 50 m of the
+// target and sends its soldiers out; a bare Deploy() or a deploy order only
+// lands the craft with every soldier still aboard (seen in play).
+static void DropApc(Handle h, Handle Target)
+{
+	Attack(h, Target, 0);
+}
+
 // The landing station on this APC's side of the target, where it is now.
+// Its soldiers walk to the target and back aboard, so the station is the
+// first point on this side, from the drop ring in and out, whose ground is
+// within kAPC_STATION_RISE of the target's (seen in play: a craft down on a
+// ledge above its soldiers); failing that, the closest in height.
 Vector AiDispatch::ApcStation(int u, const Vector &Target) const
 {
-	const float x = Target.x + cosf(m_ApcBearing[u]) * kAPC_DROP_RADIUS;
-	const float z = Target.z + sinf(m_ApcBearing[u]) * kAPC_DROP_RADIUS;
-	return Vector(x, TerrainFindFloor(x, z), z);
+	static const float radii[] = { kAPC_DROP_RADIUS, 45.0f, 65.0f, 35.0f, 80.0f };
+	const float ground = TerrainFindFloor(Target.x, Target.z);
+	Vector best(0.0f, 0.0f, 0.0f);
+	float bestRise = -1.0f;
+	for(float radius : radii)
+	{
+		const float x = Target.x + cosf(m_ApcBearing[u]) * radius;
+		const float z = Target.z + sinf(m_ApcBearing[u]) * radius;
+		const float y = TerrainFindFloor(x, z);
+		const float rise = fabsf(y - ground);
+		if(rise <= kAPC_STATION_RISE)
+			return Vector(x, y, z);
+		if((bestRise < 0.0f) || (rise < bestRise))
+		{
+			bestRise = rise;
+			best = Vector(x, y, z);
+		}
+	}
+	return best;
+}
+
+// Off the ground without waiting for anyone: a raider flies on to its next
+// target, any other craft wheels close by.
+void AiDispatch::LiftApc(int u)
+{
+	const Handle h = m_Unit[u];
+	m_ApcDropped[u] = 0;
+	Vector at;
+	GetPosition(h, at);
+	if(!((m_ApcRaid[u] == APC_RAID_ON) && RaidNext(u)))
+		Goto(h, Vector(at.x + 40.0f, TerrainFindFloor(at.x + 40.0f, at.z), at.z), 0);
 }
 
 // Each APC on a target takes a side of its own. The first keeps the side it
@@ -870,8 +918,9 @@ void AiDispatch::FlankApc(int u, const Vector &Pos)
 		m_ApcMode[u] = APC_ATTACK;
 		if(DistanceXZ(Pos, station) <= kAPC_DROP_ARRIVE)
 		{
-			Deploy(h); // already on station
+			DropApc(h, m_ApcTarget[u]); // already on station
 			m_ApcDropped[u] = 1;
+			m_ApcPhase[u] = 0.0f;
 			m_ApcMode[u] = APC_NATIVE;
 			VrvLog("APC %d: unloads at (%.0f, %.0f)", h, Pos.x, Pos.z);
 		}
@@ -932,6 +981,42 @@ int AiDispatch::RaidClaims(int Team, Handle Target, int Squad) const
 	return n;
 }
 
+// Inside the playable area: the map's edge_path within the terrain, less a
+// margin (seen in play: soldiers dropped at a building past the edge never
+// fired at it). Without either bound everything counts as inside.
+static bool RaidInside(const Vector &Pos)
+{
+	float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
+	size_t count = 0;
+	GetPathPoints("edge_path", count, NULL);
+	if((count >= 2) && (count <= 1024))
+	{
+		std::vector<float> points(2 * count);
+		if(GetPathPoints("edge_path", count, points.data()))
+		{
+			float left = points[0], right = points[0], bottom = points[1], top = points[1];
+			for(size_t i = 1; i < count; ++i)
+			{
+				left = (points[2 * i] < left) ? points[2 * i] : left;
+				right = (points[2 * i] > right) ? points[2 * i] : right;
+				bottom = (points[2 * i + 1] < bottom) ? points[2 * i + 1] : bottom;
+				top = (points[2 * i + 1] > top) ? points[2 * i + 1] : top;
+			}
+			if((right > left) && (top > bottom))
+			{
+				minX = (left > minX) ? left : minX;
+				maxX = (right < maxX) ? right : maxX;
+				minZ = (bottom > minZ) ? bottom : minZ;
+				maxZ = (top < maxZ) ? top : maxZ;
+			}
+		}
+	}
+	if(!((maxX > minX) && (maxZ > minZ)))
+		return true;
+	return (Pos.x >= minX + kAPC_RAID_EDGE) && (Pos.x <= maxX - kAPC_RAID_EDGE) &&
+		(Pos.z >= minZ + kAPC_RAID_EDGE) && (Pos.z <= maxZ - kAPC_RAID_EDGE);
+}
+
 // A target for a raider's squad, from where it is now (kAPC_RAID_TIER and
 // the claims above): 0 when the enemy has nothing left to raid.
 Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
@@ -967,6 +1052,8 @@ Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
 		int tier = building ? (seen ? 0 : 3) : (IsHeavyCraft(objClass, CraftSpeed(h)) ? 1 : 2);
 		Vector pos;
 		GetPosition(h, pos);
+		if(!RaidInside(pos))
+			continue;
 		float distance = DistanceXZ(From, pos);
 		if(IsClass(objClass, "CLASS_EXTRACTOR"))
 			distance *= kAPC_RAID_EXTRACTOR;
@@ -1126,16 +1213,66 @@ void AiDispatch::MoveApcs(int TPS)
 			// the drop.
 			if(((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK)) && (GetCurrentCommand(h) == CMD_GO))
 				continue;
+			// Down for our drop with the Go To still standing: the soldiers
+			// stay aboard until the deploy order is given again.
+			if(m_ApcDropped[u] && (GetCurrentCommand(h) == CMD_GO) && (((m_TurnCounter + u) % TPS) == 0))
+			{
+				DropApc(h, m_ApcTarget[u]);
+				continue;
+			}
 			// The engine lands a craft whose Go To finishes, so an APC on an
 			// attack approach may be down before the DLL issues its Deploy.
 			// Either way the drop belongs to our attack and it goes back up.
-			if((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK))
-				m_ApcDropped[u] = 1;
-			m_ApcMode[u] = APC_NATIVE;
-			if(m_ApcDropped[u] && (GetAmmo(h) <= kOUT_OF_AMMO) && IsIdle(h))
+			if(((m_ApcMode[u] == APC_ATTACK) || (m_ApcMode[u] == APC_FLANK)) && !m_ApcDropped[u])
 			{
-				SetCommand(h, CMD_UNDEPLOY, 0);
-				m_ApcDropped[u] = 0;
+				m_ApcDropped[u] = 1;
+				m_ApcPhase[u] = 0.0f;
+			}
+			m_ApcMode[u] = APC_NATIVE;
+			// The ground is only a drop stop: the craft goes up once its
+			// soldiers have fought (target down or kAPC_FIGHT_SECONDS), and
+			// after kAPC_GROUND_SECONDS if none got out (seen in play: craft
+			// that landed with nobody out sat there for good, ramps open).
+			// m_ApcPhase, the orbit's, times it meanwhile.
+			// Soldiers called back: those who cannot reach the craft (it
+			// sits on a ledge above them, seen in play) are left to walk
+			// home after kAPC_BOARD_SECONDS, and the craft takes off.
+			if(m_ApcDropped[u] == APC_BOARDING)
+			{
+				m_ApcPhase[u] += dt;
+				if(m_ApcPhase[u] >= kAPC_BOARD_SECONDS)
+				{
+					LiftApc(u);
+					VrvLog("APC %d: soldiers did not board within %.0f s, takes off", h, kAPC_BOARD_SECONDS);
+				}
+				continue;
+			}
+			if(m_ApcDropped[u])
+			{
+				m_ApcPhase[u] += dt;
+				// Its soldiers fight the target while it stands, and any enemy
+				// still within kAPC_DROP_CLEAR after it, up to kAPC_FIGHT_SECONDS:
+				// taking off calls them back aboard. A clear field: they board,
+				// and the craft goes up to circle the spot (or raid on).
+				const Handle target = m_ApcTarget[u];
+				const bool fighting = (((target != 0) && IsAround(target) && IsAlive2(target)) ||
+					(GetNearestEnemy(h, true, false, kAPC_DROP_CLEAR) != 0)) && (m_ApcPhase[u] < kAPC_FIGHT_SECONDS);
+				// Our drop's own attack keeps the craft busy; it ends with the fight.
+				const bool ourAttack = (GetCurrentCommand(h) == CMD_ATTACK) && (GetCurrentWho(h) == target);
+				if((GetAmmo(h) <= kOUT_OF_AMMO) && (IsIdle(h) || ourAttack) && !fighting)
+				{
+					SetCommand(h, CMD_UNDEPLOY, 0);
+					m_ApcDropped[u] = APC_BOARDING;
+					m_ApcPhase[u] = 0.0f;
+				}
+				else if((GetAmmo(h) > kOUT_OF_AMMO) && (m_ApcPhase[u] >= kAPC_GROUND_SECONDS))
+				{
+					// A craft with nobody to put down never answers Undeploy
+					// (seen in play: Undeploy for minutes, still down); a Go To
+					// lifts it. A raider flies on, any other wheels close by.
+					LiftApc(u);
+					VrvLog("APC %d: no drop after %.0f s on the ground, takes off", h, kAPC_GROUND_SECONDS);
+				}
 			}
 			continue;
 		}
@@ -1144,6 +1281,8 @@ void AiDispatch::MoveApcs(int TPS)
 			m_ApcSeen[u] = 0;
 			continue;
 		}
+		if(m_ApcDropped[u] == APC_BOARDING)
+			m_ApcDropped[u] = 0; // in the air again
 
 		Vector pos;
 		GetPosition(h, pos);
@@ -1185,8 +1324,9 @@ void AiDispatch::MoveApcs(int TPS)
 				}
 				else if(DistanceXZ(pos, goal) <= kAPC_DROP_ARRIVE)
 				{
-					Deploy(h);
+					DropApc(h, m_ApcTarget[u]);
 					m_ApcDropped[u] = 1;
+					m_ApcPhase[u] = 0.0f;
 					m_ApcMode[u] = APC_NATIVE;
 					VrvLog("APC %d: unloads at (%.0f, %.0f)", h, pos.x, pos.z);
 				}
@@ -1212,8 +1352,9 @@ void AiDispatch::MoveApcs(int TPS)
 				// station the craft unloads now, otherwise it flies on.
 				if(!flank && (DistanceXZ(pos, goal) <= kAPC_DROP_ARRIVE))
 				{
-					Deploy(h);
+					DropApc(h, m_ApcTarget[u]);
 					m_ApcDropped[u] = 1;
+					m_ApcPhase[u] = 0.0f;
 					m_ApcMode[u] = APC_NATIVE;
 				}
 				else
@@ -1263,6 +1404,12 @@ void AiDispatch::MoveApcs(int TPS)
 			continue;
 		}
 
+		// Our drop is the APC's own attack on the target: left to the engine.
+		if((command == CMD_ATTACK) && m_ApcDropped[u] && (GetCurrentWho(h) == m_ApcTarget[u]))
+		{
+			m_ApcSeen[u] = 0;
+			continue;
+		}
 		// A hand-issued attack becomes the same assault from every side.
 		if(command == CMD_ATTACK)
 		{
@@ -1548,7 +1695,7 @@ bool AiDispatch::OwnsApcOrder(Handle h, int Cmd, Handle Who) const
 		}
 		if(mode == APC_HELD)
 			return (Cmd == CMD_STOP) || (Cmd == CMD_NONE);
-		if(m_ApcDropped[u] && (Cmd == CMD_UNDEPLOY))
+		if(m_ApcDropped[u] && ((Cmd == CMD_UNDEPLOY) || (Cmd == CMD_DEPLOY) || ((Cmd == CMD_ATTACK) && (Who == m_ApcTarget[u]))))
 			return true;
 		return m_ApcSeen[u] && (Cmd == CMD_NONE);
 	}
@@ -2560,7 +2707,8 @@ bool AiDispatch::LoadApcs(void)
 			(m_ApcRing[u] >= kAPC_ORBIT_RINGS))
 			return false;
 		m_ApcSeen[u] = m_ApcSeen[u] ? 1 : 0;
-		m_ApcDropped[u] = m_ApcDropped[u] ? 1 : 0;
+		if((m_ApcDropped[u] < 0) || (m_ApcDropped[u] > APC_BOARDING))
+			return false;
 	}
 	return true;
 }

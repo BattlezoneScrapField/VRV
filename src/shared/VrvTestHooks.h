@@ -61,6 +61,8 @@ static inline void VrvTestRaid(int Turn, int TPS)
 		{
 			const float x = p.x + spots[b][0], z = p.z + spots[b][1];
 			const Handle h = BuildObject("ibpgen", enemy, Vector(x, TerrainFindFloor(x, z), z));
+			// Weak, so a squad's soldiers bring it down within the run.
+			SetCurHealth(h, GetMaxHealth(h) / 20);
 			VrvLog("TEST raid: enemy building %d at (%.0f, %.0f)", h, x, z);
 		}
 		for(int i = 0; i < 8; ++i)
@@ -103,10 +105,29 @@ static inline void VrvTestRaid(int Turn, int TPS)
 				continue;
 			Vector q(0.0f, 0.0f, 0.0f);
 			GetPosition(s_Apc[i], q);
-			VrvLog("TEST raid %d t=%d: (%.0f, %.0f) agl %.0f cmd %d who %d dep %d deploying %d undeploying %d ammo %.2f", i,
-				t / TPS, q.x, q.z, q.y - TerrainFindFloor(q.x, q.z), (int)GetCurrentCommand(s_Apc[i]),
+			// Soldiers of the APC's team on the ground near it.
+			int soldiers = 0;
+			size_t count = 0;
+			GetAllGameObjectHandles(count, NULL);
+			Handle *all = new Handle[count + 1];
+			if(count && GetAllGameObjectHandles(count, all))
+				for(size_t k = 0; k < count; ++k)
+				{
+					char cls[64] = "";
+					GetObjInfo(all[k], Get_GOClass, cls);
+					Vector s(0.0f, 0.0f, 0.0f);
+					GetPosition(all[k], s);
+					if((GetTeamNum(all[k]) == GetTeamNum(s_Apc[i])) && !_stricmp(cls, "CLASS_PERSON") &&
+						((s.x - q.x) * (s.x - q.x) + (s.z - q.z) * (s.z - q.z) < 100.0f * 100.0f))
+						++soldiers;
+				}
+			delete[] all;
+			char odf[64] = "";
+			GetObjInfo(s_Apc[i], Get_CFG, odf);
+			VrvLog("TEST raid %d t=%d: %s (%.0f, %.0f) agl %.0f cmd %d who %d dep %d deploying %d undeploying %d ammo %.2f soldiers %d", i,
+				t / TPS, odf, q.x, q.z, q.y - TerrainFindFloor(q.x, q.z), (int)GetCurrentCommand(s_Apc[i]),
 				GetCurrentWho(s_Apc[i]), IsDeployed(s_Apc[i]) ? 1 : 0, IsDeploying(s_Apc[i]) ? 1 : 0,
-				IsUnDeploying(s_Apc[i]) ? 1 : 0, GetAmmo(s_Apc[i]));
+				IsUnDeploying(s_Apc[i]) ? 1 : 0, GetAmmo(s_Apc[i]), soldiers);
 		}
 }
 

@@ -45,7 +45,9 @@ static bool IsDeployed(Handle h) { return perCraft ? deployedOf[h] : deployed; }
 static bool IsDeploying(Handle) { return deploying; }
 static bool IsUnDeploying(Handle) { return undeploying; }
 static void GetPosition(Handle h, Vector &v) { v = objects[h].pos; }
-static float TerrainFindFloor(float, float) { return 0.0f; }
+// A ledge 30 m up east of ledgeX (none unless a scenario sets one).
+static float ledgeX = 1.0e9f;
+static float TerrainFindFloor(float x, float) { return (x > ledgeX) ? 30.0f : 0.0f; }
 static Vector GetVelocity(Handle h) { return velocity[h]; }
 static void SetVelocity(Handle h, const Vector &v) { velocity[h] = v; ++velocityWrites; }
 static void GetFront(Handle h, Vector &v) { v = frontOf[h]; }
@@ -67,10 +69,16 @@ static bool buildingOf[64], visibleOf[64], allied, networkOn;
 static const char *classOf[64];
 static float speedOf[64];
 static int reloadCalls;
+static void Attack(Handle h, Handle who, int)
+{
+	Deploy(h);
+	if(perCraft) { cmdOf[h] = CMD_ATTACK; whoOf[h] = who; }
+}
 static void SetCommand(Handle h, int cmd, int)
 {
 	if(cmd == CMD_UNDEPLOY) ++undeployCalls;
 	if(cmd == CMD_GET_RELOAD) ++reloadCalls;
+	if(cmd == CMD_DEPLOY) { Deploy(h); return; }
 	if(perCraft) cmdOf[h] = (AiCommand)cmd;
 }
 static bool GetAllGameObjectHandles(size_t &count, Handle *out)
@@ -91,6 +99,12 @@ static bool IsHeavyCraft(const char *c, float speed)
 	return !strcmp(c, "CLASS_ASSAULTTANK") || !strcmp(c, "CLASS_WALKER") || ((speed > 0.0f) && (speed < 24.0f));
 }
 static float GetAmmo(Handle) { return ammo; }
+// The playable map: terrain -2000..2000, no edge_path.
+static float GetTerrainMinX(void) { return -2000.0f; }
+static float GetTerrainMaxX(void) { return 2000.0f; }
+static float GetTerrainMinZ(void) { return -2000.0f; }
+static float GetTerrainMaxZ(void) { return 2000.0f; }
+static bool GetPathPoints(const char *, size_t &count, float *) { count = 0; return false; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static Handle GetNearestEnemy(Handle, bool, bool, float) { return nearestEnemy; }
 static void VrvLog(const char *, ...) {}
@@ -674,13 +688,21 @@ int main()
 		d.MoveApcs(10);
 		Check(deployCalls == 1, "the APC unloads on its station");
 
-		// Troops out: the empty craft is sent back up instead of staying down.
+		// Troops out: the craft waits while they fight the target, and goes
+		// back up once it has fallen instead of staying down.
 		deployCalls = 0;
 		deployed = true;
 		objects[1].pos = Vector(station.x, 5.0f, station.z);
 		ammo = 0.0f;
 		d.MoveApcs(10);
-		Check(undeployCalls == 1, "an empty APC that dropped for our attack takes off again");
+		Check(undeployCalls == 0, "an empty APC waits on the ground while its soldiers fight the target");
+		objects[9].alive = false;
+		nearestEnemy = 9;
+		d.MoveApcs(10);
+		Check(undeployCalls == 0, "with the target down it still waits while an enemy is near");
+		nearestEnemy = 0;
+		d.MoveApcs(10);
+		Check(undeployCalls == 1, "an empty APC that dropped for our attack takes off again once the target falls");
 		Check(velocityWrites == 0, "the take-off is native, not a velocity override");
 
 		// A deploy the player ordered with a full load is left alone.
@@ -714,10 +736,28 @@ int main()
 		Check(d.m_ApcDropped[0] == 1, "a landing during the attack counts as our drop");
 		Check(undeployCalls == 0, "a landed APC with soldiers aboard stays down");
 
-		// Soldiers out: the craft takes off and circles again.
+		// Soldiers out: the craft takes off and circles again, at the latest
+		// after kAPC_FIGHT_SECONDS of fighting.
 		ammo = 0.0f;
-		d.MoveApcs(10);
-		Check(undeployCalls == 1, "an APC landed by the engine during its attack takes off when empty");
+		for(int turn = 0; turn < 10 * (int)kAPC_FIGHT_SECONDS + 5; ++turn) d.MoveApcs(10);
+		Check(undeployCalls == 1, "an APC landed by the engine during its attack takes off when empty after the longest fight");
+		// Still on its native drop attack when the fight is over: it goes up all the same.
+		Reset();
+		{
+			AiDispatch e;
+			AddApc(e, 0, 1, 0.0f, 0.0f, 2.0f);
+			e.m_ApcDropped[0] = 1;
+			e.m_ApcTarget[0] = 9;
+			objects[9].team = 6;
+			objects[9].alive = false;
+			deployed = true;
+			idle = false;
+			command = CMD_ATTACK;
+			commandWho = 9;
+			ammo = 0.0f;
+			e.MoveApcs(10);
+			Check(undeployCalls == 1, "a craft still on its drop attack takes its soldiers back once the target is down");
+		}
 	}
 
 	// A stale hold station is not adopted by a craft that stopped elsewhere.
@@ -902,6 +942,18 @@ int main()
 		Check(d.m_ApcTarget[0] == 20, "a network game raids the buildings that are there, seen or not");
 	}
 
+	// A building past the playable edge is never raided.
+	Reset();
+	{
+		perCraft = true;
+		AiDispatch d;
+		AddRaider(d, 0, 1, 1900.0f, 0.0f);
+		AddEnemy(20, 1990.0f, 0.0f, "CLASS_FACTORY", true, true);
+		AddEnemy(21, 1000.0f, 0.0f, "CLASS_ARMORY", true, true);
+		d.MoveApcs(10);
+		Check(d.m_ApcTarget[0] == 21, "a raid skips the building at the map's edge for one inside");
+	}
+
 	// A computer team's Hunt stays its plan's own.
 	Reset();
 	{
@@ -1014,6 +1066,50 @@ int main()
 		d.MoveApcs(10);
 		Check(d.m_ApcRaid[0] == AiDispatch::APC_RAID_ON && (d.m_ApcMode[0] == AiDispatch::APC_FLANK || d.m_ApcMode[0] == AiDispatch::APC_ATTACK),
 			"in the air it flies the assault, still raiding");
+	}
+
+	// A craft down for its drop that never empties (nobody aboard to put down)
+	// still goes up after kAPC_GROUND_SECONDS instead of sitting there.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 2.0f);
+		d.m_ApcDropped[0] = 1;
+		d.m_ApcPhase[0] = 0.0f;
+		deployed = true;
+		ammo = 1.0f;
+		for(int turn = 0; turn < 10 * (int)kAPC_GROUND_SECONDS - 5; ++turn) d.MoveApcs(10);
+		Check(undeployCalls == 0, "a full craft on its drop stays down a while for its soldiers");
+		for(int turn = 0; turn < 10; ++turn) d.MoveApcs(10);
+		Check(undeployCalls == 0 && gotoWhere.size() == 1 && d.m_ApcDropped[0] == 0,
+			"and is lifted by a Go To after the longest ground stay, Undeploy being ignored by a craft with nobody aboard");
+	}
+
+	// The station keeps to the target's ground: never on a ledge above it.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 75.0f);
+		d.m_ApcBearing[0] = 0.0f;
+		ledgeX = 50.0f;
+		const Vector s = d.ApcStation(0, Vector(0.0f, 0.0f, 0.0f));
+		ledgeX = 1.0e9f;
+		Check(fabsf(s.x - 45.0f) < 0.01f && s.y == 0.0f, "a drop station on a ledge above the target moves in to its ground");
+	}
+
+	// Soldiers who cannot get back aboard are left; the craft takes off.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 0.0f, 0.0f, 2.0f);
+		d.m_ApcDropped[0] = AiDispatch::APC_BOARDING;
+		d.m_ApcPhase[0] = 0.0f;
+		deployed = true;
+		ammo = 0.0f;
+		for(int turn = 0; turn < 10 * (int)kAPC_BOARD_SECONDS - 5; ++turn) d.MoveApcs(10);
+		Check(gotoWhere.empty(), "the craft waits a while for its soldiers to board");
+		for(int turn = 0; turn < 10; ++turn) d.MoveApcs(10);
+		Check(gotoWhere.size() == 1 && d.m_ApcDropped[0] == 0, "then takes off without the ones that could not reach it");
 	}
 
 	// The raid survives a save; a block from before Air Raid loads with none.

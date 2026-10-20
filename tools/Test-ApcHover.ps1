@@ -36,10 +36,13 @@ try {
     }
     $impl+=Method $ai 'void AiDispatch::MoveApc('
     $impl+=Method $ai 'static float ApcWrap('
+    $impl+=Method $ai 'static void DropApc('
     $impl+=Method $ai 'Vector AiDispatch::ApcStation('
+    $impl+=Method $ai 'void AiDispatch::LiftApc('
     $impl+=Method $ai 'void AiDispatch::StartApcAttack('
     $impl+=Method $ai 'void AiDispatch::FlankApc('
     $impl+=Method $ai 'static bool IsClass('
+    $impl+=Method $ai 'static bool RaidInside('
     $impl+=Method $ai 'int AiDispatch::RaidTargetCount('
     $impl+=Method $ai 'int AiDispatch::RaidClaims('
     $impl+=Method $ai 'Handle AiDispatch::PickRaidTarget('

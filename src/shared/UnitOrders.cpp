@@ -627,6 +627,10 @@ void UnitOrders::Init(void)
 	m_AutoTargetSeen = 0;
 	m_AutoTargetLast = 0;
 	m_AutoTargetTurn = -1000;
+	m_AutoTargetDist = 0.0f;
+	m_AutoTargetReach = 0.0f;
+	m_AutoTargetBanned = 0;
+	m_AutoTargetBanTurn = -1000;
 	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
 	m_TurretSecureShareSeen = kTURRET_SECURE_SHARE_DEFAULT;
 	m_Defense.SetTurretSecureShare(m_TurretSecureShare);
@@ -2236,6 +2240,22 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		if((curTeam > 0) && (curTeam != Team) && !IsTeamAllied(Team, curTeam))
 			return;
 	}
+	// The engine dropped our pick within moments (seen in play: past the
+	// pilot's own sight the lock blinks and resets). Learn that reach, and
+	// leave that target alone a while, so the lock never flickers.
+	if((cur == 0) && (m_AutoTargetLast != 0) && IsAround(m_AutoTargetLast) && (GetCurHealth(m_AutoTargetLast) > 0) &&
+		((m_TurnCounter - m_AutoTargetTurn) < 5 * TPS))
+	{
+		const float learned = (m_AutoTargetDist > 75.0f) ? (m_AutoTargetDist - 15.0f) : 60.0f;
+		if((m_AutoTargetReach <= 0.0f) || (learned < m_AutoTargetReach))
+		{
+			m_AutoTargetReach = learned;
+			VrvLog("Auto Target: the engine dropped a lock at %.0f m; reach now %.0f m", m_AutoTargetDist, m_AutoTargetReach);
+		}
+		m_AutoTargetBanned = m_AutoTargetLast;
+		m_AutoTargetBanTurn = m_TurnCounter;
+		m_AutoTargetLast = 0;
+	}
 	if((m_TurnCounter - m_AutoTargetTurn) < ((TPS >= 4) ? (TPS / 2) : 1))
 		return;
 
@@ -2270,15 +2290,20 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 				reach = radar;
 		}
 	}
+	if((m_AutoTargetReach > 0.0f) && (m_AutoTargetReach < reach))
+		reach = m_AutoTargetReach;
 
 	Handle best = 0;
 	float bestScore = 1.0e30f;
+	float bestDist = 0.0f;
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
 		if((h == 0) || (h == player) || !IsAround(h) || (GetCurHealth(h) <= 0))
 			continue;
 		if((h == m_AutoTargetLast) && ((m_TurnCounter - m_AutoTargetTurn) < 3 * TPS))
+			continue;
+		if((h == m_AutoTargetBanned) && ((m_TurnCounter - m_AutoTargetBanTurn) < 15 * TPS))
 			continue;
 		const int other = GetTeamNum(h);
 		if((other <= 0) || (other == Team) || IsTeamAllied(Team, other))
@@ -2315,6 +2340,7 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		{
 			best = h;
 			bestScore = score;
+			bestDist = d;
 		}
 	}
 	if(best != 0)
@@ -2322,6 +2348,7 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		SetUserTarget(Team, best);
 		m_AutoTargetLast = best;
 		m_AutoTargetTurn = m_TurnCounter;
+		m_AutoTargetDist = bestDist;
 	}
 }
 

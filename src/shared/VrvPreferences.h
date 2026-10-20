@@ -46,8 +46,10 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.buildpriority", 0, 2, 2 },
 	{ "vrv.orders.turretdefendshare", 10, 100, 50 },
 	{ "vrv.orders.autobasenav", 0, 1, 1 },
-	{ "inputbind.pitch.scale", 0, 10, 4 }, // Native input scales display ten percent per step.
-	{ "inputbind.steer.scale", 0, 10, 7 },
+	// Native input scales display ten percent per step. 0 is what the engine
+	// reports before its input variables exist: never a choice (it stuck at 10 %).
+	{ "inputbind.pitch.scale", 1, 10, 4 },
+	{ "inputbind.steer.scale", 1, 10, 7 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },

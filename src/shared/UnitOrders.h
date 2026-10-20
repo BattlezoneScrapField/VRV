@@ -395,6 +395,11 @@ private:
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;
 	int m_AutoTargetTurn;
+	// Local only, never saved: how far the last pick was, and the reach the
+	// engine allows (0: not learned yet), from a pick it dropped at once.
+	float m_AutoTargetDist, m_AutoTargetReach;
+	Handle m_AutoTargetBanned;
+	int m_AutoTargetBanTurn;
 	int m_TurretSecureShare;
 	int m_TurretSecureShareSeen;
 	enum { MAX_SCOUT_PAINTED = 16 };

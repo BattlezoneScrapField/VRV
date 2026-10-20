@@ -137,6 +137,8 @@ private:
 	// Air Raid (the Hunt command on a human team's APCs): not raiding, asked
 	// to join this turn, raiding with its squad, or gone to refill soldiers.
 	enum { APC_RAID_NONE = 0, APC_RAID_JOIN, APC_RAID_ON, APC_RAID_RELOAD };
+	// m_ApcDropped: 1 down for our drop, 2 its soldiers called back aboard.
+	enum { APC_BOARDING = 2 };
 
 	bool FindConfig(const char *ODFName, char *Config, size_t ConfigSize) const;
 	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
@@ -154,6 +156,7 @@ private:
 	void StartApcAttack(int u, Handle Target);
 	void FlankApc(int u, const Vector &Pos);
 	Vector ApcStation(int u, const Vector &Target) const;
+	void LiftApc(int u);
 	void StartRaids(void);
 	bool RaidNext(int u);
 	Handle PickRaidTarget(int u, const Vector &From) const;
