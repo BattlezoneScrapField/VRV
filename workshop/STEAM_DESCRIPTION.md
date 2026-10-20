@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.9
+VRV - Vacuum Recycler Variant 0.3.10
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9; 0.3.9 adds 10 maps by vacuum34. Full IA-to-MPI parity is still in development.
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9; 0.3.10 adds the APC Air Raid on 6 with soldiers that really land. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -44,15 +44,12 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.9[/h2]
+[h2]What is new in 0.3.10[/h2]
 [list]
-[*][b]10 new maps by vacuum34[/b] come with VRV: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless, in Instant Action and MPI. 189 maps in all.
-[/list]
-[h3]0.3.8[/h3]
-[list]
-[*][b]Turrets hold their ground[/b]: Secure Pools turrets keep their pool when enemy craft arrive; Defend (7) mans base stations even during a raid.
-[*][b]APC air assault[/b]: no landing on Go To; APCs wheel nose first over the point on circles stacked in height. Attacks come from every side: each APC lands on its own station around the target and unloads.
-[*]Quiet APC radio, steadier Heal All and Defend, an Esc menu on the game's grid; saves and network joins keep the APC state.
+[*][b]Air Raid (6 on APCs)[/b]: selected APCs split into squads of 2-3, each raiding its own target from every side: buildings first (extractors preferred), then heavy units, then any unit.
+[*][b]Soldiers really land[/b]: APCs put their soldiers down, wait while they fight, take them back aboard and lift off to circle or raid on; no more APCs sitting on the ground with ramps open.
+[*]Auto Target no longer blinks past your own radar; Pitch and Steer stay at 40/70 percent.
+[*]0.3.9: 10 maps by vacuum34 come with VRV, 189 maps in all.
 [/list]
 
 [h2]Controls and Tactical Orders[/h2]
@@ -144,6 +141,14 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.10 - APC Air Raid, soldiers that land, steady Auto Target[/h2]
+[list]
+[*][b]Air Raid (6 on APCs)[/b]: the APCs you order together split into squads of two or three; each squad raids a target of its own from every side: seen buildings first (extractors preferred), then heavy or slow units, then any unit. A squad moves on when its target falls; an empty APC refills its soldiers and rejoins.
+[*][b]Soldiers land[/b]: at its station an APC now uses its own attack, which puts the soldiers down (before, it landed with everyone aboard). It waits while they fight the target and enemies within 120 m (90 s at most), takes them back and lifts off to circle the spot or raid on. Soldiers who cannot reach it in 25 s walk home; an APC that put nobody down lifts off after 20 s.
+[*]Drop points stay level with the target, never on a ledge above the soldiers; raids skip targets at the map edge.
+[*]Auto Target learns how far the game keeps a lock and no longer blinks and resets.
+[*]Pitch and Steer stay at 40/70 percent: a 0 the game reported at start-up is no longer saved as your setting.
+[/list]
 [h2]VRV 0.3.9 - 10 vacuum34 maps, 189 maps in all[/h2]
 [list]
 [*][b]10 new maps by vacuum34[/b] now come with the Workshop item: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless. Each appears as a [VRV] map in Instant Action and in the MPI lobby; 189 maps in all.
@@ -194,25 +199,6 @@ release is published.
 [*]Airborne AI Aces pitch with climb/thrust and bank into strafe/turns through bounded native angular velocity, retaining native yaw and AI controls. Player craft and native landing are excluded.
 [*]Includes all 0.3.4 turret Defend, Deepness, aimed F and recycler-radio changes.
 [*]Executed motion, preset, persistence and input fixtures. Actual engine handling and two-client acceptance require playtesting.
-[/list]
-
-[h2]Previous: VRV 0.3.4 - turret Defend, Deepness and aimed Follow Me[/h2]
-[list]
-[*]Turrets accept Defend (7), reserving spaced perimeter positions with terrain, building-clearance and sampled sight-line checks.
-[*]Deepness (10-100%, default 40%) limits expansion; well covered bases permit farther stations. HNT9 saves the setting and older saves remain readable.
-[*]F orders the selectable owned craft under the reticle to Follow Me. MPI with remote peers dispatches native selection and Follow Me after validating the actual selected craft and visible row.
-[*]Recyclers keep native acknowledgements without an additional synthesized report.
-[*]Executed controller/input/persistence checks and SDK builds. In-game F, audible recycler deduplication and two-client engine acceptance still need playtesting.
-[/list]
-
-[h2]Previous: VRV 0.3.3 - MPI Escape, native radio and landing[/h2]
-[list]
-[*]MPI opens Game alone. Native tab changes and closing/reopening Esc no longer leave VRV pages stacked behind another page.
-[*]Sole MPI host: Recycler 9 now toggles Auto Pod as in a local game; the row is hidden when another player joins.
-[*]Version 0.3.3 is logged at mission start and shown in Esc > VRV Orders and Hover Aces titles.
-[*]Silence command sound names retained by cached MPI prototypes; preserve original local voices for explicit player acknowledgements. No upstream sounds are shipped.
-[*]Brake Aces before landing and keep native suspension in control for the rest phase. HVA4 preserves that state; HVA3 remains readable.
-[*]Checked with real keyboard/mouse transitions and recorded game audio on one Internet MPI host. Multiple clients remain outside acceptance.
 [/list]
 ```
 

@@ -5,7 +5,7 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## Unreleased
+## VRV 0.3.10 — 2026-10-20
 
 - APC Air Raid on command 6 (Hunt, relabelled by VRV's ODF overrides). The
   APCs you order together split into squads of two or three, pairs while
