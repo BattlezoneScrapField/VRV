@@ -62,6 +62,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - AI Commander and lieutenants: the stuck-hop and strafe state is saved with
   the game (APC block tag "LD"), so a loaded game or a network join moves
   them on the same turns as the other machines.
+- Hunt: a wounded hunter sent home because there was no service pod or bay
+  looks again every 20 s and drives to the first pod there is (Auto pods
+  builds them at the recycler). It used to wait at home for good.
 
 ## VRV 0.3.9 — 2026-10-20
 

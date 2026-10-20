@@ -224,6 +224,22 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 		const bool ready=(!RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
 		if(ready || !IsAround(m.repairSpot) || !Inside(HuntPosition(m.repairSpot)) || (m.repairDepot!=2 && Turn-m.repairTurn>60*TPS))
 		{ m.repairSpot=0; m.repairRetry=ready?0:Turn+20*TPS; m.lastCmd=-1; return false; }
+		// Sent home for want of a pod or bay: look again now and then and take
+		// the first one there is (Auto pods builds them at the recycler), or
+		// the craft would wait at home for good.
+		if(m.repairDepot==2 && Turn>=m.repairRetry)
+		{
+			bool depot=false;
+			const bool wantHealth=RepairPercent>0 && GetHealth(m.h)<0.9f, wantAmmo=ammo && GetAmmo(m.h)<0.85f;
+			const Handle spot=Defense.RepairSpot(Team,HuntPosition(m.h),750.0f,depot,wantHealth || !wantAmmo,wantAmmo);
+			if(spot && spot!=m.repairSpot && Inside(HuntPosition(spot)))
+			{
+				m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
+				UnitDefense::SendForRepair(m.h,spot,depot); m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
+				return true;
+			}
+			m.repairRetry=Turn+20*TPS;
+		}
 		if(m.repairDepot && DistanceXZ(HuntPosition(m.h),HuntPosition(m.repairSpot))>45.0f)
 			Move(m,HuntPosition(m.repairSpot),Turn);
 		return true;

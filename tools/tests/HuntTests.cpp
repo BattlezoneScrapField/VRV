@@ -56,7 +56,8 @@ static bool IsHeavyCraft(const char *c,float speed) { return speed<20 || !strcmp
 static int GetMaxAmmo(Handle) { return 100; }
 static float GetAmmo(Handle h) { return world[h].ammo; }
 static float GetHealth(Handle h) { return world[h].health; }
-static Handle GetObjectByTeamSlot(int,int) { return 0; }
+static Handle homeSlot;
+static Handle GetObjectByTeamSlot(int,int slot) { return slot==DLL_TEAM_SLOT_RECYCLER?homeSlot:0; }
 static void VrvLog(const char*,...) {}
 static bool Write(const void*p,int n) { const auto*b=(const unsigned char*)p; bytes.insert(bytes.end(),b,b+n); return true; }
 static bool Read(void*p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy(p,bytes.data()+cursor,n); cursor+=n; return true; }
@@ -73,7 +74,7 @@ bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false;
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairAvailable?(int)world.size()-1:0; }
 void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; }
 static void DunesArea() { terrainMin=-2048; terrainMax=2048; edgePath={Vector(-868.213f,0,-956.440f),Vector(794.800f,0,796.997f)}; }
 static bool InDunes(const Vector &p) { return p.x>=-868.213f && p.x<=794.800f && p.z>=-956.440f && p.z<=796.997f; }
 int main() {
@@ -114,6 +115,16 @@ int main() {
     Check(world[selection[0]].cmd==CMD_GET_REPAIR,"wounded scout temporarily resupplies");
     world[selection[0]].health=1; hunt.Execute(20,10,defense,10);
     Check(hunt.HasJob(selection[0]) && world[selection[0]].cmd!=CMD_GET_REPAIR,"repaired scout resumes its original cohort");
+    // A wounded hunter with no pod or bay drives home, and takes a pod as
+    // soon as one is there instead of waiting at home for good.
+    Reset(); hunt.Init(); Handle wounded=Add(1,"CLASS_WINGMAN",600,600); homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
+    hunt.Start(1,{wounded},HuntTactics::GROUP,0,10,defense,10);
+    world[wounded].health=0.05f; hunt.Execute(10,10,defense,10);
+    Check(world[wounded].cmd==CMD_GO && hunt.m_Members[0].repairDepot==2,"a wounded hunter without pods or a bay drives home");
+    world[wounded].pos=Vector(-580,0,-580); hunt.Execute(150,10,defense,10);
+    Check(hunt.m_Members[0].repairDepot==2 && world[wounded].cmd!=CMD_GET_REPAIR,"at home with nothing to repair at, it waits");
+    Handle pod=Add(0,"CLASS_POWERUP",-560,-600); repairAvailable=true; hunt.Execute(400,10,defense,10);
+    Check(world[wounded].cmd==CMD_GET_REPAIR && world[wounded].who==pod && hunt.HasJob(wounded),"a pod built at home is taken at the next look");
     Reset(); hunt.Init(); Handle player=Add(1,"CLASS_WINGMAN",0,0); world[player].player=true;
     Handle allied=Add(3,"CLASS_WINGMAN",0,0),medic=Add(1,"CLASS_SERVICE",0,0),unit=Add(1,"CLASS_WINGMAN",0,0);
     Check(hunt.Start(1,{player,allied,medic,unit,unit},HuntTactics::GROUP,0,10,defense,10)==1,"player, allies, medics and duplicate handles are excluded");
