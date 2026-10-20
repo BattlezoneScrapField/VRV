@@ -1523,7 +1523,7 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			char row[80]=""; IFace_GetString("control.command.item2.text",row,sizeof(row));
 			if(IFace_IsVisible("|CommandPanel.Command2") && _stricmp(row,"Go To Nav")==0) continue;
 		}
-		const int mask = key == 6 ? 57 : key == 7 ? 1 : 2;
+		const int mask = key == 6 ? 121 : key == 7 ? 1 : 2;
 		if(!CanUseTacticalInput() || !(m_PanelMode & mask))
 		{
 			char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
@@ -1539,7 +1539,7 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 		}
 		SoloTacticalCommand command = { key, GetLocalPlayerTeamNumber(),
 			key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode, m_Tail.settings.RepairPercent,
-			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 56, {} };
+			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 120, {} };
 		// The UI-world instance need not own the simulation's live settings.
 		// Capture valid menu values with the selection, even in Instant Action.
 		if(m_HealVars)
@@ -1606,7 +1606,7 @@ void UnitOrders::UpdateCommandPanel(void)
 	}
 	if(m_ReactiveGoto && CanUseTacticalInput() && IFace_IsVisible("|CommandPanel"))
 	{
-		int common = 63;
+		int common = 127;
 		bool selected = false;
 		for(Handle h : CaptureLocalSelection(localTeam))
 		{
@@ -1622,13 +1622,16 @@ void UnitOrders::UpdateCommandPanel(void)
 			// sole host can use it like a local game. This block already requires
 			// sole-host input authority; joining clients never reach it.
 			else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;
+			// APCs: Air Raid. The Workshop item cannot give them a Hunt row
+			// (prototypes predate its projected ODFs), so key 6 carries it.
+			else if(IsClass(cls, "CLASS_APC")) role = 64;
 			common &= role;
 		}
 		if(selected) mode = common;
 	}
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
-	if(mode & 59)
+	if(mode & 123)
 	{
 		char row[80] = "";
 		IFace_GetString("control.command.item2.text", row, sizeof(row));
@@ -1669,7 +1672,7 @@ void UnitOrders::UpdateCommandPanel(void)
 void UnitOrders::PanelKey(int Key, int TPS)
 {
 	UpdateCommandPanel();
-	if((m_PanelMode & 56) && (Key == 6)) RoleOrderSelected(TPS);
+	if((m_PanelMode & 120) && (Key == 6)) RoleOrderSelected(TPS);
 	else if((m_PanelMode & 1) && (Key == 6)) HuntSelected(TPS);
 	else if((m_PanelMode & 1) && (Key == 7)) DefendSelected(TPS);
 	else if((m_PanelMode & 2) && (Key == 8)) SecureSelected(TPS);
@@ -1693,7 +1696,7 @@ void UnitOrders::RoleOrderSelected(int TPS)
 	if(!CanUseTacticalInput()) return;
 	const int team = GetLocalPlayerTeamNumber();
 	const auto selected = CaptureLocalSelection(team);
-	VrvOrders::Command command = { VrvOrders::Role,team,0,0,0,m_PanelMode & 56,selected };
+	VrvOrders::Command command = { VrvOrders::Role,team,0,0,0,m_PanelMode & 120,selected };
 	const int accepted = ApplyTacticalOrder(command, TPS);
 	if(accepted)
 	{
@@ -1704,7 +1707,7 @@ void UnitOrders::RoleOrderSelected(int TPS)
 
 int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare)
 {
-	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || (Role != 8 && Role != 16 && Role != 32)) return 0;
+	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || (Role != 8 && Role != 16 && Role != 32 && Role != 64)) return 0;
 	if(Role == 8 && TurretShare == 0) TurretShare = 50; // Native MPI role commands carry no local menu setting.
 	if(Role == 8 && (TurretShare < 10 || TurretShare > 100)) return 0;
 	std::set<Handle> seen;
@@ -1714,7 +1717,8 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 		char cls[64] = ""; GetObjInfo(h, Get_GOClass, cls);
 		if(!((Role == 8 && IsTurretCraft(h)) ||
 			(Role == 16 && (IsClass(cls,"CLASS_SERVICE") || IsClass(cls,"CLASS_SERVICEH"))) ||
-			(Role == 32 && (IsClass(cls,"CLASS_SCAVENGER") || IsClass(cls,"CLASS_SCAVENGERH"))))) return 0;
+			(Role == 32 && (IsClass(cls,"CLASS_SCAVENGER") || IsClass(cls,"CLASS_SCAVENGERH"))) ||
+			(Role == 64 && IsClass(cls,"CLASS_APC")))) return 0;
 	}
 	if(Role == 8) m_Defense.SetTurretDefendShare(TurretShare);
 	for(Handle h : Units) { m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }

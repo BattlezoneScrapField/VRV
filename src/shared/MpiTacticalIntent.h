@@ -22,7 +22,7 @@ inline bool ResolveTacticalIntent(const Intent &intent, const ObjectRegistry &re
 			if(intent.values[1] < 0 || intent.values[1] > 2 || intent.values[2] < 1 || intent.values[2] > 50) return false;
 			command.action = VrvOrders::Hunt; command.mode = intent.values[1]; command.repair = intent.values[2];
 		} else {
-			if((role != 8 && role != 16 && role != 32) || intent.values[1] || intent.values[2]) return false;
+			if((role != 8 && role != 16 && role != 32 && role != 64) || intent.values[1] || intent.values[2]) return false;
 			command.action = VrvOrders::Role; command.role = role;
 		}
 	} else if(intent.action == Defend) {

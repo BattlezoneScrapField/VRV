@@ -32,6 +32,11 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   the lock no longer blinks and resets.
 - Pitch and Steer: a 0 the engine reports before its input variables exist
   is never stored as the player's choice (it left both at 10 %).
+- Air Raid from the Workshop item: key 6 on selected APCs starts it even
+  where the panel shows no row 6. The item's projected ODFs come too late
+  for unit prototypes the engine made at map load (seen in play: no Air Raid
+  row, and no Hunt row on VSR scouts either), so APCs became a key 6 role
+  order (mask 64) like turrets, medics and scavengers.
 - Hover Aces Advanced: a menu value outside its range (seen in play: every
   slider at 1, knobs off their tracks) is replaced at once by the setting in
   force and never taken or stored.
