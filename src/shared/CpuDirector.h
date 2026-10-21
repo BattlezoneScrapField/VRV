@@ -11,6 +11,7 @@
 #include "UnitOrders.h"
 #include "UnitRadio.h"
 #include "HoverAces.h"
+#include "CpuTactics.h"
 
 // Runs the computer teams of a skirmish: where their bases go, their
 // starting forces, alliances, AIP plans, scrap, siege and assault
@@ -77,6 +78,10 @@ public:
 		int HumanTeams[MAX_TEAMS];  // teams of the human side; [0] is the commander team
 		int NumHumanBases;
 		Vector HumanBases[MAX_TEAMS]; // computer bases keep away from these
+		// CpuTactics: 1 + the brain (Easy, Medium, Hard), 0 = from Skill.
+		int Brain;
+		// Computer Scrap: CpuTactics::SCRAP_* + 1, 0 = the force-based income.
+		int ScrapLevel;
 	};
 
 	CpuDirector(void);
@@ -158,6 +163,9 @@ public:
 	void SetReactiveGoto(bool On) { m_Orders.SetReactiveGoto(On); }
 	// Unit orders settings from the Esc menu (Esc > VRV Orders; Instant Action).
 	void SetMenuOrders(bool On) { m_Orders.SetMenuOptions(On); }
+	int Brain(void) const { return m_Tactics.GetBrain(); }
+	// AiDispatch's turret defender (see CpuDirector.cpp).
+	bool DefendTurret(Handle h, bool Start);
 	bool EscapeCommand(unsigned long CRC) { return m_Orders.EscapeCommand(CRC); }
 	void PreOrdnanceHit(Handle Shooter, Handle Victim, int OrdnanceTeam, const char *OrdnanceODF)
 	{
@@ -256,8 +264,10 @@ private:
 	UnitOrders m_Orders;
 	UnitRadio m_Radio; // not saved
 	HoverAces m_Aces; // saved by SaveTail(), last in the mission data
+	CpuTactics m_Tactics; // saved after the APC block (AiDispatch "TC")
 	bool m_LoadTail;  // the save being loaded has SaveTail() data (not saved)
 	bool m_ApcLoaded; // LoadTail() read the APC block (not saved)
+	bool m_TacticsLoaded; // LoadTail() read CpuTactics' block (not saved)
 
 	char *Variant(void) { return reinterpret_cast<char *>(m_VariantInts); }
 	const char *Variant(void) const { return reinterpret_cast<const char *>(m_VariantInts); }

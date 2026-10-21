@@ -1,4 +1,4 @@
-# VRV 0.3.10 — test build
+# VRV 0.3.11 — test build
 
 VRV (Vacuum Recycler Variant) is an open replacement for the mission DLLs of
 the Vet Strat Recycler Variant (VSR) mod for Battlezone Combat Commander. It
@@ -46,8 +46,14 @@ dependency data automatically. Pilots, saves, preferences and logs stay under
   races, alliance groups (Computers & Alliances), victory and defeat.
 - FFA maps with many bases (Ice Path: 14 computers).
 - VSR mode (Standard, Plus, Experimental, Stock) and AI plan set on the
-  Instant Action screen; Difficulty, Computer Force, Player Force, Sniper,
-  Respawn, Scrap Bonus.
+  Instant Action screen; Difficulty, Computer Force, Computer Scrap, Player
+  Force, Sniper, Respawn, Scrap Bonus.
+- Computer tactics (`docs/AI_TACTICS.md`) on Easy, Medium and Hard: once a
+  computer has its factory, flank raids on your scavengers and extractors,
+  patrol pairs at its pools, ambushes on the way to its base, gun towers at
+  its pools (ISDF: plant, relay bunker, tower; Hadean: generator, spike),
+  its turrets on Defend posts and Secure Pools. `VRV.log`: `Tactics: ...`
+  lines and `CPU turret ...: Defend post`.
 - AI Commander On: each computer team has a named "Cmd." craft that hunts
   around its base and taunts you; it returns two minutes after you kill it.
 - Your units: scavenger "Find Pool", service truck "Heal All" (command slot
@@ -90,7 +96,7 @@ dependency data automatically. Pilots, saves, preferences and logs stay under
 
 ## Report a problem
 
-Send the VRV version (`0.3.10`), what you did, the map and your settings,
+Send the VRV version (`0.3.11`), what you did, the map and your settings,
 whether it was single-player or multiplayer, and these files from
 `Documents\My Games\Battlezone Combat Commander\` after closing the game:
 
@@ -108,7 +114,7 @@ saves remain available.
 
 ## Known limitations
 
-- MPI acceptance for 0.3.10 is limited to one host/client; two-client synchronization and late join remain unverified.
+- MPI acceptance for 0.3.11 is limited to one host/client; two-client synchronization and late join remain unverified.
 
 - Go To that answers fire is off in network games.
 - Heal All is on command slot 6; the game decides the slot order.

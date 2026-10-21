@@ -28,6 +28,34 @@
 #include <AiCmds.h>
 #include "VrvLog.h"
 
+// VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
+// Difficulty the profile holds, for a map started from the command line.
+// Brain is CpuDirector::Settings::Brain (1 + the brain).
+static inline void VrvTestBrain(int &Brain)
+{
+	char which[16] = "";
+	size_t size = 0;
+	if(getenv_s(&size, which, sizeof(which), "VRV_BRAIN") != 0)
+		return;
+	const int wanted = !_stricmp(which, "easy") ? 1 : (!_stricmp(which, "medium") ? 2 : (!_stricmp(which, "hard") ? 3 : 0));
+	if(wanted == 0)
+		return;
+	Brain = wanted;
+	VrvLog("TEST brain: %s from VRV_BRAIN", which);
+}
+
+// VRV_AIP=<base>: the AIP set (options.instant.string0) for a map started
+// from the command line, which has no shell to choose one ("vsr_").
+static inline void VrvTestAip(char *Base, int Size)
+{
+	char which[32] = "";
+	size_t size = 0;
+	if((getenv_s(&size, which, sizeof(which), "VRV_AIP") != 0) || !which[0])
+		return;
+	strcpy_s(Base, Size, which);
+	VrvLog("TEST aip: '%s' from VRV_AIP", which);
+}
+
 // The first hostile team that owns anything at all: a computer's recycler
 // may still be a vehicle, outside its team slot.
 static inline int VrvTestEnemy(int Team)
@@ -183,11 +211,31 @@ static inline void VrvTestNav(int Turn, int TPS)
 	}
 }
 
+// varprobe: does a cfg's CreateInteger reset an interface variable that
+// already exists? Sets vrv.orders.podseconds (made by vrv_heal_vars.cfg, 10
+// by default) to 13, runs that cfg again and logs the value.
+static inline void VrvTestVarProbe(int Turn, int TPS)
+{
+	static bool s_Done = false;
+	if(s_Done || (Turn < 5 * TPS))
+		return;
+	s_Done = true;
+	IFace_SetInteger("vrv.orders.podseconds", 13);
+	const int before = IFace_GetInteger("vrv.orders.podseconds");
+	IFace_Exec("vrv_heal_vars.cfg");
+	VrvLog("TEST varprobe: before %d, after re-create %d", before, IFace_GetInteger("vrv.orders.podseconds"));
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "varprobe") && (TPS > 0))
+		{
+			VrvTestVarProbe(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "raid") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestRaid(Turn, TPS);
@@ -260,6 +308,8 @@ static inline void VrvTestScenario(int Turn, int TPS)
 }
 #else
 static inline void VrvTestScenario(int, int) {}
+static inline void VrvTestBrain(int &) {}
+static inline void VrvTestAip(char *, int) {}
 #endif
 
 #endif // VRV_TEST_HOOKS_H__

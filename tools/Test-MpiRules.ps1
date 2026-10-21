@@ -50,8 +50,9 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG13;') -and $orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
-	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTD keeps the HNTC orders layout, which keeps the full HNTB prefix and appends base navigation state.'
+Assert ($orders.Contains('int tag = kTAIL_TAG14;') -and $orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
+	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
+	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTE keeps the HNTD layout (HNTC orders, full HNTB prefix, base navigation) and appends the new-turret job.'
 $cpu = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuDirector.cpp'))
 Assert ($cpu.Contains('ret = ret && m_Ai.SaveApcs();') -and $cpu.Contains('m_Orders.ApcTailFollows()')) 'A network join receives the APC circles and assaults after the mission tail.'
 Assert ($orders.Contains('((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)')) 'HNT5 and newer read the runtime block.'
@@ -139,7 +140,7 @@ void ConvertHandles(Handle *Data, int Count);
 	$uiImplementation = ([regex]::Matches($orders, '(?m)^static const char \*kOPT_[^\r\n]+;') | ForEach-Object Value) -join "`n"
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^static const int kREPAIR_PERCENT_MIN[^\r\n]+;').Value
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^enum \{ kTURRET_SECURE_SHARE_DEFAULT[^\r\n]+;').Value
-	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS')) {
+	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS','kTURRET_DEFEND_SHARE_DEFAULT')) {
 		$uiImplementation += "`n" + [regex]::Match($orders,'(?m)^static const (?:float|int) '+$constant+'[^\r\n]+;').Value
 	}
 	$uiImplementation += "`n" + (Method $orders 'void UnitOrders::StartNewUnits(')

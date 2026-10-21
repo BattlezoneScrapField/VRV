@@ -114,6 +114,13 @@ foreach ($f in @("steam\title.txt", "steam\description.en.bbcode")) {
 if (-not $Preview) { $Preview = Join-Path $workshop "media\Mod.dds" }
 $hasPreview = Test-Path -LiteralPath $Preview -PathType Leaf
 $packageData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -DataOnly)
+# vacuum34's own sound pack replaces the game's sounds of the same names (VRV\Sound).
+$packageData += @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -OwnedSounds)
+# vacuum34's splash screens (VRV\Splash): the game shows one as it starts,
+# another each time (src/shared/SplashScreen.cpp).
+$packageData += @(& (Join-Path $PSScriptRoot 'New-SplashScreens.ps1') -SourceRoot $repo | ForEach-Object {
+	[pscustomobject]@{ Relative = "Data/Splash/$($_.Name)"; Source = $_.FullName }
+})
 if($Native) {
 	# vacuum34's own maps ship with their geometry in the item's Maps folder.
 	$ownedMaps=@(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -OwnedMaps)
@@ -181,7 +188,17 @@ if($Native) {
 	foreach($entry in $ownedMaps) {
 		$destination=Join-Path $mapsDir ('Missions/Multiplayer/vacuum34/'+$entry.Relative.Substring('Data/Maps/'.Length))
 		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
-		Copy-Item -LiteralPath $entry.Source -Destination $destination
+		if($entry.Source -like '*.inf') {
+			# The pack heads both map lists (the owner's wish): "(vac34) <name>"
+			# sorts before every "VSR: ..." and "[VRV] ..." name, and the Instant
+			# Action catalogue takes the name from here ("[VRV] (vac34) ...").
+			$latin1=[Text.Encoding]::GetEncoding(28591)
+			$text=$latin1.GetString([IO.File]::ReadAllBytes($entry.Source))
+			$text=[regex]::Replace($text,'(?im)^(\s*missionName\s*=\s*")(?!\(vac34\))(?:VSR:\s*)?([^"]*)"','${1}(vac34) ${2}"')
+			[IO.File]::WriteAllBytes($destination,$latin1.GetBytes($text))
+		} else {
+			Copy-Item -LiteralPath $entry.Source -Destination $destination
+		}
 	}
 	$catalogue=Join-Path $OutDir 'Catalogue/Missions/Instant/VRV Skirmish'
 	$count=& (Join-Path $PSScriptRoot 'New-SkirmishMaps.ps1') -Source (@($Source)+@($mapsDir)) -OutDir (Join-Path $data 'Missions/Instant/VRV Skirmish') -ReuseSourceMap -CatalogueOutDir $catalogue

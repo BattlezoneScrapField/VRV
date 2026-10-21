@@ -155,6 +155,13 @@ public:
 	bool Talkative(void) const { return m_Tail.settings.Talkative != 0; }
 	bool Shift4JustPressed(void) const { return (m_TurnCounter > 0) && (m_Shift4Turn == m_TurnCounter); }
 	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
+	// A computer turret on the base's Defend posts (AiDispatch hands them
+	// over), Deepness 10..100 % as the player's Defend; and whether h holds
+	// a Defend job.
+	bool StartComputerTurret(Handle h, int Deepness) { return m_Defense.StartBaseTurret(h, Deepness, true); }
+	// ... or on Secure Pools, as the player's Shift+6 (the side mode).
+	bool StartComputerSecure(int Team, Handle h) { return m_Defense.StartSecureTurrets(Team, &h, 1, NULL, 0) > 0; }
+	bool HasDefendJob(Handle h) const { return m_Defense.HasJob(h); }
 	bool EscapeCommand(unsigned long CRC);
 	void RefreshEscape(void); // local presentation observer; independent of cached native events
 	// Simulation entry point for a fully captured/authorized command. Does not
@@ -184,6 +191,8 @@ public:
 		int Talkative;     // 1: units on VRV jobs talk on the radio as usual
 	};
 	enum { NEW_DEFEND, NEW_HUNT, NEW_OFF };
+	// Esc > VRV Orders: the job a newly built turret starts (unless NEW_OFF).
+	enum { NEW_TURRET_DEFEND, NEW_TURRET_POOLS, NEW_TURRET_SECURE };
 
 	bool Save(bool missionSave);
 	bool Load(bool missionSave);
@@ -192,11 +201,14 @@ public:
 	// saves still load (CpuDirector::SaveTail).
 	bool SaveTail(bool missionSave);
 	bool LoadTail(bool missionSave);
-	// The loaded tail is HNTD: AiDispatch::LoadApcs() reads the block after it.
+	// The loaded tail is HNTD or HNTE: AiDispatch::LoadApcs() reads the block after it.
 	bool ApcTailFollows(void) const { return m_ApcTailFollows; }
 	// Esc > VRV Heal All: the APC ground wait after a drop. The mission value
 	// lives in AiDispatch's APC block; CpuDirector hands it over both ways.
 	int ApcWaitSeconds(void) const { return m_ApcWaitSeconds; }
+	// Easy computers (Instant Action): a marker on the nearest service pod
+	// while the player's own craft is badly hurt (UpdatePodHint).
+	void SetPodHint(bool On) { m_PodHintOn = On; }
 	void SetApcWaitSeconds(int Seconds) { m_ApcWaitSeconds = Seconds; }
 	// Another controller that gives this side's units orders of its own (the
 	// APCs of AiDispatch): its orders count as autonomous for the radio.
@@ -228,6 +240,8 @@ private:
 	void ScavAutonomy(int TPS);
 	bool ScavRepair(int s, int TPS);
 	void ScavIdle(int s, int TPS, bool Stuck);
+	bool NeedScrapKeeper(int Team, Handle Exclude, int TPS) const;
+	int KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck);
 	void ScavResume(int s);
 	void ToggleAutoPods(void);
 	void AutoPods(int TPS);
@@ -256,6 +270,8 @@ private:
 	void StackIntoSameGroup(Handle h);
 	void ConsolidateGroups(int Team);
 	void UpdateAutoTarget(int Team, int TPS);
+	void UpdatePodHint(int Team);
+	void ClearPodHint(int Team);
 	void UpdateScoutPaint(int Team, int TPS);
 
 	float
@@ -353,7 +369,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[43]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[46]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -412,12 +428,17 @@ private:
 	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
 	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
 	int m_ApcWaitSeconds; // saved by AiDispatch (APC block), not in this tail.
+	// The pod hint: local HUD state only, never saved or lockstep input.
+	bool m_PodHintOn;
+	Handle m_PodHint;
+	char m_PodHintName[64];
 	int m_AutoRecyclerItem, m_AutoFactoryItem, m_AutoBuildNext; // HNTA, independent rows and next Cap producer.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.
 	Handle m_BaseNav[MAX_TEAMS];
 	bool m_BaseNavKnown[MAX_TEAMS];
 	float m_BaseNavPosition[3 * MAX_TEAMS];
+	int m_NewTurrets; // HNTE: NEW_TURRET_*, the job a newly built turret starts.
 	void FollowAimed(int TPS);
 	void PollNativeFollow(void);
 	int m_NativeFollowSequence, m_NativeFollowFrames; // UI state only, never saved.

@@ -107,8 +107,19 @@ try {
 				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
 				foreach ($entry in $ownedMaps) {
 					$shipped = Join-Path $outputRoot ('Maps/Missions/Multiplayer/vacuum34/' + $entry.Relative.Substring('Data/Maps/'.Length))
-					Assert ((Test-Path -LiteralPath $shipped) -and (Get-FileHash -LiteralPath $shipped).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "Native item lost or changed own map file: $($entry.Relative)"
+					if ($entry.Source -like '*.inf') {
+						# Only the name changes: "(vac34) <name>" heads both map lists.
+						$sourceText = [IO.File]::ReadAllText($entry.Source)
+						$expectedText = [regex]::Replace($sourceText, '(?im)^(\s*missionName\s*=\s*")([^"]*)"', '${1}(vac34) ${2}"')
+						Assert ((Test-Path -LiteralPath $shipped) -and ([IO.File]::ReadAllText($shipped) -ceq $expectedText)) "Own map description is not the source with its (vac34) name: $($entry.Relative)"
+					} else {
+						Assert ((Test-Path -LiteralPath $shipped) -and (Get-FileHash -LiteralPath $shipped).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "Native item lost or changed own map file: $($entry.Relative)"
+					}
 				}
+				$ownNames = @(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'VRV/Missions/Instant/VRV Skirmish') -Recurse -Filter '*.inf' |
+					ForEach-Object { [regex]::Match([IO.File]::ReadAllText($_.FullName), 'missionName\s*=\s*"([^"]*)"').Groups[1].Value } |
+					Where-Object { $_ -like '*(vac34)*' })
+				Assert ($ownNames.Count -eq $ownedList.Maps.Count -and @($ownNames | Where-Object { $_ -notlike '`[VRV`] (vac34) *' }).Count -eq 0) 'Own maps are not named "[VRV] (vac34) ..." in the Instant Action catalogue.'
 				Assert (@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Maps') -Recurse -File).Count -eq $ownedMaps.Count) 'Native item copied map files outside the own map inventory.'
 				$config=[IO.File]::ReadAllText((Join-Path $outputRoot '1234567890.cfg'))
 				$catalogue=$config.IndexOf('AddLocalWorkshopDirRecurse("Catalogue")')

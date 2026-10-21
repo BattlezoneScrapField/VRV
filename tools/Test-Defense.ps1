@@ -37,14 +37,18 @@ try {
     foreach($name in @('BeginDefend','GiveGoto','GiveAttack','GiveDefend','Patrol','UpdateSecureUnit','UpdateUnit',
         'UpdateTurret','StartTurrets','AssignRoles','AssignPosts')) { $impl+=Method $source "void UnitDefense::$name(" }
     foreach($name in @('StartSecureUnits','StartSecureTurrets','PostIndex','RoamerIndex','CollectPosts','BaseFortifications')) { $impl+=Method $source "int UnitDefense::$name(" }
-    foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
+    foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','TurretGotoIsJobs','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
+    # Spare turrets at a pool that already has a tower move on (StartTurrets).
+    foreach($signature in @('bool UnitDefense::SendToPoolPlace(', 'void UnitDefense::RebalancePoolTurrets(')) {
+        if($source.Contains($signature)) { $impl+=Method $source $signature }
+    }
     if($source.Contains('bool UnitDefense::SecureRoute(')) { $impl+=Method $source 'bool UnitDefense::SecureRoute(' }
     if($source.Contains('bool UnitDefense::SecureStation(')) { $impl+=Method $source 'bool UnitDefense::SecureStation(' }
     $impl+=Method $source 'Handle UnitDefense::NearestEnemy('
     $impl+=Method $source 'Handle UnitDefense::ThreatNear('
     foreach($name in @('PicketPlace','Home','EnemySide')) { $impl+=Method $source "Vector UnitDefense::$name(" }
     $impl+=Method $source 'Handle UnitDefense::EnemyBase('
-    foreach($signature in @('bool UnitDefense::SecurePoolSafe(', 'void UnitDefense::ResumeDefend(', 'void UnitDefense::ResumeDefendPools(')) {
+    foreach($signature in @('bool UnitDefense::SecurePoolSafe(', 'void UnitDefense::ResumeDefend(', 'void UnitDefense::ResumeTurretDefend(')) {
         if($source.Contains($signature)) { $impl+=Method $source $signature }
     }
     foreach($signature in @('int UnitDefense::Register(', 'void UnitDefense::AddObject(', 'bool UnitDefense::StartDefend(', 'bool UnitDefense::HasJob(',
@@ -57,13 +61,17 @@ try {
         if($source.Contains($signature)) { $impl+=Method $source $signature }
     }
     if($source.Contains('Handle UnitDefense::RepairSpot(')) { $impl+=Method $source 'Handle UnitDefense::RepairSpot(' }
+    # Defend base sends a hurt, undeployed turret for repair first.
+    if($source.Contains('void UnitDefense::SendForRepair(')) { $impl+=Method $source 'void UnitDefense::SendForRepair(' }
     foreach($signature in @('Handle UnitDefense::BaseAnchor(', 'Handle UnitDefense::PostAlarm(', 'bool UnitDefense::IsBaseClass(')) {
         if($source.Contains($signature)) { $impl+=Method $source $signature }
     }
     $ai=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/AiDispatch.cpp'))
     $impl+="`n"+[regex]::Match($ai,'(?m)^static const float kENEMY_POOL_DISTANCE[^\r\n]+;').Value+"`n"
+    # The constants of a turret's fight on its way (AiDispatch::TurretUnderFire).
+    $impl+="`n"+(([regex]::Matches($ai,'(?m)^static const (?:float|int) kTURRET_(?:STOP_RANGE|GUN_REACH|LEAVE_RANGE|QUIET_SECONDS|FIGHT_MAX_SECONDS) = [^;]+;') | ForEach-Object Value) -join "`n")+"`n"
     foreach($signature in @('bool AiDispatch::PoolForTurret(', 'bool AiDispatch::GotoTurret(', 'void AiDispatch::MoveTurret(',
-        'void AiDispatch::CheckTurretTerrain(', 'int AiDispatch::SafePools(')) { $impl+=Method $ai $signature }
+        'void AiDispatch::CheckTurretTerrain(', 'int AiDispatch::SafePools(', 'bool AiDispatch::TurretUnderFire(')) { $impl+=Method $ai $signature }
     $cpu=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/CpuDirector.cpp'))
     foreach($signature in @('Vector CpuDirector::BaseFront(', 'bool CpuDirector::PrepareBaseLayout(')) {
         $impl+=(Method $cpu $signature).Replace('CpuDirector::','CpuLayoutFixture::')

@@ -1,4 +1,5 @@
 #include "DllBase.h"
+#include "SplashScreen.h"
 
 // Globals, shared code
 
@@ -308,6 +309,8 @@ void DLLAPI InitialSetup(void)
 	if (Mission == NULL)
 		Mission = BuildMission();
 	Mission->InitialSetup();
+	// VRV: the next game start shows another splash screen.
+	RotateSplashScreen();
 
 	// Subscribe to the 1.3.6.5+ callbacks so that all derived DLLs get
 	// it for free.

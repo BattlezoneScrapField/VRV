@@ -276,6 +276,13 @@ function Write-RaceList([string]$Prefix, [int]$X, [int]$Width, [string]$Title, [
 function Write-MainPage([string]$FileName) {
 	$script:out = [System.Text.StringBuilder]::new()
 	Write-Header "the Instant Action screen"
+	# options.instant.bool21 (Computer Scrap) takes 0..4; a bool variable's
+	# own range would clamp it to 0..1.
+	W "ConfigureVarSys()"
+	W "{"
+	W "`tSetIntegerRange(`"options.instant.bool21`", 0, 4);"
+	W "}"
+	W ""
 	W "CreateControl(`"ShellInstant`", `"WINDOW`")"
 	W "{"
 	W "`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"
@@ -371,7 +378,7 @@ function Write-MainPage([string]$FileName) {
 	W ""
 
 	$label = 118
-	$step = 22
+	$step = 20
 	$y = 98
 	$three = [int](($rightWidth - $label) / 3)
 	$four = [int](($rightWidth - $label) / 4)
@@ -381,9 +388,17 @@ function Write-MainPage([string]$FileName) {
 	Write-RadioRow "Computer" $x0 $y $label "Computer Force:" "shell.instant.computerforce" @(
 		@{ Name = "CPUSmall"; Text = "Small"; Value = 0 }, @{ Name = "CPUMedium"; Text = "Medium"; Value = 1 }, @{ Name = "CPULarge"; Text = "Large"; Value = 2 }) $three
 	$y += $step
+	# Computer Scrap: the computers' income, apart from their force
+	# (Instant.dll: CpuTactics::ScrapPerMinute). 0 is Normal, the default.
+	$five = [int](($rightWidth - $label) / 5)
+	Write-RadioRow "CPUScrap" $x0 $y $label "Computer Scrap:" "options.instant.bool21" @(
+		@{ Name = "CPUScrapNone"; Text = "None"; Value = 1 }, @{ Name = "CPUScrapLow"; Text = "Low"; Value = 2 },
+		@{ Name = "CPUScrapNormal"; Text = "Normal"; Value = 0 }, @{ Name = "CPUScrapHigh"; Text = "High"; Value = 3 },
+		@{ Name = "CPUScrapMax"; Text = "Max"; Value = 4 }) $five
+	$y += $step
 	Write-RadioRow "Player" $x0 $y $label "Player Force:" "shell.instant.playerforce" @(
 		@{ Name = "PlayerSmall"; Text = "Small"; Value = 0 }, @{ Name = "PlayerMedium"; Text = "Large"; Value = 1 }, @{ Name = "PlayerLarge"; Text = "Huge"; Value = 2 }) $three
-	$y += $step + 6
+	$y += $step + 4
 
 	$modeButtons = @($Modes | ForEach-Object {
 		@{ Name = "Mode$($_.Name)"; Text = $_.Name; Value = $_.Value; Commands = @("options.instant.string1 $($_.Recycler)", "options.instant.string3 $($_.List)") } })
@@ -401,7 +416,7 @@ function Write-MainPage([string]$FileName) {
 		Write-RadioRow "AipRow$first" $x0 $y $label $title "options.instant.int30" $aipButtons[$first..$last] $three
 		$y += 20
 	}
-	$y += 8
+	$y += 6
 
 	Write-RadioRow "Sniper" $x0 $y $label "Sniper:" "options.instant.int28" @(
 		@{ Name = "SniperOff"; Text = "Off"; Value = 2 }, @{ Name = "SniperStart"; Text = "Start"; Value = 0 }, @{ Name = "SniperRespawn"; Text = "Respawn"; Value = 1 }) $three
@@ -415,7 +430,7 @@ function Write-MainPage([string]$FileName) {
 	# AI_Unit's AI Commander: each computer team gets a named commander.
 	Write-RadioRow "AiCommander" $x0 $y $label "AI Commander:" "options.instant.bool3" @(
 		@{ Name = "AiCommanderOff"; Text = "Off"; Value = 0 }, @{ Name = "AiCommanderOn"; Text = "On"; Value = 1 }) $three
-	$y += $step + 6
+	$y += $step + 4
 
 	# Old (1.2) maps only: pilot or commander.
 	W "`t`tCreateControl(`"Aware12Items`", `"STATIC`")"
@@ -949,7 +964,8 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
-	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 50 }
+	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
+	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 0 } # new turrets: Defend, Defend Pools, Secure Pools
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.escape.landing"; Min = 0; Max = 2; Default = 0 }
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
@@ -1093,7 +1109,7 @@ function Write-EscapeOrders([string]$Path) {
 	W "`t`t`tSize(310, 8);"
 	W "`t`t`tFont(`"Small`");"
 	W "`t`t`tJustifyText(`"LEFT`");"
-	W "`t`t`tText(`"Secure Pools: deploy %d%% turrets (rest hold)`");"
+	W "`t`t`tText(`"Secure Pools: deploy %d%% turrets (rest Defend)`");"
 	W "`t`t`tUseVar(`"vrv.orders.turretsecureshare`");"
 	W "`t`t`tStyle(`"TRANSPARENT`");"
 	W "`t`t}"
@@ -1114,7 +1130,14 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "NewOff" 165 100 65 "Off" $v[3].Var 2 $null
 	W '`t`tCreateControl("DefendDepthTitle", "STATIC") { Position(350, 84); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Next turret Defend Deepness: %d%%"); UseVar("vrv.orders.defenddeepness"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("DefendDepthSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 99); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.defenddeepness"); }'.Replace('`t',"`t")
-	& $title "NewNote" 113 "Scavengers Find Pool, service trucks Heal All, turrets Defend Pools; Off: as in the game." $null "TINY"
+	# New turrets: the page has no free row, so the choice shares the note's
+	# line: its label ends the note, its buttons stand in the right column
+	# between the Deepness slider and Auto Target.
+	W '`t`tCreateControl("NewNote", "STATIC") { Position(0, 113); Size(285, 8); Font("TINY"); JustifyText("LEFT"); Text("Scavengers Find Pool, trucks Heal All; Off: as in the game."); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("NewTurretsLabel", "STATIC") { Position(290, 113); Size(60, 8); Font("TINY"); JustifyText("LEFT"); Text("New turrets:"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	& $button "NewTurretsDefend" 355 115 65 "Defend" "vrv.orders.newturrets" 0 $null
+	& $button "NewTurretsPools" 435 115 65 "Defend Pools" "vrv.orders.newturrets" 1 $null
+	& $button "NewTurretsSecure" 515 115 65 "Secure Pools" "vrv.orders.newturrets" 2 $null
 	W "`t`tCreateControl(`"StackTitle`", `"STATIC`")"
 	W "`t`t{"
 	W "`t`t`tPosition(0, 126);"
@@ -1224,9 +1247,9 @@ $HealOptions = @(
 	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 0 },
 	@{ Var = "vrv.heal.share"; Min = 10; Max = 100; Default = 50 },   # percent of the trucks a base call takes
 	@{ Var = "vrv.heal.patient"; Min = 50; Max = 100; Default = 90 }, # medics repair below this health (%)
-	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 0 }, # 0 off, 1 auto target nearest enemy
-	@{ Var = "vrv.orders.turretsecureshare"; Min = 10; Max = 100; Default = 50 }
-	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 50 }, # percent of turrets sent on secure
+	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 1 }, # 0 off, 1 auto target nearest enemy (default)
+	@{ Var = "vrv.orders.turretsecureshare"; Min = 10; Max = 100; Default = 100 }
+	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }, # percent of turrets sent on secure
 	@{ Var = "vrv.orders.autobasenav"; Min = 0; Max = 1; Default = 1 },
 	@{ Var = "vrv.orders.repairpercent"; Min = 1; Max = 50; Default = 25 },
 	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 }

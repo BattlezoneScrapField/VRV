@@ -399,12 +399,16 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 		}
 	}
 
+	// Recyclers and factories list their builds in [FactoryClass],
+	// constructors (stock ivcons, fvcons and the VSR variants) in
+	// [ConstructionRigClass].
 	for(int n = 1; n <= 9; ++n)
 	{
 		char key[16];
 		char item[64] = "";
 		sprintf_s(key, "buildItem%d", n);
-		if(GetODFStringInherited(clean, "FactoryClass", key, item, sizeof(item)))
+		if(GetODFStringInherited(clean, "FactoryClass", key, item, sizeof(item)) ||
+			GetODFStringInherited(clean, "ConstructionRigClass", key, item, sizeof(item)))
 		{
 			CleanODFName(item);
 			if((item[0] != '\0') && (strlen(item) < 48) && DoesODFExist(item))

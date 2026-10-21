@@ -197,6 +197,7 @@ int main(int argc,char **argv) {
         Check(u.m_AutoRecyclerItem==1,"fresh Recycler AutoBuild selects slot1 Scavenger");
         Prime(u); Check(menu["options.instant.bool28"]==13,"Tank 3 is selected in the fresh menu");
         Check(u.m_AutoBaseNav==1&&menu["vrv.orders.autobasenav"]==1,"AutoBaseNav starts enabled");
+        Check(u.m_NewTurrets==UnitOrders::NEW_TURRET_DEFEND&&menu["vrv.orders.newturrets"]==0,"new turrets start Defend by default");
         Check(menu["inputbind.pitch.scale"]==4&&menu["inputbind.steer.scale"]==7,"native Pitch and Steer default to40 and70 percent");
         Check(menu["vrv.orders.buildrecycleritem"]==1,"fresh Recycler menu selects slot1 Scavenger");
         menu["vrv.orders.buildfactoryitem"]=7; menu["vrv.orders.buildrecycleritem"]=4; menu["vrv.orders.repairpercent"]=27; menu["vrv.heal.mode"]=2;
@@ -206,6 +207,7 @@ int main(int argc,char **argv) {
         menu["vrv.orders.securemode"]=2;
         menu["vrv.orders.huntmode"]=2;
         menu["vrv.orders.defenddeepness"]=85;
+        menu["vrv.orders.newturrets"]=2;
     } // Quit while paused must persist the current menu, without a simulation tick.
     menu.clear();
     {
@@ -219,6 +221,7 @@ int main(int argc,char **argv) {
         Check(next.m_Defense.GetSecureMode(1)==2,"Secure Pools mode survives a fresh session and affects the controller");
         Check(next.m_HuntMode==2,"Hunt mode survives a fresh game session");
         Check(next.m_DefendDeepness==85,"Defend Deepness survives a fresh game session");
+        Check(next.m_NewTurrets==UnitOrders::NEW_TURRET_SECURE,"the new-turret job survives a fresh game session");
         menu["vrv.orders.buildpriority"]=0; Poll(next);
     }
     menu.clear();
@@ -257,6 +260,7 @@ int main(int argc,char **argv) {
         menu["vrv.orders.securemode"]=1;
         menu["vrv.orders.huntmode"]=1;
         menu["vrv.orders.autobasenav"]=0;
+        menu["vrv.orders.newturrets"]=1;
         source.m_BaseNavKnown[1]=true;source.m_BaseNav[1]=123;
         source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
@@ -275,11 +279,19 @@ int main(int argc,char **argv) {
         Check(menu["vrv.orders.securemode"]==1 && restored.m_Defense.GetSecureMode(1)==1,"save owns Secure Pools mode instead of the profile");
         Check(menu["vrv.orders.huntmode"]==1 && restored.m_HuntMode==1,"save owns Hunt mode instead of new-game profile");
         Check(menu["vrv.orders.defenddeepness"]==60 && restored.m_DefendDeepness==60,"HNT9 save owns Deepness instead of new-game preferences");
+        Check(restored.m_NewTurrets==UnitOrders::NEW_TURRET_POOLS&&menu["vrv.orders.newturrets"]==1,"HNTE save owns the new-turret job");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x44544E48 && restored.ApcTailFollows(),"HNTD announces the APC block that follows the mission tail");
+        Check(originalTag==0x45544E48 && restored.ApcTailFollows(),"HNTE announces the APC block that follows the mission tail");
+        if(originalTag==0x45544E48) {
+            // HNTD is HNTE without the new-turret job at its end.
+            historical.resize(historical.size()-sizeof(int));const int tag13=0x44544E48;memcpy(historical.data(),&tag13,4);bytes=historical;cursor=0;
+            UnitOrders old13;Check(old13.LoadTail(false)&&cursor==bytes.size()&&old13.ApcTailFollows()&&old13.m_NewTurrets==UnitOrders::NEW_TURRET_DEFEND,
+                "HNTD loads its exact layout, still has the APC block and defaults new turrets to Defend");
+            originalTag=tag13;
+        }
         if(originalTag==0x44544E48) {
             // The orders bytes of HNTD are HNTC's; the APC block is written after them by CpuDirector.
             const int tag12=0x43544E48;memcpy(historical.data(),&tag12,4);bytes=historical;cursor=0;
@@ -297,8 +309,8 @@ int main(int argc,char **argv) {
         if(originalTag==0x42544E48) {
             historical.resize(historical.size()-4);const int tag10=0x41544E48;
             memcpy(historical.data(),&tag10,4);bytes=historical;cursor=0;
-            UnitOrders old10;Check(old10.LoadTail(false)&&cursor==bytes.size()&&old10.m_TurretDefendShare==50,
-                "HNTA loads without the new share and defaults Defend Pools to50 percent");
+            UnitOrders old10;Check(old10.LoadTail(false)&&cursor==bytes.size()&&old10.m_TurretDefendShare==100,
+                "HNTA loads without the new share and defaults Defend Pools to100 percent");
             originalTag=tag10;
         }
         if(originalTag==0x41544E48) {
@@ -385,6 +397,25 @@ int main(int argc,char **argv) {
     fputs("VRV-preferences 1\noptions.instant.bool28 10\nvrv.orders.repairpercent 999\nvrv.heal.mode 1\nunknown.setting 5\n",f); fclose(f);
     VrvPreferences::Load(global);
     Check(global[6]==13 && global[1]==25 && global[9]==1,"malformed preferences keep valid fields and default invalid ones");
+    // Graphics defaults: FOV 90, anisotropic filtering 16; a value the player
+    // chose is kept; Auto Target is on by default.
+    Check(global[VrvPreferences::FOV]==90 && global[VrvPreferences::ANISOTROPY]==16,"a profile without them gets FOV 90 and anisotropic filtering 16");
+    Check(global[7]==1,"Auto Target is on by default");
+    global[VrvPreferences::FOV]=75; global[VrvPreferences::ANISOTROPY]=4; VrvPreferences::Store(global);
+    bool seen[VrvPreferences::COUNT]; VrvPreferences::Load(global,seen);
+    Check(global[VrvPreferences::FOV]==75 && global[VrvPreferences::ANISOTROPY]==4 && seen[VrvPreferences::FOV],"the player's own FOV and filtering are kept");
+    // Turret shares: 100 % by default; a profile from before New turrets
+    // stored the old 50 % defaults, which become 100 %.
+    VrvPreferences::Defaults(global);
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::SECURE_SHARE].name,"vrv.orders.turretsecureshare") &&
+        !strcmp(VrvPreferences::options[VrvPreferences::DEFEND_SHARE].name,"vrv.orders.turretdefendshare") &&
+        global[VrvPreferences::SECURE_SHARE]==100 && global[VrvPreferences::DEFEND_SHARE]==100,"Secure Pools and Defend Pools send all turrets by default");
+    _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\nvrv.orders.turretsecureshare 50\nvrv.orders.turretdefendshare 50\noptions.instant.bool28 13\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::SECURE_SHARE]==100 && global[VrvPreferences::DEFEND_SHARE]==100,"an older profile's 50 % shares become the new 100 % default");
+    global[VrvPreferences::SECURE_SHARE]=50; VrvPreferences::Store(global); VrvPreferences::Load(global);
+    Check(global[VrvPreferences::SECURE_SHARE]==50,"a share chosen after that stays as chosen");
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

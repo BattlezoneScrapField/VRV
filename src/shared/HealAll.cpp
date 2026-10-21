@@ -211,6 +211,15 @@ void HealAll::Execute(int Turn, int TPS, const UnitDefense &Defense)
 			m_OrderTurn[t] = kNO_ORDER_TURN;
 			continue;
 		}
+		// The player flies this truck now: no job, no orders of ours.
+		if(IsPlayer(T.h))
+		{
+			const Handle h = T.h;
+			memset(&T, 0, sizeof(T));
+			T.h = h;
+			m_OrderTurn[t] = kNO_ORDER_TURN;
+			continue;
+		}
 		const int command = GetCurrentCommand(T.h);
 		// A new "Heal All". A truck on the job goes back to its Hunt by itself
 		// when a Service ends: it keeps its patient. While an order of ours may

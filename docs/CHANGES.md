@@ -1,5 +1,40 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased splash screens, new turrets and computer towers
+
+- `SplashScreen.cpp` (all five DLLs, from the exported `InitialSetup` in
+  `DllBase.cpp`): once per DLL load it copies one of the resources
+  `vrv_splash01.dds`.. (read with `LoadFile`, trimmed to the length its DX10
+  header gives) to `<profile>\addon\VRV Splash\intro.dds` through a temporary
+  file and `MoveFileExW`; `intro.txt` keeps the number so the next pick differs.
+  The choice uses `std::random_device`, never the lockstep random numbers.
+  `tools/New-SplashScreens.ps1` makes the resources from `splashscreen\*`.
+- `UnitOrders::StartNewUnits`: a new turret starts `m_NewTurrets`
+  (`vrv.orders.newturrets`): `StartBaseTurret(h, m_DefendDeepness)`,
+  `StartSecureTurrets(team, &h, 1, m_Pool, m_NumPools, m_SecureMode)` or the Hunt
+  command (Defend Pools), which also takes a turret the first two refuse.
+  `SaveTail` writes tag HNTE: HNTD followed by `m_NewTurrets`.
+- `CpuTactics::StartTower`: anchors are the team's pools by distance from
+  its home, skipping ones nearer the enemy home, `Harassed` or with
+  `HostileCombatNear(..., kTOWER_DANGER)`; the op takes escorts
+  (`Candidates(OP_TOWER)`, Easy 1, else `kRIG_ESCORTS`) into `units`.
+  `UpdateTower` keeps them 30 m behind the rig (`GoAll`) or on the nearest
+  hostile (`AttackAll`); on `ST_MOVE`, more hostiles within `kRIG_DANGER`
+  than escorts, or a hurt rig with hostiles near, calls `FailSite`,
+  `Release` and a Go To home. A rig killed on an op fails its site too.
+- `AiDispatch::Unstick` (each second, every computer craft but turrets, APCs,
+  leaders and walkers): no `kUNSTICK_DISTANCE` of progress for
+  `kUNSTICK_SECONDS` under a moving command on ground `IsFlatGround` refuses
+  hops it toward `SafeGroundNear`; dispatcher roles get `OrderUnit`. It uses
+  the leaders' anchor fields, so the APC block layout is unchanged.
+- `UnitDefense::TurretGotoIsJobs`: one rule for `IsAutonomousOrder`,
+  Secure Pools and `UpdateTurret`; a Go To within `kWAY_OUT_DISTANCE` of the
+  turret within `kWAY_OUT_SECONDS` of the job's start is the factory's way
+  out, not the player's.
+- `MapUtils.h` `GetCachedODFInfo`: `buildItemN` falls back from
+  `[FactoryClass]` to `[ConstructionRigClass]`, so `CpuTactics::TowerChoices`
+  sees a constructor's towers.
+
 ## Unreleased APC Air Raid
 
 - `AiDispatch::MoveApcs`: Hunt on an APC of a team without a plan (a human

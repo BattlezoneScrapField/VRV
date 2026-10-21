@@ -15,6 +15,7 @@ Param(
 	[string]$SourceRoot = (Split-Path $PSScriptRoot -Parent),
 	[switch]$DataOnly,
 	[switch]$OwnedMaps,
+	[switch]$OwnedSounds,
 	# The folder -> map name list alone, for fixtures in a clone without the pack.
 	[switch]$OwnedMapNames
 )
@@ -43,6 +44,21 @@ function Assert-NoLink([string]$Path, [string]$Label) {
 	if (-not $item) { throw "Package data missing: $Label ($Path)" }
 	if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package data contains a link: $Path" }
 	$item
+}
+
+# -OwnedSounds: vacuum34's own sound pack (sound\*.wav, part of the mod and
+# of the repository), for the Workshop item. They keep the game's names and
+# so replace those sounds once the item is mounted ahead of VSR and the stock
+# resources. A source archive without the folder lists none.
+if ($OwnedSounds) {
+	$sounds = Join-Path ([IO.Path]::GetFullPath($SourceRoot)) 'sound'
+	if (-not (Test-Path -LiteralPath $sounds)) { return @() }
+	Assert-NoLink $sounds 'sound' | Out-Null
+	return @(Get-ChildItem -LiteralPath $sounds -File -Force -Filter '*.wav' | Sort-Object Name | ForEach-Object {
+		if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Package data contains a link: $($_.FullName)" }
+		if ($_.Name -notmatch '^[A-Za-z0-9_.-]+\.wav$') { throw "Unexpected sound name: $($_.Name)" }
+		[pscustomobject]@{ Relative = "Data/Sound/$($_.Name)"; Source = $_.FullName }
+	})
 }
 
 if ($OwnedMaps) {

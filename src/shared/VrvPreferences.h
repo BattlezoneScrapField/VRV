@@ -20,7 +20,11 @@
 // displays its own settings; only subsequent user edits update this file.
 namespace VrvPreferences
 {
-enum { BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, INPUT_PITCH = 24, INPUT_STEER = 25, ORDERS = 27, COUNT = 43 };
+// GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
+// (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
+// VRV's Defaults button leaves them alone.
+enum { SECURE_SHARE = 8, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
+	GRAPHICS = 44, FOV = 44, ANISOTROPY = 45, COUNT = 46 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -30,8 +34,8 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool25", 0, 1, 0 },
 	{ "options.instant.bool27", 0, 1, 0 },
 	{ "options.instant.bool28", 0, 19, 13 }, // Factory 3: Tank.
-	{ "vrv.orders.autotarget", 0, 1, 0 },
-	{ "vrv.orders.turretsecureshare", 10, 100, 50 },
+	{ "vrv.orders.autotarget", 0, 1, 1 }, // Auto Target on by default
+	{ "vrv.orders.turretsecureshare", 10, 100, 100 },
 	{ "vrv.heal.mode", 0, 2, 0 },
 	{ "vrv.heal.recycler", 0, 95, 50 },
 	{ "vrv.heal.factory", 0, 95, 30 },
@@ -44,9 +48,10 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },
 	{ "vrv.orders.buildfactoryitem", 1, 9, 3 },
 	{ "vrv.orders.buildpriority", 0, 2, 2 },
-	{ "vrv.orders.turretdefendshare", 10, 100, 50 },
+	{ "vrv.orders.turretdefendshare", 10, 100, 100 },
 	{ "vrv.orders.autobasenav", 0, 1, 1 },
 	{ "vrv.orders.apcwait", 10, 120, 30 }, // APC ground wait after a drop, seconds
+	{ "vrv.orders.newturrets", 0, 2, 0 }, // new turrets: Defend, Defend Pools, Secure Pools
 	// Native input scales display ten percent per step. 0 is what the engine
 	// reports before its input variables exist: never a choice (it stuck at 10 %).
 	{ "inputbind.pitch.scale", 1, 10, 4 },
@@ -67,7 +72,9 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool16", 2, 60, 11 },
 	{ "options.instant.bool17", 0, 30, 4 },
 	{ "options.instant.bool18", 50, 500, 220 },
-	{ "options.instant.bool19", 2, 12, 6 }
+	{ "options.instant.bool19", 2, 12, 6 },
+	{ "options.graphics.defaultfov", 30, 150, 90 }, // VRV plays at a 90 degree field of view by default
+	{ "options.graphics.anisotropy", 0, 16, 16 } // and at the highest anisotropic filtering
 };
 inline bool Valid(int i, int value)
 {
@@ -87,9 +94,12 @@ inline bool Path(wchar_t *path, size_t capacity)
 	const wchar_t *separator = (length && ((root[length - 1] == L'\\') || (root[length - 1] == L'/'))) ? L"" : L"\\";
 	return swprintf_s(path, capacity, L"%s%sVRV-preferences.txt", root, separator) > 0;
 }
-inline bool Load(int *values)
+// Seen (optional): which settings the file holds.
+inline bool Load(int *values, bool *Seen = NULL)
 {
 	Defaults(values);
+	bool seen[COUNT] = {};
+	if(Seen) memset(Seen, 0, sizeof(bool) * COUNT);
 	if(IsNetworkOn()) return false;
 	wchar_t path[1100];
 	if(!Path(path, _countof(path))) return false;
@@ -97,7 +107,6 @@ inline bool Load(int *values)
 	if(_wfopen_s(&file, path, L"r") != 0) return false;
 	char line[256];
 	if(!fgets(line, sizeof(line), file) || strcmp(line, "VRV-preferences 1\n")) { fclose(file); return false; }
-	bool seen[COUNT] = {};
 	while(fgets(line, sizeof(line), file))
 	{
 		char name[96], extra;
@@ -114,8 +123,13 @@ inline bool Load(int *values)
 	// Migrate the old untouched repair default; new profiles can still
 	// explicitly choose 10, and mission saves retain their own threshold.
 	if(!seen[BUILD_PRIORITY] && values[1]==10) values[1]=25;
+	// Profiles from before New turrets hold the old 50 % turret shares, all but
+	// always untouched: the new default, 100 %, replaces them.
+	if(!seen[NEW_TURRETS] && values[SECURE_SHARE]==50) values[SECURE_SHARE]=100;
+	if(!seen[NEW_TURRETS] && values[DEFEND_SHARE]==50) values[DEFEND_SHARE]=100;
 	const bool ok = !ferror(file);
 	fclose(file);
+	if(Seen) memcpy(Seen, seen, sizeof(seen));
 	return ok;
 }
 inline bool Store(const int *values)

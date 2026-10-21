@@ -105,6 +105,16 @@ commit and push, once per clone:
 git config core.hooksPath .githooks
 ```
 
+GitLab ([gitlab.com/vacuum34/vrv](https://gitlab.com/vacuum34/vrv)) is the
+primary repository and the one to push to. A GitHub remote, where a clone
+has one, is only a mirror, and built DLLs or packages never go to a GitHub
+release. In a clone with both remotes:
+
+```powershell
+git config remote.pushDefault gitlab
+git branch --set-upstream-to=gitlab/main main
+```
+
 With the game installed, also check taunt coverage:
 
 ```powershell

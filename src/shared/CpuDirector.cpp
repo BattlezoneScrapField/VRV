@@ -60,10 +60,65 @@ static bool ApcOwnsOrder(const void *Owner, Handle h, int Cmd, Handle Who)
 	return static_cast<const AiDispatch *>(Owner)->OwnsApcOrder(h, Cmd, Who);
 }
 
+// AiDispatch leaves the units of CpuTactics' operations alone, and
+// CpuTactics takes only units the dispatcher has no job for.
+static bool TacticsOwns(const void *Owner, Handle h)
+{
+	return static_cast<const CpuTactics *>(Owner)->Owns(h);
+}
+
+static bool DispatcherFree(const void *Owner, Handle h)
+{
+	return static_cast<const AiDispatch *>(Owner)->IsUnassigned(h);
+}
+
+// Computer turrets take the player's turret jobs: Defend posts of their base,
+// or (Medium and Hard, some of them) Secure Pools.
+static bool DefendTurret(const void *Owner, Handle h, bool Start)
+{
+	CpuDirector *director = const_cast<CpuDirector *>(static_cast<const CpuDirector *>(Owner));
+	return director->DefendTurret(h, Start);
+}
+
+bool CpuDirector::DefendTurret(Handle h, bool Start)
+{
+	if(!Start)
+		return m_Orders.HasDefendJob(h);
+	int brain = m_Tactics.GetBrain();
+	if((brain < 0) || (brain >= CpuTactics::NUM_BRAINS))
+		brain = CpuTactics::MEDIUM;
+	// A share of them secures the pools. The synced random draw decides, so
+	// every machine of a network game hands the same turret the same job.
+	static const float kSecureShare[CpuTactics::NUM_BRAINS] = { 0.0f, 0.25f, 0.35f };
+	if((GetRandomFloat(1.0f) < kSecureShare[brain]) && m_Orders.StartComputerSecure(GetTeamNum(h), h))
+	{
+		VrvLog("CPU turret %d: Secure Pools", h);
+		return true;
+	}
+	// The rest stand on Defend posts. The depth follows the game: further
+	// out the stronger the brain and the better the team does, close in
+	// when it is behind or its base is attacked.
+	static const int kDeepness[CpuTactics::NUM_BRAINS] = { 40, 60, 75 };
+	int posture = 0;
+	bool threatened = false;
+	m_Tactics.Look(GetTeamNum(h), posture, threatened);
+	int deepness = kDeepness[brain] + ((posture > 0) ? 15 : ((posture < 0) ? -20 : 0));
+	if(threatened)
+		deepness = 25;
+	deepness = Clamp(deepness, 20, 100);
+	const bool started = m_Orders.StartComputerTurret(h, deepness);
+	if(started)
+		VrvLog("CPU turret %d: Defend post of its base, depth %d %%", h, deepness);
+	return started;
+}
+
 CpuDirector::CpuDirector(void)
 {
 	Init();
 	m_Orders.SetOrderOwner(ApcOwnsOrder, &m_Ai);
+	m_Ai.SetUnitOwner(TacticsOwns, &m_Tactics);
+	m_Ai.SetTurretDefender(::DefendTurret, this);
+	m_Tactics.SetFreeCheck(DispatcherFree, &m_Ai);
 }
 
 void CpuDirector::Init(void)
@@ -84,7 +139,9 @@ void CpuDirector::Init(void)
 	m_TailVersion = kTAIL_VERSION;
 	m_LoadTail = false;
 	m_ApcLoaded = false;
+	m_TacticsLoaded = false;
 	m_Aces.Init();
+	m_Tactics.Init();
 }
 
 int CpuDirector::FindCPU(int Team) const
@@ -160,6 +217,9 @@ void CpuDirector::CopyCommonSettings(const Settings &s)
 	m_NumHumanTeams = Clamp(s.NumHumanTeams, 0, MAX_TEAMS);
 	for(int j = 0; j < m_NumHumanTeams; ++j)
 		m_HumanTeams[j] = s.HumanTeams[j];
+	// The computers' brain: Difficulty in Instant Action, else their skill.
+	const int brain = (s.Brain > 0) ? (s.Brain - 1) : Clamp(m_Skill - 1, CpuTactics::EASY, CpuTactics::HARD);
+	m_Tactics.Configure(brain, (s.ScrapLevel > 0) ? (s.ScrapLevel - 1) : CpuTactics::SCRAP_LEGACY);
 }
 
 void CpuDirector::SetupSingle(int Team, int Race, const Settings &s)
@@ -172,6 +232,7 @@ void CpuDirector::SetupSingle(int Team, int Race, const Settings &s)
 	m_CPUTeamNum[0] = Team;
 	m_CPURace[0] = Race;
 	m_CPUGroup[0] = s.HumanGroup + 1;
+	m_Tactics.AddTeam(Team);
 	SetupCommanders();
 }
 
@@ -366,6 +427,7 @@ void CpuDirector::Setup(const Settings &s)
 			m_Ai.SetTeamPlan(m_CPUTeamNum[k], aip);
 
 		BuildStartingForce(k, basePos[k]);
+		m_Tactics.AddTeam(m_CPUTeamNum[k]);
 	}
 	SetupCommanders();
 }
@@ -929,10 +991,13 @@ bool CpuDirector::Execute(int TPS)
 	// Orders before this are the player's, the ones until AfterOrders VRV's.
 	m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);
 	m_Ai.Execute(TPS);
+	m_Tactics.Execute(m_TurnCounter, TPS);
 	m_Portals.Execute(TPS);
 	m_Attachments.Execute();
 	m_World.Execute(TPS);
 	m_Carriers.Execute(TPS);
+	// Easy computers: the pod marker for a hurt player (local games only).
+	m_Orders.SetPodHint((m_Tactics.GetBrain() == CpuTactics::EASY) && m_Tactics.IsConfigured() && !IsNetworkOn());
 	m_Orders.Execute(TPS);
 	// The Esc menu's APC ground wait (the local or sole-host menu only).
 	m_Ai.SetApcWaitSeconds(m_Orders.ApcWaitSeconds());
@@ -958,11 +1023,21 @@ bool CpuDirector::Execute(int TPS)
 		forceSkew = (3 * TPS) - 2;
 	const int basePeriod = (3 * TPS) - forceSkew;
 	const int humanBonusPeriod = TPS - m_NumHumans + 1;
+	// Computer Scrap (Instant Action): a steady income per level instead,
+	// with no bonus or burst on top.
+	const int scrapLevel = m_Tactics.GetScrapLevel();
 	for(int k = 0; k < m_NumCPUs; ++k)
 	{
 		if(m_CPUDefeated[k])
 			continue;
 		const int team = m_CPUTeamNum[k];
+		if(scrapLevel != CpuTactics::SCRAP_LEGACY)
+		{
+			const int due = CpuTactics::ScrapForTurn(scrapLevel, m_TurnCounter, TPS);
+			if(due > 0)
+				AddScrap(team, due);
+			continue;
+		}
 		if((basePeriod > 0) && ((m_TurnCounter % basePeriod) == 0))
 			AddScrap(team, 1);
 		if(!m_MpiRules)
@@ -1114,15 +1189,20 @@ bool CpuDirector::SaveTail(bool missionSave)
 {
 	bool ret = m_Aces.Save(missionSave);
 	ret = ret && m_Orders.SaveTail(missionSave);
-	// The orders tail says HNTD, so a loader knows this block follows it.
+	// The orders tail says HNTD, so a loader knows this block follows it;
+	// the block's "TC" tag says the tactics follow the block.
 	if(!missionSave)
+	{
 		ret = ret && m_Ai.SaveApcs();
+		ret = ret && m_Tactics.Save();
+	}
 	return ret;
 }
 
 bool CpuDirector::LoadTail(bool missionSave)
 {
 	m_ApcLoaded = false;
+	m_TacticsLoaded = false;
 	if(!missionSave && !m_LoadTail)
 	{
 		// A VRV 0.0.1 save ends here: clear the tail state, read nothing.
@@ -1136,8 +1216,29 @@ bool CpuDirector::LoadTail(bool missionSave)
 	m_ApcLoaded = ret && !missionSave && m_Orders.ApcTailFollows();
 	if(m_ApcLoaded)
 		ret = m_ApcLoaded = m_Ai.LoadApcs();
+	m_TacticsLoaded = ret && m_ApcLoaded && m_Ai.TacticsFollow();
+	// The tactics block is the last thing in the save: one this build cannot
+	// read (a development layout) costs only the operations under way.
+	if(m_TacticsLoaded && !m_Tactics.Load())
+	{
+		m_TacticsLoaded = false;
+		VrvLog("Load: the tactics block is from another build, the tactics start fresh");
+	}
+	if(!m_TacticsLoaded && !missionSave)
+	{
+		// A save from before the tactics (or with an APC block this build
+		// cannot read): they start now, at the computers' skill, with the
+		// income the save had.
+		m_Tactics.Init();
+		m_Tactics.Configure(Clamp(m_Skill - 1, CpuTactics::EASY, CpuTactics::HARD), CpuTactics::SCRAP_LEGACY);
+		for(int k = 0; k < m_NumCPUs; ++k)
+			m_Tactics.AddTeam(m_CPUTeamNum[k]);
+	}
 	// The loaded game keeps its own APC wait (the default in older saves).
 	m_Orders.SetApcWaitSeconds(m_Ai.ApcWaitSeconds());
+	if(!missionSave)
+		VrvLog("Load: APC block %s, tactics %s%s", m_ApcLoaded ? "read" : (m_Orders.ApcTailFollows() ? "unreadable (older build)" : "absent"),
+			m_TacticsLoaded ? "read" : "started fresh", ret ? "" : ", the save's tail did not read whole");
 	return ret;
 }
 
@@ -1149,6 +1250,8 @@ bool CpuDirector::PostLoadTail(bool missionSave)
 	ret = m_Orders.PostLoadTail(missionSave) && ret;
 	if(m_ApcLoaded)
 		m_Ai.PostLoadApcs();
+	if(m_TacticsLoaded)
+		m_Tactics.PostLoad();
 	return ret;
 }
 

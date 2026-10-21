@@ -1,3 +1,15 @@
+[h2]VRV 0.3.11 - computer tactics and gun towers, Computer Scrap, splash screens[/h2]
+[list]
+[*][b]Computer tactics[/b]: once a computer has its factory it raids your scavengers and extractors round a flank, patrols its pools in pairs, lays ambushes on the way to its base (on Hard it also falls back through them) and fortifies its pools with gun towers paid from its own scrap. Easy plays like a new player, Medium the balanced game, Hard a veteran's.
+[*][b]Gun towers for every race[/b]: ISDF builds power, a relay bunker and the tower; Scion spires; Hadean a generator and a spike; Cerberi what its tower needs. Constructors take one or two escorts, keep to their own half and turn home when outnumbered.
+[*][b]Computer Scrap[/b] on the Instant Action screen: None, Low, Normal (default), High or Max. Computer Force now only sets the starting force.
+[*][b]Computer turrets[/b] hold Defend posts and Secure Pools like yours, stop to answer fire on their way and no longer wander between posts. Craft stuck on a cliff wall hop to flat ground; Scion sonic cannons morph to wave only against heavy tanks.
+[*][b]New turrets[/b] (Esc > VRV Orders): Defend (default), Defend Pools or Secure Pools. Secure Pools and Defend Pools send all selected turrets by default; turrets left over or without a safe pool take Defend posts, and new turrets no longer bunch on one post.
+[*][b]Scavengers[/b]: Scavenge is a job of its own, and a free scavenger collects loose scrap near the base first. A hurt undeployed turret given Defend repairs before it takes its post; on Easy a hurt craft gets a "Pick up pod" marker instead of repeated Go To orders.
+[*][b]APCs[/b]: 6 starts Air Raid in the Workshop item too, and VRV draws the "6 Air Raid" row; Go To Nav works; the ground wait after a drop is a setting (10-120 s, default 30 s) in Esc > VRV Heal All & APC.
+[*][b]19 splash screens[/b], a different one at each start, the whole picture on 16:9 (black bars where it is wider). vacuum34's sound pack, and vacuum34's 10 maps at the top of the map lists as "(vac34) <name>".
+[*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16. Hover Aces Advanced never shows out-of-range values; hunters waiting at home take the first pod that appears.
+[/list]
 [h2]VRV 0.3.10 - APC Air Raid, soldiers that land, steady Auto Target[/h2]
 [list]
 [*][b]Air Raid (6 on APCs)[/b]: the APCs you order together split into squads of two or three; each squad raids a target of its own from every side: seen buildings first (extractors preferred), then heavy or slow units, then any unit. A squad moves on when its target falls; an empty APC refills its soldiers and rejoins.
@@ -40,20 +52,4 @@
 [*]Smart Pick Me Up sends a whole or healthy craft before a damaged one. Defend sends combat units on any job, not guards only, to an extractor under fire away from the base.
 [*]Defend answers a burning extractor: an enemy shooting it from its own weapon range (up to 350 m) raises the alarm, guards follow the attacker instead of turning back at 250 m, and the first turret Defend of a match takes its positions even before the engine fills the team slot.
 [*]Validated with production controller fixtures and SDK builds. Live engine acceptance remains separate.
-[/list]
-[h2]VRV 0.3.6 - menu exclusivity, Hunt rendering and turret Defend[/h2]
-[list]
-[*]Orders and Heal navigation now selects one page through the exclusive controller, including rapid queued clicks.
-[*]Reuse a matching visible native Hunt/role-6 row instead of drawing the custom row over it.
-[*]Apply local tactical/F input in simulation world0 and capture current Deepness with the selection.
-[*]Prevent an old Hunt or new-unit automation from replacing an accepted turret perimeter Defend job. Explicit manual Defend Pools still takes precedence.
-[*]Generated-callback, native/custom-row, offline-world and delayed-order regression fixtures pass; replacement DLL live acceptance remains pending.
-[/list]
-
-[h2]Previous: VRV 0.3.5 - full quick-preset bob/lift and natural ace attitude[/h2]
-[list]
-[*]Esc Play Aces quick presets always use Bob20 and Lift30 for both sides. Other values and pre-game setup presets remain unchanged.
-[*]Airborne AI Aces pitch with climb/thrust and bank into strafe/turns through bounded native angular velocity, retaining native yaw and AI controls. Player craft and native landing are excluded.
-[*]Includes all 0.3.4 turret Defend, Deepness, aimed F and recycler-radio changes.
-[*]Executed motion, preset, persistence and input fixtures. Actual engine handling and two-client acceptance require playtesting.
 [/list]

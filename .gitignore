@@ -28,6 +28,10 @@ decompiled/
 /mod/Data/Maps/
 /mod/Data/Config/Shell/bzshell_multi*.cfg
 
+# Splash screen 8 is VSR's own intro (workshop/PERMISSIONS.md): it stays local
+# until the VSR team allows it; vacuum34's other splash art is tracked.
+/splashscreen/SplashScreen8.png
+
 # Workshop art stays local; only its spec is tracked (workshop/media/README.md).
 /workshop/media/*
 !/workshop/media/README.md

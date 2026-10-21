@@ -144,6 +144,13 @@ static void Deploy(Handle h)
 	if(perCraft) { deployedOf[h] = true; dropAt[h] = objects[h].pos; cmdOf[h] = CMD_NONE; }
 }
 
+// Unstick: ground east of steepX is a cliff wall; flat ground lies west.
+static float steepX = 1.0e9f;
+static bool IsFlatGround(float x, float, float = -1.0e9f, float = 0.55f, float = 12.0f) { return x < steepX; }
+static Vector SafeGroundNear(const Vector &w, float, float) { return Vector(w.x - 30.0f, 0.0f, w.z); }
+static int orderCalls;
+void AiDispatch::OrderUnit(int) { ++orderCalls; }
+
 AiDispatch::AiDispatch(void) { memset(this, 0, sizeof(*this)); m_ApcWaitSeconds = APC_WAIT_DEFAULT; }
 
 #include "apc_orbit.inc"
@@ -1356,9 +1363,69 @@ int main()
 		apcStream.clear();
 		apcRead = 0;
 		a.m_ApcMode[0] = 99;
+		a.m_ApcPhase[7] = NAN;
+		a.m_ApcAnchor[20] = 3.0e30f;
 		a.SaveApcs();
 		AiDispatch c;
-		Check(!c.LoadApcs(), "a damaged APC block is refused instead of flown");
+		Check(c.LoadApcs() && apcRead == apcStream.size(), "values out of range never make the save unreadable");
+		Check(c.m_ApcMode[0] == AiDispatch::APC_NATIVE && c.m_ApcPhase[7] == 0.0f && c.m_ApcAnchor[20] == 0.0f &&
+			c.m_ApcMode[3] == AiDispatch::APC_FLANK, "only the slots holding them are cleared");
+	}
+
+	// A computer craft stuck on a cliff wall under a moving order hops toward
+	// flat ground; a hunter also takes a new order. Seen in play on Wireless:
+	// two tanks sliding down a canyon wall and driving up it again.
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7;
+		const int tps = 10;
+		objects[h].team = 6;
+		objects[h].pos = Vector(100.0f, 0.0f, 50.0f);
+		classOf[h] = "CLASS_WINGMAN";
+		d.m_NumUnits = 1;
+		d.m_Unit[0] = h;
+		d.m_UnitTeam[0] = 6;
+		d.m_UnitRole[0] = AiDispatch::ROLE_HUNT;
+		command = CMD_GO;
+		steepX = 0.0f;
+		orderCalls = 0;
+		d.m_TurnCounter = 0;
+		d.Unstick(0, tps);
+		Check(d.m_LeaderHandle[0] == h && velocityWrites == 0, "the first look only marks where the craft is");
+		d.m_TurnCounter = 7 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 0, "seven seconds without progress are not yet stuck");
+		d.m_TurnCounter = 8 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 1 && velocity[h].y > 0.0f && velocity[h].x < 0.0f && orderCalls == 1,
+			"stuck on a slope for eight seconds: it hops toward flat ground and a hunter takes a new order");
+		d.m_TurnCounter = 12 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 1, "the next hop waits another eight seconds");
+		objects[h].pos = Vector(130.0f, 0.0f, 50.0f);
+		d.m_TurnCounter = 17 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 1 && d.m_LeaderAnchorTurn[0] == 17 * tps, "progress moves the mark on");
+		steepX = 1.0e9f;
+		d.m_TurnCounter = 30 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 1, "standing still on flat ground is no trouble");
+		steepX = 0.0f;
+		command = CMD_NONE;
+		d.m_TurnCounter = 45 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 1, "a craft without a moving order is left alone");
+		command = CMD_ATTACK;
+		d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		d.m_TurnCounter = 60 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 2 && orderCalls == 1, "a craft of the AIP's hops and keeps the AIP's order");
+		d.m_UnitRole[0] = AiDispatch::ROLE_TURRET;
+		d.m_TurnCounter = 80 * tps;
+		d.Unstick(0, tps);
+		Check(velocityWrites == 2, "turrets are never hopped");
+		steepX = 1.0e9f;
 	}
 
 	printf("%s: %d APC patrol checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);

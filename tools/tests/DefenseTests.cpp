@@ -84,9 +84,13 @@ static Handle GetObjectByTeamSlot(int t,int s) { return bases[t][s]; }
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
 static Handle GetCurrentWho(Handle h) { return objects[h].who; }
 static Vector GetCurrentCommandWhere(Handle h) { return objects[h].where; }
-static float GetLastEnemyShot(Handle) { return 0; }
-static Handle GetWhoShotMe(Handle) { return 0; }
+static float shotAt[4096]; static Handle shooterOf[4096], nearestFoe; static float gameTime;
+static float GetLastEnemyShot(Handle h) { return shotAt[h]; }
+static Handle GetWhoShotMe(Handle h) { return shooterOf[h]; }
+static float GetTime() { return gameTime; }
+static Handle GetNearestEnemy(Handle,bool,bool,float) { return nearestFoe; }
 static bool IsDeployed(Handle h) { return objects[h].deployed; }
+static float GetHealth(Handle) { return 1.0f; }
 static void GetObjInfo(Handle h,int field,char *out) {
     out[0]='\0';
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls?objects[h].cls:"CLASS_WINGMAN");
@@ -113,6 +117,7 @@ static void Stop(Handle h,int) { if(!delayedStop) { objects[h].cmd=CMD_NONE; obj
 static void Attack(Handle h,Handle who,int) { objects[h].cmd=CMD_ATTACK; objects[h].who=who; }
 static void Defend2(Handle h,Handle who,int) { objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
+static void SetCommand(Handle h,int cmd,int,Handle) { objects[h].cmd=cmd; }
 static void Deploy(Handle h) { objects[h].deployed=true; }
 static Vector GetVelocity(Handle) { return Vector(); }
 static void SetVelocity(Handle,const Vector&) { ++impulses; }
@@ -126,7 +131,7 @@ bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false;
 #include "defense_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
-    memset(objects,0,sizeof(objects)); memset(bases,0,sizeof(bases)); terrain=impulses=0; lastMessage[0]='\0'; delayedStop=delayedGoto=false;
+    memset(objects,0,sizeof(objects)); memset(bases,0,sizeof(bases)); terrain=impulses=0; memset(shotAt,0,sizeof(shotAt)); memset(shooterOf,0,sizeof(shooterOf)); nearestFoe=0; gameTime=100; lastMessage[0]='\0'; delayedStop=delayedGoto=false;
     edgePath.clear();sitePaths.clear();layoutFiles.clear();minX=minZ=-2500;maxX=maxZ=2500;
     d=UnitDefense(); static int turn=100; turn+=100; d.m_Turn=turn;
     d.SetTurretDefendShare(100); // Existing placement scenarios dispatch every fixture turret.
@@ -193,6 +198,23 @@ int main() {
         Check(objects[2].cmd==CMD_GO&&objects[2].where.x==300,"a new AIP destination is checked again and kept when open");
         objects[2].pos=Vector(60,0,100);objects[2].where=Vector(200,0,-80);lane.CheckTurretTerrain(0);
         Check(objects[2].cmd!=CMD_GO||objects[2].where.x!=200||objects[2].where.z!=-80,"a new destination behind the ridge is still refused");}
+    // A computer turret fires only deployed: hit on its way, it stops to fight
+    // at once, and once the fight is over it drives on to the same place.
+    Reset(d);{AiDispatch cpu;cpu.m_Unit[0]=2;cpu.m_UnitTeam[0]=6;cpu.m_NumUnits=1;objects[2].team=6;objects[2].pos=Vector(0,0,0);
+        objects[2].cmd=CMD_GO;objects[2].where=Vector(600,0,0);objects[9].team=1;objects[9].pos=Vector(120,0,0);
+        Check(!cpu.TurretUnderFire(0,10),"an unhurt turret with nobody near drives on");
+        shotAt[2]=101;shooterOf[2]=9;cpu.m_TurnCounter=10;
+        Check(cpu.TurretUnderFire(0,10)&&objects[2].cmd==CMD_ATTACK&&objects[2].who==9,"hit on its way, the turret stops and fights the shooter");
+        Check(cpu.m_TurretGoalSet[0]&&cpu.m_TurretGoal[0]==600,"it remembers where it was going");
+        gameTime=120;cpu.m_TurnCounter=200;
+        Check(cpu.TurretUnderFire(0,10)&&objects[2].cmd==CMD_ATTACK,"the fight goes on while the shooter is there");
+        objects[9].team=0;gameTime=140;cpu.m_TurnCounter=220;
+        Check(cpu.TurretUnderFire(0,10)&&objects[2].cmd==CMD_GO&&objects[2].where.x==600,"the shooter gone, it drives on to its place");
+        Check(cpu.m_TurretFight[0]==0,"the fight is over");
+        objects[10].team=1;objects[10].pos=Vector(250,0,0);nearestFoe=10;
+        Check(cpu.TurretUnderFire(0,10)&&objects[2].cmd==CMD_NONE,"an enemy close but out of reach: it stops and deploys instead of driving into it");
+        objects[2].cmd=CMD_FOLLOW;
+        Check(!cpu.TurretUnderFire(0,10)&&cpu.m_TurretFight[0]==0,"another order ends the fight and is left alone");}
     Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);
     view.fixedDefenses=3;const Vector ordinaryPicket=d.PicketPlace(view,0);
     view.fixedDefenses=4;const Vector boldPicket=d.PicketPlace(view,0);
@@ -241,6 +263,23 @@ int main() {
         "old Hunt cannot replace perimeter Defend while the engine queues its Go To");
     d.m_Turn+=4*d.m_TPS;d.StartTurrets(1);
     Check(d.m_Turret[0].job!=TURRET_BASE_MOVING,"a later manual Hunt can still replace perimeter Defend");
+    // Fresh from the factory, the engine gives a turret its way out again
+    // after the job's own Go To (seen in play: every new turret's Defend
+    // dropped, and the next turrets took the same free posts).
+    Reset(d);
+    Check(d.StartBaseTurret(2,40),"a new turret takes perimeter Defend");
+    const Vector station(d.m_Turret[0].x,0,d.m_Turret[0].z);
+    objects[2].cmd=CMD_GO; objects[2].where=Vector(-400,0,-300);
+    d.m_Turn+=d.m_TPS; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_NONE,"a Go To far elsewhere is the player's and ends the job at once");
+    Reset(d);
+    Check(d.StartBaseTurret(2,40),"a new turret takes perimeter Defend again");
+    objects[2].cmd=CMD_GO; objects[2].where=Vector(objects[2].pos.x+25,0,objects[2].pos.z);
+    d.m_Turn+=10*d.m_TPS; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_BASE_MOVING,"the way out of the factory, a Go To a few metres off, keeps the job");
+    objects[2].cmd=CMD_NONE; d.m_Turn+=d.m_TPS; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_BASE_MOVING&&objects[2].cmd==CMD_GO&&fabsf(objects[2].where.x-station.x)<1.0f&&fabsf(objects[2].where.z-station.z)<1.0f,
+        "out of the factory, the job sends it on to its post");
     Reset(d);
     Check(d.StartBaseTurret(2,10),"turret Defend accepts near-base depth");
     Check(DistanceSquared3(objects[2].where,objects[3].pos)<=85.1f*85.1f,"10 percent stays beside the recycler");
@@ -497,6 +536,13 @@ int main() {
     objects[11].team=0; objects[12].team=3; objects[12].pos=Vector(0,0,300); d.m_ScavEntry[0].h=12;
     d.UpdateTurret(0,10);
     Check(d.m_Turret[0].pool==12,"turret retains an allied pool when its extractor upgrades");
+    // With a base to defend, a turret Secure Pools sends nowhere takes Defend
+    // at the next Deepness (seen in play: Defend Pools put half of a group in
+    // a row by the pool next to the base).
+    Reset(d); d.m_NumDeposits=0; d.SetDefendDepth(60);
+    Secure(d,true);
+    Check(d.m_Turret[0].job==TURRET_BASE_MOVING && d.m_Turret[0].slot==60 && strstr(lastMessage,"take Defend")!=NULL,
+        "no safe pool: the turret takes a Defend post of its base at the next Deepness");
     Reset(d); objects[10].pos=Vector(1800,0,0); objects[11].team=1; objects[11].pos=Vector(0,0,350);
     d.m_NumScavEntries=1; d.m_ScavEntry[0].h=11; d.m_ScavEntry[0].team=1; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[11].pos;
     Secure(d,true);
@@ -720,6 +766,45 @@ int main() {
     objects[7].team=0;
     depot=false;
     Check(d.RepairSpot(1,Vector(0,0,0),750,depot,true,false)==0&&!depot,"a dead service bay is not a repair spot");
+    // Towers make Defend Pools turrets spare: one tower keeps one turret,
+    // two keep none; the spare ones move on to the pools that need them.
+    Reset(d);{
+        objects[300].team=1;objects[300].cls="CLASS_RECYCLER";bases[1][DLL_TEAM_SLOT_RECYCLER]=300;
+        objects[301].team=2;objects[301].cls="CLASS_RECYCLER";objects[301].pos=Vector(2000,0,0);bases[2][DLL_TEAM_SLOT_RECYCLER]=301;
+        const Vector pools[3]={Vector(600,0,0),Vector(900,0,300),Vector(300,0,-400)};
+        d.m_NumScavEntries=3;
+        for(int i=0;i<3;++i) {objects[302+i].team=1;objects[302+i].cls="CLASS_EXTRACTOR";objects[302+i].pos=pools[i];
+            d.m_ScavEntry[i].h=302+i;d.m_ScavEntry[i].team=1;d.m_ScavEntry[i].deployed=true;d.m_ScavEntry[i].pos=pools[i];}
+        objects[310].team=1;objects[310].cls="CLASS_TURRET";objects[310].pos=Vector(620,0,30);
+        d.m_NumGuns=1;d.m_Gun[0].h=310;d.m_Gun[0].team=1;d.m_Gun[0].pos=objects[310].pos;
+        d.m_NumTurrets=3;
+        for(int k=0;k<3;++k) {const Handle h=320+k;objects[h].team=1;objects[h].cls="CLASS_TURRETTANK";objects[h].pos=Vector(640.0f+10*k,0,-30);
+            d.m_Turret[k]={};d.m_Turret[k].h=h;d.m_Turret[k].job=TURRET_ON_STATION;d.m_Turret[k].pool=302;d.m_Turret[k].slot=k;
+            d.m_Turret[k].x=objects[h].pos.x;d.m_Turret[k].z=objects[h].pos.z;d.m_Turret[k].started=d.m_Turn-1000;}
+        objects[320].deployed=true;
+        d.RebalancePoolTurrets(1);
+        Check(d.m_Turret[0].job==TURRET_ON_STATION&&d.m_Turret[0].pool==302,"with one tower at the pool, the deployed turret stays");
+        Check(d.m_Turret[1].job==TURRET_MOVING&&d.m_Turret[2].job==TURRET_MOVING&&d.m_Turret[1].pool!=302&&d.m_Turret[2].pool!=302,
+            "the two spare turrets move on");
+        Check(d.m_Turret[1].pool==303,"the first goes to the undefended pool nearest the enemy");
+        Check(d.m_Turret[2].pool==304,"the next to the pool that has nobody yet");
+        objects[311].team=1;objects[311].cls="CLASS_TURRET";objects[311].pos=Vector(580,0,-30);
+        d.m_NumGuns=2;d.m_Gun[1].h=311;d.m_Gun[1].team=1;d.m_Gun[1].pos=objects[311].pos;
+        d.RebalancePoolTurrets(1);
+        Check(d.m_Turret[0].job==TURRET_MOVING&&d.m_Turret[0].pool!=302,"with two towers, the last turret moves on too");
+        Reset(d);
+        bases[1][DLL_TEAM_SLOT_RECYCLER]=300;objects[300].team=1;objects[300].cls="CLASS_RECYCLER";
+        bases[2][DLL_TEAM_SLOT_RECYCLER]=301;objects[301].team=2;objects[301].cls="CLASS_RECYCLER";objects[301].pos=Vector(2000,0,0);
+        d.m_NumScavEntries=2;
+        for(int i=0;i<2;++i) {objects[302+i].team=1;objects[302+i].cls="CLASS_EXTRACTOR";objects[302+i].pos=pools[i];
+            d.m_ScavEntry[i].h=302+i;d.m_ScavEntry[i].team=1;d.m_ScavEntry[i].deployed=true;d.m_ScavEntry[i].pos=pools[i];}
+        d.m_NumTurrets=2;
+        for(int k=0;k<2;++k) {const Handle h=320+k;objects[h].team=1;objects[h].cls="CLASS_TURRETTANK";objects[h].pos=Vector(640.0f+10*k,0,-30);
+            d.m_Turret[k]={};d.m_Turret[k].h=h;d.m_Turret[k].job=TURRET_ON_STATION;d.m_Turret[k].pool=302;d.m_Turret[k].started=d.m_Turn-1000;}
+        d.m_NumGuns=0;
+        d.RebalancePoolTurrets(1);
+        Check(d.m_Turret[0].pool==302&&d.m_Turret[1].pool==302&&d.m_Turret[0].job==TURRET_ON_STATION,"no tower at the pool: its turrets stay");
+    }
     printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

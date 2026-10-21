@@ -15,7 +15,7 @@ establish new upstream permission or verify current external licensing terms.
 
 | Channel | Contents |
 |---|---|
-| GitLab repository (gitlab.com/vacuum34/vrv) | VRV source (`src/`), VRV's own data (`mod/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
+| GitLab repository (gitlab.com/vacuum34/vrv) | VRV source (`src/`), VRV's own data (`mod/`), vacuum34's splash art (`splashscreen/`, without screen 8) and sound pack (`sound/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
 | New release ZIP | Five VRV mission DLLs, the explicit reviewed data inventory, installer, generators, documentation, checksums |
 | New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, VRV Setup with the generators, documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview. The native item (0.3.9+) also carries vacuum34's ten own maps |
 
@@ -44,6 +44,7 @@ builder copies them into the item's `Maps` folder. The owner confirmed on
 | Public-template mission framework | Existing attribution and source restrictions below still apply | SDK and study material stay outside packages; local scan results do not grant an upstream license |
 | New VRV source, generators and generated UI | Origins recorded in `PROVENANCE.md`, `CHANGES.md` and credits | Source review and explicit package inventory; a name scan is not proof of authorship |
 | Workshop media | Local preview DDS exists; media files stay outside the source index | Preview is an explicit builder input; no new artwork or permission was assumed |
+| `splashscreen/SplashScreen8.png` | VSR's own intro (`VSR\Extras\intro_2.dds`), one of the 19 splash screens | Ignored by Git, so a clone builds 18 splash screens. The Workshop item carries it only until it goes public, unless the VSR team allows it (`workshop/PERMISSIONS.md`) |
 
 The shell comparison and frozen hashes are recorded under the workspace's
 `.saipen/evidence/T-45-*` and `T-85-frozen-manifest.json`. Existing baseline

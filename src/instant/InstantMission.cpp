@@ -635,6 +635,19 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 		s.FirstAIPSwitch = CpuDirector::DEFAULT_FIRST_AIP_SWITCH;
 	}
 	s.NumHumans = 1;
+	// The computers' brain follows Difficulty (CpuTactics: Easy, Medium, Hard).
+	s.Brain = 1 + ((m_Difficulty < 0) ? 0 : ((m_Difficulty > 2) ? 2 : m_Difficulty));
+	VrvTestBrain(s.Brain);
+	// Computer Scrap (options.instant.bool21, VRV's main page): 0 Normal,
+	// 1 None, 2 Low, 3 High, 4 Max; anything else is Normal. Maps without
+	// VRV's pages keep the force-based income.
+	if(m_VrvPages)
+	{
+		static const int kScrapLevels[] = { CpuTactics::SCRAP_NORMAL, CpuTactics::SCRAP_NONE, CpuTactics::SCRAP_LOW,
+			CpuTactics::SCRAP_HIGH, CpuTactics::SCRAP_MAX };
+		const int choice = IFace_GetInteger("options.instant.bool21");
+		s.ScrapLevel = 1 + (((choice >= 0) && (choice <= 4)) ? kScrapLevels[choice] : CpuTactics::SCRAP_NORMAL);
+	}
 
 	s.HumanGroup = IFace_GetInteger("options.instant.int16");
 	if(s.HumanGroup <= 0)
@@ -897,6 +910,8 @@ if(m_HumanScrapCheat < 0)
 				m_HumanTeamRace = kRACE_SCION;
 			}
 		}
+
+		VrvTestAip(m_CustomAIPStr, m_CustomAIPStrLen);
 
 		m_MyForce=GetInstantMyForce();
 		m_CompForce=GetInstantCompForce();

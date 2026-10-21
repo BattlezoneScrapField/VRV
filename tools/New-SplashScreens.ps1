@@ -1,0 +1,124 @@
+<# Makes VRV's splash screens (splashscreen\*.png and *.jpg, vacuum34's art)
+   into the DDS files the game shows while it starts (src/shared/SplashScreen.cpp
+   puts one of them in place at random for the next start):
+   build\splash\vrv_splash01.dds and on, in the order of the number in each
+   source name, and intro.dds, the first one, for the very first start.
+
+   Each is 1920x1080 like the stock intro.dds (art cut wider for the cinema
+   keeps all of it, with black bars; smaller art scaled up), BC7 sRGB
+   without mips: 2 MB.
+   The stock BC1 takes 1 MB but loses faint stars, thin lines and gradients
+   (38-43 dB against the source, BC7 46-52 dB); 1600x900 BC7 blurs the text
+   (40-43 dB); uncompressed 1920x1080 takes 8 MB.
+
+   texconv (Microsoft DirectXTex) encodes. The first run fetches it into
+   tools\DirectXTex and keeps it only with a valid Microsoft signature.
+   Outputs are made again only when a source changes. Returns the outputs. #>
+[CmdletBinding()]
+param(
+	[string]$SourceRoot,
+	[string]$OutDir,
+	[string]$TexConv
+)
+$ErrorActionPreference = 'Stop'
+$repo = if ($SourceRoot) { [IO.Path]::GetFullPath($SourceRoot) } else { Split-Path $PSScriptRoot -Parent }
+$sources = Join-Path $repo 'splashscreen'
+if (-not $OutDir) { $OutDir = Join-Path $repo 'build\splash' }
+if (-not $TexConv) { $TexConv = Join-Path $repo 'tools\DirectXTex\texconv.exe' }
+$width = 1920; $height = 1080
+# DX10 header, DXGI_FORMAT_BC7_UNORM_SRGB, one mip: 16 bytes for each 4x4 block.
+$ddsLength = 148 + ($width / 4) * ($height / 4) * 16
+if (-not (Test-Path -LiteralPath $sources -PathType Container)) { return @() }
+
+$files = @(Get-ChildItem -LiteralPath $sources -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })
+$numbered = @($files | ForEach-Object {
+	$m = [regex]::Match($_.BaseName, '\d+')
+	if (-not $m.Success) { throw "Splash screen without a number in its name: $($_.Name)" }
+	[pscustomobject]@{ Number = [int]$m.Value; File = $_ }
+} | Sort-Object Number)
+if (-not $numbered.Count) { return @() }
+if ($numbered.Count -gt 99) { throw 'More than 99 splash screens (vrv_splash01..99).' }
+$dup = $numbered | Group-Object Number | Where-Object Count -gt 1 | Select-Object -First 1
+if ($dup) { throw "Two splash screens share number $($dup.Name): $(@($dup.Group.File.Name) -join ', ')" }
+
+function Test-Splash([string]$Path) {
+	if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+	$bytes = [IO.File]::ReadAllBytes($Path)
+	return ($bytes.Length -eq $ddsLength) -and ([Text.Encoding]::ASCII.GetString($bytes, 0, 4) -eq 'DDS ') -and
+		([Text.Encoding]::ASCII.GetString($bytes, 84, 4) -eq 'DX10') -and ([BitConverter]::ToUInt32($bytes, 12) -eq $height) -and
+		([BitConverter]::ToUInt32($bytes, 16) -eq $width) -and ([BitConverter]::ToUInt32($bytes, 128) -eq 99) -and
+		([BitConverter]::ToUInt32($bytes, 28) -le 1)
+}
+
+$outputs = @()
+for ($i = 0; $i -lt $numbered.Count; $i++) { $outputs += Join-Path $OutDir ('vrv_splash{0:D2}.dds' -f ($i + 1)) }
+$outputs += Join-Path $OutDir 'intro.dds'
+# The sources and this script: a new layout rule makes them all again.
+$stamp = (@((Get-FileHash -LiteralPath $PSCommandPath).Hash) + @($numbered | ForEach-Object { '{0}|{1}|{2}' -f $_.File.Name, $_.File.Length, $_.File.LastWriteTimeUtc.Ticks })) -join "`n"
+$stampFile = Join-Path $OutDir 'sources.txt'
+$current = (Test-Path -LiteralPath $stampFile) -and ([IO.File]::ReadAllText($stampFile) -eq $stamp) -and
+	-not @($outputs | Where-Object { -not (Test-Splash $_) }).Count
+if (-not $current) {
+	if (-not (Test-Path -LiteralPath $TexConv -PathType Leaf)) {
+		$download = Join-Path ([IO.Path]::GetTempPath()) ('VRV-texconv-' + [guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $download | Out-Null
+		try {
+			$exe = Join-Path $download 'texconv.exe'
+			[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+			Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/microsoft/DirectXTex/releases/latest/download/texconv.exe' -OutFile $exe
+			$signature = Get-AuthenticodeSignature -LiteralPath $exe
+			if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+				throw "texconv.exe from GitHub is not signed by Microsoft ($($signature.Status))."
+			}
+			New-Item -ItemType Directory -Force -Path (Split-Path $TexConv -Parent) | Out-Null
+			Move-Item -LiteralPath $exe -Destination $TexConv
+		} finally {
+			Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
+		}
+	}
+	Add-Type -AssemblyName System.Drawing
+	$work = Join-Path ([IO.Path]::GetTempPath()) ('VRV-splash-' + [guid]::NewGuid().ToString('N'))
+	New-Item -ItemType Directory -Path $work | Out-Null
+	try {
+		for ($i = 0; $i -lt $numbered.Count; $i++) {
+			$image = [Drawing.Image]::FromFile($numbered[$i].File.FullName)
+			try {
+				# The whole picture on 16:9 black: art cut for the cinema (wider)
+				# gets bars above and below, narrower art at the sides. One within
+				# 2 % of 16:9 (1360x768) fills the frame.
+				$aspect = ($image.Width / $image.Height) / ($width / $height)
+				$place = if ([Math]::Abs($aspect - 1.0) -le 0.02) { New-Object Drawing.Rectangle 0, 0, $width, $height }
+					elseif ($aspect -gt 1.0) { $h = [int][Math]::Round($height / $aspect); New-Object Drawing.Rectangle 0, ([int](($height - $h) / 2)), $width, $h }
+					else { $w = [int][Math]::Round($width * $aspect); New-Object Drawing.Rectangle ([int](($width - $w) / 2)), 0, $w, $height }
+				$bitmap = New-Object Drawing.Bitmap $width, $height, ([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+				try {
+					$graphics = [Drawing.Graphics]::FromImage($bitmap)
+					try {
+						$graphics.Clear([Drawing.Color]::Black)
+						$graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+						$graphics.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+						$graphics.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::HighQuality
+						$attributes = New-Object Drawing.Imaging.ImageAttributes
+						$attributes.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY) # no dark seam at the edges
+						$graphics.DrawImage($image, $place, 0, 0, $image.Width, $image.Height, [Drawing.GraphicsUnit]::Pixel, $attributes)
+					} finally { $graphics.Dispose() }
+					$bitmap.Save((Join-Path $work ('vrv_splash{0:D2}.png' -f ($i + 1))), [Drawing.Imaging.ImageFormat]::Png)
+				} finally { $bitmap.Dispose() }
+			} finally { $image.Dispose() }
+		}
+		& $TexConv -nologo -y -f BC7_UNORM_SRGB -srgb -m 1 -o $work (Join-Path $work 'vrv_splash*.png') | Out-Null
+		if ($LASTEXITCODE) { throw "texconv failed ($LASTEXITCODE)." }
+		New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+		Get-ChildItem -LiteralPath $OutDir -File -Filter 'vrv_splash*.dds' | Remove-Item -Force
+		for ($i = 0; $i -lt $numbered.Count; $i++) {
+			$made = Join-Path $work ('vrv_splash{0:D2}.dds' -f ($i + 1))
+			if (-not (Test-Splash $made)) { throw "texconv made no 1920x1080 BC7 sRGB DDS for $($numbered[$i].File.Name)." }
+			Copy-Item -LiteralPath $made -Destination $outputs[$i]
+		}
+		Copy-Item -LiteralPath $outputs[0] -Destination (Join-Path $OutDir 'intro.dds') -Force
+		[IO.File]::WriteAllText($stampFile, $stamp)
+	} finally {
+		Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+	}
+}
+$outputs | ForEach-Object { Get-Item -LiteralPath $_ }

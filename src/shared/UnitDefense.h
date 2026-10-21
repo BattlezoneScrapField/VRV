@@ -81,8 +81,9 @@ public:
 	// Returns false when h cannot defend.
 	bool StartDefend(Handle h);
 	// Perimeter job uses the existing saved turret record; slot stores its
-	// depth limit so loaded jobs retain the order's own setting.
-	bool StartBaseTurret(Handle h, int Deepness);
+	// depth limit so loaded jobs retain the order's own setting. Computer
+	// turrets take it too when Computer is set (AiDispatch hands them over).
+	bool StartBaseTurret(Handle h, int Deepness, bool Computer = false);
 	bool CanAcceptOrder(int Team, const std::vector<Handle> &Units, bool AllowTurrets) const;
 	// Pre-register the complete validated selection before any job is changed.
 	bool PrepareOrder(int Team, const std::vector<Handle> &Units, bool AllowTurrets);
@@ -106,6 +107,8 @@ public:
 	int GetTurretSecureShare(void) const { return m_TurretSecureShare; }
 	void SetTurretDefendShare(int Share) { m_TurretDefendShare = (Share < 10) ? 10 : ((Share > 100) ? 100 : Share); }
 	int GetTurretDefendShare(void) const { return m_TurretDefendShare; }
+	// Defend Deepness (10..100 %) of a turret Secure Pools sends to Defend.
+	void SetDefendDepth(int Depth) { m_DefendDepth = (Depth < 10) ? 10 : ((Depth > 100) ? 100 : Depth); }
 	// Quiet (talkative auto units off, local games): every order is a line
 	// on the radio, so guards and pickets take their place once and wait
 	// there instead of patrolling (a new point every kPATROL_SECONDS).
@@ -196,6 +199,11 @@ private:
 		float shotSeen;     // GetLastEnemyShot() at the last look
 		Handle fight;       // the enemy it answers on its way, 0 = none
 		int fightStarted;
+		// Defend base: a pod or bay it drives to first, hurt and undeployed
+		// (not saved: a loaded turret goes straight to its post).
+		Handle repairSpot;
+		int repairStarted;
+		int repairDepot;
 	};
 
 	struct Foe
@@ -311,13 +319,16 @@ private:
 	int RoamerIndex(const TeamView &V, Handle h) const;
 
 	void StartTurrets(int Team);
+	bool SendToPoolPlace(int t, Handle Pool, const Vector &Center, int Count, int Team);
+	void RebalancePoolTurrets(int Team);
 	bool SecurePoolSafe(int Team, const Vector &From, const Vector &To, Handle Pool, int Mode = -1, bool Combat = false,
 		bool FixedOnly = false) const;
 	bool SecureRoute(int Team, const Vector &From, const Vector &To, Handle Pool, Vector &Via, int Mode = -1, bool Combat = false) const;
 	bool SecureStation(int Team, Handle Turret, Handle Pool, const Vector &Wanted, Vector &Place, Vector &Via, int Mode = -1) const;
 	void ResumeDefend(int u);
-	void ResumeDefendPools(int t);
+	void ResumeTurretDefend(int t);
 	void UpdateTurret(int t, int TPS);
+	bool TurretGotoIsJobs(const Turret &T) const;
 	Handle EnemyBase(int Team, const Vector &Where) const;
 	// The team's recycler (else factory): the engine's team slot, with a scan
 	// of live friendly base objects when that slot is not filled yet.
@@ -356,6 +367,7 @@ private:
 	float m_RepairRatio;
 	int m_TurretSecureShare;
 	int m_TurretDefendShare; // Settings saved by the owning UnitOrders tail.
+	int m_DefendDepth;       // The owning UnitOrders' Defend Deepness, set by it (not saved here).
 	bool m_Quiet;
 	bool m_Dirty[MAX_TEAMS];
 	int m_NextAssign[MAX_TEAMS];

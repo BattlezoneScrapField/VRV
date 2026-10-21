@@ -114,6 +114,7 @@ static const int kTAIL_TAG10 = 0x41544E48; // HNTA: independent AutoBuild choice
 static const int kTAIL_TAG11 = 0x42544E48; // HNTB: independent Defend Pools turret share.
 static const int kTAIL_TAG12 = 0x43544E48; // HNTC: AutoBaseNav setting, anchors and beacons.
 static const int kTAIL_TAG13 = 0x44544E48; // HNTD: HNTC, then the APC block (AiDispatch::SaveApcs) after this tail.
+static const int kTAIL_TAG14 = 0x45544E48; // HNTE: HNTD followed by the new-turret job; the APC block still follows.
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -137,6 +138,9 @@ static const float kHOME_DISTANCE = 120.0f;
 // scrap either.
 static const float kSCAVENGE_MOVED = 10.0f;
 static const int kSCAVENGE_STUCK_SECONDS = 30;
+// Loose scrap this close to the recycler keeps one scavenger collecting it
+// (a scavenger on Scavenge within this plus 100 m of the base counts).
+static const float kHOME_SCRAP_RANGE = 300.0f;
 // Repair trips: service pods this close count; repaired at this health; a
 // trip ends after this long; the bay repairs units this close to it; after
 // a trip that did not repair it, or with nowhere to go, it tries again after
@@ -215,7 +219,12 @@ static const char *kOPT_AUTOTARGET_VAR = "vrv.orders.autotarget";
 static const char *kOPT_TURRET_SECURE_SHARE_VAR = "vrv.orders.turretsecureshare";
 static const char *kOPT_TURRET_DEFEND_SHARE_VAR = "vrv.orders.turretdefendshare";
 static const char *kOPT_SECURE_MODE_VAR = "vrv.orders.securemode";
-enum { kTURRET_SECURE_SHARE_DEFAULT = 50, kTURRET_SECURE_SHARE_MIN = 10, kTURRET_SECURE_SHARE_MAX = 100 };
+enum { kTURRET_SECURE_SHARE_DEFAULT = 100, kTURRET_SECURE_SHARE_MIN = 10, kTURRET_SECURE_SHARE_MAX = 100 };
+// Defend Pools sends this share of the turrets by default (the rest hold).
+static const int kTURRET_DEFEND_SHARE_DEFAULT = 100;
+// The job a newly built turret starts (UnitOrders::NEW_TURRET_*).
+static const char *kOPT_NEW_TURRETS_VAR = "vrv.orders.newturrets";
+static const char *const kNEW_TURRETS_NAME[] = { "Defend", "Defend Pools", "Secure Pools" };
 
 // New units: a craft built this long after the start is new; it starts its
 // job this long after it was built (the game has put it in a group then).
@@ -338,8 +347,8 @@ static void NormalizeMenuSliders(void)
 		{ kOPT_APC_WAIT_VAR, 10, 120, 30 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
-		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, 50 },
-		{ kOPT_TURRET_DEFEND_SHARE_VAR, 10, 100, 50 },
+		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, kTURRET_SECURE_SHARE_DEFAULT },
+		{ kOPT_TURRET_DEFEND_SHARE_VAR, 10, 100, kTURRET_DEFEND_SHARE_DEFAULT },
 		{ kOPT_HEAL_RECYCLER_VAR, 0, 95, 50 },
 		{ kOPT_HEAL_FACTORY_VAR, 0, 95, 30 },
 		{ kOPT_HEAL_BUILDINGS_VAR, 0, 95, 0 },
@@ -378,6 +387,16 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		int profile[VrvPreferences::COUNT]; VrvPreferences::Load(profile);
 		IFace_SetInteger(kESCAPE_LANDING_VAR, profile[VrvPreferences::ORDERS-1]);
+		// Graphics: Default FOV (on entry) 90 and Anisotropic Filtering 16
+		// until the player picks others in Esc > Graphics, which the
+		// preference poll (HoverAces) then remembers. Local games only: a
+		// network game leaves the player's own settings.
+		if(!IsNetworkOn())
+		{
+			VrvPreferences::Apply(profile, VrvPreferences::GRAPHICS, VrvPreferences::COUNT);
+			VrvLog("Orders: graphics defaults: FOV %d, anisotropic filtering %d", profile[VrvPreferences::FOV],
+				profile[VrvPreferences::ANISOTROPY]);
+		}
 		if(IFace_GetInteger("script.vrv.escape.refreshready")!=1)
 		{
 			IFace_CreateCommand("script.vrv.escape.refresh");
@@ -428,7 +447,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		if(defaults)
 		{
 			int values[VrvPreferences::COUNT]; VrvPreferences::Defaults(values);
-			VrvPreferences::Apply(values,0,VrvPreferences::COUNT);
+			VrvPreferences::Apply(values,0,VrvPreferences::GRAPHICS); // the game's graphics are not VRV's to reset
 			return true; // Simulation polling applies the edits after the UI event.
 		}
 		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover"}) IFace_Deactivate(name);
@@ -611,6 +630,9 @@ void UnitOrders::Init(void)
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 40;
 	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
+	m_PodHintOn = false;
+	m_PodHint = 0;
+	m_PodHintName[0] = '\0';
 	m_NativeFollowSequence = m_NativeFollowFrames = 0;
 	m_Hunt.Init();
 	m_OptionsTurn = 0;
@@ -639,12 +661,13 @@ void UnitOrders::Init(void)
 	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
 	m_TurretSecureShareSeen = kTURRET_SECURE_SHARE_DEFAULT;
 	m_Defense.SetTurretSecureShare(m_TurretSecureShare);
-	m_TurretDefendShare = 50;
+	m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoBaseNav = 1;
 	memset(m_BaseNav, 0, sizeof(m_BaseNav));
 	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
 	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
+	m_NewTurrets = NEW_TURRET_DEFEND;
 	memset(m_ScoutPainted, 0, sizeof(m_ScoutPainted));
 	m_ScoutPaintTurn = -1000;
 }
@@ -1291,6 +1314,7 @@ int UnitOrders::StartSecureOrder(int Team, const std::vector<Handle> &Units, int
 	if(previousShare < kTURRET_SECURE_SHARE_MIN || previousShare > kTURRET_SECURE_SHARE_MAX)
 		previousShare = kTURRET_SECURE_SHARE_DEFAULT;
 	m_Defense.SetTurretSecureShare(TurretShare);
+	m_Defense.SetDefendDepth(m_DefendDeepness);
 	int accepted = 0;
 	if(!turrets.empty()) accepted += m_Defense.StartSecureTurrets(Team, turrets.data(), (int)turrets.size(), m_Pool, m_NumPools);
 	if(!combat.empty()) accepted += m_Defense.StartSecureUnits(Team, combat.data(), (int)combat.size(), m_Pool, m_NumPools);
@@ -1832,6 +1856,8 @@ void UnitOrders::Execute(int TPS)
 		if(localInputs)
 			UpdateScoutPaint(localTeam, TPS);
 		UpdateAutoTarget(localTeam, TPS);
+		if((m_TurnCounter % TPS) < kCHECK_TURNS)
+			UpdatePodHint(localTeam);
 		StartNewUnits(TPS);
 		if(localInputs) AdoptHunts(TPS);
 		// The controller consumes saved world state, never local input. Existing
@@ -1894,6 +1920,17 @@ void UnitOrders::Execute(int TPS)
 			}
 			const Handle fh = m_Fighter[f];
 			if(m_Hunt.HasJob(fh)) continue;
+			// The player flies it now (jumped in from another craft): never an
+			// order of ours (seen in play: "Go To" again and again in the
+			// message box while the player's craft was low on health).
+			if(IsPlayer(fh))
+			{
+				m_FighterInGoto[f] = 0;
+				m_FighterForced[f] = 0;
+				m_HuntRepairSpot[f] = 0;
+				m_HuntFlankUntil[f] = 0;
+				continue;
+			}
 			const int fteam = GetTeamNum(fh);
 			if(IsHumanTeam(fteam))
 			{
@@ -1928,6 +1965,11 @@ void UnitOrders::Execute(int TPS)
 				m_HuntTarget[f] = 0;
 				continue;
 			}
+			if(IsPlayer(m_Fighter[f]))
+			{
+				m_HuntRepairSpot[f] = 0;
+				continue;
+			}
 			if(!m_Hunt.HasJob(m_Fighter[f])) UpdateHunter(f, TPS);
 		}
 	}
@@ -1953,6 +1995,7 @@ void UnitOrders::Execute(int TPS)
 	// The shared automation settings also apply to defenders in MPI.
 	m_Defense.SetRepairRatio(m_ReactiveGoto ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
 	m_Defense.SetQuiet(Quiet());
+	m_Defense.SetDefendDepth(m_DefendDeepness); // turrets Secure Pools sends to Defend
 	m_Defense.Execute(m_TurnCounter, TPS);
 	if(m_ReactiveGoto && localAutomation)
 	{
@@ -2237,6 +2280,63 @@ static bool JammerBlocksTarget(int Team, const Vector &Observer, int TargetTeam,
 		if(JammerTeamFilter(jammer.scannerFilter,jammer.team,Team) && DistanceSquared3(Observer,jammer.pos)<=range2) return true;
 	}
 	return false;
+}
+
+// Easy: while the player's own craft is badly hurt, the nearest service pod
+// (else the service bay) carries an objective marker, "Pick up pod". A pod
+// that is taken or gone hands the marker to the next one; once the craft is
+// whole again the marker goes. HUD only: the player is never given an order
+// (those showed up as "Go To" again and again in the message box).
+void UnitOrders::UpdatePodHint(int Team)
+{
+	const Handle player = GetPlayerHandle(Team);
+	const bool alive = (player != 0) && IsAround(player) && IsAlive2(player) && IsCraftButNotPerson(player);
+	if(!m_PodHintOn || IsNetworkOn() || !alive)
+	{
+		ClearPodHint(Team);
+		return;
+	}
+	const float health = GetHealth(player);
+	const float low = (m_Tail.settings.RepairPercent / 100.0f > 0.3f) ? m_Tail.settings.RepairPercent / 100.0f : 0.3f;
+	if(health >= kREPAIRED)
+	{
+		ClearPodHint(Team);
+		return;
+	}
+	// The marked pod stays marked while it is there.
+	if((m_PodHint != 0) && IsAround(m_PodHint))
+		return;
+	ClearPodHint(Team);
+	// Still badly hurt: the nearest pod there is now.
+	if(health >= low)
+		return;
+	Vector pos;
+	GetPosition(player, pos);
+	bool depot = false;
+	const Handle spot = m_Defense.RepairSpot(Team, pos, 5000.0f, depot, true, false);
+	if(spot == 0)
+		return;
+	const char *name = GetObjectiveName(spot);
+	strcpy_s(m_PodHintName, (name != NULL) ? name : "");
+	m_PodHint = spot;
+	SetObjectiveName(spot, depot ? "Repair at Service Bay" : "Pick up pod");
+	SetObjectiveOn(spot, Team);
+	VrvLog("Pod hint: player at %.0f %%, marks %s %d (%.0f m)", 100.0f * health, depot ? "service bay" : "pod", spot,
+		DistanceTo(player, spot));
+}
+
+void UnitOrders::ClearPodHint(int Team)
+{
+	if(m_PodHint == 0)
+		return;
+	if(IsAround(m_PodHint))
+	{
+		SetObjectiveOff(m_PodHint, Team);
+		if(m_PodHintName[0])
+			SetObjectiveName(m_PodHint, m_PodHintName);
+	}
+	m_PodHint = 0;
+	m_PodHintName[0] = '\0';
 }
 
 void UnitOrders::UpdateAutoTarget(int Team, int TPS)
@@ -2676,7 +2776,21 @@ void UnitOrders::StartNewUnits(int TPS)
 		const bool turret = IsClass(objClass, "CLASS_TURRETTANK");
 		const bool artillery = IsClass(objClass, "CLASS_ARTILLERY");
 		const char *job = NULL;
-		if(scav || truck || turret || (IsFighterClass(objClass) && !artillery && (set.NewUnits == NEW_HUNT)))
+		// Loose scrap by the base and nobody on it: the new scavenger collects
+		// it instead of looking for a pool.
+		if(scav && set.ScavAuto && NeedScrapKeeper(GetTeamNum(h), h, TPS))
+		{
+			SetCommand(h, CMD_SCAVENGE, kPLAYER_PRIORITY);
+			job = "Scavenge (the loose scrap by the base)";
+		}
+		// A turret starts the job chosen for new turrets; Defend Pools takes
+		// one that Defend or Secure Pools cannot (no base, no free pool).
+		else if(turret && (m_NewTurrets == NEW_TURRET_DEFEND) && m_Defense.StartBaseTurret(h, m_DefendDeepness))
+			job = "Defend";
+		else if(turret && (m_NewTurrets == NEW_TURRET_SECURE) &&
+			(m_Defense.StartSecureTurrets(GetTeamNum(h), &h, 1, m_Pool, m_NumPools, m_SecureMode) > 0))
+			job = "Secure Pools";
+		else if(scav || truck || turret || (IsFighterClass(objClass) && !artillery && (set.NewUnits == NEW_HUNT)))
 		{
 			// Find Pool, Heal All, Defend Pools and Hunt are the Hunt command.
 			SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
@@ -2713,6 +2827,9 @@ void UnitOrders::ScavAutonomy(int TPS)
 	{
 		if(!teams[team])
 			continue;
+		// Loose scrap by the base and nobody collecting it there: one
+		// scavenger (KeepScrapNearBase below) does, before any takes a pool.
+		const bool needKeeper = NeedScrapKeeper(team, 0, TPS);
 		// Pools free and safe for this team: -1 not looked at yet.
 		signed char poolOk[MAX_POOLS];
 		memset(poolOk, -1, sizeof(poolOk));
@@ -2757,12 +2874,15 @@ void UnitOrders::ScavAutonomy(int TPS)
 			if(ScavRepair(s, TPS))
 				continue;
 			// With autonomy enabled, one healthy scavenger takes a free pool
-			// before loose-scrap redistribution. Hold, Go To and Follow stay manual.
+			// before loose-scrap redistribution. Hold, Go To and Follow stay
+			// manual, and so does Scavenge while there is scrap to collect: only
+			// a scavenger standing about or out of scrap goes for a pool (seen in
+			// play: scavengers ordered to Scavenge were sent to pools).
 			idle[s] = stuck || (standing && ((m_TurnCounter - m_Tail.scavIdleSince[s]) >= kIDLE_SECONDS * TPS));
 			stuckScav[s] = stuck;
 			const float health = GetHealth(scav);
 			if((m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE) &&
-				(standing || (command == CMD_SCAVENGE)) && (health >= kAUTO_DEPLOY_HEALTH))
+				(standing || stuck) && (health >= kAUTO_DEPLOY_HEALTH))
 			{
 				for(int p = 0; p < m_NumPools; ++p)
 				{
@@ -2816,6 +2936,15 @@ void UnitOrders::ScavAutonomy(int TPS)
 
 
 		}
+		// The scrap by the base first: the free scavenger nearest the base
+		// collects it (the one picked for a pool too, which then waits).
+		int keeper = -1;
+		if(needKeeper)
+		{
+			keeper = KeepScrapNearBase(team, idle, stuckScav);
+			if(keeper == bestS)
+				bestS = -1;
+		}
 		// One scavenger per team and pass deploys.
 		if(bestS >= 0)
 		{
@@ -2826,9 +2955,88 @@ void UnitOrders::ScavAutonomy(int TPS)
 			m_Tail.scavIdleSince[bestS] = -1;
 		}
 		for(int s = 0; s < m_NumScavs; ++s)
-			if(idle[s] && (s != bestS))
+			if(idle[s] && (s != bestS) && (s != keeper))
 				ScavIdle(s, TPS, stuckScav[s]);
 	}
+}
+
+// True when loose scrap lies within kHOME_SCRAP_RANGE of Team's recycler and
+// none of its scavengers (Exclude aside) is collecting there: on Scavenge,
+// moving, near the base, or driving to scrap there.
+bool UnitOrders::NeedScrapKeeper(int Team, Handle Exclude, int TPS) const
+{
+	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	if((recy == 0) || !IsAround(recy))
+		return false;
+	Vector home;
+	GetPosition(recy, home);
+	if(!m_Defense.ScrapNear(home, kHOME_SCRAP_RANGE))
+		return false;
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		const Handle scav = m_Scav[s];
+		if((scav == 0) || (scav == Exclude) || !IsAround(scav) || (GetTeamNum(scav) != Team) || IsDeployed(scav))
+			continue;
+		const int command = GetCurrentCommand(scav);
+		const bool collecting = (command == CMD_SCAVENGE) && ((m_TurnCounter - m_Tail.scavMovedTurn[s]) < kSCAVENGE_STUCK_SECONDS * TPS);
+		const bool going = (command == CMD_GO) && (m_ScavPool[s] < 0) && (m_Tail.scavIdleStep[s] == IDLE_SCAVENGE) &&
+			(DistanceXZ(GetCurrentCommandWhere(scav), home) < kHOME_SCRAP_RANGE + 100.0f);
+		if((collecting && (DistanceTo(scav, recy) < kHOME_SCRAP_RANGE + 100.0f)) || going)
+			return false;
+	}
+	return true;
+}
+
+// Sends the free scavenger of Team nearest its base (standing, out of scrap,
+// or picked for a pool) to the loose scrap there. Returns its index, -1 if
+// there is none.
+int UnitOrders::KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck)
+{
+	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	if((recy == 0) || !IsAround(recy))
+		return -1;
+	Vector home;
+	GetPosition(recy, home);
+	int best = -1;
+	float bestDistance = 1.0e30f;
+	for(int s = 0; s < m_NumScavs; ++s)
+	{
+		const Handle scav = m_Scav[s];
+		if((scav == 0) || !IsAround(scav) || (GetTeamNum(scav) != Team) || IsDeployed(scav) ||
+			(m_ScavPool[s] >= 0) || (m_Tail.scavAuto[s] != SCAV_NONE) || (GetHealth(scav) < kAUTO_DEPLOY_HEALTH))
+			continue;
+		const int command = GetCurrentCommand(scav);
+		if(!Idle[s] && !Stuck[s] && (command != CMD_NONE) && (command != CMD_SCAVENGE))
+			continue; // Hold, Go To, Follow: the player's
+		const float d = DistanceTo(scav, recy);
+		if(d < bestDistance)
+		{
+			bestDistance = d;
+			best = s;
+		}
+	}
+	if(best < 0)
+		return -1;
+	const Handle scav = m_Scav[best];
+	const Handle zone = m_Defense.PickScrapZone(Team, scav, home, 3);
+	Vector zpos = home;
+	if((zone != 0) && IsAround(zone))
+		GetPosition(zone, zpos);
+	if((zone != 0) && (DistanceXZ(zpos, home) < kHOME_SCRAP_RANGE) && (DistanceTo(scav, zone) > 95.0f))
+	{
+		Goto(scav, SafeGroundNear(zpos.x, zpos.z, 25.0f), kPLAYER_PRIORITY);
+		m_Tail.scavIdleStep[best] = IDLE_SCAVENGE;
+	}
+	else
+	{
+		SetCommand(scav, CMD_SCAVENGE, kPLAYER_PRIORITY);
+		m_Tail.scavIdleStep[best] = IDLE_SCAVENGED;
+	}
+	m_Tail.scavIdleTurn[best] = m_TurnCounter;
+	m_Tail.scavIdleSince[best] = -1;
+	m_Tail.scavMovedTurn[best] = m_TurnCounter;
+	VrvLog("Scavenger autonomy: team %d scavenger %d collects the loose scrap by the base (%.0f, %.0f)", Team, scav, zpos.x, zpos.z);
+	return best;
 }
 
 // Low health: to a service pod or the service bay, then back to what it
@@ -3626,7 +3834,7 @@ void UnitOrders::Options(int TPS)
 			IFace_SetInteger(kOPT_TURRET_SECURE_SHARE_VAR, m_TurretSecureShare);
 			m_Defense.SetTurretSecureShare(m_TurretSecureShare);
 			if(!m_TailLoaded) m_TurretDefendShare = IFace_GetInteger(kOPT_TURRET_DEFEND_SHARE_VAR);
-			if(m_TurretDefendShare < 10 || m_TurretDefendShare > 100) m_TurretDefendShare = 50;
+			if(m_TurretDefendShare < 10 || m_TurretDefendShare > 100) m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 			IFace_SetInteger(kOPT_TURRET_DEFEND_SHARE_VAR, m_TurretDefendShare);
 			m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 			if(!m_TailLoaded) m_SecureMode = IFace_GetInteger(kOPT_SECURE_MODE_VAR);
@@ -3639,6 +3847,9 @@ void UnitOrders::Options(int TPS)
 			if(!m_TailLoaded) m_DefendDeepness=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
 			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=40;
 			IFace_SetInteger(kOPT_DEFEND_DEPTH_VAR,m_DefendDeepness);
+			if(!m_TailLoaded) m_NewTurrets = IFace_GetInteger(kOPT_NEW_TURRETS_VAR);
+			if((m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)) m_NewTurrets = NEW_TURRET_DEFEND;
+			IFace_SetInteger(kOPT_NEW_TURRETS_VAR, m_NewTurrets);
 			if(!m_TailLoaded) m_ApcWaitSeconds = IFace_GetInteger(kOPT_APC_WAIT_VAR);
 			if((m_ApcWaitSeconds < kAPC_WAIT_MIN) || (m_ApcWaitSeconds > kAPC_WAIT_MAX)) m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
 			IFace_SetInteger(kOPT_APC_WAIT_VAR, m_ApcWaitSeconds);
@@ -3660,9 +3871,9 @@ void UnitOrders::Options(int TPS)
 		if(m_HealVars)
 			VrvPreferences::Capture(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
 		m_OptionsTurn = m_TurnCounter;
-		VrvLog("Orders: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, stacked groups %s, "
+		VrvLog("Orders: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, new turrets %s, stacked groups %s, "
 			"auto target %s, turret secure %d %%, talkative %s", set.ScavAuto ? "on" : "off", set.RepairPercent, set.PodSeconds, kNEW_UNITS_NAME[set.NewUnits],
-			set.StackGroups ? "on" : "off", m_AutoTarget ? "on" : "off", m_TurretSecureShare, set.Talkative ? "on" : "off");
+			kNEW_TURRETS_NAME[m_NewTurrets], set.StackGroups ? "on" : "off", m_AutoTarget ? "on" : "off", m_TurretSecureShare, set.Talkative ? "on" : "off");
 		VrvLog("Orders: AutoBuild at Cap: %s, item %d", kPRODUCER_NAME[m_Build.producer], m_Build.item);
 		ShowBuildNames();
 		return;
@@ -3684,6 +3895,12 @@ void UnitOrders::Options(int TPS)
 		const int huntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
 		const int depth=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
 		if(depth>=10 && depth<=100) m_DefendDeepness=depth;
+		const int newTurrets = IFace_GetInteger(kOPT_NEW_TURRETS_VAR);
+		if((newTurrets >= NEW_TURRET_DEFEND) && (newTurrets <= NEW_TURRET_SECURE) && (newTurrets != m_NewTurrets))
+		{
+			m_NewTurrets = newTurrets;
+			VrvLog("Orders: changed in the menu: new turrets %s", kNEW_TURRETS_NAME[m_NewTurrets]);
+		}
 		const int apcWait = IFace_GetInteger(kOPT_APC_WAIT_VAR);
 		if((apcWait >= kAPC_WAIT_MIN) && (apcWait <= kAPC_WAIT_MAX)) m_ApcWaitSeconds = apcWait;
 		if(huntMode >= HuntTactics::CHAOS && huntMode <= HuntTactics::ADAPTIVE) m_HuntMode = huntMode;
@@ -4087,7 +4304,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG13;
+	int tag = kTAIL_TAG14;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -4108,6 +4325,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(m_BaseNav,MAX_TEAMS);
 	ret = ret && Write(m_BaseNavKnown,MAX_TEAMS);
 	ret = ret && Write(m_BaseNavPosition,3*MAX_TEAMS);
+	ret = ret && Write(&m_NewTurrets,1);
 	return ret;
 }
 
@@ -4166,7 +4384,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	memset(m_BaseNav, 0, sizeof(m_BaseNav));
 	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
 	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
-	m_TurretDefendShare = 50;
+	m_NewTurrets = NEW_TURRET_DEFEND;
+	m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
@@ -4186,10 +4405,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTD is HNTC with the APC block after the whole mission tail;
-	// HNTC preserves the complete HNTB prefix, then appends its own block.
+	// HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// block after the whole mission tail; HNTC preserves the complete HNTB
+	// prefix, then appends its own block.
+	const bool hasNewTurrets = tag == kTAIL_TAG14;
+	if(hasNewTurrets) tag = kTAIL_TAG13;
 	m_ApcTailFollows = tag == kTAIL_TAG13;
 	if(m_ApcTailFollows) tag = kTAIL_TAG12;
 	const bool hasBaseNav = tag == kTAIL_TAG12;
@@ -4269,6 +4491,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 			!Read(m_BaseNavPosition,3*MAX_TEAMS)) return false;
 		for(int i=0;i<3*MAX_TEAMS;++i) if(!std::isfinite(m_BaseNavPosition[i])) return false;
 	}
+	if(hasNewTurrets && (!Read(&m_NewTurrets,1) || (m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)))
+		return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;

@@ -9,17 +9,21 @@
 #include "ControllerFixtureInit.h"
 enum { CMD_NONE, CMD_GO, CMD_SCAVENGE, CMD_HUNT, CMD_DEFEND, CMD_FOLLOW, CMD_DEPLOY, CMD_UNDEPLOY };
 enum { Get_GOClass };
+enum { DLL_TEAM_SLOT_RECYCLER };
 struct Object { Vector pos,goal; int cmd,team; float health; bool deployed; };
 static Object objects[50];
-static bool danger,enemyBase,looseScrap;
+static bool danger,enemyBase,looseScrap,homeScrap;
+static Handle recycler;
 static int deployments,checks,failures;
 static bool IsAround(Handle h) { return h>0 && h<50 && objects[h].team!=0; }
 static int GetTeamNum(Handle h) { return objects[h].team; }
 static bool IsHumanTeam(int team) { return team==1; }
 static bool IsDeployed(Handle h) { return objects[h].deployed; }
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
+static Vector GetCurrentCommandWhere(Handle h) { return objects[h].goal; }
 static void GetPosition(Handle h,Vector &v) { v=objects[h].pos; }
 static void GetObjInfo(Handle,int,char *out) { strcpy_s(out,64,"CLASS_SCAVENGER"); }
+static Handle GetObjectByTeamSlot(int team,int) { return team==1?recycler:0; }
 static float DistanceXZ(const Vector&a,const Vector&b) { return sqrtf((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)); }
 static float DistanceTo(Handle a,Handle b) { return DistanceXZ(objects[a].pos,objects[b].pos); }
 static float GetHealth(Handle h) { return objects[h].health; }
@@ -38,19 +42,24 @@ void UnitOrders::ScavIdle(int,int,bool) {}
 bool UnitDefense::EnemyNear(int,const Vector&,float) const { return danger; }
 bool UnitDefense::NearEnemyBase(int,const Vector&,float) const { return enemyBase; }
 int UnitDefense::ScavsNearScrap(int,const Vector&,float,Handle) const { return looseScrap?3:0; }
-Handle UnitDefense::PickScrapZone(int,Handle,const Vector&,int) const { return looseScrap?30:0; }
+// Loose scrap: a field far out (30) and, with homeScrap, one by the base (31).
+Handle UnitDefense::PickScrapZone(int,Handle,const Vector&,int) const { return homeScrap?31:(looseScrap?30:0); }
+bool UnitDefense::ScrapNear(const Vector &where,float range) const { return homeScrap && DistanceXZ(where,objects[31].pos)<range; }
 #include "scavenger_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
+// Three scavengers on Scavenge that found no scrap for a long while (out of
+// scrap), a free pool 60 m out.
 static void Reset(UnitOrders &u) {
-    memset(objects,0,sizeof(objects)); danger=enemyBase=looseScrap=false; deployments=0;
-    u=UnitOrders(); u.m_TurnCounter=100; u.m_NumScavs=3; u.m_NumPools=1; u.m_Pool[0]=10;
+    memset(objects,0,sizeof(objects)); danger=enemyBase=looseScrap=homeScrap=false; deployments=0; recycler=0;
+    u=UnitOrders(); u.m_TurnCounter=1000; u.m_NumScavs=3; u.m_NumPools=1; u.m_Pool[0]=10;
     objects[10].team=1; objects[10].pos=Vector(60,0,0); objects[30].team=1; objects[30].pos=Vector(500,0,0);
+    objects[31].team=1; objects[31].pos=Vector(-80,0,40);
     for(int i=0;i<3;++i) { u.m_Scav[i]=i+1; u.m_ScavPool[i]=-1; objects[i+1].team=1; objects[i+1].cmd=CMD_SCAVENGE; objects[i+1].health=1; }
 }
 static int Assigned(const UnitOrders &u) { int n=0; for(int i=0;i<3;++i) if(u.m_ScavPool[i]>=0) ++n; return n; }
 int main() {
     UnitOrders u; Reset(u); u.ScavAutonomy(10);
-    Check(Assigned(u)==1,"enabled autonomy sends one scavenging unit to the free pool");
+    Check(Assigned(u)==1,"enabled autonomy sends one scavenger out of scrap to the free pool");
     int chosen=-1; for(int i=0;i<3;++i) if(u.m_ScavPool[i]>=0) chosen=i;
     Check(chosen>=0 && objects[u.m_Scav[chosen]].cmd==CMD_GO && objects[u.m_Scav[chosen]].goal.x==60,"chosen scavenger gets an actual pool approach order");
     if(chosen>=0) { objects[u.m_Scav[chosen]].pos=objects[10].pos; u.UpdateScav(chosen,10); }
@@ -58,20 +67,47 @@ int main() {
     if(chosen>=0) u.UpdateScav(chosen,10);
     u.m_TurnCounter+=30; u.ScavAutonomy(10);
     Check(Assigned(u)==0 && deployments==1,"deployed pool does not attract the remaining scavengers");
+    // Scavenge is a job: scavengers collecting scrap (the player's order or
+    // autonomy's) are never sent to a pool.
+    Reset(u); for(int i=0;i<3;++i) u.m_Tail.scavMovedTurn[i]=u.m_TurnCounter-50; u.ScavAutonomy(10);
+    Check(Assigned(u)==0,"scavengers collecting scrap on Scavenge are not sent to a pool");
+    Check(objects[1].cmd==CMD_SCAVENGE && objects[2].cmd==CMD_SCAVENGE && objects[3].cmd==CMD_SCAVENGE,"and keep their Scavenge");
+    Reset(u); for(int i=0;i<3;++i) u.m_Tail.scavMovedTurn[i]=u.m_TurnCounter-50; objects[2].cmd=CMD_NONE; u.ScavAutonomy(10);
+    Check(Assigned(u)==1 && u.m_ScavPool[1]>=0,"a scavenger standing about takes the free pool");
     Reset(u); looseScrap=true; u.ScavAutonomy(10);
     Check(Assigned(u)==1,"crowded loose-scrap work does not starve a nearby free pool");
     bool poolGoal=Assigned(u)==1;
     for(int i=0;i<3;++i) if(u.m_ScavPool[i]>=0) poolGoal=poolGoal && objects[u.m_Scav[i]].goal.x==60;
     Check(poolGoal,"pool choice is not overwritten by scrap redistribution");
+    // Loose scrap by the base and nobody on it: the free scavenger nearest the
+    // base collects it before anyone takes a pool; with it there, the next
+    // free one takes the pool.
+    Reset(u); recycler=20; objects[20].team=1; homeScrap=true;
+    for(int i=0;i<3;++i) objects[i+1].cmd=CMD_NONE;
+    objects[1].pos=Vector(-300,0,0); objects[2].pos=Vector(30,0,0); objects[3].pos=Vector(200,0,0);
+    u.ScavAutonomy(10);
+    Check(objects[2].cmd==CMD_GO && DistanceXZ(objects[2].goal,objects[31].pos)<30 && u.m_ScavPool[1]<0,
+        "the free scavenger nearest the base drives to the scrap by it");
+    Check(Assigned(u)==0,"before any free scavenger takes a pool");
+    u.m_TurnCounter+=30; u.ScavAutonomy(10);
+    Check(Assigned(u)==1 && u.m_ScavPool[1]<0,"with one collecting by the base, the next free scavenger takes the pool");
+    Reset(u); recycler=20; objects[20].team=1; homeScrap=true; for(int i=0;i<3;++i) objects[i+1].cmd=CMD_NONE;
+    objects[1].cmd=CMD_SCAVENGE; objects[1].pos=Vector(-60,0,20); u.m_Tail.scavMovedTurn[0]=u.m_TurnCounter-50;
+    u.ScavAutonomy(10);
+    Check(objects[2].cmd==CMD_GO || objects[3].cmd==CMD_GO,"one already collecting by the base: nobody else is pulled off");
+    Check(Assigned(u)==1,"and a free one takes the pool");
     Reset(u); objects[1].cmd=CMD_DEFEND; objects[2].cmd=CMD_GO; objects[3].cmd=CMD_FOLLOW; u.ScavAutonomy(10);
     Check(Assigned(u)==0 && objects[1].cmd==CMD_DEFEND && objects[2].cmd==CMD_GO && objects[3].cmd==CMD_FOLLOW,"manual Hold, Go To and Follow remain authoritative");
+    Reset(u); recycler=20; objects[20].team=1; homeScrap=true; objects[1].cmd=CMD_DEFEND; objects[2].cmd=CMD_GO; objects[3].cmd=CMD_FOLLOW;
+    u.ScavAutonomy(10);
+    Check(objects[1].cmd==CMD_DEFEND && objects[2].cmd==CMD_GO && objects[3].cmd==CMD_FOLLOW,"scrap by the base never overrides Hold, Go To or Follow");
     Reset(u); u.m_Tail.settings.ScavAuto=0; u.ScavAutonomy(10); Check(Assigned(u)==0,"disabled autonomy does not reserve a pool");
     Reset(u); u.m_NumExtractors=1; u.m_Extractor[0]=20; objects[20].team=1; objects[20].pos=objects[10].pos;
     u.ScavAutonomy(10); Check(Assigned(u)==0,"occupied pool remains excluded");
     Reset(u); danger=true; u.ScavAutonomy(10); Check(Assigned(u)==0,"defended pool remains excluded");
     Reset(u); enemyBase=true; u.ScavAutonomy(10); Check(Assigned(u)==0,"enemy base pool remains excluded");
     Reset(u); for(int h=1;h<=3;++h) objects[h].health=.49f; u.ScavAutonomy(10); Check(Assigned(u)==0,"damaged scavengers are not sent to deploy");
-    Reset(u); u.m_Tail.poolRetry[0]=500; u.ScavAutonomy(10); Check(Assigned(u)==0,"unreachable pool cooldown is respected");
+    Reset(u); u.m_Tail.poolRetry[0]=5000; u.ScavAutonomy(10); Check(Assigned(u)==0,"unreachable pool cooldown is respected");
     Reset(u); u.m_NumPools=2; u.m_Pool[1]=11; objects[11].team=1; objects[11].pos=Vector(90,0,0);
     u.ScavAutonomy(10); Check(Assigned(u)==1,"one deployment is selected per team per pass");
     u.m_TurnCounter+=30; u.ScavAutonomy(10);

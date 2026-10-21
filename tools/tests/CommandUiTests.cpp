@@ -105,7 +105,7 @@ static void ShowVrvMessage(const char *) {}
 HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
 bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
-bool UnitDefense::StartBaseTurret(Handle,int depth) { Check(depth>=10&&depth<=100,"turret Defend carries valid Deepness"); ++defended; return true; }
+bool UnitDefense::StartBaseTurret(Handle,int depth,bool computer) { Check(depth>=10&&depth<=100,"turret Defend carries valid Deepness"); Check(!computer,"player orders never start a computer turret's Defend"); ++defended; return true; }
 void UnitDefense::Cancel(Handle h) {if(h==existingDefense) existingDefense=0;}
 bool UnitDefense::HasJob(Handle h) const {return h==existingDefense;}
 int UnitDefense::StartSecureUnits(int team, const Handle *, int Count, const Handle *, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedUnits += Count; return Count; }
@@ -116,6 +116,7 @@ UnitRadio::UnitRadio() { memset(this, 0, sizeof(*this)); }
 void UnitOrders::ToggleAutoPods() { ++pods; }
 void UnitOrders::FlushOptions() {}
 void UnitOrders::StackIntoSameGroup(Handle) {}
+bool UnitOrders::NeedScrapKeeper(int,Handle,int) const { return false; }
 bool HuntTactics::HasJob(Handle) const {return false;}
 void HuntTactics::Cancel(Handle) { ++cancelledHunts; }
 int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,int tps,UnitDefense&,int repair) {
@@ -150,7 +151,7 @@ int main()
 	struct Limit { const char *name; int min, max, initial; };
 	const Limit sliders[] = {
 		{ "vrv.orders.repairpercent", 1, 50, 25 }, { "vrv.orders.podseconds", 5, 15, 10 },
-		{ "vrv.orders.turretsecureshare", 10, 100, 50 }, { "vrv.heal.recycler", 0, 95, 50 },
+		{ "vrv.orders.turretsecureshare", 10, 100, 100 }, { "vrv.heal.recycler", 0, 95, 50 },
 		{ "vrv.heal.factory", 0, 95, 30 }, { "vrv.heal.buildings", 0, 95, 0 },
 		{ "vrv.heal.share", 10, 100, 50 }, { "vrv.heal.patient", 50, 100, 90 }
 	};
@@ -445,8 +446,8 @@ int main()
 	Check(ui.m_Defense.GetSecureMode(1)==UnitDefense::SECURE_SIDE && ui.m_Defense.GetTurretSecureShare()==50,
 		"one team's Secure order preserves other team mode and legacy default share");
 	ui.m_Defense.m_TurretSecureShare=0;
-	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_MID,50)==2048&&ui.m_Defense.GetTurretSecureShare()==50,
-		"invalid inherited default share restores documented50 percent rather than clamping to10");
+	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_MID,50)==2048&&ui.m_Defense.GetTurretSecureShare()==100,
+		"invalid inherited default share restores the documented 100 percent rather than clamping to10");
 	const int oldCancelled=cancelledHunts, oldDefended=defended, oldSecured=securedUnits;
 	objects.back().team=3;
 	Check(ui.StartDefendOrder(2,remote)==0 && ui.StartSecureOrder(2,remote,0,50)==0,
@@ -506,6 +507,25 @@ int main()
 	ui.StartRoleOrder(1,{2},8);
 	Check(existingDefense==0&&roleOrders.back()==2,"explicit Defend Pools still cancels a fresh perimeter job immediately");
 	existingDefense=0;
+	// A new turret starts the job chosen in VRV Orders.
+	const int jobs[] = { UnitOrders::NEW_TURRET_DEFEND, UnitOrders::NEW_TURRET_POOLS, UnitOrders::NEW_TURRET_SECURE };
+	for(int job : jobs)
+	{
+		objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
+		ui.m_NewTurrets=job;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+		const int beforeDefend=defended,beforeSecure=securedTurrets;const size_t beforeHunt=roleOrders.size();
+		ui.StartNewUnits(10);
+		Check(ui.m_NumNewUnits==0,"a new turret leaves the queue once it has its job");
+		Check((defended-beforeDefend)==(job==UnitOrders::NEW_TURRET_DEFEND?1:0),"only the Defend choice puts a new turret on a Defend post");
+		Check((securedTurrets-beforeSecure)==(job==UnitOrders::NEW_TURRET_SECURE?1:0),"only the Secure Pools choice sends a new turret to a pool");
+		Check(roleOrders.size()-beforeHunt==(job==UnitOrders::NEW_TURRET_POOLS?1u:0u),"only the Defend Pools choice gives a new turret the Hunt command");
+	}
+	ui.m_NewTurrets=UnitOrders::NEW_TURRET_DEFEND;ui.m_Tail.settings.NewUnits=UnitOrders::NEW_OFF;
+	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
+	ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;
+	{ const int before=defended;const size_t beforeHunt=roleOrders.size();ui.StartNewUnits(10);
+	  Check(defended==before&&roleOrders.size()==beforeHunt,"new units Off leaves a new turret as the game made it"); }
+	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;
 	objects={{1,"CLASS_RECYCLER",false},{1,"CLASS_RECYCLERVEHICLE",false},{1,"CLASS_WINGMAN",false}};
 	distinctWorldHandles=false;world=0;
 	UnitRadio nativeRadio;

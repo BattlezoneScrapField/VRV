@@ -1,0 +1,813 @@
+// World fixture for src/shared/CpuTactics.cpp (tools/Test-Tactics.ps1).
+#include <vector>
+#include <string>
+#include <map>
+#include <algorithm>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#define private public
+#include "CpuTactics.h"
+#undef private
+
+enum { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION, CMD_PICKUP, CMD_DROPOFF,
+	CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_BUILD, CMD_DEFEND };
+enum { Get_GOClass = 1, Get_CFG = 2 };
+enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
+
+struct Obj
+{
+	bool alive = true, idle = true, player = false, deployed = false;
+	int team = 0, cmd = CMD_NONE, priority = 0;
+	const char *cls = "";
+	std::string cfg;
+	Vector pos, where;
+	Handle who = 0;
+	float health = 1.0f, speed = 40.0f, shot = 0.0f;
+};
+static std::vector<Obj> world(1);
+static std::map<std::string, Vector> paths;
+static std::vector<std::string> orders; // every order, for determinism
+static Handle recycler[MAX_TEAMS], bay[MAX_TEAMS];
+static int scrap[MAX_TEAMS], storage[MAX_TEAMS];
+static float now = 100.0f;
+static std::vector<Handle> notFree;
+static int allied[MAX_TEAMS][MAX_TEAMS];
+
+static Handle Add(int team, const char *cls, const char *cfg, float x, float z)
+{
+	Obj o;
+	o.team = team;
+	o.cls = cls;
+	o.cfg = cfg;
+	o.pos = Vector(x, 0.0f, z);
+	world.push_back(o);
+	return (Handle)world.size() - 1;
+}
+static void Log(const char *what, Handle h, int a, float x, float z)
+{
+	char line[128];
+	sprintf_s(line, "%s %d %d %.1f %.1f", what, h, a, x, z);
+	orders.push_back(line);
+}
+
+// --- engine -------------------------------------------------------------
+static bool IsAround(Handle h) { return (h > 0) && (h < (Handle)world.size()) && world[h].alive; }
+static bool IsAlive2(Handle h) { return IsAround(h); }
+static bool IsPlayer(Handle h) { return IsAround(h) && world[h].player; }
+static int GetTeamNum(Handle h) { return IsAround(h) ? world[h].team : 0; }
+static void GetPosition(Handle h, Vector &v) { v = world[h].pos; }
+static float GetHealth(Handle h) { return world[h].health; }
+static bool IsTeamAllied(int a, int b) { return (a == b) || allied[a][b]; }
+static float TerrainFindFloor(float, float) { return 0.0f; }
+static float GetTerrainMinX(void) { return -2000.0f; }
+static float GetTerrainMaxX(void) { return 3000.0f; }
+static float GetTerrainMinZ(void) { return -2000.0f; }
+static float GetTerrainMaxZ(void) { return 2000.0f; }
+static bool GetPathPoints(const char *name, size_t &count, float *out)
+{
+	auto p = paths.find(name);
+	if(p == paths.end()) { count = 0; return false; }
+	count = 1;
+	if(out) { out[0] = p->second.x; out[1] = p->second.z; }
+	return true;
+}
+static bool SetPathPoint(const char *name, int, float x, float z) { paths[name] = Vector(x, 0.0f, z); return true; }
+static int AddPathPoint(const char *name, float x, float z) { paths[name] = Vector(x, 0.0f, z); return 1; }
+static bool GetAllGameObjectHandles(size_t &count, Handle *out)
+{
+	count = 0;
+	for(size_t i = 1; i < world.size(); ++i)
+		if(world[i].alive) { if(out) out[count] = (Handle)i; ++count; }
+	return true;
+}
+static bool GetObjInfo(Handle h, int what, char *out)
+{
+	strcpy_s(out, 64, (what == Get_GOClass) ? world[h].cls : world[h].cfg.c_str());
+	return true;
+}
+static bool IsBuilding(Handle h) { return !strcmp(world[h].cls, "CLASS_BUILDING") || !strcmp(world[h].cls, "CLASS_TURRET") ||
+	!strcmp(world[h].cls, "CLASS_POWERPLANT"); }
+static Handle GetObjectByTeamSlot(int team, int slot)
+{
+	if(slot == DLL_TEAM_SLOT_RECYCLER) return IsAround(recycler[team]) ? recycler[team] : 0;
+	if(slot == DLL_TEAM_SLOT_SERVICE) return IsAround(bay[team]) ? bay[team] : 0;
+	return 0;
+}
+static float GetLastEnemyShot(Handle h) { return world[h].shot; }
+static float GetTime(void) { return now; }
+static int GetCurrentCommand(Handle h) { return world[h].cmd; }
+static Vector GetCurrentCommandWhere(Handle h) { return world[h].where; }
+static Handle GetCurrentWho(Handle h) { return world[h].who; }
+static bool IsIdle(Handle h) { return world[h].idle && (world[h].cmd == CMD_NONE); }
+static float rngState = 0.0f;
+static float GetRandomFloat(float range) { rngState += 0.37f; if(rngState > 1.0f) rngState -= 1.0f; return rngState * range; }
+static void VrvLog(const char *format, ...) { (void)format; }
+static void Goto(Handle h, const Vector &v, int priority)
+{
+	world[h].cmd = CMD_GO; world[h].where = v; world[h].priority = priority; world[h].idle = false; world[h].who = 0;
+	Log("goto", h, priority, v.x, v.z);
+}
+static void Attack(Handle h, Handle who, int priority)
+{
+	world[h].cmd = CMD_ATTACK; world[h].who = who; world[h].priority = priority; world[h].idle = false;
+	Log("attack", h, who, (float)priority, 0.0f);
+}
+static void Stop(Handle h, int priority)
+{
+	world[h].cmd = priority ? CMD_STOP : CMD_NONE; world[h].priority = priority; world[h].idle = (priority == 0); world[h].who = 0;
+	Log("stop", h, priority, 0.0f, 0.0f);
+}
+static void SetCommand(Handle h, int cmd, int priority)
+{
+	world[h].cmd = cmd; world[h].priority = priority; world[h].idle = false;
+	Log("command", h, cmd, (float)priority, 0.0f);
+}
+static std::string lastBuild;
+static void Build(Handle h, const char *odf, int priority)
+{
+	world[h].cmd = CMD_BUILD; world[h].priority = priority; world[h].idle = false; lastBuild = odf;
+	Log("build", h, priority, 0.0f, 0.0f);
+}
+static std::string lastDropPath;
+static void Dropoff(Handle h, const char *path, int priority)
+{
+	world[h].cmd = CMD_DEPLOY; world[h].priority = priority; world[h].where = paths[path]; lastDropPath = path;
+	Log("dropoff", h, priority, world[h].where.x, world[h].where.z);
+}
+static int GetScrap(int team) { return scrap[team]; }
+static int GetMaxScrap(int team) { return storage[team]; }
+static int SetScrap(int team, int value) { scrap[team] = std::min(value, storage[team]); return scrap[team]; }
+static bool IsDeployed(Handle h) { return world[h].deployed; }
+
+// --- VRV helpers (MapUtils.h, BaseLayout.h) ------------------------------
+static float DistanceXZ(const Vector &a, const Vector &b) { return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+static Vector SafeGroundNear(float x, float z, float) { return Vector(x, 0.0f, z); }
+static bool IsFlatGround(float, float) { return true; }
+static float BuildingFootprintDelta(float, float, float) { return 0.0f; }
+static float CraftSpeed(Handle h) { return world[h].speed; }
+static bool IsHeavyCraft(const char *cls, float speed) { return !strcmp(cls, "CLASS_ASSAULTTANK") || (speed < 24.0f); }
+struct CachedODFInfo
+{
+	char name[48];
+	char baseClassLabel[48];
+	int scrapCost, numReqs, numProvides;
+	char reqs[12][48];
+	char provides[16][48];
+	char buildItems[10][48];
+	bool exists, isBuilding;
+	char powerName[48];
+};
+static std::vector<CachedODFInfo> odfs;
+static void AddOdf(const char *name, const char *label, int cost, bool building, const char *req = NULL,
+	std::vector<const char *> items = {}, const char *power = "")
+{
+	CachedODFInfo i;
+	memset(&i, 0, sizeof(i));
+	strcpy_s(i.name, name);
+	strcpy_s(i.baseClassLabel, label);
+	i.scrapCost = cost;
+	i.isBuilding = building;
+	i.exists = true;
+	if(req) { strcpy_s(i.reqs[0], req); i.numReqs = 1; }
+	for(size_t k = 0; k < items.size(); ++k) strcpy_s(i.buildItems[k], items[k]);
+	strcpy_s(i.powerName, power);
+	odfs.push_back(i);
+}
+static const CachedODFInfo *GetCachedODFInfo(const char *name)
+{
+	static CachedODFInfo missing;
+	for(const auto &i : odfs)
+		if(!_stricmp(i.name, name)) return &i;
+	memset(&missing, 0, sizeof(missing));
+	return &missing;
+}
+static std::map<std::string, std::map<std::string, std::string>> odfKeys; // [GameObjectClass] values set in an ODF
+static bool GetODFStringInherited(const char *odf, const char *, const char *key, char *out, size_t size)
+{
+	auto file = odfKeys.find(odf);
+	if(file != odfKeys.end())
+	{
+		auto value = file->second.find(key);
+		if(value != file->second.end()) { strcpy_s(out, size, value->second.c_str()); return true; }
+	}
+	const CachedODFInfo *i = GetCachedODFInfo(odf);
+	if(strcmp(key, "powerName") || !i->exists || !i->powerName[0]) return false;
+	strcpy_s(out, size, i->powerName);
+	return true;
+}
+namespace vrv { namespace layout {
+enum Role { DEFENSE, FACTORY, ARMORY, TECH, POWER, SERVICE, OTHER };
+inline Role BuildingRole(const char *c)
+{
+	if(!strcmp(c, "turret")) return DEFENSE;
+	if(!strcmp(c, "powerplant") || !strcmp(c, "powerlung")) return POWER;
+	return OTHER;
+}
+} }
+
+// --- save stream ----------------------------------------------------------
+static std::vector<unsigned char> stream;
+static size_t cursor;
+template<class T> static bool Write(T *data, int count)
+{
+	const unsigned char *b = (const unsigned char *)data;
+	stream.insert(stream.end(), b, b + sizeof(T) * count);
+	return true;
+}
+template<class T> static bool Read(T *data, int count)
+{
+	const size_t size = sizeof(T) * count;
+	if(cursor + size > stream.size()) return false;
+	memcpy(data, stream.data() + cursor, size);
+	cursor += size;
+	return true;
+}
+static void ConvertHandles(Handle *h, int count) { for(int i = 0; i < count; ++i) if(h[i]) h[i] += 1000; }
+
+#include "tactics_impl.inc"
+
+// --- tests ----------------------------------------------------------------
+static int checks, failures;
+static void Check(bool good, const char *label)
+{
+	++checks;
+	if(!good) { ++failures; fprintf(stderr, "FAIL: %s\n", label); }
+}
+
+static bool FreeCheck(const void *, Handle h)
+{
+	return std::find(notFree.begin(), notFree.end(), h) == notFree.end();
+}
+
+static const int CPU = 6, HUMAN = 1;
+static Handle extractorA, extractorB, rig;
+static std::vector<Handle> craft;
+
+static void Reset(int units = 8)
+{
+	world.assign(1, Obj());
+	paths.clear();
+	orders.clear();
+	odfs.clear();
+	notFree.clear();
+	craft.clear();
+	memset(recycler, 0, sizeof(recycler));
+	memset(bay, 0, sizeof(bay));
+	memset(scrap, 0, sizeof(scrap));
+	for(int t = 0; t < MAX_TEAMS; ++t) storage[t] = 400;
+	memset(allied, 0, sizeof(allied));
+	rngState = 0.0f;
+	now = 100.0f;
+	rig = 0;
+	AddOdf("ivrecy", "recycler", 0, true);
+	AddOdf("ibpgen", "powerplant", 30, true);
+	AddOdf("ibcbun", "commbunker", 50, true);
+	AddOdf("ibgtow", "turret", 50, true, "ibcbun");
+	AddOdf("ivcons", "constructionrig", 60, false, NULL, { "ibpgen", "ibcbun", "ibgtow" });
+	AddOdf("fbspir", "turret", 75, true, NULL, {}, "fblung");
+	AddOdf("fvcons", "constructionrig", 60, false, NULL, { "fbspir" });
+	// The stock spire stands on any flat ground and taps its own power.
+	odfKeys.clear();
+	odfKeys["fbspir"] = { { "buildRequire", "F" }, { "buildSupport", "A" }, { "powerCost", "0" } };
+	recycler[CPU] = Add(CPU, "CLASS_RECYCLER", "ivrecy", 0.0f, 0.0f);
+	recycler[HUMAN] = Add(HUMAN, "CLASS_RECYCLER", "ivrecy", 1500.0f, 0.0f);
+	extractorA = Add(HUMAN, "CLASS_EXTRACTOR", "ibscup", 1000.0f, 500.0f);
+	extractorB = Add(HUMAN, "CLASS_EXTRACTOR", "ibscup", 1000.0f, -500.0f);
+	for(int i = 0; i < 3; ++i)
+		Add(HUMAN, "CLASS_HOVER", "ivscout", 1000.0f + 10.0f * i, -450.0f);
+	for(int i = 0; i < units; ++i)
+		craft.push_back(Add(CPU, "CLASS_HOVER", "ivscout", 50.0f + 10.0f * i, 30.0f));
+	scrap[CPU] = 40;
+}
+
+static void Teleport(void)
+{
+	for(size_t i = 1; i < world.size(); ++i)
+		if(world[i].alive && (world[i].cmd == CMD_GO))
+			world[i].pos = world[i].where;
+}
+
+static void Tick(CpuTactics &t, int &turn, int seconds = 1)
+{
+	for(int s = 0; s < seconds; ++s)
+	{
+		turn += 10;
+		now += 1.0f;
+		t.Execute(turn, 10);
+	}
+}
+
+static CpuTactics::Op *FirstOp(CpuTactics &t, int type)
+{
+	for(int i = 0; i < CpuTactics::MAX_OPS; ++i)
+		if(t.m_Ops[i].type == type) return &t.m_Ops[i];
+	return NULL;
+}
+
+static void Prepare(CpuTactics &t, int brain, int turn)
+{
+	t.Init();
+	t.SetFreeCheck(FreeCheck, NULL);
+	t.Configure(brain, CpuTactics::SCRAP_NORMAL);
+	t.AddTeam(CPU);
+	t.m_Turn = turn;
+	t.m_TPS = 10;
+	t.Scan();
+	t.BuildView(CPU, t.m_View[CPU]);
+}
+
+static float LineOffset(const Vector &a, const Vector &b, const Vector &p)
+{
+	const float dx = b.x - a.x, dz = b.z - a.z, d = sqrtf(dx * dx + dz * dz);
+	return fabsf((p.x - a.x) * (-dz / d) + (p.z - a.z) * (dx / d));
+}
+
+int main()
+{
+	// Computer Scrap: a minute of turns adds the level's amount, no state.
+	for(int level = CpuTactics::SCRAP_NONE; level < CpuTactics::NUM_SCRAP_LEVELS; ++level)
+	{
+		int total = 0;
+		for(int turn = 1; turn <= 600; ++turn) total += CpuTactics::ScrapForTurn(level, turn, 10);
+		Check(total == CpuTactics::ScrapPerMinute(level), "Computer Scrap adds exactly its amount per minute");
+		int late = 0;
+		for(int turn = 6001; turn <= 6600; ++turn) late += CpuTactics::ScrapForTurn(level, turn, 10);
+		Check(late == CpuTactics::ScrapPerMinute(level), "the income is steady at any point of the game");
+	}
+	Check(CpuTactics::ScrapPerMinute(CpuTactics::SCRAP_NORMAL) < CpuTactics::ScrapPerMinute(CpuTactics::SCRAP_HIGH) &&
+		CpuTactics::ScrapPerMinute(CpuTactics::SCRAP_NONE) == 0, "levels rise from None to Max");
+
+	// Profiles: Easy plays one small late raid and nothing else; Hard plays it all.
+	{
+		const CpuTactics::Profile &e = CpuTactics::ProfileOf(CpuTactics::EASY), &m = CpuTactics::ProfileOf(CpuTactics::MEDIUM),
+			&h = CpuTactics::ProfileOf(CpuTactics::HARD);
+		Check(e.ambushMax == 0 && !e.flank && !e.lure && e.raidSize <= 2 && e.patrolMax == 1 && e.towerMax == 1 && !e.forwardTowers,
+			"Easy: small direct raids, one patrol and one tower at a pool, no ambushes or flanks");
+		Check(e.towerMax < m.towerMax && m.towerMax < h.towerMax && e.raidMax <= m.raidMax && m.raidMax < h.raidMax,
+			"each brain does more than the one below it");
+		Check(m.flank && m.patrolMax > 0 && m.ambushMax > 0 && m.towerMax > 0 && !m.forwardTowers, "Medium: flanks, patrols, ambushes, pool towers");
+		Check(h.lure && h.forwardTowers && h.posture && h.startSeconds < m.startSeconds && m.startSeconds < e.startSeconds,
+			"Hard: lures, forward towers, posture and the earliest start");
+	}
+
+	// Hard raid: the undefended extractor, round a flank, together.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts with enough idle craft");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Check(o && o->target == extractorA, "the raid goes for the undefended extractor, not the guarded one");
+		Check(o && o->numUnits == 4 && o->stage == CpuTactics::ST_GATHER, "four craft gather first");
+		const Vector rally(o ? o->rally[0] : 0.0f, 0.0f, o ? o->rally[1] : 0.0f);
+		const Vector flank(o ? o->flank[0] : 0.0f, 0.0f, o ? o->flank[1] : 0.0f);
+		Check(DistanceXZ(rally, world[recycler[CPU]].pos) < 250.0f, "the rally is beside the home base");
+		Check(LineOffset(world[recycler[CPU]].pos, world[extractorA].pos, flank) > 150.0f &&
+			DistanceXZ(flank, world[extractorA].pos) < 400.0f, "the flank point is off the straight line, close to the target");
+		Tick(t, turn);
+		bool priority = true;
+		for(int k = 0; o && k < o->numUnits; ++k) priority = priority && world[o->units[k]].priority == 1 && world[o->units[k]].cmd == CMD_GO;
+		Check(priority, "raid orders are priority 1 Go To orders");
+		Check(t.Owns(o ? o->units[0] : 0) && !t.Owns(craft[7]), "the raid owns its craft only");
+		Teleport(); Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_MOVE, "gathered, the raid moves to its flank");
+		Tick(t, turn);
+		Check(o && LineOffset(world[recycler[CPU]].pos, world[extractorA].pos, world[o->units[0]].where) > 150.0f,
+			"the way in goes round the flank");
+		Teleport(); Tick(t, turn);
+		bool focus = o && o->stage == CpuTactics::ST_STRIKE;
+		for(int k = 0; o && k < o->numUnits; ++k) focus = focus && world[o->units[k]].cmd == CMD_ATTACK && world[o->units[k]].who == extractorA;
+		Check(focus, "on the flank every craft strikes the same target");
+		world[extractorA].alive = false;
+		Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_RETREAT, "target down and nothing near: the raid pulls back");
+		Tick(t, turn); Teleport(); Tick(t, turn);
+		Check(FirstOp(t, CpuTactics::OP_RAID) == NULL, "home again, the raid ends");
+		bool released = true;
+		for(int k = 0; k < 4; ++k) released = released && IsIdle(craft[k]);
+		Check(released && !t.Owns(craft[0]), "its craft are given back idle");
+	}
+
+	// Hurt or recalled raids pull back.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		t.StartRaid(CPU, t.m_View[CPU]);
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Tick(t, turn); Teleport(); Tick(t, turn); Tick(t, turn); Teleport(); Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_STRIKE, "the raid reaches its strike");
+		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].health = 0.2f;
+		Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_RETREAT, "a badly hurt raid pulls back");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		t.StartRaid(CPU, t.m_View[CPU]);
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Tick(t, turn);
+		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].health = 0.2f;
+		Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_RETREAT, "a raid badly hurt on the way in turns back");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		t.StartRaid(CPU, t.m_View[CPU]);
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Tick(t, turn);
+		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].health = 0.9f;
+		for(int i = 0; i < 3; ++i) Add(HUMAN, "CLASS_ASSAULTTANK", "ivtank", 120.0f + 10.0f * i, -80.0f);
+		t.Scan(); t.BuildView(CPU, t.m_View[CPU]);
+		Check(t.m_View[CPU].threatened, "three enemy craft at the base: threatened");
+		t.Think(CPU, t.m_View[CPU]);
+		Check(o && o->stage == CpuTactics::ST_RETREAT, "a threatened base calls its raid home");
+	}
+
+	// Easy: late, small, straight in; a patrol, but no ambushes.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 0;
+		Prepare(t, CpuTactics::EASY, turn);
+		for(int s = 0; s < 340; ++s) Tick(t, turn);
+		Check(t.CountOps(CPU, CpuTactics::OP_RAID) + t.CountOps(CPU, CpuTactics::OP_PATROL) == 0,
+			"Easy waits six minutes before it does anything");
+		t.m_Turn = 6000;
+		Check(!t.StartAmbush(CPU, t.m_View[CPU]), "Easy never lays an ambush");
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "Easy does raid");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Check(o && o->numUnits == 2 && o->stage == CpuTactics::ST_MOVE, "two craft, no gathering");
+		Tick(t, turn);
+		Check(o && DistanceXZ(world[o->units[0]].where, world[o->target].pos) < 30.0f, "straight at the target");
+		Check(t.StartPatrol(CPU, t.m_View[CPU]), "Easy patrols with a pair");
+		Check(!t.StartPatrol(CPU, t.m_View[CPU]), "but only one pair");
+	}
+
+	// Raids take what is free: two craft are enough, never more than raidSize,
+	// and the AIP keeps its share of the army.
+	Reset(5);
+	{
+		CpuTactics t;
+		notFree.push_back(craft[0]); notFree.push_back(craft[1]);
+		Prepare(t, CpuTactics::HARD, 2000);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "Hard raids with three free craft (one stays home)");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Check(o && o->numUnits == 2, "a raid of two");
+		Reset(4);
+		notFree.push_back(craft[0]); notFree.push_back(craft[1]);
+		CpuTactics u;
+		Prepare(u, CpuTactics::HARD, 2000);
+		Check(!u.StartRaid(CPU, u.m_View[CPU]), "two free craft: one stays home, one is too few");
+		Reset(12);
+		CpuTactics w;
+		Prepare(w, CpuTactics::HARD, 2000);
+		w.StartRaid(CPU, w.m_View[CPU]);
+		w.m_NextRaid[CPU] = 0;
+		w.StartRaid(CPU, w.m_View[CPU]);
+		w.StartPatrol(CPU, w.m_View[CPU]);
+		w.StartAmbush(CPU, w.m_View[CPU]);
+		Check(w.Held(CPU) <= 7 && w.Held(CPU) >= 6, "operations hold at most 60 % of a Hard team's craft");
+	}
+	// Raids leave a target alone that is guarded too well, or where a raid died.
+	Reset();
+	{
+		for(int i = 0; i < 2; ++i) Add(HUMAN, "CLASS_TURRETTANK", "ivturr", 1000.0f + 20.0f * i, 520.0f);
+		CpuTactics t;
+		Prepare(t, CpuTactics::HARD, 2000);
+		Check(t.PickRaidTarget(CPU, t.m_View[CPU], world[recycler[CPU]].pos, 3000.0f, false) == extractorB,
+			"two dug-in turrets at one extractor: the raid takes the other, guarded by three scouts only");
+		Add(HUMAN, "CLASS_HOVER", "ivscout", 1000.0f, -470.0f);
+		t.Scan(); t.BuildView(CPU, t.m_View[CPU]);
+		Check(t.PickRaidTarget(CPU, t.m_View[CPU], world[recycler[CPU]].pos, 3000.0f, false) == 0,
+			"a fourth scout there too: nothing a raid can take on");
+		Reset();
+		CpuTactics u;
+		Prepare(u, CpuTactics::HARD, 2000);
+		u.StartRaid(CPU, u.m_View[CPU]);
+		CpuTactics::Op *o = FirstOp(u, CpuTactics::OP_RAID);
+		const Handle target = o ? o->target : 0;
+		int turn = 2000;
+		Tick(u, turn); Teleport(); Tick(u, turn); Tick(u, turn); Teleport(); Tick(u, turn);
+		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].alive = false;
+		Tick(u, turn);
+		Check(target != 0 && u.SiteFailed(CPU, world[target].pos), "a raid wiped out at its target marks it");
+		Check(u.PickRaidTarget(CPU, u.m_View[CPU], world[recycler[CPU]].pos, 3000.0f, false) != target,
+			"the next raid goes elsewhere");
+	}
+
+	// Hard ambush: waits beside the way in, springs on the first enemy.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartAmbush(CPU, t.m_View[CPU]), "an ambush starts once its time has come");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_AMBUSH);
+		const Vector site(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		Check(site.x > 300.0f && site.x < 900.0f && fabsf(site.z) > 40.0f, "beside the way in, on our half of the map");
+		Tick(t, turn); Teleport(); Tick(t, turn);
+		bool hold = o && o->stage == CpuTactics::ST_HOLD;
+		for(int k = 0; o && k < o->numUnits; ++k) hold = hold && world[o->units[k]].cmd == CMD_STOP;
+		Check(hold, "there, the group holds still");
+		const Handle prey = Add(HUMAN, "CLASS_HOVER", "ivscout", site.x + 120.0f, site.z);
+		Tick(t, turn);
+		bool sprung = o && o->stage == CpuTactics::ST_STRIKE;
+		for(int k = 0; o && k < o->numUnits; ++k) sprung = sprung && world[o->units[k]].cmd == CMD_ATTACK && world[o->units[k]].who == prey;
+		Check(sprung, "the ambush springs on the first enemy, all on it");
+	}
+
+	// Towers, ISDF: a gun tower needs a relay bunker to stand beside and power
+	// from the team's supply: the plant goes up at home beside a base
+	// building, the bunker by the pool, the tower beside the bunker.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "ivcons", 30.0f, -30.0f);
+		const Handle mine = Add(CPU, "CLASS_EXTRACTOR", "ibscup", 400.0f, 300.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a pool without a tower: a tower op starts");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(o && (o->numQueue == 3) && !strcmp(o->queue[0], "ibpgen") && !strcmp(o->queue[1], "ibcbun") &&
+			!strcmp(o->queue[2], "ibgtow"), "power, then the relay bunker, then the tower");
+		const Vector plantSite(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		const float fromRecycler = DistanceXZ(plantSite, world[recycler[CPU]].pos);
+		Check(fromRecycler >= 29.0f && fromRecycler <= 51.0f && plantSite.x < 0.0f,
+			"the plant goes beside the recycler, on the side away from the enemy");
+		Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_MOVE && world[rig].cmd == CMD_GO && world[rig].priority == 1 &&
+			DistanceXZ(world[rig].where, plantSite) < 40.0f, "the constructor drives to the site first");
+		Check(o && o->bank == 30 && scrap[CPU] == 270, "the plant's price is put aside, out of the AIP's reach");
+		Teleport(); Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_BUILD, "there, with the scrap saved, it builds");
+		Tick(t, turn);
+		Check(world[rig].cmd == CMD_BUILD && lastBuild == "ibpgen" && world[rig].priority == 1 && o && o->bank == 0 &&
+			scrap[CPU] == 300, "the savings go back to the team and the constructor is told to build the plant");
+		Tick(t, turn);
+		Check(world[rig].cmd == CMD_DEPLOY && DistanceXZ(world[rig].where, plantSite) < 1.0f, "and to put it down on the site's path");
+		Add(CPU, "CLASS_POWERPLANT", "ibpgen", plantSite.x, plantSite.z);
+		Tick(t, turn);
+		const Vector bunkerSite(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		Check(o && (o->pos == 1) && o->stage == CpuTactics::ST_MOVE && DistanceXZ(bunkerSite, world[mine].pos) < 100.0f,
+			"the plant up, the bunker goes by the pool");
+		Tick(t, turn);
+		Check(world[rig].cmd == CMD_DEPLOY, "a constructor still building is left to finish");
+		world[rig].cmd = CMD_NONE; world[rig].idle = true; // the plant done
+		Tick(t, turn); Teleport(); Tick(t, turn); Tick(t, turn); Tick(t, turn);
+		Check(lastBuild == "ibcbun" && world[rig].cmd == CMD_DEPLOY && DistanceXZ(world[rig].where, bunkerSite) < 1.0f,
+			"the constructor builds the bunker");
+		const Handle bunker = Add(CPU, "CLASS_BUILDING", "ibcbun", bunkerSite.x, bunkerSite.z);
+		Tick(t, turn);
+		const Vector towerSite(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		const float fromBunker = DistanceXZ(towerSite, bunkerSite);
+		Check(o && (o->pos == 2) && fromBunker >= 17.0f && fromBunker <= 33.0f, "the tower goes right beside the bunker");
+		world[rig].cmd = CMD_NONE; world[rig].idle = true;
+		Tick(t, turn); Teleport(); Tick(t, turn); Tick(t, turn); Tick(t, turn);
+		Check(lastBuild == "ibgtow" && world[rig].cmd == CMD_DEPLOY && DistanceXZ(world[rig].where, towerSite) < 1.0f,
+			"the tower is built at its own site");
+		const Handle tower = Add(CPU, "CLASS_TURRET", "ibgtow", towerSite.x, towerSite.z);
+		Tick(t, turn);
+		Check(FirstOp(t, CpuTactics::OP_TOWER) == NULL && t.m_TowersBuilt[CPU] == 1 && world[rig].cmd == CMD_DEPLOY,
+			"built: the op ends and leaves the constructor to finish the building");
+		Check(t.Owns(rig) == false, "the constructor is free again");
+		Check(t.TowersStanding(CPU) == 1, "the team counts the tower it built");
+		Check(t.PowerCredit(CPU) == 1, "the plant's power covers the bunker and the tower, one to spare");
+		// The next tower at another pool: power to spare, so no second plant.
+		const Handle second = Add(CPU, "CLASS_EXTRACTOR", "ibscup", 300.0f, -400.0f);
+		world[rig].cmd = CMD_NONE; world[rig].idle = true;
+		t.Scan(); t.BuildView(CPU, t.m_View[CPU]); t.m_NextTower[CPU] = 0;
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a second pool gets its own op");
+		CpuTactics::Op *p = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(p && (p->numQueue == 3) && !strcmp(p->queue[0], "ibpgen") &&
+			DistanceXZ(Vector(p->anchor[0], 0, p->anchor[1]), world[second].pos) < 1.0f,
+			"a bunker and a tower use two, one is spare: a plant comes first again");
+		if(p) t.Release(*p, "test");
+		world[tower].alive = false;
+		Check(t.TowersStanding(CPU) == 0, "a fallen tower no longer counts, so it is built again");
+		(void)bunker;
+	}
+	// Towers of a VSR computer: its deployed scavengers are its pools.
+	Reset();
+	{
+		CpuTactics t;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		const Handle scav = Add(CPU, "CLASS_SCAVENGER", "fvscav_vsr", 400.0f, 300.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::MEDIUM, 3000);
+		Check(!t.StartTower(CPU, t.m_View[CPU]), "a scavenger on the move is no pool");
+		world[scav].deployed = true;
+		t.Scan(); t.BuildView(CPU, t.m_View[CPU]); t.m_NextTower[CPU] = 0;
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a deployed one is");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(o && DistanceXZ(Vector(o->site[0], 0, o->site[1]), world[scav].pos) < 100.0f, "the spire goes beside it");
+	}
+	// A Scion spire taps its own power: no plant.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 400.0f, 300.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a Scion computer builds a spire");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(o && (o->numQueue == 1) && !strcmp(o->queue[0], "fbspir"), "straight away, without a power plant or bunker");
+	}
+	// Hadean (FE:R, VSR): the big tower may only stand beside another of its
+	// kind, so a Hard computer falls back to the spike, which stands beside
+	// a power generator: the generator goes up by the pool first.
+	Reset();
+	{
+		AddOdf("ebpgen", "powerplant", 30, true);
+		AddOdf("ebcbun", "commbunker", 60, true, "ebpgen");
+		AddOdf("ebgt2g", "turret", 50, true);
+		AddOdf("ebgt4g", "turret", 70, true, "ebcbun");
+		AddOdf("evcons", "constructionrig", 60, false, NULL, { "ebpgen", "ebcbun", "ebgt2g", "ebgt4g" });
+		odfKeys["ebpgen"] = { { "buildRequire", "F" }, { "buildSupport", "B" } };
+		odfKeys["ebcbun"] = { { "buildRequire", "B" }, { "buildSupport", "B" } };
+		odfKeys["ebgt2g"] = { { "buildRequire", "B" }, { "buildSupport", "B" }, { "powerCost", "0" } };
+		odfKeys["ebgt4g"] = { { "buildRequire", "A" }, { "buildSupport", "A" }, { "powerCost", "2" } };
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "evcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_POWERPLANT", "ebpgen", -40.0f, 0.0f);
+		const Handle mine = Add(CPU, "CLASS_EXTRACTOR", "ebscup", 400.0f, 300.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a Hadean computer fortifies its pool");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(o && (o->numQueue == 2) && !strcmp(o->queue[0], "ebpgen") && !strcmp(o->queue[1], "ebgt2g"),
+			"a power generator by the pool, then a spike beside it");
+		Check(o && DistanceXZ(Vector(o->site[0], 0, o->site[1]), world[mine].pos) < 100.0f, "the generator goes by the pool");
+	}
+
+	// Saving up: the op starts before the scrap is there, the team's income
+	// goes aside until the price is met, and comes back if it never is.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 400.0f, 300.0f);
+		scrap[CPU] = 0;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a spire is started with no scrap at all");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Tick(t, turn);
+		scrap[CPU] = 40; Tick(t, turn);
+		Check(o && o->bank == 40 && scrap[CPU] == 0 && o->stage == CpuTactics::ST_MOVE, "income goes aside for the spire");
+		scrap[CPU] = 50; Teleport(); Tick(t, turn);
+		Check(o && o->bank == 75 && scrap[CPU] == 15, "no more than its price");
+		Tick(t, turn);
+		Check(scrap[CPU] == 90 && lastBuild == "fbspir", "saved up: the team pays for it and the constructor builds");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 400.0f, 300.0f);
+		scrap[CPU] = 30;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		t.StartTower(CPU, t.m_View[CPU]);
+		t.m_NextTower[CPU] = 1 << 30; // no second try in this check
+		for(int s = 0; s < 200; ++s) Tick(t, turn);
+		Check(FirstOp(t, CpuTactics::OP_TOWER) == NULL && scrap[CPU] == 30, "never saved up in time: the op ends, the scrap comes back");
+		// A computer's scrap goes past its storage (seen in play: 80 of 60), so
+		// a dearer tower is still chosen; should the engine cap a refund, what
+		// does not fit stays saved.
+		storage[CPU] = 40;
+		CpuTactics u;
+		Prepare(u, CpuTactics::MEDIUM, turn);
+		Check(u.StartTower(CPU, u.m_View[CPU]), "a spire dearer than the team's storage is started all the same");
+		CpuTactics::Op *q = FirstOp(u, CpuTactics::OP_TOWER);
+		if(q) { q->bank = 75; scrap[CPU] = 0; u.Refund(*q, q->bank); }
+		Check(q && (scrap[CPU] == 40) && (q->bank == 35), "savings a capped scrap cannot take stay saved");
+	}
+
+	// A constructor spreads the towers out from home: the pool nearest its base
+	// first, never one on the enemy's half or with enemy craft by it (seen in
+	// play: one sent alone to the middle of the map, killed at once). Escorts
+	// ride with it; enemies on its way send it home and the site waits.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		const Handle nearPool = Add(CPU, "CLASS_EXTRACTOR", "fbscup", 300.0f, 200.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 900.0f, 0.0f); // nearer the enemy's base (1500, 0)
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", -500.0f, 300.0f); // own half, further from home
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a constructor with safe pools starts a tower op");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Check(o && DistanceXZ(Vector(o->anchor[0], 0.0f, o->anchor[1]), world[nearPool].pos) < 1.0f, "the pool nearest home comes first");
+		Check(o && (o->numUnits == 2), "two free craft ride with a Medium constructor");
+		Tick(t, turn);
+		bool escorted = (o != NULL) && (o->numUnits == 2);
+		for(int k = 0; escorted && (k < o->numUnits); ++k)
+			escorted = (world[o->units[k]].cmd == CMD_GO) && (DistanceXZ(world[o->units[k]].where, world[rig].pos) < 50.0f);
+		Check(escorted, "the escorts keep by the constructor");
+		const Vector site(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		for(int i = 0; i < 3; ++i)
+			Add(HUMAN, "CLASS_HOVER", "ivscout", world[rig].pos.x + 40.0f, world[rig].pos.z + 10.0f * i);
+		Tick(t, turn);
+		Check(FirstOp(t, CpuTactics::OP_TOWER) == NULL && (world[rig].cmd == CMD_GO) && (DistanceXZ(world[rig].where, Vector(0.0f, 0.0f, 0.0f)) < 120.0f),
+			"three enemies against two escorts: the constructor turns home");
+		Check(t.SiteFailed(CPU, site), "and that site waits a while");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 900.0f, 0.0f);
+		const Handle shot = Add(CPU, "CLASS_EXTRACTOR", "fbscup", -500.0f, 300.0f);
+		Add(HUMAN, "CLASS_HOVER", "ivscout", -480.0f, 330.0f);
+		(void)shot;
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::MEDIUM, 3000);
+		Check(!t.StartTower(CPU, t.m_View[CPU]), "no pool is safe: the constructor stays home");
+	}
+
+	// Only free craft are taken.
+	Reset(3);
+	{
+		CpuTactics t;
+		int turn = 2000;
+		notFree.push_back(craft[0]);
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		Check(!t.StartRaid(CPU, t.m_View[CPU]), "with the home guard kept, two free craft are too few for a raid");
+		notFree.clear();
+		Reset(6);
+		notFree.push_back(craft[2]);
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "five free craft are enough");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Check(o && o->numUnits == 3, "a Medium raid takes three of them");
+		Check(!t.Owns(craft[2]), "a craft the dispatcher runs is never taken");
+	}
+
+	// Save / load: the operations come back whole.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		t.StartRaid(CPU, t.m_View[CPU]);
+		Tick(t, turn);
+		stream.clear(); cursor = 0;
+		Check(t.Save(), "the tactics block is written");
+		CpuTactics u;
+		Check(u.Load() && cursor == stream.size(), "and read back to the byte");
+		Check(u.GetBrain() == CpuTactics::HARD && u.GetScrapLevel() == CpuTactics::SCRAP_NORMAL && u.IsConfigured(),
+			"the brain and Computer Scrap travel with the game");
+		Check(!memcmp(t.m_Ops, u.m_Ops, sizeof(t.m_Ops)), "every operation is restored");
+		u.PostLoad();
+		CpuTactics::Op *o = FirstOp(u, CpuTactics::OP_RAID);
+		Check(o && o->units[0] == FirstOp(t, CpuTactics::OP_RAID)->units[0] + 1000, "unit handles are converted after loading");
+		stream[0] ^= 0xFF; cursor = 0;
+		CpuTactics bad;
+		Check(!bad.Load(), "a damaged block is refused");
+	}
+
+	// A whole Hard game: patrols, an ambush and raids, and the same orders
+	// on every run (lockstep).
+	std::vector<std::string> first;
+	for(int run = 0; run < 2; ++run)
+	{
+		Reset(14);
+		CpuTactics t;
+		t.Init();
+		t.SetFreeCheck(FreeCheck, NULL);
+		t.Configure(CpuTactics::HARD, CpuTactics::SCRAP_NORMAL);
+		t.AddTeam(CPU);
+		int turn = 0;
+		int raids = 0, patrols = 0, ambushes = 0;
+		for(int s = 0; s < 600; ++s)
+		{
+			Tick(t, turn);
+			if((s % 3) == 0) Teleport();
+			raids = std::max(raids, t.CountOps(CPU, CpuTactics::OP_RAID));
+			patrols = std::max(patrols, t.CountOps(CPU, CpuTactics::OP_PATROL));
+			ambushes = std::max(ambushes, t.CountOps(CPU, CpuTactics::OP_AMBUSH));
+		}
+		Check(patrols >= 1 && ambushes >= 1 && raids >= 1, "a Hard computer patrols, lays an ambush and raids");
+		if(run == 0) first = orders;
+		else Check(first == orders && !orders.empty(), "the same game gives the same orders on every machine");
+	}
+
+	printf("%s: %d tactics checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures ? 1 : 0;
+}

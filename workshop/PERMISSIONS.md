@@ -10,6 +10,7 @@ and keep a screenshot or a link to the message.
 | Feared_1, General BlackDragon (VSR) | VSR page: "Please do not use any converted VSR BZCC content without permission." | not asked |
 | Gravey (Graves), Gravey's VSR Map Pack | Pack page: "Use of these maps in other mods may only be done via permission first." | not asked |
 | Aegeis, Aegeis VSR Map Pack and MPI AIP levels 4-5 | Pack page: "for use with VSR only" | not asked |
+| Feared_1, General BlackDragon (VSR) | Splash screen 8 (splashscreen/SplashScreen8.png, VRV\Splash\vrv_splash08.dds) is VSR's own VSR\Extras\intro_2.dds. Ask together with the VSR request above, or take it out of splashscreen/ before the item goes public. | not asked |
 
 ## VSR team (Feared_1, General BlackDragon)
 

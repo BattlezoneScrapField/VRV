@@ -24,6 +24,16 @@ static const float kHUNT_SCAN_RANGE = 250.0f;
 static const float kHUNT_SWITCH_SHARE = 0.6f;
 // An idle turret moves after this many idle checks in a row.
 static const int kTURRET_IDLE_CHECKS = 3;
+// A turret fires only deployed, so one on the move is easy prey. Hit on its
+// way, or with an enemy this close, it stops at once: it attacks a foe within
+// its gun reach, else it stands and deploys. The fight ends when the foe is
+// gone or out of reach, or after the longest fight, kTURRET_QUIET_SECONDS
+// after the last hit; then it drives on to the place it was going to.
+static const float kTURRET_STOP_RANGE = 150.0f;
+static const float kTURRET_GUN_REACH = 190.0f;
+static const float kTURRET_LEAVE_RANGE = 240.0f;
+static const int kTURRET_QUIET_SECONDS = 12;
+static const int kTURRET_FIGHT_MAX_SECONDS = 60;
 // A unit at or below this ammo ratio counts as out of ammo.
 static const float kOUT_OF_AMMO = 0.1f;
 
@@ -117,6 +127,10 @@ static const float kFALLBACK_HEALTH = 0.3f;
 static const float kHOME_DISTANCE = 100.0f;
 // The commander and lieutenants are looked at this often.
 static const int kLEADER_SECONDS = 2;
+// A computer craft under a moving order that has made no kUNSTICK_DISTANCE of
+// progress for this long on ground too steep to drive is stuck (Unstick).
+static const int kUNSTICK_SECONDS = 8;
+static const float kUNSTICK_DISTANCE = 15.0f;
 // A lost commander is replaced (with its lieutenants) after this long.
 static const int kLEADER_RESPAWN_SECONDS = 120;
 // Units built in these first turns, before their team has a plan (the
@@ -168,7 +182,15 @@ void AiDispatch::Init(void)
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
-	// APC state lives outside the saved ranges (SaveApcs writes it).
+	// APC state lives outside the saved ranges (SaveApcs writes it). Every
+	// field is cleared: SaveApcs writes all MAX_UNITS slots, and stale memory
+	// in an unused slot once made a save unreadable ("Damaged save file").
+	memset(m_ApcAnchor, 0, sizeof(m_ApcAnchor));
+	memset(m_ApcPhase, 0, sizeof(m_ApcPhase));
+	memset(m_ApcRadius, 0, sizeof(m_ApcRadius));
+	memset(m_ApcStation, 0, sizeof(m_ApcStation));
+	memset(m_ApcBearing, 0, sizeof(m_ApcBearing));
+	memset(m_ApcWaypoint, 0, sizeof(m_ApcWaypoint));
 	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
 	memset(m_ApcMode, 0, sizeof(m_ApcMode));
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
@@ -182,6 +204,10 @@ void AiDispatch::Init(void)
 	memset(m_LeaderAnchorTurn, 0, sizeof(m_LeaderAnchorTurn));
 	memset(m_TurretGoal, 0, sizeof(m_TurretGoal));
 	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
+	memset(m_TurretFight, 0, sizeof(m_TurretFight));
+	memset(m_MorphTarget, 0, sizeof(m_MorphTarget));
+	memset(m_TurretShot, 0, sizeof(m_TurretShot));
+	memset(m_TurretFightTurn, 0, sizeof(m_TurretFightTurn));
 }
 
 void AiDispatch::SetApcWaitSeconds(int Seconds)
@@ -618,7 +644,17 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_ApcSquad[u] = 0;
 	m_LeaderHandle[u] = 0;
 	m_TurretGoalSet[u] = 0;
+	m_TurretFight[u] = 0;
+	m_MorphTarget[u] = 0;
+	m_TurretShot[u] = GetLastEnemyShot(h);
+	m_TurretFightTurn[u] = 0;
 	return u;
+}
+
+bool AiDispatch::IsUnassigned(Handle h) const
+{
+	const int u = FindUnit(h);
+	return (u < 0) || (m_UnitRole[u] == ROLE_NONE);
 }
 
 int AiDispatch::CountRole(int Team, int Role) const
@@ -2039,6 +2075,67 @@ bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 	return false;
 }
 
+// A computer craft stuck on a cliff wall (seen in play on Wireless: two tanks
+// sliding down a canyon wall and driving up it again toward the same point):
+// no kUNSTICK_DISTANCE of progress for kUNSTICK_SECONDS under an order that
+// moves it, on ground too steep to drive. It hops off toward flat ground as a
+// leader does, and one on a role of the dispatcher's own takes a new order
+// (another scrap or enemy) instead of the way that failed. Mission state: the
+// leaders' anchor fields, saved in the APC block, so every machine hops on
+// the same turn.
+void AiDispatch::Unstick(int u, int TPS)
+{
+	const int role = m_UnitRole[u];
+	if((role == ROLE_TURRET) || (role == ROLE_APC) || (role == ROLE_COMMANDER) || (role == ROLE_LIEUTENANT))
+		return;
+	const Handle h = m_Unit[u];
+	if(IsPlayer(h))
+		return;
+	char objClass[64] = "";
+	GetObjInfo(h, Get_GOClass, objClass);
+	if(IsClass(objClass, "CLASS_WALKER"))
+		return;
+	Vector pos;
+	GetPosition(h, pos);
+	const float dx = pos.x - m_LeaderAnchor[2 * u + 0], dz = pos.z - m_LeaderAnchor[2 * u + 1];
+	if((m_LeaderHandle[u] != h) || ((dx * dx + dz * dz) > kUNSTICK_DISTANCE * kUNSTICK_DISTANCE))
+	{
+		m_LeaderHandle[u] = h;
+		m_LeaderAnchor[2 * u + 0] = pos.x;
+		m_LeaderAnchor[2 * u + 1] = pos.z;
+		m_LeaderAnchorTurn[u] = m_TurnCounter;
+		return;
+	}
+	if((m_TurnCounter - m_LeaderAnchorTurn[u]) < kUNSTICK_SECONDS * TPS)
+		return;
+	const int command = GetCurrentCommand(h);
+	const bool moving = (command != CMD_NONE) && (command != CMD_STOP) && (command != CMD_DEPLOY) && (command != CMD_UNDEPLOY) &&
+		(command != CMD_BUILD);
+	// Waiting or fighting where it stands on driveable ground is no trouble.
+	if(!moving || IsFlatGround(pos.x, pos.z))
+	{
+		m_LeaderAnchorTurn[u] = m_TurnCounter;
+		return;
+	}
+	m_LeaderAnchorTurn[u] = m_TurnCounter;
+	const Vector safe = SafeGroundNear(pos, 22.0f, 40.0f);
+	float vx = safe.x - pos.x;
+	float vz = safe.z - pos.z;
+	const float len = sqrtf(vx * vx + vz * vz);
+	if(len > 1.0f)
+	{
+		vx = (vx / len) * 18.0f;
+		vz = (vz / len) * 18.0f;
+	}
+	SetVelocity(h, Vector(vx, 10.0f, vz));
+	const bool reorder = ((role == ROLE_HUNT) || (role == ROLE_PATROL) || (role == ROLE_MINELAYER) || (role == ROLE_ESCORT)) &&
+		!OwnedElsewhere(h);
+	VrvLog("Unstick: team %d unit %d (command %d) stuck on a slope at (%.0f, %.0f) for %d s, hops toward (%.0f, %.0f)%s",
+		m_UnitTeam[u], h, command, pos.x, pos.z, kUNSTICK_SECONDS, safe.x, safe.z, reorder ? ", new order" : "");
+	if(reorder)
+		OrderUnit(u);
+}
+
 // Commander: attack an enemy within reach (switching to closer threats,
 // dodging/strafing in combat, repairing/falling back when hurt), else roam
 // safe flat ground near the pools.
@@ -2424,6 +2521,181 @@ bool AiDispatch::GotoTurret(int u, const Vector &Wanted)
 	return true;
 }
 
+// Under fire or with an enemy close while driving (see kTURRET_STOP_RANGE):
+// the turret stops to fight there, and once the fight is over it drives on
+// to the place it was going to. True while it fights (nothing else to do).
+bool AiDispatch::TurretUnderFire(int u, int TPS)
+{
+	const Handle h = m_Unit[u];
+	const int team = m_UnitTeam[u];
+	const int command = GetCurrentCommand(h);
+	const float shot = GetLastEnemyShot(h);
+	const bool hit = shot > m_TurretShot[u];
+	m_TurretShot[u] = shot;
+	Vector pos;
+	GetPosition(h, pos);
+	const Handle shooter = hit ? GetWhoShotMe(h) : 0;
+	const int shooterTeam = (shooter != 0) ? GetTeamNum(shooter) : 0;
+	const bool hostileShooter = (shooter != 0) && IsAround(shooter) && IsAlive2(shooter) &&
+		(shooterTeam > 0) && (shooterTeam != team) && !IsTeamAllied(team, shooterTeam);
+
+	if(m_TurretFight[u] != 0)
+	{
+		// Another order (the AIP's or a player's) ends our fight.
+		if((command != CMD_ATTACK) && (command != CMD_NONE) && (command != CMD_STOP) &&
+			(command != CMD_DEPLOY) && (command != CMD_UNDEPLOY))
+		{
+			m_TurretFight[u] = 0;
+			return false;
+		}
+		Handle foe = m_TurretFight[u];
+		const int foeTeam = IsAround(foe) ? GetTeamNum(foe) : 0;
+		bool live = IsAround(foe) && IsAlive2(foe) && (foeTeam > 0) && (foeTeam != team) && !IsTeamAllied(team, foeTeam);
+		Vector at;
+		if(live)
+		{
+			GetPosition(foe, at);
+			live = DistanceXZ(pos, at) <= kTURRET_LEAVE_RANGE;
+		}
+		// A newer shooter in reach takes over from a foe that is gone.
+		if(!live && hostileShooter)
+		{
+			Vector spos;
+			GetPosition(shooter, spos);
+			if(DistanceXZ(pos, spos) <= kTURRET_GUN_REACH)
+			{
+				foe = shooter;
+				live = true;
+				m_TurretFight[u] = foe;
+				Attack(h, foe, 1);
+			}
+		}
+		// The longest fight ends only once nobody has hit it for a while.
+		const bool quiet = (GetTime() - shot) >= (float)kTURRET_QUIET_SECONDS;
+		const bool longest = (m_TurnCounter - m_TurretFightTurn[u]) >= kTURRET_FIGHT_MAX_SECONDS * TPS;
+		if(live && !(longest && quiet))
+			return true;
+		// Over: on to the place it was going to.
+		m_TurretFight[u] = 0;
+		if(m_TurretGoalSet[u])
+		{
+			Goto(h, Vector(m_TurretGoal[2 * u + 0], TerrainFindFloor(m_TurretGoal[2 * u + 0], m_TurretGoal[2 * u + 1]), m_TurretGoal[2 * u + 1]), 0);
+			VrvLog("CPU turret %d: fight over, drives on to (%.0f, %.0f)", h, m_TurretGoal[2 * u + 0], m_TurretGoal[2 * u + 1]);
+		}
+		else
+			Stop(h, 0);
+		return true;
+	}
+
+	if(command != CMD_GO)
+		return false;
+	Handle enemy = 0;
+	if(hostileShooter)
+		enemy = shooter;
+	if(enemy == 0)
+		enemy = GetNearestEnemy(h, true, false, kTURRET_STOP_RANGE);
+	if(enemy == 0)
+		return false;
+	// Remember where it was going (the AIP's own Go To included).
+	Vector wanted = GetCurrentCommandWhere(h);
+	const Handle target = GetCurrentWho(h);
+	if((target != 0) && IsAround(target))
+		GetPosition(target, wanted);
+	m_TurretGoal[2 * u + 0] = wanted.x;
+	m_TurretGoal[2 * u + 1] = wanted.z;
+	m_TurretGoalSet[u] = 1;
+	Vector at;
+	GetPosition(enemy, at);
+	if(DistanceXZ(pos, at) <= kTURRET_GUN_REACH)
+		Attack(h, enemy, 1);
+	else
+		Stop(h, 1); // deploys by itself and fires at what comes into reach
+	m_TurretFight[u] = enemy;
+	m_TurretFightTurn[u] = m_TurnCounter;
+	VrvLog("CPU turret %d: %s on its way, stops to fight %d (%.0f m)", h, hostileShooter ? "hit" : "enemy close", enemy, DistanceXZ(pos, at));
+	return true;
+}
+
+// The sonic cannon morphs into the sonic wave, which does no damage at all;
+// it only pushes craft away. The engine's MorphTankAttack morphs for any
+// "assault" target, buildings first (seen in play: Scion craft waving at a
+// base for nothing). A computer craft that carries one stays unmorphed,
+// except to push a heavy ground craft (assault and rocket tanks, other
+// tracked craft) close by. Our morph order breaks its attack off; the
+// attack is given again once the morph is done.
+static const float kSONIC_WAVE_RANGE = 110.0f;
+
+static bool CarriesSonic(Handle h)
+{
+	for(int w = 0; w < 5; ++w)
+	{
+		char odf[64] = "";
+		if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0ODF + w), odf) || !odf[0])
+			continue;
+		if(_strnicmp(odf, "gsonic", 6) == 0)
+			return true;
+		const CachedODFInfo *info = GetCachedODFInfo(odf);
+		for(int c = 0; (info != NULL) && info->exists && (c < info->numClassLabels); ++c)
+			if(_strnicmp(info->classChain[c], "gsonic", 6) == 0)
+				return true;
+	}
+	return false;
+}
+
+void AiDispatch::SonicMorph(int u)
+{
+	const Handle h = m_Unit[u];
+	const int team = m_UnitTeam[u];
+	if(IsPlayer(h))
+	{
+		m_MorphTarget[u] = 0;
+		return;
+	}
+	char cls[64] = "";
+	GetObjInfo(h, Get_GOClass, cls);
+	if(!IsClass(cls, "CLASS_MORPHTANK") || !CarriesSonic(h))
+		return;
+	const int command = GetCurrentCommand(h);
+	if((command == CMD_MORPH_SETDEPLOYED) || (command == CMD_MORPH_SETUNDEPLOYED))
+		return; // morphing
+	const int priority = OwnedElsewhere(h) ? 1 : 0;
+	// Our morph order is done: back on the target it broke off.
+	const Handle resume = m_MorphTarget[u];
+	m_MorphTarget[u] = 0;
+	if((resume != 0) && ((command == CMD_NONE) || (command == CMD_STOP)) && IsAround(resume) && IsAlive2(resume))
+	{
+		Attack(h, resume, priority);
+		return;
+	}
+	const Handle target = (command == CMD_ATTACK) ? GetCurrentWho(h) : GetTarget(h);
+	bool heavy = false;
+	if((target != 0) && IsAround(target) && IsAlive2(target))
+	{
+		const int other = GetTeamNum(target);
+		char targetClass[64] = "";
+		GetObjInfo(target, Get_GOClass, targetClass);
+		Vector at, me;
+		GetPosition(target, at);
+		GetPosition(h, me);
+		heavy = (other > 0) && (other != team) && !IsTeamAllied(team, other) &&
+			(IsClass(targetClass, "CLASS_ASSAULTTANK") || IsClass(targetClass, "CLASS_TRACKEDVEHICLE")) &&
+			(DistanceXZ(me, at) <= kSONIC_WAVE_RANGE);
+	}
+	const bool waving = IsDeployed(h);
+	if(waving && !heavy)
+	{
+		SetCommand(h, CMD_MORPH_SETUNDEPLOYED, priority);
+		m_MorphTarget[u] = (command == CMD_ATTACK) ? target : 0;
+		VrvLog("CPU sonic %d: no wave at %d, back to the cannon", h, target);
+	}
+	else if(!waving && heavy && (command == CMD_ATTACK))
+	{
+		SetCommand(h, CMD_MORPH_SETDEPLOYED, priority);
+		m_MorphTarget[u] = target;
+		VrvLog("CPU sonic %d: waves heavy craft %d away", h, target);
+	}
+}
+
 // A turret's Go To (ours, the AIP's or native) is checked once, from where
 // the turret is when it is first seen: the straight line from a point on
 // the way is no route (seen in play: destinations accepted at the start
@@ -2587,10 +2859,22 @@ void AiDispatch::Execute(int TPS)
 	if((TPS > 0) && ((m_TurnCounter % TPS) == 0))
 		for(int u = 0; u < m_NumUnits; ++u)
 		{
+			if((m_Unit[u] != 0) && IsAround(m_Unit[u]) && (GetTeamNum(m_Unit[u]) == m_UnitTeam[u]) && (m_UnitRole[u] != ROLE_TURRET) &&
+				(m_UnitRole[u] != ROLE_APC))
+			{
+				SonicMorph(u);
+				Unstick(u, TPS);
+			}
 			if((m_UnitRole[u] == ROLE_HUNT) && (m_Unit[u] != 0) && IsAround(m_Unit[u]) && (GetTeamNum(m_Unit[u]) == m_UnitTeam[u]))
 				HuntLook(u);
 			else if(m_UnitRole[u] == ROLE_TURRET && m_Unit[u] && IsAround(m_Unit[u]) && GetTeamNum(m_Unit[u]) == m_UnitTeam[u])
-				CheckTurretTerrain(u);
+			{
+				// On a Defend post the defender runs it, fights on the way included.
+				if(Defended(m_Unit[u]))
+					m_TurretFight[u] = 0;
+				else if(!TurretUnderFire(u, TPS))
+					CheckTurretTerrain(u);
+			}
 		}
 
 	if((TPS <= 0) || ((m_TurnCounter % (kDISPATCH_SECONDS * TPS)) != 0))
@@ -2606,6 +2890,9 @@ void AiDispatch::Execute(int TPS)
 			continue;
 		}
 
+		// CpuTactics runs this unit (a raid, patrol, ambush or build).
+		if(OwnedElsewhere(h))
+			continue;
 		if(m_TeamUnitsService[m_UnitTeam[u]])
 			CheckService(u);
 
@@ -2637,7 +2924,21 @@ void AiDispatch::Execute(int TPS)
 				ReactIdle(u);
 			break;
 		case ROLE_TURRET:
-			m_UnitIdleChecks[u] = idle ? (m_UnitIdleChecks[u] + 1) : 0;
+			// A Defend post of the base (as the player's turrets get), held
+			// until another order comes; the old wandering only without one
+			// (seen in play: turrets moving a few metres again and again).
+			if(Defended(h))
+			{
+				m_UnitIdleChecks[u] = 0;
+				break;
+			}
+			if(idle && (m_TurretFight[u] == 0) && Defend(h))
+			{
+				m_UnitIdleChecks[u] = 0;
+				m_TurretGoalSet[u] = 0;
+				break;
+			}
+			m_UnitIdleChecks[u] = (idle && (m_TurretFight[u] == 0)) ? (m_UnitIdleChecks[u] + 1) : 0;
 			if(m_UnitIdleChecks[u] >= kTURRET_IDLE_CHECKS)
 			{
 				m_UnitIdleChecks[u] = 0;
@@ -2679,6 +2980,9 @@ bool AiDispatch::Load(bool missionSave)
 	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
 	memset(m_LeaderHandle, 0, sizeof(m_LeaderHandle));
 	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
+	memset(m_TurretFight, 0, sizeof(m_TurretFight));
+	memset(m_MorphTarget, 0, sizeof(m_MorphTarget));
+	m_TacticsFollow = false;
 	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
 	memset(m_ApcMode, 0, sizeof(m_ApcMode));
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
@@ -2732,13 +3036,24 @@ bool AiDispatch::TransferApcs(bool Loading)
 static const int kAPC_BLOCK_RAID = 0x52410000; // "RA"
 static const int kAPC_BLOCK_WAIT = 0x57410000; // "WA"
 static const int kAPC_BLOCK_LEAD = 0x444C0000; // "LD": leader anchors and turret goals follow the wait
+static const int kAPC_BLOCK_TACT = 0x43540000; // "TC": LD, the turret fights, then CpuTactics' block
+static const int kAPC_BLOCK_MORPH = 0x44540000; // "TD": TC with the sonic morph targets before CpuTactics' block
 
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS + kAPC_BLOCK_LEAD;
+	int count = MAX_UNITS + kAPC_BLOCK_MORPH;
 	return Write(&count, 1) && TransferApcs(false) &&
 		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS) &&
-		Write(&m_ApcWaitSeconds, 1) && TransferLeads(false);
+		Write(&m_ApcWaitSeconds, 1) && TransferLeads(false) && TransferTurretFights(false) &&
+		TransferApcField(false, m_MorphTarget, MAX_UNITS);
+}
+
+bool AiDispatch::TransferTurretFights(bool Loading)
+{
+	bool ret = TransferApcField(Loading, m_TurretFight, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_TurretShot, MAX_UNITS);
+	ret = ret && TransferApcField(Loading, m_TurretFightTurn, MAX_UNITS);
+	return ret;
 }
 
 bool AiDispatch::TransferLeads(bool Loading)
@@ -2755,8 +3070,12 @@ bool AiDispatch::LoadApcs(void)
 {
 	int count = 0;
 	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID) &&
-		(count != MAX_UNITS + kAPC_BLOCK_WAIT) && (count != MAX_UNITS + kAPC_BLOCK_LEAD)) || !TransferApcs(true))
+		(count != MAX_UNITS + kAPC_BLOCK_WAIT) && (count != MAX_UNITS + kAPC_BLOCK_LEAD) &&
+		(count != MAX_UNITS + kAPC_BLOCK_TACT) && (count != MAX_UNITS + kAPC_BLOCK_MORPH)) || !TransferApcs(true))
 		return false;
+	const bool morphs = count == MAX_UNITS + kAPC_BLOCK_MORPH;
+	m_TacticsFollow = (count == MAX_UNITS + kAPC_BLOCK_TACT) || morphs;
+	const bool leads = (count == MAX_UNITS + kAPC_BLOCK_LEAD) || m_TacticsFollow;
 	// A block from before Air Raid: no craft is raiding.
 	memset(m_ApcRaid, 0, sizeof(m_ApcRaid));
 	memset(m_ApcSquad, 0, sizeof(m_ApcSquad));
@@ -2765,7 +3084,7 @@ bool AiDispatch::LoadApcs(void)
 		return false;
 	// A block from before the wait setting: the default wait.
 	m_ApcWaitSeconds = APC_WAIT_DEFAULT;
-	if(((count == MAX_UNITS + kAPC_BLOCK_WAIT) || (count == MAX_UNITS + kAPC_BLOCK_LEAD)) && (!Read(&m_ApcWaitSeconds, 1) ||
+	if(((count == MAX_UNITS + kAPC_BLOCK_WAIT) || leads) && (!Read(&m_ApcWaitSeconds, 1) ||
 		(m_ApcWaitSeconds < APC_WAIT_MIN) || (m_ApcWaitSeconds > APC_WAIT_MAX)))
 		return false;
 	// A block from before: leaders take a fresh anchor and turret orders are
@@ -2774,34 +3093,67 @@ bool AiDispatch::LoadApcs(void)
 	memset(m_LeaderAnchor, 0, sizeof(m_LeaderAnchor));
 	memset(m_TurretGoal, 0, sizeof(m_TurretGoal));
 	memset(m_TurretGoalSet, 0, sizeof(m_TurretGoalSet));
-	if((count == MAX_UNITS + kAPC_BLOCK_LEAD) && !TransferLeads(true))
+	memset(m_TurretFight, 0, sizeof(m_TurretFight));
+	memset(m_TurretFightTurn, 0, sizeof(m_TurretFightTurn));
+	if(leads && !TransferLeads(true))
 		return false;
+	// Older blocks: hits from before the load are not new hits.
 	for(int u = 0; u < MAX_UNITS; ++u)
-		if(!(fabsf(m_LeaderAnchor[2 * u]) < 1.0e7f) || !(fabsf(m_LeaderAnchor[2 * u + 1]) < 1.0e7f) ||
-			!(fabsf(m_TurretGoal[2 * u]) < 1.0e7f) || !(fabsf(m_TurretGoal[2 * u + 1]) < 1.0e7f))
-			return false;
+		m_TurretShot[u] = ((u < m_NumUnits) && (m_Unit[u] != 0)) ? 1.0e30f : 0.0f;
+	if(m_TacticsFollow && !TransferTurretFights(true))
+		return false;
+	// A block from before: no morph order of ours is under way.
+	memset(m_MorphTarget, 0, sizeof(m_MorphTarget));
+	if(morphs && !TransferApcField(true, m_MorphTarget, MAX_UNITS))
+		return false;
+	// Values out of range are cleared, never a reason to refuse the save: a
+	// slot holding stale memory (unused, or written by a build that did not
+	// clear it) only loses its circle, which the next idle turn takes again.
+	int cleared = 0;
 	for(int u = 0; u < MAX_UNITS; ++u)
 	{
-		if((m_ApcRaid[u] < APC_RAID_NONE) || (m_ApcRaid[u] > APC_RAID_RELOAD))
-			return false;
+		bool bad = !(fabsf(m_LeaderAnchor[2 * u]) < 1.0e7f) || !(fabsf(m_LeaderAnchor[2 * u + 1]) < 1.0e7f) ||
+			!(fabsf(m_TurretGoal[2 * u]) < 1.0e7f) || !(fabsf(m_TurretGoal[2 * u + 1]) < 1.0e7f) ||
+			!(fabsf(m_TurretShot[u]) <= 1.0e30f);
+		if(bad)
+		{
+			m_LeaderHandle[u] = 0;
+			m_LeaderAnchor[2 * u] = m_LeaderAnchor[2 * u + 1] = 0.0f;
+			m_TurretGoal[2 * u] = m_TurretGoal[2 * u + 1] = 0.0f;
+			m_TurretGoalSet[u] = 0;
+			m_TurretFight[u] = 0;
+			m_TurretShot[u] = 0.0f;
+		}
+		const float values[] = { m_ApcAnchor[2 * u], m_ApcAnchor[2 * u + 1], m_ApcPhase[u], m_ApcRadius[u],
+			m_ApcStation[2 * u], m_ApcStation[2 * u + 1], m_ApcBearing[u], m_ApcWaypoint[2 * u], m_ApcWaypoint[2 * u + 1] };
+		bool apcBad = (m_ApcRaid[u] < APC_RAID_NONE) || (m_ApcRaid[u] > APC_RAID_RELOAD) ||
+			(m_ApcMode[u] < APC_NATIVE) || (m_ApcMode[u] > APC_FLANK) || (m_ApcRing[u] < 0) ||
+			(m_ApcRing[u] >= kAPC_ORBIT_RINGS) || (m_ApcDropped[u] < 0) || (m_ApcDropped[u] > APC_BOARDING);
+		for(float v : values)
+			apcBad = apcBad || !(fabsf(v) < 1.0e7f);
+		if(apcBad)
+		{
+			m_ApcAnchor[2 * u] = m_ApcAnchor[2 * u + 1] = 0.0f;
+			m_ApcPhase[u] = m_ApcRadius[u] = m_ApcBearing[u] = 0.0f;
+			m_ApcStation[2 * u] = m_ApcStation[2 * u + 1] = 0.0f;
+			m_ApcWaypoint[2 * u] = m_ApcWaypoint[2 * u + 1] = 0.0f;
+			m_ApcSeen[u] = 0;
+			m_ApcMode[u] = APC_NATIVE;
+			m_ApcRing[u] = 0;
+			m_ApcDropped[u] = 0;
+			m_ApcTarget[u] = 0;
+			m_ApcRaid[u] = APC_RAID_NONE;
+			m_ApcSquad[u] = 0;
+		}
+		if(bad || apcBad)
+			++cleared;
+		m_ApcSeen[u] = m_ApcSeen[u] ? 1 : 0;
 		// A join is settled in the turn it is asked for; never one in a save.
 		if(m_ApcRaid[u] == APC_RAID_JOIN)
 			m_ApcRaid[u] = APC_RAID_NONE;
 	}
-	for(int u = 0; u < MAX_UNITS; ++u)
-	{
-		const float values[] = { m_ApcAnchor[2 * u], m_ApcAnchor[2 * u + 1], m_ApcPhase[u], m_ApcRadius[u],
-			m_ApcStation[2 * u], m_ApcStation[2 * u + 1], m_ApcBearing[u], m_ApcWaypoint[2 * u], m_ApcWaypoint[2 * u + 1] };
-		for(float v : values)
-			if(!(fabsf(v) < 1.0e7f))
-				return false;
-		if((m_ApcMode[u] < APC_NATIVE) || (m_ApcMode[u] > APC_FLANK) || (m_ApcRing[u] < 0) ||
-			(m_ApcRing[u] >= kAPC_ORBIT_RINGS))
-			return false;
-		m_ApcSeen[u] = m_ApcSeen[u] ? 1 : 0;
-		if((m_ApcDropped[u] < 0) || (m_ApcDropped[u] > APC_BOARDING))
-			return false;
-	}
+	if(cleared > 0)
+		VrvLog("APC block: %d slot(s) held values out of range and were cleared", cleared);
 	return true;
 }
 
@@ -2809,4 +3161,10 @@ void AiDispatch::PostLoadApcs(void)
 {
 	ConvertHandles(m_ApcTarget, MAX_UNITS);
 	ConvertHandles(m_LeaderHandle, MAX_UNITS);
+	ConvertHandles(m_TurretFight, MAX_UNITS);
+	ConvertHandles(m_MorphTarget, MAX_UNITS);
+	// An older block: the hits a turret took before the save are seen now.
+	for(int u = 0; u < MAX_UNITS; ++u)
+		if(m_TurretShot[u] > 1.0e29f)
+			m_TurretShot[u] = ((m_Unit[u] != 0) && IsAround(m_Unit[u])) ? GetLastEnemyShot(m_Unit[u]) : 0.0f;
 }

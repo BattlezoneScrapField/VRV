@@ -136,6 +136,22 @@ public:
 	void SetApcWaitSeconds(int Seconds);
 	int ApcWaitSeconds(void) const { return m_ApcWaitSeconds; }
 
+	// Another controller (CpuTactics) that runs some computer units itself:
+	// the dispatcher leaves those alone. Not saved: set it again after loading.
+	typedef bool (*UnitOwner)(const void *Owner, Handle h);
+	void SetUnitOwner(UnitOwner Check, const void *Owner) { m_OwnerCheck = Check; m_Owner = Owner; }
+	// A unit of a computer team the dispatcher gives no job of its own: no
+	// patrol, hunt, escort, service, APC, turret or leader role.
+	bool IsUnassigned(Handle h) const;
+	// The block after the APC fields ends with CpuTactics' state when this
+	// is true (LoadApcs read the "TC" tag).
+	bool TacticsFollow(void) const { return m_TacticsFollow; }
+	// Computer turrets take the human side's Defend (UnitDefense's base
+	// posts): with Start the defender takes turret h on, else it says whether
+	// h holds a job there. Not saved: set it again after loading.
+	typedef bool (*TurretDefender)(const void *Owner, Handle h, bool Start);
+	void SetTurretDefender(TurretDefender Defender, const void *Owner) { m_TurretDefender = Defender; m_DefenderOwner = Owner; }
+
 private:
 	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC,
 		ROLE_COMMANDER, ROLE_LIEUTENANT };
@@ -174,6 +190,7 @@ private:
 	void MoveApcs(int TPS);
 	bool TransferApcs(bool Loading);
 	bool TransferLeads(bool Loading);
+	bool TransferTurretFights(bool Loading);
 	void Leash(int u);
 	void ReactIdle(int u);
 	void WatchGuarded(int u);
@@ -186,6 +203,10 @@ private:
 	void Commander(int u);
 	void Lieutenant(int u);
 	bool LeaderManeuver(int u, Handle FightTarget);
+	void Unstick(int u, int TPS);
+	bool TurretUnderFire(int u, int TPS);
+	void SonicMorph(int u);
+	bool OwnedElsewhere(Handle h) const { return (m_OwnerCheck != NULL) && m_OwnerCheck(m_Owner, h); }
 	bool PoolToRoam(int Team, Vector &Where);
 	int SafePools(int Team, int *Pools) const;
 	bool FallBack(int u);
@@ -281,7 +302,8 @@ private:
 	// Saved after the APC fields (SaveApcs), so a loaded game or a network
 	// join steers the leaders and turrets exactly like the other machines.
 	// Leaders: the spot a commander or lieutenant was last seen moving from,
-	// and since when (LeaderManeuver: a craft stuck there hops free).
+	// and since when (LeaderManeuver: a craft stuck there hops free). The
+	// other computer craft use the same fields for Unstick.
 	Handle m_LeaderHandle[MAX_UNITS];
 	float m_LeaderAnchor[2 * MAX_UNITS]; // x, z
 	int m_LeaderAnchorTurn[MAX_UNITS];
@@ -289,6 +311,21 @@ private:
 	// edge, so a turret on its way there is not re-planned from mid-route.
 	float m_TurretGoal[2 * MAX_UNITS]; // x, z
 	int m_TurretGoalSet[MAX_UNITS];
+	// Turrets that stopped on their way to fight (TurretUnderFire): the foe,
+	// the last enemy hit seen, and the turn the fight began.
+	Handle m_TurretFight[MAX_UNITS];
+	float m_TurretShot[MAX_UNITS];
+	int m_TurretFightTurn[MAX_UNITS];
+	// Scion craft with a sonic cannon (SonicMorph): the target an order of
+	// ours to morph or unmorph broke off, attacked again once the morph is done.
+	Handle m_MorphTarget[MAX_UNITS];
+	UnitOwner m_OwnerCheck = NULL; // SetUnitOwner(); never saved
+	const void *m_Owner = NULL;
+	TurretDefender m_TurretDefender = NULL; // SetTurretDefender(); never saved
+	const void *m_DefenderOwner = NULL;
+	bool Defended(Handle h) const { return (m_TurretDefender != NULL) && m_TurretDefender(m_DefenderOwner, h, false); }
+	bool Defend(Handle h) const { return (m_TurretDefender != NULL) && m_TurretDefender(m_DefenderOwner, h, true); }
+	bool m_TacticsFollow = false;  // LoadApcs() read the "TC" tag (not saved)
 
 	TauntHandler m_Taunt;
 

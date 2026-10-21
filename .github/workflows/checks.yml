@@ -66,3 +66,5 @@ jobs:
           & .\tools\Test-Hunt.ps1
           & .\tools\Test-MpiProbe.ps1
           & .\tools\Test-MpiIntent.ps1
+          & .\tools\Test-Tactics.ps1
+          & .\tools\Test-SplashScreen.ps1

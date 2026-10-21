@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.10
+VRV - Vacuum Recycler Variant 0.3.11
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9; 0.3.10 adds the APC Air Raid on 6 with soldiers that really land. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.11 adds computer tactics with raids, ambushes and gun towers. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -44,12 +44,14 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.10[/h2]
+[h2]What is new in 0.3.11[/h2]
 [list]
-[*][b]Air Raid (6 on APCs)[/b]: selected APCs split into squads of 2-3, each raiding its own target from every side: buildings first (extractors preferred), then heavy units, then any unit.
-[*][b]Soldiers really land[/b]: APCs put their soldiers down, wait while they fight, take them back aboard and lift off to circle or raid on; no more APCs sitting on the ground with ramps open.
-[*]Auto Target no longer blinks past your own radar; Pitch and Steer stay at 40/70 percent.
-[*]0.3.9: 10 maps by vacuum34 come with VRV, 189 maps in all.
+[*][b]Computer tactics[/b]: computers raid your economy round a flank, patrol and ambush, and fortify their pools with gun towers; Easy plays like a new player, Hard like a veteran.
+[*][b]Computer Scrap[/b] on the Instant Action screen (None to Max). Computer turrets take Defend posts and Secure Pools like yours.
+[*][b]New turrets[/b] in Esc > VRV Orders: Defend (default), Defend Pools or Secure Pools.
+[*]19 splash screens, a new one at each start; vacuum34's sound pack; vacuum34's maps head the map lists.
+[*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16.
+[*]0.3.10: Air Raid on 6 for APCs, with soldiers that really land.
 [/list]
 
 [h2]Controls and Tactical Orders[/h2]
@@ -88,10 +90,10 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 
 [h3]In-Game VRV Orders Menu (Esc > Play > VRV Orders >>)[/h3]
 [list]
-[*][b]Turret Dispatch Ratios[/b]: Independent Defend Pools and Secure Pools sliders (10%-100%, default 50%) set how many turrets go.
-[*][b]Auto Target in Combat[/b]: Locks nearest visible enemy within 180m when unassigned, prioritizing frontal attackers.
+[*][b]Turret Dispatch Ratios[/b]: Independent Defend Pools and Secure Pools sliders (10%-100%, default 100%) set how many turrets go.
+[*][b]Auto Target in Combat[/b] (on by default): Locks nearest visible enemy within 180m when unassigned, prioritizing frontal attackers.
 [*][b]AutoBuild at Cap[/b]: Auto-builds selected combat craft at full scrap; auto-builds emergency scavenger if none remain.
-[*][b]New Units Autonomy & Groups[/b]: Fresh units start their roles immediately and merge into matching unit-type groups.
+[*][b]New Units Autonomy & Groups[/b]: Fresh units start their roles immediately (new turrets: the job you pick) and merge into matching unit-type groups.
 [*][b]Quiet Radio[/b]: Suppresses autonomous order chatter while preserving voice confirmations for player commands.
 [*][b]Heal All Sub-Menu[/b]: Medic follow policies (All Army, Defend-only, Base-only) and base repair thresholds.
 [/list]
@@ -105,12 +107,12 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 [list]
 [*]Every installed multiplayer strategy map becomes an Instant Action skirmish: [b]189 maps[/b], 179 from the VSR, Aegeis and Gravey map packs and 10 vacuum34 maps that come with VRV.
 [*][b]Up to 14 AI Computers[/b] on FFA layouts, each with custom race selection and alliance diplomacy (2v2, FFA, co-op with AI allies).
-[*]Full game setup panel: Difficulty, AI Scrap Bonus, Player Force, VSR Mode, AI Plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), Sniper rules, and AI Commander.
+[*]Full game setup panel: Difficulty, Computer Scrap, AI Scrap Bonus, Player Force, VSR Mode, AI Plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), Sniper rules, and AI Commander.
 [/list]
 
 [h3]Advanced Computer AI and Hover Aces[/h3]
 [list]
-[*]Computers escort constructors and assault columns, maintain repair convoys, secure forward scrap fields, and tactically retreat wounded fighters.
+[*]Computers raid your economy, patrol and ambush, build gun towers at their pools, escort constructors and assault columns, and retreat wounded fighters.
 [*][b]AI Commander[/b]: Roaming enemy commanders patrol their sector, coordinate raids, and taunt the human player in combat.
 [*][b]Hover Aces[/b]: Craft realistically jump, elevate, and strafe mid-air during intense combat engagements (presets: Light, Medium, Flying, Vets Around).
 [/list]
@@ -141,6 +143,18 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.11 - computer tactics and gun towers, Computer Scrap, splash screens[/h2]
+[list]
+[*][b]Computer tactics[/b]: once a computer has its factory it raids your scavengers and extractors round a flank, patrols its pools in pairs, lays ambushes on the way to its base (on Hard it also falls back through them) and fortifies its pools with gun towers paid from its own scrap. Easy plays like a new player, Medium the balanced game, Hard a veteran's.
+[*][b]Gun towers for every race[/b]: ISDF builds power, a relay bunker and the tower; Scion spires; Hadean a generator and a spike; Cerberi what its tower needs. Constructors take one or two escorts, keep to their own half and turn home when outnumbered.
+[*][b]Computer Scrap[/b] on the Instant Action screen: None, Low, Normal (default), High or Max. Computer Force now only sets the starting force.
+[*][b]Computer turrets[/b] hold Defend posts and Secure Pools like yours, stop to answer fire on their way and no longer wander between posts. Craft stuck on a cliff wall hop to flat ground; Scion sonic cannons morph to wave only against heavy tanks.
+[*][b]New turrets[/b] (Esc > VRV Orders): Defend (default), Defend Pools or Secure Pools. Secure Pools and Defend Pools send all selected turrets by default; turrets left over or without a safe pool take Defend posts, and new turrets no longer bunch on one post.
+[*][b]Scavengers[/b]: Scavenge is a job of its own, and a free scavenger collects loose scrap near the base first. A hurt undeployed turret given Defend repairs before it takes its post; on Easy a hurt craft gets a "Pick up pod" marker instead of repeated Go To orders.
+[*][b]APCs[/b]: 6 starts Air Raid in the Workshop item too, and VRV draws the "6 Air Raid" row; Go To Nav works; the ground wait after a drop is a setting (10-120 s, default 30 s) in Esc > VRV Heal All & APC.
+[*][b]19 splash screens[/b], a different one at each start, the whole picture on 16:9 (black bars where it is wider). vacuum34's sound pack, and vacuum34's 10 maps at the top of the map lists as "(vac34) <name>".
+[*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16. Hover Aces Advanced never shows out-of-range values; hunters waiting at home take the first pod that appears.
+[/list]
 [h2]VRV 0.3.10 - APC Air Raid, soldiers that land, steady Auto Target[/h2]
 [list]
 [*][b]Air Raid (6 on APCs)[/b]: the APCs you order together split into squads of two or three; each squad raids a target of its own from every side: seen buildings first (extractors preferred), then heavy or slow units, then any unit. A squad moves on when its target falls; an empty APC refills its soldiers and rejoins.
@@ -184,22 +198,6 @@ release is published.
 [*]Defend answers a burning extractor: an enemy shooting it from its own weapon range (up to 350 m) raises the alarm, guards follow the attacker instead of turning back at 250 m, and the first turret Defend of a match takes its positions even before the engine fills the team slot.
 [*]Validated with production controller fixtures and SDK builds. Live engine acceptance remains separate.
 [/list]
-[h2]VRV 0.3.6 - menu exclusivity, Hunt rendering and turret Defend[/h2]
-[list]
-[*]Orders and Heal navigation now selects one page through the exclusive controller, including rapid queued clicks.
-[*]Reuse a matching visible native Hunt/role-6 row instead of drawing the custom row over it.
-[*]Apply local tactical/F input in simulation world0 and capture current Deepness with the selection.
-[*]Prevent an old Hunt or new-unit automation from replacing an accepted turret perimeter Defend job. Explicit manual Defend Pools still takes precedence.
-[*]Generated-callback, native/custom-row, offline-world and delayed-order regression fixtures pass; replacement DLL live acceptance remains pending.
-[/list]
-
-[h2]Previous: VRV 0.3.5 - full quick-preset bob/lift and natural ace attitude[/h2]
-[list]
-[*]Esc Play Aces quick presets always use Bob20 and Lift30 for both sides. Other values and pre-game setup presets remain unchanged.
-[*]Airborne AI Aces pitch with climb/thrust and bank into strafe/turns through bounded native angular velocity, retaining native yaw and AI controls. Player craft and native landing are excluded.
-[*]Includes all 0.3.4 turret Defend, Deepness, aimed F and recycler-radio changes.
-[*]Executed motion, preset, persistence and input fixtures. Actual engine handling and two-client acceptance require playtesting.
-[/list]
 ```
 
 ## Guide, post 1: controls and settings
@@ -240,10 +238,10 @@ The direct keys work without Shift and are mounted with the mod, so no Setup or 
 [h2]Esc > Play > VRV Orders >> (Instant Action)[/h2]
 Live in-game configuration applying instantly:
 [list]
-[*][b]Secure Pools Turret Ratio[/b]: Slider (10% to 100%, default 50%) configures the fraction of selected turrets dispatched on Key 8. Deployed turrets prioritize holding station while mobile turrets lead expeditions. The routing mode, Deepness and this share are accepted with the order, so changing them here does not move occupied stations.
-[*][b]Auto Target in Combat[/b]: When unassigned with no target locked, your craft locks onto the nearest visible hostile unit within 180m, prioritizing frontal targets and active attackers. Targets covered by a powered Jammer field are never acquired.
+[*][b]Secure Pools Turret Ratio[/b]: Slider (10% to 100%, default 100%) configures the fraction of selected turrets dispatched on Key 8; the rest, and turrets with no safe pool, take Defend posts. Deployed turrets prioritize holding station while mobile turrets lead expeditions. The routing mode, Deepness and this share are accepted with the order, so changing them here does not move occupied stations.
+[*][b]Auto Target in Combat[/b] (on by default): When unassigned with no target locked, your craft locks onto the nearest visible hostile unit within 180m, prioritizing frontal targets and active attackers. Targets covered by a powered Jammer field are never acquired.
 [*][b]AutoBuild at Cap[/b]: Two independent rows, one selected unit per producer. Click Recycler or Factory to choose who builds first; Cap builds then alternate and can run in parallel. A busy, missing or unpowered producer yields to the other. Defaults: Recycler Scavenger, Factory Tank, Factory first. Emergency fail-safe builds a scavenger if all mobile collectors are lost.
-[*][b]New Units Autonomy[/b]: Newly constructed units immediately begin their assigned jobs (Defend, Hunt, Heal All, Find Pool, Defend Pools) without player micro.
+[*][b]New Units Autonomy[/b]: Newly constructed units immediately begin their assigned jobs (Defend, Hunt, Heal All, Find Pool) without player micro; New turrets picks the turret job: Defend (default), Defend Pools or Secure Pools.
 [*][b]Role Grouping[/b]: Fresh units automatically merge into existing sub-10 unit control groups of their matching type.
 [*][b]Quiet Radio[/b]: Suppresses automated chatter from VRV-controlled units while preserving full voice responses for player-issued orders.
 [*][b]Heal All Sub-Menu[/b]: Configure medic follow policies (All Army, Defend-only, Base-only) and emergency base-call thresholds for damaged Recyclers and Factories.
@@ -268,10 +266,13 @@ VRV runs on VSR's game data and replaces its mission DLLs: Strategy02.dll (strat
 [*]FFA maps: as many computers as the map has bases, up to 14; other strat maps keep their layout.
 [*]Every computer has its own race and alliance group; computers in one group are allies, a lone computer is always an enemy.
 [*]Plan sets: VSR, Boxhead Easy/Medium/Hard, Aegeis 4/5, Stock. A missing plan keeps the computer on its current one instead of leaving it idle.
+[*]Computer Scrap: None, Low, Normal (default), High or Max scrap a minute for the computers.
+[*]Each start shows one of 19 splash screens; vacuum34's sound pack replaces the game's sounds of the same names.
 [/list]
 
 [h2]Computer AI[/h2]
 [list]
+[*]Computer tactics by Difficulty: flank raids on your economy, patrol pairs at their pools, ambushes on the way in, gun towers at their pools for every race; their turrets take Defend posts and Secure Pools like yours.
 [*]From AI_Unit's BZCC Stock Expansion, on idle units: escorts for assault units and constructors, service trucks with the army and on gun towers, turrets guarding scrap pools, fighters attacking near enemies or falling back hurt, APCs fighting near the center. Starting units join in.
 [*]AI Commander (option): "Cmd. <name>" per computer team, a scout with a commander AI the plan cannot take over: attacks enemies within 200 m even while busy, roams the scrap pools, taunts the player it goes for, returns two minutes after it is killed. One lieutenant per extra human player. Taunts come in the computer's name.
 [*]Hover aces: hover craft that rise and bob in a fight and drop down now and then, enemy side and yours, with their own settings and presets, also live in the Esc menu.

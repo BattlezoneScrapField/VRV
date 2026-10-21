@@ -5,33 +5,98 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## VRV 0.3.10 — 2026-10-20
+## VRV 0.3.11 — 2026-10-21
 
-- APC Air Raid on command 6 (Hunt, relabelled by VRV's ODF overrides). The
-  APCs you order together split into squads of two or three, pairs while
-  the enemy has a building for every pair; each squad flies the air assault
-  from every side on a target of its own: buildings in sight first
-  (extractors preferred), then heavy or slow units, then any unit, then
-  buildings out of sight, a target another squad already has last. A squad
-  goes straight on when its target falls; an empty raider refills its
-  soldiers and rejoins. Saves and network joins keep the raid (APC block
-  tag "RA"; older saves load with no raid).
-- APC drops now put soldiers on the ground. At its station the APC is given
-  its own native attack on the target, which lands it and sends the
-  soldiers out; the bare Deploy() it used before landed the craft with every
-  soldier still aboard (seen in play: APCs down, ramps open, doing nothing).
-  The craft waits while its soldiers fight the target and any enemy within
-  120 m (30 s by default, see below), then calls them back and takes off to circle the
-  spot or raid on. Soldiers that cannot reach it within 25 s are left to
-  walk home; a craft that put nobody down lifts off after 20 s.
-- The drop station keeps to the target's ground (within 12 m in height,
-  trying 55/45/65/35/80 m), so a craft no longer lands on a ledge above its
-  soldiers. Air Raid skips targets at or past the playable map edge.
-- Auto Target: when the engine drops a lock it has just taken, VRV learns
-  that reach (15 m short of it) and leaves that target alone for 15 s, so
-  the lock no longer blinks and resets.
-- Pitch and Steer: a 0 the engine reports before its input variables exist
-  is never stored as the player's choice (it left both at 10 %).
+- Computer tactics (docs/AI_TACTICS.md): on top of their AIP plans the
+  computers raid economy targets round a flank, patrol their pools, lay
+  ambushes on the way in, fall back through them on Hard, and fortify their
+  pools with gun towers. Difficulty picks the brain: Easy for a new player
+  (late small raids straight in, a patrol, one tower), Medium the balanced
+  game, Hard a veteran's (earlier and more, a tower well forward, raids that
+  follow how the match goes and hit the economy while your army is out).
+  Raids leave alone targets guarded better than they can take and places
+  where a raid was lost. Nothing is free: the craft are the AIP's own and a
+  tower is paid from the team's scrap, saved up while the constructor
+  drives out.
+- Towers go where the engine allows them, per race: ISDF builds power at
+  home when short, a relay bunker by the pool and the gun tower beside it;
+  Scion spires stand at the pool; Hadean builds a power generator by the
+  pool and a spike beside it; Cerberi first gets what its tower requires.
+  VSR's deployed scavengers count as the team's pools.
+- The tactics start once a team has its factory: taking the idle craft
+  earlier stalled the AIP's first assault and its base build (seen in a
+  test: the factory at minute nine; 5:48 after the change).
+- Computer Scrap on the Instant Action screen (every VSR mode, Standard
+  included): None, Low, Normal (default, 90 a minute), High or Max, apart
+  from Computer Force, which now only sets the starting force.
+- Splash screens: VRV brings 19 splash screens (VRV\Splash; vacuum34's art,
+  screen 8 is VSR's own intro, see workshop/PERMISSIONS.md) and
+  the game shows another one, picked at random, at each start: every
+  mission start puts one (never the one shown last) in the profile's
+  addon\VRV Splash\intro.dds for the next start. 1920x1080 BC7, 2 MB each:
+  the stock BC1 loses faint stars, thin lines and gradients. Art cut wider
+  for the cinema keeps all of it, with black bars to 16:9. The very first
+  start shows splash screen 1. Starting the game with /nointro skips it.
+- Computer constructors no longer drive alone into the middle of the map
+  (seen in play: three constructors in a row sent to the same pool there,
+  killed or stopped). Towers go to the team's pools nearest its base first,
+  never to one on the enemy's half, shot at lately or with enemy craft by
+  it; one or two free craft ride along as escorts; with more enemies about
+  it than escorts, or hit with enemies close, the constructor turns home,
+  and a site where one failed or died waits four minutes.
+- Computer craft stuck on a cliff wall (seen on Wireless: tanks sliding down
+  a canyon wall and driving up it again) hop toward flat ground after 8 s
+  without progress on steep ground; the dispatcher's hunters, patrols and
+  escorts then take a new order.
+- vacuum34's own maps head the map lists: "(vac34) <name>" in
+  Multiplayer (MPI) and "[VRV] (vac34) <name>" in Instant Action, which
+  sort before every other map.
+- Secure Pools and Defend Pools send all selected turrets by default
+  (100 %, was 50 %).
+- Secure Pools (key 8): the turrets beyond the share, and any turret with
+  no safe pool, take Defend (perimeter posts of the base at the next Defend
+  Deepness) instead of Defend Pools, which put them in a row by the pool
+  next to the base. A computer's turrets keep Defend Pools.
+- New turrets spread over the Defend posts instead of bunching: the
+  factory gives a new turret its way out again just after its Defend began,
+  and that Go To ended the job, so the next turrets took the same free
+  posts. A Go To a few metres off within 20 s of the job now keeps it.
+- Computer gun towers are built at last: VRV read a constructor's build list
+  from [FactoryClass] only, where recyclers and factories keep theirs, so no
+  constructor (stock or VSR, [ConstructionRigClass]) had a tower to offer
+  (VRV.log: "fvconscpu_vsr, 0 tower(s) it can build: none").
+- Esc > VRV Orders > New turrets: Defend (default), Defend Pools or Secure
+  Pools, the job a turret you build starts (it always took Defend Pools).
+  Saves keep the choice (orders tail HNTE; older saves load with Defend).
+- Computer turrets take the player's Defend and Secure Pools jobs: posts on
+  their base's approaches at a depth that follows the game (further out on
+  Hard or when ahead, close in when behind or attacked), a share of them
+  (Medium a quarter, Hard a third) on Secure Pools. They no longer wander
+  from post to post every few seconds; on their way they stop to answer
+  fire instead of driving on under it.
+- Easy: while your craft is badly hurt, the nearest service pod (or bay)
+  carries a "Pick up pod" marker instead of repeated Go To orders.
+- Defend Pools: turrets still on their way to a pool that a gun tower now
+  guards count as spare and move on to the next pool.
+- Scavengers: Scavenge is a job of its own. Scavenger autonomy no longer
+  sends a scavenger that is collecting scrap (your Scavenge order or its
+  own) to a pool; only one standing about or out of scrap goes. With loose
+  scrap near the base and nobody collecting it, the free scavenger nearest
+  the base (or a new one from the recycler) collects it first. Scrap close
+  to the base or to the scavenger is preferred.
+- Defend on a turret that is not deployed and is hurt below the repair
+  threshold (Esc > VRV Orders): it goes to a service pod or the bay first,
+  then to its post.
+- Defaults: Auto Target is on; Instant Action plays at a field of view of
+  90 and anisotropic filtering 16 (Esc > Graphics: Default FOV, Anisotropic
+  Filtering). Another value picked there is remembered in
+  VRV-preferences.txt; VRV's Defaults button leaves the graphics alone.
+- vacuum34's own sound pack comes with the Workshop item (`VRV\Sound`, 33
+  sounds): each replaces the game's sound of the same name.
+- Computer Scion craft with a sonic cannon no longer morph to "wave" at
+  buildings or light craft (the wave does no damage): they are put back on
+  the cannon and attack again. They morph only to push a heavy tracked
+  craft (assault or rocket tank) within 110 m.
 - Air Raid from the Workshop item: key 6 on selected APCs starts it even
   where the panel shows no row 6. The item's projected ODFs come too late
   for unit prototypes the engine made at map load (seen in play: no Air Raid
@@ -65,6 +130,34 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - Hunt: a wounded hunter sent home because there was no service pod or bay
   looks again every 20 s and drives to the first pod there is (Auto pods
   builds them at the recycler). It used to wait at home for good.
+
+## VRV 0.3.10 — 2026-10-20
+
+- APC Air Raid on command 6 (Hunt, relabelled by VRV's ODF overrides). The
+  APCs you order together split into squads of two or three, pairs while
+  the enemy has a building for every pair; each squad flies the air assault
+  from every side on a target of its own: buildings in sight first
+  (extractors preferred), then heavy or slow units, then any unit, then
+  buildings out of sight, a target another squad already has last. A squad
+  goes straight on when its target falls; an empty raider refills its
+  soldiers and rejoins. Saves and network joins keep the raid (APC block
+  tag "RA"; older saves load with no raid).
+- APC drops now put soldiers on the ground. At its station the APC is given
+  its own native attack on the target, which lands it and sends the
+  soldiers out; the bare Deploy() it used before landed the craft with every
+  soldier still aboard (seen in play: APCs down, ramps open, doing nothing).
+  The craft waits while its soldiers fight the target and any enemy within
+  120 m (90 s at most), then calls them back and takes off to circle the
+  spot or raid on. Soldiers that cannot reach it within 25 s are left to
+  walk home; a craft that put nobody down lifts off after 20 s.
+- The drop station keeps to the target's ground (within 12 m in height,
+  trying 55/45/65/35/80 m), so a craft no longer lands on a ledge above its
+  soldiers. Air Raid skips targets at or past the playable map edge.
+- Auto Target: when the engine drops a lock it has just taken, VRV learns
+  that reach (15 m short of it) and leaves that target alone for 15 s, so
+  the lock no longer blinks and resets.
+- Pitch and Steer: a 0 the engine reports before its input variables exist
+  is never stored as the player's choice (it left both at 10 %).
 
 ## VRV 0.3.9 — 2026-10-20
 
