@@ -5,7 +5,7 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## Unreleased
+## VRV 0.3.12 — 2026-10-21
 
 - Heal All base calls come sooner: the recycler calls trucks home below
   65 % health (was 50 %), the factory below 50 % (was 30 %) and any other

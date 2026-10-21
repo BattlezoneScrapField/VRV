@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.11
+VRV - Vacuum Recycler Variant 0.3.12
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.11 adds computer tactics with raids, ambushes and gun towers. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.12 makes your starting force autonomous and keeps computer bases' core at the back. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -44,14 +44,12 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.11[/h2]
+[h2]What is new in 0.3.12[/h2]
 [list]
-[*][b]Computer tactics[/b]: computers raid your economy round a flank, patrol and ambush, and fortify their pools with gun towers; Easy plays like a new player, Hard like a veteran.
-[*][b]Computer Scrap[/b] on the Instant Action screen (None to Max). Computer turrets take Defend posts and Secure Pools like yours.
-[*][b]New turrets[/b] in Esc > VRV Orders: Defend (default), Defend Pools or Secure Pools.
-[*]19 splash screens, a new one at each start; vacuum34's sound pack; vacuum34's maps head the map lists.
-[*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16.
-[*]0.3.10: Air Raid on 6 for APCs, with soldiers that really land.
+[*][b]Autonomous from the start[/b]: your starting force takes its jobs at once; only the recycler is yours to deploy.
+[*][b]Computer bases[/b] keep power plants and other key buildings at the back, never out in front.
+[*]Heal All base calls: recycler below 65 %, factory 50 %, other buildings 35 %.
+[*]0.3.11: computer tactics with raids, ambushes and gun towers; Computer Scrap; New turrets; 19 splash screens; vacuum34's sound pack.
 [/list]
 
 [h2]Controls and Tactical Orders[/h2]
@@ -143,6 +141,12 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.12 - autonomous from the start, computer bases with their core at the back[/h2]
+[list]
+[*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
+[*][b]Computer bases[/b] keep power plants and other important buildings behind the recycler, close together, never ahead of its line; the base faces the nearest enemy base instead of a player flying about. The tactics' plants and relay bunkers stand behind the pool and its tower.
+[*][b]Heal All base calls[/b] come sooner: recycler below 65 % (was 50 %), factory 50 % (was 30 %), any other building 35 % (was never). A profile with the old defaults takes the new ones once.
+[/list]
 [h2]VRV 0.3.11 - computer tactics and gun towers, Computer Scrap, splash screens[/h2]
 [list]
 [*][b]Computer tactics[/b]: once a computer has its factory it raids your scavengers and extractors round a flank, patrols its pools in pairs, lays ambushes on the way to its base (on Hard it also falls back through them) and fortifies its pools with gun towers paid from its own scrap. Easy plays like a new player, Medium the balanced game, Hard a veteran's.
@@ -178,25 +182,6 @@ release is published.
 [*][b]Esc menu on the game's grid[/b]: VRV Orders >> and Heal All >> share the Mouse Acceleration line, 'Esc menu opens on' is a labelled row, and every VRV Orders and Heal All heading and button lines up.
 [*][b]Saves and network joins[/b] carry the APC circles and assaults, so every machine flies the same craft.
 [*]Validated with production controller fixtures, SDK builds and in-game APC runs; two-client MPI acceptance remains pending.
-[/list]
-[h2]VRV 0.3.7 - enemy-facing defense and automation defaults[/h2]
-[list]
-[*]Instant Action uses blue for your side and red for the primary hostile alliance; additional hostile alliances retain distinct colors.
-[*]Defend Pools has its own 10%-100% turret dispatch slider (default 50%); 100% sends all eligible turrets. Combat Secure Pools accepts defended objectives while retaining terrain checks.
-[*]Esc > Play > Advanced opens the full per-side Aces settings.
-[*]Combat and turret Defend stations face the living enemy base, with playable-boundary and full terrain approach checks.
-[*]CPU turret destinations use the same safety gate, including recovery from existing orders toward cliff walls.
-[*]Accepted Deepness and Secure Pools policy remain with the order; menu changes leave occupied stations in place.
-[*]Auto Pod defaults on for new games. Automatic repair defaults to below 25% health.
-[*]AutoBuild has independent Recycler/Factory selections and a first-producer toggle. Cap builds alternate, run in parallel, and use the available producer when the other is busy/missing. Defaults: Scavenger1, Tank3, Factory first.
-[*]IA mirror-race opponents receive distinct native team colors; allies share a color.
-[*]Constructors retain native radio acknowledgements without a duplicate synthesized construction-start reply.
-[*]Each powered fixed gun lowers its zone mobile demand by a quarter, reaching zero after four. Active attacks restore help priority. IA notices hide after seven seconds.
-[*]Auto Target and scout painting honor active Jammer range and native team filters.
-[*]CPU starting guns prefer the front. Native BaseBuildMinimums gains checked anchors: guns ahead, production/tech behind, support on flanks. Map-authored anchors and special loop semantics are preserved.
-[*]Smart Pick Me Up sends a whole or healthy craft before a damaged one. Defend sends combat units on any job, not guards only, to an extractor under fire away from the base.
-[*]Defend answers a burning extractor: an enemy shooting it from its own weapon range (up to 350 m) raises the alarm, guards follow the attacker instead of turning back at 250 m, and the first turret Defend of a match takes its positions even before the engine fills the team slot.
-[*]Validated with production controller fixtures and SDK builds. Live engine acceptance remains separate.
 [/list]
 ```
 
@@ -241,10 +226,10 @@ Live in-game configuration applying instantly:
 [*][b]Secure Pools Turret Ratio[/b]: Slider (10% to 100%, default 100%) configures the fraction of selected turrets dispatched on Key 8; the rest, and turrets with no safe pool, take Defend posts. Deployed turrets prioritize holding station while mobile turrets lead expeditions. The routing mode, Deepness and this share are accepted with the order, so changing them here does not move occupied stations.
 [*][b]Auto Target in Combat[/b] (on by default): When unassigned with no target locked, your craft locks onto the nearest visible hostile unit within 180m, prioritizing frontal targets and active attackers. Targets covered by a powered Jammer field are never acquired.
 [*][b]AutoBuild at Cap[/b]: Two independent rows, one selected unit per producer. Click Recycler or Factory to choose who builds first; Cap builds then alternate and can run in parallel. A busy, missing or unpowered producer yields to the other. Defaults: Recycler Scavenger, Factory Tank, Factory first. Emergency fail-safe builds a scavenger if all mobile collectors are lost.
-[*][b]New Units Autonomy[/b]: Newly constructed units immediately begin their assigned jobs (Defend, Hunt, Heal All, Find Pool) without player micro; New turrets picks the turret job: Defend (default), Defend Pools or Secure Pools.
+[*][b]New Units Autonomy[/b]: Newly constructed units immediately begin their assigned jobs (Defend, Hunt, Heal All, Find Pool) without player micro, and so does the starting force, so only the recycler is yours to deploy; New turrets picks the turret job: Defend (default), Defend Pools or Secure Pools.
 [*][b]Role Grouping[/b]: Fresh units automatically merge into existing sub-10 unit control groups of their matching type.
 [*][b]Quiet Radio[/b]: Suppresses automated chatter from VRV-controlled units while preserving full voice responses for player-issued orders.
-[*][b]Heal All Sub-Menu[/b]: Configure medic follow policies (All Army, Defend-only, Base-only) and emergency base-call thresholds for damaged Recyclers and Factories.
+[*][b]Heal All Sub-Menu[/b]: Configure medic follow policies (All Army, Defend-only, Base-only) and base-call thresholds: Recycler below 65 %, Factory 50 %, any other building 35 %.
 [/list]
 
 [h2]Instant Action & Hover Aces[/h2]

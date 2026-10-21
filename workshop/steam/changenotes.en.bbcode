@@ -1,3 +1,9 @@
+[h2]VRV 0.3.12 - autonomous from the start, computer bases with their core at the back[/h2]
+[list]
+[*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
+[*][b]Computer bases[/b] keep power plants and other important buildings behind the recycler, close together, never ahead of its line; the base faces the nearest enemy base instead of a player flying about. The tactics' plants and relay bunkers stand behind the pool and its tower.
+[*][b]Heal All base calls[/b] come sooner: recycler below 65 % (was 50 %), factory 50 % (was 30 %), any other building 35 % (was never). A profile with the old defaults takes the new ones once.
+[/list]
 [h2]VRV 0.3.11 - computer tactics and gun towers, Computer Scrap, splash screens[/h2]
 [list]
 [*][b]Computer tactics[/b]: once a computer has its factory it raids your scavengers and extractors round a flank, patrols its pools in pairs, lays ambushes on the way to its base (on Hard it also falls back through them) and fortifies its pools with gun towers paid from its own scrap. Easy plays like a new player, Medium the balanced game, Hard a veteran's.
@@ -33,23 +39,4 @@
 [*][b]Esc menu on the game's grid[/b]: VRV Orders >> and Heal All >> share the Mouse Acceleration line, 'Esc menu opens on' is a labelled row, and every VRV Orders and Heal All heading and button lines up.
 [*][b]Saves and network joins[/b] carry the APC circles and assaults, so every machine flies the same craft.
 [*]Validated with production controller fixtures, SDK builds and in-game APC runs; two-client MPI acceptance remains pending.
-[/list]
-[h2]VRV 0.3.7 - enemy-facing defense and automation defaults[/h2]
-[list]
-[*]Instant Action uses blue for your side and red for the primary hostile alliance; additional hostile alliances retain distinct colors.
-[*]Defend Pools has its own 10%-100% turret dispatch slider (default 50%); 100% sends all eligible turrets. Combat Secure Pools accepts defended objectives while retaining terrain checks.
-[*]Esc > Play > Advanced opens the full per-side Aces settings.
-[*]Combat and turret Defend stations face the living enemy base, with playable-boundary and full terrain approach checks.
-[*]CPU turret destinations use the same safety gate, including recovery from existing orders toward cliff walls.
-[*]Accepted Deepness and Secure Pools policy remain with the order; menu changes leave occupied stations in place.
-[*]Auto Pod defaults on for new games. Automatic repair defaults to below 25% health.
-[*]AutoBuild has independent Recycler/Factory selections and a first-producer toggle. Cap builds alternate, run in parallel, and use the available producer when the other is busy/missing. Defaults: Scavenger1, Tank3, Factory first.
-[*]IA mirror-race opponents receive distinct native team colors; allies share a color.
-[*]Constructors retain native radio acknowledgements without a duplicate synthesized construction-start reply.
-[*]Each powered fixed gun lowers its zone mobile demand by a quarter, reaching zero after four. Active attacks restore help priority. IA notices hide after seven seconds.
-[*]Auto Target and scout painting honor active Jammer range and native team filters.
-[*]CPU starting guns prefer the front. Native BaseBuildMinimums gains checked anchors: guns ahead, production/tech behind, support on flanks. Map-authored anchors and special loop semantics are preserved.
-[*]Smart Pick Me Up sends a whole or healthy craft before a damaged one. Defend sends combat units on any job, not guards only, to an extractor under fire away from the base.
-[*]Defend answers a burning extractor: an enemy shooting it from its own weapon range (up to 350 m) raises the alarm, guards follow the attacker instead of turning back at 250 m, and the first turret Defend of a match takes its positions even before the engine fills the team slot.
-[*]Validated with production controller fixtures and SDK builds. Live engine acceptance remains separate.
 [/list]
