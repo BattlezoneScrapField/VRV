@@ -185,7 +185,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
     size_t last=std::string::npos;
     for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
     if(last==std::string::npos) throw std::runtime_error("unsupported escape pages");
-    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\n");
+    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\nExec(\"vrv_escape_jet.cfg\"); // VRV\r\n");
     const std::vector<std::string> events=network ? std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Input","Game"}
         : std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input"};
     for(const auto& event:events) {
@@ -198,7 +198,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
         std::string insert="\r\n"+action+"(\"|VrvEscapeAces\"); // VRV\r\n";
         if(!activate || network) {
             const std::string pageAction=(activate||deactivate)?"Deactivate":"FadeOut";
-            insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeScreen\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
+            insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeScreen\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeJet\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
         }
         if(activate||deactivate) insert+="Cmd(\"script.vrv.escape."+std::string(activate?"enter":"leave")+"\"); // VRV\r\n";
         const std::string navigation=activate?(network?"Activate":"Deactivate"):deactivate?"Deactivate":(network && event=="Game")?"FadeIn":"FadeOut";
@@ -230,7 +230,7 @@ inline std::string ProjectShellOptions(const std::string& original) {
     if(last==std::string::npos) throw std::runtime_error("unsupported options pages");
     // Whole lines of their own, so that dropping them gives the source back.
     text.insert(last,"\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV");
-    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen"};
+    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet"};
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
         if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");

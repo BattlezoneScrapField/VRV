@@ -11,11 +11,19 @@
   height aimed at or held); gravity and hover springs do the rest. One burn
   per press; the next needs Alt let go and the craft near the ground again.
   The first version held a scripted height every turn and felt wooden.
-  Settings `vrv.jet.on/thrust/burn/ground` (1, 30 m/s2, 0.8 s, 4 m: about
-  13 m up) are preferences 43-46 (`JET`; landing, hover aces and graphics
-  move up by four) on the VRV Screen page, in the Esc menu and the main
-  menu; loaded games take them from the profile. Bare Alt is unbound in the
-  game (its Alt keys are Alt+P, Alt+X and Alt+F).
+  A cooldown, counted from a burn's start, holds the next burn back.
+  Settings `vrv.jet.on/thrust/burn/ground/cooldown` (1, 30 m/s2, 0.8 s, 4 m,
+  3.0 s: about 13 m up) are preferences 43-47 (`JET`; landing, hover aces
+  and graphics move up by five) on their own page, VRV Alt Jet
+  (`vrv_escape_jet.cfg`, page 5, `script.vrv.escape.openjet`; "Alt Jet >>"
+  on the Play page block), in the Esc menu and the main menu; loaded games
+  take them from the profile. HUD: `vrv_jet_hud.cfg` (run at HUD scale by
+  `EnsureWorkshopRuntimeUi`, which sets `vrv.jet.hud`), anchored like the
+  game's StatusPanel: 20 dots (`vrv_jet_dot`, a 16 x 16 orange DDS) just
+  outside the ammo arc that light from its bottom up as the cooldown runs,
+  and "JET <seconds>" / "JET" left of the arc's foot (`UnitOrders::JetHud`,
+  only on change). Bare Alt is unbound in the game (its Alt keys are
+  Alt+P, Alt+X and Alt+F).
 
 - `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
   `VrvPreferences.h` includes `windows.h` after `ScriptUtils.h`, and

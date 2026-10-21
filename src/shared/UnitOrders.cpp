@@ -360,6 +360,7 @@ static void NormalizeMenuSliders(void)
 		{ "vrv.jet.thrust", 10, 80, 30 },
 		{ "vrv.jet.burn", 1, 30, 8 },
 		{ "vrv.jet.ground", 1, 10, 4 },
+		{ "vrv.jet.cooldown", 0, 300, 30 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
 		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, kTURRET_SECURE_SHARE_DEFAULT },
@@ -384,7 +385,7 @@ static bool CanUseTacticalInput(void)
 }
 
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
-	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false)
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false), m_JetHud(-1), m_JetDots(-1), m_JetWait(-1)
 {
 	JetBoost::Reset(m_Jet);
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
@@ -427,7 +428,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
 		{
-			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.opengame","script.vrv.escape.defaults"})
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
@@ -459,6 +460,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC==CalcCRC("script.vrv.escape.openheal")) page=2;
 	if(CRC==CalcCRC("script.vrv.escape.opengame")) page=3;
 	if(CRC==CalcCRC("script.vrv.escape.openscreen")) page=4;
+	if(CRC==CalcCRC("script.vrv.escape.openjet")) page=5;
 	const bool defaults=CRC==CalcCRC("script.vrv.escape.defaults");
 	if(page>=0 || defaults)
 	{
@@ -474,7 +476,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			VrvPreferences::Apply(values,0,VrvPreferences::GRAPHICS); // the game's graphics are not VRV's to reset
 			return true; // Simulation polling applies the edits after the UI event.
 		}
-		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("vrv.escape.observedopen",1);
 		IFace_SetInteger("vrv.escape.tabseen",IFace_GetInteger("options.page"));
 		IFace_SetInteger("vrv.escape.custom",page==3?-1:page);
@@ -485,6 +487,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		}
 		else if(page==0) IFace_Activate("|VrvEscapeHover");
 		else if(page==4) IFace_Activate("|VrvEscapeScreen");
+		else if(page==5) IFace_Activate("|VrvEscapeJet");
 		else IFace_Activate(page==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
 		return true;
 	}
@@ -532,14 +535,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	}
 	if(leave)
 	{
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		FlushOptions(); return true;
 	}
 	// Native MPI always enters on Game. Do not apply an Instant Action
 	// landing preference on top of that native window.
 	if(IsNetworkOn())
 	{
-		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("options.page",4);
 		IFace_Activate("|NoPauseGame"); IFace_Activate("|VrvEscapeNetwork");
 		return true;
@@ -549,7 +552,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(!CanUseTacticalInput()) return true;
 	int mode=IFace_GetInteger(kESCAPE_LANDING_VAR);
 	if(mode<0 || mode>2) { mode=0; IFace_SetInteger(kESCAPE_LANDING_VAR,0); }
-	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeHover");
+	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeJet"); IFace_Deactivate("|VrvEscapeHover");
 	if(mode==0)
 	{
 		IFace_Activate("|EscapePlay"); IFace_Activate("|VrvEscapeAces");
@@ -578,7 +581,7 @@ void UnitOrders::RefreshEscape(void)
 	if((!open && wasOpen) || (open && (!wasOpen || tab!=IFace_GetInteger("vrv.escape.tabseen") || nativeReturned)))
 	{
 		VrvLog("Escape UI: open %d, tab %d, previous custom %d",open?1:0,tab,custom);
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		custom=-1;
 		IFace_SetInteger("vrv.escape.custom",-1);
 		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
@@ -4134,20 +4137,66 @@ void UnitOrders::ScreenEffects(void)
 		m_FlashUntil = -1;
 }
 
-// Alt jet (Esc > Play > Screen >>, the player's own control): Alt pressed
+// Alt jet (Esc > Play > Alt Jet >>, the player's own control): Alt pressed
 // near the ground pushes a hover craft the player flies upward with the
-// menu's thrust for the menu's burn (JetBoost.h); the game's physics carries
-// it from there, up and back down. Only velocity is added, never set: the
-// player keeps the attitude and the horizontal motion. The DLL reads Alt
-// from Windows as it does Ctrl: local games only, a key on one machine is
-// not lockstep input. Bare Alt is free: the game's own Alt keys are Alt+P,
-// Alt+X and Alt+F.
-static const char *const kJET_VARS[4] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground" };
+// menu's thrust for the menu's burn, once per cooldown (JetBoost.h); the
+// game's physics carries it from there, up and back down. Only velocity is
+// added, never set: the player keeps the attitude and the horizontal motion.
+// The DLL reads Alt from Windows as it does Ctrl: local games only, a key on
+// one machine is not lockstep input. Bare Alt is free: the game's own Alt
+// keys are Alt+P, Alt+X and Alt+F.
+static const char *const kJET_VARS[5] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown" };
 static const int kVK_MENU = 0x12;
+// The HUD by the hull and ammo gauge (vrv_jet_hud.cfg, WorkshopBootstrap
+// runs it): dots along the ammo arc that light from the bottom up as the
+// cooldown runs, "JET <seconds>" while it runs and "JET" when ready.
+static const int kJET_DOTS = 20;
+static const char *kJET_WAIT_VAR = "vrv.jet.wait";
+static const char *kJET_HUD_VAR = "vrv.jet.hud";
 static int MenuValue(const char *Var, int Min, int Max)
 {
 	const int value = IFace_GetInteger(Var);
 	return (value < Min) ? Min : (value > Max) ? Max : value;
+}
+void UnitOrders::JetHud(bool Show)
+{
+	Show = Show && (IFace_GetInteger(kJET_HUD_VAR) == 1);
+	if((Show ? 1 : 0) != m_JetHud)
+	{
+		m_JetHud = Show ? 1 : 0;
+		m_JetDots = m_JetWait = -1;
+		if(Show) IFace_Activate("|VrvJetHud");
+		else IFace_Deactivate("|VrvJetHud");
+	}
+	if(!Show)
+		return;
+	const float ready = JetBoost::Readiness(m_Jet);
+	const int dots = (int)(ready * (float)kJET_DOTS + 0.001f);
+	if(dots != m_JetDots)
+	{
+		for(int i = 1; i <= kJET_DOTS; ++i)
+		{
+			if((m_JetDots >= 0) && ((i <= dots) == (i <= m_JetDots)))
+				continue;
+			char name[48];
+			sprintf_s(name, "|VrvJetHud.Dot%d", i);
+			if(i <= dots) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_JetDots = dots;
+	}
+	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
+	const int wait = (m_Jet.coolLeft + TPS - 1) / TPS;
+	if(wait != m_JetWait)
+	{
+		if(wait > 0) IFace_SetInteger(kJET_WAIT_VAR, wait);
+		if((wait > 0) != (m_JetWait > 0) || (m_JetWait < 0))
+		{
+			if(wait > 0) { IFace_Deactivate("|VrvJetHud.Ready"); IFace_Activate("|VrvJetHud.Wait"); }
+			else { IFace_Deactivate("|VrvJetHud.Wait"); IFace_Activate("|VrvJetHud.Ready"); }
+		}
+		m_JetWait = wait;
+	}
 }
 void UnitOrders::PlayerHover(int TPS)
 {
@@ -4160,22 +4209,21 @@ void UnitOrders::PlayerHover(int TPS)
 		m_HoverCraft = (ship != 0) && !IsPerson(ship) && GetObjInfo(ship, Get_GOClass, kind) &&
 			(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
 	}
-	if(!m_HoverCraft || !IsAlive2(ship) || IsDeployed(ship))
+	const bool on = IFace_GetInteger(kJET_VARS[0]) == 1;
+	if(!on || !m_HoverCraft || !IsAlive2(ship) || IsDeployed(ship))
 	{
-		JetBoost::Reset(m_Jet);
+		if(!m_HoverCraft || !IsAlive2(ship)) JetBoost::Reset(m_Jet);
+		JetHud(false);
 		return;
 	}
-	const bool held = (IFace_GetInteger(kJET_VARS[0]) == 1) && ((GetAsyncKeyState(kVK_MENU) & 0x8000) != 0);
-	if(!held && (m_Jet.burnLeft == 0))
-	{
-		m_Jet.armed = true;
-		return;
-	}
+	const bool held = (GetAsyncKeyState(kVK_MENU) & 0x8000) != 0;
 	Vector pos;
 	GetPosition(ship, pos);
 	const int thrust = MenuValue(kJET_VARS[1], 10, 80), burn = MenuValue(kJET_VARS[2], 1, 30), ground = MenuValue(kJET_VARS[3], 1, 10);
+	const int cool = MenuValue(kJET_VARS[4], 0, 300);
 	const bool lit = m_Jet.armed && held;
-	const float push = JetBoost::Turn(m_Jet, held, pos.y - TerrainFindFloor(pos.x, pos.z), thrust, burn, ground, TPS);
+	const float push = JetBoost::Turn(m_Jet, held, pos.y - TerrainFindFloor(pos.x, pos.z), thrust, burn, cool, ground, TPS);
+	JetHud(true);
 	if(push <= 0.0f)
 		return;
 	Vector vel = GetVelocity(ship);
@@ -4184,7 +4232,7 @@ void UnitOrders::PlayerHover(int TPS)
 	if(lit && !m_HoverLogged)
 	{
 		m_HoverLogged = true;
-		VrvLog("Alt jet: unit %d, thrust %d m/s2 for %d.%d s from %d m", ship, thrust, burn / 10, burn % 10, ground);
+		VrvLog("Alt jet: unit %d, thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", ship, thrust, burn / 10, burn % 10, ground, cool / 10, cool % 10);
 	}
 }
 

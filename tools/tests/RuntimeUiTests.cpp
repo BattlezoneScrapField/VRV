@@ -22,6 +22,7 @@ static bool IsNetworkOn() { return network; }
 static void IFace_Exec(const char* name) { executed.emplace_back(std::string("raw:")+name); }
 [[maybe_unused]] static void IFace_ExecScaled(const char* name,bool menu) { executed.emplace_back(std::string(menu?"menu:":"hud:")+name); }
 static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name); }
+static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
 #include "runtime_ui_impl.inc"
@@ -42,10 +43,10 @@ int main() {
             const std::vector<std::string> expected={"hud:vrv_runtime_command.cfg",net?"menu:bznopause.cfg":"menu:bzescape.cfg","raw:vrv_runtime_keys.cfg"};
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
-            Check(deactivated.size()==15,"all custom controls start inactive");
+            Check(deactivated.size()==16,"all custom controls start inactive");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==15,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==16,"every later gameplay tick must be a no-op");
             const auto required=resources;
             for(const auto& missing:required) {
                 Reset(net); resources.erase(missing);

@@ -316,7 +316,14 @@ void EnsureWorkshopRuntimeUi()
     IFace_Exec(files[2]);
     for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
-                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+    // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the
+    // command panel; UnitOrders::JetHud shows it in local games.
+    if(DoesFileExist("vrv_jet_hud.cfg")) {
+        IFace_ExecScaled("vrv_jet_hud.cfg",false);
+        IFace_Deactivate("VrvJetHud");
+        IFace_SetInteger("vrv.jet.hud",1);
+    }
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
     VrvLog("Native runtime UI: controls and bindings loaded");
 }

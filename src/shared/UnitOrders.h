@@ -376,7 +376,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[66]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[67]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -428,10 +428,14 @@ private:
 	int m_ScreenLimit;
 	float m_StartLimit;
 	// Alt jet (local control, never saved): the player's ship, whether it is
-	// a hover craft, its burn (JetBoost.h), and whether the log has its first.
+	// a hover craft, its burn (JetBoost.h), and whether the log has its first;
+	// what its HUD shows (vrv_jet_hud.cfg): shown at all, lit dots and the
+	// seconds of the cooldown (-1: not set yet).
 	Handle m_HoverShip;
 	bool m_HoverCraft, m_HoverLogged;
 	JetBoost::State m_Jet;
+	int m_JetHud, m_JetDots, m_JetWait;
+	void JetHud(bool Show);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;

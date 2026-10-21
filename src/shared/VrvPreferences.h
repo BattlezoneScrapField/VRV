@@ -24,7 +24,7 @@ namespace VrvPreferences
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43,
-	JET = 43, JET_END = 47, ORDERS = 48, GRAPHICS = 64, FOV = 64, ANISOTROPY = 65, COUNT = 66 };
+	JET = 43, JET_END = 48, ORDERS = 49, GRAPHICS = 65, FOV = 65, ANISOTROPY = 66, COUNT = 67 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -82,15 +82,17 @@ static const Option options[COUNT] = {
 	{ "vrv.view.ammogreen", 0, 255, 1 },
 	{ "vrv.view.ammoblue", 0, 255, 0 },
 	{ "vrv.view.hittime", 1, 20, 1 },
-	// JET..JET_END, Esc > Play > VRV Screen (UnitOrders::PlayerHover,
+	// JET..JET_END, Esc > Play > Alt Jet >> (UnitOrders::PlayerHover,
 	// JetBoost.h), the player's own control: Alt near the ground pushes the
 	// craft up with the thrust (metres per second, each second) for the burn
 	// (tenths of a second), from at most the start height (metres over the
-	// ground). On by default; about 13 m up with the defaults.
+	// ground), once per cooldown (tenths of a second, from the burn's start).
+	// On by default; about 13 m up with the defaults, every 3 s at most.
 	{ "vrv.jet.on", 0, 1, 1 },
 	{ "vrv.jet.thrust", 10, 80, 30 },
 	{ "vrv.jet.burn", 1, 30, 8 },
 	{ "vrv.jet.ground", 1, 10, 4 },
+	{ "vrv.jet.cooldown", 0, 300, 30 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },

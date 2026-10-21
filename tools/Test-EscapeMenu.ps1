@@ -46,12 +46,13 @@ try {
 	Assert ((Count $text 'Exec("vrv_escape_heal.cfg");') -eq 1) 'The Heal All page must be run once.'
 	Assert ($text.IndexOf('Exec("vrv_escape_heal.cfg");') -gt $text.IndexOf('Exec("vrv_escape_orders.cfg");')) 'The Heal All page runs after VRV Orders.'
 	Assert ((Count $text 'Exec("vrv_escape_screen.cfg");') -eq 1) 'The VRV Screen page must be run once.'
+	Assert ((Count $text 'Exec("vrv_escape_jet.cfg");') -eq 1) 'The VRV Alt Jet page must be run once.'
 	# Per event: the block's action, then the page's (none on ActivateSelf).
 	$expect = @{ 'Control::ActivateSelf' = @('Activate', $null); 'Control::DeactivateSelf' = @('Deactivate', 'Deactivate')
 		'Play' = @('FadeIn', 'FadeOut'); 'Graphic' = @('FadeOut', 'FadeOut'); 'Sound' = @('FadeOut', 'FadeOut')
 		'Load' = @('FadeOut', 'FadeOut'); 'Input' = @('FadeOut', 'FadeOut') }
 	foreach ($e in $expect.GetEnumerator()) {
-		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeScreen`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
+		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeScreen`"\);\s*$($e.Value[1])\(`"\|VrvEscapeJet`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
 		$callback=if($e.Key -eq 'Control::ActivateSelf') { '\s*Cmd\("script\.vrv\.escape\.enter"\);[^\r\n]*' } elseif($e.Key -eq 'Control::DeactivateSelf') { '\s*Cmd\("script\.vrv\.escape\.leave"\);[^\r\n]*' } else { '' }
 		$navAction=if($e.Key -in @('Control::ActivateSelf','Control::DeactivateSelf')) {'Deactivate'} else {'FadeOut'}
 		$m = [regex]::Match($text, "(?s)OnEvent\(`"$([regex]::Escape($e.Key))`"\)\s*\{\s*Cmd\([^;]*;\s*$($e.Value[0])\(`"\|VrvEscapeAces`"\);$pageAction$callback\s*$navAction\(`"\|VrvEscapeNetwork`"\);[^\r\n]*\s*\}")
@@ -326,14 +327,14 @@ try {
 	# mission DLL there), every page it shows defined, all hidden at first.
 	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen')) {
+	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet')) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
 	}
 	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
-		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
+		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
 	}
-	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'JetThrustSlider', 'JetBurnSlider', 'JetGroundSlider', 'LandHeal', 'Defaults')) {
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'GroundSlider', 'CooldownSlider', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
 	}
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
