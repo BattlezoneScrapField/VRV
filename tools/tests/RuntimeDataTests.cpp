@@ -1,5 +1,6 @@
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
+#include "RuntimeFx.h"
 #include "RuntimeSources.h"
 #include <filesystem>
 #include <fstream>
@@ -90,6 +91,28 @@ int main(int argc,char** argv) {
         Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/workshop/content/624970/123456/VRV/Missions/Instant.dll")).filename()=="624970");
         Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/common/BZ2R/battlezone2.exe")).filename()=="624970");
         Check(WorkshopRoot(std::filesystem::path("X:/unrelated/Instant.dll")).empty());
+        // Craft deaths: ship bits added to the death explosion while particleTypes
+        // has room (16 at most), the kick doubled, a second projection a no-op.
+        {
+            std::string death="[ExplosionClass]\nclassLabel = \"explosion\"\nparticleTypes = 14\n";
+            for(int i=1;i<=14;++i) death+="particleClass"+std::to_string(i)+" = \"xvehxpl.flame"+std::to_string(i)+"\"\n";
+            death+="kickRadius = 60.0\nkickOmega = 3.0\nkickVeloc = 5.0\n[Flame1]\nsimulateBase = \"sim_smoke\"\n";
+            const auto out=ProjectDeathExplosion("xvehxpl.odf",death);const auto d=Lines(out);
+            Check(Get(d,"explosionclass","particletypes")=="16");
+            Check(Get(d,"explosionclass","particleclass15")=="\"xvehxpl.vrvbits1\"" && Get(d,"explosionclass","particleclass16")=="\"xvehxpl.vrvbits2\"");
+            Check(Get(d,"explosionclass","kickveloc")=="10.0" && Get(d,"explosionclass","kickomega")=="6.0" && Get(d,"explosionclass","kickradius")=="60.0");
+            Check(Get(d,"vrvbits1","simulatebase")=="\"sim_chunk\"" && Get(d,"vrvbits1","renderbase")=="\"draw_geom\"" && Get(d,"vrvbits2","geomname")=="\"iochnk03.fbx\"");
+            Check(Get(d,"explosionclass","particleclass14")=="\"xvehxpl.flame14\"" && Get(d,"flame1","simulatebase")=="\"sim_smoke\"");
+            Check(ProjectDeathExplosion("xvehxpl.odf",out)==out);
+            std::string full="[ExplosionClass]\nparticleTypes = 16\nkickVeloc = 2.0\n";
+            for(int i=1;i<=16;++i) full+="particleClass"+std::to_string(i)+" = \"x.p\"\n";
+            const auto f=Lines(ProjectDeathExplosion("xcarxpl.odf",full));
+            Check(Get(f,"explosionclass","particletypes")=="16" && Get(f,"vrvbits1","simulatebase").empty() && Get(f,"explosionclass","kickveloc")=="4.0");
+            const auto one=ProjectDeathExplosion("xcarxpl.odf","[ExplosionClass]\nparticleTypes = 15\nkickVeloc = 3.0\n");
+            Check(Get(Lines(one),"explosionclass","particletypes")=="16" && !Get(Lines(one),"vrvbits1","geomname").empty() && Get(Lines(one),"vrvbits2","geomname").empty());
+            const auto fx=ProjectDeathFx([](const std::string& name){ return name=="xcarxpl.odf" ? std::string("[ExplosionClass]\nparticleTypes = 12\nkickVeloc = 3.0\n") : std::string(); });
+            Check(fx.size()==1 && fx.count("xcarxpl.odf") && Get(Lines(fx.at("xcarxpl.odf")),"explosionclass","kickveloc")=="6.0");
+        }
         if(argc==4) {
             const std::filesystem::path originals=argv[1], recipes=argv[2], out=argv[3];
             std::filesystem::create_directory(out);

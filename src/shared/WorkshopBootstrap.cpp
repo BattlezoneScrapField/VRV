@@ -2,6 +2,7 @@
 #include "VrvLog.h"
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
+#include "RuntimeFx.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
@@ -137,6 +138,10 @@ bool PrepareWorkshopRuntimeData()
         }
         const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
         for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
+        // Craft deaths: ship bits that bounce like confetti, a harder kick (RuntimeFx.h).
+        const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
+        for(const auto& file:deaths) if(!projected.emplace(file).second) throw std::runtime_error("death effect collision");
+        VrvLog("Native death effects: %d explosion(s) with bouncing ship bits",static_cast<int>(deaths.size()));
         std::map<std::string,std::string> aips;
         for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
         auto layouts=vrv::layout::ProjectAips(aips);

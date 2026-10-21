@@ -7,6 +7,13 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Craft deaths as in the first Battlezone II, step one: ship bits fly far
+  and high, then bounce and tumble across the ground for five or six
+  seconds like confetti, and the blast kicks twice as hard (kickVeloc and
+  kickOmega of the craft and vehicle death explosions), so the wreck flies
+  further. The game's own chunks and wreck still explode where they touch
+  the ground (the engine has no setting for that); the new bits are seen
+  only and change nothing in the game. A rolling wreck comes next.
 - Turret Defend Deepness is 100 % by default (was 40 %): Defend posts may
   reach out to the base's forward ground. A profile that still holds 40 %
   takes 100 % once; saves keep their own Deepness.

@@ -1,5 +1,14 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased death effects
+
+- `RuntimeFx.h` `ProjectDeathFx`, from `WorkshopBootstrap` with the other
+  runtime projections: the player's `xcarxpl.odf` and `xvehxpl.odf` (every
+  race's `classCraft`/`classVehicle`) get two particle classes while
+  `particleTypes` has room (16 at most): `iochnk01`/`iochnk03` meshes on
+  `draw_geom` with `sim_chunk`, and `kickVeloc`/`kickOmega` times two. A
+  file that already has them is left as it is.
+
 ## Unreleased starting force and computer base layout
 
 - `vrv::layout::Candidate` (`BaseLayout.h`): a core building (factory, armory,
