@@ -1,5 +1,35 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased screen colours and main menu settings
+
+- `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
+  `VrvPreferences.h` includes `windows.h` after `ScriptUtils.h`, and
+  `wingdi.h` redefines `RGB` as a `COLORREF` (`0x00BBGGRR`, warning C4005):
+  the red when hit (255, 0, 0) reached `SetColorFade` as blue, and under
+  fire the game's red and VRV's blue alternated (seen in play).
+- VRV Screen defaults: hit 5 %, service pods 5 %, every length 0.1 s
+  (`VrvPreferences.h`, `NormalizeMenuSliders`, `New-InstantPages.ps1`).
+  Profiles are version 3; a version 1/2 profile's untouched 0.3.12 values
+  (25 %, 10 %, 0.2 s) take the new ones once.
+- First start: the item ships `VRV\Config\LocalPrefs.ini` with
+  `MaxColorFade = 0.05`, found ahead of the game's empty one, until VRV
+  writes the profile's `addon\LocalPrefs.ini`. `ScreenEffects` reads the
+  start limit from the profile's file when it is older than the game, else
+  from the one the game finds in its data (`FoundLimit`, `LoadFile`), and
+  keeps it for the session's later missions in `vrv.view.startlimit`.
+- Main menu Options: the mission DLL writes `addon\VRV Menu\bzshell_option.cfg`,
+  the game's options screen with VRV's settings (`RuntimeData.h`
+  `ProjectShellOptions`, every VRV line marked `// VRV`, so the file read
+  back gives the same text), and `vrv_menu_values.cfg`, the profile's VRV
+  settings (`VrvPreferences::StoreMenu`, rewritten by every `Store`). The
+  game mounts addon as it starts: the menu has them from the next start.
+  `vrv_shell_options.cfg` (`New-InstantPages.ps1` `Write-ShellOptions`) is
+  the Esc pages VRV Orders, Heal All and VRV Screen with the cfg switching
+  pages itself (no DLL runs there), and a block on the Play page. Opening
+  the screen sets `vrv.menu.shown`; the next mission's `UnitOrders` takes the
+  valid changes into the profile (`VrvPreferences::AdoptMenu`, not the
+  game's input scales or the hover aces, which Instant Action sets per game).
+
 ## Unreleased death effects
 
 - `DllBase.cpp` enables AI death callbacks on every `Load`, including new

@@ -66,6 +66,29 @@ int main(int argc,char** argv) {
         }
         Reject([&]{ProjectEscape(escape+"OnEvent(\"Play\") {}",false);});
         Reject([&]{ProjectEscape("unknown",false);});
+        // The main menu's options screen: VRV's pages and values after the
+        // game's pages, the block with the Play tab, the pages out with every
+        // tab, the shown mark on opening; read back, the same file again.
+        std::string options="Exec(\"bzescape_play.cfg\");\nExec(\"bzescape_input.cfg\");\nCreateControl(\"OptionPanel\",\"WINDOW\") {\n";
+        for(const auto& event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) options+="OnEvent(\""+std::string(event)+"\") { Cmd(\"original.}\"); // { ignored\n }\n";
+        options+="}\n";
+        {
+            const auto out=ProjectShellOptions(options);
+            Check(out.find("Exec(\"bzescape_input.cfg\");\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV")!=out.npos);
+            Check(out.find("Cmd(\"original.}\");")!=out.npos);
+            const auto event=[&](const char* name) { const auto start=out.find(std::string("OnEvent(\"")+name+"\")"); return out.substr(start,ClosingBrace(out,out.find('{',start))-start); };
+            Check(event("Play").find("FadeIn(\"|VrvShellPlay\");")!=out.npos && event("Play").find("FadeOut(\"|VrvShellOrders\");")!=out.npos);
+            for(const auto* tab:{"Graphic","Sound","Load","Input","Back"})
+                Check(event(tab).find("FadeOut(\"|VrvShellPlay\");")!=out.npos && event(tab).find("FadeOut(\"|VrvShellScreen\");")!=out.npos);
+            Check(event("Control::ActivateSelf").find("Activate(\"|VrvShellPlay\");")!=out.npos &&
+                event("Control::ActivateSelf").find("Cmd(\"vrv.menu.shown 1\");")!=out.npos);
+            Check(event("Control::DeactivateSelf").find("Deactivate(\"|VrvShellHeal\");")!=out.npos &&
+                event("Control::DeactivateSelf").find("vrv.menu.shown")==out.npos);
+            Check(ProjectShellOptions(out)==out);
+        }
+        Reject([&]{ProjectShellOptions(options+"OnEvent(\"Back\") {}");});
+        Reject([&]{ProjectShellOptions("unknown");});
+        Reject([&]{ProjectShellOptions(options+"Exec(\"vrv_shell_options.cfg\");\n");});
         Reject([]{ClosingBrace("{ // no end",0);});
         Check(Section("[CraftClass] // current source comment")=="craftclass");
         std::map<std::string,Ini> inheritance={{"root",ParseIni("[GameObjectClass]\nclassLabel=\"wingman\"\n")},{"variant",ParseIni("[GameObjectClass]\nclassLabel=\"root\"\n")}};

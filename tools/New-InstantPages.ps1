@@ -965,13 +965,13 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	# VRV Screen page (UnitOrders::ScreenEffects): the hit flash and the pod flashes.
-	@{ Var = "vrv.view.hitflash"; Min = 0; Max = 100; Default = 25 } # red screen when hit: strength, % opacity
+	@{ Var = "vrv.view.hitflash"; Min = 0; Max = 100; Default = 5 } # red screen when hit: strength, % opacity
 	@{ Var = "vrv.view.hittime"; Min = 1; Max = 20; Default = 1 } # tenths of a second
 	@{ Var = "vrv.view.hitred"; Min = 0; Max = 255; Default = 255 }
 	@{ Var = "vrv.view.hitgreen"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.view.hitblue"; Min = 0; Max = 255; Default = 0 }
-	@{ Var = "vrv.view.podflash"; Min = 0; Max = 100; Default = 10 } # a service pod repairs: flash strength
-	@{ Var = "vrv.view.podtime"; Min = 1; Max = 20; Default = 2 } # tenths of a second
+	@{ Var = "vrv.view.podflash"; Min = 0; Max = 100; Default = 5 } # a service pod repairs: flash strength
+	@{ Var = "vrv.view.podtime"; Min = 1; Max = 20; Default = 1 } # tenths of a second
 	@{ Var = "vrv.view.podred"; Min = 0; Max = 255; Default = 40 }
 	@{ Var = "vrv.view.podgreen"; Min = 0; Max = 255; Default = 120 }
 	@{ Var = "vrv.view.podblue"; Min = 0; Max = 255; Default = 255 }
@@ -1291,6 +1291,10 @@ function Write-HealVars([string]$Path) {
 	W '`tCreateInteger("vrv.escape.observedopen", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.escape.tabseen", -1);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.escape.custom", -1);'.Replace('`t',"`t")
+	# The main menu's Options were opened (VrvPreferences::AdoptMenu), and the
+	# game's colour limit at its start, hundredths (UnitOrders::ScreenEffects).
+	W '`tCreateInteger("vrv.menu.shown", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
 	W "}"
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
 	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
@@ -1448,6 +1452,154 @@ function Write-EscapeScreen([string]$Path) {
 	$script:written += (Split-Path $Path -Leaf)
 }
 
+# --------------------------------------------------------------------------
+# VRV's settings in the main menu's Options (vrv_shell_options.cfg). The
+# game's options screen shares the Play page with the Esc menu; the mission
+# DLL writes a copy of that screen into the profile's addon folder that runs
+# this file and the profile's values (src/shared/RuntimeData.h
+# ProjectShellOptions, VrvPreferences::StoreMenu). No mission DLL runs in the
+# main menu, so the pages are the Esc menu's own with the cfg switching them
+# itself, and the next mission takes the changes into the profile
+# (VrvPreferences::AdoptMenu). Hover aces are set per game on Instant
+# Action's page 2 there, and the block says so.
+
+# VrvPreferences.h: the settings the main menu shows (MenuSetting), with
+# their ranges and defaults.
+function Get-MenuSettings {
+	$header = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\VrvPreferences.h'))
+	$enum = [regex]::Match($header, 'enum \{([^}]*)\}').Groups[1].Value
+	$index = @{}
+	foreach ($name in @('COUNT', 'ORDERS', 'INPUT_PITCH', 'INPUT_STEER')) {
+		$m = [regex]::Match($enum, "\b$name = (\d+)")
+		if (-not $m.Success) { throw "VrvPreferences.h: enum value $name missing" }
+		$index[$name] = [int]$m.Groups[1].Value
+	}
+	$table = [regex]::Match($header, '(?s)options\[COUNT\] = \{(.*?)\n\};').Groups[1].Value
+	$all = @([regex]::Matches($table, '\{ "([^"]+)", (-?\d+), (-?\d+), (-?\d+) \}') | ForEach-Object {
+		[pscustomobject]@{ Var = $_.Groups[1].Value; Min = [int]$_.Groups[2].Value; Max = [int]$_.Groups[3].Value; Default = [int]$_.Groups[4].Value }
+	})
+	if ($all.Count -ne $index.COUNT) { throw "VrvPreferences.h: $($all.Count) settings read, COUNT is $($index.COUNT)" }
+	for ($i = 0; $i -lt $index.ORDERS; $i++) {
+		if (($i -ne $index.INPUT_PITCH) -and ($i -ne $index.INPUT_STEER)) { $all[$i] }
+	}
+}
+
+# Show one page of the Play tab: the game's Play page with VRV's block
+# (Play) or one of VRV's pages.
+function Get-ShellOpen([string]$Page) {
+	$lines = @()
+	foreach ($p in @('Orders', 'Heal', 'Screen')) {
+		if ($p -ne $Page) { $lines += "FadeOut(`"|VrvShell$p`");" }
+	}
+	if ($Page -eq 'Play') {
+		$lines += 'FadeIn("|EscapePlay");', 'FadeIn("|VrvShellPlay");'
+	} else {
+		$lines += 'FadeOut("|EscapePlay");', 'FadeOut("|VrvShellPlay");', "FadeIn(`"|VrvShell$Page`");"
+	}
+	return $lines -join ' '
+}
+
+function Write-ShellOptions([string]$Path) {
+	$settings = @(Get-MenuSettings)
+	# The pages' own ranges and defaults are the profile's.
+	foreach ($o in @($HealOptions) + @($OrderOptions)) {
+		$s = $settings | Where-Object { $_.Var -eq $o.Var }
+		if ($s -and (($s.Min -ne $o.Min) -or ($s.Max -ne $o.Max) -or ($s.Default -ne $o.Default))) {
+			throw "$($o.Var): the Esc pages say $($o.Min)..$($o.Max), default $($o.Default); VrvPreferences.h $($s.Min)..$($s.Max), default $($s.Default)"
+		}
+	}
+	$defaults = ($settings | ForEach-Object { "Cmd(`"$($_.Var) $($_.Default)`");" }) -join ' '
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE OPTION SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: its settings in the main menu's Options, run by the options screen the"
+	W "// mission DLL writes into the profile (addon\VRV Menu). The Esc menu's pages; the"
+	W "// next mission takes the changes into the profile."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W ""
+	# The block, in the free right end of the Play page's right column, its
+	# buttons on the stock rows (186, 216, 246, 276; titles 16 above).
+	W @'
+CreateControl("VrvShellPlay", "WINDOW")
+{
+	Geometry("HCENTRE", "VCENTRE");
+	Position(0, 0);
+	Size(760, 345);
+	Style("TRANSPARENT", "INERT");
+	CreateControl("Vrv", "WINDOW")
+	{
+		Position(550, 170);
+		Size(200, 130);
+		Style("TRANSPARENT", "INERT");
+'@
+	$blockTitle = {
+		param([string]$Name, [int]$Y, [string]$Text, [string]$Font)
+		W "`t`tCreateControl(`"$Name`", `"STATIC`") { Position(0, $Y); Size(200, 8); Font(`"$Font`"); JustifyText(`"LEFT`"); Text(`"$Text`"); Style(`"TRANSPARENT`"); }"
+	}
+	$blockButton = {
+		param([string]$Name, [int]$X, [int]$Y, [string]$Text, [string]$Var, [int]$Value)
+		W "`t`tCreateControl(`"$Name`", `"BUTTON`")"
+		W "`t`t{"
+		W "`t`t`tColorGroup(`"LISTBOX`"); Position($X, $Y); Size(65, 4);"
+		if ($Var) {
+			W "`t`t`tBorderSize(4); BevelSize(2); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`");"
+			W "`t`t`tFont(`"TINY`"); Text(`"$Text`"); Cursor(`"Highlight`");"
+			W "`t`t`tUseVar(`"$Var`"); Value($Value);"
+		} else {
+			W "`t`t`tBorderSize(4); BevelSize(2); Style(`"ROLLOVER`", `"OUTLINE`");"
+			W "`t`t`tFont(`"TINY`"); Text(`"$Text`"); Cursor(`"Highlight`");"
+			W "`t`t`tNotifyParent(`"Button::Press`", `"$Name`");"
+		}
+		W "`t`t}"
+	}
+	& $blockTitle "Title" 0 "VRV settings:" "Small"
+	& $blockButton "OpenOrders" 5 16 "VRV Orders >>" $null 0
+	& $blockButton "OpenHeal" 85 16 "Heal All >>" $null 0
+	& $blockButton "OpenScreen" 5 46 "VRV Screen >>" $null 0
+	& $blockTitle "LandingTitle" 60 "Esc menu opens on:" "Small"
+	& $blockButton "LandPlay" 5 76 "Play" "vrv.escape.landing" 0
+	& $blockButton "LandOrders" 85 76 "VRV Orders" "vrv.escape.landing" 1
+	& $blockButton "LandHeal" 5 106 "Heal All" "vrv.escape.landing" 2
+	& $blockTitle "Note" 120 "From the next mission. Hover aces: Instant Action, page 2." "TINY"
+	foreach ($page in @('Orders', 'Heal', 'Screen')) {
+		W "`t`tOnEvent(`"Open$page`") { $(Get-ShellOpen $page) }"
+	}
+	W "`t}"
+	W "}"
+	W ""
+	foreach ($page in @('Orders', 'Heal', 'Screen')) {
+		$source = [IO.File]::ReadAllText((Join-Path $EscapeOutDir "vrv_escape_$($page.ToLowerInvariant()).cfg"))
+		$text = (@($source -split "`r?`n" | Where-Object { $_ -notmatch '^\s*//' })) -join "`r`n"
+		$from = "CreateControl(`"VrvEscape$page`", `"WINDOW`")"
+		if (-not $text.Contains($from)) { throw "vrv_escape_$($page.ToLowerInvariant()).cfg: $from missing" }
+		$text = $text.Replace($from, "CreateControl(`"VrvShell$page`", `"WINDOW`")")
+		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|game)"\);', {
+			param($m)
+			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; game = 'Play' }[$m.Groups[1].Value])
+		})
+		$text = $text.Replace('Cmd("script.vrv.escape.defaults");', $defaults)
+		if ($page -eq 'Screen') {
+			$note = "Strength is the game's own limit, read as the game starts: a change counts from the next start. 0%: no red at all."
+			if (-not $text.Contains($note)) { throw 'vrv_escape_screen.cfg: the Strength note changed' }
+			$text = $text.Replace($note, "Strength: the game's own limit, read as it starts. A change here counts from the start after your next mission. 0%: no red.")
+		}
+		if ($text.Contains('script.vrv.')) { throw "VrvShell$page still calls the mission DLL" }
+		W $text.TrimEnd()
+		W ""
+	}
+	# Root windows may come up shown; the options screen shows them.
+	foreach ($name in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen')) {
+		W "Cmd(`"iface.deactivate $name`");"
+	}
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
 Write-MainPage "bzshell_instant.cfg"
 # ExtraOptions = "VRV": one computer base; "VRVffa<N>": N computer bases.
 Write-TeamsPage "bzshell_instant_xo_VRV.cfg" 1
@@ -1460,5 +1612,6 @@ Write-EscapeOrders (Join-Path $EscapeOutDir "vrv_escape_orders.cfg")
 Write-HealVars (Join-Path $EscapeOutDir "vrv_heal_vars.cfg")
 Write-EscapeHeal (Join-Path $EscapeOutDir "vrv_escape_heal.cfg")
 Write-EscapeScreen (Join-Path $EscapeOutDir "vrv_escape_screen.cfg")
+Write-ShellOptions (Join-Path $OutDir "vrv_shell_options.cfg")
 
 Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

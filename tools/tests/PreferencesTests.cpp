@@ -457,11 +457,12 @@ int main(int argc,char **argv) {
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\n",f); fclose(f);
     menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();
     Check(menu["options.play.taunts"]==0,"the game-start taunt is silent unless Talkative AI was chosen");
-    // Hit flash: faint and short by default (25 %, 0.1 s; service pods 10 %, ammo pods off); kept like Talkative AI.
+    // Hit flash: faint and short by default (5 %, 0.1 s; service pods 5 %, 0.1 s, ammo pods off); kept like Talkative AI.
     VrvPreferences::Defaults(global);
-    Check(!strcmp(VrvPreferences::options[VrvPreferences::HIT_FLASH].name,"vrv.view.hitflash") && global[VrvPreferences::HIT_FLASH]==25 &&
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::HIT_FLASH].name,"vrv.view.hitflash") && global[VrvPreferences::HIT_FLASH]==5 &&
         !strcmp(VrvPreferences::options[VrvPreferences::HIT_TIME].name,"vrv.view.hittime") && global[VrvPreferences::HIT_TIME]==1 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH].name,"vrv.view.podflash") && global[VrvPreferences::POD_FLASH]==10 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH].name,"vrv.view.podflash") && global[VrvPreferences::POD_FLASH]==5 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH+1].name,"vrv.view.podtime") && global[VrvPreferences::POD_FLASH+1]==1 &&
         !strcmp(VrvPreferences::options[VrvPreferences::AMMO_FLASH].name,"vrv.view.ammoflash") && global[VrvPreferences::AMMO_FLASH]==0 &&
         VrvPreferences::HIT_TIME<VrvPreferences::SCREEN_END && VrvPreferences::SCREEN_END<VrvPreferences::ORDERS,
         "Hit flash is faint and short by default and an orders-page setting");
@@ -470,10 +471,54 @@ int main(int argc,char **argv) {
     Check(global[VrvPreferences::HIT_FLASH]==0,"Hit flash switched off stays off");
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 100\nvrv.view.podflash 60\nvrv.view.ammoflash 45\n",f); fclose(f);
     VrvPreferences::Load(global);
-    Check(global[VrvPreferences::HIT_FLASH]==25 && global[VrvPreferences::POD_FLASH]==10 && global[VrvPreferences::AMMO_FLASH]==45,
+    Check(global[VrvPreferences::HIT_FLASH]==5 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::AMMO_FLASH]==45,
         "a profile from before the hit length gets the faint defaults for the old bright ones only");
     global[VrvPreferences::HIT_FLASH]=100; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::HIT_FLASH]==100,"100 % chosen after that stays as chosen");
+    // The 0.3.12 defaults (hit 25 %, service pods 10 % for 0.2 s) become the
+    // 0.3.14 ones once; other values and a version 3 profile stay.
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hittime 1\nvrv.view.hitflash 25\nvrv.view.podflash 10\nvrv.view.podtime 2\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==5 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::POD_FLASH+1]==1,
+        "a version 2 profile's 0.3.12 screen defaults become 5 %, 5 % and 0.1 s");
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hittime 3\nvrv.view.hitflash 30\nvrv.view.podflash 12\nvrv.view.podtime 4\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==30 && global[VrvPreferences::POD_FLASH]==12 && global[VrvPreferences::POD_FLASH+1]==4 &&
+        global[VrvPreferences::HIT_TIME]==3,"screen values the player chose in a version 2 profile are kept");
+    global[VrvPreferences::HIT_FLASH]=25; global[VrvPreferences::POD_FLASH]=10; global[VrvPreferences::POD_FLASH+1]=2;
+    VrvPreferences::Store(global); VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==25 && global[VrvPreferences::POD_FLASH]==10 && global[VrvPreferences::POD_FLASH+1]==2,
+        "25 %, 10 % and 0.2 s chosen in a version 3 profile stay as chosen");
+    // The main menu's Options: Store keeps addon\VRV Menu\vrv_menu_values.cfg,
+    // VRV's settings without the game's input scales.
+    {
+        wchar_t folder[1100], values[1200]; VrvPreferences::MenuFolder(folder,_countof(folder));
+        swprintf_s(values,L"%s\\vrv_menu_values.cfg",folder);
+        char text[8192]={}; _wfopen_s(&f,values,L"r"); Check(f!=NULL,"Store writes the main menu's values");
+        if(f) { fread(text,1,sizeof(text)-1,f); fclose(f); }
+        Check(strstr(text,"Cmd(\"vrv.view.hitflash 25\");\n")!=NULL && strstr(text,"Cmd(\"vrv.view.podtime 2\");\n")!=NULL &&
+            strstr(text,"Cmd(\"vrv.escape.landing ")!=NULL && strstr(text,"Cmd(\"options.play.taunts ")!=NULL,
+            "the main menu's values are the profile's VRV settings");
+        Check(!strstr(text,"inputbind.") && !strstr(text,"options.instant.bool4 ") && !strstr(text,"options.graphics.") && !strstr(text,"vrv.menu.shown"),
+            "the main menu's values leave out the input scales, hover aces, graphics and the shown mark");
+        // The next mission takes what changed there into the profile, once.
+        for(int i=0;i<VrvPreferences::COUNT;++i) menu[VrvPreferences::options[i].name]=global[i];
+        menu["vrv.view.hitflash"]=7; menu["vrv.heal.recycler"]=999; menu["inputbind.pitch.scale"]=9; menu["options.instant.bool5"]=77;
+        menu[VrvPreferences::kMENU_SHOWN]=0;
+        Check(VrvPreferences::AdoptMenu()==0,"nothing is taken while the main menu's Options were not opened");
+        menu[VrvPreferences::kMENU_SHOWN]=1; network=true;
+        Check(VrvPreferences::AdoptMenu()==0 && menu[VrvPreferences::kMENU_SHOWN]==1,"a network game takes nothing");
+        network=false;
+        Check(VrvPreferences::AdoptMenu()==1 && menu[VrvPreferences::kMENU_SHOWN]==0,"the one valid change made there is taken");
+        int adopted[VrvPreferences::COUNT]; VrvPreferences::Load(adopted);
+        Check(adopted[VrvPreferences::HIT_FLASH]==7 && adopted[VrvPreferences::HEAL_RECYCLER]==global[VrvPreferences::HEAL_RECYCLER] &&
+            adopted[VrvPreferences::INPUT_PITCH]==global[VrvPreferences::INPUT_PITCH] && adopted[VrvPreferences::ORDERS+1]==global[VrvPreferences::ORDERS+1],
+            "an invalid value, the input scales and the hover aces stay the profile's");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,values,L"r"); if(f) { fread(text,1,sizeof(text)-1,f); fclose(f); }
+        Check(strstr(text,"Cmd(\"vrv.view.hitflash 7\");\n")!=NULL,"the main menu shows the taken value next time");
+        Check(VrvPreferences::AdoptMenu()==0,"taken once");
+        global[VrvPreferences::HIT_FLASH]=7;
+    }
     // The game's colour limit: VRV's own addon\LocalPrefs.ini, never the player's.
     {
         wchar_t prefs[1100]; VrvPreferences::LimitPath(prefs,_countof(prefs)); _wremove(prefs);
@@ -483,6 +528,9 @@ int main(int argc,char **argv) {
             "LocalPrefs.ini holds VRV's mark and the limit as the game's fraction");
         Check(VrvPreferences::StoreLimit(0) && VrvPreferences::StartLimit()==VrvPreferences::kGAME_FADE_LIMIT,
             "VRV's file is rewritten; one written while the game runs counts from the next start");
+        Check(VrvPreferences::StartLimit(0.05f)==0.05f,"without the profile's file at the start, the limit the game found in its data");
+        Check(VrvPreferences::ParseLimit("// x\r\n[UserPrefs]\r\nMaxColorFade = 0.05\r\n")==0.05f &&
+            VrvPreferences::ParseLimit("[UserPrefs]\r\n")==VrvPreferences::kGAME_FADE_LIMIT,"VRV's own LocalPrefs.ini reads as 5 %, the game's empty one as its own");
         memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
         Check(strstr(text,"MaxColorFade = 0.01\n")!=NULL,"0 % is the limit 0.01, never 0");
         _wfopen_s(&f,prefs,L"w"); fputs("[UserPrefs]\nMaxColorFade = 0.5\n",f); fclose(f);

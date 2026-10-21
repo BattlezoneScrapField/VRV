@@ -207,5 +207,47 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
     }
     return Bounded(std::move(text));
 }
+// The main menu's options screen (bzshell_option.cfg, the game's), which
+// runs no mission DLL, with VRV's settings: vrv_shell_options.cfg (VRV's
+// block on the Play page and its pages, switched by the cfg itself) and the
+// profile's values (vrv_menu_values.cfg, VrvPreferences::StoreMenu). The
+// block comes and goes with the Play tab, the pages go with every tab, and
+// opening the screen marks the values as shown (VrvPreferences::AdoptMenu).
+// Text VRV wrote before (the file read back from the profile's addon) is
+// dropped first: every VRV line ends in "// VRV".
+inline std::string ProjectShellOptions(const std::string& original) {
+    std::vector<std::string> kept;
+    for(const auto& line:Lines(original)) {
+        const auto trimmed=Trim(line);
+        if(trimmed.size()>=6 && trimmed.compare(trimmed.size()-6,6,"// VRV")==0) continue;
+        kept.push_back(line);
+    }
+    auto text=Join(kept);
+    if(text.find("VrvShell")!=text.npos || text.find("vrv_")!=text.npos) throw std::runtime_error("options source holds unmarked VRV text");
+    const std::regex page(R"vrv(Exec\("bzescape_[^"]+\.cfg"\);)vrv");
+    size_t last=std::string::npos;
+    for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
+    if(last==std::string::npos) throw std::runtime_error("unsupported options pages");
+    // Whole lines of their own, so that dropping them gives the source back.
+    text.insert(last,"\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV");
+    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen"};
+    for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
+        const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
+        if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");
+        std::smatch match; std::regex_search(text,match,pattern);
+        const size_t open=static_cast<size_t>(match.position()+match.length()-1), close=ClosingBrace(text,open);
+        // The event's closing brace on a line of its own (the game's file).
+        const size_t line=text.rfind('\n',close)+1;
+        if(line<=open || text.find_first_not_of(" \t",line)!=close) throw std::runtime_error("unsupported options event layout");
+        const bool activate=event=="Control::ActivateSelf", deactivate=event=="Control::DeactivateSelf";
+        const std::string block=activate?"Activate":deactivate?"Deactivate":event=="Play"?"FadeIn":"FadeOut";
+        const std::string other=(activate||deactivate)?"Deactivate":"FadeOut";
+        std::string insert="\t\t"+block+"(\"|VrvShellPlay\"); // VRV\r\n";
+        for(const auto* name:pages) insert+="\t\t"+other+"(\"|"+name+"\"); // VRV\r\n";
+        if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n";
+        text.insert(line,insert);
+    }
+    return Bounded(std::move(text));
+}
 } }
 #endif

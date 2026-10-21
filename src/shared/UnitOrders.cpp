@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <set>
+#include <string>
 
 // Scavenger orders are looked at every this many turns.
 static const int kCHECK_TURNS = 2;
@@ -352,9 +353,9 @@ static void NormalizeMenuSliders(void)
 	const struct Slider { const char *name; int min, max, initial; } sliders[] = {
 		{ kOPT_DEFEND_DEPTH_VAR, 10, 100, 40 },
 		{ kOPT_APC_WAIT_VAR, 10, 120, 30 },
-		{ kHIT_FLASH_VAR, 0, 100, 25 },
+		{ kHIT_FLASH_VAR, 0, 100, 5 },
 		{ kHIT_TIME_VAR, 1, 20, 1 },
-		{ kPOD_FLASH_VARS[1], 1, 20, 2 },
+		{ kPOD_FLASH_VARS[1], 1, 20, 1 },
 		{ kAMMO_FLASH_VARS[1], 1, 20, 1 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
@@ -388,6 +389,12 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	if(m_HealVars)
 	{
 		IFace_Exec(kHEAL_VARS_CFG);
+		// What the player changed in the main menu's Options, before any of it shows.
+		const int adopted = VrvPreferences::AdoptMenu();
+		if(adopted > 0)
+			VrvLog("Orders: main menu Options: %d setting(s) taken into the profile", adopted);
+		else if(adopted < 0)
+			VrvLog("Orders: main menu Options: the profile cannot be written");
 		NormalizeMenuSliders();
 		// Mission commands survive mission/DLL reloads in the engine VarSys.
 		// A VarSys guard (not a DLL static) prevents duplicate registration.
@@ -4006,13 +4013,20 @@ void UnitOrders::Options(int TPS)
 // fire it came back every turn, and the screen stayed red at 0 % (seen in
 // play). Its strength is therefore the game's own limit on screen colours
 // (VrvPreferences::StoreLimit, the strongest of the three strengths, from
-// the next game start). In the turns after a hit the menu's length sets how
-// fast what the limit lets show fades, the menu's colour recolours it, and
-// 0 % clears it at once in colour 0 (a fast rate in red overshoots into a
-// cyan after-image). A pod that repairs or rearms the ship (a jump of a
+// the next game start; until VRV writes it, VRV\Config\LocalPrefs.ini at
+// 5 %). In the turns after a hit the menu's length sets how fast what the
+// limit lets show fades, the menu's colour recolours it, and 0 % clears it
+// at once in colour 0. A pod that repairs or rearms the ship (a jump of a
 // tenth of its health or ammo in one turn) flashes in the pod's colour for
 // the menu's length (until 6 % is shown).
 static const float kHIT_FASTEST = 25.0f, kFADE_SEEN = 0.06f;
+// The limit this game started with, in hundredths, for the session's later
+// missions (by then VRV may have written the next one); -1 before the first.
+static const char *kSTART_LIMIT_VAR = "vrv.view.startlimit";
+// SetColorFade takes the SDK's colour, 0xAARRGGBB (ScriptUtils.h RGB). Not
+// RGB() here: windows.h (VrvPreferences.h) makes it a Windows COLORREF,
+// 0x00BBGGRR, and the red when hit went to the game as blue (seen in play:
+// red and blue flickered under fire).
 static unsigned long MenuColour(const char *const Vars[3])
 {
 	int c[3];
@@ -4021,7 +4035,24 @@ static unsigned long MenuColour(const char *const Vars[3])
 		c[i] = IFace_GetInteger(Vars[i]);
 		c[i] = (c[i] < 0) ? 0 : (c[i] > 255) ? 255 : c[i];
 	}
-	return RGB(c[0], c[1], c[2]);
+	return 0xFF000000UL | ((unsigned long)c[0] << 16) | ((unsigned long)c[1] << 8) | (unsigned long)c[2];
+}
+// The limit in the LocalPrefs.ini the game finds in its data (VRV's own
+// ahead of the game's empty one), for a game that started without the
+// profile's.
+static float FoundLimit(void)
+{
+	if(!DoesFileExist("LocalPrefs.ini"))
+		return VrvPreferences::kGAME_FADE_LIMIT;
+	size_t length = 0;
+	LoadFile("LocalPrefs.ini", NULL, length);
+	if((length == 0) || (length > 64 * 1024))
+		return VrvPreferences::kGAME_FADE_LIMIT;
+	std::string text(length, '\0');
+	if(!LoadFile("LocalPrefs.ini", &text[0], length))
+		return VrvPreferences::kGAME_FADE_LIMIT;
+	text.resize(strnlen(text.c_str(), length));
+	return VrvPreferences::ParseLimit(text.c_str());
 }
 
 void UnitOrders::ScreenEffects(void)
@@ -4040,7 +4071,14 @@ void UnitOrders::ScreenEffects(void)
 	// (a file newer than the game is not the one it read).
 	if(m_StartLimit < 0.0f)
 	{
-		m_StartLimit = VrvPreferences::StartLimit();
+		const int known = IFace_GetInteger(kSTART_LIMIT_VAR);
+		if(known >= 0)
+			m_StartLimit = (float)known / 100.0f;
+		else
+		{
+			m_StartLimit = VrvPreferences::StartLimit(FoundLimit());
+			IFace_SetInteger(kSTART_LIMIT_VAR, (int)(m_StartLimit * 100.0f + 0.5f));
+		}
 		VrvLog("Screen: this game started with the colour limit %.2f", m_StartLimit);
 	}
 	// The game's limit for its next start: the strongest flash asked for.

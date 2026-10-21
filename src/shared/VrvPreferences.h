@@ -64,14 +64,15 @@ static const Option options[COUNT] = {
 	// the player's own view: the red screen when hit (strength, % opacity,
 	// colour and, last, tenths of a second), and a flash in a pod's colour
 	// when a pod repairs or rearms the ship (strength, tenths of a second,
-	// colour). Faint and short by default, as the owner set them in play
-	// (0.3.12): the game's own red is too bright and too long.
-	{ "vrv.view.hitflash", 0, 100, 25 },
+	// colour). Faint and short by default, at most 5 % and a tenth of a
+	// second each (the owner, 0.3.14): the game's own red is too bright and
+	// too long, and at 25 % a fight flickered.
+	{ "vrv.view.hitflash", 0, 100, 5 },
 	{ "vrv.view.hitred", 0, 255, 255 },
 	{ "vrv.view.hitgreen", 0, 255, 0 },
 	{ "vrv.view.hitblue", 0, 255, 0 },
-	{ "vrv.view.podflash", 0, 100, 10 },
-	{ "vrv.view.podtime", 1, 20, 2 },
+	{ "vrv.view.podflash", 0, 100, 5 },
+	{ "vrv.view.podtime", 1, 20, 1 },
 	{ "vrv.view.podred", 0, 255, 40 },
 	{ "vrv.view.podgreen", 0, 255, 120 },
 	{ "vrv.view.podblue", 0, 255, 255 },
@@ -136,13 +137,16 @@ inline bool Load(int *values, bool *Seen = NULL)
 	FILE *file = NULL;
 	if(_wfopen_s(&file, path, L"r") != 0) return false;
 	char line[256];
-	// Version 1 files are from before the base-call defaults of 0.3.12.
-	if(!fgets(line, sizeof(line), file) || (strcmp(line, "VRV-preferences 1\n") && strcmp(line, "VRV-preferences 2\n")))
+	// Version 1 files are from before the base-call defaults of 0.3.12,
+	// version 2 from before the faint screen defaults of 0.3.14.
+	if(!fgets(line, sizeof(line), file) || (strcmp(line, "VRV-preferences 1\n") && strcmp(line, "VRV-preferences 2\n") &&
+		strcmp(line, "VRV-preferences 3\n")))
 	{
 		fclose(file);
 		return false;
 	}
 	const bool before312 = strcmp(line, "VRV-preferences 1\n") == 0;
+	const bool before314 = before312 || (strcmp(line, "VRV-preferences 2\n") == 0);
 	while(fgets(line, sizeof(line), file))
 	{
 		char name[96], extra;
@@ -177,9 +181,53 @@ inline bool Load(int *values, bool *Seen = NULL)
 	if(!seen[HIT_TIME] && values[HIT_FLASH]==100) values[HIT_FLASH]=options[HIT_FLASH].initial;
 	if(!seen[HIT_TIME] && values[POD_FLASH]==60) values[POD_FLASH]=options[POD_FLASH].initial;
 	if(!seen[HIT_TIME] && values[AMMO_FLASH]==60) values[AMMO_FLASH]=options[AMMO_FLASH].initial;
+	// And the 0.3.12 defaults (hit 25 %, service pods 10 % for 0.2 s): once,
+	// the 0.3.14 ones (5 %, 5 %, 0.1 s). The file is version 3 after.
+	if(before314 && values[HIT_FLASH]==25) values[HIT_FLASH]=options[HIT_FLASH].initial;
+	if(before314 && values[POD_FLASH]==10) values[POD_FLASH]=options[POD_FLASH].initial;
+	if(before314 && values[POD_FLASH + 1]==2) values[POD_FLASH + 1]=options[POD_FLASH + 1].initial;
 	const bool ok = !ferror(file);
 	fclose(file);
 	if(Seen) memcpy(Seen, seen, sizeof(seen));
+	return ok;
+}
+// The main menu's Options run no mission DLL. VRV's pages there (the game's
+// options screen with vrv_shell_options.cfg, WorkshopBootstrap) show the
+// profile through addon\VRV Menu\vrv_menu_values.cfg, which Store keeps up
+// to date; the game finds the folder's files from its next start (it mounts
+// addon as it starts). Opening the Options sets kMENU_SHOWN, the player's
+// changes stay in the variables, and the next mission takes them into the
+// profile (AdoptMenu).
+static const char kMENU_SHOWN[] = "vrv.menu.shown";
+inline bool MenuSetting(int i)
+{
+	// The game's own input scales are not on VRV's pages, and outside a
+	// mission the game reports them as 0.
+	return (i >= 0) && (i < ORDERS) && (i != INPUT_PITCH) && (i != INPUT_STEER);
+}
+inline bool MenuFolder(wchar_t *path, size_t capacity)
+{
+	wchar_t addon[1100];
+	if(!ProfileFile(addon, _countof(addon), L"addon") || !ProfileFile(path, capacity, L"addon\\VRV Menu")) return false;
+	CreateDirectoryW(addon, NULL);
+	CreateDirectoryW(path, NULL);
+	return true;
+}
+inline bool StoreMenu(const int *values)
+{
+	wchar_t folder[1100], path[1140], temporary[1160];
+	if(!MenuFolder(folder, _countof(folder)) || (swprintf_s(path, L"%s\\vrv_menu_values.cfg", folder) < 0) ||
+		(swprintf_s(temporary, L"%s.tmp", path) < 0))
+		return false;
+	FILE *file = NULL;
+	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
+	bool ok = fputs("// VRV writes this file: VRV's settings in this profile, for the main menu's Options.\n", file) >= 0;
+	for(int i = 0; i < COUNT; ++i)
+		if(MenuSetting(i))
+			ok = (fprintf(file, "Cmd(\"%s %d\");\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
+	if(fclose(file) != 0) ok = false;
+	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+	if(!ok) _wremove(temporary);
 	return ok;
 }
 inline bool Store(const int *values)
@@ -189,13 +237,32 @@ inline bool Store(const int *values)
 	if(!Path(path, _countof(path)) || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
 	FILE *file = NULL;
 	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
-	bool ok = fputs("VRV-preferences 2\n", file) >= 0;
+	bool ok = fputs("VRV-preferences 3\n", file) >= 0;
 	for(int i = 0; i < COUNT; ++i)
 		ok = (fprintf(file, "%s %d\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 	if(!ok) _wremove(temporary);
+	if(ok) StoreMenu(values);
 	return ok;
+}
+// The start of a mission, before it shows VRV's settings: what the player
+// changed in the main menu's Options goes into the profile. How many
+// settings changed; -1 when the profile cannot be written.
+inline int AdoptMenu(void)
+{
+	if(IsNetworkOn() || (IFace_GetInteger(kMENU_SHOWN) != 1)) return 0;
+	IFace_SetInteger(kMENU_SHOWN, 0);
+	int profile[COUNT];
+	Load(profile);
+	int changed = 0;
+	for(int i = 0; i < COUNT; ++i)
+	{
+		if(!MenuSetting(i)) continue;
+		const int value = IFace_GetInteger(options[i].name);
+		if(Valid(i, value) && (value != profile[i])) { profile[i] = value; ++changed; }
+	}
+	return (changed && !Store(profile)) ? -1 : changed;
 }
 inline void Capture(int *values, int first, int end)
 {
@@ -246,9 +313,24 @@ inline bool LimitPath(wchar_t *path, size_t capacity)
 {
 	return ProfileFile(path, capacity, L"addon\\LocalPrefs.ini");
 }
+// A LocalPrefs.ini line: its MaxColorFade into Limit.
+inline void LineLimit(const char *Line, float &Limit)
+{
+	float value = 0.0f;
+	if((_strnicmp(Line, "MaxColorFade", 12) == 0) && (sscanf_s(Line + 12, " = %f", &value) == 1)) Limit = (value < 0.0f) ? 0.0f : value;
+}
+// The MaxColorFade of a LocalPrefs.ini's text, else the game's own.
+inline float ParseLimit(const char *Text)
+{
+	float limit = kGAME_FADE_LIMIT;
+	for(const char *line = Text; line && *line; line = strchr(line, '\n'), line = line ? line + 1 : NULL)
+		LineLimit(line, limit);
+	return limit;
+}
 // The limit in this game: the MaxColorFade of a LocalPrefs.ini written before
-// the game started, else the game's own.
-inline float StartLimit(void)
+// the game started, else Found, the one the game finds in its data (VRV's
+// own, VRV\Config\LocalPrefs.ini, ahead of the game's empty one).
+inline float StartLimit(float Found = kGAME_FADE_LIMIT)
 {
 	wchar_t path[1100];
 	WIN32_FILE_ATTRIBUTE_DATA data;
@@ -256,18 +338,15 @@ inline float StartLimit(void)
 	if(!LimitPath(path, _countof(path)) || !GetFileAttributesExW(path, GetFileExInfoStandard, &data) ||
 		!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) ||
 		(CompareFileTime(&data.ftLastWriteTime, &created) >= 0))
-		return kGAME_FADE_LIMIT;
+		return Found;
 	FILE *file = NULL;
-	if(_wfopen_s(&file, path, L"r") != 0) return kGAME_FADE_LIMIT;
+	if(_wfopen_s(&file, path, L"r") != 0) return Found;
 	float limit = kGAME_FADE_LIMIT;
 	char line[256];
 	while(fgets(line, sizeof(line), file))
-	{
-		float value = 0.0f;
-		if((_strnicmp(line, "MaxColorFade", 12) == 0) && (sscanf_s(line + 12, " = %f", &value) == 1)) limit = value;
-	}
+		LineLimit(line, limit);
 	fclose(file);
-	return (limit < 0.0f) ? 0.0f : limit;
+	return limit;
 }
 // Percent: the limit as a strength, 100 % full opacity (1.0); 0 % writes
 // 0.01 (1 %, 10 ms: nothing to see), never 0, which the game's notes leave

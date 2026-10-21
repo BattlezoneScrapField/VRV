@@ -6,10 +6,12 @@
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
+#include "VrvPreferences.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -107,12 +109,52 @@ std::map<std::string,std::string> CurrentAiOriginals()
     VrvLog("Native runtime discovery: %d current ODF names including archived ancestors",static_cast<int>(originals.size()));
     return originals;
 }
+// The main menu's Options with VRV's settings (RuntimeData.h
+// ProjectShellOptions), in the profile's addon folder: the game mounts it
+// first as it starts, so the menu has them from the next start on. The
+// values file comes first, as the projected screen runs it.
+void WriteShellOptions()
+{
+    using namespace vrv::runtime;
+    try {
+        if(!DoesFileExist("vrv_shell_options.cfg") || !DoesFileExist("bzshell_option.cfg")) return;
+        wchar_t folder[1100];
+        if(!VrvPreferences::MenuFolder(folder,_countof(folder))) throw std::runtime_error("profile path unavailable");
+        const std::filesystem::path menu(folder);
+        if(!std::filesystem::exists(menu/L"vrv_menu_values.cfg")) {
+            // A network game does not read the profile.
+            if(IsNetworkOn()) return;
+            int profile[VrvPreferences::COUNT];
+            VrvPreferences::Load(profile);
+            if(!VrvPreferences::StoreMenu(profile)) throw std::runtime_error("cannot write the menu values");
+        }
+        const auto text=ProjectShellOptions(ReadResource("bzshell_option.cfg"));
+        const auto path=menu/L"bzshell_option.cfg", temporary=menu/L"bzshell_option.cfg.tmp";
+        {
+            std::ifstream old(path,std::ios::binary);
+            if(old && std::string((std::istreambuf_iterator<char>(old)),std::istreambuf_iterator<char>())==text) return;
+        }
+        {
+            std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+            out<<text;
+            if(!out) throw std::runtime_error("cannot write the options screen");
+        }
+        if(!MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+            std::error_code ignored; std::filesystem::remove(temporary,ignored);
+            throw std::runtime_error("cannot replace the options screen");
+        }
+        VrvLog("Main menu Options: VRV's settings written for the next game start");
+    } catch(const std::exception& error) {
+        VrvLog("Main menu Options unavailable: %s",error.what());
+    }
+}
 }
 
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
     runtimeUiPending=false;
+    WriteShellOptions();
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
     if(!DoesFileExist("vrv_runtime.list")) return false;

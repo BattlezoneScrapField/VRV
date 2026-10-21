@@ -122,8 +122,10 @@ foreach ($case in $cases) {
 }
 
 & (Join-Path $PSScriptRoot 'New-InstantPages.ps1') -OutDir $pages
-$allPages = @(Get-ChildItem -LiteralPath $pages -Filter '*.cfg')
+$allPages = @(Get-ChildItem -LiteralPath $pages -Filter 'bzshell_instant*.cfg')
 Assert ($allPages.Count -eq 15) 'Expected the main screen, one-base and 2..14-base pages.'
+# Beside them, VRV's settings for the main menu's Options.
+Assert ((@(Get-ChildItem -LiteralPath $pages -Filter '*.cfg').Count -eq 16) -and (Test-Path -LiteralPath (Join-Path $pages 'vrv_shell_options.cfg'))) 'Expected vrv_shell_options.cfg beside the Instant Action pages.'
 foreach ($file in $allPages) {
 	$cfg = [IO.File]::ReadAllText($file.FullName)
 	# The shell aborts on Value(0.0): "'integer' argument expected (pos 1) but found type 'floating point'".

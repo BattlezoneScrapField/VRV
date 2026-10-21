@@ -322,7 +322,24 @@ try {
 			Assert ($m.Success -and $m.Groups[1].Value -eq $var) "Heal All: $($h.Slider) must bind $var."
 		}
 	}
-	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders and Heal All pages."
+	# The main menu's Options: the same pages, switched by the cfg itself (no
+	# mission DLL there), every page it shows defined, all hidden at first.
+	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
+	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
+	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen')) {
+		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
+		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
+	}
+	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
+		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
+	}
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'LandHeal', 'Defaults')) {
+		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
+	}
+	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
+	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 5");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and
+		-not $shellDefaults.Contains('inputbind.') -and -not $shellDefaults.Contains('options.instant.bool4 ')) 'Main menu Defaults must restore VRV''s settings only.'
+	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders and Heal All pages, main menu Options."
 } finally {
 	Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
