@@ -254,6 +254,7 @@ private:
 	void FlushOptions(void);
 	void PersistMenuPreferences(void);
 	void ScreenEffects(void);
+	void PlayerHover(int TPS);
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -374,7 +375,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[62]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[65]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -425,6 +426,11 @@ private:
 	int m_FlashUntil;
 	int m_ScreenLimit;
 	float m_StartLimit;
+	// Alt hover (local control, never saved): the player's ship, whether it
+	// is a hover craft, whether VRV still carries it in the air, and whether
+	// the log has its first hover.
+	Handle m_HoverShip;
+	bool m_HoverCraft, m_HoverAir, m_HoverLogged;
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;

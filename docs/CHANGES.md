@@ -2,6 +2,19 @@
 
 ## Unreleased screen colours and main menu settings
 
+- Alt hover (`UnitOrders::PlayerHover`, `HoverAces::PlayerLift`): while the
+  player holds Alt (`GetAsyncKeyState(VK_MENU)`, local games only, as Ctrl),
+  a hover craft the player flies (`CLASS_HOVER`, `CLASS_WINGMAN`,
+  `CLASS_MORPHTANK`, not deployed) climbs at most the menu's lift to the
+  menu's height over `TerrainFindFloor` and holds it with an ace's gain and
+  blend; let go, it comes down at most at an ace's sink, braked, and native
+  suspension takes it from 6 m. Only the vertical velocity: the player keeps
+  the attitude. Settings `vrv.hover.on/height/lift` (1, 12 m, 6 m/s) are
+  preferences 43-45 (`PLAYER_HOVER`; landing, hover aces and graphics move
+  up by three) on the VRV Screen page, in the Esc menu and the main menu,
+  and loaded games take them from the profile. Bare Alt is unbound in the
+  game (its Alt keys are Alt+P, Alt+X and Alt+F).
+
 - `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
   `VrvPreferences.h` includes `windows.h` after `ScriptUtils.h`, and
   `wingdi.h` redefines `RGB` as a `COLORREF` (`0x00BBGGRR`, warning C4005):

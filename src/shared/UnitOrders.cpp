@@ -1,4 +1,5 @@
 #include "UnitOrders.h"
+#include "HoverAces.h"
 #include "MapUtils.h"
 #include "ObjectScan.h"
 #include "SkirmishLayout.h"
@@ -357,6 +358,8 @@ static void NormalizeMenuSliders(void)
 		{ kHIT_TIME_VAR, 1, 20, 1 },
 		{ kPOD_FLASH_VARS[1], 1, 20, 1 },
 		{ kAMMO_FLASH_VARS[1], 1, 20, 1 },
+		{ "vrv.hover.height", 4, 50, 12 },
+		{ "vrv.hover.lift", 2, 20, 6 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
 		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, kTURRET_SECURE_SHARE_DEFAULT },
@@ -381,7 +384,7 @@ static bool CanUseTacticalInput(void)
 }
 
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
-	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f)
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverAir(false), m_HoverLogged(false)
 {
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
@@ -1808,6 +1811,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(localInputs) UpdateCommandPanel();
 	if(localInputs && m_HealVars) ScreenEffects();
+	if(localInputs && m_HealVars) PlayerHover(TPS);
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -3831,6 +3835,7 @@ void UnitOrders::Options(int TPS)
 			VrvPreferences::Load(profile);
 			VrvPreferences::Apply(profile, VrvPreferences::INPUT_PITCH, VrvPreferences::INPUT_STEER + 1);
 			VrvPreferences::Apply(profile, VrvPreferences::SCREEN, VrvPreferences::SCREEN_END);
+			VrvPreferences::Apply(profile, VrvPreferences::PLAYER_HOVER, VrvPreferences::PLAYER_HOVER_END);
 		}
 		// A new game takes the menu's values; a loaded one keeps its own.
 		if(!m_TailLoaded && (IFace_GetInteger(kOPT_SET_VAR) == 1))
@@ -4126,6 +4131,44 @@ void UnitOrders::ScreenEffects(void)
 	}
 	if(m_TurnCounter == m_FlashUntil)
 		m_FlashUntil = -1;
+}
+
+// Alt hover (Esc > Play > Screen >>, the player's own control): while the
+// player holds Alt, a hover craft the player flies rises to the menu's
+// height over the ground and holds it, as a hover ace does; let go, it
+// comes down (HoverAces::PlayerLift). The DLL reads Alt from Windows as it
+// does Ctrl: local games only, a key on one machine is not lockstep input.
+// Bare Alt is free: the game's own Alt keys are Alt+P, Alt+X and Alt+F.
+static const char *const kPLAYER_HOVER_VARS[3] = { "vrv.hover.on", "vrv.hover.height", "vrv.hover.lift" };
+static const int kVK_MENU = 0x12;
+void UnitOrders::PlayerHover(int TPS)
+{
+	const Handle ship = GetPlayerHandle();
+	if(ship != m_HoverShip)
+	{
+		m_HoverShip = ship;
+		m_HoverAir = false;
+		char kind[64] = {};
+		m_HoverCraft = (ship != 0) && !IsPerson(ship) && GetObjInfo(ship, Get_GOClass, kind) &&
+			(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
+	}
+	if(!m_HoverCraft || !IsAlive2(ship) || IsDeployed(ship))
+	{
+		m_HoverAir = false;
+		return;
+	}
+	const bool held = (IFace_GetInteger(kPLAYER_HOVER_VARS[0]) == 1) && ((GetAsyncKeyState(kVK_MENU) & 0x8000) != 0);
+	if(!held && !m_HoverAir)
+		return;
+	int height = IFace_GetInteger(kPLAYER_HOVER_VARS[1]), lift = IFace_GetInteger(kPLAYER_HOVER_VARS[2]);
+	height = (height < 4) ? 4 : (height > 50) ? 50 : height;
+	lift = (lift < 2) ? 2 : (lift > 20) ? 20 : lift;
+	HoverAces::PlayerLift(ship, held, height, lift, TPS, m_HoverAir);
+	if(held && !m_HoverLogged)
+	{
+		m_HoverLogged = true;
+		VrvLog("Alt hover: unit %d up to %d m at %d m/s", ship, height, lift);
+	}
 }
 
 void UnitOrders::PersistMenuPreferences(void)

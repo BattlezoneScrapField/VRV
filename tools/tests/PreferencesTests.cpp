@@ -466,6 +466,15 @@ int main(int argc,char **argv) {
         !strcmp(VrvPreferences::options[VrvPreferences::AMMO_FLASH].name,"vrv.view.ammoflash") && global[VrvPreferences::AMMO_FLASH]==0 &&
         VrvPreferences::HIT_TIME<VrvPreferences::SCREEN_END && VrvPreferences::SCREEN_END<VrvPreferences::ORDERS,
         "Hit flash is faint and short by default and an orders-page setting");
+    // Alt hover: on, an ace's height and lift; the player's own, shown in the main menu too.
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::PLAYER_HOVER].name,"vrv.hover.on") && global[VrvPreferences::PLAYER_HOVER]==1 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::PLAYER_HOVER+1].name,"vrv.hover.height") && global[VrvPreferences::PLAYER_HOVER+1]==12 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::PLAYER_HOVER+2].name,"vrv.hover.lift") && global[VrvPreferences::PLAYER_HOVER+2]==6 &&
+        VrvPreferences::PLAYER_HOVER_END==VrvPreferences::PLAYER_HOVER+3 && VrvPreferences::PLAYER_HOVER_END<VrvPreferences::ORDERS &&
+        !strcmp(VrvPreferences::options[VrvPreferences::ORDERS-1].name,"vrv.escape.landing") &&
+        !strcmp(VrvPreferences::options[VrvPreferences::ORDERS].name,"options.instant.bool4") &&
+        !strcmp(VrvPreferences::options[VrvPreferences::GRAPHICS].name,"options.graphics.defaultfov") &&
+        VrvPreferences::MenuSetting(VrvPreferences::PLAYER_HOVER+1),"Alt hover is on by default at 12 m and 6 m/s, before the landing page");
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 0\n",f); fclose(f);
     VrvPreferences::Load(global);
     Check(global[VrvPreferences::HIT_FLASH]==0,"Hit flash switched off stays off");

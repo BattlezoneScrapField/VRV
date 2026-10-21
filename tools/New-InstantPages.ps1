@@ -980,6 +980,10 @@ $OrderOptions = @(
 	@{ Var = "vrv.view.ammored"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.view.ammogreen"; Min = 0; Max = 255; Default = 1 }
 	@{ Var = "vrv.view.ammoblue"; Min = 0; Max = 255; Default = 0 }
+	# Alt hover (UnitOrders::PlayerHover), on the VRV Screen page: on, height (m), climb (m/s).
+	@{ Var = "vrv.hover.on"; Min = 0; Max = 1; Default = 1 }
+	@{ Var = "vrv.hover.height"; Min = 4; Max = 50; Default = 12 }
+	@{ Var = "vrv.hover.lift"; Min = 2; Max = 20; Default = 6 }
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
@@ -1389,7 +1393,7 @@ function Write-EscapeScreen([string]$Path) {
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
 	W "`tStyle(`"OUTLINE`", `"INERT`");"
-	W "`tTitle(`"VRV Screen`");"
+	W "`tTitle(`"VRV Screen & Alt Hover`");"
 	W "`tTitleFont(`"MEDIUM`");"
 	W ""
 	W "`tCreateControl(`"Screen`", `"WINDOW`")"
@@ -1442,6 +1446,13 @@ function Write-EscapeScreen([string]$Path) {
 	& $cell "AmmoTime" 1 128 "Length %d/10 s" "vrv.view.ammotime"
 	& $colours "Ammo" 128 "ammo"
 	& $title "PodNote" 157 "Strength 0%: no flash. The game's limit is the strongest of the three. Pod flashes and colours: local games only." $null "TINY"
+	# Alt hover (UnitOrders::PlayerHover): the player's own lift, as an ace's.
+	& $title "HoverTitle" 174 "Alt hover: hold Alt, your hover craft rises to this height and holds it; let go, it comes down" $null
+	& $button "HoverOff" 5 205 65 "Off" "vrv.hover.on" 0 $null
+	& $button "HoverOn" 85 205 65 "On" "vrv.hover.on" 1 $null
+	& $cell "HoverHeight" 2 190 "Height %d m" "vrv.hover.height"
+	& $cell "HoverLift" 3 190 "Climb %d m/s" "vrv.hover.lift"
+	& $title "HoverNote" 219 "Local games only. The game's own Alt+P, Alt+X and Alt+F stay as they are." $null "TINY"
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"

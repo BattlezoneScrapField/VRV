@@ -123,5 +123,32 @@ int main() {
         landing.Execute(15*tps,tps,groups);
         Check(!landing.m_Landed[0] && changes>handedOff,"next active hover cycle explicitly takes lift control back");
     }
+    // Alt hover: the player's craft climbs at most Lift to Height and holds
+    // there while Alt is held, keeps its horizontal motion and attitude, and
+    // comes down braked when let go, until native suspension has it.
+    for(int tps:{10,20}) {
+        position=Vector(0,2.5f,0);velocity=Vector(3,0,4);attitudeChanges=0;bool air=false;
+        float fastest=0;
+        for(int turn=0;turn<20*tps;++turn) {
+            HoverAces::PlayerLift(1,true,15,6,tps,air);
+            if(velocity.y>fastest) fastest=velocity.y;
+            position.y+=velocity.y/(float)tps;
+        }
+        Check(air && fabsf(position.y-15.0f)<0.5f,"held Alt climbs to the height and holds it");
+        Check(fastest<=6.01f,"held Alt never climbs faster than the lift");
+        Check(velocity.x==3&&velocity.z==4,"Alt hover keeps the player's horizontal motion");
+        Check(attitudeChanges==0,"Alt hover leaves the attitude to the player");
+        float slowest=0;
+        for(int turn=0;turn<20*tps && air;++turn) {
+            HoverAces::PlayerLift(1,false,15,6,tps,air);
+            if(velocity.y<slowest) slowest=velocity.y;
+            position.y+=velocity.y/(float)tps;
+        }
+        Check(!air && position.y<=6.0f && position.y>2.0f,"let go, the craft comes down to native suspension");
+        Check(slowest>=-6.0f*0.67f-0.01f,"the descent is no faster than an ace's sink");
+        const int before=changes;
+        HoverAces::PlayerLift(1,false,15,6,tps,air);
+        Check(changes==before,"on the ground without Alt the craft keeps native physics");
+    }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

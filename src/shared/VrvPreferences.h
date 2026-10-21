@@ -23,8 +23,8 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43, ORDERS = 44,
-	GRAPHICS = 60, FOV = 60, ANISOTROPY = 61, COUNT = 62 };
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43,
+	PLAYER_HOVER = 43, PLAYER_HOVER_END = 46, ORDERS = 47, GRAPHICS = 63, FOV = 63, ANISOTROPY = 64, COUNT = 65 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -82,6 +82,13 @@ static const Option options[COUNT] = {
 	{ "vrv.view.ammogreen", 0, 255, 1 },
 	{ "vrv.view.ammoblue", 0, 255, 0 },
 	{ "vrv.view.hittime", 1, 20, 1 },
+	// PLAYER_HOVER..PLAYER_HOVER_END, Esc > Play > VRV Screen
+	// (UnitOrders::PlayerHover), the player's own control: hold Alt and the
+	// craft rises to the height (metres over the ground) at most the climb
+	// (metres per second) and holds it. On by default, an ace's height and lift.
+	{ "vrv.hover.on", 0, 1, 1 },
+	{ "vrv.hover.height", 4, 50, 12 },
+	{ "vrv.hover.lift", 2, 20, 6 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },
