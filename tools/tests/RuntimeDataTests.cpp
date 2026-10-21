@@ -99,6 +99,32 @@ int main(int argc,char** argv) {
                 named.find("UseVar(\"options.play.taunts\");")!=named.npos);
             Check(ProjectPlayPage(named)==named && ProjectPlayPage("CreateControl(\"Other\", \"WINDOW\")\n")=="CreateControl(\"Other\", \"WINDOW\")\r\n");
         }
+        // Classic wrecks: a wreck powerup with the craft's model for every hover
+        // craft that makes a crash; the craft's own crash is turned off, on top
+        // of what the AI projection already wrote.
+        {
+            const std::map<std::string,std::string> originals={
+                {"ivscout.odf","[GameObjectClass]\ngeometryName = \"ivscout00.fbx\"\nclassLabel = \"wingman\"\n"},
+                {"ivscout_vsr.odf","[GameObjectClass]\nclassLabel = \"ivscout\"\ngeometryScale = 1.2\n[CraftClass]\nhealth=5\n"},
+                {"ivwalk.odf","[GameObjectClass]\ngeometryName = \"ivwalk00.fbx\"\nclassLabel = \"walker\"\n"},
+                {"ivtorp.odf","[GameObjectClass]\ngeometryName = \"ivtorp.fbx\"\nclassLabel = \"wingman\"\nUseVehicleCrashOnDeath = 0\n"},
+                {"apammo.odf","[GameObjectClass]\ngeometryName = \"apammo00.fbx\"\nclassLabel = \"ammopack\"\n"}};
+            std::map<std::string,std::string> projected={{"ivscout_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout\"\r\ngeometryScale = 1.2\r\naiName = \"AttachWingman\" // VRV\r\n"},
+                {"ivcmdr_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout_vsr\"\r\n"}};
+            Check(ProjectWrecks(originals,projected)==3 && projected.count("vrv_wreck_ivcmdr_vsr.odf"));
+            Check(projected.count("vrv_wreck_ivscout.odf") && projected.count("vrv_wreck_ivscout_vsr.odf") &&
+                !projected.count("vrv_wreck_ivwalk.odf") && !projected.count("vrv_wreck_ivtorp.odf") && !projected.count("vrv_wreck_apammo.odf"));
+            const auto wreck=Lines(projected.at("vrv_wreck_ivscout_vsr.odf"));
+            Check(Get(wreck,"gameobjectclass","classlabel")=="\"powerup\"" && Get(wreck,"gameobjectclass","geometryname")=="\"ivscout00.fbx\"" &&
+                Get(wreck,"gameobjectclass","geometryscale")=="1.2" && Get(wreck,"gameobjectclass","lifespan")=="4.0");
+            Check(Get(wreck,"powerupclass","hitmask")=="0" && Get(wreck,"powerupclass","lift_spring")=="0.0" &&
+                Get(wreck,"powerupclass","explodeendoflifespan")=="true" && Get(wreck,"gameobjectclass","explosionname")=="\"xvchxpl\"");
+            const auto craft=Lines(projected.at("ivscout_vsr.odf"));
+            Check(Get(craft,"gameobjectclass","usevehiclecrashondeath")=="false" && Get(craft,"gameobjectclass","ainame")=="\"AttachWingman\"");
+            Check(Get(Lines(projected.at("ivscout.odf")),"gameobjectclass","usevehiclecrashondeath")=="false" &&
+                !projected.count("ivwalk.odf") && !projected.count("ivtorp.odf"));
+            Check(ProjectWrecks(originals,projected)==0);
+        }
         // Craft deaths: ship bits added to the death explosion while particleTypes
         // has room (16 at most), the kick doubled, a second projection a no-op.
         {

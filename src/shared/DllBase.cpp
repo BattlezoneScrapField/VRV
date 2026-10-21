@@ -1,5 +1,6 @@
 #include "DllBase.h"
 #include "SplashScreen.h"
+#include "ClassicWrecks.h"
 
 // Globals, shared code
 
@@ -368,6 +369,7 @@ void DLLAPI Update(void)
 {
 	if (Mission)
 		Mission->Execute();
+	UpdateClassicWrecks();
 }
 
 void DLLAPI PostRun(void)
@@ -410,6 +412,8 @@ EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 {
+	// VRV: a hover craft leaves its classic wreck, in every mission DLL.
+	SpawnClassicWreck(DeadObjectHandle);
 	if (Mission == NULL)
 		return DLLHandled;
 	return Mission->ObjectKilled(DeadObjectHandle, KillersHandle);

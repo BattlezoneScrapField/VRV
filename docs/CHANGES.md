@@ -2,6 +2,17 @@
 
 ## Unreleased death effects
 
+- `RuntimeFx.h` `ProjectWrecks` (from `WorkshopBootstrap`, after the AI
+  projection): every craft whose root class is a hover class and that
+  makes a crash gets `vrv_wreck_<odf>.odf`, a `powerup` with its
+  `geometryName`/`geometryScale`, `lifeSpan` 4, `explosionName` `xvchxpl`,
+  `HitMask` 0, no lift or upright tracking; the craft (projected or not)
+  gets `UseVehicleCrashOnDeath = false`. `ClassicWrecks.cpp`, from the
+  exported `ObjectKilled` in `DllBase.cpp` (world 0 only): builds the wreck
+  at `GetPosition2`, on the dead craft's team, `SetVelocity` (80 % of the
+  craft's velocity, 8-14 m/s up, up to 10 m/s sideways) and `SetOmega`
+  (1.5-4.5 rad/s per axis) from the lockstep random numbers; `Update` logs
+  the first three wrecks' height, speed and spin twice a second.
 - `RuntimeFx.h` `ProjectDeathFx`, from `WorkshopBootstrap` with the other
   runtime projections: the player's `xcarxpl.odf` and `xvehxpl.odf` (every
   race's `classCraft`/`classVehicle`) get two particle classes while

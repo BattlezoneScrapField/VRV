@@ -11,6 +11,14 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   the computers' taunts ("Computer Team : Ready......FIGHT!") no longer pop
   up in the message box over the view (seen in play). It is the game's
   DM/IA/MPI Taunts switch under a clearer name; VRV keeps the choice.
+- Craft deaths as in the first Battlezone II, step two: a hover craft that
+  dies leaves its wreck, which is thrown with the craft's own speed, a kick
+  up and a spin, then tumbles, bounces and slides over the ground and
+  explodes four seconds after the death. The game's own crash model, which
+  exploded where it first touched the ground, is off for those craft. A
+  wreck cannot be picked up and is not on the radar; it can be shot. The
+  first three wrecks of a mission report how they move in VRV.log
+  ("Wreck: ...").
 - Craft deaths as in the first Battlezone II, step one: ship bits fly far
   and high, then bounce and tumble across the ground for five or six
   seconds like confetti, and the blast kicks twice as hard (kickVeloc and

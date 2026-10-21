@@ -1,7 +1,9 @@
 #ifndef VRV_RUNTIME_FX_H
 #define VRV_RUNTIME_FX_H
 #include "RuntimeAi.h"
+#include <algorithm>
 #include <functional>
+#include <iterator>
 
 namespace vrv { namespace runtime {
 // Craft deaths as in the first Battlezone II: ship bits fly far, then bounce
@@ -73,6 +75,63 @@ inline std::string ProjectDeathExplosion(const std::string &name, const std::str
     }
     if(added) Set(lines, "explosionclass", "particletypes", std::to_string(types + added));
     return Join(lines);
+}
+
+// Classic wrecks (ClassicWrecks.h): for each hover craft whose death makes
+// the engine's crash model, vrv_wreck_<odf>, a powerup with the craft's
+// model that falls freely, tumbles and slides (no lift, no upright
+// tracking, little damping), that nobody can pick up (HitMask 0) and that
+// explodes as a crash does at the end of its lifespan; the craft itself
+// makes no crash any more. Craft already projected keep their projection.
+static const char *const kHoverRoots[] = { "apc", "artillery", "assaulthover", "commvehicleh", "constructionrig", "deployable",
+    "deploybuildingh", "hover", "howitzer", "minelayer", "morphtank", "recyclervehicleh", "sav", "scavengerh", "serviceh",
+    "tug", "turrettank", "wingman" };
+static const char *const kWreckLife = "4.0"; // seconds from the death: the throw, then two or three on the ground
+inline bool NoFlag(const std::string &value) {
+    const auto v = Lower(Unquote(Trim(value)));
+    return !v.empty() && ((v[0] == '0') || (v[0] == 'f') || (v[0] == 'n'));
+}
+inline int ProjectWrecks(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected) {
+    // The installed ODFs, with what is already projected over them: the AI
+    // projection's own craft (commanders) get their wrecks too.
+    std::map<std::string, std::string> texts;
+    for(const auto &file : originals)
+        if(SafeOdfName(file.first)) texts.emplace(Lower(file.first), file.second);
+    for(const auto &file : projected)
+        if(SafeOdfName(file.first) && file.first.compare(0, 10, "vrv_wreck_")) texts[Lower(file.first)] = file.second;
+    std::map<std::string, Ini> source;
+    for(const auto &file : texts) source.emplace(file.first.substr(0, file.first.size() - 4), ParseIni(file.second));
+    int wrecks = 0;
+    for(const auto &file : texts) {
+        const auto name = file.first.substr(0, file.first.size() - 4);
+        const auto root = RootClass(source, name);
+        if(std::find(std::begin(kHoverRoots), std::end(kHoverRoots), root) == std::end(kHoverRoots)) continue;
+        if(NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
+        const auto geometry = InheritedIniValue(source, name, "gameobjectclass", "geometryname");
+        const std::string wreck = "vrv_wreck_" + name + ".odf";
+        if(Unquote(geometry).empty() || (wreck.size() > 63) || !SafeOdfName(wreck) || projected.count(wreck)) continue;
+        const auto scale = InheritedIniValue(source, name, "gameobjectclass", "geometryscale");
+        std::vector<std::string> lines = { "// VRV: the classic wreck of " + name + " (RuntimeFx.h, ClassicWrecks.h).",
+            "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry };
+        if(!scale.empty()) lines.push_back("geometryScale = " + scale);
+        for(const char *line : { "explosionName = \"xvchxpl\"", "maxHealth = 400", "canDetect = false", "radarSignature = 0",
+                "heatSignature = 0", "imageSignature = 0", "unitName = \"Wreck\"", "aiName = \"PowerUpProcess\"",
+                "[PowerUpClass]", "HitMask = 0", "PowerupClassProvides = 0", "FLOAT_HEIGHT = 0.0", "LIFT_SPRING = 0.0",
+                "LIFT_DAMP = 0.0", "SlowFall = false", "FallSpeed = 80.0", "alphaTrack = 0.0", "alphaDamp = 0.3",
+                "StationaryAlphaTrackX = 0.0", "StationaryAlphaTrackY = 0.0", "StationaryAlphaTrackZ = 0.0",
+                "StationaryAlphaDampX = 0.6", "StationaryAlphaDampY = 0.6", "StationaryAlphaDampZ = 0.6",
+                "StationaryVelocDampX = 0.6", "StationaryVelocDampY = 0.6", "StationaryVelocDampZ = 0.6",
+                "ExplodeEndOfLifespan = true" })
+            lines.push_back(line);
+        lines.insert(lines.begin() + 4, std::string("lifeSpan = ") + kWreckLife);
+        projected.emplace(wreck, Join(lines));
+        const auto &key = file.first;
+        auto craft = Lines(file.second);
+        Set(craft, "gameobjectclass", "usevehiclecrashondeath", "false");
+        projected[key] = Join(craft);
+        ++wrecks;
+    }
+    return wrecks;
 }
 
 // The death explosions the player has, projected; one that is missing (a

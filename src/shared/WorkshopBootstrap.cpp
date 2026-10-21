@@ -125,7 +125,10 @@ bool PrepareWorkshopRuntimeData()
         std::map<std::string,std::string> projected;
         size_t total=0;
         if(DoesFileExist("vrv_ai_policy.ini")) {
-            projected=ProjectAi(CurrentAiOriginals(),ReadResource("vrv_ai_policy.ini"));
+            const auto originals=CurrentAiOriginals();
+            projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
+            // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
+            VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected));
         } else for(const auto& line:Lines(ReadResource("vrv_runtime.list"))) {
             const auto recipeName=Trim(line);
             if(recipeName.empty()) continue;
