@@ -1242,9 +1242,9 @@ function Write-EscapeOrders([string]$Path) {
 # their ranges and HealAll::DefaultSettings.
 $HealOptions = @(
 	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 0 },        # 0 medics, 1 Defend medics, 2 base
-	@{ Var = "vrv.heal.recycler"; Min = 0; Max = 95; Default = 50 },  # base call below this health (%), 0 never
-	@{ Var = "vrv.heal.factory"; Min = 0; Max = 95; Default = 30 },
-	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 0 },
+	@{ Var = "vrv.heal.recycler"; Min = 0; Max = 95; Default = 65 },  # base call below this health (%), 0 never
+	@{ Var = "vrv.heal.factory"; Min = 0; Max = 95; Default = 50 },
+	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 35 },
 	@{ Var = "vrv.heal.share"; Min = 10; Max = 100; Default = 50 },   # percent of the trucks a base call takes
 	@{ Var = "vrv.heal.patient"; Min = 50; Max = 100; Default = 90 }, # medics repair below this health (%)
 	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 1 }, # 0 off, 1 auto target nearest enemy (default)

@@ -154,9 +154,9 @@ changes apply at once, and "<< Play Options" goes back.
 | Setting | What it does |
 |---|---|
 | **Medics / Defend medics / Base** | Medics (default): as above, over all your combat craft. Defend medics: only over the units on Defend, around the base and the scavengers. Base: the trucks repair the base first (recycler, factory, armory, the other buildings from the base outward), then units near them, and wait at the recycler. |
-| **Base call: recycler below N %** | Below this health the recycler calls trucks home to repair it until it is whole, enemies or not (default 50 %; 0: never). |
-| **Base call: factory below N %** | The same for the factory (default 30 %). |
-| **Base call: any other building below N %** | The same for every other building (default 0: never). |
+| **Base call: recycler below N %** | Below this health the recycler calls trucks home to repair it until it is whole, enemies or not (default 65 %; 0: never). |
+| **Base call: factory below N %** | The same for the factory (default 50 %). |
+| **Base call: any other building below N %** | The same for every other building (default 35 %; 0: never). |
 | **A base call takes N % of the trucks** | The nearest trucks answer, spread over the calls, the recycler first; the others stay medics (default 50 %). |
 | **Medics repair below N %** | A medic repairs its craft, or anyone near it, below this health; above it, it just follows (default 90 %). |
 

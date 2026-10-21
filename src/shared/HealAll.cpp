@@ -137,9 +137,9 @@ void HealAll::Init(void)
 void HealAll::DefaultSettings(Settings &S)
 {
 	S.Mode = MODE_MEDICS;
-	S.RecyclerPercent = 50;
-	S.FactoryPercent = 30;
-	S.BuildingsPercent = 0;
+	S.RecyclerPercent = 65;
+	S.FactoryPercent = 50;
+	S.BuildingsPercent = 35;
 	S.BaseShare = 50;
 	S.PatientPercent = 90;
 }

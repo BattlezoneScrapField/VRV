@@ -151,8 +151,8 @@ int main()
 	struct Limit { const char *name; int min, max, initial; };
 	const Limit sliders[] = {
 		{ "vrv.orders.repairpercent", 1, 50, 25 }, { "vrv.orders.podseconds", 5, 15, 10 },
-		{ "vrv.orders.turretsecureshare", 10, 100, 100 }, { "vrv.heal.recycler", 0, 95, 50 },
-		{ "vrv.heal.factory", 0, 95, 30 }, { "vrv.heal.buildings", 0, 95, 0 },
+		{ "vrv.orders.turretsecureshare", 10, 100, 100 }, { "vrv.heal.recycler", 0, 95, 65 },
+		{ "vrv.heal.factory", 0, 95, 50 }, { "vrv.heal.buildings", 0, 95, 35 },
 		{ "vrv.heal.share", 10, 100, 50 }, { "vrv.heal.patient", 50, 100, 90 }
 	};
 	for(const Limit &limit : sliders)

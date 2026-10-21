@@ -23,7 +23,7 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
 	GRAPHICS = 44, FOV = 44, ANISOTROPY = 45, COUNT = 46 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
@@ -37,9 +37,9 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.autotarget", 0, 1, 1 }, // Auto Target on by default
 	{ "vrv.orders.turretsecureshare", 10, 100, 100 },
 	{ "vrv.heal.mode", 0, 2, 0 },
-	{ "vrv.heal.recycler", 0, 95, 50 },
-	{ "vrv.heal.factory", 0, 95, 30 },
-	{ "vrv.heal.buildings", 0, 95, 0 },
+	{ "vrv.heal.recycler", 0, 95, 65 },
+	{ "vrv.heal.factory", 0, 95, 50 },
+	{ "vrv.heal.buildings", 0, 95, 35 },
 	{ "vrv.heal.share", 10, 100, 50 },
 	{ "vrv.heal.patient", 50, 100, 90 },
 	{ "vrv.orders.securemode", 0, 2, 0 },
@@ -106,7 +106,13 @@ inline bool Load(int *values, bool *Seen = NULL)
 	FILE *file = NULL;
 	if(_wfopen_s(&file, path, L"r") != 0) return false;
 	char line[256];
-	if(!fgets(line, sizeof(line), file) || strcmp(line, "VRV-preferences 1\n")) { fclose(file); return false; }
+	// Version 1 files are from before the base-call defaults of 0.3.12.
+	if(!fgets(line, sizeof(line), file) || (strcmp(line, "VRV-preferences 1\n") && strcmp(line, "VRV-preferences 2\n")))
+	{
+		fclose(file);
+		return false;
+	}
+	const bool before312 = strcmp(line, "VRV-preferences 1\n") == 0;
 	while(fgets(line, sizeof(line), file))
 	{
 		char name[96], extra;
@@ -127,6 +133,12 @@ inline bool Load(int *values, bool *Seen = NULL)
 	// always untouched: the new default, 100 %, replaces them.
 	if(!seen[NEW_TURRETS] && values[SECURE_SHARE]==50) values[SECURE_SHARE]=100;
 	if(!seen[NEW_TURRETS] && values[DEFEND_SHARE]==50) values[DEFEND_SHARE]=100;
+	// Base calls: a profile from before 0.3.12 holds the old defaults (recycler
+	// 50 %, factory 30 %, other buildings never), all but always untouched;
+	// once, the new ones (65, 50, 35 %) replace them. The file is version 2 after.
+	if(before312 && values[HEAL_RECYCLER]==50) values[HEAL_RECYCLER]=65;
+	if(before312 && values[HEAL_FACTORY]==30) values[HEAL_FACTORY]=50;
+	if(before312 && values[HEAL_BUILDINGS]==0) values[HEAL_BUILDINGS]=35;
 	const bool ok = !ferror(file);
 	fclose(file);
 	if(Seen) memcpy(Seen, seen, sizeof(seen));
@@ -139,7 +151,7 @@ inline bool Store(const int *values)
 	if(!Path(path, _countof(path)) || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
 	FILE *file = NULL;
 	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
-	bool ok = fputs("VRV-preferences 1\n", file) >= 0;
+	bool ok = fputs("VRV-preferences 2\n", file) >= 0;
 	for(int i = 0; i < COUNT; ++i)
 		ok = (fprintf(file, "%s %d\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
 	if(fclose(file) != 0) ok = false;

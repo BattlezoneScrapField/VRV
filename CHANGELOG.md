@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Heal All base calls come sooner: the recycler calls trucks home below
+  65 % health (was 50 %), the factory below 50 % (was 30 %) and any other
+  building below 35 % (was never). A profile that still holds the old
+  defaults takes the new ones once; a value you chose is kept.
 - Your starting force works from the first second: every craft of yours
   but the scavengers (scavenger autonomy already sends them) takes the job
   a new unit of its kind would (Esc > VRV Orders > New units): combat craft

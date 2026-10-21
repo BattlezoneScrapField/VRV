@@ -416,6 +416,27 @@ int main(int argc,char **argv) {
     Check(global[VrvPreferences::SECURE_SHARE]==100 && global[VrvPreferences::DEFEND_SHARE]==100,"an older profile's 50 % shares become the new 100 % default");
     global[VrvPreferences::SECURE_SHARE]=50; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::SECURE_SHARE]==50,"a share chosen after that stays as chosen");
+    // Base calls: recycler 65 %, factory 50 %, other buildings 35 % by default;
+    // a profile from before 0.3.12 with the old defaults takes the new ones once.
+    VrvPreferences::Defaults(global);
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::HEAL_RECYCLER].name,"vrv.heal.recycler") &&
+        !strcmp(VrvPreferences::options[VrvPreferences::HEAL_FACTORY].name,"vrv.heal.factory") &&
+        !strcmp(VrvPreferences::options[VrvPreferences::HEAL_BUILDINGS].name,"vrv.heal.buildings") &&
+        global[VrvPreferences::HEAL_RECYCLER]==65 && global[VrvPreferences::HEAL_FACTORY]==50 && global[VrvPreferences::HEAL_BUILDINGS]==35,
+        "base calls default to recycler 65 %, factory 50 %, other buildings 35 %");
+    _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\nvrv.heal.recycler 50\nvrv.heal.factory 30\nvrv.heal.buildings 0\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HEAL_RECYCLER]==65 && global[VrvPreferences::HEAL_FACTORY]==50 && global[VrvPreferences::HEAL_BUILDINGS]==35,
+        "an older profile's base-call defaults become the new ones");
+    _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\nvrv.heal.recycler 65\nvrv.heal.factory 20\nvrv.heal.buildings 10\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HEAL_RECYCLER]==65 && global[VrvPreferences::HEAL_FACTORY]==20 && global[VrvPreferences::HEAL_BUILDINGS]==10,
+        "base-call values the player chose in an older profile are kept");
+    global[VrvPreferences::HEAL_FACTORY]=30; global[VrvPreferences::HEAL_BUILDINGS]=0; VrvPreferences::Store(global); VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HEAL_FACTORY]==30 && global[VrvPreferences::HEAL_BUILDINGS]==0,
+        "the old values chosen again after the migration stay as chosen");
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }
