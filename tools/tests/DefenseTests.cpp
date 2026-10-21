@@ -62,6 +62,7 @@ static float TerrainFindFloor(float x,float z) {
     if(terrain==4) return x>170 ? 80.0f : 0.0f; // Long approach to a cliff-top plateau.
     if(terrain==5) return x < -20 ? 80.0f : 0.0f; // Home backed directly onto a cliff.
     if(terrain==6) return (x>100 && x<120 && z>40) ? 80.0f : 0.0f; // A ridge north of an open lane.
+    if(terrain==7) return (x>1000 && x<1040) ? 80.0f : 0.0f; // A ridge between a pool and the far enemy base.
     return 0;
 }
 static Vector GroundNear(const Vector &v,float,float) { return v; }
@@ -576,6 +577,17 @@ int main() {
         d.m_Deposit[1]=12; d.m_NumDeposits=2; Secure(d,false);
         Check(d.m_Unit[0].post==(mode==UnitDefense::SECURE_SIDE?10:12),"combat Secure Pools follows the same selected routing mode");
     }
+    // Aggressive watches only an enemy near the pool: a far base behind a
+    // ridge left no place anywhere (seen in play: no turret went out).
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7; Secure(d,true);
+    Check(Securing(d,true) && d.m_Turret[0].pool==10,"Aggressive takes a pool whose far enemy base is out of view");
+    // A pool with no place to stand (its enemy gun is behind a ridge, never in
+    // view): the turret takes the next pool, not Defend.
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7; objects[12].team=1; objects[12].pos=Vector(300,0,600);
+    d.m_Deposit[1]=12; d.m_NumDeposits=2;
+    d.m_NumGuns=1; d.m_Gun[0].h=5; d.m_Gun[0].team=2; d.m_Gun[0].pos=objects[5].pos=Vector(1050,0,0); objects[5].weaponRange=150;
+    Secure(d,true);
+    Check(Securing(d,true) && d.m_Turret[0].pool==12,"a turret with no place at one pool goes to another");
     Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); objects[10].pos=Vector(900,0,0); objects[12].team=1; objects[12].pos=Vector(1750,0,0);
     d.m_Deposit[1]=12; d.m_NumDeposits=2; Secure(d,true);
     Check(d.m_Turret[0].pool==12,"Aggressive selects a deeper safe occupation zone beyond the ordinary base exclusion");

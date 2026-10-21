@@ -2,6 +2,11 @@
 
 ## Unreleased death effects
 
+- `DllBase.cpp` enables AI death callbacks on every `Load`, including new
+  Instant Action missions and restored games. Without this, the engine's
+  crash was disabled but `ObjectKilled` never created the replacement wreck
+  for AI craft. Wrecks have `maxHealth = 0` (indestructible) so blast and
+  weapon damage cannot remove them before their four-second lifespan ends.
 - `RuntimeFx.h` `ProjectWrecks` (from `WorkshopBootstrap`, after the AI
   projection): every craft whose root class is a hover class and that
   makes a crash gets `vrv_wreck_<odf>.odf`, a `powerup` with its
@@ -9,10 +14,134 @@
   `HitMask` 0, no lift or upright tracking; the craft (projected or not)
   gets `UseVehicleCrashOnDeath = false`. `ClassicWrecks.cpp`, from the
   exported `ObjectKilled` in `DllBase.cpp` (world 0 only): builds the wreck
-  at `GetPosition2`, on the dead craft's team, `SetVelocity` (80 % of the
-  craft's velocity, 8-14 m/s up, up to 10 m/s sideways) and `SetOmega`
-  (1.5-4.5 rad/s per axis) from the lockstep random numbers; `Update` logs
-  the first three wrecks' height, speed and spin twice a second.
+  at `GetPosition2`, on the dead craft's team and with its orientation,
+  `SetVelocity` (the craft's full velocity, 2-4 m/s up, up to 2 m/s
+  sideways) and `SetOmega` (1.5-4.5 rad/s per axis) from lockstep random
+  numbers. Wrecks enable native `canCollide`/`boxCollide` and preserve the
+  craft's inherited `collisionName`, `collisionScale` and `mass` (see the
+  [ODF model/collision settings](https://steamcommunity.com/sharedfiles/filedetails/?id=1423355866))
+  and `ignoreMissingInf = true` (looking at a wreck printed "attempted to
+  use info 'vrv_wreck_....inf' which does not exist").
+  Native powerup damping is zero: `UpdateClassicWrecks` applies map gravity
+  and resolves the box's 26 corner, edge and face points against the
+  terrain plane under each point. Every point that would reach the ground
+  this tick gets an accumulated normal impulse (bounce 0.3 above 1.5 m/s
+  plus two ticks of gravity, otherwise rest) and Coulomb friction (0.55),
+  through the unit-mass box inertia about the box centre (the engine moves
+  the model origin; its velocity is converted to and from the centre's).
+  The box is lifted out of the ground and out of where the next engine step
+  would turn it in. There is no prescribed rolling spin. `GetOmega`/
+  `SetOmega` hold the spin in model axes and the engine turns opposite to
+  the right-hand rule (a positive x spin lifts the front; measured with
+  `VRV_SCENARIO=wreck`, `VrvTestHooks.h`); the solver converts. Model
+  boxes come from the player's baked DOCB v1 `.msh` root metadata, scaled
+  using the collision or visual scale as appropriate (`WreckBox.h`); unknown
+  or missing mesh metadata logs and uses a fallback box. This is a DLL box
+  contact solver alongside native object collision, not an engine rigid-body
+  API. It updates every wreck found in the world, including restored objects;
+  engine-owned position, velocity and spin are the entire trajectory state.
+  Deathmatch's gravity changes update the wreck controller as well. The
+  first three wrecks log their lowest point's height, speed and spin twice
+  a second.
+- Wreck burning: `ProjectWrecks` gives each wreck `effectHard1`, the craft's
+  own first `hp_dust*` effect hard point (else its first `hp_*` one; an
+  effect does not render on a non-`hp_` piece such as the model root), and
+  `effectName1`, the craft's `damageEffect4` ([CraftClass], then
+  [GameObjectClass], `dmgvhcl4` by default; `NULL` burns nothing).
+- Wreck end: `explosionName = "vrv_wreckxpl"`, projected by
+  `ProjectWreckExplosion` from the player's `xvchxpl.odf` (its particles,
+  damage, kick and sound kept; standalone on the stock numbers without it)
+  plus, while `particleTypes` has room (16): a fireball (`draw_twirl`), a
+  shock ring that always faces the viewer (`draw_sprite`, `ring.tga`, 3 to
+  40 m in 0.7 s), a glowing ball (`draw_sphere`, `vsmoke.tga`, 2 to 18 m in
+  0.5 s), a dust splash along the ground (`draw_planar`, `splash.tga`, 3 to
+  30 m in 1.6 s) and 18 dust puffs thrown out along the ground. The solid
+  `draw_wave` rings of the first version looked like flat bands.
+- Wreck names: `ProjectWrecks` gives each wreck the craft's inherited
+  `unitName` ("Wreck" only for a craft without one). The label's colour is
+  the game's own (yellow over a wreck, seen in play); `SpawnClassicWreck`
+  logs the wreck's team, the craft's and the perceived one to find why.
+- Dark wrecks (`RuntimeFx.h` `ProjectDarkWrecks`, from `WorkshopBootstrap`
+  after `ProjectWrecks`): each wreck's `geometryName` becomes a copy of the
+  craft's baked mesh whose materials are burnt-out copies of the craft's
+  (`DarkMaterial`: [solid] diffuse and ambient x 0.2, specular x 0.25,
+  emissive 0, the [texture] emissive and teamColor maps dropped: the team's red stayed bright on a dark wreck). A `.material` is text;
+  a DOCB mesh names each material as a 16-bit length (with the terminator),
+  the name and a 0 after four bytes that are the same for every name (no
+  hash); the header's uint32 at 48 is the length after its 52 bytes, so
+  `MeshBytes` cuts LoadFile's terminator exactly. The copies keep the
+  names' length (`DarkName`: letters by 13, digits by 5), so the mesh
+  differs only in those bytes. Measured on the installed data: 257 of 320
+  wrecks, 26 meshes and 75 materials, 10.4 MB of the runtime bundle; FE:R
+  and Cerberi meshes keep their look (no `.material` names in them).
+- Wreck weight classes (`RuntimeFx.h` `WreckTier`, `WreckWeight`):
+  hover roots 1, tracked roots (`assaulttank`, `recyclervehicle`,
+  `scavenger`, `service`; the engine's crash is on by default for them)
+  2, walkers (`iv_walker`, `fv_walker`, `walker`) 3. A class-2 wreck
+  carries `[VrvWreck] tier = 2`, lives 4.5 s and ends in `vrv_wreckxpl2`
+  (effects x1.5 in size and count, x1.15 in length, damage and its radius
+  x1.5, kick x1.3). `SpawnClassicWreck` throws it 3-5 m/s higher and 3 m/s
+  on, and turns its top over (3-4.5 rad/s) toward where it drove, or onto
+  a side when it moved slower than 3 m/s. Walkers make no wreck: they keep
+  their death animation, and their `explosionName` becomes `vrv_walkerxpl`,
+  the vehicle death (`xvehxpl.odf`) with VRV's effects x2.2, a light flash
+  (`draw_light`, the stock craft death's), damage x2.5 in twice the radius
+  and kick x1.6. On the installed data: 303 hover and 149 tracked wrecks,
+  18 walkers.
+- Wrecks do not stand on end (`MoveWreck`): a box whose longest half-extent
+  is over 1.3 times the next one, on the ground with that axis within 35
+  degrees of upright, gets 6 rad/s per second of spin tipping its top
+  toward where it leans (seen in play: Scion wrecks stood like stakes).
+  Deterministic, from the pose only.
+- Secure Pools turrets (`UnitDefense::StartSecureTurrets`): a pool where
+  `SecureStation` finds no place is left out for the rest of the order and
+  the turret tries the next pool (`blocked`); before, it took Defend (or
+  Defend Pools) at once and the next turret chose the same pool, so with
+  Aggressive none went anywhere (seen in play). Aggressive `SecureStation`
+  watches the nearest enemy base or gun from its reach edge only within
+  `kOBSERVE_RANGE` (450 m) of the pool: a far one behind hills failed every
+  place's `TerrainView`. Two `DefenseTests` scenarios (a ridge before a far
+  base; a pool whose gun is behind a ridge) fail without either change.
+- Craft deaths: `ProjectDeathExplosion` also adds `vrvsplash`, a dust
+  splash over the ground (`draw_planar`, `splash.tga`, 2 to 20 m in 1.4 s),
+  while `particleTypes` has room; a death explosion projected before it
+  gets only the splash.
+- Distant rumble: the exported `DeleteObject` passes every object to
+  `NoteClassicWreckGone`; a wreck 120-1400 m from `GetCameraPosition`
+  queues `vrv_far_boom1/2.wav` (VRV's own, `tools/New-DistantBoom.py`:
+  falling low thump and rolling rumble, duller as it goes) at
+  distance / 343 m/s, volume 0.35 down to 0.05, rate 44100 down to 82 %,
+  panned by side; `UpdateClassicWrecks` plays it (`StartAudio2D2`, the SFX
+  slider; at most one per 0.25 s). Local sound only, world 0, never saved.
+- `Taunts.cpp` `InitTaunts` applies the Talkative AI preference
+  (`VrvPreferences::ApplyTaunts`) before any taunt: the game-start taunt ran
+  on the first `Execute`, before `UnitOrders` applied the profile, with the
+  game's own `options.play.taunts` on by default.
+- VRV Screen (`vrv_escape_screen.cfg`, `New-InstantPages.ps1`
+  `Write-EscapeScreen`, opened by `script.vrv.escape.openscreen` from
+  "Screen >>" in the Play page's aces block; `UnitOrders::EscapeCommand`
+  page 4, `|VrvEscapeScreen` in every page list, `ProjectEscape`,
+  `New-EscapeMenu.ps1`): 15 `vrv.view.*` variables, `VrvPreferences`
+  `SCREEN..SCREEN_END` (kept in the profile; loaded and network games take
+  them from the profile like the input scales). Defaults, as the owner set
+  them in play: hit 25 % for 0.1 s (`vrv.view.hittime`, last in the block),
+  service pod 10 % for 0.2 s, ammo pod 0 %; a profile without `hittime`
+  gets them for its untouched old ones (hit 100 %, pods 60 %). `UnitOrders::ScreenEffects` (local games, every turn): a health
+  drop sets, for this and the next turn, `SetColorFade(0, ln(L / 0.06) /
+  length, colour)`, L the limit the game started with, 0 % `(0, 1000, 0)`.
+  A jump of a tenth of the ship's health or ammo flashes `SetColorFade(s,
+  ln(s / 0.06) / length, pod colour)`. Measured with `VRV_SCENARIO=hitflash`:
+  SetColorFade raises the shown colour to at least `ratio`, sets the colour,
+  and fades as e^(-rate t); a fast rate in red leaves a cyan after-image.
+  The game paints its red where a hit lands, after the DLL's turn: under
+  fire it came back every turn and 0 % still showed a red screen (seen in
+  play). The strength is therefore the game's own limit, GamePrefs.ini
+  `MaxColorFade` (2.0 by default; seconds and, up to 1, opacity), which the
+  game reads as it starts from the profile's `addon\LocalPrefs.ini`
+  (template in `bz2r_res\config`): `VrvPreferences::StoreLimit` writes the
+  strongest of the three strengths / 100 there whenever it changes, while
+  the file is VRV's (first line `// VRV: Esc > Play > VRV Screen`);
+  `StartLimit` reads the limit of a file older than the game process.
 - `RuntimeFx.h` `ProjectDeathFx`, from `WorkshopBootstrap` with the other
   runtime projections: the player's `xcarxpl.odf` and `xvehxpl.odf` (every
   race's `classCraft`/`classVehicle`) get two particle classes while
@@ -49,12 +178,25 @@
 ## Unreleased splash screens, new turrets and computer towers
 
 - `SplashScreen.cpp` (all five DLLs, from the exported `InitialSetup` in
-  `DllBase.cpp`): once per DLL load it copies one of the resources
-  `vrv_splash01.dds`.. (read with `LoadFile`, trimmed to the length its DX10
-  header gives) to `<profile>\addon\VRV Splash\intro.dds` through a temporary
-  file and `MoveFileExW`; `intro.txt` keeps the number so the next pick differs.
-  The choice uses `std::random_device`, never the lockstep random numbers.
-  `tools/New-SplashScreens.ps1` makes the resources from `splashscreen\*`.
+  `DllBase.cpp`): once per DLL load it makes one of the resources
+  `vrv_splash01.jpg`.. (read with `LoadFile`, decoded by WIC,
+  `WICConvertBitmapSource` to 32bpp RGBA) the BC7 sRGB DDS
+  `<profile>\addon\VRV Splash\intro.dds` (texconv's header, one mip) through
+  a temporary file and `MoveFileExW`; `intro.txt` keeps the number so the
+  next pick differs. The choice uses `std::random_device`, never the
+  lockstep random numbers. The BC7 is mode 6 for every block: the colours'
+  principal axis (power iteration), 7-bit endpoints with the low bit 1
+  (alpha 255), the best of 16 steps for each pixel, up to four least-squares
+  refits while the error falls, the first index's top bit cleared by
+  swapping the ends. Measured (`Test-SplashScreen.ps1`, texconv as the
+  decoder): 41.7 dB against the picture where texconv's own BC7 is 44.0 dB,
+  0.2 s for a 1920x1080 picture. As JPEGs 154 splash screens take 43 MB of
+  the item; as BC7 DDS they took 2 MB each (320 MB).
+  `tools/New-SplashScreens.ps1` makes the resources from `splashscreen\*`
+  (1920x1080 on black, JPEG quality 92) and `intro.dds` of the very first
+  start with texconv. `splashscreen\SplashScreenN.jpg` are the art at most
+  1920x1080, JPEG quality 95 (`splashscreen/SOURCES.md` names each source;
+  the originals stay in the ignored `splashscreen/_originals/`).
 - `UnitOrders::StartNewUnits`: a new turret starts `m_NewTurrets`
   (`vrv.orders.newturrets`): `StartBaseTurret(h, m_DefendDeepness)`,
   `StartSecureTurrets(team, &h, 1, m_Pool, m_NumPools, m_SecureMode)` or the Hunt

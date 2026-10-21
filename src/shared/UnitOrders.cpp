@@ -75,6 +75,13 @@ static const char *kOPT_HUNT_MODE_VAR = "vrv.orders.huntmode";
 static const char *kOPT_DEFEND_DEPTH_VAR = "vrv.orders.defenddeepness";
 // APC ground wait after a drop, seconds (AiDispatch::APC_WAIT_*).
 static const char *kOPT_APC_WAIT_VAR = "vrv.orders.apcwait";
+// Esc > Play > VRV Screen (UnitOrders::ScreenEffects).
+static const char *kHIT_FLASH_VAR = "vrv.view.hitflash"; // red screen when hit, % opacity
+static const char *kHIT_TIME_VAR = "vrv.view.hittime"; // and its length, tenths of a second
+static const char *const kHIT_COLOUR_VARS[3] = { "vrv.view.hitred", "vrv.view.hitgreen", "vrv.view.hitblue" };
+// A pod flash: strength, tenths of a second, red, green, blue.
+static const char *const kPOD_FLASH_VARS[5] = { "vrv.view.podflash", "vrv.view.podtime", "vrv.view.podred", "vrv.view.podgreen", "vrv.view.podblue" };
+static const char *const kAMMO_FLASH_VARS[5] = { "vrv.view.ammoflash", "vrv.view.ammotime", "vrv.view.ammored", "vrv.view.ammogreen", "vrv.view.ammoblue" };
 static const int kAPC_WAIT_MIN = 10, kAPC_WAIT_MAX = 120, kAPC_WAIT_DEFAULT = 30;
 static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
 // Go To Nav (line 2) with Ctrl held, either way round (Ctrl+2 then the nav,
@@ -345,6 +352,10 @@ static void NormalizeMenuSliders(void)
 	const struct Slider { const char *name; int min, max, initial; } sliders[] = {
 		{ kOPT_DEFEND_DEPTH_VAR, 10, 100, 40 },
 		{ kOPT_APC_WAIT_VAR, 10, 120, 30 },
+		{ kHIT_FLASH_VAR, 0, 100, 25 },
+		{ kHIT_TIME_VAR, 1, 20, 1 },
+		{ kPOD_FLASH_VARS[1], 1, 20, 2 },
+		{ kAMMO_FLASH_VARS[1], 1, 20, 1 },
 		{ kOPT_REPAIR_VAR, 1, 50, 25 },
 		{ kOPT_POD_VAR, 5, 15, 10 },
 		{ kOPT_TURRET_SECURE_SHARE_VAR, 10, 100, kTURRET_SECURE_SHARE_DEFAULT },
@@ -368,7 +379,8 @@ static bool CanUseTacticalInput(void)
 	return !IsNetworkOn() || (ImServer() && CountPlayers() == 1);
 }
 
-UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false)
+UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f)
 {
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
@@ -404,7 +416,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
 		{
-			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.opengame","script.vrv.escape.defaults"})
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
@@ -435,6 +447,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC==CalcCRC("script.vrv.escape.openorders")) page=1;
 	if(CRC==CalcCRC("script.vrv.escape.openheal")) page=2;
 	if(CRC==CalcCRC("script.vrv.escape.opengame")) page=3;
+	if(CRC==CalcCRC("script.vrv.escape.openscreen")) page=4;
 	const bool defaults=CRC==CalcCRC("script.vrv.escape.defaults");
 	if(page>=0 || defaults)
 	{
@@ -450,7 +463,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			VrvPreferences::Apply(values,0,VrvPreferences::GRAPHICS); // the game's graphics are not VRV's to reset
 			return true; // Simulation polling applies the edits after the UI event.
 		}
-		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("vrv.escape.observedopen",1);
 		IFace_SetInteger("vrv.escape.tabseen",IFace_GetInteger("options.page"));
 		IFace_SetInteger("vrv.escape.custom",page==3?-1:page);
@@ -460,6 +473,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			else {IFace_Activate("|EscapePlay");IFace_Activate("|VrvEscapeAces");IFace_Deactivate("|EscapePlay.AchMovCreGroup");}
 		}
 		else if(page==0) IFace_Activate("|VrvEscapeHover");
+		else if(page==4) IFace_Activate("|VrvEscapeScreen");
 		else IFace_Activate(page==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
 		return true;
 	}
@@ -507,14 +521,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	}
 	if(leave)
 	{
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		FlushOptions(); return true;
 	}
 	// Native MPI always enters on Game. Do not apply an Instant Action
 	// landing preference on top of that native window.
 	if(IsNetworkOn())
 	{
-		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("options.page",4);
 		IFace_Activate("|NoPauseGame"); IFace_Activate("|VrvEscapeNetwork");
 		return true;
@@ -524,7 +538,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(!CanUseTacticalInput()) return true;
 	int mode=IFace_GetInteger(kESCAPE_LANDING_VAR);
 	if(mode<0 || mode>2) { mode=0; IFace_SetInteger(kESCAPE_LANDING_VAR,0); }
-	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeHover");
+	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeHover");
 	if(mode==0)
 	{
 		IFace_Activate("|EscapePlay"); IFace_Activate("|VrvEscapeAces");
@@ -553,7 +567,7 @@ void UnitOrders::RefreshEscape(void)
 	if((!open && wasOpen) || (open && (!wasOpen || tab!=IFace_GetInteger("vrv.escape.tabseen") || nativeReturned)))
 	{
 		VrvLog("Escape UI: open %d, tab %d, previous custom %d",open?1:0,tab,custom);
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		custom=-1;
 		IFace_SetInteger("vrv.escape.custom",-1);
 		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
@@ -1786,6 +1800,7 @@ void UnitOrders::Execute(int TPS)
 		if(CanUseTacticalInput()) ToggleAutoPods();
 	}
 	if(localInputs) UpdateCommandPanel();
+	if(localInputs && m_HealVars) ScreenEffects();
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -3799,14 +3814,16 @@ void UnitOrders::Options(int TPS)
 			VrvPreferences::Apply(profile, 0, VrvPreferences::ORDERS);
 			IFace_SetInteger(kOPT_SET_VAR, 1);
 		}
-		// Pitch and Steer are the player's own input, not mission state: a
-		// loaded game or a network join takes them from the profile as well
-		// (the defaults in a network game), never from the pilot's last values.
+		// Pitch and Steer are the player's own input and the screen effects
+		// the player's own view, not mission state: a loaded game or a network
+		// join takes them from the profile as well (the defaults in a network
+		// game), never from the pilot's last values.
 		if(m_HealVars && (m_TailLoaded || IsNetworkOn()))
 		{
 			int profile[VrvPreferences::COUNT];
 			VrvPreferences::Load(profile);
 			VrvPreferences::Apply(profile, VrvPreferences::INPUT_PITCH, VrvPreferences::INPUT_STEER + 1);
+			VrvPreferences::Apply(profile, VrvPreferences::SCREEN, VrvPreferences::SCREEN_END);
 		}
 		// A new game takes the menu's values; a loaded one keeps its own.
 		if(!m_TailLoaded && (IFace_GetInteger(kOPT_SET_VAR) == 1))
@@ -3977,6 +3994,100 @@ void UnitOrders::Options(int TPS)
 	VrvLog("Orders: changed in the menu: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, "
 		"stacked groups %s, talkative %s", set.ScavAuto ? "on" : "off", set.RepairPercent, set.PodSeconds,
 		kNEW_UNITS_NAME[set.NewUnits], set.StackGroups ? "on" : "off", set.Talkative ? "on" : "off");
+}
+
+// Screen effects (Esc > Play > VRV Screen), the player's own view in a local
+// game (the engine ignores SetColorFade in a network game). SetColorFade(
+// ratio, rate, colour) raises the screen's colour to at least `ratio`
+// (shown up to 1), sets the colour and fades it as e^(-rate * t) (measured
+// in play on a clean screen: (0.3, 1) shows 1.6 s, (1, 4) 0.7 s, (0.5, 1)
+// 1.8 s); it never lowers what is shown. The red screen when hit is the
+// game's own (a heavy hit shows over 2 s) and lands after this turn: under
+// fire it came back every turn, and the screen stayed red at 0 % (seen in
+// play). Its strength is therefore the game's own limit on screen colours
+// (VrvPreferences::StoreLimit, the strongest of the three strengths, from
+// the next game start). In the turns after a hit the menu's length sets how
+// fast what the limit lets show fades, the menu's colour recolours it, and
+// 0 % clears it at once in colour 0 (a fast rate in red overshoots into a
+// cyan after-image). A pod that repairs or rearms the ship (a jump of a
+// tenth of its health or ammo in one turn) flashes in the pod's colour for
+// the menu's length (until 6 % is shown).
+static const float kHIT_FASTEST = 25.0f, kFADE_SEEN = 0.06f;
+static unsigned long MenuColour(const char *const Vars[3])
+{
+	int c[3];
+	for(int i = 0; i < 3; ++i)
+	{
+		c[i] = IFace_GetInteger(Vars[i]);
+		c[i] = (c[i] < 0) ? 0 : (c[i] > 255) ? 255 : c[i];
+	}
+	return RGB(c[0], c[1], c[2]);
+}
+
+void UnitOrders::ScreenEffects(void)
+{
+	const Handle ship = GetPlayerHandle();
+	const long health = (ship != 0) ? GetCurHealth(ship) : 0, ammo = (ship != 0) ? GetCurAmmo(ship) : 0;
+	const long maxHealth = (ship != 0) ? GetMaxHealth(ship) : 0, maxAmmo = (ship != 0) ? GetMaxAmmo(ship) : 0;
+	const bool same = (ship != 0) && (ship == m_FlashShip);
+	const bool hit = same && (health < m_FlashHealth);
+	const bool repaired = same && (maxHealth > 0) && (health - m_FlashHealth >= maxHealth / 10);
+	const bool rearmed = same && (maxAmmo > 0) && (ammo - m_FlashAmmo >= maxAmmo / 10);
+	m_FlashShip = ship;
+	m_FlashHealth = health;
+	m_FlashAmmo = ammo;
+	// The limit this game started with, read before VRV writes the next one
+	// (a file newer than the game is not the one it read).
+	if(m_StartLimit < 0.0f)
+	{
+		m_StartLimit = VrvPreferences::StartLimit();
+		VrvLog("Screen: this game started with the colour limit %.2f", m_StartLimit);
+	}
+	// The game's limit for its next start: the strongest flash asked for.
+	int limit = IFace_GetInteger(kHIT_FLASH_VAR);
+	for(const char *const *pod : { kPOD_FLASH_VARS, kAMMO_FLASH_VARS })
+	{
+		const int strength = IFace_GetInteger(pod[0]);
+		limit = (strength > limit) ? strength : limit;
+	}
+	limit = (limit < 0) ? 0 : (limit > 100) ? 100 : limit;
+	if(limit != m_ScreenLimit)
+	{
+		m_ScreenLimit = limit;
+		if(VrvPreferences::StoreLimit(limit))
+			VrvLog("Screen: the game's colour limit from its next start: %d %%", limit);
+		else
+			VrvLog("Screen: addon\\LocalPrefs.ini is the player's own or cannot be written; the game's colour limit stays");
+	}
+	if(repaired || rearmed)
+	{
+		const char *const *pod = repaired ? kPOD_FLASH_VARS : kAMMO_FLASH_VARS;
+		const int strength = IFace_GetInteger(pod[0]), tenths = IFace_GetInteger(pod[1]);
+		if((strength > 0) && (strength <= 100) && (tenths > 0))
+		{
+			const float level = (float)strength / 100.0f;
+			const float rate = (level > kFADE_SEEN) ? logf(level / kFADE_SEEN) * 10.0f / (float)tenths : 10.0f;
+			SetColorFade(level, rate, MenuColour(pod + 2));
+			m_FlashUntil = -1;
+			return;
+		}
+	}
+	const int percent = IFace_GetInteger(kHIT_FLASH_VAR), tenths = IFace_GetInteger(kHIT_TIME_VAR);
+	const unsigned long colour = MenuColour(kHIT_COLOUR_VARS);
+	if(hit)
+		m_FlashUntil = m_TurnCounter + 1;
+	if(m_TurnCounter > m_FlashUntil)
+		return;
+	// What shows is at most the limit the game started with.
+	if((percent <= 0) || (m_StartLimit <= kFADE_SEEN))
+		SetColorFade(0.0f, 1000.0f, 0);
+	else
+	{
+		const float rate = logf(m_StartLimit / kFADE_SEEN) * 10.0f / (float)((tenths > 0) ? tenths : 1);
+		SetColorFade(0.0f, (rate < kHIT_FASTEST) ? rate : kHIT_FASTEST, colour);
+	}
+	if(m_TurnCounter == m_FlashUntil)
+		m_FlashUntil = -1;
 }
 
 void UnitOrders::PersistMenuPreferences(void)

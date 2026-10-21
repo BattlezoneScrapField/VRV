@@ -8,6 +8,7 @@
 //
 
 #include "deathmatch01.h"
+#include "../shared/ClassicWrecks.h"
 #include "../shared/PUPMgr.h"
 #include "../shared/Taunts.h"
 #include "../shared/Trace.h"
@@ -1130,7 +1131,7 @@ void Deathmatch01::Init(void)
 	m_Gravity = GetVarItemInt("network.session.ivar31");
 	m_ScoreLimit = GetVarItemInt("network.session.ivar35");
 	// Set this for the server now. Clients get this set from Load().
-	SetGravity(static_cast<float>(m_Gravity) * 0.5f);
+	SetWorldAndWreckGravity(static_cast<float>(m_Gravity) * 0.5f);
 
 	m_bIsFriendlyFireOn = (GetVarItemInt("network.session.ivar32") != 0);
 
@@ -1166,7 +1167,7 @@ void Deathmatch01::Init(void)
 		{
 			m_MaxAIUnits = 0;
 			m_Gravity = 25; // default
-			SetGravity(static_cast<float>(m_Gravity) * 0.5f);
+			SetWorldAndWreckGravity(static_cast<float>(m_Gravity) * 0.5f);
 		}
 #endif
 	}
@@ -2540,7 +2541,7 @@ bool Deathmatch01::Load(bool missionSave)
 
 	// Set this right after reading -- we might be on a client.  Safe
 	// to call this multiple times on the server.
-	SetGravity(static_cast<float>(m_Gravity) * 0.5f);
+	SetWorldAndWreckGravity(static_cast<float>(m_Gravity) * 0.5f);
 
 	PUPMgr::Load(missionSave);
 	return ret;

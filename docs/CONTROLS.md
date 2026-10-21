@@ -164,10 +164,19 @@ changes apply at once, and "<< Play Options" goes back.
 | **A base call takes N % of the trucks** | The nearest trucks answer, spread over the calls, the recycler first; the others stay medics (default 50 %). |
 | **Medics repair below N %** | A medic repairs its craft, or anyone near it, below this health; above it, it just follows (default 90 %). |
 
+**Screen >>** on the Play page (under Hover aces in detail) opens VRV Screen, the screen effects (local games; the game shows no screen colours in multiplayer):
+
+| Setting | What it does |
+|---|---|
+| **When you are hit: Strength** | 100 % (default): the game's own red screen. Lower: it fades faster; 0 %: no flash at all. |
+| **When you are hit: Red / Green / Blue** | The colour of that screen (default 255, 0, 0: the game's red). |
+| **A service pod repairs you: Strength, Length, Red / Green / Blue** | A flash when a pod (or anything) mends a tenth of your ship at once: how strong (default 60 %; 0 %: none), how long in tenths of a second (default 6), its colour (default blue, 40, 120, 255). |
+| **An ammo pod rearms you: Strength, Length, Red / Green / Blue** | The same when a tenth of your ammo comes back at once (default 60 %, 6, orange 255, 170, 40). |
+
 Units on Hunt that the game leaves standing hunt again by themselves. The
 auto pods and AutoBuild start a build only while you have nothing selected
 (a build order from the mission would take your selection away), so they
-wait while you give orders. VRV Orders, Heal All, Auto Target, the turret
+wait while you give orders. VRV Orders, Heal All, VRV Screen, Auto Target, the turret
 share and both sides' Hover Aces settings persist across game restarts in
 `VRV-preferences.txt` in VRV's user-data folder. New games use these preferences;
 each saved game retains its own settings. Loading a save does not replace

@@ -33,8 +33,9 @@ class RuntimeSession {
         return parts==3 && digits!=0;
     }
     static bool OutputName(const std::string& name) {
+        // .msh and .material: the dark wrecks' meshes and materials (RuntimeFx.h).
         return SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
-            SafeName(name,".aip") || SafeName(name,".lua");
+            SafeName(name,".aip") || SafeName(name,".lua") || SafeName(name,".msh") || SafeName(name,".material");
     }
     static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
         HANDLE lock=INVALID_HANDLE_VALUE;

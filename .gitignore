@@ -30,7 +30,17 @@ decompiled/
 
 # Splash screen 8 is VSR's own intro (workshop/PERMISSIONS.md): it stays local
 # until the VSR team allows it; vacuum34's other splash art is tracked.
-/splashscreen/SplashScreen8.png
+/splashscreen/SplashScreen8.*
+# The splash art as it came (SOURCES.md), before New-SplashScreens.ps1 sizes.
+/splashscreen/_originals/
+# Splash screens whose files came with downloaded names (SOURCES.md): local
+# and in the Workshop item until vacuum34 confirms they are his own.
+/splashscreen/SplashScreen142.jpg
+/splashscreen/SplashScreen145.jpg
+/splashscreen/SplashScreen150.jpg
+/splashscreen/SplashScreen152.jpg
+/splashscreen/SplashScreen153.jpg
+/splashscreen/SplashScreen154.jpg
 
 # Workshop art stays local; only its spec is tracked (workshop/media/README.md).
 /workshop/media/*

@@ -3,6 +3,11 @@
 
 #include <ScriptUtils.h>
 
+// Rebuild timing/gravity from the current mission; no trajectory state needs
+// saving. Deathmatch routes its custom world gravity through the same helper.
+void InitClassicWrecks(void);
+void SetWorldAndWreckGravity(float Gravity);
+
 // Classic Battlezone II wrecks: a hover craft that dies leaves its wreck,
 // which tumbles, bounces and rolls over the ground for a few seconds before
 // it explodes. The engine's own crash model explodes where it first touches
@@ -12,11 +17,16 @@
 // model, no lift and no upright tracking, that nobody can pick up and that
 // explodes at the end of its lifespan (RuntimeFx.h ProjectWrecks). Here the
 // dead craft's wreck is built in its place, thrown with the craft's own
-// velocity, a kick up and a spin (the lockstep random numbers, world 0 only).
+// velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);
 
-// The first wrecks of a mission report their height above the ground, speed
-// and spin to VRV.log twice a second, to show how they bounce and roll.
+// A wreck that is gone (its end, from the exported DeleteObject): far from
+// the camera its explosion is heard later as a soft distant rumble.
+void NoteClassicWreckGone(Handle h);
+
+// Apply gravity and box contact impulses to every wreck, including loaded
+// objects, and play distant rumbles that have arrived. The first three
+// wrecks report their motion twice a second.
 void UpdateClassicWrecks(void);
 
 #endif

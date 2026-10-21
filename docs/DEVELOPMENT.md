@@ -36,6 +36,13 @@ skirmish copies from the player's own installed data.
 selections, independent cohorts, tactical roles, repair and stalled-attack
 recovery, and save/handle conversion. It needs MSVC but no game SDK.
 
+`tools\Test-ClassicWrecks.ps1` executes the production wreck callbacks with
+flight, terrain bounce, downhill rolling, multiple wrecks and reconstructed
+save/join fixtures at 10/20/30/60 TPS. Box fixtures check sideways/nose contact,
+scaled and off-centre models, corner clearance throughout rotation, contact
+torque and energy dissipation. It needs MSVC but no game SDK; rendered model
+contact, native object collision and the final explosion need an in-game check.
+
 These checks need neither BZCC nor its SDK and run in GitHub Actions under
 Windows PowerShell 5.1 and PowerShell 7:
 

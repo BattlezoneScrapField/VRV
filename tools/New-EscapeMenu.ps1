@@ -47,11 +47,12 @@ Param(
 $ErrorActionPreference = "Stop"
 $latin1 = [System.Text.Encoding]::GetEncoding(28591)
 $window = "|VrvEscapeAces"
-$pages = @("|VrvEscapeOrders", "|VrvEscapeHeal", "|VrvEscapeHover")
+$pages = @("|VrvEscapeOrders", "|VrvEscapeHeal", "|VrvEscapeScreen", "|VrvEscapeHover")
 $execs = @(
 	'Exec("vrv_escape_aces.cfg"); // VRV hover aces, added by New-EscapeMenu.ps1',
 	'Exec("vrv_escape_orders.cfg"); // VRV Orders page, added by New-EscapeMenu.ps1',
-	'Exec("vrv_escape_heal.cfg"); // Heal All page, added by New-EscapeMenu.ps1'
+	'Exec("vrv_escape_heal.cfg"); // Heal All page, added by New-EscapeMenu.ps1',
+	'Exec("vrv_escape_screen.cfg"); // VRV Screen page, added by New-EscapeMenu.ps1'
 )
 
 function Patch-MenuFile([string]$FileName, [System.Collections.IDictionary]$EventMap) {

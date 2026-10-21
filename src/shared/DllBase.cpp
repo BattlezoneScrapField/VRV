@@ -341,6 +341,10 @@ bool DLLAPI Save(bool misnSave)
 
 bool DLLAPI Load(bool misnSave)
 {
+	// Classic wrecks need ObjectKilled for AI craft as well as players,
+	// including Instant Action and restored games.
+	WantBotKillMessages();
+	InitClassicWrecks();
 	if (Mission == NULL)
 		Mission = BuildMission();
 	return Mission->Load(misnSave);
@@ -361,6 +365,7 @@ void DLLAPI AddObject(Handle h)
 
 void DLLAPI DeleteObject(Handle h)
 {
+	NoteClassicWreckGone(h);
 	if (Mission)
 		Mission->DeleteObject(h);
 }

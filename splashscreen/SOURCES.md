@@ -1,0 +1,163 @@
+# VRV splash screens: where each comes from
+
+`SplashScreenN.jpg` here is made from the file named after it (vacuum34's
+renders, screenshots and video stills), at most 1920x1080, JPEG quality 95.
+The originals stay outside Git (`splashscreen/_originals/`).
+`tools/New-SplashScreens.ps1` makes the item's splash screens from these.
+Splash screen 8 is VSR's own intro and stays outside Git too
+(`workshop/PERMISSIONS.md`).
+
+- `SplashScreen1.jpg` (1920x1080): SplashScreen1_web.png
+- `SplashScreen2.jpg` (1920x1080): SplashScreen2_web.png
+- `SplashScreen3.jpg` (1920x824): SplashScreen3_web.png
+- `SplashScreen4.jpg` (1920x1080): SplashScreen4_web.png
+- `SplashScreen5.jpg` (1920x1080): SplashScreen5.png
+- `SplashScreen6.jpg` (1920x1080): SplashScreen6.png
+- `SplashScreen7.jpg` (1280x720): SplashScreen7.png
+- `SplashScreen8.jpg` (1920x1080): SplashScreen8.png
+- `SplashScreen9.jpg` (1920x1080): SplashScreen9.png
+- `SplashScreen10.jpg` (1920x1080): SplashScreen10.png
+- `SplashScreen11.jpg` (1920x1080): SplashScreen11.png
+- `SplashScreen12.jpg` (1360x768): SplashScreen12.png
+- `SplashScreen13.jpg` (1920x1080): SplashScreen13.jpg
+- `SplashScreen14.jpg` (1920x1080): SplashScreen14.png
+- `SplashScreen15.jpg` (1360x768): SplashScreen15.png
+- `SplashScreen16.jpg` (1920x1080): SplashScreen16.png
+- `SplashScreen17.jpg` (1920x886): SplashScreen17.jpg
+- `SplashScreen18.jpg` (1920x1080): SplashScreen18.png
+- `SplashScreen19.jpg` (1920x886): SplashScreen19.jpg
+- `SplashScreen20.jpg` (1920x1080): SplashScreen20.jpg
+- `SplashScreen21.jpg` (1920x1080): SplashScreen21.jpg
+- `SplashScreen22.jpg` (1920x1080): SplashScreen22.jpg
+- `SplashScreen23.jpg` (1920x860): final_vsr_1_av1.mkv_snapshot_00.26.041.jpg
+- `SplashScreen24.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.12.368.jpg
+- `SplashScreen25.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.15.491.jpg
+- `SplashScreen26.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.22.020.jpg
+- `SplashScreen27.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.23.935.jpg
+- `SplashScreen28.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.27.538.jpg
+- `SplashScreen29.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.30.404.jpg
+- `SplashScreen30.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_00.45.868.jpg
+- `SplashScreen31.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_01.03.766.jpg
+- `SplashScreen32.jpg` (1920x864): Heavy Units [Battlezone 2 Redux]_av1.mkv_snapshot_01.23.086.jpg
+- `SplashScreen33.jpg` (1920x1080): Wormhole.ogv_snapshot_00.05.488.jpg
+- `SplashScreen34.jpg` (1920x1080): Wormhole.ogv_snapshot_00.10.667.jpg
+- `SplashScreen35.jpg` (1920x1080): Wormhole.ogv_snapshot_00.16.496.jpg
+- `SplashScreen36.jpg` (1920x1080): ufo.mp4_av1.mkv_snapshot_00.07.386.jpg
+- `SplashScreen37.jpg` (1920x1080): ufo.mp4_av1.mkv_snapshot_00.07.554.jpg
+- `SplashScreen38.jpg` (1920x1080): ufo.mp4_av1.mkv_snapshot_00.56.971.jpg
+- `SplashScreen39.jpg` (1920x1080): vsr_pararell_av1.mkv_snapshot_00.04.317.jpg
+- `SplashScreen40.jpg` (1920x1080): vsr_pararell_av1.mkv_snapshot_00.05.800.jpg
+- `SplashScreen41.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.02.446.jpg
+- `SplashScreen42.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.04.317.jpg
+- `SplashScreen43.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.07.253.jpg
+- `SplashScreen44.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.09.455.jpg
+- `SplashScreen45.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.10.175.jpg
+- `SplashScreen46.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.10.983.jpg
+- `SplashScreen47.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.13.133.jpg
+- `SplashScreen48.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.13.967.jpg
+- `SplashScreen49.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.15.594.jpg
+- `SplashScreen50.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.17.015.jpg
+- `SplashScreen51.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.17.857.jpg
+- `SplashScreen52.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.20.755.jpg
+- `SplashScreen53.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.21.467.jpg
+- `SplashScreen54.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.24.933.jpg
+- `SplashScreen55.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.25.627.jpg
+- `SplashScreen56.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.26.501.jpg
+- `SplashScreen57.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.27.387.jpg
+- `SplashScreen58.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.29.458.jpg
+- `SplashScreen59.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.30.833.jpg
+- `SplashScreen60.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.32.390.jpg
+- `SplashScreen61.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.33.832.jpg
+- `SplashScreen62.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.34.606.jpg
+- `SplashScreen63.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.36.081.jpg
+- `SplashScreen64.jpg` (1920x864): Warrior_av1.mkv_snapshot_00.39.653.jpg
+- `SplashScreen65.jpg` (1920x1080): test_slow_mo_av1.mkv_snapshot_00.06.568.jpg
+- `SplashScreen66.jpg` (1920x1080): test_slow_mo_av1.mkv_snapshot_00.10.831.jpg
+- `SplashScreen67.jpg` (1920x1080): test_slow_mo_av1.mkv_snapshot_00.25.277.jpg
+- `SplashScreen68.jpg` (1920x860): scavengers1_av1.mkv_snapshot_00.03.112.jpg
+- `SplashScreen69.jpg` (1920x860): scavengers1_av1.mkv_snapshot_05.41.571.jpg
+- `SplashScreen70.jpg` (1920x860): scavengers1_av1.mkv_snapshot_06.37.671.jpg
+- `SplashScreen71.jpg` (1920x860): scavengers1_av1.mkv_snapshot_09.38.149.jpg
+- `SplashScreen72.jpg` (1920x860): scavengers1_av1.mkv_snapshot_10.30.273.jpg
+- `SplashScreen73.jpg` (1920x860): scavengers1_av1.mkv_snapshot_14.02.959.jpg
+- `SplashScreen74.jpg` (1920x1080): Satan_Guardians_av1.mkv_snapshot_00.08.445.jpg
+- `SplashScreen75.jpg` (1920x1080): Satan_Guardians_av1.mkv_snapshot_00.16.060.jpg
+- `SplashScreen76.jpg` (1280x720): sabre2_av1.mkv_snapshot_00.13.203.jpg
+- `SplashScreen77.jpg` (1920x1080): pwned lol_av1.mkv_snapshot_00.12.483.jpg
+- `SplashScreen78.jpg` (1920x1080): pwned lol_av1.mkv_snapshot_00.29.835.jpg
+- `SplashScreen79.jpg` (1920x864): prototype3_av1.mkv_snapshot_00.31.879.jpg
+- `SplashScreen80.jpg` (1920x864): prototype3_av1.mkv_snapshot_00.38.055.jpg
+- `SplashScreen81.jpg` (1920x864): prototype3_av1.mkv_snapshot_00.44.991.jpg
+- `SplashScreen82.jpg` (1920x864): prototype3_av1.mkv_snapshot_00.55.261.jpg
+- `SplashScreen83.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.08.840.jpg
+- `SplashScreen84.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.16.513.jpg
+- `SplashScreen85.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.17.747.jpg
+- `SplashScreen86.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.27.504.jpg
+- `SplashScreen87.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.30.260.jpg
+- `SplashScreen88.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.39.317.jpg
+- `SplashScreen89.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.40.951.jpg
+- `SplashScreen90.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.45.507.jpg
+- `SplashScreen91.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.47.928.jpg
+- `SplashScreen92.jpg` (1920x864): prototype3_av1.mkv_snapshot_01.49.259.jpg
+- `SplashScreen93.jpg` (1920x950): premission_concept_av1.mkv_snapshot_01.37.857.jpg
+- `SplashScreen94.jpg` (1920x950): premission_concept_av1.mkv_snapshot_01.42.637.jpg
+- `SplashScreen95.jpg` (1920x950): premission_concept_av1.mkv_snapshot_01.50.623.jpg
+- `SplashScreen96.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.00.999.jpg
+- `SplashScreen97.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.06.902.jpg
+- `SplashScreen98.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.11.627.jpg
+- `SplashScreen99.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.16.689.jpg
+- `SplashScreen100.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.32.915.jpg
+- `SplashScreen101.jpg` (1920x864): Mire-006_av1.mkv_snapshot_00.40.817.jpg
+- `SplashScreen102.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.04.471.jpg
+- `SplashScreen103.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.11.212.jpg
+- `SplashScreen104.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.12.742.jpg
+- `SplashScreen105.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.16.677.jpg
+- `SplashScreen106.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.24.752.jpg
+- `SplashScreen107.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.34.272.jpg
+- `SplashScreen108.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.47.645.jpg
+- `SplashScreen109.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.55.969.jpg
+- `SplashScreen110.jpg` (1920x864): Mire-006_av1.mkv_snapshot_01.46.179.jpg
+- `SplashScreen111.jpg` (1920x1080): construction_complete_1_chf3_av1.mkv_snapshot_00.19.473.jpg
+- `SplashScreen112.jpg` (1920x1080): construction_complete_1_chf3_av1.mkv_snapshot_00.25.401.jpg
+- `SplashScreen113.jpg` (1920x1080): construction_complete_1_chf3_av1.mkv_snapshot_00.42.549.jpg
+- `SplashScreen114.jpg` (1920x1080): construction_complete_1_chf3_av1.mkv_snapshot_01.14.915.jpg
+- `SplashScreen115.jpg` (1920x1080): construction_complete_1_chf3_av1.mkv_snapshot_01.40.567.jpg
+- `SplashScreen116.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_00.04.283.jpg
+- `SplashScreen117.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_00.23.017.jpg
+- `SplashScreen118.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_01.03.058.jpg
+- `SplashScreen119.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_01.19.695.jpg
+- `SplashScreen120.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_01.39.779.jpg
+- `SplashScreen121.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_01.56.425.jpg
+- `SplashScreen122.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_02.13.035.jpg
+- `SplashScreen123.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_02.22.517.jpg
+- `SplashScreen124.jpg` (1920x860): alien_dunes_av1.mkv_snapshot_02.30.776.jpg
+- `SplashScreen125.jpg` (1920x1080): a cool shot.mp4_av1.mkv_snapshot_00.05.545.jpg
+- `SplashScreen126.jpg` (1920x1080): _example_scene_av1.mkv_snapshot_00.07.665.jpg
+- `SplashScreen127.jpg` (1920x1080): _example_scene_av1.mkv_snapshot_00.27.089.jpg
+- `SplashScreen128.jpg` (1920x1080): _example_scene_av1.mkv_snapshot_00.33.803.jpg
+- `SplashScreen129.jpg` (1920x1080): _example_scene_av1.mkv_snapshot_00.36.851.jpg
+- `SplashScreen130.jpg` (1920x1080): 10-14_18-18-49_3840x2160_0001.png
+- `SplashScreen131.jpg` (1920x1080): 10-20_22-14-28_3840x2160_0239.png
+- `SplashScreen132.jpg` (1920x1080): 11-08_16-06-31_3840x2160.png
+- `SplashScreen133.jpg` (1920x1080): atlas_v5_00-00_1920x1080_0301.png
+- `SplashScreen134.jpg` (1920x1080): c4d_render_12-02_13-11-13_3840x2160_0300.png
+- `SplashScreen135.jpg` (1920x1080): c4d_render_12-05_19-43-59_3840x2160_0002.png
+- `SplashScreen136.jpg` (1920x1080): c4d_render_12-06_20-37-14_3840x2160_0002.png
+- `SplashScreen137.jpg` (1920x1080): c4d_render_12-06_22-28-37_3840x2160_0002.png
+- `SplashScreen138.jpg` (1920x1080): c4d_render_03-24_16-05-21_1920x1080.png
+- `SplashScreen139.jpg` (1920x1080): c4d_render_03-25_01-24-02_1920x1080.png
+- `SplashScreen140.jpg` (1920x1080): c4d_render_03-25_02-14-33_1920x1080.png
+- `SplashScreen141.jpg` (1920x1080): c4d_render_03-25_02-22-08_1920x1080.png
+- `SplashScreen142.jpg` (1920x1080): 6.jpg
+- `SplashScreen143.jpg` (1280x720): atlas.png
+- `SplashScreen144.jpg` (1280x720): sabree.png
+- `SplashScreen145.jpg` (1920x860): 120Edp6.jpg
+- `SplashScreen146.jpg` (1920x886): 03-01_05-54-08_2340x1080.png
+- `SplashScreen147.jpg` (1920x1080): mire1123.png
+- `SplashScreen148.jpg` (1920x1080): chase1.png
+- `SplashScreen149.jpg` (1920x1080): wormhole_chase.png
+- `SplashScreen150.jpg` (1920x1080): 1.png
+- `SplashScreen151.jpg` (1920x886): 2023-02-13_22-07-54_4680x2160.png
+- `SplashScreen152.jpg` (1920x1080): fK0bVk8.jpg
+- `SplashScreen153.jpg` (1360x768): ce58140d-30cb-40b7-8206-658ace88ffa0.png
+- `SplashScreen154.jpg` (1920x860): e7cGVQ4.jpg

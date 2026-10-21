@@ -40,9 +40,11 @@ int wmain(int argc,wchar_t** argv) {
         std::filesystem::create_directory(unknown);Write(unknown/"save.sav","user file");
         const auto old=root/"Session-1-2";
         std::filesystem::create_directory(old);Write(old/"unit.odf","legacy unknown");
-        auto active=std::make_unique<RuntimeSession>(root,std::vector<std::string>{"unit.odf","bzescape.cfg","unit (new).odf","voice.wav","vrv_voice_voice.wav","vrv_base_6_plan.aip","vrv_base_6_plan.lua"});
+        auto active=std::make_unique<RuntimeSession>(root,std::vector<std::string>{"unit.odf","bzescape.cfg","unit (new).odf","voice.wav","vrv_voice_voice.wav","vrv_base_6_plan.aip","vrv_base_6_plan.lua",
+            "vifpbhg55.msh","vifpbhg55_6.material"});
         const auto first=active->Path();
         Write(first/"unit.odf","one");Write(first/"unit (new).odf","two");
+        Write(first/"vifpbhg55.msh","dark mesh");Write(first/"vifpbhg55_6.material","dark material");
         Write(first/"voice.wav","quiet");Write(first/"vrv_voice_voice.wav","original");
         Write(first/"vrv_base_6_plan.aip","local plan");Write(first/"vrv_base_6_plan.lua","local callback");
         Write(root/(first.filename().wstring()+L".cfg"),"mount");

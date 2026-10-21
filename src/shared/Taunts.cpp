@@ -1,5 +1,6 @@
 #include "../shared/SubMission.h"
 #include "Taunts.h"
+#include "VrvPreferences.h"
 #include <string.h>
 #include <stdio.h>
 #include <vector>
@@ -664,6 +665,7 @@ void InitTaunts(int* pGameTime, int* pLastMessagePrintedAt, int* pTPS, const cha
 	g_pTPS = pTPS;
 
 	// EnableTaunts=IFace_GetInteger("options.play.taunts");
+	VrvPreferences::ApplyTaunts();
 
 	// Clear last printed to ensure everyone sees the same.
 	for(int i = 0; i < TAUNTS_MAX; i++)

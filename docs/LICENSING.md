@@ -44,7 +44,8 @@ builder copies them into the item's `Maps` folder. The owner confirmed on
 | Public-template mission framework | Existing attribution and source restrictions below still apply | SDK and study material stay outside packages; local scan results do not grant an upstream license |
 | New VRV source, generators and generated UI | Origins recorded in `PROVENANCE.md`, `CHANGES.md` and credits | Source review and explicit package inventory; a name scan is not proof of authorship |
 | Workshop media | Local preview DDS exists; media files stay outside the source index | Preview is an explicit builder input; no new artwork or permission was assumed |
-| `splashscreen/SplashScreen8.png` | VSR's own intro (`VSR\Extras\intro_2.dds`), one of the 19 splash screens | Ignored by Git, so a clone builds 18 splash screens. The Workshop item carries it only until it goes public, unless the VSR team allows it (`workshop/PERMISSIONS.md`) |
+| `splashscreen/SplashScreen8.jpg` | VSR's own intro (`VSR\Extras\intro_2.dds`), one of the 154 splash screens | Ignored by Git, so a clone builds 147 splash screens (with the six below). The Workshop item carries it only until it goes public, unless the VSR team allows it (`workshop/PERMISSIONS.md`) |
+| `splashscreen/SplashScreen23.jpg` and on | Stills and screenshots added 2026-10-21; `splashscreen/SOURCES.md` names the file each comes from | A few came with downloaded names (`120Edp6.jpg`, `e7cGVQ4.jpg`, `fK0bVk8.jpg`, `ce58140d-....png`, `1.png`, `6.jpg`): they stay out of Git (SplashScreen142, 145, 150, 152, 153, 154; `.gitignore`) and in the Workshop item only until vacuum34 confirms they are his own, before the item goes public |
 
 The shell comparison and frozen hashes are recorded under the workspace's
 `.saipen/evidence/T-45-*` and `T-85-frozen-manifest.json`. Existing baseline

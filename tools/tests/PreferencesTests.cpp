@@ -75,7 +75,7 @@ template<size_t N> static void MenuEvent(UnitOrders &u,const MenuOperation (&ope
     u.RefreshEscape();
 }
 static bool OnlyPage(const char *name) {
-    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
+    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
         if(activeControls.count(page)!=(strcmp(page,name)==0)) return false;
     return true;
 }
@@ -101,6 +101,11 @@ int main(int argc,char **argv) {
         ui.EscapeCommand(CalcCRC("script.vrv.escape.opengame"));
         MenuEvent(ui,navAdvanced);
         Check(OnlyPage("|VrvEscapeHover"),"generated Play Advanced button opens full Aces settings exclusively");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.opengame"));
+        MenuEvent(ui,navScreen);
+        Check(OnlyPage("|VrvEscapeScreen"),"generated Play Screen button opens the screen effects page exclusively");
+        MenuEvent(ui,screenBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeScreen"),"generated Screen Back restores Play and its Aces block");
         MenuEvent(ui,navOrders);
         Check(OnlyPage("|VrvEscapeOrders"),"generated Play Orders button selects Orders exclusively after observer refresh");
         // Model the second click already queued while the old page was active.
@@ -445,6 +450,50 @@ int main(int argc,char **argv) {
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\noptions.play.taunts 1\n",f); fclose(f);
     VrvPreferences::Load(global);
     Check(global[VrvPreferences::TAUNTS]==1,"Talkative AI switched on stays on");
+    // Before a mission's first taunt (InitTaunts): the game's own switch,
+    // on by default, takes the profile's choice; off without a choice.
+    menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();
+    Check(menu["options.play.taunts"]==1,"a chosen Talkative AI reaches the game-start taunt");
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\n",f); fclose(f);
+    menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();
+    Check(menu["options.play.taunts"]==0,"the game-start taunt is silent unless Talkative AI was chosen");
+    // Hit flash: faint and short by default (25 %, 0.1 s; service pods 10 %, ammo pods off); kept like Talkative AI.
+    VrvPreferences::Defaults(global);
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::HIT_FLASH].name,"vrv.view.hitflash") && global[VrvPreferences::HIT_FLASH]==25 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::HIT_TIME].name,"vrv.view.hittime") && global[VrvPreferences::HIT_TIME]==1 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH].name,"vrv.view.podflash") && global[VrvPreferences::POD_FLASH]==10 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::AMMO_FLASH].name,"vrv.view.ammoflash") && global[VrvPreferences::AMMO_FLASH]==0 &&
+        VrvPreferences::HIT_TIME<VrvPreferences::SCREEN_END && VrvPreferences::SCREEN_END<VrvPreferences::ORDERS,
+        "Hit flash is faint and short by default and an orders-page setting");
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 0\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==0,"Hit flash switched off stays off");
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 100\nvrv.view.podflash 60\nvrv.view.ammoflash 45\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==25 && global[VrvPreferences::POD_FLASH]==10 && global[VrvPreferences::AMMO_FLASH]==45,
+        "a profile from before the hit length gets the faint defaults for the old bright ones only");
+    global[VrvPreferences::HIT_FLASH]=100; VrvPreferences::Store(global); VrvPreferences::Load(global);
+    Check(global[VrvPreferences::HIT_FLASH]==100,"100 % chosen after that stays as chosen");
+    // The game's colour limit: VRV's own addon\LocalPrefs.ini, never the player's.
+    {
+        wchar_t prefs[1100]; VrvPreferences::LimitPath(prefs,_countof(prefs)); _wremove(prefs);
+        Check(VrvPreferences::StoreLimit(20),"the colour limit is written into a new addon folder");
+        char text[1024]={}; _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(!strncmp(text,VrvPreferences::kLIMIT_MARK,strlen(VrvPreferences::kLIMIT_MARK)) && strstr(text,"[UserPrefs]\nMaxColorFade = 0.20\n"),
+            "LocalPrefs.ini holds VRV's mark and the limit as the game's fraction");
+        Check(VrvPreferences::StoreLimit(0) && VrvPreferences::StartLimit()==VrvPreferences::kGAME_FADE_LIMIT,
+            "VRV's file is rewritten; one written while the game runs counts from the next start");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.01\n")!=NULL,"0 % is the limit 0.01, never 0");
+        _wfopen_s(&f,prefs,L"w"); fputs("[UserPrefs]\nMaxColorFade = 0.5\n",f); fclose(f);
+        Check(!VrvPreferences::StoreLimit(80),"the player's own LocalPrefs.ini is never rewritten");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(!strcmp(text,"[UserPrefs]\nMaxColorFade = 0.5\n"),"the player's own LocalPrefs.ini stays as it is");
+        _wremove(prefs);
+    }
+    network=true;_wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\noptions.play.taunts 1\n",f); fclose(f);
+    menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();network=false;
+    Check(menu["options.play.taunts"]==0,"a network game starts with taunts off");
     // Turret Defend Deepness: 100 % by default; a version 1 profile's 40 % becomes 100 % once.
     VrvPreferences::Defaults(global);
     Check(!strcmp(VrvPreferences::options[VrvPreferences::DEFEND_DEEPNESS].name,"vrv.orders.defenddeepness") &&

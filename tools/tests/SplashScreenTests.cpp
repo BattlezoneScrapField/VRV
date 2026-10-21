@@ -1,5 +1,7 @@
 // Executes the production splash screen rotation (src/shared/SplashScreen.cpp)
-// against in-memory game resources and a temporary profile folder.
+// against in-memory game resources and a temporary profile folder: JPEGs
+// from the runner (argv[1]) made into BC7 DDS files. With --encode <picture>
+// <dds> it only makes the DDS, for the runner to compare with texconv.
 #include <map>
 #include <string>
 #include <set>
@@ -36,32 +38,98 @@ static void VrvLog(const char *, ...) {}
 
 #include "SplashScreen.cpp"
 
-// A BC7 DDS with a DX10 header; Fill marks whose image it is.
-static std::string Dds(unsigned Width, unsigned Height, unsigned Format, unsigned Mips, char Fill)
-{
-	std::string bytes(148, '\0');
-	memcpy(&bytes[0], "DDS ", 4);
-	auto put = [&](size_t At, unsigned Value) { memcpy(&bytes[At], &Value, 4); };
-	put(4, 124); put(12, Height); put(16, Width); put(28, Mips); put(76, 32); put(80, 4);
-	memcpy(&bytes[84], "DX10", 4);
-	put(128, Format); put(132, 3); put(140, 1);
-	size_t data = 0;
-	for(unsigned m = 0, w = Width, h = Height; m < (Mips ? Mips : 1); ++m, w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1)
-		data += ((w + 3) / 4) * ((h + 3) / 4) * 16;
-	return bytes + std::string(data, Fill);
-}
-
 static std::string ReadAll(const std::filesystem::path &Path)
 {
 	std::ifstream file(Path, std::ios::binary);
 	return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
 }
 
-int main()
+// A BC7 mode 6 block back to RGBA, by the format's own rules.
+static unsigned Take(const unsigned char *Block, int &At, int Count)
 {
-	Check(DdsLength(Dds(1920, 1080, 99, 1, 'x')) == 2073748, "a 1920x1080 BC7 splash screen is 2073748 bytes");
-	Check(DdsLength(Dds(16, 8, 98, 5, 'x')) == 148 + (8 + 2 + 1 + 1 + 1) * 16, "every mip level is counted");
-	Check(DdsLength(std::string(200, 'x')) == 0, "a file that is no DDS has no length");
+	unsigned value = 0;
+	for(int i = 0; i < Count; ++i, ++At)
+		value |= (unsigned)((Block[At >> 3] >> (At & 7)) & 1) << i;
+	return value;
+}
+static bool DecodeBlock(const unsigned char *Block, unsigned char Pixels[16][4])
+{
+	int at = 0;
+	if(Take(Block, at, 7) != 64) return false;
+	unsigned e[2][4];
+	for(int c = 0; c < 4; ++c) { e[0][c] = Take(Block, at, 7); e[1][c] = Take(Block, at, 7); }
+	const unsigned p0 = Take(Block, at, 1), p1 = Take(Block, at, 1);
+	for(int c = 0; c < 4; ++c) { e[0][c] = (e[0][c] << 1) | p0; e[1][c] = (e[1][c] << 1) | p1; }
+	for(int i = 0; i < 16; ++i)
+	{
+		const int w = kWEIGHTS[Take(Block, at, i ? 4 : 3)];
+		for(int c = 0; c < 4; ++c) Pixels[i][c] = (unsigned char)(((64 - w) * e[0][c] + w * e[1][c] + 32) >> 6);
+	}
+	return at == 128;
+}
+// The largest difference of a block's colours after a round trip.
+static int RoundTrip(const unsigned char Pixels[16][4], bool &Opaque)
+{
+	unsigned char block[16], back[16][4];
+	EncodeBlock(Pixels, block);
+	Check(DecodeBlock(block, back), "a block is BC7 mode 6, 128 bits");
+	int worst = 0;
+	Opaque = true;
+	for(int i = 0; i < 16; ++i)
+	{
+		for(int c = 0; c < 3; ++c) worst = max(worst, abs((int)back[i][c] - (int)Pixels[i][c]));
+		Opaque = Opaque && (back[i][3] == 255);
+	}
+	return worst;
+}
+
+int main(int argc, char **argv)
+{
+	if((argc == 4) && !strcmp(argv[1], "--encode"))
+	{
+		std::vector<unsigned char> rgba;
+		unsigned width = 0, height = 0;
+		if(!DecodeImage(ReadAll(argv[2]), rgba, width, height)) return 2;
+		const std::string dds = EncodeDds(rgba, width, height);
+		std::ofstream(argv[3], std::ios::binary).write(dds.data(), (std::streamsize)dds.size());
+		return 0;
+	}
+	Check(argc == 2, "the runner passes the folder of its test JPEGs");
+
+	// Blocks: flat colours, a gradient, two colours, noise.
+	unsigned char pixels[16][4];
+	bool opaque = false;
+	const unsigned char flats[][3] = { { 0, 0, 0 }, { 255, 255, 255 }, { 128, 64, 200 }, { 17, 240, 3 } };
+	for(const auto &flat : flats)
+	{
+		for(auto &p : pixels) { p[0] = flat[0]; p[1] = flat[1]; p[2] = flat[2]; p[3] = 255; }
+		Check(RoundTrip(pixels, opaque) <= 1 && opaque, "a flat block keeps its colour within 1 and is opaque");
+	}
+	for(int i = 0; i < 16; ++i) { pixels[i][0] = (unsigned char)(i * 16); pixels[i][1] = (unsigned char)(255 - i * 12); pixels[i][2] = 90; pixels[i][3] = 255; }
+	Check(RoundTrip(pixels, opaque) <= 6, "a gradient keeps within 6");
+	for(int i = 0; i < 16; ++i) { const bool a = (i % 3) == 0; pixels[i][0] = a ? 250 : 10; pixels[i][1] = a ? 30 : 200; pixels[i][2] = a ? 60 : 120; pixels[i][3] = 255; }
+	Check(RoundTrip(pixels, opaque) <= 2, "two colours keep within 2");
+	unsigned seed = 12345;
+	for(int round = 0; round < 200; ++round)
+	{
+		for(auto &p : pixels) for(int c = 0; c < 3; ++c) { seed = seed * 1103515245u + 12345u; p[c] = (unsigned char)(seed >> 24); }
+		unsigned char block[16];
+		EncodeBlock(pixels, block);
+		unsigned char back[16][4];
+		int at = 7 + 56 + 2;
+		Check(DecodeBlock(block, back) && Take(block, at, 3) < 8, "any block is valid, the first index without its top bit");
+	}
+
+	// The DDS: the header texconv writes for BC7 sRGB, blocks row by row.
+	{
+		std::vector<unsigned char> rgba(8 * 4 * 4, 255);
+		const std::string dds = EncodeDds(rgba, 8, 4);
+		unsigned value = 0;
+		auto at = [&](size_t Offset) { memcpy(&value, &dds[Offset], 4); return value; };
+		Check(dds.size() == 148 + 2 * 16 && !dds.compare(0, 4, "DDS ") && !dds.compare(84, 4, "DX10"), "an 8x4 DDS is a header and two blocks");
+		Check(at(4) == 124 && at(8) == 0x000A1007 && at(12) == 4 && at(16) == 8 && at(20) == 32 && at(28) == 1 && at(76) == 32 &&
+			at(80) == 4 && at(108) == 0x1000 && at(128) == 99 && at(132) == 3 && at(140) == 1, "the header is texconv's BC7 sRGB one");
+	}
 
 	wchar_t temp[MAX_PATH];
 	GetTempPathW(MAX_PATH, temp);
@@ -70,22 +138,34 @@ int main()
 	std::filesystem::remove_all(folder.parent_path(), error);
 
 	Check(PlaceSplashScreen(folder, 0) == 0 && !std::filesystem::exists(folder / L"intro.dds"), "without splash screens nothing is written");
+	// The runner's pictures: 16x8, all red, all green, all blue.
+	const unsigned char colours[3][3] = { { 220, 30, 30 }, { 30, 220, 30 }, { 30, 30, 220 } };
 	for(int n = 1; n <= 3; ++n)
 	{
 		char name[32];
-		sprintf_s(name, "vrv_splash%02d.dds", n);
-		resources[name] = Dds(8, 8, 99, 1, (char)('0' + n));
+		sprintf_s(name, "vrv_splash%02d.jpg", n);
+		resources[name] = ReadAll(std::filesystem::path(argv[1]) / name);
+		Check(!resources[name].empty(), "the runner made the test JPEGs");
 	}
 	int last = 0;
 	std::set<int> seen;
-	for(unsigned random = 0; random < 300; ++random)
+	for(unsigned random = 0; random < 60; ++random)
 	{
 		const int pick = PlaceSplashScreen(folder, random * 2654435761u);
 		Check(pick >= 1 && pick <= 3, "a splash screen is put in place");
 		Check(pick != last, "never the one shown last");
-		char name[32];
-		sprintf_s(name, "vrv_splash%02d.dds", pick);
-		Check(ReadAll(folder / L"intro.dds") == resources[name], "intro.dds holds that splash screen exactly, without the terminator");
+		const std::string dds = ReadAll(folder / L"intro.dds");
+		Check(dds.size() == 148 + 8 * 16, "intro.dds is the 16x8 picture as BC7");
+		bool close = true;
+		for(size_t b = 148; b < dds.size(); b += 16)
+		{
+			unsigned char back[16][4];
+			close = close && DecodeBlock((const unsigned char *)&dds[b], back);
+			for(int i = 0; i < 16; ++i)
+				for(int c = 0; c < 3; ++c)
+					close = close && (abs((int)back[i][c] - (int)colours[pick - 1][c]) <= 12);
+		}
+		Check(close, "intro.dds shows that splash screen's colour");
 		Check(atoi(ReadAll(folder / L"intro.txt").c_str()) == pick, "the choice is remembered");
 		Check(!std::filesystem::exists(folder / L"intro.dds.tmp"), "no temporary file is left");
 		seen.insert(pick);
@@ -93,12 +173,12 @@ int main()
 	}
 	Check(seen.size() == 3, "every splash screen comes up");
 	const std::string kept = ReadAll(folder / L"intro.dds");
-	resources["vrv_splash02.dds"] = std::string(200, 'x');
-	resources["vrv_splash03.dds"] = std::string(200, 'x');
+	resources["vrv_splash02.jpg"] = std::string(200, 'x');
+	resources["vrv_splash03.jpg"] = std::string(200, 'x');
 	std::ofstream(folder / L"intro.txt", std::ios::trunc) << 1 << "\n";
 	Check(PlaceSplashScreen(folder, 0) == 0 && ReadAll(folder / L"intro.dds") == kept, "a damaged resource leaves the last splash screen in place");
-	resources.erase("vrv_splash02.dds");
-	resources.erase("vrv_splash03.dds");
+	resources.erase("vrv_splash02.jpg");
+	resources.erase("vrv_splash03.jpg");
 	Check(PlaceSplashScreen(folder, 7) == 1 && PlaceSplashScreen(folder, 8) == 1, "a single splash screen is shown every time");
 	std::filesystem::remove_all(folder.parent_path(), error);
 	printf("PASS: %d splash screen checks.\n", checks);

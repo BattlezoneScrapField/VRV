@@ -164,6 +164,8 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	foreach($signature in @('int UnitDefense::Register(', 'bool UnitDefense::CanAcceptOrder(', 'bool UnitDefense::PrepareOrder(')) {
 		if($defense.Contains($signature)) { $uiImplementation += "`n" + (Method $defense $signature) }
 	}
+	# The VRV Screen sliders NormalizeMenuSliders keeps in range.
+	foreach($match in [regex]::Matches($orders, '(?m)^static const char \*(const )?k(HIT_FLASH_VAR|HIT_TIME_VAR|POD_FLASH_VARS|AMMO_FLASH_VARS)\b[^\r\n]+;')) { $uiImplementation += "`n" + $match.Value }
 	$uiImplementation += "`n" + (Method $orders 'static void NormalizeMenuSliders(') + "`n" + (Method $orders 'void UnitOrders::UpdateCommandPanel(') +
 		"`n" + (Method $orders 'void UnitOrders::PanelKey(') + "`n" + (Method $orders 'void UnitOrders::DefendSelected(') +
 		"`n" + (Method $orders 'void UnitOrders::SecureSelected(') + "`n" + (Method $orders 'void UnitOrders::RoleOrderSelected(')

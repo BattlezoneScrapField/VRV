@@ -24,6 +24,13 @@ try {
     }
     if(-not $methods.Contains('DLLBase::ChatMessageSent')) {throw 'Base callback extraction incomplete.'}
     [IO.File]::WriteAllText((Join-Path $work 'dll_base_impl.inc'),$methods,[Text.UTF8Encoding]::new($false))
+    $exports=''
+    foreach($signature in @('bool DLLAPI Load(bool misnSave)', 'EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)')) {
+        $start=$code.IndexOf($signature)
+        if($start -lt 0) {throw "Actual exported callback missing: $signature"}
+        $exports+=(Method $code $start).Replace('DLLAPI ','')+"`r`n"
+    }
+    [IO.File]::WriteAllText((Join-Path $work 'dll_exports.inc'),$exports,[Text.UTF8Encoding]::new($false))
     $kit=[IO.File]::ReadAllText((Join-Path $shared 'StartKit.cpp'))
     $start=$kit.IndexOf('void Load(bool MissionSave, const int *PrefetchedCount)')
     if($start -lt 0) {throw 'Actual prefetched StartKit reader missing.'}

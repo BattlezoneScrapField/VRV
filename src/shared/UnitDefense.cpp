@@ -118,6 +118,9 @@ static const float kPOOL_DEFENSE_RADIUS = 90.0f;
 static const float kPLACE_TAKEN = 15.0f;
 // Turrets stand this far from the extractor, toward the enemy.
 static const float kSTATION_DISTANCE = 38.0f;
+// Secure Pools, Aggressive: an enemy base or gun this close to the pool is
+// watched from its reach edge; a farther one is not.
+static const float kOBSERVE_RANGE = 450.0f;
 // A turret this close to its place stops there (and deploys); deployed
 // this close it is done.
 static const float kSTATION_ARRIVE = 10.0f;
@@ -1305,6 +1308,11 @@ bool UnitDefense::SecureStation(int Team, Handle Turret, Handle Pool, const Vect
 		if((m_Gun[g].team != Team) && !IsTeamAllied(Team, m_Gun[g].team) &&
 			(DistanceXZ(center, m_Gun[g].pos) < nearest))
 		{ observe = m_Gun[g].h; nearest = DistanceXZ(center, m_Gun[g].pos); }
+	// Only an enemy near the pool is watched from its reach edge: one far
+	// away is seldom in view over the hills, and every place failed for it
+	// (Aggressive sent no turret anywhere, seen in play).
+	if(nearest > kOBSERVE_RANGE)
+		observe = 0;
 	float best = 1.0e30f;
 	const float rings[] = { 38.0f, 70.0f, 110.0f, 160.0f };
 	for(int ring = 0; ring < 4; ++ring)
@@ -3728,7 +3736,8 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	VrvLog("Secure Pools: team %d, %d turret(s) eligible, dispatching %d (%d%%), %d candidate pool(s)",
 		Team, numFresh, maxDispatch, share, numCands);
 
-	std::vector<bool> done((size_t)numFresh, false);
+	// A pool with no place to stand is out for the rest of this order.
+	std::vector<bool> done((size_t)numFresh, false), blocked((size_t)numCands, false);
 	int startedCount = 0;
 
 	for(int step = 0; step < maxDispatch; ++step)
@@ -3739,6 +3748,8 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 
 		for(int c = 0; c < numCands; ++c)
 		{
+			if(blocked[c])
+				continue;
 
 			// Nearest enemy base to this candidate pool.
 			Vector ebPos = enemyBases[0];
@@ -3866,8 +3877,14 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 			if((orderMode == SECURE_AGGRESSIVE) ||
 				!SecureStation(Team, T.h, pool, wanted, safePlace, route, SECURE_AGGRESSIVE))
 			{
-				ResumeTurretDefend(fresh[bestTurret]);
-				++startedCount;
+				// No place by this pool: the turret tries the next pool
+				// (before, it took Defend at once and the next turret chose
+				// the same pool, seen in play: none went anywhere).
+				VrvLog("Secure Pools: turret %d has no place at the pool at (%.0f, %.0f), tries another", T.h, center.x, center.z);
+				blocked[best] = true;
+				--defense[best];
+				done[bestTurret] = false;
+				--step;
 				continue;
 			}
 			VrvLog("Secure Pools: turret %d ring slot inside enemy reach, stands at the reach edge (%.0f, %.0f)",

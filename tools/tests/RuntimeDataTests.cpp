@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <tuple>
 using namespace vrv::runtime;
 static int checks=0;
 static void Check(bool ok) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)); }
@@ -104,26 +105,153 @@ int main(int argc,char** argv) {
         // of what the AI projection already wrote.
         {
             const std::map<std::string,std::string> originals={
-                {"ivscout.odf","[GameObjectClass]\ngeometryName = \"ivscout00.fbx\"\nclassLabel = \"wingman\"\n"},
+                {"ivscout.odf","[GameObjectClass]\ngeometryName = \"ivscout00.fbx\"\nclassLabel = \"wingman\"\ncollisionName = \"ivscout_collision.fbx\"\ncollisionScale = 0.8\nmass = 2000\n"
+                    "effectHard1 = \"hp_emit_1\"\neffectHard2 = \"HP_DUST_1\"\nunitName = \"Scout\"\n"},
                 {"ivscout_vsr.odf","[GameObjectClass]\nclassLabel = \"ivscout\"\ngeometryScale = 1.2\n[CraftClass]\nhealth=5\n"},
                 {"ivwalk.odf","[GameObjectClass]\ngeometryName = \"ivwalk00.fbx\"\nclassLabel = \"walker\"\n"},
+                {"ivatank.odf","[GameObjectClass]\ngeometryName = \"ivatank00.fbx\"\nclassLabel = \"assaulttank\"\n"},
                 {"ivtorp.odf","[GameObjectClass]\ngeometryName = \"ivtorp.fbx\"\nclassLabel = \"wingman\"\nUseVehicleCrashOnDeath = 0\n"},
                 {"apammo.odf","[GameObjectClass]\ngeometryName = \"apammo00.fbx\"\nclassLabel = \"ammopack\"\n"}};
             std::map<std::string,std::string> projected={{"ivscout_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout\"\r\ngeometryScale = 1.2\r\naiName = \"AttachWingman\" // VRV\r\n"},
                 {"ivcmdr_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout_vsr\"\r\n"}};
-            Check(ProjectWrecks(originals,projected)==3 && projected.count("vrv_wreck_ivcmdr_vsr.odf"));
+            // Burning: the craft's damageEffect4 ([CraftClass] first, then
+            // [GameObjectClass], dmgvhcl4 by default) on its own hover dust
+            // hard point, or another hp_ effect point.
+            Check(ProjectWrecks(originals,projected)==4 && projected.count("vrv_wreck_ivcmdr_vsr.odf"));
+            Check(Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effecthard1")=="\"HP_DUST_1\"" &&
+                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"");
+            {
+                std::map<std::string,std::string> burning;
+                const std::map<std::string,std::string> fer={
+                    {"cvscout.odf","[GameObjectClass]\ngeometryName = \"cvscout00.xsi\"\nclassLabel = \"wingman\"\neffectHard1 = \"hp_trail_1\"\n"
+                        "[CraftClass]\ndamageEffect4 = \"dmgvhcl_c4\" // FE:R\n"},
+                    {"cvnone.odf","[GameObjectClass]\ngeometryName = \"cvnone00.xsi\"\nclassLabel = \"wingman\"\neffectHard1 = \"hp_dust_1\"\n"
+                        "[CraftClass]\ndamageEffect4 = \"NULL\"\n"},
+                    {"cvbare.odf","[GameObjectClass]\ngeometryName = \"cvbare00.xsi\"\nclassLabel = \"wingman\"\neffectHard1 = \"tractor_l\"\n"}};
+                Check(ProjectWrecks(fer,burning)==3);
+                Check(Get(Lines(burning.at("vrv_wreck_cvscout.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl_c4\"" &&
+                    Get(Lines(burning.at("vrv_wreck_cvscout.odf")),"gameobjectclass","effecthard1")=="\"hp_trail_1\"");
+                Check(Get(Lines(burning.at("vrv_wreck_cvnone.odf")),"gameobjectclass","effectname1").empty()); // NULL: no smoke
+                Check(Get(Lines(burning.at("vrv_wreck_cvbare.odf")),"gameobjectclass","effecthard1").empty()); // no hp_ point: none
+                Check(Get(Lines(burning.at("vrv_wreck_cvbare.odf")),"gameobjectclass","unitname")=="\"Wreck\""); // a craft without a name
+            }
+            // The wreck keeps the craft's name, inherited.
+            Check(Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","unitname")=="\"Scout\"" &&
+                Get(Lines(projected.at("vrv_wreck_ivscout.odf")),"gameobjectclass","unitname")=="\"Scout\"");
             Check(projected.count("vrv_wreck_ivscout.odf") && projected.count("vrv_wreck_ivscout_vsr.odf") &&
-                !projected.count("vrv_wreck_ivwalk.odf") && !projected.count("vrv_wreck_ivtorp.odf") && !projected.count("vrv_wreck_apammo.odf"));
+                !projected.count("vrv_wreck_ivtorp.odf") && !projected.count("vrv_wreck_apammo.odf"));
+            // Weight classes: hover craft 1, tracked craft 2, each with its
+            // own end and life; a walker keeps its death animation (no wreck)
+            // and dies in the heaviest explosion.
+            for(const auto& weight:std::vector<std::tuple<std::string,std::string,std::string,std::string>>{
+                {"vrv_wreck_ivscout.odf","1","\"vrv_wreckxpl\"","4.0"},{"vrv_wreck_ivatank.odf","2","\"vrv_wreckxpl2\"","4.5"}}) {
+                const auto w=Lines(projected.at(std::get<0>(weight)));
+                Check(Get(w,"vrvwreck","tier")==std::get<1>(weight) && Get(w,"gameobjectclass","explosionname")==std::get<2>(weight) &&
+                    Get(w,"gameobjectclass","lifespan")==std::get<3>(weight));
+            }
+            Check(!projected.count("vrv_wreck_ivwalk.odf") &&
+                Get(Lines(projected.at("ivwalk.odf")),"gameobjectclass","explosionname")=="\"vrv_walkerxpl\"");
             const auto wreck=Lines(projected.at("vrv_wreck_ivscout_vsr.odf"));
             Check(Get(wreck,"gameobjectclass","classlabel")=="\"powerup\"" && Get(wreck,"gameobjectclass","geometryname")=="\"ivscout00.fbx\"" &&
                 Get(wreck,"gameobjectclass","geometryscale")=="1.2" && Get(wreck,"gameobjectclass","lifespan")=="4.0");
+            Check(Get(wreck,"gameobjectclass","cancollide")=="true" && Get(wreck,"gameobjectclass","boxcollide")=="true");
+            Check(Get(wreck,"gameobjectclass","ignoremissinginf")=="true"); // no "...inf does not exist" when looked at
+            Check(Get(wreck,"gameobjectclass","collisionname")=="\"ivscout_collision.fbx\"" &&
+                Get(wreck,"gameobjectclass","collisionscale")=="0.8" && Get(wreck,"gameobjectclass","mass")=="2000");
             Check(Get(wreck,"powerupclass","hitmask")=="0" && Get(wreck,"powerupclass","lift_spring")=="0.0" &&
-                Get(wreck,"powerupclass","explodeendoflifespan")=="true" && Get(wreck,"gameobjectclass","explosionname")=="\"xvchxpl\"");
+                Get(wreck,"powerupclass","explodeendoflifespan")=="true" && Get(wreck,"gameobjectclass","explosionname")=="\"vrv_wreckxpl\"");
+            Check(Get(wreck,"gameobjectclass","maxhealth")=="0"); // blast/weapon damage cannot shorten the lifespan
+            for(const char* axis:{"x","y","z"}) {
+                Check(Get(wreck,"powerupclass",std::string("stationaryvelocdamp")+axis)=="0.0");
+                Check(Get(wreck,"powerupclass",std::string("stationaryalphadamp")+axis)=="0.0");
+            }
             const auto craft=Lines(projected.at("ivscout_vsr.odf"));
             Check(Get(craft,"gameobjectclass","usevehiclecrashondeath")=="false" && Get(craft,"gameobjectclass","ainame")=="\"AttachWingman\"");
             Check(Get(Lines(projected.at("ivscout.odf")),"gameobjectclass","usevehiclecrashondeath")=="false" &&
-                !projected.count("ivwalk.odf") && !projected.count("ivtorp.odf"));
+                Get(Lines(projected.at("ivwalk.odf")),"gameobjectclass","usevehiclecrashondeath").empty() && !projected.count("ivtorp.odf"));
             Check(ProjectWrecks(originals,projected)==0);
+        }
+        // The wreck's end: the player's crash explosion with its damage, kick
+        // and sound, plus fireball, shock ring, dust ring and dust; standalone
+        // without the original; never past 16 particle types.
+        {
+            const auto blast=Lines(ProjectWreckExplosion("[ExplosionClass]\nclassLabel = \"explosion\"\nparticleTypes = 3\n"
+                "particleClass1 = \"xvchxpl.flame1\"\nparticleClass2 = \"xvchxpl.flame2\"\nparticleClass3 = \"xvchxpl.smoke\"\n"
+                "explSound = \"xsv1.wav\"\ndamageRadius = 10.0\nkickVeloc = 2.0\n[Flame1]\nlifeTime = 0.5\n"));
+            Check(Get(blast,"explosionclass","particletypes")=="9" && Get(blast,"explosionclass","particleclass1")=="\"xvchxpl.flame1\"" &&
+                Get(blast,"explosionclass","particleclass5")=="\"vrv_wreckxpl.vrvshock\"" &&
+                Get(blast,"explosionclass","particleclass8")=="\"vrv_wreckxpl.vrvring\"" &&
+                Get(blast,"explosionclass","particleclass9")=="\"vrv_wreckxpl.vrvdust\"");
+            Check(Get(blast,"vrvring","renderbase")=="\"draw_planar\"" && Get(blast,"vrvring","texturename")=="\"ring.tga\"" &&
+                Get(blast,"vrvring","startcolor")=="\"255 100 0 127\"" && Get(blast,"vrvring","finishradius")=="30.0"); // the stock craft death's ring
+            Check(Get(blast,"vrvshock","startcolor")=="\"255 100 0 200\"" && Get(blast,"vrvball","startcolor")=="\"255 100 0 160\"" &&
+                Get(blast,"vrvshock","finishcolor")==Get(blast,"vrvring","finishcolor")); // all in the ring's orange
+            Check(Get(blast,"explosionclass","damageradius")=="10.0" && Get(blast,"explosionclass","kickveloc")=="2.0" &&
+                Get(blast,"explosionclass","explsound")=="\"xsv1.wav\"");
+            Check(Get(blast,"vrvshock","renderbase")=="\"draw_sprite\"" && Get(blast,"vrvshock","finishradius")=="40.0" &&
+                Get(blast,"vrvball","renderbase")=="\"draw_sphere\"" && Get(blast,"vrvsplash","renderbase")=="\"draw_planar\"" &&
+                Get(blast,"flame1","lifetime")=="0.5");
+            const auto alone=Lines(ProjectWreckExplosion(""));
+            Check(Get(alone,"explosionclass","particletypes")=="6" && Get(alone,"explosionclass","damageradius")=="10.0" &&
+                Get(alone,"explosionclass","particleclass2")=="\"vrv_wreckxpl.vrvshock\"");
+            const auto full=Lines(ProjectWreckExplosion("[ExplosionClass]\nparticleTypes = 14\n"));
+            Check(Get(full,"explosionclass","particletypes")=="16" && Get(full,"explosionclass","particleclass16")=="\"vrv_wreckxpl.vrvshock\"" &&
+                Get(full,"explosionclass","particleclass17").empty());
+            // Heavier ends: tracked craft x1.5, walkers x2.2 with a light flash;
+            // damage, its radius and the kick up, the kick well short of a bomb's.
+            const std::string crash="[ExplosionClass]\nparticleTypes = 3\nparticleClass1 = \"xvchxpl.flame1\"\nparticleClass2 = \"xvchxpl.flame2\"\n"
+                "particleClass3 = \"xvchxpl.smoke\"\ndamageRadius = 10.0\ndamageValue(N) = 30\ndamageValue(H) = 10\nkickRadius = 20.0\nkickVeloc = 2.0\nkickOmega = 1.0\n";
+            const auto light=Lines(ProjectWreckExplosion(crash,1)), medium=Lines(ProjectWreckExplosion(crash,2)), heavy=Lines(ProjectWreckExplosion(crash,3,"vrv_walkerxpl"));
+            Check(Get(light,"explosionclass","particleclass4")=="\"vrv_wreckxpl.vrvfireball\"" && Get(light,"explosionclass","damageradius")=="10.0");
+            Check(Get(medium,"explosionclass","particleclass4")=="\"vrv_wreckxpl2.vrvfireball\"" && Get(medium,"vrvball","finishradius")=="27.0" &&
+                Get(medium,"explosionclass","damageradius")=="15.0" && Get(medium,"explosionclass","kickveloc")=="2.6" &&
+                Get(medium,"explosionclass","particlecount9")=="27" && Get(medium,"vrvflash","renderbase").empty());
+            Check(Get(heavy,"explosionclass","particleclass5")=="\"vrv_walkerxpl.vrvflash\"" && Get(heavy,"vrvflash","renderbase")=="\"draw_light\"" &&
+                Get(heavy,"vrvball","finishradius")=="39.6" && Get(heavy,"vrvshock","lifetime")=="0.9" &&
+                Get(heavy,"explosionclass","damageradius")=="20.0" && Get(heavy,"explosionclass","kickradius")=="40.0" &&
+                Get(heavy,"explosionclass","kickveloc")=="3.2" && Get(heavy,"explosionclass","particletypes")=="10");
+            Check(ProjectWreckExplosion(crash,3).find("damageValue(N) = 75")!=std::string::npos &&
+                ProjectWreckExplosion(crash,2).find("damageValue(H) = 15")!=std::string::npos && ProjectWreckExplosion(crash,1).find("damageValue(N) = 30")!=std::string::npos);
+        }
+        // Dark wrecks: a copy of the craft's mesh naming dark copies of its
+        // materials, the names as long as the originals.
+        {
+            Check(DarkName("ivscout00_1.material")=="vifpbhg55_6.material" && DarkName("ivscout00.fbx")=="vifpbhg55.fbx" &&
+                DarkName("fvscout_skel_Wing.material")=="sifpbhg_fxry_Jvat.material" && DarkName(DarkName("ab9.xsi"))=="ab9.xsi");
+            auto record=[](const std::string& name){ std::string r("\x3e\x51\x09\x97",4); const uint16_t n=(uint16_t)(name.size()+1);
+                r.append((const char*)&n,2); r+=name; r+=std::string(1,'\0'); return r; };
+            std::string body=std::string(7,'\x11')+record("ivscout00_1.material")+std::string(5,'\x22')+record("ivscout00_3.material")+
+                record("ivscout00_1.material")+std::string("\x3e\xa9\xf1\x47\xbb\xe3",6);
+            std::string mesh("DOCB",4); for(uint32_t v:{1u,1u,0u,0u,0u,0u,0u,0u,0u,0u,2105447111u,(uint32_t)body.size()}) mesh.append((const char*)&v,4);
+            mesh+=body;
+            Check(MeshBytes(mesh+std::string(1,'\0'))==mesh && MeshBytes("DOCX"+mesh.substr(4)).empty()); // LoadFile's terminator off
+            std::string dark=mesh; const auto names=DarkenMesh(dark);
+            Check(names.size()==2 && names[0]=="ivscout00_1.material" && names[1]=="ivscout00_3.material" && dark.size()==mesh.size());
+            Check(dark.find("vifpbhg55_6.material")!=std::string::npos && dark.find("ivscout00_")==std::string::npos &&
+                dark.compare(0,52,mesh,0,52)==0); // only the names change
+            const auto material=Lines(DarkMaterial("[solid]\ndiffuse = 0.666667  0.666667  0.666667  1.000000\nspecular = 0.8 0.8 0.8 1\n"
+                "emissive = 0.5 0.5 0.5 1\nspecularPower = 32.0\n\n[texture]\ndiffuse = ivscou00.dds\nteamColor = ivscou00_c.dds\nemissive = ivscou00_e.dds\nnormal = ivscou00_n.dds\n"));
+            Check(Get(material,"texture","teamcolor").empty()); // no team colour on a burnt-out wreck
+            Check(Get(material,"solid","diffuse")=="0.133333  0.133333  0.133333  1.000000" && Get(material,"solid","specular")=="0.200000  0.200000  0.200000  1.000000" &&
+                Get(material,"solid","emissive")=="0.000000  0.000000  0.000000  1.000000" && Get(material,"solid","specularpower")=="32.0");
+            Check(Get(material,"texture","diffuse")=="ivscou00.dds" && Get(material,"texture","emissive").empty() && Get(material,"texture","normal")=="ivscou00_n.dds");
+            std::map<std::string,std::string> projected={
+                {"vrv_wreck_ivscout.odf","[GameObjectClass]\r\nclassLabel = \"powerup\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"},
+                {"vrv_wreck_ivscout_vsr.odf","[GameObjectClass]\r\ngeometryName = \"ivscout00.fbx\"\r\n"},
+                {"vrv_wreck_ivnone.odf","[GameObjectClass]\r\ngeometryName = \"ivnone00.fbx\"\r\n"},
+                {"vrv_wreckxpl.odf","[ExplosionClass]\r\n"}};
+            const auto read=[&](const std::string& name) {
+                if(name=="ivscout00.msh") return mesh+std::string(1,'\0');
+                if(name=="ivscout00_1.material") return std::string("[solid]\r\ndiffuse = 1 1 1 1\r\n")+std::string(1,'\0');
+                if(name=="ivscout00_3.material") return std::string("[solid]\r\nambient = 0.5 0.5 0.5 1\r\n");
+                return std::string(); };
+            Check(ProjectDarkWrecks(projected,read)==2);
+            Check(Get(Lines(projected.at("vrv_wreck_ivscout.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
+                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
+                Get(Lines(projected.at("vrv_wreck_ivnone.odf")),"gameobjectclass","geometryname")=="\"ivnone00.fbx\""); // no mesh: the craft's look
+            Check(projected.count("vifpbhg55.msh") && projected.at("vifpbhg55.msh")==dark &&
+                Get(Lines(projected.at("vifpbhg55_6.material")),"solid","diffuse")=="0.200000  0.200000  0.200000  1.000000" &&
+                projected.count("vifpbhg55_8.material") && projected.size()==7);
         }
         // Craft deaths: ship bits added to the death explosion while particleTypes
         // has room (16 at most), the kick doubled, a second projection a no-op.
@@ -133,7 +261,17 @@ int main(int argc,char** argv) {
             death+="kickRadius = 60.0\nkickOmega = 3.0\nkickVeloc = 5.0\n[Flame1]\nsimulateBase = \"sim_smoke\"\n";
             const auto out=ProjectDeathExplosion("xvehxpl.odf",death);const auto d=Lines(out);
             Check(Get(d,"explosionclass","particletypes")=="16");
-            Check(Get(d,"explosionclass","particleclass15")=="\"xvehxpl.vrvbits1\"" && Get(d,"explosionclass","particleclass16")=="\"xvehxpl.vrvbits2\"");
+            Check(Get(d,"explosionclass","particleclass15")=="\"xvehxpl.vrvbits1\"" && Get(d,"explosionclass","particleclass16")=="\"xvehxpl.vrvbits2\"" &&
+                Get(d,"vrvsplash","renderbase").empty()); // no room for the splash
+            const auto roomy=Lines(ProjectDeathExplosion("xcarxpl.odf","[ExplosionClass]\nparticleTypes = 12\nkickVeloc = 3.0\n"));
+            Check(Get(roomy,"explosionclass","particletypes")=="15" && Get(roomy,"explosionclass","particleclass15")=="\"xcarxpl.vrvsplash\"" &&
+                Get(roomy,"vrvsplash","renderbase")=="\"draw_planar\"" && Get(roomy,"vrvsplash","texturename")=="\"splash.tga\"");
+            // A file projected before the splash: only the splash, the kick as it is.
+            const std::string before="[ExplosionClass]\nparticleTypes = 2\nparticleClass1 = \"xcarxpl.vrvbits1\"\nparticleClass2 = \"xcarxpl.vrvbits2\"\n"
+                "kickVeloc = 6.0\n[vrvbits1]\nsimulateBase = \"sim_chunk\"\n";
+            const auto later=Lines(ProjectDeathExplosion("xcarxpl.odf",before));
+            Check(Get(later,"explosionclass","particletypes")=="3" && Get(later,"explosionclass","particleclass3")=="\"xcarxpl.vrvsplash\"" &&
+                Get(later,"explosionclass","kickveloc")=="6.0" && ProjectDeathExplosion("xcarxpl.odf",Join(later))==Join(later));
             Check(Get(d,"explosionclass","kickveloc")=="10.0" && Get(d,"explosionclass","kickomega")=="6.0" && Get(d,"explosionclass","kickradius")=="60.0");
             Check(Get(d,"vrvbits1","simulatebase")=="\"sim_chunk\"" && Get(d,"vrvbits1","renderbase")=="\"draw_geom\"" && Get(d,"vrvbits2","geomname")=="\"iochnk03.fbx\"");
             Check(Get(d,"explosionclass","particleclass14")=="\"xvehxpl.flame14\"" && Get(d,"flame1","simulatebase")=="\"sim_smoke\"");

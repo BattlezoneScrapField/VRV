@@ -18,6 +18,10 @@
 //         second each craft's deploy state is logged.
 //   nav   three APCs of the player's team get Go To on a new nav 500 m away
 //         (they must fly to it and circle it, not circle where they are).
+//   wreck classic wrecks dropped and thrown in front of the player, and a
+//         spinning probe that shows which axes GetOmega uses.
+//   hitflash  the VRV Screen effects: hits at several strengths and
+//         colours, a repair pod and an ammo pod, every 6 s.
 
 #include <ScriptUtils.h>
 
@@ -226,11 +230,124 @@ static inline void VrvTestVarProbe(int Turn, int TPS)
 	VrvLog("TEST varprobe: before %d, after re-create %d", before, IFace_GetInteger("vrv.orders.podseconds"));
 }
 
+// wreck: classic wreck boxes (ClassicWrecks.cpp) in front of the player,
+// a new set every 8 s. The first set has a probe turned a quarter about Y
+// (its front is world +X) and spun about world X: its logged axes show
+// whether GetOmega/SetOmega hold world axes (front stays put) or the model's
+// own (right stays put). The others fall flat, fall tilted and are thrown
+// sideways with a tumble, for a look at how the boxes meet the ground.
+static inline void VrvTestWreck(int Turn, int TPS)
+{
+	static int s_First = -1, s_Sets = 0, s_Next = 0, s_ProbeTurn = 0;
+	static Handle s_Probe = 0;
+	if(s_First < 0)
+		s_Next = (s_First = Turn) + 4 * TPS;
+	if(s_Probe && (Turn - s_ProbeTurn <= 6) && IsAround(s_Probe))
+	{
+		Matrix m;
+		GetPosition(s_Probe, m);
+		const Vector w = GetOmega(s_Probe);
+		VrvLog("TEST wreck probe tick %d: right (%.3f %.3f %.3f) up (%.3f %.3f %.3f) front (%.3f %.3f %.3f) omega (%.3f %.3f %.3f)",
+			Turn - s_ProbeTurn, m.right.x, m.right.y, m.right.z, m.up.x, m.up.y, m.up.z, m.front.x, m.front.y, m.front.z, w.x, w.y, w.z);
+	}
+	if((Turn < s_Next) || (s_Sets >= 5))
+		return;
+	s_Next = Turn + 8 * TPS;
+	++s_Sets;
+	const char *const names[] = { "vrv_wreck_ivtank_vsr", "vrv_wreck_ivscout_vsr", "vrv_wreck_ivtank", "vrv_wreck_ivscout" };
+	const char *odf = NULL;
+	for(const char *name : names)
+	{
+		char file[64] = "";
+		sprintf_s(file, "%s.odf", name);
+		if(DoesFileExist(file)) { odf = name; break; }
+	}
+	if(!odf)
+	{
+		VrvLog("TEST wreck: no wreck ODF");
+		s_Sets = 5;
+		return;
+	}
+	Matrix pm;
+	GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
+	auto at = [&](float Ahead, float Side, float Height) {
+		const float x = pm.posit.x + f.x * Ahead + r.x * Side, z = pm.posit.z + f.z * Ahead + r.z * Side;
+		return Vector(x, TerrainFindFloor(x, z) + Height, z);
+	};
+	auto build = [&](Matrix m, const Vector &Vel, const Vector &Omega) {
+		const Handle h = BuildObject(odf, 0, m);
+		SetPosition(h, m);
+		SetVelocity(h, Vel);
+		SetOmega(h, Omega);
+		return h;
+	};
+	const float c = cosf(0.7f), s = sinf(0.7f);
+	const Handle flat = build(Matrix(r, up, f, at(35.0f, 0.0f, 8.0f)), Vector(0.0f, 0.0f, 0.0f), Vector(0.0f, 0.0f, 0.0f));
+	const Handle tilted = build(Matrix(Vector(r.x * c, s, r.z * c), Vector(-r.x * s, c, -r.z * s), f, at(35.0f, 14.0f, 6.0f)),
+		Vector(0.0f, 0.0f, 0.0f), Vector(0.0f, 0.0f, 0.0f));
+	const Handle thrown = build(Matrix(r, up, f, at(40.0f, -30.0f, 3.0f)), Vector(r.x * 14.0f, 3.0f, r.z * 14.0f), Vector(2.0f, 1.0f, 3.0f));
+	if(s_Sets == 1)
+	{
+		// Far enough for its end to be heard as a distant rumble.
+		build(Matrix(r, up, f, at(400.0f, 0.0f, 6.0f)), Vector(0.0f, 0.0f, 0.0f), Vector(0.0f, 0.0f, 0.0f));
+		s_ProbeTurn = Turn;
+		s_Probe = build(Matrix(Vector(0.0f, 0.0f, -1.0f), up, Vector(1.0f, 0.0f, 0.0f), at(45.0f, -15.0f, 30.0f)),
+			Vector(0.0f, 0.0f, 0.0f), Vector(1.5f, 0.0f, 0.0f));
+	}
+	VrvLog("TEST wreck set %d: %s flat %d tilted %d thrown %d probe %d", s_Sets, odf, flat, tilted, thrown, s_Probe);
+}
+
+// hitflash: every 6 s a VRV Screen effect (UnitOrders::ScreenEffects) through
+// its menu variables, for a look or a colour sample of the screen.
+static inline void VrvTestHitFlash(int Turn, int TPS)
+{
+	static int s_First = -1;
+	if(s_First < 0)
+		s_First = Turn;
+	const int t = Turn - s_First, cycle = t / (6 * TPS), phase = t % (6 * TPS);
+	if(cycle >= 6)
+		return;
+	// Through UnitOrders::ScreenEffects and the VRV Screen variables: a hit
+	// at 100 % red (the game's own), at 0 %, at 50 % in green; a service pod
+	// (a big repair), an ammo pod (a big rearm); a hit at 100 % in blue.
+	const Handle me = GetPlayerHandle();
+	if(phase == 2 * TPS)
+	{
+		IFace_SetInteger("vrv.view.hitflash", (cycle == 1) ? 0 : (cycle == 2) ? 50 : 100);
+		IFace_SetInteger("vrv.view.hitred", (cycle == 2 || cycle == 5) ? 0 : 255);
+		IFace_SetInteger("vrv.view.hitgreen", (cycle == 2) ? 255 : 0);
+		IFace_SetInteger("vrv.view.hitblue", (cycle == 5) ? 255 : 0);
+		if(cycle == 3) SetCurHealth(me, GetMaxHealth(me) / 4);
+		if(cycle == 4) SetCurAmmo(me, 0);
+	}
+	if(phase == 4 * TPS)
+	{
+		if((cycle <= 2) || (cycle == 5)) Damage(me, 300);
+		if(cycle == 3) AddHealth(me, GetMaxHealth(me) / 2);
+		if(cycle == 4) AddAmmo(me, GetMaxAmmo(me));
+		VrvLog("TEST hitflash %d: %s, hit flash %d %%", cycle, (cycle == 3) ? "repair pod" : (cycle == 4) ? "ammo pod" : "hit",
+			IFace_GetInteger("vrv.view.hitflash"));
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "hitflash") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestHitFlash(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wreck") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestWreck(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "varprobe") && (TPS > 0))
 		{
 			VrvTestVarProbe(Turn, TPS);

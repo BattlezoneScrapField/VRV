@@ -253,6 +253,7 @@ private:
 	void HealOptions(void);
 	void FlushOptions(void);
 	void PersistMenuPreferences(void);
+	void ScreenEffects(void);
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -373,7 +374,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[47]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[62]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -415,6 +416,15 @@ private:
 	HealAll m_Heal;
 	HealAll::Settings m_HealSeen; // the menu's values seen last
 	bool m_HealVars;              // the menu's variables exist (kHEAL_VARS_CFG)
+	// Screen effects (local view, never saved): the player's ship, health
+	// and ammo last turn, and the last turn the hit flash is set to the menu's;
+	// the game's colour limit written to LocalPrefs.ini (%, -1 none yet) and
+	// the one this game started with (-1 not read yet).
+	Handle m_FlashShip;
+	long m_FlashHealth, m_FlashAmmo;
+	int m_FlashUntil;
+	int m_ScreenLimit;
+	float m_StartLimit;
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;

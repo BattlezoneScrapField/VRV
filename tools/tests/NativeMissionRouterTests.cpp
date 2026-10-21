@@ -27,6 +27,16 @@ struct FakeStrategy: DLLBase {
     void PostRun() override {seenPostRun=1;}
 };
 using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
+// The engine sends AI ObjectKilled only after WantBotKillMessages. Exercise
+// the production DLL entry points, including a Load without InitialSetup.
+static bool botKillMessages=false;
+static Handle wreckDead=0;
+DLLBase *Mission=nullptr;
+DLLBase *BuildMission() {return new Router(true);}
+static void WantBotKillMessages() {botKillMessages=true;}
+static void InitClassicWrecks() {}
+static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
+#include "dll_exports.inc"
 namespace StartKit {
 static int s_Count=0;
 static constexpr int kMaxEntries=32,kEntryBytes=64;
@@ -35,6 +45,18 @@ static char s_Odf[kMaxEntries][kEntryBytes];
 }
 int main() {
     try {
+        for(bool instant:{false,true}) {
+            Reset();Mission=new Router(instant);botKillMessages=false;wreckDead=0;
+            Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
+            if(botKillMessages) ::ObjectKilled(123,7);
+            Check(wreckDead==123,"AI death did not reach the wreck callback");
+            Check(Mission->Save(false),"death callback reload fixture did not save");
+            delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
+            Check(::Load(false)&&botKillMessages&&kind==(instant?2:1),"restored mission lost AI death callbacks");
+            if(botKillMessages) ::ObjectKilled(456,7);
+            Check(wreckDead==456,"restored AI death did not reach the wreck callback");
+            delete Mission;Mission=nullptr;
+        }
         for(bool instant:{false,true}) {
             Reset();Router original(instant);
             Check(original.Save(false),"save failed");

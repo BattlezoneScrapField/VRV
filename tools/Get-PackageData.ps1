@@ -85,6 +85,7 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_aces.cfg',
 	'Data/Config/Escape/vrv_escape_heal.cfg',
 	'Data/Config/Escape/vrv_escape_orders.cfg',
+	'Data/Config/Escape/vrv_escape_screen.cfg',
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg'

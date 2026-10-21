@@ -52,6 +52,8 @@ try {
         @{Name='navOrders'; File='vrv_escape_aces.cfg'; Event='OpenOrders'},
         @{Name='navAdvanced'; File='vrv_escape_aces.cfg'; Event='OpenAdvanced'},
         @{Name='navHeal'; File='vrv_escape_aces.cfg'; Event='OpenHeal'},
+        @{Name='navScreen'; File='vrv_escape_aces.cfg'; Event='OpenScreen'},
+        @{Name='screenBack'; File='vrv_escape_screen.cfg'; Event='BackToGame'},
         @{Name='ordersHeal'; File='vrv_escape_orders.cfg'; Event='OpenHeal'},
         @{Name='ordersBack'; File='vrv_escape_orders.cfg'; Event='BackToPlay'},
         @{Name='healOrders'; File='vrv_escape_heal.cfg'; Event='BackToOrders'},

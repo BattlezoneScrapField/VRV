@@ -2,6 +2,9 @@
 #define VRV_RUNTIME_FX_H
 #include "RuntimeAi.h"
 #include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <iterator>
 
@@ -30,15 +33,24 @@ inline std::string Number(float value) {
     return text;
 }
 
-// One death explosion with the bits added (while particleTypes has room) and
-// a harder kick. A file that already has them is left as it is.
+// A dust splash spreading over the ground where the craft dies (draw_planar,
+// splash.tga), smaller than the wreck's at its end.
+static const char *const kDeathSplash[] = { "simulateBase = \"sim_null\"", "lifeTime = 1.4", "renderBase = \"draw_planar\"",
+    "textureName = \"splash.tga\"", "textureBlend = \"srcalpha invsrcalpha modulatealpha\"", "startColor = \"140 120 95 220\"",
+    "finishColor = \"140 120 95 0\"", "startRadius = 2.0", "finishRadius = 20.0", "animateTime = 1.4", nullptr };
+
+// One death explosion with the bits and the splash added (while
+// particleTypes has room) and a harder kick. What a file already has is left
+// as it is: one projected before the splash gets only the splash.
 inline std::string ProjectDeathExplosion(const std::string &name, const std::string &original) {
     auto lines = Lines(original);
-    if(!Get(lines, "vrvbits1", "simulatebase").empty()) return original;
-    for(const char *key : { "kickveloc", "kickomega" }) {
-        const auto value = Get(lines, "explosionclass", key);
-        if(!value.empty()) Set(lines, "explosionclass", key, Number((float)atof(value.c_str()) * kDEATH_KICK_SCALE));
-    }
+    const bool hasBits = !Get(lines, "vrvbits1", "simulatebase").empty();
+    if(hasBits && !Get(lines, "vrvsplash", "renderbase").empty()) return original;
+    if(!hasBits)
+        for(const char *key : { "kickveloc", "kickomega" }) {
+            const auto value = Get(lines, "explosionclass", key);
+            if(!value.empty()) Set(lines, "explosionclass", key, Number((float)atof(value.c_str()) * kDEATH_KICK_SCALE));
+        }
     int types = 0;
     for(int i = 1; i <= kMAX_PARTICLE_TYPES; ++i)
         if(!Get(lines, "explosionclass", "particleclass" + std::to_string(i)).empty()) types = i;
@@ -48,7 +60,7 @@ inline std::string ProjectDeathExplosion(const std::string &name, const std::str
     const std::string stem = Lower(name.substr(0, name.size() - 4));
     int added = 0;
     for(const DeathBits &bits : kDeathBits) {
-        if(added >= room) break;
+        if(hasBits || (added >= room)) break;
         const std::string n = std::to_string(types + ++added);
         Set(lines, "explosionclass", "particleclass" + n, "\"" + stem + "." + bits.section + "\"");
         Set(lines, "explosionclass", "particlecount" + n, std::to_string(bits.count));
@@ -73,20 +85,150 @@ inline std::string ProjectDeathExplosion(const std::string &name, const std::str
         lines.push_back("AddYaw = " + Number(bits.yaw));
         lines.push_back("AddRoll = " + Number(bits.roll));
     }
+    if(added < room) {
+        const std::string n = std::to_string(types + ++added);
+        Set(lines, "explosionclass", "particleclass" + n, "\"" + stem + ".vrvsplash\"");
+        Set(lines, "explosionclass", "particlecount" + n, "1");
+        Set(lines, "explosionclass", "particleveloc" + n, "\"0.0 0.0 0.0\"");
+        lines.push_back("[vrvsplash]");
+        for(const char *const *line = kDeathSplash; *line; ++line) lines.push_back(*line);
+    }
+    if(hasBits && !added) return original;
     if(added) Set(lines, "explosionclass", "particletypes", std::to_string(types + added));
     return Join(lines);
 }
 
-// Classic wrecks (ClassicWrecks.h): for each hover craft whose death makes
-// the engine's crash model, vrv_wreck_<odf>, a powerup with the craft's
-// model that falls freely, tumbles and slides (no lift, no upright
-// tracking, little damping), that nobody can pick up (HitMask 0) and that
-// explodes as a crash does at the end of its lifespan; the craft itself
-// makes no crash any more. Craft already projected keep their projection.
+// The wreck's end (ClassicWrecks.h), vrv_wreckxpl.odf: the crash explosion
+// the player has (xvchxpl.odf; its damage, kick and sound unchanged) made a
+// show (the rings and the ball in the stock fire ring's orange): a
+// fireball, a wispy shock ring that always faces the viewer
+// (draw_sprite, ring.tga), a glowing ball swelling out (draw_sphere,
+// vsmoke.tga, like the stock craft death's shock), a dust splash spreading
+// along the ground under it (draw_planar, splash.tga), the craft death's
+// fire ring over the ground (draw_planar, ring.tga), and dust thrown out
+// along it. Without the original the same effects stand on the stock
+// crash's numbers.
+static const char *const kWreckExplosion = "vrv_wreckxpl";
+struct WreckBlast { const char *section; int count; const char *veloc, *posVar; const char *const *body; };
+static const char *const kWreckFireball[] = { "simulateBase = \"sim_smoke\"", "lifeTime = 0.9", "renderBase = \"draw_twirl\"",
+    "textureName = \"flame.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 230 190 255\"",
+    "finishColor = \"255 40 0 0\"", "startRadius = 5.0", "finishRadius = 9.0", "animateTime = 0.9", "rotationRate = 1.5", nullptr };
+static const char *const kWreckShock[] = { "simulateBase = \"sim_null\"", "lifeTime = 0.7", "renderBase = \"draw_sprite\"",
+    "textureName = \"ring.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 100 0 200\"",
+    "finishColor = \"255 5 40 0\"", "startRadius = 3.0", "finishRadius = 40.0", "animateTime = 0.7", nullptr };
+static const char *const kWreckBall[] = { "simulateBase = \"sim_null\"", "lifeTime = 0.5", "renderBase = \"draw_sphere\"",
+    "textureName = \"vsmoke.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 100 0 160\"",
+    "finishColor = \"255 5 40 0\"", "startRadius = 2.0", "finishRadius = 18.0", "animateTime = 0.5", nullptr };
+static const char *const kWreckSplash[] = { "simulateBase = \"sim_null\"", "lifeTime = 1.6", "renderBase = \"draw_planar\"",
+    "textureName = \"splash.tga\"", "textureBlend = \"srcalpha invsrcalpha modulatealpha\"", "startColor = \"150 130 105 230\"",
+    "finishColor = \"150 130 105 0\"", "startRadius = 3.0", "finishRadius = 30.0", "animateTime = 1.6", nullptr };
+static const char *const kWreckDust[] = { "simulateBase = \"sim_smoke\"", "lifeTime = 2.4", "renderBase = \"draw_twirl\"",
+    "textureName = \"smoke2.tga\"", "textureBlend = \"srcalpha invsrcalpha modulatealpha\"", "startColor = \"120 105 85 200\"",
+    "finishColor = \"120 105 85 0\"", "startRadius = 3.0", "finishRadius = 9.0", "animateTime = 2.4", "rotationRate = 0.8", nullptr };
+// The fire ring a craft's death draws over the ground: the stock xcarxpl.odf
+// [Ring], its numbers as they are (the owner asked for the same one).
+static const char *const kWreckRing[] = { "simulateBase = \"sim_null\"", "lifeTime = 0.5", "renderBase = \"draw_planar\"",
+    "textureName = \"ring.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 100 0 127\"",
+    "finishColor = \"255 5 40 0\"", "startRadius = 2.0", "finishRadius = 30.0", "animateTime = 0.5", nullptr };
+static const WreckBlast kWreckBlast[] = {
+    { "vrvfireball", 3, "6.0 4.0 6.0", "3.0 1.0 3.0", kWreckFireball },
+    { "vrvshock", 1, "0.0 0.0 0.0", "0.0 0.0 0.0", kWreckShock },
+    { "vrvball", 1, "0.0 0.0 0.0", "0.0 0.0 0.0", kWreckBall },
+    { "vrvsplash", 1, "0.0 0.0 0.0", "0.0 0.0 0.0", kWreckSplash },
+    { "vrvring", 1, "0.0 0.0 0.0", "0.0 0.0 0.0", kWreckRing },
+    { "vrvdust", 18, "22.0 1.5 22.0", "4.0 0.5 4.0", kWreckDust },
+};
+// Wreck weight classes: 1 hover craft, 2 tracked craft, 3 walkers. A
+// heavier wreck lasts longer and ends in a bigger blast: its effects (size,
+// count, length) and its damage and kick scaled up, and a walker's with the
+// light flash of a craft's death, like a small bomb; the kick stays well
+// short of a bomb's (the owner: "not an omega kick").
+struct WreckWeight { const char *life; float size, time, count, damage, damageRadius, kick; };
+static const WreckWeight kWreckWeights[4] = {
+    { "4.0", 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f },
+    { "4.0", 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f },
+    { "4.5", 1.5f, 1.15f, 1.5f, 1.5f, 1.5f, 1.3f },
+    { "5.0", 2.2f, 1.3f, 2.0f, 2.5f, 2.0f, 1.6f } };
+static const char *const kWreckFlash[] = { "simulateBase = \"sim_smoke\"", "lifeTime = 2.0", "renderBase = \"draw_light\"",
+    "startColor = \"255 140 20 2500\"", "finishColor = \"255 0 0 0\"", "startRadius = 100.0", "finishRadius = 20.0",
+    "animateTime = 2.0", "attenuateConstant = 1.0", "attenuateLinear = 0.0", "attenuateQuadratic = 15.0", "lensFlare = 0", nullptr };
+inline std::string WreckExplosionName(int tier) {
+    return (tier <= 1) ? std::string(kWreckExplosion) : std::string(kWreckExplosion) + std::to_string(tier);
+}
+// Walkers keep their own death (they fall in their death animation, no
+// wreck); their explosion is the vehicle death's (xvehxpl.odf) made the
+// heaviest, like a small bomb.
+static const char *const kWalkerExplosion = "vrv_walkerxpl";
+inline void ScaleValue(std::vector<std::string> &lines, const std::string &section, const std::string &key, float factor) {
+    const auto value = Get(lines, section, key);
+    if(!value.empty()) Set(lines, section, key, Number((float)atof(Unquote(value).c_str()) * factor));
+}
+inline std::string ProjectWreckExplosion(const std::string &original, int tier = 1, const std::string &named = std::string()) {
+    const WreckWeight &weight = kWreckWeights[(tier < 1) ? 1 : (tier > 3) ? 3 : tier];
+    const std::string name = named.empty() ? WreckExplosionName(tier) : named;
+    auto lines = Lines(!original.empty() ? original : std::string("[ExplosionClass]\nclassLabel = \"explosion\"\n"
+        "explSound = \"xsv1.wav\"\ndamageRadius = 10.0\ndamageValue(N) = 30\ndamageValue(L) = 20\ndamageValue(H) = 10\n"
+        "damageValue(S) = 20\ndamageValue(D) = 30\ndamageValue(A) = 10\nkickRadius = 20.0\nkickOmega = 1.0\nkickVeloc = 2.0\n"));
+    int types = 0;
+    for(int i = 1; i <= kMAX_PARTICLE_TYPES; ++i)
+        if(!Get(lines, "explosionclass", "particleclass" + std::to_string(i)).empty()) types = i;
+    const int declared = atoi(Get(lines, "explosionclass", "particletypes").c_str());
+    if(declared > types) types = declared;
+    std::vector<WreckBlast> blasts(std::begin(kWreckBlast), std::end(kWreckBlast));
+    if(tier >= 3) blasts.insert(blasts.begin() + 1, WreckBlast{ "vrvflash", 1, "0.0 0.0 0.0", "0.0 0.0 0.0", kWreckFlash });
+    int added = 0;
+    for(const WreckBlast &blast : blasts) {
+        if(types + added >= kMAX_PARTICLE_TYPES) break;
+        const std::string n = std::to_string(types + ++added);
+        Set(lines, "explosionclass", "particleclass" + n, "\"" + name + "." + blast.section + "\"");
+        Set(lines, "explosionclass", "particlecount" + n, std::to_string((int)(blast.count * weight.count + 0.5f)));
+        Set(lines, "explosionclass", "particleveloc" + n, std::string("\"") + blast.veloc + "\"");
+        Set(lines, "explosionclass", "particleposvar" + n, std::string("\"") + blast.posVar + "\"");
+        Set(lines, "explosionclass", "particleinherit" + n, "\"0.0 0.0 0.0\"");
+        lines.push_back("[" + std::string(blast.section) + "]");
+        for(const char *const *line = blast.body; *line; ++line) lines.push_back(*line);
+        if(tier < 2) continue;
+        for(const char *key : { "startradius", "finishradius" }) ScaleValue(lines, blast.section, key, weight.size);
+        for(const char *key : { "lifetime", "animatetime" }) ScaleValue(lines, blast.section, key, weight.time);
+    }
+    Set(lines, "explosionclass", "particletypes", std::to_string(types + added));
+    if(tier >= 2) {
+        ScaleValue(lines, "explosionclass", "damageradius", weight.damageRadius);
+        ScaleValue(lines, "explosionclass", "kickradius", weight.damageRadius);
+        for(const char *key : { "kickveloc", "kickomega" }) ScaleValue(lines, "explosionclass", key, weight.kick);
+        // damageValue(N) and the like: keys the ini helpers do not address.
+        std::string section;
+        for(auto &line : lines) {
+            const auto s = Section(line);
+            if(!s.empty()) { section = s; continue; }
+            const auto at = line.find('=');
+            if((section != "explosionclass") || (at == std::string::npos) || Lower(Trim(line.substr(0, at))).compare(0, 12, "damagevalue(")) continue;
+            line = Trim(line.substr(0, at)) + " = " + std::to_string((int)(atof(Value(line).c_str()) * weight.damage + 0.5f));
+        }
+    }
+    return Join(lines);
+}
+
+// Classic wrecks (ClassicWrecks.h): for each hover craft, tracked craft and
+// walker that may make the engine's crash model, vrv_wreck_<odf>, a powerup
+// with the craft's model that falls freely, tumbles and slides (no lift, no
+// upright tracking, little damping), that nobody can pick up (HitMask 0)
+// and that explodes as a crash does at the end of its lifespan; the craft
+// itself makes no crash any more. Craft already projected keep their
+// projection.
 static const char *const kHoverRoots[] = { "apc", "artillery", "assaulthover", "commvehicleh", "constructionrig", "deployable",
     "deploybuildingh", "hover", "howitzer", "minelayer", "morphtank", "recyclervehicleh", "sav", "scavengerh", "serviceh",
     "tug", "turrettank", "wingman" };
-static const char *const kWreckLife = "4.0"; // seconds from the death: the throw, then two or three on the ground
+// Tracked craft and walkers get wrecks too (the owner): thrown over and
+// ending in a bigger blast by their weight (WreckWeight above).
+static const char *const kTrackedRoots[] = { "assaulttank", "recyclervehicle", "scavenger", "service" };
+static const char *const kWalkerRoots[] = { "iv_walker", "fv_walker", "walker" };
+inline int WreckTier(const std::string &root) {
+    if(std::find(std::begin(kHoverRoots), std::end(kHoverRoots), root) != std::end(kHoverRoots)) return 1;
+    if(std::find(std::begin(kTrackedRoots), std::end(kTrackedRoots), root) != std::end(kTrackedRoots)) return 2;
+    if(std::find(std::begin(kWalkerRoots), std::end(kWalkerRoots), root) != std::end(kWalkerRoots)) return 3;
+    return 0;
+}
 inline bool NoFlag(const std::string &value) {
     const auto v = Lower(Unquote(Trim(value)));
     return !v.empty() && ((v[0] == '0') || (v[0] == 'f') || (v[0] == 'n'));
@@ -105,7 +247,15 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
     for(const auto &file : texts) {
         const auto name = file.first.substr(0, file.first.size() - 4);
         const auto root = RootClass(source, name);
-        if(std::find(std::begin(kHoverRoots), std::end(kHoverRoots), root) == std::end(kHoverRoots)) continue;
+        const int tier = WreckTier(root);
+        if(!tier) continue;
+        if(tier >= 3) {
+            // A walker: no wreck, the heaviest explosion at its death.
+            auto walker = Lines(file.second);
+            Set(walker, "gameobjectclass", "explosionname", std::string("\"") + kWalkerExplosion + "\"");
+            projected[file.first] = Join(walker);
+            continue;
+        }
         if(NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
         const auto geometry = InheritedIniValue(source, name, "gameobjectclass", "geometryname");
         const std::string wreck = "vrv_wreck_" + name + ".odf";
@@ -114,16 +264,55 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
         std::vector<std::string> lines = { "// VRV: the classic wreck of " + name + " (RuntimeFx.h, ClassicWrecks.h).",
             "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry };
         if(!scale.empty()) lines.push_back("geometryScale = " + scale);
-        for(const char *line : { "explosionName = \"xvchxpl\"", "maxHealth = 400", "canDetect = false", "radarSignature = 0",
-                "heatSignature = 0", "imageSignature = 0", "unitName = \"Wreck\"", "aiName = \"PowerUpProcess\"",
+        // Preserve a craft's explicit collision mesh/scale and mass. The
+        // engine derives the box from the model when collisionName is absent.
+        for(const char* key:{"collisionName","collisionScale","mass"}) {
+            const auto value=InheritedIniValue(source,name,"gameobjectclass",Lower(key));
+            if(!value.empty()) lines.push_back(std::string(key)+" = "+value);
+        }
+        lines.push_back("canCollide = true");
+        lines.push_back("boxCollide = true");
+        // A wreck has no info card: without this, looking at one prints
+        // "attempted to use info 'vrv_wreck_....inf' which does not exist".
+        lines.push_back("ignoreMissingInf = true");
+        // It burns as the engine's crash did: the craft's destroyed-state
+        // damage effect (smoke, flame and light, dmgvhcl4 by default) for the
+        // whole lifespan, on one of the craft's own effect hard points (an
+        // effect renders only on an hp_ piece; hover dust first, it sits in
+        // the middle of the hull). A craft without one does not burn.
+        auto burn = Unquote(InheritedIniValue(source, name, "craftclass", "damageeffect4"));
+        if(burn.empty()) burn = Unquote(InheritedIniValue(source, name, "gameobjectclass", "damageeffect4"));
+        if(burn.empty()) burn = "dmgvhcl4";
+        std::string piece;
+        for(const char *prefix : { "hp_dust", "hp_" })
+            for(int i = 1; (i <= 16) && piece.empty(); ++i) {
+                const auto hard = Unquote(InheritedIniValue(source, name, "gameobjectclass", "effecthard" + std::to_string(i)));
+                if(Lower(hard).compare(0, strlen(prefix), prefix) == 0) piece = hard;
+            }
+        if(!piece.empty() && (Lower(burn) != "null")) {
+            lines.push_back("effectHard1 = \"" + piece + "\"");
+            lines.push_back("effectName1 = \"" + burn + "\"");
+        }
+        // Zero health means indestructible: the killing blast and later shots
+        // must not remove the wreck before its lifespan expires.
+        lines.push_back("explosionName = \"" + WreckExplosionName(tier) + "\"");
+        // It keeps the craft's name, as a dead craft did in the first
+        // Battlezone ("Warrior" over the wreck, not "Wreck").
+        const auto unitName = InheritedIniValue(source, name, "gameobjectclass", "unitname");
+        lines.push_back("unitName = " + (Unquote(unitName).empty() ? std::string("\"Wreck\"") : unitName));
+        for(const char *line : { "maxHealth = 0", "canDetect = false", "radarSignature = 0",
+                "heatSignature = 0", "imageSignature = 0", "aiName = \"PowerUpProcess\"",
                 "[PowerUpClass]", "HitMask = 0", "PowerupClassProvides = 0", "FLOAT_HEIGHT = 0.0", "LIFT_SPRING = 0.0",
-                "LIFT_DAMP = 0.0", "SlowFall = false", "FallSpeed = 80.0", "alphaTrack = 0.0", "alphaDamp = 0.3",
+                "LIFT_DAMP = 0.0", "SlowFall = false", "FallSpeed = 80.0", "alphaTrack = 0.0", "alphaDamp = 0.0",
                 "StationaryAlphaTrackX = 0.0", "StationaryAlphaTrackY = 0.0", "StationaryAlphaTrackZ = 0.0",
-                "StationaryAlphaDampX = 0.6", "StationaryAlphaDampY = 0.6", "StationaryAlphaDampZ = 0.6",
-                "StationaryVelocDampX = 0.6", "StationaryVelocDampY = 0.6", "StationaryVelocDampZ = 0.6",
+                "StationaryAlphaDampX = 0.0", "StationaryAlphaDampY = 0.0", "StationaryAlphaDampZ = 0.0",
+                "StationaryVelocDampX = 0.0", "StationaryVelocDampY = 0.0", "StationaryVelocDampZ = 0.0",
                 "ExplodeEndOfLifespan = true" })
             lines.push_back(line);
-        lines.insert(lines.begin() + 4, std::string("lifeSpan = ") + kWreckLife);
+        // The weight class, for the throw (ClassicWrecks.cpp).
+        lines.push_back("[VrvWreck]");
+        lines.push_back("tier = " + std::to_string(tier));
+        lines.insert(lines.begin() + 4, std::string("lifeSpan = ") + kWreckWeights[tier].life);
         projected.emplace(wreck, Join(lines));
         const auto &key = file.first;
         auto craft = Lines(file.second);
@@ -132,6 +321,129 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
         ++wrecks;
     }
     return wrecks;
+}
+
+// Dark wrecks, as burnt-out craft: each wreck shows a copy of its craft's
+// baked mesh (DOCB) whose materials are darkened copies of the craft's. A
+// .material is text: [solid] diffuse/ambient/specular/emissive colours and
+// [texture] maps; the mesh names each material it uses as a 16-bit length
+// (with the terminator), the name and a 0 (the four bytes before it are the
+// same for every name: no hash). The copies' names keep the length, so the
+// mesh changes only in those bytes: the base name's letters turned by 13
+// and digits by 5 ("ivscout00_1.material" -> "vifpbhg55_6.material").
+static const float kDARK_COLOUR = 0.2f, kDARK_SHINE = 0.25f;
+inline char DarkChar(char c) {
+    if((c >= 'a') && (c <= 'z')) return (char)('a' + (c - 'a' + 13) % 26);
+    if((c >= 'A') && (c <= 'Z')) return (char)('A' + (c - 'A' + 13) % 26);
+    if((c >= '0') && (c <= '9')) return (char)('0' + (c - '0' + 5) % 10);
+    return c;
+}
+inline std::string DarkName(const std::string &name) {
+    std::string dark = name;
+    const auto dot = name.find_last_of('.');
+    for(size_t i = 0; i < ((dot == std::string::npos) ? name.size() : dot); ++i) dark[i] = DarkChar(dark[i]);
+    return dark;
+}
+// A baked mesh's exact bytes (LoadFile may add a terminator): DOCB, version
+// and layout 1, and the length after the 52-byte header at 48. Empty for
+// anything else.
+inline std::string MeshBytes(std::string bytes) {
+    if((bytes.size() < 52) || bytes.compare(0, 4, "DOCB")) return std::string();
+    uint32_t version = 0, layout = 0, length = 0;
+    memcpy(&version, &bytes[4], 4); memcpy(&layout, &bytes[8], 4); memcpy(&length, &bytes[48], 4);
+    if((version != 1) || (layout != 1) || (length > bytes.size() - 52)) return std::string();
+    bytes.resize(52 + (size_t)length);
+    return bytes;
+}
+// Renames every material Mesh names to its dark copy, in place; returns the
+// original names (each once), none when the mesh names none.
+inline std::vector<std::string> DarkenMesh(std::string &Mesh) {
+    std::vector<std::string> names;
+    static const std::string kExtension(".material\0", 10);
+    for(size_t at = Mesh.find(kExtension); at != std::string::npos; at = Mesh.find(kExtension, at + 1)) {
+        const size_t end = at + 9; // the terminator
+        for(size_t length = 10; (length <= 255) && (length + 2 <= end); ++length) {
+            uint16_t stored = 0;
+            memcpy(&stored, &Mesh[end - length - 2], 2);
+            if(stored != length + 1) continue;
+            const std::string name = Mesh.substr(end - length, length);
+            if(!SafeName(name, ".material")) break;
+            const std::string dark = DarkName(name);
+            memcpy(&Mesh[end - length], dark.data(), length);
+            if(std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+            break;
+        }
+    }
+    return names;
+}
+// A material burnt out: its colours a fifth, its shine a quarter, no glow
+// (no emissive colour or map) and no team colour (no teamColor mask: the
+// team's bright red stayed on a dark wreck, seen in play); its other maps
+// as they are.
+inline std::string DarkMaterial(const std::string &text) {
+    std::vector<std::string> out;
+    std::string section;
+    for(const auto &line : Lines(text)) {
+        const auto s = Section(line);
+        if(!s.empty()) { section = s; out.push_back(line); continue; }
+        const auto key = Key(line);
+        if((section == "texture") && ((key == "emissive") || (key == "teamcolor"))) continue;
+        if((section == "solid") && ((key == "diffuse") || (key == "ambient") || (key == "specular") || (key == "emissive"))) {
+            float c[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            if(sscanf_s(Value(line).c_str(), "%f %f %f %f", &c[0], &c[1], &c[2], &c[3]) >= 3) {
+                const float scale = (key == "emissive") ? 0.0f : (key == "specular") ? kDARK_SHINE : kDARK_COLOUR;
+                char value[96];
+                snprintf(value, sizeof(value), "%f  %f  %f  %f", c[0] * scale, c[1] * scale, c[2] * scale, c[3]);
+                out.push_back(key + " = " + value);
+                continue;
+            }
+        }
+        out.push_back(line);
+    }
+    return Join(out);
+}
+// Gives every wreck in Projected its dark mesh and materials (Read gives a
+// game file's bytes, empty when it has none). A mesh that cannot be read,
+// is no DOCB or names no material keeps the craft's look. Returns the
+// wrecks made dark.
+inline int ProjectDarkWrecks(std::map<std::string, std::string> &projected, const std::function<std::string(const std::string&)> &read) {
+    std::map<std::string, std::string> geometries; // the craft's, lower case -> the dark one ("" when none)
+    std::map<std::string, std::string> files;
+    int dark = 0;
+    for(auto &file : projected) {
+        if(file.first.compare(0, 10, "vrv_wreck_")) continue;
+        auto lines = Lines(file.second);
+        const auto geometry = Unquote(Get(lines, "gameobjectclass", "geometryname"));
+        const auto dot = geometry.find_last_of('.');
+        if(geometry.empty() || (dot == std::string::npos) || !SafeName(geometry, geometry.substr(dot))) continue;
+        auto found = geometries.find(Lower(geometry));
+        if(found == geometries.end()) {
+            const std::string meshName = geometry.substr(0, dot) + ".msh";
+            std::string mesh = MeshBytes(read(meshName));
+            const auto materials = DarkenMesh(mesh);
+            std::map<std::string, std::string> made;
+            bool whole = !materials.empty();
+            for(const auto &material : materials) {
+                auto text = read(material);
+                if(!text.empty() && (text.back() == '\0')) text.pop_back(); // LoadFile's terminator
+                if(text.empty() || (text.find('\0') != std::string::npos)) { whole = false; break; }
+                made.emplace(DarkName(material), DarkMaterial(text));
+            }
+            std::string darkGeometry;
+            if(whole) {
+                darkGeometry = DarkName(geometry);
+                made.emplace(DarkName(meshName), mesh);
+                files.insert(made.begin(), made.end());
+            }
+            found = geometries.emplace(Lower(geometry), darkGeometry).first;
+        }
+        if(found->second.empty()) continue;
+        Set(lines, "gameobjectclass", "geometryname", "\"" + found->second + "\"");
+        file.second = Join(lines);
+        ++dark;
+    }
+    projected.insert(files.begin(), files.end());
+    return dark;
 }
 
 // The death explosions the player has, projected; one that is missing (a

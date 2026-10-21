@@ -23,8 +23,8 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, ORDERS = 29,
-	GRAPHICS = 45, FOV = 45, ANISOTROPY = 46, COUNT = 47 };
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43, ORDERS = 44,
+	GRAPHICS = 60, FOV = 60, ANISOTROPY = 61, COUNT = 62 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -60,6 +60,27 @@ static const Option options[COUNT] = {
 	// by default (seen in play: the box hung over the view). The game's own
 	// switch; VRV keeps its choice. The landing page stays at ORDERS - 1.
 	{ "options.play.taunts", 0, 1, 0 },
+	// SCREEN..SCREEN_END, Esc > Play > VRV Screen (UnitOrders::ScreenEffects),
+	// the player's own view: the red screen when hit (strength, % opacity,
+	// colour and, last, tenths of a second), and a flash in a pod's colour
+	// when a pod repairs or rearms the ship (strength, tenths of a second,
+	// colour). Faint and short by default, as the owner set them in play
+	// (0.3.12): the game's own red is too bright and too long.
+	{ "vrv.view.hitflash", 0, 100, 25 },
+	{ "vrv.view.hitred", 0, 255, 255 },
+	{ "vrv.view.hitgreen", 0, 255, 0 },
+	{ "vrv.view.hitblue", 0, 255, 0 },
+	{ "vrv.view.podflash", 0, 100, 10 },
+	{ "vrv.view.podtime", 1, 20, 2 },
+	{ "vrv.view.podred", 0, 255, 40 },
+	{ "vrv.view.podgreen", 0, 255, 120 },
+	{ "vrv.view.podblue", 0, 255, 255 },
+	{ "vrv.view.ammoflash", 0, 100, 0 },
+	{ "vrv.view.ammotime", 1, 20, 1 },
+	{ "vrv.view.ammored", 0, 255, 0 },
+	{ "vrv.view.ammogreen", 0, 255, 1 },
+	{ "vrv.view.ammoblue", 0, 255, 0 },
+	{ "vrv.view.hittime", 1, 20, 1 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },
@@ -88,7 +109,8 @@ inline void Defaults(int *values)
 {
 	for(int i = 0; i < COUNT; ++i) values[i] = options[i].initial;
 }
-inline bool Path(wchar_t *path, size_t capacity)
+// Name: a file in the profile folder.
+inline bool ProfileFile(wchar_t *path, size_t capacity, const wchar_t *Name)
 {
 	size_t size = 0;
 	GetOutputPath(size, NULL);
@@ -96,7 +118,11 @@ inline bool Path(wchar_t *path, size_t capacity)
 	if((size == 0) || (size > _countof(root)) || !GetOutputPath(size, root)) return false;
 	const size_t length = wcslen(root);
 	const wchar_t *separator = (length && ((root[length - 1] == L'\\') || (root[length - 1] == L'/'))) ? L"" : L"\\";
-	return swprintf_s(path, capacity, L"%s%sVRV-preferences.txt", root, separator) > 0;
+	return swprintf_s(path, capacity, L"%s%s%s", root, separator, Name) > 0;
+}
+inline bool Path(wchar_t *path, size_t capacity)
+{
+	return ProfileFile(path, capacity, L"VRV-preferences.txt");
 }
 // Seen (optional): which settings the file holds.
 inline bool Load(int *values, bool *Seen = NULL)
@@ -145,6 +171,12 @@ inline bool Load(int *values, bool *Seen = NULL)
 	if(before312 && values[HEAL_FACTORY]==30) values[HEAL_FACTORY]=50;
 	if(before312 && values[HEAL_BUILDINGS]==0) values[HEAL_BUILDINGS]=35;
 	if(before312 && values[DEFEND_DEEPNESS]==40) values[DEFEND_DEEPNESS]=100;
+	// Screen flashes from before the hit length: the old bright defaults (the
+	// game's own red, pods at 60 %), all but always untouched, become the faint
+	// new ones; a strength the player chose stays.
+	if(!seen[HIT_TIME] && values[HIT_FLASH]==100) values[HIT_FLASH]=options[HIT_FLASH].initial;
+	if(!seen[HIT_TIME] && values[POD_FLASH]==60) values[POD_FLASH]=options[POD_FLASH].initial;
+	if(!seen[HIT_TIME] && values[AMMO_FLASH]==60) values[AMMO_FLASH]=options[AMMO_FLASH].initial;
 	const bool ok = !ferror(file);
 	fclose(file);
 	if(Seen) memcpy(Seen, seen, sizeof(seen));
@@ -177,6 +209,15 @@ inline void Apply(const int *values, int first, int end)
 {
 	for(int i = first; i < end; ++i) IFace_SetInteger(options[i].name, values[i]);
 }
+// Talkative AI before a mission's first taunt: the game-start taunt comes
+// before the orders apply the profile, and the game's own switch is on by
+// default (seen in play). The profile's choice; the default in a network game.
+inline void ApplyTaunts(void)
+{
+	int values[COUNT];
+	Load(values);
+	Apply(values, TAUNTS, TAUNTS + 1);
+}
 inline bool Changed(int *seen, int first, int end)
 {
 	if(IsNetworkOn()) return false;
@@ -191,6 +232,77 @@ inline bool Changed(int *seen, int first, int end)
 	if(!Store(profile)) return false;
 	for(int i = first; i < end; ++i) seen[i] = now[i];
 	return true;
+}
+// The game's own limit on screen colours, GamePrefs.ini MaxColorFade: 2.0 by
+// default, the most a colour fade shows (seconds and, up to 1, opacity). The
+// game takes it from the profile's addon\LocalPrefs.ini as it starts. Its
+// red screen when hit lands after VRV's turn, so under fire only this limit
+// keeps it down (seen in play: at 0 % the screen stayed red). VRV writes the
+// file while it is VRV's (its first line); a LocalPrefs.ini the player wrote
+// stays as it is.
+static const float kGAME_FADE_LIMIT = 2.0f;
+static const char kLIMIT_MARK[] = "// VRV: Esc > Play > VRV Screen";
+inline bool LimitPath(wchar_t *path, size_t capacity)
+{
+	return ProfileFile(path, capacity, L"addon\\LocalPrefs.ini");
+}
+// The limit in this game: the MaxColorFade of a LocalPrefs.ini written before
+// the game started, else the game's own.
+inline float StartLimit(void)
+{
+	wchar_t path[1100];
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	FILETIME created, exited, kernel, user;
+	if(!LimitPath(path, _countof(path)) || !GetFileAttributesExW(path, GetFileExInfoStandard, &data) ||
+		!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) ||
+		(CompareFileTime(&data.ftLastWriteTime, &created) >= 0))
+		return kGAME_FADE_LIMIT;
+	FILE *file = NULL;
+	if(_wfopen_s(&file, path, L"r") != 0) return kGAME_FADE_LIMIT;
+	float limit = kGAME_FADE_LIMIT;
+	char line[256];
+	while(fgets(line, sizeof(line), file))
+	{
+		float value = 0.0f;
+		if((_strnicmp(line, "MaxColorFade", 12) == 0) && (sscanf_s(line + 12, " = %f", &value) == 1)) limit = value;
+	}
+	fclose(file);
+	return (limit < 0.0f) ? 0.0f : limit;
+}
+// Percent: the limit as a strength, 100 % full opacity (1.0); 0 % writes
+// 0.01 (1 %, 10 ms: nothing to see), never 0, which the game's notes leave
+// open as perhaps "no limit". False when the file is the player's own or
+// cannot be written.
+inline bool StoreLimit(int Percent)
+{
+	wchar_t path[1100], temporary[1120], folder[1100];
+	if(!LimitPath(path, _countof(path)) || !ProfileFile(folder, _countof(folder), L"addon") ||
+		(swprintf_s(temporary, L"%s.tmp", path) < 0))
+		return false;
+	char text[640];
+	if(sprintf_s(text, "%s writes this file; the game reads it as it starts.\n"
+		"// The game's limit on screen colours (its own is 2.0): the strongest of the hit\n"
+		"// and pod flash strengths there. A LocalPrefs.ini without the first line is the\n"
+		"// player's own, and VRV leaves it as it is.\n"
+		"[UserPrefs]\nMaxColorFade = %.2f\n", kLIMIT_MARK, (float)((Percent > 0) ? Percent : 1) / 100.0f) < 0)
+		return false;
+	FILE *file = NULL;
+	if(_wfopen_s(&file, path, L"r") == 0)
+	{
+		char old[1024];
+		const size_t length = fread(old, 1, sizeof(old) - 1, file);
+		fclose(file);
+		old[length] = '\0';
+		if(strncmp(old, kLIMIT_MARK, sizeof(kLIMIT_MARK) - 1) != 0) return false;
+		if(strcmp(old, text) == 0) return true;
+	}
+	CreateDirectoryW(folder, NULL);
+	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
+	bool ok = fputs(text, file) >= 0;
+	if(fclose(file) != 0) ok = false;
+	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+	if(!ok) _wremove(temporary);
+	return ok;
 }
 }
 #endif

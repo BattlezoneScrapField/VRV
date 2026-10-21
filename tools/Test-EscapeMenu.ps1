@@ -45,12 +45,13 @@ try {
 	Assert ($text.IndexOf('Exec("vrv_escape_orders.cfg");') -gt $text.IndexOf('Exec("vrv_escape_aces.cfg");')) 'The page runs after the block.'
 	Assert ((Count $text 'Exec("vrv_escape_heal.cfg");') -eq 1) 'The Heal All page must be run once.'
 	Assert ($text.IndexOf('Exec("vrv_escape_heal.cfg");') -gt $text.IndexOf('Exec("vrv_escape_orders.cfg");')) 'The Heal All page runs after VRV Orders.'
+	Assert ((Count $text 'Exec("vrv_escape_screen.cfg");') -eq 1) 'The VRV Screen page must be run once.'
 	# Per event: the block's action, then the page's (none on ActivateSelf).
 	$expect = @{ 'Control::ActivateSelf' = @('Activate', $null); 'Control::DeactivateSelf' = @('Deactivate', 'Deactivate')
 		'Play' = @('FadeIn', 'FadeOut'); 'Graphic' = @('FadeOut', 'FadeOut'); 'Sound' = @('FadeOut', 'FadeOut')
 		'Load' = @('FadeOut', 'FadeOut'); 'Input' = @('FadeOut', 'FadeOut') }
 	foreach ($e in $expect.GetEnumerator()) {
-		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
+		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeScreen`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
 		$callback=if($e.Key -eq 'Control::ActivateSelf') { '\s*Cmd\("script\.vrv\.escape\.enter"\);[^\r\n]*' } elseif($e.Key -eq 'Control::DeactivateSelf') { '\s*Cmd\("script\.vrv\.escape\.leave"\);[^\r\n]*' } else { '' }
 		$navAction=if($e.Key -in @('Control::ActivateSelf','Control::DeactivateSelf')) {'Deactivate'} else {'FadeOut'}
 		$m = [regex]::Match($text, "(?s)OnEvent\(`"$([regex]::Escape($e.Key))`"\)\s*\{\s*Cmd\([^;]*;\s*$($e.Value[0])\(`"\|VrvEscapeAces`"\);$pageAction$callback\s*$navAction\(`"\|VrvEscapeNetwork`"\);[^\r\n]*\s*\}")
@@ -59,6 +60,7 @@ try {
 	Assert ((Count $text '|VrvEscapeAces') -eq $expect.Count) 'No other event touches the block.'
 	Assert ((Count $text '|VrvEscapeOrders') -eq ($expect.Count - 1)) 'No other event touches the page.'
 	Assert ((Count $text '|VrvEscapeHeal') -eq ($expect.Count - 1)) 'No other event touches the Heal All page.'
+	Assert ((Count $text '|VrvEscapeScreen') -eq ($expect.Count - 1)) 'No other event touches the VRV Screen page.'
 	foreach ($e in $events) { Assert ($text.Contains("Cmd(`"x.$($e.Replace(':', ''))`");")) "The game's $e commands must stay." }
 
 	# Its own output first in the search order: the same file again.

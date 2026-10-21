@@ -42,10 +42,10 @@ int main() {
             const std::vector<std::string> expected={"hud:vrv_runtime_command.cfg",net?"menu:bznopause.cfg":"menu:bzescape.cfg","raw:vrv_runtime_keys.cfg"};
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
-            Check(deactivated.size()==14,"all custom controls start inactive");
+            Check(deactivated.size()==15,"all custom controls start inactive");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==14,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==15,"every later gameplay tick must be a no-op");
             const auto required=resources;
             for(const auto& missing:required) {
                 Reset(net); resources.erase(missing);

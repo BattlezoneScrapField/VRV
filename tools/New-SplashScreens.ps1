@@ -1,18 +1,21 @@
 <# Makes VRV's splash screens (splashscreen\*.png and *.jpg, vacuum34's art)
-   into the DDS files the game shows while it starts (src/shared/SplashScreen.cpp
-   puts one of them in place at random for the next start):
-   build\splash\vrv_splash01.dds and on, in the order of the number in each
-   source name, and intro.dds, the first one, for the very first start.
+   into the pictures the game shows while it starts: build\splash\
+   vrv_splash01.jpg and on, in the order of the number in each source name,
+   and intro.dds, the first one, for the very first start.
+   src/shared/SplashScreen.cpp makes one of the JPEGs the DDS of the next
+   start at random (BC7 sRGB, as here).
 
    Each is 1920x1080 like the stock intro.dds (art cut wider for the cinema
-   keeps all of it, with black bars; smaller art scaled up), BC7 sRGB
-   without mips: 2 MB.
-   The stock BC1 takes 1 MB but loses faint stars, thin lines and gradients
+   keeps all of it, with black bars; smaller art scaled up); the game
+   stretches it to the screen, 4K too. A JPEG at quality 92 takes about half
+   a megabyte where the BC7 DDS takes 2 MB: 155 splash screens as DDS would
+   have added 320 MB to the item. intro.dds is BC7 sRGB without mips (2 MB):
+   the stock BC1 takes 1 MB but loses faint stars, thin lines and gradients
    (38-43 dB against the source, BC7 46-52 dB); 1600x900 BC7 blurs the text
    (40-43 dB); uncompressed 1920x1080 takes 8 MB.
 
-   texconv (Microsoft DirectXTex) encodes. The first run fetches it into
-   tools\DirectXTex and keeps it only with a valid Microsoft signature.
+   texconv (Microsoft DirectXTex) encodes intro.dds. The first run fetches it
+   into tools\DirectXTex and keeps it only with a valid Microsoft signature.
    Outputs are made again only when a source changes. Returns the outputs. #>
 [CmdletBinding()]
 param(
@@ -25,7 +28,7 @@ $repo = if ($SourceRoot) { [IO.Path]::GetFullPath($SourceRoot) } else { Split-Pa
 $sources = Join-Path $repo 'splashscreen'
 if (-not $OutDir) { $OutDir = Join-Path $repo 'build\splash' }
 if (-not $TexConv) { $TexConv = Join-Path $repo 'tools\DirectXTex\texconv.exe' }
-$width = 1920; $height = 1080
+$width = 1920; $height = 1080; $quality = 92
 # DX10 header, DXGI_FORMAT_BC7_UNORM_SRGB, one mip: 16 bytes for each 4x4 block.
 $ddsLength = 148 + ($width / 4) * ($height / 4) * 16
 if (-not (Test-Path -LiteralPath $sources -PathType Container)) { return @() }
@@ -37,10 +40,20 @@ $numbered = @($files | ForEach-Object {
 	[pscustomobject]@{ Number = [int]$m.Value; File = $_ }
 } | Sort-Object Number)
 if (-not $numbered.Count) { return @() }
-if ($numbered.Count -gt 99) { throw 'More than 99 splash screens (vrv_splash01..99).' }
+if ($numbered.Count -gt 999) { throw 'More than 999 splash screens (vrv_splash01..999).' }
 $dup = $numbered | Group-Object Number | Where-Object Count -gt 1 | Select-Object -First 1
 if ($dup) { throw "Two splash screens share number $($dup.Name): $(@($dup.Group.File.Name) -join ', ')" }
 
+Add-Type -AssemblyName System.Drawing
+function Test-Picture([string]$Path) {
+	if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+	$stream = [IO.File]::OpenRead($Path)
+	try {
+		$image = [Drawing.Image]::FromStream($stream, $false, $false)
+		try { return ($image.RawFormat.Guid -eq [Drawing.Imaging.ImageFormat]::Jpeg.Guid) -and ($image.Width -eq $width) -and ($image.Height -eq $height) }
+		finally { $image.Dispose() }
+	} catch { return $false } finally { $stream.Dispose() }
+}
 function Test-Splash([string]$Path) {
 	if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
 	$bytes = [IO.File]::ReadAllBytes($Path)
@@ -51,13 +64,13 @@ function Test-Splash([string]$Path) {
 }
 
 $outputs = @()
-for ($i = 0; $i -lt $numbered.Count; $i++) { $outputs += Join-Path $OutDir ('vrv_splash{0:D2}.dds' -f ($i + 1)) }
-$outputs += Join-Path $OutDir 'intro.dds'
+for ($i = 0; $i -lt $numbered.Count; $i++) { $outputs += Join-Path $OutDir ('vrv_splash{0:D2}.jpg' -f ($i + 1)) }
+$intro = Join-Path $OutDir 'intro.dds'
 # The sources and this script: a new layout rule makes them all again.
 $stamp = (@((Get-FileHash -LiteralPath $PSCommandPath).Hash) + @($numbered | ForEach-Object { '{0}|{1}|{2}' -f $_.File.Name, $_.File.Length, $_.File.LastWriteTimeUtc.Ticks })) -join "`n"
 $stampFile = Join-Path $OutDir 'sources.txt'
-$current = (Test-Path -LiteralPath $stampFile) -and ([IO.File]::ReadAllText($stampFile) -eq $stamp) -and
-	-not @($outputs | Where-Object { -not (Test-Splash $_) }).Count
+$current = (Test-Path -LiteralPath $stampFile) -and ([IO.File]::ReadAllText($stampFile) -eq $stamp) -and (Test-Splash $intro) -and
+	-not @($outputs | Where-Object { -not (Test-Picture $_) }).Count
 if (-not $current) {
 	if (-not (Test-Path -LiteralPath $TexConv -PathType Leaf)) {
 		$download = Join-Path ([IO.Path]::GetTempPath()) ('VRV-texconv-' + [guid]::NewGuid().ToString('N'))
@@ -76,7 +89,9 @@ if (-not $current) {
 			Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
 		}
 	}
-	Add-Type -AssemblyName System.Drawing
+	$jpeg = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.FormatID -eq [Drawing.Imaging.ImageFormat]::Jpeg.Guid }
+	$parameters = New-Object Drawing.Imaging.EncoderParameters 1
+	$parameters.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$quality)
 	$work = Join-Path ([IO.Path]::GetTempPath()) ('VRV-splash-' + [guid]::NewGuid().ToString('N'))
 	New-Item -ItemType Directory -Path $work | Out-Null
 	try {
@@ -102,23 +117,25 @@ if (-not $current) {
 						$attributes.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY) # no dark seam at the edges
 						$graphics.DrawImage($image, $place, 0, 0, $image.Width, $image.Height, [Drawing.GraphicsUnit]::Pixel, $attributes)
 					} finally { $graphics.Dispose() }
-					$bitmap.Save((Join-Path $work ('vrv_splash{0:D2}.png' -f ($i + 1))), [Drawing.Imaging.ImageFormat]::Png)
+					if ($i -eq 0) { $bitmap.Save((Join-Path $work 'intro.png'), [Drawing.Imaging.ImageFormat]::Png) }
+					$bitmap.Save((Join-Path $work ('vrv_splash{0:D2}.jpg' -f ($i + 1))), $jpeg, $parameters)
 				} finally { $bitmap.Dispose() }
 			} finally { $image.Dispose() }
 		}
-		& $TexConv -nologo -y -f BC7_UNORM_SRGB -srgb -m 1 -o $work (Join-Path $work 'vrv_splash*.png') | Out-Null
+		& $TexConv -nologo -y -f BC7_UNORM_SRGB -srgb -m 1 -o $work (Join-Path $work 'intro.png') | Out-Null
 		if ($LASTEXITCODE) { throw "texconv failed ($LASTEXITCODE)." }
+		if (-not (Test-Splash (Join-Path $work 'intro.dds'))) { throw "texconv made no 1920x1080 BC7 sRGB DDS for $($numbered[0].File.Name)." }
 		New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-		Get-ChildItem -LiteralPath $OutDir -File -Filter 'vrv_splash*.dds' | Remove-Item -Force
+		Get-ChildItem -LiteralPath $OutDir -File | Where-Object { $_.Name -like 'vrv_splash*' } | Remove-Item -Force
 		for ($i = 0; $i -lt $numbered.Count; $i++) {
-			$made = Join-Path $work ('vrv_splash{0:D2}.dds' -f ($i + 1))
-			if (-not (Test-Splash $made)) { throw "texconv made no 1920x1080 BC7 sRGB DDS for $($numbered[$i].File.Name)." }
+			$made = Join-Path $work ('vrv_splash{0:D2}.jpg' -f ($i + 1))
+			if (-not (Test-Picture $made)) { throw "No 1920x1080 JPEG made for $($numbered[$i].File.Name)." }
 			Copy-Item -LiteralPath $made -Destination $outputs[$i]
 		}
-		Copy-Item -LiteralPath $outputs[0] -Destination (Join-Path $OutDir 'intro.dds') -Force
+		Copy-Item -LiteralPath (Join-Path $work 'intro.dds') -Destination $intro -Force
 		[IO.File]::WriteAllText($stampFile, $stamp)
 	} finally {
 		Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 	}
 }
-$outputs | ForEach-Object { Get-Item -LiteralPath $_ }
+($outputs + $intro) | ForEach-Object { Get-Item -LiteralPath $_ }

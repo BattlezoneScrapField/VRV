@@ -129,6 +129,22 @@ bool PrepareWorkshopRuntimeData()
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected));
+            // Burnt-out wrecks: dark copies of the craft's meshes and materials.
+            VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,[](const std::string& name) {
+                if(!DoesFileExist(name.c_str())) return std::string();
+                size_t length=0; LoadFile(name.c_str(),nullptr,length);
+                if(!length || length>vrv::runtime::MaxFileBytes) return std::string();
+                std::string bytes(length,'\0');
+                if(!LoadFile(name.c_str(),&bytes[0],length)) return std::string();
+                bytes.resize(length);
+                return bytes;
+            }));
+            // A wreck's end by its weight (hover craft, tracked craft), and a
+            // walker's death the heaviest.
+            const auto crash=DoesFileExist("xvchxpl.odf")?ReadResource("xvchxpl.odf"):std::string();
+            for(int tier=1;tier<=2;++tier) projected.emplace(WreckExplosionName(tier)+".odf",ProjectWreckExplosion(crash,tier));
+            projected.emplace(std::string(kWalkerExplosion)+".odf",ProjectWreckExplosion(
+                DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):crash,3,kWalkerExplosion));
         } else for(const auto& line:Lines(ReadResource("vrv_runtime.list"))) {
             const auto recipeName=Trim(line);
             if(recipeName.empty()) continue;
@@ -258,7 +274,7 @@ void EnsureWorkshopRuntimeUi()
     IFace_Exec(files[2]);
     for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
-                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
     VrvLog("Native runtime UI: controls and bindings loaded");
 }
