@@ -3889,6 +3889,7 @@ void UnitOrders::Options(int TPS)
 		HealOptions(); // its first look, before m_OptionsPrimed
 		m_OptionsPrimed = true;
 		if(m_HealVars)
+			static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Orders preference history must fit every setting");
 			VrvPreferences::Capture(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
 		m_OptionsTurn = m_TurnCounter;
 		VrvLog("Orders: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, new turrets %s, stacked groups %s, "

@@ -23,8 +23,8 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
-	GRAPHICS = 44, FOV = 44, ANISOTROPY = 45, COUNT = 46 };
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, ORDERS = 29,
+	GRAPHICS = 45, FOV = 45, ANISOTROPY = 46, COUNT = 47 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -56,6 +56,10 @@ static const Option options[COUNT] = {
 	// reports before its input variables exist: never a choice (it stuck at 10 %).
 	{ "inputbind.pitch.scale", 1, 10, 4 },
 	{ "inputbind.steer.scale", 1, 10, 7 },
+	// Talkative AI (Esc > Play): the computers' taunts in the message box, off
+	// by default (seen in play: the box hung over the view). The game's own
+	// switch; VRV keeps its choice. The landing page stays at ORDERS - 1.
+	{ "options.play.taunts", 0, 1, 0 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },

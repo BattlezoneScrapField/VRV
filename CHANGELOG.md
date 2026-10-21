@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Esc > Play > Talkative AI (computer taunts), Off by default: with it off
+  the computers' taunts ("Computer Team : Ready......FIGHT!") no longer pop
+  up in the message box over the view (seen in play). It is the game's
+  DM/IA/MPI Taunts switch under a clearer name; VRV keeps the choice.
 - Craft deaths as in the first Battlezone II, step one: ship bits fly far
   and high, then bounce and tumble across the ground for five or six
   seconds like confetti, and the blast kicks twice as hard (kickVeloc and

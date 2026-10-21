@@ -155,6 +155,16 @@ inline std::string ProjectCommand(const std::string& original, const std::string
     return Bounded(std::move(text));
 }
 // Match a block without counting quoted/commented braces.
+// The game's taunt switch on the Esc Play page, named for what it does in
+// VRV: whether the computers' taunts pop up in the message box. A page
+// without that label is left as it is.
+inline std::string ProjectPlayPage(const std::string& original) {
+    auto text=Join(Lines(original));
+    const std::string label="Text(\"DM/IA/MPI Taunts:\");";
+    const auto at=text.find(label);
+    if(at!=text.npos) text.replace(at,label.size(),"Text(\"Talkative AI (computer taunts):\");");
+    return Bounded(std::move(text));
+}
 inline size_t ClosingBrace(const std::string& text, size_t open) {
     int depth=0; bool quote=false, comment=false;
     for (size_t i=open;i<text.size();++i) {

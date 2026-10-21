@@ -91,6 +91,14 @@ int main(int argc,char** argv) {
         Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/workshop/content/624970/123456/VRV/Missions/Instant.dll")).filename()=="624970");
         Check(WorkshopRoot(std::filesystem::path("X:/Steam/steamapps/common/BZ2R/battlezone2.exe")).filename()=="624970");
         Check(WorkshopRoot(std::filesystem::path("X:/unrelated/Instant.dll")).empty());
+        // The Esc Play page names the taunt switch Talkative AI.
+        {
+            const std::string page="CreateControl(\"TauntsOnOff\", \"WINDOW\")\n{\n\tText(\"DM/IA/MPI Taunts:\");\n\tUseVar(\"options.play.taunts\");\n}\n";
+            const auto named=ProjectPlayPage(page);
+            Check(named.find("Text(\"Talkative AI (computer taunts):\");")!=named.npos && named.find("DM/IA/MPI")==named.npos &&
+                named.find("UseVar(\"options.play.taunts\");")!=named.npos);
+            Check(ProjectPlayPage(named)==named && ProjectPlayPage("CreateControl(\"Other\", \"WINDOW\")\n")=="CreateControl(\"Other\", \"WINDOW\")\r\n");
+        }
         // Craft deaths: ship bits added to the death explosion while particleTypes
         // has room (16 at most), the kick doubled, a second projection a no-op.
         {

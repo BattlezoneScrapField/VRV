@@ -160,6 +160,7 @@ bool PrepareWorkshopRuntimeData()
         projected.emplace("bzgame_command.cfg",command);
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
+        if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.

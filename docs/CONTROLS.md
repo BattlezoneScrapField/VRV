@@ -87,6 +87,10 @@ not stop. The forced modifiers are local-game inputs; ordinary reactive Go To al
 ## Defend (7)
 
 Turrets take perimeter stations around your recycler (factory as fallback).
+Esc > Play > **Talkative AI (computer taunts)** (the game's DM/IA/MPI Taunts
+switch, Off by default in VRV): On, the computers' taunts pop up in the
+message box; Off keeps the box away.
+
 Esc > VRV Orders > **Turret Defend Deepness** limits deployment distance:
 10% stays beside the base, up to 85 m from its anchor; 100% allows expansion
 toward forward territory while avoiding enemy producers and unsafe routes.

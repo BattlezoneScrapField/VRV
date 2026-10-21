@@ -102,7 +102,7 @@ private:
 	bool m_PollPrimed;
 	int m_Seen[NUM_GROUPS][NUM_SETTINGS];
 	bool m_LoadedSettings; // UI/profile state only; existing save records stay unchanged
-	int m_PreferencesSeen[46];
+	int m_PreferencesSeen[47];
 };
 
 #endif // HOVER_ACES_H__

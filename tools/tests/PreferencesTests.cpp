@@ -437,6 +437,14 @@ int main(int argc,char **argv) {
     global[VrvPreferences::HEAL_FACTORY]=30; global[VrvPreferences::HEAL_BUILDINGS]=0; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::HEAL_FACTORY]==30 && global[VrvPreferences::HEAL_BUILDINGS]==0,
         "the old values chosen again after the migration stay as chosen");
+    // Talkative AI: the game's taunt switch, off by default; the landing page
+    // stays the last orders setting.
+    VrvPreferences::Defaults(global);
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::TAUNTS].name,"options.play.taunts") && global[VrvPreferences::TAUNTS]==0 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::ORDERS-1].name,"vrv.escape.landing"),"Talkative AI is off by default");
+    _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\noptions.play.taunts 1\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::TAUNTS]==1,"Talkative AI switched on stays on");
     // Turret Defend Deepness: 100 % by default; a version 1 profile's 40 % becomes 100 % once.
     VrvPreferences::Defaults(global);
     Check(!strcmp(VrvPreferences::options[VrvPreferences::DEFEND_DEEPNESS].name,"vrv.orders.defenddeepness") &&
