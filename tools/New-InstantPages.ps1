@@ -959,7 +959,7 @@ $OrderOptions = @(
 	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
 	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 0 } # Side, Mid, Aggressive
 	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 0 } # Chaos, Group, Adaptive
-	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 40 }
+	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }

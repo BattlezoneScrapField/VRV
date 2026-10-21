@@ -23,7 +23,7 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, ORDERS = 28,
 	GRAPHICS = 44, FOV = 44, ANISOTROPY = 45, COUNT = 46 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
@@ -44,7 +44,7 @@ static const Option options[COUNT] = {
 	{ "vrv.heal.patient", 50, 100, 90 },
 	{ "vrv.orders.securemode", 0, 2, 0 },
 	{ "vrv.orders.huntmode", 0, 2, 0 },
-	{ "vrv.orders.defenddeepness", 10, 100, 40 },
+	{ "vrv.orders.defenddeepness", 10, 100, 100 },
 	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },
 	{ "vrv.orders.buildfactoryitem", 1, 9, 3 },
 	{ "vrv.orders.buildpriority", 0, 2, 2 },
@@ -133,12 +133,14 @@ inline bool Load(int *values, bool *Seen = NULL)
 	// always untouched: the new default, 100 %, replaces them.
 	if(!seen[NEW_TURRETS] && values[SECURE_SHARE]==50) values[SECURE_SHARE]=100;
 	if(!seen[NEW_TURRETS] && values[DEFEND_SHARE]==50) values[DEFEND_SHARE]=100;
-	// Base calls: a profile from before 0.3.12 holds the old defaults (recycler
-	// 50 %, factory 30 %, other buildings never), all but always untouched;
-	// once, the new ones (65, 50, 35 %) replace them. The file is version 2 after.
+	// Base calls and turret Deepness: a version 1 profile holds the old
+	// defaults (recycler 50 %, factory 30 %, other buildings never, Deepness
+	// 40 %), all but always untouched; once, the new ones (65, 50, 35, 100 %)
+	// replace them. The file is version 2 after.
 	if(before312 && values[HEAL_RECYCLER]==50) values[HEAL_RECYCLER]=65;
 	if(before312 && values[HEAL_FACTORY]==30) values[HEAL_FACTORY]=50;
 	if(before312 && values[HEAL_BUILDINGS]==0) values[HEAL_BUILDINGS]=35;
+	if(before312 && values[DEFEND_DEEPNESS]==40) values[DEFEND_DEEPNESS]=100;
 	const bool ok = !ferror(file);
 	fclose(file);
 	if(Seen) memcpy(Seen, seen, sizeof(seen));

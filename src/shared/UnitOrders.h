@@ -172,7 +172,7 @@ public:
 	// The caller owns sender authorization and common-turn delivery. This does
 	// not enable an MPI adapter; mode/repair policy must be supplied explicitly.
 	int StartHuntOrder(int Team, const std::vector<Handle> &Units, int Mode, int TPS, int RepairPercent);
-	int StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness = 40);
+	int StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness = 100);
 	int StartSecureOrder(int Team, const std::vector<Handle> &Units, int Mode, int TurretShare);
 	int StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare = 50);
 	int ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS);

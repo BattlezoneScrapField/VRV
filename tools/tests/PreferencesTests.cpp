@@ -437,6 +437,16 @@ int main(int argc,char **argv) {
     global[VrvPreferences::HEAL_FACTORY]=30; global[VrvPreferences::HEAL_BUILDINGS]=0; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::HEAL_FACTORY]==30 && global[VrvPreferences::HEAL_BUILDINGS]==0,
         "the old values chosen again after the migration stay as chosen");
+    // Turret Defend Deepness: 100 % by default; a version 1 profile's 40 % becomes 100 % once.
+    VrvPreferences::Defaults(global);
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::DEFEND_DEEPNESS].name,"vrv.orders.defenddeepness") &&
+        global[VrvPreferences::DEFEND_DEEPNESS]==100,"turret Defend Deepness defaults to 100 %");
+    _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 1\nvrv.orders.defenddeepness 40\n",f); fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::DEFEND_DEEPNESS]==100,"an older profile's 40 % Deepness becomes 100 %");
+    global[VrvPreferences::DEFEND_DEEPNESS]=40; VrvPreferences::Store(global); VrvPreferences::Load(global);
+    Check(global[VrvPreferences::DEFEND_DEEPNESS]==40,"40 % chosen after that stays as chosen");
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

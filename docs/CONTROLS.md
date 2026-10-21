@@ -90,7 +90,7 @@ Turrets take perimeter stations around your recycler (factory as fallback).
 Esc > VRV Orders > **Turret Defend Deepness** limits deployment distance:
 10% stays beside the base, up to 85 m from its anchor; 100% allows expansion
 toward forward territory while avoiding enemy producers and unsafe routes.
-The default is 40%. Existing guns and incoming turret reservations fill gaps
+The default is 100%. Existing guns and incoming turret reservations fill gaps
 before crowding another station. Well covered bases permit further stations.
 Flat ground, building clearance and sampled visibility influence placement.
 The slider applies to new orders; each existing order retains its own depth.

@@ -628,7 +628,7 @@ void UnitOrders::Init(void)
 	m_OptionsPrimed = false;
 	m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_HuntMode = HuntTactics::CHAOS;
-	m_DefendDeepness = 40;
+	m_DefendDeepness = 100;
 	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
 	m_PodHintOn = false;
 	m_PodHint = 0;
@@ -1764,7 +1764,7 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 	switch(Command.action)
 	{
 	case VrvOrders::Hunt: return StartHuntOrder(Command.team,Command.units,Command.mode,TPS,Command.repair);
-	case VrvOrders::Defend: return StartDefendOrder(Command.team,Command.units,Command.mode ? Command.mode : 40);
+	case VrvOrders::Defend: return StartDefendOrder(Command.team,Command.units,Command.mode ? Command.mode : 100);
 	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
 	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
 	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
@@ -3865,7 +3865,7 @@ void UnitOrders::Options(int TPS)
 			if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::ADAPTIVE) m_HuntMode = HuntTactics::CHAOS;
 			IFace_SetInteger(kOPT_HUNT_MODE_VAR, m_HuntMode);
 			if(!m_TailLoaded) m_DefendDeepness=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
-			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=40;
+			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=100;
 			IFace_SetInteger(kOPT_DEFEND_DEPTH_VAR,m_DefendDeepness);
 			if(!m_TailLoaded) m_NewTurrets = IFace_GetInteger(kOPT_NEW_TURRETS_VAR);
 			if((m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)) m_NewTurrets = NEW_TURRET_DEFEND;
@@ -4411,7 +4411,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
 	m_Hunt.Init();
 	m_HuntMode = HuntTactics::CHAOS;
-	m_DefendDeepness = 40;
+	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
 	m_AutoTarget = 0;
 	m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
