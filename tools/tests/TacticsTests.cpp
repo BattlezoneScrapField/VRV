@@ -526,6 +526,29 @@ int main()
 		Check(sprung, "the ambush springs on the first enemy, all on it");
 	}
 
+	// The rear and the flanks right beside the recycler taken: the plant goes
+	// further out behind it, never round to the front (seen in play: plants
+	// built out in front of the base).
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "ivcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "ibscup", 400.0f, 300.0f);
+		for(int k = 0; k < 7; ++k)
+		{
+			const float a = 3.14159265f * (0.5f + (float)k / 6.0f);
+			Add(CPU, "CLASS_BUILDING", "ibcbun", 30.0f * cosf(a), 30.0f * sinf(a));
+		}
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a crowded base still starts its tower op");
+		const CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		const Vector plantSite(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
+		Check(o && !strcmp(o->queue[0], "ibpgen") && plantSite.x < -1.0f && DistanceXZ(plantSite, world[recycler[CPU]].pos) > 45.0f,
+			"with the near rear taken the plant goes further back, not to the front");
+	}
+
 	// Towers, ISDF: a gun tower needs a relay bunker to stand beside and power
 	// from the team's supply: the plant goes up at home beside a base
 	// building, the bunker by the pool, the tower beside the bunker.
@@ -561,6 +584,8 @@ int main()
 		const Vector bunkerSite(o ? o->site[0] : 0.0f, 0.0f, o ? o->site[1] : 0.0f);
 		Check(o && (o->pos == 1) && o->stage == CpuTactics::ST_MOVE && DistanceXZ(bunkerSite, world[mine].pos) < 100.0f,
 			"the plant up, the bunker goes by the pool");
+		Check(DistanceXZ(bunkerSite, world[recycler[HUMAN]].pos) > DistanceXZ(world[mine].pos, world[recycler[HUMAN]].pos),
+			"the bunker stands on the pool's side away from the enemy, behind the tower it serves");
 		Tick(t, turn);
 		Check(world[rig].cmd == CMD_DEPLOY, "a constructor still building is left to finish");
 		world[rig].cmd = CMD_NONE; world[rig].idle = true; // the plant done

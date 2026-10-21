@@ -64,7 +64,9 @@ from the team's own scrap.
     the team's supply. The constructor builds a power plant beside the
     recycler when the tactics' own buildings would run short, a relay bunker
     by the pool, then the tower beside the bunker. A plant feeds a bunker and
-    two towers.
+    two towers. Plants, bunkers and generators keep to the side away from the
+    enemy (behind the recycler, behind the pool), never round to the front;
+    the tower stands toward the enemy.
   - Scion: the gun spire taps its own power and stands on any flat ground:
     straight at the pool.
   - Hadean: the big tower may only stand beside another of its kind, so the

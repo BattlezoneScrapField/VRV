@@ -78,7 +78,8 @@ static float CraftSpeed(Handle) { return 24.0f; }
 static bool IsHeavyCraft(const char *,float) { return false; }
 static int GetTeamNum(Handle h) { return objects[h].team; }
 static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3) || (a==3 && b==1); }
-static Handle GetPlayerHandle(int t) { return t==1 ? 1 : 0; }
+static Handle playerOf[MAX_TEAMS];
+static Handle GetPlayerHandle(int t) { return t==1 ? 1 : playerOf[t]; }
 static int GetLocalPlayerTeamNumber() { return 1; }
 static Handle GetObjectByTeamSlot(int t,int s) { return bases[t][s]; }
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
@@ -157,6 +158,10 @@ int main() {
     Check(planner.PrepareBaseLayout(0,"test.aip")&&sitePaths.size()==2,"production CPU planner publishes a complete set of AIP buildLoc paths");
     Check(sitePaths[vrv::layout::SiteName("tower",1)].x>0&&sitePaths[vrv::layout::SiteName("factory",1)].x<0,
         "production CPU planner places defenses toward the actual enemy recycler and production behind home");
+    playerOf[4]=7;objects[7].team=4;objects[7].pos=Vector(0,0,-300);
+    {const Vector front=planner.BaseFront(1,Vector());
+     Check(front.x>0.99f,"the base faces the nearest enemy recycler, not an enemy player flying closer");}
+    playerOf[4]=0;objects[7].team=0;
     const auto acceptedPaths=sitePaths;terrain=2;
     Check(!planner.PrepareBaseLayout(0,"test.aip")&&sitePaths.size()==acceptedPaths.size()&&
         sitePaths[vrv::layout::SiteName("tower",1)].x==acceptedPaths.at(vrv::layout::SiteName("tower",1)).x,
@@ -169,6 +174,22 @@ int main() {
         Check(role==vrv::layout::DEFENSE?site.x>0:site.x<0,"CPU defenses face the enemy while production, power and tech stay behind");
         for(const Vector &other:foundations) Check(DistanceXZ(site,other)>=59.9f,"logical base layout preserves building clearance");
         foundations.push_back(site);
+    }
+    // An ISDF base as its AIP builds it, five power plants among the rest: each
+    // copy takes the nearest free spot behind (seen in play: plants 180 m out
+    // on the flanks and one in front of the base).
+    {
+        Reset(d);std::vector<Vector> built={Vector()};bool behind=true,compact=true;
+        const int order[]={vrv::layout::FACTORY,vrv::layout::ARMORY,vrv::layout::SERVICE,vrv::layout::POWER,vrv::layout::POWER,
+            vrv::layout::TECH,vrv::layout::POWER,vrv::layout::POWER,vrv::layout::OTHER,vrv::layout::POWER};
+        for(int role:order) {
+            Check(UnitDefense::BaseBuildingSite(Vector(),Vector(1,0,0),role,0,built,site),"every building of the base finds a foundation");
+            behind=behind&&site.x<=-30.0f;
+            if(role==vrv::layout::POWER) compact=compact&&fabsf(site.z)<=125.0f;
+            built.push_back(site);
+        }
+        Check(behind,"every core building of the base stands behind the recycler's line");
+        Check(compact,"the power plants stay within two lanes of the base's rear axis");
     }
     terrain=2;Check(!UnitDefense::BaseBuildingSite(Vector(),Vector(1,0,0),vrv::layout::DEFENSE,0,{},site),"no flat foundation declines layout rather than deforming a slope");
     Reset(d);edgePath={600,-600,600,600,-600,600};

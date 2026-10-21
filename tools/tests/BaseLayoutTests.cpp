@@ -27,6 +27,7 @@ int main(int argc,char **argv) {
     for(int role=DEFENSE;role<=OTHER;++role) for(int i=0;i<35;++i) {
         const auto p=Candidate(static_cast<Role>(role),2,i);
         Check(role==DEFENSE?p.forward>0:p.forward<=0,"every logical layout candidate stays ahead for guns, behind or on the flanks for core buildings");
+        if(role!=DEFENSE && i<28) Check(p.forward<=-60.0f,"core buildings try every spot behind the base before its flanks");
     }
     if(argc>1) {
         std::map<std::string,std::string> originals;

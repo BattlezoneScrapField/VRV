@@ -568,16 +568,20 @@ Vector CpuDirector::BaseFront(int Team, const Vector &Home) const
 {
 	Vector toward(0.5f*(GetTerrainMinX()+GetTerrainMaxX()),0,0.5f*(GetTerrainMinZ()+GetTerrainMaxZ()));
 	float nearest=1.0e30f;
-	for(int team=1;team<MAX_TEAMS;++team)
-	{
-		if(team==Team || IsTeamAllied(Team,team)) continue;
-		Handle base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
-		if(!base || !IsAround(base) || !IsAlive2(base)) base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_FACTORY);
-		if(!base || !IsAround(base) || !IsAlive2(base)) base=GetPlayerHandle(team);
-		if(!base || !IsAround(base)) continue;
-		Vector p;GetPosition(base,p);const float distance=DistanceXZ(Home,p);
-		if(distance<nearest) {nearest=distance;toward=p;}
-	}
+	// The nearest enemy recycler or factory; an enemy player's craft only when
+	// no enemy has a base. The layout is made again every 10 s, and a front
+	// that followed a flying player turned the whole base round with the craft.
+	for(int pass=0;pass<2 && nearest>=1.0e30f;++pass)
+		for(int team=1;team<MAX_TEAMS;++team)
+		{
+			if(team==Team || IsTeamAllied(Team,team)) continue;
+			Handle base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+			if(!base || !IsAround(base) || !IsAlive2(base)) base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_FACTORY);
+			if(!base || !IsAround(base) || !IsAlive2(base)) base=pass ? GetPlayerHandle(team) : 0;
+			if(!base || !IsAround(base)) continue;
+			Vector p;GetPosition(base,p);const float distance=DistanceXZ(Home,p);
+			if(distance<nearest) {nearest=distance;toward=p;}
+		}
 	const float distance=DistanceXZ(Home,toward);
 	return distance>1.0f ? Vector((toward.x-Home.x)/distance,0,(toward.z-Home.z)/distance) : Vector(0,0,1);
 }

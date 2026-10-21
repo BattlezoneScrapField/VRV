@@ -14,6 +14,14 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   trucks Heal All. A craft you order in the first seconds keeps your
   order; New units Off leaves the starting force as the game made it. Only
   the recycler is left for you to deploy.
+- Computer bases keep their important buildings at the back (seen in play:
+  power plants spread to the flanks and one out in front of the base). The
+  AIP's base buildings take the nearest free spot behind the recycler, in
+  60 m steps, before its flanks, never ahead of its line; the base faces the
+  nearest enemy recycler or factory instead of an enemy player flying about.
+  The tactics' own plants and relay bunkers stand on the side away from the
+  enemy (behind the pool, behind the tower they serve) and go further out
+  rather than round to the front when the near spots are taken.
 
 ## VRV 0.3.11 — 2026-10-21
 

@@ -30,6 +30,9 @@ static const float kTOWER_GUARD = 120.0f;
 // turns home when they outnumber its escorts this close to it.
 static const float kTOWER_DANGER = 250.0f;
 static const float kRIG_DANGER = 200.0f;
+// A building that is not a tower goes on the side away from the enemy: at
+// most this many 30-degree steps round from straight back (square to it).
+static const int kREAR_SWING = 3;
 // Free combat craft that ride with a constructor on its way: Easy one.
 static const int kRIG_ESCORTS = 2;
 // A unit is "ours" while its Go To is within this of the group's goal.
@@ -1157,14 +1160,20 @@ void CpuTactics::FailSite(int Team, const Vector &Where)
 
 // A spot on a ring round Center, the side toward Toward first: inside the
 // map, flat, not a spot that failed lately, and at least Clear from every
-// object but the one at Center.
+// object but the one at Center. MaxSwing (30-degree steps, 6 the whole ring)
+// keeps it within that many steps of Toward; a narrower swing tries each
+// direction at every radius before the next direction, so the building goes
+// further out rather than round to the other side.
 bool CpuTactics::RingSite(int Team, const Vector &Center, const Vector &Toward, const float *Radii, int NumRadii, float Clear,
-	Vector &Out) const
+	Vector &Out, int MaxSwing) const
 {
 	const float heading = atan2f(Toward.z, Toward.x);
-	for(int r = 0; r < NumRadii; ++r)
-		for(int k = 0; k < 12; ++k)
+	const bool sideFirst = MaxSwing < 6;
+	const int directions = sideFirst ? 1 + 2 * MaxSwing : 12;
+	for(int outer = 0; outer < (sideFirst ? directions : NumRadii); ++outer)
+		for(int inner = 0; inner < (sideFirst ? NumRadii : directions); ++inner)
 		{
+			const int k = sideFirst ? outer : inner, r = sideFirst ? inner : outer;
 			const float step = (float)((k + 1) / 2) * 0.5235988f * ((k % 2) ? 1.0f : -1.0f);
 			const float a = heading + step;
 			const Vector p = Ground(Center.x + cosf(a) * Radii[r], Center.z + sinf(a) * Radii[r]);
@@ -1184,10 +1193,10 @@ bool CpuTactics::RingSite(int Team, const Vector &Center, const Vector &Toward, 
 }
 
 // A foundation on flat ground near Anchor, toward Toward first.
-bool CpuTactics::BuildingSite(int Team, const Vector &Anchor, const Vector &Toward, Vector &Out) const
+bool CpuTactics::BuildingSite(int Team, const Vector &Anchor, const Vector &Toward, Vector &Out, int MaxSwing) const
 {
 	static const float radii[] = { 40.0f, 55.0f, 70.0f, 90.0f };
-	return RingSite(Team, Anchor, Toward, radii, 4, 30.0f, Out);
+	return RingSite(Team, Anchor, Toward, radii, 4, 30.0f, Out, MaxSwing);
 }
 
 // The team's building or tower nearest Where, within Range, that lets Rule
@@ -1219,6 +1228,13 @@ bool CpuTactics::PlaceFor(int Team, const TeamView &V, const char *ODF, const Ve
 {
 	const Vector toward = V.hasEnemy ? Vector(V.enemyHome.x - Anchor.x, 0.0f, V.enemyHome.z - Anchor.z) : V.dir;
 	const Vector back(-V.dir.x, 0.0f, -V.dir.z);
+	// A tower faces the enemy. Everything else (a plant, a relay bunker, a
+	// generator) keeps to the side away from it, at most square to it, behind
+	// the tower it serves (seen in play: plants out in front of the base).
+	const CachedODFInfo *info = GetCachedODFInfo(ODF);
+	const bool tower = (info != NULL) && info->exists && IsLabel(info->baseClassLabel, { "turret" });
+	const Vector side = tower ? toward : Vector(-toward.x, 0.0f, -toward.z);
+	const int swing = tower ? 6 : kREAR_SWING;
 	const char rule = PlaceRule(ODF, false);
 	if((rule == 'A') || (rule == 'B'))
 	{
@@ -1228,10 +1244,11 @@ bool CpuTactics::PlaceFor(int Team, const TeamView &V, const char *ODF, const Ve
 		static const float base[] = { 30.0f, 36.0f, 42.0f, 50.0f };
 		Vector support;
 		if(Home)
-			return V.hasHome && SupportNear(Team, V.home, rule, 250.0f, support) && RingSite(Team, support, back, base, 4, 18.0f, Out);
-		return SupportNear(Team, Anchor, rule, 90.0f, support) && RingSite(Team, support, toward, field, 4, 12.0f, Out);
+			return V.hasHome && SupportNear(Team, V.home, rule, 250.0f, support) &&
+				RingSite(Team, support, back, base, 4, 18.0f, Out, kREAR_SWING);
+		return SupportNear(Team, Anchor, rule, 90.0f, support) && RingSite(Team, support, side, field, 4, 12.0f, Out, swing);
 	}
-	return Home ? (V.hasHome && BuildingSite(Team, V.home, back, Out)) : BuildingSite(Team, Anchor, toward, Out);
+	return Home ? (V.hasHome && BuildingSite(Team, V.home, back, Out, kREAR_SWING)) : BuildingSite(Team, Anchor, side, Out, swing);
 }
 
 // The towers the team built that still stand.

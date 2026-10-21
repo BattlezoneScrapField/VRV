@@ -180,8 +180,8 @@ private:
 	bool Harassed(Handle h) const;
 	bool GroundFor(const Vector &Want, Vector &Out, float Margin) const;
 	bool RingSite(int Team, const Vector &Center, const Vector &Toward, const float *Radii, int NumRadii, float Clear,
-		Vector &Out) const;
-	bool BuildingSite(int Team, const Vector &Anchor, const Vector &Toward, Vector &Out) const;
+		Vector &Out, int MaxSwing = 6) const;
+	bool BuildingSite(int Team, const Vector &Anchor, const Vector &Toward, Vector &Out, int MaxSwing = 6) const;
 	bool SupportNear(int Team, const Vector &Where, char Rule, float Range, Vector &Out) const;
 	bool PlaceFor(int Team, const TeamView &V, const char *ODF, const Vector &Anchor, bool Home, Vector &Out) const;
 	bool SiteFailed(int Team, const Vector &Pos) const;

@@ -112,12 +112,20 @@ inline Offset Candidate(Role role,int slot,int attempt) {
     static const float lanes[]={0,1,-1,2,-2,3,-3};
     const float lane=lanes[(slot+attempt)%7];
     if(role==DEFENSE) return {140.0f+35.0f*(attempt/7+slot/7),70.0f*lane};
-    // Bases can back onto a cliff. Rear flanks beside the recycler are
-    // still sheltered by the forward gun line and keep construction viable.
-    if(attempt>=21) return {attempt>=28?0.0f:-30.0f,90.0f*lane};
+    // The base is laid out again every few seconds and a site keeps clear of
+    // the buildings already up, so each copy of a building (five power
+    // plants) takes the next candidate: the nearest free spot behind the
+    // base, in 60 m steps, sideways before deeper (seen in play: plants
+    // spread 180 m out to the flanks and onto the recycler's line, one out
+    // in front). A base backed onto a cliff falls back to the flanks beside
+    // the recycler, never ahead of its line.
+    static const signed char ring[28][2]={{0,0},{0,1},{0,-1},{1,0},{1,1},{1,-1},{0,2},{0,-2},
+        {2,0},{1,2},{1,-2},{2,1},{2,-1},{3,0},{2,2},{2,-2},{3,1},{3,-1},{0,3},{0,-3},
+        {1,3},{1,-3},{3,2},{3,-2},{2,3},{2,-3},{3,3},{3,-3}};
     const float depth=role==TECH?160.0f:role==POWER?70.0f:role==SERVICE?60.0f:90.0f;
     const float side=role==FACTORY?70.0f:role==ARMORY?-70.0f:role==SERVICE?140.0f:0.0f;
-    return {-depth-30.0f*(attempt/7),side+60.0f*lane};
+    if(attempt>=28) return {attempt>=32?0.0f:-30.0f,side+90.0f*lanes[1+(attempt-28)%4]};
+    return {-depth-60.0f*ring[attempt][0],side+60.0f*ring[attempt][1]};
 }
 } }
 #endif

@@ -1,7 +1,22 @@
 # Changes against the BZ2 1.3 public DLL source
 
-## Unreleased starting force
+## Unreleased starting force and computer base layout
 
+- `vrv::layout::Candidate` (`BaseLayout.h`): a core building (factory, armory,
+  tech, power, service, other) tries 28 spots behind the recycler in 60 m
+  steps, ordered by lanes sideways plus steps deeper, before the flanks at
+  30 m behind and on the recycler's line. `PrepareBaseLayout` runs every
+  10 s and keeps each site 60 m from every building, so each copy of a
+  building takes the next spot; the old order spent its rear spots on
+  lanes up to 180 m to the side and then used the recycler's line.
+- `CpuDirector::BaseFront`: enemy recyclers and factories first, an enemy
+  player's craft only when no enemy has either.
+- `CpuTactics::RingSite` takes `MaxSwing` (30-degree steps from `Toward`);
+  below the whole ring it tries each direction at every radius before the
+  next direction. `PlaceFor` keeps buildings that are not towers within
+  `kREAR_SWING` (90 degrees) of the side away from the enemy: at home round
+  `-V.dir`, in the field away from the enemy's home; towers keep the whole
+  ring toward the enemy.
 - `UnitOrders::QueueStartingUnit`, called from the start-up sweep of
   `UnitOrders::Execute` (every 3 s while `m_TurnCounter` is within
   `kNEW_UNIT_START_SECONDS`), puts a human team's idle (`CMD_NONE`) combat
