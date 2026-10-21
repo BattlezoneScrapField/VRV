@@ -1,5 +1,16 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased starting force
+
+- `UnitOrders::QueueStartingUnit`, called from the start-up sweep of
+  `UnitOrders::Execute` (every 3 s while `m_TurnCounter` is within
+  `kNEW_UNIT_START_SECONDS`), puts a human team's idle (`CMD_NONE`) combat
+  craft, artillery, turrets and service trucks without a Defend or Hunt job
+  into the new-unit queue once, so `StartNewUnits` gives them their job.
+  It replaces the sweep's direct `CMD_HUNT` for starting trucks. The player,
+  scavengers (`ScavAutonomy`) and producers stay out; no saved state is
+  added (the queue is already in the orders block).
+
 ## Unreleased splash screens, new turrets and computer towers
 
 - `SplashScreen.cpp` (all five DLLs, from the exported `InitialSetup` in

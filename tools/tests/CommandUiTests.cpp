@@ -526,6 +526,22 @@ int main()
 	{ const int before=defended;const size_t beforeHunt=roleOrders.size();ui.StartNewUnits(10);
 	  Check(defended==before&&roleOrders.size()==beforeHunt,"new units Off leaves a new turret as the game made it"); }
 	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;
+	// The starting force takes its job as new units do; the player's craft,
+	// scavengers, the recycler and a craft already ordered are left out.
+	objects={{1,"CLASS_WINGMAN",false,true,true},{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false},{1,"CLASS_SERVICE",false},
+		{1,"CLASS_SCAVENGER",false},{1,"CLASS_RECYCLERVEHICLE",false},{1,"CLASS_WINGMAN",false},{1,"CLASS_ARTILLERY",false}};
+	objects[6].command=CMD_GO;
+	ui.m_NewTurrets=UnitOrders::NEW_TURRET_DEFEND;ui.m_NumNewUnits=0;ui.m_TurnCounter=0;
+	for(int pass=0;pass<2;++pass) for(int h=1;h<=(int)objects.size();++h) ui.QueueStartingUnit(h,objects[h-1].cls);
+	Check(ui.m_NumNewUnits==4&&ui.m_NewUnit[0]==2&&ui.m_NewUnit[1]==3&&ui.m_NewUnit[2]==4&&ui.m_NewUnit[3]==8,
+		"the starting combat craft, turret, truck and artillery join the new units once each");
+	{ const int before=defended;const size_t beforeHunt=roleOrders.size();ui.m_TurnCounter=100;ui.StartNewUnits(10);
+	  Check(ui.m_NumNewUnits==0&&defended-before==3&&roleOrders.size()-beforeHunt==1&&roleOrders.back()==4,
+		"the starting force starts Defend (craft, turret, artillery) and Heal All (truck) at once"); }
+	ui.m_NumNewUnits=0;existingDefense=2;ui.QueueStartingUnit(2,"CLASS_WINGMAN");existingDefense=0;
+	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_OFF;ui.QueueStartingUnit(2,"CLASS_WINGMAN");
+	Check(ui.m_NumNewUnits==0,"a starting craft with a job, or New units Off, stays out of the queue");
+	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;ui.m_TurnCounter=0;
 	objects={{1,"CLASS_RECYCLER",false},{1,"CLASS_RECYCLERVEHICLE",false},{1,"CLASS_WINGMAN",false}};
 	distinctWorldHandles=false;world=0;
 	UnitRadio nativeRadio;

@@ -741,8 +741,8 @@ int UnitOrders::RegisterFighter(Handle h, const char *ObjClass)
 void UnitOrders::AddObject(Handle h, const char *ObjClass)
 {
 	m_Defense.AddObject(h, ObjClass);
-	// A craft a human team built: it gets its job soon
-	// (StartNewUnits). The starting force is left as it is.
+	// A craft a human team built: it gets its job soon (StartNewUnits). The
+	// starting force comes from the start-up sweep (QueueStartingUnit).
 	if(m_ReactiveGoto && (m_NumNewUnits < MAX_NEW_UNITS) && (m_TurnCounter > kNEW_UNIT_START_SECONDS * m_LastTPS) &&
 		(IsFighterClass(ObjClass) || IsClass(ObjClass, "CLASS_ARTILLERY") || IsClass(ObjClass, "CLASS_TURRETTANK") ||
 		IsClass(ObjClass, "CLASS_SCAVENGER") || IsClass(ObjClass, "CLASS_SCAVENGERH") ||
@@ -1885,14 +1885,11 @@ void UnitOrders::Execute(int TPS)
 						if(IsFighterClass(cls))
 							RegisterFighter(oh, cls);
 						else if(IsClass(cls, "CLASS_SERVICE") || IsClass(cls, "CLASS_SERVICEH"))
-						{
-							// Starting trucks predate SetupPlayer, so AddObject could
-							// not yet identify their human team. CPU medics use AiDispatch.
-							m_Heal.AddObject(oh, cls);
-							if((m_TurnCounter <= kNEW_UNIT_START_SECONDS * TPS) &&
-								(m_Tail.settings.NewUnits != NEW_OFF) && (GetCurrentCommand(oh) == CMD_NONE))
-								SetCommand(oh, CMD_HUNT, kPLAYER_PRIORITY);
-						}
+							m_Heal.AddObject(oh, cls); // CPU medics use AiDispatch.
+						// The starting force predates SetupPlayer, so AddObject could
+						// not yet identify its human team: it starts its job here.
+						if(m_TurnCounter <= kNEW_UNIT_START_SECONDS * TPS)
+							QueueStartingUnit(oh, cls);
 					}
 				}
 			}
@@ -2802,6 +2799,29 @@ void UnitOrders::StartNewUnits(int TPS)
 			VrvLog("New unit: %s %d (command %d) starts %s", odf, h, command, job);
 	}
 	m_NumNewUnits = kept;
+}
+
+// A craft of a human team's starting force joins the new units, so it takes
+// its job as if just built and the game starts autonomous. Not the player,
+// not scavengers (scavenger autonomy sends them), not one with an order or a
+// job already (a unit the player ordered before the sweep keeps it).
+void UnitOrders::QueueStartingUnit(Handle h, const char *ObjClass)
+{
+	if(!m_ReactiveGoto || (m_Tail.settings.NewUnits == NEW_OFF) || (m_NumNewUnits >= MAX_NEW_UNITS) ||
+		(h == 0) || !IsAround(h) || IsPlayer(h) || !IsHumanTeam(GetTeamNum(h)))
+		return;
+	if(!IsFighterClass(ObjClass) && !IsClass(ObjClass, "CLASS_TURRETTANK") &&
+		!IsClass(ObjClass, "CLASS_SERVICE") && !IsClass(ObjClass, "CLASS_SERVICEH"))
+		return;
+	if((GetCurrentCommand(h) != CMD_NONE) || m_Defense.HasJob(h) || m_Hunt.HasJob(h))
+		return;
+	for(int i = 0; i < m_NumNewUnits; ++i)
+		if(m_NewUnit[i] == h)
+			return;
+	m_NewUnit[m_NumNewUnits] = h;
+	m_NewUnitTurn[m_NumNewUnits] = m_TurnCounter;
+	m_NewUnitCmd[m_NumNewUnits] = -1;
+	++m_NumNewUnits;
 }
 
 

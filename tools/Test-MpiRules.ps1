@@ -158,6 +158,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	}
 	if($orders.Contains('static std::vector<Handle> CaptureTacticalSelection(')) { $uiImplementation += "`n" + (Method $orders 'static std::vector<Handle> CaptureTacticalSelection(') }
 	foreach($signature in @('static bool IsDefendClass(', 'static bool IsHumanTeam(')) { $uiImplementation += "`n" + (Method $defense $signature) }
+	$uiImplementation += "`n" + (Method $orders 'void UnitOrders::QueueStartingUnit(')
 	$uiImplementation += "`ntemplate<class T>`n" + (Method $defense 'static int FreeEntry(T *Array')
 	if($defense.Contains('static int FreeEntry(std::vector<T>')) { $uiImplementation += "`ntemplate<class T>`n" + (Method $defense 'static int FreeEntry(std::vector<T>') }
 	foreach($signature in @('int UnitDefense::Register(', 'bool UnitDefense::CanAcceptOrder(', 'bool UnitDefense::PrepareOrder(')) {

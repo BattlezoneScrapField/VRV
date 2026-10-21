@@ -5,6 +5,16 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## Unreleased
+
+- Your starting force works from the first second: every craft of yours
+  but the scavengers (scavenger autonomy already sends them) takes the job
+  a new unit of its kind would (Esc > VRV Orders > New units): combat craft
+  Defend or Hunt, artillery Defend, turrets the New turrets job, service
+  trucks Heal All. A craft you order in the first seconds keeps your
+  order; New units Off leaves the starting force as the game made it. Only
+  the recycler is left for you to deploy.
+
 ## VRV 0.3.11 — 2026-10-21
 
 - Computer tactics (docs/AI_TACTICS.md): on top of their AIP plans the

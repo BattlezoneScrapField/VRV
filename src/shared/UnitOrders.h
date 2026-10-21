@@ -70,10 +70,13 @@
 //   was built, or none; a new scavenger scavenges by itself; one driving
 //   out of its factory on the game's Go To starts when it is out): scavengers
 //   Find Pool (else they scavenge), service
-//   trucks Heal All, turrets Defend Pools, combat craft Defend or Hunt
-//   (artillery Defend), as Settings::NewUnits says. With StackGroups it
+//   trucks Heal All, turrets the New turrets job, combat craft Defend or
+//   Hunt (artillery Defend), as Settings::NewUnits says. With StackGroups it
 //   also joins the first group of its own type that has room
-//   (SetBestGroup), instead of taking a group of its own.
+//   (SetBestGroup), instead of taking a group of its own. The starting
+//   force (all but the player and the scavengers, which scavenger autonomy
+//   sends) takes its job the same way at the start (QueueStartingUnit), so
+//   the player has only the recycler to deploy.
 // - AutoBuild at Cap (local games, the local team; Esc > VRV Orders): when
 //   the team's scrap is full (GetMaxScrap), independently selected recycler
 //   and factory items alternate, starting with the highlighted producer.
@@ -253,6 +256,7 @@ private:
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
+	void QueueStartingUnit(Handle h, const char *ObjClass);
 	bool Quiet(void) const;
 	void AutoBuildStep(int TPS);
 	void AutoBuildOptions(bool Initial);
