@@ -5,16 +5,57 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## Unreleased
+## VRV 0.3.13 — 2026-10-21
 
 - Esc > Play > Talkative AI (computer taunts), Off by default: with it off
   the computers' taunts ("Computer Team : Ready......FIGHT!") no longer pop
   up in the message box over the view (seen in play). It is the game's
-  DM/IA/MPI Taunts switch under a clearer name; VRV keeps the choice.
+  DM/IA/MPI Taunts switch under a clearer name; VRV keeps the choice. The
+  taunt at the very start of a game is silent too (it came before the
+  choice was applied, and the game's own switch is on by default).
+- Esc > Play > Screen >>: a new page, VRV Screen, for the screen's colour
+  flashes. When you are hit: how strong (opacity) and how long the game's
+  red screen is, and its colour; faint and short by default (25 %, 0.1 s),
+  0 % none at all. When a service pod repairs you or an ammo pod rearms
+  you: a flash in the pod's colour, its strength, length and colour (by
+  default a blue service pod flash at 10 % for 0.2 s, no ammo pod flash).
+  VRV keeps the choices. The strength is the game's own limit on screen
+  colours, which it reads as it starts (VRV writes it to the profile's
+  addon\LocalPrefs.ini): a change counts from the next start, then also
+  under heavy fire and in network games. A LocalPrefs.ini of your own
+  stays as it is.
+- 154 splash screens (from 19): vacuum34's renders, screenshots and video
+  stills, splash screens 17 and 19 from new, sharper art. The item carries
+  them as JPEGs (43 MB, where the game's format would have taken 320 MB);
+  VRV makes the one for the next start the game's BC7 picture.
+- Tracked craft (assault tanks, recyclers, scavengers, service trucks)
+  leave wrecks too: blown up and over, end over end toward where they
+  drove or onto a side, and they end in a bigger blast. Walkers keep their
+  death animation and die in the heaviest blast, like a small bomb.
+- Wrecks no longer stand on their nose or tail: they tip over.
+- Secure Pools (key 8) sends turrets out again: with Aggressive, or when a
+  pool had no place to stand, they took Defend or Defend Pools instead of
+  trying another pool.
+- Wrecks are burnt out: dark, without lights (ISDF, Scion and VSR craft;
+  FE:R and Cerberi craft keep their colours for now).
+- Wrecks keep the craft's name ("Warrior", not "Wreck") and burn with the
+  smoke and fire of the old crash model for their four seconds, and their
+  end is a show: a bigger fireball, an orange fire ring over the ground
+  (the craft death's own), a glowing ball that swells out, a wispy shock
+  ring that always faces you, a dust splash that spreads along the ground
+  under it, and dust thrown along it (damage and kick as before). Where a
+  craft dies, a smaller dust splash spreads over the ground too. A wreck
+  that ends far away (120 to 1400 m) is heard as a soft, deep boom that
+  rolls away like distant thunder: it arrives as late as sound would,
+  quieter, deeper and duller the farther it is, from its side. VRV's own
+  sounds (tools/New-DistantBoom.py).
 - Craft deaths as in the first Battlezone II, step two: a hover craft that
   dies leaves its wreck, which is thrown with the craft's own speed, a kick
   up and a spin, then tumbles, bounces and slides over the ground and
-  explodes four seconds after the death. The game's own crash model, which
+  explodes four seconds after the death. It hits the ground with the size
+  and shape of its own hull (the model's box): it lands on a corner and
+  tips over, rests on a side or upside down, and no longer sinks halfway
+  into the ground or hops like a spark. The game's own crash model, which
   exploded where it first touched the ground, is off for those craft. A
   wreck cannot be picked up and is not on the radar; it can be shot. The
   first three wrecks of a mission report how they move in VRV.log

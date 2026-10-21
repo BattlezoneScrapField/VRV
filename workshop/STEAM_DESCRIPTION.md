@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.12
+VRV - Vacuum Recycler Variant 0.3.13
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.12 makes your starting force autonomous and keeps computer bases' core at the back. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.13 brings burnt-out wrecks that tumble and flip, a quiet red screen and 154 splash screens. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -44,12 +44,12 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.12[/h2]
+[h2]What is new in 0.3.13[/h2]
 [list]
-[*][b]Autonomous from the start[/b]: your starting force takes its jobs at once; only the recycler is yours to deploy.
-[*][b]Computer bases[/b] keep power plants and other key buildings at the back, never out in front.
-[*]Heal All base calls: recycler below 65 %, factory 50 %, other buildings 35 %.
-[*]0.3.11: computer tactics with raids, ambushes and gun towers; Computer Scrap; New turrets; 19 splash screens; vacuum34's sound pack.
+[*][b]Wrecks to watch[/b]: dead hover and tracked craft leave dark, burnt-out wrecks with their own name; they tumble, flip toward where they drove or onto a side, tip over and end in a fire ring, a glowing ball and a dust splash. Walkers die in a blast like a small bomb.
+[*][b]Esc > Play > Screen[/b]: how strong, how long and what colour the red screen is when you are hit (faint and short by default), and pod flashes.
+[*]154 splash screens; Secure Pools sends turrets out again; computer taunts off by default.
+[*]0.3.12: autonomous starting force; computer bases keep their core at the back.
 [/list]
 
 [h2]Controls and Tactical Orders[/h2]
@@ -141,6 +141,14 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.13 - burnt-out wrecks, a quiet red screen, 154 splash screens[/h2]
+[list]
+[*][b]Wrecks[/b]: a hover or tracked craft that dies leaves its wreck, dark and burnt out, with the craft's own name. It is thrown with the craft's speed, tumbles and bounces on its hull's real shape, never stays standing on its nose, and ends in a fireball, an orange fire ring over the ground, a glowing ball, a ring that faces you and a dust splash. Tracked craft are thrown higher and flip toward where they drove (onto a side when they stood) and end in a bigger blast. Far away, a wreck's end is heard as distant thunder.
+[*][b]Walkers[/b] keep their death animation and die in the heaviest blast, like a small bomb.
+[*][b]Esc > Play > Screen[/b]: the red screen when you are hit - strength, length, colour (25 %, 0.1 s by default; 0 % none, also under heavy fire, from the next start) - and service and ammo pod flashes.
+[*][b]154 splash screens[/b] (from 19), carried as JPEGs: 43 MB instead of 320 MB.
+[*][b]Secure Pools[/b] (8) sends turrets out again; with Aggressive none went. [b]Talkative AI[/b] (computer taunts) is off by default. Turret Defend Deepness 100 %.
+[/list]
 [h2]VRV 0.3.12 - autonomous from the start, computer bases with their core at the back[/h2]
 [list]
 [*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
@@ -227,6 +235,7 @@ Live in-game configuration applying instantly:
 [*][b]Auto Target in Combat[/b] (on by default): When unassigned with no target locked, your craft locks onto the nearest visible hostile unit within 180m, prioritizing frontal targets and active attackers. Targets covered by a powered Jammer field are never acquired.
 [*][b]AutoBuild at Cap[/b]: Two independent rows, one selected unit per producer. Click Recycler or Factory to choose who builds first; Cap builds then alternate and can run in parallel. A busy, missing or unpowered producer yields to the other. Defaults: Recycler Scavenger, Factory Tank, Factory first. Emergency fail-safe builds a scavenger if all mobile collectors are lost.
 [*][b]New Units Autonomy[/b]: Newly constructed units immediately begin their assigned jobs (Defend, Hunt, Heal All, Find Pool) without player micro, and so does the starting force, so only the recycler is yours to deploy; New turrets picks the turret job: Defend (default), Defend Pools or Secure Pools.
+[*][b]Screen >>[/b] (Esc > Play): the red screen when you are hit (strength, length, colour; 25 %, 0.1 s by default, 0 % none) and service and ammo pod flashes. Strength counts from the next start. [b]Talkative AI[/b] shows computer taunts (off by default).
 [*][b]Role Grouping[/b]: Fresh units automatically merge into existing sub-10 unit control groups of their matching type.
 [*][b]Quiet Radio[/b]: Suppresses automated chatter from VRV-controlled units while preserving full voice responses for player-issued orders.
 [*][b]Heal All Sub-Menu[/b]: Configure medic follow policies (All Army, Defend-only, Base-only) and base-call thresholds: Recycler below 65 %, Factory 50 %, any other building 35 %.
@@ -252,7 +261,7 @@ VRV runs on VSR's game data and replaces its mission DLLs: Strategy02.dll (strat
 [*]Every computer has its own race and alliance group; computers in one group are allies, a lone computer is always an enemy.
 [*]Plan sets: VSR, Boxhead Easy/Medium/Hard, Aegeis 4/5, Stock. A missing plan keeps the computer on its current one instead of leaving it idle.
 [*]Computer Scrap: None, Low, Normal (default), High or Max scrap a minute for the computers.
-[*]Each start shows one of 19 splash screens; vacuum34's sound pack replaces the game's sounds of the same names.
+[*]Each start shows one of 154 splash screens; vacuum34's sound pack replaces the game's sounds of the same names.
 [/list]
 
 [h2]Computer AI[/h2]
@@ -272,6 +281,7 @@ VRV runs on VSR's game data and replaces its mission DLLs: Strategy02.dll (strat
 [*]Tactical orders: Defend (Key 7), Secure Pools (Key 8), Auto Service Pod (Key 9), Smart Pickup (slot 5).
 [*]Heal All medics with base emergency calls; Find Pool; Defend Pools with ratio slider.
 [*]Autonomy: scavengers, repair trips, new units starting their job, groups by type, AutoBuild at the scrap cap, Auto Service Pod.
+[*]Wrecks: hover and tracked craft leave dark wrecks with their own name that tumble, flip and tip over, and end in a fire ring, a glowing ball and a dust splash; walkers die in a blast like a small bomb.
 [*]Quiet radio: the units VRV gives orders to (combat craft, turrets, artillery, service trucks, scavengers; every race) no longer report VRV's background orders, but answer every order of yours and report the kill of a target you gave them.
 [/list]
 
