@@ -381,42 +381,6 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		--m_NumCraft;
 }
 
-void HoverAces::PlayerLift(Handle Ship, bool Held, int Height, int Lift, int TPS, bool &InAir)
-{
-	if(TPS <= 0)
-		TPS = 10;
-	Vector pos;
-	GetPosition(Ship, pos);
-	const float ground = TerrainFindFloor(pos.x, pos.z);
-	Vector vel = GetVelocity(Ship);
-	if(Held)
-		InAir = true;
-	else if(InAir && ((pos.y - ground <= 6.0f) || ((pos.y - ground <= 10.0f) && (vel.y >= 0.0f))))
-		InAir = false;
-	if(!InAir)
-		return;
-	const float maxClimb = (float)Lift;
-	const float maxSink = maxClimb * kSINK_SHARE;
-	float wanted = Held ? (float)Height : 2.5f;
-	if(wanted < kMIN_HEIGHT)
-		wanted = kMIN_HEIGHT;
-	float climb = (wanted - (pos.y - ground)) * kLIFT_GAIN;
-	if(climb > maxClimb)
-		climb = maxClimb;
-	if(climb < -maxSink)
-		climb = -maxSink;
-	const float blend = 1.0f-powf(1.0f-kLIFT_BLEND,10.0f/(float)TPS);
-	vel.y += (climb - vel.y) * blend;
-	if(!Held)
-	{
-		float landingSpeed=(pos.y-ground-4.0f)*0.75f;
-		if(landingSpeed<1.5f) landingSpeed=1.5f;
-		if(landingSpeed>maxSink) landingSpeed=maxSink;
-		if(vel.y < -landingSpeed) vel.y=-landingSpeed;
-	}
-	SetVelocity(Ship, vel);
-}
-
 // The menu shows the game's settings: they go into the menu's variables
 // (a game loaded from the main menu, or started from the command line, finds
 // them unset or another game's), and only what changes after that counts.

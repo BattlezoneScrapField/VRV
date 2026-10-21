@@ -87,13 +87,6 @@ public:
 	bool Load(bool missionSave);
 	bool PostLoad(bool missionSave);
 
-	// Alt hover (UnitOrders::PlayerHover), one turn of the player's own craft
-	// with an ace's lift: Held, it climbs at most Lift m/s to Height metres
-	// over the ground and holds there; let go, it comes down braked as an ace
-	// lands, and InAir turns false where native suspension takes it over.
-	// Only the vertical velocity: the player keeps the attitude.
-	static void PlayerLift(Handle Ship, bool Held, int Height, int Lift, int TPS, bool &InAir);
-
 private:
 	Settings m_Settings[NUM_GROUPS];
 	int m_NumCraft;
@@ -109,7 +102,7 @@ private:
 	bool m_PollPrimed;
 	int m_Seen[NUM_GROUPS][NUM_SETTINGS];
 	bool m_LoadedSettings; // UI/profile state only; existing save records stay unchanged
-	int m_PreferencesSeen[65];
+	int m_PreferencesSeen[66];
 };
 
 #endif // HOVER_ACES_H__

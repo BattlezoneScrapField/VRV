@@ -6,6 +6,7 @@
 #define private public
 #include "HoverAces.h"
 #undef private
+#include "JetBoost.h"
 static Vector position,velocity,lastEndpoint,trueEndpoint;
 static Matrix orientation;
 static Vector omega;
@@ -123,32 +124,28 @@ int main() {
         landing.Execute(15*tps,tps,groups);
         Check(!landing.m_Landed[0] && changes>handedOff,"next active hover cycle explicitly takes lift control back");
     }
-    // Alt hover: the player's craft climbs at most Lift to Height and holds
-    // there while Alt is held, keeps its horizontal motion and attitude, and
-    // comes down braked when let go, until native suspension has it.
+    // Alt jet (JetBoost.h): a burn adds the thrust each turn for the burn
+    // time, then gravity alone; with the defaults (30 m/s2 for 0.8 s against
+    // 12.5) the craft goes up about 13 m and comes back by itself, at either
+    // turn rate. One burn per press, the next only near the ground.
     for(int tps:{10,20}) {
-        position=Vector(0,2.5f,0);velocity=Vector(3,0,4);attitudeChanges=0;bool air=false;
-        float fastest=0;
-        for(int turn=0;turn<20*tps;++turn) {
-            HoverAces::PlayerLift(1,true,15,6,tps,air);
-            if(velocity.y>fastest) fastest=velocity.y;
-            position.y+=velocity.y/(float)tps;
+        JetBoost::State s; JetBoost::Reset(s);
+        float y=2.0f, vy=0.0f, apex=y, pushed=0.0f; int burnTurns=0;
+        for(int turn=0;turn<10*tps;++turn) {
+            const float push=JetBoost::Turn(s,true,y,30,8,4,tps);
+            if(push>0) { ++burnTurns; pushed+=push; }
+            vy+=push-12.5f/(float)tps; y+=vy/(float)tps;
+            if(y<2.0f) { y=2.0f; vy=0.0f; }
+            if(y>apex) apex=y;
         }
-        Check(air && fabsf(position.y-15.0f)<0.5f,"held Alt climbs to the height and holds it");
-        Check(fastest<=6.01f,"held Alt never climbs faster than the lift");
-        Check(velocity.x==3&&velocity.z==4,"Alt hover keeps the player's horizontal motion");
-        Check(attitudeChanges==0,"Alt hover leaves the attitude to the player");
-        float slowest=0;
-        for(int turn=0;turn<20*tps && air;++turn) {
-            HoverAces::PlayerLift(1,false,15,6,tps,air);
-            if(velocity.y<slowest) slowest=velocity.y;
-            position.y+=velocity.y/(float)tps;
-        }
-        Check(!air && position.y<=6.0f && position.y>2.0f,"let go, the craft comes down to native suspension");
-        Check(slowest>=-6.0f*0.67f-0.01f,"the descent is no faster than an ace's sink");
-        const int before=changes;
-        HoverAces::PlayerLift(1,false,15,6,tps,air);
-        Check(changes==before,"on the ground without Alt the craft keeps native physics");
+        Check(burnTurns==(8*tps+5)/10 && fabsf(pushed-24.0f)<0.01f,"a burn adds the thrust for the burn time only");
+        Check(apex-2.0f>10.0f && apex-2.0f<15.0f,"the defaults push the craft about 13 m up");
+        Check(y==2.0f,"gravity brings it back by itself");
+        Check(JetBoost::Turn(s,true,2.0f,30,8,4,tps)==0.0f,"holding Alt on landing lights no second burn");
+        JetBoost::Turn(s,false,20.0f,30,8,4,tps);
+        Check(JetBoost::Turn(s,true,20.0f,30,8,4,tps)==0.0f && s.armed,"a press in the air pushes nothing");
+        Check(JetBoost::Turn(s,true,3.5f,30,8,4,tps)>0.0f,"near the ground the press burns");
+        Check(JetBoost::Turn(s,false,4.0f,30,8,4,tps)==0.0f && s.burnLeft==0,"letting go ends the burn at once");
     }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

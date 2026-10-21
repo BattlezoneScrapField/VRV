@@ -2,17 +2,19 @@
 
 ## Unreleased screen colours and main menu settings
 
-- Alt hover (`UnitOrders::PlayerHover`, `HoverAces::PlayerLift`): while the
-  player holds Alt (`GetAsyncKeyState(VK_MENU)`, local games only, as Ctrl),
-  a hover craft the player flies (`CLASS_HOVER`, `CLASS_WINGMAN`,
-  `CLASS_MORPHTANK`, not deployed) climbs at most the menu's lift to the
-  menu's height over `TerrainFindFloor` and holds it with an ace's gain and
-  blend; let go, it comes down at most at an ace's sink, braked, and native
-  suspension takes it from 6 m. Only the vertical velocity: the player keeps
-  the attitude. Settings `vrv.hover.on/height/lift` (1, 12 m, 6 m/s) are
-  preferences 43-45 (`PLAYER_HOVER`; landing, hover aces and graphics move
-  up by three) on the VRV Screen page, in the Esc menu and the main menu,
-  and loaded games take them from the profile. Bare Alt is unbound in the
+- Alt jet (`UnitOrders::PlayerHover`, `JetBoost.h`): Alt
+  (`GetAsyncKeyState(VK_MENU)`, local games only, as Ctrl) pressed within
+  the start height over `TerrainFindFloor` lights a burn on a hover craft
+  the player flies (`CLASS_HOVER`, `CLASS_WINGMAN`, `CLASS_MORPHTANK`, not
+  deployed): each turn while Alt is held, at most the burn time, thrust/TPS
+  is added to the vertical velocity (`GetVelocity` + `SetVelocity`, never a
+  height aimed at or held); gravity and hover springs do the rest. One burn
+  per press; the next needs Alt let go and the craft near the ground again.
+  The first version held a scripted height every turn and felt wooden.
+  Settings `vrv.jet.on/thrust/burn/ground` (1, 30 m/s2, 0.8 s, 4 m: about
+  13 m up) are preferences 43-46 (`JET`; landing, hover aces and graphics
+  move up by four) on the VRV Screen page, in the Esc menu and the main
+  menu; loaded games take them from the profile. Bare Alt is unbound in the
   game (its Alt keys are Alt+P, Alt+X and Alt+F).
 
 - `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
