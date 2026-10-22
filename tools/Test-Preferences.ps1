@@ -32,6 +32,7 @@ try {
 \}').Value }
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
+    $impl+=Method $orders 'void UnitOrders::JetKeys('
     foreach($sig in @('UnitOrders::~UnitOrders(', 'void UnitOrders::PersistMenuPreferences(', 'void UnitOrders::FlushOptions(')) {
         if($orders.Contains($sig)) { $impl+=Method $orders $sig }
         elseif($sig.StartsWith('UnitOrders::~')) { $impl+="UnitOrders::~UnitOrders() {}`n" }
@@ -57,7 +58,9 @@ try {
         @{Name='ordersHeal'; File='vrv_escape_orders.cfg'; Event='OpenHeal'},
         @{Name='ordersBack'; File='vrv_escape_orders.cfg'; Event='BackToPlay'},
         @{Name='healOrders'; File='vrv_escape_heal.cfg'; Event='BackToOrders'},
-        @{Name='healBack'; File='vrv_escape_heal.cfg'; Event='BackToGame'})) {
+        @{Name='healBack'; File='vrv_escape_heal.cfg'; Event='BackToGame'},
+        @{Name='jetBind1'; File='vrv_escape_jet.cfg'; Event='KeyBind1'},
+        @{Name='jetBind2'; File='vrv_escape_jet.cfg'; Event='KeyBind2'})) {
         $cfg=[IO.File]::ReadAllText((Join-Path $work ('Escape/'+$event.File)))
         $body=[regex]::Match($cfg,'(?s)OnEvent\("'+$event.Event+'"\)\s*\{([^}]+)\}').Groups[1].Value
         if(-not $body) {throw "Escape callback missing: $($event.File):$($event.Event)"}

@@ -376,7 +376,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[68]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[69]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -436,6 +436,11 @@ private:
 	JetBoost::State m_Jet;
 	int m_JetHud, m_JetLit, m_JetWait;
 	void JetHud(bool Show);
+	// The jet keys on VRV's page: a Bind in progress, and the key each
+	// slot's name shows (-1: none shown yet).
+	JetBoost::Bind m_JetBind;
+	int m_JetNamed[2];
+	void JetKeys(bool Open);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;

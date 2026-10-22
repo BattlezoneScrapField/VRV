@@ -29,12 +29,31 @@
   and "JET <seconds>" / "JET" left of the arc's foot (`UnitOrders::JetHud`,
   only on change). It shows only while the game shows its own gauge
   (`StatusPanel`, also checked by the UI timer while paused): the editor,
-  the bunker view and the Esc menu showed it over theirs. The jet key
-  (`vrv.jet.key`, the page's eighth row) is chosen from keys the game
-  leaves free alone: Alt (default; its Alt keys are Alt+P, Alt+X, Alt+F),
-  mouse buttons 4 and 5, Q, X, Z, G, Caps Lock. The game's Input > Control
-  list holds its engine's actions only; its Jump (E) stays its own. The
-  page is now VRV Jet ("Jet >>").
+  the bunker view and the Esc menu showed it over theirs. The game's Input >
+  Control list holds its engine's actions only, so the page binds two jet
+  keys of its own, as that list does: `vrv.jet.key1/key2` (Windows key
+  codes, Alt and none by default; preferences 48-49, `JET_KEY`). Bind runs
+  `script.vrv.jet.bind1/2` (`kJET_BIND_COMMANDS`, made once per session
+  behind `script.vrv.jet.ready`); the escape UI timer (`RefreshEscape`,
+  also while paused) then takes the next key or mouse button pressed
+  (`JetBoost::BindPick` over `GetAsyncKeyState`, `UnitOrders::JetKeys`):
+  any key, a pedal's F15 too, never the click itself or a key already
+  down, never the left mouse button or the Windows keys; left/right
+  Shift/Ctrl/Alt bind as Shift/Ctrl/Alt; Esc or leaving the page gives up.
+  Clear sets 0. Names (`VrvPreferences::KeyName`, ASCII whatever the
+  keyboard layout) show in `vrv.jet.name1/2`, string variables
+  `vrv_heal_vars.cfg` makes; the main menu shows them without Bind (no
+  mission DLL there). The first chooser (eight fixed keys) bound its
+  buttons to `vrv.jet.key`, which no cfg made: opening the page stopped the
+  game with "Internal Exception" (`Var [vrv.jet.key] not found`, seen in
+  play). `Test-EscapeMenu` now checks that every VRV variable a page binds
+  is made by `vrv_heal_vars.cfg`. The page is VRV Jet ("Jet >>"). The
+  band's edge is a cubic in the ellipse's angle, measured on two owner
+  shots registered on the bands they show (a full-size one below 39
+  degrees, a fourfold zoom of the top above): 1.008 of the reference
+  ellipse at the bottom, 1.04 at 60-70 degrees, 1.01 at the top; the band
+  runs 1.5-7.5 px out from it. A plain ellipse left the tip 3-4 px off the
+  arc at the top (seen in play).
 - Wrecks: the ISDF bomber and the hover scout variant (roots `bomber`,
   `aircraft`) were the only craft roots in the installed data without a
   wreck. A craft that dies without the game calling `ObjectKilled` gets its

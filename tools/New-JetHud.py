@@ -9,7 +9,7 @@ the game's window differ in where its client area sits, so the gauge is
 measured in a shot that also shows an earlier band, whose HUD units are
 known: the gauge is an ellipse ring centred 277 px left of the right edge
 and 89.5 px above the bottom, the ammo half's outer edge 137 x 77 px (the
-corners of its flat segments up to 3.7 % beyond), its separators about
+corners of its flat segments up to 4.4 % beyond), its separators about
 every eight to ten degrees of the ellipse's angle (0 straight down, 90 to
 the left), its top at 92. (A first measure, on a shot with the owner's
 marks over the edge, had the arc too small: the band ran into it at the
@@ -32,36 +32,68 @@ BOX_W, BOX_H = 260, 120
 PX = 2  # pixels per unit at 1080 lines
 LEFT, TOP = 1920 - BOX_W * PX, 1080 - BOX_H * PX
 CX, CY = 1643.0, 990.5           # ring centre, px
-INNER = (143.2, 80.7)            # band inner edge (the ammo arc's outer edge x 1.045)
-OUTER = (149.2, 86.7)            # band outer edge
-EDGES = [0.0, 9.8, 20.1, 30.0, 39.5, 48.8, 57.8, 66.2, 74.7, 82.6, 91.0]  # degrees
+RX, RY = 137.0, 77.25            # the ellipse the ammo arc's outer edge is measured against
+# The edge as a factor of that ellipse by the angle t in degrees: the outer
+# side of the arc's blue (the upper envelope of its flat segments), measured
+# in two shots registered on the earlier bands they show, each placed to the
+# pixel by its HUD units: below 39 degrees a full-size shot (0.3.14 test
+# build 88bfee5), above it a fourfold zoom of the top (10f93f2), which agree
+# at 39 to 42 degrees. Cubic fit within half a pixel: 1.008 at the bottom,
+# 1.04 at 60 to 70 degrees, 1.01 at the top. A plain ellipse left the band's
+# tip 3 to 4 px off the arc at the top, a fit from a shot registered less
+# exactly ran it 2 to 4 px into the arc there (seen in the zoom).
+EDGE = (-3.3324901e-07, 3.33624274e-05, -0.000257886512, 1.00836606)
+BAND = (1.5, 7.5)                # band from / to, px out from the edge along its normal
+EDGES = [0.0, 9.8, 20.1, 30.0, 39.5, 48.8, 57.8, 66.2, 74.7, 82.6, 90.0]  # degrees
 GAP = 0.6                        # degrees left open at each separator
 LIT = (255, 160, 40, 235)
 BACK = (0, 0, 0, 150)
 SUPER = 4                        # supersamples per pixel and axis
 
 
-def inside(x, y, a0, a1):
-    """Is px point (x, y) in the band between angles a0..a1 (degrees)?"""
-    dx, dy = CX - x, y - CY
-    if dx < -0.5:
-        return False
-    t = math.degrees(math.atan2(dx / OUTER[0], dy / OUTER[1]))
-    if not (a0 <= t <= a1):
-        return False
-    outer = (dx / OUTER[0]) ** 2 + (dy / OUTER[1]) ** 2
-    inner = (dx / INNER[0]) ** 2 + (dy / INNER[1]) ** 2
-    return outer <= 1.0 and inner >= 1.0
+def edge(t):
+    """The ammo arc's outer edge at angle t (degrees), px."""
+    k = ((EDGE[0] * t + EDGE[1]) * t + EDGE[2]) * t + EDGE[3]
+    a = math.radians(t)
+    return CX - RX * k * math.sin(a), CY + RY * k * math.cos(a)
+
+
+def offset(t, d):
+    """The point d px out from the edge at t, along the edge's normal."""
+    x0, y0 = edge(t - 0.05)
+    x1, y1 = edge(t + 0.05)
+    x, y = edge(t)
+    tx, ty = x1 - x0, y1 - y0
+    n = math.hypot(tx, ty)
+    nx, ny = ty / n, -tx / n  # outward: away from the ring's centre
+    if (x - CX) * nx + (y - CY) * ny < 0:
+        nx, ny = -nx, -ny
+    return x + d * nx, y + d * ny
+
+
+def polygon(a0, a1, steps=24):
+    inner = [offset(a0 + (a1 - a0) * i / steps, BAND[0]) for i in range(steps + 1)]
+    outer = [offset(a1 - (a1 - a0) * i / steps, BAND[1]) for i in range(steps + 1)]
+    return inner + outer
+
+
+def inside(poly, x, y):
+    hit = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            hit = not hit
+        j = i
+    return hit
 
 
 def segment(a0, a1):
     """Pixel box (left, top, width, height), even and unit-aligned, and coverage rows."""
-    xs, ys = [], []
-    for i in range(41):
-        t = math.radians(a0 + (a1 - a0) * i / 40.0)
-        for rx, ry in (INNER, OUTER):
-            xs.append(CX - rx * math.sin(t))
-            ys.append(CY + ry * math.cos(t))
+    poly = polygon(a0, a1)
+    xs = [p[0] for p in poly]
+    ys = [p[1] for p in poly]
     left = int(math.floor(min(xs) / PX)) * PX
     top = int(math.floor(min(ys) / PX)) * PX
     right = int(math.ceil(max(xs) / PX)) * PX
@@ -74,7 +106,7 @@ def segment(a0, a1):
             n = 0
             for sy in range(SUPER):
                 for sx in range(SUPER):
-                    if inside(left + px + (sx + 0.5) / SUPER, top + py + (sy + 0.5) / SUPER, a0, a1):
+                    if inside(poly, left + px + (sx + 0.5) / SUPER, top + py + (sy + 0.5) / SUPER):
                         n += 1
             row.append(n / float(SUPER * SUPER))
         cover.append(row)

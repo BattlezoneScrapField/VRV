@@ -56,6 +56,44 @@ inline float Readiness(const State &s)
 {
 	return ((s.coolLeft <= 0) || (s.coolTotal <= 0)) ? 1.0f : 1.0f - (float)s.coolLeft / (float)s.coolTotal;
 }
+
+// The jet keys: two Windows key codes the player binds on VRV's page, as the
+// game's own Controls page binds its actions (UnitOrders::JetBind). After the
+// page asks for a key, the first key or mouse button pressed is taken, any
+// at all (a pedal sending F15 too). A key already down as the page asks (the
+// click itself) counts only once let go and pressed again. The left mouse
+// button works the menu and is never a jet key; the left and right Shift,
+// Ctrl and Alt are taken as Shift, Ctrl and Alt, the Windows keys never.
+// Esc gives up: the old key stays.
+enum { KEY_ESCAPE = 0x1B, KEY_COUNT = 256 };
+struct Bind
+{
+	int slot;                     // the key asked for, 1 or 2; 0 none
+	unsigned char up[KEY_COUNT];  // 1: seen let go since the page asked
+};
+inline void BindStart(Bind &b, int Slot)
+{
+	b.slot = Slot;
+	for(int key = 0; key < KEY_COUNT; ++key) b.up[key] = 0;
+}
+inline bool Bindable(int Key)
+{
+	return (Key > 0x01) && (Key < 0xFF) && (Key != 0x03) && (Key != KEY_ESCAPE) && (Key != 0x5B) && (Key != 0x5C) &&
+		((Key < 0xA0) || (Key > 0xA5)) && (Key != 0xE7);
+}
+// One look at the keys; Down(key) is whether the key is down now. The key
+// pressed, -1 for Esc, 0 none yet.
+template<class Down> inline int BindPick(Bind &b, Down down)
+{
+	for(int key = 1; key < KEY_COUNT; ++key)
+	{
+		if((key != KEY_ESCAPE) && !Bindable(key))
+			continue;
+		if(!down(key)) b.up[key] = 1;
+		else if(b.up[key]) return (key == KEY_ESCAPE) ? -1 : key;
+	}
+	return 0;
+}
 }
 
 #endif

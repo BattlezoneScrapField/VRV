@@ -62,6 +62,10 @@ void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
 void UnitOrders::FollowAimed(int) {}
 static void IFace_ConsoleCmd(const char*) {}
+static int jetKeys[256];
+static int JetKeyState(int key) { return (key>0 && key<256) ? jetKeys[key] : 0; }
+static std::map<std::string,std::string> strings;
+static void IFace_SetString(const char *key,const char *value) { strings[key]=value; }
 #include "orders_impl.inc"
 #include "hover_impl.inc"
 struct MenuOperation {const char *kind,*value;};
@@ -122,6 +126,37 @@ int main(int argc,char **argv) {
         ui.EscapeCommand(CalcCRC("script.vrv.tactical.key7"));
         Check(tacticalPolls==polls+1&&panelKeyCalls==keys,"IA Defend button captures input rather than mutating its UI-world controller");
         activeControls.clear();menu.clear();
+    }
+    {
+        // Jet keys: the generated Bind buttons; the UI timer takes the next key pressed (a pedal's F15), never the
+        // click itself or a key already down; Esc and a closed menu give up; the names follow the keys.
+        UnitOrders ui; menu["options.entered"]=1; menu["options.page"]=0; activeControls.clear(); memset(jetKeys,0,sizeof(jetKeys));
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openjet"));
+        ui.RefreshEscape();
+        Check(activeControls.count("|VrvEscapeJet") && menu["vrv.jet.key1"]==0x12 && strings["vrv.jet.name1"]=="ALT" && strings["vrv.jet.name2"]=="-",
+            "the jet page shows Alt and no second key by default");
+        jetKeys[1]=0x8000; MenuEvent(ui,jetBind2);
+        Check(strings["vrv.jet.name2"]=="PRESS A KEY","Bind asks for a key in its slot");
+        ui.RefreshEscape(); jetKeys[1]=0; ui.RefreshEscape();
+        Check(menu["vrv.jet.key2"]==0,"the click on Bind is no key");
+        jetKeys[0x7E]=0x8000; ui.RefreshEscape();
+        Check(menu["vrv.jet.key2"]==0x7E && strings["vrv.jet.name2"]=="F15" && menu["vrv.jet.key1"]==0x12 && strings["vrv.jet.name1"]=="ALT",
+            "a pedal's F15 becomes jet key 2; key 1 stays Alt");
+        MenuEvent(ui,jetBind1); ui.RefreshEscape();
+        Check(menu["vrv.jet.key1"]==0x12,"a key still down as Bind asks is not taken");
+        jetKeys[0x7E]=0; ui.RefreshEscape(); jetKeys['Q']=0x8000; jetKeys[0xA4]=0x8000; ui.RefreshEscape();
+        Check(menu["vrv.jet.key1"]=='Q' && strings["vrv.jet.name1"]=="Q","Q pressed after Bind becomes jet key 1");
+        jetKeys['Q']=0; jetKeys[0xA4]=0; MenuEvent(ui,jetBind1); jetKeys[0x1B]=0x8000; ui.RefreshEscape();
+        Check(menu["vrv.jet.key1"]=='Q' && strings["vrv.jet.name1"]=="Q","Esc keeps the old key");
+        jetKeys[0x1B]=0; MenuEvent(ui,jetBind1); jetKeys[1]=0x8000; ui.RefreshEscape(); jetKeys[0x12]=0x8000; jetKeys[0xA4]=0x8000; ui.RefreshEscape();
+        Check(menu["vrv.jet.key1"]==0x12 && strings["vrv.jet.name1"]=="ALT","the left mouse button never binds; left Alt binds as Alt");
+        jetKeys[1]=jetKeys[0x12]=jetKeys[0xA4]=0; MenuEvent(ui,jetBind2); jetKeys[0x05]=0x0001; ui.RefreshEscape();
+        Check(menu["vrv.jet.key2"]==0x05 && strings["vrv.jet.name2"]=="MOUSE4","a quick tap between two looks binds too (mouse button 4)");
+        jetKeys[0x05]=0; MenuEvent(ui,jetBind2); menu["options.entered"]=0; ui.RefreshEscape(); jetKeys['G']=0x8000; ui.RefreshEscape();
+        Check(menu["vrv.jet.key2"]==0x05 && strings["vrv.jet.name2"]=="MOUSE4","closing the menu gives the Bind up");
+        menu["vrv.jet.key1"]=0; ui.RefreshEscape();
+        Check(strings["vrv.jet.name1"]=="-","a cleared key shows as none");
+        activeControls.clear();menu.clear();strings.clear();memset(jetKeys,0,sizeof(jetKeys));
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";
     ClearFile();
@@ -466,18 +501,30 @@ int main(int argc,char **argv) {
         !strcmp(VrvPreferences::options[VrvPreferences::AMMO_FLASH].name,"vrv.view.ammoflash") && global[VrvPreferences::AMMO_FLASH]==0 &&
         VrvPreferences::HIT_TIME<VrvPreferences::SCREEN_END && VrvPreferences::SCREEN_END<VrvPreferences::ORDERS,
         "Hit flash is faint and short by default and an orders-page setting");
-    // Alt jet: on, thrust 30 m/s2 for 0.8 s from below 4 m; the player's own, shown in the main menu too.
+    // Jet: on, thrust 30 m/s2 for 0.8 s from below 4 m, keys Alt and none; the player's own, shown in the main menu too.
     Check(!strcmp(VrvPreferences::options[VrvPreferences::JET].name,"vrv.jet.on") && global[VrvPreferences::JET]==1 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+1].name,"vrv.jet.thrust") && global[VrvPreferences::JET+1]==30 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+2].name,"vrv.jet.burn") && global[VrvPreferences::JET+2]==8 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+3].name,"vrv.jet.ground") && global[VrvPreferences::JET+3]==4 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+4].name,"vrv.jet.cooldown") && global[VrvPreferences::JET+4]==30 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::JET+5].name,"vrv.jet.key") && global[VrvPreferences::JET+5]==0 &&
-        VrvPreferences::JET_END==VrvPreferences::JET+6 && VrvPreferences::JET_END<VrvPreferences::ORDERS &&
+        VrvPreferences::JET_KEY==VrvPreferences::JET+5 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET_KEY].name,"vrv.jet.key1") && global[VrvPreferences::JET_KEY]==0x12 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET_KEY+1].name,"vrv.jet.key2") && global[VrvPreferences::JET_KEY+1]==0 &&
+        VrvPreferences::JET_END==VrvPreferences::JET+7 && VrvPreferences::JET_END<VrvPreferences::ORDERS &&
         !strcmp(VrvPreferences::options[VrvPreferences::ORDERS-1].name,"vrv.escape.landing") &&
         !strcmp(VrvPreferences::options[VrvPreferences::ORDERS].name,"options.instant.bool4") &&
         !strcmp(VrvPreferences::options[VrvPreferences::GRAPHICS].name,"options.graphics.defaultfov") &&
-        VrvPreferences::MenuSetting(VrvPreferences::JET+1),"Alt jet is on by default at 30 m/s2 for 0.8 s from below 4 m, before the landing page");
+        VrvPreferences::MenuSetting(VrvPreferences::JET+1) && VrvPreferences::MenuSetting(VrvPreferences::JET_KEY+1),
+        "Jet is on by default at 30 m/s2 for 0.8 s from below 4 m on Alt, before the landing page");
+    {
+        char name[48];
+        VrvPreferences::KeyName(0x7E,name,sizeof(name)); const bool f15=!strcmp(name,"F15");
+        VrvPreferences::KeyName(0x12,name,sizeof(name)); const bool alt=!strcmp(name,"ALT");
+        VrvPreferences::KeyName(0,name,sizeof(name)); const bool none=!strcmp(name,"-");
+        VrvPreferences::KeyName(0x21,name,sizeof(name)); const bool pageUp=!strcmp(name,"PAGEUP");
+        VrvPreferences::KeyName('Q',name,sizeof(name));
+        Check(f15 && alt && none && pageUp && !strcmp(name,"Q"),"jet keys are named without spaces: F15, ALT, - (none), PAGEUP, Q");
+    }
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 0\n",f); fclose(f);
     VrvPreferences::Load(global);
     Check(global[VrvPreferences::HIT_FLASH]==0,"Hit flash switched off stays off");

@@ -92,6 +92,14 @@ static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
 // the ones the other selected units take within kFORCE_WINDOW_SECONDS.
 extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
 #pragma comment(lib, "user32.lib")
+// A key's state from Windows (the jet keys, UnitOrders::PlayerHover and
+// JetKeys); 0 for no key.
+static int JetKeyState(int Key)
+{
+	return (Key > 0) && (Key < 256) ? GetAsyncKeyState(Key) : 0;
+}
+// The jet page's Bind buttons: the next key pressed becomes jet key 1 or 2.
+static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "script.vrv.jet.bind2" };
 static const int kVK_SHIFT = 0x10;
 static const int kVK_CONTROL = 0x11;
 static const float kCTRL_NAV_SECONDS = 4.0f;
@@ -388,6 +396,8 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
 {
 	JetBoost::Reset(m_Jet);
+	JetBoost::BindStart(m_JetBind, 0);
+	m_JetNamed[0] = m_JetNamed[1] = -1;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -432,6 +442,11 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
+		if(IFace_GetInteger("script.vrv.jet.ready") != 1)
+		{
+			for(const auto *command : kJET_BIND_COMMANDS) IFace_CreateCommand(command);
+			IFace_SetInteger("script.vrv.jet.ready", 1);
+		}
 		if(IFace_GetInteger("script.vrv.tactical.ready") != 1)
 		{
 			IFace_CreateCommand("script.vrv.tactical.refresh");
@@ -454,6 +469,17 @@ static bool &PodToggleRequest(void);
 bool UnitOrders::EscapeCommand(unsigned long CRC)
 {
 	if(CRC==CalcCRC("script.vrv.escape.refresh")) {RefreshEscape();return true;}
+	for(int k = 0; k < 2; ++k)
+	{
+		if(CRC != CalcCRC(kJET_BIND_COMMANDS[k])) continue;
+		if(m_HealVars)
+		{
+			JetBoost::BindStart(m_JetBind, k + 1);
+			IFace_SetString(VrvPreferences::kJET_KEY_NAMES[k], "PRESS A KEY");
+			m_JetNamed[k] = -1;
+		}
+		return true;
+	}
 	int page=-1;
 	if(CRC==CalcCRC("script.vrv.escape.openaces")) page=0;
 	if(CRC==CalcCRC("script.vrv.escape.openorders")) page=1;
@@ -593,6 +619,7 @@ void UnitOrders::RefreshEscape(void)
 	// hidden with the menu or with the game's own gauge, shown again by the
 	// next turn's JetHud.
 	if((m_JetHud == 1) && (open || !IFace_IsActive("StatusPanel"))) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
+	JetKeys(open);
 	if(!open) return;
 	if(!wasOpen && !IsNetworkOn())
 	{
@@ -4148,13 +4175,12 @@ void UnitOrders::ScreenEffects(void)
 // menu's thrust for the menu's burn, once per cooldown (JetBoost.h); the
 // game's physics carries it from there, up and back down. Only velocity is
 // added, never set: the player keeps the attitude and the horizontal motion.
-// The DLL reads the key from Windows as it does Ctrl: local games only, a
+// The DLL reads the keys from Windows as it does Ctrl: local games only, a
 // key on one machine is not lockstep input. The game's own bindings are its
-// engine's actions, so the key is chosen on VRV's page from keys the game
-// leaves free alone: Alt (its Alt keys are Alt+P, Alt+X, Alt+F), mouse
-// buttons 4 and 5, Q, X, Z, G and Caps Lock (the game's Jump, E, stays its own).
-static const char *const kJET_VARS[6] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown", "vrv.jet.key" };
-static const int kJET_KEYS[8] = { 0x12, 0x05, 0x06, 'Q', 'X', 'Z', 'G', 0x14 };
+// engine's actions, so VRV's page binds two keys of its own (JetKeys): any
+// key or mouse button, Alt and none by default. A key the game uses keeps
+// its own action as well.
+static const char *const kJET_VARS[7] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown", "vrv.jet.key1", "vrv.jet.key2" };
 // The HUD by the hull and ammo gauge (vrv_jet_hud.cfg from
 // tools/New-JetHud.py, WorkshopBootstrap runs it): a band of segments along
 // the ammo arc's outer edge that light from the bottom up as the cooldown
@@ -4227,7 +4253,8 @@ void UnitOrders::PlayerHover(int TPS)
 		JetHud(false);
 		return;
 	}
-	const bool held = (GetAsyncKeyState(kJET_KEYS[MenuValue(kJET_VARS[5], 0, 7)]) & 0x8000) != 0;
+	const int key1 = MenuValue(kJET_VARS[5], 0, 255), key2 = MenuValue(kJET_VARS[6], 0, 255);
+	const bool held = ((JetKeyState(key1) & 0x8000) != 0) || ((JetKeyState(key2) & 0x8000) != 0);
 	Vector pos;
 	GetPosition(ship, pos);
 	const int thrust = MenuValue(kJET_VARS[1], 10, 80), burn = MenuValue(kJET_VARS[2], 1, 30), ground = MenuValue(kJET_VARS[3], 1, 10);
@@ -4243,7 +4270,44 @@ void UnitOrders::PlayerHover(int TPS)
 	if(lit && !m_HoverLogged)
 	{
 		m_HoverLogged = true;
-		VrvLog("Alt jet: unit %d, thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", ship, thrust, burn / 10, burn % 10, ground, cool / 10, cool % 10);
+		VrvLog("Jet: unit %d, keys %d/%d, thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", ship, key1, key2, thrust, burn / 10, burn % 10, ground,
+			cool / 10, cool % 10);
+	}
+}
+
+// The jet keys on VRV's page (UI timer, RefreshEscape, also while the game is
+// paused): their names (VrvPreferences::KeyName), and after a Bind button
+// the next key pressed taken into its slot (JetBoost::BindPick). Esc, or the
+// menu or the page closing, gives up and the old key stays.
+void UnitOrders::JetKeys(bool Open)
+{
+	if(m_JetBind.slot > 0)
+	{
+		const int slot = m_JetBind.slot - 1;
+		const int key = (Open && IFace_IsActive("VrvEscapeJet")) ?
+			JetBoost::BindPick(m_JetBind, [](int Key) { return (JetKeyState(Key) & 0x8001) != 0; }) : -1;
+		if(key != 0)
+		{
+			m_JetBind.slot = 0;
+			m_JetNamed[slot] = -1;
+			if(key > 0)
+			{
+				IFace_SetInteger(VrvPreferences::options[VrvPreferences::JET_KEY + slot].name, key);
+				char name[48];
+				VrvPreferences::KeyName(key, name, sizeof(name));
+				VrvLog("Jet: key %d bound to %s (%d)", slot + 1, name, key);
+			}
+		}
+	}
+	for(int k = 0; k < 2; ++k)
+	{
+		if(m_JetBind.slot == k + 1) continue;
+		const int key = IFace_GetInteger(VrvPreferences::options[VrvPreferences::JET_KEY + k].name);
+		if(key == m_JetNamed[k]) continue;
+		char name[48];
+		VrvPreferences::KeyName(key, name, sizeof(name));
+		IFace_SetString(VrvPreferences::kJET_KEY_NAMES[k], name);
+		m_JetNamed[k] = key;
 	}
 }
 

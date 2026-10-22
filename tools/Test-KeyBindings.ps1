@@ -121,7 +121,7 @@ CreateControl("CommandPanel", "WINDOW")
 	foreach ($file in $sources) {
 		$code = [regex]::Replace([IO.File]::ReadAllText($file.FullName), '(?s)/\*.*?\*/|//[^\r\n]*', '')
 		if($file.Name -eq 'UnitOrders.cpp') {
-			foreach($guardName in @('script.vrv.escape.ready','script.vrv.escape.refreshready','script.vrv.escape.pages.ready','script.vrv.tactical.ready','script.vrv.tactical.keys.ready')) {
+			foreach($guardName in @('script.vrv.escape.ready','script.vrv.escape.refreshready','script.vrv.escape.pages.ready','script.vrv.tactical.ready','script.vrv.tactical.keys.ready','script.vrv.jet.ready')) {
 			$guard=[regex]::Match($code,'if\(IFace_GetInteger\("'+[regex]::Escape($guardName)+'"\)\s*!=\s*1\)\s*\{')
 			Assert $guard.Success 'Paused Escape command registration needs a persistent engine guard.'
 			$begin=$guard.Index; $end=$begin+$guard.Length; $depth=1

@@ -334,8 +334,29 @@ try {
 	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
 		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
 	}
-	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'GroundSlider', 'CooldownSlider', 'KeyAlt', 'KeyMouse5', 'KeyCapsLock', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'GroundSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
+	}
+	Assert (-not $shell.Contains('CreateControl("KeyBind')) 'Main menu Options has no jet key Bind (no mission DLL there).'
+	# The jet page: two key slots, Bind through the DLL's own commands, Clear
+	# and Defaults through the variables.
+	$jet = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_jet.cfg'))
+	foreach ($k in 1, 2) {
+		Assert ($jet.Contains("OnEvent(`"KeyBind$k`") { Cmd(`"script.vrv.jet.bind$k`"); }")) "Jet page: Bind $k must ask the DLL for a key."
+		Assert ($code.Contains("`"script.vrv.jet.bind$k`"")) "UnitOrders.cpp must make script.vrv.jet.bind$k."
+		Assert ($jet.Contains("OnEvent(`"KeyClear$k`") { Cmd(`"vrv.jet.key$k 0`"); }")) "Jet page: Clear $k must empty key $k."
+		Assert ([regex]::IsMatch($jet, "(?s)CreateControl\(`"KeyName$k`", `"STATIC`"\).*?Text\(`"$($k): %s`"\); UseVar\(`"vrv\.jet\.name$k`"\)")) "Jet page: slot $k must show its key's name."
+	}
+	Assert ($jet.Contains('Cmd("vrv.jet.key1 18"); Cmd("vrv.jet.key2 0");')) 'Jet Defaults: Alt and no second key.'
+	# Every VRV variable a page binds is made by vrv_heal_vars.cfg, which the
+	# DLL and the pages run: a page bound to a variable nobody made stopped
+	# the game with "Internal Exception" (vrv.jet.key, seen in play).
+	$made = @([regex]::Matches($vars, 'Create(?:Integer|String)\("([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+	foreach ($file in @(Get-ChildItem (Join-Path $work 'Escape') -Filter '*.cfg') + @(Get-Item (Join-Path $pages 'vrv_shell_options.cfg'))) {
+		$text = [IO.File]::ReadAllText($file.FullName)
+		foreach ($m in [regex]::Matches($text, 'UseVar\("((?:script\.)?vrv\.[^"]+)"\)')) {
+			Assert ($made -contains $m.Groups[1].Value) "$($file.Name) binds $($m.Groups[1].Value), which vrv_heal_vars.cfg does not make."
+		}
 	}
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
 	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 5");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and

@@ -2,6 +2,7 @@
 #define VRV_PREFERENCES_H__
 
 #include <ScriptUtils.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
@@ -24,7 +25,7 @@ namespace VrvPreferences
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43,
-	JET = 43, JET_END = 49, ORDERS = 50, GRAPHICS = 66, FOV = 66, ANISOTROPY = 67, COUNT = 68 };
+	JET = 43, JET_KEY = 48, JET_END = 50, ORDERS = 51, GRAPHICS = 67, FOV = 67, ANISOTROPY = 68, COUNT = 69 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -88,13 +89,15 @@ static const Option options[COUNT] = {
 	// for the burn (tenths of a second), from at most the start height
 	// (metres over the ground), once per cooldown (tenths of a second, from
 	// the burn's start). On by default; about 13 m up with the defaults,
-	// every 3 s at most. The key: kJET_KEYS in UnitOrders.cpp, Alt first.
+	// every 3 s at most. Two keys, Windows key codes the player binds on the
+	// page (UnitOrders::JetKeys), 0 none: Alt and none by default.
 	{ "vrv.jet.on", 0, 1, 1 },
 	{ "vrv.jet.thrust", 10, 80, 30 },
 	{ "vrv.jet.burn", 1, 30, 8 },
 	{ "vrv.jet.ground", 1, 10, 4 },
 	{ "vrv.jet.cooldown", 0, 300, 30 },
-	{ "vrv.jet.key", 0, 7, 0 },
+	{ "vrv.jet.key1", 0, 255, 18 }, // Alt
+	{ "vrv.jet.key2", 0, 255, 0 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
 	{ "options.instant.bool4", 0, 1, 1 },
 	{ "options.instant.bool5", 0, 100, 30 },
@@ -212,6 +215,39 @@ inline bool Load(int *values, bool *Seen = NULL)
 // changes stay in the variables, and the next mission takes them into the
 // profile (AdoptMenu).
 static const char kMENU_SHOWN[] = "vrv.menu.shown";
+// The jet keys' names on VRV's pages: string variables of VRV's own
+// (vrv_heal_vars.cfg makes them).
+static const char *const kJET_KEY_NAMES[2] = { "vrv.jet.name1", "vrv.jet.name2" };
+// A key's name in ASCII, without spaces (the main menu's values file sets it
+// with Cmd): VRV's own for letters, digits, the mouse and the keys Windows
+// names by the keyboard layout's language, else Windows' name when it is
+// ASCII (the punctuation keys), else KEY and the key code.
+#pragma comment(lib, "user32.lib")
+inline void KeyName(int Key, char *Name, size_t Size)
+{
+	static const struct { int key; const char *name; } own[] = { { 0x01, "MOUSE1" }, { 0x02, "MOUSE2" }, { 0x04, "MOUSE3" },
+		{ 0x05, "MOUSE4" }, { 0x06, "MOUSE5" }, { 0x08, "BACKSPACE" }, { 0x09, "TAB" }, { 0x0D, "ENTER" }, { 0x10, "SHIFT" },
+		{ 0x11, "CTRL" }, { 0x12, "ALT" }, { 0x13, "PAUSE" }, { 0x14, "CAPSLOCK" }, { 0x20, "SPACE" }, { 0x21, "PAGEUP" },
+		{ 0x22, "PAGEDOWN" }, { 0x23, "END" }, { 0x24, "HOME" }, { 0x25, "LEFT" }, { 0x26, "UP" }, { 0x27, "RIGHT" },
+		{ 0x28, "DOWN" }, { 0x2C, "PRINTSCREEN" }, { 0x2D, "INSERT" }, { 0x2E, "DELETE" }, { 0x5D, "MENU" }, { 0x6A, "NUM*" },
+		{ 0x6B, "NUM+" }, { 0x6D, "NUM-" }, { 0x6E, "NUM." }, { 0x6F, "NUM/" }, { 0x90, "NUMLOCK" }, { 0x91, "SCROLLLOCK" } };
+	if(Key <= 0) { strcpy_s(Name, Size, "-"); return; }
+	for(const auto &k : own) if(k.key == Key) { strcpy_s(Name, Size, k.name); return; }
+	if(((Key >= '0') && (Key <= '9')) || ((Key >= 'A') && (Key <= 'Z'))) { sprintf_s(Name, Size, "%c", (char)Key); return; }
+	if((Key >= 0x60) && (Key <= 0x69)) { sprintf_s(Name, Size, "NUM%d", Key - 0x60); return; }
+	if((Key >= 0x70) && (Key <= 0x87)) { sprintf_s(Name, Size, "F%d", Key - 0x6F); return; }
+	char text[64] = "";
+	const UINT scan = MapVirtualKeyA((UINT)Key, 0 /* MAPVK_VK_TO_VSC */);
+	if(scan) GetKeyNameTextA((LONG)(scan << 16), text, (int)sizeof(text));
+	size_t n = 0;
+	for(const char *c = text; *c && (n + 1 < Size); ++c)
+	{
+		if((unsigned char)*c >= 0x80) { n = 0; break; }
+		if((*c != ' ') && (*c != '"')) Name[n++] = (char)toupper((unsigned char)*c);
+	}
+	if(n == 0) { sprintf_s(Name, Size, "KEY%d", Key); return; }
+	Name[n] = '\0';
+}
 inline bool MenuSetting(int i)
 {
 	// The game's own input scales are not on VRV's pages, and outside a
@@ -238,6 +274,12 @@ inline bool StoreMenu(const int *values)
 	for(int i = 0; i < COUNT; ++i)
 		if(MenuSetting(i))
 			ok = (fprintf(file, "Cmd(\"%s %d\");\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
+	for(int k = 0; k < 2; ++k)
+	{
+		char name[48];
+		KeyName(Valid(JET_KEY + k, values[JET_KEY + k]) ? values[JET_KEY + k] : options[JET_KEY + k].initial, name, sizeof(name));
+		ok = (fprintf(file, "Cmd(\"%s %s\");\n", kJET_KEY_NAMES[k], name) >= 0) && ok;
+	}
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 	if(!ok) _wremove(temporary);
