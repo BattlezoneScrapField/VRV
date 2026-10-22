@@ -13,6 +13,7 @@
 #include <cmath>
 #include <stdio.h>
 #include <string.h>
+#include <map>
 #include <set>
 #include <string>
 
@@ -4205,12 +4206,59 @@ static int MenuValue(const char *Var, int Min, int Max)
 	const int value = IFace_GetInteger(Var);
 	return (value < Min) ? Min : (value > Max) ? Max : value;
 }
+// Whether a weapon is a special one (wpnCategory "SPEC": mines, flares, a
+// blink, a switch of the craft's own), through the ODFs it inherits from
+// ([WeaponClass] classLabel naming another ODF). Remembered per ODF; the
+// game's data is the same on every machine.
+static bool SpecialWeapon(const char *Odf)
+{
+	static std::map<std::string, bool> known;
+	const auto found = known.find(Odf);
+	if(found != known.end())
+		return found->second;
+	bool special = false;
+	char file[80] = "";
+	strcpy_s(file, Odf);
+	for(int depth = 0; depth < 8; ++depth)
+	{
+		char category[16] = "", label[64] = "";
+		if(!OpenODF(file))
+			break;
+		GetODFString(file, "WeaponClass", "wpnCategory", sizeof(category), category, "");
+		GetODFString(file, "WeaponClass", "classLabel", sizeof(label), label, "");
+		CloseODF(file);
+		if(category[0])
+		{
+			special = _strnicmp(category, "SPEC", 4) == 0;
+			break;
+		}
+		if(!label[0] || !DoesODFExist(label))
+			break;
+		sprintf_s(file, "%s.odf", label);
+	}
+	known[Odf] = special;
+	return special;
+}
+// Whether a craft has a special weapon fitted in one of its five slots.
+static bool HasSpecialWeapon(Handle Ship)
+{
+	static const ObjectInfoType kSLOTS[5] = { Get_Weapon0ODF, Get_Weapon1ODF, Get_Weapon2ODF, Get_Weapon3ODF, Get_Weapon4ODF };
+	for(const ObjectInfoType slot : kSLOTS)
+	{
+		char odf[64] = "";
+		if(GetObjInfo(Ship, slot, odf) && odf[0] && SpecialWeapon(odf))
+			return true;
+	}
+	return false;
+}
 // The game's own control that fires the jet in every game, and alone in a
-// network game: Special Weapon (Esc > Input > Control), which few craft use.
+// network game: Special Weapon (Esc > Input > Control), on a craft with no
+// special weapon fitted; a craft with one keeps the key for it (mines, a
+// blink, a switch), and its jet fires on the jet keys only (local games).
 // In the lockstep world a craft's controls are the players' synced input.
 static bool JetControl(Handle Ship)
 {
-	return GetControls(Ship).special != 0;
+	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
 }
 // A craft a jet can push: a hover craft (a morph tank too), not a pilot.
 static bool JetCraft(Handle Ship)

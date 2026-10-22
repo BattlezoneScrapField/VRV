@@ -76,6 +76,12 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- Special Weapon fires the jet only on a craft with no special weapon
+  fitted (`HasSpecialWeapon`: a weapon in slots 0-4 whose `wpnCategory`,
+  through the ODFs it inherits from, is "SPEC": mines, flares, a blink, a
+  switch). With one fitted the key is the weapon's alone, and the jet fires
+  on the jet keys (local games; a network game has no other synced key for
+  it). Remembered per weapon ODF.
 - The jet is a thruster under the hull (the owner): a burn adds the thrust
   along the craft's own up (`GetPosition` matrix `up`), not the world's, and
   lights anywhere (`JetBoost::Rules::ground` 0, the page's Start slider

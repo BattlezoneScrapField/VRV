@@ -1520,7 +1520,7 @@ function Write-EscapeJet([string]$Path) {
 	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 3.0 s: about 13 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
 	# Network games (UnitOrders::PlayerJets): one set of rules for all, and
 	# the game's own synced Special Weapon key.
-	& $title "NetworkNote" 236 "Special Weapon (Input > Control) fires the jet too. Online with others: only that key, default settings for all." $null "TINY"
+	& $title "NetworkNote" 236 "Special Weapon (Input > Control) fires it too, unless the craft has a special weapon. Online: only that key, defaults for all." $null "TINY"
 	# The jet keys, two slots as the game's Controls page has: a key's name,
 	# Bind (the mission DLL takes the next key pressed, UnitOrders::JetKeys)
 	# and Clear. The main menu runs no DLL and shows the names only

@@ -61,7 +61,7 @@ $jets = [regex]::Match($orders, '(?s)void UnitOrders::PlayerJets\(.*?\n\}').Valu
 Assert ($jets.Contains('if(network && (GetCurWorld() != 0))') -and $jets.Contains('JetBoost::NetworkRules()') -and
 	$jets.Contains('const bool local = CanUseTacticalInput() && m_HealVars;') -and
 	$jets.Contains('own && local && (((JetKeyState(key1)')) 'Network jets run in the lockstep world on shared rules; local keys only for a local game or a sole host.'
-Assert ($orders.Contains('return GetControls(Ship).special != 0;')) 'The network jet fires on the synced Special Weapon control.'
+Assert ($orders.Contains('return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);') -and $orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'The network jet fires on the synced Special Weapon control, unless the craft has a special weapon fitted.'
 Assert ($orders.Contains('ret = ret && TransferJets(false);') -and $orders.Contains('if(hasJets && !TransferJets(true))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
 \}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
