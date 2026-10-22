@@ -1515,7 +1515,9 @@ void UnitOrders::LogPanel(void)
 		any = true;
 		char part[64];
 		sprintf_s(part, "%s%d %s", (lines[0] != '\0') ? " | " : "", key, text);
-		strcat_s(lines, part);
+		// Ten long captions would overrun the line, and strcat_s ends the game.
+		if(strlen(lines) + strlen(part) < sizeof(lines))
+			strcat_s(lines, part);
 	}
 	if(!any || (strcmp(lines, m_PanelSeen) == 0))
 		return;
