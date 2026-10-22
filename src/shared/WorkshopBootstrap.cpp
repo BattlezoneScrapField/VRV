@@ -51,6 +51,8 @@ float LaunchHudScale()
     std::wstring profile(length,L'\0');
     if(!GetOutputPath(length,&profile[0])) return 0.0f;
     profile.resize(wcslen(profile.c_str()));
+    // The path ends in a separator: its parent would be the folder itself.
+    while(!profile.empty() && (profile.back()==L'\\' || profile.back()==L'/')) profile.pop_back();
     std::filesystem::path folder(profile);
     for(int up=0;up<2;++up,folder=folder.parent_path()) {
         std::error_code error;
