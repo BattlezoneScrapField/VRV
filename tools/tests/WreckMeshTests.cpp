@@ -252,9 +252,6 @@ int main(void)
 			(void)flameTris;
 			const double whole = Area(s);
 			const float sets[4][2] = { { 0.25f, -1.0f }, { 0.5f, -1.0f }, { 0.75f, -1.0f }, { 0.25f, 0.75f } };
-			float frame[16], halfs[3];
-			memcpy(frame, &s.bytes[s.box + 4], 64);
-			memcpy(halfs, &s.bytes[s.box + 68], 12);
 			for(const auto &set : sets)
 			{
 				std::vector<std::pair<float, float>> ranges;
@@ -267,9 +264,11 @@ int main(void)
 					const std::string bytes2 = Piece(s, 2, r.first, r.second, box, false);
 					Check(!bytes2.empty() && Read(bytes2, q), "a piece without inside walls reads");
 					sum += Area(q);
-					// Its box along the cut axis stays within its cuts.
-					const float from = (box[2] - box[5] - frame[14] + halfs[2]) / (2.0f * halfs[2]), to = (box[2] + box[5] - frame[14] + halfs[2]) / (2.0f * halfs[2]);
-					Check(from >= r.first - 0.001f && to <= r.second + 0.001f, "a piece lies between its cuts");
+					// Only the hull is cut: every other part is on a piece whole or not at all.
+					bool intact = true;
+					for(size_t i = 1; i < q.nodes.size(); ++i)
+						if(!q.nodes[i].Flame() && Triangles(q.nodes[i]) && (Triangles(q.nodes[i]) != Triangles(s.nodes[i]))) intact = false;
+					Check(intact, "the scout's wings, struts, nozzle and guns are never cut");
 				}
 				Check(std::fabs(sum - whole) < 0.001 * whole, "ivscout00's pieces of a split hold the whole hull once");
 			}

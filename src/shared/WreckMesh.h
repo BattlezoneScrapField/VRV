@@ -502,14 +502,16 @@ inline void ClipPolygon(std::vector<ClipVertex> &poly, float At, float Side, uin
 	poly.swap(out);
 }
 
-// A piece: what of the mesh lies between Lo and Hi (fractions 0 .. 1 of the
+// A piece: what of the hull lies between Lo and Hi (fractions 0 .. 1 of the
 // root box along Axis, 0 x or 2 z, from its negative end), triangles across
-// a cut cut there, so the pieces of one split fit together, each part of the
-// hull in one of them (a triangle lying on a cut goes to the lower piece).
-// Flame nodes stay whole. Where a node was cut, what it keeps is drawn from
-// inside too (reversed copies), so the break does not show through the
-// hull. Box gets the piece's bounds in model space (centre, half-extents).
-// Empty when the mesh cannot be cut or nothing is left.
+// a cut cut there, so the pieces of one split fit together, each bit of the
+// hull in one of them (a triangle lying on a cut goes to the lower piece);
+// and the other parts (turrets, wings, nozzles), each whole, whose middle
+// lies there. Flame nodes stay whole on every piece. Where the hull was cut,
+// what it keeps is drawn from inside too (reversed copies), so the break
+// does not show through it. Box gets the piece's bounds in model space
+// (centre, half-extents). Empty when the mesh cannot be cut or nothing is
+// left.
 inline std::string Piece(const Mesh &m, int Axis, float Lo, float Hi, float Box[6], bool Inside = true)
 {
 	if(m.nodes.empty() || (Axis != 0 && Axis != 2)) return std::string();
@@ -522,12 +524,70 @@ inline std::string Piece(const Mesh &m, int Axis, float Lo, float Hi, float Box[
 	const float centre[3] = { frame[12], frame[13], frame[14] };
 	const float extent = half[Axis];
 	if(!(extent > 0.0f)) return std::string();
-	std::vector<Cut> cuts(m.nodes.size());
+	auto fraction = [&](const float *p) {
+		const float along = (p[0] - centre[0]) * dir[0] + (p[1] - centre[1]) * dir[1] + (p[2] - centre[2]) * dir[2];
+		return (along + extent) / (2.0f * extent);
+	};
+	// Only the hull is cut: the root, or where the root has no geometry, its
+	// child with the most triangles beneath it, and on down. Every other part
+	// stays whole with what hangs from it (a turret with its gun, a wing with
+	// its tip; the owner saw a tank's gun cut off with the hull's front) on
+	// the piece its middle lies in. Nodes come parents first.
+	const size_t count = m.nodes.size();
+	std::vector<size_t> below(count, 0);
+	for(size_t i = count; i-- > 0;)
+	{
+		for(const Group &g : m.nodes[i].groups) below[i] += g.indices.size() / 3;
+		if(m.nodes[i].parent >= 0) below[m.nodes[i].parent] += below[i];
+	}
+	std::vector<bool> hullPath(count, false); // the hull and the nodes above it
+	int hull = 0;
+	for(;;)
+	{
+		hullPath[hull] = true;
+		if(!m.nodes[hull].groups.empty()) break;
+		int next = -1;
+		for(int child : m.nodes[hull].children)
+			if((next < 0) || (below[child] > below[next])) next = child;
+		if(next < 0) break;
+		hull = next;
+	}
+	// Each part's root (the highest node of it below the hull's path), and
+	// whether that part is on this piece, by the middle of its vertices.
+	std::vector<int> part(count, -1);
+	for(size_t i = 0; i < count; ++i)
+		if(!hullPath[i]) part[i] = ((m.nodes[i].parent >= 0) && (part[m.nodes[i].parent] >= 0)) ? part[m.nodes[i].parent] : (int)i;
+	std::vector<double> sum(count * 4, 0.0);
+	for(size_t i = 0; i < count; ++i)
+	{
+		if((part[i] < 0) || m.nodes[i].Flame()) continue;
+		for(size_t v = 0; v < m.nodes[i].verts.size() / 8; ++v)
+		{
+			float p[3];
+			ToModel(m.nodes[i].world, &m.nodes[i].verts[8 * v], p);
+			double *s = &sum[4 * part[i]];
+			s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3] += 1.0;
+		}
+	}
+	std::vector<bool> onPiece(count, false);
+	for(size_t i = 0; i < count; ++i)
+	{
+		if(part[i] < 0) continue;
+		const double *s = &sum[4 * part[i]];
+		if(s[3] <= 0.0) continue;
+		const float middle[3] = { (float)(s[0] / s[3]), (float)(s[1] / s[3]), (float)(s[2] / s[3]) };
+		const float f = fraction(middle);
+		onPiece[i] = (f >= Lo) && (f < Hi);
+	}
+	std::vector<Cut> cuts(count);
 	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
 	size_t kept = 0;
-	for(size_t i = 0; i < m.nodes.size(); ++i)
+	for(size_t i = 0; i < count; ++i)
 	{
 		const Node &n = m.nodes[i];
+		// A part off this piece leaves nothing; one on it, all of itself.
+		if((part[i] >= 0) && !n.Flame() && !onPiece[i]) continue;
+		const bool whole = n.Flame() || (part[i] >= 0);
 		const std::string &planes = n.planes; // one a triangle, in index buffer order
 		for(const Group &g : n.groups)
 		{
@@ -564,14 +624,13 @@ inline std::string Piece(const Mesh &m, int Axis, float Lo, float Hi, float Box[
 					memcpy(poly[v].v, &n.verts[8u * (g.vbase + at)], 32);
 					float p[3];
 					ToModel(n.world, poly[v].v, p);
-					const float along = (p[0] - centre[0]) * dir[0] + (p[1] - centre[1]) * dir[1] + (p[2] - centre[2]) * dir[2];
-					poly[v].f = (along + extent) / (2.0f * extent);
+					poly[v].f = fraction(p);
 					poly[v].orig = at;
 					poly[v].edge = 0;
 					fmin = std::min(fmin, poly[v].f);
 					fmax = std::max(fmax, poly[v].f);
 				}
-				if(!n.Flame())
+				if(!whole)
 				{
 					if((fmax <= Lo) || (fmin > Hi)) { cut = true; continue; }
 					if((fmin < Lo) || (fmax > Hi))
@@ -611,8 +670,8 @@ inline std::string Piece(const Mesh &m, int Axis, float Lo, float Hi, float Box[
 			// the other way, with its planes turned too.
 			if(Inside && cut && !n.Flame())
 			{
-				const size_t count = keep.size();
-				for(size_t k = 0; k < count; k += 3)
+				const size_t kept3 = keep.size();
+				for(size_t k = 0; k < kept3; k += 3)
 				{
 					keep.push_back(keep[k]); keep.push_back(keep[k + 2]); keep.push_back(keep[k + 1]);
 					float p[4];
