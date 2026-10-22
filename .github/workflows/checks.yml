@@ -56,6 +56,7 @@ jobs:
           & .\tools\Test-PackageData.ps1
           & .\tools\Test-MpiRules.ps1
           & .\tools\Test-SaveCompatibility.ps1
+          & .\tools\Test-SaveShape.ps1
           & .\tools\Test-GroupOrders.ps1
           & .\tools\Test-Defense.ps1
           & .\tools\Test-Automation.ps1

@@ -192,6 +192,14 @@ Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
   version saved (`CpuDirector::SaveTail`), and a marker inside the old layout
   says it is there (`m_TailVersion`, the 16th int of the AIP base name in VRV
   0.0.1, which was always 0); a 0.0.1 save loads without it.
+- The game reads a save record by record (type and size) and refuses a
+  record of another size; everything of VRV after it is then lost
+  ("SAVEGAME CORRUPT AT OFFSET" in the game's log, for every read after it).
+  A member added inside a saved range (`&i_first + 1 .. &i_last`) or to a
+  struct saved raw changes its record's size: give the tail a new tag and
+  read the older layout under the older tags (`UnitDefense::LoadTail`,
+  `HealAll::LoadTail`). `Test-SaveShape` pins every record's size
+  (`-Update` once the older layouts load).
 - Scheduling counts turns from a saved counter (`CpuDirector`'s
   `m_TurnCounter`), never from when the DLL last looked: a timer that starts
   when the DLL loads fires on different turns for a joining player.
