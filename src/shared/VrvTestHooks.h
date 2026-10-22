@@ -29,6 +29,11 @@
 //         neighbour 14 m away, which read as a second whole wreck). Four
 //         waves, 8 s apart; each wave's scouts die 1, 3 and 5 s after it by
 //         the player's hand (0.4, 1 and 2 hulls), so their wrecks split.
+//   deathcam  one scout at a time 40 m ahead, seen by the scripted camera
+//         from 18 m to its side; killed 2 s after it appears, by a light
+//         blow (mostly a whole wreck) and a whole hull (mostly pieces) in
+//         turn, a new one every 6 s, eight times: what a death leaves,
+//         without a player flying the view.
 //   pieces  every cut mesh's seven wreck pieces (vrv_piecelist.odf, RuntimeFx.h
 //         ProjectWreckPieces) in a row 30 m in front of the player (b25 f75
 //         b50 f50 b75 f25 m50 from the left), one mesh every 2 s, each set removed when the next is built: the game loads
@@ -458,7 +463,24 @@ static inline void VrvTestSplit(int Turn, int TPS)
 	static int s_First = -1;
 	static Handle s_Units[3] = { 0, 0, 0 };
 	if(s_First < 0)
+	{
 		s_First = Turn;
+		// The kinds the map brought (their classes were read before VRV's
+		// runtime files were mounted).
+		size_t all = 0;
+		GetAllGameObjectHandles(all, NULL);
+		Handle *handles = new Handle[all + 1];
+		char kinds[1024] = "";
+		if(all && GetAllGameObjectHandles(all, handles))
+			for(size_t k = 0; k < all; ++k)
+			{
+				char cfg[64] = "";
+				if(!GetObjInfo(handles[k], Get_CFG, cfg) || strstr(kinds, cfg)) continue;
+				if(strlen(kinds) + strlen(cfg) + 3 < sizeof(kinds)) { strcat_s(kinds, cfg); strcat_s(kinds, " "); }
+			}
+		delete[] handles;
+		VrvLog("TEST split: kinds at the start: %s", kinds);
+	}
 	const int since = Turn - s_First - 4 * TPS, wave = since / (8 * TPS), at = since % (8 * TPS);
 	if((since < 0) || (wave >= 4))
 		return;
@@ -475,7 +497,11 @@ static inline void VrvTestSplit(int Turn, int TPS)
 		}
 	if(at != 0)
 		return;
-	const char *odf = DoesODFExist("ivscout") ? "ivscout" : NULL;
+	// VRV_SPLIT_ODF: the craft (ivscout by default).
+	char pick[32] = "ivscout";
+	size_t picked = 0;
+	if((getenv_s(&picked, pick, sizeof(pick), "VRV_SPLIT_ODF") != 0) || !pick[0]) strcpy_s(pick, "ivscout");
+	const char *odf = DoesODFExist(pick) ? pick : NULL;
 	Matrix pm;
 	GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
 	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
@@ -494,6 +520,63 @@ static inline void VrvTestSplit(int Turn, int TPS)
 		s_Units[i] = units[i];
 	}
 	VrvLog("TEST split: wave %d %s %d %d %d", wave, odf ? odf : "none", units[0], units[1], units[2]);
+}
+
+// deathcam: see the list at the top.
+static inline void VrvTestDeathCam(int Turn, int TPS)
+{
+	static int s_First = -1;
+	static Handle s_Scout = 0, s_Eye = 0, s_Spot = 0;
+	static Vector s_At(0.0f, 0.0f, 0.0f), s_F(0.0f, 0.0f, 1.0f), s_R(1.0f, 0.0f, 0.0f);
+	static bool s_Camera = false;
+	if(s_First < 0)
+		s_First = Turn;
+	const int since = Turn - s_First - 4 * TPS, round = since / (6 * TPS), at = since % (6 * TPS);
+	if(since < 0)
+		return;
+	if(round >= 8)
+	{
+		if(s_Camera) { CameraFinish(); s_Camera = false; VrvLog("TEST deathcam: done"); }
+		return;
+	}
+	if(at == 0)
+	{
+		// A scout 40 m ahead of where the player stood first, the camera's
+		// eye 18 m to its side, 3 m up; both marks are nav beacons.
+		if(!s_Eye)
+		{
+			Matrix pm;
+			GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+			const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+			const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+			const Vector r(f.z, 0.0f, -f.x);
+			s_F = f;
+			s_R = r;
+			const float x = pm.posit.x + f.x * 40.0f, z = pm.posit.z + f.z * 40.0f;
+			s_At = Vector(x, TerrainFindFloor(x, z) + 3.0f, z);
+			const char *nav = DoesODFExist("ibnav") ? "ibnav" : "apcamr";
+			s_Spot = BuildObject(nav, 0, s_At);
+			const float ex = x - r.x * 18.0f, ez = z - r.z * 18.0f;
+			s_Eye = BuildObject(nav, 0, Vector(ex, TerrainFindFloor(ex, ez) + 1.0f, ez));
+			s_Camera = CameraReady();
+			VrvLog("TEST deathcam: marks %s %d %d, camera %d", nav, s_Eye, s_Spot, s_Camera ? 1 : 0);
+		}
+		// Side on to the camera: its nose along the player's first heading.
+		s_Scout = BuildObject("ivscout", 2, Matrix(s_R, Vector(0.0f, 1.0f, 0.0f), s_F, s_At));
+		SetIndependence(s_Scout, 0);
+		Stop(s_Scout, 1);
+	}
+	if(s_Camera && s_Eye && s_Spot)
+		CameraObject(s_Eye, 0.0f, 300.0f, 0.0f, s_Spot);
+	if((at == 2 * TPS) && IsAround(s_Scout))
+	{
+		// Even rounds a light blow (mostly a whole wreck), odd ones a hull.
+		const float blow = (round & 1) ? 1.0f : 0.05f;
+		const long hull = GetMaxHealth(s_Scout);
+		SetCurHealth(s_Scout, (long)(0.02f * (float)hull));
+		Damage(s_Scout, GetPlayerHandle(GetLocalPlayerTeamNumber()), (long)(blow * (float)hull) + 1);
+		VrvLog("TEST deathcam: round %d, %.2f hulls", round, blow);
+	}
 }
 
 // pieces: see the list at the top.
@@ -576,6 +659,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deathcam") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestDeathCam(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "pieces") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestPieces(Turn, TPS);
