@@ -23,6 +23,13 @@ void SetWorldAndWreckGravity(float Gravity);
 // velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);
 
+// Every hit on a craft's hull (the PreDamage callback, every mission, after
+// the mission's own: Damage is what the hull takes): the lockstep world
+// keeps the last one, how hard and where it struck (the side facing Source,
+// else Owner), and the craft's wreck may split by its killing blow
+// (WreckSplit.h).
+void NoteWreckBlow(int World, Handle Victim, Handle Owner, Handle Source, float Damage);
+
 // A craft's hull box from its mesh's bounds (its ODF name, cached): the
 // wrecks' contact box, and where a shield's glints go (UnitOrders).
 const vrv::wreck::Box &ClassicWreckBox(const char *cfg);

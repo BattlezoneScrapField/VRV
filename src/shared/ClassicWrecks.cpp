@@ -1,11 +1,13 @@
 #include "ClassicWrecks.h"
 #include "VrvLog.h"
 #include "WreckBox.h"
+#include "WreckSplit.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#include <iterator>
 #include <map>
 #include <string>
 
@@ -57,6 +59,17 @@ struct Echo { float at, volume, rate; Vector where; };
 Echo g_Echo[kECHOES];
 int g_Echoes = 0, g_EchoVariant = 0;
 float g_LastEcho = -100.0f;
+
+// The last hit on each craft's hull (world 0, NoteWreckBlow): how hard,
+// where on its hull box and what told where, for the split of its wreck
+// (WreckSplit.h). A craft dies on the turn of its killing blow, so nothing
+// here is saved; a blow older than kBLOW_SECONDS at the death is not it.
+struct LastBlow { vrv::split::Blow blow; float time; const char *from; };
+std::map<Handle,LastBlow> g_Blows;
+const float kBLOW_SECONDS = 2.0f;
+// Split plans written to VRV.log, at most kSPLIT_LOGGED a mission.
+const int kSPLIT_LOGGED = 24;
+int g_SplitPlans = 0;
 
 float Between(float Low, float High) { return Low + GetRandomFloat(High - Low); }
 float Spin(void) { const float s = Between(kSPIN_MIN, kSPIN_MAX); return (GetRandomFloat(1.0f) < 0.5f) ? -s : s; }
@@ -332,6 +345,8 @@ void InitClassicWrecks(void)
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
 	g_Echoes = 0;
 	g_LastEcho = -100.0f;
+	g_Blows.clear();
+	g_SplitPlans = 0;
 	memset(g_Handled, 0, sizeof(g_Handled)); // handles are the mission's own
 	g_HandledNext = 0;
 }
@@ -364,6 +379,79 @@ void SetWorldAndWreckGravity(float Gravity)
 {
 	g_Gravity = Gravity;
 	SetGravity(Gravity);
+}
+
+void NoteWreckBlow(int World, Handle Victim, Handle Owner, Handle Source, float Damage)
+{
+	if((World != 0) || !(Damage > 0.0f) || !IsCraftButNotPerson(Victim))
+		return;
+	char cfg[64] = "";
+	if(!GetObjInfo(Victim, Get_CFG, cfg) || !cfg[0])
+		return;
+	LastBlow &L = g_Blows[Victim];
+	const long hull = GetMaxHealth(Victim);
+	L.blow.power = (hull > 0) ? Damage / (float)hull : 0.0f;
+	L.blow.known = false;
+	L.time = (float)GetTime();
+	L.from = "nowhere";
+	// It struck the side that faces what dealt it: the damaging object, else
+	// its owner.
+	Handle from = 0;
+	if(Source && (Source != Victim) && IsAround(Source)) { from = Source; L.from = "source"; }
+	else if(Owner && (Owner != Victim) && IsAround(Owner)) { from = Owner; L.from = "owner"; }
+	if(!from)
+		return;
+	using namespace vrv::wreck;
+	const Box &box = WreckBox(cfg);
+	Matrix pose;
+	GetPosition(Victim, pose);
+	Vector at(0.0f, 0.0f, 0.0f);
+	GetPosition(from, at);
+	const Vector local = Unrotate(box.frame, Unrotate(pose, Sub(at, Add(pose.posit, Rotate(pose, box.frame.posit)))));
+	const float point[3] = { local.x, local.y, local.z }, half[3] = { box.half.x, box.half.y, box.half.z };
+	L.blow.known = vrv::split::StruckAt(point, half, L.blow.at);
+}
+
+// Whether and how a dead craft's wreck splits (WreckSplit.h), from its
+// killing blow and three lockstep random numbers; for now only written to
+// VRV.log, until the pieces' meshes are cut (docs/WRECK_SPLIT.md).
+static vrv::split::Plan PlanSplit(Handle Dead, const char *Cfg, const char *Odf)
+{
+	vrv::split::Blow blow = { 0.0f, { 0.0f, 0.0f, 0.0f }, false };
+	const char *from = "no blow";
+	const auto found = g_Blows.find(Dead);
+	if(found != g_Blows.end())
+	{
+		from = "an old blow";
+		if((float)GetTime() - found->second.time <= kBLOW_SECONDS)
+		{
+			blow = found->second.blow;
+			from = found->second.from;
+		}
+		g_Blows.erase(found);
+	}
+	const vrv::wreck::Box &box = WreckBox(Cfg);
+	const float half[3] = { box.half.x, box.half.y, box.half.z };
+	const float r1 = GetRandomFloat(1.0f);
+	const float r2 = GetRandomFloat(1.0f);
+	const float r3 = GetRandomFloat(1.0f);
+	const vrv::split::Plan plan = vrv::split::Decide(blow, half, r1, r2, r3, vrv::split::DefaultRules());
+	if(g_SplitPlans < kSPLIT_LOGGED)
+	{
+		++g_SplitPlans;
+		char what[64] = "stays whole";
+		static const char *const kEnds[2][2] = { { "back", "front" }, { "left", "right" } };
+		static const char *const kThirds[3] = { "back", "middle", "front" };
+		if(plan.kind == vrv::split::LONG)
+			sprintf_s(what, "two along, cut at %.3f, the %s broken off", vrv::split::kLongCuts[plan.cut], kEnds[0][plan.broken]);
+		else if(plan.kind == vrv::split::SIDE)
+			sprintf_s(what, "two across, cut at %.1f, the %s broken off", vrv::split::kSideCuts[plan.cut], kEnds[1][plan.broken]);
+		else if(plan.kind == vrv::split::THIRDS)
+			sprintf_s(what, "three, the %s third struck", kThirds[plan.broken]);
+		VrvLog("Wreck split: %s %s, kick %.1f m/s (blow %.2f of the hull, place from %s: %.2f %.2f %.2f)", Odf, what, plan.kick,
+			blow.power, from, blow.at[0], blow.at[1], blow.at[2]);
+	}
+	return plan;
 }
 
 void SpawnClassicWreck(Handle Dead)
@@ -420,6 +508,7 @@ void SpawnClassicWreck(Handle Dead)
 	}
 	// Every kind's first wreck, past the three followed in detail below.
 	SayOnce(odf, "built");
+	(void)PlanSplit(Dead, cfg, odf);
 	Matrix pose;
 	GetPosition2(Dead, pose);
 	SetPosition(wreck, pose);
@@ -466,6 +555,8 @@ void UpdateClassicWrecks(void)
 		return;
 	PlayEchoes();
 	const float now = (float)GetTime();
+	for(auto it = g_Blows.begin(); it != g_Blows.end();)
+		it = (now - it->second.time > kBLOW_SECONDS) ? g_Blows.erase(it) : std::next(it);
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
 	std::vector<Handle> handles(count);

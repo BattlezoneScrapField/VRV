@@ -22,6 +22,10 @@
 //         spinning probe that shows which axes GetOmega uses.
 //   hitflash  the VRV Screen effects: hits at several strengths and
 //         colours, a repair pod and an ammo pod, every 6 s.
+//   split three ISDF scouts held 30 m in front of the player, the left
+//         across the view, the middle facing the player, the right facing
+//         away: a look at a scout's mesh from three sides (the split wrecks'
+//         mesh probe, docs/WRECK_SPLIT.md).
 
 #include <ScriptUtils.h>
 
@@ -441,11 +445,44 @@ static inline void VrvTestShield(int Turn, int TPS)
 	VrvLog("TEST shield %d: box %.1f %.1f %.1f, test cloud %s", s_Step, box.half.x, box.half.y, box.half.z, (s_Step & 1) ? "on the handle" : "at the matrix");
 }
 
+// split: see the list at the top.
+static inline void VrvTestSplit(int Turn, int TPS)
+{
+	static int s_First = -1;
+	if(s_First < 0)
+		s_First = Turn;
+	if(Turn != s_First + 4 * TPS)
+		return;
+	const char *odf = DoesODFExist("ivscout") ? "ivscout" : NULL;
+	Matrix pm;
+	GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f), back(-f.x, 0.0f, -f.z), left(-r.x, 0.0f, -r.z);
+	Handle units[3] = { 0, 0, 0 };
+	for(int i = 0; odf && (i < 3); ++i)
+	{
+		const float x = pm.posit.x + f.x * 30.0f + r.x * (float)(i - 1) * 14.0f, z = pm.posit.z + f.z * 30.0f + r.z * (float)(i - 1) * 14.0f;
+		const Vector at(x, TerrainFindFloor(x, z) + 3.0f, z);
+		// Across (nose to the player's right), facing the player, facing away.
+		const Matrix pose = (i == 0) ? Matrix(back, up, r, at) : (i == 1) ? Matrix(left, up, back, at) : Matrix(r, up, f, at);
+		units[i] = BuildObject(odf, 2, pose);
+		SetIndependence(units[i], 0);
+		Stop(units[i], 1);
+	}
+	VrvLog("TEST split: %s %d %d %d", odf ? odf : "none", units[0], units[1], units[2]);
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "split") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestSplit(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "shield") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestShield(Turn, TPS);

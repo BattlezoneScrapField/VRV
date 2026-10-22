@@ -127,6 +127,18 @@
   count, then a handle and recharge, a capacity and points each). HNTG and
   older saves load with every shield whole; handles are converted after a
   load or a join.
+- Split wrecks, the foundation (the owner; `WreckSplit.h`,
+  [WRECK_SPLIT.md](WRECK_SPLIT.md)): the damage callback is subscribed for
+  every mission DLL; after the mission's own `PreDamage` (shields),
+  `NoteWreckBlow` keeps each craft's last hull hit in the lockstep world:
+  its power (damage over `GetMaxHealth`) and the place on the hull box
+  facing `DAMAGE::source`, else `owner` (`StruckAt`). At the death
+  `SpawnClassicWreck` decides the split (`Decide`: 25 % in two, up to 85 %
+  and half of them in three from a blow of 0.6 of the hull; the struck end
+  or side breaks off, a quarter to half of the hull by power; a tenth
+  through the middle; kick 2 .. 6 m/s) with three lockstep random numbers
+  and writes it to VRV.log. The wreck stays whole until its pieces' meshes
+  are cut. `tools/Read-DocbMesh.py` reads a baked mesh's node hierarchy.
 - Wreck fire on a point the mesh has (`RuntimeFx.h` `ProjectWreckFire`,
   `MeshHardPoints`, `BurnPoint`; the owner: scavenger wrecks did not burn):
   110 of 478 wrecks had no `hp_` effect point in their ODF and never burned
