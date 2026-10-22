@@ -1231,8 +1231,10 @@ bool CpuDirector::LoadTail(bool missionSave)
 	if(m_ApcLoaded)
 		ret = m_ApcLoaded = m_Ai.LoadApcs();
 	m_TacticsLoaded = ret && m_ApcLoaded && m_Ai.TacticsFollow();
-	// The tactics block is the last thing in the save: one this build cannot
-	// read (a development layout) costs only the operations under way.
+	// The tactics block is the last thing in the save. The first layout
+	// (CTC1, development builds before 0.3.11) is read and dropped and costs
+	// only the operations under way; any other block this build cannot read
+	// stays unread, and the game then refuses the whole save.
 	if(m_TacticsLoaded && !m_Tactics.Load())
 	{
 		m_TacticsLoaded = false;

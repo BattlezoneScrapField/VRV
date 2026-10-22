@@ -2198,9 +2198,31 @@ void CpuTactics::Execute(int Turn, int TPS)
 // --------------------------------------------------------------------------
 // Save / load
 
-// "CTC2". The first layout ("CTC1") was never in a release; such a block is
-// refused and the tactics start afresh (CpuDirector::LoadTail).
+// "CTC2". The first layout ("CTC1") was never in a release, but the builds
+// before 0.3.11 that the owner played wrote it (test_1.sav, 20 October
+// 2026). Its records are read and dropped and the tactics start afresh
+// (CpuDirector::LoadTail): the game fails the whole load on a record left
+// unread as on one read at another size. Its records, from that save: the
+// header, five ints a team, the failed sites (floats) and their turns, and
+// 24 operations of 52 ints.
 static const int kTACTICS_MAGIC = 0x32435443;
+static const int kTACTICS_MAGIC_1 = 0x31435443;
+static const int kTACTICS_1_TEAM_ARRAYS = 5;
+static const int kTACTICS_1_OP_INTS = 24 * 52;
+
+static void SkipFirstLayout(void)
+{
+	int perTeam[MAX_TEAMS];
+	for(int k = 0; k < kTACTICS_1_TEAM_ARRAYS; ++k)
+		if(!Read(perTeam, MAX_TEAMS))
+			return;
+	std::vector<float> sites(MAX_TEAMS * 2 * CpuTactics::MAX_FAILED_SITES);
+	std::vector<int> ints(MAX_TEAMS * CpuTactics::MAX_FAILED_SITES);
+	if(!Read(sites.data(), (int)sites.size()) || !Read(ints.data(), (int)ints.size()))
+		return;
+	ints.resize(kTACTICS_1_OP_INTS);
+	Read(ints.data(), (int)ints.size());
+}
 
 bool CpuTactics::Save(void)
 {
@@ -2223,7 +2245,14 @@ bool CpuTactics::Save(void)
 bool CpuTactics::Load(void)
 {
 	int header[4] = {};
-	if(!Read(header, 4) || (header[0] != kTACTICS_MAGIC))
+	if(!Read(header, 4))
+		return false;
+	if(header[0] == kTACTICS_MAGIC_1)
+	{
+		SkipFirstLayout();
+		return false;
+	}
+	if(header[0] != kTACTICS_MAGIC)
 		return false;
 	bool ret = Read(m_TeamOn, MAX_TEAMS);
 	ret = ret && Read(m_NextThink, MAX_TEAMS);
