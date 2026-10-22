@@ -5,6 +5,14 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## Unreleased
+
+- Carrier drones and independent attachments choose targets from synchronized
+  team, position and class instead of the local object-list order. Equal
+  distances and random target changes now agree across different object scans.
+  Indistinguishable overlapping targets keep the previous target until they
+  separate; scavengers still recognize the danger at those pools.
+
 ## VRV 0.3.16 — 2026-10-22
 
 - Network games no longer stall at the first jet burn, the first shield hit

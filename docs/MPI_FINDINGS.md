@@ -39,6 +39,23 @@ and distinguishes a proposed network adapter from a proven common-turn contract.
 
 ## Transport still required
 
+The community discussion supplied on 23 October reiterates that host authority
+does not synchronize hardware keys: a host-only simulation change can still
+cause a resync, with the host winning the repair. Claims about automatically
+synchronized built-in variables name no specific variable or delivery contract.
+Treat them as investigation leads, not permission to enable a live settings
+or command bus. Presentation-only gauges and HUD variables do not need that bus.
+The current one-player exception has no second peer at execution time; it does
+not establish correctness across a join or a player-count transition.
+
+The shared `ObjectScan.h` search also required a deterministic target order.
+Sorting random candidates by synchronized team/place/class preserves one
+random draw per nonempty search and per-object weighting. Nearest-distance
+ties use the same key. Indistinguishable keys defer retargeting while callers
+retain their prior target; a separate presence query still detects those
+hostiles at a pool. `Test-ObjectScan.ps1` checks permutations and independently
+remapped handles, but does not establish an engine input transport.
+
 Local selections, hardware keys and `options.instant.*` are not authoritative
 inputs for remote simulation. The network branch therefore still disables
 custom tactical dispatch, live Esc settings, AutoBuild and automatic pods.

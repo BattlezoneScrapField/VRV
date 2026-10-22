@@ -946,7 +946,7 @@ int UnitOrders::FindPool(Handle Scav) const
 	{
 		Vector pos;
 		GetPosition(m_Pool[order[i]], pos);
-		if(EnemyNear(team, pos, kPOOL_DANGER_DISTANCE, 0, false) == 0)
+		if(!EnemyPresentNear(team, pos, kPOOL_DANGER_DISTANCE))
 			return order[i];
 	}
 	return order[0];

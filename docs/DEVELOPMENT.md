@@ -104,6 +104,13 @@ save fixtures, including Hover Aces and the multiplayer file-write boundary.
 actual approach and deploy methods. It checks reservations, occupied pools,
 danger, disabled autonomy and retained Hold/Go To/Follow orders.
 
+`tools\Test-ObjectScan.ps1` executes shared enemy searches with reordered
+object lists and independently remapped handles. It verifies nearest/random
+target agreement, random draw counts and coincident-target handling. A
+presence-only query keeps coincident hostiles dangerous without choosing an
+ambiguous object identity. These are component checks; two-client engine
+acceptance remains separate.
+
 `Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
 commit and push, once per clone:

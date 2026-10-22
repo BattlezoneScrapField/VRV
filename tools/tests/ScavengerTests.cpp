@@ -27,7 +27,7 @@ static Handle GetObjectByTeamSlot(int team,int) { return team==1?recycler:0; }
 static float DistanceXZ(const Vector&a,const Vector&b) { return sqrtf((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z)); }
 static float DistanceTo(Handle a,Handle b) { return DistanceXZ(objects[a].pos,objects[b].pos); }
 static float GetHealth(Handle h) { return objects[h].health; }
-static Handle EnemyNear(int,const Vector&,float,Handle,bool) { return danger?40:0; }
+static bool EnemyPresentNear(int,const Vector&,float) { return danger; }
 static Vector SafeGroundNear(float x,float z,float) { return Vector(x,0,z); }
 static void Goto(Handle h,const Vector &v,int) { objects[h].cmd=CMD_GO; objects[h].goal=v; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
