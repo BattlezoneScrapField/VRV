@@ -538,9 +538,10 @@ bool instantMission::PostLoad(bool missionSave)
 		ConvertHandles(h_array, h_count);
 
 	const bool ret = m_Cpu.PostLoad(missionSave);
-	// The Esc menu shows this game's hover aces; later changes apply.
-	if(m_Skirmish && !IsNetworkOn())
-		m_Cpu.PrimeHoverOptions();
+	// The Esc menu shows this game's hover aces from the first look of the
+	// poll (Execute), after the runtime UI has given the menu's variables
+	// their ranges: set here, before it, every value read back as 1 and the
+	// loaded game took 1 % of craft, +-1 m and 1 s down from the menu.
 	const bool loaded = m_Cpu.PostLoadTail(missionSave) && ret;
 	if(loaded) m_Cpu.ApplyInstantTeamColors();
 	return loaded;
