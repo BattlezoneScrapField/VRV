@@ -7,6 +7,7 @@
 #include "VrvPreferences.h"
 #include "UnitRadio.h"
 #include "ClassicWrecks.h"
+#include "TargetHud.h"
 
 #include <AiCmds.h>
 
@@ -413,7 +414,8 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_JetNamed[0] = m_JetNamed[1] = -1;
 	m_CheatKeyDown = false;
 	m_ShieldBack = false;
-	m_ShieldHud = m_ShieldLit = m_TargetLit = -1;
+	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
+	m_TargetHpLit = m_TargetLit = -100;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -638,8 +640,12 @@ void UnitOrders::RefreshEscape(void)
 	if((m_ShieldHud == 1) && (open || !IFace_IsActive("StatusPanel")))
 	{
 		IFace_Deactivate("|VrvShieldHud");
-		IFace_Deactivate("|VrvShieldTarget");
 		m_ShieldHud = -1;
+	}
+	if((m_TargetHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	{
+		IFace_Deactivate("|VrvTargetHud");
+		m_TargetHud = -1;
 	}
 	JetKeys(open);
 	if(!IsNetworkOn()) TestCheats();
@@ -4547,22 +4553,25 @@ void UnitOrders::Shields(int TPS)
 }
 // The shield HUD (vrv_shield_hud.cfg, tools/New-JetHud.py, WorkshopBootstrap
 // runs it): the player's own shield as a band along the hull gauge's outer
-// edge, ten segments lit for what is left (dim while a broken one
-// recharges, filling as it runs), and the target's as a bar of ten under the
-// reticle. Only while the game shows its own gauge (StatusPanel).
+// edge, ten segments lit for what is left from the top down (dim while a
+// broken one recharges, filling as it runs), and the target's hull and
+// shield along its camera view (TargetHud). Only while the game shows its
+// own gauge (StatusPanel).
 static const int kSHIELD_SEGMENTS = 10;
 static const char *kSHIELD_HUD_VAR = "vrv.shield.hud";
 void UnitOrders::ShieldHud(void)
 {
 	const Handle me = GetPlayerHandle();
-	const bool show = m_HealVars && (IFace_GetInteger(kSHIELD_HUD_VAR) == 1) && IFace_IsActive("StatusPanel") &&
-		(me != 0) && IsCraftButNotPerson(me) && ShieldRules().on;
+	const bool hud = m_HealVars && (IFace_GetInteger(kSHIELD_HUD_VAR) == 1) && IFace_IsActive("StatusPanel") &&
+		(me != 0) && IsCraftButNotPerson(me);
+	TargetHud(hud);
+	const bool show = hud && ShieldRules().on;
 	if((show ? 1 : 0) != m_ShieldHud)
 	{
 		m_ShieldHud = show ? 1 : 0;
-		m_ShieldLit = m_TargetLit = -1;
-		if(show) { IFace_Activate("|VrvShieldHud"); IFace_Activate("|VrvShieldTarget"); }
-		else { IFace_Deactivate("|VrvShieldHud"); IFace_Deactivate("|VrvShieldTarget"); }
+		m_ShieldLit = -1;
+		if(show) IFace_Activate("|VrvShieldHud");
+		else IFace_Deactivate("|VrvShieldHud");
 	}
 	if(!show)
 		return;
@@ -4585,21 +4594,54 @@ void UnitOrders::ShieldHud(void)
 		}
 		m_ShieldLit = lit;
 	}
-	// The target's bar: hidden without a craft targeted.
+}
+
+// The target's bars along its camera view (TargetHud.h, the file the
+// mission's runtime projection made for this window): its hull over the
+// view, its shield under it (a craft's, while shields are on), lit from the
+// left for what is left; hidden without a target with a hull.
+void UnitOrders::TargetHud(bool Hud)
+{
+	if(m_TargetFile < 0)
+		m_TargetFile = DoesFileExist(vrv::hud::kTARGET_HUD_CFG) ? 1 : 0;
 	const Handle target = GetUserTarget();
-	const int targetLit = ((target != 0) && IsCraftButNotPerson(target)) ? (int)(Shield::Share(ShieldOf(target)) * (float)kSHIELD_SEGMENTS + 0.999f) : -2;
-	if(targetLit != m_TargetLit)
+	const bool show = Hud && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
+	if((show ? 1 : 0) != m_TargetHud)
 	{
-		if(targetLit == -2) IFace_Deactivate("|VrvShieldTarget");
-		else if(m_TargetLit == -2) IFace_Activate("|VrvShieldTarget");
-		for(int i = 1; (targetLit >= 0) && (i <= kSHIELD_SEGMENTS); ++i)
+		m_TargetHud = show ? 1 : 0;
+		m_TargetHpLit = m_TargetLit = -100;
+		if(show) IFace_Activate("|VrvTargetHud");
+		else IFace_Deactivate("|VrvTargetHud");
+	}
+	if(!show)
+		return;
+	const int segments = vrv::hud::kTARGET_SEGMENTS;
+	const float health = GetHealth(target);
+	const int hp = (health <= 0.0f) ? 0 : ((health >= 1.0f) ? segments : (int)(health * (float)segments + 0.999f));
+	char name[48];
+	if(hp != m_TargetHpLit)
+	{
+		for(int i = 1; i <= segments; ++i)
 		{
-			char name[48];
-			sprintf_s(name, "|VrvShieldTarget.Seg%d", i);
-			if(i <= targetLit) IFace_Activate(name);
+			sprintf_s(name, "|VrvTargetHud.Hp%d", i);
+			if(i <= hp) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
-		m_TargetLit = targetLit;
+		m_TargetHpLit = hp;
+	}
+	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(Shield::Share(ShieldOf(target)) * (float)segments + 0.999f) : -1;
+	if(shield != m_TargetLit)
+	{
+		for(int i = 1; i <= segments; ++i)
+		{
+			sprintf_s(name, "|VrvTargetHud.ShBack%d", i);
+			if(shield >= 0) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvTargetHud.Sh%d", i);
+			if(i <= shield) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_TargetLit = shield;
 	}
 }
 

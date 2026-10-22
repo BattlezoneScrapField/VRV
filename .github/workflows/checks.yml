@@ -62,6 +62,7 @@ jobs:
           & .\tools\Test-Preferences.ps1
           & .\tools\Test-HoverMotion.ps1
           & .\tools\Test-ClassicWrecks.ps1
+          & .\tools\Test-TargetHud.ps1
           & .\tools\Test-ApcHover.ps1
           & .\tools\Test-Scavenger.ps1
           & .\tools\Test-Hunt.ps1

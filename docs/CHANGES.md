@@ -116,9 +116,18 @@
   (`vrv_shield_hud.cfg`, `New-JetHud.py` `shield()`, on while
   `vrv.shield.hud` is 1 and the game shows `StatusPanel`): the player's
   shield as ten purple segments along the hull gauge's outer green arc
-  (measured in 1:1 shots of a 1914 x 1055 client), dim and filling while a
-  broken one recharges; the target's (`GetUserTarget`) as a bar of ten
-  under the reticle.
+  (measured in 1:1 shots of a 1914 x 1055 client), as thick as the jet's
+  band and split where the arc's own separators are (the game splits the
+  hull arc as the ammo arc: 90 + the jet's angles), lit from the top down
+  (the jet's from the bottom up), dim and filling while a broken one
+  recharges. The target's (`GetUserTarget`) hull and shield are bars of 40
+  along the game's target camera view (the owner's sketch; a bar under the
+  reticle distracted): `TargetHud.h` places the view as the game does from
+  `gameprefs.TargetView*` (`IFace_GetFloat`) in the game window's client
+  area, and the runtime projection carries `vrv_target_hud.cfg` and its
+  plain textures, each segment's own size, loaded unscaled; the hull red
+  over the view's top edge, the shield under its bottom edge (a craft's,
+  while shields are on).
 - The player's shield back whole flashes the screen faintly
   (`vrv.view.shieldflash/time/red/green/blue`, preferences 43-47: 5 %,
   0.3 s, 170 60 255; jets, landing and the rest move up by five), a row on

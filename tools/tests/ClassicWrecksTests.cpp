@@ -1,5 +1,6 @@
 #include "ClassicWrecks.h"
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -85,7 +86,11 @@ bool GetAllGameObjectHandles(size_t& count,Handle* out) {
     if(count<handles.size()) return false;
     count=handles.size();for(size_t i=0;i<count;++i)out[i]=handles[i];return true;
 }
-void VrvLog(const char*,...) {}
+static std::vector<std::string> logs;
+void VrvLog(const char* format,...) {
+    char line[512];va_list args;va_start(args,format);vsnprintf(line,sizeof(line),format,args);va_end(args);logs.push_back(line);
+}
+static bool Logged(const char* text) {for(const auto& line:logs) if(line.find(text)!=std::string::npos) return true;return false;}
 static Vector cameraPos,cameraDir(0,0,1);
 struct Played {std::string name;float volume,pan,rate,time;};
 static std::vector<Played> played;

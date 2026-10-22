@@ -453,14 +453,18 @@ private:
 	// Shields (ShieldCore.h) of every craft, by handle, each world its own:
 	// whole until its first hit; saved (TransferShields, HNTH on). The
 	// player's came back whole this turn (ScreenEffects flashes for it); what
-	// the HUD shows (vrv_shield_hud.cfg): shown at all, the player's band and
-	// the target's bar lit (-1: not set yet). The map itself is last.
+	// the HUD shows (vrv_shield_hud.cfg): shown at all, the player's band lit
+	// (-1: not set yet); the target's bars along its camera view (TargetHud.h):
+	// shown at all, its hull and shield lit (-100: not set yet, -1: no
+	// shield), whether this mission has their file (-1: not looked yet). The
+	// map itself is last.
 	bool m_ShieldBack;
-	int m_ShieldHud, m_ShieldLit, m_TargetLit;
+	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetLit, m_TargetFile;
 	Shield::State &ShieldOf(Handle h);
 	void Shields(int TPS);
 	void ShieldShimmer(Handle h, int Points);
 	void ShieldHud(void);
+	void TargetHud(bool Hud);
 	bool TransferShields(bool Loading);
 	// Ctrl+, down at the last look (TestCheats, local games).
 	bool m_CheatKeyDown;

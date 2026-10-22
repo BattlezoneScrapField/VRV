@@ -1,5 +1,6 @@
 #include "WorkshopBootstrap.h"
 #include "ClassicWrecks.h"
+#include "TargetHud.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
@@ -21,6 +22,40 @@ namespace {
 bool runtimeUiPending=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> activeRuntimeSession;
 const char moduleAnchor=0;
+// The game window's client area (what the target camera view is placed in):
+// this process's largest visible window, else the screen.
+struct GameWindow { DWORD process; LONG width,height; };
+BOOL CALLBACK LargerGameWindow(HWND window,LPARAM data)
+{
+    auto& found=*reinterpret_cast<GameWindow*>(data);
+    DWORD process=0; GetWindowThreadProcessId(window,&process);
+    RECT client;
+    if(process==found.process && IsWindowVisible(window) && GetClientRect(window,&client) &&
+       (client.right*client.bottom>found.width*found.height)) { found.width=client.right; found.height=client.bottom; }
+    return TRUE;
+}
+void GameClientSize(int& width,int& height)
+{
+    GameWindow found={GetCurrentProcessId(),0,0};
+    EnumWindows(LargerGameWindow,reinterpret_cast<LPARAM>(&found));
+    width=(found.width>=320)?found.width:GetSystemMetrics(SM_CXSCREEN);
+    height=(found.height>=240)?found.height:GetSystemMetrics(SM_CYSCREEN);
+}
+// The player's target camera view settings (gameprefs.TargetView*, the
+// game's own variables); a value out of reason keeps the game's default.
+vrv::hud::TargetView CurrentTargetView()
+{
+    auto view=vrv::hud::DefaultTargetView();
+    const struct { const char* name; float* value; float low,high; } prefs[]={
+        {"gameprefs.TargetViewWidthMult",&view.widthMult,0.01f,1.0f},{"gameprefs.TargetViewHeightMult",&view.heightMult,0.01f,1.0f},
+        {"gameprefs.TargetViewXMult",&view.xMult,0.0f,1.0f},{"gameprefs.TargetViewXDiff",&view.xDiff,-20000.0f,20000.0f},
+        {"gameprefs.TargetViewYMult",&view.yMult,0.0f,1.0f},{"gameprefs.TargetViewYDiff",&view.yDiff,-20000.0f,20000.0f}};
+    for(const auto& pref:prefs) {
+        const float value=IFace_GetFloat(pref.name);
+        if(value>=pref.low && value<=pref.high) *pref.value=value;
+    }
+    return view;
+}
 std::filesystem::path ModulePath(HMODULE module)
 {
     std::wstring path(32768,L'\0');
@@ -229,6 +264,15 @@ bool PrepareWorkshopRuntimeData()
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
+        // The target's hull and shield along its camera view, for this
+        // window and the player's view settings (TargetHud.h).
+        {
+            int width=0,height=0;
+            GameClientSize(width,height);
+            const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
+            for(auto& file:vrv::hud::TargetHudFiles(view,height)) projected.emplace(std::move(file));
+            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window",view.x,view.y,view.w,view.h,width,height);
+        }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.
@@ -331,12 +375,16 @@ void EnsureWorkshopRuntimeUi()
         IFace_Deactivate("VrvJetHud");
         IFace_SetInteger("vrv.jet.hud",1);
     }
-    // The shields' HUD (UnitOrders::ShieldHud): the player's band along the
-    // hull gauge and the target's bar under the reticle, at HUD scale.
+    // The shield's HUD (UnitOrders::ShieldHud): the player's band along the
+    // hull gauge at HUD scale, and the target's bars along its camera view
+    // (TargetHud.h) in the window's pixels.
     if(DoesFileExist("vrv_shield_hud.cfg")) {
         IFace_ExecScaled("vrv_shield_hud.cfg",false);
         IFace_Deactivate("VrvShieldHud");
-        IFace_Deactivate("VrvShieldTarget");
+        if(DoesFileExist("vrv_target_hud.cfg")) {
+            IFace_Exec("vrv_target_hud.cfg");
+            IFace_Deactivate("VrvTargetHud");
+        }
         IFace_SetInteger("vrv.shield.hud",1);
     }
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");

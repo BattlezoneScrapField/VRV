@@ -90,8 +90,6 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_jet.cfg',
 	'Data/Config/Game/vrv_jet_hud.cfg',
 	'Data/Config/Game/vrv_shield_hud.cfg',
-	'Data/Config/Game/vrv_shield_bar_back.dds',
-	'Data/Config/Game/vrv_shield_bar_seg.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
 	'Data/Config/LocalPrefs.ini',
