@@ -371,18 +371,27 @@ void SpawnClassicWreck(Handle Dead)
 		return;
 	if(char *colon = strchr(cfg, ':'))
 		*colon = '\0'; // "ivscout_vsr:1": the craft's own ODF
-	char odf[80] = "";
-	sprintf_s(odf, "vrv_wreck_%s", cfg);
-	for(char *c = odf; *c; ++c)
-		*c = (char)tolower((unsigned char)*c);
-	char file[96] = "";
+	// The craft names its wreck ([VrvWreck] odf, RuntimeFx.h ProjectWrecks).
+	// Without the line it is no craft with a wreck (a walker, a building, a
+	// person, a craft VRV did not project, a game without the projection)
+	// and dies as the game makes it: a craft says so once per kind.
+	char odf[64] = "", file[96] = "";
+	sprintf_s(file, "%s.odf", cfg);
+	if(OpenODF(file))
+	{
+		GetODFString(file, "VrvWreck", "odf", sizeof(odf), odf, "");
+		CloseODF(file);
+	}
+	if(!odf[0])
+	{
+		if(IsCraftButNotPerson(Dead))
+			SayOnce(cfg, "has no wreck");
+		return;
+	}
 	sprintf_s(file, "%s.odf", odf);
 	if(!DoesFileExist(file))
 	{
-		// Not a craft with a wreck (a walker, a building, a person), or a game
-		// without the runtime projection: a craft says so once per kind.
-		if(IsCraftButNotPerson(Dead))
-			SayOnce(cfg, "has no wreck");
+		SayOnce(cfg, "names a wreck that is not there");
 		return;
 	}
 	Vector pos(0.0f, 0.0f, 0.0f);

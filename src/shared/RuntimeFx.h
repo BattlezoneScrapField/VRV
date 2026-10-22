@@ -214,8 +214,8 @@ inline std::string ProjectWreckExplosion(const std::string &original, int tier =
 // with the craft's model that falls freely, tumbles and slides (no lift, no
 // upright tracking, little damping), that nobody can pick up (HitMask 0)
 // and that explodes as a crash does at the end of its lifespan; the craft
-// itself makes no crash any more. Craft already projected keep their
-// projection.
+// itself makes no crash any more and names its wreck ([VrvWreck] odf, which
+// ClassicWrecks.cpp reads). Craft already projected keep their projection.
 // Every craft root in the installed data has one of these (counted over VSR,
 // its packs and bz2r_res, 2026-10-22): the ISDF bomber and the hover scout
 // variant ("aircraft") were missing.
@@ -235,6 +235,13 @@ inline int WreckTier(const std::string &root) {
 inline bool NoFlag(const std::string &value) {
     const auto v = Lower(Unquote(Trim(value)));
     return !v.empty() && ((v[0] == '0') || (v[0] == 'f') || (v[0] == 'n'));
+}
+// A craft's [VrvWreck] odf line: the wreck it leaves (an ODF name without
+// .odf), empty for none.
+inline void SetWreckLine(std::vector<std::string> &craft, const std::string &wreck) {
+    if(std::none_of(craft.begin(), craft.end(), [](const std::string &line) { return Section(line) == "vrvwreck"; }))
+        craft.push_back("[VrvWreck]");
+    Set(craft, "vrvwreck", "odf", "\"" + wreck + "\"");
 }
 inline int ProjectWrecks(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected) {
     // The installed ODFs, with what is already projected over them: the AI
@@ -317,11 +324,36 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
         lines.push_back("tier = " + std::to_string(tier));
         lines.insert(lines.begin() + 4, std::string("lifeSpan = ") + kWreckWeights[tier].life);
         projected.emplace(wreck, Join(lines));
+        // The craft names its wreck itself (ClassicWrecks.cpp reads the line,
+        // Nielk1's advice): a craft without the line dies as the game makes
+        // it, so a craft VRV did not project, or one whose crash is on, never
+        // loses its crash without a wreck in its place.
         const auto &key = file.first;
         auto craft = Lines(file.second);
         Set(craft, "gameobjectclass", "usevehiclecrashondeath", "false");
+        SetWreckLine(craft, wreck.substr(0, wreck.size() - 4));
         projected[key] = Join(craft);
         ++wrecks;
+    }
+    // A craft that keeps its crash off itself has no wreck: should an
+    // ancestor have one, the line it would inherit is emptied.
+    for(const auto &file : texts) {
+        const auto name = file.first.substr(0, file.first.size() - 4);
+        if((WreckTier(RootClass(source, name)) != 1) && (WreckTier(RootClass(source, name)) != 2)) continue;
+        if(!NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
+        bool inherits = false;
+        std::string up = name;
+        for(int depth = 0; (depth < 8) && !inherits; ++depth) {
+            const auto it = source.find(up);
+            if(it == source.end()) break;
+            up = Lower(Unquote(IniValue(it->second, "gameobjectclass", "classlabel")));
+            const auto ancestor = projected.find(up + ".odf");
+            inherits = (ancestor != projected.end()) && !Unquote(Get(Lines(ancestor->second), "vrvwreck", "odf")).empty();
+        }
+        if(!inherits) continue;
+        auto craft = Lines(projected.count(file.first) ? projected.at(file.first) : file.second);
+        SetWreckLine(craft, "");
+        projected[file.first] = Join(craft);
     }
     return wrecks;
 }

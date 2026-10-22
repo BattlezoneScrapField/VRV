@@ -15,7 +15,9 @@ void SetWorldAndWreckGravity(float Gravity);
 // projection turns it off (UseVehicleCrashOnDeath = false) for each hover
 // craft it makes a wreck for: vrv_wreck_<odf>, a powerup with the craft's
 // model, no lift and no upright tracking, that nobody can pick up and that
-// explodes at the end of its lifespan (RuntimeFx.h ProjectWrecks). Here the
+// explodes at the end of its lifespan (RuntimeFx.h ProjectWrecks). The
+// craft's ODF names its wreck ([VrvWreck] odf); a craft without the line
+// dies as the game makes it. Here the
 // dead craft's wreck is built in its place, thrown with the craft's own
 // velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);

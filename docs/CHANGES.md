@@ -59,6 +59,15 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- Wrecks are named by the craft (Nielk1's advice): `ProjectWrecks` writes
+  `[VrvWreck] odf = "vrv_wreck_<odf>"` into each craft ODF it turns the
+  crash off for, and `SpawnClassicWreck` builds the wreck that line names
+  (`GetODFString`) instead of guessing `vrv_wreck_<cfg>` from the name. A
+  craft without the line (one VRV did not project, another mod's) keeps
+  the game's own crash; the crash switch and the wreck sit in one file and
+  cannot part. A craft that turns its own crash off gets an empty line when
+  an ancestor has a wreck, so it inherits none. VRV.log: "has no wreck",
+  "names a wreck that is not there".
 
 - `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
   `VrvPreferences.h` includes `windows.h` after `ScriptUtils.h`, and

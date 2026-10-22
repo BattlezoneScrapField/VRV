@@ -30,7 +30,13 @@ static int wreckTier=1;
 int GetODFInt(const char*,const char* block,const char* key,int* value,int fallback) {
     *value=(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"tier"))?wreckTier:fallback;return 1;
 }
-int GetODFString(const char*,const char*,const char* key,size_t size,char* value,const char*) {
+static bool wreckLine=true,wreckFile=true;
+int GetODFString(const char* file,const char* block,const char* key,size_t size,char* value,const char*) {
+    if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"odf")) {
+        // The craft's own line names its wreck: "ivscout.odf" -> vrv_wreck_ivscout.
+        const std::string name(file);
+        strcpy_s(value,size,wreckLine?("vrv_wreck_"+name.substr(0,name.size()-4)).c_str():"");return wreckLine?1:0;
+    }
     strcpy_s(value,size,!_stricmp(key,"collisionName")?(explicitCollision?"collider.fbx":""):"fixture.fbx");return 1;
 }
 bool LoadFile(const char*,void* out,size_t& size) {
@@ -49,7 +55,7 @@ bool GetObjInfo(Handle h,int,char out[64]) {
     const auto it=bodies.find(h);if(it==bodies.end()||!it->second.around){out[0]=0;return false;}
     strcpy_s(out,64,it->second.cfg.c_str());return true;
 }
-bool DoesFileExist(const char*) {return true;}
+bool DoesFileExist(const char*) {return wreckFile;}
 bool IsCraftButNotPerson(Handle) {return true;}
 long GetCurHealth(Handle) {return 1;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
@@ -248,6 +254,14 @@ int main() {
     SpawnClassicWreck(1);Check(bodies.size()==2,"death creates replacement model");
     const auto& thrown=bodies.rbegin()->second;
     Check(thrown.v.x>=24&&thrown.v.y<=4,"throw preserves forward inertia with a small upward kick");
+    Check(thrown.cfg=="vrv_wreck_ivscout","the wreck is the one the craft's ODF names");
+    // A craft without the line (not projected) keeps the game's own death; a
+    // line naming a wreck that is not there builds none.
+    Reset();wreckLine=false;bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SpawnClassicWreck(1);Check(bodies.size()==1,"a craft without a wreck line leaves no wreck");
+    Reset();wreckLine=true;wreckFile=false;bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SpawnClassicWreck(1);Check(bodies.size()==1,"a line naming a missing wreck leaves none");
+    wreckFile=true;
     // Heavy hulls go over: a tracked one moving +x flips end over end that
     // way (its top turns toward +x), thrown up harder.
     {

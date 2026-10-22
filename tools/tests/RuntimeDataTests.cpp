@@ -134,6 +134,7 @@ int main(int argc,char** argv) {
                 {"ivwalk.odf","[GameObjectClass]\ngeometryName = \"ivwalk00.fbx\"\nclassLabel = \"walker\"\n"},
                 {"ivatank.odf","[GameObjectClass]\ngeometryName = \"ivatank00.fbx\"\nclassLabel = \"assaulttank\"\n"},
                 {"ivtorp.odf","[GameObjectClass]\ngeometryName = \"ivtorp.fbx\"\nclassLabel = \"wingman\"\nUseVehicleCrashOnDeath = 0\n"},
+                {"ivscout_quiet.odf","[GameObjectClass]\nclassLabel = \"ivscout\"\nUseVehicleCrashOnDeath = false\n"},
                 {"apammo.odf","[GameObjectClass]\ngeometryName = \"apammo00.fbx\"\nclassLabel = \"ammopack\"\n"}};
             std::map<std::string,std::string> projected={{"ivscout_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout\"\r\ngeometryScale = 1.2\r\naiName = \"AttachWingman\" // VRV\r\n"},
                 {"ivcmdr_vsr.odf","[GameObjectClass]\r\nclassLabel = \"ivscout_vsr\"\r\n"}};
@@ -192,6 +193,15 @@ int main(int argc,char** argv) {
             Check(Get(craft,"gameobjectclass","usevehiclecrashondeath")=="false" && Get(craft,"gameobjectclass","ainame")=="\"AttachWingman\"");
             Check(Get(Lines(projected.at("ivscout.odf")),"gameobjectclass","usevehiclecrashondeath")=="false" &&
                 Get(Lines(projected.at("ivwalk.odf")),"gameobjectclass","usevehiclecrashondeath").empty() && !projected.count("ivtorp.odf"));
+            // The craft names its own wreck (ClassicWrecks.cpp reads the line);
+            // a walker names none; a craft that keeps its crash off itself
+            // inherits no wreck from its ancestor.
+            Check(Get(craft,"vrvwreck","odf")=="\"vrv_wreck_ivscout_vsr\"" &&
+                Get(Lines(projected.at("ivscout.odf")),"vrvwreck","odf")=="\"vrv_wreck_ivscout\"" &&
+                Get(Lines(projected.at("ivatank.odf")),"vrvwreck","odf")=="\"vrv_wreck_ivatank\"" &&
+                Get(Lines(projected.at("ivwalk.odf")),"vrvwreck","odf").empty());
+            Check(projected.count("ivscout_quiet.odf") && Get(Lines(projected.at("ivscout_quiet.odf")),"vrvwreck","odf")=="\"\"" &&
+                !projected.count("vrv_wreck_ivscout_quiet.odf") && projected.at("ivscout.odf").find("[VrvWreck]")!=std::string::npos);
             Check(ProjectWrecks(originals,projected)==0);
         }
         // The wreck's end: the player's crash explosion with its damage, kick
