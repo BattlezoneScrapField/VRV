@@ -76,7 +76,9 @@ public:
 	void Import(const Handle *Trucks, const Handle *Targets, const int *Jobs, int Count);
 
 	bool SaveTail(bool missionSave);
-	bool LoadTail(bool missionSave);
+	// TrucksBefore314: the trucks are saved as VRV 0.3.13 and before saved
+	// them (UnitOrders' tail is older than HNTH), 36 bytes a truck.
+	bool LoadTail(bool missionSave, bool TrucksBefore314 = false);
 	bool PostLoadTail(bool missionSave);
 	bool Loaded(void) const { return m_Loaded; }
 

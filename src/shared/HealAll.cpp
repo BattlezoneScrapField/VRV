@@ -1223,13 +1223,44 @@ bool HealAll::SaveTail(bool missionSave)
 	return ret;
 }
 
-bool HealAll::LoadTail(bool missionSave)
+// A truck as VRV 0.3.13 and before saved it: the fields before the
+// medics' fall back (0.3.14 added retreatUntil, goX and goZ to the saved
+// array without a new tag; a game saved with 0.3.8 to 0.3.13 lost
+// everything of VRV after Heal All since, "SAVEGAME CORRUPT AT OFFSET" in the
+// game's log). UnitOrders' tail tells the layout: older than HNTH, this one.
+struct TruckBefore314
+{
+	Handle h;
+	int job, role;
+	Handle patient, call, target;
+	int order;
+	Handle orderWho;
+	int nextLook;
+};
+static_assert(sizeof(TruckBefore314) == 36, "the truck record of VRV 0.3.13");
+
+bool HealAll::LoadTail(bool missionSave, bool TrucksBefore314)
 {
 	m_Loaded = false;
 	if(missionSave)
 		return true;
-	if(!Read(&m_Settings, (int)sizeof(m_Settings)) || !Read(&m_NumTrucks, 1) || !Read(m_Truck, (int)sizeof(m_Truck)) ||
-		!Read(m_PlanTurn, MAX_TEAMS))
+	bool ok = Read(&m_Settings, (int)sizeof(m_Settings)) && Read(&m_NumTrucks, 1);
+	if(ok && TrucksBefore314)
+	{
+		TruckBefore314 old[MAX_TRUCKS];
+		ok = Read(old, (int)sizeof(old));
+		for(int t = 0; ok && (t < MAX_TRUCKS); ++t)
+		{
+			Truck &T = m_Truck[t];
+			memset(&T, 0, sizeof(T));
+			T.h = old[t].h; T.job = old[t].job; T.role = old[t].role;
+			T.patient = old[t].patient; T.call = old[t].call; T.target = old[t].target;
+			T.order = old[t].order; T.orderWho = old[t].orderWho; T.nextLook = old[t].nextLook;
+		}
+	}
+	else if(ok)
+		ok = Read(m_Truck, (int)sizeof(m_Truck));
+	if(!ok || !Read(m_PlanTurn, MAX_TEAMS))
 	{
 		Init();
 		return false;

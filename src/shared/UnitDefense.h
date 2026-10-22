@@ -146,7 +146,9 @@ public:
 		const std::vector<Vector> &Occupied, Vector &Out);
 
 	bool SaveTail(bool missionSave);
-	bool LoadTail(bool missionSave);
+	// TurretsBefore311: the turrets are saved as VRV 0.3.10 and before saved
+	// them (UnitOrders' tail is older than HNTE), 56 bytes a turret.
+	bool LoadTail(bool missionSave, bool TurretsBefore311 = false);
 	bool PostLoadTail(bool missionSave);
 
 private:
@@ -336,7 +338,7 @@ private:
 	bool IsBaseClass(const char *ObjClass) const;
 	int BaseFortifications(int Team, const Vector &Home, float Radius = 350.0f) const;
 	Vector EnemySide(int Team, const Vector &Pool) const;
-	bool TransferRuntime(bool Loading, bool Legacy = false);
+	bool TransferRuntime(bool Loading, bool Legacy = false, bool TurretsBefore311 = false);
 
 	std::vector<Unit> m_Unit;
 	int m_NumUnits;

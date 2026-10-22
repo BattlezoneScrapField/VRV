@@ -181,5 +181,34 @@ int main()
 	bytes.clear(); Check(complete.SaveTail(false)&&bytes==expandedBytes,"expanded registry round trip is byte-identical");
 	Check(complete.PostLoadTail(false)&&complete.m_Unit[511].h==101511&&complete.m_Turret[199].h==103199,
 		"every expanded-registry handle remaps on join");
+	// VRV 0.3.8 to 0.3.10 wrote DEF3 turrets without the Defend base repair
+	// trip, 56 bytes each; 0.3.11 grew the record under the same tag, and such
+	// a save lost its whole tail ("SAVEGAME CORRUPT AT OFFSET", seen loading
+	// the owner's test save). UnitOrders' older tail says which layout it is.
+	{
+		UnitDefense old;
+		old.m_Unit.resize(1); old.m_NumUnits=1; old.m_Unit[0].h=11; old.m_Unit[0].job=true;
+		old.m_Turret.resize(2); old.m_NumTurrets=2;
+		for(int i=0;i<2;++i){ old.m_Turret[i].h=21+i; old.m_Turret[i].job=6; old.m_Turret[i].slot=40+i; old.m_Turret[i].fightStarted=7; old.m_Turret[i].repairSpot=99; }
+		old.m_Foe[0].h=31; old.m_NumFoes=1;
+		bytes.clear(); Check(old.SaveTail(false),"a current DEF3 to cut the old layout from");
+		const std::vector<unsigned char> current=bytes;
+		const size_t turrets=2*sizeof(int)+sizeof(UnitDefense::Unit); // tag, unit count, the unit
+		int n=0; memcpy(&n,&current[turrets],sizeof(n)); Check(n==2,"two turrets saved");
+		std::vector<unsigned char> cut(current.begin(),current.begin()+turrets+sizeof(int));
+		for(int i=0;i<2;++i)
+		{
+			const size_t at=turrets+sizeof(int)+i*sizeof(UnitDefense::Turret);
+			cut.insert(cut.end(),current.begin()+at,current.begin()+at+56);
+		}
+		cut.insert(cut.end(),current.begin()+turrets+sizeof(int)+2*sizeof(UnitDefense::Turret),current.end());
+		bytes=cut; cursor=0; UnitDefense loaded;
+		Check(loaded.LoadTail(false,true)&&cursor==bytes.size()&&loaded.m_NumTurrets==2&&loaded.m_Turret[1].h==22&&loaded.m_Turret[1].slot==41&&
+			loaded.m_Turret[1].fightStarted==7&&loaded.m_Turret[1].repairSpot==0&&loaded.m_NumFoes==1&&loaded.m_Foe[0].h==31,
+			"a DEF3 of 0.3.10 reads its 56-byte turrets and everything after them");
+		cursor=0; UnitDefense wrong;
+		Check(!(wrong.LoadTail(false)&&wrong.m_NumTurrets==2&&wrong.m_Turret[1].h==22&&wrong.m_NumFoes==1&&wrong.m_Foe[0].h==31),
+			"read as the 0.3.11 layout, the same bytes come out wrong");
+	}
 	printf("PASS: %d executed join-state, round-trip and handle-remapping checks.\n", checks);
 }

@@ -51,12 +51,12 @@ bool Read(void *p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy
 UnitDefense::UnitDefense() { Init(); }
 void UnitDefense::Init() { InitDefenseFixture(*this); }
 bool UnitDefense::SaveTail(bool) { int marker=1234; return Write(&marker,1); }
-bool UnitDefense::LoadTail(bool mission) { int marker; return mission || (Read(&marker,1) && marker==1234); }
+bool UnitDefense::LoadTail(bool mission, bool) { int marker; return mission || (Read(&marker,1) && marker==1234); }
 HealAll::HealAll() { Init(); }
 void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings); }
 const char *HealAll::ModeName(int) { return "fixture"; }
 bool HealAll::SaveTail(bool) { return Write(&m_Settings,(int)sizeof(m_Settings)); }
-bool HealAll::LoadTail(bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
+bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}

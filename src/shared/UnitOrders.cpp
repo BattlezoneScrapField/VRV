@@ -5318,7 +5318,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if((set.NewUnits < NEW_DEFEND) || (set.NewUnits > NEW_OFF))
 		set.NewUnits = NEW_DEFEND;
 	m_TailLoaded = true;
-	if(!m_Defense.LoadTail(missionSave))
+	// The turrets' record grew in VRV 0.3.11, the release that brought HNTE.
+	if(!m_Defense.LoadTail(missionSave, !hasNewTurrets))
 		return false;
 	if(tag == kTAIL_TAG2)
 		return true;
@@ -5341,7 +5342,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 		m_Build.state = BUILD_BUSY;
 	if(tag == kTAIL_TAG3)
 		return true;
-	if(!m_Heal.LoadTail(missionSave))
+	// The trucks' record grew in VRV 0.3.14, the release that brought HNTH.
+	if(!m_Heal.LoadTail(missionSave, !hasShields))
 		return false;
 	if(((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)) return false;
 	if(((tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !Read(&m_AutoTarget, 1)) return false;

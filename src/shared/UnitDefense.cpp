@@ -5001,10 +5001,53 @@ static bool TransferDefenseField(bool Loading, T *Data, int Count = 1)
 	return Loading ? Read(Data, Count) : Write(Data, Count);
 }
 
-bool UnitDefense::TransferRuntime(bool Loading, bool Legacy)
+// A turret as VRV 0.3.10 and before saved it: the fields before the Defend
+// base repair trip. VRV 0.3.11 added repairSpot, repairStarted and
+// repairDepot to the saved record under the same DEF3 tag; a game saved
+// with 0.3.8 to 0.3.10 lost everything of VRV after its turrets since
+// ("SAVEGAME CORRUPT AT OFFSET" in the game's log). UnitOrders' tail tells
+// the layout: older than HNTE, this one.
+struct TurretBefore311
+{
+	Handle h;
+	int job;
+	Handle pool;
+	int slot;
+	float x, z, viaX, viaZ;
+	int started, deployOrdered, orderCmd;
+	float shotSeen;
+	Handle fight;
+	int fightStarted;
+};
+static_assert(sizeof(TurretBefore311) == 56, "the turret record of VRV 0.3.10");
+
+bool UnitDefense::TransferRuntime(bool Loading, bool Legacy, bool TurretsBefore311)
 {
 	bool ret = TransferDefenseList(Loading, m_Unit, m_NumUnits, Legacy ? LEGACY_MAX_UNITS : MAX_UNITS);
-	ret = ret && TransferDefenseList(Loading, m_Turret, m_NumTurrets, Legacy ? LEGACY_MAX_TURRETS : MAX_TURRETS);
+	if(Loading && TurretsBefore311)
+	{
+		std::vector<TurretBefore311> old;
+		int count = 0;
+		ret = ret && TransferDefenseList(true, old, count, Legacy ? LEGACY_MAX_TURRETS : MAX_TURRETS);
+		if(ret)
+		{
+			std::vector<Turret> next((size_t)count);
+			for(int i = 0; i < count; ++i)
+			{
+				const TurretBefore311 &o = old[(size_t)i];
+				Turret &t = next[(size_t)i];
+				memset(&t, 0, sizeof(t));
+				t.h = o.h; t.job = o.job; t.pool = o.pool; t.slot = o.slot;
+				t.x = o.x; t.z = o.z; t.viaX = o.viaX; t.viaZ = o.viaZ;
+				t.started = o.started; t.deployOrdered = o.deployOrdered; t.orderCmd = o.orderCmd;
+				t.shotSeen = o.shotSeen; t.fight = o.fight; t.fightStarted = o.fightStarted;
+			}
+			m_Turret.swap(next);
+			m_NumTurrets = count;
+		}
+	}
+	else
+		ret = ret && TransferDefenseList(Loading, m_Turret, m_NumTurrets, Legacy ? LEGACY_MAX_TURRETS : MAX_TURRETS);
 	ret = ret && TransferDefenseList(Loading, m_Foe, m_NumFoes, MAX_FOES);
 	ret = ret && TransferDefenseList(Loading, m_ScavEntry, m_NumScavEntries, MAX_SCAV_ENTRIES);
 	ret = ret && TransferDefenseList(Loading, m_Gun, m_NumGuns, MAX_GUNS);
@@ -5039,7 +5082,7 @@ bool UnitDefense::SaveTail(bool missionSave)
 	int tag = kTAIL_TAG3;
 	return Write(&tag, 1) && TransferRuntime(false);
 }
-bool UnitDefense::LoadTail(bool missionSave)
+bool UnitDefense::LoadTail(bool missionSave, bool TurretsBefore311)
 {
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
 	m_RuntimeLoaded = false;
@@ -5051,7 +5094,7 @@ bool UnitDefense::LoadTail(bool missionSave)
 	if(!Read(&tag, 1))
 		return false;
 	if(tag == kTAIL_TAG2 || tag == kTAIL_TAG3)
-		return TransferRuntime(true, tag == kTAIL_TAG2);
+		return TransferRuntime(true, tag == kTAIL_TAG2, TurretsBefore311);
 	if(tag != kTAIL_TAG)
 		return false;
 	if(!Read(&count, 1) || (count < 0) || (count > LEGACY_MAX_UNITS))

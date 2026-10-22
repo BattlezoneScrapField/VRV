@@ -78,8 +78,13 @@ static void Stop(Handle h, int) { objects[h].cmd = CMD_NONE; objects[h].who = 0;
 static void Service(Handle h, Handle who, int) { objects[h].cmd = CMD_SERVICE; objects[h].who = who; }
 static void Follow(Handle h, Handle who, int) { objects[h].cmd = CMD_FOLLOW; objects[h].who = who; }
 static void VrvLog(const char *, ...) {}
-static bool Read(void *, int) { return true; }
-static bool Write(const void *, int) { return true; }
+// The save stream: bytes, ints as four each (the SDK's Read/Write overloads).
+static std::vector<unsigned char> saved;
+static size_t cursor;
+static bool Read(void *p, int n) { if((n < 0) || (cursor + n > saved.size())) return false; if(n) memcpy(p, saved.data() + cursor, n); cursor += n; return true; }
+static bool Read(int *p, int n) { return Read((void *)p, n * 4); }
+static bool Write(const void *p, int n) { if(n < 0) return false; const unsigned char *b = (const unsigned char *)p; saved.insert(saved.end(), b, b + n); return true; }
+static bool Write(int *p, int n) { return Write((const void *)p, n * 4); }
 static void ConvertHandles(Handle *, int) {}
 
 class UnitDefense
@@ -271,6 +276,30 @@ int main()
 	h.LookMedic(0);
 	Check(objects[1].cmd == CMD_SERVICE && objects[1].who == 3, "out of the fight, the patient is repaired");
 
+	// VRV 0.3.8 to 0.3.13 saved the trucks without the medics' fall back,
+	// 36 bytes each; 0.3.14 grew the saved array under the same tag, and such
+	// a save lost Heal All and everything of VRV after it.
+	{
+		HealAll source;
+		source.m_NumTrucks = 2;
+		source.m_Truck[1].h = 77; source.m_Truck[1].role = 2; source.m_Truck[1].nextLook = 99; source.m_Truck[1].goX = 5.0f;
+		source.m_PlanTurn[3] = 42;
+		saved.clear(); Check(source.SaveTail(false), "the trucks save");
+		const std::vector<unsigned char> current = saved;
+		const size_t trucks = sizeof(HealAll::Settings) + 4;
+		std::vector<unsigned char> old(current.begin(), current.begin() + trucks);
+		for(int t = 0; t < HealAll::MAX_TRUCKS; ++t)
+			old.insert(old.end(), current.begin() + trucks + t * sizeof(HealAll::Truck), current.begin() + trucks + t * sizeof(HealAll::Truck) + 36);
+		old.insert(old.end(), current.begin() + trucks + sizeof(source.m_Truck), current.end());
+		saved = old; cursor = 0;
+		HealAll loaded;
+		Check(loaded.LoadTail(false, true) && (cursor == saved.size()) && (loaded.m_NumTrucks == 2) && (loaded.m_Truck[1].h == 77) &&
+			(loaded.m_Truck[1].role == 2) && (loaded.m_Truck[1].nextLook == 99) && (loaded.m_Truck[1].goX == 0.0f) && (loaded.m_PlanTurn[3] == 42),
+			"a Heal All block of 0.3.13 reads its 36-byte trucks and what follows them");
+		saved = current; cursor = 0;
+		HealAll now;
+		Check(now.LoadTail(false) && (cursor == saved.size()) && (now.m_Truck[1].goX == 5.0f), "the current layout reads as it is");
+	}
 	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }
