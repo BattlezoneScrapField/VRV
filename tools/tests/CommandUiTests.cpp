@@ -60,6 +60,11 @@ static int GetLocalPlayerTeamNumber() { ++localTeamReads; return 1; }
 static int GetTeamNum(Handle h) { return ObjectFor(h).team; }
 static int GetGroup(Handle h) { return ObjectFor(h).group; }
 static Handle GetPlayerHandle(int) { return HandleFor(1); }
+// This fixture has one human team; the teamplay query only has to exist for
+// the sliced IsHumanTeam to compile, and it reports no alliance.
+static bool IsTeamplayOn() { return false; }
+static int GetFirstAlliedTeam(int t) { return t; }
+static int GetLastAlliedTeam(int t) { return t; }
 static bool IsSelected(Handle h) { ++selectionReads; return ObjectFor(h).selected; }
 static bool IsAround(Handle h) { const int seq=h & 0xFFFFF; return seq>0 && (size_t)seq<=objects.size() && h==HandleFor(seq); }
 static Handle GetHandle(int sequence) { return sequence>0 && (size_t)sequence<=objects.size() ? HandleFor(sequence) : 0; }
