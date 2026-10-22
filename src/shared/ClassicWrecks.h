@@ -23,6 +23,15 @@ void SetWorldAndWreckGravity(float Gravity);
 // velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);
 
+// The kinds of everything in the world before VRV's runtime files are
+// mounted (WorkshopBootstrap; a saved game's objects are there, Load builds
+// the mission): the game made their classes from the files it had then, its
+// crash model on, and keeps them. Such a craft keeps the game's own death in
+// a local game, no wreck beside its crash model (the owner's shots,
+// 2026-10-22: a scout of the save twice, a tank not in it once). Network
+// games build the wreck anyway, the same on every machine.
+void NoteKindsBeforeMount(void);
+
 // Every hit on a craft's hull (the PreDamage callback, every mission, after
 // the mission's own: Damage is what the hull takes): the lockstep world
 // keeps the last one, how hard and where it struck (the side facing Source,

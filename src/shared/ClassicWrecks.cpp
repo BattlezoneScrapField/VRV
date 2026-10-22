@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <vector>
+#include <algorithm>
 #include <iterator>
 #include <map>
 #include <string>
@@ -74,6 +75,8 @@ float g_LastEcho = -100.0f;
 // death do not count.
 struct LastBlow { vrv::split::Blow blow; float time, since, burst; const char *from; };
 std::map<Handle,LastBlow> g_Blows;
+// Kinds the game made before VRV's files were mounted (NoteKindsBeforeMount).
+std::vector<std::string> g_Premounted;
 const float kBLOW_SECONDS = 2.0f, kBURST_SECONDS = 1.0f;
 // Split plans written to VRV.log, at most kSPLIT_LOGGED a mission.
 const int kSPLIT_LOGGED = 24;
@@ -549,6 +552,28 @@ static bool SpawnPieces(Handle Dead, const char *Odf, const char *Stem, const vr
 	return true;
 }
 
+void NoteKindsBeforeMount(void)
+{
+	g_Premounted.clear();
+	size_t all = 0;
+	GetAllGameObjectHandles(all, NULL);
+	std::vector<Handle> handles(all);
+	if(all && GetAllGameObjectHandles(all, handles.data()))
+		for(size_t i = 0; i < all; ++i)
+		{
+			char cfg[64] = "";
+			if(!GetObjInfo(handles[i], Get_CFG, cfg) || !cfg[0]) continue;
+			if(char *colon = strchr(cfg, ':'))
+				*colon = '\0';
+			if(std::find(g_Premounted.begin(), g_Premounted.end(), cfg) == g_Premounted.end())
+				g_Premounted.push_back(cfg);
+		}
+	std::string kinds;
+	for(const auto &kind : g_Premounted)
+		kinds += (kinds.empty() ? "" : " ") + kind;
+	VrvLog("Wreck: kinds made before VRV's files were mounted: %s", kinds.empty() ? "none" : kinds.c_str());
+}
+
 void SpawnClassicWreck(Handle Dead)
 {
 	if(GetCurWorld() != 0)
@@ -574,6 +599,13 @@ void SpawnClassicWreck(Handle Dead)
 	{
 		if(IsCraftButNotPerson(Dead))
 			SayOnce(cfg, "has no wreck");
+		return;
+	}
+	// Its class came before VRV's files: the game's crash model falls
+	// already, a wreck beside it would be a second craft.
+	if(!IsNetworkOn() && std::find(g_Premounted.begin(), g_Premounted.end(), cfg) != g_Premounted.end())
+	{
+		SayOnce(cfg, "was made before VRV's files were mounted: the game's own crash");
 		return;
 	}
 	sprintf_s(file, "%s.odf", odf);

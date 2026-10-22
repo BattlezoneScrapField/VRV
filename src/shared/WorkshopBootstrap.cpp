@@ -1,4 +1,5 @@
 #include "WorkshopBootstrap.h"
+#include "ClassicWrecks.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
@@ -158,6 +159,9 @@ bool PrepareWorkshopRuntimeData()
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
     if(!DoesFileExist("vrv_runtime.list")) return false;
+    // What the game made before this mount keeps its classes (ClassicWrecks.h);
+    // under a mount still active everything is the projection's.
+    if(!activeRuntimeSession) NoteKindsBeforeMount();
     try {
         if(!DoesFileExist("vrv_runtime_source.cfg")) throw std::runtime_error("source stream config missing");
         IFace_Exec("vrv_runtime_source.cfg");

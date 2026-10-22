@@ -66,6 +66,8 @@ bool GetObjInfo(Handle h,int,char out[64]) {
 }
 bool DoesFileExist(const char*) {return wreckFile;}
 bool IsCraftButNotPerson(Handle) {return true;}
+static bool network=false;
+bool IsNetworkOn() {return network;}
 long GetCurHealth(Handle) {return 1;}
 static long maxHull=1000;
 long GetMaxHealth(Handle) {return maxHull;}
@@ -277,6 +279,21 @@ int main() {
     Reset();wreckLine=true;wreckFile=false;bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
     SpawnClassicWreck(1);Check(bodies.size()==1,"a line naming a missing wreck leaves none");
     wreckFile=true;
+    // A kind in the world before VRV's files were mounted (a saved game's
+    // scout) has the game's crash model: no wreck beside it in a local game,
+    // the same wreck as always in a network game; other kinds get theirs.
+    Reset();bodies[7]={Vector(50,3,50),Vector(),Vector(),"ivscout:1"};
+    logs.clear();NoteKindsBeforeMount();
+    Check(Logged("kinds made before VRV's files were mounted: ivscout"),"the kinds before the mount are logged");
+    bodies.erase(7);bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SpawnClassicWreck(1);Check(bodies.size()==1&&Logged("ivscout was made before VRV's files were mounted"),
+        "a kind made before the mount keeps only the game's own crash");
+    Reset();bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivtank"};
+    SpawnClassicWreck(1);Check(bodies.size()==2,"a kind made after the mount gets its wreck");
+    Reset();network=true;bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SpawnClassicWreck(1);Check(bodies.size()==2,"a network game builds the wreck on every machine");
+    network=false;
+    Reset();logs.clear();NoteKindsBeforeMount();Check(Logged("mounted: none"),"an empty world before the mount leaves no kind");
     // Heavy hulls go over: a tracked one moving +x flips end over end that
     // way (its top turns toward +x), thrown up harder.
     {

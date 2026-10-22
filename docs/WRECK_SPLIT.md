@@ -94,9 +94,13 @@ Found 2026-10-22 with `tools/Read-DocbMesh.py` and 20 game runs on
   axis: b25 f75, b50 f50, b75 f25 and the middle half m50. A triangle across
   a cut is cut there (new vertices on its edges, shared with its neighbour),
   so the pieces of a split fit together; one lying on a cut goes to the
-  lower piece. A node left with nothing loses its geometry; flame nodes stay
-  whole on every piece. Where a node was cut, what it keeps is drawn again
-  from inside, so the break does not show through the hull.
+  lower piece. Only the hull is cut (the root, or its child with the most
+  triangles beneath it, and on down); every other part (turret, gun, wing,
+  nozzle) stays whole with what hangs from it on the piece its middle lies
+  in (the owner saw a tank's gun cut off with the hull's front). A node left
+  with nothing loses its geometry; flame nodes stay whole on every piece.
+  Where the hull was cut, what it keeps is drawn again from inside, so the
+  break does not show through it.
 - Each piece mesh keeps the craft's root box (a patched box was never
   tried); the piece's own bounds go into its ODF (`[VrvWreck] box`, read by
   `WreckBox` for the wreck physics), and the piece does not collide with
@@ -105,6 +109,28 @@ Found 2026-10-22 with `tools/Read-DocbMesh.py` and 20 game runs on
 - Size: ivscout00 is 226 KB, its front half 110 KB. The bundle's cap is
   128 MB; the pieces take what is left under 120 MB (about 46 MB: 24 of
   the 28 cut meshes, 221 wrecks); a wreck without pieces stays whole.
+
+## The game's crash model beside the pieces
+
+The owner's shots (2026-10-22): a scout's death left the pieces and a whole
+scout in its own colours, thrown up and gone on touching the ground: the
+game's crash model. The tank of the same test left only its pieces. The
+game makes a kind's class from its ODF the first time it needs it and keeps
+it; the test save had the scout (the player's ship) but no tank, and a
+saved game's objects are made before the mission DLL (`Load` builds it)
+mounts VRV's files. So the scout's class had the stock ODF, crash model on,
+and `UseVehicleCrashOnDeath = false` of the projection never reached it.
+The crash model has no handle (nothing new within 20 m in the game's list
+0.2 s after the death), so the DLL cannot remove it.
+
+`NoteKindsBeforeMount` (ClassicWrecks.h) lists the kinds in the world before
+the mount; in a local game such a craft keeps the game's own death and gets
+no wreck (`Wreck: <kind> was made before VRV's files were mounted` in
+VRV.log). Network games build the wreck anyway, the same on every machine.
+Still open: whether a new map's own objects (the BZN's player scout) are
+made before the mount too (VRV.log `Wreck: kinds made before ...` at the
+start of a new game tells), and whether a class made in one mission
+survives into the next one of the same game session.
 
 ## Next
 
