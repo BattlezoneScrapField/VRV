@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+#include <map>
+#include <string>
 
 // Small helpers for reading map paths and placing objects on the ground.
 
@@ -321,14 +323,20 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 	if((clean[0] == '\0') || (strlen(clean) >= 48))
 		return NULL;
 
-	static CachedODFInfo s_Cache[384];
-	static int s_NumCached = 0;
-	for(int i = 0; i < s_NumCached; ++i)
-		if(_stricmp(s_Cache[i].name, clean) == 0)
-			return &s_Cache[i];
+	// Every ODF asked for keeps its own entry, which never moves (a map's
+	// entries stay put). A table of 384 gave its last slot to every new ODF
+	// once full: an entry a caller still held (a tower's requirements while
+	// their providers were looked up) became another ODF's, and every new
+	// ODF was read again on each look.
+	static std::map<std::string, CachedODFInfo> s_Cache;
+	char key[64];
+	strcpy_s(key, clean);
+	_strlwr_s(key);
+	const auto known = s_Cache.find(key);
+	if(known != s_Cache.end())
+		return &known->second;
 
-	const int idx = (s_NumCached < 384) ? s_NumCached++ : (384 - 1);
-	CachedODFInfo &info = s_Cache[idx];
+	CachedODFInfo &info = s_Cache[key];
 	memset(&info, 0, sizeof(info));
 	strcpy_s(info.name, clean);
 	info.exists = DoesODFExist(clean);

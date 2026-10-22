@@ -69,6 +69,24 @@ int main()
 		"the VSR spire is a turret building with the stock spire's cost");
 	const CachedODFInfo *recycler = GetCachedODFInfo("ivrecy");
 	Check(!strcmp(recycler->buildItems[1], "ivscav") && !recycler->buildItems[2][0], "a recycler keeps its [FactoryClass] list");
+	// A big game asks for more ODFs than a fixed table holds: an entry a
+	// caller holds stays that ODF's while others are looked up.
+	char name[32];
+	for(int i = 0; i < 600; ++i)
+	{
+		sprintf_s(name, "vrvunit%d", i);
+		Odf(name, { { "GameObjectClass.classLabel", "wingman" }, { "GameObjectClass.scrapCost", "40" } });
+	}
+	const CachedODFInfo *held = NULL;
+	for(int i = 0; i < 600; ++i)
+	{
+		sprintf_s(name, "vrvunit%d", i);
+		const CachedODFInfo *info = GetCachedODFInfo(name);
+		if(i == 500) held = info;
+	}
+	Check(held && !strcmp(held->name, "vrvunit500") && (held->scrapCost == 40), "an entry held while 99 more ODFs are looked up stays its own");
+	Check(GetCachedODFInfo("fvconscpu_vsr") == rig, "an early entry is still found as it was");
+	Check(GetCachedODFInfo("FVCONSCPU_VSR") == rig, "names are matched without case");
 	printf("ODF cache: %d checks passed\n", checks);
 	return 0;
 }
