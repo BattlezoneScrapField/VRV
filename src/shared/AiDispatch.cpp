@@ -2932,7 +2932,12 @@ void AiDispatch::Execute(int TPS)
 				m_UnitIdleChecks[u] = 0;
 				break;
 			}
-			if(idle && (m_TurretFight[u] == 0) && Defend(h))
+			// One look for a post each time it stands idle anew, and again
+			// from where MoveTurret takes it: a turret no post would take
+			// was tried every dispatch, four depths with their route
+			// checks each time, and refused the same every 10 s (VRV.log,
+			// test_1.sav: 59 refusals in 200 s on every machine).
+			if(idle && (m_TurretFight[u] == 0) && (m_UnitIdleChecks[u] == 0) && Defend(h))
 			{
 				m_UnitIdleChecks[u] = 0;
 				m_TurretGoalSet[u] = 0;
