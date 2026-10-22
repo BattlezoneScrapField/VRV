@@ -237,6 +237,8 @@ use the two keys on **Esc > Play > Jet >>** (Alt by default). The defaults
 are thrust 60, a 0.6-second burn and a 10-second cooldown after a full burn;
 a shorter local burn earns a shorter cooldown. Release the key before the
 next burn. This replaces the older fixed-height hover prototype.
+Jet keys keep any action already bound to them in the game. Choose a spare
+key on the Jet page when you want those actions separate.
 
 With remote players, use the game's **Special Weapon** action on a craft
 without a special weapon. Its network burn completes once started. A craft
