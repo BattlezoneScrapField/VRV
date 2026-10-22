@@ -185,10 +185,23 @@ static bool IsSoftClass(const char *ObjClass)
 		IsClass(ObjClass, "CLASS_CONSTRUCTIONRIG") || IsClass(ObjClass, "CLASS_CONSTRUCTIONRIGT");
 }
 
-// A team a human plays (computer teams follow their AI plan).
+// A team a human plays (computer teams follow their AI plan). In teamplay a
+// human ship may sit on any team of the alliance, so the whole allied block
+// counts, exactly as UnitOrders decides the same question.
 static bool IsHumanTeam(int Team)
 {
-	return (Team > 0) && (Team < MAX_TEAMS) && (GetPlayerHandle(Team) != 0);
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return false;
+	if(GetPlayerHandle(Team) != 0)
+		return true;
+	if(IsTeamplayOn())
+	{
+		const int first = GetFirstAlliedTeam(Team), last = GetLastAlliedTeam(Team);
+		for(int t = first; (t > 0) && (t < MAX_TEAMS) && (t <= last); ++t)
+			if(GetPlayerHandle(t) != 0)
+				return true;
+	}
+	return false;
 }
 
 static Vector PositionOf(Handle h)
@@ -967,6 +980,32 @@ void UnitDefense::Scan(void)
 	handles.resize(count);
 	if(!GetAllGameObjectHandles(count, &handles[0]))
 		return;
+	// The scan feeds every peer's simulation and its arrays are consumed in
+	// order (posts, pods, deposits). Enumeration order is peer-local, so sort
+	// by each object's synchronized class and place first: two clients that
+	// list the same world differently still build the same arrays. Only live
+	// objects are ranked; one that dies mid-scan has no place to compare.
+	handles.erase(std::remove_if(handles.begin(), handles.end(), [](Handle h)
+	{
+		return (h == 0) || !IsAround(h);
+	}), handles.end());
+	std::sort(handles.begin(), handles.end(), [](Handle a, Handle b)
+	{
+		if(a == b) return false;
+		char ca[64] = "", cb[64] = "";
+		GetObjInfo(a, Get_GOClass, ca);
+		GetObjInfo(b, Get_GOClass, cb);
+		const int c = strcmp(ca, cb);
+		if(c != 0) return c < 0;
+		Vector pa(0, 0, 0), pb(0, 0, 0);
+		GetPosition(a, pa);
+		GetPosition(b, pb);
+		if(pa.x != pb.x) return pa.x < pb.x;
+		if(pa.z != pb.z) return pa.z < pb.z;
+		if(pa.y != pb.y) return pa.y < pb.y;
+		return false;
+	});
+	count = handles.size();
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
@@ -1125,6 +1164,8 @@ static Handle LiveSlot(int Team, int Slot)
 	const Handle h = GetObjectByTeamSlot(Team, Slot);
 	return ((h != 0) && IsAround(h) && IsAlive2(h) && (GetTeamNum(h) == Team)) ? h : 0;
 }
+
+
 
 bool UnitDefense::EnemyNear(int Team, const Vector &Where, float Range) const
 {
@@ -1450,6 +1491,8 @@ Handle UnitDefense::RepairSpot(int Team, const Vector &Where, float Range, bool 
 	{
 		Handle best = 0;
 		float bestDist = maxD2;
+		Vector bestPos(0, 0, 0);
+		int bestTeam = 0;
 		for(int p = 0; p < m_NumPods; ++p)
 		{
 			const Pod &pod = m_Pod[p];
@@ -1479,10 +1522,19 @@ Handle UnitDefense::RepairSpot(int Team, const Vector &Where, float Range, bool 
 					continue;
 			}
 			const float d = DistanceSquared3(pod.pos, Where);
-			if((d < bestDist) && !EnemyNear(Team, pod.pos, kPOD_DANGER))
+			if(d > bestDist || EnemyNear(Team, pod.pos, kPOD_DANGER))
+				continue;
+			// Equal distances are settled by the pod's own synchronized place,
+			// not by the scan order: every peer must send a hunter to the same
+			// pod or the two clients' repair trips part.
+			if((d < bestDist) || (t < bestTeam) ||
+				((t == bestTeam) && ((pod.pos.x < bestPos.x) ||
+					((pod.pos.x == bestPos.x) && (pod.pos.z < bestPos.z || (pod.pos.z == bestPos.z && pod.pos.y < bestPos.y))))))
 			{
 				bestDist = d;
 				best = pod.h;
+				bestPos = pod.pos;
+				bestTeam = t;
 			}
 		}
 		if(best != 0)
@@ -1869,6 +1921,37 @@ Vector UnitDefense::Home(const Unit &U, const TeamView &V) const
 // in proportion. Units keep their job while their job keeps its share; free
 // units take the job furthest below its share, fast ones escort and heavy
 // ones guard first.
+// Defend units of one team in the order every peer must agree on: escort
+// preference (fast first, heavy last) and, between equals, the craft's own
+// synchronized class and place. Registration order follows the object scan,
+// which each client runs over its own enumeration, so it may not decide who
+// takes a slot.
+static int CompareCraftPlace(Handle a, Handle b)
+{
+	if(a == b) return 0;
+	char ca[64] = "", cb[64] = "";
+	GetObjInfo(a, Get_GOClass, ca);
+	GetObjInfo(b, Get_GOClass, cb);
+	const int c = strcmp(ca, cb);
+	if(c != 0) return c;
+	Vector pa(0, 0, 0), pb(0, 0, 0);
+	GetPosition(a, pa);
+	GetPosition(b, pb);
+	if(pa.x != pb.x) return (pa.x < pb.x) ? -1 : 1;
+	if(pa.z != pb.z) return (pa.z < pb.z) ? -1 : 1;
+	if(pa.y != pb.y) return (pa.y < pb.y) ? -1 : 1;
+	return 0;
+}
+
+// Two candidate places in the order every peer must agree on.
+static int CompareGroundPlace(const Vector &a, const Vector &b)
+{
+	if(a.x != b.x) return (a.x < b.x) ? -1 : 1;
+	if(a.z != b.z) return (a.z < b.z) ? -1 : 1;
+	if(a.y != b.y) return (a.y < b.y) ? -1 : 1;
+	return 0;
+}
+
 void UnitDefense::AssignRoles(int Team, TeamView &V)
 {
 	std::vector<int> members((size_t)m_NumUnits);
@@ -1879,7 +1962,8 @@ void UnitDefense::AssignRoles(int Team, TeamView &V)
 	if(n == 0)
 		return;
 
-	// Escort preference: fast first, heavy last; handle order breaks ties.
+	// Escort preference: fast first, heavy last; between equals the craft's own
+	// class and place decide, never the registration index.
 	struct Score
 	{
 		static float Of(const Unit &U) { return U.heavy ? (U.speed - 1000.0f) : U.speed; }
@@ -1888,7 +1972,9 @@ void UnitDefense::AssignRoles(int Team, TeamView &V)
 	{
 		const int m = members[i];
 		int j = i;
-		while((j > 0) && (Score::Of(m_Unit[members[j - 1]]) < Score::Of(m_Unit[m])))
+		while((j > 0) && ((Score::Of(m_Unit[members[j - 1]]) < Score::Of(m_Unit[m])) ||
+			((Score::Of(m_Unit[members[j - 1]]) == Score::Of(m_Unit[m])) &&
+				(CompareCraftPlace(m_Unit[members[j - 1]].h, m_Unit[m].h) > 0))))
 		{
 			members[j] = members[j - 1];
 			--j;
@@ -2393,9 +2479,12 @@ void UnitDefense::Patrol(int u, const TeamView &V, int TPS)
 			const Unit &o = m_Unit[k];
 			if(!o.job || ((o.role != ROLE_SECURE) && (o.role != ROLE_GUARD)) || (o.post != U.post) || (o.h == 0))
 				continue;
-			if(k < u)
+			// The spread angle is counted from canonical place, not from the
+			// registration index: two peers register the same craft in different
+			// orders and would otherwise put them on different sides.
+			if(CompareCraftPlace(o.h, U.h) < 0)
 				++slot;
-			if(k != u)
+			if(o.h != U.h)
 				++slots;
 		}
 	}
@@ -2408,9 +2497,9 @@ void UnitDefense::Patrol(int u, const TeamView &V, int TPS)
 			const Unit &o = m_Unit[k];
 			if(!o.job || (o.role != ROLE_GUARD) || (o.post != U.post) || (o.h == 0))
 				continue;
-			if(k < u)
+			if(CompareCraftPlace(o.h, U.h) < 0)
 				++slot;
-			if(k != u)
+			if(o.h != U.h)
 				++slots;
 		}
 	}
@@ -2455,9 +2544,15 @@ void UnitDefense::Patrol(int u, const TeamView &V, int TPS)
 		U.orderWho = 0;
 	}
 	const int seconds = U.heavy ? kPATROL_SECONDS_HEAVY : kPATROL_SECONDS;
-	// Staggered by the unit's place in the list, which a join keeps (its
-	// handle does not: a joining player converts them).
-	U.nextPatrol = m_Turn + (seconds + u % 5) * TPS;
+	// Staggered so a group does not move as one block. The phase comes from the
+	// craft's own synchronized place and its canonical slot in the group, never
+	// from the registration index: two peers list the same craft differently.
+	const Vector here = PositionOf(U.h);
+	int phase = (int)floorf(here.x / 37.0f) + (int)floorf(here.z / 41.0f) + slot;
+	phase %= 5;
+	if(phase < 0)
+		phase += 5;
+	U.nextPatrol = m_Turn + (seconds + phase) * TPS;
 	U.state = STATE_PATROL;
 	U.target = 0;
 	U.respondPost = 0;
@@ -3065,7 +3160,10 @@ void UnitDefense::HelpPosts(int Team, const TeamView &V, int Members)
 				if((U.h == 0) || (GetTeamNum(U.h) != Team) || !CanHelpPost(U, V))
 					continue;
 				const float d = DistanceXZ(PositionOf(U.h), post.pos);
-				if((pick < 0) || (d < pickDist))
+				// Equal distance: the craft's own place decides, so both peers
+				// send the same one to the post.
+				if((pick < 0) || (d < pickDist) ||
+					((d == pickDist) && (CompareCraftPlace(U.h, m_Unit[pick].h) < 0)))
 				{
 					pick = u;
 					pickDist = d;
@@ -3112,7 +3210,8 @@ void UnitDefense::DefendBase(int Team, const TeamView &V, int Members)
 			if(!U.job || (U.role == ROLE_SECURE) || (U.h == 0) || (GetTeamNum(U.h) != Team) || (U.state != STATE_PATROL))
 				continue;
 			const float score = DistanceXZ(PositionOf(U.h), V.basePos) - ((U.role == ROLE_PICKET) ? 100000.0f : 0.0f);
-			if((pick < 0) || (score < pickScore))
+			if((pick < 0) || (score < pickScore) ||
+				((score == pickScore) && (CompareCraftPlace(U.h, m_Unit[pick].h) < 0)))
 			{
 				pick = u;
 				pickScore = score;
@@ -3254,8 +3353,12 @@ void UnitDefense::StartTurrets(int Team)
 		return;
 	// A partial share holds the remainder in place. Prefer mobile turrets;
 	// 100% has no hidden reserve. Keep their existing posts/orders intact.
+	// Between equals the craft's synchronized place decides, so the reserve
+	// kept back is the same on every peer.
 	std::stable_sort(fresh.begin(), fresh.begin() + numFresh, [this](int a, int b) {
-		return !IsDeployed(m_Turret[a].h) && IsDeployed(m_Turret[b].h);
+		const bool da = IsDeployed(m_Turret[a].h), db = IsDeployed(m_Turret[b].h);
+		if(da != db) return !da;
+		return CompareCraftPlace(m_Turret[a].h, m_Turret[b].h) < 0;
 	});
 	const int share = m_TurretDefendShare >= 10 && m_TurretDefendShare <= 100 ? m_TurretDefendShare : 100;
 	const int dispatched = (numFresh * share + 99) / 100;
@@ -3538,6 +3641,11 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	}
 	if(numFresh == 0)
 		return 0;
+	// Canonical order for the allocation below, as with the combat units.
+	std::sort(fresh.begin(), fresh.begin() + numFresh, [this](int a, int b)
+	{
+		return CompareCraftPlace(m_Turret[a].h, m_Turret[b].h) < 0;
+	});
 	Handle base = LiveSlot(Team, DLL_TEAM_SLOT_RECYCLER);
 	if(base == 0)
 		base = LiveSlot(Team, DLL_TEAM_SLOT_FACTORY);
@@ -3836,7 +3944,9 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 					score += 1200.0f;
 
 				if((best < 0) || (forwardPool && !bestForward) ||
-					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore))))
+					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore) ||
+						((defense[c] == defense[best]) && (score == bestScore) &&
+							(CompareGroundPlace(candPos[c], candPos[best]) < 0)))))
 				{
 					best = c;
 					bestTurret = i;
@@ -3962,6 +4072,13 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 	}
 	if(numFresh == 0)
 		return 0;
+	// Canonical order: the allocation below walks this list, so a peer that
+	// registered the same craft in another order must still give the same pool
+	// to the same craft.
+	std::sort(fresh.begin(), fresh.begin() + numFresh, [this](int a, int b)
+	{
+		return CompareCraftPlace(m_Unit[a].h, m_Unit[b].h) < 0;
+	});
 
 	Handle base = LiveSlot(Team, DLL_TEAM_SLOT_RECYCLER);
 	if(base == 0)
@@ -4204,7 +4321,9 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 					score += 0.35f * (DistanceXZ(upos, route) + DistanceXZ(route, candPos[c]));
 
 				if((best < 0) || (forwardPool && !bestForward) ||
-					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore))))
+					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore) ||
+						((defense[c] == defense[best]) && (score == bestScore) &&
+							(CompareGroundPlace(candPos[c], candPos[best]) < 0)))))
 				{
 					best = c;
 					bestUnit = i;
@@ -4274,7 +4393,13 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 			U.viaZ = route.z;
 			GiveGoto(u, ((route.x != 0.0f) || (route.z != 0.0f)) ? route : goal);
 			const int seconds = U.heavy ? kPATROL_SECONDS_HEAVY : kPATROL_SECONDS;
-			U.nextPatrol = m_Turn + (seconds + u % 5) * m_TPS;
+			// Same canonical phase as Patrol: place and pool slot, not the
+			// registration index.
+			int phase = (int)floorf(upos.x / 37.0f) + (int)floorf(upos.z / 41.0f) + bestCount;
+			phase %= 5;
+			if(phase < 0)
+				phase += 5;
+			U.nextPatrol = m_Turn + (seconds + phase) * m_TPS;
 		}
 		++startedCount;
 		VrvLog("Secure Pools: team %d unit %d -> %s pool at (%.0f, %.0f) (safe route)",
@@ -4944,7 +5069,8 @@ void UnitDefense::AssignStrikes(int Team, const TeamView &V, int Members)
 						continue;
 					if(PathDangerous(Team, upos, S.pos, S.h))
 						continue;
-					if((pick < 0) || (d < pickDist))
+					if((pick < 0) || (d < pickDist) ||
+						((d == pickDist) && (CompareCraftPlace(U.h, m_Unit[pick].h) < 0)))
 					{
 						pick = u;
 						pickDist = d;

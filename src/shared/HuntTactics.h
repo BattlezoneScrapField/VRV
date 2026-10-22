@@ -13,7 +13,9 @@ public:
 	HuntTactics() { Init(); }
 	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; }
 	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent);
-	void Execute(int Turn, int TPS, UnitDefense &Defense, int RepairPercent, bool Force=false);
+	// Execution uses the settings each cohort was ordered with, never a caller's
+	// local menu: every peer of a network game must run the same values.
+	void Execute(int Turn, int TPS, UnitDefense &Defense, bool Force=false);
 	void Cancel(Handle h);
 	bool HasJob(Handle h) const;
 	bool Owns(Handle h, int Cmd, Handle Who) const;
@@ -44,9 +46,13 @@ private:
 	struct Group
 	{
 		int id,team,mode,turn;
+		// The repair threshold that arrived with the order. Each peer executes a
+		// cohort with this value, never its own menu: a client whose setting
+		// differs would otherwise send its craft to repair on other turns.
+		int repair;
 		Handle target;
 		Vector anchor;
-		Group() : id(0),team(0),mode(CHAOS),turn(-1),target(0),anchor(0,0,0) {}
+		Group() : id(0),team(0),mode(CHAOS),turn(-1),repair(25),target(0),anchor(0,0,0) {}
 	};
 	struct Target { Handle h; int team,base,claims; Vector pos; };
 	std::vector<Member> m_Members;

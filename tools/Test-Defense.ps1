@@ -31,6 +31,10 @@ try {
     # Every team-slot read goes through LiveSlot, which sits below the
     # constructor and so is not carried by the slice itself.
     $impl+=Method $source 'static Handle LiveSlot('
+    # Canonical craft order: role ties and the patrol spread count from it, not
+    # from the registration index.
+    if($source.Contains('static int CompareCraftPlace(')) { $impl+=Method $source 'static int CompareCraftPlace(' }
+    if($source.Contains('static int CompareGroundPlace(')) { $impl+=Method $source 'static int CompareGroundPlace(' }
     # SecurePoolSafe (inside the production slice) leans on this helper, which
     # sits below the constructor and so is not carried by the slice itself.
     if($source.Contains('static bool SecureEscapeLeg(')) { $impl+=Method $source 'static bool SecureEscapeLeg(' }

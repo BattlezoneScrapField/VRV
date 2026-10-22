@@ -20,6 +20,7 @@ try {
 typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){} };
+static void GetFront(Handle,Vector&);
 '@
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),$shim,[Text.Encoding]::ASCII)
     $fixture=Join-Path $PSScriptRoot 'tests/HuntTests.cpp'; $shared=Join-Path $repo 'src/shared'

@@ -23,6 +23,19 @@ and distinguishes a proposed network adapter from a proven common-turn contract.
   local automatic pods; no extra combat orders appear for service trucks.
 - Slider variables have their own defaults/ranges and are normalized before
   a mission can display its escape menu, even when networking is enabled.
+- Cohort and defense decisions now come from synchronized world state instead of
+  peer-local enumeration order. `HuntTactics` seats craft by class, place, front,
+  speed, health and ammo; execution walks cohorts in `(group, seat)` order and
+  targets are claimed through a deterministic key. `UnitDefense` derives patrol
+  phases from the craft's own place and canonical slot, assigns Secure Pools
+  combat units and turret pools in canonical craft order, and breaks every
+  equal-distance or equal-score pick by craft place. A peer that registered the
+  same craft in another order now reaches the same assignment.
+- A Hunt cohort stores the repair threshold it was ordered with, and
+  `HuntTactics::Execute` no longer accepts a caller-supplied percent. Previously
+  each peer read its own menu setting and could send craft to repair on
+  different turns. Save format is HGT2 (`0x32544748`) with the per-cohort field;
+  an HGT1 (`0x31544748`) save still loads and keeps the old default.
 
 ## Transport still required
 

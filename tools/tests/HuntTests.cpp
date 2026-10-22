@@ -1,5 +1,6 @@
 #include <vector>
 #include <set>
+#include <algorithm>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@ enum { Get_GOClass, DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
 struct Object {
     int team=1,cmd=CMD_HUNT; Handle who=0; bool alive=true,player=false;
     const char *cls="CLASS_WINGMAN"; float speed=36,health=1,ammo=1;
-    Vector pos,goal;
+    Vector pos,goal,front{0,0,1};
 };
 static std::vector<Object> world(1);
 static std::vector<unsigned char> bytes;
@@ -31,6 +32,7 @@ static bool IsPlayer(Handle h) { return world[h].player; }
 static int GetTeamNum(Handle h) { return world[h].team; }
 static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3); }
 static void GetPosition(Handle h,Vector &p) { p=world[h].pos; }
+static void GetFront(Handle h,Vector &f) { f=world[h].front; }
 static void GetObjInfo(Handle h,int,char *c) { strcpy_s(c,64,world[h].cls); }
 static int GetCurrentCommand(Handle h) { return world[h].cmd; }
 static Handle GetCurrentWho(Handle h) { return world[h].who; }
@@ -77,6 +79,30 @@ Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) co
 void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
 #include "hunt_impl.inc"
 static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
+static HuntTactics::Member &MemberOf(HuntTactics &hunt,Handle h) {
+    for(auto &m:hunt.m_Members) if(m.h==h) return m;
+    static HuntTactics::Member missing; return missing;
+}
+// What a cohort told each craft to do: seat, role and destination.
+struct Job { int slot,role; float x,z; };
+static bool JobLess(const Job &a,const Job &b) {
+    if(a.slot!=b.slot) return a.slot<b.slot;
+    if(a.role!=b.role) return a.role<b.role;
+    if(a.x!=b.x) return a.x<b.x;
+    return a.z<b.z;
+}
+static bool JobSame(const Job &a,const Job &b) {
+    return a.slot==b.slot && a.role==b.role && fabsf(a.x-b.x)<0.01f && fabsf(a.z-b.z)<0.01f;
+}
+static std::vector<Job> JobsOf(HuntTactics &hunt,const std::vector<Handle> &units) {
+    std::vector<Job> out;
+    for(Handle h:units) {
+        const HuntTactics::Member &m=MemberOf(hunt,h);
+        out.push_back({m.slot,m.role,world[h].goal.x,world[h].goal.z});
+    }
+    std::sort(out.begin(),out.end(),JobLess);
+    return out;
+}
 static void DunesArea() { terrainMin=-2048; terrainMax=2048; edgePath={Vector(-868.213f,0,-956.440f),Vector(794.800f,0,796.997f)}; }
 static bool InDunes(const Vector &p) { return p.x>=-868.213f && p.x<=794.800f && p.z>=-956.440f && p.z<=796.997f; }
 int main() {
@@ -90,16 +116,16 @@ int main() {
     for(Handle h:selection) { all=all && world[h].cmd==CMD_GO && hunt.HasJob(h); goals.insert((int)world[h].goal.x*4000+(int)world[h].goal.z); }
     Check(all,"every selected heavy and light craft gets an immediate movement order");
     Check(goals.size()>10,"Chaos spreads excess hunters across map sectors while prey is claimed");
-    for(int turn=10;turn<=100;turn+=10) hunt.Execute(turn,10,defense,10);
+    for(int turn=10;turn<=100;turn+=10) hunt.Execute(turn,10,defense);
     Check(hunt.Size()==512,"successive ticks never truncate the large selection");
-    world[selection[0]].cmd=CMD_STOP; hunt.Execute(110,10,defense,10);
+    world[selection[0]].cmd=CMD_STOP; hunt.Execute(110,10,defense);
     Check(!hunt.HasJob(selection[0]) && hunt.Size()==511,"manual order cancels only its own craft");
     std::vector<Handle> pair={selection[1],selection[2]};
     hunt.Start(1,pair,HuntTactics::GROUP,120,10,defense,10); int first=hunt.Cohort(pair[0]);
     Check(first==hunt.Cohort(pair[1]),"F1+F2 together become one cohort");
     hunt.Start(1,{selection[3]},HuntTactics::GROUP,130,10,defense,10);
     Check(hunt.Cohort(selection[3])!=first && hunt.Cohort(pair[0])==first,"independent orders retain separate cohorts");
-    world[prey].alive=false; hunt.Execute(140,10,defense,10);
+    world[prey].alive=false; hunt.Execute(140,10,defense);
     Check(hunt.m_Groups.back().target==base,"groups advance to enemy base after field prey is exhausted");
     bytes.clear(); Check(hunt.Save(),"dynamic cohorts serialize"); const auto saved=bytes;
     HuntTactics loaded; cursor=0; Check(loaded.Load() && loaded.Size()==hunt.Size() && cursor==bytes.size(),"all members and cohorts restore with exact byte consumption");
@@ -107,45 +133,93 @@ int main() {
     bytes=saved; bytes.pop_back(); cursor=0; HuntTactics bad;
     Check(!bad.Load(),"truncated dynamic save is rejected");
     Reset(); hunt.Init(); selection.clear();
-    for(int i=0;i<8;++i) selection.push_back(Add(1,i==7?"CLASS_ASSAULTTANK":"CLASS_WINGMAN",0,0));
-    Add(2,"CLASS_SCAVENGER",0,1000);
+    // Seven wingmen on distinct spots plus one assault tank: seats now come
+    // from synchronized craft state, so the heavy sorts to seat 0 whatever
+    // order the selection arrived in.
+    Handle heavy=0;
+    for(int i=0;i<8;++i) {
+        const Handle h=Add(1,i==7?"CLASS_ASSAULTTANK":"CLASS_WINGMAN",40.0f*i,0);
+        selection.push_back(h);
+        if(i==7) heavy=h;
+    }
+    Handle preyAdaptive=Add(2,"CLASS_SCAVENGER",0,1000);
     hunt.Start(1,selection,HuntTactics::ADAPTIVE,0,10,defense,10);
-    Check(hunt.m_Members[0].role==1 && hunt.m_Members[1].role==2 && hunt.m_Members[7].role==0,"Adaptive assigns scouts, flankers and heavy main force");
-    Check(world[selection[0]].goal.z>world[selection[7]].goal.z && fabsf(world[selection[1]].goal.x)>fabsf(world[selection[7]].goal.x),"scouts lead, flankers spread, heavies form the main force");
+    const HuntTactics::Member &mainForce=MemberOf(hunt,heavy);
+    Check(mainForce.role==0,"Adaptive gives the heavy the main force");
+    const auto jobs=JobsOf(hunt,selection);
+    bool scout=false,flanker=false;
+    for(const Job &j:jobs) { if(j.role==1) scout=true; if(j.role==2) flanker=true; }
+    Check(scout&&flanker,"Adaptive seats scouts and flankers among the light craft");
+    Check(mainForce.slot==0,"the heavy takes the first seat by its class, not by its place in the list");
+    (void)preyAdaptive;
     world[selection[0]].health=0.05f; repairAvailable=true;
-    hunt.Execute(10,10,defense,10);
+    hunt.Execute(10,10,defense);
     Check(world[selection[0]].cmd==CMD_GET_REPAIR,"wounded scout temporarily resupplies");
-    world[selection[0]].health=1; hunt.Execute(20,10,defense,10);
+    world[selection[0]].health=1; hunt.Execute(20,10,defense);
     Check(hunt.HasJob(selection[0]) && world[selection[0]].cmd!=CMD_GET_REPAIR,"repaired scout resumes its original cohort");
+    // Two peers enumerate the same craft in different orders. Seats, roles and
+    // destinations must be identical anyway: nothing may read a list index.
+    {
+        std::vector<Handle> ordered, reversedOrder;
+        Reset(); hunt.Init();
+        Add(2,"CLASS_SCAVENGER",0,1400);
+        for(int i=0;i<12;++i) {
+            const Handle h=Add(1,i%3?"CLASS_WINGMAN":"CLASS_ASSAULTTANK",100.0f*(i%4),-100.0f*(i/4));
+            world[h].speed=(i%3)?34.0f:14.0f;
+            world[h].front=Vector((i%2)?1.0f:0.0f,0,(i%2)?0.0f:1.0f);
+            ordered.push_back(h);
+        }
+        reversedOrder=ordered; std::reverse(reversedOrder.begin(),reversedOrder.end());
+        hunt.Start(1,ordered,HuntTactics::ADAPTIVE,0,10,defense,10);
+        const auto forwardJobs=JobsOf(hunt,ordered);
+        hunt.Init();
+        hunt.Start(1,reversedOrder,HuntTactics::ADAPTIVE,0,10,defense,10);
+        const auto reverseJobs=JobsOf(hunt,ordered);
+        Check(forwardJobs.size()==reverseJobs.size() &&
+            std::equal(forwardJobs.begin(),forwardJobs.end(),reverseJobs.begin(),JobSame),
+            "enumeration order cannot change a cohort's seats, roles or destinations");
+    }
+    // Coincident craft are interchangeable, so they share one seat and one
+    // destination instead of a peer-local tie choosing between them.
+    {
+        Reset(); hunt.Init();
+        Add(2,"CLASS_SCAVENGER",0,1400);
+        const Handle firstTwin=Add(1,"CLASS_WINGMAN",50,50), secondTwin=Add(1,"CLASS_WINGMAN",50,50);
+        hunt.Start(1,{firstTwin,secondTwin},HuntTactics::ADAPTIVE,0,10,defense,10);
+        const HuntTactics::Member &a=MemberOf(hunt,firstTwin), &b=MemberOf(hunt,secondTwin);
+        Check(a.slot==b.slot && a.role==b.role && fabsf(world[firstTwin].goal.x-world[secondTwin].goal.x)<0.01f &&
+            fabsf(world[firstTwin].goal.z-world[secondTwin].goal.z)<0.01f,
+            "coincident craft share one seat and one destination");
+    }
     // A wounded hunter with no pod or bay drives home, and takes a pod as
     // soon as one is there instead of waiting at home for good.
     Reset(); hunt.Init(); Handle wounded=Add(1,"CLASS_WINGMAN",600,600); homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
     hunt.Start(1,{wounded},HuntTactics::GROUP,0,10,defense,10);
-    world[wounded].health=0.05f; hunt.Execute(10,10,defense,10);
+    world[wounded].health=0.05f; hunt.Execute(10,10,defense);
     Check(world[wounded].cmd==CMD_GO && hunt.m_Members[0].repairDepot==2,"a wounded hunter without pods or a bay drives home");
-    world[wounded].pos=Vector(-580,0,-580); hunt.Execute(150,10,defense,10);
+    world[wounded].pos=Vector(-580,0,-580); hunt.Execute(150,10,defense);
     Check(hunt.m_Members[0].repairDepot==2 && world[wounded].cmd!=CMD_GET_REPAIR,"at home with nothing to repair at, it waits");
-    Handle pod=Add(0,"CLASS_POWERUP",-560,-600); repairAvailable=true; hunt.Execute(400,10,defense,10);
+    Handle pod=Add(0,"CLASS_POWERUP",-560,-600); repairAvailable=true; hunt.Execute(400,10,defense);
     Check(world[wounded].cmd==CMD_GET_REPAIR && world[wounded].who==pod && hunt.HasJob(wounded),"a pod built at home is taken at the next look");
     Reset(); hunt.Init(); Handle player=Add(1,"CLASS_WINGMAN",0,0); world[player].player=true;
     Handle allied=Add(3,"CLASS_WINGMAN",0,0),medic=Add(1,"CLASS_SERVICE",0,0),unit=Add(1,"CLASS_WINGMAN",0,0);
     Check(hunt.Start(1,{player,allied,medic,unit,unit},HuntTactics::GROUP,0,10,defense,10)==1,"player, allies, medics and duplicate handles are excluded");
     const auto initial=world[unit].goal;
-    hunt.Execute(100,10,defense,10);
+    hunt.Execute(100,10,defense);
     Check(DistanceXZ(initial,world[unit].goal)>10,"stationary hunter receives a recovery destination");
     Reset(); hunt.Init(); unit=Add(1,"CLASS_ASSAULTTANK",0,0); prey=Add(2,"CLASS_WINGMAN",0,120);
     hunt.Start(1,{unit},HuntTactics::GROUP,0,10,defense,10);
     Check(world[unit].cmd==CMD_ATTACK,"nearby enemy immediately receives attack");
-    for(int turn=10;turn<=70;turn+=10) hunt.Execute(turn,10,defense,10);
+    for(int turn=10;turn<=70;turn+=10) hunt.Execute(turn,10,defense);
     Check(world[unit].cmd==CMD_GO && hunt.HasJob(unit),"stalled native Attack gets a movement recovery while retaining Hunt");
     Reset(); hunt.Init(); unit=Add(1,"CLASS_WINGMAN",0,0); prey=Add(2,"CLASS_WINGMAN",0,120);
     hunt.Start(1,{unit},HuntTactics::GROUP,0,10,defense,10);
-    for(int turn=10;turn<=100;turn+=10) { world[prey].health-=0.01f; hunt.Execute(turn,10,defense,10); }
+    for(int turn=10;turn<=100;turn+=10) { world[prey].health-=0.01f; hunt.Execute(turn,10,defense); }
     Check(world[unit].cmd==CMD_ATTACK,"a stationary unit dealing damage is allowed to continue firing");
     Reset(); hunt.Init(); selection.clear();
     for(int i=0;i<2048;++i) selection.push_back(Add(1,"CLASS_WINGMAN",(float)(i%50),(float)(i/50)));
     hunt.Start(1,selection,HuntTactics::GROUP,0,10,defense,10);
-    hunt.Execute(10,10,defense,10); all=true;
+    hunt.Execute(10,10,defense); all=true;
     for(Handle h:selection) all=all && hunt.HasJob(h) && world[h].cmd==CMD_GO;
     Check(all && hunt.Size()==2048,"2048-member group keeps every craft active on successive ticks");
     Reset(); hunt.Init(); std::vector<Handle> fighting,travelling;
@@ -155,13 +229,13 @@ int main() {
     hunt.Start(1,fighting,HuntTactics::GROUP,0,10,defense,10);
     hunt.Start(1,travelling,HuntTactics::GROUP,0,10,defense,10);
     for(int turn=10;turn<=50;turn+=10) {
-        world[prey].health-=0.01f; hunt.Execute(turn,10,defense,10);
+        world[prey].health-=0.01f; hunt.Execute(turn,10,defense);
         bool fightingActive=true,travelActive=true;
         for(Handle h:fighting) fightingActive=fightingActive && hunt.HasJob(h) && world[h].cmd==CMD_ATTACK;
         for(Handle h:travelling) travelActive=travelActive && hunt.HasJob(h) && world[h].cmd==CMD_GO;
         Check(fightingActive && travelActive,"all 512 travelling units remain active while an independent 512-member cohort fights");
     }
-    world[prey].alive=false; hunt.Execute(60,10,defense,10); all=true;
+    world[prey].alive=false; hunt.Execute(60,10,defense); all=true;
     for(Handle h:fighting) all=all && hunt.HasJob(h) && world[h].cmd==CMD_GO;
     Check(all && hunt.Size()==1024,"every fighter resumes advancing after its prey dies without dropping the other cohort");
     Reset(); hunt.Init(); DunesArea(); selection.clear();
@@ -176,7 +250,7 @@ int main() {
             world[h].pos=p;
         }
         firstRoute.insert((int)world[selection[0]].goal.x*4000+(int)world[selection[0]].goal.z);
-        hunt.Execute(turn,10,defense,10);
+        hunt.Execute(turn,10,defense);
     }
     Check(all,"Dunes authored edge_path contains every circulating Chaos goal despite larger terrain extents");
     Check(quadrants==15 && firstRoute.size()>=12,"circulation covers every direction and advances around a loop instead of a fixed grid column");
@@ -186,10 +260,10 @@ int main() {
     Reset(); hunt.Init(); DunesArea(); unit=Add(1,"CLASS_WINGMAN",0,0); prey=Add(2,"CLASS_SCAVENGER",0,100); base=Add(2,"CLASS_RECYCLER",600,600);
     hunt.Start(1,{unit},HuntTactics::CHAOS,0,10,defense,10);
     Check(world[unit].cmd==CMD_ATTACK && world[unit].who==prey,"circulating Chaos aggressively intercepts nearby field prey");
-    world[prey].alive=false; hunt.Execute(10,10,defense,10);
+    world[prey].alive=false; hunt.Execute(10,10,defense);
     Check(world[unit].cmd==CMD_GO && hunt.m_Members[0].target!=base && InDunes(world[unit].goal),"after a kill Chaos resumes circulation without switching to a base assault");
     Reset(); hunt.Init(); DunesArea(); unit=Add(1,"CLASS_WINGMAN",0,0); prey=Add(2,"CLASS_WINGMAN",0,100);
-    hunt.Start(1,{unit},HuntTactics::CHAOS,0,10,defense,10); world[prey].pos=Vector(1600,0,0); hunt.Execute(10,10,defense,10);
+    hunt.Start(1,{unit},HuntTactics::CHAOS,0,10,defense,10); world[prey].pos=Vector(1600,0,0); hunt.Execute(10,10,defense);
     Check(world[unit].cmd==CMD_GO && InDunes(world[unit].goal) && hunt.m_Members[0].target!=prey,"a target leaving the playable area cannot pull its hunter out after it");
     Reset(); hunt.Init(); DunesArea(); unit=Add(1,"CLASS_WINGMAN",1600,0);
     hunt.Start(1,{unit},HuntTactics::CHAOS,0,10,defense,10);
@@ -206,7 +280,7 @@ int main() {
         hunt.Start(1,selection,mode,0,10,defense,10); all=true;
         for(int turn=10;turn<=100;turn+=10) {
             for(Handle h:selection) { all=all && InDunes(world[h].goal); world[h].pos=world[h].goal; }
-            hunt.Execute(turn,10,defense,10);
+            hunt.Execute(turn,10,defense);
         }
         Check(all,"Group and Adaptive formation offsets also respect authored playable bounds");
     }
@@ -224,18 +298,18 @@ int main() {
         const Handle ridge=Add(2,"CLASS_WINGMAN",150,0); world[ridge].pos.y=60.0f;
         hunt.Start(1,{climber},HuntTactics::CHAOS,0,10,defense,10);
         Check(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge,"a Chaos hunter takes the enemy on the ridge");
-        world[climber].pos=Vector(110,32,0); hunt.Execute(10,10,defense,10);
+        world[climber].pos=Vector(110,32,0); hunt.Execute(10,10,defense);
         Check(world[climber].cmd==CMD_GO && world[climber].goal.x<100.0f && hunt.m_Members[0].target==0 && hunt.m_Members[0].avoid==ridge,
             "a hunter on a cliff wall leaves its target and goes down the way the ground falls");
-        world[climber].pos=Vector(60,0,0); hunt.Execute(20,10,defense,10);
+        world[climber].pos=Vector(60,0,0); hunt.Execute(20,10,defense);
         Check(!(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge) && hunt.m_Members[0].avoid==ridge,
             "the target on the ridge is left alone while it stands above");
         bytes.clear(); hunt.Save(); cursor=0; HuntTactics wall; Check(wall.Load() && cursor==bytes.size(),"the left-alone target is saved");
         wall.PostLoad(); Check(wall.m_Members[0].avoid==ridge+10000,"and converted on a load or a join");
-        world[ridge].pos=Vector(90,0,0); hunt.Execute(30,10,defense,10);
+        world[ridge].pos=Vector(90,0,0); hunt.Execute(30,10,defense);
         Check(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge && hunt.m_Members[0].avoid==0,
             "come down, the target is hunted again");
-        world[climber].pos=Vector(60,30,0); hunt.Execute(40,10,defense,10);
+        world[climber].pos=Vector(60,30,0); hunt.Execute(40,10,defense);
         Check(world[climber].cmd==CMD_ATTACK,"a hunter in the air above the plain is no wall climber");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);

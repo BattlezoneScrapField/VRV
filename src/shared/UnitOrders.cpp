@@ -1434,10 +1434,12 @@ void UnitOrders::HuntSelected(int TPS)
 }
 
 // Native Hunt (including new-unit automation and older saves) also uses
-// the dynamic controller. Local selection/settings stay outside MPI.
+// the dynamic controller. The engine's own command stream carries CMD_HUNT to
+// every peer, so the simulation world adopts it in network games too; each
+// cohort's seats come from synchronized craft state, never from the order a
+// list happened to be built in. Local selection and settings stay outside MPI.
 void UnitOrders::AdoptHunts(int TPS)
 {
-	if(IsNetworkOn()) return;
 	size_t count = 0; GetAllGameObjectHandles(count, NULL);
 	std::vector<Handle> handles(count);
 	if(!count || !GetAllGameObjectHandles(count, handles.data())) return;
@@ -1967,10 +1969,13 @@ void UnitOrders::Execute(int TPS)
 		if((m_TurnCounter % TPS) < kCHECK_TURNS)
 			UpdatePodHint(localTeam);
 		StartNewUnits(TPS);
-		if(localInputs) AdoptHunts(TPS);
+		// A local game adopts in every world it runs; a network game adopts in
+		// the lockstep world only, where each peer sees the same native
+		// CMD_HUNT and the same synchronized craft state.
+		if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TPS);
 		// The controller consumes saved world state, never local input. Existing
 		// host-created jobs must also progress after a subsequent player joins.
-		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense);
 		if((m_TurnCounter % (3 * TPS)) < kCHECK_TURNS)
 		{
 			// Ensure all human-team fighters (including loaded saves or >128 total map units)

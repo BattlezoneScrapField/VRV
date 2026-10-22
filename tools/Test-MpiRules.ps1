@@ -25,6 +25,45 @@ foreach ($guard in @('localAutomation && m_MenuOptions', 'localInputs && (IFace_
 	Assert ($execute.Contains($guard)) "Local input/build guard missing: $guard"
 }
 Assert ($execute.Contains('const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput());')) 'MPI menu/build automation requires sole-host simulation authorization.'
+# Native Hunt is a synchronized engine command, so the lockstep world adopts it
+# on every peer; the seats that decide sectors and roles come from craft state.
+Assert ($execute.Contains('if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TPS);')) 'The lockstep world must adopt native Hunt orders in MPI, not only a local game.'
+$adopt = [regex]::Match($orders, '(?s)void UnitOrders::AdoptHunts\(.*?\n\}').Value
+Assert ($adopt -and -not $adopt.Contains('IsNetworkOn()')) 'Native Hunt adoption must not be disabled by the network flag.'
+$hunt = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HuntTactics.cpp'))
+Assert ($hunt.Contains('static bool HuntSeatBefore(const HuntSeat &a,const HuntSeat &b)') -and
+	$hunt.Contains('static bool HuntSeatSame(const HuntSeat &a,const HuntSeat &b)')) 'Hunt cohorts must seat craft by a canonical comparison of synchronized state.'
+$seatCompare = [regex]::Match($hunt, '(?s)static bool HuntSeatBefore.*?\n\}').Value
+Assert ($seatCompare -and -not ($seatCompare -match '\ba\.h\b') -and -not ($seatCompare -match '\bb\.h\b') -and
+	-not $seatCompare.Contains('Handle')) 'A seat may not be chosen from a handle or an enumeration index.'
+Assert ($hunt.Contains('std::stable_sort(m_Members.begin(),m_Members.end()') -and
+	$hunt.Contains('const int place=m.slot; const Vector pos=HuntPosition(m.h);')) 'Hunt execution must walk members in canonical seat order and use the seat for formation geometry.'
+# A cohort carries the settings it was ordered with. Every peer then executes the
+# same thresholds, instead of each client reading its own menu.
+$huntHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HuntTactics.h'))
+Assert ($huntHeader -match '\bint repair;' -and $hunt.Contains('g.repair=(RepairPercent>=1 && RepairPercent<=50)')) 'A Hunt cohort must remember the repair threshold of its own order.'
+Assert ($hunt.Contains('void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)') -and
+	$hunt.Contains('Resupply(m,g.team,Turn,TPS,Defense,g.repair)')) 'Hunt execution must use the cohort''s repair threshold, never a caller''s menu.'
+Assert (-not [regex]::Match($hunt, '(?s)void HuntTactics::Execute\(.*?RepairPercent').Value) 'No caller-supplied repair threshold may reach Execution.'
+Assert ($hunt.Contains('static const int kTag = 0x31544748;') -and $hunt.Contains('static const int kTag2 = 0x32544748;') -and
+	$hunt.Contains('if(extended && ((g.repair<0) || (g.repair>50)))')) 'HGT2 must save each cohort''s repair threshold and still read an HGT1 save.'
+# The defense manager assigns posts, patrol seats and pools from synchronized
+# craft state. Registration order differs per peer, so it cannot decide anything.
+$defenseSource = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitDefense.cpp'))
+$patrol = [regex]::Match($defenseSource, '(?s)void UnitDefense::Patrol\(.*?\n\}').Value
+Assert ($patrol -and -not ($patrol -match '\bu\s*%\s*5\b')) 'A patrol phase may not come from the registration index.'
+Assert ($patrol.Contains('floorf(here.x / 37.0f)') -and $patrol.Contains('+ slot')) 'A patrol phase must come from the craft''s synchronized place and its canonical slot.'
+$secureUnits = [regex]::Match($defenseSource, '(?s)int UnitDefense::StartSecureUnits\(.*?\n\}').Value
+Assert ($secureUnits -and $secureUnits.Contains('std::sort(fresh.begin(), fresh.begin() + numFresh') -and
+	$secureUnits.Contains('CompareCraftPlace(m_Unit[a].h, m_Unit[b].h)')) 'Secure Pools must assign pools in canonical craft order.'
+$secureTurrets = [regex]::Match($defenseSource, '(?s)int UnitDefense::StartSecureTurrets\(.*?\n\}').Value
+Assert ($secureTurrets -and $secureTurrets.Contains('CompareCraftPlace(m_Turret[a].h, m_Turret[b].h)')) 'Secure Pools must assign turret pools in canonical craft order.'
+Assert ($secureUnits.Contains('CompareGroundPlace(candPos[c], candPos[best])') -and
+	$secureTurrets.Contains('CompareGroundPlace(candPos[c], candPos[best])')) 'Equal pool candidates must be separated by synchronized place, never by list index.'
+foreach ($pick in @('void UnitDefense::HelpPosts(', 'void UnitDefense::DefendBase(', 'void UnitDefense::AssignStrikes(')) {
+	$method = [regex]::Match($defenseSource, '(?s)' + [regex]::Escape($pick) + '.*?\n\}').Value
+	Assert ($method -and $method.Contains('CompareCraftPlace(') ) "A defense pick tie must be broken by craft state: $pick"
+}
 Assert ($execute.Contains('UpdatePickMeUp(team, TPS);')) 'Pickup must run for every human team.'
 Assert ($orders.Contains('m_RescueUnit[Team]')) 'Players must have independent pickup windows.'
 $pickup = [regex]::Match($orders, '(?s)void UnitOrders::UpdatePickMeUp\(.*?\n\}').Value

@@ -154,6 +154,17 @@ bool HuntTactics::Restore(Handle h)
 	}
 	return false;
 }
+// Prey at an equal distance are ranked by their synchronized position and
+// team, never by enumeration order: two peers that list the objects in a
+// different order still attack the same one.
+static bool TargetKeyLess(const Vector &a,int aTeam,int aBase,const Vector &b,int bTeam,int bBase)
+{
+	if(aTeam!=bTeam) return aTeam<bTeam;
+	if(aBase!=bBase) return aBase<bBase;
+	if(a.x!=b.x) return a.x<b.x;
+	if(a.z!=b.z) return a.z<b.z;
+	return a.y<b.y;
+}
 void HuntTactics::Collect(std::vector<Target> &Targets) const
 {
 	Targets.clear(); size_t count=0; GetAllGameObjectHandles(count,NULL);
@@ -168,10 +179,12 @@ void HuntTactics::Collect(std::vector<Target> &Targets) const
 		for(size_t m=0;m<m_Members.size();++m) if(m_Members[m].target==h) ++t.claims;
 		Targets.push_back(t);
 	}
+	std::sort(Targets.begin(),Targets.end(),[](const Target &a,const Target &b){
+		return TargetKeyLess(a.pos,a.team,a.base,b.pos,b.team,b.base); });
 }
 Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange,Handle Avoid) const
 {
-	Handle best=0; float score=1.0e30f;
+	Handle best=0; float score=1.0e30f; Vector bestPos(0,0,0); int bestTeam=0,bestBase=0;
 	for(size_t i=0;i<Targets.size();++i)
 	{
 		const Target &t=Targets[i];
@@ -181,9 +194,44 @@ Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&T
 		// Field prey first; units still inside their base are part of the assault phase.
 		if(!Bases && Defense.NearEnemyBase(Team,t.pos,240.0f)) continue;
 		const float value=DistanceXZ(From,t.pos)+180.0f*t.claims;
-		if(value<score) { score=value; best=t.h; }
+		if(value<score || (value==score && TargetKeyLess(t.pos,t.team,t.base,bestPos,bestTeam,bestBase)))
+		{ score=value; best=t.h; bestPos=t.pos; bestTeam=t.team; bestBase=t.base; }
 	}
 	return best;
+}
+// A seat in a new cohort, taken from the craft's own synchronized state.
+struct HuntSeat
+{
+	Handle h; char cls[64];
+	float x,y,z, fx,fz, speed,health,ammo;
+	int heavy;
+};
+static float SeatNumber(float v) { return (v==v && v<1.0e9f && v>-1.0e9f) ? v : 0.0f; }
+// Every peer seats the same cohort the same way. The order an enumeration hands
+// the craft over is peer-local, so it may not choose a seat: two clients that
+// list the same fighters differently used to give them different sectors, flank
+// sides and Adaptive roles. Class, place, heading and condition are synchronized
+// world state and settle every realistic pair. Remaining ties are craft identical
+// in all of it, i.e. coincident twins; they share one seat so both peers give
+// them the same orders. No peer-local value (handle, world slot, enumeration
+// index) and no unproven cross-peer identity may break a tie, because a
+// different winner there puts two different objects on two paths.
+static bool HuntSeatBefore(const HuntSeat &a,const HuntSeat &b)
+{
+	const int c=strcmp(a.cls,b.cls);
+	if(c!=0) return c<0;
+	if(a.x!=b.x) return a.x<b.x;
+	if(a.z!=b.z) return a.z<b.z;
+	if(a.y!=b.y) return a.y<b.y;
+	if(a.fx!=b.fx) return a.fx<b.fx;
+	if(a.fz!=b.fz) return a.fz<b.fz;
+	if(a.speed!=b.speed) return a.speed<b.speed;
+	if(a.health!=b.health) return a.health<b.health;
+	return a.ammo<b.ammo;
+}
+static bool HuntSeatSame(const HuntSeat &a,const HuntSeat &b)
+{
+	return !HuntSeatBefore(a,b) && !HuntSeatBefore(b,a);
 }
 int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Turn,int TPS,UnitDefense &Defense,int RepairPercent)
 {
@@ -198,20 +246,39 @@ int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Tur
 		if(HuntClass(c) && std::find(selected.begin(),selected.end(),h)==selected.end()) selected.push_back(h);
 	}
 	if(selected.empty()) return 0;
-	Group g; g.id=m_NextID++; g.team=Team; g.mode=mode;
+	// Seat order: class, then place and heading on the field, then the craft's
+	// own numbers. Nothing here is a caller's array index or a local handle.
+	std::vector<HuntSeat> seats(selected.size());
 	for(size_t i=0;i<selected.size();++i)
 	{
-		Cancel(selected[i]); Defense.Cancel(selected[i]); Member m; m.h=selected[i]; m.group=g.id; m.slot=(int)i;
-		m.progress=HuntPosition(m.h); m.goal=m.progress; m.progressTurn=Turn; m.orderTurn=Turn;
+		HuntSeat &s=seats[i]; s.h=selected[i];
+		char c[64]=""; GetObjInfo(s.h,Get_GOClass,c); strcpy_s(s.cls,c);
+		Vector p(0,0,0); GetPosition(s.h,p);
+		s.x=SeatNumber(p.x); s.y=SeatNumber(p.y); s.z=SeatNumber(p.z);
+		Vector front(0,0,1); GetFront(s.h,front);
+		s.fx=SeatNumber(front.x); s.fz=SeatNumber(front.z);
+		s.speed=CraftSpeed(s.h); if(s.speed<=0) s.speed=24;
+		s.health=SeatNumber(GetHealth(s.h)); s.ammo=SeatNumber(GetAmmo(s.h));
+		s.heavy=IsHeavyCraft(s.cls,s.speed)?1:0;
+	}
+	std::sort(seats.begin(),seats.end(),HuntSeatBefore);
+	Group g; g.id=m_NextID++; g.team=Team; g.mode=mode;
+	g.repair=(RepairPercent>=1 && RepairPercent<=50)?RepairPercent:0;
+	int seat=-1;
+	for(size_t i=0;i<seats.size();++i)
+	{
+		const HuntSeat &s=seats[i];
+		if((i==0) || !HuntSeatSame(seats[i-1],s)) ++seat;
+		Cancel(s.h); Defense.Cancel(s.h); Member m; m.h=s.h; m.group=g.id; m.slot=seat;
+		m.progress=Vector(s.x,s.y,s.z); m.goal=m.progress; m.progressTurn=Turn; m.orderTurn=Turn;
 		m.graceTurn=Turn+2*((TPS>0)?TPS:10);
-		m.speed=CraftSpeed(m.h); if(m.speed<=0) m.speed=24;
-		char c[64]=""; GetObjInfo(m.h,Get_GOClass,c); m.heavy=IsHeavyCraft(c,m.speed)?1:0;
-		m.role=m.heavy?0:((m.speed>=30 && (i%4)==0)?1:2);
+		m.speed=s.speed; m.heavy=s.heavy;
+		m.role=m.heavy?0:((s.speed>=30 && (seat%4)==0)?1:2);
 		g.anchor.x+=m.progress.x; g.anchor.z+=m.progress.z;
 		m_Members.push_back(m);
 	}
-	g.anchor.x/=(float)selected.size(); g.anchor.z/=(float)selected.size(); g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
-	m_Groups.push_back(g); Execute(Turn,TPS,Defense,RepairPercent,true);
+	g.anchor.x/=(float)seats.size(); g.anchor.z/=(float)seats.size(); g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
+	m_Groups.push_back(g); Execute(Turn,TPS,Defense,true);
 	VrvLog("Hunt: team %d cohort %d mode %d accepts all %d craft",Team,g.id,mode,(int)selected.size());
 	return (int)selected.size();
 }
@@ -277,7 +344,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 	}
 	return false;
 }
-void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercent,bool Force)
+void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
 {
 	if(TPS<=0) TPS=10;
 	m_CurrentTurn=Turn;
@@ -291,9 +358,34 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercen
 			return GetTeamNum(m.h)!=m_Groups[g].team || (m.lastCmd!=-1 && !Owns(m.h,GetCurrentCommand(m.h),GetCurrentWho(m.h)));
 		return true;
 	}),m_Members.end());
+	// Canonical member order: cohort, then seat. Every peer walks the same
+	// sequence, so floating-point sums (the cohort centre) and the order in
+	// which targets are claimed cannot depend on how a list happened to be
+	// built. Coincident twins share a seat and stay adjacent.
+	std::stable_sort(m_Members.begin(),m_Members.end(),[](const Member&a,const Member&b){
+		return (a.group!=b.group) ? (a.group<b.group) : (a.slot<b.slot); });
 	std::vector<Target> targets; Collect(targets);
+	std::vector<int> claimDelta(targets.size(),0);
+	auto targetIndex=[&targets](Handle h)->size_t
+	{
+		for(size_t t=0;t<targets.size();++t) if(targets[t].h==h) return t;
+		return targets.size();
+	};
+	// Claims gather while a seat decides and land when the next seat starts:
+	// every member of a seat sees the same counts, so identical craft make the
+	// same choice, while seats still spread across targets one after another.
+	auto flushClaims=[&]()
+	{
+		for(size_t t=0;t<targets.size();++t)
+		{
+			targets[t].claims+=claimDelta[t];
+			if(targets[t].claims<0) targets[t].claims=0;
+			claimDelta[t]=0;
+		}
+	};
 	for(size_t gi=0;gi<m_Groups.size();++gi)
 	{
+		flushClaims();
 		Group &g=m_Groups[gi]; int count=0; float speed=40;
 		for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].group==g.id) { ++count; speed=(std::min)(speed,m_Members[i].speed); }
 		if(!count) continue;
@@ -321,11 +413,19 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercen
 		g.anchor.x+=dx*advance; g.anchor.z+=dz*advance; g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
 		const int lanes=(std::max)(2,(int)ceilf(sqrtf((float)count)));
 		const float spacing=(std::min)(32.0f,600.0f/lanes);
-		int rank=0;
 		for(size_t i=0;i<m_Members.size();++i)
 		{
 			Member &m=m_Members[i]; if(m.group!=g.id) continue;
-			const int place=rank++; const Vector pos=HuntPosition(m.h);
+			// A seat's claims land before the next seat decides; twins inside one
+			// seat see the same counts and so make the same choice.
+			if((i==0) || (m_Members[i-1].group!=m.group) || (m_Members[i-1].slot!=m.slot)) flushClaims();
+			// The formation place is the member's canonical seat, not the order
+			// this list happens to hold: a saved or joined cohort keeps its
+			// places, and interchangeable twins share one rather than letting a
+			// peer-local tie choose who takes the left lane. A craft lost in
+			// battle leaves its seat empty instead of shifting every other
+			// flank.
+			const int place=m.slot; const Vector pos=HuntPosition(m.h);
 			const Handle previous=m.target;
 			if(DistanceXZ(pos,m.progress)>12.0f) { m.progress=pos; m.progressTurn=Turn; m.stalls=0; }
 			if(!Inside(pos))
@@ -345,7 +445,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercen
 			}
 			if(m.avoid && (!IsAround(m.avoid) || !IsAlive2(m.avoid) ||
 				TerrainFindFloor(HuntPosition(m.avoid).x,HuntPosition(m.avoid).z)-TerrainFindFloor(pos.x,pos.z)<kWALL_HIGHER)) m.avoid=0;
-			if(Resupply(m,g.team,Turn,TPS,Defense,RepairPercent)) continue;
+			if(Resupply(m,g.team,Turn,TPS,Defense,g.repair)) continue;
 			Handle target=g.target;
 			if(g.mode==CHAOS)
 			{
@@ -362,10 +462,15 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercen
 				{ const float d=DistanceXZ(pos,targets[t].pos); if(d<close) { close=d; danger=targets[t].h; } }
 			if(danger) target=danger;
 			if(target && target==m.avoid) target=0;
-			for(size_t t=0;t<targets.size();++t)
+			// Claims are tallied against the snapshot taken before this tick and
+			// applied to it afterwards, so the order members happen to be visited
+			// in cannot change which twin of a coincident pair is pushed onto a
+			// second target.
+			if(target!=previous)
 			{
-				if(target!=previous && targets[t].h==target) ++targets[t].claims;
-				if(target!=previous && targets[t].h==previous && targets[t].claims>0) --targets[t].claims;
+				const size_t t=targetIndex(target), p=(previous!=0)?targetIndex(previous):targets.size();
+				if(t<targets.size()) ++claimDelta[t];
+				if(p<targets.size() && targets[p].claims>0) --claimDelta[p];
 			}
 			Vector goal=pos;
 			if(target && !Inside(HuntPosition(target))) target=0;
@@ -448,17 +553,27 @@ static bool HuntVector(bool load,Vector &v)
 }
 bool HuntTactics::Transfer(bool load)
 {
-	int header[5]={0x31544748,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
+	// HGT2 adds each cohort's repair threshold. An HGT1 save (before it) is
+	// read without that field and its cohorts keep the old default.
+	static const int kTag = 0x31544748;  // "HGT1"
+	static const int kTag2 = 0x32544748; // "HGT2"
+	int header[5]={kTag2,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
 	if(!(load?Read(header,5):Write(header,5))) return false;
-	if(header[0]!=0x31544748 || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
+	const int tag = header[0];
+	if((tag!=kTag && tag!=kTag2) || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
+	const bool extended = (tag==kTag2);
 	if(load) { m_Groups.resize(header[1]); m_Members.resize(header[2]); m_NextID=header[3]; m_NextTurn=header[4]; }
 	std::set<int> groupIDs;
 	for(size_t i=0;i<m_Groups.size();++i)
 	{
 		Group &g=m_Groups[i]; int data[5]={g.id,g.team,g.mode,g.turn,g.target};
-		if(!(load?Read(data,5):Write(data,5)) || !HuntVector(load,g.anchor)) return false;
-		if(load) { g.id=data[0]; g.team=data[1]; g.mode=data[2]; g.turn=data[3]; g.target=data[4]; }
+		int repair=g.repair;
+		if(!(load?Read(data,5):Write(data,5))) return false;
+		if(extended && !(load?Read(&repair,1):Write(&repair,1))) return false;
+		if(!HuntVector(load,g.anchor)) return false;
+		if(load) { g.id=data[0]; g.team=data[1]; g.mode=data[2]; g.turn=data[3]; g.target=data[4]; g.repair=repair; }
 		if(g.id<1 || g.id>=m_NextID || !groupIDs.insert(g.id).second || g.team<1 || g.team>=MAX_TEAMS || g.mode<CHAOS || g.mode>ADAPTIVE) return false;
+		if(extended && ((g.repair<0) || (g.repair>50))) return false;
 	}
 	std::set<Handle> members;
 	for(size_t i=0;i<m_Members.size();++i)

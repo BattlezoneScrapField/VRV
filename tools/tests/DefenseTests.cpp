@@ -88,6 +88,12 @@ static int GetTeamNum(Handle h) { return objects[h].team; }
 static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3) || (a==3 && b==1); }
 static Handle playerOf[MAX_TEAMS];
 static Handle GetPlayerHandle(int t) { return t==1 ? 1 : playerOf[t]; }
+// Teamplay joins teams 1 and 2 into one allied block, the way a real mission
+// does; a human ship on either team makes the whole block human.
+static bool teamplayOn=false;
+static bool IsTeamplayOn() { return teamplayOn; }
+static int GetFirstAlliedTeam(int t) { return (teamplayOn && t>=1 && t<=2) ? 1 : t; }
+static int GetLastAlliedTeam(int t) { return (teamplayOn && t>=1 && t<=2) ? 2 : t; }
 static int GetLocalPlayerTeamNumber() { return 1; }
 static Handle GetObjectByTeamSlot(int t,int s) { return bases[t][s]; }
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
@@ -158,6 +164,49 @@ static void Secure(UnitDefense &d,bool turret) {
     Check(n==1,"secure or defense fallback consumes the selected order");
 }
 static bool Securing(const UnitDefense& d,bool t) { return t ? d.m_Turret[0].job>=TURRET_SECURE_MOVING : d.m_Unit[0].role==ROLE_SECURE; }
+// One craft's assignment, keyed by the craft itself: two peers may list the
+// same craft in any order, but this record must come out the same.
+struct Assignment { Handle h; int role, slot; Handle post; float goalX, goalZ; };
+static bool SameAssignment(const Assignment &a,const Assignment &b) {
+    return a.h==b.h && a.role==b.role && a.slot==b.slot && a.post==b.post &&
+        fabsf(a.goalX-b.goalX)<0.01f && fabsf(a.goalZ-b.goalZ)<0.01f;
+}
+// Defend the same craft in the given registration order and return what each
+// craft was told to do, sorted by craft.
+static std::vector<Assignment> DefendInOrder(const std::vector<Handle> &order) {
+    UnitDefense d; Reset(d);
+    UnitDefense::TeamView view={};
+    view.hasBase=true; view.basePos=Vector(0,0,0); view.enemyDir=Vector(1,0,0);
+    view.numPosts=view.numFarPosts=2;
+    for(int p=0;p<2;++p) {
+        objects[10+p].team=1; objects[10+p].cls="CLASS_EXTRACTOR"; objects[10+p].pos=Vector(600.0f+300.0f*p,0,120.0f-240.0f*p);
+        view.posts[p].h=10+p; view.posts[p].pos=objects[10+p].pos; view.posts[p].fixedDefenses=2;
+    }
+    for(Handle h:order) {
+        objects[h].team=1;
+        // A craft's place belongs to the craft, not to the position it holds
+        // in the list handed to StartDefend.
+        const int k=h-200;
+        objects[h].pos=Vector(120.0f+70.0f*k,0,90.0f*(k%3)-90.0f);
+        d.StartDefend(h);
+    }
+    d.m_Dirty[1]=true;
+    d.AssignRoles(1,view);
+    // The seat on the patrol circle is counted from canonical place; ask each
+    // craft for the point it was actually sent to.
+    for(int u=0;u<d.m_NumUnits;++u)
+        if(d.m_Unit[u].job) d.Patrol(u,view,10);
+    std::vector<Assignment> out;
+    for(Handle h:order) {
+        int u=0; while((u<d.m_NumUnits)&&(d.m_Unit[u].h!=h)) ++u;
+        if(u>=d.m_NumUnits) continue;
+        Assignment a{h,d.m_Unit[u].role,d.m_Unit[u].slot,d.m_Unit[u].post,0.0f,0.0f};
+        if(objects[h].cmd==CMD_GO) { a.goalX=objects[h].where.x; a.goalZ=objects[h].where.z; }
+        out.push_back(a);
+    }
+    std::sort(out.begin(),out.end(),[](const Assignment &a,const Assignment &b){ return a.h<b.h; });
+    return out;
+}
 int main() {
     UnitDefense d; UnitDefense::TeamView view={};
     Reset(d);objects[3].cls="CLASS_BUILDING";CpuLayoutFixture planner;
@@ -284,6 +333,20 @@ int main() {
     Reset(d);view={};view.hasBase=true;view.fixedDefenses=1;view.numPosts=view.numFarPosts=1;view.posts[0].h=10;view.posts[0].pos=objects[10].pos;
     d.StartDefend(1);d.AssignRoles(1,view);
     Check(d.m_Unit[0].role==ROLE_GUARD,"even one emplacement lowers home priority for a lone defender when an unprotected outpost needs it more");
+    // Two peers register the same craft in different orders (a join converts
+    // handles, and each client enumerates its own objects). Roles, posts and
+    // the patrol seat must still come out identical.
+    {
+        std::vector<Handle> forward={200,201,202,203,204,205,206,207};
+        std::vector<Handle> reversed(forward.rbegin(),forward.rend());
+        const auto a=DefendInOrder(forward), b=DefendInOrder(reversed);
+        bool same=a.size()==b.size();
+        for(size_t i=0;same&&i<a.size();++i) same=SameAssignment(a[i],b[i]);
+        Check(same,"registration order cannot change a defend role, post or patrol seat");
+        bool assigned=!a.empty();
+        for(const Assignment &x:a) assigned=assigned&&(x.role!=ROLE_NONE);
+        Check(assigned,"every craft of a defend cohort gets a role");
+    }
     Reset(d); objects[2].cmd=CMD_HUNT; delayedGoto=true;
     Check(d.StartBaseTurret(2,40),"perimeter accepts a turret whose previous Defend Pools Hunt is still visible");
     const float assignedX=d.m_Turret[0].x,assignedZ=d.m_Turret[0].z;
@@ -665,6 +728,18 @@ int main() {
     Check(!d.CanAcceptOrder(1,std::vector<Handle>({1,4}),true),"mixed-owner order refuses before registry mutation");
     Check(!d.CanAcceptOrder(1,std::vector<Handle>({1,1}),true),"duplicate order refuses as a whole");
     Check(!d.CanAcceptOrder(1,std::vector<Handle>(),true),"empty order cannot reserve jobs");
+    // In teamplay the human ship may sit on any team of the alliance. Orders
+    // for the whole allied block must pass preflight, exactly as UnitOrders
+    // judges the same team; outside teamplay only the ship's own team does.
+    {
+        Reset(d); objects[5].cls="CLASS_WINGMAN"; playerOf[2]=0;
+        teamplayOn=true;
+        Check(d.CanAcceptOrder(2,std::vector<Handle>({5}),false),
+            "teamplay: an allied team with the human ship accepts Defend orders");
+        teamplayOn=false;
+        Check(!d.CanAcceptOrder(2,std::vector<Handle>({5}),false),
+            "no teamplay: a team without a human ship refuses Defend orders");
+    }
     const int oldCount=d.m_NumUnits;
     Check(!d.PrepareOrder(1,std::vector<Handle>({1,4}),true)&&d.m_NumUnits==oldCount&&!d.m_Unit[0].job,
         "invalid preparation preserves existing registry and jobs");
