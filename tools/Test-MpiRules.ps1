@@ -50,9 +50,21 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG14;') -and $orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG15;') -and $orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
+	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
-	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTE keeps the HNTD layout (HNTC orders, full HNTB prefix, base navigation) and appends the new-turret job.'
+	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTF keeps the HNTE layout (HNTD orders, full HNTB prefix, base navigation, new-turret job) and appends the jets.'
+# Jets in network games: the lockstep world only, one set of rules for
+# everybody, fired by the synced control (never a local key), saved for a
+# joining player with each team's ship converted.
+$jets = [regex]::Match($orders, '(?s)void UnitOrders::PlayerJets\(.*?\n\}').Value
+Assert ($jets.Contains('if(network && (GetCurWorld() != 0))') -and $jets.Contains('JetBoost::NetworkRules()') -and
+	$jets.Contains('const bool local = CanUseTacticalInput() && m_HealVars;') -and
+	$jets.Contains('own && local && (((JetKeyState(key1)')) 'Network jets run in the lockstep world on shared rules; local keys only for a local game or a sole host.'
+Assert ($orders.Contains('return GetControls(Ship).special != 0;')) 'The network jet fires on the synced Special Weapon control.'
+Assert ($orders.Contains('ret = ret && TransferJets(false);') -and $orders.Contains('if(hasJets && !TransferJets(true))') -and
+	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
+\}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
 $cpu = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuDirector.cpp'))
 Assert ($cpu.Contains('ret = ret && m_Ai.SaveApcs();') -and $cpu.Contains('m_Orders.ApcTailFollows()')) 'A network join receives the APC circles and assaults after the mission tail.'
 Assert ($orders.Contains('((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)')) 'HNT5 and newer read the runtime block.'

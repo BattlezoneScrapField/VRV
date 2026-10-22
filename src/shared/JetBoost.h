@@ -1,14 +1,15 @@
 #ifndef VRV_JET_BOOST_H__
 #define VRV_JET_BOOST_H__
 
-// Alt jet (UnitOrders::PlayerHover): a jetpack for the player's hover craft.
-// Pressing Alt near the ground lights a burn: each turn while Alt stays held,
-// for at most the burn time, the thrust is added to the craft's vertical
-// velocity; the game's own physics (gravity, hover springs) does the rest, so
-// the craft is pushed up and arcs back down by itself. No height is aimed at
-// or held. One burn per press: after a burn Alt must be let go, the cooldown
-// (counted from the burn's start) must have run out, and a new burn starts
-// only near the ground again, never in the air.
+// Jet (UnitOrders::PlayerJets): a jetpack for the players' hover craft.
+// Pressing the jet key near the ground lights a burn: each turn while it
+// stays held (or, latched, until the burn ends), for at most the burn time,
+// the thrust is added to the craft's vertical velocity; the game's own
+// physics (gravity, hover springs) does the rest, so the craft is pushed up
+// and arcs back down by itself. No height is aimed at or held. One burn per
+// press: after a burn the key must be let go, the cooldown (counted from the
+// burn's start) must have run out, and a new burn starts only near the
+// ground again, never in the air.
 // Engine-free, so the fixture runs it as it is.
 namespace JetBoost
 {
@@ -17,9 +18,20 @@ struct State
 	int burnLeft;  // turns of the burn left, 0 none
 	int coolLeft;  // turns until the next burn may start, 0 ready
 	int coolTotal; // the cooldown the last burn started, turns
-	bool armed;    // Alt was let go since the last burn
+	bool armed;    // the key was let go since the last burn
 };
 inline void Reset(State &s) { s.burnLeft = 0; s.coolLeft = 0; s.coolTotal = 0; s.armed = true; }
+// What a jet does. A local game takes the player's own (Esc > Play > Jet >>);
+// a network game one set for every player (NetworkRules), latched, so that
+// a press counts whole whether the game reports the key held or pressed.
+struct Rules
+{
+	bool on;
+	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres, tenths
+	bool latch;                     // a press burns the whole burn time
+};
+inline Rules DefaultRules() { Rules r = { true, 30, 8, 4, 30, false }; return r; }
+inline Rules NetworkRules() { Rules r = DefaultRules(); r.latch = true; return r; }
 // Tenths of a second in turns, at least one for a nonzero time.
 inline int Turns(int Tenths, int TPS)
 {
@@ -27,8 +39,9 @@ inline int Turns(int Tenths, int TPS)
 	return ((Tenths > 0) && (turns < 1)) ? 1 : turns;
 }
 // One turn: the vertical speed (m/s) to add. Thrust m/s per second, Burn and
-// Cool tenths of a second, Ground metres over the ground a burn may start from.
-inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int Burn, int Cool, int Ground, int TPS)
+// Cool tenths of a second, Ground metres over the ground a burn may start from;
+// Latch: a lit burn runs to its end with the key let go.
+inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int Burn, int Cool, int Ground, int TPS, bool Latch = false)
 {
 	if(TPS <= 0)
 		TPS = 10;
@@ -36,11 +49,14 @@ inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int B
 		--s.coolLeft;
 	if(!Held)
 	{
-		s.burnLeft = 0;
 		s.armed = true;
-		return 0.0f;
+		if(!Latch)
+		{
+			s.burnLeft = 0;
+			return 0.0f;
+		}
 	}
-	if(s.armed && (s.coolLeft == 0) && (HeightOverGround <= (float)Ground))
+	else if(s.armed && (s.coolLeft == 0) && (HeightOverGround <= (float)Ground))
 	{
 		s.armed = false;
 		s.burnLeft = Turns(Burn > 0 ? Burn : 1, TPS);
@@ -51,6 +67,10 @@ inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int B
 	--s.burnLeft;
 	return (float)Thrust / (float)TPS;
 }
+inline float Turn(State &s, bool Held, float HeightOverGround, const Rules &r, int TPS)
+{
+	return Turn(s, Held, HeightOverGround, r.thrust, r.burn, r.cool, r.ground, TPS, r.latch);
+}
 // How far the cooldown has run, 0 just lit .. 1 ready.
 inline float Readiness(const State &s)
 {
@@ -58,9 +78,9 @@ inline float Readiness(const State &s)
 }
 
 // The jet keys: two Windows key codes the player binds on VRV's page, as the
-// game's own Controls page binds its actions (UnitOrders::JetBind). After the
+// game's own Controls page binds its actions (UnitOrders::JetKeys). After the
 // page asks for a key, the first key or mouse button pressed is taken, any
-// at all (a pedal sending F15 too). A key already down as the page asks (the
+// at all (F13 to F24 too). A key already down as the page asks (the
 // click itself) counts only once let go and pressed again. The left mouse
 // button works the menu and is never a jet key; the left and right Shift,
 // Ctrl and Alt are taken as Shift, Ctrl and Alt, the Windows keys never.

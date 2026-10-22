@@ -983,7 +983,7 @@ $OrderOptions = @(
 	@{ Var = "vrv.view.ammored"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.view.ammogreen"; Min = 0; Max = 255; Default = 1 }
 	@{ Var = "vrv.view.ammoblue"; Min = 0; Max = 255; Default = 0 }
-	# Jet (UnitOrders::PlayerHover, JetBoost.h), its own page: on, thrust
+	# Jet (UnitOrders::PlayerJets, JetBoost.h), its own page: on, thrust
 	# (m/s each second), burn (tenths of a second), start height (m), cooldown
 	# (tenths of a second), two keys (Windows key codes, 0 none; Alt and none).
 	@{ Var = "vrv.jet.on"; Min = 0; Max = 1; Default = 1 }
@@ -1474,7 +1474,7 @@ function Write-EscapeScreen([string]$Path) {
 	$script:written += (Split-Path $Path -Leaf)
 }
 
-# VRV Jet: the player's jetpack (UnitOrders::PlayerHover, JetBoost.h),
+# VRV Jet: the player's jetpack (UnitOrders::PlayerJets, JetBoost.h),
 # opened by "Jet >>" on the Play page: on, thrust, burn, start height,
 # cooldown, two keys, a Defaults button for these (the cfg itself, for tuning).
 $JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.ground', 'vrv.jet.cooldown', 'vrv.jet.key1', 'vrv.jet.key2')
@@ -1519,13 +1519,16 @@ function Write-EscapeJet([string]$Path) {
 	& $slider "CooldownSlider" 126 "vrv.jet.cooldown"
 	& $title "Note" 156 "One burn per press: the next needs the key let go, the cooldown run out and the craft near the ground." $null "TINY"
 	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
-	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 4 m, 3.0 s, about 13 m up. Local games only. A key the game uses keeps its own action too." $null "TINY"
+	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 4 m, 3.0 s, about 13 m up. A key the game uses keeps its own action too." $null "TINY"
+	# Network games (UnitOrders::PlayerJets): one set of rules for all, and
+	# the game's own synced Special Weapon key.
+	& $title "NetworkNote" 236 "Special Weapon (Input > Control) fires the jet too. Online with others: only that key, default settings for all." $null "TINY"
 	# The jet keys, two slots as the game's Controls page has: a key's name,
 	# Bind (the mission DLL takes the next key pressed, UnitOrders::JetKeys)
 	# and Clear. The main menu runs no DLL and shows the names only
 	# (Write-ShellOptions replaces this block).
 	W "`t`t// Jet keys: bound by the mission DLL."
-	& $title "KeyTitle" 198 "Jet keys: Bind, then press any key or mouse button (a pedal's F15 too); Esc keeps the old key." $null
+	& $title "KeyTitle" 198 "Jet keys: Bind, then press any key or mouse button; Esc keeps the old key." $null
 	for ($k = 1; $k -le 2; $k++) {
 		$x = 5 + 325 * ($k - 1)
 		W "`t`tCreateControl(`"KeyName$k`", `"STATIC`") { Position($x, 214); Size(110, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($k): %s`"); UseVar(`"vrv.jet.name$k`"); Style(`"TRANSPARENT`"); }"

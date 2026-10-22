@@ -198,6 +198,12 @@ Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
 - Physics from the DLL (`SetVelocity` every turn) is safe when every machine
   computes it from the same game state with the same DLL; VSR's own hover
   physics works in network games the same way.
+- A player's key read by the DLL (`GetAsyncKeyState`) exists on one machine
+  only. Player input that changes the simulation must come from the
+  lockstep world (`GetCurWorld() == 0`): a craft's `GetControls` there are
+  the players' synced controls. The jets (`UnitOrders::PlayerJets`) fire on
+  Special Weapon that way, on rules shared by all; local keys and the
+  player's own settings serve local games and a sole MPI host only.
 - Netvars: `ivar105..114` hold the hover aces settings. Before taking
   another one, search the stock, VSR and installed workshop `.inf`/`.cfg`/
   `.lua` files for it: ivar5/6 are the stock map filter and vehicle list,

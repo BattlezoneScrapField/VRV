@@ -303,6 +303,7 @@ int main(int argc,char **argv) {
         menu["vrv.orders.newturrets"]=1;
         source.m_BaseNavKnown[1]=true;source.m_BaseNav[1]=123;
         source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
+        source.m_Jets[3].burnLeft=2;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -320,11 +321,20 @@ int main(int argc,char **argv) {
         Check(menu["vrv.orders.huntmode"]==1 && restored.m_HuntMode==1,"save owns Hunt mode instead of new-game profile");
         Check(menu["vrv.orders.defenddeepness"]==60 && restored.m_DefendDeepness==60,"HNT9 save owns Deepness instead of new-game preferences");
         Check(restored.m_NewTurrets==UnitOrders::NEW_TURRET_POOLS&&menu["vrv.orders.newturrets"]==1,"HNTE save owns the new-turret job");
+        Check(restored.m_Jets[3].burnLeft==2&&restored.m_Jets[3].coolLeft==17&&restored.m_Jets[3].coolTotal==30&&!restored.m_Jets[3].armed&&
+            restored.m_JetShip[3]==321&&restored.m_JetCraft[3]==-1,"HNTF: a joining player continues each team's jet burn and cooldown");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x45544E48 && restored.ApcTailFollows(),"HNTE announces the APC block that follows the mission tail");
+        Check(originalTag==0x46544E48 && restored.ApcTailFollows(),"HNTF announces the APC block that follows the mission tail");
+        if(originalTag==0x46544E48) {
+            // HNTE is HNTF without the players' jets at its end.
+            historical.resize(historical.size()-MAX_TEAMS*5*sizeof(int));const int tag14=0x45544E48;memcpy(historical.data(),&tag14,4);bytes=historical;cursor=0;
+            UnitOrders old14;Check(old14.LoadTail(false)&&cursor==bytes.size()&&old14.ApcTailFollows()&&old14.m_NewTurrets==UnitOrders::NEW_TURRET_POOLS&&
+                old14.m_Jets[3].coolLeft==0&&old14.m_JetShip[3]==0,"HNTE loads its exact layout, still has the APC block and starts every jet ready");
+            originalTag=tag14;
+        }
         if(originalTag==0x45544E48) {
             // HNTD is HNTE without the new-turret job at its end.
             historical.resize(historical.size()-sizeof(int));const int tag13=0x44544E48;memcpy(historical.data(),&tag13,4);bytes=historical;cursor=0;

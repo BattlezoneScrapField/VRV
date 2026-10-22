@@ -37,7 +37,7 @@
   behind `script.vrv.jet.ready`); the escape UI timer (`RefreshEscape`,
   also while paused) then takes the next key or mouse button pressed
   (`JetBoost::BindPick` over `GetAsyncKeyState`, `UnitOrders::JetKeys`):
-  any key, a pedal's F15 too, never the click itself or a key already
+  any key (F13 to F24 too), never the click itself or a key already
   down, never the left mouse button or the Windows keys; left/right
   Shift/Ctrl/Alt bind as Shift/Ctrl/Alt; Esc or leaving the page gives up.
   Clear sets 0. Names (`VrvPreferences::KeyName`, ASCII whatever the
@@ -53,7 +53,24 @@
   degrees, a fourfold zoom of the top above): 1.008 of the reference
   ellipse at the bottom, 1.04 at 60-70 degrees, 1.01 at the top; the band
   runs 1.5-7.5 px out from it. A plain ellipse left the tip 3-4 px off the
-  arc at the top (seen in play).
+  arc at the top (seen in play). While the cooldown runs the filled
+  segments are a faint yellow (`vrv_jet_dim<N>`), all ten full yellow once
+  the jet is ready, so readiness shows at a glance.
+- Jets in network games (`UnitOrders::PlayerJets`, was `PlayerHover`): a key
+  read from Windows on one machine is no lockstep input, so a network game
+  with other players runs every player's jet (`GetPlayerHandle(team)`) in
+  the lockstep world only (world 0), fired by the craft's synced controls
+  (`GetControls(ship).special`, the game's Special Weapon key; `JetControl`)
+  and on one set of rules for everybody (`JetBoost::NetworkRules`: the
+  defaults, latched, so a press reported for one turn burns the whole burn
+  time). A local game and a sole MPI host keep the player's own rules and
+  keys, and take Special Weapon too. Per team: the ship, its burn and
+  cooldown (`m_JetShip`, `m_Jets`); the orders tail is HNTF (HNTE, then
+  `TransferJets`), so a joining player continues each burn and cooldown;
+  `PostLoadTail` converts the ships. VRV.log names a team's first Special
+  Weapon press and first burn. To change later: the trigger is
+  `JetControl`, the network rules `JetBoost::NetworkRules` (e.g. host lobby
+  values), the visual worlds stay untouched (prediction may be added there).
 - Wrecks: the ISDF bomber and the hover scout variant (roots `bomber`,
   `aircraft`) were the only craft roots in the installed data without a
   wreck. A craft that dies without the game calling `ObjectKilled` gets its

@@ -157,6 +157,24 @@ int main() {
         JetBoost::State none; JetBoost::Reset(none);
         JetBoost::Turn(none,true,2.0f,30,8,0,4,tps); JetBoost::Turn(none,false,2.0f,30,8,0,4,tps);
         Check(JetBoost::Turn(none,true,2.0f,30,8,0,4,tps)>0.0f && JetBoost::Readiness(none)==1.0f,"no cooldown: every press on the ground burns");
+        // Network rules (PlayerJets): the defaults, latched, so a press the
+        // game reports for one turn only burns the whole burn time; letting
+        // go arms the next press, which still waits for the cooldown.
+        const JetBoost::Rules net=JetBoost::NetworkRules();
+        Check(net.on && net.latch && net.thrust==30 && net.burn==8 && net.ground==4 && net.cool==30 && !JetBoost::DefaultRules().latch,
+            "network jets: the defaults for everybody, latched");
+        JetBoost::State tap; JetBoost::Reset(tap);
+        float tapped=JetBoost::Turn(tap,true,2.0f,net,tps); int tapTurns=1;
+        for(int turn=1;turn<tps;++turn) { const float p=JetBoost::Turn(tap,false,2.0f+turn,net,tps); if(p>0) { tapped+=p; ++tapTurns; } }
+        Check(tapTurns==(8*tps+5)/10 && fabsf(tapped-24.0f)<0.01f,"a one-turn press burns the whole latched burn");
+        Check(tap.armed && JetBoost::Turn(tap,true,2.0f,net,tps)==0.0f,"the next latched press waits for the cooldown");
+        JetBoost::State byRules, byValues; JetBoost::Reset(byRules); JetBoost::Reset(byValues);
+        bool same=true;
+        for(int turn=0;turn<3*tps;++turn) {
+            const bool held=(turn%7)<4; const float h=(turn%5)*1.5f;
+            same=same && JetBoost::Turn(byRules,held,h,JetBoost::DefaultRules(),tps)==JetBoost::Turn(byValues,held,h,30,8,30,4,tps);
+        }
+        Check(same,"the default rules run as the local page's defaults");
     }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

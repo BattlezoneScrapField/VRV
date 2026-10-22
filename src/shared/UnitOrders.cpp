@@ -92,7 +92,7 @@ static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
 // the ones the other selected units take within kFORCE_WINDOW_SECONDS.
 extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
 #pragma comment(lib, "user32.lib")
-// A key's state from Windows (the jet keys, UnitOrders::PlayerHover and
+// A key's state from Windows (the jet keys, UnitOrders::PlayerJets and
 // JetKeys); 0 for no key.
 static int JetKeyState(int Key)
 {
@@ -131,6 +131,7 @@ static const int kTAIL_TAG11 = 0x42544E48; // HNTB: independent Defend Pools tur
 static const int kTAIL_TAG12 = 0x43544E48; // HNTC: AutoBaseNav setting, anchors and beacons.
 static const int kTAIL_TAG13 = 0x44544E48; // HNTD: HNTC, then the APC block (AiDispatch::SaveApcs) after this tail.
 static const int kTAIL_TAG14 = 0x45544E48; // HNTE: HNTD followed by the new-turret job; the APC block still follows.
+static const int kTAIL_TAG15 = 0x46544E48; // HNTF: HNTE followed by the players' jets (TransferJets); the APC block still follows.
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -393,9 +394,9 @@ static bool CanUseTacticalInput(void)
 }
 
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
-	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_JetLogged(0), m_JetControlsLogged(0), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
 {
-	JetBoost::Reset(m_Jet);
+	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
 	JetBoost::BindStart(m_JetBind, 0);
 	m_JetNamed[0] = m_JetNamed[1] = -1;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
@@ -1848,7 +1849,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(localInputs) UpdateCommandPanel();
 	if(localInputs && m_HealVars) ScreenEffects();
-	if(localInputs && m_HealVars) PlayerHover(TPS);
+	PlayerJets(TPS);
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -4170,16 +4171,18 @@ void UnitOrders::ScreenEffects(void)
 		m_FlashUntil = -1;
 }
 
-// Jet (Esc > Play > Jet >>, the player's own control): the jet key pressed
-// near the ground pushes a hover craft the player flies upward with the
-// menu's thrust for the menu's burn, once per cooldown (JetBoost.h); the
+// Jets (JetBoost.h): the jet key pressed near the ground pushes a hover craft
+// a player flies upward with the thrust for the burn, once per cooldown; the
 // game's physics carries it from there, up and back down. Only velocity is
 // added, never set: the player keeps the attitude and the horizontal motion.
-// The DLL reads the keys from Windows as it does Ctrl: local games only, a
-// key on one machine is not lockstep input. The game's own bindings are its
-// engine's actions, so VRV's page binds two keys of its own (JetKeys): any
-// key or mouse button, Alt and none by default. A key the game uses keeps
-// its own action as well.
+// A local game (and a sole MPI host) takes the player's own rules (Esc >
+// Play > Jet >>) and keys, read from Windows as Ctrl is. A network game runs
+// every player's jet in the lockstep world only, on one set of rules for all
+// (JetBoost::NetworkRules), fired by the game's own control (JetControl),
+// which every machine sees alike: a key on one machine is no lockstep input.
+// The game's own bindings are its engine's actions, so VRV's page binds two
+// keys of its own (JetKeys): any key or mouse button, Alt and none by
+// default. A key the game uses keeps its own action as well.
 static const char *const kJET_VARS[7] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown", "vrv.jet.key1", "vrv.jet.key2" };
 // The HUD by the hull and ammo gauge (vrv_jet_hud.cfg from
 // tools/New-JetHud.py, WorkshopBootstrap runs it): a band of segments along
@@ -4195,35 +4198,64 @@ static int MenuValue(const char *Var, int Min, int Max)
 	const int value = IFace_GetInteger(Var);
 	return (value < Min) ? Min : (value > Max) ? Max : value;
 }
-void UnitOrders::JetHud(bool Show)
+// The game's own control that fires the jet in every game, and alone in a
+// network game: Special Weapon (Esc > Input > Control), which few craft use.
+// In the lockstep world a craft's controls are the players' synced input.
+static bool JetControl(Handle Ship)
 {
-	Show = Show && (IFace_GetInteger(kJET_HUD_VAR) == 1) && IFace_IsActive("StatusPanel");
-	if((Show ? 1 : 0) != m_JetHud)
+	return GetControls(Ship).special != 0;
+}
+// A craft a jet can push: a hover craft (a morph tank too), not a pilot.
+static bool JetCraft(Handle Ship)
+{
+	char kind[64] = {};
+	return (Ship != 0) && !IsPerson(Ship) && GetObjInfo(Ship, Get_GOClass, kind) &&
+		(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
+}
+// The player's own rules, from the page's variables.
+static JetBoost::Rules LocalJetRules(void)
+{
+	JetBoost::Rules r = JetBoost::DefaultRules();
+	r.on = IFace_GetInteger(kJET_VARS[0]) == 1;
+	r.thrust = MenuValue(kJET_VARS[1], 10, 80);
+	r.burn = MenuValue(kJET_VARS[2], 1, 30);
+	r.ground = MenuValue(kJET_VARS[3], 1, 10);
+	r.cool = MenuValue(kJET_VARS[4], 0, 300);
+	return r;
+}
+// Jet: the HUD of the state shown, NULL hides it.
+void UnitOrders::JetHud(const JetBoost::State *Jet)
+{
+	const bool show = (Jet != NULL) && m_HealVars && (IFace_GetInteger(kJET_HUD_VAR) == 1) && IFace_IsActive("StatusPanel");
+	if((show ? 1 : 0) != m_JetHud)
 	{
-		m_JetHud = Show ? 1 : 0;
+		m_JetHud = show ? 1 : 0;
 		m_JetLit = m_JetWait = -1;
-		if(Show) IFace_Activate("|VrvJetHud");
+		if(show) IFace_Activate("|VrvJetHud");
 		else IFace_Deactivate("|VrvJetHud");
 	}
-	if(!Show)
+	if(!show)
 		return;
-	const float ready = JetBoost::Readiness(m_Jet);
-	const int lit = (int)(ready * (float)kJET_SEGMENTS + 0.001f);
+	// Charging: the segments filled so far in faint yellow (Dim); ready:
+	// all of them in full yellow (Seg), seen at a glance.
+	const bool ready = Jet->coolLeft <= 0;
+	const int lit = ready ? kJET_SEGMENTS + 1 : (int)(JetBoost::Readiness(*Jet) * (float)kJET_SEGMENTS + 0.001f);
 	if(lit != m_JetLit)
 	{
 		for(int i = 1; i <= kJET_SEGMENTS; ++i)
 		{
-			if((m_JetLit >= 0) && ((i <= lit) == (i <= m_JetLit)))
-				continue;
 			char name[48];
 			sprintf_s(name, "|VrvJetHud.Seg%d", i);
-			if(i <= lit) IFace_Activate(name);
+			if(ready) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvJetHud.Dim%d", i);
+			if(!ready && (i <= lit)) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
 		m_JetLit = lit;
 	}
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
-	const int wait = (m_Jet.coolLeft + TPS - 1) / TPS;
+	const int wait = (Jet->coolLeft + TPS - 1) / TPS;
 	if(wait != m_JetWait)
 	{
 		if(wait > 0) IFace_SetInteger(kJET_WAIT_VAR, wait);
@@ -4235,44 +4267,67 @@ void UnitOrders::JetHud(bool Show)
 		m_JetWait = wait;
 	}
 }
-void UnitOrders::PlayerHover(int TPS)
+void UnitOrders::PlayerJets(int TPS)
 {
-	const Handle ship = GetPlayerHandle();
-	if(ship != m_HoverShip)
-	{
-		m_HoverShip = ship;
-		JetBoost::Reset(m_Jet);
-		char kind[64] = {};
-		m_HoverCraft = (ship != 0) && !IsPerson(ship) && GetObjInfo(ship, Get_GOClass, kind) &&
-			(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
-	}
-	const bool on = IFace_GetInteger(kJET_VARS[0]) == 1;
-	if(!on || !m_HoverCraft || !IsAlive2(ship) || IsDeployed(ship))
-	{
-		if(!m_HoverCraft || !IsAlive2(ship)) JetBoost::Reset(m_Jet);
-		JetHud(false);
+	const bool network = IsNetworkOn();
+	if(network && (GetCurWorld() != 0))
 		return;
-	}
-	const int key1 = MenuValue(kJET_VARS[5], 0, 255), key2 = MenuValue(kJET_VARS[6], 0, 255);
-	const bool held = ((JetKeyState(key1) & 0x8000) != 0) || ((JetKeyState(key2) & 0x8000) != 0);
-	Vector pos;
-	GetPosition(ship, pos);
-	const int thrust = MenuValue(kJET_VARS[1], 10, 80), burn = MenuValue(kJET_VARS[2], 1, 30), ground = MenuValue(kJET_VARS[3], 1, 10);
-	const int cool = MenuValue(kJET_VARS[4], 0, 300);
-	const bool lit = m_Jet.armed && held;
-	const float push = JetBoost::Turn(m_Jet, held, pos.y - TerrainFindFloor(pos.x, pos.z), thrust, burn, cool, ground, TPS);
-	JetHud(true);
-	if(push <= 0.0f)
-		return;
-	Vector vel = GetVelocity(ship);
-	vel.y += push;
-	SetVelocity(ship, vel);
-	if(lit && !m_HoverLogged)
+	const bool local = CanUseTacticalInput() && m_HealVars;
+	const JetBoost::Rules rules = local ? LocalJetRules() : JetBoost::NetworkRules();
+	const Handle me = GetPlayerHandle();
+	const int key1 = local ? MenuValue(kJET_VARS[5], 0, 255) : 0, key2 = local ? MenuValue(kJET_VARS[6], 0, 255) : 0;
+	bool shown = false;
+	for(int team = 0; team < MAX_TEAMS; ++team)
 	{
-		m_HoverLogged = true;
-		VrvLog("Jet: unit %d, keys %d/%d, thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", ship, key1, key2, thrust, burn / 10, burn % 10, ground,
-			cool / 10, cool % 10);
+		// A network game: every team's player; a local one: the player.
+		const Handle ship = network ? GetPlayerHandle(team) : ((me != 0) && (GetTeamNum(me) == team) ? me : 0);
+		JetBoost::State &jet = m_Jets[team];
+		if(ship != m_JetShip[team])
+		{
+			m_JetShip[team] = ship;
+			m_JetCraft[team] = -1;
+			JetBoost::Reset(jet);
+		}
+		if(m_JetCraft[team] < 0)
+			m_JetCraft[team] = JetCraft(ship) ? 1 : 0;
+		if(!m_JetCraft[team] || !IsAlive2(ship))
+		{
+			JetBoost::Reset(jet);
+			continue;
+		}
+		const bool own = ship == me;
+		if(!rules.on || IsDeployed(ship))
+			continue;
+		const bool control = JetControl(ship);
+		const bool held = control || (own && local && (((JetKeyState(key1) & 0x8000) != 0) || ((JetKeyState(key2) & 0x8000) != 0)));
+		if(control && !(m_JetControlsLogged & (1 << team)))
+		{
+			m_JetControlsLogged |= 1 << team;
+			VrvLog("Jet: team %d presses the game's Special Weapon (unit %d, world %d, network %d)", team, ship, GetCurWorld(), network ? 1 : 0);
+		}
+		Vector pos;
+		GetPosition(ship, pos);
+		const bool lit = jet.armed && held;
+		const float push = JetBoost::Turn(jet, held, pos.y - TerrainFindFloor(pos.x, pos.z), rules, TPS);
+		if(own)
+		{
+			JetHud(&jet);
+			shown = true;
+		}
+		if(push <= 0.0f)
+			continue;
+		Vector vel = GetVelocity(ship);
+		vel.y += push;
+		SetVelocity(ship, vel);
+		if(lit && !(m_JetLogged & (1 << team)))
+		{
+			m_JetLogged |= 1 << team;
+			VrvLog("Jet: team %d unit %d burns (%s rules, keys %d/%d), thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", team, ship,
+				local ? "own" : "network", key1, key2, rules.thrust, rules.burn / 10, rules.burn % 10, rules.ground, rules.cool / 10, rules.cool % 10);
+		}
 	}
+	if(!shown)
+		JetHud(NULL);
 }
 
 // The jet keys on VRV's page (UI timer, RefreshEscape, also while the game is
@@ -4657,7 +4712,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG14;
+	int tag = kTAIL_TAG15;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -4679,6 +4734,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(m_BaseNavKnown,MAX_TEAMS);
 	ret = ret && Write(m_BaseNavPosition,3*MAX_TEAMS);
 	ret = ret && Write(&m_NewTurrets,1);
+	ret = ret && TransferJets(false);
 	return ret;
 }
 
@@ -4728,6 +4784,33 @@ bool UnitOrders::TransferRuntime(bool Loading)
 	return ret;
 }
 
+// The players' jets in a save and a network join (HNTF on): each team's
+// burn and cooldown and the ship they belong to, so a joining player
+// continues them as the others do.
+bool UnitOrders::TransferJets(bool Loading)
+{
+	int data[MAX_TEAMS * 5];
+	for(int t = 0; !Loading && (t < MAX_TEAMS); ++t)
+	{
+		const JetBoost::State &s = m_Jets[t];
+		int *d = data + 5 * t;
+		d[0] = s.burnLeft; d[1] = s.coolLeft; d[2] = s.coolTotal; d[3] = s.armed ? 1 : 0; d[4] = (int)m_JetShip[t];
+	}
+	if(!TransferOrderState(Loading, data, MAX_TEAMS * 5))
+		return false;
+	for(int t = 0; Loading && (t < MAX_TEAMS); ++t)
+	{
+		const int *d = data + 5 * t;
+		if((d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[1] > d[2]) || (d[0] > 100000) || (d[2] > 100000))
+			return false;
+		JetBoost::State &s = m_Jets[t];
+		s.burnLeft = d[0]; s.coolLeft = d[1]; s.coolTotal = d[2]; s.armed = d[3] != 0;
+		m_JetShip[t] = (Handle)d[4];
+		m_JetCraft[t] = -1;
+	}
+	return true;
+}
+
 // "HNT1" (VRV 0.0.1 test builds after the release): the hunt fights only;
 // "HNT2": also m_Tail and the Defend jobs; "HNT3": then m_Build; "HNT4":
 // then Heal All.
@@ -4742,6 +4825,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
+	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
 	m_Hunt.Init();
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
@@ -4758,11 +4842,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasJets = tag == kTAIL_TAG15;
+	if(hasJets) tag = kTAIL_TAG14;
 	const bool hasNewTurrets = tag == kTAIL_TAG14;
 	if(hasNewTurrets) tag = kTAIL_TAG13;
 	m_ApcTailFollows = tag == kTAIL_TAG13;
@@ -4846,6 +4932,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	}
 	if(hasNewTurrets && (!Read(&m_NewTurrets,1) || (m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)))
 		return false;
+	if(hasJets && !TransferJets(true))
+		return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -4857,6 +4945,7 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	if(missionSave)
 		return true;
 	ConvertHandles(m_BaseNav, MAX_TEAMS);
+	ConvertHandles(m_JetShip, MAX_TEAMS);
 	ConvertHandles(m_HuntTarget, MAX_FIGHTERS);
 	m_Hunt.PostLoad();
 	if(!m_TailLoaded)

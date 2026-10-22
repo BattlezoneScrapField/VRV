@@ -255,7 +255,7 @@ private:
 	void FlushOptions(void);
 	void PersistMenuPreferences(void);
 	void ScreenEffects(void);
-	void PlayerHover(int TPS);
+	void PlayerJets(int TPS);
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -427,15 +427,18 @@ private:
 	int m_FlashUntil;
 	int m_ScreenLimit;
 	float m_StartLimit;
-	// Alt jet (local control, never saved): the player's ship, whether it is
-	// a hover craft, its burn (JetBoost.h), and whether the log has its first;
-	// what its HUD shows (vrv_jet_hud.cfg): shown at all, lit segments and the
-	// seconds of the cooldown (-1: not set yet).
-	Handle m_HoverShip;
-	bool m_HoverCraft, m_HoverLogged;
-	JetBoost::State m_Jet;
+	// Jets (PlayerJets), by team: the player's ship, whether it is a hover
+	// craft (-1: not looked at since a load), its burn and cooldown
+	// (JetBoost.h; saved, TransferJets), and the teams the log has a first
+	// burn of (bits, local); what the HUD shows (vrv_jet_hud.cfg): shown at
+	// all, lit segments and the seconds of the cooldown (-1: not set yet).
+	Handle m_JetShip[MAX_TEAMS];
+	int m_JetCraft[MAX_TEAMS];
+	JetBoost::State m_Jets[MAX_TEAMS];
+	int m_JetLogged, m_JetControlsLogged;
 	int m_JetHud, m_JetLit, m_JetWait;
-	void JetHud(bool Show);
+	void JetHud(const JetBoost::State *Jet);
+	bool TransferJets(bool Loading);
 	// The jet keys on VRV's page: a Bind in progress, and the key each
 	// slot's name shows (-1: none shown yet).
 	JetBoost::Bind m_JetBind;
