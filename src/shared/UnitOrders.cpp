@@ -4177,10 +4177,11 @@ void UnitOrders::ScreenEffects(void)
 		m_FlashUntil = -1;
 }
 
-// Jets (JetBoost.h): the jet key pressed near the ground pushes a hover craft
-// a player flies upward with the thrust for the burn, once per cooldown; the
-// game's physics carries it from there, up and back down. Only velocity is
-// added, never set: the player keeps the attitude and the horizontal motion.
+// Jets (JetBoost.h): the jet key pushes a hover craft a player flies along
+// its own up with the thrust for the burn, once per cooldown, anywhere: off
+// the ground up, off a wall away from it, leaning in the air the way it
+// leans. The game's physics carries it from there. Only velocity is added,
+// never set: the player keeps the attitude and the rest of the motion.
 // A local game (and a sole MPI host) takes the player's own rules (Esc >
 // Play > Jet >>) and keys, read from Windows as Ctrl is. A network game runs
 // every player's jet in the lockstep world only, on one set of rules for all
@@ -4225,7 +4226,7 @@ static JetBoost::Rules LocalJetRules(void)
 	r.on = IFace_GetInteger(kJET_VARS[0]) == 1;
 	r.thrust = MenuValue(kJET_VARS[1], 10, 80);
 	r.burn = MenuValue(kJET_VARS[2], 1, 30);
-	r.ground = MenuValue(kJET_VARS[3], 1, 10);
+	// vrv.jet.ground (the old start height) is no longer on the page: anywhere.
 	r.cool = MenuValue(kJET_VARS[4], 0, 300);
 	return r;
 }
@@ -4311,8 +4312,9 @@ void UnitOrders::PlayerJets(int TPS)
 			m_JetControlsLogged |= 1 << team;
 			VrvLog("Jet: team %d presses the game's Special Weapon (unit %d, world %d, network %d)", team, ship, GetCurWorld(), network ? 1 : 0);
 		}
-		Vector pos;
-		GetPosition(ship, pos);
+		Matrix pose;
+		GetPosition(ship, pose);
+		const Vector pos = pose.posit;
 		const bool lit = jet.armed && held;
 		const float push = JetBoost::Turn(jet, held, pos.y - TerrainFindFloor(pos.x, pos.z), rules, TPS);
 		if(own)
@@ -4323,13 +4325,16 @@ void UnitOrders::PlayerJets(int TPS)
 		if(push <= 0.0f)
 			continue;
 		Vector vel = GetVelocity(ship);
-		vel.y += push;
+		vel.x += pose.up.x * push;
+		vel.y += pose.up.y * push;
+		vel.z += pose.up.z * push;
 		SetVelocity(ship, vel);
 		if(lit && !(m_JetLogged & (1 << team)))
 		{
 			m_JetLogged |= 1 << team;
-			VrvLog("Jet: team %d unit %d burns (%s rules, keys %d/%d), thrust %d m/s2 for %d.%d s from %d m, cooldown %d.%d s", team, ship,
-				local ? "own" : "network", key1, key2, rules.thrust, rules.burn / 10, rules.burn % 10, rules.ground, rules.cool / 10, rules.cool % 10);
+			VrvLog("Jet: team %d unit %d burns (%s rules, keys %d/%d), thrust %d m/s2 for %d.%d s along up (%.2f, %.2f, %.2f), cooldown %d.%d s",
+				team, ship, local ? "own" : "network", key1, key2, rules.thrust, rules.burn / 10, rules.burn % 10, pose.up.x, pose.up.y, pose.up.z,
+				rules.cool / 10, rules.cool % 10);
 		}
 	}
 	if(!shown)

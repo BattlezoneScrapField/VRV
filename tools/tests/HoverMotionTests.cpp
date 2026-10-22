@@ -161,7 +161,7 @@ int main() {
         // game reports for one turn only burns the whole burn time; letting
         // go arms the next press, which still waits for the cooldown.
         const JetBoost::Rules net=JetBoost::NetworkRules();
-        Check(net.on && net.latch && net.thrust==30 && net.burn==8 && net.ground==4 && net.cool==30 && !JetBoost::DefaultRules().latch,
+        Check(net.on && net.latch && net.thrust==30 && net.burn==8 && net.ground==0 && net.cool==30 && !JetBoost::DefaultRules().latch,
             "network jets: the defaults for everybody, latched");
         JetBoost::State tap; JetBoost::Reset(tap);
         float tapped=JetBoost::Turn(tap,true,2.0f,net,tps); int tapTurns=1;
@@ -172,9 +172,12 @@ int main() {
         bool same=true;
         for(int turn=0;turn<3*tps;++turn) {
             const bool held=(turn%7)<4; const float h=(turn%5)*1.5f;
-            same=same && JetBoost::Turn(byRules,held,h,JetBoost::DefaultRules(),tps)==JetBoost::Turn(byValues,held,h,30,8,30,4,tps);
+            same=same && JetBoost::Turn(byRules,held,h,JetBoost::DefaultRules(),tps)==JetBoost::Turn(byValues,held,h,30,8,30,0,tps);
         }
         Check(same,"the default rules run as the local page's defaults");
+        // Anywhere (the owner): the default rules light a burn high in the air too.
+        JetBoost::State air; JetBoost::Reset(air);
+        Check(JetBoost::Turn(air,true,80.0f,JetBoost::DefaultRules(),tps)>0.0f,"a press 80 m up burns: the jet works anywhere");
     }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

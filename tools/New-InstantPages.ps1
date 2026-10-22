@@ -1477,7 +1477,7 @@ function Write-EscapeScreen([string]$Path) {
 # VRV Jet: the player's jetpack (UnitOrders::PlayerJets, JetBoost.h),
 # opened by "Jet >>" on the Play page: on, thrust, burn, start height,
 # cooldown, two keys, a Defaults button for these (the cfg itself, for tuning).
-$JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.ground', 'vrv.jet.cooldown', 'vrv.jet.key1', 'vrv.jet.key2')
+$JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.cooldown', 'vrv.jet.key1', 'vrv.jet.key2')
 function Write-EscapeJet([string]$Path) {
 	$script:out = [System.Text.StringBuilder]::new()
 	W "// ========================"
@@ -1506,20 +1506,18 @@ function Write-EscapeJet([string]$Path) {
 	W "`t`tPosition(50, 20);"
 	W "`t`tSize(660, 300);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
-	& $title "OnTitle" 0 "Jet: press the jet key near the ground and your hover craft is pushed up; the game's physics does the rest" $null
+	& $title "OnTitle" 0 "Jet: the jet key pushes your hover craft along its own up: off the ground, off a wall, or, leaning, forward" $null
 	& $button "JetOff" 5 16 65 "Off" "vrv.jet.on" 0 $null
 	& $button "JetOn" 85 16 65 "On" "vrv.jet.on" 1 $null
 	& $title "ThrustTitle" 42 "Thrust: %d m/s faster upward each second of the burn (the game's gravity takes about 12)" "vrv.jet.thrust"
 	& $slider "ThrustSlider" 42 "vrv.jet.thrust"
 	& $title "BurnTitle" 70 "Burn: at most %d/10 s while the jet key is held" "vrv.jet.burn"
 	& $slider "BurnSlider" 70 "vrv.jet.burn"
-	& $title "GroundTitle" 98 "Start: only from %d m over the ground or lower, never in the air" "vrv.jet.ground"
-	& $slider "GroundSlider" 98 "vrv.jet.ground"
-	& $title "CooldownTitle" 126 "Cooldown: %d/10 s from one burn's start to the next" "vrv.jet.cooldown"
-	& $slider "CooldownSlider" 126 "vrv.jet.cooldown"
-	& $title "Note" 156 "One burn per press: the next needs the key let go, the cooldown run out and the craft near the ground." $null "TINY"
+	& $title "CooldownTitle" 98 "Cooldown: %d/10 s from one burn's start to the next" "vrv.jet.cooldown"
+	& $slider "CooldownSlider" 98 "vrv.jet.cooldown"
+	& $title "Note" 156 "One burn per press, anywhere: the next needs the key let go and the cooldown run out." $null "TINY"
 	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
-	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 4 m, 3.0 s, about 13 m up. A key the game uses keeps its own action too." $null "TINY"
+	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 3.0 s: about 13 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
 	# Network games (UnitOrders::PlayerJets): one set of rules for all, and
 	# the game's own synced Special Weapon key.
 	& $title "NetworkNote" 236 "Special Weapon (Input > Control) fires the jet too. Online with others: only that key, default settings for all." $null "TINY"

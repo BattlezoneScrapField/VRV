@@ -1,15 +1,17 @@
 #ifndef VRV_JET_BOOST_H__
 #define VRV_JET_BOOST_H__
 
-// Jet (UnitOrders::PlayerJets): a jetpack for the players' hover craft.
-// Pressing the jet key near the ground lights a burn: each turn while it
-// stays held (or, latched, until the burn ends), for at most the burn time,
-// the thrust is added to the craft's vertical velocity; the game's own
-// physics (gravity, hover springs) does the rest, so the craft is pushed up
-// and arcs back down by itself. No height is aimed at or held. One burn per
-// press: after a burn the key must be let go, the cooldown (counted from the
-// burn's start) must have run out, and a new burn starts only near the
-// ground again, never in the air.
+// Jet (UnitOrders::PlayerJets): a thruster under the players' hover craft.
+// Pressing the jet key lights a burn: each turn while it stays held (or,
+// latched, until the burn ends), for at most the burn time, the thrust is
+// added to the craft's velocity along its own up (UnitOrders): off the
+// ground it pushes up, off a wall away from it, tilted in the air the way
+// the craft leans, so a pilot who learns it speeds up when needed. The
+// game's own physics (gravity, hover springs) does the rest. No height is
+// aimed at or held. One burn per press: after a burn the key must be let go
+// and the cooldown (counted from the burn's start) must have run out. A
+// start height above the ground (Ground) can still hold a burn back; the
+// game's rules leave it at 0, anywhere (the owner: veterans will use it).
 // Engine-free, so the fixture runs it as it is.
 namespace JetBoost
 {
@@ -27,10 +29,10 @@ inline void Reset(State &s) { s.burnLeft = 0; s.coolLeft = 0; s.coolTotal = 0; s
 struct Rules
 {
 	bool on;
-	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres, tenths
+	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres (0 anywhere), tenths
 	bool latch;                     // a press burns the whole burn time
 };
-inline Rules DefaultRules() { Rules r = { true, 30, 8, 4, 30, false }; return r; }
+inline Rules DefaultRules() { Rules r = { true, 30, 8, 0, 30, false }; return r; }
 inline Rules NetworkRules() { Rules r = DefaultRules(); r.latch = true; return r; }
 // Tenths of a second in turns, at least one for a nonzero time.
 inline int Turns(int Tenths, int TPS)
@@ -38,9 +40,10 @@ inline int Turns(int Tenths, int TPS)
 	const int turns = (Tenths * TPS + 5) / 10;
 	return ((Tenths > 0) && (turns < 1)) ? 1 : turns;
 }
-// One turn: the vertical speed (m/s) to add. Thrust m/s per second, Burn and
-// Cool tenths of a second, Ground metres over the ground a burn may start from;
-// Latch: a lit burn runs to its end with the key let go.
+// One turn: the speed (m/s) to add along the craft's up. Thrust m/s per
+// second, Burn and Cool tenths of a second, Ground metres over the ground a
+// burn may start from (0: anywhere); Latch: a lit burn runs to its end with
+// the key let go.
 inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int Burn, int Cool, int Ground, int TPS, bool Latch = false)
 {
 	if(TPS <= 0)
@@ -56,7 +59,7 @@ inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int B
 			return 0.0f;
 		}
 	}
-	else if(s.armed && (s.coolLeft == 0) && (HeightOverGround <= (float)Ground))
+	else if(s.armed && (s.coolLeft == 0) && ((Ground <= 0) || (HeightOverGround <= (float)Ground)))
 	{
 		s.armed = false;
 		s.burnLeft = Turns(Burn > 0 ? Burn : 1, TPS);

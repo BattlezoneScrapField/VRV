@@ -76,6 +76,13 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- The jet is a thruster under the hull (the owner): a burn adds the thrust
+  along the craft's own up (`GetPosition` matrix `up`), not the world's, and
+  lights anywhere (`JetBoost::Rules::ground` 0, the page's Start slider
+  gone; `vrv.jet.ground` stays in profiles, unused). Off level ground it
+  still goes about 13 m up; on a wall, as a hover craft rides it, it pushes
+  away from the wall; leaning in the air it speeds the craft the way it
+  leans.
 - Hunt off cliff walls (`HuntTactics::Execute`, `OnWall`): a hunter close
   to ground that rises more than 45 degrees over 8 m either way (seen in
   play: Hunt Chaos scouts 48 m up a canyon wall, drawn there by a native

@@ -83,18 +83,17 @@ static const Option options[COUNT] = {
 	{ "vrv.view.ammogreen", 0, 255, 1 },
 	{ "vrv.view.ammoblue", 0, 255, 0 },
 	{ "vrv.view.hittime", 1, 20, 1 },
-	// JET..JET_END, Esc > Play > Jet >> (UnitOrders::PlayerHover,
-	// JetBoost.h), the player's own control: the jet key near the ground
-	// pushes the craft up with the thrust (metres per second, each second)
-	// for the burn (tenths of a second), from at most the start height
-	// (metres over the ground), once per cooldown (tenths of a second, from
-	// the burn's start). On by default; about 13 m up with the defaults,
-	// every 3 s at most. Two keys, Windows key codes the player binds on the
+	// JET..JET_END, Esc > Play > Jet >> (UnitOrders::PlayerJets,
+	// JetBoost.h), the player's own control: the jet key pushes the craft
+	// along its own up with the thrust (metres per second, each second) for
+	// the burn (tenths of a second), anywhere, once per cooldown (tenths of a
+	// second, from the burn's start). On by default; about 13 m up from level
+	// ground with the defaults, every 3 s at most. Two keys, Windows key codes the player binds on the
 	// page (UnitOrders::JetKeys), 0 none: Alt and none by default.
 	{ "vrv.jet.on", 0, 1, 1 },
 	{ "vrv.jet.thrust", 10, 80, 30 },
 	{ "vrv.jet.burn", 1, 30, 8 },
-	{ "vrv.jet.ground", 1, 10, 4 },
+	{ "vrv.jet.ground", 1, 10, 4 }, // the old start height: kept in profiles, unused (the jet fires anywhere)
 	{ "vrv.jet.cooldown", 0, 300, 30 },
 	{ "vrv.jet.key1", 0, 255, 18 }, // Alt
 	{ "vrv.jet.key2", 0, 255, 0 },
