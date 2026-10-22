@@ -1,10 +1,13 @@
 // VRV: the build effect's sparks (BuildSparkConfig "sparker", the default of
 // every factory, recycler and constructor that sets none). The game's own is
-// a few faint blue puffs; this one throws bright glowing sparks with short
-// trails that fall and fade, around a glowing core, and lights the build in
-// blue, as the first Battlezone II did. VRV's own file, found before the
-// game's (Mod.cfg mounts VRV first); races with their own build sparks keep
-// theirs.
+// a few faint blue puffs; this one throws sparks as welding does: bright,
+// not too fast, falling under gravity and bouncing on the ground and on the
+// craft and buildings (sim_spray: half their speed at each bounce, no
+// clipping through a building), cooling from white-blue to a faint blue
+// over four seconds, with short streaks behind them; around a glowing core,
+// and a blue light on the build, as the first Battlezone II did. VRV's own
+// file, found before the game's (Mod.cfg mounts VRV first); races with their
+// own build sparks keep theirs.
 
 [Sparker]
 baseName = "sparker"
@@ -37,20 +40,22 @@ finishRadius = 0.2
 animateTime = 1.2
 rotationRate = 6.0
 
-// The sparks: thrown up and out, they fall under gravity (sim_ember), a hot
-// white-blue head with a blue trail behind it.
+// The sparks: thrown up and out at welding speed, they fall and bounce for
+// four seconds; enough of them may live at once (maxCount) that none is cut
+// short while it still bounces.
 [Sparks]
 renderBase = "draw_emit"
 emitName = "sparker.spark"
-emitDelay = 0.02
-emitDelayVar = 0.02
-emitVelocity = "0.0 9.0 0.0"
-emitVariance = "16.0 10.0 16.0"
-emitPosVariance = "1.0 1.0 1.0"
+emitDelay = 0.035
+emitDelayVar = 0.03
+emitVelocity = "0.0 6.0 0.0"
+emitVariance = "9.0 6.0 9.0"
+emitPosVariance = "1.0 0.5 1.0"
 
 [Spark]
-simulateBase = "sim_ember"
-lifeTime = 1.4
+simulateBase = "sim_spray"
+lifeTime = 4.0
+maxCount = 600
 renderBase = "draw_multi"
 renderCount = 2
 renderName1 = "sparker.sparkhead"
@@ -60,22 +65,22 @@ renderName2 = "sparker.sparktail"
 renderBase = "draw_sprite"
 textureName = "plasma.tga"
 textureBlend = "one one modulate"
-startColor = "200 230 255 255"
-finishColor = "0 80 255 0"
-startRadius = 0.35
-finishRadius = 0.1
-animateTime = 1.4
+startColor = "220 240 255 255"
+finishColor = "0 60 255 0"
+startRadius = 0.28
+finishRadius = 0.06
+animateTime = 4.0
 
+// The streak: each segment glows for a quarter second behind the spark.
 [SparkTail]
 renderBase = "draw_trail"
 textureName = "trail.tga"
 textureBlend = "one one modulate"
-startColor = "120 190 255 255"
-finishColor = "0 50 255 0"
-startRadius = 0.12
+startColor = "130 200 255 255"
+finishColor = "0 40 255 0"
+startRadius = 0.10
 finishRadius = 0.0
-segmentTime = 0.05
-trailTime = 0.3
+segmentTime = 0.25
 
 // A steady blue light on the build while it lasts.
 [Light]

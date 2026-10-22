@@ -98,10 +98,13 @@
   message box say so.
 - Build sparks: `mod/Data/Effects/sparker.odf`, VRV's own, found before
   the game's (`BuildSparkConfig` defaults to "sparker"; Hadean and Cerberi
-  keep theirs). The game's are faint blue twirl puffs; VRV throws bright
-  glowing sparks (`sim_ember`, a `plasma.tga` head and a 0.3 s `draw_trail`)
-  that fall and fade, around brighter, shorter puffs, with a steady blue
-  `draw_light` on the build, after the first Battlezone II.
+  keep theirs). The game's are faint blue twirl puffs; VRV throws sparks as
+  welding does (the owner): `sim_spray`, so they fall, bounce at half speed
+  on the ground and land on craft and buildings instead of passing through,
+  slower (6 m/s up, 9 across) and living 4 s (`maxCount` 600 so none is cut
+  short), cooling from white-blue to faint blue, a `plasma.tga` head and a
+  0.25 s `draw_trail` streak (`segmentTime`); around brighter, shorter puffs
+  and a steady blue `draw_light` on the build, after the first Battlezone II.
 - Wrecks are named by the craft (Nielk1's advice): `ProjectWrecks` writes
   `[VrvWreck] odf = "vrv_wreck_<odf>"` into each craft ODF it turns the
   crash off for, and `SpawnClassicWreck` builds the wreck that line names
