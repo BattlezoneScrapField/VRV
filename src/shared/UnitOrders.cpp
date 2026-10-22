@@ -587,11 +587,13 @@ void UnitOrders::RefreshEscape(void)
 		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
 		IFace_SetInteger("vrv.escape.tabseen",open?tab:-1);
 	}
+	// The jet's HUD sits at the bottom right of the game's view: over a menu
+	// it lands elsewhere, and the editor and the bunker view showed it over
+	// theirs (seen in play). This timer runs while the game is paused too:
+	// hidden with the menu or with the game's own gauge, shown again by the
+	// next turn's JetHud.
+	if((m_JetHud == 1) && (open || !IFace_IsActive("StatusPanel"))) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
 	if(!open) return;
-	// The Alt jet's HUD sits at the bottom right of the game's view: over the
-	// menu it lands elsewhere (seen in play). Hidden while the menu is open,
-	// shown again by the next turn's JetHud.
-	if(m_JetHud != 0) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
 	if(!wasOpen && !IsNetworkOn())
 	{
 		const int landing=IFace_GetInteger(kESCAPE_LANDING_VAR);
@@ -4141,21 +4143,25 @@ void UnitOrders::ScreenEffects(void)
 		m_FlashUntil = -1;
 }
 
-// Alt jet (Esc > Play > Alt Jet >>, the player's own control): Alt pressed
+// Jet (Esc > Play > Jet >>, the player's own control): the jet key pressed
 // near the ground pushes a hover craft the player flies upward with the
 // menu's thrust for the menu's burn, once per cooldown (JetBoost.h); the
 // game's physics carries it from there, up and back down. Only velocity is
 // added, never set: the player keeps the attitude and the horizontal motion.
-// The DLL reads Alt from Windows as it does Ctrl: local games only, a key on
-// one machine is not lockstep input. Bare Alt is free: the game's own Alt
-// keys are Alt+P, Alt+X and Alt+F.
-static const char *const kJET_VARS[5] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown" };
-static const int kVK_MENU = 0x12;
+// The DLL reads the key from Windows as it does Ctrl: local games only, a
+// key on one machine is not lockstep input. The game's own bindings are its
+// engine's actions, so the key is chosen on VRV's page from keys the game
+// leaves free alone: Alt (its Alt keys are Alt+P, Alt+X, Alt+F), mouse
+// buttons 4 and 5, Q, X, Z, G and Caps Lock (the game's Jump, E, stays its own).
+static const char *const kJET_VARS[6] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown", "vrv.jet.key" };
+static const int kJET_KEYS[8] = { 0x12, 0x05, 0x06, 'Q', 'X', 'Z', 'G', 0x14 };
 // The HUD by the hull and ammo gauge (vrv_jet_hud.cfg from
 // tools/New-JetHud.py, WorkshopBootstrap runs it): a band of segments along
 // the ammo arc's outer edge that light from the bottom up as the cooldown
-// runs, "JET <seconds>" while it runs and "JET" when ready.
-static const int kJET_SEGMENTS = 9;
+// runs, "JET <seconds>" while it runs and "JET" when ready. It shows only
+// while the game shows its own gauge (StatusPanel): not in the editor, the
+// bunker view or a menu.
+static const int kJET_SEGMENTS = 10;
 static const char *kJET_WAIT_VAR = "vrv.jet.wait";
 static const char *kJET_HUD_VAR = "vrv.jet.hud";
 static int MenuValue(const char *Var, int Min, int Max)
@@ -4165,7 +4171,7 @@ static int MenuValue(const char *Var, int Min, int Max)
 }
 void UnitOrders::JetHud(bool Show)
 {
-	Show = Show && (IFace_GetInteger(kJET_HUD_VAR) == 1);
+	Show = Show && (IFace_GetInteger(kJET_HUD_VAR) == 1) && IFace_IsActive("StatusPanel");
 	if((Show ? 1 : 0) != m_JetHud)
 	{
 		m_JetHud = Show ? 1 : 0;
@@ -4221,7 +4227,7 @@ void UnitOrders::PlayerHover(int TPS)
 		JetHud(false);
 		return;
 	}
-	const bool held = (GetAsyncKeyState(kVK_MENU) & 0x8000) != 0;
+	const bool held = (GetAsyncKeyState(kJET_KEYS[MenuValue(kJET_VARS[5], 0, 7)]) & 0x8000) != 0;
 	Vector pos;
 	GetPosition(ship, pos);
 	const int thrust = MenuValue(kJET_VARS[1], 10, 80), burn = MenuValue(kJET_VARS[2], 1, 30), ground = MenuValue(kJET_VARS[3], 1, 10);

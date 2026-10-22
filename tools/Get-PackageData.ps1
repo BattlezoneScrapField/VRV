@@ -95,7 +95,7 @@ $relativePaths = @(
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg'
 ) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
 	# The Alt jet's HUD segments (tools/New-JetHud.py).
-	1..9 | ForEach-Object { "Data/Config/Game/vrv_jet_back$_.dds"; "Data/Config/Game/vrv_jet_seg$_.dds" }
+	1..10 | ForEach-Object { "Data/Config/Game/vrv_jet_back$_.dds"; "Data/Config/Game/vrv_jet_seg$_.dds" }
 ) + @(
 	'Data/Taunts/CREDITS.txt',
 	'Data/Taunts/Taunts_attack.otf'

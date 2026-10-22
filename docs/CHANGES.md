@@ -21,13 +21,20 @@
   `tools/New-JetHud.py` (run at HUD scale by `EnsureWorkshopRuntimeUi`,
   which sets `vrv.jet.hud`), anchored like the game's StatusPanel. The
   game draws its hull and ammo gauge itself (`HUD/gauge.dds` is a white
-  tile), so VRV draws its own band in the gauge's shape, measured in play:
-  nine segments just outside the ammo arc's outer edge, split where its
+  tile), so VRV draws its own band in the gauge's shape, measured in play
+  (registered on a shot that also shows an earlier band of known units,
+  since window screenshots differ in where the client area sits): ten
+  segments just outside the ammo arc's outer edge, split where its
   separators are, dark until the cooldown lights them from the bottom up,
   and "JET <seconds>" / "JET" left of the arc's foot (`UnitOrders::JetHud`,
-  only on change; hidden while the Esc menu is open, where it landed in
-  the middle of the screen). Bare Alt is unbound in the game (its Alt keys
-  are Alt+P, Alt+X and Alt+F).
+  only on change). It shows only while the game shows its own gauge
+  (`StatusPanel`, also checked by the UI timer while paused): the editor,
+  the bunker view and the Esc menu showed it over theirs. The jet key
+  (`vrv.jet.key`, the page's eighth row) is chosen from keys the game
+  leaves free alone: Alt (default; its Alt keys are Alt+P, Alt+X, Alt+F),
+  mouse buttons 4 and 5, Q, X, Z, G, Caps Lock. The game's Input > Control
+  list holds its engine's actions only; its Jump (E) stays its own. The
+  page is now VRV Jet ("Jet >>").
 - Wrecks: the ISDF bomber and the hover scout variant (roots `bomber`,
   `aircraft`) were the only craft roots in the installed data without a
   wreck. A craft that dies without the game calling `ObjectKilled` gets its

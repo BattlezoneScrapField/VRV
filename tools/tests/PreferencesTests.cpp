@@ -472,7 +472,8 @@ int main(int argc,char **argv) {
         !strcmp(VrvPreferences::options[VrvPreferences::JET+2].name,"vrv.jet.burn") && global[VrvPreferences::JET+2]==8 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+3].name,"vrv.jet.ground") && global[VrvPreferences::JET+3]==4 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+4].name,"vrv.jet.cooldown") && global[VrvPreferences::JET+4]==30 &&
-        VrvPreferences::JET_END==VrvPreferences::JET+5 && VrvPreferences::JET_END<VrvPreferences::ORDERS &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET+5].name,"vrv.jet.key") && global[VrvPreferences::JET+5]==0 &&
+        VrvPreferences::JET_END==VrvPreferences::JET+6 && VrvPreferences::JET_END<VrvPreferences::ORDERS &&
         !strcmp(VrvPreferences::options[VrvPreferences::ORDERS-1].name,"vrv.escape.landing") &&
         !strcmp(VrvPreferences::options[VrvPreferences::ORDERS].name,"options.instant.bool4") &&
         !strcmp(VrvPreferences::options[VrvPreferences::GRAPHICS].name,"options.graphics.defaultfov") &&

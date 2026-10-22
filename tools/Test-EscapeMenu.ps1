@@ -334,7 +334,7 @@ try {
 	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
 		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
 	}
-	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'GroundSlider', 'CooldownSlider', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'GroundSlider', 'CooldownSlider', 'KeyAlt', 'KeyMouse5', 'KeyCapsLock', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
 	}
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value

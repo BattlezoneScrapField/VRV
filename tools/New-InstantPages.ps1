@@ -798,7 +798,7 @@ function Write-EscapeAces([string]$Path) {
 	& $button "Screen" 85 106 "Screen >>" $null 0 "OpenScreen"
 	W '`t`tOnEvent("OpenScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
 	# The Alt jet's page (Write-EscapeJet).
-	& $button "Jet" 165 106 "Alt Jet >>" $null 0 "OpenJet"
+	& $button "Jet" 165 106 "Jet >>" $null 0 "OpenJet"
 	W '`t`tOnEvent("OpenJet") { Cmd("script.vrv.escape.openjet"); }'.Replace('`t',"`t")
 	W "`t}"
 	# Screenshot authority: two marked buttons at lower right of the Play
@@ -1468,9 +1468,9 @@ function Write-EscapeScreen([string]$Path) {
 }
 
 # VRV Alt Jet: the player's jetpack (UnitOrders::PlayerHover, JetBoost.h),
-# opened by "Alt Jet >>" on the Play page: on, thrust, burn, start height,
+# opened by "Jet >>" on the Play page: on, thrust, burn, start height,
 # cooldown, a Defaults button for these five (the cfg itself, for tuning).
-$JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.ground', 'vrv.jet.cooldown')
+$JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.ground', 'vrv.jet.cooldown', 'vrv.jet.key')
 function Write-EscapeJet([string]$Path) {
 	$script:out = [System.Text.StringBuilder]::new()
 	W "// ========================"
@@ -1491,7 +1491,7 @@ function Write-EscapeJet([string]$Path) {
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
 	W "`tStyle(`"OUTLINE`", `"INERT`");"
-	W "`tTitle(`"VRV Alt Jet`");"
+	W "`tTitle(`"VRV Jet`");"
 	W "`tTitleFont(`"MEDIUM`");"
 	W ""
 	W "`tCreateControl(`"Jet`", `"WINDOW`")"
@@ -1499,7 +1499,7 @@ function Write-EscapeJet([string]$Path) {
 	W "`t`tPosition(50, 20);"
 	W "`t`tSize(660, 300);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
-	& $title "OnTitle" 0 "Alt jet: press Alt near the ground and your hover craft is pushed up; the game's physics does the rest" $null
+	& $title "OnTitle" 0 "Jet: press the jet key near the ground and your hover craft is pushed up; the game's physics does the rest" $null
 	& $button "JetOff" 5 16 65 "Off" "vrv.jet.on" 0 $null
 	& $button "JetOn" 85 16 65 "On" "vrv.jet.on" 1 $null
 	& $title "ThrustTitle" 42 "Thrust: %d m/s faster upward each second of the burn (the game's gravity takes about 12)" "vrv.jet.thrust"
@@ -1510,9 +1510,15 @@ function Write-EscapeJet([string]$Path) {
 	& $slider "GroundSlider" 98 "vrv.jet.ground"
 	& $title "CooldownTitle" 126 "Cooldown: %d/10 s from one burn's start to the next" "vrv.jet.cooldown"
 	& $slider "CooldownSlider" 126 "vrv.jet.cooldown"
-	& $title "Note" 156 "One burn per press: the next needs Alt let go, the cooldown run out and the craft near the ground." $null "TINY"
-	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, dots along the ammo arc filling up as it runs." $null "TINY"
-	& $title "LocalNote" 180 "Defaults: 30, 0.8 s, 4 m, 3.0 s, about 13 m up. Local games only; the game's Alt+P, Alt+X, Alt+F stay." $null "TINY"
+	& $title "Note" 156 "One burn per press: the next needs the key let go, the cooldown run out and the craft near the ground." $null "TINY"
+	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
+	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 4 m, 3.0 s, about 13 m up. Local games only. The game's Jump (E) and Alt+P/X/F stay its own." $null "TINY"
+	# The jet key: keys the game leaves free alone (UnitOrders.cpp kJET_KEYS).
+	& $title "KeyTitle" 198 "Jet key (held while the craft is near the ground):" $null
+	$keys = @('Alt', 'Mouse 4', 'Mouse 5', 'Q', 'X', 'Z', 'G', 'Caps Lock')
+	for ($k = 0; $k -lt $keys.Count; $k++) {
+		& $button "Key$($keys[$k].Replace(' ', ''))" (5 + 80 * $k) 214 65 $keys[$k] "vrv.jet.key" $k $null
+	}
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	& $button "JetDefaults" 85 272 65 "Defaults" $null 0 "JetDefaults"
@@ -1634,7 +1640,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 	& $blockButton "OpenOrders" 5 16 "VRV Orders >>" $null 0
 	& $blockButton "OpenHeal" 85 16 "Heal All >>" $null 0
 	& $blockButton "OpenScreen" 5 46 "VRV Screen >>" $null 0
-	& $blockButton "OpenJet" 85 46 "Alt Jet >>" $null 0
+	& $blockButton "OpenJet" 85 46 "VRV Jet >>" $null 0
 	& $blockTitle "LandingTitle" 60 "Esc menu opens on:" "Small"
 	& $blockButton "LandPlay" 5 76 "Play" "vrv.escape.landing" 0
 	& $blockButton "LandOrders" 85 76 "VRV Orders" "vrv.escape.landing" 1

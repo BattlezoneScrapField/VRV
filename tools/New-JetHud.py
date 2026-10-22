@@ -4,10 +4,16 @@ segment textures vrv_jet_seg<N>.dds / vrv_jet_back<N>.dds.
 The game draws its hull and ammo gauge itself, a half ring of flat segments
 (bz2r_res HUD/gauge.dds is only a white 64 x 64 tile), so there is no sprite
 to cut a piece from. This draws VRV's own band in the same shape: measured
-in play at 1920 x 1080 (owner's screenshots 2026-10-22), the gauge is an
-ellipse ring centred 280 px left of the right edge and 85 px above the
-bottom, the ammo half's outer edge 133 x 63 px, its segment separators about
-every ten degrees of the ellipse's angle (0 straight down, 90 to the left).
+in play at 1920 x 1080 (owner's screenshots 2026-10-22). Screenshots of
+the game's window differ in where its client area sits, so the gauge is
+measured in a shot that also shows an earlier band, whose HUD units are
+known: the gauge is an ellipse ring centred 277 px left of the right edge
+and 89.5 px above the bottom, the ammo half's outer edge 137 x 77 px (the
+corners of its flat segments up to 3.7 % beyond), its separators about
+every eight to ten degrees of the ellipse's angle (0 straight down, 90 to
+the left), its top at 92. (A first measure, on a shot with the owner's
+marks over the edge, had the arc too small: the band ran into it at the
+bottom and out of it at the top.)
 The band lies just outside that edge, split as the ammo arc is; a dark
 segment shows where it is, an orange one over it lights from the bottom up
 as the cooldown runs (UnitOrders::JetHud). HUD units are two pixels each at
@@ -25,10 +31,10 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 BOX_W, BOX_H = 260, 120
 PX = 2  # pixels per unit at 1080 lines
 LEFT, TOP = 1920 - BOX_W * PX, 1080 - BOX_H * PX
-CX, CY = 1640.0, 995.0           # ring centre, px
-INNER = (135.0, 65.0)            # band inner edge (the ammo arc's outer edge + 2 px)
-OUTER = (141.0, 71.0)            # band outer edge
-EDGES = [0.0, 9.3, 19.1, 28.8, 38.8, 49.0, 59.3, 69.4, 79.9, 90.0]  # degrees
+CX, CY = 1643.0, 990.5           # ring centre, px
+INNER = (143.2, 80.7)            # band inner edge (the ammo arc's outer edge x 1.045)
+OUTER = (149.2, 86.7)            # band outer edge
+EDGES = [0.0, 9.8, 20.1, 30.0, 39.5, 48.8, 57.8, 66.2, 74.7, 82.6, 91.0]  # degrees
 GAP = 0.6                        # degrees left open at each separator
 LIT = (255, 160, 40, 235)
 BACK = (0, 0, 0, 150)
