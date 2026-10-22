@@ -10,6 +10,21 @@
 #include <set>
 
 static Vector HuntPosition(Handle h) { Vector p(0,0,0); GetPosition(h,p); return p; }
+// A hunter on a cliff wall (seen in play: Hunt Chaos scouts 48 m up a canyon
+// wall, drawn by a target on the ridge): near the ground where it rises more
+// than 1 in 1 (45 degrees) over kWALL_SPAN either way. Down: the way the
+// ground falls there.
+static const float kWALL_SPAN=8.0f, kWALL_ABOVE=8.0f, kWALL_HIGHER=20.0f;
+static bool OnWall(const Vector &Pos,float &DownX,float &DownZ)
+{
+	if(Pos.y-TerrainFindFloor(Pos.x,Pos.z)>kWALL_ABOVE) return false; // in the air, not on the wall
+	const float gx=TerrainFindFloor(Pos.x-kWALL_SPAN,Pos.z)-TerrainFindFloor(Pos.x+kWALL_SPAN,Pos.z);
+	const float gz=TerrainFindFloor(Pos.x,Pos.z-kWALL_SPAN)-TerrainFindFloor(Pos.x,Pos.z+kWALL_SPAN);
+	const float fall=sqrtf(gx*gx+gz*gz);
+	if(fall<=2.0f*kWALL_SPAN) return false;
+	DownX=gx/fall; DownZ=gz/fall;
+	return true;
+}
 static bool HuntEnemy(int team,Handle h)
 {
 	return h && IsAround(h) && IsAlive2(h) && GetTeamNum(h)>0 && GetTeamNum(h)!=team && !IsTeamAllied(team,GetTeamNum(h));
@@ -154,12 +169,13 @@ void HuntTactics::Collect(std::vector<Target> &Targets) const
 		Targets.push_back(t);
 	}
 }
-Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange) const
+Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange,Handle Avoid) const
 {
 	Handle best=0; float score=1.0e30f;
 	for(size_t i=0;i<Targets.size();++i)
 	{
 		const Target &t=Targets[i];
+		if(Avoid && t.h==Avoid) continue;
 		if(!Inside(t.pos) || (MaxRange>0 && DistanceXZ(From,t.pos)>MaxRange)) continue;
 		if(t.team==Team || IsTeamAllied(Team,t.team) || (t.base!=0)!=Bases || (MaxClaims>0 && t.claims>=MaxClaims)) continue;
 		// Field prey first; units still inside their base are part of the assault phase.
@@ -316,21 +332,36 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,int RepairPercen
 			{
 				m.target=0; m.flankUntil=0; Move(m,pos,Turn); continue;
 			}
+			// Off a cliff wall first: down the way the ground falls, and the
+			// target that drew it up is left alone while it stands above.
+			float downX=0,downZ=0;
+			if(OnWall(pos,downX,downZ))
+			{
+				if(m.target && m.target!=m.avoid)
+					VrvLog("Hunt: team %d unit %d on a cliff wall at (%.0f, %.0f, %.0f): leaves target %d, goes down",g.team,m.h,pos.x,pos.y,pos.z,m.target);
+				if(m.target) m.avoid=m.target;
+				m.target=0; m.flankUntil=0; m.lastCmd=-1;
+				Move(m,Vector(pos.x+downX*40.0f,0,pos.z+downZ*40.0f),Turn); continue;
+			}
+			if(m.avoid && (!IsAround(m.avoid) || !IsAlive2(m.avoid) ||
+				TerrainFindFloor(HuntPosition(m.avoid).x,HuntPosition(m.avoid).z)-TerrainFindFloor(pos.x,pos.z)<kWALL_HIGHER)) m.avoid=0;
 			if(Resupply(m,g.team,Turn,TPS,Defense,RepairPercent)) continue;
 			Handle target=g.target;
 			if(g.mode==CHAOS)
 			{
 				if(!HuntEnemy(g.team,m.target) || !Inside(HuntPosition(m.target)) || Defense.NearEnemyBase(g.team,HuntPosition(m.target),240.0f) || DistanceXZ(pos,HuntPosition(m.target))>450.0f) m.target=0;
-				if(!m.target) m.target=Pick(g.team,pos,targets,false,2,Defense,350.0f);
+				if(m.target==m.avoid) m.target=0;
+				if(!m.target) m.target=Pick(g.team,pos,targets,false,2,Defense,350.0f,m.avoid);
 				target=m.target;
 			}
 			// Answer an immediate field threat without pausing unrelated cohorts.
 			float close=150.0f; Handle danger=0;
 			for(size_t t=0;t<targets.size();++t)
-				if(!targets[t].base && HuntEnemy(g.team,targets[t].h) && Inside(targets[t].pos) &&
+				if(!targets[t].base && targets[t].h!=m.avoid && HuntEnemy(g.team,targets[t].h) && Inside(targets[t].pos) &&
 					(g.mode!=CHAOS || !Defense.NearEnemyBase(g.team,targets[t].pos,240.0f)))
 				{ const float d=DistanceXZ(pos,targets[t].pos); if(d<close) { close=d; danger=targets[t].h; } }
 			if(danger) target=danger;
+			if(target && target==m.avoid) target=0;
 			for(size_t t=0;t<targets.size();++t)
 			{
 				if(target!=previous && targets[t].h==target) ++targets[t].claims;
@@ -433,12 +464,12 @@ bool HuntTactics::Transfer(bool load)
 	for(size_t i=0;i<m_Members.size();++i)
 	{
 		Member &m=m_Members[i]; int data[20]={m.h,m.target,m.lastWho,m.repairSpot,m.group,m.slot,m.lastCmd,m.orderTurn,
-			m.progressTurn,m.stalls,m.searchStep,m.repairTurn,m.repairRetry,m.repairDepot,m.heavy,m.graceTurn,m.flankUntil,m.role,m.damageTurn,0};
+			m.progressTurn,m.stalls,m.searchStep,m.repairTurn,m.repairRetry,m.repairDepot,m.heavy,m.graceTurn,m.flankUntil,m.role,m.damageTurn,m.avoid};
 		if(!(load?Read(data,20):Write(data,20)) || !HuntVector(load,m.goal) || !HuntVector(load,m.progress)) return false;
 		if(!(load?Read(&m.speed,1):Write(&m.speed,1))) return false;
 		if(!(load?Read(&m.targetHealth,1):Write(&m.targetHealth,1))) return false;
 		if(load) { m.h=data[0]; m.target=data[1]; m.lastWho=data[2]; m.repairSpot=data[3]; m.group=data[4]; m.slot=data[5]; m.lastCmd=data[6];
-			m.orderTurn=data[7]; m.progressTurn=data[8]; m.stalls=data[9]; m.searchStep=data[10]; m.repairTurn=data[11]; m.repairRetry=data[12]; m.repairDepot=data[13]; m.heavy=data[14]; m.graceTurn=data[15]; m.flankUntil=data[16]; m.role=data[17]; m.damageTurn=data[18]; }
+			m.orderTurn=data[7]; m.progressTurn=data[8]; m.stalls=data[9]; m.searchStep=data[10]; m.repairTurn=data[11]; m.repairRetry=data[12]; m.repairDepot=data[13]; m.heavy=data[14]; m.graceTurn=data[15]; m.flankUntil=data[16]; m.role=data[17]; m.damageTurn=data[18]; m.avoid=data[19]; }
 		bool group=false; for(size_t g=0;g<m_Groups.size();++g) if(m_Groups[g].id==m.group) group=true;
 		if(!m.h || !members.insert(m.h).second || !group || m.slot<0 || m.slot>1000000 || m.searchStep<0 || m.searchStep>10000000 ||
 			!(m.speed>0 && m.speed<=1000) || !(m.targetHealth>=0 && m.targetHealth<=1) || m.repairDepot<0 || m.repairDepot>2 || m.heavy<0 || m.heavy>1 || m.role<0 || m.role>2) return false;
@@ -449,5 +480,5 @@ void HuntTactics::PostLoad()
 {
 	for(size_t i=0;i<m_Groups.size();++i) ConvertHandles(&m_Groups[i].target,1);
 	for(size_t i=0;i<m_Members.size();++i)
-	{ Member &m=m_Members[i]; ConvertHandles(&m.h,1); ConvertHandles(&m.target,1); ConvertHandles(&m.lastWho,1); ConvertHandles(&m.repairSpot,1); }
+	{ Member &m=m_Members[i]; ConvertHandles(&m.h,1); ConvertHandles(&m.target,1); ConvertHandles(&m.lastWho,1); ConvertHandles(&m.repairSpot,1); ConvertHandles(&m.avoid,1); }
 }

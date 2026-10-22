@@ -28,13 +28,16 @@ private:
 	struct Member
 	{
 		Handle h, target, lastWho, repairSpot;
+		// The target that drew it up a cliff wall, left alone while it stands
+		// above (OnWall in HuntTactics.cpp); 0 none.
+		Handle avoid;
 		int group, slot, lastCmd, orderTurn, progressTurn, stalls, searchStep;
 		int repairTurn, repairRetry, repairDepot, graceTurn, flankUntil;
 		float speed, targetHealth;
 		int damageTurn;
 		int heavy, role; // Adaptive: 0 main force, 1 scout, 2 flank.
 		Vector goal, progress;
-		Member() : h(0),target(0),lastWho(0),repairSpot(0),group(0),slot(0),lastCmd(-1),orderTurn(0),
+		Member() : h(0),target(0),lastWho(0),repairSpot(0),avoid(0),group(0),slot(0),lastCmd(-1),orderTurn(0),
 			progressTurn(0),stalls(0),searchStep(0),repairTurn(0),repairRetry(0),repairDepot(0),graceTurn(0),flankUntil(0),speed(24),heavy(0),
 			goal(0,0,0),progress(0,0,0) { role=0; targetHealth=1; damageTurn=0; }
 	};
@@ -60,7 +63,7 @@ private:
 	bool Resupply(Member &M,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent);
 	void Move(Member &M,const Vector &Goal,int Turn);
 	void Fire(Member &M,Handle Target,int Turn);
-	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0) const;
+	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0) const;
 	void Collect(std::vector<Target> &Targets) const;
 };
 #endif

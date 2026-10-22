@@ -76,6 +76,14 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- Hunt off cliff walls (`HuntTactics::Execute`, `OnWall`): a hunter close
+  to ground that rises more than 45 degrees over 8 m either way (seen in
+  play: Hunt Chaos scouts 48 m up a canyon wall, drawn there by a native
+  Attack on a target on the ridge) leaves its target, goes 40 m down the
+  way the ground falls, and leaves that target alone (`Member::avoid`) while
+  it stands 20 m or more above the hunter's ground; Pick and the near-threat
+  check skip it too. Saved in the member block's spare int, converted on a
+  load or a join. VRV.log: "on a cliff wall ... goes down".
 - Test cheats on Ctrl+, (local games; `UnitOrders::TestCheats` on the
   escape UI timer, keys from Windows): `game.cheat bzbody`, `bztnt`,
   `bzfree`, `bzradar` and `bzeditor` at once, once per press; each is the

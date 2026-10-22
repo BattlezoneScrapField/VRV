@@ -47,7 +47,9 @@ static bool GetPathPoints(const char *name,size_t &count,float *data) {
     for(size_t i=0;i<count;++i) { data[2*i]=edgePath[i].x; data[2*i+1]=edgePath[i].z; }
     return true;
 }
-static float TerrainFindFloor(float,float) { return 0; }
+// A cliff east of cliffX: the ground rises 3 m per metre up to a 60 m ridge.
+static float cliffX=1.0e9f;
+static float TerrainFindFloor(float x,float) { return x>cliffX ? ((x-cliffX)*3.0f<60.0f ? (x-cliffX)*3.0f : 60.0f) : 0.0f; }
 static Vector SafeGroundNear(float x,float z,float) { return Vector(x+groundShift,0,z+groundShift); }
 static bool IsFlatGround(float,float) { return !blocked; }
 static float DistanceXZ(const Vector&a,const Vector&b) { const float x=a.x-b.x,z=a.z-b.z; return sqrtf(x*x+z*z); }
@@ -74,7 +76,7 @@ bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false;
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairAvailable?(int)world.size()-1:0; }
 void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
 static void DunesArea() { terrainMin=-2048; terrainMax=2048; edgePath={Vector(-868.213f,0,-956.440f),Vector(794.800f,0,796.997f)}; }
 static bool InDunes(const Vector &p) { return p.x>=-868.213f && p.x<=794.800f && p.z>=-956.440f && p.z<=796.997f; }
 int main() {
@@ -212,6 +214,30 @@ int main() {
     world[unit].health=0.05f; repairAvailable=true;
     hunt.Start(1,{unit},HuntTactics::CHAOS,0,10,defense,10);
     Check(world[unit].cmd!=CMD_GET_REPAIR && InDunes(world[unit].goal),"an off-map repair station cannot pull a circulating hunter out of bounds");
+    {
+        // A Chaos hunter drawn up a cliff wall by a target on the ridge (seen
+        // in play): it leaves that target, goes down the way the ground falls,
+        // and leaves it alone while it stands above; once it comes down, the
+        // hunter takes it again.
+        Reset(); hunt.Init(); cliffX=100.0f;
+        const Handle climber=Add(1,"CLASS_WINGMAN",60,0);
+        const Handle ridge=Add(2,"CLASS_WINGMAN",150,0); world[ridge].pos.y=60.0f;
+        hunt.Start(1,{climber},HuntTactics::CHAOS,0,10,defense,10);
+        Check(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge,"a Chaos hunter takes the enemy on the ridge");
+        world[climber].pos=Vector(110,32,0); hunt.Execute(10,10,defense,10);
+        Check(world[climber].cmd==CMD_GO && world[climber].goal.x<100.0f && hunt.m_Members[0].target==0 && hunt.m_Members[0].avoid==ridge,
+            "a hunter on a cliff wall leaves its target and goes down the way the ground falls");
+        world[climber].pos=Vector(60,0,0); hunt.Execute(20,10,defense,10);
+        Check(!(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge) && hunt.m_Members[0].avoid==ridge,
+            "the target on the ridge is left alone while it stands above");
+        bytes.clear(); hunt.Save(); cursor=0; HuntTactics wall; Check(wall.Load() && cursor==bytes.size(),"the left-alone target is saved");
+        wall.PostLoad(); Check(wall.m_Members[0].avoid==ridge+10000,"and converted on a load or a join");
+        world[ridge].pos=Vector(90,0,0); hunt.Execute(30,10,defense,10);
+        Check(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge && hunt.m_Members[0].avoid==0,
+            "come down, the target is hunted again");
+        world[climber].pos=Vector(60,30,0); hunt.Execute(40,10,defense,10);
+        Check(world[climber].cmd==CMD_ATTACK,"a hunter in the air above the plain is no wall climber");
+    }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;
 }
