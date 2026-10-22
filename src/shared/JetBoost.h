@@ -37,7 +37,8 @@ struct Rules
 	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres (0 anywhere), tenths (after a whole burn)
 	bool latch;                     // a press burns the whole burn time
 };
-inline Rules DefaultRules() { Rules r = { true, 30, 8, 0, 30, false }; return r; }
+// The owner's: 60 m/s each second for at most 0.6 s, 10 s after a whole burn.
+inline Rules DefaultRules() { Rules r = { true, 60, 6, 0, 100, false }; return r; }
 inline Rules NetworkRules() { Rules r = DefaultRules(); r.latch = true; return r; }
 // Tenths of a second in turns, at least one for a nonzero time.
 inline int Turns(int Tenths, int TPS)

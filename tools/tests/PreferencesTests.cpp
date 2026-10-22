@@ -540,10 +540,10 @@ int main(int argc,char **argv) {
         "Hit flash is faint and short by default and an orders-page setting");
     // Jet: on, thrust 30 m/s2 for 0.8 s from below 4 m, keys Alt and none; the player's own, shown in the main menu too.
     Check(!strcmp(VrvPreferences::options[VrvPreferences::JET].name,"vrv.jet.on") && global[VrvPreferences::JET]==1 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::JET+1].name,"vrv.jet.thrust") && global[VrvPreferences::JET+1]==30 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::JET+2].name,"vrv.jet.burn") && global[VrvPreferences::JET+2]==8 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET+1].name,"vrv.jet.thrust") && global[VrvPreferences::JET+1]==60 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET+2].name,"vrv.jet.burn") && global[VrvPreferences::JET+2]==6 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+3].name,"vrv.jet.ground") && global[VrvPreferences::JET+3]==4 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::JET+4].name,"vrv.jet.cooldown") && global[VrvPreferences::JET+4]==30 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::JET+4].name,"vrv.jet.cooldown") && global[VrvPreferences::JET+4]==100 &&
         VrvPreferences::JET_KEY==VrvPreferences::JET+5 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET_KEY].name,"vrv.jet.key1") && global[VrvPreferences::JET_KEY]==0x12 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET_KEY+1].name,"vrv.jet.key2") && global[VrvPreferences::JET_KEY+1]==0 &&
@@ -552,7 +552,7 @@ int main(int argc,char **argv) {
         !strcmp(VrvPreferences::options[VrvPreferences::ORDERS].name,"options.instant.bool4") &&
         !strcmp(VrvPreferences::options[VrvPreferences::GRAPHICS].name,"options.graphics.defaultfov") &&
         VrvPreferences::MenuSetting(VrvPreferences::JET+1) && VrvPreferences::MenuSetting(VrvPreferences::JET_KEY+1),
-        "Jet is on by default at 30 m/s2 for 0.8 s from below 4 m on Alt, before the landing page");
+        "Jet is on by default at 60 m/s2 for 0.6 s, 10 s after a whole burn, on Alt, before the landing page");
     {
         char name[48];
         VrvPreferences::KeyName(0x7E,name,sizeof(name)); const bool f15=!strcmp(name,"F15");

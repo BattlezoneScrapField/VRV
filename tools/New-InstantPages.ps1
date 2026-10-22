@@ -987,10 +987,10 @@ $OrderOptions = @(
 	# (m/s each second), burn (tenths of a second), start height (m), cooldown
 	# (tenths of a second), two keys (Windows key codes, 0 none; Alt and none).
 	@{ Var = "vrv.jet.on"; Min = 0; Max = 1; Default = 1 }
-	@{ Var = "vrv.jet.thrust"; Min = 10; Max = 80; Default = 30 }
-	@{ Var = "vrv.jet.burn"; Min = 1; Max = 30; Default = 8 }
+	@{ Var = "vrv.jet.thrust"; Min = 10; Max = 80; Default = 60 }
+	@{ Var = "vrv.jet.burn"; Min = 1; Max = 30; Default = 6 }
 	@{ Var = "vrv.jet.ground"; Min = 1; Max = 10; Default = 4 }
-	@{ Var = "vrv.jet.cooldown"; Min = 0; Max = 300; Default = 30 }
+	@{ Var = "vrv.jet.cooldown"; Min = 0; Max = 300; Default = 100 }
 	@{ Var = "vrv.jet.key1"; Min = 0; Max = 255; Default = 18 }
 	@{ Var = "vrv.jet.key2"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
@@ -1517,7 +1517,7 @@ function Write-EscapeJet([string]$Path) {
 	& $slider "CooldownSlider" 98 "vrv.jet.cooldown"
 	& $title "Note" 156 "One burn per press, anywhere: hold the key for a long push, tap it for a short one; the next needs the key let go and the cooldown run out." $null "TINY"
 	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
-	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 3.0 s: about 13 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
+	& $title "LocalNote" 180 "Defaults: Alt, 60, 0.6 s, 10 s: about 40 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
 	# Network games (UnitOrders::PlayerJets): one set of rules for all, and
 	# the game's own synced Special Weapon key.
 	& $title "NetworkNote" 236 "Special Weapon (Input > Control) fires it too, unless the craft has a special weapon. Online: only that key, defaults for all." $null "TINY"

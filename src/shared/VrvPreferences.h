@@ -87,14 +87,16 @@ static const Option options[COUNT] = {
 	// JetBoost.h), the player's own control: the jet key pushes the craft
 	// along its own up with the thrust (metres per second, each second) for
 	// the burn (tenths of a second), anywhere, once per cooldown (tenths of a
-	// second, from the burn's start). On by default; about 13 m up from level
-	// ground with the defaults, every 3 s at most. Two keys, Windows key codes the player binds on the
-	// page (UnitOrders::JetKeys), 0 none: Alt and none by default.
+	// second, after a whole burn; a shorter one waits its share). On by
+	// default, the owner's values: 60 m/s each second for 0.6 s, about 40 m
+	// up from level ground, 10 s after a whole burn. Two keys, Windows key
+	// codes the player binds on the page (UnitOrders::JetKeys), 0 none: Alt
+	// and none by default.
 	{ "vrv.jet.on", 0, 1, 1 },
-	{ "vrv.jet.thrust", 10, 80, 30 },
-	{ "vrv.jet.burn", 1, 30, 8 },
+	{ "vrv.jet.thrust", 10, 80, 60 },
+	{ "vrv.jet.burn", 1, 30, 6 },
 	{ "vrv.jet.ground", 1, 10, 4 }, // the old start height: kept in profiles, unused (the jet fires anywhere)
-	{ "vrv.jet.cooldown", 0, 300, 30 },
+	{ "vrv.jet.cooldown", 0, 300, 100 },
 	{ "vrv.jet.key1", 0, 255, 18 }, // Alt
 	{ "vrv.jet.key2", 0, 255, 0 },
 	{ "vrv.escape.landing", 0, 2, 0 }, // Local UI only, never mission/lockstep state.
