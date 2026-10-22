@@ -76,6 +76,12 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- Build sparks: `mod/Data/Effects/sparker.odf`, VRV's own, found before
+  the game's (`BuildSparkConfig` defaults to "sparker"; Hadean and Cerberi
+  keep theirs). The game's are faint blue twirl puffs; VRV throws bright
+  glowing sparks (`sim_ember`, a `plasma.tga` head and a 0.3 s `draw_trail`)
+  that fall and fade, around brighter, shorter puffs, with a steady blue
+  `draw_light` on the build, after the first Battlezone II.
 - Wrecks are named by the craft (Nielk1's advice): `ProjectWrecks` writes
   `[VrvWreck] odf = "vrv_wreck_<odf>"` into each craft ODF it turns the
   crash off for, and `SpawnClassicWreck` builds the wreck that line names

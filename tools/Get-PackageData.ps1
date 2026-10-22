@@ -89,6 +89,7 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Escape/vrv_escape_jet.cfg',
 	'Data/Config/Game/vrv_jet_hud.cfg',
+	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',

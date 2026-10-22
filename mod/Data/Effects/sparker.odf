@@ -1,0 +1,91 @@
+// VRV: the build effect's sparks (BuildSparkConfig "sparker", the default of
+// every factory, recycler and constructor that sets none). The game's own is
+// a few faint blue puffs; this one throws bright glowing sparks with short
+// trails that fall and fade, around a glowing core, and lights the build in
+// blue, as the first Battlezone II did. VRV's own file, found before the
+// game's (Mod.cfg mounts VRV first); races with their own build sparks keep
+// theirs.
+
+[Sparker]
+baseName = "sparker"
+simulateBase = "sim_smoke"
+renderBase = "draw_multi"
+renderCount = 3
+renderName1 = "sparker.glow"
+renderName2 = "sparker.sparks"
+renderName3 = "sparker.light"
+
+// The core: a few bright blue puffs, short-lived.
+[Glow]
+renderBase = "draw_emit"
+emitName = "sparker.glowpuff"
+emitDelay = 0.08
+emitVelocity = "0.0 1.0 0.0"
+emitVariance = "2.0 1.0 2.0"
+emitPosVariance = "1.0 1.0 1.0"
+
+[GlowPuff]
+simulateBase = "sim_smoke"
+lifeTime = 1.2
+renderBase = "draw_twirl"
+textureName = "flame.tga"
+textureBlend = "one one modulate"
+startColor = "90 170 255 255"
+finishColor = "0 40 255 0"
+startRadius = 1.4
+finishRadius = 0.2
+animateTime = 1.2
+rotationRate = 6.0
+
+// The sparks: thrown up and out, they fall under gravity (sim_ember), a hot
+// white-blue head with a blue trail behind it.
+[Sparks]
+renderBase = "draw_emit"
+emitName = "sparker.spark"
+emitDelay = 0.02
+emitDelayVar = 0.02
+emitVelocity = "0.0 9.0 0.0"
+emitVariance = "16.0 10.0 16.0"
+emitPosVariance = "1.0 1.0 1.0"
+
+[Spark]
+simulateBase = "sim_ember"
+lifeTime = 1.4
+renderBase = "draw_multi"
+renderCount = 2
+renderName1 = "sparker.sparkhead"
+renderName2 = "sparker.sparktail"
+
+[SparkHead]
+renderBase = "draw_sprite"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "200 230 255 255"
+finishColor = "0 80 255 0"
+startRadius = 0.35
+finishRadius = 0.1
+animateTime = 1.4
+
+[SparkTail]
+renderBase = "draw_trail"
+textureName = "trail.tga"
+textureBlend = "one one modulate"
+startColor = "120 190 255 255"
+finishColor = "0 50 255 0"
+startRadius = 0.12
+finishRadius = 0.0
+segmentTime = 0.05
+trailTime = 0.3
+
+// A steady blue light on the build while it lasts.
+[Light]
+renderBase = "draw_light"
+startColor = "40 110 255 255"
+finishColor = "40 110 255 255"
+startRadius = 14.0
+finishRadius = 14.0
+animateTime = 1.0
+attenuateConstant = 1.0
+attenuateLinear = 0.0
+attenuateQuadratic = 15.0
+lensFlare = 0
