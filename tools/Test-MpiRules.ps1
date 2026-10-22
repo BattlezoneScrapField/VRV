@@ -86,6 +86,14 @@ Assert ($execute.Contains("if(CanUseTacticalInput())`n`t`t`tUpdateAutoTarget(loc
 # HNTI: every team's Secure Pools mode reaches a joining player.
 Assert ($orders.Contains('int tag = kTAIL_TAG18;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
+# A handle's value is no decision: a joining player converts every handle,
+# so a side, a delay or an order chosen from it parts the machines.
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repo 'src\shared') -Filter '*.cpp') {
+	$text = [IO.File]::ReadAllText($file.FullName)
+	foreach ($m in [regex]::Matches($text, '(?m)^[^/\r\n]*(\.h\s*%\s*\d|\(\s*h\s*&\s*1\s*\)|\bh\s*%\s*\d)')) {
+		if ($m.Value -notmatch 's_ThreatReach') { Assert $false "$($file.Name): a decision from a handle's value: $($m.Value.Trim())" }
+	}
+}
 # A network game preloads VRV's wrecks and effect carriers as the stock
 # mission preloads its recyclers (no "MP late-loading" stall in play).
 $boot = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))

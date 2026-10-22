@@ -1642,7 +1642,10 @@ bool UnitDefense::UnblockLineOfFire(Handle h, Handle Target, Vector &OutFlankPos
 		const float lat = relX * rx + relZ * rz;
 		if(fabsf(lat) < 7.5f)
 		{
-			float side = (lat > 1.0f) ? -1.0f : ((lat < -1.0f) ? 1.0f : ((h & 1) ? 1.0f : -1.0f));
+			// Dead ahead: a side by where the unit stands, never by its handle
+			// (a joining player converts handles, and would go the other way).
+			const int parity = ((int)floorf(pos.x) + (int)floorf(pos.z)) & 1;
+			float side = (lat > 1.0f) ? -1.0f : ((lat < -1.0f) ? 1.0f : (parity ? 1.0f : -1.0f));
 			OutFlankPos = SafeGroundNear(pos.x + fx * 6.0f + rx * side * 22.0f, pos.z + fz * 6.0f + rz * side * 22.0f, 25.0f);
 			return true;
 		}
@@ -2452,7 +2455,9 @@ void UnitDefense::Patrol(int u, const TeamView &V, int TPS)
 		U.orderWho = 0;
 	}
 	const int seconds = U.heavy ? kPATROL_SECONDS_HEAVY : kPATROL_SECONDS;
-	U.nextPatrol = m_Turn + (seconds + (int)(U.h % 5)) * TPS;
+	// Staggered by the unit's place in the list, which a join keeps (its
+	// handle does not: a joining player converts them).
+	U.nextPatrol = m_Turn + (seconds + u % 5) * TPS;
 	U.state = STATE_PATROL;
 	U.target = 0;
 	U.respondPost = 0;
@@ -4269,7 +4274,7 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 			U.viaZ = route.z;
 			GiveGoto(u, ((route.x != 0.0f) || (route.z != 0.0f)) ? route : goal);
 			const int seconds = U.heavy ? kPATROL_SECONDS_HEAVY : kPATROL_SECONDS;
-			U.nextPatrol = m_Turn + (seconds + (int)(U.h % 5)) * m_TPS;
+			U.nextPatrol = m_Turn + (seconds + u % 5) * m_TPS;
 		}
 		++startedCount;
 		VrvLog("Secure Pools: team %d unit %d -> %s pool at (%.0f, %.0f) (safe route)",
