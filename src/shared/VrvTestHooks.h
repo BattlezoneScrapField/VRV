@@ -333,11 +333,61 @@ static inline void VrvTestHitFlash(int Turn, int TPS)
 	}
 }
 
+// names: whether a craft's name over it (SetObjectiveName) can carry a meter,
+// a look for a shield's state: three enemy scouts held 40 m in front of the
+// player, named with a bar meter, a percentage and a meter that runs down
+// once a second.
+static inline void VrvTestNames(int Turn, int TPS)
+{
+	static int s_First = -1, s_Left = 8;
+	static Handle s_Unit[3];
+	if(s_First < 0)
+		s_First = Turn;
+	if(Turn == s_First + 4 * TPS)
+	{
+		const char *odf = NULL;
+		for(const char *name : { "fvscout_vsr", "fvscout", "ivscout_vsr", "ivscout" })
+			if(DoesODFExist(name)) { odf = name; break; }
+		Matrix pm;
+		GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+		const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+		const Vector r(f.z, 0.0f, -f.x);
+		for(int i = 0; odf && (i < 3); ++i)
+		{
+			const float x = pm.posit.x + f.x * 40.0f + r.x * (i - 1) * 18.0f, z = pm.posit.z + f.z * 40.0f + r.z * (i - 1) * 18.0f;
+			s_Unit[i] = BuildObject(odf, 2, Vector(x, TerrainFindFloor(x, z) + 3.0f, z));
+			SetIndependence(s_Unit[i], 0);
+			Stop(s_Unit[i], 1);
+		}
+		if(odf)
+		{
+			SetObjectiveName(s_Unit[0], "Scout [||||||||]");
+			SetObjectiveName(s_Unit[2], "Scout 35%");
+		}
+		VrvLog("TEST names: %s %d %d %d", odf ? odf : "none", s_Unit[0], s_Unit[1], s_Unit[2]);
+	}
+	if((Turn > s_First + 4 * TPS) && ((Turn - s_First) % TPS == 0) && IsAround(s_Unit[1]))
+	{
+		char name[64] = "Scout [";
+		for(int i = 0; i < 8; ++i) strcat_s(name, (i < s_Left) ? "|" : ".");
+		strcat_s(name, "]");
+		SetObjectiveName(s_Unit[1], name);
+		VrvLog("TEST names: middle '%s', reads back '%s'", name, GetObjectiveName(s_Unit[1]));
+		s_Left = (s_Left > 0) ? s_Left - 1 : 8;
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "names") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestNames(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "hitflash") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestHitFlash(Turn, TPS);
