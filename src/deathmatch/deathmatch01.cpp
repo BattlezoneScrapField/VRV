@@ -2042,8 +2042,13 @@ void Deathmatch01::Execute(void)
 				m_Flying[i] = false; // clear flag so we don't check until they're dead
 				if(PlayerH)
 				{
+					// Flying means the respawn picked a craft (a pilot of the
+					// list comes back as that pilot, not flying). A random
+					// respawn picks again here: a pilot this time would leave
+					// the player on foot, so it picks once more, up to 8 times.
 					const char *ODF = GetNextVehicleODF(i, true);
-					// A pilot as the next vehicle: nothing to build.
+					for(int pick = 1; (pick < 8) && IsPersonODF(ODF); ++pick)
+						ODF = GetNextVehicleODF(i, true);
 					Handle h = IsPersonODF(ODF) ? 0 : BuildEmptyCraftNear(PlayerH, ODF, i, RespawnMinRadiusAway, RespawnMaxRadiusAway);
 					if(h)
 					{
