@@ -50,7 +50,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG19;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -89,8 +89,13 @@ Assert ($shieldHud -and -not $shieldHud.Contains('ShieldOf(')) 'The shield and t
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n\}').Value
 Assert ($execute.Contains("if(CanUseTacticalInput())`n`t`t`tUpdateAutoTarget(localTeam, TPS);") -or $execute.Contains("if(CanUseTacticalInput())`r`n`t`t`tUpdateAutoTarget(localTeam, TPS);")) 'Auto Target runs only in a local game or for a sole MPI host.'
 # HNTI: every team's Secure Pools mode reaches a joining player.
-Assert ($orders.Contains('int tag = kTAIL_TAG18;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG19;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
+# HNTJ: each Heal All truck's handoff window (the turn of its last order)
+# reaches a joining player, who would otherwise end a medic's job on a
+# command still queued that the host keeps.
+Assert ($orders.Contains('ret = ret && m_Heal.TransferOrderTurns(false);') -and $orders.Contains('if(hasOrderTurns && !m_Heal.TransferOrderTurns(true))') -and
+	$heal.Contains('return Loading ? Read(m_OrderTurn, MAX_TRUCKS) : Write(m_OrderTurn, MAX_TRUCKS);')) 'A joining player gets every medic''s handoff window (HNTJ).'
 # A handle's value is no decision: a joining player converts every handle,
 # so a side, a delay or an order chosen from it parts the machines.
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repo 'src\shared') -Filter '*.cpp') {

@@ -41,7 +41,7 @@ int main()
 	RANGE(Strategy02, b, bool); RANGE(Strategy02, f, float); RANGE(Strategy02, h, Handle); RANGE(Strategy02, i, int);
 	RANGE(instantMission, b, bool); RANGE(instantMission, f, float); RANGE(instantMission, h, Handle); RANGE(instantMission, i, int);
 	SIZE("UnitOrders", UnitOrders::m_Tail); SIZE("UnitOrders", UnitOrders::m_Build);
-	SIZE("HealAll", HealAll::Settings); SIZE("HealAll", HealAll::m_Truck);
+	SIZE("HealAll", HealAll::Settings); SIZE("HealAll", HealAll::m_Truck); SIZE("HealAll", HealAll::m_OrderTurn);
 	SIZE("UnitDefense", UnitDefense::m_Unit[0]); SIZE("UnitDefense", UnitDefense::m_Turret[0]); SIZE("UnitDefense", UnitDefense::m_Foe[0]);
 	SIZE("UnitDefense", UnitDefense::m_ScavEntry[0]); SIZE("UnitDefense", UnitDefense::m_Gun[0]); SIZE("UnitDefense", UnitDefense::m_Soft[0]);
 	SIZE("UnitDefense", UnitDefense::m_Pod[0]); SIZE("UnitDefense", UnitDefense::m_ScrapZone[0]);

@@ -81,6 +81,10 @@ public:
 	bool LoadTail(bool missionSave, bool TrucksBefore314 = false);
 	bool PostLoadTail(bool missionSave);
 	bool Loaded(void) const { return m_Loaded; }
+	// The turn of each truck's last order (m_OrderTurn), at the end of
+	// UnitOrders' tail from HNTJ on: a joining player keeps the handoff
+	// window the others keep.
+	bool TransferOrderTurns(bool Loading);
 
 private:
 	enum { ROLE_NONE, ROLE_BASE, ROLE_MEDIC };
@@ -97,7 +101,7 @@ private:
 		int order;        // the command Heal All gave it last
 		Handle orderWho;  // and its target
 		int nextLook;     // turn of its next look around
-		int retreatUntil; // ROLE_MEDIC: falling back until this turn (not saved)
+		int retreatUntil; // ROLE_MEDIC: falling back until this turn
 		float goX, goZ;   // where its own Go To goes (0 0: none of ours)
 	};
 
@@ -134,7 +138,7 @@ private:
 
 	// When each truck last got an order from Heal All. A queued command can
 	// still show the previous order for a few turns; the job is not the
-	// player's during that handoff.
+	// player's during that handoff. Saved apart (TransferOrderTurns).
 	int m_OrderTurn[MAX_TRUCKS];
 
 	// Not saved: rebuilt by every plan.

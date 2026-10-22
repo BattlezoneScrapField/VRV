@@ -149,6 +149,10 @@ static const int kTAIL_TAG17 = 0x48544E48; // HNTH: HNTG followed by the craft's
 // player joining later read none and ran that team's secure units on the
 // default mode, apart from the host.
 static const int kTAIL_TAG18 = 0x49544E48;
+// HNTJ: HNTI followed by the turn of each Heal All truck's last order (the
+// handoff window, HealAll::PlayerOrder): a player joining later had none and
+// ended a medic's job on a command still queued, which the host kept.
+static const int kTAIL_TAG19 = 0x4A544E48;
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -5106,7 +5110,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG18;
+	int tag = kTAIL_TAG19;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -5135,6 +5139,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 		int mode = m_Defense.GetSecureMode(team);
 		ret = ret && Write(&mode, 1);
 	}
+	ret = ret && m_Heal.TransferOrderTurns(false);
 	return ret;
 }
 
@@ -5285,11 +5290,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasOrderTurns = tag == kTAIL_TAG19;
+	if(hasOrderTurns) tag = kTAIL_TAG18;
 	const bool hasTeamModes = tag == kTAIL_TAG18;
 	if(hasTeamModes) tag = kTAIL_TAG17;
 	const bool hasShields = tag == kTAIL_TAG17;
@@ -5393,6 +5400,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 			return false;
 		m_Defense.SetSecureMode(team, mode);
 	}
+	if(hasOrderTurns && !m_Heal.TransferOrderTurns(true))
+		return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;

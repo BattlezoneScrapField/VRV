@@ -57,6 +57,7 @@ void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings)
 const char *HealAll::ModeName(int) { return "fixture"; }
 bool HealAll::SaveTail(bool) { return Write(&m_Settings,(int)sizeof(m_Settings)); }
 bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
+bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTurn,MAX_TRUCKS) : Write(m_OrderTurn,MAX_TRUCKS); }
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
@@ -322,6 +323,8 @@ int main(int argc,char **argv) {
         { Shield::State hit; hit.capacity=200; hit.points=50; hit.rechargeLeft=300; source.m_Shields[654]=hit; }
         // Another team's Secure Pools mode (the sole host's own orders for it).
         source.m_Defense.SetSecureMode(4,UnitDefense::SECURE_AGGRESSIVE);
+        // A medic's last order from Heal All, inside the handoff window.
+        source.m_Heal.m_OrderTurn[2]=777;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -346,11 +349,20 @@ int main(int argc,char **argv) {
             restored.m_Shields[654].rechargeLeft==300,"HNTH: a joining player continues every craft's shield and its recharge");
         Check(restored.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE,
             "HNTI: a joining player runs every team's Secure Pools mode as the host does");
+        Check(restored.m_Heal.m_OrderTurn[2]==777,"HNTJ: a joining player keeps each medic's handoff window as the host does");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x49544E48 && restored.ApcTailFollows(),"HNTI announces the APC block that follows the mission tail");
+        Check(originalTag==0x4A544E48 && restored.ApcTailFollows(),"HNTJ announces the APC block that follows the mission tail");
+        if(originalTag==0x4A544E48) {
+            // HNTI is HNTJ without the Heal All trucks' order turns at its end.
+            historical.resize(historical.size()-HealAll::MAX_TRUCKS*sizeof(int));
+            const int tag18=0x49544E48;memcpy(historical.data(),&tag18,4);bytes=historical;cursor=0;
+            UnitOrders old18;Check(old18.LoadTail(false)&&cursor==bytes.size()&&old18.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE&&
+                old18.m_Heal.m_OrderTurn[2]==0,"HNTI loads its exact layout and reads no order turns");
+            originalTag=tag18;
+        }
         if(originalTag==0x49544E48) {
             // HNTH is HNTI without every team's Secure Pools mode at its end.
             historical.resize(historical.size()-MAX_TEAMS*sizeof(int));

@@ -1274,6 +1274,11 @@ bool HealAll::LoadTail(bool missionSave, bool TrucksBefore314)
 	return true;
 }
 
+bool HealAll::TransferOrderTurns(bool Loading)
+{
+	return Loading ? Read(m_OrderTurn, MAX_TRUCKS) : Write(m_OrderTurn, MAX_TRUCKS);
+}
+
 bool HealAll::PostLoadTail(bool missionSave)
 {
 	if(missionSave || !m_Loaded)
