@@ -78,6 +78,12 @@ int main(void)
 {
 	using namespace vrv::hud;
 	Check(UiScale(0) == 1.0f && UiScale(2) == 2.0f && UiScale(3) == 2.5f && UiScale(-1) == 2.0f && UiScale(9) == 2.0f, "the UI scale by its step");
+	// The owner's launch.ini (the game read gameuiscale 0 while its HUD was at 2.0).
+	const std::string launch = "[config]\r\nglobalConfigWorkshopId = 3820486276\r\nhudScale = 9.0\r\n\r\n[video]\r\nadapter = 0\r\n"
+		"resolution = 1920x1080\r\nhudScale = 2.000000\r\n\r\n[mpSort]\r\nsortKey = 0\r\n";
+	Check(LaunchHudScale(launch) == 2.0f, "launch.ini [video] hudScale");
+	Check(LaunchHudScale("[video]\nhudScale=1.5\n") == 1.5f && LaunchHudScale("[video]\nadapter = 0\n") == 0.0f &&
+		LaunchHudScale("[config]\nhudScale = 2.0\n") == 0.0f && LaunchHudScale("[video]\nhudScale = 40\n") == 0.0f, "hudScale only from [video], within reason");
 	// The game's own settings (GamePrefs.ini) at 1920 x 1080: the owner's sketch.
 	const Rect stock = TargetViewRect(DefaultTargetView(), 1920, 1080);
 	Check(stock.x == 1430 && stock.y == 60 && stock.w == 480 && stock.h == 270, "the game's own view at 1920 x 1080");

@@ -41,6 +41,28 @@ void GameClientSize(int& width,int& height)
     width=(found.width>=320)?found.width:GetSystemMetrics(SM_CXSCREEN);
     height=(found.height>=240)?found.height:GetSystemMetrics(SM_CYSCREEN);
 }
+// The UI scale the game started with (TargetHud.h LaunchHudScale): launch.ini
+// is in the game's My Documents folder, the profile's or its parent (the
+// profile is VRV's own sub folder); 0 without one.
+float LaunchHudScale()
+{
+    size_t length=0; GetOutputPath(length,nullptr);
+    if(!length || length>32768) return 0.0f;
+    std::wstring profile(length,L'\0');
+    if(!GetOutputPath(length,&profile[0])) return 0.0f;
+    profile.resize(wcslen(profile.c_str()));
+    std::filesystem::path folder(profile);
+    for(int up=0;up<2;++up,folder=folder.parent_path()) {
+        std::error_code error;
+        const auto file=folder/L"launch.ini";
+        if(!std::filesystem::is_regular_file(file,error)) continue;
+        std::ifstream in(file,std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+        const float scale=vrv::hud::LaunchHudScale(text);
+        if(scale>0.0f) return scale;
+    }
+    return 0.0f;
+}
 // The player's target camera view settings (gameprefs.TargetView*, the
 // game's own variables); a value out of reason keeps the game's default.
 vrv::hud::TargetView CurrentTargetView()
@@ -270,10 +292,13 @@ bool PrepareWorkshopRuntimeData()
             int width=0,height=0;
             GameClientSize(width,height);
             const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
-            const float scale=vrv::hud::UiScale(IFace_GetInteger("options.graphics.gameuiscale"));
+            const int step=IFace_GetInteger("options.graphics.gameuiscale");
+            const float launch=LaunchHudScale();
+            const float scale=(launch>0.0f)?launch:vrv::hud::UiScale(step);
             const auto units=vrv::hud::InUnits(view,scale);
             for(auto& file:vrv::hud::TargetHudFiles(units,vrv::hud::Round(static_cast<float>(height)/scale),scale)) projected.emplace(std::move(file));
-            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window; UI scale %.1f",view.x,view.y,view.w,view.h,width,height,scale);
+            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
+                view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         // Read every original before mounting output. Refreshing the same game

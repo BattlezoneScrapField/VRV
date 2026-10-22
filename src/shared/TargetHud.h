@@ -2,6 +2,7 @@
 #define VRV_TARGET_HUD_H
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -16,7 +17,8 @@
 // (plain colour, each segment's own size) into the runtime projection
 // (WorkshopBootstrap), loaded at HUD scale as the jet's band is (unscaled,
 // nothing showed in play): units of Scale pixels, the game's UI scale
-// (options.graphics.gameuiscale: 1.0 and 0.5 more a step).
+// (launch.ini hudScale, else options.graphics.gameuiscale: 1.0 and 0.5
+// more a step).
 // UnitOrders::ShieldHud lights them.
 namespace vrv { namespace hud {
 struct TargetView { float widthMult, heightMult, xMult, xDiff, yMult, yDiff; };
@@ -46,6 +48,35 @@ inline Rect TargetViewRect(const TargetView &View, int Width, int Height)
 
 // The game's UI scale (pixels a HUD unit) from options.graphics.gameuiscale.
 inline float UiScale(int Step) { return ((Step >= 0) && (Step <= 8)) ? 1.0f + 0.5f * (float)Step : 2.0f; }
+
+// The UI scale the game started with: launch.ini [video] hudScale (in play
+// options.graphics.gameuiscale read 0 while the owner's HUD was at 2.0, and
+// the bars landed twice as far, off the screen). 0 when it has none.
+inline float LaunchHudScale(const std::string &Ini)
+{
+	bool video = false;
+	size_t at = 0;
+	while(at < Ini.size())
+	{
+		size_t end = Ini.find('\n', at);
+		if(end == std::string::npos) end = Ini.size();
+		std::string line = Ini.substr(at, end - at);
+		at = end + 1;
+		while(!line.empty() && ((line.back() == '\r') || (line.back() == ' ') || (line.back() == '\t'))) line.pop_back();
+		size_t first = line.find_first_not_of(" \t");
+		if(first == std::string::npos) continue;
+		line = line.substr(first);
+		if(line[0] == '[') { video = (line == "[video]"); continue; }
+		const size_t equals = line.find('=');
+		if(!video || (equals == std::string::npos)) continue;
+		std::string key = line.substr(0, equals);
+		while(!key.empty() && ((key.back() == ' ') || (key.back() == '\t'))) key.pop_back();
+		if(key != "hudScale") continue;
+		const float value = (float)atof(line.c_str() + equals + 1);
+		return ((value >= 0.5f) && (value <= 8.0f)) ? value : 0.0f;
+	}
+	return 0.0f;
+}
 
 // A rectangle in pixels as HUD units of Scale pixels.
 inline Rect InUnits(const Rect &Px, float Scale)
