@@ -79,6 +79,11 @@ Assert ($orders.Contains('ret = ret && TransferShields(false);') -and $orders.Co
 Assert ($shieldHit.Contains('(World == 0) ? ShieldOf(Victim) : VisualShieldOf(Victim)') -and
 	[regex]::Match($orders, '(?s)void UnitOrders::Shields\(.*?\n\}').Value.Contains('m_VisualShields.clear();') -and
 	-not [regex]::Match($orders, '(?s)bool UnitOrders::TransferShields\(.*?\n\}').Value.Contains('m_VisualShields')) 'Visual worlds hit copies of the lockstep shields, dropped every turn and never saved.'
+# The HUD looks shields up and never makes one: the player's ship and target
+# are each machine's own, and a shield made for them would be that machine's
+# alone.
+$shieldHud = [regex]::Match($orders, '(?s)void UnitOrders::ShieldHud\(.*?\n\}').Value + [regex]::Match($orders, '(?s)void UnitOrders::TargetHud\(.*?\n\}').Value
+Assert ($shieldHud -and -not $shieldHud.Contains('ShieldOf(')) 'The shield and target HUD only look shields up.'
 # Auto Target sets the player's target on this machine alone: with other
 # players it would part their weapons.
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n\}').Value

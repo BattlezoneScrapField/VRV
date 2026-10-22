@@ -4649,7 +4649,11 @@ void UnitOrders::ShieldHud(void)
 	if(!show)
 		return;
 	// The band: 0..10 lit, or 100 + 0..10 dim while a broken one recharges.
-	const Shield::State &own = ShieldOf(me);
+	// Looked up, never made (the ship is this machine's own); one not hit
+	// yet is whole.
+	Shield::State whole = { 1.0f, 1.0f, 0 };
+	const auto known = m_Shields.find(me);
+	const Shield::State &own = (known != m_Shields.end()) ? known->second : whole;
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
 	const int lit = (own.points > 0.0f) ? (int)(Shield::Share(own) * (float)kSHIELD_SEGMENTS + 0.999f) :
 		100 + (int)(Shield::Recharged(own, ShieldRules().recharge * TPS) * (float)kSHIELD_SEGMENTS);
@@ -4735,7 +4739,12 @@ void UnitOrders::TargetHud(bool Hud)
 		}
 		m_TargetAmmoLit = ally ? lit : -1;
 	}
-	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(Shield::Share(ShieldOf(target)) * (float)segments + 0.999f) : -1;
+	// Looked up, never made: the target is this machine's own, and a shield
+	// made here (its capacity from the hull now) would be this machine's
+	// alone. One not hit yet is whole.
+	const auto known = m_Shields.find(target);
+	const float share = (known != m_Shields.end()) ? Shield::Share(known->second) : 1.0f;
+	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(share * (float)segments + 0.999f) : -1;
 	if(shield != m_TargetLit)
 	{
 		for(int i = 1; i <= segments; ++i)
