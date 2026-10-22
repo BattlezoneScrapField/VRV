@@ -320,6 +320,8 @@ int main(int argc,char **argv) {
         source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
         source.m_Jets[3].burnLeft=2;source.m_Jets[3].burnTotal=8;source.m_Jets[3].burnUsed=6;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
         { Shield::State hit; hit.capacity=200; hit.points=50; hit.rechargeLeft=300; source.m_Shields[654]=hit; }
+        // Another team's Secure Pools mode (the sole host's own orders for it).
+        source.m_Defense.SetSecureMode(4,UnitDefense::SECURE_AGGRESSIVE);
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -342,11 +344,21 @@ int main(int argc,char **argv) {
             "HNTG: a joining player continues each team's jet burn, its use and cooldown");
         Check(restored.m_Shields.size()==1&&restored.m_Shields.count(654)&&restored.m_Shields[654].capacity==200&&restored.m_Shields[654].points==50&&
             restored.m_Shields[654].rechargeLeft==300,"HNTH: a joining player continues every craft's shield and its recharge");
+        Check(restored.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE,
+            "HNTI: a joining player runs every team's Secure Pools mode as the host does");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x48544E48 && restored.ApcTailFollows(),"HNTH announces the APC block that follows the mission tail");
+        Check(originalTag==0x49544E48 && restored.ApcTailFollows(),"HNTI announces the APC block that follows the mission tail");
+        if(originalTag==0x49544E48) {
+            // HNTH is HNTI without every team's Secure Pools mode at its end.
+            historical.resize(historical.size()-MAX_TEAMS*sizeof(int));
+            const int tag17=0x48544E48;memcpy(historical.data(),&tag17,4);bytes=historical;cursor=0;
+            UnitOrders old17;Check(old17.LoadTail(false)&&cursor==bytes.size()&&old17.m_Shields.size()==1&&
+                old17.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_SIDE,"HNTH loads its exact layout; other teams' Secure Pools modes stay the default");
+            originalTag=tag17;
+        }
         if(originalTag==0x48544E48) {
             // HNTG is HNTH without the shields at its end: their count, then a handle and recharge, a capacity and points each.
             historical.resize(historical.size()-(sizeof(int)+2*sizeof(int)+2*sizeof(float)));
@@ -608,6 +620,10 @@ int main(int argc,char **argv) {
             "the main menu's values are the profile's VRV settings");
         Check(!strstr(text,"inputbind.") && !strstr(text,"options.instant.bool4 ") && !strstr(text,"options.graphics.") && !strstr(text,"vrv.menu.shown"),
             "the main menu's values leave out the input scales, hover aces, graphics and the shown mark");
+        // The jet keys' names are text: bare, "-" (no key) read as a number
+        // in play ("Error : (col 15) Numeric value required", 2026-10-22).
+        Check(strstr(text,"Cmd(\"vrv.jet.name2 '-'\");\n")!=NULL && strstr(text,"Cmd(\"vrv.jet.name1 '")!=NULL && !strstr(text,"Cmd(\"vrv.jet.name2 -\")"),
+            "the jet keys' names are quoted as the game's own cfgs quote text");
         // The next mission takes what changed there into the profile, once.
         for(int i=0;i<VrvPreferences::COUNT;++i) menu[VrvPreferences::options[i].name]=global[i];
         menu["vrv.view.hitflash"]=7; menu["vrv.heal.recycler"]=999; menu["inputbind.pitch.scale"]=9; menu["options.instant.bool5"]=77;

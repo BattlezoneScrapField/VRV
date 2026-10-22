@@ -1,5 +1,44 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## VRV 0.3.16: network games
+
+- Preload (`WorkshopBootstrap.cpp` `PreloadAssets`, the owner's sole-host
+  MPI session of 2026-10-22): a network game loads, before it starts, the
+  kinds its asset check list names (`network.session.svar8`, VSR's
+  `MPIVSRCheck.odf`/`STVSRCheck.odf`) and their build trees; anything later
+  logs "UHOH: MP late-loading" and stalls every machine (the jet's puff,
+  the shield's glint, each wreck kind and its blast). After the runtime
+  mount a network game walks that list, the session's recyclers (svar5 with
+  each race's letter) and their `buildItem`s (`GetCachedODFInfo`), and calls
+  `PreloadODF` for each `vrv_wreck_<kind>` there (its blast comes with it)
+  and for the effect carriers: `RuntimeFx.h` `ProjectPreloadCarriers` makes
+  `vrv_preload_<effect>`, a never-built copy of a wreck whose
+  `explosionName` is the effect, since the engine loads an effect only with
+  a GameObject naming it. The jets' sounds are `PreloadAudioMessage`d in
+  every game.
+- `VrvPreferences::StoreMenu` writes the jet keys' names in single quotes
+  (`Cmd("vrv.jet.name2 '-'")`, as the game's own cfgs quote text):
+  bare, "-" read as a number ("Error : (col 15) Numeric value required");
+  `KeyName` drops quotes from names.
+- Worlds: the mission DLL's `Update` runs in the lockstep world only (one
+  `BuildMission` in an Internet MPI session whose UI events came in worlds
+  1 and 2); the game simulates the visual worlds ahead without the DLL's
+  changes (the stock deathmatch notes units "pop nastily" on orders given in
+  the lockstep world). So the jet's push (`SetVelocity`, world 0) shows as a
+  small jump of the player's own craft in a network game; the engine's own
+  Jump (`accelJump`) would carry it in every world but makes AI craft jump
+  too (left open). PreDamage does come in every world, on that world's
+  handles: the visual worlds' shields are now copies of the lockstep
+  world's (same 20-bit sequence), dropped every turn and never saved
+  (`VisualShieldOf`); before, their entries sat in `m_Shields` and a
+  joining player could get one converted onto another craft.
+- Determinism with other players: Auto Target (`SetUserTarget`, set on one
+  machine alone) runs only while `CanUseTacticalInput()`; HNTI (the orders
+  tail) appends every team's Secure Pools mode (`UnitDefense::m_SecureMode`
+  was set for the sole host's own team only and not part of the join).
+  `Test-MpiRules` checks all four, `Test-Preferences` the quoted names and
+  the HNTI/HNTH saves, `Test-RuntimeData` the carriers.
+
 ## VRV 0.3.15: the HUD at every HUD scale, VRV's own profile after a restart
 
 - HUD bands made for the HUD scale (`GaugeHud.h`, the owner's shots at 1.0,

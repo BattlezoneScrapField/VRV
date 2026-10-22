@@ -563,5 +563,28 @@ inline std::map<std::string, std::string> ProjectDeathFx(const std::function<std
     }
     return output;
 }
+
+// The effects VRV builds itself in play (UnitOrders: a jet's puffs by race,
+// a shield's glint). A network game loads GameObjects ahead, and an effect
+// with the GameObject that names it (game log: "UHOH: MP late-loading
+// non-Gameobject ... add a referencing GameObject"). Each effect gets a
+// carrier, vrv_preload_<effect without vrv_>: a copy of a wreck naming it as
+// its explosion, never built; WorkshopBootstrap preloads the carriers.
+static const char *const kPreloadEffects[] = { "vrv_jet_isdf", "vrv_jet_scion", "vrv_jet_hadean", "vrv_jet_cerberi", "vrv_shieldglint" };
+inline std::string PreloadCarrierName(const std::string &effect) { return "vrv_preload_" + effect.substr(4); }
+inline int ProjectPreloadCarriers(std::map<std::string, std::string> &projected) {
+    const auto wreck = std::find_if(projected.begin(), projected.end(),
+        [](const std::pair<const std::string, std::string> &file) { return file.first.compare(0, 10, "vrv_wreck_") == 0; });
+    if(wreck == projected.end()) return 0;
+    const std::string text = wreck->second;
+    int made = 0;
+    for(const char *effect : kPreloadEffects) {
+        auto lines = Lines(text);
+        Set(lines, "gameobjectclass", "explosionname", "\"" + std::string(effect) + "\"");
+        lines.insert(lines.begin(), "// VRV: never built; loading it loads " + std::string(effect) + " (RuntimeFx.h ProjectPreloadCarriers).");
+        if(projected.emplace(PreloadCarrierName(effect) + ".odf", Join(lines)).second) ++made;
+    }
+    return made;
+}
 } }
 #endif

@@ -146,6 +146,17 @@ int main(int argc,char** argv) {
                 Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"" &&
                 Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"vrvwreck","burn")=="\"dmgvhcl4\""); // for ProjectWreckFire
             {
+                // A network game preloads VRV's own effects through GameObjects
+                // naming them (game log "UHOH: MP late-loading non-Gameobject").
+                std::map<std::string,std::string> carried=projected;
+                Check(ProjectPreloadCarriers(carried)==5 && carried.count("vrv_preload_jet_isdf.odf") && carried.count("vrv_preload_shieldglint.odf"));
+                const auto carrier=Lines(carried.at("vrv_preload_jet_scion.odf"));
+                Check(Get(carrier,"gameobjectclass","explosionname")=="\"vrv_jet_scion\"" && Get(carrier,"gameobjectclass","classlabel")=="\"powerup\"" &&
+                    !Get(carrier,"gameobjectclass","geometryname").empty());
+                std::map<std::string,std::string> none={{"ivscout_vsr.odf","[GameObjectClass]\n"}};
+                Check(ProjectPreloadCarriers(none)==0 && none.size()==1); // no wreck to copy, no carrier
+            }
+            {
                 std::map<std::string,std::string> burning;
                 const std::map<std::string,std::string> fer={
                     {"cvscout.odf","[GameObjectClass]\ngeometryName = \"cvscout00.xsi\"\nclassLabel = \"wingman\"\neffectHard1 = \"hp_trail_1\"\n"

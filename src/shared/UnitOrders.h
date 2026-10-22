@@ -455,8 +455,8 @@ private:
 	JetBoost::Bind m_JetBind;
 	int m_JetNamed[2];
 	void JetKeys(bool Open);
-	// Shields (ShieldCore.h) of every craft, by handle, each world its own:
-	// whole until its first hit; saved (TransferShields, HNTH on). The
+	// Shields (ShieldCore.h) of every craft, by its lockstep handle: whole
+	// until its first hit; saved (TransferShields, HNTH on). The
 	// player's came back whole this turn (ScreenEffects flashes for it); what
 	// the HUD shows (vrv_shield_hud.cfg): shown at all, the player's band lit
 	// (-1: not set yet); the target's bars along its camera view (TargetHud.h):
@@ -466,6 +466,7 @@ private:
 	bool m_ShieldBack;
 	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetAmmoLit, m_TargetLit, m_TargetFile;
 	Shield::State &ShieldOf(Handle h);
+	Shield::State &VisualShieldOf(Handle h);
 	void Shields(int TPS);
 	void ShieldShimmer(Handle h, int Points);
 	void ShieldHud(void);
@@ -508,6 +509,9 @@ private:
 	int StartFollowOrder(int Team, const std::vector<Handle> &Units);
 	HuntTactics m_Hunt;
 	std::map<Handle, Shield::State> m_Shields;
+	// The visual worlds' copies (VisualShieldOf), dropped every turn, never
+	// saved.
+	std::map<Handle, Shield::State> m_VisualShields;
 };
 
 #endif // UNIT_ORDERS_H__

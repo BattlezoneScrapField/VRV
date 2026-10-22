@@ -10,6 +10,7 @@
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
+#include "MapUtils.h"
 #include "VrvPreferences.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
@@ -18,6 +19,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 namespace {
@@ -196,6 +198,60 @@ void RemoveStrayProfileFiles()
     if(!first.compare(0,strlen(VrvPreferences::kLIMIT_MARK),VrvPreferences::kLIMIT_MARK) && std::filesystem::remove(prefs,error)) ++removed;
     if(removed) VrvLog("Profile: %d VRV file(s) removed from the main profile's addon folder",removed);
 }
+// A network game loads every object kind it can meet before it starts: the
+// kinds its asset check list names (network.session.svar8, VSR's
+// MPIVSRCheck.odf and STVSRCheck.odf) and what they build, recursively. A
+// kind first loaded in play stalls every machine (game log "UHOH: MP
+// late-loading"; the owner felt the jet jerk at its first puff and the game
+// hitch at the first wreck of each kind, 2026-10-22). VRV's wrecks of those
+// kinds, and the carriers of its own effects (RuntimeFx.h
+// ProjectPreloadCarriers), are preloaded with them, as the stock mission
+// preloads its recyclers. The jets' sounds are preloaded in every game: the
+// first burn read them from disk.
+void PreloadAssets()
+{
+    for(const char* sound:{"jet_isdf.wav","jet_scion.wav","jet_hadean.wav","jet_cerberi.wav"})
+        if(DoesFileExist(sound)) PreloadAudioMessage(sound);
+    if(!IsNetworkOn()) return;
+    std::vector<std::string> work;
+    std::set<std::string> seen;
+    const auto add=[&](std::string name) {
+        for(auto& c:name) c=static_cast<char>(tolower(static_cast<unsigned char>(c)));
+        if(name.size()>4 && name.compare(name.size()-4,4,".odf")==0) name.resize(name.size()-4);
+        if(!name.empty() && name.size()<48 && seen.insert(name).second) work.push_back(name);
+    };
+    const char* list=GetVarItemStr("network.session.svar8");
+    const std::string checks=(list!=nullptr)?list:"";
+    if(!checks.empty() && DoesFileExist(checks.c_str()) && OpenODF(checks.c_str())) {
+        for(int n=1;n<4096;++n) {
+            char key[16],item[64]="";
+            sprintf_s(key,"Check%d",n);
+            if(!GetODFString(checks.c_str(),"Check",key,sizeof(item),item) || !item[0]) break;
+            add(item);
+        }
+        CloseODF(checks.c_str());
+    }
+    // Every race's recycler of the session (svar5 with the race's letter).
+    const char* recycler=GetVarItemStr("network.session.svar5");
+    if((recycler!=nullptr) && recycler[0])
+        for(const char race:{'i','f','e','c'}) { std::string name(recycler); name[0]=race; add(name); }
+    for(size_t i=0;(i<work.size()) && (i<4096);++i) {
+        const CachedODFInfo* info=GetCachedODFInfo(work[i].c_str());
+        if((info==nullptr) || !info->exists) continue;
+        for(const auto& item:info->buildItems) if(item[0]) add(item);
+    }
+    int wrecks=0,carriers=0;
+    for(const auto& name:seen) {
+        const std::string wreck="vrv_wreck_"+name;
+        if(DoesFileExist((wreck+".odf").c_str())) { PreloadODF(wreck.c_str()); ++wrecks; }
+    }
+    for(const char* effect:vrv::runtime::kPreloadEffects) {
+        const auto carrier=vrv::runtime::PreloadCarrierName(effect);
+        if(DoesFileExist((carrier+".odf").c_str())) { PreloadODF(carrier.c_str()); ++carriers; }
+    }
+    VrvLog("Network preload: %d kinds from the check list '%s' and the recyclers; %d wrecks, %d effect carriers",
+        static_cast<int>(seen.size()),checks.c_str(),wrecks,carriers);
+}
 // The main menu's Options with VRV's settings (RuntimeData.h
 // ProjectShellOptions), in the profile's addon folder: the game mounts it
 // first as it starts, so the menu has them from the next start on. The
@@ -281,6 +337,8 @@ bool PrepareWorkshopRuntimeData()
             for(int tier=1;tier<=2;++tier) projected.emplace(WreckExplosionName(tier)+".odf",ProjectWreckExplosion(crash,tier));
             projected.emplace(std::string(kWalkerExplosion)+".odf",ProjectWreckExplosion(
                 DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):crash,3,kWalkerExplosion));
+            // VRV's own effects ride on never-built carriers a network game preloads.
+            VrvLog("Native effect carriers: %d",ProjectPreloadCarriers(projected));
         } else for(const auto& line:Lines(ReadResource("vrv_runtime.list"))) {
             const auto recipeName=Trim(line);
             if(recipeName.empty()) continue;
@@ -371,6 +429,7 @@ bool PrepareWorkshopRuntimeData()
         }
         VrvLog("Native runtime radio: %d quiet resources and preserved player voices",static_cast<int>(radio.size()/2));
         VrvLog("Native runtime data: %d originals projected and mounted",static_cast<int>(projected.size()));
+        PreloadAssets();
         pendingSession->RetainFiles();
         activeRuntimeSession=std::move(pendingSession);
         runtimeUiPending=true;

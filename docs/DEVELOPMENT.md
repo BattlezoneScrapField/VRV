@@ -204,6 +204,23 @@ Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
   the players' synced controls. The jets (`UnitOrders::PlayerJets`) fire on
   Special Weapon that way, on rules shared by all; local keys and the
   player's own settings serve local games and a sole MPI host only.
+- The DLL's `Update` (Execute) runs in the lockstep world (0) only. The game
+  simulates visual worlds (1, 2) ahead without the DLL's changes: physics or
+  orders the DLL gives show as a small jump when the visual world catches up
+  (the player's own craft at a jet burn). Callbacks such as `PreDamage` and
+  UI events (`ProcessCommand`) come in every world, on that world's own
+  handles (the same 20-bit sequence): never keep or save state for a visual
+  world's handle (`UnitOrders::VisualShieldOf`).
+- Anything set for `GetLocalPlayerTeamNumber()` is set on one machine for one
+  team. With other players it must not touch the simulation
+  (`SetUserTarget` of Auto Target runs only while `CanUseTacticalInput()`),
+  and what the sole host set before a player joined goes into the join state
+  (every team's Secure Pools mode, HNTI).
+- A network game loads every object kind before it starts (its svar8 check
+  list and their build trees); a kind first built in play stalls every
+  machine ("UHOH: MP late-loading"). Preload what the DLL builds itself
+  (`PreloadODF`; an effect through a GameObject naming it,
+  `WorkshopBootstrap.cpp` `PreloadAssets`).
 - Netvars: `ivar105..114` hold the hover aces settings. Before taking
   another one, search the stock, VSR and installed workshop `.inf`/`.cfg`/
   `.lua` files for it: ivar5/6 are the stock map filter and vehicle list,

@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.15
+VRV - Vacuum Recycler Variant 0.3.16
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.15 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view, at every HUD scale. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.16 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view, at every HUD scale. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -42,10 +42,10 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.15[/h2]
+[h2]What is new in 0.3.16[/h2]
 [img]https://i.ibb.co/W46m2nmC/4jyf4am7.gif[/img]
 [list]
-[*][b]HUD at every scale[/b] (Options, 1.0 to 5.0): jet, shield and target bars to the pixel.
+[*][b]Network games[/b]: no stall at the first jet burn, shield hit or wreck; steadier with other players.
 [*][b]Jet[/b]: Alt (or your own keys, Esc > Play > Jet) fires a short thruster burn under your hover craft; a HUD band by the ammo gauge shows its cooldown. Each race has its own soft jet sound and trail.
 [*][b]Shields[/b] for every craft: 10 % of the hull, back 60 s after the last hit. Purple glints on hits, your shield band along the hull gauge, and the target's hull, shield and (allies) ammo as bars along the target view.
 [/list]
@@ -139,6 +139,13 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.16 - network games[/h2]
+[list]
+[*][b]No stalls[/b]: a network game loads every kind of object before it starts; VRV's wrecks, jet puffs and shield glints loaded later and the game hitched at the first of each (console: UHOH: MP late-loading). They load with the game now.
+[*][b]With other players[/b]: Auto Target only in local games and for a sole host (it set the target on one machine only); every team's Secure Pools mode and every shield reach a joining player correctly.
+[*]The main menu's VRV settings no longer print Error : (col 15) Numeric value required.
+[*]Known: a jet burn in a network game can show a small jump (the game simulates your craft ahead without the push).
+[/list]
 [h2]VRV 0.3.15 - the HUD at every scale[/h2]
 [list]
 [*][b]HUD at every scale[/b]: the jet's band by the ammo gauge, your shield's band along the hull gauge and the target's bars along the target view are made for the HUD scale the game started with (Options, 1.0 to 5.0): every piece on whole pixels, each texture as many pixels as it is drawn. At 2.0 they look as before; the target's bars meet the view's edges to the pixel at any scale.

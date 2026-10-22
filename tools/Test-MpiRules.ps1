@@ -50,7 +50,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -74,6 +74,23 @@ Assert ($shieldHit.Contains('Shield::DefaultRules()') -or $orders.Contains('stat
 Assert ($shieldHit.Contains('if((World == 0) && (absorbed > 0.0f)')) 'Only the lockstep world builds shield glints.'
 Assert ($orders.Contains('ret = ret && TransferShields(false);') -and $orders.Contains('if(hasShields && !TransferShields(true))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?\n\}').Value.Contains('ConvertHandles(&h, 1); converted[h] = e.second;')) 'A joining player continues every shield.'
+# The visual worlds (the game's own simulation ahead, on handles of their
+# own) never touch the lockstep shields, and nothing of theirs is saved.
+Assert ($shieldHit.Contains('(World == 0) ? ShieldOf(Victim) : VisualShieldOf(Victim)') -and
+	[regex]::Match($orders, '(?s)void UnitOrders::Shields\(.*?\n\}').Value.Contains('m_VisualShields.clear();') -and
+	-not [regex]::Match($orders, '(?s)bool UnitOrders::TransferShields\(.*?\n\}').Value.Contains('m_VisualShields')) 'Visual worlds hit copies of the lockstep shields, dropped every turn and never saved.'
+# Auto Target sets the player's target on this machine alone: with other
+# players it would part their weapons.
+$execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n\}').Value
+Assert ($execute.Contains("if(CanUseTacticalInput())`n`t`t`tUpdateAutoTarget(localTeam, TPS);") -or $execute.Contains("if(CanUseTacticalInput())`r`n`t`t`tUpdateAutoTarget(localTeam, TPS);")) 'Auto Target runs only in a local game or for a sole MPI host.'
+# HNTI: every team's Secure Pools mode reaches a joining player.
+Assert ($orders.Contains('int tag = kTAIL_TAG18;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
+# A network game preloads VRV's wrecks and effect carriers as the stock
+# mission preloads its recyclers (no "MP late-loading" stall in play).
+$boot = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
+Assert ($boot.Contains('GetVarItemStr("network.session.svar8")') -and $boot.Contains('PreloadODF(wreck.c_str());') -and
+	$boot.Contains('PreloadODF(carrier.c_str());') -and $boot.Contains('ProjectPreloadCarriers(projected)')) 'A network game preloads VRV''s wrecks and effects.'
 $cpu = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuDirector.cpp'))
 Assert ($cpu.Contains('ret = ret && m_Ai.SaveApcs();') -and $cpu.Contains('m_Orders.ApcTailFollows()')) 'A network join receives the APC circles and assaults after the mission tail.'
 Assert ($orders.Contains('((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)')) 'HNT5 and newer read the runtime block.'

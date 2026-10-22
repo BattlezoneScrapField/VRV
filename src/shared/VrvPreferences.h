@@ -223,8 +223,8 @@ static const char kMENU_SHOWN[] = "vrv.menu.shown";
 // The jet keys' names on VRV's pages: string variables of VRV's own
 // (vrv_heal_vars.cfg makes them).
 static const char *const kJET_KEY_NAMES[2] = { "vrv.jet.name1", "vrv.jet.name2" };
-// A key's name in ASCII, without spaces (the main menu's values file sets it
-// with Cmd): VRV's own for letters, digits, the mouse and the keys Windows
+// A key's name in ASCII, without spaces or quotes (the main menu's values
+// file sets it with Cmd, in single quotes): VRV's own for letters, digits, the mouse and the keys Windows
 // names by the keyboard layout's language, else Windows' name when it is
 // ASCII (the punctuation keys), else KEY and the key code.
 #pragma comment(lib, "user32.lib")
@@ -248,7 +248,7 @@ inline void KeyName(int Key, char *Name, size_t Size)
 	for(const char *c = text; *c && (n + 1 < Size); ++c)
 	{
 		if((unsigned char)*c >= 0x80) { n = 0; break; }
-		if((*c != ' ') && (*c != '"')) Name[n++] = (char)toupper((unsigned char)*c);
+		if((*c != ' ') && (*c != '"') && (*c != '\'')) Name[n++] = (char)toupper((unsigned char)*c);
 	}
 	if(n == 0) { sprintf_s(Name, Size, "KEY%d", Key); return; }
 	Name[n] = '\0';
@@ -283,7 +283,9 @@ inline bool StoreMenu(const int *values)
 	{
 		char name[48];
 		KeyName(Valid(JET_KEY + k, values[JET_KEY + k]) ? values[JET_KEY + k] : options[JET_KEY + k].initial, name, sizeof(name));
-		ok = (fprintf(file, "Cmd(\"%s %s\");\n", kJET_KEY_NAMES[k], name) >= 0) && ok;
+		// Quoted as the game's own cfgs quote text in Cmd: bare, "-" (no key)
+		// read as a number ("Error : (col 15) Numeric value required").
+		ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kJET_KEY_NAMES[k], name) >= 0) && ok;
 	}
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;

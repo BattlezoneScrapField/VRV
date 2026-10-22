@@ -144,6 +144,11 @@ static const int kTAIL_TAG15 = 0x46544E48; // HNTF: HNTE followed by the players
 static const int kTAIL_TAG16 = 0x47544E48; // HNTG: HNTF with 7 ints a team (each burn's length and use, the cooldown by the share used).
 static const int kJET_TRANSFER_INTS = 7; // TransferJets: ints a team from HNTG on
 static const int kTAIL_TAG17 = 0x48544E48; // HNTH: HNTG followed by the craft's shields (TransferShields).
+// HNTI: HNTH followed by every team's Secure Pools mode (UnitDefense). The
+// sole MPI host sets its own team's mode from its menu and its orders; a
+// player joining later read none and ran that team's secure units on the
+// default mode, apart from the host.
+static const int kTAIL_TAG18 = 0x49544E48;
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -1948,7 +1953,11 @@ void UnitOrders::Execute(int TPS)
 		}
 		if(localInputs)
 			UpdateScoutPaint(localTeam, TPS);
-		UpdateAutoTarget(localTeam, TPS);
+		// The player's target is set on this machine alone (SetUserTarget is
+		// no lockstep input): with other players each machine would pick its
+		// own player's target only, and their weapons would part.
+		if(CanUseTacticalInput())
+			UpdateAutoTarget(localTeam, TPS);
 		if((m_TurnCounter % TPS) < kCHECK_TURNS)
 			UpdatePodHint(localTeam);
 		StartNewUnits(TPS);
@@ -4510,10 +4519,13 @@ void UnitOrders::TestCheats(void)
 
 // Shields (ShieldCore.h): every craft's shield takes a hit before its hull,
 // on the same rules on every machine (DefaultRules: 10 % of the hull, whole
-// again 60 s after the last hit). Every world keeps its own shields on the
-// same calls; the lockstep world (0) alone shows them (ShieldShimmer builds
-// objects, which must be the same on every machine). Damage a script deals
-// (the game's or VRV's own) is the script's.
+// again 60 s after the last hit). The lockstep world (0) keeps the shields
+// and alone shows them (ShieldShimmer builds objects, which must be the same
+// on every machine). The visual worlds (1, 2), which the game simulates
+// ahead on handles of their own, take a copy of the lockstep world's shield
+// each turn, never saved: a visual handle saved for a joining player landed
+// on whatever craft it converted to. Damage a script deals (the game's or
+// VRV's own) is the script's.
 static const char kSHIELD_GLINT[] = "vrv_shieldglint";
 static const Shield::Rules &ShieldRules(void)
 {
@@ -4531,13 +4543,28 @@ Shield::State &UnitOrders::ShieldOf(Handle h)
 	}
 	return found->second;
 }
+// A visual world's copy of a craft's shield: the lockstep world's shield of
+// the same object (its handle there has the same 20-bit sequence), else a
+// whole one.
+Shield::State &UnitOrders::VisualShieldOf(Handle h)
+{
+	auto found = m_VisualShields.find(h);
+	if(found != m_VisualShields.end())
+		return found->second;
+	for(const auto &e : m_Shields)
+		if((e.first & 0xFFFFF) == (h & 0xFFFFF))
+			return m_VisualShields.emplace(h, e.second).first->second;
+	Shield::State s;
+	Shield::Start(s, GetMaxHealth(h), ShieldRules());
+	return m_VisualShields.emplace(h, s).first->second;
+}
 float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Script)
 {
 	const Shield::Rules &rules = ShieldRules();
 	if(!rules.on || (Damage <= 0.0f) || Script || !IsCraftButNotPerson(Victim))
 		return Damage;
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
-	Shield::State &s = ShieldOf(Victim);
+	Shield::State &s = (World == 0) ? ShieldOf(Victim) : VisualShieldOf(Victim);
 	const int before = Shield::Quarter(s.points, s.capacity);
 	float absorbed = 0.0f;
 	bool broke = false;
@@ -4575,6 +4602,7 @@ void UnitOrders::ShieldShimmer(Handle h, int Points)
 void UnitOrders::Shields(int TPS)
 {
 	(void)TPS;
+	m_VisualShields.clear();
 	const Handle me = GetPlayerHandle();
 	const bool shows = GetCurWorld() == 0;
 	for(auto it = m_Shields.begin(); it != m_Shields.end();)
@@ -5069,7 +5097,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG17;
+	int tag = kTAIL_TAG18;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -5093,6 +5121,11 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(&m_NewTurrets,1);
 	ret = ret && TransferJets(false, kJET_TRANSFER_INTS);
 	ret = ret && TransferShields(false);
+	for(int team = 0; team < MAX_TEAMS; ++team)
+	{
+		int mode = m_Defense.GetSecureMode(team);
+		ret = ret && Write(&mode, 1);
+	}
 	return ret;
 }
 
@@ -5243,11 +5276,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasTeamModes = tag == kTAIL_TAG18;
+	if(hasTeamModes) tag = kTAIL_TAG17;
 	const bool hasShields = tag == kTAIL_TAG17;
 	if(hasShields) tag = kTAIL_TAG16;
 	const int jetInts = (tag == kTAIL_TAG16) ? kJET_TRANSFER_INTS : (tag == kTAIL_TAG15) ? 5 : 0;
@@ -5340,6 +5375,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 		return false;
 	if(hasShields && !TransferShields(true))
 		return false;
+	for(int team = 0; hasTeamModes && (team < MAX_TEAMS); ++team)
+	{
+		int mode = 0;
+		if(!Read(&mode, 1))
+			return false;
+		m_Defense.SetSecureMode(team, mode);
+	}
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;

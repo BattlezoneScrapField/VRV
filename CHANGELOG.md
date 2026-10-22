@@ -5,6 +5,20 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.3.16 — 2026-10-22
+
+- Network games no longer stall at the first jet burn, the first shield hit
+  and the first wreck of each kind ("UHOH: MP late-loading" in the console):
+  VRV's wrecks and effects load as the game starts, with the kinds the
+  game's own asset list names and everything they build.
+- The main menu's VRV settings no longer print "Error : (col 15) Numeric
+  value required" (the jet key names, "-" for no key).
+- With other players: Auto Target works in local games and for a sole host
+  only (it set the target on one machine alone); every team's Secure Pools
+  mode and every craft's shield reach a player who joins correctly.
+- Known: a jet burn in a network game can show a small jump, as the game
+  simulates your craft ahead without the push.
+
 ## VRV 0.3.15 — 2026-10-22
 
 - The jet's and shield's bands along the hull and ammo gauge and the target's
