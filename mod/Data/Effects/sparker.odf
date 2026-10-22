@@ -1,9 +1,8 @@
 // VRV: the build effect's sparks (BuildSparkConfig "sparker", the default of
 // every factory, recycler and constructor that sets none). The game's own is
 // a few faint blue puffs; this one throws sparks as welding does: bright,
-// not too fast, falling under gravity and bouncing on the ground and on the
-// craft and buildings (sim_spray: half their speed at each bounce, no
-// clipping through a building), cooling from white-blue to a faint blue
+// not too fast, falling under gravity and bouncing on the ground (sim_ember:
+// half their speed at each bounce), cooling from white-blue to a faint blue
 // over four seconds, with short streaks behind them; around a glowing core,
 // and a blue light on the build, as the first Battlezone II did. VRV's own
 // file, found before the game's (Mod.cfg mounts VRV first); races with their
@@ -41,8 +40,11 @@ animateTime = 1.2
 rotationRate = 6.0
 
 // The sparks: thrown up and out at welding speed, they fall and bounce for
-// four seconds; enough of them may live at once (maxCount) that none is cut
-// short while it still bounces.
+// four seconds; enough of them may live at once (maxCount, the game's own
+// largest) that few are cut short while they still bounce. sim_ember, as
+// the game's own sparks: with sim_spray (which lands on buildings too, and
+// which the game itself all but never uses) the game hung for good once
+// (owner, 2026-10-22), the only change from a session that ran through.
 [Sparks]
 renderBase = "draw_emit"
 emitName = "sparker.spark"
@@ -53,9 +55,9 @@ emitVariance = "9.0 6.0 9.0"
 emitPosVariance = "1.0 0.5 1.0"
 
 [Spark]
-simulateBase = "sim_spray"
+simulateBase = "sim_ember"
 lifeTime = 4.0
-maxCount = 600
+maxCount = 512
 renderBase = "draw_multi"
 renderCount = 2
 renderName1 = "sparker.sparkhead"

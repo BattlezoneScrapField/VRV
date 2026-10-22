@@ -99,12 +99,20 @@
 - Build sparks: `mod/Data/Effects/sparker.odf`, VRV's own, found before
   the game's (`BuildSparkConfig` defaults to "sparker"; Hadean and Cerberi
   keep theirs). The game's are faint blue twirl puffs; VRV throws sparks as
-  welding does (the owner): `sim_spray`, so they fall, bounce at half speed
-  on the ground and land on craft and buildings instead of passing through,
-  slower (6 m/s up, 9 across) and living 4 s (`maxCount` 600 so none is cut
-  short), cooling from white-blue to faint blue, a `plasma.tga` head and a
-  0.25 s `draw_trail` streak (`segmentTime`); around brighter, shorter puffs
-  and a steady blue `draw_light` on the build, after the first Battlezone II.
+  welding does (the owner): `sim_ember`, so they fall and bounce at half
+  speed on the ground, slower (6 m/s up, 9 across) and living 4 s
+  (`maxCount` 512, the game's own largest), cooling from white-blue to faint
+  blue, a `plasma.tga` head and a 0.25 s `draw_trail` streak
+  (`segmentTime`); around brighter, shorter puffs and a steady blue
+  `draw_light` on the build, after the first Battlezone II. A `sim_spray`
+  version (sparks landing on buildings too, `maxCount` 600) was the only
+  change in a session where the game hung for good at 100 % of a core;
+  the session before, with `sim_ember`, ran through.
+- `vrv_watchdog.bat` runs the watchdog in 32-bit PowerShell and writes one
+  hang dump (`MiniDumpWriteDump`: threads, stacks, modules) beside VRV.log
+  once the game stops responding for 10 s, so a hang can be read after the
+  game is closed. It watches VRV.log by size: reading the file while the
+  game writes it lost the game's lines.
 - Wrecks are named by the craft (Nielk1's advice): `ProjectWrecks` writes
   `[VrvWreck] odf = "vrv_wreck_<odf>"` into each craft ODF it turns the
   crash off for, and `SpawnClassicWreck` builds the wreck that line names
