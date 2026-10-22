@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include <algorithm>
 #define private public
 #include "UnitOrders.h"
 #undef private
@@ -31,6 +32,7 @@ static bool EnemyPresentNear(int,const Vector&,float) { return danger; }
 static Vector SafeGroundNear(float x,float z,float) { return Vector(x,0,z); }
 static void Goto(Handle h,const Vector &v,int) { objects[h].cmd=CMD_GO; objects[h].goal=v; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
+static void Stop(Handle h,int) { objects[h].cmd=CMD_DEFEND; }
 static void Deploy(Handle h) { objects[h].cmd=CMD_DEPLOY; objects[h].deployed=true; ++deployments; }
 static void VrvLog(const char*,...) {}
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
@@ -54,7 +56,7 @@ static void Reset(UnitOrders &u) {
     u=UnitOrders(); u.m_TurnCounter=1000; u.m_NumScavs=3; u.m_NumPools=1; u.m_Pool[0]=10;
     objects[10].team=1; objects[10].pos=Vector(60,0,0); objects[30].team=1; objects[30].pos=Vector(500,0,0);
     objects[31].team=1; objects[31].pos=Vector(-80,0,40);
-    for(int i=0;i<3;++i) { u.m_Scav[i]=i+1; u.m_ScavPool[i]=-1; objects[i+1].team=1; objects[i+1].cmd=CMD_SCAVENGE; objects[i+1].health=1; }
+    for(int i=0;i<3;++i) { u.m_Scav[i]=i+1; u.m_ScavPool[i]=-1; objects[i+1].team=1; objects[i+1].cmd=CMD_SCAVENGE; objects[i+1].health=1; objects[i+1].pos=Vector((float)i*2,0,0); }
 }
 static int Assigned(const UnitOrders &u) { int n=0; for(int i=0;i<3;++i) if(u.m_ScavPool[i]>=0) ++n; return n; }
 int main() {
@@ -113,6 +115,52 @@ int main() {
     u.m_TurnCounter+=30; u.ScavAutonomy(10);
     Check(Assigned(u)==2,"next pass reserves a different free pool");
     Check(u.m_ScavPool[0]!=u.m_ScavPool[1],"two automatic deployments never reserve the same pool");
+    for(bool reversed : {false,true}) {
+        Reset(u); u.m_NumPools=2; u.m_Pool[0]=10; u.m_Pool[1]=11;
+        objects[10].pos=Vector(60,0,0); objects[11].team=1; objects[11].pos=Vector(-60,0,0);
+        if(reversed) std::swap(u.m_Pool[0],u.m_Pool[1]);
+        const int p=u.FindPool(1);
+        Check(p>=0 && u.m_Pool[p]==11,"equidistant Find Pool chooses synchronized place across reversed pool registration");
+
+        Reset(u); objects[10].pos=Vector(0,0,100); looseScrap=true;
+        objects[1].pos=Vector(-20,0,0); objects[2].pos=Vector(20,0,0); objects[3].pos=Vector(1000,0,0);
+        if(reversed) std::reverse(u.m_Scav,u.m_Scav+u.m_NumScavs);
+        for(int s=0;s<u.m_NumScavs;++s) u.m_Tail.scavMovedX[s]=objects[u.m_Scav[s]].pos.x;
+        u.ScavAutonomy(10);
+        int selected=0; for(int s=0;s<u.m_NumScavs;++s) if(u.m_ScavPool[s]>=0) selected=u.m_Scav[s];
+        Check(selected==1,"equal pool scores choose the same scavenger after registration reversal");
+        Check(objects[2].cmd==CMD_GO && objects[2].goal.x==500,
+            "a candidate replaced by the final pool winner still receives its independent scrap order");
+
+        Reset(u); recycler=20; objects[20].team=1; homeScrap=true; u.m_NumPools=0;
+        objects[1].pos=Vector(-30,0,0); objects[2].pos=Vector(30,0,0); objects[3].pos=Vector(1000,0,0);
+        for(int h=1;h<=3;++h) objects[h].cmd=CMD_NONE;
+        if(reversed) std::reverse(u.m_Scav,u.m_Scav+u.m_NumScavs);
+        u.ScavAutonomy(10);
+        Check(objects[1].cmd==CMD_SCAVENGE && objects[2].cmd==CMD_NONE,
+            "equal-distance base scrap keeper is the same craft after registration reversal");
+
+        Reset(u); u.m_NumScavs=2; objects[10].pos=Vector(0,0,100);
+        objects[1].pos=Vector(-20,0,0); objects[2].pos=Vector(20,0,0);
+        objects[1].cmd=objects[2].cmd=CMD_HUNT;
+        if(reversed) std::reverse(u.m_Scav,u.m_Scav+u.m_NumScavs);
+        u.AssignPools();
+        Check(objects[1].cmd==CMD_GO && objects[1].goal.z==100 && objects[2].cmd==CMD_SCAVENGE,
+            "native Find Pool batch chooses the same closest pair before assigning the remaining jobs");
+    }
+    Reset(u); u.m_NumScavs=2; objects[2].pos=objects[1].pos; u.ScavAutonomy(10);
+    Check(Assigned(u)==0,"indistinguishable scavengers defer a pool reservation rather than choosing a local winner");
+    objects[2].pos.x=1; u.m_TurnCounter+=30; u.ScavAutonomy(10);
+    Check(Assigned(u)==1,"a deferred reservation resumes when the scavengers separate");
+    Reset(u); u.m_NumPools=2; u.m_Pool[1]=11; objects[11].team=1; objects[11].pos=objects[10].pos;
+    Check(u.FindPool(1)==-1,"coincident pool identities defer instead of reserving a peer-local identity");
+    Reset(u); u.m_NumScavs=2; objects[2].pos=objects[1].pos;
+    objects[1].cmd=objects[2].cmd=CMD_HUNT; u.AssignPools();
+    Check(Assigned(u)==0 && objects[1].cmd==CMD_HUNT && objects[2].cmd==CMD_HUNT,
+        "ambiguous native Find Pool requests remain pending without a partial assignment");
+    Reset(u); u.m_NumScavs=2; u.m_NumPools=0; recycler=20; objects[20].team=1; homeScrap=true;
+    objects[2].pos=objects[1].pos; objects[1].cmd=objects[2].cmd=CMD_NONE; u.ScavAutonomy(10);
+    Check(objects[1].cmd==CMD_NONE && objects[2].cmd==CMD_NONE,"coincident base keepers do not acquire different jobs from a local array order");
     printf("%s: %d executed scavenger selection/deployment checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

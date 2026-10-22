@@ -21,8 +21,9 @@ try {
     }
     $impl=([regex]::Matches($source.Substring(0,$source.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     $impl+="`nenum { SCAV_NONE, SCAV_POOL, SCAV_REPAIR };`nenum { IDLE_SCAVENGE, IDLE_SCAVENGED, IDLE_HOME };`n"
+    if($source.Contains('static int CompareOrderPlace(')) { $impl+=Method 'static int CompareOrderPlace(' }
     foreach($sig in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'bool UnitOrders::PoolTaken(',
-        'int UnitOrders::FindPool(', 'void UnitOrders::SendToPool(', 'void UnitOrders::UpdateScav(', 'void UnitOrders::ScavAutonomy(',
+        'int UnitOrders::FindPool(', 'void UnitOrders::SendToPool(', 'void UnitOrders::AssignPools(', 'void UnitOrders::UpdateScav(', 'void UnitOrders::ScavAutonomy(',
         'bool UnitOrders::NeedScrapKeeper(', 'int UnitOrders::KeepScrapNearBase(')) { $impl+=Method $sig }
     [IO.File]::WriteAllText((Join-Path $work 'scavenger_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'

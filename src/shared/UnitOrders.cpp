@@ -276,6 +276,18 @@ static bool IsClass(const char *ObjClass, const char *Name)
 	return _stricmp(ObjClass, Name) == 0;
 }
 
+// A deterministic tie-break for spatial choices. A local handle/array index
+// is not an identity shared by peers; coincident positions remain tied.
+static int CompareOrderPlace(Handle a, Handle b)
+{
+	Vector pa(0,0,0), pb(0,0,0);
+	GetPosition(a, pa); GetPosition(b, pb);
+	if(pa.x != pb.x) return pa.x < pb.x ? -1 : 1;
+	if(pa.z != pb.z) return pa.z < pb.z ? -1 : 1;
+	if(pa.y != pb.y) return pa.y < pb.y ? -1 : 1;
+	return 0;
+}
+
 // A team a human plays (computer teams follow their AI plan).
 static bool IsHumanTeam(int Team)
 {
@@ -927,9 +939,10 @@ int UnitOrders::FindPool(Handle Scav) const
 		if((m_Pool[p] == 0) || !IsAround(m_Pool[p]) || PoolTaken(p, Scav))
 			continue;
 		const float d = DistanceTo(Scav, m_Pool[p]);
-		// Insertion sort by distance.
+		// Distance, then synchronized pool position, never registration order.
 		int i = count++;
-		while((i > 0) && (dist[i - 1] > d))
+		while((i > 0) && ((dist[i - 1] > d) ||
+			((dist[i - 1] == d) && CompareOrderPlace(m_Pool[order[i - 1]], m_Pool[p]) > 0)))
 		{
 			dist[i] = dist[i - 1];
 			order[i] = order[i - 1];
@@ -941,15 +954,21 @@ int UnitOrders::FindPool(Handle Scav) const
 	if(count == 0)
 		return -1;
 
+	auto ambiguous = [&](int i) {
+		return (i > 0 && CompareOrderPlace(m_Pool[order[i-1]], m_Pool[order[i]]) == 0) ||
+			(i+1 < count && CompareOrderPlace(m_Pool[order[i]], m_Pool[order[i+1]]) == 0);
+	};
 	const int team = GetTeamNum(Scav);
 	for(int i = 0; (i < count) && (i < kPOOLS_CHECKED_FOR_ENEMIES); ++i)
 	{
+		if(ambiguous(i)) continue;
 		Vector pos;
 		GetPosition(m_Pool[order[i]], pos);
 		if(!EnemyPresentNear(team, pos, kPOOL_DANGER_DISTANCE))
 			return order[i];
 	}
-	return order[0];
+	for(int i = 0; i < count; ++i) if(!ambiguous(i)) return order[i];
+	return -1;
 }
 
 void UnitOrders::SendToPool(int s, int p)
@@ -1106,6 +1125,7 @@ void UnitOrders::AssignPools(void)
 	{
 		int bestH = -1;
 		int bestP = -1;
+		bool ambiguous = false;
 		float bestDist = 1.0e30f;
 		for(int h = 0; h < numHunters; ++h)
 		{
@@ -1113,12 +1133,16 @@ void UnitOrders::AssignPools(void)
 			if(p < 0)
 				continue;
 			const float d = DistanceTo(m_Scav[hunters[h]], m_Pool[p]);
-			if(d < bestDist)
+			const int place = bestH >= 0 ? CompareOrderPlace(m_Scav[hunters[h]], m_Scav[hunters[bestH]]) : -1;
+			const int pool = (bestH >= 0 && place == 0) ? CompareOrderPlace(m_Pool[p], m_Pool[bestP]) : 0;
+			if(d < bestDist || (d == bestDist && (place < 0 || (place == 0 && pool < 0))))
 			{
 				bestDist = d;
 				bestH = h;
 				bestP = p;
+				ambiguous = false;
 			}
+			else if(d == bestDist && place == 0 && pool == 0) ambiguous = true;
 		}
 		if(bestH < 0)
 		{
@@ -1130,6 +1154,7 @@ void UnitOrders::AssignPools(void)
 			}
 			return;
 		}
+		if(ambiguous) return; // Keep the native request until there is a shared spatial winner.
 		SendToPool(hunters[bestH], bestP);
 		hunters[bestH] = hunters[--numHunters];
 	}
@@ -2967,11 +2992,14 @@ void UnitOrders::ScavAutonomy(int TPS)
 		signed char poolOk[MAX_POOLS];
 		memset(poolOk, -1, sizeof(poolOk));
 		int bestS = -1, bestP = -1;
+		bool ambiguous = false;
 		float bestScore = 1.0e30f;
 		bool idle[MAX_SCAVS];
 		bool stuckScav[MAX_SCAVS];
+		bool ready[MAX_SCAVS];
 		memset(idle, 0, sizeof(idle));
 		memset(stuckScav, 0, sizeof(stuckScav));
+		memset(ready, 0, sizeof(ready));
 		for(int s = 0; s < m_NumScavs; ++s)
 		{
 			const Handle scav = m_Scav[s];
@@ -3006,6 +3034,7 @@ void UnitOrders::ScavAutonomy(int TPS)
 				continue;
 			if(ScavRepair(s, TPS))
 				continue;
+			ready[s] = true;
 			// With autonomy enabled, one healthy scavenger takes a free pool
 			// before loose-scrap redistribution. Hold, Go To and Follow stay
 			// manual, and so does Scavenge while there is scrap to collect: only
@@ -3025,7 +3054,7 @@ void UnitOrders::ScavAutonomy(int TPS)
 					if(d > kAUTO_POOL_RANGE)
 						continue;
 					const float score = d / health;
-					if(score >= bestScore)
+					if(score > bestScore)
 						continue;
 					if(poolOk[p] < 0)
 					{
@@ -3037,38 +3066,21 @@ void UnitOrders::ScavAutonomy(int TPS)
 					}
 					if(poolOk[p] == 0)
 						continue;
+					if(score == bestScore && bestS >= 0)
+					{
+						const int place = CompareOrderPlace(scav, m_Scav[bestS]);
+						const int pool = place == 0 ? CompareOrderPlace(m_Pool[p], m_Pool[bestP]) : 0;
+						if(place > 0 || (place == 0 && pool > 0)) continue;
+						if(place == 0 && pool == 0) { ambiguous = true; continue; }
+					}
 					bestScore = score;
 					bestS = s;
 					bestP = p;
+					ambiguous = false;
 				}
 			}
-			if(bestS == s)
-				continue; // Do not issue a competing scrap order to the chosen unit.
-
-			// Spread scavenging scavengers across loose scrap zones: if 3+ friendly
-			// scavengers crowd the same spot while another safe scrap zone is underserved,
-			// redirect excess scavengers there.
-			if((command == CMD_SCAVENGE) && (m_ScavPool[s] < 0) && (m_Tail.scavAuto[s] == SCAV_NONE) &&
-				(m_Defense.ScavsNearScrap(team, pos, 95.0f, scav) >= 2))
-			{
-				const Handle zoneScrap = m_Defense.PickScrapZone(team, scav, pos, 2);
-				if((zoneScrap != 0) && IsAround(zoneScrap))
-				{
-					Vector zpos;
-					GetPosition(zoneScrap, zpos);
-					if(DistanceXZ(pos, zpos) > 120.0f)
-					{
-						Goto(scav, SafeGroundNear(zpos.x, zpos.z, 25.0f), kPLAYER_PRIORITY);
-						m_Tail.scavIdleStep[s] = IDLE_SCAVENGE;
-						m_Tail.scavMovedTurn[s] = m_TurnCounter;
-						VrvLog("Scavenger autonomy: scavenger %d spreads to scrap zone at (%.0f, %.0f)", scav, zpos.x, zpos.z);
-						continue;
-					}
-				}
-			}
-
-
 		}
+		if(ambiguous) bestS = -1;
 		// The scrap by the base first: the free scavenger nearest the base
 		// collects it (the one picked for a pool too, which then waits).
 		int keeper = -1;
@@ -3087,9 +3099,32 @@ void UnitOrders::ScavAutonomy(int TPS)
 			m_Tail.scavAuto[bestS] = SCAV_POOL;
 			m_Tail.scavIdleSince[bestS] = -1;
 		}
+		// Choose first, act second. A provisional pool winner must not skip
+		// its scrap work merely because it appeared earlier in a local array.
 		for(int s = 0; s < m_NumScavs; ++s)
-			if(idle[s] && (s != bestS) && (s != keeper))
-				ScavIdle(s, TPS, stuckScav[s]);
+		{
+			if(!ready[s] || s == bestS || s == keeper) continue;
+			const Handle scav = m_Scav[s];
+			Vector pos; GetPosition(scav, pos);
+			if(GetCurrentCommand(scav) == CMD_SCAVENGE && m_ScavPool[s] < 0 && m_Tail.scavAuto[s] == SCAV_NONE &&
+				m_Defense.ScavsNearScrap(team, pos, 95.0f, scav) >= 2)
+			{
+				const Handle zone = m_Defense.PickScrapZone(team, scav, pos, 2);
+				if(zone && IsAround(zone))
+				{
+					Vector where; GetPosition(zone, where);
+					if(DistanceXZ(pos, where) > 120.0f)
+					{
+						Goto(scav, SafeGroundNear(where.x, where.z, 25.0f), kPLAYER_PRIORITY);
+						m_Tail.scavIdleStep[s] = IDLE_SCAVENGE;
+						m_Tail.scavMovedTurn[s] = m_TurnCounter;
+						VrvLog("Scavenger autonomy: scavenger %d spreads to scrap zone at (%.0f, %.0f)", scav, where.x, where.z);
+						continue;
+					}
+				}
+			}
+			if(idle[s]) ScavIdle(s, TPS, stuckScav[s]);
+		}
 	}
 }
 
@@ -3131,6 +3166,7 @@ int UnitOrders::KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck)
 	Vector home;
 	GetPosition(recy, home);
 	int best = -1;
+	bool ambiguous = false;
 	float bestDistance = 1.0e30f;
 	for(int s = 0; s < m_NumScavs; ++s)
 	{
@@ -3142,13 +3178,16 @@ int UnitOrders::KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck)
 		if(!Idle[s] && !Stuck[s] && (command != CMD_NONE) && (command != CMD_SCAVENGE))
 			continue; // Hold, Go To, Follow: the player's
 		const float d = DistanceTo(scav, recy);
-		if(d < bestDistance)
+		const int place = best >= 0 ? CompareOrderPlace(scav, m_Scav[best]) : -1;
+		if(d < bestDistance || (d == bestDistance && place < 0))
 		{
 			bestDistance = d;
 			best = s;
+			ambiguous = false;
 		}
+		else if(d == bestDistance && place == 0) ambiguous = true;
 	}
-	if(best < 0)
+	if(best < 0 || ambiguous)
 		return -1;
 	const Handle scav = m_Scav[best];
 	const Handle zone = m_Defense.PickScrapZone(Team, scav, home, 3);

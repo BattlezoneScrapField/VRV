@@ -39,6 +39,14 @@ and distinguishes a proposed network adapter from a proven common-turn contract.
 
 ## Transport still required
 
+Scavenger pool selection, native Find Pool batches and base scrap keeper ties
+now compare synchronized craft/pool positions. Pool selection finishes before
+scrap redistribution: an earlier provisional winner no longer skips its work
+when a later candidate replaces it. Coincident indistinguishable candidates
+defer the reservation rather than using a local identity. The production
+`Test-Scavenger.ps1` fixture reverses registration arrays and covers deferred
+requests, resumed reservations, manual orders and actual pool deployment.
+
 The community discussion supplied on 23 October reiterates that host authority
 does not synchronize hardware keys: a host-only simulation change can still
 cause a resync, with the host winning the repair. Claims about automatically

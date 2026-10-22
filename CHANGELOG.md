@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Scavengers choose equal-distance pools and base scrap keepers by synchronized
+  positions. Pool selection completes before scrap orders are issued, so a
+  provisional candidate cannot miss its work when a better candidate wins.
+  Indistinguishable overlapping candidates wait for a spatial distinction.
 - Carrier drones and independent attachments choose targets from synchronized
   team, position and class instead of the local object-list order. Equal
   distances and random target changes now agree across different object scans.
