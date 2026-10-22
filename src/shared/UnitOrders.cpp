@@ -415,7 +415,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_CheatKeyDown = false;
 	m_ShieldBack = false;
 	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
-	m_TargetHpLit = m_TargetLit = -100;
+	m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -4665,7 +4665,7 @@ void UnitOrders::TargetHud(bool Hud)
 			VrvLog("Target HUD: shown for %s", cfg);
 		}
 		m_TargetHud = show ? 1 : 0;
-		m_TargetHpLit = m_TargetLit = -100;
+		m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
 		if(show) IFace_Activate("|VrvTargetHud");
 		else IFace_Deactivate("|VrvTargetHud");
 	}
@@ -4674,8 +4674,11 @@ void UnitOrders::TargetHud(bool Hud)
 	const int segments = vrv::hud::kTARGET_SEGMENTS;
 	const float health = GetHealth(target);
 	const int hp = (health <= 0.0f) ? 0 : ((health >= 1.0f) ? segments : (int)(health * (float)segments + 0.999f));
-	// An ally's hull green, a foe's red.
+	// A foe's hull red on the view's edge; an ally's green a bar higher, and
+	// its ammo blue on the edge (the owner's sketch).
 	const bool ally = IsAlly(GetPlayerHandle(), target);
+	const float ammo = (ally && (GetMaxAmmo(target) > 0)) ? GetAmmo(target) : 0.0f;
+	const int lit = (ammo <= 0.0f) ? 0 : ((ammo >= 1.0f) ? segments : (int)(ammo * (float)segments + 0.999f));
 	char name[48];
 	if(hp + (ally ? 1000 : 0) != m_TargetHpLit)
 	{
@@ -4687,8 +4690,22 @@ void UnitOrders::TargetHud(bool Hud)
 			sprintf_s(name, "|VrvTargetHud.Ally%d", i);
 			if(ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvTargetHud.AllyBack%d", i);
+			if(ally) IFace_Activate(name);
+			else IFace_Deactivate(name);
 		}
 		m_TargetHpLit = hp + (ally ? 1000 : 0);
+		m_TargetAmmoLit = -100;
+	}
+	if((ally ? lit : -1) != m_TargetAmmoLit)
+	{
+		for(int i = 1; i <= segments; ++i)
+		{
+			sprintf_s(name, "|VrvTargetHud.Ammo%d", i);
+			if(ally && (i <= lit)) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_TargetAmmoLit = ally ? lit : -1;
 	}
 	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(Shield::Share(ShieldOf(target)) * (float)segments + 0.999f) : -1;
 	if(shield != m_TargetLit)

@@ -14,7 +14,10 @@
   colour mask and hulls (ISDF orange to blue, Scion gold to green, Hadean
   bronze to a cold blue with a crackle, Cerberi crimson to violet, dark smoke).
 - The target's hull bar is a foe's bright red or an ally's bright green
-  (`IsAlly`; the owner found the first red dim).
+  (`IsAlly`; the owner found the first red dim); an ally's hull sits a bar
+  higher, its ammo (`GetAmmo`, the gauge's blue) on the view's edge, the
+  owner's sketch). The game lifts these textures' colours as a 2.2 gamma,
+  so their channels sit near 0 for pure colours.
 
 - Alt jet (`UnitOrders::PlayerHover`, `JetBoost.h`): Alt
   (`GetAsyncKeyState(VK_MENU)`, local games only, as Ctrl) pressed within

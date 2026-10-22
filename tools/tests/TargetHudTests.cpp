@@ -46,8 +46,8 @@ static void Bars(const vrv::hud::Rect &view, int height, float scale, const char
 	const size_t pos = cfg.find("\tPos(");
 	Check(pos != std::string::npos && sscanf_s(cfg.c_str() + pos, "\tPos(%d, %d);\r\n\tSize(%d, %d);", &px, &py, &pw, &ph) == 4, "the bars' box has a place and a size");
 	const auto controls = Controls(cfg);
-	Check(controls.size() == 5u * kTARGET_SEGMENTS, "five rows of segments");
-	for(const char *kind : { "HpBack", "Hp", "Ally", "ShBack", "Sh" })
+	Check(controls.size() == 7u * kTARGET_SEGMENTS, "seven rows of segments");
+	for(const char *kind : { "HpBack", "Hp", "Ammo", "AllyBack", "Ally", "ShBack", "Sh" })
 	{
 		int left = 0, count = 0, row = -1;
 		for(const auto &c : controls)
@@ -66,8 +66,11 @@ static void Bars(const vrv::hud::Rect &view, int height, float scale, const char
 		}
 		Check(count == kTARGET_SEGMENTS && left == view.w, "a bar is as wide as the view");
 		const int y = py + row;
-		if(kind[0] != 'S')
-			Check((view.y >= kTARGET_THICK) ? (y == view.y - kTARGET_THICK) : (y == view.y), "the hull's bar lies on the view's top edge");
+		const int edge = (view.y >= kTARGET_THICK) ? view.y - kTARGET_THICK : view.y;
+		if(kind[0] == 'A' && kind[1] == 'l')
+			Check(y == ((edge >= kTARGET_THICK) ? edge - kTARGET_THICK : edge + kTARGET_THICK), "an ally's hull is a bar above its ammo");
+		else if(kind[0] != 'S')
+			Check(y == edge, "a foe's hull and an ally's ammo lie on the view's top edge");
 		else
 			Check((view.y + view.h + kTARGET_THICK <= height) ? (y == view.y + view.h) : (y + kTARGET_THICK == view.y + view.h), "the shield's bar lies on the view's bottom edge");
 	}

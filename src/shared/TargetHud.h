@@ -102,32 +102,36 @@ inline std::string SolidDds(int W, int H, uint8_t R, uint8_t G, uint8_t B, uint8
 }
 
 // The bars' interface file and textures for a view (in HUD units) in a
-// window Height units tall: VrvTargetHud with Hp1..N (a foe's hull) and
-// Ally1..N (an ally's) over the view's top edge and Sh1..N under its bottom
-// edge (inside the view where the window has no room), with HpBack/ShBack
-// behind them, segment 1 at the left; each texture as many pixels as its
-// control at Scale.
+// window Height units tall: VrvTargetHud with Hp1..N (a foe's hull) or
+// Ammo1..N (an ally's ammo) on the view's top edge, Ally1..N (an ally's
+// hull) a bar higher (the owner's sketch: green over blue), and Sh1..N
+// under its bottom edge (inside the view where the window has no room),
+// with HpBack/AllyBack/ShBack behind them, segment 1 at the left; each
+// texture as many pixels as its control at Scale.
 inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int Height, float Scale, int Thick = kTARGET_THICK, int Segments = kTARGET_SEGMENTS)
 {
 	std::map<std::string, std::string> files;
 	const int hpY = (View.y >= Thick) ? View.y - Thick : View.y;
+	const int allyY = (hpY >= Thick) ? hpY - Thick : hpY + Thick;
+	const int top = (allyY < hpY) ? allyY : hpY;
 	const int shY = (View.y + View.h + Thick <= Height) ? View.y + View.h : View.y + View.h - Thick;
 	const int thickPx = (Round((float)Thick * Scale) > 0) ? Round((float)Thick * Scale) : 1;
 	// The hull red for a foe, green for an ally (the owner: bright, not dim).
 	// The game lifts these textures' colours as a 2.2 gamma (50 255 70 showed
 	// as 122 255 143, pale): channels near 0 keep them pure on the screen
-	// (6 shows as about 46, 4 as 38).
+	// (6 shows as about 46, 4 as 38). Ammo is the game's own ammo blue.
 	struct Kind { const char *name, *texture; uint8_t r, g, b, a; int y; };
-	const Kind kinds[5] = {
+	const Kind kinds[7] = {
 		{ "HpBack", "vrv_target_back", 0, 0, 0, 150, hpY }, { "Hp", "vrv_target_hp", 255, 6, 3, 255, hpY },
-		{ "Ally", "vrv_target_ally", 4, 255, 8, 255, hpY },
+		{ "Ammo", "vrv_target_ammo", 3, 50, 255, 255, hpY },
+		{ "AllyBack", "vrv_target_back", 0, 0, 0, 150, allyY }, { "Ally", "vrv_target_ally", 4, 255, 8, 255, allyY },
 		{ "ShBack", "vrv_target_back", 0, 0, 0, 150, shY }, { "Sh", "vrv_target_shield", 175, 70, 255, 230, shY } };
 	char line[256];
 	std::string cfg = "// VRV: the target's hull and shield along its camera view (TargetHud.h,\r\n"
 		"// UnitOrders::ShieldHud), written by the mission DLL for this window.\r\n";
 	snprintf(line, sizeof(line), "// View %d %d %d x %d units.\r\nCreateControl(\"VrvTargetHud\", \"STATIC\")\r\n{\r\n"
 		"\tGeom(\"LEFT\", \"TOP\");\r\n\tPos(%d, %d);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
-		View.x, View.y, View.w, View.h, View.x, hpY, View.w, shY + Thick - hpY);
+		View.x, View.y, View.w, View.h, View.x, top, View.w, shY + Thick - top);
 	cfg += line;
 	for(const Kind &k : kinds)
 		for(int i = 0; i < Segments; ++i)
@@ -140,7 +144,7 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 			if(!files.count(dds))
 				files.emplace(dds, SolidDds(widthPx, thickPx, k.r, k.g, k.b, k.a));
 			snprintf(line, sizeof(line), "\tCreateControl(\"%s%d\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"%s.tga\"); }\r\n",
-				k.name, i + 1, from, k.y - hpY, to - from, Thick, texture);
+				k.name, i + 1, from, k.y - top, to - from, Thick, texture);
 			cfg += line;
 		}
 	cfg += "}\r\n";

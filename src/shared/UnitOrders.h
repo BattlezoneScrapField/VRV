@@ -460,11 +460,11 @@ private:
 	// player's came back whole this turn (ScreenEffects flashes for it); what
 	// the HUD shows (vrv_shield_hud.cfg): shown at all, the player's band lit
 	// (-1: not set yet); the target's bars along its camera view (TargetHud.h):
-	// shown at all, its hull and shield lit (-100: not set yet, -1: no
-	// shield), whether this mission has their file (-1: not looked yet). The
-	// map itself is last.
+	// shown at all, its hull, ammo (an ally's) and shield lit (-100: not set
+	// yet, -1: none), whether this mission has their file (-1: not looked
+	// yet). The map itself is last.
 	bool m_ShieldBack;
-	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetLit, m_TargetFile;
+	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetAmmoLit, m_TargetLit, m_TargetFile;
 	Shield::State &ShieldOf(Handle h);
 	void Shields(int TPS);
 	void ShieldShimmer(Handle h, int Points);
