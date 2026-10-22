@@ -1,6 +1,6 @@
 # Changes against the BZ2 1.3 public DLL source
 
-## Unreleased screen colours and main menu settings
+## VRV 0.3.14 (Jet & Shield Update): jets, shields, target bars, screen colours and main menu settings
 
 - The jet seen and heard (the owner; `UnitOrders::JetTrail`, the lockstep
   world): a burn's start plays its race's sound from the craft

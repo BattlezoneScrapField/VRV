@@ -23,20 +23,19 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.13
+VRV - Vacuum Recycler Variant 0.3.14
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.13 brings burnt-out wrecks that tumble and flip, a quiet red screen and 154 splash screens. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.14 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
 
 ```
 [img]https://i.ibb.co/2YPvk7cQ/otd546d2.png[/img]
-
 [h1]VRV - Vacuum Recycler Variant[/h1]
 [b]Overhauled mission DLLs for VSR: Instant Action, MPI Co-op, Strategy and ST Capture. 189 maps, up to 14 AI computers, smart combat AI, hover aces, and autonomous units: service trucks act as field medics, scavengers find and deploy pools, and combat craft defend your economy and secure scrap fields. Full IA-to-MPI parity remains in development.[/b]
 
@@ -44,12 +43,12 @@ VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=13259332
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.13[/h2]
+[h2]What is new in 0.3.14[/h2]
 [list]
-[*][b]Wrecks to watch[/b]: dead hover and tracked craft leave dark, burnt-out wrecks with their own name; they tumble, flip toward where they drove or onto a side, tip over and end in a fire ring, a glowing ball and a dust splash. Walkers die in a blast like a small bomb.
-[*][b]Esc > Play > Screen[/b]: how strong, how long and what colour the red screen is when you are hit (faint and short by default), and pod flashes.
-[*]154 splash screens; Secure Pools sends turrets out again; computer taunts off by default.
-[*]0.3.12: autonomous starting force; computer bases keep their core at the back.
+[*][b]Jet[/b]: Alt (or your own keys, Esc > Play > Jet) fires a short thruster burn under your hover craft; a HUD band by the ammo gauge shows its cooldown. Each race has its own soft jet sound and trail.
+[*][b]Shields[/b] for every craft: 10 % of the hull, back 60 s after the last hit. Purple glints on hits, your shield band along the hull gauge, and the target's hull, shield and (allies) ammo as bars along the target view.
+[*]Computer turrets stand on their base's Defend posts from the start; Heal All medics fall back from fights they cannot win.
+[*]0.3.13: burnt-out wrecks, the red screen setting, 154 splash screens.
 [/list]
 
 [h2]Controls and Tactical Orders[/h2]
@@ -114,7 +113,7 @@ VRV enhances the command panel with direct 1-button tactical hotkeys. Player ord
 [*][b]AI Commander[/b]: Roaming enemy commanders patrol their sector, coordinate raids, and taunt the human player in combat.
 [*][b]Hover Aces[/b]: Craft realistically jump, elevate, and strafe mid-air during intense combat engagements (presets: Light, Medium, Flying, Vets Around).
 [/list]
-
+[img]https://i.ibb.co/wZ4kGXK7/s5bbu2ru.gif[/img]
 [h2]Multiplayer & MPI Co-op[/h2]
 [b]MPI co-op, Strategy PvP and ST Capture[/b] use the VRV mission DLLs. Two-client acceptance is still pending.
 [list]
@@ -141,6 +140,15 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.14 - Jet & Shield Update[/h2]
+[list]
+[*][b]Jet[/b] (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a craft without a special weapon, fires a thruster under the hull: 60 m/s each second for 0.6 s along the craft's own up, then a cooldown of up to 10 s, as long as the share of the burn you used. A HUD band beside the ammo gauge shows it, and works in network games too. Each race has its own soft whoosh, in the style of the early 2000s, and a thin trail of puffs in its colours.
+[*][b]Shields[/b] for every craft but pilots: 10 % of the hull that takes the hits first, whole again 60 s after the last hit. Purple glints on the hull when it is hit, breaks or comes back, and a faint purple flash when yours returns. Your shield is a band along the hull gauge, as thick as the jet's, filling from the top.
+[*][b]Target view[/b]: the target's hull (red; an ally's green, with its ammo in blue) along the top of the game's target camera view and its shield along the bottom, sized by your view settings and UI scale. The bar under the reticle is gone.
+[*][b]Computer turrets[/b] stand on their base's Defend posts from the start: no Secure Pools in the first four minutes, nearer posts where the far ones have no ground.
+[*][b]Heal All medics[/b] die last: alone, outnumbered or ahead of their side they fall back behind the friendly front; they follow a fighting patient from behind and repair nobody next to an enemy.
+[*]Every wreck burns where its own mesh has a point for it; no stock crash model beside the wreck of a craft the map or a save placed. Hunters climbing cliff walls come down. Build sparks like welding sparks. VRV settings in the main menu's Options.
+[/list]
 [h2]VRV 0.3.13 - burnt-out wrecks, a quiet red screen, 154 splash screens[/h2]
 [list]
 [*][b]Wrecks[/b]: a hover or tracked craft that dies leaves its wreck, dark and burnt out, with the craft's own name. It is thrown with the craft's speed, tumbles and bounces on its hull's real shape, never stays standing on its nose, and ends in a fireball, an orange fire ring over the ground, a glowing ball, a ring that faces you and a dust splash. Tracked craft are thrown higher and flip toward where they drove (onto a side when they stood) and end in a bigger blast. Far away, a wreck's end is heard as distant thunder.
@@ -180,16 +188,6 @@ release is published.
 [*][b]10 new maps by vacuum34[/b] now come with the Workshop item: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless. Each appears as a [VRV] map in Instant Action and in the MPI lobby; 189 maps in all.
 [*]Players who copied these maps into Documents\My Games\Battlezone Combat Commander\VRV\addon by hand can delete that copy; otherwise the multiplayer list shows them twice.
 [*]Gameplay and settings are the same as in 0.3.8; only the version number in the DLLs and menus changes.
-[/list]
-[h2]VRV 0.3.8 - turrets hold, APC air assault, aligned Esc menu[/h2]
-[list]
-[*][b]Turrets hold their ground[/b]: a Secure Pools turret on or approaching its pool no longer packs up when enemy craft arrive; only enemy guns, towers or producers covering its place send it elsewhere. Defend (7) sends turrets to their base stations even while raiders are at the base.
-[*][b]APC air assault[/b]: APCs never land on a Go To. They wheel over the point like gulls, nose first, on concentric circles stacked 12 m apart in height. An attack comes from every side: each APC takes its own side of the target, flies round on a 140 m ring, turns in, lands 55 m out and unloads, then takes off and circles again.
-[*][b]Quiet APCs[/b]: APCs answer only your own orders on the radio, not every leg of their flight.
-[*][b]Heal All and Defend[/b]: medic trucks keep their job through their own orders and ignore dead or foreign objects; Base mode leaves units near enemies alone. Every Defend raider comes home when the base is attacked, and a deployed turret pushed off its station drives back.
-[*][b]Esc menu on the game's grid[/b]: VRV Orders >> and Heal All >> share the Mouse Acceleration line, 'Esc menu opens on' is a labelled row, and every VRV Orders and Heal All heading and button lines up.
-[*][b]Saves and network joins[/b] carry the APC circles and assaults, so every machine flies the same craft.
-[*]Validated with production controller fixtures, SDK builds and in-game APC runs; two-client MPI acceptance remains pending.
 [/list]
 ```
 

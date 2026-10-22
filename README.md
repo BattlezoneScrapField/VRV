@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/v0.3.13.md"><img src="https://img.shields.io/badge/release-0.3.13%20%C2%B7%20Workshop-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.3.13 Workshop release"></a>
+  <a href="docs/releases/v0.3.14.md"><img src="https://img.shields.io/badge/release-0.3.14%20%C2%B7%20Workshop-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.3.14 Workshop release"></a>
   <a href="https://gitlab.com/vacuum34/vrv"><img src="https://img.shields.io/badge/source-GitLab-fc6d26?style=flat-square&amp;labelColor=101c30" alt="Source on GitLab"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20x86-8bb8ff?style=flat-square&amp;labelColor=101c30" alt="Windows x86">
 </p>
@@ -27,10 +27,10 @@ VRV adds skirmish options, smarter computer opponents and new unit orders to
 Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 1.3 mission sources and new VRV code. You can read and build the source here.
 
-**Current release: 0.3.13.** Subscribe through Workshop and select VRV in Mods;
+**Current release: 0.3.14.** Subscribe through Workshop and select VRV in Mods;
 no setup scripts are required. Full IA-to-MPI parity remains future work.
 Historical 0.3.0 packages contain local imports and belong in the local archive.
-The 0.3.13 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
+The 0.3.14 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
 
 Local Hunt now offers Chaos, Group and Adaptive modes, with separate order
 cohorts and complete large-force selections. Secure Pools offers Side, Mid
@@ -67,7 +67,7 @@ the game reads the updated files automatically.
 | **New orders** | Scavengers get **Find Pool**; service trucks get **Heal All**; combat craft get **Defend** (7) and **Secure Pools** (8), turrets **Defend Pools** (6). Local tactical keys need no Shift. Go To units answer incoming fire and drive on; **Ctrl+Space** suppresses the response. Hunters engage enemies they pass. |
 | **Less unit management** | Your starting force takes its jobs at once, so only the recycler is yours to deploy. Automatic medic roles, scavenger jobs, repair trips and grouping by type. AutoBuild alternates independently selected Recycler/Factory units at Cap; click a producer's label to choose who starts. Both can build in parallel. Auto Pod starts on, and automatic repair defaults to 25% health. |
 
-### Testing 0.3.13
+### Testing 0.3.14
 
 Try several maps, different races and alliances, and two or more missions in
 one game session. For multiplayer, every player needs the same VRV version

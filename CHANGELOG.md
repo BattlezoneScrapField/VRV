@@ -5,6 +5,35 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.3.14 — Jet & Shield Update — 2026-10-22
+
+- Jet (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a
+  craft without a special weapon, fires a thruster under the hull: 60 m/s
+  each second for 0.6 s along the craft's own up, then a cooldown of up to
+  10 s, the share of a whole burn you used. A HUD band beside the ammo gauge
+  shows it (hidden with the game's gauge); it works in network games. Each
+  race has its own soft jet sound (placeholders, 11025 Hz mono in the style
+  of the early 2000s) and a thin trail of puffs in its own colours.
+- Shields for every craft but pilots: 10 % of the hull that takes hits first,
+  whole again 60 s after the last hit. Purple glints on hits, breaks and
+  returns; a faint purple flash when yours comes back; your shield as a band
+  along the hull gauge, as thick as the jet's, filling from the top.
+- Target view: the target's hull along the top of the game's target camera
+  view (a foe's red, an ally's green with its ammo in blue under it) and its
+  shield along the bottom, sized by your view settings and UI scale. The bar
+  under the reticle is gone.
+- Computer turrets stand on their base's Defend posts from the start (no
+  Secure Pools in the first four minutes, nearer posts where far ones have
+  no ground, a Defend post instead of the pools when no pool is safe).
+- Heal All medics die last: alone, outnumbered or ahead of their side they
+  fall back behind the friendly front; they follow a fighting patient from
+  behind and repair nobody next to an enemy.
+- Every wreck burns where its own mesh has a point for it. A craft whose kind
+  the map or a save placed keeps the game's own death in a local game: no
+  second, stock crash model beside its wreck.
+- Hunters climbing cliff walls come down; build sparks like welding sparks;
+  VRV's settings in the main menu's Options.
+
 ## VRV 0.3.13 — 2026-10-21
 
 - Esc > Play > Talkative AI (computer taunts), Off by default: with it off
