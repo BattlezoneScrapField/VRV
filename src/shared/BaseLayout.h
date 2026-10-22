@@ -32,8 +32,19 @@ inline std::string AipData(const std::string &source) {
     }
     return result;
 }
-inline std::string ProjectAip(const std::string &original,int team) {
-    const auto data=AipData(original);const auto lines=Lines(data);const auto ini=ParseIni(data);
+// An AIP read once for all the teams it is projected for (ProjectAips): the
+// projected text in pieces, each followed by the site its ODF gives a team
+// (none after the last). Read and laid out again for each of 15 teams, the
+// 2163 variants took 3.2 s of every mission start.
+struct AipEdits {
+    struct Piece {std::string text,odf;};
+    std::vector<Piece> pieces;
+    size_t bytes=0;
+};
+inline AipEdits PrepareAip(const std::string &original) {
+    AipEdits a;const auto lines=Lines(AipData(original));const auto ini=ParseIni(lines);
+    // By plan, the build locations it gets: the ODF whose site goes there,
+    // none for pathpointscanbemissing.
     std::map<std::string,std::map<std::string,std::string>> edits;
     for(const auto &section:ini) {
         if(section.first.compare(0,4,"plan") || Lower(Unquote(IniValue(ini,section.first,"plantype")))!="basebuildminimums") continue;
@@ -41,23 +52,40 @@ inline std::string ProjectAip(const std::string &original,int team) {
             if(!BuildTypeKey(field.first)) continue;
             const auto number=field.first.substr(9),odf=Unquote(field.second);
             if(odf.empty() || !IniValue(ini,section.first,"buildloc"+number).empty()) continue;
-            edits[section.first]["buildloc"+number]="\""+SiteName(odf,team)+"\"";
-            edits[section.first]["pathpointscanbemissing"]="true";
+            edits[section.first]["buildloc"+number]=odf;
+            edits[section.first]["pathpointscanbemissing"]=std::string();
         }
     }
-    if(edits.empty()) return {};
-    std::string result,current;std::set<std::string> written;
+    if(edits.empty()) return a;
+    std::string text,current;std::set<std::string> written;
+    const auto put=[&](const std::string &key,const std::string &odf) {
+        text+=key+" = ";
+        if(odf.empty()) text+="true";
+        else {a.bytes+=text.size()+32;a.pieces.push_back({std::move(text),odf});text.clear();}
+        text+=" // VRV\r\n";
+    };
     auto flush=[&]() {const auto section=edits.find(current);if(section!=edits.end())
-        for(const auto &field:section->second) if(!written.count(field.first)) result+=field.first+" = "+field.second+" // VRV\r\n";};
+        for(const auto &field:section->second) if(!written.count(field.first)) put(field.first,field.second);};
     for(const auto &line:lines) {
         const auto section=Section(line);
         if(!section.empty()) {flush();written.clear();current=section;}
         const auto group=edits.find(current);const auto key=Key(line);
-        if(group!=edits.end() && group->second.count(key)) {
-            result+=key+" = "+group->second.at(key)+" // VRV\r\n";written.insert(key);
-        } else if(!Trim(line).empty()) result+=line+"\r\n";
+        if(group!=edits.end() && group->second.count(key)) {put(key,group->second.at(key));written.insert(key);}
+        else if(!Trim(line).empty()) text+=line+"\r\n";
     }
-    flush();return result;
+    flush();a.bytes+=text.size();a.pieces.push_back({std::move(text),std::string()});
+    return a;
+}
+inline std::string ProjectAip(const AipEdits &a,int team) {
+    std::string result;result.reserve(a.bytes);
+    for(const auto &piece:a.pieces) {
+        result+=piece.text;
+        if(!piece.odf.empty()) {result+='"';result+=SiteName(piece.odf,team);result+='"';}
+    }
+    return result;
+}
+inline std::string ProjectAip(const std::string &original,int team) {
+    return ProjectAip(PrepareAip(original),team);
 }
 inline std::vector<int> Teams(const std::string &name) {
     std::smatch match;std::vector<int> teams;
@@ -71,12 +99,16 @@ inline std::vector<int> Teams(const std::string &name) {
 }
 inline std::map<std::string,std::string> ProjectAips(const std::map<std::string,std::string> &originals) {
     std::map<std::string,std::string> outputs;size_t bytes=0;
-    for(const auto &source:originals) for(int team:Teams(source.first)) {
-        const auto name=AipName(source.first,team);if(name.size()>63 || !SafeName(name,".aip")) continue;
-        auto text=ProjectAip(source.second,team);
-        if(!text.empty()) {
-            bytes+=text.size();if(outputs.size()>=4096 || bytes>64*1024*1024) throw std::runtime_error("base AIP output budget exceeded");
-            outputs.emplace(name,std::move(text));
+    for(const auto &source:originals) {
+        const auto prepared=PrepareAip(source.second);
+        if(prepared.pieces.empty()) continue;
+        for(int team:Teams(source.first)) {
+            const auto name=AipName(source.first,team);if(name.size()>63 || !SafeName(name,".aip")) continue;
+            auto text=ProjectAip(prepared,team);
+            if(!text.empty()) {
+                bytes+=text.size();if(outputs.size()>=4096 || bytes>64*1024*1024) throw std::runtime_error("base AIP output budget exceeded");
+                outputs.emplace(name,std::move(text));
+            }
         }
     }
     return outputs;

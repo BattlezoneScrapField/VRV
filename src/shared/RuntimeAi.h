@@ -12,9 +12,9 @@ inline bool SafeOdfName(const std::string& name) {
     // remain leaf resource names; no shell or path interpolation is involved.
     return std::all_of(name.begin(),name.end(),[](unsigned char c){return c>=32 && c!=127 && std::string("<>:\"/\\|?*").find(c)==std::string::npos;});
 }
-inline Ini ParseIni(const std::string& text,bool strict=false) {
+inline Ini ParseIni(const std::vector<std::string>& lines,bool strict=false) {
     Ini result; std::string section;
-    for(const auto& line:Lines(text)) {
+    for(const auto& line:lines) {
         const auto s=Section(line); if(!s.empty()) {section=s;continue;}
         const auto key=Key(line); if(key.empty()) continue;
         if(strict && result[section].count(key)) throw std::runtime_error("duplicate policy key");
@@ -22,6 +22,7 @@ inline Ini ParseIni(const std::string& text,bool strict=false) {
     }
     return result;
 }
+inline Ini ParseIni(const std::string& text,bool strict=false) { return ParseIni(Lines(text),strict); }
 inline std::string IniValue(const Ini& ini,const std::string& section,const std::string& key) {
     const auto s=ini.find(section); if(s==ini.end()) return "";
     const auto k=s->second.find(key); return k==s->second.end()?"":k->second;
