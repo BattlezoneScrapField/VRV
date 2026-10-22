@@ -44,6 +44,7 @@ static Handle GetObjectByTeamSlot(int t, int s)
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
 static Handle GetCurrentWho(Handle h) { return objects[h].who; }
 static Vector GetCurrentCommandWhere(Handle h) { return objects[h].where; }
+static float TerrainFindFloor(float, float) { return 0.0f; }
 static void GetObjInfo(Handle h, int field, char *out)
 {
 	out[0] = '\0';
@@ -228,6 +229,47 @@ int main()
 	objects[2].alive = false;
 	Check(h.FindPatients(1, defense) == 1, "the patient is still found");
 	Check(h.m_Patient[0].tier == HealAll::TIER_FIELD, "without a live recycler the craft counts as field");
+
+	// A good medic dies last (the owner): alone with the enemy it falls back
+	// toward home and holds; it follows a patient that fights from behind,
+	// away from the enemy; it repairs nobody an enemy is next to.
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].role = HealAll::ROLE_MEDIC;
+	h.m_Truck[0].patient = 3;
+	objects[1].pos = Vector(400, 0, 0);
+	objects[2].pos = Vector(0, 0, 0);
+	objects[3].team = 1; objects[3].craft = true; objects[3].pos = Vector(600, 0, 0); objects[3].health = 0.5f;
+	objects[4].team = 2; objects[4].craft = true; objects[4].pos = Vector(480, 0, 0);
+	h.LookMedic(0);
+	Check(objects[1].cmd == CMD_GO && objects[1].where.x < 100.0f, "alone with an enemy, a medic falls back toward home");
+	Check(h.m_Truck[0].retreatUntil > h.m_Turn && !h.PlayerOrder(0, CMD_GO), "it holds there, and that Go To is its own");
+	objects[1].cmd = CMD_NONE;
+	h.LookMedic(0);
+	Check(objects[1].cmd == CMD_NONE, "falling back, it does not turn round at the next look");
+	// Fighters of its side further back: it falls back past them, not home.
+	h.m_Truck[0].retreatUntil = 0;
+	objects[5].team = 1; objects[5].craft = true; objects[5].pos = Vector(200, 0, 0);
+	h.LookMedic(0);
+	Check(objects[1].cmd == CMD_GO && objects[1].where.x > 130.0f && objects[1].where.x < 150.0f, "it falls back behind its side's front");
+	Reset(h);
+	h.m_Truck[0].job = 1;
+	h.m_Truck[0].role = HealAll::ROLE_MEDIC;
+	h.m_Truck[0].patient = 3;
+	objects[1].pos = Vector(300, 0, 0);
+	objects[3].team = 1; objects[3].craft = true; objects[3].pos = Vector(420, 0, 0);
+	objects[4].team = 2; objects[4].craft = true; objects[4].pos = Vector(560, 0, 0);
+	h.LookMedic(0);
+	Check(objects[1].cmd == CMD_GO && objects[1].where.x > 350.0f && objects[1].where.x < 370.0f,
+		"its patient in a fight, a medic stays 60 m behind it, away from the enemy");
+	objects[3].health = 0.5f;
+	objects[4].pos = Vector(470, 0, 0);
+	objects[1].pos = Vector(360, 0, 0);
+	h.LookMedic(0);
+	Check(!(objects[1].cmd == CMD_SERVICE), "a patient with an enemy next to it is not repaired there");
+	objects[4].team = 0;
+	h.LookMedic(0);
+	Check(objects[1].cmd == CMD_SERVICE && objects[1].who == 3, "out of the fight, the patient is repaired");
 
 	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;

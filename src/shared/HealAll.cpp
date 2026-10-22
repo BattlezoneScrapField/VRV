@@ -42,6 +42,21 @@ static const int kMEDIC_LOOK_SECONDS = 1;
 // anywhere). It leaves another unit for its patient when that is this far.
 static const float kMEDIC_RANGE = 120.0f;
 static const float kMEDIC_LEASH = 250.0f;
+// A good medic dies last (the owner: medics were often left behind in a
+// fight). A medic sees the enemy craft and gun towers this close to it and
+// its side's fighters as close; outnumbered, alone with them, or nearer the
+// enemy than any fighter of its side, it falls back behind its side's front
+// (beyond the fighters within kMEDIC_FRONT of it, else toward its recycler)
+// and holds there kMEDIC_RETREAT_SECONDS before it looks again. It repairs
+// nobody an enemy is kMEDIC_SAFE_TARGET from, and follows a patient that
+// fights (an enemy within kMEDIC_FIGHT of it) from kMEDIC_BEHIND behind.
+static const float kMEDIC_DANGER = 140.0f;
+static const float kMEDIC_FRONT = 400.0f;
+static const float kMEDIC_SAFE_TARGET = 70.0f;
+static const float kMEDIC_FIGHT = 160.0f;
+static const float kMEDIC_BEHIND = 60.0f;
+static const float kMEDIC_FALL_BACK = 60.0f;
+static const int kMEDIC_RETREAT_SECONDS = 6;
 // A craft this close to its recycler, on no Attack or Hunt, is at the base;
 // one with a medic only within this share of it.
 static const float kAT_BASE = 300.0f;
@@ -296,6 +311,9 @@ bool HealAll::PlayerOrder(int t, int Command) const
 		return GetCurrentWho(T.h) != T.orderWho;
 	if((Command == CMD_GO) && (T.order == CMD_GO))
 	{
+		// A medic's own Go To (GoMedic) goes where it was sent.
+		if((T.goX != 0.0f) || (T.goZ != 0.0f))
+			return DistanceXZ(GetCurrentCommandWhere(T.h), Vector(T.goX, 0.0f, T.goZ)) > 20.0f;
 		// LookBase drives a truck with nothing to repair to a point beside its
 		// recycler (within 40 m) and marks that order as its own. Any other
 		// Go To is the player's and ends the job.
@@ -336,6 +354,7 @@ void HealAll::Give(int t, int Command, Handle Who)
 	}
 	T.order = Command;
 	T.orderWho = Who;
+	T.goX = T.goZ = 0.0f; // GoMedic sets them after
 	if((t >= 0) && (t < MAX_TRUCKS))
 		m_OrderTurn[t] = m_Turn;
 }
@@ -807,14 +826,139 @@ Handle HealAll::HealNear(int t) const
 	return (truck != 0) ? truck : unit;
 }
 
+// The fight around At for Team: the enemy craft that fight and the gun
+// towers within Radius (how many, their middle, the nearest), Team's
+// fighters within kMEDIC_FRONT (their middle) and how many of them are
+// within Radius, and whether one of them is nearer that nearest enemy than
+// At is (covered). Self is left out.
+struct Fight
+{
+	int enemies, friends, front;
+	float enemyX, enemyZ, frontX, frontZ;
+	Vector nearest;
+	bool covered;
+};
+static Fight FightAround(int Team, const Vector &At, float Radius, Handle Self)
+{
+	Fight F = { 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, Vector(0.0f, 0.0f, 0.0f), false };
+	static std::vector<Handle> handles;
+	static std::vector<Vector> fighters;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	handles.resize(count);
+	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+		return F;
+	fighters.clear();
+	float nearest = 1.0e30f;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == Self) || (GetTeamNum(h) == 0) || !IsAlive2(h))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		const bool fighter = (IsCraftButNotPerson(h) && IsPatientClass(objClass)) || IsClass(objClass, "CLASS_TURRETTANK");
+		const Vector pos = PositionOf(h);
+		const float d = DistanceSquared3(pos, At);
+		if(!Friendly(Team, h))
+		{
+			if((!fighter && !IsClass(objClass, "CLASS_TURRET")) || (d > Radius * Radius))
+				continue;
+			++F.enemies;
+			F.enemyX += pos.x;
+			F.enemyZ += pos.z;
+			if(d < nearest)
+			{
+				nearest = d;
+				F.nearest = pos;
+			}
+		}
+		else if(fighter && (d <= kMEDIC_FRONT * kMEDIC_FRONT))
+		{
+			fighters.push_back(pos);
+			if(d <= Radius * Radius)
+				++F.friends;
+		}
+	}
+	if(F.enemies > 0)
+	{
+		F.enemyX /= (float)F.enemies;
+		F.enemyZ /= (float)F.enemies;
+		for(size_t f = 0; (f < fighters.size()) && !F.covered; ++f)
+			F.covered = DistanceSquared3(fighters[f], F.nearest) < nearest;
+	}
+	// The front: the fighters on At's side of the enemy (one beyond it is in
+	// the fight, not a line to fall back behind).
+	for(const Vector &f : fighters)
+	{
+		if((F.enemies > 0) && ((f.x - F.enemyX) * (At.x - F.enemyX) + (f.z - F.enemyZ) * (At.z - F.enemyZ) <= 0.0f))
+			continue;
+		++F.front;
+		F.frontX += f.x;
+		F.frontZ += f.z;
+	}
+	if(F.front > 0)
+	{
+		F.frontX /= (float)F.front;
+		F.frontZ /= (float)F.front;
+	}
+	return F;
+}
+
+// A unit direction on the ground from (FromX, FromZ) to (ToX, ToZ); Else
+// when they are the same point.
+static Vector Toward(float FromX, float FromZ, float ToX, float ToZ, const Vector &Else)
+{
+	const float dx = ToX - FromX, dz = ToZ - FromZ, length = sqrtf(dx * dx + dz * dz);
+	return (length > 1.0f) ? Vector(dx / length, 0.0f, dz / length) : Else;
+}
+
 void HealAll::LookMedic(int t)
 {
 	Truck &T = m_Truck[t];
 	if((T.patient == 0) || !IsAround(T.patient))
 		return; // the next plan gives it another patient
+	if(m_Turn < T.retreatUntil)
+		return; // falling back
+	const int team = GetTeamNum(T.h);
+	const Vector pos = PositionOf(T.h);
+	// Left alone with the enemy, outnumbered, or ahead of every fighter of
+	// its side: back behind its side's front, else home.
+	const Fight around = FightAround(team, pos, kMEDIC_DANGER, T.h);
+	if((around.enemies > 0) && ((around.friends == 0) || (around.enemies > around.friends) || !around.covered))
+	{
+		const Vector away = Toward(around.enemyX, around.enemyZ, pos.x, pos.z, Vector(0.0f, 0.0f, 1.0f));
+		Vector to(pos.x + away.x * 150.0f, 0.0f, pos.z + away.z * 150.0f);
+		const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+		// Fighters of its side on its own side of the enemy (FightAround's
+		// front, never beyond it through the fight): past their middle, away
+		// from the enemy.
+		if(around.front > 0)
+		{
+			const Vector back = Toward(around.enemyX, around.enemyZ, around.frontX, around.frontZ, away);
+			to = Vector(around.frontX + back.x * kMEDIC_FALL_BACK, 0.0f, around.frontZ + back.z * kMEDIC_FALL_BACK);
+		}
+		else if((recy != 0) && IsAround(recy) && IsAlive2(recy))
+		{
+			const Vector home = PositionOf(recy);
+			const Vector out = Toward(home.x, home.z, pos.x, pos.z, away);
+			to = Vector(home.x + out.x * 40.0f, 0.0f, home.z + out.z * 40.0f);
+		}
+		to.y = TerrainFindFloor(to.x, to.z);
+		GoMedic(t, to);
+		T.target = 0;
+		T.retreatUntil = m_Turn + kMEDIC_RETREAT_SECONDS * m_TPS;
+		VrvLog("Heal All: medic %d falls back from %d enemies (%d fighters of its side near: %s) to (%.0f, %.0f)", T.h, around.enemies,
+			around.friends, (around.friends == 0) ? "alone" : (!around.covered ? "ahead of them" : "outnumbered"), to.x, to.z);
+		return;
+	}
 	const int command = GetCurrentCommand(T.h);
 	const Handle who = GetCurrentWho(T.h);
-	const Handle heal = HealNear(t);
+	Handle heal = HealNear(t);
+	// Nobody an enemy is near gets repaired: the medic waits for them to
+	// come out of the fight.
+	if((heal != 0) && (FightAround(team, PositionOf(heal), kMEDIC_SAFE_TARGET, heal).enemies > 0))
+		heal = 0;
 	if(heal != 0)
 	{
 		if((heal != T.target) || !((command == CMD_SERVICE) && (who == heal)))
@@ -830,6 +974,19 @@ void HealAll::LookMedic(int t)
 		return;
 	}
 	T.target = 0;
+	// Its patient in a fight: behind it, on the side away from the enemy,
+	// not on its heels.
+	const Vector at = PositionOf(T.patient);
+	const Fight fight = FightAround(team, at, kMEDIC_FIGHT, T.patient);
+	if(fight.enemies > 0)
+	{
+		const Vector back = Toward(fight.enemyX, fight.enemyZ, at.x, at.z, Toward(at.x, at.z, pos.x, pos.z, Vector(0.0f, 0.0f, -1.0f)));
+		Vector to(at.x + back.x * kMEDIC_BEHIND, 0.0f, at.z + back.z * kMEDIC_BEHIND);
+		to.y = TerrainFindFloor(to.x, to.z);
+		if(!((command == CMD_GO) && (T.order == CMD_GO) && (DistanceXZ(Vector(T.goX, 0.0f, T.goZ), to) < 20.0f)))
+			GoMedic(t, to);
+		return;
+	}
 	if(!((command == CMD_FOLLOW) && (who == T.patient)))
 		Give(t, CMD_FOLLOW, T.patient);
 }
@@ -996,10 +1153,12 @@ void HealAll::LookBase(int t, int TPS)
 	const Handle recy = GetObjectByTeamSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER);
 	if((recy != 0) && IsAround(recy) && IsAlive2(recy) && (Distance(T.h, recy) > kHEAL_HOME))
 	{
-		if(command != CMD_GO)
+		// A medic's own Go To elsewhere (it fell back) turns home too.
+		if((command != CMD_GO) || (T.goX != 0.0f) || (T.goZ != 0.0f))
 			Goto(T.h, GroundNear(PositionOf(recy), 25.0f, 40.0f), kPLAYER_PRIORITY);
 		T.order = CMD_GO;
 		T.orderWho = 0;
+		T.goX = T.goZ = 0.0f;
 		m_OrderTurn[t] = m_Turn;
 		return;
 	}
@@ -1007,6 +1166,17 @@ void HealAll::LookBase(int t, int TPS)
 		Give(t, CMD_STOP, 0);
 	else
 		T.order = CMD_NONE;
+}
+
+// A medic's own Go To (falling back, or following a patient in a fight from
+// behind): PlayerOrder knows it by where it goes.
+void HealAll::GoMedic(int t, const Vector &To)
+{
+	Truck &T = m_Truck[t];
+	Goto(T.h, To, kPLAYER_PRIORITY);
+	Give(t, CMD_GO, 0);
+	T.goX = To.x;
+	T.goZ = To.z;
 }
 
 // --------------------------------------------------------------------------

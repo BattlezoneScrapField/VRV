@@ -95,6 +95,8 @@ private:
 		int order;        // the command Heal All gave it last
 		Handle orderWho;  // and its target
 		int nextLook;     // turn of its next look around
+		int retreatUntil; // ROLE_MEDIC: falling back until this turn (not saved)
+		float goX, goZ;   // where its own Go To goes (0 0: none of ours)
 	};
 
 	struct Patient
@@ -113,6 +115,7 @@ private:
 	void Share(int Medics);
 	void Look(int t, int TPS);
 	void LookMedic(int t);
+	void GoMedic(int t, const Vector &To);
 	void LookBase(int t, int TPS);
 	Handle HealNear(int t) const;
 	Handle HealTarget(Handle Truck) const;
