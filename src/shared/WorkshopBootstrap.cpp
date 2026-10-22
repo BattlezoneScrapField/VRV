@@ -270,8 +270,10 @@ bool PrepareWorkshopRuntimeData()
             int width=0,height=0;
             GameClientSize(width,height);
             const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
-            for(auto& file:vrv::hud::TargetHudFiles(view,height)) projected.emplace(std::move(file));
-            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window",view.x,view.y,view.w,view.h,width,height);
+            const float scale=vrv::hud::UiScale(IFace_GetInteger("options.graphics.gameuiscale"));
+            const auto units=vrv::hud::InUnits(view,scale);
+            for(auto& file:vrv::hud::TargetHudFiles(units,vrv::hud::Round(static_cast<float>(height)/scale),scale)) projected.emplace(std::move(file));
+            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window; UI scale %.1f",view.x,view.y,view.w,view.h,width,height,scale);
         }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         // Read every original before mounting output. Refreshing the same game
@@ -377,12 +379,12 @@ void EnsureWorkshopRuntimeUi()
     }
     // The shield's HUD (UnitOrders::ShieldHud): the player's band along the
     // hull gauge at HUD scale, and the target's bars along its camera view
-    // (TargetHud.h) in the window's pixels.
+    // (TargetHud.h), at HUD scale too (loaded unscaled it never showed).
     if(DoesFileExist("vrv_shield_hud.cfg")) {
         IFace_ExecScaled("vrv_shield_hud.cfg",false);
         IFace_Deactivate("VrvShieldHud");
         if(DoesFileExist("vrv_target_hud.cfg")) {
-            IFace_Exec("vrv_target_hud.cfg");
+            IFace_ExecScaled("vrv_target_hud.cfg",false);
             IFace_Deactivate("VrvTargetHud");
         }
         IFace_SetInteger("vrv.shield.hud",1);

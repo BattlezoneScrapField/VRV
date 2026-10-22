@@ -14,14 +14,16 @@
 // by HeightMult * height, in the window's pixels. The mission DLL reads them
 // as the mission starts and writes the bars' interface file and textures
 // (plain colour, each segment's own size) into the runtime projection
-// (WorkshopBootstrap), loaded unscaled, so in pixels; UnitOrders::ShieldHud
-// lights them.
+// (WorkshopBootstrap), loaded at HUD scale as the jet's band is (unscaled,
+// nothing showed in play): units of Scale pixels, the game's UI scale
+// (options.graphics.gameuiscale: 1.0 and 0.5 more a step).
+// UnitOrders::ShieldHud lights them.
 namespace vrv { namespace hud {
 struct TargetView { float widthMult, heightMult, xMult, xDiff, yMult, yDiff; };
 inline TargetView DefaultTargetView() { return { 0.25f, 0.25f, 0.75f, -10.0f, 0.0f, 60.0f }; }
 struct Rect { int x, y, w, h; };
 static const int kTARGET_SEGMENTS = 40; // a bar's segments, 2.5 % each
-static const int kTARGET_THICK = 6;     // px
+static const int kTARGET_THICK = 3;     // HUD units (6 px at the UI scale 2.0)
 static const char *const kTARGET_HUD_CFG = "vrv_target_hud.cfg";
 
 inline int Round(float value) { return (int)((value < 0.0f) ? value - 0.5f : value + 0.5f); }
@@ -42,6 +44,16 @@ inline Rect TargetViewRect(const TargetView &View, int Width, int Height)
 	return r;
 }
 
+// The game's UI scale (pixels a HUD unit) from options.graphics.gameuiscale.
+inline float UiScale(int Step) { return ((Step >= 0) && (Step <= 8)) ? 1.0f + 0.5f * (float)Step : 2.0f; }
+
+// A rectangle in pixels as HUD units of Scale pixels.
+inline Rect InUnits(const Rect &Px, float Scale)
+{
+	const int x = Round((float)Px.x / Scale), y = Round((float)Px.y / Scale);
+	return { x, y, Round((float)(Px.x + Px.w) / Scale) - x, Round((float)(Px.y + Px.h) / Scale) - y };
+}
+
 // An uncompressed 32-bit DDS of one colour (B, G, R, A bytes), as
 // tools/New-JetHud.py writes the HUD's segments.
 inline std::string SolidDds(int W, int H, uint8_t R, uint8_t G, uint8_t B, uint8_t A)
@@ -58,15 +70,17 @@ inline std::string SolidDds(int W, int H, uint8_t R, uint8_t G, uint8_t B, uint8
 	return bytes;
 }
 
-// The bars' interface file and textures for a view in a Width x Height
-// window: VrvTargetHud with Hp1..N over the view's top edge and Sh1..N under
-// its bottom edge (inside the view where the window has no room), each with
-// its HpBack/ShBack, segment 1 at the left.
-inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int Height, int Thick = kTARGET_THICK, int Segments = kTARGET_SEGMENTS)
+// The bars' interface file and textures for a view (in HUD units) in a
+// window Height units tall: VrvTargetHud with Hp1..N over the view's top
+// edge and Sh1..N under its bottom edge (inside the view where the window
+// has no room), each with its HpBack/ShBack, segment 1 at the left; each
+// texture as many pixels as its control at Scale.
+inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int Height, float Scale, int Thick = kTARGET_THICK, int Segments = kTARGET_SEGMENTS)
 {
 	std::map<std::string, std::string> files;
 	const int hpY = (View.y >= Thick) ? View.y - Thick : View.y;
 	const int shY = (View.y + View.h + Thick <= Height) ? View.y + View.h : View.y + View.h - Thick;
+	const int thickPx = (Round((float)Thick * Scale) > 0) ? Round((float)Thick * Scale) : 1;
 	struct Kind { const char *name, *texture; uint8_t r, g, b, a; int y; };
 	const Kind kinds[4] = {
 		{ "HpBack", "vrv_target_back", 0, 0, 0, 150, hpY }, { "Hp", "vrv_target_hp", 230, 40, 40, 235, hpY },
@@ -74,7 +88,7 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 	char line[256];
 	std::string cfg = "// VRV: the target's hull and shield along its camera view (TargetHud.h,\r\n"
 		"// UnitOrders::ShieldHud), written by the mission DLL for this window.\r\n";
-	snprintf(line, sizeof(line), "// View %d %d %d x %d.\r\nCreateControl(\"VrvTargetHud\", \"STATIC\")\r\n{\r\n"
+	snprintf(line, sizeof(line), "// View %d %d %d x %d units.\r\nCreateControl(\"VrvTargetHud\", \"STATIC\")\r\n{\r\n"
 		"\tGeom(\"LEFT\", \"TOP\");\r\n\tPos(%d, %d);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
 		View.x, View.y, View.w, View.h, View.x, hpY, View.w, shY + Thick - hpY);
 	cfg += line;
@@ -82,11 +96,12 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 		for(int i = 0; i < Segments; ++i)
 		{
 			const int from = i * View.w / Segments, to = (i + 1) * View.w / Segments;
+			const int widthPx = (Round((float)(to - from) * Scale) > 0) ? Round((float)(to - from) * Scale) : 1;
 			char texture[64];
-			snprintf(texture, sizeof(texture), "%s_%dx%d", k.texture, to - from, Thick);
+			snprintf(texture, sizeof(texture), "%s_%dx%d", k.texture, widthPx, thickPx);
 			const std::string dds = std::string(texture) + ".dds";
 			if(!files.count(dds))
-				files.emplace(dds, SolidDds(to - from, Thick, k.r, k.g, k.b, k.a));
+				files.emplace(dds, SolidDds(widthPx, thickPx, k.r, k.g, k.b, k.a));
 			snprintf(line, sizeof(line), "\tCreateControl(\"%s%d\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"%s.tga\"); }\r\n",
 				k.name, i + 1, from, k.y - hpY, to - from, Thick, texture);
 			cfg += line;

@@ -125,7 +125,10 @@
   reticle distracted): `TargetHud.h` places the view as the game does from
   `gameprefs.TargetView*` (`IFace_GetFloat`) in the game window's client
   area, and the runtime projection carries `vrv_target_hud.cfg` and its
-  plain textures, each segment's own size, loaded unscaled; the hull red
+  plain textures, each segment's own size, at HUD scale
+  (`options.graphics.gameuiscale`; loaded unscaled they never showed); the
+  runtime session takes `.dds` outputs (a name it refused took the whole
+  projection down: no VRV pages, loud radio, no HUD); the hull red
   over the view's top edge, the shield under its bottom edge (a craft's,
   while shields are on).
 - The player's shield back whole flashes the screen faintly

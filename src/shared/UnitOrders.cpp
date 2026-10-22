@@ -4603,11 +4603,21 @@ void UnitOrders::ShieldHud(void)
 void UnitOrders::TargetHud(bool Hud)
 {
 	if(m_TargetFile < 0)
+	{
 		m_TargetFile = DoesFileExist(vrv::hud::kTARGET_HUD_CFG) ? 1 : 0;
+		VrvLog("Target HUD: %s", m_TargetFile ? "bars along the target camera view" : "no file this mission");
+	}
 	const Handle target = GetUserTarget();
 	const bool show = Hud && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
 	if((show ? 1 : 0) != m_TargetHud)
 	{
+		static int s_Logged = 0;
+		if(show && (s_Logged++ < 3))
+		{
+			char cfg[64] = "";
+			GetObjInfo(target, Get_CFG, cfg);
+			VrvLog("Target HUD: shown for %s", cfg);
+		}
 		m_TargetHud = show ? 1 : 0;
 		m_TargetHpLit = m_TargetLit = -100;
 		if(show) IFace_Activate("|VrvTargetHud");

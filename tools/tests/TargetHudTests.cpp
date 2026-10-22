@@ -1,7 +1,8 @@
 // The target's bars along its camera view (TargetHud.h): where the view is
 // for the game's own settings and the owner's, and that the bars' file covers
-// its top and bottom edges exactly, segment by segment.
+// its top and bottom edges exactly, segment by segment, in HUD units.
 #include "TargetHud.h"
+#include "RuntimeData.h"
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -30,11 +31,16 @@ static std::vector<Control> Controls(const std::string &cfg)
 	return out;
 }
 
-static void Bars(const vrv::hud::Rect &view, int height, const char *what)
+// View and Height in HUD units of Scale pixels.
+static void Bars(const vrv::hud::Rect &view, int height, float scale, const char *what)
 {
 	using namespace vrv::hud;
-	const auto files = TargetHudFiles(view, height);
+	const auto files = TargetHudFiles(view, height, scale);
 	Check(files.count(kTARGET_HUD_CFG) == 1, what);
+	// Every file is a name a runtime session takes (RuntimeSession.h OutputName:
+	// a name it refuses takes the whole projection down, seen in play).
+	for(const auto &file : files)
+		Check(vrv::runtime::SafeName(file.first, ".dds") || vrv::runtime::SafeName(file.first, ".cfg"), "a runtime session takes every file's name");
 	const std::string &cfg = files.at(kTARGET_HUD_CFG);
 	int px = 0, py = 0, pw = 0, ph = 0;
 	const size_t pos = cfg.find("\tPos(");
@@ -55,7 +61,8 @@ static void Bars(const vrv::hud::Rect &view, int height, const char *what)
 			left += c.w;
 			++count;
 			const std::string dds = c.image.substr(0, c.image.size() - 4) + ".dds";
-			Check(files.count(dds) == 1 && files.at(dds).size() == 128u + 4u * c.w * c.h, "a segment's texture is its own size");
+			const int wpx = Round((float)c.w * scale), hpx = Round((float)c.h * scale);
+			Check(files.count(dds) == 1 && files.at(dds).size() == 128u + 4u * wpx * hpx, "a segment's texture is its control's size in pixels");
 		}
 		Check(count == kTARGET_SEGMENTS && left == view.w, "a bar is as wide as the view");
 		const int y = py + row;
@@ -70,24 +77,30 @@ static void Bars(const vrv::hud::Rect &view, int height, const char *what)
 int main(void)
 {
 	using namespace vrv::hud;
+	Check(UiScale(0) == 1.0f && UiScale(2) == 2.0f && UiScale(3) == 2.5f && UiScale(-1) == 2.0f && UiScale(9) == 2.0f, "the UI scale by its step");
 	// The game's own settings (GamePrefs.ini) at 1920 x 1080: the owner's sketch.
 	const Rect stock = TargetViewRect(DefaultTargetView(), 1920, 1080);
 	Check(stock.x == 1430 && stock.y == 60 && stock.w == 480 && stock.h == 270, "the game's own view at 1920 x 1080");
-	Bars(stock, 1080, "the game's own view has bars");
-	// The owner's window (1914 x 1055 client).
+	const Rect stockUnits = InUnits(stock, 2.0f);
+	Check(stockUnits.x == 715 && stockUnits.y == 30 && stockUnits.w == 240 && stockUnits.h == 135, "the view in HUD units at the UI scale 2.0");
+	Bars(stockUnits, 540, 2.0f, "the game's own view has bars");
+	// The owner's window (1914 x 1055 client), seen in play at 1426 60, 479 x 264.
 	const Rect window = TargetViewRect(DefaultTargetView(), 1914, 1055);
 	Check(window.x == 1426 && window.y == 60 && window.w == 479 && window.h == 264, "the view follows the window's size");
-	Bars(window, 1055, "a window's view has bars");
-	// An addon's settings (the owner's VACUI: x from the left edge).
+	const Rect windowUnits = InUnits(window, 2.0f);
+	Check(windowUnits.x == 713 && windowUnits.x + windowUnits.w == 953 && windowUnits.y == 30 && windowUnits.y + windowUnits.h == 162, "its edges within a unit");
+	Bars(windowUnits, Round(1055.0f / 2.0f), 2.0f, "a window's view has bars");
+	// An addon's settings (the owner's VACUI: x from the left edge), other scales.
 	const TargetView vacui = { 0.208f, 0.22f, 0.0f, 1428.0f, 0.0f, 60.0f };
 	const Rect addon = TargetViewRect(vacui, 1920, 1080);
 	Check(addon.x == 1428 && addon.w == 399 && addon.h == 238, "an addon's own settings");
-	Bars(addon, 1080, "an addon's view has bars");
+	for(float scale : { 1.0f, 1.5f, 2.5f })
+		Bars(InUnits(addon, scale), Round(1080.0f / scale), scale, "an addon's view has bars at any UI scale");
 	// A view at the top and bottom edges: the bars go inside it.
 	const TargetView edge = { 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 	const Rect full = TargetViewRect(edge, 1280, 720);
 	Check(full.y == 0 && full.h == 720, "a view as tall as the window");
-	Bars(full, 720, "the bars of a view without room stay inside it");
+	Bars(InUnits(full, 2.0f), 360, 2.0f, "the bars of a view without room stay inside it");
 	// Out of the window: kept inside it.
 	const TargetView off = { 0.25f, 0.25f, 1.0f, 50.0f, 1.0f, 0.0f };
 	const Rect clamped = TargetViewRect(off, 1920, 1080);
