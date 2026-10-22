@@ -39,9 +39,8 @@ const float RespawnPilotHeight=200.0f;
 const float AllyMinRadiusAway=30.0f;
 const float AllyMaxRadiusAway=60.0f;
 
-// How long a "spawn" kill lasts, in tenth of second ticks. If the
-// time since they were spawned to current is less than this, it's a
-// spawn kill, and not counted. Todo - Make this an ivar for dm?
+// Fixed spawn-kill scoring window in seconds, converted to simulation turns
+// in DeadObject. Preserve the legacy debug/release values.
 #ifdef _DEBUG
 const int MaxSpawnKillTime=300; // long time, so we can debug this
 #else
@@ -904,11 +903,6 @@ EjectKillRetCodes StratInstant::ObjectKilled(int DeadObjectHandle, int KillersHa
 
 EjectKillRetCodes StratInstant::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
-	if(!m_bIsFriendlyFireOn && IsAlly(DeadObjectHandle, KillersHandle))
-	{
-		// @NMTODO - bump spawn kills here?
-	}
-
 	const bool isDeadAI = !IsPlayer(DeadObjectHandle);
 
 	if(GetCurWorld() != 0)

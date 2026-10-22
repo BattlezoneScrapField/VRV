@@ -55,7 +55,7 @@ private:
 		m_MaxAIUnits, // Limit of AIs
 		m_NumAnimals, // Current count of AIs spawned in
 		m_MaxAnimals, // Limit of AIs
-		m_AnimalConfig[16], // HACK - storing a string in here.
+		m_AnimalConfig[16], // 64-byte ODF string in the historical int save span; preserve its layout.
 
 		//		AITeams[MAX_AI_UNITS], // Which team # was last assigned to the specified AI unit
 		m_PowerupGotoTime[MAX_AI_UNITS], // How much time has elapsed on their quest for a powerup

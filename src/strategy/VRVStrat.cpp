@@ -40,9 +40,8 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 const int ScoreDecrementForSpawnKill = 500;
 const int ScoreForWinning = 100;
 
-// How long a "spawn" kill lasts, in tenth of second ticks. If the
-// time since they were spawned to current is less than this, it's a
-// spawn kill, and not counted. Todo - Make this an ivar for dm?
+// Fixed spawn-kill scoring window in seconds, converted to simulation turns
+// when scoring a death. This is independent of respawn invulnerability.
 const int MaxSpawnKillTime = 15;
 
 // -----------------------------------------------

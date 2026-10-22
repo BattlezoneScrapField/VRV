@@ -1,5 +1,16 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased: legacy source hygiene
+
+- `StratInstant::ObjectSniped` no longer contains an empty allied-snipe branch
+  and its stale spawn-kill placeholder. `DeadObject` still owns scoring and
+  respawn; the world guard and dispatch are unchanged.
+- Spawn-kill comments in Strategy, StratCTF and StratInstant use the actual
+  seconds-to-turns convention. Constants and scoring behavior are unchanged.
+- The deathmatch animal ODF keeps its historical 16-int string storage and
+  save layout. `DllBase::SetWorld` still creates each world instance lazily;
+  its comment now states the required callback ordering.
+
 ## VRV 0.3.16: network games
 
 - Preload (`WorkshopBootstrap.cpp` `PreloadAssets`, the owner's sole-host

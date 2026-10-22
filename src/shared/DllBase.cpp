@@ -445,8 +445,8 @@ void DLLAPI SetWorld(int nextWorld)
 	Mission = Missions[nextWorld];
 	CurrentWorld = nextWorld;
 
-	// Hack? If mission for this world doesn't yet exist, make sure it
-	// does now before calling its SetWorld() function
+	// The engine may enter a visual world before its mission instance exists.
+	// Construct that world's instance before forwarding SetWorld.
 	if (Mission == NULL)
 		Mission = BuildMission();
 
