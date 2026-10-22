@@ -22,6 +22,9 @@
 //         spinning probe that shows which axes GetOmega uses.
 //   hitflash  the VRV Screen effects: hits at several strengths and
 //         colours, a repair pod and an ammo pod, every 6 s.
+//   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
+//         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
+//         at 4 s, one every 9 s: the target's bars and each wreck's fire.
 
 #include <ScriptUtils.h>
 
@@ -441,11 +444,67 @@ static inline void VrvTestShield(int Turn, int TPS)
 	VrvLog("TEST shield %d: box %.1f %.1f %.1f, test cloud %s", s_Step, box.half.x, box.half.y, box.half.z, (s_Step & 1) ? "on the handle" : "at the matrix");
 }
 
+// kill: see the list at the top.
+static inline void VrvTestKill(int Turn, int TPS)
+{
+	static int s_First = -1, s_Kind = 0, s_Kinds = 0;
+	static Handle s_Unit = 0;
+	static char s_List[8][32];
+	if(s_First < 0)
+	{
+		s_First = Turn;
+		char list[256] = "fvscav ivscav fvtank ivtank";
+		size_t got = 0;
+		if((getenv_s(&got, list, sizeof(list), "VRV_KILL_ODF") != 0) || !list[0]) strcpy_s(list, "fvscav ivscav fvtank ivtank");
+		char *next = NULL;
+		for(char *word = strtok_s(list, " ", &next); word && (s_Kinds < 8); word = strtok_s(NULL, " ", &next))
+			strcpy_s(s_List[s_Kinds++], word);
+	}
+	const int since = Turn - s_First - 4 * TPS, round = since / (9 * TPS), at = since % (9 * TPS);
+	if((since < 0) || (round >= s_Kinds))
+		return;
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	if(at == 0)
+	{
+		s_Kind = round;
+		Matrix pm;
+		GetPosition(me, pm);
+		const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+		const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
+		const float x = pm.posit.x + f.x * 35.0f, z = pm.posit.z + f.z * 35.0f;
+		const char *odf = s_List[s_Kind];
+		s_Unit = DoesODFExist(odf) ? BuildObject(odf, 2, Matrix(r, up, f, Vector(x, TerrainFindFloor(x, z) + 2.0f, z))) : 0;
+		if(s_Unit)
+		{
+			SetIndependence(s_Unit, 0);
+			Stop(s_Unit, 1);
+			SetUserTarget(s_Unit);
+		}
+		VrvLog("TEST kill: %s %d", odf, s_Unit);
+	}
+	if(!s_Unit || !IsAround(s_Unit))
+		return;
+	// Its hull down to 60 % at 2 s (the target's bars change), dead at 4 s:
+	// its wreck burns for the next four.
+	if((at == 2 * TPS) || (at == 4 * TPS))
+	{
+		const long hull = GetMaxHealth(s_Unit);
+		Damage(s_Unit, me, (at == 2 * TPS) ? (long)(0.4f * (float)hull) : 10 * hull + 1);
+		VrvLog("TEST kill: %s hit at %d s", s_List[s_Kind], at / TPS);
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "kill") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestKill(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "shield") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestShield(Turn, TPS);
