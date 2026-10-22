@@ -23,13 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.14
+VRV - Vacuum Recycler Variant 0.3.15
 ```
 
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.14 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.15 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view, at every HUD scale. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -38,19 +38,18 @@ VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps
 [img]https://i.ibb.co/2YPvk7cQ/otd546d2.png[/img]
 [h1]VRV - Vacuum Recycler Variant[/h1]
 [b]Overhauled mission DLLs for VSR: Instant Action, MPI Co-op, Strategy and ST Capture. 189 maps, up to 14 AI computers, smart combat AI, hover aces, and autonomous units: service trucks act as field medics, scavengers find and deploy pools, and combat craft defend your economy and secure scrap fields. Full IA-to-MPI parity remains in development.[/b]
-
 VRV runs on [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] game data you already have: physics, balance, races, units and maps. It replaces only mission DLLs with engines built from BZ2 1.3 mission source and modern code. No files of VSR, its asset packs or the stock game are altered or redistributed.
 
 [b]Open source:[/b] code, build guide, credits and licensing at [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url].
 
-[h2]What is new in 0.3.14[/h2]
+[h2]What is new in 0.3.15[/h2]
+[img]https://i.ibb.co/W46m2nmC/4jyf4am7.gif[/img]
 [list]
+[*][b]HUD at every scale[/b] (Options, 1.0 to 5.0): jet, shield and target bars to the pixel.
 [*][b]Jet[/b]: Alt (or your own keys, Esc > Play > Jet) fires a short thruster burn under your hover craft; a HUD band by the ammo gauge shows its cooldown. Each race has its own soft jet sound and trail.
 [*][b]Shields[/b] for every craft: 10 % of the hull, back 60 s after the last hit. Purple glints on hits, your shield band along the hull gauge, and the target's hull, shield and (allies) ammo as bars along the target view.
-[*]Computer turrets stand on their base's Defend posts from the start; Heal All medics fall back from fights they cannot win.
-[*]0.3.13: burnt-out wrecks, the red screen setting, 154 splash screens.
 [/list]
-
+[img]https://i.ibb.co/3YdhXyht/ff4f404q.gif[/img]
 [h2]Controls and Tactical Orders[/h2]
 VRV enhances the command panel with direct 1-button tactical hotkeys. Player orders immediately take units off automated jobs.
 
@@ -140,6 +139,11 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.3.15 - the HUD at every scale[/h2]
+[list]
+[*][b]HUD at every scale[/b]: the jet's band by the ammo gauge, your shield's band along the hull gauge and the target's bars along the target view are made for the HUD scale the game started with (Options, 1.0 to 5.0): every piece on whole pixels, each texture as many pixels as it is drawn. At 2.0 they look as before; the target's bars meet the view's edges to the pixel at any scale.
+[*][b]After a HUD scale change[/b] the game restarts itself; VRV then wrote into the main game profile instead of its own VRV profile, lost its HUD and files for that mission and left its splash screen and Options screen in the main profile's addon folder. VRV now always uses its own profile and removes those files.
+[/list]
 [h2]VRV 0.3.14 - Jet & Shield Update[/h2]
 [list]
 [*][b]Jet[/b] (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a craft without a special weapon, fires a thruster under the hull: 60 m/s each second for 0.6 s along the craft's own up, then a cooldown of up to 10 s, as long as the share of the burn you used. A HUD band beside the ammo gauge shows it, and works in network games too. Each race has its own soft whoosh, in the style of the early 2000s, and a thin trail of puffs in its colours.
@@ -174,20 +178,6 @@ release is published.
 [*][b]APCs[/b]: 6 starts Air Raid in the Workshop item too, and VRV draws the "6 Air Raid" row; Go To Nav works; the ground wait after a drop is a setting (10-120 s, default 30 s) in Esc > VRV Heal All & APC.
 [*][b]19 splash screens[/b], a different one at each start, the whole picture on 16:9 (black bars where it is wider). vacuum34's sound pack, and vacuum34's 10 maps at the top of the map lists as "(vac34) <name>".
 [*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16. Hover Aces Advanced never shows out-of-range values; hunters waiting at home take the first pod that appears.
-[/list]
-[h2]VRV 0.3.10 - APC Air Raid, soldiers that land, steady Auto Target[/h2]
-[list]
-[*][b]Air Raid (6 on APCs)[/b]: the APCs you order together split into squads of two or three; each squad raids a target of its own from every side: seen buildings first (extractors preferred), then heavy or slow units, then any unit. A squad moves on when its target falls; an empty APC refills its soldiers and rejoins.
-[*][b]Soldiers land[/b]: at its station an APC now uses its own attack, which puts the soldiers down (before, it landed with everyone aboard). It waits while they fight the target and enemies within 120 m (90 s at most), takes them back and lifts off to circle the spot or raid on. Soldiers who cannot reach it in 25 s walk home; an APC that put nobody down lifts off after 20 s.
-[*]Drop points stay level with the target, never on a ledge above the soldiers; raids skip targets at the map edge.
-[*]Auto Target learns how far the game keeps a lock and no longer blinks and resets.
-[*]Pitch and Steer stay at 40/70 percent: a 0 the game reported at start-up is no longer saved as your setting.
-[/list]
-[h2]VRV 0.3.9 - 10 vacuum34 maps, 189 maps in all[/h2]
-[list]
-[*][b]10 new maps by vacuum34[/b] now come with the Workshop item: Brave Lil Toaster, Gram, Hard, Illuminate, Imposter, Ramide, Special, Stable, White as Snow and Wireless. Each appears as a [VRV] map in Instant Action and in the MPI lobby; 189 maps in all.
-[*]Players who copied these maps into Documents\My Games\Battlezone Combat Commander\VRV\addon by hand can delete that copy; otherwise the multiplayer list shows them twice.
-[*]Gameplay and settings are the same as in 0.3.8; only the version number in the DLLs and menus changes.
 [/list]
 ```
 

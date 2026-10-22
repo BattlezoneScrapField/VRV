@@ -1,9 +1,14 @@
-// The target's bars along its camera view (TargetHud.h): where the view is
-// for the game's own settings and the owner's, and that the bars' file covers
-// its top and bottom edges exactly, segment by segment, in HUD units.
-#include "TargetHud.h"
+// The HUD the mission DLL makes for the HUD scale the game started with, at
+// every scale of the Options (1.0 to 5.0 in steps of 0.5): the target's bars
+// along its camera view (TargetHud.h) meet the view's edges to the pixel,
+// segment by segment, and the jet's and shield's bands along the gauge
+// (GaugeHud.h) lie where the gauge is at that scale. Every control is drawn
+// as the game draws it (its place in units times the scale) and its texture
+// read back pixel by pixel.
+#include "GaugeHud.h"
 #include "RuntimeData.h"
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +16,8 @@
 
 static int checks = 0;
 static void Check(bool ok, const char *text) { ++checks; if(!ok) { fprintf(stderr, "FAIL: %s\n", text); exit(1); } }
+
+static const float kSCALES[9] = { 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0f, 4.5f, 5.0f };
 
 struct Control { std::string name; int x, y, w, h; std::string image; };
 static std::vector<Control> Controls(const std::string &cfg)
@@ -30,8 +37,28 @@ static std::vector<Control> Controls(const std::string &cfg)
 	}
 	return out;
 }
+// The box every control is placed in: Pos and Size of the outer control.
+static vrv::hud::Rect Box(const std::string &cfg)
+{
+	vrv::hud::Rect box = { 0, 0, 0, 0 };
+	const size_t pos = cfg.find("\tPos(");
+	Check(pos != std::string::npos && sscanf_s(cfg.c_str() + pos, "\tPos(%d, %d);\r\n\tSize(%d, %d);", &box.x, &box.y, &box.w, &box.h) == 4, "a HUD's box has a place and a size");
+	return box;
+}
+// A texture's pixels (B, G, R, A), checked to be the size its control is drawn.
+static const unsigned char *Pixels(const std::map<std::string, std::string> &files, const Control &c, float scale)
+{
+	const std::string dds = c.image.substr(0, c.image.size() - 4) + ".dds";
+	Check(files.count(dds) == 1, "every control's texture is there");
+	const std::string &bytes = files.at(dds);
+	const int w = vrv::hud::Round((float)c.w * scale), h = vrv::hud::Round((float)c.h * scale);
+	Check(bytes.size() == 128u + 4u * w * h && *(const int32_t *)(bytes.data() + 12) == h && *(const int32_t *)(bytes.data() + 16) == w,
+		"a texture is its control's size in pixels");
+	return (const unsigned char *)bytes.data() + 128;
+}
+static bool Whole(float units) { return fabs(units - floor(units + 0.5)) < 1e-4; }
 
-// View and Height in HUD units of Scale pixels.
+// The target's bars for a view (window pixels) in a window Height px tall.
 static void Bars(const vrv::hud::Rect &view, int height, float scale, const char *what)
 {
 	using namespace vrv::hud;
@@ -42,82 +69,186 @@ static void Bars(const vrv::hud::Rect &view, int height, float scale, const char
 	for(const auto &file : files)
 		Check(vrv::runtime::SafeName(file.first, ".dds") || vrv::runtime::SafeName(file.first, ".cfg"), "a runtime session takes every file's name");
 	const std::string &cfg = files.at(kTARGET_HUD_CFG);
-	int px = 0, py = 0, pw = 0, ph = 0;
-	const size_t pos = cfg.find("\tPos(");
-	Check(pos != std::string::npos && sscanf_s(cfg.c_str() + pos, "\tPos(%d, %d);\r\n\tSize(%d, %d);", &px, &py, &pw, &ph) == 4, "the bars' box has a place and a size");
+	const Rect box = Box(cfg);
 	const auto controls = Controls(cfg);
 	Check(controls.size() == 7u * kTARGET_SEGMENTS, "seven rows of segments");
+	const int thick = Round((float)kTARGET_THICK * scale);
+	const int edge = (view.y >= thick) ? view.y - thick : view.y;
+	const int ally = (edge >= thick) ? edge - thick : edge + thick;
+	const int shield = (view.y + view.h + thick <= height) ? view.y + view.h : view.y + view.h - thick;
 	for(const char *kind : { "HpBack", "Hp", "Ammo", "AllyBack", "Ally", "ShBack", "Sh" })
 	{
-		int left = 0, count = 0, row = -1;
+		const int row = (kind[0] == 'S') ? shield : ((kind[0] == 'A') && (kind[1] == 'l')) ? ally : edge;
+		int count = 0, alpha = -1;
 		for(const auto &c : controls)
 		{
 			if(c.name.compare(0, strlen(kind), kind) || (c.name.size() == strlen(kind)) || !isdigit((unsigned char)c.name[strlen(kind)])) continue;
 			Check(atoi(c.name.c_str() + strlen(kind)) == count + 1, "segments come in order, 1 at the left");
-			Check(c.x == left, "each segment starts where the one before ends");
-			Check(c.h == kTARGET_THICK, "a bar is the thickness");
-			Check(row < 0 || c.y == row, "a bar is one row");
-			row = c.y;
-			left += c.w;
-			++count;
-			const std::string dds = c.image.substr(0, c.image.size() - 4) + ".dds";
-			const int wpx = Round((float)c.w * scale), hpx = Round((float)c.h * scale);
-			Check(files.count(dds) == 1 && files.at(dds).size() == 128u + 4u * wpx * hpx, "a segment's texture is its control's size in pixels");
+			const int i = count++;
+			// Where the game draws it: whole pixels at every scale of the Options.
+			const float x = (float)(box.x + c.x) * scale, y = (float)(box.y + c.y) * scale;
+			Check(Whole(x) && Whole(y) && Whole((float)c.w * scale) && Whole((float)c.h * scale), "a control lies on whole pixels");
+			const unsigned char *pixels = Pixels(files, c, scale);
+			const int x0 = Round(x), y0 = Round(y), w = Round((float)c.w * scale), h = Round((float)c.h * scale);
+			// Its colour exactly on its segment's pixels, nothing around them.
+			const int from = view.x + i * view.w / kTARGET_SEGMENTS, to = view.x + (i + 1) * view.w / kTARGET_SEGMENTS;
+			for(int py = 0; py < h; ++py)
+				for(int px = 0; px < w; ++px)
+				{
+					const int a = pixels[(py * w + px) * 4 + 3];
+					const bool on = (x0 + px >= from) && (x0 + px < to) && (y0 + py >= row) && (y0 + py < row + thick);
+					if(on && (alpha < 0)) alpha = a;
+					if(on ? (a == 0 || a != alpha) : (a != 0)) { fprintf(stderr, "%s%d at %.1f: pixel %d %d\n", kind, i + 1, scale, x0 + px, y0 + py); Check(false, "a segment is its pixels, to the pixel"); }
+				}
 		}
-		Check(count == kTARGET_SEGMENTS && left == view.w, "a bar is as wide as the view");
-		const int y = py + row;
-		const int edge = (view.y >= kTARGET_THICK) ? view.y - kTARGET_THICK : view.y;
-		if(kind[0] == 'A' && kind[1] == 'l')
-			Check(y == ((edge >= kTARGET_THICK) ? edge - kTARGET_THICK : edge + kTARGET_THICK), "an ally's hull is a bar above its ammo");
-		else if(kind[0] != 'S')
-			Check(y == edge, "a foe's hull and an ally's ammo lie on the view's top edge");
-		else
-			Check((view.y + view.h + kTARGET_THICK <= height) ? (y == view.y + view.h) : (y + kTARGET_THICK == view.y + view.h), "the shield's bar lies on the view's bottom edge");
+		Check(count == kTARGET_SEGMENTS, "a bar has its segments");
 	}
-	Check(px == view.x && pw == view.w, "the box spans the view");
+	// The bars meet the view: on its top edge, under its bottom edge.
+	Check(view.y < thick || edge + thick == view.y, "a foe's hull and an ally's ammo lie on the view's top edge");
+	Check(edge < thick || ally + thick == edge, "an ally's hull is a bar above its ammo");
+	Check((view.y + view.h + thick > height) || shield == view.y + view.h, "the shield's bar lies on the view's bottom edge");
+}
+
+// The area and the centre of an outline (units).
+static void Shape(const std::vector<vrv::hud::Point> &outline, double &area, double &cx, double &cy)
+{
+	area = cx = cy = 0.0;
+	for(size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
+	{
+		const double cross = outline[j].x * outline[i].y - outline[i].x * outline[j].y;
+		area += cross;
+		cx += (outline[j].x + outline[i].x) * cross;
+		cy += (outline[j].y + outline[i].y) * cross;
+	}
+	area *= 0.5;
+	cx /= 6.0 * area;
+	cy /= 6.0 * area;
+	area = fabs(area);
+}
+
+// The jet's and shield's bands at Scale.
+static void Bands(float scale)
+{
+	using namespace vrv::hud;
+	const auto files = GaugeHudFiles(scale);
+	for(const auto &file : files)
+		Check(vrv::runtime::SafeName(file.first, ".dds") || vrv::runtime::SafeName(file.first, ".cfg"), "a runtime session takes every band file's name");
+	struct Band { const char *cfg; const double *edge; double from; bool down; };
+	for(const Band &band : { Band{ kJET_HUD_CFG, kAMMO_EDGE, 0.0, false }, Band{ kSHIELD_HUD_CFG, kHULL_EDGE, 90.0, true } })
+	{
+		Check(files.count(band.cfg) == 1, "both bands have their file");
+		const std::string &cfg = files.at(band.cfg);
+		const Rect box = Box(cfg);
+		Check(box.x == 0 && box.y == 0 && box.w == kGAUGE_BOX_W && box.h == kGAUGE_BOX_H && cfg.find("Geom(\"RIGHT\", \"BOTTOM\")") != std::string::npos,
+			"a band's box is the gauge's, at the bottom right");
+		Check(band.down || (cfg.find("CreateControl(\"Wait\"") != std::string::npos && cfg.find("CreateControl(\"Ready\"") != std::string::npos),
+			"the jet's band says how long the jet waits");
+		const auto controls = Controls(cfg);
+		Check(controls.size() == 3u * kGAUGE_SEGMENTS, "three layers of ten segments");
+		for(int k = 0; k < kGAUGE_SEGMENTS; ++k)
+		{
+			const int n = band.down ? kGAUGE_SEGMENTS - k : k + 1;
+			const double a0 = band.from + kGAUGE_SPLITS[k] + kGAUGE_GAP, a1 = band.from + kGAUGE_SPLITS[k + 1] - kGAUGE_GAP;
+			const auto outline = GaugeSegment(a0, a1, band.edge);
+			double area, cx, cy;
+			Shape(outline, area, cx, cy);
+			const unsigned char *layers[3] = {};
+			Control seg = {};
+			for(int l = 0; l < 3; ++l)
+			{
+				char name[16];
+				snprintf(name, sizeof(name), "%s%d", (l == 0) ? "Back" : (l == 1) ? "Dim" : "Seg", n);
+				const Control *found = NULL;
+				for(const auto &c : controls) if(c.name == name) found = &c;
+				Check(found != NULL, "every segment has its back, dim and lit layer");
+				// Even units of the box, which lies on whole pixels itself (260
+				// and 120 units from the window's corner): whole pixels.
+				Check(!(found->x % 2) && !(found->y % 2) && !(found->w % 2) && !(found->h % 2) && found->x >= 0 && found->y >= 0 &&
+					found->x + found->w <= kGAUGE_BOX_W && found->y + found->h <= kGAUGE_BOX_H, "a segment lies on even units inside the box");
+				Check(Whole((float)found->w * scale) && Whole((float)found->h * scale), "a segment is whole pixels");
+				Check(l == 0 || (found->x == seg.x && found->y == seg.y && found->w == seg.w && found->h == seg.h), "a segment's layers lie on each other");
+				seg = *found;
+				layers[l] = Pixels(files, *found, scale);
+			}
+			const int w = Round((float)seg.w * scale), h = Round((float)seg.h * scale);
+			// The segment's share of every pixel (sixteenths: the back's alpha is
+			// 150 times it) adds up to its area, around its centre.
+			double sum = 0.0, sx = 0.0, sy = 0.0;
+			for(int py = 0; py < h; ++py)
+				for(int px = 0; px < w; ++px)
+				{
+					const int back = layers[0][(py * w + px) * 4 + 3];
+					const float share = (float)Round((float)back * 16.0f / 150.0f) / 16.0f;
+					Check(back == Round(150.0f * share) && layers[1][(py * w + px) * 4 + 3] == Round(110.0f * share) &&
+						layers[2][(py * w + px) * 4 + 3] == Round((band.down ? 230.0f : 235.0f) * share), "the dim and lit layers cover what the back covers");
+					sum += share;
+					sx += share * (px + 0.5);
+					sy += share * (py + 0.5);
+				}
+			const double pxArea = area * scale * scale;
+			Check(fabs(sum - pxArea) < 0.01 * pxArea + 2.0, "a segment's pixels add up to its area");
+			const double ex = (cx - seg.x) * scale, ey = (cy - seg.y) * scale;
+			if(fabs(sx / sum - ex) > 0.15 || fabs(sy / sum - ey) > 0.15) { fprintf(stderr, "segment %d at %.1f: centre %.2f %.2f, outline's %.2f %.2f\n", n, scale, sx / sum, sy / sum, ex, ey); Check(false, "a segment's pixels lie where its outline is"); }
+			// Across the band at its middle: nothing a unit inside the gauge's edge
+			// or a unit beyond the band, the band's middle covered.
+			const double mid = (a0 + a1) / 2.0;
+			const struct { double d, share; } across[3] = { { -1.0, 0.0 }, { (kBAND_FROM + kBAND_TO) / 2.0, 1.0 }, { kBAND_TO + 1.0, 0.0 } };
+			for(const auto &at : across)
+			{
+				const Point p = GaugeOffset(mid, at.d, band.edge);
+				const int px = (int)floor((p.x - seg.x) * scale), py = (int)floor((p.y - seg.y) * scale);
+				const double share = ((px >= 0) && (px < w) && (py >= 0) && (py < h)) ? layers[0][(py * w + px) * 4 + 3] / 150.0 : 0.0;
+				if(fabs(share - at.share) > 0.01) { fprintf(stderr, "segment %d at %.1f, %.2f units out: share %.2f\n", n, scale, at.d, share); Check(false, "a band lies 0.75 to 3.75 units out from the gauge's edge"); }
+			}
+		}
+	}
 }
 
 int main(void)
 {
 	using namespace vrv::hud;
-	Check(UiScale(0) == 1.0f && UiScale(2) == 2.0f && UiScale(3) == 2.5f && UiScale(-1) == 2.0f && UiScale(9) == 2.0f, "the UI scale by its step");
+	Check(UiScale(0) == 1.0f && UiScale(2) == 2.0f && UiScale(3) == 2.5f && UiScale(8) == 5.0f && UiScale(-1) == 2.0f && UiScale(9) == 2.0f, "the UI scale by its step");
 	// The owner's launch.ini (the game read gameuiscale 0 while its HUD was at 2.0).
 	const std::string launch = "[config]\r\nglobalConfigWorkshopId = 3820486276\r\nhudScale = 9.0\r\n\r\n[video]\r\nadapter = 0\r\n"
 		"resolution = 1920x1080\r\nhudScale = 2.000000\r\n\r\n[mpSort]\r\nsortKey = 0\r\n";
 	Check(LaunchHudScale(launch) == 2.0f, "launch.ini [video] hudScale");
 	Check(LaunchHudScale("[video]\nhudScale=1.5\n") == 1.5f && LaunchHudScale("[video]\nadapter = 0\n") == 0.0f &&
 		LaunchHudScale("[config]\nhudScale = 2.0\n") == 0.0f && LaunchHudScale("[video]\nhudScale = 40\n") == 0.0f, "hudScale only from [video], within reason");
+	Check(EvenUnit(1430, 2.0f, false) == 714 && EvenUnit(1430, 2.0f, true) == 716 && EvenUnit(1428, 2.0f, true) == 714 &&
+		EvenUnit(1431, 1.5f, false) == 954 && EvenUnit(1431, 1.5f, true) == 954 && EvenUnit(1432, 1.5f, true) == 956, "even units around a pixel");
 	// The game's own settings (GamePrefs.ini) at 1920 x 1080: the owner's sketch.
 	const Rect stock = TargetViewRect(DefaultTargetView(), 1920, 1080);
 	Check(stock.x == 1430 && stock.y == 60 && stock.w == 480 && stock.h == 270, "the game's own view at 1920 x 1080");
-	const Rect stockUnits = InUnits(stock, 2.0f);
-	Check(stockUnits.x == 715 && stockUnits.y == 30 && stockUnits.w == 240 && stockUnits.h == 135, "the view in HUD units at the UI scale 2.0");
-	Bars(stockUnits, 540, 2.0f, "the game's own view has bars");
 	// The owner's window (1914 x 1055 client), seen in play at 1426 60, 479 x 264.
 	const Rect window = TargetViewRect(DefaultTargetView(), 1914, 1055);
 	Check(window.x == 1426 && window.y == 60 && window.w == 479 && window.h == 264, "the view follows the window's size");
-	const Rect windowUnits = InUnits(window, 2.0f);
-	Check(windowUnits.x == 713 && windowUnits.x + windowUnits.w == 953 && windowUnits.y == 30 && windowUnits.y + windowUnits.h == 162, "its edges within a unit");
-	Bars(windowUnits, Round(1055.0f / 2.0f), 2.0f, "a window's view has bars");
-	// An addon's settings (the owner's VACUI: x from the left edge), other scales.
+	// An addon's settings (the owner's VACUI: x from the left edge).
 	const TargetView vacui = { 0.208f, 0.22f, 0.0f, 1428.0f, 0.0f, 60.0f };
 	const Rect addon = TargetViewRect(vacui, 1920, 1080);
 	Check(addon.x == 1428 && addon.w == 399 && addon.h == 238, "an addon's own settings");
-	for(float scale : { 1.0f, 1.5f, 2.5f })
-		Bars(InUnits(addon, scale), Round(1080.0f / scale), scale, "an addon's view has bars at any UI scale");
-	// A view at the top and bottom edges: the bars go inside it.
-	const TargetView edge = { 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-	const Rect full = TargetViewRect(edge, 1280, 720);
+	// Views at the window's top and bottom edges: the bars go inside them.
+	const Rect full = TargetViewRect({ 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f }, 1280, 720);
 	Check(full.y == 0 && full.h == 720, "a view as tall as the window");
-	Bars(InUnits(full, 2.0f), 360, 2.0f, "the bars of a view without room stay inside it");
+	const Rect low = TargetViewRect({ 0.3f, 0.3f, 0.1f, 7.0f, 0.7f, 3.0f }, 2560, 1440);
 	// Out of the window: kept inside it.
-	const TargetView off = { 0.25f, 0.25f, 1.0f, 50.0f, 1.0f, 0.0f };
-	const Rect clamped = TargetViewRect(off, 1920, 1080);
+	const Rect clamped = TargetViewRect({ 0.25f, 0.25f, 1.0f, 50.0f, 1.0f, 0.0f }, 1920, 1080);
 	Check(clamped.x + clamped.w == 1920 && clamped.y + clamped.h == 1080, "a view past the window's edge is kept inside it");
+	for(float scale : kSCALES)
+	{
+		Bars(stock, 1080, scale, "the game's own view has bars");
+		Bars(window, 1055, scale, "a window's view has bars");
+		Bars(addon, 1080, scale, "an addon's view has bars");
+		Bars(full, 720, scale, "the bars of a view without room stay inside it");
+		Bars(low, 1440, scale, "a view low in a large window has bars");
+		Bars(clamped, 1080, scale, "a view at the window's corner has bars");
+		Bands(scale);
+	}
+	// A scale off the Options' steps (launch.ini edited by hand) still makes them.
+	Check(TargetHudFiles(stock, 1080, 1.3f).count(kTARGET_HUD_CFG) == 1 && GaugeHudFiles(1.3f).count(kJET_HUD_CFG) == 1, "any scale makes the files");
 	// The texture is the uncompressed DDS the HUD's other segments are.
 	const std::string dds = SolidDds(3, 2, 230, 40, 40, 235);
 	Check(dds.size() == 128 + 24 && !dds.compare(0, 4, "DDS ") && (unsigned char)dds[128] == 40 && (unsigned char)dds[130] == 230 && (unsigned char)dds[131] == 235,
 		"a texture is BGRA after the header");
-	printf("PASS: %d target HUD checks\n", checks);
+	printf("PASS: %d HUD checks at the scales 1.0 to 5.0\n", checks);
 	return 0;
 }

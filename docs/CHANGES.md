@@ -1,5 +1,47 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## VRV 0.3.15: the HUD at every HUD scale, VRV's own profile after a restart
+
+- HUD bands made for the HUD scale (`GaugeHud.h`, the owner's shots at 1.0,
+  2026-10-22): the jet's and shield's bands were static files from
+  `tools/New-JetHud.py`, textures of two pixels a unit, scaled by the game at
+  any other scale. The gauge is one shape in HUD units at every scale (the
+  1.0 shot's outer edge lies within a pixel of the 2.0 measure scaled about
+  the bottom right), so the measure moved into `GaugeHud.h` in units of the
+  260 x 120 box, and the mission DLL writes `vrv_jet_hud.cfg`,
+  `vrv_shield_hud.cfg` and their 60 textures into the runtime projection for
+  `launch.ini` `hudScale`: each segment's control on even units (whole
+  pixels at every scale the Options give, 1.0 to 5.0 in steps of 0.5), each
+  texture as many pixels as the control, each pixel's alpha the segment's
+  share of it (4 x 4 samples). At 2.0 the pixels are those of 0.3.14 (alpha
+  within 1). The script, the static files and their package entries are gone.
+- Target bars to the pixel (`TargetHud.h`): the view's edges are window
+  pixels, the bars were rounded to whole units (half a unit off, 2.5 px at
+  5.0). Each segment's control now lies on even units around its pixels and
+  its texture is the segment where its pixels are, clear around them
+  (`PartDds`, named by size and offset); bars `kTARGET_THICK` units thick in
+  whole pixels. `Test-TargetHud` draws every control as the game does at
+  every scale and window of its list and reads the textures back pixel by
+  pixel: bars exactly on the view's edges, bands exactly 0.75 to 3.75 units
+  out from the gauge's edge, their pixels adding up to the outline's area
+  around its centre.
+- VRV's profile after the game restarts itself (`ProfilePath.h`): a HUD
+  scale or other video change in the Options restarts the game in its
+  process (`[Main] Entering run code [RESTART]`); from then on `GetOutputPath`
+  gave `My Games\Battlezone Combat Commander` while `@mydocsdir` stayed its
+  `VRV` folder. VRV.log, the preferences, `addon\VRV Menu` and
+  `addon\VRV Splash` went into the main profile, the AI discovery read the
+  main profile's addon folder (`missing or oversized resource:
+  apgun_500m.odf`, an addon of the owner's) and the runtime projection
+  failed: no jet, shield or target HUD. Every VRV configuration appends
+  `VRV`, so `vrv::profile::Folder` takes `GetOutputPath`'s `VRV` folder when
+  it is not that folder itself and has one; `VrvLog`, `VrvPreferences`,
+  `SplashScreen` and `WorkshopBootstrap` use it.
+  `RemoveStrayProfileFiles` takes VRV's own files back out of the main
+  profile's addon folder (`VRV Menu`, `VRV Splash`, a `LocalPrefs.ini`
+  whose first line is VRV's), where every other game showed VRV's splash
+  screen and an Options screen without VRV's files.
+
 ## VRV 0.3.14 (Jet & Shield Update): jets, shields, target bars, screen colours and main menu settings
 
 - The jet seen and heard (the owner; `UnitOrders::JetTrail`, the lockstep

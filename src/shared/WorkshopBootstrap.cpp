@@ -1,5 +1,7 @@
 #include "WorkshopBootstrap.h"
 #include "ClassicWrecks.h"
+#include "GaugeHud.h"
+#include "ProfilePath.h"
 #include "TargetHud.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
@@ -46,11 +48,7 @@ void GameClientSize(int& width,int& height)
 // profile is VRV's own sub folder); 0 without one.
 float LaunchHudScale()
 {
-    size_t length=0; GetOutputPath(length,nullptr);
-    if(!length || length>32768) return 0.0f;
-    std::wstring profile(length,L'\0');
-    if(!GetOutputPath(length,&profile[0])) return 0.0f;
-    profile.resize(wcslen(profile.c_str()));
+    std::wstring profile=vrv::profile::Folder();
     // The path ends in a separator: its parent would be the folder itself.
     while(!profile.empty() && (profile.back()==L'\\' || profile.back()==L'/')) profile.pop_back();
     std::filesystem::path folder(profile);
@@ -142,11 +140,8 @@ std::vector<std::filesystem::path> CurrentSourceRoots()
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("native module identity unavailable");
     const auto executable=ModulePath(nullptr), ownModule=ModulePath(module);
-    size_t length=0; GetOutputPath(length,nullptr);
-    if(!length || length>32768) throw std::runtime_error("invalid profile path");
-    std::wstring profile(length,L'\0');
-    if(!GetOutputPath(length,&profile[0])) throw std::runtime_error("profile path unavailable");
-    profile.resize(wcslen(profile.c_str()));
+    const auto profile=vrv::profile::Folder();
+    if(profile.empty()) throw std::runtime_error("profile path unavailable");
     return AiSourceRoots(ReadResource("vrv_ai_roots.list"),{WorkshopRoot(ownModule),WorkshopRoot(executable)},
         executable.parent_path()/"bz2r_res",std::filesystem::path(profile)/"addon");
 }
@@ -168,6 +163,38 @@ std::map<std::string,std::string> CurrentAiOriginals()
     });
     VrvLog("Native runtime discovery: %d current ODF names including archived ancestors",static_cast<int>(originals.size()));
     return originals;
+}
+// VRV's files in the player's main profile, written there while
+// GetOutputPath gave it (ProfilePath.h): its addon folder showed VRV's splash
+// screen and Options screen in every other game, the Options without VRV's
+// files beside them. Only VRV's own names go; a LocalPrefs.ini only while
+// VRV's first line is in it.
+void RemoveStrayProfileFiles()
+{
+    // Folder ends in a separator: the path's parent is the folder itself.
+    const auto folder=std::filesystem::path(vrv::profile::Folder()).parent_path();
+    if(folder.empty() || _wcsicmp(folder.filename().c_str(),vrv::profile::kFOLDER)!=0) return;
+    const auto addon=folder.parent_path()/L"addon";
+    std::error_code error;
+    if(!std::filesystem::is_directory(addon,error)) return;
+    int removed=0;
+    const struct { const wchar_t* folder; const wchar_t* files[3]; } owned[]={
+        {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg"}},
+        {L"VRV Splash",{L"intro.dds",L"intro.txt",nullptr}}};
+    for(const auto& entry:owned) {
+        const auto directory=addon/entry.folder;
+        if(!std::filesystem::is_directory(directory,error)) continue;
+        for(const auto* name:entry.files) if(name && std::filesystem::remove(directory/name,error)) ++removed;
+        RemoveDirectoryW(directory.c_str());
+    }
+    const auto prefs=addon/L"LocalPrefs.ini";
+    std::string first;
+    {
+        std::ifstream in(prefs,std::ios::binary);
+        std::getline(in,first);
+    }
+    if(!first.compare(0,strlen(VrvPreferences::kLIMIT_MARK),VrvPreferences::kLIMIT_MARK) && std::filesystem::remove(prefs,error)) ++removed;
+    if(removed) VrvLog("Profile: %d VRV file(s) removed from the main profile's addon folder",removed);
 }
 // The main menu's Options with VRV's settings (RuntimeData.h
 // ProjectShellOptions), in the profile's addon folder: the game mounts it
@@ -214,6 +241,7 @@ bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
     runtimeUiPending=false;
+    RemoveStrayProfileFiles();
     WriteShellOptions();
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
@@ -288,8 +316,10 @@ bool PrepareWorkshopRuntimeData()
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
-        // The target's hull and shield along its camera view, for this
-        // window and the player's view settings (TargetHud.h).
+        // The jet's and shield's bands along the hull and ammo gauge
+        // (GaugeHud.h) and the target's bars along its camera view, for this
+        // window and the player's view settings (TargetHud.h), at the HUD
+        // scale the game started with.
         {
             int width=0,height=0;
             GameClientSize(width,height);
@@ -297,9 +327,9 @@ bool PrepareWorkshopRuntimeData()
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
             const float scale=(launch>0.0f)?launch:vrv::hud::UiScale(step);
-            const auto units=vrv::hud::InUnits(view,scale);
-            for(auto& file:vrv::hud::TargetHudFiles(units,vrv::hud::Round(static_cast<float>(height)/scale),scale)) projected.emplace(std::move(file));
-            VrvLog("Native target HUD: view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
+            for(auto& file:vrv::hud::GaugeHudFiles(scale)) projected.emplace(std::move(file));
+            for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
+            VrvLog("Native HUD: jet and shield bands, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
                 view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
@@ -309,11 +339,8 @@ bool PrepareWorkshopRuntimeData()
         // Installed AIP projections add about 49 MB to the existing bounded
         // AI/audio/UI bundle. Keep an explicit aggregate cap for both parts.
         for(const auto& file:projected) { total+=file.second.size(); if(total>128*1024*1024) throw std::runtime_error("runtime bundle too large"); }
-        size_t length=0; GetOutputPath(length,nullptr);
-        if(!length || length>32768) throw std::runtime_error("invalid profile path");
-        std::wstring profile(length,L'\0');
-        if(!GetOutputPath(length,&profile[0])) throw std::runtime_error("profile path unavailable");
-        profile.resize(wcslen(profile.c_str()));
+        const auto profile=vrv::profile::Folder();
+        if(profile.empty()) throw std::runtime_error("profile path unavailable");
         const auto runtime=std::filesystem::path(profile)/L"Runtime";
         PlainDirectory(runtime);
         const auto collected=RuntimeSession::Collect(runtime);

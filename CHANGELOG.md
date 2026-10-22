@@ -5,6 +5,22 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.3.15 — 2026-10-22
+
+- The jet's and shield's bands along the hull and ammo gauge and the target's
+  bars along its camera view fit every HUD scale of the Options (1.0 to 5.0):
+  VRV makes them as a mission starts for the scale the game started with,
+  every piece on whole pixels and each texture as many pixels as the game
+  draws it. At 2.0 they look as in 0.3.14; the target's bars now meet the
+  view's edges to the pixel at any scale.
+- After the game restarts itself (a HUD scale or other video change in the
+  Options) VRV wrote into the game's main profile instead of its own
+  (`My Games\Battlezone Combat Commander\VRV`): that mission had no jet,
+  shield or target HUD and lost VRV's own files, and the main profile's
+  addon folder got VRV's splash screen and Options screen, shown in every
+  other game. VRV now always uses its own profile and takes its files back
+  out of the main profile.
+
 ## VRV 0.3.14 — Jet & Shield Update — 2026-10-22
 
 - Jet (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a

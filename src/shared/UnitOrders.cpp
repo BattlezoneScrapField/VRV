@@ -4216,8 +4216,8 @@ void UnitOrders::ScreenEffects(void)
 // keys of its own (JetKeys): any key or mouse button, Alt and none by
 // default. A key the game uses keeps its own action as well.
 static const char *const kJET_VARS[7] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown", "vrv.jet.key1", "vrv.jet.key2" };
-// The HUD by the hull and ammo gauge (vrv_jet_hud.cfg from
-// tools/New-JetHud.py, WorkshopBootstrap runs it): a band of segments along
+// The HUD by the hull and ammo gauge (vrv_jet_hud.cfg, GaugeHud.h, made for
+// the HUD scale and run by WorkshopBootstrap): a band of segments along
 // the ammo arc's outer edge that light from the bottom up as the cooldown
 // runs, "JET <seconds>" while it runs and "JET" when ready. It shows only
 // while the game shows its own gauge (StatusPanel): not in the editor, the
@@ -4596,8 +4596,8 @@ void UnitOrders::Shields(int TPS)
 	if(shows || !IsNetworkOn())
 		ShieldHud();
 }
-// The shield HUD (vrv_shield_hud.cfg, tools/New-JetHud.py, WorkshopBootstrap
-// runs it): the player's own shield as a band along the hull gauge's outer
+// The shield HUD (vrv_shield_hud.cfg, GaugeHud.h, WorkshopBootstrap runs
+// it): the player's own shield as a band along the hull gauge's outer
 // edge, ten segments lit for what is left from the top down (dim while a
 // broken one recharges, filling as it runs), and the target's hull and
 // shield along its camera view (TargetHud). Only while the game shows its

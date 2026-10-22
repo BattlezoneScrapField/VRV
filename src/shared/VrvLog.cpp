@@ -1,6 +1,7 @@
 #include "VrvLog.h"
 
 #include <ScriptUtils.h>
+#include "ProfilePath.h"
 
 #include <share.h>
 #include <stdarg.h>
@@ -12,17 +13,12 @@ static bool s_Started = false;
 
 void VrvLog(const char *format, ...)
 {
-	size_t bufSize = 0;
-	GetOutputPath(bufSize, NULL);
-	if(bufSize == 0)
-		return;
-
-	wchar_t root[1024];
-	if((bufSize > sizeof(root) / sizeof(root[0])) || !GetOutputPath(bufSize, root))
+	const std::wstring root = vrv::profile::Folder();
+	if(root.empty() || (root.size() > 1024))
 		return;
 
 	wchar_t path[1100];
-	swprintf_s(path, L"%sVRV.log", root);
+	swprintf_s(path, L"%sVRV.log", root.c_str());
 
 	FILE *file = _wfsopen(path, s_Started ? L"a" : L"w", _SH_DENYWR);
 	FILE *mirror = NULL;

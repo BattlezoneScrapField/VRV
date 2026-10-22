@@ -88,8 +88,6 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_screen.cfg',
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Escape/vrv_escape_jet.cfg',
-	'Data/Config/Game/vrv_jet_hud.cfg',
-	'Data/Config/Game/vrv_shield_hud.cfg',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
@@ -102,10 +100,8 @@ $relativePaths = @(
 	'Data/Config/Shell/bzshell_instant.cfg',
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg'
 ) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
-	# The Alt jet's HUD segments (tools/New-JetHud.py).
-	1..10 | ForEach-Object { "Data/Config/Game/vrv_jet_back$_.dds"; "Data/Config/Game/vrv_jet_dim$_.dds"; "Data/Config/Game/vrv_jet_seg$_.dds"
-		"Data/Config/Game/vrv_shield_back$_.dds"; "Data/Config/Game/vrv_shield_dim$_.dds"; "Data/Config/Game/vrv_shield_seg$_.dds" }
-) + @(
+	# The jet's and shield's HUD bands are made by the mission DLL for the
+	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',
 	'Data/Taunts/Taunts_attack.otf'
 )

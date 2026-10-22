@@ -181,6 +181,19 @@ int main(int argc, char **argv)
 	resources.erase("vrv_splash03.jpg");
 	Check(PlaceSplashScreen(folder, 7) == 1 && PlaceSplashScreen(folder, 8) == 1, "a single splash screen is shown every time");
 	std::filesystem::remove_all(folder.parent_path(), error);
+	// The splash screen's profile folder (ProfilePath.h): GetOutputPath gave the
+	// main profile after the game restarted itself, and the splash screen went
+	// into its addon folder, shown in every other game.
+	using vrv::profile::FromOutput;
+	const std::wstring games = L"C:\\Users\\p\\Documents\\My Games\\Battlezone Combat Commander";
+	Check(FromOutput(games + L"\\VRV\\", true) == games + L"\\VRV\\" && FromOutput(games + L"\\VRV\\", false) == games + L"\\VRV\\",
+		"the VRV profile as GetOutputPath gives it");
+	Check(FromOutput(games + L"\\", true) == games + L"\\VRV\\" && FromOutput(games, true) == games + L"\\VRV\\",
+		"the main profile after the game restarted itself: its VRV folder");
+	Check(FromOutput(games + L"\\vrv", true) == games + L"\\vrv\\", "the folder's name in any case");
+	Check(FromOutput(games + L"\\Other\\", false) == games + L"\\Other\\", "another profile without a VRV folder stays as it is");
+	Check(FromOutput(L"", true).empty() && FromOutput(L"\\", true).empty(), "no folder, none");
+	Check(vrv::profile::Folder().empty(), "no folder when the game gives none");
 	printf("PASS: %d splash screen checks.\n", checks);
 	return 0;
 }

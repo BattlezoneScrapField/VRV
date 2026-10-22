@@ -1,6 +1,7 @@
 #include "SplashScreen.h"
 #include "VrvLog.h"
 #include <ScriptUtils.h>
+#include "ProfilePath.h"
 #include <Windows.h>
 #include <wincodec.h>
 #include <filesystem>
@@ -245,15 +246,7 @@ std::string EncodeDds(const std::vector<unsigned char> &Rgba, unsigned Width, un
 
 std::filesystem::path ProfileFolder(void)
 {
-	size_t length = 0;
-	GetOutputPath(length, NULL);
-	if((length == 0) || (length > 32768))
-		return std::filesystem::path();
-	std::wstring profile(length, L'\0');
-	if(!GetOutputPath(length, &profile[0]))
-		return std::filesystem::path();
-	profile.resize(wcslen(profile.c_str()));
-	return std::filesystem::path(profile);
+	return std::filesystem::path(vrv::profile::Folder());
 }
 
 // Makes one of the game's vrv_splashNN.jpg Folder\intro.dds, chosen by

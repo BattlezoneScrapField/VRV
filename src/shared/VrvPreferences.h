@@ -2,6 +2,7 @@
 #define VRV_PREFERENCES_H__
 
 #include <ScriptUtils.h>
+#include "ProfilePath.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -134,16 +135,12 @@ inline void Defaults(int *values)
 {
 	for(int i = 0; i < COUNT; ++i) values[i] = options[i].initial;
 }
-// Name: a file in the profile folder.
+// Name: a file in the profile folder (ProfilePath.h).
 inline bool ProfileFile(wchar_t *path, size_t capacity, const wchar_t *Name)
 {
-	size_t size = 0;
-	GetOutputPath(size, NULL);
-	wchar_t root[1024];
-	if((size == 0) || (size > _countof(root)) || !GetOutputPath(size, root)) return false;
-	const size_t length = wcslen(root);
-	const wchar_t *separator = (length && ((root[length - 1] == L'\\') || (root[length - 1] == L'/'))) ? L"" : L"\\";
-	return swprintf_s(path, capacity, L"%s%s%s", root, separator, Name) > 0;
+	const std::wstring root = vrv::profile::Folder();
+	if(root.empty() || (root.size() >= 1024)) return false;
+	return swprintf_s(path, capacity, L"%s%s", root.c_str(), Name) > 0;
 }
 inline bool Path(wchar_t *path, size_t capacity)
 {
