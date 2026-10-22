@@ -7,6 +7,7 @@
 #include "HoverAces.h"
 #undef private
 #include "JetBoost.h"
+#include "ShieldCore.h"
 static Vector position,velocity,lastEndpoint,trueEndpoint;
 static Matrix orientation;
 static Vector omega;
@@ -192,6 +193,32 @@ int main() {
         // Anywhere (the owner): the default rules light a burn high in the air too.
         JetBoost::State air; JetBoost::Reset(air);
         Check(JetBoost::Turn(air,true,80.0f,JetBoost::DefaultRules(),tps)>0.0f,"a press 80 m up burns: the jet works anywhere");
+    }
+    // Shields (ShieldCore.h): 10 % of the hull, taken before the hull; every
+    // hit starts the 60 s recharge again; whole again after it runs out.
+    for(int tps:{10,20}) {
+        const Shield::Rules r=Shield::DefaultRules();
+        Check(r.on && r.percent==10 && r.recharge==60,"shields: 10 % of the hull, 60 s to recharge");
+        Shield::State s; Shield::Start(s,2000,r);
+        Check(s.capacity==200.0f && s.points==200.0f && Shield::Share(s)==1.0f,"a 2000-point hull carries a 200-point shield, whole");
+        float absorbed=0; bool broke=false;
+        float hull=Shield::Hit(s,150.0f,r,tps,absorbed,broke);
+        Check(hull==0.0f && absorbed==150.0f && !broke && s.points==50.0f && s.rechargeLeft==60*tps,"a hit smaller than the shield all goes to the shield");
+        hull=Shield::Hit(s,80.0f,r,tps,absorbed,broke);
+        Check(hull==30.0f && absorbed==50.0f && broke && s.points==0.0f,"the hit that breaks it passes the rest to the hull");
+        for(int t=0;t<30*tps;++t) Shield::Turn(s);
+        hull=Shield::Hit(s,40.0f,r,tps,absorbed,broke);
+        Check(hull==40.0f && absorbed==0.0f && s.rechargeLeft==60*tps,"a hit while it is down goes to the hull and starts the 60 s again");
+        bool back=false; int turns=0;
+        while(!back && turns<200*tps) { back=Shield::Turn(s); ++turns; }
+        Check(back && turns==60*tps && s.points==200.0f,"60 s without a hit: whole again, and it says so");
+        Shield::Hit(s,10.0f,r,tps,absorbed,broke);
+        int partial=0; bool told=false;
+        while(s.points<200.0f && partial<200*tps) { told=Shield::Turn(s) || told; ++partial; }
+        Check(partial==60*tps && !told,"a dented shield fills up quietly after 60 s without a hit");
+        Check(Shield::Recharged(s,60*tps)==1.0f,"nothing to recharge: done");
+        Shield::State none; Shield::Start(none,0,r);
+        Check(Shield::Hit(none,25.0f,r,tps,absorbed,broke)==25.0f && !Shield::Turn(none),"no hull, no shield");
     }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

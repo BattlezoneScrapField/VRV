@@ -2,6 +2,7 @@
 #define VRV_CLASSIC_WRECKS_H__
 
 #include <ScriptUtils.h>
+#include "WreckBox.h"
 
 // Rebuild timing/gravity from the current mission; no trajectory state needs
 // saving. Deathmatch routes its custom world gravity through the same helper.
@@ -21,6 +22,10 @@ void SetWorldAndWreckGravity(float Gravity);
 // dead craft's wreck is built in its place, thrown with the craft's own
 // velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);
+
+// A craft's hull box from its mesh's bounds (its ODF name, cached): the
+// wrecks' contact box, and where a shield's glints go (UnitOrders).
+const vrv::wreck::Box &ClassicWreckBox(const char *cfg);
 
 // A wreck that is gone (its end, from the exported DeleteObject): far from
 // the camera its explosion is heard later as a soft distant rumble.

@@ -97,6 +97,36 @@
   still goes about 13 m up; on a wall, as a hover craft rides it, it pushes
   away from the wall; leaning in the air it speeds the craft the way it
   leans.
+- Shields (the owner; `ShieldCore.h`, `UnitOrders::ShieldDamage`,
+  `Shields`, `ShieldHud`, `ShieldShimmer`): every craft but a pilot carries
+  a shield of 10 % of its hull (`GetMaxHealth`) that takes a hit before the
+  hull does; every hit starts a 60 s recharge again, at its end the shield
+  is whole. The missions' `PreDamage` (Instant and Strategy02 set
+  `WantPreDamage`) passes the damage through; damage a script deals
+  (`DAMAGE_TYPE_SCRIPT`) passes untouched. Every world keeps its own shields
+  on the same calls, one set of rules for all (`DefaultRules`, no setting
+  yet). Craft keep their names (the owner: a percentage in the name would
+  read as the hull's).
+- The shield seen: the game has no translucent material and no shell
+  around a model, so a hit shows `vrv_shieldglint` (no damage; purple
+  additive plasma puffs, 0.35 s) on 5 points of the craft's hull box (its
+  mesh bounds, `ClassicWreckBox`, turned as the craft is, 0.1 s ahead) each
+  time a quarter of the shield goes, on 14 when it breaks or comes back.
+  Only the lockstep world builds them, as they are objects. HUD
+  (`vrv_shield_hud.cfg`, `New-JetHud.py` `shield()`, on while
+  `vrv.shield.hud` is 1 and the game shows `StatusPanel`): the player's
+  shield as ten purple segments along the hull gauge's outer green arc
+  (measured in 1:1 shots of a 1914 x 1055 client), dim and filling while a
+  broken one recharges; the target's (`GetUserTarget`) as a bar of ten
+  under the reticle.
+- The player's shield back whole flashes the screen faintly
+  (`vrv.view.shieldflash/time/red/green/blue`, preferences 43-47: 5 %,
+  0.3 s, 170 60 255; jets, landing and the rest move up by five), a row on
+  Esc > Play > Screen; local games only, as the other flashes.
+- The orders tail is HNTH: HNTG followed by the shields hit so far (a
+  count, then a handle and recharge, a capacity and points each). HNTG and
+  older saves load with every shield whole; handles are converted after a
+  load or a join.
 - Hunt off cliff walls (`HuntTactics::Execute`, `OnWall`): a hunter close
   to ground that rises more than 45 degrees over 8 m either way (seen in
   play: Hunt Chaos scouts 48 m up a canyon wall, drawn there by a native

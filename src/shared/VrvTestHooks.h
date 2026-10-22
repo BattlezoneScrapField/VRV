@@ -31,6 +31,7 @@
 #include <math.h>
 #include <AiCmds.h>
 #include "VrvLog.h"
+#include "ClassicWrecks.h"
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -378,11 +379,78 @@ static inline void VrvTestNames(int Turn, int TPS)
 	}
 }
 
+// shield: the shield's look (UnitOrders::ShieldShimmer). Two enemy craft
+// held 35 m in front of the player, the left one turned across. Once a
+// second: glints (vrv_shieldglint) on 14 points of the left one's hull box,
+// and on the right one the test cloud vrv_shieldtest (30 glints, long along
+// z), built on its handle on odd seconds and at its matrix on even ones, to
+// see whether an explosion's particle spread turns with the craft.
+static inline void VrvTestShield(int Turn, int TPS)
+{
+	static int s_First = -1, s_Next = 0, s_Step = 0;
+	static Handle s_Unit[2];
+	if(s_First < 0)
+		s_Next = (s_First = Turn) + 4 * TPS;
+	if((Turn < s_Next) || (s_Step > 40))
+		return;
+	s_Next = Turn + TPS;
+	if(s_Step++ == 0)
+	{
+		const char *odf = NULL;
+		for(const char *name : { "fvtank_vsr", "fvtank", "ivtank_vsr", "ivtank" })
+			if(DoesODFExist(name)) { odf = name; break; }
+		Matrix pm;
+		GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+		const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+		const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
+		for(int i = 0; odf && (i < 2); ++i)
+		{
+			const float x = pm.posit.x + f.x * 35.0f + r.x * (i ? 12.0f : -12.0f), z = pm.posit.z + f.z * 35.0f + r.z * (i ? 12.0f : -12.0f);
+			const Vector at(x, TerrainFindFloor(x, z) + 2.0f, z);
+			// The left one across the view (its front along the player's right), the right one facing it.
+			s_Unit[i] = BuildObject(odf, 2, i ? Matrix(r, up, f, at) : Matrix(Vector(-f.x, 0.0f, -f.z), up, r, at));
+			SetIndependence(s_Unit[i], 0);
+			Stop(s_Unit[i], 1);
+		}
+		VrvLog("TEST shield: %s %d %d", odf ? odf : "none", s_Unit[0], s_Unit[1]);
+		return;
+	}
+	if(!IsAround(s_Unit[0]) || !IsAround(s_Unit[1]))
+		return;
+	char cfg[64] = "";
+	GetObjInfo(s_Unit[0], Get_CFG, cfg);
+	const vrv::wreck::Box &box = ClassicWreckBox(cfg);
+	Matrix pose;
+	GetPosition(s_Unit[0], pose);
+	static const int kPOINTS[14] = { 0, 2, 6, 8, 18, 20, 24, 26, 4, 10, 12, 14, 16, 22 };
+	for(const int index : kPOINTS)
+	{
+		const float sx = (float)(index % 3 - 1), sy = (float)((index / 3) % 3 - 1), sz = (float)(index / 9 - 1);
+		const Vector local = vrv::wreck::Add(box.frame.posit, vrv::wreck::Rotate(box.frame, Vector(sx * box.half.x, sy * box.half.y, sz * box.half.z)));
+		BuildExplosion("vrv_shieldglint", vrv::wreck::Add(pose.posit, vrv::wreck::Rotate(pose, local)));
+	}
+	if(s_Step & 1)
+		BuildExplosion("vrv_shieldtest", s_Unit[1]);
+	else
+	{
+		Matrix other;
+		GetPosition(s_Unit[1], other);
+		BuildExplosion("vrv_shieldtest", other);
+	}
+	VrvLog("TEST shield %d: box %.1f %.1f %.1f, test cloud %s", s_Step, box.half.x, box.half.y, box.half.z, (s_Step & 1) ? "on the handle" : "at the matrix");
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "shield") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestShield(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "names") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestNames(Turn, TPS);

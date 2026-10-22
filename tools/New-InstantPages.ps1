@@ -983,6 +983,12 @@ $OrderOptions = @(
 	@{ Var = "vrv.view.ammored"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.view.ammogreen"; Min = 0; Max = 255; Default = 1 }
 	@{ Var = "vrv.view.ammoblue"; Min = 0; Max = 255; Default = 0 }
+	# The player's shield back whole (UnitOrders::Shields): a faint purple flash.
+	@{ Var = "vrv.view.shieldflash"; Min = 0; Max = 100; Default = 5 }
+	@{ Var = "vrv.view.shieldtime"; Min = 1; Max = 20; Default = 3 }
+	@{ Var = "vrv.view.shieldred"; Min = 0; Max = 255; Default = 170 }
+	@{ Var = "vrv.view.shieldgreen"; Min = 0; Max = 255; Default = 60 }
+	@{ Var = "vrv.view.shieldblue"; Min = 0; Max = 255; Default = 255 }
 	# Jet (UnitOrders::PlayerJets, JetBoost.h), its own page: on, thrust
 	# (m/s each second), burn (tenths of a second), start height (m), cooldown
 	# (tenths of a second), two keys (Windows key codes, 0 none; Alt and none).
@@ -1312,6 +1318,8 @@ function Write-HealVars([string]$Path) {
 	# (UnitOrders::JetHud, WorkshopBootstrap).
 	W '`tCreateInteger("vrv.jet.wait", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.jet.hud", 0);'.Replace('`t',"`t")
+	# The shields' HUD file was run (UnitOrders::ShieldHud, WorkshopBootstrap).
+	W '`tCreateInteger("vrv.shield.hud", 0);'.Replace('`t',"`t")
 	# The jet keys' names on the jet page (VrvPreferences::kJET_KEY_NAMES), and
 	# the DLL made the page's Bind commands (UnitOrders.cpp kJET_BIND_COMMANDS).
 	W '`tCreateString("vrv.jet.name1", "ALT");'.Replace('`t',"`t")
@@ -1463,7 +1471,11 @@ function Write-EscapeScreen([string]$Path) {
 	& $cell "Ammo" 0 128 "Strength %d%%" "vrv.view.ammoflash"
 	& $cell "AmmoTime" 1 128 "Length %d/10 s" "vrv.view.ammotime"
 	& $colours "Ammo" 128 "ammo"
-	& $title "PodNote" 157 "Strength 0%: no flash. The game's limit is the strongest of the three. Pod flashes and colours: local games only." $null "TINY"
+	& $title "PodNote" 157 "Strength 0%: no flash. The game's limit is the strongest of the four. Flashes and colours: local games only." $null "TINY"
+	& $title "ShieldTitle" 174 "Your shield comes back whole (it takes 10% of the hull's damage first, back 60 s after the last hit): a flash" $null
+	& $cell "Shield" 0 190 "Strength %d%%" "vrv.view.shieldflash"
+	& $cell "ShieldTime" 1 190 "Length %d/10 s" "vrv.view.shieldtime"
+	& $colours "Shield" 190 "shield"
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"

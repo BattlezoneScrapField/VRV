@@ -6,6 +6,7 @@
 #include "VrvMessages.h"
 #include "VrvPreferences.h"
 #include "UnitRadio.h"
+#include "ClassicWrecks.h"
 
 #include <AiCmds.h>
 
@@ -84,6 +85,8 @@ static const char *const kHIT_COLOUR_VARS[3] = { "vrv.view.hitred", "vrv.view.hi
 // A pod flash: strength, tenths of a second, red, green, blue.
 static const char *const kPOD_FLASH_VARS[5] = { "vrv.view.podflash", "vrv.view.podtime", "vrv.view.podred", "vrv.view.podgreen", "vrv.view.podblue" };
 static const char *const kAMMO_FLASH_VARS[5] = { "vrv.view.ammoflash", "vrv.view.ammotime", "vrv.view.ammored", "vrv.view.ammogreen", "vrv.view.ammoblue" };
+// The player's shield back whole (UnitOrders::Shields): a faint flash in its colour.
+static const char *const kSHIELD_FLASH_VARS[5] = { "vrv.view.shieldflash", "vrv.view.shieldtime", "vrv.view.shieldred", "vrv.view.shieldgreen", "vrv.view.shieldblue" };
 static const int kAPC_WAIT_MIN = 10, kAPC_WAIT_MAX = 120, kAPC_WAIT_DEFAULT = 30;
 static const char *kESCAPE_LANDING_VAR = "vrv.escape.landing";
 // Go To Nav (line 2) with Ctrl held, either way round (Ctrl+2 then the nav,
@@ -139,6 +142,7 @@ static const int kTAIL_TAG14 = 0x45544E48; // HNTE: HNTD followed by the new-tur
 static const int kTAIL_TAG15 = 0x46544E48; // HNTF: HNTE followed by the players' jets (TransferJets, 5 ints a team); the APC block still follows.
 static const int kTAIL_TAG16 = 0x47544E48; // HNTG: HNTF with 7 ints a team (each burn's length and use, the cooldown by the share used).
 static const int kJET_TRANSFER_INTS = 7; // TransferJets: ints a team from HNTG on
+static const int kTAIL_TAG17 = 0x48544E48; // HNTH: HNTG followed by the craft's shields (TransferShields).
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -373,6 +377,7 @@ static void NormalizeMenuSliders(void)
 		{ kHIT_TIME_VAR, 1, 20, 1 },
 		{ kPOD_FLASH_VARS[1], 1, 20, 1 },
 		{ kAMMO_FLASH_VARS[1], 1, 20, 1 },
+		{ kSHIELD_FLASH_VARS[1], 1, 20, 3 },
 		{ "vrv.jet.thrust", 10, 80, 60 },
 		{ "vrv.jet.burn", 1, 30, 6 },
 		{ "vrv.jet.ground", 1, 10, 4 },
@@ -407,6 +412,8 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	JetBoost::BindStart(m_JetBind, 0);
 	m_JetNamed[0] = m_JetNamed[1] = -1;
 	m_CheatKeyDown = false;
+	m_ShieldBack = false;
+	m_ShieldHud = m_ShieldLit = m_TargetLit = -1;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -628,6 +635,12 @@ void UnitOrders::RefreshEscape(void)
 	// hidden with the menu or with the game's own gauge, shown again by the
 	// next turn's JetHud.
 	if((m_JetHud == 1) && (open || !IFace_IsActive("StatusPanel"))) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
+	if((m_ShieldHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	{
+		IFace_Deactivate("|VrvShieldHud");
+		IFace_Deactivate("|VrvShieldTarget");
+		m_ShieldHud = -1;
+	}
 	JetKeys(open);
 	if(!IsNetworkOn()) TestCheats();
 	if(!open) return;
@@ -1859,6 +1872,7 @@ void UnitOrders::Execute(int TPS)
 	if(localInputs) UpdateCommandPanel();
 	if(localInputs && m_HealVars) ScreenEffects();
 	PlayerJets(TPS);
+	Shields(TPS);
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -4135,7 +4149,7 @@ void UnitOrders::ScreenEffects(void)
 	}
 	// The game's limit for its next start: the strongest flash asked for.
 	int limit = IFace_GetInteger(kHIT_FLASH_VAR);
-	for(const char *const *pod : { kPOD_FLASH_VARS, kAMMO_FLASH_VARS })
+	for(const char *const *pod : { kPOD_FLASH_VARS, kAMMO_FLASH_VARS, kSHIELD_FLASH_VARS })
 	{
 		const int strength = IFace_GetInteger(pod[0]);
 		limit = (strength > limit) ? strength : limit;
@@ -4149,9 +4163,11 @@ void UnitOrders::ScreenEffects(void)
 		else
 			VrvLog("Screen: addon\\LocalPrefs.ini is the player's own or cannot be written; the game's colour limit stays");
 	}
-	if(repaired || rearmed)
+	const bool shieldBack = m_ShieldBack;
+	m_ShieldBack = false;
+	if(repaired || rearmed || shieldBack)
 	{
-		const char *const *pod = repaired ? kPOD_FLASH_VARS : kAMMO_FLASH_VARS;
+		const char *const *pod = shieldBack ? kSHIELD_FLASH_VARS : repaired ? kPOD_FLASH_VARS : kAMMO_FLASH_VARS;
 		const int strength = IFace_GetInteger(pod[0]), tenths = IFace_GetInteger(pod[1]);
 		if((strength > 0) && (strength <= 100) && (tenths > 0))
 		{
@@ -4439,6 +4455,152 @@ void UnitOrders::TestCheats(void)
 		VrvLog("Test cheats: Ctrl+, switched bzbody, bztnt, bzfree, bzradar, bzeditor");
 	}
 	m_CheatKeyDown = down;
+}
+
+// Shields (ShieldCore.h): every craft's shield takes a hit before its hull,
+// on the same rules on every machine (DefaultRules: 10 % of the hull, whole
+// again 60 s after the last hit). Every world keeps its own shields on the
+// same calls; the lockstep world (0) alone shows them (ShieldShimmer builds
+// objects, which must be the same on every machine). Damage a script deals
+// (the game's or VRV's own) is the script's.
+static const char kSHIELD_GLINT[] = "vrv_shieldglint";
+static const Shield::Rules &ShieldRules(void)
+{
+	static const Shield::Rules rules = Shield::DefaultRules();
+	return rules;
+}
+Shield::State &UnitOrders::ShieldOf(Handle h)
+{
+	auto found = m_Shields.find(h);
+	if(found == m_Shields.end())
+	{
+		Shield::State s;
+		Shield::Start(s, GetMaxHealth(h), ShieldRules());
+		found = m_Shields.emplace(h, s).first;
+	}
+	return found->second;
+}
+float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Script)
+{
+	const Shield::Rules &rules = ShieldRules();
+	if(!rules.on || (Damage <= 0.0f) || Script || !IsCraftButNotPerson(Victim))
+		return Damage;
+	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
+	Shield::State &s = ShieldOf(Victim);
+	const int before = Shield::Quarter(s.points, s.capacity);
+	float absorbed = 0.0f;
+	bool broke = false;
+	const float hull = Shield::Hit(s, Damage, rules, TPS, absorbed, broke);
+	// A quarter of it gone shows on the craft; breaking, all over it.
+	if((World == 0) && (absorbed > 0.0f) && (broke || (Shield::Quarter(s.points, s.capacity) != before)))
+		ShieldShimmer(Victim, broke ? 14 : 5);
+	return hull;
+}
+// The glints of a shield: on points of the craft's hull box (its mesh's
+// bounds, turned as the craft is, ClassicWreckBox), faces first, then the
+// corners; a little ahead of where it is, as the craft moves on while they
+// last. Points: how many, 1 .. 14.
+void UnitOrders::ShieldShimmer(Handle h, int Points)
+{
+	char cfg[64] = "";
+	if(!GetObjInfo(h, Get_CFG, cfg) || !cfg[0])
+		return;
+	const vrv::wreck::Box &box = ClassicWreckBox(cfg);
+	Matrix pose;
+	GetPosition(h, pose);
+	const Vector ahead = vrv::wreck::Scale(GetVelocity(h), 0.1f);
+	static const int kPOINTS[14] = { 4, 22, 10, 16, 12, 14, 0, 26, 8, 18, 2, 24, 6, 20 };
+	for(int i = 0; (i < Points) && (i < 14); ++i)
+	{
+		const int index = kPOINTS[i];
+		const float sx = (float)(index % 3 - 1), sy = (float)((index / 3) % 3 - 1), sz = (float)(index / 9 - 1);
+		const Vector local = vrv::wreck::Add(box.frame.posit, vrv::wreck::Rotate(box.frame, Vector(sx * box.half.x, sy * box.half.y, sz * box.half.z)));
+		BuildExplosion(kSHIELD_GLINT, vrv::wreck::Add(vrv::wreck::Add(pose.posit, vrv::wreck::Rotate(pose, local)), ahead));
+	}
+}
+// One turn of every shield: the recharges run, a shield back whole shows
+// on its craft, and the player's own makes the screen flash (ScreenEffects).
+// Craft that are gone drop out.
+void UnitOrders::Shields(int TPS)
+{
+	(void)TPS;
+	const Handle me = GetPlayerHandle();
+	const bool shows = GetCurWorld() == 0;
+	for(auto it = m_Shields.begin(); it != m_Shields.end();)
+	{
+		if(!IsAround(it->first))
+		{
+			it = m_Shields.erase(it);
+			continue;
+		}
+		if(Shield::Turn(it->second))
+		{
+			if(shows)
+				ShieldShimmer(it->first, 14);
+			if(it->first == me)
+				m_ShieldBack = true;
+		}
+		++it;
+	}
+	if(shows || !IsNetworkOn())
+		ShieldHud();
+}
+// The shield HUD (vrv_shield_hud.cfg, tools/New-JetHud.py, WorkshopBootstrap
+// runs it): the player's own shield as a band along the hull gauge's outer
+// edge, ten segments lit for what is left (dim while a broken one
+// recharges, filling as it runs), and the target's as a bar of ten under the
+// reticle. Only while the game shows its own gauge (StatusPanel).
+static const int kSHIELD_SEGMENTS = 10;
+static const char *kSHIELD_HUD_VAR = "vrv.shield.hud";
+void UnitOrders::ShieldHud(void)
+{
+	const Handle me = GetPlayerHandle();
+	const bool show = m_HealVars && (IFace_GetInteger(kSHIELD_HUD_VAR) == 1) && IFace_IsActive("StatusPanel") &&
+		(me != 0) && IsCraftButNotPerson(me) && ShieldRules().on;
+	if((show ? 1 : 0) != m_ShieldHud)
+	{
+		m_ShieldHud = show ? 1 : 0;
+		m_ShieldLit = m_TargetLit = -1;
+		if(show) { IFace_Activate("|VrvShieldHud"); IFace_Activate("|VrvShieldTarget"); }
+		else { IFace_Deactivate("|VrvShieldHud"); IFace_Deactivate("|VrvShieldTarget"); }
+	}
+	if(!show)
+		return;
+	// The band: 0..10 lit, or 100 + 0..10 dim while a broken one recharges.
+	const Shield::State &own = ShieldOf(me);
+	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
+	const int lit = (own.points > 0.0f) ? (int)(Shield::Share(own) * (float)kSHIELD_SEGMENTS + 0.999f) :
+		100 + (int)(Shield::Recharged(own, ShieldRules().recharge * TPS) * (float)kSHIELD_SEGMENTS);
+	if(lit != m_ShieldLit)
+	{
+		for(int i = 1; i <= kSHIELD_SEGMENTS; ++i)
+		{
+			char name[48];
+			sprintf_s(name, "|VrvShieldHud.Seg%d", i);
+			if((lit < 100) && (i <= lit)) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvShieldHud.Dim%d", i);
+			if((lit >= 100) && (i <= lit - 100)) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_ShieldLit = lit;
+	}
+	// The target's bar: hidden without a craft targeted.
+	const Handle target = GetUserTarget();
+	const int targetLit = ((target != 0) && IsCraftButNotPerson(target)) ? (int)(Shield::Share(ShieldOf(target)) * (float)kSHIELD_SEGMENTS + 0.999f) : -2;
+	if(targetLit != m_TargetLit)
+	{
+		if(targetLit == -2) IFace_Deactivate("|VrvShieldTarget");
+		else if(m_TargetLit == -2) IFace_Activate("|VrvShieldTarget");
+		for(int i = 1; (targetLit >= 0) && (i <= kSHIELD_SEGMENTS); ++i)
+		{
+			char name[48];
+			sprintf_s(name, "|VrvShieldTarget.Seg%d", i);
+			if(i <= targetLit) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_TargetLit = targetLit;
+	}
 }
 
 void UnitOrders::PersistMenuPreferences(void)
@@ -4787,7 +4949,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG16;
+	int tag = kTAIL_TAG17;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -4810,6 +4972,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(m_BaseNavPosition,3*MAX_TEAMS);
 	ret = ret && Write(&m_NewTurrets,1);
 	ret = ret && TransferJets(false, kJET_TRANSFER_INTS);
+	ret = ret && TransferShields(false);
 	return ret;
 }
 
@@ -4894,6 +5057,40 @@ bool UnitOrders::TransferJets(bool Loading, int Ints)
 	return true;
 }
 
+// The craft's shields in a save and a network join (HNTH on): every craft
+// whose shield has been hit, what it holds and its recharge, so a joining
+// player's craft take hits as everyone else's do. Craft not in the list
+// carry a whole shield.
+bool UnitOrders::TransferShields(bool Loading)
+{
+	int count = (int)m_Shields.size();
+	if(!TransferOrderState(Loading, &count, 1) || (count < 0) || (count > 100000))
+		return false;
+	std::vector<int> ints(2 * (size_t)count + 1);
+	std::vector<float> floats(2 * (size_t)count + 1);
+	size_t at = 0;
+	for(auto it = m_Shields.begin(); !Loading && (it != m_Shields.end()); ++it, ++at)
+	{
+		ints[2 * at] = (int)it->first; ints[2 * at + 1] = it->second.rechargeLeft;
+		floats[2 * at] = it->second.capacity; floats[2 * at + 1] = it->second.points;
+	}
+	if(count && (!TransferOrderState(Loading, ints.data(), 2 * count) || !TransferOrderState(Loading, floats.data(), 2 * count)))
+		return false;
+	if(!Loading)
+		return true;
+	m_Shields.clear();
+	for(int i = 0; i < count; ++i)
+	{
+		const float capacity = floats[2 * i], points = floats[2 * i + 1];
+		if(!std::isfinite(capacity) || !std::isfinite(points) || (capacity < 0.0f) || (points < 0.0f) || (points > capacity) || (ints[2 * i + 1] < 0))
+			return false;
+		Shield::State s;
+		s.capacity = capacity; s.points = points; s.rechargeLeft = ints[2 * i + 1];
+		m_Shields[(Handle)ints[2 * i]] = s;
+	}
+	return true;
+}
+
 // "HNT1" (VRV 0.0.1 test builds after the release): the hunt fights only;
 // "HNT2": also m_Tail and the Defend jobs; "HNT3": then m_Build; "HNT4":
 // then Heal All.
@@ -4909,6 +5106,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
+	m_Shields.clear();
 	m_Hunt.Init();
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
@@ -4925,11 +5123,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasShields = tag == kTAIL_TAG17;
+	if(hasShields) tag = kTAIL_TAG16;
 	const int jetInts = (tag == kTAIL_TAG16) ? kJET_TRANSFER_INTS : (tag == kTAIL_TAG15) ? 5 : 0;
 	const bool hasJets = jetInts != 0;
 	if(hasJets) tag = kTAIL_TAG14;
@@ -5018,6 +5218,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 		return false;
 	if(hasJets && !TransferJets(true, jetInts))
 		return false;
+	if(hasShields && !TransferShields(true))
+		return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -5030,6 +5232,12 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 		return true;
 	ConvertHandles(m_BaseNav, MAX_TEAMS);
 	ConvertHandles(m_JetShip, MAX_TEAMS);
+	if(!m_Shields.empty())
+	{
+		std::map<Handle, Shield::State> converted;
+		for(const auto &e : m_Shields) { Handle h = e.first; ConvertHandles(&h, 1); converted[h] = e.second; }
+		m_Shields.swap(converted);
+	}
 	ConvertHandles(m_HuntTarget, MAX_FIGHTERS);
 	m_Hunt.PostLoad();
 	if(!m_TailLoaded)

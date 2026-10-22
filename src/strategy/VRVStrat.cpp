@@ -27,6 +27,7 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #endif
 #include "../shared/MapUtils.h"
 #include "../shared/VrvLog.h"
+#include "../shared/VrvTestHooks.h"
 
 #include <math.h>
 #include <string.h>
@@ -2133,6 +2134,8 @@ void Strategy02::Execute(void)
 
 	// Do this as well...
 	UpdateGameTime();
+	// Development builds only (build.cmd test): the in-game scenarios.
+	VrvTestScenario((int)m_ElapsedGameTime, m_GameTPS);
 
 	if(m_MpiMode)
 		ExecuteMpi();
@@ -2688,6 +2691,9 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 		if((ownerTeam == victimTeam) || IsTeamAllied(ownerTeam, victimTeam))
 			dmg.value = 0.0f;
 	}
+
+	// Shields (UnitOrders::ShieldDamage): what still lands, before the hull.
+	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 
 void Strategy02::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)

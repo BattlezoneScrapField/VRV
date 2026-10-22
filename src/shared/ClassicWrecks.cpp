@@ -283,6 +283,11 @@ float MoveWreck(Handle h,const vrv::wreck::Box& box)
 }
 }
 
+const vrv::wreck::Box &ClassicWreckBox(const char *cfg)
+{
+	return WreckBox(cfg);
+}
+
 // The dead craft a wreck was already tried for (ObjectKilled, or the removal
 // below), so that one death makes one wreck.
 static Handle g_Handled[64];

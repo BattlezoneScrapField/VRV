@@ -7,6 +7,8 @@
 
 #include "HealAll.h"
 #include "JetBoost.h"
+#include "ShieldCore.h"
+#include <map>
 #include "UnitDefense.h"
 
 // Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
@@ -167,6 +169,10 @@ public:
 	bool StartComputerSecure(int Team, Handle h) { return m_Defense.StartSecureTurrets(Team, &h, 1, NULL, 0) > 0; }
 	bool HasDefendJob(Handle h) const { return m_Defense.HasJob(h); }
 	bool EscapeCommand(unsigned long CRC);
+	// Shields (ShieldCore.h): a hit of Damage on Victim, in World, takes from
+	// its shield first (the mission's PreDamage); what goes on to the hull.
+	// Script: damage a script deals, which the shield leaves alone.
+	float ShieldDamage(int World, Handle Victim, float Damage, bool Script);
 	void RefreshEscape(void); // local presentation observer; independent of cached native events
 	// Simulation entry point for a fully captured/authorized command. Does not
 	// read local selection, hardware, interface values or profile settings.
@@ -376,7 +382,7 @@ private:
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[69]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[74]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -444,6 +450,18 @@ private:
 	JetBoost::Bind m_JetBind;
 	int m_JetNamed[2];
 	void JetKeys(bool Open);
+	// Shields (ShieldCore.h) of every craft, by handle, each world its own:
+	// whole until its first hit; saved (TransferShields, HNTH on). The
+	// player's came back whole this turn (ScreenEffects flashes for it); what
+	// the HUD shows (vrv_shield_hud.cfg): shown at all, the player's band and
+	// the target's bar lit (-1: not set yet). The map itself is last.
+	bool m_ShieldBack;
+	int m_ShieldHud, m_ShieldLit, m_TargetLit;
+	Shield::State &ShieldOf(Handle h);
+	void Shields(int TPS);
+	void ShieldShimmer(Handle h, int Points);
+	void ShieldHud(void);
+	bool TransferShields(bool Loading);
 	// Ctrl+, down at the last look (TestCheats, local games).
 	bool m_CheatKeyDown;
 	void TestCheats(void);
@@ -480,6 +498,7 @@ private:
 	int m_NativeFollowSequence, m_NativeFollowFrames; // UI state only, never saved.
 	int StartFollowOrder(int Team, const std::vector<Handle> &Units);
 	HuntTactics m_Hunt;
+	std::map<Handle, Shield::State> m_Shields;
 };
 
 #endif // UNIT_ORDERS_H__

@@ -34,6 +34,7 @@ static void CommanderTaunt(const char *TeamName)
 // Constructor
 instantMission::instantMission(void)
 {
+	WantPreDamage = true; // shields (UnitOrders::ShieldDamage)
 	EnableHighTPS(m_GameTPS);
 	AllowRandomTracks(true); // If the user wants random music, we're fine with that.
 	b_count = &b_last - &b_first - 1;
@@ -1108,6 +1109,12 @@ if(m_HumanScrapCheat < 0)
 void instantMission::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
 	m_Cpu.PreOrdnanceHit(shooterHandle, victimHandle, ordnanceTeam, pOrdnanceODF);
+}
+
+void instantMission::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
+{
+	(void)pContext;
+	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 
 EjectKillRetCodes instantMission::PlayerEjected(Handle DeadObjectHandle)

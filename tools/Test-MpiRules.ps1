@@ -50,10 +50,11 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG16;') -and $orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
-	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTF keeps the HNTE layout (HNTD orders, full HNTB prefix, base navigation, new-turret job) and appends the jets.'
+	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTH keeps the HNTG layout (HNTD orders, full HNTB prefix, base navigation, new-turret job, jets) and appends the shields.'
 # Jets in network games: the lockstep world only, one set of rules for
 # everybody, fired by the synced control (never a local key), saved for a
 # joining player with each team's ship converted.
@@ -65,6 +66,14 @@ Assert ($orders.Contains('return (GetControls(Ship).special != 0) && !HasSpecial
 Assert ($orders.Contains('ret = ret && TransferJets(false, kJET_TRANSFER_INTS);') -and $orders.Contains('if(hasJets && !TransferJets(true, jetInts))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
 \}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
+# Shields: the same rules on every machine, every world keeps its own; only
+# the lockstep world builds the glints; a joining player gets every shield
+# with the craft's handles converted.
+$shieldHit = [regex]::Match($orders, '(?s)float UnitOrders::ShieldDamage\(.*?\n\}').Value
+Assert ($shieldHit.Contains('Shield::DefaultRules()') -or $orders.Contains('static const Shield::Rules rules = Shield::DefaultRules();')) 'Shields run on one set of rules for everybody.'
+Assert ($shieldHit.Contains('if((World == 0) && (absorbed > 0.0f)')) 'Only the lockstep world builds shield glints.'
+Assert ($orders.Contains('ret = ret && TransferShields(false);') -and $orders.Contains('if(hasShields && !TransferShields(true))') -and
+	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?\n\}').Value.Contains('ConvertHandles(&h, 1); converted[h] = e.second;')) 'A joining player continues every shield.'
 $cpu = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuDirector.cpp'))
 Assert ($cpu.Contains('ret = ret && m_Ai.SaveApcs();') -and $cpu.Contains('m_Orders.ApcTailFollows()')) 'A network join receives the APC circles and assaults after the mission tail.'
 Assert ($orders.Contains('((tag == kTAIL_TAG5) || (tag == kTAIL_TAG6) || (tag == kTAIL_TAG7) || (tag == kTAIL_TAG8) || (tag == kTAIL_TAG9) || ((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))) && !TransferRuntime(true)')) 'HNT5 and newer read the runtime block.'
@@ -129,6 +138,7 @@ try {
 	$shim = @'
 #pragma once
 #include <stddef.h>
+#include <cmath>
 typedef int Handle;
 enum { MAX_TEAMS = 16 };
 struct Vector { float x, y, z; Vector(float X=0, float Y=0, float Z=0): x(X), y(Y), z(Z) {} };
@@ -178,7 +188,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 		if($defense.Contains($signature)) { $uiImplementation += "`n" + (Method $defense $signature) }
 	}
 	# The VRV Screen sliders NormalizeMenuSliders keeps in range.
-	foreach($match in [regex]::Matches($orders, '(?m)^static const char \*(const )?k(HIT_FLASH_VAR|HIT_TIME_VAR|POD_FLASH_VARS|AMMO_FLASH_VARS)\b[^\r\n]+;')) { $uiImplementation += "`n" + $match.Value }
+	foreach($match in [regex]::Matches($orders, '(?m)^static const char \*(const )?k(HIT_FLASH_VAR|HIT_TIME_VAR|POD_FLASH_VARS|AMMO_FLASH_VARS|SHIELD_FLASH_VARS)\b[^\r\n]+;')) { $uiImplementation += "`n" + $match.Value }
 	$uiImplementation += "`n" + (Method $orders 'static void NormalizeMenuSliders(') + "`n" + (Method $orders 'void UnitOrders::UpdateCommandPanel(') +
 		"`n" + (Method $orders 'void UnitOrders::PanelKey(') + "`n" + (Method $orders 'void UnitOrders::DefendSelected(') +
 		"`n" + (Method $orders 'void UnitOrders::SecureSelected(') + "`n" + (Method $orders 'void UnitOrders::RoleOrderSelected(')

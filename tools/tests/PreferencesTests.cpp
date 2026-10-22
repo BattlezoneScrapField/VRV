@@ -319,6 +319,7 @@ int main(int argc,char **argv) {
         source.m_BaseNavKnown[1]=true;source.m_BaseNav[1]=123;
         source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
         source.m_Jets[3].burnLeft=2;source.m_Jets[3].burnTotal=8;source.m_Jets[3].burnUsed=6;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
+        { Shield::State hit; hit.capacity=200; hit.points=50; hit.rechargeLeft=300; source.m_Shields[654]=hit; }
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -339,11 +340,21 @@ int main(int argc,char **argv) {
         Check(restored.m_Jets[3].burnLeft==2&&restored.m_Jets[3].burnTotal==8&&restored.m_Jets[3].burnUsed==6&&restored.m_Jets[3].coolLeft==17&&
             restored.m_Jets[3].coolTotal==30&&!restored.m_Jets[3].armed&&restored.m_JetShip[3]==321&&restored.m_JetCraft[3]==-1,
             "HNTG: a joining player continues each team's jet burn, its use and cooldown");
+        Check(restored.m_Shields.size()==1&&restored.m_Shields.count(654)&&restored.m_Shields[654].capacity==200&&restored.m_Shields[654].points==50&&
+            restored.m_Shields[654].rechargeLeft==300,"HNTH: a joining player continues every craft's shield and its recharge");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x47544E48 && restored.ApcTailFollows(),"HNTG announces the APC block that follows the mission tail");
+        Check(originalTag==0x48544E48 && restored.ApcTailFollows(),"HNTH announces the APC block that follows the mission tail");
+        if(originalTag==0x48544E48) {
+            // HNTG is HNTH without the shields at its end: their count, then a handle and recharge, a capacity and points each.
+            historical.resize(historical.size()-(sizeof(int)+2*sizeof(int)+2*sizeof(float)));
+            const int tag16=0x47544E48;memcpy(historical.data(),&tag16,4);bytes=historical;cursor=0;
+            UnitOrders old16;Check(old16.LoadTail(false)&&cursor==bytes.size()&&old16.m_Shields.empty()&&old16.m_Jets[3].burnTotal==8,
+                "HNTG loads its exact layout and starts every shield whole");
+            originalTag=tag16;
+        }
         if(originalTag==0x47544E48) {
             // HNTF is HNTG with five ints a jet: no burn length and use.
             const size_t at=historical.size()-MAX_TEAMS*7*sizeof(int);

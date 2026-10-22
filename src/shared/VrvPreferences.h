@@ -24,8 +24,8 @@ namespace VrvPreferences
 // GRAPHICS..COUNT: the game's own graphics options VRV sets a default for
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
-enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SCREEN_END = 43,
-	JET = 43, JET_KEY = 48, JET_END = 50, ORDERS = 51, GRAPHICS = 67, FOV = 67, ANISOTROPY = 68, COUNT = 69 };
+enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
+	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73, COUNT = 74 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -83,6 +83,13 @@ static const Option options[COUNT] = {
 	{ "vrv.view.ammogreen", 0, 255, 1 },
 	{ "vrv.view.ammoblue", 0, 255, 0 },
 	{ "vrv.view.hittime", 1, 20, 1 },
+	// The player's shield back whole (UnitOrders::Shields): a faint purple
+	// flash (strength, tenths of a second, colour).
+	{ "vrv.view.shieldflash", 0, 100, 5 },
+	{ "vrv.view.shieldtime", 1, 20, 3 },
+	{ "vrv.view.shieldred", 0, 255, 170 },
+	{ "vrv.view.shieldgreen", 0, 255, 60 },
+	{ "vrv.view.shieldblue", 0, 255, 255 },
 	// JET..JET_END, Esc > Play > Jet >> (UnitOrders::PlayerJets,
 	// JetBoost.h), the player's own control: the jet key pushes the craft
 	// along its own up with the thrust (metres per second, each second) for

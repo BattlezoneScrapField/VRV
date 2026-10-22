@@ -324,6 +324,14 @@ void EnsureWorkshopRuntimeUi()
         IFace_Deactivate("VrvJetHud");
         IFace_SetInteger("vrv.jet.hud",1);
     }
+    // The shields' HUD (UnitOrders::ShieldHud): the player's band along the
+    // hull gauge and the target's bar under the reticle, at HUD scale.
+    if(DoesFileExist("vrv_shield_hud.cfg")) {
+        IFace_ExecScaled("vrv_shield_hud.cfg",false);
+        IFace_Deactivate("VrvShieldHud");
+        IFace_Deactivate("VrvShieldTarget");
+        IFace_SetInteger("vrv.shield.hud",1);
+    }
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
     VrvLog("Native runtime UI: controls and bindings loaded");
 }

@@ -1,0 +1,36 @@
+// VRV: one glint of a craft's shield (UnitOrders::ShieldShimmer). VRV puts
+// a few of them on points of the craft's own hull box (its mesh's bounds,
+// turned as the craft is) when its shield takes a hit, so that the shield
+// shows as a faint shimmer in the craft's shape; more of them, brighter,
+// when it breaks or comes back whole. No damage, no sound.
+
+[ExplosionClass]
+classLabel = "explosion"
+
+particleTypes = 1
+particleClass1 = "vrv_shieldglint.glint"
+particleCount1 = 2
+particleVeloc1 = "0.3 0.3 0.3"
+particlePosVar1 = "0.4 0.4 0.4"
+
+explSound = NULL
+damageRadius = 0.0
+damageValue(N) = 0
+damageValue(L) = 0
+damageValue(H) = 0
+damageValue(S) = 0
+damageValue(D) = 0
+damageValue(A) = 0
+
+[Glint]
+simulateBase = "sim_smoke"
+lifeTime = 0.35
+renderBase = "draw_twirl"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "190 90 255 150"
+finishColor = "90 20 255 0"
+startRadius = 0.5
+finishRadius = 1.1
+animateTime = 0.35
+rotationRate = 4.0

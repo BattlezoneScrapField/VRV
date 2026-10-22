@@ -156,6 +156,8 @@ public:
 
 	// Anchor ordnance (VSR "DLLAnchor").
 	virtual void PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
+	// Shields (UnitOrders::ShieldDamage): every hit, before the hull.
+	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
 
 private:
 	// Rest of calls are internal functions, thus made private.
