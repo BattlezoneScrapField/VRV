@@ -61,7 +61,8 @@ void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
 void UnitOrders::FollowAimed(int) {}
-static void IFace_ConsoleCmd(const char*) {}
+static std::vector<std::string> consoleCommands;
+static void IFace_ConsoleCmd(const char *command) { consoleCommands.push_back(command); }
 static int jetKeys[256];
 static int JetKeyState(int key) { return (key>0 && key<256) ? jetKeys[key] : 0; }
 static std::map<std::string,std::string> strings;
@@ -157,6 +158,20 @@ int main(int argc,char **argv) {
         menu["vrv.jet.key1"]=0; ui.RefreshEscape();
         Check(strings["vrv.jet.name1"]=="-","a cleared key shows as none");
         activeControls.clear();menu.clear();strings.clear();memset(jetKeys,0,sizeof(jetKeys));
+    }
+    {
+        // Ctrl+, (local games, the UI timer): the five test cheats once per press.
+        UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); memset(jetKeys,0,sizeof(jetKeys)); consoleCommands.clear();
+        jetKeys[0xBC]=0x8000; ui.RefreshEscape();
+        Check(consoleCommands.empty(),"a comma alone switches no cheat");
+        jetKeys[0x11]=0x8000; ui.RefreshEscape(); ui.RefreshEscape();
+        Check(consoleCommands.size()==5 && consoleCommands[0]=="game.cheat bzbody" && consoleCommands[4]=="game.cheat bzeditor",
+            "Ctrl+, switches bzbody, bztnt, bzfree, bzradar and bzeditor once while held");
+        jetKeys[0xBC]=0; ui.RefreshEscape(); jetKeys[0xBC]=0x8000; ui.RefreshEscape();
+        Check(consoleCommands.size()==10,"pressed again, they switch again");
+        network=true; jetKeys[0xBC]=0; ui.RefreshEscape(); jetKeys[0xBC]=0x8000; ui.RefreshEscape(); network=false;
+        Check(consoleCommands.size()==10,"no cheats in a network game");
+        memset(jetKeys,0,sizeof(jetKeys)); consoleCommands.clear(); menu.clear(); activeControls.clear();
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";
     ClearFile();

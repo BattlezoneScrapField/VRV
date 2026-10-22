@@ -33,6 +33,7 @@ try {
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
     $impl+=Method $orders 'void UnitOrders::JetKeys('
+    $impl+=Method $orders 'void UnitOrders::TestCheats('
     foreach($sig in @('UnitOrders::~UnitOrders(', 'void UnitOrders::PersistMenuPreferences(', 'void UnitOrders::FlushOptions(')) {
         if($orders.Contains($sig)) { $impl+=Method $orders $sig }
         elseif($sig.StartsWith('UnitOrders::~')) { $impl+="UnitOrders::~UnitOrders() {}`n" }

@@ -100,6 +100,10 @@ static int JetKeyState(int Key)
 }
 // The jet page's Bind buttons: the next key pressed becomes jet key 1 or 2.
 static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "script.vrv.jet.bind2" };
+// Ctrl+, in a local game (TestCheats): the game's own test cheats at once,
+// each a switch of its own, as the owner types them in the console.
+static const char *const kTEST_CHEATS[5] = { "game.cheat bzbody", "game.cheat bztnt", "game.cheat bzfree", "game.cheat bzradar", "game.cheat bzeditor" };
+static const int kVK_COMMA = 0xBC;
 static const int kVK_SHIFT = 0x10;
 static const int kVK_CONTROL = 0x11;
 static const float kCTRL_NAV_SECONDS = 4.0f;
@@ -399,6 +403,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
 	JetBoost::BindStart(m_JetBind, 0);
 	m_JetNamed[0] = m_JetNamed[1] = -1;
+	m_CheatKeyDown = false;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -621,6 +626,7 @@ void UnitOrders::RefreshEscape(void)
 	// next turn's JetHud.
 	if((m_JetHud == 1) && (open || !IFace_IsActive("StatusPanel"))) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
 	JetKeys(open);
+	if(!IsNetworkOn()) TestCheats();
 	if(!open) return;
 	if(!wasOpen && !IsNetworkOn())
 	{
@@ -4364,6 +4370,20 @@ void UnitOrders::JetKeys(bool Open)
 		IFace_SetString(VrvPreferences::kJET_KEY_NAMES[k], name);
 		m_JetNamed[k] = key;
 	}
+}
+
+// Ctrl+, in a local game (UI timer, RefreshEscape): the test cheats
+// (kTEST_CHEATS) at once, once per press; pressed again, each switches back.
+void UnitOrders::TestCheats(void)
+{
+	const bool down = ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_COMMA) & 0x8000) != 0);
+	if(down && !m_CheatKeyDown)
+	{
+		for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
+		ShowVrvMessage("VRV: test cheats switched (bzbody, bztnt, bzfree, bzradar, bzeditor)");
+		VrvLog("Test cheats: Ctrl+, switched bzbody, bztnt, bzfree, bzradar, bzeditor");
+	}
+	m_CheatKeyDown = down;
 }
 
 void UnitOrders::PersistMenuPreferences(void)

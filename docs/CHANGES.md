@@ -76,6 +76,11 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- Test cheats on Ctrl+, (local games; `UnitOrders::TestCheats` on the
+  escape UI timer, keys from Windows): `game.cheat bzbody`, `bztnt`,
+  `bzfree`, `bzradar` and `bzeditor` at once, once per press; each is the
+  game's own switch, so a second press turns them off. VRV.log and the
+  message box say so.
 - Build sparks: `mod/Data/Effects/sparker.odf`, VRV's own, found before
   the game's (`BuildSparkConfig` defaults to "sparker"; Hadean and Cerberi
   keep theirs). The game's are faint blue twirl puffs; VRV throws bright

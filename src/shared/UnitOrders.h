@@ -444,6 +444,9 @@ private:
 	JetBoost::Bind m_JetBind;
 	int m_JetNamed[2];
 	void JetKeys(bool Open);
+	// Ctrl+, down at the last look (TestCheats, local games).
+	bool m_CheatKeyDown;
+	void TestCheats(void);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;
