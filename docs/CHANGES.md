@@ -2,6 +2,20 @@
 
 ## Unreleased screen colours and main menu settings
 
+- The jet seen and heard (the owner; `UnitOrders::JetTrail`, the lockstep
+  world): a burn's start plays its race's sound from the craft
+  (`StartAudio3D`, `sound/jet_isdf|scion|hadean|cerberi.wav`, placeholders
+  synthesised by `tools/New-JetSounds.py`: soft rising whooshes with bass,
+  a jetpack's hiss, an alien breath with a shimmer, a machine spinning up,
+  a dark growl), and every other turn of the burn leaves a puff under the
+  middle of the hull box (`BuildExplosion`, `Data/Effects/vrv_jet_<race>.odf`:
+  a short flash and a little smoke, no damage), so the puffs make a trail.
+  The race is the ODF's first letter; the colours follow each race's team
+  colour mask and hulls (ISDF orange to blue, Scion gold to green, Hadean
+  bronze to a cold blue with a crackle, Cerberi crimson to violet, dark smoke).
+- The target's hull bar is a foe's bright red or an ally's bright green
+  (`IsAlly`; the owner found the first red dim).
+
 - Alt jet (`UnitOrders::PlayerHover`, `JetBoost.h`): Alt
   (`GetAsyncKeyState(VK_MENU)`, local games only, as Ctrl) pressed within
   the start height over `TerrainFindFloor` lights a burn on a hover craft

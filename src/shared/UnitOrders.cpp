@@ -409,7 +409,7 @@ static bool CanUseTacticalInput(void)
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
 	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_JetLogged(0), m_JetControlsLogged(0), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
 {
-	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
+	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	JetBoost::BindStart(m_JetBind, 0);
 	m_JetNamed[0] = m_JetNamed[1] = -1;
 	m_CheatKeyDown = false;
@@ -4346,6 +4346,46 @@ void UnitOrders::JetHud(const JetBoost::State *Jet)
 		m_JetWait = wait;
 	}
 }
+// The jet seen and heard, by the craft's race (the first letter of its ODF:
+// i ISDF, f Scion, e Hadean, c Cerberi; anything else ISDF): its sound
+// (sound/jet_<race>.wav, tools/New-JetSounds.py) where the burn starts,
+// heard from the craft, and a puff (Data/Effects/vrv_jet_<race>.odf) every
+// other turn under the middle of its hull box, so a trail is left behind.
+// The lockstep world only: the puffs are explosions, and one sound a burn.
+void UnitOrders::JetTrail(Handle Ship, int Team)
+{
+	if(GetCurWorld() != 0)
+		return;
+	const int turn = m_JetBurnTurns[Team]++;
+	char cfg[64] = "";
+	if(!GetObjInfo(Ship, Get_CFG, cfg) || !cfg[0])
+		return;
+	const char *race = "isdf";
+	switch(cfg[0])
+	{
+	case 'f': race = "scion"; break;
+	case 'e': race = "hadean"; break;
+	case 'c': race = "cerberi"; break;
+	default: break;
+	}
+	char name[48];
+	if(turn == 0)
+	{
+		sprintf_s(name, "jet_%s.wav", race);
+		StartAudio3D(name, Ship, AUDIO_CAT_ENGINE, false, false);
+	}
+	if(turn % 2)
+		return;
+	if(char *colon = strchr(cfg, ':'))
+		*colon = '\0';
+	const vrv::wreck::Box &box = ClassicWreckBox(cfg);
+	Matrix pose;
+	GetPosition(Ship, pose);
+	const Vector local = vrv::wreck::Add(box.frame.posit, vrv::wreck::Rotate(box.frame, Vector(0.0f, -box.half.y, 0.0f)));
+	sprintf_s(name, "vrv_jet_%s", race);
+	BuildExplosion(name, vrv::wreck::Add(pose.posit, vrv::wreck::Rotate(pose, local)));
+}
+
 void UnitOrders::PlayerJets(int TPS)
 {
 	const bool network = IsNetworkOn();
@@ -4395,12 +4435,17 @@ void UnitOrders::PlayerJets(int TPS)
 			shown = true;
 		}
 		if(push <= 0.0f)
+		{
+			if(GetCurWorld() == 0)
+				m_JetBurnTurns[team] = 0;
 			continue;
+		}
 		Vector vel = GetVelocity(ship);
 		vel.x += pose.up.x * push;
 		vel.y += pose.up.y * push;
 		vel.z += pose.up.z * push;
 		SetVelocity(ship, vel);
+		JetTrail(ship, team);
 		if(lit && !(m_JetLogged & (1 << team)))
 		{
 			m_JetLogged |= 1 << team;
@@ -4598,8 +4643,9 @@ void UnitOrders::ShieldHud(void)
 
 // The target's bars along its camera view (TargetHud.h, the file the
 // mission's runtime projection made for this window): its hull over the
-// view, its shield under it (a craft's, while shields are on), lit from the
-// left for what is left; hidden without a target with a hull.
+// view (red for a foe, green for an ally), its shield under it (a craft's,
+// while shields are on), lit from the left for what is left; hidden without
+// a target with a hull.
 void UnitOrders::TargetHud(bool Hud)
 {
 	if(m_TargetFile < 0)
@@ -4628,16 +4674,21 @@ void UnitOrders::TargetHud(bool Hud)
 	const int segments = vrv::hud::kTARGET_SEGMENTS;
 	const float health = GetHealth(target);
 	const int hp = (health <= 0.0f) ? 0 : ((health >= 1.0f) ? segments : (int)(health * (float)segments + 0.999f));
+	// An ally's hull green, a foe's red.
+	const bool ally = IsAlly(GetPlayerHandle(), target);
 	char name[48];
-	if(hp != m_TargetHpLit)
+	if(hp + (ally ? 1000 : 0) != m_TargetHpLit)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
 			sprintf_s(name, "|VrvTargetHud.Hp%d", i);
-			if(i <= hp) IFace_Activate(name);
+			if(!ally && (i <= hp)) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvTargetHud.Ally%d", i);
+			if(ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
-		m_TargetHpLit = hp;
+		m_TargetHpLit = hp + (ally ? 1000 : 0);
 	}
 	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(Shield::Share(ShieldOf(target)) * (float)segments + 0.999f) : -1;
 	if(shield != m_TargetLit)
@@ -5157,7 +5208,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
-	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; JetBoost::Reset(m_Jets[t]); }
+	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	m_Shields.clear();
 	m_Hunt.Init();
 	m_HuntMode = HuntTactics::CHAOS;

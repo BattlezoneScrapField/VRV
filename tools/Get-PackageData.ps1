@@ -91,6 +91,11 @@ $relativePaths = @(
 	'Data/Config/Game/vrv_jet_hud.cfg',
 	'Data/Config/Game/vrv_shield_hud.cfg',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
+	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
+	'Data/Effects/vrv_jet_isdf.odf',
+	'Data/Effects/vrv_jet_scion.odf',
+	'Data/Effects/vrv_jet_hadean.odf',
+	'Data/Effects/vrv_jet_cerberi.odf',
 	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',

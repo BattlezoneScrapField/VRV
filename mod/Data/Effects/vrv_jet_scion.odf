@@ -1,0 +1,54 @@
+// VRV: one puff of the SCION jet (UnitOrders::JetTrail): built under the craft
+// every other turn while its jet burns, so the puffs left behind make a
+// trail. Scion: an alien glow, gold to green (the Scion mask is a gold, 188 153
+// 29), and a faint green shimmer for smoke.
+// No damage, no sound (the jet's own sound is jet_scion.wav).
+
+[ExplosionClass]
+classLabel = "explosion"
+
+particleTypes = 2
+particleClass1 = "vrv_jet_scion.flash"
+particleCount1 = 1
+particleVeloc1 = "0.4 0.4 0.4"
+particleBias1 = "0.0 -2.5 0.0"
+particleClass2 = "vrv_jet_scion.smoke"
+particleCount2 = 1
+particleVeloc2 = "0.6 0.3 0.6"
+particleBias2 = "0.0 -1.0 0.0"
+particlePosVar2 = "0.3 0.2 0.3"
+
+explSound = NULL
+damageRadius = 0.0
+damageValue(N) = 0
+damageValue(L) = 0
+damageValue(H) = 0
+damageValue(S) = 0
+damageValue(D) = 0
+damageValue(A) = 0
+
+[Flash]
+simulateBase = "sim_smoke"
+lifeTime = 0.22
+renderBase = "draw_twirl"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "230 230 70 200"
+finishColor = "80 255 120 0"
+startRadius = 0.6
+finishRadius = 1.3
+animateTime = 0.22
+rotationRate = 6.0
+
+[Smoke]
+simulateBase = "sim_smoke"
+lifeTime = 1.6
+renderBase = "draw_twirl"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "170 220 70 45"
+finishColor = "60 200 100 0"
+startRadius = 0.7
+finishRadius = 2.4
+animateTime = 1.6
+rotationRate = 1.5

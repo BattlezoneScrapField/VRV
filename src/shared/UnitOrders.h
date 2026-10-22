@@ -444,6 +444,11 @@ private:
 	int m_JetLogged, m_JetControlsLogged;
 	int m_JetHud, m_JetLit, m_JetWait;
 	void JetHud(const JetBoost::State *Jet);
+	// The jet seen and heard (JetTrail, the lockstep world): the turns each
+	// team's jet has burned on end (0: not burning), so a burn's start plays
+	// its race's sound and every other turn leaves a puff. Not saved.
+	int m_JetBurnTurns[MAX_TEAMS];
+	void JetTrail(Handle Ship, int Team);
 	bool TransferJets(bool Loading, int Ints);
 	// The jet keys on VRV's page: a Bind in progress, and the key each
 	// slot's name shows (-1: none shown yet).

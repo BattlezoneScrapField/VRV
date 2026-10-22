@@ -1,0 +1,71 @@
+// VRV: one puff of the HADEAN jet (UnitOrders::JetTrail): built under the craft
+// every other turn while its jet burns, so the puffs left behind make a
+// trail. Hadean: a machine's exhaust, bronze to a cold blue (their hulls are
+// bronze, 122 100 51, their mask a deep blue, 39 54 93), brown smoke and a
+// spark of crackle.
+// No damage, no sound (the jet's own sound is jet_hadean.wav).
+
+[ExplosionClass]
+classLabel = "explosion"
+
+particleTypes = 3
+particleClass1 = "vrv_jet_hadean.flash"
+particleCount1 = 1
+particleVeloc1 = "0.4 0.4 0.4"
+particleBias1 = "0.0 -2.5 0.0"
+particleClass2 = "vrv_jet_hadean.smoke"
+particleCount2 = 1
+particleVeloc2 = "0.6 0.3 0.6"
+particleBias2 = "0.0 -1.0 0.0"
+particlePosVar2 = "0.3 0.2 0.3"
+particleClass3 = "vrv_jet_hadean.crackle"
+particleCount3 = 1
+particleVeloc3 = "0.2 0.2 0.2"
+
+explSound = NULL
+damageRadius = 0.0
+damageValue(N) = 0
+damageValue(L) = 0
+damageValue(H) = 0
+damageValue(S) = 0
+damageValue(D) = 0
+damageValue(A) = 0
+
+[Flash]
+simulateBase = "sim_smoke"
+lifeTime = 0.22
+renderBase = "draw_twirl"
+textureName = "plasmahitcore.tga"
+textureBlend = "one one modulate"
+startColor = "220 160 90 200"
+finishColor = "70 100 230 0"
+startRadius = 0.6
+finishRadius = 1.3
+animateTime = 0.22
+rotationRate = 6.0
+
+[Smoke]
+simulateBase = "sim_smoke"
+lifeTime = 1.6
+renderBase = "draw_twirl"
+textureName = "vsmoke.tga"
+textureBlend = "srcalpha invsrcalpha modulatealpha"
+startColor = "120 95 60 55"
+finishColor = "80 70 60 0"
+startRadius = 0.7
+finishRadius = 2.4
+animateTime = 1.6
+rotationRate = 1.5
+
+[Crackle]
+simulateBase = "sim_smoke"
+lifeTime = 0.15
+renderBase = "draw_twirl"
+textureName = "crackle.tga"
+textureBlend = "one one modulate"
+startColor = "150 170 255 120"
+finishColor = "60 80 255 0"
+startRadius = 0.5
+finishRadius = 0.9
+animateTime = 0.15
+rotationRate = 12.0
