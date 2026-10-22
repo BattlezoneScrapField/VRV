@@ -76,6 +76,14 @@
   wreck. A craft that dies without the game calling `ObjectKilled` gets its
   wreck from `DeleteObject` (dead: health 0 or less; one per death), and
   VRV.log says once per kind why a dead craft got none, or that one was built.
+- The jet's cooldown is the burn's share of a whole one (the owner): held
+  for the whole burn, the whole cooldown (the page's value); a tap of a
+  quarter of it, a quarter (1 s burn and 30 s cooldown: a quarter second
+  waits 7.5 s). It grows while the burn lasts (the HUD's seconds rise, its
+  band is empty) and runs once the burn ends, no longer from the burn's
+  start. `JetBoost::State` keeps the burn's length and use; the orders tail
+  is HNTG (7 ints a jet; HNTF's 5 still load). Network jets are latched:
+  each burn is whole, and so is its cooldown.
 - Special Weapon fires the jet only on a craft with no special weapon
   fitted (`HasSpecialWeapon`: a weapon in slots 0-4 whose `wpnCategory`,
   through the ODFs it inherits from, is "SPEC": mines, flares, a blink, a

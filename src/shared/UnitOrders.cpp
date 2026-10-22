@@ -136,7 +136,9 @@ static const int kTAIL_TAG11 = 0x42544E48; // HNTB: independent Defend Pools tur
 static const int kTAIL_TAG12 = 0x43544E48; // HNTC: AutoBaseNav setting, anchors and beacons.
 static const int kTAIL_TAG13 = 0x44544E48; // HNTD: HNTC, then the APC block (AiDispatch::SaveApcs) after this tail.
 static const int kTAIL_TAG14 = 0x45544E48; // HNTE: HNTD followed by the new-turret job; the APC block still follows.
-static const int kTAIL_TAG15 = 0x46544E48; // HNTF: HNTE followed by the players' jets (TransferJets); the APC block still follows.
+static const int kTAIL_TAG15 = 0x46544E48; // HNTF: HNTE followed by the players' jets (TransferJets, 5 ints a team); the APC block still follows.
+static const int kTAIL_TAG16 = 0x47544E48; // HNTG: HNTF with 7 ints a team (each burn's length and use, the cooldown by the share used).
+static const int kJET_TRANSFER_INTS = 7; // TransferJets: ints a team from HNTG on
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -4785,7 +4787,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG15;
+	int tag = kTAIL_TAG16;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -4807,7 +4809,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(m_BaseNavKnown,MAX_TEAMS);
 	ret = ret && Write(m_BaseNavPosition,3*MAX_TEAMS);
 	ret = ret && Write(&m_NewTurrets,1);
-	ret = ret && TransferJets(false);
+	ret = ret && TransferJets(false, kJET_TRANSFER_INTS);
 	return ret;
 }
 
@@ -4857,27 +4859,35 @@ bool UnitOrders::TransferRuntime(bool Loading)
 	return ret;
 }
 
-// The players' jets in a save and a network join (HNTF on): each team's
-// burn and cooldown and the ship they belong to, so a joining player
-// continues them as the others do.
-bool UnitOrders::TransferJets(bool Loading)
+// The players' jets in a save and a network join: each team's burn and
+// cooldown and the ship they belong to, so a joining player continues them
+// as the others do. Ints a team: 5 in HNTF (burn left, cooldown left and
+// total, armed, ship), 7 from HNTG on (then the burn's length and use; an
+// HNTF burn under way counts as all of its length used).
+bool UnitOrders::TransferJets(bool Loading, int Ints)
 {
-	int data[MAX_TEAMS * 5];
+	if((Ints != 5) && (Ints != kJET_TRANSFER_INTS))
+		return false;
+	int data[MAX_TEAMS * kJET_TRANSFER_INTS];
 	for(int t = 0; !Loading && (t < MAX_TEAMS); ++t)
 	{
 		const JetBoost::State &s = m_Jets[t];
-		int *d = data + 5 * t;
+		int *d = data + Ints * t;
 		d[0] = s.burnLeft; d[1] = s.coolLeft; d[2] = s.coolTotal; d[3] = s.armed ? 1 : 0; d[4] = (int)m_JetShip[t];
+		if(Ints > 5) { d[5] = s.burnTotal; d[6] = s.burnUsed; }
 	}
-	if(!TransferOrderState(Loading, data, MAX_TEAMS * 5))
+	if(!TransferOrderState(Loading, data, MAX_TEAMS * Ints))
 		return false;
 	for(int t = 0; Loading && (t < MAX_TEAMS); ++t)
 	{
-		const int *d = data + 5 * t;
-		if((d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[1] > d[2]) || (d[0] > 100000) || (d[2] > 100000))
+		const int *d = data + Ints * t;
+		const int total = (Ints > 5) ? d[5] : d[0], used = (Ints > 5) ? d[6] : 0;
+		if((d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[1] > d[2]) || (d[0] > 100000) || (d[2] > 100000) ||
+			(total < d[0]) || (used < 0) || (used > total) || (total > 100000))
 			return false;
 		JetBoost::State &s = m_Jets[t];
 		s.burnLeft = d[0]; s.coolLeft = d[1]; s.coolTotal = d[2]; s.armed = d[3] != 0;
+		s.burnTotal = total; s.burnUsed = used;
 		m_JetShip[t] = (Handle)d[4];
 		m_JetCraft[t] = -1;
 	}
@@ -4915,12 +4925,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
-	// HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
+	// HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
-	const bool hasJets = tag == kTAIL_TAG15;
+	const int jetInts = (tag == kTAIL_TAG16) ? kJET_TRANSFER_INTS : (tag == kTAIL_TAG15) ? 5 : 0;
+	const bool hasJets = jetInts != 0;
 	if(hasJets) tag = kTAIL_TAG14;
 	const bool hasNewTurrets = tag == kTAIL_TAG14;
 	if(hasNewTurrets) tag = kTAIL_TAG13;
@@ -5005,7 +5016,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	}
 	if(hasNewTurrets && (!Read(&m_NewTurrets,1) || (m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)))
 		return false;
-	if(hasJets && !TransferJets(true))
+	if(hasJets && !TransferJets(true, jetInts))
 		return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;

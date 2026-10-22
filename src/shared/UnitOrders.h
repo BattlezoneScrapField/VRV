@@ -438,7 +438,7 @@ private:
 	int m_JetLogged, m_JetControlsLogged;
 	int m_JetHud, m_JetLit, m_JetWait;
 	void JetHud(const JetBoost::State *Jet);
-	bool TransferJets(bool Loading);
+	bool TransferJets(bool Loading, int Ints);
 	// The jet keys on VRV's page: a Bind in progress, and the key each
 	// slot's name shows (-1: none shown yet).
 	JetBoost::Bind m_JetBind;

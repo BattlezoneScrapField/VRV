@@ -124,39 +124,52 @@ int main() {
         landing.Execute(15*tps,tps,groups);
         Check(!landing.m_Landed[0] && changes>handedOff,"next active hover cycle explicitly takes lift control back");
     }
-    // Alt jet (JetBoost.h): a burn adds the thrust each turn for the burn
-    // time, then gravity alone; with the defaults (30 m/s2 for 0.8 s against
-    // 12.5) the craft goes up about 13 m and comes back by itself, at either
-    // turn rate. One burn per press, the next only near the ground.
+    // Jet (JetBoost.h): a burn adds the thrust each turn for the burn time,
+    // then gravity alone; with the defaults (30 m/s2 for 0.8 s against 12.5)
+    // the craft goes up about 13 m and comes back by itself, at either turn
+    // rate. One burn per press. The cooldown is the burn's share of a whole
+    // one: it grows while the burn lasts and runs once it ends.
     for(int tps:{10,20}) {
         JetBoost::State s; JetBoost::Reset(s);
+        const int B=(8*tps+5)/10, C=3*tps;
         float y=2.0f, vy=0.0f, apex=y, pushed=0.0f; int burnTurns=0;
         Check(JetBoost::Readiness(s)==1.0f,"a new craft's jet is ready");
         for(int turn=0;turn<10*tps;++turn) {
             const float push=JetBoost::Turn(s,true,y,30,8,30,4,tps);
             if(push>0) { ++burnTurns; pushed+=push; }
-            if(turn==0) Check(JetBoost::Readiness(s)<0.01f,"lighting the burn empties the readiness");
-            if(turn==3*tps/2) Check(fabsf(JetBoost::Readiness(s)-0.5f)<0.05f,"half the cooldown is half ready");
+            if(turn==0) Check(JetBoost::Readiness(s)<0.01f && s.coolLeft==(C+B-1)/B,"lighting the burn empties the readiness; its cooldown starts at one turn's share");
+            if(turn==B-1) Check(s.coolTotal==C && s.coolLeft==C,"a whole burn earns the whole cooldown");
+            if(turn==B-1+C/2) Check(fabsf(JetBoost::Readiness(s)-0.5f)<0.05f,"half the cooldown after the burn is half ready");
             vy+=push-12.5f/(float)tps; y+=vy/(float)tps;
             if(y<2.0f) { y=2.0f; vy=0.0f; }
             if(y>apex) apex=y;
         }
-        Check(burnTurns==(8*tps+5)/10 && fabsf(pushed-24.0f)<0.01f,"a burn adds the thrust for the burn time only");
+        Check(burnTurns==B && fabsf(pushed-24.0f)<0.01f,"a burn adds the thrust for the burn time only");
         Check(apex-2.0f>10.0f && apex-2.0f<15.0f,"the defaults push the craft about 13 m up");
         Check(y==2.0f,"gravity brings it back by itself");
         Check(JetBoost::Readiness(s)==1.0f && s.coolLeft==0,"the 3 s cooldown has run out after 10 s");
-        Check(JetBoost::Turn(s,true,2.0f,30,8,30,4,tps)==0.0f,"holding Alt on landing lights no second burn");
+        Check(JetBoost::Turn(s,true,2.0f,30,8,30,4,tps)==0.0f,"holding the key on landing lights no second burn");
         JetBoost::Turn(s,false,20.0f,30,8,30,4,tps);
-        Check(JetBoost::Turn(s,true,20.0f,30,8,30,4,tps)==0.0f && s.armed,"a press in the air pushes nothing");
-        Check(JetBoost::Turn(s,true,3.5f,30,8,30,4,tps)>0.0f,"near the ground the press burns");
-        Check(JetBoost::Turn(s,false,4.0f,30,8,30,4,tps)==0.0f && s.burnLeft==0,"letting go ends the burn at once");
-        // The cooldown holds a new press back until it has run out.
-        int turns=0;
+        Check(JetBoost::Turn(s,true,20.0f,30,8,30,4,tps)==0.0f && s.armed,"a press above the start height pushes nothing");
+        Check(JetBoost::Turn(s,true,3.5f,30,8,30,4,tps)>0.0f,"below it the press burns");
+        Check(JetBoost::Turn(s,false,4.0f,30,8,30,4,tps)==0.0f && s.burnLeft==0 && s.coolTotal==(C+B-1)/B,
+            "letting go ends the burn at once, with a one-turn share of the cooldown");
+        // A tap waits its share: the next press burns only after it has run.
+        int turns=1;
         while(JetBoost::Turn(s,true,2.0f,30,8,30,4,tps)==0.0f && turns<10*tps) { JetBoost::Turn(s,false,2.0f,30,8,30,4,tps); turns+=2; }
-        Check(turns>=3*tps-4 && turns<=3*tps+2,"the next burn waits for the cooldown");
+        Check(turns>=(C+B-1)/B-1 && turns<=(C+B-1)/B+2,"after a tap the next burn waits only the tap's share");
+        // The owner's numbers: 1 s of burn and 30 s of cooldown; a quarter
+        // second of the key waits 7.5 s, the whole second 30 s.
+        JetBoost::State quarter, whole; JetBoost::Reset(quarter); JetBoost::Reset(whole);
+        for(int turn=0;turn<tps/4;++turn) JetBoost::Turn(quarter,true,2.0f,30,10,300,0,tps);
+        JetBoost::Turn(quarter,false,2.0f,30,10,300,0,tps);
+        for(int turn=0;turn<2*tps;++turn) JetBoost::Turn(whole,true,2.0f,30,10,300,0,tps);
+        const int share=(30*tps*(tps/4)+tps-1)/tps; // 7.5 s at 20 turns a second (0.25 s held), 6 s at 10 (0.2 s)
+        Check(quarter.coolTotal==share && whole.coolTotal==30*tps && (tps!=20 || share==150),"a quarter of the burn: a quarter of the cooldown (7.5 of 30 s)");
+        Check((quarter.coolLeft+tps-1)/tps==(share-1+tps-1)/tps && whole.coolLeft==29*tps,"the HUD's seconds show the share, and run after the burn");
         JetBoost::State none; JetBoost::Reset(none);
         JetBoost::Turn(none,true,2.0f,30,8,0,4,tps); JetBoost::Turn(none,false,2.0f,30,8,0,4,tps);
-        Check(JetBoost::Turn(none,true,2.0f,30,8,0,4,tps)>0.0f && JetBoost::Readiness(none)==1.0f,"no cooldown: every press on the ground burns");
+        Check(JetBoost::Turn(none,true,2.0f,30,8,0,4,tps)>0.0f && JetBoost::Readiness(none)==1.0f,"no cooldown: every press burns");
         // Network rules (PlayerJets): the defaults, latched, so a press the
         // game reports for one turn only burns the whole burn time; letting
         // go arms the next press, which still waits for the cooldown.
@@ -167,7 +180,8 @@ int main() {
         float tapped=JetBoost::Turn(tap,true,2.0f,net,tps); int tapTurns=1;
         for(int turn=1;turn<tps;++turn) { const float p=JetBoost::Turn(tap,false,2.0f+turn,net,tps); if(p>0) { tapped+=p; ++tapTurns; } }
         Check(tapTurns==(8*tps+5)/10 && fabsf(tapped-24.0f)<0.01f,"a one-turn press burns the whole latched burn");
-        Check(tap.armed && JetBoost::Turn(tap,true,2.0f,net,tps)==0.0f,"the next latched press waits for the cooldown");
+        Check(tap.armed && tap.coolTotal==3*tps && JetBoost::Turn(tap,true,2.0f,net,tps)==0.0f,
+            "a latched burn earns the whole cooldown, and the next press waits for it");
         JetBoost::State byRules, byValues; JetBoost::Reset(byRules); JetBoost::Reset(byValues);
         bool same=true;
         for(int turn=0;turn<3*tps;++turn) {

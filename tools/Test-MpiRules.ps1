@@ -50,7 +50,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG15;') -and $orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG16;') -and $orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
 	$orders.Contains('if(hasBaseNav) tag = kTAIL_TAG11;')) 'HNTF keeps the HNTE layout (HNTD orders, full HNTB prefix, base navigation, new-turret job) and appends the jets.'
@@ -62,7 +62,7 @@ Assert ($jets.Contains('if(network && (GetCurWorld() != 0))') -and $jets.Contain
 	$jets.Contains('const bool local = CanUseTacticalInput() && m_HealVars;') -and
 	$jets.Contains('own && local && (((JetKeyState(key1)')) 'Network jets run in the lockstep world on shared rules; local keys only for a local game or a sole host.'
 Assert ($orders.Contains('return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);') -and $orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'The network jet fires on the synced Special Weapon control, unless the craft has a special weapon fitted.'
-Assert ($orders.Contains('ret = ret && TransferJets(false);') -and $orders.Contains('if(hasJets && !TransferJets(true))') -and
+Assert ($orders.Contains('ret = ret && TransferJets(false, kJET_TRANSFER_INTS);') -and $orders.Contains('if(hasJets && !TransferJets(true, jetInts))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
 \}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
 $cpu = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuDirector.cpp'))
@@ -113,7 +113,8 @@ try {
 		if (-not $body) { throw "Fixture method missing: $Signature" }
 		return $body
 	}
-	$implementation = "template<class T>`n" + (Section $orders 'static bool TransferOrderState(' '// "HNT1"') + "`n" +
+	$implementation = [regex]::Match($orders, '(?m)^static const int kJET_TRANSFER_INTS[^\r\n]+;').Value + "`n" +
+		"template<class T>`n" + (Section $orders 'static bool TransferOrderState(' '// "HNT1"') + "`n" +
 		"template<class T>`n" + (Section $defense 'static bool TransferDefenseList(' 'bool UnitDefense::SaveTail(') + "`n" +
 		(Method $defense 'bool UnitDefense::PostLoadTail(') + "`n" +
 		(Method $heal 'bool HealAll::PostLoadTail(') + "`n" +

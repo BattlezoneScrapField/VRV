@@ -1513,9 +1513,9 @@ function Write-EscapeJet([string]$Path) {
 	& $slider "ThrustSlider" 42 "vrv.jet.thrust"
 	& $title "BurnTitle" 70 "Burn: at most %d/10 s while the jet key is held" "vrv.jet.burn"
 	& $slider "BurnSlider" 70 "vrv.jet.burn"
-	& $title "CooldownTitle" 98 "Cooldown: %d/10 s from one burn's start to the next" "vrv.jet.cooldown"
+	& $title "CooldownTitle" 98 "Cooldown: %d/10 s after a whole burn; a shorter one waits its share" "vrv.jet.cooldown"
 	& $slider "CooldownSlider" 98 "vrv.jet.cooldown"
-	& $title "Note" 156 "One burn per press, anywhere: the next needs the key let go and the cooldown run out." $null "TINY"
+	& $title "Note" 156 "One burn per press, anywhere: hold the key for a long push, tap it for a short one; the next needs the key let go and the cooldown run out." $null "TINY"
 	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
 	& $title "LocalNote" 180 "Defaults: Alt, 30, 0.8 s, 3.0 s: about 13 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
 	# Network games (UnitOrders::PlayerJets): one set of rules for all, and

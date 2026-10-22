@@ -9,27 +9,32 @@
 // the craft leans, so a pilot who learns it speeds up when needed. The
 // game's own physics (gravity, hover springs) does the rest. No height is
 // aimed at or held. One burn per press: after a burn the key must be let go
-// and the cooldown (counted from the burn's start) must have run out. A
-// start height above the ground (Ground) can still hold a burn back; the
-// game's rules leave it at 0, anywhere (the owner: veterans will use it).
+// and the cooldown must have run out. The cooldown is the burn's share of a
+// full one (the owner): a whole burn waits the whole cooldown, a tap a
+// short one; it grows while the burn lasts and runs once it ends. A start
+// height above the ground (Ground) can still hold a burn back; the game's
+// rules leave it at 0, anywhere (the owner: veterans will use it).
 // Engine-free, so the fixture runs it as it is.
 namespace JetBoost
 {
 struct State
 {
 	int burnLeft;  // turns of the burn left, 0 none
+	int burnTotal; // turns the burn had when it was lit
+	int burnUsed;  // turns of it burnt
 	int coolLeft;  // turns until the next burn may start, 0 ready
-	int coolTotal; // the cooldown the last burn started, turns
+	int coolTotal; // the cooldown the last burn earned, turns
 	bool armed;    // the key was let go since the last burn
 };
-inline void Reset(State &s) { s.burnLeft = 0; s.coolLeft = 0; s.coolTotal = 0; s.armed = true; }
+inline void Reset(State &s) { s.burnLeft = 0; s.burnTotal = 0; s.burnUsed = 0; s.coolLeft = 0; s.coolTotal = 0; s.armed = true; }
 // What a jet does. A local game takes the player's own (Esc > Play > Jet >>);
 // a network game one set for every player (NetworkRules), latched, so that
-// a press counts whole whether the game reports the key held or pressed.
+// a press counts whole whether the game reports the key held or pressed
+// (and so earns the whole cooldown).
 struct Rules
 {
 	bool on;
-	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres (0 anywhere), tenths
+	int thrust, burn, ground, cool; // m/s per second, tenths of a second, metres (0 anywhere), tenths (after a whole burn)
 	bool latch;                     // a press burns the whole burn time
 };
 inline Rules DefaultRules() { Rules r = { true, 30, 8, 0, 30, false }; return r; }
@@ -41,40 +46,43 @@ inline int Turns(int Tenths, int TPS)
 	return ((Tenths > 0) && (turns < 1)) ? 1 : turns;
 }
 // One turn: the speed (m/s) to add along the craft's up. Thrust m/s per
-// second, Burn and Cool tenths of a second, Ground metres over the ground a
-// burn may start from (0: anywhere); Latch: a lit burn runs to its end with
-// the key let go.
+// second, Burn and Cool tenths of a second (Cool after a whole burn), Ground
+// metres over the ground a burn may start from (0: anywhere); Latch: a lit
+// burn runs to its end with the key let go.
 inline float Turn(State &s, bool Held, float HeightOverGround, int Thrust, int Burn, int Cool, int Ground, int TPS, bool Latch = false)
 {
 	if(TPS <= 0)
 		TPS = 10;
-	if(s.coolLeft > 0)
-		--s.coolLeft;
 	if(!Held)
 	{
 		s.armed = true;
 		if(!Latch)
-		{
 			s.burnLeft = 0;
-			return 0.0f;
-		}
 	}
-	else if(s.armed && (s.coolLeft == 0) && ((Ground <= 0) || (HeightOverGround <= (float)Ground)))
+	else if(s.armed && (s.burnLeft == 0) && (s.coolLeft == 0) && ((Ground <= 0) || (HeightOverGround <= (float)Ground)))
 	{
 		s.armed = false;
-		s.burnLeft = Turns(Burn > 0 ? Burn : 1, TPS);
-		s.coolTotal = s.coolLeft = Turns(Cool, TPS);
+		s.burnTotal = s.burnLeft = Turns(Burn > 0 ? Burn : 1, TPS);
+		s.burnUsed = 0;
+		s.coolTotal = s.coolLeft = 0;
 	}
 	if(s.burnLeft <= 0)
+	{
+		if(s.coolLeft > 0)
+			--s.coolLeft;
 		return 0.0f;
+	}
 	--s.burnLeft;
+	++s.burnUsed;
+	// The cooldown so far: the share of the burn used, of a whole one (rounded up).
+	s.coolTotal = s.coolLeft = (Turns(Cool, TPS) * s.burnUsed + s.burnTotal - 1) / s.burnTotal;
 	return (float)Thrust / (float)TPS;
 }
 inline float Turn(State &s, bool Held, float HeightOverGround, const Rules &r, int TPS)
 {
 	return Turn(s, Held, HeightOverGround, r.thrust, r.burn, r.cool, r.ground, TPS, r.latch);
 }
-// How far the cooldown has run, 0 just lit .. 1 ready.
+// How far the cooldown has run, 0 burning or just burnt .. 1 ready.
 inline float Readiness(const State &s)
 {
 	return ((s.coolLeft <= 0) || (s.coolTotal <= 0)) ? 1.0f : 1.0f - (float)s.coolLeft / (float)s.coolTotal;

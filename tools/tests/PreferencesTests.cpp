@@ -318,7 +318,7 @@ int main(int argc,char **argv) {
         menu["vrv.orders.newturrets"]=1;
         source.m_BaseNavKnown[1]=true;source.m_BaseNav[1]=123;
         source.m_BaseNavPosition[3]=140;source.m_BaseNavPosition[4]=5;source.m_BaseNavPosition[5]=-220;
-        source.m_Jets[3].burnLeft=2;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
+        source.m_Jets[3].burnLeft=2;source.m_Jets[3].burnTotal=8;source.m_Jets[3].burnUsed=6;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -336,13 +336,25 @@ int main(int argc,char **argv) {
         Check(menu["vrv.orders.huntmode"]==1 && restored.m_HuntMode==1,"save owns Hunt mode instead of new-game profile");
         Check(menu["vrv.orders.defenddeepness"]==60 && restored.m_DefendDeepness==60,"HNT9 save owns Deepness instead of new-game preferences");
         Check(restored.m_NewTurrets==UnitOrders::NEW_TURRET_POOLS&&menu["vrv.orders.newturrets"]==1,"HNTE save owns the new-turret job");
-        Check(restored.m_Jets[3].burnLeft==2&&restored.m_Jets[3].coolLeft==17&&restored.m_Jets[3].coolTotal==30&&!restored.m_Jets[3].armed&&
-            restored.m_JetShip[3]==321&&restored.m_JetCraft[3]==-1,"HNTF: a joining player continues each team's jet burn and cooldown");
+        Check(restored.m_Jets[3].burnLeft==2&&restored.m_Jets[3].burnTotal==8&&restored.m_Jets[3].burnUsed==6&&restored.m_Jets[3].coolLeft==17&&
+            restored.m_Jets[3].coolTotal==30&&!restored.m_Jets[3].armed&&restored.m_JetShip[3]==321&&restored.m_JetCraft[3]==-1,
+            "HNTG: a joining player continues each team's jet burn, its use and cooldown");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x46544E48 && restored.ApcTailFollows(),"HNTF announces the APC block that follows the mission tail");
+        Check(originalTag==0x47544E48 && restored.ApcTailFollows(),"HNTG announces the APC block that follows the mission tail");
+        if(originalTag==0x47544E48) {
+            // HNTF is HNTG with five ints a jet: no burn length and use.
+            const size_t at=historical.size()-MAX_TEAMS*7*sizeof(int);
+            std::vector<int> jets(MAX_TEAMS*7); memcpy(jets.data(),historical.data()+at,jets.size()*sizeof(int));
+            historical.resize(at);
+            for(int t=0;t<MAX_TEAMS;++t) { const auto *b=(const unsigned char*)&jets[7*t]; historical.insert(historical.end(),b,b+5*sizeof(int)); }
+            const int tag15=0x46544E48;memcpy(historical.data(),&tag15,4);bytes=historical;cursor=0;
+            UnitOrders old15;Check(old15.LoadTail(false)&&cursor==bytes.size()&&old15.m_Jets[3].coolLeft==17&&old15.m_Jets[3].burnLeft==2&&
+                old15.m_Jets[3].burnTotal==2&&old15.m_Jets[3].burnUsed==0,"HNTF loads its five ints a jet; a burn under way counts from what is left");
+            originalTag=tag15;
+        }
         if(originalTag==0x46544E48) {
             // HNTE is HNTF without the players' jets at its end.
             historical.resize(historical.size()-MAX_TEAMS*5*sizeof(int));const int tag14=0x45544E48;memcpy(historical.data(),&tag14,4);bytes=historical;cursor=0;
