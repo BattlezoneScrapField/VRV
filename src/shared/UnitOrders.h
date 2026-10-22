@@ -429,12 +429,12 @@ private:
 	float m_StartLimit;
 	// Alt jet (local control, never saved): the player's ship, whether it is
 	// a hover craft, its burn (JetBoost.h), and whether the log has its first;
-	// what its HUD shows (vrv_jet_hud.cfg): shown at all, lit dots and the
+	// what its HUD shows (vrv_jet_hud.cfg): shown at all, lit segments and the
 	// seconds of the cooldown (-1: not set yet).
 	Handle m_HoverShip;
 	bool m_HoverCraft, m_HoverLogged;
 	JetBoost::State m_Jet;
-	int m_JetHud, m_JetDots, m_JetWait;
+	int m_JetHud, m_JetLit, m_JetWait;
 	void JetHud(bool Show);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;

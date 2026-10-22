@@ -50,6 +50,8 @@ bool GetObjInfo(Handle h,int,char out[64]) {
     strcpy_s(out,64,it->second.cfg.c_str());return true;
 }
 bool DoesFileExist(const char*) {return true;}
+bool IsCraftButNotPerson(Handle) {return true;}
+long GetCurHealth(Handle) {return 1;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
 void GetPosition(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}

@@ -216,9 +216,12 @@ inline std::string ProjectWreckExplosion(const std::string &original, int tier =
 // and that explodes as a crash does at the end of its lifespan; the craft
 // itself makes no crash any more. Craft already projected keep their
 // projection.
-static const char *const kHoverRoots[] = { "apc", "artillery", "assaulthover", "commvehicleh", "constructionrig", "deployable",
-    "deploybuildingh", "hover", "howitzer", "minelayer", "morphtank", "recyclervehicleh", "sav", "scavengerh", "serviceh",
-    "tug", "turrettank", "wingman" };
+// Every craft root in the installed data has one of these (counted over VSR,
+// its packs and bz2r_res, 2026-10-22): the ISDF bomber and the hover scout
+// variant ("aircraft") were missing.
+static const char *const kHoverRoots[] = { "aircraft", "apc", "artillery", "assaulthover", "bomber", "commvehicleh", "constructionrig",
+    "deployable", "deploybuildingh", "hover", "howitzer", "minelayer", "morphtank", "recyclervehicleh", "sav", "scavengerh",
+    "serviceh", "tug", "turrettank", "wingman" };
 // Tracked craft and walkers get wrecks too (the owner): thrown over and
 // ending in a bigger blast by their weight (WreckWeight above).
 static const char *const kTrackedRoots[] = { "assaulttank", "recyclervehicle", "scavenger", "service" };

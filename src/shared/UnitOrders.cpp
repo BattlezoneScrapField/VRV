@@ -385,7 +385,7 @@ static bool CanUseTacticalInput(void)
 }
 
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
-	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false), m_JetHud(-1), m_JetDots(-1), m_JetWait(-1)
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_HoverShip(0), m_HoverCraft(false), m_HoverLogged(false), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
 {
 	JetBoost::Reset(m_Jet);
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
@@ -588,6 +588,10 @@ void UnitOrders::RefreshEscape(void)
 		IFace_SetInteger("vrv.escape.tabseen",open?tab:-1);
 	}
 	if(!open) return;
+	// The Alt jet's HUD sits at the bottom right of the game's view: over the
+	// menu it lands elsewhere (seen in play). Hidden while the menu is open,
+	// shown again by the next turn's JetHud.
+	if(m_JetHud != 0) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
 	if(!wasOpen && !IsNetworkOn())
 	{
 		const int landing=IFace_GetInteger(kESCAPE_LANDING_VAR);
@@ -4147,10 +4151,11 @@ void UnitOrders::ScreenEffects(void)
 // keys are Alt+P, Alt+X and Alt+F.
 static const char *const kJET_VARS[5] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.jet.burn", "vrv.jet.ground", "vrv.jet.cooldown" };
 static const int kVK_MENU = 0x12;
-// The HUD by the hull and ammo gauge (vrv_jet_hud.cfg, WorkshopBootstrap
-// runs it): dots along the ammo arc that light from the bottom up as the
-// cooldown runs, "JET <seconds>" while it runs and "JET" when ready.
-static const int kJET_DOTS = 20;
+// The HUD by the hull and ammo gauge (vrv_jet_hud.cfg from
+// tools/New-JetHud.py, WorkshopBootstrap runs it): a band of segments along
+// the ammo arc's outer edge that light from the bottom up as the cooldown
+// runs, "JET <seconds>" while it runs and "JET" when ready.
+static const int kJET_SEGMENTS = 9;
 static const char *kJET_WAIT_VAR = "vrv.jet.wait";
 static const char *kJET_HUD_VAR = "vrv.jet.hud";
 static int MenuValue(const char *Var, int Min, int Max)
@@ -4164,26 +4169,26 @@ void UnitOrders::JetHud(bool Show)
 	if((Show ? 1 : 0) != m_JetHud)
 	{
 		m_JetHud = Show ? 1 : 0;
-		m_JetDots = m_JetWait = -1;
+		m_JetLit = m_JetWait = -1;
 		if(Show) IFace_Activate("|VrvJetHud");
 		else IFace_Deactivate("|VrvJetHud");
 	}
 	if(!Show)
 		return;
 	const float ready = JetBoost::Readiness(m_Jet);
-	const int dots = (int)(ready * (float)kJET_DOTS + 0.001f);
-	if(dots != m_JetDots)
+	const int lit = (int)(ready * (float)kJET_SEGMENTS + 0.001f);
+	if(lit != m_JetLit)
 	{
-		for(int i = 1; i <= kJET_DOTS; ++i)
+		for(int i = 1; i <= kJET_SEGMENTS; ++i)
 		{
-			if((m_JetDots >= 0) && ((i <= dots) == (i <= m_JetDots)))
+			if((m_JetLit >= 0) && ((i <= lit) == (i <= m_JetLit)))
 				continue;
 			char name[48];
-			sprintf_s(name, "|VrvJetHud.Dot%d", i);
-			if(i <= dots) IFace_Activate(name);
+			sprintf_s(name, "|VrvJetHud.Seg%d", i);
+			if(i <= lit) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
-		m_JetDots = dots;
+		m_JetLit = lit;
 	}
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
 	const int wait = (m_Jet.coolLeft + TPS - 1) / TPS;

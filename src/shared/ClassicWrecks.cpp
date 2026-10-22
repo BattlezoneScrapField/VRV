@@ -283,6 +283,34 @@ float MoveWreck(Handle h,const vrv::wreck::Box& box)
 }
 }
 
+// The dead craft a wreck was already tried for (ObjectKilled, or the removal
+// below), so that one death makes one wreck.
+static Handle g_Handled[64];
+static int g_HandledNext = 0;
+static bool Handled(Handle h)
+{
+	for(int i = 0; i < 64; ++i)
+		if(g_Handled[i] == h)
+			return true;
+	g_Handled[g_HandledNext] = h;
+	g_HandledNext = (g_HandledNext + 1) % 64;
+	return false;
+}
+// Why a dead craft got no wreck, once per kind and reason in VRV.log.
+static void SayOnce(const char *cfg, const char *why)
+{
+	static char said[48][96];
+	static int saying = 0;
+	char key[96];
+	sprintf_s(key, "%s %s", cfg, why);
+	for(int i = 0; i < saying; ++i)
+		if(strcmp(said[i], key) == 0)
+			return;
+	if(saying < 48)
+		strcpy_s(said[saying++], key);
+	VrvLog("Wreck: %s", key);
+}
+
 void InitClassicWrecks(void)
 {
 	EnableHighTPS(g_TPS);
@@ -299,6 +327,8 @@ void InitClassicWrecks(void)
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
 	g_Echoes = 0;
 	g_LastEcho = -100.0f;
+	memset(g_Handled, 0, sizeof(g_Handled)); // handles are the mission's own
+	g_HandledNext = 0;
 }
 
 void NoteClassicWreckGone(Handle h)
@@ -306,8 +336,20 @@ void NoteClassicWreckGone(Handle h)
 	if(GetCurWorld() != 0)
 		return;
 	char cfg[64] = "";
-	if(!GetObjInfo(h, Get_CFG, cfg) || (_strnicmp(cfg, "vrv_wreck_", 10) != 0))
+	if(!GetObjInfo(h, Get_CFG, cfg))
 		return;
+	if(_strnicmp(cfg, "vrv_wreck_", 10) != 0)
+	{
+		// A craft that died without the game calling ObjectKilled for it
+		// (seen in play: service trucks left no wreck) gets its wreck as it
+		// is removed.
+		if(IsCraftButNotPerson(h) && (GetCurHealth(h) <= 0) && !Handled(h))
+		{
+			SayOnce(cfg, "died without ObjectKilled: wreck from its removal");
+			SpawnClassicWreck(h);
+		}
+		return;
+	}
 	Vector where(0.0f, 0.0f, 0.0f);
 	GetPosition(h, where);
 	QueueEcho(where);
@@ -323,6 +365,7 @@ void SpawnClassicWreck(Handle Dead)
 {
 	if(GetCurWorld() != 0)
 		return;
+	Handled(Dead);
 	char cfg[64] = "";
 	if(!GetObjInfo(Dead, Get_CFG, cfg) || !cfg[0])
 		return;
@@ -335,11 +378,20 @@ void SpawnClassicWreck(Handle Dead)
 	char file[96] = "";
 	sprintf_s(file, "%s.odf", odf);
 	if(!DoesFileExist(file))
-		return; // not a hover craft, or a game without the runtime projection
+	{
+		// Not a craft with a wreck (a walker, a building, a person), or a game
+		// without the runtime projection: a craft says so once per kind.
+		if(IsCraftButNotPerson(Dead))
+			SayOnce(cfg, "has no wreck");
+		return;
+	}
 	Vector pos(0.0f, 0.0f, 0.0f);
 	GetPosition2(Dead, pos);
 	if((pos.x == 0.0f) && (pos.y == 0.0f) && (pos.z == 0.0f))
+	{
+		SayOnce(cfg, "has no position at its death");
 		return;
+	}
 	int tier = 1;
 	if(OpenODF(file))
 	{
@@ -348,7 +400,12 @@ void SpawnClassicWreck(Handle Dead)
 	}
 	const Handle wreck = BuildObject(odf, GetTeamNum(Dead), pos);
 	if(wreck == 0)
+	{
+		SayOnce(odf, "could not be built");
 		return;
+	}
+	// Every kind's first wreck, past the three followed in detail below.
+	SayOnce(odf, "built");
 	Matrix pose;
 	GetPosition2(Dead, pose);
 	SetPosition(wreck, pose);

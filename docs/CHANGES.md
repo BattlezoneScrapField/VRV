@@ -17,13 +17,22 @@
   and graphics move up by five) on their own page, VRV Alt Jet
   (`vrv_escape_jet.cfg`, page 5, `script.vrv.escape.openjet`; "Alt Jet >>"
   on the Play page block), in the Esc menu and the main menu; loaded games
-  take them from the profile. HUD: `vrv_jet_hud.cfg` (run at HUD scale by
-  `EnsureWorkshopRuntimeUi`, which sets `vrv.jet.hud`), anchored like the
-  game's StatusPanel: 20 dots (`vrv_jet_dot`, a 16 x 16 orange DDS) just
-  outside the ammo arc that light from its bottom up as the cooldown runs,
+  take them from the profile. HUD: `vrv_jet_hud.cfg` and its textures from
+  `tools/New-JetHud.py` (run at HUD scale by `EnsureWorkshopRuntimeUi`,
+  which sets `vrv.jet.hud`), anchored like the game's StatusPanel. The
+  game draws its hull and ammo gauge itself (`HUD/gauge.dds` is a white
+  tile), so VRV draws its own band in the gauge's shape, measured in play:
+  nine segments just outside the ammo arc's outer edge, split where its
+  separators are, dark until the cooldown lights them from the bottom up,
   and "JET <seconds>" / "JET" left of the arc's foot (`UnitOrders::JetHud`,
-  only on change). Bare Alt is unbound in the game (its Alt keys are
-  Alt+P, Alt+X and Alt+F).
+  only on change; hidden while the Esc menu is open, where it landed in
+  the middle of the screen). Bare Alt is unbound in the game (its Alt keys
+  are Alt+P, Alt+X and Alt+F).
+- Wrecks: the ISDF bomber and the hover scout variant (roots `bomber`,
+  `aircraft`) were the only craft roots in the installed data without a
+  wreck. A craft that dies without the game calling `ObjectKilled` gets its
+  wreck from `DeleteObject` (dead: health 0 or less; one per death), and
+  VRV.log says once per kind why a dead craft got none, or that one was built.
 
 - `UnitOrders.cpp` `MenuColour` builds the SDK's `0xAARRGGBB` itself.
   `VrvPreferences.h` includes `windows.h` after `ScriptUtils.h`, and
