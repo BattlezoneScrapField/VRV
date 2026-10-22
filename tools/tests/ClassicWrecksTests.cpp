@@ -15,6 +15,10 @@ static float now=0,slope=0,mapGravity=12.5f;
 static Vector meshHalf(2,1,3),meshCentre;
 static float modelScale=1,collisionScale=1;
 static bool explicitCollision=false,badMesh=false;
+// A variant ODF ("variant...") names no mesh or scale of its own: its
+// classLabel's ODF (fixturebase) does, as VSR's ivscout_vsr -> ivscout.
+static bool inheritedMesh=false;
+static bool Variant(const char* file) {return inheritedMesh&&!_strnicmp(file,"variant",7);}
 static bool integrateSpin=false;
 static void Check(bool ok,const char* text) {++checks;if(!ok){fprintf(stderr,"FAIL: %s\n",text);exit(1);}}
 int GetCurWorld() {return world;}
@@ -24,7 +28,8 @@ void WantBotKillMessages() {}
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}
-int GetODFFloat(const char*,const char*,const char* key,float* value,float) {
+int GetODFFloat(const char* file,const char*,const char* key,float* value,float fallback) {
+    if(Variant(file)&&_stricmp(key,"Gravity")) {*value=fallback;return 0;}
     *value=!_stricmp(key,"Gravity")?mapGravity:(!_stricmp(key,"collisionScale")?collisionScale:modelScale);return 1;
 }
 static int wreckTier=1;
@@ -38,6 +43,7 @@ int GetODFString(const char* file,const char* block,const char* key,size_t size,
         const std::string name(file);
         strcpy_s(value,size,wreckLine?("vrv_wreck_"+name.substr(0,name.size()-4)).c_str():"");return wreckLine?1:0;
     }
+    if(Variant(file)) {strcpy_s(value,size,!_stricmp(key,"classLabel")?"fixturebase":"");return !_stricmp(key,"classLabel")?1:0;}
     strcpy_s(value,size,!_stricmp(key,"collisionName")?(explicitCollision?"collider.fbx":""):"fixture.fbx");return 1;
 }
 bool LoadFile(const char*,void* out,size_t& size) {
@@ -105,7 +111,7 @@ FixtureMission* BuildMission() {return &fixtureMission;}
 
 static void Reset(int rate=20) {
     bodies.clear();world=0;now=0;slope=0;mapGravity=12.5f;tps=rate;writes=0;
-    meshHalf=Vector(2,1,3);meshCentre=Vector();modelScale=collisionScale=1;explicitCollision=badMesh=false;
+    meshHalf=Vector(2,1,3);meshCentre=Vector();modelScale=collisionScale=1;explicitCollision=badMesh=inheritedMesh=false;
     integrateSpin=false;wreckTier=1;
     Check(Load(true),"new mission setup succeeds");
 }
@@ -156,6 +162,11 @@ int main() {
     Reset();meshCentre=Vector(0,-2,0);
     bodies[1]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};
     UpdateClassicWrecks();Check(bodies[1].p.y>=2.99f,"off-centre model bounds preserve the model origin");
+    // A variant's mesh and scale come from the ODF it inherits from (every
+    // VSR craft had the fallback box while only its own ODF was read).
+    Reset();inheritedMesh=true;modelScale=2;meshHalf=Vector(1,1.5f,2);
+    {const auto& box=ClassicWreckBox("variant_vsr");
+     Check(fabsf(box.half.x-2)<0.01f&&fabsf(box.half.y-3)<0.01f&&fabsf(box.half.z-4)<0.01f,"a variant takes the mesh and scale of the ODF it inherits from");}
     Reset();badMesh=true;
     bodies[1]={Vector(0,1,0),Vector(3,0,0),Vector(),"vrv_wreck_ivtank"};
     UpdateClassicWrecks();Check(std::isfinite(bodies[1].p.y)&&bodies[1].p.y>=0.99f,"unsupported mesh version uses safe fallback");

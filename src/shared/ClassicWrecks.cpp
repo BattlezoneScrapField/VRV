@@ -117,12 +117,27 @@ const vrv::wreck::Box& WreckBox(const char* cfg)
 	const char* extension=strrchr(file,'.');
 	if(!extension || _stricmp(extension,".odf")) strcat_s(file,".odf");
 	float geometryScale=1.0f,collisionScale=1.0f;
-	if(OpenODF(file)) {
-		GetODFString(file,"GameObjectClass","geometryName",sizeof(geometry),geometry,"");
-		GetODFString(file,"GameObjectClass","collisionName",sizeof(collision),collision,"");
-		GetODFFloat(file,"GameObjectClass","geometryScale",&geometryScale,1.0f);
-		GetODFFloat(file,"GameObjectClass","collisionScale",&collisionScale,1.0f);
+	// Each key as the game takes it: from the ODF, else from the ODF its
+	// classLabel names, on up. A variant (ivscout_vsr) names no mesh of its
+	// own: read from the craft's ODF alone, every VSR craft had the fallback
+	// box (VRV.log "has no supported mesh bounds (.msh)"), and its shield
+	// glints and jet puffs missed its hull.
+	bool haveGeometryScale=false,haveCollisionScale=false;
+	for(int depth=0;depth<8;++depth) {
+		if(!OpenODF(file)) break;
+		if(!geometry[0]) GetODFString(file,"GameObjectClass","geometryName",sizeof(geometry),geometry,"");
+		if(!collision[0]) GetODFString(file,"GameObjectClass","collisionName",sizeof(collision),collision,"");
+		float scale=1.0f;
+		if(!haveGeometryScale && GetODFFloat(file,"GameObjectClass","geometryScale",&scale,1.0f)) {geometryScale=scale;haveGeometryScale=true;}
+		if(!haveCollisionScale && GetODFFloat(file,"GameObjectClass","collisionScale",&scale,1.0f)) {collisionScale=scale;haveCollisionScale=true;}
+		char label[64]="";
+		GetODFString(file,"GameObjectClass","classLabel",sizeof(label),label,"");
 		CloseODF(file);
+		if(geometry[0] && collision[0]) break;
+		char next[96];
+		sprintf_s(next,"%s.odf",label);
+		if(!label[0] || !_stricmp(next,file) || !DoesFileExist(next)) break;
+		strcpy_s(file,next);
 	}
 	std::string mesh=collision[0]?collision:geometry;
 	const auto dot=mesh.find_last_of('.');if(dot!=std::string::npos) mesh.resize(dot);mesh+=".msh";
