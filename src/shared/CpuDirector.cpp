@@ -87,10 +87,15 @@ bool CpuDirector::DefendTurret(Handle h, bool Start)
 	int brain = m_Tactics.GetBrain();
 	if((brain < 0) || (brain >= CpuTactics::NUM_BRAINS))
 		brain = CpuTactics::MEDIUM;
-	// A share of them secures the pools. The synced random draw decides, so
-	// every machine of a network game hands the same turret the same job.
+	// A share of them secures the pools, but not in the opening: the base's
+	// first turrets all stand on its Defend posts (the owner saw a Hard
+	// computer's starting turrets out at the pools). The synced random draw
+	// decides, so every machine of a network game hands the same turret the
+	// same job.
 	static const float kSecureShare[CpuTactics::NUM_BRAINS] = { 0.0f, 0.25f, 0.35f };
-	if((GetRandomFloat(1.0f) < kSecureShare[brain]) && m_Orders.StartComputerSecure(GetTeamNum(h), h))
+	static const float kOPENING_SECONDS = 240.0f;
+	const bool opening = (float)GetTime() < kOPENING_SECONDS;
+	if(!opening && (GetRandomFloat(1.0f) < kSecureShare[brain]) && m_Orders.StartComputerSecure(GetTeamNum(h), h))
 	{
 		VrvLog("CPU turret %d: Secure Pools", h);
 		return true;
@@ -106,10 +111,15 @@ bool CpuDirector::DefendTurret(Handle h, bool Start)
 	if(threatened)
 		deepness = 25;
 	deepness = Clamp(deepness, 20, 100);
-	const bool started = m_Orders.StartComputerTurret(h, deepness);
-	if(started)
-		VrvLog("CPU turret %d: Defend post of its base, depth %d %%", h, deepness);
-	return started;
+	// A map whose far posts have no ground or route keeps the turret nearer
+	// (seen: a Hard turret's 75 % refused, it went to the pools instead).
+	for(int depth = deepness; depth >= 20; depth -= 15)
+		if(m_Orders.StartComputerTurret(h, depth))
+		{
+			VrvLog("CPU turret %d: Defend post of its base, depth %d %%%s", h, depth, opening ? " (opening)" : "");
+			return true;
+		}
+	return false;
 }
 
 CpuDirector::CpuDirector(void)

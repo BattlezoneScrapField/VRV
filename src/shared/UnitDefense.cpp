@@ -1396,8 +1396,10 @@ void UnitDefense::ResumeDefend(int u)
 // A turret Secure Pools does not send to a pool (none safe, or beyond the
 // share) takes Defend: a perimeter post of its base at the next Defend
 // Deepness (the owner's call; Defend Pools before put half of a group in a
-// row by the pool next to the base). A computer's, or one without a base,
-// does Defend Pools.
+// row by the pool next to the base). A computer's takes a Defend post of
+// its base too, half way out and nearer where that has no ground (the
+// owner saw a computer's turrets standing out by the pools); one without a
+// base does Defend Pools.
 void UnitDefense::ResumeTurretDefend(int t)
 {
 	Turret &T = m_Turret[t];
@@ -1410,6 +1412,13 @@ void UnitDefense::ResumeTurretDefend(int t)
 		VrvLog("Secure Pools: turret %d gets no pool, takes Defend (depth %d %%)", T.h, m_DefendDepth);
 		return;
 	}
+	if(!IsHumanTeam(team))
+		for(int depth = 50; depth >= 20; depth -= 15)
+			if(StartBaseTurret(T.h, depth, true))
+			{
+				VrvLog("Secure Pools: computer turret %d gets no pool, takes Defend (depth %d %%)", T.h, depth);
+				return;
+			}
 	VrvLog("Secure Pools: turret %d unsafe objective or approach, returning to Defend Pools", T.h);
 	SetCommand(T.h, CMD_HUNT, kPLAYER_PRIORITY);
 	StartTurrets(team);

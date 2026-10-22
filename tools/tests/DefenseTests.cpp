@@ -288,6 +288,12 @@ int main() {
     // Fresh from the factory, the engine gives a turret its way out again
     // after the job's own Go To (seen in play: every new turret's Defend
     // dropped, and the next turrets took the same free posts).
+    // A computer's turret that gets no safe pool takes a Defend post of its
+    // base, not Defend Pools (the owner saw a Hard computer's turret out by
+    // the pools).
+    Reset(d);objects[2].team=2;objects[2].pos=Vector(1900,0,60);objects[4].cls="CLASS_RECYCLER";
+    d.ResumeTurretDefend(0);
+    Check(d.m_Turret[0].job==TURRET_BASE_MOVING,"a computer turret without a pool takes its base's Defend");
     Reset(d);
     Check(d.StartBaseTurret(2,40),"a new turret takes perimeter Defend");
     const Vector station(d.m_Turret[0].x,0,d.m_Turret[0].z);
