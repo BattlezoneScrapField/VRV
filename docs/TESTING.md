@@ -116,7 +116,8 @@ saves remain available.
 
 - MPI acceptance for 0.3.16 is limited to one host/client; two-client synchronization and late join remain unverified.
 
-- Go To that answers fire is off in network games.
+- Forced Go To modifiers remain local inputs; ordinary Go To answers fire
+  through the shared world-state controller.
 - Heal All is on command slot 6; the game decides the slot order.
 - Native IA saves and legacy Instant/Strategy saves keep separate routes; private experimental untagged IA saves are unsupported.
 - More in `CHANGELOG.md`.

@@ -35,7 +35,7 @@ gets Recycler Auto Pod. Full IA input/settings parity is not implemented.
 |---|---|---|
 | Combat craft | **6 Hunt** | Hunts by itself and attacks any enemy that comes within 250 m on the way, instead of driving past it to a target far away; then hunts on. |
 | Scavenger | **6 Find Pool** | Drives to the nearest free scrap pool (one without enemies near it first) and deploys. Scavengers ordered together each take their own pool; one that cannot deploy tries another, up to three. The ones left without a pool scavenge. |
-| Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow them into battle and repair them and anyone of your side near them, a hurt truck first. A truck whose craft dies takes another one at once. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
+| Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow behind the fighting line and repair their craft and nearby allies, a hurt truck first. A truck whose craft dies takes another one at once or falls back behind the friendly front. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
 | Turret | **6 Defend Pools** | Turrets spread over your deployed pools, skipping the one next to the recycler, and deploy on the side facing the enemy. |
 | APC | **6 Air Raid** | The APCs you order together split into squads of two or three and each squad raids a target of its own (see [APCs](#apcs)). |
 
@@ -142,7 +142,7 @@ changes apply at once, and "<< Play Options" goes back.
 | Setting | What it does |
 |---|---|
 | **Scavengers on their own** | A scavenger never stands about unless you told it to hold. One at a time, the nearest healthy scavenger drives to a free pool nearby that has no enemies near it and deploys; scavenging units spread across safe loose-scrap clusters when three or more crowd one spot; an idle one checks for underserved loose-scrap clusters first and only drives home when none remain. |
-| **Repair below N %** | Scavengers, Defend units and Hunt units this hurt (or out of ammo, 8 % or less) go to an unclaimed service/ammo pod within 750 m or your service bay, then back to work. Default 10 %. |
+| **Repair below N %** | Scavengers, Defend units and Hunt units this hurt (or out of ammo, 8 % or less) go to an unclaimed service/ammo pod within 750 m or your service bay, then back to work. Default 25 %. |
 | **Auto Service Pod every N s** | The interval for Recycler 9 (5 to 15 s, default 10). The recycler builds the pod itself while idle, with enough scrap and fewer than 8 nearby pods. |
 | **Secure Pools: deploy N % of turrets** | The share of selected turrets sent to forward pools on key 8 (10 % to 100 %, default 100 %). Deployed turrets are prioritized to stay at their station over mobile or idle ones. The rest, and any turret with no safe pool, take Defend: perimeter posts of the base at the next Turret Defend Deepness. |
 | **Defend Pools: dispatch N % of turrets** | The share of selected turrets sent to your deployed pools on Defend Pools (6); the others hold where they are (10 % to 100 %, default 100 %). |
@@ -229,6 +229,33 @@ remain independent. Saves retain the switch, anchor and marker.
 Analog **Pitch** and **Steer** start at **40%** and **70%**. Adjust them in
 the game's **Input > Movement** settings; VRV remembers subsequent choices.
 
+## Jets and shields
+
+In a hover craft, the jet adds thrust along the craft's own up direction:
+up off the ground, away from a wall, or forward when tilted. Local games
+use the two keys on **Esc > Play > Jet >>** (Alt by default). The defaults
+are thrust 60, a 0.6-second burn and a 10-second cooldown after a full burn;
+a shorter local burn earns a shorter cooldown. Release the key before the
+next burn. This replaces the older fixed-height hover prototype.
+
+With remote players, use the game's **Special Weapon** action on a craft
+without a special weapon. Its network burn completes once started. A craft
+with mines, blink or another special weapon keeps that action for its weapon;
+its custom jet keys remain limited to local play or a sole host. The yellow
+band beside the ammo gauge shows jet readiness. A sole-host custom input
+does not establish synchronization across a subsequent player join.
+
+Every craft has a shield with 10% of its maximum hull strength. Weapon hits
+use the shield first and pass excess damage to the hull. It refills after
+60 seconds without a hit; another hit restarts the wait. Purple glints show
+hits, breaking and restoration. Your shield band follows the hull gauge;
+the selected target's shield and hull bars follow its camera view. These
+replace the proposed extra bar over each unit's native health bar.
+**Screen >>** controls the faint flash when your shield returns.
+
+The current multiplayer validation boundary is in [MPI fixes](MPI_FIXES.md).
+Two-client synchronization and late join still need gameplay acceptance.
+
 ## Multiplayer variables
 
 VRV-specific settings for map makers and hosts, read from the session's ivars.
@@ -256,12 +283,11 @@ mode, each computer's base and plan, and VRV's orders: `Hunt: ... attacks
 In a local game, choose Chaos, Group or Adaptive in Esc > VRV Orders, then
 select combat units and use Hunt (6 or the command-panel row). The heading and
 short captions on the Orders page explain which buttons belong to Hunt.
-In the development build after 0.3.0, Chaos continuously circles the field in
+Chaos continuously circles the field in
 several lanes and both directions, intercepts nearby enemies and resumes
 circling after combat. It does not switch to attacking an enemy base.
 Destinations stay inside the authored playable rectangle (terrain bounds when
 no boundary path exists); a hunter found outside receives an inward order.
-The prepared 0.3.0 package retains the earlier Chaos behavior.
 Group keeps a distinct formation for each order;
 selecting F1 and F2 together creates one group. Adaptive puts fast scouts ahead,
 light flankers to the sides and heavy units in the main force. Separate orders
