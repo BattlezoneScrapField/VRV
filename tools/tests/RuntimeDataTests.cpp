@@ -143,7 +143,8 @@ int main(int argc,char** argv) {
             // hard point, or another hp_ effect point.
             Check(ProjectWrecks(originals,projected)==4 && projected.count("vrv_wreck_ivcmdr_vsr.odf"));
             Check(Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effecthard1")=="\"HP_DUST_1\"" &&
-                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"");
+                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"" &&
+                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"vrvwreck","burn")=="\"dmgvhcl4\""); // for ProjectWreckFire
             {
                 std::map<std::string,std::string> burning;
                 const std::map<std::string,std::string> fer={
@@ -155,7 +156,9 @@ int main(int argc,char** argv) {
                 Check(ProjectWrecks(fer,burning)==3);
                 Check(Get(Lines(burning.at("vrv_wreck_cvscout.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl_c4\"" &&
                     Get(Lines(burning.at("vrv_wreck_cvscout.odf")),"gameobjectclass","effecthard1")=="\"hp_trail_1\"");
-                Check(Get(Lines(burning.at("vrv_wreck_cvnone.odf")),"gameobjectclass","effectname1").empty()); // NULL: no smoke
+                Check(Get(Lines(burning.at("vrv_wreck_cvnone.odf")),"gameobjectclass","effectname1").empty() &&
+                    Get(Lines(burning.at("vrv_wreck_cvnone.odf")),"vrvwreck","burn").empty()); // NULL: no smoke
+                Check(Get(Lines(burning.at("vrv_wreck_cvbare.odf")),"vrvwreck","burn")=="\"dmgvhcl4\""); // its mesh may have a point
                 Check(Get(Lines(burning.at("vrv_wreck_cvbare.odf")),"gameobjectclass","effecthard1").empty()); // no hp_ point: none
                 Check(Get(Lines(burning.at("vrv_wreck_cvbare.odf")),"gameobjectclass","unitname")=="\"Wreck\""); // a craft without a name
             }
@@ -268,6 +271,35 @@ int main(int argc,char** argv) {
             Check(Get(material,"solid","diffuse")=="0.133333  0.133333  0.133333  1.000000" && Get(material,"solid","specular")=="0.200000  0.200000  0.200000  1.000000" &&
                 Get(material,"solid","emissive")=="0.000000  0.000000  0.000000  1.000000" && Get(material,"solid","specularpower")=="32.0");
             Check(Get(material,"texture","diffuse")=="ivscou00.dds" && Get(material,"texture","emissive").empty() && Get(material,"texture","normal")=="ivscou00_n.dds");
+            // Wreck fire: a hard point the wreck's own mesh has; a tracked
+            // craft's (and one without a point in its ODF) smoke point first,
+            // never the tread's dust; a hover craft keeps its ODF's point.
+            {
+                std::string hpBody=record("mainbody")+record("hp_dust_1")+std::string(3,'\x33')+record("HP_COM_1")+record("hp_smoke_1")+
+                    record("hp_dust_1")+record("hp_vehicle_1")+record("ivscav00_1.material");
+                std::string hpMesh("DOCB",4); for(uint32_t v:{1u,1u,0u,0u,0u,0u,0u,0u,0u,0u,2105447111u,(uint32_t)hpBody.size()}) hpMesh.append((const char*)&v,4);
+                hpMesh+=hpBody;
+                const auto points=MeshHardPoints(hpMesh);
+                Check(points.size()==4 && points[0]=="hp_dust_1" && points[1]=="HP_COM_1" && points[2]=="hp_smoke_1" && points[3]=="hp_vehicle_1");
+                Check(BurnPoint(points,"hp_dust_1",2)=="hp_smoke_1" && BurnPoint(points,"hp_dust_1",1)=="hp_dust_1" &&
+                    BurnPoint(points,"",1)=="hp_smoke_1" && BurnPoint(points,"hp_com_9",1)=="hp_smoke_1"); // the ODF's point not in the mesh
+                Check(BurnPoint({"hp_eyepoint","hp_dust_1","hp_gun_1"},"",2)=="hp_gun_1" && BurnPoint({"hp_eyepoint","hp_dust_1"},"",2)=="hp_dust_1" &&
+                    BurnPoint({"hp_eyepoint","hp_trail_1"},"",2)=="hp_trail_1" && BurnPoint({"hp_dummyroot"},"",2).empty() && BurnPoint({},"hp_x",2)=="hp_x");
+                std::map<std::string,std::string> fire={
+                    {"vrv_wreck_ivscav.odf","[GameObjectClass]\r\ngeometryName = \"ivscav00.xsi\"\r\neffectHard1 = \"hp_dust_1\"\r\neffectName1 = \"dmgvhcl4\"\r\n[VrvWreck]\r\ntier = 2\r\nburn = \"dmgvhcl4\"\r\n"},
+                    {"vrv_wreck_ivcons.odf","[GameObjectClass]\r\ngeometryName = \"ivscav00.xsi\"\r\n[VrvWreck]\r\ntier = 1\r\nburn = \"dmgvhcl_c4\"\r\n"},
+                    {"vrv_wreck_ivnull.odf","[GameObjectClass]\r\ngeometryName = \"ivscav00.xsi\"\r\n[VrvWreck]\r\ntier = 2\r\n"},
+                    {"vrv_wreck_ivgone.odf","[GameObjectClass]\r\ngeometryName = \"ivgone00.xsi\"\r\n[VrvWreck]\r\ntier = 2\r\nburn = \"dmgvhcl4\"\r\n"}};
+                int reads=0;
+                Check(ProjectWreckFire(fire,[&](const std::string& name) { ++reads; return (name=="ivscav00.msh")?hpMesh+std::string(1,'\0'):std::string(); })==2);
+                Check(reads==2); // each mesh read once
+                Check(Get(Lines(fire.at("vrv_wreck_ivscav.odf")),"gameobjectclass","effecthard1")=="\"hp_smoke_1\"" &&
+                    Get(Lines(fire.at("vrv_wreck_ivscav.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"");
+                Check(Get(Lines(fire.at("vrv_wreck_ivcons.odf")),"gameobjectclass","effecthard1")=="\"hp_smoke_1\"" &&
+                    Get(Lines(fire.at("vrv_wreck_ivcons.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl_c4\"");
+                Check(Get(Lines(fire.at("vrv_wreck_ivnull.odf")),"gameobjectclass","effecthard1").empty() && // damageEffect4 NULL: no fire
+                    Get(Lines(fire.at("vrv_wreck_ivgone.odf")),"gameobjectclass","effecthard1").empty()); // no mesh: as the ODF says
+            }
             std::map<std::string,std::string> projected={
                 {"vrv_wreck_ivscout.odf","[GameObjectClass]\r\nclassLabel = \"powerup\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"},
                 {"vrv_wreck_ivscout_vsr.odf","[GameObjectClass]\r\ngeometryName = \"ivscout00.fbx\"\r\n"},

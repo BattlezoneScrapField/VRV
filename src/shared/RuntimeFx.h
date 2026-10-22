@@ -319,9 +319,11 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
                 "StationaryVelocDampX = 0.0", "StationaryVelocDampY = 0.0", "StationaryVelocDampZ = 0.0",
                 "ExplodeEndOfLifespan = true" })
             lines.push_back(line);
-        // The weight class, for the throw (ClassicWrecks.cpp).
+        // The weight class, for the throw (ClassicWrecks.cpp), and what it
+        // burns with, for ProjectWreckFire.
         lines.push_back("[VrvWreck]");
         lines.push_back("tier = " + std::to_string(tier));
+        if(Lower(burn) != "null") lines.push_back("burn = \"" + burn + "\"");
         lines.insert(lines.begin() + 4, std::string("lifeSpan = ") + kWreckWeights[tier].life);
         projected.emplace(wreck, Join(lines));
         // The craft names its wreck itself (ClassicWrecks.cpp reads the line,
@@ -479,6 +481,76 @@ inline int ProjectDarkWrecks(std::map<std::string, std::string> &projected, cons
     }
     projected.insert(files.begin(), files.end());
     return dark;
+}
+
+// The hard points (hp_ pieces) a baked mesh names, each once: a 16-bit
+// length (with the terminator), the name and a 0, as its materials are.
+inline std::vector<std::string> MeshHardPoints(const std::string &Mesh) {
+    std::vector<std::string> points;
+    for(size_t at = 2; at + 3 < Mesh.size(); ++at) {
+        if((Mesh[at] != 'h' && Mesh[at] != 'H') || (Mesh[at + 1] != 'p' && Mesh[at + 1] != 'P') || (Mesh[at + 2] != '_')) continue;
+        uint16_t stored = 0;
+        memcpy(&stored, &Mesh[at - 2], 2);
+        if((stored < 5) || (stored > 64) || (at + stored > Mesh.size()) || (Mesh[at + stored - 1] != '\0')) continue;
+        const std::string name = Mesh.substr(at, stored - 1u);
+        if(!std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || (c == '_'); })) continue;
+        if(std::none_of(points.begin(), points.end(), [&](const std::string &p) { return Lower(p) == Lower(name); })) points.push_back(name);
+    }
+    return points;
+}
+// Where a wreck burns, of its mesh's hard points: where the craft shows its
+// own damage smoke, its centre of mass or centre, then any point on the
+// hull; a tread's dust point (under a tracked craft, its flame was hidden:
+// the owner saw scavengers die without fire) and the cockpit's eye last. A
+// hover craft keeps the point its ODF gives (Current) while the mesh has it.
+inline std::string BurnPoint(const std::vector<std::string> &Points, const std::string &Current, int Tier) {
+    const auto has = [&](const std::string &name) {
+        return std::any_of(Points.begin(), Points.end(), [&](const std::string &p) { return Lower(p) == Lower(name); }); };
+    if((Tier == 1) && !Current.empty() && has(Current)) return Current;
+    // Ranked by prefix; a point named by none ranks as kOTHER.
+    static const char *const kRanks[] = { "hp_smoke", "hp_com", "hp_center", "hp_emit", "hp_special", "hp_light", "hp_gun",
+        "hp_cannon", "hp_rocket", "hp_mortar", "hp_shield", "hp_dust", "hp_eyepoint" };
+    static const size_t kOTHER = 11; // after hp_shield, before hp_dust
+    static const char *const kNever[] = { "hp_dummyroot", "hp_vehicle", "hp_powerup" };
+    const auto starts = [](const std::string &low, const char *prefix) { return low.compare(0, strlen(prefix), prefix) == 0; };
+    std::string best;
+    size_t bestRank = 100;
+    for(const auto &point : Points) {
+        const auto low = Lower(point);
+        if(std::any_of(std::begin(kNever), std::end(kNever), [&](const char *n) { return starts(low, n); })) continue;
+        size_t rank = kOTHER;
+        for(size_t r = 0; r < std::size(kRanks); ++r)
+            if(starts(low, kRanks[r])) { rank = (r < kOTHER) ? r : r + 1; break; }
+        if(rank < bestRank) { best = point; bestRank = rank; }
+    }
+    return best.empty() ? Current : best;
+}
+// Every wreck that burns ([VrvWreck] burn, ProjectWrecks) on the hard point
+// BurnPoint picks from its mesh (Read: a game file's bytes, empty when it has
+// none); before ProjectDarkWrecks, which renames the mesh (not its pieces).
+// Returns the wrecks whose point changed or was found.
+inline int ProjectWreckFire(std::map<std::string, std::string> &projected, const std::function<std::string(const std::string&)> &read) {
+    std::map<std::string, std::vector<std::string>> meshes; // lower-case geometry -> its hard points
+    int changed = 0;
+    for(auto &file : projected) {
+        if(file.first.compare(0, 10, "vrv_wreck_")) continue;
+        auto lines = Lines(file.second);
+        const auto burn = Unquote(Get(lines, "vrvwreck", "burn"));
+        const auto geometry = Unquote(Get(lines, "gameobjectclass", "geometryname"));
+        const auto dot = geometry.find_last_of('.');
+        if(burn.empty() || geometry.empty() || (dot == std::string::npos) || !SafeName(geometry, geometry.substr(dot))) continue;
+        auto found = meshes.find(Lower(geometry));
+        if(found == meshes.end())
+            found = meshes.emplace(Lower(geometry), MeshHardPoints(MeshBytes(read(geometry.substr(0, dot) + ".msh")))).first;
+        const auto current = Unquote(Get(lines, "gameobjectclass", "effecthard1"));
+        const auto point = BurnPoint(found->second, current, atoi(Get(lines, "vrvwreck", "tier").c_str()));
+        if(point.empty() || (point == current)) continue;
+        Set(lines, "gameobjectclass", "effecthard1", "\"" + point + "\"");
+        Set(lines, "gameobjectclass", "effectname1", "\"" + burn + "\"");
+        file.second = Join(lines);
+        ++changed;
+    }
+    return changed;
 }
 
 // The death explosions the player has, projected; one that is missing (a

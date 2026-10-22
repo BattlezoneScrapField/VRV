@@ -127,6 +127,20 @@
   count, then a handle and recharge, a capacity and points each). HNTG and
   older saves load with every shield whole; handles are converted after a
   load or a join.
+- Wreck fire on a point the mesh has (`RuntimeFx.h` `ProjectWreckFire`,
+  `MeshHardPoints`, `BurnPoint`; the owner: scavenger wrecks did not burn):
+  110 of 478 wrecks had no `hp_` effect point in their ODF and never burned
+  (constructors, recyclers, scavengers, Cerberi and FE:R craft), and
+  tracked craft burned on a tread's dust point, under the hull where the
+  flame was hidden. The wreck's mesh now gives its hard points (length-
+  prefixed names, as its materials); a tracked wreck, and any without an
+  ODF point, burns on `hp_smoke` (where the craft shows its own damage
+  smoke), else `hp_com`, `hp_center`, then any point on the hull, the dust
+  point and the cockpit's eye last. Hover wrecks keep their ODF point while
+  the mesh has it. `[VrvWreck] burn` carries the craft's burning effect;
+  runs before the dark copies rename the mesh. On the installed data: 108
+  of the 110 burn now (two have no mesh to read), 149 tracked wrecks burn
+  on `hp_smoke` or `hp_com`.
 - Hunt off cliff walls (`HuntTactics::Execute`, `OnWall`): a hunter close
   to ground that rises more than 45 degrees over 8 m either way (seen in
   play: Hunt Chaos scouts 48 m up a canyon wall, drawn there by a native

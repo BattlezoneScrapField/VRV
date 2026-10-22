@@ -171,8 +171,7 @@ bool PrepareWorkshopRuntimeData()
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected));
-            // Burnt-out wrecks: dark copies of the craft's meshes and materials.
-            VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,[](const std::string& name) {
+            const auto readGame=[](const std::string& name) {
                 if(!DoesFileExist(name.c_str())) return std::string();
                 size_t length=0; LoadFile(name.c_str(),nullptr,length);
                 if(!length || length>vrv::runtime::MaxFileBytes) return std::string();
@@ -180,7 +179,11 @@ bool PrepareWorkshopRuntimeData()
                 if(!LoadFile(name.c_str(),&bytes[0],length)) return std::string();
                 bytes.resize(length);
                 return bytes;
-            }));
+            };
+            // Each wreck burns on a hard point its own mesh has.
+            VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readGame));
+            // Burnt-out wrecks: dark copies of the craft's meshes and materials.
+            VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,readGame));
             // A wreck's end by its weight (hover craft, tracked craft), and a
             // walker's death the heaviest.
             const auto crash=DoesFileExist("xvchxpl.odf")?ReadResource("xvchxpl.odf"):std::string();
