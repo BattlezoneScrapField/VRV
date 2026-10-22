@@ -121,10 +121,9 @@ public:
 	// Notification to the DLL: called when a pilot/craft has changed targets
 	virtual void PostTargetChangedCallback(Handle craft, Handle previousTarget, Handle currentTarget);
 
-	// Items added by BZCC. Each one reaches the derived mission only when it
-	// asks for it (see the Want* flags); the rest are not subscribed, so the
-	// exe does not pay for callbacks nobody listens to. Damage is subscribed
-	// always: the classic wrecks keep each craft's last hit.
+	// Items added by BZCC. Each one is subscribed only when the derived
+	// mission asks for it (see the Want* flags), so the exe does not pay for
+	// callbacks nobody listens to.
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
 	virtual void PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 	virtual void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle);

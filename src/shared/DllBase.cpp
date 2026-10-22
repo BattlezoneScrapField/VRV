@@ -280,10 +280,8 @@ void DLLBase::ChatMessageSent(int senderTeam, long sentTurn, const char* message
 
 void DLLAPI DLLBasePreDamageCallback(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
-	if(Mission && Mission->WantPreDamage)
+	if(Mission)
 		Mission->PreDamage(curWorld, h, pContext, dmg);
-	// VRV: what the hull takes, for the split of a wreck (every mission DLL).
-	NoteWreckBlow(curWorld, h, dmg.owner, dmg.source, dmg.value);
 }
 
 void DLLAPI DLLBasePostBulletInitCallback(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF)
@@ -323,9 +321,9 @@ void DLLAPI InitialSetup(void)
 	SetPrePickupPowerupCallback(DLLBasePrePickupPowerupCallback);
 	SetPostTargetChangedCallback(DLLBasePostTargetChangedCallback);
 
-	// BZCC-only callbacks, opt-in per mission; damage for every mission, as
-	// the classic wrecks keep each craft's last hit.
-	SetPreDamageCallback(DLLBasePreDamageCallback);
+	// BZCC-only callbacks, opt-in per mission.
+	if(Mission->WantPreDamage)
+		SetPreDamageCallback(DLLBasePreDamageCallback);
 	if(Mission->WantPostBulletInit)
 		SetPostBulletInitCallback(DLLBasePostBulletInitCallback);
 	if(Mission->WantPostPickupPowerup)

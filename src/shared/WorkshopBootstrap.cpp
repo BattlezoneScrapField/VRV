@@ -229,17 +229,6 @@ bool PrepareWorkshopRuntimeData()
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
-        // Split wrecks' pieces, last: they take what room the bundle has left
-        // under its cap (a wreck without pieces stays whole).
-        {
-            size_t sofar=0;
-            for(const auto& file:projected) sofar+=file.second.size();
-            const size_t room=(sofar<120u*1024*1024)?120u*1024*1024-sofar:0;
-            const int split=ProjectWreckPieces(projected,room);
-            size_t after=0;
-            for(const auto& file:projected) after+=file.second.size();
-            VrvLog("Native wreck pieces: %d wrecks can split, %.1f MB of pieces (%.1f MB room)",split,(after-sofar)/1048576.0,room/1048576.0);
-        }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.

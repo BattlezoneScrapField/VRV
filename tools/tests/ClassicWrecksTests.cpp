@@ -1,6 +1,5 @@
 #include "ClassicWrecks.h"
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,19 +31,11 @@ int GetODFInt(const char*,const char* block,const char* key,int* value,int fallb
     *value=(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"tier"))?wreckTier:fallback;return 1;
 }
 static bool wreckLine=true,wreckFile=true;
-// Split wrecks: the wreck's pieces' stem (none: it has no pieces), and the
-// bounds a piece names.
-static std::string pieceStem,pieceBox;
 int GetODFString(const char* file,const char* block,const char* key,size_t size,char* value,const char*) {
     if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"odf")) {
         // The craft's own line names its wreck: "ivscout.odf" -> vrv_wreck_ivscout.
         const std::string name(file);
         strcpy_s(value,size,wreckLine?("vrv_wreck_"+name.substr(0,name.size()-4)).c_str():"");return wreckLine?1:0;
-    }
-    if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"pieces")) {strcpy_s(value,size,pieceStem.c_str());return 1;}
-    if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"box")) {
-        const std::string name(file);
-        strcpy_s(value,size,name.find("_f")!=std::string::npos||name.find("_b")!=std::string::npos?pieceBox.c_str():"");return 1;
     }
     strcpy_s(value,size,!_stricmp(key,"collisionName")?(explicitCollision?"collider.fbx":""):"fixture.fbx");return 1;
 }
@@ -69,8 +60,6 @@ bool IsCraftButNotPerson(Handle) {return true;}
 static bool network=false;
 bool IsNetworkOn() {return network;}
 long GetCurHealth(Handle) {return 1;}
-static long maxHull=1000;
-long GetMaxHealth(Handle) {return maxHull;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
 void GetPosition(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}
@@ -96,11 +85,7 @@ bool GetAllGameObjectHandles(size_t& count,Handle* out) {
     if(count<handles.size()) return false;
     count=handles.size();for(size_t i=0;i<count;++i)out[i]=handles[i];return true;
 }
-static std::vector<std::string> logs;
-void VrvLog(const char* format,...) {
-    char line[512];va_list args;va_start(args,format);vsnprintf(line,sizeof(line),format,args);va_end(args);logs.push_back(line);
-}
-static bool Logged(const char* text) {for(const auto& line:logs) if(line.find(text)!=std::string::npos) return true;return false;}
+void VrvLog(const char*,...) {}
 static Vector cameraPos,cameraDir(0,0,1);
 struct Played {std::string name;float volume,pan,rate,time;};
 static std::vector<Played> played;
@@ -344,128 +329,5 @@ int main() {
         for(int i=0;i<3*tps;++i)Advance();
         Check(played.size()==2&&played[1].pan< -0.5f&&played[1].name!=played[0].name,"a rumble on the left, the other recording");
     }
-    {
-        // Split wrecks (WreckSplit.h), the owner's rules: a quarter of the
-        // wrecks split in two; a harder killing blow splits more of them and
-        // the heaviest into three; the piece struck breaks off, a quarter of
-        // the hull from a light blow up to half from a heavy one; now and then
-        // straight through the middle; the pieces fly apart harder after a
-        // harder blow.
-        using namespace vrv::split;
-        const Rules rules=DefaultRules();
-        const float half[3]={2,1,3};
-        const Blow none={0,{0,0,0},false};
-        const auto blow=[](float power,float x,float y,float z){Blow b={power,{x,y,z},true};return b;};
-        const auto splits=[&](float power,int& three) {
-            int count=0;three=0;
-            for(int i=0;i<1000;++i) {
-                const Plan p=Decide(blow(power,0,0,1),half,(i+0.5f)/1000,((i*7)%1000+0.5f)/1000,0.5f,rules);
-                if(p.kind!=WHOLE) ++count;
-                if(p.kind==THIRDS) ++three;
-            }
-            return count;
-        };
-        int three=0,last=0;
-        Check(splits(0,three)==250&&three==0,"a weak killing blow splits a quarter of the wrecks, all in two");
-        for(float power:{0.15f,0.3f,0.45f,0.6f}) {
-            const int count=splits(power,three);
-            Check(count>last,"the harder the killing blow, the more wrecks split");
-            last=count;
-        }
-        Check(last==850&&splits(1.2f,three)==850&&three>350&&three<500,"a heavy blow splits most wrecks, about half of them in three");
-        Check(splits(0.45f,three)>0&&three==0,"three pieces only from a heavy blow");
-        Plan p=Decide(blow(0.05f,0,0,1),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.75f&&p.broken==1,"a light blow from the front breaks a quarter off the front");
-        p=Decide(blow(0.05f,0.3f,0.2f,-1),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.25f&&p.broken==0,"from the back, a quarter off the back");
-        p=Decide(blow(0.3f,0,0,1),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.5f&&p.broken==1,"a harder blow breaks a bigger piece off");
-        p=Decide(blow(0.6f,0,0,1),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.5f&&p.broken==1,"a heavy blow in two breaks half off");
-        p=Decide(blow(0.6f,0,0,0.9f),half,0.2f,0.1f,0.5f,rules);
-        Check(p.kind==THIRDS&&p.broken==2,"three pieces: the struck third is the front one");
-        p=Decide(blow(0.9f,1,0,0.1f),half,0.2f,0.1f,0.5f,rules);
-        Check(p.kind==THIRDS&&p.broken==1,"three pieces: struck in the side, the middle third");
-        p=Decide(blow(0.05f,1,0,0.1f),half,0.2f,0.9f,0.5f,rules);
-        int byEnd[2]={0,0};
-        for(int i=0;i<10;++i) {
-            p=Decide(blow(0.05f,1,0,0.1f),half,0.2f,0.9f,0.15f+0.085f*i,rules);
-            if(p.kind==LONG&&kLongCuts[p.cut]!=0.5f) ++byEnd[p.broken];
-        }
-        Check(byEnd[0]>0&&byEnd[1]>0,"struck in the side's middle: either end breaks off");
-        p=Decide(blow(0.05f,1,0,0.667f),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&p.broken==1,"struck in the side near the nose, the nose breaks off");
-        p=Decide(blow(0.05f,0,0,1),half,0.2f,0.9f,0.05f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.5f,"now and then straight through the middle");
-        int ends[3]={0,0,0};
-        for(int i=0;i<1000;++i) {
-            p=Decide(none,half,0.1f,0.9f,(i+0.5f)/1000,rules);
-            ++ends[(kLongCuts[p.cut]==0.5f)?2:p.broken];
-        }
-        Check(ends[2]==100&&ends[0]==450&&ends[1]==450,"without the blow's place: either end, a tenth through the middle");
-        Check(Decide(none,half,0.1f,0.9f,0.5f,rules).kick==2.0f&&Decide(blow(1,0,0,1),half,0.1f,0.9f,0.5f,rules).kick==6.0f&&
-            Decide(blow(5,0,0,1),half,0.1f,0.9f,0.5f,rules).kick==6.0f,"the pieces fly apart at 2 .. 6 m/s by the blow");
-        const float wide[3]={3,1,2};
-        p=Decide(blow(0.05f,1,0,0),wide,0.2f,0.9f,0.5f,rules);
-        Check(LongAxis(wide)==0&&p.kind==LONG&&p.broken==1,"a hull wider than long splits along its width");
-        float at[3];
-        const float ahead[3]={0,0,100},diagonal[3]={100,0,100},centre[3]={0,0,0};
-        Check(StruckAt(ahead,half,at)&&at[0]==0&&at[1]==0&&at[2]==1,"a blow from ahead struck the front face");
-        Check(StruckAt(diagonal,half,at)&&at[0]==1&&fabsf(at[2]-0.6667f)<0.001f,"a blow from ahead right struck the right side near the nose");
-        Check(!StruckAt(centre,half,at),"a blow from the centre has no place");
-    }
-    {
-        // The killing blow comes from the mission's damage callback: the
-        // lockstep world keeps each craft's last hit on its hull and where it
-        // struck (the side facing what dealt it); its wreck's plan is written
-        // to VRV.log. Fixture random numbers are all 0.5.
-        Reset();maxHull=1000;
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        bodies[2]={Vector(0,5,60),Vector(),Vector(),"ivtank"};
-        bodies[3]={Vector(0,5,-60),Vector(),Vector(),"ivtank"};
-        logs.clear();NoteWreckBlow(0,1,2,0,1000.0f);SpawnClassicWreck(1);
-        Check(Logged("Wreck split: vrv_wreck_ivscout two, cut at 0.50, the front broken off, kick 6.0 m/s (blow 1.00 of the hull, place from owner"),
-            "a heavy killing blow from the front breaks the front half off");
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        logs.clear();NoteWreckBlow(0,1,2,3,1000.0f);SpawnClassicWreck(1);
-        Check(Logged("the back broken off")&&Logged("place from source"),"the damaging object tells where, before its owner");
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        logs.clear();NoteWreckBlow(1,1,2,0,1000.0f);SpawnClassicWreck(1);
-        Check(Logged("stays whole")&&Logged("from no blow"),"a visual world's hit is not kept");
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        logs.clear();NoteWreckBlow(0,1,2,0,1000.0f);now+=3;SpawnClassicWreck(1);
-        Check(Logged("stays whole")&&Logged("from an old blow"),"an old hit is not the killing blow");
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        NoteWreckBlow(0,1,2,0,1000.0f);now+=3;Advance();
-        Check(g_Blows.empty(),"old hits drop out");
-        // The killing blow is the damage of its last second: a burst counts
-        // whole, a hit a second and a half before does not.
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        logs.clear();NoteWreckBlow(0,1,2,0,300.0f);now+=0.5f;NoteWreckBlow(0,1,2,0,300.0f);SpawnClassicWreck(1);
-        Check(Logged("blow 0.60 of the hull"),"a burst's hits add up");
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        logs.clear();NoteWreckBlow(0,1,2,0,300.0f);now+=1.5f;NoteWreckBlow(0,1,2,0,300.0f);SpawnClassicWreck(1);
-        Check(Logged("blow 0.30 of the hull"),"an earlier hit is not part of the killing blow");
-    }
-    {
-        // A wreck with pieces splits into them: built where the craft was,
-        // pushed apart along its length (the front piece, broken off by a
-        // blow from ahead, hardest), each with the bounds its ODF names.
-        Reset();maxHull=1000;pieceStem="vrv_wreck_ivscout_";pieceBox="0 0 1.5 1 0.5 1.5";
-        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
-        bodies[2]={Vector(0,5,60),Vector(),Vector(),"ivtank"};
-        NoteWreckBlow(0,1,2,0,1000.0f);SpawnClassicWreck(1);
-        const Body *back=nullptr,*front=nullptr,*whole=nullptr;
-        for(const auto& b:bodies) {
-            if(b.second.cfg=="vrv_wreck_ivscout_b50") back=&b.second;
-            if(b.second.cfg=="vrv_wreck_ivscout_f50") front=&b.second;
-            if(b.second.cfg=="vrv_wreck_ivscout") whole=&b.second;
-        }
-        Check(back&&front&&!whole,"a heavy blow from ahead splits the wreck into its back and front halves");
-        Check(front->v.z>back->v.z+8.0f&&front->v.z>4.0f,"the halves fly apart, the front one (broken off) hardest");
-        Check(front->p.y==5.0f&&back->p.y==5.0f,"both where the craft was");
-        Check(WreckBox("vrv_wreck_ivscout_f50").half.z==1.5f&&WreckBox("vrv_wreck_ivscout_f50").frame.posit.z==1.5f,"a piece's box from its ODF");
-        pieceStem.clear();
-    }
-    printf("PASS: %d wreck flight, bounce, roll, reload and split checks\n",checks);
+    printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
 }

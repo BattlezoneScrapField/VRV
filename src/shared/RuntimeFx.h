@@ -1,7 +1,6 @@
 #ifndef VRV_RUNTIME_FX_H
 #define VRV_RUNTIME_FX_H
 #include "RuntimeAi.h"
-#include "WreckMesh.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -237,12 +236,6 @@ inline bool NoFlag(const std::string &value) {
     const auto v = Lower(Unquote(Trim(value)));
     return !v.empty() && ((v[0] == '0') || (v[0] == 'f') || (v[0] == 'n'));
 }
-// A craft that keeps its crash off itself (UseVehicleCrashOnDeath false,
-// under [GameObjectClass] or [CraftClass], its own or inherited).
-inline bool CrashOff(const std::map<std::string, Ini> &source, const std::string &name) {
-    return NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath")) ||
-        NoFlag(InheritedIniValue(source, name, "craftclass", "usevehiclecrashondeath"));
-}
 // A craft's [VrvWreck] odf line: the wreck it leaves (an ODF name without
 // .odf), empty for none.
 inline void SetWreckLine(std::vector<std::string> &craft, const std::string &wreck) {
@@ -273,7 +266,7 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
             projected[file.first] = Join(walker);
             continue;
         }
-        if(CrashOff(source, name)) continue;
+        if(NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
         const auto geometry = InheritedIniValue(source, name, "gameobjectclass", "geometryname");
         const std::string wreck = "vrv_wreck_" + name + ".odf";
         if(Unquote(geometry).empty() || (wreck.size() > 63) || !SafeOdfName(wreck) || projected.count(wreck)) continue;
@@ -349,7 +342,7 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
     for(const auto &file : texts) {
         const auto name = file.first.substr(0, file.first.size() - 4);
         if((WreckTier(RootClass(source, name)) != 1) && (WreckTier(RootClass(source, name)) != 2)) continue;
-        if(!CrashOff(source, name)) continue;
+        if(!NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
         bool inherits = false;
         std::string up = name;
         for(int depth = 0; (depth < 8) && !inherits; ++depth) {
@@ -558,125 +551,6 @@ inline int ProjectWreckFire(std::map<std::string, std::string> &projected, const
         ++changed;
     }
     return changed;
-}
-
-// Split wrecks' pieces (WreckSplit.h, WreckMesh.h, docs/WRECK_SPLIT.md):
-// every dark wreck whose mesh can be cut gets seven pieces along its root
-// box's long axis, the back and the front of a cut at a quarter, a half and
-// three quarters of its length, and its middle half (the middle of three).
-// Each piece is a mesh of its own and an ODF, the wreck's own with the
-// piece's mesh, its bounds ([VrvWreck] box, mesh units) and no collision
-// with other objects (the mesh keeps the whole craft's box, so two pieces
-// would push each other); it burns only if its fire's hard point is on it.
-// The wreck names its pieces' stem ([VrvWreck] pieces). Pieces are added
-// while they keep the bundle under Budget bytes; the rest stay whole.
-// Returns the wrecks given pieces.
-struct WreckPieceCut { const char *code; float lo, hi; };
-static const WreckPieceCut kWreckPieces[] = { { "b25", -1.0e9f, 0.25f }, { "f75", 0.25f, 1.0e9f }, { "b50", -1.0e9f, 0.5f },
-    { "f50", 0.5f, 1.0e9f }, { "b75", -1.0e9f, 0.75f }, { "f25", 0.75f, 1.0e9f }, { "m50", 0.25f, 0.75f } };
-inline int ProjectWreckPieces(std::map<std::string, std::string> &projected, size_t Budget) {
-    // The meshes first: a dark wreck mesh -> its pieces (none when it cannot be cut).
-    struct Cut { std::string mesh[7]; float box[7][6]; int axis; std::string stem, ext; vrv::wreckmesh::Mesh source; bool ok, listed; };
-    std::map<std::string, Cut> cuts; // lower-case dark geometry
-    std::map<std::string, std::string> made;
-    std::vector<std::string> stems;
-    size_t used = 0;
-    int pieces = 0;
-    for(auto &file : projected) {
-        if(file.first.compare(0, 10, "vrv_wreck_") || Lower(file.first.substr(file.first.size() - 4)) != ".odf") continue;
-        auto lines = Lines(file.second);
-        if(!Unquote(Get(lines, "vrvwreck", "piece")).empty()) continue;
-        const auto geometry = Unquote(Get(lines, "gameobjectclass", "geometryname"));
-        const auto dot = geometry.find_last_of('.');
-        if(geometry.empty() || (dot == std::string::npos)) continue;
-        auto found = cuts.find(Lower(geometry));
-        if(found == cuts.end()) {
-            Cut cut;
-            cut.ok = cut.listed = false;
-            cut.stem = geometry.substr(0, dot);
-            cut.ext = geometry.substr(dot);
-            const auto mesh = projected.find(cut.stem + ".msh");
-            if((mesh != projected.end()) && vrv::wreckmesh::Read(mesh->second, cut.source)) {
-                float half[3];
-                memcpy(half, &cut.source.bytes[cut.source.box + 68], 12);
-                cut.axis = (half[0] > half[2]) ? 0 : 2;
-                size_t bytes = 0;
-                cut.ok = true;
-                for(int k = 0; k < 7 && cut.ok; ++k) {
-                    cut.mesh[k] = vrv::wreckmesh::Piece(cut.source, cut.axis, kWreckPieces[k].lo, kWreckPieces[k].hi, cut.box[k]);
-                    cut.ok = !cut.mesh[k].empty() && SafeName(cut.stem + "_" + kWreckPieces[k].code + ".msh", ".msh");
-                    bytes += cut.mesh[k].size();
-                }
-                if(cut.ok && (used + bytes > Budget)) cut.ok = false;
-                if(cut.ok) used += bytes;
-            }
-            found = cuts.emplace(Lower(geometry), std::move(cut)).first;
-        }
-        const Cut &cut = found->second;
-        const auto name = file.first.substr(0, file.first.size() - 4);
-        if(!cut.ok || (name.size() + 4 + 4 > 63)) continue;
-        // Where the wreck burns, as a fraction along the cut axis; a point
-        // not found burns on every piece.
-        float fire = 0.0f;
-        bool fireKnown = false;
-        const auto hard = Lower(Unquote(Get(lines, "gameobjectclass", "effecthard1")));
-        float frame[16], half[3];
-        memcpy(frame, &cut.source.bytes[cut.source.box + 4], 64);
-        memcpy(half, &cut.source.bytes[cut.source.box + 68], 12);
-        for(const auto &node : cut.source.nodes)
-            if(!hard.empty() && Lower(node.head.substr(2, node.head.find('\0', 2) - 2)) == hard) {
-                const float *dir = &frame[4 * cut.axis];
-                const float along = (node.world[12] - frame[12]) * dir[0] + (node.world[13] - frame[13]) * dir[1] + (node.world[14] - frame[14]) * dir[2];
-                fire = (along + half[cut.axis]) / (2.0f * half[cut.axis]);
-                fireKnown = true;
-            }
-        for(int k = 0; k < 7; ++k) {
-            std::vector<std::string> piece;
-            std::string section;
-            for(const auto &line : lines) {
-                const auto s = Section(line);
-                if(!s.empty()) section = s;
-                const auto key = Key(line);
-                const bool burns = !fireKnown || ((fire >= kWreckPieces[k].lo) && (fire < kWreckPieces[k].hi));
-                if((section == "gameobjectclass") && ((key == "collisionname") || (key == "collisionscale") || (key == "cancollide") ||
-                    (((key == "effecthard1") || (key == "effectname1")) && !burns)))
-                    continue;
-                if((section == "vrvwreck") && (key == "pieces")) continue;
-                piece.push_back(line);
-            }
-            Set(piece, "gameobjectclass", "geometryname", "\"" + cut.stem + "_" + kWreckPieces[k].code + cut.ext + "\"");
-            Set(piece, "gameobjectclass", "cancollide", "false");
-            char box[160];
-            const float *b = cut.box[k];
-            snprintf(box, sizeof(box), "\"%.3f %.3f %.3f %.3f %.3f %.3f\"", b[0], b[1], b[2], b[3], b[4], b[5]);
-            Set(piece, "vrvwreck", "box", box);
-            Set(piece, "vrvwreck", "piece", std::string("\"") + kWreckPieces[k].code + "\"");
-            piece.insert(piece.begin(), "// VRV: piece " + std::string(kWreckPieces[k].code) + " of " + name + " (RuntimeFx.h ProjectWreckPieces).");
-            made[name + "_" + kWreckPieces[k].code + ".odf"] = Join(piece);
-        }
-        Set(lines, "vrvwreck", "pieces", "\"" + name + "_\"");
-        file.second = Join(lines);
-        ++pieces;
-        if(!found->second.listed) {
-            found->second.listed = true;
-            stems.push_back(name + "_");
-        }
-    }
-    // One wreck a cut mesh, for the test scenario that builds every piece
-    // once (VrvTestHooks.h, pieces).
-    if(!stems.empty()) {
-        std::vector<std::string> list = { "// VRV: one wreck with pieces per cut mesh (RuntimeFx.h ProjectWreckPieces).", "[Pieces]",
-            "count = " + std::to_string(stems.size()) };
-        for(size_t k = 0; k < stems.size(); ++k) list.push_back("stem" + std::to_string(k + 1) + " = \"" + stems[k] + "\"");
-        made["vrv_piecelist.odf"] = Join(list);
-    }
-    // Each wreck's pieces read the same meshes: add them once.
-    for(const auto &cut : cuts)
-        if(cut.second.ok)
-            for(int k = 0; k < 7; ++k)
-                made[cut.second.stem + "_" + kWreckPieces[k].code + ".msh"] = cut.second.mesh[k];
-    for(auto &file : made) projected[file.first] = std::move(file.second);
-    return pieces;
 }
 
 // The death explosions the player has, projected; one that is missing (a
