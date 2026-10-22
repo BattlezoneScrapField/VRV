@@ -305,6 +305,17 @@ bool PrepareWorkshopRuntimeData()
     // What the game made before this mount keeps its classes (ClassicWrecks.h);
     // under a mount still active everything is the projection's.
     if(!activeRuntimeSession) NoteKindsBeforeMount();
+    // Where a mission start's time goes, in VRV.log (ROADMAP_0.4.md, 0.4.0).
+    const ULONGLONG started=GetTickCount64();
+    ULONGLONG mark=started;
+    std::string timing;
+    const auto lap=[&](const char* what) {
+        const ULONGLONG now=GetTickCount64();
+        char part[48];
+        sprintf_s(part,"%s%s %llu",timing.empty()?"":", ",what,now-mark);
+        timing+=part;
+        mark=now;
+    };
     try {
         if(!DoesFileExist("vrv_runtime_source.cfg")) throw std::runtime_error("source stream config missing");
         IFace_Exec("vrv_runtime_source.cfg");
@@ -318,6 +329,7 @@ bool PrepareWorkshopRuntimeData()
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected));
+            lap("ai");
             const auto readGame=[](const std::string& name) {
                 if(!DoesFileExist(name.c_str())) return std::string();
                 size_t length=0; LoadFile(name.c_str(),nullptr,length);
@@ -329,8 +341,10 @@ bool PrepareWorkshopRuntimeData()
             };
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readGame));
+            lap("fire");
             // Burnt-out wrecks: dark copies of the craft's meshes and materials.
             VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,readGame));
+            lap("dark");
             // A wreck's end by its weight (hover craft, tracked craft), and a
             // walker's death the heaviest.
             const auto crash=DoesFileExist("xvchxpl.odf")?ReadResource("xvchxpl.odf"):std::string();
@@ -351,6 +365,7 @@ bool PrepareWorkshopRuntimeData()
         }
         const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
         for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
+        lap("radio");
         // Craft deaths: ship bits that bounce like confetti, a harder kick (RuntimeFx.h).
         const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
         for(const auto& file:deaths) if(!projected.emplace(file).second) throw std::runtime_error("death effect collision");
@@ -367,6 +382,7 @@ bool PrepareWorkshopRuntimeData()
             if(DoesFileExist(sourceLua.c_str()))
                 projected.emplace(file.first.substr(0,file.first.size()-4)+".lua",ReadResource(sourceLua));
         }
+        lap("aip");
         VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
         projected.emplace("bzgame_keys.cfg",ProjectKeys(ReadResource("bzgame_keys.cfg"),ReadResource("vrv_runtime_keys.cfg")));
         const auto command=ProjectCommand(ReadResource("bzgame_command.cfg"),ReadResource("vrv_runtime_command.cfg"));
@@ -391,6 +407,7 @@ bool PrepareWorkshopRuntimeData()
                 view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
+        lap("ui");
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.
         total=0;
@@ -408,6 +425,7 @@ bool PrepareWorkshopRuntimeData()
         pendingSession=std::make_unique<RuntimeSession>(runtime,outputs);
         const auto& session=pendingSession->Path();
         for(const auto& file:projected) WriteFile(session/file.first,file.second);
+        lap("write");
         const auto leafAscii=session.filename().string();
         const auto configName=leafAscii+".cfg";
         WriteFile(runtime/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
@@ -428,8 +446,11 @@ bool PrepareWorkshopRuntimeData()
             PreloadAudioMessage(file.first.c_str());
         }
         VrvLog("Native runtime radio: %d quiet resources and preserved player voices",static_cast<int>(radio.size()/2));
+        lap("mount");
         VrvLog("Native runtime data: %d originals projected and mounted",static_cast<int>(projected.size()));
         PreloadAssets();
+        lap("preload");
+        VrvLog("Native runtime timing (ms): %s; total %llu (%.1f MB written)",timing.c_str(),GetTickCount64()-started,total/1048576.0);
         pendingSession->RetainFiles();
         activeRuntimeSession=std::move(pendingSession);
         runtimeUiPending=true;
