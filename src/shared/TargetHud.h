@@ -114,10 +114,13 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 	const int shY = (View.y + View.h + Thick <= Height) ? View.y + View.h : View.y + View.h - Thick;
 	const int thickPx = (Round((float)Thick * Scale) > 0) ? Round((float)Thick * Scale) : 1;
 	// The hull red for a foe, green for an ally (the owner: bright, not dim).
+	// The game lifts these textures' colours as a 2.2 gamma (50 255 70 showed
+	// as 122 255 143, pale): channels near 0 keep them pure on the screen
+	// (6 shows as about 46, 4 as 38).
 	struct Kind { const char *name, *texture; uint8_t r, g, b, a; int y; };
 	const Kind kinds[5] = {
-		{ "HpBack", "vrv_target_back", 0, 0, 0, 150, hpY }, { "Hp", "vrv_target_hp", 255, 36, 24, 255, hpY },
-		{ "Ally", "vrv_target_ally", 50, 255, 70, 255, hpY },
+		{ "HpBack", "vrv_target_back", 0, 0, 0, 150, hpY }, { "Hp", "vrv_target_hp", 255, 6, 3, 255, hpY },
+		{ "Ally", "vrv_target_ally", 4, 255, 8, 255, hpY },
 		{ "ShBack", "vrv_target_back", 0, 0, 0, 150, shY }, { "Sh", "vrv_target_shield", 175, 70, 255, 230, shY } };
 	char line[256];
 	std::string cfg = "// VRV: the target's hull and shield along its camera view (TargetHud.h,\r\n"
