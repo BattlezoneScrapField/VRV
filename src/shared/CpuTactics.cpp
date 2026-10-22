@@ -2039,15 +2039,11 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 	}
 	case ST_PLACE:
 	{
-		char path[48];
-		sprintf_s(path, "vrv_tactics_%d_%d", O.team, Index);
-		size_t points = 0;
-		GetPathPoints(path, points, NULL);
-		if(points > 0)
-			SetPathPoint(path, 0, O.site[0], O.site[1]);
-		else
-			AddPathPoint(path, O.site[0], O.site[1]);
-		Dropoff(rig, path, kTACTICS_PRIORITY);
+		// The destination goes straight to the rig: a path name made up here
+		// was never created, so AddPathPoint refused it and Dropoff dropped
+		// the whole build order (in play: every tower op timed out with the
+		// constructor standing idle and the scrap put aside again).
+		Dropoff(rig, Vector(O.site[0], 0.0f, O.site[1]), kTACTICS_PRIORITY);
 		SetStage(O, ST_WAIT);
 		return;
 	}

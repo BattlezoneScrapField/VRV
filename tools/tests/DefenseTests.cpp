@@ -51,6 +51,13 @@ static bool GetPathPoints(const char *name,size_t &count,float *out) {
 }
 static bool SetPathPoint(const char *name,int,float x,float z) {sitePaths[name]=Vector(x,0,z);return true;}
 static int AddPathPoint(const char *name,float x,float z) {sitePaths[name]=Vector(x,0,z);return 1;}
+// A path has to be created before points go on it: AddPathPoint returns -1
+// for an unknown name (ScriptUtils.h), which is what a call site that invents
+// a name and expects it to exist gets.
+static bool CreatePath(const char *name,float x,float z) {
+    if(sitePaths.count(name)) return false;
+    sitePaths[name]=Vector(x,0,z);return true;
+}
 static bool LoadFile(const char *name,char *out,size_t &bytes) {
     const auto file=layoutFiles.find(name);if(file==layoutFiles.end()) {bytes=0;return false;}
     if(!out) {bytes=file->second.size();return false;}memcpy(out,file->second.data(),file->second.size());bytes=file->second.size();return true;

@@ -74,7 +74,13 @@ static bool GetPathPoints(const char *name, size_t &count, float *out)
 	return true;
 }
 static bool SetPathPoint(const char *name, int, float x, float z) { paths[name] = Vector(x, 0.0f, z); return true; }
-static int AddPathPoint(const char *name, float x, float z) { paths[name] = Vector(x, 0.0f, z); return 1; }
+// As the SDK has it: points go on an existing path only, -1 otherwise. A
+// fixture that created paths on demand hid a build order the game dropped.
+static int AddPathPoint(const char *name, float x, float z)
+{
+	if(!paths.count(name)) return -1;
+	paths[name] = Vector(x, 0.0f, z); return 1;
+}
 static bool GetAllGameObjectHandles(size_t &count, Handle *out)
 {
 	count = 0;
@@ -135,6 +141,14 @@ static void Dropoff(Handle h, const char *path, int priority)
 {
 	world[h].cmd = CMD_DEPLOY; world[h].priority = priority; world[h].where = paths[path]; lastDropPath = path;
 	Log("dropoff", h, priority, world[h].where.x, world[h].where.z);
+}
+// The position form (ScriptUtils.h): the destination is the site itself, so
+// no AI path has to exist. The path-name form resolves a name the caller
+// invented and never created, which the game refuses.
+static void Dropoff(Handle h, const Vector &where, int priority)
+{
+	world[h].cmd = CMD_DEPLOY; world[h].priority = priority; world[h].where = where; lastDropPath.clear();
+	Log("dropoff", h, priority, where.x, where.z);
 }
 static int GetScrap(int team) { return scrap[team]; }
 static int GetMaxScrap(int team) { return storage[team]; }

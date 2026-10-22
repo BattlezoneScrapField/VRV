@@ -627,11 +627,14 @@ bool CpuDirector::PrepareBaseLayout(int k, const char *AIPFile)
 	}
 	// Publish only a complete placement, retaining the previous valid path
 	// set if terrain or occupied foundations leave no useful layout.
+	// AddPathPoint adds to an existing path only (the SDK returns -1 for one
+	// that does not exist), so a site path is created on its first use.
 	for(size_t i=0;i<sites.size();++i)
 	{
-		size_t points=0;GetPathPoints(sites[i].name.c_str(),points,NULL);
-		if(points) SetPathPoint(sites[i].name.c_str(),0,places[i].x,places[i].z);
-		else AddPathPoint(sites[i].name.c_str(),places[i].x,places[i].z);
+		const char *name=sites[i].name.c_str();
+		size_t points=0;GetPathPoints(name,points,NULL);
+		if(points) SetPathPoint(name,0,places[i].x,places[i].z);
+		else if(!CreatePath(name,places[i].x,places[i].z)) AddPathPoint(name,places[i].x,places[i].z);
 	}
 	return true;
 }
