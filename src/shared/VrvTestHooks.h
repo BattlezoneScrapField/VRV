@@ -25,7 +25,14 @@
 //   split three ISDF scouts held 30 m in front of the player, the left
 //         across the view, the middle facing the player, the right facing
 //         away: a look at a scout's mesh from three sides (the split wrecks'
-//         mesh probe, docs/WRECK_SPLIT.md).
+//         mesh probe, docs/WRECK_SPLIT.md). 45 m apart (a blast throws a
+//         neighbour 14 m away, which read as a second whole wreck). Four
+//         waves, 8 s apart; each wave's scouts die 1, 3 and 5 s after it by
+//         the player's hand (0.4, 1 and 2 hulls), so their wrecks split.
+//   pieces  every cut mesh's seven wreck pieces (vrv_piecelist.odf, RuntimeFx.h
+//         ProjectWreckPieces) in a row 30 m in front of the player (b25 f75
+//         b50 f50 b75 f25 m50 from the left), one mesh every 2 s, each set removed when the next is built: the game loads
+//         every piece mesh once (a broken one crashes it).
 
 #include <ScriptUtils.h>
 
@@ -449,9 +456,24 @@ static inline void VrvTestShield(int Turn, int TPS)
 static inline void VrvTestSplit(int Turn, int TPS)
 {
 	static int s_First = -1;
+	static Handle s_Units[3] = { 0, 0, 0 };
 	if(s_First < 0)
 		s_First = Turn;
-	if(Turn != s_First + 4 * TPS)
+	const int since = Turn - s_First - 4 * TPS, wave = since / (8 * TPS), at = since % (8 * TPS);
+	if((since < 0) || (wave >= 4))
+		return;
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	for(int i = 0; i < 3; ++i)
+		if((at == TPS + i * 2 * TPS) && IsAround(s_Units[i]))
+		{
+			// 0.4, 1 and 2 hulls: the first left with 0.3 of its hull first.
+			static const float kBlows[3] = { 0.4f, 1.0f, 2.0f };
+			const long hull = GetMaxHealth(s_Units[i]);
+			if(i == 0) SetCurHealth(s_Units[i], (long)(0.3f * (float)hull));
+			Damage(s_Units[i], me, (long)(kBlows[i] * (float)hull));
+			VrvLog("TEST split: wave %d scout %d hit with %.1f hulls", wave, i, kBlows[i]);
+		}
+	if(at != 0)
 		return;
 	const char *odf = DoesODFExist("ivscout") ? "ivscout" : NULL;
 	Matrix pm;
@@ -462,15 +484,91 @@ static inline void VrvTestSplit(int Turn, int TPS)
 	Handle units[3] = { 0, 0, 0 };
 	for(int i = 0; odf && (i < 3); ++i)
 	{
-		const float x = pm.posit.x + f.x * 30.0f + r.x * (float)(i - 1) * 14.0f, z = pm.posit.z + f.z * 30.0f + r.z * (float)(i - 1) * 14.0f;
+		const float x = pm.posit.x + f.x * 30.0f + r.x * (float)(i - 1) * 45.0f, z = pm.posit.z + f.z * 30.0f + r.z * (float)(i - 1) * 45.0f;
 		const Vector at(x, TerrainFindFloor(x, z) + 3.0f, z);
 		// Across (nose to the player's right), facing the player, facing away.
 		const Matrix pose = (i == 0) ? Matrix(back, up, r, at) : (i == 1) ? Matrix(left, up, back, at) : Matrix(r, up, f, at);
 		units[i] = BuildObject(odf, 2, pose);
 		SetIndependence(units[i], 0);
 		Stop(units[i], 1);
+		s_Units[i] = units[i];
 	}
-	VrvLog("TEST split: %s %d %d %d", odf ? odf : "none", units[0], units[1], units[2]);
+	VrvLog("TEST split: wave %d %s %d %d %d", wave, odf ? odf : "none", units[0], units[1], units[2]);
+}
+
+// pieces: see the list at the top.
+static inline void VrvTestPieces(int Turn, int TPS)
+{
+	static int s_First = -1, s_Next = 0, s_Count = -1;
+	static Handle s_Built[7] = { 0, 0, 0, 0, 0, 0, 0 };
+	if(s_First < 0)
+		s_First = Turn;
+	// VRV_PIECES=<wreck>: that wreck whole, then its pieces in the order
+	// b50 f50 b25 m50 f25 b75 f75, side on, 8 m apart, held 8 s.
+	char only[64] = "";
+	size_t length = 0;
+	if((getenv_s(&length, only, sizeof(only), "VRV_PIECES") == 0) && only[0])
+	{
+		if(Turn != s_First + 4 * TPS)
+			return;
+		Matrix pm;
+		GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+		static const char *const kOrder[8] = { "", "_b50", "_f50", "_b25", "_m50", "_f25", "_b75", "_f75" };
+		const Vector r(pm.front.z, 0.0f, -pm.front.x), up(0.0f, 1.0f, 0.0f), back(-pm.front.x, 0.0f, -pm.front.z);
+		for(int k = 0; k < 8; ++k)
+		{
+			char odf[96];
+			sprintf_s(odf, "%s%s", only, kOrder[k]);
+			const float x = pm.posit.x + pm.front.x * 22.0f + r.x * (float)(k - 3.5f) * 6.0f, z = pm.posit.z + pm.front.z * 22.0f + r.z * (float)(k - 3.5f) * 6.0f;
+			// Side on: the nose to the player's right.
+			const Handle h = BuildObject(odf, 0, Matrix(back, up, r, Vector(x, TerrainFindFloor(x, z) + 1.5f, z)));
+			VrvLog("TEST pieces: %s %s", odf, h ? "built" : "missing");
+		}
+		return;
+	}
+	if(s_Count < 0)
+	{
+		s_Count = 0;
+		if(OpenODF("vrv_piecelist.odf"))
+		{
+			GetODFInt("vrv_piecelist.odf", "Pieces", "count", &s_Count, 0);
+			CloseODF("vrv_piecelist.odf");
+		}
+		VrvLog("TEST pieces: %d cut meshes", s_Count);
+	}
+	if((Turn < s_First + 4 * TPS) || ((Turn - s_First) % (2 * TPS)) || (s_Next > s_Count))
+		return;
+	for(Handle &h : s_Built)
+	{
+		if(h && IsAround(h)) RemoveObject(h);
+		h = 0;
+	}
+	if(s_Next == s_Count)
+	{
+		VrvLog("TEST pieces: every piece of %d meshes built", s_Count);
+		++s_Next;
+		return;
+	}
+	char key[16], stem[64] = "";
+	sprintf_s(key, "stem%d", ++s_Next);
+	if(OpenODF("vrv_piecelist.odf"))
+	{
+		GetODFString("vrv_piecelist.odf", "Pieces", key, sizeof(stem), stem, "");
+		CloseODF("vrv_piecelist.odf");
+	}
+	Matrix pm;
+	GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()), pm);
+	static const char *const kCodes[7] = { "b25", "f75", "b50", "f50", "b75", "f25", "m50" };
+	int built = 0;
+	for(int k = 0; stem[0] && (k < 7); ++k)
+	{
+		char odf[96];
+		sprintf_s(odf, "%s%s", stem, kCodes[k]);
+		const float x = pm.posit.x + pm.front.x * 30.0f + pm.right.x * (float)(k - 3) * 7.0f, z = pm.posit.z + pm.front.z * 30.0f + pm.right.z * (float)(k - 3) * 7.0f;
+		s_Built[k] = BuildObject(odf, 0, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
+		if(s_Built[k]) ++built;
+	}
+	VrvLog("TEST pieces: %d/%d %s: %d of 7 built", s_Next, s_Count, stem, built);
 }
 
 static inline void VrvTestScenario(int Turn, int TPS)
@@ -478,6 +576,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "pieces") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestPieces(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "split") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestSplit(Turn, TPS);

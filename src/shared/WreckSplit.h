@@ -7,16 +7,15 @@
 // blow struck breaking off where it struck, smaller for a weaker blow, and
 // the pieces fly apart. Engine-free: ClassicWrecks.cpp feeds it the killing
 // blow and lockstep random numbers; the pieces' meshes are cut ahead of
-// time at the fractions below, so a plan only names one of them.
+// time (RuntimeFx.h ProjectWreckPieces), so a plan only names them.
 namespace vrv { namespace split {
 
-// The cuts every wreck mesh is cut at: along the hull's long axis, as a
+// The cuts every wreck mesh is cut at, along the hull's long axis, as a
 // fraction of its length from the back (or from the left, where the box is
-// wider than long); across it, of its width from the left; three pieces at
-// thirds of its length.
-static const float kLongCuts[] = { 0.25f, 0.375f, 0.5f, 0.625f, 0.75f };
-static const float kSideCuts[] = { 0.3f, 0.5f, 0.7f };
-static const int kLONG_CUTS = 5, kSIDE_CUTS = 3;
+// wider than long). Three pieces: the back quarter, the middle half and the
+// front quarter.
+static const float kLongCuts[] = { 0.25f, 0.5f, 0.75f };
+static const int kLONG_CUTS = 3;
 
 struct Rules
 {
@@ -39,12 +38,12 @@ struct Blow
 	bool known;
 };
 
-enum { WHOLE = 0, LONG = 1, SIDE = 2, THIRDS = 3 };
+enum { WHOLE = 0, LONG = 1, THIRDS = 3 };
 struct Plan
 {
-	int kind;   // WHOLE, LONG (two pieces along the long axis), SIDE (two across it), THIRDS
-	int cut;    // LONG: index into kLongCuts; SIDE: into kSideCuts
-	int broken; // the piece the blow broke off: 0 at the back (left), 1 at the front (right); THIRDS 0 .. 2
+	int kind;   // WHOLE, LONG (two pieces along the long axis), THIRDS
+	int cut;    // LONG: index into kLongCuts
+	int broken; // the piece the blow broke off: 0 at the back, 1 at the front; THIRDS 0 .. 2
 	float kick; // m/s the pieces fly apart
 };
 
@@ -52,11 +51,11 @@ inline float Clamp01(float v) { return (v < 0.0f) ? 0.0f : (v > 1.0f) ? 1.0f : v
 // The long axis of a box of half-extents Half: z (2) unless x (0) is
 // longer; never the height.
 inline int LongAxis(const float Half[3]) { return (Half[0] > Half[2]) ? 0 : 2; }
-inline int NearestCut(const float *Cuts, int Count, float Fraction)
+inline int NearestCut(float Fraction)
 {
 	int best = 0;
-	for(int i = 1; i < Count; ++i)
-		if(std::fabs(Cuts[i] - Fraction) < std::fabs(Cuts[best] - Fraction))
+	for(int i = 1; i < kLONG_CUTS; ++i)
+		if(std::fabs(kLongCuts[i] - Fraction) < std::fabs(kLongCuts[best] - Fraction))
 			best = i;
 	return best;
 }
@@ -97,27 +96,22 @@ inline Plan Decide(const Blow &B, const float Half[3], float R1, float R2, float
 	if(R1 >= chance)
 		return plan;
 	plan.kick = R.kick * (0.5f + Clamp01(power));
-	const int longAxis = LongAxis(Half), sideAxis = 2 - longAxis;
-	const float along = B.known ? B.at[longAxis] : 0.0f, across = B.known ? B.at[sideAxis] : 0.0f;
+	const float along = B.known ? B.at[LongAxis(Half)] : 0.0f;
 	if((heavy >= 1.0f) && (R2 < R.threeShare))
 	{
 		plan.kind = THIRDS;
-		plan.broken = (along < -1.0f / 3.0f) ? 0 : (along > 1.0f / 3.0f) ? 2 : 1;
+		plan.broken = (along < -0.5f) ? 0 : (along > 0.5f) ? 2 : 1;
 		return plan;
 	}
-	// The piece struck breaks off: an end of the hull, a quarter of it from
-	// a light blow up to half from a heavy one; a side (left or right) where
-	// the blow struck the side in the middle third of the length. Now and
-	// then the hull breaks straight through the middle.
-	const bool sideways = B.known && (std::fabs(across) > std::fabs(along)) && (std::fabs(along) < 1.0f / 3.0f);
-	const float where = sideways ? across : along;
+	// The end struck breaks off, a quarter of the hull from a light blow up
+	// to half from a heavy one; struck in the middle, or now and then, the
+	// hull breaks straight through the middle.
 	const float size = 0.25f + 0.25f * heavy;
 	const bool centre = R3 < R.middle;
 	const float roll = centre ? ((R.middle > 0.0f) ? R3 / R.middle : 0.5f) : ((R.middle < 1.0f) ? (R3 - R.middle) / (1.0f - R.middle) : 0.5f);
-	const bool front = (B.known && (std::fabs(where) >= 0.15f)) ? (where > 0.0f) : (roll >= 0.5f);
-	const float cut = centre ? 0.5f : front ? 1.0f - size : size;
-	plan.kind = sideways ? SIDE : LONG;
-	plan.cut = sideways ? NearestCut(kSideCuts, kSIDE_CUTS, cut) : NearestCut(kLongCuts, kLONG_CUTS, cut);
+	const bool front = (B.known && (std::fabs(along) >= 0.15f)) ? (along > 0.0f) : (roll >= 0.5f);
+	plan.kind = LONG;
+	plan.cut = NearestCut(centre ? 0.5f : front ? 1.0f - size : size);
 	plan.broken = front ? 1 : 0;
 	return plan;
 }

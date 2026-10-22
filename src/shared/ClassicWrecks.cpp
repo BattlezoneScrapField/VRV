@@ -43,6 +43,12 @@ const float kSAMPLE_SECONDS = 0.5f, kTRACK_SECONDS = 5.0f;
 struct Track { Handle h; float born, next; char odf[64]; };
 Track g_Track[kTRACKED];
 int g_Tracked = 0;
+// Telemetry: the first dead craft themselves, after their wreck was made:
+// a dead craft still there is the engine's own crash model falling (the
+// owner saw a whole craft vanish on touching the ground beside the wreck).
+struct Corpse { Handle h; float died, seen; char cfg[64]; Vector at; int looks; };
+Corpse g_Corpses[kTRACKED];
+int g_CorpseCount = 0;
 
 // One point of the box touching the ground, for the impulse solver.
 struct Contact { Vector lever, normal, friction; float target, response, push; };
@@ -60,13 +66,15 @@ Echo g_Echo[kECHOES];
 int g_Echoes = 0, g_EchoVariant = 0;
 float g_LastEcho = -100.0f;
 
-// The last hit on each craft's hull (world 0, NoteWreckBlow): how hard,
-// where on its hull box and what told where, for the split of its wreck
-// (WreckSplit.h). A craft dies on the turn of its killing blow, so nothing
-// here is saved; a blow older than kBLOW_SECONDS at the death is not it.
-struct LastBlow { vrv::split::Blow blow; float time; const char *from; };
+// The last hits on each craft's hull (world 0, NoteWreckBlow), for the
+// split of its wreck (WreckSplit.h): the killing blow is the damage of its
+// last kBURST_SECONDS (one bullet of a burst is a hundredth of a hull, seen
+// in play), struck where the last hit did. A craft dies on the turn of its
+// last hit, so nothing here is saved; hits older than kBLOW_SECONDS at the
+// death do not count.
+struct LastBlow { vrv::split::Blow blow; float time, since, burst; const char *from; };
 std::map<Handle,LastBlow> g_Blows;
-const float kBLOW_SECONDS = 2.0f;
+const float kBLOW_SECONDS = 2.0f, kBURST_SECONDS = 1.0f;
 // Split plans written to VRV.log, at most kSPLIT_LOGGED a mission.
 const int kSPLIT_LOGGED = 24;
 int g_SplitPlans = 0;
@@ -127,12 +135,25 @@ const vrv::wreck::Box& WreckBox(const char* cfg)
 	const char* extension=strrchr(file,'.');
 	if(!extension || _stricmp(extension,".odf")) strcat_s(file,".odf");
 	float geometryScale=1.0f,collisionScale=1.0f;
+	char pieceBox[160]="";
 	if(OpenODF(file)) {
 		GetODFString(file,"GameObjectClass","geometryName",sizeof(geometry),geometry,"");
 		GetODFString(file,"GameObjectClass","collisionName",sizeof(collision),collision,"");
 		GetODFFloat(file,"GameObjectClass","geometryScale",&geometryScale,1.0f);
 		GetODFFloat(file,"GameObjectClass","collisionScale",&collisionScale,1.0f);
+		GetODFString(file,"VrvWreck","box",sizeof(pieceBox),pieceBox,"");
 		CloseODF(file);
+	}
+	// A wreck's piece names its own bounds (mesh units; its mesh keeps the
+	// whole craft's box, RuntimeFx.h ProjectWreckPieces).
+	float b[6];
+	if(pieceBox[0] && sscanf_s(pieceBox,"%f %f %f %f %f %f",&b[0],&b[1],&b[2],&b[3],&b[4],&b[5])==6 && b[3]>0 && b[4]>0 && b[5]>0 &&
+		geometryScale>0 && geometryScale<1000) {
+		box.frame=Identity();
+		box.frame.posit=Scale(Vector(b[0],b[1],b[2]),geometryScale);
+		box.half=Scale(Vector(b[3],b[4],b[5]),geometryScale);
+		VrvLog("Wreck box: %s from its piece bounds, half-extents %.2f %.2f %.2f",cfg,box.half.x,box.half.y,box.half.z);
+		return g_Boxes.emplace(cfg,box).first->second;
 	}
 	std::string mesh=collision[0]?collision:geometry;
 	const auto dot=mesh.find_last_of('.');if(dot!=std::string::npos) mesh.resize(dot);mesh+=".msh";
@@ -342,6 +363,7 @@ void InitClassicWrecks(void)
 	}
 	if(!(g_Gravity >= 0.0f && g_Gravity <= 1000.0f)) g_Gravity = 12.5f;
 	g_Tracked = 0; // telemetry only; simulation is reconstructed from the world
+	g_CorpseCount = 0;
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
 	g_Echoes = 0;
 	g_LastEcho = -100.0f;
@@ -389,10 +411,17 @@ void NoteWreckBlow(int World, Handle Victim, Handle Owner, Handle Source, float 
 	if(!GetObjInfo(Victim, Get_CFG, cfg) || !cfg[0])
 		return;
 	LastBlow &L = g_Blows[Victim];
+	const float now = (float)GetTime();
+	if((L.burst <= 0.0f) || (now - L.since > kBURST_SECONDS))
+	{
+		L.since = now;
+		L.burst = 0.0f;
+	}
+	L.burst += Damage;
 	const long hull = GetMaxHealth(Victim);
-	L.blow.power = (hull > 0) ? Damage / (float)hull : 0.0f;
+	L.blow.power = (hull > 0) ? L.burst / (float)hull : 0.0f;
 	L.blow.known = false;
-	L.time = (float)GetTime();
+	L.time = now;
 	L.from = "nowhere";
 	// It struck the side that faces what dealt it: the damaging object, else
 	// its owner.
@@ -413,8 +442,7 @@ void NoteWreckBlow(int World, Handle Victim, Handle Owner, Handle Source, float 
 }
 
 // Whether and how a dead craft's wreck splits (WreckSplit.h), from its
-// killing blow and three lockstep random numbers; for now only written to
-// VRV.log, until the pieces' meshes are cut (docs/WRECK_SPLIT.md).
+// killing blow and three lockstep random numbers, written to VRV.log.
 static vrv::split::Plan PlanSplit(Handle Dead, const char *Cfg, const char *Odf)
 {
 	vrv::split::Blow blow = { 0.0f, { 0.0f, 0.0f, 0.0f }, false };
@@ -440,18 +468,85 @@ static vrv::split::Plan PlanSplit(Handle Dead, const char *Cfg, const char *Odf)
 	{
 		++g_SplitPlans;
 		char what[64] = "stays whole";
-		static const char *const kEnds[2][2] = { { "back", "front" }, { "left", "right" } };
+		static const char *const kEnds[2] = { "back", "front" };
 		static const char *const kThirds[3] = { "back", "middle", "front" };
 		if(plan.kind == vrv::split::LONG)
-			sprintf_s(what, "two along, cut at %.3f, the %s broken off", vrv::split::kLongCuts[plan.cut], kEnds[0][plan.broken]);
-		else if(plan.kind == vrv::split::SIDE)
-			sprintf_s(what, "two across, cut at %.1f, the %s broken off", vrv::split::kSideCuts[plan.cut], kEnds[1][plan.broken]);
+			sprintf_s(what, "two, cut at %.2f, the %s broken off", vrv::split::kLongCuts[plan.cut], kEnds[plan.broken]);
 		else if(plan.kind == vrv::split::THIRDS)
-			sprintf_s(what, "three, the %s third struck", kThirds[plan.broken]);
+			sprintf_s(what, "three, the %s piece struck", kThirds[plan.broken]);
 		VrvLog("Wreck split: %s %s, kick %.1f m/s (blow %.2f of the hull, place from %s: %.2f %.2f %.2f)", Odf, what, plan.kick,
 			blow.power, from, blow.at[0], blow.at[1], blow.at[2]);
 	}
 	return plan;
+}
+
+// A split wreck: its pieces (RuntimeFx.h ProjectWreckPieces: <stem><code>)
+// where the craft was, each thrown as a wreck is, and pushed apart along
+// the hull's long axis, the broken-off piece hardest. False when a piece is
+// missing (the wreck then lands whole).
+static bool SpawnPieces(Handle Dead, const char *Odf, const char *Stem, const vrv::split::Plan &Plan, const Matrix &Pose)
+{
+	using namespace vrv::wreck;
+	static const char *const kBack[3] = { "b25", "b50", "b75" }, *const kFront[3] = { "f75", "f50", "f25" };
+	const char *codes[3] = { NULL, NULL, NULL };
+	float push[3] = { 0.0f, 0.0f, 0.0f }; // along the axis, times the kick
+	int count = 0;
+	if(Plan.kind == vrv::split::THIRDS)
+	{
+		codes[0] = "b25"; codes[1] = "m50"; codes[2] = "f25";
+		push[0] = -1.0f; push[1] = 0.0f; push[2] = 1.0f;
+		count = 3;
+	}
+	else
+	{
+		codes[0] = kBack[Plan.cut]; codes[1] = kFront[Plan.cut];
+		push[0] = (Plan.broken == 0) ? -1.0f : -0.5f;
+		push[1] = (Plan.broken == 1) ? 1.0f : 0.5f;
+		count = 2;
+	}
+	char names[3][64];
+	for(int i = 0; i < count; ++i)
+	{
+		char file[96];
+		sprintf_s(names[i], "%s%s", Stem, codes[i]);
+		sprintf_s(file, "%s.odf", names[i]);
+		if(!DoesFileExist(file))
+		{
+			SayOnce(names[i], "is a missing piece: the wreck lands whole");
+			return false;
+		}
+	}
+	// The cut axis: the whole wreck's box's long one, as the craft is turned.
+	const Box &box = WreckBox(Odf);
+	const Vector axis = Rotate(Pose, (box.half.x > box.half.z) ? box.frame.right : box.frame.front);
+	const Vector own = GetVelocity(Dead);
+	const Vector up(0.0f, Between(kUP_MIN, kUP_MAX), 0.0f);
+	for(int i = 0; i < count; ++i)
+	{
+		const Handle piece = BuildObject(names[i], GetTeamNum(Dead), Pose.posit);
+		if(piece == 0)
+		{
+			SayOnce(names[i], "could not be built");
+			continue;
+		}
+		Matrix pose = Pose;
+		SetPosition(piece, pose);
+		const Vector throwOut = Add(Add(Scale(own, kINHERIT), up), Add(Vector(Between(-kSIDE, kSIDE), 0.0f, Between(-kSIDE, kSIDE)),
+			Scale(axis, push[i] * Plan.kick)));
+		const Vector spin(Spin(), Spin(), Spin());
+		SetVelocity(piece, throwOut);
+		SetOmega(piece, spin);
+		if(g_Tracked < kTRACKED)
+		{
+			Track &T = g_Track[g_Tracked++];
+			T.h = piece;
+			T.born = T.next = (float)GetTime();
+			strcpy_s(T.odf, names[i]);
+			VrvLog("Wreck: piece %s thrown at %.1f m/s, spin %.1f", names[i], Length(throwOut), Length(spin));
+		}
+	}
+	SayOnce(Odf, "split");
+	return true;
 }
 
 void SpawnClassicWreck(Handle Dead)
@@ -495,11 +590,27 @@ void SpawnClassicWreck(Handle Dead)
 		return;
 	}
 	int tier = 1;
+	char stem[64] = "";
 	if(OpenODF(file))
 	{
 		GetODFInt(file, "VrvWreck", "tier", &tier, 1);
+		GetODFString(file, "VrvWreck", "pieces", sizeof(stem), stem, "");
 		CloseODF(file);
 	}
+	Matrix pose;
+	GetPosition2(Dead, pose);
+	if(g_CorpseCount < kTRACKED)
+	{
+		Corpse &C = g_Corpses[g_CorpseCount++];
+		C.h = Dead;
+		C.died = C.seen = (float)GetTime();
+		strcpy_s(C.cfg, cfg);
+		C.at = pose.posit;
+		C.looks = 0;
+	}
+	const vrv::split::Plan plan = PlanSplit(Dead, cfg, odf);
+	if((plan.kind != vrv::split::WHOLE) && stem[0] && SpawnPieces(Dead, odf, stem, plan, pose))
+		return;
 	const Handle wreck = BuildObject(odf, GetTeamNum(Dead), pos);
 	if(wreck == 0)
 	{
@@ -508,9 +619,6 @@ void SpawnClassicWreck(Handle Dead)
 	}
 	// Every kind's first wreck, past the three followed in detail below.
 	SayOnce(odf, "built");
-	(void)PlanSplit(Dead, cfg, odf);
-	Matrix pose;
-	GetPosition2(Dead, pose);
 	SetPosition(wreck, pose);
 	const Vector own = GetVelocity(Dead);
 	Vector throwOut(own.x * kINHERIT + Between(-kSIDE, kSIDE), own.y * kINHERIT + Between(kUP_MIN, kUP_MAX),
@@ -577,6 +685,47 @@ void UpdateClassicWrecks(void)
 				T.next = now + kSAMPLE_SECONDS;
 			}
 		}
+	for(int i = 0; i < g_CorpseCount; ++i)
+	{
+		// What is there 0.2 s and 1 s after a death, within 20 m.
+		Corpse &C = g_Corpses[i];
+		if((C.looks < 2) && (now - C.died >= (C.looks ? 1.0f : 0.2f)))
+		{
+			++C.looks;
+			size_t all = 0;
+			GetAllGameObjectHandles(all, NULL);
+			std::vector<Handle> near(all);
+			std::string seen;
+			if(all && GetAllGameObjectHandles(all, near.data()))
+				for(size_t k = 0; k < all; ++k)
+				{
+					Vector p(0.0f, 0.0f, 0.0f);
+					GetPosition(near[k], p);
+					char what[64] = "";
+					if((Length(Vector(p.x - C.at.x, p.y - C.at.y, p.z - C.at.z)) > 20.0f) || !GetObjInfo(near[k], Get_CFG, what)) continue;
+					seen += std::string(seen.empty() ? "" : ", ") + what;
+				}
+			VrvLog("Wreck: %.1f s after %s died, within 20 m: %s", now - C.died, C.cfg, seen.empty() ? "nothing" : seen.c_str());
+		}
+		if(C.h == 0)
+			continue;
+		if(IsAround(C.h))
+		{
+			if(now - C.seen >= kSAMPLE_SECONDS)
+			{
+				Vector p(0.0f, 0.0f, 0.0f), n;
+				GetPosition(C.h, p);
+				VrvLog("Wreck: dead %s still there %.1f s after its death, %.2f m above the ground, %.1f m/s", C.cfg, now - C.died,
+					p.y - Ground(p, n), Length(GetVelocity(C.h)));
+				C.seen = now;
+			}
+		}
+		else
+		{
+			VrvLog("Wreck: dead %s gone %.1f s after its death", C.cfg, now - C.died);
+			C.h = 0;
+		}
+	}
 	for(int i = 0; i < g_Tracked; ++i)
 	{
 		Track &T = g_Track[i];

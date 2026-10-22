@@ -32,11 +32,19 @@ int GetODFInt(const char*,const char* block,const char* key,int* value,int fallb
     *value=(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"tier"))?wreckTier:fallback;return 1;
 }
 static bool wreckLine=true,wreckFile=true;
+// Split wrecks: the wreck's pieces' stem (none: it has no pieces), and the
+// bounds a piece names.
+static std::string pieceStem,pieceBox;
 int GetODFString(const char* file,const char* block,const char* key,size_t size,char* value,const char*) {
     if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"odf")) {
         // The craft's own line names its wreck: "ivscout.odf" -> vrv_wreck_ivscout.
         const std::string name(file);
         strcpy_s(value,size,wreckLine?("vrv_wreck_"+name.substr(0,name.size()-4)).c_str():"");return wreckLine?1:0;
+    }
+    if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"pieces")) {strcpy_s(value,size,pieceStem.c_str());return 1;}
+    if(!_stricmp(block,"VrvWreck")&&!_stricmp(key,"box")) {
+        const std::string name(file);
+        strcpy_s(value,size,name.find("_f")!=std::string::npos||name.find("_b")!=std::string::npos?pieceBox.c_str():"");return 1;
     }
     strcpy_s(value,size,!_stricmp(key,"collisionName")?(explicitCollision?"collider.fbx":""):"fixture.fbx");return 1;
 }
@@ -354,7 +362,7 @@ int main() {
         p=Decide(blow(0.05f,0.3f,0.2f,-1),half,0.2f,0.9f,0.5f,rules);
         Check(p.kind==LONG&&kLongCuts[p.cut]==0.25f&&p.broken==0,"from the back, a quarter off the back");
         p=Decide(blow(0.3f,0,0,1),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==LONG&&kLongCuts[p.cut]==0.625f&&p.broken==1,"a harder blow breaks a bigger piece off");
+        Check(p.kind==LONG&&kLongCuts[p.cut]==0.5f&&p.broken==1,"a harder blow breaks a bigger piece off");
         p=Decide(blow(0.6f,0,0,1),half,0.2f,0.9f,0.5f,rules);
         Check(p.kind==LONG&&kLongCuts[p.cut]==0.5f&&p.broken==1,"a heavy blow in two breaks half off");
         p=Decide(blow(0.6f,0,0,0.9f),half,0.2f,0.1f,0.5f,rules);
@@ -362,9 +370,12 @@ int main() {
         p=Decide(blow(0.9f,1,0,0.1f),half,0.2f,0.1f,0.5f,rules);
         Check(p.kind==THIRDS&&p.broken==1,"three pieces: struck in the side, the middle third");
         p=Decide(blow(0.05f,1,0,0.1f),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==SIDE&&kSideCuts[p.cut]==0.7f&&p.broken==1,"struck in the side's middle, the right side breaks off");
-        p=Decide(blow(0.05f,-1,0.5f,-0.2f),half,0.2f,0.9f,0.5f,rules);
-        Check(p.kind==SIDE&&kSideCuts[p.cut]==0.3f&&p.broken==0,"and the left from the left");
+        int byEnd[2]={0,0};
+        for(int i=0;i<10;++i) {
+            p=Decide(blow(0.05f,1,0,0.1f),half,0.2f,0.9f,0.15f+0.085f*i,rules);
+            if(p.kind==LONG&&kLongCuts[p.cut]!=0.5f) ++byEnd[p.broken];
+        }
+        Check(byEnd[0]>0&&byEnd[1]>0,"struck in the side's middle: either end breaks off");
         p=Decide(blow(0.05f,1,0,0.667f),half,0.2f,0.9f,0.5f,rules);
         Check(p.kind==LONG&&p.broken==1,"struck in the side near the nose, the nose breaks off");
         p=Decide(blow(0.05f,0,0,1),half,0.2f,0.9f,0.05f,rules);
@@ -396,7 +407,7 @@ int main() {
         bodies[2]={Vector(0,5,60),Vector(),Vector(),"ivtank"};
         bodies[3]={Vector(0,5,-60),Vector(),Vector(),"ivtank"};
         logs.clear();NoteWreckBlow(0,1,2,0,1000.0f);SpawnClassicWreck(1);
-        Check(Logged("Wreck split: vrv_wreck_ivscout two along, cut at 0.500, the front broken off, kick 6.0 m/s (blow 1.00 of the hull, place from owner"),
+        Check(Logged("Wreck split: vrv_wreck_ivscout two, cut at 0.50, the front broken off, kick 6.0 m/s (blow 1.00 of the hull, place from owner"),
             "a heavy killing blow from the front breaks the front half off");
         bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
         logs.clear();NoteWreckBlow(0,1,2,3,1000.0f);SpawnClassicWreck(1);
@@ -410,6 +421,34 @@ int main() {
         bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
         NoteWreckBlow(0,1,2,0,1000.0f);now+=3;Advance();
         Check(g_Blows.empty(),"old hits drop out");
+        // The killing blow is the damage of its last second: a burst counts
+        // whole, a hit a second and a half before does not.
+        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
+        logs.clear();NoteWreckBlow(0,1,2,0,300.0f);now+=0.5f;NoteWreckBlow(0,1,2,0,300.0f);SpawnClassicWreck(1);
+        Check(Logged("blow 0.60 of the hull"),"a burst's hits add up");
+        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
+        logs.clear();NoteWreckBlow(0,1,2,0,300.0f);now+=1.5f;NoteWreckBlow(0,1,2,0,300.0f);SpawnClassicWreck(1);
+        Check(Logged("blow 0.30 of the hull"),"an earlier hit is not part of the killing blow");
+    }
+    {
+        // A wreck with pieces splits into them: built where the craft was,
+        // pushed apart along its length (the front piece, broken off by a
+        // blow from ahead, hardest), each with the bounds its ODF names.
+        Reset();maxHull=1000;pieceStem="vrv_wreck_ivscout_";pieceBox="0 0 1.5 1 0.5 1.5";
+        bodies[1]={Vector(0,5,0),Vector(),Vector(),"ivscout"};
+        bodies[2]={Vector(0,5,60),Vector(),Vector(),"ivtank"};
+        NoteWreckBlow(0,1,2,0,1000.0f);SpawnClassicWreck(1);
+        const Body *back=nullptr,*front=nullptr,*whole=nullptr;
+        for(const auto& b:bodies) {
+            if(b.second.cfg=="vrv_wreck_ivscout_b50") back=&b.second;
+            if(b.second.cfg=="vrv_wreck_ivscout_f50") front=&b.second;
+            if(b.second.cfg=="vrv_wreck_ivscout") whole=&b.second;
+        }
+        Check(back&&front&&!whole,"a heavy blow from ahead splits the wreck into its back and front halves");
+        Check(front->v.z>back->v.z+8.0f&&front->v.z>4.0f,"the halves fly apart, the front one (broken off) hardest");
+        Check(front->p.y==5.0f&&back->p.y==5.0f,"both where the craft was");
+        Check(WreckBox("vrv_wreck_ivscout_f50").half.z==1.5f&&WreckBox("vrv_wreck_ivscout_f50").frame.posit.z==1.5f,"a piece's box from its ODF");
+        pieceStem.clear();
     }
     printf("PASS: %d wreck flight, bounce, roll, reload and split checks\n",checks);
 }

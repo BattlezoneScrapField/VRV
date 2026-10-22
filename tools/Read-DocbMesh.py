@@ -9,11 +9,16 @@ a 4x4 local matrix (16 f32), vertex colours (u32 count, 4 bytes each, none
 on craft), collision planes (u32 count, 4 f32 each, one a triangle),
 vertices (u32 count, 8 f32 each: position, normal, uv) and groups (u32
 count; a node without any has one more u32, 0). A group: u32 first vertex,
-vertex count, index count and first triangle, then MAT (3e510997: name, 17
+vertex count, index count and first triangle (the first u32 is the node's
+index in the files read, not a vertex), then MAT (3e510997: name, 17
 f32: diffuse 4, specular 4, power, emissive 4, ambient 4) and TEX records
 (0bfc5179: name, 8 bytes). The node's groups share one u16 index buffer
 after the last group (IDX 3f510997 and a u32 count; some packs' meshes have
-no IDX tag). Then its children: CHILD (ee514cf7) and a node, or NONE
+no IDX tag); a group's vertices follow the previous group's and its indices
+count from its own first vertex. A node's planes are one per triangle, in
+index buffer order. The game draws this hierarchy; the copy of the model
+between the root box and it (positions, normals, UVs, colours, faces, per
+node parts, face planes, then bind matrices) is not drawn (tested in play). Then its children: CHILD (ee514cf7) and a node, or NONE
 (64b83ea9); a child is followed by SIBLING (800899b8) and a node, or NONE.
 The root has no sibling part: END follows its children.
 """
@@ -39,6 +44,7 @@ def name_at(b, at):
 def node_only(b, at, out, parent, depth):
     if depth > 64:
         raise Bad("depth")
+    begin = at
     name, at = name_at(b, at)
     index, one = struct.unpack_from("<II", b, at)
     flags = b[at + 8:at + 12]
@@ -46,10 +52,12 @@ def node_only(b, at, out, parent, depth):
     colours, = struct.unpack_from("<I", b, at + 76)
     if colours > 200000:
         raise Bad("colours")
+    raw = dict(head=bytes(b[begin:at + 76]), colours=bytes(b[at + 80:at + 80 + 4 * colours]))
     at += 12 + 64 + 4 + 4 * colours
     planes, = struct.unpack_from("<I", b, at)
     if planes > 400000:
         raise Bad("planes")
+    raw["planes"] = bytes(b[at + 4:at + 4 + 16 * planes])
     at += 4 + 16 * planes
     count, = struct.unpack_from("<I", b, at)
     if count > 200000:
@@ -73,6 +81,7 @@ def node_only(b, at, out, parent, depth):
         at += 16
         if b[at:at + 4] != MAT:
             raise Bad("no MAT in %s at %d" % (name, at))
+        mat = at
         material, at = name_at(b, at + 4)
         colour = struct.unpack_from("<17f", b, at)
         at += 68
@@ -81,24 +90,37 @@ def node_only(b, at, out, parent, depth):
             t, at = name_at(b, at + 4)
             textures.append((t,) + struct.unpack_from("<2I", b, at))
             at += 8
+        # raw: its material and texture records as they are in the file.
         gs.append(dict(vstart=vstart, vcount=vcount, icount=icount, istart=3 * tstart, material=material,
-                       colours=colour, textures=textures))
+                       colours=colour, textures=textures, raw=bytes(b[mat:at])))
+    raw["idx"] = False
     if groups:
         if b[at:at + 4] == IDX:
             at += 4
+            raw["idx"] = True
         n, = struct.unpack_from("<I", b, at)
         if n != max(g["istart"] + g["icount"] for g in gs):
             raise Bad("index count %d in %s" % (n, name))
         ioffset = at + 4
         idx = struct.unpack_from("<%dH" % n, b, at + 4)
         at += 4 + 2 * n
+        # A group's vertices follow the previous group's; its indices count
+        # from its own first vertex (vbase).
+        base = 0
         for g in gs:
+            g["vbase"] = base
             g["indices"] = idx[g["istart"]:g["istart"] + g["icount"]]
-            if any(i >= count for i in g["indices"]):
+            if any(i >= g["vcount"] for i in g["indices"]):
                 raise Bad("index range in %s" % name)
-    # voffset/ioffset: where its vertices and its u16 indices start in the file.
+            base += g["vcount"]
+        if base != count:
+            raise Bad("group vertices %d of %d in %s" % (base, count, name))
+    # voffset/ioffset: where its vertices and its u16 indices start in the file;
+    # raw: its bytes up to the colours, its colours and planes, and whether its
+    # index buffer had the IDX tag (for writing the node back).
     out.append(dict(name=name, index=index, one=one, flags=flags.hex(), matrix=matrix, colours=colours,
-                    planes=planes, verts=verts, groups=gs, parent=parent, voffset=voffset, ioffset=ioffset))
+                    planes=planes, verts=verts, groups=gs, parent=parent, voffset=voffset, ioffset=ioffset,
+                    raw=raw, depth=depth))
     return at
 
 

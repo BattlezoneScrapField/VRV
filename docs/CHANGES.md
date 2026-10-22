@@ -137,8 +137,29 @@
   and half of them in three from a blow of 0.6 of the hull; the struck end
   or side breaks off, a quarter to half of the hull by power; a tenth
   through the middle; kick 2 .. 6 m/s) with three lockstep random numbers
-  and writes it to VRV.log. The wreck stays whole until its pieces' meshes
-  are cut. `tools/Read-DocbMesh.py` reads a baked mesh's node hierarchy.
+  and writes it to VRV.log. `tools/Read-DocbMesh.py` reads a baked mesh's
+  node hierarchy.
+- Split wrecks, the pieces (`WreckMesh.h`, `RuntimeFx.h`
+  `ProjectWreckPieces`, `ClassicWrecks.cpp` `SpawnPieces`): seven pieces of
+  every dark wreck mesh that can be cut (b25 f75 b50 f50 b75 f25 m50 along
+  the root box's long axis; triangles across a cut cut there; a node left
+  empty loses its geometry, flame nodes stay whole; inside walls where a
+  node was cut), each mesh with a head rebuilt from its tail (the game
+  crashes on a head that does not agree). Piece ODFs: the wreck's with the
+  piece's mesh, `[VrvWreck] box` (its bounds, for `WreckBox`) and `piece`,
+  `canCollide = false`, the fire only on the piece that holds its point;
+  the wreck names its pieces (`[VrvWreck] pieces`). Added while the bundle
+  stays under 120 MB (221 wrecks, 46.8 MB in play). The killing blow is
+  now the hull damage of the last second. Split plans use cuts at 0.25,
+  0.5 and 0.75 only (no left/right split). Test scenarios `split` and
+  `pieces` (VrvTestHooks.h); `Test-WreckMesh.ps1`.
+- VRV.log follows the first three dead craft and what is within 20 m of
+  them 0.2 s and 1 s after (the owner saw a whole scout in its own colours
+  fall beside a split wreck: the dead craft is gone within 0.1 s and no
+  other object is made; in the test scenario the blast had thrown the next
+  scout, 14 m away, which the scenario then killed, so the scenario now
+  keeps them 45 m apart). `CrashOff`: a craft's crash off under
+  `[GameObjectClass]` or `[CraftClass]`.
 - Wreck fire on a point the mesh has (`RuntimeFx.h` `ProjectWreckFire`,
   `MeshHardPoints`, `BurnPoint`; the owner: scavenger wrecks did not burn):
   110 of 478 wrecks had no `hp_` effect point in their ODF and never burned
