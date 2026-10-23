@@ -18,6 +18,7 @@ struct Object {
     Vector pos,goal,front{0,0,1};
 };
 static std::vector<Object> world(1);
+static bool reverseEnumeration;
 static std::vector<unsigned char> bytes;
 static size_t cursor;
 static int checks,failures;
@@ -39,7 +40,7 @@ static Handle GetCurrentWho(Handle h) { return world[h].who; }
 static Vector GetCurrentCommandWhere(Handle h) { return world[h].goal; }
 static void Goto(Handle h,const Vector &p,int) { world[h].cmd=CMD_GO; world[h].who=0; world[h].goal=p; }
 static void Attack(Handle h,Handle who,int) { world[h].cmd=CMD_ATTACK; world[h].who=who; }
-static bool GetAllGameObjectHandles(size_t &count,Handle *out) { count=world.size()-1; if(out) for(size_t i=0;i<count;++i) out[i]=(int)i+1; return true; }
+static bool GetAllGameObjectHandles(size_t &count,Handle *out) { count=world.size()-1; if(out) for(size_t i=0;i<count;++i) out[i]=reverseEnumeration?(int)count-(int)i:(int)i+1; return true; }
 static float GetTerrainMinX() { return terrainMin; } static float GetTerrainMaxX() { return terrainMax; }
 static float GetTerrainMinZ() { return terrainMin; } static float GetTerrainMaxZ() { return terrainMax; }
 static bool GetPathPoints(const char *name,size_t &count,float *data) {
@@ -78,7 +79,7 @@ bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false;
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairAvailable?(int)world.size()-1:0; }
 void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
 static HuntTactics::Member &MemberOf(HuntTactics &hunt,Handle h) {
     for(auto &m:hunt.m_Members) if(m.h==h) return m;
     static HuntTactics::Member missing; return missing;
@@ -311,6 +312,46 @@ int main() {
             "come down, the target is hunted again");
         world[climber].pos=Vector(60,30,0); hunt.Execute(40,10,defense);
         Check(world[climber].cmd==CMD_ATTACK,"a hunter in the air above the plain is no wall climber");
+    }
+    for(bool reversed : {false,true}) {
+        Reset(); hunt.Init(); reverseEnumeration=reversed;
+        const Handle hunter=Add(1,"CLASS_WINGMAN",0,0);
+        const Handle scavenger=Add(2,"CLASS_SCAVENGER",0,120);
+        Add(2,"CLASS_WINGMAN",0,120);
+        hunt.Start(1,{hunter},HuntTactics::CHAOS,0,10,defense,10);
+        Check(world[hunter].who==scavenger,
+            "overlapping enemy kinds use the same class tie-break across reversed object scans");
+
+        Reset(); hunt.Init(); reverseEnumeration=reversed;
+        const Handle secondHunter=Add(1,"CLASS_WINGMAN",0,0);
+        Add(2,"CLASS_WINGMAN",0,120);
+        const Handle woundedPrey=Add(2,"CLASS_WINGMAN",0,120); world[woundedPrey].health=0.5f;
+        hunt.Start(1,{secondHunter},HuntTactics::CHAOS,0,10,defense,10);
+        Check(world[secondHunter].who==woundedPrey,
+            "overlapping same-kind prey use synchronized health to break a position tie");
+
+        Reset(); hunt.Init(); reverseEnumeration=reversed;
+        const Handle thirdHunter=Add(1,"CLASS_WINGMAN",0,0);
+        Add(2,"CLASS_WINGMAN",0,120); Add(2,"CLASS_WINGMAN",0,120);
+        hunt.Start(1,{thirdHunter},HuntTactics::CHAOS,0,10,defense,10);
+        Check(world[thirdHunter].cmd==CMD_GO && world[thirdHunter].who==0,
+            "indistinguishable prey defer a new target instead of choosing a peer-local identity");
+
+        Reset(); hunt.Init(); reverseEnumeration=reversed;
+        const Handle fourthHunter=Add(1,"CLASS_WINGMAN",0,0), retained=Add(2,"CLASS_WINGMAN",0,120);
+        hunt.Start(1,{fourthHunter},HuntTactics::GROUP,0,10,defense,10);
+        Add(2,"CLASS_WINGMAN",0,120);
+        hunt.Execute(10,10,defense);
+        Check(world[fourthHunter].cmd==CMD_ATTACK && world[fourthHunter].who==retained,
+            "a later coincident twin does not cancel an already valid synchronized target");
+        Add(2,"CLASS_SCAVENGER",0,140);
+        hunt.Execute(20,10,defense);
+        Check(world[fourthHunter].cmd==CMD_ATTACK && world[fourthHunter].who==retained,
+            "a farther unique threat cannot replace a closer retained target just because its key becomes ambiguous");
+        const Handle closer=Add(2,"CLASS_SCAVENGER",0,80);
+        hunt.Execute(30,10,defense);
+        Check(world[fourthHunter].cmd==CMD_ATTACK && world[fourthHunter].who==closer,
+            "retaining an ambiguous old target still allows a genuinely closer unique threat to interrupt it");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

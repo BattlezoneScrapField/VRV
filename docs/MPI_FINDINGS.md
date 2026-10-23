@@ -36,6 +36,11 @@ and distinguishes a proposed network adapter from a proven common-turn contract.
   each peer read its own menu setting and could send craft to repair on
   different turns. Save format is HGT2 (`0x32544748`) with the per-cohort field;
   an HGT1 (`0x31544748`) save still loads and keeps the old default.
+- Hunt target collection also ranks overlapping craft by synchronized class
+  and health. New indistinguishable target identities are deferred in both
+  normal picks and immediate-threat interception; an existing valid target
+  remains active. Reversed-scan fixtures cover these cases. The extra target
+  fields are temporary scan data and change no save record.
 
 ## Transport still required
 

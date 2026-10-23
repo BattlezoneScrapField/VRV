@@ -54,7 +54,7 @@ private:
 		Vector anchor;
 		Group() : id(0),team(0),mode(CHAOS),turn(-1),repair(25),target(0),anchor(0,0,0) {}
 	};
-	struct Target { Handle h; int team,base,claims; Vector pos; };
+	struct Target { Handle h; int team,base,claims; Vector pos; char cls[64]; float health; bool unique; };
 	std::vector<Member> m_Members;
 	std::vector<Group> m_Groups;
 	int m_NextID, m_NextTurn, m_CurrentTurn;

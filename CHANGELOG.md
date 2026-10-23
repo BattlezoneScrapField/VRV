@@ -7,6 +7,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Hunt ranks overlapping targets by synchronized kind and health as well as
+  position. Indistinguishable new targets defer selection; an already valid
+  target stays in force when another identical craft overlaps it.
 - Scavengers choose equal-distance pools and base scrap keepers by synchronized
   positions. Pool selection completes before scrap orders are issued, so a
   provisional candidate cannot miss its work when a better candidate wins.

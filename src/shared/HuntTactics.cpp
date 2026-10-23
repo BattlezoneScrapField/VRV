@@ -4,6 +4,7 @@
 #include "VrvLog.h"
 #include <AiCmds.h>
 #include <algorithm>
+#include <cmath>
 #include <limits.h>
 #include <math.h>
 #include <string.h>
@@ -154,16 +155,19 @@ bool HuntTactics::Restore(Handle h)
 	}
 	return false;
 }
-// Prey at an equal distance are ranked by their synchronized position and
-// team, never by enumeration order: two peers that list the objects in a
-// different order still attack the same one.
-static bool TargetKeyLess(const Vector &a,int aTeam,int aBase,const Vector &b,int bTeam,int bBase)
+// Prey at an equal distance are ranked by synchronized state, never by a
+// local handle or enumeration order. Kind and health separate overlapping
+// craft; indistinguishable keys cannot name a new target on every peer.
+static bool TargetKeyLess(const Vector &a,int aTeam,int aBase,const char *aClass,float aHealth,
+	const Vector &b,int bTeam,int bBase,const char *bClass,float bHealth)
 {
 	if(aTeam!=bTeam) return aTeam<bTeam;
 	if(aBase!=bBase) return aBase<bBase;
 	if(a.x!=b.x) return a.x<b.x;
 	if(a.z!=b.z) return a.z<b.z;
-	return a.y<b.y;
+	if(a.y!=b.y) return a.y<b.y;
+	const int kind=strcmp(aClass,bClass);
+	return kind!=0 ? kind<0 : aHealth<bHealth;
 }
 void HuntTactics::Collect(std::vector<Target> &Targets) const
 {
@@ -175,27 +179,34 @@ void HuntTactics::Collect(std::vector<Target> &Targets) const
 		const Handle h=objects[i]; if(!h || !IsAround(h) || !IsAlive2(h) || GetTeamNum(h)<=0) continue;
 		char c[64]=""; GetObjInfo(h,Get_GOClass,c);
 		if(!HuntPrey(c) && !HuntBase(c)) continue;
-		Target t; t.h=h; t.team=GetTeamNum(h); t.base=HuntBase(c)?1:0; t.claims=0; t.pos=HuntPosition(h);
+		Target t={}; t.h=h; t.team=GetTeamNum(h); t.base=HuntBase(c)?1:0; t.pos=HuntPosition(h);
+		if(!std::isfinite(t.pos.x) || !std::isfinite(t.pos.y) || !std::isfinite(t.pos.z)) continue;
+		strcpy_s(t.cls,c); const float health=GetHealth(h); t.health=std::isfinite(health)?health:0.0f;
 		for(size_t m=0;m<m_Members.size();++m) if(m_Members[m].target==h) ++t.claims;
 		Targets.push_back(t);
 	}
-	std::sort(Targets.begin(),Targets.end(),[](const Target &a,const Target &b){
-		return TargetKeyLess(a.pos,a.team,a.base,b.pos,b.team,b.base); });
+	const auto before=[](const Target &a,const Target &b){
+		return TargetKeyLess(a.pos,a.team,a.base,a.cls,a.health,b.pos,b.team,b.base,b.cls,b.health); };
+	std::sort(Targets.begin(),Targets.end(),before);
+	for(size_t i=0;i<Targets.size();++i)
+		Targets[i].unique=(i==0 || before(Targets[i-1],Targets[i])) &&
+			(i+1==Targets.size() || before(Targets[i],Targets[i+1]));
 }
 Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange,Handle Avoid) const
 {
-	Handle best=0; float score=1.0e30f; Vector bestPos(0,0,0); int bestTeam=0,bestBase=0;
+	Handle best=0; float score=1.0e30f;
 	for(size_t i=0;i<Targets.size();++i)
 	{
 		const Target &t=Targets[i];
+		if(!t.unique) continue; // Retain existing valid targets; defer new ambiguous identities.
 		if(Avoid && t.h==Avoid) continue;
 		if(!Inside(t.pos) || (MaxRange>0 && DistanceXZ(From,t.pos)>MaxRange)) continue;
 		if(t.team==Team || IsTeamAllied(Team,t.team) || (t.base!=0)!=Bases || (MaxClaims>0 && t.claims>=MaxClaims)) continue;
 		// Field prey first; units still inside their base are part of the assault phase.
 		if(!Bases && Defense.NearEnemyBase(Team,t.pos,240.0f)) continue;
 		const float value=DistanceXZ(From,t.pos)+180.0f*t.claims;
-		if(value<score || (value==score && TargetKeyLess(t.pos,t.team,t.base,bestPos,bestTeam,bestBase)))
-		{ score=value; best=t.h; bestPos=t.pos; bestTeam=t.team; bestBase=t.base; }
+		// Collect already orders equal scores by the complete canonical key.
+		if(value<score) { score=value; best=t.h; }
 	}
 	return best;
 }
@@ -457,7 +468,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
 			// Answer an immediate field threat without pausing unrelated cohorts.
 			float close=150.0f; Handle danger=0;
 			for(size_t t=0;t<targets.size();++t)
-				if(!targets[t].base && targets[t].h!=m.avoid && HuntEnemy(g.team,targets[t].h) && Inside(targets[t].pos) &&
+				if((targets[t].unique || targets[t].h==target) && !targets[t].base && targets[t].h!=m.avoid && HuntEnemy(g.team,targets[t].h) && Inside(targets[t].pos) &&
 					(g.mode!=CHAOS || !Defense.NearEnemyBase(g.team,targets[t].pos,240.0f)))
 				{ const float d=DistanceXZ(pos,targets[t].pos); if(d<close) { close=d; danger=targets[t].h; } }
 			if(danger) target=danger;
