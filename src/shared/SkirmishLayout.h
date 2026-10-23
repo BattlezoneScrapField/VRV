@@ -16,10 +16,12 @@ namespace SkirmishLayout
 
 	// Ten units fit in a command group. Prefer the same role, then an empty
 	// group, then share the least occupied group. Never use teammate slots.
-	inline int ChooseSquadGroup(int Last, const int *Count, const bool *Matching, const bool *Preferred = 0)
+	inline int ChooseSquadGroup(int Last, const int *Count, const bool *Matching, const bool *Preferred = 0, int Needed = 1)
 	{
+		if(Needed < 1 || Needed > 10) return -1;
+		const int limit = 10 - Needed;
 		for(int g = 1; g <= Last; ++g)
-			if(Matching[g] && (Count[g] > 0) && (Count[g] < 10))
+			if(Matching[g] && (Count[g] > 0) && (Count[g] <= limit))
 				return g;
 		for(int g = 1; g <= Last; ++g)
 			if(Count[g] == 0)
@@ -30,13 +32,13 @@ namespace SkirmishLayout
 		if(Preferred)
 		{
 			for(int g = 1; g <= Last; ++g)
-				if(Preferred[g] && Count[g] < 10 && ((best < 0) || Count[g] > Count[best]))
+				if(Preferred[g] && Count[g] <= limit && ((best < 0) || Count[g] > Count[best]))
 					best = g;
 			if(best >= 0)
 				return best;
 		}
 		for(int g = 1; g <= Last; ++g)
-			if((Count[g] < 10) && ((best < 0) || (Count[g] < Count[best])))
+			if((Count[g] <= limit) && ((best < 0) || (Count[g] < Count[best])))
 				best = g;
 		return best;
 	}

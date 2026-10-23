@@ -44,6 +44,13 @@ and distinguishes a proposed network adapter from a proven common-turn contract.
 
 ## Transport still required
 
+Runtime command-group recovery snapshots candidates before assigning groups.
+It orders synchronized prior group, case-insensitive role and place; identical
+keys share one capacity-checked destination. The existing group chooser accepts
+a required batch size, retaining its original one-unit default. The production
+group fixture reverses object scans and remaps handles independently, checking
+manual groups, FFA ranges, capacity, deferred twins and resumed recovery.
+
 Scavenger pool selection, native Find Pool batches and base scrap keeper ties
 now compare synchronized craft/pool positions. Pool selection finishes before
 scrap redistribution: an earlier provisional winner no longer skips its work

@@ -2813,6 +2813,8 @@ void UnitOrders::StackIntoSameGroup(Handle h)
 void UnitOrders::ConsolidateGroups(int Team)
 {
 	const int maxGroup = MaxVisibleSquadGroup();
+	struct Recovery { Handle h; int oldGroup; char role[64]; Vector pos; };
+	std::vector<Recovery> pending;
 	std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
@@ -2830,10 +2832,34 @@ void UnitOrders::ConsolidateGroups(int Team)
 		// visible player group; only recover inaccessible teammate slots.
 		if(!IsSquadCraft(h) || GetGroup(h) <= maxGroup)
 			continue;
-		const int oldGroup = GetGroup(h);
-		const int chosen = SetAutomaticSquadGroup(h);
-		if(chosen > 0 && chosen != oldGroup)
-			VrvLog("ConsolidateGroups: recovered inaccessible unit %d from %d to %d", h, oldGroup, chosen);
+		Recovery entry={}; entry.h=h; entry.oldGroup=GetGroup(h);
+		UnitGroupRoleKey(h,entry.role,sizeof(entry.role)); GetPosition(h,entry.pos);
+		if(std::isfinite(entry.pos.x) && std::isfinite(entry.pos.y) && std::isfinite(entry.pos.z)) pending.push_back(entry);
+	}
+	// Allocation changes group counts, so snapshot and order the complete
+	// recovery set before assigning anything. Native handles never rank it.
+	const auto before=[](const Recovery &a,const Recovery &b) {
+		if(a.oldGroup!=b.oldGroup) return a.oldGroup<b.oldGroup;
+		const int role=_stricmp(a.role,b.role); if(role) return role<0;
+		if(a.pos.x!=b.pos.x) return a.pos.x<b.pos.x;
+		if(a.pos.z!=b.pos.z) return a.pos.z<b.pos.z;
+		return a.pos.y<b.pos.y;
+	};
+	std::sort(pending.begin(),pending.end(),before);
+	for(size_t i=0;i<pending.size();)
+	{
+		size_t end=i+1;
+		while(end<pending.size() && !before(pending[i],pending[end]) && !before(pending[end],pending[i])) ++end;
+		// Indistinguishable craft take one group together. Reserving the whole
+		// batch avoids a local winner for the last slot of a partly full group.
+		const int chosen=end-i<=10 ? SetAutomaticSquadGroup(pending[i].h,(int)(end-i)) : -1;
+		if(chosen>0)
+			for(size_t j=i;j<end;++j)
+			{
+				if(j!=i) SetGroup(pending[j].h,chosen);
+				VrvLog("ConsolidateGroups: recovered inaccessible unit %d from %d to %d",pending[j].h,pending[j].oldGroup,chosen);
+			}
+		i=end;
 	}
 }
 

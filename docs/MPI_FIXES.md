@@ -30,8 +30,12 @@ The old range extended to 10 and excluded group 1 when assigning units.
 
 The new allocation prefers a compatible group, an empty visible group,
 then a visible group with room to share. It never exceeds ten members.
-Periodic recovery moves inaccessible or ungrouped squads back into that
-range even with optional group merging off. Automatic production waits
+Periodic recovery moves squads from inaccessible teammate slots back into that
+range even with optional group merging off. Visible manual groups and deliberate
+ungrouping remain intact. Recovery ranks the shared prior group, role and position;
+indistinguishable units reserve room for their whole batch before any moves.
+They wait if no group can hold the batch, rather than choosing a different
+partial winner on each peer. Automatic production waits
 when the squad capacity is exhausted. Starting human service trucks are
 discovered after players exist and start Heal All if still idle.
 

@@ -7,6 +7,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Recovery of units in inaccessible command groups uses the same group/role/
+  position order on every peer. Coincident units move together only when a
+  visible group has room for the whole batch; manual groups remain intact.
 - Hunt ranks overlapping targets by synchronized kind and health as well as
   position. Indistinguishable new targets defer selection; an already valid
   target stays in force when another identical craft overlaps it.

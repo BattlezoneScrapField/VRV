@@ -715,8 +715,9 @@ inline bool IsCombatGroupClass(const char *ObjClass)
 	return false;
 }
 
-inline int SetAutomaticSquadGroup(Handle h)
+inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 {
+	if(Needed < 1 || Needed > 10) return -1;
 	if(!h || !IsAround(h) || IsPlayer(h) || !IsCraftButNotPerson(h) || IsBuilding(h))
 		return -1;
 	char cls[64] = "";
@@ -753,7 +754,7 @@ inline int SetAutomaticSquadGroup(Handle h)
 		combat[group] = combat[group] || IsCombatGroupClass(otherClass);
 		++counts[group];
 	}
-	const int chosen = SkirmishLayout::ChooseSquadGroup(last, counts, matching, IsCombatGroupClass(cls) ? combat : NULL);
+	const int chosen = SkirmishLayout::ChooseSquadGroup(last, counts, matching, IsCombatGroupClass(cls) ? combat : NULL, Needed);
 	if(chosen > 0)
 		SetGroup(h, chosen);
 	return chosen;

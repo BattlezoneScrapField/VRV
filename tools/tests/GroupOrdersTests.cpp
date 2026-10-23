@@ -1,4 +1,6 @@
 #include <vector>
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <string.h>
 #include <stdio.h>
@@ -9,8 +11,11 @@
 #include "ControllerFixtureInit.h"
 #include "SkirmishLayout.h"
 
-struct Object { int team, group; const char *cls; const char *odf; };
+struct Object { int team, group; const char *cls; const char *odf; Vector pos; };
 static std::vector<Object> objects;
+static bool remappedHandles, reverseEnumeration;
+static Handle HandleAt(int index) { return remappedHandles ? 70000-index*17 : index+1; }
+static int IndexOf(Handle h) { return remappedHandles ? (70000-h)/17 : h-1; }
 static bool teamplay = true;
 static int checks;
 static void Check(bool Pass, const char *What)
@@ -18,27 +23,28 @@ static void Check(bool Pass, const char *What)
 	++checks;
 	if(!Pass) { fprintf(stderr, "FAIL: %s\n", What); exit(1); }
 }
-static Handle Add(const char *Class, const char *ODF, int Group, int Team = 1)
+static Handle Add(const char *Class, const char *ODF, int Group, int Team = 1, Vector Pos = Vector())
 {
-	objects.push_back({ Team, Group, Class, ODF });
-	return (Handle)objects.size();
+	objects.push_back({ Team, Group, Class, ODF, Pos });
+	return HandleAt((int)objects.size()-1);
 }
-static bool IsAround(Handle h) { return h > 0 && (size_t)h <= objects.size(); }
+static bool IsAround(Handle h) { const int i=IndexOf(h); return i>=0 && (size_t)i<objects.size() && HandleAt(i)==h; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsPlayer(Handle) { return false; }
 static bool IsDeployed(Handle) { return false; }
-static bool IsBuilding(Handle h) { return !_stricmp(objects[h - 1].cls, "CLASS_RECYCLER"); }
+static bool IsBuilding(Handle h) { return !_stricmp(objects[IndexOf(h)].cls, "CLASS_RECYCLER"); }
 static bool IsCraftButNotPerson(Handle h) { return IsAround(h) && !IsBuilding(h); }
 static bool IsTeamplayOn() { return teamplay; }
-static int GetTeamNum(Handle h) { return objects[h - 1].team; }
-static int GetGroup(Handle h) { return objects[h - 1].group; }
-static void SetGroup(Handle h, int Group) { objects[h - 1].group = Group; }
+static int GetTeamNum(Handle h) { return objects[IndexOf(h)].team; }
+static int GetGroup(Handle h) { return objects[IndexOf(h)].group; }
+static void SetGroup(Handle h, int Group) { objects[IndexOf(h)].group = Group; }
+void GetPosition(Handle h, Vector &out) { out=objects[IndexOf(h)].pos; }
 enum { Get_GOClass, Get_CFG };
-static void GetObjInfo(Handle h, int Kind, char *Out) { strcpy_s(Out, 64, Kind == Get_CFG ? objects[h - 1].odf : objects[h - 1].cls); }
+static void GetObjInfo(Handle h, int Kind, char *Out) { strcpy_s(Out, 64, Kind == Get_CFG ? objects[IndexOf(h)].odf : objects[IndexOf(h)].cls); }
 static bool GetAllGameObjectHandles(size_t &Count, Handle *Out)
 {
 	Count = objects.size();
-	if(Out) for(size_t i = 0; i < Count; ++i) Out[i] = (Handle)i + 1;
+	if(Out) for(size_t i = 0; i < Count; ++i) Out[i] = HandleAt((int)(reverseEnumeration?Count-1-i:i));
 	return true;
 }
 static void CleanODFName(char *) {} // Fixture ODF names already have no path or extension.
@@ -101,5 +107,61 @@ int main()
 #else
 	Check(false, "spawn-time group allocation is missing");
 #endif
+	for(bool remapped : {false,true}) for(bool reversed : {true,false}) {
+		objects.clear(); remappedHandles=remapped; reverseEnumeration=reversed; teamplay=true;
+		const Handle scout=Add("CLASS_WINGMAN","ivscout_vsr",7);
+		const Handle rocket=Add("CLASS_ASSAULTTANK","ivrocket_vsr",8);
+		const Handle foreign=Add("CLASS_WINGMAN","ivtank_vsr",8,2);
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(scout)==1 && GetGroup(rocket)==2,
+			"recovery preserves the same old-group order across reversed scans and remapped peer handles");
+		Check(GetGroup(foreign)==8,"recovery never changes another human team's groups");
+
+		objects.clear();
+		for(int i=0;i<9;++i) Add("CLASS_WINGMAN","ivscout_vsr",1);
+		const Handle left=Add("CLASS_WINGMAN","ivscout_vsr",7,1,Vector(-20,0,0));
+		const Handle right=Add("CLASS_WINGMAN","ivscout_vsr",7,1,Vector(20,0,0));
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(left)==1 && GetGroup(right)==2,
+			"same-kind recovery ties use synchronized place before filling the last matching vacancy");
+
+		objects.clear();
+		for(int i=0;i<9;++i) Add("CLASS_WINGMAN","ivscout_vsr",1);
+		const Handle twinA=Add("CLASS_WINGMAN",remapped?"IVSCOUT_VSR":"ivscout_vsr",7);
+		const Handle twinB=Add("CLASS_WINGMAN","ivscout_vsr",7);
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(twinA)==2 && GetGroup(twinB)==2,
+			"coincident recovery twins reserve one whole visible group instead of choosing who gets a last slot");
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(twinA)==2 && GetGroup(twinB)==2,"repeated recovery preserves the now-visible twin group");
+		int twinCounts[6]={}; for(const auto &o:objects) if(o.group>=1 && o.group<=5) ++twinCounts[o.group];
+		Check(twinCounts[1]==9 && twinCounts[2]==2,"batch recovery neither fills a partial vacancy nor exceeds ten members");
+
+		objects.clear();
+		for(int g=1;g<=5;++g) for(int i=0;i<(g==1?9:10);++i) Add("CLASS_WINGMAN","ivscout_vsr",g);
+		const Handle waitA=Add("CLASS_WINGMAN","ivscout_vsr",7),waitB=Add("CLASS_WINGMAN","ivscout_vsr",7);
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(waitA)==7 && GetGroup(waitB)==7,
+			"an indistinguishable batch with insufficient capacity defers without a peer-local partial winner");
+		objects[IndexOf(waitB)].pos.x=1;
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(waitA)==1 && GetGroup(waitB)==7,
+			"once a batch separates, the same logical craft can use the remaining vacancy on both peers");
+
+		objects.clear();
+		for(int i=0;i<11;++i) Add("CLASS_WINGMAN","ivscout_vsr",7);
+		orders.ConsolidateGroups(1);
+		bool deferred=true; for(const auto &o:objects) deferred=deferred && o.group==7;
+		Check(deferred,"an indistinguishable batch larger than one native squad never partially overflows a visible group");
+
+		objects.clear(); teamplay=false;
+		const Handle visibleSeven=Add("CLASS_WINGMAN","ivscout_vsr",7);
+		const Handle visibleEight=Add("CLASS_ASSAULTTANK","ivrocket_vsr",8);
+		const Handle invalidTen=Add("CLASS_WINGMAN","ivtank_vsr",10);
+		orders.ConsolidateGroups(1);
+		Check(GetGroup(visibleSeven)==7 && GetGroup(visibleEight)==8,"FFA preserves native visible groups seven and eight on either peer");
+		Check(GetGroup(invalidTen)>=1 && GetGroup(invalidTen)<=9,"FFA still recovers a genuinely inaccessible group into its own visible range");
+	}
+	remappedHandles=reverseEnumeration=false;
 	printf("PASS: %d executed manual-group, starting-medic and combat-overflow checks.\n", checks);
 }
