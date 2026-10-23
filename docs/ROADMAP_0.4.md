@@ -70,8 +70,9 @@ Each step lists what is checked and how it is known to be done.
   in every world), which also makes AI craft of those kinds jump. Test both
   with two machines.
 - The sole host: its local keys and live Esc settings are a network game's
-  simulation too; with others joining later they part nothing today (they
-  stop and the join state carries the result), but each is checked again.
+  simulation too. Guards stop local edits when remote players are present,
+  and mission state has join serialization. These mechanisms do not prove a
+  safe transition: compare both clients through joins, lag and resyncs.
 - VRV's MPI settings (orders, Heal All, jets, shields) as lobby netvars set
   by the host, the same for everybody, instead of defaults.
 
