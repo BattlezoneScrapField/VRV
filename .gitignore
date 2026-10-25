@@ -40,3 +40,12 @@ decompiled/
 
 # Windows folder settings written by Explorer and cloud sync tools.
 desktop.ini
+
+# Third-party audio (Unreal Tournament announcer) kept for local trials only:
+# 8.8 MB of someone else's sound files, nothing in src/ reads them yet.
+/sound/amx_ultrakill/
+
+# Hash inventories and the prepared-package note are generated for one build
+# (New-WorkshopRelease.ps1); they go stale with the next one.
+/workshop/PREPARED_PACKAGE.json
+/workshop/CONTENT_SHA256SUMS.txt
