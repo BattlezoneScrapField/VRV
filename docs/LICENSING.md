@@ -17,7 +17,7 @@ establish new upstream permission or verify current external licensing terms.
 |---|---|
 | GitLab repository (gitlab.com/vacuum34/vrv) | VRV source (`src/`), VRV's own data (`mod/`), vacuum34's splash art (`splashscreen/`, without screen 8) and sound pack (`sound/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
 | New release ZIP | Five VRV mission DLLs, the explicit reviewed data inventory, installer, generators, documentation, checksums |
-| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, VRV Setup with the generators, documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview. The native item (0.3.9+) also carries vacuum34's ten own maps |
+| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, the runtime recipes (`VRV/RuntimeRecipes/`), documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview. The native item (0.3.9+) also carries vacuum34's ten own maps and contains no setup script, generator or installer |
 
 `tools/Get-PackageData.ps1` selects 22 reviewed source files: the VRV config,
 15 generated Instant Action pages, four generated Escape pages and the two
@@ -75,9 +75,12 @@ sentinels, and prove those input files remain unchanged.
 
 ## Data made on the player's computer
 
-The installer (`install.ps1`) and VRV Setup (`workshop/setup`) write these
-from the files the player already has installed. They stay on that computer
-and are never uploaded:
+The native Workshop item ships recipes, not copies: a mission start builds
+these in the player's profile from the files that player already has installed
+(`VRV/RuntimeRecipes/` read by `src/shared/WorkshopBootstrap.cpp`). The release
+ZIP's installer (`install.ps1`) and the retired developer generator
+(`workshop/setup`, only behind `-LegacyDeveloperSetup`) build the same files on
+disk. They stay on that computer and are never uploaded:
 
 | Generated | Made from | Owners of the source files |
 |---|---|---|
@@ -87,7 +90,9 @@ and are never uploaded:
 | `LuaMission.dll` | Stock copy | Stock game |
 
 Shipping any of these pre-made would redistribute other authors' work. That
-is why VRV makes them locally and why the Workshop item needs VRV Setup.
+is why VRV makes them locally: the native item generates them inside the game
+at mission start, so a subscriber never runs a setup script, command file or
+PowerShell window.
 
 ## Permissions to ask for before a public release
 
