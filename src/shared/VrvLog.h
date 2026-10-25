@@ -5,7 +5,8 @@
 
 // Appends one line to VRV.log in the VRV profile folder (ProfilePath.h:
 // My Games\Battlezone Combat Commander\VRV). The file is started
-// fresh the first time a DLL writes to it after loading.
+// fresh the first time a DLL writes to it after loading, after archiving its
+// previous contents. Nine timestamped archives plus VRV.log are retained.
 //
 // Local file output only: safe to call from lockstep code, but never let
 // game state depend on it.

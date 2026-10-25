@@ -101,6 +101,10 @@ try {
         }
         Assert ([IO.File]::ReadAllText((Join-Path $out 'bzgame_command.cfg')).Contains('control.command.item0.trigger')) 'Native recycle dispatch lost.'
         Assert ([IO.File]::ReadAllText((Join-Path $out 'bzgame_command.cfg')).Contains('script.vrv.tactical.key7')) 'Defend command callback missing.'
+        $projectedKeys=[IO.File]::ReadAllText((Join-Path $out 'bzgame_keys.cfg'))
+        foreach($key in 0..9) {
+            Assert (-not [regex]::IsMatch($projectedKeys,'Bind\("[^"\r\n]*\b'+$key+'"')) "Native runtime must preserve mode_select for squad member $key."
+        }
     }
     Write-Host "PASS: $script:checks generator parity, source refresh and bundle ownership checks."
 } finally {

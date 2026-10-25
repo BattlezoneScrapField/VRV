@@ -9,6 +9,21 @@ computer opponents and new orders for your units. What is new is listed in
 This is a test build. Thanks for trying it; bug reports are the point.
 Russian instructions are included in the archive as `docs/README.ru.md`.
 
+Player and computer Scrap bonuses now default to **0 / None** in IA and MPI.
+Starting reserves are separate from these recurring bonuses. Each producer's
+new **0 AutoBuild** switch starts Off and uses its selected VRV Orders unit
+as soon as that unit is affordable. The local profile retains `VRV.log` and
+nine timestamped `VRV-*.log` archives (ten logs total).
+
+The local `vrv_latest_start.bat` and `vrv_latest_start_mpi.bat` launchers show
+the prepared VRV version to the left of Instant Action in the main menu.
+Packaging with `tools/New-WorkshopRelease.ps1 -Source ... -TestTag T299-motion`
+adds `TEST T299-motion` below it; omit `-TestTag` for an ordinary build.
+The launcher refreshes this local menu addition from the installed originals
+and the package metadata. Generated upstream menu content stays in the local
+VRV profile, outside the upload package. A fresh Steam-only launch without
+this local preparation does not yet have the main-menu label.
+
 ## You need
 
 - Battlezone Combat Commander on Steam.

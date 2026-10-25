@@ -11,6 +11,7 @@
 #define private public
 #include "UnitOrders.h"
 #include "UnitRadio.h"
+#include "EngineCommandInput.h"
 #undef private
 #include "ControllerFixtureInit.h"
 
@@ -50,9 +51,21 @@ static void IFace_Activate(const char *Name) { ++activations; active[Name] = tru
 static void IFace_Deactivate(const char *Name) { ++activations; active[Name] = false; }
 static bool IFace_IsActive(const char *Name) { return active[Name]; }
 static bool IFace_IsVisible(const char *Name) { return visible[Name]; }
-static void IFace_ConsoleCmd(const char *Name) { commands.push_back(Name); }
+static void IFace_ConsoleCmd(const char *Name) {
+	commands.push_back(Name);
+	if(!strcmp(Name,"control.command.cancel")) vrv::input::NativeContextChanged();
+}
+// The production diagnostic writes its own file; the fixture has no disk.
+static bool DoesFileExist(const char *) { return false; }
+// Windows' key state and foreground window, the production digit reader's
+// only inputs: the fixture types into them.
+static int fixtureKeys[256];
+static bool foreground=true;
+static int JetKeyState(int key) { return (key > 0 && key < 256) ? fixtureKeys[key] : 0; }
+static bool GameWindowForeground() { return foreground; }
 static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:row2, _TRUNCATE); }
 static bool IsNetworkOn() { return network; }
+bool Read(void*,int) {return false;} // Runtime-load failure still retires old UI requests.
 static bool ImServer() { return server; }
 static int CountPlayers() { return players; }
 static int GetCurWorld() { return world; }
@@ -79,8 +92,13 @@ enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFE
 	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE };
 static void SetCommand(Handle h, int command, int priority) {
 	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
+	if(!strcmp(ObjectFor(h).cls,"CLASS_APC")) return; // Native APC can consume unsupported Hunt before the next dispatch tick.
 	roleOrders.push_back(h);
 	ObjectFor(h).command=command;
+}
+static int RequestApcRaid(void*,int,const std::vector<Handle>& units) {
+	for(Handle h:units) {roleOrders.push_back(h);ObjectFor(h).command=CMD_GO;}
+	return static_cast<int>(units.size());
 }
 static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
 static bool IsSquadCraft(Handle) {return false;}
@@ -129,6 +147,12 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 	return (int)units.size();
 }
 #include "mpi_ui_impl.inc"
+#include "native_commands_impl.inc"
+static int runtimeReleases;
+static void ReleaseWorkshopRuntimeData() {++runtimeReleases;}
+struct instantMission {void PostRun();};
+struct Strategy02 {void PostRun();};
+#include "mission_postrun_impl.inc"
 
 static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 {
@@ -145,6 +169,57 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 
 int main()
 {
+	for(int i=0;i<5;++i) commandCRC[i]=100+i;
+	for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
+	for(bool mpi:{false,true}) for(int key:{6,7,8}) for(bool timerBeforeDigit:{false,true}) {
+		UnitOrders selectionUi;selectionUi.m_HealVars=true;
+		network=mpi;server=true;players=1;world=1;distinctWorldHandles=true;
+		row2="Go To Nav";row6="";
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		objects.assign(9,{1,"CLASS_WINGMAN",true});
+		selectionUi.ClearTacticalInput();selectionUi.UpdateCommandPanel();
+		NativeCommandInput(commandContextCRC[0]); // ~: native list opens immediately.
+		row2="Scout";
+		if(timerBeforeDigit) selectionUi.PollTacticalInput(true);
+		const auto beforeCommands=commands.size();const int beforeOrders=hunted+defended+securedUnits;
+		NativeCommandInput(commandCRC[key-5]); // The native handler selects this member.
+		for(auto &object:objects) object.selected=false;
+		objects[key-1].selected=true;row2="Go To Nav";
+		world=0;selectionUi.ApplyTacticalInput(10);
+		Check(hunted+defended+securedUnits==beforeOrders&&commands.size()==beforeCommands,
+			"F4 tilde 6/7/8 selects a member without issuing an old squad order or closing the panel");
+		world=1;selectionUi.PollTacticalInput(true);
+		Check(active["VrvCommand7"]&&active["VrvCommand8"],"the selected member's commands remain available after its real UI refresh");
+		selectionUi.ClearTacticalInput();
+	}
+	for(bool mpi:{false,true}) for(int key:{6,7,8}) {
+		UnitOrders selectionUi;selectionUi.m_HealVars=true;
+		network=mpi;players=1;world=1;distinctWorldHandles=true;
+		objects.assign(9,{1,"CLASS_WINGMAN",true});row2="Go To Nav";
+		selectionUi.ClearTacticalInput();selectionUi.UpdateCommandPanel();
+		NativeCommandInput(commandCRC[key-5]); // Genuine order, then a new member list.
+		NativeCommandInput(commandContextCRC[0]);row2="Scout";
+		const auto beforeCommands=commands.size();const int beforeOrders=hunted+defended+securedUnits;
+		world=0;FlushTacticalMenuClose();selectionUi.ApplyTacticalInput(10);FlushTacticalMenuClose();
+		Check(hunted+defended+securedUnits==beforeOrders+9,"a context change preserves the genuine order already accepted for its squad");
+		Check(commands.size()==beforeCommands,"an older accepted order cannot close the newly opened member list");
+		selectionUi.ClearTacticalInput();
+	}
+	// A delayed retry from a previous row press must not close a later page.
+	CloseTacticalMenu(vrv::input::PanelEpoch());
+	Check(MenuCloseRequest(),"a current row press schedules its deferred close retry");
+	NativeCommandInput(commandContextCRC[0]);
+	const auto beforeRetry=commands.size();FlushTacticalMenuClose();
+	Check(commands.size()==beforeRetry&&!MenuCloseRequest(),"opening tilde retires an older pending close without closing the new page");
+	CloseTacticalMenu(vrv::input::PanelEpoch());
+	const auto beforeValidRetry=commands.size();FlushTacticalMenuClose();FlushTacticalMenuClose();
+	Check(commands.size()==beforeValidRetry+1&&!MenuCloseRequest(),"a close retry still runs once when the player has not changed pages");
+	CloseTacticalMenu(vrv::input::PanelEpoch());UnitOrders::ClearTacticalInput();
+	const auto beforeResetRetry=commands.size();FlushTacticalMenuClose();
+	Check(commands.size()==beforeResetRetry,"mission reset discards pending UI closes");
+	network=false;players=2;world=0;distinctWorldHandles=false;objects.clear();commands.clear();
+	row2="Go To Nav";
+	hunted=defended=securedUnits=0;
 	network=true; distinctWorldHandles=true; world=2;
 	UnitRadio::ObserveSelection({HandleFor(42)});
 	world=0;
@@ -177,6 +252,7 @@ int main()
 		}
 	}
 	UnitOrders ui;
+	ui.SetAirRaidHandler(RequestApcRaid,&roleOrders);
 	visible["|CommandPanel"] = visible["|CommandPanel.Command2"] = true;
 	objects.push_back({ 1, "CLASS_WINGMAN", true });
 	CheckRows(ui, 3, "combat selection exposes Defend 7 and Secure Pools 8");
@@ -338,12 +414,21 @@ int main()
 	values["control.group.select2"]=values["control.group.select3"]=1;
 	world=1;values["vrv.orders.hunttrigger"]=1;
 	const int beforeGroups=hunted;
+	vrv::motion::trace.Reset(true);
 	ui.PollTacticalInput();
 	Check(SoloTacticalQueue().size()==1,
 		"native MPI group toggles capture the union of selected friendly groups without script-selection bits");
+	const auto request=SoloTacticalQueue()[0].diagnosticRequest;
+	Check(request!=0,"captured production UI request has a local diagnostic correlation identity");
 	values["control.group.select2"]=values["control.group.select3"]=0;
 	world=0;ui.ApplyTacticalInput(10);
 	Check(hunted==beforeGroups+2 && huntSelection==std::vector<Handle>({1,2}),"group snapshot is unaffected by later UI selection changes");
+	{
+		vrv::motion::Batch observed;vrv::motion::trace.Drain(observed,true);int correlated=0;
+		for(int i=0;i<observed.count;++i) if(observed.events[i].kind==vrv::motion::Kind::Request && observed.events[i].request==request) ++correlated;
+		Check(correlated==3,"actual UI capture, authority application and result retain one diagnostic request id");
+	}
+	vrv::motion::trace.Reset(false);
 	// Internet MPI uses different engine slots for the same sequence in each
 	// world. The old same-handle fixture concealed the real Workshop failure.
 	distinctWorldHandles=true;
@@ -586,5 +671,267 @@ int main()
 	for(int i=0;i<15;++i) ui.PollNativeFollow();
 	objects[1].selected=true; ui.PollNativeFollow();
 	Check(commands.size()==expired,"unacknowledged native selection expires without a delayed surprise order");
+	// Native keyboard command dispatch does not emit GUI PressCommand events.
+	network=true;server=true;players=1;world=1;distinctWorldHandles=false;
+	ui.ClearTacticalInput();ui.m_ReactiveGoto=1;objects={{1,"CLASS_WINGMAN",true}};
+	visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;row2="Go To Nav";
+	for(int key:{6,7,8}) {
+		const auto beforeCommands=commands.size();
+		Check(ui.NativeCommandKey(key),"native keyboard dispatch consumes an eligible tactical key");
+		Check(SoloTacticalQueue().size()==1 && commands.size()==beforeCommands+1 && commands.back()=="control.command.cancel",
+			"native keyboard captures once and cancels the native order before returning");
+		world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(SoloTacticalQueue().empty(),"native keyboard request reaches the authoritative controller once");
+	}
+	for(const char* nativeMenu:{"Scout","Tank","Nav Beacon","Factory"}) {
+		row2=nativeMenu;const auto before=commands.size();
+		for(int key:{6,7,8,9}) Check(!ui.NativeCommandKey(key),"unit, producer and navigation submenus retain native numeric input");
+		Check(commands.size()==before && SoloTacticalQueue().empty(),"native fallback is not reentered from the mission DLL");
+	}
+	row2="Go To Nav";players=2;
+	Check(!ui.NativeCommandKey(7)&&SoloTacticalQueue().empty(),"joined MPI retains native dispatch instead of sole-host commands");
+	players=1;ui.m_ReactiveGoto=0;
+	Check(!ui.NativeCommandKey(6),"disabled VRV controller leaves native keyboard input untouched");
+	ui.m_ReactiveGoto=1;objects={{1,"CLASS_APC",true}};
+	Check(ui.NativeCommandKey(6)&&SoloTacticalQueue().size()==1,"native APC keyboard input reaches the Air Raid adapter");
+	ui.ClearTacticalInput();objects={{1,"CLASS_RECYCLER",true}};visible["|CommandPanel.Command9"]=false;
+	Check(ui.NativeCommandKey(9)&&PodToggleRequest(),"native recycler key 9 queues Auto Pod without another native order");
+	ui.ClearTacticalInput();
+	ui.m_HealVars=true;objects={{1,"CLASS_FACTORY",true}};values["vrv.orders.immediatefactory"]=0;
+	Check(ui.NativeCommandKey(0)&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==1,
+		"Factory slot0 captures an independent immediate AutoBuild request");
+	Check(active["VrvCommand0Off"]&&!active["VrvCommand0On"],"producer toggle starts with an explicit Off caption");
+	ui.UpdateCommandPanel();
+	Check(active["VrvCommand0On"]&&!active["VrvCommand0Off"],"producer On caption follows the immediate switch");
+	ui.ClearTacticalInput();ui.m_HealVars=false;
+	// The UI owns one selected Scout even when other mission worlds have no
+	// script selection, or only remember the mixed F4 group. Those worlds
+	// must not hide/relabel the visible rows between UI timer callbacks.
+	for(bool mpi:{false,true}) {
+		network=mpi;players=1;server=true;world=1;distinctWorldHandles=true;
+		objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_TURRETTANK",false}};
+		row2="Go To Nav";row6="";
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		visible["|CommandPanel.Command6"]=false;
+		ui.m_HealVars=true;ui.UpdateCommandPanel();
+		Check(active["VrvCommand6"]&&active["VrvCommand7"]&&active["VrvCommand8"],"UI-selected Scout initially offers Hunt, Defend and Secure Pools");
+		const auto initialRows=active;const int initialActivations=activations;
+		UnitOrders simulation;
+		for(int tick=0;tick<30;++tick) {
+			world=tick%3;
+			objects[0].selected=false;objects[1].selected=(tick%2)!=0;
+			simulation.UpdateCommandPanel(false);
+			Check(active==initialRows&&activations==initialActivations,"periodic mission-world updates cannot blink the selected Scout command rows");
+		}
+		Check(vrv::input::QueueKey(7),"the stable Scout row keeps accepting its keyboard digit between UI refreshes");
+		const int previousDefended=defended;world=0;simulation.ApplyTacticalInput(10);
+		Check(defended==previousDefended+1,"the stable row retains the UI-selected Scout instead of another world's turret");
+		world=2;objects[0].selected=false;objects[1].selected=true;
+		ui.PollTacticalInput(true);
+		Check(active["VrvCommand6Turret"]&&!active["VrvCommand6"]&&active["VrvCommand7"]&&active["VrvCommand8"],"a real UI selection change updates the role-specific row");
+		visible["|CommandPanel"]=false;ui.PollTacticalInput(true);
+		Check(!active["VrvCommand6Turret"]&&!active["VrvCommand7"]&&!active["VrvCommand8"],"closing the native panel removes custom rows on the next UI refresh");
+		ui.ClearTacticalInput();
+	}
+	network=false;world=1;distinctWorldHandles=false;ui.m_HealVars=false;
+	// T-332: hover craft have no native seventh or eighth command, so the
+	// engine drops those digits before the panel sees them while VRV draws the
+	// Defend and Secure Pools rows. Windows' key state has to reach them, and
+	// only them: a native row, a production slot and a squad member keep their
+	// digits.
+	{
+		ui.ClearTacticalInput();ui.m_ReactiveGoto=1;
+		network=false;world=1;row2="Go To Nav";
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		visible["|CommandPanel.Command7"]=visible["|CommandPanel.Command8"]=false;
+		memset(fixtureKeys,0,sizeof(fixtureKeys));
+		objects={{1,"CLASS_WINGMAN",true}};
+		ui.UpdateCommandPanel();
+		Check(ui.m_PanelMode==3,"a combat group offers Defend 7 and Secure Pools 8");
+		fixtureKeys[0x37]=0x8000;
+		const int beforeDigit=defended;
+		ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().size()==1,"the physical 7 of a drawn row is captured once");
+		world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(defended==beforeDigit+1,"the captured digit starts the real Defend order for the group");
+		ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty(),"a held digit gives one order, not one per turn");
+		fixtureKeys[0x37]=0;ui.PollTacticalInput(true);
+		// A queued native snapshot wins over a later physical-key poll.
+		ui.ClearTacticalInput();vrv::input::QueuedKeys()=vrv::input::KEY7;
+		fixtureKeys[0x37]=0x8000;ui.PollTacticalInput(true);
+		Check(vrv::input::TakeQueuedKeys()==vrv::input::KEY7 && SoloTacticalQueue().empty(),"the native snapshot is preserved instead of recapturing a physical copy");
+		fixtureKeys[0x37]=0;ui.ClearTacticalInput();ui.PollTacticalInput(true);
+		fixtureKeys[0x38]=0x8000;
+		const int beforeSecure=securedUnits;
+		ui.PollTacticalInput(true);world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(securedUnits==beforeSecure+1,"the physical 8 of a drawn row starts Secure Pools");
+		fixtureKeys[0x38]=0;ui.PollTacticalInput(true);
+		// The engine's own row 7 (a morph craft): its digit already ran there.
+		visible["|CommandPanel.Command7"]=true;
+		fixtureKeys[0x37]=0x8000;ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty(),"a native row 7 keeps its own digit");
+		fixtureKeys[0x37]=0;visible["|CommandPanel.Command7"]=false;ui.PollTacticalInput(true);
+		// T-333: a combat group of nine drew Defend 7 and Secure Pools 8 and no
+		// key acted on it. With nine selected the engine lists the members on
+		// rows 1..9 and VRV's drawn rows covered 7 and 8, so the member list
+		// took the digits. The row the player sees has to win.
+		objects.clear();for(int i=0;i<9;++i) objects.push_back({1,"CLASS_ASSAULTTANK",true,true,false,0,0});
+		ui.ClearTacticalInput();ui.UpdateCommandPanel();
+		Check(ui.m_PanelMode==3,"a combat group of nine still offers Defend 7 and Secure Pools 8");
+		const int beforeGroup=defended;
+		Check(ui.NativeCommandKey(7),"the group's own digit reaches the drawn Defend row");
+		world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(defended==beforeGroup+9,"Defend orders every craft of the group");
+		ui.ClearTacticalInput();
+		const int beforeGroupSecure=securedUnits;
+		Check(ui.NativeCommandKey(8),"the group's own digit reaches the drawn Secure Pools row");
+		world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(securedUnits==beforeGroupSecure+9,"Secure Pools sends every craft of the group");
+		// The real native callback only queues the digit, then the engine can
+		// narrow/clear selection before world zero drains it. Keep the squad
+		// and menu settings that were visible when that digit was pressed.
+		ui.m_HealVars=true;
+		for(bool mpi:{false,true}) for(int key:{6,7,8}) {
+			network=mpi;players=1;world=1;distinctWorldHandles=true;
+			objects.clear();
+			for(int i=0;i<9;++i) objects.push_back({1,i<3?"CLASS_WINGMAN":i<6?"CLASS_ASSAULTTANK":"CLASS_MORPHTANK",true});
+			ui.ClearTacticalInput();row2="Go To Nav";
+			values["vrv.orders.huntmode"]=values["vrv.orders.securemode"]=2;
+			ui.UpdateCommandPanel();
+			Check(vrv::input::QueueKey(key),"the native observer queues the drawn squad order");
+			values["vrv.orders.huntmode"]=values["vrv.orders.securemode"]=0;
+			for(auto &object:objects) object.selected=false;
+			objects[key-1].selected=true;
+			row2="Scout"; // Native member selection may also replace the page.
+			ui.UpdateCommandPanel();
+			if(key>=7) fixtureKeys[0x30+key]=0x8000;
+			values[key==6?"vrv.orders.hunttrigger":key==7?"vrv.orders.defendtrigger":"vrv.orders.securetrigger"]=1;
+			ui.PollTacticalInput(true);
+			const int before=key==6?hunted:key==7?defended:securedUnits;
+			world=0;ui.ApplyTacticalInput(10);
+			const int after=key==6?hunted:key==7?defended:securedUnits;
+			Check(after==before+9,"native dispatch preserves every mixed-squad member across selection/page changes");
+			if(key==6) Check(huntMode==2,"Hunt retains the mode visible before native dispatch");
+			if(key==8) Check(secureMode==2,"Secure Pools retains the mode visible before native dispatch");
+			ui.ApplyTacticalInput(10);
+			Check((key==6?hunted:key==7?defended:securedUnits)==after,"the queued native squad order is applied once");
+			Check(!commands.empty()&&commands.back()=="control.command.cancel","the deferred squad order closes the native panel");
+			memset(fixtureKeys,0,sizeof(fixtureKeys));world=1;ui.PollTacticalInput(true);
+		}
+		for(int invalidation:{0,1,2,3}) {
+			network=true;players=1;world=1;row2="Go To Nav";
+			objects.assign(9,{1,"CLASS_WINGMAN",true});
+			ui.ClearTacticalInput();ui.UpdateCommandPanel();
+			Check(vrv::input::QueueKey(7),"a squad order is queued before its authority or membership changes");
+			if(invalidation==0) players=2;
+			if(invalidation==1) objects[8].team=2;
+			if(invalidation==2) objects[8].alive=false;
+			if(invalidation==3) ui.ClearTacticalInput();
+			const int before=defended;
+			world=0;ui.ApplyTacticalInput(10);
+			Check(defended==before,"join, ownership change, death or reset cannot apply a stale squad snapshot");
+			Check(vrv::input::TakeQueuedKeys()==0,"invalidated squad input cannot replay later");
+		}
+		distinctWorldHandles=false;world=1;network=false;row2="Go To Nav";
+		ui.ClearTacticalInput();objects={{1,"CLASS_WINGMAN",true}};ui.UpdateCommandPanel();
+		// A producer: 7 and 8 are production slots, mode 4 has no Defend row.
+		objects={{1,"CLASS_RECYCLER",true}};ui.UpdateCommandPanel();
+		fixtureKeys[0x37]=0x8000;fixtureKeys[0x38]=0x8000;ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty()&&ui.m_PanelMode==4,"production slots 7 and 8 keep their digits");
+		fixtureKeys[0x37]=fixtureKeys[0x38]=0;ui.PollTacticalInput(true);
+		// A joined game: every digit stays the engine's own.
+		objects={{1,"CLASS_WINGMAN",true}};network=true;players=2;ui.UpdateCommandPanel();
+		fixtureKeys[0x37]=0x8000;ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty(),"a joined MPI client never reads a local digit as an order");
+		fixtureKeys[0x37]=0;network=false;players=1;ui.ClearTacticalInput();
+	}
+	// A visible role-specific row must be owned by the keyboard observer too.
+	// Native MPI may omit slot 6 entirely for these classes.
+	network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+	visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+	visible["|CommandPanel.Command6"]=false;row2="Go To Nav";row6="";ui.m_HealVars=true;
+	for(const char* role:{"CLASS_SERVICE","CLASS_SERVICEH","CLASS_SCAVENGER","CLASS_SCAVENGERH","CLASS_APC","CLASS_TURRETTANK"}) {
+		objects={{1,role,true}};ui.ClearTacticalInput();ui.UpdateCommandPanel();
+		const auto beforeRole=roleOrders.size();
+		NativeCommandInput(commandCRC[1]); // Physical item6 through the production observer.
+		Check(vrv::input::QueuedKeys()==vrv::input::KEY6,"a displayed MPI role-6 row is published to the native keyboard bridge");
+		world=0;ui.ApplyTacticalInput(10);world=1;
+		Check(roleOrders.size()==beforeRole+1,"the keyboard starts the same medic/scavenger/APC/turret role as its mouse row");
+	}
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_TURRETTANK",true}};
+	ui.ClearTacticalInput();ui.UpdateCommandPanel();
+	Check(!active["VrvCommand6"]&&!active["VrvCommand6Turret"]&&!vrv::input::RowListed(6),"a mixed role group with no visible slot6 cannot advertise a phantom keyboard order");
+	for(bool mpi:{false,true}) {
+		network=mpi;players=1;world=1;distinctWorldHandles=true;
+		objects={{1,"CLASS_WINGMAN",true}};row2="Go To Nav";row6="";
+		ui.ClearTacticalInput();ui.UpdateCommandPanel();
+		NativeCommandInput(commandCRC[1]);
+		Check(ui.NativeCommandKey(7),"an active mission can have native and GUI orders pending at exit");
+		UnitRadio::ObserveSelection({HandleFor(1)});
+		Check(vrv::input::QueuedKeys()!=0&&!SoloTacticalQueue().empty()&&MenuCloseRequest(),"exit fixture contains each pending input carrier");
+		const int releases=runtimeReleases;
+		if(mpi) {Strategy02 mission;mission.PostRun();} else {instantMission mission;mission.PostRun();}
+		Check(vrv::input::QueuedKeys()==0&&SoloTacticalQueue().empty()&&PublishedTacticalCommands().empty()&&!MenuCloseRequest(),
+			"IA and MPI mission end clear native keys, selection snapshots and delayed menu closes");
+		Check(RadioSelection().empty()&&runtimeReleases==releases+1,"mission end also clears radio selection and releases runtime data");
+		objects={{1,"CLASS_WINGMAN",false}};world=0;
+		const int prior=hunted+defended+securedUnits;const auto priorCommands=commands.size();
+		ui.ApplyTacticalInput(10);FlushTacticalMenuClose();
+		Check(hunted+defended+securedUnits==prior&&commands.size()==priorCommands,"a new mission reusing sequence 1 cannot receive the previous mission's orders or close retry");
+	}
+	for(bool initialMission:{false,true}) {
+		network=false;world=1;objects={{1,"CLASS_WINGMAN",true}};
+		ui.ClearTacticalInput();ui.UpdateCommandPanel();NativeCommandInput(commandCRC[1]);
+		Check(ui.NativeCommandKey(7),"load fixture captures an old UI order");
+		UnitRadio::ObserveSelection({HandleFor(1)});
+		world=0;const int beforeWrites=writes;
+		Check(ui.Load(initialMission)==initialMission,"load boundary preserves initial/runtime stream semantics");
+		Check(SoloTacticalQueue().empty()&&PublishedTacticalCommands().empty()&&vrv::input::QueuedKeys()==0&&!MenuCloseRequest()&&RadioSelection().empty(),
+			"authoritative mission load discards UI requests and radio selection from the previous world state");
+		Check(writes==beforeWrites,"loading before custom UI preparation does not write unknown interface variables");
+	}
+	world=1;objects={{1,"CLASS_WINGMAN",true}};ui.ClearTacticalInput();ui.UpdateCommandPanel();
+	NativeCommandInput(commandCRC[1]);world=2;
+	Check(ui.Load(true)&&vrv::input::QueuedKeys()!=0,"visual-world initialization does not discard the authoritative world's accepted input");
+	ui.ClearTacticalInput();
+	for(bool mpi:{false,true}) for(int key:{6,7,8}) {
+		network=mpi;players=1;world=1;distinctWorldHandles=true;foreground=true;
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		visible["|CommandPanel.Command6"]=visible["|CommandPanel.Command7"]=visible["|CommandPanel.Command8"]=false;
+		memset(fixtureKeys,0,sizeof(fixtureKeys));objects.assign(9,{1,"CLASS_WINGMAN",true});row2="Go To Nav";
+		ui.ClearTacticalInput();ui.PollTacticalInput(true);
+		NativeCommandInput(commandContextCRC[0]);row2="Scout";
+		NativeCommandInput(commandCRC[key-5]);
+		for(auto& object:objects) object.selected=false;objects[key-1].selected=true;row2="Go To Nav";
+		fixtureKeys[0x30+key]=0x8000;const auto beforePress=commands.size();
+		ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty()&&commands.size()==beforePress,"the member digit still held at the next UI timer cannot become a second tactical order");
+		fixtureKeys[0x30+key]=0;ui.PollTacticalInput(true);
+		ui.ClearTacticalInput();
+	}
+	network=true;players=1;world=1;objects={{1,"CLASS_APC",true}};row2="Go To Nav";row6="";
+	memset(fixtureKeys,0,sizeof(fixtureKeys));ui.ClearTacticalInput();ui.PollTacticalInput(true);
+	fixtureKeys[0x36]=0x8000;ui.PollTacticalInput(true);
+	Check(SoloTacticalQueue().size()==1&&SoloTacticalQueue()[0].role==64,"physical 6 reaches Air Raid even when the native panel has no slot6 dispatcher");
+	fixtureKeys[0x36]=0;ui.PollTacticalInput(true);ui.ClearTacticalInput();
+	for(bool menu:{false,true}) {
+		network=false;objects={{1,"CLASS_WINGMAN",true}};memset(fixtureKeys,0,sizeof(fixtureKeys));
+		foreground=true;values["options.entered"]=0;ui.PollTacticalInput(true);
+		if(menu) values["options.entered"]=1;else foreground=false;
+		fixtureKeys[0x37]=0x8000;ui.PollTacticalInput(true);
+		foreground=true;values["options.entered"]=0;ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().empty(),"returning from another application or menu cannot reinterpret an already held digit as a new command");
+		fixtureKeys[0x37]=0;ui.PollTacticalInput(true);fixtureKeys[0x37]=0x8000;ui.PollTacticalInput(true);
+		Check(SoloTacticalQueue().size()==1,"a fresh digit after release still works after a focus/menu transition");
+		fixtureKeys[0x37]=0;ui.PollTacticalInput(true);ui.ClearTacticalInput();
+	}
+	network=false;world=1;objects={{1,"CLASS_WINGMAN",true}};
+	memset(fixtureKeys,0,sizeof(fixtureKeys));ui.PollTacticalInput(true);
+	NativeCommandInput(commandCRC[2]);fixtureKeys[0x37]=0x8000;
+	world=0;Check(ui.Load(true),"new authoritative mission load succeeds while an old digit is held");
+	world=1;const auto beforeHeldLoad=commands.size();ui.PollTacticalInput(true);
+	Check(SoloTacticalQueue().empty()&&commands.size()==beforeHeldLoad,"a digit held across world replacement cannot become the new mission's first tactical order");
+	fixtureKeys[0x37]=0;ui.PollTacticalInput(true);ui.ClearTacticalInput();
 	printf("PASS: %d executed slider-boundary and command-panel transition checks.\n", checks);
 }

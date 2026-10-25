@@ -142,6 +142,30 @@ int main(int argc,char** argv) {
             // [GameObjectClass], dmgvhcl4 by default) on its own hover dust
             // hard point, or another hp_ effect point.
             Check(ProjectWrecks(originals,projected)==4 && projected.count("vrv_wreck_ivcmdr_vsr.odf"));
+            {
+                // Installed packs can list craft whose model never shipped.
+                // Keep their native death while preserving scaled wrecks that
+                // the engine can actually load or bake from an XSI/FBX.
+                const std::map<std::string,std::string> candidates={
+                    {"evdrone.odf","[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"evdrone00.xsi\"\ngeometryScale=0.70\n"},
+                    {"ivmbike.odf","[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"ivmbik00.fbx\"\ngeometryScale=1.10\n"},
+                    {"ivsmileplt.odf","[GameObjectClass]\nclassLabel=\"turrettank\"\ngeometryName=\"smileplt.xsi\"\ngeometryScale=3.00\n"},
+                    {"fvrbomb.odf","[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"fvrbomb00.xsi\"\n"},
+                    {"ivsmilepltg.odf","[GameObjectClass]\nclassLabel=\"turrettank\"\ngeometryName=\"smilepltg.xsi\"\ngeometryScale=3.00\n"},
+                    {"fvrbomb_vsr.odf","[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"fvrbombvsr00.xsi\"\n"}};
+                const std::set<std::string> available={"evdrone00.msh","smilepltg_3.00.msh","fvrbombvsr00.msh"};
+                std::map<std::string,std::string> bounded;
+                Check(ProjectWrecks(candidates,bounded,[&](const std::string& name){return available.count(name)!=0;})==2);
+                Check(bounded.count("vrv_wreck_ivsmilepltg.odf") && bounded.count("vrv_wreck_fvrbomb_vsr.odf") &&
+                    !bounded.count("vrv_wreck_evdrone.odf") && !bounded.count("vrv_wreck_ivmbike.odf") &&
+                    !bounded.count("vrv_wreck_ivsmileplt.odf") && !bounded.count("vrv_wreck_fvrbomb.odf"));
+                Check(Get(Lines(bounded.at("vrv_wreck_ivsmilepltg.odf")),"gameobjectclass","geometryscale")=="3.00" &&
+                    !bounded.count("evdrone.odf") && !bounded.count("ivmbike.odf"));
+                std::map<std::string,std::string> bakeable;
+                Check(ProjectWrecks({*candidates.find("ivmbike.odf")},bakeable,
+                    [](const std::string& name){return name=="ivmbik00.fbx";})==1 &&
+                    Get(Lines(bakeable.at("vrv_wreck_ivmbike.odf")),"gameobjectclass","geometryscale")=="1.10");
+            }
             Check(Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effecthard1")=="\"HP_DUST_1\"" &&
                 Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"" &&
                 Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"vrvwreck","burn")=="\"dmgvhcl4\""); // for ProjectWreckFire
@@ -149,7 +173,7 @@ int main(int argc,char** argv) {
                 // A network game preloads VRV's own effects through GameObjects
                 // naming them (game log "UHOH: MP late-loading non-Gameobject").
                 std::map<std::string,std::string> carried=projected;
-                Check(ProjectPreloadCarriers(carried)==5 && carried.count("vrv_preload_jet_isdf.odf") && carried.count("vrv_preload_shieldglint.odf"));
+                Check(ProjectPreloadCarriers(carried)==6 && carried.count("vrv_preload_jet_isdf.odf") && carried.count("vrv_preload_shieldglint.odf") && carried.count("vrv_preload_walkerxpl.odf"));
                 const auto carrier=Lines(carried.at("vrv_preload_jet_scion.odf"));
                 Check(Get(carrier,"gameobjectclass","explosionname")=="\"vrv_jet_scion\"" && Get(carrier,"gameobjectclass","classlabel")=="\"powerup\"" &&
                     !Get(carrier,"gameobjectclass","geometryname").empty());
@@ -311,7 +335,42 @@ int main(int argc,char** argv) {
                 Check(Get(Lines(fire.at("vrv_wreck_ivnull.odf")),"gameobjectclass","effecthard1").empty() && // damageEffect4 NULL: no fire
                     Get(Lines(fire.at("vrv_wreck_ivgone.odf")),"gameobjectclass","effecthard1").empty()); // no mesh: as the ODF says
             }
-            std::map<std::string,std::string> projected={
+            // A player craft with no fifth weapon slot: the engine's forced
+            // weapon creation faults when the slot has no node, so the slot is
+            // declared only from a weapon node the craft's own mesh carries.
+            {
+                auto record=[](const std::string& name){ std::string r("\x3e\x51\x09\x97",4); const uint16_t n=(uint16_t)(name.size()+1);
+                    r.append((const char*)&n,2); r+=name; r+=std::string(1,'\0'); return r; };
+                std::string jetBody=record("mainbody")+record("HP_GUN_1")+record("HP_GUN_2")+record("HP_ROCKET_1")+
+                    record("HP_SPECIAL_1")+record("HP_ROCKET_2")+record("HP_LIGHT_1");
+                std::string jetMesh("DOCB",4);
+                for(uint32_t v:{1u,1u,0u,0u,0u,0u,0u,0u,0u,0u,2105447111u,(uint32_t)jetBody.size()}) jetMesh.append((const char*)&v,4);
+                jetMesh+=jetBody;
+                std::map<std::string,std::string> craft={
+                    {"ivscout.odf","[GameObjectClass]\r\nclassLabel = \"wingman\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"
+                        "weaponHard1 = \"HP_GUN_1\"\r\nweaponHard2 = \"HP_GUN_2\"\r\nweaponHard3 = \"HP_ROCKET_1\"\r\n"
+                        "weaponHard4 = \"HP_SPECIAL_1\"\r\nweaponName4 = \"\"\r\n"},
+                    {"ivtank.odf","[GameObjectClass]\r\nclassLabel = \"wingman\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"
+                        "weaponHard1 = \"HP_GUN_1\"\r\nweaponHard2 = \"HP_GUN_2\"\r\nweaponHard3 = \"HP_ROCKET_1\"\r\n"
+                        "weaponHard4 = \"HP_SPECIAL_1\"\r\nweaponHard5 = \"HP_LIGHT_1\"\r\nweaponName5 = \"\"\r\n"},
+                    {"ivscav.odf","[GameObjectClass]\r\nclassLabel = \"scavenger\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"
+                        "weaponHard1 = \"HP_GUN_1\"\r\n"},
+                    {"ivnone.odf","[GameObjectClass]\r\nclassLabel = \"wingman\"\r\ngeometryName = \"ivgone00.fbx\"\r\n"
+                        "weaponHard1 = \"HP_GUN_1\"\r\n"}};
+                const auto read=[&](const std::string& name) {
+                    return (name=="ivscout00.msh")?jetMesh+std::string(1,'\0'):std::string(); };
+                Check(ProjectJetHardpoints(craft,read)==1);
+                const auto scout=Lines(craft.at("ivscout.odf"));
+                // HP_ROCKET_2 is the one weapon node the ODF does not already use.
+                Check(Get(scout,"gameobjectclass","weaponhard5")=="\"HP_ROCKET_2\"" &&
+                    Get(scout,"gameobjectclass","weaponname5")=="\"\"" && Get(scout,"gameobjectclass","weaponassault5")=="0");
+                Check(Get(scout,"gameobjectclass","weaponhard4")=="\"HP_SPECIAL_1\"" &&
+                    Get(scout,"gameobjectclass","weaponhard1")=="\"HP_GUN_1\""); // ordinary hardpoints are untouched
+                Check(Get(Lines(craft.at("ivtank.odf")),"gameobjectclass","weaponhard5")=="\"HP_LIGHT_1\""); // a craft that already declares a fifth slot keeps it
+                Check(Get(Lines(craft.at("ivscav.odf")),"gameobjectclass","weaponhard5").empty()); // a craft the jet may not push is left alone
+                Check(Get(Lines(craft.at("ivnone.odf")),"gameobjectclass","weaponhard5").empty()); // a craft whose mesh is missing gets no invented slot
+            }
+            std::map<std::string,std::string> wrecks={
                 {"vrv_wreck_ivscout.odf","[GameObjectClass]\r\nclassLabel = \"powerup\"\r\ngeometryName = \"ivscout00.fbx\"\r\n"},
                 {"vrv_wreck_ivscout_vsr.odf","[GameObjectClass]\r\ngeometryName = \"ivscout00.fbx\"\r\n"},
                 {"vrv_wreck_ivnone.odf","[GameObjectClass]\r\ngeometryName = \"ivnone00.fbx\"\r\n"},
@@ -321,13 +380,22 @@ int main(int argc,char** argv) {
                 if(name=="ivscout00_1.material") return std::string("[solid]\r\ndiffuse = 1 1 1 1\r\n")+std::string(1,'\0');
                 if(name=="ivscout00_3.material") return std::string("[solid]\r\nambient = 0.5 0.5 0.5 1\r\n");
                 return std::string(); };
-            Check(ProjectDarkWrecks(projected,read)==2);
-            Check(Get(Lines(projected.at("vrv_wreck_ivscout.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
-                Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
-                Get(Lines(projected.at("vrv_wreck_ivnone.odf")),"gameobjectclass","geometryname")=="\"ivnone00.fbx\""); // no mesh: the craft's look
-            Check(projected.count("vifpbhg55.msh") && projected.at("vifpbhg55.msh")==dark &&
-                Get(Lines(projected.at("vifpbhg55_6.material")),"solid","diffuse")=="0.200000  0.200000  0.200000  1.000000" &&
-                projected.count("vifpbhg55_8.material") && projected.size()==7);
+            Check(ProjectDarkWrecks(wrecks,read)==2);
+            Check(Get(Lines(wrecks.at("vrv_wreck_ivscout.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
+                Get(Lines(wrecks.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","geometryname")=="\"vifpbhg55.fbx\"" &&
+                Get(Lines(wrecks.at("vrv_wreck_ivnone.odf")),"gameobjectclass","geometryname")=="\"ivnone00.fbx\""); // no mesh: the craft's look
+            Check(wrecks.count("vifpbhg55.msh") && wrecks.at("vifpbhg55.msh")==dark &&
+                Get(Lines(wrecks.at("vifpbhg55_6.material")),"solid","diffuse")=="0.200000  0.200000  0.200000  1.000000" &&
+                wrecks.count("vifpbhg55_8.material") && wrecks.size()==7);
+            std::map<std::string,std::string> scaled={
+                {"vrv_wreck_scaled.odf","[GameObjectClass]\ngeometryName = \"ivscout00.fbx\"\ngeometryScale = 1.10\n"}};
+            Check(ProjectDarkWrecks(scaled,read)==0 &&
+                Get(Lines(scaled.at("vrv_wreck_scaled.odf")),"gameobjectclass","geometryname")=="\"ivscout00.fbx\"");
+            const auto scaledRead=[&](const std::string& name) {
+                return name=="ivscout00_1.10.msh"?mesh:read(name);
+            };
+            Check(ProjectDarkWrecks(scaled,scaledRead)==1 && scaled.count("vifpbhg55_1.10.msh") && scaled.count("vifpbhg55.msh") && !scaled.count("vifpbhg55_6.65.msh"));
+            Check(Get(Lines(scaled.at("vrv_wreck_scaled.odf")),"gameobjectclass","geometryscale")=="1.10");
         }
         // Craft deaths: ship bits added to the death explosion while particleTypes
         // has room (16 at most), the kick doubled, a second projection a no-op.

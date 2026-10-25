@@ -11,6 +11,7 @@ struct FakeInstant: DLLBase {
     void SetWorld(int w) override {seenWorld=w;}
     void InitialSetup() override {++seenInitial;}
     void ProcessCommand(unsigned long) override {seenCommand=2;}
+    bool NativeCommandKey(int key) override {seenCommand=200+key;return true;}
     void ChatMessageSent(int,long,const char*) override {seenChat=2;}
     void PreDamage(int,Handle,const char*,DAMAGE& damage) override {damage.value=2;}
     void PostRun() override {seenPostRun=2;}
@@ -22,6 +23,7 @@ struct FakeStrategy: DLLBase {
     void SetWorld(int w) override {seenWorld=w;}
     void InitialSetup() override {++seenInitial;}
     void ProcessCommand(unsigned long) override {seenCommand=1;}
+    bool NativeCommandKey(int key) override {seenCommand=100+key;return true;}
     void ChatMessageSent(int,long,const char*) override {seenChat=1;}
     void PreDamage(int,Handle,const char*,DAMAGE& damage) override {damage.value=1;}
     void PostRun() override {seenPostRun=1;}
@@ -35,6 +37,13 @@ DLLBase *Mission=nullptr;
 DLLBase *BuildMission() {return new Router(true);}
 static void WantBotKillMessages() {botKillMessages=true;}
 static void InitClassicWrecks() {}
+// Independent native text hook is executed by EngineMessagesTests.
+static void FilterAmmoText() {}
+static void PrepareNativeJetAttachment() {}
+static void PrepareClassicWreckCrash() {}
+static void PrepareNativeCommands() {}
+static void PrepareNativeWorldMotion() {}
+static void PrepareNativeGroupCapacity() {}
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
 #include "dll_exports.inc"
 namespace StartKit {
@@ -70,6 +79,8 @@ int main() {
                 Check(seenWorld==2,"saved delegate lost world binding");
                 restored.ProcessCommand(77);restored.ChatMessageSent(3,10,"text");DAMAGE damage;restored.PreDamage(0,1,"",damage);
                 Check(seenCommand==(instant?2:1)&&seenChat==seenCommand&&damage.value==seenCommand,"callbacks reached wrong saved delegate");
+                Check(restored.NativeCommandKey(0)&&seenCommand==(instant?200:100),"producer toggle reaches the selected native mission delegate");
+                Check(restored.NativeCommandKey(7)&&seenCommand==(instant?207:107),"native tactical keyboard input reaches the selected native mission delegate");
                 restored.PostRun();Check(seenPostRun==(instant?2:1),"PostRun did not reach the selected mission release hook");
             }
             routeRecords=records;routeCursor=0;network=true;Router networkLoad(false);

@@ -16,6 +16,10 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $impl=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/HealAll.cpp'))
     $impl=[regex]::Replace($impl,'(?m)^#include [^\r\n]+\r?\n','')
+    $scan=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/ObjectScan.h'))
+    $keys=[regex]::Match($scan,'(?s)namespace VrvObjectScan\s*\{.*?(?=inline bool HostileNear)').Value
+    if(-not $keys) {throw 'Shared object ranking boundary missing.'}
+    $impl=$keys+"`n}`n"+$impl
     [IO.File]::WriteAllText((Join-Path $work 'heal_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     $shim=@'
 #pragma once

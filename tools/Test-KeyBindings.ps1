@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
 Checks New-KeyBindings.ps1: the game's key file is kept and VRV's
-Ctrl+Space and selection-aware 7/8/9 bindings are added exactly once, also
+Ctrl+Space is added exactly once and native numeric selection is preserved, also
 when run on its own output. Custom rows are inactive independent roots.
 #>
 [CmdletBinding()]
-Param()
+Param([string]$BindingsSource)
 
 $ErrorActionPreference = 'Stop'
+$generator = if($BindingsSource) { (Resolve-Path -LiteralPath $BindingsSource).Path } else { Join-Path $PSScriptRoot 'New-KeyBindings.ps1' }
 $work = Join-Path ([IO.Path]::GetTempPath()) "VRV-keys-$([guid]::NewGuid().ToString('N'))"
 $game = Join-Path $work 'game'
 $out = Join-Path $work 'out'
@@ -42,14 +43,14 @@ CreateControl("CommandPanel", "WINDOW")
 '@
 	[IO.File]::WriteAllText((Join-Path $game 'bzgame_command.cfg'), $nativePanel, [Text.Encoding]::ASCII)
 
-	& (Join-Path $PSScriptRoot 'New-KeyBindings.ps1') -Source @($game) -OutDir $out | Out-Null
+	& $generator -Source @($game) -OutDir $out | Out-Null
 	$text = [IO.File]::ReadAllText((Join-Path $out 'bzgame_keys.cfg'))
 	Assert ($text.Contains('Bind("+ctrl E", "mission.edit");')) 'The game key bindings must stay.'
 	Assert (([regex]::Matches($text,[regex]::Escape('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");'))).Count -eq 1) 'F binds the aimed Follow adapter exactly once without replacing modifier bindings.'
 	Assert ($text.Contains("network.chateditline '/chatall'")) 'The game key bindings must stay unchanged.'
 	Assert (([regex]::Matches($text, [regex]::Escape($bind))).Count -eq 1) 'Ctrl+Space must be bound once to the force flag and the Space order.'
-	foreach($key in @(6,7,8,9)) {
-		Assert (([regex]::Matches($text,[regex]::Escape('Bind("-shift -ctrl '+$key+'", "script.vrv.tactical.key'+$key+'");'))).Count -eq 1) 'Numeric keys must bind the synchronous command adapter exactly once.'
+	foreach($key in 0..9) {
+		Assert (-not [regex]::IsMatch($text, 'Bind\("[^"\r\n]*\b'+$key+'"')) "Key $key must reach the native mode_select input for individual squad selection."
 	}
 	Assert (-not $text.Contains('Bind("+shift -ctrl p"')) 'Auto Pod uses the requested recycler row 9.'
 	# A binding never sees Ctrl with a number key: Ctrl with Go To Nav is
@@ -67,9 +68,13 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\("NORENDERMENU"\)').Count -eq 9) 'Every root must hide during Escape/menu rendering.'
+	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 11) 'Every root must hide during Escape/menu rendering.'
+	Assert ($panel.Contains('VrvCommand0Off') -and $panel.Contains('VrvCommand0On')) 'Both producer AutoBuild toggle states must exist on slot 0.'
+	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 2) 'Both AutoBuild buttons must use their own adapter without the native command hook.'
+	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
+	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 11) 'Every added row button raises its press to the row container.'
 	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
-		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "CommandPanelButton")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
+		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}
 	foreach($key in @(6,7,8,9)) {
 		Assert ($panel.Contains('OnEvent("PressCommand'+$key+'") { Cmd("script.vrv.tactical.key'+$key+'"); }')) 'Native number keys must call the synchronous command adapter.'
@@ -81,7 +86,7 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($withoutRows.Replace("`r`n", "`n") -eq $expectedPanel.Replace("`r`n", "`n")) 'Keep native panel bytes apart from the four routed key events.'
 
 	# Its own output first in the search order: still one VRV block.
-	& (Join-Path $PSScriptRoot 'New-KeyBindings.ps1') -Source @($out, $game) -OutDir $out | Out-Null
+	& $generator -Source @($out, $game) -OutDir $out | Out-Null
 	$again = [IO.File]::ReadAllText((Join-Path $out 'bzgame_keys.cfg'))
 	Assert (([regex]::Matches($again, [regex]::Escape($bind))).Count -eq 1) 'A second run must not add the binding twice.'
 	Assert ($again -eq $text) 'A second run must write the same file.'
@@ -135,7 +140,7 @@ CreateControl("CommandPanel", "WINDOW")
 		Assert (-not [regex]::IsMatch($code, '\bIFace_Create(Command|Integer|Float|String)\s*\(')) "$($file.Name) creates an interface name."
 	}
 
-	Write-Host "PASS: $script:checks checks; direct 7/8/9, independent root rows, native production preserved, AutoBuild scavenger."
+	Write-Host "PASS: $script:checks checks; native numeric selection, tactical panel callbacks, independent root rows, native production preserved, AutoBuild scavenger."
 } finally {
 	Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

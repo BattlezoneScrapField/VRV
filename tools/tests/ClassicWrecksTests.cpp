@@ -10,7 +10,9 @@
 
 struct Body {Vector p,v,w;std::string cfg;bool around=true;Matrix pose;};
 static std::map<Handle,Body> bodies;
-static int world=0,tps=20,checks=0,writes=0;
+static int world=0,tps=20,checks=0,writes=0,fullScans=0;
+static bool predictionFixture=false;
+Handle GetHandle(int sequence) {return (world<<20)|sequence;}
 static float now=0,slope=0,mapGravity=12.5f;
 static Vector meshHalf(2,1,3),meshCentre;
 static float modelScale=1,collisionScale=1;
@@ -25,6 +27,11 @@ int GetCurWorld() {return world;}
 float GetTime() {return now;}
 void EnableHighTPS(int& rate) {rate=tps;}
 void WantBotKillMessages() {}
+static void PrepareNativeJetAttachment() {}
+static void PrepareClassicWreckCrash() {}
+static void PrepareNativeWorldMotion() {}
+static void PrepareNativeGroupCapacity() {}
+static void PrepareNativeCommands() {}
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}
@@ -65,8 +72,9 @@ bool GetObjInfo(Handle h,int,char out[64]) {
 bool DoesFileExist(const char*) {return wreckFile;}
 bool IsCraftButNotPerson(Handle) {return true;}
 static bool network=false;
+static bool deadHealth=false;
 bool IsNetworkOn() {return network;}
-long GetCurHealth(Handle) {return 1;}
+long GetCurHealth(Handle) {return deadHealth?0:1;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
 void GetPosition(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}
@@ -87,7 +95,8 @@ bool TerrainGetHeightAndNormal(const Vector& p,float& height,Vector& normal,bool
     height=TerrainFindFloor(p.x,p.z);const float len=sqrtf(1+slope*slope);normal=Vector(-slope/len,1/len,0);return true;
 }
 bool GetAllGameObjectHandles(size_t& count,Handle* out) {
-    std::vector<Handle> handles;for(const auto& b:bodies) if(b.second.around) handles.push_back(b.first);
+    if(!out) ++fullScans;
+    std::vector<Handle> handles;for(const auto& b:bodies) if(b.second.around && (!predictionFixture || (b.first>>20)==world)) handles.push_back(b.first);
     if(!out){count=handles.size();return false;}
     if(count<handles.size()) return false;
     count=handles.size();for(size_t i=0;i<count;++i)out[i]=handles[i];return true;
@@ -106,13 +115,18 @@ struct FixtureMission {bool Load(bool){return true;}};
 static FixtureMission fixtureMission;
 static FixtureMission* Mission=&fixtureMission;
 FixtureMission* BuildMission() {return &fixtureMission;}
+// The extracted Load callback also initializes the independent text filter.
+// Its executable implementation is covered by EngineMessagesTests.
+void FilterAmmoText() {}
 #include "wreck_impl.inc"
 #include "wreck_load.inc"
+#include "wreck_prediction.inc"
 
 static void Reset(int rate=20) {
-    bodies.clear();world=0;now=0;slope=0;mapGravity=12.5f;tps=rate;writes=0;
+    predictionFixture=false;
+    bodies.clear();world=0;now=0;slope=0;mapGravity=12.5f;tps=rate;writes=0;fullScans=0;
     meshHalf=Vector(2,1,3);meshCentre=Vector();modelScale=collisionScale=1;explicitCollision=badMesh=inheritedMesh=false;
-    integrateSpin=false;wreckTier=1;
+    integrateSpin=false;wreckTier=1;deadHealth=false;
     Check(Load(true),"new mission setup succeeds");
 }
 static void Advance() {
@@ -143,6 +157,38 @@ static void Advance() {
     now+=1.0f/tps;
 }
 int main() {
+    for(int rate:{10,20,30,60}) {
+        Reset(rate);predictionFixture=true;
+        const Handle first=(1<<20)|1,second=(2<<20)|1;
+        bodies[1]={Vector(0,12,0),Vector(5,-1,2),Vector(0,0.3f,0),"vrv_wreck_ivtank"};
+        bodies[first]=bodies[second]=bodies[1];
+        NoteClassicWreckAdded(1);
+        for(int step=0;step<3*rate;++step) {
+            world=0;UpdateClassicWrecks();
+            const auto registry=g_Wrecks;const int scans=fullScans;
+            for(int visual:{1,2}) {
+                world=visual;
+#if VRV_HAS_PREDICTED_WRECKS
+                UpdatePredictedClassicWrecks();
+#else
+                UpdateClassicWrecks(); // actual pre-fix callback skips visual worlds
+#endif
+                const auto& source=bodies[1];const auto& predicted=bodies[(visual<<20)|1];
+                Check(fabsf(source.v.y-predicted.v.y)<0.0001f && fabsf(source.v.x-predicted.v.x)<0.0001f &&
+                    fabsf(source.p.y-predicted.p.y)<0.0001f && fabsf(source.w.y-predicted.w.y)<0.0001f,
+                    "predicted wreck uses remapped handles and the same gravity/contact impulses as authority");
+                Check(g_Wrecks==registry && fullScans==scans && bodies.size()==3,
+                    "predicted wreck physics neither changes authoritative registry nor scans/spawns objects");
+            }
+            for(auto& pair:bodies) {
+                auto& body=pair.second;
+                body.p.x+=body.v.x/rate;body.p.y+=body.v.y/rate;body.p.z+=body.v.z/rate;
+            }
+            now+=1.0f/rate;
+            if(step==rate) bodies[second]=bodies[1]; // fresh snapshot during the fall
+        }
+        world=0;
+    }
     Reset();
     bodies[1]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};
     bodies[1].pose.right=Vector(0,1,0);bodies[1].pose.up=Vector(-1,0,0); // lying on its side
@@ -270,6 +316,7 @@ int main() {
     Check(bodies[1].v.x==10&&bodies[1].w.z==3,"airborne momentum and tumble do not brake");
     Reset();bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
     SpawnClassicWreck(1);Check(bodies.size()==2,"death creates replacement model");
+    SpawnClassicWreck(1);Check(bodies.size()==2,"repeated ObjectKilled notification creates no second custom hull");
     const auto& thrown=bodies.rbegin()->second;
     Check(thrown.v.x>=24&&thrown.v.y<=4,"throw preserves forward inertia with a small upward kick");
     Check(thrown.cfg=="vrv_wreck_ivscout","the wreck is the one the craft's ODF names");
@@ -292,8 +339,22 @@ int main() {
     Reset();bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivtank"};
     SpawnClassicWreck(1);Check(bodies.size()==2,"a kind made after the mount gets its wreck");
     Reset();network=true;bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    Check(ClassicWreckReplacesCrash(1),"MPI custom wreck metadata owns its native crash decision even for cached classes");
+    wreckFile=false;Check(!ClassicWreckReplacesCrash(1),"missing custom resource retains the native crash decision");wreckFile=true;
+    wreckLine=false;Check(!ClassicWreckReplacesCrash(1),"unprojected MPI craft retains the native crash decision");wreckLine=true;
     SpawnClassicWreck(1);Check(bodies.size()==2,"a network game builds the wreck on every machine");
     network=false;
+    Check(!ClassicWreckReplacesCrash(1),"IA retains its cached-class crash ownership policy");
+    Reset();deadHealth=true;bodies[1]={Vector(10,3,10),Vector(),Vector(),"ivfresh"};
+    NoteClassicWreckGone(1);Check(bodies.size()==2,"removal-only death still creates its custom hull once");
+    NoteClassicWreckGone(1);Check(bodies.size()==2,"repeated removal notification cannot duplicate the hull");
+    Reset();
+    for(int h=1;h<=80;++h) bodies[h]={Vector(static_cast<float>(10*h),3,10),Vector(),Vector(),"ivfresh"};
+    for(int h=1;h<=80;++h) SpawnClassicWreck(h);
+    Check(bodies.size()==160,"large death burst creates one hull per craft");
+    deadHealth=true;
+    for(int h=1;h<=80;++h) {SpawnClassicWreck(h);NoteClassicWreckGone(h);}
+    Check(bodies.size()==160,"more than64 deaths retain duplicate protection through removal callbacks");
     Reset();logs.clear();NoteKindsBeforeMount();Check(Logged("mounted: none"),"an empty world before the mount leaves no kind");
     // Heavy hulls go over: a tracked one moving +x flips end over end that
     // way (its top turns toward +x), thrown up harder.
@@ -345,5 +406,20 @@ int main() {
         for(int i=0;i<3*tps;++i)Advance();
         Check(played.size()==2&&played[1].pan< -0.5f&&played[1].name!=played[0].name,"a rumble on the left, the other recording");
     }
+    // An empty MPI world must not enumerate every object every turn. New
+    // wrecks get physics on the next update through AddObject notification.
+    Reset();
+    bodies[1]={Vector(0,8,0),Vector(),Vector(),"ivtank"};
+    for(int i=0;i<tps*3;++i) Advance();
+    Check(fullScans==3,"empty-world wreck reconciliation scans once per second, including first load");
+    bodies[2]={Vector(0,8,0),Vector(),Vector(),"vrv_wreck_ivtank"};
+    NoteClassicWreckAdded(2);
+    const float firstWreckVy=bodies[2].v.y;
+    Advance();
+    Check(bodies[2].v.y<firstWreckVy,"AddObject wreck moves on its first turn without a world scan");
+    Check(fullScans==4,"event-registered wreck needs only the scheduled full scan");
+    NoteClassicWreckGone(2);bodies.erase(2);
+    for(int i=0;i<tps;++i) Advance();
+    Check(fullScans==5,"deleted wreck stays out of the fast path");
     printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
 }

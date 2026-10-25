@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include <algorithm>
 #include "ScriptUtils.h"
 #define private public
 #include "HealAll.h"
@@ -26,6 +27,7 @@ struct Object
 static Object objects[512];
 static Handle bases[MAX_TEAMS][8];
 static int checks, failures;
+static bool reversedScan;
 
 static bool IsAround(Handle h) { return (h > 0) && (h < 512) && (objects[h].team != 0); }
 static bool IsAlive2(Handle h) { return IsAround(h) && objects[h].alive; }
@@ -60,6 +62,7 @@ static bool GetAllGameObjectHandles(size_t &count, Handle *out)
 			if(out) out[count] = h;
 			++count;
 		}
+	if(out && reversedScan) for(size_t i=0;i<count/2;++i) {const Handle h=out[i];out[i]=out[count-1-i];out[count-1-i]=h;}
 	return true;
 }
 static float CraftSpeed(Handle) { return 24.0f; }
@@ -110,6 +113,7 @@ static void Reset(HealAll &h)
 {
 	memset(objects, 0, sizeof(objects));
 	memset(bases, 0, sizeof(bases));
+	reversedScan=false;
 	for(int i = 0; i < 512; ++i)
 	{
 		objects[i].alive = true;
@@ -132,6 +136,41 @@ static UnitDefense defense;
 int main()
 {
 	HealAll h;
+	for(bool reversed:{false,true}) {
+		Reset(h);reversedScan=reversed;h.m_Truck[0].job=1;
+		h.m_Settings.Mode=HealAll::MODE_MEDICS;
+		objects[1].pos=Vector(600,0,0);
+		for(int p=3;p<=4;++p) {
+			objects[p].team=1;objects[p].craft=true;objects[p].cls="CLASS_WINGMAN";
+			objects[p].pos=Vector(p==3?500.0f:700.0f,0,0);objects[p].health=.5f;
+		}
+		h.Plan(1,10,defense);
+		Check(h.m_Truck[0].patient==3,"equal-distance patient assignment is identical under reversed peer object enumeration");
+	}
+	for(bool reversed:{false,true}) {
+		Reset(h);h.m_Settings.Mode=HealAll::MODE_MEDICS;
+		objects[1].pos=Vector(600,0,-60);objects[5]=objects[1];objects[5].pos.z=60;
+		h.m_NumTrucks=2;h.m_Truck[0].h=reversed?5:1;h.m_Truck[1].h=reversed?1:5;
+		h.m_Truck[0].job=h.m_Truck[1].job=1;
+		for(int p=3;p<=4;++p) {objects[p].team=1;objects[p].craft=true;objects[p].pos=Vector(p==3?500.0f:700.0f,0,0);}
+		h.Plan(1,10,defense);
+		const int first=h.m_Truck[0].h==1?0:1;
+		Check(h.m_Truck[first].patient==3,"equal-distance medic pairing ignores peer-local truck registration order");
+	}
+	for(bool reversed:{false,true}) {
+		Reset(h);reversedScan=reversed;
+		for(int p=3;p<203;++p) {objects[p].team=1;objects[p].craft=true;objects[p].pos=Vector(1000.0f+10*(p-3),0,0);}
+		Check(h.FindPatients(1,defense)==HealAll::MAX_PATIENTS&&h.m_Patient[0].h==3&&
+			h.m_Patient[HealAll::MAX_PATIENTS-1].h==3+HealAll::MAX_PATIENTS-1,
+			"patient capacity takes the same canonical subset on peers with reversed enumeration");
+		Reset(h);reversedScan=reversed;
+		for(int p=3;p<=4;++p) {objects[p].team=1;objects[p].craft=true;objects[p].pos=Vector(500,0,0);}
+		Check(h.FindPatients(1,defense)==0,"indistinguishable overlapping patients defer assignment instead of using local handles");
+		Reset(h);reversedScan=reversed;
+		for(int p=3;p<=4;++p) {objects[p].team=1;objects[p].building=true;objects[p].health=.2f;objects[p].pos=Vector(p==3?500.0f:700.0f,0,0);}
+		Handle call=0;
+		Check(h.BaseCalls(1,&call,1)==1&&call==3,"equal-urgency base repair calls use canonical position before the capacity limit");
+	}
 
 	// A Go To that ends beside the recycler is Heal All's own home leg; any
 	// other Go To is the player's and ends the job.
@@ -300,6 +339,23 @@ int main()
 		HealAll now;
 		Check(now.LoadTail(false) && (cursor == saved.size()) && (now.m_Truck[1].goX == 5.0f), "the current layout reads as it is");
 	}
+	for(bool reversed:{false,true}) {
+		Reset(h);reversedScan=reversed;
+		for(int p=3;p<=4;++p) {objects[p].team=1;objects[p].craft=true;objects[p].health=.2f;objects[p].pos=Vector(p==3?-20.0f:20.0f,0,0);}
+		Check(h.HealNear(0)==3&&h.HealTarget(1)==3,"opportunistic heal targets use canonical ties across reversed peer scans");
+		objects[4].pos=objects[3].pos;
+		Check(h.HealNear(0)==0&&h.HealTarget(1)==0,"new indistinguishable overlapping repair targets are deferred");
+		h.m_Truck[0].patient=3;
+		Check(h.HealNear(0)==3,"a valid existing patient remains preferred while overlapping another unit");
+	}
+	Reset(h);h.m_Truck[0].role=HealAll::ROLE_MEDIC;h.m_Truck[0].patient=3;h.m_Truck[0].job=1;
+	objects[3].team=2;objects[3].craft=true;objects[3].health=.2f;objects[3].pos=Vector(600,0,0);
+	Check(h.HealNear(0)==0,"a captured patient cannot be serviced as an ally before the next planning interval");
+	h.LookMedic(0);
+	Check(h.m_Truck[0].patient==0&&!(objects[1].cmd==CMD_FOLLOW&&objects[1].who==3)&&!(objects[1].cmd==CMD_SERVICE&&objects[1].who==3),
+		"a medic stops escorting a patient that changed to an enemy team");
+	Reset(h);h.m_Truck[0].patient=3;objects[3].team=1;objects[3].craft=true;objects[3].health=.2f;objects[3].alive=false;
+	Check(h.HealNear(0)==0,"a dead but still registered patient cannot remain a repair target");
 	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

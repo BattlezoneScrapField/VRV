@@ -5,6 +5,24 @@ field medics, pool jobs, reactive travel and automatic unit management.
 
 ## New keys
 
+Select a deployed Recycler or Factory and use **0 AutoBuild** to toggle that
+producer's continuous production. It builds the unit selected for that row
+in **VRV Orders > AutoBuild at Cap** as soon as its cost is available, without
+waiting for storage to fill. Both switches start Off, are independent of the
+Cap switch and survive saves. Native manual builds keep priority. This uses
+the same local-game / sole MPI host support as the existing AutoBuild mode.
+
+**Betty alerts** in Instant Action (Esc > Play > Screen) controls Betty's
+text and radio-event queue. Off blocks new Betty announcements and discards
+pending ones; an already playing clip may finish. Ordinary unit responses
+remain available. **Betty text** in MPI (Esc > Game) independently controls
+HUD/chat messages, preserving radio audio. Both switches are saved, default
+Off, and the MPI text switch also works with remote peers.
+
+Number keys keep the game's native input mapping. In the individual-unit
+selection menu, 6–9 select squad members just like 1–5. VRV tactical orders
+apply from the command panel after selection.
+
 | Key | What it does | Where |
 |---|---|---|
 | **6** | **Hunt**: Chaos, Group or Adaptive, chosen in Esc > VRV Orders. | Local games; sole MPI host uses the mission defaults |
@@ -148,7 +166,7 @@ changes apply at once, and "<< Play Options" goes back.
 | **Defend Pools: dispatch N % of turrets** | The share of selected turrets sent to your deployed pools on Defend Pools (6); the others hold where they are (10 % to 100 %, default 100 %). |
 | **New units start on their own** | A unit you build, and every craft of your starting force but the scavengers (they go by themselves), starts its job: scavengers Find Pool, service trucks Heal All, turrets the job set by **New turrets**, combat craft **Defend** or **Hunt** (your choice), artillery Defend. **Off**: as in the stock game. |
 | **New turrets** | The job a turret you build starts: **Defend** (default; a perimeter station at the next Turret Defend Deepness), **Defend Pools** or **Secure Pools** (the Secure Pools tactics chosen below). A turret that cannot take Defend (no recycler or factory) or Secure Pools starts Defend Pools. Off under New units leaves new turrets as the game made them. |
-| **New units join the group of their own type** | A unit gets its initial group once. Starting Service trucks share one group, and starting scavengers another. Your later moves to another group or out of a group are kept. When every slot is occupied, new combat types share one existing combat group until it has ten members, then use another. Inaccessible teammate slots are recovered. Teamplay squads use F2-F6; FFA uses F2-F10. When all visible groups have ten members, AutoBuild waits. |
+| **New units join the group of their own type** | A unit gets its initial group once. Starting Service trucks share one group, and starting scavengers another. Your later group changes are kept. When visible slots run out, combat units share only combat groups, and support units share only support groups, with up to ten members each. A free seat in the other category never causes mixing. Inaccessible teammate slots are recovered. Teamplay squads use F2-F6; FFA uses F2-F10. Scrap and technology requirements still apply. |
 | **Auto Target: lock nearest enemy in combat** | On (default) / Off: while you have no live hostile target locked, your craft locks onto the nearest visible enemy combat or economy unit within 180 m, preferring targets in front of your aim and whoever is shooting you. |
 | **AutoBuild when your scrap is full** | Pick one button: a recycler item or a factory item (the names are your race's, e.g. Factory 3 Tank). Whenever your scrap reaches its limit (Cap), the producer is idle and your team has the unit's prerequisite buildings, it builds that unit itself (falling back down `buildItemN..1` to the strongest available combat unit if the selected item's tech is not ready yet), and if your team has zero live mobile scavengers the recycler immediately builds one as soon as you have the scrap for it. **Off**: nothing. |
 | **Units on these jobs report on the radio** | Off (default): the units VRV gives orders to (combat craft, turrets, artillery, service trucks, scavengers; every race) do their jobs without a word, and VRV gives fewer orders (Defend guards and pickets take their place once instead of patrolling, idle scavengers at home try to scavenge every 120 s instead of 30 s). Your own orders are always answered over the 2D radio, as in the game, and so is the kill of a target you sent them after. On: they also report VRV's orders, and the patrols are back. |

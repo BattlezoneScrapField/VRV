@@ -1,6 +1,8 @@
 #include "HoverAces.h"
 #include "VrvLog.h"
 #include "VrvPreferences.h"
+#include "NativeHover.h"
+#include "EnginePhysics.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,9 +57,10 @@ static const float kLIFT_GAIN = 1.5f;
 static const float kLIFT_BLEND = 0.3f;
 // Never aim lower than this over the ground.
 static const float kMIN_HEIGHT = 1.0f;
-// HVA4 adds native landing ownership; HVA3 has the historical three arrays.
+// HVA5 saves suspension ownership; HVA4 added landing ownership.
 static const int kSAVE_TAG3 = 0x33415648;
-static const int kSAVE_TAG = 0x34415648;
+static const int kSAVE_TAG4 = 0x34415648;
+static const int kSAVE_TAG = 0x35415648;
 // The rhythm offset of a craft (turns), from its roll.
 static const int kOFFSET_SPREAD = 997;
 
@@ -195,12 +198,17 @@ HoverAces::HoverAces(void) : m_PollPrimed(false)
 
 HoverAces::~HoverAces(void)
 {
+	vrv::hover::ForgetPrediction(this);
 	if(m_PollPrimed && !IsNetworkOn())
 		VrvPreferences::Changed(m_PreferencesSeen, VrvPreferences::ORDERS, VrvPreferences::COUNT);
 }
 
 void HoverAces::Init(void)
 {
+	vrv::hover::ForgetPrediction(this);
+	memset(m_PredictionReady,0,sizeof(m_PredictionReady));
+	for(auto& world:m_NativePrediction) for(auto& plan:world) plan=NativePrediction{};
+	m_PredictionTurn=m_PredictionOffset=0;m_PredictionTPS=10;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Hover preference history must fit every setting");
 	if(m_PollPrimed && !IsNetworkOn())
 		VrvPreferences::Changed(m_PreferencesSeen, VrvPreferences::ORDERS, VrvPreferences::COUNT);
@@ -211,6 +219,8 @@ void HoverAces::Init(void)
 	memset(m_Roll, 0, sizeof(m_Roll));
 	memset(m_Engaged, 0, sizeof(m_Engaged));
 	memset(m_Landed, 0, sizeof(m_Landed));
+	memset(m_NativeBase, 0, sizeof(m_NativeBase));
+	memset(m_NativeOwned, 0, sizeof(m_NativeOwned));
 	memset(m_Announced, 0, sizeof(m_Announced));
 	memset(m_PositionSeen, 0, sizeof(m_PositionSeen));
 	m_PollTurn = 0;
@@ -269,6 +279,9 @@ void HoverAces::AddObject(Handle h, const char *ObjClass, const char *ODFName, i
 	m_Roll[a] = r;
 	m_Engaged[a] = false;
 	m_Landed[a] = false;
+	m_NativeBase[a] = 0;
+	m_NativeOwned[a] = false;
+	m_PredictionReady[a] = false;
 	m_Announced[a] = false;
 	m_PositionSeen[a] = false;
 	const Settings &S = m_Settings[Group];
@@ -282,6 +295,13 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		return;
 	if(TPS <= 0)
 		TPS = 10;
+	if(IsNetworkOn()) {
+		m_PredictionTurn=Turn;m_PredictionTPS=TPS;
+		for(int team=0;team<MAX_TEAMS;++team) m_PredictionGroup[team]=TeamGroup[team];
+		vrv::hover::RegisterPrediction(this,
+			[](void* owner,int world,int turn) {static_cast<HoverAces*>(owner)->PredictNative(world,turn);},
+			[](void* owner,int sequence,int world) {static_cast<HoverAces*>(owner)->CopyNativePrediction(sequence,world);});
+	}
 
 	// Craft whose roll is over every side's chance are not aces now: no
 	// engine calls for them, only the once-a-second sweep of dead craft.
@@ -298,24 +318,32 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		if(h == 0)
 			continue;
 		const bool candidate = (m_Roll[a] * 100.0f) < maxChance;
-		if(!candidate && !sweep)
+		if(!candidate && !sweep && !m_NativeOwned[a])
 			continue;
 		if(!IsAround(h) || !IsAlive2(h))
 		{
 			m_Handle[a] = 0;
+			m_NativeOwned[a] = false;
 			continue;
 		}
+		float* nativeAltitude=IsNetworkOn()?vrv::physics::HoverAltitude(h):nullptr;
+		m_PredictionReady[a]=nativeAltitude!=nullptr;
+		if(nativeAltitude) m_PredictionBase[a]=m_NativeOwned[a]?m_NativeBase[a]:*nativeAltitude;
+		const auto releaseNative=[&]() {
+			vrv::hover::Step(nativeAltitude,m_NativeBase[a],m_NativeOwned[a],false,false,0,0,0,TPS);
+		};
 		if(!candidate)
-			continue;
+		{ releaseNative(); continue; }
 		// The settings of the side it is on now (a sniped craft changes
 		// sides); a craft a player flies is left alone.
 		const int team = GetTeamNum(h);
+		m_PredictionTeam[a]=team;
 		const int group = ((team > 0) && (team < MAX_TEAMS)) ? TeamGroup[team] : NO_GROUP;
 		if((group < 0) || (group >= NUM_GROUPS))
-			continue;
+		{ releaseNative(); continue; }
 		const Settings &S = m_Settings[group];
 		if(!S.On || ((m_Roll[a] * 100.0f) >= (float)S.Chance) || IsPlayer(h))
-			continue;
+		{ releaseNative(); continue; }
 		const int hover = S.HoverSeconds * TPS;
 		const int cycle = hover + S.RestSeconds * TPS;
 		const float maxClimb = (float)S.Lift;
@@ -324,7 +352,19 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		if((t % TPS) == 0)
 			m_Engaged[a] = (GetNearestEnemy(h, true, true, (float)S.Range) != 0);
 		if(IsDeployed(h))
+		{ releaseNative(); continue; }
+		const bool lifting = m_Engaged[a] && ((t % cycle) < hover);
+		const int p = t % bob;
+		const float wave = cosf(6.28318530718f * (float)p / (float)bob);
+		float wanted = lifting ? (float)S.Height + (float)S.Bob * wave : 2.5f;
+		if(vrv::hover::Step(nativeAltitude,m_NativeBase[a],m_NativeOwned[a],true,lifting,wanted,maxClimb,maxSink,TPS))
+		{
+			if(!m_Announced[a] && lifting) {
+				m_Announced[a]=true;
+				VrvLog("Hover ace: unit %d uses native predicted suspension",h);
+			}
 			continue;
+		}
 
 		Vector pos;
 		GetPosition(h, pos);
@@ -333,7 +373,6 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		m_PositionSeen[a] = true;
 		const float ground = TerrainFindFloor(pos.x, pos.z);
 		Vector vel = GetVelocity(h);
-		const bool lifting = m_Engaged[a] && ((t % cycle) < hover);
 		// Hand landing to native suspension once per rest phase, with room to
 		// absorb the descent. A native bounce must not restart downward assist.
 		if(lifting) m_Landed[a]=false;
@@ -342,9 +381,6 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 			if(pos.y-ground<=6.0f || (pos.y-ground<=10.0f && vel.y>=0.0f)) m_Landed[a]=true;
 			if(m_Landed[a]) continue;
 		}
-		const int p = t % bob;
-		const float wave = cosf(6.28318530718f * (float)p / (float)bob);
-		float wanted = lifting ? (float)S.Height + (float)S.Bob * wave : 2.5f;
 		if(wanted < kMIN_HEIGHT)
 			wanted = kMIN_HEIGHT;
 		float climb = (wanted - (pos.y - ground)) * kLIFT_GAIN;
@@ -379,6 +415,54 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 	}
 	while((m_NumCraft > 0) && (m_Handle[m_NumCraft - 1] == 0))
 		--m_NumCraft;
+}
+
+void HoverAces::PredictNative(int World, int NativeTurn)
+{
+	if(World==0) {m_PredictionOffset=m_PredictionTurn-NativeTurn;return;}
+	if(World<1 || World>2) return;
+	for(const auto& plan:m_NativePrediction[World-1]) {
+		if(!plan.sequence || plan.tps<=0) continue;
+		const int TPS=plan.tps,Turn=NativeTurn+plan.offset;
+		const Handle h=GetHandle(plan.sequence);
+		if(!h || (h&0xfffff)!=plan.sequence || !IsAround(h) || !IsAlive2(h)) continue;
+		float* altitude=vrv::physics::HoverAltitude(h);
+		if(!altitude) continue;
+		float base=plan.base;bool owned=true;
+		if(IsPlayer(h) || IsDeployed(h)) {
+			vrv::hover::Step(altitude,base,owned,false,false,0,0,0,TPS);continue;
+		}
+		const Settings& S=plan.settings;
+		const int hover=S.HoverSeconds*TPS,cycle=hover+S.RestSeconds*TPS;
+		if(cycle<=0) continue;
+		const int t=Turn+(static_cast<int>(plan.roll*99700.0f)%kOFFSET_SPREAD);
+		const bool lifting=plan.engaged && (t%cycle)<hover;
+		const int bob=kBOB_SECONDS*TPS;
+		const float wave=cosf(6.28318530718f*static_cast<float>(t%bob)/static_cast<float>(bob));
+		const float wanted=lifting?static_cast<float>(S.Height)+static_cast<float>(S.Bob)*wave:base;
+		vrv::hover::Step(altitude,base,owned,plan.enabled,lifting,wanted,static_cast<float>(S.Lift),S.Lift*kSINK_SHARE,TPS);
+	}
+}
+
+void HoverAces::CopyNativePrediction(int Sequence, int World)
+{
+	if(World<1 || World>2) return;
+	for(int a=0;a<m_NumCraft;++a) {
+		if(!m_Handle[a] || (m_Handle[a]&0xfffff)!=Sequence || !m_PredictionReady[a]) continue;
+		NativePrediction plan;
+		plan.sequence=Sequence;plan.tps=m_PredictionTPS;plan.offset=m_PredictionOffset;
+		plan.base=m_PredictionBase[a];plan.roll=m_Roll[a];plan.engaged=m_Engaged[a];
+		const int team=m_PredictionTeam[a];
+		const int group=team>0 && team<MAX_TEAMS?m_PredictionGroup[team]:NO_GROUP;
+		if(group>=0 && group<NUM_GROUPS) {
+			plan.settings=m_Settings[group];
+			plan.enabled=plan.settings.On && plan.roll*100.0f<plan.settings.Chance;
+		}
+		// The plan is pinned to this world's native snapshot. Later world-zero
+		// settings/engagement changes must not leak backward into its catch-up.
+		m_NativePrediction[World-1][a]=plan;
+		return;
+	}
 }
 
 // The menu shows the game's settings: they go into the menu's variables
@@ -495,6 +579,8 @@ bool HoverAces::Save(bool missionSave)
 		ret = ret && Write(m_Roll, m_NumCraft);
 		ret = ret && Write(m_Engaged, m_NumCraft);
 		ret = ret && Write(m_Landed, m_NumCraft);
+		ret = ret && Write(m_NativeBase, m_NumCraft);
+		ret = ret && Write(m_NativeOwned, m_NumCraft);
 	}
 	return ret;
 }
@@ -506,7 +592,7 @@ bool HoverAces::Load(bool missionSave)
 		return true;
 	int head[2 + NUM_GROUPS * NUM_OPTIONS];
 	memset(head, 0, sizeof(head));
-	if(!Read(head, 2 + NUM_GROUPS * NUM_OPTIONS) || (head[0] != kSAVE_TAG && head[0] != kSAVE_TAG3) || (head[1] < 0) || (head[1] > MAX_CRAFT))
+	if(!Read(head, 2 + NUM_GROUPS * NUM_OPTIONS) || (head[0] != kSAVE_TAG && head[0] != kSAVE_TAG4 && head[0] != kSAVE_TAG3) || (head[1] < 0) || (head[1] > MAX_CRAFT))
 	{
 		// A save from before hover aces had settings: no aces in it.
 		VrvLog("Hover aces: none saved in this game");
@@ -526,15 +612,24 @@ bool HoverAces::Load(bool missionSave)
 		ret = ret && Read(m_Handle, m_NumCraft);
 		ret = ret && Read(m_Roll, m_NumCraft);
 		ret = ret && Read(m_Engaged, m_NumCraft);
-		if(head[0]==kSAVE_TAG) ret = ret && Read(m_Landed, m_NumCraft);
+		if(head[0]!=kSAVE_TAG3) ret = ret && Read(m_Landed, m_NumCraft);
+		if(head[0]==kSAVE_TAG) {
+			ret = ret && Read(m_NativeBase, m_NumCraft);
+			ret = ret && Read(m_NativeOwned, m_NumCraft);
+		}
 	}
 	if(!ret)
 		Init();
 	else
 		m_LoadedSettings = true;
 	for(int a = 0; a < m_NumCraft; ++a)
+	{
 		if(!(m_Roll[a] >= 0.0f) || (m_Roll[a] >= 1.0f))
 			m_Roll[a] = 0.999f;
+		if(!std::isfinite(m_NativeBase[a]) || m_NativeBase[a]<0 || m_NativeBase[a]>1000) {
+			Init(); return false;
+		}
+	}
 	return ret;
 }
 

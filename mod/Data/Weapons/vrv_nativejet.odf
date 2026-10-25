@@ -1,0 +1,17 @@
+[WeaponClass]
+classLabel = "jetpack"
+wpnName = "Jet"
+wpnCategory = "PACK"
+canSelect = false
+CouldHit = false
+localAmmo = 1
+addLocalAmmo = 0.0943396226
+AllowedOwnerStateMask = 1
+
+[JetPackClass]
+burnTime = 0.6
+ammoCost = 1
+accelThrust = 60
+ForwardThrust = 0
+MaxVelocity = 1000000
+setAltitude = 0

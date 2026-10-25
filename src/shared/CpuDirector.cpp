@@ -126,6 +126,9 @@ CpuDirector::CpuDirector(void)
 {
 	Init();
 	m_Orders.SetOrderOwner(ApcOwnsOrder, &m_Ai);
+	m_Orders.SetAirRaidHandler([](void* owner,int team,const std::vector<Handle>& units) {
+		return static_cast<AiDispatch*>(owner)->RequestAirRaid(team,units);
+	},&m_Ai);
 	m_Ai.SetUnitOwner(TacticsOwns, &m_Tactics);
 	m_Ai.SetTurretDefender(::DefendTurret, this);
 	m_Tactics.SetFreeCheck(DispatcherFree, &m_Ai);

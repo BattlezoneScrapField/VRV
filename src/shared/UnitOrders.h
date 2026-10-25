@@ -4,6 +4,7 @@
 #include <ScriptUtils.h>
 #include "HuntTactics.h"
 #include "TacticalOrder.h"
+#include "MotionTrace.h"
 
 #include "HealAll.h"
 #include "JetBoost.h"
@@ -187,8 +188,10 @@ public:
 	// local bridge is enabled only for a sole host; multi-client transport must
 	// supply the same explicit simulation calls through the MPI intent journal.
 	void PollTacticalInput(bool UiEvent = false);
+	bool NativeCommandKey(int Key);
+	bool ToggleImmediateBuild(void);
 	void ApplyTacticalInput(int TPS);
-	static void ClearTacticalInput(void);
+	static void ClearTacticalInput(bool InterfaceReady = true);
 
 	// Esc > VRV Orders.
 	struct Settings
@@ -224,6 +227,8 @@ public:
 	// APCs of AiDispatch): its orders count as autonomous for the radio.
 	typedef bool (*OrderOwner)(const void *Owner, Handle h, int Cmd, Handle Who);
 	void SetOrderOwner(OrderOwner Check, const void *Owner) { m_OwnerCheck = Check; m_Owner = Owner; }
+	using AirRaidHandler=int (*)(void*,int,const std::vector<Handle>&);
+	void SetAirRaidHandler(AirRaidHandler handler,void* owner) {m_AirRaidHandler=handler;m_AirRaidOwner=owner;}
 	bool PostLoadTail(bool missionSave);
 
 private:
@@ -240,7 +245,7 @@ private:
 	bool HuntStands(int f, int TPS);
 	bool HuntNearest(int f);
 	void LogPanel(void);
-	void UpdateCommandPanel(void);
+	void UpdateCommandPanel(bool UiEvent = true);
 	void PanelKey(int Key, int TPS);
 	void HuntSelected(int TPS);
 	void RoleOrderSelected(int TPS);
@@ -262,6 +267,9 @@ private:
 	void PersistMenuPreferences(void);
 	void ScreenEffects(void);
 	void PlayerJets(int TPS);
+	void NativePlayerJets(int TPS);
+	void UpdateNativeJetSave(int Team);
+	void RestoreNativeJets();
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -381,6 +389,8 @@ private:
 	bool m_ApcTailFollows; // the save being loaded has the APC block (not saved)
 	OrderOwner m_OwnerCheck = nullptr; // SetOrderOwner(); never saved
 	const void *m_Owner = nullptr;
+	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
+	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
 	int m_PreferencesSeen[74]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
@@ -497,6 +507,8 @@ private:
 	Handle m_PodHint;
 	char m_PodHintName[64];
 	int m_AutoRecyclerItem, m_AutoFactoryItem, m_AutoBuildNext; // HNTA, independent rows and next Cap producer.
+	int m_ImmediateBuild[2]; // HNTL: Recycler/Factory cost-based AutoBuild switches.
+	int m_AutoBuildPanelKind; // local selected producer, never serialized.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.
 	Handle m_BaseNav[MAX_TEAMS];

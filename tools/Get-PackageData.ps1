@@ -95,6 +95,8 @@ $relativePaths = @(
 	'Data/Effects/vrv_jet_hadean.odf',
 	'Data/Effects/vrv_jet_cerberi.odf',
 	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
+	'Data/Weapons/vrv_nativejet.odf',
+	'Data/Weapons/vrv_nativejet_carrier.odf',
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',

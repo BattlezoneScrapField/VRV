@@ -11,7 +11,7 @@
 #include "ControllerFixtureInit.h"
 #include "SkirmishLayout.h"
 
-struct Object { int team, group; const char *cls; const char *odf; Vector pos; };
+struct Object { int team, group; const char *cls; const char *odf; Vector pos; bool player=false; };
 static std::vector<Object> objects;
 static bool remappedHandles, reverseEnumeration;
 static Handle HandleAt(int index) { return remappedHandles ? 70000-index*17 : index+1; }
@@ -30,7 +30,7 @@ static Handle Add(const char *Class, const char *ODF, int Group, int Team = 1, V
 }
 static bool IsAround(Handle h) { const int i=IndexOf(h); return i>=0 && (size_t)i<objects.size() && HandleAt(i)==h; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
-static bool IsPlayer(Handle) { return false; }
+static bool IsPlayer(Handle h) { return objects[IndexOf(h)].player; }
 static bool IsDeployed(Handle) { return false; }
 static bool IsBuilding(Handle h) { return !_stricmp(objects[IndexOf(h)].cls, "CLASS_RECYCLER"); }
 static bool IsCraftButNotPerson(Handle h) { return IsAround(h) && !IsBuilding(h); }
@@ -57,6 +57,12 @@ UnitOrders::~UnitOrders() {}
 
 int main()
 {
+	{
+		const int occupied[6]={0,2,4,3,8,1};
+		const bool sameType[6]={false,false,false,false,false,true};
+		Check(SkirmishLayout::ChooseSquadGroup(5,occupied,sameType)==5,
+			"full command panel retains the exact unit type before considering other categories");
+	}
 	UnitOrders orders;
 	orders.m_TurnCounter = 600;
 	Handle first = Add("CLASS_SERVICE", "ivserv_vsr", 0);
@@ -82,14 +88,28 @@ int main()
 	{
 		Handle rocket = Add("CLASS_ASSAULTTANK", "ivrocket_vsr", 0);
 		orders.StackIntoSameGroup(rocket);
-		Check(GetGroup(rocket) == 4, "overflow combat units fill one combat group before spilling");
+		Check(GetGroup(rocket) == 3, "combat overflow stays with combat and never enters the earlier service groups");
 	}
 	Handle walker = Add("CLASS_WALKER", "ivwalk_vsr", 0);
 	orders.StackIntoSameGroup(walker);
-	Check(GetGroup(walker) == 3 || GetGroup(walker) == 5, "a full ten-member combat group spills to another combat group");
+	Check(GetGroup(walker) == 3, "another combat type can share the compatible combat group");
 	int counts[11] = { 0 };
 	for(const Object &object : objects) if(object.group >= 1 && object.group <= 5) ++counts[object.group];
-	Check(counts[1] == 3 && counts[4] == 10 && counts[GetGroup(walker)] == 2, "overflow never occupies medic slots or exceeds ten members");
+	Check(counts[1] == 3 && counts[2] == 1 && counts[3] == 9 && counts[4] == 3, "combat overflow leaves support groups unchanged and stays below ten");
+	Handle sameWalker=Add("CLASS_WALKER","ivwalk_vsr",0);orders.StackIntoSameGroup(sameWalker);
+	Handle nextWalker=Add("CLASS_WALKER","ivwalk_vsr",0);orders.StackIntoSameGroup(nextWalker);
+	Check(GetGroup(sameWalker)==3&&GetGroup(nextWalker)==4,"a full combat group spills only to the next combat group");
+	Handle support=Add("CLASS_TUG","ivtug",0);orders.StackIntoSameGroup(support);
+	Check(GetGroup(support)==1,"support overflow shares the support category instead of entering combat");
+	objects.clear();
+	for(int g=1;g<=5;++g) for(int i=0;i<(g==1?1:10);++i) Add(g==1?"CLASS_SERVICE":"CLASS_WINGMAN",g==1?"ivserv":"ivtank",g);
+	Handle blockedCombat=Add("CLASS_ARTILLERY","ivartl",0);orders.StackIntoSameGroup(blockedCombat);
+	Check(GetGroup(blockedCombat)==0,"combat waits when only support seats remain");
+	objects.clear();
+	Handle playerCraft=Add("CLASS_WINGMAN","ivscout",1);objects[IndexOf(playerCraft)].player=true;
+	for(int g=2;g<=5;++g) Add("CLASS_SCAVENGER","ivscav",g);
+	Handle playerSafe=Add("CLASS_TUG","ivtug",0);orders.StackIntoSameGroup(playerSafe);
+	Check(GetGroup(playerCraft)==1&&GetGroup(playerSafe)==2,"the player's own combat craft reserves its category without being moved");
 
 #if VRV_STARTING_GROUPS
 	objects.clear();

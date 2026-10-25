@@ -2,6 +2,8 @@
 
 #include <ScriptUtils.h>
 #include "ProfilePath.h"
+#include "LogHistory.h"
+#include <mutex>
 
 #include <share.h>
 #include <stdarg.h>
@@ -10,9 +12,11 @@
 #include <wchar.h>
 
 static bool s_Started = false;
+static std::mutex s_LogMutex;
 
 void VrvLog(const char *format, ...)
 {
+	const std::lock_guard<std::mutex> lock(s_LogMutex);
 	const std::wstring root = vrv::profile::Folder();
 	if(root.empty() || (root.size() > 1024))
 		return;
@@ -20,7 +24,9 @@ void VrvLog(const char *format, ...)
 	wchar_t path[1100];
 	swprintf_s(path, L"%sVRV.log", root.c_str());
 
-	FILE *file = _wfsopen(path, s_Started ? L"a" : L"w", _SH_DENYWR);
+	const bool starting=!s_Started;
+	const bool archived=s_Started || vrv::logging::Archive(root);
+	FILE *file = _wfsopen(path, !s_Started && archived ? L"w" : L"a", _SH_DENYWR);
 	FILE *mirror = NULL;
 #ifdef _DEBUG
 	const wchar_t *mirrorPath = _wgetenv(L"VRV_LOG_MIRROR");
@@ -39,6 +45,7 @@ void VrvLog(const char *format, ...)
 		va_end(args);
 		fputc('\n', file);
 		fclose(file);
+		if(starting && archived) vrv::logging::Prune(root);
 	}
 	if(mirror != NULL)
 	{

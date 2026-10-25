@@ -10,10 +10,11 @@ bzgame_keys.cfg in the given data folders (the game's search order) and adds:
   Ctrl+Space  options.instant.bool31 1 (the mission DLL reads it and marks
               the selected units' Go To as forced, src/shared/UnitOrders.cpp),
               then the usual Space order (control.command.action.trigger)
-  7           options.instant.bool30 1: Defend for selected combat craft
-  8           options.instant.bool29 1: Secure Pools for combat craft and turrets
-  9           options.instant.bool23 1: toggle a selected recycler's auto Service Pod
   F           Follow Me for the owned selectable craft under the reticle
+
+Number keys stay on the native mode_select input path, including individual
+unit selection within a squad. Command-panel events route 6/7/8/9 to VRV's
+selection-aware Hunt, Defend, Secure Pools and Auto Pod adapter.
 
 Producer and submenu entries keep the engine's commands. Custom tactical
 orders support local games and a sole MPI host. With remote peers, aimed F
@@ -62,7 +63,8 @@ $lines.Add("")
 $lines.Add("// VRV key bindings, added by New-KeyBindings.ps1 at install to $($found.Name).")
 $lines.Add("// Ctrl+Space: forced Go To (the units drive on even when shot at), then the usual Space order.")
 $lines.Add("Bind(`"+ctrl Space`", `"options.instant.bool31 1;control.command.action.trigger`");")
-foreach($key in @(6,7,8,9)) { $lines.Add("Bind(`"-shift -ctrl $key`", `"script.vrv.tactical.key$key`");") }
+# Global digit bindings consume mode_select before the engine can select a
+# squad member. Route tactical orders only through PressCommand events below.
 $lines.Add('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");')
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -110,19 +112,28 @@ if ($nativePanel) {
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29' },
 		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23' })) {
 		$trigger = "script.vrv.tactical.key$($row.Key)"
+		# A button never handles Button::Press itself: every control in this
+		# game raises that event upward with NotifyParent and the parent's
+		# OnEvent runs. The native rows and the escape pages both work that
+		# way, and a row that attached OnEvent("Button::Press") directly was
+		# active and visible yet never fired.
 		$rows += @"
-CreateControl("VrvCommand$($row.Key)$($row.Suffix)", "CommandPanelButton")
+CreateControl("VrvCommand$($row.Key)$($row.Suffix)", "STATIC")
 {
-	Pos(10, $($row.PosY));
-	Style("NORENDERMENU");
-	OnEvent("Button::Press") { Cmd("$trigger"); }
-	CreateControl("Key", "CommandPanelKey") { Text("$($row.Key)"); }
-	CreateControl("Item", "CommandPanelItem")
+	Pos(10, $($row.PosY)); Size(230, 16);
+	Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
 	{
-		CreateControl("BG1", "CommandPanelItemBG1") {}
-		CreateControl("BG2", "CommandPanelItemBG2") {}
-		CreateControl("Text", "CommandPanelItemText") { Text("$($row.Text)"); }
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey") { Text("$($row.Key)"); }
+		CreateControl("Item", "CommandPanelItem")
+		{
+			CreateControl("BG1", "CommandPanelItemBG1") {}
+			CreateControl("BG2", "CommandPanelItemBG2") {}
+			CreateControl("Text", "CommandPanelItemText") { Text("$($row.Text)"); }
+		}
 	}
+	OnEvent("Press") { Cmd("$trigger"); }
 }
 
 "@
@@ -136,38 +147,62 @@ CreateControl("VrvTacticalRefresh", "STATIC")
 }
 Cmd("iface.activate VrvTacticalRefresh");
 
-CreateControl("VrvCommand9On", "CommandPanelButton")
+CreateControl("VrvCommand9On", "STATIC")
 {
-	Pos(10, 262);
-	ColorGroup("MAGENTA");
-	Style("NORENDERMENU");
-	OnEvent("Button::Press") { Cmd("script.vrv.tactical.key9"); }
-	CreateControl("Key", "CommandPanelKey")
+	Pos(10, 262); Size(230, 16);
+	Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
 	{
 		ColorGroup("MAGENTA");
-		Text("9");
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey")
+		{
+			ColorGroup("MAGENTA");
+			Text("9");
+		}
+		CreateControl("Item", "CommandPanelItem")
+		{
+			ColorGroup("MAGENTA");
+			CreateControl("BG1", "CommandPanelItemBG1")
+			{
+				ColorGroup("MAGENTA");
+			}
+			CreateControl("BG2", "CommandPanelItemBG2")
+			{
+				ColorGroup("MAGENTA");
+			}
+			CreateControl("Text", "CommandPanelItemText")
+			{
+				ColorGroup("MAGENTA");
+				Text("Auto Pod [ON]");
+			}
+		}
 	}
-	CreateControl("Item", "CommandPanelItem")
-	{
-		ColorGroup("MAGENTA");
-		CreateControl("BG1", "CommandPanelItemBG1")
-		{
-			ColorGroup("MAGENTA");
-		}
-		CreateControl("BG2", "CommandPanelItemBG2")
-		{
-			ColorGroup("MAGENTA");
-		}
-		CreateControl("Text", "CommandPanelItemText")
-		{
-			ColorGroup("MAGENTA");
-			Text("Auto Pod [ON]");
-		}
-	}
+	OnEvent("Press") { Cmd("script.vrv.tactical.key9"); }
 }
 
 // VRV COMMAND ROOTS END`r`n
 "@
+	foreach($state in @(@{Name='Off';Text='AutoBuild [OFF]'},@{Name='On';Text='AutoBuild [ON]'})) {
+		$rows=$rows.Replace('// VRV COMMAND ROOTS END',@"
+CreateControl("VrvCommand0$($state.Name)", "STATIC")
+{
+	Pos(10, 279); Size(230, 16); Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
+	{
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey") {Text("0");}
+		CreateControl("Item", "CommandPanelItem") {
+			CreateControl("BG1", "CommandPanelItemBG1") {}
+			CreateControl("BG2", "CommandPanelItemBG2") {}
+			CreateControl("Text", "CommandPanelItemText") {Text("$($state.Text)");}
+		}
+	}
+	OnEvent("Press") { Cmd("script.vrv.tactical.key0"); }
+}
+// VRV COMMAND ROOTS END
+"@)
+	}
 	$panel = $anchor.Replace($panel, [Text.RegularExpressions.MatchEvaluator]{ param($match) $match.Value + $rows })
 	[IO.File]::WriteAllBytes((Join-Path $OutDir 'bzgame_command.cfg'), $latin1.GetBytes($panel))
 }

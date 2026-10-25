@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #include <initializer_list>
 #include <vector>
+#include <algorithm>
+#include <cmath>
 
 // Order priority of every tactics order: the team's AI leaves the unit to us
 // until we give it back.
@@ -257,6 +259,7 @@ void CpuTactics::Scan(void)
 		T.team = GetTeamNum(h);
 		T.pos = Pos(h);
 		T.health = GetHealth(h);
+		if(!std::isfinite(T.pos.x)||!std::isfinite(T.pos.y)||!std::isfinite(T.pos.z)||!std::isfinite(T.health)) continue;
 		char cfg[64] = "";
 		const CachedODFInfo *info = (GetObjInfo(h, Get_CFG, cfg) && cfg[0]) ? GetCachedODFInfo(cfg) : NULL;
 		T.odf = (info && info->exists) ? info->name : NULL;
@@ -318,8 +321,30 @@ void CpuTactics::Scan(void)
 		}
 		else
 			continue;
+		if(T.kind!=K_POOL && T.health<=0.0f) continue;
 		m_Things[m_NumThings++] = T;
 	}
+	// GetAllGameObjectHandles order is local to a peer/world. Snapshot order
+	// breaks equal-score choices throughout raids, patrols and construction,
+	// so normalize the captured world data once, without ranking by handles.
+	std::sort(m_Things,m_Things+m_NumThings,[](const Thing& a,const Thing& b) {
+		if(a.team!=b.team) return a.team<b.team;
+		if(a.kind!=b.kind) return a.kind<b.kind;
+		if(a.pos.x!=b.pos.x) return a.pos.x<b.pos.x;
+		if(a.pos.z!=b.pos.z) return a.pos.z<b.pos.z;
+		if(a.pos.y!=b.pos.y) return a.pos.y<b.pos.y;
+		const int odf=strcmp(a.odf?a.odf:"",b.odf?b.odf:"");
+		if(odf) return odf<0;
+		if(a.health!=b.health) return a.health<b.health;
+		if(a.value!=b.value) return a.value<b.value;
+		if(a.mobile!=b.mobile) return a.mobile<b.mobile;
+		if(a.fast!=b.fast) return a.fast<b.fast;
+		if(a.heavy!=b.heavy) return a.heavy<b.heavy;
+		if(a.constructor!=b.constructor) return a.constructor<b.constructor;
+		if(a.raider!=b.raider) return a.raider<b.raider;
+		if(a.turret!=b.turret) return a.turret<b.turret;
+		return false;
+	});
 }
 
 void CpuTactics::BuildView(int Team, TeamView &V) const
@@ -515,7 +540,7 @@ int CpuTactics::Candidates(int Team, const TeamView &V, int Type, Handle *Out, i
 		Pick p = { T.h, score };
 		picks.push_back(p);
 	}
-	// Stable insertion sort: equal scores keep the world's order.
+	// Stable insertion sort: equal scores keep the canonical snapshot order.
 	for(size_t i = 1; i < picks.size(); ++i)
 	{
 		Pick p = picks[i];
@@ -772,12 +797,15 @@ bool CpuTactics::StartPatrol(int Team, const TeamView &V)
 	// then a point in front of the base.
 	float points[2 * MAX_POINTS];
 	int numPoints = 0;
-	Handle used[MAX_POINTS] = {};
+	// A failed ground probe still consumes its candidate. Tying this to the
+	// accepted waypoint count retries the same rejected pool forever.
+	std::vector<bool> considered(m_NumThings, false);
 	for(int pass = 0; (pass < 2) && (numPoints < MAX_POINTS - 1); ++pass)
 	{
 		while(numPoints < MAX_POINTS - 1)
 		{
 			Handle best = 0;
+			int bestIndex = -1;
 			float bestScore = 1.0e30f;
 			for(int i = 0; i < m_NumThings; ++i)
 			{
@@ -786,31 +814,27 @@ bool CpuTactics::StartPatrol(int Team, const TeamView &V)
 					continue;
 				if((pass == 0) && !Harassed(T.h))
 					continue;
-				bool taken = false;
-				for(int k = 0; k < numPoints; ++k)
-					taken = taken || (used[k] == T.h);
-				if(taken)
+				if(considered[i])
 					continue;
 				const float score = V.hasEnemy ? DistanceXZ(T.pos, V.enemyHome) : DistanceXZ(T.pos, V.home);
 				if(score < bestScore)
 				{
 					bestScore = score;
 					best = T.h;
+					bestIndex = i;
 				}
 			}
 			if(best == 0)
 				break;
+			considered[bestIndex] = true;
 			const Vector p = Pos(best);
 			Vector g;
 			if(GroundFor(Vector(p.x + V.dir.x * 40.0f, 0.0f, p.z + V.dir.z * 40.0f), g, 30.0f))
 			{
-				used[numPoints] = best;
 				points[2 * numPoints + 0] = g.x;
 				points[2 * numPoints + 1] = g.z;
 				++numPoints;
 			}
-			else
-				used[numPoints] = best;
 			if(pass == 0)
 				break; // one attacked pool leads
 		}

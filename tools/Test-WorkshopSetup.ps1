@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
-Tests the Steam Workshop kit without the game: Mod.cfg and Mod.ini agree
-with VRV Setup, and VRV Setup run from an item folder in a fixture Steam
-library writes VRV's data into the profile and nothing else.
+Tests that retired setup entrypoints are inert by default, and that the
+explicit developer compatibility mode writes only its generated profile data.
 #>
 [CmdletBinding()]
 Param()
@@ -119,9 +118,18 @@ try {
 	}
 	$setup = New-SetupKit (Join-Path $item 'VRV Setup') '9.9.9'
 	$protected = @(Get-ChildItem -LiteralPath $library -Recurse -File | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Hash = (Get-FileHash -LiteralPath $_.FullName).Hash } })
+	# The old public entrypoint is inert even with a supplied removal target.
+	$sentinel=Join-Path $profileDir 'Generated/keep.txt'
+	Write-Fixture $sentinel 'keep user data'
+	& $setup -ProfileDir $profileDir -Remove 3>$null | Out-Null
+	Assert ((Get-Content -LiteralPath $sentinel -Raw) -eq 'keep user data') 'Retired setup changed files without explicit developer opt-in.'
+	Assert (-not(Test-Path -LiteralPath (Join-Path $profileDir 'Generated/VERSION'))) 'Retired setup generated content by default.'
+	& (Join-Path $kit 'setup/VRV-Setup.cmd') -Remove -ProfileDir $profileDir | Out-Null
+	Assert ($LASTEXITCODE -eq 0 -and (Get-Content -LiteralPath $sentinel -Raw) -eq 'keep user data') 'Retired CMD entrypoint changed the generated cache.'
+	# Retained legacy compatibility cases explicitly opt in as developers.
 
 	# No -WorkshopDir, no -BzDir: the item's own library is used.
-	& $setup -ProfileDir $profileDir 3>$null 6>$null | Out-Null
+	& $setup -LegacyDeveloperSetup -ProfileDir $profileDir 3>$null 6>$null | Out-Null
 	$generated = Join-Path $profileDir 'Generated'
 	Assert (Test-Path -LiteralPath (Join-Path $generated 'AI\ivscout.odf')) 'AI overrides were not generated.'
 	Assert (Test-Path -LiteralPath (Join-Path $generated 'AI\ivcmdr.odf')) 'AI Commander ODF was not generated.'
@@ -141,14 +149,14 @@ try {
 
 	# A second run replaces the old data.
 	Write-Fixture (Join-Path $generated 'stale.txt') 'stale'
-	& $setup -ProfileDir $profileDir 3>$null 6>$null | Out-Null
+	& $setup -LegacyDeveloperSetup -ProfileDir $profileDir 3>$null 6>$null | Out-Null
 	Assert (-not (Test-Path -LiteralPath (Join-Path $generated 'stale.txt'))) 'A rerun must replace Generated.'
 
 	# A copy of VRV Setup in any folder finds the subscribed item (by its
 	# .ini, not the other mod's VRV folder) and warns about a version mismatch.
 	$download = New-SetupKit (Join-Path $work 'Downloads\VRV-Setup') '9.9.8'
 	Remove-Item -LiteralPath (Join-Path $generated 'AI') -Recurse -Force
-	$warnings = @(& $download -WorkshopDir $workshop -ProfileDir $profileDir 3>&1 6>$null | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+	$warnings = @(& $download -LegacyDeveloperSetup -WorkshopDir $workshop -ProfileDir $profileDir 3>&1 6>$null | Where-Object { $_ -is [Management.Automation.WarningRecord] })
 	Assert (Test-Path -LiteralPath (Join-Path $generated 'AI\ivscout.odf')) 'The download did not generate the AI overrides.'
 	Assert ((Get-Content -LiteralPath (Join-Path $generated 'VERSION')) -contains "  $item") 'The download did not use the subscribed item.'
 	Assert (($warnings | Where-Object { "$_" -match '9\.9\.8.*9\.9\.9' }).Count -eq 1) 'No warning for a VRV Setup of another version.'
@@ -157,30 +165,32 @@ try {
 	$beside = Join-Path $work 'Build'
 	Write-Fixture (Join-Path $beside 'VRV\VRV\Missions\Instant.dll') 'fixture local build'
 	$besideSetup = New-SetupKit (Join-Path $beside 'VRV-Setup') '9.9.9'
-	& $besideSetup -WorkshopDir $workshop -ProfileDir $profileDir 3>$null 6>$null | Out-Null
+	& $besideSetup -LegacyDeveloperSetup -WorkshopDir $workshop -ProfileDir $profileDir 3>$null 6>$null | Out-Null
 	Assert ((Get-Content -LiteralPath (Join-Path $generated 'VERSION')) -contains "  $(Join-Path $beside 'VRV')") 'A setup beside the item did not use it.'
 
 	# No VRV item anywhere: a clear error.
 	$failure = $null
-	try { & $download -WorkshopDir (Join-Path $library 'steamapps\workshop\content\624970\1325933293') -BzDir $game -ProfileDir $profileDir 3>$null 6>$null | Out-Null } catch { $failure = $_.Exception.Message }
+	try { & $download -LegacyDeveloperSetup -WorkshopDir (Join-Path $library 'steamapps\workshop\content\624970\1325933293') -BzDir $game -ProfileDir $profileDir 3>$null 6>$null | Out-Null } catch { $failure = $_.Exception.Message }
 	Assert ($null -ne $failure -and $failure.Contains("VRV's Workshop item was not found")) "Missing VRV item not reported: '$failure'"
 
 	# A missing pack stops VRV Setup before it touches Generated.
 	$pack = Join-Path $workshop "$($iniIds[3])\sentinel.txt"
 	Remove-Item -LiteralPath (Split-Path $pack -Parent) -Recurse
 	$failure = $null
-	try { & $setup -ProfileDir $profileDir 3>$null 6>$null | Out-Null } catch { $failure = $_.Exception.Message }
+	try { & $setup -LegacyDeveloperSetup -ProfileDir $profileDir 3>$null 6>$null | Out-Null } catch { $failure = $_.Exception.Message }
 	Assert ($null -ne $failure -and $failure.Contains($iniIds[3])) "Missing pack not reported: '$failure'"
 	Assert (Test-Path -LiteralPath (Join-Path $generated 'AI\ivscout.odf')) 'A failed run must keep the previous data.'
 	Write-Fixture $pack $iniIds[3]
 
 	# -Remove deletes Generated only.
 	Write-Fixture (Join-Path $profileDir 'VRV.log') 'log'
-	& $setup -ProfileDir $profileDir -Remove 6>$null | Out-Null
+	& $setup -LegacyDeveloperSetup -ProfileDir $profileDir -Remove 6>$null | Out-Null
 	Assert (-not (Test-Path -LiteralPath $generated)) '-Remove left Generated.'
 	Assert (Test-Path -LiteralPath (Join-Path $profileDir 'VRV.log')) '-Remove must keep the rest of the profile.'
 } finally {
+	if((Split-Path ([IO.Path]::GetFullPath($work)) -Parent) -ine $tempRoot -or
+		(Split-Path $work -Leaf) -notlike 'VRV-workshop-*') {throw 'Unsafe Workshop fixture cleanup path.'}
 	if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 }
 
-Write-Host "PASS: $script:checks checks; Mod.cfg order, Mod.ini packs, VRV Setup from an item folder, rerun, a copy elsewhere found the subscribed item, setup beside an item, missing item, missing pack, -Remove."
+Write-Host "PASS: $script:checks checks; retired PS1/CMD inert by default; explicit legacy developer generation, protected game/workshop files, rerun, discovery, missing dependencies and cache-only removal."

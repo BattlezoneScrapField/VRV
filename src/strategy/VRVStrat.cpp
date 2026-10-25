@@ -243,6 +243,8 @@ void Strategy02::AddObject(Handle h)
 
 void Strategy02::DeleteObject(Handle h)
 {
+	if(GetCurWorld()==0 && IsNetworkOn() && IsPerson(h) && DoesFileExist("vrv_boarding_trace.enable.txt"))
+		VrvLog("BoardingProbe person removed: pilot=%d team=%d",h,GetTeamNum(h));
 #ifndef EDITOR
 	char ObjClass[64];
 	GetObjInfo(h, Get_GOClass, ObjClass);
@@ -1822,6 +1824,9 @@ void Strategy02::SetupCpuTeams(void)
 
 	s.MpiRules = true;
 	s.Force = GetVarItemInt("network.session.ivar24");
+	// Native MPI labels ivar24 as the CPU scrap cheat. Zero means no
+	// bonus, including the old force-independent MPI reinforcement income.
+	if(s.Force==0) s.ScrapLevel=1+CpuTactics::SCRAP_NONE;
 	s.TurretSkill = GetVarItemInt("network.session.ivar21");
 	s.Skill = GetVarItemInt("network.session.ivar22");
 	s.HumanTurretSkill = -1; // AddObject() already uses ivar17/18 for the humans
@@ -2133,6 +2138,15 @@ void Strategy02::Execute(void)
 
 	// Do this as well...
 	UpdateGameTime();
+	for(int i=0;i<m_BoardingObserved;) {
+		const BoardingObservation observation=m_BoardingObservation[i];
+		if(m_ElapsedGameTime<observation.checkTurn) {++i;continue;}
+		const bool around=IsAround(observation.craft);
+		VrvLog("BoardingProbe result: pilot=%d personAround=%d craft=%d craftAround=%d craftHasPilot=%d craftTeam=%d",
+			observation.pilot,IsAround(observation.pilot)?1:0,observation.craft,around?1:0,
+			around&&HasPilot(observation.craft)?1:0,around?GetTeamNum(observation.craft):0);
+		m_BoardingObservation[i]=m_BoardingObservation[--m_BoardingObserved];
+	}
 	// Development builds only (build.cmd test): the in-game scenarios.
 	VrvTestScenario((int)m_ElapsedGameTime, m_GameTPS);
 
@@ -2759,9 +2773,16 @@ PreGetInReturnCodes Strategy02::PreGetIn(const int curWorld, Handle pilotHandle,
 	// player tries to get in, behave as before.
 	const TEAMRELATIONSHIP relationship = GetTeamRelationship(pilotHandle, emptyCraftHandle);
 	if((relationship == TEAMRELATIONSHIP_ALLIEDTEAM) &&
-	   (!IsPlayer(pilotHandle)) && (!m_AlliedPilotTakesShip))
+	   (!IsPlayer(pilotHandle)) && (!m_AlliedPilotTakesShip) && (curWorld == 0))
 	{
 		SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));
+	}
+	if(curWorld==0 && IsNetworkOn() && DoesFileExist("vrv_boarding_trace.enable.txt")) {
+		VrvLog("BoardingProbe attempt: pilot=%d team=%d player=%d craft=%d team=%d relationship=%d",
+			pilotHandle,GetTeamNum(pilotHandle),IsPlayer(pilotHandle)?1:0,emptyCraftHandle,
+			GetTeamNum(emptyCraftHandle),(int)relationship);
+		if(m_BoardingObserved<8)
+			m_BoardingObservation[m_BoardingObserved++]={pilotHandle,emptyCraftHandle,m_ElapsedGameTime+1};
 	}
 
 	// Always allow the entry

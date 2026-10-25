@@ -93,14 +93,32 @@ try {
 			Assert (-not (Test-Path -LiteralPath (Join-Path $work "unzipped/VRV-$version/mod/Data/Maps"))) 'Archive must exclude local maps.'
 		} else {
 			$outputRoot = Join-Path $work 'dist/workshop/fixture'
-			$modeArgs=@{}
-			if($case -eq 'native') {$modeArgs=@{Native=$true;Source=@($source)}}
+			$modeArgs=@{LegacySetup=$true}
+			if($case -eq 'native') {$modeArgs=@{Source=@($source)}}
 			& (Join-Path $work 'tools/New-WorkshopItem.ps1') -ItemId '1234567890' -Preview $preview -OutDir $outputRoot @modeArgs | Out-Null
 			$dataRoot = Join-Path $outputRoot 'VRV'
 			$expected = @($owned | Where-Object { $_.Relative -ne 'VRV.cfg' })
 			Assert (Test-Path -LiteralPath (Join-Path $outputRoot '1234567890.dds')) 'Workshop preview must be retained.'
 			if($case -eq 'native') {
+				$menu=[IO.File]::ReadAllText((Join-Path $dataRoot 'Config/Shell/vrv_shell_build_label.cfg'))
+				Assert ($menu.Contains('Text("VRV '+$version+'")')) 'Main-menu label must use the packaged version.'
+				Assert (-not $menu.Contains('Text("TEST ')) 'A normal package must not display a TEST marker.'
+				Assert (-not (Test-Path -LiteralPath (Join-Path $dataRoot 'Config/Shell/bzshell.cfg'))) 'A package must not carry a copy of the original main menu.'
+				$tagged=Join-Path $work 'tagged-menu'
+				& (Join-Path $work 'tools/New-ShellBuildLabel.ps1') -Version $version -ItemId '1234567890' -DataDir $tagged -TestTag 'MPI-123'
+				Assert ([IO.File]::ReadAllText((Join-Path $tagged 'Config/Shell/vrv_shell_build_label.cfg')).Contains('Text("TEST MPI-123")')) 'A test package must display its exact test identifier.'
+				$invalid=Join-Path $work 'invalid-menu';$rejected=$false
+				try { & (Join-Path $work 'tools/New-ShellBuildLabel.ps1') -Version $version -ItemId '1234567890' -DataDir $invalid -TestTag 'bad";Cmd("quit");' } catch {$rejected=$true}
+				Assert ($rejected -and -not (Test-Path -LiteralPath $invalid)) 'Unsafe test metadata must be rejected before creating output.'
 				Assert (-not(Test-Path -LiteralPath (Join-Path $outputRoot 'VRV Setup'))) 'Native item retained an external setup.'
+				foreach($suffix in @('.ps1','.cmd','.bat','.exe')) {
+					$injected=Join-Path $outputRoot ('VRV Documents/unwanted'+$suffix)
+					Write-Fixture $injected 'fixture unwanted setup file'
+					try {
+						& (Join-Path $work 'tools/Test-Publishable.ps1') -Path $outputRoot -NativeWorkshop *> $null
+						Assert ($LASTEXITCODE -eq 1) "Native content validation accepted an external $suffix file."
+					} finally {Remove-Item -LiteralPath $injected}
+				}
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
 				Assert (@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn').Count -eq 0) 'Native high-priority data includes geometry/markers.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')

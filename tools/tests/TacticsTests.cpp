@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <cmath>
 #define private public
 #include "CpuTactics.h"
 #undef private
@@ -34,6 +35,7 @@ static int scrap[MAX_TEAMS], storage[MAX_TEAMS];
 static float now = 100.0f;
 static std::vector<Handle> notFree;
 static int allied[MAX_TEAMS][MAX_TEAMS];
+static bool reversedScan;
 
 static Handle Add(int team, const char *cls, const char *cfg, float x, float z)
 {
@@ -86,6 +88,7 @@ static bool GetAllGameObjectHandles(size_t &count, Handle *out)
 	count = 0;
 	for(size_t i = 1; i < world.size(); ++i)
 		if(world[i].alive) { if(out) out[count] = (Handle)i; ++count; }
+	if(out&&reversedScan) std::reverse(out,out+count);
 	return true;
 }
 static bool GetObjInfo(Handle h, int what, char *out)
@@ -157,7 +160,16 @@ static bool IsDeployed(Handle h) { return world[h].deployed; }
 
 // --- VRV helpers (MapUtils.h, BaseLayout.h) ------------------------------
 static float DistanceXZ(const Vector &a, const Vector &b) { return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
-static Vector SafeGroundNear(float x, float z, float) { return Vector(x, 0.0f, z); }
+static bool rejectAllGround=false, rejectFarGround=false;
+static int groundCalls=0;
+static Vector SafeGroundNear(float x, float z, float) {
+	if(++groundCalls>64 && (rejectAllGround || rejectFarGround)) {
+		fprintf(stderr,"FAIL: patrol keeps retrying rejected ground instead of finishing\n");
+		exit(1);
+	}
+	if(rejectAllGround || (rejectFarGround && x>1000.0f)) return Vector(1000000,0,1000000);
+	return Vector(x, 0.0f, z);
+}
 static bool IsFlatGround(float, float) { return true; }
 static float BuildingFootprintDelta(float, float, float) { return 0.0f; }
 static float CraftSpeed(Handle h) { return world[h].speed; }
@@ -261,6 +273,8 @@ static std::vector<Handle> craft;
 
 static void Reset(int units = 8)
 {
+	reversedScan=false;
+	rejectAllGround=rejectFarGround=false;groundCalls=0;
 	world.assign(1, Obj());
 	paths.clear();
 	orders.clear();
@@ -340,6 +354,43 @@ static float LineOffset(const Vector &a, const Vector &b, const Vector &p)
 
 int main()
 {
+	for(bool reversed:{false,true}) {
+		Reset(2);reversedScan=reversed;
+		world[craft[0]].pos=Vector(-100,0,0);world[craft[1]].pos=Vector(100,0,0);
+		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);Handle chosen=0;
+		Check(t.Candidates(CPU,t.m_View[CPU],CpuTactics::OP_RAID,&chosen,1)==1&&chosen==craft[0],
+			"equal-score CPU raid selection is independent of peer object enumeration");
+	}
+	Reset(2);world[craft[1]].health=0;
+	{
+		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);
+		Check(t.m_View[CPU].ownCombat==1,"a zero-hull craft awaiting removal does not inflate CPU combat strength");
+	}
+	// A rejected pool must not monopolize patrol selection. This repeats the
+	// live hang stack: StartPatrol -> GroundFor -> SafeGroundNear indefinitely.
+	Reset();
+	{
+		Add(CPU,"CLASS_EXTRACTOR","ibscup",1050,300);
+		Add(CPU,"CLASS_EXTRACTOR","ibscup",100,300);
+		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);
+		rejectAllGround=true;
+		Check(!t.StartPatrol(CPU,t.m_View[CPU]),"no usable ground declines a patrol without hanging");
+		Check(!FirstOp(t,CpuTactics::OP_PATROL) && orders.empty(),"failed patrol creates no operation or orders");
+	}
+	for(bool attacked:{false,true}) {
+		Reset();
+		const Handle bad=Add(CPU,"CLASS_EXTRACTOR","ibscup",1050,300);
+		Add(CPU,"CLASS_EXTRACTOR","ibscup",100,300);
+		if(attacked) world[bad].shot=now;
+		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);
+		rejectFarGround=true;
+		Check(t.StartPatrol(CPU,t.m_View[CPU]),"rejected nearest/attacked pool still allows a safe patrol");
+		const auto* op=FirstOp(t,CpuTactics::OP_PATROL);
+		Check(op && op->numPoints>=2,"patrol uses safe pool and fallback points after a rejection");
+		for(int p=0;op && p<op->numPoints;++p)
+			Check(op->points[2*p]<=1000.0f,"rejected ground never becomes a patrol waypoint");
+	}
+	Reset();
 	// Computer Scrap: a minute of turns adds the level's amount, no state.
 	for(int level = CpuTactics::SCRAP_NONE; level < CpuTactics::NUM_SCRAP_LEVELS; ++level)
 	{

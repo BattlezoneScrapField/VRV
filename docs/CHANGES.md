@@ -1,5 +1,189 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased: native command input compatibility
+
+- Defend (7) and Secure Pools (8) answer their keys where the engine has no row
+  of that number (`UnitOrders::PollTacticalInput`). `mode_select_7/8` reach the
+  panel as `PressCommand7/8` only when the engine itself offers that command
+  row; hover craft do not, so VRV's own rows were mouse-only while a combat
+  group displayed them (T-332). The reader takes the press from Windows
+  (`GetAsyncKeyState` through `JetKeyState`) only when the drawn row is VRV's
+  own, the engine has no row of that number, the game window is in front, no
+  menu is open and the session has tactical input authority. A native row, a
+  production slot and a squad member selection keep their digits, and a press
+  the engine's own dispatcher already queued is cleared so one press stays one
+  order. Fixture: `CommandUiTests` (drawn row, held key, native row, producer,
+  joined client).
+
+
+- The command detour is installed in ordinary sessions again, and it no longer
+  takes a command from the engine: the original dispatcher runs for every key.
+  Suppressing a key is what left the command menu open and killed Tab, Space
+  and the remaining digits (T-327). `VRV_NATIVE_COMMAND_PROBE=0` keeps the
+  engine dispatcher untouched for a controlled comparison.
+- The dispatch callback is observation only: it compares CRCs computed once
+  when the hook is installed and queues a key. A nested `CalcCRC` or a log
+  write inside the engine's own dispatch was enough to break the engine's own
+  command handling — Tab stopped closing the command panel while the detour
+  was installed, and with it every row press stayed open.
+- A tactical row reached from the keyboard also closes the command panel: the
+  order is given from inside the panel's own dispatch, where its cancel is
+  dropped, so world zero repeats the close on the next turn.
+- A package must be built with `build.cmd native` (and not `build.cmd release`):
+  only the native configuration defines `VRV_DIRECT_SOURCE_MAPS`, which routes
+  a new Instant Action to the instant mission. A release-built package started
+  Instant Action as the strategy class with no base, i.e. "All players lost
+  recyclers and factories" at once.
+
+## Unreleased: separate combat and support overflow groups
+
+- Automatic starting-force and new-unit grouping keeps exact roles when
+  possible, then uses empty groups, then shares only the same combat/support
+  category. Existing manual group assignments remain authoritative. Native
+  producer reservations use the same category boundary and keep ten-member
+  limits. Bomber can use any visible free seat when all groups are occupied;
+  constructors and unknown native classes retain their engine allocation rules.
+
+## Unreleased: local presentation and production options
+
+- Betty HUD/chat text has independent saved IA and MPI switches, both Off by
+  default. Live changes use a writable presentation flag without repeatedly
+  rewriting native code; audio remains unchanged.
+- Player and computer Scrap bonuses default to zero / None. IA player force
+  no longer grants hidden bonus income, and native MPI CPU cheat zero also
+  disables the legacy bonus/reinforcement income.
+- The logger archives the previous complete log before starting a fresh one
+  and retains nine timestamped archives plus the current `VRV.log`.
+- Recycler and Factory command slot 0 toggles independent cost-based AutoBuild
+  using their configured Cap-mode unit choices. The switches default Off and
+  persist in the HNTL save tail; older saves load with both Off. Native mission
+  routing forwards the keyboard adapter for the selected IA/MPI delegate.
+
+## Unreleased: native tactical keyboard dispatch
+
+- The engine's command dispatcher stays untouched in ordinary sessions. With
+  the detour installed a session lost Tab, Space and the number keys: commands
+  could not be issued at all (T-327). `VRV_NATIVE_COMMAND_PROBE=1` is the only
+  way to install it, for a controlled diagnostic. Tactical orders reach VRV
+  through the command panel rows and the Esc > VRV Orders buttons in every
+  case.
+- The detour itself no longer takes a key from the engine: it only queues the
+  key for world zero and the original dispatcher runs as well, so the command
+  menu still closes and the other keys keep their meaning.
+- A tactical row press now also closes the command menu. The order is given
+  from inside the panel's own dispatch, where its cancel is dropped and the
+  menu stayed open; world zero repeats the close on the next turn. Number keys
+  stay the engine's: rows 1..N still select squad members.
+
+## Unreleased: individual squad selection on keys 6–9
+
+- Removed VRV's global digit bindings, which intercepted the native
+  `mode_select` input used to choose individual squad members. Keys 6–9 now
+  follow the same native selection path as 1–5. Command-panel callbacks and
+  VRV tactical buttons retain their Hunt, Defend, Secure Pools and Auto Pod
+  adapter. Both installer output and native runtime projection are checked.
+
+## Unreleased: native wreck model availability
+
+- Native runtime projection checks each wreck's exact scaled `.msh` or its
+  bakeable XSI/FBX source in the mounted game streams before replacing the
+  craft's death with a VRV wreck. An installed asset pack may carry an ODF
+  without the corresponding model; those craft keep the game's crash path.
+  Empty or too-small baked meshes are also rejected. Valid scaled models keep
+  their original `geometryScale`. This prevents
+  missing-geometry errors during MPI preload without copying upstream assets
+  into VRV.
+
+## Unreleased: MPI boarding world guard
+
+- Allied AI pilot boarding changes the pilot's team only in lockstep world 0.
+  The prior `PreGetIn` callbacks also changed it in visual worlds 1/2; a
+  production callback fixture reproduces the old violation and passes with
+  the guard. The local MPI test package logs the next-turn `HasPilot` result
+  for the reported disappearing pilot case.
+
+## Unreleased: MPI wreck resource and crash ownership candidate
+
+- The mounted runtime projection now supplies `vrv_runtime_preload.list`,
+  containing every generated wreck and effect carrier. MPI validates the
+  complete list before preloading any declared object; kinds absent from
+  check lists or current factory menus are covered. Old bundles without the
+  manifest retain their existing check/build traversal.
+- The session ownership writer explicitly admits that one generated list,
+  including cleanup. A real projection-to-session test catches rejection that
+  would otherwise cancel the entire VRV runtime mount. Other list files and
+  the ownership lease manifest remain rejected as outputs; refusal logs name
+  the offending file.
+- On BZCC 2.0.206.10, a guarded native death-visual decision suppresses the
+  stock crash hull for MPI craft whose VRV wreck metadata/resource exists.
+  It preserves other death effects, every register/flag and x87/SSE state;
+  the shared cached class byte remains unchanged. IA keeps its old policy.
+- Custom wreck creation now rejects repeated death/removal callbacks. The
+  mission-local membership set retains large death bursts beyond the previous
+  64-entry ring; removal-only deaths still pass through the same creation gate.
+- Wreck physics now tracks hulls through creation/removal callbacks, discovers
+  loaded hulls on the first update, and reconciles the world once per second.
+  On a 20 TPS map without wrecks this reduces whole-world wreck searches from
+  20 per second to one; each registered hull still receives physics every turn.
+- Executed fixtures cover complete inventory use, malformed/missing names,
+  repeated missions and the actual x86 crash branch. Actual duplicate-hull
+  and late-loading acceptance still need MPI observation. Wreck motion still
+  uses the world-zero contact solver; native prediction parity and the
+  separate `vizovx55.fbx` issue remain unfinished.
+
+## Unreleased: slot-free MPI jet candidate
+
+- MPI Jet uses a per-craft component at native weapon physics. It needs no
+  free weapon slot or model hardpoint, including when all five slots are full.
+  Old saved VRV JetPacks are muted before weapon physics to prevent a second
+  impulse. Ordinary weapons and Special abilities retain their native input.
+- On guarded BZCC 2.0.206.10 boundaries, the configured Jet key travels in
+  spare bit 0x20 of byte 9 in the native ten-byte input record. Native Jump
+  and Special do not trigger Jet. Hardware keys are sampled only at encoding;
+  each craft consumes its controller's current-world input history.
+- Thrust uses the native own-up impulse operation with the exact physics
+  Time supplied to WeaponList, after Generic recomputes its physical flag.
+  Prediction snapshots copy the component clock along with the craft; repeated
+  copies discard speculative burn/cooldown. Mission Execute mirrors HUD and
+  trail state without applying thrust. Shared defaults are 60 thrust, a
+  0.6-second held burn and proportional cooldown up to 10 seconds.
+- HNTK retains the seven-int Jet record and marks microsecond clocks in its
+  existing flags field. Save/join converts handles before restoring them;
+  legacy turn clocks remain readable. Local configurable jets keep their path.
+- MPI Aces approach their height through the engine's per-object suspension
+  altitude, which native physics saves and predicts. The branch writes no
+  velocity, position, angular velocity or interpolation endpoints. HVA5 stores
+  original altitude/ownership and still reads HVA3/HVA4; takeover and disabling
+  Aces restore the original suspension. IA keeps its existing controller.
+- Executed fixtures cover occupied slots, proportional clocks, native x86
+  input/physics/copy ABIs, tilted thrust, prediction rollback and save transfer.
+  Actual MPI smoothness, two-client/late-join acceptance and native Aces still
+  require observation in the game. Earlier smooth empty-Special probes do not
+  verify this slot-free candidate.
+
+## Unreleased: Betty notification text
+
+- All five mission DLLs suppress every native Betty HUD/chat text event on
+  BZCC 2.0.206.10, including under-attack and destroyed-unit reports.
+  The native sound queue, weapon ammunition and AI are unchanged. The filter
+  checks the loaded PE build and exact function signatures before patching,
+  and restores the entry at mission end. Unknown builds retain stock behavior
+  and log that the filter is unavailable.
+- The x86 fixture executes the production trampoline, tests every event index
+  from -1 through 32, version/signature conflicts, repeated missions and
+  restoration. The owner confirmed the rendered fix in a private MPI game on
+  2026-10-23; screenshots preserve the messages panel and depleted native jet.
+
+## Unreleased: MPI journal persistence core
+
+- `MpiIntent.h` can snapshot and atomically restore accepted sequences, future
+  command turns and partial/complete/poisoned transactions. The bounded VMJ1
+  format contains stable object keys and preserves replay/cancellation state.
+  Malformed images leave the existing journal untouched.
+- This remains a pure component. Native save-tail integration, synchronized
+  transport, live joins and per-team settings/production are still pending;
+  existing HNT/DEF records and gameplay input guards are unchanged.
+
 ## Unreleased: legacy source hygiene
 
 - `StratInstant::ObjectSniped` no longer contains an empty allied-snipe branch

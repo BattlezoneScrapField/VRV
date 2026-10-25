@@ -167,6 +167,7 @@ public:
 	// AiDispatch's turret defender (see CpuDirector.cpp).
 	bool DefendTurret(Handle h, bool Start);
 	bool EscapeCommand(unsigned long CRC) { return m_Orders.EscapeCommand(CRC); }
+	bool NativeCommandKey(int key) { return m_Orders.NativeCommandKey(key); }
 	// Shields (UnitOrders::ShieldDamage): every hit, before the hull.
 	float ShieldDamage(int World, Handle Victim, float Damage, bool Script) { return m_Orders.ShieldDamage(World, Victim, Damage, Script); }
 	void PreOrdnanceHit(Handle Shooter, Handle Victim, int OrdnanceTeam, const char *OrdnanceODF)

@@ -28,6 +28,7 @@ Param(
 	[Parameter(ParameterSetName = "Push", Mandatory = $true)][string]$Revisions,
 	[Parameter(ParameterSetName = "Push")][string]$Remote = "origin",
 	[Parameter(ParameterSetName = "Path", Mandatory = $true)][string]$Path,
+	[Parameter(ParameterSetName = "Path")][switch]$NativeWorkshop,
 	[Parameter(ParameterSetName = "SelfTest")][switch]$SelfTest
 )
 
@@ -112,6 +113,10 @@ function Get-Findings {
 			$root = (Resolve-Path -LiteralPath $Path).Path
 			foreach ($item in Get-ChildItem -LiteralPath $root -Recurse -File -Force) {
 				$rel = $item.FullName.Substring($root.Length).TrimStart('\')
+				if ($NativeWorkshop -and ($item.Extension -match '^\.(ps1|psm1|psd1|cmd|bat|exe|com|msi|vbs|js|wsf|wsh|hta|scr|py|sh|lnk)$' -or
+					$rel.Replace('\','/') -match '(^|/)VRV Setup(/|$)')) {
+					$findings += "${rel}: external setup or executable script is forbidden in the native Workshop payload"
+				}
 				if ($rel.Replace('\', '/') -match $localInputPattern) { $findings += "${rel}: local imported data is not a package input" }
 				$bytes = [IO.File]::ReadAllBytes($item.FullName)
 				# Binaries too: ASCII and UTF-16 strings, names only.

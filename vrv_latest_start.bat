@@ -33,6 +33,8 @@ if errorlevel 8 (
 )
 
 echo Starting VRV from the local latest payload...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Initialize-VrvShellLabel.ps1" -BzDir "%GAME_DIR%" -ItemDir "%TARGET%"
+if errorlevel 1 exit /b 1
 set "STEAM_EXE=V:\__STORE_V\_SOFT\Steam\steam.exe"
 if exist "%STEAM_EXE%" (
     start "" "%STEAM_EXE%" -applaunch 624970 /nointro

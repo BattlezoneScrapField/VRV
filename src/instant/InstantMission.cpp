@@ -427,6 +427,8 @@ void instantMission::TestObjectives()
 
 void instantMission::PostRun(void)
 {
+	UnitOrders::ClearTacticalInput();
+	UnitRadio::ObserveSelection({});
 	ReleaseWorkshopRuntimeData();
 }
 
@@ -640,15 +642,15 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	// The computers' brain follows Difficulty (CpuTactics: Easy, Medium, Hard).
 	s.Brain = 1 + ((m_Difficulty < 0) ? 0 : ((m_Difficulty > 2) ? 2 : m_Difficulty));
 	VrvTestBrain(s.Brain);
-	// Computer Scrap (options.instant.bool21, VRV's main page): 0 Normal,
+	// Computer Scrap (options.instant.bool21, VRV's main page): 0 None,
 	// 1 None, 2 Low, 3 High, 4 Max; anything else is Normal. Maps without
 	// VRV's pages keep the force-based income.
 	if(m_VrvPages)
 	{
-		static const int kScrapLevels[] = { CpuTactics::SCRAP_NORMAL, CpuTactics::SCRAP_NONE, CpuTactics::SCRAP_LOW,
+		static const int kScrapLevels[] = { CpuTactics::SCRAP_NONE, CpuTactics::SCRAP_LOW, CpuTactics::SCRAP_NORMAL,
 			CpuTactics::SCRAP_HIGH, CpuTactics::SCRAP_MAX };
 		const int choice = IFace_GetInteger("options.instant.bool21");
-		s.ScrapLevel = 1 + (((choice >= 0) && (choice <= 4)) ? kScrapLevels[choice] : CpuTactics::SCRAP_NORMAL);
+		s.ScrapLevel = 1 + (((choice >= 0) && (choice <= 4)) ? kScrapLevels[choice] : CpuTactics::SCRAP_NONE);
 	}
 
 	s.HumanGroup = IFace_GetInteger("options.instant.int16");
@@ -860,7 +862,7 @@ void instantMission::DoGenericStrategy()
 		// Difficulty and Computer Force stand in.
 		m_MpiRules = (m_Skirmish != 0);
 		m_VrvPages = m_MpiRules; // the VRV rows of the Instant Action screen
-		m_HumanScrapCheat = m_MpiRules ? IFace_GetInteger("options.instant.int5") : 0;
+		m_HumanScrapCheat = IFace_GetInteger("options.instant.int5");
 		// The 1.3 IA respawns with the sniper rifle.
 		m_SniperMode = m_MpiRules ? IFace_GetInteger("options.instant.int28") : 1;
 		if((m_SniperMode < 0) || (m_SniperMode > 2))
@@ -1069,12 +1071,9 @@ if(m_HumanScrapCheat < 0)
 	int HumanScrapPeriod = 0;
 	NotePlanChange(m_Cpu.Execute(m_GameTPS));
 
-	// Human scrap: the IA rate from the player force, or the MPI human
-	// scrap cheat.
-	if(m_MpiRules)
-		HumanScrapPeriod = (m_HumanScrapCheat > 0) ? ((10 * m_GameTPS) - (m_HumanScrapCheat * 20)) : 0;
-	else
-		HumanScrapPeriod = (10 * m_GameTPS) - (m_MyForce * 2 * m_GameTPS);
+	// Only the explicit Scrap Bonus setting grants income; force alone does
+	// not grant the player an undisclosed IA bonus.
+	HumanScrapPeriod = (m_HumanScrapCheat > 0) ? ((10 * m_GameTPS) - (m_HumanScrapCheat * 20)) : 0;
 	if((HumanScrapPeriod > 0) && ((m_TimeCount % HumanScrapPeriod) == 0))
 		AddScrap(m_StratTeam, 1);
 	if(m_TimeCount%m_FriendReinforcementTime==0)

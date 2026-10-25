@@ -10,6 +10,7 @@
 static bool runtimeUiPending=false, network=false;
 static std::set<std::string> resources;
 static std::vector<std::string> executed, deactivated;
+static std::vector<std::string> bindingStages;
 struct SessionBoundary {
     bool remove=false;
     void RetainFiles() {remove=false;}
@@ -25,33 +26,37 @@ static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name);
 static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
+static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stage);}
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
 static void Reset(bool net) {
     runtimeUiPending=true; network=net; executed.clear(); deactivated.clear();
+    bindingStages.clear();
     resources={"vrv_runtime_command.cfg",net?"bznopause.cfg":"bzescape.cfg","vrv_runtime_keys.cfg"};
 }
 int main() {
     try {
         Reset(false); runtimeUiPending=false;
         EnsureWorkshopRuntimeUi();
-        Check(executed.empty()&&deactivated.empty(),"legacy/no-preparation must not modify UI");
+        Check(executed.empty()&&deactivated.empty()&&bindingStages.empty(),"legacy/no-preparation must not modify UI");
         for(bool net:{false,true}) {
             Reset(net);
             EnsureWorkshopRuntimeUi();
             const std::vector<std::string> expected={"hud:vrv_runtime_command.cfg",net?"menu:bznopause.cfg":"menu:bzescape.cfg","raw:vrv_runtime_keys.cfg"};
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
+            Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
             Check(deactivated.size()==16,"all custom controls start inactive");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
             Check(executed==expected&&deactivated.size()==16,"every later gameplay tick must be a no-op");
+            Check(bindingStages.size()==1,"subsequent ticks do not repeat the binding diagnostic");
             const auto required=resources;
             for(const auto& missing:required) {
                 Reset(net); resources.erase(missing);
                 EnsureWorkshopRuntimeUi();
-                Check(executed.empty()&&deactivated.empty(),"missing resource must refuse before any UI side effect");
+                Check(executed.empty()&&deactivated.empty()&&bindingStages.empty(),"missing resource must refuse before any UI side effect");
                 Check(!runtimeUiPending,"failed generation does not retry each gameplay tick");
             }
         }

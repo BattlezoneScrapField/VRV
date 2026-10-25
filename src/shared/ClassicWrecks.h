@@ -22,6 +22,10 @@ void SetWorldAndWreckGravity(float Gravity);
 // dead craft's wreck is built in its place, thrown with the craft's own
 // velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
 void SpawnClassicWreck(Handle Dead);
+// Track newly created wrecks without scanning the whole world each turn.
+void NoteClassicWreckAdded(Handle h);
+// Native crash decision: only network craft with an existing custom wreck.
+bool ClassicWreckReplacesCrash(Handle Dead);
 
 // The kinds of everything in the world before VRV's runtime files are
 // mounted (WorkshopBootstrap; a saved game's objects are there, Load builds
@@ -29,7 +33,8 @@ void SpawnClassicWreck(Handle Dead);
 // crash model on, and keeps them. Such a craft keeps the game's own death in
 // a local game, no wreck beside its crash model (the owner's shots,
 // 2026-10-22: a scout of the save twice, a tank not in it once). Network
-// games build the wreck anyway, the same on every machine.
+// games build the wreck anyway, the same on every machine; a guarded native
+// crash decision prevents the cached class from adding a stock hull beside it.
 void NoteKindsBeforeMount(void);
 
 // A craft's hull box from its mesh's bounds (its ODF name, cached): the
@@ -44,5 +49,8 @@ void NoteClassicWreckGone(Handle h);
 // objects, and play distant rumbles that have arrived. The first three
 // wrecks report their motion twice a second.
 void UpdateClassicWrecks(void);
+// Predict the existing hulls with current-world handles; never spawn, remove,
+// consume random input, change the authoritative registry or play audio.
+void UpdatePredictedClassicWrecks(void);
 
 #endif

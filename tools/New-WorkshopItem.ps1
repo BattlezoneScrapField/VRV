@@ -3,19 +3,20 @@
 Builds the Steam Workshop item folder for the BZ2 Uploader:
 an isolated preview under dist\staging; New-WorkshopRelease.ps1 prepares the
 single upload folder dist\workshop\VRV.
+Native packaging is the default and requires ordered -Source roots.
+Retired installer output is available only through -LegacySetup for developers.
 
 .DESCRIPTION
 Lays out a BZCC config mod as the uploader's ExampleConfig describes it:
 only the item files at the top level, everything else in sub folders.
 
-  Mod.cfg, Mod.ini, Mod.des   from workshop\item (Mod.cfg runs in place of
-                              bzone.cfg; Mod.des is the in-game description)
+  Mod.cfg, Mod.ini, Mod.des   native config, dependencies and in-game description
   Mod.dds                     in-game preview, from workshop\media\Mod.dds
                               or -Preview; left out with a warning when missing
-  VRV\                        mounted by Mod.cfg: Missions\*.dll (build\release)
-                              and VRV's data (mod\Data)
-  VRV Setup\                  VRV-Setup.cmd, VRV-Setup.ps1, VERSION and the
-                              install-time generators (tools\New-*.ps1)
+  VRV\                        mission DLLs from build\native, owned data and
+                              native runtime policies/templates
+  Catalogue\                  original map-listing markers
+  Maps\                       vacuum34's reviewed own maps
   VRV Documents\              player guides, changelog, controls, credits,
                               licensing notes, VERSION
 
@@ -24,9 +25,10 @@ item's workshop ID and expects those names on every update. Put the ID in
 workshop\ITEM_ID (or pass -ItemId) and this script writes <id>.cfg,
 <id>.ini, <id>.des and <id>.dds instead of Mod.*.
 
-The folder holds no VSR or stock game file; VRV Setup makes that data on the
-player's computer. Test-Publishable.ps1 checks the folder before it is done.
-Build first: build.cmd release.
+VSR and stock data remain in installed dependencies. The mission DLL prepares
+VRV's runtime edits in the game; no external setup scripts are included.
+Test-Publishable.ps1 enforces the native payload contract.
+Build first: build.cmd native.
 
 .PARAMETER ItemId
 The item's workshop ID, once it has one. Default: workshop\ITEM_ID.
@@ -35,12 +37,15 @@ The item's workshop ID, once it has one. Default: workshop\ITEM_ID.
 A .dds image for the in-game Mods screen. Default: workshop\media\Mod.dds.
 
 .PARAMETER OutDir
-The preview folder to write. Default: dist\staging\VRV-legacy-preview.
+The preview folder to write. Default: dist\staging\VRV-native-preview.
 
 .PARAMETER Native
-Build a native installation preview in dist/staging/VRV-native-preview, using DLLs
+Explicit alias for the default native preview in dist/staging/VRV-native-preview, using DLLs
 from build.cmd native and ordered installed -Source roots. No player setup
 scripts or copied map geometry are included. Steam acceptance remains separate.
+
+.PARAMETER LegacySetup
+Developer compatibility output only. Never upload this retired installer layout.
 
 .OUTPUTS
 The item folder.
@@ -51,10 +56,15 @@ Param(
 	[string]$Preview,
 	[string]$OutDir,
 	[switch]$Native,
+	[switch]$LegacySetup,
+	[ValidatePattern('^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,19})?$')][string]$TestTag,
 	[string[]]$Source
 )
 
 $ErrorActionPreference = "Stop"
+if($Native -and $LegacySetup) {throw '-Native and -LegacySetup are mutually exclusive.'}
+# The normal Workshop builder must never silently emit the retired installer.
+if(-not $LegacySetup) {$Native=$true}
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo "VERSION") -TotalCount 1).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
@@ -180,6 +190,7 @@ foreach ($entry in $packageData) {
 }
 
 if($Native) {
+	& (Join-Path $PSScriptRoot 'New-ShellBuildLabel.ps1') -Version $version -ItemId $ItemId -DataDir $data -TestTag $TestTag
 	& (Join-Path $PSScriptRoot 'New-RuntimeData.ps1') -Source $Source -OutDir (Join-Path $data 'RuntimeRecipes') | Out-Null
 	# Maps is mounted after every dependency, so it is the last source root.
 	# The engine lists multiplayer maps from BZN files under
@@ -226,7 +237,7 @@ foreach ($name in $top) {
 	if ($name -notmatch "^$([regex]::Escape($stem))\.(cfg|ini|des|dds)$") { throw "Unexpected top-level file in the item: $name" }
 }
 
-& (Join-Path $PSScriptRoot "Test-Publishable.ps1") -Path $OutDir
+& (Join-Path $PSScriptRoot "Test-Publishable.ps1") -Path $OutDir -NativeWorkshop:$Native
 if ($LASTEXITCODE) { throw "Workshop item holds unpublishable content: $OutDir" }
 
 $fileCount = @(Get-ChildItem -LiteralPath $OutDir -Recurse -File).Count

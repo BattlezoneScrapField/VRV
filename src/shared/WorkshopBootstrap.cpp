@@ -10,6 +10,8 @@
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
+#include "NativeJet.h"
+#include "EngineJet.h"
 #include "MapUtils.h"
 #include "VrvPreferences.h"
 #include <ScriptUtils.h>
@@ -210,9 +212,34 @@ void RemoveStrayProfileFiles()
 // first burn read them from disk.
 void PreloadAssets()
 {
+	// Load the native weapon through a craft only after the projection mount,
+	// so its inherited scout class cannot cache the original before VRV edits.
+	if(DoesFileExist("vrv_nativejet_carrier.odf")) PreloadODF("vrv_nativejet_carrier");
     for(const char* sound:{"jet_isdf.wav","jet_scion.wav","jet_hadean.wav","jet_cerberi.wav"})
         if(DoesFileExist(sound)) PreloadAudioMessage(sound);
     if(!IsNetworkOn()) return;
+    if(DoesFileExist("vrv_runtime_preload.list")) {
+        const auto entries=vrv::runtime::Lines(ReadResource("vrv_runtime_preload.list"));
+        if(entries.empty() || entries[0]!="VRV_PRELOAD1") throw std::runtime_error("invalid native preload manifest");
+        std::set<std::string> names;
+        for(size_t i=1;i<entries.size();++i) {
+            const auto name=vrv::runtime::Lower(vrv::runtime::Trim(entries[i]));
+            if(name.empty()) continue;
+            if(!vrv::runtime::SafeOdfName(name) || name.size()>63 ||
+               (name.compare(0,10,"vrv_wreck_") && name.compare(0,12,"vrv_preload_")) || !DoesFileExist(name.c_str()))
+                throw std::runtime_error("invalid or missing native preload resource: "+name);
+            names.insert(name.substr(0,name.size()-4));
+            if(names.size()>4096) throw std::runtime_error("native preload inventory too large");
+        }
+        int completeWrecks=0,completeCarriers=0;
+        // Validate all declared resources before caching any of them.
+        for(const auto& name:names) {
+            PreloadODF(name.c_str());
+            if(name.compare(0,10,"vrv_wreck_")==0) ++completeWrecks;else ++completeCarriers;
+        }
+        VrvLog("Network preload: complete projection; %d wrecks, %d effect carriers",completeWrecks,completeCarriers);
+        return;
+    }
     std::vector<std::string> work;
     std::set<std::string> seen;
     const auto add=[&](std::string name) {
@@ -301,7 +328,10 @@ bool PrepareWorkshopRuntimeData()
     WriteShellOptions();
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
-    if(!DoesFileExist("vrv_runtime.list")) return false;
+    if(!DoesFileExist("vrv_runtime.list")) {
+		if(DoesFileExist("vrv_nativejet_carrier.odf")) PreloadODF("vrv_nativejet_carrier");
+		return false;
+	}
     // What the game made before this mount keeps its classes (ClassicWrecks.h);
     // under a mount still active everything is the projection's.
     if(!activeRuntimeSession) NoteKindsBeforeMount();
@@ -328,7 +358,16 @@ bool PrepareWorkshopRuntimeData()
             const auto originals=CurrentAiOriginals();
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
-            VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected));
+            VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
+                [](const std::string& name) {
+                    if(!DoesFileExist(name.c_str())) return false;
+                    const auto lower=Lower(name);
+                    if(lower.size()>=4 && lower.compare(lower.size()-4,4,".msh")==0) {
+                        size_t length=0;LoadFile(name.c_str(),nullptr,length);
+                        return length>52 && length<=MaxFileBytes;
+                    }
+                    return true;
+                }));
             lap("ai");
             const auto readGame=[](const std::string& name) {
                 if(!DoesFileExist(name.c_str())) return std::string();
@@ -342,6 +381,11 @@ bool PrepareWorkshopRuntimeData()
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readGame));
             lap("fire");
+            // A player craft without a fifth weapon slot gets a real one from
+            // a weapon node its own mesh already carries, so the native Jet
+            // never shares the Special's hardpoint (RuntimeFx.h).
+            VrvLog("Native jet hardpoints: %d craft",ProjectJetHardpoints(projected,readGame));
+            lap("jet");
             // Burnt-out wrecks: dark copies of the craft's meshes and materials.
             VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,readGame));
             lap("dark");
@@ -353,6 +397,7 @@ bool PrepareWorkshopRuntimeData()
                 DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):crash,3,kWalkerExplosion));
             // VRV's own effects ride on never-built carriers a network game preloads.
             VrvLog("Native effect carriers: %d",ProjectPreloadCarriers(projected));
+            projected.emplace("vrv_runtime_preload.list",ProjectPreloadList(projected));
         } else for(const auto& line:Lines(ReadResource("vrv_runtime.list"))) {
             const auto recipeName=Trim(line);
             if(recipeName.empty()) continue;
@@ -385,6 +430,7 @@ bool PrepareWorkshopRuntimeData()
         lap("aip");
         VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
         projected.emplace("bzgame_keys.cfg",ProjectKeys(ReadResource("bzgame_keys.cfg"),ReadResource("vrv_runtime_keys.cfg")));
+        projected.emplace("vrv_nativejet_keys.cfg","// Native Jet bindings are selected by the local player's controls.\r\n");
         const auto command=ProjectCommand(ReadResource("bzgame_command.cfg"),ReadResource("vrv_runtime_command.cfg"));
         projected.emplace("bzgame_command.cfg",command);
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
@@ -481,6 +527,56 @@ void ReleaseWorkshopRuntimeData()
     activeRuntimeSession.reset();
 }
 
+static void LogInputBindings(const char *stage)
+{
+    if(!DoesFileExist("vrv_input_trace.enable.txt")) return;
+    for(const char* action:{"menu_action","menu_cancel","mode_select_1","mode_select_2",
+                            "mode_select_3","mode_select_4","mode_select_5","mode_select_6",
+                            "mode_select_7","mode_select_8","mode_select_9","mode_select_10"}) {
+        char variable[80],value[64]="";
+        sprintf_s(variable,"inputbind.%s.value1",action);
+        IFace_GetString(variable,value,sizeof(value));
+        VrvLog("Input binding %s %s: '%s'",stage,action,value);
+    }
+}
+
+bool BindNativeJetKeys(int first,int second)
+{
+    if(!activeRuntimeSession) return false;
+    const auto engine=GetModuleHandleW(nullptr);
+    if(!vrv::physics::JetBindingsReader(engine)) return false;
+    const auto one=vrv::jet::KeyToken(first),two=vrv::jet::KeyToken(second);
+    if((first && one.empty()) || (second && two.empty())) return false;
+    const auto path=activeRuntimeSession->Path()/L"vrv_nativejet_keys.cfg";
+    static std::filesystem::path boundPath;
+    static int boundFirst=-1,boundSecond=-1;
+    if(boundPath==path && boundFirst==first && boundSecond==second) return true;
+    // Recover E Jump from the previous candidate's erroneous Jet remapping.
+    // Jet itself now travels in its own native input bit; Alt is never bound
+    // to Jump or Special. The owner explicitly requires E as ordinary Jump.
+    const std::string text="BindDiscrete(\"jump\",\"E\");\r\n";
+    try {
+        // This leaf was already declared and created by our live session.
+        // Open its existing handle without following a reparse point, validate
+        // it before truncating, and close it before the engine executes it.
+        HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if(file==INVALID_HANDLE_VALUE) throw std::runtime_error("cannot open owned binding file");
+        BY_HANDLE_FILE_INFORMATION info={};LARGE_INTEGER zero={};DWORD written=0;
+        const bool ok=GetFileInformationByHandle(file,&info) && !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) &&
+            SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) && SetEndOfFile(file) &&
+            ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size() && FlushFileBuffers(file);
+        CloseHandle(file);
+        if(!ok) throw std::runtime_error("cannot update owned binding file");
+        IFace_ConsoleCmd("inputbind.jump.clear");
+        if(!vrv::physics::LoadJetBindings(engine,"vrv_nativejet_keys.cfg"))
+            throw std::runtime_error("native input config reader rejected binding file");
+        boundPath=path;boundFirst=first;boundSecond=second;
+        VrvLog("Native jet keys: %s / %s",one.c_str(),two.c_str());
+        LogInputBindings("after Jet");
+        return true;
+    } catch(const std::exception& error) {VrvLog("Native jet keys unavailable: %s",error.what());return false;}
+}
+
 void EnsureWorkshopRuntimeUi()
 {
     if(!runtimeUiPending) return;
@@ -501,6 +597,8 @@ void EnsureWorkshopRuntimeUi()
     IFace_ExecScaled(files[0],false);
     IFace_ExecScaled(files[1],true);
     IFace_Exec(files[2]);
+    // The marker is for isolated input diagnosis; this changes no binding.
+    LogInputBindings("after UI");
     for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
                          "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);

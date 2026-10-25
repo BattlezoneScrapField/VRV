@@ -1,6 +1,6 @@
 <# Executes production AutoBuild, Auto Pod and IA mirror-color decisions. #>
 [CmdletBinding()]
-param([string[]]$AipSource)
+param([string[]]$AipSource,[string]$OrdersSource,[string]$RestoreSource)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $vcvars=$env:VCVARS
@@ -19,15 +19,20 @@ try {
         if(-not $body) {throw "Production method missing: $Signature"}
         return $body+"`n"
     }
-    $orders=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.cpp'))
+    $ordersPath=if($OrdersSource) {(Resolve-Path -LiteralPath $OrdersSource).Path} else {Join-Path $repo 'src/shared/UnitOrders.cpp'}
+    $orders=[IO.File]::ReadAllText($ordersPath)
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
-        'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(', 'void UnitOrders::AutoPods(', 'void UnitOrders::ToggleAutoPods(')) {
+        'bool UnitOrders::AnySelected(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
+        'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(')) {
         $impl+="`n"+(Method $orders $signature)
     }
     [IO.File]::WriteAllText((Join-Path $work 'automation_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     $cpu=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/CpuDirector.cpp'))
     [IO.File]::WriteAllText((Join-Path $work 'team_colors_impl.inc'),(Method $cpu 'void CpuDirector::ApplyInstantTeamColors('),[Text.UTF8Encoding]::new($false))
+    $restorePath=if($RestoreSource) {(Resolve-Path -LiteralPath $RestoreSource).Path} else {Join-Path $repo 'src/shared/PlayerRestore.cpp'}
+    $restore=[IO.File]::ReadAllText($restorePath)
+    [IO.File]::WriteAllText((Join-Path $work 'player_restore_impl.inc'),(Method $restore 'Handle PlayerRestore::Restore('),[Text.UTF8Encoding]::new($false))
     $targeting=[regex]::Match($orders,'(?s)struct RadarJammer\s*\{.*?\};').Value+"`n"
     foreach($signature in @('static bool IsClass(', 'static bool IsFighterClass(', 'static bool JammerTeamFilter(',
         'static std::vector<RadarJammer> TargetJammers(', 'static bool JammerBlocksTarget(',
@@ -38,8 +43,9 @@ try {
 typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
+struct Matrix {float values[16];};
 '@,[Text.Encoding]::ASCII)
-    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests')) {
+    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests')) {
         $fixture=Join-Path $PSScriptRoot "tests/$name.cpp"
         $shared=Join-Path $repo 'src/shared'
         $exe=Join-Path $work "$name.exe"

@@ -1083,7 +1083,7 @@ PreGetInReturnCodes StratInstant::PreGetIn(const int curWorld, Handle pilotHandl
 	// player tries to get in, behave as before.
 	const TEAMRELATIONSHIP relationship = GetTeamRelationship(pilotHandle, emptyCraftHandle);
 	if((relationship == TEAMRELATIONSHIP_ALLIEDTEAM) &&
-	   (!IsPlayer(pilotHandle)))
+	   (!IsPlayer(pilotHandle)) && (curWorld == 0))
 	{
 		SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));
 	}

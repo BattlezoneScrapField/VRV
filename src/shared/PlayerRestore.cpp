@@ -133,8 +133,6 @@ Handle PlayerRestore::Restore(int Team, Handle NewShip, int &RestoredInvulnerabl
 	}
 	if((r < 0) || (Text(m_ODF[r])[0] == '\0') || !DoesODFExist(Text(m_ODF[r])))
 		return 0;
-	m_Valid[r] = 0;
-
 	// The old ship, when it is still in the world on this team; else a new
 	// one as it was.
 	Handle ship = m_Ship[r];
@@ -159,6 +157,9 @@ Handle PlayerRestore::Restore(int Team, Handle NewShip, int &RestoredInvulnerabl
 	for(int w = 0; w < WEAPONS; ++w)
 		SetCurLocalAmmo(ship, m_LocalAmmo[r][w], w);
 
+	// Spawn can fail (for example with no available object/group capacity).
+	// Consume the saved rejoin record only once a usable ship exists.
+	m_Valid[r] = 0;
 	SetAsUser(ship, Team);
 	if(NewShip != ship)
 		RemoveObject(NewShip);

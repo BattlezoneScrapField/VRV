@@ -12,7 +12,9 @@ try {
     $method=[regex]::Match($source,'(?s)void HoverAces::Execute\(.*?\n\}').Value
     if(-not $method) {throw 'Ace controller not found.'}
     $attitude=[regex]::Match($source,'(?s)static void ApplyHoverAttitude\(.*?\n\}').Value
-    [IO.File]::WriteAllText((Join-Path $work 'hover_motion.inc'),$constants+"`n"+$attitude+"`n"+$method,[Text.UTF8Encoding]::new($false))
+    $prediction=[regex]::Match($source,'(?s)void HoverAces::PredictNative\(.*?\n\}').Value
+    $snapshot=[regex]::Match($source,'(?s)void HoverAces::CopyNativePrediction\(.*?\n\}').Value
+    [IO.File]::WriteAllText((Join-Path $work 'hover_motion.inc'),$constants+"`n"+$attitude+"`n"+$method+"`n"+$prediction+"`n"+$snapshot,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once
 typedef int Handle;

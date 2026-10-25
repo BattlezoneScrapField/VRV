@@ -1,33 +1,19 @@
 <#
 .SYNOPSIS
-VRV Setup for the Steam Workshop item: makes VRV's data from the files
-already installed on this computer. Runs from any folder.
+RETIRED installer. Current Workshop players do not run this file.
 
 .DESCRIPTION
-Run it once after subscribing to VRV, and again after VRV, VSR or one of
-VSR's asset packs updates. It finds Steam, the game, the Workshop folder and
-VRV's Workshop item by itself, and writes into the VRV profile folder,
-Documents\My Games\Battlezone Combat Commander\VRV\Generated:
+Subscribe to VRV and its dependencies, then select VRV in the game's Mods
+menu. The native Workshop package contains no external setup scripts.
+See workshop/CONTENT.md for the current payload and source mapping.
 
-  AI\                             AI overrides: patched copies of your own
-                                  unit ODFs (Hunt, Find Pool, Heal All,
-                                  Defend Pools, sharper AI) and the AI
-                                  Commander craft (tools\New-AiOverrides.ps1)
-  Config\Game\bzgame_keys.cfg     the game's key file with VRV's keys
-                                  (Ctrl+Space, F, 6, 7, 8, 9)
-  Config\Escape\bzescape.cfg      the game's Esc menu with VRV's hover aces block
-  Missions\Instant\VRV Skirmish\  an Instant Action copy of every installed
-                                  multiplayer strat map
-  Missions\LuaMission.dll         a copy of the stock one, which exports the
-                                  Lua C API that ExtraUtilities2 needs
-  VERSION                         VRV version and what was generated
+Normal invocation returns before inspecting installations or changing files.
+The old implementation remains solely for developer compatibility fixtures,
+behind -LegacyDeveloperSetup. It reads installed assets and replaces the
+profile's Generated cache; it does not provide the current player package.
 
-The VRV config mod (Mod.cfg) searches Generated first. Nothing in the game
-folder or in any workshop folder is changed, and none of this is uploaded:
-it stays on this computer.
-
-Start it with VRV-Setup.cmd, or with a right click on VRV-Setup.ps1 > Run
-with PowerShell.
+.PARAMETER LegacyDeveloperSetup
+Explicit developer opt-in to the retired generator. Not a player instruction.
 
 .PARAMETER ItemDir
 VRV's item folder (the one with VRV\Missions\Instant.dll). Default: the item
@@ -59,8 +45,14 @@ Param(
 	[string]$BzDir,
 	[string]$ProfileDir,
 	[switch]$KeepVsrLuaMission,
-	[switch]$Remove
+	[switch]$Remove,
+	[switch]$LegacyDeveloperSetup
 )
+
+if(-not $LegacyDeveloperSetup) {
+	Write-Warning 'VRV Setup is retired. Subscribe to VRV and its dependencies, then select VRV in Mods. No files were changed. See workshop/CONTENT.md.'
+	return
+}
 
 $ErrorActionPreference = "Stop"
 $SteamAppId = "624970"

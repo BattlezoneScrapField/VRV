@@ -32,6 +32,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdio.h>
+#include <vector>
 #include <AiCmds.h>
 #include "VrvLog.h"
 #include "ClassicWrecks.h"
@@ -495,11 +497,64 @@ static inline void VrvTestKill(int Turn, int TPS)
 	}
 }
 
+// Isolated native-weapon experiment. Only build.cmd test contains this code;
+// it never changes weapon/mine definitions or consumes player craft ammo.
+static inline void VrvTestMineFire(int Turn,int TPS)
+{
+	static Handle units[2]={};static int start=-1,lastSample=-1,attempts=0;
+	if(GetCurWorld()!=0 || TPS<=0 || Turn<2*TPS) return;
+	if(start<0)
+	{
+		start=Turn;Vector base(0,0,0);GetPosition(GetPlayerHandle(GetLocalPlayerTeamNumber()),base);
+		for(int i=0;i<2;++i)
+		{
+			const float x=base.x+80.0f,z=base.z+80.0f+40.0f*i;
+			units[i]=BuildObject(DoesODFExist("ivscout_vsr")?"ivscout_vsr":"ivscout",GetLocalPlayerTeamNumber(),Vector(x,TerrainFindFloor(x,z)+2,z));
+			if(!units[i]) continue;
+			GiveWeapon(units[i],3,i?"gmitsmin":"gproxmin");
+			SetCurAmmo(units[i],GetMaxAmmo(units[i]));
+			const float maximum=GetMaxLocalAmmo(units[i],3);
+			if(maximum>0) SetCurLocalAmmo(units[i],maximum,3);
+			SetGroup(units[i],0);Stop(units[i],0);
+		}
+	}
+	const int elapsed=Turn-start;
+	for(Handle h:units) if(h&&IsAround(h)) Stop(h,0);
+	const bool fire=attempts<3&&elapsed>=(6+6*attempts)*TPS;
+	if(fire) ++attempts;
+	if(elapsed/TPS==lastSample&&!fire) return;
+	lastSample=elapsed/TPS;
+	for(int i=0;i<2;++i)
+	{
+		const Handle h=units[i];if(!h||!IsAround(h)) continue;
+		const long mask=GetWeaponMask(h),ammo=GetCurAmmo(h);const float local=GetCurLocalAmmo(h,3);
+		if(fire) {SetWeaponMask(h,1<<3);FireAt(h,0,false);SetWeaponMask(h,mask);}
+		int mines=0;size_t count=0;GetAllGameObjectHandles(count,NULL);std::vector<Handle> objects(count);
+		if(count&&GetAllGameObjectHandles(count,objects.data())) for(Handle object:objects) {
+			char cfg[64]="";GetObjInfo(object,Get_CFG,cfg);
+			if(!_stricmp(cfg,i?"mitsmin1":"proxmine")) ++mines;
+		}
+		char weapon[64]="";GetObjInfo(h,Get_Weapon3Config,weapon);
+		char line[420];sprintf_s(line,"TEST minefire t=%d unit=%d fire=%d cfg=%s global=%ld/%ld->%ld local=%.3f/%.3f->%.3f mask=%ld->%ld cmd=%d mines=%d",
+			lastSample,i,fire?1:0,weapon,ammo,GetMaxAmmo(h),GetCurAmmo(h),local,GetMaxLocalAmmo(h,3),GetCurLocalAmmo(h,3),mask,GetWeaponMask(h),GetCurrentCommand(h),mines);
+		VrvLog("%s",line);
+		char path[1100]="";size_t length=0;
+		if(getenv_s(&length,path,sizeof(path),"VRV_MINE_PROBE_LOG")==0&&path[0]) {
+			FILE* file=nullptr;if(fopen_s(&file,path,"a")==0&&file) {fprintf(file,"%s\n",line);fclose(file);}
+		}
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size,which,sizeof(which),"VRV_SCENARIO")==0)&&!strcmp(which,"minefire")&&!IsNetworkOn()&&TPS>0)
+		{
+			VrvTestMineFire(Turn,TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "kill") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestKill(Turn, TPS);

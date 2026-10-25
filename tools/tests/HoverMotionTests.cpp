@@ -8,6 +8,15 @@
 #undef private
 #include "JetBoost.h"
 #include "ShieldCore.h"
+#include "NativeHover.h"
+static bool nativeHoverAvailable=false;
+static float nativeAltitude=2.5f;
+static int fixtureWorld=0;
+static float predictedAltitude[3]={};
+static Handle GetHandle(int sequence) {return (fixtureWorld<<20)|sequence;}
+namespace vrv { namespace physics {
+static float* HoverAltitude(int h) {return nativeHoverAvailable?(h==1?&nativeAltitude:&predictedAltitude[h>>20]):nullptr;}
+} }
 static Vector position,velocity,lastEndpoint,trueEndpoint;
 static Matrix orientation;
 static Vector omega;
@@ -16,8 +25,8 @@ static int attitudeChanges;
 static bool player,enemy=true;
 static int changes,interpolations,checks;
 static void Check(bool ok,const char* label) {++checks;if(!ok){fprintf(stderr,"FAIL: %s\n",label);exit(1);}}
-static bool IsAround(Handle h) {return h==1;}
-static bool IsAlive2(Handle h) {return h==1;}
+static bool IsAround(Handle h) {return (h&0xfffff)==1 && (h>>20)<=2;}
+static bool IsAlive2(Handle h) {return IsAround(h);}
 static int GetTeamNum(Handle) {return 6;}
 static bool IsPlayer(Handle) {return player;}
 static bool IsDeployed(Handle) {return false;}
@@ -45,6 +54,16 @@ static void Setup(HoverAces& controller) {
     position=Vector(0,2.5f,0);velocity=Vector(3,0,4);enemy=true;player=false;changes=interpolations=0;
     orientation=Matrix();omega=Vector(0,0.4f,0);controls={};attitudeChanges=0;
 }
+// The old controller has no prediction entry: its visual worlds keep the
+// snapshot altitude. The same oracle exercises that real absence as a no-op.
+template<class T> static auto Predict(T& controller,int world,int turn,int) -> decltype(controller.PredictNative(world,turn),void()) {
+    controller.PredictNative(world,turn);
+}
+template<class T> static void Predict(T&,int,int,long) {}
+template<class T> static auto Snapshot(T& controller,int world,int) -> decltype(controller.CopyNativePrediction(1,world),void()) {
+    controller.CopyNativePrediction(1,world);
+}
+template<class T> static void Snapshot(T&,int,long) {}
 int main() {
     int groups[MAX_TEAMS];for(int& g:groups)g=HoverAces::NO_GROUP;groups[6]=HoverAces::ENEMY;
     for(int tps:{10,20,30}) {
@@ -124,6 +143,70 @@ int main() {
         }
         landing.Execute(15*tps,tps,groups);
         Check(!landing.m_Landed[0] && changes>handedOff,"next active hover cycle explicitly takes lift control back");
+    }
+    for(int tps:{10,20,30,60}) {
+        HoverAces controller;Setup(controller);nativeHoverAvailable=true;nativeAltitude=2.5f;
+        for(int turn=1;turn<=5*tps;++turn) {
+            const float previous=nativeAltitude;
+            controller.Execute(turn,tps,groups);
+            Check(changes==0 && attitudeChanges==0 && interpolations==0,
+                "MPI native suspension never writes velocity, attitude or interpolation endpoints");
+            Check(std::isfinite(nativeAltitude) && nativeAltitude>=2.5f && nativeAltitude<=14.01f,
+                "native hover altitude remains inside the requested envelope");
+            Check(fabsf(nativeAltitude-previous)<=6.01f/tps,
+                "native suspension target approaches its height at the configured lift rate");
+        }
+        Check(nativeAltitude>8 && controller.m_NativeOwned[0],"native ace takes real per-object suspension ownership");
+        Check(controller.m_NativeBase[0]==2.5f,"native ace remembers the original suspension height");
+        player=true;controller.Execute(5*tps+1,tps,groups);
+        Check(nativeAltitude==2.5f && !controller.m_NativeOwned[0],"pilot takeover restores native craft suspension");
+        player=false;controller.Execute(5*tps+2,tps,groups);
+        controller.m_Settings[0].On=0;controller.Execute(5*tps+3,tps,groups);
+        Check(nativeAltitude==2.5f && !controller.m_NativeOwned[0],"disabling aces restores suspension even between sweeps");
+        controller.m_Settings[0].On=1;controller.Execute(5*tps+4,tps,groups);
+        groups[6]=HoverAces::NO_GROUP;controller.Execute(5*tps+5,tps,groups);
+        Check(nativeAltitude==2.5f && !controller.m_NativeOwned[0],"changing team eligibility releases native suspension");
+        groups[6]=HoverAces::ENEMY;
+        for(int turn=6*tps;turn<15*tps;++turn) controller.Execute(turn,tps,groups);
+        Check(nativeAltitude==2.5f && !controller.m_NativeOwned[0],"native rest phase returns completely to stock suspension");
+        Check(changes==0 && attitudeChanges==0 && interpolations==0,"native entire flight/rest cycle preserves engine physics ownership");
+        nativeHoverAvailable=false;
+    }
+    // Clone native altitude snapshots, catch up both visual worlds and cross
+    // lift/rest transitions. Source registry/jobs and all velocity/HUD writes
+    // stay outside the prediction adapter.
+    for(int tps:{10,20,30,60}) for(int second:{2,10,14,16}) {
+        HoverAces controller;Setup(controller);fixtureWorld=0;
+        nativeHoverAvailable=true;nativeAltitude=2.5f;
+        const int snapshotTurn=second*tps;
+        for(int turn=1;turn<=snapshotTurn;++turn) controller.Execute(turn,tps,groups);
+        Predict(controller,0,snapshotTurn,0);
+        Snapshot(controller,1,0);Snapshot(controller,2,0);
+        const float snapshot=nativeAltitude;
+        HoverAces expectedController=controller;
+        float expected[121]={};
+        for(int step=1;step<=2*tps;++step) {
+            expectedController.Execute(snapshotTurn+step,tps,groups);
+            expected[step]=nativeAltitude;
+        }
+        nativeAltitude=snapshot;
+        // Source decisions made after cloning belong to a later snapshot.
+        controller.m_Engaged[0]=false;controller.m_Settings[0].Height=30;
+        const float sourceBase=controller.m_NativeBase[0];
+        const bool sourceOwned=controller.m_NativeOwned[0];
+        for(int world:{1,2}) {
+            fixtureWorld=world;predictedAltitude[world]=snapshot;
+            for(int step=1;step<=2*tps;++step) {
+                Predict(controller,world,snapshotTurn+step,0);
+                Check(fabsf(predictedAltitude[world]-expected[step])<0.0001f,
+                    "predicted ace advances its own altitude through the same lift/rest/bob turns as authority");
+                Check(nativeAltitude==snapshot && controller.m_NativeBase[0]==sourceBase && controller.m_NativeOwned[0]==sourceOwned,
+                    "prediction never modifies authoritative altitude or ace ownership");
+            }
+        }
+        Check(changes==0 && attitudeChanges==0 && interpolations==0,
+            "prediction advances native suspension without scripted velocity, attitude or interpolation writes");
+        fixtureWorld=0;nativeHoverAvailable=false;
     }
     // Jet (JetBoost.h): a burn adds the thrust each turn for the burn time,
     // then gravity alone; with the defaults (30 m/s2 for 0.8 s against 12.5)

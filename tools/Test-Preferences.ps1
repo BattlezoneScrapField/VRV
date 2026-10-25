@@ -1,6 +1,6 @@
 <# Executes production menu persistence and versioned save/load methods. No game SDK needed. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$OrdersSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $current=Split-Path $PSScriptRoot -Parent
@@ -15,7 +15,7 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-preferences-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $orders=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitOrders.cpp'))
+    $orders=[IO.File]::ReadAllText($(if($OrdersSource) {(Resolve-Path -LiteralPath $OrdersSource).Path} else {Join-Path $repo 'src\shared\UnitOrders.cpp'}))
     $hover=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\HoverAces.cpp'))
     $heal=[IO.File]::ReadAllText((Join-Path $current 'src\shared\HealAll.cpp'))
     function Method([string]$Text,[string]$Signature) {
@@ -30,6 +30,8 @@ try {
         'void UnitOrders::HealOptions(', 'void UnitOrders::AutoBuildOptions(', 'void UnitOrders::Options(', 'bool UnitOrders::SaveTail(', 'bool UnitOrders::LoadTail(')) { $impl+=Method $orders $sig }
     if($orders.Contains('static bool &PodToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
 \}').Value }
+    if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
+    if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $impl+=Method $orders 'bool UnitOrders::ToggleImmediateBuild(' }
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
     $impl+=Method $orders 'void UnitOrders::JetKeys('

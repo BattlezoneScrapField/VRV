@@ -4,7 +4,7 @@ Executes the production group/spawn policy and checks MPI input/save boundaries.
 Needs MSVC Build Tools; no game installation or BZCC SDK is required.
 #>
 [CmdletBinding()]
-Param([string]$SourceRoot, [switch]$RuntimeOnly)
+Param([string]$SourceRoot, [switch]$RuntimeOnly, [string]$OrdersSource, [string]$InstantSource)
 
 $ErrorActionPreference = 'Stop'
 $repo = if ($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
@@ -13,8 +13,9 @@ function Assert([bool]$Condition, [string]$Message) {
 	$script:checks++
 	if (-not $Condition) { throw $Message }
 }
-$orders = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitOrders.cpp'))
+$orders = [IO.File]::ReadAllText($(if($OrdersSource) {(Resolve-Path -LiteralPath $OrdersSource).Path} else {Join-Path $repo 'src\shared\UnitOrders.cpp'}))
 $heal = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HealAll.cpp'))
+$dll = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\DllBase.cpp'))
 if (-not $RuntimeOnly) {
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(.*?\n\}').Value
 Assert ($execute.Contains('const bool localInputs = !IsNetworkOn();')) 'MPI must separate local input from simulation.'
@@ -28,6 +29,29 @@ Assert ($execute.Contains('const bool localAutomation = localInputs || (GetCurWo
 # Native Hunt is a synchronized engine command, so the lockstep world adopts it
 # on every peer; the seats that decide sectors and roles come from craft state.
 Assert ($execute.Contains('if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TPS);')) 'The lockstep world must adopt native Hunt orders in MPI, not only a local game.'
+# The keyboard reaches VRV only through the engine's own command dispatch.
+# That callback runs inside the command machinery, so it may only queue a
+# key: an IFace or mission call there re-entered the dispatcher and left every
+# key and even view mouse commands rejected (T-321 report).
+$inputHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\EngineCommandInput.h'))
+Assert ($orders.Contains('const int queued=vrv::input::QueuedKeys() & tactical;') -and
+	$execute.Contains('ApplyTacticalInput(TPS);') -and
+	$execute.Contains('if(NativeCommandKey(key))') -and
+	$execute.Contains('if(vrv::input::NativeUnitRow(key)) continue;')) 'World zero must apply queued tactical snapshots and keep native producer toggles separate.'
+Assert ($orders.Contains('vrv::input::PublishSelection(selectedCount);')) 'The panel must publish how many member rows the engine lists, so a squad list keeps its digits.'
+$dispatch = [regex]::Match($dll, '(?s)bool NativeCommandInput\(.*?\n\}').Value
+Assert ($dispatch -and $dispatch.Contains('vrv::input::QueueKey(commandKeys[i])')) 'A listed tactical key must be queued in the native command callback.'
+Assert ($dispatch -and -not ($dispatch -match 'CalcCRC|VrvLog|IFace_|UpdateCommandPanel|PanelKey|Mission->')) 'The native command callback may only compare precomputed CRCs and queue a key: any engine call or log write inside the dispatch broke the engine''s own command handling.'
+Assert ($dll.Contains('commandCRC[i]=CalcCRC(name);')) 'The command CRCs must be computed outside the engine dispatch, when the hook is installed.'
+Assert ($dispatch -and -not ($dispatch -match 'return queued')) 'A listed tactical key must keep the engine command path: suppressing it left the command menu open, and the open menu then swallowed Tab, Space and the other digits (T-327).'
+Assert (-not ($execute -match 'sprintf_s\(cmd,"control\.command\.item')) 'World zero must not re-trigger a native command the engine already ran at the key press.'
+Assert ($execute.Contains('FlushTacticalMenuClose();') -and $orders.Contains('static void FlushTacticalMenuClose(void)')) 'A tactical row must retry its own menu close from world zero after panel dispatch.'
+Assert (-not ($dispatch -match 'IFace_|UpdateCommandPanel|PanelKey|Mission->')) 'The native command callback must never re-enter the command or UI machinery.'
+Assert ($inputHeader.Contains('inline bool NativeUnitRow(int key)') -and
+	$inputHeader.Contains('return index >= 1 && index <= SelectionRows() && !RowListed(key);') -and
+	$inputHeader.Contains('if(!RowListed(key)) return false;')) 'A drawn VRV row takes its own digit, covering the engine member line under it; a number VRV draws nothing on stays the engine''s (T-333).'
+Assert ($inputHeader.Contains('if(GetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",value,sizeof(value))!=1) return true;') -and
+	$inputHeader.Contains('return value[0]!=''0'';')) 'The keyboard route must be installed by default; only an explicit opt-out leaves the engine dispatcher untouched (T-327).'
 $adopt = [regex]::Match($orders, '(?s)void UnitOrders::AdoptHunts\(.*?\n\}').Value
 Assert ($adopt -and -not $adopt.Contains('IsNetworkOn()')) 'Native Hunt adoption must not be disabled by the network flag.'
 $hunt = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HuntTactics.cpp'))
@@ -89,7 +113,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG19;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -98,10 +122,13 @@ Assert ($orders.Contains('int tag = kTAIL_TAG19;') -and $orders.Contains('if(has
 # everybody, fired by the synced control (never a local key), saved for a
 # joining player with each team's ship converted.
 $jets = [regex]::Match($orders, '(?s)void UnitOrders::PlayerJets\(.*?\n\}').Value
-Assert ($jets.Contains('if(network && (GetCurWorld() != 0))') -and $jets.Contains('JetBoost::NetworkRules()') -and
+Assert ($jets.Contains('if(network) { NativePlayerJets(TPS); return; }') -and
 	$jets.Contains('const bool local = CanUseTacticalInput() && m_HealVars;') -and
-	$jets.Contains('own && local && (((JetKeyState(key1)')) 'Network jets run in the lockstep world on shared rules; local keys only for a local game or a sole host.'
-Assert ($orders.Contains('return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);') -and $orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'The network jet fires on the synced Special Weapon control, unless the craft has a special weapon fitted.'
+	$jets.Contains('own && local && (((JetKeyState(key1)')) 'MPI returns through native predicted weapon physics before scripted local thrust; custom hardware keys stay in local games.'
+$nativeJets=[regex]::Match($orders,'(?s)void UnitOrders::NativePlayerJets\(.*?\n\}').Value
+Assert ($nativeJets.Contains('if(GetCurWorld()!=0) return;') -and $nativeJets.Contains('ReadNativeJetState(ship,m_Jets[team],true)') -and
+    $nativeJets -notmatch 'GiveWeapon|Choose\(|NativeJetNodes|SetVelocity|SetControls|JetKeyState|ImServer|CountPlayers') 'Every player has slot-free native Jet state; mission code only mirrors physics, without borrowing weapons or local input.'
+Assert ($orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'Native loadout planning recognizes inherited special weapons.'
 Assert ($orders.Contains('ret = ret && TransferJets(false, kJET_TRANSFER_INTS);') -and $orders.Contains('if(hasJets && !TransferJets(true, jetInts))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
 \}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
@@ -128,7 +155,7 @@ Assert ($shieldHud -and -not $shieldHud.Contains('ShieldOf(')) 'The shield and t
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n\}').Value
 Assert ($execute.Contains("if(CanUseTacticalInput())`n`t`t`tUpdateAutoTarget(localTeam, TPS);") -or $execute.Contains("if(CanUseTacticalInput())`r`n`t`t`tUpdateAutoTarget(localTeam, TPS);")) 'Auto Target runs only in a local game or for a sole MPI host.'
 # HNTI: every team's Secure Pools mode reaches a joining player.
-Assert ($orders.Contains('int tag = kTAIL_TAG19;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG21;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
 # HNTJ: each Heal All truck's handoff window (the turn of its last order)
 # reaches a joining player, who would otherwise end a medic's job on a
@@ -247,10 +274,19 @@ void ConvertHandles(Handle *Data, int Count);
 	$uiImplementation += "`n" + (Method $orders 'static bool CanUseTacticalInput(')
 	$uiImplementation += "`n" + [regex]::Match($orders,'(?s)struct SoloTacticalCommand\s*\{.*?\};').Value
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &SoloTacticalQueue(')
+	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &PublishedTacticalCommands(')
+	$uiImplementation += "`n" + (Method $orders 'static SoloTacticalCommand CapturePanelCommand(')
 if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
 \}').Value }
+	if($orders.Contains('static bool &MenuCloseRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &MenuCloseRequest\(void\)\s*\{.*?
+\}').Value }
+	if($orders.Contains('static int &AutoBuildToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
+	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
 	foreach($name in @('HUNT','DEFEND','SECURE')) {$uiImplementation += "`n" + [regex]::Match($orders,"(?m)^static const char \*k$($name)_VAR[^\r\n]+;").Value}
-	foreach($signature in @('void UnitOrders::ClearTacticalInput(', 'void UnitOrders::PollTacticalInput(', 'void UnitOrders::ApplyTacticalInput(', 'int UnitOrders::StartRoleOrder(', 'int UnitOrders::ApplyTacticalOrder(', 'void UnitOrders::FollowAimed(', 'void UnitOrders::PollNativeFollow(', 'int UnitOrders::StartFollowOrder(')) {
+	if($orders.Contains('bool UnitOrders::NativeCommandKey(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::NativeCommandKey(') }
+	else { $uiImplementation += "`nbool UnitOrders::NativeCommandKey(int) {return false;}`n" }
+	if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::ToggleImmediateBuild(') }
+	foreach($signature in @('void UnitOrders::ClearTacticalInput(', 'void UnitOrders::PollTacticalInput(', 'void UnitOrders::ApplyTacticalInput(', 'int UnitOrders::StartRoleOrder(', 'int UnitOrders::ApplyTacticalOrder(', 'void UnitOrders::FollowAimed(', 'void UnitOrders::PollNativeFollow(', 'int UnitOrders::StartFollowOrder(', 'bool UnitOrders::Load(')) {
 		$uiImplementation += "`n" + (Method $orders $signature)
 	}
 	if($orders.Contains('static std::vector<Handle> CaptureTacticalSelection(')) { $uiImplementation += "`n" + (Method $orders 'static std::vector<Handle> CaptureTacticalSelection(') }
@@ -282,6 +318,14 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	foreach($signature in @('static std::set<int> &RadioSelection(', 'void UnitRadio::ObserveSelection(', 'static bool SelectedForRadio(')) { $uiImplementation += "`n" + (Method $radio $signature) }
 	$uiImplementation += "`n" + (Method $radio 'int UnitRadio::ReportFor(') + "`n" + (Method $radio 'const char *UnitRadio::Wav(')
 	[IO.File]::WriteAllText((Join-Path $work 'mpi_ui_impl.inc'), $uiImplementation, [Text.UTF8Encoding]::new($false))
+	$nativeObserver=[regex]::Match($dll,'(?s)unsigned long commandCRC\[5\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
+	if(-not $nativeObserver) {throw 'Production native observer boundary missing.'}
+	[IO.File]::WriteAllText((Join-Path $work 'native_commands_impl.inc'),$nativeObserver,[Text.UTF8Encoding]::new($false))
+	$instantPath=if($InstantSource) {(Resolve-Path -LiteralPath $InstantSource).Path} else {Join-Path $repo 'src/instant/InstantMission.cpp'}
+	$instant=[IO.File]::ReadAllText($instantPath)
+	$strategy=[IO.File]::ReadAllText((Join-Path $repo 'src/strategy/VRVStrat.cpp'))
+	$postRun=(Method $instant 'void instantMission::PostRun(')+(Method $strategy 'void Strategy02::PostRun(')
+	[IO.File]::WriteAllText((Join-Path $work 'mission_postrun_impl.inc'),$postRun,[Text.UTF8Encoding]::new($false))
 	$fixture = Join-Path $PSScriptRoot 'tests\CommandUiTests.cpp'
 	$exe = Join-Path $work 'ui.exe'
 	$obj = Join-Path $work 'ui.obj'
@@ -291,7 +335,6 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	if ($LASTEXITCODE) { throw 'Command UI fixture did not compile.' }
 	& $exe
 	if ($LASTEXITCODE) { throw 'Command UI fixture failed.' }
-	$strategy = [IO.File]::ReadAllText((Join-Path $repo 'src\strategy\VRVStrat.cpp'))
 	[IO.File]::WriteAllText((Join-Path $work 'strategy_factory_impl.inc'), (Method $strategy 'DLLBase *BuildMission('), [Text.UTF8Encoding]::new($false))
 	$fixture = Join-Path $PSScriptRoot 'tests\StrategyFactoryTests.cpp'
 	foreach ($define in @('', '/DVRV_DIRECT_SOURCE_MAPS')) {

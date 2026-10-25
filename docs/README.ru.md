@@ -48,6 +48,10 @@ Play открывают нужную страницу; переключател�
 3. Создай пилота. В Instant Action выбирай карты `[VRV]`, в сетевом лобби — `[VRV] MPI`.
 
 Запускать Setup, CMD, PowerShell или другой установщик не требуется.
+Состав подготовленного пакета и контрольные суммы доступны в
+[Workshop content inventory](../workshop/CONTENT.md). Старый
+`workshop/setup/VRV-Setup.ps1` выведен из использования и по умолчанию
+не изменяет файлы.
 
 Пилоты и сохранения VRV находятся в
 `Документы\My Games\Battlezone Combat Commander\VRV`.

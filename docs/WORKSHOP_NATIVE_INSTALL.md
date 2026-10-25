@@ -23,9 +23,12 @@ publisher uploads remain outside the completed local checks.
 
 The player-facing goal is subscription, in-game mod selection and play, with
 no external setup command or generator after dependency updates (T-101).
-The existing published-installation instructions still require VRV Setup.
-This document records an experimental replacement; it does not declare the
-Workshop item ready. Ordinary release and legacy Workshop output stay separate.
+The current player instructions use subscription and the game's Mods menu.
+The retired Setup entrypoint is inert by default; its old generator requires
+an explicit developer switch. Normal Workshop builds default to native output
+and reject external setup executables/scripts. See [the content inventory](../workshop/CONTENT.md)
+for the exact prepared package. A local build does not prove that Steam has
+delivered it; a fresh subscription after upload remains a separate check.
 
 `build.cmd native` builds the five DLLs into `build/native` with the direct-map
 factory enabled. `tools/New-WorkshopItem.ps1 -Native -Source <ordered installed

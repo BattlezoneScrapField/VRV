@@ -74,7 +74,7 @@ svar3 = "Preserved_"
     Assert ($written -eq 2) 'Both source layouts must produce IA and MPI entries.'
     foreach ($name in @('aztec_team', 'ffa_map')) {
         $net = Read-Section (Join-Path $mpi "$name.inf") 'NetVars'
-        foreach ($pair in @(@('ivar7', '-1'), @('ivar12', '1'), @('ivar18', '3'), @('ivar22', '3'), @('ivar24', '3'),
+        foreach ($pair in @(@('ivar7', '-1'), @('ivar12', '1'), @('ivar18', '3'), @('ivar22', '3'), @('ivar24', '0'),
             @('ivar26', '180'), @('svar3', 'VSR_'), @('svar5', 'ivrecy_vsr'), @('svar6', 'stratstartingvsr.odf'), @('ivar121', '77'))) {
             Assert ($net[$pair[0]] -eq $pair[1]) "$name MPI: wrong $($pair[0])."
         }
@@ -87,6 +87,8 @@ svar3 = "Preserved_"
         $description = Read-Section (Join-Path $mpi "$name.inf") 'DESCRIPTION'
         Assert ($description.missionName -eq "[VRV MPI] $name" -and $description.mapTga -eq 'preview.tga') 'Keep the map metadata.'
         $instant = Read-Section (Join-Path $ia "$name\${name}_vrv.inf") 'DESCRIPTION'
+        Assert ($instant.options_instant_bool21 -eq '0' -and $instant.options_instant_int5 -eq '0') 'IA player and computer bonuses default to None.'
+        Assert ($net.ivar23 -eq '0' -and $net.ivar24 -eq '0') 'MPI player and computer bonuses default to zero.'
         Assert ($instant.options_instant_string0 -eq $net.svar3) 'IA and MPI must select the same AIP set.'
         Assert ($instant.options_instant_string1 -eq $net.svar5) 'IA and MPI must select the same human recycler.'
         Assert ($instant.options_instant_string2 -eq $net.svar12) 'IA and MPI must select the same CPU recycler.'

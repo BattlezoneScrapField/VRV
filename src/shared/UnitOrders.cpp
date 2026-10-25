@@ -1,4 +1,8 @@
 #include "UnitOrders.h"
+#include "NativeJet.h"
+#include "EngineJet.h"
+#include "EnginePhysics.h"
+#include "WorkshopBootstrap.h"
 #include "MapUtils.h"
 #include "ObjectScan.h"
 #include "SkirmishLayout.h"
@@ -8,6 +12,8 @@
 #include "UnitRadio.h"
 #include "ClassicWrecks.h"
 #include "TargetHud.h"
+#include "MotionTrace.h"
+#include "EngineCommandInput.h"
 
 #include <AiCmds.h>
 
@@ -103,6 +109,36 @@ static int JetKeyState(int Key)
 {
 	return (Key > 0) && (Key < 256) ? GetAsyncKeyState(Key) : 0;
 }
+// The game's own window is in front. A digit typed into another application
+// (a chat window, the browser) is not an order.
+static bool GameWindowForeground(void)
+{
+	DWORD owner = 0;
+	GetWindowThreadProcessId(GetForegroundWindow(), &owner);
+	return owner == GetCurrentProcessId();
+}
+// Diagnose lost menu input without changing the engine's key or order state.
+static void TracePhysicalMenuKeys()
+{
+	static const bool enabled=DoesFileExist("vrv_input_trace.enable.txt");
+	if(!enabled) return;
+	static unsigned int held=0;
+	DWORD foreground=0;
+	GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
+	if(foreground!=GetCurrentProcessId()) {held=0;return;}
+	const struct {int vk;const char* name;} keys[]={
+		{0x09,"Tab"},{0x20,"Space"},{0x30,"0"},{0x31,"1"},{0x32,"2"},{0x33,"3"},
+		{0x34,"4"},{0x35,"5"},{0x36,"6"},{0x37,"7"},{0x38,"8"},{0x39,"9"},
+		{0x57,"W"},{0x41,"A"},{0x53,"S"},{0x44,"D"},{0x1b,"Esc"},
+		{0x70,"F1"},{0x71,"F2"},{0x10,"Shift"},{0x11,"Ctrl"},{0x12,"Alt"}};
+	for(unsigned int i=0;i<sizeof(keys)/sizeof(keys[0]);++i) {
+		const unsigned int bit=1u<<i;
+		const bool down=(GetAsyncKeyState(keys[i].vk)&0x8000)!=0;
+		if(down && !(held&bit)) VrvLog("Input key down: %s panel=%d",keys[i].name,
+			IFace_IsVisible("|CommandPanel")?1:0);
+		if(down) held|=bit;else held&=~bit;
+	}
+}
 // The jet page's Bind buttons: the next key pressed becomes jet key 1 or 2.
 static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "script.vrv.jet.bind2" };
 // Ctrl+, in a local game (TestCheats): the game's own test cheats at once,
@@ -153,6 +189,10 @@ static const int kTAIL_TAG18 = 0x49544E48;
 // handoff window, HealAll::PlayerOrder): a player joining later had none and
 // ended a medic's job on a command still queued, which the host kept.
 static const int kTAIL_TAG19 = 0x4A544E48;
+// HNTK: HNTJ record sizes; Jet flag bit 1 distinguishes exact native
+// microsecond clocks from the local IA turn clocks in the same seven fields.
+static const int kTAIL_TAG20 = 0x4B544E48;
+static const int kTAIL_TAG21 = 0x4C544E48; // HNTL: independent immediate AutoBuild toggles.
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -493,14 +533,17 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.tactical.keys.ready") != 1)
 		{
-			const char* commands[]={"script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
+			const char* commands[]={"script.vrv.tactical.key0","script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
 			for(const auto* command:commands)IFace_CreateCommand(command);
 			IFace_CreateInteger("script.vrv.tactical.keys.ready",1);
+			VrvLog("Tactical commands: registered in this process");
 		}
+		else VrvLog("Tactical commands: the session already holds their names");
 	}
 }
 
 static bool &PodToggleRequest(void);
+static int &AutoBuildToggleRequest(void);
 
 // ProcessCommand runs synchronously from UI events even while Esc pauses
 // Execute. Escape events change presentation; tactical events enter the local
@@ -558,10 +601,12 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	}
 	if(CRC == CalcCRC("script.vrv.tactical.refresh")) { PollTacticalInput(true); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
+	if(CRC == CalcCRC("script.vrv.tactical.key0")) { UpdateCommandPanel(); VrvLog("Tactical command: key0, panel kind %d", m_AutoBuildPanelKind); ToggleImmediateBuild(); return true; }
 	for(int key=6;key<=9;++key)
 	{
 		char name[64];sprintf_s(name,"script.vrv.tactical.key%d",key);
 		if(CRC!=CalcCRC(name))continue;
+		VrvLog("Tactical command: key%d, panel mode %d", key, m_PanelMode);
 		if(!IsNetworkOn() && key==9) PanelKey(key,m_LastTPS>0?m_LastTPS:10);
 		else if(key<9)
 		{
@@ -754,6 +799,7 @@ void UnitOrders::Init(void)
 	m_AutoRecyclerItem = 1;
 	m_AutoFactoryItem = 3;
 	m_AutoBuildNext = AUTOBUILD_FACTORY;
+	m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;m_AutoBuildPanelKind=0;
 	VrvPreferences::Defaults(m_PreferencesSeen);
 	static_assert(_countof(m_PreferencesSeen) == VrvPreferences::COUNT, "Preference field count");
 	m_BuildNamesRecycler = -1;
@@ -1479,7 +1525,11 @@ void UnitOrders::AdoptHunts(int TPS)
 			char cls[64] = ""; GetObjInfo(h, Get_GOClass, cls);
 			if(IsFighterClass(cls)) pending.push_back(h);
 		}
-		if(!pending.empty()) m_Hunt.Start(team, pending, m_HuntMode, m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+		if(!pending.empty()) {
+			if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::NativeAdopt,GetCurWorld(),m_TurnCounter,
+				team,6,static_cast<int>(pending.size()),m_HuntMode,pending[0]);
+			m_Hunt.Start(team, pending, m_HuntMode, m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+		}
 	}
 }
 
@@ -1578,12 +1628,45 @@ struct SoloTacticalCommand
 {
 	int key, team, mode, repair, share, role;
 	std::vector<int> sequences;
+	std::uint64_t diagnosticRequest=0; // Local trace correlation only; never saved or used to decide an order.
+	std::uint64_t panelEpoch=0; // Local UI lifetime only; never a simulation decision.
 };
 
 static std::vector<SoloTacticalCommand> &SoloTacticalQueue(void)
 {
 	static std::vector<SoloTacticalCommand> commands;
 	return commands;
+}
+
+// Prepared outside native dispatch. While a digit is queued this immutable
+// snapshot survives the engine changing its member selection or menu page.
+static std::vector<SoloTacticalCommand> &PublishedTacticalCommands(void)
+{
+	static std::vector<SoloTacticalCommand> commands;
+	return commands;
+}
+
+static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int Repair, int Share, int Role, bool Menu)
+{
+	SoloTacticalCommand command = { Key, Team, Mode, Repair, Share, Role, {} };
+	command.panelEpoch=vrv::input::PanelEpoch();
+	if(Menu)
+	{
+		const int mode=IFace_GetInteger(Key==8?kOPT_SECURE_MODE_VAR:Key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
+		if(Key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=2)) command.mode=mode;
+		const int repair=IFace_GetInteger(kOPT_REPAIR_VAR), share=IFace_GetInteger(Key==6?kOPT_TURRET_DEFEND_SHARE_VAR:kOPT_TURRET_SECURE_SHARE_VAR);
+		if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
+		if(share>=10 && share<=100) command.share=share;
+	}
+	// Carry sequence identities between visual and simulation worlds; a bad
+	// identity invalidates the whole selection rather than silently filtering it.
+	for(Handle h:CaptureLocalSelection(Team))
+	{
+		const int sequence=h & 0xFFFFF;
+		if(!sequence || GetHandle(sequence)!=h) { command.sequences.clear(); break; }
+		command.sequences.push_back(sequence);
+	}
+	return command;
 }
 
 // The SDK returns zero when the reticle has no selectable unit. Collect
@@ -1651,30 +1734,155 @@ static bool &PodToggleRequest(void)
 	static bool request = false;
 	return request;
 }
+static int &AutoBuildToggleRequest(void)
+{
+	static int request=0;
+	return request;
+}
+// A row press is handled inside the panel's own dispatch, where a cancel is
+// dropped and the command menu stays open behind the order. The press also
+// asks for a close, and world zero issues it on the next turn from Execute.
+static bool &MenuCloseRequest(void)
+{
+	static bool request=false;
+	return request;
+}
 
-void UnitOrders::ClearTacticalInput(void)
+static std::uint64_t &MenuCloseEpoch(void)
+{
+	static std::uint64_t epoch=0;
+	return epoch;
+}
+
+static void CloseTacticalMenu(std::uint64_t ExpectedEpoch)
+{
+	if(ExpectedEpoch!=vrv::input::PanelEpoch()) return;
+	IFace_ConsoleCmd("control.command.cancel");
+	MenuCloseRequest()=true;
+	// The native cancel itself retires the rows. A later context change must
+	// invalidate this retry instead of closing the newly opened member list.
+	MenuCloseEpoch()=vrv::input::PanelEpoch();
+}
+
+static void FlushTacticalMenuClose(void)
+{
+	if(!MenuCloseRequest()) return;
+	MenuCloseRequest()=false;
+	if(MenuCloseEpoch()==vrv::input::PanelEpoch()) IFace_ConsoleCmd("control.command.cancel");
+}
+
+void UnitOrders::ClearTacticalInput(bool InterfaceReady)
 {
 	SoloTacticalQueue().clear();
+	PublishedTacticalCommands().clear();
+	vrv::input::TakeQueuedKeys();
+	vrv::input::NativeSeenKeys()=0;
+	// A key already held across load/end is not a new press in the next UI.
+	for(int key=6;key<=8;++key) if(JetKeyState(0x30+key)&0x8000)
+		vrv::input::NativeSeenKeys() |= vrv::input::KeyBit(key);
+	vrv::input::NativeContextChanged();
+	MenuCloseRequest()=false;
 	PodToggleRequest() = false;
-	IFace_SetInteger(kHUNT_VAR,0);
-	IFace_SetInteger(kDEFEND_VAR,0);
-	IFace_SetInteger(kSECURE_VAR,0);
+	AutoBuildToggleRequest()=0;
+	if(InterfaceReady)
+	{
+		IFace_SetInteger(kHUNT_VAR,0);
+		IFace_SetInteger(kDEFEND_VAR,0);
+		IFace_SetInteger(kSECURE_VAR,0);
+	}
+}
+
+bool UnitOrders::ToggleImmediateBuild(void)
+{
+	if(!m_ReactiveGoto || !CanUseTacticalInput() || !m_HealVars ||
+		m_AutoBuildPanelKind<1 || m_AutoBuildPanelKind>2) return false;
+	const int kind=m_AutoBuildPanelKind;
+	if(IsNetworkOn()) AutoBuildToggleRequest()^=1<<(kind-1);
+	else m_ImmediateBuild[kind-1]=m_ImmediateBuild[kind-1]?0:1;
+	const char* var=kind==1?"vrv.orders.immediaterecycler":"vrv.orders.immediatefactory";
+	const int next=IFace_GetInteger(var)==1?0:1;
+	IFace_SetInteger(var,next);
+	if(next) IFace_ConsoleCmd("control.command.cancel");
+	return true;
 }
 
 // Collect only from local UI events/visual callbacks. Local group toggles and
 // selection flags never enter the simulation application path.
+bool UnitOrders::NativeCommandKey(int Key)
+{
+	if((Key!=0 && (Key<6 || Key>9)) || !m_ReactiveGoto || !CanUseTacticalInput()) return false;
+	UpdateCommandPanel();
+	if(Key==0) {
+		return ToggleImmediateBuild();
+	}
+	// Ordinary unit/build/nav menus must reach the original native handler.
+	const int mask=Key==6?121:Key==7?1:Key==8?2:4;
+	if(!(m_PanelMode & mask)) return false;
+	if(Key==9)
+	{
+		if(IsNetworkOn()) PodToggleRequest()=true;
+		else ToggleAutoPods();
+	}
+	else
+	{
+		const char* flags[]={kHUNT_VAR,kDEFEND_VAR,kSECURE_VAR};
+		IFace_SetInteger(flags[Key-6],1);
+		PollTacticalInput(true);
+	}
+	return true;
+}
+
 void UnitOrders::PollTacticalInput(bool UiEvent)
 {
 	if(UiEvent || GetCurWorld()!=0) PollNativeFollow();
 	if((GetCurWorld() == 0 && !UiEvent) || !m_ReactiveGoto) return;
 	UnitRadio::ObserveSelection(CaptureLocalSelection(GetLocalPlayerTeamNumber()));
 	UpdateCommandPanel();
+	// Digits 6/7/8 reach the engine as mode_select entries, and the engine acts
+	// only on a digit whose own row exists: hover craft have no seventh or
+	// eighth command, so the Defend and Secure Pools rows VRV draws for them
+	// never saw the key while a combat group (T-332) showed exactly those rows.
+	// Windows' key state reads the press the engine dropped. Nothing is taken
+	// from a native row, a production slot or a squad member: the row must be
+	// VRV's own, the engine must have no row of that number, and an open menu,
+	// another application or a joined game leaves the digits to the engine.
+	{
+		static unsigned int held = 0;
+		const struct { int vk, key, mask; const char *row, *flag; } digits[] = {
+			{ 0x36, 6, 121, "|CommandPanel.Command6", kHUNT_VAR },
+			{ 0x37, 7, 1, "|CommandPanel.Command7", kDEFEND_VAR },
+			{ 0x38, 8, 2, "|CommandPanel.Command8", kSECURE_VAR } };
+		const bool take = GameWindowForeground() && IFace_GetInteger("options.entered") == 0;
+		for(unsigned int i = 0; i < sizeof(digits) / sizeof(digits[0]); ++i)
+		{
+			const unsigned int bit = 1u << i;
+			const int nativeBit=vrv::input::KeyBit(digits[i].key);
+			if((JetKeyState(digits[i].vk) & 0x8000) == 0) {
+				held &= ~bit;vrv::input::NativeSeenKeys() &= ~nativeBit;continue;
+			}
+			if(held & bit) continue;
+			held |= bit;
+			// Track edges even while another application/menu owns input. A held
+			// key is not a fresh gameplay press when focus returns. Likewise the
+			// native SELECT UNIT digit was already consumed before this timer.
+			if(!take || (vrv::input::NativeSeenKeys() & nativeBit)) continue;
+			if(IFace_IsVisible(digits[i].row) || ((m_PanelMode & digits[i].mask) == 0)) continue;
+			if(digits[i].key==6 && !(IFace_IsActive("VrvCommand6") || IFace_IsActive("VrvCommand6Turret") ||
+				IFace_IsActive("VrvCommand6Medic") || IFace_IsActive("VrvCommand6Scavenger") || IFace_IsActive("VrvCommand6Apc"))) continue;
+			VrvLog("Panel digit %d: Windows key, panel mode %d", digits[i].key, m_PanelMode);
+			// The observer already holds the pre-dispatch squad. Re-capturing now
+			// would replace it with the member the native handler just selected.
+			if(vrv::input::QueuedKeys() & vrv::input::KeyBit(digits[i].key)) continue;
+			IFace_SetInteger(digits[i].flag, 1);
+		}
+	}
 	const char *flags[] = { kHUNT_VAR, kDEFEND_VAR, kSECURE_VAR };
 	for(int i = 0; i < 3; ++i)
 	{
 		if(!IFace_GetInteger(flags[i])) continue;
 		IFace_SetInteger(flags[i], 0);
 		const int key = 6 + i;
+		if(vrv::input::QueuedKeys() & vrv::input::KeyBit(key)) continue;
 		if(key == 6 && IncompatibleHuntSelection(GetLocalPlayerTeamNumber()))
 		{
 			char row[80]=""; IFace_GetString("control.command.item2.text",row,sizeof(row));
@@ -1694,39 +1902,21 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			IFace_ConsoleCmd(command);
 			continue;
 		}
-		SoloTacticalCommand command = { key, GetLocalPlayerTeamNumber(),
+		SoloTacticalCommand command = CapturePanelCommand(key, GetLocalPlayerTeamNumber(),
 			key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode, m_Tail.settings.RepairPercent,
-			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 120, {} };
-		// The UI-world instance need not own the simulation's live settings.
-		// Capture valid menu values with the selection, even in Instant Action.
-		if(m_HealVars)
-		{
-			const int mode=IFace_GetInteger(key==8?kOPT_SECURE_MODE_VAR:key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
-			if(key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=2)) command.mode=mode;
-			const int repair=IFace_GetInteger(kOPT_REPAIR_VAR), share=IFace_GetInteger(key == 6 ? kOPT_TURRET_DEFEND_SHARE_VAR : kOPT_TURRET_SECURE_SHARE_VAR);
-			if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
-			if(share>=10 && share<=100) command.share=share;
-		}
-		const auto units = CaptureLocalSelection(command.team);
-		if(units.empty() || SoloTacticalQueue().size() >= 64) continue;
-		// BZCC handles contain a world-local slot above the 20-bit sequence.
-		// The SDK's GetHandle(sequence) resolves that identity in the current
-		// world. Verify the encoding here before carrying it across worlds;
-		// never pass a visual-world handle to the simulation or filter a batch.
-		for(Handle h : units)
-		{
-			const int sequence = h & 0xFFFFF;
-			if(!sequence || GetHandle(sequence) != h) { command.sequences.clear(); break; }
-			command.sequences.push_back(sequence);
-		}
-		if(command.sequences.size() != units.size())
-		{
-			VrvLog("MPI input: rejected key %d, unresolvable selection identity",key);
-			continue;
-		}
+			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 120, m_HealVars);
+		if(command.sequences.empty() || SoloTacticalQueue().size() >= 64) continue;
 		VrvLog("Tactical input: captured key %d, team %d, %d units, world %d, network %d",key,command.team,(int)command.sequences.size(),GetCurWorld(),IsNetworkOn()?1:0);
+		if(vrv::motion::trace.Enabled()) command.diagnosticRequest=vrv::motion::trace.Request(vrv::motion::RequestStage::Captured,
+			GetCurWorld(),m_TurnCounter,command.team,key,static_cast<int>(command.sequences.size()),command.mode,command.sequences[0]);
+		const auto closeEpoch=command.panelEpoch;
 		SoloTacticalQueue().push_back(std::move(command));
-		IFace_ConsoleCmd("control.command.cancel");
+		vrv::input::PublishRows(0,false); // A later native copy of this press has no row to queue.
+		const bool trace=DoesFileExist("vrv_input_trace.enable.txt");
+		const bool visible=trace && IFace_IsVisible("|CommandPanel");
+		CloseTacticalMenu(closeEpoch);
+		if(trace) VrvLog("Tactical cancel world=%d panelBefore=%d panelAfter=%d",GetCurWorld(),
+			visible?1:0,IFace_IsVisible("|CommandPanel")?1:0);
 	}
 }
 
@@ -1734,6 +1924,15 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 {
 	if(GetCurWorld() != 0) return;
 	if(!CanUseTacticalInput()) { ClearTacticalInput(); return; }
+	const int tactical=vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8;
+	const int queued=vrv::input::QueuedKeys() & tactical;
+	vrv::input::QueuedKeys() &= ~tactical;
+	for(const auto &command:PublishedTacticalCommands())
+	{
+		if(!(queued & vrv::input::KeyBit(command.key)) || SoloTacticalQueue().size()>=64) continue;
+		SoloTacticalQueue().push_back(command);
+		CloseTacticalMenu(command.panelEpoch);
+	}
 	std::vector<SoloTacticalCommand> commands;
 	commands.swap(SoloTacticalQueue());
 	for(const auto &command : commands)
@@ -1744,16 +1943,28 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		const auto action = command.key == 1 ? VrvOrders::Follow : command.key == 6 ? (command.role ? VrvOrders::Role : VrvOrders::Hunt) :
 			command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
 		VrvOrders::Command acceptedCommand = { action,command.team,command.mode,command.repair,command.share,command.role,units };
+		vrv::motion::RequestContext diagnosticContext(command.diagnosticRequest);
+		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::ApplyBegin,GetCurWorld(),m_TurnCounter,
+			command.team,command.key,static_cast<int>(command.sequences.size()),command.mode,command.sequences.empty()?0:command.sequences[0]);
 		const int accepted = ApplyTacticalOrder(acceptedCommand,TPS);
+		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::Applied,GetCurWorld(),m_TurnCounter,
+			command.team,command.key,accepted,command.mode,command.sequences.empty()?0:command.sequences[0]);
 		if(command.key==7 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
 			ShowVrvMessage("Defend: no eligible unit or safe perimeter position; previous orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
 	}
 }
 
-void UnitOrders::UpdateCommandPanel(void)
+void UnitOrders::UpdateCommandPanel(bool UiEvent)
 {
+	// Controls are process-wide, but each mission world has its own selection.
+	// Only a UI refresh/press may publish their rows and capture the selection.
+	// A periodic simulation repaint hid the single craft's 6/7/8 between UI
+	// timer ticks in both IA and MPI (T-338).
+	if(!UiEvent) return;
 	int mode = 0;
+	int selectedCount=0;
+	m_AutoBuildPanelKind=0;
 	const int localTeam = GetLocalPlayerTeamNumber();
 	const bool soloNetwork = IsNetworkOn() && CanUseTacticalInput();
 	if(IFace_IsVisible("|CommandPanel") && IncompatibleHuntSelection(localTeam))
@@ -1765,11 +1976,14 @@ void UnitOrders::UpdateCommandPanel(void)
 	{
 		int common = 127;
 		bool selected = false;
+		int producerKind=0;
 		for(Handle h : CaptureLocalSelection(localTeam))
 		{
+			++selectedCount;
 			selected = true;
 			char cls[64] = "";
 			GetObjInfo(h, Get_GOClass, cls);
+			producerKind=IsClass(cls,"CLASS_RECYCLER")?1:IsClass(cls,"CLASS_FACTORY")?2:0;
 			int role = 0;
 			if(IsFighterClass(cls)) role = 3; // Defend, Secure Pools
 			else if(IsTurretCraft(h)) role = 11;
@@ -1785,6 +1999,7 @@ void UnitOrders::UpdateCommandPanel(void)
 			common &= role;
 		}
 		if(selected) mode = common;
+		if(selectedCount==1) m_AutoBuildPanelKind=producerKind;
 	}
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
@@ -1815,8 +2030,10 @@ void UnitOrders::UpdateCommandPanel(void)
 	// The Workshop item's APCs have no native row 6 (see UpdateCommandPanel's
 	// role 64): VRV draws "Air Raid" so the player sees the order exists.
 	const bool nativeApc=nativeSixVisible && _stricmp(nativeSix,"Air Raid")==0;
+	const bool huntOffered=(mode & 1)!=0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam);
+	const bool roleOffered=(mode & 120)!=0;
 	const bool shows[] = { (mode & 1) != 0, (mode & 2) != 0, showPod && !podOn, showPod && podOn,
-		(mode & 1) != 0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam) && !nativeHunt,
+		huntOffered && !nativeHunt,
 		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav,
 		(mode & 64) != 0 && !nativeApc };
 	for(int i = 0; i < 9; ++i)
@@ -1828,6 +2045,68 @@ void UnitOrders::UpdateCommandPanel(void)
 		if(show) IFace_Activate(names[i]);
 		else IFace_Deactivate(names[i]);
 	}
+	const bool immediateOn=m_HealVars && m_AutoBuildPanelKind && IFace_GetInteger(m_AutoBuildPanelKind==1?
+		"vrv.orders.immediaterecycler":"vrv.orders.immediatefactory")==1;
+	for(int on=0;on<2;++on) {
+		const char* name=on?"VrvCommand0On":"VrvCommand0Off";
+		const bool show=m_HealVars && m_AutoBuildPanelKind!=0 && immediateOn==(on!=0);
+		if(IFace_IsActive(name)==show) continue;
+		if(show) IFace_Activate(name);else IFace_Deactivate(name);
+	}
+	// Which of the added rows the engine has active. A button that never
+	// fires and a control that never activated look the same from outside;
+	// the log names the state the panel took and changes only when it does.
+	int rows = 0;
+	const char *rowNames[] = { "VrvCommand6", "VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
+		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On" };
+	for(int i = 0; i < (int)(sizeof(rowNames) / sizeof(rowNames[0])); ++i)
+		if(IFace_IsActive(rowNames[i])) rows |= 1 << i;
+	static int lastRows = -1;
+	if(rows != lastRows)
+	{
+		lastRows = rows;
+		VrvLog("Panel rows: 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d",
+			(rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
+			(rows & 32) != 0, (rows & 64) != 0, (rows & 128) != 0, (rows & 256) != 0, (rows & 512) != 0, (rows & 1024) != 0,
+			m_PanelMode, m_AutoBuildPanelKind);
+	}
+	// What the keyboard may take this turn. A key only swallows the native
+	// command for a row this game actually offers, so Bailout (9) and Recycle
+	// (0) still work where VRV has no order of its own.
+	const bool authority = m_ReactiveGoto && m_HealVars && CanUseTacticalInput();
+	int published = 0;
+	if(authority)
+	{
+		if(huntOffered || roleOffered) published |= vrv::input::KEY6;
+		if((mode & 1) != 0) published |= vrv::input::KEY7;
+		if((mode & 2) != 0) published |= vrv::input::KEY8;
+		if((mode & 4) != 0) published |= vrv::input::KEY9;
+		if(m_AutoBuildPanelKind != 0) published |= vrv::input::KEY0;
+	}
+	vrv::input::PublishRows(published, authority);
+	// QueueKey only sets a bit inside the engine callback. Publish identities
+	// and settings beforehand, and never replace them while that bit is pending.
+	// Re-reading IsSelected after native dispatch lost the full group (T-334).
+	if(!(vrv::input::QueuedKeys() & (vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8)))
+	{
+		auto &commands=PublishedTacticalCommands();
+		commands.clear();
+		for(int key:{6,7,8})
+		{
+			if(!(published & vrv::input::KeyBit(key))) continue;
+			auto command=CapturePanelCommand(key,localTeam,
+				key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode,m_Tail.settings.RepairPercent,
+				key==6?m_TurretDefendShare:m_TurretSecureShare,mode & 120,m_HealVars);
+			if(!command.sequences.empty()) commands.push_back(std::move(command));
+		}
+	}
+	// The engine lists the selected units on rows 1..N while its own page is up
+	// (the SELECT UNIT list of a squad, a nav or a build submenu). Those keys
+	// belong to that list; the keyboard hook compares against this count so
+	// squad member selection keeps working there. A drawn VRV row covers the
+	// engine's line at its number instead of sharing it, which is what a combat
+	// group of seven or more was missing at Defend 7 and Secure Pools 8 (T-333).
+	vrv::input::PublishSelection(selectedCount);
 }
 
 void UnitOrders::PanelKey(int Key, int TPS)
@@ -1881,6 +2160,14 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 			(Role == 32 && (IsClass(cls,"CLASS_SCAVENGER") || IsClass(cls,"CLASS_SCAVENGERH"))) ||
 			(Role == 64 && IsClass(cls,"CLASS_APC")))) return 0;
 	}
+	if(Role == 64) {
+		// APC's native process need not retain CMD_HUNT until AiDispatch's
+		// next update. The validated simulation request enters that owner now.
+		if(!m_AirRaidHandler || !m_AirRaidOwner || GetCurWorld()!=0) return 0;
+		const int accepted=m_AirRaidHandler(m_AirRaidOwner,Team,Units);
+		if(accepted==static_cast<int>(Units.size())) for(Handle h:Units) m_Defense.Cancel(h);
+		return accepted;
+	}
 	if(Role == 8) m_Defense.SetTurretDefendShare(TurretShare);
 	for(Handle h : Units) { m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }
 	return (int)Units.size();
@@ -1888,6 +2175,7 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 
 int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 {
+	vrv::motion::Scope timing(vrv::motion::Phase::InputApply,vrv::motion::trace.Enabled()?GetCurWorld():-1,m_TurnCounter);
 	if(TPS <= 0) return 0;
 	switch(Command.action)
 	{
@@ -1902,18 +2190,65 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 
 void UnitOrders::Execute(int TPS)
 {
+	vrv::motion::Scope timing(vrv::motion::Phase::Orders,vrv::motion::trace.Enabled()?GetCurWorld():-1,m_TurnCounter);
+	if(GetCurWorld()==0) TracePhysicalMenuKeys();
 	if(TPS <= 0)
 		TPS = 10;
 	m_LastTPS = TPS;
 	const bool localInputs = !IsNetworkOn();
 	const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput());
+	if(GetCurWorld()==0 && AutoBuildToggleRequest()) {
+		const int request=AutoBuildToggleRequest();AutoBuildToggleRequest()=0;
+		if(CanUseTacticalInput()) for(int kind=0;kind<2;++kind) if(request&(1<<kind)) {
+			m_ImmediateBuild[kind]=m_ImmediateBuild[kind]?0:1;
+			VrvLog("AutoBuild: %s immediate %s",kPRODUCER_NAME[kind+1],m_ImmediateBuild[kind]?"on":"off");
+		}
+	}
+	// The engine's command dispatch only queues the tactical keys; the panel
+	// and the orders stay here, after the UI state settles. No IFace call runs
+	// inside the dispatch: re-entering the command machinery from its own
+	// callback is what left both keys and mouse commands rejected in T-321.
+	// World zero owns the simulation, so a queued key becomes an order on the
+	// same turn the player pressed it.
+	if(GetCurWorld()==0)
+	{
+		// The order was given from the panel's dispatch, where a cancel is
+		// dropped: close the menu here, after the UI state has settled.
+		FlushTacticalMenuClose();
+		// Tactical digits use the pre-dispatch snapshot in ApplyTacticalInput.
+		const int queued=vrv::input::QueuedKeys() & (vrv::input::KEY0|vrv::input::KEY9);
+		vrv::input::QueuedKeys() &= ~queued;
+		for(int key:{0,9})
+		{
+			if(!(queued & vrv::input::KeyBit(key))) continue;
+			// The row was listed when the key was pressed. Apply exactly what
+			// that row does today; the panel may have changed since.
+			if(NativeCommandKey(key))
+			{
+				VrvLog("Native key %d: applied, panel mode %d kind %d",key,m_PanelMode,m_AutoBuildPanelKind);
+				continue;
+			}
+			// The key now means a selected unit, not a panel command. Dropping
+			// it is what keeps squad member selection untouched. Nothing is
+			// re-triggered here: the engine already ran its own command when
+			// the key was pressed, and a second trigger would issue it twice.
+			if(vrv::input::NativeUnitRow(key)) continue;
+			VrvLog("Native key %d: no VRV row now, native action already ran",key);
+		}
+	}
+	if(localAutomation && m_HealVars) {
+		IFace_SetInteger("vrv.orders.immediaterecycler",m_ImmediateBuild[0]);
+		IFace_SetInteger("vrv.orders.immediatefactory",m_ImmediateBuild[1]);
+	}
 	ApplyTacticalInput(TPS);
 	if(IsNetworkOn() && (GetCurWorld() == 0) && PodToggleRequest())
 	{
 		PodToggleRequest() = false;
 		if(CanUseTacticalInput()) ToggleAutoPods();
 	}
-	if(localInputs) UpdateCommandPanel();
+	// The native UI timer owns the shared command rows. Simulation worlds
+	// have different selection flags and cannot repaint that local panel.
+	if(localAutomation) UpdateCommandPanel(false);
 	if(localInputs && m_HealVars) ScreenEffects();
 	PlayerJets(TPS);
 	Shields(TPS);
@@ -3505,7 +3840,7 @@ void UnitOrders::AutoPods(int TPS)
 	if(!IsClass(objClass, "CLASS_RECYCLER") || IsBusy(recy) || (GetCurrentCommand(recy) != CMD_NONE) ||
 		(m_Build.state != BUILD_IDLE && m_Build.kind == AUTOBUILD_RECYCLER))
 		return; // the player's own build (or AutoBuild's) first
-	if(m_Build.producer != AUTOBUILD_OFF && GetMaxScrap(team)>0 && GetScrap(team)>=GetMaxScrap(team))
+	if(m_ImmediateBuild[0] || (m_Build.producer != AUTOBUILD_OFF && GetMaxScrap(team)>0 && GetScrap(team)>=GetMaxScrap(team)))
 		return; // At Cap, the player's selected unit has priority over a service pod.
 	char odf[64];
 	if(!PodODF(recy, odf, sizeof(odf)))
@@ -3534,19 +3869,35 @@ void UnitOrders::AutoPodDone(void)
 {
 	if((m_PodDoneTurn == 0) || (m_TurnCounter < m_PodDoneTurn))
 		return;
-	m_PodDoneTurn = 0;
 	const Handle recy = (m_Tail.podTeam != 0) ? GetObjectByTeamSlot(m_Tail.podTeam, DLL_TEAM_SLOT_RECYCLER) : 0;
-	if(recy == 0)
-		return;
+	if(recy == 0 || !IsAround(recy)) { m_PodDoneTurn = 0; return; }
+	// A player/native command may already have started a different job since
+	// the pod was queued. Never send our older completion into that job.
+	if(IsBusy(recy)) { m_PodDoneTurn=0; return; }
+	// Selection can appear in the turn between Build and CMD_DONE.
+	if(m_Tail.podTeam > 0 && AnySelected(m_Tail.podTeam)) return;
+	m_PodDoneTurn = 0;
 	SetCommand(recy, CMD_DONE, kBUILD_PRIORITY);
 	m_PodCheck = true;
 }
 
-// True when the local player has any of Team's objects selected: a Build
-// order from the DLL takes the selection away (the producer's build menu
-// takes its place), so the auto builds wait for an empty one.
+// A native Build or CMD_DONE can replace the player's command page even
+// when no object carries a selection bit (member lists and nav submenus).
+// Both automatic build stages yield until the command UI and selection clear.
 bool UnitOrders::AnySelected(int Team) const
 {
+	if(Team == GetLocalPlayerTeamNumber() && IFace_IsVisible("|CommandPanel")) return true;
+	// MPI's GroupPanel selection does not always set IsSelected in world 0.
+	// AutoBuild and AutoPods call this only for local/sole-host automation;
+	// a joined session never reads these local UI flags to decide simulation.
+	bool groups[10] = {};
+	if(IsNetworkOn() && Team == GetLocalPlayerTeamNumber())
+		for(int i = 1; i <= 10; ++i)
+		{
+			char name[48];
+			sprintf_s(name,"control.group.select%d",i);
+			groups[i-1] = IFace_GetInteger(name) == 1;
+		}
 	static std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
@@ -3554,8 +3905,12 @@ bool UnitOrders::AnySelected(int Team) const
 	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
 		return false;
 	for(size_t i = 0; i < count; ++i)
-		if((GetTeamNum(handles[i]) == Team) && IsSelected(handles[i]))
-			return true;
+	{
+		const Handle h = handles[i];
+		if(GetTeamNum(h) != Team) continue;
+		const int group = GetGroup(h);
+		if(IsSelected(h) || (group >= 0 && group < 10 && groups[group])) return true;
+	}
 	return false;
 }
 
@@ -3714,15 +4069,17 @@ void UnitOrders::ShowBuildNames(void)
 void UnitOrders::AutoBuildStep(int TPS)
 {
 	const int team = GetLocalPlayerTeamNumber();
+	const bool full = GetMaxScrap(team) > 0 && GetScrap(team) >= GetMaxScrap(team);
+	const auto enabled=[&](int kind) {return kind>=1 && kind<=2 && (m_ImmediateBuild[kind-1] || (m_Build.producer!=AUTOBUILD_OFF && full));};
 	int kind = m_AutoBuildNext >= AUTOBUILD_RECYCLER && m_AutoBuildNext <= AUTOBUILD_FACTORY ? m_AutoBuildNext : m_Build.producer;
-	Handle planned = m_Build.producer != AUTOBUILD_OFF ? BuildProducer(team,kind) : 0;
-	if(m_Build.producer != AUTOBUILD_OFF && (!planned || IsBusy(planned) || GetCurrentCommand(planned) != CMD_NONE || !IsPowered(planned)))
+	if(kind<1 || kind>2) kind=AUTOBUILD_RECYCLER;
+	Handle planned = enabled(kind) ? BuildProducer(team,kind) : 0;
+	if(!planned || IsBusy(planned) || GetCurrentCommand(planned) != CMD_NONE || !IsPowered(planned))
 	{
 		kind = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
-		planned = BuildProducer(team,kind);
+		planned = enabled(kind)?BuildProducer(team,kind):0;
 	}
 	const int wantedItem = kind == AUTOBUILD_RECYCLER ? m_AutoRecyclerItem : m_AutoFactoryItem;
-	const bool full = GetMaxScrap(team) > 0 && GetScrap(team) >= GetMaxScrap(team);
 	Handle producer = m_Build.state != BUILD_IDLE ? BuildProducer(team,m_Build.kind) : planned;
 	if((m_Build.state != BUILD_IDLE) && (producer == 0))
 	{
@@ -3761,7 +4118,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 		{
 			// Native producers own their running jobs. Monitor the next queued
 			// order while both can continue producing independently.
-			if(!full || !planned || planned == producer || IsBusy(planned) || m_Build.producer == AUTOBUILD_OFF) return;
+			if(!planned || planned == producer || IsBusy(planned) || !enabled(kind)) return;
 			m_Build.state = BUILD_IDLE;
 			producer = planned;
 			break;
@@ -3824,7 +4181,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 		return;
 	const int maxScrap = GetMaxScrap(team);
 	const int curScrap = GetScrap(team);
-	if((maxScrap <= 0) || (curScrap < maxScrap))
+	if(!m_ImmediateBuild[kind-1] && ((maxScrap <= 0) || (curScrap < maxScrap)))
 		return;
 	if(IsBusy(producer) || (GetCurrentCommand(producer) != CMD_NONE) || AnySelected(team))
 		return; // the player's own build first; and not while the player has something selected
@@ -3839,6 +4196,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 	int chosenItem = 0;
 	for(int item = wantedItem; item >= 1; --item)
 	{
+		if(m_ImmediateBuild[kind-1] && item!=wantedItem) break; // Wait for the exact configured unit/cost.
 		const char *cand = prodInfo->buildItems[item];
 		if((cand == NULL) || (cand[0] == '\0'))
 			continue;
@@ -3862,6 +4220,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 		return;
 
 	Build(producer, chosenODF, kBUILD_PRIORITY);
+	if(m_ImmediateBuild[kind-1]) VrvLog("AutoBuild: %s immediate queues %s at scrap %d",kPRODUCER_NAME[kind],chosenODF,curScrap);
 	m_Build.kind = kind;
 	m_AutoBuildNext = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
 	m_Build.state = BUILD_QUEUED;
@@ -3880,7 +4239,14 @@ void UnitOrders::AutoBuildDone(void)
 {
 	if((m_Build.state != BUILD_QUEUED) || (m_TurnCounter <= m_Build.stateTurn))
 		return;
-	const Handle producer = BuildProducer(GetLocalPlayerTeamNumber(), m_Build.kind);
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle producer = BuildProducer(team, m_Build.kind);
+	if(producer==0 || IsBusy(producer))
+	{
+		m_Build.state=BUILD_IDLE;
+		return;
+	}
+	if(AnySelected(team)) return;
 	m_Build.state = BUILD_DONE_SENT;
 	m_Build.stateTurn = m_TurnCounter;
 	if(producer != 0)
@@ -4292,11 +4658,10 @@ void UnitOrders::ScreenEffects(void)
 // the ground up, off a wall away from it, leaning in the air the way it
 // leans. The game's physics carries it from there. Only velocity is added,
 // never set: the player keeps the attitude and the rest of the motion.
-// A local game (and a sole MPI host) takes the player's own rules (Esc >
-// Play > Jet >>) and keys, read from Windows as Ctrl is. A network game runs
-// every player's jet in the lockstep world only, on one set of rules for all
-// (JetBoost::NetworkRules), fired by the game's own control (JetControl),
-// which every machine sees alike: a key on one machine is no lockstep input.
+// A local game takes the player's rules (Esc > Play > Jet >>) and keys,
+// read from Windows as Ctrl is. MPI consumes an independent synchronized
+// input bit at native weapon physics, with per-craft burn/cooldown copied
+// with engine prediction snapshots. Its rules are shared defaults.
 // The game's own bindings are its engine's actions, so VRV's page binds two
 // keys of its own (JetKeys): any key or mouse button, Alt and none by
 // default. A key the game uses keeps its own action as well.
@@ -4360,11 +4725,10 @@ static bool HasSpecialWeapon(Handle Ship)
 	}
 	return false;
 }
-// The game's own control that fires the jet in every game, and alone in a
-// network game: Special Weapon (Esc > Input > Control), on a craft with no
-// special weapon fitted; a craft with one keeps the key for it (mines, a
-// blink, a switch), and its jet fires on the jet keys only (local games).
-// In the lockstep world a craft's controls are the players' synced input.
+// Native Special is an additional Jet trigger only when no special weapon
+// is fitted. A craft with one keeps that trigger for its ability; configured
+// Jet keys remain independent. Each world's craft controls carry the native
+// synchronized input, so the same policy applies in IA and MPI physics.
 static bool JetControl(Handle Ship)
 {
 	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
@@ -4471,11 +4835,211 @@ void UnitOrders::JetTrail(Handle Ship, int Team)
 	BuildExplosion(name, vrv::wreck::Add(pose.posit, vrv::wreck::Rotate(pose, local)));
 }
 
+// Old saves may retain the former native JetPack. New MPI thrust uses an
+// independent craft component and never needs any of the five weapon slots.
+static bool NativeJetName(const char* name)
+{
+	return !_stricmp(name,vrv::jet::Weapon) || !_stricmp(name,"vrv_nativejet.odf");
+}
+// Forced weapon creation crashes when the slot has no model node: the engine
+// passes that null pointer to RVA2e2690 and faults at 0x2e269c. Ask the live
+// instance which slots really have one. If the engine build cannot be read the
+// answer is "none", so no slot is ever chosen on an unverified guess. The read
+// is repeated every turn: a handle may be recycled by the next craft, and a
+// cached answer would then describe a model that no longer exists.
+static void NativeJetNodes(Handle ship,bool (&node)[5])
+{
+	void* nodes[5]={};
+	const bool known=vrv::physics::CraftSlotNodes(ship,nodes);
+	for(int i=0;i<5;++i) node[i]=known && nodes[i]!=nullptr;
+}
+// Old saved candidates may contain a Jet weapon. It must never add a second
+// impulse beside the slot-free ability, or respond to native Special/Jump.
+static void NativeJetInputForImage(unsigned char* object,unsigned char* image)
+{
+    using vrv::messages::Readable;
+    if(!Readable(object,0x768)) return;
+    const Handle ship=*reinterpret_cast<const Handle*>(object+0x2e0);
+    auto* list=*reinterpret_cast<unsigned char**>(object+0x4f8);
+    if(!list || !Readable(list,0x84)) return;
+    const ObjectInfoType slots[]={Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
+    for(int slot=0;slot<5;++slot) {
+        auto* weapon=*reinterpret_cast<unsigned char**>(list+0x70+4*slot);
+        if(!weapon || !Readable(weapon,0x4d0) ||
+           *reinterpret_cast<void***>(weapon)!=reinterpret_cast<void**>(image+0x40c5a8)) continue;
+        char name[64]="";GetObjInfo(ship,slots[slot],name);
+        if(!NativeJetName(name)) continue;
+        weapon[0x444]=weapon[0x4c8]=weapon[0x4c9]=0;
+        *reinterpret_cast<float*>(weapon+0x4cc)=0;
+    }
+}
+// This is the craft's native per-world physics boundary, not mission Execute.
+// Use the same own-up velocity impulse as native JetPack (RVA1df2f), with a
+// component clock copied together with the craft at the native snapshot copy.
+static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* time,unsigned char* image)
+{
+    using vrv::messages::Readable;
+    if(!Readable(object,0x2e4) || !Readable(time,0x23)) return;
+    const Handle ship=*reinterpret_cast<const Handle*>(object+0x2e0);
+    const auto key=reinterpret_cast<std::uintptr_t>(object);
+    if(!time[0x22]) {
+        if(vrv::jet::jetTrace.Enabled() && IsPlayer(ship))
+            vrv::jet::jetTrace.Physics(GetCurWorld(),false,false,false,true);
+        return;
+    }
+    const bool player=IsPlayer(ship);
+    JetBoost::State old;
+    if(!player && !vrv::jet::physicsStates.Read(key,ship,old)) return;
+    if(!IsAlive2(ship) || !JetCraft(ship) || IsDeployed(ship)) return;
+    const int elapsed=vrv::jet::Microseconds(*reinterpret_cast<const float*>(time));
+    const bool held=player && (vrv::physics::NativeJetHeld(object,image) || JetControl(ship));
+    const float push=vrv::jet::physicsStates.Step(key,ship,held,elapsed,JetBoost::DefaultRules());
+    if(player) {
+        const int world=GetCurWorld();
+        vrv::jet::jetTrace.Physics(world,true,held,push>0,elapsed>0);
+        if(vrv::jet::jetTrace.Enabled()) {
+            JetBoost::State current;
+            if(vrv::jet::physicsStates.Read(key,ship,current))
+                vrv::jet::jetTrace.Event(world,vrv::physics::NativeJetTurn(image),held,push>0,current.burnLeft);
+        }
+    }
+    if(push<=0) return;
+    const auto* up=reinterpret_cast<const float*>(object+0x60);
+    if(!std::isfinite(up[0]) || !std::isfinite(up[1]) || !std::isfinite(up[2])) return;
+    const float impulse[]={up[0]*push,up[1]*push,up[2]*push};
+    using Impulse=void (__thiscall*)(void*,const float*);
+    reinterpret_cast<Impulse>(image+0x1df2f)(object,impulse);
+    static unsigned int logged=0;
+    const int world=GetCurWorld();
+    if(world>=0 && world<3 && !(logged&(1U<<world))) {
+        logged|=1U<<world;VrvLog("Native Jet ability: world %d player %d, own-up physics; no weapon slot",world,ship);
+    }
+}
+static void NativeJetPhysics(unsigned char* object,const unsigned char* time)
+{
+    NativeJetPhysicsForImage(object,time,reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+}
+static void NativeJetCopy(unsigned char* target,const unsigned char* source)
+{
+    if(!target || !source || target[0x382]<source[0x382]) return;
+    // The guarded native counterpart link has just read/written these GameObjects.
+    // No SDK lookup or local input is needed inside the snapshot operation.
+    const auto sourceKey=reinterpret_cast<std::uintptr_t>(source);
+    const int sourceHandle=*reinterpret_cast<const int*>(source+0x2e0);
+    const bool copiedJet=vrv::jet::jetTrace.Enabled() && vrv::jet::physicsStates.Has(sourceKey,sourceHandle);
+    vrv::jet::physicsStates.Copy(reinterpret_cast<std::uintptr_t>(target),*reinterpret_cast<const int*>(target+0x2e0),
+        sourceKey,sourceHandle);
+    if(vrv::jet::jetTrace.Enabled()) vrv::jet::jetTrace.Copy(GetCurWorld(),copiedJet);
+}
+static void NativeJetInput(unsigned char* object)
+{
+	NativeJetInputForImage(object,reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+}
+// This is the local outgoing-input boundary only. The resulting bit, rather
+// than OS keys or menu variables, is what remote/prediction worlds consume.
+static bool NativeJetKeyHeld()
+{
+	if(!IsNetworkOn() || !IFace_IsActive("StatusPanel") || IFace_GetInteger("options.entered")) return false;
+	DWORD process=0; GetWindowThreadProcessId(GetForegroundWindow(),&process);
+	if(process!=GetCurrentProcessId()) return false;
+	return (JetKeyState(MenuValue(kJET_VARS[5],0,255))&0x8000) ||
+	       (JetKeyState(MenuValue(kJET_VARS[6],0,255))&0x8000);
+}
+static bool NativeJetInputReady()
+{
+	const bool ok=vrv::physics::nativeJetInput.Install(GetModuleHandleW(nullptr),NativeJetInput,NativeJetKeyHeld,NativeJetPhysics,NativeJetCopy);
+	static int logged=-1;
+	if(logged!=(ok?1:0)) {
+		logged=ok?1:0;
+		VrvLog("Native jet input hook: %s",ok?"active (independent native Jet bit; Jump/Special preserved)":"unavailable (engine version/signature or patch conflict)");
+	}
+	return ok;
+}
+void UnitOrders::UpdateNativeJetSave(int Team)
+{
+    if(m_JetCraft[Team]<=-2) vrv::physics::ReadNativeJetState(m_JetShip[Team],m_Jets[Team]);
+}
+void UnitOrders::RestoreNativeJets()
+{
+    vrv::jet::physicsStates.Clear();
+    for(int team=0;team<MAX_TEAMS;++team)
+        if(m_JetCraft[team]<=-2 && m_JetShip[team]) {
+            vrv::physics::RestoreNativeJetState(m_JetShip[team],m_Jets[team]);m_JetCraft[team]=-2;
+        }
+}
+void UnitOrders::NativePlayerJets(int TPS)
+{
+    if(GetCurWorld()!=0) return;
+    static bool traceMarkerChecked=false;
+    if(!traceMarkerChecked) {
+        traceMarkerChecked=true;
+        if(DoesFileExist("vrv_jet_trace.enable.txt")) vrv::jet::jetTrace.Enable();
+    }
+    if(!NativeJetInputReady()) {JetHud(nullptr);return;}
+    if(vrv::jet::jetTrace.Enabled()) {
+        static int elapsed=0,reports=0,intervals=0;
+        if(++elapsed>=TPS) {
+            elapsed=0;
+            ++intervals;
+            const auto s=vrv::jet::jetTrace.Take();
+            const bool active=s.encodedHeld || s.decodedHeld ||
+                s.world[0].held || s.world[1].held || s.world[2].held ||
+                s.world[0].pushed || s.world[1].pushed || s.world[2].pushed;
+            if((active || intervals<=5) && reports++<180)
+                VrvLog("JetTrace enc=%u/%u dec=%u/%u w0=%u,%u,%u,%u,%u,%u,%u w1=%u,%u,%u,%u,%u,%u,%u w2=%u,%u,%u,%u,%u,%u,%u",
+                    s.encodedHeld,s.encoded,s.decodedHeld,s.decoded,
+                    s.world[0].physical,s.world[0].skipped,s.world[0].held,s.world[0].pushed,s.world[0].invalidTime,s.world[0].copies,s.world[0].jetCopies,
+                    s.world[1].physical,s.world[1].skipped,s.world[1].held,s.world[1].pushed,s.world[1].invalidTime,s.world[1].copies,s.world[1].jetCopies,
+                    s.world[2].physical,s.world[2].skipped,s.world[2].held,s.world[2].pushed,s.world[2].invalidTime,s.world[2].copies,s.world[2].jetCopies);
+            static int turnReports=0;
+            for(unsigned i=0;i<s.eventCount && turnReports<512;++i,++turnReports) {
+                const auto& e=s.events[i];
+                VrvLog("JetTurn world=%d turn=%d held=%d push=%d burnLeftUs=%d",e.world,e.turn,e.held,e.pushed,e.burnLeft);
+            }
+            if(s.eventDropped && turnReports<512)
+                VrvLog("JetTurn dropped=%u",s.eventDropped);
+        }
+    }
+    if(m_HealVars) BindNativeJetKeys(MenuValue(kJET_VARS[5],0,255),MenuValue(kJET_VARS[6],0,255));
+    // The no-argument SDK getter follows the displayed craft. Its world-local
+    // handle can differ from the authoritative team craft processed here.
+    const int localTeam=GetLocalPlayerTeamNumber();
+    bool traceHud=false;
+    if(vrv::jet::jetTrace.Enabled()) {
+        static int elapsed=0,reports=0;
+        if(++elapsed>=TPS && reports<30) {elapsed=0;++reports;traceHud=true;}
+    }
+    bool shown=false;
+    for(int team=1;team<MAX_TEAMS;++team) {
+        const Handle ship=GetPlayerHandle(team);
+        const bool craft=JetCraft(ship),alive=craft && IsAlive2(ship);
+        if(traceHud && team==localTeam)
+            VrvLog("JetHudProbe team=%d ship=%d display=%d craft=%d alive=%d vars=%d hud=%d panel=%d",
+                team,ship,GetPlayerHandle(),craft?1:0,alive?1:0,m_HealVars?1:0,
+                m_HealVars?IFace_GetInteger(kJET_HUD_VAR):-1,IFace_IsActive("StatusPanel")?1:0);
+        if(!craft || !alive) {m_JetShip[team]=0;JetBoost::Reset(m_Jets[team]);m_JetCraft[team]=-1;continue;}
+        if(ship==m_JetShip[team] && m_JetCraft[team]==-1) {
+            // Legacy Jet records used whole turns. New network records use
+            // exact microseconds, marked independently of local IA records.
+            const auto restored=vrv::jet::MicroUnits(m_Jets[team],TPS);
+            vrv::physics::RestoreNativeJetState(ship,restored);
+        }
+        m_JetShip[team]=ship;m_JetCraft[team]=-2;
+        const bool readable=vrv::physics::ReadNativeJetState(ship,m_Jets[team],true);
+        if(traceHud && team==localTeam)
+            VrvLog("JetHudState team=%d read=%d burnLeftUs=%d coolLeftUs=%d armed=%d",team,readable?1:0,
+                m_Jets[team].burnLeft,m_Jets[team].coolLeft,m_Jets[team].armed?1:0);
+        if(!readable) continue;
+        const auto hud=vrv::jet::TurnUnits(m_Jets[team],TPS);
+        if(m_Jets[team].burnLeft>0) JetTrail(ship,team);else m_JetBurnTurns[team]=0;
+        if(team==localTeam) {JetHud(&hud);shown=true;}
+    }
+    if(!shown) JetHud(nullptr);
+}
 void UnitOrders::PlayerJets(int TPS)
 {
 	const bool network = IsNetworkOn();
-	if(network && (GetCurWorld() != 0))
-		return;
+	if(network) { NativePlayerJets(TPS); return; }
 	const bool local = CanUseTacticalInput() && m_HealVars;
 	const JetBoost::Rules rules = local ? LocalJetRules() : JetBoost::NetworkRules();
 	const Handle me = GetPlayerHandle();
@@ -4492,6 +5056,7 @@ void UnitOrders::PlayerJets(int TPS)
 			m_JetCraft[team] = -1;
 			JetBoost::Reset(jet);
 		}
+		if(m_JetCraft[team]<=-2) {m_Jets[team]=vrv::jet::TurnUnits(m_Jets[team],TPS);m_JetCraft[team]=-1;}
 		if(m_JetCraft[team] < 0)
 			m_JetCraft[team] = JetCraft(ship) ? 1 : 0;
 		if(!m_JetCraft[team] || !IsAlive2(ship))
@@ -5157,6 +5722,14 @@ bool UnitOrders::Save(bool missionSave)
 
 bool UnitOrders::Load(bool missionSave)
 {
+	// A full state replacement invalidates local menu/selection snapshots,
+	// including on failed loads. Prediction-world initialization must not
+	// clear the authoritative world's input, and custom UI may not exist yet.
+	if(GetCurWorld()==0)
+	{
+		ClearTacticalInput(false);
+		UnitRadio::ObserveSelection({});
+	}
 	if(missionSave)
 		return true;
 	bool ret = true;
@@ -5182,7 +5755,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG19;
+	int tag = kTAIL_TAG21;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -5212,6 +5785,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 		ret = ret && Write(&mode, 1);
 	}
 	ret = ret && m_Heal.TransferOrderTurns(false);
+	ret = ret && Write(m_ImmediateBuild,2);
 	return ret;
 }
 
@@ -5273,9 +5847,11 @@ bool UnitOrders::TransferJets(bool Loading, int Ints)
 	int data[MAX_TEAMS * kJET_TRANSFER_INTS];
 	for(int t = 0; !Loading && (t < MAX_TEAMS); ++t)
 	{
+		UpdateNativeJetSave(t);
 		const JetBoost::State &s = m_Jets[t];
 		int *d = data + Ints * t;
-		d[0] = s.burnLeft; d[1] = s.coolLeft; d[2] = s.coolTotal; d[3] = s.armed ? 1 : 0; d[4] = (int)m_JetShip[t];
+		d[0] = s.burnLeft; d[1] = s.coolLeft; d[2] = s.coolTotal;
+		d[3] = (s.armed ? 1 : 0) | ((m_JetCraft[t]<=-2) ? 2 : 0); d[4] = (int)m_JetShip[t];
 		if(Ints > 5) { d[5] = s.burnTotal; d[6] = s.burnUsed; }
 	}
 	if(!TransferOrderState(Loading, data, MAX_TEAMS * Ints))
@@ -5284,14 +5860,15 @@ bool UnitOrders::TransferJets(bool Loading, int Ints)
 	{
 		const int *d = data + Ints * t;
 		const int total = (Ints > 5) ? d[5] : d[0], used = (Ints > 5) ? d[6] : 0;
-		if((d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[1] > d[2]) || (d[0] > 100000) || (d[2] > 100000) ||
-			(total < d[0]) || (used < 0) || (used > total) || (total > 100000))
+		const int limit=(d[3]&2)?300000000:100000;
+		if(d[3]<0 || d[3]>3 || (d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[1] > d[2]) || (d[0] > limit) || (d[2] > limit) ||
+			(total < d[0]) || (used < 0) || (used > total) || (total > limit))
 			return false;
 		JetBoost::State &s = m_Jets[t];
-		s.burnLeft = d[0]; s.coolLeft = d[1]; s.coolTotal = d[2]; s.armed = d[3] != 0;
+		s.burnLeft = d[0]; s.coolLeft = d[1]; s.coolTotal = d[2]; s.armed = (d[3]&1) != 0;
 		s.burnTotal = total; s.burnUsed = used;
 		m_JetShip[t] = (Handle)d[4];
-		m_JetCraft[t] = -1;
+		m_JetCraft[t] = (d[3]&2)?-3:-1;
 	}
 	return true;
 }
@@ -5342,7 +5919,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_NewTurrets = NEW_TURRET_DEFEND;
 	m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
-	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY;
+	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY; m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	m_Shields.clear();
@@ -5362,11 +5939,14 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasImmediate=tag==kTAIL_TAG21;
+	if(hasImmediate) tag=kTAIL_TAG20;
+	if(tag==kTAIL_TAG20) tag=kTAIL_TAG19;
 	const bool hasOrderTurns = tag == kTAIL_TAG19;
 	if(hasOrderTurns) tag = kTAIL_TAG18;
 	const bool hasTeamModes = tag == kTAIL_TAG18;
@@ -5474,6 +6054,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	}
 	if(hasOrderTurns && !m_Heal.TransferOrderTurns(true))
 		return false;
+	if(hasImmediate && (!Read(m_ImmediateBuild,2) || m_ImmediateBuild[0]<0 || m_ImmediateBuild[0]>1 || m_ImmediateBuild[1]<0 || m_ImmediateBuild[1]>1)) return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -5486,6 +6067,7 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 		return true;
 	ConvertHandles(m_BaseNav, MAX_TEAMS);
 	ConvertHandles(m_JetShip, MAX_TEAMS);
+	RestoreNativeJets();
 	if(!m_Shields.empty())
 	{
 		std::map<Handle, Shield::State> converted;

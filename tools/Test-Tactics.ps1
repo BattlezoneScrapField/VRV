@@ -3,7 +3,7 @@
    ambushes, tower building with and without power, Easy/Hard profiles, save/load
    and lockstep determinism. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot,[string]$TacticsSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -13,7 +13,8 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-tactics-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $impl=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/CpuTactics.cpp'))
+    $tacticsPath=if($TacticsSource) {(Resolve-Path -LiteralPath $TacticsSource).Path} else {Join-Path $repo 'src/shared/CpuTactics.cpp'}
+    $impl=[IO.File]::ReadAllText($tacticsPath)
     $impl=[regex]::Replace($impl,'(?m)^#include [<"][^>"\r\n]+[>"]\r?\n','')
     [IO.File]::WriteAllText((Join-Path $work 'tactics_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::Copy((Join-Path $repo 'src/shared/CpuTactics.h'),(Join-Path $work 'CpuTactics.h'))

@@ -42,6 +42,9 @@ HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
 UnitOrders::UnitOrders() { InitOrdersFixture(*this); }
 UnitOrders::~UnitOrders() {}
+// Engine object pointers are outside this typed serialization/handle fixture.
+void UnitOrders::UpdateNativeJetSave(int) {}
+void UnitOrders::RestoreNativeJets() {}
 
 // Globals used only by the legacy DEF1 branch of PostLoadTail.
 struct SavedTurret { Handle h; int job; Handle pool; int slot; float x, z; };
@@ -89,6 +92,26 @@ int main()
 	Check(joined.m_HuntRepairSpot[0] == 100013 && joined.m_FighterTarget[0] == 100016, "repair and combat handles remap");
 	Check(joined.m_RescueUnit[1] == 100014 && joined.m_RescueUnit[2] == 100015 &&
 		joined.m_FighterGotoWho[0] == 100017, "both players and the nav target remap");
+	{
+		UnitOrders jetOut, jetIn;
+		jetOut.m_JetShip[1] = 201; jetOut.m_JetCraft[1] = -2;
+		jetOut.m_Jets[1].burnTotal = 600000; jetOut.m_Jets[1].burnLeft = 450000; jetOut.m_Jets[1].burnUsed = 150000;
+		jetOut.m_Jets[1].coolTotal = 2500000; jetOut.m_Jets[1].coolLeft = 2500000; jetOut.m_Jets[1].armed = false;
+		jetOut.m_JetShip[2] = 202; jetOut.m_JetCraft[2] = -1;
+		jetOut.m_Jets[2].burnTotal = 12; jetOut.m_Jets[2].burnLeft = 9; jetOut.m_Jets[2].burnUsed = 3;
+		jetOut.m_Jets[2].coolTotal = 50; jetOut.m_Jets[2].coolLeft = 50; jetOut.m_Jets[2].armed = true;
+		bytes.clear();
+		Check(jetOut.TransferJets(false, 7), "native microsecond and legacy turn Jet records save");
+		const std::vector<unsigned char> jetBytes = bytes;
+		cursor = 0;
+		Check(jetIn.TransferJets(true, 7) && cursor == bytes.size(), "native microsecond and legacy turn Jet records load");
+		Check(jetIn.m_JetCraft[1] == -3 && jetIn.m_Jets[1].burnLeft == 450000 && jetIn.m_Jets[1].coolTotal == 2500000,
+			"slot-free native microsecond Jet state survives join/save transfer");
+		Check(jetIn.m_JetCraft[2] == -1 && jetIn.m_Jets[2].burnLeft == 9 && jetIn.m_Jets[2].coolTotal == 50,
+			"legacy turn-unit Jet state remains distinct on load");
+		bytes.clear();
+		Check(jetIn.TransferJets(false, 7) && bytes == jetBytes, "Jet state round trip is byte-identical");
+	}
 
 	UnitDefense defense, resumed;
 	defense.m_NumUnits = defense.m_NumTurrets = defense.m_NumFoes = 1;

@@ -142,6 +142,7 @@ public:
 	bool PostLoad(bool missionSave);
 	bool Save(bool missionSave);
 	void ProcessCommand(unsigned long CRC) override;
+	bool NativeCommandKey(int key) override { return m_Cpu.NativeCommandKey(key); }
 
 	// Callback when an object has been built into the world.
 	void AddObject(Handle h);

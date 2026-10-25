@@ -39,36 +39,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & .\tools\Test-Publishable.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Check key bindings, AI, skirmish maps and the Workshop kit
+      - name: Run the complete gameplay and distribution suite
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\tools\Test-KeyBindings.ps1
-          & .\tools\Test-AiOverrides.ps1
-          & .\tools\Test-RuntimeData.ps1
-          & .\tools\Test-RuntimeSession.ps1
-          & .\tools\Test-RuntimeUi.ps1
-          & .\tools\Test-SkirmishCapacity.ps1
-          & .\tools\Test-NativeCatalogue.ps1
-          & .\tools\Test-NativeMissionRouter.ps1
-          & .\tools\Test-MpiPreset.ps1
-          & .\tools\Test-EscapeMenu.ps1
-          & .\tools\Test-WorkshopSetup.ps1
-          & .\tools\Test-PackageData.ps1
-          & .\tools\Test-MpiRules.ps1
-          & .\tools\Test-SaveCompatibility.ps1
-          & .\tools\Test-SaveShape.ps1
-          & .\tools\Test-GroupOrders.ps1
-          & .\tools\Test-Defense.ps1
-          & .\tools\Test-Automation.ps1
-          & .\tools\Test-Preferences.ps1
-          & .\tools\Test-HoverMotion.ps1
-          & .\tools\Test-ClassicWrecks.ps1
-          & .\tools\Test-TargetHud.ps1
-          & .\tools\Test-ApcHover.ps1
-          & .\tools\Test-Scavenger.ps1
-          & .\tools\Test-Hunt.ps1
-          & .\tools\Test-MpiProbe.ps1
-          & .\tools\Test-MpiIntent.ps1
-          & .\tools\Test-ObjectScan.ps1
-          & .\tools\Test-Tactics.ps1
-          & .\tools\Test-SplashScreen.ps1
+          & .\tools\Test-TacticalOrders.ps1

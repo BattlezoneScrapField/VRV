@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include "MotionTrace.h"
+#include <string>
 #define private public
 #include "HuntTactics.h"
 #include "UnitDefense.h"
@@ -18,6 +20,7 @@ struct Object {
     Vector pos,goal,front{0,0,1};
 };
 static std::vector<Object> world(1);
+static std::vector<std::string> nativeOrders;
 static bool reverseEnumeration;
 static std::vector<unsigned char> bytes;
 static size_t cursor;
@@ -30,6 +33,7 @@ static Handle Add(int team,const char *cls,float x,float z) { Object o; o.team=t
 static bool IsAround(Handle h) { return h>0 && h<(int)world.size() && world[h].alive; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsPlayer(Handle h) { return world[h].player; }
+static int GetCurWorld() {return 0;}
 static int GetTeamNum(Handle h) { return world[h].team; }
 static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3); }
 static void GetPosition(Handle h,Vector &p) { p=world[h].pos; }
@@ -38,8 +42,14 @@ static void GetObjInfo(Handle h,int,char *c) { strcpy_s(c,64,world[h].cls); }
 static int GetCurrentCommand(Handle h) { return world[h].cmd; }
 static Handle GetCurrentWho(Handle h) { return world[h].who; }
 static Vector GetCurrentCommandWhere(Handle h) { return world[h].goal; }
-static void Goto(Handle h,const Vector &p,int) { world[h].cmd=CMD_GO; world[h].who=0; world[h].goal=p; }
-static void Attack(Handle h,Handle who,int) { world[h].cmd=CMD_ATTACK; world[h].who=who; }
+static void Goto(Handle h,const Vector &p,int) {
+    char line[160];sprintf_s(line,"go %d %.9g %.9g %.9g",h,p.x,p.y,p.z);nativeOrders.push_back(line);
+    world[h].cmd=CMD_GO; world[h].who=0; world[h].goal=p;
+}
+static void Attack(Handle h,Handle who,int) {
+    char line[80];sprintf_s(line,"attack %d %d",h,who);nativeOrders.push_back(line);
+    world[h].cmd=CMD_ATTACK; world[h].who=who;
+}
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) { count=world.size()-1; if(out) for(size_t i=0;i<count;++i) out[i]=reverseEnumeration?(int)count-(int)i:(int)i+1; return true; }
 static float GetTerrainMinX() { return terrainMin; } static float GetTerrainMaxX() { return terrainMax; }
 static float GetTerrainMinZ() { return terrainMin; } static float GetTerrainMaxZ() { return terrainMax; }
@@ -352,6 +362,37 @@ int main() {
         hunt.Execute(30,10,defense);
         Check(world[fourthHunter].cmd==CMD_ATTACK && world[fourthHunter].who==closer,
             "retaining an ambiguous old target still allows a genuinely closer unique threat to interrupt it");
+    }
+    {
+        std::vector<std::string> expectedOrders;
+        std::vector<unsigned char> expectedSave;
+        for(bool observe : {false,true}) {
+            Reset();hunt.Init();nativeOrders.clear();vrv::motion::trace.Reset(observe);
+            std::vector<Handle> group;
+            for(int i=0;i<6;++i) group.push_back(Add(1,"CLASS_WINGMAN",static_cast<float>(i*20),0));
+            Check(hunt.Start(1,group,HuntTactics::GROUP,0,10,defense,10)==6,"diagnostic parity scenario starts a real six-unit Group cohort");
+            for(int turn=10;turn<=100;turn+=10) {
+                for(Handle h:group) {
+                    const Vector p=world[h].pos,g=world[h].goal;
+                    world[h].pos=Vector(p.x+(g.x-p.x)*0.2f,p.y,p.z+(g.z-p.z)*0.2f);
+                }
+                hunt.Execute(turn,10,defense);
+            }
+            bytes.clear();hunt.Save();
+            if(!observe) {expectedOrders=nativeOrders;expectedSave=bytes;}
+            else {
+                Check(!expectedOrders.empty() && nativeOrders==expectedOrders,"enabling Group diagnostics preserves every native order and destination");
+                Check(bytes==expectedSave,"enabling diagnostics does not enter or alter the saved Hunt state");
+                vrv::motion::Batch observed;vrv::motion::trace.Drain(observed,true);
+                int tracked=0,issued=0;
+                for(int i=0;i<observed.count;++i) {
+                    if(observed.events[i].kind==vrv::motion::Kind::Track && observed.events[i].mode==HuntTactics::GROUP) ++tracked;
+                    if(observed.events[i].kind==vrv::motion::Kind::Order && observed.events[i].mode==HuntTactics::GROUP) ++issued;
+                }
+                Check(tracked==6 && issued>0,"actual production Group command path emits tracked identities and issued destinations");
+            }
+        }
+        vrv::motion::trace.Reset(false);
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

@@ -1,4 +1,5 @@
 // Exercise real filesystem ownership, Windows leases and process interruption.
+#include "RuntimeFx.h"
 #include "RuntimeSession.h"
 #include <fstream>
 #include <iostream>
@@ -34,6 +35,23 @@ int wmain(int argc,wchar_t** argv) {
         if(argc!=2) throw std::runtime_error("expected fixture root");
         const std::filesystem::path root=argv[1];
         std::filesystem::create_directory(root);
+        // Exercise the real projection -> ownership writer boundary. The
+        // engine previously rejected this list and lost the entire mount.
+        std::map<std::string,std::string> projection={
+            {"vrv_wreck_ivscout.odf","[GameObjectClass]\nclassLabel=powerup\n"},
+            {"vrv_preload_shieldglint.odf","[GameObjectClass]\nclassLabel=powerup\n"}};
+        projection.emplace("vrv_runtime_preload.list",ProjectPreloadList(projection));
+        std::vector<std::string> outputNames;
+        for(const auto& file:projection) outputNames.push_back(file.first);
+        std::filesystem::path projectedSession;
+        {
+            RuntimeSession session(root,outputNames);projectedSession=session.Path();
+            for(const auto& file:projection) Write(projectedSession/file.first,file.second);
+            Check(Read(projectedSession/"vrv_runtime_preload.list")==projection.at("vrv_runtime_preload.list"),
+                "complete generated preload inventory survives real session creation");
+            Check(RuntimeSession::Collect(root)==0,"live preload generation was collected");
+        }
+        Check(!std::filesystem::exists(projectedSession),"preload inventory prevents owned session cleanup");
         Check(RuntimeSession::Collect(root/"linked-root")==0,"linked cache root was collected");
         Check(Read(root/"Session-999-2-1/unit.odf")=="outside sentinel","linked session target changed");
         const auto unknown=root/"Session-1-2-0";
@@ -69,7 +87,8 @@ int wmain(int argc,wchar_t** argv) {
         std::filesystem::remove(root/(linkedConfig.filename().string()+".cfg"));
         std::filesystem::create_directory(root/(linkedConfig.filename().string()+".cfg"));
         Check(RuntimeSession::Collect(root)==0 && Read(linkedConfig/"unit.odf")=="owned","non-file mount target partially removed");
-        for(const auto& names:std::vector<std::vector<std::string>>{{},{"../unit.odf"},{"unit.odf","unit.odf"},{"unit.odf","UNIT.odf"},{"save.sav"},{"../voice.wav"},{"voice.wav","VOICE.wav"}})
+        for(const auto& names:std::vector<std::vector<std::string>>{{},{"../unit.odf"},{"unit.odf","unit.odf"},{"unit.odf","UNIT.odf"},{"save.sav"},{"../voice.wav"},{"voice.wav","VOICE.wav"},
+            {"other.list"},{"vrv_session.manifest"},{"../vrv_runtime_preload.list"}})
             Reject([&]{RuntimeSession invalidSession(root,names);});
         std::filesystem::path maximum;
         {

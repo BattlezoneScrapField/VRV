@@ -36,5 +36,9 @@ if errorlevel 8 (
 )
 
 echo Opening VRV MPI lobby from the local latest payload...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Save-MotionTrace.ps1"
+if errorlevel 1 exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Initialize-VrvShellLabel.ps1" -BzDir "%GAME_DIR%" -ItemDir "%TARGET%"
+if errorlevel 1 exit /b 1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS_SCRIPT%" -BzDir "%GAME_DIR%"
 endlocal

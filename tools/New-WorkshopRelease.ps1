@@ -9,7 +9,8 @@ Build in staging first; preserve previous outputs in dist/archive only after
 the replacement is complete. The ZIP contains one VRV directory.
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][string[]]$Source)
+param([Parameter(Mandatory)][string[]]$Source,
+    [ValidatePattern('^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,19})?$')][string]$TestTag)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -TotalCount 1).Trim()
@@ -49,10 +50,11 @@ $kit = Join-Path $stage 'publisher'
 $zip = Join-Path $stage "$name.zip"
 # Existing builder validates native DLLs, source roots, item ID, mount priority
 # and publishable content, and confines replacement to a regular dist subtree.
-& (Join-Path $PSScriptRoot 'New-WorkshopItem.ps1') -Native -Source $Source -OutDir $item | Out-Null
+& (Join-Path $PSScriptRoot 'New-WorkshopItem.ps1') -Native -Source $Source -OutDir $item -TestTag $TestTag | Out-Null
 $id = (Get-Content -LiteralPath (Join-Path $repo 'workshop/ITEM_ID') -Raw).Trim()
 if ($id -notmatch '^\d{6,12}$' -or -not (Test-Path -LiteralPath (Join-Path $item "$id.cfg"))) { throw 'Existing Workshop item ID is required for an update.' }
-[IO.File]::WriteAllText((Join-Path $item 'VRV Documents/BUILD_MODE'), "Native Workshop release $version; see release notes for validation scope.`r`n", [Text.Encoding]::ASCII)
+$buildLabel="Native Workshop release $version";if($TestTag) {$buildLabel+=" TEST $TestTag"}
+[IO.File]::WriteAllText((Join-Path $item 'VRV Documents/BUILD_MODE'), "$buildLabel; see release notes for validation scope.`r`n", [Text.Encoding]::ASCII)
 New-Item -ItemType Directory -Path $kit -Force | Out-Null
 foreach ($file in @('title.txt','description.en.bbcode','description.ru.bbcode','changenotes.en.bbcode','changenotes.ru.bbcode')) {
     Copy-Item -LiteralPath (Join-Path $repo "workshop/steam/$file") -Destination $kit
@@ -102,6 +104,17 @@ Move-Item -LiteralPath $item -Destination $currentItem
 Move-Item -LiteralPath $kit -Destination $currentKit
 Move-Item -LiteralPath $zip -Destination $currentZip
 Move-Item -LiteralPath "$zip.sha256" -Destination "$currentZip.sha256"
+# Make the exact prepared content inspectable from the source repository too.
+# This records a local artifact, not a claim about what Steam has delivered.
+Copy-Item -LiteralPath (Join-Path $currentKit 'ITEM_SHA256SUMS.txt') -Destination (Join-Path $repo 'workshop/CONTENT_SHA256SUMS.txt')
+$prepared=[ordered]@{
+    schema=1;version=$version;test_tag=$TestTag;item_id=$id;distribution='native Workshop; no external setup'
+    status='prepared locally; Steam upload and fresh subscription not verified'
+    archive='dist/VRV.zip';archive_sha256=$hash;files=$sums.Count
+    content_inventory='workshop/CONTENT_SHA256SUMS.txt'
+    content_inventory_sha256=(Get-FileHash -LiteralPath (Join-Path $currentKit 'ITEM_SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+[IO.File]::WriteAllText((Join-Path $repo 'workshop/PREPARED_PACKAGE.json'),($prepared | ConvertTo-Json)+"`n",[Text.UTF8Encoding]::new($false))
 Assert-RegularOutput $stage
 if (@(Get-ChildItem -LiteralPath $stage -Force).Count -eq 0) { Remove-Item -LiteralPath $stage }
 [ordered]@{version=$version;item_id=$id;item=$currentItem;zip=$currentZip;sha256=$hash;files=$sums.Count;handoff=$currentKit;previous_outputs=$archive} | ConvertTo-Json

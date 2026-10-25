@@ -8,6 +8,7 @@
 #include <vector>
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 
 namespace
@@ -308,16 +309,13 @@ const vrv::wreck::Box &ClassicWreckBox(const char *cfg)
 
 // The dead craft a wreck was already tried for (ObjectKilled, or the removal
 // below), so that one death makes one wreck.
-static Handle g_Handled[64];
-static int g_HandledNext = 0;
+static std::set<Handle> g_Handled;
+static std::set<Handle> g_Wrecks;
+static int g_WreckScanTurn = 0;
+static bool g_WreckScanDue = true;
 static bool Handled(Handle h)
 {
-	for(int i = 0; i < 64; ++i)
-		if(g_Handled[i] == h)
-			return true;
-	g_Handled[g_HandledNext] = h;
-	g_HandledNext = (g_HandledNext + 1) % 64;
-	return false;
+	return !h || !g_Handled.insert(h).second;
 }
 // Why a dead craft got no wreck, once per kind and reason in VRV.log.
 static void SayOnce(const char *cfg, const char *why)
@@ -350,14 +348,25 @@ void InitClassicWrecks(void)
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
 	g_Echoes = 0;
 	g_LastEcho = -100.0f;
-	memset(g_Handled, 0, sizeof(g_Handled)); // handles are the mission's own
-	g_HandledNext = 0;
+	g_Handled.clear(); // membership only: local handle values never order work
+	g_Wrecks.clear();
+	g_WreckScanTurn = 0;
+	g_WreckScanDue = true; // loaded objects need discovery on the first update
+}
+
+void NoteClassicWreckAdded(Handle h)
+{
+	if(GetCurWorld() != 0 || !h) return;
+	char cfg[64] = "";
+	if(GetObjInfo(h, Get_CFG, cfg) && !_strnicmp(cfg, "vrv_wreck_", 10))
+		g_Wrecks.insert(h);
 }
 
 void NoteClassicWreckGone(Handle h)
 {
 	if(GetCurWorld() != 0)
 		return;
+	g_Wrecks.erase(h);
 	char cfg[64] = "";
 	if(!GetObjInfo(h, Get_CFG, cfg))
 		return;
@@ -366,7 +375,7 @@ void NoteClassicWreckGone(Handle h)
 		// A craft that died without the game calling ObjectKilled for it
 		// (seen in play: service trucks left no wreck) gets its wreck as it
 		// is removed.
-		if(IsCraftButNotPerson(h) && (GetCurHealth(h) <= 0) && !Handled(h))
+		if(IsCraftButNotPerson(h) && (GetCurHealth(h) <= 0) && !g_Handled.count(h))
 		{
 			SayOnce(cfg, "died without ObjectKilled: wreck from its removal");
 			SpawnClassicWreck(h);
@@ -406,11 +415,26 @@ void NoteKindsBeforeMount(void)
 	VrvLog("Wreck: kinds made before VRV's files were mounted: %s", kinds.empty() ? "none" : kinds.c_str());
 }
 
+bool ClassicWreckReplacesCrash(Handle Dead)
+{
+	if(!IsNetworkOn() || !Dead) return false;
+	char cfg[64]="",file[96]="",wreck[64]="";
+	if(!GetObjInfo(Dead,Get_CFG,cfg) || !cfg[0]) return false;
+	if(char* colon=strchr(cfg,':')) *colon=0;
+	sprintf_s(file,"%s.odf",cfg);
+	if(!OpenODF(file)) return false;
+	GetODFString(file,"VrvWreck","odf",sizeof(wreck),wreck,"");
+	CloseODF(file);
+	if(_strnicmp(wreck,"vrv_wreck_",10) || strchr(wreck,'/') || strchr(wreck,'\\') || strchr(wreck,':') || strstr(wreck,"..")) return false;
+	sprintf_s(file,"%s.odf",wreck);
+	return DoesFileExist(file);
+}
+
 void SpawnClassicWreck(Handle Dead)
 {
 	if(GetCurWorld() != 0)
 		return;
-	Handled(Dead);
+	if(Handled(Dead)) return;
 	char cfg[64] = "";
 	if(!GetObjInfo(Dead, Get_CFG, cfg) || !cfg[0])
 		return;
@@ -496,6 +520,7 @@ void SpawnClassicWreck(Handle Dead)
 	}
 	SetVelocity(wreck, throwOut);
 	SetOmega(wreck, spin);
+	NoteClassicWreckAdded(wreck);
 	if(g_Tracked < kTRACKED)
 	{
 		Track &T = g_Track[g_Tracked++];
@@ -513,26 +538,42 @@ void UpdateClassicWrecks(void)
 		return;
 	PlayEchoes();
 	const float now = (float)GetTime();
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	std::vector<Handle> handles(count);
-	if(count && GetAllGameObjectHandles(count, handles.data()))
-		for(size_t i = 0; i < count; ++i)
+	// AddObject and SpawnClassicWreck cover new hulls. Discover saved hulls
+	// immediately, then reconcile once a second for engine-created objects
+	// whose AddObject notification might have preceded their final ODF.
+	if(g_WreckScanDue || ++g_WreckScanTurn >= g_TPS)
+	{
+		g_WreckScanDue = false;
+		g_WreckScanTurn = 0;
+		size_t count = 0;
+		GetAllGameObjectHandles(count, NULL);
+		static std::vector<Handle> handles;
+		handles.resize(count);
+		if(count && GetAllGameObjectHandles(count, handles.data()))
+			for(size_t i = 0; i < count; ++i)
+				NoteClassicWreckAdded(handles[i]);
+	}
+	for(auto it = g_Wrecks.begin(); it != g_Wrecks.end(); )
+	{
+		const Handle h = *it;
+		char cfg[64] = "";
+		if(!IsAround(h) || !GetObjInfo(h, Get_CFG, cfg) || _strnicmp(cfg, "vrv_wreck_", 10))
 		{
-			char cfg[64] = "";
-			if(!GetObjInfo(handles[i], Get_CFG, cfg) || (_strnicmp(cfg, "vrv_wreck_", 10) != 0))
-				continue;
-			const float lowest = MoveWreck(handles[i], WreckBox(cfg));
-			for(int t = 0; t < g_Tracked; ++t)
-			{
-				Track &T = g_Track[t];
-				if((T.h != handles[i]) || (now < T.next))
-					continue;
-				VrvLog("Wreck: %s %.1f s: lowest point %.2f m above the ground, %.1f m/s, spin %.1f", T.odf, now - T.born,
-					lowest, Length(GetVelocity(T.h)), Length(GetOmega(T.h)));
-				T.next = now + kSAMPLE_SECONDS;
-			}
+			it = g_Wrecks.erase(it);
+			continue;
 		}
+		++it;
+		const float lowest = MoveWreck(h, WreckBox(cfg));
+		for(int t = 0; t < g_Tracked; ++t)
+		{
+			Track &T = g_Track[t];
+			if((T.h != h) || (now < T.next))
+				continue;
+			VrvLog("Wreck: %s %.1f s: lowest point %.2f m above the ground, %.1f m/s, spin %.1f", T.odf, now - T.born,
+				lowest, Length(GetVelocity(T.h)), Length(GetOmega(T.h)));
+			T.next = now + kSAMPLE_SECONDS;
+		}
+	}
 	for(int i = 0; i < g_Tracked; ++i)
 	{
 		Track &T = g_Track[i];
@@ -545,5 +586,17 @@ void UpdateClassicWrecks(void)
 		}
 		else if(now - T.born > kTRACK_SECONDS)
 			T.h = 0;
+	}
+}
+
+void UpdatePredictedClassicWrecks(void)
+{
+	if(GetCurWorld()<1 || GetCurWorld()>2) return;
+	for(const Handle source:g_Wrecks) {
+		const Handle h=GetHandle(source&0xfffff);
+		if(!h || (h&0xfffff)!=(source&0xfffff) || !IsAround(h)) continue;
+		char cfg[64]="";
+		if(!GetObjInfo(h,Get_CFG,cfg) || _strnicmp(cfg,"vrv_wreck_",10)) continue;
+		MoveWreck(h,WreckBox(cfg));
 	}
 }

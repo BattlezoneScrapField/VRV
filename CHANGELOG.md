@@ -7,6 +7,40 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- Instant Action's Betty switch now controls alerts, including the native
+  Betty radio-event queue. Off blocks new events and clears queued ones;
+  a playing clip may finish. MPI's separate text switch retains radio audio.
+- Defend (7) and Secure Pools (8) answer their keys on hover craft. The
+  engine acts only on a digit whose own command row exists, so the rows VRV
+  draws for craft without a native seventh or eighth command answered the
+  mouse but not the keyboard: a combat group showed both rows and pressing 7
+  or 8 did nothing. The digit now reaches VRV's own row, while a native row,
+  a production slot and a squad member keep their keys.
+- Tactical orders work from the keyboard again in Instant Action and on a
+  sole MPI host: keys 6–9 and 0 reach VRV through the engine's command
+  dispatch without taking over the native selection path. A number key that
+  the command panel uses for a selected squad member keeps selecting that
+  member, just as keys 1–5 do.
+- MPI preload skips custom wrecks whose required model is absent from the
+  installed game streams. Those craft retain the game's crash behavior;
+  available scaled wrecks keep their original size.
+- Wreck physics no longer scans every map object each turn. It tracks new
+  wrecks as they appear and checks for loaded wrecks after a save or join.
+- MPI wreck candidate preloads every generated wreck and effect carrier from
+  the mounted projection. A guarded native death decision suppresses the stock
+  crash hull only when a custom VRV wreck exists, including cached craft types.
+  In-game duplicate-hull, loading and motion acceptance remain unverified.
+- Workshop packaging defaults to the native layout and rejects external setup
+  scripts/executables. Retired Setup entrypoints change no files by default;
+  developer compatibility mode requires explicit opt-in. The prepared content
+  inventory and archive hash are visible under `workshop/`.
+- MPI Jet candidate works independently of all five weapon slots. It consumes
+  its own native input bit and copies burn/cooldown with prediction snapshots;
+  E Jump and Special retain their actions. In-game smoothness and two-player
+  acceptance remain unverified.
+- On BZCC 2.0.206.10, mission DLLs suppress all Betty text in the HUD/chat box,
+  including under-attack and destroyed-unit reports. MPI radio audio and
+  player chat remain available; IA radio follows its Betty alerts switch.
 - Recovery of units in inaccessible command groups uses the same group/role/
   position order on every peer. Coincident units move together only when a
   visible group has room for the whole batch; manual groups remain intact.

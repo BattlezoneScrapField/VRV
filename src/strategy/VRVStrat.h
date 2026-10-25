@@ -154,6 +154,7 @@ public:
 	bool PostLoad(bool missionSave);
 	bool Save(bool missionSave);
 	void ProcessCommand(unsigned long CRC) override;
+	bool NativeCommandKey(int key) override { return m_Cpu.NativeCommandKey(key); }
 	void ChatMessageSent(int Sender, long SentTurn, const char *Message) override;
 
 	// Callback when an object has been built into the world.
@@ -281,6 +282,9 @@ private:
 	// Helper function for SetupTeam(), returns an appropriate spawnpoint.
 	Vector GetSpawnpointForTeam(int Team);
 	MpiProbe m_MpiProbe; // Local diagnostic only; outside all raw save spans.
+	struct BoardingObservation { Handle pilot=0,craft=0; int checkTurn=0; };
+	BoardingObservation m_BoardingObservation[8]; // Local diagnostics, never serialized.
+	int m_BoardingObserved=0;
 }; // end of 'class Strategy02'
 
 #endif // STRATEGY_02_H__

@@ -9,6 +9,7 @@
 #define private public
 #include "UnitOrders.h"
 #include "HoverAces.h"
+#include "NativeHover.h"
 #undef private
 #include "ControllerFixtureInit.h"
 #include "VrvPreferences.h"
@@ -19,8 +20,11 @@ static size_t cursor;
 static bool network;
 static bool server;
 static int players=2;
-static int checks,failures,tacticalPolls,panelKeyCalls;
+static int checks,failures,tacticalPolls,panelKeyCalls,panelRefreshes;
 static int commandRegistrations;
+// The byte-buffer fixture has no engine object registry. Physics/native
+// snapshot behavior is executed separately by EnginePhysicsTests.
+void UnitOrders::UpdateNativeJetSave(int) {}
 static std::set<std::string> activeControls;
 bool IsNetworkOn() { return network; }
 static bool CanUseTacticalInput() { return !network || (server && players==1); }
@@ -61,6 +65,7 @@ bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTu
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
+void UnitOrders::UpdateCommandPanel(bool UiEvent) {if(UiEvent) ++panelRefreshes;}
 void UnitOrders::FollowAimed(int) {}
 static std::vector<std::string> consoleCommands;
 static void IFace_ConsoleCmd(const char *command) { consoleCommands.push_back(command); }
@@ -128,6 +133,17 @@ int main(int argc,char **argv) {
         ui.EscapeCommand(CalcCRC("script.vrv.tactical.key7"));
         Check(tacticalPolls==polls+1&&panelKeyCalls==keys,"IA Defend button captures input rather than mutating its UI-world controller");
         activeControls.clear();menu.clear();
+    }
+    {
+        UnitOrders ui;network=false;ui.m_ReactiveGoto=1;ui.m_HealVars=true;ui.m_AutoBuildPanelKind=2;
+        menu["vrv.orders.immediatefactory"]=0;
+        const size_t prior=consoleCommands.size();
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.key0"))&&panelRefreshes==1&&ui.m_ImmediateBuild[1]==1&&
+            menu["vrv.orders.immediatefactory"]==1&&consoleCommands.size()==prior+1&&
+            consoleCommands.back()=="control.command.cancel","AutoBuild button reaches its own synchronous adapter");
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.key0"))&&panelRefreshes==2&&ui.m_ImmediateBuild[1]==0&&
+            menu["vrv.orders.immediatefactory"]==0&&consoleCommands.size()==prior+1,
+            "AutoBuild button toggles Off without issuing a native command");
     }
     {
         // Jet keys: the generated Bind buttons; the UI timer takes the next key pressed (a pedal's F15), never the
@@ -325,6 +341,7 @@ int main(int argc,char **argv) {
         source.m_Defense.SetSecureMode(4,UnitDefense::SECURE_AGGRESSIVE);
         // A medic's last order from Heal All, inside the handoff window.
         source.m_Heal.m_OrderTurn[2]=777;
+        source.m_ImmediateBuild[0]=1;source.m_ImmediateBuild[1]=0;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -350,12 +367,32 @@ int main(int argc,char **argv) {
         Check(restored.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE,
             "HNTI: a joining player runs every team's Secure Pools mode as the host does");
         Check(restored.m_Heal.m_OrderTurn[2]==777,"HNTJ: a joining player keeps each medic's handoff window as the host does");
+        Check(restored.m_ImmediateBuild[0]==1&&restored.m_ImmediateBuild[1]==0,"save/join preserves independent producer AutoBuild switches");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
+        {
+            UnitOrders nativeSource;
+            auto& nativeState=nativeSource.m_Jets[3];
+            nativeState.burnLeft=450001;nativeState.burnTotal=600000;nativeState.burnUsed=149999;
+            nativeState.coolLeft=2499984;nativeState.coolTotal=2499984;nativeState.armed=false;
+            nativeSource.m_JetShip[3]=321;nativeSource.m_JetCraft[3]=-2;
+            bytes.clear();Check(nativeSource.SaveTail(false),"HNTK saves exact sub-turn native Jet state");
+            UnitOrders nativeRestored;cursor=0;Check(nativeRestored.LoadTail(false),"HNTK native Jet state loads");
+            const auto& loaded=nativeRestored.m_Jets[3];
+            Check(loaded.burnLeft==450001&&loaded.burnTotal==600000&&loaded.burnUsed==149999&&
+                loaded.coolLeft==2499984&&loaded.coolTotal==2499984&&!loaded.armed&&nativeRestored.m_JetCraft[3]==-3,
+                "save/join never rounds native microseconds into whole turns and marks native restore pending");
+        }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x4A544E48 && restored.ApcTailFollows(),"HNTJ announces the APC block that follows the mission tail");
-        if(originalTag==0x4A544E48) {
+        Check(originalTag==0x4C544E48 && restored.ApcTailFollows(),"HNTL announces producer switches and preserves the APC block");
+        if(originalTag==0x4C544E48) {
+            historical.resize(historical.size()-2*sizeof(int));
+            originalTag=0x4B544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old20;Check(old20.LoadTail(false)&&cursor==bytes.size()&&old20.m_ImmediateBuild[0]==0&&old20.m_ImmediateBuild[1]==0,
+                "HNTK loads exactly its old layout with both new producer switches off");
+        }
+        if(originalTag==0x4B544E48) {
             // HNTI is HNTJ without the Heal All trucks' order turns at its end.
             historical.resize(historical.size()-HealAll::MAX_TRUCKS*sizeof(int));
             const int tag18=0x49544E48;memcpy(historical.data(),&tag18,4);bytes=historical;cursor=0;
@@ -469,18 +506,26 @@ int main(int argc,char **argv) {
         Check(next.m_Settings[0].Chance==83 && next.m_Settings[1].On==0,"enemy and ally Hover Aces survive a fresh session");
         menu["options.instant.bool5"]=42; menu["options.instant.bool14"]=21;
         next.m_NumCraft=1;next.m_Handle[0]=42;next.m_Roll[0]=0.1f;next.m_Engaged[0]=true;next.m_Landed[0]=true;
+        next.m_NativeBase[0]=2.75f;next.m_NativeOwned[0]=true;
         bytes.clear(); Check(next.Save(false),"hover save captures paused menu edits"); const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Load(global); global[VrvPreferences::ORDERS+1]=10; VrvPreferences::Store(global);
         menu.clear(); HoverAces loaded; bytes=save; cursor=0; Check(loaded.Load(false),"hover settings reload"); loaded.PrimeInstantOptions();
         Check(loaded.m_Settings[0].Chance==42 && loaded.m_Settings[1].Height==21,"saved Hover Aces override profile defaults");
         Check(loaded.m_Landed[0],"HVA4 keeps native landing ownership across save/join");
+        Check(loaded.m_NativeBase[0]==2.75f && loaded.m_NativeOwned[0] && cursor==save.size(),
+            "HVA5 keeps the original native suspension and ownership across save/join");
         bytes=save;const int oldBob=20,oldLift=30;
         memcpy(bytes.data()+(2+3)*sizeof(int),&oldBob,sizeof(int));
         memcpy(bytes.data()+(2+7)*sizeof(int),&oldLift,sizeof(int));cursor=0;
         HoverAces oldMotion;Check(oldMotion.Load(false)&&oldMotion.m_Settings[0].Bob==6&&oldMotion.m_Settings[0].Lift==12,
             "old maximum-motion saves load and clamp to the new moderate limits");
-        bytes=save;const int hva3=0x33415648;memcpy(bytes.data(),&hva3,4);bytes.resize(bytes.size()-1);cursor=0;
+        bytes=save;const int hva4=0x34415648;memcpy(bytes.data(),&hva4,4);bytes.resize(bytes.size()-sizeof(float)-sizeof(bool));cursor=0;
+        HoverAces old4;Check(old4.Load(false) && old4.m_Landed[0] && !old4.m_NativeOwned[0] && cursor==bytes.size(),
+            "HVA4 reads exactly its old landing block without native suspension records");
+        bytes=save;const int hva3=0x33415648;memcpy(bytes.data(),&hva3,4);bytes.resize(bytes.size()-sizeof(float)-2*sizeof(bool));cursor=0;
         HoverAces legacy;Check(legacy.Load(false) && !legacy.m_Landed[0] && cursor==bytes.size(),"HVA3 remains readable without reading a nonexistent landing block");
+        bytes=save;bytes.pop_back();cursor=0;HoverAces truncated;
+        Check(!truncated.Load(false) && truncated.m_NumCraft==0,"truncated HVA5 ownership records fail without partial aces");
         VrvPreferences::Load(global); Check(global[VrvPreferences::ORDERS+1]==10,"hover save loading does not overwrite session defaults");
         // Every Advanced slider at 1 (Height below its 4 m floor): the menu gets the settings back.
         for(int b=4;b<=19;++b) {char name[48];sprintf_s(name,"options.instant.bool%d",b);menu[name]=1;}

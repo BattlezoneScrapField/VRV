@@ -211,6 +211,185 @@ static void Scheduling() {
 	Check(output.size() == MaxQueued && output.front().intent.sequence == 1 && output.back().intent.sequence == MaxQueued, "every accepted same-team command applies once in sequence");
 	Check(!full.Commit(1, MaxQueued + 1, waiting[0].digest, 5, Validate) && full.Commit(1, MaxQueued + 1, waiting[0].digest, 6, Validate), "past schedule refused, pending retry can use later externally agreed turn");
 }
+static std::vector<uint8_t> Image(const Journal &journal) {
+	std::vector<uint8_t> bytes;
+	Check(journal.Snapshot(bytes), "live journal produces bounded versioned snapshot");
+	return bytes;
+}
+static void Queue(Journal &journal, const Intent &intent, uint64_t turn) {
+	const auto chunks = Chunks(intent);
+	for(const auto &chunk : chunks) journal.Receive(chunk, intent.sender);
+	Check(journal.Commit(intent.sender, intent.sequence, chunks[0].digest, turn, Validate), "fixture commits complete intent at agreed turn");
+}
+static void Store(std::vector<uint8_t> &bytes, size_t offset, uint64_t value, size_t count) {
+	Check(offset + count <= bytes.size(), "snapshot fault injection stays within fixture");
+	for(size_t i = 0; i < count; ++i) bytes[offset + i] = (uint8_t)(value >> (i * 8));
+}
+static void Resign(std::vector<uint8_t> &bytes) {
+	uint64_t digest = UINT64_C(14695981039346656037);
+	for(size_t i = 0; i < bytes.size() - 8; ++i) { digest ^= bytes[i]; digest *= UINT64_C(1099511628211); }
+	Store(bytes, bytes.size() - 8, digest, 8);
+}
+static void Persistence() {
+	Journal first(17, 40), other(17, 40), loaded(17);
+	Intent second = Order(2); second.selection = { { 2, 1 } };
+	Queue(first, second, 42); Queue(first, Order(), 42);
+	Queue(other, Order(), 42); Queue(other, second, 42);
+	Check(first.Cancel(1, 2) && other.Cancel(1, 2), "cancelled sequence may precede another queued commit");
+	Queue(first, Order(1, 1, 3), 44); Queue(other, Order(1, 1, 3), 44);
+	const auto partial = Chunks(Order(1, 300, 4));
+	Check(first.Receive(partial[2], 1) == Journal::Received && first.Receive(partial[0], 1) == Journal::Received &&
+		other.Receive(partial[0], 1) == Journal::Received && other.Receive(partial[2], 1) == Journal::Received,
+		"pending selection has a middle hole and independent arrival order");
+	Intent settings = Order(3, 0); settings.action = Settings;
+	const auto empty = Chunks(settings), poisoned = Chunks(Order(4, 256)), finished = Chunks(Order(5)), corrupt = Chunks(Order(6, 256));
+	for(Journal *journal : { &first, &other }) {
+		Check(journal->Receive(empty[0], 3) == Journal::Complete, "zero-selection settings candidate is complete");
+		Check(journal->Receive(poisoned[0], 4) == Journal::Received, "poison fixture starts incomplete");
+		auto conflict = poisoned[0]; conflict.intent.values[0]++;
+		Check(journal->Receive(conflict, 4) == Journal::Conflict, "header conflict poisons partial candidate");
+		Check(journal->Receive(finished[0], 5) == Journal::Complete, "second poison fixture starts complete");
+		conflict = finished[0]; conflict.intent.values[0]++;
+		Check(journal->Receive(conflict, 5) == Journal::Conflict, "complete candidate can be poisoned by later conflict");
+		conflict = corrupt[1]; conflict.intent.selection[0].generation++;
+		Check(journal->Receive(corrupt[0], 6) == Journal::Received && journal->Receive(conflict, 6) == Journal::Conflict,
+			"whole-batch digest conflict retains all seen chunks without becoming complete");
+	}
+	const auto saved = Image(first);
+	Check(saved == Image(other), "same semantic state has identical bytes despite commit and chunk arrival order");
+	Check(loaded.Restore(saved.data(), saved.size()) && Image(loaded) == saved && loaded.Sequence(1) == 3 && loaded.Queued() == 3,
+		"atomic restore retains epoch turn sequence cancellations queue and exact pending states");
+	Intent candidate;
+	Check(!loaded.Candidate(1, 4, candidate) && loaded.Candidate(3, 1, candidate) && candidate.selection.empty(),
+		"restore exposes complete empty settings but no incomplete unit subset");
+	Check(!loaded.Candidate(4, 1, candidate) && !loaded.Candidate(5, 1, candidate) && !loaded.Candidate(6, 1, candidate),
+		"all three poisoned transaction states remain ineligible after restore");
+	for(Journal *journal : { &first, &loaded }) {
+		Check(journal->Receive(partial[0], 1) == Journal::Duplicate && journal->Receive(partial[1], 1) == Journal::Complete,
+			"restored retry and missing middle chunk preserve atomic completion");
+		Check(!journal->Commit(1, 4, partial[0].digest, 43, Validate) && journal->Commit(1, 4, partial[0].digest, 45, Validate),
+			"restored last-commit turn rejects order inversion and accepts agreed later turn");
+		Check(journal->Receive(poisoned[1], 4) == Journal::Conflict && journal->Cancel(4, 1) &&
+			journal->Receive(poisoned[0], 4) == Journal::Replay, "poison survives restore until explicit cancellation, then rejects replay");
+	}
+	ObjectRegistry left, right; ObjectKey key;
+	Check(left.Add(100, 1, key) && left.Add(200, 2, key), "saved simulation has two owned object identities");
+	auto slots = left.Snapshot(); slots[0].handle = 900; slots[1].handle = 800;
+	Check(right.Restore(slots), "joining simulation remaps local handles independently of journal bytes");
+	std::vector<Journal::Scheduled> a, b;
+	for(uint64_t turn = 41; turn <= 45; ++turn) {
+		Check(first.Drain(turn, a) && loaded.Drain(turn, b) && a.size() == b.size(), "restored queue drains on the same consecutive ticks");
+		for(size_t i = 0; i < a.size(); ++i) {
+			Check(a[i].turn == b[i].turn && Digest(17, a[i].intent) == Digest(17, b[i].intent), "restore applies each complete agreed intent identically");
+			if(turn == 42) {
+				std::vector<int32_t> x, y;
+				Check(ResolveSelection(left, a[i].intent, x) && ResolveSelection(right, b[i].intent, y) &&
+					x[0] == (i ? 200 : 100) && y[0] == (i ? 800 : 900), "restored intent resolves the same ownership to different peer-local handles");
+			}
+		}
+	}
+	const auto drained = Image(loaded);
+	Journal again(17);
+	Check(again.Restore(drained.data(), drained.size()) && again.Queued() == 0 && again.Sequence(1) == 4,
+		"snapshot after application retains accepted sequence without re-queuing old commands");
+	Check(again.Receive(partial[0], 1) == Journal::Replay && !again.Drain(45, a) && again.Drain(46, a) && a.empty(),
+		"reloading an already applied boundary cannot execute its orders twice");
+}
+static void PersistenceRefusals() {
+	Journal source(17), live(17);
+	Queue(source, Order(), 2);
+	Check(live.Cancel(2, 1), "refusal fixture has live state to protect");
+	const auto saved = Image(source), original = Image(live);
+	auto reject = [&](const std::vector<uint8_t> &bytes) {
+		Check(!live.Restore(bytes.data(), bytes.size()) && Image(live) == original, "invalid snapshot refuses without changing existing state");
+	};
+	for(size_t size = 0; size < saved.size(); ++size) reject(std::vector<uint8_t>(saved.begin(), saved.begin() + size));
+	for(size_t i = 0; i < saved.size(); ++i) { auto bad = saved; bad[i] ^= 1; reject(bad); }
+	auto bad = saved; bad.push_back(0); reject(bad);
+	Check(!live.Restore(NULL, saved.size()) && !live.Restore(saved.data(), size_t(MaxJournalBytes) + 1),
+		"null or excessive image size rejected before reading memory");
+	// Resign invalid semantic states so the integrity check cannot hide missing
+	// structural validation. Offsets describe this single VMJ1 queue fixture.
+	for(const auto &fault : std::vector<std::pair<size_t, uint64_t>> {
+		{ 4, 0 }, { 4, 18 }, { 20, 1 }, { 44, 0 }, { 276, MaxQueued + 1 },
+		{ 278, 0 }, { 278, 1 }, { 286, 0 }, { 286, 2 }, { 287, Teams }, { 288, 255 },
+		{ 289, 0 }, { 289, 2 }, { 301, MaxValues + 1 }, { 302, MaxObjects + 1 }, { 318, 0 }, { 322, 0 }, { 326, 2 }
+	}) {
+		bad = saved;
+		const size_t count = fault.first == 276 ? 2 : fault.first == 302 || fault.first == 318 || fault.first == 322 ? 4 :
+			fault.first == 4 || fault.first == 20 || fault.first == 44 || fault.first == 278 || fault.first == 289 ? 8 : 1;
+		Store(bad, fault.first, fault.second, count); Resign(bad); reject(bad);
+	}
+	bad = saved; bad.insert(bad.end() - 8, 0); Resign(bad); reject(bad);
+	Journal empty(17), restored(17), invalid(0);
+	const auto minimum = Image(empty);
+	Check(minimum.size() == 301 && restored.Restore(minimum.data(), minimum.size()), "minimum snapshot has exact bounded layout");
+	std::vector<uint8_t> unchanged = { 9 };
+	Check(!invalid.Snapshot(unchanged) && unchanged == std::vector<uint8_t>({ 9 }) && !invalid.Restore(minimum.data(), minimum.size()),
+		"zero-epoch save and restore are inert and preserve output");
+	// A terminal sequence cannot wrap after restore; a tick at UINT64_MAX
+	// cannot silently restart the application clock either.
+	bad = minimum; Store(bad, 36, UINT64_MAX, 8); Store(bad, 12, UINT64_MAX, 8); Resign(bad);
+	std::vector<Journal::Scheduled> none;
+	Check(restored.Restore(bad.data(), bad.size()) && !restored.Cancel(1, 0) && !restored.Drain(0, none),
+		"restored exhausted sequence and turn do not wrap");
+}
+static void PersistenceCapacity() {
+	Journal source(17), loaded(17);
+	for(uint64_t seq = 1; seq <= MaxQueued; ++seq) Queue(source, Order(1, 1, seq), 2);
+	const auto waiting = Chunks(Order(1, 1, MaxQueued + 1));
+	Check(source.Receive(waiting[0], 1) == Journal::Complete, "capacity fixture includes unscheduled complete candidate");
+	const auto saved = Image(source);
+	Check(loaded.Restore(saved.data(), saved.size()) && loaded.Queued() == MaxQueued &&
+		!loaded.Commit(1, MaxQueued + 1, waiting[0].digest, 3, Validate), "queue cap and candidate retry survive restore");
+	std::vector<Journal::Scheduled> due;
+	Check(loaded.Drain(1, due) && loaded.Drain(2, due) && due.size() == MaxQueued &&
+		loaded.Commit(1, MaxQueued + 1, waiting[0].digest, 3, Validate), "freed capacity permits preserved whole transaction at agreed later turn");
+	Journal large(17), copy(17);
+	Queue(large, Order(1, MaxObjects), 1);
+	const auto partial = Chunks(Order(2, MaxObjects));
+	Check(large.Receive(partial.back(), 2) == Journal::Received, "largest partial batch can start with its last chunk");
+	const auto image = Image(large);
+	Check(image.size() < MaxJournalBytes && copy.Restore(image.data(), image.size()) && Image(copy) == image,
+		"maximum complete selection plus maximum sparse pending selection round-trip without truncation");
+	for(size_t i = 0; i + 1 < partial.size(); ++i) copy.Receive(partial[i], 2);
+	Intent all;
+	Check(copy.Candidate(2, 1, all) && all.selection.size() == MaxObjects, "all remaining maximum-size chunks complete restored sparse batch");
+}
+static void PendingImageRefusals() {
+	Journal source(17), live(17);
+	const auto chunks = Chunks(Order(1, 256));
+	Check(source.Receive(chunks[0], 1) == Journal::Received && live.Cancel(3, 1), "pending corruption fixture has one received half and independent live state");
+	const auto saved = Image(source), original = Image(live);
+	// VMJ1 without a future queue: flag at 278, digest at 279, intent at
+	// 287, values at 307, keys at 319, one-byte two-chunk bitmap at 2367.
+	for(const auto &fault : std::vector<std::pair<size_t, uint64_t>> {
+		{ 278, 3 }, { 279, 0 }, { 287, 2 }, { 288, 0 }, { 289, 0 }, { 290, 2 },
+		{ 302, MaxValues + 1 }, { 303, MaxObjects + 1 }, { 319, 0 }, { 327, 1 },
+		{ 1343, 1 }, { 2367, 0 }, { 2367, 2 }, { 2367, 3 }, { 2367, 5 }
+	}) {
+		auto bad = saved;
+		const size_t count = fault.first == 279 || fault.first == 290 ? 8 :
+			fault.first == 303 || fault.first == 319 || fault.first == 327 || fault.first == 1343 ? 4 : 1;
+		Store(bad, fault.first, fault.second, count); Resign(bad);
+		// An incomplete candidate has not yet verified its full digest. Changing
+		// that digest alone is valid stored state, but must poison at completion.
+		if(fault.first == 279) {
+			Journal changed(17);
+			Check(changed.Restore(bad.data(), bad.size()) && changed.Receive(chunks[1], 1) == Journal::Conflict,
+				"saved incomplete digest is checked only when the whole batch arrives");
+		} else {
+			Check(!live.Restore(bad.data(), bad.size()) && Image(live) == original,
+				"invalid pending metadata keys holes flags and bitmap refuse atomically even with correct checksum");
+		}
+	}
+	// Cross-chunk order is not known until all chunks exist. A fully received
+	// poisoned batch with individually valid chunks must remain restorable.
+	auto crossing = chunks[1]; crossing.intent.selection[0].id = 1;
+	Check(source.Receive(crossing, 1) == Journal::Conflict, "duplicate IDs across individually canonical chunks poison whole selection");
+	const auto poison = Image(source);
+	Check(live.Restore(poison.data(), poison.size()) && !live.Candidate(1, 1, crossing.intent), "cross-chunk poison survives a save boundary");
+}
 static void TacticalAdapters() {
 	ObjectRegistry left,right; ObjectKey a,b,c,d;
 	Check(left.Add(100,1,a)&&left.Add(200,1,b)&&right.Add(900,1,c)&&right.Add(800,1,d),"two virtual peers register the same objects with different local handles");
@@ -243,6 +422,7 @@ static void TacticalAdapters() {
 int main() {
 	TacticalAdapters();
 	Identity(); Wire(); AtomicSelections(512); AtomicSelections(2048); AtomicSelections(MaxObjects); Refusals(); Scheduling();
+	Persistence(); PersistenceRefusals(); PersistenceCapacity(); PendingImageRefusals();
 	printf("PASS: %d executed MPI identity, wire, atomic selection and scheduled journal checks.\n", checks);
 	return 0;
 }

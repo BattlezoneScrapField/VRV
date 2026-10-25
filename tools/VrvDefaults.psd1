@@ -7,7 +7,7 @@
         ivar13 = 102
         ivar14 = 0; ivar15 = 0; ivar16 = 0
         ivar17 = 3; ivar18 = 3; ivar21 = 3; ivar22 = 3
-        ivar23 = 0; ivar24 = 3; ivar26 = 180; ivar28 = 0
+        ivar23 = 0; ivar24 = 0; ivar26 = 180; ivar28 = 0
         ivar29 = 0; ivar30 = 1; ivar32 = 0; ivar50 = 0
         ivar53 = 0; ivar117 = 0; ivar118 = 1; ivar127 = 0
         ivar105 = 0; ivar106 = 30; ivar107 = 12; ivar108 = 2
@@ -22,6 +22,7 @@
         options_instant_string2 = 'ivrecycpu'
         options_instant_string3 = 'stratstartingvsr.odf'
         options_instant_int5 = 0
+        options_instant_bool21 = 0 # Computer Scrap: None.
         options_instant_float1 = '180.0'
         options_instant_int28 = 0
         options_instant_int29 = 0

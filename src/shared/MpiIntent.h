@@ -18,7 +18,8 @@
 namespace VrvMpi
 {
 enum { Teams = 16, MaxObjects = 65536, ChunkUnits = 128, MaxValues = 64,
-	MaxQueued = 128, MaxWireBytes = 1324 };
+	MaxQueued = 128, MaxWireBytes = 1324,
+	MaxJournalBytes = (MaxQueued + Teams) * (MaxObjects * 8 + MaxValues * 4 + 64) + 512 };
 
 struct ObjectKey {
 	uint32_t id = 0, generation = 0;
@@ -332,7 +333,145 @@ public:
 	}
 	size_t Queued() const { return m_Queue.size(); }
 	uint64_t Sequence(uint8_t sender) const { return ObjectRegistry::ValidTeam(sender) ? m_Sequence[sender] : 0; }
+	// Trusted save/join boundary only. The checksum detects corruption, not
+	// sender authority. The caller restores the corresponding object registry
+	// and simulation snapshot before accepting any live event or applying orders.
+	bool Snapshot(std::vector<uint8_t> &output) const {
+		if(!m_Epoch) return false;
+		std::vector<uint8_t> next = { 'V', 'M', 'J', 1 };
+		Put(next, m_Epoch, 8); Put(next, m_Turn, 8);
+		for(size_t i = 0; i < Teams; ++i) { Put(next, m_Sequence[i], 8); Put(next, m_LastCommit[i], 8); }
+		std::vector<const Scheduled *> queue;
+		for(const Scheduled &entry : m_Queue) queue.push_back(&entry);
+		std::sort(queue.begin(), queue.end(), [](const Scheduled *a, const Scheduled *b) { return ScheduleLess(*a, *b); });
+		Put(next, queue.size(), 2);
+		for(const Scheduled *entry : queue) { Put(next, entry->turn, 8); WriteIntent(next, entry->intent); }
+		for(size_t sender = 1; sender < Teams; ++sender) {
+			const Pending &pending = m_Pending[sender];
+			Put(next, pending.used ? 1U | (pending.complete ? 2U : 0U) | (pending.poisoned ? 4U : 0U) : 0U, 1);
+			if(!pending.used) continue;
+			Put(next, pending.header.digest, 8); WriteIntent(next, pending.intent);
+			for(size_t i = 0; i < pending.seen.size(); i += 8) {
+				uint8_t bits = 0;
+				for(size_t b = 0; b < 8 && i + b < pending.seen.size(); ++b)
+					if(pending.seen[i + b]) bits |= (uint8_t)(1U << b);
+				Put(next, bits, 1);
+			}
+		}
+		Put(next, ImageDigest(next.data(), next.size()), 8);
+		if(next.size() > MaxJournalBytes) return false;
+		output.swap(next);
+		return true;
+	}
+	// Epoch is selected by the trusted caller, never adopted from saved bytes.
+	// Validate the entire image in a temporary journal before replacing state.
+	bool Restore(const uint8_t *bytes, size_t size) {
+		if(!m_Epoch || !bytes || size < 301 || size > MaxJournalBytes ||
+			bytes[0] != 'V' || bytes[1] != 'M' || bytes[2] != 'J' || bytes[3] != 1) return false;
+		ImageReader checksum(bytes + size - 8, 8);
+		if(checksum.Read(8) != ImageDigest(bytes, size - 8)) return false;
+		ImageReader reader(bytes, size - 8); reader.Read(4);
+		if(reader.Read(8) != m_Epoch) return false;
+		Journal next(m_Epoch, reader.Read(8));
+		for(size_t i = 0; i < Teams; ++i) { next.m_Sequence[i] = reader.Read(8); next.m_LastCommit[i] = reader.Read(8); }
+		if(next.m_Sequence[0] || next.m_LastCommit[0]) return false;
+		const size_t queued = (size_t)reader.Read(2);
+		if(!reader.good || queued > MaxQueued) return false;
+		std::array<uint64_t, Teams> lastSequence{}, lastTurn{};
+		for(size_t i = 0; i < queued; ++i) {
+			Scheduled entry; entry.turn = reader.Read(8);
+			if(!ReadIntent(reader, entry.intent) || !Canonical(entry.intent.selection)) return false;
+			const uint8_t sender = entry.intent.sender;
+			if(entry.turn <= next.m_Turn || entry.turn > next.m_LastCommit[sender] ||
+				entry.intent.sequence > next.m_Sequence[sender] || entry.intent.sequence <= lastSequence[sender] ||
+				(!next.m_Queue.empty() && !ScheduleLess(next.m_Queue.back(), entry))) return false;
+			lastSequence[sender] = entry.intent.sequence; lastTurn[sender] = entry.turn;
+			next.m_Queue.push_back(std::move(entry));
+		}
+		for(size_t sender = 1; sender < Teams; ++sender) {
+			if((!next.m_Sequence[sender] && next.m_LastCommit[sender]) ||
+				(next.m_LastCommit[sender] > next.m_Turn && lastTurn[sender] != next.m_LastCommit[sender])) return false;
+			const uint64_t flags = reader.Read(1);
+			if(!reader.good || flags > 7 || (flags && !(flags & 1))) return false;
+			if(!flags) continue;
+			Pending &pending = next.m_Pending[sender];
+			pending.used = true; pending.complete = (flags & 2) != 0; pending.poisoned = (flags & 4) != 0;
+			pending.header.digest = reader.Read(8);
+			if(!ReadIntent(reader, pending.intent) || pending.intent.sender != sender ||
+				next.m_Sequence[sender] == UINT64_MAX || pending.intent.sequence != next.m_Sequence[sender] + 1) return false;
+			pending.header.epoch = m_Epoch;
+			pending.header.total = (uint32_t)pending.intent.selection.size();
+			pending.header.count = (uint16_t)(pending.header.total ? (pending.header.total + ChunkUnits - 1) / ChunkUnits : 1);
+			pending.header.intent = pending.intent; pending.header.intent.selection.clear();
+			pending.seen.assign(pending.header.count, false);
+			bool any = false, all = true;
+			for(size_t i = 0; i < pending.seen.size(); i += 8) {
+				const uint64_t bits = reader.Read(1);
+				const size_t count = std::min(size_t(8), pending.seen.size() - i);
+				if(!reader.good || (bits >> count)) return false;
+				for(size_t b = 0; b < count; ++b) {
+					const bool seen = (bits & (UINT64_C(1) << b)) != 0;
+					pending.seen[i + b] = seen; any = any || seen; all = all && seen;
+					const size_t begin = (i + b) * ChunkUnits;
+					const size_t end = std::min(begin + ChunkUnits, pending.intent.selection.size());
+					for(size_t key = begin; key < end; ++key) {
+						const ObjectKey value = pending.intent.selection[key];
+						if(seen ? (!value.Valid() || (key > begin && pending.intent.selection[key - 1].id >= value.id)) :
+							(value.id != 0 || value.generation != 0)) return false;
+					}
+				}
+			}
+			const bool complete = all && Canonical(pending.intent.selection) && Digest(m_Epoch, pending.intent) == pending.header.digest;
+			if(!any || pending.complete != complete || (all && !complete && !pending.poisoned)) return false;
+		}
+		if(!reader.good || reader.at != reader.size) return false;
+		std::swap(m_Turn, next.m_Turn); m_Sequence.swap(next.m_Sequence); m_LastCommit.swap(next.m_LastCommit);
+		m_Pending.swap(next.m_Pending); m_Queue.swap(next.m_Queue);
+		return true;
+	}
 private:
+	struct ImageReader {
+		const uint8_t *bytes; size_t size, at = 0; bool good = true;
+		ImageReader(const uint8_t *data, size_t count) : bytes(data), size(count) {}
+		uint64_t Read(size_t count) {
+			if(!good || count > size - at) { good = false; return 0; }
+			uint64_t value = 0;
+			for(size_t i = 0; i < count; ++i) value |= (uint64_t)bytes[at++] << (i * 8);
+			return value;
+		}
+	};
+	static uint64_t ImageDigest(const uint8_t *bytes, size_t size) {
+		uint64_t digest = UINT64_C(14695981039346656037);
+		for(size_t i = 0; i < size; ++i) Mix(digest, bytes[i], 1);
+		return digest;
+	}
+	static bool ScheduleLess(const Scheduled &a, const Scheduled &b) {
+		if(a.turn != b.turn) return a.turn < b.turn;
+		if(a.intent.sender != b.intent.sender) return a.intent.sender < b.intent.sender;
+		return a.intent.sequence < b.intent.sequence;
+	}
+	static void WriteIntent(std::vector<uint8_t> &bytes, const Intent &intent) {
+		Put(bytes, intent.sender, 1); Put(bytes, intent.team, 1); Put(bytes, intent.action, 1);
+		Put(bytes, intent.sequence, 8); Put(bytes, intent.revision, 4);
+		Put(bytes, intent.values.size(), 1); Put(bytes, intent.selection.size(), 4);
+		for(int32_t value : intent.values) Put(bytes, (uint32_t)value, 4);
+		for(ObjectKey key : intent.selection) { Put(bytes, key.id, 4); Put(bytes, key.generation, 4); }
+	}
+	static bool ReadIntent(ImageReader &reader, Intent &intent) {
+		intent.sender = (uint8_t)reader.Read(1); intent.team = (uint8_t)reader.Read(1); intent.action = (uint8_t)reader.Read(1);
+		intent.sequence = reader.Read(8); intent.revision = (uint32_t)reader.Read(4);
+		const size_t values = (size_t)reader.Read(1), keys = (size_t)reader.Read(4);
+		if(!reader.good || values > MaxValues || keys > MaxObjects ||
+			values * 4 + keys * 8 > reader.size - reader.at || !ValidHeader(intent)) return false;
+		for(size_t i = 0; i < values; ++i) {
+			const uint32_t bits = (uint32_t)reader.Read(4);
+			int32_t value; memcpy(&value, &bits, sizeof(value)); intent.values.push_back(value);
+		}
+		for(size_t i = 0; i < keys; ++i) {
+			ObjectKey key; key.id = (uint32_t)reader.Read(4); key.generation = (uint32_t)reader.Read(4); intent.selection.push_back(key);
+		}
+		return true;
+	}
 	struct Pending {
 		bool used = false, complete = false, poisoned = false;
 		Chunk header;

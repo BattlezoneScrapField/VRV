@@ -35,7 +35,9 @@ class RuntimeSession {
     static bool OutputName(const std::string& name) {
         // .msh and .material: the dark wrecks' meshes and materials (RuntimeFx.h);
         // .dds: the target HUD's textures for this window (TargetHud.h).
-        return SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
+        // This generated data list is owned and cleaned with its projection.
+        // Other .list files and the lease manifest remain inadmissible.
+        return name=="vrv_runtime_preload.list" || SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
             SafeName(name,".aip") || SafeName(name,".lua") || SafeName(name,".msh") || SafeName(name,".material") || SafeName(name,".dds");
     }
     static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
@@ -94,7 +96,7 @@ public:
         std::set<std::string> unique;
         std::string record=Magic;
         for(const auto& name:names) {
-            if(!OutputName(name) || !unique.insert(Lower(name)).second) throw std::runtime_error("invalid runtime session output");
+            if(!OutputName(name) || !unique.insert(Lower(name)).second) throw std::runtime_error("invalid runtime session output: "+name);
             record+=name+'\n';
         }
         static volatile LONG serial=0;

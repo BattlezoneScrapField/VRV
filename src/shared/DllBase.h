@@ -63,6 +63,7 @@ public:
 	virtual const char *GetNextRandomVehicleODF(int Team);
 	virtual void SetWorld(int nextWorld);
 	virtual void ProcessCommand(unsigned long crc);
+	virtual bool NativeCommandKey(int key) { return false; }
 	virtual void SetRandomSeed(unsigned long seed);
 
 	// Items added after 1.3.6.4 public beta

@@ -2,6 +2,7 @@
 #include "UnitDefense.h"
 #include "MapUtils.h"
 #include "VrvLog.h"
+#include "MotionTrace.h"
 #include <AiCmds.h>
 #include <algorithm>
 #include <cmath>
@@ -11,6 +12,13 @@
 #include <set>
 
 static Vector HuntPosition(Handle h) { Vector p(0,0,0); GetPosition(h,p); return p; }
+static void TraceHuntOrder(Handle h,int turn,vrv::motion::Order kind,Handle who,const Vector& goal)
+{
+	if(!vrv::motion::trace.Enabled()) return;
+	const Vector previous=GetCurrentCommandWhere(h);
+	vrv::motion::trace.Issued(h,turn,kind,GetCurrentCommand(h),GetCurrentWho(h),who,
+		{previous.x,previous.y,previous.z},{goal.x,goal.y,goal.z});
+}
 // A hunter on a cliff wall (seen in play: Hunt Chaos scouts 48 m up a canyon
 // wall, drawn by a target on the ridge): near the ground where it rises more
 // than 1 in 1 (45 degrees) over kWALL_SPAN either way. Down: the way the
@@ -149,7 +157,9 @@ bool HuntTactics::Restore(Handle h)
 	for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].h==h)
 	{
 		Member &m=m_Members[i];
-		if(m.lastCmd==CMD_ATTACK && IsAround(m.lastWho) && Inside(HuntPosition(m.lastWho))) Attack(h,m.lastWho,0);
+		if(m.lastCmd==CMD_ATTACK && IsAround(m.lastWho) && Inside(HuntPosition(m.lastWho))) {
+			if(vrv::motion::trace.Enabled()) TraceHuntOrder(h,m_CurrentTurn,vrv::motion::Order::Restore,m.lastWho,HuntPosition(m.lastWho));Attack(h,m.lastWho,0);
+		}
 		else { m.lastCmd=-1; Move(m,m.goal,m_CurrentTurn); }
 		return true;
 	}
@@ -246,6 +256,9 @@ static bool HuntSeatSame(const HuntSeat &a,const HuntSeat &b)
 }
 int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Turn,int TPS,UnitDefense &Defense,int RepairPercent)
 {
+	vrv::motion::Scope timing(vrv::motion::Phase::HuntStart,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
+	if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::HuntStart,GetCurWorld(),Turn,
+		Team,6,static_cast<int>(Units.size()),mode,Units.empty()?0:Units[0]);
 	if(Team<=0 || Team>=MAX_TEAMS || mode<CHAOS || mode>ADAPTIVE || m_NextID==INT_MAX) return 0;
 	if(!RefreshArea()) return 0;
 	std::vector<Handle> selected;
@@ -287,6 +300,7 @@ int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Tur
 		m.role=m.heavy?0:((s.speed>=30 && (seat%4)==0)?1:2);
 		g.anchor.x+=m.progress.x; g.anchor.z+=m.progress.z;
 		m_Members.push_back(m);
+		vrv::motion::trace.Track(m.h,Team,g.id,mode,Turn);
 	}
 	g.anchor.x/=(float)seats.size(); g.anchor.z/=(float)seats.size(); g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
 	m_Groups.push_back(g); Execute(Turn,TPS,Defense,true);
@@ -299,12 +313,15 @@ void HuntTactics::Move(Member &m,const Vector &Wanted,int Turn)
 	if(!Ground(Wanted,point)) return;
 	const int cmd=GetCurrentCommand(m.h);
 	if(cmd==CMD_GO && m.lastCmd==CMD_GO && DistanceXZ(point,m.goal)<18.0f) return;
+	TraceHuntOrder(m.h,Turn,vrv::motion::Order::Move,0,point);
 	Goto(m.h,point,0); m.lastCmd=CMD_GO; m.lastWho=0; m.goal=point; m.orderTurn=Turn;
 }
 void HuntTactics::Fire(Member &m,Handle target,int Turn)
 {
 	const bool changed=m.lastCmd!=CMD_ATTACK || m.lastWho!=target;
-	if(GetCurrentCommand(m.h)!=CMD_ATTACK || GetCurrentWho(m.h)!=target) Attack(m.h,target,0);
+	if(GetCurrentCommand(m.h)!=CMD_ATTACK || GetCurrentWho(m.h)!=target) {
+		if(vrv::motion::trace.Enabled()) TraceHuntOrder(m.h,Turn,vrv::motion::Order::Attack,target,HuntPosition(target));Attack(m.h,target,0);
+	}
 	m.target=target; m.lastCmd=CMD_ATTACK; m.lastWho=target; m.orderTurn=Turn;
 	if(changed) { m.progress=HuntPosition(m.h); m.progressTurn=Turn; m.damageTurn=Turn; m.targetHealth=GetHealth(target); m.stalls=0; }
 }
@@ -329,6 +346,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 			if(spot && spot!=m.repairSpot && Inside(HuntPosition(spot)))
 			{
 				m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
+				if(vrv::motion::trace.Enabled()) TraceHuntOrder(m.h,Turn,vrv::motion::Order::Repair,spot,HuntPosition(spot));
 				UnitDefense::SendForRepair(m.h,spot,depot); m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
 				return true;
 			}
@@ -344,6 +362,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 		if(spot && Inside(HuntPosition(spot)))
 		{
 			m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
+			if(vrv::motion::trace.Enabled()) TraceHuntOrder(m.h,Turn,vrv::motion::Order::Repair,spot,HuntPosition(spot));
 			UnitDefense::SendForRepair(m.h,spot,depot); m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
 			return true;
 		}
@@ -357,6 +376,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 }
 void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
 {
+	vrv::motion::Scope timing(vrv::motion::Phase::Hunt,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
 	if(TPS<=0) TPS=10;
 	m_CurrentTurn=Turn;
 	if(!Force && Turn<m_NextTurn) return;
@@ -427,6 +447,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
 		for(size_t i=0;i<m_Members.size();++i)
 		{
 			Member &m=m_Members[i]; if(m.group!=g.id) continue;
+			vrv::motion::trace.Track(m.h,g.team,g.id,g.mode,Turn);
 			// A seat's claims land before the next seat decides; twins inside one
 			// seat see the same counts and so make the same choice.
 			if((i==0) || (m_Members[i-1].group!=m.group) || (m_Members[i-1].slot!=m.slot)) flushClaims();

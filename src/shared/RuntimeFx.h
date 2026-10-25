@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <functional>
 #include <iterator>
 
@@ -243,7 +244,8 @@ inline void SetWreckLine(std::vector<std::string> &craft, const std::string &wre
         craft.push_back("[VrvWreck]");
     Set(craft, "vrvwreck", "odf", "\"" + wreck + "\"");
 }
-inline int ProjectWrecks(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected) {
+inline int ProjectWrecks(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
+    const std::function<bool(const std::string&)> &exists = {}) {
     // The installed ODFs, with what is already projected over them: the AI
     // projection's own craft (commanders) get their wrecks too.
     std::map<std::string, std::string> texts;
@@ -271,6 +273,25 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
         const std::string wreck = "vrv_wreck_" + name + ".odf";
         if(Unquote(geometry).empty() || (wreck.size() > 63) || !SafeOdfName(wreck) || projected.count(wreck)) continue;
         const auto scale = InheritedIniValue(source, name, "gameobjectclass", "geometryscale");
+        if(exists) {
+            // An installed pack may contain an ODF without its model. The
+            // engine would preload every generated wreck, including unused
+            // craft, then report Missing geometry or load an empty mesh.
+            const auto model=Unquote(geometry);
+            const auto dot=model.find_last_of('.');
+            if(dot==std::string::npos) continue;
+            std::string suffix;
+            if(!scale.empty()) {
+                const float value=static_cast<float>(atof(Unquote(scale).c_str()));
+                if(!std::isfinite(value) || value<=0 || value>1000) continue;
+                if(fabsf(value-1.0f)>0.000001f) {
+                    char rounded[32];snprintf(rounded,sizeof(rounded),"_%.2f",value);suffix=rounded;
+                }
+            }
+            // A source XSI/FBX lets the engine bake the scaled cache. A baked
+            // MSH works without that source. Neither is supplied by VRV.
+            if(!exists(model.substr(0,dot)+suffix+".msh") && !exists(model)) continue;
+        }
         std::vector<std::string> lines = { "// VRV: the classic wreck of " + name + " (RuntimeFx.h, ClassicWrecks.h).",
             "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry };
         if(!scale.empty()) lines.push_back("geometryScale = " + scale);
@@ -444,7 +465,7 @@ inline std::string DarkMaterial(const std::string &text) {
 // is no DOCB or names no material keeps the craft's look. Returns the
 // wrecks made dark.
 inline int ProjectDarkWrecks(std::map<std::string, std::string> &projected, const std::function<std::string(const std::string&)> &read) {
-    std::map<std::string, std::string> geometries; // the craft's, lower case -> the dark one ("" when none)
+    std::map<std::string, std::string> geometries; // exact scaled mesh -> dark geometry (empty when unavailable)
     std::map<std::string, std::string> files;
     int dark = 0;
     for(auto &file : projected) {
@@ -453,13 +474,29 @@ inline int ProjectDarkWrecks(std::map<std::string, std::string> &projected, cons
         const auto geometry = Unquote(Get(lines, "gameobjectclass", "geometryname"));
         const auto dot = geometry.find_last_of('.');
         if(geometry.empty() || (dot == std::string::npos) || !SafeName(geometry, geometry.substr(dot))) continue;
-        auto found = geometries.find(Lower(geometry));
+        const auto scaleText=Unquote(Get(lines,"gameobjectclass","geometryscale"));
+        const float scale=scaleText.empty()?1.0f:static_cast<float>(atof(scaleText.c_str()));
+        if(!std::isfinite(scale) || scale<=0 || scale>1000) continue;
+        std::string suffix;
+        if(fabsf(scale-1.0f)>0.000001f) {char value[32];snprintf(value,sizeof(value),"_%.2f",scale);suffix=value;}
+        const std::string meshName=geometry.substr(0,dot)+suffix+".msh";
+        auto found = geometries.find(Lower(meshName));
         if(found == geometries.end()) {
-            const std::string meshName = geometry.substr(0, dot) + ".msh";
             std::string mesh = MeshBytes(read(meshName));
-            const auto materials = DarkenMesh(mesh);
+            auto materials = DarkenMesh(mesh);
+            std::string unscaled;
+            bool hasBounds=true;
+            if(!suffix.empty()) {
+                // ClassicWrecks reads unscaled mesh bounds, then applies the
+                // ODF scale. Keep that mesh alongside the engine's scaled one.
+                unscaled=MeshBytes(read(geometry.substr(0,dot)+".msh"));
+                const auto baseMaterials=DarkenMesh(unscaled);
+                hasBounds=!unscaled.empty() && !baseMaterials.empty();
+                for(const auto& material:baseMaterials)
+                    if(std::find(materials.begin(),materials.end(),material)==materials.end()) materials.push_back(material);
+            }
             std::map<std::string, std::string> made;
-            bool whole = !materials.empty();
+            bool whole = !mesh.empty() && !materials.empty() && hasBounds;
             for(const auto &material : materials) {
                 auto text = read(material);
                 if(!text.empty() && (text.back() == '\0')) text.pop_back(); // LoadFile's terminator
@@ -469,10 +506,13 @@ inline int ProjectDarkWrecks(std::map<std::string, std::string> &projected, cons
             std::string darkGeometry;
             if(whole) {
                 darkGeometry = DarkName(geometry);
-                made.emplace(DarkName(meshName), mesh);
+                // Scale suffixes belong to the engine's lookup convention,
+                // not the obfuscated model name (1.10 must stay 1.10).
+                made.emplace(darkGeometry.substr(0,darkGeometry.find_last_of('.'))+suffix+".msh", mesh);
+                if(!unscaled.empty()) made.emplace(darkGeometry.substr(0,darkGeometry.find_last_of('.'))+".msh",unscaled);
                 files.insert(made.begin(), made.end());
             }
-            found = geometries.emplace(Lower(geometry), darkGeometry).first;
+            found = geometries.emplace(Lower(meshName), darkGeometry).first;
         }
         if(found->second.empty()) continue;
         Set(lines, "gameobjectclass", "geometryname", "\"" + found->second + "\"");
@@ -553,6 +593,63 @@ inline int ProjectWreckFire(std::map<std::string, std::string> &projected, const
     return changed;
 }
 
+// A craft that has no fifth weapon slot but whose mesh carries an unused
+// weapon node gets one declared: the engine's forced weapon creation reads
+// [craft+0x4f8]+0x18+4*slot and faults on a slot the ODF never declared
+// (RVA2e269c). Stock craft prove the shape: ivtank declares weaponHard5 with
+// an empty weaponName5, so the slot exists and nothing is built in it. The
+// node must be a weapon point the mesh really has and the ODF does not use;
+// otherwise the craft stays as it is.
+static const char *const kWeaponNodePrefixes[] = { "hp_gun_", "hp_cannon_", "hp_rocket_", "hp_mortar_", "hp_special_", "hp_shield" };
+inline bool WeaponNode(const std::string &name) {
+    const auto low = Lower(name);
+    for(const char *prefix : kWeaponNodePrefixes)
+        if(low.compare(0, strlen(prefix), prefix) == 0) return true;
+    return false;
+}
+inline int ProjectJetHardpoints(std::map<std::string, std::string> &projected, const std::function<std::string(const std::string &)> &read) {
+    std::map<std::string, std::vector<std::string>> meshes; // lower-case mesh name -> its hard points
+    int changed = 0;
+    for(auto &file : projected) {
+        if((file.first.size() < 4) || (file.first.compare(file.first.size() - 4, 4, ".odf") != 0)) continue;
+        auto lines = Lines(file.second);
+        // Only a craft the jet may push gets a slot: the classes UnitOrders
+        // accepts, and only where the ODF names no usable fifth node itself.
+        const auto label = Lower(Unquote(Get(lines, "gameobjectclass", "classlabel")));
+        if(label != "wingman" && label != "hover" && label != "morphtank") continue;
+        if(!Get(lines, "gameobjectclass", "weaponhard5").empty()) continue;
+        const auto geometry = Unquote(Get(lines, "gameobjectclass", "geometryname"));
+        const auto dot = geometry.find_last_of('.');
+        if(geometry.empty() || (dot == std::string::npos) || !SafeName(geometry, geometry.substr(dot))) continue;
+        auto found = meshes.find(Lower(geometry));
+        if(found == meshes.end())
+            found = meshes.emplace(Lower(geometry), MeshHardPoints(MeshBytes(read(geometry.substr(0, dot) + ".msh")))).first;
+        if(found->second.empty()) continue;
+        // Never reuse a node the craft already names on any weaponHard%d or
+        // the engine would build two weapons on one point.
+        std::vector<std::string> used;
+        for(int i = 1; i <= 5; ++i) {
+            const auto hard = Unquote(Get(lines, "gameobjectclass", "weaponhard" + std::to_string(i)));
+            if(!hard.empty()) used.push_back(Lower(hard));
+        }
+        std::string node;
+        for(const auto &point : found->second) {
+            if(!WeaponNode(point)) continue;
+            const auto low = Lower(point);
+            if(std::find(used.begin(), used.end(), low) != used.end()) continue;
+            node = point;
+            break;
+        }
+        if(node.empty()) continue;
+        Set(lines, "gameobjectclass", "weaponhard5", "\"" + node + "\"");
+        Set(lines, "gameobjectclass", "weaponname5", "\"\"");
+        Set(lines, "gameobjectclass", "weaponassault5", "0");
+        file.second = Join(lines);
+        ++changed;
+    }
+    return changed;
+}
+
 // The death explosions the player has, projected; one that is missing (a
 // game without it) is left out.
 inline std::map<std::string, std::string> ProjectDeathFx(const std::function<std::string(const std::string&)> &read) {
@@ -570,7 +667,7 @@ inline std::map<std::string, std::string> ProjectDeathFx(const std::function<std
 // non-Gameobject ... add a referencing GameObject"). Each effect gets a
 // carrier, vrv_preload_<effect without vrv_>: a copy of a wreck naming it as
 // its explosion, never built; WorkshopBootstrap preloads the carriers.
-static const char *const kPreloadEffects[] = { "vrv_jet_isdf", "vrv_jet_scion", "vrv_jet_hadean", "vrv_jet_cerberi", "vrv_shieldglint" };
+static const char *const kPreloadEffects[] = { "vrv_jet_isdf", "vrv_jet_scion", "vrv_jet_hadean", "vrv_jet_cerberi", "vrv_shieldglint", kWalkerExplosion };
 inline std::string PreloadCarrierName(const std::string &effect) { return "vrv_preload_" + effect.substr(4); }
 inline int ProjectPreloadCarriers(std::map<std::string, std::string> &projected) {
     const auto wreck = std::find_if(projected.begin(), projected.end(),
@@ -585,6 +682,19 @@ inline int ProjectPreloadCarriers(std::map<std::string, std::string> &projected)
         if(projected.emplace(PreloadCarrierName(effect) + ".odf", Join(lines)).second) ++made;
     }
     return made;
+}
+// Include variants absent from the session check list or recycler menus.
+inline std::string ProjectPreloadList(const std::map<std::string,std::string>& projected) {
+    std::set<std::string> names;
+    for(const auto& file:projected) {
+        const auto name=Lower(file.first);
+        if(name.compare(0,10,"vrv_wreck_") && name.compare(0,12,"vrv_preload_")) continue;
+        if(!SafeOdfName(name) || name.size()>63) throw std::runtime_error("invalid projected preload name");
+        names.insert(name);
+    }
+    std::string manifest="VRV_PRELOAD1\n";
+    for(const auto& name:names) manifest+=name+"\n";
+    return manifest;
 }
 } }
 #endif

@@ -13,34 +13,28 @@ namespace SkirmishLayout
 		for(int team=First;team<Count;++team) if(!Used[team]) return team;
 		return -1;
 	}
+	inline int FirstGroupWithRoom(int Last, const int *Count, int Needed = 1) {
+		if(!Count || Last < 1 || Last > 9 || Needed < 1 || Needed > 10) return -1;
+		for(int g = 1; g <= Last; ++g)
+			if(Count[g] >= 0 && Count[g] <= 10 - Needed) return g;
+		return -1;
+	}
 
-	// Ten units fit in a command group. Prefer the same role, then an empty
-	// group, then share the least occupied group. Never use teammate slots.
+	// Keep exact types while space permits. Overflow may share only groups
+	// explicitly known to contain the same combat/support category.
 	inline int ChooseSquadGroup(int Last, const int *Count, const bool *Matching, const bool *Preferred = 0, int Needed = 1)
 	{
 		if(Needed < 1 || Needed > 10) return -1;
 		const int limit = 10 - Needed;
 		for(int g = 1; g <= Last; ++g)
-			if(Matching[g] && (Count[g] > 0) && (Count[g] <= limit))
+			if(Matching[g] && (!Preferred || Preferred[g]) && (Count[g] > 0) && (Count[g] <= limit))
 				return g;
 		for(int g = 1; g <= Last; ++g)
 			if(Count[g] == 0)
 				return g;
-		int best = -1;
-		// With every slot occupied, fill one existing combat squad before
-		// spilling into another. Never consume a medic-only squad for this.
-		if(Preferred)
-		{
-			for(int g = 1; g <= Last; ++g)
-				if(Preferred[g] && Count[g] <= limit && ((best < 0) || Count[g] > Count[best]))
-					best = g;
-			if(best >= 0)
-				return best;
-		}
-		for(int g = 1; g <= Last; ++g)
-			if((Count[g] <= limit) && ((best < 0) || (Count[g] < Count[best])))
-				best = g;
-		return best;
+		if(Preferred) for(int g=1;g<=Last;++g)
+			if(Preferred[g] && Count[g]>0 && Count[g]<=limit) return g;
+		return -1;
 	}
 
 	struct Point { float x, z; };

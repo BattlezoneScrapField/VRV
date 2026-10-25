@@ -64,6 +64,7 @@ public:
     const char* GetNextRandomVehicleODF(int team) override {return mission->GetNextRandomVehicleODF(team);}
     void SetWorld(int next) override {world=next;mission->SetWorld(next);}
     void ProcessCommand(unsigned long crc) override {mission->ProcessCommand(crc);}
+    bool NativeCommandKey(int key) override {return mission->NativeCommandKey(key);}
     void SetRandomSeed(unsigned long seed) override {mission->SetRandomSeed(seed);}
     PreSnipeReturnCodes PreSnipe(int w,Handle shooter,Handle victim,int team,const char* odf) override {
         return mission->PreSnipe(w,shooter,victim,team,odf);

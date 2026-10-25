@@ -9,6 +9,9 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $shared=Join-Path $repo 'src/shared'
     Copy-Item -LiteralPath (Join-Path $shared 'ClassicWrecks.cpp') -Destination (Join-Path $work 'wreck_impl.inc')
+    $motion=[IO.File]::ReadAllText((Join-Path $shared 'ClassicWrecks.cpp'))
+    $hasPrediction=if($motion.Contains('void UpdatePredictedClassicWrecks(')) {'1'} else {'0'}
+    [IO.File]::WriteAllText((Join-Path $work 'wreck_prediction.inc'),"#define VRV_HAS_PREDICTED_WRECKS $hasPrediction`r`n",[Text.Encoding]::ASCII)
     $base=[IO.File]::ReadAllText((Join-Path $shared 'DllBase.cpp'))
     $load=[regex]::Match($base,'(?s)bool DLLAPI Load\(bool misnSave\).*?\n\}').Value.Replace('DLLAPI ','')
     if(-not $load) {throw 'Production Load callback missing.'}

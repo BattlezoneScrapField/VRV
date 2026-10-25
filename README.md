@@ -29,6 +29,9 @@ Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 
 **Current release: 0.3.16.** Subscribe through Workshop and select VRV in Mods;
 no setup scripts are required. Full IA-to-MPI parity remains future work.
+The [Workshop content inventory](workshop/CONTENT.md) explains the shipped
+files, source mapping and prepared-package checksums. The old
+`workshop/setup/VRV-Setup.ps1` is retired and changes no files by default.
 Historical 0.3.0 packages contain local imports and belong in the local archive.
 The 0.3.16 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
 
@@ -92,18 +95,20 @@ Build requirements: Visual Studio 2022 Build Tools with the C++ workload
 git clone https://gitlab.com/vacuum34/vrv.git
 cd vrv
 $env:BZCC_DIR = 'D:\SteamLibrary\steamapps\common\BZ2R'
-.\build.cmd release
+.\build.cmd native
 ```
 
-The five DLLs are written to `build\release`. To create and verify a player package:
+The five DLLs are written to `build\native`. For the developer packaging step,
+set `$orderedInstalledRoots` to the installed VSR directory, the eight asset
+roots in `workshop/item/Mod.ini` order, then the game's `bz2r_res` directory:
 
 ```powershell
-.\tools\New-Release.ps1
-.\tools\Test-Release.ps1
+.\tools\New-WorkshopRelease.ps1 -Source $orderedInstalledRoots
 ```
 
-The package includes an installer, tester notes, documentation and payload
-checksums; `dist\VRV-0.3.0.zip.sha256` identifies the archive. GitHub Actions
+This creates `dist/workshop/VRV`, `dist/VRV.zip` and its SHA-256 sidecar,
+plus an exact file inventory under `workshop/`. Players use Steam and the
+game's Mods menu; the package contains no external installer. GitHub Actions
 runs the self-contained key-binding, AI and skirmish checks on Windows
 PowerShell 5.1 and PowerShell 7. Building the DLLs and testing the full package
 also require the local BZCC SDK.

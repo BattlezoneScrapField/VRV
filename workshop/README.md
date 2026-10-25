@@ -3,6 +3,9 @@
 The player path is subscription, **Mods > VRV**, then play. The native package
 contains no Setup, CMD, PowerShell or external installer. Dependencies are read
 inside the game when a mission starts. Profiles and saves stay in Documents.
+The [content inventory](CONTENT.md) maps the package to source and records
+exact prepared files and hashes. `setup/VRV-Setup.ps1` is a retired developer
+compatibility tool; ordinary invocation returns without changing files.
 
 Build the five DLLs with `build.cmd native`, then run:
 
@@ -44,4 +47,6 @@ download after upload is the final distribution check. See the newest
 
 The original `New-Release.ps1` and non-native `New-WorkshopItem.ps1` paths are
 legacy developer tools. They do not produce the current player distribution.
+`New-WorkshopItem.ps1` now defaults to native output; the old mode requires
+the explicit `-LegacySetup` developer switch.
 Old 0.3.0 payloads are local historical material and must not be uploaded.

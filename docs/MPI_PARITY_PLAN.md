@@ -248,13 +248,30 @@ its real code without a game/SDK; CI runs the fixture in both PowerShell shells.
   sender/sequence order on consecutive simulation ticks. Queue exhaustion preserves
   the pending transaction for a later agreed retry. No callback-arrival delay or
   local timeout is treated as a common-turn contract.
+- `Journal::Snapshot`/`Restore` persist the epoch, application tick, accepted
+  sequence/cancellation positions, last commit turns, future queue and each
+  partial, complete or poisoned selection. VMJ1 uses fixed little-endian fields,
+  bounded counts, an integrity digest and no engine handles. Queue records have
+  canonical turn/sender/sequence order; chunk arrival order does not change the
+  image. Restore checks the entire image and state invariants in a temporary
+  journal before replacing live state. Wrong epochs, unknown versions, truncation,
+  excess bytes, invalid keys/bitmaps and inconsistent queue/sequence state refuse.
+  The integrity digest is not authentication: only a trusted save/join boundary
+  may supply an image. The matching simulation and remapped registry must be
+  restored before accepting live events or applying its queued commands.
 
 Fixtures cover 512, 2,048 and 65,536 selections, forward/reverse chunk delivery,
 conflicts, invalid/replayed epochs and senders, remapped handles, queue limits,
 strict decoding and byte-mutation checks. An epoch-guard fault injected into a
 copied header fails the unchanged fixture. This is component evidence only.
-The action-specific shared application path, per-team settings/production,
-journal serialization and actual engine adapter remain stages E-G obligations.
+Persistence fixtures also cover retrying a missing middle chunk after restore,
+all three poisoned states, empty settings selections, a full queue, maximum-size
+selections, remapped object ownership and exactly-once execution after a second
+save. Semantic corruption tests recompute the integrity digest so validation
+cannot pass solely because a checksum rejects their input.
+The remaining shared application path, per-team settings/production, native
+save-tail/registry integration and actual engine adapter remain stages E-G
+obligations. The pure snapshot API alone does not implement a live join or migration.
 No HNT/DEF layout or frozen release binary was changed by this component.
 
 ### Stage E shared Hunt entry point
@@ -275,8 +292,9 @@ fails that unchanged fixture. Existing Hunt behavior/save checks and SDK builds
 still pass. These are component checks, not evidence of synchronized delivery.
 
 Defend/Secure/role entry points now use complete snapshots and the shared
-application API. Forced travel, per-team execution settings, registry/journal
-persistence and a proven multi-client native adapter remain pending. Repair
+application API. Forced travel, per-team execution settings, integration of the
+registry/journal snapshots into native saves and a proven multi-client native
+adapter remain pending. Repair
 policy during later Hunt execution still belongs to per-team settings work.
 
 ## Real gameplay acceptance matrix

@@ -2,6 +2,7 @@
 #include <string.h>
 #include <math.h>
 #include <vector>
+#include <set>
 #include "ScriptUtils.h"
 #define private public
 #include "AiDispatch.h"
@@ -16,6 +17,9 @@ struct Object
 
 static Object objects[64];
 static bool player, deployed, deploying, undeploying, idle, selected;
+static int fixtureWorld=0;
+static int GetCurWorld() {return fixtureWorld;}
+static int GetLastEnemyShot(Handle) {return 0;}
 static Vector velocity[64];
 static Vector frontOf[64];
 static Vector omegaOf[64];
@@ -1428,6 +1432,30 @@ int main()
 		steepX = 1.0e9f;
 	}
 
+	{
+		Reset();AiDispatch direct;networkOn=true;perCraft=true;fixtureWorld=0;
+		AddRaider(direct,0,1,0,0);classOf[1]="CLASS_APC";cmdOf[1]=CMD_GO;
+		AddEnemy(20,200,0,"CLASS_FACTORY",true,true);
+		Check(direct.RequestAirRaid(1,{1})==1 && direct.m_ApcRaid[0]==AiDispatch::APC_RAID_ON &&
+			direct.m_ApcTarget[0]==20 && !gotoHandles.empty(),"explicit MPI Air Raid reaches the real raid controller without native Hunt persistence");
+		const auto orders=gotoHandles.size();const int squad=direct.m_ApcSquad[0];
+		fixtureWorld=1;
+		Check(direct.RequestAirRaid(1,{1})==0 && gotoHandles.size()==orders && direct.m_ApcSquad[0]==squad,
+			"prediction-world Air Raid cannot mutate jobs or issue native orders");
+		fixtureWorld=0;
+		Check(direct.RequestAirRaid(2,{1})==0 && direct.RequestAirRaid(1,{1,1})==0 && gotoHandles.size()==orders,
+			"wrong owner and duplicate selections fail before any raid mutation");
+		objects[2].team=1;classOf[2]="CLASS_SERVICE";
+		Check(direct.RequestAirRaid(1,{1,2})==0 && gotoHandles.size()==orders,"mixed class selection cannot partially redirect a valid APC");
+		classOf[2]="CLASS_APC";objects[2].pos=Vector(0,75,30);
+		Check(direct.RequestAirRaid(1,{2})==1 && direct.FindUnit(2)>=0,"a valid untracked APC is registered before dispatch");
+		player=true;Check(direct.RequestAirRaid(1,{1})==0,"a player-controlled APC cannot receive an autonomous raid");player=false;
+		AiDispatch full;full.m_NumUnits=AiDispatch::MAX_UNITS;
+		for(int i=0;i<AiDispatch::MAX_UNITS;++i) full.m_Unit[i]=1;
+		const auto beforeFull=gotoHandles.size();
+		Check(full.RequestAirRaid(1,{2})==0 && full.m_NumUnits==AiDispatch::MAX_UNITS && gotoHandles.size()==beforeFull,
+			"full dispatcher rejects new APCs before issuing any order");
+	}
 	printf("%s: %d APC patrol checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

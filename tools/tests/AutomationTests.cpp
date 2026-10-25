@@ -8,12 +8,14 @@
 #undef private
 #include "ControllerFixtureInit.h"
 enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,Get_GOClass,Get_CFG };
-enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY };
-struct Object { bool alive=true,busy=false,powered=true;int cmd=0;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
+enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD };
+struct Object { bool alive=true,busy=false,powered=true;int cmd=0,group=0;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
 struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[10][64]={}; };
 static Object objects[4];static int bases[2]={1,0};
 static CachedODFInfo recycler,factory,scout,tank,scav;
-static bool selected,liveScav=true,squadSpace=true,buildable=true;
+static bool selected,groupSelected,liveScav=true,squadSpace=true,buildable=true;
+static bool commandPanel;
+static int panelTakeovers;
 static int scrap=50,cap=50,builtProducer,buildCalls,checks,failures;
 static Vector recyclerPos,dropoffPos,navPos;
 static int navCalls,navRemoved;
@@ -23,6 +25,11 @@ static int GetLocalPlayerTeamNumber() {return 1;}
 static Handle GetObjectByTeamSlot(int,int slot) {return bases[slot];}
 static bool IsHumanTeam(int team) {return team==1;}
 static int GetTeamNum(Handle) {return 1;}
+static int GetGroup(Handle h) {return objects[h].group;}
+static bool IsSelected(Handle h) {return selected && h==2;}
+static bool GetAllGameObjectHandles(size_t &count,Handle *out) {count=2;if(out) {out[0]=1;out[1]=2;}return true;}
+static int IFace_GetInteger(const char *name) {return groupSelected && !strcmp(name,"control.group.select2") ? 1 : 0;}
+static bool IFace_IsVisible(const char *name) {return commandPanel && !strcmp(name,"|CommandPanel");}
 static bool IsAround(Handle h) {return h>0&&h<4&&objects[h].alive;}
 static bool IsAlive2(Handle h) {return IsAround(h);}
 static bool IsBuilding(Handle) {return true;}
@@ -59,8 +66,9 @@ static bool IsNetworkOn() {return messageNetwork;}
 static void AddObjective(const char*,long,float showTime) {++objectiveCalls;lastShowTime=showTime;}
 #include "VrvMessages.h"
 static void VrvLog(const char*,...) {}
-static void Build(Handle h,const char *odf,int priority) {builtProducer=h;strcpy_s(builtODF,odf);++buildCalls;if(priority!=1) abort();}
-static void SetCommand(Handle h,int cmd,int priority) {objects[h].cmd=cmd;objects[h].busy=true;if(priority!=1) abort();}
+static void TakeBuildPanel() {if(commandPanel) {++panelTakeovers;commandPanel=false;}}
+static void Build(Handle h,const char *odf,int priority) {TakeBuildPanel();builtProducer=h;strcpy_s(builtODF,odf);++buildCalls;if(priority!=1) abort();}
+static void SetCommand(Handle h,int cmd,int priority) {TakeBuildPanel();objects[h].cmd=cmd;objects[h].busy=true;if(priority!=1) abort();}
 UnitDefense::UnitDefense() {InitDefenseFixture(*this);}
 int UnitDefense::PodsNear(const Vector&,float) const {return 0;}
 HealAll::HealAll() {memset(this,0,sizeof(*this));}
@@ -70,18 +78,62 @@ UnitOrders::UnitOrders() {InitOrdersFixture(*this);ResetTail();m_Build.producer=
 UnitOrders::~UnitOrders() {}
 bool UnitOrders::HasLiveScavenger(int) const {return liveScav;}
 bool UnitOrders::HasSquadSpace(int) const {return squadSpace;}
-bool UnitOrders::AnySelected(int) const {return selected;}
 int UnitOrders::SelectedOnDone(int,Handle,int &count) const {count=0;return 0;}
 #include "automation_impl.inc"
 static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
 static void Reset(UnitOrders &u) {
-    objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";
-    bases[0]=1;bases[1]=0;selected=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
-    recycler=CachedODFInfo();factory=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
+    objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";objects[2].group=1;
+    bases[0]=1;bases[1]=0;selected=groupSelected=false;messageNetwork=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
+    commandPanel=false;panelTakeovers=0;
+    recycler=CachedODFInfo();factory=CachedODFInfo();tank=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
     strcpy_s(scav.baseClassLabel,"scavenger");strcpy_s(recycler.buildItems[1],"scav");strcpy_s(recycler.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
     u=UnitOrders();u.m_TurnCounter=100;
 }
 int main() {
+    // Native command/member/nav pages can be open with no script-selection
+    // bits or group toggles. AutoBuild and Auto Pod must yield at BOTH native
+    // build stages, including a page opened between queue and Start Build.
+    for(bool mpi:{false,true}) for(int automatic:{0,1,2,3,4}) {
+        UnitOrders guarded;Reset(guarded);messageNetwork=mpi;commandPanel=true;
+        if(automatic==1) {guarded.m_Build.producer=UnitOrders::AUTOBUILD_OFF;guarded.m_ImmediateBuild[0]=1;scrap=20;}
+        if(automatic==2) {bases[1]=2;guarded.m_ImmediateBuild[1]=1;scrap=20;}
+        if(automatic==3) {liveScav=false;scrap=20;}
+        if(automatic==4) {scrap=20;guarded.m_Tail.podTeam=1;guarded.m_Tail.podNext=100;guarded.AutoPods(10);}
+        else guarded.AutoBuildStep(10);
+        Check(commandPanel&&panelTakeovers==0&&buildCalls==0,"an open command page with no object selection blocks automatic build/pod queueing");
+        commandPanel=false;
+        if(automatic==4) {guarded.m_TurnCounter=guarded.m_Tail.podNext;guarded.AutoPods(10);}
+        else guarded.AutoBuildStep(10);
+        Check(buildCalls==1,"automatic production resumes after the player closes the command page");
+        commandPanel=true;++guarded.m_TurnCounter;
+        for(int tick=0;tick<5;++tick) {
+            if(automatic==4) guarded.AutoPodDone();else guarded.AutoBuildDone();
+            ++guarded.m_TurnCounter;
+        }
+        Check(commandPanel&&panelTakeovers==0&&objects[builtProducer].cmd==CMD_NONE,
+            "a page opened after queueing survives deferred Start Build and later retries");
+        commandPanel=false;
+        if(automatic==4) guarded.AutoPodDone();else guarded.AutoBuildDone();
+        Check(objects[builtProducer].cmd==CMD_DONE,"deferred automatic Start Build resumes when the command page closes");
+    }
+    UnitOrders immediate;Reset(immediate);bases[1]=2;scrap=20;cap=50;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"Factory immediate AutoBuild starts its chosen Tank at its cost below Cap");
+    Reset(immediate);bases[1]=2;scrap=19;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"Factory immediate AutoBuild waits when one scrap short instead of substituting a cheaper unit");
+    Reset(immediate);scrap=10;scout.scrapCost=10;immediate.m_Build.producer=UnitOrders::AUTOBUILD_OFF;
+    immediate.m_ImmediateBuild[0]=1;immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"Recycler immediate AutoBuild is independent of Cap mode and missing Factory");
+    Reset(immediate);scrap=10;scout.scrapCost=10;immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"both immediate switches start off and Cap behavior is retained");
+    Reset(immediate);scrap=10;scout.scrapCost=10;immediate.m_ImmediateBuild[0]=1;selected=true;immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"immediate production retains selection protection");
+    Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;objects[2].busy=true;immediate.AutoBuildStep(10);
+    Check(buildCalls==0&&objects[2].busy,"immediate Factory mode never interrupts a manual job or enables Recycler below Cap");
+    Reset(immediate);bases[1]=2;scrap=40;tank.scrapCost=20;scout.scrapCost=10;
+    immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);++immediate.m_TurnCounter;immediate.AutoBuildDone();immediate.AutoBuildStep(10);immediate.AutoBuildStep(10);
+    Check(buildCalls==2&&builtProducer==1&&objects[2].busy,"both immediate producers can build below Cap without cancelling the first job");
     UnitOrders u;Reset(u);u.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"missing factory at Cap queues recycler Scout2");
     Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY&&u.m_Build.item==3&&u.m_Build.kind==UnitOrders::AUTOBUILD_RECYCLER,"fallback retains selected Factory Tank while saving actual recycler producer");
@@ -92,6 +144,20 @@ int main() {
     Reset(u);liveScav=false;scrap=20;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"missing scavenger still recovers below Cap");
     Reset(u);u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"explicit AutoBuild Off does not queue fallback Scouts");
     Reset(u);selected=true;u.AutoBuildStep(10);Check(buildCalls==0,"fallback preserves player's active selection");
+    Reset(u);messageNetwork=groupSelected=true;u.AutoBuildStep(10);
+    Check(buildCalls==0,"MPI group-panel selection blocks automatic builds even without script IsSelected bits");
+    Reset(u);messageNetwork=groupSelected=true;objects[2].group=2;u.AutoBuildStep(10);
+    Check(buildCalls==1,"an empty selected group does not block an unrelated build");
+    Reset(u);u.AutoBuildStep(10);++u.m_TurnCounter;selected=true;u.AutoBuildDone();
+    Check(u.m_Build.state==UnitOrders::BUILD_QUEUED&&objects[1].cmd==CMD_NONE,"a squad selected after queueing defers Start Build");
+    selected=false;u.AutoBuildDone();
+    Check(u.m_Build.state==UnitOrders::BUILD_DONE_SENT&&objects[1].cmd==CMD_DONE,"the queued build starts after selection clears");
+    Reset(u);u.m_Tail.podTeam=1;u.m_PodDoneTurn=101;u.m_TurnCounter=101;messageNetwork=groupSelected=true;u.AutoPodDone();
+    Check(u.m_PodDoneTurn==101&&objects[1].cmd==CMD_NONE,"a selected MPI squad defers automatic pod Start Build");
+    groupSelected=false;u.AutoPodDone();
+    Check(u.m_PodDoneTurn==0&&objects[1].cmd==CMD_DONE,"automatic pod starts when the group selection clears");
+    Reset(u);u.m_Tail.podTeam=1;u.m_PodDoneTurn=101;u.m_TurnCounter=101;bases[0]=0;selected=true;u.AutoPodDone();
+    Check(u.m_PodDoneTurn==0&&objects[1].cmd==CMD_NONE,"lost recycler clears its pending pod even while a squad is selected");
     Reset(u);objects[1].busy=true;u.AutoBuildStep(10);Check(buildCalls==0,"fallback does not interrupt a manual recycler build");
     Reset(u);squadSpace=false;u.AutoBuildStep(10);Check(buildCalls==0,"fallback respects squad capacity");
     Reset(u);recycler.buildItems[2][0]=0;u.AutoBuildStep(10);Check(buildCalls==0,"missing Scout2 never falls through to scavenger spam");
@@ -137,5 +203,22 @@ int main() {
     Check(navCalls==0&&!u.m_BaseNavKnown[1],"missing recycler waits for initial base creation");
     bases[0]=1;objects[1].cmd=CMD_DEPLOY;dropoffPos=Vector(NAN,0,0);u.UpdateBaseNav();
     Check(navCalls==0&&!u.m_BaseNavKnown[1],"invalid deployment coordinates never create a nav");
+    for(bool mpi:{false,true}) for(int kind:{UnitOrders::AUTOBUILD_RECYCLER,UnitOrders::AUTOBUILD_FACTORY}) {
+        Reset(u);messageNetwork=mpi;bases[1]=2;u.m_Build.producer=u.m_AutoBuildNext=kind;
+        u.AutoBuildStep(10);const Handle producer=kind==UnitOrders::AUTOBUILD_RECYCLER?1:2;
+        Check(builtProducer==producer&&u.m_Build.state==UnitOrders::BUILD_QUEUED,"automatic producer queued before a later manual start");
+        ++u.m_TurnCounter;objects[producer].busy=true;objects[producer].cmd=CMD_BUILD;
+        u.AutoBuildDone();
+        Check(objects[producer].cmd==CMD_BUILD,"queued automatic Start Build must not replace a newly running native/manual job");
+        objects[producer].busy=false;objects[producer].cmd=CMD_NONE;u.AutoBuildDone();
+        Check(objects[producer].cmd==CMD_NONE,"an abandoned automatic start cannot replay after the manual build completes");
+    }
+    for(bool mpi:{false,true}) {
+        Reset(u);messageNetwork=mpi;u.m_Tail.podTeam=1;u.m_PodDoneTurn=101;u.m_TurnCounter=101;
+        objects[1].busy=true;objects[1].cmd=CMD_BUILD;u.AutoPodDone();
+        Check(objects[1].cmd==CMD_BUILD&&u.m_PodDoneTurn==0,"a manual Recycler job wins over an older pending Auto Service Pod start");
+        objects[1].busy=false;objects[1].cmd=CMD_NONE;u.AutoPodDone();
+        Check(objects[1].cmd==CMD_NONE,"the older pod start does not fire after the manual job finishes");
+    }
     printf("%s: %d production automation checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
 }

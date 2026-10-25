@@ -708,11 +708,19 @@ inline void UnitGroupRoleKey(Handle h, char *OutKey, size_t OutSize)
 inline bool IsCombatGroupClass(const char *ObjClass)
 {
 	const char *classes[] = { "CLASS_WINGMAN", "CLASS_HOVER", "CLASS_ASSAULTTANK", "CLASS_ASSAULTHOVER",
-		"CLASS_WALKER", "CLASS_MORPHTANK", "CLASS_ARTILLERY", "CLASS_TURRETTANK" };
+		"CLASS_WALKER", "CLASS_MORPHTANK", "CLASS_ARTILLERY", "CLASS_TURRETTANK", "CLASS_TURRETTANKT", "CLASS_APC" };
 	for(size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); ++i)
 		if(_stricmp(ObjClass, classes[i]) == 0)
 			return true;
 	return false;
+}
+
+inline int UnitGroupCategory(const char* cls)
+{
+	if(IsCombatGroupClass(cls)) return 2;
+	for(const char* support:{"CLASS_SERVICE","CLASS_SERVICEH","CLASS_SCAVENGER","CLASS_SCAVENGERH","CLASS_TUG"})
+		if(!_stricmp(cls,support)) return 1;
+	return 0;
 }
 
 inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
@@ -731,7 +739,9 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 	char key[64] = "";
 	UnitGroupRoleKey(h, key, sizeof(key));
 	int counts[11] = { 0 };
-	bool matching[11] = { false }, combat[11] = { false };
+	bool matching[11] = { false }, compatible[11];
+	for(int g=0;g<=10;++g) compatible[g]=true;
+	const int category=UnitGroupCategory(cls);
 	std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
@@ -741,7 +751,7 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle other = handles[i];
-		if(other == h || GetTeamNum(other) != team || !IsAround(other) || IsPlayer(other) || !IsCraftButNotPerson(other) || IsBuilding(other))
+		if(other == h || GetTeamNum(other) != team || !IsAround(other) || !IsCraftButNotPerson(other) || IsBuilding(other))
 			continue;
 		const int group = GetGroup(other);
 		if(group < 1 || group > last)
@@ -751,10 +761,10 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 		GetObjInfo(other, Get_GOClass, otherClass);
 		const bool same = (_stricmp(key, otherKey) == 0);
 		matching[group] = matching[group] || same;
-		combat[group] = combat[group] || IsCombatGroupClass(otherClass);
+		compatible[group] = compatible[group] && category!=0 && UnitGroupCategory(otherClass)==category;
 		++counts[group];
 	}
-	const int chosen = SkirmishLayout::ChooseSquadGroup(last, counts, matching, IsCombatGroupClass(cls) ? combat : NULL, Needed);
+	const int chosen = SkirmishLayout::ChooseSquadGroup(last, counts, matching, category ? compatible : NULL, Needed);
 	if(chosen > 0)
 		SetGroup(h, chosen);
 	return chosen;

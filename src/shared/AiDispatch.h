@@ -2,6 +2,7 @@
 #define AI_DISPATCH_H__
 
 #include <ScriptUtils.h>
+#include <vector>
 
 // VSR-style extras for computer teams that run an AIP, configured by the
 // AIP and by per-unit "<unit>_config.odf" files (described in VSR's public
@@ -125,6 +126,7 @@ public:
 	// so a loaded game or a network join flies the same circles and assaults.
 	// The APC controller gave h this order (UnitRadio keeps it off the air).
 	bool OwnsApcOrder(Handle h, int Cmd, Handle Who) const;
+	int RequestAirRaid(int Team,const std::vector<Handle>& Units);
 	bool SaveApcs(void);
 	bool LoadApcs(void);
 	void PostLoadApcs(void);

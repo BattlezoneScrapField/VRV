@@ -24,6 +24,7 @@ int main()
 	Check(FreeComputerTeam(6,used,16)<0,"full team reservation cannot overwrite a human slot");
 	int count[11] = {};
 	bool matching[11] = {};
+	bool compatible[11]={};for(int g=1;g<=10;++g) compatible[g]=true;
 	Check(ChooseSquadGroup(5, count, matching) == 1, "first command group is usable");
 	count[1] = 3; count[3] = 4; matching[3] = true;
 	Check(ChooseSquadGroup(5, count, matching) == 3, "same role precedes an empty group");
@@ -31,7 +32,10 @@ int main()
 	Check(ChooseSquadGroup(5, count, matching) == 2, "full matching group must not overflow");
 	for(int g = 1; g <= 5; ++g) { count[g] = 10; matching[g] = false; }
 	count[4] = 9;
-	Check(ChooseSquadGroup(5, count, matching) == 4, "service truck shares the last visible vacancy");
+	Check(ChooseSquadGroup(5, count, matching,compatible) == 4, "a unit shares the last compatible visible vacancy");
+	compatible[4]=false;
+	Check(ChooseSquadGroup(5,count,matching,compatible)==-1,"a vacancy in another category does not authorize mixing");
+	compatible[4]=true;
 	count[4] = 10;
 	Check(ChooseSquadGroup(5, count, matching) == -1, "full MPI groups never spill into slot seven");
 	Check(ChooseSquadGroup(9, count, matching) == 6, "FFA can use the next group");
@@ -41,7 +45,7 @@ int main()
 	for(int g = 0; g <= 10; ++g) { count[g] = 0; matching[g] = false; }
 	for(int unit = 0; unit < 50; ++unit)
 	{
-		const int g = ChooseSquadGroup(5, count, matching);
+		const int g = ChooseSquadGroup(5, count, matching,compatible);
 		Check((g >= 1) && (g <= 5), "Huge force stays in visible groups");
 		++count[g];
 		Check(count[g] <= 10, "Huge force does not overfill a group");

@@ -37,6 +37,9 @@
 // state are saved, so a game loaded from a save and a player joining a
 // running game (who gets the host's save) carry on with the same aces.
 // Game state and saved timing only; no local input or rendering frame time.
+// On supported BZCC builds MPI controls the native per-object suspension
+// altitude instead of writing velocity or render endpoints. HVA5 preserves
+// the original altitude and returns it on rest, takeover or disabling Aces.
 class HoverAces
 {
 public:
@@ -74,6 +77,9 @@ public:
 
 	// Called every turn. TeamGroup[t] is the Group of team t, or NO_GROUP.
 	void Execute(int Turn, int TPS, const int *TeamGroup);
+	// Prediction changes only the current world's native suspension field.
+	void PredictNative(int World, int NativeTurn);
+	void CopyNativePrediction(int Sequence, int World);
 
 	// Instant Action only (the menu is local): once a second, takes the
 	// settings the Esc menu or page 2 changed since the last look.
@@ -94,6 +100,8 @@ private:
 	float m_Roll[MAX_CRAFT];     // synced random 0..1: an ace while Roll * 100 < Chance
 	bool m_Engaged[MAX_CRAFT];   // an enemy close at the last look
 	bool m_Landed[MAX_CRAFT];    // native physics owns the rest phase after touchdown (HVA4)
+	float m_NativeBase[MAX_CRAFT]; // original per-object suspension altitude (HVA5)
+	bool m_NativeOwned[MAX_CRAFT]; // restore that altitude on rest or takeover
 	bool m_Announced[MAX_CRAFT]; // logged its first hover (not saved)
 	Vector m_LastPosition[MAX_CRAFT]; // presentation endpoints only, never simulation input
 	bool m_PositionSeen[MAX_CRAFT];
@@ -103,6 +111,20 @@ private:
 	int m_Seen[NUM_GROUPS][NUM_SETTINGS];
 	bool m_LoadedSettings; // UI/profile state only; existing save records stay unchanged
 	int m_PreferencesSeen[74];
+	// Transient source metadata, rebuilt by Execute after load/join. Native
+	// pose/altitude snapshots own the actual per-world trajectory.
+	int m_PredictionTurn=0, m_PredictionTPS=10, m_PredictionOffset=0;
+	int m_PredictionGroup[MAX_TEAMS]={};
+	float m_PredictionBase[MAX_CRAFT]={};
+	bool m_PredictionReady[MAX_CRAFT]={};
+	int m_PredictionTeam[MAX_CRAFT]={};
+	struct NativePrediction {
+		int sequence=0,tps=10,offset=0;
+		Settings settings={};
+		float base=0,roll=0;
+		bool engaged=false,enabled=false;
+	};
+	NativePrediction m_NativePrediction[2][MAX_CRAFT]={};
 };
 
 #endif // HOVER_ACES_H__

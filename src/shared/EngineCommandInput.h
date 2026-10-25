@@ -1,0 +1,145 @@
+#pragma once
+#include "EngineMessages.h"
+
+namespace vrv { namespace input {
+// Native control.command namespace callback, BZCC 2.0.206.10 x86.
+// Keyboard mode_select dispatch reaches this handler without GUI PressCommand
+// notifications. Every command keeps the native menu/world context, including
+// the keys VRV also publishes: taking one left the command menu open and the
+// open menu then swallowed Tab, Space and the neighbouring digits.
+
+// The engine dispatch is not a place for UI work. The T319-options report
+// killed every number key that day, and the one thing that callback did inside
+// the dispatch was the panel reconciliation (IFace_...) plus mission lookups.
+// So the trampoline publishes a key into this queue and nothing else, while
+// the mission's own UpdateCommandPanel writes the rows that currently exist.
+// World zero drains the queue in Execute, where IFace calls already run.
+enum { KEY0 = 1, KEY6 = 2, KEY7 = 4, KEY8 = 8, KEY9 = 16 };
+inline int &RowMask(void) { static int mask = 0; return mask; }
+inline int &RowAuthority(void) { static int authority = 0; return authority; }
+inline int &QueuedKeys(void) { static int queued = 0; return queued; }
+inline int &NativeSeenKeys(void) {static int keys=0;return keys;}
+inline std::uint64_t &PanelEpoch(void) {static std::uint64_t epoch=1;return epoch;}
+// Tilde/cancel/navigation reach native dispatch before the UI timer redraws.
+// Retire the old rows synchronously; keep already accepted orders queued.
+inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;}
+// With several units selected the engine turns rows 1..N into the selected
+// units themselves (1..9, 0 for the tenth); the remaining rows keep their
+// commands. Those keys must reach that native list, not a VRV order that
+// happens to sit on the same number. The list is the engine's own page, so
+// the mission publishes the count it is showing; while VRV draws a row of its
+// own there, that row covers the engine's line instead (T-333).
+inline int &SelectionRows(void) { static int rows = 0; return rows; }
+inline int KeyBit(int key) { return key == 0 ? KEY0 : (key >= 6 && key <= 9) ? (1 << (key - 5)) : 0; }
+inline void PublishRows(int mask, bool authority) { RowMask() = mask; RowAuthority() = authority ? 1 : 0; }
+inline void PublishSelection(int rows) { SelectionRows() = rows < 0 ? 0 : rows > 10 ? 10 : rows; }
+inline bool RowListed(int key) { const int bit = KeyBit(key); return bit != 0 && RowAuthority() != 0 && (RowMask() & bit) != 0; }
+// The engine's list owns a digit only where the player can see that line. In a
+// command panel VRV's Defend and Secure Pools rows are drawn on top of the
+// engine's member rows at 7 and 8, so a combat group of seven or more must
+// reach the drawn row: the covered member was never on screen to press (T-333).
+inline bool NativeUnitRow(int key) {
+    const int index = key == 0 ? 10 : key;
+    return index >= 1 && index <= SelectionRows() && !RowListed(key);
+}
+inline bool QueueKey(int key)
+{
+	// Even an unlisted digit may select a native squad member. Its held
+	// physical key must not become a tactical press after the page changes.
+	NativeSeenKeys() |= KeyBit(key);
+    // A drawn row is the line the player pressed. A number VRV draws nothing on
+    // stays the engine's, its own list of selected units included.
+    if(!RowListed(key)) return false;
+    QueuedKeys() |= KeyBit(key);
+    return true;
+}
+inline int TakeQueuedKeys(void) { const int keys = QueuedKeys(); QueuedKeys() = 0; return keys; }
+
+class CommandHook {
+public:
+    using Callback=bool (*)(unsigned long);
+    static constexpr DWORD Rva=0x1bb5dc;
+    static constexpr unsigned char Entry[6]={0x55,0x8b,0xec,0x8b,0x4d,0x08};
+private:
+    inline static CommandHook* instance_=nullptr;
+    unsigned char* entry_=nullptr;
+    unsigned char* code_=nullptr;
+    unsigned char patch_[6]={};
+    Callback callback_=nullptr;
+    static bool __cdecl Dispatch(unsigned long crc) {return instance_ && instance_->callback_ && instance_->callback_(crc);}
+public:
+    // Installed by default so the keyboard reaches VRV's tactical rows. The
+    // trampoline never takes a command from the engine: the original
+    // dispatcher runs for every key, so a dead key can no longer leave the
+    // command menu open (T-327). VRV_NATIVE_COMMAND_PROBE=0 keeps the engine
+    // dispatcher untouched for a controlled diagnostic.
+    static bool ProbeEnabled() {
+        char value[3]={};
+        if(GetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",value,sizeof(value))!=1) return true;
+        return value[0]!='0';
+    }
+    bool Install(HMODULE module,Callback callback) {
+        using vrv::messages::Readable;
+        static_assert(sizeof(void*)==4,"Command input requires x86");
+        if(entry_) return callback_==callback && Readable(entry_,6) && !std::memcmp(entry_,patch_,6);
+        if(!ProbeEnabled()) return false;
+        if(!module || !callback || (instance_ && instance_!=this)) return false;
+        auto* image=reinterpret_cast<unsigned char*>(module);
+        if(!Readable(image,4096)) return false;
+        const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<64 || dos->e_lfanew>0x1000) return false;
+        const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS32*>(image+dos->e_lfanew);
+        if(!Readable(nt,sizeof(*nt)) || nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 ||
+           nt->FileHeader.TimeDateStamp!=vrv::messages::EngineTimestamp || nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
+           nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return false;
+        auto* entry=image+Rva;
+        if(!Readable(entry,6) || std::memcmp(entry,Entry,6)) return false;
+        MEMORY_BASIC_INFORMATION region={};
+        if(!VirtualQuery(entry,&region,sizeof(region)) || !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+        HMODULE owner=nullptr;
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&Dispatch),&owner)) return false;
+        auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,96,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        if(!code) return false;
+        // Preserve all entry registers, flags and x87/SSE state. The original
+        // cdecl argument is at [saved-ESP+40], outside the aligned FXSAVE area.
+        const unsigned char dispatch[]={0x9c,0x60,0x8b,0xec,0x81,0xec,0x10,2,0,0,0x83,0xe4,0xf0,
+            0x0f,0xae,4,0x24,0xff,0x75,0x28,0xb8,0,0,0,0,0xff,0xd0,0x83,0xc4,4,0x85,0xc0,0x75,13};
+        std::memcpy(code,dispatch,sizeof(dispatch));
+        const auto address=reinterpret_cast<std::uintptr_t>(&Dispatch);std::memcpy(code+21,&address,4);
+        const unsigned char restore[]={0x0f,0xae,0x0c,0x24,0x8b,0xe5,0x61,0x9d};
+        std::memcpy(code+34,restore,sizeof(restore));
+        vrv::messages::Jump(code+42,code+64);
+        std::memcpy(code+47,restore,sizeof(restore));code[55]=0xc3;
+        std::memcpy(code+64,Entry,6);vrv::messages::Jump(code+70,entry+6);
+        DWORD old=0;
+        if(!VirtualProtect(code,96,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),code,96)) {
+            VirtualFree(code,0,MEM_RELEASE);return false;
+        }
+        unsigned char patch[6]={0xe9,0,0,0,0,0x90};
+        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code)-reinterpret_cast<std::uintptr_t>(entry+5));
+        std::memcpy(patch+1,&relative,4);
+        if(!VirtualProtect(entry,6,PAGE_EXECUTE_READWRITE,&old)) {VirtualFree(code,0,MEM_RELEASE);return false;}
+        entry_=entry;code_=code;callback_=callback;instance_=this;
+        std::memcpy(patch_,patch,6);std::memcpy(entry_,patch_,6);
+        DWORD ignored=0;const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;
+        const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
+        if(!flushed || !restored) {Remove();return false;}
+        return true;
+    }
+    bool Remove() {
+        callback_=nullptr;
+        if(!entry_) return true;
+        if(!vrv::messages::Readable(entry_,6) || std::memcmp(entry_,patch_,6)) return false;
+        DWORD old=0;
+        if(!VirtualProtect(entry_,6,PAGE_EXECUTE_READWRITE,&old)) return false;
+        std::memcpy(entry_,Entry,6);
+        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;
+        DWORD ignored=0;const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
+        VirtualFree(code_,0,MEM_RELEASE);entry_=code_=nullptr;instance_=nullptr;
+        return flushed && restored;
+    }
+    ~CommandHook() {Remove();}
+};
+inline CommandHook nativeCommands;
+} }

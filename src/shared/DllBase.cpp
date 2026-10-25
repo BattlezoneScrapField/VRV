@@ -1,12 +1,130 @@
 #include "DllBase.h"
 #include "SplashScreen.h"
 #include "ClassicWrecks.h"
+#include "EngineMessages.h"
+#include "EngineJet.h"
+#include "EngineWreck.h"
+#include "EngineWorldMotion.h"
+#include "EngineGroupCapacity.h"
+#include "EngineCommandInput.h"
+#include "NativeHover.h"
+#include "VrvLog.h"
+#include "MotionProbe.h"
+#include "BettyPreferences.h"
 
 // Globals, shared code
 
 static int CurrentWorld;
 static DLLBase *Missions[3];
 DLLBase *Mission = NULL;
+
+namespace {
+// The engine's command dispatch must see this callback as an observation only:
+// no mission pointer, no IFace call, no panel update and no engine helper. A
+// nested CalcCRC or a log write inside the dispatch was enough to break the
+// engine's own command handling (Tab stopped closing the command panel while
+// the detour was installed), so the CRCs are computed once when the hook is
+// installed and the callback compares plain integers.
+unsigned long commandCRC[5]={};
+const int commandKeys[5]={0,6,7,8,9};
+unsigned long commandContextCRC[8]={};
+const char* commandContextNames[8]={"control.command.item~.trigger","control.command.item1.trigger",
+	"control.command.item2.trigger","control.command.item3.trigger","control.command.item4.trigger",
+	"control.command.item5.trigger","control.command.cancel","control.command.action.trigger"};
+bool NativeCommandInput(unsigned long crc)
+{
+	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
+		vrv::input::NativeContextChanged();
+		return false;
+	}
+	for(int i=0;i<5;++i)
+	{
+		if(crc!=commandCRC[i]) continue;
+		// The engine keeps its own command path in every case: a taken key left
+		// the command menu open, and the open menu then swallowed Tab, Space and
+		// the remaining digits (T-327 report: only 6 answered).
+		vrv::input::QueueKey(commandKeys[i]);
+		break;
+	}
+	return false;
+}
+void PrepareNativeCommands()
+{
+	for(int i=0;i<8;++i) commandContextCRC[i]=CalcCRC(commandContextNames[i]);
+	for(int i=0;i<5;++i) {
+		char name[64];sprintf_s(name,"control.command.item%d.trigger",commandKeys[i]);
+		commandCRC[i]=CalcCRC(name);
+	}
+	if(!vrv::input::CommandHook::ProbeEnabled()) {
+		VrvLog("Native command input: disabled; original command dispatcher preserved");
+		return;
+	}
+	VrvLog("Native command input: %s",vrv::input::nativeCommands.Install(GetModuleHandleW(nullptr),NativeCommandInput)?
+		"keyboard tactical routing installed":"unavailable (engine version/signature or patch conflict)");
+}
+vrv::messages::TextFilter ammoTextFilter;
+vrv::messages::TriggerFilter bettyTriggerFilter;
+vrv::betty::Preferences bettyPreferences;
+bool bettyReady=false;
+void RefreshBettyText()
+{
+	if(!DoesFileExist("vrv_heal_vars.cfg")) return;
+	if(!bettyReady) {
+		IFace_Exec("vrv_heal_vars.cfg");
+		bettyPreferences.Load(vrv::profile::Folder());
+		IFace_SetInteger("vrv.betty.ia",bettyPreferences.ia);
+		IFace_SetInteger("vrv.betty.mpi",bettyPreferences.mpi);
+		bettyReady=true;
+	}
+	const int ia=IFace_GetInteger("vrv.betty.ia")==1?1:0,mpi=IFace_GetInteger("vrv.betty.mpi")==1?1:0;
+	if(ia!=bettyPreferences.ia || mpi!=bettyPreferences.mpi) {
+		bettyPreferences.ia=ia;bettyPreferences.mpi=mpi;
+		bettyPreferences.Store(vrv::profile::Folder());
+	}
+	ammoTextFilter.SetEnabled(IsNetworkOn()?mpi==1:ia==1);
+	bettyTriggerFilter.SetEnabled(bettyPreferences.TriggersEnabled(IsNetworkOn()));
+}
+void FilterAmmoText()
+{
+	bettyReady=false;
+	VrvLog("Betty text filter: %s",ammoTextFilter.Install(GetModuleHandleW(nullptr))?
+		"active (Betty HUD/chat text)":"unavailable (engine version/signature or patch conflict)");
+	VrvLog("Betty trigger filter: %s",bettyTriggerFilter.Install(GetModuleHandleW(nullptr))?
+		"active (IA Off blocks Betty WAV events; MPI audio preserved)":"unavailable (engine version/signature or patch conflict)");
+	bettyPreferences.Load(vrv::profile::Folder());
+	bettyTriggerFilter.SetEnabled(bettyPreferences.TriggersEnabled(IsNetworkOn()));
+}
+void PrepareClassicWreckCrash()
+{
+	VrvLog("Native wreck crash ownership: %s",vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash)?
+		"active":"unavailable (engine version/signature or patch conflict)");
+}
+void NativeWorldMotion()
+{
+	if(!IsNetworkOn()) return;
+	const int world=GetCurWorld();
+	const int turn=vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+	vrv::motion::Scope timing(vrv::motion::Phase::World,world,turn);
+	if(turn>=0) vrv::hover::PredictWorld(world,turn);
+	if(world==0) UpdateClassicWrecks();else UpdatePredictedClassicWrecks();
+	vrv::motion::SampleWorld(world,turn);
+	static unsigned seen=0;
+	if(world>=0 && world<3 && !(seen&(1U<<world))) {
+		seen|=1U<<world;VrvLog("Native world motion: world %d, turn %d",world,turn);
+	}
+}
+void PrepareNativeWorldMotion()
+{
+	vrv::motion::InitializeProbe();
+	VrvLog("Native world motion: %s",vrv::physics::nativeWorldMotion.Install(GetModuleHandleW(nullptr),NativeWorldMotion)?
+		"active (Aces and wrecks in prediction worlds)":"unavailable (engine version/signature or patch conflict)");
+}
+void PrepareNativeGroupCapacity()
+{
+	VrvLog("Native group capacity: %s",vrv::groups::nativeCapacity.Install(GetModuleHandleW(nullptr))?
+		"active (first visible group with room)":"unavailable (engine version/signature or patch conflict)");
+}
+}
 
 // ------------------- Stub behaviors to be overwridden by virtual fcn -------------------- 
 
@@ -307,6 +425,11 @@ void DLLAPI DLLBaseChatMessageSentCallback(int senderTeam, long sentTurn, const 
 
 void DLLAPI InitialSetup(void)
 {
+	FilterAmmoText();
+	PrepareClassicWreckCrash();
+	PrepareNativeWorldMotion();
+	PrepareNativeGroupCapacity();
+	PrepareNativeCommands();
 	if (Mission == NULL)
 		Mission = BuildMission();
 	Mission->InitialSetup();
@@ -341,6 +464,11 @@ bool DLLAPI Save(bool misnSave)
 
 bool DLLAPI Load(bool misnSave)
 {
+	FilterAmmoText();
+	PrepareClassicWreckCrash();
+	PrepareNativeWorldMotion();
+	PrepareNativeGroupCapacity();
+	PrepareNativeCommands();
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
 	// including Instant Action and restored games.
 	WantBotKillMessages();
@@ -359,6 +487,7 @@ bool DLLAPI PostLoad(bool misnSave)
 
 void DLLAPI AddObject(Handle h)
 {
+	NoteClassicWreckAdded(h);
 	if (Mission)
 		Mission->AddObject(h);
 }
@@ -372,13 +501,28 @@ void DLLAPI DeleteObject(Handle h)
 
 void DLLAPI Update(void)
 {
-	if (Mission)
-		Mission->Execute();
-	UpdateClassicWrecks();
+	RefreshBettyText();
+	{
+		vrv::motion::Scope timing(vrv::motion::Phase::Mission,vrv::motion::trace.Enabled()?GetCurWorld():-1,
+			vrv::motion::trace.Enabled()?vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))):-1);
+		if (Mission)
+			Mission->Execute();
+		if(!IsNetworkOn() || !vrv::physics::nativeWorldMotion.Active()) UpdateClassicWrecks();
+	}
+	vrv::motion::FlushProbe();
 }
 
 void DLLAPI PostRun(void)
 {
+	vrv::motion::FlushProbe(true);
+	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
+	vrv::motion::trace.Reset(false);
+	vrv::hover::ClearPrediction();
+	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
+	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
+	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
+	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable");
+	if(!bettyTriggerFilter.Remove()) VrvLog("Betty trigger filter: restore unavailable");
 	if (Mission == NULL)
 		return;
 	Mission->PostRun();
@@ -455,8 +599,12 @@ void DLLAPI SetWorld(int nextWorld)
 
 void DLLAPI ProcessCommand(unsigned long crc)
 {
+	if(crc==CalcCRC("script.vrv.escape.refresh")) RefreshBettyText();
+	if(vrv::motion::trace.Enabled() && crc==CalcCRC("script.vrv.tactical.key6"))
+		vrv::motion::trace.Request(vrv::motion::RequestStage::UiKey,GetCurWorld(),-1,GetLocalPlayerTeamNumber(),6,0,-1);
 	if (Mission)
 		Mission->ProcessCommand(crc);
+	if(vrv::motion::trace.Enabled() && crc==CalcCRC("script.vrv.escape.refresh")) vrv::motion::PulseProbe();
 }
 
 void DLLAPI SetRandomSeed(unsigned long seed)

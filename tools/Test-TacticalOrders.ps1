@@ -2,9 +2,23 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
-foreach ($test in @('Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1', 'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',
-    'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-MpiIntent.ps1', 'Test-ObjectScan.ps1',
+& (Join-Path $PSScriptRoot 'Test-WorkshopPreload.ps1')
+& (Join-Path $PSScriptRoot 'Test-EngineWreck.ps1')
+& (Join-Path $PSScriptRoot 'Test-RuntimeSession.ps1')
+& (Join-Path $PSScriptRoot 'Test-RuntimeUi.ps1')
+& (Join-Path $PSScriptRoot 'Test-MotionTrace.ps1')
+& (Join-Path $PSScriptRoot 'Test-EngineCommandInput.ps1')
+& (Join-Path $PSScriptRoot 'Test-LocalSettings.ps1')
+& (Join-Path $PSScriptRoot 'Test-NativeMissionRouter.ps1')
+foreach ($test in @('Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1', 'Test-PackageData.ps1', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1', 'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',
+    'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1', 'Test-ObjectScan.ps1',
     'Test-KeyBindings.ps1', 'Test-EscapeMenu.ps1', 'Test-Publishable.ps1')) {
     & (Join-Path $PSScriptRoot $test)
 }
+foreach ($test in @('Test-AiOverrides.ps1', 'Test-MpiPreset.ps1', 'Test-MpiProbe.ps1', 'Test-NativeCatalogue.ps1',
+    'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1', 'Test-SplashScreen.ps1',
+    'Test-Tactics.ps1', 'Test-TargetHud.ps1', 'Test-WorkshopSetup.ps1')) {
+    & (Join-Path $PSScriptRoot $test)
+}
+& (Join-Path $PSScriptRoot 'Test-Publishable.ps1') -SelfTest
 Write-Host 'PASS: tactical orders verification suite.'

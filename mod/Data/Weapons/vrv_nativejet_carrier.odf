@@ -1,0 +1,4 @@
+// Never built. Preloads the native weapon through a real craft class.
+[GameObjectClass]
+classLabel = "ivscout"
+weaponName4 = "vrv_nativejet"

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <math.h>
 #include <vector>
+#include <set>
 
 // [Start] Difficulty 1..4 picks the "<Level>WeaponSlot<n>" sections.
 static const char *kLevelNames[] = { "", "Easy", "Medium", "Hard", "Extreme" };
@@ -1166,6 +1167,27 @@ bool AiDispatch::RaidNext(int u)
 // The craft given Hunt this turn form a raid of their team. They split into
 // squads of two or three, pairs while the enemy has a building for every
 // pair, threes otherwise, and squad after squad picks a target of its own.
+int AiDispatch::RequestAirRaid(int Team,const std::vector<Handle>& Units)
+{
+	if(GetCurWorld()!=0 || Team<=0 || Team>=MAX_TEAMS || Units.empty() || Units.size()>MAX_UNITS) return 0;
+	std::set<Handle> seen;int missing=0;
+	for(Handle h:Units) {
+		if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h)!=Team || !seen.insert(h).second) return 0;
+		char cls[64]="";GetObjInfo(h,Get_GOClass,cls);if(!IsClass(cls,"CLASS_APC")) return 0;
+		if(FindUnit(h)<0) ++missing;
+	}
+	int free=MAX_UNITS-m_NumUnits;
+	for(int u=0;u<m_NumUnits;++u) if(!IsAround(m_Unit[u])) ++free;
+	if(missing>free) return 0;
+	// All ownership/type/capacity checks precede any controller or game order.
+	for(Handle h:Units) {
+		int u=FindUnit(h);if(u<0) u=AddUnit(h,Team);
+		m_UnitRole[u]=ROLE_APC;m_UnitTeam[u]=Team;
+		m_ApcRaid[u]=APC_RAID_JOIN;m_ApcMode[u]=APC_NATIVE;m_ApcSeen[u]=0;
+	}
+	StartRaids();
+	return static_cast<int>(Units.size());
+}
 void AiDispatch::StartRaids(void)
 {
 	for(int team = 1; team < MAX_TEAMS; ++team)
