@@ -17,6 +17,20 @@ $own=[IO.File]::ReadAllText($fragment)
 $caption=([IO.File]::ReadAllText((Join-Path $ItemDir 'VRV/Config/vrv_build.txt'))).Trim()
 $generated='// VRV local shell label; generated from installed originals, never distribute.'+"`r`n"+
     $text.Insert($at,"`r`n"+$own+"`r`n")+"`r`n"+'Log("VRV shell build: '+$caption+'");'+"`r`n"
+# A mission DLL copied into the profile's addon folder outranks the mod's own
+# files, because the addon stream mounts first. Such a copy then runs instead
+# of this payload: an older Strategy02 without the native router loads every
+# Instant Action map as an empty strategy mission (nothing spawns). Debug
+# copies left there by hand are removed; only VRV's five stock names are
+# touched and links are refused.
+$missions=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games/Battlezone Combat Commander/VRV/addon/Missions'
+foreach($name in @('Strategy02.dll','Instant.dll','deathmatch01.dll','mpinstant.dll','StratCTF.dll')) {
+    $file=Join-Path $missions $name
+    if(-not(Test-Path -LiteralPath $file -PathType Leaf)) {continue}
+    if((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw "Refusing to remove a linked addon file: $file"}
+    Remove-Item -LiteralPath $file -Force
+    Write-Host "Removed a profile addon copy that would outrank the payload: $name"
+}
 if(-not $OutDir) {$OutDir=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games/Battlezone Combat Commander/VRV/addon/VRVBuildLabel'}
 $OutDir=[IO.Path]::GetFullPath($OutDir)
 for($parent=$OutDir;$parent;$parent=Split-Path $parent -Parent) {
