@@ -2,6 +2,7 @@
 #include "MapUtils.h"
 #include "UnitDefense.h"
 #include "VrvLog.h"
+#include "NativeHover.h"
 
 #include <AiCmds.h>
 
@@ -177,8 +178,17 @@ AiDispatch::AiDispatch(void)
 	m_Taunt = NULL;
 }
 
+AiDispatch::~AiDispatch(void)
+{
+	vrv::hover::ForgetPrediction(this);
+}
+
 void AiDispatch::Init(void)
 {
+	vrv::hover::ForgetPrediction(this);
+	for(auto& plan:m_OrbitSource) plan={};
+	for(auto& world:m_OrbitPrediction) for(auto& plan:world) plan={};
+	m_OrbitLastTurn[0]=m_OrbitLastTurn[1]=-1;
 	memset(&b_first, 0, (&b_last - &b_first) * sizeof(bool));
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
@@ -1250,6 +1260,156 @@ static Vector ApcGotoPoint(Handle h, const Vector &Pos)
 	return where;
 }
 
+void AiDispatch::PublishApcOrbit(int u, int TPS)
+{
+	NativeOrbit plan;
+	if(u<m_NumUnits && m_UnitRole[u]==ROLE_APC && m_Unit[u] && IsAround(m_Unit[u]) &&
+		GetTeamNum(m_Unit[u])==m_UnitTeam[u]) {
+		plan.sequence=m_Unit[u]&0xfffff;plan.team=m_UnitTeam[u];plan.tps=TPS;
+		plan.x=m_ApcAnchor[2*u];plan.z=m_ApcAnchor[2*u+1];
+		plan.radius=m_ApcRadius[u];plan.phase=m_ApcPhase[u];plan.ring=m_ApcRing[u];
+		plan.active=m_ApcSeen[u]!=0;
+	}
+	m_OrbitSource[u]=plan;
+}
+
+void AiDispatch::CopyNativeApcs(int Sequence, int World)
+{
+	if(World<1 || World>2) return;
+	// Clear old entries for a removed/reused authoritative slot as well as
+	// refreshing this craft. A snapshot never reads later live job changes.
+	for(int u=0;u<MAX_UNITS;++u) {
+		if(m_OrbitPrediction[World-1][u].sequence==Sequence) m_OrbitPrediction[World-1][u]={};
+		if(m_OrbitSource[u].sequence==Sequence) m_OrbitPrediction[World-1][u]=m_OrbitSource[u];
+	}
+	m_OrbitLastTurn[World-1]=-1;
+}
+
+void AiDispatch::PredictNativeApcs(int World, int NativeTurn)
+{
+	if(World<1 || World>2 || m_OrbitLastTurn[World-1]==NativeTurn) return;
+	m_OrbitLastTurn[World-1]=NativeTurn;
+	auto* plans=m_OrbitPrediction[World-1];
+	for(int u=0;u<MAX_UNITS;++u) {
+		auto& plan=plans[u];
+		if(!plan.active || !plan.sequence || plan.tps<=0 || plan.radius<=0) continue;
+		const Handle h=GetHandle(plan.sequence);
+		if(!h || (h&0xfffff)!=plan.sequence || !IsAround(h) || !IsAlive2(h) ||
+			GetTeamNum(h)!=plan.team || IsPlayer(h) || IsDeployed(h) || IsDeploying(h) || IsUnDeploying(h)) {
+			plan.active=false;continue;
+		}
+		if(GetCurrentCommand(h)!=CMD_NONE || !IsIdle(h)) {
+			Vector velocity=GetVelocity(h);velocity.x=velocity.z=0;SetVelocity(h,velocity);
+			Vector omega=GetOmega(h);omega.y=0;SetOmega(h,omega);
+			plan.active=false;continue;
+		}
+		Vector pos;GetPosition(h,pos);
+		if(pos.y-TerrainFindFloor(pos.x,pos.z)<10) {plan.active=false;continue;}
+		plan.phase+=(kAPC_ORBIT_SPEED/plan.radius)/static_cast<float>(plan.tps);
+		if(plan.phase>6.28318530718f) plan.phase-=6.28318530718f;
+		FlyApcOrbit(h,plan,plans);
+	}
+}
+
+void AiDispatch::FlyApcOrbit(Handle h, const NativeOrbit &Plan, const NativeOrbit *Plans)
+{
+	const float radius=Plan.radius;
+	Vector pos;GetPosition(h,pos);
+	// Tangential speed around the anchor, plus a pull back to the circle.
+	const float ax = Plan.x;
+	const float az = Plan.z;
+	float rx = pos.x - ax, rz = pos.z - az;
+	float rd = sqrtf(rx * rx + rz * rz);
+	if(rd < 0.01f)
+	{
+		rx = cosf(Plan.phase);
+		rz = sinf(Plan.phase);
+		rd = 1.0f;
+	}
+	rx /= rd;
+	rz /= rd;
+	float radial = (radius - rd) * kAPC_ORBIT_STEER;
+	if(radial > kAPC_ORBIT_SPEED)
+		radial = kAPC_ORBIT_SPEED;
+	if(radial < -kAPC_ORBIT_SPEED)
+		radial = -kAPC_ORBIT_SPEED;
+	float vx = -rz * kAPC_ORBIT_SPEED + rx * radial;
+	float vz = rx * kAPC_ORBIT_SPEED + rz * radial;
+
+	// Keep clear of every other APC in the dispatch list.
+	for(int v = 0; v < MAX_UNITS; ++v)
+	{
+		if(!Plans[v].sequence || Plans[v].sequence == Plan.sequence)
+			continue;
+		const Handle other = GetHandle(Plans[v].sequence);
+		if((other == 0) || !IsAround(other) || (GetTeamNum(other) != Plans[v].team))
+			continue;
+		Vector where;
+		GetPosition(other, where);
+		float dx = pos.x - where.x, dz = pos.z - where.z;
+		const float d = sqrtf(dx * dx + dz * dz);
+		if((d <= 0.01f) || (d >= kAPC_SEPARATION))
+			continue;
+		const float push = (kAPC_SEPARATION - d) * kAPC_SEPARATION_GAIN;
+		vx += dx / d * push;
+		vz += dz / d * push;
+	}
+	const float speed = sqrtf(vx * vx + vz * vz);
+	if(speed > kAPC_ORBIT_MAX_SPEED)
+	{
+		vx *= kAPC_ORBIT_MAX_SPEED / speed;
+		vz *= kAPC_ORBIT_MAX_SPEED / speed;
+	}
+
+	// Ring 0 keeps the native altitude: the APC process holds it and owns
+	// lift-off and landing. An outer ring holds its place in the stack
+	// above the ring-0 craft of the same point; with none there it too
+	// stays native.
+	Vector vel = GetVelocity(h);
+	vel.x = vx;
+	vel.z = vz;
+	if(Plan.ring > 0)
+	{
+		for(int v = 0; v < MAX_UNITS; ++v)
+		{
+			if(!Plans[v].sequence || Plans[v].sequence == Plan.sequence || !Plans[v].active || Plans[v].ring != 0 ||
+				(fabsf(Plans[v].x - ax) >= 0.5f) || (fabsf(Plans[v].z - az) >= 0.5f))
+				continue;
+			const Handle leader = GetHandle(Plans[v].sequence);
+			if((leader == 0) || !IsAround(leader))
+				continue;
+			Vector top;
+			GetPosition(leader, top);
+			float climb = (top.y + kAPC_RING_LIFT * (float)Plan.ring - pos.y) * kAPC_LIFT_GAIN;
+			if(climb > kAPC_LIFT_MAX) climb = kAPC_LIFT_MAX;
+			if(climb < -kAPC_LIFT_MAX) climb = -kAPC_LIFT_MAX;
+			vel.y = climb;
+			break;
+		}
+	}
+	SetVelocity(h, vel);
+
+	// Nose along the flight path. Headings are measured from +z towards
+	// +x; in the game a positive omega.y turns the nose the other way, to
+	// the left seen from above (observed in play: the opposite sign left
+	// every APC flying tail first). A counter-clockwise circle turns left
+	// at speed/radius; a heading error to the right asks for a right turn.
+	Vector front(0.0f, 0.0f, 1.0f);
+	GetFront(h, front);
+	const float flight = sqrtf(vx * vx + vz * vz);
+	const float level = sqrtf(front.x * front.x + front.z * front.z);
+	if((flight > 1.0f) && (level > 0.1f))
+	{
+		const float error = ApcWrap(atan2f(vx, vz) - atan2f(front.x, front.z));
+		float yaw = kAPC_ORBIT_SPEED / radius - kAPC_YAW_GAIN * error;
+		if(yaw > kAPC_YAW_MAX) yaw = kAPC_YAW_MAX;
+		if(yaw < -kAPC_YAW_MAX) yaw = -kAPC_YAW_MAX;
+		Vector omega = GetOmega(h);
+		omega.y = yaw;
+		SetOmega(h, omega);
+	}
+}
+
 // Per turn: an APC with no work of its own circles above the place where it
 // last stood idle, whichever team owns it. Velocity only; the native APC
 // process keeps the altitude and the craft's own attitude. Only game state
@@ -1262,9 +1422,20 @@ void AiDispatch::MoveApcs(int TPS)
 {
 	if(TPS <= 0)
 		return;
+	if(IsNetworkOn())
+		vrv::hover::RegisterPrediction(this,
+			[](void* owner,int world,int turn) {static_cast<AiDispatch*>(owner)->PredictNativeApcs(world,turn);},
+			[](void* owner,int sequence,int world) {static_cast<AiDispatch*>(owner)->CopyNativeApcs(sequence,world);});
+	for(int u=0;u<MAX_UNITS;++u) PublishApcOrbit(u,TPS);
 	const float dt = 1.0f / (float)TPS;
 	for(int u = 0; u < m_NumUnits; ++u)
 	{
+		// Every exit publishes an inactive plan when a native order, deploy,
+		// death or pilot takeover returns ownership to the engine.
+		struct Publish {
+			AiDispatch* owner;int unit,tps;
+			~Publish() {owner->PublishApcOrbit(unit,tps);}
+		} publish{this,u,TPS};
 		const Handle h = m_Unit[u];
 		if((m_UnitRole[u] != ROLE_APC) || (h == 0) || !IsAround(h) || (GetTeamNum(h) != m_UnitTeam[u]))
 		{
@@ -1534,6 +1705,17 @@ void AiDispatch::MoveApcs(int TPS)
 		// refill; any other order is the player's and ends the raid.
 		if(command != CMD_NONE)
 		{
+			// An orbit writes velocity and yaw directly. Release both once when a
+			// native order takes over, or Get Ammo can keep circling in place.
+			if(m_ApcSeen[u])
+			{
+				Vector vel = GetVelocity(h);
+				vel.x = vel.z = 0.0f;
+				SetVelocity(h, vel);
+				Vector omega = GetOmega(h);
+				omega.y = 0.0f;
+				SetOmega(h, omega);
+			}
 			m_ApcSeen[u] = 0;
 			if((command != CMD_STOP) && (command != CMD_UNDEPLOY) && (command != CMD_DEPLOY) &&
 				!((command == CMD_GET_RELOAD) && (m_ApcRaid[u] == APC_RAID_RELOAD)))
@@ -1675,99 +1857,8 @@ void AiDispatch::MoveApcs(int TPS)
 		if(m_ApcPhase[u] > 6.28318530718f)
 			m_ApcPhase[u] -= 6.28318530718f;
 
-		// Tangential speed around the anchor, plus a pull back to the circle.
-		const float ax = m_ApcAnchor[2 * u + 0];
-		const float az = m_ApcAnchor[2 * u + 1];
-		float rx = pos.x - ax, rz = pos.z - az;
-		float rd = sqrtf(rx * rx + rz * rz);
-		if(rd < 0.01f)
-		{
-			rx = cosf(m_ApcPhase[u]);
-			rz = sinf(m_ApcPhase[u]);
-			rd = 1.0f;
-		}
-		rx /= rd;
-		rz /= rd;
-		float radial = (radius - rd) * kAPC_ORBIT_STEER;
-		if(radial > kAPC_ORBIT_SPEED)
-			radial = kAPC_ORBIT_SPEED;
-		if(radial < -kAPC_ORBIT_SPEED)
-			radial = -kAPC_ORBIT_SPEED;
-		float vx = -rz * kAPC_ORBIT_SPEED + rx * radial;
-		float vz = rx * kAPC_ORBIT_SPEED + rz * radial;
-
-		// Keep clear of every other APC in the dispatch list.
-		for(int v = 0; v < m_NumUnits; ++v)
-		{
-			if((v == u) || (m_UnitRole[v] != ROLE_APC))
-				continue;
-			const Handle other = m_Unit[v];
-			if((other == 0) || !IsAround(other) || (GetTeamNum(other) != m_UnitTeam[v]))
-				continue;
-			Vector where;
-			GetPosition(other, where);
-			float dx = pos.x - where.x, dz = pos.z - where.z;
-			const float d = sqrtf(dx * dx + dz * dz);
-			if((d <= 0.01f) || (d >= kAPC_SEPARATION))
-				continue;
-			const float push = (kAPC_SEPARATION - d) * kAPC_SEPARATION_GAIN;
-			vx += dx / d * push;
-			vz += dz / d * push;
-		}
-		const float speed = sqrtf(vx * vx + vz * vz);
-		if(speed > kAPC_ORBIT_MAX_SPEED)
-		{
-			vx *= kAPC_ORBIT_MAX_SPEED / speed;
-			vz *= kAPC_ORBIT_MAX_SPEED / speed;
-		}
-
-		// Ring 0 keeps the native altitude: the APC process holds it and owns
-		// lift-off and landing. An outer ring holds its place in the stack
-		// above the ring-0 craft of the same point; with none there it too
-		// stays native.
-		Vector vel = GetVelocity(h);
-		vel.x = vx;
-		vel.z = vz;
-		if(m_ApcRing[u] > 0)
-		{
-			for(int v = 0; v < m_NumUnits; ++v)
-			{
-				if((v == u) || !m_ApcSeen[v] || (m_UnitRole[v] != ROLE_APC) || (m_ApcRing[v] != 0) ||
-					(fabsf(m_ApcAnchor[2 * v + 0] - ax) >= 0.5f) || (fabsf(m_ApcAnchor[2 * v + 1] - az) >= 0.5f))
-					continue;
-				const Handle leader = m_Unit[v];
-				if((leader == 0) || !IsAround(leader))
-					continue;
-				Vector top;
-				GetPosition(leader, top);
-				float climb = (top.y + kAPC_RING_LIFT * (float)m_ApcRing[u] - pos.y) * kAPC_LIFT_GAIN;
-				if(climb > kAPC_LIFT_MAX) climb = kAPC_LIFT_MAX;
-				if(climb < -kAPC_LIFT_MAX) climb = -kAPC_LIFT_MAX;
-				vel.y = climb;
-				break;
-			}
-		}
-		SetVelocity(h, vel);
-
-		// Nose along the flight path. Headings are measured from +z towards
-		// +x; in the game a positive omega.y turns the nose the other way, to
-		// the left seen from above (observed in play: the opposite sign left
-		// every APC flying tail first). A counter-clockwise circle turns left
-		// at speed/radius; a heading error to the right asks for a right turn.
-		Vector front(0.0f, 0.0f, 1.0f);
-		GetFront(h, front);
-		const float flight = sqrtf(vx * vx + vz * vz);
-		const float level = sqrtf(front.x * front.x + front.z * front.z);
-		if((flight > 1.0f) && (level > 0.1f))
-		{
-			const float error = ApcWrap(atan2f(vx, vz) - atan2f(front.x, front.z));
-			float yaw = kAPC_ORBIT_SPEED / radius - kAPC_YAW_GAIN * error;
-			if(yaw > kAPC_YAW_MAX) yaw = kAPC_YAW_MAX;
-			if(yaw < -kAPC_YAW_MAX) yaw = -kAPC_YAW_MAX;
-			Vector omega = GetOmega(h);
-			omega.y = yaw;
-			SetOmega(h, omega);
-		}
+		PublishApcOrbit(u,TPS);
+		FlyApcOrbit(h,m_OrbitSource[u],m_OrbitSource);
 	}
 	StartRaids();
 }

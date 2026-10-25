@@ -9,6 +9,20 @@ static unsigned long observed;
 static bool eligible=true;
 static void Check(bool ok,const char* message) {++checks;if(!ok) {std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);}}
 static bool Capture(unsigned long crc) {observed=crc;if(eligible && crc==0x12345678) {++captured;return true;}return false;}
+// x86 bool promises AL; EAX's other bytes are unspecified. Release Dispatch
+// can tail-call its observer, carrying these legal upper bits to the bridge.
+__declspec(naked) static bool DirtyFalse(unsigned long) {
+    __asm {
+        mov eax,12345600h
+        ret
+    }
+}
+__declspec(naked) static bool DirtyTrue(unsigned long) {
+    __asm {
+        mov eax,12345601h
+        ret
+    }
+}
 int main() {
     for(int i=0;i<5;++i) commandCRC[i]=100+i;
     for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
@@ -36,6 +50,19 @@ int main() {
     Check(VirtualProtect(entry,32,PAGE_EXECUTE_READ,&old)!=FALSE,"protect native handler");
     auto invoke=reinterpret_cast<void (__cdecl*)(unsigned long)>(entry);
     invoke(1);Check(nativeCalls==1,"baseline native dispatch executes");
+    {
+        CommandHook observer;
+        Check(observer.Install(reinterpret_cast<HMODULE>(image),NativeCommandInput),"production observer installs before synthetic callback controls");
+        PublishRows(KEY6|KEY7|KEY8,true);TakeQueuedKeys();
+        const int before=nativeCalls;
+        for(int i=0;i<8;++i) invoke(commandContextCRC[i]);
+        for(int i=0;i<5;++i) invoke(commandCRC[i]);
+        invoke(0x12345678);
+        Check(nativeCalls==before+14,"optimized production observer passes every native command through the actual bridge");
+        Check(observer.Remove(),"production observer restores native handler before independent controls");
+        TakeQueuedKeys();
+        nativeCalls=1; // Each following control starts from its original baseline.
+    }
     CommandHook hook;
     Check(!hook.Install(nullptr,Capture),"reject absent image");
     ++nt->FileHeader.TimeDateStamp;Check(!hook.Install(reinterpret_cast<HMODULE>(image),Capture),"reject unknown engine version");--nt->FileHeader.TimeDateStamp;
@@ -116,7 +143,35 @@ int main() {
     const int originalDispatches=nativeCalls;
     invoke(commandContextCRC[0]);invoke(commandCRC[1]);
     Check(nativeCalls==originalDispatches+2&&TakeQueuedKeys()==0,"the native trampoline passes tilde and member 6 through without an old tactical request");
+    // T-327: an observer that answers "handled" skips the engine's own
+    // dispatcher, and the command menu that stays open then swallows Tab,
+    // Space and the rest of the digits. The production observer must answer
+    // no for every name the engine dispatches, and every digit must still
+    // reach the native dispatch behind it.
+    {
+        bool neverClaims=true;
+        for(int i=0;i<8;++i) neverClaims = neverClaims && !NativeCommandInput(commandContextCRC[i]);
+        for(int i=0;i<5;++i) neverClaims = neverClaims && !NativeCommandInput(commandCRC[i]);
+        neverClaims = neverClaims && !NativeCommandInput(0x5a5a5a5aUL);
+        Check(neverClaims,"the production observer never claims a key: the engine keeps its own dispatch (T-327)");
+        const int before=nativeCalls;
+        for(int i=0;i<5;++i) invoke(commandCRC[i]);
+        Check(nativeCalls==before+5,"every tactical digit still reaches the native dispatcher");
+        Check(TakeQueuedKeys()==(RowMask()&(KEY6|KEY7|KEY8)),"only the drawn rows are queued for the mission");
+    }
     Check(production.Remove(),"restore after production observer integration test");
+    {
+        CommandHook abi;
+        const int before=nativeCalls;
+        Check(abi.Install(reinterpret_cast<HMODULE>(image),DirtyFalse),"install an ABI-valid false observer with dirty upper EAX bytes");
+        invoke(commandContextCRC[6]);
+        Check(nativeCalls==before+1,"AL=false must preserve native dispatch even when upper EAX bytes are nonzero");
+        Check(abi.Remove(),"remove the dirty false observer");
+        Check(abi.Install(reinterpret_cast<HMODULE>(image),DirtyTrue),"install an ABI-valid true observer with dirty upper EAX bytes");
+        invoke(commandCRC[1]);
+        Check(nativeCalls==before+1,"AL=true still claims exactly one dispatch");
+        Check(abi.Remove(),"remove the dirty true observer");
+    }
     SetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",nullptr);
     VirtualFree(image,0,MEM_RELEASE);
     std::printf("PASS: %d executed x86 native command input checks.\n",checks);

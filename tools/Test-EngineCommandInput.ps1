@@ -19,11 +19,14 @@ try {
     $observer=[regex]::Match($dll,'(?s)unsigned long commandCRC\[5\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
     if(-not $observer) {throw 'Production native observer boundary missing.'}
     [IO.File]::WriteAllText((Join-Path $work 'native_commands_impl.inc'),$observer,[Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\messages.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
-    & $env:ComSpec /d /c $runner
-    if($LASTEXITCODE) {throw 'Engine command input fixture did not compile.'}
-    & $exe
-    if($LASTEXITCODE) {throw 'Engine command input fixture failed.'}
+    foreach($optimization in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
+        Write-Output "Native command trampoline: $optimization"
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\messages.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        & $env:ComSpec /d /c $runner
+        if($LASTEXITCODE) {throw 'Engine command input fixture did not compile.'}
+        & $exe
+        if($LASTEXITCODE) {throw "Engine command input fixture failed ($optimization)."}
+    }
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-engine-commands-*') {throw 'Unexpected engine command fixture cleanup path.'}
     Remove-Item -LiteralPath $work -Recurse -Force

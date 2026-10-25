@@ -3,7 +3,7 @@
 Executes production grouping methods with startup, manual move and overflow fixtures.
 #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$MapSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vcvars=$env:VCVARS
@@ -18,7 +18,7 @@ $work=Join-Path $tempRoot ('VRV-groups-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $orders=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitOrders.cpp'))
-    $map=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\MapUtils.h'))
+    $map=[IO.File]::ReadAllText($(if($MapSource) {(Resolve-Path -LiteralPath $MapSource).Path} else {Join-Path $repo 'src\shared\MapUtils.h'}))
     function Method([string]$Text,[string]$Signature) {
         $method=[regex]::Match($Text,'(?s)'+[regex]::Escape($Signature)+'.*?\n\}').Value
         if(-not $method) { throw "Grouping method was not found: $Signature" }

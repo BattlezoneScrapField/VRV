@@ -619,7 +619,9 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		else
 		{
 			// The row is visible only after the UI timer refreshed this mode.
-			if(m_PanelMode & 4) PodToggleRequest() = true;
+			if(m_PanelMode & 4) {
+				if(!(vrv::input::QueuedKeys() & vrv::input::KEY9)) PodToggleRequest() = true;
+			}
 			else IFace_ConsoleCmd("control.command.item9.trigger");
 		}
 		return true;
@@ -782,7 +784,7 @@ void UnitOrders::Init(void)
 	m_TailLoaded = false;
 	m_ApcTailFollows = false;
 	m_OptionsPrimed = false;
-	m_SecureMode = UnitDefense::SECURE_SIDE;
+	m_SecureMode = UnitDefense::SECURE_AGGRESSIVE; // the default: close the enemy perimeter
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 100;
 	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
@@ -1451,7 +1453,7 @@ int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int M
 		GetObjInfo(h, Get_GOClass, cls);
 		if(!IsFighterClass(cls)) return 0;
 	}
-	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, RepairPercent);
+	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, RepairPercent, &m_Heal);
 }
 
 int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness)
@@ -1528,7 +1530,7 @@ void UnitOrders::AdoptHunts(int TPS)
 		if(!pending.empty()) {
 			if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::NativeAdopt,GetCurWorld(),m_TurnCounter,
 				team,6,static_cast<int>(pending.size()),m_HuntMode,pending[0]);
-			m_Hunt.Start(team, pending, m_HuntMode, m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent);
+			m_Hunt.Start(team, pending, m_HuntMode, m_TurnCounter, TPS, m_Defense, m_Tail.settings.RepairPercent, &m_Heal);
 		}
 	}
 }
@@ -1646,11 +1648,24 @@ static std::vector<SoloTacticalCommand> &PublishedTacticalCommands(void)
 	return commands;
 }
 
+// UI worlds do not own the simulation's pod switch. Publish its actual state
+// once world zero has applied the requests; this cache never drives gameplay.
+static int &PublishedPodTeam(void)
+{
+	static int team = -1;
+	return team;
+}
+static bool &PublishedPodReady(void)
+{
+	static bool ready = false;
+	return ready;
+}
+
 static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int Repair, int Share, int Role, bool Menu)
 {
 	SoloTacticalCommand command = { Key, Team, Mode, Repair, Share, Role, {} };
 	command.panelEpoch=vrv::input::PanelEpoch();
-	if(Menu)
+	if(Menu && Key >= 6 && Key <= 8)
 	{
 		const int mode=IFace_GetInteger(Key==8?kOPT_SECURE_MODE_VAR:Key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
 		if(Key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=2)) command.mode=mode;
@@ -1775,6 +1790,7 @@ void UnitOrders::ClearTacticalInput(bool InterfaceReady)
 {
 	SoloTacticalQueue().clear();
 	PublishedTacticalCommands().clear();
+	PublishedPodReady()=false;
 	vrv::input::TakeQueuedKeys();
 	vrv::input::NativeSeenKeys()=0;
 	// A key already held across load/end is not a new press in the next UI.
@@ -1796,6 +1812,7 @@ bool UnitOrders::ToggleImmediateBuild(void)
 {
 	if(!m_ReactiveGoto || !CanUseTacticalInput() || !m_HealVars ||
 		m_AutoBuildPanelKind<1 || m_AutoBuildPanelKind>2) return false;
+	if(vrv::input::QueuedKeys() & vrv::input::KEY0) return true; // Same native press already captured.
 	const int kind=m_AutoBuildPanelKind;
 	if(IsNetworkOn()) AutoBuildToggleRequest()^=1<<(kind-1);
 	else m_ImmediateBuild[kind-1]=m_ImmediateBuild[kind-1]?0:1;
@@ -1820,6 +1837,7 @@ bool UnitOrders::NativeCommandKey(int Key)
 	if(!(m_PanelMode & mask)) return false;
 	if(Key==9)
 	{
+		if(vrv::input::QueuedKeys() & vrv::input::KEY9) return true;
 		if(IsNetworkOn()) PodToggleRequest()=true;
 		else ToggleAutoPods();
 	}
@@ -1924,7 +1942,10 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 {
 	if(GetCurWorld() != 0) return;
 	if(!CanUseTacticalInput()) { ClearTacticalInput(); return; }
-	const int tactical=vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8;
+	const int buildRequest=AutoBuildToggleRequest();AutoBuildToggleRequest()=0;
+	for(int kind=0;kind<2;++kind) if(buildRequest & (1<<kind)) m_ImmediateBuild[kind]=m_ImmediateBuild[kind]?0:1;
+	if(PodToggleRequest()) {PodToggleRequest()=false;ToggleAutoPods();}
+	const int tactical=vrv::input::KEY0|vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8|vrv::input::KEY9;
 	const int queued=vrv::input::QueuedKeys() & tactical;
 	vrv::input::QueuedKeys() &= ~tactical;
 	for(const auto &command:PublishedTacticalCommands())
@@ -1937,6 +1958,19 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 	commands.swap(SoloTacticalQueue());
 	for(const auto &command : commands)
 	{
+		if(command.key==0 || command.key==9)
+		{
+			if(command.team<=0 || command.team>=MAX_TEAMS || command.team!=GetLocalPlayerTeamNumber() || command.sequences.size()!=1) continue;
+			const Handle h=GetHandle(command.sequences[0]);
+			if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h)!=command.team) continue;
+			char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+			const int kind=IsClass(cls,"CLASS_RECYCLER")?1:IsClass(cls,"CLASS_FACTORY")?2:0;
+			if(command.key==0 && kind && kind==command.mode) {
+				m_ImmediateBuild[kind-1]=m_ImmediateBuild[kind-1]?0:1;
+				VrvLog("AutoBuild: producer %d kind %d immediate %s",h,kind,m_ImmediateBuild[kind-1]?"on":"off");
+			} else if(command.key==9 && kind==1) ToggleAutoPods();
+			continue;
+		}
 		std::vector<Handle> units;
 		units.reserve(command.sequences.size());
 		for(int sequence : command.sequences) units.push_back(GetHandle(sequence));
@@ -1952,6 +1986,11 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		if(command.key==7 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
 			ShowVrvMessage("Defend: no eligible unit or safe perimeter position; previous orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
+	}
+	PublishedPodTeam()=m_Tail.podTeam;PublishedPodReady()=true;
+	if(m_HealVars) {
+		IFace_SetInteger("vrv.orders.immediaterecycler",m_ImmediateBuild[0]);
+		IFace_SetInteger("vrv.orders.immediatefactory",m_ImmediateBuild[1]);
 	}
 }
 
@@ -2015,7 +2054,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		mode &= ~4;
 	m_PanelMode = mode;
 	const bool showPod = (mode & 4) != 0;
-	const bool podOn = (m_Tail.podTeam < 0) || (m_Tail.podTeam == localTeam);
+	const int podTeam=IsNetworkOn() && PublishedPodReady()?PublishedPodTeam():m_Tail.podTeam;
+	const bool podOn = (podTeam < 0) || (podTeam == localTeam);
 	const char *names[] = { "VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand6",
 		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc" };
 	char nativeSix[80]="";
@@ -2087,15 +2127,15 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// QueueKey only sets a bit inside the engine callback. Publish identities
 	// and settings beforehand, and never replace them while that bit is pending.
 	// Re-reading IsSelected after native dispatch lost the full group (T-334).
-	if(!(vrv::input::QueuedKeys() & (vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8)))
+	if(!vrv::input::QueuedKeys())
 	{
 		auto &commands=PublishedTacticalCommands();
 		commands.clear();
-		for(int key:{6,7,8})
+		for(int key:{0,6,7,8,9})
 		{
 			if(!(published & vrv::input::KeyBit(key))) continue;
 			auto command=CapturePanelCommand(key,localTeam,
-				key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode,m_Tail.settings.RepairPercent,
+				key==0?m_AutoBuildPanelKind:key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode,m_Tail.settings.RepairPercent,
 				key==6?m_TurretDefendShare:m_TurretSecureShare,mode & 120,m_HealVars);
 			if(!command.sequences.empty()) commands.push_back(std::move(command));
 		}
@@ -2197,13 +2237,6 @@ void UnitOrders::Execute(int TPS)
 	m_LastTPS = TPS;
 	const bool localInputs = !IsNetworkOn();
 	const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput());
-	if(GetCurWorld()==0 && AutoBuildToggleRequest()) {
-		const int request=AutoBuildToggleRequest();AutoBuildToggleRequest()=0;
-		if(CanUseTacticalInput()) for(int kind=0;kind<2;++kind) if(request&(1<<kind)) {
-			m_ImmediateBuild[kind]=m_ImmediateBuild[kind]?0:1;
-			VrvLog("AutoBuild: %s immediate %s",kPRODUCER_NAME[kind+1],m_ImmediateBuild[kind]?"on":"off");
-		}
-	}
 	// The engine's command dispatch only queues the tactical keys; the panel
 	// and the orders stay here, after the UI state settles. No IFace call runs
 	// inside the dispatch: re-entering the command machinery from its own
@@ -2215,37 +2248,9 @@ void UnitOrders::Execute(int TPS)
 		// The order was given from the panel's dispatch, where a cancel is
 		// dropped: close the menu here, after the UI state has settled.
 		FlushTacticalMenuClose();
-		// Tactical digits use the pre-dispatch snapshot in ApplyTacticalInput.
-		const int queued=vrv::input::QueuedKeys() & (vrv::input::KEY0|vrv::input::KEY9);
-		vrv::input::QueuedKeys() &= ~queued;
-		for(int key:{0,9})
-		{
-			if(!(queued & vrv::input::KeyBit(key))) continue;
-			// The row was listed when the key was pressed. Apply exactly what
-			// that row does today; the panel may have changed since.
-			if(NativeCommandKey(key))
-			{
-				VrvLog("Native key %d: applied, panel mode %d kind %d",key,m_PanelMode,m_AutoBuildPanelKind);
-				continue;
-			}
-			// The key now means a selected unit, not a panel command. Dropping
-			// it is what keeps squad member selection untouched. Nothing is
-			// re-triggered here: the engine already ran its own command when
-			// the key was pressed, and a second trigger would issue it twice.
-			if(vrv::input::NativeUnitRow(key)) continue;
-			VrvLog("Native key %d: no VRV row now, native action already ran",key);
-		}
-	}
-	if(localAutomation && m_HealVars) {
-		IFace_SetInteger("vrv.orders.immediaterecycler",m_ImmediateBuild[0]);
-		IFace_SetInteger("vrv.orders.immediatefactory",m_ImmediateBuild[1]);
+		// Producer and tactical keys all use their pre-dispatch snapshot.
 	}
 	ApplyTacticalInput(TPS);
-	if(IsNetworkOn() && (GetCurWorld() == 0) && PodToggleRequest())
-	{
-		PodToggleRequest() = false;
-		if(CanUseTacticalInput()) ToggleAutoPods();
-	}
 	// The native UI timer owns the shared command rows. Simulation worlds
 	// have different selection flags and cannot repaint that local panel.
 	if(localAutomation) UpdateCommandPanel(false);
@@ -2304,6 +2309,8 @@ void UnitOrders::Execute(int TPS)
 		IFace_SetInteger(kFORCE_GOTO_VAR, 0);
 	}
 
+	// Refresh medic assignments and retreat state before hunters choose resupply.
+	m_Heal.Execute(m_TurnCounter, TPS, m_Defense);
 	if(m_ReactiveGoto)
 	{
 		if(localAutomation && m_MenuOptions)
@@ -2335,7 +2342,7 @@ void UnitOrders::Execute(int TPS)
 		if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TPS);
 		// The controller consumes saved world state, never local input. Existing
 		// host-created jobs must also progress after a subsequent player joins.
-		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense);
+		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense, false, &m_Heal);
 		if((m_TurnCounter % (3 * TPS)) < kCHECK_TURNS)
 		{
 			// Ensure all human-team fighters (including loaded saves or >128 total map units)
@@ -2459,8 +2466,6 @@ void UnitOrders::Execute(int TPS)
 	}
 	while((m_NumScavs > 0) && (m_Scav[m_NumScavs - 1] == 0))
 		--m_NumScavs;
-
-	m_Heal.Execute(m_TurnCounter, TPS, m_Defense);
 
 	// The shared automation settings also apply to defenders in MPI.
 	m_Defense.SetRepairRatio(m_ReactiveGoto ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
@@ -4405,7 +4410,7 @@ void UnitOrders::Options(int TPS)
 			IFace_SetInteger(kOPT_TURRET_DEFEND_SHARE_VAR, m_TurretDefendShare);
 			m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 			if(!m_TailLoaded) m_SecureMode = IFace_GetInteger(kOPT_SECURE_MODE_VAR);
-			if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
+			if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 			IFace_SetInteger(kOPT_SECURE_MODE_VAR, m_SecureMode);
 			m_Defense.SetSecureMode(GetLocalPlayerTeamNumber(), m_SecureMode);
 			if(!m_TailLoaded) m_HuntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
@@ -5475,7 +5480,7 @@ void UnitOrders::UpdateHunter(int f, int TPS)
 		else if(m_Tail.huntOn[f] || (command == CMD_NONE) || (command == CMD_HUNT) || (command == CMD_ATTACK))
 		{
 			const bool needHealth = (m_Tail.settings.RepairPercent > 0) && (health < m_Tail.settings.RepairPercent / 100.0f);
-			const bool needAmmo = usesAmmo && (ammo <= 0.08f);
+			const bool needAmmo = usesAmmo && (ammo <= 0.08f) && !m_Heal.FieldMedic(h);
 			if((needHealth || needAmmo) && (m_TurnCounter >= m_HuntRepairRetry[f]))
 			{
 				bool depot = false;
@@ -5927,7 +5932,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_HuntMode = HuntTactics::CHAOS;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
 	m_AutoTarget = 0;
-	m_SecureMode = UnitDefense::SECURE_SIDE;
+	m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;
 	memset(m_HuntTarget, 0, sizeof(m_HuntTarget));
 	ResetTail();
@@ -6056,7 +6061,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 		return false;
 	if(hasImmediate && (!Read(m_ImmediateBuild,2) || m_ImmediateBuild[0]<0 || m_ImmediateBuild[0]>1 || m_ImmediateBuild[1]<0 || m_ImmediateBuild[1]>1)) return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
-	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_SIDE;
+	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
 	return true;
 }

@@ -13,6 +13,7 @@
 #undef private
 #include "ControllerFixtureInit.h"
 #include "VrvPreferences.h"
+#include "EngineCommandInput.h"
 static std::map<std::string,int> menu;
 static std::wstring output;
 static std::vector<unsigned char> bytes;
@@ -53,7 +54,7 @@ void ConvertHandles(Handle*,int) {}
 bool Write(const void *p,int n) { const auto *b=(const unsigned char*)p; bytes.insert(bytes.end(),b,b+n); return true; }
 bool Read(void *p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy(p,bytes.data()+cursor,n); cursor+=n; return true; }
 UnitDefense::UnitDefense() { Init(); }
-void UnitDefense::Init() { InitDefenseFixture(*this); }
+void UnitDefense::Init() { InitDefenseFixture(*this); for(int team=1;team<MAX_TEAMS;++team) SetSecureMode(team,SECURE_AGGRESSIVE); }
 bool UnitDefense::SaveTail(bool) { int marker=1234; return Write(&marker,1); }
 bool UnitDefense::LoadTail(bool mission, bool) { int marker; return mission || (Read(&marker,1) && marker==1234); }
 HealAll::HealAll() { Init(); }
@@ -338,7 +339,7 @@ int main(int argc,char **argv) {
         source.m_Jets[3].burnLeft=2;source.m_Jets[3].burnTotal=8;source.m_Jets[3].burnUsed=6;source.m_Jets[3].coolLeft=17;source.m_Jets[3].coolTotal=30;source.m_Jets[3].armed=false;source.m_JetShip[3]=321;
         { Shield::State hit; hit.capacity=200; hit.points=50; hit.rechargeLeft=300; source.m_Shields[654]=hit; }
         // Another team's Secure Pools mode (the sole host's own orders for it).
-        source.m_Defense.SetSecureMode(4,UnitDefense::SECURE_AGGRESSIVE);
+        source.m_Defense.SetSecureMode(4,UnitDefense::SECURE_SIDE);
         // A medic's last order from Heal All, inside the handoff window.
         source.m_Heal.m_OrderTurn[2]=777;
         source.m_ImmediateBuild[0]=1;source.m_ImmediateBuild[1]=0;
@@ -364,7 +365,7 @@ int main(int argc,char **argv) {
             "HNTG: a joining player continues each team's jet burn, its use and cooldown");
         Check(restored.m_Shields.size()==1&&restored.m_Shields.count(654)&&restored.m_Shields[654].capacity==200&&restored.m_Shields[654].points==50&&
             restored.m_Shields[654].rechargeLeft==300,"HNTH: a joining player continues every craft's shield and its recharge");
-        Check(restored.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE,
+        Check(restored.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_SIDE,
             "HNTI: a joining player runs every team's Secure Pools mode as the host does");
         Check(restored.m_Heal.m_OrderTurn[2]==777,"HNTJ: a joining player keeps each medic's handoff window as the host does");
         Check(restored.m_ImmediateBuild[0]==1&&restored.m_ImmediateBuild[1]==0,"save/join preserves independent producer AutoBuild switches");
@@ -396,7 +397,7 @@ int main(int argc,char **argv) {
             // HNTI is HNTJ without the Heal All trucks' order turns at its end.
             historical.resize(historical.size()-HealAll::MAX_TRUCKS*sizeof(int));
             const int tag18=0x49544E48;memcpy(historical.data(),&tag18,4);bytes=historical;cursor=0;
-            UnitOrders old18;Check(old18.LoadTail(false)&&cursor==bytes.size()&&old18.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE&&
+            UnitOrders old18;Check(old18.LoadTail(false)&&cursor==bytes.size()&&old18.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_SIDE&&
                 old18.m_Heal.m_OrderTurn[2]==0,"HNTI loads its exact layout and reads no order turns");
             originalTag=tag18;
         }
@@ -405,7 +406,7 @@ int main(int argc,char **argv) {
             historical.resize(historical.size()-MAX_TEAMS*sizeof(int));
             const int tag17=0x48544E48;memcpy(historical.data(),&tag17,4);bytes=historical;cursor=0;
             UnitOrders old17;Check(old17.LoadTail(false)&&cursor==bytes.size()&&old17.m_Shields.size()==1&&
-                old17.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_SIDE,"HNTH loads its exact layout; other teams' Secure Pools modes stay the default");
+                old17.m_Defense.GetSecureMode(4)==UnitDefense::SECURE_AGGRESSIVE,"HNTH loads its exact layout; other teams' Secure Pools modes stay the default");
             originalTag=tag17;
         }
         if(originalTag==0x48544E48) {

@@ -60,9 +60,11 @@ class UnitDefense
 {
 public:
 	enum { MAX_UNITS = 65536, MAX_TURRETS = 65536, LEGACY_MAX_UNITS = 192, LEGACY_MAX_TURRETS = 96 };
+	// Aggressive is the default (owner's call: Secure Pools should close the
+	// enemy's perimeter, not sit by its pools).
 	enum SecureMode { SECURE_SIDE, SECURE_MID, SECURE_AGGRESSIVE };
-	void SetSecureMode(int Team, int Mode) { if((Team > 0) && (Team < MAX_TEAMS)) m_SecureMode[Team] = ((Mode >= SECURE_SIDE) && (Mode <= SECURE_AGGRESSIVE)) ? Mode : SECURE_SIDE; }
-	int GetSecureMode(int Team) const { return ((Team > 0) && (Team < MAX_TEAMS)) ? m_SecureMode[Team] : SECURE_SIDE; }
+	void SetSecureMode(int Team, int Mode) { if((Team > 0) && (Team < MAX_TEAMS)) m_SecureMode[Team] = ((Mode >= SECURE_SIDE) && (Mode <= SECURE_AGGRESSIVE)) ? Mode : SECURE_AGGRESSIVE; }
+	int GetSecureMode(int Team) const { return ((Team > 0) && (Team < MAX_TEAMS)) ? m_SecureMode[Team] : SECURE_AGGRESSIVE; }
 
 	UnitDefense(void);
 	void Init(void);
@@ -89,6 +91,9 @@ public:
 	bool PrepareOrder(int Team, const std::vector<Handle> &Units, bool AllowTurrets);
 	// Starts Secure Pools (key 8) for Turrets of Team: drives to empty
 	// enemy-side scrap pools or enemy extractors, prioritizing map-edge pools and routing around mid.
+	// Aggressive (the default) closes the enemy base's perimeter first: the
+	// turrets ring it evenly, one per post, just outside its own guns' reach,
+	// so every way out of the base is covered; pools take what is left.
 	int StartSecureTurrets(int Team, const Handle *Turrets, int NumTurrets, const Handle *Pools, int NumPools, int Mode = -1);
 	// Starts Secure Pools (key 8) for combat units of Team: distributes all units across
 	// empty scrap pools and enemy extractors, routing around mid.
@@ -191,9 +196,12 @@ private:
 	{
 		Handle h;
 		int job;            // TURRET_*
-		Handle pool;        // the extractor (Defend Pools) or deposit (Secure Pools)
-		int slot;           // pool angle; Secure also stores (accepted mode+1)*kNUM_SLOTS
-		float x, z;         // its place at the pool
+		// the extractor (Defend Pools) or deposit (Secure Pools); a perimeter
+		// post keeps the base it rings
+		Handle pool;
+		int slot;           // pool angle; Secure also stores (accepted mode+1)*kNUM_SLOTS;
+		                    // a perimeter post stores its place on the ring
+		float x, z;         // its place at the pool (or on the ring)
 		float viaX, viaZ;   // edge waypoint before its place (0 = direct)
 		int started;
 		int deployOrdered;
@@ -313,6 +321,7 @@ private:
 	bool CheckOrders(int u);
 	void GiveGoto(int u, const Vector &Where);
 	void GiveAttack(int u, Handle Enemy);
+	bool HoldDefendDistance(int u, Handle Enemy);
 	void GiveDefend(int u, Handle Who);
 	void Patrol(int u, const TeamView &V, int TPS);
 	Vector PicketPlace(const TeamView &V, int Slot) const;
@@ -321,6 +330,9 @@ private:
 	int RoamerIndex(const TeamView &V, Handle h) const;
 
 	void StartTurrets(int Team);
+	// Aggressive Secure Pools: posts on a ring around every live enemy base,
+	// and the turret indices (m_Turret) that took them, marked in Done.
+	int StartRingTurrets(int Team, const int *Idx, int Count, char *Done, int Limit);
 	bool SendToPoolPlace(int t, Handle Pool, const Vector &Center, int Count, int Team);
 	void RebalancePoolTurrets(int Team);
 	bool SecurePoolSafe(int Team, const Vector &From, const Vector &To, Handle Pool, int Mode = -1, bool Combat = false,

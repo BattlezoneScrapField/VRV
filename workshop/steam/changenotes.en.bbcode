@@ -1,3 +1,12 @@
+[h2]VRV 0.3.17 - tactical automation and perimeter defense[/h2]
+[list]
+[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Service Pod (9) toggle reliably in multiplayer across worlds with immediate caption updates.
+[*][b]Command Input ABI[/b]: Native command dispatch fixed for release builds, keeping keys 1-0 and Tab/Space working in every build configuration.
+[*][b]Perimeter Defense[/b]: Secure Pools in Aggressive mode (now default) forms an evenly spaced ring of turrets around enemy bases outside defensive weapon reach.
+[*][b]Defend Turret Repairs[/b]: Damaged Defend turrets retreat to nearby service trucks or depots for repair and return to station.
+[*][b]Extreme Score Guard[/b]: Fixed the negative score bug (-2147483647) on kills with proper ODF cost fallback.
+[*][b]Betty Radio Mute[/b]: Betty Off toggle in Instant Action and MPI silences spoken radio announcements and clears queued events.
+[/list]
 [h2]VRV 0.3.16 - network games[/h2]
 [list]
 [*][b]No stalls[/b]: a network game loads every kind of object before it starts; VRV's wrecks, jet puffs and shield glints loaded later and the game hitched at the first of each (console: UHOH: MP late-loading). They load with the game now.
@@ -32,16 +41,4 @@
 [*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
 [*][b]Computer bases[/b] keep power plants and other important buildings behind the recycler, close together, never ahead of its line; the base faces the nearest enemy base instead of a player flying about. The tactics' plants and relay bunkers stand behind the pool and its tower.
 [*][b]Heal All base calls[/b] come sooner: recycler below 65 % (was 50 %), factory 50 % (was 30 %), any other building 35 % (was never). A profile with the old defaults takes the new ones once.
-[/list]
-[h2]VRV 0.3.11 - computer tactics and gun towers, Computer Scrap, splash screens[/h2]
-[list]
-[*][b]Computer tactics[/b]: once a computer has its factory it raids your scavengers and extractors round a flank, patrols its pools in pairs, lays ambushes on the way to its base (on Hard it also falls back through them) and fortifies its pools with gun towers paid from its own scrap. Easy plays like a new player, Medium the balanced game, Hard a veteran's.
-[*][b]Gun towers for every race[/b]: ISDF builds power, a relay bunker and the tower; Scion spires; Hadean a generator and a spike; Cerberi what its tower needs. Constructors take one or two escorts, keep to their own half and turn home when outnumbered.
-[*][b]Computer Scrap[/b] on the Instant Action screen: None, Low, Normal (default), High or Max. Computer Force now only sets the starting force.
-[*][b]Computer turrets[/b] hold Defend posts and Secure Pools like yours, stop to answer fire on their way and no longer wander between posts. Craft stuck on a cliff wall hop to flat ground; Scion sonic cannons morph to wave only against heavy tanks.
-[*][b]New turrets[/b] (Esc > VRV Orders): Defend (default), Defend Pools or Secure Pools. Secure Pools and Defend Pools send all selected turrets by default; turrets left over or without a safe pool take Defend posts, and new turrets no longer bunch on one post.
-[*][b]Scavengers[/b]: Scavenge is a job of its own, and a free scavenger collects loose scrap near the base first. A hurt undeployed turret given Defend repairs before it takes its post; on Easy a hurt craft gets a "Pick up pod" marker instead of repeated Go To orders.
-[*][b]APCs[/b]: 6 starts Air Raid in the Workshop item too, and VRV draws the "6 Air Raid" row; Go To Nav works; the ground wait after a drop is a setting (10-120 s, default 30 s) in Esc > VRV Heal All & APC.
-[*][b]19 splash screens[/b], a different one at each start, the whole picture on 16:9 (black bars where it is wider). vacuum34's sound pack, and vacuum34's 10 maps at the top of the map lists as "(vac34) <name>".
-[*]Defaults: Auto Target on, field of view 90, anisotropic filtering 16. Hover Aces Advanced never shows out-of-range values; hunters waiting at home take the first pod that appears.
 [/list]

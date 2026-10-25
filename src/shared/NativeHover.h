@@ -4,14 +4,20 @@
 namespace vrv { namespace hover {
 using Predictor=void (*)(void*,int,int);
 using Snapshot=void (*)(void*,int,int);
-inline void* predictionOwner=nullptr;
-inline Predictor predictor=nullptr;
-inline Snapshot snapshot=nullptr;
-inline void RegisterPrediction(void* owner,Predictor callback,Snapshot copy) {predictionOwner=owner;predictor=callback;snapshot=copy;}
-inline void ForgetPrediction(void* owner) {if(predictionOwner==owner) {predictionOwner=nullptr;predictor=nullptr;snapshot=nullptr;}}
-inline void PredictWorld(int world,int turn) {if(predictor && predictionOwner) predictor(predictionOwner,world,turn);}
-inline void CopyPrediction(int sequence,int world) {if(snapshot && predictionOwner) snapshot(predictionOwner,sequence,world);}
-inline void ClearPrediction() {predictionOwner=nullptr;predictor=nullptr;snapshot=nullptr;}
+// Aces and APCs share the existing native world/snapshot boundary. Registering
+// either controller must retain the other's trajectory and lifecycle callback.
+struct PredictionSlot {void* owner=nullptr;Predictor predict=nullptr;Snapshot copy=nullptr;};
+inline PredictionSlot predictionSlots[2];
+inline bool RegisterPrediction(void* owner,Predictor callback,Snapshot copy) {
+    if(!owner) return false;
+    for(auto& slot:predictionSlots) if(slot.owner==owner) {slot={owner,callback,copy};return true;}
+    for(auto& slot:predictionSlots) if(!slot.owner) {slot={owner,callback,copy};return true;}
+    return false;
+}
+inline void ForgetPrediction(void* owner) {for(auto& slot:predictionSlots) if(slot.owner==owner) slot={};}
+inline void PredictWorld(int world,int turn) {for(const auto& slot:predictionSlots) if(slot.predict) slot.predict(slot.owner,world,turn);}
+inline void CopyPrediction(int sequence,int world) {for(const auto& slot:predictionSlots) if(slot.copy) slot.copy(slot.owner,sequence,world);}
+inline void ClearPrediction() {for(auto& slot:predictionSlots) slot={};}
 // The native per-object suspension altitude is part of the engine's saved
 // and predicted state. Keep the original separately so a rest, pilot takeover
 // or settings change can return ownership to the unmodified suspension.

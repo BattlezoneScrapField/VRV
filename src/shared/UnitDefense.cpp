@@ -150,7 +150,16 @@ static const int kTAIL_TAG3 = 0x33464544; // DEF3: expanded counted unit/turret 
 enum { ROLE_NONE, ROLE_GUARD, ROLE_ESCORT, ROLE_PICKET, ROLE_SECURE, NUM_ROLES };
 enum { STATE_PATROL, STATE_RESPOND, STATE_STRIKE, STATE_REPAIR };
 enum { TURRET_NONE, TURRET_MOVING, TURRET_ON_STATION, TURRET_SECURE_MOVING, TURRET_SECURE_ON_STATION,
-	TURRET_BASE_MOVING, TURRET_BASE_ON_STATION };
+	TURRET_BASE_MOVING, TURRET_BASE_ON_STATION, TURRET_RING_MOVING, TURRET_RING_ON_STATION };
+
+// Aggressive Secure Pools rings each enemy base with this many posts, evenly
+// spread, so one turret per post closes every way out.
+static const int kRING_POSTS = 8;
+// The ring stands just outside the base's own guns (WeaponReach + margin), as
+// deep as that allows: this floor and ceiling keep posts on the map.
+static const float kRING_MIN = 150.0f;
+static const float kRING_MAX = 320.0f;
+static const float kRING_REACH_MARGIN = 45.0f;
 
 // A turret job as saved.
 struct SavedTurret
@@ -463,7 +472,8 @@ UnitDefense::UnitDefense(void)
 
 void UnitDefense::Init(void)
 {
-	memset(m_SecureMode, 0, sizeof(m_SecureMode));
+	for(int team = 0; team < MAX_TEAMS; ++team)
+		m_SecureMode[team] = SECURE_AGGRESSIVE;
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
 	m_Unit.clear();
 	m_Turret.clear();
@@ -751,11 +761,10 @@ bool UnitDefense::StartBaseTurret(Handle h, int Deepness, bool Computer)
 	T.started=m_Turn; T.deployOrdered=0; T.fight=0; T.fightStarted=0;
 	T.shotSeen=GetLastEnemyShot(h); T.orderCmd=CMD_GO;
 	T.repairSpot=0;
-	// Undeployed and hurt below the repair threshold (Esc > VRV Orders): to a
-	// pod or the bay first, then to the post (UpdateTurret). A deployed
-	// turret on its post is left where it is.
+	// Hurt below the global repair threshold: to a pod/bay first, then back
+	// to the reserved post. Goto also packs a deployed turret for this trip.
 	const float health = GetHealth(h);
-	if(!IsDeployed(h) && (m_RepairRatio > 0.0f) && (health < m_RepairRatio))
+	if((m_RepairRatio > 0.0f) && (health < m_RepairRatio))
 	{
 		bool depot = false;
 		const Handle spot = RepairSpot(team, from, kREPAIR_POD_RANGE, depot, true, false);
@@ -831,7 +840,8 @@ bool UnitDefense::RestoreDefendOrder(Handle h)
 		Turret &T = m_Turret[t];
 		if((T.h != h) || (T.job == TURRET_NONE))
 			continue;
-		if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION))
+		if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION) ||
+			(T.job == TURRET_RING_ON_STATION))
 			Deploy(h);
 		else
 		{
@@ -1403,7 +1413,9 @@ bool UnitDefense::SecureRoute(int Team, const Vector &From, const Vector &To, Ha
 	const float offsets[] = { 220.0f, 360.0f, 520.0f, 720.0f, 950.0f };
 	float bestLength = 1.0e30f;
 	for(int ring = 0; ring < (int)(sizeof(offsets)/sizeof(offsets[0])); ++ring)
-		for(int step = 1; step <= 3; ++step)
+		// A post behind the enemy needs a waypoint beyond its far side;
+		// waypoints only between start and goal cut through the base's guns.
+		for(int step = 1; step <= 6; ++step)
 			for(int side = -1; side <= 1; side += 2)
 			{
 				const float fraction = 0.25f * step;
@@ -2255,9 +2267,72 @@ void UnitDefense::GiveGoto(int u, const Vector &Where)
 	U.orderZ = Where.z;
 }
 
+// Native Attack may pursue past its initial firing position. A lone Defend
+// guard must not chase into fixed guns merely because its response leash is
+// still valid. Count live nearby combat support, then hold outside every gun.
+bool UnitDefense::HoldDefendDistance(int u, Handle Enemy)
+{
+	Unit &U=m_Unit[u];
+	if(U.role==ROLE_SECURE || !IsEnemyOf(GetTeamNum(U.h),Enemy)) return false;
+	const int team=GetTeamNum(U.h);
+	const Vector pos=PositionOf(U.h),target=PositionOf(Enemy);
+	int guns=0;
+	for(int g=0;g<m_NumGuns;++g) {
+		const Handle h=m_Gun[g].h;
+		if(!IsEnemyOf(team,h) || (!IsBuilding(h) && !IsDeployed(h)) || !IsPowered(h)) continue;
+		const float reach=WeaponReach(h,m_Turn);
+		if(reach>0 && (DistanceXZ(PositionOf(h),target)<reach+80 || DistanceXZ(PositionOf(h),pos)<reach+80)) ++guns;
+	}
+	if(!guns) return false;
+	int friends=1,foes=0;
+	for(int f=0;f<m_NumFoes;++f) {
+		const Foe &craft=m_Foe[f];
+		if(craft.h==U.h || !IsAlive2(craft.h) || craft.soft) continue;
+		char cls[64]="";GetObjInfo(craft.h,Get_GOClass,cls);
+		if(!IsDefendClass(cls)) continue;
+		const int otherTeam=GetTeamNum(craft.h);
+		if((otherTeam==team || IsTeamAllied(team,otherTeam)) && GetHealth(craft.h)>=0.35f &&
+			DistanceXZ(PositionOf(craft.h),pos)<160 && TerrainView(pos,PositionOf(craft.h))) ++friends;
+		else if(IsEnemyOf(team,craft.h) && DistanceXZ(PositionOf(craft.h),target)<160) ++foes;
+	}
+	if(friends>=3 && friends>=guns+foes+1) return false;
+	Vector wanted=pos;
+	for(int pass=0;pass<4;++pass) for(int g=0;g<m_NumGuns;++g) {
+		const Handle h=m_Gun[g].h;
+		if(!IsEnemyOf(team,h) || (!IsBuilding(h) && !IsDeployed(h)) || !IsPowered(h)) continue;
+		const float reach=WeaponReach(h,m_Turn);
+		if(reach<=0) continue;
+		const Vector gun=PositionOf(h);
+		float dx=wanted.x-gun.x,dz=wanted.z-gun.z,d=sqrtf(dx*dx+dz*dz);
+		if(d>=reach+45) continue;
+		if(d<0.01f) {dx=pos.x-target.x;dz=pos.z-target.z;d=sqrtf(dx*dx+dz*dz);}
+		if(d<0.01f) {dx=-1;dz=0;d=1;}
+		wanted=OnGround(gun.x+dx/d*(reach+45),gun.z+dz/d*(reach+45));
+	}
+	Vector place;
+	bool safe=DefenseGround(pos,wanted,place) && DefenseArea().Inside(place);
+	for(int g=0;g<m_NumGuns && safe;++g) {
+		const Handle h=m_Gun[g].h;
+		if(IsEnemyOf(team,h) && (IsBuilding(h) || IsDeployed(h)) && IsPowered(h)) {
+			const float reach=WeaponReach(h,m_Turn);
+			if(reach>0 && DistanceXZ(PositionOf(h),place)<reach+40) safe=false;
+		}
+	}
+	if(safe && DistanceXZ(pos,place)>12) GiveGoto(u,place);
+	else {
+		if(GetCurrentCommand(U.h)!=CMD_NONE) Stop(U.h,kPLAYER_PRIORITY);
+		U.orderCmd=CMD_NONE;U.orderWho=0;
+	}
+	U.target=Enemy;
+	const float ownReach=WeaponReach(U.h,m_Turn);
+	if(ownReach>0 && DistanceXZ(pos,target)<ownReach*0.95f && TerrainView(pos,target)) FireAt(U.h,Enemy,true);
+	return true;
+}
+
 void UnitDefense::GiveAttack(int u, Handle Enemy)
 {
 	Unit &U = m_Unit[u];
+	if(HoldDefendDistance(u,Enemy)) return;
 	if((U.orderCmd == CMD_ATTACK) && (U.orderWho == Enemy) && (GetCurrentCommand(U.h) == CMD_ATTACK))
 		return;
 	Attack(U.h, Enemy, kPLAYER_PRIORITY);
@@ -2422,7 +2497,8 @@ bool UnitDefense::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 			continue;
 		if(T.job == TURRET_NONE)
 			return false;
-		if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION))
+		if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION) ||
+			(T.job == TURRET_RING_ON_STATION))
 			return (Cmd == CMD_NONE) || (Cmd == CMD_DEPLOY) || (Cmd == CMD_ATTACK) || (Cmd == CMD_UNDEPLOY) ||
 				(Cmd == CMD_HUNT && IsDeployed(T.h));
 		if((Cmd == CMD_NONE) || (Cmd == CMD_HUNT) || (Cmd == CMD_STOP) || (Cmd == CMD_DEPLOY) || (Cmd == CMD_UNDEPLOY))
@@ -2885,6 +2961,8 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 
 	if(UpdateRepair(u, TPS))
 		return;
+	if((U.state==STATE_RESPOND || U.state==STATE_STRIKE) && HoldDefendDistance(u,U.target))
+		return;
 
 	if(U.state == STATE_PATROL && U.orderCmd == CMD_GO && GetCurrentCommand(U.h) == CMD_GO)
 	{
@@ -3342,10 +3420,12 @@ void UnitDefense::StartTurrets(int Team)
 		const Handle h = m_Turret[t].h;
 		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurrentCommand(h) != CMD_HUNT))
 			continue;
-		if(((m_Turret[t].job == TURRET_SECURE_MOVING) || (m_Turret[t].job == TURRET_BASE_MOVING)) &&
+		if(((m_Turret[t].job == TURRET_SECURE_MOVING) || (m_Turret[t].job == TURRET_BASE_MOVING) ||
+			(m_Turret[t].job == TURRET_RING_MOVING)) &&
 			((m_Turn - m_Turret[t].started) <= kHOLD_GRACE_SECONDS * m_TPS))
 			continue;
-		if(IsDeployed(h) && (m_Turret[t].job == TURRET_SECURE_ON_STATION || m_Turret[t].job == TURRET_BASE_ON_STATION))
+		if(IsDeployed(h) && (m_Turret[t].job == TURRET_SECURE_ON_STATION || m_Turret[t].job == TURRET_BASE_ON_STATION ||
+			m_Turret[t].job == TURRET_RING_ON_STATION))
 			continue; // Native deployment may leave Hunt visible; explicit role orders cancel the job first.
 		fresh[numFresh++] = t;
 	}
@@ -3611,6 +3691,177 @@ void UnitDefense::RebalancePoolTurrets(int Team)
 	}
 }
 
+// Aggressive Secure Pools closes the enemy base instead of visiting its
+// pools: every live enemy base gets a ring of kRING_POSTS posts just outside
+// its own guns' reach, and the turrets take one post each in canonical order,
+// so the spread around the base stays even whatever order the peers
+// registered the craft in. A post that cannot see the base is dropped: such a
+// turret blocks no way out of it. Turrets left over after the ring go on to
+// the pools (StartSecureTurrets below), so the pools are the second priority.
+int UnitDefense::StartRingTurrets(int Team, const int *Idx, int Count, char *Done, int Limit)
+{
+	if((Idx == NULL) || (Done == NULL) || (Count <= 0) || (Limit <= 0) || (Team <= 0) || (Team >= MAX_TEAMS))
+		return 0;
+	const DefenseArea area;
+	int started = 0;
+	// Keep deployed, still valid posts before spending a limited share on
+	// mobile turrets. All other selected reservations may be reassigned.
+	std::set<int> reassign;
+	for(int i = 0; i < Count; ++i)
+	{
+		if(Idx[i] < 0 || Idx[i] >= m_NumTurrets) return 0;
+		const Turret &T = m_Turret[Idx[i]];
+		const Vector place(T.x, 0, T.z);
+		if(!Done[i] && started < Limit && T.job == TURRET_RING_ON_STATION && IsDeployed(T.h) &&
+			IsEnemyOf(Team, T.pool) && area.Inside(place) && IsFlatGround(T.x,T.z) &&
+			SecurePoolSafe(Team,place,place,0,SECURE_AGGRESSIVE,false,true))
+		{ Done[i] = true; ++started; }
+		if(!Done[i]) reassign.insert(Idx[i]);
+	}
+	if(started >= Limit) return started;
+	enum { MAX_RING_POSTS = kRING_POSTS * MAX_TEAMS };
+	Handle baseHandle[MAX_TEAMS];
+	Vector basePos[MAX_TEAMS];
+	int numBases = 0;
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if((t == Team) || IsTeamAllied(Team, t))
+			continue;
+		Handle eb = LiveSlot(t, DLL_TEAM_SLOT_RECYCLER);
+		if(eb == 0)
+			eb = LiveSlot(t, DLL_TEAM_SLOT_FACTORY);
+		if((eb == 0) || !IsAround(eb))
+			continue;
+		baseHandle[numBases] = eb;
+		basePos[numBases] = PositionOf(eb);
+		++numBases;
+	}
+	if(numBases == 0)
+		return 0; // no base to close: the pools take the turrets
+	Vector posts[MAX_RING_POSTS];
+	Handle postBase[MAX_RING_POSTS];
+	int postSlot[MAX_RING_POSTS];
+	struct Reservation { Vector pos; Handle base; };
+	std::vector<Reservation> reserved;
+	for(int t = 0; t < m_NumTurrets; ++t)
+	{
+		const Turret &T = m_Turret[t];
+		if(!reassign.count(t) && IsAround(T.h) &&
+			(GetTeamNum(T.h) == Team || IsTeamAllied(Team,GetTeamNum(T.h))) &&
+			(T.job == TURRET_RING_MOVING || T.job == TURRET_RING_ON_STATION))
+			reserved.push_back(Reservation{Vector(T.x,0,T.z),T.pool});
+	}
+	int numPosts = 0;
+	for(int b = 0; b < numBases; ++b)
+	{
+		float reach = WeaponReach(baseHandle[b], m_Turn);
+		if(reach <= 0.0f)
+			reach = kRING_MIN - kRING_REACH_MARGIN;
+		float radius = reach + kRING_REACH_MARGIN;
+		if(radius < kRING_MIN)
+			radius = kRING_MIN;
+		if(radius > kRING_MAX)
+			continue; // never clamp a post back inside a long-range weapon
+		for(int i = 0; (i < kRING_POSTS) && (numPosts < MAX_RING_POSTS); ++i)
+		{
+			const float angle = (float)i * (6.28318531f / (float)kRING_POSTS);
+			Vector want(0.0f,0.0f,0.0f);
+			bool safe = false;
+			for(float r = radius; r <= kRING_MAX; r += 25.0f)
+			{
+				want = OnGround(basePos[b].x + r*sinf(angle),basePos[b].z + r*cosf(angle));
+				if(area.Inside(want) && IsFlatGround(want.x,want.z) && TerrainView(want,basePos[b]) &&
+					SecurePoolSafe(Team,want,want,0,SECURE_AGGRESSIVE,false,true)) { safe = true; break; }
+			}
+			if(!safe) continue;
+			bool taken = false;
+			for(int p = 0; (p < numPosts) && !taken; ++p)
+				taken = DistanceXZ(posts[p], want) < 2.0f * kPLACE_TAKEN;
+			for(int g = 0; (g < m_NumGuns) && !taken; ++g)
+				taken = DistanceXZ(m_Gun[g].pos, want) < kPLACE_TAKEN;
+			for(int t = 0; t < m_NumTurrets && !taken; ++t)
+			{
+				const Turret &T = m_Turret[t];
+				if(!reassign.count(t) && T.job != TURRET_NONE && IsAround(T.h))
+					taken = DistanceXZ(Vector(T.x,0,T.z),want) < 2*kPLACE_TAKEN;
+			}
+			if(taken)
+				continue;
+			posts[numPosts] = want;
+			postBase[numPosts] = baseHandle[b];
+			postSlot[numPosts] = b*kRING_POSTS+i;
+			++numPosts;
+		}
+	}
+	if(numPosts == 0)
+		return started;
+	bool used[MAX_RING_POSTS];
+	memset(used, 0, sizeof(used));
+	for(int i = 0; i < Count && started < Limit; ++i)
+	{
+		if(Done[i])
+			continue;
+		Turret &T = m_Turret[Idx[i]];
+		const Vector from = PositionOf(T.h);
+		int best = -1;
+		int bestLoad = MAX_TURRETS;
+		float bestGap = -1.0f;
+		float bestDist = 1.0e30f;
+		Vector bestVia(0.0f,0.0f,0.0f);
+		for(int p = 0; p < numPosts; ++p)
+		{
+			if(used[p])
+				continue;
+			const float d = DistanceXZ(from, posts[p]);
+			int load = 0;
+			float gap = 1.0e30f;
+			for(size_t r = 0; r < reserved.size(); ++r)
+				if(reserved[r].base == postBase[p])
+				{
+					++load;
+					const float distance = DistanceXZ(reserved[r].pos,posts[p]);
+					if(distance < gap) gap = distance;
+				}
+			// Fill the least covered base, then the widest uncovered sector.
+			// Distance only breaks coverage ties; two turrets take opposite sides.
+			if(best >= 0 && (load > bestLoad || (load == bestLoad &&
+				(gap < bestGap-1.0f || (fabsf(gap-bestGap) <= 1.0f && d >= bestDist))))) continue;
+			Vector via;
+			if(!SecureRoute(Team,from,posts[p],0,via,SECURE_AGGRESSIVE)) continue;
+			best = p;
+			bestLoad = load;
+			bestGap = gap;
+			bestDist = d;
+			bestVia = via;
+		}
+		if(best < 0)
+			continue; // no ring post reachable: the pools take this one
+		used[best] = true;
+		reserved.push_back(Reservation{posts[best],postBase[best]});
+		// A previous Defend repair trip must not survive the new order.
+		T.repairSpot = 0; T.repairStarted = 0; T.repairDepot = 0;
+		T.job = TURRET_RING_MOVING;
+		T.pool = postBase[best];
+		T.slot = postSlot[best];
+		T.x = posts[best].x;
+		T.z = posts[best].z;
+		T.viaX = bestVia.x;
+		T.viaZ = bestVia.z;
+		T.started = m_Turn;
+		T.deployOrdered = 0;
+		T.shotSeen = GetLastEnemyShot(T.h);
+		T.fight = 0;
+		T.fightStarted = 0;
+		Goto(T.h, (T.viaX != 0 || T.viaZ != 0) ? bestVia : OnGround(T.x,T.z), kPLAYER_PRIORITY);
+		T.orderCmd = CMD_GO;
+		Done[i] = true;
+		++started;
+		VrvLog("Secure Pools: team %d turret %d -> enemy base %d perimeter post %d at (%.0f, %.0f)",
+			Team, T.h, T.pool, best, T.x, T.z);
+	}
+	return started;
+}
+
 int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurrets, const Handle *Pools, int NumPools, int Mode)
 {
 	if((Turrets == NULL) || (NumTurrets <= 0) || (NumTurrets > MAX_TURRETS) || (Team <= 0) || (Team >= MAX_TEAMS))
@@ -3650,6 +3901,31 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	if(base == 0)
 		base = LiveSlot(Team, DLL_TEAM_SLOT_FACTORY);
 	const Vector homePos = (base != 0) ? PositionOf(base) : PositionOf(m_Turret[fresh[0]].h);
+
+	// Aggressive closes the enemy's perimeter first: the turrets take the
+	// posts on the ring around its base, and only the ones left over look for
+	// pools. Pools are the second priority of this mode.
+	std::vector<char> done((size_t)numFresh, 0);
+	int startedCount = 0;
+	int share = m_TurretSecureShare;
+	if(share < 10 || share > 100) share = 100;
+	const int dispatchBudget = std::max(1,(numFresh*share+50)/100);
+	if(orderMode == SECURE_AGGRESSIVE)
+	{
+		const int ringed = StartRingTurrets(Team, fresh.data(), numFresh, done.data(), dispatchBudget);
+		if(ringed > 0)
+		{
+			startedCount += ringed;
+			m_Dirty[Team] = true;
+			m_NextTick = 0;
+			if(startedCount >= dispatchBudget)
+			{
+				for(int i = 0; i < numFresh; ++i)
+					if(!done[i]) ResumeTurretDefend(fresh[i]);
+				return numFresh;
+			}
+		}
+	}
 
 	Vector enemyBases[MAX_TEAMS];
 	int numEnemyBases = 0;
@@ -3838,6 +4114,8 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	{
 		for(int i = 0; i < numFresh; ++i)
 		{
+			if(done[i])
+				continue;
 			ResumeTurretDefend(fresh[i]);
 		}
 		const int job = m_Turret[fresh[0]].job;
@@ -3846,21 +4124,13 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 		return numFresh;
 	}
 
-	int share = m_TurretSecureShare;
-	if((share < 10) || (share > 100))
-		share = 100;
-	int maxDispatch = (numFresh * share + 50) / 100;
-	if(maxDispatch < 1)
-		maxDispatch = 1;
-	if(maxDispatch > numFresh)
-		maxDispatch = numFresh;
+	const int maxDispatch = dispatchBudget-startedCount;
 
-	VrvLog("Secure Pools: team %d, %d turret(s) eligible, dispatching %d (%d%%), %d candidate pool(s)",
-		Team, numFresh, maxDispatch, share, numCands);
+	VrvLog("Secure Pools: team %d, %d turret(s) eligible, dispatching %d (%d%%), %d for pools, %d candidate pool(s)",
+		Team, numFresh, dispatchBudget, share, maxDispatch, numCands);
 
 	// A pool with no place to stand is out for the rest of this order.
-	std::vector<bool> done((size_t)numFresh, false), blocked((size_t)numCands, false);
-	int startedCount = 0;
+	std::vector<bool> blocked((size_t)numCands, false);
 
 	for(int step = 0; step < maxDispatch; ++step)
 	{
@@ -4421,7 +4691,8 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	const float dist = DistanceXZ(pos, station);
 	bool secure = (T.job == TURRET_SECURE_MOVING) || (T.job == TURRET_SECURE_ON_STATION);
 	const bool perimeter = (T.job == TURRET_BASE_MOVING) || (T.job == TURRET_BASE_ON_STATION);
-	const char *jobTag = perimeter ? "Defend base" : secure ? "Secure Pools" : "Defend Pools";
+	const bool ring = (T.job == TURRET_RING_MOVING) || (T.job == TURRET_RING_ON_STATION);
+	const char *jobTag = ring ? "Secure Pools perimeter" : perimeter ? "Defend base" : secure ? "Secure Pools" : "Defend Pools";
 	if(perimeter && (T.repairSpot != 0))
 	{
 		// The repair trip before its post. Another order (the player's) ends
@@ -4434,8 +4705,12 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 			T.job=TURRET_NONE; T.repairSpot=0; T.fight=0;
 			return;
 		}
+		const bool otherRepair = command==CMD_GET_REPAIR && GetCurrentWho(T.h)!=0 && GetCurrentWho(T.h)!=T.repairSpot;
+		const bool otherGoto = command==CMD_GO && IsAround(T.repairSpot) &&
+			DistanceXZ(GetCurrentCommandWhere(T.h),PositionOf(T.repairSpot)) > (T.repairDepot ? kDEPOT_APPROACH+10.0f : kSTATION_OK);
+		if(otherRepair || otherGoto) {T.job=TURRET_NONE;T.repairSpot=0;T.fight=0;return;}
 		const float health = GetHealth(T.h);
-		const bool healed = health >= kREPAIRED;
+		const bool healed = m_RepairRatio<=0.0f || health >= kREPAIRED;
 		const bool gone = !IsAround(T.repairSpot);
 		const bool tooLong = (m_Turn-T.repairStarted) > kREPAIR_MAX_SECONDS*TPS;
 		if(!healed && !gone && !tooLong)
@@ -4483,6 +4758,37 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 			return;
 		}
 	}
+	if(ring)
+	{
+		if(m_Turn-T.started < (TPS+1)/2) return;
+		if(!IsAutonomousOrder(T.h,command,GetCurrentWho(T.h))) { T.job=TURRET_NONE; T.fight=0; return; }
+		// The base the post closes is the whole point of the post: with the
+		// base gone, or the ground gone (a changed map), the turret picks a
+		// post again on the next ring, or goes back to Defend.
+		const int team = GetTeamNum(T.h);
+		const bool lost = (T.pool == 0) || !IsAround(T.pool) || !IsEnemyOf(team, T.pool);
+		const bool stalled = (T.job == TURRET_RING_MOVING) && (dist > kSTATION_STOPPED) &&
+			(m_Turn - T.started > kTURRET_GIVE_UP_SECONDS * TPS);
+		const DefenseArea area;
+		// A post inside the base's own guns is no blockade: its reach sets
+		// the ring, so a weapon upgrade that now covers the post gives it up.
+		const bool via = T.viaX != 0 || T.viaZ != 0;
+		const Vector next = via ? OnGround(T.viaX,T.viaZ) : station;
+		const bool unsafe = !area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
+			!DefenseTravelGround(pos,next) || (via && !DefenseTravelGround(next,station)) ||
+			!SecurePoolSafe(team,pos,next,0,SECURE_AGGRESSIVE,false,true) ||
+			!SecurePoolSafe(team,next,station,0,SECURE_AGGRESSIVE,false,true);
+		if(lost || stalled || unsafe)
+		{
+			char taken = 0;
+			// Release the invalid reservation before searching, including a
+			// timed-out route; keeping an on-station job would preserve it.
+			T.job = TURRET_NONE;
+			if(!StartRingTurrets(team, &t, 1, &taken, 1))
+				ResumeTurretDefend(t);
+			return;
+		}
+	}
 	if(secure)
 	{
 		// Store the accepted policy in the existing saved slot integer. Old
@@ -4520,7 +4826,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		}
 	}
 
-	if(!secure && !perimeter)
+	if(!secure && !perimeter && !ring)
 	{
 		// Its pool's object is gone: a deployed scavenger or extractor at the
 		// same spot is the same pool (an upgrade makes a new object); else the
@@ -4598,7 +4904,8 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		}
 	}
 
-	if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION))
+	if((T.job == TURRET_ON_STATION) || (T.job == TURRET_SECURE_ON_STATION) || (T.job == TURRET_BASE_ON_STATION) ||
+		(T.job == TURRET_RING_ON_STATION))
 	{
 		// Done; it counts for its pool until the player moves it. Pushed off
 		// its place, it drives back.
@@ -4610,7 +4917,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 			// A deployed turret pushed off its place packs up for this Go To
 			// by itself, so the deployed flag is not a reason to stay away.
 			VrvLog("%s: turret %d off its place (%.0f m), drives back", jobTag, T.h, dist);
-			T.job = perimeter ? TURRET_BASE_MOVING : secure ? TURRET_SECURE_MOVING : TURRET_MOVING;
+			T.job = perimeter ? TURRET_BASE_MOVING : ring ? TURRET_RING_MOVING : secure ? TURRET_SECURE_MOVING : TURRET_MOVING;
 			T.started = m_Turn;
 			T.deployOrdered = 0;
 			T.shotSeen = GetLastEnemyShot(T.h);
@@ -4621,7 +4928,8 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	}
 
 	const bool hasVia = (T.viaX != 0.0f) || (T.viaZ != 0.0f);
-	if(hasVia && (DistanceXZ(pos, OnGround(T.viaX, T.viaZ)) <= 65.0f))
+	if(hasVia && (DistanceXZ(pos, OnGround(T.viaX, T.viaZ)) <= 65.0f) &&
+		(!ring || SecurePoolSafe(GetTeamNum(T.h),pos,station,0,SECURE_AGGRESSIVE,false,true)))
 	{
 		T.viaX = 0.0f;
 		T.viaZ = 0.0f;
@@ -4692,7 +5000,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	{
 		if((dist <= kSTATION_OK) || (T.deployOrdered != 0))
 		{
-			T.job = perimeter ? TURRET_BASE_ON_STATION : secure ? TURRET_SECURE_ON_STATION : TURRET_ON_STATION;
+			T.job = perimeter ? TURRET_BASE_ON_STATION : ring ? TURRET_RING_ON_STATION : secure ? TURRET_SECURE_ON_STATION : TURRET_ON_STATION;
 			VrvLog("%s: turret %d deployed %.0f m from its place", jobTag, T.h, dist);
 			return;
 		}
@@ -4796,7 +5104,7 @@ void UnitDefense::Execute(int Turn, int TPS)
 			}
 			T.started = m_Turn;
 			T.deployOrdered = 0;
-			T.orderCmd = ((s.job == TURRET_MOVING) || (s.job == TURRET_SECURE_MOVING)) ? CMD_GO : CMD_NONE;
+			T.orderCmd = ((s.job == TURRET_MOVING) || (s.job == TURRET_SECURE_MOVING) || (s.job == TURRET_RING_MOVING)) ? CMD_GO : CMD_NONE;
 			T.shotSeen = GetLastEnemyShot(T.h);
 			T.fight = 0;
 		}
@@ -4879,7 +5187,8 @@ void UnitDefense::Execute(int Turn, int TPS)
 		}
 		const int team = GetTeamNum(T.h);
 		const bool baseHandoff=(T.job==TURRET_BASE_MOVING) && ((m_Turn-T.started)<=kHOLD_GRACE_SECONDS*TPS);
-		const bool heldStation=IsDeployed(T.h) && (T.job==TURRET_SECURE_ON_STATION || T.job==TURRET_BASE_ON_STATION);
+		const bool heldStation=IsDeployed(T.h) && (T.job==TURRET_SECURE_ON_STATION || T.job==TURRET_BASE_ON_STATION ||
+			T.job==TURRET_RING_ON_STATION);
 		if((GetCurrentCommand(T.h) == CMD_HUNT) && (T.job != TURRET_MOVING) && !baseHandoff && !heldStation && IsHumanTeam(team))
 		{
 			if(markingSecure && (team == m_SecureTeam))

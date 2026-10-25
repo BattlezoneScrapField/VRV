@@ -18,7 +18,7 @@ int main(int argc,char** argv) {
     for(int ia:{0,1}) for(int mpi:{0,1}) {
         vrv::betty::Preferences choice;choice.ia=ia;choice.mpi=mpi;
         Check(choice.TriggersEnabled(false)==(ia==1),"IA Off suppresses Betty triggers and On enables them");
-        Check(choice.TriggersEnabled(true),"MPI text choice never mutes the native radio queue");
+        Check(choice.TriggersEnabled(true)==(mpi==1),"MPI Off suppresses Betty radio independently of the IA setting");
     }
     if(session==0) {
         Check(!defaults.Load(root)&&defaults.ia==0&&defaults.mpi==0,"both Betty modes default Off without a profile");

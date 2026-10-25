@@ -3,6 +3,7 @@
 #include <ScriptUtils.h>
 #include <vector>
 class UnitDefense;
+class HealAll;
 
 // Explicit order cohorts, independent of legacy fighter/save-array limits.
 // All decisions use the accepted order and world state; local UI is outside.
@@ -12,10 +13,10 @@ public:
 	enum Mode { CHAOS, GROUP, ADAPTIVE };
 	HuntTactics() { Init(); }
 	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; }
-	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent);
+	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent, const HealAll *Medics=nullptr);
 	// Execution uses the settings each cohort was ordered with, never a caller's
 	// local menu: every peer of a network game must run the same values.
-	void Execute(int Turn, int TPS, UnitDefense &Defense, bool Force=false);
+	void Execute(int Turn, int TPS, UnitDefense &Defense, bool Force=false, const HealAll *Medics=nullptr);
 	void Cancel(Handle h);
 	bool HasJob(Handle h) const;
 	bool Owns(Handle h, int Cmd, Handle Who) const;
@@ -35,12 +36,13 @@ private:
 		Handle avoid;
 		int group, slot, lastCmd, orderTurn, progressTurn, stalls, searchStep;
 		int repairTurn, repairRetry, repairDepot, graceTurn, flankUntil;
+		int medicRetry; // derived cooldown after unsuccessful field service; not saved
 		float speed, targetHealth;
 		int damageTurn;
 		int heavy, role; // Adaptive: 0 main force, 1 scout, 2 flank.
 		Vector goal, progress;
 		Member() : h(0),target(0),lastWho(0),repairSpot(0),avoid(0),group(0),slot(0),lastCmd(-1),orderTurn(0),
-			progressTurn(0),stalls(0),searchStep(0),repairTurn(0),repairRetry(0),repairDepot(0),graceTurn(0),flankUntil(0),speed(24),heavy(0),
+			progressTurn(0),stalls(0),searchStep(0),repairTurn(0),repairRetry(0),repairDepot(0),graceTurn(0),flankUntil(0),medicRetry(0),speed(24),heavy(0),
 			goal(0,0,0),progress(0,0,0) { role=0; targetHealth=1; damageTurn=0; }
 	};
 	struct Group
@@ -66,7 +68,7 @@ private:
 	bool Ground(const Vector &Wanted, Vector &Out) const;
 	bool ChaosGoal(Member &M, const Group &G, int Count, const Vector &From, UnitDefense &Defense, Vector &Out);
 	bool Transfer(bool Loading);
-	bool Resupply(Member &M,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent);
+	bool Resupply(Member &M,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent,const HealAll *Medics);
 	void Move(Member &M,const Vector &Goal,int Turn);
 	void Fire(Member &M,Handle Target,int Turn);
 	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0) const;

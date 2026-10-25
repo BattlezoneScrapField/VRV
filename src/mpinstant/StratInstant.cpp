@@ -603,34 +603,26 @@ void StratInstant::ExecuteCheckIfGameOver(void)
 		} // Winner
 }
 
-// The Escape scoreboard of an MPI game lists each team's player record as the
-// engine holds it. A record nothing ever wrote keeps the engine's untouched
-// value: -1 kills and a score of INT_MIN+1 (the owner's 1:57 page showed both
-// rows like that). Such a record is reset to a new match's zeroes; a real
-// teamkill (-1 kill) or a small negative score is left alone. The first reset
-// of a team is logged with the values found, so the next report says whether
-// the record was stale from the start or written during play.
+// The owner's screenshot shows score INT_MIN+1 on the player and its team
+// total; the other team is zero. The writer of that extreme value is not
+// established. Repair only that observed score, retaining kills/deaths:
+// -1 kills is a legitimate suicide/teamkill, and negative totals are valid.
+// Log every occurrence so a later overwrite remains diagnosable.
 static void ResetUnsetPlayerStats(void)
 {
-	enum { UNTOUCHED_SCORE = -1000000, UNTOUCHED_KILLS = -100 };
-	static bool noted[MAX_TEAMS] = { false };
+	if(GetCurWorld() != 0) return;
+	const int observedBadScore = -2147483647;
 	for(int team = 1; team < MAX_TEAMS; ++team)
 	{
 		const Handle h = GetPlayerHandle(team);
 		if(h == 0)
 			continue;
 		const int score = GetScore(h), kills = GetKills(h), deaths = GetDeaths(h);
-		if((score > UNTOUCHED_SCORE) && (kills > UNTOUCHED_KILLS))
+		if(score != observedBadScore)
 			continue;
 		SetScore(h, 0);
-		SetKills(h, 0);
-		SetDeaths(h, 0);
-		if(!noted[team])
-		{
-			noted[team] = true;
-			VrvLog("MPI stats: team %d player record was unset (score %d, kills %d, deaths %d), reset to zero",
-				team, score, kills, deaths);
-		}
+		VrvLog("MPI stats: team %d extreme score repaired (handle %d, score %d, kills %d, deaths %d); kills/deaths retained",
+			team, h, score, kills, deaths);
 	}
 }
 

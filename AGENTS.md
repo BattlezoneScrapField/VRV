@@ -1,0 +1,17 @@
+# Native command input regression guard
+
+For native input hooks, read `docs/DEVELOPMENT.md` (Native command ABI) before
+changing the trampoline, callback, compiler flags, or its tests.
+
+- x86 C++ `bool` defines AL only. Assembly consuming a bool callback must
+  test AL; upper EAX bytes can be nonzero for false in optimized code.
+- `tools/Test-EngineCommandInput.ps1` executes the actual trampoline under
+  both debug and production release flags. Keep both builds and the dirty
+  upper-EAX false/true controls. A debug-only PASS is insufficient.
+- `build.cmd` runs this guard before producing DLLs; the shared CI runner
+  runs it too. Do not bypass or weaken either boundary to make a build green.
+- For an input fix, run the same final oracle against the broken preimage
+  and the fixed implementation. Native Tab/Space/digits must retain original
+  dispatch; preserve register/FP state, removal and repeated installation.
+- Fixture success is separate from an owner's physical-key gameplay verdict.
+  Identify the installed DLLs/configuration before attributing a recurrence.

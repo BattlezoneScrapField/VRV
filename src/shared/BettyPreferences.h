@@ -9,7 +9,7 @@
 namespace vrv { namespace betty {
 struct Preferences {
     int ia=0,mpi=0;
-    bool TriggersEnabled(bool network) const {return network || ia==1;}
+    bool TriggersEnabled(bool network) const {return network ? mpi==1 : ia==1;}
     bool Load(const std::wstring& root) {
         ia=mpi=0;
         FILE* file=nullptr;
@@ -29,4 +29,5 @@ struct Preferences {
         return true;
     }
 };
+inline Preferences &Current() {static Preferences preferences;return preferences;}
 } }

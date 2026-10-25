@@ -723,7 +723,12 @@ inline int UnitGroupCategory(const char* cls)
 	return 0;
 }
 
-inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
+inline bool IsStartingCombatClass(const char *cls)
+{
+	return IsCombatGroupClass(cls) && _stricmp(cls,"CLASS_TURRETTANK") && _stricmp(cls,"CLASS_TURRETTANKT");
+}
+
+inline int SetAutomaticSquadGroup(Handle h, int Needed = 1, bool CombineCombat = false)
 {
 	if(Needed < 1 || Needed > 10) return -1;
 	if(!h || !IsAround(h) || IsPlayer(h) || !IsCraftButNotPerson(h) || IsBuilding(h))
@@ -742,6 +747,7 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 	bool matching[11] = { false }, compatible[11];
 	for(int g=0;g<=10;++g) compatible[g]=true;
 	const int category=UnitGroupCategory(cls);
+	const bool combine = CombineCombat && IsStartingCombatClass(cls);
 	std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
@@ -761,9 +767,11 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 		GetObjInfo(other, Get_GOClass, otherClass);
 		const bool same = (_stricmp(key, otherKey) == 0);
 		matching[group] = matching[group] || same;
-		compatible[group] = compatible[group] && category!=0 && UnitGroupCategory(otherClass)==category;
+		compatible[group] = compatible[group] && category!=0 && UnitGroupCategory(otherClass)==category &&
+			(!combine || IsStartingCombatClass(otherClass));
 		++counts[group];
 	}
+	if(combine) for(int g=1;g<=last;++g) matching[g] = counts[g]>0 && compatible[g];
 	const int chosen = SkirmishLayout::ChooseSquadGroup(last, counts, matching, category ? compatible : NULL, Needed);
 	if(chosen > 0)
 		SetGroup(h, chosen);
@@ -772,6 +780,8 @@ inline int SetAutomaticSquadGroup(Handle h, int Needed = 1)
 
 // Allocate a newly spawned force before the player can give group orders.
 // Medics and scavengers get their shared groups before combat fills the slots.
+// MPI mobile combat fills a common battle group before opening the next;
+// turrets retain their deployment group. Later production remains by type.
 inline void SetStartingSquadGroups(const std::vector<Handle> &Units)
 {
 	for(size_t i = 0; i < Units.size(); ++i)
@@ -788,7 +798,7 @@ inline void SetStartingSquadGroups(const std::vector<Handle> &Units)
 			const int rank = !_stricmp(key, "ROLE_SERVICE") ? 0 : !_stricmp(key, "ROLE_SCAVENGER") ? 1 :
 				!_stricmp(key, "ROLE_TURRET") ? 2 : 3;
 			if(rank == pass)
-				SetAutomaticSquadGroup(h);
+				SetAutomaticSquadGroup(h,1,IsNetworkOn());
 		}
 }
 

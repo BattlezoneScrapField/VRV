@@ -64,7 +64,7 @@ void PrepareNativeCommands()
 }
 vrv::messages::TextFilter ammoTextFilter;
 vrv::messages::TriggerFilter bettyTriggerFilter;
-vrv::betty::Preferences bettyPreferences;
+vrv::betty::Preferences &bettyPreferences=vrv::betty::Current();
 bool bettyReady=false;
 void RefreshBettyText()
 {
@@ -90,7 +90,7 @@ void FilterAmmoText()
 	VrvLog("Betty text filter: %s",ammoTextFilter.Install(GetModuleHandleW(nullptr))?
 		"active (Betty HUD/chat text)":"unavailable (engine version/signature or patch conflict)");
 	VrvLog("Betty trigger filter: %s",bettyTriggerFilter.Install(GetModuleHandleW(nullptr))?
-		"active (IA Off blocks Betty WAV events; MPI audio preserved)":"unavailable (engine version/signature or patch conflict)");
+		"active (IA/MPI Off blocks Betty WAV events)":"unavailable (engine version/signature or patch conflict)");
 	bettyPreferences.Load(vrv::profile::Folder());
 	bettyTriggerFilter.SetEnabled(bettyPreferences.TriggersEnabled(IsNetworkOn()));
 }

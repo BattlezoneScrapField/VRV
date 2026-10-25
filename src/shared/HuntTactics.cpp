@@ -1,5 +1,6 @@
 #include "HuntTactics.h"
 #include "UnitDefense.h"
+#include "HealAll.h"
 #include "MapUtils.h"
 #include "VrvLog.h"
 #include "MotionTrace.h"
@@ -254,7 +255,7 @@ static bool HuntSeatSame(const HuntSeat &a,const HuntSeat &b)
 {
 	return !HuntSeatBefore(a,b) && !HuntSeatBefore(b,a);
 }
-int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Turn,int TPS,UnitDefense &Defense,int RepairPercent)
+int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Turn,int TPS,UnitDefense &Defense,int RepairPercent,const HealAll *Medics)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::HuntStart,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
 	if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::HuntStart,GetCurWorld(),Turn,
@@ -303,7 +304,7 @@ int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Tur
 		vrv::motion::trace.Track(m.h,Team,g.id,mode,Turn);
 	}
 	g.anchor.x/=(float)seats.size(); g.anchor.z/=(float)seats.size(); g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
-	m_Groups.push_back(g); Execute(Turn,TPS,Defense,true);
+	m_Groups.push_back(g); Execute(Turn,TPS,Defense,true,Medics);
 	VrvLog("Hunt: team %d cohort %d mode %d accepts all %d craft",Team,g.id,mode,(int)selected.size());
 	return (int)selected.size();
 }
@@ -325,11 +326,30 @@ void HuntTactics::Fire(Member &m,Handle target,int Turn)
 	m.target=target; m.lastCmd=CMD_ATTACK; m.lastWho=target; m.orderTurn=Turn;
 	if(changed) { m.progress=HuntPosition(m.h); m.progressTurn=Turn; m.damageTurn=Turn; m.targetHealth=GetHealth(target); m.stalls=0; }
 }
-bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent)
+bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent,const HealAll *Medics)
 {
 	const bool ammo=GetMaxAmmo(m.h)>0;
 	const bool needHealth=RepairPercent>0 && GetHealth(m.h)<RepairPercent/100.0f;
 	const bool needAmmo=ammo && GetAmmo(m.h)<=0.08f;
+	const Handle medic=(m.heavy && Medics && Turn>=m.medicRetry)?Medics->FieldMedic(m.h):0;
+	if(m.repairDepot==3 && m.repairSpot)
+	{
+		const bool full=(!RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
+		if(full) { m.repairSpot=0; m.repairDepot=0; m.lastCmd=-1; return false; }
+		if(medic && !needHealth && Turn-m.repairTurn<=60*TPS) { m.repairSpot=medic; return true; }
+		// Lost or unsuccessful support returns to the normal service route.
+		m.repairSpot=0; m.repairDepot=0; m.repairRetry=0; m.lastCmd=-1;
+		m.medicRetry=Turn+60*TPS;
+	}
+	else if(medic && needAmmo && !needHealth)
+	{
+		// Hold this ground while the assigned medic catches up and rearms it.
+		// The original cohort and target remain available after the refill.
+		m.repairSpot=medic; m.repairDepot=3; m.repairTurn=Turn;
+		m.lastCmd=-1; Move(m,HuntPosition(m.h),Turn);
+		VrvLog("Hunt: heavy %d rearms in the field with medic %d",m.h,medic);
+		return true;
+	}
 	if(m.repairSpot)
 	{
 		const bool ready=(!RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
@@ -374,7 +394,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 	}
 	return false;
 }
-void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
+void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const HealAll *Medics)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::Hunt,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
 	if(TPS<=0) TPS=10;
@@ -477,7 +497,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)
 			}
 			if(m.avoid && (!IsAround(m.avoid) || !IsAlive2(m.avoid) ||
 				TerrainFindFloor(HuntPosition(m.avoid).x,HuntPosition(m.avoid).z)-TerrainFindFloor(pos.x,pos.z)<kWALL_HIGHER)) m.avoid=0;
-			if(Resupply(m,g.team,Turn,TPS,Defense,g.repair)) continue;
+			if(Resupply(m,g.team,Turn,TPS,Defense,g.repair,Medics)) continue;
 			Handle target=g.target;
 			if(g.mode==CHAOS)
 			{
@@ -589,11 +609,12 @@ bool HuntTactics::Transfer(bool load)
 	// read without that field and its cohorts keep the old default.
 	static const int kTag = 0x31544748;  // "HGT1"
 	static const int kTag2 = 0x32544748; // "HGT2"
-	int header[5]={kTag2,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
+	static const int kTag3 = 0x33544748; // "HGT3": field-medic repair destination
+	int header[5]={kTag3,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
 	if(!(load?Read(header,5):Write(header,5))) return false;
 	const int tag = header[0];
-	if((tag!=kTag && tag!=kTag2) || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
-	const bool extended = (tag==kTag2);
+	if((tag!=kTag && tag!=kTag2 && tag!=kTag3) || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
+	const bool extended = (tag!=kTag);
 	if(load) { m_Groups.resize(header[1]); m_Members.resize(header[2]); m_NextID=header[3]; m_NextTurn=header[4]; }
 	std::set<int> groupIDs;
 	for(size_t i=0;i<m_Groups.size();++i)
@@ -619,7 +640,7 @@ bool HuntTactics::Transfer(bool load)
 			m.orderTurn=data[7]; m.progressTurn=data[8]; m.stalls=data[9]; m.searchStep=data[10]; m.repairTurn=data[11]; m.repairRetry=data[12]; m.repairDepot=data[13]; m.heavy=data[14]; m.graceTurn=data[15]; m.flankUntil=data[16]; m.role=data[17]; m.damageTurn=data[18]; m.avoid=data[19]; }
 		bool group=false; for(size_t g=0;g<m_Groups.size();++g) if(m_Groups[g].id==m.group) group=true;
 		if(!m.h || !members.insert(m.h).second || !group || m.slot<0 || m.slot>1000000 || m.searchStep<0 || m.searchStep>10000000 ||
-			!(m.speed>0 && m.speed<=1000) || !(m.targetHealth>=0 && m.targetHealth<=1) || m.repairDepot<0 || m.repairDepot>2 || m.heavy<0 || m.heavy>1 || m.role<0 || m.role>2) return false;
+			!(m.speed>0 && m.speed<=1000) || !(m.targetHealth>=0 && m.targetHealth<=1) || m.repairDepot<0 || m.repairDepot>(tag==kTag3?3:2) || m.heavy<0 || m.heavy>1 || m.role<0 || m.role>2) return false;
 	}
 	return true;
 }

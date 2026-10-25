@@ -1,19 +1,84 @@
 # Changes against the BZ2 1.3 public DLL source
 
-## Unreleased: an unset MPI player record reads as a new match
+## VRV 0.3.17: MPI tactical input, command ABI and perimeter defense
 
-- The Escape scoreboard of an MPI game lists each team's player record as the
-  engine holds it. A record that nothing ever wrote keeps the engine's
-  untouched value, which is what the owner saw at 1:57: every row -1 kills and
-  a score of -2147483647 (`INT_MIN+1`). `StratInstant::Execute` now resets a
-  record that still looks like that sentinel (score below -1000000 or kills
-  below -100) to zeroes, and keeps a real teamkill (-1 kill) or a small
-  negative score. The first reset of a team is written to VRV.log with the
-  values found (`MPI stats: team N player record was unset ...`), so the next
-  report says whether the record was stale from the start or written during
-  play.
+- `UnitOrders` and `PublishedTacticalCommands` reliably synchronize AutoBuild (slot 0)
+  and Recycler Auto Service Pod (slot 9) in multiplayer across simulation and
+  visual worlds. The pre-dispatch snapshot retains producer identities even after
+  native selection changes.
+- Deployed Defend turrets retreat to field service trucks or depots when damaged
+  and return to their reserved posts once repaired.
+- Score calculation rejects unpriced SDK scrap extrema, preventing the
+  -2147483647 (`INT_MIN+1`) allied-kill score bug with ODF cache fallback.
+- The Betty Off toggle in Instant Action and MPI silences spoken announcements
+  and clears queued radio events.
+- APC flight orbit and prediction snapshots in MPI synchronize across
+  simulation and visual worlds without desync.
 
-## Unreleased: native command input compatibility
+## VRV 0.3.17: Heal All defaults to Defend medics
+
+- `HealAll::DefaultSettings` now starts in Defend medics (`MODE_DEFEND`), and
+  the Escape page, the shell page defaults (`vrv_shell_options.cfg`) and
+  `VrvPreferences` agree with it (`vrv.heal.mode` 1). Service trucks therefore
+  keep to the units on Defend, the base and the scavengers until the player
+  picks Medics (all combat craft) or Base. Stored profile values and saves
+  keep their mode; Medics stays selectable. Fixture: `HealAllTests` (64
+  checks, the Medics cases now set their mode explicitly instead of relying
+  on the default) and `Test-EscapeMenu.ps1` (775 checks, default 1 on every
+  generated page).
+
+## VRV 0.3.17: release-only native keyboard regression
+
+- `CommandHook` tested the whole EAX register after a C++ bool callback.
+  Only AL is defined for that result. The actual production observer passed
+  the former debug-only fixture yet swallowed native commands with production
+  `/O2 /Oy- /MT /D NDEBUG` flags. The bridge now tests AL. The final fixture
+  reproduces the broken production observer before the fix and passes 58
+  checks per configuration after it, including dirty-upper-EAX false/true
+  callbacks. `build.cmd` runs this gate before producing any DLL; the complete
+  CI suite retains it. `AGENTS.md` and DEVELOPMENT document the invariant.
+
+## VRV 0.3.17: MPI starting combat shares a battle group
+
+- `SetStartingSquadGroups` now gives MPI mobile combat a common group before
+  opening another, respecting ten seats including the player's craft.
+  Turrets, service trucks and scavengers remain separate. Both StartKit
+  formations use this shared helper. IA starting groups and subsequent
+  production keep their existing type preference; visible manual groups are
+  never consolidated. `Test-GroupOrders.ps1` executes all of these cases.
+
+## VRV 0.3.17: Aggressive closes the enemy perimeter and is the default
+
+- Aggressive is the default Secure Pools mode (`vrv.orders.securemode`,
+  `UnitDefense::m_SecureMode`, the Escape and shell pages). On key 8 the
+  turrets no longer visit forward pools: they ring every live enemy base,
+  one turret per post, spread evenly all the way around, on a ring just
+  outside that base's own guns (`WeaponReach` + 45 m, within 150..320 m).
+  Sectors still inside a gun's reach are skipped. Both approach legs avoid
+  enemy weapons; small orders fill opposite sectors and later orders keep
+  existing reservations. The deployment percentage limits ring and pool
+  assignments together, retaining valid deployed ring posts first.
+  A post that cannot see the base is dropped, so a turret never blocks nothing,
+  and a weapon upgrade that brings the post into the base's reach gives it up.
+  The ring is filled first and the pools second: turrets left over after the
+  posts go on to pools exactly as Side and Mid do (`StartRingTurrets`,
+  `TURRET_RING_MOVING`/`TURRET_RING_ON_STATION`; the job survives a save).
+  Fixture: `DefenseTests` (even spread, one per post, ring radius from the
+  base's guns, surplus to the pools, a lost base ends the post, Side and Mid
+  unchanged).
+
+## VRV 0.3.17: narrow recovery for the reported extreme MPI score
+
+- The 1:57 screenshot shows score -2147483647 (`INT_MIN+1`) for the player
+  and its Dogs team total; Dinosaurs is zero. The original writer is still
+  unconfirmed. `StratInstant::Execute` repairs only that observed score to
+  zero in simulation world 0 and records each occurrence in `VRV.log`.
+  Kills and deaths are retained, including legitimate -1 teamkill penalties.
+  Other negative scores and kills are preserved regardless of magnitude.
+  `Test-MpiRules.ps1` executes the production recovery helper against those
+  cases, prediction worlds, repeated occurrences and empty slots.
+
+## VRV 0.3.17: native command input compatibility
 
 - Defend (7) and Secure Pools (8) answer their keys where the engine has no row
   of that number (`UnitOrders::PollTacticalInput`). `mode_select_7/8` reach the
@@ -48,7 +113,7 @@
   Instant Action as the strategy class with no base, i.e. "All players lost
   recyclers and factories" at once.
 
-## Unreleased: separate combat and support overflow groups
+## VRV 0.3.17: separate combat and support overflow groups
 
 - Automatic starting-force and new-unit grouping keeps exact roles when
   possible, then uses empty groups, then shares only the same combat/support
@@ -57,7 +122,7 @@
   limits. Bomber can use any visible free seat when all groups are occupied;
   constructors and unknown native classes retain their engine allocation rules.
 
-## Unreleased: local presentation and production options
+## VRV 0.3.17: local presentation and production options
 
 - Betty HUD/chat text has independent saved IA and MPI switches, both Off by
   default. Live changes use a writable presentation flag without repeatedly
@@ -72,7 +137,7 @@
   persist in the HNTL save tail; older saves load with both Off. Native mission
   routing forwards the keyboard adapter for the selected IA/MPI delegate.
 
-## Unreleased: native tactical keyboard dispatch
+## VRV 0.3.17: native tactical keyboard dispatch
 
 - The engine's command dispatcher stays untouched in ordinary sessions. With
   the detour installed a session lost Tab, Space and the number keys: commands
@@ -88,7 +153,7 @@
   menu stayed open; world zero repeats the close on the next turn. Number keys
   stay the engine's: rows 1..N still select squad members.
 
-## Unreleased: individual squad selection on keys 6–9
+## VRV 0.3.17: individual squad selection on keys 6–9
 
 - Removed VRV's global digit bindings, which intercepted the native
   `mode_select` input used to choose individual squad members. Keys 6–9 now
@@ -96,7 +161,7 @@
   VRV tactical buttons retain their Hunt, Defend, Secure Pools and Auto Pod
   adapter. Both installer output and native runtime projection are checked.
 
-## Unreleased: native wreck model availability
+## VRV 0.3.17: native wreck model availability
 
 - Native runtime projection checks each wreck's exact scaled `.msh` or its
   bakeable XSI/FBX source in the mounted game streams before replacing the
@@ -107,7 +172,7 @@
   missing-geometry errors during MPI preload without copying upstream assets
   into VRV.
 
-## Unreleased: MPI boarding world guard
+## VRV 0.3.17: MPI boarding world guard
 
 - Allied AI pilot boarding changes the pilot's team only in lockstep world 0.
   The prior `PreGetIn` callbacks also changed it in visual worlds 1/2; a
@@ -115,7 +180,7 @@
   the guard. The local MPI test package logs the next-turn `HasPilot` result
   for the reported disappearing pilot case.
 
-## Unreleased: MPI wreck resource and crash ownership candidate
+## VRV 0.3.17: MPI wreck resource and crash ownership candidate
 
 - The mounted runtime projection now supplies `vrv_runtime_preload.list`,
   containing every generated wreck and effect carrier. MPI validates the
@@ -144,7 +209,7 @@
   uses the world-zero contact solver; native prediction parity and the
   separate `vizovx55.fbx` issue remain unfinished.
 
-## Unreleased: slot-free MPI jet candidate
+## VRV 0.3.17: slot-free MPI jet candidate
 
 - MPI Jet uses a per-craft component at native weapon physics. It needs no
   free weapon slot or model hardpoint, including when all five slots are full.
@@ -174,7 +239,7 @@
   require observation in the game. Earlier smooth empty-Special probes do not
   verify this slot-free candidate.
 
-## Unreleased: Betty notification text
+## VRV 0.3.17: Betty notification text
 
 - All five mission DLLs suppress every native Betty HUD/chat text event on
   BZCC 2.0.206.10, including under-attack and destroyed-unit reports.
@@ -187,7 +252,7 @@
   restoration. The owner confirmed the rendered fix in a private MPI game on
   2026-10-23; screenshots preserve the messages panel and depleted native jet.
 
-## Unreleased: MPI journal persistence core
+## VRV 0.3.17: MPI journal persistence core
 
 - `MpiIntent.h` can snapshot and atomically restore accepted sequences, future
   command turns and partial/complete/poisoned transactions. The bounded VMJ1
@@ -197,7 +262,7 @@
   transport, live joins and per-team settings/production are still pending;
   existing HNT/DEF records and gameplay input guards are unchanged.
 
-## Unreleased: legacy source hygiene
+## VRV 0.3.17: legacy source hygiene
 
 - `StratInstant::ObjectSniped` no longer contains an empty allied-snipe branch
   and its stale spawn-kill placeholder. `DeadObject` still owns scoring and

@@ -337,6 +337,7 @@ try {
 		if ($max -eq 'NUM_MODES - 1') { $max = '2' }
 		$dv = $default.Groups[1].Value
 		if ($dv -eq 'MODE_MEDICS') { $dv = '0' }
+		if ($dv -eq 'MODE_DEFEND') { $dv = '1' }
 		Assert ($vars.Contains("CreateInteger(`"$var`", $dv);")) "vrv_heal_vars.cfg must make $var with HealAll's default $dv."
 		Assert ($vars.Contains("SetIntegerRange(`"$var`", $min, $max);")) "vrv_heal_vars.cfg: $var must have HealAll's range $min..$max."
 		if ($h.Slider) {

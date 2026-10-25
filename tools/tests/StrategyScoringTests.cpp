@@ -1,0 +1,92 @@
+#include <cstdio>
+#include <climits>
+#include <cstring>
+#include <initializer_list>
+#include <vector>
+using Handle=int;
+using EjectKillRetCodes=int;
+enum {MAX_TEAMS=16,DLLHandled,DoEjectPilot};
+enum TEAMRELATIONSHIP {TEAMRELATIONSHIP_ENEMY,TEAMRELATIONSHIP_SAMETEAM,TEAMRELATIONSHIP_ALLIEDTEAM};
+enum {Get_CFG,Get_GOClass};
+struct CachedODFInfo {bool exists;int scrapCost;};
+struct Object {int team=1,rawCost=40,score=0,kills=0,deaths=0;bool player=false,person=false;};
+static Object objects[8];
+static CachedODFInfo odf={true,40};
+static bool haveCfg=true;
+static int world,checks,failures,diagnostics;
+static char TempMsgString[256];
+static constexpr int MaxSpawnKillTime=15,ScoreDecrementForSpawnKill=500;
+static int GetTeamNum(Handle h) {return objects[h].team;}
+static bool IsPlayer(Handle h) {return objects[h].player;}
+static bool IsPerson(Handle h) {return objects[h].person;}
+static TEAMRELATIONSHIP GetTeamRelationship(Handle a,Handle b) {
+    return objects[a].team==objects[b].team?TEAMRELATIONSHIP_SAMETEAM:
+        objects[a].team==3?TEAMRELATIONSHIP_ALLIEDTEAM:TEAMRELATIONSHIP_ENEMY;
+}
+static int GetActualScrapCost(Handle h) {return objects[h].rawCost;}
+static const CachedODFInfo *GetCachedODFInfo(const char *cfg) {return cfg && *cfg?&odf:nullptr;}
+static bool GetObjInfo(Handle,int kind,char *out) {strcpy_s(out,64,kind==Get_CFG?(haveCfg?"ivscout_vsr":""):"CLASS_WINGMAN");return haveCfg;}
+static void VrvLog(const char*,...) {++diagnostics;}
+static void AddScore(Handle h,int delta) {objects[h].score+=delta;}
+static void AddKills(Handle h,int delta) {objects[h].kills+=delta;}
+static void AddDeaths(Handle h,int delta) {objects[h].deaths+=delta;}
+static int GetKills(Handle h) {return objects[h].kills;}
+static int GetCurWorld() {return world;}
+static const char *GetPlayerName(Handle) {return "player";}
+static void AddToMessagesBox(const char *) {}
+static void NoteGameoverByKillLimit(Handle) {}
+static void DoGameover(float) {}
+struct Strategy02 {
+    bool m_KillForAIKill=false,m_PointsForAIKill=false;
+    int m_GameTPS=10,m_ElapsedGameTime=1000,m_SpawnedAtTime[MAX_TEAMS]={},m_KillLimit=0;
+    EjectKillRetCodes RespawnPilot(Handle,int) {return DLLHandled;}
+    EjectKillRetCodes DeadObject(int,int,bool,bool);
+    EjectKillRetCodes PlayerEjected(Handle);
+    EjectKillRetCodes ObjectKilled(int,int);
+    EjectKillRetCodes ObjectSniped(int,int);
+};
+#include "strategy_scoring_impl.inc"
+static void Check(bool good,const char *why) {++checks;if(!good){++failures;std::fprintf(stderr,"FAIL: %s\n",why);}}
+static void Reset() {for(auto &o:objects)o=Object();objects[1].player=true;odf={true,40};haveCfg=true;world=diagnostics=0;}
+int main() {
+    Strategy02 mission;
+    for(int team:{1,3,2}) {
+        Reset();objects[2].team=team;objects[2].rawCost=INT_MAX;
+        mission.DeadObject(2,1,false,true);
+        Check(objects[1].score==(team==2?40:-40),"death scoring uses inherited ODF cost instead of the invalid maximum SDK value");
+        Check(objects[1].kills==(team==2?1:-1),"real enemy kills and allied-kill penalties remain intact");
+        Check(objects[1].deaths==0,"an allied AI death never becomes the player's own death");
+    }
+    for(int cost:{0,20,175}) {
+        Reset();objects[2].rawCost=cost;objects[1].score=500;
+        mission.DeadObject(2,1,false,true);
+        Check(objects[1].score==500-cost,"valid native customization costs are preserved");
+    }
+    for(int bad:{INT_MIN,-1,INT_MAX}) {
+        Reset();objects[2].rawCost=bad;odf={false,0};
+        mission.DeadObject(2,1,true,true);
+        Check(objects[1].score==0 && objects[1].kills==-1,"an unpriced allied pilot cannot inject an extreme score");
+        Reset();objects[2].rawCost=bad;odf={true,INT_MAX};
+        mission.DeadObject(2,1,false,true);
+        Check(objects[1].score==0,"invalid native and ODF costs contribute zero points");
+    }
+    Reset();objects[2].rawCost=INT_MAX;haveCfg=false;mission.DeadObject(2,1,false,true);
+    Check(objects[1].score==0,"a failed ODF lookup cannot create a sentinel penalty");
+    Reset();objects[1].rawCost=INT_MAX;objects[1].score=100;mission.PlayerEjected(1);
+    Check(objects[1].score==60,"ejection uses the same validated unit cost");
+    Check(objects[1].kills==0 && objects[1].deaths==0,"ejection keeps the existing no-kill/no-death semantics");
+    for(bool points:{false,true}) for(bool kills:{false,true}) {
+        Reset();objects[2].rawCost=INT_MAX;objects[3].player=false;
+        mission.m_PointsForAIKill=points;mission.m_KillForAIKill=kills;
+        mission.DeadObject(2,3,false,true);
+        Check(objects[3].score==(points?-40:0),"AI scoring follows the existing points option with a bounded valid cost");
+        Check(objects[3].kills==(kills?-1:0),"AI kill penalties follow the independent kills option");
+    }
+    for(int visual:{1,2}) {
+        Reset();world=visual;objects[2].rawCost=INT_MAX;
+        mission.ObjectKilled(2,1);mission.ObjectSniped(2,1);
+        Check(objects[1].score==0 && objects[1].kills==0,"prediction death/snipe callbacks never change the shared score");
+    }
+    std::printf("%s: %d production Strategy scoring checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
+    return failures?1:0;
+}

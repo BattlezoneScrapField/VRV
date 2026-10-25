@@ -4,7 +4,7 @@ Executes the production group/spawn policy and checks MPI input/save boundaries.
 Needs MSVC Build Tools; no game installation or BZCC SDK is required.
 #>
 [CmdletBinding()]
-Param([string]$SourceRoot, [switch]$RuntimeOnly, [string]$OrdersSource, [string]$InstantSource)
+Param([string]$SourceRoot, [switch]$RuntimeOnly, [string]$OrdersSource, [string]$InstantSource, [string]$StatsSource, [string]$StrategySource)
 
 $ErrorActionPreference = 'Stop'
 $repo = if ($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
@@ -36,8 +36,7 @@ Assert ($execute.Contains('if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TP
 $inputHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\EngineCommandInput.h'))
 Assert ($orders.Contains('const int queued=vrv::input::QueuedKeys() & tactical;') -and
 	$execute.Contains('ApplyTacticalInput(TPS);') -and
-	$execute.Contains('if(NativeCommandKey(key))') -and
-	$execute.Contains('if(vrv::input::NativeUnitRow(key)) continue;')) 'World zero must apply queued tactical snapshots and keep native producer toggles separate.'
+	$execute.Contains('FlushTacticalMenuClose();')) 'World zero must apply queued command snapshots after native dispatch settles.'
 Assert ($orders.Contains('vrv::input::PublishSelection(selectedCount);')) 'The panel must publish how many member rows the engine lists, so a squad list keeps its digits.'
 $dispatch = [regex]::Match($dll, '(?s)bool NativeCommandInput\(.*?\n\}').Value
 Assert ($dispatch -and $dispatch.Contains('vrv::input::QueueKey(commandKeys[i])')) 'A listed tactical key must be queued in the native command callback.'
@@ -66,8 +65,8 @@ Assert ($hunt.Contains('std::stable_sort(m_Members.begin(),m_Members.end()') -an
 # same thresholds, instead of each client reading its own menu.
 $huntHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HuntTactics.h'))
 Assert ($huntHeader -match '\bint repair;' -and $hunt.Contains('g.repair=(RepairPercent>=1 && RepairPercent<=50)')) 'A Hunt cohort must remember the repair threshold of its own order.'
-Assert ($hunt.Contains('void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force)') -and
-	$hunt.Contains('Resupply(m,g.team,Turn,TPS,Defense,g.repair)')) 'Hunt execution must use the cohort''s repair threshold, never a caller''s menu.'
+Assert ($hunt.Contains('void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const HealAll *Medics)') -and
+	$hunt.Contains('Resupply(m,g.team,Turn,TPS,Defense,g.repair,Medics)')) 'Hunt execution must use the cohort''s repair threshold, never a caller''s menu.'
 Assert (-not [regex]::Match($hunt, '(?s)void HuntTactics::Execute\(.*?RepairPercent').Value) 'No caller-supplied repair threshold may reach Execution.'
 Assert ($hunt.Contains('static const int kTag = 0x31544748;') -and $hunt.Contains('static const int kTag2 = 0x32544748;') -and
 	$hunt.Contains('if(extended && ((g.repair<0) || (g.repair>50)))')) 'HGT2 must save each cohort''s repair threshold and still read an HGT1 save.'
@@ -98,12 +97,13 @@ Assert (-not $panelMethod.Contains('IFace_SetString(')) 'Custom rows must not fi
 Assert ($panelMethod.Contains('if(IFace_IsActive(names[i]) == show)')) 'Stable controls must not be reactivated; stale activity must still be reconciled.'
 Assert ($panelMethod.Contains('else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;')) 'Sole-host Recycler must expose the Auto Pod row.'
 $escapeMethod = [regex]::Match($orders, '(?s)bool UnitOrders::EscapeCommand\(.*?\n\}').Value
-Assert ($escapeMethod.Contains('if(m_PanelMode & 4) PodToggleRequest() = true;')) 'MPI key 9 must hand the Auto Pod request to the simulation world.'
+Assert ($escapeMethod.Contains('PodToggleRequest() = true;') -and $escapeMethod.Contains('vrv::input::QueuedKeys() & vrv::input::KEY9')) 'MPI key 9 must hand the Auto Pod request to simulation without duplicating the same native press.'
 $clearMethod = [regex]::Match($orders, '(?s)void UnitOrders::ClearTacticalInput\(.*?
 \}').Value
 Assert ($clearMethod.Contains('PodToggleRequest() = false;')) 'Mission reset must clear a pending Auto Pod request.'
-Assert ($execute.Contains('if(IsNetworkOn() && (GetCurWorld() == 0) && PodToggleRequest())')) 'The simulation world must consume the Auto Pod request exactly once.'
-Assert ($execute.Contains('if(CanUseTacticalInput()) ToggleAutoPods();')) 'A joining player must invalidate the pending Auto Pod request.'
+$applyInput=[regex]::Match($orders,'(?s)void UnitOrders::ApplyTacticalInput\(.*?\n\}').Value
+Assert ($applyInput.Contains('if(GetCurWorld() != 0) return;') -and $applyInput.Contains('if(PodToggleRequest())') -and $applyInput.Contains('ToggleAutoPods();')) 'The simulation world must consume the Auto Pod request exactly once.'
+Assert ($applyInput.Contains('if(!CanUseTacticalInput()) { ClearTacticalInput(); return; }')) 'A joining player must invalidate the pending Auto Pod request.'
 Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'mod\Data\Config\Game\bzgame_command.cfg'))) 'Generate a panel from the user installation; do not ship a copied game UI.'
 Assert ($heal.Contains('if(m_Truck[i].h == h)')) 'Discovering an existing medic must preserve its job.'
 $runtime = [regex]::Match($orders, '(?s)bool UnitOrders::TransferRuntime\(.*?\n\}').Value
@@ -223,6 +223,34 @@ try {
 		if (-not $body) { throw "Fixture method missing: $Signature" }
 		return $body
 	}
+	$statsPath=if($StatsSource) {(Resolve-Path -LiteralPath $StatsSource).Path} else {Join-Path $repo 'src/mpinstant/StratInstant.cpp'}
+	$stats=[IO.File]::ReadAllText($statsPath)
+	$statsBody=Method $stats 'static void ResetUnsetPlayerStats('
+	[IO.File]::WriteAllText((Join-Path $work 'mpi_stats_impl.inc'),$statsBody,[Text.UTF8Encoding]::new($false))
+	$statsFixture=Join-Path $PSScriptRoot 'tests/MpiStatsTests.cpp'
+	$statsExe=Join-Path $work 'stats.exe'
+	$statsObj=Join-Path $work 'stats.obj'
+	$statsCommands="@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT /I`"$work`" /Fe:`"$statsExe`" /Fo:`"$statsObj`" `"$statsFixture`"`r`n"
+	[IO.File]::WriteAllText($runner,$statsCommands,[Text.Encoding]::ASCII)
+	& $env:ComSpec /d /c $runner
+	if($LASTEXITCODE) {throw 'MPI statistics fixture did not compile.'}
+	& $statsExe
+	if($LASTEXITCODE) {throw 'MPI statistics fixture failed.'}
+	$scoringPath=if($StrategySource) {(Resolve-Path -LiteralPath $StrategySource).Path} else {Join-Path $repo 'src/strategy/VRVStrat.cpp'}
+	$scoringSource=[IO.File]::ReadAllText($scoringPath)
+	$scoringBody=''
+	if($scoringSource.Contains('static int ScoringScrapCost(')) {$scoringBody+=Method $scoringSource 'static int ScoringScrapCost('}
+	$scoringBody+=(Method $scoringSource 'EjectKillRetCodes Strategy02::DeadObject(')+(Method $scoringSource 'EjectKillRetCodes Strategy02::PlayerEjected(')+
+		(Method $scoringSource 'EjectKillRetCodes Strategy02::ObjectKilled(')+(Method $scoringSource 'EjectKillRetCodes Strategy02::ObjectSniped(')
+	[IO.File]::WriteAllText((Join-Path $work 'strategy_scoring_impl.inc'),$scoringBody,[Text.UTF8Encoding]::new($false))
+	$scoringFixture=Join-Path $PSScriptRoot 'tests/StrategyScoringTests.cpp'
+	$scoringExe=Join-Path $work 'scoring.exe';$scoringObj=Join-Path $work 'scoring.obj'
+	$scoringCommands="@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /O2 /Oy- /MT /D NDEBUG /I`"$work`" /Fe:`"$scoringExe`" /Fo:`"$scoringObj`" `"$scoringFixture`"`r`n"
+	[IO.File]::WriteAllText($runner,$scoringCommands,[Text.Encoding]::ASCII)
+	& $env:ComSpec /d /c $runner
+	if($LASTEXITCODE) {throw 'Strategy scoring fixture did not compile.'}
+	& $scoringExe
+	if($LASTEXITCODE) {throw 'Strategy scoring fixture failed.'}
 	$implementation = [regex]::Match($orders, '(?m)^static const int kJET_TRANSFER_INTS[^\r\n]+;').Value + "`n" +
 		"template<class T>`n" + (Section $orders 'static bool TransferOrderState(' '// "HNT1"') + "`n" +
 		"template<class T>`n" + (Section $defense 'static bool TransferDefenseList(' 'bool UnitDefense::SaveTail(') + "`n" +
@@ -275,6 +303,9 @@ void ConvertHandles(Handle *Data, int Count);
 	$uiImplementation += "`n" + [regex]::Match($orders,'(?s)struct SoloTacticalCommand\s*\{.*?\};').Value
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &SoloTacticalQueue(')
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &PublishedTacticalCommands(')
+	foreach($signature in @('static int &PublishedPodTeam(', 'static bool &PublishedPodReady(')) {
+		if($orders.Contains($signature)) {$uiImplementation+="`n"+(Method $orders $signature)}
+	}
 	$uiImplementation += "`n" + (Method $orders 'static SoloTacticalCommand CapturePanelCommand(')
 if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
 \}').Value }
@@ -286,6 +317,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	if($orders.Contains('bool UnitOrders::NativeCommandKey(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::NativeCommandKey(') }
 	else { $uiImplementation += "`nbool UnitOrders::NativeCommandKey(int) {return false;}`n" }
 	if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::ToggleImmediateBuild(') }
+	$uiImplementation+="`n"+(Method $orders 'void UnitOrders::ToggleAutoPods(')
 	foreach($signature in @('void UnitOrders::ClearTacticalInput(', 'void UnitOrders::PollTacticalInput(', 'void UnitOrders::ApplyTacticalInput(', 'int UnitOrders::StartRoleOrder(', 'int UnitOrders::ApplyTacticalOrder(', 'void UnitOrders::FollowAimed(', 'void UnitOrders::PollNativeFollow(', 'int UnitOrders::StartFollowOrder(', 'bool UnitOrders::Load(')) {
 		$uiImplementation += "`n" + (Method $orders $signature)
 	}
@@ -329,12 +361,14 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	$fixture = Join-Path $PSScriptRoot 'tests\CommandUiTests.cpp'
 	$exe = Join-Path $work 'ui.exe'
 	$obj = Join-Path $work 'ui.obj'
-	$commands = "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$obj`" `"$fixture`"`r`n"
-	[IO.File]::WriteAllText($runner, $commands, [Text.Encoding]::ASCII)
-	& $env:ComSpec /d /c $runner
-	if ($LASTEXITCODE) { throw 'Command UI fixture did not compile.' }
-	& $exe
-	if ($LASTEXITCODE) { throw 'Command UI fixture failed.' }
+	foreach($optimization in @('/Od','/O2 /Oy- /D NDEBUG')) {
+		$commands = "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$obj`" `"$fixture`"`r`n"
+		[IO.File]::WriteAllText($runner, $commands, [Text.Encoding]::ASCII)
+		& $env:ComSpec /d /c $runner
+		if ($LASTEXITCODE) { throw 'Command UI fixture did not compile.' }
+		& $exe
+		if ($LASTEXITCODE) { throw "Command UI fixture failed ($optimization)." }
+	}
 	[IO.File]::WriteAllText((Join-Path $work 'strategy_factory_impl.inc'), (Method $strategy 'DLLBase *BuildMission('), [Text.UTF8Encoding]::new($false))
 	$fixture = Join-Path $PSScriptRoot 'tests\StrategyFactoryTests.cpp'
 	foreach ($define in @('', '/DVRV_DIRECT_SOURCE_MAPS')) {

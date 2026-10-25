@@ -32,6 +32,24 @@ skirmish copies from the player's own installed data.
 
 ## Checks
 
+### Native command ABI
+
+`build.cmd` runs `tools/Test-EngineCommandInput.ps1` before compiling any DLL.
+The complete CI suite runs the same guard in both PowerShell environments.
+It builds and executes the actual x86 trampoline using debug flags and the
+production `/O2 /Oy- /MT /D NDEBUG` flags. The test includes callbacks returning
+false and true in AL with deliberately nonzero upper EAX bytes, alongside
+native submenu dispatch, register/FP preservation, install and removal checks.
+Any failure stops the build; do not replace this with a source-text check.
+
+T-327 recurred because the old fixture compiled only without optimization.
+That build cleared upper EAX bytes while the release callback could leave them
+set. The bridge's `test eax,eax` then treated false as handled and swallowed
+native command input. A `bool` result requires `test al,al`; compiler-visible
+`false` alone does not prove the assembly bridge observes false. For later
+input fixes retain a behavioral red control on the preimage, the release
+configuration, and separate physical-key acceptance in the installed game.
+
 `tools\Test-Hunt.ps1` executes the production Hunt controller with 512/2048-unit
 selections, independent cohorts, tactical roles, repair and stalled-attack
 recovery, and save/handle conversion. It needs MSVC but no game SDK.

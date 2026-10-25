@@ -5,7 +5,20 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## Unreleased
+## VRV 0.3.17 — 2026-10-25
+
+- Producer AutoBuild (key 0) and Recycler Auto Service Pod (key 9) toggle
+  reliably in multiplayer across simulation and visual worlds. Button states
+  and captions update immediately without duplicate triggers or stranded keys.
+- Deployed Defend turrets retreat to service trucks or depots when damaged
+  and return to their reserved posts once repaired.
+- Score calculation rejects extreme unpriced scrap costs, preventing the
+  -2147483647 (`INT_MIN+1`) allied-kill score bug while preserving genuine
+  statistics and logging all occurrences.
+- Betty Off toggle in Instant Action and MPI silences spoken announcements
+  and clears queued radio events.
+- APC flight orbit and prediction snapshots in MPI synchronize across
+  simulation and visual worlds without desync.
 
 - The retired installer is gone from the repository: `workshop/setup`
   (`VRV-Setup.ps1`/`.cmd`) and the legacy `item/Mod.cfg` and `Mod.des`

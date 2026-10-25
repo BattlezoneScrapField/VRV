@@ -1,8 +1,30 @@
 #include "EngineMessages.h"
+bool GetOutputPath(size_t&,wchar_t*) {return false;}
+#include "BettyPreferences.h"
 #include <cstdio>
 #include <cstdlib>
 
 using namespace vrv::messages;
+using Handle=int;
+static bool commNetwork=false,commPowered=false;
+static int commSounds=0,commAnimations=0;
+bool IsNetworkOn() {return commNetwork;}
+static bool IsTeamplayOn() {return false;}
+static int GetLocalPlayerTeamNumber() {return 1;}
+static int GetCommanderTeam(int team) {return team;}
+static bool IsAround(int h) {return h==1;}
+static int GetTeamNum(int) {return 1;}
+static int GetPower(int) {return commPowered?1:-1;}
+static void SetAnimation(int,const char*,int) {++commAnimations;}
+static void StartAnimation(int) {}
+static char GetRaceOfTeam(int) {return 'i';}
+static bool DoesFileExist(const char*) {return true;}
+static bool OpenODF(const char*) {return true;}
+static void CloseODF(const char*) {}
+static void GetODFString(const char*,const char*,const char*,size_t size,char* out,const char*) {strcpy_s(out,size,"abetty13.wav");}
+static int StartSoundEffect(const char*) {++commSounds;return 1;}
+struct WorldRules {int m_NumComms=1,m_Comm[4]={1};bool m_CommPowered[4]={};void UpdateComms();};
+#include "world_betty_impl.inc"
 static int checks=0;
 void Check(bool condition,const char* message)
 {
@@ -146,6 +168,17 @@ int main()
     engine.Betty(0,nullptr);
     triggers.SetEnabled(true);
     Check(engine.Betty(12,&count)==12&&count==2,"On and MPI pass through the relocated original CALL and queue body");
+    for(bool network:{false,true}) for(int ia:{0,1}) for(int mpi:{0,1}) {
+        vrv::betty::Preferences choice;choice.ia=ia;choice.mpi=mpi;
+        triggers.SetEnabled(choice.TriggersEnabled(network));
+        int delivered=0;engine.Betty(7,&delivered);
+        Check(delivered==(network?mpi:ia),"each mode's own Betty toggle gates the executed native radio path");
+        commNetwork=network;commPowered=true;commSounds=commAnimations=0;
+        vrv::betty::Current()=choice;WorldRules comms;comms.UpdateComms();
+        Check(commSounds==(network?mpi:ia),"satellite Betty sounds obey the same mode-specific audio switch");
+        Check(commAnimations==1,"muting local Betty never skips the satellite's gameplay animation/state update");
+    }
+    triggers.SetEnabled(true);
     auto* head=reinterpret_cast<std::uintptr_t*>(engine.image+QueueHeadRva);
     auto* tail=reinterpret_cast<std::uintptr_t*>(engine.image+QueueTailRva);
     *tail=reinterpret_cast<std::uintptr_t>(engine.image+QueueBeginRva+20);

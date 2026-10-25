@@ -33,6 +33,7 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #include <string.h>
 #include <malloc.h>
 #include <algorithm>
+#include <limits.h>
 
 #define VEHICLE_SPACING_DISTANCE (20.0f)
 
@@ -1893,6 +1894,7 @@ void Strategy02::SetupCpuTeams(void)
 	if((s.NumHumanBases == 0) && PathExists("Player_1"))
 		s.HumanBases[s.NumHumanBases++] = PathStart("Player_1");
 	m_Cpu.Setup(s);
+	m_Cpu.ApplyInstantTeamColors();
 
 	// Tell the players when the map had no room for every computer.
 	{
@@ -2313,6 +2315,24 @@ EjectKillRetCodes Strategy02::RespawnPilot(Handle DeadObjectHandle, int Team)
 #endif // #ifndef EDITOR
 }
 
+// Unpriced kinds can expose INT_MAX as the native prototype's scrap cost.
+// Negating it produces the reported -2147483647 allied-kill score. Both SDK
+// cost getters read the same field in the current engine, so use the existing
+// inherited ODF cache as fallback, or no points when no valid cost exists.
+static int ScoringScrapCost(Handle h)
+{
+	const int native = GetActualScrapCost(h);
+	if(native >= 0 && native < INT_MAX) return native;
+	char cfg[64] = "";
+	GetObjInfo(h, Get_CFG, cfg);
+	const CachedODFInfo *info = GetCachedODFInfo(cfg);
+	const int fallback = info && info->exists ? info->scrapCost : 0;
+	const int cost = fallback >= 0 && fallback < INT_MAX ? fallback : 0;
+	VrvLog("Score cost: unit %d (%s), invalid SDK cost %d; ODF cost %d, using %d",
+		h, cfg, native, fallback, cost);
+	return cost;
+}
+
 // Helper function for ObjectKilled/Sniped
 EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle, bool isDeadPerson, bool isDeadAI)
 {
@@ -2329,7 +2349,7 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 
 	const TEAMRELATIONSHIP relationship = GetTeamRelationship(DeadObjectHandle, KillersHandle);
 
-	const int deadObjectScrapCost = GetActualScrapCost(DeadObjectHandle);
+	const int deadObjectScrapCost = ScoringScrapCost(DeadObjectHandle);
 
 	// If the dead unit is directly controlled by a player (i.e. not
 	// one of their AI units)
@@ -2459,7 +2479,7 @@ EjectKillRetCodes Strategy02::PlayerEjected(Handle DeadObjectHandle)
 	GetObjInfo(DeadObjectHandle, Get_GOClass, ObjClass);
 	if(IsPlayer(DeadObjectHandle) && (_strnicmp(ObjClass, "CLASS_COMMVEHICLE", 17) != 0))
 	{
-		AddScore(DeadObjectHandle, -GetActualScrapCost(DeadObjectHandle));
+		AddScore(DeadObjectHandle, -ScoringScrapCost(DeadObjectHandle));
 	}
 
 	return DoEjectPilot; // Tell main code to allow the ejection
@@ -2618,6 +2638,7 @@ bool Strategy02::PostLoad(bool missionSave)
 	ret = m_Cpu.PostLoad(missionSave) && ret;
 	ret = m_Restore.PostLoad(missionSave) && ret;
 	ret = m_Cpu.PostLoadTail(missionSave) && ret;
+	if(ret && m_MpiMode) m_Cpu.ApplyInstantTeamColors();
 	// Older MPI saves recorded the old local-only automation switch as off.
 	m_Cpu.SetReactiveGoto(true);
 	return ret;

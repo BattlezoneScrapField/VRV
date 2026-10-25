@@ -7,6 +7,7 @@
 #define private public
 #include "AiDispatch.h"
 #undef private
+#include "NativeHover.h"
 
 struct Object
 {
@@ -19,6 +20,8 @@ static Object objects[64];
 static bool player, deployed, deploying, undeploying, idle, selected;
 static int fixtureWorld=0;
 static int GetCurWorld() {return fixtureWorld;}
+static Handle GetHandle(int sequence) {return sequence|(fixtureWorld<<20);}
+static int ObjectIndex(Handle h) {return (h&0xfffff)+((h>>20)?32:0);}
 static int GetLastEnemyShot(Handle) {return 0;}
 static Vector velocity[64];
 static Vector frontOf[64];
@@ -40,24 +43,24 @@ static Handle whoOf[64];
 static bool deployedOf[64];
 static Vector dropAt[64];
 
-static bool IsAround(Handle h) { return (h > 0) && (h < 64) && objects[h].alive; }
-static int GetTeamNum(Handle h) { return objects[h].team; }
+static bool IsAround(Handle h) { const int i=ObjectIndex(h);return (i > 0) && (i < 64) && objects[i].alive; }
+static int GetTeamNum(Handle h) { return objects[ObjectIndex(h)].team; }
 static bool IsIdle(Handle) { return idle; }
 static bool IsPlayer(Handle) { return player; }
 static bool IsSelected(Handle) { return selected; }
-static bool IsDeployed(Handle h) { return perCraft ? deployedOf[h] : deployed; }
+static bool IsDeployed(Handle h) { return perCraft ? deployedOf[ObjectIndex(h)] : deployed; }
 static bool IsDeploying(Handle) { return deploying; }
 static bool IsUnDeploying(Handle) { return undeploying; }
-static void GetPosition(Handle h, Vector &v) { v = objects[h].pos; }
+static void GetPosition(Handle h, Vector &v) { v = objects[ObjectIndex(h)].pos; }
 // A ledge 30 m up east of ledgeX (none unless a scenario sets one).
 static float ledgeX = 1.0e9f;
 static float TerrainFindFloor(float x, float) { return (x > ledgeX) ? 30.0f : 0.0f; }
-static Vector GetVelocity(Handle h) { return velocity[h]; }
-static void SetVelocity(Handle h, const Vector &v) { velocity[h] = v; ++velocityWrites; }
-static void GetFront(Handle h, Vector &v) { v = frontOf[h]; }
-static Vector GetOmega(Handle h) { return omegaOf[h]; }
-static void SetOmega(Handle h, const Vector &w) { omegaOf[h] = w; }
-static AiCommand GetCurrentCommand(Handle h) { return perCraft ? cmdOf[h] : command; }
+static Vector GetVelocity(Handle h) { return velocity[ObjectIndex(h)]; }
+static void SetVelocity(Handle h, const Vector &v) { velocity[ObjectIndex(h)] = v; ++velocityWrites; }
+static void GetFront(Handle h, Vector &v) { v = frontOf[ObjectIndex(h)]; }
+static Vector GetOmega(Handle h) { return omegaOf[ObjectIndex(h)]; }
+static void SetOmega(Handle h, const Vector &w) { omegaOf[ObjectIndex(h)] = w; }
+static AiCommand GetCurrentCommand(Handle h) { return perCraft ? cmdOf[ObjectIndex(h)] : command; }
 static Vector GetCurrentCommandWhere(Handle h) { return perCraft ? whereOf[h] : commandWhere; }
 static Handle GetCurrentWho(Handle h) { return perCraft ? whoOf[h] : commandWho; }
 static void Stop(Handle h, int) { ++stopCalls; if(perCraft) cmdOf[h] = CMD_NONE; }
@@ -156,6 +159,7 @@ static int orderCalls;
 void AiDispatch::OrderUnit(int) { ++orderCalls; }
 
 AiDispatch::AiDispatch(void) { memset(this, 0, sizeof(*this)); m_ApcWaitSeconds = APC_WAIT_DEFAULT; }
+AiDispatch::~AiDispatch(void) {vrv::hover::ForgetPrediction(this);}
 
 #include "apc_orbit.inc"
 
@@ -472,6 +476,25 @@ int main()
 		Check(velocityWrites == 0, "a slot whose craft changed team is never moved");
 	}
 
+	// Get Ammo must release a previous idle orbit's horizontal motion.
+	Reset();
+	{
+		AiDispatch d;
+		AddApc(d, 0, 1, 100.0f, 100.0f, 75.0f);
+		d.MoveApcs(10);
+		Check(velocityWrites == 1 && fabsf(velocity[1].x) + fabsf(velocity[1].z) > 1.0f,
+			"the idle APC has orbit momentum before Get Ammo");
+		const float lift = velocity[1].y;
+		command = CMD_GET_RELOAD;
+		idle = false;
+		d.MoveApcs(10);
+		Check(velocityWrites == 2 && velocity[1].x == 0.0f && velocity[1].z == 0.0f && velocity[1].y == lift,
+			"Get Ammo clears the old orbit without changing lift");
+		Check(omegaOf[1].y == 0.0f && command == CMD_GET_RELOAD,
+			"Get Ammo keeps the native order and clears orbit yaw");
+		d.MoveApcs(10);
+		Check(velocityWrites == 2, "orbit motion is released only once for Get Ammo");
+	}
 	// Losing the work (an attack, a Go To) drops the old anchor.
 	Reset();
 	{
@@ -1455,6 +1478,69 @@ int main()
 		const auto beforeFull=gotoHandles.size();
 		Check(full.RequestAirRaid(1,{2})==0 && full.m_NumUnits==AiDispatch::MAX_UNITS && gotoHandles.size()==beforeFull,
 			"full dispatcher rejects new APCs before issuing any order");
+	}
+	// Native worlds retain the trajectory captured with their own snapshot.
+	for(int tps : {10,20,30}) {
+		Reset();fixtureWorld=0;networkOn=true;perCraft=true;
+		AiDispatch orbit;AddApc(orbit,0,1,100,100,75);
+		orbit.MoveApcs(tps);
+		objects[33]=objects[1];frontOf[33]=frontOf[1];velocity[33]=velocity[1];
+		vrv::hover::CopyPrediction(1,1);
+		const float sourcePhase=orbit.m_ApcPhase[0];
+		fixtureWorld=1;velocity[33]=Vector();omegaOf[33]=Vector();
+		vrv::hover::PredictWorld(1,100);
+		Check(Speed2D(velocity[33])>5 && fabsf(omegaOf[33].y)>0,
+			"predicted APC receives the captured orbit velocity and yaw");
+		Check(orbit.m_ApcPhase[0]==sourcePhase,"prediction never advances authoritative orbit state");
+		const int writes=velocityWrites;vrv::hover::PredictWorld(1,100);
+		Check(velocityWrites==writes,"one predicted turn applies the orbit once");
+		// A later world-zero job must not replace this world's old snapshot.
+		fixtureWorld=0;cmdOf[1]=CMD_GET_RELOAD;orbit.MoveApcs(tps);
+		fixtureWorld=1;velocity[33]=Vector();vrv::hover::PredictWorld(1,101);
+		Check(Speed2D(velocity[33])>5,"later source orders cannot leak into an older prediction snapshot");
+		cmdOf[33]=CMD_GET_RELOAD;vrv::hover::PredictWorld(1,102);
+		Check(Speed2D(velocity[33])==0 && omegaOf[33].y==0,
+			"predicted native reload releases orbit velocity and yaw");
+		const int released=velocityWrites;vrv::hover::PredictWorld(1,103);
+		Check(velocityWrites==released,"native predicted orders are left alone after handoff");
+		// Re-copy the inactive source; no orbit is resurrected in catch-up.
+		fixtureWorld=0;vrv::hover::CopyPrediction(1,1);
+		fixtureWorld=1;cmdOf[33]=CMD_NONE;vrv::hover::PredictWorld(1,104);
+		Check(velocityWrites==released,"snapshot after handoff does not resurrect an old orbit");
+		fixtureWorld=0;cmdOf[1]=CMD_NONE;orbit.MoveApcs(tps);
+		vrv::hover::CopyPrediction(1,2);fixtureWorld=2;player=true;
+		const int pilot=velocityWrites;vrv::hover::PredictWorld(2,200);
+		Check(velocityWrites==pilot,"a predicted human pilot retains all movement ownership");
+		fixtureWorld=0;player=false;vrv::hover::ClearPrediction();
+	}
+	for(int tps : {10,20,30}) {
+		Reset();fixtureWorld=0;networkOn=true;perCraft=true;
+		AiDispatch orbit;AddApc(orbit,0,1,100,100,75);
+		orbit.MoveApcs(tps);objects[33]=objects[1];frontOf[33]=frontOf[1];
+		velocity[33]=velocity[1];omegaOf[33]=omegaOf[1];
+		vrv::hover::CopyPrediction(1,1);
+		for(int turn=1;turn<=tps*10;++turn) {
+			fixtureWorld=0;orbit.MoveApcs(tps);
+			fixtureWorld=1;vrv::hover::PredictWorld(1,turn);
+			Check(Distance2D(velocity[1],velocity[33])<0.001f && fabsf(omegaOf[1].y-omegaOf[33].y)<0.001f,
+				"source and prediction fly the same orbit through ten seconds of native steps");
+			for(int h : {1,33}) {
+				objects[h].pos.x+=velocity[h].x/tps;objects[h].pos.z+=velocity[h].z/tps;
+				const float angle=atan2f(frontOf[h].x,frontOf[h].z)-omegaOf[h].y/tps;
+				frontOf[h]=Vector(sinf(angle),0,cosf(angle));
+			}
+			if(turn%tps==0) {fixtureWorld=0;vrv::hover::CopyPrediction(1,1);}
+		}
+		fixtureWorld=0;vrv::hover::ClearPrediction();
+	}
+	{
+		Reset();fixtureWorld=0;networkOn=true;int otherCalls=0;
+		vrv::hover::RegisterPrediction(&otherCalls,[](void* owner,int,int) {++*static_cast<int*>(owner);},nullptr);
+		{AiDispatch orbit;AddApc(orbit,0,1,100,100,75);orbit.MoveApcs(10);
+		 vrv::hover::PredictWorld(0,300);Check(otherCalls==1,"APC registration retains the ace world callback");}
+		vrv::hover::PredictWorld(0,301);
+		Check(otherCalls==2,"APC teardown retains the other controller and removes its own callback");
+		vrv::hover::ClearPrediction();
 	}
 	printf("%s: %d APC patrol checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;

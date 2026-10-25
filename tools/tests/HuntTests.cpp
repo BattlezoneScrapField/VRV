@@ -10,6 +10,7 @@
 #define private public
 #include "HuntTactics.h"
 #include "UnitDefense.h"
+#include "HealAll.h"
 #undef private
 #include "ControllerFixtureInit.h"
 enum { CMD_NONE, CMD_HUNT, CMD_GO, CMD_ATTACK, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_STOP, CMD_DONE };
@@ -26,6 +27,7 @@ static std::vector<unsigned char> bytes;
 static size_t cursor;
 static int checks,failures;
 static bool blocked,repairAvailable;
+static Handle fieldMedic;
 static std::vector<Vector> edgePath;
 static float terrainMin=-2000,terrainMax=2000,groundShift;
 static void Check(bool good,const char *name) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",name); } }
@@ -67,7 +69,7 @@ static Vector SafeGroundNear(float x,float z,float) { return Vector(x+groundShif
 static bool IsFlatGround(float,float) { return !blocked; }
 static float DistanceXZ(const Vector&a,const Vector&b) { const float x=a.x-b.x,z=a.z-b.z; return sqrtf(x*x+z*z); }
 static float CraftSpeed(Handle h) { return world[h].speed; }
-static bool IsHeavyCraft(const char *c,float speed) { return speed<20 || !strcmp(c,"CLASS_ASSAULTTANK") || !strcmp(c,"CLASS_ARTILLERY"); }
+static bool IsHeavyCraft(const char *c,float speed) { return speed<20 || !strcmp(c,"CLASS_ASSAULTTANK") || !strcmp(c,"CLASS_WALKER") || !strcmp(c,"CLASS_ARTILLERY"); }
 static int GetMaxAmmo(Handle) { return 100; }
 static float GetAmmo(Handle h) { return world[h].ammo; }
 static float GetHealth(Handle h) { return world[h].health; }
@@ -88,8 +90,10 @@ bool UnitDefense::NearEnemyBase(int team,const Vector&p,float range) const {
 bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false; }
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairAvailable?(int)world.size()-1:0; }
 void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
+HealAll::HealAll() {}
+Handle HealAll::FieldMedic(Handle) const { return fieldMedic; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=fieldMedic=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
 static HuntTactics::Member &MemberOf(HuntTactics &hunt,Handle h) {
     for(auto &m:hunt.m_Members) if(m.h==h) return m;
     static HuntTactics::Member missing; return missing;
@@ -393,6 +397,41 @@ int main() {
             }
         }
         vrv::motion::trace.Reset(false);
+    }
+    // Empty heavies hold in the field with a nearby Medics truck, then rejoin.
+    {
+        HealAll medics;
+        Reset();hunt.Init();
+        const Handle heavy=Add(1,"CLASS_WALKER",600,600);
+        fieldMedic=Add(1,"CLASS_SERVICE",620,600);
+        homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
+        world[heavy].ammo=0;
+        hunt.Start(1,{heavy},HuntTactics::GROUP,0,10,defense,10,&medics);
+        Check(MemberOf(hunt,heavy).repairDepot==3 && MemberOf(hunt,heavy).repairSpot==fieldMedic &&
+            DistanceXZ(world[heavy].goal,world[heavy].pos)<1,
+            "an empty walker holds its ground with its medic instead of driving home");
+        bytes.clear();Check(hunt.Save(),"a field-medic service state saves");
+        HuntTactics loaded;cursor=0;
+        Check(loaded.Load()&&MemberOf(loaded,heavy).repairDepot==3&&MemberOf(loaded,heavy).repairSpot==fieldMedic,
+            "field service and the original cohort survive save/load");
+        world[heavy].ammo=.9f;hunt.Execute(10,10,defense,false,&medics);
+        Check(!MemberOf(hunt,heavy).repairSpot && hunt.HasJob(heavy),"a rearmed heavy resumes the same Hunt cohort");
+        world[heavy].ammo=0;hunt.Execute(20,10,defense,false,&medics);
+        fieldMedic=0;hunt.Execute(30,10,defense,false,&medics);
+        Check(MemberOf(hunt,heavy).repairDepot==2,"losing its medic restores the normal service route");
+        Reset();hunt.Init();
+        const Handle stalled=Add(1,"CLASS_ASSAULTTANK",600,600);
+        fieldMedic=Add(1,"CLASS_SERVICE",620,600);homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
+        world[stalled].ammo=0;hunt.Start(1,{stalled},HuntTactics::GROUP,0,10,defense,10,&medics);
+        hunt.Execute(610,10,defense,false,&medics);
+        Check(MemberOf(hunt,stalled).repairDepot==2,"unsuccessful field service falls back after a bounded minute");
+        hunt.Execute(620,10,defense,false,&medics);
+        Check(MemberOf(hunt,stalled).repairDepot==2,"the failed medic is not immediately selected again");
+        Reset();hunt.Init();
+        const Handle light=Add(1,"CLASS_WINGMAN",600,600);
+        fieldMedic=Add(1,"CLASS_SERVICE",620,600);homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
+        world[light].ammo=0;hunt.Start(1,{light},HuntTactics::GROUP,0,10,defense,10,&medics);
+        Check(MemberOf(hunt,light).repairDepot==2,"light hunters retain their existing empty-ammo route");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

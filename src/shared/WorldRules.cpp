@@ -1,4 +1,5 @@
 #include "WorldRules.h"
+#include "BettyPreferences.h"
 #include "MapUtils.h"
 #include "VrvLog.h"
 
@@ -363,6 +364,7 @@ void WorldRules::UpdateComms(void)
 		// Betty tells the comm's own side (local sound only).
 		if((team != localTeam) || (team <= 0))
 			continue;
+		if(!vrv::betty::Current().TriggersEnabled(IsNetworkOn())) continue;
 		char eventFile[32];
 		sprintf_s(eventFile, "%cevent.odf", GetRaceOfTeam(team));
 		if(!DoesFileExist(eventFile))

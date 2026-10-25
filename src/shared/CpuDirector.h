@@ -111,8 +111,8 @@ public:
 	bool IsHostile(int k) const { return m_CPUGroup[k] != m_HumanGroup; }
 	bool IsHumanTeam(int Team) const;
 	int FindCPU(int Team) const;
-	// IA mirror matches use distinct native team colors for opposing groups.
-	// Reapply from saved races/groups after loading; never alters network colors.
+	// IA and MPI use blue for the human side and red for the primary CPU side.
+	// Reapply from saved races/groups after loading; other network modes retain native colors.
 	void ApplyInstantTeamColors(void) const;
 
 	// Human players in the game, for the MPI scrap bonus (multiplayer

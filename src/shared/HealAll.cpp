@@ -63,6 +63,8 @@ static const float kAT_BASE = 300.0f;
 static const float kAT_BASE_KEEP = 0.6f;
 // Heavy craft in the field get this many medics each before the others.
 static const int kHEAVY_FIRST = 2;
+static const float kMEDIC_AMMO = 0.85f;
+static const float kMEDIC_AMMO_FULL = 0.95f;
 
 static const char *const kMODE_NAME[] = { "Medics", "Defend medics", "Base" };
 // Truck::order of a truck taken over from a save before HealAll's own.
@@ -178,7 +180,7 @@ void HealAll::Init(void)
 
 void HealAll::DefaultSettings(Settings &S)
 {
-	S.Mode = MODE_MEDICS;
+	S.Mode = MODE_DEFEND;
 	S.RecyclerPercent = 65;
 	S.FactoryPercent = 50;
 	S.BuildingsPercent = 35;
@@ -586,6 +588,11 @@ void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 	bool free[MAX_TRUCKS];
 	for(int m = 0; m < numMedics; ++m)
 		free[m] = true;
+	const int patients=(m_Settings.Mode!=MODE_BASE)?FindPatients(Team,Defense):0;
+	int heavyReserve=0;
+	if(m_Settings.Mode==MODE_MEDICS)
+		for(int p=0;p<patients && heavyReserve<numMedics;++p)
+			if(m_Patient[p].tier==TIER_HEAVY_FIELD) ++heavyReserve;
 
 	// Base calls: BaseShare of the trucks, the ones on a call first, then
 	// the nearest, spread over the calls (the most urgent first).
@@ -596,6 +603,7 @@ void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 		int forBase = (numMedics * m_Settings.BaseShare + 99) / 100;
 		if(forBase < 1)
 			forBase = 1;
+		if(forBase>numMedics-heavyReserve) forBase=numMedics-heavyReserve;
 		int need[MAX_CALLS];
 		int have[MAX_CALLS];
 		const int used = (numCalls < forBase) ? numCalls : forBase;
@@ -654,7 +662,7 @@ void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 	for(int m = 0; m < numMedics; ++m)
 		if(free[m])
 			++numField;
-	if((numField > 0) && (m_Settings.Mode != MODE_BASE) && (FindPatients(Team, Defense) > 0))
+	if((numField > 0) && (patients > 0))
 	{
 		// The order within a round: the craft with the most medics now first,
 		// so that every truck keeps its patient while nothing changes; then
@@ -829,10 +837,9 @@ void HealAll::Look(int t, int TPS)
 	LookBase(t, TPS);
 }
 
-// The unit a medic repairs now: its patient when hurt; else a hurt truck
-// of its side near it, so the trucks keep each other going; else the most
-// hurt craft of its side near it. Below PatientPercent only, and nobody
-// while the patient is far away. 0: nobody.
+// Service includes ammunition even when the hull is whole. Heavy patients
+// come first, then the assigned patient, nearby hurt trucks and other craft.
+// Below PatientPercent for hull repair; an active refill runs to 95% ammo.
 Handle HealAll::HealNear(int t) const
 {
 	const Truck &T = m_Truck[t];
@@ -840,25 +847,30 @@ Handle HealAll::HealNear(int t) const
 	const float heal = (below < kHEALED) ? below : kHEALED;
 	const int team = GetTeamNum(T.h);
 	const bool patientValid=T.patient!=0&&IsAlive2(T.patient)&&Friendly(team,T.patient);
-	if(patientValid && (GetHealth(T.patient) < heal))
-		return T.patient;
+	const auto needsService=[&](Handle h) {
+		const float limit=(T.target==h)?kMEDIC_AMMO_FULL:kMEDIC_AMMO;
+		return GetHealth(h)<heal || (GetMaxAmmo(h)>0 && GetAmmo(h)<limit);
+	};
+	const bool patientNeeds=patientValid && needsService(T.patient);
+	char patientClass[64]="";
+	if(patientValid) GetObjInfo(T.patient,Get_GOClass,patientClass);
+	if(patientNeeds && IsHeavyCraft(patientClass,CraftSpeed(T.patient))) return T.patient;
 	const Vector pos = PositionOf(T.h);
-	if(patientValid && (Distance(T.h, T.patient) > kMEDIC_LEASH))
-		return 0;
+	if(patientValid && (Distance(T.h, T.patient) > kMEDIC_LEASH)) return patientNeeds?T.patient:0;
 	static std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, NULL);
 	handles.resize(count);
 	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
 		return 0;
-	HealChoice truck(kHEAL_TRUCK_HURT),unit(heal);
+	HealChoice heavy,truck(kHEAL_TRUCK_HURT),unit;
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
 		if((h == T.h) || !Friendly(team, h) || !IsCraftButNotPerson(h) || !IsAlive2(h))
 			continue;
 		const float health = GetHealth(h);
-		if((health <= 0.0f) || (health >= heal && health >= kHEAL_TRUCK_HURT))
+		if(health <= 0.0f)
 			continue;
 		if(DistanceSquared3(PositionOf(h), pos) > kMEDIC_RANGE * kMEDIC_RANGE)
 			continue;
@@ -870,9 +882,15 @@ Handle HealAll::HealNear(int t) const
 		}
 		else if(IsPatientClass(objClass))
 		{
-			unit.Offer(h,health);
+			if(!needsService(h)) continue;
+			const float supply=GetMaxAmmo(h)>0?GetAmmo(h):1.0f;
+			const float score=(health<supply)?health:supply;
+			if(IsHeavyCraft(objClass,CraftSpeed(h))) heavy.Offer(h,score);
+			else unit.Offer(h,score);
 		}
 	}
+	if(heavy.Value()!=0) return heavy.Value();
+	if(patientNeeds) return T.patient;
 	return truck.Value()!=0?truck.Value():unit.Value();
 }
 
@@ -955,6 +973,31 @@ static Fight FightAround(int Team, const Vector &At, float Radius, Handle Self)
 	return F;
 }
 
+static bool MedicUnderThreat(const Fight &Around)
+{
+	return Around.enemies>0 && (Around.friends==0 || Around.enemies>Around.friends || !Around.covered);
+}
+
+Handle HealAll::FieldMedic(Handle Patient) const
+{
+	if(m_Settings.Mode!=MODE_MEDICS || !Patient || !IsAlive2(Patient) || IsPlayer(Patient)) return 0;
+	char cls[64]=""; GetObjInfo(Patient,Get_GOClass,cls);
+	if(!IsHeavyCraft(cls,CraftSpeed(Patient))) return 0;
+	const int team=GetTeamNum(Patient);
+	const Vector at=PositionOf(Patient);
+	HealChoice nearest(kMEDIC_RANGE*kMEDIC_RANGE);
+	for(int t=0;t<m_NumTrucks;++t)
+	{
+		const Truck &T=m_Truck[t];
+		if(!T.job || T.role!=ROLE_MEDIC || !IsAlive2(T.h) || IsPlayer(T.h) ||
+			!Friendly(team,T.h) || m_Turn<T.retreatUntil ||
+			(T.patient!=Patient && T.target!=Patient) || PlayerOrder(t,GetCurrentCommand(T.h))) continue;
+		if(MedicUnderThreat(FightAround(team,PositionOf(T.h),kMEDIC_DANGER,T.h))) continue;
+		nearest.Offer(T.h,DistanceSquared3(PositionOf(T.h),at));
+	}
+	return nearest.Value();
+}
+
 // A unit direction on the ground from (FromX, FromZ) to (ToX, ToZ); Else
 // when they are the same point.
 static Vector Toward(float FromX, float FromZ, float ToX, float ToZ, const Vector &Else)
@@ -981,7 +1024,7 @@ void HealAll::LookMedic(int t)
 	// Left alone with the enemy, outnumbered, or ahead of every fighter of
 	// its side: back behind its side's front, else home.
 	const Fight around = FightAround(team, pos, kMEDIC_DANGER, T.h);
-	if((around.enemies > 0) && ((around.friends == 0) || (around.enemies > around.friends) || !around.covered))
+	if(MedicUnderThreat(around))
 	{
 		const Vector away = Toward(around.enemyX, around.enemyZ, pos.x, pos.z, Vector(0.0f, 0.0f, 1.0f));
 		Vector to(pos.x + away.x * 150.0f, 0.0f, pos.z + away.z * 150.0f);
@@ -1011,10 +1054,14 @@ void HealAll::LookMedic(int t)
 	const int command = GetCurrentCommand(T.h);
 	const Handle who = GetCurrentWho(T.h);
 	Handle heal = HealNear(t);
-	// Nobody an enemy is near gets repaired: the medic waits for them to
-	// come out of the fight.
-	if((heal != 0) && (FightAround(team, PositionOf(heal), kMEDIC_SAFE_TARGET, heal).enemies > 0))
-		heal = 0;
+	// A covered medic may service the heavy holding its front during combat.
+	// Other patients still need to leave close contact before service.
+	if(heal != 0)
+	{
+		char cls[64]="";GetObjInfo(heal,Get_GOClass,cls);
+		const bool heavy=m_Settings.Mode==MODE_MEDICS && IsHeavyCraft(cls,CraftSpeed(heal));
+		if(!heavy && FightAround(team,PositionOf(heal),kMEDIC_SAFE_TARGET,heal).enemies>0) heal=0;
+	}
 	if(heal != 0)
 	{
 		if((heal != T.target) || !((command == CMD_SERVICE) && (who == heal)))

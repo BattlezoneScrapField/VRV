@@ -2,7 +2,7 @@
    fixture: circling, shared rings, untouched craft, anchor reset, assault
    from every side and lockstep determinism. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$AiSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vcvars=$env:VCVARS
@@ -16,7 +16,7 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-apchover-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $ai=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\AiDispatch.cpp'))
+    $ai=[IO.File]::ReadAllText($(if($AiSource) {(Resolve-Path -LiteralPath $AiSource).Path} else {Join-Path $repo 'src\shared\AiDispatch.cpp'}))
     function Method([string]$Text,[string]$Signature) {
         $body=[regex]::Match($Text,'(?s)'+[regex]::Escape($Signature)+'.*?\n\}').Value
         if(-not $body) { throw "Production method missing: $Signature" }
@@ -54,6 +54,14 @@ try {
     $impl+=Method $ai 'static Vector ApcGotoPoint('
     $impl+=Method $ai 'void AiDispatch::SetApcWaitSeconds('
     $impl+=Method $ai 'void AiDispatch::MoveApcs('
+    foreach($name in @('PublishApcOrbit','FlyApcOrbit','PredictNativeApcs','CopyNativeApcs')) {
+        if($ai.Contains("void AiDispatch::$name(")) { $impl+=Method $ai "void AiDispatch::$name(" }
+        elseif($name -eq 'PredictNativeApcs' -or $name -eq 'CopyNativeApcs') {
+            # The old implementation has no prediction entry. Execute that
+            # absence with this same trajectory oracle, rather than a text test.
+            $impl+="void AiDispatch::$name(int,int) {}`n"
+        }
+    }
     $impl+=Method $ai ("template<class T>`nstatic bool TransferApcField(")
     foreach($name in @('TransferApcs','SaveApcs','TransferLeads','TransferTurretFights','LoadApcs','OwnsApcOrder')) { $impl+=Method $ai "bool AiDispatch::$name(" }
     # The escort's service choice (AiDispatch::Escort) and what it counts.

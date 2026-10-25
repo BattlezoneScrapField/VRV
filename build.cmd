@@ -52,6 +52,10 @@ rem vcvars32 looks for vswhere on PATH; give it the installer folder so it stays
 set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VCVARS%" >nul || exit /b 1
 
+rem Guard actual x86 callback ABI in debug AND release before producing DLLs.
+rem T-327: /Od alone missed bool AL versus EAX and shipped dead native keys.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineCommandInput.ps1" || exit /b 1
+
 set "OUT=%HERE%build\%CONFIG%"
 
 set "CFLAGS=/nologo /c /EHsc /W3 /Zi /GS /Gy /std:c++17 /permissive /Zc:wchar_t /Zc:forScope /Zc:inline /utf-8"

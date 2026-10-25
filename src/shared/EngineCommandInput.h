@@ -103,8 +103,11 @@ public:
         if(!code) return false;
         // Preserve all entry registers, flags and x87/SSE state. The original
         // cdecl argument is at [saved-ESP+40], outside the aligned FXSAVE area.
+        // x86 bool is returned in AL only. Optimized Dispatch can tail-call
+        // the observer with nonzero upper EAX bytes even when AL is false;
+        // testing EAX swallowed native keys in release builds (/O2).
         const unsigned char dispatch[]={0x9c,0x60,0x8b,0xec,0x81,0xec,0x10,2,0,0,0x83,0xe4,0xf0,
-            0x0f,0xae,4,0x24,0xff,0x75,0x28,0xb8,0,0,0,0,0xff,0xd0,0x83,0xc4,4,0x85,0xc0,0x75,13};
+            0x0f,0xae,4,0x24,0xff,0x75,0x28,0xb8,0,0,0,0,0xff,0xd0,0x83,0xc4,4,0x84,0xc0,0x75,13};
         std::memcpy(code,dispatch,sizeof(dispatch));
         const auto address=reinterpret_cast<std::uintptr_t>(&Dispatch);std::memcpy(code+21,&address,4);
         const unsigned char restore[]={0x0f,0xae,0x0c,0x24,0x8b,0xe5,0x61,0x9d};

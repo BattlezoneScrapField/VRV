@@ -175,8 +175,8 @@ bool CpuDirector::IsHumanTeam(int Team) const
 
 void CpuDirector::ApplyInstantTeamColors(void) const
 {
-	if(IsNetworkOn()) return;
-	// Use a readable blue human side and red primary opponent in every IA
+	if(IsNetworkOn() && !m_MpiRules) return;
+	// Use a readable blue human side and red primary opponent in IA and MPI
 	// race pairing; additional hostile alliances retain distinct native colors.
 	SetFFATeamColors(TEAMCOLOR_TYPE_DEFAULT);
 	const int human = m_NumHumanTeams > 0 ? m_HumanTeams[0] : 1;
@@ -200,7 +200,7 @@ void CpuDirector::ApplyInstantTeamColors(void) const
 		else if(primary >= 0 && m_CPUGroup[k] == m_CPUGroup[primary]) { red = 255; green = 32; blue = 32; }
 		SetTeamColor(m_CPUTeamNum[k],red,green,blue);
 	}
-	VrvLog("IA: blue human side, red primary enemy (%d CPU teams)",m_NumCPUs);
+	VrvLog("%s: blue human side, red primary enemy (%d CPU teams)",m_MpiRules ? "MPI" : "IA",m_NumCPUs);
 }
 
 

@@ -3,6 +3,7 @@
 enum { MAX_TEAMS=16, TEAMCOLOR_TYPE_DEFAULT };
 struct CpuDirector {
     int m_NumCPUs=0,m_HumanRace='i',m_HumanGroup=1,m_NumHumanTeams=1;
+    bool m_MpiRules=false;
     int m_CPURace[14]={},m_CPUGroup[14]={},m_CPUTeamNum[14]={},m_HumanTeams[16]={1};
     void ApplyInstantTeamColors() const;
 };
@@ -32,5 +33,7 @@ int main() {
     const int saved=colors[7][0];colors[7][0]=999;d.ApplyInstantTeamColors();
     Check(colors[7][0]==saved,"reapplying saved races and groups restores colors after load");
     network=true;const int before=calls;d.ApplyInstantTeamColors();Check(calls==before,"network colors remain under native multiplayer control");
+    d.m_MpiRules=true;d.ApplyInstantTeamColors();
+    Check(calls==before+1&&Same(1,3)&&!Same(1,7),"MPI gives the human side blue and hostile CPUs red");
     printf("%s: %d mirror-race color checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
 }

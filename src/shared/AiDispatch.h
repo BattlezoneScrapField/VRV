@@ -87,6 +87,7 @@ public:
 	};
 
 	AiDispatch(void);
+	~AiDispatch(void);
 	void Init(void);
 
 	// The AIP a team now runs (every SetPlan()).
@@ -130,6 +131,8 @@ public:
 	bool SaveApcs(void);
 	bool LoadApcs(void);
 	void PostLoadApcs(void);
+	void PredictNativeApcs(int World, int NativeTurn);
+	void CopyNativeApcs(int Sequence, int World);
 
 	// Esc > VRV Heal All: how long an APC that put its soldiers down stays on
 	// the ground while they fight, before it calls them back and lifts off.
@@ -190,6 +193,18 @@ private:
 	int RaidClaims(int Team, Handle Target, int Squad) const;
 	int RaidTargetCount(int Team) const;
 	void MoveApcs(int TPS);
+	struct NativeOrbit {
+		int sequence=0,team=0,ring=0,tps=10;
+		float x=0,z=0,radius=0,phase=0;
+		bool active=false;
+	};
+	// Transient trajectories are pinned to each native snapshot, never saved
+	// or read back into the authoritative APC job/state arrays.
+	NativeOrbit m_OrbitSource[MAX_UNITS]={};
+	NativeOrbit m_OrbitPrediction[2][MAX_UNITS]={};
+	int m_OrbitLastTurn[2]={-1,-1};
+	void PublishApcOrbit(int u, int TPS);
+	void FlyApcOrbit(Handle h, const NativeOrbit &Plan, const NativeOrbit *Plans);
 	bool TransferApcs(bool Loading);
 	bool TransferLeads(bool Loading);
 	bool TransferTurretFights(bool Loading);

@@ -38,13 +38,13 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool28", 0, 19, 13 }, // Factory 3: Tank.
 	{ "vrv.orders.autotarget", 0, 1, 1 }, // Auto Target on by default
 	{ "vrv.orders.turretsecureshare", 10, 100, 100 },
-	{ "vrv.heal.mode", 0, 2, 0 },
+	{ "vrv.heal.mode", 0, 2, 1 },
 	{ "vrv.heal.recycler", 0, 95, 65 },
 	{ "vrv.heal.factory", 0, 95, 50 },
 	{ "vrv.heal.buildings", 0, 95, 35 },
 	{ "vrv.heal.share", 10, 100, 50 },
 	{ "vrv.heal.patient", 50, 100, 90 },
-	{ "vrv.orders.securemode", 0, 2, 0 },
+	{ "vrv.orders.securemode", 0, 2, 2 }, // Aggressive by default (closes the enemy perimeter)
 	{ "vrv.orders.huntmode", 0, 2, 0 },
 	{ "vrv.orders.defenddeepness", 10, 100, 100 },
 	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },

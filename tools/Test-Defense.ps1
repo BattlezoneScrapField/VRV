@@ -1,6 +1,6 @@
 <# Executes production defense movement and Secure Pools decisions against terrain/combat fixtures. #>
 [CmdletBinding()]
-param([string]$SourceRoot, [switch]$LegacyCapacityOnly)
+param([string]$SourceRoot, [switch]$LegacyCapacityOnly, [string]$DefenseSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vcvars=$env:VCVARS
@@ -14,7 +14,7 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-defense-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $source=[IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitDefense.cpp'))
+    $source=[IO.File]::ReadAllText($(if($DefenseSource) {(Resolve-Path -LiteralPath $DefenseSource).Path} else {Join-Path $repo 'src\shared\UnitDefense.cpp'}))
     $map=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\MapUtils.h'))
     function Method([string]$Text,[string]$Signature) {
         $body=[regex]::Match($Text,'(?s)'+[regex]::Escape($Signature)+'.*?\n\}').Value
@@ -38,10 +38,11 @@ try {
     # SecurePoolSafe (inside the production slice) leans on this helper, which
     # sits below the constructor and so is not carried by the slice itself.
     if($source.Contains('static bool SecureEscapeLeg(')) { $impl+=Method $source 'static bool SecureEscapeLeg(' }
-    foreach($name in @('BeginDefend','GiveGoto','GiveAttack','GiveDefend','Patrol','UpdateSecureUnit','UpdateUnit',
+    foreach($name in @('Init','BeginDefend','GiveGoto','GiveAttack','GiveDefend','Patrol','UpdateSecureUnit','UpdateUnit',
         'UpdateTurret','StartTurrets','AssignRoles','AssignPosts')) { $impl+=Method $source "void UnitDefense::$name(" }
-    foreach($name in @('StartSecureUnits','StartSecureTurrets','PostIndex','RoamerIndex','CollectPosts','BaseFortifications')) { $impl+=Method $source "int UnitDefense::$name(" }
+    foreach($name in @('StartSecureUnits','StartSecureTurrets','StartRingTurrets','PostIndex','RoamerIndex','CollectPosts','BaseFortifications')) { $impl+=Method $source "int UnitDefense::$name(" }
     foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','TurretGotoIsJobs','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
+    if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
     # Spare turrets at a pool that already has a tower move on (StartTurrets).
     foreach($signature in @('bool UnitDefense::SendToPoolPlace(', 'void UnitDefense::RebalancePoolTurrets(')) {
         if($source.Contains($signature)) { $impl+=Method $source $signature }
@@ -50,6 +51,8 @@ try {
     if($source.Contains('bool UnitDefense::SecureStation(')) { $impl+=Method $source 'bool UnitDefense::SecureStation(' }
     $impl+=Method $source 'Handle UnitDefense::NearestEnemy('
     $impl+=Method $source 'Handle UnitDefense::ThreatNear('
+    $transferStart=$source.IndexOf('// Counts and raw records')
+    $impl+=$source.Substring($transferStart,$source.IndexOf('bool UnitDefense::SaveTail(')-$transferStart)
     foreach($name in @('PicketPlace','Home','EnemySide')) { $impl+=Method $source "Vector UnitDefense::$name(" }
     $impl+=Method $source 'Handle UnitDefense::EnemyBase('
     foreach($signature in @('bool UnitDefense::SecurePoolSafe(', 'void UnitDefense::ResumeDefend(', 'void UnitDefense::ResumeTurretDefend(')) {

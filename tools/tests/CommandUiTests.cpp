@@ -136,13 +136,20 @@ int UnitDefense::StartSecureTurrets(int team, const Handle *, int Count, const H
 UnitOrders::UnitOrders() { InitOrdersFixture(*this); m_PanelMode = -1; m_ReactiveGoto = 1; m_Tail.settings.RepairPercent = 10; m_TurretSecureShare = 50; m_DefendDeepness=40; }
 UnitOrders::~UnitOrders() {}
 UnitRadio::UnitRadio() { memset(this, 0, sizeof(*this)); }
-void UnitOrders::ToggleAutoPods() { ++pods; }
+enum { DLL_TEAM_SLOT_RECYCLER };
+static bool podAvailable=true;
+static Handle GetObjectByTeamSlot(int team,int) {
+    for(size_t i=0;i<objects.size();++i) if(objects[i].team==team && !strcmp(objects[i].cls,"CLASS_RECYCLER")) return HandleFor((int)i+1);
+    return 0;
+}
+static bool PodODF(Handle h,char *out,size_t size) {if(!h || !podAvailable)return false;strcpy_s(out,size,"ispserv");return true;}
+static void TellOwner(Handle,const char *) {++pods;}
 void UnitOrders::FlushOptions() {}
 void UnitOrders::StackIntoSameGroup(Handle) {}
 bool UnitOrders::NeedScrapKeeper(int,Handle,int) const { return false; }
 bool HuntTactics::HasJob(Handle) const {return false;}
 void HuntTactics::Cancel(Handle) { ++cancelledHunts; }
-int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,int tps,UnitDefense&,int repair) {
+int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,int tps,UnitDefense&,int repair,const HealAll*) {
 	hunted+=(int)units.size(); huntTeam=team; huntMode=mode; huntTPS=tps; huntRepair=repair; huntSelection=units;
 	return (int)units.size();
 }
@@ -704,6 +711,75 @@ int main()
 	ui.UpdateCommandPanel();
 	Check(active["VrvCommand0On"]&&!active["VrvCommand0Off"],"producer On caption follows the immediate switch");
 	ui.ClearTacticalInput();ui.m_HealVars=false;
+	// Real native producer input crosses UI/simulation worlds after native
+	// dispatch has already cleared selection. Direct NativeCommandKey tests
+	// above cannot detect that lost context or the stale visual-world label.
+	for(int producer:{1,2}) for(int key:{0,9}) {
+		if(key==9 && producer==2) continue;
+		network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;
+		simulation.m_Tail.podTeam=visual.m_Tail.podTeam=-1;
+		visual.ClearTacticalInput();
+		objects={{1,producer==1?"CLASS_RECYCLER":"CLASS_FACTORY",true}};
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;visible["|CommandPanel.Command9"]=false;
+		row2="Scavenger";values["vrv.orders.immediaterecycler"]=values["vrv.orders.immediatefactory"]=0;
+		visual.UpdateCommandPanel();
+		Check(vrv::input::RowListed(key),"the actual producer row is published before native dispatch");
+		Check(vrv::input::QueueKey(key),"native producer key enters the same bridge as tactical digits");
+		Check(visual.NativeCommandKey(key),"a GUI notification of the same native press remains accepted");
+		Check(!PodToggleRequest() && AutoBuildToggleRequest()==0,"a duplicated native/GUI producer notification cannot toggle twice");
+		objects[0].selected=false;visible["|CommandPanel"]=false;vrv::input::NativeContextChanged();
+		visual.UpdateCommandPanel();world=0;
+		simulation.ApplyTacticalInput(10);
+		Check(key==0?simulation.m_ImmediateBuild[producer-1]==1:simulation.m_Tail.podTeam==0,
+			"producer input applies the pre-dispatch request after native selection disappears");
+		Check(vrv::input::QueuedKeys()==0,"producer input drains once without a stranded native bit");
+		simulation.ApplyTacticalInput(10);
+		Check(key==0?simulation.m_ImmediateBuild[producer-1]==1:simulation.m_Tail.podTeam==0,
+			"a second simulation tick cannot toggle the producer back");
+		world=1;objects[0].selected=true;visible["|CommandPanel"]=true;visual.UpdateCommandPanel();
+		Check(key==0?active["VrvCommand0On"]:active["VrvCommand9"],
+			"visual captions reflect authoritative AutoBuild On or AutoPod Off after the shared request");
+		visual.ClearTacticalInput();
+	}
+	for(int failure:{0,1,2,3}) {
+		network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;visual.ClearTacticalInput();
+		objects={{1,"CLASS_RECYCLER",true}};
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;visible["|CommandPanel.Command9"]=false;row2="Scavenger";
+		visual.UpdateCommandPanel();vrv::input::QueueKey(0);
+		if(failure==0) objects[0].alive=false;
+		if(failure==1) objects[0].team=2;
+		if(failure==2) objects[0].cls="CLASS_FACTORY";
+		if(failure==3) players=2;
+		world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_ImmediateBuild[0]==0 && simulation.m_ImmediateBuild[1]==0,"dead/captured/replaced producers and joined clients reject pending automation");
+		visual.ClearTacticalInput();
+	}
+	{
+		network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;
+		visual.m_Tail.podTeam=simulation.m_Tail.podTeam=-1;visual.ClearTacticalInput();
+		objects={{1,"CLASS_RECYCLER",true}};visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		visible["|CommandPanel.Command9"]=false;row2="Scavenger";
+		Check(visual.NativeCommandKey(0) && visual.NativeCommandKey(9),"GUI-only producer buttons capture their two independent requests");
+		objects[0].selected=false;world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_ImmediateBuild[0]==1 && simulation.m_Tail.podTeam==0,"GUI-only requests reach simulation with no selection in that world");
+		world=1;objects[0].selected=true;visual.UpdateCommandPanel();
+		Check(active["VrvCommand0On"] && active["VrvCommand9"],"GUI-only clicks show real simulation state in both producer captions");
+		visual.m_Tail.podTeam=0; // Deliberately stale visual copy while simulation turns On.
+		Check(visual.NativeCommandKey(9),"AutoPod Off can request On through the same GUI path");
+		world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_Tail.podTeam==1 && simulation.m_Tail.podNext==0,"AutoPod On arms the authoritative team's next pod build");
+		world=1;visual.UpdateCommandPanel();
+		Check(active["VrvCommand9On"] && !active["VrvCommand9"],"AutoPod On caption does not read a stale visual Off state");
+		visual.NativeCommandKey(9);world=0;simulation.ApplyTacticalInput(10);
+		podAvailable=false;world=1;visual.NativeCommandKey(9);world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_Tail.podTeam==0,"a recycler with no service-pod recipe remains Off instead of showing a false On");
+		podAvailable=true;world=1;
+		visual.ClearTacticalInput();
+	}
+	distinctWorldHandles=false;world=1;ui.m_HealVars=false;
 	// The UI owns one selected Scout even when other mission worlds have no
 	// script selection, or only remember the mixed F4 group. Those worlds
 	// must not hide/relabel the visible rows between UI timer callbacks.

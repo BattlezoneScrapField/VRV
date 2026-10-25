@@ -1,4 +1,4 @@
-# VRV 0.3.16 — test build
+# VRV 0.3.17 — test build
 
 VRV (Vacuum Recycler Variant) is an open replacement for the mission DLLs of
 the Vet Strat Recycler Variant (VSR) mod for Battlezone Combat Commander. It
@@ -111,7 +111,7 @@ dependency data automatically. Pilots, saves, preferences and logs stay under
 
 ## Report a problem
 
-Send the VRV version (`0.3.16`), what you did, the map and your settings,
+Send the VRV version (`0.3.17`), what you did, the map and your settings,
 whether it was single-player or multiplayer, and these files from
 `Documents\My Games\Battlezone Combat Commander\` after closing the game:
 
@@ -129,7 +129,7 @@ saves remain available.
 
 ## Known limitations
 
-- MPI acceptance for 0.3.16 is limited to one host/client; two-client synchronization and late join remain unverified.
+- MPI acceptance for 0.3.17 is limited to one host/client; two-client synchronization and late join remain unverified.
 
 - Forced Go To modifiers remain local inputs; ordinary Go To answers fire
   through the shared world-state controller.

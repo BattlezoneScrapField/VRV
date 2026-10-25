@@ -19,6 +19,8 @@ struct Object
 	int team;
 	bool alive, craft, person, building;
 	float health;
+	float ammo;
+	int maxAmmo;
 	int cmd, who;
 	Vector pos, where;
 	const char *cls, *cfg;
@@ -38,6 +40,8 @@ static bool IsCraftButNotPerson(Handle h) { return objects[h].craft; }
 static bool IsCraftOrPerson(Handle h) { return objects[h].craft || objects[h].person; }
 static bool IsBuilding(Handle h) { return objects[h].building; }
 static float GetHealth(Handle h) { return objects[h].health; }
+static float GetAmmo(Handle h) { return objects[h].ammo; }
+static int GetMaxAmmo(Handle h) { return objects[h].maxAmmo; }
 static void GetPosition(Handle h, Vector &v) { v = objects[h].pos; }
 static Handle GetObjectByTeamSlot(int t, int s)
 {
@@ -66,7 +70,7 @@ static bool GetAllGameObjectHandles(size_t &count, Handle *out)
 	return true;
 }
 static float CraftSpeed(Handle) { return 24.0f; }
-static bool IsHeavyCraft(const char *, float) { return false; }
+static bool IsHeavyCraft(const char *c, float) { return !strcmp(c,"CLASS_ASSAULTTANK") || !strcmp(c,"CLASS_WALKER") || !strcmp(c,"CLASS_ARTILLERY"); }
 static Vector GroundNear(const Vector &v, float, float) { return v; }
 static float DistanceSquared3(const Vector &a, const Vector &b)
 {
@@ -118,6 +122,8 @@ static void Reset(HealAll &h)
 	{
 		objects[i].alive = true;
 		objects[i].health = 1.0f;
+		objects[i].ammo = 1.0f;
+		objects[i].maxAmmo = 100;
 	}
 	objects[1].team = 1; objects[1].craft = true;
 	objects[1].cls = "CLASS_SERVICE"; objects[1].cfg = "service";
@@ -158,7 +164,7 @@ int main()
 		Check(h.m_Truck[first].patient==3,"equal-distance medic pairing ignores peer-local truck registration order");
 	}
 	for(bool reversed:{false,true}) {
-		Reset(h);reversedScan=reversed;
+		Reset(h);reversedScan=reversed;h.m_Settings.Mode=HealAll::MODE_MEDICS;
 		for(int p=3;p<203;++p) {objects[p].team=1;objects[p].craft=true;objects[p].pos=Vector(1000.0f+10*(p-3),0,0);}
 		Check(h.FindPatients(1,defense)==HealAll::MAX_PATIENTS&&h.m_Patient[0].h==3&&
 			h.m_Patient[HealAll::MAX_PATIENTS-1].h==3+HealAll::MAX_PATIENTS-1,
@@ -356,6 +362,48 @@ int main()
 		"a medic stops escorting a patient that changed to an enemy team");
 	Reset(h);h.m_Truck[0].patient=3;objects[3].team=1;objects[3].craft=true;objects[3].health=.2f;objects[3].alive=false;
 	Check(h.HealNear(0)==0,"a dead but still registered patient cannot remain a repair target");
+	// Full-health heavy craft still need their medic when ammunition is low.
+	Reset(h);h.m_Settings.Mode=HealAll::MODE_MEDICS;h.m_Truck[0].job=1;h.m_Truck[0].role=HealAll::ROLE_MEDIC;h.m_Truck[0].patient=3;
+	objects[1].pos=Vector(600,0,0);
+	objects[3].team=1;objects[3].craft=true;objects[3].cls="CLASS_WALKER";
+	objects[3].pos=Vector(650,0,0);objects[3].ammo=0;
+	Check(h.HealNear(0)==3,"a full-health walker with empty ammo is a service patient");
+	h.LookMedic(0);
+	Check(objects[1].cmd==CMD_SERVICE&&objects[1].who==3,"Medics actively rearms its walker through native Service");
+	Check(h.FieldMedic(3)==1,"a nearby assigned service truck supplies Hunt field coverage");
+	objects[5].team=2;objects[5].craft=true;objects[5].cls="CLASS_WINGMAN";objects[5].pos=Vector(700,0,0);
+	h.LookMedic(0);
+	Check(objects[1].cmd==CMD_SERVICE&&objects[1].who==3&&h.FieldMedic(3)==1,
+		"a medic covered by its walker keeps supplying the heavy during close combat");
+	objects[5].team=0;
+	objects[3].ammo=.9f;
+	Check(h.HealNear(0)==3,"an ongoing ammunition refill continues beyond the start threshold");
+	objects[3].ammo=.96f;
+	Check(h.HealNear(0)==0,"a nearly full ammunition load releases Service");
+	objects[3].maxAmmo=0;objects[3].ammo=0;
+	Check(h.HealNear(0)==0,"a weapon without an ammo pool never requests rearming");
+	objects[3].maxAmmo=100;
+	h.m_Settings.Mode=HealAll::MODE_BASE;
+	Check(h.FieldMedic(3)==0,"Base mode does not promise field support");
+	h.m_Settings.Mode=HealAll::MODE_MEDICS;h.m_Truck[0].retreatUntil=h.m_Turn+1;
+	Check(h.FieldMedic(3)==0,"a retreating medic cannot keep an empty hunter waiting");
+	h.m_Truck[0].retreatUntil=0;objects[1].pos=Vector(0,0,0);
+	Check(h.FieldMedic(3)==0,"a distant medic does not suppress the normal service route");
+	objects[1].pos=Vector(600,0,0);objects[1].cmd=CMD_GO;objects[1].where=Vector(900,0,0);h.m_Turn+=10;
+	Check(h.FieldMedic(3)==0,"a manual order after the native handoff removes the truck from field coverage");
+	objects[1].cmd=CMD_SERVICE;objects[1].who=3;h.m_Truck[0].role=HealAll::ROLE_BASE;
+	Check(h.FieldMedic(3)==0,"a base-call truck is not counted as an available medic");
+	h.m_Truck[0].role=HealAll::ROLE_MEDIC;objects[1].alive=false;
+	Check(h.FieldMedic(3)==0,"a destroyed medic cannot suppress resupply");
+	objects[1].alive=true;h.m_Truck[0].patient=4;
+	objects[4].team=1;objects[4].craft=true;objects[4].cls="CLASS_WINGMAN";
+	objects[4].pos=Vector(620,0,0);objects[4].health=.2f;
+	Check(h.HealNear(0)==3,"an empty nearby heavy takes priority over a wounded light patient");
+	Reset(h);h.m_Settings.Mode=HealAll::MODE_MEDICS;h.m_Truck[0].job=1;objects[1].pos=Vector(600,0,0);objects[2].health=.2f;
+	objects[450].team=1;objects[450].craft=true;objects[450].cls="CLASS_WALKER";objects[450].pos=Vector(650,0,0);
+	h.Plan(1,10,defense);
+	Check(h.m_Truck[0].role==HealAll::ROLE_MEDIC&&h.m_Truck[0].patient==450,
+		"Medics mode preserves the field heavy's only truck before answering base calls");
 	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

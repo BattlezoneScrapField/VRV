@@ -892,7 +892,7 @@ CreateControl("VrvEscapeNetwork", "WINDOW")
 		// y 20..141) and above the player-table headers (y 160). The row's own
 		// borders reach 4 units beyond Size, so it sits on y 143 for a margin.
 		Position(425, 143); Size(320, 16); Style("TRANSPARENT", "INERT");
-		CreateControl("Title", "STATIC") { Position(0, 2); Size(150, 9); Font("Small"); Text("Betty text (MPI):"); Style("TRANSPARENT"); }
+		CreateControl("Title", "STATIC") { Position(0, 2); Size(150, 9); Font("Small"); Text("Betty alerts (MPI):"); Style("TRANSPARENT"); }
 		CreateControl("Off", "BUTTON") { Position(165, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(0); }
 		CreateControl("On", "BUTTON") { Position(245, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(1); }
 	}
@@ -975,7 +975,7 @@ $OrderOptions = @(
 	@{ Var = "options.instant.bool25"; Min = 0; Max = 1; Default = 0 },  # stacked groups, 0 = on
 	@{ Var = "options.instant.bool27"; Min = 0; Max = 1; Default = 0 },  # talkative auto units, 1 = on
 	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
-	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 0 } # Side, Mid, Aggressive
+	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 2 } # Side, Mid, Aggressive (Aggressive is the default)
 	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 0 } # Chaos, Group, Adaptive
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
@@ -1295,7 +1295,7 @@ function Write-EscapeOrders([string]$Path) {
 # The variables as HealAll.cpp reads them (UnitOrders.cpp kOPT_HEAL_*),
 # their ranges and HealAll::DefaultSettings.
 $HealOptions = @(
-	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 0 },        # 0 medics, 1 Defend medics, 2 base
+	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 1 },        # 0 medics, 1 Defend medics (default), 2 base
 	@{ Var = "vrv.heal.recycler"; Min = 0; Max = 95; Default = 65 },  # base call below this health (%), 0 never
 	@{ Var = "vrv.heal.factory"; Min = 0; Max = 95; Default = 50 },
 	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 35 },

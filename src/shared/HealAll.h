@@ -9,18 +9,19 @@ class UnitDefense;
 // overrides label it "Heal All", tools/New-AiOverrides.ps1). Any other order
 // from the player ends it. What the trucks do (Settings::Mode):
 //
-// - Medics (default): the team's Heal All trucks are spread evenly over its
+// - Medics: the team's Heal All trucks are spread evenly over its
 //   combat craft, the way a medic sticks to a heavy: each truck follows its
-//   patient (Follow) and repairs it, or anyone of its side near it, when
-//   they are below Settings::PatientPercent (Service), a hurt truck of the
-//   side first, so the trucks keep each other going. Heavy craft (assault
+//   patient (Follow) and restores health and ammunition (Service). Heavy
+//   craft are serviced first, then its other patient and nearby units.
+//   Hull repair starts below Settings::PatientPercent, ammo below 85%.
+//   Heavy craft (assault
 //   tanks, walkers, artillery, anything slower than kHEAVY_SPEED) out in the
 //   field get the first two medics each, then the other craft in the field,
 //   then the craft at the base; more trucks than that go round again, so no
 //   craft has two more medics than another of its kind. A truck keeps its
 //   patient while the share allows it, and takes another one as soon as its
 //   patient dies. Re-planned every kPLAN_SECONDS.
-// - Defend medics: the same, but the patients are the team's units on
+// - Defend medics (default): the same, but the patients are the team's units on
 //   Defend (UnitDefense), around the base and the scavengers.
 // - Base: repair the base, then whatever else needs it (VRV 0.1.0): another
 //   badly hurt truck nearby, the recycler, factory and armory, the other
@@ -31,7 +32,9 @@ class UnitDefense;
 // Base calls, in every mode: a recycler below Settings::RecyclerPercent, a
 // factory below FactoryPercent, another building below BuildingsPercent
 // (0: never) call Settings::BaseShare percent of the team's trucks, the
-// nearest first, spread over the calls, the recycler first. They repair it
+// nearest first, spread over the calls, the recycler first. Medics mode
+// reserves one truck for each heavy craft in the field before base calls.
+// They repair it
 // until it is whole (kHEALED), enemies or not, then go back to their job.
 //
 // Lockstep-safe: game state only, every team's trucks are handled the same
@@ -68,6 +71,9 @@ public:
 	// scan gives the units on Defend.
 	void Execute(int Turn, int TPS, const UnitDefense &Defense);
 	bool IsAutonomousOrder(Handle h, int Cmd) const;
+	// A nearby, active Medics truck assigned to this heavy craft. Zero when
+	// it is retreating, answering a base call, or following a manual order.
+	Handle FieldMedic(Handle Patient) const;
 
 	// VRV 0.1.0 saves keep the trucks in UnitOrders' own data: Export()
 	// fills those arrays before a save, Import() takes them over from a save

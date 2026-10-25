@@ -17,6 +17,8 @@ static bool remappedHandles, reverseEnumeration;
 static Handle HandleAt(int index) { return remappedHandles ? 70000-index*17 : index+1; }
 static int IndexOf(Handle h) { return remappedHandles ? (70000-h)/17 : h-1; }
 static bool teamplay = true;
+static bool network = true;
+static bool IsNetworkOn() { return network; }
 static int checks;
 static void Check(bool Pass, const char *What)
 {
@@ -121,9 +123,33 @@ int main()
 	SetStartingSquadGroups(starting);
 	Check(GetGroup(medics[0]) == GetGroup(medics[1]) && GetGroup(medics[1]) == GetGroup(medics[2]), "three starting medics share one group, including different service classes");
 	Check(GetGroup(scav) != GetGroup(medics[0]), "starting scavengers have a separate group");
-	SetGroup(medics[0], 0);
+	const int battleGroup=GetGroup(starting[0]);
+	for(int i=0;i<5;++i) Check(GetGroup(starting[i])==battleGroup,"MPI starting tanks and scouts share one battle group");
+	Check(battleGroup!=GetGroup(scav) && battleGroup!=GetGroup(medics[0]),"MPI starting combat never mixes with medics or scavengers");
+	SetGroup(medics[0],0);
 	orders.ConsolidateGroups(1);
-	Check(GetGroup(medics[0]) == 0, "manual grouping remains authoritative after startup allocation");
+	Check(GetGroup(medics[0])==0,"manual grouping remains authoritative after startup allocation");
+	for(bool net:{false,true}) {
+		objects.clear(); network=net;
+		std::vector<Handle> force;
+		const Handle turret=Add("CLASS_TURRETTANK","ivturr",3); force.push_back(turret);
+		const Handle human=Add("CLASS_WINGMAN","ivscout",1);objects[IndexOf(human)].player=true;force.push_back(human);
+		for(int i=0;i<13;++i) force.push_back(Add(i%2?"CLASS_ASSAULTTANK":"CLASS_WINGMAN",i%2?"ivrocket":"ivscout",i%5+1));
+		SetStartingSquadGroups(force);
+		if(net) {
+			const int group=GetGroup(force[2]);
+			for(int i=2;i<11;++i) Check(GetGroup(force[i])==group,"mixed MPI start fills a common battle group before opening another");
+			Check(GetGroup(force[11])!=group,"the player's craft counts toward the ten-seat capacity");
+			for(int i=2;i<15;++i) Check(GetGroup(force[i])!=GetGroup(turret),"starting turrets retain their separate deployment group");
+		} else Check(GetGroup(force[2])!=GetGroup(force[3]),"IA startup keeps exact-type groups");
+		Check(GetGroup(human)==1,"startup grouping never moves the player's own craft");
+		int seats[11]={};for(const auto &o:objects) if(o.group>0 && o.group<=5) ++seats[o.group];
+		for(int g=1;g<=5;++g) Check(seats[g]<=10,"startup never overfills a visible command group");
+	}
+	network=true;
+	objects.clear();
+	const Handle manual=Add("CLASS_WINGMAN","ivscout",0);SetGroup(manual,4);
+	orders.ConsolidateGroups(1);Check(GetGroup(manual)==4,"visible manual combat groups remain authoritative after startup");
 #else
 	Check(false, "spawn-time group allocation is missing");
 #endif
