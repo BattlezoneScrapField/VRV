@@ -1,5 +1,18 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased: an unset MPI player record reads as a new match
+
+- The Escape scoreboard of an MPI game lists each team's player record as the
+  engine holds it. A record that nothing ever wrote keeps the engine's
+  untouched value, which is what the owner saw at 1:57: every row -1 kills and
+  a score of -2147483647 (`INT_MIN+1`). `StratInstant::Execute` now resets a
+  record that still looks like that sentinel (score below -1000000 or kills
+  below -100) to zeroes, and keeps a real teamkill (-1 kill) or a small
+  negative score. The first reset of a team is written to VRV.log with the
+  values found (`MPI stats: team N player record was unset ...`), so the next
+  report says whether the record was stale from the start or written during
+  play.
+
 ## Unreleased: native command input compatibility
 
 - Defend (7) and Secure Pools (8) answer their keys where the engine has no row

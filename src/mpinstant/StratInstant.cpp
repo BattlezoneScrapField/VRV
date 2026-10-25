@@ -6,6 +6,7 @@
 #include "../shared/Taunts.h"
 #include "../shared/StartKit.h"
 #include "../shared/DLLUtils.h"
+#include "../shared/VrvLog.h"
 
 #include "StratInstant.h"
 
@@ -602,6 +603,37 @@ void StratInstant::ExecuteCheckIfGameOver(void)
 		} // Winner
 }
 
+// The Escape scoreboard of an MPI game lists each team's player record as the
+// engine holds it. A record nothing ever wrote keeps the engine's untouched
+// value: -1 kills and a score of INT_MIN+1 (the owner's 1:57 page showed both
+// rows like that). Such a record is reset to a new match's zeroes; a real
+// teamkill (-1 kill) or a small negative score is left alone. The first reset
+// of a team is logged with the values found, so the next report says whether
+// the record was stale from the start or written during play.
+static void ResetUnsetPlayerStats(void)
+{
+	enum { UNTOUCHED_SCORE = -1000000, UNTOUCHED_KILLS = -100 };
+	static bool noted[MAX_TEAMS] = { false };
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		const Handle h = GetPlayerHandle(team);
+		if(h == 0)
+			continue;
+		const int score = GetScore(h), kills = GetKills(h), deaths = GetDeaths(h);
+		if((score > UNTOUCHED_SCORE) && (kills > UNTOUCHED_KILLS))
+			continue;
+		SetScore(h, 0);
+		SetKills(h, 0);
+		SetDeaths(h, 0);
+		if(!noted[team])
+		{
+			noted[team] = true;
+			VrvLog("MPI stats: team %d player record was unset (score %d, kills %d, deaths %d), reset to zero",
+				team, score, kills, deaths);
+		}
+	}
+}
+
 void StratInstant::Execute(void)
 {
 	if (!m_DidInit)
@@ -615,6 +647,7 @@ void StratInstant::Execute(void)
 
 	// Do this as well...
 	UpdateGameTime();
+	ResetUnsetPlayerStats();
 
 	subMission->Execute(m_TeamIsSetUp, m_RecyclerHandles);
 #endif // #ifndef EDITOR
