@@ -389,11 +389,11 @@ function Write-MainPage([string]$FileName) {
 		@{ Name = "CPUSmall"; Text = "Small"; Value = 0 }, @{ Name = "CPUMedium"; Text = "Medium"; Value = 1 }, @{ Name = "CPULarge"; Text = "Large"; Value = 2 }) $three
 	$y += $step
 	# Computer Scrap: the computers' income, apart from their force
-	# (Instant.dll: CpuTactics::ScrapPerMinute). 0 is Normal, the default.
+	# (Instant.dll: CpuTactics::ScrapPerMinute). 0 is None, the default.
 	$five = [int](($rightWidth - $label) / 5)
 	Write-RadioRow "CPUScrap" $x0 $y $label "Computer Scrap:" "options.instant.bool21" @(
-		@{ Name = "CPUScrapNone"; Text = "None"; Value = 1 }, @{ Name = "CPUScrapLow"; Text = "Low"; Value = 2 },
-		@{ Name = "CPUScrapNormal"; Text = "Normal"; Value = 0 }, @{ Name = "CPUScrapHigh"; Text = "High"; Value = 3 },
+		@{ Name = "CPUScrapNone"; Text = "None"; Value = 0 }, @{ Name = "CPUScrapLow"; Text = "Low"; Value = 1 },
+		@{ Name = "CPUScrapNormal"; Text = "Normal"; Value = 2 }, @{ Name = "CPUScrapHigh"; Text = "High"; Value = 3 },
 		@{ Name = "CPUScrapMax"; Text = "Max"; Value = 4 }) $five
 	$y += $step
 	Write-RadioRow "Player" $x0 $y $label "Player Force:" "shell.instant.playerforce" @(
@@ -885,6 +885,18 @@ CreateControl("VrvEscapeNetwork", "WINDOW")
 "@
 	}
 	W "`t}"
+	W @'
+	CreateControl("Betty", "WINDOW")
+	{
+		// Inline in the native gap below chat (bznopause_game.cfg: RecentChat
+		// y 20..141) and above the player-table headers (y 160). The row's own
+		// borders reach 4 units beyond Size, so it sits on y 143 for a margin.
+		Position(425, 143); Size(320, 16); Style("TRANSPARENT", "INERT");
+		CreateControl("Title", "STATIC") { Position(0, 2); Size(150, 9); Font("Small"); Text("Betty text (MPI):"); Style("TRANSPARENT"); }
+		CreateControl("Off", "BUTTON") { Position(165, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(0); }
+		CreateControl("On", "BUTTON") { Position(245, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(1); }
+	}
+'@
 	W "}"
 
 	W @'
@@ -1007,6 +1019,10 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.escape.landing"; Min = 0; Max = 2; Default = 0 }
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
+	@{ Var = "vrv.betty.ia"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.betty.mpi"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.immediaterecycler"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
 )
 # AutoBuild: the DLL writes the names of the recycler's and the factory's
 # build items 1..9 into these string variables (UnitOrders.cpp
@@ -1476,6 +1492,9 @@ function Write-EscapeScreen([string]$Path) {
 	& $cell "Shield" 0 190 "Strength %d%%" "vrv.view.shieldflash"
 	& $cell "ShieldTime" 1 190 "Length %d/10 s" "vrv.view.shieldtime"
 	& $colours "Shield" 190 "shield"
+	& $title "BettyTitle" 230 "Betty alerts (Instant Action):" $null
+	& $button "BettyOff" 5 246 65 "Off" "vrv.betty.ia" 0 $null
+	& $button "BettyOn" 85 246 65 "On" "vrv.betty.ia" 1 $null
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"

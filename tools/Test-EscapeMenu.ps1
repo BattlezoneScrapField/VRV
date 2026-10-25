@@ -156,6 +156,27 @@ try {
 		}
 	}
 	Assert ($origins['Navigation'][0] + 5 -eq 555 -and $origins['Navigation'][1] + 6 -eq 306) 'Orders and Heal buttons share the Mouse Acceleration line after its On button.'
+	# The MPI chat page's Betty switch. The native page (bznopause_game.cfg)
+	# ends its chat list at y 141 and starts the player-table headers at y 160;
+	# the row belongs in that gap and must never cover the chat.
+	$betty = [regex]::Match($block, '(?s)CreateControl\("Betty", "WINDOW"\)\s*\{\s*(?://[^\r\n]*\r?\n\s*)*Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
+	Assert $betty.Success 'The MPI chat page must carry the Betty text switch.'
+	$bettyX = [int]$betty.Groups[1].Value
+	$bettyY = [int]$betty.Groups[2].Value
+	Assert ($bettyX -ge 10 -and $bettyX + [int]$betty.Groups[3].Value -le 750) 'Betty: the row must stay inside the page.'
+	$bettyBlock = $block.Substring($betty.Index, $block.IndexOf('CreateControl("VrvEscapeHover"') - $betty.Index)
+	foreach ($m in [regex]::Matches($bettyBlock, '(?s)CreateControl\("(\w+)", "(?:STATIC|BUTTON)"\)\s*\{([^{}]*)\}')) {
+		$name = $m.Groups[1].Value
+		$pos = [regex]::Match($m.Groups[2].Value, 'Position\((\d+), (\d+)\)')
+		$size = [regex]::Match($m.Groups[2].Value, 'Size\((\d+), (\d+)\)')
+		$border = [regex]::Match($m.Groups[2].Value, 'BorderSize\((\d+)\)')
+		$bevel = if ($border.Success) { [int]$border.Groups[1].Value } else { 0 }
+		$top = $bettyY + [int]$pos.Groups[2].Value - $bevel
+		$bottom = $bettyY + [int]$pos.Groups[2].Value + [int]$size.Groups[2].Value + $bevel
+		Assert ($top -ge 141 -and $bottom -le 160) "Betty: $name must sit between the chat list (ends y 141) and the player-table headers (start y 160)."
+	}
+	Assert ([regex]::IsMatch($bettyBlock, 'UseVar\("vrv\.betty\.mpi"\);\s*Value\(0\);') -and
+		[regex]::IsMatch($bettyBlock, 'UseVar\("vrv\.betty\.mpi"\);\s*Value\(1\);')) 'Betty: Off and On bind the MPI switch.'
 	foreach($landing in @(@{Name='Play'; Value=0},@{Name='Orders'; Value=1},@{Name='Heal'; Value=2})) {
 		$match=[regex]::Match($nav,'(?s)CreateControl\("Land'+$landing.Name+'".*?UseVar\("vrv\.escape\.landing"\); Value\((\d)\);')
 		Assert ($match.Success -and [int]$match.Groups[1].Value -eq $landing.Value) "Exclusive landing radio missing: $($landing.Name)"
