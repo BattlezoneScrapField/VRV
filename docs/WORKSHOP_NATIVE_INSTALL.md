@@ -24,9 +24,9 @@ publisher uploads remain outside the completed local checks.
 The player-facing goal is subscription, in-game mod selection and play, with
 no external setup command or generator after dependency updates (T-101).
 The current player instructions use subscription and the game's Mods menu.
-The retired Setup entrypoint is inert by default; its old generator requires
-an explicit developer switch. Normal Workshop builds default to native output
-and reject external setup executables/scripts. See [the content inventory](../workshop/CONTENT.md)
+The retired Setup entrypoint and its legacy item templates were deleted, so
+the repository has no installer to confuse a player. Workshop builds produce
+the native item only and reject external setup executables/scripts. See [the content inventory](../workshop/CONTENT.md)
 for the exact prepared package. A local build does not prove that Steam has
 delivered it; a fresh subscription after upload remains a separate check.
 

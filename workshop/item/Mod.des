@@ -1,7 +1,0 @@
-VRV 0.3.7 - Vacuum Recycler Variant. Open mission DLLs for VSR.
-
-Instant Action skirmishes on installed strategy maps, up to 14 computers where starts allow, smarter AI, Hover Aces and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, Find Pool, field medics and Defend Pools. Settings persist between sessions; each save keeps its own. AutoBuild defaults to Scavenger 1, Tank 3, Factory first.
-
-Requires VSR and its asset packs. Run "VRV Setup\VRV-Setup.cmd" after installation or an update, then activate VRV here. Full IA-to-MPI parity is still in development; all network players need matching versions.
-
-Local Hunt 6: Chaos, Group and Adaptive with independent order cohorts and full large-force selections. Secure Pools: Side, Mid and Aggressive. Lower-right Orders/Heal buttons and persistent Escape landing choices.

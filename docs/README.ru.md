@@ -49,9 +49,8 @@ Play открывают нужную страницу; переключател�
 
 Запускать Setup, CMD, PowerShell или другой установщик не требуется.
 Состав подготовленного пакета и контрольные суммы доступны в
-[Workshop content inventory](../workshop/CONTENT.md). Старый
-`workshop/setup/VRV-Setup.ps1` выведен из использования и по умолчанию
-не изменяет файлы.
+[Workshop content inventory](../workshop/CONTENT.md). В репозитории нет ни
+установщика, ни setup-скрипта: предмет нативный, данные игра готовит сама.
 
 Пилоты и сохранения VRV находятся в
 `Документы\My Games\Battlezone Combat Commander\VRV`.

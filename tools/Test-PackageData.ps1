@@ -5,7 +5,7 @@ Runs both package builders on disposable inputs containing local imports.
 [CmdletBinding()]
 Param(
 	[string]$BuilderRoot,
-	[ValidateSet('all', 'release', 'workshop', 'native')][string]$Builder = 'all'
+	[ValidateSet('all', 'release', 'native')][string]$Builder = 'all'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +32,7 @@ try {
 	foreach ($name in @('install.ps1', 'install.cmd', 'uninstall.cmd', 'VERSION', 'CHANGELOG.md', 'CREDITS.md')) {
 		Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $work
 	}
-	foreach ($dir in @('item', 'setup', 'steam')) {
+	foreach ($dir in @('item', 'steam')) {
 		New-Item -ItemType Directory -Force -Path (Join-Path $work 'workshop') | Out-Null
 		Copy-Item -LiteralPath (Join-Path $repo "workshop/$dir") -Destination (Join-Path $work 'workshop') -Recurse
 	}
@@ -81,7 +81,7 @@ try {
 	$preview = Join-Path $work 'preview.dds'
 	Write-Fixture $preview 'DDS fixture preview'
 	$version = (Get-Content -LiteralPath (Join-Path $work 'VERSION') -Raw).Trim()
-	$cases = if ($Builder -eq 'all') { @('release', 'workshop','native') } else { @($Builder) }
+	$cases = if ($Builder -eq 'all') { @('release', 'native') } else { @($Builder) }
 	foreach ($case in $cases) {
 		if ($case -eq 'release') {
 			& (Join-Path $work 'tools/New-Release.ps1') | Out-Null
@@ -93,9 +93,7 @@ try {
 			Assert (-not (Test-Path -LiteralPath (Join-Path $work "unzipped/VRV-$version/mod/Data/Maps"))) 'Archive must exclude local maps.'
 		} else {
 			$outputRoot = Join-Path $work 'dist/workshop/fixture'
-			$modeArgs=@{LegacySetup=$true}
-			if($case -eq 'native') {$modeArgs=@{Source=@($source)}}
-			& (Join-Path $work 'tools/New-WorkshopItem.ps1') -ItemId '1234567890' -Preview $preview -OutDir $outputRoot @modeArgs | Out-Null
+			& (Join-Path $work 'tools/New-WorkshopItem.ps1') -ItemId '1234567890' -Preview $preview -OutDir $outputRoot -Source @($source) | Out-Null
 			$dataRoot = Join-Path $outputRoot 'VRV'
 			$expected = @($owned | Where-Object { $_.Relative -ne 'VRV.cfg' })
 			Assert (Test-Path -LiteralPath (Join-Path $outputRoot '1234567890.dds')) 'Workshop preview must be retained.'
@@ -187,7 +185,7 @@ try {
 			$failure = $null
 			try {
 				if ($case -eq 'release') { & (Join-Path $work 'tools/New-Release.ps1') | Out-Null }
-				else { & (Join-Path $work 'tools/New-WorkshopItem.ps1') -Preview $preview -OutDir $outputRoot @modeArgs | Out-Null }
+				else { & (Join-Path $work 'tools/New-WorkshopItem.ps1') -Preview $preview -OutDir $outputRoot -Source @($source) | Out-Null }
 			} catch { $failure = $_.Exception.Message }
 			Assert ($null -ne $failure -and $failure.Contains('Package data missing:')) "$case must report missing reviewed data."
 			Assert (Test-Path -LiteralPath $sentinel) "$case replaced an existing package before validating inputs."

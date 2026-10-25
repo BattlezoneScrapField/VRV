@@ -7,6 +7,35 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## Unreleased
 
+- The retired installer is gone from the repository: `workshop/setup`
+  (`VRV-Setup.ps1`/`.cmd`) and the legacy `item/Mod.cfg` and `Mod.des`
+  templates are deleted, and `New-WorkshopItem.ps1` no longer has the
+  `-LegacySetup` mode. The Workshop item is native only, so a player who
+  browses the source no longer finds an install step to follow.
+- Heal All now defaults to Defend medics: the service trucks keep to the
+  units on Defend, the base and the scavengers until the player picks Medics
+  or Base. Saved and profile settings keep the mode they already store.
+- Medics now monitor ammunition as well as hull health and prioritize heavy
+  craft and walkers. An empty heavy on Hunt can hold for a nearby assigned
+  medic, refill in the field and resume its cohort instead of returning to
+  base. Lost or unsuccessful support falls back to the normal service route.
+- MPI applies the same blue human side and red primary CPU colors as Instant
+  Action. APCs release their previous orbit motion when a native order such
+  as Get Ammo takes over.
+- Native command keys no longer disappear in optimized builds: the x86
+  bridge reads the callback's bool from AL, preserving native Tab, Space and
+  numeric dispatch. Debug and release execution tests now block DLL builds.
+- MPI starting tanks, scouts and other mobile combat craft share a battle
+  group, up to ten members. Turrets, medics and scavengers retain their own
+  groups; later manual grouping is preserved.
+- Recovery for the reported MPI score -2147483647 preserves kills and deaths
+  and logs each occurrence. Other negative statistics remain valid; the
+  original source of the extreme score is still under investigation.
+- Secure Pools in Aggressive (now the default mode) closes the enemy base's
+  perimeter instead of visiting forward pools: the turrets take one post each
+  on a ring spread evenly all the way around the base, just outside its own
+  guns, so every way out is covered. Pools are the second priority; turrets
+  the ring does not use go to them as before. Side and Mid are unchanged.
 - Instant Action's Betty switch now controls alerts, including the native
   Betty radio-event queue. Off blocks new events and clears queued ones;
   a playing clip may finish. MPI's separate text switch retains radio audio.

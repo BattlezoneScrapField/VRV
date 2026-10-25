@@ -17,7 +17,7 @@ establish new upstream permission or verify current external licensing terms.
 |---|---|
 | GitLab repository (gitlab.com/vacuum34/vrv) | VRV source (`src/`), VRV's own data (`mod/`), vacuum34's splash art (`splashscreen/`, without screen 8) and sound pack (`sound/`), installer and generators (`tools/`, `install.ps1`), Workshop kit (`workshop/`), documentation |
 | New release ZIP | Five VRV mission DLLs, the explicit reviewed data inventory, installer, generators, documentation, checksums |
-| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, the runtime recipes (`VRV/RuntimeRecipes/`), documentation; `Mod.cfg`, `Mod.ini`, `Mod.des`, preview. The native item (0.3.9+) also carries vacuum34's ten own maps and contains no setup script, generator or installer |
+| New Steam Workshop item | Five VRV mission DLLs, the Data portion of that inventory, the runtime recipes (`VRV/RuntimeRecipes/`), documentation; the item's config, `Mod.ini`, its in-game description and preview. The native item (0.3.9+) also carries vacuum34's ten own maps and contains no setup script, generator or installer |
 
 `tools/Get-PackageData.ps1` selects 22 reviewed source files: the VRV config,
 15 generated Instant Action pages, four generated Escape pages and the two
@@ -78,9 +78,8 @@ sentinels, and prove those input files remain unchanged.
 The native Workshop item ships recipes, not copies: a mission start builds
 these in the player's profile from the files that player already has installed
 (`VRV/RuntimeRecipes/` read by `src/shared/WorkshopBootstrap.cpp`). The release
-ZIP's installer (`install.ps1`) and the retired developer generator
-(`workshop/setup`, only behind `-LegacyDeveloperSetup`) build the same files on
-disk. They stay on that computer and are never uploaded:
+ZIP's installer (`install.ps1`) builds the same files on disk for local
+development. They stay on that computer and are never uploaded:
 
 | Generated | Made from | Owners of the source files |
 |---|---|---|
@@ -108,8 +107,8 @@ locally modifies, their content, and two of them state conditions:
 2. **Gravey (Graves), Gravey's VSR Map Pack (2467249743).** The pack page:
    "Use of these maps in other mods may only be done via permission first."
    VRV lists the pack as a dependency and makes Instant Action copies of its
-   maps. Without permission, remove the pack from `Mod.ini`, `Mod.cfg`'s
-   dependency order and the generators' sources.
+   maps. Without permission, remove the pack from `Mod.ini`, the item config's
+   dependency mount list and the generators' sources.
 3. **Aegeis, Aegeis VSR Map Pack (1329659846).** "These maps are an asset
    mod for use with VSR only." VRV runs on VSR, but it is a different mod;
    three Aegeis ODFs are patched locally, and the Aegeis 4/5 AI plan sets

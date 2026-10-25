@@ -3,14 +3,15 @@
 Builds the Steam Workshop item folder for the BZ2 Uploader:
 an isolated preview under dist\staging; New-WorkshopRelease.ps1 prepares the
 single upload folder dist\workshop\VRV.
-Native packaging is the default and requires ordered -Source roots.
-Retired installer output is available only through -LegacySetup for developers.
+Native packaging requires ordered -Source roots. The retired installer
+layout no longer exists: there is no setup script, generator copy or
+VRV Setup folder in the item.
 
 .DESCRIPTION
 Lays out a BZCC config mod as the uploader's ExampleConfig describes it:
 only the item files at the top level, everything else in sub folders.
 
-  Mod.cfg, Mod.ini, Mod.des   native config, dependencies and in-game description
+  <stem>.cfg/.ini/.des        native config, dependencies and in-game description
   Mod.dds                     in-game preview, from workshop\media\Mod.dds
                               or -Preview; left out with a warning when missing
   VRV\                        mission DLLs from build\native, owned data and
@@ -40,12 +41,10 @@ A .dds image for the in-game Mods screen. Default: workshop\media\Mod.dds.
 The preview folder to write. Default: dist\staging\VRV-native-preview.
 
 .PARAMETER Native
-Explicit alias for the default native preview in dist/staging/VRV-native-preview, using DLLs
-from build.cmd native and ordered installed -Source roots. No player setup
-scripts or copied map geometry are included. Steam acceptance remains separate.
-
-.PARAMETER LegacySetup
-Developer compatibility output only. Never upload this retired installer layout.
+Explicit alias for the only output, the native preview in
+dist/staging/VRV-native-preview: DLLs from build.cmd native and ordered
+installed -Source roots. No player setup scripts or copied map geometry are
+included. Steam acceptance remains separate.
 
 .OUTPUTS
 The item folder.
@@ -56,15 +55,14 @@ Param(
 	[string]$Preview,
 	[string]$OutDir,
 	[switch]$Native,
-	[switch]$LegacySetup,
 	[ValidatePattern('^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,19})?$')][string]$TestTag,
 	[string[]]$Source
 )
 
 $ErrorActionPreference = "Stop"
-if($Native -and $LegacySetup) {throw '-Native and -LegacySetup are mutually exclusive.'}
-# The normal Workshop builder must never silently emit the retired installer.
-if(-not $LegacySetup) {$Native=$true}
+# The item is native only: the retired installer layout was deleted with its
+# setup scripts, so -Native is kept as the accepted name of the sole mode.
+$Native = $true
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo "VERSION") -TotalCount 1).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
@@ -76,7 +74,6 @@ if($Native) {
 } elseif($Source) {throw '-Source applies to -Native packaging only.'}
 $workshop = Join-Path $repo "workshop"
 $dlls = @("Strategy02", "Instant", "deathmatch01", "mpinstant", "StratCTF")
-$tools = @("New-AiOverrides.ps1", "New-SkirmishMaps.ps1", "New-KeyBindings.ps1", "New-EscapeMenu.ps1", "VrvDefaults.psd1", "Start-VrvMpi.ps1")
 $docs = [ordered]@{
 	"README.md" = "workshop\PLAYING.md"
 	"README.ru.md" = "workshop\PLAYING.ru.md"
@@ -100,15 +97,10 @@ $stem = if ($ItemId) { $ItemId } else { "Mod" }
 foreach ($d in $dlls) {
 	if (-not (Test-Path -LiteralPath (Join-Path $build "$d.dll") -PathType Leaf)) { throw "$d.dll missing in $build. Run build.cmd release first." }
 }
-$configFile=if($Native) {'item/Mod.native.cfg'} else {'item/Mod.cfg'}
-$descriptionFile=if($Native) {'item/Mod.native.des'} else {'item/Mod.des'}
+$configFile = 'item/Mod.native.cfg'
+$descriptionFile = 'item/Mod.native.des'
 $required = @($configFile, "item\Mod.ini", $descriptionFile) | ForEach-Object { Join-Path $workshop $_ }
-if($Native) {
-	$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','VrvDefaults.psd1' | ForEach-Object {Join-Path $repo "tools/$_"})
-} else {
-	$required+=@("setup\VRV-Setup.cmd", "setup\VRV-Setup.ps1" | ForEach-Object {Join-Path $workshop $_})
-	$required += @($tools | ForEach-Object { Join-Path $repo "tools\$_" })
-}
+$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','VrvDefaults.psd1' | ForEach-Object {Join-Path $repo "tools/$_"})
 $required += @($docs.Values | ForEach-Object { Join-Path $repo $_ })
 foreach ($f in $required) {
 	if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Workshop item file missing: $f" }
@@ -149,7 +141,7 @@ if($Native) {
 }
 
 $dist = [IO.Path]::GetFullPath((Join-Path $repo "dist"))
-if (-not $OutDir) { $OutDir = Join-Path $dist $(if($Native){'staging/VRV-native-preview'}else{'staging/VRV-legacy-preview'}) }
+if (-not $OutDir) { $OutDir = Join-Path $dist 'staging/VRV-native-preview' }
 $OutDir = [IO.Path]::GetFullPath($OutDir).TrimEnd('\')
 if (-not $OutDir.StartsWith($dist + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Workshop output must be inside $dist : $OutDir" }
 
@@ -166,16 +158,12 @@ if (Test-Path -LiteralPath $OutDir) {
 	Remove-Item -LiteralPath $OutDir -Recurse -Force
 }
 $data = Join-Path $OutDir "VRV"
-$setup = Join-Path $OutDir "VRV Setup"
 $documents = Join-Path $OutDir "VRV Documents"
 New-Item -ItemType Directory -Force (Join-Path $data "Missions"), $documents | Out-Null
-if(-not $Native) {New-Item -ItemType Directory -Force (Join-Path $setup 'tools') | Out-Null}
 
-foreach ($ext in @("cfg", "ini", "des")) {
-	if($Native -and $ext -eq 'cfg') {[IO.File]::WriteAllText((Join-Path $OutDir "$stem.cfg"),$nativeConfig,[Text.Encoding]::ASCII)}
-	elseif($Native -and $ext -eq 'des') {Copy-Item -LiteralPath (Join-Path $workshop $descriptionFile) -Destination (Join-Path $OutDir "$stem.des")}
-	else {Copy-Item -LiteralPath (Join-Path $workshop "item\Mod.$ext") -Destination (Join-Path $OutDir "$stem.$ext")}
-}
+[IO.File]::WriteAllText((Join-Path $OutDir "$stem.cfg"),$nativeConfig,[Text.Encoding]::ASCII)
+Copy-Item -LiteralPath (Join-Path $workshop "item\Mod.ini") -Destination (Join-Path $OutDir "$stem.ini")
+Copy-Item -LiteralPath (Join-Path $workshop $descriptionFile) -Destination (Join-Path $OutDir "$stem.des")
 if ($hasPreview) {
 	Copy-Item -LiteralPath $Preview -Destination (Join-Path $OutDir "$stem.dds")
 } else {
@@ -219,11 +207,6 @@ if($Native) {
 		if(-not(Test-Path -LiteralPath (Join-Path $catalogue "$name/$name.bzn"))) {throw "Own map $name is missing from the native catalogue."}
 	}
 	[IO.File]::WriteAllText((Join-Path $documents 'BUILD_MODE'),'Native preview; local verification candidate, not proof of Steam subscription acceptance.',[Text.Encoding]::ASCII)
-} else {
-	Copy-Item -LiteralPath (Join-Path $workshop "setup\VRV-Setup.cmd") -Destination $setup
-	Copy-Item -LiteralPath (Join-Path $workshop "setup\VRV-Setup.ps1") -Destination $setup
-	foreach ($t in $tools) { Copy-Item -LiteralPath (Join-Path $repo "tools\$t") -Destination (Join-Path $setup "tools") }
-	[IO.File]::WriteAllText((Join-Path $setup "VERSION"), "$version`r`n", [Text.Encoding]::ASCII)
 }
 
 foreach ($d in $docs.GetEnumerator()) {

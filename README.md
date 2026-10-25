@@ -31,7 +31,8 @@ Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 no setup scripts are required. Full IA-to-MPI parity remains future work.
 The [Workshop content inventory](workshop/CONTENT.md) explains the shipped
 files, source mapping and prepared-package checksums. The old
-`workshop/setup/VRV-Setup.ps1` is retired and changes no files by default.
+The retired `VRV-Setup` scripts and the legacy item templates were deleted:
+the repository contains no installer or setup script for players.
 Historical 0.3.0 packages contain local imports and belong in the local archive.
 The 0.3.16 builder excludes them; see the [content inventory](docs/LICENSING.md#local-inputs-and-the-frozen-030-baseline).
 

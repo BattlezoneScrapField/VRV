@@ -7,9 +7,8 @@ Target: **3820486276**. This is an update of VRV, so keep the existing item ID.
    `3820486276.cfg`, `.ini`, `.des`, `.dds`, `VRV`, `Catalogue` and
    `VRV Documents` is the item content folder.
 2. Open the game's BZ2 Uploader and choose the existing VRV item **3820486276**.
-   Select that extracted folder as its complete replacement content. Remove
-   any old `VRV Setup` directory from a previously used upload staging folder;
-   preferably use the newly extracted folder directly.
+   Select that extracted folder as its complete replacement content. The item
+   has no `VRV Setup` folder; use the newly extracted folder directly.
 3. Use `title.txt`, `description.en.bbcode` and `changenotes.en.bbcode` from
    this handoff. The Russian texts are also included. Keep the existing preview
    and visibility unless you intentionally change them.

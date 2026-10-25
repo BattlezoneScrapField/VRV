@@ -5,11 +5,10 @@ then select VRV in the game's **Mods** menu. No PowerShell, CMD, Setup or
 external installer is part of this installation path.
 
 The repository contains development and test tools as well as mod source.
-Those tools are not the Workshop payload. In particular,
-`setup/VRV-Setup.ps1` is a retired generator: ordinary invocation returns
-without changing files. Its old implementation remains behind an explicit
-developer switch for compatibility tests. The CMD entrypoint only prints
-the retirement notice.
+Those tools are not the Workshop payload. The retired `setup/VRV-Setup.ps1`
+and `VRV-Setup.cmd` entrypoints were deleted with the legacy `item/Mod.cfg`
+and `Mod.des` templates, so nothing in this repository installs anything for
+a player: the item is native and the game builds its own runtime data.
 
 ## Exact prepared artifact
 
@@ -41,8 +40,8 @@ their presence is explicit in the inventory.
 
 Developers build with `build.cmd native`, then run
 `tools/New-WorkshopRelease.ps1 -Source <ordered installed roots>` as described
-in [README.md](README.md). Normal `New-WorkshopItem.ps1` output is also native;
-`-LegacySetup` is only for retired developer compatibility checks.
+in [README.md](README.md). `New-WorkshopItem.ps1` produces the native item
+only; there is no legacy installer mode.
 
 The complete upload folder is `dist/workshop/VRV`; the archive is `dist/VRV.zip`.
 Generated binaries and dependency assets are not checked into this source
