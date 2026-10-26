@@ -34,7 +34,7 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
 	{ "vrv.orders.repairpercent", 1, 50, 25 },
 	{ "vrv.orders.podseconds", 5, 15, 10 },
-	{ "options.instant.bool24", 0, 2, 0 },
+	{ "options.instant.bool24", 0, 3, 3 }, // new combat craft: Secure Pools
 	{ "options.instant.bool25", 0, 1, 0 },
 	{ "options.instant.bool27", 0, 1, 0 },
 	{ "options.instant.bool28", 0, 19, 13 }, // Factory 3: Tank.

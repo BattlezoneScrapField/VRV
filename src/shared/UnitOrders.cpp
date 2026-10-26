@@ -314,7 +314,7 @@ static const char *const kNEW_TURRETS_NAME[] = { "Defend", "Defend Pools", "Secu
 // New units: a craft built this long after the start is new; it starts its
 // job this long after it was built (the game has put it in a group then).
 static const int kNEW_UNIT_START_SECONDS = 10;
-static const char *const kNEW_UNITS_NAME[] = { "Defend", "Hunt", "off" };
+static const char *const kNEW_UNITS_NAME[] = { "Defend", "Hunt", "off", "Secure Pools" };
 static const float kNEW_UNIT_SECONDS = 1.5f;
 static const int kNEW_UNIT_EXIT_SECONDS = 20;
 
@@ -881,7 +881,7 @@ void UnitOrders::ResetTail(void)
 	m_Tail.settings.ScavAuto = 1;
 	m_Tail.settings.RepairPercent = kREPAIR_PERCENT_DEFAULT;
 	m_Tail.settings.PodSeconds = kPOD_SECONDS_DEFAULT;
-	m_Tail.settings.NewUnits = NEW_DEFEND;
+	m_Tail.settings.NewUnits = NEW_SECURE;
 	m_Tail.settings.StackGroups = 1;
 	m_Tail.settings.Talkative = 0;
 	for(int s = 0; s < MAX_SCAVS; ++s)
@@ -3634,6 +3634,10 @@ void UnitOrders::StartNewUnits(int TPS)
 		else if(turret && (vrv::orders::TeamValue(team,24,m_NewTurrets) == NEW_TURRET_SECURE) &&
 			(m_Defense.StartSecureTurrets(team, &h, 1, m_Pool, m_NumPools, vrv::orders::TeamValue(team,15,m_SecureMode)) > 0))
 			job = "Secure Pools";
+		else if(IsFighterClass(objClass) && set.NewUnits == NEW_SECURE &&
+			StartSecureOrder(team, {h}, vrv::orders::TeamValue(team,15,m_SecureMode),
+				vrv::orders::TeamValue(team,8,m_TurretSecureShare)) > 0)
+			job = "Secure Pools";
 		else if(scav || truck || turret || (IsFighterClass(objClass) && !artillery && (set.NewUnits == NEW_HUNT)))
 		{
 			// Find Pool, Heal All, Defend Pools and Hunt are the Hunt command.
@@ -4718,7 +4722,7 @@ void UnitOrders::Options(int TPS)
 			const int seconds = IFace_GetInteger(kOPT_POD_VAR);
 			const int newUnits = IFace_GetInteger(kOPT_NEW_UNITS_VAR);
 			set.ScavAuto = (off == 1) ? 0 : 1;
-			if((newUnits >= NEW_DEFEND) && (newUnits <= NEW_OFF))
+			if((newUnits >= NEW_DEFEND) && (newUnits <= NEW_SECURE))
 				set.NewUnits = newUnits;
 			set.StackGroups = (IFace_GetInteger(kOPT_STACK_OFF_VAR) == 1) ? 0 : 1;
 			set.Talkative = (IFace_GetInteger(kOPT_TALK_VAR) == 1) ? 1 : 0;
@@ -4879,7 +4883,7 @@ void UnitOrders::Options(int TPS)
 		set.RepairPercent = now.RepairPercent;
 	if((now.PodSeconds != m_OptionsSeen.PodSeconds) && (now.PodSeconds >= kPOD_SECONDS_MIN) && (now.PodSeconds <= kPOD_SECONDS_MAX))
 		set.PodSeconds = now.PodSeconds;
-	if((now.NewUnits != m_OptionsSeen.NewUnits) && (now.NewUnits >= NEW_DEFEND) && (now.NewUnits <= NEW_OFF))
+	if((now.NewUnits != m_OptionsSeen.NewUnits) && (now.NewUnits >= NEW_DEFEND) && (now.NewUnits <= NEW_SECURE))
 		set.NewUnits = now.NewUnits;
 	if(now.StackGroups != m_OptionsSeen.StackGroups)
 		set.StackGroups = now.StackGroups;
@@ -6386,8 +6390,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 		set.RepairPercent = kREPAIR_PERCENT_DEFAULT;
 	if((set.PodSeconds < kPOD_SECONDS_MIN) || (set.PodSeconds > kPOD_SECONDS_MAX))
 		set.PodSeconds = kPOD_SECONDS_DEFAULT;
-	if((set.NewUnits < NEW_DEFEND) || (set.NewUnits > NEW_OFF))
-		set.NewUnits = NEW_DEFEND;
+	if((set.NewUnits < NEW_DEFEND) || (set.NewUnits > NEW_SECURE))
+		set.NewUnits = NEW_SECURE;
 	m_TailLoaded = true;
 	// The turrets' record grew in VRV 0.3.11, the release that brought HNTE.
 	if(!m_Defense.LoadTail(missionSave, !hasNewTurrets))

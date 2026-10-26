@@ -272,9 +272,11 @@ int main(int argc,char **argv) {
             "fresh controllers default to Hunt Adaptive and Heal All Base");
         Check(u.m_Tail.podTeam==-1,"new game enables Auto Pod pending recycler/team creation");
         Check(u.m_Tail.settings.RepairPercent==25,"new-game repair threshold is25 percent");
+        Check(u.m_Tail.settings.NewUnits==UnitOrders::NEW_SECURE,"new combat craft default to Secure Pools");
         Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY && u.m_Build.item==3,"fresh AutoBuild default is Factory 3 Tank");
         Check(u.m_AutoRecyclerItem==1,"fresh Recycler AutoBuild selects slot1 Scavenger");
         Prime(u); Check(menu["options.instant.bool28"]==13,"Tank 3 is selected in the fresh menu");
+        Check(menu["options.instant.bool24"]==3,"fresh menu selects Secure Pools for new combat craft");
         Check(u.m_AutoBaseNav==1&&menu["vrv.orders.autobasenav"]==1,"AutoBaseNav starts enabled");
         Check(u.m_NewTurrets==UnitOrders::NEW_TURRET_SECURE&&menu["vrv.orders.newturrets"]==2,"new turrets start Secure Pools by default");
         Check(menu["inputbind.pitch.scale"]==4&&menu["inputbind.steer.scale"]==7,"native Pitch and Steer default to40 and70 percent");

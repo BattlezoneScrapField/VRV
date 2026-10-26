@@ -263,3 +263,14 @@ target within this range of the wave's target instead, 100), `canSwitchCarrier`
 
 Status: wip (`shared/Carriers.cpp`, every team and mode; no game played with
 a Demon yet).
+
+## Automatic Secure Pools for new combat craft
+
+VRV extension requested by the owner on 2026-10-27: add Secure Pools to the
+new-unit job selector and make it the default, alongside the independent
+Secure Pools default for new turrets. Keep Defend=0, Hunt=1 and Off=2; append
+Secure Pools=3. Newly built and idle starting combat craft use their owning
+team's existing Secure controller, including its tactics and coverage rules.
+Factory rollout and explicit player orders retain priority. The new value
+survives profiles, saves and native MPI rule replication. Support craft keep
+their existing Find Pool/Heal All jobs, and the global Off choice remains.

@@ -7,6 +7,8 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- New combat craft offer Secure Pools alongside Defend, Hunt and Off, and
+  default to Secure Pools in IA and MPI, including starting forces.
 - New turrets default to Secure Pools across IA, MPI and menu Defaults.
   Explicit saved and profile choices remain in effect.
 - Network menu polling leaves unchanged variables alone, preserving a radio

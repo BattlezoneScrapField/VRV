@@ -202,7 +202,7 @@ try {
 	Assert ($back.Contains('Cmd("script.vrv.escape.opengame");') -and $back -notmatch 'FadeIn|FadeOut') 'Back uses the controller to restore the native page and Aces block.'
 	foreach ($b in @(@{ Name = 'ScavOff'; Var = 'bool20'; Value = 1 }, @{ Name = 'ScavOn'; Var = 'bool20'; Value = 0 },
 			@{ Name = 'NewDefend'; Var = 'bool24'; Value = 0 }, @{ Name = 'NewHunt'; Var = 'bool24'; Value = 1 },
-			@{ Name = 'NewOff'; Var = 'bool24'; Value = 2 }, @{ Name = 'StackOff'; Var = 'bool25'; Value = 1 },
+			@{ Name = 'NewOff'; Var = 'bool24'; Value = 2 }, @{ Name = 'NewSecure'; Var = 'bool24'; Value = 3 }, @{ Name = 'StackOff'; Var = 'bool25'; Value = 1 },
 			@{ Name = 'StackOn'; Var = 'bool25'; Value = 0 }, @{ Name = 'TalkOff'; Var = 'bool27'; Value = 0 },
 			@{ Name = 'TalkOn'; Var = 'bool27'; Value = 1 })) {
 		$m = [regex]::Match($orders, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"options\.instant\.([a-z]+\d+)`"\);\s*Value\((\d+)\);")
@@ -219,6 +219,9 @@ try {
 	Assert $depth.Success 'Turret Defend Deepness must expose its own slider.'
 	Assert ($orders.Contains('Text("Next turret Defend Deepness: %d%%");')) 'The next-order Deepness must be visible beside its slider.'
 	$depthVars=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_heal_vars.cfg'))
+	Assert ($orders.Contains('CreateInteger("options.instant.bool24", 3);') -and
+		$depthVars.Contains('CreateInteger("options.instant.bool24", 3);') -and
+		$orders.Contains('SetIntegerRange("options.instant.bool24", 0, 3);')) 'New combat units default to Secure Pools and retain all four choices.'
 	Assert ($depthVars.Contains('SetIntegerRange("vrv.orders.defenddeepness", 10, 100);')) 'Deepness uses the requested10 to100 percent limits.'
 	$apcPage=[IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_heal.cfg'))
 	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait has its own slider.'

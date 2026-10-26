@@ -98,7 +98,7 @@
 //   games keep the defaults): scavenger autonomy on/off
 //   (options.instant.bool20, 0 = on), the repair health in percent (bool21),
 //   the auto pod interval in seconds (bool22), new units Defend / Hunt /
-//   Off (bool24: 0 / 1 / 2), group stacking (bool25, 0 = on) and
+//   Off / Secure Pools (bool24: 0 / 1 / 2 / 3), group stacking (bool25, 0 = on) and
 //   talkative auto units (bool27, 1 = on) and AutoBuild (vrv.orders.buildpriority,
 //   buildrecycleritem, buildfactoryitem; bool28 mirrors the old primary choice); bool26 is
 //   1 once a game wrote them (a fresh profile gets the defaults). A new
@@ -211,7 +211,7 @@ public:
 		int StackGroups;   // 1: a new unit joins a group of its own type
 		int Talkative;     // 1: units on VRV jobs talk on the radio as usual
 	};
-	enum { NEW_DEFEND, NEW_HUNT, NEW_OFF };
+	enum { NEW_DEFEND, NEW_HUNT, NEW_OFF, NEW_SECURE };
 	// Esc > VRV Orders: the job a newly built turret starts (unless NEW_OFF).
 	enum { NEW_TURRET_DEFEND, NEW_TURRET_POOLS, NEW_TURRET_SECURE };
 

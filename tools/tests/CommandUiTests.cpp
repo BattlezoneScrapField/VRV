@@ -687,6 +687,33 @@ int main()
 	{ const int before=defended;const size_t beforeHunt=roleOrders.size();ui.StartNewUnits(10);
 	  Check(defended==before&&roleOrders.size()==beforeHunt,"new units Off leaves a new turret as the game made it"); }
 	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;
+	// A built combat craft and a starting craft use the existing Secure
+	// controller, with the owning team's mode rather than the local menu.
+	{
+		const auto previousRules=vrv::orders::teamRules;
+		for(int team : {1,2}) for(const char* cls : {"CLASS_WINGMAN","CLASS_ASSAULTTANK","CLASS_ARTILLERY"}) {
+			vrv::orders::teamRules={};
+			auto &rules=vrv::orders::teamRules[team];rules.ready=1;VrvPreferences::Defaults(rules.values.data());
+			rules.values[3]=UnitOrders::NEW_SECURE;rules.values[15]=UnitDefense::SECURE_MID;rules.values[8]=70;
+			objects={{team,"CLASS_WINGMAN",false,true,true},{team,cls,false}};
+			ui.m_NewTurrets=UnitOrders::NEW_TURRET_DEFEND;ui.m_SecureMode=UnitDefense::SECURE_SIDE;
+			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+			const int before=securedUnits,oldDefend=defended;const size_t oldHunt=roleOrders.size();
+			ui.StartNewUnits(10);
+			Check(securedUnits==before+1 && secureTeam==team && secureMode==UnitDefense::SECURE_MID &&
+				defended==oldDefend && roleOrders.size()==oldHunt && ui.m_NumNewUnits==0,
+				"new combat Secure Pools dispatches once with its owning-team settings, including artillery and remote teams");
+			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;objects[1].command=CMD_ATTACK;
+			ui.StartNewUnits(10);
+			Check(securedUnits==before+1,"a manual command keeps a new combat craft out of automatic Secure Pools");
+			objects[1].command=CMD_NONE;ui.m_NumNewUnits=0;ui.m_TurnCounter=0;
+			ui.QueueStartingUnit(2,cls);
+			Check(ui.m_NumNewUnits==1,"Secure Pools includes an idle starting combat craft exactly once");
+			ui.m_TurnCounter=100;ui.StartNewUnits(10);
+			Check(securedUnits==before+2 && ui.m_NumNewUnits==0,"starting combat craft enter the same owning-team Secure Pools controller");
+		}
+		vrv::orders::teamRules=previousRules;
+	}
 	// The starting force takes its job as new units do; the player's craft,
 	// scavengers, the recycler and a craft already ordered are left out.
 	objects={{1,"CLASS_WINGMAN",false,true,true},{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false},{1,"CLASS_SERVICE",false},

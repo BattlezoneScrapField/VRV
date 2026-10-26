@@ -971,7 +971,7 @@ $OrderOptions = @(
 	@{ Var = "options.instant.bool20"; Min = 0; Max = 1; Default = 0 },  # scavenger autonomy, 0 = on
 	@{ Var = "vrv.orders.repairpercent"; Min = 1; Max = 50; Default = 25 }, # separate from the engine's pre-existing zero-valued bools
 	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 },
-	@{ Var = "options.instant.bool24"; Min = 0; Max = 2; Default = 0 },  # new units: Defend, Hunt, Off
+	@{ Var = "options.instant.bool24"; Min = 0; Max = 3; Default = 3 },  # new units: Defend, Hunt, Off, Secure Pools (default)
 	@{ Var = "options.instant.bool25"; Min = 0; Max = 1; Default = 0 },  # stacked groups, 0 = on
 	@{ Var = "options.instant.bool27"; Min = 0; Max = 1; Default = 0 },  # talkative auto units, 1 = on
 	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
@@ -1186,6 +1186,7 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "NewDefend" 5 100 65 "Defend" $v[3].Var 0 $null
 	& $button "NewHunt" 85 100 65 "Hunt" $v[3].Var 1 $null
 	& $button "NewOff" 165 100 65 "Off" $v[3].Var 2 $null
+	& $button "NewSecure" 245 100 65 "Secure Pools" $v[3].Var 3 $null
 	W '`t`tCreateControl("DefendDepthTitle", "STATIC") { Position(350, 84); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Next turret Defend Deepness: %d%%"); UseVar("vrv.orders.defenddeepness"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("DefendDepthSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 99); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.defenddeepness"); }'.Replace('`t',"`t")
 	# New turrets: the page has no free row, so the choice shares the note's
