@@ -190,11 +190,16 @@ try {
 	Assert ($orders.Contains('CreateControl("VrvEscapeOrders", "WINDOW")')) 'The page window must be VrvEscapeOrders.'
 	Assert ($orders.Contains('Size(760, 373);')) 'The Orders page must reserve the two Nav setting rows.'
 	foreach($nav in @(@{Name='Turrets';Var='secureturretnav'},@{Name='Units';Var='secureunitnav'})) {
-		foreach($choice in @(@{Name='Off';Value=0;Priority=''},@{Name='On';Value=1;Priority=''},@{Name='Far';Value=0;Priority='priority'},@{Name='Near';Value=1;Priority='priority'})) {
-			$pattern='(?s)CreateControl\("SecureNav'+$nav.Name+$choice.Name+'", "BUTTON"\).*?UseVar\("vrv\.orders\.'+$nav.Var+$choice.Priority+'"\);\s*Value\('+$choice.Value+'\);'
+		foreach($choice in @(@{Name='Off';Value=0},@{Name='Far';Value=1},@{Name='Near';Value=2})) {
+			$pattern='(?s)CreateControl\("SecureNav'+$nav.Name+$choice.Name+'", "BUTTON"\)\s*\{[^{}]*UseVar\("vrv\.orders\.'+$nav.Var+'mode"\);\s*Value\('+$choice.Value+'\);'
 			Assert ([regex]::IsMatch($orders,$pattern)) "Nav setting missing: $($nav.Name)/$($choice.Name)"
 		}
+		Assert (-not $orders.Contains('CreateControl("SecureNav'+$nav.Name+'On"')) 'Nav uses one exclusive Off / Far first / Near first row.'
 	}
+	$newPositions=@('NewOff','NewDefend','NewHunt','NewSecure') | ForEach-Object {
+		[int][regex]::Match($orders,'(?s)CreateControl\("'+$_+'", "BUTTON"\)\s*\{[^{}]*Position\((\d+),').Groups[1].Value
+	}
+	Assert (($newPositions -join ',') -eq '5,85,165,245') 'New combat orders read Off / Defend / Hunt / Secure Pools without changing saved values.'
 	$open = [regex]::Match($block, '(?s)OnEvent\("OpenOrders"\)\s*\{(.*?)\}').Groups[1].Value
 	Assert ($block.Contains('NotifyParent("Button::Press", "OpenOrders");') -and $open.Contains('Cmd("script.vrv.escape.openorders");') -and
 		$open -notmatch 'FadeIn|FadeOut') 'Orders button must use the exclusive controller, without queued fades.'
@@ -266,7 +271,7 @@ try {
 	}
 	$buildOff = [regex]::Match($orders, '(?s)CreateControl\("BuildOff", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);')
 	$buildFirst = [regex]::Match($orders, '(?s)CreateControl\("BuildFactoryFirst", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);')
-	Assert ($buildOff.Groups[1].Value -eq $buildFirst.Groups[1].Value -and [int]$buildOff.Groups[2].Value -eq [int]$buildFirst.Groups[2].Value + 26) 'AutoBuild Off is the third row of the Recycler/Factory column.'
+	Assert ([int]$buildOff.Groups[1].Value -lt [int]$buildFirst.Groups[1].Value -and [int]$buildOff.Groups[2].Value -eq [int]$buildFirst.Groups[2].Value) 'AutoBuild Off / Recycler / Factory share one explicit producer-priority row.'
 	foreach ($hint in @(
 		@{Name='HuntTitle'; X=350; Y=256; Text='Hunt (6): tactics for new Hunt orders'},
 		@{Name='HuntChaosNote'; X=349; Y=286; Text='Circle + intercept'},

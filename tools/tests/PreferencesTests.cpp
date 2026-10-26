@@ -830,6 +830,25 @@ int main(int argc,char **argv) {
         Check(!badScout.LoadTail(false),"invalid negative forced-movement windows refuse the save");
         teamRules={};
     }
+    {
+        network=false;ClearFile();menu.clear();vrv::orders::teamRules={};
+        UnitOrders nav;Prime(nav);
+        menu["vrv.orders.secureturretnavmode"]=2;
+        menu["vrv.orders.secureunitnavmode"]=1;
+        nav.m_TurnCounter+=100;nav.Options(10);nav.PersistMenuPreferences();
+        VrvPreferences::Load(global);
+        Check(global[74]==1 && global[75]==1 && global[76]==1 && global[77]==0,
+            "exclusive Near/Far UI choices persist through the existing four profile flags");
+        menu["vrv.orders.secureturretnavmode"]=0;nav.RefreshEscape();
+        nav.m_TurnCounter+=100;nav.Options(10);nav.PersistMenuPreferences();VrvPreferences::Load(global);
+        Check(global[74]==0 && global[75]==1 && menu["vrv.orders.secureturretnavmode"]==0,
+            "paused solo Off captures without discarding the remembered priority");
+        bytes.clear();Check(nav.SaveTail(false),"exclusive UI choices save without changing the legacy layout");
+        cursor=0;UnitOrders restored;Check(restored.LoadTail(false),"exclusive Nav choices load through the existing tail");
+        menu["vrv.orders.secureturretnavmode"]=2;Prime(restored);
+        Check(menu["vrv.orders.secureturretnavmode"]==0 && menu["vrv.orders.secureunitnavmode"]==1,
+            "a loaded save republishes its own choices instead of a stale UI selection");
+    }
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

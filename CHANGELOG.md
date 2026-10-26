@@ -7,6 +7,12 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Secure Pools Nav uses one Off / Far first / Near first row per unit type.
+  Existing profiles, saved games and multiplayer option values remain compatible.
+- New-unit orders put Off first; AutoBuild groups Off / Recycler / Factory
+  together above the two unit-selection rows.
+- Optional motion tracing separates Orders input, targeting, repair, new-unit,
+  group, fighter, scavenger, defense and production costs for stutter diagnosis.
 - Adds a developer live observer for both MPI peers: shared log following,
   bounded read-only memory/turn samples and private capture files.
 - New combat craft offer Secure Pools alongside Defend, Hunt and Off, and

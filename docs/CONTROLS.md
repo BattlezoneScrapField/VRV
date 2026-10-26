@@ -43,8 +43,8 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
-each with its own On/Off switch and **Far first / Near first** priority (Off and
-Far first by default). Distance is measured from the player's ship, with the
+each with one exclusive **Off / Far first / Near first** choice (Off by
+default). Selecting a distance priority also enables Nav. Distance is measured from the player's ship, with the
 base as fallback. Secure Pools uses only that team's player Nav markers; the
 automatic Base marker is excluded. It fills useful markers evenly, counting
 existing assignments, before adding another defender to the same point.

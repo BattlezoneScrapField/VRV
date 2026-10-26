@@ -1221,6 +1221,39 @@ int main()
 		Check(values[name]==1 && vrv::orders::localInput.pending[74]<0,"the matching native acknowledgement retires the pending value");
 		vrv::orders::teamRules[1].values[74]=0;menuClient.PollNetworkOptions();
 		Check(values[name]==0,"after acknowledgement later authoritative updates are displayed normally");
+		vrv::orders::stream.Clear();
+		const char *mode="vrv.orders.secureturretnavmode";
+		const char *modeSeen="vrv.orders.secureturretnavmodeseen";
+		const char *unitMode="vrv.orders.secureunitnavmode";
+		values[modeSeen]=-1;values["vrv.orders.secureunitnavmodeseen"]=-1;
+		values[VrvPreferences::options[75].name]=1;
+		VrvPreferences::SecureNavUi(false);
+		Check(values[mode]==0,"disabled legacy Nav projects only Off even when it remembers Near first");
+		values[VrvPreferences::options[75].name]=0;
+		menuClient.PollNetworkOptions();
+		const int navIdleWrites=writes;
+		pressedRadio=mode;pressedValue=2;
+		for(int tick=0;tick<10;++tick) menuClient.PollNetworkOptions();
+		Check(writes==navIdleWrites && pressedValue==2,"combined Nav radio survives idle native polls while held");
+		values[mode]=2;pressedRadio.clear();menuClient.PollNetworkOptions();
+		Check(values[mode]==2 && vrv::orders::localInput.pending[74]==1 && vrv::orders::localInput.pending[75]==1,
+			"Near first enables Nav and queues its priority in the same menu revision");
+		unsigned char navBytes[1404];const auto navSize=vrv::orders::stream.Append(navBytes,1402);navBytes[navSize]=0;
+		vrv::orders::Stream navReceiver;
+		Check(navReceiver.Receive(0,1,1,navBytes,navSize+1),"combined Nav choices use the existing native stream");
+		const auto navMessages=navReceiver.Take();
+		Check(navMessages.size()==1 && navMessages[0].words==std::vector<int>({6,vrv::orders::localInput.pendingRevision,2,74,1,75,1}),
+			"Nav enable and priority arrive together in one atomic revision");
+		Check(values[unitMode]==0 && vrv::orders::TeamValue(1,74,-1)==0,"Nav UI edit preserves the other row and waits for lockstep");
+		for(int tick=0;tick<10;++tick) menuClient.PollNetworkOptions();
+		Check(values[mode]==2,"combined choice survives delayed acknowledgement");
+		values[mode]=0;menuClient.PollNetworkOptions();
+		Check(values[name]==0 && values[VrvPreferences::options[75].name]==1,"Off disables Nav and retains the legacy priority");
+		values[mode]=1;menuClient.PollNetworkOptions();
+		Check(values[name]==1 && values[VrvPreferences::options[75].name]==0 && values[mode]==1,"Far first re-enables Nav with far priority");
+		values[unitMode]=2;menuClient.PollNetworkOptions();
+		Check(vrv::orders::localInput.pending[76]==1 && vrv::orders::localInput.pending[77]==1 && values[mode]==1,
+			"unit Nav is an independent exclusive choice with the same atomic legacy transport");
 		vrv::orders::stream.Clear();menuClient.ClearTacticalInput();
 		world=1;players=1;objects={{1,"CLASS_WINGMAN",true}};foreground=true;values["options.entered"]=0;
 		fixtureKeys[0x11]=0;menuClient.PollForcedGoto();

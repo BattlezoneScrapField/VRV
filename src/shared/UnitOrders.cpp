@@ -717,6 +717,7 @@ void UnitOrders::RefreshEscape(void)
 	// The 30 ms UI timer also runs with the command panel closed. Capture
 	// settings here; tactical selection polling must not gate menu edits.
 	if(IsNetworkOn() && CanUseTacticalInput()) {PollNetworkOptions();PollForcedGoto();}
+	else if(!IsNetworkOn() && m_OptionsPrimed) VrvPreferences::SecureNavUi(true);
 	const bool open=IFace_GetInteger("options.entered")!=0;
 	const bool wasOpen=IFace_GetInteger("vrv.escape.observedopen")!=0;
 	const int tab=IFace_GetInteger("options.page");
@@ -2091,6 +2092,7 @@ static bool NetworkSharedOption(int index)
 void UnitOrders::PollNetworkOptions()
 {
 	if(!m_HealVars || !vrv::orders::rules.ready) return;
+	VrvPreferences::SecureNavUi(true);
 	VrvPreferences::Changed(m_PreferencesSeen,0,VrvPreferences::ORDERS);
 	const int team=GetLocalPlayerTeamNumber();
 	if(team<=0 || team>=MAX_TEAMS) return;
@@ -2131,6 +2133,7 @@ void UnitOrders::PollNetworkOptions()
 		vrv::orders::nextMenuRevision=revision;vrv::orders::localInput.pendingRevision=revision;
 		for(size_t i=3;i<edits.size();i+=2) vrv::orders::localInput.seen[edits[i]]=vrv::orders::localInput.pending[edits[i]]=edits[i+1];
 	}
+	VrvPreferences::SecureNavUi(false);
 	const int selected=IFace_IsVisible("|CommandPanel") || !CaptureLocalSelection(team).empty()?1:0;
 	if(selected!=vrv::orders::localInput.selectionSeen && vrv::orders::stream.Queue({3,selected})) vrv::orders::localInput.selectionSeen=selected;
 	ShowBuildNames();
@@ -2553,6 +2556,8 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 void UnitOrders::Execute(int TPS)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::Orders,vrv::motion::trace.Enabled()?GetCurWorld():-1,m_TurnCounter);
+	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
+	const auto inputTiming=vrv::motion::trace.Begin();
 	if(GetCurWorld()==0) TracePhysicalMenuKeys();
 	if(TPS <= 0)
 		TPS = 10;
@@ -2614,6 +2619,7 @@ void UnitOrders::Execute(int TPS)
 		}
 	}
 
+	vrv::motion::trace.Timed(vrv::motion::Phase::OrdersInput,timingWorld,m_TurnCounter,inputTiming);
 	if((++m_TurnCounter % kCHECK_TURNS) != 0)
 		return;
 	if(!localInputs)
@@ -2633,9 +2639,13 @@ void UnitOrders::Execute(int TPS)
 	}
 
 	// Refresh medic assignments and retreat state before hunters choose resupply.
-	m_Heal.Execute(m_TurnCounter, TPS, m_Defense);
+	{
+		vrv::motion::Scope phase(vrv::motion::Phase::Heal,timingWorld,m_TurnCounter);
+		m_Heal.Execute(m_TurnCounter, TPS, m_Defense);
+	}
 	if(m_ReactiveGoto)
 	{
+		const auto targetingTiming=vrv::motion::trace.Begin();
 		if(localAutomation && m_MenuOptions)
 		{
 			Options(TPS);
@@ -2658,7 +2668,11 @@ void UnitOrders::Execute(int TPS)
 			UpdateAutoTarget(localTeam, TPS);
 		if((m_TurnCounter % TPS) < kCHECK_TURNS)
 			UpdatePodHint(localTeam);
-		StartNewUnits(TPS);
+		vrv::motion::trace.Timed(vrv::motion::Phase::Targeting,timingWorld,m_TurnCounter,targetingTiming);
+		{
+			vrv::motion::Scope phase(vrv::motion::Phase::NewUnits,timingWorld,m_TurnCounter);
+			StartNewUnits(TPS);
+		}
 		// A local game adopts in every world it runs; a network game adopts in
 		// the lockstep world only, where each peer sees the same native
 		// CMD_HUNT and the same synchronized craft state.
@@ -2668,6 +2682,7 @@ void UnitOrders::Execute(int TPS)
 		m_Hunt.Execute(m_TurnCounter, TPS, m_Defense, false, &m_Heal);
 		if((m_TurnCounter % (3 * TPS)) < kCHECK_TURNS)
 		{
+			vrv::motion::Scope phase(vrv::motion::Phase::GroupRefresh,timingWorld,m_TurnCounter);
 			// Ensure all human-team fighters (including loaded saves or >128 total map units)
 			// are registered in m_Fighter, and consolidate split groups if StackGroups is on.
 			static std::vector<Handle> allH;
@@ -2708,6 +2723,7 @@ void UnitOrders::Execute(int TPS)
 		// Ctrl down now, or pressed since the last look.
 		if(localInputs && ((GetAsyncKeyState(kVK_CONTROL) & 0x8001) != 0))
 			m_CtrlSeen = m_TurnCounter;
+		const auto fightersTiming=vrv::motion::trace.Begin();
 		for(int f = 0; f < m_NumFighters; ++f)
 		{
 			if(m_Fighter[f] == 0)
@@ -2748,6 +2764,7 @@ void UnitOrders::Execute(int TPS)
 		}
 		while((m_NumFighters > 0) && (m_Fighter[m_NumFighters - 1] == 0))
 			--m_NumFighters;
+		vrv::motion::trace.Timed(vrv::motion::Phase::Fighters,timingWorld,m_TurnCounter,fightersTiming);
 		if((m_TurnCounter % (5 * kCHECK_TURNS)) == 0)
 			LogPanel();
 	}
@@ -2773,6 +2790,7 @@ void UnitOrders::Execute(int TPS)
 		}
 	}
 
+	const auto scavTiming=vrv::motion::trace.Begin();
 	AssignPools();
 	for(int s = 0; s < m_NumScavs; ++s)
 	{
@@ -2788,12 +2806,17 @@ void UnitOrders::Execute(int TPS)
 	}
 	while((m_NumScavs > 0) && (m_Scav[m_NumScavs - 1] == 0))
 		--m_NumScavs;
+	vrv::motion::trace.Timed(vrv::motion::Phase::Scavengers,timingWorld,m_TurnCounter,scavTiming);
 
 	// The shared automation settings also apply to defenders in MPI.
 	m_Defense.SetRepairRatio(m_ReactiveGoto ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
 	m_Defense.SetQuiet(Quiet());
 	m_Defense.SetDefendDepth(m_DefendDeepness); // turrets Secure Pools sends to Defend
-	m_Defense.Execute(m_TurnCounter, TPS);
+	{
+		vrv::motion::Scope phase(vrv::motion::Phase::Defense,timingWorld,m_TurnCounter);
+		m_Defense.Execute(m_TurnCounter, TPS);
+	}
+	vrv::motion::Scope automationTiming(vrv::motion::Phase::Automation,timingWorld,m_TurnCounter);
 	if(m_ReactiveGoto && localAutomation)
 	{
 		AutoPods(TPS);
@@ -4685,6 +4708,7 @@ void UnitOrders::HealOptions(void)
 void UnitOrders::Options(int TPS)
 {
 	Settings &set = m_Tail.settings;
+	if(m_HealVars && m_OptionsPrimed) VrvPreferences::SecureNavUi(true);
 	if(!m_OptionsPrimed)
 	{
 		if(m_HealVars && !m_TailLoaded && IsNetworkOn())
@@ -4771,6 +4795,7 @@ void UnitOrders::Options(int TPS)
 				m_PreferencesSeen[VrvPreferences::SECURE_NAV+i]=m_SecureNav[i];
 			}
 			m_Defense.SetSecureNav(GetLocalPlayerTeamNumber(),m_SecureNav);
+			VrvPreferences::SecureNavUi(false);
 			if(!m_TailLoaded) m_SecureMode = IFace_GetInteger(kOPT_SECURE_MODE_VAR);
 			if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 			IFace_SetInteger(kOPT_SECURE_MODE_VAR, m_SecureMode);

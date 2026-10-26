@@ -64,7 +64,12 @@ inline void Append(char* output,size_t capacity,size_t& length,const char* forma
 inline const char* PhaseName(Phase phase) {
     switch(phase) {case Phase::Mission:return "mission";case Phase::Orders:return "orders";case Phase::Hunt:return "hunt";
         case Phase::World:return "world_features";case Phase::Log:return "diagnostic_write";
-        case Phase::HuntStart:return "hunt_start";case Phase::InputApply:return "input_apply";default:return "unknown";}
+        case Phase::HuntStart:return "hunt_start";case Phase::InputApply:return "input_apply";
+        case Phase::OrdersInput:return "orders_input";case Phase::Heal:return "heal";
+        case Phase::Targeting:return "targeting";case Phase::NewUnits:return "new_units";
+        case Phase::GroupRefresh:return "group_refresh";case Phase::Fighters:return "fighters";
+        case Phase::Scavengers:return "scavengers";case Phase::Defense:return "defense";
+        case Phase::Automation:return "automation";default:return "unknown";}
 }
 inline const char* RequestName(int stage) {
     switch(static_cast<RequestStage>(stage)) {

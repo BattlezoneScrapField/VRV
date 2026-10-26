@@ -1021,6 +1021,11 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.secureturretnavpriority"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.secureunitnav"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.secureunitnavpriority"; Min = 0; Max = 1; Default = 0 }
+	# Local radio projection; the DLL transports/persists the legacy flag pairs.
+	@{ Var = "vrv.orders.secureturretnavmode"; Min = 0; Max = 2; Default = 0 }
+	@{ Var = "vrv.orders.secureturretnavmodeseen"; Min = -1; Max = 2; Default = -1 }
+	@{ Var = "vrv.orders.secureunitnavmode"; Min = 0; Max = 2; Default = 0 }
+	@{ Var = "vrv.orders.secureunitnavmodeseen"; Min = -1; Max = 2; Default = -1 }
 	@{ Var = "vrv.escape.landing"; Min = 0; Max = 2; Default = 0 }
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
 	@{ Var = "vrv.betty.ia"; Min = 0; Max = 1; Default = 0 }
@@ -1182,17 +1187,17 @@ function Write-EscapeOrders([string]$Path) {
 	W "`t`t`tCursor(`"Highlight`");"
 	W "`t`t`tUseVar(`"vrv.orders.turretsecureshare`");"
 	W "`t`t}"
-	& $title "NewTitle" 84 "New units start on their own; combat craft:" $null
-	& $button "NewDefend" 5 100 65 "Defend" $v[3].Var 0 $null
-	& $button "NewHunt" 85 100 65 "Hunt" $v[3].Var 1 $null
-	& $button "NewOff" 165 100 65 "Off" $v[3].Var 2 $null
+	& $title "NewTitle" 84 "New units: automatic combat order" $null
+	& $button "NewOff" 5 100 65 "Off" $v[3].Var 2 $null
+	& $button "NewDefend" 85 100 65 "Defend" $v[3].Var 0 $null
+	& $button "NewHunt" 165 100 65 "Hunt" $v[3].Var 1 $null
 	& $button "NewSecure" 245 100 65 "Secure Pools" $v[3].Var 3 $null
 	W '`t`tCreateControl("DefendDepthTitle", "STATIC") { Position(350, 84); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Next turret Defend Deepness: %d%%"); UseVar("vrv.orders.defenddeepness"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("DefendDepthSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 99); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.defenddeepness"); }'.Replace('`t',"`t")
 	# New turrets: the page has no free row, so the choice shares the note's
 	# line: its label ends the note, its buttons stand in the right column
 	# between the Deepness slider and Auto Target.
-	W '`t`tCreateControl("NewNote", "STATIC") { Position(0, 113); Size(285, 8); Font("TINY"); JustifyText("LEFT"); Text("Scavengers Find Pool, trucks Heal All; Off: as in the game."); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("NewNote", "STATIC") { Position(0, 113); Size(285, 8); Font("TINY"); JustifyText("LEFT"); Text("Off: no auto jobs. Otherwise scavs Find Pool; trucks Heal All."); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("NewTurretsLabel", "STATIC") { Position(290, 113); Size(60, 8); Font("TINY"); JustifyText("LEFT"); Text("New turrets:"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	& $button "NewTurretsDefend" 355 115 65 "Defend" "vrv.orders.newturrets" 0 $null
 	& $button "NewTurretsPools" 435 115 65 "Defend Pools" "vrv.orders.newturrets" 1 $null
@@ -1219,9 +1224,9 @@ function Write-EscapeOrders([string]$Path) {
 	W "`t`t}"
 	& $button "AutoTargetOff" 355 142 65 "Off" "vrv.orders.autotarget" 0 $null
 	& $button "AutoTargetOn" 435 142 65 "On" "vrv.orders.autotarget" 1 $null
-	& $title "TalkTitle" 154 "Automatic units: radio and patrol:" $null
-	& $button "TalkOff" 5 170 65 "Off" $v[5].Var 0 $null
-	& $button "TalkOn" 85 170 65 "On" $v[5].Var 1 $null
+	& $title "TalkTitle" 154 "Automatic units: radio / patrol style" $null
+	& $button "TalkOff" 5 170 65 "Quiet" $v[5].Var 0 $null
+	& $button "TalkOn" 85 170 65 "Radio" $v[5].Var 1 $null
 	W "`t`tCreateControl(`"SecureModeTitle`", `"STATIC`")"
 	W "`t`t{"
 	W "`t`t`tPosition(350, 154);"
@@ -1256,27 +1261,28 @@ function Write-EscapeOrders([string]$Path) {
 		W "`t`t`tStyle(`"TRANSPARENT`");"
 		W "`t`t}"
 	}
-	& $title "BuildTitle" 184 "AutoBuild at Cap: alternate rows; click Recycler or Factory to choose who builds first." $null
+	& $title "BuildTitle" 184 "AutoBuild at full scrap; first producer:" $null
+	& $button "BuildOff" 355 184 65 "Off" 'vrv.orders.buildpriority' 0 $null
+	& $button "BuildRecyclerFirst" 435 184 65 "Recycler" 'vrv.orders.buildpriority' 1 $null
+	& $button "BuildFactoryFirst" 515 184 65 "Factory" 'vrv.orders.buildpriority' 2 $null
 	$rows = @(@{ Name = "Recycler"; Y = 199; Base = 0 }, @{ Name = "Factory"; Y = 225; Base = 10 })
 	foreach ($r in $rows) {
-		$priority = if($r.Name -eq 'Recycler') {1} else {2}
-		& $button "Build$($r.Name)First" 0 $r.Y 60 $r.Name 'vrv.orders.buildpriority' $priority $null
+		W ('`t`tCreateControl("Build'+$r.Name+'Label", "STATIC") { Position(0, '+$r.Y+'); Size(60, 8); Font("TINY"); JustifyText("LEFT"); Text("'+$r.Name+'"); Style("TRANSPARENT"); }').Replace('`t',"`t")
 		for ($n = 1; $n -le 9; $n++) {
 			$x = 70 + 62 * ($n - 1)
 			& $button "Build$($r.Name)$n" $x $r.Y 50 "$n" "vrv.orders.build$($r.Name.ToLowerInvariant())item" $n $null
 			& $label "Build$($r.Name)Name$n" ($x - 5) ($r.Y + 12) 60 "options.instant.string$($BuildNameStrings[$r.Name][$n - 1])"
 		}
 	}
-	& $button "BuildOff" 0 251 60 "Off" 'vrv.orders.buildpriority' 0 $null
+	& $title "BuildNote" 251 "Each row keeps its unit choice; enabled producers alternate." $null 'TINY'
 	& $button "BackToPlay" 5 272 65 "<< Back" $null 0 "BackToPlay"
 	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
 	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
 	foreach($nav in @(@{Name='Turrets';X=0;Var='secureturretnav'},@{Name='Units';X=350;Var='secureunitnav'})) {
 		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 304); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
-		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 320 65 'Off' "vrv.orders.$($nav.Var)" 0 $null
-		& $button "SecureNav$($nav.Name)On" ($nav.X+85) 320 65 'On' "vrv.orders.$($nav.Var)" 1 $null
-		& $button "SecureNav$($nav.Name)Far" ($nav.X+165) 320 65 'Far first' "vrv.orders.$($nav.Var)priority" 0 $null
-		& $button "SecureNav$($nav.Name)Near" ($nav.X+245) 320 65 'Near first' "vrv.orders.$($nav.Var)priority" 1 $null
+		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 320 65 'Off' "vrv.orders.$($nav.Var)mode" 0 $null
+		& $button "SecureNav$($nav.Name)Far" ($nav.X+85) 320 65 'Far first' "vrv.orders.$($nav.Var)mode" 1 $null
+		& $button "SecureNav$($nav.Name)Near" ($nav.X+165) 320 65 'Near first' "vrv.orders.$($nav.Var)mode" 2 $null
 	}
 	& $title 'SecureNavNote' 338 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
 	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")

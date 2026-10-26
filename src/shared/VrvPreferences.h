@@ -133,6 +133,32 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.secureunitnav", 0, 1, 0 },
 	{ "vrv.orders.secureunitnavpriority", 0, 1, 0 }
 };
+// Presentation only: retain the two legacy flags in profiles, saves and MPI.
+// The UI exposes one choice: Off=0, Far first=1, Near first=2. Its last
+// published value lives in native UI state, shared by prediction observers.
+inline void SecureNavUi(bool CaptureEdits)
+{
+	const char *modes[] = { "vrv.orders.secureturretnavmode", "vrv.orders.secureunitnavmode" };
+	const char *seen[] = { "vrv.orders.secureturretnavmodeseen", "vrv.orders.secureunitnavmodeseen" };
+	for(int row=0;row<2;++row)
+	{
+		const int index=SECURE_NAV+2*row;
+		const int current=IFace_GetInteger(modes[row]);
+		const int previous=IFace_GetInteger(seen[row]);
+		if(CaptureEdits && previous>=0 && current!=previous && current>=0 && current<=2)
+		{
+			const int enabled=current?1:0;
+			if(IFace_GetInteger(options[index].name)!=enabled) IFace_SetInteger(options[index].name,enabled);
+			// Off retains the old priority, including an explicit saved choice.
+			if(current && IFace_GetInteger(options[index+1].name)!=current-1)
+				IFace_SetInteger(options[index+1].name,current-1);
+		}
+		const int published=IFace_GetInteger(options[index].name)==1 ? 1+(IFace_GetInteger(options[index+1].name)==1?1:0) : 0;
+		// Equal native writes cancel a radio's in-progress mouse press.
+		if(current!=published) IFace_SetInteger(modes[row],published);
+		if(previous!=published) IFace_SetInteger(seen[row],published);
+	}
+}
 inline bool Valid(int i, int value)
 {
 	return (value >= options[i].min) && (value <= options[i].max) && !((i == 6) && (value == 10));
