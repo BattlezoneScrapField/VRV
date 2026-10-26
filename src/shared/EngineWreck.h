@@ -2,7 +2,7 @@
 #include "EngineMessages.h"
 
 namespace vrv { namespace physics {
-// BZCC 2.0.206.10: native death visuals test GameObjectClass+1776 at
+// Public BZCC 2.0.185: native death visuals test GameObjectClass+1776 at
 // RVA167db2. Its ODF parser reads UseVehicleCrashOnDeath (CRC2c24a7a5) into
 // that byte at RVA170b1b. Override this one decision for an owned custom
 // wreck, without changing a shared prototype or skipping other death effects.
@@ -11,7 +11,7 @@ public:
     using Decision=bool (*)(int);
 private:
     inline static WreckCrashHook* instance_=nullptr;
-    inline static constexpr unsigned char original_[7]={0x80,0xbb,0x76,0x17,0,0,0};
+    inline static constexpr unsigned char original_[7]={0x80,0xba,0xf5,0x16,0,0,0};
     unsigned char* entry_=nullptr;
     unsigned char* code_=nullptr;
     unsigned char patch_[7]={};
@@ -38,11 +38,11 @@ public:
            nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 || nt->FileHeader.TimeDateStamp!=vrv::messages::EngineTimestamp ||
            nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
            nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return false;
-        const unsigned char parser[]={0x8d,0x87,0x76,0x17,0,0,0x50,0x68,0xa5,0xa7,0x24,0x2c};
-        if(!Readable(image+0x170b1b,sizeof(parser)) || std::memcmp(image+0x170b1b,parser,sizeof(parser)) ||
-           !Readable(image+0x167db2,7) || std::memcmp(image+0x167db2,original_,7)) return false;
+        const unsigned char parser[]={0x8d,0x87,0xf5,0x16,0,0,0x50,0x68,0xa5,0xa7,0x24,0x2c};
+        if(!Readable(image+0x15b801,sizeof(parser)) || std::memcmp(image+0x15b801,parser,sizeof(parser)) ||
+           !Readable(image+0x153046,7) || std::memcmp(image+0x153046,original_,7)) return false;
         MEMORY_BASIC_INFORMATION region={};
-        if(!VirtualQuery(image+0x167db2,&region,sizeof(region)) ||
+        if(!VirtualQuery(image+0x153046,&region,sizeof(region)) ||
            !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -56,11 +56,11 @@ public:
             0x0f,0xae,0x0c,0x24,0x8b,0xe5,0x84,0xc0,0x75,0x0e,0x61,0x9d};
         std::memcpy(code,prefix,sizeof(prefix));
         const auto callback=reinterpret_cast<std::uintptr_t>(&Suppress);std::memcpy(code+19,&callback,4);
-        std::memcpy(code+40,original_,7);vrv::messages::Jump(code+47,image+0x167db9);
+        std::memcpy(code+40,original_,7);vrv::messages::Jump(code+47,image+0x15304d);
         // CMP ESP,ESP produces the same flags as comparing the native zero
         // byte with zero; continue through the original locals setup and JE.
         const unsigned char suppressed[]={0x61,0x9d,0x39,0xe4};
-        std::memcpy(code+52,suppressed,sizeof(suppressed));vrv::messages::Jump(code+56,image+0x167db9);
+        std::memcpy(code+52,suppressed,sizeof(suppressed));vrv::messages::Jump(code+56,image+0x15304d);
         DWORD old=0;
         if(!VirtualProtect(code,80,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),code,80)) {
             VirtualFree(code,0,MEM_RELEASE);return false;
@@ -68,9 +68,9 @@ public:
         unsigned char patch[7]={0xe9,0,0,0,0,0x90,0x90};
         // The jump displacement must be calculated at its engine address.
         const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code)-
-            reinterpret_cast<std::uintptr_t>(image+0x167db2+5));std::memcpy(patch+1,&relative,4);
-        if(!VirtualProtect(image+0x167db2,7,PAGE_EXECUTE_READWRITE,&old)) {VirtualFree(code,0,MEM_RELEASE);return false;}
-        instance_=this;decision_=decision;entry_=image+0x167db2;code_=code;std::memcpy(patch_,patch,7);
+            reinterpret_cast<std::uintptr_t>(image+0x153046+5));std::memcpy(patch+1,&relative,4);
+        if(!VirtualProtect(image+0x153046,7,PAGE_EXECUTE_READWRITE,&old)) {VirtualFree(code,0,MEM_RELEASE);return false;}
+        instance_=this;decision_=decision;entry_=image+0x153046;code_=code;std::memcpy(patch_,patch,7);
         std::memcpy(entry_,patch_,7);DWORD ignored=0;
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,7)!=FALSE;
         const bool restored=VirtualProtect(entry_,7,old,&ignored)!=FALSE;

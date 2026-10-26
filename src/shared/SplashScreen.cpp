@@ -252,7 +252,10 @@ std::filesystem::path ProfileFolder(void)
 // Makes one of the game's vrv_splashNN.jpg Folder\intro.dds, chosen by
 // Random among all but the one put there last (Folder\intro.txt). Returns
 // the number put there, 0 for none.
-int PlaceSplashScreen(const std::filesystem::path &Folder, unsigned Random)
+// The same picture also goes to Mirror, the path the engine actually read
+// first: the profile addon is searched recursively and a plain Splash\
+// folder comes before VRV Splash, which hid every rotation in play (T-377).
+int PlaceSplashScreen(const std::filesystem::path &Folder, const std::filesystem::path &Mirror, unsigned Random)
 {
 	std::vector<std::string> names;
 	for(int n = 1; n <= kMAX_SPLASH; ++n)
@@ -300,27 +303,34 @@ int PlaceSplashScreen(const std::filesystem::path &Folder, unsigned Random)
 		return 0;
 	}
 	const std::string dds = EncodeDds(rgba, width, height);
-	// A whole new file, then swapped in: the game never finds half of one.
-	const std::filesystem::path target = Folder / L"intro.dds", temporary = Folder / L"intro.dds.tmp";
+	const std::filesystem::path folders[] = { Folder, Mirror };
+	for(const std::filesystem::path &folder : folders)
 	{
-		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-		file.write(dds.data(), static_cast<std::streamsize>(dds.size()));
-		if(!file)
+		if(folder.empty())
+			continue;
+		std::filesystem::create_directories(folder, error);
+		// A whole new file, then swapped in: the game never finds half of one.
+		const std::filesystem::path target = folder / L"intro.dds", temporary = folder / L"intro.dds.tmp";
 		{
-			file.close();
+			std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+			file.write(dds.data(), static_cast<std::streamsize>(dds.size()));
+			if(!file)
+			{
+				file.close();
+				std::filesystem::remove(temporary, error);
+				VrvLog("Splash: cannot write %s", temporary.string().c_str());
+				return 0;
+			}
+		}
+		if(!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+		{
+			const DWORD code = GetLastError();
 			std::filesystem::remove(temporary, error);
-			VrvLog("Splash: cannot write %s", temporary.string().c_str());
+			VrvLog("Splash: cannot replace %s (error %lu)", target.string().c_str(), code);
 			return 0;
 		}
+		std::ofstream(folder / L"intro.txt", std::ios::trunc) << pick << "\n";
 	}
-	if(!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-	{
-		const DWORD code = GetLastError();
-		std::filesystem::remove(temporary, error);
-		VrvLog("Splash: cannot replace %s (error %lu)", target.string().c_str(), code);
-		return 0;
-	}
-	std::ofstream(Folder / L"intro.txt", std::ios::trunc) << pick << "\n";
 	VrvLog("Splash: the next game start shows %s (%d of %d)", name.c_str(), pick, count);
 	return pick;
 }
@@ -332,7 +342,6 @@ void RotateSplashScreen(void)
 	static bool s_Done = false;
 	if(s_Done)
 		return;
-	s_Done = true;
 	if(!DoesFileExist("vrv_splash01.jpg"))
 		return;
 	const std::filesystem::path profile = ProfileFolder();
@@ -341,7 +350,15 @@ void RotateSplashScreen(void)
 		VrvLog("Splash: no profile folder, the splash screen stays as it is");
 		return;
 	}
+	// Mission DLLs are separate modules. One process-lifetime marker prevents
+	// startup preparation and subsequent missions from choosing twice. Windows
+	// releases this deliberately retained handle when the game process exits.
+	const std::wstring marker=L"Local\\VRV.SplashRotation."+std::to_wstring(GetCurrentProcessId());
+	HANDLE lease=CreateMutexW(nullptr,FALSE,marker.c_str());
+	const bool already=lease && GetLastError()==ERROR_ALREADY_EXISTS;
+	s_Done=true;
+	if(already) {CloseHandle(lease);return;}
 	// Not the game's random numbers: those belong to the lockstep simulation.
 	std::random_device device;
-	PlaceSplashScreen(profile / L"addon" / L"VRV Splash", device());
+	PlaceSplashScreen(profile / L"addon" / L"Splash", profile / L"addon" / L"VRV Splash", device());
 }

@@ -1,5 +1,92 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## VRV 0.3.19: native multiplayer commands
+
+- `EngineBuildQueue` guards the two native production-queue class reads that
+  fault when a saved or cancelled build left a null front class. The start path
+  hands the invalid queue to the engine's own no-refund cancellation, the
+  refund path skips an unknown cost, and a valid queue keeps the original read
+  and power-cost path. Install is gated on the public185 image timestamp, size,
+  seven instruction signatures and the exact original bytes; `PostRun` restores
+  them and logs the cancelled count. `Test-EngineBuildQueue.ps1` runs the guard
+  in debug and release, and the stock bytes remain a failing control.
+- `PrepareBaseLayout` anchors armory sites to the team's live armory and
+  preserves foundations targeted by an active constructor. Refreshing the
+  layout no longer moves BaseBuildMinimums away from a completed Scion Dower
+  or from an assigned foundation. Other free sites retain clearance checks.
+- Hunt formation moves sample local terrain and use bounded contour steering
+  with a shared deterministic side, including anchor and firing approaches.
+  High ridge prey cannot repeatedly override reachable targets, and the foot
+  of a cliff is excluded from OnWall recovery. Save records are unchanged.
+- Combat Secure Pools tries existing safe perimeter assignments for every
+  leftover unit even when the pool candidate list is nonempty. An allied
+  extractor completing a pool triggers objective allocation again. The
+  Defend Quiet early return excludes ROLE_SECURE, retaining active patrols
+  without changing saved records, Nav priorities or terrain/threat gates.
+- `CommandMarker` builds terrain-following 5x7 cell geometry for the local
+  selection's F-slot, including 10. `EngineCommandMarker` replaces only the
+  reviewed terrain call in public185's command-point renderer, preserves the
+  command line, native color and depth flags, and samples a single white texel.
+  Mixed/foreign/ungrouped selections and resource failures keep the native
+  marker. The hook validates native signatures, preserves register/FP state
+  and restores the call at mission end; it changes no synchronized state.
+- Map preparation clears its temporary campaign return route in Setup,
+  including when native server initialization exits before the first Update.
+- Baseless Thug turrets anchor Defend at a living allied recycler/factory,
+  after checking owned slots and scanned bases. Allied slots are verified
+  against their current owner; hostile bases are excluded.
+- Heal All includes allied combat patients and emergency base calls in both
+  directions. Baseless medics return to an allied recycler, retaining the
+  autonomous return order. Medic modes and patient ownership checks remain.
+- Local MPI testing has a Start-Both launcher with candidate/engine parity
+  checks and existing-window reuse, preserving window geometry; paired log capture
+  includes the last launch record.
+- `EngineGroupCapacity` retains native and same-category choices, then permits
+  a mixed visible squad when all matching groups are full. Pending builds
+  reserve seats; teamplay groups 6–9 remain unavailable to local production.
+- `HoverAces::SetSettings` compares normalized values and announces each side
+  once, then only changes. The diagnostic flags are absent from save records.
+- Paired log evidence and remaining synchronization limits are recorded in
+  [MPI_PERFORMANCE_20261026.md](MPI_PERFORMANCE_20261026.md).
+- `NativeOrderStream` frames typed requests in inert zero-recipient native
+  records, with bounded queues, integrity checks and full-selection reassembly.
+- `EngineOrderStream` appends after native input encoding and admits requests
+  only from world-zero history replay, using its sender and turn.
+- `UnitOrders` applies validated remote selections, team-specific build/pod
+  state and replicated selection guards. Shared live rules enter through the
+  same stream; Auto Target changes only after its proposal arrives.
+- HNTM appends team automation, shared rules and partial native transactions.
+  The previous save prefix and HNTL-and-earlier readers retain their layouts.
+
+## VRV 0.3.18: public185 compatibility
+
+- `EngineApi` replaces unavailable imports with native public185 adapters;
+  `EngineApiProfile` verifies reviewed instruction boundaries before use.
+- `EngineEvents` preserves the complete register/flags/FP context at damage,
+  firing, pickup and chat boundaries. Debug and production release fixtures
+  execute the adapters, including AL-only pickup results and native stack ABI.
+- `DllBase` subscribes optional callbacks on Load as well as InitialSetup.
+  Saved-game and network loads forward through the selected native delegate.
+- `bzn_compat.py` removes only reviewed newer records, preserves unrelated
+  bytes, and binds exact restoration to input/output SHA-256 hashes.
+  Workshop packaging converts owned maps; source and subscribed maps stay intact.
+- Native hooks, map loads and two-client gameplay retain separate evidence.
+- `MapPreparation` and an independently generated empty mission prepare local
+  map overlays before any playable object load. `VrvPrepare.dll` preserves
+  subscribed source bytes and returns to main menu or native pilot login.
+  Native/Python conversion outputs match exactly on the newer dependencies.
+
+## VRV 0.3.17: Adaptive Hunt, Base medics and forward pool coverage
+
+- Hunt defaults to Adaptive; Heal All defaults to Base in controllers,
+  preferences, generated menu variables and the Defaults action.
+- Defend Pools prioritizes unfortified allied extractors. Live, powered
+  towers count by actual weapon reach and terrain visibility; spare mobile
+  turrets leave covered pools for unfortified ones unless their pool is under attack.
+- Aggressive Secure Pools searches enemy perimeter sectors out to 700 m,
+  outside fixed weapon coverage. Posts may watch an exit when terrain hides
+  the recycler. Passing combat craft no longer veto initial aggressive dispatch.
+
 ## VRV 0.3.17: MPI tactical input, command ABI and perimeter defense
 
 - `UnitOrders` and `PublishedTacticalCommands` reliably synchronize AutoBuild (slot 0)

@@ -38,7 +38,9 @@ class RuntimeSession {
         // This generated data list is owned and cleaned with its projection.
         // Other .list files and the lease manifest remain inadmissible.
         return name=="vrv_runtime_preload.list" || SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
-            SafeName(name,".aip") || SafeName(name,".lua") || SafeName(name,".msh") || SafeName(name,".material") || SafeName(name,".dds");
+            SafeName(name,".aip") || SafeName(name,".lua") || SafeName(name,".msh") || SafeName(name,".material") || SafeName(name,".dds") ||
+            SafeName(name,".bzn") || SafeName(name,".inf") || SafeName(name,".trn") || SafeName(name,".ter") ||
+            SafeName(name,".sky") || SafeName(name,".wat") || SafeName(name,".des");
     }
     static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
         HANDLE lock=INVALID_HANDLE_VALUE;

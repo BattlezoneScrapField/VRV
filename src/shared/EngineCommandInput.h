@@ -2,7 +2,7 @@
 #include "EngineMessages.h"
 
 namespace vrv { namespace input {
-// Native control.command namespace callback, BZCC 2.0.206.10 x86.
+// Native control.command namespace callback, public BZCC 2.0.185 x86.
 // Keyboard mode_select dispatch reaches this handler without GUI PressCommand
 // notifications. Every command keeps the native menu/world context, including
 // the keys VRV also publishes: taking one left the command menu open and the
@@ -58,7 +58,7 @@ inline int TakeQueuedKeys(void) { const int keys = QueuedKeys(); QueuedKeys() = 
 class CommandHook {
 public:
     using Callback=bool (*)(unsigned long);
-    static constexpr DWORD Rva=0x1bb5dc;
+    static constexpr DWORD Rva=0x19df30;
     static constexpr unsigned char Entry[6]={0x55,0x8b,0xec,0x8b,0x4d,0x08};
 private:
     inline static CommandHook* instance_=nullptr;

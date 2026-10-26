@@ -1,0 +1,173 @@
+// A VRV-owned startup mission prepares local map overlays before any playable
+// mission's object reader runs. Subscribed map and terrain files stay read only.
+#include <ScriptUtils.h>
+#include "EngineMessages.h"
+#include "MapCompatibility.h"
+#include "PreparationShell.h"
+#include "SplashScreen.h"
+#include "RuntimeData.h"
+#include "ProfilePath.h"
+#include "RuntimeSources.h"
+#include "RuntimeSession.h"
+#include "VrvLog.h"
+#include <fstream>
+#include <iterator>
+#include <memory>
+
+MisnImport misnImport;
+namespace {
+MisnExport api{};
+bool returned=false;
+bool shellReady=false;
+std::unique_ptr<vrv::runtime::RuntimeSession> session;
+const char moduleAnchor=0;
+std::filesystem::path ModulePath(HMODULE module) {
+    std::wstring value(32768,L'\0');
+    const DWORD count=GetModuleFileNameW(module,value.data(),static_cast<DWORD>(value.size()));
+    if(!count || count>=value.size()) throw std::runtime_error("map preparation module path unavailable");
+    value.resize(count);return value;
+}
+std::string Resource(const std::string& name,size_t limit=64U*1024U*1024U) {
+    size_t count=0;LoadFile(name.c_str(),nullptr,count);
+    if(!count || count>limit) throw std::runtime_error("missing or oversized map resource: "+name);
+    std::string bytes(count,'\0');
+    if(!LoadFile(name.c_str(),bytes.data(),count)) throw std::runtime_error("cannot read map resource: "+name);
+    bytes.resize(count);return bytes;
+}
+void Write(const std::filesystem::path& path,const std::string& bytes) {
+    HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE) throw std::runtime_error("cannot create map projection");
+    DWORD written=0;const bool ok=::WriteFile(file,bytes.data(),static_cast<DWORD>(bytes.size()),&written,nullptr) && written==bytes.size();
+    CloseHandle(file);if(!ok) throw std::runtime_error("cannot write map projection");
+}
+void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
+    using namespace vrv::runtime;
+    const auto folder=vrv::profile::Folder();
+    if(folder.empty()) throw std::runtime_error("map preparation profile unavailable");
+    const auto cache=std::filesystem::path(folder)/L"MapRuntime";
+    std::error_code error;std::filesystem::create_directory(cache,error);
+    const auto attrs=GetFileAttributesW(cache.c_str());
+    if(error || attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) || (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
+        throw std::runtime_error("map runtime is not a plain directory");
+    RuntimeSession::Collect(cache);
+    projected.emplace("bzshell_init.cfg","Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n");
+    std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
+    auto pending=std::make_unique<RuntimeSession>(cache,outputs);
+    for(const auto& file:projected) Write(pending->Path()/file.first,file.second);
+    const auto config=pending->Path().filename().string()+".cfg";
+    Write(cache/config,"ConfigureFileSystem() { ConfigureStream(\""+std::string(fallback?"vrv_map_overlay":"vrv_map_ready")+"\") { AddDirRecurse(\"@mydocsdir\\MapRuntime\\"+
+        pending->Path().filename().string()+"\"); } SetActiveStream(\"base\"); }\n");
+    IFace_Exec("vrv_map_loader.cfg");
+    if(!DoesFileExist(config.c_str())) throw std::runtime_error("map mount configuration is not indexed");
+    IFace_Exec(config.c_str());pending->RetainFiles();session=std::move(pending);
+    shellReady=true;
+}
+void DLLAPI Setup() {
+    using namespace vrv::runtime;
+    try {
+        // Establish a one-pass return before conversion. A bad optional map
+        // must not cause a startup loop that repeatedly relaunches this mission.
+        Mount({},true);
+        if(vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr)))
+            VrvLog("Map preparation: temporary campaign route cleared before mission initialization");
+        RotateSplashScreen();
+        HMODULE module=nullptr;
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("map preparation module identity unavailable");
+        const auto executable=ModulePath(nullptr);
+        const auto profile=std::filesystem::path(vrv::profile::Folder());
+        if(profile.empty()) throw std::runtime_error("map preparation profile unavailable");
+        const auto roots=AiSourceRoots(Resource("vrv_ai_roots.list",MaxFileBytes),
+            {WorkshopRoot(ModulePath(module)),WorkshopRoot(executable)},executable.parent_path()/"bz2r_res",profile/"addon");
+        std::set<std::string> names;
+        for(const auto& root:roots) for(const auto& entry:std::filesystem::recursive_directory_iterator(root)) {
+            if(!entry.is_regular_file() || Lower(entry.path().extension().u8string())!=".bzn") continue;
+            const auto name=Lower(entry.path().filename().u8string());
+            if(SafeName(name,".bzn")) names.insert(name);
+            if(names.size()>4096) throw std::runtime_error("too many source maps");
+        }
+        std::map<std::string,std::string> projected;
+        size_t converted=0,aliases=0,total=0;
+        for(const auto& name:names) {
+            // The VFS owns priority, including addons and map listing markers.
+            const auto original=Resource(name);
+            const auto result=vrv::maps::Convert(original);
+            if(!result.changes.empty()) {
+                projected.emplace(name,result.bytes);++converted;
+                VrvLog("Map preparation: converted %s (%d reviewed extension records)",name.c_str(),static_cast<int>(result.changes.size()));
+            }
+            const auto alias=Lower(result.embedded);
+            if(!alias.empty() && alias!=name && SafeName(alias,".bzn") && !DoesFileExist(alias.c_str())) {
+                auto inserted=projected.emplace(alias,result.bytes);
+                if(!inserted.second && inserted.first->second!=result.bytes) throw std::runtime_error("conflicting embedded map filenames: "+alias);
+                if(inserted.second) {++aliases;VrvLog("Map preparation: %s also mounted as missing embedded name %s",name.c_str(),alias.c_str());}
+                // A renamed map can retain the original terrain basename too.
+                // Alias only missing companions, preserving the source bytes.
+                const auto from=name.substr(0,name.size()-4),to=alias.substr(0,alias.size()-4);
+                for(const char* suffix:{".inf",".trn",".ter",".sky",".wat",".dds","_load.dds",".des",".odf"}) {
+                    const auto source=from+suffix,destination=to+suffix;
+                    if(DoesFileExist(destination.c_str()) || !DoesFileExist(source.c_str())) continue;
+                    const auto bytes=Resource(source);
+                    const auto asset=projected.emplace(destination,bytes);
+                    if(!asset.second && asset.first->second!=bytes) throw std::runtime_error("conflicting embedded map companion: "+destination);
+                    if(asset.second) VrvLog("Map preparation: missing companion %s uses unchanged %s",destination.c_str(),source.c_str());
+                }
+            }
+        }
+        for(const char* layout:{"VSRstmpi","VSRffampi"}) for(bool client:{false,true}) {
+            const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";
+            if(DoesFileExist(name.c_str())) projected.emplace(name,ProjectMpiDifficultyPage(Resource(name),client));
+        }
+        // Returning to the shell must select this completed initializer once;
+        // only the process's private overlay can outrank the startup recipe.
+        projected.emplace("bzshell_init.cfg","Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n");
+#if defined(VRV_TEST_HOOKS)
+        char probeMap[129]={};size_t length=0;
+        if(getenv_s(&length,probeMap,sizeof(probeMap),"VRV_PREPARE_LOAD_TEST")==0 &&
+            SafeName(Lower(probeMap),".bzn") && DoesFileExist(probeMap)) {
+            projected["bzshell_init.cfg"]="Exec(\"bzgame_init.cfg\");\nCmd(\"shell.single.launch "+std::string(probeMap)+"\");\n";
+            VrvLog("TEST map preparation: first playable load %s after startup conversion",probeMap);
+        }
+#endif
+        for(const auto& file:projected) {total+=file.second.size();if(total>128U*1024U*1024U) throw std::runtime_error("map projection exceeds 128 MiB");}
+        Mount(std::move(projected));
+        VrvLog("Map preparation: ready; %d source names, %d converted, %d aliases (%d bytes)",
+            static_cast<int>(names.size()),static_cast<int>(converted),static_cast<int>(aliases),static_cast<int>(total));
+    } catch(const std::exception& error) {
+        VrvLog("Map preparation FAILED: %s",error.what());
+    }
+}
+void DLLAPI Update() {
+    if(returned || !shellReady) return;returned=true;
+    // mission.abort/exit open confirmation; mission.reset restarts the map.
+    // This reviewed native boundary requests ABORT without a modal dialog.
+    auto* image=vrv::maps::PreparationShellImage(GetModuleHandleW(nullptr));
+    if(image) {
+        // shell.single.launch gives the loader its normal GUI return path,
+        // but leaves campaign page 1 selected. Preparation owns no campaign:
+        // return to native page 0 (main), including on a new pilot profile.
+        vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
+        reinterpret_cast<void (__fastcall*)(const char*)>(image+0x11c425)("VRV map preparation complete");
+    }
+    else VrvLog("Map preparation FAILED: unsupported return-to-shell boundary");
+}
+void DLLAPI Nop() {}
+void DLLAPI Object(Handle) {}
+void DLLAPI Player(DPID) {}
+void DLLAPI World(int) {}
+void DLLAPI Command(unsigned long) {}
+bool DLLAPI Data(bool) {return true;}
+bool DLLAPI AddPlayer(DPID,int,bool) {return true;}
+EjectKillRetCodes DLLAPI Ejected(Handle) {return DoEjectPilot;}
+EjectKillRetCodes DLLAPI Killed(Handle,Handle) {return DoEjectPilot;}
+const char* DLLAPI Vehicle(int) {return "ivscout";}
+}
+MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
+    misnImport=*imports;api={};returned=false;shellReady=false;
+    api.misnImport=&misnImport;api.version=LATEST_DLL_VERSION;api.VersionModifier=LATEST_DLL_VERSION_MODIFIER;
+    api.InitialSetup=Setup;api.Save=Data;api.Load=Data;api.PostLoad=Data;
+    api.AddObject=Object;api.DeleteObject=Object;api.Update=Update;api.PostRun=Nop;
+    api.AddPlayer=AddPlayer;api.DeletePlayer=Player;api.PlayerEjected=Ejected;api.ObjectKilled=Killed;api.ObjectSniped=Killed;
+    api.GetNextRandomVehicleODF=Vehicle;api.SetWorld=World;api.ProcessCommand=Command;api.SetRandomSeed=Command;
+    return &api;
+}

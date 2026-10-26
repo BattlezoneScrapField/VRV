@@ -214,6 +214,7 @@ void HoverAces::Init(void)
 		VrvPreferences::Changed(m_PreferencesSeen, VrvPreferences::ORDERS, VrvPreferences::COUNT);
 	for(int g = 0; g < NUM_GROUPS; ++g)
 		Defaults(m_Settings[g]);
+	memset(m_SettingsAnnounced, 0, sizeof(m_SettingsAnnounced));
 	m_NumCraft = 0;
 	memset(m_Handle, 0, sizeof(m_Handle));
 	memset(m_Roll, 0, sizeof(m_Roll));
@@ -234,10 +235,19 @@ void HoverAces::SetSettings(int Group, const Settings &s)
 {
 	if((Group < 0) || (Group >= NUM_GROUPS))
 		return;
-	Settings &S = m_Settings[Group];
-	S = s;
+	Settings S = s;
+	bool changed = false;
 	for(int i = 0; i < NUM_OPTIONS; ++i)
+	{
 		Field(S, i) = ClampOption(i, Field(S, i));
+		changed = changed || Field(S, i) != Field(m_Settings[Group], i);
+	}
+	m_Settings[Group] = S;
+	// Shared network rules are applied every turn. Announce the initial
+	// settings and real changes without opening the log twice per turn.
+	if(!changed && m_SettingsAnnounced[Group])
+		return;
+	m_SettingsAnnounced[Group] = true;
 	if(!S.On)
 	{
 		VrvLog("Hover aces (%s): off", kGROUP_NAME[Group]);
@@ -475,7 +485,7 @@ void HoverAces::PrimeInstantOptions(void)
 		int profile[VrvPreferences::COUNT];
 		if(VrvPreferences::Load(profile))
 		{
-			VrvPreferences::Apply(profile, VrvPreferences::ORDERS, VrvPreferences::COUNT);
+			VrvPreferences::Apply(profile, VrvPreferences::ORDERS, VrvPreferences::COUNT,true);
 			for(int g = 0; g < NUM_GROUPS; ++g)
 			{
 				Settings settings;

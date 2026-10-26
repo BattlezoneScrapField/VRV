@@ -24,7 +24,8 @@ try {
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
         'bool UnitOrders::AnySelected(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
-        'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(')) {
+        'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(',
+        'void UnitOrders::ExchangeAutomation(', 'void UnitOrders::NetworkAutomationStep(')) {
         $impl+="`n"+(Method $orders $signature)
     }
     [IO.File]::WriteAllText((Join-Path $work 'automation_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
@@ -36,6 +37,7 @@ try {
     $targeting=[regex]::Match($orders,'(?s)struct RadarJammer\s*\{.*?\};').Value+"`n"
     foreach($signature in @('static bool IsClass(', 'static bool IsFighterClass(', 'static bool JammerTeamFilter(',
         'static std::vector<RadarJammer> TargetJammers(', 'static bool JammerBlocksTarget(',
+        'static int CompareOrderPlace(', 'static int CompareScoutPlace(',
         'void UnitOrders::UpdateAutoTarget(', 'void UnitOrders::UpdateScoutPaint(')) {$targeting+=Method $orders $signature}
     [IO.File]::WriteAllText((Join-Path $work 'targeting_impl.inc'),$targeting,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'

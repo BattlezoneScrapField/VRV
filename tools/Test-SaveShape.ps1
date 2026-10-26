@@ -33,8 +33,9 @@ try {
     $src = Join-Path $repo 'src'
     $fixture = Join-Path $PSScriptRoot 'tests\SaveShapeTests.cpp'
     $exe = Join-Path $work 'shape.exe'; $obj = Join-Path $work 'shape.obj'; $runner = Join-Path $work 'build.cmd'
+    $compat = '/D VRV_PUBLIC_185 /FI"' + (Join-Path $src 'shared/EngineApi.h') + '"'
     # Only offsets and sizes are asked for: nothing of the engine is linked.
-    [IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /c /EHsc /std:c++17 /permissive /MT /D WIN32 /D _CRT_SECURE_NO_WARNINGS /D VRV_VERSION_STR=\`"shape\`" /I`"$sdk`" /I`"$src`" /I`"$src\shared`" /Fo:`"$obj`" `"$fixture`" || exit /b 1`r`nlink /nologo /OUT:`"$exe`" `"$obj`" /FORCE:UNRESOLVED >nul 2>nul`r`nif not exist `"$exe`" exit /b 1`r`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /c /EHsc /std:c++17 /permissive /MT /D WIN32 /D _CRT_SECURE_NO_WARNINGS $compat /D VRV_VERSION_STR=\`"shape\`" /I`"$sdk`" /I`"$src`" /I`"$src\shared`" /Fo:`"$obj`" `"$fixture`" || exit /b 1`r`nlink /nologo /OUT:`"$exe`" `"$obj`" /FORCE:UNRESOLVED >nul 2>nul`r`nif not exist `"$exe`" exit /b 1`r`n", [Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE -and -not (Test-Path -LiteralPath $exe)) { throw 'Save shape fixture did not build.' }
     $actual = @(& $exe | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ })

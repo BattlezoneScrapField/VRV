@@ -7,6 +7,10 @@
 #include "EngineWorldMotion.h"
 #include "EngineGroupCapacity.h"
 #include "EngineCommandInput.h"
+#include "EngineCommandMarker.h"
+#include "EngineOrderStream.h"
+#include "EngineBuildQueue.h"
+#include "EngineObjectTrace.h"
 #include "NativeHover.h"
 #include "VrvLog.h"
 #include "MotionProbe.h"
@@ -61,6 +65,22 @@ void PrepareNativeCommands()
 	}
 	VrvLog("Native command input: %s",vrv::input::nativeCommands.Install(GetModuleHandleW(nullptr),NativeCommandInput)?
 		"keyboard tactical routing installed":"unavailable (engine version/signature or patch conflict)");
+}
+void NativeArchiveOrders(const uint32_t* registers)
+{
+	try {if(IsNetworkOn()) vrv::orders::engineStream.Archive(registers);}
+	catch(...) {VrvLog("MPI order archive: allocation failed; native input preserved");}
+}
+void NativeReplayOrders(const uint32_t* registers)
+{
+	try {if(IsNetworkOn() && GetCurWorld()==0) vrv::orders::engineStream.Replay(registers);}
+	catch(...) {VrvLog("MPI order replay: allocation failed");}
+}
+void PrepareNativeOrderStream()
+{
+	VrvLog("Native player group disconnect guard: %s",vrv::orders::playerGroupGuard.Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
+	VrvLog("Native MPI order stream: %s",vrv::orders::engineStream.Install(GetModuleHandleW(nullptr),NativeArchiveOrders,NativeReplayOrders)?
+		"active (engine history, world zero)":"unavailable (engine version/signature or patch conflict)");
 }
 vrv::messages::TextFilter ammoTextFilter;
 vrv::messages::TriggerFilter bettyTriggerFilter;
@@ -123,6 +143,25 @@ void PrepareNativeGroupCapacity()
 {
 	VrvLog("Native group capacity: %s",vrv::groups::nativeCapacity.Install(GetModuleHandleW(nullptr))?
 		"active (first visible group with room)":"unavailable (engine version/signature or patch conflict)");
+}
+void PrepareNativeBuildQueue()
+{
+	// The stock ArmoryProcess start/refund paths dereference the front queue
+	// class without a test; a saved or cancelled build whose class failed to
+	// resolve left both peers faulting at 12b9e3 (T-404 dumps).
+	VrvLog("Native production queue guard: %s",vrv::production::buildQueues.Install(GetModuleHandleW(nullptr))?
+		"active (unresolved queue cancelled instead of faulting)":"unavailable (engine signature or patch conflict)");
+}
+float CommandMarkerHeight(float x,float z) {return TerrainFindFloor(x,z);}
+void CommandMarkerCamera(vrv::marker::Point& camera)
+{
+	Vector position,direction;GetCameraPosition(position,direction);
+	camera={position.x,position.y,position.z};
+}
+void PrepareNativeCommandMarker()
+{
+	VrvLog("Native command marker: %s",vrv::marker::nativeMarker.Install(GetModuleHandleW(nullptr),CommandMarkerHeight,CommandMarkerCamera)?
+		"active (pixel F-slot number)":"unavailable (original terrain marker preserved)");
 }
 }
 
@@ -423,19 +462,9 @@ void DLLAPI DLLBaseChatMessageSentCallback(int senderTeam, long sentTurn, const 
 
 // ------------------------ Interface to C++ Mission class ------------------------ 
 
-void DLLAPI InitialSetup(void)
+namespace {
+void SubscribeMissionCallbacks()
 {
-	FilterAmmoText();
-	PrepareClassicWreckCrash();
-	PrepareNativeWorldMotion();
-	PrepareNativeGroupCapacity();
-	PrepareNativeCommands();
-	if (Mission == NULL)
-		Mission = BuildMission();
-	Mission->InitialSetup();
-	// VRV: the next game start shows another splash screen.
-	RotateSplashScreen();
-
 	// Subscribe to the 1.3.6.5+ callbacks so that all derived DLLs get
 	// it for free.
 	SetPreSnipeCallback(DLLBasePreSnipeCallback);
@@ -445,14 +474,36 @@ void DLLAPI InitialSetup(void)
 	SetPostTargetChangedCallback(DLLBasePostTargetChangedCallback);
 
 	// BZCC-only callbacks, opt-in per mission.
-	if(Mission->WantPreDamage)
-		SetPreDamageCallback(DLLBasePreDamageCallback);
-	if(Mission->WantPostBulletInit)
-		SetPostBulletInitCallback(DLLBasePostBulletInitCallback);
-	if(Mission->WantPostPickupPowerup)
-		SetPostPickupPowerupCallback(DLLBasePostPickupPowerupCallback);
-	if(Mission->WantChatMessageSent)
-		SetChatMessageSentCallback(DLLBaseChatMessageSentCallback);
+	SetPreDamageCallback(Mission->WantPreDamage?DLLBasePreDamageCallback:nullptr);
+	SetPostBulletInitCallback(Mission->WantPostBulletInit?DLLBasePostBulletInitCallback:nullptr);
+	SetPostPickupPowerupCallback(Mission->WantPostPickupPowerup?DLLBasePostPickupPowerupCallback:nullptr);
+	SetChatMessageSentCallback(Mission->WantChatMessageSent?DLLBaseChatMessageSentCallback:nullptr);
+}
+}
+
+void DLLAPI InitialSetup(void)
+{
+#if defined(VRV_PUBLIC_185)
+	if(!vrv::engine185::Install()) {
+		VrvLog("Public 2.0.185 event adapters: FAILED (native signature conflict)");
+		return; // Load rejects this mission rather than running partial rules.
+	}
+	VrvLog("Public 2.0.185 event adapters: active");
+#endif
+	FilterAmmoText();
+	PrepareClassicWreckCrash();
+	PrepareNativeWorldMotion();
+	PrepareNativeGroupCapacity();
+	PrepareNativeBuildQueue();
+	PrepareNativeCommands();
+	PrepareNativeCommandMarker();
+	PrepareNativeOrderStream();
+	vrv::objects::Initialize();
+	if (Mission == NULL)
+		Mission = BuildMission();
+	Mission->InitialSetup();
+	RotateSplashScreen();
+	SubscribeMissionCallbacks();
 }
 
 bool DLLAPI Save(bool misnSave)
@@ -464,17 +515,30 @@ bool DLLAPI Save(bool misnSave)
 
 bool DLLAPI Load(bool misnSave)
 {
+#if defined(VRV_PUBLIC_185)
+	if(!vrv::engine185::Install()) {
+		VrvLog("Public 2.0.185 event adapters: FAILED (native signature conflict)");
+		return false;
+	}
+#endif
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
 	PrepareNativeWorldMotion();
 	PrepareNativeGroupCapacity();
+	PrepareNativeBuildQueue();
 	PrepareNativeCommands();
+	PrepareNativeCommandMarker();
+	PrepareNativeOrderStream();
+	vrv::objects::Initialize();
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
 	// including Instant Action and restored games.
 	WantBotKillMessages();
 	InitClassicWrecks();
 	if (Mission == NULL)
 		Mission = BuildMission();
+	// Saved games and network joins can enter through Load without a new
+	// InitialSetup; PostRun removed the previous subscriptions.
+	SubscribeMissionCallbacks();
 	return Mission->Load(misnSave);
 }
 
@@ -487,6 +551,7 @@ bool DLLAPI PostLoad(bool misnSave)
 
 void DLLAPI AddObject(Handle h)
 {
+	vrv::objects::Lifecycle("add",h);
 	NoteClassicWreckAdded(h);
 	if (Mission)
 		Mission->AddObject(h);
@@ -494,6 +559,7 @@ void DLLAPI AddObject(Handle h)
 
 void DLLAPI DeleteObject(Handle h)
 {
+	vrv::objects::Lifecycle("delete",h);
 	NoteClassicWreckGone(h);
 	if (Mission)
 		Mission->DeleteObject(h);
@@ -510,12 +576,23 @@ void DLLAPI Update(void)
 		if(!IsNetworkOn() || !vrv::physics::nativeWorldMotion.Active()) UpdateClassicWrecks();
 	}
 	vrv::motion::FlushProbe();
+	vrv::objects::Flush();
 }
 
 void DLLAPI PostRun(void)
 {
+	vrv::objects::Shutdown();
+#if defined(VRV_PUBLIC_185)
+	if(!vrv::engine185::Remove()) VrvLog("Public 2.0.185 event adapters: restore unavailable");
+#endif
 	vrv::motion::FlushProbe(true);
+	if(vrv::production::rejectedQueues)
+		VrvLog("Native production queue guard: %u unresolved queue(s) cancelled this session",vrv::production::rejectedQueues);
+	if(!vrv::production::buildQueues.Remove()) VrvLog("Native production queue guard: restore unavailable");
 	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
+	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
+	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
+	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");

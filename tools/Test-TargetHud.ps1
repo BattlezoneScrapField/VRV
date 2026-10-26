@@ -21,6 +21,12 @@ try {
     if($LASTEXITCODE) {throw 'Target HUD fixture did not compile.'}
     & $exe
     if($LASTEXITCODE) {throw 'Target HUD checks failed.'}
+    $fixture=Join-Path $PSScriptRoot 'tests/EngineHudTests.cpp'
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 /MT /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/engine-hud.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+    & $env:ComSpec /d /c $runner
+    if($LASTEXITCODE) {throw 'Native HUD scale fixture did not compile.'}
+    & $exe
+    if($LASTEXITCODE) {throw 'Native HUD scale fixture failed.'}
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-target-hud-*') {throw 'Unexpected target HUD fixture path.'}
     Remove-Item -LiteralPath $work -Recurse -Force

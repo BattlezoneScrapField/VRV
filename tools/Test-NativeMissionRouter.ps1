@@ -25,6 +25,12 @@ try {
     if(-not $methods.Contains('DLLBase::ChatMessageSent')) {throw 'Base callback extraction incomplete.'}
     [IO.File]::WriteAllText((Join-Path $work 'dll_base_impl.inc'),$methods,[Text.UTF8Encoding]::new($false))
     $exports=''
+    foreach($match in [regex]::Matches($code,'(?m)^(?:void|PreSnipeReturnCodes|PreGetInReturnCodes|PrePickupPowerupReturnCodes) DLLAPI DLLBase\w+Callback\(')) {
+        $exports+=(Method $code $match.Index).Replace('DLLAPI ','')+"`r`n"
+    }
+    $subscribe=$code.IndexOf('void SubscribeMissionCallbacks()')
+    if($subscribe -lt 0) {throw 'Actual mission callback subscription helper missing.'}
+    $exports+=(Method $code $subscribe)+"`r`n"
     foreach($signature in @('bool DLLAPI Load(bool misnSave)', 'EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)')) {
         $start=$code.IndexOf($signature)
         if($start -lt 0) {throw "Actual exported callback missing: $signature"}

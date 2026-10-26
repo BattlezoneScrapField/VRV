@@ -1,0 +1,439 @@
+#include "EngineApi.h"
+#include "EngineMessages.h"
+#include "EngineEvents.h"
+#include "EngineApiProfile.h"
+#include "MpiChatEnvelope.h"
+#include "EngineObjectTrace.h"
+#include "VrvLog.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#if defined(VRV_PUBLIC_185)
+namespace {
+thread_local int scriptDamageDepth=0;
+struct ScriptDamage {ScriptDamage(){++scriptDamageDepth;}~ScriptDamage(){--scriptDamageDepth;}};
+PreDamageCallback preDamage=nullptr;
+PostBulletInitCallback postBullet=nullptr;
+PostPickupPowerupCallback postPickup=nullptr;
+ChatMessageSentCallback chatSent=nullptr;
+vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent;
+unsigned char* reviewedImage=nullptr;
+bool profileChecked=false;
+unsigned char* Image() {
+    if(!profileChecked) {
+        reviewedImage=vrv::engine185::VerifiedApiImage(GetModuleHandleW(nullptr));
+        profileChecked=true;
+    }
+    return reviewedImage;
+}
+unsigned char* Object(Handle h) {
+    auto* image=Image();
+    if(!image || !h) return nullptr;
+    using Resolve=unsigned char* (__fastcall*)(int);
+    return reinterpret_cast<Resolve>(image+0x156c88)(h);
+}
+bool Craft(const unsigned char* object) {
+    if(!object) return false;
+    using Test=bool (__thiscall*)(const void*);
+    const auto table=*reinterpret_cast<const void* const* const*>(object);
+    return reinterpret_cast<Test>(table[0xcc/4])(object);
+}
+bool UiFlag(const char* name,unsigned flag) {
+    auto* image=Image();
+    if(!image || !name || !*name) return false;
+    using Find=unsigned char* (__stdcall*)(const char*,void*);
+    auto* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);
+    return control && (*reinterpret_cast<const unsigned*>(control+0x118)&flag)!=0;
+}
+unsigned char* Path(const char* name) {
+    auto* image=Image();
+    if(!image || !name || !*name) return nullptr;
+    using Find=unsigned char* (__fastcall*)(const char*);
+    return reinterpret_cast<Find>(image+0xa0d22)(name);
+}
+
+// The old engine computes damage and friendly-fire policy in one shared
+// method used by craft, people, buildings and powerups. Observe its common
+// epilogue, after that policy, before its caller applies damage to the hull.
+void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    if(!preDamage || !registers) return;
+    const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
+    auto* native=reinterpret_cast<unsigned char*>(registers->esi);
+    if(!Readable(frame-8,sizeof(void*)) || !Readable(native,32)) return;
+    const auto* actor=*reinterpret_cast<const unsigned char* const*>(frame-8);
+    if(!Readable(actor,0x2e4)) return;
+    const Handle handle=*reinterpret_cast<const Handle*>(actor+0x2e0);
+    DAMAGE value;
+    std::memcpy(&value.owner,native,24);
+    value.damageType=scriptDamageDepth?DAMAGE_TYPE_SCRIPT:DAMAGE_TYPE_UNKNOWN;
+    value.m_SelfDamage=value.owner==handle;
+    value.m_FriendlyFireDamage=native[0x1a]!=0;
+    preDamage(GetCurWorld(),handle,"VRV public engine damage",value);
+    std::memcpy(native+20,&value.value,sizeof(value.value));
+}
+void __cdecl BulletEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    if(!postBullet || !registers || GetCurWorld()!=0) return;
+    const auto* bullet=reinterpret_cast<const unsigned char*>(registers->esi);
+    if(!Readable(bullet,0x438)) return;
+    const auto* kind=*reinterpret_cast<const unsigned char* const*>(bullet+0x41c);
+    if(!Readable(kind,0xa8)) return;
+    postBullet(*reinterpret_cast<const Handle*>(bullet+0x2e4),
+        *reinterpret_cast<const Matrix*>(bullet+0x50),
+        *reinterpret_cast<const Vector*>(bullet+0x320),
+        *reinterpret_cast<const unsigned*>(bullet+0x2e8)&15,
+        *reinterpret_cast<const float*>(bullet+0x404),reinterpret_cast<const char*>(kind+0x68));
+}
+void __cdecl PickupEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    // The native pickup's bool result is AL. False, including a false return
+    // with dirty upper EAX bits, must not notify a successful pickup.
+    if(!postPickup || !registers || !(registers->eax&255)) return;
+    const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
+    const auto* powerup=reinterpret_cast<const unsigned char*>(registers->ebx);
+    if(!Readable(frame+8,sizeof(void*)) || !Readable(powerup,0x2e4)) return;
+    const auto* recipient=*reinterpret_cast<const unsigned char* const*>(frame+8);
+    if(!Readable(recipient,0x2e4)) return;
+    postPickup(GetCurWorld(),*reinterpret_cast<const Handle*>(recipient+0x2e0),
+        *reinterpret_cast<const Handle*>(powerup+0x2e0));
+}
+int ChatTeamAt(int slot) {
+    auto* image=Image();
+    if(!image || slot<0) return 0;
+    const int count=*reinterpret_cast<const int*>(image+0x4baa58);
+    const auto* players=*reinterpret_cast<const unsigned char* const*>(image+0x4baa54);
+    if(count<0 || count>32 || slot>=count || !vrv::messages::Readable(players,count*0xf70U)) return 0;
+    const int team=players[slot*0xf70+0x12];
+    return team>0 && team<MAX_TEAMS?team:0;
+}
+int ChatSenderTeam(unsigned sender) {
+    auto* image=Image();
+    if(!image) return 0;
+    const int local=*reinterpret_cast<const int*>(image+0x45da00);
+    if(sender==0xfa) return ChatTeamAt(local);
+    const int count=*reinterpret_cast<const int*>(image+0x4baa58);
+    const auto* players=*reinterpret_cast<const unsigned char* const*>(image+0x4baa54);
+    if(count<0 || count>32 || !vrv::messages::Readable(players,count*0xf70U)) return 0;
+    for(int slot=0;slot<count;++slot) if(players[slot*0xf70+0x11]==sender) return ChatTeamAt(slot);
+    return 0;
+}
+void __cdecl ChatSendEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    if(!chatSent || !registers || !IsNetworkOn() || (registers->edx&255)!=255) return;
+    // PUSHAD's saved ESP points at the saved EFLAGS, four bytes below the
+    // native return address. The first original argument is therefore +8.
+    auto** argument=reinterpret_cast<const char**>(registers->esp+8);
+    if(!Readable(argument,sizeof(*argument)) || !Readable(*argument,251) || !std::memchr(*argument,0,251)) return;
+    const int team=ChatSenderTeam(registers->ecx&255);
+    if(!team) return;
+    long encoded=-1;unsigned sequence=0;
+    const bool probe=vrv::chat::Decode(*argument,encoded,sequence);
+    const long turn=GetLockstepTurn();
+    if(team==GetLocalPlayerTeamNumber() && probe && encoded<0 && IFace_GetInteger("vrv.mpi.probe")==1) {
+        thread_local char envelope[64];
+        if(vrv::chat::Encode(*argument,turn,envelope,sizeof(envelope))) *argument=envelope;
+        encoded=turn;
+    }
+    // An old remote/relayed packet lacks a sender timestamp. Only the local
+    // sender's clock or our explicit on-wire probe envelope can provide it.
+    const long sent=encoded>=0?encoded:team==GetLocalPlayerTeamNumber()?turn:-1;
+    chatSent(team,sent,*argument);
+}
+void __cdecl ChatReceiveEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    if(!chatSent || !registers || !IsNetworkOn() || (registers->ecx&255)!=255) return;
+    const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
+    if(!Readable(frame-0x254,0x254)) return;
+    const int sender=*reinterpret_cast<const int*>(frame-0x254);
+    const int team=ChatTeamAt(sender);
+    const auto* message=reinterpret_cast<const char*>(frame-0x118);
+    if(!team || !std::memchr(message,0,251)) return;
+    long turn=-1;unsigned sequence=0;
+    vrv::chat::Decode(message,turn,sequence);
+    chatSent(team,turn,message);
+}
+}
+
+namespace vrv { namespace engine185 {
+bool Install() {
+    const auto module=GetModuleHandleW(nullptr);
+    profileChecked=false;
+    if(!Image()) {Remove();return false;}
+    const unsigned char damageExit[]={0x5f,0x5e,0x5b,0xc9,0xc2,4,0};
+    const unsigned char bulletReady[]={0x83,0xa6,0x34,4,0,0,0};
+    const unsigned char pickupResult[]={0xf6,0xd8,0x8b,0xfe,0x1a,0xc0};
+    const unsigned char chatSend[]={0x55,0x8b,0xec,0x81,0xec,0x48,2,0,0};
+    const unsigned char chatReceive[]={0x8b,0x95,0xac,0xfd,0xff,0xff};
+    if(!damageEvent.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent) ||
+       !bulletEvent.Install(module,0x23b0be,bulletReady,sizeof(bulletReady),BulletEvent) ||
+       !pickupEvent.Install(module,0x1745ed,pickupResult,sizeof(pickupResult),PickupEvent) ||
+       !chatSendEvent.Install(module,0x1bcc5f,chatSend,sizeof(chatSend),ChatSendEvent) ||
+       !chatReceiveEvent.Install(module,0x1c3f85,chatReceive,sizeof(chatReceive),ChatReceiveEvent)) {
+        Remove();return false;
+    }
+    return true;
+}
+bool Remove() {
+    preDamage=nullptr;postBullet=nullptr;postPickup=nullptr;chatSent=nullptr;
+    bool ok=damageEvent.Remove();
+    ok=bulletEvent.Remove() && ok;
+    ok=pickupEvent.Remove() && ok;
+    ok=chatSendEvent.Remove() && ok;
+    ok=chatReceiveEvent.Remove() && ok;
+    reviewedImage=nullptr;profileChecked=false;
+    return ok;
+}
+} }
+
+void Vrv185Damage(Handle h,long amount) {ScriptDamage scope;Vrv185NativeDamage(h,amount);}
+void Vrv185Damage(Handle h,Handle owner,long amount) {ScriptDamage scope;Vrv185NativeDamage(h,owner,amount);}
+void Vrv185DamageF(Handle h,float amount) {ScriptDamage scope;Vrv185NativeDamageF(h,amount);}
+void Vrv185SelfDamage(Handle h,float amount) {ScriptDamage scope;Vrv185NativeSelfDamage(h,amount);}
+void Vrv185RemoveObject(Handle h,const char* file,int line) {
+    if(vrv::objects::enabled) {
+        const char* name=std::strrchr(file,'\\');name=name?name+1:file;
+        const char* slash=std::strrchr(name,'/');if(slash) name=slash+1;
+        char reason[32];std::snprintf(reason,sizeof(reason),"%.20s:%d",name,line);
+        vrv::objects::Lifecycle("remove",h,reason);
+    }
+    Vrv185NativeRemoveObject(h);
+}
+void Vrv185SetPreDamageCallback(PreDamageCallback callback) {preDamage=callback;}
+void Vrv185SetPostBulletInitCallback(PostBulletInitCallback callback) {postBullet=callback;}
+void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback callback) {postPickup=callback;}
+void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback callback) {chatSent=callback;}
+
+namespace {
+float TerrainBound(DWORD rva) {
+    const auto* image=Image();
+    return image?*reinterpret_cast<const float*>(image+rva):0;
+}
+}
+float Vrv185GetTerrainMinX() {return TerrainBound(0x51acc0);}
+float Vrv185GetTerrainMaxX() {return TerrainBound(0x51acbc);}
+float Vrv185GetTerrainMinZ() {return TerrainBound(0x51acb8);}
+float Vrv185GetTerrainMaxZ() {return TerrainBound(0x51acb4);}
+
+VrvVehicleControls Vrv185GetControls(Handle h) {
+    VrvVehicleControls value;
+    auto* object=Object(h);
+    if(!object) return value;
+    using Test=bool (__thiscall*)(const void*);
+    const auto table=*reinterpret_cast<const void* const* const*>(object);
+    if(!Craft(object) && !reinterpret_cast<Test>(table[0xd4/4])(object)) return value;
+    std::memcpy(&value.steer,object+0x710,12);
+    std::memcpy(&value.braccel,object+0x71c,4);
+    std::memcpy(&value.jump,object+0x720,4);
+    value.fire=object[0x726];value.next=object[0x724];
+    value.prev=object[0x725];value.special=object[0x727];
+    return value;
+}
+long Vrv185GetLockstepTurn() {
+    auto* image=Image();
+    if(!image) return -1;
+    auto* clock=*reinterpret_cast<const unsigned char* const*>(image+0x4c8e18);
+    return clock?*reinterpret_cast<const long*>(clock+0x64):-1;
+}
+bool Vrv185IsDeploying(Handle h) {
+    const auto* object=Object(h);
+    return Craft(object) && *reinterpret_cast<const int*>(object+0x590)==1;
+}
+bool Vrv185IsUnDeploying(Handle h) {
+    const auto* object=Object(h);
+    return Craft(object) && *reinterpret_cast<const int*>(object+0x590)==3;
+}
+void Vrv185SetSelected(Handle h,bool selected) {
+    auto* object=Object(h);auto* image=Image();
+    if(!object || !image) return;
+    using Set=void (__thiscall*)(void*,bool);
+    reinterpret_cast<Set>(image+0x15694b)(object,selected);
+}
+bool Vrv185IsObjectiveOn(Handle h,int team) {
+    const auto* object=team>=0 && team<MAX_TEAMS?Object(h):nullptr;
+    return object && (*reinterpret_cast<const unsigned short*>(object+0x4a8)&(1U<<team))!=0;
+}
+namespace {
+void Objective(Handle h,int team,bool on) {
+    if(team<0 || team>=MAX_TEAMS) return;
+    auto* object=Object(h);auto* image=Image();
+    if(!object || !image) return;
+    const unsigned bit=1U<<team,mask=*reinterpret_cast<const unsigned short*>(object+0x4a8);
+    using Set=void (__thiscall*)(void*,unsigned);
+    reinterpret_cast<Set>(image+0x155399)(object,on?mask|bit:mask&~bit);
+}
+}
+void Vrv185SetObjectiveOn(Handle h,int team) {Objective(h,team,true);}
+void Vrv185SetObjectiveOff(Handle h,int team) {Objective(h,team,false);}
+bool Vrv185IsVisibleTo(Handle h,int team) {
+    const auto* object=team>=0 && team<MAX_TEAMS?Object(h):nullptr;
+    return object && (*reinterpret_cast<const unsigned short*>(object+0x4a0)&(1U<<team))!=0;
+}
+void Vrv185SetVisibleTo(Handle h,int team,bool on) {
+    auto* object=team>=0 && team<MAX_TEAMS?Object(h):nullptr;
+    if(!object) return;
+    const unsigned bit=1U<<team;
+    for(unsigned at:{0x4a0U,0x4a2U}) {
+        auto* mask=reinterpret_cast<unsigned short*>(object+at);
+        *mask=static_cast<unsigned short>(on?*mask|bit:*mask&~bit);
+    }
+}
+bool Vrv185IFaceIsActive(ConstName name) {return UiFlag(name,0x10);}
+bool Vrv185IFaceIsVisible(ConstName name) {return UiFlag(name,0x20);}
+float Vrv185SetAnimationFrame(Handle h,ConstName,int frame) {
+    auto* object=Object(h);
+    if(!object || frame<0) return 0;
+    const auto* animation=*reinterpret_cast<const unsigned char* const*>(object+0x250);
+    if(!animation) return 0;
+    const float count=*reinterpret_cast<const float*>(animation+0x24);
+    if(!std::isfinite(count) || count<frame) return 0;
+    *reinterpret_cast<float*>(object+0x284)=static_cast<float>(frame);
+    return count;
+}
+bool Vrv185SetPathPoint(ConstName name,int index,float x,float z) {
+    auto* path=Path(name);
+    if(!path || index<0 || index>=*reinterpret_cast<const int*>(path+8) ||
+        !std::isfinite(x) || !std::isfinite(z)) return false;
+    auto* coordinates=*reinterpret_cast<float**>(path+12);
+    coordinates[2*index]=x;coordinates[2*index+1]=z;
+    return true;
+}
+int Vrv185AddPathPoint(ConstName name,float x,float z) {
+    auto* path=Path(name);auto* image=Image();
+    if(!path || !image || !std::isfinite(x) || !std::isfinite(z)) return -1;
+    const int size=*reinterpret_cast<const int*>(path+8);
+    if(size<0 || size>=65535) return -1;
+    using Resize=void (__thiscall*)(void*,int);
+    reinterpret_cast<Resize>(image+0xa0d93)(path,size+1);
+    return Vrv185SetPathPoint(name,size,x,z)?size+1:-1;
+}
+bool Vrv185CreatePath(ConstName name,float x,float z) {
+    auto* image=Image();
+    if(!image || !name || !*name || std::strlen(name)>127 || Path(name) ||
+       !std::isfinite(x) || !std::isfinite(z)) return false;
+    // The engine owns both the allocation and the registered AiPath. A host
+    // CRT allocation would be freed by a different heap at mission teardown.
+    using Allocate=void* (__cdecl*)(size_t);
+    auto* memory=reinterpret_cast<Allocate>(image+0x72e9b)(24);
+    if(!memory) return false;
+    std::memset(memory,0,24);
+    using Construct=void* (__thiscall*)(void*,const char*,int);
+    reinterpret_cast<Construct>(image+0xa12fd)(memory,name,1);
+    return Vrv185SetPathPoint(name,0,x,z);
+}
+void Vrv185BuildExplosion(ConstName name,const Vector& position,Handle owner) {
+    Matrix pose;
+    std::memset(&pose,0,sizeof(pose));
+    pose.right.x=pose.up.y=pose.front.z=1;pose.posit=position;
+    Vrv185BuildExplosion(name,pose,owner);
+}
+void Vrv185BuildExplosion(ConstName name,const Matrix& pose,Handle owner) {
+    auto* image=Image();
+    if(!image || !name || !*name) return;
+    using Find=void* (__fastcall*)(const char*);
+    auto* kind=reinterpret_cast<Find>(image+0x238a36)(name);
+    if(!kind) return;
+    using Build=void* (__thiscall*)(void*,const Matrix&,void*,void*);
+    reinterpret_cast<Build>(image+0x238dd1)(kind,pose,Object(owner),nullptr);
+}
+void Vrv185BuildExplosion(ConstName name,Handle at,Handle owner) {
+    if(!at || !IsAround(at)) return;
+    Vector position;GetPosition(at,position);
+    Vrv185BuildExplosion(name,position,owner);
+}
+DLLAudioHandle Vrv185StartAudio2D(ConstName name,float volume,float pan,float rate,
+    bool loop,bool music,bool voice,bool effects) {
+    auto* image=Image();
+    if(!image || !name || !*name) return 0;
+    // The public engine already has these categories internally. Its exported
+    // wrapper exposes two flags; retain the native seven-stack-argument ABI,
+    // ECX/EDX name and CRC, and XMM3 pan when exposing all four flags in VRV.
+    const auto create=reinterpret_cast<std::uintptr_t>(image+0xf3426);
+    const unsigned long crc=CalcCRC(name);
+    const int looping=loop?1:0,isMusic=music?1:0,isVoice=voice?1:0,isEffects=effects?1:0;
+    float duration=0;DLLAudioHandle handle=0;
+    __asm {
+        lea eax,handle
+        push eax
+        push isEffects
+        push isVoice
+        push isMusic
+        push looping
+        lea eax,duration
+        push eax
+        push rate
+        movss xmm3,pan
+        mov ecx,name
+        mov edx,crc
+        call create
+        add esp,28
+    }
+    if(handle && std::isfinite(volume) && volume>=0) SetVolume(handle,volume,true);
+    return handle;
+}
+#if defined(VRV_TEST_HOOKS)
+#undef VehicleControls
+namespace {
+int probeDamageCalls=0;
+void DLLAPI ProbeDamage(int,Handle,const char*,DAMAGE& value) {
+    ++probeDamageCalls;value.value=50;
+}
+}
+void Vrv185RunApiProbe() {
+    int checks=0,failures=0;
+    const auto check=[&](bool ok,const char* label) {
+        ++checks;if(!ok) ++failures;
+        VrvLog("TEST public185: %s %s",ok?"PASS":"FAIL",label);
+    };
+    check(Image()!=nullptr,"reviewed native API signatures");
+    const float minX=Vrv185GetTerrainMinX(),maxX=Vrv185GetTerrainMaxX();
+    const float minZ=Vrv185GetTerrainMinZ(),maxZ=Vrv185GetTerrainMaxZ();
+    check(std::isfinite(minX) && std::isfinite(maxX) && minX<maxX &&
+          std::isfinite(minZ) && std::isfinite(maxZ) && minZ<maxZ,"finite ordered terrain bounds");
+    const char* path="vrv185_api_probe";
+    check(Vrv185CreatePath(path,11,22),"engine-owned path construction");
+    check(Vrv185AddPathPoint(path,33,44)==2,"engine path resize");
+    check(Vrv185SetPathPoint(path,0,55,66),"path point update");
+    size_t count=2;float points[4]={};
+    check(GetPathPoints(path,count,points) && count==2 && points[0]==55 && points[1]==66 &&
+          points[2]==33 && points[3]==44,"path coordinates verified through public SDK reader");
+    const int team=GetLocalPlayerTeamNumber();
+    Vector at=GetPosition(GetPlayerHandle(team));at.x+=30;at.y=TerrainFindFloor(at.x,at.z)+2;
+    const Handle actor=BuildObject("ivscout",team,at);
+    check(actor && IsAround(actor),"isolated probe craft created");
+    if(actor && IsAround(actor)) {
+        Vrv185SetSelected(actor,true);check(IsSelected(actor),"selection verified through native SDK reader");
+        Vrv185SetSelected(actor,false);check(!IsSelected(actor),"native deselection");
+        VehicleControls controls={};controls.braccel=0.25f;controls.steer=-0.125f;
+        controls.pitch=0.375f;controls.strafe=-0.5f;
+        SetControls(actor,controls);
+        const auto read=Vrv185GetControls(actor);
+        check(read.braccel==controls.braccel && read.steer==controls.steer &&
+              read.pitch==controls.pitch && read.strafe==controls.strafe,"controls agree with native SDK setter");
+        Vrv185SetObjectiveOn(actor,team);
+        check(Vrv185IsObjectiveOn(actor,team),"team objective enabled");
+        Vrv185SetObjectiveOff(actor,team);
+        check(!Vrv185IsObjectiveOn(actor,team),"team objective disabled");
+        Vrv185SetVisibleTo(actor,team,true);
+        check(Vrv185IsVisibleTo(actor,team),"team visibility enabled");
+        Vrv185SetVisibleTo(actor,team,false);
+        check(!Vrv185IsVisibleTo(actor,team),"team visibility disabled");
+        const long before=GetCurHealth(actor);const auto previous=preDamage;
+        probeDamageCalls=0;preDamage=ProbeDamage;
+        Vrv185Damage(actor,100L);
+        preDamage=previous;
+        const long after=GetCurHealth(actor);
+        VrvLog("TEST public185: damage before=%ld after=%ld callbacks=%d",before,after,probeDamageCalls);
+        check(probeDamageCalls==1 && before-after==50,"native combat boundary applies callback damage before hull");
+        Vrv185BuildExplosion("vrv_shieldglint",at,actor);
+        check(IsAround(actor),"native explosion construction returned safely");
+        RemoveObject(actor);
+    }
+    const auto audio=Vrv185StartAudio2D("jet_isdf.wav",0.01f,0.0f,22050,false,false,false,true);
+    check(audio!=0,"native categorized audio returns a live handle");
+    if(audio) StopAudio(audio);
+    VrvLog("TEST public185 RESULT: %d checks, %d failures",checks,failures);
+}
+#endif
+#endif

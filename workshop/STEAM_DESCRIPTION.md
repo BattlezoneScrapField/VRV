@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.17
+VRV - Vacuum Recycler Variant 0.3.19
 ```
 
 ## Short description
@@ -39,108 +39,112 @@ VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps
 [h1]VRV - Vacuum Recycler Variant[/h1]
 
 [h2]WARNING: 100% AI-WRITTEN CODE. YES, REALLY.[/h2]
-[b]100% of the new VRV-specific code was written by AI. Existing third-party source is credited below. I provide the ideas, requirements, decisions and gameplay checks. I am not pretending I hand-coded the mod.[/b]
+[b]Every line of new VRV code was hammered out by a machine. Third-party source is credited below. I bark orders, set rules, and playtest. I won't pretend I hand-coded this by candlelight.[/b]
 
-Do I understand everything the AI writes? [b]No.[/b] Do I personally audit every change? [b]No.[/b] I request features, AI implements them, and I test what I can. A match running without exploding does not prove the code is safe, correct or sane.
+Do I understand every C++ line the AI spat out? [b]Hell no.[/b] Do I audit every change? [b]No.[/b] I demand features, the toaster writes code, and I see if the match explodes. A match finishing without a crash doesn't mean the code is safe or sane - just that we got lucky.
 
-Someone pointed out that subscribers deserve this warning [b]before[/b] installing. They were right. I have nothing to hide. If you came for hand-crafted C++ from a developer who understands every pointer, wrong Workshop page.
+Someone said players deserve this warning [b]before[/b] subscribing. Dead right. If you want artisanal C++ from a greybeard who knows every pointer by name, wrong Workshop page, pal.
 
-[b]Potential risks:[/b] crashes, save or match problems, desyncs, unexpected behavior and undiscovered bugs. I cannot guarantee safety or stability. If you do not trust AI-written, not-fully-human-audited code, [b]please do not install VRV.[/b] That's a reasonable choice, not a personal insult.
+[b]Risks:[/b] crashes, borked saves, desyncs, cursed unit behavior, and bugs big enough to eat a Walker. Zero stability guarantees. Don't trust unaudited robot code? [b]Don't install VRV.[/b] Common sense, no hard feelings.
 
-[b]Why publish it anyway?[/b] To make childhood game ideas playable. AI writes the code; I choose the goals and own the decision to release it. The source is public. No fake hand-crafted label and no imaginary safety certificate.
+[b]Why publish it?[/b] To play my childhood game ideas before I die of old age. AI swings the shovel; I point where to dig and own the release. Source is public. No fake "hand-crafted" stickers.
 
 [h2]What VRV Actually Does[/h2]
-[b]Custom mission DLLs for VSR:[/b] Instant Action, MPI Co-op, Strategy and ST Capture. [b]189 maps, up to 14 AI computers[/b], autonomous logistics, tactical orders, computer opponents and hover aces. Full IA-to-MPI feature parity is still in development.
+[b]Supercharged mission DLLs for VSR:[/b] Instant Action, MPI Co-op, Strategy, ST Capture. [b]189 maps, up to 14 AI maniacs[/b], autonomous logistics, tactical orders, ruthless bots, and Hover Aces. Full IA-to-MPI parity is still on the anvil.
 
-VRV uses your existing [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] physics, balance, races, units and map assets. It supplies replacement mission DLLs based on BZ2 1.3 mission source and newly generated code. VSR, its asset packs and stock-game files are not redistributed or patched by VRV.
+VRV runs on your existing [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] physics, balance, races, units, and maps. It swaps in replacement mission DLLs built on BZ2 1.3 source and AI code. No VSR or stock files are patched or repackaged.
 
-[b]Source, build instructions, credits and licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url]
+[b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url]
 
-[h2]What is new in 0.3.17[/h2]
+[h2]What is new in 0.3.19[/h2]
+[b]Public185 MPI candidate:[/b] Use Steam's "Default Public Version" (2.0.185). Native input carries 6/7/8, AutoBuild 0 and AutoPod 9 between players. Paired gameplay and late join remain under test.
 [img]https://i.ibb.co/W46m2nmC/4jyf4am7.gif[/img]
 [list]
-[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Pod (9) toggle cleanly in multiplayer with instant caption refresh.
+[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Pod (9) retain their producer across worlds for a sole MPI host, with instant caption refresh. Two-player input/settings transport remains unfinished.
 [*][b]Command ABI[/b]: Fixed x86 bool AL return, keeping keys 1-0 and Tab/Space working in release builds.
 [*][b]Perimeter Ring[/b]: Secure Pools in Aggressive mode (now default) rings enemy bases outside defense range.
+[*][b]Default Tactics & Pool Coverage[/b]: Hunt defaults to Adaptive, Heal All to Base. Powered allied towers free mobile guards for unfortified pools; Aggressive searches forward sectors out to 700m.
 [*][b]Turret Repairs[/b]: Deployed Defend turrets retreat for repairs and return to post.
 [*][b]Score Guard[/b]: Fixed negative score bug (-2147483647) with ODF cost fallback.
 [/list]
 [img]https://i.ibb.co/3YdhXyht/ff4f404q.gif[/img]
 
 [h2]Controls & Tactical Orders[/h2]
-Direct hotkeys add orders to the command panel. Manual orders override autonomous assignments.
+Hotkeys wire orders straight to the command panel. Manual orders override autonomous jobs.
 [img]https://i.ibb.co/PZWPsqnQ/ql50flhx.png[/img]
 [img]https://i.ibb.co/spC8pKWd/0ypbm015.gif[/img]
 
 [h3]Essential Hotkeys[/h3]
 [list]
-[*][b]7 - Defend (combat craft/artillery):[/b] guard extractors, escort scavengers, patrol base edges, intercept raiders and attack isolated enemy economy.
-[*][b]8 - Secure Pools (combat craft/turrets):[/b] secure open scrap pools, flank around the center and attack exposed enemy extractors. Turrets face the enemy.
-[*][b]9 - Auto Service Pod (Recycler):[/b] deploy pods every 5-15s when idle and stocked; stops at 8 nearby pods.
-[*][b]Space - Reactive Go To:[/b] fight attackers on the way, then resume movement.
-[*][b]Ctrl+Space - Forced Go To:[/b] ignore enemies and keep moving.
-[*][b]Ctrl+2 / Nav# - Forced Go To Nav:[/b] reach the designated beacon without fighting.
-[*][b]Slot 5 - Smart Pickup:[/b] from a group of 2+ units, the healthiest eligible craft responds; others return to their jobs.
+[*][b]7 - Defend (combat/artillery):[/b] guard extractors, escort scavs, patrol base edges, intercept raiders, chew up isolated enemy economy.
+[*][b]8 - Secure Pools (combat/turrets):[/b] lock down open pools, flank center, smash exposed extractors. Turrets auto-face enemies.
+[*][b]9 - Auto Service Pod (Recycler):[/b] spits out pods every 5-15s when idle and funded; stops at 8 nearby pods.
+[*][b]Space - Reactive Go To:[/b] slap attackers along the way, then keep marching.
+[*][b]Ctrl+Space - Forced Go To:[/b] ignore enemies and haul ass straight to the point.
+[*][b]Ctrl+2 / Nav# - Forced Go To Nav:[/b] sprint to the nav beacon without stopping for a bar fight.
+[*][b]Slot 5 - Smart Pickup:[/b] in a 2+ unit group, only the healthiest craft fetches the crate; others get back to work.
 [/list]
 
 [h3]Command Slot 6 - Autonomous Roles[/h3]
 [list]
-[*][b]Combat Craft - Hunt:[/b] patrol and engage enemies within 250m; support heavies and walkers.
-[*][b]Scavenger - Find Pool:[/b] claim a safe pool or collect loose scrap.
-[*][b]Service Truck - Heal All:[/b] distribute medics among troops (two for heavies), repair allies and fall back when the base is critically damaged.
-[*][b]Turret - Defend Pools:[/b] send your chosen percentage of turrets to forward pools.
-[*][b]APC - Air Raid:[/b] form 2-3-unit teams that raid different enemy targets; economic buildings first.
+[*][b]Combat Craft - Hunt:[/b] Adaptive by default; Chaos and Group remain selectable.
+[*][b]Scavenger - Find Pool:[/b] claim a safe pool or vacuum loose scrap.
+[*][b]Service Truck - Heal All:[/b] Base repair by default; select Medics or Defend medics to assign patients.
+[*][b]Turret - Defend Pools:[/b] send your chosen % of turrets to forward pools.
+[*][b]APC - Air Raid:[/b] 2-3 unit hit squads strike separate targets, economy first.
 [/list]
 
 [h3]Autonomous Battlefield Behavior[/h3]
 [list]
-[*][b]Anti-Stuck & Friendly Fire:[/b] stuck units move to clear ground; friendly units can step out of firing lines.
-[*][b]Self-Service:[/b] Defend/Hunt units below 25% hull or 8% ammo seek repair/rearm, then resume duty.
-[*][b]Smart Scavenging:[/b] limit crowding at scrap piles and spread to available fields.
+[*][b]Anti-Stuck & Friendly Fire:[/b] wedged units wiggle free; friendlies step out of your firing line.
+[*][b]Self-Service:[/b] Defend/Hunt units below 25% hull or 8% ammo find a medic/ammo pod, then return to the front.
+[*][b]Smart Scavenging:[/b] stops scrap dogpiles and spreads scavs across open fields.
 [/list]
 
 [h3]VRV Orders Menu (Esc > Play > VRV Orders >>)[/h3]
 [list]
-[*]Separate [b]Defend Pools / Secure Pools[/b] turret dispatch sliders (10%-100%, default 100%).
-[*][b]Auto Target:[/b] acquire nearby visible enemies within 180m when unassigned.
-[*][b]AutoBuild at Cap:[/b] produce selected combat craft with full scrap, or replace a lost scavenger.
-[*][b]New Unit Autonomy & Groups:[/b] automatically assign fresh units to jobs and matching groups.
-[*][b]Quiet Radio:[/b] silence automated chatter but keep player command confirmations.
-[*][b]Heal All:[/b] choose medic follow policies and base-repair thresholds.
+[*]Separate [b]Defend / Secure Pools[/b] turret sliders (10%-100%, default 100%).
+[*][b]Auto Target:[/b] idle units lock onto visible enemies within 180m.
+[*][b]AutoBuild at Cap:[/b] burn full scrap on chosen combat craft, or auto-replace dead scavs.
+[*][b]New Unit Autonomy & Groups:[/b] fresh units auto-join jobs and groups.
+[*][b]Quiet Radio:[/b] mutes bot chatter, keeps manual order confirmations.
+[*][b]Heal All:[/b] set medic follow rules and base-repair thresholds.
 [/list]
-[b]Hover Aces settings:[/b] Esc > Play > Advanced, eight options per side.
+[b]Hover Aces settings:[/b] Esc > Play > Advanced, 8 toggles per side.
 
 [img]https://i.ibb.co/prhKwncZ/lk9ldxlh.png[/img]
 [img]https://i.ibb.co/8LYgccLd/1r8o7e8t.gif[/img][img]https://i.ibb.co/Xf7jGntS/1xqs4eej.png[/img]
 
 [h2]Instant Action - 189 Maps[/h2]
 [list]
-[*][b]189 skirmish maps:[/b] 179 from VSR, Aegeis and Gravey packs, plus 10 VRV maps by vacuum34.
-[*][b]Up to 14 AI computers[/b] on supported FFA layouts; race choices, alliances, co-op allies and free-for-all play.
-[*][b]Custom setup:[/b] difficulty, computer scrap, AI bonuses, player force, VSR mode, AI plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), sniper rules and AI Commander.
+[*][b]189 skirmish maps:[/b] 179 from VSR, Aegeis & Gravey packs + 10 VRV maps by vacuum34.
+[*][b]Up to 14 AI bots[/b] on FFA layouts; races, alliances, co-op, and pure free-for-all carnage.
+[*][b]Custom setup:[/b] difficulty, bot scrap, AI bonuses, starting force, VSR mode, AI plans (VSR, Boxhead 1-3, Aegeis 4-5, Stock), sniper rules, AI Commander.
 [/list]
 
 [h3]Computer AI & Hover Aces[/h3]
 [list]
-[*]Enemies raid the economy, patrol, ambush, guard pools, escort constructors and assaults, and withdraw damaged forces.
-[*][b]AI Commander:[/b] roaming commanders coordinate attacks and taunt opponents.
-[*][b]Hover Aces:[/b] jumping, elevating and aerial strafing; Light, Medium, Flying and Vets Around presets.
+[*]Bots raid economy, patrol, ambush, guard pools, escort constructors/assaults, and pull damaged units back.
+[*][b]AI Commander:[/b] roaming commanders coordinate pushes and talk trash.
+[*][b]Hover Aces:[/b] bunny-hopping, climbing, air-strafing bots (Light, Medium, Flying, Vets Around presets).
 [/list]
 [img]https://i.ibb.co/wZ4kGXK7/s5bbu2ru.gif[/img]
 
 [h2]Multiplayer / MPI Co-op - Experimental[/h2]
-[b]MPI Co-op, Strategy PvP and ST Capture use VRV mission DLLs, but two-client acceptance is NOT complete.[/b] Autonomous roles are implemented; sync and host setup still need real-player validation. Every participant must use matching VRV and VSR versions. Expect bugs and desyncs; do not treat a successful solo test as multiplayer certification.
+[b]MPI Co-op, Strategy PvP, and ST Capture run VRV DLLs, but two-client testing is NOT done.[/b] Roles work; sync and host setup need live human guinea pigs. All players MUST run matching VRV and VSR versions. Expect bugs and desyncs - a clean solo run doesn't certify multiplayer.
 
 [h2]Credits & Attribution[/h2]
 [list]
-[*][b]VSR:[/b] General BlackDragon, Zero Angel, Feared_1, Vearie and the wider VSR community.
+[*][b]VSR:[/b] General BlackDragon, Zero Angel, Feared_1, Vearie & the VSR community.
 [*][b]Maps & assets:[/b] General BlackDragon, Jayden, Aegeis, Gravey, Boxhead, ExE, community creators; vacuum34 (10 VRV maps).
-[*][b]BZ2 1.3 mission source:[/b] Nathan Mates, Ken Miller and the original developers.
+[*][b]BZ2 1.3 mission source:[/b] Nathan Mates, Ken Miller & original devs.
 [*][b]BZCC Stock Expansion:[/b] AI_Unit (JJ173).
-[*][b]ExtraUtilities2 references:[/b] VTrider - [url=https://github.com/VTrider/ExtraUtilities2]source[/url] / [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3515140097]Workshop[/url] - consulted as a reference while exploring BZCC extensions. The checked VRV package does not bundle or load the EXU2 library..
+[*][b]ExtraUtilities2 references:[/b] VTrider - [url=https://github.com/VTrider/ExtraUtilities2]source[/url] / [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3515140097]Workshop[/url] - consulted as reference. VRV does not bundle or load EXU2.
 [/list]
 
-[b]Bottom line:[/b] VRV-specific code: 100% AI-written. Human direction and release decision. No complete independent human code audit. Inspect the source, consider the risks, decide for yourself.
+[b]Bottom line:[/b] 100% robot code. 100% human direction. Zero full human code audits. Check the source, weigh the risks, play at your own peril.
+
+VRV is an independent fan project. It is not made, endorsed or supported by the VSR team or by Rebellion. All credit for VSR, its packs and the original game belongs to their authors.
 ```
 
 ## Change notes
@@ -150,50 +154,15 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.3.17 - tactical automation and perimeter defense[/h2]
+[h2]VRV 0.3.19 - native MPI command candidate[/h2]
 [list]
-[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Service Pod (9) toggle reliably in multiplayer across worlds with immediate caption updates.
-[*][b]Command Input ABI[/b]: Native command dispatch fixed for release builds, keeping keys 1-0 and Tab/Space working in every build configuration.
-[*][b]Perimeter Defense[/b]: Secure Pools in Aggressive mode (now default) forms an evenly spaced ring of turrets around enemy bases outside defensive weapon reach.
-[*][b]Defend Turret Repairs[/b]: Damaged Defend turrets retreat to nearby service trucks or depots for repair and return to station.
-[*][b]Extreme Score Guard[/b]: Fixed the negative score bug (-2147483647) on kills with proper ODF cost fallback.
-[*][b]Betty Radio Mute[/b]: Betty Off toggle in Instant Action and MPI silences spoken radio announcements and clears queued events.
+[*]Hunt 6, Defend 7, Secure Pools 8, Follow, producer AutoBuild 0 and Recycler AutoPod 9 use native synchronized player command history on public BZCC 2.0.185.
+[*]Each team retains its own producer choices, automation switches and replicated selection guard after another player joins.
+[*]Live VRV rules, Heal All, Jet and hover ace settings are shared through the same input history. Auto Target proposals apply only after replay.
+[*]HNTM saves team automation and partially transmitted selections for save/load and late join while preserving older save prefixes.
+[*]Retains the public185 SDK/event/physics adapters and startup preparation of installed maps from 0.3.18.
 [/list]
-[h2]VRV 0.3.16 - network games[/h2]
-[list]
-[*][b]No stalls[/b]: a network game loads every kind of object before it starts; VRV's wrecks, jet puffs and shield glints loaded later and the game hitched at the first of each (console: UHOH: MP late-loading). They load with the game now.
-[*][b]With other players[/b]: Auto Target only in local games and for a sole host (it set the target on one machine only); every team's Secure Pools mode and every shield reach a joining player correctly.
-[*]The main menu's VRV settings no longer print Error : (col 15) Numeric value required.
-[*]Known: a jet burn in a network game can show a small jump (the game simulates your craft ahead without the push).
-[/list]
-[h2]VRV 0.3.15 - the HUD at every scale[/h2]
-[list]
-[*][b]HUD at every scale[/b]: the jet's band by the ammo gauge, your shield's band along the hull gauge and the target's bars along the target view are made for the HUD scale the game started with (Options, 1.0 to 5.0): every piece on whole pixels, each texture as many pixels as it is drawn. At 2.0 they look as before; the target's bars meet the view's edges to the pixel at any scale.
-[*][b]After a HUD scale change[/b] the game restarts itself; VRV then wrote into the main game profile instead of its own VRV profile, lost its HUD and files for that mission and left its splash screen and Options screen in the main profile's addon folder. VRV now always uses its own profile and removes those files.
-[/list]
-[h2]VRV 0.3.14 - Jet & Shield Update[/h2]
-[list]
-[*][b]Jet[/b] (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a craft without a special weapon, fires a thruster under the hull: 60 m/s each second for 0.6 s along the craft's own up, then a cooldown of up to 10 s, as long as the share of the burn you used. A HUD band beside the ammo gauge shows it, and works in network games too. Each race has its own soft whoosh, in the style of the early 2000s, and a thin trail of puffs in its colours.
-[*][b]Shields[/b] for every craft but pilots: 10 % of the hull that takes the hits first, whole again 60 s after the last hit. Purple glints on the hull when it is hit, breaks or comes back, and a faint purple flash when yours returns. Your shield is a band along the hull gauge, as thick as the jet's, filling from the top.
-[*][b]Target view[/b]: the target's hull (red; an ally's green, with its ammo in blue) along the top of the game's target camera view and its shield along the bottom, sized by your view settings and UI scale. The bar under the reticle is gone.
-[*][b]Computer turrets[/b] stand on their base's Defend posts from the start: no Secure Pools in the first four minutes, nearer posts where the far ones have no ground.
-[*][b]Heal All medics[/b] die last: alone, outnumbered or ahead of their side they fall back behind the friendly front; they follow a fighting patient from behind and repair nobody next to an enemy.
-[*]Every wreck burns where its own mesh has a point for it; no stock crash model beside the wreck of a craft the map or a save placed. Hunters climbing cliff walls come down. Build sparks like welding sparks. VRV settings in the main menu's Options.
-[/list]
-[h2]VRV 0.3.13 - burnt-out wrecks, a quiet red screen, 154 splash screens[/h2]
-[list]
-[*][b]Wrecks[/b]: a hover or tracked craft that dies leaves its wreck, dark and burnt out, with the craft's own name. It is thrown with the craft's speed, tumbles and bounces on its hull's real shape, never stays standing on its nose, and ends in a fireball, an orange fire ring over the ground, a glowing ball, a ring that faces you and a dust splash. Tracked craft are thrown higher and flip toward where they drove (onto a side when they stood) and end in a bigger blast. Far away, a wreck's end is heard as distant thunder.
-[*][b]Walkers[/b] keep their death animation and die in the heaviest blast, like a small bomb.
-[*][b]Esc > Play > Screen[/b]: the red screen when you are hit - strength, length, colour (25 %, 0.1 s by default; 0 % none, also under heavy fire, from the next start) - and service and ammo pod flashes.
-[*][b]154 splash screens[/b] (from 19), carried as JPEGs: 43 MB instead of 320 MB.
-[*][b]Secure Pools[/b] (8) sends turrets out again; with Aggressive none went. [b]Talkative AI[/b] (computer taunts) is off by default. Turret Defend Deepness 100 %.
-[/list]
-[h2]VRV 0.3.12 - autonomous from the start, computer bases with their core at the back[/h2]
-[list]
-[*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
-[*][b]Computer bases[/b] keep power plants and other important buildings behind the recycler, close together, never ahead of its line; the base faces the nearest enemy base instead of a player flying about. The tactics' plants and relay bunkers stand behind the pool and its tower.
-[*][b]Heal All base calls[/b] come sooner: recycler below 65 % (was 50 %), factory 50 % (was 30 %), any other building 35 % (was never). A profile with the old defaults takes the new ones once.
-[/list]
+Local test candidate. Native ABI/controller/save fixtures and a real engine load are separate from paired gameplay and late-join acceptance. The paired test remains required; no full IA/MPI parity claim.
 ```
 
 ## Guide, post 1: controls and settings

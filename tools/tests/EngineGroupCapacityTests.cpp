@@ -43,8 +43,24 @@ int main() {
     Check(vrv::groups::ChooseHumanGroup(1,1,true,true,10,active,pending,compatible)==2,
           "an incompatible native result cannot introduce a mixed squad");
     pending[12]=9;
+    Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==1,
+          "a full compatible squad falls back to a mixed visible squad");
+    for(int g=1;g<=5;++g) {active[10+g]=10;pending[10+g]=0;}
+    active[15]=9;pending[16]=0;active[16]=0;
+    Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==5,
+          "a turret can use the last seat of another category without using teammate slots");
+    pending[15]=1;
     Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==-1,
-          "reserved compatible capacity cannot spill into another category");
+          "full visible squads never spill into empty teammate slots");
+    pending[15]=0;active[15]=8;
+    Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==5,
+          "the first pending build can reserve a mixed squad seat");
+    ++pending[15];
+    Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==5,
+          "the second producer can reserve the final mixed squad seat");
+    ++pending[15];
+    Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending,compatible)==-1,
+          "both producers count pending reservations before admitting another build");
     for(int g=1;g<=5;++g) {active[10+g]=10;pending[10+g]=0;}
     active[13]=9;
     Check(vrv::groups::ChooseHumanGroup(-1,1,true,true,10,active,pending)==3,

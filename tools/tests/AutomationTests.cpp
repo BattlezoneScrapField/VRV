@@ -9,9 +9,10 @@
 #include "ControllerFixtureInit.h"
 enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,Get_GOClass,Get_CFG };
 enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD };
-struct Object { bool alive=true,busy=false,powered=true;int cmd=0,group=0;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
+struct Object { bool alive=true,busy=false,powered=true;int cmd=0,group=0,team=1;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
 struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[10][64]={}; };
-static Object objects[4];static int bases[2]={1,0};
+static Object objects[8];static int bases[2]={1,0},basesB[2]={4,5};
+static bool pairedAutomation=false;
 static CachedODFInfo recycler,factory,scout,tank,scav;
 static bool selected,groupSelected,liveScav=true,squadSpace=true,buildable=true;
 static bool commandPanel;
@@ -22,15 +23,16 @@ static int navCalls,navRemoved;
 static const char *navName;
 static char builtODF[64];
 static int GetLocalPlayerTeamNumber() {return 1;}
-static Handle GetObjectByTeamSlot(int,int slot) {return bases[slot];}
-static bool IsHumanTeam(int team) {return team==1;}
-static int GetTeamNum(Handle) {return 1;}
+static int GetCommanderTeam(int team) {return team;}
+static Handle GetObjectByTeamSlot(int team,int slot) {return team==2?basesB[slot]:bases[slot];}
+static bool IsHumanTeam(int team) {return team==1 || (pairedAutomation && team==2);}
+static int GetTeamNum(Handle h) {return objects[h].team;}
 static int GetGroup(Handle h) {return objects[h].group;}
 static bool IsSelected(Handle h) {return selected && h==2;}
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {count=2;if(out) {out[0]=1;out[1]=2;}return true;}
 static int IFace_GetInteger(const char *name) {return groupSelected && !strcmp(name,"control.group.select2") ? 1 : 0;}
 static bool IFace_IsVisible(const char *name) {return commandPanel && !strcmp(name,"|CommandPanel");}
-static bool IsAround(Handle h) {return h>0&&h<4&&objects[h].alive;}
+static bool IsAround(Handle h) {return h>0&&h<8&&objects[h].alive;}
 static bool IsAlive2(Handle h) {return IsAround(h);}
 static bool IsBuilding(Handle) {return true;}
 static bool IsPowered(Handle h) {return objects[h].powered;}
@@ -82,7 +84,7 @@ int UnitOrders::SelectedOnDone(int,Handle,int &count) const {count=0;return 0;}
 #include "automation_impl.inc"
 static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
 static void Reset(UnitOrders &u) {
-    objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";objects[2].group=1;
+    pairedAutomation=false;objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";objects[2].group=1;
     bases[0]=1;bases[1]=0;selected=groupSelected=false;messageNetwork=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
     commandPanel=false;panelTakeovers=0;
     recycler=CachedODFInfo();factory=CachedODFInfo();tank=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
@@ -220,5 +222,20 @@ int main() {
         objects[1].busy=false;objects[1].cmd=CMD_NONE;u.AutoPodDone();
         Check(objects[1].cmd==CMD_NONE,"the older pod start does not fire after the manual job finishes");
     }
+    Reset(u);pairedAutomation=true;messageNetwork=true;bases[1]=2;commandPanel=true;
+    objects[4]=Object();objects[4].team=2;
+    objects[5]=Object();objects[5].team=2;objects[5].cls="CLASS_FACTORY";objects[5].cfg="factory";
+    for(int team:{1,2}) {auto& s=u.m_NetworkAuto[team];s=UnitOrders::NetworkAutomation{};s.build.producer=2;s.build.item=3;}
+    u.m_NetworkAuto[1].selected=1;u.m_NetworkAuto[2].selected=0;
+    u.NetworkAutomationStep(10);
+    Check(buildCalls==1 && builtProducer==5 && u.m_NetworkAuto[1].build.state==UnitOrders::BUILD_IDLE &&
+        u.m_NetworkAuto[2].build.state==UnitOrders::BUILD_QUEUED,"remote team builds through the actual controller while the local team's replicated selection blocks only itself");
+    u.m_TurnCounter+=2;u.NetworkAutomationStep(10);
+    Check(objects[5].cmd==CMD_DONE && objects[2].cmd==CMD_NONE,"remote native Start Build completes independently of the local factory");
+    u.m_NetworkAuto[1].selected=0;u.m_TurnCounter=110;u.NetworkAutomationStep(10);
+    Check(buildCalls==2 && builtProducer==2 && u.m_NetworkAuto[1].build.state==UnitOrders::BUILD_QUEUED,
+        "local production resumes after its own synchronized selection closes");
+    Check(u.m_NetworkAuto[1].podTeam==1 && u.m_NetworkAuto[2].podTeam==2 && u.m_AutomationTeam==0,
+        "default pod ownership and temporary producer context remain independent for both teams");
     printf("%s: %d production automation checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
 }

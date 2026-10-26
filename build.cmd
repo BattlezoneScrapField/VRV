@@ -3,7 +3,7 @@ rem Build the VRV mission DLLs for Battlezone Combat Commander (x86, MSVC v143).
 rem
 rem Usage: build.cmd [release^|debug^|test] [dll ...]
 rem        build.cmd native [dll ...] - isolated native Workshop preview build
-rem   With no dll names every DLL is built: Strategy02 Instant deathmatch01 mpinstant StratCTF
+rem   With no dll names all five gameplay DLLs and VrvPrepare are built.
 rem
 rem The DLLs carry the stock file names on purpose: maps pick their DLL by name
 rem (dllName in the .bzn), and VRV ships as a config mod, so every player in a
@@ -30,7 +30,7 @@ if not "%~1"=="" (
   shift
   goto collect
 )
-if "%TARGETS%"=="" set "TARGETS=Strategy02 Instant deathmatch01 mpinstant StratCTF"
+if "%TARGETS%"=="" set "TARGETS=Strategy02 Instant deathmatch01 mpinstant StratCTF VrvPrepare"
 
 if "%BZCC_DIR%"=="" (
   echo ERROR: Set BZCC_DIR to the BZCC install folder holding ScriptUtils.h and battlezone2.lib.
@@ -55,6 +55,11 @@ call "%VCVARS%" >nul || exit /b 1
 rem Guard actual x86 callback ABI in debug AND release before producing DLLs.
 rem T-327: /Od alone missed bool AL versus EAX and shipped dead native keys.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineCommandInput.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CommandMarker.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-NativeOrderStream.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineEvents.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ObjectTrace.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineBuildQueue.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 
@@ -65,6 +70,9 @@ set "VRV_VERSION=dev"
 if exist "%HERE%VERSION" set /p VRV_VERSION=<"%HERE%VERSION"
 set "CFLAGS=%CFLAGS% /D VRV_VERSION_STR=\"%VRV_VERSION%\""
 set "CFLAGS=%CFLAGS% /I "%BZCC_DIR%" /I "%HERE%src""
+rem Public 2.0.185 is the supported engine. The compatibility layer supplies
+rem extended VRV APIs without importing symbols absent from that executable.
+set "CFLAGS=%CFLAGS% /D VRV_PUBLIC_185 /FI "%HERE%src\shared\EngineApi.h""
 rem Lockstep multiplayer needs bit-identical float results on every machine.
 set "CFLAGS=%CFLAGS% /fp:precise"
 if "%VRV_DIRECT_SOURCE_MAPS%"=="1" set "CFLAGS=%CFLAGS% /D VRV_DIRECT_SOURCE_MAPS"
@@ -86,6 +94,7 @@ set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp"
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp"
 set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
 set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
+set "SRC_VrvPrepare=shared\MapPreparation.cpp shared\SplashScreen.cpp shared\VrvLog.cpp"
 
 set "FAILED="
 for %%T in (%TARGETS%) do (
@@ -106,7 +115,7 @@ exit /b 0
 
 :build_dll
 set "NAME=%~1"
-set "SRCS=%~2"
+set "SRCS=%~2 shared\EngineApi.cpp"
 set "OBJ=%OUT%\obj\%NAME%"
 if not exist "%OBJ%" mkdir "%OBJ%"
 set "OBJS="

@@ -467,6 +467,25 @@ int main(int argc,char** argv) {
             write("bzescape.cfg",ProjectEscape(Read(originals/"bzescape.cfg"),false));
             write("bznopause.cfg",ProjectEscape(Read(originals/"bznopause.cfg"),true));
         }
+        // The MPI difficulty row sits in the free band above the page's
+        // bottom-anchored VSR buttons; at y 330 it landed under VSR Map
+        // Selector and its caption could not be read (owner screenshot).
+        {
+            const std::string mpi="CreateControl(\"ExtraOptions\", \"WINDOW\")\n{\n\tPosition(-20, 60);\n\tSize(380, 400);\n"
+                "\tCreateControl(\"CPUScrapCheat\", \"STATIC\") { Position(0, 300); Size(320, 9); }\n"
+                "\tCreateControl(\"VSRMapSelectButton\", \"BUTTON\") { Geometry(\"BOTTOM\", \"LEFT\"); Position(0, -65); Size(100, 9); }\n}\n";
+            const auto page=ProjectMpiDifficultyPage(mpi,false);
+            Check(page.find("VrvDamageDifficulty")!=page.npos);
+            Check(page.find("Position(0,311); Size(380,14);")!=page.npos);
+            Check(311+14<=400-65-9);
+            Check(page.find("UseVar(\"network.session.ivar115\")")!=page.npos);
+            Check(page.find("SetIntegerRange(\"network.session.ivar115\",0,2);")!=page.npos);
+            for(int i=0;i<3;++i) Check(page.find("Value("+std::to_string(i)+");")!=page.npos);
+            Check(ProjectMpiDifficultyPage(page,false)==page);
+            Check(ProjectMpiDifficultyPage(mpi,true).find("INERT")!=page.npos);
+            Check(ProjectMpiDifficultyPage(mpi,false).find("ROLLOVER")!=page.npos);
+            Reject([&]{ProjectMpiDifficultyPage("CreateControl(\"Other\", \"WINDOW\")",false);});
+        }
         std::cout<<"PASS: "<<checks<<" native runtime checks\n";
         return 0;
     } catch(const std::exception& error) { std::cerr<<error.what()<<"\n"; return 1; }

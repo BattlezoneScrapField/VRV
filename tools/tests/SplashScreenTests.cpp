@@ -133,11 +133,15 @@ int main(int argc, char **argv)
 
 	wchar_t temp[MAX_PATH];
 	GetTempPathW(MAX_PATH, temp);
-	const std::filesystem::path folder = std::filesystem::path(temp) / (L"VRV-splash-test-" + std::to_wstring(GetCurrentProcessId())) / L"VRV Splash";
+	const std::filesystem::path addon = std::filesystem::path(temp) / (L"VRV-splash-test-" + std::to_wstring(GetCurrentProcessId())) / L"addon";
+	// The engine searches the addon folder recursively and reads the plain
+	// Splash one first, so both copies are written (T-377).
+	const std::filesystem::path folder = addon / L"Splash", mirror = addon / L"VRV Splash";
 	std::error_code error;
-	std::filesystem::remove_all(folder.parent_path(), error);
+	std::filesystem::remove_all(addon, error);
 
-	Check(PlaceSplashScreen(folder, 0) == 0 && !std::filesystem::exists(folder / L"intro.dds"), "without splash screens nothing is written");
+	Check(PlaceSplashScreen(folder, mirror, 0) == 0 && !std::filesystem::exists(folder / L"intro.dds") &&
+		!std::filesystem::exists(mirror / L"intro.dds"), "without splash screens nothing is written");
 	// The runner's pictures: 16x8, all red, all green, all blue.
 	const unsigned char colours[3][3] = { { 220, 30, 30 }, { 30, 220, 30 }, { 30, 30, 220 } };
 	for(int n = 1; n <= 3; ++n)
@@ -151,11 +155,13 @@ int main(int argc, char **argv)
 	std::set<int> seen;
 	for(unsigned random = 0; random < 60; ++random)
 	{
-		const int pick = PlaceSplashScreen(folder, random * 2654435761u);
+		const int pick = PlaceSplashScreen(folder, mirror, random * 2654435761u);
 		Check(pick >= 1 && pick <= 3, "a splash screen is put in place");
 		Check(pick != last, "never the one shown last");
 		const std::string dds = ReadAll(folder / L"intro.dds");
 		Check(dds.size() == 148 + 8 * 16, "intro.dds is the 16x8 picture as BC7");
+		Check(ReadAll(mirror / L"intro.dds") == dds, "the addon Splash folder the engine reads carries the same picture");
+		Check(atoi(ReadAll(mirror / L"intro.txt").c_str()) == pick, "the shared choice is remembered in both folders");
 		bool close = true;
 		for(size_t b = 148; b < dds.size(); b += 16)
 		{
@@ -176,11 +182,13 @@ int main(int argc, char **argv)
 	resources["vrv_splash02.jpg"] = std::string(200, 'x');
 	resources["vrv_splash03.jpg"] = std::string(200, 'x');
 	std::ofstream(folder / L"intro.txt", std::ios::trunc) << 1 << "\n";
-	Check(PlaceSplashScreen(folder, 0) == 0 && ReadAll(folder / L"intro.dds") == kept, "a damaged resource leaves the last splash screen in place");
+	const std::string keptMirror = ReadAll(mirror / L"intro.dds");
+	Check(PlaceSplashScreen(folder, mirror, 0) == 0 && ReadAll(folder / L"intro.dds") == kept &&
+		ReadAll(mirror / L"intro.dds") == keptMirror, "a damaged resource leaves the last splash screen in place");
 	resources.erase("vrv_splash02.jpg");
 	resources.erase("vrv_splash03.jpg");
-	Check(PlaceSplashScreen(folder, 7) == 1 && PlaceSplashScreen(folder, 8) == 1, "a single splash screen is shown every time");
-	std::filesystem::remove_all(folder.parent_path(), error);
+	Check(PlaceSplashScreen(folder, mirror, 7) == 1 && PlaceSplashScreen(folder, mirror, 8) == 1, "a single splash screen is shown every time");
+	std::filesystem::remove_all(addon, error);
 	// The splash screen's profile folder (ProfilePath.h): GetOutputPath gave the
 	// main profile after the game restarted itself, and the splash screen went
 	// into its addon folder, shown in every other game.

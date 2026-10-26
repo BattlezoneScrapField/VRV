@@ -25,7 +25,7 @@ int main() {
     enabled=1; network=false;
     Check(!probe.Observe(1,100,"!VRV-PROBE/1:1") && records.empty(),"offline games are untouched");
     network=true;
-    for(const char *text : { (const char*)nullptr,"normal chat","!VRV-PROBE/2:1","!VRV-PROBE/1:","!VRV-PROBE/1:0", "!VRV-PROBE/1:-1","!VRV-PROBE/1:2147483648","!VRV-PROBE/1:9999999999999999999999","!VRV-PROBE/1:1\nforged" })
+    for(const char *text : { (const char*)nullptr,"normal chat","!VRV-PROBE/2:1","!VRV-PROBE/2:-1:2","!VRV-PROBE/2:2147483648:2","!VRV-PROBE/1:","!VRV-PROBE/1:0", "!VRV-PROBE/1:-1","!VRV-PROBE/1:2147483648","!VRV-PROBE/1:9999999999999999999999","!VRV-PROBE/1:1\nforged" })
         Check(!probe.Observe(1,100,text) && records.empty(),"foreign, malformed and oversized messages produce no record");
     Check(!probe.Observe(0,100,"!VRV-PROBE/1:1") && !probe.Observe(16,100,"!VRV-PROBE/1:1"),"invalid sender team is rejected");
     Check(probe.Observe(1,100,"!VRV-PROBE/1:1"),"explicit probe message is observed");
@@ -36,5 +36,7 @@ int main() {
     Check(records.size()==512 && !probe.Observe(1,100,"!VRV-PROBE/1:3"),"per-mission observation cap bounds local logging");
     MpiProbe next;
     Check(next.Observe(1,100,"!VRV-PROBE/1:2147483647"),"new mission observer has an independent budget and handles maximum sequence");
+    Check(next.Observe(1,-1,"!VRV-PROBE/2:99:7") && records.back().find("sent=99 receive=120")!=std::string::npos,"public185 envelope carries the real remote send turn");
+    Check(!next.Observe(1,100,"!VRV-PROBE/2:99:7"),"conflicting native and encoded timestamps are rejected");
     printf("PASS: %d executed MPI observer checks.\n",checks);
 }

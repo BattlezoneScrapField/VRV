@@ -2,6 +2,7 @@
 #define HEAL_ALL_H__
 
 #include <ScriptUtils.h>
+#include "NativeOrderStream.h"
 
 class UnitDefense;
 
@@ -9,7 +10,7 @@ class UnitDefense;
 // overrides label it "Heal All", tools/New-AiOverrides.ps1). Any other order
 // from the player ends it. What the trucks do (Settings::Mode):
 //
-// - Medics: the team's Heal All trucks are spread evenly over its
+// - Medics: the team's Heal All trucks are spread evenly over friendly
 //   combat craft, the way a medic sticks to a heavy: each truck follows its
 //   patient (Follow) and restores health and ammunition (Service). Heavy
 //   craft are serviced first, then its other patient and nearby units.
@@ -21,13 +22,15 @@ class UnitDefense;
 //   craft has two more medics than another of its kind. A truck keeps its
 //   patient while the share allows it, and takes another one as soon as its
 //   patient dies. Re-planned every kPLAN_SECONDS.
-// - Defend medics (default): the same, but the patients are the team's units on
+// - Defend medics: the same, but the patients are friendly units on
 //   Defend (UnitDefense), around the base and the scavengers.
-// - Base: repair the base, then whatever else needs it (VRV 0.1.0): another
+// - Base (default): repair the base, then whatever else needs it (VRV 0.1.0): another
 //   badly hurt truck nearby, the recycler, factory and armory, the other
 //   buildings nearest the base first, then damaged units around the truck;
 //   nothing with an enemy near it. With nothing to repair it waits at the
 //   recycler. Medics with no patient do the same.
+//   Allied commander/Thug craft and buildings are eligible in both directions;
+//   a truck without its own recycler waits at a living allied recycler.
 //
 // Base calls, in every mode: a recycler below Settings::RecyclerPercent, a
 // factory below FactoryPercent, another building below BuildingsPercent
@@ -65,6 +68,12 @@ public:
 	static const char *ModeName(int Mode);
 
 	Settings &GetSettings(void) { return m_Settings; }
+	Settings SettingsForTeam(int Team) const {
+		using vrv::orders::TeamValue;
+		return {TeamValue(Team,9,m_Settings.Mode),TeamValue(Team,10,m_Settings.RecyclerPercent),
+			TeamValue(Team,11,m_Settings.FactoryPercent),TeamValue(Team,12,m_Settings.BuildingsPercent),
+			TeamValue(Team,13,m_Settings.BaseShare),TeamValue(Team,14,m_Settings.PatientPercent)};
+	}
 
 	void AddObject(Handle h, const char *ObjClass);
 	// Every turn; Turn counts turns since the mission started. Defend's last

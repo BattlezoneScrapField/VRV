@@ -52,6 +52,7 @@ static void Attack(Handle h,Handle who,int) {
     char line[80];sprintf_s(line,"attack %d %d",h,who);nativeOrders.push_back(line);
     world[h].cmd=CMD_ATTACK; world[h].who=who;
 }
+static void Stop(Handle h,int) {world[h].cmd=CMD_STOP;world[h].who=0;}
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) { count=world.size()-1; if(out) for(size_t i=0;i<count;++i) out[i]=reverseEnumeration?(int)count-(int)i:(int)i+1; return true; }
 static float GetTerrainMinX() { return terrainMin; } static float GetTerrainMaxX() { return terrainMax; }
 static float GetTerrainMinZ() { return terrainMin; } static float GetTerrainMaxZ() { return terrainMax; }
@@ -64,7 +65,13 @@ static bool GetPathPoints(const char *name,size_t &count,float *data) {
 }
 // A cliff east of cliffX: the ground rises 3 m per metre up to a 60 m ridge.
 static float cliffX=1.0e9f;
-static float TerrainFindFloor(float x,float) { return x>cliffX ? ((x-cliffX)*3.0f<60.0f ? (x-cliffX)*3.0f : 60.0f) : 0.0f; }
+static bool finiteWall=false;
+static float floorSlope=0;
+static float TerrainFindFloor(float x,float z) {
+    if(floorSlope!=0) return floorSlope*x;
+    if(finiteWall) return x>100 && x<180 && fabsf(z)<200?60.0f:0.0f;
+    return x>cliffX ? ((x-cliffX)*3.0f<60.0f ? (x-cliffX)*3.0f : 60.0f) : 0.0f;
+}
 static Vector SafeGroundNear(float x,float z,float) { return Vector(x+groundShift,0,z+groundShift); }
 static bool IsFlatGround(float,float) { return !blocked; }
 static float DistanceXZ(const Vector&a,const Vector&b) { const float x=a.x-b.x,z=a.z-b.z; return sqrtf(x*x+z*z); }
@@ -93,7 +100,7 @@ void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GE
 HealAll::HealAll() {}
 Handle HealAll::FieldMedic(Handle) const { return fieldMedic; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=fieldMedic=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=fieldMedic=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; finiteWall=false; floorSlope=0; }
 static HuntTactics::Member &MemberOf(HuntTactics &hunt,Handle h) {
     for(auto &m:hunt.m_Members) if(m.h==h) return m;
     static HuntTactics::Member missing; return missing;
@@ -425,13 +432,111 @@ int main() {
         world[stalled].ammo=0;hunt.Start(1,{stalled},HuntTactics::GROUP,0,10,defense,10,&medics);
         hunt.Execute(610,10,defense,false,&medics);
         Check(MemberOf(hunt,stalled).repairDepot==2,"unsuccessful field service falls back after a bounded minute");
+        bytes.clear();Check(hunt.Save(),"the failed field-service cooldown saves");
+        const auto cooldownSave=bytes;
+        const auto cooldownWorld=world;
+        const int retry=MemberOf(hunt,stalled).medicRetry;
+        HuntTactics restored;cursor=0;
+        Check(restored.Load() && cursor==bytes.size() && MemberOf(restored,stalled).medicRetry==retry,
+            "a joining peer retains the exact field-medic retry turn");
+        nativeOrders.clear();
         hunt.Execute(620,10,defense,false,&medics);
         Check(MemberOf(hunt,stalled).repairDepot==2,"the failed medic is not immediately selected again");
+        const auto uninterruptedOrders=nativeOrders;
+        const int uninterruptedCommand=world[stalled].cmd;
+        const Handle uninterruptedWho=world[stalled].who;
+        const Vector uninterruptedGoal=world[stalled].goal;
+        bytes.clear();Check(hunt.Save(),"uninterrupted continuation saves");const auto continuedSave=bytes;
+        world=cooldownWorld;nativeOrders.clear();
+        restored.Execute(620,10,defense,false,&medics);
+        Check(MemberOf(restored,stalled).repairDepot==2 && world[stalled].cmd==uninterruptedCommand &&
+            world[stalled].who==uninterruptedWho && DistanceXZ(world[stalled].goal,uninterruptedGoal)<0.001f &&
+            nativeOrders==uninterruptedOrders,"restored and uninterrupted peers issue identical native orders after a failed medic");
+        bytes.clear();Check(restored.Save() && bytes==continuedSave,"restored and uninterrupted peers produce identical next Hunt state");
+        // This single-member fixture has a fixed header, one 36-byte group,
+        // and a member whose new HGT4 cooldown follows the HGT3 fields.
+        // Build genuine older layouts, not a new record with only its tag changed.
+        for(int version=1;version<=3;++version) {
+            bytes=cooldownSave;bytes.resize(bytes.size()-sizeof(int));
+            const int oldTag=0x30544748+version*0x1000000;
+            memcpy(bytes.data(),&oldTag,sizeof(oldTag));
+            if(version==1) bytes.erase(bytes.begin()+40,bytes.begin()+44); // HGT1 has no group repair threshold.
+            cursor=0;HuntTactics legacy;
+            Check(legacy.Load() && cursor==bytes.size() && legacy.HasJob(stalled) &&
+                MemberOf(legacy,stalled).medicRetry==0,"HGT1/2/3 remain readable with the historical retry default");
+        }
+        bytes=cooldownSave;const int invalidRetry=-1;memcpy(bytes.data()+bytes.size()-sizeof(int),&invalidRetry,sizeof(int));
+        cursor=0;HuntTactics invalidCooldown;Check(!invalidCooldown.Load(),"negative field-medic retry turn is rejected");
         Reset();hunt.Init();
         const Handle light=Add(1,"CLASS_WINGMAN",600,600);
         fieldMedic=Add(1,"CLASS_SERVICE",620,600);homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
         world[light].ammo=0;hunt.Start(1,{light},HuntTactics::GROUP,0,10,defense,10,&medics);
         Check(MemberOf(hunt,light).repairDepot==2,"light hunters retain their existing empty-ammo route");
+    }
+    for(int mode:{HuntTactics::GROUP,HuntTactics::ADAPTIVE}) {
+        Reset();hunt.Init();cliffX=100;
+        const Handle hunter=Add(1,"CLASS_WINGMAN",60,0);
+        const Handle ridge=Add(2,"CLASS_WINGMAN",150,0);world[ridge].pos.y=60;
+        const Handle floorPrey=Add(2,"CLASS_WINGMAN",-250,0);
+        hunt.Start(1,{hunter},mode,0,10,defense,10);
+        Check(hunt.m_Groups[0].target==floorPrey && world[hunter].who!=ridge,
+            "formation hunts prefer reachable floor prey over a closer enemy above a cliff");
+        hunt.m_Groups[0].anchor=Vector(160,60,0);
+        hunt.Execute(10,10,defense,true);
+        Check(hunt.m_Groups[0].anchor.x<=100 && world[hunter].goal.x<=100,
+            "a saved or advanced group anchor beyond a cliff is projected back to its actual floor");
+    }
+    {
+        std::vector<std::string> firstPeer;
+        for(bool reverse:{false,true}) {
+            Reset();hunt.Init();finiteWall=true;reverseEnumeration=reverse;nativeOrders.clear();
+            std::vector<Handle> squad;
+            for(int n=0;n<6;++n) squad.push_back(Add(1,"CLASS_WINGMAN",40.0f-3*n,20.0f*n));
+            const Handle prey=Add(2,"CLASS_WINGMAN",350,0);
+            if(reverse) std::reverse(squad.begin(),squad.end());
+            hunt.Start(1,squad,HuntTactics::GROUP,0,10,defense,10);
+            bool around=false;
+            for(int tick=1;tick<=60;++tick) {
+                for(Handle h:squad) if(world[h].cmd==CMD_GO) {
+                    const Vector from=world[h].pos,to=world[h].goal;
+                    bool safe=true;float previous=TerrainFindFloor(from.x,from.z);
+                    const int samples=(std::max)(1,(int)ceilf(DistanceXZ(from,to)/4));
+                    for(int step=1;step<=samples;++step) {
+                        const float t=(float)step/samples;
+                        const float height=TerrainFindFloor(from.x+(to.x-from.x)*t,from.z+(to.z-from.z)*t);
+                        if(fabsf(height-previous)>8) safe=false;
+                        previous=height;
+                    }
+                    Check(safe,"every actual Group Go To segment stays off a vertical wall, including flat ridge endpoints");
+                    // An impassable segment never moves in this world, matching
+                    // the owner's units held against the canyon wall.
+                    if(safe) {world[h].pos=to;world[h].cmd=CMD_NONE;}
+                }
+                hunt.Execute(tick*10,10,defense,true);
+                for(Handle h:squad) if(world[h].cmd==CMD_ATTACK && world[h].who==prey && world[h].pos.x>180) around=true;
+            }
+            if(!around) for(Handle h:squad) std::fprintf(stderr,"detour unit %d pos %.1f %.1f goal %.1f %.1f command %d\n",
+                h,world[h].pos.x,world[h].pos.z,world[h].goal.x,world[h].goal.z,world[h].cmd);
+            Check(around,"Group makes a bounded detour around a finite wall and resumes combat on the far side");
+            if(!reverse) firstPeer=nativeOrders;
+            else Check(nativeOrders==firstPeer,"wall steering and native orders are identical with reversed selection and enumeration");
+        }
+    }
+    {
+        Reset();hunt.Init();floorSlope=0.4f;
+        const Handle hunter=Add(1,"CLASS_WINGMAN",0,0),enemy=Add(2,"CLASS_WINGMAN",600,0);
+        world[enemy].pos.y=240;hunt.Start(1,{hunter},HuntTactics::GROUP,0,10,defense,10);
+        Check(hunt.m_Groups[0].target==enemy && world[hunter].cmd==CMD_GO && world[hunter].goal.x>0,
+            "ordinary climbable slopes retain uphill targets and forward movement");
+        blocked=true;hunt.Execute(10,10,defense,true);
+        Check(world[hunter].cmd==CMD_STOP,"no safe local floor stops the old autonomous move instead of retaining it");
+        hunt.Execute(20,10,defense,true);Check(hunt.HasJob(hunter),"a controller-issued safety stop preserves its cohort for retry");
+        blocked=false;hunt.Execute(30,10,defense,true);
+        Check(hunt.HasJob(hunter) && world[hunter].cmd==CMD_GO,"safe movement resumes when the local route becomes available");
+        world[hunter].cmd=CMD_STOP;hunt.Execute(40,10,defense,true);
+        Check(!hunt.HasJob(hunter),"an independent manual Stop still cancels Group Hunt");
+        Reset();cliffX=100;float downX=0,downZ=0;
+        Check(!OnWall(Vector(98,0,0),downX,downZ),"the foot of a cliff is not repeatedly mistaken for a climber on its wall");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

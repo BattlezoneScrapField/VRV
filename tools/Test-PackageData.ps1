@@ -49,6 +49,12 @@ try {
 		Write-Fixture (Join-Path $work "build/release/$dll.dll") 'VRV fixture mission binary'
 		Write-Fixture (Join-Path $work "build/native/$dll.dll") 'VRV fixture mission binary: Mission route: native router'
 	}
+	Write-Fixture (Join-Path $work 'build/native/VrvPrepare.dll') 'VRV map preparation fixture binary'
+	foreach($relative in @('Data/Preparation/bzshell_init.native.cfg','Data/Config/Runtime/vrv_map_loader.cfg')) {
+		$destination=Join-Path $work "mod/$relative"
+		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
+		Copy-Item -LiteralPath (Join-Path $repo "mod/$relative") -Destination $destination
+	}
 	$source=Join-Path $work 'installed originals'
 	Write-Fixture (Join-Path $source 'ivscout.odf') "// PRIVATE SOURCE SENTINEL`r`n[GameObjectClass]`r`nclassLabel=wingman`r`n[CraftClass]`r`n"
 	Write-Fixture (Join-Path $source 'bzgame_keys.cfg') '// PRIVATE SOURCE SENTINEL'
@@ -62,7 +68,7 @@ try {
 		$name = $ownedList.Maps[$folder]
 		foreach ($suffix in $ownedList.Files) {
 			$text = switch ($suffix) {
-				'.bzn' { "binarySave [1] = false`r`ndllName = strategy02.dll`r`nmsn_filename = $name.bzn`r`nPlayer_1 Enemy_2`r`n" }
+				'.bzn' { "version [1] =`r`n1196`r`nsaveType [1] =`r`n0`r`nbinarySave [1] =`r`nfalse`r`ndllName = strategy02.dll`r`nmsn_filename = $name.bzn`r`nPlayer_1 Enemy_2`r`n[GameObject]`r`nobjClass = testcraft`r`nseqno [1] =`r`n800001`r`ncurPilot = testpilot`r`nejectRatio [1] =`r`n3.00000012e-01`r`nillumination [1] =`r`n1.00000000e+00`r`n" }
 				'.inf' { "[DESCRIPTION]`r`nmissionName = `"$name`"`r`n[NetVars]`r`nivar3 = 1`r`n" }
 				default { "VRV own map fixture $name$suffix" }
 			}
@@ -118,7 +124,8 @@ try {
 					} finally {Remove-Item -LiteralPath $injected}
 				}
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
-				Assert (@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn').Count -eq 0) 'Native high-priority data includes geometry/markers.'
+				$startupMaps=@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn')
+				Assert ($startupMaps.Count -eq 1 -and $startupMaps[0].FullName -eq (Join-Path $dataRoot 'Preparation/vrv_prepare.bzn')) 'Native high-priority data must contain only the owned empty preparation mission.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
 				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
 				foreach ($entry in $ownedMaps) {
@@ -128,6 +135,12 @@ try {
 						$sourceText = [IO.File]::ReadAllText($entry.Source)
 						$expectedText = [regex]::Replace($sourceText, '(?im)^(\s*missionName\s*=\s*")([^"]*)"', '${1}(vac34) ${2}"')
 						Assert ((Test-Path -LiteralPath $shipped) -and ([IO.File]::ReadAllText($shipped) -ceq $expectedText)) "Own map description is not the source with its (vac34) name: $($entry.Relative)"
+					} elseif($entry.Source -like '*.bzn') {
+						$expectedMap=[IO.File]::ReadAllText($entry.Source).Replace("ejectRatio [1] =`r`n3.00000012e-01`r`n",'')
+						Assert ([IO.File]::ReadAllText($shipped) -ceq $expectedMap) "Public185 conversion changed unrelated map bytes: $($entry.Relative)"
+						$proofFile=Join-Path $outputRoot ('VRV Documents/MapCompatibility/'+(Split-Path (Split-Path $entry.Source -Parent) -Leaf)+'/'+(Split-Path $entry.Source -Leaf)+'.compat.json')
+						$proof=[IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+						Assert ($proof.source_sha256 -eq (Get-FileHash -LiteralPath $entry.Source).Hash.ToLowerInvariant() -and $proof.target_sha256 -eq (Get-FileHash -LiteralPath $shipped).Hash.ToLowerInvariant()) 'Map compatibility proof is not bound to the actual source and shipped map.'
 					} else {
 						Assert ((Test-Path -LiteralPath $shipped) -and (Get-FileHash -LiteralPath $shipped).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "Native item lost or changed own map file: $($entry.Relative)"
 					}
@@ -146,6 +159,10 @@ try {
 				$ids=@('1325933293\VSR','3532748119','1329659846','2785557433','2785542655','2814914461','2049956570','3493379153','2467249743')
 				foreach($id in $ids) {$at=$config.IndexOf('AddDirRecurse("@workshop\'+$id+'")');Assert ($at -ge 0 -and $at -lt $catalogue) "Native dependency $id is absent or below markers."}
 				Assert (Test-Path -LiteralPath (Join-Path $dataRoot 'RuntimeRecipes/vrv_ai_policy.ini')) 'Native runtime policy missing.'
+				Assert (Test-Path -LiteralPath (Join-Path $dataRoot 'Missions/VrvPrepare.dll')) 'Native map preparation binary missing.'
+				$prepare=[IO.File]::ReadAllBytes((Join-Path $dataRoot 'Preparation/vrv_prepare.bzn'))
+				Assert ($prepare.Length -gt 8000 -and [Text.Encoding]::ASCII.GetString($prepare).Contains('VrvPrepare.dll')) 'Owned empty startup mission is missing or malformed.'
+				Assert ($config.IndexOf('AddStream("vrv_map_overlay")') -lt $config.IndexOf('AddDirRecurse("@mydocsdir\addon")')) 'Map preparation overlay loses priority to originals.'
 				foreach($file in Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -ne '.dll') {
 					Assert (-not [IO.File]::ReadAllText($file.FullName).Contains('PRIVATE SOURCE SENTINEL')) 'Native package copied upstream source.'
 				}

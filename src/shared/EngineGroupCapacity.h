@@ -37,10 +37,12 @@ inline int ChooseHumanGroup(int native, int team, bool human, bool teamplay, int
     }
     if(native>=1 && native<=last && compatible[native] && occupied[native]<10) return native;
     for(int g=1;g<=last;++g) if(compatible[g] && occupied[g]<10) return g;
-    return -1;
+    // Preserve same-category grouping when possible, then admit a mixed
+    // squad. Teammate slots and seats reserved by pending builds stay closed.
+    return SkirmishLayout::FirstGroupWithRoom(last,occupied);
 }
 
-// BZCC 2.0.206.10 native group choice at RVA EC59 is used by the producer
+// Public BZCC 2.0.185 native group choice at RVA E6CE is used by the producer
 // command panel and by the build itself. Stock chooses an empty group, then
 // a partly filled group of the same type, then returns -1. That last result
 // disables construction even when another visible group has spare seats.
@@ -65,15 +67,15 @@ class NativeCapacityHook {
         const int native = reinterpret_cast<NativeChoice>(self->bridge_)(team,type);
         if(team <= 0 || team >= MAX_TEAMS) return native;
         if(GetPlayerHandle(team)==0) return native;
-        const int maximum = *reinterpret_cast<const int*>(self->image_ + 0x4dc4f8);
-        const int* active = reinterpret_cast<const int*>(self->image_ + 0x4ddee0);
-        const int* pending = reinterpret_cast<const int*>(self->image_ + 0x4e2200);
+        const int maximum = *reinterpret_cast<const int*>(self->image_ + 0x4a3f1c);
+        const int* active = reinterpret_cast<const int*>(self->image_ + 0x4a9b20);
+        const int* pending = reinterpret_cast<const int*>(self->image_ + 0x4a9620);
         const unsigned long classId=ClassId(type);
         const bool bomber=classId==0x424d4200;
         const int category=NativeClassCategory(classId);
         if(!category && !bomber) return native;
         if(bomber) return ChooseHumanGroup(native,team,true,IsTeamplayOn(),maximum,active,pending);
-        const auto classes=reinterpret_cast<const void* const*>(self->image_+0x4e1d00);
+        const auto classes=reinterpret_cast<const void* const*>(self->image_+0x4a93a0);
         bool compatible[10]={};
         for(int g=1;g<=SkirmishLayout::LastSquadGroup(IsTeamplayOn());++g)
             compatible[g]=NativeClassCategory(ClassId(classes[team*10+g]))==category;
@@ -96,12 +98,12 @@ public:
            nt->FileHeader.TimeDateStamp != vrv::messages::EngineTimestamp ||
            nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
            nt->OptionalHeader.SizeOfImage != vrv::messages::EngineImageSize) return false;
-        auto* entry = image + 0xec59;
+        auto* entry = image + 0xe6ce;
         if(!Readable(entry,sizeof(original_)) || std::memcmp(entry,original_,sizeof(original_)) ||
-           !Readable(image + 0x4ddee0,MAX_TEAMS*10*sizeof(int)) ||
-           !Readable(image + 0x4e2200,MAX_TEAMS*10*sizeof(int)) ||
-           !Readable(image + 0x4e1d00,MAX_TEAMS*10*sizeof(void*)) ||
-           !Readable(image + 0x4dc4f8,sizeof(int))) return false;
+           !Readable(image + 0x4a9b20,MAX_TEAMS*10*sizeof(int)) ||
+           !Readable(image + 0x4a9620,MAX_TEAMS*10*sizeof(int)) ||
+           !Readable(image + 0x4a93a0,MAX_TEAMS*10*sizeof(void*)) ||
+           !Readable(image + 0x4a3f1c,sizeof(int))) return false;
         MEMORY_BASIC_INFORMATION region = {};
         if(!VirtualQuery(entry,&region,sizeof(region)) ||
            !(region.Protect & (PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;

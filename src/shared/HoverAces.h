@@ -71,6 +71,7 @@ public:
 	// Forgets every ace; the settings go back to the defaults.
 	void Init(void);
 	void SetSettings(int Group, const Settings &s);
+	Settings GetSettings(int Group) const {return m_Settings[Group==ALLY?ALLY:ENEMY];}
 
 	// A craft of a team in Group was built (CpuDirector::AddObject).
 	void AddObject(Handle h, const char *ObjClass, const char *ODFName, int Group);
@@ -95,6 +96,7 @@ public:
 
 private:
 	Settings m_Settings[NUM_GROUPS];
+	bool m_SettingsAnnounced[NUM_GROUPS]; // diagnostic only; never saved
 	int m_NumCraft;
 	Handle m_Handle[MAX_CRAFT];
 	float m_Roll[MAX_CRAFT];     // synced random 0..1: an ace while Roll * 100 < Chance
@@ -110,7 +112,7 @@ private:
 	bool m_PollPrimed;
 	int m_Seen[NUM_GROUPS][NUM_SETTINGS];
 	bool m_LoadedSettings; // UI/profile state only; existing save records stay unchanged
-	int m_PreferencesSeen[74];
+	int m_PreferencesSeen[78];
 	// Transient source metadata, rebuilt by Execute after load/join. Native
 	// pose/altitude snapshots own the actual per-world trajectory.
 	int m_PredictionTurn=0, m_PredictionTPS=10, m_PredictionOffset=0;

@@ -74,6 +74,7 @@ if($Native) {
 } elseif($Source) {throw '-Source applies to -Native packaging only.'}
 $workshop = Join-Path $repo "workshop"
 $dlls = @("Strategy02", "Instant", "deathmatch01", "mpinstant", "StratCTF")
+if($Native) {$dlls+='VrvPrepare'}
 $docs = [ordered]@{
 	"README.md" = "workshop\PLAYING.md"
 	"README.ru.md" = "workshop\PLAYING.ru.md"
@@ -81,6 +82,9 @@ $docs = [ordered]@{
 	"CONTROLS.md" = "docs\CONTROLS.md"
 	"CREDITS.md" = "CREDITS.md"
 	"LICENSING.md" = "docs\LICENSING.md"
+	"BZN_COMPAT_SPEC.md" = "docs\BZN_COMPAT_SPEC.md"
+	"GBD_PUBLIC185_PORT.md" = "docs\GBD_PUBLIC185_PORT.md"
+	"PORT_2.0.185.md" = "docs\PORT_2.0.185.md"
 }
 if($Native) {
 	$docs['README.md']='workshop/PLAYING.native.md'
@@ -100,7 +104,11 @@ foreach ($d in $dlls) {
 $configFile = 'item/Mod.native.cfg'
 $descriptionFile = 'item/Mod.native.des'
 $required = @($configFile, "item\Mod.ini", $descriptionFile) | ForEach-Object { Join-Path $workshop $_ }
-$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','VrvDefaults.psd1' | ForEach-Object {Join-Path $repo "tools/$_"})
+$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','VrvDefaults.psd1','bzn_compat.py' | ForEach-Object {Join-Path $repo "tools/$_"})
+if($Native) {
+	$required+=@((Join-Path $PSScriptRoot 'New-MapPreparation.ps1'),
+		(Join-Path $repo 'mod/Data/Preparation/bzshell_init.native.cfg'),(Join-Path $repo 'mod/Data/Config/Runtime/vrv_map_loader.cfg'))
+}
 $required += @($docs.Values | ForEach-Object { Join-Path $repo $_ })
 foreach ($f in $required) {
 	if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Workshop item file missing: $f" }
@@ -119,8 +127,11 @@ $packageData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $
 # vacuum34's own sound pack replaces the game's sounds of the same names (VRV\Sound).
 $packageData += @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -OwnedSounds)
 # vacuum34's splash screens (VRV\Splash): the game shows one as it starts,
-# another each time (src/shared/SplashScreen.cpp).
-$packageData += @(& (Join-Path $PSScriptRoot 'New-SplashScreens.ps1') -SourceRoot $repo | ForEach-Object {
+# another each time (src/shared/SplashScreen.cpp). intro.dds itself stays out
+# of the item: the profile's addon Splash folder is the copy the engine reads,
+# and the mission DLL rewrites that file every game start (T-377).
+$packageData += @(& (Join-Path $PSScriptRoot 'New-SplashScreens.ps1') -SourceRoot $repo |
+	Where-Object { $_.Name -ne 'intro.dds' } | ForEach-Object {
 	[pscustomobject]@{ Relative = "Data/Splash/$($_.Name)"; Source = $_.FullName }
 })
 if($Native) {
@@ -179,11 +190,16 @@ foreach ($entry in $packageData) {
 
 if($Native) {
 	& (Join-Path $PSScriptRoot 'New-ShellBuildLabel.ps1') -Version $version -ItemId $ItemId -DataDir $data -TestTag $TestTag
+	$preparation=Join-Path $data 'Preparation'
+	& (Join-Path $PSScriptRoot 'New-MapPreparation.ps1') -OutDir $preparation
+	Copy-Item -LiteralPath (Join-Path $repo 'mod/Data/Preparation/bzshell_init.native.cfg') -Destination (Join-Path $preparation 'bzshell_init.cfg')
+	Copy-Item -LiteralPath (Join-Path $repo 'mod/Data/Config/Runtime/vrv_map_loader.cfg') -Destination $preparation
 	& (Join-Path $PSScriptRoot 'New-RuntimeData.ps1') -Source $Source -OutDir (Join-Path $data 'RuntimeRecipes') | Out-Null
 	# Maps is mounted after every dependency, so it is the last source root.
 	# The engine lists multiplayer maps from BZN files under
 	# missions\multiplayer, so each map folder sits there, as in Gravey's pack.
 	$mapsDir=Join-Path $OutDir 'Maps'
+	$mapProofs=Join-Path $documents 'MapCompatibility'
 	foreach($entry in $ownedMaps) {
 		$destination=Join-Path $mapsDir ('Missions/Multiplayer/vacuum34/'+$entry.Relative.Substring('Data/Maps/'.Length))
 		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
@@ -195,6 +211,14 @@ if($Native) {
 			$text=$latin1.GetString([IO.File]::ReadAllBytes($entry.Source))
 			$text=[regex]::Replace($text,'(?im)^(\s*missionName\s*=\s*")(?!\(vac34\))(?:VSR:\s*)?([^"]*)"','${1}(vac34) ${2}"')
 			[IO.File]::WriteAllBytes($destination,$latin1.GetBytes($text))
+		} elseif($entry.Source -like '*.bzn') {
+			# Convert a build copy, never the local input or subscribed originals.
+			# Python is a developer tool only; players load the finished BZN.
+			& python (Join-Path $PSScriptRoot 'bzn_compat.py') convert $entry.Source --to 185 --output-dir (Split-Path $destination -Parent) | Out-Null
+			if($LASTEXITCODE) {throw "Public185 map conversion failed: $($entry.Source)"}
+			$proofDir=Join-Path $mapProofs (Split-Path (Split-Path $destination -Parent) -Leaf)
+			New-Item -ItemType Directory -Force -Path $proofDir | Out-Null
+			Move-Item -LiteralPath ($destination+'.compat.json') -Destination $proofDir
 		} else {
 			Copy-Item -LiteralPath $entry.Source -Destination $destination
 		}

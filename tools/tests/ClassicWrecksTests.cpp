@@ -31,7 +31,12 @@ static void PrepareNativeJetAttachment() {}
 static void PrepareClassicWreckCrash() {}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
+static void PrepareNativeBuildQueue() {}
 static void PrepareNativeCommands() {}
+static void PrepareNativeCommandMarker() {}
+static void PrepareNativeOrderStream() {}
+// Reference tracing is independently executed in ObjectTraceTests.
+namespace vrv { namespace objects { inline void Initialize() {} } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}
@@ -118,6 +123,9 @@ FixtureMission* BuildMission() {return &fixtureMission;}
 // The extracted Load callback also initializes the independent text filter.
 // Its executable implementation is covered by EngineMessagesTests.
 void FilterAmmoText() {}
+// NativeMissionRouterTests executes callback subscription and saved delegates.
+// The wreck-only mission has no optional damage/chat callbacks.
+void SubscribeMissionCallbacks() {}
 #include "wreck_impl.inc"
 #include "wreck_load.inc"
 #include "wreck_prediction.inc"

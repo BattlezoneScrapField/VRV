@@ -1,0 +1,109 @@
+#pragma once
+
+// Forced include for builds using the public 2.0.185 SDK. Keep the installed
+// SDK intact: the extended calls belong to VRV, not to battlezone2.exe's IAT.
+#include <ScriptUtils.h>
+
+#if defined(VRV_PUBLIC_185)
+enum DAMAGE_TYPE : unsigned char {
+    DAMAGE_TYPE_UNKNOWN, DAMAGE_TYPE_ORDNANCE, DAMAGE_TYPE_EXPLOSION,
+    DAMAGE_TYPE_COLLISION, DAMAGE_TYPE_WATER, DAMAGE_TYPE_UNDERWATER,
+    DAMAGE_TYPE_SCRIPT, DAMAGE_TYPE_LAST
+};
+struct DAMAGE {
+    int owner=0,source=0;
+    float base=0,armor=0,shield=0,value=0;
+    DAMAGE_TYPE damageType=DAMAGE_TYPE_UNKNOWN;
+    bool m_SelfDamage=false,m_FriendlyFireDamage=false;
+};
+struct VrvVehicleControls {
+    float braccel=0,steer=0,pitch=0,strafe=0;
+    char jump=0,deploy=0,eject=0,abandon=0,fire=0,next=0,prev=0,special=0;
+};
+using PreDamageCallback=void (DLLAPI *)(int,Handle,const char*,DAMAGE&);
+using PostBulletInitCallback=void (DLLAPI *)(Handle,const Matrix&,const Vector&,int,float,const char*);
+using PostPickupPowerupCallback=void (DLLAPI *)(int,Handle,Handle);
+using ChatMessageSentCallback=void (DLLAPI *)(int,long,const char*);
+
+void Vrv185Damage(Handle,long);
+void Vrv185Damage(Handle,Handle,long);
+void Vrv185DamageF(Handle,float);
+void Vrv185SelfDamage(Handle,float);
+void Vrv185RemoveObject(Handle,const char*,int);
+inline void Vrv185NativeRemoveObject(Handle h) {::RemoveObject(h);}
+inline void Vrv185NativeDamage(Handle h,long amount) {::Damage(h,amount);}
+inline void Vrv185NativeDamage(Handle h,Handle owner,long amount) {::Damage(h,owner,amount);}
+inline void Vrv185NativeDamageF(Handle h,float amount) {::DamageF(h,amount);}
+inline void Vrv185NativeSelfDamage(Handle h,float amount) {::SelfDamage(h,amount);}
+
+VrvVehicleControls Vrv185GetControls(Handle);
+long Vrv185GetLockstepTurn();
+float Vrv185GetTerrainMinX();
+float Vrv185GetTerrainMaxX();
+float Vrv185GetTerrainMinZ();
+float Vrv185GetTerrainMaxZ();
+bool Vrv185IsDeploying(Handle);
+bool Vrv185IsUnDeploying(Handle);
+void Vrv185SetSelected(Handle,bool);
+bool Vrv185IsObjectiveOn(Handle,int);
+void Vrv185SetObjectiveOn(Handle,int);
+void Vrv185SetObjectiveOff(Handle,int);
+inline void Vrv185SetObjectiveOn(Handle h) {::SetObjectiveOn(h);}
+inline void Vrv185SetObjectiveOff(Handle h) {::SetObjectiveOff(h);}
+bool Vrv185IsVisibleTo(Handle,int);
+void Vrv185SetVisibleTo(Handle,int,bool);
+bool Vrv185IFaceIsActive(ConstName);
+bool Vrv185IFaceIsVisible(ConstName);
+float Vrv185SetAnimationFrame(Handle,ConstName,int=0);
+bool Vrv185CreatePath(ConstName,float,float);
+bool Vrv185SetPathPoint(ConstName,int,float,float);
+int Vrv185AddPathPoint(ConstName,float,float);
+void Vrv185BuildExplosion(ConstName,const Vector&,Handle=0);
+void Vrv185BuildExplosion(ConstName,const Matrix&,Handle=0);
+void Vrv185BuildExplosion(ConstName,Handle,Handle=0);
+DLLAudioHandle Vrv185StartAudio2D(ConstName,float,float,float,bool=false,bool=false,bool=false,bool=false);
+void Vrv185SetPreDamageCallback(PreDamageCallback);
+void Vrv185SetPostBulletInitCallback(PostBulletInitCallback);
+void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback);
+void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
+
+namespace vrv { namespace engine185 {
+bool Install();
+bool Remove();
+} }
+#if defined(VRV_TEST_HOOKS)
+void Vrv185RunApiProbe();
+#endif
+
+#define VehicleControls VrvVehicleControls
+#define Damage Vrv185Damage
+#define DamageF Vrv185DamageF
+#define SelfDamage Vrv185SelfDamage
+#define RemoveObject(h) Vrv185RemoveObject((h),__FILE__,__LINE__)
+#define GetControls Vrv185GetControls
+#define GetLockstepTurn Vrv185GetLockstepTurn
+#define GetTerrainMinX Vrv185GetTerrainMinX
+#define GetTerrainMaxX Vrv185GetTerrainMaxX
+#define GetTerrainMinZ Vrv185GetTerrainMinZ
+#define GetTerrainMaxZ Vrv185GetTerrainMaxZ
+#define IsDeploying Vrv185IsDeploying
+#define IsUnDeploying Vrv185IsUnDeploying
+#define SetSelected Vrv185SetSelected
+#define IsObjectiveOn Vrv185IsObjectiveOn
+#define SetObjectiveOn Vrv185SetObjectiveOn
+#define SetObjectiveOff Vrv185SetObjectiveOff
+#define IsVisibleTo Vrv185IsVisibleTo
+#define SetVisibleTo Vrv185SetVisibleTo
+#define IFace_IsActive Vrv185IFaceIsActive
+#define IFace_IsVisible Vrv185IFaceIsVisible
+#define SetAnimationFrame Vrv185SetAnimationFrame
+#define CreatePath Vrv185CreatePath
+#define SetPathPoint Vrv185SetPathPoint
+#define AddPathPoint Vrv185AddPathPoint
+#define BuildExplosion Vrv185BuildExplosion
+#define StartAudio2D2 Vrv185StartAudio2D
+#define SetPreDamageCallback Vrv185SetPreDamageCallback
+#define SetPostBulletInitCallback Vrv185SetPostBulletInitCallback
+#define SetPostPickupPowerupCallback Vrv185SetPostPickupPowerupCallback
+#define SetChatMessageSentCallback Vrv185SetChatMessageSentCallback
+#endif

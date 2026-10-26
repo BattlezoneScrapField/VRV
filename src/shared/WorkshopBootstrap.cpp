@@ -3,6 +3,7 @@
 #include "GaugeHud.h"
 #include "ProfilePath.h"
 #include "TargetHud.h"
+#include "EngineHud.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
@@ -446,7 +447,8 @@ bool PrepareWorkshopRuntimeData()
             const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
-            const float scale=(launch>0.0f)?launch:vrv::hud::UiScale(step);
+            const float effective=vrv::hud::EffectiveHudScale(GetModuleHandleW(nullptr));
+            const float scale=effective>0?effective:(launch>0.0f)?launch:vrv::hud::UiScale(step);
             for(auto& file:vrv::hud::GaugeHudFiles(scale)) projected.emplace(std::move(file));
             for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
             VrvLog("Native HUD: jet and shield bands, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",

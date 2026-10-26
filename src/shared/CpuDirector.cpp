@@ -4,6 +4,8 @@
 #include "VrvLog.h"
 #include "VrvMessages.h"
 #include "BaseLayout.h"
+#include "NativeOrderStream.h"
+#include "VrvPreferences.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -624,8 +626,39 @@ bool CpuDirector::PrepareBaseLayout(int k, const char *AIPFile)
 	{
 		const CachedODFInfo *info=GetCachedODFInfo(site.odf.c_str());
 		if(!info || !info->exists || !info->isBuilding) return false;
-		const auto role=vrv::layout::BuildingRole(info->baseClassLabel);Vector place;
-		if(!UnitDefense::BaseBuildingSite(home,front,role,slots[role]++,occupied,place)) return false;
+		const auto role=vrv::layout::BuildingRole(info->baseClassLabel);Vector place(0,0,0);
+		bool reserved=false;
+		if(role==vrv::layout::ARMORY) {
+			// An armory is a team singleton (Scion Dower included). Moving its
+			// buildLoc away from the completed building makes BaseBuildMinimums
+			// request another foundation instead of counting the existing one.
+			float nearest=1.0e30f;
+			for(Handle h:handles) if(IsAround(h) && IsAlive2(h) && GetTeamNum(h)==team) {
+				char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+				if(!IsClass(cls,"CLASS_ARMORY")) continue;
+				Vector at;GetPosition(h,at);const float distance=DistanceXZ(home,at);
+				if(!reserved || distance<nearest || (distance==nearest &&
+					(at.x<place.x || (at.x==place.x && at.z<place.z)))) {place=at;nearest=distance;reserved=true;}
+			}
+		}
+		// Keep a site while a constructor travels to it or builds there. A
+		// refresh must not pull an assigned foundation out from under the rig.
+		if(!reserved) {
+			size_t points=0;GetPathPoints(site.name.c_str(),points,NULL);
+			float coordinates[2]={};
+			if(points==1 && GetPathPoints(site.name.c_str(),points,coordinates)) {
+				const Vector previous(coordinates[0],TerrainFindFloor(coordinates[0],coordinates[1]),coordinates[1]);
+				for(Handle h:handles) if(IsAround(h) && IsAlive2(h) && GetTeamNum(h)==team && !IsPlayer(h)) {
+					char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+					if(!IsClass(cls,"CLASS_CONSTRUCTIONRIG") && !IsClass(cls,"CLASS_CONSTRUCTIONRIGT")) continue;
+					const int command=GetCurrentCommand(h);
+					if((command==CMD_GO || command==CMD_BUILD || command==CMD_DEPLOY || command==CMD_DROPOFF) &&
+						DistanceXZ(GetCurrentCommandWhere(h),previous)<60.0f) {place=previous;reserved=true;break;}
+				}
+			}
+		}
+		const int slot=slots[role]++;
+		if(!reserved && !UnitDefense::BaseBuildingSite(home,front,role,slot,occupied,place)) return false;
 		places.push_back(place);occupied.push_back(place);
 	}
 	// Publish only a complete placement, retaining the previous valid path
@@ -1003,10 +1036,17 @@ bool CpuDirector::Execute(int TPS)
 			char name[64]; sprintf_s(name,"Computer %d (Team %d)",k+1,m_CPUTeamNum[k]);
 			SetTeamNameForStat(m_CPUTeamNum[k],name);
 		}
-	// MPI edits are consumed only by the sole host's simulation. Never poll
-	// local gameplay settings in prediction worlds or with remote players.
-	if(IsNetworkOn() && GetCurWorld()==0 && ImServer() && CountPlayers()==1)
-		m_Aces.PollInstantOptions(TPS);
+	// Live network rules are admitted by the native command history below.
+	// Preserve lobby-selected hover settings as the initial shared baseline.
+	if(IsNetworkOn() && GetCurWorld()==0 && !vrv::orders::rules.ready) {
+		VrvPreferences::Defaults(vrv::orders::rules.values.data());
+		for(int g=0;g<HoverAces::NUM_GROUPS;++g) {
+			const auto s=m_Aces.GetSettings(g);
+			const int fields[]={s.On,s.Chance,s.Height,s.Bob,s.HoverSeconds,s.RestSeconds,s.Range,s.Lift};
+			for(int i=0;i<8;++i) vrv::orders::rules.values[56+g*8+i]=fields[i];
+		}
+		vrv::orders::rules.ready=1;
+	}
 
 	// Orders before this are the player's, the ones until AfterOrders VRV's.
 	m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);
@@ -1019,6 +1059,11 @@ bool CpuDirector::Execute(int TPS)
 	// Easy computers: the pod marker for a hurt player (local games only).
 	m_Orders.SetPodHint((m_Tactics.GetBrain() == CpuTactics::EASY) && m_Tactics.IsConfigured() && !IsNetworkOn());
 	m_Orders.Execute(TPS);
+	if(IsNetworkOn() && GetCurWorld()==0 && vrv::orders::rules.ready)
+		for(int g=0;g<HoverAces::NUM_GROUPS;++g) {
+			const auto* s=vrv::orders::rules.values.data()+56+g*8;
+			m_Aces.SetSettings(g,{s[0],s[1],s[2],s[3],s[4],s[5],s[6],s[7]});
+		}
 	// The Esc menu's APC ground wait (the local or sole-host menu only).
 	m_Ai.SetApcWaitSeconds(m_Orders.ApcWaitSeconds());
 	m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);

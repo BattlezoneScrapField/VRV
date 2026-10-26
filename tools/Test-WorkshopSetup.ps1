@@ -17,6 +17,10 @@ function Assert([bool]$Condition, [string]$Message) {
 	if (-not $Condition) { throw $Message }
 }
 
+$orders=[IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Escape/vrv_escape_orders.cfg'))
+$ordersVersion=(Get-Content -LiteralPath (Join-Path $repo 'VERSION') -TotalCount 1).Trim()
+Assert ($orders.Contains('Title("VRV Orders '+$ordersVersion+'");')) 'In-game VRV Orders title does not match the packaged VERSION.'
+
 # The kit's files agree with each other.
 $cfg = Get-Content -LiteralPath (Join-Path $kit 'item\Mod.native.cfg') -Raw
 $ini = Get-Content -LiteralPath (Join-Path $kit 'item\Mod.ini') -Raw

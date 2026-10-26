@@ -159,7 +159,7 @@ public:
 	// The settings come from and show in the Esc menu (Instant Action).
 	void SetMenuOptions(bool On) { m_MenuOptions = On; }
 	// Talkative: units report VRV's orders on the radio too (UnitRadio).
-	bool Talkative(void) const { return m_Tail.settings.Talkative != 0; }
+	bool Talkative(void) const;
 	bool Shift4JustPressed(void) const { return (m_TurnCounter > 0) && (m_Shift4Turn == m_TurnCounter); }
 	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
 	// A computer turret on the base's Defend posts (AiDispatch hands them
@@ -191,6 +191,14 @@ public:
 	bool NativeCommandKey(int Key);
 	bool ToggleImmediateBuild(void);
 	void ApplyTacticalInput(int TPS);
+	void PollNetworkOptions();
+	void ApplyNetworkOrders(int TPS);
+	void PollForcedGoto();
+	bool TransferScoutOrders(bool Loading);
+	bool TransferScopedRules(bool Loading);
+	bool TransferSecureNav(bool Loading);
+	void NetworkAutomationStep(int TPS);
+	bool TransferNetworkOrders(bool Loading);
 	static void ClearTacticalInput(bool InterfaceReady = true);
 
 	// Esc > VRV Orders.
@@ -372,6 +380,14 @@ private:
 		int checked;    // the CMD_DONE check is logged
 		char odf[64];   // the unit under way
 	} m_Build;
+	struct NetworkAutomation {
+		AutoBuild build{};
+		int recycler=1,factory=3,next=2,immediate[2]={0,0};
+		int podTeam=-1,podNext=0,podDone=0,podCheck=0,selected=0;
+	};
+	NetworkAutomation m_NetworkAuto[MAX_TEAMS]{};
+	int m_AutomationTeam=0; // Temporary deterministic team context, never serialized.
+	void ExchangeAutomation(NetworkAutomation& State);
 	// Runtime state follows in HNT5/HNT6; menu observation fields stay local.
 	Handle m_BuildNamesRecycler; // the producers whose item names the menu shows
 	Handle m_BuildNamesFactory;
@@ -392,7 +408,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[74]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[78]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -497,8 +513,10 @@ private:
 	int m_TurretSecureShare;
 	int m_TurretSecureShareSeen;
 	enum { MAX_SCOUT_PAINTED = 16 };
-	Handle m_ScoutPainted[MAX_SCOUT_PAINTED];
-	int m_ScoutPaintTurn;
+	Handle m_ScoutPainted[MAX_TEAMS][MAX_SCOUT_PAINTED];
+	int m_ScoutPaintTurn[MAX_TEAMS];
+	int m_ForcedGotoUntil[MAX_FIGHTERS]{};
+	int m_ForcedNavUntil[MAX_FIGHTERS]{};
 	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
 	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
 	int m_ApcWaitSeconds; // saved by AiDispatch (APC block), not in this tail.
@@ -511,6 +529,7 @@ private:
 	int m_AutoBuildPanelKind; // local selected producer, never serialized.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.
+	int m_SecureNav[4]{}; // HNTO: separate turret/unit Nav switches and priorities.
 	Handle m_BaseNav[MAX_TEAMS];
 	bool m_BaseNavKnown[MAX_TEAMS];
 	float m_BaseNavPosition[3 * MAX_TEAMS];

@@ -19,6 +19,14 @@ Status: `todo`, `wip` (implemented, not yet seen in a played game), `done`
 (implemented and tested in game), `stock` (the 1.3 code already behaves this
 way), `data` (VSR's data files do it; nothing for the DLL).
 
+VRV owner request, 2026-10-26 (independent of VSR): a Thug without its own
+recycler/factory uses a living allied commander's base for turret Defend.
+An owned base remains preferred. Medics can escort and repair allied combat
+craft in both directions, with allied emergency base calls using the same
+thresholds as owned buildings. Idle baseless medics return to an allied
+recycler. Existing medic modes, manual orders and hostile-target exclusions
+still apply. Status: wip; automated decisions and paired gameplay are separate.
+
 ## 1. Network variables read by Strategy02
 
 VSR keeps the stock 1.3 meaning of ivar0-34 (`NV`) and adds the ones below.

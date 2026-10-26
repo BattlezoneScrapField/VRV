@@ -1,9 +1,10 @@
 <# Makes VRV's splash screens (splashscreen\*.png and *.jpg, vacuum34's art)
    into the pictures the game shows while it starts: build\splash\
    vrv_splash01.jpg and on, in the order of the number in each source name,
-   and intro.dds, the first one, for the very first start.
+   and intro.dds, the first one, for testing the encoder and the layout.
    src/shared/SplashScreen.cpp makes one of the JPEGs the DDS of the next
-   start at random (BC7 sRGB, as here).
+   start at random (BC7 sRGB, as here). The item ships only the JPEGs:
+   intro.dds is written in the player's profile at game start (T-377).
 
    Each is 1920x1080 like the stock intro.dds (art cut wider for the cinema
    keeps all of it, with black bars; smaller art scaled up); the game

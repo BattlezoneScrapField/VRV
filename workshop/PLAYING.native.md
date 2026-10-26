@@ -5,23 +5,29 @@ orders to your installed VSR maps and units.
 
 ## Start playing
 
+This candidate targets Steam's **Default Public Version**, game version
+**2.0.185**. Select that exact entry under **Game Versions & Betas**. The
+separate **community** and **communitypatch** branches have different native layouts.
+
 1. Subscribe to VRV, VSR and all required items. Let Steam finish downloading.
 2. Start Battlezone Combat Commander, open **Mods**, select **VRV** and let the
    game restart.
 3. Create a pilot in VRV's separate profile. Open **Instant Action** and choose
    a `[VRV]` map, or create a multiplayer game.
 
-No setup program or command is required. VRV reads the installed dependencies
-when a mission loads; after Steam updates them, start a new mission.
+No setup program or command is required. On startup VRV prepares compatible
+copies of installed maps, then returns to the menu or pilot login. After Steam
+updates a map dependency, restart VRV before playing its changed maps.
 
-Multiplayer players need matching VRV and dependency versions. Network command
-parity remains under development; see `CONTROLS.md` for supported orders.
-With one player hosting MPI, combat Hunt/Defend/Secure Pools and the turret,
-medic and scavenger role commands are available. Additional players disable
-these local tactical inputs; two-client synchronization is not verified.
+Multiplayer players need matching VRV and dependency versions. The 0.3.19
+candidate sends Hunt/Defend/Secure Pools, role orders, Follow, AutoBuild 0 and
+AutoPod 9 through native player command history. Joining players no longer
+disable these controls. Each team keeps its own production choices and switches.
+Paired gameplay and late-join acceptance still require a live test.
 
 In MPI, **Esc > Game** has **VRV Orders**, **Heal All** and full enemy/ally
-**Aces** controls at the upper right. A sole host can change live settings.
+**Aces** controls at the upper right. The host controls shared gameplay rules.
+Each player controls their own production choices, AutoBuild and AutoPod.
 **Restore VRV defaults** resets the controls, including quiet autonomous radio.
 
 ## Your files

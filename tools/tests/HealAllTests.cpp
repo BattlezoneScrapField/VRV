@@ -30,11 +30,13 @@ static Object objects[512];
 static Handle bases[MAX_TEAMS][8];
 static int checks, failures;
 static bool reversedScan;
+static bool alliedCommanders;
+static bool defending[512];
 
 static bool IsAround(Handle h) { return (h > 0) && (h < 512) && (objects[h].team != 0); }
 static bool IsAlive2(Handle h) { return IsAround(h) && objects[h].alive; }
 static int GetTeamNum(Handle h) { return objects[h].team; }
-static bool IsTeamAllied(int a, int b) { return a == b; }
+static bool IsTeamAllied(int a, int b) { return a == b || (alliedCommanders && ((a==1&&b==3)||(a==3&&b==1))); }
 static bool IsPlayer(Handle) { return false; }
 static bool IsCraftButNotPerson(Handle h) { return objects[h].craft; }
 static bool IsCraftOrPerson(Handle h) { return objects[h].craft || objects[h].person; }
@@ -99,7 +101,7 @@ class UnitDefense
 public:
 	bool HasJob(Handle) const;
 };
-bool UnitDefense::HasJob(Handle) const { return false; }
+bool UnitDefense::HasJob(Handle h) const { return h>0&&h<512&&defending[h]; }
 
 #include "heal_impl.inc"
 
@@ -117,7 +119,8 @@ static void Reset(HealAll &h)
 {
 	memset(objects, 0, sizeof(objects));
 	memset(bases, 0, sizeof(bases));
-	reversedScan=false;
+	reversedScan=false;alliedCommanders=false;
+	memset(defending,0,sizeof(defending));
 	for(int i = 0; i < 512; ++i)
 	{
 		objects[i].alive = true;
@@ -142,6 +145,50 @@ static UnitDefense defense;
 int main()
 {
 	HealAll h;
+	Check(h.GetSettings().Mode==HealAll::MODE_BASE,"Heal All defaults to repairing the base");
+	// Commander and Thug may own separate squads on one allied side.
+	for(int medicTeam:{1,3}) for(bool reversed:{false,true}) {
+		Reset(h);alliedCommanders=true;reversedScan=reversed;
+		const int patientTeam=medicTeam==1?3:1;
+		objects[1].team=medicTeam;objects[1].pos=Vector(600,0,0);
+		objects[450].team=patientTeam;objects[450].craft=true;objects[450].cls="CLASS_WALKER";
+		objects[450].pos=Vector(650,0,0);objects[450].health=.4f;
+		h.m_Settings.Mode=HealAll::MODE_MEDICS;h.m_Truck[0].job=1;
+		h.Plan(medicTeam,10,defense);
+		Check(h.m_Truck[0].role==HealAll::ROLE_MEDIC&&h.m_Truck[0].patient==450,
+			"commander and Thug medics both accept an allied heavy as their assigned patient");
+		h.LookMedic(0);
+		Check(objects[1].cmd==CMD_SERVICE&&objects[1].who==450,"allied patient assignment issues native Service in both directions");
+		Check(h.FieldMedic(450)==1,"allied assigned medics provide field supply coverage");
+		objects[450].team=2;h.m_Turn+=10;h.LookMedic(0);
+		Check(h.m_Truck[0].patient==0,"an allied patient captured by the enemy immediately loses medic coverage");
+		Reset(h);alliedCommanders=true;reversedScan=reversed;objects[1].team=medicTeam;
+		objects[2].team=patientTeam;bases[1][0]=0;bases[patientTeam][0]=2;objects[2].health=.5f;
+		Handle call=0;
+		Check(h.BaseCalls(medicTeam,&call,1)==1&&call==2,"allied recycler uses its emergency threshold for commander and Thug trucks");
+		objects[2].health=.8f;h.m_Truck[0].job=1;h.m_Truck[0].role=HealAll::ROLE_BASE;h.m_Truck[0].call=2;
+		Check(h.BaseCalls(medicTeam,&call,1)==1&&call==2,"allied emergency repairs continue above their start threshold until healed");
+		objects[2].health=1;objects[1].pos=Vector(600,0,0);h.m_Truck[0].role=HealAll::ROLE_NONE;
+		h.LookBase(0,10);
+		Check(objects[1].cmd==CMD_GO&&objects[1].where.x==0,"an idle baseless medic returns to its ally's recycler");
+		h.m_Turn+=10;
+		Check(!h.PlayerOrder(0,CMD_GO),"returning to an allied recycler preserves Heal All after the handoff window");
+		for(int mode:{HealAll::MODE_MEDICS,HealAll::MODE_DEFEND}) {
+			Reset(h);alliedCommanders=true;reversedScan=reversed;objects[1].team=medicTeam;
+			h.m_Settings.Mode=mode;h.m_Truck[0].job=1;
+			objects[451].team=patientTeam;objects[451].craft=true;objects[451].cls="CLASS_WINGMAN";
+			objects[451].pos=Vector(600,0,0);objects[451].health=.4f;defending[451]=true;
+			h.Plan(medicTeam,10,defense);
+			Check(h.m_Truck[0].patient==451,"Medics and Defend medics assign allied light craft in either ownership direction");
+			if(mode==HealAll::MODE_DEFEND) {
+				defending[451]=false;h.Plan(medicTeam,10,defense);
+				Check(h.m_Truck[0].patient==0,"Defend medics retain their order filter for allied patients");
+			}
+		}
+		Reset(h);alliedCommanders=true;objects[1].team=medicTeam;
+		objects[452]=objects[1];objects[452].team=patientTeam;objects[452].health=.5f;
+		Check(h.HealTarget(1)==452,"commander and Thug service trucks repair one another in Base mode");
+	}
 	for(bool reversed:{false,true}) {
 		Reset(h);reversedScan=reversed;h.m_Truck[0].job=1;
 		h.m_Settings.Mode=HealAll::MODE_MEDICS;

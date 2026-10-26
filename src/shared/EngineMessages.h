@@ -9,23 +9,24 @@
 #include <cstring>
 
 namespace vrv { namespace messages {
-// BZCC 2.0.206.10, x86. Addresses are RVAs: Steam/ASLR changes the base.
+// Public BZCC 2.0.185, x86. Addresses are RVAs: Steam/ASLR changes the base.
 // The live image, rather than Steam's encrypted on-disk .text, owns these
 // signatures. This function formats Betty HUD/chat text; the sound queue is
 // a separate function. No simulation state or ammunition is touched here.
-constexpr DWORD EngineTimestamp=0x6a92c7ff;
-constexpr DWORD EngineImageSize=0x0a9ff000;
-constexpr DWORD TextRva=0x001b3de2;
+constexpr DWORD EngineTimestamp=0x5cd3ca32;
+constexpr DWORD EngineImageSize=0x0a997000;
+constexpr DWORD TextRva=0x00197183;
 constexpr unsigned char TextEntry[]={0x55,0x8b,0xec,0x81,0xec,0x9c,0,0,0};
-constexpr unsigned char TextExit[]={0x8b,0x4d,0xfc,0x5f,0x5e,0x33,0xcd,0x5b,0xe8,0xb3,0x41,0xec,0xff,0xc9,0xc3};
+constexpr DWORD TextExitOffset=0xf4;
+constexpr unsigned char TextExit[]={0x8b,0x4d,0xfc,0x5f,0x5e,0x33,0xcd,0x5b,0xe8,0xc8,0xbb,0xed,0xff,0xc9,0xc3};
 // Dedicated Betty WAV event queue, traced independently of the text formatter.
 // Its slots point only to abetty*.wav templates; unit acknowledgements and
 // mission AudioMessage calls do not pass through this boundary.
-constexpr DWORD TriggerRva=0x001b3eef;
-constexpr unsigned char TriggerEntry[]={0xe8,0x6e,0xbf,0x08,0x00};
+constexpr DWORD TriggerRva=0x00197286;
+constexpr unsigned char TriggerEntry[]={0xe8,0xa2,0x3c,0x08,0x00};
 constexpr unsigned char TriggerCheck[]={0x83,0xf8,0x05,0x75,0x41};
-constexpr DWORD QueueHeadRva=0x004c6948,QueueTailRva=0x004c694c;
-constexpr DWORD QueueBeginRva=0x004c71e0,QueueEndRva=0x004c72e0;
+constexpr DWORD QueueHeadRva=0x0048e3d8,QueueTailRva=0x0048e3ac;
+constexpr DWORD QueueBeginRva=0x0048ec40,QueueEndRva=0x0048ed40;
 
 inline bool Readable(const void* address,size_t bytes)
 {
@@ -55,8 +56,8 @@ inline unsigned char* TextAddress(HMODULE module)
     auto* image=VerifiedImage(module);
     if(!image) return nullptr;
     auto* entry=image+TextRva;
-    if(!Readable(entry,0x10d) || std::memcmp(entry,TextEntry,sizeof(TextEntry)) ||
-       std::memcmp(entry+0xfe,TextExit,sizeof(TextExit))) return nullptr;
+    if(!Readable(entry,TextExitOffset+sizeof(TextExit)) || std::memcmp(entry,TextEntry,sizeof(TextEntry)) ||
+       std::memcmp(entry+TextExitOffset,TextExit,sizeof(TextExit))) return nullptr;
     MEMORY_BASIC_INFORMATION region={};
     VirtualQuery(entry,&region,sizeof(region));
     if(!(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return nullptr;
@@ -108,7 +109,8 @@ public:
         auto* image=entry_-TriggerRva;
         auto* head=reinterpret_cast<volatile LONG*>(image+QueueHeadRva);
         auto* tail=reinterpret_cast<volatile LONG*>(image+QueueTailRva);
-        if(!Readable(const_cast<const LONG*>(head),8)) return false;
+        if(!Readable(const_cast<const LONG*>(head),sizeof(LONG)) ||
+           !Readable(const_cast<const LONG*>(tail),sizeof(LONG))) return false;
         MEMORY_BASIC_INFORMATION region={};
         VirtualQuery(const_cast<const LONG*>(head),&region,sizeof(region));
         if(!(region.Protect&(PAGE_READWRITE|PAGE_WRITECOPY|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;

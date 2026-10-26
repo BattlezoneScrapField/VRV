@@ -25,7 +25,8 @@ foreach ($guard in @('localAutomation && m_MenuOptions', 'localInputs && (IFace_
 	'if(m_ReactiveGoto && localInputs)')) {
 	Assert ($execute.Contains($guard)) "Local input/build guard missing: $guard"
 }
-Assert ($execute.Contains('const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput());')) 'MPI menu/build automation requires sole-host simulation authorization.'
+Assert ($execute.Contains('const bool localAutomation = localInputs || (GetCurWorld()==0 && CanUseTacticalInput() && !nativeNetwork);') -and
+    $execute.Contains('if(m_ReactiveGoto && nativeNetwork && GetCurWorld()==0) NetworkAutomationStep(TPS);')) 'Native MPI automation runs per team in world zero; local menus never drive it directly.'
 # Native Hunt is a synchronized engine command, so the lockstep world adopts it
 # on every peer; the seats that decide sectors and roles come from craft state.
 Assert ($execute.Contains('if(localInputs || (GetCurWorld() == 0)) AdoptHunts(TPS);')) 'The lockstep world must adopt native Hunt orders in MPI, not only a local game.'
@@ -102,7 +103,7 @@ $clearMethod = [regex]::Match($orders, '(?s)void UnitOrders::ClearTacticalInput\
 \}').Value
 Assert ($clearMethod.Contains('PodToggleRequest() = false;')) 'Mission reset must clear a pending Auto Pod request.'
 $applyInput=[regex]::Match($orders,'(?s)void UnitOrders::ApplyTacticalInput\(.*?\n\}').Value
-Assert ($applyInput.Contains('if(GetCurWorld() != 0) return;') -and $applyInput.Contains('if(PodToggleRequest())') -and $applyInput.Contains('ToggleAutoPods();')) 'The simulation world must consume the Auto Pod request exactly once.'
+Assert ($applyInput.Contains('if(GetCurWorld() != 0) return;') -and $applyInput.Contains('const bool podRequest=PodToggleRequest();PodToggleRequest()=false;') -and $applyInput.Contains('ToggleAutoPods();')) 'The simulation world must consume the Auto Pod request exactly once.'
 Assert ($applyInput.Contains('if(!CanUseTacticalInput()) { ClearTacticalInput(); return; }')) 'A joining player must invalidate the pending Auto Pod request.'
 Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'mod\Data\Config\Game\bzgame_command.cfg'))) 'Generate a panel from the user installation; do not ship a copied game UI.'
 Assert ($heal.Contains('if(m_Truck[i].h == h)')) 'Discovering an existing medic must preserve its job.'
@@ -113,7 +114,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG25;') -and $orders.Contains('if(hasNetwork) tag=kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -153,9 +154,10 @@ Assert ($shieldHud -and -not $shieldHud.Contains('ShieldOf(')) 'The shield and t
 # Auto Target sets the player's target on this machine alone: with other
 # players it would part their weapons.
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n\}').Value
-Assert ($execute.Contains("if(CanUseTacticalInput())`n`t`t`tUpdateAutoTarget(localTeam, TPS);") -or $execute.Contains("if(CanUseTacticalInput())`r`n`t`t`tUpdateAutoTarget(localTeam, TPS);")) 'Auto Target runs only in a local game or for a sole MPI host.'
+Assert ($orders.Contains('vrv::orders::stream.Queue({4,best & 0xfffff})') -and
+    $orders.Contains('SetUserTarget(team,target);')) 'MPI Auto Target proposals must enter native history before changing any team target.'
 # HNTI: every team's Secure Pools mode reaches a joining player.
-Assert ($orders.Contains('int tag = kTAIL_TAG21;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+Assert ($orders.Contains('int tag = kTAIL_TAG25;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
 # HNTJ: each Heal All truck's handoff window (the turn of its last order)
 # reaches a joining player, who would otherwise end a medic's job on a
@@ -277,6 +279,7 @@ inline bool Write(void *Data, int Bytes) { return Write((const void *)Data, Byte
 template<class T> bool Read(T *Data, int Count) { return Read((void *)Data, Count * (int)sizeof(T)); }
 template<class T> bool Write(T *Data, int Count) { return Write((const void *)Data, Count * (int)sizeof(T)); }
 void ConvertHandles(Handle *Data, int Count);
+bool GetOutputPath(size_t&,wchar_t*);
 '@
 	[IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'), $shim, [Text.Encoding]::ASCII)
 	$fixture = Join-Path $PSScriptRoot 'tests\OrderStateTests.cpp'
@@ -292,7 +295,7 @@ void ConvertHandles(Handle *Data, int Count);
 	$uiImplementation = ([regex]::Matches($orders, '(?m)^static const char \*kOPT_[^\r\n]+;') | ForEach-Object Value) -join "`n"
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^static const int kREPAIR_PERCENT_MIN[^\r\n]+;').Value
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^enum \{ kTURRET_SECURE_SHARE_DEFAULT[^\r\n]+;').Value
-	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS','kTURRET_DEFEND_SHARE_DEFAULT')) {
+	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS','kTURRET_DEFEND_SHARE_DEFAULT','kGOTO_FIGHTING','kNEW_GOTO_DISTANCE','kCTRL_NAV_SECONDS','kFORCE_WINDOW_SECONDS')) {
 		$uiImplementation += "`n" + [regex]::Match($orders,'(?m)^static const (?:float|int) '+$constant+'[^\r\n]+;').Value
 	}
 	$uiImplementation += "`n" + (Method $orders 'void UnitOrders::StartNewUnits(')
@@ -300,6 +303,11 @@ void ConvertHandles(Handle *Data, int Count);
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<Handle> CaptureLocalSelection(')
 	$uiImplementation += "`n" + (Method $orders 'static bool IncompatibleHuntSelection(')
 	$uiImplementation += "`n" + (Method $orders 'static bool CanUseTacticalInput(')
+	$uiImplementation += "`n" + (Method $orders 'static bool NetworkSharedOption(')
+	$uiImplementation += "`n" + (Method $orders 'bool UnitOrders::Talkative(')
+	foreach($signature in @('void UnitOrders::PollNetworkOptions(', 'void UnitOrders::ApplyNetworkOrders(', 'void UnitOrders::ExchangeAutomation(')) {
+		$uiImplementation += "`n" + (Method $orders $signature)
+	}
 	$uiImplementation += "`n" + [regex]::Match($orders,'(?s)struct SoloTacticalCommand\s*\{.*?\};').Value
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &SoloTacticalQueue(')
 	$uiImplementation += "`n" + (Method $orders 'static std::vector<SoloTacticalCommand> &PublishedTacticalCommands(')
@@ -313,12 +321,12 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 \}').Value }
 	if($orders.Contains('static int &AutoBuildToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
 	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
-	foreach($name in @('HUNT','DEFEND','SECURE')) {$uiImplementation += "`n" + [regex]::Match($orders,"(?m)^static const char \*k$($name)_VAR[^\r\n]+;").Value}
+	foreach($name in @('HUNT','DEFEND','SECURE','FORCE_GOTO')) {$uiImplementation += "`n" + [regex]::Match($orders,"(?m)^static const char \*k$($name)_VAR[^\r\n]+;").Value}
 	if($orders.Contains('bool UnitOrders::NativeCommandKey(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::NativeCommandKey(') }
 	else { $uiImplementation += "`nbool UnitOrders::NativeCommandKey(int) {return false;}`n" }
 	if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::ToggleImmediateBuild(') }
 	$uiImplementation+="`n"+(Method $orders 'void UnitOrders::ToggleAutoPods(')
-	foreach($signature in @('void UnitOrders::ClearTacticalInput(', 'void UnitOrders::PollTacticalInput(', 'void UnitOrders::ApplyTacticalInput(', 'int UnitOrders::StartRoleOrder(', 'int UnitOrders::ApplyTacticalOrder(', 'void UnitOrders::FollowAimed(', 'void UnitOrders::PollNativeFollow(', 'int UnitOrders::StartFollowOrder(', 'bool UnitOrders::Load(')) {
+	foreach($signature in @('void UnitOrders::ClearTacticalInput(', 'void UnitOrders::UpdateFighter(', 'void UnitOrders::PollForcedGoto(', 'void UnitOrders::PollTacticalInput(', 'void UnitOrders::ApplyTacticalInput(', 'int UnitOrders::StartRoleOrder(', 'int UnitOrders::ApplyTacticalOrder(', 'void UnitOrders::FollowAimed(', 'void UnitOrders::PollNativeFollow(', 'int UnitOrders::StartFollowOrder(', 'bool UnitOrders::Load(')) {
 		$uiImplementation += "`n" + (Method $orders $signature)
 	}
 	if($orders.Contains('static std::vector<Handle> CaptureTacticalSelection(')) { $uiImplementation += "`n" + (Method $orders 'static std::vector<Handle> CaptureTacticalSelection(') }

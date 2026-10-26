@@ -1,44 +1,9 @@
-[h2]VRV 0.3.17 - tactical automation and perimeter defense[/h2]
+[h2]VRV 0.3.19 - native MPI command candidate[/h2]
 [list]
-[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Service Pod (9) toggle reliably in multiplayer across worlds with immediate caption updates.
-[*][b]Command Input ABI[/b]: Native command dispatch fixed for release builds, keeping keys 1-0 and Tab/Space working in every build configuration.
-[*][b]Perimeter Defense[/b]: Secure Pools in Aggressive mode (now default) forms an evenly spaced ring of turrets around enemy bases outside defensive weapon reach.
-[*][b]Defend Turret Repairs[/b]: Damaged Defend turrets retreat to nearby service trucks or depots for repair and return to station.
-[*][b]Extreme Score Guard[/b]: Fixed the negative score bug (-2147483647) on kills with proper ODF cost fallback.
-[*][b]Betty Radio Mute[/b]: Betty Off toggle in Instant Action and MPI silences spoken radio announcements and clears queued events.
+[*]Hunt 6, Defend 7, Secure Pools 8, Follow, producer AutoBuild 0 and Recycler AutoPod 9 use native synchronized player command history on public BZCC 2.0.185.
+[*]Each team retains its own producer choices, automation switches and replicated selection guard after another player joins.
+[*]Live VRV rules, Heal All, Jet and hover ace settings are shared through the same input history. Auto Target proposals apply only after replay.
+[*]HNTM saves team automation and partially transmitted selections for save/load and late join while preserving older save prefixes.
+[*]Retains the public185 SDK/event/physics adapters and startup preparation of installed maps from 0.3.18.
 [/list]
-[h2]VRV 0.3.16 - network games[/h2]
-[list]
-[*][b]No stalls[/b]: a network game loads every kind of object before it starts; VRV's wrecks, jet puffs and shield glints loaded later and the game hitched at the first of each (console: UHOH: MP late-loading). They load with the game now.
-[*][b]With other players[/b]: Auto Target only in local games and for a sole host (it set the target on one machine only); every team's Secure Pools mode and every shield reach a joining player correctly.
-[*]The main menu's VRV settings no longer print Error : (col 15) Numeric value required.
-[*]Known: a jet burn in a network game can show a small jump (the game simulates your craft ahead without the push).
-[/list]
-[h2]VRV 0.3.15 - the HUD at every scale[/h2]
-[list]
-[*][b]HUD at every scale[/b]: the jet's band by the ammo gauge, your shield's band along the hull gauge and the target's bars along the target view are made for the HUD scale the game started with (Options, 1.0 to 5.0): every piece on whole pixels, each texture as many pixels as it is drawn. At 2.0 they look as before; the target's bars meet the view's edges to the pixel at any scale.
-[*][b]After a HUD scale change[/b] the game restarts itself; VRV then wrote into the main game profile instead of its own VRV profile, lost its HUD and files for that mission and left its splash screen and Options screen in the main profile's addon folder. VRV now always uses its own profile and removes those files.
-[/list]
-[h2]VRV 0.3.14 - Jet & Shield Update[/h2]
-[list]
-[*][b]Jet[/b] (Esc > Play > Jet): Alt, two keys of your choice, or Special Weapon on a craft without a special weapon, fires a thruster under the hull: 60 m/s each second for 0.6 s along the craft's own up, then a cooldown of up to 10 s, as long as the share of the burn you used. A HUD band beside the ammo gauge shows it, and works in network games too. Each race has its own soft whoosh, in the style of the early 2000s, and a thin trail of puffs in its colours.
-[*][b]Shields[/b] for every craft but pilots: 10 % of the hull that takes the hits first, whole again 60 s after the last hit. Purple glints on the hull when it is hit, breaks or comes back, and a faint purple flash when yours returns. Your shield is a band along the hull gauge, as thick as the jet's, filling from the top.
-[*][b]Target view[/b]: the target's hull (red; an ally's green, with its ammo in blue) along the top of the game's target camera view and its shield along the bottom, sized by your view settings and UI scale. The bar under the reticle is gone.
-[*][b]Computer turrets[/b] stand on their base's Defend posts from the start: no Secure Pools in the first four minutes, nearer posts where the far ones have no ground.
-[*][b]Heal All medics[/b] die last: alone, outnumbered or ahead of their side they fall back behind the friendly front; they follow a fighting patient from behind and repair nobody next to an enemy.
-[*]Every wreck burns where its own mesh has a point for it; no stock crash model beside the wreck of a craft the map or a save placed. Hunters climbing cliff walls come down. Build sparks like welding sparks. VRV settings in the main menu's Options.
-[/list]
-[h2]VRV 0.3.13 - burnt-out wrecks, a quiet red screen, 154 splash screens[/h2]
-[list]
-[*][b]Wrecks[/b]: a hover or tracked craft that dies leaves its wreck, dark and burnt out, with the craft's own name. It is thrown with the craft's speed, tumbles and bounces on its hull's real shape, never stays standing on its nose, and ends in a fireball, an orange fire ring over the ground, a glowing ball, a ring that faces you and a dust splash. Tracked craft are thrown higher and flip toward where they drove (onto a side when they stood) and end in a bigger blast. Far away, a wreck's end is heard as distant thunder.
-[*][b]Walkers[/b] keep their death animation and die in the heaviest blast, like a small bomb.
-[*][b]Esc > Play > Screen[/b]: the red screen when you are hit - strength, length, colour (25 %, 0.1 s by default; 0 % none, also under heavy fire, from the next start) - and service and ammo pod flashes.
-[*][b]154 splash screens[/b] (from 19), carried as JPEGs: 43 MB instead of 320 MB.
-[*][b]Secure Pools[/b] (8) sends turrets out again; with Aggressive none went. [b]Talkative AI[/b] (computer taunts) is off by default. Turret Defend Deepness 100 %.
-[/list]
-[h2]VRV 0.3.12 - autonomous from the start, computer bases with their core at the back[/h2]
-[list]
-[*][b]Autonomous from the start[/b]: every craft of your starting force but the scavengers (they already go by themselves) takes the job a new unit of its kind would: combat craft Defend or Hunt, artillery Defend, turrets the New turrets job, service trucks Heal All. A craft you order in the first seconds keeps your order; New units Off leaves them as the game made them. Only the recycler is left for you to deploy.
-[*][b]Computer bases[/b] keep power plants and other important buildings behind the recycler, close together, never ahead of its line; the base faces the nearest enemy base instead of a player flying about. The tactics' plants and relay bunkers stand behind the pool and its tower.
-[*][b]Heal All base calls[/b] come sooner: recycler below 65 % (was 50 %), factory 50 % (was 30 %), any other building 35 % (was never). A profile with the old defaults takes the new ones once.
-[/list]
+Local test candidate. Native ABI/controller/save fixtures and a real engine load are separate from paired gameplay and late-join acceptance. The paired test remains required; no full IA/MPI parity claim.

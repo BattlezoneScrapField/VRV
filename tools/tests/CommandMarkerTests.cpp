@@ -1,0 +1,218 @@
+#include "EngineCommandMarker.h"
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <set>
+#include <utility>
+
+using namespace vrv::marker;
+static int checks=0,stockCalls=0,submissions=0,unlocks=0;
+static int vertexCount=0,indexCount=0,stride=0,seenTexture=0;
+static bool failVertices=false,failIndices=false,failAllocation=false,room=true;
+static unsigned seenEax=0,seenEcx=0,seenEdx=0,seenFlags=0;
+static float seenX87=0,seenXmm=0;
+static void* finishedItem=nullptr;
+static void* nativeSite=nullptr;
+static Vertex outputVertices[280];
+static std::uint16_t outputIndices[420];
+static unsigned char renderItem[0x140];
+static void Check(bool ok,const char* why) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);}}
+static bool Near(float a,float b) {return std::fabs(a-b)<0.0005f;}
+static float Height(float x,float z) {return x*0.25f-z*0.125f;}
+static float BadHeight(float,float) {return std::numeric_limits<float>::quiet_NaN();}
+static void Camera(Point& p) {p={0,10,-20};__asm {fninit} __asm {xorps xmm0,xmm0}}
+static bool __fastcall Room(int,int) {return room;}
+__declspec(naked) static Vertex* FakeVertices() {
+    __asm {
+        mov vertexCount,ecx
+        mov stride,edx
+        mov eax,[esp+8]
+        mov dword ptr [eax],7
+        mov eax,[esp+12]
+        mov dword ptr [eax],0x1234
+        xor eax,eax
+        cmp failVertices,0
+        jne done
+        lea eax,outputVertices
+    done:
+        ret
+    }
+}
+__declspec(naked) static std::uint16_t* FakeIndices() {
+    __asm {
+        mov indexCount,ecx
+        mov dword ptr [edx],11
+        mov eax,[esp+4]
+        mov dword ptr [eax],0x5678
+        xor eax,eax
+        cmp failIndices,0
+        jne done
+        lea eax,outputIndices
+    done:
+        ret
+    }
+}
+static void __fastcall Unlock(int handle) {Check(handle==0x1234 || handle==0x5678,"correct native unlock handle");++unlocks;}
+static void* __cdecl Allocate(unsigned bytes) {Check(bytes==sizeof(renderItem),"native render item size");return failAllocation?nullptr:renderItem;}
+static void* __fastcall Construct(void* item,void*) {Check(item==renderItem,"constructor receives ECX item");return item;}
+static void __fastcall Material(void* item,void*,int texture,int material,unsigned flags,int explicitFlags) {
+    Check(item==renderItem && material==0 && (flags&0xc29c)==0xc29c && explicitFlags==1,"native material ABI and depth flags");seenTexture=texture;
+}
+static void __fastcall DrawItem(void* item,void*,int vertices,int indices,int firstVertex,int count,int total,int firstIndex,int triangles) {
+    Check(item==renderItem && vertices==0x1234 && indices==0x5678 && firstVertex==7 && firstIndex==11 &&
+        count==vertexCount && total==count && triangles==indexCount/3,"native indexed draw ABI and ranges");++submissions;
+}
+static void __fastcall Finish(void* item,void*) {finishedItem=item;}
+static int __fastcall FindSprite(const char* name) {Check(!std::strcmp(name,"square.1"),"white square sprite lookup");return 0;}
+__declspec(naked) static void Stock() {
+    __asm {
+        inc stockCalls
+        mov seenEax,eax
+        mov seenEcx,ecx
+        mov seenEdx,edx
+        ret
+    }
+}
+// Match the reviewed terrain caller: five stack words, native EDX sprite,
+// then CALL at 19ea48 and ADD ESP,14h. Preserve the original entry registers
+// even on the fallback path; graphics callbacks deliberately destroy FP state.
+__declspec(naked) static void Invoke(const float*,const Point*,float) {
+    __asm {
+        push ebp
+        mov ebp,esp
+        push ebx
+        push esi
+        push edi
+        fld1
+        mov eax,0x40500000
+        movd xmm0,eax
+        push offset resumed
+        push 0x22222222
+        push 0x11111111
+        push [ebp+16]
+        push [ebp+12]
+        push [ebp+8]
+        mov eax,0x76543210
+        mov ecx,0xabcdef12
+        mov edx,0x23456789
+        stc
+        jmp dword ptr [nativeSite]
+    resumed:
+        mov seenEax,eax
+        mov seenEcx,ecx
+        mov seenEdx,edx
+        pushfd
+        pop seenFlags
+        fstp seenX87
+        movss seenXmm,xmm0
+        pop edi
+        pop esi
+        pop ebx
+        pop ebp
+        ret
+    }
+}
+static void SetBackend() {
+    backend={reinterpret_cast<void*>(Room),reinterpret_cast<void*>(FakeVertices),reinterpret_cast<void*>(Unlock),
+        reinterpret_cast<void*>(FakeIndices),reinterpret_cast<void*>(Unlock),reinterpret_cast<void*>(Allocate),
+        reinterpret_cast<void*>(Construct),reinterpret_cast<void*>(Material),reinterpret_cast<void*>(DrawItem),
+        reinterpret_cast<void*>(Finish),reinterpret_cast<void*>(FindSprite)};
+}
+int main() {
+    const float color[4]={0.2f,0.4f,1,0.8f};const Point center{0,0,0},camera{0,10,-20};Mesh mesh;
+    // Independent glyph oracle: expected filled cells, not the implementation's bit rows.
+    const char* glyphs[]={
+        "..#../.##../..#../..#../..#../..#../.###.",
+        ".###./#...#/....#/...#./..#../.#.../#####",
+        "####./....#/....#/.###./....#/....#/####.",
+        "...#./..##./.#.#./#..#./#####/...#./...#.",
+        "#####/#..../#..../####./....#/....#/####.",
+        ".###./#..../#..../####./#...#/#...#/.###.",
+        "#####/....#/...#./..#../.#.../.#.../.#...",
+        ".###./#...#/#...#/.###./#...#/#...#/.###.",
+        ".###./#...#/#...#/.####/....#/....#/.###.",
+        "..#.. .###./.##.. #...#/..#.. #..##/..#.. #.#.#/..#.. ##..#/..#.. #...#/.###. .###."
+    };
+    for(int slot=1;slot<=10;++slot) {
+        Check(Slot(1u<<(slot-1))==slot,"F-slot bit identity");
+        Check(Build(slot,center,camera,3.5f,color,0.5f,0.5f,Height,mesh),"all ten slot meshes build");
+        std::set<std::pair<int,int>> expected,actual;int x=0,y=0;
+        for(const char* p=glyphs[slot-1];*p;++p) {if(*p=='/') {x=0;++y;} else {if(*p=='#') expected.emplace(x,y);++x;}}
+        const float halfWidth=slot==10?5.5f:2.5f;
+        for(int i=0;i<mesh.vertexCount;i+=4) {
+            const auto& a=mesh.vertices[i];const auto& b=mesh.vertices[i+1];const auto& c=mesh.vertices[i+2];
+            actual.emplace(static_cast<int>(std::lround(a.x+halfWidth)),static_cast<int>(std::lround(3.5f-a.z)));
+            Check(Near(b.x-a.x,1) && Near(a.z-c.z,1),"each visible pixel is a separate square");
+            Check((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z)>0,"triangles face upward");
+        }
+        Check(actual==expected,"mesh matches independent 5x7 digit oracle");
+        Check(mesh.indexCount==static_cast<int>(expected.size())*6,"exact glyph triangle count");
+        for(int i=0;i<mesh.vertexCount;++i) {
+            const auto& a=mesh.vertices[i];Check(Near(a.y,Height(a.x,a.z)+0.12f),"every corner follows sloped terrain");
+            Check(a.u==0.5f && a.v==0.5f && a.b==1 && a.a==0.8f,"constant texel prevents digit texture filtering");
+        }
+        for(int i=0;i<mesh.indexCount;++i) Check(mesh.indices[i]<mesh.vertexCount,"indices stay inside bounded mesh");
+    }
+    Check(Slot(0)==0 && Slot(3)==0 && Slot(1024)==0,"empty/mixed/unsupported groups have no misleading digit");
+    Check(Build(4,center,{20,10,0},3.5f,color,0.5f,0.5f,Height,mesh),"camera rotation builds");
+    Check(Near(mesh.vertices[1].z-mesh.vertices[0].z,1),"camera-facing right rotates with view");
+    Check(Build(4,center,center,3.5f,color,0.5f,0.5f,Height,mesh),"overhead camera has deterministic orientation");
+    Check(!Build(0,center,camera,3,color,0.5f,0.5f,Height,mesh) && !mesh.vertexCount,"invalid slot resets mesh");
+    Check(!Build(4,center,camera,0,color,0.5f,0.5f,Height,mesh),"zero size falls back");
+    Check(!Build(4,center,camera,3,color,0.5f,0.5f,BadHeight,mesh) && !mesh.indexCount,"invalid terrain discards partial geometry");
+    const float nan=std::numeric_limits<float>::quiet_NaN();
+    Check(!Build(4,{nan,0,0},camera,3,color,0.5f,0.5f,Height,mesh),"invalid position falls back");
+    Check(!Build(4,center,camera,3,color,nan,0.5f,Height,mesh),"invalid UV falls back");
+
+    using namespace vrv::messages;
+    auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
+    Check(image!=nullptr,"reserve relocated native image");
+    const DWORD sites[]={0x19ea48,0x2817b4,0x2c73d0,0x2c7680,0x2c76c0,0x2cdcc0,0x2cde60,0x32df68,0x2c93c0,0x2c9440,0x2c93e0,0x2c9500,0x281ec5};
+    const unsigned char signatures[][8]={
+        {0xe8,0x67,0x2d,0x0e,0,0x83,0xc4,0x14},{0x55,0x8b,0xec,0x8b,0xca,0x51,0xf3,0x0f},
+        {0x85,0xc9,0x7e,0x0b},{0x55,0x8b,0xec,0x56,0x57,0x8b,0x7d,0x0c},{0x56,0x8b,0xf1,0x80,0x7e,0x1e,0,0x74},
+        {0x53,0x8b,0xdc,0x83,0xec,8,0x83,0xe4},{0x56,0x8b,0xf1,0x80,0x7e,0x1c,0,0x74},{0x55,0x8b,0xec},
+        {0x56,0x8b,0xf1,0xe8,0x68,0xf6,0xff,0xff},{0x55,0x8b,0xec,0xa1},{0x55,0x8b,0xec,0x8b,0x45,8,0x89,0x81},
+        {0x55,0x8b,0xec,0x83,0xec,8,0xa1},{0x55,0x8b,0xec,0x83,0xec,0x14,0xa1}};
+    for(DWORD rva:{0u,0xa8b2000u,0xa8b5000u}) Check(VirtualAlloc(image+rva,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit fixture data page");
+    for(size_t i=0;i<std::size(sites);++i) {
+        Check(VirtualAlloc(image+(sites[i]&~4095u),4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit fixture code page");
+        std::memcpy(image+sites[i],signatures[i],8);
+    }
+    auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
+    auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
+    nt->FileHeader.Machine=IMAGE_FILE_MACHINE_I386;nt->FileHeader.TimeDateStamp=EngineTimestamp;
+    nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt->OptionalHeader.SizeOfImage=EngineImageSize;
+    *reinterpret_cast<int*>(image+0xa8b2ecc)=1;
+    auto* sprite=image+0xa8b5ed0;*reinterpret_cast<int*>(sprite)=0x1357;
+    for(int offset:{4,12}) *reinterpret_cast<float*>(sprite+offset)=0.25f;
+    for(int offset:{20,28}) *reinterpret_cast<float*>(sprite+offset)=0.75f;
+    auto module=reinterpret_cast<HMODULE>(image);NativeMarker hook;
+    Check(!hook.Install(module,nullptr,Camera) && !hook.Install(module,Height,nullptr),"missing callbacks refuse installation");
+    ++nt->FileHeader.TimeDateStamp;Check(!hook.Install(module,Height,Camera),"unreviewed engine refuses installation");--nt->FileHeader.TimeDateStamp;
+    for(DWORD site:sites) {image[site]^=1;Check(!hook.Install(module,Height,Camera),"each native signature is validated");image[site]^=1;}
+    Check(hook.Install(module,Height,Camera) && hook.Install(module,Height,Camera),"install relocated hook idempotently");
+    Jump(image+0x2817b4,Stock);image[0x19ea50]=0xc3;nativeSite=image+0x19ea48;SetBackend();
+    selectedSlot=4;Invoke(color,&center,3);
+    Check(submissions==1 && stockCalls==0 && finishedItem==renderItem && stride==36 && seenTexture==0x1357,"actual bridge submits digit through native ABI");
+    Check(seenEax==0x76543210 && seenEcx==0xabcdef12 && seenEdx==0x23456789,"successful draw preserves caller registers");
+    Check(seenX87==1 && seenXmm==3.25f,"actual bridge restores x87 and XMM state");
+    // ADD ESP,14h follows the hook and owns the caller's final flags.
+    Check((seenFlags&0x400)==0,"caller direction flag is preserved");
+    selectedSlot=0;Invoke(color,&center,3);
+    Check(stockCalls==1 && submissions==1 && seenEax==0x76543210 && seenEdx==0x23456789,"fallback tail-calls original with intact native arguments");
+    selectedSlot=4;
+    for(int failure=0;failure<5;++failure) {
+        room=failure!=0;failVertices=failure==1;failIndices=failure==2;failAllocation=failure==3;
+        groundHeight=failure==4?BadHeight:Height;const int before=stockCalls;
+        Invoke(color,&center,3);Check(stockCalls==before+1 && submissions==1,"resource/terrain failures retain native marker");
+    }
+    room=true;failVertices=failIndices=failAllocation=false;groundHeight=Height;
+    Invoke(nullptr,&center,3);Check(submissions==1,"bad color pointer is rejected before read");
+    image[0x19ea48]^=1;Check(!hook.Remove(),"foreign patch is never overwritten");image[0x19ea48]^=1;
+    Check(hook.Remove() && hook.Remove() && !std::memcmp(image+0x19ea48,signatures[0],5) && selectedSlot==0,"removal restores exact stock call and clears selection");
+    std::memcpy(image+0x2817b4,signatures[1],8);
+    Check(hook.Install(module,Height,Camera) && hook.Remove(),"next mission can reinstall marker");
+    VirtualFree(image,0,MEM_RELEASE);
+    std::printf("PASS: %d command marker checks.\n",checks);
+}

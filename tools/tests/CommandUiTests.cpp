@@ -8,14 +8,19 @@
 #include <limits.h>
 #include <set>
 #include <algorithm>
+#include <memory>
+#include <cmath>
 #define private public
 #include "UnitOrders.h"
 #include "UnitRadio.h"
 #include "EngineCommandInput.h"
+#include "CommandMarker.h"
 #undef private
 #include "ControllerFixtureInit.h"
+#include "EngineOrderStream.h"
+bool GetOutputPath(size_t& size,wchar_t*) {size=0;return false;}
 
-struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; };
+struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; };
 static std::vector<Object> objects;
 static std::map<std::string, int> values;
 static std::map<std::string, bool> active;
@@ -70,9 +75,14 @@ static bool ImServer() { return server; }
 static int CountPlayers() { return players; }
 static int GetCurWorld() { return world; }
 static int GetLocalPlayerTeamNumber() { ++localTeamReads; return 1; }
+static bool remoteThug=false;
+static int GetCommanderTeam(int team) {return remoteThug && team==2 ? 1 : team;}
 static int GetTeamNum(Handle h) { return ObjectFor(h).team; }
 static int GetGroup(Handle h) { return ObjectFor(h).group; }
 static Handle GetPlayerHandle(int) { return HandleFor(1); }
+static bool IsTeamAllied(int a,int b) {return a==b;}
+static bool IsVisibleTo(Handle,int) {return true;}
+static void SetUserTarget(int,Handle) {}
 // This fixture has one human team; the teamplay query only has to exist for
 // the sliced IsHumanTeam to compile, and it reports no alliance.
 static bool IsTeamplayOn() { return false; }
@@ -90,6 +100,15 @@ enum { Get_GOClass, Get_CFG };
 enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFEND,
 	CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_RESCUE, CMD_RECYCLE, CMD_STOP, CMD_SCAVENGE,
 	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE };
+static Handle GetCurrentWho(Handle h) {return ObjectFor(h).who?HandleFor(ObjectFor(h).who):0;}
+static float enemyShot=1,forcedWhere=0;
+static int reactiveAttacks=0;
+static float GetLastEnemyShot(Handle) {return enemyShot;}
+static Handle GetWhoShotMe(Handle) {return HandleFor(1);}
+static Vector GetCurrentCommandWhere(Handle) {return Vector(forcedWhere,0,0);}
+static void GetPosition(Handle,Vector& p) {p=Vector();}
+static void Attack(Handle,Handle,int) {++reactiveAttacks;}
+bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
 static void SetCommand(Handle h, int command, int priority) {
 	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
 	if(!strcmp(ObjectFor(h).cls,"CLASS_APC")) return; // Native APC can consume unsupported Hunt before the next dispatch tick.
@@ -133,7 +152,11 @@ void UnitDefense::Cancel(Handle h) {if(h==existingDefense) existingDefense=0;}
 bool UnitDefense::HasJob(Handle h) const {return h==existingDefense;}
 int UnitDefense::StartSecureUnits(int team, const Handle *, int Count, const Handle *, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedUnits += Count; return Count; }
 int UnitDefense::StartSecureTurrets(int team, const Handle *, int Count, const Handle *, int, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedTurrets += Count; return Count; }
-UnitOrders::UnitOrders() { InitOrdersFixture(*this); m_PanelMode = -1; m_ReactiveGoto = 1; m_Tail.settings.RepairPercent = 10; m_TurretSecureShare = 50; m_DefendDeepness=40; }
+UnitOrders::UnitOrders() { InitOrdersFixture(*this); m_PanelMode = -1; m_ReactiveGoto = 1; m_Tail.settings.RepairPercent = 10; m_TurretSecureShare = 50; m_DefendDeepness=40;
+    for(auto& state:m_NetworkAuto) {state=NetworkAutomation{};state.build.producer=2;state.build.item=3;}
+	
+	
+}
 UnitOrders::~UnitOrders() {}
 UnitRadio::UnitRadio() { memset(this, 0, sizeof(*this)); }
 enum { DLL_TEAM_SLOT_RECYCLER };
@@ -145,6 +168,7 @@ static Handle GetObjectByTeamSlot(int team,int) {
 static bool PodODF(Handle h,char *out,size_t size) {if(!h || !podAvailable)return false;strcpy_s(out,size,"ispserv");return true;}
 static void TellOwner(Handle,const char *) {++pods;}
 void UnitOrders::FlushOptions() {}
+void UnitOrders::ShowBuildNames() {}
 void UnitOrders::StackIntoSameGroup(Handle) {}
 bool UnitOrders::NeedScrapKeeper(int,Handle,int) const { return false; }
 bool HuntTactics::HasJob(Handle) const {return false;}
@@ -153,6 +177,8 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 	hunted+=(int)units.size(); huntTeam=team; huntMode=mode; huntTPS=tps; huntRepair=repair; huntSelection=units;
 	return (int)units.size();
 }
+#include "VrvPreferences.h"
+static bool IsHumanTeam(int);
 #include "mpi_ui_impl.inc"
 #include "native_commands_impl.inc"
 static int runtimeReleases;
@@ -176,6 +202,34 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 
 int main()
 {
+	// Exercise the actual UI publisher, including native MPI group toggles
+	// and member selection. Simulation-world refreshes cannot overwrite it.
+	{
+		auto markerOwner=std::make_unique<UnitOrders>();auto& markerUi=*markerOwner;
+		for(bool mpi:{false,true}) for(int slot=1;slot<=10;++slot) {
+			network=mpi;visible["|CommandPanel"]=true;
+			objects={{1,"CLASS_WINGMAN",true,true,false,slot-1},{2,"CLASS_WINGMAN",true}};
+			markerUi.UpdateCommandPanel();
+			Check(vrv::marker::selectedSlot==slot,"own selected member publishes its exact F-slot in IA and MPI");
+			objects[0].selected=false;markerUi.UpdateCommandPanel(false);
+			Check(vrv::marker::selectedSlot==slot,"simulation refresh leaves local marker selection intact");
+			markerUi.UpdateCommandPanel();
+			Check(vrv::marker::selectedSlot==0,"foreign selection cannot retain a stale number");
+		}
+		network=true;objects={{1,"CLASS_WINGMAN",false,true,false,9}};
+		values["control.group.select10"]=1;markerUi.UpdateCommandPanel();
+		Check(vrv::marker::selectedSlot==10,"MPI native toggle selects F10 without script selection bits");
+		values["control.group.select10"]=0;
+		objects={{1,"CLASS_WINGMAN",true,true,false,1},{1,"CLASS_WINGMAN",true,true,false,2}};
+		markerUi.UpdateCommandPanel();Check(vrv::marker::selectedSlot==0,"mixed groups keep the native box");
+		objects[1].group=1;markerUi.UpdateCommandPanel();
+		Check(vrv::marker::selectedSlot==2,"several members of one group share its number");
+		objects[1].group=-1;markerUi.UpdateCommandPanel();
+		Check(vrv::marker::selectedSlot==0,"ungrouped selection keeps native box");
+		visible["|CommandPanel"]=false;markerUi.UpdateCommandPanel();
+		Check(vrv::marker::selectedSlot==0,"closed panel clears local marker number");
+		objects.clear();values.clear();visible.clear();active.clear();network=false;
+	}
 	for(int i=0;i<5;++i) commandCRC[i]=100+i;
 	for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
 	for(bool mpi:{false,true}) for(int key:{6,7,8}) for(bool timerBeforeDigit:{false,true}) {
@@ -288,11 +342,14 @@ int main()
 	visible["|CommandPanel.Command2"] = false;
 	CheckRows(ui, 0, "stale Go To Nav caption on a hidden native row cannot expose orders");
 	visible["|CommandPanel.Command2"] = true;
-	for(const char *role : { "CLASS_SERVICE", "CLASS_SERVICEH", "CLASS_SCAVENGER", "CLASS_SCAVENGERH",
-		"CLASS_FACTORY", "CLASS_ARMORY", "CLASS_CONSTRUCTIONRIG", "CLASS_CONSTRUCTIONRIGT", "CLASS_POWERPLANT" })
+	// A medic and a scavenger keep their own 6 caption (Heal All, Find Pool) in
+	// a local game too; only producers have nothing to order.
+	for(const auto &role : std::vector<std::pair<const char*,int>>{{"CLASS_SERVICE",16},{"CLASS_SERVICEH",16},
+		{"CLASS_SCAVENGER",32},{"CLASS_SCAVENGERH",32},{"CLASS_FACTORY",0},{"CLASS_ARMORY",0},
+		{"CLASS_CONSTRUCTIONRIG",0},{"CLASS_CONSTRUCTIONRIGT",0},{"CLASS_POWERPLANT",0}})
 	{
-		objects[0].cls = role;
-		CheckRows(ui, 0, "medics, economy units and producers receive no tactical rows");
+		objects[0].cls = role.first;
+		CheckRows(ui, role.second, "local medics and scavengers keep their own 6 order; producers receive no tactical rows");
 		const int oldDefended = defended, oldSecured = securedUnits;
 		ui.PanelKey(7, 10); ui.PanelKey(8, 10); ui.PanelKey(9, 10);
 		Check(defended == oldDefended && securedUnits == oldSecured && pods == 0 &&
@@ -1009,5 +1066,138 @@ int main()
 	world=1;const auto beforeHeldLoad=commands.size();ui.PollTacticalInput(true);
 	Check(SoloTacticalQueue().empty()&&commands.size()==beforeHeldLoad,"a digit held across world replacement cannot become the new mission's first tactical order");
 	fixtureKeys[0x37]=0;ui.PollTacticalInput(true);ui.ClearTacticalInput();
-	printf("PASS: %d executed slider-boundary and command-panel transition checks.\n", checks);
+	// Execute the production native-MPI application adapter with independent
+	// per-peer stream and controller state. Neither peer selects these units.
+	network=true;players=2;world=0;distinctWorldHandles=true;
+	objects={{1,"CLASS_WINGMAN",false},{2,"CLASS_WINGMAN",false},{2,"CLASS_WINGMAN",false},
+		{1,"CLASS_RECYCLER",false},{2,"CLASS_RECYCLER",false}};
+	auto storageA=std::make_unique<UnitOrders>(),storageB=std::make_unique<UnitOrders>();
+	auto& peerA=*storageA;auto& peerB=*storageB;
+	vrv::orders::Stream historyA,historyB;
+	int nativeTurn=200;
+	const auto deliver=[&](UnitOrders& target,vrv::orders::Stream& history,const std::vector<int>& words,int turn,bool host=false) {
+		vrv::orders::Stream sender;Check(sender.Queue(words),"native MPI fixture queues a typed message");
+		vrv::orders::stream=history;
+		unsigned char frame[1404];size_t n=0;
+		while((n=sender.Append(frame,1402))!=0) {frame[n]=0;Check(vrv::orders::stream.Receive(1,2,turn++,frame,n+1,host),"native history authenticates the remote team");}
+		target.ApplyNetworkOrders(20);history=vrv::orders::stream;
+	};
+	for(int key:{6,7,8}) {
+		const std::vector<int> order={1,key,key==7?60:2,25,100,0,2,2,3};
+		const int before=hunted+defended+securedUnits;
+		deliver(peerA,historyA,order,nativeTurn);deliver(peerB,historyB,order,nativeTurn++);
+		Check(hunted+defended+securedUnits==before+4,"both peers execute the whole remote 6/7/8 cohort with no local selection");
+	}
+	const int beforeSpoof=hunted+defended+securedUnits;
+	for(auto* peer:{&peerA,&peerB}) {
+		auto& history=peer==&peerA?historyA:historyB;
+		peer->m_TurnCounter=100;peer->m_NumFighters=3;
+		for(int f=0;f<3;++f) peer->m_Fighter[f]=HandleFor(f+1);
+		objects[1].command=objects[2].command=CMD_GO;objects[2].who=1;
+		deliver(*peer,history,{5,0,1,2},nativeTurn++);
+		Check(peer->m_FighterForced[1]==1&&peer->m_FighterForced[0]==0&&peer->m_FighterForced[2]==0&&peer->m_ForcedGotoUntil[1]==180,
+			"native forced Go To applies only to the authenticated selected remote fighter");
+		deliver(*peer,history,{5,1,1,3},nativeTurn++);
+		Check(peer->m_FighterForced[2]==1&&peer->m_ForcedNavUntil[2]==180,"Ctrl Nav keeps a selected pending window and marks an existing Nav order");
+		const int before=peer->m_ForcedGotoUntil[1];
+		deliver(*peer,history,{5,0,2,2,1},nativeTurn++);
+		Check(peer->m_ForcedGotoUntil[1]==before&&peer->m_ForcedGotoUntil[0]==0,"a foreign unit invalidates the entire forced-movement cohort");
+		deliver(*peer,history,{5,0,2,2,2},nativeTurn++);
+		Check(peer->m_ForcedGotoUntil[1]==before,"duplicate forced-movement identities are rejected");
+		peer->m_FighterInGoto[1]=0;enemyShot=1;forcedWhere=0;peer->UpdateFighter(1,20);
+		const int beforeAttack=reactiveAttacks;enemyShot=2;peer->UpdateFighter(1,20);
+		Check(peer->m_FighterForced[1]==1&&reactiveAttacks==beforeAttack,"the actual reactive controller keeps synchronized forced movement under enemy fire");
+		peer->m_TurnCounter=181;forcedWhere=20;peer->UpdateFighter(1,20);
+		Check(peer->m_FighterForced[1]==0&&reactiveAttacks==beforeAttack+1,"a new plain Go To after the synchronized window restores normal retaliation");
+	}
+	deliver(peerA,historyA,{1,7,60,25,100,0,2,1,2},nativeTurn++);
+	Check(hunted+defended+securedUnits==beforeSpoof,"one foreign-team unit invalidates the entire remote command");
+	for(auto* peer:{&peerA,&peerB}) {
+		auto& history=peer==&peerA?historyA:historyB;
+		deliver(*peer,history,{1,0,1,0,0,0,1,5},nativeTurn++);
+		Check(peer->m_NetworkAuto[2].immediate[0]==1 && peer->m_NetworkAuto[1].immediate[0]==0,"remote AutoBuild toggles only its authenticated team's recycler");
+		deliver(*peer,history,{1,9,0,0,0,0,1,5},nativeTurn++);
+		Check(peer->m_NetworkAuto[2].podTeam==0 && peer->m_NetworkAuto[1].podTeam==-1,"remote AutoPod Off leaves the other team untouched");
+		deliver(*peer,history,{1,9,0,0,0,0,1,5},nativeTurn++);
+		Check(peer->m_NetworkAuto[2].podTeam==2,"remote AutoPod On uses its own producer instead of the local player's");
+		deliver(*peer,history,{2,3,18,2,19,4,20,1},nativeTurn++);
+		Check(peer->m_NetworkAuto[2].recycler==2 && peer->m_NetworkAuto[2].factory==4 && peer->m_NetworkAuto[2].build.producer==1 &&
+			peer->m_NetworkAuto[1].factory==3,"remote production choices remain independent from the local team's defaults");
+		deliver(*peer,history,{2,2,1,30,2,12},nativeTurn++,true);
+		Check(vrv::orders::TeamValue(2,1,0)==30 && vrv::orders::TeamValue(2,2,0)==12 && vrv::orders::TeamValue(1,1,0)==25,
+			"commander changes apply to its own team without changing another team's repair rules");
+		deliver(*peer,history,{2,2,1,31,2,1000},nativeTurn++,true);
+		Check(vrv::orders::TeamValue(2,1,0)==30 && vrv::orders::TeamValue(2,2,0)==12,"invalid scoped settings reject atomically");
+		deliver(*peer,history,{2,1,1,31},nativeTurn++);
+		Check(vrv::orders::TeamValue(2,1,0)==31 && vrv::orders::TeamValue(1,1,0)==25,"a client changes only its own repair rule");
+		deliver(*peer,history,{3,1},nativeTurn++);
+		Check(peer->m_NetworkAuto[2].selected==1 && peer->m_NetworkAuto[1].selected==0,"automation consumes replicated per-team selection state");
+	}
+	remoteThug=true;
+	deliver(peerA,historyA,{2,5,16,1,17,45,9,0,7,0,24,1},nativeTurn++);
+	Check(vrv::orders::TeamValue(2,16,-1)==1 && vrv::orders::TeamValue(2,17,-1)==45 &&
+		vrv::orders::TeamValue(2,9,-1)==0 && vrv::orders::TeamValue(2,7,-1)==0 && vrv::orders::TeamValue(2,24,-1)==1,
+		"Thug controls its own Hunt, Defend, Heal All, Auto Target and new-turret tactics");
+	Check(vrv::orders::TeamValue(1,16,-1)==2 && vrv::orders::TeamValue(1,17,-1)==100 && vrv::orders::TeamValue(1,9,-1)==2,
+		"Thug tactical edits preserve commander settings");
+	const auto deniedBuild=peerA.m_NetworkAuto[2].build.producer;
+	deliver(peerA,historyA,{2,1,20,2},nativeTurn++);
+	deliver(peerA,historyA,{1,0,1,0,0,0,1,5},nativeTurn++);
+	Check(peerA.m_NetworkAuto[2].build.producer==deniedBuild && peerA.m_NetworkAuto[2].immediate[0]==1,
+		"Thug cannot change AutoBuild policy or toggle production even for an owned producer");
+	deliver(peerA,historyA,{2,1,48,0},nativeTurn++);
+	Check(vrv::orders::rules.values[48]==1,"Thug cannot change host-owned Jet physics");
+	const int talk=vrv::orders::rules.values[5];
+	deliver(peerA,historyA,{2,1,5,1},nativeTurn++);
+	Check(vrv::orders::rules.values[5]==talk,"personal radio choices cannot enter shared simulation rules");
+	remoteThug=false;vrv::orders::teamRules={};
+	{
+		auto menuStorage=std::make_unique<UnitOrders>();auto &menuClient=*menuStorage;menuClient.m_HealVars=true;
+		vrv::orders::localInput={};
+		vrv::orders::rules.ready=1;VrvPreferences::Defaults(vrv::orders::rules.values.data());
+		vrv::orders::InitializeTeamRules();
+		menuClient.PollNetworkOptions();
+		const char *name=VrvPreferences::options[74].name;
+		values[name]=1;menuClient.PollNetworkOptions();
+		Check(values[name]==1 && vrv::orders::TeamValue(1,74,-1)==0,"a menu click shows its requested value before lockstep acknowledgement");
+		for(int prediction=0;prediction<12;++prediction) {
+			auto freshWorld=std::make_unique<UnitOrders>();freshWorld->m_HealVars=true;
+			freshWorld->PollNetworkOptions();menuClient.PollNetworkOptions();
+			Check(values[name]==1,"a fresh prediction-world observer cannot discard a pending menu click");
+		}
+		for(int tick=0;tick<30;++tick)menuClient.PollNetworkOptions();
+		Check(values[name]==1,"delayed native acknowledgement never snaps a clicked setting back to its old value");
+		values[name]=0;menuClient.PollNetworkOptions();values[name]=1;menuClient.PollNetworkOptions();
+		const int latestRevision=vrv::orders::localInput.pendingRevision;
+		vrv::orders::teamRules[1].values[74]=1;
+		vrv::orders::localInput.appliedRevision[1]=latestRevision-2;menuClient.PollNetworkOptions();
+		Check(vrv::orders::localInput.pendingRevision==latestRevision,"an older identical-value acknowledgement cannot retire the latest rapid edit");
+		vrv::orders::teamRules[1].values[74]=0;menuClient.PollNetworkOptions();
+		Check(values[name]==1,"an older acknowledgement cannot overwrite a newer rapid edit");
+		vrv::orders::teamRules[1].values[74]=1;vrv::orders::localInput.appliedRevision[1]=latestRevision;menuClient.PollNetworkOptions();
+		Check(values[name]==1 && vrv::orders::localInput.pending[74]<0,"the matching native acknowledgement retires the pending value");
+		vrv::orders::teamRules[1].values[74]=0;menuClient.PollNetworkOptions();
+		Check(values[name]==0,"after acknowledgement later authoritative updates are displayed normally");
+		vrv::orders::stream.Clear();menuClient.ClearTacticalInput();
+		world=1;players=1;objects={{1,"CLASS_WINGMAN",true}};foreground=true;values["options.entered"]=0;
+		fixtureKeys[0x11]=0;menuClient.PollForcedGoto();
+		fixtureKeys[0x11]=0x8000;menuClient.PollForcedGoto();
+		unsigned char forcedBytes[1404];const auto forcedSize=vrv::orders::stream.Append(forcedBytes,1402);
+		forcedBytes[forcedSize]=0;vrv::orders::Stream forcedReceiver;
+		Check(forcedReceiver.Receive(0,1,1,forcedBytes,forcedSize+1),"local Ctrl selection enters ordinary native history");
+		auto force=forcedReceiver.Take();
+		Check(force.size()==1&&force[0].words==std::vector<int>({5,1,1,1}),"Ctrl captures Nav-only force and selected sequence identity");
+		menuClient.PollForcedGoto();
+		Check(vrv::orders::stream.Append(forcedBytes,1402)==0,"held Ctrl does not flood native history");
+		values["options.instant.bool31"]=1;menuClient.PollForcedGoto();
+		const auto explicitSize=vrv::orders::stream.Append(forcedBytes,1402);forcedBytes[explicitSize]=0;
+		Check(forcedReceiver.Receive(0,1,2,forcedBytes,explicitSize+1),"explicit Ctrl Space uses the same native transport");
+		force=forcedReceiver.Take();Check(force.size()==1&&force[0].words[1]==0,"Ctrl Space forces ordinary Go To as well as Nav");
+		foreground=false;fixtureKeys[0x11]=0;menuClient.PollForcedGoto();fixtureKeys[0x11]=0x8000;menuClient.PollForcedGoto();
+		foreground=true;menuClient.PollForcedGoto();
+		Check(vrv::orders::stream.Append(forcedBytes,1402)==0,"a Ctrl press owned by another application is not replayed on focus return");
+		fixtureKeys[0x11]=0;menuClient.PollForcedGoto();world=0;
+	}
+	vrv::orders::stream.Clear();vrv::orders::rules={};
+	printf("PASS: %d executed slider-boundary, native MPI and command-panel transition checks.\n", checks);
 }

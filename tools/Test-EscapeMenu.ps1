@@ -188,7 +188,13 @@ try {
 	$orders = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_orders.cfg'))
 	$code = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\UnitOrders.cpp'))
 	Assert ($orders.Contains('CreateControl("VrvEscapeOrders", "WINDOW")')) 'The page window must be VrvEscapeOrders.'
-	Assert ($orders.Contains('Size(760, 345);')) 'The page must be the size of the Play page.'
+	Assert ($orders.Contains('Size(760, 373);')) 'The Orders page must reserve the two Nav setting rows.'
+	foreach($nav in @(@{Name='Turrets';Var='secureturretnav'},@{Name='Units';Var='secureunitnav'})) {
+		foreach($choice in @(@{Name='Off';Value=0;Priority=''},@{Name='On';Value=1;Priority=''},@{Name='Far';Value=0;Priority='priority'},@{Name='Near';Value=1;Priority='priority'})) {
+			$pattern='(?s)CreateControl\("SecureNav'+$nav.Name+$choice.Name+'", "BUTTON"\).*?UseVar\("vrv\.orders\.'+$nav.Var+$choice.Priority+'"\);\s*Value\('+$choice.Value+'\);'
+			Assert ([regex]::IsMatch($orders,$pattern)) "Nav setting missing: $($nav.Name)/$($choice.Name)"
+		}
+	}
 	$open = [regex]::Match($block, '(?s)OnEvent\("OpenOrders"\)\s*\{(.*?)\}').Groups[1].Value
 	Assert ($block.Contains('NotifyParent("Button::Press", "OpenOrders");') -and $open.Contains('Cmd("script.vrv.escape.openorders");') -and
 		$open -notmatch 'FadeIn|FadeOut') 'Orders button must use the exclusive controller, without queued fades.'
@@ -230,7 +236,7 @@ try {
 	Assert ($orders.Contains('CreateInteger("vrv.orders.newturrets", 0);') -and $orders.Contains('SetIntegerRange("vrv.orders.newturrets", 0, 2);') -and
 		$depthVars.Contains('CreateInteger("vrv.orders.newturrets", 0);')) 'New turrets is 0..2, Defend by default, made with the other order variables.'
 	Assert ([regex]::IsMatch($orders,'CreateControl\("NewNote", "STATIC"\) \{ Position\(0, 113\); Size\(285, 8\);') -and -not $orders.Contains('turrets Defend Pools; Off')) 'The new-units note ends before the turret label and no longer claims turrets always start Defend Pools.'
-	Assert ($code.Contains('"vrv.orders.newturrets"') -and $code.Contains('m_Defense.StartBaseTurret(h, m_DefendDeepness)')) 'UnitOrders reads the new-turret job and starts Defend with the next Deepness.'
+	Assert ($code.Contains('"vrv.orders.newturrets"') -and $code.Contains('m_Defense.StartBaseTurret(h, vrv::orders::TeamValue(team,17,m_DefendDeepness))')) 'UnitOrders reads the new-turret job and starts Defend with the next Deepness of that unit own team.'
 	foreach ($mode in @(@{Name='SecureSide'; Value=0}, @{Name='SecureMid'; Value=1}, @{Name='SecureAggressive'; Value=2})) {
 		$pattern='(?s)CreateControl\("'+$mode.Name+'".*?UseVar\("vrv\.orders\.securemode"\);\s*Value\('+$mode.Value+'\);'
 		Assert ([regex]::IsMatch($orders,$pattern)) "Secure Pools mode button missing or bound incorrectly: $($mode.Name)"
@@ -249,7 +255,7 @@ try {
 			$name = $m.Groups[1].Value
 			if ($name -like 'Build*') { continue }
 			Assert ([int]$m.Groups[4].Value -eq 65 -and [int]$m.Groups[5].Value -eq 4) "$($page.Name): $name is not a stock-size button."
-			Assert (@(5, 85, 165, 355, 435, 515) -contains [int]$m.Groups[2].Value) "$($page.Name): $name at x $($m.Groups[2].Value) is off the column grid."
+			Assert (@(5, 85, 165, 245, 355, 435, 515, 595) -contains [int]$m.Groups[2].Value) "$($page.Name): $name at x $($m.Groups[2].Value) is off the column grid."
 		}
 		foreach ($m in [regex]::Matches($page.Text, '(?s)CreateControl\("(\w+Title)", "STATIC"\)\s*\{([^{}]*)\}')) {
 			Assert ($m.Groups[2].Value.Contains('JustifyText("LEFT")')) "$($page.Name): heading $($m.Groups[1].Value) is not left-justified."
@@ -338,6 +344,7 @@ try {
 		$dv = $default.Groups[1].Value
 		if ($dv -eq 'MODE_MEDICS') { $dv = '0' }
 		if ($dv -eq 'MODE_DEFEND') { $dv = '1' }
+		if ($dv -eq 'MODE_BASE') { $dv = '2' }
 		Assert ($vars.Contains("CreateInteger(`"$var`", $dv);")) "vrv_heal_vars.cfg must make $var with HealAll's default $dv."
 		Assert ($vars.Contains("SetIntegerRange(`"$var`", $min, $max);")) "vrv_heal_vars.cfg: $var must have HealAll's range $min..$max."
 		if ($h.Slider) {

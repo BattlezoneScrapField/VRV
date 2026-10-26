@@ -2,12 +2,20 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'Test-MapCompatibility.ps1')
 & (Join-Path $PSScriptRoot 'Test-WorkshopPreload.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineWreck.ps1')
 & (Join-Path $PSScriptRoot 'Test-RuntimeSession.ps1')
+& (Join-Path $PSScriptRoot 'Test-MpiLab.ps1')
 & (Join-Path $PSScriptRoot 'Test-RuntimeUi.ps1')
 & (Join-Path $PSScriptRoot 'Test-MotionTrace.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineCommandInput.ps1')
+& (Join-Path $PSScriptRoot 'Test-CommandMarker.ps1')
+& (Join-Path $PSScriptRoot 'Test-NativeOrderStream.ps1')
+& (Join-Path $PSScriptRoot 'Test-MpiDifficulty.ps1')
+& (Join-Path $PSScriptRoot 'Test-EngineEvents.ps1')
+& (Join-Path $PSScriptRoot 'Test-ObjectTrace.ps1')
+& (Join-Path $PSScriptRoot 'Test-EngineBuildQueue.ps1')
 & (Join-Path $PSScriptRoot 'Test-LocalSettings.ps1')
 & (Join-Path $PSScriptRoot 'Test-NativeMissionRouter.ps1')
 foreach ($test in @('Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1', 'Test-PackageData.ps1', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1', 'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',

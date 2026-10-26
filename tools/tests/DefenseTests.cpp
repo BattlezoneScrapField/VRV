@@ -13,13 +13,17 @@
 #include "ControllerFixtureInit.h"
 #include "NativeHover.h"
 enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_HUNT, CMD_STOP, CMD_DEPLOY, CMD_UNDEPLOY,
-    CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_MORPH_SETDEPLOYED, CMD_MORPH_SETUNDEPLOYED, CMD_MORPH_UNLOCK, CMD_DONE };
+    CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_MORPH_SETDEPLOYED, CMD_MORPH_SETUNDEPLOYED, CMD_MORPH_UNLOCK, CMD_DONE, CMD_BUILD, CMD_DROPOFF };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE,
 	Get_GOClass, Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config };
 struct Object { Vector pos,where; int team,cmd,who; bool deployed; float weaponRange, physicalRange; const char *cls; };
 static Object objects[4096];
 static float unitHealth[4096];
+static float unitAmmo[4096];
+static int unitMaxAmmo[4096];
+static bool unpowered[4096];
 static int bases[MAX_TEAMS][4], terrain, impulses, checks, failures;
+static int terrainCalls;
 static char lastMessage[256];
 static bool delayedStop;
 static bool delayedGoto;
@@ -34,8 +38,8 @@ struct CpuLayoutFixture {
 struct LayoutOdf {bool exists=true,isBuilding=true;char baseClassLabel[32];};
 typedef LayoutOdf CachedODFInfo;
 static const CachedODFInfo *GetCachedODFInfo(const char *odf) {
-    static CachedODFInfo info;info.exists=!strcmp(odf,"tower")||!strcmp(odf,"factory");
-    strcpy_s(info.baseClassLabel,!strcmp(odf,"tower")?"turret":"factory");return &info;
+    static CachedODFInfo info;info.exists=!strcmp(odf,"tower")||!strcmp(odf,"factory")||!strcmp(odf,"fbdowe_vsr");
+    strcpy_s(info.baseClassLabel,!strcmp(odf,"tower")?"turret":!strcmp(odf,"fbdowe_vsr")?"armory":"factory");return &info;
 }
 static float minX=-2500,maxX=2500,minZ=-2500,maxZ=2500;
 static int randomChoice;
@@ -65,6 +69,7 @@ static bool LoadFile(const char *name,char *out,size_t &bytes) {
     if(!out) {bytes=file->second.size();return false;}memcpy(out,file->second.data(),file->second.size());bytes=file->second.size();return true;
 }
 static float TerrainFindFloor(float x,float z) {
+    ++terrainCalls;
     if(terrain==1) return x>20 ? 80.0f : 0.0f; // Flat ledge behind a vertical wall.
     if(terrain==2) return 2*x; // No usable ground anywhere.
     if(terrain==3) return x*0.1f; // Ordinary climbable slope.
@@ -72,14 +77,20 @@ static float TerrainFindFloor(float x,float z) {
     if(terrain==5) return x < -20 ? 80.0f : 0.0f; // Home backed directly onto a cliff.
     if(terrain==6) return (x>100 && x<120 && z>40) ? 80.0f : 0.0f; // A ridge north of an open lane.
     if(terrain==7) return (x>1000 && x<1040) ? 80.0f : 0.0f; // A ridge between a pool and the far enemy base.
+    if(terrain==8) return (x>500 && x<700 && z>80 && z<100) ? 80.0f : 0.0f;
+    if(terrain==9) return ((x-2000)*(x-2000)+z*z<2500) ? 80.0f : 0.0f; // Recycler on a mesa; exits below remain visible.
+    if(terrain==10) return fabsf(z)>70.0f?120.0f:0.0f; // A narrow, walkable valley approaching the hostile base.
+    if(terrain==11) return x*1.2f; // A 50 degree climb between home and the pool.
     return 0;
 }
+// Only terrain 12 has water, east of the lake shore at x = 300.
+static bool TerrainIsWater(float x,float) { return terrain==12 && x>300.0f; }
 static Vector GroundNear(const Vector &v,float,float) { return v; }
 static void GetPosition(Handle h,Vector &v) { v=objects[h].pos; }
 static bool IsAround(Handle h) { return h>0 && h<4096 && objects[h].team!=0; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
-static bool IsPowered(Handle h) { return IsAround(h); }
-static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")); }
+static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
+static bool IsPowered(Handle h) { return IsBuilding(h) && !unpowered[h]; }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
     count=0; for(int h=1;h<4096;++h) if(IsAround(h)) { if(out) out[count]=h; ++count; } return true;
 }
@@ -108,6 +119,8 @@ static float GetTime() { return gameTime; }
 static Handle GetNearestEnemy(Handle,bool,bool,float) { return nearestFoe; }
 static bool IsDeployed(Handle h) { return objects[h].deployed; }
 static float GetHealth(Handle h) { return unitHealth[h]; }
+static float GetAmmo(Handle h) { return unitAmmo[h]; }
+static int GetMaxAmmo(Handle h) { return unitMaxAmmo[h]; }
 static void GetObjInfo(Handle h,int field,char *out) {
     out[0]='\0';
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls?objects[h].cls:"CLASS_WINGMAN");
@@ -146,7 +159,6 @@ AiDispatch::AiDispatch() { memset(this,0,sizeof(*this)); }
 AiDispatch::~AiDispatch() {vrv::hover::ForgetPrediction(this);}
 Handle AiDispatch::RandomScrap() { return 10; }
 void UnitDefense::Scan() {} // Tests seed the scan snapshot explicitly.
-bool UnitDefense::UpdateRepair(int,int) { return false; }
 bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false; }
 static std::vector<unsigned char> saveBytes;
 static size_t saveCursor;
@@ -159,6 +171,8 @@ template<class T> static bool Read(T *p,int n) { return Read((void*)p,n*(int)siz
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
     std::fill(unitHealth,unitHealth+4096,1.0f);
+    std::fill(unitAmmo,unitAmmo+4096,1.0f);memset(unitMaxAmmo,0,sizeof(unitMaxAmmo));
+    memset(unpowered,0,sizeof(unpowered));
     memset(objects,0,sizeof(objects)); memset(bases,0,sizeof(bases)); terrain=impulses=0; memset(shotAt,0,sizeof(shotAt)); memset(shooterOf,0,sizeof(shooterOf)); nearestFoe=0; gameTime=100; lastMessage[0]='\0'; delayedStop=delayedGoto=false;
     edgePath.clear();sitePaths.clear();layoutFiles.clear();minX=minZ=-2500;maxX=maxZ=2500;
     d=UnitDefense(); static int turn=100; turn+=100; d.m_Turn=turn;
@@ -239,6 +253,35 @@ int main() {
     terrain=5;Check(planner.PrepareBaseLayout(0,"test.aip")&&sitePaths[vrv::layout::SiteName("factory",1)].x<=0,
         "a CPU base backed onto a cliff places production on a safe flank instead of discarding its logical layout");
     Reset(d);std::vector<Vector> foundations={Vector()};Vector site;
+    {
+        const std::string plan="[Plan6]\nplanType=\"BaseBuildMinimums\"\nbuildType1=\"fbdowe_vsr\"\n";
+        const auto path=vrv::layout::SiteName("fbdowe_vsr",1);
+        Reset(d);layoutFiles["dower.aip"]=vrv::layout::ProjectAip(plan,1);
+        Check(planner.PrepareBaseLayout(0,"dower.aip"),"Scion Dower receives its initial valid foundation");
+        const Vector original=sitePaths[path];objects[20].team=1;objects[20].cls="CLASS_ARMORY";objects[20].pos=original;
+        for(int turn=0;turn<5;++turn) {
+            objects[4].pos=Vector(2000.0f,0,200.0f*turn);
+            Check(planner.PrepareBaseLayout(0,"dower.aip") && DistanceXZ(sitePaths[path],original)<0.01f,
+                "completed own Dower remains the AIP site instead of requesting a second armory elsewhere");
+        }
+        objects[20].team=2;
+        Check(planner.PrepareBaseLayout(0,"dower.aip") && DistanceXZ(sitePaths[path],original)>50,
+            "enemy armory does not satisfy the team's one Dower reservation");
+        objects[20].team=0;
+        Check(planner.PrepareBaseLayout(0,"dower.aip"),"destroyed armory releases its location for rebuilding");
+        const Vector pending=sitePaths[path];
+        objects[30].team=1;objects[30].cls="CLASS_CONSTRUCTIONRIG";objects[30].where=pending;
+        objects[21].team=1;objects[21].cls="CLASS_BUILDING";objects[21].pos=Vector(pending.x+40,0,pending.z);
+        for(int command:{CMD_GO,CMD_BUILD,CMD_DEPLOY,CMD_DROPOFF}) {
+            objects[30].cmd=command;
+            Check(planner.PrepareBaseLayout(0,"dower.aip") && DistanceXZ(sitePaths[path],pending)<0.01f,
+                "a constructor's assigned or active foundation never moves during layout refresh");
+        }
+        objects[30].cmd=CMD_STOP;
+        Check(planner.PrepareBaseLayout(0,"dower.aip") && DistanceXZ(sitePaths[path],pending)>50,
+            "cancelled construction releases its reservation and retains building clearance");
+    }
+    Reset(d);
     for(int role=vrv::layout::DEFENSE;role<=vrv::layout::OTHER;++role) {
         Check(UnitDefense::BaseBuildingSite(Vector(),Vector(1,0,0),role,0,foundations,site),"logical CPU base site finds a clear flat foundation");
         Check(role==vrv::layout::DEFENSE?site.x>0:site.x<0,"CPU defenses face the enemy while production, power and tech stay behind");
@@ -431,6 +474,27 @@ int main() {
     Check(DistanceXZ(objects[2].where,objects[3].pos)<=220.0f,"the scanned recycler anchors the first Defend of the match");
     Reset(d); bases[1][0]=0; objects[3].team=0;
     Check(!d.StartBaseTurret(2,40),"a team with no recycler or factory at all refuses perimeter assignment");
+    // A Thug owns its turrets, while the commander owns their shared base.
+    Reset(d); objects[2].team=3; playerOf[3]=30; objects[30].team=3;
+    Check(d.BaseAnchor(3,Vector())==3,"a baseless Thug uses the allied commander's recycler");
+    int thugAccepted=0;
+    for(int n=0;n<10;++n) {
+        const Handle turret=200+n;
+        objects[turret].team=3;objects[turret].cls="CLASS_TURRETTANK";
+        if(d.StartBaseTurret(turret,100)) ++thugAccepted;
+    }
+    Check(thugAccepted==10,"all ten selected Thug turrets accept perimeter Defend at the allied base");
+    Check(objects[200].team==3&&objects[200].cmd==CMD_GO,"allied-base Defend retains the Thug's ownership");
+    bases[1][0]=0;
+    Check(d.BaseAnchor(3,Vector())==3,"Thug base fallback scans an allied recycler before its team slot registers");
+    objects[31].team=3;objects[31].cls="CLASS_FACTORY";objects[31].pos=Vector(200,0,0);
+    Check(d.BaseAnchor(3,Vector())==31,"an owned scanned factory takes precedence over an allied recycler");
+    objects[31].team=0;objects[3].team=0;
+    objects[32].team=1;objects[32].cls="CLASS_FACTORY";bases[1][1]=32;
+    Check(d.BaseAnchor(3,Vector())==32,"Thug Defend falls back to the allied factory after recycler loss");
+    objects[32].team=0;
+    Check(d.BaseAnchor(3,Vector())==0,"a Thug never anchors Defend at a hostile recycler");
+    playerOf[3]=0;
     for(int bearing=0;bearing<8;++bearing) {
         Reset(d);
         const float angle=bearing*0.78539816f;
@@ -522,8 +586,11 @@ int main() {
     objects[10].pos=Vector(60,80,0); view.numPosts=1; view.posts[0].h=10; view.posts[0].pos=objects[10].pos;
     d.Patrol(0,view,10);
     Check(objects[1].cmd!=CMD_GO || TerrainFindFloor(objects[1].where.x,objects[1].where.z)<1,"patrol never selects ledge above nearby wall");
+    // A craft may keep to its own contour instead of stopping, but it must
+    // never be posted on ground it cannot climb to.
     Reset(d); terrain=2; d.BeginDefend(0); d.Patrol(0,view,10);
-    Check(objects[1].cmd!=CMD_GO,"no flat ground stops safely instead of returning a rejected wall");
+    Check(objects[1].cmd!=CMD_GO || DistanceXZ(objects[1].where,objects[10].pos)>5.0f,
+        "patrol never posts a craft on ground it cannot climb to instead of returning a rejected wall");
     Reset(d); terrain=3; d.BeginDefend(0); UnitDefense::TeamView empty={}; d.Patrol(0,empty,10);
     Check(objects[1].cmd==CMD_GO,"ordinary slopes retain patrol movement");
     Reset(d); d.BeginDefend(0); d.GiveGoto(0,Vector(100,0,0)); d.m_Turn+=80; d.UpdateUnit(0,empty,10);
@@ -667,12 +734,16 @@ int main() {
         Check(d.m_Unit[0].post==(mode==UnitDefense::SECURE_SIDE?10:12),"combat Secure Pools follows the same selected routing mode");
     }
     // Aggressive watches only an enemy near the pool: a far base behind a
-    // ridge left no place anywhere (seen in play: no turret went out).
-    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7; Secure(d,true);
+    // ridge left no place anywhere (seen in play: no turret went out). Without
+    // a hostile base to close there is no perimeter, so the pool takes it.
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7;
+    objects[4].team=0; bases[2][0]=0;
+    Secure(d,true);
     Check(Securing(d,true) && d.m_Turret[0].pool==10,"Aggressive takes a pool whose far enemy base is out of view");
     // A pool with no place to stand (its enemy gun is behind a ridge, never in
     // view): the turret takes the next pool, not Defend.
-    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7; objects[12].team=1; objects[12].pos=Vector(300,0,600);
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE); terrain=7; objects[4].team=0; bases[2][0]=0;
+    objects[12].team=1; objects[12].pos=Vector(300,0,600);
     d.m_Deposit[1]=12; d.m_NumDeposits=2;
     d.m_NumGuns=1; d.m_Gun[0].h=5; d.m_Gun[0].team=2; d.m_Gun[0].pos=objects[5].pos=Vector(1050,0,0); objects[5].weaponRange=150;
     Secure(d,true);
@@ -736,6 +807,24 @@ int main() {
         Check(d.m_Turret[0].job!=TURRET_RING_MOVING ||
             DistanceXZ(Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),objects[4].pos)>=640,
             "a long-range base never gets a post clamped inside its weapons");
+    }
+    {
+        // A hostile gun covers the whole approach: the post itself is safe to
+        // hold, but no safe detour reaches it. An aggressive order must still
+        // push the turret out instead of leaving it at home (T-379).
+        Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_AGGRESSIVE);
+        d.m_NumGuns=1; d.m_Gun[0].h=5; d.m_Gun[0].team=2;
+        d.m_Gun[0].pos=objects[5].pos=Vector(1000,0,0); objects[5].weaponRange=400;
+        const Handle h=2;
+        d.StartSecureTurrets(1,&h,1,d.m_Deposit,d.m_NumDeposits,UnitDefense::SECURE_AGGRESSIVE);
+        Check(d.m_Turret[0].job==TURRET_RING_MOVING && objects[2].cmd==CMD_GO,
+            "a safe post behind a covered approach is still taken by an aggressive order");
+        const bool direct=d.m_Turret[0].viaX==0.0f && d.m_Turret[0].viaZ==0.0f;
+        Vector via(0.0f,0.0f,0.0f);
+        Check(direct || d.SecureRoute(1,objects[2].pos,Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),0,via,UnitDefense::SECURE_AGGRESSIVE),
+            "a pushed turret either carries a validated waypoint or drives straight at its post");
+        Check(DistanceXZ(Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),objects[2].pos)>100.0f,
+            "the pushed turret gets a forward post, not its own ground");
     }
     // Aggressive (the default) closes the enemy base's perimeter instead: one
     // turret per post on a ring just outside its guns, spread evenly, so every
@@ -806,8 +895,25 @@ int main() {
             if(d.m_Turret[i].job==TURRET_RING_MOVING) ++ringed;
             if(d.m_Turret[i].job==TURRET_SECURE_MOVING) ++pooled;
         }
-        Check(ringed==(int)kRING_POSTS && pooled==total-(int)kRING_POSTS,
-            "the ring takes its posts first and the extra turrets go to the pools");
+        Check(ringed==total && pooled==0,
+            "Aggressive expands the blockade past eight posts before considering pools");
+    }
+    {
+        Reset(d);terrain=10;
+        std::vector<Handle> squad;
+        d.m_NumTurrets=15;
+        for(int n=0;n<15;++n) {
+            const Handle h=200+n;squad.push_back(h);objects[h].team=1;objects[h].cls="CLASS_TURRETTANK";d.m_Turret[n].h=h;
+        }
+        Check(d.StartSecureTurrets(1,squad.data(),15,nullptr,0,UnitDefense::SECURE_AGGRESSIVE)==15,
+            "an aggressive order consumes the full fifteen-turret valley squad");
+        int dispatched=0;
+        for(int n=0;n<15;++n) if(d.m_Turret[n].job==TURRET_RING_MOVING) {
+            ++dispatched;
+            Check(fabsf(d.m_Turret[n].z)<=70.0f && d.m_Turret[n].x>1200,
+                "additional blockade posts stay on reachable forward valley ground");
+        }
+        Check(dispatched==15,"terrain-limited sectors expand into enough safe posts for the whole squad");
     }
     {
         // The ring stands just outside the base's own guns: their reach plus a
@@ -849,6 +955,23 @@ int main() {
     Check(objects[2].cmd==CMD_ATTACK && objects[2].who==11,"secure turret actively clears its isolated enemy extractor");
     objects[11].team=0; d.UpdateTurret(0,10);
     Check(d.m_Turret[0].pool==10,"cleared extractor becomes a held deposit objective");
+    {
+        // A craft drives over a hill the engine's navigation routes around; only
+        // a turret station needs the flat, wall-free placement rule. Secure Pools
+        // sent every combat unit back to Defend on a hilly map (play, T-377).
+        Reset(d); terrain=11;
+        Secure(d,false);
+        Check(d.m_Unit[0].role==ROLE_SECURE && objects[1].cmd==CMD_GO,
+            "Secure Pools sends a combat unit up a 50 degree climb to its pool");
+        Reset(d); terrain=11;
+        Secure(d,true);
+        Check(d.m_Turret[0].job!=TURRET_SECURE_MOVING,
+            "the same climb still keeps a turret station off that pool");
+        Reset(d); terrain=12;
+        Secure(d,false);
+        Check(d.m_Unit[0].role!=ROLE_SECURE,
+            "Secure Pools never posts a combat unit on water");
+    }
     Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_MID); objects[10].pos=Vector(750,0,650); objects[12].team=1; objects[12].pos=Vector(900,0,0);
     d.m_Deposit[1]=12; d.m_NumDeposits=2; objects[6].team=1; d.m_NumTurrets=2; d.m_Turret[1].h=6;
     const Handle pair[]={2,6}; Check(d.StartSecureTurrets(1,pair,2,d.m_Deposit,2)==2,"Mid accepts a multi-turret order");
@@ -1083,8 +1206,56 @@ int main() {
     objects[7].team=0;
     depot=false;
     Check(d.RepairSpot(1,Vector(0,0,0),750,depot,true,false)==0&&!depot,"a dead service bay is not a repair spot");
-    // Towers make Defend Pools turrets spare: one tower keeps one turret,
-    // two keep none; the spare ones move on to the pools that need them.
+    // Covering structures free the mobile force for unfortified allied pools.
+    for(int condition=0;condition<6;++condition) {
+        Reset(d);
+        objects[310].team=3;objects[310].cls="CLASS_TURRET";
+        objects[310].pos=Vector(600,0,160);objects[310].weaponRange=250;
+        d.m_NumGuns=1;d.m_Gun[0]={310,3,objects[310].pos};
+        d.m_NumScavEntries=2;
+        for(int p=0;p<2;++p) {
+            const Handle h=302+p;objects[h].team=p?3:1;objects[h].cls="CLASS_EXTRACTOR";
+            objects[h].pos=p?Vector(900,0,600):Vector(600,0,0);
+            d.m_ScavEntry[p]={h,objects[h].team,objects[h].pos,true};
+        }
+        objects[2].pos=Vector(550,0,0);objects[2].cmd=CMD_HUNT;
+        if(condition==1) unpowered[310]=true;
+        if(condition==2) objects[310].team=0;
+        if(condition==3) objects[310].weaponRange=75;
+        if(condition==4) objects[310].team=2; // The cached team is stale.
+        if(condition==5) terrain=8;
+        d.StartTurrets(1);
+        Check(d.m_Turret[0].job==TURRET_MOVING && d.m_Turret[0].pool==(condition==0?303:302),
+            "Defend Pools skips allied tower coverage only when live power, ownership, range and terrain allow it");
+    }
+    {
+        Reset(d);d.m_NumDeposits=0;objects[4].weaponRange=350;
+        const Handle h=2;d.StartSecureTurrets(1,&h,1,NULL,0,UnitDefense::SECURE_AGGRESSIVE);
+        const auto &T=d.m_Turret[0];const Vector goal(T.x,0,T.z);
+        Check(T.job==TURRET_RING_MOVING && DistanceXZ(goal,objects[4].pos)>=390,
+            "Aggressive blockades a fortified base beyond the old 320m cap even with no empty pools");
+        const Vector first=(T.viaX||T.viaZ)?Vector(T.viaX,0,T.viaZ):goal;
+        Check(d.SecurePoolSafe(1,objects[h].pos,first,0,UnitDefense::SECURE_AGGRESSIVE,false,true) &&
+            d.SecurePoolSafe(1,first,goal,0,UnitDefense::SECURE_AGGRESSIVE,false,true),
+            "the wider blockade still routes outside fixed gun reach");
+    }
+    {
+        Reset(d);d.m_NumDeposits=0;objects[5].pos=objects[4].pos;objects[5].weaponRange=600;
+        d.m_NumFoes=1;d.m_Foe[0]={5,2,objects[5].pos,false};
+        const Handle h=2;d.StartSecureTurrets(1,&h,1,NULL,0,UnitDefense::SECURE_AGGRESSIVE);
+        Check(d.m_Turret[0].job==TURRET_RING_MOVING,
+            "passing enemy combat craft do not turn Aggressive into Defend before dispatch");
+        Check(!d.SecurePoolSafe(1,objects[5].pos,objects[5].pos,0,UnitDefense::SECURE_SIDE),
+            "Side retains its cautious policy against field combat");
+    }
+    {
+        Reset(d);d.m_NumDeposits=0;terrain=9;objects[4].pos.y=80;
+        const Handle h=2;d.StartSecureTurrets(1,&h,1,NULL,0,UnitDefense::SECURE_AGGRESSIVE);
+        const auto &T=d.m_Turret[0];
+        Check(T.job==TURRET_RING_MOVING && !TerrainView(Vector(T.x,0,T.z),objects[4].pos),
+            "Aggressive covers visible exits when a mesa hides the recycler itself");
+    }
+    // Spare turrets move on as soon as a working tower covers their pool.
     Reset(d);{
         objects[300].team=1;objects[300].cls="CLASS_RECYCLER";bases[1][DLL_TEAM_SLOT_RECYCLER]=300;
         objects[301].team=2;objects[301].cls="CLASS_RECYCLER";objects[301].pos=Vector(2000,0,0);bases[2][DLL_TEAM_SLOT_RECYCLER]=301;
@@ -1099,8 +1270,17 @@ int main() {
             d.m_Turret[k]={};d.m_Turret[k].h=h;d.m_Turret[k].job=TURRET_ON_STATION;d.m_Turret[k].pool=302;d.m_Turret[k].slot=k;
             d.m_Turret[k].x=objects[h].pos.x;d.m_Turret[k].z=objects[h].pos.z;d.m_Turret[k].started=d.m_Turn-1000;}
         objects[320].deployed=true;
+        unpowered[310]=true;d.RebalancePoolTurrets(1);
+        Check(d.m_Turret[0].pool==302&&d.m_Turret[1].pool==302&&d.m_Turret[2].pool==302,
+            "a tower losing power cannot release the pool's guards");
+        unpowered[310]=false;
+        objects[350].team=2;objects[350].pos=pools[0];d.m_NumFoes=1;d.m_Foe[0]={350,2,objects[350].pos,false};
         d.RebalancePoolTurrets(1);
-        Check(d.m_Turret[0].job==TURRET_ON_STATION&&d.m_Turret[0].pool==302,"with one tower at the pool, the deployed turret stays");
+        Check(d.m_Turret[0].pool==302&&d.m_Turret[1].pool==302&&d.m_Turret[2].pool==302,
+            "a covered pool under attack retains its mobile support");
+        d.m_NumFoes=0;objects[350].team=0;
+        d.RebalancePoolTurrets(1);
+        Check(d.m_Turret[0].job==TURRET_MOVING&&d.m_Turret[0].pool!=302,"one working tower releases the deployed guard for an unfortified pool too");
         Check(d.m_Turret[1].job==TURRET_MOVING&&d.m_Turret[2].job==TURRET_MOVING&&d.m_Turret[1].pool!=302&&d.m_Turret[2].pool!=302,
             "the two spare turrets move on");
         Check(d.m_Turret[1].pool==303,"the first goes to the undefended pool nearest the enemy");
@@ -1152,6 +1332,203 @@ int main() {
         Check(objects[1].cmd!=CMD_ATTACK,"three craft do not rush a battery of three defensive guns");
         d.m_NumGuns=0;++d.m_Turn;d.GiveAttack(0,4);
         Check(objects[1].cmd==CMD_ATTACK,"ordinary field combat retains native attack behavior");
+    }
+    {
+        Reset(d);terrain=1; // The engine can path around a ridge our straight probe rejects.
+        auto &post=d.m_Turret[0];post.job=TURRET_RING_MOVING;post.pool=4;
+        post.x=1800;post.z=0;post.started=d.m_Turn-10;post.orderCmd=CMD_GO;
+        Goto(2,OnGround(post.x,post.z),1);
+        d.UpdateTurret(0,10);
+        Check(post.job==TURRET_RING_MOVING&&post.x==1800&&post.z==0,
+            "an accepted aggressive engine route survives the next defense tick instead of being repeatedly reassigned");
+    }
+    {
+        Reset(d);terrain=10;terrainCalls=0;d.m_NumTurrets=15;
+        Handle squad[15];for(int n=0;n<15;++n) {squad[n]=200+n;objects[squad[n]].team=1;objects[squad[n]].cls="CLASS_TURRETTANK";d.m_Turret[n].h=squad[n];}
+        d.StartSecureTurrets(1,squad,15,nullptr,0,UnitDefense::SECURE_AGGRESSIVE);
+        printf("Perimeter terrain probes: %d\n",terrainCalls);
+        Check(terrainCalls<300000,"a fifteen-turret valley order bounds terrain probes instead of nesting full route searches per candidate");
+    }
+    // Player Nav ownership, independent switches and near/far order. These
+    // execute the production allocator and subsequent update, not a model.
+    for(bool turret:{false,true}) for(int priority:{0,1}) {
+        Reset(d);vrv::orders::teamRules={};
+        int settings[4]={turret?1:0,priority,turret?0:1,priority};d.SetSecureNav(1,settings);
+        for(int n=0;n<2;++n) {objects[100+n].team=1;objects[100+n].cls="CLASS_NAVBEACON";objects[100+n].pos=Vector(1200.0f+300*n,0,0);}
+        objects[102]=objects[101];objects[102].team=3;objects[102].pos.x=1700;
+        objects[103]=objects[101];objects[103].team=2;objects[103].pos.x=1800;
+        Secure(d,turret);
+        Check((turret?d.m_Turret[0].pool:d.m_Unit[0].post)==(priority?100:101),"Nav priority uses player distance and only their own markers");
+        Check((turret?d.m_Turret[0].slot:d.m_Unit[0].slot)>=kSECURE_NAV_SLOT,"Nav job retains its identity in the saved secure slot");
+        d.m_Turn+=120;UnitDefense::TeamView navView={};
+        if(turret) d.UpdateTurret(0,10);else d.UpdateSecureUnit(0,navView,10);
+        Check((turret?d.m_Turret[0].pool:d.m_Unit[0].post)==(priority?100:101),"Nav assignment survives controller updates");
+    }
+    for(bool turret:{false,true}) {
+        Reset(d);vrv::orders::teamRules={};
+        int settings[4]={1,0,1,0};d.SetSecureNav(1,settings);d.SetSecureNav(3,settings);
+        objects[100].team=1;objects[100].cls="CLASS_NAVBEACON";objects[100].pos=Vector(1500,0,0);
+        objects[101].team=3;objects[101].cls="CLASS_NAVBEACON";objects[101].pos=Vector(1700,0,100);
+        objects[200].team=objects[201].team=3;playerOf[3]=200;
+        objects[200].cls="CLASS_WINGMAN";objects[201].cls="CLASS_TURRETTANK";
+        d.m_Unit[1].h=200;d.m_NumUnits=2;d.m_Turret[1].h=201;d.m_NumTurrets=2;
+        Secure(d,turret);
+        Check((turret?d.m_Turret[0].pool:d.m_Unit[0].post)==100,"commander Secure Pools ignores the allied Thug's farther Nav");
+        const Handle thug=turret?201:200;
+        const int accepted=turret?d.StartSecureTurrets(3,&thug,1,nullptr,0,UnitDefense::SECURE_AGGRESSIVE):d.StartSecureUnits(3,&thug,1,nullptr,0);
+        Check(accepted==1&&(turret?d.m_Turret[1].pool:d.m_Unit[1].post)==101,"Thug Secure Pools uses its own Nav while sharing the commander's base");
+        Check(d.SecureNavTier(1,101)==3&&d.SecureNavTier(3,100)==3,"alliance never grants reciprocal ownership of Nav points");
+        int off[4]={0,1,0,1};d.SetSecureNav(3,off);
+        Check(d.m_SecureNav[1][0]==1&&d.m_SecureNav[1][2]==1&&d.m_SecureNav[3][0]==0&&d.m_SecureNav[3][2]==0,
+            "Thug Nav switches and priorities leave the commander's policy unchanged");
+        playerOf[3]=0;
+    }
+    for(bool turret:{false,true}) {
+        Reset(d);int settings[4]={turret?0:1,0,turret?1:0,0};d.SetSecureNav(1,settings);
+        objects[100].team=1;objects[100].cls="CLASS_NAVBEACON";objects[100].pos=Vector(1500,0,0);
+        Secure(d,turret);
+        Check((turret?d.m_Turret[0].pool:d.m_Unit[0].post)!=100,"each Nav toggle is independent of the other unit class");
+    }
+    for(bool turret:{false,true}) {
+        Reset(d);int settings[4]={1,0,1,0};d.SetSecureNav(1,settings);
+        Handle group[10];
+        d.m_NumUnits=turret?1:10;d.m_NumTurrets=turret?10:1;
+        for(int n=0;n<10;++n) {group[n]=200+n;objects[200+n].team=1;objects[200+n].cls=turret?"CLASS_TURRETTANK":"CLASS_WINGMAN";
+            if(turret)d.m_Turret[n].h=200+n;else d.m_Unit[n].h=200+n;}
+        for(int n=0;n<3;++n) {objects[100+n].team=1;objects[100+n].cls="CLASS_NAVBEACON";objects[100+n].pos=Vector(n?1400.0f+200*n:100.0f,0,0);}
+        // Explicitly exclude AutoBaseNav even when threatened.
+        d.SetBaseNav(1,102);
+        if(turret) d.StartSecureTurrets(1,group,10,nullptr,0,UnitDefense::SECURE_AGGRESSIVE);
+        else d.StartSecureUnits(1,group,10,nullptr,0);
+        int nav=0,perimeter=0,rear=0;
+        for(int n=0;n<10;++n) {
+            if(turret) {nav+=d.m_Turret[n].pool==101;perimeter+=d.m_Turret[n].job==TURRET_RING_MOVING;
+                rear+=d.m_Turret[n].pool==100 || d.m_Turret[n].pool==102;}
+            else {nav+=d.m_Unit[n].post==101;perimeter+=d.m_Unit[n].job && d.m_Unit[n].slot<0;
+                rear+=d.m_Unit[n].post==100 || d.m_Unit[n].post==102;}
+        }
+        Check(nav==4 && perimeter==6 && rear==0,"few useful Nav points keep their coverage; all surplus closes the enemy perimeter");
+    }
+    {
+        Reset(d);int settings[4]={0,0,1,0};d.SetSecureNav(1,settings);
+        for(int n=0;n<3;++n) {objects[100+n].team=1;objects[100+n].cls="CLASS_NAVBEACON";objects[100+n].pos=Vector(1200.0f+250*n,0,0);}
+        Handle squad[3]={200,201,202};
+        for(int n=0;n<3;++n) {objects[squad[n]].team=1;objects[squad[n]].cls="CLASS_WINGMAN";}
+        Check(d.StartSecureUnits(1,squad,3,nullptr,0)==3,"a multi-unit Nav order is fully consumed");
+        std::set<Handle> assigned;
+        for(int u=0;u<d.m_NumUnits;++u) if(d.m_Unit[u].slot>=kSECURE_NAV_SLOT) assigned.insert(d.m_Unit[u].post);
+        Check(assigned.size()==3,"each unoccupied useful Nav gets one unit before any gets two");
+        objects[203].team=1;objects[203].cls="CLASS_WINGMAN";Handle later=203;
+        d.StartSecureUnits(1,&later,1,nullptr,0);
+        int count[3]={};for(int u=0;u<d.m_NumUnits;++u) if(d.m_Unit[u].job && d.m_Unit[u].post>=100 && d.m_Unit[u].post<=102) ++count[d.m_Unit[u].post-100];
+        Check(count[0]==1 && count[1]==1 && count[2]==2,"later orders count existing Nav reservations and break ties far first");
+        objects[102].team=0;d.m_Turn+=120;UnitDefense::TeamView navView={};
+        for(int u=0;u<d.m_NumUnits;++u) if(d.m_Unit[u].job)d.UpdateSecureUnit(u,navView,10);
+        bool deleted=false;for(int u=0;u<d.m_NumUnits;++u) if(d.m_Unit[u].job && d.m_Unit[u].post==102)deleted=true;
+        Check(!deleted,"deleted Nav markers release their units for useful assignments");
+    }
+    {
+        Reset(d);int settings[4]={0,0,1,0};d.SetSecureNav(1,settings);
+        objects[100].team=1;objects[100].cls="CLASS_NAVBEACON";objects[100].pos=Vector(600,0,0);
+        Secure(d,false);Check(d.m_Unit[0].post==100,"an unclaimed forward zone is useful before a nearer enemy front appears");
+        objects[101]=objects[100];objects[101].pos=Vector(1600,0,0);d.m_Turn+=120;
+        UnitDefense::TeamView navView={};d.UpdateSecureUnit(0,navView,10);
+        Check(d.m_Unit[0].post==101,"secure units advance from an old marker when a useful frontline Nav appears");
+        objects[20].team=1;objects[20].cls="CLASS_EXTRACTOR";objects[20].pos=objects[101].pos;
+        d.m_NumScavEntries=1;d.m_ScavEntry[0]={20,1,objects[20].pos,true};
+        Check(d.SecureNavTier(1,101)==0,"a friendly extractor on the active enemy perimeter does not dismiss combat work");
+        saveBytes.clear();saveCursor=0;Check(d.TransferRuntime(false),"Nav and combat perimeter jobs save without changing defense records");
+        UnitDefense joined;Check(joined.TransferRuntime(true)&&joined.m_Unit[0].post==101&&joined.m_Unit[0].slot>=kSECURE_NAV_SLOT,
+            "save/join retains Nav identity and the current assignment");
+    }
+    vrv::orders::teamRules={};
+    // A nominal pool is not a usable objective: the owner saw all eight
+    // accepted Secure orders demoted to Defend instead of trying exits.
+    for(int mode:{UnitDefense::SECURE_SIDE,UnitDefense::SECURE_MID,UnitDefense::SECURE_AGGRESSIVE}) {
+        Reset(d);terrain=12;objects[4].pos=Vector(-1800,0,0);
+        objects[1].cls="CLASS_WINGMAN";d.SetSecureMode(1,mode);
+        Secure(d,false);
+        Check(d.m_Unit[0].role==ROLE_SECURE && d.m_Unit[0].slot<0 && d.m_Unit[0].post==4 && objects[1].cmd==CMD_GO,
+            "inaccessible remaining pool sends combat units to enemy exits in every routing mode");
+        Check(!TerrainIsWater(objects[1].where.x,objects[1].where.z),"perimeter fallback never weakens terrain safety");
+    }
+    {
+        std::vector<Assignment> firstPeer;
+        for(bool reverse:{false,true}) {
+            Reset(d);terrain=12;objects[4].pos=Vector(-1800,0,0);d.m_NumUnits=8;
+            Handle squad[8];
+            for(int n=0;n<8;++n) {
+                const int h=200+n;objects[h].team=1;objects[h].cls="CLASS_WINGMAN";
+                objects[h].pos=Vector(-10.0f*n,0,20.0f*n);
+                d.m_Unit[reverse?7-n:n].h=h;squad[n]=reverse?207-n:h;
+            }
+            Check(d.StartSecureUnits(1,squad,8,d.m_Deposit,d.m_NumDeposits)==8,"all eight accepted Secure orders receive jobs");
+            std::vector<Assignment> assigned;std::set<int> sectors;
+            for(int u=0;u<8;++u) {
+                const auto& unit=d.m_Unit[u];const auto& craft=objects[unit.h];
+                Check(unit.role==ROLE_SECURE && unit.slot<0 && unit.post==4 && craft.cmd==CMD_GO,
+                    "entire squad patrols the perimeter when its final pool is inaccessible");
+                sectors.insert(unit.slot);assigned.push_back({unit.h,unit.role,unit.slot,unit.post,craft.where.x,craft.where.z});
+            }
+            Check(sectors.size()==8,"surplus squad spreads over distinct enemy exit posts");
+            std::sort(assigned.begin(),assigned.end(),[](const Assignment& a,const Assignment& b){return a.h<b.h;});
+            if(!reverse) firstPeer=assigned;
+            else for(size_t n=0;n<assigned.size();++n) Check(SameAssignment(assigned[n],firstPeer[n]),
+                "opposite peer registration and selection order produce identical perimeter jobs");
+        }
+    }
+    {
+        Reset(d);objects[1].cls="CLASS_WINGMAN";Secure(d,false);
+        Check(d.m_Unit[0].role==ROLE_SECURE && d.m_Unit[0].post==10,"reachable pool keeps priority before it is captured");
+        objects[20].team=1;objects[20].cls="CLASS_EXTRACTOR";objects[20].pos=objects[10].pos;objects[20].deployed=true;
+        d.m_NumScavEntries=1;d.m_ScavEntry[0]={20,1,objects[20].pos,true};
+        UnitDefense::TeamView view={};d.UpdateSecureUnit(0,view,10);
+        Check(d.m_Unit[0].role==ROLE_SECURE && d.m_Unit[0].slot<0 && d.m_Unit[0].post==4,
+            "allied capture releases Secure unit to enemy perimeter instead of a permanent extractor guard");
+    }
+    {
+        Reset(d);objects[1].cls="CLASS_WINGMAN";
+        objects[20].team=1;objects[20].cls="CLASS_EXTRACTOR";objects[20].pos=objects[10].pos;objects[20].deployed=true;
+        d.m_NumScavEntries=1;d.m_ScavEntry[0]={20,1,objects[20].pos,true};
+        Secure(d,false);Check(d.m_Unit[0].slot<0 && d.m_Unit[0].post==4,"all pools captured starts an enemy perimeter patrol");
+        d.SetQuiet(true);UnitDefense::TeamView view={};
+        objects[1].pos=objects[1].where;objects[1].cmd=CMD_NONE;
+        d.UpdateSecureUnit(0,view,10);const Vector first=objects[1].where;
+        objects[1].pos=first;objects[1].cmd=CMD_NONE;d.m_Turn=d.m_Unit[0].nextPatrol+1;
+        d.UpdateSecureUnit(0,view,10);
+        Check(DistanceXZ(first,objects[1].where)>10 && objects[1].cmd==CMD_GO,
+            "Defend Quiet never freezes an arrived Secure perimeter patrol");
+        Check(d.m_Unit[0].post==4 && d.m_Unit[0].role==ROLE_SECURE,"patrol retains its enemy exit assignment");
+        saveBytes.clear();saveCursor=0;Check(d.TransferRuntime(false),"active perimeter patrol saves in the existing layout");
+        auto joined=std::make_unique<UnitDefense>();Check(joined->TransferRuntime(true) && joined->m_Unit[0].slot==d.m_Unit[0].slot &&
+            joined->m_Unit[0].nextPatrol==d.m_Unit[0].nextPatrol,"late join preserves current perimeter patrol and cadence");
+    }
+    {
+        Reset(d);d.BeginDefend(0);unitMaxAmmo[1]=1000;unitAmmo[1]=0;
+        d.m_Unit[0].state=STATE_RESPOND;d.m_Unit[0].target=4;
+        Attack(1,4,0);d.m_Unit[0].orderCmd=CMD_ATTACK;d.m_Unit[0].orderWho=4;
+        UnitDefense::TeamView homeView={};homeView.hasBase=true;homeView.basePos=Vector();homeView.enemyDir=Vector(1,0,0);
+        d.UpdateUnit(0,homeView,10);
+        Check(d.m_Unit[0].job&&d.m_Unit[0].state==STATE_REPAIR&&objects[1].cmd!=CMD_ATTACK,
+            "empty Defend scout retreats and waits while no service resource exists instead of attacking");
+        d.GiveAttack(0,4);
+        Check(objects[1].cmd!=CMD_ATTACK&&d.m_Unit[0].state==STATE_REPAIR,"a defense alarm cannot recall an empty-ammo scout into combat");
+        objects[20].team=1;objects[20].pos=Vector(-1200,0,0);d.m_NumPods=1;d.m_Pod[0]={20,objects[20].pos,false,true};
+        d.m_Turn+=60;d.UpdateUnit(0,homeView,10);
+        Check(d.m_Unit[0].repairSpot==20&&objects[1].cmd==CMD_GO,"an empty scout finds a safe ammo pod beyond the old750m cutoff");
+        shotAt[1]=gameTime;shooterOf[1]=4;d.m_Turn+=2;d.UpdateUnit(0,homeView,10);
+        Check(d.m_Unit[0].state==STATE_REPAIR&&objects[1].cmd!=CMD_ATTACK,"incoming fire does not replace the active reload trip with an empty attack");
+        unitAmmo[1]=0.9f;objects[1].pos=objects[20].pos;objects[1].cmd=CMD_NONE;
+        d.m_Turn+=2;d.UpdateUnit(0,homeView,10);
+        Check(d.m_Unit[0].job&&d.m_Unit[0].state!=STATE_REPAIR,"a reloaded scout resumes its original Defend job");
+    }
+    {
+        Reset(d);d.BeginDefend(0);d.SetRepairRatio(0.25f);unitHealth[1]=0.6f;unitMaxAmmo[1]=1000;unitAmmo[1]=0;
+        objects[30].team=3;objects[30].cls="CLASS_ARMORY";bases[3][DLL_TEAM_SLOT_ARMORY]=30;
+        Check(d.UpdateRepair(0,10)&&d.m_Unit[0].repairSpot==30&&objects[1].cmd==CMD_GET_RELOAD,
+            "an ammo-only trip uses the allied armory's native reload order");
+        unitAmmo[1]=0.9f;d.m_Turn+=2;
+        Check(!d.UpdateRepair(0,10)&&d.m_Unit[0].job,"an armory refill does not wait for health the armory cannot repair");
     }
     printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

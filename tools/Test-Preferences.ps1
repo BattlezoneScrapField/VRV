@@ -40,7 +40,12 @@ try {
         if($orders.Contains($sig)) { $impl+=Method $orders $sig }
         elseif($sig.StartsWith('UnitOrders::~')) { $impl+="UnitOrders::~UnitOrders() {}`n" }
     }
-    $impl+="template<class T>`n"+(Method $orders 'static bool TransferOrderState(')+(Method $orders 'bool UnitOrders::TransferRuntime(')+(Method $orders 'bool UnitOrders::TransferJets(')+(Method $orders 'bool UnitOrders::TransferShields(')
+    $impl+="template<class T>`n"+(Method $orders 'static bool TransferOrderState(bool Loading, T')+(Method $orders 'bool UnitOrders::TransferRuntime(')+(Method $orders 'bool UnitOrders::TransferJets(')+(Method $orders 'bool UnitOrders::TransferShields(')
+    $impl+=Method $orders 'bool UnitOrders::TransferNetworkOrders('
+    $impl+=Method $orders 'bool UnitOrders::TransferScopedRules('
+    $impl+=Method $orders 'bool UnitOrders::TransferSecureNav('
+    $impl+=Method $orders 'bool UnitOrders::TransferScoutOrders('
+    $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 
     $hunt=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/HuntTactics.cpp'))

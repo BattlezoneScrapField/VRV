@@ -1,0 +1,249 @@
+#include "EngineEvents.h"
+#include "EngineApiProfile.h"
+#include "MpiChatEnvelope.h"
+#include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
+
+using Handle=int;
+struct alignas(16) Vector {float x=0,y=0,z=0,padding=0;};
+struct Matrix {Vector right,up,front,posit;};
+enum DAMAGE_TYPE : unsigned char {DAMAGE_TYPE_UNKNOWN,DAMAGE_TYPE_ORDNANCE,DAMAGE_TYPE_EXPLOSION,
+    DAMAGE_TYPE_COLLISION,DAMAGE_TYPE_WATER,DAMAGE_TYPE_UNDERWATER,DAMAGE_TYPE_SCRIPT};
+struct DAMAGE {int owner=0,source=0;float base=0,armor=0,shield=0,value=0;
+    DAMAGE_TYPE damageType=DAMAGE_TYPE_UNKNOWN;bool m_SelfDamage=false,m_FriendlyFireDamage=false;};
+using PreDamageCallback=void (*)(int,Handle,const char*,DAMAGE&);
+using PostBulletInitCallback=void (*)(Handle,const Matrix&,const Vector&,int,float,const char*);
+using PostPickupPowerupCallback=void (*)(int,Handle,Handle);
+using ChatMessageSentCallback=void (*)(int,long,const char*);
+enum {MAX_TEAMS=16};
+static PreDamageCallback preDamage=nullptr;
+static PostBulletInitCallback postBullet=nullptr;
+static PostPickupPowerupCallback postPickup=nullptr;
+static ChatMessageSentCallback chatSent=nullptr;
+static int chatCalls=0,probeEnabled=1;
+static long chatTurn=-1;
+static char chatText[251]={};
+static unsigned char* eventImage=nullptr;
+static unsigned char* Image() {return eventImage;}
+static bool IsNetworkOn() {return true;}
+static int GetLocalPlayerTeamNumber() {return 2;}
+static long GetLockstepTurn() {return 120;}
+static int IFace_GetInteger(const char*) {return probeEnabled;}
+static int pickupCalls=0,seenPowerup=0;
+static int scriptDamageDepth=0,world=0,checks=0,damageCalls=0,bulletCalls=0;
+static int seenWorld=-1,seenHandle=0,seenOwner=0,seenTeam=0;
+static DAMAGE_TYPE seenType=DAMAGE_TYPE_UNKNOWN;
+static Vector seenVelocity,seenPosition;
+static float seenLifetime=0;
+static char seenOdf[64]={};
+static int GetCurWorld() {return world;}
+static void Check(bool ok,const char* why) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);}}
+static void Damage(int w,Handle h,const char*,DAMAGE& damage) {
+    ++damageCalls;seenWorld=w;seenHandle=h;seenOwner=damage.owner;seenType=damage.damageType;
+    if(damage.damageType!=DAMAGE_TYPE_SCRIPT) damage.value*=0.5f;
+    __asm {fninit}
+    __asm {xorps xmm0,xmm0}
+}
+static void Bullet(Handle h,const Matrix& pose,const Vector& velocity,int team,float lifetime,const char* odf) {
+    ++bulletCalls;seenHandle=h;seenPosition=pose.posit;seenVelocity=velocity;
+    seenTeam=team;seenLifetime=lifetime;strcpy_s(seenOdf,odf);
+}
+static void Pickup(int w,Handle recipient,Handle powerup) {
+    ++pickupCalls;seenWorld=w;seenHandle=recipient;seenPowerup=powerup;
+}
+static void Chat(int team,long turn,const char* text) {
+    ++chatCalls;seenTeam=team;chatTurn=turn;strcpy_s(chatText,text);
+}
+#include "events_impl.inc"
+using Native=unsigned (__thiscall*)(void*,void*);
+int main() {
+    using namespace vrv::messages;
+    auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
+    eventImage=image;
+    Check(image!=nullptr,"reserve relocated image");
+    for(DWORD page:{0U,0x152000U,0x174000U,0x23b000U,0x1bc000U,0x1c3000U,0x4ba000U,0x45d000U})
+        Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit event fixture pages");
+    auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
+    auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
+    nt->FileHeader.Machine=IMAGE_FILE_MACHINE_I386;nt->FileHeader.TimeDateStamp=EngineTimestamp;
+    nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt->OptionalHeader.SizeOfImage=EngineImageSize;
+    for(const auto& site:vrv::engine185::ApiSites) {
+        const auto page=site.rva&~4095U;
+        Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit reviewed API page");
+        std::memcpy(image+site.rva,site.bytes,site.size);
+    }
+    Check(vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image))==image,"accept relocated public API signatures");
+    for(const auto& site:vrv::engine185::ApiSites) {
+        image[site.rva]^=1;
+        Check(!vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image)),"reject every mismatched extended API site before native calls");
+        image[site.rva]^=1;
+    }
+    auto* actor=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    auto* kind=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    Check(actor && kind,"allocate native object and class");
+    *reinterpret_cast<Handle*>(actor+0x2e0)=71;
+    // Real native damage-policy frame: the target at EBP-8, DAMAGE in ESI,
+    // saved nonvolatile registers and a ret 4 epilogue. Every callback must
+    // preserve the engine's FP return state while editing the damage record.
+    auto* damageStart=image+0x152f20;
+    std::memset(damageStart,0x90,80);
+    const unsigned char damageBody[]={0x55,0x8b,0xec,0x83,0xec,8,0x89,0x4d,0xf8,0x53,0x56,0x57,
+        0x8b,0x75,8,0xb8,0xef,0xbe,0xad,0xde};
+    std::memcpy(damageStart,damageBody,sizeof(damageBody));
+    const unsigned char damageExit[]={0x5f,0x5e,0x5b,0xc9,0xc2,4,0};
+    std::memcpy(image+0x152f5f,damageExit,sizeof(damageExit));
+    vrv::engine185::EventHook damageHook;
+    const auto module=reinterpret_cast<HMODULE>(image);
+    ++nt->FileHeader.TimeDateStamp;
+    Check(!damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent),"reject unreviewed engine version");
+    --nt->FileHeader.TimeDateStamp;
+    image[0x152f5f]^=1;
+    Check(!damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent),"reject mismatched native epilogue");
+    image[0x152f5f]^=1;
+    Check(damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent),"install real damage epilogue observer");
+    Check(damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent),"damage event install is idempotent");
+    preDamage=Damage;
+    auto native=reinterpret_cast<Native>(damageStart);
+    alignas(16) unsigned char record[32]={};
+    *reinterpret_cast<int*>(record)=37;
+    const float sentinel=3.25f;
+    for(world=0;world<3;++world) {
+        *reinterpret_cast<float*>(record+20)=100;
+        unsigned result=0;float popped=0,xmm=0;
+        __asm {
+            mov ecx,actor
+            lea eax,record
+            push eax
+            movss xmm0,sentinel
+            fld1
+            call native
+            mov result,eax
+            fstp popped
+            movss xmm,xmm0
+        }
+        Check(result==0xdeadbeef && popped==1 && xmm==sentinel,"observer preserves native integer and x87/XMM return values");
+        Check(*reinterpret_cast<float*>(record+20)==50,"damage callback edits native damage before hull application");
+        Check(seenWorld==world && seenHandle==71 && seenOwner==37,"damage receives this world's victim and actual damage owner");
+    }
+    scriptDamageDepth=1;*reinterpret_cast<float*>(record+20)=100;
+    native(actor,record);
+    Check(seenType==DAMAGE_TYPE_SCRIPT && *reinterpret_cast<float*>(record+20)==100,"script damage remains distinct from combat damage");
+    scriptDamageDepth=0;preDamage=nullptr;
+    native(actor,record);
+    Check(*reinterpret_cast<float*>(record+20)==100 && damageCalls==4,"unsubscribed damage is untouched");
+    Check(damageHook.Remove() && !std::memcmp(image+0x152f5f,damageExit,sizeof(damageExit)),"restore exact damage-policy epilogue");
+    // Bullet initialization has already populated position, velocity, owner,
+    // team and life before the final native AND at the observed boundary.
+    auto* bulletStart=image+0x23b080;
+    std::memset(bulletStart,0x90,80);
+    const unsigned char bulletBody[]={0x55,0x8b,0xec,0x56,0x8b,0xf1};
+    std::memcpy(bulletStart,bulletBody,sizeof(bulletBody));
+    const unsigned char bulletReady[]={0x83,0xa6,0x34,4,0,0,0};
+    std::memcpy(image+0x23b0be,bulletReady,sizeof(bulletReady));
+    const unsigned char bulletExit[]={0x5e,0x5d,0xc2,4,0};
+    std::memcpy(image+0x23b0c5,bulletExit,sizeof(bulletExit));
+    *reinterpret_cast<Handle*>(actor+0x2e4)=37;*reinterpret_cast<unsigned*>(actor+0x2e8)=3;
+    *reinterpret_cast<float*>(actor+0x404)=8;
+    *reinterpret_cast<unsigned char**>(actor+0x41c)=kind;strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"bullet_test");
+    reinterpret_cast<Matrix*>(actor+0x50)->posit.x=12;
+    reinterpret_cast<Vector*>(actor+0x320)->z=200;
+    vrv::engine185::EventHook bulletHook;
+    Check(bulletHook.Install(module,0x23b0be,bulletReady,sizeof(bulletReady),BulletEvent),"install native bullet-ready event");
+    postBullet=Bullet;native=reinterpret_cast<Native>(bulletStart);
+    for(world=0;world<3;++world) native(actor,nullptr);
+    Check(bulletCalls==1 && seenHandle==37 && seenTeam==3,"firing notifies exactly the lockstep world with the real shooter");
+    Check(seenPosition.x==12 && seenVelocity.z==200 && seenLifetime==8 && !std::strcmp(seenOdf,"bullet_test"),"bullet callback retains native shot context");
+    Check(bulletHook.Remove(),"remove bullet observer");
+    auto* pickupStart=image+0x1745c0;
+    std::memset(pickupStart,0x90,80);
+    // EBP+8 is the recipient, EBX is the powerup, EAX is the virtual
+    // pickup's result. The native continuation converts AL to a byte mask.
+    const unsigned char pickupBody[]={0x55,0x8b,0xec,0x53,0x57,0x8b,0xd9,0x8b,0x45,0x0c};
+    std::memcpy(pickupStart,pickupBody,sizeof(pickupBody));
+    const unsigned char pickupResult[]={0xf6,0xd8,0x8b,0xfe,0x1a,0xc0};
+    std::memcpy(image+0x1745ed,pickupResult,sizeof(pickupResult));
+    const unsigned char pickupExit[]={0x5f,0x5b,0x5d,0xc2,8,0};
+    std::memcpy(image+0x1745f3,pickupExit,sizeof(pickupExit));
+    vrv::engine185::EventHook pickupHook;
+    Check(pickupHook.Install(module,0x1745ed,pickupResult,sizeof(pickupResult),PickupEvent),"install successful-pickup observer");
+    using NativePickup=unsigned (__thiscall*)(void*,void*,unsigned);
+    auto pickupNative=reinterpret_cast<NativePickup>(pickupStart);
+    *reinterpret_cast<Handle*>(kind+0x2e0)=29;postPickup=Pickup;
+    for(world=0;world<3;++world) {
+        const auto before=pickupCalls;
+        const unsigned result=pickupNative(kind,actor,0xdeadbe00);
+        Check(pickupCalls==before && !(result&255),"dirty upper EAX false does not notify or alter native pickup result");
+        const unsigned accepted=pickupNative(kind,actor,0xdeadbe01);
+        Check(pickupCalls==before+1 && (accepted&255)==255,"successful AL result notifies and preserves native continuation");
+        Check(seenWorld==world && seenHandle==71 && seenPowerup==29,"pickup routes actual recipient and powerup in each world");
+    }
+    postPickup=nullptr;pickupNative(kind,actor,1);
+    Check(pickupCalls==3,"unsubscribed successful pickup does not notify");
+    Check(pickupHook.Remove() && !std::memcmp(image+0x1745ed,pickupResult,sizeof(pickupResult)),"pickup removal restores native bytes");
+    auto* players=static_cast<unsigned char*>(VirtualAlloc(nullptr,8192,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    Check(players!=nullptr,"allocate native chat player records");
+    *reinterpret_cast<unsigned char**>(image+0x4baa54)=players;
+    *reinterpret_cast<int*>(image+0x4baa58)=2;*reinterpret_cast<int*>(image+0x45da00)=0;
+    players[0x11]=37;players[0x12]=2;players[0xf70+0x11]=52;players[0xf70+0x12]=3;
+    const unsigned char chatSend[]={0x55,0x8b,0xec,0x81,0xec,0x48,2,0,0};
+    const unsigned char chatExit[]={0x8b,0x45,8,0xc9,0xc3};
+    std::memcpy(image+0x1bcc5f,chatSend,sizeof(chatSend));
+    std::memcpy(image+0x1bcc68,chatExit,sizeof(chatExit));
+    vrv::engine185::EventHook sendHook;
+    Check(sendHook.Install(module,0x1bcc5f,chatSend,sizeof(chatSend),ChatSendEvent),"install native send observer with original cdecl stack");
+    auto* sendNative=image+0x1bcc5f;
+    const char* message="!VRV-PROBE/1:7";
+    const char* wire=nullptr;chatSent=Chat;
+    __asm {
+        push message
+        mov ecx,37
+        mov edx,255
+        call sendNative
+        add esp,4
+        mov wire,eax
+    }
+    Check(chatCalls==1 && seenTeam==2 && chatTurn==120,"local probe records the actual sender and send turn");
+    Check(!std::strcmp(wire,"!VRV-PROBE/2:120:7") && !std::strcmp(message,"!VRV-PROBE/1:7"),"probe timestamp travels on wire without editing caller input");
+    message="ordinary chat";
+    __asm {
+        push message
+        mov ecx,37
+        mov edx,255
+        call sendNative
+        add esp,4
+        mov wire,eax
+    }
+    Check(wire==message && !std::strcmp(chatText,message),"ordinary chat keeps its original pointer and text");
+    probeEnabled=0;message="!VRV-PROBE/1:8";
+    __asm {
+        push message
+        mov ecx,37
+        mov edx,255
+        call sendNative
+        add esp,4
+        mov wire,eax
+    }
+    Check(wire==message,"disabled probe adds no metadata to native chat");
+    const unsigned char chatReceive[]={0x8b,0x95,0xac,0xfd,0xff,0xff};
+    std::memcpy(image+0x1c3f85,chatReceive,sizeof(chatReceive));
+    vrv::engine185::EventHook receiveHook;
+    Check(receiveHook.Install(module,0x1c3f85,chatReceive,sizeof(chatReceive),ChatReceiveEvent),"install independently reviewed receive boundary");
+    alignas(16) unsigned char chatFrame[0x300]={};
+    auto* frame=chatFrame+sizeof(chatFrame);
+    *reinterpret_cast<int*>(frame-0x254)=1;
+    strcpy_s(reinterpret_cast<char*>(frame-0x118),251,"!VRV-PROBE/2:99:7");
+    vrv::engine185::Registers received={};received.ebp=reinterpret_cast<unsigned>(frame);received.ecx=255;
+    ChatReceiveEvent(&received);
+    Check(seenTeam==3 && chatTurn==99,"remote callback preserves the original on-wire sender turn rather than substituting receive time");
+    strcpy_s(reinterpret_cast<char*>(frame-0x118),251,"ordinary remote chat");ChatReceiveEvent(&received);
+    Check(chatTurn==-1,"old ordinary chat has an explicit unknown sender turn");
+    const int beforePrivate=chatCalls;received.ecx=254;ChatReceiveEvent(&received);
+    Check(chatCalls==beforePrivate,"nonbroadcast chat is outside the callback contract");
+    Check(sendHook.Remove() && receiveHook.Remove(),"remove chat observers and restore original send/receive instructions");
+    VirtualFree(players,0,MEM_RELEASE);
+    Check(damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent) && damageHook.Remove(),"a later mission can reinstall event adapters");
+    VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
+    std::printf("PASS: %d public-engine event, damage and shot ABI checks.\n",checks);
+    return 0;
+}

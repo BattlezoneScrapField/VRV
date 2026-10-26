@@ -10,7 +10,7 @@ producer's continuous production. It builds the unit selected for that row
 in **VRV Orders > AutoBuild at Cap** as soon as its cost is available, without
 waiting for storage to fill. Both switches start Off, are independent of the
 Cap switch and survive saves. Native manual builds keep priority. This uses
-the same local-game / sole MPI host support as the existing AutoBuild mode.
+the native command-history transport in MPI, with independent team state.
 
 **Betty alerts** in Instant Action (Esc > Play > Screen) controls Betty's
 text and radio-event queue. Off blocks new Betty announcements and discards
@@ -23,30 +23,55 @@ Number keys keep the game's native input mapping. In the individual-unit
 selection menu, 6–9 select squad members just like 1–5. VRV tactical orders
 apply from the command panel after selection.
 
+The ground command marker shows the selected owned F-group's number (1–10).
+Its square cells retain sharp edges under texture filtering. Selecting
+several groups or an ungrouped unit keeps the ordinary marker.
+
+When Secure Pools has no reachable pool left, combat craft spread across
+safe enemy perimeter posts and patrol the exits. They reconsider objectives
+when an allied extractor captures their current pool. **Quiet Defend** does
+not stop Secure Pools patrols; manual orders and resupply keep priority.
+
 | Key | What it does | Where |
 |---|---|---|
-| **6** | **Hunt**: Chaos, Group or Adaptive, chosen in Esc > VRV Orders. | Local games; sole MPI host uses the mission defaults |
+| **6** | **Hunt**: Chaos, Group or Adaptive (default), chosen in Esc > VRV Orders. | IA and native MPI |
 | **Ctrl+Space** | Bypasses VRV's reactive Go To: the selected units continue to their destination when fired on. | Local games |
-| **7** | **Defend**: combat craft and artillery guard pools, scavengers and base; turrets take spaced perimeter stations. | Local games and sole MPI host |
-| **F**, while aiming at a selectable owned craft | **Follow Me** for that craft. With remote MPI peers this uses native selection and the native Follow row. | IA and MPI; two-client engine test pending |
-| **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: the turrets ring the enemy base evenly, one per post just outside its guns, so every way out of the base is covered; the pools come second. When no safe forward pool exists, they defend friendly pools. | Local games and sole MPI host |
-| **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | Local games and sole MPI host |
+| **7** | **Defend**: combat craft and artillery guard pools, scavengers and base; turrets take spaced perimeter stations. | IA and native MPI |
+| **F**, while aiming at a selectable owned craft | **Follow Me** for that craft, with the captured craft identity sent through native history in MPI. | IA and MPI; two-client engine test pending |
+| **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
+| **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
+
+Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
+each with its own On/Off switch and **Far first / Near first** priority (Off and
+Far first by default). Distance is measured from the player's ship, with the
+base as fallback. Secure Pools uses only that team's player Nav markers; the
+automatic Base marker is excluded. It fills useful markers evenly, counting
+existing assignments, before adding another defender to the same point.
+Active fronts and threatened zones outrank quiet friendly territory. Distance
+breaks ties within that useful coverage. Up to four defenders cover each useful
+marker; surplus units and turrets spread over the enemy perimeter. Removed or
+outdated markers release their defenders to the current front. Each teammate's
+Nav settings are synchronized separately and survive save/join.
+
+Defend craft with empty ammunition seek resupply before attacking. If no local
+supply exists, they search safe ammo pods across the map; without supplies they
+retain Defend, return toward friendly ground and wait/retry. Ammo-only depot
+trips use the native reload command and resume Defend after the refill.
 
 "Local games" are Instant Action and MPI with networking off. Commands 7
 and 8 apply on the main combat-unit menu; nav and production menus keep
 their own entries. Recycler and factory build slots, including 7/8/9,
 remain available; Recycler 9 is VRV's Auto Pod toggle. Service trucks keep
-their medic commands without combat Defend/Secure rows. Network transport for the custom tactical commands is
-unfinished for multiple clients. With exactly one player and the local game
-hosting MPI, tactical rows, role-specific command 6 and Recycler Auto Pod are
-available. Adding another player disables these local tactical inputs.
+their medic commands without combat Defend/Secure rows. Version 0.3.19 carries
+these custom orders in native player input history. Another player joining no
+longer disables the rows. Live paired gameplay/late-join acceptance remains due.
 
 MPI still runs Heal All, Find Pool, Hunt, turret Defend Pools, reactive Go To,
 new-unit jobs, scavenger autonomy and group recovery for every human team.
-New units use the shared defaults. Forced Go To modifiers, the custom
-live Esc settings and AutoBuild remain local-game features; the sole host also
-gets Recycler Auto Pod. Full IA input/settings parity is not implemented.
+New units use the shared rules. Live VRV rules, Heal All, Jet and hover ace
+settings are shared and controlled by the host. Production choices and AutoBuild/
+AutoPod switches belong to each team. Forced Go To modifiers remain local.
 ## Command slot 6
 
 | Unit | Slot reads | What it does |
@@ -54,7 +79,7 @@ gets Recycler Auto Pod. Full IA input/settings parity is not implemented.
 | Combat craft | **6 Hunt** | Hunts by itself and attacks any enemy that comes within 250 m on the way, instead of driving past it to a target far away; then hunts on. |
 | Scavenger | **6 Find Pool** | Drives to the nearest free scrap pool (one without enemies near it first) and deploys. Scavengers ordered together each take their own pool; one that cannot deploy tries another, up to three. The ones left without a pool scavenge. |
 | Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow behind the fighting line and repair their craft and nearby allies, a hurt truck first. A truck whose craft dies takes another one at once or falls back behind the friendly front. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
-| Turret | **6 Defend Pools** | Turrets spread over your deployed pools, skipping the one next to the recycler, and deploy on the side facing the enemy. |
+| Turret | **6 Defend Pools** | Turrets prioritize unfortified allied deployed pools, skipping the one next to the recycler, and deploy facing the enemy. Powered towers count by reach and visibility; spare guards move to unfortified pools unless their current pool is under attack. |
 | APC | **6 Air Raid** | The APCs you order together split into squads of two or three and each squad raids a target of its own (see [APCs](#apcs)). |
 
 Any other order ends the job. On service trucks the engine puts Hunt, and
@@ -105,6 +130,8 @@ not stop. The forced modifiers are local-game inputs; ordinary reactive Go To al
 ## Defend (7)
 
 Turrets take perimeter stations around your recycler (factory as fallback).
+A Thug without either uses a living allied commander's base. The turrets
+remain owned by the Thug and keep their normal manual command controls.
 Esc > Play > **Talkative AI (computer taunts)** (the game's DM/IA/MPI Taunts
 switch, Off by default in VRV): On, the computers' taunts pop up in the
 message box; Off keeps the box away.
@@ -175,7 +202,7 @@ changes apply at once, and "<< Play Options" goes back.
 
 | Setting | What it does |
 |---|---|
-| **Medics / Defend medics / Base** | Defend medics (default): only over the units on Defend, around the base and the scavengers. Medics: as above, over all your combat craft. Base: the trucks repair the base first (recycler, factory, armory, the other buildings from the base outward), then units near them, and wait at the recycler. |
+| **Medics / Defend medics / Base** | Base (default): trucks repair the base first (recycler, factory, armory, other buildings from the base outward), then nearby units, and wait at a friendly recycler. Defend medics: only over the units on Defend, around the base and the scavengers. Medics: over all friendly combat craft. All modes include allied commander/Thug units and buildings in both directions; emergency allied base calls use the same health thresholds. Existing profile/save choices remain; Restore VRV defaults applies the new default. |
 | **Base call: recycler below N %** | Below this health the recycler calls trucks home to repair it until it is whole, enemies or not (default 65 %; 0: never). |
 | **Base call: factory below N %** | The same for the factory (default 50 %). |
 | **Base call: any other building below N %** | The same for every other building (default 35 %; 0: never). |

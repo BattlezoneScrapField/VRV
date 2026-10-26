@@ -13,6 +13,7 @@
         ivar105 = 0; ivar106 = 30; ivar107 = 12; ivar108 = 2
         ivar109 = 11; ivar110 = 4; ivar111 = 220; ivar112 = 6
         ivar113 = 0; ivar114 = 30
+        ivar115 = 0 # MPI damage difficulty: Easy (0), Medium (1), Hard (2).
         svar3 = 'VSR_'; svar5 = 'ivrecy_vsr'
         svar6 = 'stratstartingvsr.odf'; svar12 = 'ivrecycpu'
     }

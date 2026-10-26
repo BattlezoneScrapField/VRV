@@ -550,6 +550,13 @@ static inline void VrvTestScenario(int Turn, int TPS)
 	{
 		char which[32] = "";
 		size_t size = 0;
+#if defined(VRV_PUBLIC_185)
+		if((getenv_s(&size,which,sizeof(which),"VRV_SCENARIO")==0)&&!strcmp(which,"public185")&&!IsNetworkOn()&&TPS>0) {
+			static bool ran=false;
+			if(!ran && Turn>=0) {ran=true;Vrv185RunApiProbe();}
+			return;
+		}
+#endif
 		if((getenv_s(&size,which,sizeof(which),"VRV_SCENARIO")==0)&&!strcmp(which,"minefire")&&!IsNetworkOn()&&TPS>0)
 		{
 			VrvTestMineFire(Turn,TPS);

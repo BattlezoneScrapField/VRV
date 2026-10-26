@@ -3,6 +3,7 @@
 
 #include <ScriptUtils.h>
 #include "ProfilePath.h"
+#include "NativeOrderStream.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +27,8 @@ namespace VrvPreferences
 // (Esc > Graphics: Default FOV (on entry), Anisotropic Filtering), last;
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
-	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73, COUNT = 74 };
+	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73,
+	SECURE_NAV = 74, COUNT = 78 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -38,14 +40,14 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool28", 0, 19, 13 }, // Factory 3: Tank.
 	{ "vrv.orders.autotarget", 0, 1, 1 }, // Auto Target on by default
 	{ "vrv.orders.turretsecureshare", 10, 100, 100 },
-	{ "vrv.heal.mode", 0, 2, 1 },
+	{ "vrv.heal.mode", 0, 2, 2 }, // Heal All: Base
 	{ "vrv.heal.recycler", 0, 95, 65 },
 	{ "vrv.heal.factory", 0, 95, 50 },
 	{ "vrv.heal.buildings", 0, 95, 35 },
 	{ "vrv.heal.share", 10, 100, 50 },
 	{ "vrv.heal.patient", 50, 100, 90 },
 	{ "vrv.orders.securemode", 0, 2, 2 }, // Aggressive by default (closes the enemy perimeter)
-	{ "vrv.orders.huntmode", 0, 2, 0 },
+	{ "vrv.orders.huntmode", 0, 2, 2 }, // Hunt: Adaptive
 	{ "vrv.orders.defenddeepness", 10, 100, 100 },
 	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },
 	{ "vrv.orders.buildfactoryitem", 1, 9, 3 },
@@ -125,7 +127,11 @@ static const Option options[COUNT] = {
 	{ "options.instant.bool18", 50, 500, 220 },
 	{ "options.instant.bool19", 2, 12, 6 },
 	{ "options.graphics.defaultfov", 30, 150, 90 }, // VRV plays at a 90 degree field of view by default
-	{ "options.graphics.anisotropy", 0, 16, 16 } // and at the highest anisotropic filtering
+	{ "options.graphics.anisotropy", 0, 16, 16 }, // and at the highest anisotropic filtering
+	{ "vrv.orders.secureturretnav", 0, 1, 0 },
+	{ "vrv.orders.secureturretnavpriority", 0, 1, 0 }, // 0 far first, 1 near first
+	{ "vrv.orders.secureunitnav", 0, 1, 0 },
+	{ "vrv.orders.secureunitnavpriority", 0, 1, 0 }
 };
 inline bool Valid(int i, int value)
 {
@@ -152,7 +158,6 @@ inline bool Load(int *values, bool *Seen = NULL)
 	Defaults(values);
 	bool seen[COUNT] = {};
 	if(Seen) memset(Seen, 0, sizeof(bool) * COUNT);
-	if(IsNetworkOn()) return false;
 	wchar_t path[1100];
 	if(!Path(path, _countof(path))) return false;
 	FILE *file = NULL;
@@ -292,9 +297,9 @@ inline bool StoreMenu(const int *values)
 	if(!ok) _wremove(temporary);
 	return ok;
 }
-inline bool Store(const int *values)
+inline bool Store(const int *values,bool PersonalOnly=false)
 {
-	if(IsNetworkOn()) return false;
+	if(IsNetworkOn() && !PersonalOnly) return false;
 	wchar_t path[1100], temporary[1120];
 	if(!Path(path, _countof(path)) || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
 	FILE *file = NULL;
@@ -334,9 +339,11 @@ inline void Capture(int *values, int first, int end)
 		values[i] = Valid(i, value) ? value : options[i].initial;
 	}
 }
-inline void Apply(const int *values, int first, int end)
+inline void Apply(const int *values, int first, int end,bool Profile=false)
 {
-	for(int i = first; i < end; ++i) IFace_SetInteger(options[i].name, values[i]);
+	for(int i = first; i < end; ++i)
+		if(!Profile || !IsNetworkOn() || vrv::orders::ScopeOf(i)==vrv::orders::OptionScope::Personal)
+			IFace_SetInteger(options[i].name, values[i]);
 }
 // Talkative AI before a mission's first taunt: the game-start taunt comes
 // before the orders apply the profile, and the game's own switch is on by
@@ -349,16 +356,18 @@ inline void ApplyTaunts(void)
 }
 inline bool Changed(int *seen, int first, int end)
 {
-	if(IsNetworkOn()) return false;
 	int now[COUNT];
 	Capture(now, first, end);
 	bool changed = false;
-	for(int i = first; i < end; ++i) changed = changed || (now[i] != seen[i]);
+	for(int i = first; i < end; ++i)
+		if(!IsNetworkOn() || vrv::orders::ScopeOf(i)==vrv::orders::OptionScope::Personal)
+			changed = changed || (now[i] != seen[i]);
 	if(!changed) return true;
 	int profile[COUNT];
 	Load(profile);
-	for(int i = first; i < end; ++i) if(now[i] != seen[i]) profile[i] = now[i];
-	if(!Store(profile)) return false;
+	for(int i = first; i < end; ++i)
+		if((!IsNetworkOn() || vrv::orders::ScopeOf(i)==vrv::orders::OptionScope::Personal) && now[i]!=seen[i]) profile[i]=now[i];
+	if(!Store(profile,IsNetworkOn())) return false;
 	for(int i = first; i < end; ++i) seen[i] = now[i];
 	return true;
 }

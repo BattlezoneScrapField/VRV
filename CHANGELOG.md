@@ -5,99 +5,81 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.3.19 — multiplayer commands candidate
+
+- Hunt retains its failed field-medic retry cooldown across saves and joins,
+  so restored peers keep the same orders and next state. Older Hunt saves
+  remain readable.
+- Adds optional bounded object-reference tracing with destination slots,
+  reference domains and per-world creation/removal evidence for MPI diagnosis.
+- A production queue whose saved build class no longer resolves no longer
+  crashes the game: the native start and refund paths are signature-guarded and
+  the invalid queue is cancelled through the engine's own no-refund path.
+- The ground command marker shows the selected owned F-group number as
+  sharp pixel geometry (1–10). Mixed or ungrouped selections retain the box.
+- Secure Pools combat groups patrol safe enemy exits and perimeter posts
+  when remaining pools cannot be reached or have been captured. Defend Quiet
+  leaves these patrols active.
+- Hunt Group and Adaptive validate local terrain legs, follow cliff contours
+  together and avoid unreachable ridge prey. Units at a wall's foot no longer
+  bounce between approach and downhill recovery.
+- CPU base layout retains the existing owned armory and active construction
+  sites, preventing a Scion Dower's build location from moving elsewhere.
+- Adds host-selected MPI damage difficulty with the single-player engine's
+  coefficients and save/join persistence, independently of AI skill.
+- Keeps Thug tactical defaults separate from commander production and host
+  rules; menu edits wait for acknowledgement instead of reverting immediately.
+- Adds separate Nav coverage options for turrets and combat craft, and keeps
+  empty-ammunition Defend craft resupplying instead of continuing to attack.
+- Guards a reproduced public185 disconnect crash caused by a stale local
+  player index, with executed native-machine-code regression coverage.
+- When every visible squad is occupied, producers prefer a group of the same
+  category, then use a free seat in another visible squad. Teamplay keeps
+  F7–F10 reserved for teammates and counts pending builds toward each limit.
+- Reapplying unchanged Hover Aces network rules no longer opens and writes
+  the log twice per turn; initial settings and real changes remain logged.
+- Routes tactical 6/7/8, producer AutoBuild 0, recycler AutoPod 9 and Follow
+  through native synchronized command history on public185.
+- Keeps independent team automation, replicates selection guards and live
+  gameplay settings, and saves partial commands for late join in HNTM.
+- Shares Jet/hover ace/Heal All settings; synchronizes Auto Target proposals.
+- Adds debug/release native-stream fixtures and remote-team controller checks.
+  Two-client gameplay acceptance remains separate from these component tests.
+
+## VRV 0.3.18 — public185 port candidate
+
+- Targets Steam's Default Public Version, BZCC 2.0.185, with VRV adapters for
+  missing SDK calls and reviewed native input, physics and presentation hooks.
+- Converts all ten owned maps during packaging, preserving every unrelated
+  byte and supplying SHA-256-bound metadata for exact original restoration.
+- Adds a standalone binary/ASCII map converter for reviewed 1196/1197/1200
+  layouts, with pack conversion and corruption/source-preservation checks.
+- Restores damage, firing, pickup and chat subscriptions on saved-game and
+  network Load. Enabled MPI probes carry the original sender turn on 185.
+- Prepares newer installed dependency maps in a native startup mission, before
+  their first object load. Original files remain unchanged; renamed terrain
+  companions receive missing aliases locally. New profiles reach pilot login.
+- The tactical suite passed in PowerShell 7 and 5.1. Full two-client command
+  transport and gameplay acceptance remain open; this candidate does not
+  establish complete IA/MPI parity.
+
 ## VRV 0.3.17 — 2026-10-25
 
-- Producer AutoBuild (key 0) and Recycler Auto Service Pod (key 9) toggle
-  reliably in multiplayer across simulation and visual worlds. Button states
-  and captions update immediately without duplicate triggers or stranded keys.
-- Deployed Defend turrets retreat to service trucks or depots when damaged
-  and return to their reserved posts once repaired.
-- Score calculation rejects extreme unpriced scrap costs, preventing the
-  -2147483647 (`INT_MIN+1`) allied-kill score bug while preserving genuine
-  statistics and logging all occurrences.
-- Betty Off toggle in Instant Action and MPI silences spoken announcements
-  and clears queued radio events.
-- APC flight orbit and prediction snapshots in MPI synchronize across
-  simulation and visual worlds without desync.
-
-- The retired installer is gone from the repository: `workshop/setup`
-  (`VRV-Setup.ps1`/`.cmd`) and the legacy `item/Mod.cfg` and `Mod.des`
-  templates are deleted, and `New-WorkshopItem.ps1` no longer has the
-  `-LegacySetup` mode. The Workshop item is native only, so a player who
-  browses the source no longer finds an install step to follow.
-- Heal All now defaults to Defend medics: the service trucks keep to the
-  units on Defend, the base and the scavengers until the player picks Medics
-  or Base. Saved and profile settings keep the mode they already store.
-- Medics now monitor ammunition as well as hull health and prioritize heavy
-  craft and walkers. An empty heavy on Hunt can hold for a nearby assigned
-  medic, refill in the field and resume its cohort instead of returning to
-  base. Lost or unsuccessful support falls back to the normal service route.
-- MPI applies the same blue human side and red primary CPU colors as Instant
-  Action. APCs release their previous orbit motion when a native order such
-  as Get Ammo takes over.
-- Native command keys no longer disappear in optimized builds: the x86
-  bridge reads the callback's bool from AL, preserving native Tab, Space and
-  numeric dispatch. Debug and release execution tests now block DLL builds.
-- MPI starting tanks, scouts and other mobile combat craft share a battle
-  group, up to ten members. Turrets, medics and scavengers retain their own
-  groups; later manual grouping is preserved.
-- Recovery for the reported MPI score -2147483647 preserves kills and deaths
-  and logs each occurrence. Other negative statistics remain valid; the
-  original source of the extreme score is still under investigation.
-- Secure Pools in Aggressive (now the default mode) closes the enemy base's
-  perimeter instead of visiting forward pools: the turrets take one post each
-  on a ring spread evenly all the way around the base, just outside its own
-  guns, so every way out is covered. Pools are the second priority; turrets
-  the ring does not use go to them as before. Side and Mid are unchanged.
-- Instant Action's Betty switch now controls alerts, including the native
-  Betty radio-event queue. Off blocks new events and clears queued ones;
-  a playing clip may finish. MPI's separate text switch retains radio audio.
-- Defend (7) and Secure Pools (8) answer their keys on hover craft. The
-  engine acts only on a digit whose own command row exists, so the rows VRV
-  draws for craft without a native seventh or eighth command answered the
-  mouse but not the keyboard: a combat group showed both rows and pressing 7
-  or 8 did nothing. The digit now reaches VRV's own row, while a native row,
-  a production slot and a squad member keep their keys.
-- Tactical orders work from the keyboard again in Instant Action and on a
-  sole MPI host: keys 6–9 and 0 reach VRV through the engine's command
-  dispatch without taking over the native selection path. A number key that
-  the command panel uses for a selected squad member keeps selecting that
-  member, just as keys 1–5 do.
-- MPI preload skips custom wrecks whose required model is absent from the
-  installed game streams. Those craft retain the game's crash behavior;
-  available scaled wrecks keep their original size.
-- Wreck physics no longer scans every map object each turn. It tracks new
-  wrecks as they appear and checks for loaded wrecks after a save or join.
-- MPI wreck candidate preloads every generated wreck and effect carrier from
-  the mounted projection. A guarded native death decision suppresses the stock
-  crash hull only when a custom VRV wreck exists, including cached craft types.
-  In-game duplicate-hull, loading and motion acceptance remain unverified.
-- Workshop packaging defaults to the native layout and rejects external setup
-  scripts/executables. Retired Setup entrypoints change no files by default;
-  developer compatibility mode requires explicit opt-in. The prepared content
-  inventory and archive hash are visible under `workshop/`.
-- MPI Jet candidate works independently of all five weapon slots. It consumes
-  its own native input bit and copies burn/cooldown with prediction snapshots;
-  E Jump and Special retain their actions. In-game smoothness and two-player
-  acceptance remain unverified.
-- On BZCC 2.0.206.10, mission DLLs suppress all Betty text in the HUD/chat box,
-  including under-attack and destroyed-unit reports. MPI radio audio and
-  player chat remain available; IA radio follows its Betty alerts switch.
-- Recovery of units in inaccessible command groups uses the same group/role/
-  position order on every peer. Coincident units move together only when a
-  visible group has room for the whole batch; manual groups remain intact.
-- Hunt ranks overlapping targets by synchronized kind and health as well as
-  position. Indistinguishable new targets defer selection; an already valid
-  target stays in force when another identical craft overlaps it.
-- Scavengers choose equal-distance pools and base scrap keepers by synchronized
-  positions. Pool selection completes before scrap orders are issued, so a
-  provisional candidate cannot miss its work when a better candidate wins.
-  Indistinguishable overlapping candidates wait for a spatial distinction.
-- Carrier drones and independent attachments choose targets from synchronized
-  team, position and class instead of the local object-list order. Equal
-  distances and random target changes now agree across different object scans.
-  Indistinguishable overlapping targets keep the previous target until they
-  separate; scavengers still recognize the danger at those pools.
+- **MP Buttons That Actually Work:** Producer AutoBuild (`0`) and Recycler Auto Service Pod (`9`) retain their producer across simulation and visual callbacks for a sole MPI host. Captions update immediately; remote-client input/settings transport is still unfinished.
+- **Turrets With Survival Instincts:** Beat-up Defend turrets now pack up, retreat to a service truck or bay for repairs, and waddle right back to their reserved posts once patched up.
+- **No More `-2147483647` Score Curses:** Score math now throws out absurd unpriced scrap values, killing the `INT_MIN+1` allied-kill overflow bug in IA and MPI while keeping real stats intact and logging the culprits while we hunt down the root cause.
+- **Gagged Betty:** Flipping "Betty Off" in IA and MPI now actually shuts her up and flushes queued radio spam. On BZCC `2.0.206.10`, mission DLLs also nuke all Betty text spam from the HUD/chat box ("under attack", "unit destroyed") while leaving player chat and MPI radio audio alone.
+- **APC Flight Therapy:** APC orbit math and prediction snapshots pass the simulation/prediction fixtures, and APCs let go of their old orbit when given a native order like Get Ammo. Live two-client flight and synchronization still need testing.
+- **Legacy Installer Taken Behind the Barn:** Deleted `workshop/setup` (`VRV-Setup.ps1`/`.cmd`), old `Mod.cfg`/`Mod.des` templates, and the `-LegacySetup` flag. Workshop packaging is 100% native now and rejects external setup scripts—nobody poking around the repo will trip over obsolete install steps.
+- **Default Tactics & Field Reloads:** `Hunt` defaults to `Adaptive`; `Heal All` defaults to `Base`. Medics and Defend medics remain selectable. In Medics mode, an empty heavy on `Hunt` can pause for a nearby assigned medic to reload it. Existing profile/save choices remain; Restore VRV defaults takes the new defaults.
+- **MPI Colors & Starting Squads:** MPI now uses the same Blue (human) vs. Red (main CPU) paint jobs as Instant Action. Starting tanks, scouts, and combat craft auto-pack into one battle group (up to 10 units), while turrets, medics, and scavs keep their own lanes.
+- **Fixed Optimized Builds Eating Your Keys:** Squashed an x86 bridge bug where Release builds ignored the `AL` register bool and swallowed native keys (`Tab`, `Space`, numbers), and added build-blocking execution tests so it never happens again.
+- **Hover Hotkeys `7`/`8` & Tactical `6`–`0` Unbroken:** Bypassed a dumb engine quirk where hovercraft ignored keys `7` (Defend) and `8` (Secure Pools) on the keyboard because they lacked native 7th/8th command rows. Keys `6`–`0` fire cleanly in IA and solo MPI host without breaking squad member selection on `1`–`5`.
+- **Secure Pools "Aggressive" Default (The Chokehold):** `Aggressive` is now the default Secure Pools mode: turrets take reachable sectors around enemy bases outside fixed gun range, covering exits before grabbing scrap pools. `Side` and `Mid` retain their pool tactics.
+- **Covered Pools Free Their Guards:** Defend Pools counts powered allied towers by actual reach and visibility, then redistributes mobile guards to unfortified allied pools while keeping support at a pool under attack. Aggressive searches perimeter sectors out to 700 m and visible exits when terrain hides the recycler; passing craft no longer cancel the initial advance.
+- **Wreck Physics & MPI Preload Cleanup:** Wreck physics stopped scanning every object on the map every single tick—now it just tracks fresh wrecks and checks loaded ones after a save/join. MPI preloads custom wrecks properly, falls back to stock crashes if a model is missing, and hides stock crash hulls when a custom VRV wreck spawns *(live MP hull/motion verification still pending)*.
+- **MPI Jet Freed From Weapon Slots:** MPI Jet candidate now uses its own native input bit and prediction snapshots instead of hijacking one of the 5 weapon slots, leaving E-Jump and Specials untouched *(needs live two-player torture testing)*.
+- **MP Desync Exorcism (Hunt, Scavs, Drones & Lost Groups):** Killed a whole nest of local object-list order desyncs. `Hunt` target ranking, Carrier drones, independent attachments, Scavenger pool claiming, and inaccessible-group recovery now sort strictly by synchronized position, health, team, and class across all peers. If two identical targets are literally stacked inside each other, units wait for them to separate instead of flipping a local coin and blowing up the match sync.
 
 ## VRV 0.3.16 — 2026-10-22
 

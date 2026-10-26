@@ -22,14 +22,14 @@ inline JetBindingReader JetBindingsReader(HMODULE module)
        nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC || nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return nullptr;
     const unsigned char reader[]={0x68,0x7c,2,0,0};
     const unsigned char callback[]={0x55,0x8b,0xec,0x83,0xe4,0xf8,0x83,0xec,0x14};
-    if(!Readable(image+0x76033,sizeof(reader)) || std::memcmp(image+0x76033,reader,sizeof(reader)) ||
-       !Readable(image+0x1b12c7,sizeof(callback)) || std::memcmp(image+0x1b12c7,callback,sizeof(callback))) return nullptr;
-    return reinterpret_cast<JetBindingReader>(image+0x76033);
+    if(!Readable(image+0x70dd8,sizeof(reader)) || std::memcmp(image+0x70dd8,reader,sizeof(reader)) ||
+       !Readable(image+0x195135,sizeof(callback)) || std::memcmp(image+0x195135,callback,sizeof(callback))) return nullptr;
+    return reinterpret_cast<JetBindingReader>(image+0x70dd8);
 }
 inline bool LoadJetBindings(HMODULE module,const char* file)
 {
     const auto reader=JetBindingsReader(module);
-    return reader && file && file[0] && reader(file,reinterpret_cast<unsigned char*>(module)+0x1b12c7,false);
+    return reader && file && file[0] && reader(file,reinterpret_cast<unsigned char*>(module)+0x195135,false);
 }
 // Native weapon-input dispatch runs in each engine world. Mission Execute
 // alone is insufficient for an independently predicted Jet input.
@@ -66,7 +66,7 @@ private:
         // This byte is rebuilt from this player's turn-history record, never
         // a DLL-global key state, and is ignored by every native control.
         const bool held=(wire[9]&0x20)!=0;
-        instance_->image_[0xa952f54+37]=held?1:0;
+        instance_->image_[0xa8fa3a4+37]=held?1:0;
         vrv::jet::jetTrace.Decode(held);
         return result;
     }
@@ -81,7 +81,7 @@ private:
     }
     static std::uintptr_t __fastcall Physics(unsigned char* list,void*,const unsigned char* time) {
         auto* object=physicsActor_;
-        const bool owner=object && *reinterpret_cast<unsigned char**>(object+0x4f8)==list;
+        const bool owner=object && *reinterpret_cast<unsigned char**>(object+0x4b8)==list;
         // Generic has just dispatched native weapon triggers. Old saves can
         // still contain our former JetPack: mute it before its native tick.
         if(owner && instance_->callback_) instance_->callback_(object);
@@ -147,28 +147,28 @@ public:
            nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 || nt->FileHeader.TimeDateStamp!=vrv::messages::EngineTimestamp ||
            nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
            nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return false;
-        const unsigned char generic[]={0x56,0x8b,0xf1,0x57,0x80,0xbe,0x66,7,0,0,0};
-        if(!physics && (!vrv::messages::Readable(image+0x155481,sizeof(generic)) || std::memcmp(image+0x155481,generic,sizeof(generic)))) return false;
+        const unsigned char generic[]={0x56,0x8b,0xf1,0x80,0xbe,0x26,7,0,0,0};
+        if(!physics && (!vrv::messages::Readable(image+0x141cce,sizeof(generic)) || std::memcmp(image+0x141cce,generic,sizeof(generic)))) return false;
         const unsigned char encode[]={0x66,0x8b,1,0x66,0x89,0x42,4};
         unsigned char decode[]={0x8b,0xd1,0xb9,0,0,0,0,0x53};
-        const auto decoded=reinterpret_cast<std::uintptr_t>(image+0xa952f54);
+        const auto decoded=reinterpret_cast<std::uintptr_t>(image+0xa8fa3a4);
         std::memcpy(decode+3,&decoded,4);
-        if(!vrv::messages::Readable(image+0x1b0924,sizeof(encode)) || std::memcmp(image+0x1b0924,encode,sizeof(encode)) ||
-           !vrv::messages::Readable(image+0x1b0832,sizeof(decode)) || std::memcmp(image+0x1b0832,decode,sizeof(decode)) ||
-           !vrv::messages::Readable(image+0xa952f54,40)) return false;
+        if(!vrv::messages::Readable(image+0x194c8d,sizeof(encode)) || std::memcmp(image+0x194c8d,encode,sizeof(encode)) ||
+           !vrv::messages::Readable(image+0x194b9b,sizeof(decode)) || std::memcmp(image+0x194b9b,decode,sizeof(decode)) ||
+           !vrv::messages::Readable(image+0xa8fa3a4,40)) return false;
         unsigned char physicsEntry[]={0x6a,0x68,0xb8,0,0,0,0};
-        const auto handler=reinterpret_cast<std::uintptr_t>(image+0x36fec5);
+        const auto handler=reinterpret_cast<std::uintptr_t>(image+0x340ffc);
         std::memcpy(physicsEntry+3,&handler,4);
         const unsigned char copyEntry[]={0x55,0x8b,0xec,0x8b,0x55,0x08,0x89,0x91,0x84,0x03,0x00,0x00};
         const unsigned char listEntry[]={0x55,0x8b,0xec,0x56,0x57};
         const unsigned char impulse[]={0x55,0x8b,0xec,0x8b,0x45,8,0xf3,0x0f,0x10,0x81,0x20,3,0,0};
         if((physics==nullptr)!=(copy==nullptr)) return false;
-        if(physics && (!vrv::messages::Readable(image+0x1506cf,sizeof(physicsEntry)) ||
-           std::memcmp(image+0x1506cf,physicsEntry,sizeof(physicsEntry)) ||
-           !vrv::messages::Readable(image+0x1463ef,sizeof(listEntry)) || std::memcmp(image+0x1463ef,listEntry,sizeof(listEntry)) ||
-           !vrv::messages::Readable(image+0x211d6e,sizeof(copyEntry)) || std::memcmp(image+0x211d6e,copyEntry,sizeof(copyEntry)) ||
-           !vrv::messages::Readable(image+0x1df2f,sizeof(impulse)) || std::memcmp(image+0x1df2f,impulse,sizeof(impulse)))) return false;
-        MEMORY_BASIC_INFORMATION region={};VirtualQuery(image+(physics?0x1506cf:0x155481),&region,sizeof(region));
+        if(physics && (!vrv::messages::Readable(image+0x13d211,sizeof(physicsEntry)) ||
+           std::memcmp(image+0x13d211,physicsEntry,sizeof(physicsEntry)) ||
+           !vrv::messages::Readable(image+0x133833,sizeof(listEntry)) || std::memcmp(image+0x133833,listEntry,sizeof(listEntry)) ||
+           !vrv::messages::Readable(image+0x1ef5f2,sizeof(copyEntry)) || std::memcmp(image+0x1ef5f2,copyEntry,sizeof(copyEntry)) ||
+           !vrv::messages::Readable(image+0x1d2d8,sizeof(impulse)) || std::memcmp(image+0x1d2d8,impulse,sizeof(impulse)))) return false;
+        MEMORY_BASIC_INFORMATION region={};VirtualQuery(image+(physics?0x13d211:0x141cce),&region,sizeof(region));
         if(!(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
         // A later third-party detour could retain our callback. Pin its module
         // so even a conflicting PostRun cannot leave a dangling DLL address.
@@ -176,12 +176,12 @@ public:
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&Generic),&owner)) return false;
         instance_=this;callback_=callback;keys_=keys;image_=image;physics_=physics;copy_=copy;
-        if(!(physics?Add(sites_[0],image+0x1506cf,physicsEntry,sizeof(physicsEntry),reinterpret_cast<void*>(&OuterPhysics)):
-                     Add(sites_[0],image+0x155481,generic,sizeof(generic),reinterpret_cast<void*>(&Generic))) ||
-           !Add(sites_[1],image+0x1b0924,encode,sizeof(encode),reinterpret_cast<void*>(&Encode)) ||
-           !Add(sites_[2],image+0x1b0832,decode,sizeof(decode),reinterpret_cast<void*>(&Decode))) {Remove();return false;}
-        if(physics && (!Add(sites_[3],image+0x1463ef,listEntry,sizeof(listEntry),reinterpret_cast<void*>(&Physics)) ||
-            !Add(sites_[4],image+0x211d6e,copyEntry,sizeof(copyEntry),reinterpret_cast<void*>(&Copy)))) {Remove();return false;}
+        if(!(physics?Add(sites_[0],image+0x13d211,physicsEntry,sizeof(physicsEntry),reinterpret_cast<void*>(&OuterPhysics)):
+                     Add(sites_[0],image+0x141cce,generic,sizeof(generic),reinterpret_cast<void*>(&Generic))) ||
+           !Add(sites_[1],image+0x194c8d,encode,sizeof(encode),reinterpret_cast<void*>(&Encode)) ||
+           !Add(sites_[2],image+0x194b9b,decode,sizeof(decode),reinterpret_cast<void*>(&Decode))) {Remove();return false;}
+        if(physics && (!Add(sites_[3],image+0x133833,listEntry,sizeof(listEntry),reinterpret_cast<void*>(&Physics)) ||
+            !Add(sites_[4],image+0x1ef5f2,copyEntry,sizeof(copyEntry),reinterpret_cast<void*>(&Copy)))) {Remove();return false;}
         copyCode_=sites_[4].code;
         return true;
     }
@@ -225,8 +225,8 @@ inline JetInputHook nativeJetInput;
 inline int NativeJetTurn(unsigned char* image)
 {
     using vrv::messages::Readable;
-    if(!Readable(image+0x501638,4)) return -1;
-    auto* clock=*reinterpret_cast<unsigned char**>(image+0x501638);
+    if(!Readable(image+0x4c8e18,4)) return -1;
+    auto* clock=*reinterpret_cast<unsigned char**>(image+0x4c8e18);
     return clock && Readable(clock,0x64) ? *reinterpret_cast<int*>(clock+0x60) : -1;
 }
 // Same native controller id and current-world turn used by Player at RVAf5028.
@@ -240,7 +240,7 @@ inline bool NativeJetHeld(unsigned char* object,unsigned char* image)
     const int controller=*reinterpret_cast<int*>(object+0x420);
     if(controller<0) return false;
     using Inputs=unsigned char* (__fastcall*)(int,int);
-    auto* input=reinterpret_cast<Inputs>(image+0x1f8084)(controller,turn);
+    auto* input=reinterpret_cast<Inputs>(image+0x1d5cb0)(controller,turn);
     return input && Readable(input,38) && input[37]==1;
 }
 inline unsigned char* JetActor(int handle)
@@ -248,11 +248,11 @@ inline unsigned char* JetActor(int handle)
     if(!handle) return nullptr;
     auto* image=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     if(!JetBindingsReader(reinterpret_cast<HMODULE>(image))) return nullptr;
-    const unsigned char resolve[]={0xe8,0xdd,7,0x16,0,0x85,0xc0,0x74,0x0c,0xf7,0x80,0xe8,2,0,0,0,4,0,0,0x74,2,0x33,0xc0,0xc3};
-    if(!vrv::messages::Readable(image+0xb68d,sizeof(resolve)) || std::memcmp(image+0xb68d,resolve,sizeof(resolve))) return nullptr;
+    const unsigned char resolve[]={0xe8,0x06,0xb9,0x14,0,0x85,0xc0,0x74,0x0c,0xf7,0x80,0xe8,2,0,0,0,4,0,0,0x74,2,0x33,0xc0,0xc3};
+    if(!vrv::messages::Readable(image+0xb37d,sizeof(resolve)) || std::memcmp(image+0xb37d,resolve,sizeof(resolve))) return nullptr;
     using Resolve=unsigned char* (__fastcall*)(int);
-    auto* object=reinterpret_cast<Resolve>(image+0xb68d)(handle);
-    return object && vrv::messages::Readable(object,0x768)?object:nullptr;
+    auto* object=reinterpret_cast<Resolve>(image+0xb37d)(handle);
+    return object && vrv::messages::Readable(object,0x728)?object:nullptr;
 }
 inline bool ReadNativeJetState(int handle,JetBoost::State& state,bool create=false)
 {

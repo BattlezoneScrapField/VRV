@@ -2,6 +2,7 @@
 #define UNIT_DEFENSE_H__
 
 #include <ScriptUtils.h>
+#include "NativeOrderStream.h"
 #include <vector>
 
 // VRV's defend orders for a human player's units. The command panel is
@@ -65,6 +66,8 @@ public:
 	enum SecureMode { SECURE_SIDE, SECURE_MID, SECURE_AGGRESSIVE };
 	void SetSecureMode(int Team, int Mode) { if((Team > 0) && (Team < MAX_TEAMS)) m_SecureMode[Team] = ((Mode >= SECURE_SIDE) && (Mode <= SECURE_AGGRESSIVE)) ? Mode : SECURE_AGGRESSIVE; }
 	int GetSecureMode(int Team) const { return ((Team > 0) && (Team < MAX_TEAMS)) ? m_SecureMode[Team] : SECURE_AGGRESSIVE; }
+	void SetSecureNav(int Team, const int *Values) { if(Team > 0 && Team < MAX_TEAMS) for(int i=0;i<4;++i) m_SecureNav[Team][i]=Values[i]==1?1:0; }
+	void SetBaseNav(int Team, Handle Nav) { if(Team > 0 && Team < MAX_TEAMS) m_BaseNav[Team]=Nav; }
 
 	UnitDefense(void);
 	void Init(void);
@@ -333,7 +336,14 @@ private:
 	// Aggressive Secure Pools: posts on a ring around every live enemy base,
 	// and the turret indices (m_Turret) that took them, marked in Done.
 	int StartRingTurrets(int Team, const int *Idx, int Count, char *Done, int Limit);
+	int StartSecureNav(int Team, const int *Idx, int Count, char *Done, int Limit, bool Turrets);
+	int StartRingUnits(int Team, const int *Idx, int Count, char *Done);
+	int SecureNavTier(int Team, Handle Nav) const;
+	bool BetterSecureNav(int Team, Handle Nav) const;
+	Vector SecureUnitCenter(const Unit &U) const;
+	bool BeginSecureUnit(int u, Handle Post, int Slot, const Vector &Center);
 	bool SendToPoolPlace(int t, Handle Pool, const Vector &Center, int Count, int Team);
+	int PoolFortifications(int Team, const Vector &Center) const;
 	void RebalancePoolTurrets(int Team);
 	bool SecurePoolSafe(int Team, const Vector &From, const Vector &To, Handle Pool, int Mode = -1, bool Combat = false,
 		bool FixedOnly = false) const;
@@ -394,6 +404,8 @@ private:
 	Handle m_LoadedUnits[LEGACY_MAX_UNITS];
 	int m_NumLoadedUnits;
 	bool m_RuntimeLoaded;
+	int m_SecureNav[MAX_TEAMS][4]; // Team options; outside the historical DEF records.
+	Handle m_BaseNav[MAX_TEAMS]; // Automatic Base markers are not player rally points.
 	int m_SecureMode[MAX_TEAMS]; // Restored by the owning UnitOrders settings, not the historical DEF2 block.
 };
 

@@ -32,6 +32,8 @@ using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
 // The engine sends AI ObjectKilled only after WantBotKillMessages. Exercise
 // the production DLL entry points, including a Load without InitialSetup.
 static bool botKillMessages=false;
+static int preparedOrderStreams=0;
+static int preparedMarkers=0;
 static Handle wreckDead=0;
 DLLBase *Mission=nullptr;
 DLLBase *BuildMission() {return new Router(true);}
@@ -42,9 +44,28 @@ static void FilterAmmoText() {}
 static void PrepareNativeJetAttachment() {}
 static void PrepareClassicWreckCrash() {}
 static void PrepareNativeCommands() {}
+static void PrepareNativeCommandMarker() {++preparedMarkers;}
+static void PrepareNativeOrderStream() {++preparedOrderStreams;}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
+static void PrepareNativeBuildQueue() {}
+// The native observer itself runs in ObjectTraceTests; this fixture isolates
+// mission selection and the exported Load subscription path.
+namespace vrv { namespace objects { inline void Initialize() {} } }
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
+template<class T> void SetPreSnipeCallback(T) {}
+template<class T> void SetPreOrdnanceHitCallback(T) {}
+template<class T> void SetPreGetInCallback(T) {}
+template<class T> void SetPrePickupPowerupCallback(T) {}
+template<class T> void SetPostTargetChangedCallback(T) {}
+static void (*registeredDamage)(int,Handle,const char*,DAMAGE&)=nullptr;
+static void (*registeredBullet)(Handle,const Matrix&,const Vector&,int,float,const char*)=nullptr;
+static void (*registeredPickup)(int,Handle,Handle)=nullptr;
+static void (*registeredChat)(int,long,const char*)=nullptr;
+template<class T> void SetPreDamageCallback(T callback) {registeredDamage=callback;}
+template<class T> void SetPostBulletInitCallback(T callback) {registeredBullet=callback;}
+template<class T> void SetPostPickupPowerupCallback(T callback) {registeredPickup=callback;}
+template<class T> void SetChatMessageSentCallback(T callback) {registeredChat=callback;}
 #include "dll_exports.inc"
 namespace StartKit {
 static int s_Count=0;
@@ -56,12 +77,21 @@ int main() {
     try {
         for(bool instant:{false,true}) {
             Reset();Mission=new Router(instant);botKillMessages=false;wreckDead=0;
+            const int priorStreams=preparedOrderStreams;
+            const int priorMarkers=preparedMarkers;
             Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
+            Check(preparedMarkers==priorMarkers+1,"Load without InitialSetup did not prepare the local command marker");
+            Check(preparedOrderStreams==priorStreams+1,"Load without InitialSetup did not prepare native MPI command history");
+            Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"new map did not subscribe to extended callbacks");
             if(botKillMessages) ::ObjectKilled(123,7);
             Check(wreckDead==123,"AI death did not reach the wreck callback");
             Check(Mission->Save(false),"death callback reload fixture did not save");
             delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
+            registeredDamage=nullptr;registeredBullet=nullptr;registeredPickup=nullptr;registeredChat=nullptr;
             Check(::Load(false)&&botKillMessages&&kind==(instant?2:1),"restored mission lost AI death callbacks");
+            Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"saved or network Load without InitialSetup lost extended callbacks");
+            DAMAGE damage;registeredDamage(0,1,"test",damage);registeredChat(2,10,"message");
+            Check(damage.value==kind&&seenChat==kind,"restored native callback does not reach the selected saved delegate");
             if(botKillMessages) ::ObjectKilled(456,7);
             Check(wreckDead==456,"restored AI death did not reach the wreck callback");
             delete Mission;Mission=nullptr;

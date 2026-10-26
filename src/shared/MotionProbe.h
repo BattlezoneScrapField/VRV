@@ -12,10 +12,10 @@ inline unsigned char* engine=nullptr;
 inline bool metadata=false;
 inline Meta ReadMeta() {
     Meta m;if(!metadata) return m;
-    m.display=*reinterpret_cast<const int*>(engine+0x494760);
-    m.resim=*reinterpret_cast<const int*>(engine+0x49476c);
-    m.stage=*reinterpret_cast<const int*>(engine+0xa8c1544);
-    auto* clock=*reinterpret_cast<unsigned char**>(engine+0x501638);
+    m.display=*reinterpret_cast<const int*>(engine+0x45d738);
+    m.resim=*reinterpret_cast<const int*>(engine+0x45d744);
+    m.stage=*reinterpret_cast<const int*>(engine+0xa87bce0);
+    auto* clock=*reinterpret_cast<unsigned char**>(engine+0x4c8e18);
     if(clock && vrv::messages::Readable(clock,0xcc)) {
         const float tps=*reinterpret_cast<const float*>(clock+0xc8);
         if(std::isfinite(tps) && tps>=1 && tps<=1000) m.tps=static_cast<int>(tps);
@@ -26,8 +26,8 @@ inline void InitializeProbe() {
     trace.Reset(DoesFileExist("vrv_motion_trace.enable.txt"));
     engine=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     metadata=trace.Enabled() && vrv::physics::JetBindingsReader(reinterpret_cast<HMODULE>(engine)) &&
-        vrv::messages::Readable(engine+0x494758,0x18) && vrv::messages::Readable(engine+0xa8c1544,4) &&
-        vrv::messages::Readable(engine+0x501638,4);
+        vrv::messages::Readable(engine+0x45d730,0x18) && vrv::messages::Readable(engine+0xa87bce0,4) &&
+        vrv::messages::Readable(engine+0x4c8e18,4);
     if(trace.Enabled()) {
         SYSTEMTIME utc;GetSystemTime(&utc);
         VrvLog("MotionTrace start v=1 utc=%04u-%02u-%02uT%02u:%02u:%02uZ metadata=%d units=%d eventCap=%d batches=%d; controllerTurn and nativeTurn are separate clocks",

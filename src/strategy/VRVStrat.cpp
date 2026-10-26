@@ -1,5 +1,6 @@
 #include "../shared/DllBase.h"
 #include "VRVStrat.h"
+#include "shared/MpiDifficulty.h"
 #include "../shared/WorkshopBootstrap.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
@@ -763,6 +764,7 @@ void Strategy02::Init(void)
 	// Enemy_11..15, and the FFA alliances (ivar60/67-80) stand.
 	m_Cpu.Init();
 	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0);
+	if(m_MpiMode) vrv::orders::mpiDifficulty=vrv::difficulty::Normalize(GetVarItemInt("network.session.ivar115"));
 	// ivar23 is the human scrap cheat in MPI, but an FFA alliance value
 	// without teamplay.
 	m_HumanScrapCheat = (m_MpiMode && IsTeamplayOn()) ? GetVarItemInt("network.session.ivar23") : 0;
@@ -2727,6 +2729,10 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 	}
 
 	// Shields (UnitOrders::ShieldDamage): what still lands, before the hull.
+	if(m_MpiMode && IsNetworkOn())
+		dmg.value=vrv::difficulty::Apply(vrv::orders::mpiDifficulty,h,dmg.owner,dmg.value,
+			[](int team){return GetPlayerHandle(team);},[](int unit){return IsPlayer(unit);},
+			[](int a,int b){return static_cast<int>(GetTeamRelationship(a,b));});
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 

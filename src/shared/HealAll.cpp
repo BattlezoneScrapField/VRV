@@ -135,6 +135,24 @@ static bool Friendly(int Team, Handle h)
 	return (t != 0) && ((t == Team) || IsTeamAllied(Team, t));
 }
 
+// A Thug has its own craft but normally shares the commander's buildings.
+// Prefer a valid owned slot, then the nearest allied slot in canonical order.
+static Handle FriendlyBaseSlot(int Team, int Slot, const Vector &Near)
+{
+	if(Team <= 0 || Team >= MAX_TEAMS) return 0;
+	const Handle own = GetObjectByTeamSlot(Team,Slot);
+	if(own && IsAround(own) && IsAlive2(own) && GetTeamNum(own) == Team) return own;
+	HealChoice choice;
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if(t == Team || !IsTeamAllied(Team,t)) continue;
+		const Handle h = GetObjectByTeamSlot(t,Slot);
+		if(h && IsAround(h) && IsAlive2(h) && GetTeamNum(h) == t)
+			choice.Offer(h,DistanceSquared3(PositionOf(h),Near));
+	}
+	return choice.Value();
+}
+
 static const char *OdfOf(Handle h, char *Out, size_t OutSize)
 {
 	Out[0] = '\0';
@@ -180,7 +198,7 @@ void HealAll::Init(void)
 
 void HealAll::DefaultSettings(Settings &S)
 {
-	S.Mode = MODE_DEFEND;
+	S.Mode = MODE_BASE;
 	S.RecyclerPercent = 65;
 	S.FactoryPercent = 50;
 	S.BuildingsPercent = 35;
@@ -346,7 +364,7 @@ bool HealAll::PlayerOrder(int t, int Command) const
 		// LookBase drives a truck with nothing to repair to a point beside its
 		// recycler (within 40 m) and marks that order as its own. Any other
 		// Go To is the player's and ends the job.
-		const Handle recy = GetObjectByTeamSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER);
+		const Handle recy = FriendlyBaseSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER, PositionOf(T.h));
 		if((recy == 0) || !IsAround(recy))
 			return true;
 		return DistanceXZ(GetCurrentCommandWhere(T.h), PositionOf(recy)) > 45.0f;
@@ -391,34 +409,38 @@ void HealAll::Give(int t, int Command, Handle Who)
 // --------------------------------------------------------------------------
 // Sharing the trucks out
 
-// Buildings of Team that call for trucks, most urgent first: the recycler,
+// Buildings of Team and its allies that call for trucks: recyclers first,
 // the factory, then the others from the lowest health. A building stays
 // called until it is whole while a truck is on it.
 int HealAll::BaseCalls(int Team, Handle *Calls, int Max) const
 {
+	const Settings settings=SettingsForTeam(Team);
 	struct Called
 	{
 		static bool By(const HealAll &H, int Team, Handle B)
 		{
 			for(int t = 0; t < H.m_NumTrucks; ++t)
 				if(H.m_Truck[t].job && (H.m_Truck[t].role == ROLE_BASE) && (H.m_Truck[t].call == B) &&
-					(GetTeamNum(H.m_Truck[t].h) == Team))
+					Friendly(Team,H.m_Truck[t].h))
 					return true;
 			return false;
 		}
 	};
 	int n = 0;
-	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
-	const Handle fact = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_FACTORY);
-	const Handle mains[2] = { recy, fact };
-	const int percents[2] = { m_Settings.RecyclerPercent, m_Settings.FactoryPercent };
+	std::vector<Handle> mains;
+	static const int slots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
+	const int percents[2] = { settings.RecyclerPercent, settings.FactoryPercent };
 	for(int m = 0; m < 2; ++m)
+	for(int pass = 0; pass < 2; ++pass)
+	for(int owner = 1; owner < MAX_TEAMS; ++owner)
 	{
-		const Handle b = mains[m];
-		if((b == 0) || !IsAround(b) || !IsAlive2(b) || (GetTeamNum(b) != Team) || (n >= Max))
+		if(pass == 0 ? owner != Team : (owner == Team || !IsTeamAllied(Team,owner))) continue;
+		const Handle b = GetObjectByTeamSlot(owner,slots[m]);
+		if((b == 0) || !IsAround(b) || !IsAlive2(b) || (GetTeamNum(b) != owner))
 			continue;
+		mains.push_back(b);
 		const float health = GetHealth(b);
-		if((health > 0.0f) && (((percents[m] > 0) && (health * 100.0f < (float)percents[m])) ||
+		if((n < Max) && (health > 0.0f) && (((percents[m] > 0) && (health * 100.0f < (float)percents[m])) ||
 			((health < kHEALED) && Called::By(*this, Team, b))))
 			Calls[n++] = b;
 	}
@@ -433,10 +455,10 @@ int HealAll::BaseCalls(int Team, Handle *Calls, int Max) const
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
-		if((h == recy) || (h == fact) || (GetTeamNum(h) != Team) || !IsAlive2(h) || !IsBuilding(h))
+		if(std::find(mains.begin(),mains.end(),h) != mains.end() || !Friendly(Team,h) || !IsAlive2(h) || !IsBuilding(h))
 			continue;
 		const float health = GetHealth(h);
-		if((health <= 0.0f) || !(((m_Settings.BuildingsPercent > 0) && (health * 100.0f < (float)m_Settings.BuildingsPercent)) ||
+		if((health <= 0.0f) || !(((settings.BuildingsPercent > 0) && (health * 100.0f < (float)settings.BuildingsPercent)) ||
 			((health < kHEALED) && Called::By(*this, Team, h))))
 			continue;
 		// Lowest health first; the list keeps at most Max.
@@ -455,9 +477,10 @@ int HealAll::BaseCalls(int Team, Handle *Calls, int Max) const
 	return n;
 }
 
-// The craft of Team that medics can stick to, with their tier.
+// Friendly combat craft that this team's medics can stick to, with their tier.
 int HealAll::FindPatients(int Team, const UnitDefense &Defense)
 {
+	const Settings settings=SettingsForTeam(Team);
 	m_NumPatients = 0;
 	static std::vector<Handle> handles;
 	size_t count = 0;
@@ -465,24 +488,24 @@ int HealAll::FindPatients(int Team, const UnitDefense &Defense)
 	handles.resize(count);
 	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
 		return 0;
-	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
-	const bool haveBase = (recy != 0) && IsAround(recy) && IsAlive2(recy) && (GetTeamNum(recy) == Team);
-	const Vector base = haveBase ? PositionOf(recy) : Vector(0.0f, 0.0f, 0.0f);
 	struct RankedPatient {Patient patient;VrvObjectScan::Candidate key;};
 	std::vector<RankedPatient> ranked;
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
-		if((GetTeamNum(h) != Team) || !IsCraftButNotPerson(h) || !IsAlive2(h) || IsPlayer(h))
+		if(!Friendly(Team,h) || !IsCraftButNotPerson(h) || !IsAlive2(h) || IsPlayer(h))
 			continue;
 		char objClass[64] = "";
 		GetObjInfo(h, Get_GOClass, objClass);
 		if(!IsPatientClass(objClass))
 			continue;
-		if((m_Settings.Mode == MODE_DEFEND) && !Defense.HasJob(h))
+		if((settings.Mode == MODE_DEFEND) && !Defense.HasJob(h))
 			continue;
 		const Vector pos = PositionOf(h);
 		if(!std::isfinite(pos.x)||!std::isfinite(pos.y)||!std::isfinite(pos.z)) continue;
+		const Handle recy = FriendlyBaseSlot(GetTeamNum(h), DLL_TEAM_SLOT_RECYCLER, pos);
+		const bool haveBase = recy != 0;
+		const Vector base = haveBase ? PositionOf(recy) : Vector();
 		const int command = GetCurrentCommand(h);
 		// A craft with a medic stays in the field until it is well inside
 		// the base, so that its medics do not swap at the edge.
@@ -494,7 +517,7 @@ int HealAll::FindPatients(int Team, const UnitDefense &Defense)
 			(DistanceXZ(pos, base) > atBase);
 		const bool heavy = IsHeavy(h, objClass);
 		RankedPatient candidate={};
-		candidate.key.h=h;candidate.key.team=Team;candidate.key.pos=pos;
+		candidate.key.h=h;candidate.key.team=GetTeamNum(h);candidate.key.pos=pos;
 		strcpy_s(candidate.key.cls,objClass);
 		Patient &P = candidate.patient;
 		P.h = h;
@@ -562,6 +585,7 @@ void HealAll::Share(int Medics)
 
 void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 {
+	const Settings settings=SettingsForTeam(Team);
 	int medics[MAX_TRUCKS];
 	int numMedics = 0;
 	for(int t = 0; t < m_NumTrucks; ++t)
@@ -588,9 +612,9 @@ void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 	bool free[MAX_TRUCKS];
 	for(int m = 0; m < numMedics; ++m)
 		free[m] = true;
-	const int patients=(m_Settings.Mode!=MODE_BASE)?FindPatients(Team,Defense):0;
+	const int patients=(settings.Mode!=MODE_BASE)?FindPatients(Team,Defense):0;
 	int heavyReserve=0;
-	if(m_Settings.Mode==MODE_MEDICS)
+	if(settings.Mode==MODE_MEDICS)
 		for(int p=0;p<patients && heavyReserve<numMedics;++p)
 			if(m_Patient[p].tier==TIER_HEAVY_FIELD) ++heavyReserve;
 
@@ -600,7 +624,7 @@ void HealAll::Plan(int Team, int TPS, const UnitDefense &Defense)
 	const int numCalls = BaseCalls(Team, calls, MAX_CALLS);
 	if(numCalls > 0)
 	{
-		int forBase = (numMedics * m_Settings.BaseShare + 99) / 100;
+		int forBase = (numMedics * settings.BaseShare + 99) / 100;
 		if(forBase < 1)
 			forBase = 1;
 		if(forBase>numMedics-heavyReserve) forBase=numMedics-heavyReserve;
@@ -821,7 +845,7 @@ void HealAll::Look(int t, int TPS)
 	{
 		T.nextLook = m_Turn + kMEDIC_LOOK_SECONDS * TPS;
 		const Handle b = T.call;
-		if((b == 0) || !IsAround(b) || (GetHealth(b) >= kHEALED))
+		if((b == 0) || !IsAround(b) || !IsAlive2(b) || !Friendly(GetTeamNum(T.h),b) || (GetHealth(b) >= kHEALED))
 			return; // the next plan gives it another job
 		T.target = b;
 		if(!((GetCurrentCommand(T.h) == CMD_SERVICE) && (GetCurrentWho(T.h) == b)))
@@ -843,7 +867,7 @@ void HealAll::Look(int t, int TPS)
 Handle HealAll::HealNear(int t) const
 {
 	const Truck &T = m_Truck[t];
-	const float below = (float)m_Settings.PatientPercent / 100.0f;
+	const float below = (float)SettingsForTeam(GetTeamNum(T.h)).PatientPercent / 100.0f;
 	const float heal = (below < kHEALED) ? below : kHEALED;
 	const int team = GetTeamNum(T.h);
 	const bool patientValid=T.patient!=0&&IsAlive2(T.patient)&&Friendly(team,T.patient);
@@ -980,7 +1004,7 @@ static bool MedicUnderThreat(const Fight &Around)
 
 Handle HealAll::FieldMedic(Handle Patient) const
 {
-	if(m_Settings.Mode!=MODE_MEDICS || !Patient || !IsAlive2(Patient) || IsPlayer(Patient)) return 0;
+	if(!Patient || !IsAlive2(Patient) || IsPlayer(Patient)) return 0;
 	char cls[64]=""; GetObjInfo(Patient,Get_GOClass,cls);
 	if(!IsHeavyCraft(cls,CraftSpeed(Patient))) return 0;
 	const int team=GetTeamNum(Patient);
@@ -989,6 +1013,7 @@ Handle HealAll::FieldMedic(Handle Patient) const
 	for(int t=0;t<m_NumTrucks;++t)
 	{
 		const Truck &T=m_Truck[t];
+		if(SettingsForTeam(GetTeamNum(T.h)).Mode!=MODE_MEDICS) continue;
 		if(!T.job || T.role!=ROLE_MEDIC || !IsAlive2(T.h) || IsPlayer(T.h) ||
 			!Friendly(team,T.h) || m_Turn<T.retreatUntil ||
 			(T.patient!=Patient && T.target!=Patient) || PlayerOrder(t,GetCurrentCommand(T.h))) continue;
@@ -1028,7 +1053,7 @@ void HealAll::LookMedic(int t)
 	{
 		const Vector away = Toward(around.enemyX, around.enemyZ, pos.x, pos.z, Vector(0.0f, 0.0f, 1.0f));
 		Vector to(pos.x + away.x * 150.0f, 0.0f, pos.z + away.z * 150.0f);
-		const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+		const Handle recy = FriendlyBaseSlot(team, DLL_TEAM_SLOT_RECYCLER, pos);
 		// Fighters of its side on its own side of the enemy (FightAround's
 		// front, never beyond it through the fight): past their middle, away
 		// from the enemy.
@@ -1059,7 +1084,7 @@ void HealAll::LookMedic(int t)
 	if(heal != 0)
 	{
 		char cls[64]="";GetObjInfo(heal,Get_GOClass,cls);
-		const bool heavy=m_Settings.Mode==MODE_MEDICS && IsHeavyCraft(cls,CraftSpeed(heal));
+		const bool heavy=SettingsForTeam(team).Mode==MODE_MEDICS && IsHeavyCraft(cls,CraftSpeed(heal));
 		if(!heavy && FightAround(team,PositionOf(heal),kMEDIC_SAFE_TARGET,heal).enemies>0) heal=0;
 	}
 	if(heal != 0)
@@ -1175,16 +1200,20 @@ Handle HealAll::HealTarget(Handle Truck) const
 	static const int mainSlots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY };
 	for(int m = 0; m < 3; ++m)
 	{
-		const Handle h = GetObjectByTeamSlot(team, mainSlots[m]);
-		if((h == 0) || !IsAround(h) || !IsAlive2(h) || (GetTeamNum(h) != team) || (GetHealth(h) >= kHEALED))
-			continue;
-		if(Safety::Check(PositionOf(h)))
-			return h;
+		HealChoice main;
+		for(int owner = 1; owner < MAX_TEAMS; ++owner)
+		{
+			if(owner != team && !IsTeamAllied(team,owner)) continue;
+			const Handle h = GetObjectByTeamSlot(owner,mainSlots[m]);
+			if(!h || !IsAround(h) || !IsAlive2(h) || GetTeamNum(h) != owner || GetHealth(h) >= kHEALED) continue;
+			if(Safety::Check(PositionOf(h))) main.Offer(h,DistanceSquared3(PositionOf(h),truckPos));
+		}
+		if(main.Value()) return main.Value();
 	}
 
 	// The rest: buildings nearest the base, else units near the truck.
 	Vector basePos = truckPos;
-	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	const Handle recy = FriendlyBaseSlot(team, DLL_TEAM_SLOT_RECYCLER, truckPos);
 	if((recy != 0) && IsAround(recy) && IsAlive2(recy))
 		basePos = PositionOf(recy);
 	HealChoice building,unit(kHEALED);
@@ -1221,7 +1250,8 @@ void HealAll::LookBase(int t, int TPS)
 	Truck &T = m_Truck[t];
 	const int command = GetCurrentCommand(T.h);
 	const Handle target = T.target;
-	const bool working = (target != 0) && IsAround(target) && (GetHealth(target) < kHEALED) && (command == CMD_SERVICE);
+	const bool working = (target != 0) && IsAround(target) && IsAlive2(target) && Friendly(GetTeamNum(T.h),target) &&
+		(GetHealth(target) < kHEALED) && (command == CMD_SERVICE);
 	const Handle next = HealTarget(T.h);
 	if(next != 0)
 	{
@@ -1239,7 +1269,7 @@ void HealAll::LookBase(int t, int TPS)
 	// Nothing to repair: back to the recycler, then wait there.
 	T.target = 0;
 	T.nextLook = m_Turn + kHEAL_LOOK_SECONDS * TPS;
-	const Handle recy = GetObjectByTeamSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER);
+	const Handle recy = FriendlyBaseSlot(GetTeamNum(T.h), DLL_TEAM_SLOT_RECYCLER, PositionOf(T.h));
 	if((recy != 0) && IsAround(recy) && IsAlive2(recy) && (Distance(T.h, recy) > kHEAL_HOME))
 	{
 		// A medic's own Go To elsewhere (it fell back) turns home too.

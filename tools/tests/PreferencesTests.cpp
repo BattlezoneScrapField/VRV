@@ -14,6 +14,7 @@
 #include "ControllerFixtureInit.h"
 #include "VrvPreferences.h"
 #include "EngineCommandInput.h"
+#include "NativeOrderStream.h"
 static std::map<std::string,int> menu;
 static std::wstring output;
 static std::vector<unsigned char> bytes;
@@ -29,6 +30,8 @@ void UnitOrders::UpdateNativeJetSave(int) {}
 static std::set<std::string> activeControls;
 bool IsNetworkOn() { return network; }
 static bool CanUseTacticalInput() { return !network || (server && players==1); }
+void UnitOrders::PollNetworkOptions() {} // Native transport is exercised by CommandUiTests.
+void UnitOrders::PollForcedGoto() {} // Native transport is exercised by CommandUiTests.
 static void AddToMessagesBox(const char*) {}
 static void ShowVrvMessage(const char*) {}
 static int GetLocalPlayerTeamNumber() { return 1; }
@@ -49,7 +52,8 @@ static void IFace_Activate(const char *name) { activeControls.insert(name); }
 static void IFace_Deactivate(const char *name) { activeControls.erase(name); }
 static bool IFace_IsActive(const char *name) {return activeControls.count(name[0]=='|'?name:std::string("|")+name)!=0;}
 static unsigned long CalcCRC(const char *name) { unsigned long hash=2166136261u; while(*name) { hash^=(unsigned char)*name++; hash*=16777619u; } return hash; }
-static void VrvLog(const char*,...) {}
+static int hoverSettingsLogs;
+static void VrvLog(const char* format,...) {if(strncmp(format,"Hover aces (%s):",16)==0) ++hoverSettingsLogs;}
 void ConvertHandles(Handle*,int) {}
 bool Write(const void *p,int n) { const auto *b=(const unsigned char*)p; bytes.insert(bytes.end(),b,b+n); return true; }
 bool Read(void *p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy(p,bytes.data()+cursor,n); cursor+=n; return true; }
@@ -264,6 +268,8 @@ int main(int argc,char **argv) {
     ClearFile();
     {
         UnitOrders u;
+        Check(u.m_HuntMode==HuntTactics::ADAPTIVE && u.m_Heal.GetSettings().Mode==HealAll::MODE_BASE,
+            "fresh controllers default to Hunt Adaptive and Heal All Base");
         Check(u.m_Tail.podTeam==-1,"new game enables Auto Pod pending recycler/team creation");
         Check(u.m_Tail.settings.RepairPercent==25,"new-game repair threshold is25 percent");
         Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY && u.m_Build.item==3,"fresh AutoBuild default is Factory 3 Tank");
@@ -386,7 +392,35 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x4C544E48 && restored.ApcTailFollows(),"HNTL announces producer switches and preserves the APC block");
+        Check(originalTag==0x50544E48 && restored.ApcTailFollows(),"HNTP announces scoped scout state and preserves the APC block");
+        if(originalTag==0x50544E48) {
+            bytes.clear();Check(restored.TransferScoutOrders(false),"measure the independently tagged scouting and movement tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x4F544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old24;Check(old24.LoadTail(false)&&cursor==bytes.size()&&old24.m_ForcedGotoUntil[0]==0&&old24.m_ScoutPainted[1][0]==0,
+                "HNTO reads its original Nav layout without taking scout or movement bytes");
+        }
+        if(originalTag==0x4F544E48) {
+            bytes.clear();Check(restored.TransferSecureNav(false),"measure the independently tagged Nav settings tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x4E544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old23;Check(old23.LoadTail(false)&&cursor==bytes.size()&&old23.m_SecureNav[0]==0&&old23.m_SecureNav[2]==0,
+                "HNTN reads its exact original 74-value layout and starts Nav integration off");
+        }
+        if(originalTag==0x4E544E48) {
+            bytes.clear();Check(restored.TransferScopedRules(false),"measure the independently tagged scoped-rule tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x4D544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old22;Check(old22.LoadTail(false)&&cursor==bytes.size()&&vrv::orders::mpiDifficulty==1,
+                "HNTM reads no scoped-rule bytes and retains unscaled historical multiplayer damage");
+        }
+        if(originalTag==0x4D544E48) {
+            bytes.clear();Check(restored.TransferNetworkOrders(false),"measure the independently tagged network tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x4C544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old21;Check(old21.LoadTail(false)&&cursor==bytes.size()&&old21.ApcTailFollows(),
+                "HNTL loads exactly its old layout without reading a network tail");
+        }
         if(originalTag==0x4C544E48) {
             historical.resize(historical.size()-2*sizeof(int));
             originalTag=0x4B544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
@@ -498,6 +532,30 @@ int main(int argc,char **argv) {
     }
     ClearFile();
     {
+        HoverAces h;
+        auto settings=h.GetSettings(HoverAces::ENEMY);
+        const int logs=hoverSettingsLogs;
+        h.SetSettings(HoverAces::ENEMY,settings);
+        Check(hoverSettingsLogs==logs+1,"initial default hover settings are announced once");
+        for(int turn=0;turn<3600;++turn) h.SetSettings(HoverAces::ENEMY,settings);
+        Check(hoverSettingsLogs==logs+1,"unchanged network hover rules do not write every turn");
+        settings.Height=100;
+        h.SetSettings(HoverAces::ENEMY,settings);
+        Check(h.GetSettings(HoverAces::ENEMY).Height==30 && hoverSettingsLogs==logs+2,
+            "changed hover settings clamp and announce immediately");
+        h.SetSettings(HoverAces::ENEMY,settings);
+        Check(hoverSettingsLogs==logs+2,"equivalent clamped settings do not repeat diagnostics");
+        settings.On=0;
+        h.SetSettings(HoverAces::ENEMY,settings);
+        h.SetSettings(HoverAces::ENEMY,settings);
+        Check(!h.GetSettings(HoverAces::ENEMY).On && hoverSettingsLogs==logs+3,
+            "disabling hover announces once and keeps the effective rule");
+        h.SetSettings(HoverAces::ALLY,settings);
+        Check(hoverSettingsLogs==logs+4,"ally diagnostics have an independent first announcement");
+        h.Init();h.SetSettings(HoverAces::ENEMY,h.GetSettings(HoverAces::ENEMY));
+        Check(hoverSettingsLogs==logs+5,"a fresh mission announces default settings again");
+    }
+    {
         HoverAces h; h.PrimeInstantOptions(); menu["options.instant.bool5"]=83; menu["options.instant.bool12"]=0;
         Check(h.m_Settings[0].Bob==2&&h.m_Settings[0].Lift==6&&h.m_Settings[0].Height==12,"fresh Aces defaults use moderate bob, lift and height");
     }
@@ -562,9 +620,11 @@ int main(int argc,char **argv) {
     global[VrvPreferences::FOV]=75; global[VrvPreferences::ANISOTROPY]=4; VrvPreferences::Store(global);
     bool seen[VrvPreferences::COUNT]; VrvPreferences::Load(global,seen);
     Check(global[VrvPreferences::FOV]==75 && global[VrvPreferences::ANISOTROPY]==4 && seen[VrvPreferences::FOV],"the player's own FOV and filtering are kept");
+    VrvPreferences::Defaults(global);
+    Check(global[16]==HuntTactics::ADAPTIVE && global[9]==HealAll::MODE_BASE,
+        "Defaults selects Hunt Adaptive and Heal All Base");
     // Turret shares: 100 % by default; a profile from before New turrets
     // stored the old 50 % defaults, which become 100 %.
-    VrvPreferences::Defaults(global);
     Check(!strcmp(VrvPreferences::options[VrvPreferences::SECURE_SHARE].name,"vrv.orders.turretsecureshare") &&
         !strcmp(VrvPreferences::options[VrvPreferences::DEFEND_SHARE].name,"vrv.orders.turretdefendshare") &&
         global[VrvPreferences::SECURE_SHARE]==100 && global[VrvPreferences::DEFEND_SHARE]==100,"Secure Pools and Defend Pools send all turrets by default");
@@ -722,7 +782,7 @@ int main(int argc,char **argv) {
     }
     network=true;_wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\noptions.play.taunts 1\n",f); fclose(f);
     menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();network=false;
-    Check(menu["options.play.taunts"]==0,"a network game starts with taunts off");
+    Check(menu["options.play.taunts"]==1,"a network game retains the player's personal taunt choice");
     // Turret Defend Deepness: 100 % by default; a version 1 profile's 40 % becomes 100 % once.
     VrvPreferences::Defaults(global);
     Check(!strcmp(VrvPreferences::options[VrvPreferences::DEFEND_DEEPNESS].name,"vrv.orders.defenddeepness") &&
@@ -733,6 +793,41 @@ int main(int argc,char **argv) {
     Check(global[VrvPreferences::DEFEND_DEEPNESS]==100,"an older profile's 40 % Deepness becomes 100 %");
     global[VrvPreferences::DEFEND_DEEPNESS]=40; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::DEFEND_DEEPNESS]==40,"40 % chosen after that stays as chosen");
+    {
+        network=false;ClearFile();menu.clear();vrv::orders::teamRules={};
+        UnitOrders nav;Prime(nav);
+        for(int i=0;i<4;++i)menu[VrvPreferences::options[74+i].name]=1;
+        nav.m_TurnCounter+=100;nav.Options(10);nav.PersistMenuPreferences();
+        VrvPreferences::Load(global);
+        for(int i=0;i<4;++i) Check(global[74+i]==1&&nav.m_SecureNav[i]==1,"each Nav switch and priority persists in the player profile");
+        using namespace vrv::orders;
+        for(int t=0;t<16;++t) {teamRules[t].ready=1;VrvPreferences::Defaults(teamRules[t].values.data());}
+        teamRules[1].values[74]=1;teamRules[1].values[75]=1;teamRules[2].values[76]=1;teamRules[2].values[77]=1;
+        bytes.clear();Check(nav.SaveTail(false),"Nav settings save with distinct host and teammate preferences");
+        const auto saved=bytes;teamRules={};cursor=0;UnitOrders joined;
+        Check(joined.LoadTail(false)&&cursor==bytes.size(),"HNTO consumes exactly its extended save/join layout");
+        for(int i=0;i<4;++i) Check(joined.m_SecureNav[i]==1,"save/join retains all four local Nav settings");
+        Check(TeamValue(1,74,0)==1&&TeamValue(1,75,0)==1&&TeamValue(2,74,0)==0&&TeamValue(2,77,0)==1,
+            "save/join retains independent Nav policies for each teammate");
+        Check(ScopeOf(74)==OptionScope::Team&&ScopeOf(77)==OptionScope::Team&&CanEdit(74,false,false),
+            "ordinary teammates can edit their own Nav settings");
+        bytes.clear();Check(nav.TransferScoutOrders(false),"measure the appended scouting block before corrupting a Nav setting");
+        const auto scoutBytes=bytes.size();bytes=saved;bytes[bytes.size()-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
+        Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
+        bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
+        nav.m_ScoutPainted[1][0]=123;nav.m_ScoutPainted[2][0]=456;
+        nav.m_ScoutPaintTurn[1]=777;nav.m_ForcedGotoUntil[0]=900;nav.m_ForcedNavUntil[1]=950;
+        bytes.clear();Check(nav.SaveTail(false),"scoped scout ownership and selected forced windows save");
+        const auto scoutSave=bytes;cursor=0;UnitOrders scoutJoin;
+        Check(scoutJoin.LoadTail(false)&&cursor==bytes.size()&&scoutJoin.m_ScoutPainted[1][0]==123&&scoutJoin.m_ScoutPainted[2][0]==456&&
+            scoutJoin.m_ScoutPaintTurn[1]==777&&scoutJoin.m_ForcedGotoUntil[0]==900&&scoutJoin.m_ForcedNavUntil[1]==950,
+            "a join preserves independent scout ownership, cadence and pending forced movement");
+        bytes=scoutSave;bytes.pop_back();cursor=0;UnitOrders shortScout;
+        Check(!shortScout.LoadTail(false),"a truncated HNTP extension refuses the save");
+        bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
+        Check(!badScout.LoadTail(false),"invalid negative forced-movement windows refuse the save");
+        teamRules={};
+    }
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

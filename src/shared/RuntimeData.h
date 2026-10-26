@@ -165,6 +165,26 @@ inline std::string ProjectPlayPage(const std::string& original) {
     if(at!=text.npos) text.replace(at,label.size(),"Text(\"Talkative AI (computer taunts):\");");
     return Bounded(std::move(text));
 }
+inline std::string ProjectMpiDifficultyPage(const std::string& original,bool client) {
+    const auto control=original.find("CreateControl(\"ExtraOptions\"");
+    const auto brace=control==original.npos?original.npos:original.find('{',control);
+    if(brace==original.npos) throw std::runtime_error("MPI extra-options root unavailable");
+    if(original.find("VrvDamageDifficulty")!=original.npos) return original;
+    // The free band is the one between the last skill row (y 300, nine high)
+    // and the page's bottom-anchored VSR buttons (top 400 - 65 - 9 = 326). At
+    // y 330 the row sat under the VSR Map Selector button and its caption was
+    // unreadable (owner screenshot).
+    std::string row="\n\tCreateControl(\"VrvDamageDifficulty\",\"WINDOW\") { Position(0,311); Size(380,14); Style(\"TRANSPARENT\");\n"
+        "\tCreateControl(\"Title\",\"STATIC\") { Position(0,2); Size(72,10); Font(\"TINY\"); Text(\"Difficulty:\"); Style(\"TRANSPARENT\"); }\n";
+    const char* names[]={"Easy","Medium","Hard"};
+    for(int i=0;i<3;++i) {
+        row+="\tCreateControl(\""+std::string(names[i])+"\",\"BUTTON\") { Position("+std::to_string(76+80*i)+",2); Size(76,10); "
+            "ColorGroup(\"BLACKBLUE\"); Font(\"TINY\"); BorderSize(3); BevelSize(2); Style(\"RADIO\",\"OUTLINE\",\""+
+            std::string(client?"INERT":"ROLLOVER")+"\"); Text(\""+names[i]+"\"); UseVar(\"network.session.ivar115\"); Value("+std::to_string(i)+"); }\n";
+    }
+    row+="\tSetIntegerRange(\"network.session.ivar115\",0,2); }\n";
+    auto result=original;result.insert(brace+1,row);return Bounded(std::move(result));
+}
 inline size_t ClosingBrace(const std::string& text, size_t open) {
     int depth=0; bool quote=false, comment=false;
     for (size_t i=open;i<text.size();++i) {

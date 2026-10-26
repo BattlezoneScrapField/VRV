@@ -976,7 +976,7 @@ $OrderOptions = @(
 	@{ Var = "options.instant.bool27"; Min = 0; Max = 1; Default = 0 },  # talkative auto units, 1 = on
 	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
 	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 2 } # Side, Mid, Aggressive (Aggressive is the default)
-	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 0 } # Chaos, Group, Adaptive
+	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 2 } # Chaos, Group, Adaptive (default)
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	# VRV Screen page (UnitOrders::ScreenEffects): the hit flash and the pod flashes.
@@ -1017,6 +1017,10 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 0 } # new turrets: Defend, Defend Pools, Secure Pools
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.secureturretnav"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.secureturretnavpriority"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.secureunitnav"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.secureunitnavpriority"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.escape.landing"; Min = 0; Max = 2; Default = 0 }
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
 	@{ Var = "vrv.betty.ia"; Min = 0; Max = 1; Default = 0 }
@@ -1106,7 +1110,7 @@ function Write-EscapeOrders([string]$Path) {
 	W "{"
 	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
 	W "`tPosition(0, 0);"
-	W "`tSize(760, 345);"
+	W "`tSize(760, 373);"
 	W "`tBorderSize(10);"
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
@@ -1117,7 +1121,7 @@ function Write-EscapeOrders([string]$Path) {
 	W "`tCreateControl(`"Orders`", `"WINDOW`")"
 	W "`t{"
 	W "`t`tPosition(50, 20);"
-	W "`t`tSize(660, 300);"
+	W "`t`tSize(660, 356);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
 	# A name the DLL writes into a string variable, centred under a button.
 	$label = {
@@ -1266,6 +1270,14 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "BackToPlay" 5 272 65 "<< Back" $null 0 "BackToPlay"
 	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
 	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
+	foreach($nav in @(@{Name='Turrets';X=0;Var='secureturretnav'},@{Name='Units';X=350;Var='secureunitnav'})) {
+		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 304); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
+		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 320 65 'Off' "vrv.orders.$($nav.Var)" 0 $null
+		& $button "SecureNav$($nav.Name)On" ($nav.X+85) 320 65 'On' "vrv.orders.$($nav.Var)" 1 $null
+		& $button "SecureNav$($nav.Name)Far" ($nav.X+165) 320 65 'Far first' "vrv.orders.$($nav.Var)priority" 0 $null
+		& $button "SecureNav$($nav.Name)Near" ($nav.X+245) 320 65 'Near first' "vrv.orders.$($nav.Var)priority" 1 $null
+	}
+	& $title 'SecureNavNote' 338 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
 	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")
 	W "`t`tOnEvent(`"OpenHeal`")"
 	W "`t`t{"
@@ -1295,7 +1307,7 @@ function Write-EscapeOrders([string]$Path) {
 # The variables as HealAll.cpp reads them (UnitOrders.cpp kOPT_HEAL_*),
 # their ranges and HealAll::DefaultSettings.
 $HealOptions = @(
-	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 1 },        # 0 medics, 1 Defend medics (default), 2 base
+	@{ Var = "vrv.heal.mode"; Min = 0; Max = 2; Default = 2 },        # 0 medics, 1 Defend medics, 2 base (default)
 	@{ Var = "vrv.heal.recycler"; Min = 0; Max = 95; Default = 65 },  # base call below this health (%), 0 never
 	@{ Var = "vrv.heal.factory"; Min = 0; Max = 95; Default = 50 },
 	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 35 },

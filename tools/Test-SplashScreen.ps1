@@ -1,6 +1,7 @@
 <# Executes the production splash screen rotation (src/shared/SplashScreen.cpp):
    a random splash screen, never the last one, a JPEG of the item made the
-   BC7 DDS addon\VRV Splash\intro.dds whole. With built splash screens
+   BC7 DDS addon\Splash\intro.dds and addon\VRV Splash\intro.dds whole. With
+   built splash screens
    (build\splash, from New-SplashScreens.ps1) also checks them, 1920x1080
    JPEGs, one each, and intro.dds BC7 sRGB, and compares the DLL's BC7 of the
    first with the picture through texconv's decoder (PSNR). #>

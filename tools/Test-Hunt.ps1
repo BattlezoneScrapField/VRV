@@ -1,6 +1,6 @@
 <# Executes the production Hunt controller with deterministic world/order/save fixtures. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$HuntSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -10,7 +10,7 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-hunt-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $impl=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/HuntTactics.cpp'))
+    $impl=[IO.File]::ReadAllText($(if($HuntSource) {(Resolve-Path -LiteralPath $HuntSource).Path} else {Join-Path $repo 'src/shared/HuntTactics.cpp'}))
     $impl=[regex]::Replace($impl,'(?m)^#include "[^"\r\n]+"\r?\n','')
     $impl=$impl.Replace('#include <AiCmds.h>','')
     [IO.File]::WriteAllText((Join-Path $work 'hunt_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))

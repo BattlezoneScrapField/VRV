@@ -36,7 +36,7 @@ private:
 		Handle avoid;
 		int group, slot, lastCmd, orderTurn, progressTurn, stalls, searchStep;
 		int repairTurn, repairRetry, repairDepot, graceTurn, flankUntil;
-		int medicRetry; // derived cooldown after unsuccessful field service; not saved
+		int medicRetry; // next field-service retry turn; saved since HGT4
 		float speed, targetHealth;
 		int damageTurn;
 		int heavy, role; // Adaptive: 0 main force, 1 scout, 2 flank.
@@ -66,12 +66,13 @@ private:
 	bool RefreshArea();
 	bool Inside(const Vector &Point) const;
 	bool Ground(const Vector &Wanted, Vector &Out) const;
+	bool FormationGoal(const Vector &From,const Vector &Wanted,int Cohort,Vector &Out) const;
 	bool ChaosGoal(Member &M, const Group &G, int Count, const Vector &From, UnitDefense &Defense, Vector &Out);
 	bool Transfer(bool Loading);
 	bool Resupply(Member &M,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent,const HealAll *Medics);
-	void Move(Member &M,const Vector &Goal,int Turn);
+	void Move(Member &M,const Vector &Goal,int Turn,bool Formation=false);
 	void Fire(Member &M,Handle Target,int Turn);
-	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0) const;
+	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0,bool Formation=false) const;
 	void Collect(std::vector<Target> &Targets) const;
 };
 #endif

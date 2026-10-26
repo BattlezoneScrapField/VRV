@@ -3,10 +3,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <algorithm>
 #define private public
 #include "UnitOrders.h"
 #undef private
 #include "ControllerFixtureInit.h"
+#include "NativeOrderStream.h"
+static bool IsNetworkOn() {return false;}
 enum {Get_GOClass,Get_CFG};
 struct Object {Vector pos;int team=0;bool alive=true,powered=true,visible=true,scout=false,objective=false;
     const char *cls="CLASS_WINGMAN";float range=150;int damp=2,scanner=3;};
@@ -30,8 +33,9 @@ static bool IsCraftButNotPerson(Handle h) {return !IsBuilding(h);}
 static Handle GetTarget(Handle) {return 0;}
 static Handle GetCurrentWho(Handle) {return 0;}
 static bool IsObjectiveOn(Handle h,int) {return objects[h].objective;}
-static void SetObjectiveOn(Handle h) {objects[h].objective=true;}
-static void SetObjectiveOff(Handle h) {objects[h].objective=false;}
+static unsigned objectiveTeams[16];
+static void SetObjectiveOn(Handle h,int team) {objectiveTeams[h]|=1u<<team;objects[h].objective=true;}
+static void SetObjectiveOff(Handle h,int team) {objectiveTeams[h]&=~(1u<<team);objects[h].objective=objectiveTeams[h]!=0;}
 static bool IsScoutODF(const char *cfg) {return !strcmp(cfg,"scout");}
 static bool GetObjInfo(Handle h,int field,char *out) {
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls);
@@ -56,12 +60,13 @@ static float DistanceXZ(const Vector &a,const Vector &b) {return sqrtf((a.x-b.x)
 static void VrvLog(const char *,...) {}
 UnitDefense::UnitDefense() {InitDefenseFixture(*this);}
 HealAll::HealAll() {memset(this,0,sizeof(*this));}
-UnitOrders::UnitOrders() {InitOrdersFixture(*this);m_AutoTarget=1;m_AutoTargetTurn=m_ScoutPaintTurn=-1000;m_TurnCounter=100;}
+UnitOrders::UnitOrders() {InitOrdersFixture(*this);m_AutoTarget=1;m_AutoTargetTurn=-1000;for(int& turn:m_ScoutPaintTurn) turn=-1000;m_TurnCounter=100;}
 UnitOrders::~UnitOrders() {}
 #include "targeting_impl.inc"
 static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
 static void Reset(UnitOrders &u,bool jammer=true) {
     for(Object &object:objects) object=Object();u=UnitOrders();locks=painted=0;userTarget=0;
+    memset(objectiveTeams,0,sizeof(objectiveTeams));
     objects[1].team=1;objects[2].team=2;objects[2].pos=Vector(80,0,0);
     if(jammer) {objects[4].team=2;objects[4].cls="CLASS_JAMMER";objects[4].pos=Vector(200,0,0);}
 }
@@ -102,5 +107,20 @@ int main() {
     Check(painted==0&&locks==0,"scout painting does not force visibility through active Jammer fields");
     objects[4].powered=false;u.m_TurnCounter+=10;u.UpdateScoutPaint(1,10);
     Check(painted>0&&objects[2].objective,"scout painting resumes when Jammer loses power");
+    Check(objectiveTeams[2]==(1u<<1),"scout objective belongs only to the observing team");
+    objects[5].team=3;objects[5].scout=true;objects[5].pos=Vector(10,0,0);
+    u.UpdateScoutPaint(3,10);
+    Check((objectiveTeams[3]&(1u<<3))!=0,"another team's scouting executes on the same turn independently");
+    const unsigned otherMarks=objectiveTeams[3];
+    objects[3].alive=false;u.m_TurnCounter+=10;u.UpdateScoutPaint(1,10);
+    Check(objectiveTeams[2]==0&&objectiveTeams[3]==otherMarks,"losing one team's scout clears only that team's owned marks");
+    Reset(u,false);objects[3].team=1;objects[3].scout=true;
+    objects[2].objective=true;objectiveTeams[2]=1u<<1;u.UpdateScoutPaint(1,10);
+    objects[3].alive=false;u.m_TurnCounter+=10;u.UpdateScoutPaint(1,10);
+    Check(objects[2].objective,"scouting never owns or clears pre-existing mission objectives");
+    Reset(u,false);objects[3].team=1;objects[3].scout=true;u.UpdateScoutPaint(1,10);
+    for(auto& object:objects) object.alive=false;
+    u.m_TurnCounter+=10;u.UpdateScoutPaint(1,10);
+    Check(u.m_ScoutPainted[1][0]==0,"an empty world retires stale scout ownership");
     printf("%s: %d production Jammer/Auto Target checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
 }

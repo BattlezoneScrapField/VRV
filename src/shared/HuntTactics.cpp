@@ -32,8 +32,38 @@ static bool OnWall(const Vector &Pos,float &DownX,float &DownZ)
 	const float gz=TerrainFindFloor(Pos.x,Pos.z-kWALL_SPAN)-TerrainFindFloor(Pos.x,Pos.z+kWALL_SPAN);
 	const float fall=sqrtf(gx*gx+gz*gz);
 	if(fall<=2.0f*kWALL_SPAN) return false;
+	// A craft at the foot of a wall is already on the floor. Sending it
+	// backwards there made Group alternate between approach and recovery.
+	const float floor=TerrainFindFloor(Pos.x,Pos.z);
+	const float low=(std::min)((std::min)(TerrainFindFloor(Pos.x-kWALL_SPAN,Pos.z),TerrainFindFloor(Pos.x+kWALL_SPAN,Pos.z)),
+		(std::min)(TerrainFindFloor(Pos.x,Pos.z-kWALL_SPAN),TerrainFindFloor(Pos.x,Pos.z+kWALL_SPAN)));
+	if(floor-low<4.0f) return false;
 	DownX=gx/fall; DownZ=gz/fall;
 	return true;
+}
+// Flat endpoints can sit on opposite sides of a canyon wall. Sample the
+// local leg as well; formation steering uses a 128 m local lookahead.
+static bool HuntLeg(const Vector &From,const Vector &To,Vector* Obstruction=nullptr)
+{
+	const float distance=DistanceXZ(From,To);
+	if(!std::isfinite(distance) || distance>2048.0f) return false;
+	const int samples=(std::max)(1,(int)ceilf(distance/8.0f));
+	float previous=TerrainFindFloor(From.x,From.z);
+	if(!std::isfinite(previous)) return false;
+	for(int step=1;step<=samples;++step) {
+		const float t=(float)step/samples;
+		const float height=TerrainFindFloor(From.x+(To.x-From.x)*t,From.z+(To.z-From.z)*t);
+		if(!std::isfinite(height) || fabsf(height-previous)>distance/samples+2.0f) {
+			if(Obstruction) *Obstruction=Vector(From.x+(To.x-From.x)*t,height,From.z+(To.z-From.z)*t);
+			return false;
+		}
+		previous=height;
+	}
+	return true;
+}
+static bool HuntFloorPrey(const Vector &From,const Vector &To)
+{
+	return TerrainFindFloor(To.x,To.z)-TerrainFindFloor(From.x,From.z)<=kWALL_HIGHER || HuntLeg(From,To);
 }
 static bool HuntEnemy(int team,Handle h)
 {
@@ -106,6 +136,42 @@ bool HuntTactics::Ground(const Vector &Want,Vector &Out) const
 	Out.y=TerrainFindFloor(Out.x,Out.z);
 	return Inside(Out) && IsFlatGround(Out.x,Out.z);
 }
+bool HuntTactics::FormationGoal(const Vector &From,const Vector &Wanted,int Cohort,Vector &Out) const
+{
+	const float distance=DistanceXZ(From,Wanted);
+	if(!std::isfinite(distance)) return false;
+	const float dx=distance>1?(Wanted.x-From.x)/distance:0;
+	const float dz=distance>1?(Wanted.z-From.z)/distance:1;
+	const float length=(std::min)(128.0f,distance);
+	const bool grounded=Ground(Vector(From.x+dx*length,0,From.z+dz*length),Out);
+	Vector obstruction=Out;
+	const bool direct=HuntLeg(From,Out,&obstruction);
+	if(grounded && direct) return true;
+	const float bias=(Cohort&1)?1.0f:-1.0f;
+	// Follow the obstacle's contour in one cohort-wide direction instead of
+	// greedily steering back toward the blocked line on each following tick.
+	const float nx=TerrainFindFloor(obstruction.x+8,obstruction.z)-TerrainFindFloor(obstruction.x-8,obstruction.z);
+	const float nz=TerrainFindFloor(obstruction.x,obstruction.z+8)-TerrainFindFloor(obstruction.x,obstruction.z-8);
+	const float normal=sqrtf(nx*nx+nz*nz);
+	if(normal>8.0f) for(float scale:{1.0f,0.5f,0.25f}) {
+		const float reach=(std::max)(32.0f,length)*scale;
+		Vector candidate;
+		if(Ground(Vector(From.x-bias*nz*reach/normal,0,From.z+bias*nx*reach/normal),candidate) &&
+			DistanceXZ(From,candidate)>=2.0f && HuntLeg(From,candidate)) {Out=candidate;return true;}
+	}
+	const float angles[]={0,0.52359878f,-0.52359878f,1.04719755f,-1.04719755f,1.57079633f,-1.57079633f};
+	float best=1.0e30f;
+	for(float scale:{1.0f,0.5f,0.25f}) for(float angle:angles) {
+		const float reach=(std::max)(32.0f,length)*scale;
+		const float c=cosf(angle*bias),s=sinf(angle*bias);
+		Vector candidate;
+		if(!Ground(Vector(From.x+(dx*c-dz*s)*reach,0,From.z+(dz*c+dx*s)*reach),candidate) ||
+			DistanceXZ(From,candidate)<2.0f || !HuntLeg(From,candidate)) continue;
+		const float score=DistanceXZ(candidate,Wanted)+0.15f*DistanceXZ(From,candidate);
+		if(score<best) {best=score;Out=candidate;}
+	}
+	return best<1.0e30f;
+}
 bool HuntTactics::ChaosGoal(Member &m,const Group &g,int Count,const Vector &From,UnitDefense &Defense,Vector &Out)
 {
 	// Opposite directions and three overlapping lanes keep a dispersed
@@ -144,6 +210,7 @@ bool HuntTactics::Owns(Handle h,int Cmd,Handle Who) const
 	{
 		const Member &m=m_Members[i]; if(m.h!=h) continue;
 		if(Cmd==CMD_NONE || Cmd==CMD_DONE) return true;
+		if(Cmd==CMD_STOP && m.lastCmd==CMD_STOP) return true;
 		if(Cmd==CMD_HUNT && (m.lastCmd==-1 || m_CurrentTurn<=m.graceTurn)) return true;
 		if(Cmd==CMD_GO && m.lastCmd==CMD_GO)
 		{ const Vector p=GetCurrentCommandWhere(h); return DistanceXZ(p,m.goal)<12.0f; }
@@ -203,7 +270,7 @@ void HuntTactics::Collect(std::vector<Target> &Targets) const
 		Targets[i].unique=(i==0 || before(Targets[i-1],Targets[i])) &&
 			(i+1==Targets.size() || before(Targets[i],Targets[i+1]));
 }
-Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange,Handle Avoid) const
+Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange,Handle Avoid,bool Formation) const
 {
 	Handle best=0; float score=1.0e30f;
 	for(size_t i=0;i<Targets.size();++i)
@@ -212,6 +279,7 @@ Handle HuntTactics::Pick(int Team,const Vector &From,const std::vector<Target>&T
 		if(!t.unique) continue; // Retain existing valid targets; defer new ambiguous identities.
 		if(Avoid && t.h==Avoid) continue;
 		if(!Inside(t.pos) || (MaxRange>0 && DistanceXZ(From,t.pos)>MaxRange)) continue;
+		if(Formation && !HuntFloorPrey(From,t.pos)) continue;
 		if(t.team==Team || IsTeamAllied(Team,t.team) || (t.base!=0)!=Bases || (MaxClaims>0 && t.claims>=MaxClaims)) continue;
 		// Field prey first; units still inside their base are part of the assault phase.
 		if(!Bases && Defense.NearEnemyBase(Team,t.pos,240.0f)) continue;
@@ -308,10 +376,16 @@ int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Tur
 	VrvLog("Hunt: team %d cohort %d mode %d accepts all %d craft",Team,g.id,mode,(int)selected.size());
 	return (int)selected.size();
 }
-void HuntTactics::Move(Member &m,const Vector &Wanted,int Turn)
+void HuntTactics::Move(Member &m,const Vector &Wanted,int Turn,bool Formation)
 {
 	Vector point(0,0,0);
-	if(!Ground(Wanted,point)) return;
+	if(Formation?!FormationGoal(HuntPosition(m.h),Wanted,m.group,point):!Ground(Wanted,point)) {
+		const int cmd=GetCurrentCommand(m.h);
+		if(Formation && (cmd==CMD_GO || cmd==CMD_ATTACK) && Owns(m.h,cmd,GetCurrentWho(m.h))) {
+			Stop(m.h,0);m.lastCmd=CMD_STOP;m.lastWho=0;m.orderTurn=Turn;
+		}
+		return;
+	}
 	const int cmd=GetCurrentCommand(m.h);
 	if(cmd==CMD_GO && m.lastCmd==CMD_GO && DistanceXZ(point,m.goal)<18.0f) return;
 	TraceHuntOrder(m.h,Turn,vrv::motion::Order::Move,0,point);
@@ -442,12 +516,23 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 		if(!count) continue;
 		Vector boundedAnchor(0,0,0);
 		if(Ground(g.anchor,boundedAnchor)) g.anchor=boundedAnchor;
+		if(g.mode!=CHAOS) {
+			Vector physical=g.anchor;float nearest=1.0e30f;
+			for(const auto& member:m_Members) if(member.group==g.id) {
+				const Vector pos=HuntPosition(member.h);float downX=0,downZ=0;
+				const float distance=DistanceXZ(pos,g.anchor);
+				if(distance<nearest && !OnWall(pos,downX,downZ)) {nearest=distance;physical=pos;}
+			}
+			if(!HuntLeg(physical,g.anchor)) g.anchor=physical;
+		}
 		if(g.mode==CHAOS) g.target=0;
 		else
 		{
-			Handle field=Pick(g.team,g.anchor,targets,false,0,Defense);
-			if(!HuntEnemy(g.team,g.target) || !Inside(HuntPosition(g.target)) || (field && Defense.NearEnemyBase(g.team,HuntPosition(g.target),240.0f))) g.target=field;
-			if(!g.target) g.target=Pick(g.team,g.anchor,targets,true,0,Defense);
+			Handle field=Pick(g.team,g.anchor,targets,false,0,Defense,0,0,true);
+			if(!HuntEnemy(g.team,g.target) || !Inside(HuntPosition(g.target)) ||
+				!HuntFloorPrey(g.anchor,HuntPosition(g.target)) ||
+				(field && Defense.NearEnemyBase(g.team,HuntPosition(g.target),240.0f))) g.target=field;
+			if(!g.target) g.target=Pick(g.team,g.anchor,targets,true,0,Defense,0,0,true);
 		}
 		// A group explores one shared map sector; Chaos explores per unit.
 		const int sector=(g.id+(Turn/(15*TPS)))%25;
@@ -461,7 +546,9 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 		for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].group==g.id) { const Vector p=HuntPosition(m_Members[i].h); center.x+=p.x/count; center.z+=p.z/count; }
 		const float lead=DistanceXZ(center,g.anchor);
 		const float advance=(lead<180.0f)?(std::min)((std::max)(distance-(g.target?160.0f:0.0f),0.0f),speed*0.8f*dt):0;
-		g.anchor.x+=dx*advance; g.anchor.z+=dz*advance; g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);
+		const Vector wantedAnchor(g.anchor.x+dx*advance,0,g.anchor.z+dz*advance);
+		if(g.mode==CHAOS) {g.anchor=wantedAnchor;g.anchor.y=TerrainFindFloor(g.anchor.x,g.anchor.z);}
+		else if(advance>0 && FormationGoal(g.anchor,wantedAnchor,g.id,boundedAnchor)) g.anchor=boundedAnchor;
 		const int lanes=(std::max)(2,(int)ceilf(sqrtf((float)count)));
 		const float spacing=(std::min)(32.0f,600.0f/lanes);
 		for(size_t i=0;i<m_Members.size();++i)
@@ -510,6 +597,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 			float close=150.0f; Handle danger=0;
 			for(size_t t=0;t<targets.size();++t)
 				if((targets[t].unique || targets[t].h==target) && !targets[t].base && targets[t].h!=m.avoid && HuntEnemy(g.team,targets[t].h) && Inside(targets[t].pos) &&
+					(g.mode==CHAOS || HuntFloorPrey(pos,targets[t].pos)) &&
 					(g.mode!=CHAOS || !Defense.NearEnemyBase(g.team,targets[t].pos,240.0f)))
 				{ const float d=DistanceXZ(pos,targets[t].pos); if(d<close) { close=d; danger=targets[t].h; } }
 			if(danger) target=danger;
@@ -530,6 +618,9 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 			{
 				m.target=target;
 				const Vector at=HuntPosition(target); const float range=m.heavy?160.0f:190.0f;
+				// A native Attack may drive to a ridge even inside the nominal
+				// weapon radius. Approach along the floor before handing it over.
+				if(g.mode!=CHAOS && !HuntLeg(pos,at)) {Move(m,at,Turn,true);continue;}
 				if(DistanceXZ(pos,at)<=range || danger)
 				{
 					if(m.flankUntil>Turn && m.lastCmd==CMD_GO && DistanceXZ(pos,m.goal)>10.0f) continue;
@@ -542,11 +633,11 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 					if(m.lastCmd==CMD_ATTACK && Turn-m.progressTurn>6*TPS && Turn-m.damageTurn>6*TPS)
 					{
 						const float side=((m.slot+m.stalls++)&1)?-1.0f:1.0f;
-						Move(m,Vector(pos.x-dz*side*55+dx*35,0,pos.z+dx*side*55+dz*35),Turn);
+						Move(m,Vector(pos.x-dz*side*55+dx*35,0,pos.z+dx*side*55+dz*35),Turn,g.mode!=CHAOS);
 						m.progressTurn=Turn; m.flankUntil=Turn+3*TPS; continue;
 					}
 					if(Defense.UnblockLineOfFire(m.h,target,flank))
-					{ Move(m,flank,Turn); m.flankUntil=Turn+2*TPS; continue; }
+					{ Move(m,flank,Turn,g.mode!=CHAOS); m.flankUntil=Turn+2*TPS; continue; }
 					Fire(m,target,Turn); continue;
 				}
 				if(g.mode==CHAOS) goal=at;
@@ -588,7 +679,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 				goal=Vector(pos.x-dz*sign*55.0f+dx*35.0f,0,pos.z+dx*sign*55.0f+dz*35.0f);
 				m.lastCmd=-1; if(m.stalls>=3) { m.target=0; ++m.searchStep; }
 			}
-			Move(m,goal,Turn);
+			Move(m,goal,Turn,g.mode!=CHAOS);
 		}
 	}
 	m_Groups.erase(std::remove_if(m_Groups.begin(),m_Groups.end(),[this](const Group&g){
@@ -610,10 +701,11 @@ bool HuntTactics::Transfer(bool load)
 	static const int kTag = 0x31544748;  // "HGT1"
 	static const int kTag2 = 0x32544748; // "HGT2"
 	static const int kTag3 = 0x33544748; // "HGT3": field-medic repair destination
-	int header[5]={kTag3,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
+	static const int kTag4 = 0x34544748; // "HGT4": synchronized field-medic retry turn
+	int header[5]={kTag4,(int)m_Groups.size(),(int)m_Members.size(),m_NextID,m_NextTurn};
 	if(!(load?Read(header,5):Write(header,5))) return false;
 	const int tag = header[0];
-	if((tag!=kTag && tag!=kTag2 && tag!=kTag3) || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
+	if((tag!=kTag && tag!=kTag2 && tag!=kTag3 && tag!=kTag4) || header[1]<0 || header[1]>1000000 || header[2]<0 || header[2]>1000000 || header[3]<1) return false;
 	const bool extended = (tag!=kTag);
 	if(load) { m_Groups.resize(header[1]); m_Members.resize(header[2]); m_NextID=header[3]; m_NextTurn=header[4]; }
 	std::set<int> groupIDs;
@@ -636,11 +728,13 @@ bool HuntTactics::Transfer(bool load)
 		if(!(load?Read(data,20):Write(data,20)) || !HuntVector(load,m.goal) || !HuntVector(load,m.progress)) return false;
 		if(!(load?Read(&m.speed,1):Write(&m.speed,1))) return false;
 		if(!(load?Read(&m.targetHealth,1):Write(&m.targetHealth,1))) return false;
+		if(tag==kTag4) {if(!(load?Read(&m.medicRetry,1):Write(&m.medicRetry,1)) || m.medicRetry<0) return false;}
+		else if(load) m.medicRetry=0;
 		if(load) { m.h=data[0]; m.target=data[1]; m.lastWho=data[2]; m.repairSpot=data[3]; m.group=data[4]; m.slot=data[5]; m.lastCmd=data[6];
 			m.orderTurn=data[7]; m.progressTurn=data[8]; m.stalls=data[9]; m.searchStep=data[10]; m.repairTurn=data[11]; m.repairRetry=data[12]; m.repairDepot=data[13]; m.heavy=data[14]; m.graceTurn=data[15]; m.flankUntil=data[16]; m.role=data[17]; m.damageTurn=data[18]; m.avoid=data[19]; }
 		bool group=false; for(size_t g=0;g<m_Groups.size();++g) if(m_Groups[g].id==m.group) group=true;
 		if(!m.h || !members.insert(m.h).second || !group || m.slot<0 || m.slot>1000000 || m.searchStep<0 || m.searchStep>10000000 ||
-			!(m.speed>0 && m.speed<=1000) || !(m.targetHealth>=0 && m.targetHealth<=1) || m.repairDepot<0 || m.repairDepot>(tag==kTag3?3:2) || m.heavy<0 || m.heavy>1 || m.role<0 || m.role>2) return false;
+			!(m.speed>0 && m.speed<=1000) || !(m.targetHealth>=0 && m.targetHealth<=1) || m.repairDepot<0 || m.repairDepot>((tag==kTag3 || tag==kTag4)?3:2) || m.heavy<0 || m.heavy>1 || m.role<0 || m.role>2) return false;
 	}
 	return true;
 }

@@ -52,7 +52,7 @@ struct EngineImage {
         nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;
         nt->OptionalHeader.SizeOfImage=EngineImageSize;
         std::memcpy(entry,TextEntry,sizeof(TextEntry));
-        std::memcpy(entry+0xfe,TextExit,sizeof(TextExit));
+        std::memcpy(entry+TextExitOffset,TextExit,sizeof(TextExit));
         // A real x86 callee with the engine's exact prologue and register ABI:
         // count text output through EDX, return the received ECX, unwind.
         const unsigned char body[]={0xff,0x02,0x8b,0xc1,0x81,0xc4,0x9c,0,0,0,0x5d,0xc3};
@@ -109,9 +109,9 @@ int main()
     Check(!filter.Install(engine.Module()),"reject preexisting entry detour");
     Check(engine.entry[0]==0xe9,"leave conflicting patch intact");
     engine.Byte(0,TextEntry[0]);
-    engine.Byte(0xfe,0x90);
+    engine.Byte(TextExitOffset,0x90);
     Check(!filter.Install(engine.Module()),"reject mismatched function tail");
-    engine.Byte(0xfe,TextExit[0]);
+    engine.Byte(TextExitOffset,TextExit[0]);
     engine.Protect(PAGE_READONLY);
     Check(!filter.Install(engine.Module()),"reject nonexecutable text");
     engine.Protect(PAGE_NOACCESS);

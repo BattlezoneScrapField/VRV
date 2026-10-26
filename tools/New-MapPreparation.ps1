@@ -1,0 +1,34 @@
+<# Generate VRV's empty startup mission; no borrowed objects or terrain bytes. #>
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$OutDir)
+$ErrorActionPreference='Stop'
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+$memory=[IO.MemoryStream]::new()
+$writer=[IO.BinaryWriter]::new($memory)
+function Write-Record([byte]$Kind,[byte[]]$Data) {
+    $writer.Write($Kind);$writer.Write([uint16]$Data.Length);$writer.Write($Data)
+}
+function Write-Integer([int]$Value) {Write-Record 4 ([BitConverter]::GetBytes($Value))}
+function Write-String([string]$Value) {
+    $bytes=[Text.Encoding]::ASCII.GetBytes($Value)
+    Write-Record 2 ([byte[]]@([byte]$bytes.Length));Write-Record 2 $bytes
+}
+try {
+    $writer.Write([Text.Encoding]::ASCII.GetBytes("version [1] =`r`n1196`r`nsaveType [1] =`r`n0`r`nbinarySave [1] =`r`ntrue`r`n"))
+    Write-String 'vrv_prepare.bzn'
+    Write-Integer 1;Write-Integer 0
+    # Terrain is already supplied by vacuum34's reviewed owned map pack.
+    $terrain=[byte[]]::new(100);[Text.Encoding]::ASCII.GetBytes('braveliltoaster').CopyTo($terrain,0)
+    Write-Record 2 $terrain
+    Write-Integer 0 # Objects.
+    Write-Record 0 ([byte[]]::new(640)) # Group targets.
+    Write-String 'VrvPrepare.dll'
+    Write-Integer 0 # Areas of interest.
+    Write-Integer 0 # AI paths.
+    Write-Record 1 ([byte[]]@(0)) # Satellite view inactive.
+    1..3 | ForEach-Object {Write-Integer 0} # Native satellite-view fields.
+    Write-Record 0 ([byte[]]::new(5824))
+    Write-Record 0 ([byte[]]::new(2176))
+    $writer.Flush()
+    [IO.File]::WriteAllBytes((Join-Path $OutDir 'vrv_prepare.bzn'),$memory.ToArray())
+} finally {$writer.Dispose();$memory.Dispose()}
