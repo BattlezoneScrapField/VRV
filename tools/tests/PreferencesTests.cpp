@@ -276,7 +276,7 @@ int main(int argc,char **argv) {
         Check(u.m_AutoRecyclerItem==1,"fresh Recycler AutoBuild selects slot1 Scavenger");
         Prime(u); Check(menu["options.instant.bool28"]==13,"Tank 3 is selected in the fresh menu");
         Check(u.m_AutoBaseNav==1&&menu["vrv.orders.autobasenav"]==1,"AutoBaseNav starts enabled");
-        Check(u.m_NewTurrets==UnitOrders::NEW_TURRET_DEFEND&&menu["vrv.orders.newturrets"]==0,"new turrets start Defend by default");
+        Check(u.m_NewTurrets==UnitOrders::NEW_TURRET_SECURE&&menu["vrv.orders.newturrets"]==2,"new turrets start Secure Pools by default");
         Check(menu["inputbind.pitch.scale"]==4&&menu["inputbind.steer.scale"]==7,"native Pitch and Steer default to40 and70 percent");
         Check(menu["vrv.orders.buildrecycleritem"]==1,"fresh Recycler menu selects slot1 Scavenger");
         menu["vrv.orders.buildfactoryitem"]=7; menu["vrv.orders.buildrecycleritem"]=4; menu["vrv.orders.repairpercent"]=27; menu["vrv.heal.mode"]=2;
@@ -286,7 +286,7 @@ int main(int argc,char **argv) {
         menu["vrv.orders.securemode"]=2;
         menu["vrv.orders.huntmode"]=2;
         menu["vrv.orders.defenddeepness"]=85;
-        menu["vrv.orders.newturrets"]=2;
+        menu["vrv.orders.newturrets"]=0; // explicit Defend must survive the new Secure default.
     } // Quit while paused must persist the current menu, without a simulation tick.
     menu.clear();
     {
@@ -300,7 +300,7 @@ int main(int argc,char **argv) {
         Check(next.m_Defense.GetSecureMode(1)==2,"Secure Pools mode survives a fresh session and affects the controller");
         Check(next.m_HuntMode==2,"Hunt mode survives a fresh game session");
         Check(next.m_DefendDeepness==85,"Defend Deepness survives a fresh game session");
-        Check(next.m_NewTurrets==UnitOrders::NEW_TURRET_SECURE,"the new-turret job survives a fresh game session");
+        Check(next.m_NewTurrets==UnitOrders::NEW_TURRET_DEFEND,"an explicit Defend choice survives the Secure Pools default in a fresh session");
         menu["vrv.orders.buildpriority"]=0; Poll(next);
     }
     menu.clear();
@@ -472,8 +472,8 @@ int main(int argc,char **argv) {
         if(originalTag==0x45544E48) {
             // HNTD is HNTE without the new-turret job at its end.
             historical.resize(historical.size()-sizeof(int));const int tag13=0x44544E48;memcpy(historical.data(),&tag13,4);bytes=historical;cursor=0;
-            UnitOrders old13;Check(old13.LoadTail(false)&&cursor==bytes.size()&&old13.ApcTailFollows()&&old13.m_NewTurrets==UnitOrders::NEW_TURRET_DEFEND,
-                "HNTD loads its exact layout, still has the APC block and defaults new turrets to Defend");
+            UnitOrders old13;Check(old13.LoadTail(false)&&cursor==bytes.size()&&old13.ApcTailFollows()&&old13.m_NewTurrets==UnitOrders::NEW_TURRET_SECURE,
+                "HNTD loads its exact layout, still has the APC block and defaults new turrets to Secure Pools");
             originalTag=tag13;
         }
         if(originalTag==0x44544E48) {

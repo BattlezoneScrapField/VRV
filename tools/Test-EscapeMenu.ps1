@@ -224,7 +224,7 @@ try {
 	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait has its own slider.'
 	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitTitle", "STATIC"\).*?%d s.*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait shows its seconds.'
 	Assert ($depthVars.Contains('CreateInteger("vrv.orders.apcwait", 30);') -and $depthVars.Contains('SetIntegerRange("vrv.orders.apcwait", 10, 120);')) 'The APC ground wait is 30 s by default, 10 to 120 s.'
-	# New turrets: Defend (the default), Defend Pools or Secure Pools, on the
+	# New turrets: Defend, Defend Pools or Secure Pools (the default), on the
 	# line of the new-units note, inside the right column and the page.
 	foreach ($job in @(@{Name='NewTurretsDefend'; Value=0; Text='Defend'}, @{Name='NewTurretsPools'; Value=1; Text='Defend Pools'},
 			@{Name='NewTurretsSecure'; Value=2; Text='Secure Pools'})) {
@@ -233,8 +233,8 @@ try {
 		Assert ([int]$m.Groups[1].Value -ge 350 -and [int]$m.Groups[1].Value + [int]$m.Groups[3].Value + 4 -le 660 -and [int]$m.Groups[2].Value -eq 115) "New turrets: $($job.Name) must sit in the right column on the note's line."
 	}
 	Assert ($orders.Contains('CreateControl("NewTurretsLabel", "STATIC") { Position(290, 113); Size(60, 8);') -and $orders.Contains('Text("New turrets:");')) 'New turrets carries its label just left of the right column.'
-	Assert ($orders.Contains('CreateInteger("vrv.orders.newturrets", 0);') -and $orders.Contains('SetIntegerRange("vrv.orders.newturrets", 0, 2);') -and
-		$depthVars.Contains('CreateInteger("vrv.orders.newturrets", 0);')) 'New turrets is 0..2, Defend by default, made with the other order variables.'
+	Assert ($orders.Contains('CreateInteger("vrv.orders.newturrets", 2);') -and $orders.Contains('SetIntegerRange("vrv.orders.newturrets", 0, 2);') -and
+		$depthVars.Contains('CreateInteger("vrv.orders.newturrets", 2);')) 'New turrets is 0..2, Secure Pools by default, made with the other order variables.'
 	Assert ([regex]::IsMatch($orders,'CreateControl\("NewNote", "STATIC"\) \{ Position\(0, 113\); Size\(285, 8\);') -and -not $orders.Contains('turrets Defend Pools; Off')) 'The new-units note ends before the turret label and no longer claims turrets always start Defend Pools.'
 	Assert ($code.Contains('"vrv.orders.newturrets"') -and $code.Contains('m_Defense.StartBaseTurret(h, vrv::orders::TeamValue(team,17,m_DefendDeepness))')) 'UnitOrders reads the new-turret job and starts Defend with the next Deepness of that unit own team.'
 	foreach ($mode in @(@{Name='SecureSide'; Value=0}, @{Name='SecureMid'; Value=1}, @{Name='SecureAggressive'; Value=2})) {

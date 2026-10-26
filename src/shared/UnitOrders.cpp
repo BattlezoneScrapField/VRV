@@ -864,7 +864,7 @@ void UnitOrders::Init(void)
 	memset(m_BaseNav, 0, sizeof(m_BaseNav));
 	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
 	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
-	m_NewTurrets = NEW_TURRET_DEFEND;
+	m_NewTurrets = NEW_TURRET_SECURE;
 	memset(m_ScoutPainted, 0, sizeof(m_ScoutPainted));
 	for(int team=0;team<MAX_TEAMS;++team) m_ScoutPaintTurn[team]=-1000;
 	memset(m_ForcedGotoUntil,0,sizeof(m_ForcedGotoUntil));
@@ -4778,7 +4778,7 @@ void UnitOrders::Options(int TPS)
 			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=100;
 			IFace_SetInteger(kOPT_DEFEND_DEPTH_VAR,m_DefendDeepness);
 			if(!m_TailLoaded) m_NewTurrets = IFace_GetInteger(kOPT_NEW_TURRETS_VAR);
-			if((m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)) m_NewTurrets = NEW_TURRET_DEFEND;
+			if((m_NewTurrets < NEW_TURRET_DEFEND) || (m_NewTurrets > NEW_TURRET_SECURE)) m_NewTurrets = NEW_TURRET_SECURE;
 			IFace_SetInteger(kOPT_NEW_TURRETS_VAR, m_NewTurrets);
 			if(!m_TailLoaded) m_ApcWaitSeconds = IFace_GetInteger(kOPT_APC_WAIT_VAR);
 			if((m_ApcWaitSeconds < kAPC_WAIT_MIN) || (m_ApcWaitSeconds > kAPC_WAIT_MAX)) m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
@@ -6310,7 +6310,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	memset(m_BaseNav, 0, sizeof(m_BaseNav));
 	memset(m_BaseNavKnown, 0, sizeof(m_BaseNavKnown));
 	memset(m_BaseNavPosition, 0, sizeof(m_BaseNavPosition));
-	m_NewTurrets = NEW_TURRET_DEFEND;
+	m_NewTurrets = NEW_TURRET_SECURE;
 	m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY; m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;

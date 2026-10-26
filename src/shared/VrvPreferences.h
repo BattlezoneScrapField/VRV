@@ -55,7 +55,7 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.turretdefendshare", 10, 100, 100 },
 	{ "vrv.orders.autobasenav", 0, 1, 1 },
 	{ "vrv.orders.apcwait", 10, 120, 30 }, // APC ground wait after a drop, seconds
-	{ "vrv.orders.newturrets", 0, 2, 0 }, // new turrets: Defend, Defend Pools, Secure Pools
+	{ "vrv.orders.newturrets", 0, 2, 2 }, // new turrets: Secure Pools by default
 	// Native input scales display ten percent per step. 0 is what the engine
 	// reports before its input variables exist: never a choice (it stuck at 10 %).
 	{ "inputbind.pitch.scale", 1, 10, 4 },

@@ -1015,7 +1015,7 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
-	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 0 } # new turrets: Defend, Defend Pools, Secure Pools
+	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 2 } # new turrets: Secure Pools by default
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.secureturretnav"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.secureturretnavpriority"; Min = 0; Max = 1; Default = 0 }
