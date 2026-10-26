@@ -7,6 +7,8 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Adds a developer live observer for both MPI peers: shared log following,
+  bounded read-only memory/turn samples and private capture files.
 - New combat craft offer Secure Pools alongside Defend, Hunt and Off, and
   default to Secure Pools in IA and MPI, including starting forces.
 - New turrets default to Secure Pools across IA, MPI and menu Defaults.

@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Test-EngineWreck.ps1')
 & (Join-Path $PSScriptRoot 'Test-RuntimeSession.ps1')
 & (Join-Path $PSScriptRoot 'Test-MpiLab.ps1')
+& (Join-Path $PSScriptRoot 'Test-MpiLive.ps1')
 & (Join-Path $PSScriptRoot 'Test-RuntimeUi.ps1')
 & (Join-Path $PSScriptRoot 'Test-MotionTrace.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineCommandInput.ps1')
