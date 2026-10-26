@@ -51,7 +51,14 @@ static void Check(bool Pass, const char *What)
 	if(!Pass) { fprintf(stderr, "FAIL: %s\n", What); exit(1); }
 }
 static int IFace_GetInteger(const char *Name) { return values[Name]; }
-static void IFace_SetInteger(const char *Name, int Value) { ++writes; values[Name] = Value; }
+static std::string pressedRadio;
+static int pressedValue=0;
+// Public185 VarInteger's setter notifies even for the same value (333a8d),
+// and ICButton's variable observer replaces its in-progress value (323313).
+static void IFace_SetInteger(const char *Name, int Value) {
+	++writes; values[Name] = Value;
+	if(pressedRadio==Name) pressedValue=Value;
+}
 static void IFace_Activate(const char *Name) { ++activations; active[Name] = true; }
 static void IFace_Deactivate(const char *Name) { ++activations; active[Name] = false; }
 static bool IFace_IsActive(const char *Name) { return active[Name]; }
@@ -1158,6 +1165,15 @@ int main()
 		vrv::orders::InitializeTeamRules();
 		menuClient.PollNetworkOptions();
 		const char *name=VrvPreferences::options[74].name;
+		const int idleWrites=writes;
+		for(int tick=0;tick<30;++tick) menuClient.PollNetworkOptions();
+		pressedRadio=name;pressedValue=1; // mouse down changes ICButton before its bound variable.
+		for(int tick=0;tick<10;++tick) menuClient.PollNetworkOptions();
+		Check(pressedValue==1 && values[name]==0,"a held radio choice survives multiple UI polls before mouse release");
+		Check(writes==idleWrites,"unchanged menu polls send no native variable notifications");
+		values[name]=pressedValue;pressedRadio.clear(); // native release commits the held value.
+		menuClient.PollNetworkOptions();
+		Check(values[name]==1 && vrv::orders::localInput.pending[74]==1,"ordinary mouse release queues the original choice once");
 		values[name]=1;menuClient.PollNetworkOptions();
 		Check(values[name]==1 && vrv::orders::TeamValue(1,74,-1)==0,"a menu click shows its requested value before lockstep acknowledgement");
 		for(int prediction=0;prediction<12;++prediction) {

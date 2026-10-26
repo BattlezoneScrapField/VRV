@@ -7,6 +7,8 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Network menu polling leaves unchanged variables alone, preserving a radio
+  button's pressed state until mouse release instead of resetting it each tick.
 - Hunt retains its failed field-medic retry cooldown across saves and joins,
   so restored peers keep the same orders and next state. Older Hunt saves
   remain readable.

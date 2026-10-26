@@ -2114,10 +2114,15 @@ void UnitOrders::PollNetworkOptions()
 		if(!vrv::orders::CanEdit(index,ImServer(),commander)) {
 			if(vrv::orders::localInput.seen[index]>=0 && current!=vrv::orders::localInput.seen[index])
 				ShowVrvMessage(scope==vrv::orders::OptionScope::Host ? "Shared rules are controlled by the host." : "Base production is controlled by your commander.");
-			IFace_SetInteger(option.name,published);vrv::orders::localInput.seen[index]=published;vrv::orders::localInput.pending[index]=-1;continue;
+			if(current!=published) IFace_SetInteger(option.name,published);
+			vrv::orders::localInput.seen[index]=published;vrv::orders::localInput.pending[index]=-1;continue;
 		}
 		if(vrv::orders::localInput.seen[index]<0 || (current==vrv::orders::localInput.seen[index] && vrv::orders::localInput.pending[index]<0)) {
-			IFace_SetInteger(option.name,published);vrv::orders::localInput.seen[index]=published;
+			// Native VarInteger notifies even on an equal-value write. ICButton
+			// then reloads its bound value, erasing a radio's mouse-down state
+			// before release. Idle 30 ms polls must leave that state untouched.
+			if(current!=published) IFace_SetInteger(option.name,published);
+			vrv::orders::localInput.seen[index]=published;
 		} else if(current!=vrv::orders::localInput.seen[index] && current>=option.min && current<=option.max) {
 			edits.push_back(index);edits.push_back(current);++edits[2];
 		}
