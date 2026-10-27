@@ -31,6 +31,8 @@ bool shellReady=false;
 bool trip=false;
 // A guide button's page, opened once the trip is over (OpenGuideLater).
 const vrv::guides::Guide* pendingGuide=nullptr;
+// Map Creator's new map, opened by the menu after the trip (MapOpenedLater).
+bool pendingMap=false;
 // Turns since the last abort request (Update asks again while the trip runs).
 int abortTurns=0;
 // Any other map naming this DLL: Map Creator's starter maps (vrv_new_*,
@@ -145,21 +147,21 @@ std::string CreateMap(std::map<std::string,std::string>& projected) {
     if(vrv::profile::Folder().empty()) throw std::runtime_error("profile path unavailable");
     choice.name=base;
     for(int n=2;DoesFileExist((choice.name+".bzn").c_str()) || DoesFileExist((choice.name+".trn").c_str()) ||
-        std::filesystem::exists(addon/choice.name);++n) {
+        DoesFileExist((choice.name+".ter").c_str()) || std::filesystem::exists(addon/choice.name);++n) {
         if(n>99) throw std::runtime_error("no free name for "+base);
         choice.name=base.substr(0,20)+"_"+std::to_string(n);
     }
     const auto* world=kWORLDS[Clamp(choice.world,Count(kWORLDS))].source;
     if(!DoesFileExist(world)) throw std::runtime_error(std::string("world ")+world+" not installed");
-    const auto files=Make(Resource(std::string(kTEMPLATE)+".bzn"),Resource(world),choice);
+    const std::string blank(kTEMPLATE);
+    const auto files=Make(Resource(blank+".bzn"),Resource(blank+".ter"),Resource(blank+".sky"),Resource(world),choice);
     const auto folder=addon/choice.name;
     std::filesystem::create_directories(folder);
-    Write(folder/(choice.name+".bzn"),files.bzn);
-    Write(folder/(choice.name+".trn"),files.trn);
-    Write(folder/(choice.name+".inf"),files.inf);
-    projected.emplace(choice.name+".bzn",files.bzn);
-    projected.emplace(choice.name+".trn",files.trn);
-    projected.emplace(choice.name+".inf",files.inf);
+    for(const auto& file:{std::make_pair(".bzn",&files.bzn),std::make_pair(".trn",&files.trn),std::make_pair(".inf",&files.inf),
+        std::make_pair(".ter",&files.ter),std::make_pair(".sky",&files.sky)}) {
+        Write(folder/(choice.name+file.first),*file.second);
+        projected.emplace(choice.name+file.first,*file.second);
+    }
     VrvLog("Map Creator: new map %s (%d m, ground %d m, %s, %s) in %s",choice.name.c_str(),kSIZES[Clamp(choice.size,Count(kSIZES))],
         kHEIGHTS[Clamp(choice.height,Count(kHEIGHTS))],kWORLDS[Clamp(choice.world,Count(kWORLDS))].label,
         kCRAFTS[Clamp(choice.craft,Count(kCRAFTS))].label,folder.u8string().c_str());
@@ -206,6 +208,7 @@ void Trip() {
             try {map=CreateMap(projected);} catch(const std::exception& error) {VrvLog("Map Creator: new map FAILED: %s",error.what());}
             projected.emplace(vrv::autostart::kENTRY,map.empty()?vrv::autostart::Entry(vrv::autostart::Page::MapCreator):
                 vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map));
+            pendingMap=!map.empty();
         }
         else if(mode>=5 && mode<=10) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool,vrv::autostart::Mode::None,selected));
         else if(playNow || mode==3) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Start,
@@ -244,6 +247,26 @@ void OpenGuideAfterTrip(const vrv::guides::Guide& guide) {
     if(HANDLE thread=CreateThread(nullptr,0,OpenGuideLater,job,0,nullptr)) {CloseHandle(thread);return;}
     delete job;FreeLibrary(module);
     VrvLog("Menu trip: guide %s (%s) not opened, no thread",guide.title,guide.id);
+}
+// The menu runs its entry file each time the game comes back to it, so the
+// new map's entry opened the map again after it, and again after a map that
+// did not load (game log 2026-10-27: duel_map.bzn tried until the player
+// quit). Once the menu has started the map, every copy of the entry comes
+// back to Map Creator's page instead.
+const DWORD kMAP_OPENED_MS=5000;
+DWORD WINAPI MapOpenedLater(void* module) {
+    Sleep(kMAP_OPENED_MS);
+    vrv::playnow::RefreshSessions({{vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapCreator)}});
+    VrvLog("Map Creator: the menu comes back to Map Creator after the new map");
+    FreeLibraryAndExitThread(static_cast<HMODULE>(module),0);
+}
+void MapOpenedAfterTrip() {
+    HMODULE module=nullptr;
+    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) {
+        if(HANDLE thread=CreateThread(nullptr,0,MapOpenedLater,module,0,nullptr)) {CloseHandle(thread);return;}
+        FreeLibrary(module);
+    }
+    VrvLog("Map Creator: no thread, the menu may open the new map again after it");
 }
 // The game's test cheats (UnitOrders.cpp kTEST_CHEATS): each command
 // switches its cheat, and a fresh mission has every one off.
@@ -365,6 +388,7 @@ void DLLAPI Update() {
         VrvLog("Map preparation: still running, asking again to return to the menu");
     }
     else if(pendingGuide) {OpenGuideAfterTrip(*pendingGuide);pendingGuide=nullptr;}
+    else if(pendingMap) {MapOpenedAfterTrip();pendingMap=false;}
     returned=true;abortTurns=0;
     // mission.abort/exit open confirmation; mission.reset restarts the map.
     // This reviewed native boundary requests ABORT without a modal dialog.
@@ -390,7 +414,7 @@ EjectKillRetCodes DLLAPI Killed(Handle,Handle) {return DoEjectPilot;}
 const char* DLLAPI Vehicle(int) {return "ivscout";}
 }
 MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
-    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;pendingGuide=nullptr;abortTurns=0;editorHost=false;editorHostShown=false;
+    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;pendingGuide=nullptr;pendingMap=false;abortTurns=0;editorHost=false;editorHostShown=false;
     api.misnImport=&misnImport;api.version=LATEST_DLL_VERSION;api.VersionModifier=LATEST_DLL_VERSION_MODIFIER;
     api.InitialSetup=Setup;api.Save=Data;api.Load=Data;api.PostLoad=Data;
     api.AddObject=Object;api.DeleteObject=Object;api.Update=Update;api.PostRun=Nop;

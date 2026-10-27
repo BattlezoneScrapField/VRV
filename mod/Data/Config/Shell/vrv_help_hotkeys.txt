@@ -48,6 +48,7 @@ Alt+3     visibility 600 m        Alt+4   1000 m (see the whole map)
 Mouse wheel  zoom the editor camera
 Shift+F9  path view (paths, start points)  -  see "Shift+F9 guide"
 Shift+F1  back to the cockpit view
+Alt+K     this list inside the editor (or its Shortcuts button, under the top bar)
 
 THE GAME'S OWN KEYS THAT STILL WORK
 Ctrl+,    test cheats on / off (needed for the editor)

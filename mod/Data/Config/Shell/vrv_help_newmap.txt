@@ -3,10 +3,10 @@ Pick a quick start or set each row, give the map a name and press "Create and op
 Size: 1024 to 4096 m, square. Ground height: where the flat ground starts (raise and dig from there). World: the textures, light and music of a stock world (Desert, Mire, Ice, Lava, Dark, Moon, Pluto, Mars); the editor's Texture tool swaps single textures later. Your craft: what you drive in the map.
 Quick starts: Duel 1v1 (2048 m desert), Big strategy (4096 m mire), Ice field (3072 m), Lava arena (1024 m, low ground), Moon base (2048 m, high ground).
 Every new map carries the same strategy path kit as the blank below (Shift+F9). Its files stay in your profile: addon\VRV Maps\<name>. A name that is taken gets a number.
-Save in the editor (top bar) before you leave: the ground is made new each time until the first save.
+Save in the editor (top bar) to keep what you build. Leaving the map brings you back to Map Creator.
 
 NEW BLANK MAP: THE EASY START
-"New blank map: every path ready" opens vacuum34's blank: flat ground 4096 m wide, desert light and sky, your scout, no other object. Every path a strategy map needs is already placed in one cluster near the middle: edge_path, Player_1, Enemy_11, hold1-4, 11Patrol1-4, 11MLay1-4, attack1-3 and Capturegoal1-5. You do not have to remember a single name.
+"New blank map: every path ready" opens vacuum34's blank: flat ground 2048 m wide, desert light and sky, your scout, no other object. Every path a strategy map needs is already placed in one cluster near the middle: edge_path, Player_1, Enemy_11, hold1-4, 11Patrol1-4, 11MLay1-4, attack1-3 and Capturegoal1-5. You do not have to remember a single name.
 1. The editor is on at once: press Ctrl+E (Ctrl+E again drives your scout, to test as you build).
 2. Save first: Save in the editor's top bar, a NEW name of your own (letters, digits and _ only).
 3. Shape and paint the land (Editor guide, Hotkeys). Keep flat ground for the two bases.

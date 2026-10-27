@@ -20,6 +20,7 @@ try {
     }
     $shared=Join-Path $repo 'src/shared'
     $blank=Join-Path $repo 'mod/Data/Templates/vrv_new_blank.bzn'
+    $blankTer=[IO.Path]::ChangeExtension($blank,'.ter'); $blankSky=[IO.Path]::ChangeExtension($blank,'.sky')
     $res=Join-Path $Game 'bz2r_res'
     $world=Join-Path $work 'world.trn'
     $stock=if(Test-Path -LiteralPath $res) { Get-ChildItem -LiteralPath $res -Recurse -Filter 'bane.trn' | Select-Object -First 1 }
@@ -33,7 +34,7 @@ try {
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/mapcreator.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner | Out-Host
         if($LASTEXITCODE) {throw 'Map Creator fixture did not compile.'}
-        & $exe $blank $world $maps 2>&1 | Out-Host
+        & $exe $blank $world $maps $blankTer $blankSky 2>&1 | Out-Host
         if($LASTEXITCODE) {throw 'Map Creator fixture failed.'}
     }
     # The maps as the game's 2.0.185 loader takes them: one craft each.

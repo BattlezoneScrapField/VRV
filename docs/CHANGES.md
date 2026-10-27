@@ -35,7 +35,7 @@
   `addon\VRV Menu\vrv_play_pools.txt`; Vacuum Map Pack starts with the ten
   vacuum34 maps.
 - Map Creator: **New blank map** starts vacuum34's blank (from his
-  _TEMPLATE1, `New-MapTemplates.ps1`): flat 4096 m, the player's scout, and
+  _TEMPLATE1, `New-MapTemplates.ps1`): flat 2048 m, the player's scout, and
   every strategy path already placed (edge_path, Player_1, Enemy_11, hold,
   patrol, mine-lay, attack and capture points) to drag into place with
   Shift+F9. The BZN is converted to the 2.0.185 craft layout and names
@@ -56,7 +56,13 @@
   (`vrv.play.trip 11`, `MapCreator.h`) writes the BZN, TRN and INF to
   `addon\VRV Maps\<name>` (a taken name gets a number) and opens the map at
   once with the test cheats on in the first turn, so Ctrl+E opens the editor.
-  The ground is the TRN's flat `[Size]` until the first save in the editor.
+  The map carries flat ground of its own (`.ter` version 5: the blank's flat
+  record at the chosen height, bounds in two-metre cells) and the blank's
+  `.sky`: without a `.ter` the game made the ground from `[Size]` and then
+  refused the map (`Unable to load`), and the menu tried it again until the
+  player quit. The menu's entry goes back to Map Creator's page five seconds
+  after the map starts, so leaving the map (or a map that does not load) ends
+  there.
   `Test-MapCreator.ps1` runs it in debug and release and reads every map back
   through `bzn_compat.py`.
 - The editor's Object tool lists Hadean and Cerberi units, buildings and
@@ -65,6 +71,10 @@
   adds them to `bzeditor_object1.cfg` (`ProjectEditorObjects`, data
   `vrv_editor_objects.txt`); without the stock file the editor keeps its own
   lists.
+- The editor itself shows VRV's shortcuts: a **Shortcuts** button under its
+  top bar (beside the visibility row) and **Alt+K** open Map Creator's hotkey
+  guide over the editor, with Close. VRV's `bzeditor_enter.cfg` adds them and
+  `bzeditor_exit.cfg` hides them; the game's editor files stay untouched.
 - Guide links and the first map-pool trip no longer show the campaign's
   splash and voice: the menu trip mission has its own load picture and stops
   the shell's music before launching. The pool panel lists maps by their

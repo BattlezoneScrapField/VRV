@@ -7,12 +7,15 @@
 //
 // The map is vacuum34's blank (vrv_new_blank.bzn, tools/New-MapTemplates.ps1:
 // the player's craft, every path a strategy map needs) under the player's
-// name, with a terrain file of its own. No .ter goes with it: the game makes a
-// map with no terrain from the .trn's [Size] (width, depth, height, tile;
-// "only read on blank map initialization", GBD's Map Settings guide) and the
-// editor's Save writes the terrain. The world (textures, light, music) is a
-// stock world's .trn, the game's own file read where the game has it.
+// name, with terrain files of its own: flat ground of the chosen size and
+// height (.ter, Ter below) and the blank's sky settings (.sky). A map without
+// a .ter does not start: the game makes the ground from the .trn's [Size],
+// then gives up ("Unable to load", game log 2026-10-27). The world (textures,
+// light, music) is a stock world's .trn, the game's own file read where the
+// game has it.
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -162,11 +165,45 @@ inline std::string Inf(const Choice &choice)
 		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n";
 }
 
-struct Files { std::string bzn, trn, inf; };
-inline Files Make(const std::string &blank, const std::string &world, Choice choice)
+// The ground: flat at the chosen height. A .ter (version 5) is "TERR", 5,
+// MinX, MinZ, MaxX, MaxZ (int16, in two-metre cells) and one record per
+// 16 x 16 cells; a flat record is 16 bytes with its height the float at byte
+// 1. The blank's .ter, written by the game's editor, is nothing but such
+// records, and one of them is copied. The bounds, not the .trn's [Size], are
+// the world's size (braveliltoaster: [Size] 4096 m, .ter and game 2048 m).
+inline std::string Ter(const std::string &blank, const Choice &choice)
+{
+	if(blank.size() < 32 || blank.compare(0, 8, std::string("TERR\x05\x00\x00\x00", 8)) != 0) throw std::runtime_error("blank terrain is not a version 5 .ter");
+	auto Int16 = [&](size_t at) { return static_cast<int>(static_cast<int16_t>(static_cast<uint8_t>(blank[at]) | static_cast<uint8_t>(blank[at + 1]) << 8)); };
+	const int width = Int16(12) - Int16(8), depth = Int16(14) - Int16(10);
+	if(width <= 0 || depth <= 0 || width % 16 || depth % 16) throw std::runtime_error("blank terrain bounds out of range");
+	const std::string zone = blank.substr(16, 16);
+	bool flat = zone[0] == 0 && blank.size() == 16 + static_cast<size_t>(width / 16) * static_cast<size_t>(depth / 16) * 16;
+	for(size_t at = 32; flat && at < blank.size(); at += 16) flat = blank.compare(at, 16, zone) == 0;
+	if(!flat) throw std::runtime_error("blank terrain is not flat");
+	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))];
+	const float height = static_cast<float>(kHEIGHTS[Clamp(choice.height, Count(kHEIGHTS))]);
+	std::string out = blank.substr(0, 8);
+	const int16_t half = static_cast<int16_t>(size / 4);
+	for(const int16_t bound : { static_cast<int16_t>(-half), static_cast<int16_t>(-half), half, half })
+	{
+		out += static_cast<char>(bound & 0xff);
+		out += static_cast<char>((bound >> 8) & 0xff);
+	}
+	std::string record = zone;
+	std::memcpy(&record[1], &height, sizeof(height));
+	const size_t records = static_cast<size_t>(size / 32) * static_cast<size_t>(size / 32);
+	out.reserve(out.size() + records * record.size());
+	for(size_t i = 0; i < records; ++i) out += record;
+	return out;
+}
+
+struct Files { std::string bzn, trn, inf, ter, sky; };
+inline Files Make(const std::string &blank, const std::string &blankTer, const std::string &blankSky, const std::string &world, Choice choice)
 {
 	choice.name = SafeName(choice.name);
-	return { Bzn(blank, choice), Trn(world, choice), Inf(choice) };
+	if(blankSky.compare(0, 4, "_YKS") != 0) throw std::runtime_error("blank sky is not a .sky");
+	return { Bzn(blank, choice), Trn(world, choice), Inf(choice), Ter(blankTer, choice), blankSky };
 }
 
 } }

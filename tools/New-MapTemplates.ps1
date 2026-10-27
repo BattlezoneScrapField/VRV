@@ -8,7 +8,7 @@ placed, so a new map maker only moves them (Shift+F9) and builds the land.
 The source is the owner's _TEMPLATE1 (addon_vac34\_TEMPLATE1 in his
 profile): TEMPLATE1.bzn with edge_path, Player_1, Enemy_11, hold1-4,
 11Patrol1-4, 11MLay1-4, attack1-3 and Capturegoal1-5, the player's scout and
-no other object, on a flat 4096 m terrain (.trn, .ter, .sky, .wat).
+no other object, on a flat 2048 m terrain (.trn, .ter, .sky, .wat; the .ter sets the size, its .trn [Size] says 4096).
 
 Each starter keeps those bytes and changes three strings of the binary BZN
 (version 1196): its own name, its terrain's name and its mission DLL.

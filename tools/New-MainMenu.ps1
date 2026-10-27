@@ -917,14 +917,36 @@ foreach ($v in @(@(1, 250), @(2, 400), @(3, 600), @(4, 1000))) { $keys.Add("Bind
 $keys.Add('// Fill the whole map: Alt+F height foreground, Alt+G texture foreground.')
 $keys.Add('Bind("+alt F", "editor.height.fill");')
 $keys.Add('Bind("+alt G", "editor.texture.fill");')
+$keys.Add('// Alt+K: these shortcuts on screen (the Shortcuts button opens the same list).')
+$keys.Add('Bind("+alt K", "iface.activate VrvEditorKeysList");')
 Write-Cfg $editorDir 'vrv_editor_keys.cfg' 'the map editor''s hotkeys (Map Creator > Hotkeys lists them)' $keys
+# Inside the editor: a Shortcuts button under the top bar, beside the stock
+# visibility row (EditVisRange, 160, 50, 514 x 15), opens Map Creator's
+# hotkey guide over the editor. The game's own editor files stay untouched;
+# the shell's VRV colour groups do not exist in a mission, so the stock ones.
+$keyButton = @('Pos(5, 3);', 'Size(70, 8);', 'BorderSize(5);', 'BevelSize(5);', 'Font("TINY");', 'Text("Shortcuts");',
+	'Style("ROLLOVER", "OUTLINE");', 'Cursor("Highlight");', 'NotifyParent("Button::Press", "Open");')
+$keyList = @('ColorGroup("LISTBOX");', 'Position(7, 2);', 'Size(500, 274);', 'CellSize(485, 11);', 'SliderPadding(2);', 'BevelSize(3);',
+	'Font("TINY");', 'Style("NOSELECTION", "VSLIDER");', 'UseVar("vrv.editor.keys");', 'ItemConfig()', '{', "`tStyle(`"TRANSPARENT`");", '}',
+	"FillFromFile($(Q 'vrv_help_hotkeys.txt'));")
+$keyClose = @('Pos(220, 282);', 'Size(73, 10);', 'BorderSize(5);', 'BevelSize(5);', 'Font("TINY");', 'Text("Close");',
+	'Style("ROLLOVER", "OUTLINE");', 'Cursor("Highlight");', 'NotifyParent("Button::Press", "Close");')
 $enter = New-Object System.Collections.Generic.List[string]
 $enter.AddRange([string[]]@('Cmd("iface.activate EditMenu");', 'Exec("vrv_editor_keys.cfg");',
 		'// The Hadean and Cerberi objects are in the Object tool''s own Vehicle, Building and PowerUp',
-		'// lists: the map preparation projects the game''s bzeditor_object1.cfg (New-EditorObjects.ps1).'))
-Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface and VRV''s hotkeys' $enter
+		'// lists: the map preparation projects the game''s bzeditor_object1.cfg (New-EditorObjects.ps1).',
+		'// The shortcuts list (Alt+K or the Shortcuts button): its variable, made again harmlessly.',
+		'ConfigureVarSys()', '{', "`tCreateString(`"vrv.editor.keys`", `"`");", '}',
+		'CreateControl("VrvEditorKeys", "WINDOW")', '{', "`tPos(684, 50);", "`tSize(80, 15);", "`tColorGroup(`"BACKGROUND`");"))
+$enter.AddRange([string[]](Control 'Open' 'BUTTON' $keyButton))
+$enter.AddRange([string[]]@("`tOnEvent(`"Open`")", "`t{", "`t`tActivate(`"|VrvEditorKeysList`");", "`t}", '}',
+		'CreateControl("VrvEditorKeysList", "WINDOW")', '{', "`tPos(160, 68);", "`tSize(514, 298);", "`tColorGroup(`"BACKGROUND`");"))
+$enter.AddRange([string[]](Control 'Text' 'LISTBOX' $keyList))
+$enter.AddRange([string[]](Control 'Close' 'BUTTON' $keyClose))
+$enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");'))
+Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
-$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");'))
+$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

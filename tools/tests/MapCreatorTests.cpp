@@ -1,9 +1,11 @@
 // Map Creator's new map (src/shared/MapCreator.h) and the menu's opening of
 // it (AutoStart.h Page::OpenMap), without the game. Arguments: the blank
-// (vrv_new_blank.bzn), a world .trn, and a folder for one map per craft,
-// which Test-MapCreator.ps1 then reads with tools/bzn_compat.py.
+// (vrv_new_blank.bzn), a world .trn, a folder for one map per craft, which
+// Test-MapCreator.ps1 then reads with tools/bzn_compat.py, and the blank's
+// .ter and .sky.
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -25,8 +27,8 @@ static std::string Value(const std::string &trn, const std::string &key)
 
 int main(int argc, char **argv)
 {
-	if(argc != 4) { std::fprintf(stderr, "usage: blank.bzn world.trn outdir\n"); return 2; }
-	const std::string blank = Read(argv[1]), world = Read(argv[2]);
+	if(argc != 6) { std::fprintf(stderr, "usage: blank.bzn world.trn outdir blank.ter blank.sky\n"); return 2; }
+	const std::string blank = Read(argv[1]), world = Read(argv[2]), blankTer = Read(argv[4]), blankSky = Read(argv[5]);
 
 	// Names: a file name the game and its lists take, VRV's own kept VRV's.
 	Check(SafeName("My Map!") == "my_map", "name lower case, blank to _, other dropped");
@@ -78,12 +80,37 @@ int main(int argc, char **argv)
 	}
 	Reject([] { Trn("[Texture]\r\n", Choice()); }, "world without [Size]");
 
-	// The description and all three files under the safe name.
+	// The ground: a version 5 .ter as the game's editor writes a flat one,
+	// bounds in two-metre cells, one 16-byte record per 16 x 16 cells, the
+	// height a float at byte 1 and the rest of the blank's record kept.
+	auto Int16 = [](const std::string &ter, size_t at) { return static_cast<int>(static_cast<int16_t>(static_cast<uint8_t>(ter[at]) | static_cast<uint8_t>(ter[at + 1]) << 8)); };
+	for(int size = 0; size < Count(kSIZES); ++size) for(int height = 0; height < Count(kHEIGHTS); ++height)
 	{
-		Choice choice; choice.name = "My Map"; choice.world = 2;
-		const auto files = Make(blank, world, choice);
+		Choice choice; choice.size = size; choice.height = height;
+		const auto ter = Ter(blankTer, choice);
+		const int metres = kSIZES[size], half = metres / 4;
+		Check(ter.compare(0, 8, blankTer, 0, 8) == 0, "TERR, version 5");
+		Check(Int16(ter, 8) == -half && Int16(ter, 10) == -half && Int16(ter, 12) == half && Int16(ter, 14) == half, "bounds: the size in two-metre cells, centred");
+		const size_t records = static_cast<size_t>(metres / 32) * static_cast<size_t>(metres / 32);
+		Check(ter.size() == 16 + records * 16, "one record per 16 x 16 cells");
+		float first = -1, last = -1;
+		std::memcpy(&first, &ter[17], 4); std::memcpy(&last, &ter[ter.size() - 15], 4);
+		Check(first == static_cast<float>(kHEIGHTS[height]) && last == first, "every record at the chosen height");
+		Check(ter[16] == blankTer[16] && ter.compare(21, 11, blankTer, 21, 11) == 0 && ter.compare(ter.size() - 11, 11, blankTer, 21, 11) == 0, "the blank's record otherwise");
+	}
+	Reject([&] { std::string ter = blankTer; ter[4] = 4; Ter(ter, Choice()); }, "not version 5");
+	Reject([&] { std::string ter = blankTer; ter[blankTer.size() - 1] ^= 1; Ter(ter, Choice()); }, "a blank that is not flat");
+	Reject([&] { Ter(blankTer.substr(0, blankTer.size() - 16), Choice()); }, "a record missing");
+	Reject([&] { Ter("TERR", Choice()); }, "no header");
+
+	// The description and all five files under the safe name.
+	{
+		Choice choice; choice.name = "My Map"; choice.world = 2; choice.size = 0;
+		const auto files = Make(blank, blankTer, blankSky, world, choice);
 		Check(files.inf.find("missionName = \"my_map\"") != std::string::npos && files.inf.find("Ice") != std::string::npos, "description");
 		Check(files.bzn.find(StringRecord("my_map.bzn")) != std::string::npos, "the map under the safe name");
+		Check(files.ter.size() == 16 + 32 * 32 * 16 && files.sky == blankSky, "its ground and the blank's sky");
+		Reject([&] { Make(blank, blankTer, "not a sky", world, choice); }, "sky checked");
 	}
 
 	// The menu opens the new map under the start's cover; a name it could
