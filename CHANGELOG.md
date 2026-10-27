@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Defense scans capture native class/position keys once before sorting;
+  turret route and station safety rechecks run on a spread half-second cadence.
+- Command-row transition diagnostics record selection, world and transport
+  authority to distinguish hidden controls from an unavailable command source.
 - Defend considers nearby hostile structures when its local combat support
   can win the encounter, sharing targets instead of camping one spawned unit.
 - Deployed autonomous turrets try another unobstructed target in weapon range

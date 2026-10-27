@@ -1050,26 +1050,22 @@ void UnitDefense::Scan(void)
 	// by each object's synchronized class and place first: two clients that
 	// list the same world differently still build the same arrays. Only live
 	// objects are ranked; one that dies mid-scan has no place to compare.
-	handles.erase(std::remove_if(handles.begin(), handles.end(), [](Handle h)
+	struct Key {Handle h;Vector pos;char cls[64];};
+	static std::vector<Key> keys;keys.clear();keys.reserve(handles.size());
+	for(Handle h:handles) if(h && IsAround(h)) {
+		Key key={};key.h=h;GetObjInfo(h,Get_GOClass,key.cls);GetPosition(h,key.pos);keys.push_back(key);
+	}
+	// Native metadata reads are linear; comparisons touch only this snapshot.
+	std::sort(keys.begin(), keys.end(), [](const Key &a, const Key &b)
 	{
-		return (h == 0) || !IsAround(h);
-	}), handles.end());
-	std::sort(handles.begin(), handles.end(), [](Handle a, Handle b)
-	{
-		if(a == b) return false;
-		char ca[64] = "", cb[64] = "";
-		GetObjInfo(a, Get_GOClass, ca);
-		GetObjInfo(b, Get_GOClass, cb);
-		const int c = strcmp(ca, cb);
+		const int c = strcmp(a.cls, b.cls);
 		if(c != 0) return c < 0;
-		Vector pa(0, 0, 0), pb(0, 0, 0);
-		GetPosition(a, pa);
-		GetPosition(b, pb);
-		if(pa.x != pb.x) return pa.x < pb.x;
-		if(pa.z != pb.z) return pa.z < pb.z;
-		if(pa.y != pb.y) return pa.y < pb.y;
+		if(a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
+		if(a.pos.z != b.pos.z) return a.pos.z < b.pos.z;
+		if(a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
 		return false;
 	});
+	handles.clear();for(const Key &key:keys) handles.push_back(key.h);
 	count = handles.size();
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -5198,6 +5194,12 @@ void UnitDefense::StationFire(int t, int TPS)
 void UnitDefense::UpdateTurret(int t, int TPS)
 {
 	Turret &T = m_Turret[t];
+	// Expensive ground/route validation is spread across half a second.
+	// Manual orders, lost anchors and transit deadlines still run every poll.
+	const int period=std::max(2,(TPS+1)/2);
+	const bool finite=std::isfinite(T.x) && std::isfinite(T.z);
+	const unsigned phase=finite?(static_cast<unsigned>(fabsf(T.x)*3)+static_cast<unsigned>(fabsf(T.z)*5)+static_cast<unsigned>(T.slot))%period:0;
+	const bool validate=!m_NextTick || !finite || (m_Turn+static_cast<int>(phase))%period<2;
 	const int command = GetCurrentCommand(T.h);
 	const Vector station = OnGround(T.x, T.z);
 	const Vector pos = PositionOf(T.h);
@@ -5261,10 +5263,10 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		const Vector next = hasVia ? OnGround(T.viaX,T.viaZ) : station;
 		// Revalidate saved stations and changed maps/bases too. Explicit player
 		// orders were handled above and are never replaced by this recovery.
-		const bool unsafe = !area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
-			!DefenseTravelGround(pos,next) || (hasVia && !DefenseTravelGround(next,station));
-		if(lost || stalled || wrongSide || unsafe || radius > 700.0f ||
-			NearEnemyBase(team,station,400.0f))
+		const bool unsafe = validate && (!area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
+			!DefenseTravelGround(pos,next) || (hasVia && !DefenseTravelGround(next,station)));
+		if(lost || stalled || unsafe || (validate && (wrongSide || radius > 700.0f ||
+			NearEnemyBase(team,station,400.0f))))
 		{
 			const Handle handle=T.h; const int depth=T.slot;
 			if(!StartBaseTurret(handle,depth)) { m_Turret[t].job=TURRET_NONE; Stop(handle,kPLAYER_PRIORITY); }
@@ -5290,10 +5292,10 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		// An aggressive direct fallback delegates the approach to engine
 		// pathfinding. Reapplying our straight-line travel gate on the next
 		// tick cancelled exactly the order that fallback had just admitted.
-		const bool unsafe = !area.Inside(station) || !IsFlatGround(station.x,station.z) ||
+		const bool unsafe = validate && (!area.Inside(station) || !IsFlatGround(station.x,station.z) ||
 			!SecurePoolSafe(team,station,station,0,SECURE_AGGRESSIVE,false,true) ||
 			(T.job==TURRET_RING_ON_STATION && (!area.Inside(next) ||
-			!DefenseTravelGround(pos,next) || (via && !DefenseTravelGround(next,station))));
+			!DefenseTravelGround(pos,next) || (via && !DefenseTravelGround(next,station)))));
 		if(lost || stalled || unsafe)
 		{
 			char taken = 0;
@@ -5309,7 +5311,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	{
 		const bool nav=T.slot>=kSECURE_NAV_SLOT;
 		const int team=GetTeamNum(T.h);
-		if(nav && m_Turn-T.started>=10*TPS && IsAutonomousOrder(T.h,command,GetCurrentWho(T.h)) &&
+		if(validate && nav && m_Turn-T.started>=10*TPS && IsAutonomousOrder(T.h,command,GetCurrentWho(T.h)) &&
 			(BetterSecureNav(team,T.pool) || DistanceXZ(PositionOf(T.pool),station)>160.0f))
 		{ StartSecureTurrets(team,&T.h,1,m_Deposit,m_NumDeposits);return; }
 		// Store the accepted policy in the existing saved slot integer. Old
@@ -5336,10 +5338,10 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		// fixed threats count. Judging every passing craft made a deployed
 		// turret pack up and leave the moment the enemy it was sent against
 		// arrived, and made a moving one swap pools back and forth.
-		const bool roadSafe = (T.job == TURRET_SECURE_MOVING)
+		const bool roadSafe = !validate || ((T.job == TURRET_SECURE_MOVING)
 			? SecurePoolSafe(GetTeamNum(T.h), next, pool, T.pool, orderMode, false, true)
 			: (SecurePoolSafe(GetTeamNum(T.h), pos, next, T.pool, orderMode, false, true) &&
-			   SecurePoolSafe(GetTeamNum(T.h), next, pool, T.pool, orderMode, false, true));
+			   SecurePoolSafe(GetTeamNum(T.h), next, pool, T.pool, orderMode, false, true)));
 		if(!roadSafe)
 		{
 			StartSecureTurrets(GetTeamNum(T.h), &T.h, 1, m_Deposit, m_NumDeposits, orderMode);

@@ -24,6 +24,8 @@ static int unitMaxAmmo[4096];
 static bool unpowered[4096];
 static int bases[MAX_TEAMS][4], terrain, impulses, checks, failures;
 static int terrainCalls;
+static int classReads,positionReads;
+static bool reverseHandles;
 static char lastMessage[256];
 static bool delayedStop;
 static bool delayedGoto;
@@ -86,7 +88,7 @@ static float TerrainFindFloor(float x,float z) {
 // Only terrain 12 has water, east of the lake shore at x = 300.
 static bool TerrainIsWater(float x,float) { return terrain==12 && x>300.0f; }
 static Vector GroundNear(const Vector &v,float,float) { return v; }
-static void GetPosition(Handle h,Vector &v) { v=objects[h].pos; }
+static void GetPosition(Handle h,Vector &v) {++positionReads;v=objects[h].pos; }
 static bool IsAround(Handle h) { return h>0 && h<4096 && objects[h].team!=0; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
@@ -94,7 +96,8 @@ static bool IsCraftButNotPerson(Handle h) {return IsAround(h) && !IsBuilding(h) 
 static bool IsPowerup(Handle) {return false;}
 static bool IsPowered(Handle h) { return IsBuilding(h) && !unpowered[h]; }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
-    count=0; for(int h=1;h<4096;++h) if(IsAround(h)) { if(out) out[count]=h; ++count; } return true;
+    count=0; for(int h=1;h<4096;++h) if(IsAround(h)) { if(out) out[count]=h; ++count; }
+    if(out&&reverseHandles)std::reverse(out,out+count);return true;
 }
 static bool IsPlayer(Handle) { return false; }
 static float CraftSpeed(Handle) { return 24.0f; }
@@ -124,6 +127,7 @@ static float GetHealth(Handle h) { return unitHealth[h]; }
 static float GetAmmo(Handle h) { return unitAmmo[h]; }
 static int GetMaxAmmo(Handle h) { return unitMaxAmmo[h]; }
 static bool GetObjInfo(Handle h,int field,char *out) {
+    if(field==Get_GOClass)++classReads;
     out[0]='\0';
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls?objects[h].cls:"CLASS_WINGMAN");
     if(field==Get_Weapon0Config && objects[h].weaponRange>0) sprintf_s(out,64,"weapon%d",h);
@@ -176,6 +180,7 @@ template<class T> static bool Read(T *p,int n) { return Read((void*)p,n*(int)siz
 #include "defense_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
+    reverseHandles=false;
     memset(targetOf,0,sizeof(targetOf));
     std::fill(unitHealth,unitHealth+4096,1.0f);
     std::fill(unitAmmo,unitAmmo+4096,1.0f);memset(unitMaxAmmo,0,sizeof(unitMaxAmmo));
@@ -1627,6 +1632,31 @@ int main() {
         const auto first=targets(false),second=targets(true);
         Check(first==second,"production Execute assigns identical fire targets with reversed peer registries");
         Check(first[0]!=4&&first[1]!=4&&first[0]!=first[1],"deployed turrets share reachable alternatives instead of all fixing on the same blocked unit");
+    }
+    {
+        const auto scanOrder=[&](bool reverse) {
+            ScanFixture scan;Reset(scan);
+            objects[1].pos=Vector(-1000,0,-1000);objects[5].pos=Vector(2100,0,100);
+            for(int n=0;n<256;++n) {objects[100+n].team=1;objects[100+n].cls="CLASS_WINGMAN";
+                objects[100+n].pos=Vector(float((n*73)%997),0,float((n*31)%991));}
+            size_t count=0;GetAllGameObjectHandles(count,nullptr);classReads=positionReads=0;reverseHandles=reverse;
+            scan.ScanNow();
+            printf("Scan native reads: class=%d position=%d objects=%zu\n",classReads,positionReads,count);
+            Check(classReads<=6*int(count)&&positionReads<=6*int(count),"one defense scan reads native sort keys linearly instead of once per comparison");
+            std::vector<Handle> order;for(int i=0;i<scan.m_NumFoes;++i)order.push_back(scan.m_Foe[i].h);
+            return order;
+        };
+        const auto first=scanOrder(false),second=scanOrder(true);
+        Check(first==second,"cached defense sort keys preserve canonical scan order across reversed native enumeration");
+    }
+    {
+        Reset(d);auto& t=d.m_Turret[0];t.job=TURRET_RING_ON_STATION;t.pool=4;t.x=1800;t.z=0;
+        objects[2].pos=Vector(1800,0,0);objects[2].deployed=true;objects[2].cmd=CMD_NONE;
+        const int start=d.m_Turn;d.m_NextTick=start+1000;terrainCalls=0;
+        for(int turn=0;turn<30;turn+=2) {d.m_Turn=start+turn;d.UpdateTurret(0,30);}
+        printf("Station terrain probes per second: %d\n",terrainCalls);
+        Check(t.job==TURRET_RING_ON_STATION&&objects[2].cmd!=CMD_GO,"stable turret validation keeps its exact assigned station");
+        Check(terrainCalls<=60,"station terrain safety is checked on a bounded spread cadence instead of every simulation poll");
     }
     printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

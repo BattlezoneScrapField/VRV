@@ -1167,6 +1167,14 @@ int main()
 		deliver(*peer,history,{3,1},nativeTurn++);
 		Check(peer->m_NetworkAuto[2].selected==1 && peer->m_NetworkAuto[1].selected==0,"automation consumes replicated per-team selection state");
 	}
+	for(auto* peer:{&peerA,&peerB}) {
+		auto& history=peer==&peerA?historyA:historyB;
+		deliver(*peer,history,{2,1,3,3},nativeTurn++);
+		Check(vrv::orders::TeamValue(2,3,-1)==3,"new combat Secure policy is an ordinary replicated team setting");
+		deliver(*peer,history,{2,1,3,0},nativeTurn++);
+		Check(vrv::orders::TeamValue(2,3,-1)==0 && vrv::orders::TeamValue(1,3,-1)==3,
+			"Secure to Defend accepts zero atomically and preserves the other team's policy");
+	}
 	remoteThug=true;
 	deliver(peerA,historyA,{2,5,16,1,17,45,9,0,7,0,24,1},nativeTurn++);
 	Check(vrv::orders::TeamValue(2,16,-1)==1 && vrv::orders::TeamValue(2,17,-1)==45 &&

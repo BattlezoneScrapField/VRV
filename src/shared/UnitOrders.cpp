@@ -2185,6 +2185,8 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 			if(!valid) continue;
 			for(size_t i=start;i<w.size();i+=2) {
 				const int index=w[i],value=w[i+1];auto& state=m_NetworkAuto[team];
+				if(index==3 && TeamValue(team,index,rules.values[index])!=value)
+					VrvLog("MPI new units: team %d policy %d revision %d native turn %d",team,value,w[0]==6?w[1]:0,message.turn);
 				if(index==18) state.recycler=value;
 				else if(index==19) state.factory=value;
 				else if(index==20) {if(state.build.producer!=value) state.next=value;state.build.producer=value;}
@@ -2427,10 +2429,11 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	if(rows != lastRows)
 	{
 		lastRows = rows;
-		VrvLog("Panel rows: 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d",
+		VrvLog("Panel rows: 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d",
 			(rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
 			(rows & 32) != 0, (rows & 64) != 0, (rows & 128) != 0, (rows & 256) != 0, (rows & 512) != 0, (rows & 1024) != 0,
-			m_PanelMode, m_AutoBuildPanelKind);
+			m_PanelMode, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
+			CanUseTacticalInput()?1:0,IFace_IsVisible("|CommandPanel")?1:0,IFace_IsVisible("|CommandPanel.Command2")?1:0);
 	}
 	// What the keyboard may take this turn. A key only swallows the native
 	// command for a row this game actually offers, so Bailout (9) and Recycle
