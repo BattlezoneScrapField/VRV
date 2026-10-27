@@ -3,8 +3,6 @@
 param([Parameter(Mandatory)][string]$OutDir)
 $ErrorActionPreference='Stop'
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-$memory=[IO.MemoryStream]::new()
-$writer=[IO.BinaryWriter]::new($memory)
 function Write-Record([byte]$Kind,[byte[]]$Data) {
     $writer.Write($Kind);$writer.Write([uint16]$Data.Length);$writer.Write($Data)
 }
@@ -13,9 +11,14 @@ function Write-String([string]$Value) {
     $bytes=[Text.Encoding]::ASCII.GetBytes($Value)
     Write-Record 2 ([byte[]]@([byte]$bytes.Length));Write-Record 2 $bytes
 }
+# The same empty mission under a second name: the menu's short trip
+# (src/shared/MapPreparation.cpp Trip) for PLAY NOW, MPI NOW and the presets.
+foreach ($mission in 'vrv_prepare.bzn', 'vrv_trip.bzn') {
+$memory=[IO.MemoryStream]::new()
+$writer=[IO.BinaryWriter]::new($memory)
 try {
     $writer.Write([Text.Encoding]::ASCII.GetBytes("version [1] =`r`n1196`r`nsaveType [1] =`r`n0`r`nbinarySave [1] =`r`ntrue`r`n"))
-    Write-String 'vrv_prepare.bzn'
+    Write-String $mission
     Write-Integer 1;Write-Integer 0
     # Terrain is already supplied by vacuum34's reviewed owned map pack.
     $terrain=[byte[]]::new(100);[Text.Encoding]::ASCII.GetBytes('braveliltoaster').CopyTo($terrain,0)
@@ -30,5 +33,6 @@ try {
     Write-Record 0 ([byte[]]::new(5824))
     Write-Record 0 ([byte[]]::new(2176))
     $writer.Flush()
-    [IO.File]::WriteAllBytes((Join-Path $OutDir 'vrv_prepare.bzn'),$memory.ToArray())
+    [IO.File]::WriteAllBytes((Join-Path $OutDir $mission),$memory.ToArray())
 } finally {$writer.Dispose();$memory.Dispose()}
+}

@@ -107,7 +107,9 @@ try {
 				$menu=[IO.File]::ReadAllText((Join-Path $dataRoot 'Config/Shell/vrv_shell_build_label.cfg'))
 				Assert ($menu.Contains('Text("VRV '+$version+'")')) 'Main-menu label must use the packaged version.'
 				Assert (-not $menu.Contains('Text("TEST ')) 'A normal package must not display a TEST marker.'
-				Assert (-not (Test-Path -LiteralPath (Join-Path $dataRoot 'Config/Shell/bzshell.cfg'))) 'A package must not carry a copy of the original main menu.'
+				$menu=Join-Path $dataRoot 'Config/Shell/bzshell.cfg'
+				$ownedMenu=Join-Path $repo 'mod/Data/Config/Shell/bzshell.cfg'
+				Assert ((Test-Path -LiteralPath $menu) -and (Get-FileHash -LiteralPath $menu).Hash -eq (Get-FileHash -LiteralPath $ownedMenu).Hash) 'Packaged main menu must be the VRV-owned menu, never an installed original.'
 				$tagged=Join-Path $work 'tagged-menu'
 				& (Join-Path $work 'tools/New-ShellBuildLabel.ps1') -Version $version -ItemId '1234567890' -DataDir $tagged -TestTag 'MPI-123'
 				Assert ([IO.File]::ReadAllText((Join-Path $tagged 'Config/Shell/vrv_shell_build_label.cfg')).Contains('Text("TEST MPI-123")')) 'A test package must display its exact test identifier.'
@@ -125,7 +127,7 @@ try {
 				}
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
 				$startupMaps=@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn')
-				Assert ($startupMaps.Count -eq 1 -and $startupMaps[0].FullName -eq (Join-Path $dataRoot 'Preparation/vrv_prepare.bzn')) 'Native high-priority data must contain only the owned empty preparation mission.'
+				Assert ($startupMaps.Count -eq 2 -and @($startupMaps | Where-Object { $_.FullName -notin @((Join-Path $dataRoot 'Preparation/vrv_prepare.bzn'),(Join-Path $dataRoot 'Preparation/vrv_trip.bzn')) }).Count -eq 0) 'Native high-priority data must contain only the owned empty startup and menu-trip missions.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
 				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
 				foreach ($entry in $ownedMaps) {
@@ -186,6 +188,11 @@ try {
 		}
 		foreach ($entry in $expected) {
 			$relative = if ($case -eq 'release') { $entry.Relative } else { $entry.Relative.Substring('Data/'.Length) }
+			if($case -eq 'native' -and $relative -eq 'Config/Shell/vrv_shell_build.cfg') {
+				$buildVars=[IO.File]::ReadAllText((Join-Path $dataRoot $relative))
+				Assert ($buildVars.Contains('CreateString("vrv.build.caption", "VRV '+$version+'");') -and $buildVars.Contains('CreateString("vrv.ui.text", "");')) 'Native main-menu variables must carry the stamped version and stable text-list binding.'
+				continue
+			}
 			Assert ((Get-FileHash -LiteralPath (Join-Path $dataRoot $relative)).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "$case lost or changed owned data: $relative"
 		}
 		foreach ($relative in $imports) {

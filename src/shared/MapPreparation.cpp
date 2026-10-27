@@ -10,6 +10,9 @@
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "VrvLog.h"
+#include "AutoStart.h"
+#include "GuideLinks.h"
+#include "PlayNowMenu.h"
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -19,6 +22,8 @@ namespace {
 MisnExport api{};
 bool returned=false;
 bool shellReady=false;
+// vrv_trip.bzn: the menu's short trip (Trip below), not the startup preparation.
+bool trip=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> session;
 const char moduleAnchor=0;
 std::filesystem::path ModulePath(HMODULE module) {
@@ -50,7 +55,23 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     if(error || attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) || (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
         throw std::runtime_error("map runtime is not a plain directory");
     RuntimeSession::Collect(cache);
-    projected.emplace("bzshell_init.cfg","Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n");
+    projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Main));
+    // /fast, /mpi-fast (AutoStart.h): the menu built after this mission
+    // starts the prepared game by itself.
+    // Only the private overlay carries it: a later trip replaces that
+    // overlay, and an autostart in the map mount would shadow the trip's.
+    static const auto start=vrv::autostart::Parse(GetCommandLineW());
+    if(fallback && !trip && start!=vrv::autostart::Mode::None && !projected.count(vrv::autostart::kFILE)) {
+        projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(start));
+        VrvLog("Map preparation: %s requested on the command line",start==vrv::autostart::Mode::MpiNow?"/mpi-fast":"/fast");
+        // The start uses the presets as the menu has them now.
+        try {
+            if(start==vrv::autostart::Mode::PlayNow && DoesFileExist("vrv_playnow_maps.txt") && vrv::playnow::MenuReady()) {
+                const auto saved=vrv::playnow::Persist();
+                projected.emplace("vrv_playnow_roll.cfg",vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play)));
+            }
+        } catch(const std::exception& error) {VrvLog("Map preparation: /fast draws from the last roll (%s)",error.what());}
+    }
     std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
     auto pending=std::make_unique<RuntimeSession>(cache,outputs);
     for(const auto& file:projected) Write(pending->Path()/file.first,file.second);
@@ -62,12 +83,58 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     IFace_Exec(config.c_str());pending->RetainFiles();session=std::move(pending);
     shellReady=true;
 }
+// The menu's trip (vrv_trip.bzn, a second name of this mission): PLAY NOW,
+// MPI NOW and leaving the preset pages pass through here for two seconds.
+// The presets as the player left them go to the profile, PLAY NOW draws its
+// game from them now, and all of it is mounted in this process's private
+// overlay, in front of the profile, so the menu has it at once (a profile
+// file written after the game started is not in its file list until the
+// next start). vrv.play.trip: 1 save, 2 PLAY NOW, 3 MPI NOW, 5..9 the map
+// pool editor (PlayNowMenu.h PoolTrip), which comes back to it, 100 and up a
+// Map Creator guide button (GuideLinks.h), which comes back to Map Creator.
+void Trip() {
+    std::map<std::string,std::string> projected;
+    int mode=0;
+    try {
+        if(!vrv::playnow::MenuReady()) throw std::runtime_error("the menu's preset variables are absent");
+        mode=IFace_GetInteger("vrv.play.trip");
+        IFace_SetInteger("vrv.play.trip",0);
+        const auto saved=vrv::playnow::Persist();
+        projected.emplace("vrv_play_values.cfg",saved.play);
+        if(!saved.mpi.empty()) projected.emplace("vrv_mpi_values.cfg",saved.mpi);
+        if(mode==2) {
+            const auto text=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
+            vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_playnow_roll.cfg",text);
+            projected.emplace("vrv_playnow_roll.cfg",text);
+        }
+        projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(mode==2?vrv::autostart::Mode::PlayNow:mode==3?vrv::autostart::Mode::MpiNow:vrv::autostart::Mode::None));
+        if(const auto* guide=vrv::guides::ForTrip(mode)) {
+            const char* how=vrv::guides::Open(*guide);
+            projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapCreator));
+            VrvLog("Menu trip: guide %s (%s) %s",guide->title,guide->id,how?how:"could not be opened");
+        }
+        else if(mode>=5 && mode<=9) {
+            projected.emplace("vrv_pool_list.cfg",vrv::playnow::PoolTrip(mode));
+            projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool));
+        }
+        else VrvLog("Menu trip: %s",mode==2?"PLAY NOW drawn from the presets as set":mode==3?"MPI NOW":"presets saved");
+    } catch(const std::exception& error) {
+        VrvLog("Menu trip FAILED: %s",error.what());
+    }
+    try {Mount(std::move(projected),true);} catch(const std::exception& error) {VrvLog("Menu trip mount FAILED: %s",error.what());}
+}
 void DLLAPI Setup() {
     using namespace vrv::runtime;
+    {
+        const char* mission=GetMissionFilename();
+        if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}
+    }
     try {
         // Establish a one-pass return before conversion. A bad optional map
         // must not cause a startup loop that repeatedly relaunches this mission.
         Mount({},true);
+        // Before the menu first reads the profile's presets.
+        vrv::playnow::MigrateStoredPresets();
         if(vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr)))
             VrvLog("Map preparation: temporary campaign route cleared before mission initialization");
         RotateSplashScreen();
@@ -120,7 +187,7 @@ void DLLAPI Setup() {
         }
         // Returning to the shell must select this completed initializer once;
         // only the process's private overlay can outrank the startup recipe.
-        projected.emplace("bzshell_init.cfg","Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n");
+        projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Main));
 #if defined(VRV_TEST_HOOKS)
         char probeMap[129]={};size_t length=0;
         if(getenv_s(&length,probeMap,sizeof(probeMap),"VRV_PREPARE_LOAD_TEST")==0 &&
@@ -163,7 +230,7 @@ EjectKillRetCodes DLLAPI Killed(Handle,Handle) {return DoEjectPilot;}
 const char* DLLAPI Vehicle(int) {return "ivscout";}
 }
 MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
-    misnImport=*imports;api={};returned=false;shellReady=false;
+    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;
     api.misnImport=&misnImport;api.version=LATEST_DLL_VERSION;api.VersionModifier=LATEST_DLL_VERSION_MODIFIER;
     api.InitialSetup=Setup;api.Save=Data;api.Load=Data;api.PostLoad=Data;
     api.AddObject=Object;api.DeleteObject=Object;api.Update=Update;api.PostRun=Nop;

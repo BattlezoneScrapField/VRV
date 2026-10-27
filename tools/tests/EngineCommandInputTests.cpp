@@ -24,8 +24,14 @@ __declspec(naked) static bool DirtyTrue(unsigned long) {
     }
 }
 int main() {
-    for(int i=0;i<5;++i) commandCRC[i]=100+i;
+    for(size_t i=0;i<sizeof(commandCRC)/sizeof(commandCRC[0]);++i) commandCRC[i]=100+static_cast<unsigned long>(i);
     for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
+    commandContextCRC[4]=commandCRC[5];
+    PublishRows(KEY4,true);TakeQueuedKeys();
+    Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==KEY4,"AutoDeploy queues slot4 before native Hold retires the menu");
+    Check(!RowListed(4),"native Hold still closes the published menu context");
+    PublishRows(0,true);TakeQueuedKeys();
+    Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==0,"unlisted slot4 remains native Hold/member selection");
     Check(std::strcmp(commandContextNames[0],"control.command.item~.trigger")==0,"tilde observer matches the native SELECT UNIT command");
     for(int key:{6,7,8}) {
         PublishRows(KEY6|KEY7|KEY8,true);PublishSelection(9);TakeQueuedKeys();

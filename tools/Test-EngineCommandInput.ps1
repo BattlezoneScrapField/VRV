@@ -16,7 +16,7 @@ try {
     $exe=Join-Path $work 'messages.exe'; $runner=Join-Path $work 'build.cmd'
     $shared=Join-Path $repo 'src/shared'; $fixture=Join-Path $PSScriptRoot 'tests/EngineCommandInputTests.cpp'
     $dll=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/DllBase.cpp'))
-    $observer=[regex]::Match($dll,'(?s)unsigned long commandCRC\[5\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
+    $observer=[regex]::Match($dll,'(?s)unsigned long commandCRC\[\d+\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
     if(-not $observer) {throw 'Production native observer boundary missing.'}
     [IO.File]::WriteAllText((Join-Path $work 'native_commands_impl.inc'),$observer,[Text.UTF8Encoding]::new($false))
     foreach($optimization in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {

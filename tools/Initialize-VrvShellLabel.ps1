@@ -36,6 +36,13 @@ $OutDir=[IO.Path]::GetFullPath($OutDir)
 for($parent=$OutDir;$parent;$parent=Split-Path $parent -Parent) {
     if((Test-Path -LiteralPath $parent) -and ((Get-Item -LiteralPath $parent -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Menu output path contains a link.'}
 }
+# Since VRV ships its own main menu (New-MainMenu.ps1) it carries the label
+# itself; an older generated copy in the profile would outrank it.
+if(Test-Path -LiteralPath (Join-Path $ItemDir 'VRV/Config/Shell/bzshell.cfg') -PathType Leaf) {
+    $old=Join-Path $OutDir 'bzshell.cfg'
+    if((Test-Path -LiteralPath $old -PathType Leaf) -and ([IO.File]::ReadAllText($old)).StartsWith('// VRV local shell label;')) {Remove-Item -LiteralPath $old -Force; Write-Host 'Removed the old generated menu label: VRV ships its own main menu.'}
+    return
+}
 $output=Join-Path $OutDir 'bzshell.cfg'
 if((Test-Path -LiteralPath $output) -and ((Get-Item -LiteralPath $output -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Menu output file is a link.'}
 if((Test-Path -LiteralPath $output) -and -not ([IO.File]::ReadAllText($output)).StartsWith('// VRV local shell label;')) {throw 'Refusing to replace an unowned menu file.'}

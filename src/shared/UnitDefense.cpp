@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <set>
+#include <map>
 
 // Orders to a player's unit use priority 0 (see UnitOrders.cpp).
 static const int kPLAYER_PRIORITY = 0;
@@ -341,6 +342,27 @@ static bool SameSecurePool(Handle a, Handle b)
 
 struct ThreatReach { Handle h; int turn; float range; };
 static ThreatReach s_ThreatReach[768];
+static std::map<std::string,float> s_WeaponReach;
+
+// Definitions stay fixed for a mission; equipment on an actor can change.
+// Keep native equipment reads live while resolving each definition only once.
+static float WeaponDefinitionReach(const char *Weapon)
+{
+	char weapon[64];strcpy_s(weapon,Weapon);CleanODFName(weapon);_strlwr_s(weapon);
+	const auto known=s_WeaponReach.find(weapon);
+	if(known!=s_WeaponReach.end()) return known->second;
+	char value[64]="",ordnance[64]="";float range=0.0f;
+	if(GetODFStringInherited(weapon,"WeaponClass","aiRange",value,sizeof(value))) range=(float)atof(value);
+	if(GetODFStringInherited(weapon,"WeaponClass","ordName",ordnance,sizeof(ordnance))) {
+		float life=0.0f,speed=0.0f;
+		if(GetODFStringInherited(ordnance,"OrdnanceClass","lifeSpan",value,sizeof(value))) life=(float)atof(value);
+		if(GetODFStringInherited(ordnance,"OrdnanceClass","shotSpeed",value,sizeof(value))) speed=(float)atof(value);
+		const float physical=life*speed;
+		if(physical>range && physical<100000.0f) range=physical;
+	}
+	if(s_WeaponReach.size()<4096) s_WeaponReach.emplace(weapon,range);
+	return range;
+}
 
 // The actual equipped weapons, including upgrades. Unknown ranges use a
 // conservative caller fallback. No random input or local-player state.
@@ -351,7 +373,7 @@ static float WeaponReach(Handle h, int Turn)
 	float reach = 0.0f;
 	for(int slot = 0; slot < 5; ++slot)
 	{
-		char weapon[64] = "", value[64] = "", ordnance[64] = "";
+		char weapon[64] = "";
 		switch(slot)
 		{
 		case 0: GetObjInfo(h, Get_Weapon0Config, weapon); break;
@@ -362,16 +384,7 @@ static float WeaponReach(Handle h, int Turn)
 		}
 		if(weapon[0] == '\0') continue;
 		CleanODFName(weapon);
-		float range = 0.0f;
-		if(GetODFStringInherited(weapon, "WeaponClass", "aiRange", value, sizeof(value))) range = (float)atof(value);
-		if(GetODFStringInherited(weapon, "WeaponClass", "ordName", ordnance, sizeof(ordnance)))
-		{
-			float life = 0.0f, speed = 0.0f;
-			if(GetODFStringInherited(ordnance, "OrdnanceClass", "lifeSpan", value, sizeof(value))) life = (float)atof(value);
-			if(GetODFStringInherited(ordnance, "OrdnanceClass", "shotSpeed", value, sizeof(value))) speed = (float)atof(value);
-			const float physical = life * speed;
-			if((physical > range) && (physical < 100000.0f)) range = physical;
-		}
+		const float range=WeaponDefinitionReach(weapon);
 		if((range > reach) && (range < 100000.0f)) reach = range;
 	}
 	cache.h = h; cache.turn = Turn; cache.range = reach;
@@ -529,6 +542,7 @@ void UnitDefense::Init(void)
 	for(int team = 0; team < MAX_TEAMS; ++team)
 		m_SecureMode[team] = SECURE_AGGRESSIVE;
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
+	s_WeaponReach.clear();
 	m_Unit.clear();
 	m_Turret.clear();
 	memset(m_Foe, 0, sizeof(m_Foe));
@@ -1063,7 +1077,9 @@ void UnitDefense::Scan(void)
 		if(a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
 		if(a.pos.z != b.pos.z) return a.pos.z < b.pos.z;
 		if(a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
-		return false;
+		// Coincident craft still need the same order on each peer. The low
+		// twenty bits are the shared object sequence; upper slot bits are local.
+		return (a.h & 0xfffff) < (b.h & 0xfffff);
 	});
 	handles.clear();for(const Key &key:keys) handles.push_back(key.h);
 	count = handles.size();
@@ -6054,6 +6070,7 @@ bool UnitDefense::SaveTail(bool missionSave)
 bool UnitDefense::LoadTail(bool missionSave, bool TurretsBefore311)
 {
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
+	s_WeaponReach.clear();
 	m_RuntimeLoaded = false;
 	m_NumLoadedUnits = 0;
 	s_NumLoadedTurrets = 0;

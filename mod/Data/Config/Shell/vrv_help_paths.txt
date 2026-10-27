@@ -1,0 +1,42 @@
+SHIFT+F9: THE PATH VIEW (SCHEMATIC)
+
+In a running map press Shift+F9. The world turns into a flat top-down grid: this is where you place PATHS, the invisible named points and lines the game, the computer players and VRV/VSR read. Without the right paths a map loads but nobody spawns, the computer never builds, or it builds in a corner. Press Shift+F1 (cockpit) to go back.
+
+THE THREE MODES (top left)
+[1] Edit Mode - select, move and rename points and paths. Click a point to select it, drag to move, type a name to rename.
+[2] Draw Mode - left click places a new point. A path is a chain of points: keep clicking to add points to the same path, right click to finish it. A single point is a one-point path, which is what most start positions are.
+[3] Commands - path commands: new path, delete path, delete point, set type. Use it to clean up mistakes.
+Bottom line: cursor position, height H, type and AI type, the grid cell and your own position. Each grid square is one terrain cell (8 m by default).
+
+THE PATHS EVERY PLAYABLE STRATEGY MAP NEEDS
+Player_1 - where the human base starts. Put it on flat ground with room for a whole base and near at least two scrap pools.
+Enemy_11 - the first computer base (MPI, VRV skirmish). Older IA maps use Enemy_6 ... Enemy_15. Put it far from Player_1, flat, near its own pools.
+edge_path - the playable border. A closed loop around the map, a few cells inside the real edge. Units that leave it are turned back.
+Without Player_1 and one Enemy_ point the map is not a playable strategy map.
+
+PATHS THAT MAKE THE COMPUTER SMART
+11Patrol1, 11Patrol2, 11Patrol3 - patrol routes for computer team 11 (team 12 uses 12Patrol1... and so on). Draw them as lines around its base and to its pools.
+11MLay1, 11MLay2, 11MLay3 - where team 11's minelayers lay mines: chokepoints, ramps, bridges.
+stage1, stage2, stage3 ... up to stage32 - gathering points where the computer assembles an attack wave before it moves. Three per computer: stage1-3 for the first one, stage4-6 for the second, and so on. Put them between the bases, a little toward the enemy.
+hold1 ... hold4, attack1 ... attack3 - points VRV and some plans use to hold ground and to aim attack waves.
+
+MORE PLAYERS AND FFA
+Player_2 ... Player_15 - one per base area, going around the map. Put Player_2 opposite Player_1, Player_3 between them, and so on: humans fill slots in order.
+For FFA with computers place the Enemy_ points in the SAME base areas in reverse order, never in Player_1's base, ending with Enemy_11 farthest from Player_1. Example with 5 bases: Player_1 (no enemy) | Player_2 + Enemy_14 | Player_3 + Enemy_13 | Player_4 + Enemy_12 | Player_5 + Enemy_11.
+
+GAME MODE POINTS
+capturegoal1 ... capturegoal16 - ST Capture objects. Put the LAST numbers inside the base areas (5 in the enemy base, 4 in yours on a 5-point map). The object at each point is set in the map's .TRN, [DLL] CaptureTarget1 = "VSRcap3" ... (VSRcap1 healing crystal, VSRcap2 ammo, VSRcap3 radar, VSRcap4 scrap well, VSRcap5 pillar).
+baseLoc - optional: where a computer recycler deploys (its facing points away from the map centre).
+Spawn points for deathmatch and respawn are OBJECTS (spawnpoint), not paths: place them with the Object tool.
+
+WHY GOOD MAPS PLAY WELL (what VSR and VRV maps have in common)
+- Each base sits on flat ground of at least 10 by 10 cells, with 2-4 pools close and more pools in contested ground between bases.
+- Two or more routes between bases, so a defence can be flanked, and at least one chokepoint for mines (MLay paths).
+- Stage points are where an attack can gather unseen, not inside the enemy's gun range.
+- Patrol lines pass the pools the computer must defend.
+- edge_path keeps everyone on the terrain you built.
+
+QUICK CHECKLIST BEFORE YOU SAVE
+1. Player_1 and Enemy_11 exist and are on flat ground.  2. edge_path is a closed loop.  3. 11Patrol1-3, 11MLay1-3, stage1-3 placed.  4. Scrap pools near every base.  5. Save, quit to menu, start the map from Instant Action and watch the computer deploy.
+
+Text adapted from VSR's public map notes (VSR Documents\VSR Map Info) and GBD's documentation, in VRV's words.

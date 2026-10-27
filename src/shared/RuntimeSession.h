@@ -32,6 +32,20 @@ class RuntimeSession {
         }
         return parts==3 && digits!=0;
     }
+    // A mission DLL can unload and release its lease while the engine's VFS
+    // still indexes its retained files. Collect only after that process exits.
+    static bool OwnerMayBeRunning(const std::wstring& name) {
+        unsigned long long owner=0;
+        for(size_t i=8;i<name.size() && name[i]!=L'-';++i) {
+            owner=owner*10+static_cast<unsigned>(name[i]-L'0');
+            if(owner>MAXDWORD) return true;
+        }
+        HANDLE process=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(owner));
+        if(!process) return GetLastError()!=ERROR_INVALID_PARAMETER;
+        const DWORD status=WaitForSingleObject(process,0);
+        CloseHandle(process);
+        return status!=WAIT_OBJECT_0;
+    }
     static bool OutputName(const std::string& name) {
         // .msh and .material: the dark wrecks' meshes and materials (RuntimeFx.h);
         // .dds: the target HUD's textures for this window (TargetHud.h).
@@ -132,7 +146,8 @@ public:
             if(!Plain(root,true)) return 0;
             std::vector<std::filesystem::path> candidates;
             for(const auto& entry:std::filesystem::directory_iterator(root)) {
-                if(SessionName(entry.path().filename().wstring())) candidates.push_back(entry.path());
+                const auto name=entry.path().filename().wstring();
+                if(SessionName(name) && !OwnerMayBeRunning(name)) candidates.push_back(entry.path());
             }
             for(const auto& entry:candidates) if(RemoveOwned(root,entry)) ++removed;
         } catch(...) {}

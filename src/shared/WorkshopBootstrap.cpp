@@ -15,6 +15,8 @@
 #include "EngineJet.h"
 #include "MapUtils.h"
 #include "VrvPreferences.h"
+#include "PlayNowMenu.h"
+#include "AutoStart.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
 #include <filesystem>
@@ -183,9 +185,10 @@ void RemoveStrayProfileFiles()
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
     int removed=0;
-    const struct { const wchar_t* folder; const wchar_t* files[3]; } owned[]={
-        {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg"}},
-        {L"VRV Splash",{L"intro.dds",L"intro.txt",nullptr}}};
+    const struct { const wchar_t* folder; const wchar_t* files[8]; } owned[]={
+        {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
+            L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp"}},
+        {L"VRV Splash",{L"intro.dds",L"intro.txt"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
         if(!std::filesystem::is_directory(directory,error)) continue;
@@ -319,6 +322,84 @@ void WriteShellOptions()
         VrvLog("Main menu Options unavailable: %s",error.what());
     }
 }
+
+// /fast and /mpi-fast (AutoStart.h): the start this process's map
+// preparation armed has happened once it reaches a mission, so the menu after
+// it stays a menu. Only the sessions of this process are touched.
+void DisarmAutoStart()
+{
+    try {
+        const auto folder=vrv::profile::Folder();
+        if(folder.empty()) return;
+        const auto cache=std::filesystem::path(folder)/L"MapRuntime";
+        std::error_code error;
+        if(!std::filesystem::is_directory(cache,error)) return;
+        const std::wstring prefix=L"Session-"+std::to_wstring(GetCurrentProcessId())+L"-";
+        for(const auto& entry:std::filesystem::directory_iterator(cache,error)) {
+            if(!entry.is_directory(error) || entry.path().filename().wstring().compare(0,prefix.size(),prefix)) continue;
+            const auto file=entry.path()/vrv::autostart::kFILE;
+            std::ifstream in(file,std::ios::binary);
+            if(!in) continue;
+            const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+            in.close();
+            if(!vrv::autostart::Armed(text)) continue;
+            std::ofstream out(file,std::ios::binary|std::ios::trunc);
+            out<<vrv::autostart::File(vrv::autostart::Mode::None);
+            if(out) VrvLog("Autostart: done; the menu stays a menu from now on");
+            else VrvLog("Autostart: cannot disarm %s",file.u8string().c_str());
+        }
+    } catch(const std::exception& error) {
+        VrvLog("Autostart: %s",error.what());
+    }
+}
+// Rewrites the files of this process's mounted sessions that the menu reads
+// (the trip's overlay): only names already there, never a new file.
+void RefreshSessions(const std::map<std::string,std::string>& files)
+{
+    try {
+        const auto folder=vrv::profile::Folder();
+        if(folder.empty()) return;
+        const auto cache=std::filesystem::path(folder)/L"MapRuntime";
+        std::error_code error;
+        if(!std::filesystem::is_directory(cache,error)) return;
+        const std::wstring prefix=L"Session-"+std::to_wstring(GetCurrentProcessId())+L"-";
+        for(const auto& entry:std::filesystem::directory_iterator(cache,error)) {
+            if(!entry.is_directory(error) || entry.path().filename().wstring().compare(0,prefix.size(),prefix)) continue;
+            for(const auto& file:files) {
+                const auto path=entry.path()/file.first;
+                if(std::filesystem::is_regular_file(path,error)) vrv::playnow::ReplaceFile(path,file.second);
+            }
+        }
+    } catch(const std::exception& error) {
+        VrvLog("Menu files in the trip's overlay not refreshed: %s",error.what());
+    }
+}
+// PLAY NOW (PlayNowMenu.h): the presets go to the profile and the next game
+// is drawn, for the menu's roll file. PLAY NOW itself draws again on its way
+// out of the menu (the trip in MapPreparation.cpp), so presets changed since
+// count at once; this copy serves when the trip is unavailable.
+void WritePlayNow()
+{
+    DisarmAutoStart();
+    // A guide button's trip returns to Map Creator; after a game the menu
+    // opens on its main screen again.
+    RefreshSessions({{vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Main)}});
+    try {
+        if(!DoesFileExist("vrv_playnow_maps.txt")) return;
+        if(!vrv::playnow::MenuReady()) {VrvLog("PLAY NOW: the menu's preset variables are absent (another main menu?)");return;}
+        vrv::playnow::NoteStartedGame();
+        const auto saved=vrv::playnow::Persist();
+        const auto roll=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
+        vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_playnow_roll.cfg",roll);
+        // A menu trip of this process mounted copies in front of the profile:
+        // keep them current, or the menu would show the presets of the trip.
+        std::map<std::string,std::string> current={{"vrv_play_values.cfg",saved.play},{"vrv_playnow_roll.cfg",roll}};
+        if(!saved.mpi.empty()) current.emplace("vrv_mpi_values.cfg",saved.mpi);
+        RefreshSessions(current);
+    } catch(const std::exception& error) {
+        VrvLog("PLAY NOW roll unavailable: %s",error.what());
+    }
+}
 }
 
 bool PrepareWorkshopRuntimeData()
@@ -327,6 +408,7 @@ bool PrepareWorkshopRuntimeData()
     runtimeUiPending=false;
     RemoveStrayProfileFiles();
     WriteShellOptions();
+    WritePlayNow();
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
     if(!DoesFileExist("vrv_runtime.list")) {

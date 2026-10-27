@@ -69,7 +69,14 @@ inline const char* PhaseName(Phase phase) {
         case Phase::Targeting:return "targeting";case Phase::NewUnits:return "new_units";
         case Phase::GroupRefresh:return "group_refresh";case Phase::Fighters:return "fighters";
         case Phase::Scavengers:return "scavengers";case Phase::Defense:return "defense";
-        case Phase::Automation:return "automation";default:return "unknown";}
+        case Phase::Automation:return "automation";case Phase::Director:return "director";
+        case Phase::BaseLayout:return "base_layout";case Phase::AiDispatch:return "ai_dispatch";
+        case Phase::CpuTactics:return "cpu_tactics";case Phase::Portals:return "portals";
+        case Phase::Attachments:return "attachments";case Phase::WorldRules:return "world_rules";
+        case Phase::Carriers:return "carriers";case Phase::Radio:return "radio";case Phase::Aces:return "aces";
+        case Phase::RecyInvulnerability:return "recy_invulnerability";case Phase::Gameover:return "gameover";
+        case Phase::PlayerRestore:return "player_restore";case Phase::ScavengerManagement:return "scavenger_management";
+        default:return "unknown";}
 }
 inline const char* RequestName(int stage) {
     switch(static_cast<RequestStage>(stage)) {

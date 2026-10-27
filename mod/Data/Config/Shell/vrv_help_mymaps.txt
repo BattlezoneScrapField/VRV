@@ -1,0 +1,3 @@
+Your saved maps live in the VRV profile: Documents\My Games\Battlezone Combat Commander\VRV\addon\Maps (one folder per map).
+They show in Instant Action once the map has a .inf with its name (the editor writes the .bzn, .trn and terrain; copy a .inf from a similar map and change missionName). Pick it there and Launch to play, or Launch and Ctrl+E to keep editing.
+Back up the whole folder now and then.

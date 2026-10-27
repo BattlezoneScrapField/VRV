@@ -17,21 +17,32 @@ try {
 #pragma once
 using Handle=int;
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
+struct Matrix {Vector right,up,front,posit;};
 bool DoesFileExist(const char*);
 Handle GetHandle(int);
 bool IsAround(Handle);
 bool IsAlive2(Handle);
 void GetPosition(Handle,Vector&);
+void GetPosition(Handle,Matrix&);
 Vector GetVelocity(Handle);
+Vector GetOmega(Handle);
+Handle GetTarget(Handle);
 Vector GetCurrentCommandWhere(Handle);
 int GetCurrentCommand(Handle);
 Handle GetCurrentWho(Handle);
 int GetCurWorld();
 bool IFace_IsActive(const char*);
 int IFace_GetInteger(const char*);
+bool GetAllGameObjectHandles(size_t&,Handle*);
+bool IsCraftOrPerson(Handle);
+int GetTeamNum(Handle);
+float GetHealth(Handle);
+float GetAmmo(Handle);
+constexpr int Get_CFG=0;
+bool GetObjInfo(Handle,int,char*);
 '@,[Text.Encoding]::ASCII)
     $shared=Join-Path $repo 'src/shared';$runner=Join-Path $work 'build.cmd'
-    foreach($name in @('MotionTraceTests','MotionProbeTests')) {
+    foreach($name in @('MotionTraceTests','MotionProbeTests','SyncTraceTests')) {
         $fixture=Join-Path $PSScriptRoot ('tests/'+$name+'.cpp');$exe=Join-Path $work ($name+'.exe')
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\$name.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner

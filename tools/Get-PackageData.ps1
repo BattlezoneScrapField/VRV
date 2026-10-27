@@ -100,8 +100,28 @@ $relativePaths = @(
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',
-	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg'
-) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
+	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg',
+	# VRV's main menu, Play Presets, MPI NOW and Map Creator (New-MainMenu.ps1)
+	'Data/Config/Shell/bzshell.cfg',
+	'Data/Config/Shell/bzshell_multi_warn_unit.cfg',
+	'Data/Config/Shell/vrv_shell_build.cfg',
+	'Data/Config/Shell/vrv_shell_colors.cfg',
+	'Data/Config/Shell/vrv_pool_list.cfg',
+	'Data/Config/Shell/vrv_shell_play.cfg',
+	'Data/Config/Shell/vrv_shell_mpi.cfg',
+	'Data/Config/Shell/vrv_shell_maps.cfg',
+	'Data/Config/Shell/vrv_play_vars.cfg',
+	'Data/Config/Shell/vrv_mpi_vars.cfg',
+	'Data/Config/Shell/vrv_maps_vars.cfg',
+	'Data/Config/Shell/vrv_menu_guard.cfg',
+	'Data/Config/Shell/vrv_autostart.cfg',
+	'Data/Config/Shell/vrv_playnow_roll.cfg',
+	'Data/Config/Shell/vrv_mpinow_roll.cfg',
+	'Data/Config/Editor/bzeditor_enter.cfg',
+	'Data/Config/Editor/vrv_editor_keys.cfg',
+	'Data/Config/Editor/bzeditor_exit.cfg',
+	'Data/Config/Editor/vrv_editor_objects.cfg'
+) + @('presets', 'mpinow', 'newmap', 'mymaps', 'repair', 'editor', 'hotkeys', 'paths' | ForEach-Object { "Data/Config/Shell/vrv_help_$_.txt" }) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',

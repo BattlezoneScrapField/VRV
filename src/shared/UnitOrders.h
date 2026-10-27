@@ -131,7 +131,8 @@
 // - Defend and Defend Pools: UnitDefense.h. Defend is key 7 and Secure Pools
 //   is key 8 (local games): the bindings (tools/New-KeyBindings.ps1) set
 //   options.instant.bool30 and bool29, read and cleared here; the local player's
-//   selected craft start Defend or Secure Pools. Key 4 stays pure stock Hold.
+//   selected craft start Defend or Secure Pools. Undeployed recyclers offer
+//   explicit AutoDeploy on key 4; other units keep stock Hold.
 //   The command panel stays the engine's.
 // - Command panel log (local games): the panel's lines for the selected
 //   unit go to VRV.log once per unit type and layout ("Panel ivtank_vsr:

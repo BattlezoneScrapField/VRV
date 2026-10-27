@@ -1,0 +1,290 @@
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#include "PlayRoll.h"
+#include "AutoStart.h"
+#include "GuideLinks.h"
+
+using namespace vrv::playroll;
+static int checks;
+static void Check(bool ok, const char *label) { ++checks; if(!ok) { std::fprintf(stderr, "FAIL: %s\n", label); std::exit(1); } }
+static bool Has(const Roll &r, const std::string &text) { for(const auto &c : r.commands) if(c.find(text) != std::string::npos) return true; return false; }
+static int Value(const Roll &r, const std::string &var)
+{
+	const std::string key = "Cmd(\"" + var + " ";
+	for(const auto &c : r.commands) if(c.compare(0, key.size(), key) == 0) return std::atoi(c.c_str() + key.size());
+	return -9999;
+}
+static int Index(const Roll &r, const std::string &text) { for(size_t i = 0; i < r.commands.size(); ++i) if(r.commands[i].find(text) != std::string::npos) return (int)i; return -1; }
+
+int main()
+{
+	// Seeds: the code reads back, a typed word is a seed too, nothing is not.
+	for(uint32_t s : { 0u, 1u, 0x7FFFFFFFu, 0xFFFFFFFFu, 123456789u, 0xDEADBEEFu })
+	{
+		uint32_t back = 0;
+		const std::string code = SeedCode(s);
+		Check(code.size() == 9 && code[4] == '-', "seed code is XXXX-XXXX");
+		Check(ParseSeed(code, back) && back == s, "seed code reads back to the same seed");
+		std::string lower = code; for(auto &c : lower) c = (char)tolower((unsigned char)c);
+		Check(ParseSeed(" " + lower + " ", back) && back == s, "seed code is read in any case and with spaces");
+	}
+	uint32_t a = 0, b = 0;
+	Check(ParseSeed("banana", a) && ParseSeed("BANANA", b) && a == b, "a typed word is a stable seed");
+	Check(!ParseSeed("", a) && !ParseSeed("  - ", a), "an empty seed field asks for a new surprise");
+
+	const std::string list =
+		"// header\r\nsmall.bzn|1|0\r\nown1.bzn|1|1\r\nffa6.bzn|6|0\r\nffa14.bzn|14|1\r\nbad name.bzn|1|0\r\nevil\".bzn|1|0\r\nnodir/../x.bzn|1|0\r\nzero.bzn|0|0\r\nnot_a_map.txt|1|0\r\n";
+	const auto maps = ParseMaps(list);
+	Check(maps.size() == 4, "only safe map lines with 1..14 bases are taken");
+
+	Preset random; random.value[Bases] = 1;	// slot 1 "Random": standard bases
+	// The same seed and preset give the same game.
+	const Roll r1 = Draw(random, 42, maps, ""), r2 = Draw(random, 42, maps, "");
+	Check(r1.commands == r2.commands && r1.summary == r2.summary, "a seed replays the same game");
+	std::set<std::string> games, mapsSeen; std::set<int> mine, theirs, levels, scraps, aips;
+	for(uint32_t s = 1; s <= 3000; ++s)
+	{
+		const Roll r = Draw(random, s * 2654435761u, maps, "");
+		games.insert(r.summary); mapsSeen.insert(r.map);
+		mine.insert(Value(r, "options.instant.myrace")); theirs.insert(Value(r, "options.instant.hisrace"));
+		levels.insert(Value(r, "shell.instant.difficulty")); scraps.insert(Value(r, "options.instant.bool21"));
+		aips.insert(Value(r, "options.instant.int30"));
+		Check(Value(r, "shell.instant.goaltype") == 1, "every game is a commander game");
+		Check(Value(r, "options.instant.int29") == 0 && Has(r, "options.instant.string1 'ivrecy_vsr'"), "Random keeps standard bases for both sides");
+		Check(Index(r, "loadDataSelChanged") > Index(r, "shell.instant.name") && Index(r, "loadDataSelChanged") < Index(r, "options.instant.myrace"),
+			"the map's own settings load before the draw overrides them");
+		Check(r.commands.back() == "Cmd(\"shell.instant.launch\");", "the list ends by starting the game");
+		Check(!(Value(r, "options.instant.int30") == 6 && (Value(r, "options.instant.hisrace") == 'e' || Value(r, "options.instant.hisrace") == 'c')),
+			"stock plans are never given to Hadean or Cerberi computers");
+		for(const auto &c : r.commands)
+		{
+			const size_t open = c.find("(\""), close = c.rfind("\")");
+			Check(open != std::string::npos && close != std::string::npos && c.find('"', open + 2) == close, "every command is one quoted shell line");
+		}
+	}
+	Check(games.size() > 2900, "three thousand seeds give nearly three thousand different games");
+	Check(mapsSeen.size() == maps.size(), "Random reaches every map");
+	Check(mine == std::set<int>({ 'i', 'f', 'e' }), "your Random race is ISDF, Scion or Hadean");
+	Check(theirs == std::set<int>({ 'i', 'f', 'e', 'c' }), "the enemy's Random race is any of the four");
+	Check(levels.size() == 3 && scraps.size() == 5, "difficulty and enemy scrap take every value");
+	Check(aips.size() == 6 && !aips.count(6), "Random plans are the six VSR-made sets");
+
+	// Map choices.
+	Preset duel = random; duel.value[Map] = 1;
+	Preset ffa = random; ffa.value[Map] = 2;
+	Preset own = random; own.value[Map] = 3;
+	Preset same = random; same.value[Map] = 4;
+	for(uint32_t s = 1; s <= 400; ++s)
+	{
+		Check(Draw(duel, s, maps, "").map == "small.bzn" || Draw(duel, s, maps, "").map == "own1.bzn", "Random 1v1 takes one-computer maps only");
+		const Roll f = Draw(ffa, s, maps, "");
+		Check(f.map == "ffa6.bzn" || f.map == "ffa14.bzn", "Random FFA takes FFA maps only");
+		Check(Draw(own, s, maps, "").map == "own1.bzn" || Draw(own, s, maps, "").map == "ffa14.bzn", "VRV maps takes vacuum34's maps only");
+		Check(Draw(same, s, maps, "ffa6.bzn").map == "ffa6.bzn", "Same as last keeps the last map");
+		// FFA: computers, their races and the alliance groups.
+		const int bases = f.map == "ffa6.bzn" ? 6 : 14;
+		int computers = 1;
+		for(int n = 2; n <= bases; ++n)
+		{
+			const int race = Value(f, "options.instant.int" + std::to_string(CpuRaceInt(n)));
+			Check(race == 0 || race == 'i' || race == 'f' || race == 'e' || race == 'c', "a computer slot is a race or empty");
+			if(race) { Check(computers == n - 1, "computers fill the slots in order"); computers = n; }
+		}
+		for(int n = 0; n <= bases; ++n)
+		{
+			const int g = Value(f, "options.instant.int" + std::to_string(GroupInt(n)));
+			Check(g >= 1 && g <= bases + 1, "every side has an alliance group in the page's range");
+		}
+		Check(Value(f, "options.instant.int16") == 1, "you lead group 1");
+	}
+	Check(!Has(Draw(duel, 7, maps, ""), "options.instant.int16"), "a one-computer map gets no FFA settings");
+	Preset all = ffa; all.value[Cpus] = 3; all.value[CpuRace] = 3; all.value[Allies] = 3;
+	const Roll full = Draw(all, 99, maps, "");
+	const int fullBases = full.map == "ffa6.bzn" ? 6 : 14;
+	for(int n = 2; n <= fullBases; ++n) Check(Value(full, "options.instant.int" + std::to_string(CpuRaceInt(n))) == 'e', "All computers of a fixed race");
+	for(int n = 1; n <= fullBases; ++n) Check(Value(full, "options.instant.int" + std::to_string(GroupInt(n))) == ((n % 2) ? 2 : 1), "Teams split the computers in two");
+
+	// Fixed choices are kept exactly.
+	Preset fixed; const int values[KEY_COUNT] = { 1, 4, 2, 3, 1, 3, 5, 4, 4, 0, 0, 1, 3, 2, 4, 2 };
+	for(int k = 0; k < KEY_COUNT; ++k) fixed.value[k] = values[k];
+	const Roll f = Draw(fixed, 5, maps, "");
+	Check(Value(f, "options.instant.myrace") == 'c' && Value(f, "options.instant.hisrace") == 'f', "fixed races");
+	Check(Value(f, "shell.instant.difficulty") == 2 && Value(f, "shell.instant.computerforce") == 0 && Value(f, "shell.instant.playerforce") == 2, "fixed difficulty and forces");
+	Check(Value(f, "options.instant.bool21") == 4 && Value(f, "options.instant.int29") == 3 && Has(f, "string3 'vsr-stock13stratstarting.odf'"), "fixed scrap and stock bases");
+	Check(Value(f, "options.instant.int30") == 6 && Has(f, "string0 'stock_'"), "fixed stock plans for a stock race");
+	Check(Value(f, "options.instant.bool4") == 0 && Value(f, "options.instant.bool12") == 0, "hover aces off");
+	Check(Value(f, "options.instant.int28") == 1 && Value(f, "options.instant.bool0") == 1 && Value(f, "options.instant.int5") == 3, "fixed sniper, respawn, bonus");
+	Check(Value(f, "options.instant.bool3") == 1 && Value(f, "shell.instant.goaltype") == 1, "fixed AI commander, and a commander game");
+	Preset stockHadean = fixed; stockHadean.value[CpuRace] = 3; stockHadean.value[Aip] = 4;
+	Check(Value(Draw(stockHadean, 5, maps, ""), "options.instant.int30") == 0, "chosen stock plans fall back to VSR's for a Hadean computer");
+	stockHadean.value[CpuRace] = 4;
+	Check(Has(Draw(stockHadean, 5, maps, ""), "string0 'vsr_'"), "chosen stock plans fall back to VSR's for a Cerberi computer");
+	Preset mirror = random; mirror.value[CpuRace] = 5;
+	for(uint32_t s = 1; s <= 200; ++s) { const Roll m = Draw(mirror, s, maps, ""); Check(Value(m, "options.instant.hisrace") == Value(m, "options.instant.myrace"), "Mirror plays your race"); }
+
+	// The roll file is one hidden control the button can run.
+	const std::string file = RollFile(r1);
+	int depth = 0; for(char c : file) { if(c == '{') ++depth; if(c == '}') --depth; Check(depth >= 0, "braces never close early"); }
+	Check(depth == 0 && file.find("CreateControl(\"VrvPlayNowRoll\", \"WINDOW\")") != std::string::npos && file.find("Control::ActivateSelf") != std::string::npos,
+		"the roll file defines the button's hidden control");
+	for(unsigned char c : file) Check(c < 127, "the roll file is ASCII");
+	Check(SafeText("Big \"FFA\"; it's\\fun", 40) == "Big FFA itsfun" && SafeText("abcdef", 3) == "abc", "player text cannot break a shell line");
+	// /fast and /mpi-fast on the command line Steam builds.
+	using vrv::autostart::Mode; using vrv::autostart::Parse;
+	Check(Parse(L"\"V:\\Steam\\battlezone2.exe\" /nointro") == Mode::None, "no flag, no start");
+	Check(Parse(L"battlezone2.exe /nointro /FAST") == Mode::PlayNow && Parse(L"battlezone2.exe -fast") == Mode::PlayNow, "/fast in any case or with -");
+	Check(Parse(L"battlezone2.exe /mpi-fast /win") == Mode::MpiNow && Parse(L"x /fast /mpi-fast") == Mode::MpiNow && Parse(L"x /mpi-fast /fast") == Mode::MpiNow, "/mpi-fast wins");
+	Check(Parse(L"battlezone2.exe /edit fast.bzn") == Mode::None && Parse(L"x /fastest") == Mode::None && Parse(L"x \"/fast\"") == Mode::PlayNow, "only the whole word counts");
+	Check(vrv::autostart::Armed(vrv::autostart::File(Mode::PlayNow)) && vrv::autostart::Armed(vrv::autostart::File(Mode::MpiNow)) && !vrv::autostart::Armed(vrv::autostart::File(Mode::None)),
+		"an armed file starts, a disarmed one does nothing");
+	{
+		const std::string armed = vrv::autostart::File(Mode::PlayNow), mpi = vrv::autostart::File(Mode::MpiNow), off = vrv::autostart::File(Mode::None);
+		int open = 0; for(char c : armed) { if(c == '{') ++open; if(c == '}') --open; }
+		Check(open == 0 && armed.find("Activate(\"|VrvPlayNowRoll\")") != std::string::npos && mpi.find("Activate(\"|VrvMpiNowRoll\")") != std::string::npos,
+			"the armed file runs the prepared start");
+		Check(off.find("CreateControl(\"VrvAutoStart\"") != std::string::npos && off.find("Activate(") == std::string::npos,
+			"the disarmed file still defines the control the menu activates, and starts nothing");
+	}
+	// Play Presets layout 2: a profile from before it moves to the new order.
+	{
+		// vrv_play_vars.cfg as New-MainMenu.ps1 writes it, slots 2 and 3.
+		std::string vars = "ConfigureVarSys()\r\n{\r\n";
+		const char *names[2] = { "Vacuum Map Pack", "Classic Duel" };
+		for(int s = 2; s <= 3; ++s)
+		{
+			vars += "\tCreateString(\"vrv.play." + std::to_string(s) + ".name\", \"" + names[s - 2] + "\");\r\n";
+			vars += "\tCreateString(\"vrv.play." + std::to_string(s) + ".seed\", \"\");\r\n";
+			for(int k = 0; k < KEY_COUNT; ++k)
+			{
+				vars += "\tCreateInteger(\"vrv.play." + std::to_string(s) + "." + KeyName(k) + "\", " + std::to_string(s == 2 && k == Map ? 3 : s) + ");\r\n";
+				vars += "\tSetIntegerRange(\"vrv.play." + std::to_string(s) + "." + KeyName(k) + "\", 0, " + std::to_string(Choices(k) - 1) + ");\r\n";
+			}
+		}
+		vars += "\tCreateInteger(\"vrv.play.layout\", 2);\r\n}\r\n";
+		// A values file as VRV wrote it before layout 2.
+		const auto legacy = [&](int def) {
+			std::string v = "// VRV writes this file: the presets of this profile (tools/New-MainMenu.ps1 pages).\r\n";
+			v += "Cmd(\"vrv.play.default " + std::to_string(def) + "\");\r\nCmd(\"vrv.play.lastmap 'gram.bzn'\");\r\nCmd(\"vrv.play.lastseed '005S-SS41'\");\r\n";
+			for(int s = 1; s <= 10; ++s)
+			{
+				v += "Cmd(\"vrv.play." + std::to_string(s) + ".name 'Mine " + std::to_string(s) + "'\");\r\n";
+				v += "Cmd(\"vrv.play." + std::to_string(s) + ".seed 'S" + std::to_string(s) + "'\");\r\n";
+				for(int k = 0; k < KEY_COUNT; ++k) v += "Cmd(\"vrv.play." + std::to_string(s) + "." + KeyName(k) + " " + std::to_string(s % Choices(k)) + "\");\r\n";
+			}
+			return v + "Cmd(\"vrv.play.restored 1\");\r\n";
+		};
+		const std::string moved = MigratePresets(legacy(4), vars);
+		const auto has = [&](const std::string &line) { return moved.find(line + "\r\n") != std::string::npos; };
+		Check(moved != legacy(4) && has(kLAYOUT_LINE), "an old values file is moved and marked with the new layout");
+		Check(has("Cmd(\"vrv.play.1.name 'Mine 1'\");") && has("Cmd(\"vrv.play.1.seed 'S1'\");"), "slot 1 keeps the player's preset");
+		Check(has("Cmd(\"vrv.play.2.name 'Vacuum Map Pack'\");") && has("Cmd(\"vrv.play.2.map 3\");") && has("Cmd(\"vrv.play.2.seed ''\");"),
+			"slot 2 is the Vacuum Map Pack starter preset");
+		Check(has("Cmd(\"vrv.play.3.name 'Classic Duel'\");") && has("Cmd(\"vrv.play.3.cpuscrap 3\");"), "slot 3 is the Classic Duel starter preset");
+		for(int s = 3; s <= 9; ++s)
+		{
+			const std::string to = std::to_string(s + 1);
+			Check(has("Cmd(\"vrv.play." + to + ".name 'Mine " + std::to_string(s) + "'\");") && has("Cmd(\"vrv.play." + to + ".seed 'S" + std::to_string(s) + "'\");"),
+				"the player's slots 3..9 move down one with their names and seeds");
+			for(int k = 0; k < KEY_COUNT; ++k)
+				Check(has("Cmd(\"vrv.play." + to + "." + KeyName(k) + " " + std::to_string(s % Choices(k)) + "\");"), "every value moves with its slot");
+		}
+		Check(moved.find("'Mine 2'") == std::string::npos && moved.find("'Mine 10'") == std::string::npos, "the old slots 2 and 10 give way");
+		for(int s = 1; s <= 10; ++s)
+		{
+			int lines = 0; const std::string key = "Cmd(\"vrv.play." + std::to_string(s) + ".";
+			for(size_t at = moved.find(key); at != std::string::npos; at = moved.find(key, at + 1)) ++lines;
+			Check(lines == 2 + KEY_COUNT, "every slot has its name, seed and each setting once");
+		}
+		Check(has("Cmd(\"vrv.play.default 5\");") && has("Cmd(\"vrv.play.lastmap 'gram.bzn'\");") && has("Cmd(\"vrv.play.lastseed '005S-SS41'\");"),
+			"PLAY NOW keeps its preset, last map and seed");
+		Check(moved.find(kLAYOUT_LINE) < moved.find("Cmd(\"vrv.play.restored 1\");"), "the layout is set before the values count as restored");
+		Check(MigratePresets(moved, vars) == moved, "a moved file is not moved again");
+		for(const auto &d : std::vector<std::pair<int, int>>{ { 1, 1 }, { 2, 2 }, { 3, 4 }, { 9, 10 }, { 10, 10 } })
+			Check(MigratePresets(legacy(d.first), vars).find("Cmd(\"vrv.play.default " + std::to_string(d.second) + "\");\r\n") != std::string::npos,
+				"the PLAY NOW slot follows its preset");
+		Check(MigratePresets("", vars).empty() && MigratePresets("// nothing\r\n", vars) == "// nothing\r\n", "an empty or foreign file is left alone");
+		{
+			std::string unnamed = legacy(1);
+			for(int s = 7; s <= 9; ++s)
+			{
+				const std::string from = "'Mine " + std::to_string(s) + "'", to = "'Slot " + std::to_string(s) + " (Random)'";
+				unnamed.replace(unnamed.find(from), from.size(), to);
+			}
+			unnamed.replace(unnamed.find("'Mine 6'"), 8, "'Slot 7 (Random)'");
+			const std::string renamed = MigratePresets(unnamed, vars);
+			Check(renamed.find("Cmd(\"vrv.play.8.name 'Slot 8 (Random)'\");") != std::string::npos && renamed.find("Cmd(\"vrv.play.10.name 'Slot 10 (Random)'\");") != std::string::npos,
+				"an untouched empty slot is named after the slot it moves to");
+			Check(renamed.find("Cmd(\"vrv.play.7.name 'Slot 7 (Random)'\");") != std::string::npos, "a name the player typed stays as typed");
+		}
+		Check(moved.find('{') == std::string::npos, "values stay plain commands");
+		for(unsigned char c : moved) Check(c < 127, "the moved file is ASCII");
+		Check(std::string(kLAYOUT_LINE) == "Cmd(\"vrv.play.layout " + std::to_string(kPRESET_LAYOUT) + "\");", "the marker names the current layout");
+	}
+	// The page a menu trip returns to.
+	{
+		using vrv::autostart::Entry; using vrv::autostart::Page;
+		Check(Entry(Page::Main) == "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n" &&
+			Entry(Page::MapCreator).find("Cmd(\"iface.fadein ShellVrvMaps\");") != std::string::npos, "a guide trip returns to Map Creator, others to the main screen");
+		const std::string pool = Entry(Page::MapPool);
+		Check(pool.find("Cmd(\"iface.fadein ShellInstant\");") < pool.find("Cmd(\"iface.activate VrvPoolPanel\");") && pool.find("Cmd(\"iface.activate VrvPoolPanel\");") != std::string::npos,
+			"a pool trip returns to Instant Action with the pool editor over it");
+	}
+	// Play Presets map pools (T-434).
+	{
+		const auto catalogue = ParseMaps("braveliltoaster.bzn|1|1\ngram.bzn|1|1\nWireless.bzn|1|1\nbig.bzn|4|0\nduel.bzn|1|0\nffa.bzn|6|0\n");
+		const Pools defaults = DefaultPools(catalogue);
+		Check(!defaults.stored && defaults.slot[2].size() == 3 && defaults.slot[2][2] == "Wireless.bzn", "Vacuum Map Pack starts with vacuum34's own maps");
+		for(int s = 1; s <= 10; ++s) if(s != 2) Check(defaults.slot[s].empty(), "every other starter slot draws from every map");
+		Pools p = ParsePools("# x\r\n2|gram.bzn, WIRELESS.bzn,gram.bzn,bad name.bzn,..\\x.bzn\r\n5|\r\n11|big.bzn\r\n0|big.bzn\r\n");
+		Check(p.stored && p.slot[2].size() == 2 && p.slot[2][0] == "gram.bzn" && p.slot[2][1] == "WIRELESS.bzn", "a stored pool keeps its safe maps once each");
+		Check(p.slot[5].empty() && p.slot[1].empty(), "an empty line means every map");
+		Check(!ParsePools("").stored && !ParsePools("# only a comment\r\nnot a line\r\n").stored, "no slot line means nothing stored");
+		const Pools back = ParsePools(FormatPools(p));
+		for(int s = 1; s <= 10; ++s) Check(back.slot[s] == p.slot[s], "a stored pool reads back the same");
+		Check(back.stored, "a written file counts as stored, even with empty pools");
+		const auto pooled = PoolMaps(catalogue, p.slot[2]);
+		Check(pooled.size() == 2 && pooled[0].file == "gram.bzn" && pooled[1].file == "Wireless.bzn", "a pool draws from its maps in catalogue order and spelling");
+		Check(PoolMaps(catalogue, {}).size() == catalogue.size() && PoolMaps(catalogue, { "gone.bzn" }).size() == catalogue.size(), "an empty or uninstalled pool draws from every map");
+		std::vector<std::string> pool;
+		Check(SetInPool(pool, catalogue, "WIRELESS.BZN", true) && pool == std::vector<std::string>{ "Wireless.bzn" }, "a map is added in the catalogue's spelling");
+		Check(!SetInPool(pool, catalogue, "wireless.bzn", true) && pool.size() == 1, "a map is in the pool once");
+		Check(!SetInPool(pool, catalogue, "missing.bzn", true) && !SetInPool(pool, catalogue, "", true) && pool.size() == 1, "only catalogue maps join a pool");
+		Check(!SetInPool(pool, catalogue, "gram.bzn", false) && SetInPool(pool, catalogue, "Wireless.bzn", false) && pool.empty(), "removing takes out only a map that is there");
+		// The draw takes its map from the pool, and the Map setting picks within it.
+		Preset ffaPreset; ffaPreset.value[Map] = 2;
+		for(uint32_t seed = 0; seed < 400; ++seed)
+		{
+			Check(Draw(Preset(), seed, PoolMaps(catalogue, defaults.slot[2]), "").map != "big.bzn", "a pooled draw stays in the pool");
+			const auto r = Draw(ffaPreset, seed, PoolMaps(catalogue, { "gram.bzn", "big.bzn" }), "");
+			Check(r.map == "big.bzn", "Random FFA picks the pool's FFA map");
+		}
+		// The editor's list file.
+		const std::string poolList = PoolListFile(2, "Vacuum \"Map\" Pack", { "gram.bzn", "Wireless.bzn" });
+		int nesting = 0; for(char c : poolList) { if(c == '{') ++nesting; if(c == '}') --nesting; Check(nesting >= 0, "the pool list's braces never close early"); }
+		Check(nesting == 0 && poolList.find("CreateControl(\"VrvPoolList\", \"WINDOW\")") != std::string::npos && poolList.find("UseVar(\"vrv.ui.text\");") != std::string::npos,
+			"the pool list is one root window with a list that has a variable");
+		Check(poolList.find("AddTextItem(\"0\", \"Slot 2 Vacuum Map Pack: 2 maps\");") != std::string::npos && poolList.find("AddTextItem(\"2\", \"  Wireless.bzn\");") != std::string::npos,
+			"the pool list names the slot and each of its maps");
+		Check(PoolListFile(4, "FFA Brawl", {}).find("every map (the pool is empty)") != std::string::npos && PoolListFile(0, "", {}).find("Press Map pool") != std::string::npos,
+			"an empty pool says it draws from every map");
+		for(unsigned char c : poolList) Check(c < 127, "the pool list is ASCII");
+	}
+	// Map Creator's guide buttons: trip numbers to Steam pages.
+	{
+		using namespace vrv::guides;
+		Check(kCOUNT == 11 && !ForTrip(kTRIP_BASE - 1) && !ForTrip(kTRIP_BASE + kCOUNT) && !ForTrip(1) && !ForTrip(2) && !ForTrip(3), "only guide trips open a page");
+		std::set<std::string> ids;
+		for(int i = 0; i < kCOUNT; ++i)
+		{
+			const Guide *g = ForTrip(kTRIP_BASE + i);
+			Check(g == &kGUIDES[i] && std::strlen(g->id) == 10 && std::strspn(g->id, "0123456789") == 10 && ids.insert(g->id).second, "each guide is one Workshop id");
+			Check(Url(*g) == std::string("https://steamcommunity.com/sharedfiles/filedetails/?id=") + g->id, "a guide opens its Workshop page");
+		}
+	}
+	std::printf("PASS: %d PLAY NOW draw checks.\n", checks);
+}

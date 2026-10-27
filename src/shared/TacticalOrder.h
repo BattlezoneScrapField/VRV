@@ -4,7 +4,7 @@
 #include <vector>
 
 namespace VrvOrders {
-enum Action { Hunt = 1, Defend, Secure, Role, Follow };
+enum Action { Hunt = 1, Defend, Secure, Role, Follow, AutoDeploy };
 // An already authorized simulation command. Units are local resolved handles,
 // never wire identities. Collection, sender authentication and scheduling are
 // adapter responsibilities. Application must validate current ownership again.

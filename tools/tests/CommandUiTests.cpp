@@ -34,6 +34,7 @@ static bool distinctWorldHandles = false;
 static Handle HandleFor(int sequence) { return sequence | (distinctWorldHandles ? (world + 1) << 20 : 0); }
 static Object &ObjectFor(Handle h) { return objects[(h & 0xFFFFF) - 1]; }
 static std::vector<Handle> roleOrders;
+static std::vector<Handle> deployOrders;
 static const char *row2 = "Go To Nav";
 static const char *row1 = "Follow Me";
 static const char *row6 = "";
@@ -117,6 +118,7 @@ static void GetPosition(Handle,Vector& p) {p=Vector();}
 static void Attack(Handle,Handle,int) {++reactiveAttacks;}
 bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
 static void SetCommand(Handle h, int command, int priority) {
+	if(command==CMD_DEPLOY) {Check(priority==0,"AutoDeploy uses manual priority");deployOrders.push_back(h);ObjectFor(h).command=command;return;}
 	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
 	if(!strcmp(ObjectFor(h).cls,"CLASS_APC")) return; // Native APC can consume unsupported Hunt before the next dispatch tick.
 	roleOrders.push_back(h);
@@ -130,6 +132,7 @@ static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
 static bool IsSquadCraft(Handle) {return false;}
 static bool IsDeployed(Handle) {return false;}
 static bool GetObjInfo(Handle h, int, char *Out) { strcpy_s(Out, 64, ObjectFor(h).cls); return true; }
+#include "RecyclerDeploy.h"
 static void CleanODFName(char*) {}
 static bool GetODFStringInherited(const char*,const char *section,const char *key,char *out,size_t size) {
 	// Recyclers have an original CraftClass deploy acknowledgement but no
@@ -237,7 +240,7 @@ int main()
 		Check(vrv::marker::selectedSlot==0,"closed panel clears local marker number");
 		objects.clear();values.clear();visible.clear();active.clear();network=false;
 	}
-	for(int i=0;i<5;++i) commandCRC[i]=100+i;
+	for(size_t i=0;i<sizeof(commandCRC)/sizeof(commandCRC[0]);++i) commandCRC[i]=100+static_cast<unsigned long>(i);
 	for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
 	for(bool mpi:{false,true}) for(int key:{6,7,8}) for(bool timerBeforeDigit:{false,true}) {
 		UnitOrders selectionUi;selectionUi.m_HealVars=true;
@@ -1283,5 +1286,35 @@ int main()
 		fixtureKeys[0x11]=0;menuClient.PollForcedGoto();world=0;
 	}
 	vrv::orders::stream.Clear();vrv::orders::rules={};
+	{
+		auto deployOwner=std::make_unique<UnitOrders>();auto& deployUi=*deployOwner;deployUi.m_HealVars=true;
+		network=false;world=0;row2="Go To Nav";visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		objects={{1,"CLASS_RECYCLERVEHICLE",true}};
+		deployUi.UpdateCommandPanel();
+		Check(active["VrvCommand4"] && vrv::input::RowListed(4),"undeployed recycler offers player-controlled AutoDeploy in slot4");
+		deployOrders.clear();
+		for(int i=0;i<50;++i) {deployUi.UpdateCommandPanel();deployUi.ApplyTacticalInput(30);}
+		Check(deployOrders.empty(),"startup, selection and periodic UI updates never deploy a recycler");
+		commandContextCRC[4]=commandCRC[5];
+		Check(!NativeCommandInput(commandCRC[5]),"keyboard AutoDeploy retains original native dispatch");
+		objects[0].selected=false;deployUi.ApplyTacticalInput(30);
+		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once using the pre-dispatch captured recycler");
+		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1,"drained slot4 has no implicit retry");
+		objects[0].selected=true;deployUi.UpdateCommandPanel();
+		Check(deployUi.NativeCommandKey(4),"GUI AutoDeploy uses the same published row4 queue");
+		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
+		row2="Scavenger";deployUi.UpdateCommandPanel();
+		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"production and member submenus keep native slot4");
+		row2="Go To Nav";
+		objects={{1,"CLASS_WINGMAN",true}};deployUi.UpdateCommandPanel();
+		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"ordinary combat craft keep native Hold in slot4");
+		network=true;world=0;objects={{1,"CLASS_RECYCLERVEHICLE",false},{2,"CLASS_RECYCLERVEHICLE",false}};
+		const size_t prior=deployOrders.size();
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,2},nativeTurn++);
+		Check(deployOrders.size()==prior+1 && deployOrders.back()==HandleFor(2),"native MPI history deploys the authenticated remote recycler");
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);
+		Check(deployOrders.size()==prior+1,"remote AutoDeploy cannot command a foreign recycler");
+		deployUi.ClearTacticalInput();vrv::orders::stream.Clear();network=false;
+	}
 	printf("PASS: %d executed slider-boundary, native MPI and command-panel transition checks.\n", checks);
 }

@@ -69,6 +69,7 @@ bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int
 bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTurn,MAX_TRUCKS) : Write(m_OrderTurn,MAX_TRUCKS); }
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
+bool UnitOrders::NativeCommandKey(int) {return false;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
 void UnitOrders::UpdateCommandPanel(bool UiEvent) {if(UiEvent) ++panelRefreshes;}
 void UnitOrders::FollowAimed(int) {}

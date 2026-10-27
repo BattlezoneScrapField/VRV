@@ -2,6 +2,47 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- Undeployed recycler vehicles offer **AutoDeploy on command slot 4**. They
+  remain mobile at game start until the player requests deployment. The order
+  uses native placement at player priority, without repeated transform writes
+  that could lift the vehicle and produce an elevated terrain foundation.
+  Keyboard and mouse use the same captured selection and native MPI history;
+  other units retain their normal Hold command.
+- Map Creator works as one page. Its buttons sat in section windows while
+  their handlers were one level up, and the shell delivers a button's event
+  to its direct parent only, so "Choose a map in Instant Action" did nothing;
+  `Test-MainMenu.ps1` now checks every event against the control's parent
+  (the old global check passed the bug). The template and setting rows that
+  did nothing yet are off the page until the starter templates open real
+  maps. General BlackDragon's ten guides and the VSR page are buttons: the
+  menu trip opens the page in the Steam overlay (Steam's browser, then the web
+  browser, when the overlay is off) and returns to Map Creator
+  (`GuideLinks.h`). VRV's pages use their own colour groups, soft text on dark
+  plum, instead of the stock white on black.
+- Play Presets: slot 2 is **Vacuum Map Pack**, a duel on one of vacuum34's
+  ten maps (Map: VRV maps; medium computer, large own force, standard bases,
+  VSR plans, medium aces, sniper at start, no respawn). Classic Duel moved to
+  slot 3 and the other starter presets down one, to slot 7. A profile saved
+  in the old order is moved once at game start (`MigratePresets`, marker
+  `vrv.play.layout 2`): the player's slots 3..9 move with their values, the
+  PLAY NOW slot follows its preset.
+- Every Play Presets slot has its own **map pool**: "Map pool with previews"
+  opens Instant Action with a pool panel over its settings. The player picks
+  a map in the list (its preview shows as always) and adds or removes it,
+  empties the pool (every map) or takes vacuum34's ten maps; each change is
+  a short menu trip (the shell cannot copy a variable). PLAY NOW draws only
+  from the slot's pool, and the Map setting picks within it. Pools live in
+  `addon\VRV Menu\vrv_play_pools.txt`; Vacuum Map Pack starts with the ten
+  vacuum34 maps.
+- Runtime cache collection preserves a running process's mounted files even
+  after its mission DLL unloads. Returning through the PLAY NOW preset trip
+  no longer deletes cfg files that the engine still has in its file index.
+- Defense caches immutable weapon-definition ranges while continuing to read
+  each actor's current equipment. Mission initialization and load clear the
+  derived cache. Coincident same-class objects use their shared sequence as
+  the final scan-order key, preventing peer-local enumeration from choosing
+  different registry orders. Native-call budgets and reversed-enumeration
+  controls execute the production methods against their failing preimages.
 - `EngineBuildQueue` guards the two native production-queue class reads that
   fault when a saved or cancelled build left a null front class. The start path
   hands the invalid queue to the engine's own no-refund cancellation, the

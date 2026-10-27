@@ -1,0 +1,56 @@
+MAP EDITOR HOTKEYS (VRV)
+
+VRV adds these when the editor opens (Ctrl+E in a running map). Plain number keys and letters stay the game's own, so nothing changes outside the editor.
+
+BRUSH SIZE (height and texture brush together)
+Shift+1   4 x 4
+Shift+2   8 x 8
+Shift+3   16 x 16
+Shift+4   32 x 32
+Shift+5   64 x 64
+Shift+6   128 x 128
+
+BRUSH SHAPE
+Shift+Q   square
+Shift+W   circle
+Shift+E   cone
+Shift+R   bell
+
+BRUSH MODE
+Shift+A   paint (set to the foreground value)
+Shift+S   spray (paint softly, builds up)
+Shift+D   raise (add on top)
+Shift+F   blend (smooth what is there)
+Shift+G   eyedrop (pick the value under the cursor)
+
+PRESSURE
+Shift+Z   10 (soft)
+Shift+X   20 (normal)
+Shift+C   50 (strong)
+Shift+V   100 (full)
+
+TOOLS
+Alt+H     Height tool
+Alt+T     Texture tool
+Alt+O     Object tool
+Alt+P     object: place      Alt+M  object: move
+Alt+X     object: erase      Alt+Y  object: eyedrop (copy a placed object)
+Alt+F     fill the whole map with the height foreground
+Alt+G     fill the whole map with the texture foreground
+
+VIEW
+Alt+W     wireframe on/off
+Alt+1     visibility 250 m        Alt+2   400 m
+Alt+3     visibility 600 m        Alt+4   1000 m (see the whole map)
+Mouse wheel  zoom the editor camera
+Shift+F9  path view (paths, start points)  -  see "Shift+F9 guide"
+Shift+F1  back to the cockpit view
+
+THE GAME'S OWN KEYS THAT STILL WORK
+Ctrl+E    open / close the editor
+Ctrl+Z    undo        Ctrl+Y   redo
+Ctrl+S    save game (not the map: save the map with the editor's Save button)
+Ctrl+F12  quick save
+Alt+P     pause (outside the editor)
+
+A good rhythm: Shift+5 and Shift+D to raise hills, Shift+3 and Shift+F to smooth them, Shift+2 and Shift+A to paint roads and pads flat, Alt+T and Shift+4 to texture, Alt+O to drop pools and props, Shift+F9 to place paths, then Save.

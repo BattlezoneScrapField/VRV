@@ -2127,6 +2127,7 @@ void Strategy02::ExecuteCapture(void)
 
 void Strategy02::Execute(void)
 {
+	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
 	EnsureWorkshopRuntimeUi();
 	if (!m_DidInit)
 	{
@@ -2135,10 +2136,10 @@ void Strategy02::Execute(void)
 #ifndef EDITOR
 
 	// If Recycler invulnerability is on, then does the job of it.
-	ExecuteRecyInvulnerability();
+	{vrv::motion::Scope phase(vrv::motion::Phase::RecyInvulnerability,timingWorld,m_ElapsedGameTime);ExecuteRecyInvulnerability();}
 
 	// Check for absence of recycler & factory, gameover if so.
-	ExecuteCheckIfGameOver();
+	{vrv::motion::Scope phase(vrv::motion::Phase::Gameover,timingWorld,m_ElapsedGameTime);ExecuteCheckIfGameOver();}
 
 	// Do this as well...
 	UpdateGameTime();
@@ -2162,6 +2163,7 @@ void Strategy02::Execute(void)
 	// ivar119: note every player's ship; the protection a pilot has left
 	// stops counting while its player is away.
 	{
+		vrv::motion::Scope phase(vrv::motion::Phase::PlayerRestore,timingWorld,m_ElapsedGameTime);
 		int InvulnerableTicks[MAX_TEAMS];
 		for(int t = 0; t < MAX_TEAMS; ++t)
 		{
@@ -2176,8 +2178,10 @@ void Strategy02::Execute(void)
 		ExecuteCapture();
 
 // If FFA mode is on, run this. -GBD
-	if(!IsTeamplayOn())
+	if(!IsTeamplayOn()) {
+		vrv::motion::Scope phase(vrv::motion::Phase::ScavengerManagement,timingWorld,m_ElapsedGameTime);
 		ScavengerManagementCode(); // Scavenger Management, yay.
+	}
 
 #endif // #ifndef EDITOR
 }

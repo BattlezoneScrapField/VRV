@@ -27,6 +27,8 @@ decompiled/
 # Locally imported maps and upstream shell pages are reference inputs only.
 /mod/Data/Maps/
 /mod/Data/Config/Shell/bzshell_multi*.cfg
+# VRV's own (tools/New-MainMenu.ps1): no unit limit warning before an MPI start.
+!/mod/Data/Config/Shell/bzshell_multi_warn_unit.cfg
 
 # Splash screen 8 is VSR's own intro (workshop/PERMISSIONS.md): it stays local
 # until the VSR team allows it; vacuum34's other splash art is tracked.
@@ -40,6 +42,9 @@ decompiled/
 
 # Windows folder settings written by Explorer and cloud sync tools.
 desktop.ini
+
+# Python bytecode the map tools leave beside their scripts.
+__pycache__/
 
 # Third-party audio (Unreal Tournament announcer) kept for local trials only:
 # 8.8 MB of someone else's sound files, nothing in src/ reads them yet.

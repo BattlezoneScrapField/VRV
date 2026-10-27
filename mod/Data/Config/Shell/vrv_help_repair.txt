@@ -1,0 +1,24 @@
+THE MAP DOES NOT SHOW IN THE LIST
+- It needs a .inf next to the .bzn with the same name. Copy one from a map of the same kind and change missionName.
+- The folder must be under addon (or a mod): Documents\My Games\Battlezone Combat Commander\VRV\addon\Maps\<name>\.
+
+THE GAME CLOSES OR SAYS "Damaged or invalid save file" WHILE LOADING
+- A file of the set is missing or from another map: .bzn, .trn, .ter, .sky, .wat, .hg2 must share one name.
+- The .bzn names a mission DLL that is not installed (dllName). Strategy maps use strategy02.dll, IA maps instant.dll.
+- Saved by a newer game version (2.0.206+) and opened in 2.0.185: re-save it in 2.0.185.
+
+NOBODY SPAWNS / THE COMPUTER DOES NOTHING
+- Player_1 or Enemy_11 is missing or misspelled (Shift+F9 shows the names; case does not matter, spelling does).
+- The start point is on a slope, in water or outside edge_path.
+- No scrap pools near the computer's start.
+
+UNITS DRIVE OFF THE MAP OR GET STUCK AT THE EDGE
+- edge_path missing or not closed. Draw it a few cells inside the edge and close the loop.
+
+IT LOOKS BLACK, FLAT OR FOGGED
+- Sky/fog colour or VisibilityRange too low in the .TRN ([NormalView] VisibilityRange 400 or more).
+- A TileTexture name in the .TRN does not exist: use a texture from the same world (mars, ice, ...).
+
+STILL BROKEN
+- Open the game log (Documents\My Games\Battlezone Combat Commander\Battlezone *.log) and search for ERR: it names the file that failed.
+- Start again from the last good copy: save under new names (mymap_v2, mymap_v3) so one bad save never costs the map.

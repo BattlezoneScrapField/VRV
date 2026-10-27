@@ -1,0 +1,35 @@
+MAP CREATOR: YOUR FIRST MAP IN 10 STEPS
+
+1. Map Creator > Start a map: press "Choose a map in Instant Action", pick a map close to what you want and press Launch.
+2. The map loads. Press Ctrl+E: the editor opens. Press Save at once and give it a NEW name (letters, digits and _ only, no spaces). Ctrl+E again goes back to driving, so you can test as you build.
+3. Shape the land with the Height tool (top bar "Height").
+4. Paint it with the Texture tool ("Texture").
+5. Tint it with "Color" (vertex colours make depth and dirt).
+6. Add water ("Water"), sky ("Sky", "Stars", "Rain"), fog ("Fog") and light ("Environ").
+7. Place objects ("Object"): scrap pools first (one per base plus contested ones), then props, rocks and buildings.
+8. Press Shift+F9 and place the paths (Player_1, Enemy_11, edge_path, patrols, stages). See "Shift+F9 guide".
+9. Press "Save" in the editor's top bar. Save often; Undo (Ctrl+Z) and Redo (Ctrl+Y) are there too.
+10. Quit to the menu and start the map from Instant Action to play it. My maps tells where it is kept.
+
+THE EDITOR'S TOP BAR
+Height - raise and lower the ground. Width/Depth is the brush size (Shift+1..6), Shape is square, circle, cone or bell, Mode is how it applies (paint sets an exact height, spray adds softly, raise adds, blend smooths, eyedrop picks). Pressure is the strength. Foreground is the height you paint with, Background the height for the right mouse button. "Fill with Foreground" sets the whole map.
+Color - paint vertex colour onto the ground with the same brush controls.
+Texture - paint the terrain's tile textures. Up to 17 tile slots (TileTexture0 ... TileTexture16 in the .TRN, per GBD's docs). Foreground/Background choose the tile; layers blend tiles.
+Water - water planes, their height, colour and texture.
+Environ - light, sun and ambient colour; export of terrain.
+Object - place, move, erase and copy objects: pick a list, pick an item, click on the map. Team and skill are set before placing. Objects of team 0 are neutral. VRV adds a panel left of the list: Hadean and Cerberi units, base buildings and powerups (pick a tab, pick an item, place it like any other).
+Path - opens the path tools (same as Shift+F9).
+Fog / Sky / Rain / Stars - atmosphere. Low graphics settings can hide fog and sky: use the Low/Med/High buttons at the top left to check how others will see the map.
+Load / Save / Undo / Redo - load another map, save this one, step back and forward.
+Visibility Range - how far you can see while editing. 1000 m shows the whole map; set what players should see in Fog.
+Solid / Wire - draw the ground solid or as a wireframe. Height / Color - show heights or colours.
+
+GOOD HABITS
+- Build the land first, textures second, objects third, paths last.
+- Keep bases on flat ground; tanks and buildings need it.
+- Test drive every route between bases with Ctrl+E.
+- Save under a new name before big changes: My maps keeps them all.
+- Small maps (1024 m) play fast and are easy to finish. Start small.
+
+WHAT GOES WHERE
+Your saved map is several files with the same name: .bzn (objects and paths), .trn (settings, textures, sky), .ter (heights and tiles), .sky, .wat, .hg2 and a .inf for the menus. Keep them together.

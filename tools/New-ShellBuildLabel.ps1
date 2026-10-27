@@ -34,3 +34,6 @@ $caption="VRV $Version";if($TestTag) {$caption+=" TEST $TestTag"}
 $wrapper=$wrapper.Replace('ITEM_ID',$ItemId).Replace('BUILD_VERSION',$Version).Replace('TEST_CONTROL',$testControl).Replace('BUILD_CAPTION',$caption)
 [IO.File]::WriteAllText((Join-Path $shell 'vrv_shell_build_label.cfg'),$wrapper+"`r`n",[Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path $DataDir 'Config/vrv_build.txt'),$caption+"`r`n",[Text.Encoding]::ASCII)
+# VRV's own main menu shows the same caption above the game's version line.
+$menuVars="// VRV: the build caption on the main screen (New-ShellBuildLabel.ps1).`r`nConfigureVarSys()`r`n{`r`n`tCreateString(`"vrv.build.caption`", `"$caption`");`r`n`tCreateString(`"vrv.ui.text`", `"`");`r`n}`r`n"
+[IO.File]::WriteAllText((Join-Path $shell 'vrv_shell_build.cfg'),$menuVars,[Text.Encoding]::ASCII)

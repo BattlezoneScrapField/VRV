@@ -52,6 +52,9 @@ static void PrepareNativeBuildQueue() {}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
+// ChecksumTraceTests executes the opt-in observer; keep routing isolated
+// from its process-memory hooks while extracting the actual exported Load.
+namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
 template<class T> void SetPreSnipeCallback(T) {}
 template<class T> void SetPreOrdnanceHitCallback(T) {}

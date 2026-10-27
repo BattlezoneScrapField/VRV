@@ -6,6 +6,7 @@
 #include "BaseLayout.h"
 #include "NativeOrderStream.h"
 #include "VrvPreferences.h"
+#include "MotionTrace.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -603,6 +604,7 @@ Vector CpuDirector::BaseFront(int Team, const Vector &Home) const
 
 bool CpuDirector::PrepareBaseLayout(int k, const char *AIPFile)
 {
+	vrv::motion::Scope timing(vrv::motion::Phase::BaseLayout,vrv::motion::trace.Enabled()?GetCurWorld():-1,m_TurnCounter);
 	if(!AIPFile || !AIPFile[0] || k<0 || k>=m_NumCPUs || m_CPUDefeated[k]) return false;
 	const int team=m_CPUTeamNum[k];
 	Handle base=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
@@ -1024,6 +1026,8 @@ Handle CpuDirector::NearestSiegeEnemy(int k) const
 
 bool CpuDirector::Execute(int TPS)
 {
+	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
+	vrv::motion::Scope timing(vrv::motion::Phase::Director,timingWorld,m_TurnCounter);
 	++m_TurnCounter;
 	bool changed = false;
 	if(TPS>0)
@@ -1049,13 +1053,13 @@ bool CpuDirector::Execute(int TPS)
 	}
 
 	// Orders before this are the player's, the ones until AfterOrders VRV's.
-	m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);
-	m_Ai.Execute(TPS);
-	m_Tactics.Execute(m_TurnCounter, TPS);
-	m_Portals.Execute(TPS);
-	m_Attachments.Execute();
-	m_World.Execute(TPS);
-	m_Carriers.Execute(TPS);
+	{vrv::motion::Scope phase(vrv::motion::Phase::Radio,timingWorld,m_TurnCounter);m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);}
+	{vrv::motion::Scope phase(vrv::motion::Phase::AiDispatch,timingWorld,m_TurnCounter);m_Ai.Execute(TPS);}
+	{vrv::motion::Scope phase(vrv::motion::Phase::CpuTactics,timingWorld,m_TurnCounter);m_Tactics.Execute(m_TurnCounter, TPS);}
+	{vrv::motion::Scope phase(vrv::motion::Phase::Portals,timingWorld,m_TurnCounter);m_Portals.Execute(TPS);}
+	{vrv::motion::Scope phase(vrv::motion::Phase::Attachments,timingWorld,m_TurnCounter);m_Attachments.Execute();}
+	{vrv::motion::Scope phase(vrv::motion::Phase::WorldRules,timingWorld,m_TurnCounter);m_World.Execute(TPS);}
+	{vrv::motion::Scope phase(vrv::motion::Phase::Carriers,timingWorld,m_TurnCounter);m_Carriers.Execute(TPS);}
 	// Easy computers: the pod marker for a hurt player (local games only).
 	m_Orders.SetPodHint((m_Tactics.GetBrain() == CpuTactics::EASY) && m_Tactics.IsConfigured() && !IsNetworkOn());
 	m_Orders.Execute(TPS);
@@ -1066,8 +1070,9 @@ bool CpuDirector::Execute(int TPS)
 		}
 	// The Esc menu's APC ground wait (the local or sole-host menu only).
 	m_Ai.SetApcWaitSeconds(m_Orders.ApcWaitSeconds());
-	m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);
+	{vrv::motion::Scope phase(vrv::motion::Phase::Radio,timingWorld,m_TurnCounter);m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);}
 	{
+		vrv::motion::Scope phase(vrv::motion::Phase::Aces,timingWorld,m_TurnCounter);
 		int group[MAX_TEAMS];
 		for(int t = 0; t < MAX_TEAMS; ++t)
 			group[t] = HoverAces::NO_GROUP;

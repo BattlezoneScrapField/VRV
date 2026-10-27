@@ -19,6 +19,7 @@ $dll = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\DllBase.cpp'))
 if (-not $RuntimeOnly) {
 $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(.*?\n\}').Value
 Assert ($execute.Contains('const bool localInputs = !IsNetworkOn();')) 'MPI must separate local input from simulation.'
+Assert (-not $execute.Contains('vrv::recycler::Step(')) 'Recycler placement requires a player command; Execute must not run an implicit deploy controller.'
 foreach ($guard in @('localAutomation && m_MenuOptions', 'localInputs && (IFace_GetInteger(kPOD_VAR)',
 	'localInputs && (IFace_GetInteger(kFORCE_GOTO_VAR)', 'localInputs && ((GetAsyncKeyState(',
 	'localInputs ? IFace_GetInteger(kDEFEND_VAR)', 'localInputs ? IFace_GetInteger(kSECURE_VAR)',
@@ -198,6 +199,9 @@ if (-not $vcvars -or -not (Test-Path -LiteralPath $vcvars)) { throw 'MSVC Build 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('VRV-mpi-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+	# CommandUiTests supplies the public command constants before including
+	# the production recycler request helper.
+	[IO.File]::WriteAllText((Join-Path $work 'AiCmds.h'),"#pragma once`r`n",[Text.Encoding]::ASCII)
 	$fixture = Join-Path $PSScriptRoot 'tests\SkirmishLayoutTests.cpp'
 	$shared = Join-Path $repo 'src\shared'
 	$exe = Join-Path $work 'layout.exe'
@@ -358,7 +362,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	foreach($signature in @('static std::set<int> &RadioSelection(', 'void UnitRadio::ObserveSelection(', 'static bool SelectedForRadio(')) { $uiImplementation += "`n" + (Method $radio $signature) }
 	$uiImplementation += "`n" + (Method $radio 'int UnitRadio::ReportFor(') + "`n" + (Method $radio 'const char *UnitRadio::Wav(')
 	[IO.File]::WriteAllText((Join-Path $work 'mpi_ui_impl.inc'), $uiImplementation, [Text.UTF8Encoding]::new($false))
-	$nativeObserver=[regex]::Match($dll,'(?s)unsigned long commandCRC\[5\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
+	$nativeObserver=[regex]::Match($dll,'(?s)unsigned long commandCRC\[\d+\]=\{\};.*?(?=void PrepareNativeCommands\(\))').Value
 	if(-not $nativeObserver) {throw 'Production native observer boundary missing.'}
 	[IO.File]::WriteAllText((Join-Path $work 'native_commands_impl.inc'),$nativeObserver,[Text.UTF8Encoding]::new($false))
 	$instantPath=if($InstantSource) {(Resolve-Path -LiteralPath $InstantSource).Path} else {Join-Path $repo 'src/instant/InstantMission.cpp'}

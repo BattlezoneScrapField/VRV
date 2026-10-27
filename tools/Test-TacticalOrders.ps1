@@ -16,6 +16,8 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Test-MpiDifficulty.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineEvents.ps1')
 & (Join-Path $PSScriptRoot 'Test-ObjectTrace.ps1')
+& (Join-Path $PSScriptRoot 'Test-ChecksumTrace.ps1')
+& (Join-Path $PSScriptRoot 'Test-RecyclerDeploy.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineBuildQueue.ps1')
 & (Join-Path $PSScriptRoot 'Test-LocalSettings.ps1')
 & (Join-Path $PSScriptRoot 'Test-NativeMissionRouter.ps1')

@@ -152,6 +152,8 @@ public:
 	static bool ReachableGround(const Vector &From, const Vector &Wanted, Vector &Out);
 	static bool BaseBuildingSite(const Vector &Home, const Vector &Front, int Role, int Slot,
 		const std::vector<Vector> &Occupied, Vector &Out);
+	// Shared facing for perimeter positions and automatic recycler deployment.
+	Vector EnemySide(int Team, const Vector &Pool) const;
 
 	bool SaveTail(bool missionSave);
 	// TurretsBefore311: the turrets are saved as VRV 0.3.10 and before saved
@@ -362,7 +364,6 @@ private:
 	Handle BaseAnchor(int Team, const Vector &Near) const;
 	bool IsBaseClass(const char *ObjClass) const;
 	int BaseFortifications(int Team, const Vector &Home, float Radius = 350.0f) const;
-	Vector EnemySide(int Team, const Vector &Pool) const;
 	bool TransferRuntime(bool Loading, bool Legacy = false, bool TurretsBefore311 = false);
 
 	std::vector<Unit> m_Unit;

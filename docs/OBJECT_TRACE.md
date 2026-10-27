@@ -34,6 +34,19 @@ loads (`SyncPacket`, `RequestSTJoinLoad`) separately; lost-reference counts
 alone do not establish a network resync loop or prove its cause. Likewise,
 an optional missing AIP Lua companion alone does not justify adding a script.
 
+For a direct peer comparison, `vrv_sync_trace.enable.txt` in each profile's
+`addon` enables `SyncTrace`. At the world-zero boundary it records shared
+object sequences, commands, targets, position, orientation, velocity, hull
+and ammunition every 30 simulation turns. Compare equal native turns, not
+wall times or a rendered prediction world. Each frame reports its object
+count and truncation; the observer stops after 1800 frames and includes at
+most 256 craft/person records per frame. It never issues orders or changes
+saved state. Remove the marker after closing the games to disable it.
+
+The opt-in `MotionTrace` timings also separate CPU director, base placement,
+AI dispatch, tactics, radio, aces and mission checks. Their elapsed durations
+include native calls and scheduling waits; they are not CPU-only profiles.
+
 `tools/Test-ObjectTrace.ps1` executes the production observer at its real x86
 instruction boundary in debug and release. It checks valid/null fixups,
 version/signature refusal, register/FP preservation, bounded overflow and

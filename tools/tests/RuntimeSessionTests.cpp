@@ -27,9 +27,13 @@ int wmain(int argc,wchar_t** argv) {
     try {
         if(argc==3 && std::wstring(argv[1])==L"--hold") {
             const std::filesystem::path root=argv[2];
-            RuntimeSession session(root,{"unit.odf","bzescape.cfg"});
-            Write(session.Path()/"unit.odf","partial output");
-            Write(root/"ready.txt",session.Path().filename().string());
+            std::filesystem::path mounted;
+            {
+                RuntimeSession session(root,{"unit.odf","bzescape.cfg"});mounted=session.Path();
+                Write(mounted/"unit.odf","mounted output");
+                session.RetainFiles();
+            } // Mission DLL unloaded, but the engine still has this mount.
+            Write(root/"ready.txt",mounted.filename().string());
             Sleep(INFINITE);return 1;
         }
         if(argc!=2) throw std::runtime_error("expected fixture root");
@@ -105,7 +109,8 @@ int wmain(int argc,wchar_t** argv) {
             Check(RuntimeSession::Collect(root)==0,"live mounted session was collected");
         }
         Check(Read(retained/"unit.odf")=="mounted output","unload deleted a still-mounted generation");
-        Check(RuntimeSession::Collect(root)==1&&!std::filesystem::exists(retained),"retained unloaded session could not be recovered");
+        Check(RuntimeSession::Collect(root)==0 && Read(retained/"unit.odf")=="mounted output",
+            "collection deleted an unloaded DLL's still-mounted files while its process lives");
         for(int i=0;i<100;++i) {
             RuntimeSession session(root,{"unit.odf"});Write(session.Path()/"unit.odf","refresh");
             Check(RuntimeSession::Collect(root)==0,"refresh removed live session");

@@ -1,6 +1,8 @@
 // Compile the real mission class declarations and serialization methods
 // against a byte-buffer SDK shim. Engine movement/audio are outside this test.
 #include <vector>
+#include <map>
+#include <string>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +53,7 @@ struct SavedTurret { Handle h; int job; Handle pool; int slot; float x, z; };
 static SavedTurret s_LoadedTurrets[96];
 static int s_NumLoadedTurrets;
 static int s_ThreatReach[1]; // Loader only clears this derived cache.
+static std::map<std::string, float> s_WeaponReach;
 #include "mpi_state_impl.inc"
 
 int main()

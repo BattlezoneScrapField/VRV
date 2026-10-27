@@ -16,6 +16,7 @@
 #include "EngineCommandInput.h"
 #include "CommandMarker.h"
 #include "EngineOrderStream.h"
+#include "RecyclerDeploy.h"
 
 #include <AiCmds.h>
 
@@ -540,7 +541,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.tactical.keys.ready") != 1)
 		{
-			const char* commands[]={"script.vrv.tactical.key0","script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
+			const char* commands[]={"script.vrv.tactical.key0","script.vrv.tactical.key4","script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
 			for(const auto* command:commands)IFace_CreateCommand(command);
 			IFace_CreateInteger("script.vrv.tactical.keys.ready",1);
 			VrvLog("Tactical commands: registered in this process");
@@ -612,6 +613,10 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC == CalcCRC("script.vrv.tactical.refresh")) { PollTacticalInput(true); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.key0")) { UpdateCommandPanel(); VrvLog("Tactical command: key0, panel kind %d", m_AutoBuildPanelKind); ToggleImmediateBuild(); return true; }
+	if(CRC == CalcCRC("script.vrv.tactical.key4")) {
+		if(!NativeCommandKey(4)) IFace_ConsoleCmd("control.command.item4.trigger");
+		return true;
+	}
 	for(int key=6;key<=9;++key)
 	{
 		char name[64];sprintf_s(name,"script.vrv.tactical.key%d",key);
@@ -1882,8 +1887,9 @@ bool UnitOrders::ToggleImmediateBuild(void)
 // selection flags never enter the simulation application path.
 bool UnitOrders::NativeCommandKey(int Key)
 {
-	if((Key!=0 && (Key<6 || Key>9)) || !m_ReactiveGoto || !CanUseTacticalInput()) return false;
+	if((Key!=0 && Key!=4 && (Key<6 || Key>9)) || !m_ReactiveGoto || !CanUseTacticalInput()) return false;
 	UpdateCommandPanel();
+	if(Key==4) return (m_PanelMode & 128) && vrv::input::QueueKey(4);
 	if(Key==0) {
 		return ToggleImmediateBuild();
 	}
@@ -2026,7 +2032,7 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 	if(!network) for(int kind=0;kind<2;++kind) if(buildRequest & (1<<kind)) m_ImmediateBuild[kind]=m_ImmediateBuild[kind]?0:1;
 	const bool podRequest=PodToggleRequest();PodToggleRequest()=false;
 	if(podRequest && !network) ToggleAutoPods();
-	const int tactical=vrv::input::KEY0|vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8|vrv::input::KEY9;
+	const int tactical=vrv::input::KEY0|vrv::input::KEY4|vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8|vrv::input::KEY9;
 	const int queued=vrv::input::QueuedKeys() & tactical;
 	vrv::input::QueuedKeys() &= ~tactical;
 	for(const auto &command:PublishedTacticalCommands())
@@ -2062,7 +2068,7 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		std::vector<Handle> units;
 		units.reserve(command.sequences.size());
 		for(int sequence : command.sequences) units.push_back(GetHandle(sequence));
-		const auto action = command.key == 1 ? VrvOrders::Follow : command.key == 6 ? (command.role ? VrvOrders::Role : VrvOrders::Hunt) :
+		const auto action = command.key == 4 ? VrvOrders::AutoDeploy : command.key == 1 ? VrvOrders::Follow : command.key == 6 ? (command.role ? VrvOrders::Role : VrvOrders::Hunt) :
 			command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
 		VrvOrders::Command acceptedCommand = { action,command.team,command.mode,command.repair,command.share,command.role,units };
 		vrv::motion::RequestContext diagnosticContext(command.diagnosticRequest);
@@ -2205,7 +2211,7 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 			continue;
 		}
 		if(w[0]!=1 || w.size()<7 || w[6]<1 || w[6]>65536 || w.size()!=size_t(7+w[6])) continue;
-		const int key=w[1];if(key!=0 && key!=1 && (key<6 || key>9)) continue;
+		const int key=w[1];if(key!=0 && key!=1 && key!=4 && (key<6 || key>9)) continue;
 		std::vector<Handle> units;std::set<int> seen;
 		for(size_t i=7;i<w.size();++i) {
 			if(w[i]<=0 || w[i]>0xfffff || !seen.insert(w[i]).second) {units.clear();break;}
@@ -2225,7 +2231,7 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 				ExchangeAutomation(state);m_AutomationTeam=team;ToggleAutoPods();m_AutomationTeam=0;ExchangeAutomation(state);accepted=1;
 			}
 		} else if(key!=0 && key!=9) {
-			const auto action=key==1?VrvOrders::Follow:key==6?(w[5]?VrvOrders::Role:VrvOrders::Hunt):key==7?VrvOrders::Defend:VrvOrders::Secure;
+			const auto action=key==4?VrvOrders::AutoDeploy:key==1?VrvOrders::Follow:key==6?(w[5]?VrvOrders::Role:VrvOrders::Hunt):key==7?VrvOrders::Defend:VrvOrders::Secure;
 			const VrvOrders::Command command={action,team,w[2],w[3],w[4],w[5],units};
 			accepted=ApplyTacticalOrder(command,TPS);
 		}
@@ -2336,7 +2342,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	}
 	if(m_ReactiveGoto && CanUseTacticalInput() && IFace_IsVisible("|CommandPanel"))
 	{
-		int common = 127;
+		int common = 255;
 		bool selected = false;
 		int producerKind=0;
 		for(Handle h : CaptureLocalSelection(localTeam))
@@ -2355,6 +2361,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			// sole host can use it like a local game. This block already requires
 			// sole-host input authority; joining clients never reach it.
 			else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;
+			else if(vrv::recycler::Vehicle(h)) role = 128;
 			// APCs: Air Raid. The Workshop item cannot give them a Hunt row
 			// (prototypes predate its projected ODFs), so key 6 carries it.
 			else if(IsClass(cls, "CLASS_APC")) role = 64;
@@ -2366,7 +2373,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	if(IsNetworkOn() && GetCommanderTeam(localTeam)!=localTeam) {mode&=~4;m_AutoBuildPanelKind=0;}
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
-	if(mode & 123)
+	if(mode & 251)
 	{
 		char row[80] = "";
 		IFace_GetString("control.command.item2.text", row, sizeof(row));
@@ -2377,6 +2384,10 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	if((mode & 4) && IFace_IsVisible("|CommandPanel.Command9"))
 		mode &= ~4;
 	m_PanelMode = mode;
+	const bool showDeploy=(mode & 128)!=0;
+	if(IFace_IsActive("VrvCommand4")!=showDeploy) {
+		if(showDeploy) IFace_Activate("VrvCommand4");else IFace_Deactivate("VrvCommand4");
+	}
 	const bool showPod = (mode & 4) != 0;
 	const int podTeam=IsNetworkOn() && PublishedPodReady()?PublishedPodTeam():m_Tail.podTeam;
 	const bool podOn = (podTeam < 0) || (podTeam == localTeam);
@@ -2447,6 +2458,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if((mode & 2) != 0) published |= vrv::input::KEY8;
 		if((mode & 4) != 0) published |= vrv::input::KEY9;
 		if(m_AutoBuildPanelKind != 0) published |= vrv::input::KEY0;
+		if(showDeploy) published |= vrv::input::KEY4;
 	}
 	vrv::input::PublishRows(published, authority);
 	// QueueKey only sets a bit inside the engine callback. Publish identities
@@ -2456,7 +2468,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	{
 		auto &commands=PublishedTacticalCommands();
 		commands.clear();
-		for(int key:{0,6,7,8,9})
+		for(int key:{0,4,6,7,8,9})
 		{
 			if(!(published & vrv::input::KeyBit(key))) continue;
 			auto command=CapturePanelCommand(key,localTeam,
@@ -2552,6 +2564,7 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
 	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
 	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
+	case VrvOrders::AutoDeploy: return vrv::recycler::Request(Command.team,Command.units);
 	default: return 0;
 	}
 }

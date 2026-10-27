@@ -104,7 +104,7 @@ foreach ($d in $dlls) {
 $configFile = 'item/Mod.native.cfg'
 $descriptionFile = 'item/Mod.native.des'
 $required = @($configFile, "item\Mod.ini", $descriptionFile) | ForEach-Object { Join-Path $workshop $_ }
-$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','VrvDefaults.psd1','bzn_compat.py' | ForEach-Object {Join-Path $repo "tools/$_"})
+$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','New-PlayNowMaps.ps1','VrvDefaults.psd1','bzn_compat.py' | ForEach-Object {Join-Path $repo "tools/$_"})
 if($Native) {
 	$required+=@((Join-Path $PSScriptRoot 'New-MapPreparation.ps1'),
 		(Join-Path $repo 'mod/Data/Preparation/bzshell_init.native.cfg'),(Join-Path $repo 'mod/Data/Config/Runtime/vrv_map_loader.cfg'))
@@ -230,6 +230,9 @@ if($Native) {
 		$name=[IO.Path]::GetFileNameWithoutExtension($map.Source)
 		if(-not(Test-Path -LiteralPath (Join-Path $catalogue "$name/$name.bzn"))) {throw "Own map $name is missing from the native catalogue."}
 	}
+	# PLAY NOW draws its games from this list (src/shared/PlayRoll.h).
+	$ownNames=@($ownedMaps | Where-Object {$_.Relative -like '*.bzn'} | ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_.Source)})
+	& (Join-Path $PSScriptRoot 'New-PlayNowMaps.ps1') -Catalogue (Join-Path $data 'Missions/Instant/VRV Skirmish') -OutFile (Join-Path $data 'Config/Shell/vrv_playnow_maps.txt') -Owned $ownNames | Out-Null
 	[IO.File]::WriteAllText((Join-Path $documents 'BUILD_MODE'),'Native preview; local verification candidate, not proof of Steam subscription acceptance.',[Text.Encoding]::ASCII)
 }
 

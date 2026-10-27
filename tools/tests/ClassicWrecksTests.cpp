@@ -37,6 +37,8 @@ static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}
 // Reference tracing is independently executed in ObjectTraceTests.
 namespace vrv { namespace objects { inline void Initialize() {} } }
+// The opt-in checksum hooks have their own executed ChecksumTraceTests.
+namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}

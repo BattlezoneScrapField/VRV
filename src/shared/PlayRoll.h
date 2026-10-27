@@ -1,0 +1,503 @@
+#pragma once
+// PLAY NOW: the next one-click Instant Action game, drawn from a preset.
+//
+// The main menu cannot draw anything itself (its cfg language has no random
+// source, arithmetic or branches), so the mission DLL draws the next game
+// while the current one starts and writes it as the plain command list the
+// PLAY NOW button runs (vrv_playnow_roll.cfg, tools/New-MainMenu.ps1 ships
+// the first one). Everything here is a pure function of the preset, the seed
+// and the map list: the same seed and preset give the same game again.
+//
+// Preset values index the choices on the Play Presets page; 0 is always
+// Random. Keep the keys and the order of choices equal to $playSettings in
+// tools/New-MainMenu.ps1.
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace vrv { namespace playroll {
+
+enum Key { Map, MyRace, CpuRace, Difficulty, CpuForce, MyForce, CpuScrap, Bases, Aip, Cpus, Allies, Aces,
+	Sniper, Respawn, Bonus, Commander, KEY_COUNT };
+// Shell variable names: vrv.play.<slot>.<name>.
+inline const char *KeyName(int k)
+{
+	static const char *const names[KEY_COUNT] = { "map", "myrace", "cpurace", "difficulty", "cpuforce", "myforce", "cpuscrap",
+		"bases", "aip", "cpus", "allies", "aces", "sniper", "respawn", "bonus", "commander" };
+	return (k >= 0 && k < KEY_COUNT) ? names[k] : "";
+}
+// The number of choices of each setting (Random included).
+inline int Choices(int k)
+{
+	static const int counts[KEY_COUNT] = { 5, 6, 6, 4, 4, 4, 6, 5, 5, 4, 4, 6, 4, 3, 5, 3 };
+	return (k >= 0 && k < KEY_COUNT) ? counts[k] : 1;
+}
+
+struct Preset { int value[KEY_COUNT] = {}; };
+
+// One Instant Action map of VRV's catalogue (vrv_playnow_maps.txt, written by
+// tools/New-PlayNowMaps.ps1): its file, the computer bases it has room for
+// and whether it is one of vacuum34's own maps.
+struct MapEntry { std::string file; int bases = 1; bool own = false; };
+
+inline std::string Trim(const std::string &s)
+{
+	size_t a = 0, b = s.size();
+	while(a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+	while(b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+	return s.substr(a, b - a);
+}
+// A map file name the shell can take in a Cmd: no spaces, quotes or path.
+inline bool SafeMapFile(const std::string &f)
+{
+	if(f.size() < 5 || f.size() > 63) return false;
+	for(char c : f) if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return false;
+	const std::string ext = f.substr(f.size() - 4);
+	return ext == ".bzn" || ext == ".BZN";
+}
+// Lines "file|bases|own"; anything else is skipped.
+inline std::vector<MapEntry> ParseMaps(const std::string &text)
+{
+	std::vector<MapEntry> maps;
+	size_t at = 0;
+	while(at < text.size() && maps.size() < 4096)
+	{
+		size_t end = text.find('\n', at);
+		if(end == std::string::npos) end = text.size();
+		const std::string line = Trim(text.substr(at, end - at));
+		at = end + 1;
+		if(line.empty() || line[0] == '#' || line[0] == '/') continue;
+		const size_t p1 = line.find('|'), p2 = (p1 == std::string::npos) ? p1 : line.find('|', p1 + 1);
+		if(p2 == std::string::npos) continue;
+		MapEntry m;
+		m.file = Trim(line.substr(0, p1));
+		m.bases = std::atoi(line.substr(p1 + 1, p2 - p1 - 1).c_str());
+		m.own = Trim(line.substr(p2 + 1)) == "1";
+		if(SafeMapFile(m.file) && m.bases >= 1 && m.bases <= 14) maps.push_back(m);
+	}
+	return maps;
+}
+
+// splitmix32: small, fast and the same on every machine.
+struct Rng
+{
+	uint32_t state;
+	explicit Rng(uint32_t seed) : state(seed) {}
+	uint32_t Next() { uint32_t z = (state += 0x9E3779B9u); z = (z ^ (z >> 16)) * 0x85EBCA6Bu; z = (z ^ (z >> 13)) * 0xC2B2AE35u; return z ^ (z >> 16); }
+	int Below(int n) { return n <= 1 ? 0 : static_cast<int>(Next() % static_cast<uint32_t>(n)); }
+	int Range(int lo, int hi) { return lo + Below(hi - lo + 1); }
+};
+
+// A seed reads as eight letters and digits, "K7Q2-M9XA" (Crockford's base 32:
+// no I, L, O or U to misread). Anything else typed into the Seed field is
+// hashed, so a word works as a seed too.
+inline std::string SeedCode(uint32_t seed)
+{
+	static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+	char out[10];
+	uint64_t v = seed;
+	for(int i = 7; i >= 0; --i) { out[i < 4 ? i : i + 1] = alphabet[v & 31]; v >>= 5; }
+	out[4] = '-'; out[9] = 0;
+	return out;
+}
+inline bool ParseSeed(const std::string &input, uint32_t &seed)
+{
+	std::string s;
+	for(char c : input) if(c != ' ' && c != '-' && c != '\t') s += static_cast<char>((c >= 'a' && c <= 'z') ? c - 32 : c);
+	if(s.empty()) return false;
+	static const char alphabet[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+	uint64_t v = 0; bool code = s.size() == 8;
+	for(size_t i = 0; code && i < s.size(); ++i)
+	{
+		const char *p = nullptr;
+		for(const char *a = alphabet; *a; ++a) if(*a == s[i]) { p = a; break; }
+		if(!p) code = false; else v = (v << 5) | static_cast<uint64_t>(p - alphabet);
+	}
+	if(code && v <= 0xFFFFFFFFull) { seed = static_cast<uint32_t>(v); return true; }
+	uint32_t h = 2166136261u;
+	for(char c : s) { h ^= static_cast<unsigned char>(c); h *= 16777619u; }
+	seed = h;
+	return true;
+}
+
+// The races as the game spells them: 'i' ISDF, 'f' Scion, 'e' Hadean, 'c' Cerberi.
+static const int kRace[4] = { 'i', 'f', 'e', 'c' };
+// VSR modes (options.instant.int29) with their recycler and starting list.
+static const char *const kBaseRecycler[4] = { "ivrecy_vsr", "ivrecy_12svsr", "ivrecy_12xvsr", "ivrecy_mb" };
+static const char *const kBaseList[4] = { "stratstartingvsr.odf", "stratstartingvsr.odf", "stratstartingvsr.odf", "vsr-stock13stratstarting.odf" };
+// AI plan sets (options.instant.int30 and string0).
+static const char *const kAip[7] = { "vsr_", "vsr_bh_e_new_", "vsr_bh_d_new_", "vsr_bh_h_new_", "vsr_lvl4_", "vsr_lvl5_", "stock_" };
+// Hover ace presets (bool4..11 enemy, bool12..19 allies): On, Chance, Height,
+// Bob, Air, Rest, Range, Lift. Equal to $HoverPresets in New-InstantPages.ps1.
+static const int kAces[4][8] = { { 1, 5, 8, 1, 7, 7, 180, 4 }, { 1, 12, 10, 2, 9, 5, 200, 5 }, { 1, 30, 12, 2, 11, 4, 220, 6 }, { 1, 60, 16, 3, 14, 3, 260, 8 } };
+static const char *const kAceNames[5] = { "off", "light", "medium", "flying", "vets" };
+
+// The FFA page's race variable of computer #n (2..14) and alliance group
+// variable of side n (0 = you, 1..14 computers); New-InstantPages.ps1.
+inline int CpuRaceInt(int n) { static const int extra[4] = { 4, 6, 27, 31 }; return n >= 11 ? extra[n - 11] : 5 + n; }
+inline int GroupInt(int n) { return n >= 11 ? n - 11 : 16 + n; }
+
+struct Roll
+{
+	std::vector<std::string> commands;	// the PLAY NOW button's command list
+	std::string summary;			// one line for VRV.log and the player
+	std::string map;
+};
+
+inline void Add(std::vector<std::string> &out, const char *fmt, ...)
+{
+	char line[256];
+	va_list args; va_start(args, fmt); vsnprintf(line, sizeof(line), fmt, args); va_end(args);
+	out.push_back(line);
+}
+
+// Draws one game. LastMap: the map of the roll before (for "Same as last").
+inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &maps, const std::string &lastMap)
+{
+	Rng rng(seed);
+	auto pick = [&](int k, int fixedChoices) { const int v = p.value[k]; return (v <= 0 || v > fixedChoices) ? -1 : v - 1; };
+	Roll r;
+	// Map: every draw below comes after it, so a seed keeps its game even
+	// when the list gains maps at the end.
+	std::vector<const MapEntry *> pool;
+	const int mapChoice = p.value[Map];
+	for(const auto &m : maps)
+	{
+		if(mapChoice == 1 && m.bases != 1) continue;
+		if(mapChoice == 2 && m.bases < 2) continue;
+		if(mapChoice == 3 && !m.own) continue;
+		pool.push_back(&m);
+	}
+	if(pool.empty()) for(const auto &m : maps) pool.push_back(&m);
+	const MapEntry *map = pool.empty() ? nullptr : pool[rng.Below(static_cast<int>(pool.size()))];
+	if(mapChoice == 4 && SafeMapFile(lastMap))
+		for(const auto &m : maps) if(m.file == lastMap) map = &m;
+	const std::string file = map ? map->file : std::string("braveliltoaster.bzn");
+	const int bases = map ? map->bases : 1;
+	r.map = file;
+
+	int my = pick(MyRace, 4);
+	if(my < 0) my = (p.value[MyRace] == 5) ? rng.Below(4) : rng.Below(3);	// Random: ISDF, Scion or Hadean
+	int cpuChoice = p.value[CpuRace];
+	int cpu = (cpuChoice >= 1 && cpuChoice <= 4) ? cpuChoice - 1 : (cpuChoice == 5 ? my : rng.Below(4));
+	const int difficulty = pick(Difficulty, 3) >= 0 ? pick(Difficulty, 3) : rng.Below(3);
+	const int cpuForce = pick(CpuForce, 3) >= 0 ? pick(CpuForce, 3) : rng.Below(3);
+	const int myForce = pick(MyForce, 3) >= 0 ? pick(MyForce, 3) : rng.Below(3);
+	const int cpuScrap = pick(CpuScrap, 5) >= 0 ? pick(CpuScrap, 5) : rng.Below(5);
+	const int base = pick(Bases, 4) >= 0 ? pick(Bases, 4) : rng.Below(4);
+	int aip;
+	switch(p.value[Aip])
+	{
+	case 1: aip = 0; break;
+	case 2: aip = 1 + difficulty; break;		// Boxhead easy/medium/hard by difficulty
+	case 3: aip = 4 + rng.Below(2); break;		// Aegeis 4 or 5
+	case 4: aip = 6; break;
+	default: aip = rng.Below(6); break;		// Random keeps to the VSR-made plans
+	}
+	// Stock plans exist for the stock races only.
+	if(aip == 6 && (kRace[cpu] == 'e' || kRace[cpu] == 'c')) aip = 0;
+	const int aces = (p.value[Aces] >= 1 && p.value[Aces] <= 5) ? p.value[Aces] - 1 : rng.Below(5);
+	static const int sniperValue[3] = { 2, 0, 1 };	// Off, Start, Respawn
+	const int sniper = sniperValue[pick(Sniper, 3) >= 0 ? pick(Sniper, 3) : rng.Below(3)];
+	const int respawn = pick(Respawn, 2) >= 0 ? pick(Respawn, 2) : rng.Below(2);
+	const int bonus = pick(Bonus, 4) >= 0 ? pick(Bonus, 4) : rng.Below(4);
+	const int commander = pick(Commander, 2) >= 0 ? pick(Commander, 2) : rng.Below(2);
+
+	// String values go in single quotes: the console takes a value with '-'
+	// (the seed code, "vsr-stock13...") only quoted (VRV.log showed the
+	// unquoted seed never arrived).
+	auto &c = r.commands;
+	const std::string code = SeedCode(seed);
+	Add(c, "Cmd(\"vrv.play.lastseed '%s'\");", code.c_str());
+	Add(c, "Cmd(\"vrv.play.lastmap '%s'\");", file.c_str());
+	Add(c, "Cmd(\"vrv.play.pending 1\");");
+	Add(c, "cmd(\"shell.stopSound mire22_2.wav\");");
+	Add(c, "Cmd(\"shell.instant.load\");");
+	Add(c, "Cmd(\"shell.instant.name %s\");", file.c_str());
+	// The map's own settings first (its .inf), then the draw on top.
+	Add(c, "cmd(\"shell.instant.loadDataSelChanged\");");
+	Add(c, "Cmd(\"options.instant.myrace %d\");", kRace[my]);
+	Add(c, "Cmd(\"options.instant.hisrace %d\");", kRace[cpu]);
+	Add(c, "Cmd(\"shell.instant.difficulty %d\");", difficulty);
+	Add(c, "Cmd(\"shell.instant.computerforce %d\");", cpuForce);
+	Add(c, "Cmd(\"shell.instant.playerforce %d\");", myForce);
+	Add(c, "Cmd(\"options.instant.bool21 %d\");", cpuScrap);
+	Add(c, "Cmd(\"options.instant.int29 %d\");", base);
+	Add(c, "Cmd(\"options.instant.string1 '%s'\");", kBaseRecycler[base]);
+	Add(c, "Cmd(\"options.instant.string3 '%s'\");", kBaseList[base]);
+	Add(c, "Cmd(\"options.instant.int30 %d\");", aip);
+	Add(c, "Cmd(\"options.instant.string0 '%s'\");", kAip[aip]);
+	Add(c, "Cmd(\"options.instant.int28 %d\");", sniper);
+	Add(c, "Cmd(\"options.instant.bool0 %d\");", respawn);
+	Add(c, "Cmd(\"options.instant.int5 %d\");", bonus);
+	Add(c, "Cmd(\"options.instant.bool3 %d\");", commander);
+	// Always a commander game: the owner does not support pilot mode.
+	Add(c, "Cmd(\"shell.instant.goaltype 1\");");
+	for(int group = 0; group < 2; ++group)
+	{
+		const int first = group ? 12 : 4;
+		if(aces == 0) Add(c, "Cmd(\"options.instant.bool%d 0\");", first);
+		else for(int o = 0; o < 8; ++o) Add(c, "Cmd(\"options.instant.bool%d %d\");", first + o, kAces[aces - 1][o]);
+	}
+	// FFA maps: how many computers, their races and who is allied with whom.
+	int computers = 1;
+	char sides[64] = "";
+	if(bases > 1)
+	{
+		switch(p.value[Cpus])
+		{
+		case 1: computers = rng.Range(1, bases > 2 ? bases / 3 + 1 : 1); break;
+		case 2: computers = (bases + 1) / 2; break;
+		case 3: computers = bases; break;
+		default: computers = rng.Range(1, bases); break;
+		}
+		int allies = (p.value[Allies] >= 1 && p.value[Allies] <= 3) ? p.value[Allies] : 1 + rng.Below(3);
+		Add(c, "Cmd(\"options.instant.int%d 1\");", GroupInt(0));
+		for(int n = 1; n <= bases; ++n)
+		{
+			if(n >= 2)
+			{
+				int race = 0;
+				if(n <= computers)
+					race = kRace[(cpuChoice >= 1 && cpuChoice <= 4) ? cpuChoice - 1 : (cpuChoice == 5 ? my : rng.Below(4))];
+				Add(c, "Cmd(\"options.instant.int%d %d\");", CpuRaceInt(n), race);
+			}
+			int g = n + 1;					// everyone for themselves
+			if(allies == 2 && n > 1 && rng.Below(3) == 0) g = 1;	// a few fight for you
+			if(allies == 3) g = (n % 2) ? 2 : 1;		// two teams: odd computers against you
+			Add(c, "Cmd(\"options.instant.int%d %d\");", GroupInt(n), g);
+		}
+		static const char *const allyText[4] = { "", "everyone vs all", "allies for you", "teams" };
+		snprintf(sides, sizeof(sides), ", FFA %d of %d computers, %s", computers, bases, allyText[allies]);
+	}
+	Add(c, "Cmd(\"shell.instant.launch\");");
+	static const char *const raceText[4] = { "ISDF", "Scion", "Hadean", "Cerberi" };
+	static const char *const levelText[3] = { "easy", "medium", "hard" };
+	static const char *const baseText[4] = { "standard", "plus", "experimental", "stock" };
+	char summary[320];
+	snprintf(summary, sizeof(summary), "seed %s: %s, %s vs %s, %s, %s bases, plans %s, aces %s%s", code.c_str(), file.c_str(),
+		raceText[my], raceText[cpu], levelText[difficulty], baseText[base], kAip[aip], kAceNames[aces], sides);
+	r.summary = summary;
+	return r;
+}
+
+// The PLAY NOW roll file: the hidden control the button activates.
+inline std::string RollFile(const Roll &r)
+{
+	std::string out = "// VRV writes this file: the next PLAY NOW game (" + r.summary + ").\r\n";
+	out += "CreateControl(\"VrvPlayNowRoll\", \"WINDOW\")\r\n{\r\n\tGeometry(\"LEFT\", \"TOP\");\r\n\tSize(1, 1);\r\n\tStyle(\"TRANSPARENT\", \"INERT\");\r\n";
+	out += "\tOnEvent(\"Control::ActivateSelf\")\r\n\t{\r\n";
+	for(const auto &line : r.commands) out += "\t\t" + line + "\r\n";
+	out += "\t}\r\n}\r\n";
+	return out;
+}
+
+// Slot names are typed by the player: keep them shell-safe.
+inline std::string SafeText(const std::string &s, size_t limit)
+{
+	std::string out;
+	for(char c : s) if(out.size() < limit && c >= 32 && c < 127 && c != '"' && c != '\'' && c != '\\' && c != ';') out += c;
+	return out;
+}
+
+// Play Presets map pools: the maps a slot's PLAY NOW draws from, chosen on
+// the Instant Action page with its preview (the pool editor, T-434). Stored
+// in addon\VRV Menu\vrv_play_pools.txt as lines "slot|map.bzn,map.bzn". A
+// slot without maps draws from every map; the Map setting (1v1, FFA, VRV
+// maps, same as last) then picks within the pool.
+struct Pools { std::vector<std::string> slot[11]; bool stored = false; };
+
+inline std::string Folded(std::string s) { for(char &c : s) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32); return s; }
+inline Pools ParsePools(const std::string &text)
+{
+	Pools p;
+	size_t at = 0;
+	while(at < text.size())
+	{
+		size_t end = text.find('\n', at);
+		if(end == std::string::npos) end = text.size();
+		const std::string line = Trim(text.substr(at, end - at));
+		at = end + 1;
+		const size_t bar = line.find('|');
+		if(line.empty() || line[0] == '#' || bar == std::string::npos) continue;
+		const int s = std::atoi(line.substr(0, bar).c_str());
+		if(s < 1 || s > 10) continue;
+		p.stored = true;
+		auto &pool = p.slot[s];
+		pool.clear();
+		size_t from = bar + 1;
+		while(from <= line.size() && pool.size() < 512)
+		{
+			size_t comma = line.find(',', from);
+			if(comma == std::string::npos) comma = line.size();
+			const std::string file = Trim(line.substr(from, comma - from));
+			bool seen = false;
+			for(const auto &f : pool) if(Folded(f) == Folded(file)) seen = true;
+			if(SafeMapFile(file) && !seen) pool.push_back(file);
+			from = comma + 1;
+		}
+	}
+	return p;
+}
+inline std::string FormatPools(const Pools &p)
+{
+	std::string out = "# VRV writes this file: the map pool of each Play Presets slot (empty = every map).\r\n";
+	for(int s = 1; s <= 10; ++s)
+	{
+		out += std::to_string(s) + "|";
+		for(size_t i = 0; i < p.slot[s].size(); ++i) out += (i ? "," : "") + p.slot[s][i];
+		out += "\r\n";
+	}
+	return out;
+}
+// Before the player stores any pool: Vacuum Map Pack (slot 2) holds
+// vacuum34's own maps.
+inline Pools DefaultPools(const std::vector<MapEntry> &maps)
+{
+	Pools p;
+	for(const auto &m : maps) if(m.own) p.slot[2].push_back(m.file);
+	return p;
+}
+// The catalogue maps of a pool, in catalogue order; every map when the pool
+// is empty or none of its maps is installed any more.
+inline std::vector<MapEntry> PoolMaps(const std::vector<MapEntry> &maps, const std::vector<std::string> &pool)
+{
+	std::vector<MapEntry> out;
+	for(const auto &m : maps) for(const auto &f : pool) if(Folded(f) == Folded(m.file)) { out.push_back(m); break; }
+	return out.empty() ? maps : out;
+}
+// Adds or removes one catalogue map (any letter case; the catalogue's
+// spelling is stored). False when nothing changed.
+inline bool SetInPool(std::vector<std::string> &pool, const std::vector<MapEntry> &maps, const std::string &file, bool add)
+{
+	const MapEntry *entry = nullptr;
+	for(const auto &m : maps) if(Folded(m.file) == Folded(file)) entry = &m;
+	if(!entry) return false;
+	for(size_t i = 0; i < pool.size(); ++i) if(Folded(pool[i]) == Folded(entry->file))
+	{
+		if(add) return false;
+		pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(i));
+		return true;
+	}
+	if(!add || pool.size() >= 512) return false;
+	pool.push_back(entry->file);
+	return true;
+}
+// Where the pool editor's list sits: centred on its panel's free middle
+// (VrvPoolPanel at 143, 22, 504 x 372; buttons above, notes below), in the
+// shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
+static const int kPOOL_LIST_X = 143, kPOOL_LIST_Y = 8, kPOOL_LIST_W = 470, kPOOL_LIST_H = 210;
+// The pool editor's list (vrv_pool_list.cfg), a root window the panel
+// activates: the slot, its maps, or that it draws from every map.
+inline std::string PoolListFile(int slot, const std::string &name, const std::vector<std::string> &pool)
+{
+	char head[160];
+	std::string out = "// VRV writes this file: the map pool the Play Presets pool editor shows.\r\n";
+	snprintf(head, sizeof(head), "CreateControl(\"VrvPoolList\", \"WINDOW\")\r\n{\r\n\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n\tPosition(%d, %d);\r\n\tSize(%d, %d);\r\n",
+		kPOOL_LIST_X, kPOOL_LIST_Y, kPOOL_LIST_W, kPOOL_LIST_H);
+	out += head;
+	out += "\tStyle(\"TRANSPARENT\", \"INERT\");\r\n\tCreateControl(\"List\", \"LISTBOX\")\r\n\t{\r\n";
+	snprintf(head, sizeof(head), "\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tCellSize(%d, 11);\r\n",
+		kPOOL_LIST_W, kPOOL_LIST_H, kPOOL_LIST_W - 15);
+	out += head;
+	out += "\t\tBorderSize(5);\r\n\t\tBevelSize(3);\r\n\t\tSliderPadding(5);\r\n\t\tFont(\"TINY\");\r\n\t\tStyle(\"NOSELECTION\", \"VSLIDER\");\r\n\t\tUseVar(\"vrv.ui.text\");\r\n";
+	out += "\t\tItemConfig()\r\n\t\t{\r\n\t\t\tStyle(\"TRANSPARENT\");\r\n\t\t}\r\n";
+	std::vector<std::string> items;
+	if(slot >= 1 && slot <= 10)
+	{
+		const std::string title = "Slot " + std::to_string(slot) + " " + SafeText(name, 31) + ": ";
+		items.push_back(title + (pool.empty() ? std::string("every map (the pool is empty)") : std::to_string(pool.size()) + (pool.size() == 1 ? " map" : " maps")));
+		for(const auto &f : pool) if(SafeMapFile(f)) items.push_back("  " + f);
+	}
+	else items.push_back("Press Map pool on a Play Presets slot to edit its maps.");
+	for(size_t i = 0; i < items.size(); ++i) out += "\t\tAddTextItem(\"" + std::to_string(i) + "\", \"" + items[i] + "\");\r\n";
+	return out + "\t}\r\n}\r\n";
+}
+
+// The order of the starter presets a Play Presets values file was written
+// for (vrv.play.layout; $playLayout in tools/New-MainMenu.ps1). Layout 2 put
+// Vacuum Map Pack on slot 2 and Classic Duel on 3; the presets after them
+// moved down one slot.
+static const int kPRESET_LAYOUT = 2;
+static const char kLAYOUT_LINE[] = "Cmd(\"vrv.play.layout 2\");";
+
+// A profile's values file (vrv_play_values.cfg) from before layout 2 in the
+// new order: slots 2 and 3 take their starter presets from Vars (the text of
+// vrv_play_vars.cfg), the player's slots 3..9 move to 4..10, the old slot 10
+// gives way, and the PLAY NOW slot follows its preset. Any other text
+// (layout 2 already, empty, no slot lines) comes back unchanged.
+inline std::string MigratePresets(const std::string &values, const std::string &vars)
+{
+	if(values.empty() || values.find(kLAYOUT_LINE) != std::string::npos) return values;
+	const std::string slotKey = "Cmd(\"vrv.play.";
+	// The starter preset of a slot as values lines, from its Create lines.
+	const auto starter = [&](int slot) {
+		std::vector<std::string> out;
+		const std::string base = "\"vrv.play." + std::to_string(slot) + ".";
+		size_t at = 0;
+		while((at = vars.find(base, at)) != std::string::npos)
+		{
+			const size_t open = vars.rfind('(', at), close = vars.find(");", at), nameEnd = vars.find('"', at + 1);
+			const bool text = open != std::string::npos && open >= 12 && vars.compare(open - 12, 12, "CreateString") == 0;
+			const bool number = open != std::string::npos && open >= 13 && vars.compare(open - 13, 13, "CreateInteger") == 0;
+			if(close == std::string::npos || nameEnd == std::string::npos || nameEnd > close || open + 1 != at || (!text && !number)) { at += base.size(); continue; }
+			const std::string var = vars.substr(at + 1, nameEnd - at - 1);
+			std::string value = Trim(vars.substr(nameEnd + 2, close - nameEnd - 2));
+			if(text) value = "'" + SafeText(value.size() >= 2 ? value.substr(1, value.size() - 2) : std::string(), 40) + "'";
+			out.push_back("Cmd(\"" + var + " " + value + "\");");
+			at = close;
+		}
+		return out;
+	};
+	std::vector<std::string> head, tail, slots[11];
+	bool sawSlot = false;
+	size_t at = 0;
+	while(at < values.size())
+	{
+		size_t end = values.find('\n', at);
+		if(end == std::string::npos) end = values.size();
+		std::string line = values.substr(at, end - at);
+		at = end + 1;
+		if(!line.empty() && line.back() == '\r') line.pop_back();
+		if(line.empty()) continue;
+		int slot = 0;
+		if(line.compare(0, slotKey.size(), slotKey) == 0)
+		{
+			const char *p = line.c_str() + slotKey.size();
+			while(*p >= '0' && *p <= '9' && slot <= 10) slot = slot * 10 + (*p++ - '0');
+			if(*p != '.') slot = 0;
+		}
+		if(slot >= 1 && slot <= 10)
+		{
+			sawSlot = true;
+			const int moved = slot == 1 ? 1 : (slot >= 3 && slot <= 9) ? slot + 1 : 0;
+			if(!moved) continue;
+			std::string rest = line.substr(slotKey.size() + std::to_string(slot).size());
+			// An untouched empty slot keeps the name of the slot it is now.
+			if(rest == ".name 'Slot " + std::to_string(slot) + " (Random)'\");") rest = ".name 'Slot " + std::to_string(moved) + " (Random)'\");";
+			slots[moved].push_back(slotKey + std::to_string(moved) + rest);
+			continue;
+		}
+		const std::string defaultKey = "Cmd(\"vrv.play.default ";
+		if(line.compare(0, defaultKey.size(), defaultKey) == 0)
+		{
+			const int d = std::atoi(line.c_str() + defaultKey.size());
+			line = defaultKey + std::to_string(d <= 2 ? (d < 1 ? 1 : d) : (d >= 10 ? 10 : d + 1)) + "\");";
+		}
+		(sawSlot ? tail : head).push_back(line);
+	}
+	if(!sawSlot) return values;
+	slots[2] = starter(2);
+	slots[3] = starter(3);
+	std::string out;
+	for(const auto &l : head) out += l + "\r\n";
+	for(int s = 1; s <= 10; ++s) for(const auto &l : slots[s]) out += l + "\r\n";
+	out += std::string(kLAYOUT_LINE) + "\r\n";
+	for(const auto &l : tail) out += l + "\r\n";
+	return out;
+}
+
+} }

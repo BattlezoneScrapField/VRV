@@ -214,6 +214,7 @@ function Write-TopButtons([string[]]$BackCommands) {
 	W "`tOnEvent(`"Launch`")"
 	W "`t{"
 	W "`t`tcmd(`"shell.stopSound mire22_4.wav`");"
+	W "`t`tCmd(`"shell.instant.goaltype 1`");"
 	W "`t`tCmd(`"shell.instant.launch`");"
 	W "`t}"
 	W "`tOnEvent(`"Back`")"
@@ -311,6 +312,7 @@ function Write-MainPage([string]$FileName) {
 	W "`t`tOnEvent(`"Launch`")"
 	W "`t`t{"
 	W "`t`t`tcmd(`"shell.stopSound mire22_4.wav`");"
+	W "`t`t`tCmd(`"shell.instant.goaltype 1`");"
 	W "`t`t`tCmd(`"shell.instant.launch`");"
 	W "`t`t}"
 	W "`t`tOnEvent(`"FillData`")"
@@ -432,7 +434,7 @@ function Write-MainPage([string]$FileName) {
 		@{ Name = "AiCommanderOff"; Text = "Off"; Value = 0 }, @{ Name = "AiCommanderOn"; Text = "On"; Value = 1 }) $three
 	$y += $step + 4
 
-	# Old (1.2) maps only: pilot or commander.
+	# Old (1.2) maps only: the game mode, always commander.
 	W "`t`tCreateControl(`"Aware12Items`", `"STATIC`")"
 	W "`t`t{"
 	W "`t`t`tGeometry(`"LEFT`", `"TOP`");"
@@ -440,8 +442,8 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t`tSize($rightWidth, $RowHeight);"
 	W "`t`t`tStyle(`"TRANSPARENT`");"
 	Write-Title "Mode" 0 0 $label "Game Mode:"
-	Write-Radio "Thug" ($label + 2) 0 ($three - $ButtonGap) "Pilot" "shell.instant.goaltype" 0
-	Write-Radio "Commander" ($label + $three + 2) 0 ($three - $ButtonGap) "Commander" "shell.instant.goaltype" 1
+	# The owner: pilot mode is not supported, every game is a commander game.
+	Write-Title "ModeCommander" ($label + 2) 0 ($three * 2) "Commander"
 	W "`t`t}"
 
 	W "`t} // end of Instant window"

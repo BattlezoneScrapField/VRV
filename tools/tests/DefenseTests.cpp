@@ -12,6 +12,8 @@
 #undef private
 #include "ControllerFixtureInit.h"
 #include "NativeHover.h"
+#include "MotionTrace.h"
+static int GetCurWorld() {return 0;}
 enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_HUNT, CMD_STOP, CMD_DEPLOY, CMD_UNDEPLOY,
     CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_MORPH_SETDEPLOYED, CMD_MORPH_SETUNDEPLOYED, CMD_MORPH_UNLOCK, CMD_DONE, CMD_BUILD, CMD_DROPOFF };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE,
@@ -25,6 +27,7 @@ static bool unpowered[4096];
 static int bases[MAX_TEAMS][4], terrain, impulses, checks, failures;
 static int terrainCalls;
 static int classReads,positionReads;
+static int definitionReads;
 static bool reverseHandles;
 static char lastMessage[256];
 static bool delayedStop;
@@ -33,7 +36,7 @@ static std::vector<float> edgePath;
 static std::map<std::string,Vector> sitePaths;
 static std::map<std::string,std::string> layoutFiles;
 struct CpuLayoutFixture {
-    int m_NumCPUs=1,m_CPUTeamNum[14]={1};bool m_CPUDefeated[14]={};Handle m_CPURecycler[14]={3};
+    int m_NumCPUs=1,m_CPUTeamNum[14]={1},m_TurnCounter=0;bool m_CPUDefeated[14]={};Handle m_CPURecycler[14]={3};
     Vector BaseFront(int Team,const Vector &Home) const;
     bool PrepareBaseLayout(int k,const char *AIPFile);
 };
@@ -130,19 +133,25 @@ static bool GetObjInfo(Handle h,int field,char *out) {
     if(field==Get_GOClass)++classReads;
     out[0]='\0';
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls?objects[h].cls:"CLASS_WINGMAN");
-    if(field==Get_Weapon0Config && objects[h].weaponRange>0) sprintf_s(out,64,"weapon%d",h);
+    // A changed equipped range denotes a different immutable weapon ODF.
+    if(field==Get_Weapon0Config && objects[h].weaponRange>0)
+        sprintf_s(out,64,"weapon%d_%.0f_%.0f",h,objects[h].weaponRange,objects[h].physicalRange);
     return out[0]!='\0';
 }
 static bool GetODFStringInherited(const char *odf,const char *section,const char *key,char *out,size_t size) {
+    ++definitionReads;
+    int actor=0;float range=0,physical=0;
+    if(!strncmp(odf,"weapon",6)) sscanf_s(odf,"weapon%d_%f_%f",&actor,&range,&physical);
+    else if(!strncmp(odf,"ord",3)) sscanf_s(odf,"ord%d_%f_%f",&actor,&range,&physical);
     if(!strncmp(odf,"weapon",6) && !strcmp(section,"WeaponClass") && !strcmp(key,"aiRange")) {
-        sprintf_s(out,size,"%.0f",objects[atoi(odf+6)].weaponRange); return true;
+        sprintf_s(out,size,"%.0f",range); return true;
     }
-    if(!strncmp(odf,"weapon",6) && !strcmp(key,"ordName") && objects[atoi(odf+6)].physicalRange>0) {
-        sprintf_s(out,size,"ord%d",atoi(odf+6)); return true;
+    if(!strncmp(odf,"weapon",6) && !strcmp(key,"ordName") && physical>0) {
+        sprintf_s(out,size,"ord%d_%.0f_%.0f",actor,range,physical); return true;
     }
-    if(!strncmp(odf,"ord",3) && objects[atoi(odf+3)].physicalRange>0) {
+    if(!strncmp(odf,"ord",3) && physical>0) {
         if(!strcmp(key,"lifeSpan")) { strcpy_s(out,size,"2"); return true; }
-        if(!strcmp(key,"shotSpeed")) { sprintf_s(out,size,"%.0f",objects[atoi(odf+3)].physicalRange/2); return true; }
+        if(!strcmp(key,"shotSpeed")) { sprintf_s(out,size,"%.0f",physical/2); return true; }
     }
     out[0]='\0'; return false;
 }
@@ -1634,11 +1643,12 @@ int main() {
         Check(first[0]!=4&&first[1]!=4&&first[0]!=first[1],"deployed turrets share reachable alternatives instead of all fixing on the same blocked unit");
     }
     {
-        const auto scanOrder=[&](bool reverse) {
+        const auto scanOrder=[&](bool reverse,bool coincident=false) {
             ScanFixture scan;Reset(scan);
             objects[1].pos=Vector(-1000,0,-1000);objects[5].pos=Vector(2100,0,100);
             for(int n=0;n<256;++n) {objects[100+n].team=1;objects[100+n].cls="CLASS_WINGMAN";
                 objects[100+n].pos=Vector(float((n*73)%997),0,float((n*31)%991));}
+            if(coincident) objects[354].pos=objects[355].pos=Vector(10,0,10);
             size_t count=0;GetAllGameObjectHandles(count,nullptr);classReads=positionReads=0;reverseHandles=reverse;
             scan.ScanNow();
             printf("Scan native reads: class=%d position=%d objects=%zu\n",classReads,positionReads,count);
@@ -1648,6 +1658,8 @@ int main() {
         };
         const auto first=scanOrder(false),second=scanOrder(true);
         Check(first==second,"cached defense sort keys preserve canonical scan order across reversed native enumeration");
+        Check(scanOrder(false,true)==scanOrder(true,true),
+            "coincident same-class craft retain canonical scan order across reversed peer enumeration");
     }
     {
         Reset(d);auto& t=d.m_Turret[0];t.job=TURRET_RING_ON_STATION;t.pool=4;t.x=1800;t.z=0;
@@ -1657,6 +1669,20 @@ int main() {
         printf("Station terrain probes per second: %d\n",terrainCalls);
         Check(t.job==TURRET_RING_ON_STATION&&objects[2].cmd!=CMD_GO,"stable turret validation keeps its exact assigned station");
         Check(terrainCalls<=60,"station terrain safety is checked on a bounded spread cadence instead of every simulation poll");
+    }
+    {
+        Reset(d);d.Init();objects[2].weaponRange=200;objects[2].physicalRange=600;definitionReads=0;
+        Check(WeaponReach(2,1)==600,"weapon reach retains the larger physical projectile range");
+        const int firstReads=definitionReads;
+        for(int turn=2;turn<32;++turn) Check(WeaponReach(2,turn)==600,"cached immutable weapon data preserves each turn's range");
+        printf("Weapon definition reads over 31 turns: %d (first turn %d)\n",definitionReads,firstReads);
+        Check(definitionReads==firstReads,"stationary fire control does not reopen identical weapon definitions every turn");
+        objects[2].weaponRange=300;objects[2].physicalRange=0;
+        Check(WeaponReach(2,32)==300,"changing the equipped definition updates reach on the next poll");
+        objects[2].weaponRange=0;
+        Check(WeaponReach(2,33)==0,"removing the last equipped weapon clears the actor range");
+        Reset(d);d.Init();objects[2].weaponRange=200;objects[2].physicalRange=600;definitionReads=0;
+        Check(WeaponReach(2,1)==600 && definitionReads>0,"mission reset discards prior resource definitions");
     }
     printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

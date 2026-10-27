@@ -14,6 +14,8 @@
 #include "NativeHover.h"
 #include "VrvLog.h"
 #include "MotionProbe.h"
+#include "SyncTrace.h"
+#include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
 
 // Globals, shared code
@@ -29,8 +31,8 @@ namespace {
 // engine's own command handling (Tab stopped closing the command panel while
 // the detour was installed), so the CRCs are computed once when the hook is
 // installed and the callback compares plain integers.
-unsigned long commandCRC[5]={};
-const int commandKeys[5]={0,6,7,8,9};
+unsigned long commandCRC[6]={};
+const int commandKeys[6]={0,6,7,8,9,4};
 unsigned long commandContextCRC[8]={};
 const char* commandContextNames[8]={"control.command.item~.trigger","control.command.item1.trigger",
 	"control.command.item2.trigger","control.command.item3.trigger","control.command.item4.trigger",
@@ -38,10 +40,13 @@ const char* commandContextNames[8]={"control.command.item~.trigger","control.com
 bool NativeCommandInput(unsigned long crc)
 {
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
+		// Capture a published recycler row before native Hold retires the menu.
+		// An unlisted 4 keeps the original Hold/member/submenu behavior.
+		if(crc==commandCRC[5]) vrv::input::QueueKey(4);
 		vrv::input::NativeContextChanged();
 		return false;
 	}
-	for(int i=0;i<5;++i)
+	for(int i=0;i<6;++i)
 	{
 		if(crc!=commandCRC[i]) continue;
 		// The engine keeps its own command path in every case: a taken key left
@@ -55,7 +60,7 @@ bool NativeCommandInput(unsigned long crc)
 void PrepareNativeCommands()
 {
 	for(int i=0;i<8;++i) commandContextCRC[i]=CalcCRC(commandContextNames[i]);
-	for(int i=0;i<5;++i) {
+	for(int i=0;i<6;++i) {
 		char name[64];sprintf_s(name,"control.command.item%d.trigger",commandKeys[i]);
 		commandCRC[i]=CalcCRC(name);
 	}
@@ -128,6 +133,7 @@ void NativeWorldMotion()
 	if(turn>=0) vrv::hover::PredictWorld(world,turn);
 	if(world==0) UpdateClassicWrecks();else UpdatePredictedClassicWrecks();
 	vrv::motion::SampleWorld(world,turn);
+	vrv::sync::Observe(world,turn);
 	static unsigned seen=0;
 	if(world>=0 && world<3 && !(seen&(1U<<world))) {
 		seen|=1U<<world;VrvLog("Native world motion: world %d, turn %d",world,turn);
@@ -136,6 +142,7 @@ void NativeWorldMotion()
 void PrepareNativeWorldMotion()
 {
 	vrv::motion::InitializeProbe();
+	vrv::sync::Initialize();
 	VrvLog("Native world motion: %s",vrv::physics::nativeWorldMotion.Install(GetModuleHandleW(nullptr),NativeWorldMotion)?
 		"active (Aces and wrecks in prediction worlds)":"unavailable (engine version/signature or patch conflict)");
 }
@@ -499,6 +506,7 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::objects::Initialize();
+	vrv::checksum::Initialize();
 	if (Mission == NULL)
 		Mission = BuildMission();
 	Mission->InitialSetup();
@@ -530,6 +538,7 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::objects::Initialize();
+	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
 	// including Instant Action and restored games.
 	WantBotKillMessages();
@@ -581,6 +590,7 @@ void DLLAPI Update(void)
 
 void DLLAPI PostRun(void)
 {
+	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)
 	if(!vrv::engine185::Remove()) VrvLog("Public 2.0.185 event adapters: restore unavailable");

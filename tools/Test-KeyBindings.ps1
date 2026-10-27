@@ -31,6 +31,7 @@ try {
 // Fixture native panel, including a production command that must survive.
 CreateControl("CommandPanel", "WINDOW")
 {
+	OnEvent("PressCommand4") { Cmd("control.command.item4.trigger"); }
 	OnEvent("PressCommand6") { Cmd("control.command.item6.trigger"); }
 	OnEvent("PressCommand7") { Cmd("control.command.item7.trigger"); }
 	OnEvent("PressCommand8") { Cmd("control.command.item8.trigger"); }
@@ -57,7 +58,7 @@ CreateControl("CommandPanel", "WINDOW")
 	# read by the DLL, nothing is bound for it.
 	Assert (-not [regex]::IsMatch($text, 'Bind\("[^"]*\+ctrl[^"]*\b[0-9]"')) 'No Ctrl+number binding: the game never runs it.'
 	$panel = [IO.File]::ReadAllText((Join-Path $out 'bzgame_command.cfg'))
-	foreach ($key in @(6, 7, 8, 9)) {
+	foreach ($key in @(4, 6, 7, 8, 9)) {
 		Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand' + $key + '"').Count -eq 1) "Custom row $key must occur once."
 		$pos = $panel.IndexOf('CreateControl("VrvCommand' + $key + '"')
 		$prefix = [regex]::Replace($panel.Substring(0, $pos), '//[^\r\n]*|"[^"\r\n]*"', '')
@@ -65,14 +66,15 @@ CreateControl("CommandPanel", "WINDOW")
 	}
 	Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand9On"').Count -eq 1) "Custom row 9 [ON] must occur once."
 	Assert ($panel.Contains('Pos(10, 228);')) 'Custom row 7 matches native slot 7.'
+	Assert ($panel.Contains('Pos(10, 177);') -and $panel.Contains('Text("AutoDeploy");')) 'AutoDeploy is a visible row in native slot 4.'
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 11) 'Every root must hide during Escape/menu rendering.'
+	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 12) 'Every root must hide during Escape/menu rendering.'
 	Assert ($panel.Contains('VrvCommand0Off') -and $panel.Contains('VrvCommand0On')) 'Both producer AutoBuild toggle states must exist on slot 0.'
 	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 2) 'Both AutoBuild buttons must use their own adapter without the native command hook.'
 	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
-	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 11) 'Every added row button raises its press to the row container.'
+	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 12) 'Every added row button raises its press to the row container.'
 	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}
@@ -82,8 +84,8 @@ CreateControl("CommandPanel", "WINDOW")
 	}
 	$withoutRows = [regex]::Replace($panel, '(?ms)\r?\n// VRV COMMAND ROOTS BEGIN\r?\n.*?^// VRV COMMAND ROOTS END\r?\n', '')
 	$expectedPanel=$nativePanel
-	foreach($key in @(6,7,8,9)) {$expectedPanel=$expectedPanel.Replace('control.command.item'+$key+'.trigger','script.vrv.tactical.key'+$key)}
-	Assert ($withoutRows.Replace("`r`n", "`n") -eq $expectedPanel.Replace("`r`n", "`n")) 'Keep native panel bytes apart from the four routed key events.'
+	foreach($key in @(4,6,7,8,9)) {$expectedPanel=$expectedPanel.Replace('control.command.item'+$key+'.trigger','script.vrv.tactical.key'+$key)}
+	Assert ($withoutRows.Replace("`r`n", "`n") -eq $expectedPanel.Replace("`r`n", "`n")) 'Keep native panel bytes apart from the five routed key events.'
 
 	# Its own output first in the search order: still one VRV block.
 	& $generator -Source @($out, $game) -OutDir $out | Out-Null

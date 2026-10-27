@@ -13,8 +13,8 @@ bzgame_keys.cfg in the given data folders (the game's search order) and adds:
   F           Follow Me for the owned selectable craft under the reticle
 
 Number keys stay on the native mode_select input path, including individual
-unit selection within a squad. Command-panel events route 6/7/8/9 to VRV's
-selection-aware Hunt, Defend, Secure Pools and Auto Pod adapter.
+unit selection within a squad. Command-panel events route 4/6/7/8/9 to VRV's
+selection-aware AutoDeploy, Hunt, Defend, Secure Pools and Auto Pod adapter.
 
 Producer and submenu entries keep the engine's commands. Custom tactical
 orders support local games and a sole MPI host. With remote peers, aimed F
@@ -88,7 +88,7 @@ if ($nativePanel) {
 	foreach ($row in @(@{ Key = 7; Var = 'bool30' }, @{ Key = 8; Var = 'bool29' }, @{ Key = 9; Var = 'bool23' })) {
 		$panel = [regex]::Replace($panel, "(?m)^([ \t]*OnEvent\(`"PressCommand$($row.Key)`"\)\s*\{\s*)Cmd\(`"options\.instant\.$($row.Var) 1`"\);", "`$1Cmd(`"control.command.item$($row.Key).trigger`");")
 	}
-	foreach($key in @(6,7,8,9)) {
+	foreach($key in @(4,6,7,8,9)) {
 		$panel=[regex]::Replace($panel,'(OnEvent\("PressCommand'+$key+'"\)\s*\{\s*)Cmd\("(?:control\.command\.item'+$key+'\.trigger|script\.vrv\.tactical\.key'+$key+')"\);',('$1Cmd("script.vrv.tactical.key'+$key+'");'))
 	}
 	$anchor = [regex]::new('(?ms)(^[ \t]*OnEvent\("PressCommand0"\)\s*\{\s*Cmd\("control.command.item0.trigger"\);\s*\}\r?\n\s*^\}\r?\n?)')
@@ -103,7 +103,8 @@ if ($nativePanel) {
 	#   Slot 9: Y = 86 + 176 = 262
 	# Direct Pos(10, Y) matches the native geometry without relying on Align.
 	$rows = "`r`n// VRV COMMAND ROOTS BEGIN`r`n"
-	foreach ($row in @(@{ Key = 6; PosY = 211; Text = 'Hunt'; Var = 'hunttrigger'; Suffix = '' },
+	foreach ($row in @(@{ Key = 4; PosY = 177; Text = 'AutoDeploy'; Suffix = '' },
+		@{ Key = 6; PosY = 211; Text = 'Hunt'; Var = 'hunttrigger'; Suffix = '' },
 		@{ Key = 6; PosY = 211; Text = 'Defend Pools'; Var = 'hunttrigger'; Suffix = 'Turret' },
 		@{ Key = 6; PosY = 211; Text = 'Heal All'; Var = 'hunttrigger'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Find Pool'; Var = 'hunttrigger'; Suffix = 'Scavenger' },

@@ -41,7 +41,7 @@ $namePattern = "(" + (($names | ForEach-Object { [regex]::Escape($_) -replace '\
 $decompPattern = '\b(FUN|DAT|LAB|PTR)_[0-9A-Fa-f]{6,16}\b|\bundefined[1248]\b|\b(unaff|in_stack|extraout)_[A-Za-z0-9]+'
 $noticePattern = 'copyright|\(c\)\s*(19|20)\d\d|©'
 $pathPattern = '(^|/)(reference|vsr_study|decompiled|_work)/|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
-$localInputPattern = '(^|/)(?:(?:mod/)?Data|VRV)/Maps/|(^|/)(?:(?:mod/)?Data|VRV)/Config/Shell/bzshell_multi[^/]*\.cfg$'
+$localInputPattern = '(^|/)(?:(?:mod/)?Data|VRV)/Maps/|(^|/)(?:(?:mod/)?Data|VRV)/Config/Shell/bzshell_multi(?!_warn_unit\.cfg$)[^/]*\.cfg$'
 
 $rules = @(
 	@{ Name = "studio name"; Pattern = $namePattern; Where = '.' },
