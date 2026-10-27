@@ -42,6 +42,24 @@
   VrvPrepare.dll, which hosts the editor for any map but its own startup and
   trip missions: editor cheat on at the start, Ctrl+, for the test cheats,
   what to press on screen.
+- Map Creator's Scion scout broke the new map's load ("SAVEGAME CORRUPT AT
+  OFFSET 313", morphtank.odf): the blank's craft holds a wingman's saved
+  fields, and a Scion scout is a morph tank. The map now starts in an ISDF
+  scout and the editor's host puts the player into the Scion scout in its
+  first turn (`[VRV] ride` in the map's .inf). The other four crafts are
+  wingmen and stay in the .bzn.
+- Leaving a map Map Creator opened, or a load that failed, came back to the
+  campaign's page (briefing, planet movie) under Map Creator and later under
+  the main screen: shell.single.launch selects the campaign page. The
+  editor's host resets that page like the preparation does, and the menu's
+  return closes the campaign page before it shows VRV's page.
+- The editor hotkey list no longer claims a mouse-wheel zoom: the game binds
+  nothing to the wheel there.
+- Row 4 AutoDeploy still did not appear for an undeployed recycler. VRV
+  recognised the main menu only by a visible Go To Nav row, which the
+  recycler greys; its own row 3, Deploy, now counts too. VRV.log's
+  `Panel rows` line also changes with the selection and the offered roles,
+  not only with the drawn rows, so a row that stays off shows why.
 - The recycler's AutoDeploy row 4 shows: every added command row is
   deactivated after the runtime UI loads, so its first activation draws it.
   Guide buttons no longer crash (ISteamClient::GetISteamUtils takes the pipe

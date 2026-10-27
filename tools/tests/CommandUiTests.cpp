@@ -76,7 +76,9 @@ static int fixtureKeys[256];
 static bool foreground=true;
 static int JetKeyState(int key) { return (key > 0 && key < 256) ? fixtureKeys[key] : 0; }
 static bool GameWindowForeground() { return foreground; }
-static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:row2, _TRUNCATE); }
+static const char *row3 = "";
+static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:
+	!strcmp(Name,"control.command.item3.text")?row3:row2, _TRUNCATE); }
 static bool IsNetworkOn() { return network; }
 bool Read(void*,int) {return false;} // Runtime-load failure still retires old UI requests.
 static bool ImServer() { return server; }
@@ -1305,6 +1307,17 @@ int main()
 		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
 		row2="Scavenger";deployUi.UpdateCommandPanel();
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"production and member submenus keep native slot4");
+		// T-448: the undeployed recycler greys Go To Nav; its Deploy row still
+		// marks the main menu. A nav list in row 3 does not.
+		row2="Go To Nav";visible["|CommandPanel.Command2"]=false;visible["|CommandPanel.Command3"]=true;row3="Deploy";
+		deployUi.UpdateCommandPanel();
+		Check(active["VrvCommand4"] && vrv::input::RowListed(4),"a greyed Go To Nav row still offers AutoDeploy beside Deploy");
+		row3="Nav 1";deployUi.UpdateCommandPanel();
+		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"the nav list keeps native slot4");
+		objects={{1,"CLASS_WINGMAN",true}};row3="Deploy";deployUi.UpdateCommandPanel();
+		Check(!active["VrvCommand7"],"the Deploy row alone never exposes combat orders");
+		visible["|CommandPanel.Command2"]=true;visible["|CommandPanel.Command3"]=false;row3="";
+		objects={{1,"CLASS_RECYCLERVEHICLE",true}};
 		row2="Go To Nav";
 		objects={{1,"CLASS_WINGMAN",true}};deployUi.UpdateCommandPanel();
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"ordinary combat craft keep native Hold in slot4");

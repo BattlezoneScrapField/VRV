@@ -238,6 +238,9 @@ int main()
 				"another page is reached by a one-shot timer window that handles its own event");
 			Check(e->find("Cmd(\"iface.activate VrvReturn\");") > e->find("CreateControl(\"VrvReturn\""), "the return window is activated after it is made");
 			Check(e->find("Deactivate(\"|VrvReturn\");") < e->find("FadeOut(\"|ShellMain\");"), "the return fires once");
+			for(const char *page : { "ShellSingle", "Data", "Technology", "SingleBriefing", "SingleArchive" })
+				Check(e->find(std::string("Deactivate(\"|") + page + "\");") < e->find("FadeOut(\"|ShellMain\");"),
+					"the campaign page a single launch comes back to is closed before VRV's page shows (T-450)");
 		}
 		Check(creatorEntry.find("FadeIn(\"|ShellVrvMaps\");") != std::string::npos && creatorEntry.find("VrvPoolPanel") == std::string::npos, "a guide trip returns to Map Creator");
 		Check(poolEntry.find("Activate(\"|VrvPoolList\");") != std::string::npos && poolEntry.find("Activate(\"|VrvPoolPanel\");") < poolEntry.find("Activate(\"|VrvPoolList\");"),

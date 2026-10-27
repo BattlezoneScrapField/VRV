@@ -2371,13 +2371,20 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(selectedCount==1) m_AutoBuildPanelKind=producerKind;
 	}
 	if(IsNetworkOn() && GetCommanderTeam(localTeam)!=localTeam) {mode&=~4;m_AutoBuildPanelKind=0;}
+	const int offered=mode;
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
+	// An undeployed recycler greys its Go To Nav row, so its main menu is
+	// also recognised by its own row 3, Deploy (T-448).
 	if(mode & 251)
 	{
 		char row[80] = "";
 		IFace_GetString("control.command.item2.text", row, sizeof(row));
-		if(!IFace_IsVisible("|CommandPanel.Command2") || _stricmp(row, "Go To Nav") != 0)
+		char third[80] = "";
+		IFace_GetString("control.command.item3.text", third, sizeof(third));
+		const bool navRow=IFace_IsVisible("|CommandPanel.Command2") && _stricmp(row, "Go To Nav") == 0;
+		const bool deployRow=mode==128 && IFace_IsVisible("|CommandPanel.Command3") && _stricmp(third, "Deploy") == 0;
+		if(!navRow && !deployRow)
 			mode = 0;
 	}
 	// For recycler (bit 4), never cover a real 9th native production item.
@@ -2436,15 +2443,22 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On", "VrvCommand4" };
 	for(int i = 0; i < (int)(sizeof(rowNames) / sizeof(rowNames[0])); ++i)
 		if(IFace_IsActive(rowNames[i])) rows |= 1 << i;
-	static int lastRows = -1;
-	if(rows != lastRows)
+	// The selection and the offered roles count too: a row that should show
+	// but stays off logs nothing when only the active rows are compared.
+	const int panelVisible=IFace_IsVisible("|CommandPanel")?1:0;
+	const int row2Visible=IFace_IsVisible("|CommandPanel.Command2")?1:0;
+	const int row3Visible=IFace_IsVisible("|CommandPanel.Command3")?1:0;
+	const long long signature=rows|(long long)(offered&255)<<12|(long long)(m_PanelMode&255)<<20|(long long)(selectedCount&255)<<28|
+		(long long)panelVisible<<36|(long long)row2Visible<<37|(long long)row3Visible<<38;
+	static long long lastSignature = -1;
+	if(signature != lastSignature)
 	{
-		lastRows = rows;
-		VrvLog("Panel rows: 4=%d 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d",
+		lastSignature = signature;
+		VrvLog("Panel rows: 4=%d 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d offered=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d row3=%d",
 			(rows & 2048) != 0, (rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
 			(rows & 32) != 0, (rows & 64) != 0, (rows & 128) != 0, (rows & 256) != 0, (rows & 512) != 0, (rows & 1024) != 0,
-			m_PanelMode, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
-			CanUseTacticalInput()?1:0,IFace_IsVisible("|CommandPanel")?1:0,IFace_IsVisible("|CommandPanel.Command2")?1:0);
+			m_PanelMode, offered, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
+			CanUseTacticalInput()?1:0,panelVisible,row2Visible,row3Visible);
 	}
 	// What the keyboard may take this turn. A key only swallows the native
 	// command for a row this game actually offers, so Bailout (9) and Recycle

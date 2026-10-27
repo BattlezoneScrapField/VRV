@@ -274,9 +274,36 @@ const char* const kEDITOR_CHEATS[]={"game.cheat bzbody","game.cheat bztnt","game
 // The editor host's first turn: every test cheat on (the editor among them),
 // so Ctrl+E opens the editor at once, and what to do on screen. No Ctrl+,
 // here: it would switch them all off again, the editor too.
+// A Map Creator craft its .bzn cannot hold (MapCreator.h kCRAFTS ride): the
+// player starts in an ISDF scout and changes into the ride here, once. A map
+// saved from the editor already holds the ride, so nothing changes then.
+void RideChosenCraft() {
+    const char* mission=GetMissionFilename();
+    const std::string name=mission?mission:"";
+    if(name.size()<5 || _stricmp(name.c_str()+name.size()-4,".bzn")) return;
+    std::string ride;
+    try {ride=vrv::mapcreator::Ride(Resource(name.substr(0,name.size()-4)+".inf",64U*1024U));} catch(const std::exception&) {return;}
+    if(ride.empty()) return;
+    const Handle old=GetPlayerHandle();
+    char craft[64]="";
+    if(!old || !GetObjInfo(old,Get_CFG,craft) || !_stricmp(craft,ride.c_str())) return;
+    if(!DoesODFExist(ride.c_str())) {VrvLog("Map Creator: no %s here, the player stays in %s",ride.c_str(),craft);return;}
+    const int team=GetTeamNum(old);
+    Matrix where;GetPosition(old,where);
+    const Handle ship=BuildObject(ride.c_str(),team,where);
+    if(!ship) {VrvLog("Map Creator: %s could not be built, the player stays in %s",ride.c_str(),craft);return;}
+    SetAsUser(ship,team);
+    RemoveObject(old);
+    VrvLog("Map Creator: the player changes from %s into %s",craft,ride.c_str());
+}
 void EditorHost() {
     if(editorHostShown) return;
     editorHostShown=true;
+    // Opened by shell.single.launch, like the preparation: leaving the map
+    // went back to the campaign's page (T-450). A load that fails never gets
+    // here; the menu's return (AutoStart.h) closes that page as well.
+    vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
+    RideChosenCraft();
     for(const auto* cheat:kEDITOR_CHEATS) IFace_ConsoleCmd(cheat);
     AddToMessagesBox("Map Creator: Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor).");
     AddToMessagesBox("Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place. Save under your own name (editor top bar).");

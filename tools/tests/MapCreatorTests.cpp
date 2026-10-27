@@ -49,8 +49,17 @@ int main(int argc, char **argv)
 		Check(bzn.find(StringRecord("VrvPrepare.dll")) != std::string::npos, "the editor's host runs it");
 		Check(bzn.find(StringRecord(kCRAFTS[craft].odf)) != std::string::npos, "the chosen craft");
 		Check(craft == 0 || bzn.find(StringRecord("player")) == std::string::npos, "the blank's craft replaced");
+		// Only wingmen in the .bzn; another class rides in from the .inf.
+		const std::string odf = kCRAFTS[craft].odf;
+		Check(odf == "player" || odf == "ivscout" || odf == "evscout" || odf == "cvscout", "only a wingman in the blank's place");
+		Check(Ride(Inf(choice)) == kCRAFTS[craft].ride, "the .inf names the ride, or none");
+		Check(bzn.find("fvscout") == std::string::npos, "no morph tank in a wingman's fields");
 		std::ofstream(std::string(argv[3]) + "\\" + choice.name + ".bzn", std::ios::binary) << bzn;
 	}
+	Check(Ride("[DESCRIPTION]\r\nmissionName = \"x\"\r\n\r\n[VRV]\r\nride = \"fvscout\"\r\n") == "fvscout", "the ride read back");
+	Check(Ride("[DESCRIPTION]\r\nride = \"fvscout\"\r\n").empty(), "a ride outside [VRV] is not one");
+	Check(Ride("[VRV]\r\nride = \"..\\\\x\"\r\n").empty() && Ride("[VRV]\r\nride = \"\"\r\n").empty(), "only a plain ODF name");
+	Check(Ride("[VRV]\nride=fvtank").size() == 6, "LF and no quotes");
 	Reject([&] { Choice c; c.name = "x"; Bzn("not a map", c); }, "not a BZN");
 	Reject([&] { Choice c; c.name = "x"; Bzn(SetTerrain(blank, kTEMPLATE, "other"), c); }, "blank without its terrain record");
 	Reject([&] { SetString(blank, "player", std::string(256, 'a')); }, "string too long");

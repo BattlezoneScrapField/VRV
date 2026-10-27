@@ -30,11 +30,17 @@ struct World { const char *label; const char *source; };
 static const World kWORLDS[] = {
 	{ "Desert", "isdf.trn" }, { "Mire", "mire.trn" }, { "Ice", "bane.trn" }, { "Lava", "base_rend.trn" },
 	{ "Dark", "dark.trn" }, { "Moon", "moon.trn" }, { "Pluto", "pluto.trn" }, { "Mars", "rjx-mars.trn" } };
-struct Craft { const char *label; const char *odf; };
-// "player" is the blank's own craft (ISDF tank, player.odf).
+struct Craft { const char *label; const char *odf; const char *ride; };
+// "player" is the blank's own craft (ISDF tank, player.odf). The .bzn holds
+// that craft's saved fields, a wingman's, so only another wingman takes its
+// place there: a Scion scout (a morph tank) broke the map's load ("SAVEGAME
+// CORRUPT AT OFFSET 313", "(morphtank.odf)", game log 2026-10-27). Such a
+// craft is a ride: the map starts in an ISDF scout and the editor's host puts
+// the player into the ride in its first turn (MapPreparation.cpp), named in
+// the map's .inf (Inf, Ride).
 static const Craft kCRAFTS[] = {
-	{ "ISDF tank", "player" }, { "ISDF scout", "ivscout" }, { "Scion scout", "fvscout" },
-	{ "Hadean scout", "evscout" }, { "Cerberi scout", "cvscout" } };
+	{ "ISDF tank", "player", "" }, { "ISDF scout", "ivscout", "" }, { "Scion scout", "ivscout", "fvscout" },
+	{ "Hadean scout", "evscout", "" }, { "Cerberi scout", "cvscout", "" } };
 template<class T, size_t N> constexpr int Count(const T (&)[N]) { return static_cast<int>(N); }
 
 static const char kTEMPLATE[] = "vrv_new_blank";
@@ -161,8 +167,30 @@ inline std::string Trn(const std::string &world, const Choice &choice)
 inline std::string Inf(const Choice &choice)
 {
 	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))];
+	const char *ride = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].ride;
 	return "[DESCRIPTION]\r\nmissionName = \"" + choice.name + "\"\r\nmapLoadTga = \"intro.dds\"\r\n// VRV Map Creator: " +
-		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n";
+		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n" +
+		(*ride ? std::string("\r\n[VRV]\r\nride = \"") + ride + "\"\r\n" : std::string());
+}
+// The ride an .inf names ([VRV] ride, Inf above): an ODF name of letters,
+// digits and _, or nothing.
+inline std::string Ride(const std::string &inf)
+{
+	bool section = false;
+	for(size_t start = 0; start < inf.size();)
+	{
+		size_t end = inf.find('\n', start);
+		if(end == std::string::npos) end = inf.size();
+		std::string line;
+		for(size_t i = start; i < end; ++i) if(inf[i] != ' ' && inf[i] != '\t' && inf[i] != '\r' && inf[i] != '"') line += inf[i];
+		start = end + 1;
+		if(!line.empty() && line[0] == '[') { section = line == "[VRV]"; continue; }
+		if(!section || line.compare(0, 5, "ride=") != 0) continue;
+		const std::string odf = line.substr(5);
+		if(odf.empty() || odf.size() > 31 || odf.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return std::string();
+		return odf;
+	}
+	return std::string();
 }
 
 // The ground: flat at the chosen height. A .ter (version 5) is "TERR", 5,

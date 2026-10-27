@@ -104,9 +104,16 @@ inline std::string Entry(Page page, Mode start = Mode::None, const std::string &
 	}
 	std::string text = "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n";
 	if(page == Page::Main || page == Page::Start || page == Page::OpenMap) return text;
+	// A map Map Creator opened went through shell.single.launch: back in the
+	// shell, the game shows the campaign's page (bzshell.cfg PostPreMovie:
+	// ShellSingle, its briefing and its movie), and VRV's page and later the
+	// main screen showed on top of it (T-450). The return closes it first.
 	text += "CreateControl(\"VrvReturn\", \"WINDOW\")\n{\n\tGeometry(\"LEFT\", \"TOP\");\n\tSize(1, 1);\n\tStyle(\"TRANSPARENT\", \"INERT\");\n"
 		"\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(600);\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n"
-		"\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvReturn\");\n\t\tFadeOut(\"|ShellMain\");\n";
+		"\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvReturn\");\n";
+	for(const char *campaign : { "ShellSingle", "Data", "Technology", "SingleBriefing", "SingleArchive" })
+		text += std::string("\t\tDeactivate(\"|") + campaign + "\");\n";
+	text += "\t\tFadeOut(\"|ShellMain\");\n";
 	if(page == Page::MapCreator) text += "\t\tFadeIn(\"|ShellVrvMaps\");\n";
 	else
 	{
