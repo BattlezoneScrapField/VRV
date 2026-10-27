@@ -35,4 +35,9 @@ try {
     $writer.Flush()
     [IO.File]::WriteAllBytes((Join-Path $OutDir $mission),$memory.ToArray())
 } finally {$writer.Dispose();$memory.Dispose()}
+# Its loading screen: without a description the game shows a campaign
+# planet's picture (Pluto) and the player thinks a campaign started. VRV's
+# splash of this start (src/shared/SplashScreen.cpp) is shown instead. Not a
+# listed map: the lists only take maps under missions\.
+[IO.File]::WriteAllText((Join-Path $OutDir ([IO.Path]::ChangeExtension($mission,'.inf'))),"[DESCRIPTION]`r`nmapLoadTga = `"intro.dds`"`r`n",[Text.Encoding]::ASCII)
 }

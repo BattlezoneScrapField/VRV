@@ -89,6 +89,29 @@ int main(int argc,char** argv) {
         Reject([&]{ProjectShellOptions(options+"OnEvent(\"Back\") {}");});
         Reject([&]{ProjectShellOptions("unknown");});
         Reject([&]{ProjectShellOptions(options+"Exec(\"vrv_shell_options.cfg\");\n");});
+        // The editor's Object tool: VRV's objects at the end of the stock
+        // Vehicle, Building and PowerUp lists, none in the others; read back,
+        // the same file again.
+        {
+            std::string object1="CreateControl(\"ObjectListBox\", \"WINDOW\")\n{\n";
+            for(int list=1;list<=5;++list) object1+="\tCreateControl(\"ObjectList"+std::to_string(list)+"\", \"LISTBOX\")\n\t{\n\t\tAddTextItem(\"stock"+std::to_string(list)+"\", \"Stock}\"); // { ignored\n\t\t//SetSelected(0);\n\t}\n";
+            object1+="}\n";
+            const std::string items="// list|odf|label\n1|evtank|Hadean_Tank\n2|ebrecy|Hadean_Recycler\n4|apammo|Hadean_Ammo\n1|cvtank|Cerberi_Tank\n";
+            const auto out=ProjectEditorObjects(object1,items);
+            const auto list=[&](int n) { const auto start=out.find("\"ObjectList"+std::to_string(n)+"\""); return out.substr(start,ClosingBrace(out,out.find('{',start))-start); };
+            Check(list(1).find("AddTextItem(\"evtank\", \"Hadean_Tank\"); // VRV")!=out.npos && list(1).find("cvtank")!=out.npos);
+            Check(list(1).find("evtank")>list(1).find("stock1") && list(1).find("cvtank")>list(1).find("evtank"));
+            Check(list(2).find("ebrecy")!=out.npos && list(2).find("evtank")==out.npos);
+            Check(list(4).find("apammo")!=out.npos);
+            Check(list(3).find("// VRV")==out.npos && list(5).find("// VRV")==out.npos);
+            Check(ProjectEditorObjects(out,items)==out);
+            Reject([&]{ProjectEditorObjects(object1,"3|evtank|Hadean_Tank\n");});
+            Reject([&]{ProjectEditorObjects(object1,"1|../evtank|Hadean_Tank\n");});
+            Reject([&]{ProjectEditorObjects(object1,"1|evtank|Hadean \"Tank\"\n");});
+            Reject([&]{ProjectEditorObjects(object1,"// nothing\n");});
+            Reject([&]{ProjectEditorObjects("unknown",items);});
+            Reject([&]{ProjectEditorObjects(object1+object1,items);});
+        }
         Reject([]{ClosingBrace("{ // no end",0);});
         Check(Section("[CraftClass] // current source comment")=="craftclass");
         std::map<std::string,Ini> inheritance={{"root",ParseIni("[GameObjectClass]\nclassLabel=\"wingman\"\n")},{"variant",ParseIni("[GameObjectClass]\nclassLabel=\"root\"\n")}};

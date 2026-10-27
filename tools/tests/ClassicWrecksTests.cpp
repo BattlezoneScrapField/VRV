@@ -128,6 +128,14 @@ void FilterAmmoText() {}
 // NativeMissionRouterTests executes callback subscription and saved delegates.
 // The wreck-only mission has no optional damage/chat callbacks.
 void SubscribeMissionCallbacks() {}
+// The mission start timing only writes VRV.log (NativeMissionRouterTests
+// checks that Load closes it).
+typedef unsigned long long ULONGLONG;
+static struct {
+    void Begin() {}
+    ULONGLONG Enter(const char*) {return 1;}
+    void Leave(const char*,ULONGLONG) {}
+} missionStart;
 #include "wreck_impl.inc"
 #include "wreck_load.inc"
 #include "wreck_prediction.inc"

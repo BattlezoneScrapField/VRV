@@ -6,6 +6,7 @@
 #include <wincodec.h>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -249,13 +250,19 @@ std::filesystem::path ProfileFolder(void)
 	return std::filesystem::path(vrv::profile::Folder());
 }
 
-// Makes one of the game's vrv_splashNN.jpg Folder\intro.dds, chosen by
-// Random among all but the one put there last (Folder\intro.txt). Returns
-// the number put there, 0 for none.
-// The same picture also goes to Mirror, the path the engine actually read
-// first: the profile addon is searched recursively and a plain Splash\
-// folder comes before VRV Splash, which hid every rotation in play (T-377).
-int PlaceSplashScreen(const std::filesystem::path &Folder, const std::filesystem::path &Mirror, unsigned Random)
+// One splash screen on its way to intro.dds: picked and read on the mission's
+// thread (ReadSplashScreen), made the DDS on another (PlaceSplashScreen).
+struct SplashJob
+{
+	std::filesystem::path folder, mirror;
+	std::string name, bytes;
+	int pick = 0, count = 0;
+};
+
+// Picks one of the game's vrv_splashNN.jpg for Folder\intro.dds by Random,
+// among all but the one put there last (Folder\intro.txt), and reads it.
+// False for none.
+bool ReadSplashScreen(SplashJob &Job, unsigned Random)
 {
 	std::vector<std::string> names;
 	for(int n = 1; n <= kMAX_SPLASH; ++n)
@@ -267,13 +274,11 @@ int PlaceSplashScreen(const std::filesystem::path &Folder, const std::filesystem
 		names.push_back(name);
 	}
 	if(names.empty())
-		return 0;
-	std::error_code error;
-	std::filesystem::create_directories(Folder, error);
+		return false;
 	// The one shown last, to pick another.
 	int last = 0;
 	{
-		std::ifstream file(Folder / L"intro.txt");
+		std::ifstream file(Job.folder / L"intro.txt");
 		file >> last;
 	}
 	const int count = static_cast<int>(names.size());
@@ -286,24 +291,38 @@ int PlaceSplashScreen(const std::filesystem::path &Folder, const std::filesystem
 	if((length == 0) || (length > kMAX_SPLASH_BYTES))
 	{
 		VrvLog("Splash: %s cannot be read", name.c_str());
-		return 0;
+		return false;
 	}
 	std::string bytes(length, '\0');
 	if(!LoadFile(name.c_str(), &bytes[0], length))
 	{
 		VrvLog("Splash: %s cannot be read", name.c_str());
-		return 0;
+		return false;
 	}
 	bytes.resize(length);
+	Job.name = name;
+	Job.bytes.swap(bytes);
+	Job.pick = pick;
+	Job.count = count;
+	return true;
+}
+
+// Makes the job's picture Folder\intro.dds. The same picture also goes to
+// Mirror, the path the engine actually read first: the profile addon is
+// searched recursively and a plain Splash\ folder comes before VRV Splash,
+// which hid every rotation in play (T-377). No game function here, VrvLog
+// included (it asks the game for the profile): this runs beside the mission,
+// and the line it returns goes to the log once it is done.
+std::string PlaceSplashScreen(const SplashJob &Job)
+{
+	const ULONGLONG started = GetTickCount64();
 	std::vector<unsigned char> rgba;
 	unsigned width = 0, height = 0;
-	if(!DecodeImage(bytes, rgba, width, height))
-	{
-		VrvLog("Splash: %s is no picture of whole 4x4 blocks", name.c_str());
-		return 0;
-	}
+	if(!DecodeImage(Job.bytes, rgba, width, height))
+		return "Splash: " + Job.name + " is no picture of whole 4x4 blocks";
 	const std::string dds = EncodeDds(rgba, width, height);
-	const std::filesystem::path folders[] = { Folder, Mirror };
+	std::error_code error;
+	const std::filesystem::path folders[] = { Job.folder, Job.mirror };
 	for(const std::filesystem::path &folder : folders)
 	{
 		if(folder.empty())
@@ -318,30 +337,25 @@ int PlaceSplashScreen(const std::filesystem::path &Folder, const std::filesystem
 			{
 				file.close();
 				std::filesystem::remove(temporary, error);
-				VrvLog("Splash: cannot write %s", temporary.string().c_str());
-				return 0;
+				return "Splash: cannot write " + temporary.string();
 			}
 		}
 		if(!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 		{
 			const DWORD code = GetLastError();
 			std::filesystem::remove(temporary, error);
-			VrvLog("Splash: cannot replace %s (error %lu)", target.string().c_str(), code);
-			return 0;
+			return "Splash: cannot replace " + target.string() + " (error " + std::to_string(code) + ")";
 		}
-		std::ofstream(folder / L"intro.txt", std::ios::trunc) << pick << "\n";
+		std::ofstream(folder / L"intro.txt", std::ios::trunc) << Job.pick << "\n";
 	}
-	VrvLog("Splash: the next game start shows %s (%d of %d)", name.c_str(), pick, count);
-	return pick;
+	char line[160];
+	sprintf_s(line, "Splash: the next load shows %s (%d of %d, made in %llu ms)", Job.name.c_str(), Job.pick, Job.count, GetTickCount64() - started);
+	return line;
 }
 }
 
-void RotateSplashScreen(void)
+SplashRotation::SplashRotation()
 {
-	// Once for each time the game loads this DLL, i.e. each mission start.
-	static bool s_Done = false;
-	if(s_Done)
-		return;
 	if(!DoesFileExist("vrv_splash01.jpg"))
 		return;
 	const std::filesystem::path profile = ProfileFolder();
@@ -350,15 +364,32 @@ void RotateSplashScreen(void)
 		VrvLog("Splash: no profile folder, the splash screen stays as it is");
 		return;
 	}
-	// Mission DLLs are separate modules. One process-lifetime marker prevents
-	// startup preparation and subsequent missions from choosing twice. Windows
-	// releases this deliberately retained handle when the game process exits.
-	const std::wstring marker=L"Local\\VRV.SplashRotation."+std::to_wstring(GetCurrentProcessId());
-	HANDLE lease=CreateMutexW(nullptr,FALSE,marker.c_str());
-	const bool already=lease && GetLastError()==ERROR_ALREADY_EXISTS;
-	s_Done=true;
-	if(already) {CloseHandle(lease);return;}
+	auto job = std::make_shared<SplashJob>();
+	job->folder = profile / L"addon" / L"Splash";
+	job->mirror = profile / L"addon" / L"VRV Splash";
 	// Not the game's random numbers: those belong to the lockstep simulation.
 	std::random_device device;
-	PlaceSplashScreen(profile / L"addon" / L"Splash", profile / L"addon" / L"VRV Splash", device());
+	if(!ReadSplashScreen(*job, device()))
+		return;
+	auto note = std::make_shared<std::string>();
+	try {
+		m_Worker = std::thread([job, note]() { *note = PlaceSplashScreen(*job); });
+		m_Note = note;
+	} catch(const std::exception &) {
+		VrvLog("Splash: no thread for it, the splash screen stays as it is");
+	}
+}
+
+SplashRotation::~SplashRotation()
+{
+	Finish();
+}
+
+void SplashRotation::Finish()
+{
+	if(m_Worker.joinable())
+		m_Worker.join();
+	if(m_Note && !m_Note->empty())
+		VrvLog("%s", m_Note->c_str());
+	m_Note.reset();
 }

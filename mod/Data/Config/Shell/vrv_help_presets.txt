@@ -1,9 +1,10 @@
-Pick a slot on the left, change what you like, press "Use for PLAY NOW".
+Pick a slot on the left, change what you like. PLAY NOW on this page plays the slot you see; "Use for PLAY NOW" makes it the main screen's.
 Random everywhere means a new draw every game.
 Slot 1 "Random": standard bases, all else random.
 Slot 2 "Vacuum Map Pack": a duel on one of vacuum34's ten maps.
-Map pool with previews: the maps this slot draws from, picked on the Instant Action page.
-Reset to default puts a slot back.
+Only what the Map setting uses is shown: no FFA rows for duels (Random 1v1, VRV maps), the last map only for Same as last.
+Map pool with previews: the maps this slot draws from. Its list has only the maps that suit the Map setting; double-click one to add or remove it.
+Reset to default puts a slot back, its map pool too.
 A seed replays a game: copy "Last seed" into Seed.
 Changes are kept after your next game starts.
 Steam launch option /fast: the game starts straight into PLAY NOW (Steam > Battlezone > Properties > Launch Options). /mpi-fast does the same for MPI NOW.

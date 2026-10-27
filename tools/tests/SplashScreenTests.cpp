@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <filesystem>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +21,16 @@ static void Check(bool Pass, const char *What)
 	++checks;
 	if(!Pass) { fprintf(stderr, "FAIL: %s\n", What); exit(1); }
 }
-static bool DoesFileExist(const char *Name) { return resources.count(Name) != 0; }
+// The game's functions belong to the mission's thread: any call from another
+// one is noted.
+static DWORD mainThread;
+static bool offThread;
+static void GameCall(void) { offThread = offThread || (GetCurrentThreadId() != mainThread); }
+static bool DoesFileExist(const char *Name) { GameCall(); return resources.count(Name) != 0; }
 // As some SDK versions do, the length counts a terminator after the bytes.
 static bool LoadFile(const char *Name, void *Out, size_t &Length)
 {
+	GameCall();
 	const auto found = resources.find(Name);
 	if(found == resources.end()) { Length = 0; return false; }
 	const std::string bytes = found->second + std::string(1, '\0');
@@ -33,10 +40,41 @@ static bool LoadFile(const char *Name, void *Out, size_t &Length)
 	Length = bytes.size();
 	return true;
 }
-static bool GetOutputPath(size_t &, wchar_t *) { return false; }
-static void VrvLog(const char *, ...) {}
+// The game's output folder, none until the test gives one.
+static std::wstring outputPath;
+static bool GetOutputPath(size_t &Length, wchar_t *Out)
+{
+	GameCall();
+	if(outputPath.empty()) return false;
+	if(Out == NULL) { Length = outputPath.size() + 1; return true; }
+	if(Length < outputPath.size() + 1) return false;
+	wcscpy_s(Out, Length, outputPath.c_str());
+	return true;
+}
+static std::string lastLog;
+static void VrvLog(const char *Format, ...)
+{
+	GameCall();
+	char line[512];
+	va_list args;
+	va_start(args, Format);
+	vsnprintf(line, sizeof(line), Format, args);
+	va_end(args);
+	lastLog = line;
+}
 
 #include "SplashScreen.cpp"
+
+// One rotation as SplashRotation makes it, on this thread: the pick, or 0
+// when nothing was put in place.
+static int Rotate(const std::filesystem::path &Folder, const std::filesystem::path &Mirror, unsigned Random)
+{
+	SplashJob job;
+	job.folder = Folder;
+	job.mirror = Mirror;
+	if(!ReadSplashScreen(job, Random)) return 0;
+	return PlaceSplashScreen(job).compare(0, 27, "Splash: the next load shows") ? 0 : job.pick;
+}
 
 static std::string ReadAll(const std::filesystem::path &Path)
 {
@@ -95,6 +133,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	Check(argc == 2, "the runner passes the folder of its test JPEGs");
+	mainThread = GetCurrentThreadId();
 
 	// Blocks: flat colours, a gradient, two colours, noise.
 	unsigned char pixels[16][4];
@@ -140,7 +179,7 @@ int main(int argc, char **argv)
 	std::error_code error;
 	std::filesystem::remove_all(addon, error);
 
-	Check(PlaceSplashScreen(folder, mirror, 0) == 0 && !std::filesystem::exists(folder / L"intro.dds") &&
+	Check(Rotate(folder, mirror, 0) == 0 && !std::filesystem::exists(folder / L"intro.dds") &&
 		!std::filesystem::exists(mirror / L"intro.dds"), "without splash screens nothing is written");
 	// The runner's pictures: 16x8, all red, all green, all blue.
 	const unsigned char colours[3][3] = { { 220, 30, 30 }, { 30, 220, 30 }, { 30, 30, 220 } };
@@ -155,7 +194,7 @@ int main(int argc, char **argv)
 	std::set<int> seen;
 	for(unsigned random = 0; random < 60; ++random)
 	{
-		const int pick = PlaceSplashScreen(folder, mirror, random * 2654435761u);
+		const int pick = Rotate(folder, mirror, random * 2654435761u);
 		Check(pick >= 1 && pick <= 3, "a splash screen is put in place");
 		Check(pick != last, "never the one shown last");
 		const std::string dds = ReadAll(folder / L"intro.dds");
@@ -183,12 +222,41 @@ int main(int argc, char **argv)
 	resources["vrv_splash03.jpg"] = std::string(200, 'x');
 	std::ofstream(folder / L"intro.txt", std::ios::trunc) << 1 << "\n";
 	const std::string keptMirror = ReadAll(mirror / L"intro.dds");
-	Check(PlaceSplashScreen(folder, mirror, 0) == 0 && ReadAll(folder / L"intro.dds") == kept &&
+	Check(Rotate(folder, mirror, 0) == 0 && ReadAll(folder / L"intro.dds") == kept &&
 		ReadAll(mirror / L"intro.dds") == keptMirror, "a damaged resource leaves the last splash screen in place");
 	resources.erase("vrv_splash02.jpg");
 	resources.erase("vrv_splash03.jpg");
-	Check(PlaceSplashScreen(folder, mirror, 7) == 1 && PlaceSplashScreen(folder, mirror, 8) == 1, "a single splash screen is shown every time");
+	Check(Rotate(folder, mirror, 7) == 1 && Rotate(folder, mirror, 8) == 1, "a single splash screen is shown every time");
 	std::filesystem::remove_all(addon, error);
+	// The rotation itself: without a profile nothing; with one, the picture
+	// made on its own thread, which calls no game function, the log line
+	// written once it is done.
+	{
+		SplashRotation none;
+		none.Finish();
+		Check(!std::filesystem::exists(folder) && lastLog.find("no profile") != std::string::npos, "without a profile folder nothing is written");
+	}
+	outputPath = (addon.parent_path() / L"VRV").wstring() + L"\\";
+	std::filesystem::create_directories(outputPath, error);
+	const std::filesystem::path profileSplash = std::filesystem::path(outputPath) / L"addon" / L"Splash";
+	lastLog.clear();
+	{
+		SplashRotation rotation;
+		rotation.Finish();
+		Check(lastLog.compare(0, 27, "Splash: the next load shows") == 0, "the rotation's line is logged when it is done");
+		Check(ReadAll(profileSplash / L"intro.dds").size() == 148 + 8 * 16 &&
+			ReadAll(std::filesystem::path(outputPath) / L"addon" / L"VRV Splash" / L"intro.dds") == ReadAll(profileSplash / L"intro.dds"),
+			"the rotation puts intro.dds in the profile's addon folders");
+		lastLog.clear();
+	}
+	Check(lastLog.empty(), "a finished rotation logs once");
+	{
+		SplashRotation unfinished;
+	}
+	Check(lastLog.compare(0, 27, "Splash: the next load shows") == 0, "a rotation left unfinished completes when it ends");
+	Check(!offThread, "no game function is called beside the mission");
+	outputPath.clear();
+	std::filesystem::remove_all(addon.parent_path(), error);
 	// The splash screen's profile folder (ProfilePath.h): GetOutputPath gave the
 	// main profile after the game restarted itself, and the splash screen went
 	// into its addon folder, shown in every other game.

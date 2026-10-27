@@ -55,6 +55,15 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
+// The mission start timing only writes VRV.log; Load must still bracket the
+// whole load with it.
+typedef unsigned long long ULONGLONG;
+static struct {
+    int open=0;
+    void Begin() {++open;}
+    ULONGLONG Enter(const char*) {return 1;}
+    void Leave(const char*,ULONGLONG) {--open;}
+} missionStart;
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
 template<class T> void SetPreSnipeCallback(T) {}
 template<class T> void SetPreOrdnanceHitCallback(T) {}
@@ -92,6 +101,7 @@ int main() {
             delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
             registeredDamage=nullptr;registeredBullet=nullptr;registeredPickup=nullptr;registeredChat=nullptr;
             Check(::Load(false)&&botKillMessages&&kind==(instant?2:1),"restored mission lost AI death callbacks");
+            Check(missionStart.open==0,"Load left its start timing open");
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"saved or network Load without InitialSetup lost extended callbacks");
             DAMAGE damage;registeredDamage(0,1,"test",damage);registeredChat(2,10,"message");
             Check(damage.value==kind&&seenChat==kind,"restored native callback does not reach the selected saved delegate");

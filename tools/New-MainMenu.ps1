@@ -183,6 +183,9 @@ function PresetVars([string]$Prefix, $Settings, $Presets) {
 	$lines.Add('ConfigureVarSys()'); $lines.Add('{')
 	$lines.Add("`tCreateInteger($(Q "$Prefix.slot"), 1);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.slot"), 1, $slotCount);")
 	$lines.Add("`tCreateInteger($(Q "$Prefix.default"), 1);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.default"), 1, $slotCount);")
+	# The page's keepers (PresetPage): which slot is on screen, and its view.
+	$lines.Add("`tCreateInteger($(Q "$Prefix.slotmark"), 0);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.slotmark"), 0, 1);")
+	$lines.Add("`tCreateInteger($(Q "$Prefix.view"), 0);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.view"), 0, $slotCount);")
 	$lines.Add("`tCreateString($(Q "$Prefix.lastseed"), `"`");")
 	# The roll sets these for the game it starts; the mission DLL reads them.
 	$lines.Add("`tCreateString($(Q "$Prefix.lastmap"), `"`");")
@@ -192,13 +195,16 @@ function PresetVars([string]$Prefix, $Settings, $Presets) {
 	# integers keep their value), it runs vrv_menu_guard.cfg and reads this.
 	$lines.Add("`tCreateInteger($(Q "$Prefix.shell"), 1);")
 	$lines.Add("`tCreateInteger($(Q "$Prefix.restored"), 0);")
-	# The menu trip's job (src/shared/MapPreparation.cpp Trip): 1 save, 2 PLAY NOW, 3 MPI NOW.
+	# The menu trip's job (src/shared/MapPreparation.cpp Trip): 1 save, 3 MPI NOW, 4 Play Presets' PLAY NOW, 5..10 the map pool editor.
 	if ($Prefix -eq 'vrv.play') { $lines.Add("`tCreateInteger(`"vrv.play.trip`", 0);") }
 	# The order of the starter presets the values file was written for
 	# (PlayRoll.h MigratePresets moves an older profile's slots).
 	if ($Prefix -eq 'vrv.play') { $lines.Add("`tCreateInteger(`"vrv.play.layout`", $playLayout);") }
 	for ($s = 1; $s -le $slotCount; $s++) {
 		$preset = if ($s -le $Presets.Count) { $Presets[$s - 1] } else { @{ Name = "Slot $s (Random)"; Values = $Presets[0].Values } }
+		# 1 after Reset to default: the DLL puts the slot's map pool back
+		# (PlayNowMenu.h LoadPools); the menu cannot write the pools file.
+		if ($Prefix -eq 'vrv.play') { $lines.Add("`tCreateInteger($(Q "$Prefix.$s.poolreset"), 0);") }
 		$lines.Add("`tCreateString($(Q "$Prefix.$s.name"), $(Q $preset.Name));")
 		$lines.Add("`tCreateString($(Q "$Prefix.$s.seed"), `"`");")
 		foreach ($set in $Settings) {
@@ -224,10 +230,43 @@ function ResetCommands([string]$Prefix, [int]$Slot, $Settings, $Presets) {
 }
 
 # A preset screen: slot list on the left, one editor window per slot.
-function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings, $Presets, [string]$StartText, [string]$StartEvent, [string]$Note, [switch]$Pool) {
+#
+# A slot shows only what its settings use (the owner: what does not matter
+# is hidden). The settings in $Optional sit in a window of their own (Opt)
+# under the others, and the seed rows come twice, under it (Tail) and in its
+# place (TailUp), so hiding it leaves no gap. $Apply gives the lines that show
+# a slot for one value of a setting in $ViewKeys.
+# The shell has no branches and cannot copy a variable, so a value is kept by
+# which window is active: per slot and value one root window
+# (<page>View<slot>_<key><value>) with a radio on <prefix>.view at the slot's
+# number, switched by the setting's own radios. A radio announces itself when
+# its variable changes while it is active (and when first activated), never
+# when it is activated again, so whatever shows a slot sets <prefix>.view to 0
+# and then to the slot: the slot's active windows apply their values. The
+# slot on screen is kept the same way (<page>Mark<slot>, on <prefix>.slotmark),
+# so the page comes back on the slot it was left on (the map pool editor).
+function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings, $Presets, [string]$StartText, [string]$StartEvent, [string]$Note, [switch]$Pool,
+	[string[]]$Optional = @(), [string[]]$ViewKeys = @(), [scriptblock]$Apply) {
 	$lines = New-Object System.Collections.Generic.List[string]
 	$lines.Add('Exec("' + $Prefix.Replace('vrv.', 'vrv_') + '_vars.cfg");')
 	$lines.Add('ExecOptional("' + $Prefix.Replace('vrv.', 'vrv_') + '_values.cfg");')
+	$lines.Add('')
+	$edits = 1..$slotCount | ForEach-Object { "|$Window.Panel.Edit$_" }
+	$nudgeMark = @("Cmd(`"$Prefix.slotmark 0`");", "Cmd(`"$Prefix.slotmark 1`");")
+	$show = @{}
+	for ($s = 1; $s -le $slotCount; $s++) {
+		$show[$s] = @($edits | Where-Object { $_ -ne "|$Window.Panel.Edit$s" } | ForEach-Object { "Deactivate(`"$_`");" }) + @("Activate(`"|$Window.Panel.Edit$s`");")
+		if ($ViewKeys.Count) { $show[$s] += @("Cmd(`"$Prefix.view 0`");", "Cmd(`"$Prefix.view $s`");") }
+	}
+	# The keepers come before the page: its radios announce themselves as it
+	# is made, and a target made later is not there yet.
+	for ($s = 1; $s -le $slotCount; $s++) {
+		$lines.AddRange([string[]](Keeper "${Window}Mark$s" "$Prefix.slotmark" 1 'Show' $show[$s]))
+		foreach ($key in $ViewKeys) {
+			$set = $Settings | Where-Object { $_.Key -eq $key }
+			for ($c = 0; $c -lt $set.Choices.Count; $c++) { $lines.AddRange([string[]](Keeper "${Window}View${s}_$key$c" "$Prefix.view" $s 'Apply' (& $Apply $s $key $c))) }
+		}
+	}
 	$lines.Add('')
 	$lines.Add("CreateControl($(Q $Window), `"WINDOW`")"); $lines.Add('{')
 	$lines.Add("`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"); $lines.Add("`tStyle(`"TRANSPARENT`", `"INERT`");")
@@ -243,6 +282,33 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 	$lines.AddRange([string[]](Label 'NoteTitle' 0 246 150 'How it works:'))
 	$lines.AddRange([string[]](Control 'Note' 'LISTBOX' @('ColorGroup("BACKGROUND");', 'Geometry("LEFT", "TOP");', 'Position(0, 262);', 'Size(150, 110);', 'CellSize(140, 10);',
 				'BorderSize(3);', 'BevelSize(3);', 'Font("TINY");', 'Style("NOSELECTION", "VSLIDER");', 'UseVar("vrv.ui.text");', 'ItemConfig()', '{', "`tStyle(`"TRANSPARENT`");", '}', "FillFromFile($(Q $Note));") 2))
+	# One row of a setting: its label and a radio per choice; a setting in
+	# $ViewKeys reports which choice the player took.
+	function SettingRow($set, [int]$s, [int]$y, [int]$Tab) {
+		$row = @(Label "$($set.Key)Title" 0 $y 110 $set.Label $Tab)
+		for ($c = 0; $c -lt $set.Choices.Count; $c++) {
+			$event = if ($ViewKeys -contains $set.Key) { "$($set.Key)$c" } else { $null }
+			$row += Radio "$($set.Key)$c" (115 + $c * 80) $y 72 $set.Choices[$c] "$Prefix.$s.$($set.Key)" $c $Tab $event
+		}
+		return $row
+	}
+	# The seed rows (and the slot's map pool), under the optional rows or in
+	# their place.
+	function TailWindow([string]$Name, [int]$s, [int]$y) {
+		$tail = @("`t`t`tCreateControl($(Q $Name), `"WINDOW`")", "`t`t`t{", "`t`t`t`tGeometry(`"LEFT`", `"TOP`");", "`t`t`t`tPosition(0, $y);", "`t`t`t`tSize(625, 34);", "`t`t`t`tStyle(`"TRANSPARENT`", `"INERT`");")
+		$tail += Label 'SeedTitle' 0 0 110 'Seed:' 4
+		$tail += TextEdit 'Seed' 115 0 150 "$Prefix.$s.seed" 15 4
+		$tail += Label 'SeedHint' 275 0 260 'empty = a new surprise every game' 4 'TINY'
+		$tail += Label 'LastTitle' 0 17 110 'Last seed:' 4
+		$tail += VarLabel 'Last' 115 18 300 "$Prefix.lastseed" 4
+		if ($Pool) {
+			# The slot's own maps, picked on the Instant Action page with its
+			# preview (VrvPoolPanel); the trip opens the editor on this slot.
+			$tail += Press 'Pool' 420 17 200 'Map pool with previews...' 'Pool' 4
+			$tail += @("`t`t`t`tOnEvent(`"Pool`")", "`t`t`t`t{", "`t`t`t`t`tDeactivate(`"|VrvLastMap`");", "`t`t`t`t`tCmd(`"vrv.play.trip 5`");", "`t`t`t`t`tCmd(`"shell.single.launch vrv_trip.bzn`");", "`t`t`t`t}")
+		}
+		return $tail + @("`t`t`t}")
+	}
 	for ($s = 1; $s -le $slotCount; $s++) {
 		$lines.Add("`t`tCreateControl(`"Edit$s`", `"WINDOW`")"); $lines.Add("`t`t{")
 		foreach ($l in @('Geometry("LEFT", "TOP");', 'Position(165, 0);', 'Size(625, 372);', 'Style("TRANSPARENT", "INERT");')) { $lines.Add("`t`t`t$l") }
@@ -251,54 +317,98 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		$lines.AddRange([string[]](Radio 'UseNow' 320 0 150 "Use for $StartText" "$Prefix.default" $s 3))
 		$lines.AddRange([string[]](Press 'Reset' 480 0 110 'Reset to default' 'Reset' 3))
 		$y = 20
-		foreach ($set in $Settings) {
-			$lines.AddRange([string[]](Label "$($set.Key)Title" 0 $y 110 $set.Label 3))
-			for ($c = 0; $c -lt $set.Choices.Count; $c++) {
-				$lines.AddRange([string[]](Radio "$($set.Key)$c" (115 + $c * 80) $y 72 $set.Choices[$c] "$Prefix.$s.$($set.Key)" $c 3))
-			}
+		foreach ($set in @($Settings | Where-Object { $Optional -notcontains $_.Key })) {
+			$lines.AddRange([string[]](SettingRow $set $s $y 3))
 			$y += 17
 		}
-		$lines.AddRange([string[]](Label 'SeedTitle' 0 $y 110 'Seed:' 3))
-		$lines.AddRange([string[]](TextEdit 'Seed' 115 $y 150 "$Prefix.$s.seed" 15 3))
-		$lines.AddRange([string[]](Label 'SeedHint' 275 $y 260 'empty = a new surprise every game' 3 'TINY'))
-		$lines.AddRange([string[]](Label 'LastTitle' 0 ($y + 17) 110 'Last seed:' 3))
-		$lines.AddRange([string[]](VarLabel 'Last' 115 ($y + 18) 300 "$Prefix.lastseed" 3))
+		$optionalSets = @($Settings | Where-Object { $Optional -contains $_.Key })
+		if ($optionalSets.Count) {
+			$lines.AddRange([string[]]@("`t`t`tCreateControl(`"Opt`", `"WINDOW`")", "`t`t`t{", "`t`t`t`tGeometry(`"LEFT`", `"TOP`");", "`t`t`t`tPosition(0, $y);",
+					"`t`t`t`tSize(625, $(17 * $optionalSets.Count));", "`t`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"))
+			for ($i = 0; $i -lt $optionalSets.Count; $i++) { $lines.AddRange([string[]](SettingRow $optionalSets[$i] $s (17 * $i) 4)) }
+			$lines.Add("`t`t`t}")
+			$lines.AddRange([string[]](TailWindow 'TailUp' $s $y))
+		}
+		$lines.AddRange([string[]](TailWindow 'Tail' $s ($y + 17 * $optionalSets.Count)))
 		$lines.Add("`t`t`tOnEvent(`"Reset`")"); $lines.Add("`t`t`t{")
 		foreach ($c in (ResetCommands $Prefix $s $Settings $Presets)) { $lines.Add("`t`t`t`t$c") }
+		if ($Pool) { $lines.Add("`t`t`t`tCmd(`"$Prefix.$s.poolreset 1`");") }
 		$lines.Add("`t`t`t}")
-		if ($Pool) {
-			# The slot's own maps, picked on the Instant Action page with its
-			# preview (VrvPoolPanel); the trip opens the editor on this slot.
-			$lines.AddRange([string[]](Press 'Pool' 420 ($y + 17) 200 'Map pool with previews...' 'Pool' 3))
-			$lines.AddRange([string[]]@("`t`t`tOnEvent(`"Pool`")", "`t`t`t{", "`t`t`t`tCmd(`"vrv.play.trip 5`");", "`t`t`t`tCmd(`"shell.single.launch vrv_trip.bzn`");", "`t`t`t}"))
+		# A setting the slot's view follows: its radio switches the slot's
+		# view windows, which then apply the value.
+		foreach ($key in $ViewKeys) {
+			$set = $Settings | Where-Object { $_.Key -eq $key }
+			for ($c = 0; $c -lt $set.Choices.Count; $c++) {
+				$lines.Add("`t`t`tOnEvent(`"$key$c`")"); $lines.Add("`t`t`t{")
+				for ($o = 0; $o -lt $set.Choices.Count; $o++) { if ($o -ne $c) { $lines.Add("`t`t`t`tDeactivate(`"|${Window}View${s}_$key$o`");") } }
+				$lines.Add("`t`t`t`tActivate(`"|${Window}View${s}_$key$c`");")
+				$lines.Add("`t`t`t`tCmd(`"$Prefix.view 0`");"); $lines.Add("`t`t`t`tCmd(`"$Prefix.view $s`");")
+				$lines.Add("`t`t`t}")
+			}
 		}
 		$lines.Add("`t`t}")
 	}
 	for ($s = 1; $s -le $slotCount; $s++) {
 		$lines.Add("`t`tOnEvent(`"ShowSlot$s`")"); $lines.Add("`t`t{")
-		for ($o = 1; $o -le $slotCount; $o++) { if ($o -ne $s) { $lines.Add("`t`t`tDeactivate(`"|$Window.Panel.Edit$o`");") } }
-		$lines.Add("`t`t`tActivate(`"|$Window.Panel.Edit$s`");"); $lines.Add("`t`t}")
+		for ($o = 1; $o -le $slotCount; $o++) { if ($o -ne $s) { $lines.Add("`t`t`tDeactivate(`"|${Window}Mark$o`");") } }
+		$lines.Add("`t`t`tActivate(`"|${Window}Mark$s`");")
+		foreach ($l in $show[$s]) { $lines.Add("`t`t`t$l") }
+		$lines.Add("`t`t}")
 	}
 	$lines.Add("`t} // end of Panel")
 	$lines.AddRange([string[]](MenuButton 'Start' $StartText @('RIGHT', 'TOP') -20 20 139 'Start' -Blink))
 	$lines.AddRange([string[]](MenuButton 'Back' 'Main' @('LEFT', 'TOP') 20 20 139 'Back'))
-	$trip = if ($StartEvent -eq 'VrvMpiNowRoll') { 3 } else { 2 }
-	$lines.Add("`tOnEvent(`"Start`")"); $lines.Add("`t{"); $lines.Add("`t`tCmd(`"vrv.play.trip $trip`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
+	# Play Presets' PLAY NOW plays the slot on screen (trip 4); the main
+	# screen's plays the one "Use for PLAY NOW" chose, drawn by every trip.
+	$trip = if ($StartEvent -eq 'VrvMpiNowRoll') { 3 } else { 4 }
+	# The last map's row (PlayRoll.h LastMapFile) is a root window: it leaves with the page.
+	$hideLast = [string[]]@(if ($Pool) { "`t`tDeactivate(`"|VrvLastMap`");" })
+	$lines.Add("`tOnEvent(`"Start`")"); $lines.Add("`t{"); $lines.AddRange([string[]]$hideLast); $lines.Add("`t`tCmd(`"vrv.play.trip $trip`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
 	# Leaving the page saves the presets (the trip returns to the main screen).
-	$lines.Add("`tOnEvent(`"Back`")"); $lines.Add("`t{"); $lines.Add("`t`tCmd(`"vrv.play.trip 1`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
+	$lines.Add("`tOnEvent(`"Back`")"); $lines.Add("`t{"); $lines.AddRange([string[]]$hideLast); $lines.Add("`t`tCmd(`"vrv.play.trip 1`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
+	# Shown again: only the slot it was left on, as its settings want it.
 	$lines.Add("`tOnEvent(`"Control::ActivateSelf`")"); $lines.Add("`t{")
 	$lines.Add("`t`tcmd(`"shell.background instant.tga BackStarField.tga`");")
-	if ($Pool) { $lines.Add("`t`tDeactivate(`"|VrvPoolList`");"); $lines.Add("`t`tDeactivate(`"|VrvPoolPanel`");") }
-	$lines.Add("`t`tCmd(`"$Prefix.slot 1`");")
-	for ($o = 2; $o -le $slotCount; $o++) { $lines.Add("`t`tDeactivate(`"|$Window.Panel.Edit$o`");") }
-	$lines.Add("`t`tActivate(`"|$Window.Panel.Edit1`");")
+	if ($Pool) { foreach ($w in @('VrvPoolList', 'VrvPoolPanel', 'VrvPoolMaps', 'VrvLastMap')) { $lines.Add("`t`tDeactivate(`"|$w`");") } }
+	foreach ($e in $edits) { $lines.Add("`t`tDeactivate(`"$e`");") }
+	foreach ($l in $nudgeMark) { $lines.Add("`t`t$l") }
 	$lines.Add("`t}")
 	$lines.Add("`tOnEvent(`"Control::FinishFadeInSelf`")"); $lines.Add("`t{")
-	for ($o = 2; $o -le $slotCount; $o++) { $lines.Add("`t`tDeactivate(`"|$Window.Panel.Edit$o`");") }
-	$lines.Add("`t`tActivate(`"|$Window.Panel.Edit1`");")
+	foreach ($e in $edits) { $lines.Add("`t`tDeactivate(`"$e`");") }
+	foreach ($l in $nudgeMark) { $lines.Add("`t`t$l") }
 	$lines.Add("`t}")
 	$lines.Add('}')
 	return $lines
+}
+# A hidden root window holding one radio on $Var at $Value: whatever it keeps
+# applies ($Body) when the variable changes to that value while it is active.
+function Keeper([string]$Name, [string]$Var, [int]$Value, [string]$Event, [string[]]$Body) {
+	$out = @("CreateControl($(Q $Name), `"WINDOW`")", '{', "`tGeometry(`"LEFT`", `"TOP`");", "`tSize(1, 1);", "`tStyle(`"TRANSPARENT`", `"INERT`");",
+		"`tCreateControl(`"Keep`", `"BUTTON`")", "`t{", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tSize(1, 1);", "`t`tStyle(`"RADIO`");", "`t`tFont(`"TINY`");",
+		"`t`tUseVar($(Q $Var));", "`t`tValue($Value);", "`t`tNotifyParent(`"Button::Select`", $(Q $Event));", "`t}", "`tOnEvent($(Q $Event))", "`t{")
+	foreach ($b in $Body) { $out += "`t`t$b" }
+	return $out + @("`t}", '}')
+}
+# What a Play Presets slot shows for one Map choice: no FFA rows for maps
+# that are duels (Random 1v1, VRV maps: vacuum34's maps are all duels,
+# New-PlayNowMaps.ps1), no map pool for Same as last, which plays the last map
+# and shows it with its preview (PlayRoll.h LastMapFile) only then.
+$playView = {
+	param([int]$s, [string]$key, [int]$v)
+	$e = "|ShellVrvPlay.Panel.Edit$s"
+	$out = if ($v -eq 1 -or $v -eq 3) { @("Deactivate(`"$e.Opt`");", "Deactivate(`"$e.Tail`");", "Activate(`"$e.TailUp`");") }
+	else { @("Activate(`"$e.Opt`");", "Deactivate(`"$e.TailUp`");", "Activate(`"$e.Tail`");") }
+	if ($v -eq 4) { $out += @("Deactivate(`"$e.Tail.Pool`");", 'Deactivate("|VrvLastMap");', 'Activate("|VrvLastMap");') }
+	else { $out += 'Deactivate("|VrvLastMap");' }
+	return $out
+}
+# MPI NOW: the session's own name only for "My own", the password only for
+# "Password".
+$mpiView = {
+	param([int]$s, [string]$key, [int]$v)
+	$verb = if ($v -eq 1) { 'Activate' } else { 'Deactivate' }
+	$names = if ($key -eq 'session') { @('OwnNameTitle', 'OwnName') } else { @('PasswordTitle', 'Password') }
+	return @($names | ForEach-Object { "$verb(`"|ShellVrvMpi.Panel.$_`");" })
 }
 
 # ---------------------------------------------------------------------------
@@ -344,7 +454,8 @@ function MainEvent([string]$Name, [string[]]$Body) { $script:main.Add("`tOnEvent
 MainEvent 'Control::ActivateSelf' @('cmd("shell.showversion");', 'cmd("shell.background main.tga BackStarField.tga");', 'Cmd("shell.page 5");',
 	'cmd("shell.movie");', 'Activate("|ShellMain");', 'cmd("shell.backgroundSound mire22_2.wav");',
 	'Deactivate("|VrvAutoStart");', 'Activate("|VrvAutoStart");',
-	'// the map pool editor closes with the Instant Action page it sits on', 'Deactivate("|VrvPoolList");', 'Deactivate("|VrvPoolPanel");')
+	'// the map pool editor closes with the Instant Action page it sits on', 'Deactivate("|VrvPoolList");', 'Deactivate("|VrvPoolPanel");', 'Deactivate("|VrvPoolMaps");',
+	'// and the last map''s row with Play Presets', 'Deactivate("|VrvLastMap");')
 MainEvent 'Control::DeactivateSelf' @('cmd("shell.stopSound mire22_2.wav");')
 MainEvent 'Single' ((FadeAllBut @()) + @('FadeIn("|ShellSingle");', 'Cmd("shell.single.enter");'))
 MainEvent 'PostPreMovie' @('Deactivate("|ShellLogin");', 'Deactivate("|ShellMulti");', 'Deactivate("|ShellInstant");', 'Deactivate("|EscapeLoad");',
@@ -357,10 +468,12 @@ MainEvent 'Mods' ((FadeAllBut @()) + @('FadeIn("|ShellPreMods");'))
 MainEvent 'Presets' ((FadeAllBut @()) + @('FadeIn("|ShellVrvPlay");'))
 MainEvent 'MpiSetup' ((FadeAllBut @()) + @('FadeIn("|ShellVrvMpi");'))
 MainEvent 'Maps' ((FadeAllBut @()) + @('FadeIn("|ShellVrvMaps");'))
-# PLAY NOW and MPI NOW pass through the menu trip, which saves the presets,
-# draws PLAY NOW's game from them as they are now and starts it.
-MainEvent 'PlayNow' @('cmd("shell.stopSound mire22_2.wav");', 'Cmd("vrv.play.trip 2");', 'Cmd("shell.single.launch vrv_trip.bzn");')
-MainEvent 'MpiNow' @('cmd("shell.stopSound mire22_2.wav");', 'Cmd("vrv.play.trip 3");', 'Cmd("shell.single.launch vrv_trip.bzn");')
+# PLAY NOW and MPI NOW start their roll at once: one load, no menu between.
+# The presets change only on their pages, and every way out of those passes
+# through the menu trip, which saves them and draws the roll again
+# (MapPreparation.cpp Trip); every game start does too (WorkshopBootstrap.cpp).
+MainEvent 'PlayNow' @('cmd("shell.stopSound mire22_2.wav");', 'Deactivate("|VrvPlayNowRoll");', 'Activate("|VrvPlayNowRoll");')
+MainEvent 'MpiNow' @('cmd("shell.stopSound mire22_2.wav");', 'Deactivate("|VrvMpiNowRoll");', 'Activate("|VrvMpiNowRoll");')
 MainEvent 'Quit' @('FadeOut("|ShellMain");', 'FadeIn("|ShellLogin");')
 $main.Add('}')
 Write-Cfg $shellDir 'bzshell.cfg' 'the main screen, with PLAY NOW, MPI NOW, Play Presets and Map Creator' $main
@@ -421,46 +534,72 @@ Write-Cfg $shellDir 'vrv_mpi_vars.cfg' 'MPI NOW variables (ten slots; 0 is Rando
 $guard = New-Object System.Collections.Generic.List[string]
 $guard.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.play.shell`", 0);", "`tCreateInteger(`"vrv.mpi.shell`", 0);",
 		"`tCreateInteger(`"vrv.play.restored`", 0);", "`tCreateInteger(`"vrv.mpi.restored`", 0);", "`tCreateInteger(`"vrv.play.trip`", 0);",
-		"`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
+		"`tCreateInteger(`"vrv.maps.edit`", 0);"))
+for ($s = 1; $s -le $slotCount; $s++) { $guard.Add("`tCreateInteger(`"vrv.play.$s.poolreset`", 0);") }
+$guard.Add('}')
 Write-Cfg $shellDir 'vrv_menu_guard.cfg' 'run by the mission DLL: 1 when the menu made the preset variables' $guard
-$playPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvPlay' 'Play Presets' 'vrv.play' $playSettings $playPresets 'PLAY NOW' 'VrvPlayNowRoll' 'vrv_help_presets.txt' -Pool)
+$playPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvPlay' 'Play Presets' 'vrv.play' $playSettings $playPresets 'PLAY NOW' 'VrvPlayNowRoll' 'vrv_help_presets.txt' -Pool -Optional @('cpus', 'allies') -ViewKeys @('map') -Apply $playView)
 # The map pool editor (T-434): a panel over the right half of the Instant
-# Action page, whose list shows every map with its preview. Its buttons go
-# through the menu trip (vrv.play.trip 5..9, PlayNowMenu.h PoolTrip), which
-# changes the pool of the slot open on Play Presets and comes back here. The
-# trip writes the pool's list (vrv_pool_list.cfg, PlayRoll.h PoolListFile)
-# as its own root window over the panel: the panel cannot fill a list
-# itself, and a runtime projection takes no .txt files.
+# Action page, whose preview shows the map selected on the left. In place of
+# that page's list it shows VRV's own (VrvPoolMaps): only the maps that suit
+# the slot's Map setting, "+" before the pool's. A double click there and the
+# buttons go through the menu trip (vrv.play.trip 5..10, PlayNowMenu.h
+# PoolTrip), which changes the pool of the slot open on Play Presets and
+# comes back here. The trip writes both lists (vrv_pool_list.cfg, PlayRoll.h
+# PoolListFile and PoolMapsFile) as root windows: the panel cannot fill a
+# list itself, and a runtime projection takes no .txt files.
 $rollHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\PlayRoll.h'))
 $poolList = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($rollHeader, "kPOOL_LIST_$_ = (-?\d+)").Groups[1].Value) }
-$playPage.Add(''); $playPage.Add('ExecOptional("vrv_pool_list.cfg");'); $playPage.Add('')
+$lastMap = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($rollHeader, "kLAST_MAP_$_ = (-?\d+)").Groups[1].Value) }
+$poolMaps = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($rollHeader, "kPOOL_MAPS_$_ = (-?\d+)").Groups[1].Value) }
+$playPage.Add(''); $playPage.Add('ExecOptional("vrv_pool_list.cfg");')
+# The last PLAY NOW map with its preview, for Same as last (PlayRoll.h
+# LastMapFile): the trip and every PLAY NOW game write it.
+$playPage.Add('ExecOptional("vrv_last_map.cfg");'); $playPage.Add('')
 $playPage.Add('CreateControl("VrvPoolPanel", "WINDOW")'); $playPage.Add('{')
 foreach ($l in @('Geometry("HCENTRE", "VCENTRE");', 'ColorGroup("VRVPANEL");', 'Position(143, 22);', 'Size(504, 372);', 'BorderSize(10);', 'BevelSize(5);',
 		'TabSize(180, 10);', 'Style("RIGHTTAB", "OUTLINE");', 'Title("Map pool");', 'TitleFont("MEDIUM");')) { $playPage.Add("`t$l") }
-$playPage.AddRange([string[]](Label 'Hint' 0 0 480 'Pick a map in the list on the left: its preview shows under it.' 1))
+$playPage.AddRange([string[]](Label 'Hint' 0 0 480 'Double-click a map on the left to add or remove it (+ = in the pool).' 1))
 $playPage.AddRange([string[]](Press 'Add' 0 18 235 'Add the selected map' 'Add' 1))
 $playPage.AddRange([string[]](Press 'Remove' 245 18 235 'Remove the selected map' 'Remove' 1))
 $playPage.AddRange([string[]](Press 'Every' 0 36 235 'Every map (empty pool)' 'Every' 1))
 $playPage.AddRange([string[]](Press 'Vacuum' 245 36 235 'vacuum34''s ten maps' 'Vacuum' 1))
-$playPage.AddRange([string[]](Label 'Note' 0 278 480 'Each change loads for a moment and comes back here.' 1 'TINY'))
-$playPage.AddRange([string[]](Label 'Note2' 0 292 480 'The Map setting (1v1, FFA, VRV maps) then picks within the pool.' 1 'TINY'))
+$playPage.AddRange([string[]](Label 'Note' 0 278 480 'The list on the left has only the maps that suit this slot''s Map setting.' 1 'TINY'))
+$playPage.AddRange([string[]](Label 'Note2' 0 292 480 'Each change loads for a moment and comes back here.' 1 'TINY'))
 $playPage.AddRange([string[]](Press 'Done' 0 316 235 'Done: back to Play Presets' 'Done' 1))
 foreach ($e in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 	$playPage.AddRange([string[]]@("`tOnEvent(`"$($e[0])`")", "`t{", "`t`tCmd(`"vrv.play.trip $($e[1])`");", "`t`tCmd(`"shell.single.launch vrv_trip.bzn`");", "`t}"))
 }
-$playPage.AddRange([string[]]@("`tOnEvent(`"Done`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tDeactivate(`"|VrvPoolPanel`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
-		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");", "`t}", '}'))
+# The Instant Action list comes back for that page's own use.
+$playPage.AddRange([string[]]@("`tOnEvent(`"Done`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tDeactivate(`"|VrvPoolPanel`");",
+		"`t`tActivate(`"|ShellInstant.Instant.List`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
+		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");",
+		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_shell_play.cfg' 'Play Presets: what PLAY NOW starts, and the map pool editor' $playPage
-# The editor's list before any trip wrote one: equal to PlayRoll.h
-# PoolListFile for no slot.
+# The editor's lists before any trip wrote them: equal to PlayRoll.h
+# PoolListFile and PoolMapsFile for no slot.
 $list = New-Object System.Collections.Generic.List[string]
 $list.AddRange([string[]]@('CreateControl("VrvPoolList", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($poolList[0]), $($poolList[1]));", "`tSize($($poolList[2]), $($poolList[3]));",
 		"`tStyle(`"TRANSPARENT`", `"INERT`");", "`tCreateControl(`"List`", `"LISTBOX`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 0);",
 		"`t`tSize($($poolList[2]), $($poolList[3]));", "`t`tCellSize($($poolList[2] - 15), 11);", "`t`tBorderSize(5);", "`t`tBevelSize(3);", "`t`tSliderPadding(5);", "`t`tFont(`"TINY`");",
 		"`t`tStyle(`"NOSELECTION`", `"VSLIDER`");", "`t`tUseVar(`"vrv.ui.text`");", "`t`tItemConfig()", "`t`t{", "`t`t`tStyle(`"TRANSPARENT`");", "`t`t}",
 		"`t`tAddTextItem(`"0`", `"Press Map pool on a Play Presets slot to edit its maps.`");", "`t}", '}'))
+$list.AddRange([string[]]@('CreateControl("VrvPoolMaps", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($poolMaps[0]), $($poolMaps[1]));", "`tSize($($poolMaps[2]), $($poolMaps[3]));",
+		"`tStyle(`"TRANSPARENT`");", "`tCreateControl(`"List`", `"LISTBOX`")", "`t{", "`t`tColorGroup(`"VRVBUTTON`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 0);",
+		"`t`tSize($($poolMaps[2]), $($poolMaps[3]));", "`t`tCellSize($($poolMaps[2] - 10), 12);", "`t`tBorderSize(5);", "`t`tBevelSize(3);", "`t`tFont(`"TINY`");", "`t`tStyle(`"VSLIDER`");",
+		"`t`tCursor(`"Highlight`");", "`t`tUseVar(`"shell.instant.name`");", "`t`tNotifyParent(`"ListBox::SelChange`", `"Pick`");", "`t`tNotifyParent(`"ListBox::DblClick`", `"Toggle`");", "`t}",
+		"`tOnEvent(`"Pick`")", "`t{", "`t`tcmd(`"shell.instant.loadDataSelChanged`");", "`t}", "`tOnEvent(`"Toggle`")", "`t{", "`t`tCmd(`"vrv.play.trip 10`");", "`t`tCmd(`"shell.single.launch vrv_trip.bzn`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_pool_list.cfg' 'the map pool editor''s list (the trip writes the slot''s own)' $list
-$mpiPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvMpi' 'MPI NOW Settings' 'vrv.mpi' $mpiSettings $mpiPresets 'MPI NOW' 'VrvMpiNowRoll' 'vrv_help_mpinow.txt')
+# The last map's row before any PLAY NOW: equal to PlayRoll.h LastMapFile
+# with no map.
+$last = New-Object System.Collections.Generic.List[string]
+$last.AddRange([string[]]@('CreateControl("VrvLastMap", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($lastMap[0]), $($lastMap[1]));", "`tSize($($lastMap[2]), $($lastMap[3]));",
+		"`tStyle(`"TRANSPARENT`", `"INERT`");", "`tCreateControl(`"Title`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 10);", "`t`tSize(110, 12);",
+		"`t`tStyle(`"TRANSPARENT`");", "`t`tFont(`"SMALL`");", "`t`tJustifyText(`"LEFT`");", "`t`tText(`"Last map:`");", "`t}",
+		"`tCreateControl(`"Name`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(115, 11);", "`t`tSize(300, 12);",
+		"`t`tStyle(`"TRANSPARENT`");", "`t`tFont(`"TINY`");", "`t`tJustifyText(`"LEFT`");", "`t`tText(`"none yet: PLAY NOW sets it`");", "`t}", '}'))
+Write-Cfg $shellDir 'vrv_last_map.cfg' 'the last PLAY NOW map on Play Presets (the trip and the game write the current one)' $last
+$mpiPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvMpi' 'MPI NOW Settings' 'vrv.mpi' $mpiSettings $mpiPresets 'MPI NOW' 'VrvMpiNowRoll' 'vrv_help_mpinow.txt' -ViewKeys @('session', 'visible') -Apply $mpiView)
 # The session's own name and password (used when the preset says so).
 $at = $mpiPage.IndexOf("`t} // end of Panel")
 $extra = New-Object System.Collections.Generic.List[string]
@@ -586,24 +725,35 @@ Write-Cfg $shellDir 'bzshell_multi_warn_unit.cfg' 'no unit limit warning in the 
 # ---------------------------------------------------------------------------
 # Map Creator
 # ---------------------------------------------------------------------------
-# Starter templates (T-424). Until they open a real map their controls stay
-# off the page: a choice that does nothing is not offered. Their variables
-# (vrv_maps_vars.cfg) are kept, so the profile's values survive.
-$templatesReady = $false
+# A new map of the player's own (T-441): size, ground height, world and craft,
+# made by the menu trip (vrv.play.trip 11, MapPreparation.cpp CreateMap from
+# src/shared/MapCreator.h, whose tables these rows must equal) and opened in
+# the editor's host. The quick starts set every row and a name at once. Game
+# type is not a row yet: every new map carries the strategy paths, and a
+# saved map is listed for play by T-440.
+$templatesReady = $true
 $templates = @(
-	@{ Key = 'blank'; Name = 'Blank'; Text = 'Empty flat 1024 m map, one texture, no objects. A clean sheet.' },
-	@{ Key = 'duel'; Name = 'Duel 1v1'; Text = 'Two bases on opposite corners, paths and pools placed: VRV/VSR strategy ready.' },
-	@{ Key = 'ffa4'; Name = 'FFA 4'; Text = 'Four bases around a contested middle, four starts for FFA or 2v2.' },
-	@{ Key = 'mpi'; Name = 'MPI Team'; Text = 'Two teams, commander and thug starts, CPU base paths for MPI.' },
-	@{ Key = 'arena'; Name = 'Deathmatch Arena'; Text = 'Small 512 m bowl with spawn points and powerups for DM.' }
+	@{ Key = 'duel'; Name = 'Duel 1v1'; Map = 'duel_map'; Set = @{ size = 1; height = 2; world = 0; player = 0 } },
+	@{ Key = 'big'; Name = 'Big strategy'; Map = 'big_map'; Set = @{ size = 3; height = 2; world = 1; player = 0 } },
+	@{ Key = 'ice'; Name = 'Ice field'; Map = 'ice_field'; Set = @{ size = 2; height = 1; world = 2; player = 2 } },
+	@{ Key = 'lava'; Name = 'Lava arena'; Map = 'lava_arena'; Set = @{ size = 0; height = 0; world = 3; player = 1 } },
+	@{ Key = 'moon'; Name = 'Moon base'; Map = 'moon_base'; Set = @{ size = 1; height = 3; world = 5; player = 3 } }
 )
 $newSettings = @(
-	@{ Key = 'size'; Label = 'Size:'; Choices = @('512 m', '1024 m', '2048 m', '4096 m') },
-	@{ Key = 'height'; Label = 'Ground height:'; Choices = @('Flat 0', 'Low 50', 'Mid 100', 'High 200') },
-	@{ Key = 'world'; Label = 'Texture set:'; Choices = @('Mars', 'Ice', 'Lava', 'Moon', 'Green', 'Desert') },
-	@{ Key = 'game'; Label = 'Game type:'; Choices = @('Strategy', 'MPI', 'FFA', 'Deathmatch', 'Sandbox') },
-	@{ Key = 'player'; Label = 'Your craft:'; Choices = @('Scout', 'Tank', 'Recycler', 'Free camera') }
+	@{ Key = 'size'; Label = 'Size:'; Width = 80; Choices = @('1024 m', '2048 m', '3072 m', '4096 m') },
+	@{ Key = 'height'; Label = 'Ground height:'; Width = 80; Choices = @('0 m', '50 m', '100 m', '200 m') },
+	@{ Key = 'world'; Label = 'World:'; Width = 63; Choices = @('Desert', 'Mire', 'Ice', 'Lava', 'Dark', 'Moon', 'Pluto', 'Mars') },
+	@{ Key = 'player'; Label = 'Your craft:'; Width = 100; Choices = @('ISDF tank', 'ISDF scout', 'Scion scout', 'Hadean scout', 'Cerberi scout') }
 )
+# The rows' choices and MapCreator.h's tables in one order.
+$creator = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\MapCreator.h'))
+$tables = @{ size = 'kSIZES\[\] = \{([^}]*)\}'; height = 'kHEIGHTS\[\] = \{([^}]*)\}'; world = 'kWORLDS\[\] = \{(.*?)\};'; player = 'kCRAFTS\[\] = \{(.*?)\};' }
+foreach ($set in $newSettings) {
+	$m = [regex]::Match($creator, $tables[$set.Key], 'Singleline')
+	if (-not $m.Success) { throw "MapCreator.h: table for $($set.Key) not found." }
+	$names = if ($set.Key -in 'size', 'height') { @($m.Groups[1].Value -split ',' | ForEach-Object { "$($_.Trim()) m" }) } else { @([regex]::Matches($m.Groups[1].Value, '\{ "([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) }
+	if (($names -join '|') -ne ($set.Choices -join '|')) { throw "Map Creator row $($set.Key) ($($set.Choices -join ', ')) differs from MapCreator.h ($($names -join ', '))." }
+}
 # General BlackDragon's guides: the table the menu trip opens them from.
 $guides = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\GuideLinks.h')), '\{ "(\d+)", "([^"]+)" \}') |
 	ForEach-Object { @{ Id = $_.Groups[1].Value; Title = $_.Groups[2].Value } })
@@ -633,7 +783,7 @@ for ($i = 0; $i -lt $guides.Count; $i++) {
 # A section is a window inside Panel. A button notifies only its direct
 # parent, so a section's own buttons are handled in the section itself
 # (Test-MainMenu checks every event against the control's parent).
-function MapsSection([string]$Key, [string[]]$Body, [hashtable]$Events = @{}) {
+function MapsSection([string]$Key, [string[]]$Body, [Collections.IDictionary]$Events = @{}) {
 	$script:maps.Add("`t`tCreateControl(`"$Key`", `"WINDOW`")"); $script:maps.Add("`t`t{")
 	foreach ($l in @('Geometry("LEFT", "TOP");', 'Position(165, 0);', 'Size(625, 372);', 'Style("TRANSPARENT", "INERT");')) { $script:maps.Add("`t`t`t$l") }
 	foreach ($b in $Body) { $script:maps.Add($b) }
@@ -662,25 +812,30 @@ $start += Label 'BlankText' 315 19 305 'Flat 4096 m, your scout; drag the paths 
 $start += Press 'Open' 0 36 300 'Open an installed map (Instant Action)' 'Open' 3
 $start += Label 'Keys' 315 36 305 'In the map: Ctrl+,  then  Ctrl+E' 3 'MEDIUM'
 $helpY = 58
+$startEvents = [ordered]@{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
 if ($templatesReady) {
-	$start += Label 'TemplatesTitle' 0 58 300 'Or start from a template:' 3
+	$start += Label 'NewTitle' 0 58 620 'A new map of your own: a quick start sets every row, change any, name it, Create:' 3
 	for ($i = 0; $i -lt $templates.Count; $i++) {
-		$start += Radio "T$($templates[$i].Key)" 0 (58 + $i * 18) 120 $templates[$i].Name 'vrv.maps.template' $i 3
-		$start += Label "D$($templates[$i].Key)" 130 (58 + $i * 18) 480 $templates[$i].Text 3 'TINY'
+		$t = $templates[$i]
+		$start += Press "T$($t.Key)" ($i * 125) 76 120 $t.Name "T$($t.Key)" 3
+		$startEvents["T$($t.Key)"] = @("Cmd(`"vrv.maps.template $i`");", "Cmd(`"vrv.maps.name $($t.Map)`");") +
+			@($newSettings | ForEach-Object { "Cmd(`"vrv.maps.$($_.Key) $($t.Set[$_.Key])`");" })
 	}
-	$y = 58 + $templates.Count * 18 + 4
+	$y = 98
 	foreach ($set in $newSettings) {
 		$start += Label "$($set.Key)Title" 0 $y 110 $set.Label 3
-		for ($c = 0; $c -lt $set.Choices.Count; $c++) { $start += Radio "$($set.Key)$c" (115 + $c * 80) $y 72 $set.Choices[$c] "vrv.maps.$($set.Key)" $c 3 }
+		for ($c = 0; $c -lt $set.Choices.Count; $c++) { $start += Radio "$($set.Key)$c" (115 + $c * $set.Width) $y ($set.Width - 6) $set.Choices[$c] "vrv.maps.$($set.Key)" $c 3 }
 		$y += 18
 	}
 	$start += Label 'NameTitle' 0 $y 110 'Map name:' 3
 	$start += TextEdit 'Name' 115 $y 200 'vrv.maps.name' 24 3
-	$start += Press 'Create' 330 $y 200 'Create and open the editor' 'Create' 3 -Blink
+	$start += Press 'Create' 330 $y 290 'Create and open the editor' 'Create' 3 -Blink
+	# The trip makes the files and opens the map (MapPreparation.cpp CreateMap).
+	$startEvents['Create'] = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("vrv.play.trip 11");', 'Cmd("shell.single.launch vrv_trip.bzn");')
 	$helpY = $y + 22
 }
 $start += TextList 'StartHelp' 0 $helpY 625 (372 - $helpY) 'vrv_help_newmap.txt' 3
-MapsSection 'Start' $start @{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
+MapsSection 'Start' $start $startEvents
 MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps are in the Instant Action list once they have a .inf:' 3) +
 	(Press 'Open' 0 18 300 'Choose your map in Instant Action' 'Open' 3) +
 	(TextList 'MineHelp' 0 40 625 332 'vrv_help_mymaps.txt' 3)) @{ Open = $toInstant }
@@ -711,10 +866,11 @@ $mapVars = New-Object System.Collections.Generic.List[string]
 $mapVars.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.maps.tab`", 0);", "`tSetIntegerRange(`"vrv.maps.tab`", 0, $($tabs.Count - 1));",
 		"`tCreateInteger(`"vrv.maps.template`", 0);", "`tSetIntegerRange(`"vrv.maps.template`", 0, $($templates.Count - 1));"))
 foreach ($set in $newSettings) {
-	$default = if ($set.Key -eq 'size') { 1 } else { 0 }
+	# The first quick start's rows (Duel 1v1).
+	$default = $templates[0].Set[$set.Key]
 	$mapVars.Add("`tCreateInteger(`"vrv.maps.$($set.Key)`", $default);"); $mapVars.Add("`tSetIntegerRange(`"vrv.maps.$($set.Key)`", 0, $($set.Choices.Count - 1));")
 }
-$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"mymap`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
+$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
 Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
 
 # ---------------------------------------------------------------------------
@@ -764,11 +920,11 @@ $keys.Add('Bind("+alt G", "editor.texture.fill");')
 Write-Cfg $editorDir 'vrv_editor_keys.cfg' 'the map editor''s hotkeys (Map Creator > Hotkeys lists them)' $keys
 $enter = New-Object System.Collections.Generic.List[string]
 $enter.AddRange([string[]]@('Cmd("iface.activate EditMenu");', 'Exec("vrv_editor_keys.cfg");',
-		'// Hadean and Cerberi objects (New-EditorObjects.ps1), a panel left of the Object list.', 'ExecOptional("vrv_editor_objects.cfg");',
-		'Cmd("iface.activate VrvObjectTabs");'))
-Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and object lists' $enter
+		'// The Hadean and Cerberi objects are in the Object tool''s own Vehicle, Building and PowerUp',
+		'// lists: the map preparation projects the game''s bzeditor_object1.cfg (New-EditorObjects.ps1).'))
+Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface and VRV''s hotkeys' $enter
 $exit = New-Object System.Collections.Generic.List[string]
-$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvObjectTabs");', 'Cmd("iface.deactivate VrvObjectLists");'))
-Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface and VRV''s object lists' $exit
+$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");'))
+Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

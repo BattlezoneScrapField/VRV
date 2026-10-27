@@ -5563,6 +5563,14 @@ void UnitOrders::JetKeys(bool Open)
 // (kTEST_CHEATS) at once, once per press; pressed again, each switches back.
 void UnitOrders::TestCheats(void)
 {
+	// A map opened from Map Creator: the cheats on in the first turn, so Ctrl+E
+	// opens the editor without Ctrl+, first.
+	if(TakeMapCreatorCheats())
+	{
+		for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
+		ShowVrvMessage("Map Creator: Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor). Save under a new name.");
+		VrvLog("Test cheats: on for a map opened from Map Creator");
+	}
 	const bool down = ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_COMMA) & 0x8000) != 0);
 	if(down && !m_CheatKeyDown)
 	{

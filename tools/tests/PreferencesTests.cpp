@@ -77,6 +77,8 @@ static std::vector<std::string> consoleCommands;
 static void IFace_ConsoleCmd(const char *command) { consoleCommands.push_back(command); }
 static int jetKeys[256];
 static int JetKeyState(int key) { return (key>0 && key<256) ? jetKeys[key] : 0; }
+static bool mapCreatorCheats=false; // WorkshopBootstrap: a map opened from Map Creator
+static bool TakeMapCreatorCheats() { const bool take=mapCreatorCheats; mapCreatorCheats=false; return take; }
 static std::map<std::string,std::string> strings;
 static void IFace_SetString(const char *key,const char *value) { strings[key]=value; }
 #include "orders_impl.inc"
@@ -194,6 +196,9 @@ int main(int argc,char **argv) {
         Check(consoleCommands.size()==10,"pressed again, they switch again");
         network=true; jetKeys[0xBC]=0; ui.RefreshEscape(); jetKeys[0xBC]=0x8000; ui.RefreshEscape(); network=false;
         Check(consoleCommands.size()==10,"no cheats in a network game");
+        jetKeys[0xBC]=jetKeys[0x11]=0; ui.RefreshEscape(); consoleCommands.clear();
+        mapCreatorCheats=true; ui.RefreshEscape(); ui.RefreshEscape();
+        Check(consoleCommands.size()==5 && consoleCommands[4]=="game.cheat bzeditor","a map from Map Creator gets the cheats once, without Ctrl+,");
         memset(jetKeys,0,sizeof(jetKeys)); consoleCommands.clear(); menu.clear(); activeControls.clear();
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";

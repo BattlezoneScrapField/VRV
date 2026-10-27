@@ -185,9 +185,10 @@ void RemoveStrayProfileFiles()
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
     int removed=0;
-    const struct { const wchar_t* folder; const wchar_t* files[8]; } owned[]={
+    const struct { const wchar_t* folder; const wchar_t* files[10]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
-            L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp"}},
+            L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
+            L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp"}},
         {L"VRV Splash",{L"intro.dds",L"intro.txt"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
@@ -352,32 +353,19 @@ void DisarmAutoStart()
         VrvLog("Autostart: %s",error.what());
     }
 }
-// Rewrites the files of this process's mounted sessions that the menu reads
-// (the trip's overlay): only names already there, never a new file.
+// Rewrites the menu's files in this process's mounted sessions (PlayNowMenu.h).
 void RefreshSessions(const std::map<std::string,std::string>& files)
 {
     try {
-        const auto folder=vrv::profile::Folder();
-        if(folder.empty()) return;
-        const auto cache=std::filesystem::path(folder)/L"MapRuntime";
-        std::error_code error;
-        if(!std::filesystem::is_directory(cache,error)) return;
-        const std::wstring prefix=L"Session-"+std::to_wstring(GetCurrentProcessId())+L"-";
-        for(const auto& entry:std::filesystem::directory_iterator(cache,error)) {
-            if(!entry.is_directory(error) || entry.path().filename().wstring().compare(0,prefix.size(),prefix)) continue;
-            for(const auto& file:files) {
-                const auto path=entry.path()/file.first;
-                if(std::filesystem::is_regular_file(path,error)) vrv::playnow::ReplaceFile(path,file.second);
-            }
-        }
+        vrv::playnow::RefreshSessions(files);
     } catch(const std::exception& error) {
         VrvLog("Menu files in the trip's overlay not refreshed: %s",error.what());
     }
 }
 // PLAY NOW (PlayNowMenu.h): the presets go to the profile and the next game
-// is drawn, for the menu's roll file. PLAY NOW itself draws again on its way
-// out of the menu (the trip in MapPreparation.cpp), so presets changed since
-// count at once; this copy serves when the trip is unavailable.
+// is drawn, for the menu's roll file, which the main screen's PLAY NOW starts
+// at once. The presets change only on Play Presets, which every way out of
+// passes through the menu trip (MapPreparation.cpp), and that draws again.
 void WritePlayNow()
 {
     DisarmAutoStart();
@@ -391,9 +379,12 @@ void WritePlayNow()
         const auto saved=vrv::playnow::Persist();
         const auto roll=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
         vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_playnow_roll.cfg",roll);
+        // This game's map, which Play Presets shows for Same as last.
+        const auto lastMap=vrv::playnow::LastMapText();
+        vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_last_map.cfg",lastMap);
         // A menu trip of this process mounted copies in front of the profile:
         // keep them current, or the menu would show the presets of the trip.
-        std::map<std::string,std::string> current={{"vrv_play_values.cfg",saved.play},{"vrv_playnow_roll.cfg",roll}};
+        std::map<std::string,std::string> current={{"vrv_play_values.cfg",saved.play},{"vrv_playnow_roll.cfg",roll},{"vrv_last_map.cfg",lastMap}};
         if(!saved.mpi.empty()) current.emplace("vrv_mpi_values.cfg",saved.mpi);
         RefreshSessions(current);
     } catch(const std::exception& error) {
@@ -403,15 +394,23 @@ void WritePlayNow()
 }
 
 // A map opened from Map Creator (vrv.maps.edit, set by its buttons): the
-// editor needs the game's editor cheat, which Ctrl+, turns on with VRV's
-// other test cheats (UnitOrders::TestCheats). The cheat is a switch, so the
-// menu never sends it; the player is told what to press.
+// editor needs the game's editor cheat. UnitOrders::TestCheats switches all
+// of VRV's test cheats on in the first turn (TakeMapCreatorCheats), so the
+// player only presses Ctrl+E; the menu cannot send a cheat into the mission.
+static bool mapCreatorCheats=false;
 static void NoteMapCreatorStart()
 {
+    mapCreatorCheats=false;
     if(IsNetworkOn() || !vrv::playnow::MenuReady() || IFace_GetInteger("vrv.maps.edit")!=1) return;
     IFace_SetInteger("vrv.maps.edit",0);
-    AddToMessagesBox("Map Creator: press Ctrl+, (test cheats, the editor among them), then Ctrl+E to open the editor. Save under a new name.");
-    VrvLog("Map Creator: map opened for editing; told the player Ctrl+, then Ctrl+E");
+    mapCreatorCheats=true;
+    VrvLog("Map Creator: map opened for editing; test cheats go on in the first turn");
+}
+bool TakeMapCreatorCheats()
+{
+    const bool take=mapCreatorCheats;
+    mapCreatorCheats=false;
+    return take;
 }
 
 bool PrepareWorkshopRuntimeData()

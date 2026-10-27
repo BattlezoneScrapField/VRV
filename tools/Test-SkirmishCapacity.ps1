@@ -118,7 +118,12 @@ foreach ($case in $cases) {
 	$directInf = Join-Path (Join-Path $catalogue $case.Name) "$($case.Name).inf"
 	$legacyInf = Join-Path (Join-Path $maps $case.Name) "$($case.Name)_vrv.inf"
 	Assert (Test-Path -LiteralPath $directInf -PathType Leaf) "$($case.Name): catalogue must retain the subscribed BZN basename."
-	Assert ([IO.File]::ReadAllText($directInf) -eq [IO.File]::ReadAllText($legacyInf)) "$($case.Name): catalogue must retain the same IA options and capacity."
+	# Apart from the pool editor's map number, which is the listed file's own
+	# (PlayRoll.h MapId: <name>.bzn and <name>_vrv.bzn are two maps).
+	$number = '(?m)^options_instant_float30 = [1-9][0-9]*\.0  // .*\r?\n'
+	$direct = [IO.File]::ReadAllText($directInf); $legacy = [IO.File]::ReadAllText($legacyInf)
+	Assert ([regex]::Matches($direct, $number).Count -eq 1 -and [regex]::Matches($legacy, $number).Count -eq 1) "$($case.Name): each listed map needs one pool number."
+	Assert (($direct -replace $number, '') -eq ($legacy -replace $number, '')) "$($case.Name): catalogue must retain the same IA options and capacity."
 }
 
 & (Join-Path $PSScriptRoot 'New-InstantPages.ps1') -OutDir $pages

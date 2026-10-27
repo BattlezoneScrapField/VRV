@@ -107,6 +107,7 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_shell_build.cfg',
 	'Data/Config/Shell/vrv_shell_colors.cfg',
 	'Data/Config/Shell/vrv_pool_list.cfg',
+	'Data/Config/Shell/vrv_last_map.cfg',
 	'Data/Config/Shell/vrv_shell_play.cfg',
 	'Data/Config/Shell/vrv_shell_mpi.cfg',
 	'Data/Config/Shell/vrv_shell_maps.cfg',
@@ -120,7 +121,7 @@ $relativePaths = @(
 	'Data/Config/Editor/bzeditor_enter.cfg',
 	'Data/Config/Editor/vrv_editor_keys.cfg',
 	'Data/Config/Editor/bzeditor_exit.cfg',
-	'Data/Config/Editor/vrv_editor_objects.cfg',
+	'Data/Config/Editor/vrv_editor_objects.txt',
 	# Map Creator's blank map (New-MapTemplates.ps1, vacuum34's own template).
 	'Data/Templates/vrv_new_blank.bzn',
 	'Data/Templates/vrv_new_blank.trn',

@@ -240,8 +240,61 @@ int main()
 			Check(e->find("Deactivate(\"|VrvReturn\");") < e->find("FadeOut(\"|ShellMain\");"), "the return fires once");
 		}
 		Check(creatorEntry.find("FadeIn(\"|ShellVrvMaps\");") != std::string::npos && creatorEntry.find("VrvPoolPanel") == std::string::npos, "a guide trip returns to Map Creator");
+		Check(poolEntry.find("Activate(\"|VrvPoolList\");") != std::string::npos && poolEntry.find("Activate(\"|VrvPoolPanel\");") < poolEntry.find("Activate(\"|VrvPoolList\");"),
+			"the pool list is raised after its panel, not left behind it");
 		Check(poolEntry.find("FadeIn(\"|ShellInstant\");") < poolEntry.find("Activate(\"|VrvPoolPanel\");") && poolEntry.find("Activate(\"|VrvPoolPanel\");") != std::string::npos,
 			"a pool trip returns to Instant Action with the pool editor over it");
+		Check(poolEntry.find("Deactivate(\"|ShellInstant.Instant.List\");") > poolEntry.find("FadeIn(\"|ShellInstant\");") &&
+			poolEntry.find("Activate(\"|VrvPoolMaps\");") > poolEntry.find("Deactivate(\"|ShellInstant.Instant.List\");") && poolEntry.find("shell.instant.name") == std::string::npos,
+			"the pool editor's map list takes the Instant Action list's place");
+		const std::string reselect = Entry(Page::MapPool, vrv::autostart::Mode::None, "gram.bzn");
+		Check(reselect.find("Cmd(\"shell.instant.name gram.bzn\");\n\t\tcmd(\"shell.instant.loadDataSelChanged\");") > reselect.find("Activate(\"|VrvPoolMaps\");"),
+			"the map a pool trip changed is selected again, with its preview");
+		// A start from a trip (Play Presets' PLAY NOW, /fast): no main screen
+		// between the loads, the roll under a cover once the shell is built, the
+		// main screen only if no game came.
+		const std::string start = Entry(Page::Start, vrv::autostart::Mode::PlayNow), mpiStart = Entry(Page::Start, vrv::autostart::Mode::MpiNow);
+		int startDepth = 0; for(char c : start) { if(c == '{') ++startDepth; if(c == '}') --startDepth; Check(startDepth >= 0, "the start's braces never close early"); }
+		Check(startDepth == 0 && start.find("iface.fadein ShellMain") > start.find("OnEvent(\"Menu\")") && start.find("CreateControl(\"VrvStarting\", \"WINDOW\")") != std::string::npos,
+			"a start shows no main screen unless its game does not come");
+		Check(start.find("OnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvPlayNowRoll\");\n\t\tActivate(\"|VrvPlayNowRoll\");") != std::string::npos &&
+			mpiStart.find("Activate(\"|VrvMpiNowRoll\");") != std::string::npos && mpiStart.find("VrvPlayNowRoll") == std::string::npos, "a start runs its own roll");
+		Check(start.find("PollInterval(" + std::to_string(vrv::autostart::kSTART_DELAY_MS) + ");") < start.find("PollInterval(" + std::to_string(vrv::autostart::kSTART_FALLBACK_MS) + ");") &&
+			vrv::autostart::kSTART_DELAY_MS >= 600 && vrv::autostart::kSTART_FALLBACK_MS > 10 * vrv::autostart::kSTART_DELAY_MS, "the roll waits for the shell, the fallback for the game");
+		const std::string activate = "Cmd(\"iface.activate VrvStarting\");\n";
+		Check(start.size() > activate.size() && start.compare(start.size() - activate.size(), activate.size(), activate) == 0, "the cover is activated once it is made");
+		Check(Entry(Page::Start) == Entry(Page::Main), "a start without a roll is the main screen");
+	}
+	// The pool editor's map numbers (New-SkirmishMaps.ps1 Get-MapId writes
+	// them into the catalogue as options_instant_float30).
+	{
+		Check(MapId("") == static_cast<int>((2166136261u & 0xFFFFFFu) + 1), "no name is FNV-1a's basis");
+		Check(MapId("a") == static_cast<int>((0xE40C292Cu & 0xFFFFFFu) + 1), "FNV-1a 32 of a, its low 24 bits plus one");
+		Check(MapId("BraveLilToaster.bzn") == MapId("braveliltoaster.bzn") && MapId("x.bzn") >= 1 && MapId("x.bzn") <= (1 << 24), "a number is the file's in any case, exact in a float");
+		const auto numbered = ParseMaps("braveliltoaster.bzn|1|1\ngram.bzn|1|1\nbig.bzn|4|0\n");
+		Check(FindMapId(numbered, MapId("gram.bzn")) == &numbered[1] && !FindMapId(numbered, 0) && !FindMapId(numbered, MapId("missing.bzn")), "a number finds its map, nothing else");
+		Check(static_cast<int>(static_cast<float>(MapId("big.bzn")) + 0.5f) == MapId("big.bzn"), "a number survives the shell's float");
+	}
+	// The pool editor's map list: only maps that suit the slot's Map
+	// setting, "+" before the pool's, in the Instant Action list's order.
+	{
+		const auto listed = ParseMaps("zeta.bzn|1|1|[VRV] Zeta\nalpha.bzn|1|0|[VRV] Alpha\nbig.bzn|4|0|[VRV] Big\nffa.bzn|6|0|\n");
+		const std::string duels = PoolMapsFile(3, { "zeta.bzn", "big.bzn" }, listed, 1);
+		int listDepth = 0; for(char c : duels) { if(c == '{') ++listDepth; if(c == '}') --listDepth; Check(listDepth >= 0, "the map list's braces never close early"); }
+		Check(listDepth == 0 && duels.find("CreateControl(\"VrvPoolMaps\", \"WINDOW\")") == 0 && duels.find("UseVar(\"shell.instant.name\");") != std::string::npos,
+			"the map list is one root window on the Instant Action list's variable");
+		Check(duels.find("AddTextItem(\"alpha.bzn\", \"   [VRV] Alpha\");") < duels.find("AddTextItem(\"zeta.bzn\", \"+ [VRV] Zeta\");") &&
+			duels.find("AddTextItem(\"zeta.bzn\", \"+ [VRV] Zeta\");") != std::string::npos, "duels by name, the pool's marked");
+		Check(duels.find("big.bzn") == std::string::npos && duels.find("ffa.bzn") == std::string::npos, "a duel slot lists no FFA map, not even one in its pool");
+		const std::string ffaMaps = PoolMapsFile(4, {}, listed, 2);
+		Check(ffaMaps.find("AddTextItem(\"big.bzn\", \"   [VRV] Big\");") != std::string::npos && ffaMaps.find("AddTextItem(\"ffa.bzn\", \"   ffa.bzn\");") != std::string::npos &&
+			ffaMaps.find("alpha.bzn") == std::string::npos, "Random FFA lists only FFA maps");
+		Check(PoolMapsFile(2, {}, listed, 3).find("alpha.bzn") == std::string::npos && PoolMapsFile(2, {}, listed, 3).find("zeta.bzn") != std::string::npos, "VRV maps lists vacuum34's maps");
+		Check(PoolMapsFile(1, {}, listed, 0).find("ffa.bzn") != std::string::npos && PoolMapsFile(1, {}, listed, 0).find("alpha.bzn") != std::string::npos, "Random lists every map");
+		Check(PoolMapsFile(0, {}, listed, 0).find("AddTextItem") == std::string::npos, "no slot, no maps");
+		Check(duels.find("NotifyParent(\"ListBox::DblClick\", \"Toggle\");") != std::string::npos && duels.find("OnEvent(\"Toggle\")\r\n\t{\r\n\t\tCmd(\"vrv.play.trip 10\");") != std::string::npos &&
+			duels.find("OnEvent(\"Pick\")\r\n\t{\r\n\t\tcmd(\"shell.instant.loadDataSelChanged\");") != std::string::npos, "a click previews, a double click adds or removes");
+		for(unsigned char c : duels) Check(c < 127, "the map list is ASCII");
 	}
 	// Play Presets map pools (T-434).
 	{
@@ -282,6 +335,49 @@ int main()
 		Check(PoolListFile(4, "FFA Brawl", {}).find("every map (the pool is empty)") != std::string::npos && PoolListFile(0, "", {}).find("Press Map pool") != std::string::npos,
 			"an empty pool says it draws from every map");
 		for(unsigned char c : poolList) Check(c < 127, "the pool list is ASCII");
+		// The Instant Action list's names (T-441): the list shows them, and a
+		// selection given as a path, a bare name or a shown name still finds its map.
+		const auto named = ParseMaps("chill.bzn|1|0|[VRV] ST: Big Chill\nbraveliltoaster.bzn|1|1|[VRV] (vac34) Brave Lil Toaster\nWireless.bzn|1|1|\nold.bzn|4|1\n");
+		Check(named.size() == 4 && named[0].title == "[VRV] ST: Big Chill" && !named[0].own && named[1].own && named[2].own && named[2].title.empty(), "a list line carries the shown name");
+		Check(named[3].own && named[3].bases == 4 && named[3].title.empty(), "a line without a name still reads its own-map mark");
+		Check(FindMap(named, "chill.bzn") == &named[0] && FindMap(named, "CHILL") == &named[0] && FindMap(named, "Missions\\Instant\\VRV Skirmish\\chill\\chill.bzn") == &named[0],
+			"a selection by file, bare name or path finds its map");
+		Check(FindMap(named, "[vrv] st: big chill") == &named[0] && !FindMap(named, "") && !FindMap(named, "Big Chill") && !FindMap(named, "missing.bzn"), "a shown name finds its map, a part of one does not");
+		std::vector<std::string> picked;
+		Check(SetInPool(picked, named, "Missions\\chill.bzn", true) && picked == std::vector<std::string>{ "chill.bzn" }, "a map selected by path joins the pool by its file");
+		const std::string namedList = PoolListFile(2, "Vacuum Map Pack", { "Wireless.bzn", "chill.bzn", "braveliltoaster.bzn" }, named);
+		Check(namedList.find("AddTextItem(\"1\", \"  [VRV] (vac34) Brave Lil Toaster\");") != std::string::npos && namedList.find("AddTextItem(\"2\", \"  [VRV] ST: Big Chill\");") != std::string::npos &&
+			namedList.find("AddTextItem(\"3\", \"  Wireless.bzn\");") != std::string::npos, "the pool list shows the Instant Action names in their order, a file where there is none");
+		// Every Map setting draws only maps that suit it (T-442): Random FFA
+		// on vacuum34's duels takes the catalogue's FFA maps, never a duel.
+		Check(Fits(catalogue[3], 2) && !Fits(catalogue[0], 2) && Fits(catalogue[0], 1) && !Fits(catalogue[3], 1) && Fits(catalogue[0], 3) && !Fits(catalogue[4], 3) &&
+			Fits(catalogue[4], 0) && Fits(catalogue[3], 4), "1v1, FFA and VRV maps each take their own maps, Random and Same as last any");
+		const auto ffaOnDuels = SlotMaps(catalogue, defaults.slot[2], 2);
+		Check(ffaOnDuels.size() == 2 && ffaOnDuels[0].file == "big.bzn" && ffaOnDuels[1].file == "ffa.bzn", "a pool without FFA maps gives Random FFA every FFA map");
+		const auto ffaInPool = SlotMaps(catalogue, { "gram.bzn", "ffa.bzn" }, 2);
+		Check(ffaInPool.size() == 1 && ffaInPool[0].file == "ffa.bzn", "Random FFA keeps to the pool's FFA maps");
+		Check(SlotMaps(catalogue, { "big.bzn", "duel.bzn" }, 1).size() == 1 && SlotMaps(catalogue, {}, 3).size() == 3 && SlotMaps(catalogue, { "big.bzn" }, 0).size() == 1,
+			"1v1 keeps the pool's duels, VRV maps on every map takes vacuum34's, Random keeps the pool");
+		for(uint32_t seed = 0; seed < 400; ++seed)
+			Check(catalogue[0].file != Draw(ffaPreset, seed, SlotMaps(catalogue, defaults.slot[2], 2), "").map && Draw(ffaPreset, seed, SlotMaps(catalogue, defaults.slot[2], 2), "").map != "gram.bzn",
+				"FFA Brawl on a duel pool never draws a duel");
+		const std::string ffaList = PoolListFile(4, "FFA Brawl", { "gram.bzn", "big.bzn" }, catalogue, 2, "Not added: x is not a FFA map");
+		Check(ffaList.find("Slot 4 FFA Brawl: 2 maps\");") != std::string::npos && ffaList.find("\"  gram.bzn  (not FFA: skipped)\"") != std::string::npos &&
+			ffaList.find("\"  big.bzn\"") != std::string::npos && ffaList.find("\"Not added: x is not a FFA map\"") != std::string::npos, "the pool list marks maps its Map setting skips and shows the note");
+		Check(PoolListFile(4, "FFA Brawl", { "gram.bzn" }, catalogue, 2).find("none FFA: PLAY NOW takes every FFA map") != std::string::npos &&
+			PoolListFile(4, "FFA Brawl", {}, catalogue, 2).find("every FFA map (the pool is empty)") != std::string::npos, "a pool with no fitting map says what PLAY NOW takes instead");
+		Check(ListText("100% \"x\" \\y", 80) == "100 x y", "list text drops quotes, backslashes and format marks");
+		// Same as last: its map with a small preview on Play Presets.
+		const auto shown = ParseMaps("chill.bzn|1|0|[VRV] ST: Big Chill|chill.bmp\nbad.bzn|1|0|Bad|evil\".dds\n");
+		Check(shown.size() == 2 && shown[0].preview == "chill.bmp", "a list line carries the map's preview");
+		const std::string lastFile = LastMapFile(shown, "chill.bzn");
+		int lastDepth = 0; for(char c : lastFile) { if(c == '{') ++lastDepth; if(c == '}') --lastDepth; Check(lastDepth >= 0, "the last map's braces never close early"); }
+		Check(lastDepth == 0 && lastFile.find("CreateControl(\"VrvLastMap\", \"WINDOW\")") != std::string::npos && lastFile.find("Image(\"chill.bmp\");") != std::string::npos &&
+			lastFile.find("Text(\"[VRV] ST: Big Chill  (Map: Same as last plays it)\");") != std::string::npos, "the last map shows its preview and Instant Action name");
+		Check(LastMapFile(shown, "bad.bzn").find("Image(") == std::string::npos && LastMapFile(shown, "").find("none yet: PLAY NOW sets it") != std::string::npos &&
+			LastMapFile(shown, "").find("Image(") == std::string::npos, "an unsafe preview or no last map shows no picture");
+		Preset sameAsLast; sameAsLast.value[Map] = 4;
+		Check(Draw(sameAsLast, 7, catalogue, "duel.bzn").map == "duel.bzn", "Same as last plays the last map");
 	}
 	// Map Creator's guide buttons: trip numbers to Steam pages.
 	{

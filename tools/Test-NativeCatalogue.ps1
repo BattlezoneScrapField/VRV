@@ -50,7 +50,10 @@ try {
         Assert (-not [IO.File]::ReadAllText($inf).Contains('PRIVATE SOURCE SENTINEL')) 'Native description copied the source file body.'
         $ia=Read-Section $inf 'DESCRIPTION';$wantIa=Read-Section (Join-Path $legacyIa "$name/${name}_vrv.inf") 'DESCRIPTION'
         Assert ($ia.Count -eq $wantIa.Count) 'IA field inventory changed.'
-        foreach($key in $wantIa.Keys) {Assert ($ia[$key] -ceq $wantIa[$key]) "Native IA field $key changed."}
+        # The pool editor's map number (PlayRoll.h MapId) is the listed file's:
+        # native_x.bzn and native_x_vrv.bzn are two maps to the shell.
+        foreach($key in $wantIa.Keys) {if($key -cne 'options_instant_float30') {Assert ($ia[$key] -ceq $wantIa[$key]) "Native IA field $key changed."}}
+        Assert ($ia.options_instant_float30 -match '^[1-9]\d*\.0$' -and $wantIa.options_instant_float30 -match '^[1-9]\d*\.0$' -and $ia.options_instant_float30 -ne $wantIa.options_instant_float30) 'Each listed map needs its own pool number.'
         $mpi=Read-Section $inf 'NetVars';$wantMpi=Read-Section (Join-Path $legacyMpi "$name.inf") 'NetVars'
         Assert ($mpi.Count -eq $wantMpi.Count) 'MPI field inventory changed.'
         foreach($key in $wantMpi.Keys) {Assert ($mpi[$key] -ceq $wantMpi[$key]) "Native MPI field $key changed."}

@@ -1,0 +1,173 @@
+#ifndef VRV_MAP_CREATOR_H
+#define VRV_MAP_CREATOR_H
+
+// Map Creator's new map (the menu's Start a map page, MapPreparation.cpp
+// Trip): the player's choices made into a map's files. Text and bytes only,
+// no engine or OS API.
+//
+// The map is vacuum34's blank (vrv_new_blank.bzn, tools/New-MapTemplates.ps1:
+// the player's craft, every path a strategy map needs) under the player's
+// name, with a terrain file of its own. No .ter goes with it: the game makes a
+// map with no terrain from the .trn's [Size] (width, depth, height, tile;
+// "only read on blank map initialization", GBD's Map Settings guide) and the
+// editor's Save writes the terrain. The world (textures, light, music) is a
+// stock world's .trn, the game's own file read where the game has it.
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace vrv { namespace mapcreator {
+
+// The page's rows (tools/New-MainMenu.ps1 $newSettings has the same choices).
+static const int kSIZES[] = { 1024, 2048, 3072, 4096 };
+static const int kHEIGHTS[] = { 0, 50, 100, 200 };
+struct World { const char *label; const char *source; };
+// datapak's world seeds, the Playground's desert and a Mars strategy map.
+static const World kWORLDS[] = {
+	{ "Desert", "isdf.trn" }, { "Mire", "mire.trn" }, { "Ice", "bane.trn" }, { "Lava", "base_rend.trn" },
+	{ "Dark", "dark.trn" }, { "Moon", "moon.trn" }, { "Pluto", "pluto.trn" }, { "Mars", "rjx-mars.trn" } };
+struct Craft { const char *label; const char *odf; };
+// "player" is the blank's own craft (ISDF tank, player.odf).
+static const Craft kCRAFTS[] = {
+	{ "ISDF tank", "player" }, { "ISDF scout", "ivscout" }, { "Scion scout", "fvscout" },
+	{ "Hadean scout", "evscout" }, { "Cerberi scout", "cvscout" } };
+template<class T, size_t N> constexpr int Count(const T (&)[N]) { return static_cast<int>(N); }
+
+static const char kTEMPLATE[] = "vrv_new_blank";
+
+struct Choice { int size = 1, height = 0, world = 0, craft = 0; std::string name; };
+// A choice out of range (a value from an older menu) is the row's first.
+inline int Clamp(int value, int count) { return (value < 0 || value >= count) ? 0 : value; }
+
+// The map's name: letters, digits and _ (a file name the game and its lists
+// take), lower case, a letter first, at most 24; none left gives "mymap".
+inline std::string SafeName(const std::string &wanted)
+{
+	std::string name;
+	for(char c : wanted)
+	{
+		if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+		if((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') name += c;
+		else if(c == ' ' || c == '-' || c == '.') name += '_';
+		if(name.size() >= 24) break;
+	}
+	if(name.empty() || !(name[0] >= 'a' && name[0] <= 'z')) name = "map_" + name;
+	if(name.size() > 24) name.resize(24);
+	if(name == "map_") name = "mymap";
+	// VRV's own names (vrv_prepare, vrv_trip, the blank) stay VRV's.
+	if(name.compare(0, 4, "vrv_") == 0) name = "my_" + name.substr(4);
+	return name;
+}
+
+// A BZN string: the records 02 01 00 <length> and 02 <length> 00 <bytes>.
+inline std::string StringRecord(const std::string &value)
+{
+	if(value.empty() || value.size() > 255) throw std::runtime_error("BZN string length out of range");
+	const char length = static_cast<char>(value.size());
+	return std::string("\x02\x01\x00", 3) + length + std::string("\x02", 1) + length + std::string("\x00", 1) + value;
+}
+inline size_t FindOnce(const std::string &data, const std::string &pattern, const char *what)
+{
+	const size_t at = data.find(pattern);
+	if(at == std::string::npos || data.find(pattern, at + 1) != std::string::npos)
+		throw std::runtime_error(std::string("BZN ") + what + " not found once");
+	return at;
+}
+// Replaces the one string record holding from: a binary BZN has no offsets,
+// so the string may change length.
+inline std::string SetString(std::string data, const std::string &from, const std::string &to)
+{
+	const std::string was = StringRecord(from);
+	data.replace(FindOnce(data, was, "string"), was.size(), StringRecord(to));
+	return data;
+}
+// The terrain name: one fixed 100-byte record (02 64 00), zero padded.
+inline std::string SetTerrain(std::string data, const std::string &from, const std::string &to)
+{
+	if(to.empty() || to.size() >= 100) throw std::runtime_error("terrain name length out of range");
+	const size_t at = FindOnce(data, std::string("\x02\x64\x00", 3) + from + std::string("\x00", 1), "terrain");
+	for(size_t i = 0; i < 100; ++i) data[at + 3 + i] = i < to.size() ? to[i] : '\0';
+	return data;
+}
+
+// The map: the blank under its own name and terrain, with the chosen craft.
+// It keeps the blank's mission DLL (VrvPrepare.dll): the game runs it as the
+// editor's host, cheats on and what to press on screen.
+inline std::string Bzn(const std::string &blank, const Choice &choice)
+{
+	if(blank.compare(0, 7, "version") != 0) throw std::runtime_error("not a BZN");
+	auto data = SetString(blank, std::string(kTEMPLATE) + ".bzn", choice.name + ".bzn");
+	data = SetTerrain(data, kTEMPLATE, choice.name);
+	const char *odf = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].odf;
+	if(std::string(odf) != "player") data = SetString(data, "player", odf);
+	return data;
+}
+
+// The terrain settings: the world's .trn with its [Size] replaced. The map
+// is square, centred on 0,0, eight metres a grid; the tile and colour stay
+// the world's (its first texture), the height is the chosen one.
+inline std::string Trn(const std::string &world, const Choice &choice)
+{
+	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))], height = kHEIGHTS[Clamp(choice.height, Count(kHEIGHTS))];
+	std::vector<std::string> lines;
+	for(size_t start = 0; start < world.size();)
+	{
+		size_t end = world.find('\n', start);
+		if(end == std::string::npos) end = world.size();
+		std::string line = world.substr(start, end - start);
+		if(!line.empty() && line.back() == '\r') line.pop_back();
+		lines.push_back(line);
+		start = end + 1;
+	}
+	auto Trim = [](const std::string &s) { const size_t a = s.find_first_not_of(" \t"); return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t") - a + 1); };
+	auto Lower = [](std::string s) { for(auto &c : s) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); return s; };
+	std::string tile = "1", color = "\"255 255 255 255\"", out;
+	bool inSize = false, found = false;
+	for(const auto &line : lines)
+	{
+		const auto trimmed = Trim(line);
+		if(!trimmed.empty() && trimmed[0] == '[') inSize = Lower(trimmed.substr(0, 6)) == "[size]";
+		if(inSize)
+		{
+			found = true;
+			const size_t eq = trimmed.find('=');
+			if(eq != std::string::npos)
+			{
+				const auto key = Lower(Trim(trimmed.substr(0, eq)));
+				auto value = Trim(trimmed.substr(eq + 1));
+				const size_t comment = value.find("//");
+				if(comment != std::string::npos && value.find('"') == std::string::npos) value = Trim(value.substr(0, comment));
+				if(key == "tile" && !value.empty()) tile = value;
+				if(key == "color" && !value.empty()) color = value;
+			}
+			continue;
+		}
+		out += line + "\r\n";
+	}
+	if(!found) throw std::runtime_error("world without [Size]");
+	char head[320];
+	std::snprintf(head, sizeof(head), "// VRV Map Creator: %d m, ground at %d m\r\n[Size]\r\nMetersPerGrid = 8.0\r\nHeightGranularity = 0.1\r\n"
+		"MinX = %d.0\r\nMinZ = %d.0\r\nWidth = %d.0\r\nDepth = %d.0\r\nHeight = %d.0\r\nTile = %s\r\nColor = %s\r\n\r\n",
+		size, height, -size / 2, -size / 2, size, size, height, tile.c_str(), color.c_str());
+	return head + out;
+}
+
+// The description: its name in the game's lists and on the loading screen
+// the world's picture is not (a map without one showed a campaign planet).
+inline std::string Inf(const Choice &choice)
+{
+	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))];
+	return "[DESCRIPTION]\r\nmissionName = \"" + choice.name + "\"\r\nmapLoadTga = \"intro.dds\"\r\n// VRV Map Creator: " +
+		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n";
+}
+
+struct Files { std::string bzn, trn, inf; };
+inline Files Make(const std::string &blank, const std::string &world, Choice choice)
+{
+	choice.name = SafeName(choice.name);
+	return { Bzn(blank, choice), Trn(world, choice), Inf(choice) };
+}
+
+} }
+#endif

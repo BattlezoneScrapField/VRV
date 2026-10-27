@@ -60,24 +60,60 @@ inline bool Armed(const std::string &text) { return text.find("Timer::TimeOut") 
 
 // bzshell_init.cfg of VRV's own short missions: the page the shell shows
 // after them. A guide button's trip comes back to Map Creator, a map pool
-// trip to the pool editor on the Instant Action page; every other return
-// (and every game started after it, WorkshopBootstrap.cpp) goes to the main
-// screen.
+// trip to the pool editor on the Instant Action page, a trip that starts a
+// game (Play Presets' PLAY NOW, /fast) to no page at all: a cover while the
+// roll starts the game, so no menu shows between the two loads. Every other
+// return (and every game started after it, WorkshopBootstrap.cpp) goes to the
+// main screen.
 static const char kENTRY[] = "bzshell_init.cfg";
-enum class Page { Main, MapCreator, MapPool };
-// The engine shows the main screen itself once the shell is built, after
-// this file ran (a pool trip that faded in Instant Action here came back to
-// the main screen, T-438). So another page is reached by a one-shot window
-// this file makes: its timer runs after the engine's own page switch. The
-// file runs once per return, so the window does not fire again later.
-inline std::string Entry(Page page)
+// OpenMap: Map Creator's Create (MapPreparation.cpp CreateMap), under the
+// same cover, opens the new map (Selected) in the editor's host.
+enum class Page { Main, MapCreator, MapPool, Start, OpenMap };
+// The start's cover waits this long for the shell to be built before it runs
+// the roll (a start while the menu was still being built ended the game),
+// and shows the main screen if no game came after kSTART_FALLBACK_MS.
+static const int kSTART_DELAY_MS = 1000, kSTART_FALLBACK_MS = 20000;
+// The page switch waits for a one-shot window this file makes, so the shell
+// is fully built first; the file runs once per return, so the window does
+// not fire again later. The trip rewrites every copy of this file the
+// process mounted (PlayNowMenu.h RefreshSessions): the engine opens the
+// startup's copy, and only that kept every return on the main screen. The
+// pool list is raised again after the panel: activated from the panel's own
+// activation it stayed behind the panel. The pool editor's map list takes the
+// Instant Action list's place, and the map the trip changed (Selected, a
+// file the shell can take) is selected again. Start runs the roll of Mode.
+inline std::string Entry(Page page, Mode start = Mode::None, const std::string &selected = std::string())
 {
+	// A map name for the shell: letters, digits, _ and one .bzn, nothing to quote.
+	const bool openable = selected.size() > 4 && selected.size() <= 40 && selected.compare(selected.size() - 4, 4, ".bzn") == 0 &&
+		selected.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == selected.size() - 4;
+	if((page == Page::Start && start != Mode::None) || (page == Page::OpenMap && openable))
+	{
+		const char *roll = start == Mode::MpiNow ? "VrvMpiNowRoll" : "VrvPlayNowRoll";
+		std::string text = "Exec(\"bzgame_init.cfg\");\nCreateControl(\"VrvStarting\", \"WINDOW\")\n{\n\tGeometry(\"PARENTWIDTH\", \"PARENTHEIGHT\");\n\tStyle(\"TRANSPARENT\", \"INERT\");\n"
+			"\tCreateControl(\"Text\", \"STATIC\")\n\t{\n\t\tGeometry(\"HCENTRE\", \"VCENTRE\");\n\t\tPosition(0, 0);\n\t\tSize(400, 20);\n\t\tStyle(\"TRANSPARENT\");\n"
+			"\t\tFont(\"MEDIUM\");\n\t\tJustifyText(\"CENTER\");\n";
+		text += std::string("\t\tText(\"") + (page == Page::OpenMap ? "Map Creator: opening " + selected.substr(0, selected.size() - 4) + "..." :
+			start == Mode::MpiNow ? "MPI NOW: hosting the game..." : "PLAY NOW: starting the game...") + "\");\n\t}\n";
+		text += "\tCreateControl(\"Go\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_DELAY_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n";
+		text += "\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_FALLBACK_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Menu\");\n\t}\n";
+		if(page == Page::OpenMap) text += "\tOnEvent(\"Go\")\n\t{\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\n\t\tCmd(\"shell.single.launch " + selected + "\");\n\t}\n";
+		else text += std::string("\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|") + roll + "\");\n\t\tActivate(\"|" + roll + "\");\n\t}\n";
+		text += "\tOnEvent(\"Menu\")\n\t{\n\t\tDeactivate(\"|VrvStarting\");\n\t\tCmd(\"iface.fadein ShellMain\");\n\t}\n}\nCmd(\"iface.activate VrvStarting\");\n";
+		return text;
+	}
 	std::string text = "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n";
-	if(page == Page::Main) return text;
+	if(page == Page::Main || page == Page::Start || page == Page::OpenMap) return text;
 	text += "CreateControl(\"VrvReturn\", \"WINDOW\")\n{\n\tGeometry(\"LEFT\", \"TOP\");\n\tSize(1, 1);\n\tStyle(\"TRANSPARENT\", \"INERT\");\n"
 		"\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(600);\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n"
 		"\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvReturn\");\n\t\tFadeOut(\"|ShellMain\");\n";
-	text += page == Page::MapCreator ? "\t\tFadeIn(\"|ShellVrvMaps\");\n" : "\t\tFadeIn(\"|ShellInstant\");\n\t\tActivate(\"|VrvPoolPanel\");\n";
+	if(page == Page::MapCreator) text += "\t\tFadeIn(\"|ShellVrvMaps\");\n";
+	else
+	{
+		text += "\t\tFadeIn(\"|ShellInstant\");\n\t\tActivate(\"|VrvPoolPanel\");\n\t\tDeactivate(\"|VrvPoolList\");\n\t\tActivate(\"|VrvPoolList\");\n"
+			"\t\tDeactivate(\"|ShellInstant.Instant.List\");\n\t\tDeactivate(\"|VrvPoolMaps\");\n\t\tActivate(\"|VrvPoolMaps\");\n";
+		if(!selected.empty()) text += "\t\tCmd(\"shell.instant.name " + selected + "\");\n\t\tcmd(\"shell.instant.loadDataSelChanged\");\n";
+	}
 	return text + "\t}\n}\nCmd(\"iface.activate VrvReturn\");\n";
 }
 

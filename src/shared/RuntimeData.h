@@ -269,5 +269,46 @@ inline std::string ProjectShellOptions(const std::string& original) {
     }
     return Bounded(std::move(text));
 }
+// The map editor's Object tool (bzeditor_object1.cfg, the game's) with the
+// Hadean and Cerberi objects in its own lists: units after the stock
+// Vehicle list (ObjectList1), buildings after Building (ObjectList2),
+// powerups after PowerUp (ObjectList4). The items are vrv_editor_objects.txt
+// (tools/New-EditorObjects.ps1), one "<list>|<odf>|<label>" per line. Every
+// VRV line ends in "// VRV", so text VRV wrote before is dropped first.
+inline std::string ProjectEditorObjects(const std::string& original, const std::string& items) {
+    std::vector<std::string> kept;
+    for(const auto& line:Lines(original)) {
+        const auto trimmed=Trim(line);
+        if(trimmed.size()>=6 && trimmed.compare(trimmed.size()-6,6,"// VRV")==0) continue;
+        kept.push_back(line);
+    }
+    std::map<int,std::string> inserts;
+    for(const auto& line:Lines(items)) {
+        const auto trimmed=Trim(line);
+        if(trimmed.empty() || trimmed.compare(0,2,"//")==0) continue;
+        const auto first=trimmed.find('|'), second=first==trimmed.npos?trimmed.npos:trimmed.find('|',first+1);
+        if(second==trimmed.npos) throw std::runtime_error("invalid editor object line");
+        const auto list=trimmed.substr(0,first), odf=trimmed.substr(first+1,second-first-1), label=trimmed.substr(second+1);
+        if(list!="1" && list!="2" && list!="4") throw std::runtime_error("invalid editor object list");
+        if(!SafeName(odf+".odf",".odf") || odf.size()>31 || label.empty() || label.size()>48 ||
+           std::any_of(label.begin(),label.end(),[](char c){return c<0x20 || c>0x7E || c=='"' || c=='\\';}))
+            throw std::runtime_error("invalid editor object");
+        inserts[std::stoi(list)]+="\t\tAddTextItem(\""+odf+"\", \""+label+"\"); // VRV\r\n";
+    }
+    if(inserts.empty()) throw std::runtime_error("no editor objects");
+    auto text=Join(kept);
+    // Last list first: an insert leaves the earlier positions where they are.
+    for(auto it=inserts.rbegin();it!=inserts.rend();++it) {
+        const std::regex control("CreateControl\\(\\s*\"ObjectList"+std::to_string(it->first)+"\"\\s*,\\s*\"LISTBOX\"\\s*\\)\\s*\\{");
+        if(std::distance(std::sregex_iterator(text.begin(),text.end(),control),std::sregex_iterator())!=1) throw std::runtime_error("unsupported editor object list");
+        std::smatch match; std::regex_search(text,match,control);
+        const size_t open=static_cast<size_t>(match.position()+match.length()-1), close=ClosingBrace(text,open);
+        // Whole lines of their own before the list's closing line.
+        const size_t line=text.rfind('\n',close)+1;
+        if(line<=open || text.find_first_not_of(" \t",line)!=close) throw std::runtime_error("unsupported editor object list layout");
+        text.insert(line,it->second);
+    }
+    return Bounded(std::move(text));
+}
 } }
 #endif

@@ -11,6 +11,7 @@
 // Preset values index the choices on the Play Presets page; 0 is always
 // Random. Keep the keys and the order of choices equal to $playSettings in
 // tools/New-MainMenu.ps1.
+#include <algorithm>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
@@ -39,9 +40,11 @@ inline int Choices(int k)
 struct Preset { int value[KEY_COUNT] = {}; };
 
 // One Instant Action map of VRV's catalogue (vrv_playnow_maps.txt, written by
-// tools/New-PlayNowMaps.ps1): its file, the computer bases it has room for
-// and whether it is one of vacuum34's own maps.
-struct MapEntry { std::string file; int bases = 1; bool own = false; };
+// tools/New-PlayNowMaps.ps1): its file, the computer bases it has room for,
+// whether it is one of vacuum34's own maps, the name the Instant Action list
+// shows (the .inf's missionName) and its preview picture (mapTga); the last
+// two are empty in an older list.
+struct MapEntry { std::string file; int bases = 1; bool own = false; std::string title, preview; };
 
 inline std::string Trim(const std::string &s)
 {
@@ -58,7 +61,20 @@ inline bool SafeMapFile(const std::string &f)
 	const std::string ext = f.substr(f.size() - 4);
 	return ext == ".bzn" || ext == ".BZN";
 }
-// Lines "file|bases|own"; anything else is skipped.
+// Whether a map suits a slot's Map setting: 1 Random 1v1, 2 Random FFA, 3 VRV
+// maps (vacuum34's own); Random and Same as last take any map.
+inline bool Fits(const MapEntry &m, int mapChoice)
+{
+	if(mapChoice == 1) return m.bases == 1;
+	if(mapChoice == 2) return m.bases >= 2;
+	if(mapChoice == 3) return m.own;
+	return true;
+}
+// The kind of map a Map setting wants, for the pool editor's lines.
+inline const char *FitName(int mapChoice) { return mapChoice == 1 ? "1v1" : mapChoice == 2 ? "FFA" : mapChoice == 3 ? "vacuum34" : ""; }
+
+// Lines "file|bases|own|title|preview" (title and preview may be missing);
+// anything else is skipped.
 inline std::vector<MapEntry> ParseMaps(const std::string &text)
 {
 	std::vector<MapEntry> maps;
@@ -75,7 +91,14 @@ inline std::vector<MapEntry> ParseMaps(const std::string &text)
 		MapEntry m;
 		m.file = Trim(line.substr(0, p1));
 		m.bases = std::atoi(line.substr(p1 + 1, p2 - p1 - 1).c_str());
-		m.own = Trim(line.substr(p2 + 1)) == "1";
+		const size_t p3 = line.find('|', p2 + 1);
+		m.own = Trim(line.substr(p2 + 1, p3 == std::string::npos ? std::string::npos : p3 - p2 - 1)) == "1";
+		if(p3 != std::string::npos)
+		{
+			const size_t p4 = line.find('|', p3 + 1);
+			m.title = Trim(line.substr(p3 + 1, p4 == std::string::npos ? std::string::npos : p4 - p3 - 1)).substr(0, 80);
+			if(p4 != std::string::npos) m.preview = Trim(line.substr(p4 + 1)).substr(0, 63);
+		}
 		if(SafeMapFile(m.file) && m.bases >= 1 && m.bases <= 14) maps.push_back(m);
 	}
 	return maps;
@@ -164,13 +187,7 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	// when the list gains maps at the end.
 	std::vector<const MapEntry *> pool;
 	const int mapChoice = p.value[Map];
-	for(const auto &m : maps)
-	{
-		if(mapChoice == 1 && m.bases != 1) continue;
-		if(mapChoice == 2 && m.bases < 2) continue;
-		if(mapChoice == 3 && !m.own) continue;
-		pool.push_back(&m);
-	}
+	for(const auto &m : maps) if(Fits(m, mapChoice)) pool.push_back(&m);
 	if(pool.empty()) for(const auto &m : maps) pool.push_back(&m);
 	const MapEntry *map = pool.empty() ? nullptr : pool[rng.Below(static_cast<int>(pool.size()))];
 	if(mapChoice == 4 && SafeMapFile(lastMap))
@@ -369,12 +386,55 @@ inline std::vector<MapEntry> PoolMaps(const std::vector<MapEntry> &maps, const s
 	for(const auto &m : maps) for(const auto &f : pool) if(Folded(f) == Folded(m.file)) { out.push_back(m); break; }
 	return out.empty() ? maps : out;
 }
-// Adds or removes one catalogue map (any letter case; the catalogue's
-// spelling is stored). False when nothing changed.
+// The maps a slot's PLAY NOW draws from: the pool's maps that suit its Map
+// setting. When none does (an empty pool, or one made for another setting:
+// vacuum34's duels on an FFA slot), every map that suits it, so Random FFA
+// never falls back to a duel.
+inline std::vector<MapEntry> SlotMaps(const std::vector<MapEntry> &maps, const std::vector<std::string> &pool, int mapChoice)
+{
+	std::vector<MapEntry> out;
+	for(const auto &m : PoolMaps(maps, pool)) if(Fits(m, mapChoice)) out.push_back(m);
+	if(out.empty()) for(const auto &m : maps) if(Fits(m, mapChoice)) out.push_back(m);
+	if(out.empty()) return maps;
+	return out;
+}
+// The catalogue map the Instant Action list has selected: its file in any
+// letter case, with or without a folder or the .bzn, or its shown name.
+inline const MapEntry *FindMap(const std::vector<MapEntry> &maps, const std::string &selected)
+{
+	const std::string whole = Folded(Trim(selected));
+	const size_t slash = whole.find_last_of("\\/");
+	const std::string file = slash == std::string::npos ? whole : whole.substr(slash + 1);
+	if(file.empty()) return nullptr;
+	for(const auto &m : maps)
+	{
+		const std::string f = Folded(m.file);
+		if(f == file || f == file + ".bzn" || (!m.title.empty() && Folded(m.title) == whole)) return &m;
+	}
+	return nullptr;
+}
+// A map's number for the pool editor, which tools/New-SkirmishMaps.ps1
+// (Get-MapId) writes into its catalogue .inf as options_instant_float30:
+// selecting a map in the shell applies it, and the menu trip, which never
+// sees the shell's selection, reads it. FNV-1a of the lower-case file name,
+// 24 bits plus one: exact in a float.
+inline int MapId(const std::string &file)
+{
+	uint32_t h = 2166136261u;
+	for(char c : Folded(file)) { h ^= static_cast<unsigned char>(c); h *= 16777619u; }
+	return static_cast<int>(h & 0xFFFFFFu) + 1;
+}
+inline const MapEntry *FindMapId(const std::vector<MapEntry> &maps, int id)
+{
+	if(id < 1) return nullptr;
+	for(const auto &m : maps) if(MapId(m.file) == id) return &m;
+	return nullptr;
+}
+// Adds or removes one catalogue map (FindMap; the catalogue's spelling is
+// stored). False when nothing changed.
 inline bool SetInPool(std::vector<std::string> &pool, const std::vector<MapEntry> &maps, const std::string &file, bool add)
 {
-	const MapEntry *entry = nullptr;
-	for(const auto &m : maps) if(Folded(m.file) == Folded(file)) entry = &m;
+	const MapEntry *entry = FindMap(maps, file);
 	if(!entry) return false;
 	for(size_t i = 0; i < pool.size(); ++i) if(Folded(pool[i]) == Folded(entry->file))
 	{
@@ -390,9 +450,28 @@ inline bool SetInPool(std::vector<std::string> &pool, const std::vector<MapEntry
 // (VrvPoolPanel at 143, 22, 504 x 372; buttons above, notes below), in the
 // shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
 static const int kPOOL_LIST_X = 143, kPOOL_LIST_Y = 8, kPOOL_LIST_W = 470, kPOOL_LIST_H = 210;
+// Text for a shell cfg string: printable ASCII without quotes, backslashes
+// or % (a static's text is a format).
+inline std::string ListText(const std::string &s, size_t limit)
+{
+	std::string out;
+	for(char c : s) if(out.size() < limit && c >= 32 && c < 127 && c != '"' && c != '\\' && c != '%') out += c;
+	return out;
+}
+// The name the Instant Action list shows for a map (its file when the
+// catalogue has none).
+inline std::string ShownName(const std::vector<MapEntry> &maps, const std::string &file)
+{
+	const MapEntry *m = FindMap(maps, file);
+	const std::string text = m ? ListText(m->title, 80) : std::string();
+	return text.empty() ? ListText(file, 63) : text;
+}
 // The pool editor's list (vrv_pool_list.cfg), a root window the panel
-// activates: the slot, its maps, or that it draws from every map.
-inline std::string PoolListFile(int slot, const std::string &name, const std::vector<std::string> &pool)
+// activates: the slot, what its Map setting draws, a note from the last
+// change and the pool's maps by their Instant Action names, in that list's
+// alphabetical order. A map that does not suit the Map setting is marked.
+inline std::string PoolListFile(int slot, const std::string &name, const std::vector<std::string> &pool, const std::vector<MapEntry> &maps = {},
+	int mapChoice = 0, const std::string &note = "")
 {
 	char head[160];
 	std::string out = "// VRV writes this file: the map pool the Play Presets pool editor shows.\r\n";
@@ -408,13 +487,105 @@ inline std::string PoolListFile(int slot, const std::string &name, const std::ve
 	std::vector<std::string> items;
 	if(slot >= 1 && slot <= 10)
 	{
+		const std::string kind = FitName(mapChoice);
+		const std::string every = kind.empty() ? "every map" : "every " + kind + " map";
 		const std::string title = "Slot " + std::to_string(slot) + " " + SafeText(name, 31) + ": ";
-		items.push_back(title + (pool.empty() ? std::string("every map (the pool is empty)") : std::to_string(pool.size()) + (pool.size() == 1 ? " map" : " maps")));
-		for(const auto &f : pool) if(SafeMapFile(f)) items.push_back("  " + f);
+		std::vector<std::string> shown;
+		int fitting = 0;
+		for(const auto &f : pool)
+		{
+			if(!SafeMapFile(f)) continue;
+			const MapEntry *m = FindMap(maps, f);
+			const bool fits = !m || Fits(*m, mapChoice);
+			fitting += fits ? 1 : 0;
+			shown.push_back(ShownName(maps, f) + (fits ? "" : "  (not " + kind + ": skipped)"));
+		}
+		if(pool.empty()) items.push_back(title + every + " (the pool is empty)");
+		else if(!fitting) items.push_back(title + std::to_string(pool.size()) + (pool.size() == 1 ? " map" : " maps") + ", none " + kind + ": PLAY NOW takes " + every);
+		else items.push_back(title + std::to_string(pool.size()) + (pool.size() == 1 ? " map" : " maps"));
+		if(!note.empty()) items.push_back(ListText(note, 120));
+		std::sort(shown.begin(), shown.end(), [](const std::string &a, const std::string &b) { return Folded(a) < Folded(b); });
+		for(const auto &s : shown) items.push_back("  " + s);
 	}
 	else items.push_back("Press Map pool on a Play Presets slot to edit its maps.");
 	for(size_t i = 0; i < items.size(); ++i) out += "\t\tAddTextItem(\"" + std::to_string(i) + "\", \"" + items[i] + "\");\r\n";
 	return out + "\t}\r\n}\r\n";
+}
+
+// Where the pool editor's map list sits: on the Instant Action list, which
+// the editor hides (bzshell_instant.cfg: the page at 0, 22, 790 x 372 inside a
+// border of 10, its list at the top left, 270 x 182), in the shell's centred
+// units. tools/New-MainMenu.ps1 reads these numbers.
+static const int kPOOL_MAPS_X = -250, kPOOL_MAPS_Y = -63, kPOOL_MAPS_W = 270, kPOOL_MAPS_H = 182;
+// The pool editor's map list (vrv_pool_list.cfg, after VrvPoolList), a root
+// window the editor shows in place of the Instant Action list: only the maps
+// that suit the slot's Map setting, by their Instant Action names in that
+// list's order, "+" before each one in the pool. Selecting a map shows its
+// preview as the Instant Action list does (and applies its .inf, MapId); a
+// double click adds or removes it (vrv.play.trip 10, PlayNowMenu.h PoolTrip).
+// Without a slot the list is empty.
+inline std::string PoolMapsFile(int slot, const std::vector<std::string> &pool, const std::vector<MapEntry> &maps, int mapChoice)
+{
+	char head[200];
+	std::string out = "CreateControl(\"VrvPoolMaps\", \"WINDOW\")\r\n{\r\n";
+	snprintf(head, sizeof(head), "\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n\tPosition(%d, %d);\r\n\tSize(%d, %d);\r\n", kPOOL_MAPS_X, kPOOL_MAPS_Y, kPOOL_MAPS_W, kPOOL_MAPS_H);
+	out += head;
+	out += "\tStyle(\"TRANSPARENT\");\r\n\tCreateControl(\"List\", \"LISTBOX\")\r\n\t{\r\n";
+	snprintf(head, sizeof(head), "\t\tColorGroup(\"VRVBUTTON\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tCellSize(%d, 12);\r\n",
+		kPOOL_MAPS_W, kPOOL_MAPS_H, kPOOL_MAPS_W - 10);
+	out += head;
+	out += "\t\tBorderSize(5);\r\n\t\tBevelSize(3);\r\n\t\tFont(\"TINY\");\r\n\t\tStyle(\"VSLIDER\");\r\n\t\tCursor(\"Highlight\");\r\n\t\tUseVar(\"shell.instant.name\");\r\n"
+		"\t\tNotifyParent(\"ListBox::SelChange\", \"Pick\");\r\n\t\tNotifyParent(\"ListBox::DblClick\", \"Toggle\");\r\n";
+	if(slot >= 1 && slot <= 10)
+	{
+		struct Item { std::string shown, file; };
+		std::vector<Item> items;
+		for(const auto &m : maps)
+		{
+			if(!SafeMapFile(m.file) || !Fits(m, mapChoice)) continue;
+			bool in = false;
+			for(const auto &f : pool) in = in || Folded(f) == Folded(m.file);
+			items.push_back({ (in ? "+ " : "   ") + ShownName(maps, m.file), m.file });
+		}
+		std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+			const std::string x = Folded(a.shown.substr(a.shown[0] == '+' ? 2 : 3)), y = Folded(b.shown.substr(b.shown[0] == '+' ? 2 : 3));
+			return x != y ? x < y : a.file < b.file;
+		});
+		for(const auto &i : items) out += "\t\tAddTextItem(\"" + i.file + "\", \"" + i.shown + "\");\r\n";
+	}
+	out += "\t}\r\n\tOnEvent(\"Pick\")\r\n\t{\r\n\t\tcmd(\"shell.instant.loadDataSelChanged\");\r\n\t}\r\n";
+	out += "\tOnEvent(\"Toggle\")\r\n\t{\r\n\t\tCmd(\"vrv.play.trip 10\");\r\n\t\tCmd(\"shell.single.launch vrv_trip.bzn\");\r\n\t}\r\n";
+	return out + "}\r\n";
+}
+
+// Where Play Presets shows the last PLAY NOW map ("Same as last" plays it):
+// the free rows under Last seed, lined up with the slot's labels, in the
+// shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
+static const int kLAST_MAP_X = 15, kLAST_MAP_Y = 195, kLAST_MAP_W = 460, kLAST_MAP_H = 32;
+// That row (vrv_last_map.cfg), a root window the Play Presets page activates:
+// a small preview and the Instant Action name of the map, or that there is
+// none yet.
+inline std::string LastMapFile(const std::vector<MapEntry> &maps, const std::string &lastMap)
+{
+	char head[200];
+	std::string out = "// VRV writes this file: the last PLAY NOW map, which Same as last plays.\r\n";
+	snprintf(head, sizeof(head), "CreateControl(\"VrvLastMap\", \"WINDOW\")\r\n{\r\n\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n\tPosition(%d, %d);\r\n\tSize(%d, %d);\r\n",
+		kLAST_MAP_X, kLAST_MAP_Y, kLAST_MAP_W, kLAST_MAP_H);
+	out += head;
+	out += "\tStyle(\"TRANSPARENT\", \"INERT\");\r\n";
+	out += "\tCreateControl(\"Title\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 10);\r\n\t\tSize(110, 12);\r\n"
+		"\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"SMALL\");\r\n\t\tJustifyText(\"LEFT\");\r\n\t\tText(\"Last map:\");\r\n\t}\r\n";
+	const MapEntry *m = SafeMapFile(lastMap) ? FindMap(maps, lastMap) : nullptr;
+	const std::string preview = m ? m->preview : std::string();
+	bool picture = preview.size() > 4 && preview.size() < 64;
+	for(char c : preview) if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) picture = false;
+	if(picture)
+		out += "\tCreateControl(\"Preview\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"WHITE\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(115, 0);\r\n\t\tSize(32, 32);\r\n\t\tImage(\"" + preview + "\");\r\n\t}\r\n";
+	const std::string text = SafeMapFile(lastMap) ? ShownName(maps, lastMap) + "  (Map: Same as last plays it)" : std::string("none yet: PLAY NOW sets it");
+	out += "\tCreateControl(\"Name\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n";
+	out += std::string("\t\tPosition(") + (picture ? "155" : "115") + ", 11);\r\n\t\tSize(300, 12);\r\n\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"TINY\");\r\n\t\tJustifyText(\"LEFT\");\r\n";
+	out += "\t\tText(\"" + text + "\");\r\n\t}\r\n";
+	return out + "}\r\n";
 }
 
 // The order of the starter presets a Play Presets values file was written

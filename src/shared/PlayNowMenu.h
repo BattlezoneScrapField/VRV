@@ -65,6 +65,33 @@ inline void ReplaceFile(const std::filesystem::path &path, const std::string &te
 		throw std::runtime_error("cannot replace " + path.filename().u8string());
 	}
 }
+// Every mount of this process's MapRuntime sessions stays in the engine's
+// file index, and a name in several of them opens the copy mounted FIRST: the
+// startup's bzshell_init.cfg, the first trip's vrv_autostart.cfg and pool
+// list. A trip's new session alone then changed nothing (pool editor and
+// PLAY NOW came back to the main screen). So the copies already mounted are
+// rewritten too: only names already there, never a new file. The engine
+// reads a file's current content when it opens it.
+inline void RefreshSessions(const std::map<std::string, std::string> &files)
+{
+	const auto folder = profile::Folder();
+	if(folder.empty()) return;
+	const auto cache = std::filesystem::path(folder) / L"MapRuntime";
+	std::error_code error;
+	if(!std::filesystem::is_directory(cache, error)) return;
+	const std::wstring prefix = L"Session-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+	for(const auto &entry : std::filesystem::directory_iterator(cache, error))
+	{
+		if(!entry.is_directory(error) || entry.path().filename().wstring().compare(0, prefix.size(), prefix)) continue;
+		for(const auto &file : files)
+		{
+			const auto path = entry.path() / file.first;
+			if(!std::filesystem::is_regular_file(path, error)) continue;
+			try { ReplaceFile(path, file.second); }
+			catch(const std::exception &failure) { VrvLog("Menu file %s in %s not refreshed: %s", file.first.c_str(), entry.path().filename().u8string().c_str(), failure.what()); }
+		}
+	}
+}
 inline std::string VarString(const std::string &name, size_t limit)
 {
 	char value[256] = "";
@@ -202,47 +229,110 @@ inline Saved Persist()
 inline std::filesystem::path PoolsPath() { return MenuFolder() / L"vrv_play_pools.txt"; }
 inline playroll::Pools LoadPools(const std::vector<playroll::MapEntry> &maps)
 {
-	std::ifstream in(PoolsPath(), std::ios::binary);
-	if(in)
+	playroll::Pools pools;
 	{
-		const auto pools = playroll::ParsePools(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
-		if(pools.stored) return pools;
+		std::ifstream in(PoolsPath(), std::ios::binary);
+		if(in) pools = playroll::ParsePools(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
 	}
-	return playroll::DefaultPools(maps);
+	if(!pools.stored) pools = playroll::DefaultPools(maps);
+	// Reset to default on a Play Presets slot marks its pool (the menu cannot
+	// write this file): the slot takes its starter pool back here.
+	const auto defaults = playroll::DefaultPools(maps);
+	bool reset = false;
+	for(int s = 1; s <= 10; ++s)
+	{
+		const std::string mark = "vrv.play." + std::to_string(s) + ".poolreset";
+		if(IFace_GetInteger(mark.c_str()) != 1) continue;
+		IFace_SetInteger(mark.c_str(), 0);
+		pools.slot[s] = defaults.slot[s];
+		reset = true;
+		VrvLog("Map pool of slot %d: back to its default (%d maps)", s, static_cast<int>(pools.slot[s].size()));
+	}
+	if(reset && pools.stored) ReplaceFile(PoolsPath(), playroll::FormatPools(pools));
+	return pools;
 }
-// The pool editor's trips (vrv.play.trip 5..9, MapPreparation.cpp) for the
+// The pool editor's trips (vrv.play.trip 5..10, MapPreparation.cpp) for the
 // slot open on the Play Presets page: 5 opens the editor, 6 adds and 7
-// removes the map selected in the Instant Action list, 8 empties the pool
-// (every map), 9 takes vacuum34's maps. Returns the editor's list file.
-inline std::string PoolTrip(int mode)
+// removes the map selected in its list, 8 empties the pool (every map), 9
+// takes vacuum34's maps, 10 adds or removes the map double-clicked. The list
+// shows only maps that suit the slot's Map setting (Random FFA: FFA maps),
+// and only those join. Returns the editor's lists (vrv_pool_list.cfg);
+// Selected is the map to select again on the way back.
+inline std::string PoolTrip(int mode, std::string *Selected = nullptr)
 {
 	using namespace playroll;
 	int slot = IFace_GetInteger("vrv.play.slot");
 	if(slot < 1 || slot > 10) slot = 1;
+	int mapChoice = IFace_GetInteger(("vrv.play." + std::to_string(slot) + ".map").c_str());
+	if(mapChoice < 0 || mapChoice >= Choices(Map)) mapChoice = 0;
+	const std::string kind = FitName(mapChoice), aKind = (mapChoice == 2 ? "an " : "a ") + kind;
 	const auto maps = ParseMaps(Resource("vrv_playnow_maps.txt"));
 	auto pools = LoadPools(maps);
 	auto &pool = pools.slot[slot];
-	const std::string pick = VarString("shell.instant.name", 63);
+	std::string note;
+	// The shell's selection does not reach the trip: the selected map's .inf
+	// left its number (MapId) in options.instant.float30, taken once here.
+	// shell.instant.name serves when it is there (read as it is: VarString
+	// drops backslashes; FindMap takes a file, a path or a shown name).
+	const float number = IFace_GetFloat("options.instant.float30");
+	IFace_SetFloat("options.instant.float30", 0.0f);
+	char selected[256] = "";
+	IFace_GetString("shell.instant.name", selected, sizeof(selected));
+	std::string pick;
+	for(const char *c = selected; *c && pick.size() < 120; ++c) if(*c >= 32 && *c < 127) pick += *c;
+	const MapEntry *picked = FindMapId(maps, static_cast<int>(number + 0.5f));
+	if(picked) pick = picked->file;
+	else picked = FindMap(maps, pick);
 	bool changed = false;
-	if(mode == 6 || mode == 7) changed = SetInPool(pool, maps, pick, mode == 6);
+	if(mode == 10 && picked)
+	{
+		bool in = false;
+		for(const auto &f : pool) in = in || Folded(f) == Folded(picked->file);
+		mode = in ? 7 : 6;
+	}
+	else if(mode == 10) note = "Double-click a map in the list on the left.";
+	if(mode == 6 && picked && !Fits(*picked, mapChoice))
+		note = "Not added: " + ShownName(maps, picked->file) + " is not " + aKind + " map (this slot's Map setting).";
+	else if(mode == 6 || mode == 7)
+	{
+		changed = SetInPool(pool, maps, pick, mode == 6);
+		if(!picked) note = "Pick a map in the list on the left first.";
+		else if(!changed) note = ShownName(maps, picked->file) + (mode == 6 ? " is in the pool already." : " is not in the pool.");
+	}
 	else if(mode == 8) { changed = !pool.empty(); pool.clear(); }
-	else if(mode == 9) { pool = DefaultPools(maps).slot[2]; changed = true; }
+	else if(mode == 9)
+	{
+		std::vector<std::string> own;
+		for(const auto &f : DefaultPools(maps).slot[2]) if(const MapEntry *m = FindMap(maps, f)) if(Fits(*m, mapChoice)) own.push_back(f);
+		if(own.empty()) note = "None of vacuum34's maps is " + aKind + " map: the pool stays as it was.";
+		else { changed = own != pool; pool = own; }
+	}
 	if(changed || !pools.stored)
 	{
 		pools.stored = true;
 		ReplaceFile(PoolsPath(), FormatPools(pools));
 	}
-	static const char *const what[] = { "opened", "added", "removed", "emptied (every map)", "set to vacuum34's maps" };
-	VrvLog("Map pool of slot %d: %s%s%s, %d maps", slot, what[(mode >= 5 && mode <= 9) ? mode - 5 : 0],
-		(mode == 6 || mode == 7) ? " " : "", (mode == 6 || mode == 7) ? (changed ? pick.c_str() : "nothing") : "", static_cast<int>(pool.size()));
-	return PoolListFile(slot, VarString("vrv.play." + std::to_string(slot) + ".name", 31), pool);
+	static const char *const what[] = { "opened", "added", "removed", "emptied (every map)", "set to vacuum34's maps", "not changed" };
+	VrvLog("Map pool of slot %d (Map %d): %s%s, %d maps%s%s", slot, mapChoice, what[(mode >= 5 && mode <= 10) ? mode - 5 : 0],
+		(mode == 6 || mode == 7) ? (" " + std::string(changed ? picked->file : "nothing") + " (selected '" + pick + "'" + (picked ? "" : ", not in the map list") + ")").c_str() : "",
+		static_cast<int>(pool.size()), note.empty() ? "" : ": ", note.c_str());
+	if(Selected) *Selected = picked ? picked->file : std::string();
+	return PoolListFile(slot, VarString("vrv.play." + std::to_string(slot) + ".name", 31), pool, maps, mapChoice, note) +
+		PoolMapsFile(slot, pool, maps, mapChoice);
 }
 
-// The game PLAY NOW starts next, drawn from the slot it uses now.
-inline playroll::Roll DrawNext(const std::string &playValues)
+// The Play Presets row with the last PLAY NOW map (vrv_last_map.cfg).
+inline std::string LastMapText()
+{
+	return playroll::LastMapFile(playroll::ParseMaps(Resource("vrv_playnow_maps.txt")), VarString("vrv.play.lastmap", 63));
+}
+
+// The game PLAY NOW starts next, drawn from the slot it uses now, or from
+// the given one (Play Presets' own PLAY NOW plays the slot on screen).
+inline playroll::Roll DrawNext(const std::string &playValues, int shown = 0)
 {
 	using namespace playroll;
-	int slot = IFace_GetInteger("vrv.play.default");
+	int slot = shown ? shown : IFace_GetInteger("vrv.play.default");
 	if(slot < 1 || slot > 10) slot = 1;
 	Preset preset;
 	for(int k = 0; k < KEY_COUNT; ++k)
@@ -270,9 +360,13 @@ inline playroll::Roll DrawNext(const std::string &playValues)
 	}
 	const auto all = ParseMaps(Resource("vrv_playnow_maps.txt"));
 	if(all.empty()) throw std::runtime_error("the map list is empty");
-	// The slot's own map pool (every map when it has none).
-	const auto maps = PoolMaps(all, LoadPools(all).slot[slot]);
-	auto roll = Draw(preset, seed, maps, VarString("vrv.play.lastmap", 63));
+	// The slot's map pool, only maps that suit its Map setting (all such maps
+	// when the pool has none). Same as last plays the last map, in the pool or not.
+	auto maps = SlotMaps(all, LoadPools(all).slot[slot], preset.value[Map]);
+	const auto lastMap = VarString("vrv.play.lastmap", 63);
+	if(preset.value[Map] == 4)
+		if(const MapEntry *last = FindMap(all, lastMap)) if(!FindMap(maps, last->file)) maps.push_back(*last);
+	auto roll = Draw(preset, seed, maps, lastMap);
 	VrvLog("PLAY NOW next game (slot %d, %d of %d maps): %s", slot, static_cast<int>(maps.size()), static_cast<int>(all.size()), roll.summary.c_str());
 	return roll;
 }

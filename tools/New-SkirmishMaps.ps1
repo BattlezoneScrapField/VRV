@@ -124,9 +124,21 @@ function Get-InfValue([string[]]$Lines, [string]$Key, [string]$Section = 'DESCRI
 	return $null
 }
 
+# The map's number for the Play Presets pool editor: the shell's Instant
+# Action selection does not reach VRV's menu trip, so selecting a map applies
+# this .inf's options_instant_float30, which the trip reads (PlayRoll.h MapId,
+# FNV-1a of the lower-case file name, 24 bits plus one: exact in a float).
+function Get-MapId([string]$File) {
+	# Whole numbers below 2^56 throughout: a long holds every product exactly
+	# (0xFFFFFFFF would be -1 here).
+	[long]$h = 2166136261
+	foreach ($b in [Text.Encoding]::ASCII.GetBytes($File.ToLowerInvariant())) { $h = (($h -bxor $b) * 16777619) % 4294967296 }
+	return [int](($h % 16777216) + 1)
+}
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $written = 0
 $seen = @{}
+$mapIds = @{}
 
 foreach ($root in $Source) {
 	if (-not (Test-Path -LiteralPath $root)) { continue }
@@ -300,6 +312,11 @@ foreach ($root in $Source) {
 			} else {[IO.File]::WriteAllText($markerFile,$catalogueMarker,[Text.Encoding]::ASCII)}
 		}
 		$infName = if ($ReuseSourceMap) { "$base.inf" } else { "${base}_vrv.inf" }
+		$listed = [IO.Path]::ChangeExtension($infName, '.bzn').ToLowerInvariant()
+		$mapId = Get-MapId $listed
+		if ($mapIds.ContainsKey($mapId) -and $mapIds[$mapId] -ne $listed) { throw "Map number $mapId of $listed is $($mapIds[$mapId])'s too: change Get-MapId and PlayRoll.h MapId together." }
+		$mapIds[$mapId] = $listed
+		$infOut = Set-InfSection $infOut 'DESCRIPTION' @{ options_instant_float30 = "$mapId.0  // this map's number for VRV's pool editor (PlayRoll.h MapId)" }
 		if($CatalogueOutDir -and (Test-Path -LiteralPath (Join-Path $dir $infName))) {
 			$entry=Get-Item -LiteralPath (Join-Path $dir $infName) -Force
 			if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or -not [IO.File]::ReadAllText($entry.FullName).StartsWith($catalogueHeader)) {throw 'Refusing to overwrite foreign native metadata.'}

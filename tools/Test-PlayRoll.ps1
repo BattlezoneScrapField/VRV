@@ -33,7 +33,10 @@ try {
         $broken=[ordered]@{
             'Random race includes Cerberi'='rng.Below(4) : rng.Below(3);=>rng.Below(4) : rng.Below(4);'
             'seed ignored'='Rng rng(seed);=>Rng rng(7);'
-            'FFA filter dropped'='if(mapChoice == 2 && m.bases < 2) continue;=>'
+            'FFA filter dropped'='if(mapChoice == 2) return m.bases >= 2;=>if(mapChoice == 2) return true;'
+            'Random FFA falls back to the pool'='if(out.empty()) for(const auto &m : maps) if(Fits(m, mapChoice)) out.push_back(m);=>if(out.empty()) return PoolMaps(maps, pool);'
+            'skipped maps unmarked'='(fits ? "" : "  (not " + kind + ": skipped)")=>std::string()'
+            'unsafe preview shown'='if(!((c >= ''a'' && c <= ''z'') || (c >= ''A'' && c <= ''Z'') || (c >= ''0'' && c <= ''9'') || c == ''_'' || c == ''-'' || c == ''.'')) picture = false;=>if(c == 0) picture = false;'
             'options before the map loads'='Add(c, "cmd(\"shell.instant.loadDataSelChanged\");");=>'
             'stock plans for every race'="if(aip == 6 && (kRace[cpu] == 'e' || kRace[cpu] == 'c')) aip = 0;=>"
             'old presets keep their slots'='const int moved = slot == 1 ? 1 : (slot >= 3 && slot <= 9) ? slot + 1 : 0;=>const int moved = slot;'

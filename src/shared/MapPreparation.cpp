@@ -13,11 +13,14 @@
 #include "AutoStart.h"
 #include "GuideLinks.h"
 #include "PlayNowMenu.h"
+#include "MapCreator.h"
+#include <objbase.h>
 #include <fstream>
 #include <iterator>
 #include <memory>
 
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "ole32.lib")
 
 MisnImport misnImport;
 namespace {
@@ -26,12 +29,15 @@ bool returned=false;
 bool shellReady=false;
 // vrv_trip.bzn: the menu's short trip (Trip below), not the startup preparation.
 bool trip=false;
+// A guide button's page, opened once the trip is over (OpenGuideLater).
+const vrv::guides::Guide* pendingGuide=nullptr;
+// Turns since the last abort request (Update asks again while the trip runs).
+int abortTurns=0;
 // Any other map naming this DLL: Map Creator's starter maps (vrv_new_*,
 // tools/New-MapTemplates.ps1) and the maps saved from them. No preparation,
 // no return to the shell: the game runs with the editor available.
 bool editorHost=false;
 bool editorHostShown=false;
-bool cheatKeyDown=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> session;
 const char moduleAnchor=0;
 std::filesystem::path ModulePath(HMODULE module) {
@@ -46,6 +52,20 @@ std::string Resource(const std::string& name,size_t limit=64U*1024U*1024U) {
     std::string bytes(count,'\0');
     if(!LoadFile(name.c_str(),bytes.data(),count)) throw std::runtime_error("cannot read map resource: "+name);
     bytes.resize(count);return bytes;
+}
+// The game's Object tool with VRV's objects in its lists (RuntimeData.h
+// ProjectEditorObjects). Empty when a file is missing or the game's lists are
+// not the expected ones: the editor then keeps the game's lists.
+std::string EditorObjects() {
+    if(!DoesFileExist("bzeditor_object1.cfg") || !DoesFileExist("vrv_editor_objects.txt")) return {};
+    try {
+        auto text=vrv::runtime::ProjectEditorObjects(Resource("bzeditor_object1.cfg"),Resource("vrv_editor_objects.txt"));
+        VrvLog("Map preparation: Hadean and Cerberi objects added to the editor's Vehicle, Building and PowerUp lists");
+        return text;
+    } catch(const std::exception& error) {
+        VrvLog("Map preparation: editor keeps the game's object lists (%s)",error.what());
+        return {};
+    }
 }
 void Write(const std::filesystem::path& path,const std::string& bytes) {
     HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -63,14 +83,13 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     if(error || attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) || (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
         throw std::runtime_error("map runtime is not a plain directory");
     RuntimeSession::Collect(cache);
-    projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Main));
     // /fast, /mpi-fast (AutoStart.h): the menu built after this mission
-    // starts the prepared game by itself.
-    // Only the private overlay carries it: a later trip replaces that
-    // overlay, and an autostart in the map mount would shadow the trip's.
+    // starts the prepared game by itself, under the start's cover, in both
+    // of the startup's mounts (the second rewrites the first's copy).
     static const auto start=vrv::autostart::Parse(GetCommandLineW());
-    if(fallback && !trip && start!=vrv::autostart::Mode::None && !projected.count(vrv::autostart::kFILE)) {
-        projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(start));
+    const bool fast=!trip && start!=vrv::autostart::Mode::None;
+    projected.emplace(vrv::autostart::kENTRY,fast?vrv::autostart::Entry(vrv::autostart::Page::Start,start):vrv::autostart::Entry(vrv::autostart::Page::Main));
+    if(fast && fallback && !projected.count("vrv_playnow_roll.cfg")) {
         VrvLog("Map preparation: %s requested on the command line",start==vrv::autostart::Mode::MpiNow?"/mpi-fast":"/fast");
         // The start uses the presets as the menu has them now.
         try {
@@ -89,17 +108,63 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     IFace_Exec("vrv_map_loader.cfg");
     if(!DoesFileExist(config.c_str())) throw std::runtime_error("map mount configuration is not indexed");
     IFace_Exec(config.c_str());pending->RetainFiles();session=std::move(pending);
+    // A name this process mounted before opens that first copy, so the
+    // earlier copies take the new text as well (PlayNowMenu.h).
+    vrv::playnow::RefreshSessions(projected);
     shellReady=true;
 }
-// The menu's trip (vrv_trip.bzn, a second name of this mission): PLAY NOW,
-// MPI NOW and leaving the preset pages pass through here for two seconds.
-// The presets as the player left them go to the profile, PLAY NOW draws its
-// game from them now, and all of it is mounted in this process's private
-// overlay, in front of the profile, so the menu has it at once (a profile
-// file written after the game started is not in its file list until the
-// next start). vrv.play.trip: 1 save, 2 PLAY NOW, 3 MPI NOW, 5..9 the map
-// pool editor (PlayNowMenu.h PoolTrip), which comes back to it, 100 and up a
-// Map Creator guide button (GuideLinks.h), which comes back to Map Creator.
+// The menu's trip (vrv_trip.bzn, a second name of this mission): leaving the
+// preset pages, their own starts and the map pool editor pass through here
+// for two seconds. The presets as the player left them go to the profile,
+// the next PLAY NOW game is drawn from them, and all of it is mounted in this
+// process's private overlay, in front of the profile, so the menu has it at
+// once (a profile file written after the game started is not in its file
+// list until the next start). The main screen's PLAY NOW and MPI NOW start
+// that roll without a trip. vrv.play.trip: 1 save, 2 PLAY NOW (an older
+// menu), 3 MPI NOW, 4 Play Presets' PLAY NOW (the slot on screen, not the one
+// "Use for PLAY NOW" chose), 5..10 the map pool editor (PlayNowMenu.h
+// PoolTrip), which comes back to it, 11 Map Creator's Create (CreateMap),
+// which opens the new map, 100 and up a Map Creator guide button
+// (GuideLinks.h), which comes back to Map Creator.
+const int kTRIP_CREATE_MAP=11;
+// Map Creator's new map (MapCreator.h) from the Start a map page's choices:
+// kept in the profile's addon\VRV Maps\<name> for later starts, and mounted
+// with the trip, so the menu after it opens the map at once. A name the game
+// has already gets a number. Returns the map's file name.
+std::string CreateMap(std::map<std::string,std::string>& projected) {
+    using namespace vrv::mapcreator;
+    Choice choice;
+    choice.size=IFace_GetInteger("vrv.maps.size");
+    choice.height=IFace_GetInteger("vrv.maps.height");
+    choice.world=IFace_GetInteger("vrv.maps.world");
+    choice.craft=IFace_GetInteger("vrv.maps.player");
+    char wanted[64]={};
+    IFace_GetString("vrv.maps.name",wanted,sizeof(wanted));
+    const auto base=SafeName(wanted);
+    const auto addon=std::filesystem::path(vrv::profile::Folder())/L"addon"/L"VRV Maps";
+    if(vrv::profile::Folder().empty()) throw std::runtime_error("profile path unavailable");
+    choice.name=base;
+    for(int n=2;DoesFileExist((choice.name+".bzn").c_str()) || DoesFileExist((choice.name+".trn").c_str()) ||
+        std::filesystem::exists(addon/choice.name);++n) {
+        if(n>99) throw std::runtime_error("no free name for "+base);
+        choice.name=base.substr(0,20)+"_"+std::to_string(n);
+    }
+    const auto* world=kWORLDS[Clamp(choice.world,Count(kWORLDS))].source;
+    if(!DoesFileExist(world)) throw std::runtime_error(std::string("world ")+world+" not installed");
+    const auto files=Make(Resource(std::string(kTEMPLATE)+".bzn"),Resource(world),choice);
+    const auto folder=addon/choice.name;
+    std::filesystem::create_directories(folder);
+    Write(folder/(choice.name+".bzn"),files.bzn);
+    Write(folder/(choice.name+".trn"),files.trn);
+    Write(folder/(choice.name+".inf"),files.inf);
+    projected.emplace(choice.name+".bzn",files.bzn);
+    projected.emplace(choice.name+".trn",files.trn);
+    projected.emplace(choice.name+".inf",files.inf);
+    VrvLog("Map Creator: new map %s (%d m, ground %d m, %s, %s) in %s",choice.name.c_str(),kSIZES[Clamp(choice.size,Count(kSIZES))],
+        kHEIGHTS[Clamp(choice.height,Count(kHEIGHTS))],kWORLDS[Clamp(choice.world,Count(kWORLDS))].label,
+        kCRAFTS[Clamp(choice.craft,Count(kCRAFTS))].label,folder.u8string().c_str());
+    return choice.name+".bzn";
+}
 void Trip() {
     std::map<std::string,std::string> projected;
     int mode=0;
@@ -110,50 +175,89 @@ void Trip() {
         const auto saved=vrv::playnow::Persist();
         projected.emplace("vrv_play_values.cfg",saved.play);
         if(!saved.mpi.empty()) projected.emplace("vrv_mpi_values.cfg",saved.mpi);
-        if(mode==2) {
-            const auto text=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
+        // Every trip mounts it, so the game after it can rewrite this copy.
+        if(DoesFileExist("vrv_playnow_maps.txt")) projected.emplace("vrv_last_map.cfg",vrv::playnow::LastMapText());
+        const bool playNow=mode==2 || mode==4;
+        std::string selected;
+        // The pool first: the roll below draws from the pools as they are now.
+        if(mode>=5 && mode<=10) projected.emplace("vrv_pool_list.cfg",vrv::playnow::PoolTrip(mode,&selected));
+        // Every trip draws the next PLAY NOW game from the presets as the
+        // player left them, so the main screen's PLAY NOW starts it at once
+        // (no trip of its own). Play Presets' PLAY NOW plays the slot on
+        // screen, not the one "Use for PLAY NOW" chose.
+        if(DoesFileExist("vrv_playnow_maps.txt")) {
+            int shown=0;
+            if(mode==4) {shown=IFace_GetInteger("vrv.play.slot");if(shown<1 || shown>10) shown=0;}
+            const auto text=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play,shown));
             vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_playnow_roll.cfg",text);
             projected.emplace("vrv_playnow_roll.cfg",text);
         }
-        projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(mode==2?vrv::autostart::Mode::PlayNow:mode==3?vrv::autostart::Mode::MpiNow:vrv::autostart::Mode::None));
+        // A start goes straight on from the trip (AutoStart.h Page::Start);
+        // an older armed copy is disarmed with the rest.
+        projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(vrv::autostart::Mode::None));
         if(const auto* guide=vrv::guides::ForTrip(mode)) {
-            // Logged first: should opening the page end the game, the log names it.
-            VrvLog("Menu trip: opening guide %s (%s)",guide->title,guide->id);
-            const char* how=vrv::guides::Open(*guide);
+            pendingGuide=guide;
             projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapCreator));
-            VrvLog("Menu trip: guide %s (%s) %s",guide->title,guide->id,how?how:"could not be opened");
+            VrvLog("Menu trip: guide %s (%s) opens after the trip",guide->title,guide->id);
         }
-        else if(mode>=5 && mode<=9) {
-            projected.emplace("vrv_pool_list.cfg",vrv::playnow::PoolTrip(mode));
-            projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool));
+        else if(mode==kTRIP_CREATE_MAP) {
+            // Should the map not come out, the menu comes back to Map Creator.
+            std::string map;
+            try {map=CreateMap(projected);} catch(const std::exception& error) {VrvLog("Map Creator: new map FAILED: %s",error.what());}
+            projected.emplace(vrv::autostart::kENTRY,map.empty()?vrv::autostart::Entry(vrv::autostart::Page::MapCreator):
+                vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map));
         }
-        else VrvLog("Menu trip: %s",mode==2?"PLAY NOW drawn from the presets as set":mode==3?"MPI NOW":"presets saved");
+        else if(mode>=5 && mode<=10) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool,vrv::autostart::Mode::None,selected));
+        else if(playNow || mode==3) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Start,
+            playNow?vrv::autostart::Mode::PlayNow:vrv::autostart::Mode::MpiNow));
+        if(!(mode>=5 && mode<=10) && mode!=kTRIP_CREATE_MAP && !vrv::guides::ForTrip(mode))
+            VrvLog("Menu trip: %s",mode==2?"PLAY NOW drawn from the presets as set":mode==4?"Play Presets' PLAY NOW drawn from the slot on screen":mode==3?"MPI NOW":"presets saved");
     } catch(const std::exception& error) {
         VrvLog("Menu trip FAILED: %s",error.what());
     }
     try {Mount(std::move(projected),true);} catch(const std::exception& error) {VrvLog("Menu trip mount FAILED: %s",error.what());}
 }
-// The game's test cheats, as VRV's mission DLLs switch them with Ctrl+,
-// (UnitOrders.cpp kTEST_CHEATS): each command switches its cheat.
+// A page takes the focus from the game (Steam's browser), and a mission that
+// loses it opens the escape menu, which drops a pending abort: the empty trip
+// then ran on to the game's FAILURE screen, a campaign debriefing with its
+// voice (game log 2026-10-27 18:15:57). So the page opens from a thread of
+// its own once the game is back in the menu; the thread holds this DLL
+// until it is done.
+const DWORD kGUIDE_DELAY_MS=2500;
+struct GuideJob {const vrv::guides::Guide* guide;HMODULE module;};
+DWORD WINAPI OpenGuideLater(void* parameter) {
+    const GuideJob job=*static_cast<GuideJob*>(parameter);
+    delete static_cast<GuideJob*>(parameter);
+    Sleep(kGUIDE_DELAY_MS);
+    const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+    const char* how=vrv::guides::Open(*job.guide);
+    if(SUCCEEDED(com)) CoUninitialize();
+    VrvLog("Menu trip: guide %s (%s) %s",job.guide->title,job.guide->id,how?how:"could not be opened");
+    FreeLibraryAndExitThread(job.module,0);
+}
+void OpenGuideAfterTrip(const vrv::guides::Guide& guide) {
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) {
+        VrvLog("Menu trip: guide %s (%s) not opened, module reference unavailable",guide.title,guide.id);return;
+    }
+    auto* job=new GuideJob{&guide,module};
+    if(HANDLE thread=CreateThread(nullptr,0,OpenGuideLater,job,0,nullptr)) {CloseHandle(thread);return;}
+    delete job;FreeLibrary(module);
+    VrvLog("Menu trip: guide %s (%s) not opened, no thread",guide.title,guide.id);
+}
+// The game's test cheats (UnitOrders.cpp kTEST_CHEATS): each command
+// switches its cheat, and a fresh mission has every one off.
 const char* const kEDITOR_CHEATS[]={"game.cheat bzbody","game.cheat bztnt","game.cheat bzfree","game.cheat bzradar","game.cheat bzeditor"};
-// The editor host's turn: the editor cheat once at the start (a fresh
-// mission has every cheat off), what to press on screen, and Ctrl+, as in
-// any VRV game.
+// The editor host's first turn: every test cheat on (the editor among them),
+// so Ctrl+E opens the editor at once, and what to do on screen. No Ctrl+,
+// here: it would switch them all off again, the editor too.
 void EditorHost() {
-    if(!editorHostShown) {
-        editorHostShown=true;
-        IFace_ConsoleCmd("game.cheat bzeditor");
-        AddToMessagesBox("Map Creator: Ctrl+E opens the editor. Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place.");
-        AddToMessagesBox("Save under your own name (editor top bar, Save). Ctrl+, switches the test cheats if the editor does not open.");
-        VrvLog("Editor host: %s, editor cheat on",GetMissionFilename()?GetMissionFilename():"?");
-    }
-    const bool down=(GetAsyncKeyState(VK_CONTROL)&0x8000) && (GetAsyncKeyState(VK_OEM_COMMA)&0x8000);
-    if(down && !cheatKeyDown) {
-        for(const auto* cheat:kEDITOR_CHEATS) IFace_ConsoleCmd(cheat);
-        AddToMessagesBox("VRV: test cheats switched (bzbody, bztnt, bzfree, bzradar, bzeditor)");
-        VrvLog("Editor host: Ctrl+, switched the test cheats");
-    }
-    cheatKeyDown=down;
+    if(editorHostShown) return;
+    editorHostShown=true;
+    for(const auto* cheat:kEDITOR_CHEATS) IFace_ConsoleCmd(cheat);
+    AddToMessagesBox("Map Creator: Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor).");
+    AddToMessagesBox("Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place. Save under your own name (editor top bar).");
+    VrvLog("Editor host: %s, test cheats on",GetMissionFilename()?GetMissionFilename():"?");
 }
 void DLLAPI Setup() {
     using namespace vrv::runtime;
@@ -172,7 +276,8 @@ void DLLAPI Setup() {
         vrv::playnow::MigrateStoredPresets();
         if(vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr)))
             VrvLog("Map preparation: temporary campaign route cleared before mission initialization");
-        RotateSplashScreen();
+        // The next load's picture, made beside the preparation (SplashScreen.h).
+        SplashRotation splash;
         HMODULE module=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("map preparation module identity unavailable");
@@ -220,9 +325,19 @@ void DLLAPI Setup() {
             const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";
             if(DoesFileExist(name.c_str())) projected.emplace(name,ProjectMpiDifficultyPage(Resource(name),client));
         }
+        // The editor's Object tool with the Hadean and Cerberi objects in its
+        // own lists, for every map of this process, Map Creator's among them.
+        if(const auto editor=EditorObjects(); !editor.empty()) projected.emplace("bzeditor_object1.cfg",editor);
         // Returning to the shell must select this completed initializer once;
-        // only the process's private overlay can outrank the startup recipe.
-        projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Main));
+        // only the process's private overlay can outrank the startup recipe
+        // (Mount adds it).
+        // The menu's PLAY NOW roll and last map as they are, in this session
+        // from the start: a game later rewrites mounted copies
+        // (RefreshSessions), and a profile file first written after the
+        // start is not in the game's file list (a first PLAY NOW in a fresh
+        // profile played the packaged roll again after its game).
+        for(const char* menu:{"vrv_playnow_roll.cfg","vrv_last_map.cfg"})
+            if(DoesFileExist(menu)) projected.emplace(menu,Resource(menu));
 #if defined(VRV_TEST_HOOKS)
         char probeMap[129]={};size_t length=0;
         if(getenv_s(&length,probeMap,sizeof(probeMap),"VRV_PREPARE_LOAD_TEST")==0 &&
@@ -239,9 +354,18 @@ void DLLAPI Setup() {
         VrvLog("Map preparation FAILED: %s",error.what());
     }
 }
+// Turns before the trip asks again to end (about a second).
+const int kABORT_RETRY_TURNS=10;
 void DLLAPI Update() {
     if(editorHost) {EditorHost();return;}
-    if(returned || !shellReady) return;returned=true;
+    if(!shellReady) return;
+    if(returned) {
+        // Still running: the escape menu took the abort (lost focus, Alt+Tab).
+        if(++abortTurns<kABORT_RETRY_TURNS) return;
+        VrvLog("Map preparation: still running, asking again to return to the menu");
+    }
+    else if(pendingGuide) {OpenGuideAfterTrip(*pendingGuide);pendingGuide=nullptr;}
+    returned=true;abortTurns=0;
     // mission.abort/exit open confirmation; mission.reset restarts the map.
     // This reviewed native boundary requests ABORT without a modal dialog.
     auto* image=vrv::maps::PreparationShellImage(GetModuleHandleW(nullptr));
@@ -266,7 +390,7 @@ EjectKillRetCodes DLLAPI Killed(Handle,Handle) {return DoEjectPilot;}
 const char* DLLAPI Vehicle(int) {return "ivscout";}
 }
 MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
-    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;editorHost=false;editorHostShown=false;cheatKeyDown=false;
+    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;pendingGuide=nullptr;abortTurns=0;editorHost=false;editorHostShown=false;
     api.misnImport=&misnImport;api.version=LATEST_DLL_VERSION;api.VersionModifier=LATEST_DLL_VERSION_MODIFIER;
     api.InitialSetup=Setup;api.Save=Data;api.Load=Data;api.PostLoad=Data;
     api.AddObject=Object;api.DeleteObject=Object;api.Update=Update;api.PostRun=Nop;

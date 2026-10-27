@@ -49,6 +49,27 @@
   for the engine's own main-screen switch. Map Creator no longer sends the
   editor cheat (a switch); a map opened from it tells the player Ctrl+, then
   Ctrl+E.
+- Map Creator **Start a map** makes a new map of the player's own: size
+  (1024 to 4096 m), ground height, world (the textures, light and music of
+  eight stock worlds) and craft, or one of five quick starts (Duel 1v1, Big
+  strategy, Ice field, Lava arena, Moon base), plus a name. The menu trip
+  (`vrv.play.trip 11`, `MapCreator.h`) writes the BZN, TRN and INF to
+  `addon\VRV Maps\<name>` (a taken name gets a number) and opens the map at
+  once with the test cheats on in the first turn, so Ctrl+E opens the editor.
+  The ground is the TRN's flat `[Size]` until the first save in the editor.
+  `Test-MapCreator.ps1` runs it in debug and release and reads every map back
+  through `bzn_compat.py`.
+- The editor's Object tool lists Hadean and Cerberi units, buildings and
+  powerups in the stock Vehicle, Building and PowerUp lists (`Hadean_...`,
+  `Cerberi_...`) instead of a VRV panel of its own: the startup projection
+  adds them to `bzeditor_object1.cfg` (`ProjectEditorObjects`, data
+  `vrv_editor_objects.txt`); without the stock file the editor keeps its own
+  lists.
+- Guide links and the first map-pool trip no longer show the campaign's
+  splash and voice: the menu trip mission has its own load picture and stops
+  the shell's music before launching. The pool panel lists maps by their
+  Instant Action names, only the maps that suit the slot's Map setting (FFA
+  or 1v1), and Play Presets hides rows the Map setting does not use.
 - Runtime cache collection preserves a running process's mounted files even
   after its mission DLL unloads. Returning through the PLAY NOW preset trip
   no longer deletes cfg files that the engine still has in its file index.

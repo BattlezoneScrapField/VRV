@@ -17,6 +17,9 @@
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
+#include <memory>
+#include <string>
+#include <stdio.h>
 
 // Globals, shared code
 
@@ -486,6 +489,69 @@ void SubscribeMissionCallbacks()
 	SetPostPickupPowerupCallback(Mission->WantPostPickupPowerup?DLLBasePostPickupPowerupCallback:nullptr);
 	SetChatMessageSentCallback(Mission->WantChatMessageSent?DLLBaseChatMessageSentCallback:nullptr);
 }
+
+// A mission's start, once per mission (PostRun ends it): a new picture for
+// the next load (SplashScreen.h), made beside the start, and where the
+// start's time goes, in VRV.log at the first turn. The engine's own work is
+// the gaps between the DLL's calls.
+struct MissionStart
+{
+	bool open=false;
+	ULONGLONG begun=0,mark=0,objectTime=0;
+	unsigned objects=0;
+	std::string timing;
+	std::unique_ptr<SplashRotation> splash;
+
+	void Begin()
+	{
+		if(open) return;
+		open=true;
+		begun=mark=GetTickCount64();
+		objectTime=0;objects=0;
+		timing.clear();
+		splash=std::make_unique<SplashRotation>();
+	}
+	bool Timing() const { return open && begun!=0; }
+	// The engine's time since the last mark (the DLL's AddObject calls
+	// taken out), then the DLL's own in the call.
+	ULONGLONG Enter(const char *Gap)
+	{
+		const ULONGLONG now=GetTickCount64();
+		if(Timing() && now-mark>objectTime+1) Note(Gap,now-mark-objectTime);
+		if(Timing() && objectTime) {Note("objects",objectTime);objectTime=0;}
+		return now;
+	}
+	void Leave(const char *What,ULONGLONG Entered)
+	{
+		mark=GetTickCount64();
+		if(Timing()) Note(What,mark-Entered);
+	}
+	void Object(ULONGLONG Entered)
+	{
+		if(!Timing()) return;
+		++objects;
+		objectTime+=GetTickCount64()-Entered;
+	}
+	void Note(const char *What,ULONGLONG Ms)
+	{
+		char part[64];
+		sprintf_s(part,"%s%s %llu",timing.empty()?"":", ",What,Ms);
+		timing+=part;
+	}
+	void FirstTurn()
+	{
+		if(!Timing()) return;
+		if(splash) {splash->Finish();splash.reset();}
+		Enter("engine");
+		VrvLog("Mission start timing (ms): %s; %u objects added; total %llu",timing.c_str(),objects,GetTickCount64()-begun);
+		begun=0;
+	}
+	void End()
+	{
+		if(splash) {splash->Finish();splash.reset();}
+		open=false;begun=0;
+	}
+} missionStart;
 }
 
 void DLLAPI InitialSetup(void)
@@ -497,6 +563,8 @@ void DLLAPI InitialSetup(void)
 	}
 	VrvLog("Public 2.0.185 event adapters: active");
 #endif
+	missionStart.Begin();
+	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
 	PrepareNativeWorldMotion();
@@ -510,8 +578,8 @@ void DLLAPI InitialSetup(void)
 	if (Mission == NULL)
 		Mission = BuildMission();
 	Mission->InitialSetup();
-	RotateSplashScreen();
 	SubscribeMissionCallbacks();
+	missionStart.Leave("setup",entered);
 }
 
 bool DLLAPI Save(bool misnSave)
@@ -529,6 +597,8 @@ bool DLLAPI Load(bool misnSave)
 		return false;
 	}
 #endif
+	missionStart.Begin();
+	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
 	PrepareNativeWorldMotion();
@@ -548,22 +618,29 @@ bool DLLAPI Load(bool misnSave)
 	// Saved games and network joins can enter through Load without a new
 	// InitialSetup; PostRun removed the previous subscriptions.
 	SubscribeMissionCallbacks();
-	return Mission->Load(misnSave);
+	const bool loaded=Mission->Load(misnSave);
+	missionStart.Leave("load",entered);
+	return loaded;
 }
 
 bool DLLAPI PostLoad(bool misnSave)
 {
 	if (Mission == NULL)
 		return true;
-	return Mission->PostLoad(misnSave);
+	const ULONGLONG entered=missionStart.Enter("engine");
+	const bool loaded=Mission->PostLoad(misnSave);
+	missionStart.Leave("postload",entered);
+	return loaded;
 }
 
 void DLLAPI AddObject(Handle h)
 {
+	const ULONGLONG entered=GetTickCount64();
 	vrv::objects::Lifecycle("add",h);
 	NoteClassicWreckAdded(h);
 	if (Mission)
 		Mission->AddObject(h);
+	missionStart.Object(entered);
 }
 
 void DLLAPI DeleteObject(Handle h)
@@ -576,6 +653,7 @@ void DLLAPI DeleteObject(Handle h)
 
 void DLLAPI Update(void)
 {
+	missionStart.FirstTurn();
 	RefreshBettyText();
 	{
 		vrv::motion::Scope timing(vrv::motion::Phase::Mission,vrv::motion::trace.Enabled()?GetCurWorld():-1,
@@ -590,6 +668,7 @@ void DLLAPI Update(void)
 
 void DLLAPI PostRun(void)
 {
+	missionStart.End();
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)
@@ -679,7 +758,12 @@ void DLLAPI SetWorld(int nextWorld)
 	// The engine may enter a visual world before its mission instance exists.
 	// Construct that world's instance before forwarding SetWorld.
 	if (Mission == NULL)
+	{
+		missionStart.Begin();
+		const ULONGLONG entered=missionStart.Enter("engine");
 		Mission = BuildMission();
+		missionStart.Leave("build",entered);
+	}
 
 	Mission->SetWorld(nextWorld);
 }
