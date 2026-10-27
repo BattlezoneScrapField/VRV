@@ -3,6 +3,14 @@
 These are VRV's additions to the stock game and VSR: tactical defense,
 field medics, pool jobs, reactive travel and automatic unit management.
 
+Defend can keep fighting nearby enemy buildings when enough healthy, supplied
+combat craft are together. Immediate base defense and repair still take priority;
+medics and distant allies do not authorize an assault on a protected base.
+Autonomous deployed turrets reconsider a target after five seconds without
+their own recorded hit. They choose another enemy in weapon range with a clear
+terrain/structure corridor and keep their assigned station. An explicit manual
+Attack remains under player control.
+
 ## New keys
 
 Select a deployed Recycler or Factory and use **0 AutoBuild** to toggle that

@@ -1134,7 +1134,7 @@ void UnitDefense::Scan(void)
 			f.pos = pos;
 			f.soft = soft;
 		}
-		if(soft && (m_NumSoft < MAX_SOFT))
+		if((soft || IsBuilding(h)) && (m_NumSoft < MAX_SOFT))
 		{
 			Soft &e = m_Soft[m_NumSoft++];
 			e.h = h;
@@ -2329,6 +2329,94 @@ void UnitDefense::GiveGoto(int u, const Vector &Where)
 	U.orderZ = Where.z;
 }
 
+// Use the same conservative local support rule for opportunities and pursuit.
+bool UnitDefense::LocalAdvantage(Handle h, Handle Enemy) const
+{
+	const int team=GetTeamNum(h);
+	const Vector pos=PositionOf(h),target=PositionOf(Enemy);
+	int guns=0,foes=0,friends=1;
+	for(int g=0;g<m_NumGuns;++g) {
+		const Handle gun=m_Gun[g].h;
+		if(!IsEnemyOf(team,gun) || (!IsBuilding(gun) && !IsDeployed(gun)) || !IsPowered(gun)) continue;
+		const float reach=WeaponReach(gun,m_Turn);
+		if(reach>0 && (DistanceXZ(PositionOf(gun),target)<reach+80 || DistanceXZ(PositionOf(gun),pos)<reach+80)) ++guns;
+	}
+	for(int f=0;f<m_NumFoes;++f) {
+		const Foe &craft=m_Foe[f];
+		if(craft.h==h || !IsAlive2(craft.h) || craft.soft) continue;
+		char cls[64]="";GetObjInfo(craft.h,Get_GOClass,cls);
+		if(!IsDefendClass(cls)) continue;
+		const int other=GetTeamNum(craft.h);
+		if((other==team || IsTeamAllied(team,other)) && GetHealth(craft.h)>=0.35f &&
+			(GetMaxAmmo(craft.h)<=0 || GetAmmo(craft.h)>kLOW_AMMO_RATIO) &&
+			DistanceXZ(PositionOf(craft.h),pos)<160 && TerrainView(pos,PositionOf(craft.h))) ++friends;
+		else if(IsEnemyOf(team,craft.h) && DistanceXZ(PositionOf(craft.h),target)<160) ++foes;
+	}
+	return friends>=3 && friends>=guns+foes+1;
+}
+
+// Terrain and intervening structures reject obviously screened shots. Actual
+// per-shooter hit timestamps below also detect obstacles this proxy misses.
+bool UnitDefense::ClearFireLane(Handle h, Handle Target) const
+{
+	const Vector from=PositionOf(h),to=PositionOf(Target);
+	if(!TerrainView(from,to)) return false;
+	const float dx=to.x-from.x,dz=to.z-from.z,len2=dx*dx+dz*dz;
+	if(len2<1) return true;
+	for(int i=0;i<m_NumSoft;++i) {
+		const Handle blocker=m_Soft[i].h;
+		if(blocker==h || blocker==Target || !IsAlive2(blocker) || !IsBuilding(blocker)) continue;
+		const Vector p=PositionOf(blocker);
+		const float along=((p.x-from.x)*dx+(p.z-from.z)*dz)/len2;
+		if(along<=0 || along>=1) continue;
+		float radius=20.0f;char cfg[64]="",value[64]="";
+		if(GetObjInfo(blocker,Get_CFG,cfg) && GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
+			const float declared=(float)atof(value);if(std::isfinite(declared) && declared>0 && declared<500) radius=declared;
+		}
+		if(SegmentDistance(p,from,to)<radius && p.y+radius>from.y+5+along*(to.y-from.y)) return false;
+	}
+	return true;
+}
+
+Handle UnitDefense::NearbyDefendTarget(int u, const TeamView &V) const
+{
+	const Unit &U=m_Unit[u];const int team=GetTeamNum(U.h);
+	if(V.numBaseFoes>0 || U.role==ROLE_SECURE || U.state==STATE_REPAIR) return 0;
+	for(int i=0;i<m_NumUnits;++i) if(i!=u && m_Unit[i].job && m_Unit[i].h && IsAlive2(m_Unit[i].h) &&
+		GetTeamNum(m_Unit[i].h)==team && CompareCraftPlace(U.h,m_Unit[i].h)==0) return 0;
+	if(U.role==ROLE_ESCORT) {
+		const int r=RoamerIndex(V,U.post);
+		if(r<0 || V.roamerThreat[r] || DistanceXZ(PositionOf(U.h),V.roamerPos[r])>kESCORT_HELP) return 0;
+	}
+	if(U.state==STATE_RESPOND && IsEnemyOf(team,U.target) && !IsBuilding(U.target)) {
+		char cls[64]="";GetObjInfo(U.target,Get_GOClass,cls);
+		int helping=0;for(int i=0;i<m_NumUnits;++i) {
+			const Unit &other=m_Unit[i];if(i!=u && other.job && other.target==U.target && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team &&
+				DistanceXZ(PositionOf(other.h),PositionOf(U.target))<kSELF_DEFENSE) ++helping;
+		}
+		if(!IsSoftClass(cls) && helping<2) return 0; // Keep a response to the immediate mobile threat.
+	}
+	const Vector pos=PositionOf(U.h);
+	const float reach=WeaponReach(U.h,m_Turn),range=reach>0?std::min(180.0f,reach+30.0f):135.0f;
+	Handle best=0;float bestScore=0;bool ambiguous=false;
+	for(int s=0;s<m_NumSoft;++s) {
+		const Soft &candidate=m_Soft[s];if(!IsEnemyOf(team,candidate.h)) continue;
+		const Vector target=PositionOf(candidate.h);const float distance=DistanceXZ(pos,target);
+		if(distance>range || !ClearFireLane(U.h,candidate.h)) continue;
+		const bool superiority=LocalAdvantage(U.h,candidate.h);
+		if(!superiority && (Defended(candidate) || NearEnemyBase(team,target,280))) continue;
+		if(!superiority && DistanceXZ(Home(U,V),target)>kSTRIKE_LEASH) continue;
+		int pressure=0;for(int i=0;i<m_NumUnits;++i) {
+			const Unit &other=m_Unit[i];if(i!=u && other.job && other.target==candidate.h && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team &&
+				DistanceXZ(PositionOf(other.h),target)<kSELF_DEFENSE) ++pressure;
+		}
+		const float score=distance+75.0f*pressure-(IsBuilding(candidate.h)?40.0f:0.0f)-(candidate.h==U.target?35.0f:0.0f);
+		if(!best || score<bestScore || (score==bestScore && CompareCraftPlace(candidate.h,best)<0)) {best=candidate.h;bestScore=score;ambiguous=false;}
+		else if(candidate.h!=best && score==bestScore && CompareCraftPlace(candidate.h,best)==0) ambiguous=true;
+	}
+	return ambiguous?0:best;
+}
+
 // Native Attack may pursue past its initial firing position. A lone Defend
 // guard must not chase into fixed guns merely because its response leash is
 // still valid. Count live nearby combat support, then hold outside every gun.
@@ -2346,18 +2434,7 @@ bool UnitDefense::HoldDefendDistance(int u, Handle Enemy)
 		if(reach>0 && (DistanceXZ(PositionOf(h),target)<reach+80 || DistanceXZ(PositionOf(h),pos)<reach+80)) ++guns;
 	}
 	if(!guns) return false;
-	int friends=1,foes=0;
-	for(int f=0;f<m_NumFoes;++f) {
-		const Foe &craft=m_Foe[f];
-		if(craft.h==U.h || !IsAlive2(craft.h) || craft.soft) continue;
-		char cls[64]="";GetObjInfo(craft.h,Get_GOClass,cls);
-		if(!IsDefendClass(cls)) continue;
-		const int otherTeam=GetTeamNum(craft.h);
-		if((otherTeam==team || IsTeamAllied(team,otherTeam)) && GetHealth(craft.h)>=0.35f &&
-			DistanceXZ(PositionOf(craft.h),pos)<160 && TerrainView(pos,PositionOf(craft.h))) ++friends;
-		else if(IsEnemyOf(team,craft.h) && DistanceXZ(PositionOf(craft.h),target)<160) ++foes;
-	}
-	if(friends>=3 && friends>=guns+foes+1) return false;
+	if(LocalAdvantage(U.h,Enemy)) return false;
 	Vector wanted=pos;
 	for(int pass=0;pass<4;++pass) for(int g=0;g<m_NumGuns;++g) {
 		const Handle h=m_Gun[g].h;
@@ -3049,6 +3126,11 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 
 	if(UpdateRepair(u, TPS))
 		return;
+	const Handle opportunity=NearbyDefendTarget(u,V);
+	if(opportunity) {
+		U.state=STATE_RESPOND;U.respondPost=0;U.respondBase=false;
+		GiveAttack(u,opportunity);return;
+	}
 	if((U.state==STATE_RESPOND || U.state==STATE_STRIKE) && HoldDefendDistance(u,U.target))
 		return;
 
@@ -5068,6 +5150,51 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 	return startedCount;
 }
 
+// Existing fight fields are synchronized/saved. On station they track this
+// turret's own hit progress; transit fights retain their original meaning.
+void UnitDefense::StationFire(int t, int TPS)
+{
+	Turret &T=m_Turret[t];
+	if(!IsDeployed(T.h) || IsPlayer(T.h) || (GetMaxAmmo(T.h)>0 && GetAmmo(T.h)<=kLOW_AMMO_RATIO)) return;
+	const int command=GetCurrentCommand(T.h);
+	if(command==CMD_ATTACK && !(T.orderCmd==CMD_ATTACK && T.fight && GetCurrentWho(T.h)==T.fight)) return;
+	if(command!=CMD_NONE && command!=CMD_HUNT && command!=CMD_DEPLOY && command!=CMD_ATTACK) return;
+	const int team=GetTeamNum(T.h);const Vector pos=PositionOf(T.h);
+	const float reach=WeaponReach(T.h,m_Turn);
+	if(reach<=0) return;
+	Handle current=T.fight?T.fight:GetTarget(T.h);
+	if(!IsEnemyOf(team,current) || DistanceXZ(pos,PositionOf(current))>reach) current=0;
+	if(T.fight!=current) {T.fight=current;T.fightStarted=m_Turn;T.shotSeen=current?GetLastEnemyShot(current):0;}
+	if(current) {
+		const float hit=GetLastEnemyShot(current);
+		if(hit>T.shotSeen && GetWhoShotMe(current)==T.h) {T.shotSeen=hit;T.fightStarted=m_Turn;}
+		if(m_Turn-T.fightStarted<5*TPS) {FireAt(T.h,current,true);return;}
+	} else if(m_Turn-T.fightStarted<TPS) return;
+	for(int i=0;i<m_NumTurrets;++i) if(i!=t && m_Turret[i].job!=TURRET_NONE && m_Turret[i].h && IsAlive2(m_Turret[i].h) &&
+		GetTeamNum(m_Turret[i].h)==team && CompareCraftPlace(T.h,m_Turret[i].h)==0) {T.fightStarted=m_Turn;return;}
+	Handle best=0;float bestScore=0;bool ambiguous=false;
+	const auto consider=[&](Handle h) {
+		if(h==current || !IsEnemyOf(team,h)) return;
+		const float distance=DistanceXZ(pos,PositionOf(h));
+		if(distance>reach*0.95f || !ClearFireLane(T.h,h)) return;
+		int pressure=0;for(int i=0;i<m_NumTurrets;++i) {
+			const Turret &other=m_Turret[i];if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team && other.fight==h) ++pressure;
+		}
+		const float score=distance+60.0f*pressure-(IsBuilding(h)?35.0f:0.0f);
+		if(!best || score<bestScore || (score==bestScore && CompareCraftPlace(h,best)<0)) {best=h;bestScore=score;ambiguous=false;}
+		else if(h!=best && score==bestScore && CompareCraftPlace(h,best)==0) ambiguous=true;
+	};
+	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h);
+	for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h);
+	for(int i=0;i<m_NumGuns;++i) consider(m_Gun[i].h);
+	T.fightStarted=m_Turn;
+	if(!best || ambiguous) return; // No unique reachable alternative: never pack up or chase.
+	if(command==CMD_ATTACK) {Stop(T.h,kPLAYER_PRIORITY);T.orderCmd=CMD_NONE;}
+	T.fight=best;T.shotSeen=GetLastEnemyShot(best);
+	FireAt(T.h,best,true);
+	VrvLog("Turret fire: %d switches from %d to reachable target %d after no hit",T.h,current,best);
+}
+
 void UnitDefense::UpdateTurret(int t, int TPS)
 {
 	Turret &T = m_Turret[t];
@@ -5316,9 +5443,11 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 			T.started = m_Turn;
 			T.deployOrdered = 0;
 			T.shotSeen = GetLastEnemyShot(T.h);
+			T.fight=0;T.fightStarted=0;
 			Goto(T.h, station, kPLAYER_PRIORITY);
 			T.orderCmd = CMD_GO;
 		}
+		else StationFire(t,TPS);
 		return;
 	}
 
@@ -5603,9 +5732,10 @@ void UnitDefense::Execute(int Turn, int TPS)
 	for(int team = 1; team < MAX_TEAMS; ++team)
 		if(turretTeams[team])
 			StartTurrets(team);
-	for(int t = 0; t < m_NumTurrets; ++t)
-		if((m_Turret[t].h != 0) && (m_Turret[t].job != TURRET_NONE))
-			UpdateTurret(t, TPS);
+	std::vector<int> turretOrder;
+	for(int t=0;t<m_NumTurrets;++t) if(m_Turret[t].h && m_Turret[t].job!=TURRET_NONE) turretOrder.push_back(t);
+	std::sort(turretOrder.begin(),turretOrder.end(),[&](int a,int b) {return CompareCraftPlace(m_Turret[a].h,m_Turret[b].h)<0;});
+	for(int t:turretOrder) UpdateTurret(t,TPS);
 
 	// Once a tick: the scan (it also learns the craft of a loaded game) and
 	// the Defend jobs.
@@ -5673,9 +5803,11 @@ void UnitDefense::Execute(int Turn, int TPS)
 		DefendBase(team, view, members);
 		AssignStrikes(team, view, members);
 
-		for(int u = 0; u < m_NumUnits; ++u)
-			if(m_Unit[u].job && (m_Unit[u].h != 0) && (GetTeamNum(m_Unit[u].h) == team))
-				UpdateUnit(u, view, TPS);
+		// Target pressure is consumed in canonical craft order on every peer.
+		std::vector<int> unitOrder;
+		for(int u=0;u<m_NumUnits;++u) if(m_Unit[u].job && m_Unit[u].h && GetTeamNum(m_Unit[u].h)==team) unitOrder.push_back(u);
+		std::sort(unitOrder.begin(),unitOrder.end(),[&](int a,int b) {return CompareCraftPlace(m_Unit[a].h,m_Unit[b].h)<0;});
+		for(int u:unitOrder) UpdateUnit(u,view,TPS);
 	}
 }
 

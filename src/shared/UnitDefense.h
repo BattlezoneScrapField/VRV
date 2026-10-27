@@ -210,7 +210,7 @@ private:
 		int deployOrdered;
 		int orderCmd;
 		float shotSeen;     // GetLastEnemyShot() at the last look
-		Handle fight;       // the enemy it answers on its way, 0 = none
+		Handle fight;       // transit enemy; on station, the tracked firing target
 		int fightStarted;
 		// Defend base: a pod or bay it drives to first, hurt and undeployed
 		// (not saved: a loaded turret goes straight to its post).
@@ -227,8 +227,7 @@ private:
 		bool soft;          // economy, not a fighter
 	};
 
-	// Economy of any team (extractors, scavengers, service trucks,
-	// constructors), from the last scan: strike targets.
+	// Economy and stationary buildings, from the last scan: strike targets.
 	struct Soft
 	{
 		Handle h;
@@ -325,6 +324,10 @@ private:
 	void GiveGoto(int u, const Vector &Where);
 	void GiveAttack(int u, Handle Enemy);
 	bool HoldDefendDistance(int u, Handle Enemy);
+	bool LocalAdvantage(Handle Unit, Handle Enemy) const;
+	Handle NearbyDefendTarget(int u, const TeamView &V) const;
+	bool ClearFireLane(Handle Unit, Handle Target) const;
+	void StationFire(int t, int TPS);
 	void GiveDefend(int u, Handle Who);
 	void Patrol(int u, const TeamView &V, int TPS);
 	Vector PicketPlace(const TeamView &V, int Slot) const;

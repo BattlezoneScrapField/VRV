@@ -45,6 +45,13 @@ try {
     if($source.Contains('int UnitDefense::PoolFortifications(')) { $impl+=Method $source 'int UnitDefense::PoolFortifications(' }
     foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','TurretGotoIsJobs','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
     if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
+    foreach($signature in @('bool UnitDefense::LocalAdvantage(', 'Handle UnitDefense::NearbyDefendTarget(',
+        'bool UnitDefense::ClearFireLane(', 'void UnitDefense::StationFire(')) {
+        if($source.Contains($signature)) {$impl+=Method $source $signature}
+    }
+    $impl+=(Method $source 'void UnitDefense::Scan(').Replace('UnitDefense::Scan','ScanFixture::ScanNow')
+    $impl+=Method $source 'void UnitDefense::Execute('
+    $impl+=Method $source 'void UnitDefense::DefendBase('
     # Spare turrets at a pool that already has a tower move on (StartTurrets).
     foreach($signature in @('bool UnitDefense::SendToPoolPlace(', 'void UnitDefense::RebalancePoolTurrets(')) {
         if($source.Contains($signature)) { $impl+=Method $source $signature }

@@ -90,6 +90,8 @@ static void GetPosition(Handle h,Vector &v) { v=objects[h].pos; }
 static bool IsAround(Handle h) { return h>0 && h<4096 && objects[h].team!=0; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
+static bool IsCraftButNotPerson(Handle h) {return IsAround(h) && !IsBuilding(h) && (!objects[h].cls || strcmp(objects[h].cls,"CLASS_DEPOSIT"));}
+static bool IsPowerup(Handle) {return false;}
 static bool IsPowered(Handle h) { return IsBuilding(h) && !unpowered[h]; }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
     count=0; for(int h=1;h<4096;++h) if(IsAround(h)) { if(out) out[count]=h; ++count; } return true;
@@ -121,10 +123,11 @@ static bool IsDeployed(Handle h) { return objects[h].deployed; }
 static float GetHealth(Handle h) { return unitHealth[h]; }
 static float GetAmmo(Handle h) { return unitAmmo[h]; }
 static int GetMaxAmmo(Handle h) { return unitMaxAmmo[h]; }
-static void GetObjInfo(Handle h,int field,char *out) {
+static bool GetObjInfo(Handle h,int field,char *out) {
     out[0]='\0';
     if(field==Get_GOClass) strcpy_s(out,64,objects[h].cls?objects[h].cls:"CLASS_WINGMAN");
     if(field==Get_Weapon0Config && objects[h].weaponRange>0) sprintf_s(out,64,"weapon%d",h);
+    return out[0]!='\0';
 }
 static bool GetODFStringInherited(const char *odf,const char *section,const char *key,char *out,size_t size) {
     if(!strncmp(odf,"weapon",6) && !strcmp(section,"WeaponClass") && !strcmp(key,"aiRange")) {
@@ -146,7 +149,9 @@ static void Goto(Handle h,const Vector &v,int) { if(!delayedGoto) { objects[h].c
 static void Stop(Handle h,int) { if(!delayedStop) { objects[h].cmd=CMD_NONE; objects[h].who=0; } }
 static void Attack(Handle h,Handle who,int) { objects[h].cmd=CMD_ATTACK; objects[h].who=who; }
 static int standFire=0;
-static void FireAt(Handle,Handle,bool) {++standFire;}
+static Handle targetOf[4096];
+static Handle GetTarget(Handle h) {return targetOf[h];}
+static void FireAt(Handle h,Handle target,bool) {++standFire;targetOf[h]=target;}
 static void Defend2(Handle h,Handle who,int) { objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
 static void SetCommand(Handle h,int cmd,int,Handle) { objects[h].cmd=cmd; }
@@ -159,6 +164,7 @@ AiDispatch::AiDispatch() { memset(this,0,sizeof(*this)); }
 AiDispatch::~AiDispatch() {vrv::hover::ForgetPrediction(this);}
 Handle AiDispatch::RandomScrap() { return 10; }
 void UnitDefense::Scan() {} // Tests seed the scan snapshot explicitly.
+struct ScanFixture : UnitDefense {void ScanNow();};
 bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false; }
 static std::vector<unsigned char> saveBytes;
 static size_t saveCursor;
@@ -170,6 +176,7 @@ template<class T> static bool Read(T *p,int n) { return Read((void*)p,n*(int)siz
 #include "defense_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
+    memset(targetOf,0,sizeof(targetOf));
     std::fill(unitHealth,unitHealth+4096,1.0f);
     std::fill(unitAmmo,unitAmmo+4096,1.0f);memset(unitMaxAmmo,0,sizeof(unitMaxAmmo));
     memset(unpowered,0,sizeof(unpowered));
@@ -1529,6 +1536,97 @@ int main() {
             "an ammo-only trip uses the allied armory's native reload order");
         unitAmmo[1]=0.9f;d.m_Turn+=2;
         Check(!d.UpdateRepair(0,10)&&d.m_Unit[0].job,"an armory refill does not wait for health the armory cannot repair");
+    }
+    {
+        ScanFixture scan;Reset(scan);objects[20].team=2;objects[20].cls="CLASS_BUILDING";objects[20].pos=Vector(80,0,20);
+        scan.ScanNow();bool found=false;
+        for(int i=0;i<scan.m_NumSoft;++i) if(scan.m_Soft[i].h==20) found=true;
+        Check(found,"the production scan includes hostile structures beyond extractors and support craft");
+    }
+    {
+        Reset(d);objects[1].pos=Vector(1900,0,0);objects[4].cls="CLASS_BUILDING";
+        d.BeginDefend(0);d.m_Unit[0].role=ROLE_PICKET;
+        d.m_NumSoft=1;d.m_Soft[0]={4,2,objects[4].pos,false};d.m_NumFoes=2;
+        for(int i=0;i<2;++i) {objects[6+i].team=1;objects[6+i].cls="CLASS_WINGMAN";objects[6+i].pos=Vector(1900,0,20.0f*i);
+            d.m_Foe[i]={6+i,1,objects[6+i].pos,false};}
+        UnitDefense::TeamView view={};view.hasBase=true;view.basePos=Vector();
+        d.UpdateUnit(0,view,10);
+        Check(objects[1].cmd==CMD_ATTACK&&objects[1].who==4,"a locally superior Defend force attacks an adjacent enemy building before leaving for distant posts");
+        objects[7].cls="CLASS_SERVICE";d.BeginDefend(0);d.m_Unit[0].role=ROLE_PICKET;d.UpdateUnit(0,view,10);
+        Check(objects[1].cmd!=CMD_ATTACK,"a medic does not turn a small patrol into a base assault");
+        objects[7].cls="CLASS_WINGMAN";view.numBaseFoes=1;view.baseFoes[0]=5;
+        d.BeginDefend(0);d.m_Unit[0].role=ROLE_PICKET;d.UpdateUnit(0,view,10);
+        Check(objects[1].cmd!=CMD_ATTACK,"an attacked home base still takes precedence over local building opportunities");
+    }
+    {
+        Reset(d);objects[4].pos=Vector(60,0,0);objects[4].cls="CLASS_WINGMAN";
+        objects[20].team=2;objects[20].cls="CLASS_BUILDING";objects[20].pos=Vector(80,0,30);
+        d.m_NumSoft=1;d.m_Soft[0]={20,2,objects[20].pos,false};d.m_NumFoes=5;d.m_NumUnits=4;
+        const Handle force[]={1,6,7,8};
+        for(int i=0;i<4;++i) {const Handle h=force[i];objects[h].team=1;objects[h].cls="CLASS_WINGMAN";objects[h].pos=Vector(0,0,10.0f*i);
+            d.m_Foe[i]={h,1,objects[h].pos,false};d.m_Unit[i]={};d.m_Unit[i].h=h;d.BeginDefend(i);
+            auto& u=d.m_Unit[i];u.role=ROLE_PICKET;u.state=STATE_RESPOND;u.target=u.orderWho=4;u.orderCmd=CMD_ATTACK;Attack(h,4,0);}
+        d.m_Foe[4]={4,2,objects[4].pos,false};UnitDefense::TeamView view={};
+        for(int i=0;i<4;++i)d.UpdateUnit(i,view,10);
+        int onBuilding=0,onFighter=0;for(Handle h:force){onBuilding+=objects[h].who==20;onFighter+=objects[h].who==4;}
+        Check(onBuilding>0&&onFighter>0,"an overwhelming Defend force splits pressure between a nearby structure and the spawned fighter");
+    }
+    {
+        Reset(d);auto& turret=d.m_Turret[0];turret.job=TURRET_ON_STATION;turret.pool=3;turret.x=turret.z=0;
+        objects[2].deployed=true;objects[2].weaponRange=200;objects[4].pos=Vector(150,0,0);objects[4].cls="CLASS_WINGMAN";
+        objects[6].team=1;objects[6].cls="CLASS_BUILDING";objects[6].pos=Vector(75,0,0);
+        objects[7].team=2;objects[7].cls="CLASS_BUILDING";objects[7].pos=Vector(0,0,80);
+        d.m_NumSoft=2;d.m_Soft[0]={6,1,objects[6].pos,false};d.m_Soft[1]={7,2,objects[7].pos,false};
+        d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,false};targetOf[2]=4;
+        const int start=d.m_Turn;d.UpdateTurret(0,10);d.m_Turn=start+49;d.UpdateTurret(0,10);
+        Check(targetOf[2]==4,"stationary turret retains its target during the five-second aiming grace");
+        d.m_Turn=start+50;d.UpdateTurret(0,10);
+        Check(targetOf[2]==7,"after five seconds without a hit a turret selects the exposed hostile building instead of a screened target");
+        Check(turret.job==TURRET_ON_STATION&&turret.pool==3&&objects[2].deployed&&objects[2].cmd!=CMD_GO,
+            "retargeting keeps the turret deployed at its assigned station");
+        saveBytes.clear();saveCursor=0;Check(d.TransferRuntime(false),"stationary fire progress saves through the existing defense records");
+        UnitDefense joined;Check(joined.TransferRuntime(true)&&joined.m_Turret[0].fight==7&&joined.m_Turret[0].fightStarted==turret.fightStarted,
+            "a restored peer retains the target and its no-hit deadline");
+        objects[2].pos=Vector(100,0,0);objects[2].cmd=CMD_NONE;turret.fight=7;d.m_Turn+=10;d.UpdateTurret(0,10);
+        Check(turret.job==TURRET_MOVING&&turret.fight==0,"leaving a displaced station clears stationary hit tracking before transit resumes");
+        d.m_Turn+=1;d.UpdateTurret(0,10);
+        Check(turret.job==TURRET_MOVING,"station recovery is not cancelled as an unrelated transit Attack");
+        objects[2].pos=Vector();turret.job=TURRET_ON_STATION;
+        objects[2].cmd=CMD_ATTACK;objects[2].who=4;turret.fight=0;targetOf[2]=4;d.m_Turn+=100;d.UpdateTurret(0,10);
+        Check(targetOf[2]==4,"a manual Attack order is not replaced by stationary fire recovery");
+    }
+    {
+        Reset(d);auto& turret=d.m_Turret[0];turret.job=TURRET_ON_STATION;turret.pool=3;
+        objects[2].deployed=true;objects[2].weaponRange=200;objects[4].pos=Vector(100,0,0);objects[4].cls="CLASS_WINGMAN";
+        objects[7].team=2;objects[7].cls="CLASS_BUILDING";objects[7].pos=Vector(0,0,80);
+        d.m_NumSoft=1;d.m_Soft[0]={7,2,objects[7].pos,false};d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,false};targetOf[2]=4;
+        const int start=d.m_Turn;d.UpdateTurret(0,10);d.m_Turn=start+40;shotAt[4]=101;shooterOf[4]=2;d.UpdateTurret(0,10);
+        d.m_Turn=start+50;d.UpdateTurret(0,10);
+        Check(targetOf[2]==4,"confirmed hits from this turret reset its no-hit deadline");
+        d.m_Turn=start+90;shotAt[4]=102;shooterOf[4]=6;d.UpdateTurret(0,10);
+        Check(targetOf[2]==7,"another shooter's hits cannot keep this turret stuck on a target it never hits");
+    }
+    {
+        const auto targets=[&](bool reverse) {
+            Reset(d);d.m_NumUnits=0;d.m_NumTurrets=3;
+            objects[4].pos=Vector(150,0,0);objects[4].cls="CLASS_WINGMAN";
+            objects[6].team=1;objects[6].cls="CLASS_BUILDING";objects[6].pos=Vector(75,0,0);
+            objects[7].team=objects[10].team=2;objects[7].cls=objects[10].cls="CLASS_BUILDING";
+            objects[7].pos=Vector(0,0,80);objects[10].pos=Vector(0,0,-80);
+            d.m_NumSoft=3;d.m_Soft[0]={6,1,objects[6].pos,false};d.m_Soft[1]={7,2,objects[7].pos,false};d.m_Soft[2]={10,2,objects[10].pos,false};
+            d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,false};
+            const Handle group[]={2,8,9};for(int i=0;i<3;++i) {
+                const Handle h=group[i];objects[h].team=1;objects[h].cls="CLASS_TURRETTANK";objects[h].deployed=true;
+                objects[h].weaponRange=200;objects[h].pos=Vector(0,0,10.0f*i);targetOf[h]=4;
+                auto& t=d.m_Turret[i];t={};t.h=h;t.job=TURRET_ON_STATION;t.pool=3;t.z=10.0f*i;
+            }
+            if(reverse) {std::reverse(d.m_Turret.begin(),d.m_Turret.begin()+3);std::reverse(d.m_Soft,d.m_Soft+3);}
+            const int start=d.m_Turn;d.Execute(start,10);d.Execute(start+50,10);
+            return std::vector<Handle>{targetOf[2],targetOf[8],targetOf[9]};
+        };
+        const auto first=targets(false),second=targets(true);
+        Check(first==second,"production Execute assigns identical fire targets with reversed peer registries");
+        Check(first[0]!=4&&first[1]!=4&&first[0]!=first[1],"deployed turrets share reachable alternatives instead of all fixing on the same blocked unit");
     }
     printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

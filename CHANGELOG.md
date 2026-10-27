@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Defend considers nearby hostile structures when its local combat support
+  can win the encounter, sharing targets instead of camping one spawned unit.
+- Deployed autonomous turrets try another unobstructed target in weapon range
+  after five seconds without their own confirmed hit, keeping their station.
 - Secure Pools Nav uses one Off / Far first / Near first row per unit type.
   Existing profiles, saved games and multiplayer option values remain compatible.
 - New-unit orders put Off first; AutoBuild groups Off / Recycler / Factory
