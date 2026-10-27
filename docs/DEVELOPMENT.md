@@ -264,6 +264,15 @@ The DLLs keep the stock file names because maps select them by `dllName`
 inside the `.bzn`. VRV is a config mod, and every player must load that config
 and the same VRV version.
 
+## Engine command and UI reference
+
+[IFace reference](IFACE_REFERENCE.md) covers console/VarSys commands, C++ and
+Lua APIs, CFG controls/events, map launch routes and UI lifecycle constraints.
+It includes a public185 registration catalogue, stock/VRV CFG evidence and an
+explicit SDK-version comparison. Names with only CFG evidence are kept
+separate from native registrations; a name alone does not establish arguments
+or runtime availability.
+
 ## Source origins
 
 Read [PROVENANCE.md](PROVENANCE.md) before contributing. VSR features are
