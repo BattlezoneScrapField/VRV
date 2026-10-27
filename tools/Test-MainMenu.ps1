@@ -132,6 +132,13 @@ try {
 		foreach ($t in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 			if ($play -notmatch ('OnEvent\("' + $t[0] + '"\)\s*\{\s*Cmd\("vrv\.play\.trip ' + $t[1] + '"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);')) { $errors.Add("map pool button $($t[0]) does not send trip $($t[1])") }
 		}
+		# Map Creator's starter maps are files the package carries.
+		foreach ($m in [regex]::Matches($mapsPage, 'shell\.single\.launch (vrv_new_\w+)\.bzn')) {
+			foreach ($ext in @('bzn', 'trn', 'ter', 'sky', 'wat')) {
+				if (-not (Test-Path (Join-Path $PSScriptRoot "..\mod\Data\Templates\$($m.Groups[1].Value).$ext"))) { $errors.Add("starter map $($m.Groups[1].Value).$ext is missing (New-MapTemplates.ps1)") }
+			}
+		}
+		if ($mapsPage -notmatch 'shell\.single\.launch vrv_new_blank\.bzn') { $errors.Add('Map Creator has no New blank map start') }
 		$list = $Files['vrv_pool_list.cfg']
 		if (-not $list -or $list -notmatch ('Position\(' + $poolList[0] + ', ' + $poolList[1] + '\);\s*Size\(' + $poolList[2] + ', ' + $poolList[3] + '\);')) { $errors.Add('the map pool list is not where PlayRoll.h puts it') }
 		$roll = $Files['vrv_playnow_roll.cfg']
@@ -167,7 +174,8 @@ try {
 			'guide sends another trip' = { param($f) $f['vrv_shell_maps.cfg'] = $f['vrv_shell_maps.cfg'].Replace('Cmd("vrv.play.trip 100");', 'Cmd("vrv.play.trip 101");') }
 			'undefined colour group' = { param($f) $f['vrv_shell_colors.cfg'] = $f['vrv_shell_colors.cfg'].Replace('DefineColorGroup("VRVTEXT")', 'DefineColorGroup("VRVTEXT2")') }
 			'colour group outside ConfigureInterface' = { param($f) $f['vrv_shell_colors.cfg'] = $f['vrv_shell_colors.cfg'].Replace('ConfigureInterface()', 'ConfigureVarSys()') }
-			'colour file not run' ={ param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace('Exec("vrv_shell_colors.cfg");', '') }
+			'blank map not started' = { param($f) $f['vrv_shell_maps.cfg'] = $f['vrv_shell_maps.cfg'].Replace('shell.single.launch vrv_new_blank.bzn', 'shell.single.launch vrv_new_gone.bzn') }
+			'colour file not run' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace('Exec("vrv_shell_colors.cfg");', '') }
 			'pool button sends another trip' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 7");', 'Cmd("vrv.play.trip 6");') }
 			'pool list off its panel' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(143,', 'Position(0,') }
 			'pool editor never opens' = { param($f) $f['vrv_shell_play.cfg'] = ([regex]'Cmd\("vrv\.play\.trip 5"\);').Replace($f['vrv_shell_play.cfg'], 'Cmd("vrv.play.trip 1");', 1) }

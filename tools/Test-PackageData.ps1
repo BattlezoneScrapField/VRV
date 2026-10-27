@@ -127,7 +127,10 @@ try {
 				}
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
 				$startupMaps=@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn')
-				Assert ($startupMaps.Count -eq 2 -and @($startupMaps | Where-Object { $_.FullName -notin @((Join-Path $dataRoot 'Preparation/vrv_prepare.bzn'),(Join-Path $dataRoot 'Preparation/vrv_trip.bzn')) }).Count -eq 0) 'Native high-priority data must contain only the owned empty startup and menu-trip missions.'
+				# Owned missions only: the empty startup and menu-trip missions and Map Creator's
+				# blank (vacuum34's own template, New-MapTemplates.ps1), each under a vrv_ name.
+				$ownedMissions=@((Join-Path $dataRoot 'Preparation/vrv_prepare.bzn'),(Join-Path $dataRoot 'Preparation/vrv_trip.bzn'),(Join-Path $dataRoot 'Templates/vrv_new_blank.bzn'))
+				Assert ($startupMaps.Count -eq 3 -and @($startupMaps | Where-Object { $_.FullName -notin $ownedMissions }).Count -eq 0) 'Native high-priority data must contain only the owned startup, menu-trip and Map Creator blank missions.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
 				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
 				foreach ($entry in $ownedMaps) {

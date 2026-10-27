@@ -120,7 +120,13 @@ $relativePaths = @(
 	'Data/Config/Editor/bzeditor_enter.cfg',
 	'Data/Config/Editor/vrv_editor_keys.cfg',
 	'Data/Config/Editor/bzeditor_exit.cfg',
-	'Data/Config/Editor/vrv_editor_objects.cfg'
+	'Data/Config/Editor/vrv_editor_objects.cfg',
+	# Map Creator's blank map (New-MapTemplates.ps1, vacuum34's own template).
+	'Data/Templates/vrv_new_blank.bzn',
+	'Data/Templates/vrv_new_blank.trn',
+	'Data/Templates/vrv_new_blank.ter',
+	'Data/Templates/vrv_new_blank.sky',
+	'Data/Templates/vrv_new_blank.wat'
 ) + @('presets', 'mpinow', 'newmap', 'mymaps', 'repair', 'editor', 'hotkeys', 'paths' | ForEach-Object { "Data/Config/Shell/vrv_help_$_.txt" }) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.

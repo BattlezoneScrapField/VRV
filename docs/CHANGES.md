@@ -34,6 +34,21 @@
   from the slot's pool, and the Map setting picks within it. Pools live in
   `addon\VRV Menu\vrv_play_pools.txt`; Vacuum Map Pack starts with the ten
   vacuum34 maps.
+- Map Creator: **New blank map** starts vacuum34's blank (from his
+  _TEMPLATE1, `New-MapTemplates.ps1`): flat 4096 m, the player's scout, and
+  every strategy path already placed (edge_path, Player_1, Enemy_11, hold,
+  patrol, mine-lay, attack and capture points) to drag into place with
+  Shift+F9. The BZN is converted to the 2.0.185 craft layout and names
+  VrvPrepare.dll, which hosts the editor for any map but its own startup and
+  trip missions: editor cheat on at the start, Ctrl+, for the test cheats,
+  what to press on screen.
+- The recycler's AutoDeploy row 4 shows: every added command row is
+  deactivated after the runtime UI loads, so its first activation draws it.
+  Guide buttons no longer crash (ISteamClient::GetISteamUtils takes the pipe
+  and the version only). Trips back to Map Creator and the pool editor wait
+  for the engine's own main-screen switch. Map Creator no longer sends the
+  editor cheat (a switch); a map opened from it tells the player Ctrl+, then
+  Ctrl+E.
 - Runtime cache collection preserves a running process's mounted files even
   after its mission DLL unloads. Returning through the PLAY NOW preset trip
   no longer deletes cfg files that the engine still has in its file index.

@@ -653,12 +653,17 @@ function MapsSection([string]$Key, [string[]]$Body, [hashtable]$Events = @{}) {
 # every installed map with its preview; FillFromPath (no stock screen uses
 # it) listed nothing here.
 $toInstant = @('Cmd("vrv.maps.edit 1");', 'FadeOut("|ShellVrvMaps");', 'FadeIn("|ShellInstant");')
-$start = @(Label 'Title' 0 0 620 'Open any installed map, change it and save it under your own name:' 3)
-$start += Press 'Open' 0 18 300 'Choose a map in Instant Action' 'Open' 3 -Blink
-$start += Label 'Keys' 315 18 305 'In the map: Ctrl+,  then  Ctrl+E' 3 'MEDIUM'
-$helpY = 40
+# A new map starts from vacuum34's blank (tools/New-MapTemplates.ps1): a flat
+# map with every strategy path already placed, run by VrvPrepare.dll as the
+# editor's host (editor cheat on, what to press on screen).
+$start = @(Label 'Title' 0 0 620 'Start a new map, or change an installed one and save it under your own name:' 3)
+$start += Press 'Blank' 0 18 300 'New blank map: every path ready' 'Blank' 3 -Blink
+$start += Label 'BlankText' 315 19 305 'Flat 4096 m, your scout; drag the paths with Shift+F9.' 3 'TINY'
+$start += Press 'Open' 0 36 300 'Open an installed map (Instant Action)' 'Open' 3
+$start += Label 'Keys' 315 36 305 'In the map: Ctrl+,  then  Ctrl+E' 3 'MEDIUM'
+$helpY = 58
 if ($templatesReady) {
-	$start += Label 'TemplatesTitle' 0 40 300 'Or start from a template:' 3
+	$start += Label 'TemplatesTitle' 0 58 300 'Or start from a template:' 3
 	for ($i = 0; $i -lt $templates.Count; $i++) {
 		$start += Radio "T$($templates[$i].Key)" 0 (58 + $i * 18) 120 $templates[$i].Name 'vrv.maps.template' $i 3
 		$start += Label "D$($templates[$i].Key)" 130 (58 + $i * 18) 480 $templates[$i].Text 3 'TINY'
@@ -675,7 +680,7 @@ if ($templatesReady) {
 	$helpY = $y + 22
 }
 $start += TextList 'StartHelp' 0 $helpY 625 (372 - $helpY) 'vrv_help_newmap.txt' 3
-MapsSection 'Start' $start @{ Open = $toInstant }
+MapsSection 'Start' $start @{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
 MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps are in the Instant Action list once they have a .inf:' 3) +
 	(Press 'Open' 0 18 300 'Choose your map in Instant Action' 'Open' 3) +
 	(TextList 'MineHelp' 0 40 625 332 'vrv_help_mymaps.txt' 3)) @{ Open = $toInstant }

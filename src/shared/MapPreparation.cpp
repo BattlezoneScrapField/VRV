@@ -17,6 +17,8 @@
 #include <iterator>
 #include <memory>
 
+#pragma comment(lib, "user32.lib")
+
 MisnImport misnImport;
 namespace {
 MisnExport api{};
@@ -24,6 +26,12 @@ bool returned=false;
 bool shellReady=false;
 // vrv_trip.bzn: the menu's short trip (Trip below), not the startup preparation.
 bool trip=false;
+// Any other map naming this DLL: Map Creator's starter maps (vrv_new_*,
+// tools/New-MapTemplates.ps1) and the maps saved from them. No preparation,
+// no return to the shell: the game runs with the editor available.
+bool editorHost=false;
+bool editorHostShown=false;
+bool cheatKeyDown=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> session;
 const char moduleAnchor=0;
 std::filesystem::path ModulePath(HMODULE module) {
@@ -125,11 +133,36 @@ void Trip() {
     }
     try {Mount(std::move(projected),true);} catch(const std::exception& error) {VrvLog("Menu trip mount FAILED: %s",error.what());}
 }
+// The game's test cheats, as VRV's mission DLLs switch them with Ctrl+,
+// (UnitOrders.cpp kTEST_CHEATS): each command switches its cheat.
+const char* const kEDITOR_CHEATS[]={"game.cheat bzbody","game.cheat bztnt","game.cheat bzfree","game.cheat bzradar","game.cheat bzeditor"};
+// The editor host's turn: the editor cheat once at the start (a fresh
+// mission has every cheat off), what to press on screen, and Ctrl+, as in
+// any VRV game.
+void EditorHost() {
+    if(!editorHostShown) {
+        editorHostShown=true;
+        IFace_ConsoleCmd("game.cheat bzeditor");
+        AddToMessagesBox("Map Creator: Ctrl+E opens the editor. Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place.");
+        AddToMessagesBox("Save under your own name (editor top bar, Save). Ctrl+, switches the test cheats if the editor does not open.");
+        VrvLog("Editor host: %s, editor cheat on",GetMissionFilename()?GetMissionFilename():"?");
+    }
+    const bool down=(GetAsyncKeyState(VK_CONTROL)&0x8000) && (GetAsyncKeyState(VK_OEM_COMMA)&0x8000);
+    if(down && !cheatKeyDown) {
+        for(const auto* cheat:kEDITOR_CHEATS) IFace_ConsoleCmd(cheat);
+        AddToMessagesBox("VRV: test cheats switched (bzbody, bztnt, bzfree, bzradar, bzeditor)");
+        VrvLog("Editor host: Ctrl+, switched the test cheats");
+    }
+    cheatKeyDown=down;
+}
 void DLLAPI Setup() {
     using namespace vrv::runtime;
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}
+        // Only the startup mission prepares; every other map naming this DLL
+        // is one being made in the editor.
+        if(mission && *mission && _strnicmp(mission,"vrv_prepare",11)) {editorHost=true;VrvLog("Editor host: %s",mission);return;}
     }
     try {
         // Establish a one-pass return before conversion. A bad optional map
@@ -207,6 +240,7 @@ void DLLAPI Setup() {
     }
 }
 void DLLAPI Update() {
+    if(editorHost) {EditorHost();return;}
     if(returned || !shellReady) return;returned=true;
     // mission.abort/exit open confirmation; mission.reset restarts the map.
     // This reviewed native boundary requests ABORT without a modal dialog.
@@ -232,7 +266,7 @@ EjectKillRetCodes DLLAPI Killed(Handle,Handle) {return DoEjectPilot;}
 const char* DLLAPI Vehicle(int) {return "ivscout";}
 }
 MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
-    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;
+    misnImport=*imports;api={};returned=false;shellReady=false;trip=false;editorHost=false;editorHostShown=false;cheatKeyDown=false;
     api.misnImport=&misnImport;api.version=LATEST_DLL_VERSION;api.VersionModifier=LATEST_DLL_VERSION_MODIFIER;
     api.InitialSetup=Setup;api.Save=Data;api.Load=Data;api.PostLoad=Data;
     api.AddObject=Object;api.DeleteObject=Object;api.Update=Update;api.PostRun=Nop;

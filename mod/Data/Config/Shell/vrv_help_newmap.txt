@@ -1,15 +1,20 @@
-IN THE MAP: CTRL+,  THEN  CTRL+E
-The editor is one of the game's test cheats. Ctrl+, turns VRV's test cheats on (editor, radar, free building, unlimited ammo, invulnerable), Ctrl+E then opens the editor. Ctrl+, again turns them all off. The map tells you this when it starts.
+NEW BLANK MAP: THE EASY START
+"New blank map: every path ready" opens vacuum34's blank: flat ground 4096 m wide, desert light and sky, your scout, no other object. Every path a strategy map needs is already placed in one cluster near the middle: edge_path, Player_1, Enemy_11, hold1-4, 11Patrol1-4, 11MLay1-4, attack1-3 and Capturegoal1-5. You do not have to remember a single name.
+1. The editor is on at once: press Ctrl+E (Ctrl+E again drives your scout, to test as you build).
+2. Save first: Save in the editor's top bar, a NEW name of your own (letters, digits and _ only).
+3. Shape and paint the land (Editor guide, Hotkeys). Keep flat ground for the two bases.
+4. Shift+F9: drag each path to its place (Edit Mode [1]). Player_1 on your base ground, Enemy_11 far from it; edge_path around the playable area, a few cells inside the edge; patrols around the computer's base, MLay at chokepoints, hold and attack between the bases (Shift+F9 guide).
+5. Object tool: scrap pools near each base and in the contested middle, then rocks and buildings.
+6. Save often.
+Playing a map made from the blank needs its strategy DLL and a .inf; VRV will set both for you in a coming build (Repair tells how by hand).
 
-START A MAP
-1. Press "Choose a map in Instant Action". Pick a map close to what you want (size, world, number of bases): the preview shows it. Press Launch.
-2. In the running map press Ctrl+, and then Ctrl+E: the editor opens. Ctrl+E again goes back to driving, so you can test as you build.
-3. First of all press Save in the editor's top bar and give the map a NEW name (letters, digits and _ only). Never save over the original: your copy goes to your own maps folder and the original stays untouched for everyone else.
-4. Shape, paint and place (Editor guide, Hotkeys), then set the paths with Shift+F9 (Shift+F9 guide).
-5. Save often. Quit to the menu and start your map from Instant Action to play it (My maps).
+OPEN AN INSTALLED MAP
+"Open an installed map" opens Instant Action: pick a map close to what you want (the preview shows it) and Launch. In the map press Ctrl+, (VRV's test cheats, the editor among them), then Ctrl+E. Save it under a NEW name: the original stays untouched for everyone else.
 
-GOOD FIRST EDITS
-Move a base, add pools, change textures and sky, add a second route, place more Enemy_ points for FFA.
+KEYS
+Ctrl+,  test cheats on or off (needed for the editor in ordinary maps)
+Ctrl+E  editor on or off
+Shift+F9  the path view;  Shift+F1  back to the cockpit
 
 GUIDES
 The buttons on the left open General BlackDragon's guides on Steam: ODF, Map Settings (TRN), AI plans, Lua, UI and more. A button loads for a moment, opens the page (in the Steam overlay when it is on, otherwise in Steam's browser) and brings you back here.
