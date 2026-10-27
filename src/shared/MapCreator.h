@@ -46,12 +46,14 @@ struct Craft { const char *label; const char *odf; const char *ride; };
 // that craft's saved fields, a wingman's, so only another wingman takes its
 // place there: a Scion scout (a morph tank) broke the map's load ("SAVEGAME
 // CORRUPT AT OFFSET 313", "(morphtank.odf)", game log 2026-10-27). Such a
-// craft is a ride: the map starts in an ISDF scout and the editor's host puts
-// the player into the ride in its first turn (MapPreparation.cpp), named in
-// the map's .inf (Inf, Ride).
+// craft is a ride: the map starts in an ISDF scout and the host puts the
+// player into the ride in its first turn (MapCreatorHost.h), named in the
+// map's .inf (Inf, Ride). Every craft rides: the host takes its VSR variant
+// (<ride>_vsr, VSR's hover physics, as Instant Action's starting craft) when
+// the game has one (T-455).
 static const Craft kCRAFTS[] = {
-	{ "ISDF tank", "player", "" }, { "ISDF scout", "ivscout", "" }, { "Scion scout", "ivscout", "fvscout" },
-	{ "Hadean scout", "evscout", "" }, { "Cerberi scout", "cvscout", "" } };
+	{ "ISDF tank", "player", "ivtank" }, { "ISDF scout", "ivscout", "ivscout" }, { "Scion scout", "ivscout", "fvscout" },
+	{ "Hadean scout", "evscout", "evscout" }, { "Cerberi scout", "cvscout", "cvscout" } };
 template<class T, size_t N> constexpr int Count(const T (&)[N]) { return static_cast<int>(N); }
 
 static const char kTEMPLATE[] = "vrv_new_blank";

@@ -37,16 +37,21 @@ inline bool SandboxMap(const std::string &inf)
 	return Sandbox(inf) || (mission && !_stricmp(mission, (std::string(kTEMPLATE) + ".bzn").c_str()));
 }
 
-// A craft its .bzn cannot hold (kCRAFTS ride): the player starts in an ISDF
-// scout and changes into the ride once. A map saved from the editor already
-// holds the ride, so nothing changes then.
+// The chosen craft (kCRAFTS ride; without one, as the blank, the craft the
+// player sits in), as its VSR variant when the game has one: VRV's crafts
+// drive with VSR's physics, never stock (T-455, T-456). The player changes
+// into it once; a map saved from the editor already holds it.
 inline void RideChosenCraft(const std::string &inf)
 {
-	const std::string ride = Ride(inf);
-	if(ride.empty()) return;
 	const Handle old = GetPlayerHandle();
 	char craft[64] = "";
-	if(!old || !GetObjInfo(old, Get_CFG, craft) || !_stricmp(craft, ride.c_str())) return;
+	if(!old || !GetObjInfo(old, Get_CFG, craft)) return;
+	std::string chosen = Ride(inf);
+	// player.odf is the stock ISDF tank.
+	if(chosen.empty()) chosen = _stricmp(craft, "player") ? craft : "ivtank";
+	const std::string variant = chosen + "_vsr";
+	const std::string ride = DoesODFExist(variant.c_str()) ? variant : chosen;
+	if(!_stricmp(craft, ride.c_str())) return;
 	if(!DoesODFExist(ride.c_str())) { VrvLog("Map Creator: no %s here, the player stays in %s", ride.c_str(), craft); return; }
 	const int team = GetTeamNum(old);
 	Matrix where;

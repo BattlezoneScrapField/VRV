@@ -64,6 +64,11 @@
   test cheats on, puts the player into the chosen craft and resets the
   campaign page. Maps made before keep VrvPrepare.dll, which only hosts the
   editor.
+- Map Creator's crafts drive like VSR's: the first turn puts the player into
+  the chosen craft's VSR variant (`ivtank_vsr`, `ivscout_vsr`,
+  `fvscout_vsr`, ...: VSR's hover physics, as Instant Action's starting
+  craft) when the game has one, else the stock craft. The blank ("New blank
+  map") and maps made before do the same with the craft the player sits in.
 - Map Creator's worlds fill all 16 tile slots of the editor's Texture tool
   (0 to 15; the empty ones showed white). Each world keeps its own and gets
   the game's world textures of the same look, picked by eye: rend7-10 and
