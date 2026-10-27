@@ -109,6 +109,8 @@ void Trip() {
         }
         projected.emplace(vrv::autostart::kFILE,vrv::autostart::File(mode==2?vrv::autostart::Mode::PlayNow:mode==3?vrv::autostart::Mode::MpiNow:vrv::autostart::Mode::None));
         if(const auto* guide=vrv::guides::ForTrip(mode)) {
+            // Logged first: should opening the page end the game, the log names it.
+            VrvLog("Menu trip: opening guide %s (%s)",guide->title,guide->id);
             const char* how=vrv::guides::Open(*guide);
             projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapCreator));
             VrvLog("Menu trip: guide %s (%s) %s",guide->title,guide->id,how?how:"could not be opened");

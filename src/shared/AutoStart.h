@@ -65,12 +65,20 @@ inline bool Armed(const std::string &text) { return text.find("Timer::TimeOut") 
 // screen.
 static const char kENTRY[] = "bzshell_init.cfg";
 enum class Page { Main, MapCreator, MapPool };
+// The engine shows the main screen itself once the shell is built, after
+// this file ran (a pool trip that faded in Instant Action here came back to
+// the main screen, T-438). So another page is reached by a one-shot window
+// this file makes: its timer runs after the engine's own page switch. The
+// file runs once per return, so the window does not fire again later.
 inline std::string Entry(Page page)
 {
-	const std::string init = "Exec(\"bzgame_init.cfg\");\n";
-	if(page == Page::MapCreator) return init + "Cmd(\"iface.fadein ShellVrvMaps\");\n";
-	if(page == Page::MapPool) return init + "Cmd(\"iface.fadein ShellInstant\");\nCmd(\"iface.activate VrvPoolPanel\");\n";
-	return init + "Cmd(\"iface.fadein ShellMain\");\n";
+	std::string text = "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n";
+	if(page == Page::Main) return text;
+	text += "CreateControl(\"VrvReturn\", \"WINDOW\")\n{\n\tGeometry(\"LEFT\", \"TOP\");\n\tSize(1, 1);\n\tStyle(\"TRANSPARENT\", \"INERT\");\n"
+		"\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(600);\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n"
+		"\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvReturn\");\n\t\tFadeOut(\"|ShellMain\");\n";
+	text += page == Page::MapCreator ? "\t\tFadeIn(\"|ShellVrvMaps\");\n" : "\t\tFadeIn(\"|ShellInstant\");\n\t\tActivate(\"|VrvPoolPanel\");\n";
+	return text + "\t}\n}\nCmd(\"iface.activate VrvReturn\");\n";
 }
 
 } }

@@ -47,10 +47,12 @@ int main() {
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
             Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
-            Check(deactivated.size()==16,"all custom controls start inactive");
+            Check(deactivated.size()==19,"all custom controls start inactive");
+    for(const char* row:{"VrvCommand4","VrvCommand0Off","VrvCommand0On"})
+        Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==16,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==19,"every later gameplay tick must be a no-op");
             Check(bindingStages.size()==1,"subsequent ticks do not repeat the binding diagnostic");
             const auto required=resources;
             for(const auto& missing:required) {

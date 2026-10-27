@@ -394,14 +394,16 @@ function ColorGroup([string]$Name, [int[][]]$Rows) {
 	return $out + @("`t}", '}')
 }
 # Rows: text RGB, background RGB, gradient RGB, background alpha.
+# Deep plum, nearly opaque: the page's magenta no longer bleeds through
+# (the owner: darker and more contrast, but not black), with light text.
 $colors.AddRange([string[]](ColorGroup 'VRVTEXT' @(
-	@(222, 208, 226, 34, 6, 30, 58, 10, 50, 200), @(222, 208, 226, 34, 6, 30, 58, 10, 50, 200),
-	@(222, 208, 226, 34, 6, 30, 58, 10, 50, 200), @(222, 208, 226, 34, 6, 30, 58, 10, 50, 200))))
+	@(240, 232, 244, 22, 3, 20, 40, 7, 36, 245), @(240, 232, 244, 22, 3, 20, 40, 7, 36, 245),
+	@(240, 232, 244, 22, 3, 20, 40, 7, 36, 245), @(240, 232, 244, 22, 3, 20, 40, 7, 36, 245))))
 $colors.AddRange([string[]](ColorGroup 'VRVBUTTON' @(
-	@(222, 208, 226, 30, 4, 26, 58, 12, 50, 210), @(255, 240, 250, 150, 0, 75, 90, 0, 45, 230),
-	@(255, 255, 255, 96, 26, 84, 60, 14, 52, 230), @(255, 255, 255, 220, 0, 110, 130, 0, 65, 240),
-	@(150, 140, 155, 30, 20, 30, 20, 14, 20, 200), @(200, 190, 205, 80, 40, 70, 50, 25, 45, 200),
-	@(200, 190, 205, 60, 40, 60, 40, 26, 40, 200), @(220, 210, 225, 100, 60, 90, 60, 36, 54, 200))))
+	@(236, 226, 240, 26, 4, 23, 48, 9, 43, 250), @(255, 245, 252, 150, 0, 75, 96, 0, 48, 255),
+	@(255, 255, 255, 84, 18, 74, 52, 10, 46, 255), @(255, 255, 255, 215, 0, 108, 135, 0, 68, 255),
+	@(150, 140, 155, 26, 18, 26, 18, 12, 18, 240), @(200, 190, 205, 80, 40, 70, 50, 25, 45, 240),
+	@(200, 190, 205, 60, 40, 60, 40, 26, 40, 240), @(220, 210, 225, 100, 60, 90, 60, 36, 54, 240))))
 # The map pool editor's panel: opaque, it covers the Instant Action settings.
 $colors.AddRange([string[]](ColorGroup 'VRVPANEL' @(
 	@(222, 208, 226, 40, 8, 34, 70, 14, 60, 255), @(255, 240, 250, 90, 10, 70, 60, 6, 48, 255),
@@ -418,7 +420,8 @@ Write-Cfg $shellDir 'vrv_mpi_vars.cfg' 'MPI NOW variables (ten slots; 0 is Rando
 # integer keeps its value, so these are 1 from the menu and 0 otherwise.
 $guard = New-Object System.Collections.Generic.List[string]
 $guard.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.play.shell`", 0);", "`tCreateInteger(`"vrv.mpi.shell`", 0);",
-		"`tCreateInteger(`"vrv.play.restored`", 0);", "`tCreateInteger(`"vrv.mpi.restored`", 0);", "`tCreateInteger(`"vrv.play.trip`", 0);", '}'))
+		"`tCreateInteger(`"vrv.play.restored`", 0);", "`tCreateInteger(`"vrv.mpi.restored`", 0);", "`tCreateInteger(`"vrv.play.trip`", 0);",
+		"`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
 Write-Cfg $shellDir 'vrv_menu_guard.cfg' 'run by the mission DLL: 1 when the menu made the preset variables' $guard
 $playPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvPlay' 'Play Presets' 'vrv.play' $playSettings $playPresets 'PLAY NOW' 'VrvPlayNowRoll' 'vrv_help_presets.txt' -Pool)
 # The map pool editor (T-434): a panel over the right half of the Instant
@@ -641,13 +644,18 @@ function MapsSection([string]$Key, [string[]]$Body, [hashtable]$Events = @{}) {
 	}
 	$script:maps.Add("`t`t}")
 }
-# A picked map opens as a single-player mission and Ctrl+E opens the editor
-# (game.cheat bzeditor allows it). The Instant Action list shows every
-# installed map with its preview; FillFromPath (no stock screen uses it)
-# listed nothing here.
-$toInstant = @('Cmd("game.cheat bzeditor");', 'FadeOut("|ShellVrvMaps");', 'FadeIn("|ShellInstant");')
+# A picked map opens as a single-player mission. The editor needs the game's
+# editor cheat: Ctrl+, in the map turns VRV's test cheats on, bzeditor among
+# them, then Ctrl+E opens the editor. "game.cheat bzeditor" switches the
+# cheat (on or off), so the menu does not send it; it marks the start
+# instead (vrv.maps.edit) and the mission tells the player what to press
+# (WorkshopBootstrap.cpp NoteMapCreatorStart). The Instant Action list shows
+# every installed map with its preview; FillFromPath (no stock screen uses
+# it) listed nothing here.
+$toInstant = @('Cmd("vrv.maps.edit 1");', 'FadeOut("|ShellVrvMaps");', 'FadeIn("|ShellInstant");')
 $start = @(Label 'Title' 0 0 620 'Open any installed map, change it and save it under your own name:' 3)
 $start += Press 'Open' 0 18 300 'Choose a map in Instant Action' 'Open' 3 -Blink
+$start += Label 'Keys' 315 18 305 'In the map: Ctrl+,  then  Ctrl+E' 3 'MEDIUM'
 $helpY = 40
 if ($templatesReady) {
 	$start += Label 'TemplatesTitle' 0 40 300 'Or start from a template:' 3
@@ -701,7 +709,7 @@ foreach ($set in $newSettings) {
 	$default = if ($set.Key -eq 'size') { 1 } else { 0 }
 	$mapVars.Add("`tCreateInteger(`"vrv.maps.$($set.Key)`", $default);"); $mapVars.Add("`tSetIntegerRange(`"vrv.maps.$($set.Key)`", 0, $($set.Choices.Count - 1));")
 }
-$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"mymap`");", '}'))
+$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"mymap`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
 Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
 
 # ---------------------------------------------------------------------------

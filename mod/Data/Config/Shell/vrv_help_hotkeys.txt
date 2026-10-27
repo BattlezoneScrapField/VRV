@@ -1,5 +1,8 @@
 MAP EDITOR HOTKEYS (VRV)
 
+FIRST: CTRL+,  THEN  CTRL+E
+Ctrl+, turns the game's test cheats on (the editor among them); only then does Ctrl+E open the editor. Ctrl+, again turns them off.
+
 VRV adds these when the editor opens (Ctrl+E in a running map). Plain number keys and letters stay the game's own, so nothing changes outside the editor.
 
 BRUSH SIZE (height and texture brush together)
@@ -47,6 +50,7 @@ Shift+F9  path view (paths, start points)  -  see "Shift+F9 guide"
 Shift+F1  back to the cockpit view
 
 THE GAME'S OWN KEYS THAT STILL WORK
+Ctrl+,    test cheats on / off (needed for the editor)
 Ctrl+E    open / close the editor
 Ctrl+Z    undo        Ctrl+Y   redo
 Ctrl+S    save game (not the map: save the map with the editor's Save button)

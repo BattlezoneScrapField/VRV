@@ -44,31 +44,43 @@ inline std::string Url(const Guide &guide)
 // The game's own steam_api.dll, through its flat exports and the interface
 // versions battlezone2.exe asks for (SteamClient017, SteamFriends015,
 // SteamUtils009): the Steam overlay, like the stock "View Mod Page" button.
-inline bool OpenInOverlay(const std::string &url)
+// ISteamClient's GetISteamFriends takes the user, the pipe and the version;
+// GetISteamUtils only the pipe and the version (passing the user there made
+// the version a bad pointer and ended the game, T-438). Plain pointers only,
+// so a fault inside Steam ends at the __except, not in the game.
+inline bool OverlayCall(HMODULE steam, const char *url)
 {
-	const HMODULE steam = GetModuleHandleW(L"steam_api.dll");
-	if(!steam) return false;
 	typedef void *(__cdecl *CreateInterface)(const char *);
 	typedef int32_t (__cdecl *Handle)();
-	typedef void *(__cdecl *GetInterface)(void *, int32_t, int32_t, const char *);
+	typedef void *(__cdecl *FriendsOf)(void *, int32_t, int32_t, const char *);
+	typedef void *(__cdecl *UtilsOf)(void *, int32_t, const char *);
 	typedef bool (__cdecl *IsOverlayEnabled)(void *);
 	typedef void (__cdecl *ToWebPage)(void *, const char *);
 	const auto create = reinterpret_cast<CreateInterface>(GetProcAddress(steam, "SteamInternal_CreateInterface"));
 	const auto user = reinterpret_cast<Handle>(GetProcAddress(steam, "SteamAPI_GetHSteamUser"));
 	const auto pipe = reinterpret_cast<Handle>(GetProcAddress(steam, "SteamAPI_GetHSteamPipe"));
-	const auto friendsOf = reinterpret_cast<GetInterface>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamFriends"));
-	const auto utilsOf = reinterpret_cast<GetInterface>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamUtils"));
+	const auto friendsOf = reinterpret_cast<FriendsOf>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamFriends"));
+	const auto utilsOf = reinterpret_cast<UtilsOf>(GetProcAddress(steam, "SteamAPI_ISteamClient_GetISteamUtils"));
 	const auto enabled = reinterpret_cast<IsOverlayEnabled>(GetProcAddress(steam, "SteamAPI_ISteamUtils_IsOverlayEnabled"));
 	const auto open = reinterpret_cast<ToWebPage>(GetProcAddress(steam, "SteamAPI_ISteamFriends_ActivateGameOverlayToWebPage"));
 	if(!create || !user || !pipe || !friendsOf || !utilsOf || !enabled || !open) return false;
-	void *client = create("SteamClient017");
-	const int32_t u = user(), p = pipe();
-	if(!client || !u || !p) return false;
-	void *utils = utilsOf(client, u, p, "SteamUtils009");
-	void *friends = friendsOf(client, u, p, "SteamFriends015");
-	if(!utils || !friends || !enabled(utils)) return false;
-	open(friends, url.c_str());
-	return true;
+	__try
+	{
+		void *client = create("SteamClient017");
+		const int32_t u = user(), p = pipe();
+		if(!client || !u || !p) return false;
+		void *utils = utilsOf(client, p, "SteamUtils009");
+		void *friends = friendsOf(client, u, p, "SteamFriends015");
+		if(!utils || !friends || !enabled(utils)) return false;
+		open(friends, url);
+		return true;
+	}
+	__except(EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+inline bool OpenInOverlay(const std::string &url)
+{
+	const HMODULE steam = GetModuleHandleW(L"steam_api.dll");
+	return steam && OverlayCall(steam, url.c_str());
 }
 
 // How the page was opened, for VRV.log; nullptr when nothing could open it.

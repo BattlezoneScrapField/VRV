@@ -2433,15 +2433,15 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// the log names the state the panel took and changes only when it does.
 	int rows = 0;
 	const char *rowNames[] = { "VrvCommand6", "VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
-		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On" };
+		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On", "VrvCommand4" };
 	for(int i = 0; i < (int)(sizeof(rowNames) / sizeof(rowNames[0])); ++i)
 		if(IFace_IsActive(rowNames[i])) rows |= 1 << i;
 	static int lastRows = -1;
 	if(rows != lastRows)
 	{
 		lastRows = rows;
-		VrvLog("Panel rows: 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d",
-			(rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
+		VrvLog("Panel rows: 4=%d 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d",
+			(rows & 2048) != 0, (rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
 			(rows & 32) != 0, (rows & 64) != 0, (rows & 128) != 0, (rows & 256) != 0, (rows & 512) != 0, (rows & 1024) != 0,
 			m_PanelMode, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
 			CanUseTacticalInput()?1:0,IFace_IsVisible("|CommandPanel")?1:0,IFace_IsVisible("|CommandPanel.Command2")?1:0);

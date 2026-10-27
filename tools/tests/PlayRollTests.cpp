@@ -228,10 +228,19 @@ int main()
 	// The page a menu trip returns to.
 	{
 		using vrv::autostart::Entry; using vrv::autostart::Page;
-		Check(Entry(Page::Main) == "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n" &&
-			Entry(Page::MapCreator).find("Cmd(\"iface.fadein ShellVrvMaps\");") != std::string::npos, "a guide trip returns to Map Creator, others to the main screen");
-		const std::string pool = Entry(Page::MapPool);
-		Check(pool.find("Cmd(\"iface.fadein ShellInstant\");") < pool.find("Cmd(\"iface.activate VrvPoolPanel\");") && pool.find("Cmd(\"iface.activate VrvPoolPanel\");") != std::string::npos,
+		Check(Entry(Page::Main) == "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n", "an ordinary trip returns to the main screen");
+		const std::string creatorEntry = Entry(Page::MapCreator), poolEntry = Entry(Page::MapPool);
+		for(const std::string *e : { &creatorEntry, &poolEntry })
+		{
+			int braces = 0; for(char c : *e) { if(c == '{') ++braces; if(c == '}') --braces; Check(braces >= 0, "the return window's braces never close early"); }
+			Check(braces == 0 && e->find("CreateControl(\"VrvReturn\", \"WINDOW\")") != std::string::npos && e->find("OneShot();") != std::string::npos &&
+				e->find("NotifyParent(\"Timer::TimeOut\", \"Go\");") != std::string::npos && e->find("OnEvent(\"Go\")") != std::string::npos,
+				"another page is reached by a one-shot timer window that handles its own event");
+			Check(e->find("Cmd(\"iface.activate VrvReturn\");") > e->find("CreateControl(\"VrvReturn\""), "the return window is activated after it is made");
+			Check(e->find("Deactivate(\"|VrvReturn\");") < e->find("FadeOut(\"|ShellMain\");"), "the return fires once");
+		}
+		Check(creatorEntry.find("FadeIn(\"|ShellVrvMaps\");") != std::string::npos && creatorEntry.find("VrvPoolPanel") == std::string::npos, "a guide trip returns to Map Creator");
+		Check(poolEntry.find("FadeIn(\"|ShellInstant\");") < poolEntry.find("Activate(\"|VrvPoolPanel\");") && poolEntry.find("Activate(\"|VrvPoolPanel\");") != std::string::npos,
 			"a pool trip returns to Instant Action with the pool editor over it");
 	}
 	// Play Presets map pools (T-434).

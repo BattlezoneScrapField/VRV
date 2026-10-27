@@ -402,6 +402,18 @@ void WritePlayNow()
 }
 }
 
+// A map opened from Map Creator (vrv.maps.edit, set by its buttons): the
+// editor needs the game's editor cheat, which Ctrl+, turns on with VRV's
+// other test cheats (UnitOrders::TestCheats). The cheat is a switch, so the
+// menu never sends it; the player is told what to press.
+static void NoteMapCreatorStart()
+{
+    if(IsNetworkOn() || !vrv::playnow::MenuReady() || IFace_GetInteger("vrv.maps.edit")!=1) return;
+    IFace_SetInteger("vrv.maps.edit",0);
+    AddToMessagesBox("Map Creator: press Ctrl+, (test cheats, the editor among them), then Ctrl+E to open the editor. Save under a new name.");
+    VrvLog("Map Creator: map opened for editing; told the player Ctrl+, then Ctrl+E");
+}
+
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
@@ -409,6 +421,7 @@ bool PrepareWorkshopRuntimeData()
     RemoveStrayProfileFiles();
     WriteShellOptions();
     WritePlayNow();
+    NoteMapCreatorStart();
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
     if(!DoesFileExist("vrv_runtime.list")) {
@@ -683,8 +696,10 @@ void EnsureWorkshopRuntimeUi()
     IFace_Exec(files[2]);
     // The marker is for isolated input diagnosis; this changes no binding.
     LogInputBindings("after UI");
-    for(const auto* name:{"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
-                         "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On",
+    // Every added row: a root loaded here reads as active but is not drawn
+    // until an Activate call, and the panel activates only inactive rows.
+    for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
+                         "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
                          "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the
     // command panel; UnitOrders::JetHud shows it in local games.

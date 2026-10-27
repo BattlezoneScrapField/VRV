@@ -102,6 +102,16 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($orders.Contains('"options.instant.bool29"')) 'UnitOrders.cpp must read options.instant.bool29.'
 	Assert ($orders.Contains('"options.instant.bool23"')) 'UnitOrders.cpp must read options.instant.bool23.'
 	Assert ($orders.Contains('GetAsyncKeyState(')) 'UnitOrders.cpp must read Ctrl for a forced Go To Nav.'
+	# A root loaded by IFace_ExecScaled is active but not drawn until an
+	# Activate call; UpdateCommandPanel activates only a row that reads as
+	# inactive. So the runtime UI deactivates every added row right after
+	# loading it: AutoDeploy (row 4) was left out and never showed (T-438).
+	$bootstrap = [IO.File]::ReadAllText((Join-Path $src 'shared\WorkshopBootstrap.cpp'))
+	$ensure = [regex]::Match($bootstrap, '(?s)void EnsureWorkshopRuntimeUi\(\).*?IFace_Deactivate\(name\);').Value
+	Assert ($ensure -ne '') 'EnsureWorkshopRuntimeUi deactivation list not found.'
+	foreach ($root in @([regex]::Matches($panel, 'CreateControl\("(VrvCommand\w+)", "STATIC"\)') | ForEach-Object { $_.Groups[1].Value })) {
+		Assert ($ensure.Contains('"' + $root + '"')) "Row $root must be deactivated after the runtime UI loads, or its first activation is skipped."
+	}
 	# The game clears the selection when it gives the order, so the forced
 	# mark goes on the Go To order itself (its start or new destination).
 	$fighter = [regex]::Match($orders, '(?s)void UnitOrders::UpdateFighter\(.*?\n\}').Value

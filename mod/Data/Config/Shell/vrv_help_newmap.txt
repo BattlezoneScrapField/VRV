@@ -1,6 +1,9 @@
+IN THE MAP: CTRL+,  THEN  CTRL+E
+The editor is one of the game's test cheats. Ctrl+, turns VRV's test cheats on (editor, radar, free building, unlimited ammo, invulnerable), Ctrl+E then opens the editor. Ctrl+, again turns them all off. The map tells you this when it starts.
+
 START A MAP
 1. Press "Choose a map in Instant Action". Pick a map close to what you want (size, world, number of bases): the preview shows it. Press Launch.
-2. In the running map press Ctrl+E: the editor opens. Ctrl+E again goes back to driving, so you can test as you build.
+2. In the running map press Ctrl+, and then Ctrl+E: the editor opens. Ctrl+E again goes back to driving, so you can test as you build.
 3. First of all press Save in the editor's top bar and give the map a NEW name (letters, digits and _ only). Never save over the original: your copy goes to your own maps folder and the original stays untouched for everyone else.
 4. Shape, paint and place (Editor guide, Hotkeys), then set the paths with Shift+F9 (Shift+F9 guide).
 5. Save often. Quit to the menu and start your map from Instant Action to play it (My maps).
@@ -9,7 +12,6 @@ GOOD FIRST EDITS
 Move a base, add pools, change textures and sky, add a second route, place more Enemy_ points for FFA.
 
 GUIDES
-The buttons on the left open General BlackDragon's guides on Steam: ODF, Map Settings (TRN), AI plans, Lua, UI and more. A button loads for a moment, opens the page in the Steam overlay (Shift+Tab closes it) and brings you back here.
+The buttons on the left open General BlackDragon's guides on Steam: ODF, Map Settings (TRN), AI plans, Lua, UI and more. A button loads for a moment, opens the page (in the Steam overlay when it is on, otherwise in Steam's browser) and brings you back here.
 
 Workshop maps belong to their authors: ask before you publish a changed copy.
-Starter templates (Blank, Duel 1v1, FFA 4, MPI Team, Deathmatch Arena) come with a later VRV build.
