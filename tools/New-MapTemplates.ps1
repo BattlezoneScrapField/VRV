@@ -12,9 +12,9 @@ no other object, on a flat 2048 m terrain (.trn, .ter, .sky, .wat; the .ter sets
 
 Each starter keeps those bytes and changes three strings of the binary BZN
 (version 1196): its own name, its terrain's name and its mission DLL.
-VrvPrepare.dll hosts the editor for maps named vrv_new_* (MapPreparation.cpp:
-editor cheat on, what to press on screen); the source's empty.dll is not a
-file the game has. A binary BZN keeps a string as the records
+Instant.dll plays the blank as a sandbox with VRV's jet, shields and HUD
+(src/shared/MapCreatorHost.h knows it by name; the maps made from it by their
+.inf); the source's empty.dll is not a file the game has. A binary BZN keeps a string as the records
 02 01 00 <length> and 02 <length> 00 <bytes>, the terrain name as one
 100-byte record (02 64 00), and no offsets, so a string may change length.
 #>
@@ -87,7 +87,7 @@ foreach ($starter in $starters) {
 	$name = $starter.Name
 	$data = Set-String $bzn "$sourceName.bzn" "$name.bzn"
 	$data = Set-Terrain $data $sourceName $name
-	$data = Set-String $data 'empty.dll' 'VrvPrepare.dll'
+	$data = Set-String $data 'empty.dll' 'Instant.dll'
 	# The source's craft record is the newer layout that the public 2.0.185
 	# loader rejects ("SAVEGAME CORRUPT ... SeqNo 1"); bzn_compat.py writes the
 	# 2.0.185 layout, as New-WorkshopItem.ps1 does for the owned map pack.

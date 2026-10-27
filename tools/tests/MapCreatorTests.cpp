@@ -27,7 +27,7 @@ static std::string Value(const std::string &trn, const std::string &key)
 
 int main(int argc, char **argv)
 {
-	if(argc != 6) { std::fprintf(stderr, "usage: blank.bzn world.trn outdir blank.ter blank.sky\n"); return 2; }
+	if(argc != 6 && argc != 7) { std::fprintf(stderr, "usage: blank.bzn world.trn outdir blank.ter blank.sky [worlds folder]\n"); return 2; }
 	const std::string blank = Read(argv[1]), world = Read(argv[2]), blankTer = Read(argv[4]), blankSky = Read(argv[5]);
 
 	// Names: a file name the game and its lists take, VRV's own kept VRV's.
@@ -46,7 +46,9 @@ int main(int argc, char **argv)
 		Check(bzn.find(StringRecord(choice.name + ".bzn")) != std::string::npos, "mission file name");
 		Check(bzn.find(std::string("\x02\x64\x00", 3) + choice.name + std::string(100 - choice.name.size(), '\0')) != std::string::npos, "terrain record, zero padded");
 		Check(bzn.find(kTEMPLATE) == std::string::npos, "nothing of the blank's name left");
-		Check(bzn.find(StringRecord("VrvPrepare.dll")) != std::string::npos, "the editor's host runs it");
+		Check(bzn.find(StringRecord("Instant.dll")) != std::string::npos && bzn.find("VrvPrepare") == std::string::npos,
+			"Instant.dll plays it as a sandbox with VRV's core (T-452)");
+		Check(Sandbox(Inf(choice)), "the .inf marks the sandbox");
 		Check(bzn.find(StringRecord(kCRAFTS[craft].odf)) != std::string::npos, "the chosen craft");
 		Check(craft == 0 || bzn.find(StringRecord("player")) == std::string::npos, "the blank's craft replaced");
 		// Only wingmen in the .bzn; another class rides in from the .inf.
@@ -60,6 +62,8 @@ int main(int argc, char **argv)
 	Check(Ride("[DESCRIPTION]\r\nride = \"fvscout\"\r\n").empty(), "a ride outside [VRV] is not one");
 	Check(Ride("[VRV]\r\nride = \"..\\\\x\"\r\n").empty() && Ride("[VRV]\r\nride = \"\"\r\n").empty(), "only a plain ODF name");
 	Check(Ride("[VRV]\nride=fvtank").size() == 6, "LF and no quotes");
+	Check(!Sandbox("[DESCRIPTION]\r\nmissionName = \"x\"\r\n") && !Sandbox("[VRV]\r\nsandbox = 0\r\n") && Sandbox("[VRV]\r\nride = \"fvscout\"\r\nsandbox = 1\r\n"),
+		"only a Map Creator map is a sandbox");
 	Reject([&] { Choice c; c.name = "x"; Bzn("not a map", c); }, "not a BZN");
 	Reject([&] { Choice c; c.name = "x"; Bzn(SetTerrain(blank, kTEMPLATE, "other"), c); }, "blank without its terrain record");
 	Reject([&] { SetString(blank, "player", std::string(256, 'a')); }, "string too long");
@@ -78,6 +82,40 @@ int main(int argc, char **argv)
 		size_t sections = 0;
 		for(size_t at = trn.find("[Size]"); at != std::string::npos; at = trn.find("[Size]", at + 1)) ++sections;
 		Check(sections == 1, "one [Size]");
+	}
+	// T-451: every world's 16 tile slots filled, its own kept, no texture twice.
+	auto Slots = [](const std::string &trn) {
+		std::vector<std::string> slots(kTILE_SLOTS);
+		for(int s = 0; s < kTILE_SLOTS; ++s)
+		{
+			const std::string key = "\nTileTexture" + std::to_string(s) + " ";
+			size_t at = trn.find(key), count = 0;
+			for(size_t k = at; k != std::string::npos; k = trn.find(key, k + 1)) ++count;
+			if(count != 1) return std::vector<std::string>();
+			const size_t open = trn.find('"', at), close = trn.find('"', open + 1);
+			slots[s] = trn.substr(open + 1, close - open - 1);
+		}
+		return slots;
+	};
+	// argv[6]: a folder with the game's own world .trn files (Test-MapCreator.ps1).
+	for(int w = 0; argc > 6 && w < Count(kWORLDS); ++w)
+	{
+		std::ifstream in(std::string(argv[6]) + "\\" + kWORLDS[w].source, std::ios::binary);
+		const std::string own((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		Check(!own.empty(), "the world's own .trn");
+		Choice choice; choice.world = w;
+		const auto slots = Slots(Trn(own, choice));
+		Check(slots.size() == static_cast<size_t>(kTILE_SLOTS), "16 tile slots, each once");
+		for(size_t a = 0; a < slots.size(); ++a) for(size_t b = a + 1; b < slots.size(); ++b) Check(slots[a] != slots[b], "no texture twice");
+	}
+	{
+		Choice choice; choice.world = 4;
+		const auto trn = Trn("[Size]\r\nTile = 1\r\n\r\n[Texture]\r\nTileTexture1 = \"own1.tga\" // \"old.tga\"\r\n//TileTexture2 = \"off.tga\"\r\n"
+			"TileTexture3 = \"own3.tga\"\r\nTileTexture4 = \"metal.tga\"\r\n\r\n[World]\r\nMusicTrack=1\r\n", choice);
+		Check(trn.find("TileTexture1 = \"own1.tga\"") != std::string::npos && trn.find("TileTexture3 = \"own3.tga\"") != std::string::npos, "the world's own slots kept");
+		Check(trn.find("TileTexture0 = \"core_3.tga\"") != std::string::npos && trn.find("TileTexture2 = \"metal5.tga\"") != std::string::npos, "a commented slot is empty and filled");
+		Check(trn.find("\"metal.tga\"") == trn.rfind("\"metal.tga\""), "a texture the world has is not added again");
+		Check(trn.find("TileTexture5 = ") < trn.find("[World]"), "the fill stays inside [Texture]");
 	}
 	{
 		const auto trn = Trn("[Size]\r\nWidth = 4096.0\r\nTile = 3 // a comment\r\ncolor = \"1 2 3 255\"\r\n\r\n[Texture]\r\nTileTexture1 = \"mire.tga\"\r\n", Choice());

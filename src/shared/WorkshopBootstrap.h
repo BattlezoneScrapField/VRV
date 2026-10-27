@@ -7,6 +7,8 @@ bool PrepareWorkshopRuntimeData();
 void EnsureWorkshopRuntimeUi();
 // True once after a map opened from Map Creator started: its test cheats go on.
 bool TakeMapCreatorCheats();
+// A Map Creator map played as a sandbox: the same cheats in its first turn.
+void NoteMapCreatorSandbox();
 // Presentation/input binding only: native packets carry the resulting Jump.
 bool BindNativeJetKeys(int first,int second);
 // End of mission: unmount before releasing files indexed by the engine VFS.

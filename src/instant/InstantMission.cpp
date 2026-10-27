@@ -14,6 +14,8 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/TRNAllies.h"
 #include "../shared/VrvLog.h"
 #include "../shared/VrvTestHooks.h"
+#include "../shared/MapCreatorHost.h"
+#include "../shared/PreparationShell.h"
 
 /*
 InstantMission
@@ -826,9 +828,42 @@ static void BuildPowerupSpots(void)
 	}
 }
 
+// A Map Creator map's first turn: the test cheats on (the editor among them,
+// UnitOrders::TestCheats), the chosen craft, and the menu back on its own
+// page after the map, opened by shell.single.launch (T-450).
+void instantMission::SandboxStart(void)
+{
+	NoteMapCreatorSandbox();
+	vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
+	vrv::mapcreator::RideChosenCraft(vrv::mapcreator::MissionInf());
+	SetScrap(1, 40);
+	AddToMessagesBox("Map Creator: Shift+F9 shows the paths; drag each to its place. Save in the editor's top bar.");
+	VrvLog("Map Creator: %s plays as a sandbox (jet, shields, HUD; no computers, no base, no end)",
+		GetMissionFilename() ? GetMissionFilename() : "?");
+}
+
 void instantMission::DoGenericStrategy()
 {
 	m_TimeCount++;
+
+	if(!m_SandboxKnown)
+	{
+		m_SandboxKnown = true;
+		m_Sandbox = vrv::mapcreator::SandboxMap(vrv::mapcreator::MissionInf());
+	}
+	if(m_Sandbox)
+	{
+		if(!m_StartDone)
+		{
+			m_StartDone = true;
+			SandboxStart();
+		}
+		if(IsAround(m_Player)) GetPosition(m_Player, m_SandboxSpot);
+		// The core runs in the director's turn; with no computer set up it
+		// commands nothing. No powerups, no objectives, no end.
+		m_Cpu.Execute(m_GameTPS);
+		return;
+	}
 
 	if(!m_StartDone)
 	{
@@ -1176,6 +1211,20 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 	}
 
 	// Local m_Player got killed (pilot or snipe). Do respawn as needed
+
+	// A sandbox has no recycler and no end: the pilot comes back where the
+	// player last was.
+	if(m_Sandbox)
+	{
+		Vector Where = GetPositionNear(m_SandboxSpot, 10.0f, 30.0f);
+		Where.y += 30.0f;
+		char PlayerODF[64];
+		PilotODF(PlayerODF, sizeof(PlayerODF), false);
+		Handle PlayerH = BuildObject(PlayerODF, 1, Where);
+		SetAsUser(PlayerH, 1);
+		AddPilotByHandle(PlayerH);
+		return DLLHandled;
+	}
 
 	if(m_CanRespawn && IsAlive(m_Recycler))
 	{

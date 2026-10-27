@@ -25,11 +25,22 @@ namespace vrv { namespace mapcreator {
 // The page's rows (tools/New-MainMenu.ps1 $newSettings has the same choices).
 static const int kSIZES[] = { 1024, 2048, 3072, 4096 };
 static const int kHEIGHTS[] = { 0, 50, 100, 200 };
-struct World { const char *label; const char *source; };
+struct World { const char *label; const char *source; const char *fill; };
 // datapak's world seeds, the Playground's desert and a Mars strategy map.
+// fill: the game's world textures (baked\Worlds) of the same look, picked by
+// eye, for the tile slots the world leaves empty: the editor's Texture tool
+// has 16 (0 to 15) and showed the empty ones white (T-451). Trn gives them to
+// the empty slots in order and keeps the world's own.
 static const World kWORLDS[] = {
-	{ "Desert", "isdf.trn" }, { "Mire", "mire.trn" }, { "Ice", "bane.trn" }, { "Lava", "base_rend.trn" },
-	{ "Dark", "dark.trn" }, { "Moon", "moon.trn" }, { "Pluto", "pluto.trn" }, { "Mars", "rjx-mars.trn" } };
+	{ "Desert", "isdf.trn", "dark4 street_4 wasteland3 wasteland1 wasteland4 titan3 mars7" },
+	{ "Mire", "mire.trn", "grass toxic_2 toxic_8 toxic_9 toxic_3 toxic_4 toxic_5 titan4" },
+	{ "Ice", "bane.trn", "plutoice pluto3 pluto8 pluto9 pluto5 pluto4 wasteland5 wasteland6 dark9" },
+	{ "Lava", "base_rend.trn", "mars5 rend7 rend8 rend9 rend10 rendlava mars6 titan titan2 wasteland2" },
+	{ "Dark", "dark.trn", "core_3 metal5 wasteland2 wasteland6 core_1 metal" },
+	{ "Moon", "moon.trn", "wasteland7 wasteland8 mars4 mars3 dark6 dark3 dark2" },
+	{ "Pluto", "pluto.trn", "plutoice pluto4 pluto5 pluto8 bane4 bane3 wasteland5 wasteland6" },
+	{ "Mars", "rjx-mars.trn", "wasteland1 wasteland3 rend2 rend3 rend7 titan titan3 toxic_1 wasteland4" } };
+static const int kTILE_SLOTS = 16;
 struct Craft { const char *label; const char *odf; const char *ride; };
 // "player" is the blank's own craft (ISDF tank, player.odf). The .bzn holds
 // that craft's saved fields, a wingman's, so only another wingman takes its
@@ -101,11 +112,14 @@ inline std::string SetTerrain(std::string data, const std::string &from, const s
 }
 
 // The map: the blank under its own name and terrain, with the chosen craft.
-// It keeps the blank's mission DLL (VrvPrepare.dll): the game runs it as the
-// editor's host, cheats on and what to press on screen.
+// The blank and the map name Instant.dll, which plays them as a sandbox with
+// VRV's jet, shields and HUD (MapCreatorHost.h, T-452). Maps made before
+// named VrvPrepare.dll, which only hosts the editor.
+static const char kHOST_DLL[] = "Instant.dll";
 inline std::string Bzn(const std::string &blank, const Choice &choice)
 {
 	if(blank.compare(0, 7, "version") != 0) throw std::runtime_error("not a BZN");
+	FindOnce(blank, StringRecord(kHOST_DLL), "host DLL");
 	auto data = SetString(blank, std::string(kTEMPLATE) + ".bzn", choice.name + ".bzn");
 	data = SetTerrain(data, kTEMPLATE, choice.name);
 	const char *odf = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].odf;
@@ -132,11 +146,34 @@ inline std::string Trn(const std::string &world, const Choice &choice)
 	auto Trim = [](const std::string &s) { const size_t a = s.find_first_not_of(" \t"); return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t") - a + 1); };
 	auto Lower = [](std::string s) { for(auto &c : s) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); return s; };
 	std::string tile = "1", color = "\"255 255 255 255\"", out;
-	bool inSize = false, found = false;
+	bool inSize = false, found = false, inTexture = false;
+	// The world's own tile slots and textures, and where its [Texture] ends.
+	bool used[kTILE_SLOTS] = {};
+	std::vector<std::string> names;
+	size_t textureEnd = std::string::npos;
 	for(const auto &line : lines)
 	{
 		const auto trimmed = Trim(line);
-		if(!trimmed.empty() && trimmed[0] == '[') inSize = Lower(trimmed.substr(0, 6)) == "[size]";
+		if(!trimmed.empty() && trimmed[0] == '[')
+		{
+			if(inTexture) textureEnd = out.size();
+			inSize = Lower(trimmed.substr(0, 6)) == "[size]";
+			inTexture = Lower(trimmed.substr(0, 9)) == "[texture]";
+		}
+		if(inTexture)
+		{
+			const size_t eq = trimmed.find('=');
+			const auto key = eq == std::string::npos ? std::string() : Lower(Trim(trimmed.substr(0, eq)));
+			if(key.compare(0, 11, "tiletexture") == 0 && key.size() > 11 && key.size() <= 13 &&
+				key.find_first_not_of("0123456789", 11) == std::string::npos)
+			{
+				const int slot = std::stoi(key.substr(11));
+				if(slot < kTILE_SLOTS) used[slot] = true;
+				const auto value = trimmed.substr(eq + 1);
+				const size_t open = value.find('"'), close = open == std::string::npos ? open : value.find('"', open + 1);
+				if(close != std::string::npos) names.push_back(Lower(value.substr(open + 1, close - open - 1)));
+			}
+		}
 		if(inSize)
 		{
 			found = true;
@@ -155,6 +192,28 @@ inline std::string Trn(const std::string &world, const Choice &choice)
 		out += line + "\r\n";
 	}
 	if(!found) throw std::runtime_error("world without [Size]");
+	if(inTexture) textureEnd = out.size();
+	// The empty slots, from the world's fill, never a texture it already has.
+	std::string fills;
+	int slot = 0;
+	const std::string fill = kWORLDS[Clamp(choice.world, Count(kWORLDS))].fill;
+	for(size_t start = 0; start < fill.size();)
+	{
+		size_t end = fill.find(' ', start);
+		if(end == std::string::npos) end = fill.size();
+		const std::string name = fill.substr(start, end - start) + ".tga";
+		start = end + 1;
+		bool known = false;
+		for(const auto &have : names) known = known || have == name;
+		if(known) continue;
+		while(slot < kTILE_SLOTS && used[slot]) ++slot;
+		if(slot >= kTILE_SLOTS) break;
+		used[slot] = true;
+		names.push_back(name);
+		fills += "TileTexture" + std::to_string(slot) + " = \"" + name + "\"\r\n";
+	}
+	if(textureEnd == std::string::npos) out += "\r\n[Texture]\r\n" + fills;
+	else out.insert(textureEnd, fills);
 	char head[320];
 	std::snprintf(head, sizeof(head), "// VRV Map Creator: %d m, ground at %d m\r\n[Size]\r\nMetersPerGrid = 8.0\r\nHeightGranularity = 0.1\r\n"
 		"MinX = %d.0\r\nMinZ = %d.0\r\nWidth = %d.0\r\nDepth = %d.0\r\nHeight = %d.0\r\nTile = %s\r\nColor = %s\r\n\r\n",
@@ -168,13 +227,14 @@ inline std::string Inf(const Choice &choice)
 {
 	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))];
 	const char *ride = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].ride;
+	// [VRV] sandbox: Instant.dll plays the map as a sandbox (MapCreatorHost.h).
 	return "[DESCRIPTION]\r\nmissionName = \"" + choice.name + "\"\r\nmapLoadTga = \"intro.dds\"\r\n// VRV Map Creator: " +
-		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n" +
-		(*ride ? std::string("\r\n[VRV]\r\nride = \"") + ride + "\"\r\n" : std::string());
+		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n\r\n[VRV]\r\nsandbox = 1\r\n" +
+		(*ride ? std::string("ride = \"") + ride + "\"\r\n" : std::string());
 }
-// The ride an .inf names ([VRV] ride, Inf above): an ODF name of letters,
-// digits and _, or nothing.
-inline std::string Ride(const std::string &inf)
+// A value of an .inf's [VRV] section (Inf above): letters, digits and _, or
+// nothing.
+inline std::string VrvValue(const std::string &inf, const std::string &key)
 {
 	bool section = false;
 	for(size_t start = 0; start < inf.size();)
@@ -185,13 +245,17 @@ inline std::string Ride(const std::string &inf)
 		for(size_t i = start; i < end; ++i) if(inf[i] != ' ' && inf[i] != '\t' && inf[i] != '\r' && inf[i] != '"') line += inf[i];
 		start = end + 1;
 		if(!line.empty() && line[0] == '[') { section = line == "[VRV]"; continue; }
-		if(!section || line.compare(0, 5, "ride=") != 0) continue;
-		const std::string odf = line.substr(5);
-		if(odf.empty() || odf.size() > 31 || odf.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return std::string();
-		return odf;
+		if(!section || line.compare(0, key.size() + 1, key + "=") != 0) continue;
+		const std::string value = line.substr(key.size() + 1);
+		if(value.empty() || value.size() > 31 || value.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) return std::string();
+		return value;
 	}
 	return std::string();
 }
+// The ride an .inf names: an ODF name, or nothing.
+inline std::string Ride(const std::string &inf) { return VrvValue(inf, "ride"); }
+// A Map Creator map, played as a sandbox.
+inline bool Sandbox(const std::string &inf) { return VrvValue(inf, "sandbox") == "1"; }
 
 // The ground: flat at the chosen height. A .ter (version 5) is "TERR", 5,
 // MinX, MinZ, MaxX, MaxZ (int16, in two-metre cells) and one record per

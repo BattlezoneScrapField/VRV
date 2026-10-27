@@ -406,6 +406,14 @@ static void NoteMapCreatorStart()
     mapCreatorCheats=true;
     VrvLog("Map Creator: map opened for editing; test cheats go on in the first turn");
 }
+// A Map Creator map played as a sandbox (InstantMission.cpp): its first turn
+// switches the cheats on the same way.
+void NoteMapCreatorSandbox()
+{
+    if(IsNetworkOn()) return;
+    mapCreatorCheats=true;
+    VrvLog("Map Creator: sandbox map; test cheats go on in the first turn");
+}
 bool TakeMapCreatorCheats()
 {
     const bool take=mapCreatorCheats;

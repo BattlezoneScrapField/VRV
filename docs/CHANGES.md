@@ -54,7 +54,21 @@
   editor's host resets that page like the preparation does, and the menu's
   return closes the campaign page before it shows VRV's page.
 - The editor hotkey list no longer claims a mouse-wheel zoom: the game binds
-  nothing to the wheel there.
+  nothing to the wheel there. Opening the editor now binds the wheel to the
+  game's camera zoom actions (the ones on = and -), still unverified in the
+  editor's camera.
+- A new Map Creator map has VRV's jet, shields and HUD: it names Instant.dll,
+  which plays a map marked `[VRV] sandbox = 1` in its .inf as a sandbox (the
+  core in the director's turn, no computers, no base, no powerups, no end; a
+  dead pilot comes back where the player was). Its first turn switches the
+  test cheats on, puts the player into the chosen craft and resets the
+  campaign page. Maps made before keep VrvPrepare.dll, which only hosts the
+  editor.
+- Map Creator's worlds fill all 16 tile slots of the editor's Texture tool
+  (0 to 15; the empty ones showed white). Each world keeps its own and gets
+  the game's world textures of the same look, picked by eye: rend7-10 and
+  rendlava for Lava, pluto ice for Ice, toxic moss for Mire, wasteland rock
+  and sand for Desert and Mars, and so on.
 - Row 4 AutoDeploy still did not appear for an undeployed recycler. VRV
   recognised the main menu only by a visible Go To Nav row, which the
   recycler greys; its own row 3, Deploy, now counts too. VRV.log's
