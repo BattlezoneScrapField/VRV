@@ -28,8 +28,11 @@ int main() {
     for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
     commandContextCRC[4]=commandCRC[5];
     PublishRows(KEY4,true);TakeQueuedKeys();
-    Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==KEY4,"AutoDeploy queues slot4 before native Hold retires the menu");
-    Check(!RowListed(4),"native Hold still closes the published menu context");
+    const auto epoch=PanelEpoch();
+    Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==KEY4,"AutoDeploy queues slot4 and keeps native dispatch");
+    // The recycler's native slot 4 leaves the menu open; the mission closes it
+    // only while the panel epoch of the captured row is still current (T-488).
+    Check(PanelEpoch()==epoch && RowListed(4),"captured AutoDeploy keeps its panel epoch for the mission's close");
     PublishRows(0,true);TakeQueuedKeys();
     Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==0,"unlisted slot4 remains native Hold/member selection");
     Check(std::strcmp(commandContextNames[0],"control.command.item~.trigger")==0,"tilde observer matches the native SELECT UNIT command");

@@ -1307,8 +1307,9 @@ int main()
 		Check(deployOrders.empty(),"startup, selection and periodic UI updates never deploy a recycler");
 		commandContextCRC[4]=commandCRC[5];
 		Check(!NativeCommandInput(commandCRC[5]),"keyboard AutoDeploy retains original native dispatch");
-		objects[0].selected=false;deployUi.ApplyTacticalInput(30);
+		objects[0].selected=false;commands.clear();deployUi.ApplyTacticalInput(30);
 		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once using the pre-dispatch captured recycler");
+		Check(!commands.empty() && commands.back()=="control.command.cancel","keyboard AutoDeploy closes the command panel (T-488)");
 		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1,"drained slot4 has no implicit retry");
 		objects[0].selected=true;deployUi.UpdateCommandPanel();
 		Check(deployUi.NativeCommandKey(4),"GUI AutoDeploy uses the same published row4 queue");

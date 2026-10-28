@@ -45,7 +45,10 @@ bool NativeCommandInput(unsigned long crc)
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
 		// Capture a published recycler row before native Hold retires the menu.
 		// An unlisted 4 keeps the original Hold/member/submenu behavior.
-		if(crc==commandCRC[5]) vrv::input::QueueKey(4);
+		// The recycler's native slot 4 does nothing, so the menu stays open:
+		// a captured AutoDeploy keeps this panel's epoch for the mission to
+		// close it (T-488), as 6-9 do.
+		if(crc==commandCRC[5] && vrv::input::QueueKey(4)) return false;
 		vrv::input::NativeContextChanged();
 		return false;
 	}
