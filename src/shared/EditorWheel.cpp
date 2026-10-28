@@ -1,0 +1,109 @@
+#include "EditorWheel.h"
+#include "VrvLog.h"
+#include <windows.h>
+#include <atomic>
+#pragma comment(lib, "user32.lib")
+
+namespace vrv { namespace editorwheel {
+
+namespace {
+
+struct State { std::atomic<bool> open{false}; std::atomic<DWORD> thread{0}; };
+State &Shared() { static State state; return state; }
+// A notch is four taps of its key (one tap a notch was a quarter of the
+// zoom the owner wanted, T-459). A tap is pressed for a turn at the default
+// 20 per second (50 ms) and released briefly, so the game's keyboard sees
+// every tap; a fast spin queues at most four notches.
+const UINT kNOTCH = WM_APP + 0x57;
+const UINT kPRESS_MS = 60, kGAP_MS = 40;
+const int kTAPS = 4;
+const int kQUEUE = 4 * kTAPS;
+const WORD kNEARER = 0x0D, kFARTHER = 0x0C; // scan codes of = and -
+
+LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data)
+{
+	if(code == HC_ACTION && message == WM_MOUSEWHEEL && Shared().open.load())
+	{
+		DWORD owner = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &owner);
+		if(owner == GetCurrentProcessId())
+		{
+			const short delta = static_cast<short>(HIWORD(reinterpret_cast<const MSLLHOOKSTRUCT *>(data)->mouseData));
+			if(delta) PostThreadMessageW(GetCurrentThreadId(), kNOTCH, delta > 0 ? 1 : 0, 0);
+		}
+	}
+	return CallNextHookEx(nullptr, code, message, data);
+}
+
+void Key(WORD scan, bool up)
+{
+	INPUT input{};
+	input.type = INPUT_KEYBOARD;
+	input.ki.wVk = scan == kNEARER ? VK_OEM_PLUS : VK_OEM_MINUS;
+	input.ki.wScan = scan;
+	input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+	SendInput(1, &input, sizeof(input));
+}
+
+DWORD WINAPI Loop(void *module)
+{
+	MSG msg;
+	PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // the thread's queue, before Stop can post
+	HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, static_cast<HMODULE>(module), 0);
+	// The one line that tells a live session whether the wheel can work at all.
+	VrvLog("Editor wheel: hook %s%s",hook?"installed":"FAILED",hook?"":" (is the game elevated?)");
+	int queued = 0, notches = 0;
+	WORD down = 0;
+	UINT_PTR timer = 0;
+	auto Step = [&]() {
+		if(down) { Key(down, true); down = 0; }
+		else if(queued) { down = queued > 0 ? kNEARER : kFARTHER; queued += queued > 0 ? -1 : 1; Key(down, false); }
+		// The next step: the tap's release, the next tap, or the end.
+		if(down || queued) { timer = SetTimer(nullptr, timer, down ? kPRESS_MS : kGAP_MS, nullptr); return; }
+		KillTimer(nullptr, timer);
+		timer = 0;
+	};
+	while(hook && GetMessageW(&msg, nullptr, 0, 0) > 0)
+	{
+		if(msg.message == kNOTCH)
+		{
+			// Seen in VRV.log: the hook hears the wheel, the rest is the game's = and -.
+			if(!notches++) VrvLog("Editor wheel: first notch %s, tapping %s",msg.wParam?"up":"down",msg.wParam?"=":"-");
+			queued += msg.wParam ? kTAPS : -kTAPS;
+			if(queued > kQUEUE) queued = kQUEUE;
+			if(queued < -kQUEUE) queued = -kQUEUE;
+			if(!timer) Step();
+		}
+		else if(msg.message == WM_TIMER && msg.wParam == timer) Step();
+	}
+	if(down) Key(down, true);
+	if(timer) KillTimer(nullptr, timer);
+	if(hook) UnhookWindowsHookEx(hook);
+	FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
+}
+
+}
+
+void Update(bool editorOpen)
+{
+	auto &s = Shared();
+	s.open = editorOpen;
+	if(!editorOpen || s.thread.load()) return;
+	HMODULE module = nullptr;
+	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&MouseHook), &module)) return;
+	DWORD id = 0;
+	HANDLE thread = CreateThread(nullptr, 0, Loop, module, 0, &id);
+	if(!thread) { FreeLibrary(module); return; }
+	s.thread = id;
+	CloseHandle(thread);
+	VrvLog("Editor wheel: editor open, hook thread started");
+}
+
+void Stop()
+{
+	auto &s = Shared();
+	s.open = false;
+	if(const DWORD id = s.thread.exchange(0)) {VrvLog("Editor wheel: mission end, hook thread stopped");PostThreadMessageW(id, WM_QUIT, 0, 0);}
+}
+
+} }

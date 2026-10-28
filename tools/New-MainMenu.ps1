@@ -914,10 +914,6 @@ $keys.Add('Bind("+alt Y", "editor.object.mode.eyedrop");')
 $keys.Add('// View: Alt+W wireframe, Alt+1..4 visibility 250/400/600/1000 m.')
 $keys.Add('Bind("+alt W", "editor.camera.wireframe");')
 foreach ($v in @(@(1, 250), @(2, 400), @(3, 600), @(4, 1000))) { $keys.Add("Bind(`"+alt $($v[0])`", `"sky.visibilityrange $($v[1])`");") }
-$keys.Add('// Mouse wheel: the game''s camera zoom actions (its keys = and - stay), T-451.')
-$keys.Add('// Unverified in the editor camera; nothing else uses the wheel by default.')
-$keys.Add('BindDiscrete("zoom_factor_plus", "WheelUp");')
-$keys.Add('BindDiscrete("zoom_factor_minus", "WheelDown");')
 $keys.Add('// Fill the whole map: Alt+F height foreground, Alt+G texture foreground.')
 $keys.Add('Bind("+alt F", "editor.height.fill");')
 $keys.Add('Bind("+alt G", "editor.texture.fill");')
@@ -947,10 +943,12 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Open`")", "`t{", "`t`tActivate(`"|VrvEd
 		'CreateControl("VrvEditorKeysList", "WINDOW")', '{', "`tPos(160, 68);", "`tSize(514, 298);", "`tColorGroup(`"BACKGROUND`");"))
 $enter.AddRange([string[]](Control 'Text' 'LISTBOX' $keyList))
 $enter.AddRange([string[]](Control 'Close' 'BUTTON' $keyClose))
-$enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");'))
+$enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");',
+		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Cmd("iface.activate VrvEditorTabs");'))
 Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
-$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");'))
+$exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
+		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorTabs");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

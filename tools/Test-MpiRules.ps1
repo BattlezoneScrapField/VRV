@@ -100,8 +100,7 @@ Assert ($panelMethod.Contains('if(IFace_IsActive(names[i]) == show)')) 'Stable c
 Assert ($panelMethod.Contains('else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;')) 'Sole-host Recycler must expose the Auto Pod row.'
 $escapeMethod = [regex]::Match($orders, '(?s)bool UnitOrders::EscapeCommand\(.*?\n\}').Value
 Assert ($escapeMethod.Contains('PodToggleRequest() = true;') -and $escapeMethod.Contains('vrv::input::QueuedKeys() & vrv::input::KEY9')) 'MPI key 9 must hand the Auto Pod request to simulation without duplicating the same native press.'
-$clearMethod = [regex]::Match($orders, '(?s)void UnitOrders::ClearTacticalInput\(.*?
-\}').Value
+$clearMethod = [regex]::Match($orders, '(?s)void UnitOrders::ClearTacticalInput\(.*?\r?\n\}').Value
 Assert ($clearMethod.Contains('PodToggleRequest() = false;')) 'Mission reset must clear a pending Auto Pod request.'
 $applyInput=[regex]::Match($orders,'(?s)void UnitOrders::ApplyTacticalInput\(.*?\n\}').Value
 Assert ($applyInput.Contains('if(GetCurWorld() != 0) return;') -and $applyInput.Contains('const bool podRequest=PodToggleRequest();PodToggleRequest()=false;') -and $applyInput.Contains('ToggleAutoPods();')) 'The simulation world must consume the Auto Pod request exactly once.'
@@ -132,8 +131,7 @@ Assert ($nativeJets.Contains('if(GetCurWorld()!=0) return;') -and $nativeJets.Co
     $nativeJets -notmatch 'GiveWeapon|Choose\(|NativeJetNodes|SetVelocity|SetControls|JetKeyState|ImServer|CountPlayers') 'Every player has slot-free native Jet state; mission code only mirrors physics, without borrowing weapons or local input.'
 Assert ($orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'Native loadout planning recognizes inherited special weapons.'
 Assert ($orders.Contains('ret = ret && TransferJets(false, kJET_TRANSFER_INTS);') -and $orders.Contains('if(hasJets && !TransferJets(true, jetInts))') -and
-	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?
-\}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
+	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?\r?\n\}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
 # Shields: the same rules on every machine, every world keeps its own; only
 # the lockstep world builds the glints; a joining player gets every shield
 # with the craft's handles converted.
@@ -319,10 +317,8 @@ bool GetOutputPath(size_t&,wchar_t*);
 		if($orders.Contains($signature)) {$uiImplementation+="`n"+(Method $orders $signature)}
 	}
 	$uiImplementation += "`n" + (Method $orders 'static SoloTacticalCommand CapturePanelCommand(')
-if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
-\}').Value }
-	if($orders.Contains('static bool &MenuCloseRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &MenuCloseRequest\(void\)\s*\{.*?
-\}').Value }
+if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &PodToggleRequest\(void\)\s*\{.*?\r?\n\}').Value }
+	if($orders.Contains('static bool &MenuCloseRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &MenuCloseRequest\(void\)\s*\{.*?\r?\n\}').Value }
 	if($orders.Contains('static int &AutoBuildToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
 	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
 	foreach($name in @('HUNT','DEFEND','SECURE','FORCE_GOTO')) {$uiImplementation += "`n" + [regex]::Match($orders,"(?m)^static const char \*k$($name)_VAR[^\r\n]+;").Value}

@@ -42,6 +42,7 @@ Alt+F     fill the whole map with the height foreground
 Alt+G     fill the whole map with the texture foreground
 
 VIEW
+Wheel     zoom in / out (the same as the game's = and - keys)
 Alt+W     wireframe on/off
 Alt+1     visibility 250 m        Alt+2   400 m
 Alt+3     visibility 600 m        Alt+4   1000 m (see the whole map)

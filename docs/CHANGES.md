@@ -53,10 +53,31 @@
   the main screen: shell.single.launch selects the campaign page. The
   editor's host resets that page like the preparation does, and the menu's
   return closes the campaign page before it shows VRV's page.
-- The editor hotkey list no longer claims a mouse-wheel zoom: the game binds
-  nothing to the wheel there. Opening the editor now binds the wheel to the
-  game's camera zoom actions (the ones on = and -), still unverified in the
-  editor's camera.
+- The mouse wheel zooms the editor's camera, as = and - do. Binding the
+  wheel to the game's zoom actions did nothing in the editor (seen in play),
+  so while the editor is open in a local game and the game has the focus,
+  each notch taps = (up, nearer) or - (down, farther) four times (one tap
+  was too slow) through a low-level
+  mouse hook in a thread of its own (`EditorWheel.h`); the mission's end
+  removes it. Maps made before with VrvPrepare.dll keep = and - only.
+- The editor has a **Sun** and a **Light/Fog** tab (right of Shortcuts),
+  the settings 2.0.206's editor shows, rebuilt on what the 2.0.185 engine
+  has. 185 takes the sun and the fog only as commands, so VRV's sliders move
+  variables of its own and the UI timer sends each change
+  (`EditorEnvironment.h`, `vrv_editor_env.cfg` from
+  `New-EditorEnvironment.ps1`): the sun's place in its day (the engine's
+  angle is the hour of the day in the period's hours, so the slider is one
+  day in degrees, 90 rises, 180 noon, 270 sets, sent again when the speed
+  moves: a fast sun made the slider several days), size in degrees, speed
+  in degrees an hour up to 360 (the engine's period of a whole turn is
+  360 / speed: a period slider moved the sun ten times faster at one end
+  than the other), colour, eight light presets (five set the time of day)
+  and the eight sun textures. The sun keeps to one ring: 185 (and 206) have
+  no command to tilt it. Light/Fog: ambient (shadow) colour, fog colour, fog
+  start and end and the view distance, with eight weather presets. The map's own values cannot be
+  read back, so sliders start at VRV's values and nothing changes until one
+  moves. 206-only settings (separate colour channels, height and local fog,
+  scrolling skies) stay out.
 - A new Map Creator map has VRV's jet, shields and HUD: it names Instant.dll,
   which plays a map marked `[VRV] sandbox = 1` in its .inf as a sandbox (the
   core in the director's turn, no computers, no base, no powerups, no end; a

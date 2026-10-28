@@ -81,6 +81,9 @@ static bool mapCreatorCheats=false; // WorkshopBootstrap: a map opened from Map 
 static bool TakeMapCreatorCheats() { const bool take=mapCreatorCheats; mapCreatorCheats=false; return take; }
 static std::map<std::string,std::string> strings;
 static void IFace_SetString(const char *key,const char *value) { strings[key]=value; }
+static int wheelOpen=-1; // EditorWheel.h: the last editor state the UI tick gave the wheel
+namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wheelOpen=editorOpen?1:0; } } }
+#include "EditorEnvironment.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
 struct MenuOperation {const char *kind,*value;};
@@ -200,6 +203,62 @@ int main(int argc,char **argv) {
         mapCreatorCheats=true; ui.RefreshEscape(); ui.RefreshEscape();
         Check(consoleCommands.size()==5 && consoleCommands[4]=="game.cheat bzeditor","a map from Map Creator gets the cheats once, without Ctrl+,");
         memset(jetKeys,0,sizeof(jetKeys)); consoleCommands.clear(); menu.clear(); activeControls.clear();
+    }
+    {
+        // The mouse wheel zooms only while the editor is open in a local game (T-457).
+        UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); wheelOpen=-1;
+        ui.RefreshEscape();
+        Check(wheelOpen==0,"no editor, no wheel zoom");
+        activeControls.insert("|EditMenu"); ui.RefreshEscape();
+        Check(wheelOpen==1,"the open editor turns the wheel zoom on");
+        network=true; ui.RefreshEscape(); network=false;
+        Check(wheelOpen==0,"a network game keeps the wheel to itself");
+        activeControls.clear(); ui.RefreshEscape();
+        Check(wheelOpen==0,"leaving the editor turns the wheel zoom off");
+        menu.clear();
+    }
+    {
+        // The editor's Sun and Light & Fog windows (T-460, EditorEnvironment.h): VRV's sliders' variables go to
+        // the engine as commands, only after the first look, only what changed, only while VRV's tabs exist.
+        using namespace vrv::editorenv;
+        UnitOrders ui; menu.clear(); menu["options.entered"]=0; activeControls.clear(); consoleCommands.clear();
+        activeControls.insert("|EditMenu"); menu["vrv.editor.sun.angle"]=50; ui.RefreshEscape();
+        Check(consoleCommands.empty(),"an editor without VRV's tabs has no VRV variables to read");
+        for(const auto &s:kSETTINGS) for(int k=0;k<VarCount(s);++k) menu[s.vars[k]]=100;
+        activeControls.insert("|VrvEditorTabs"); ui.RefreshEscape();
+        Check(consoleCommands.empty(),"the first look remembers the sliders and sends nothing (the map's sky stays)");
+        menu["vrv.editor.sun.angle"]=12; ui.RefreshEscape();
+        Check(consoleCommands.size()==1 && consoleCommands[0]=="sun.angle 0.1200",
+            "a moved slider sends its command: 12 degrees of a day of 3.6 hours (100 degrees an hour) are its hour 0.12");
+        ui.RefreshEscape();
+        Check(consoleCommands.size()==1,"a slider left alone sends nothing again");
+        menu["vrv.editor.fog.red"]=255; menu["vrv.editor.fog.green"]=0; menu["vrv.editor.fog.blue"]=255; ui.RefreshEscape();
+        Check(consoleCommands.size()==2 && consoleCommands[1]=="sky.fogColor 255 0 255","a preset's three colour values make one command");
+        menu["vrv.editor.fog.start"]=900; menu["vrv.editor.fog.end"]=300; ui.RefreshEscape();
+        Check(consoleCommands.size()==3 && consoleCommands[2]=="sky.fogRange 900 901","fog never ends before it starts");
+        menu["vrv.editor.sun.red"]=400; menu["vrv.editor.visibility"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==5 && consoleCommands[3]=="sun.color 255 100 100" && consoleCommands[4]=="sky.visibilityRange 50",
+            "values outside a setting's range go at its edge");
+        menu["editor.page"]=kSUN_PAGE; activeControls.insert(kSUN_WINDOW); activeControls.insert(kAIR_WINDOW); ui.RefreshEscape();
+        Check(activeControls.count(kSUN_WINDOW) && !activeControls.count(kAIR_WINDOW),"the Sun tab's page keeps only the Sun window");
+        menu["editor.page"]=3; ui.RefreshEscape();
+        Check(!activeControls.count(kSUN_WINDOW),"a stock tab (Water) hides VRV's window");
+        network=true; menu["vrv.editor.sun.angle"]=70; ui.RefreshEscape(); network=false;
+        Check(consoleCommands.size()==5,"a network game sends nothing");
+        activeControls.erase("|EditMenu"); ui.RefreshEscape(); activeControls.insert("|EditMenu"); menu["vrv.editor.sun.angle"]=33; ui.RefreshEscape();
+        Check(consoleCommands.size()==5,"the editor opened again only remembers the sliders");
+        menu["vrv.editor.sun.angle"]=34; ui.RefreshEscape();
+        Check(consoleCommands.size()==6 && consoleCommands[5]=="sun.angle 0.3400","and sends the next change");
+        menu["vrv.editor.sun.speed"]=240; ui.RefreshEscape();
+        Check(consoleCommands.size()==8 && consoleCommands[6]=="sun.period 1.5000" && consoleCommands[7]=="sun.angle 0.1417",
+            "a sun of 240 degrees an hour turns once in 1.5 real hours, and its place is sent again on that day (T-466)");
+        menu["vrv.editor.sun.angle"]=180; menu["vrv.editor.sun.speed"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==10 && consoleCommands[8]=="sun.period 100000.0000" && consoleCommands[9]=="sun.angle 50000.0000",
+            "speed 0 stands the sun (a period of 100000 hours), noon still half its day");
+        menu["vrv.editor.sun.speed"]=900; menu["vrv.editor.sun.angle"]=400; ui.RefreshEscape();
+        Check(consoleCommands.size()==12 && consoleCommands[10]=="sun.period 1.0000" && consoleCommands[11]=="sun.angle 0.9972",
+            "speed and place stop at their edges: 360 degrees an hour, 359 degrees");
+        menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";
     ClearFile();

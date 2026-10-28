@@ -33,6 +33,7 @@ try {
     if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
     if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $impl+=Method $orders 'bool UnitOrders::ToggleImmediateBuild(' }
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }
+    $impl+="static vrv::editorenv::State s_EditorEnv;`nstatic int s_EditorEnvSent;`n"+(Method $orders 'static void EditorEnvironment(')
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
     $impl+=Method $orders 'void UnitOrders::JetKeys('
     $impl+=Method $orders 'void UnitOrders::TestCheats('

@@ -17,6 +17,8 @@
 #include "CommandMarker.h"
 #include "EngineOrderStream.h"
 #include "RecyclerDeploy.h"
+#include "EditorWheel.h"
+#include "EditorEnvironment.h"
 
 #include <AiCmds.h>
 
@@ -713,6 +715,30 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	return true;
 }
 
+// The editor's Sun and Light & Fog windows (EditorEnvironment.h, local games):
+// only the window of the page VRV's tab chose shows, and each change of their
+// sliders goes to the engine as its command. VRV's variables exist once its
+// tabs do (vrv_editor_env.cfg), so nothing is read before.
+static vrv::editorenv::State s_EditorEnv;
+static int s_EditorEnvSent;
+static void EditorEnvironment(bool editorOpen)
+{
+	using namespace vrv::editorenv;
+	if(!editorOpen || !IFace_IsActive(kTABS + 1))
+	{
+		// A dragged slider sends a command a tick: one line for the whole visit.
+		if(s_EditorEnvSent) VrvLog("Editor: %d sun and fog commands sent", s_EditorEnvSent);
+		s_EditorEnvSent = 0;
+		Reset(s_EditorEnv);
+		return;
+	}
+	const int page = IFace_GetInteger("editor.page");
+	if(page != kSUN_PAGE && IFace_IsActive(kSUN_WINDOW + 1)) IFace_Deactivate(kSUN_WINDOW);
+	if(page != kAIR_PAGE && IFace_IsActive(kAIR_WINDOW + 1)) IFace_Deactivate(kAIR_WINDOW);
+	Step(s_EditorEnv, [](const char *name) { return IFace_GetInteger(name); },
+		[](const char *line) { IFace_ConsoleCmd(line); if(!s_EditorEnvSent++) VrvLog("Editor: first sun or fog change: %s", line); });
+}
+
 // Native escape handlers may already be cached when a mission DLL loads.
 // Observe actual native page changes from an independent UI timer instead of
 // relying on a second definition of EscapePanel replacing those handlers.
@@ -756,6 +782,9 @@ void UnitOrders::RefreshEscape(void)
 	}
 	JetKeys(open);
 	if(!IsNetworkOn()) TestCheats();
+	// The wheel zooms the editor's camera (EditorWheel.h, local games).
+	vrv::editorwheel::Update(!IsNetworkOn() && IFace_IsActive("EditMenu"));
+	EditorEnvironment(!IsNetworkOn() && IFace_IsActive("EditMenu"));
 	if(!open) return;
 	if(!wasOpen && !IsNetworkOn())
 	{

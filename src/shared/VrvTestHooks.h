@@ -236,6 +236,136 @@ static inline void VrvTestVarProbe(int Turn, int TPS)
 	VrvLog("TEST varprobe: before %d, after re-create %d", before, IFace_GetInteger("vrv.orders.podseconds"));
 }
 
+// skyprobe: do the 2.0.185 sky commands the editor's Sun and Sky Colors
+// windows send change the world (T-460)? Every 6 s one step, logged, for
+// screenshots taken between them.
+static inline void VrvTestSkyProbe(int Turn, int TPS)
+{
+	static const char *const kSTEPS[][3] = {
+		{"sky.fogRange 30 80", "sky.fogColor 0 255 0", nullptr},
+		{"sky.fogColor 255 0 255", "sky.color 255 0 0", nullptr},
+		{"sky.fogRange 600 1000", "sky.ambientColor 255 0 0", nullptr},
+		{"sky.ambientColor 0 0 255", "sun.color 255 255 0", nullptr},
+		{"sun.angle 5", "sun.ambientcolor 0 255 0", nullptr},
+		{"sun.angle 85", "sun.size 400", "sun.period 0"},
+		{"sun.textureName coresun.tga", "sun.size 900", nullptr},
+	};
+	static int s_Step = 0;
+	const int count = static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
+	if(s_Step >= count || Turn < (s_Step + 1) * 6 * TPS)
+		return;
+	for(const char *command : kSTEPS[s_Step]) if(command)
+	{
+		IFace_ConsoleCmd(command);
+		VrvLog("TEST skyprobe: step %d at turn %d: %s", s_Step + 1, Turn, command);
+	}
+	++s_Step;
+}
+
+// skysave: where does 2.0.185's sky.save write, and does sky.load bring the
+// saved look back (T-460)? Magenta fog and a low sun are saved, then grey
+// fog, then the saved file is loaded again; the integer variables the
+// Sun window would bind are logged.
+static inline void VrvTestSkySave(int Turn, int TPS)
+{
+	static const char *const kSTEPS[][3] = {
+		{"sky.fogColor 255 0 255", "sky.fogRange 40 200", "sun.angle 10"},
+		{"sky.save vrv_skyprobe", nullptr, nullptr},
+		{"sky.fogColor 128 128 128", "sky.fogRange 600 1000", "sun.angle 80"},
+		{"sky.load vrv_skyprobe", nullptr, nullptr},
+	};
+	static int s_Step = 0;
+	const int count = static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
+	if(s_Step >= count || Turn < (s_Step + 1) * 6 * TPS)
+		return;
+	if(!s_Step)
+		VrvLog("TEST skysave: sun.distance %d, sky.height %d, sky.flags %d, stars.modulate %d", IFace_GetInteger("sun.distance"),
+			IFace_GetInteger("sky.height"), IFace_GetInteger("sky.flags"), IFace_GetInteger("stars.modulate"));
+	for(const char *command : kSTEPS[s_Step]) if(command)
+	{
+		IFace_ConsoleCmd(command);
+		VrvLog("TEST skysave: step %d at turn %d: %s", s_Step + 1, Turn, command);
+	}
+	++s_Step;
+}
+
+// sunangle: what unit 2.0.185's sun.angle takes (T-460, T-466: a fast sun
+// made the editor's slider many turns). A tall building 50 m ahead of the
+// player, black ambient light so its shadow is plain, then one command every
+// 6 s: a day of 24 hours round its hours, then a day of 4 hours at its noon
+// and its sunrise (2 and 1 if the angle is the hour of the period's day; 2
+// and 1 of a 24 h day would be night).
+static inline void VrvTestSunAngle(int Turn, int TPS)
+{
+	static const char *const kANGLES[] = { "sun.period 24", "sun.angle 0", "sun.angle 6", "sun.angle 9", "sun.angle 12",
+		"sun.angle 15", "sun.angle 18", "sun.angle 21", "sun.period 4", "sun.angle 2", "sun.angle 1" };
+	static int s_Step = -1;
+	const int count = static_cast<int>(sizeof(kANGLES) / sizeof(kANGLES[0]));
+	if(s_Step >= count || Turn < (s_Step + 2) * 6 * TPS)
+		return;
+	if(s_Step < 0)
+	{
+		Vector p(0.0f, 0.0f, 0.0f), front(0.0f, 0.0f, 1.0f);
+		GetPosition(GetPlayerHandle(), p);
+		GetFront(GetPlayerHandle(), front);
+		const float x = p.x + front.x * 50.0f, z = p.z + front.z * 50.0f;
+		BuildObject("ibgtow", 0, Vector(x, TerrainFindFloor(x, z), z));
+		for(const char *c : { "sky.ambientColor 40 40 40", "sun.color 255 255 255", "sky.fogRange 800 1000", "sky.visibilityRange 1000" }) IFace_ConsoleCmd(c);
+		VrvLog("TEST sunangle: tower at (%.0f, %.0f), ambient black", x, z);
+		++s_Step;
+		return;
+	}
+	IFace_ConsoleCmd(kANGLES[s_Step]);
+	VrvLog("TEST sunangle: step %d at turn %d: %s", s_Step + 1, Turn, kANGLES[s_Step]);
+	++s_Step;
+}
+
+// editorui: VRV's Sun and Light & Fog windows in the real editor (T-460).
+// Opens the editor (Ctrl+E's action; the editor cheat switched first if that
+// did not open it), shows each window as its tab would and moves its
+// variables as a slider would, every 4 s, for screenshots; the UI timer's
+// bridge logs each command it sends ("Editor: ...").
+static inline void VrvTestEditorUi(int Turn, int TPS)
+{
+	static int s_Step = 0;
+	if(s_Step > 7 || Turn < (s_Step + 2) * 4 * TPS)
+		return;
+	const bool open = IFace_IsActive("EditMenu"), tabs = IFace_IsActive("VrvEditorTabs");
+	VrvLog("TEST editorui: step %d at turn %d, editor %d, tabs %d, sun %d, air %d", s_Step + 1, Turn, open, tabs,
+		IFace_IsActive("VrvEditorSun"), IFace_IsActive("VrvEditorAir"));
+	switch(s_Step++)
+	{
+	case 0: IFace_ConsoleCmd("mission.edit"); break;
+	case 1: if(!open) { IFace_ConsoleCmd("game.cheat bzeditor"); IFace_ConsoleCmd("mission.edit"); } break;
+	case 2:
+		if(!tabs) break;
+		IFace_SetInteger("editor.page", 11);
+		for(const char *w : {"|EditHeight", "|EditColor", "|EditTexture", "|EditSky", "|EditFog"}) IFace_Deactivate(w);
+		IFace_Activate("|VrvEditorSun");
+		break;
+	case 3:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.sun.angle", 8);
+		IFace_SetInteger("vrv.editor.sun.green", 120);
+		IFace_SetInteger("vrv.editor.sun.blue", 60);
+		break;
+	case 4:
+		if(!tabs) break;
+		IFace_SetInteger("editor.page", 12);
+		IFace_Activate("|VrvEditorAir");
+		break;
+	case 5:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.fog.red", 255);
+		IFace_SetInteger("vrv.editor.fog.green", 0);
+		IFace_SetInteger("vrv.editor.fog.start", 50);
+		IFace_SetInteger("vrv.editor.fog.end", 300);
+		break;
+	case 6: if(tabs) IFace_SetInteger("editor.page", 0); break;
+	default: break;
+	}
+}
+
 // wreck: classic wreck boxes (ClassicWrecks.cpp) in front of the player,
 // a new set every 8 s. The first set has a probe turned a quarter about Y
 // (its front is world +X) and spun about world X: its logged axes show
@@ -585,6 +715,26 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wreck") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestWreck(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "skyprobe") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestSkyProbe(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "skysave") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestSkySave(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "editorui") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestEditorUi(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "sunangle") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestSunAngle(Turn, TPS);
 			return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "varprobe") && (TPS > 0))

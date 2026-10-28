@@ -195,6 +195,9 @@ static bool IsHumanTeam(int);
 #include "native_commands_impl.inc"
 static int runtimeReleases;
 static void ReleaseWorkshopRuntimeData() {++runtimeReleases;}
+// EditorWheel.h: the wheel's thread leaves with the mission (T-457).
+static int wheelStops;
+namespace vrv { namespace editorwheel { static void Stop() {++wheelStops;} } }
 struct instantMission {void PostRun();};
 struct Strategy02 {void PostRun();};
 #include "mission_postrun_impl.inc"
@@ -1042,8 +1045,9 @@ int main()
 		Check(ui.NativeCommandKey(7),"an active mission can have native and GUI orders pending at exit");
 		UnitRadio::ObserveSelection({HandleFor(1)});
 		Check(vrv::input::QueuedKeys()!=0&&!SoloTacticalQueue().empty()&&MenuCloseRequest(),"exit fixture contains each pending input carrier");
-		const int releases=runtimeReleases;
+		const int releases=runtimeReleases,stops=wheelStops;
 		if(mpi) {Strategy02 mission;mission.PostRun();} else {instantMission mission;mission.PostRun();}
+		Check(wheelStops==stops+1,"IA and MPI mission end stop the editor wheel's thread before the DLL can go");
 		Check(vrv::input::QueuedKeys()==0&&SoloTacticalQueue().empty()&&PublishedTacticalCommands().empty()&&!MenuCloseRequest(),
 			"IA and MPI mission end clear native keys, selection snapshots and delayed menu closes");
 		Check(RadioSelection().empty()&&runtimeReleases==releases+1,"mission end also clears radio selection and releases runtime data");

@@ -120,6 +120,7 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_mpinow_roll.cfg',
 	'Data/Config/Editor/bzeditor_enter.cfg',
 	'Data/Config/Editor/vrv_editor_keys.cfg',
+	'Data/Config/Editor/vrv_editor_env.cfg',
 	'Data/Config/Editor/bzeditor_exit.cfg',
 	'Data/Config/Editor/vrv_editor_objects.txt',
 	# Map Creator's blank map (New-MapTemplates.ps1, vacuum34's own template).

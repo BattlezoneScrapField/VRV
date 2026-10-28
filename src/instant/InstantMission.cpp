@@ -16,6 +16,7 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/VrvTestHooks.h"
 #include "../shared/MapCreatorHost.h"
 #include "../shared/PreparationShell.h"
+#include "../shared/EditorWheel.h"
 
 /*
 InstantMission
@@ -429,6 +430,7 @@ void instantMission::TestObjectives()
 
 void instantMission::PostRun(void)
 {
+	vrv::editorwheel::Stop();
 	UnitOrders::ClearTacticalInput();
 	UnitRadio::ObserveSelection({});
 	ReleaseWorkshopRuntimeData();
