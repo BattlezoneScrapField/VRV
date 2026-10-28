@@ -156,6 +156,14 @@ void Update(bool editorOpen)
 	VrvLog("Editor wheel: editor open, hook thread started");
 }
 
+float Distance()
+{
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	float distance = -1.0f;
+	if(image && vrv::messages::Readable(image + kZOOM_DISTANCE, 4)) std::memcpy(&distance, image + kZOOM_DISTANCE, 4);
+	return distance;
+}
+
 void Stop()
 {
 	auto &s = Shared();

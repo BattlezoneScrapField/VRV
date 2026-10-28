@@ -31,6 +31,9 @@
 //
 // editorlive: the live brush (EditorBrush.h): a stroke of the editor's own
 // Raise brush (the driver drags the mouse) and its mirror, then Undo (LiveTick).
+//
+// editorchecks: the editor's zoom out past 500 m and Shape's Smooth with the
+// restart that asks nothing (ChecksTick).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <algorithm>
@@ -47,6 +50,7 @@
 #include "EditorEnvironment.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
+#include "EditorWheel.h"
 #include "ProfilePath.h"
 #include "TerrainFile.h"
 #include "VrvLog.h"
@@ -433,6 +437,73 @@ void LiveTick()
 
 void HudTunerTestTick(const char *which); // HudTunerTest.cpp
 
+// editorchecks: the editor's zoom and Shape's Smooth in play (T-503, T-490,
+// T-502), on a saved map. Phase 1 logs the camera's distance, the driver
+// holds - (signal zoom), the distance is logged again (past the stock 500 m)
+// and Rough + is pressed at 100 % (a flat map has nothing to smooth); every
+// press must restart the map without the engine's question (the driver
+// presses nothing, shot-restart shows the screen). Phase 2 logs how rough
+// the ground is and presses Smooth at 100 %, phase 3 logs it again and
+// presses Undo, phase 4 logs it back. Roughness: the mean height step to the
+// mean of the four neighbours, every 8 m over 512 m round the map's centre.
+double Roughness()
+{
+	double sum = 0.0;
+	int n = 0;
+	for(int i = -31; i <= 31; ++i)
+		for(int j = -31; j <= 31; ++j)
+		{
+			const float x = i * 8.0f, z = j * 8.0f, h = TerrainFindFloor(x, z);
+			const float around = (TerrainFindFloor(x + 8.0f, z) + TerrainFindFloor(x - 8.0f, z) + TerrainFindFloor(x, z + 8.0f) + TerrainFindFloor(x, z - 8.0f)) / 4.0f;
+			sum += std::fabs(h - around); ++n;
+		}
+	return sum / n;
+}
+void ChecksTick(const char *which)
+{
+	static std::string s_Phase;
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0;
+	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = 0; VrvLog("TEST %s: tick 0, roughness %.4f m", which, Roughness()); }
+	if(++s_Ticks < 100 || !OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST %s: editor open at tick %d", which, s_Ticks); }
+	const int since = s_Ticks - s_Open;
+	using namespace vrv::editorterrain;
+	auto Press = [&](Action action, const char *next) {
+		Phase(next);
+		IFace_SetInteger(kVARS[kV_ACTION].name, action);
+		Signal("shot-restart");
+		s_Step = 99;
+	};
+	if(s_Phase == "editorchecks")
+	{
+		if(s_Step == 0 && since > 60) { VrvLog("TEST editorchecks: zoom %.1f m, roughness %.4f m", vrv::editorwheel::Distance(), Roughness()); Signal("zoom"); s_Step = 1; }
+		else if(s_Step == 1 && since > 700) { VrvLog("TEST editorchecks: zoom after holding - %.1f m (stock stops at 500)", vrv::editorwheel::Distance()); Signal("shot-zoom"); s_Step = 2; }
+		else if(s_Step == 2 && since > 760)
+		{
+			IFace_SetInteger("vrv.editor.shape.strength", 100);
+			ShowPage(kSHAPE_PAGE, kSHAPE_WINDOW);
+			s_Step = 3;
+		}
+		else if(s_Step == 3 && since > 820) Press(kROUGH_UP, "editorchecks2");
+	}
+	else if(s_Phase == "editorchecks2")
+	{
+		if(s_Step == 0 && since > 60) { VrvLog("TEST editorchecks2: after Rough + 100 %%: roughness %.4f m, zoom %.1f m", Roughness(), vrv::editorwheel::Distance()); Signal("shot-rough"); s_Step = 1; }
+		else if(s_Step == 1 && since > 120) { ShowPage(kSHAPE_PAGE, kSHAPE_WINDOW); Press(kSMOOTH, "editorchecks3"); }
+	}
+	else if(s_Phase == "editorchecks3")
+	{
+		if(s_Step == 0 && since > 60) { VrvLog("TEST editorchecks3: after Smooth 100 %%: roughness %.4f m", Roughness()); Signal("shot-smooth"); s_Step = 1; }
+		else if(s_Step == 1 && since > 120) Press(kUNDO, "editorchecks4");
+	}
+	else if(s_Phase == "editorchecks4" && s_Step == 0 && since > 60)
+	{
+		VrvLog("TEST editorchecks4: after Undo: roughness %.4f m (as after Rough +)", Roughness());
+		Signal("done");
+		s_Step = 99;
+	}
+}
+
 void VrvTestUiTick()
 {
 	static std::string s_Phase;
@@ -445,6 +516,7 @@ void VrvTestUiTick()
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
 	if(!strcmp(which, "editorpages")) { PagesTick(); return; }
 	if(!strcmp(which, "editorlive")) { LiveTick(); return; }
+	if(!strncmp(which, "editorchecks", 12)) { ChecksTick(which); return; }
 	if(strncmp(which, "editormirror", 12)) return;
 	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = s_Wait = 0; s_Ready = s_Phase == "editormirror"; }
 	// After a restart: wait for the map's new ground, at most 3000 ticks;

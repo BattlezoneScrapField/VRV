@@ -25,4 +25,8 @@ void Update(bool editorOpen);
 // the DLL go.
 void Stop();
 
+// The EDITOR camera's distance in metres, for the test build's log; -1 on
+// another engine.
+float Distance();
+
 } }
