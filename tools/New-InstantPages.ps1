@@ -1808,7 +1808,9 @@ CreateControl("VrvShellPlay", "WINDOW")
 	& $blockButton "LandPlay" 5 76 "Play" "vrv.escape.landing" 0
 	& $blockButton "LandOrders" 85 76 "VRV Orders" "vrv.escape.landing" 1
 	& $blockButton "LandHeal" 5 106 "Heal All" "vrv.escape.landing" 2
-	& $blockTitle "Note" 120 "From the next mission. Hover aces: Instant Action, page 2." "TINY"
+	# The block is 200 wide: about 47 TINY characters (the longer note was
+	# cut at "Instant Acti", owner screenshot 28.10.2026).
+	& $blockTitle "Note" 120 "From the next mission. Aces: IA page 2." "TINY"
 	& $blockButton "OpenKeys" 5 136 "Hotkeys >>" $null 0
 	foreach ($page in $ShellPages) {
 		W "`t`tOnEvent(`"Open$page`") { $(Get-ShellOpen $page) }"
