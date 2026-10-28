@@ -1,6 +1,7 @@
 #include "WorkshopBootstrap.h"
 #include "ClassicWrecks.h"
 #include "GaugeHud.h"
+#include "HudTunerHost.h"
 #include "ProfilePath.h"
 #include "TargetHud.h"
 #include "EngineHud.h"
@@ -72,6 +73,8 @@ float LaunchHudScale()
 }
 // The player's target camera view settings (gameprefs.TargetView*, the
 // game's own variables); a value out of reason keeps the game's default.
+// The HUD layout panel's values (HudTunerHost.h) are set only at the
+// mission's first UI tick, after this, so they count here already.
 vrv::hud::TargetView CurrentTargetView()
 {
     auto view=vrv::hud::DefaultTargetView();
@@ -79,8 +82,10 @@ vrv::hud::TargetView CurrentTargetView()
         {"gameprefs.TargetViewWidthMult",&view.widthMult,0.01f,1.0f},{"gameprefs.TargetViewHeightMult",&view.heightMult,0.01f,1.0f},
         {"gameprefs.TargetViewXMult",&view.xMult,0.0f,1.0f},{"gameprefs.TargetViewXDiff",&view.xDiff,-20000.0f,20000.0f},
         {"gameprefs.TargetViewYMult",&view.yMult,0.0f,1.0f},{"gameprefs.TargetViewYDiff",&view.yDiff,-20000.0f,20000.0f}};
+    const auto mine=vrv::hudtune::Stored();
     for(const auto& pref:prefs) {
-        const float value=IFace_GetFloat(pref.name);
+        const auto stored=mine.find(pref.name);
+        const float value=stored!=mine.end()?stored->second:IFace_GetFloat(pref.name);
         if(value>=pref.low && value<=pref.high) *pref.value=value;
     }
     return view;
@@ -393,6 +398,14 @@ void WritePlayNow()
 }
 }
 
+float RuntimeHudScale()
+{
+    const float effective=vrv::hud::EffectiveHudScale(GetModuleHandleW(nullptr));
+    if(effective>0) return effective;
+    const float launch=LaunchHudScale();
+    return launch>0.0f?launch:vrv::hud::UiScale(IFace_GetInteger("options.graphics.gameuiscale"));
+}
+
 // A map opened from Map Creator (vrv.maps.edit, set by its buttons): the
 // editor needs the game's editor cheat. UnitOrders::TestCheats switches all
 // of VRV's test cheats on in the first turn (TakeMapCreatorCheats), so the
@@ -549,8 +562,7 @@ bool PrepareWorkshopRuntimeData()
             const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
-            const float effective=vrv::hud::EffectiveHudScale(GetModuleHandleW(nullptr));
-            const float scale=effective>0?effective:(launch>0.0f)?launch:vrv::hud::UiScale(step);
+            const float scale=RuntimeHudScale();
             for(auto& file:vrv::hud::GaugeHudFiles(scale)) projected.emplace(std::move(file));
             for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
             VrvLog("Native HUD: jet and shield bands, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",

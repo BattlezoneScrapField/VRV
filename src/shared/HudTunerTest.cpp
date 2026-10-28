@@ -1,0 +1,281 @@
+// Test builds only (VRV_TEST_HOOKS): the HUD layout panel (T-468) in the
+// real game, from the UI timer.
+//
+// hudpanel, in play on a sandbox map: logs every row of HudTuner.h and
+// targets the nearest enemy (a neutral tank ahead without one: its camera
+// view shows); the driver moves the mouse with no panel (the craft turns),
+// presses Ctrl+. (the panel opens); the probe presses the panel's +100 of
+// the cockpit radar's width and of the target view's x diff and +0.1 of its
+// width the way its buttons do (the press variable); the driver presses the
+// panel's keys (Down x7, Right, Enter: the cockpit radar's height +10, then
+// Backspace: its group reset), moves the mouse (the craft keeps its
+// heading, the panel's cursor moves), clicks the cockpit radar's +10 height
+// and Close (the panel hides), Ctrl+. again, opens and shuts the Esc menu
+// (the panel steps aside and comes back) and Ctrl+. hides it. Screenshots
+// after each; VRV-hud.txt is logged at the end.
+//
+// hudcursor: what the Esc menu's pause gives the panel (seen 28.10.2026: the
+// game's cursor and its clicks, but no HUD drawn, so no change to watch).
+#ifdef VRV_TEST_HOOKS
+#include <ScriptUtils.h>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include "HudTuner.h"
+#include "ProfilePath.h"
+#include "VrvLog.h"
+
+namespace {
+
+void Signal(const char *name)
+{
+	char dir[512] = "";
+	size_t size = 0;
+	if(getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") != 0 || !dir[0]) return;
+	std::ofstream(std::string(dir) + "\\" + name + ".txt") << name;
+}
+
+float Value(const vrv::hudtune::Row &r) { return r.integer ? static_cast<float>(IFace_GetInteger(r.var)) : IFace_GetFloat(r.var); }
+
+void LogRows(const char *phase)
+{
+	using namespace vrv::hudtune;
+	std::string line;
+	char one[96];
+	for(const Row &r : kROWS)
+	{
+		snprintf(one, sizeof(one), "%s %s %.2f; ", r.group, r.label, Value(r));
+		line += one;
+	}
+	VrvLog("TEST hudpanel %s: panel %s; %s", phase, IFace_IsActive(kWINDOW + 1) ? "shown" : "hidden", line.c_str());
+}
+
+void LogStatus(const char *phase)
+{
+	char status[160] = "";
+	IFace_GetString(vrv::hudtune::kSTATUS_VAR, status, sizeof(status));
+	VrvLog("TEST hudpanel %s: status '%s', cell %d, panel %s, Esc menu %s", phase, status, IFace_GetInteger(vrv::hudtune::kCELL_VAR),
+		IFace_IsActive(vrv::hudtune::kWINDOW + 1) ? "shown" : "hidden", IFace_GetInteger("options.entered") ? "open" : "shut");
+}
+
+// The player's craft's heading, degrees.
+float Heading()
+{
+	Matrix m;
+	GetPosition(GetPlayerHandle(), m);
+	return std::atan2(m.front.x, m.front.z) * 57.2958f;
+}
+
+void CursorProbe()
+{
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	auto state = [](const char *phase) {
+		// (options.pauseentered is no integer: reading it as one ends the game.)
+		VrvLog("TEST hudcursor %s: entered %d, EscapePlay %d, StatusPanel %d, time %.2f", phase, IFace_GetInteger("options.entered"),
+			IFace_IsActive("EscapePlay") ? 1 : 0, IFace_IsActive("StatusPanel") ? 1 : 0, GetTime());
+	};
+	// The Esc menu's pause: its own panel away, the HUD and the layout panel
+	// in, then a click on the cockpit radar's +10 height.
+	if(s_Step == 0 && s_Ticks > 400) { state("start"); Signal("shot-c0"); Signal("esc"); s_Step = 1; }
+	else if(s_Step == 1 && s_Ticks > 470)
+	{
+		state("esc");
+		IFace_Deactivate("EscapePanel");
+		IFace_Activate("StatusPanel");
+		IFace_Exec("vrv_hud_tuner.cfg");
+		IFace_Activate(vrv::hudtune::kWINDOW);
+		s_Step = 2;
+	}
+	else if(s_Step == 2 && s_Ticks > 520) { state("panel in"); Signal("shot-c1"); Signal("click"); s_Step = 3; }
+	else if(s_Step == 3 && s_Ticks > 660)
+	{
+		state("clicked");
+		VrvLog("TEST hudcursor: press %d, cell %d", IFace_GetInteger(vrv::hudtune::kPRESS_VAR), IFace_GetInteger(vrv::hudtune::kCELL_VAR));
+		Signal("shot-c2");
+		IFace_Deactivate(vrv::hudtune::kWINDOW);
+		Signal("esc2");
+		s_Step = 4;
+	}
+	else if(s_Step == 4 && s_Ticks > 760) { state("end"); Signal("shot-c3"); Signal("done"); s_Step = 99; }
+}
+
+void PanelProbe()
+{
+	using namespace vrv::hudtune;
+	static int s_Ticks = 0, s_Step = 0;
+	static float s_Heading = 0.0f;
+	++s_Ticks;
+	// Each step: when (UI ticks of 30 ms) and what.
+	switch(s_Step)
+	{
+	case 0:
+		if(s_Ticks < 400) return;
+		{
+			// A neutral tank ahead when the map has no enemy: a target to view.
+			Handle target = GetNearestEnemy(GetPlayerHandle());
+			if(!target)
+			{
+				Matrix m;
+				GetPosition(GetPlayerHandle(), m);
+				m.posit.x += m.front.x * 60.0f;
+				m.posit.z += m.front.z * 60.0f;
+				m.posit.y = TerrainFindFloor(m.posit.x, m.posit.z) + 1.0f;
+				target = BuildObject("ivtank", 0, m);
+			}
+			char odf[64] = "none";
+			if(target)
+			{
+				SetUserTarget(target);
+				GetObjInfo(target, Get_ODF, odf);
+			}
+			VrvLog("TEST hudpanel: target %s", odf);
+		}
+		LogRows("start");
+		s_Heading = Heading();
+		Signal("shot-start");
+		Signal("mousemove1");
+		break;
+	case 1:
+		if(s_Ticks < 470) return;
+		VrvLog("TEST hudpanel: the mouse with no panel: heading %.1f -> %.1f", s_Heading, Heading());
+		Signal("ctrlperiod1");
+		break;
+	case 2:
+		if(s_Ticks < 530) return;
+		LogRows("Ctrl+.");
+		Signal("shot-panel");
+		if(IFace_IsActive(kWINDOW + 1)) IFace_SetInteger(kPRESS_VAR, PressCode(RowOf("gameprefs.Play_CockpitRadarWidth"), 9));
+		break;
+	case 3:
+		if(s_Ticks < 540) return;
+		if(IFace_IsActive(kWINDOW + 1)) IFace_SetInteger(kPRESS_VAR, PressCode(RowOf("gameprefs.TargetViewXDiff"), 0));
+		break;
+	case 4:
+		if(s_Ticks < 550) return;
+		if(IFace_IsActive(kWINDOW + 1)) IFace_SetInteger(kPRESS_VAR, PressCode(RowOf("gameprefs.TargetViewWidthMult"), 6));
+		break;
+	case 5:
+		if(s_Ticks < 590) return;
+		LogRows("pressed");
+		LogStatus("pressed");
+		Signal("shot-pressed");
+		// The keys: from the first row's +1 seven rows down (the cockpit
+		// radar's height), one step right (+10), Enter.
+		for(int k = 1; k <= 7; ++k)
+		{
+			char name[16];
+			snprintf(name, sizeof(name), "k%02d-down", k);
+			Signal(name);
+		}
+		Signal("k08-right");
+		Signal("k09-enter");
+		break;
+	case 6:
+		if(s_Ticks < 790) return;
+		LogRows("keys");
+		LogStatus("keys");
+		Signal("shot-keys");
+		Signal("k10-back");
+		break;
+	case 7:
+		if(s_Ticks < 860) return;
+		LogRows("Backspace");
+		LogStatus("Backspace");
+		s_Heading = Heading();
+		Signal("mousemove2");
+		break;
+	case 8:
+		if(s_Ticks < 930) return;
+		VrvLog("TEST hudpanel: the mouse with the panel: heading %.1f -> %.1f", s_Heading, Heading());
+		Signal("shot-cursor");
+		// The cockpit radar's +10 height on the owner's screen (HudTunerTests.cpp).
+		Signal("clickat-863-497");
+		break;
+	case 9:
+		if(s_Ticks < 1000) return;
+		LogRows("clicked");
+		LogStatus("clicked");
+		Signal("shot-clicked");
+		Signal("clickat-1650-830"); // Close
+		break;
+	case 10:
+		if(s_Ticks < 1070) return;
+		LogStatus("Close");
+		Signal("shot-closed");
+		Signal("ctrlperiod2");
+		break;
+	case 11:
+		if(s_Ticks < 1130) return;
+		LogStatus("Ctrl+. again");
+		Signal("esc");
+		break;
+	case 12:
+		if(s_Ticks < 1230) return;
+		LogStatus("Esc");
+		Signal("shot-esc");
+		break;
+	case 13:
+		if(s_Ticks < 1310) return;
+		Signal("esc2");
+		break;
+	case 14:
+		if(s_Ticks < 1390) return;
+		LogStatus("Esc again");
+		Signal("shot-after-esc");
+		Signal("ctrlperiod3");
+		break;
+	case 15:
+		if(s_Ticks < 1470) return;
+		{
+			LogRows("Ctrl+. to hide");
+			std::ifstream in(std::filesystem::path(vrv::profile::Folder()) / L"VRV-hud.txt", std::ios::binary);
+			std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			for(char &c : text) if(c == '\n') c = '|';
+			VrvLog("TEST hudpanel: VRV-hud.txt '%s'", text.c_str());
+		}
+		Signal("shot-end");
+		Signal("done");
+		break;
+	default:
+		return;
+	}
+	++s_Step;
+}
+
+// hudmouse: does the mouse still steer the craft while the panel's cursor is
+// on? The heading every 1.5 s, the mouse 100 pixels right and back, without
+// the panel and with it (the turn rate, not the heading: the game's mouse is
+// a stick that keeps its deflection).
+void MouseProbe()
+{
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	static const char *const kSIGNALS[] = { "mouseright1", "mouseleft1", nullptr, "ctrlperiod1", nullptr, "mouseright2", "mouseleft2", nullptr, "ctrlperiod2", "done" };
+	const int count = static_cast<int>(sizeof(kSIGNALS) / sizeof(kSIGNALS[0]));
+	if(s_Step > 0 && s_Step <= count && s_Ticks == 400 + 50 * (s_Step - 1) + 25)
+	{
+		const VehicleControls c = GetControls(GetPlayerHandle());
+		VrvLog("TEST hudmouse %d+: heading %.1f, steer %.3f, pitch %.3f", s_Step - 1, Heading(), c.steer, c.pitch);
+	}
+	if(s_Step >= count || s_Ticks < 400 + 50 * s_Step) return;
+	const VehicleControls c = GetControls(GetPlayerHandle());
+	VrvLog("TEST hudmouse %d: heading %.1f, steer %.3f, pitch %.3f, panel %s", s_Step, Heading(), c.steer, c.pitch,
+		IFace_IsActive(vrv::hudtune::kWINDOW + 1) ? "shown" : "hidden");
+	if(kSIGNALS[s_Step]) Signal(kSIGNALS[s_Step]);
+	++s_Step;
+}
+
+} // namespace
+
+void HudTunerTestTick(const char *which)
+{
+	if(!strcmp(which, "hudmouse")) MouseProbe();
+	else if(!strcmp(which, "hudcursor")) CursorProbe();
+	else if(!strcmp(which, "hudpanel")) PanelProbe();
+}
+#endif

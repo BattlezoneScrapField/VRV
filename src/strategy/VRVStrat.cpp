@@ -3,6 +3,7 @@
 #include "shared/MpiDifficulty.h"
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
+#include "../shared/HudCursor.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
 {
@@ -12,6 +13,7 @@ void Strategy02::ProcessCommand(unsigned long CRC)
 void Strategy02::PostRun(void)
 {
 	vrv::editorwheel::Stop();
+	vrv::hudcursor::Stop();
 	UnitOrders::ClearTacticalInput();
 	UnitRadio::ObserveSelection({});
 	ReleaseWorkshopRuntimeData();

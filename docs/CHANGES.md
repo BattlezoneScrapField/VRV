@@ -118,6 +118,32 @@
   objects again with their labels, until the map restarts. The editor's
   Save keeps the copies (seen in play: saved, restarted, all there). Paths
   and water are not copied.
+- **Ctrl+.** shows the **HUD layout** panel in play (`HudTuner.h`,
+  `vrv_hud_tuner.cfg` from `New-HudTuner.ps1`): the 31 variables the game
+  has for the map radar, the cockpit radar (size, place, colour), the target
+  view, the editor radar and the score and timer, each with -100 -10 -1
+  -0.1 -0.01 +0.01 +0.1 +1 +10 +100 (whole-number rows have no fractions),
+  and a Reset per group to the values the game set at its start. The game
+  reads them every frame, so a press shows at once (seen in play: the
+  cockpit radar grows, the target view moves); the changed ones stay in
+  `VRV-hud.txt` in the profile and come back in every mission. VRV's target
+  bars take the target view at a mission's start, so they follow at the
+  next one. The arrows pick a button (it lights), Enter presses it (held:
+  again), Backspace resets its group. In play the game's interface takes no
+  clicks and its cursor comes only with the Esc menu, whose pause draws no
+  HUD, so the panel brings a cursor of its own (`HudCursor.h`): the game
+  reads the mouse as raw input, which a low-level hook does not stop (the
+  craft still turned), so while the panel shows the game's raw mouse
+  registration is off and comes back as it was when the panel hides or the
+  mission ends; a hook keeps the mouse's messages from the game, moves the
+  Windows cursor inside its window and hands each left click to the button
+  under it, and an arrow in a small window that never takes the focus
+  follows it (seen in play: the craft kept its heading while the mouse
+  moved 600 pixels; +10 and Close worked). The Esc menu hides the panel and
+  it comes back after. The panel is 760 x 300 HUD units (1520 x 600 pixels
+  at hudScale 2) and fits a 1920 x 1080 screen up to hudScale 2.5. The
+  arrow is a window: windowed and borderless show it, exclusive full screen
+  may not.
 - A sandbox map saved under a new name in the editor played as a skirmish
   after its restart (bases, a recycler, computers): the new name has no
   .inf, and the game's file list does not see files saved in this game. The

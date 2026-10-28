@@ -13,4 +13,6 @@ void NoteMapCreatorSandbox();
 bool BindNativeJetKeys(int first,int second);
 // End of mission: unmount before releasing files indexed by the engine VFS.
 void ReleaseWorkshopRuntimeData();
+// The HUD's scale the game runs at: a HUD unit is this many pixels.
+float RuntimeHudScale();
 #endif

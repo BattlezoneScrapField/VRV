@@ -87,6 +87,10 @@ static int wheelOpen=-1; // EditorWheel.h: the last editor state the UI tick gav
 namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wheelOpen=editorOpen?1:0; } } }
 static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI tick gave the Mirror and Shape tabs
 namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
+#include "HudTuner.h"
+static int hudBegins=0,hudKey=-1,hudKeys=-1; // HudTunerHost.h: what the UI tick gave the HUD layout panel
+namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
+    static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
@@ -236,6 +240,28 @@ int main(int argc,char **argv) {
         activeControls.clear(); ui.RefreshEscape();
         Check(terrainOpen==0 && terrainTabs==0,"leaving the editor stops the terrain tools");
         menu.clear();
+    }
+    {
+        // The HUD layout panel (T-468, HudTunerHost.h) sees Ctrl+. in front of the game, network games too:
+        // what it changes is this player's screen only.
+        UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); memset(jetKeys,0,sizeof(jetKeys)); hudKey=-1;
+        ui.RefreshEscape();
+        Check(hudKey==0,"no keys, no Ctrl+.");
+        jetKeys[0x11]=jetKeys[0xBE]=0x8000; ui.RefreshEscape();
+        Check(hudKey==1,"Ctrl+. reaches the HUD layout panel");
+        network=true; ui.RefreshEscape(); network=false;
+        Check(hudKey==1,"a network game keeps Ctrl+. for the panel");
+        gameForeground=false; ui.RefreshEscape(); gameForeground=true;
+        Check(hudKey==0,"Ctrl+. in another window is not the game's");
+        jetKeys[0x11]=0; ui.RefreshEscape();
+        Check(hudKey==0,"a lone . is not Ctrl+.");
+        memset(jetKeys,0,sizeof(jetKeys)); ui.RefreshEscape();
+        Check(hudKeys==0,"no panel keys held");
+        jetKeys[0x26]=jetKeys[0x28]=jetKeys[0x25]=jetKeys[0x27]=jetKeys[0x0D]=jetKeys[0x08]=0x8000; ui.RefreshEscape();
+        Check(hudKeys==63,"the arrows, Enter and Backspace reach the panel");
+        gameForeground=false; ui.RefreshEscape(); gameForeground=true;
+        Check(hudKeys==0,"keys in another window are not the panel's");
+        memset(jetKeys,0,sizeof(jetKeys)); menu.clear();
     }
     {
         // The editor's Sun and Light & Fog windows (T-460, EditorEnvironment.h): VRV's sliders' variables go to

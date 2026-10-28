@@ -67,6 +67,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - Shares Jet/hover ace/Heal All settings; synchronizes Auto Target proposals.
 - Adds debug/release native-stream fixtures and remote-team controller checks.
   Two-client gameplay acceptance remains separate from these component tests.
+- Ctrl+. opens a HUD layout panel in play: radar, target view and score
+  sizes, places and colours change live in ±100 to ±0.01 steps and persist.
+  It brings its own mouse cursor; the craft stops steering while it shows.
 
 ## VRV 0.3.18 — public185 port candidate
 

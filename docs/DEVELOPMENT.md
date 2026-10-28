@@ -139,6 +139,16 @@ DLL's scenarios (`EditorTerrainTest.cpp`, `VRV_SCENARIO`): `editormirror`
 (save, mirror, restart, Relief, Undo on a test map) and `editorobjects`
 (objects built, mirrored, undone, mirrored again, saved and restarted).
 
+`tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
+steps, keys, the file, the click map) in the debug and the release build
+and checks `vrv_hud_tuner.cfg` against it: the file is what
+`New-HudTuner.ps1` writes, every row shows a variable the game has with its
+type, every button sends a step its row takes or its group's Reset, no two
+controls overlap and the DLL looks for each click where the file puts the
+button. In the game the scenarios are `hudpanel` (presses, keys, the mouse,
+clicks, Close and the Esc menu) and `hudmouse` (the craft's heading while
+the mouse moves, without the panel and with it), in `HudTunerTest.cpp`.
+
 `Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
 commit and push, once per clone:

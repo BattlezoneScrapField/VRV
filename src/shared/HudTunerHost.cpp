@@ -1,0 +1,248 @@
+// The HUD layout panel in the game (HudTuner.h): the panel's file, the
+// game's variables and the profile's VRV-hud.txt. The panel's variables
+// exist only once its file has run (reading one before that ends the game),
+// so nothing reads them before the first Ctrl+. of a mission.
+#include <ScriptUtils.h>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include "HudCursor.h"
+#include "HudTuner.h"
+#include "HudTunerHost.h"
+#include "ProfilePath.h"
+#include "VrvLog.h"
+#include "WorkshopBootstrap.h"
+
+namespace vrv { namespace hudtune {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct State
+{
+	bool made = false, keyDown = false, restored = false;
+	bool behindEscape = false;   // shown when the Esc menu opened
+	int row = 0, step = 7;       // the picked button: +1 of the first row
+	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
+	float game[kROW_COUNT] = {}; // the game's values, for Reset
+	Values mine;                  // the player's
+};
+// The game's values as the first mission of this game found them, before VRV
+// set the player's: a later mission may start with the player's still in
+// place, and the mission DLL's own memory ends with each mission.
+static const char kGAME_ENV[] = "VRV_HUD_GAME";
+State &Current() { static State state; return state; }
+
+fs::path File()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	return profile.empty() ? fs::path() : fs::path(profile) / L"VRV-hud.txt";
+}
+void Load(Values &values)
+{
+	values.clear();
+	const fs::path path = File();
+	std::ifstream in(path, std::ios::binary);
+	if(path.empty() || !in) return;
+	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	if(!Parse(text, values)) VrvLog("HUD layout: %ls is not a VRV-hud file, left as it is", path.c_str());
+}
+void Store(const Values &values)
+{
+	const fs::path path = File();
+	if(path.empty()) return;
+	std::ofstream out(path, std::ios::binary | std::ios::trunc);
+	const std::string text = Text(values);
+	if(!out.write(text.data(), static_cast<std::streamsize>(text.size()))) VrvLog("HUD layout: could not write %ls", path.c_str());
+}
+
+float Get(const Row &r) { return r.integer ? static_cast<float>(IFace_GetInteger(r.var)) : IFace_GetFloat(r.var); }
+void Set(const Row &r, float value)
+{
+	if(r.integer) IFace_SetInteger(r.var, static_cast<int>(value >= 0.0f ? value + 0.5f : value - 0.5f));
+	else IFace_SetFloat(r.var, value);
+}
+void Show(const Row &r, float value, char *out, size_t size)
+{
+	if(r.integer) snprintf(out, size, "%d", static_cast<int>(value >= 0.0f ? value + 0.5f : value - 0.5f));
+	else snprintf(out, size, "%.2f", value);
+}
+
+void Press(State &s, int code)
+{
+	char line[160];
+	if(code >= kRESET_BASE && code - kRESET_BASE < kROW_COUNT)
+	{
+		const int first = code - kRESET_BASE;
+		for(int i = 0; i < kROW_COUNT; ++i)
+		{
+			if(!SameGroup(i, first)) continue;
+			Set(kROWS[i], s.game[i]);
+			s.mine.erase(kROWS[i].var);
+		}
+		Store(s.mine);
+		snprintf(line, sizeof(line), "%s: the game's values again.", kROWS[first].group);
+		IFace_SetString(kSTATUS_VAR, line);
+		VrvLog("HUD layout: %s reset to the game's values", kROWS[first].group);
+		return;
+	}
+	int row = 0, step = 0;
+	if(!Decode(code, row, step)) return;
+	const Row &r = kROWS[row];
+	const float before = Get(r), after = Stepped(r, before, step);
+	Set(r, after);
+	s.mine[r.var] = after;
+	Store(s.mine);
+	char was[32], now[32];
+	Show(r, before, was, sizeof(was));
+	Show(r, after, now, sizeof(now));
+	snprintf(line, sizeof(line), "%s %s: %s -> %s (%s).", r.group, r.label, was, now, r.var);
+	IFace_SetString(kSTATUS_VAR, line);
+	VrvLog("HUD layout: %s %s -> %s", r.var, was, now);
+}
+
+// The picked button lit, and named in the status line.
+void ShowPick(State &s)
+{
+	IFace_SetInteger(kCELL_VAR, PressCode(s.row, s.step));
+	const Row &r = kROWS[s.row];
+	char value[32], line[160];
+	Show(r, Get(r), value, sizeof(value));
+	snprintf(line, sizeof(line), "%s %s %s: Enter adds %s%g. Arrows pick a button, Backspace resets %s.", r.group, r.label, value,
+		kSTEPS[s.step] > 0.0f ? "+" : "", kSTEPS[s.step], r.group);
+	IFace_SetString(kSTATUS_VAR, line);
+}
+
+// The panel's keys while it shows (Keys).
+void Keyboard(State &s, const Keys &k)
+{
+	const bool down[6] = { k.up, k.down, k.left, k.right, k.enter, k.back };
+	bool act[6];
+	for(int i = 0; i < 6; ++i) act[i] = Repeats(down[i], s.held[i]);
+	if(act[0] || act[1] || act[2] || act[3])
+	{
+		Pick(s.row, s.step, (act[1] ? 1 : 0) - (act[0] ? 1 : 0), (act[3] ? 1 : 0) - (act[2] ? 1 : 0));
+		ShowPick(s);
+	}
+	if(act[4]) Press(s, PressCode(s.row, s.step));
+	if(act[5] && s.held[5] == 1) Press(s, kRESET_BASE + GroupFirst(s.row));
+}
+
+// A left click of the panel's cursor (HudCursor.h), in the game's client
+// area: the button there, found in the panel's layout at the HUD's scale.
+void Click(State &s, int px, int py, int width, int height)
+{
+	const float scale = RuntimeHudScale();
+	float x = 0.0f, y = 0.0f;
+	ToPanel(px, py, width, height, scale > 0.0f ? scale : 1.0f, x, y);
+	const int code = HitCode(x, y);
+	VrvLog("HUD layout: click at %d %d of %d x %d (panel %.1f %.1f at scale %.2f): button %d", px, py, width, height, x, y, scale, code);
+	if(code == kCLOSE_CODE)
+	{
+		IFace_Deactivate(kWINDOW);
+		return;
+	}
+	int row = 0, step = 0;
+	if(Decode(code, row, step))
+	{
+		s.row = row;
+		s.step = step;
+		IFace_SetInteger(kCELL_VAR, code);
+	}
+	if(code) Press(s, code);
+}
+
+void Restore(State &s)
+{
+	Values game;
+	char text[4096] = "";
+	size_t size = 0;
+	const bool known = getenv_s(&size, text, sizeof(text), kGAME_ENV) == 0 && size > 1 && Parse(text, game);
+	for(int i = 0; i < kROW_COUNT; ++i)
+	{
+		const auto found = game.find(kROWS[i].var);
+		s.game[i] = found != game.end() ? found->second : Get(kROWS[i]);
+	}
+	if(!known)
+	{
+		for(int i = 0; i < kROW_COUNT; ++i) game[kROWS[i].var] = s.game[i];
+		_putenv_s(kGAME_ENV, Text(game).c_str());
+	}
+	Load(s.mine);
+	for(const auto &v : s.mine)
+	{
+		const int row = RowOf(v.first.c_str());
+		if(row >= 0) Set(kROWS[row], v.second);
+	}
+	s.restored = true;
+	if(!s.mine.empty()) VrvLog("HUD layout: %u of the player's values set (VRV-hud.txt)", static_cast<unsigned>(s.mine.size()));
+}
+
+} // namespace
+
+void Begin()
+{
+	State &s = Current();
+	s.made = s.restored = s.behindEscape = false;
+}
+
+void Update(const Keys &keys)
+{
+	State &s = Current();
+	const bool keyDown = keys.toggle;
+	if(!s.restored) Restore(s);
+	// The Esc menu draws over the HUD but under the panel: the panel steps
+	// aside while it is open and comes back after.
+	const bool escape = IFace_GetInteger("options.entered") != 0;
+	if(s.made && escape && IFace_IsActive(kWINDOW + 1))
+	{
+		IFace_Deactivate(kWINDOW);
+		s.behindEscape = true;
+	}
+	else if(s.made && !escape && s.behindEscape)
+	{
+		IFace_Activate(kWINDOW);
+		s.behindEscape = false;
+	}
+	if(keyDown && !s.keyDown && !escape)
+	{
+		if(!s.made)
+		{
+			// At the HUD's scale (a unit is hudScale pixels): at the menus'
+			// the window shrinks in play, its text does not, and in the Esc
+			// menu it grows again.
+			IFace_Exec("vrv_hud_tuner.cfg");
+			s.made = true;
+			ShowPick(s);
+		}
+		if(IFace_IsActive(kWINDOW + 1)) IFace_Deactivate(kWINDOW);
+		else IFace_Activate(kWINDOW);
+	}
+	s.keyDown = keyDown;
+	if(!s.made) return;
+	// The mouse is the panel's while it shows (HudCursor.h).
+	const bool shown = !escape && IFace_IsActive(kWINDOW + 1);
+	vrv::hudcursor::Show(shown);
+	int px = 0, py = 0, width = 0, height = 0;
+	while(vrv::hudcursor::TakeClick(px, py, width, height))
+		if(shown) Click(s, px, py, width, height);
+	if(shown) Keyboard(s, keys);
+	else for(int &h : s.held) h = 0;
+	const int code = IFace_GetInteger(kPRESS_VAR);
+	if(!code) return;
+	IFace_SetInteger(kPRESS_VAR, 0);
+	Press(s, code);
+}
+
+Values Stored()
+{
+	Values values;
+	Load(values);
+	return values;
+}
+
+} }

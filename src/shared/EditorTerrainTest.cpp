@@ -222,6 +222,8 @@ void ObjectsTick(const std::string &phase)
 
 } // namespace
 
+void HudTunerTestTick(const char *which); // HudTunerTest.cpp
+
 void VrvTestUiTick()
 {
 	static std::string s_Phase;
@@ -231,6 +233,7 @@ void VrvTestUiTick()
 	size_t size = 0;
 	if(getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") != 0 || IsNetworkOn()) return;
 	if(!strncmp(which, "editorobjects", 13)) { ObjectsTick(which); return; }
+	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
 	if(strncmp(which, "editormirror", 12)) return;
 	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = s_Wait = 0; s_Ready = s_Phase == "editormirror"; }
 	// After a restart: wait for the map's new ground, at most 3000 ticks;

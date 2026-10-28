@@ -20,6 +20,7 @@
 #include "EditorWheel.h"
 #include "EditorEnvironment.h"
 #include "EditorTerrainHost.h"
+#include "HudTunerHost.h"
 
 #include <AiCmds.h>
 
@@ -152,6 +153,9 @@ static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "scri
 // each a switch of its own, as the owner types them in the console.
 static const char *const kTEST_CHEATS[5] = { "game.cheat bzbody", "game.cheat bztnt", "game.cheat bzfree", "game.cheat bzradar", "game.cheat bzeditor" };
 static const int kVK_COMMA = 0xBC;
+static const int kVK_PERIOD = 0xBE; // Ctrl+.: the HUD layout panel (HudTunerHost.h)
+// The HUD layout panel's keys while it shows.
+static const int kVK_LEFT = 0x25, kVK_UP = 0x26, kVK_RIGHT = 0x27, kVK_DOWN = 0x28, kVK_RETURN = 0x0D, kVK_BACK = 0x08;
 static const int kVK_SHIFT = 0x10;
 static const int kVK_CONTROL = 0x11;
 static const float kCTRL_NAV_SECONDS = 4.0f;
@@ -790,6 +794,21 @@ void UnitOrders::RefreshEscape(void)
 	}
 	JetKeys(open);
 	if(!IsNetworkOn()) { TestCheats(); EditorKey(); }
+	// Ctrl+. and the panel's keys: the HUD layout panel, network games too
+	// (it changes this machine's display only).
+	{
+		const bool front = GameWindowForeground();
+		const auto held = [front](int key) { return front && (JetKeyState(key) & 0x8000) != 0; };
+		vrv::hudtune::Keys keys = {};
+		keys.toggle = held(kVK_CONTROL) && held(kVK_PERIOD);
+		keys.up = held(kVK_UP);
+		keys.down = held(kVK_DOWN);
+		keys.left = held(kVK_LEFT);
+		keys.right = held(kVK_RIGHT);
+		keys.enter = held(kVK_RETURN);
+		keys.back = held(kVK_BACK);
+		vrv::hudtune::Update(keys);
+	}
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	vrv::editorwheel::Update(editing);
@@ -818,6 +837,7 @@ void UnitOrders::Init(void)
 {
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
 	PersistMenuPreferences(); // The engine can reuse the mission object for a new game.
+	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
