@@ -150,8 +150,20 @@
   one line moved 3021 points on each side, two lines 2227 in each quarter,
   eight lines 8806 in each quarter; every moved point stood as high as its
   mirror (0.000 m), and Undo put every point of the map back. The hook is in
-  only while the editor is open with Live brush on. The colour and texture
-  brushes are not copied live yet.
+  only while the editor is open with Live brush on.
+- **Live brush** also copies the editor's **Color** and **Texture** brushes
+  (T-486). Both pages call their brush the same way as Height, through
+  their own pointer; VRV hooks all three while Live brush is on. A colour
+  copy takes its source point's colour (between four points: channel by
+  channel), a texture copy the weight of the stroke's texture layer, and
+  each block of 16 cells a texture copy writes takes that layer's tile of
+  its source block, as the brush gives its own blocks. The old values go
+  into the stroke's own undo record first, so Ctrl+Z takes the copies back.
+  The line "Live brush (VRV)" shows under all three pages. Seen in play
+  (`editorlive`, `VRV_LIVE_PAGE=colour|texture`, duel_map_9): a magenta
+  stroke and a layer 1 tile 7 stroke each moved the same points on both
+  sides, every one equal to its mirror (0 of 255), no block with another
+  tile than its mirror's, and Undo put them all back. 0.2-0.3 ms a touch.
 - **VRV Hotkeys** (`vrv_escape_keys.cfg`, `Write-EscapeKeys` in
   `New-InstantPages.ps1`): a page of the Esc menu, **Hotkeys >>** in the
   Play page's block next to Jet >>, page 6 of `UnitOrders::EscapeCommand`

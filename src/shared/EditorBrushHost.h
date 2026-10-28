@@ -14,16 +14,25 @@ struct Live
 	int count = 1, seam = 0;
 	int minX = 0, minZ = 0, width = 0, depth = 0;
 };
-// The hook on the editor's height brush is in while live is on and out
-// otherwise. Also logs the stroke the brush finished since the last tick.
+// The hooks on the editor's height, colour and texture brushes are in while
+// live is on and out otherwise. Also logs the stroke the brush finished
+// since the last tick.
 void SetLive(const Live &live);
 
 // The hook out at a mission's end.
 void Release();
 
 // What the brush did while live, for the test build's log: its touches and
-// copies since the game started, and the cells of the last touch.
-struct Seen { unsigned touches = 0, copied = 0; int last[4] = {}; };
+// copies since the game started, the cells of the last touch and the
+// texture of the last texture stroke.
+struct Seen { unsigned touches = 0, copied = 0; int last[4] = {}; int texture = -1; };
 const Seen &Watched();
+
+// A point's colour (0xAARRGGBB) and a texture's weight there (0..255), by
+// the editor's own calls, for the test build; false on another engine.
+bool PointColour(int x, int z, unsigned &colour);
+bool PointWeight(int x, int z, int texture, int &weight);
+// The tile (0-15) a texture layer has in the block of 16 cells round a point.
+bool PointTile(int x, int z, int layer, int &tile);
 
 } }

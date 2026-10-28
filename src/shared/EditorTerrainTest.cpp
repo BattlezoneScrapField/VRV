@@ -255,30 +255,57 @@ void PagesTick()
 	if(s_Shown == count && since == 60 + 90 * count) { Signal("done"); ++s_Shown; }
 }
 
-// editorlive: how the ground moved since `before` (every point of the map):
-// the points that moved in each quarter, the most, and the worst difference
-// of a moved point from its mirror across the north-south line (and with
-// an even count of lines across the east-west one too).
-void LiveCompare(const char *phase, const vrv::terrain::Grid &m, const std::vector<float> &before, int lines)
+// editorlive: a point's value on the brush's page (0 height, 1 colour, 2 a
+// texture's weight), a colour packed whole; and how far two values are
+// apart (a colour: its most different channel).
+double LiveValue(int page, int texture, int x, int z)
 {
-	long long moved[4] = {};
-	float most = 0.0f, worst = 0.0f;
+	if(page == 1) { unsigned c = 0; return vrv::editorbrush::PointColour(x, z, c) ? static_cast<double>(c) : 0.0; }
+	if(page == 2) { int w = 0; return vrv::editorbrush::PointWeight(x, z, texture, w) ? static_cast<double>(w) : 0.0; }
+	return TerrainFindFloor(x * 2.0f, z * 2.0f);
+}
+double LiveApart(int page, double a, double b)
+{
+	if(page != 1) return std::fabs(a - b);
+	const unsigned ca = static_cast<unsigned>(a), cb = static_cast<unsigned>(b);
+	int most = 0;
+	for(int shift = 0; shift < 32; shift += 8) most = std::max(most, std::abs(static_cast<int>((ca >> shift) & 0xff) - static_cast<int>((cb >> shift) & 0xff)));
+	return most;
+}
+
+// editorlive: how the page's values moved since `before` (every point of
+// the map): the points that moved in each quarter, the most, and the worst
+// difference of a moved point from its mirror across the north-south line
+// (and with an even count of lines across the east-west one too).
+void LiveCompare(const char *phase, const vrv::terrain::Grid &m, const std::vector<double> &before, int lines, int page, int texture)
+{
+	long long moved[4] = {}, tilesApart = 0;
+	double most = 0.0, worst = 0.0;
+	const double still = page == 0 ? 0.01 : 0.5;
 	for(int j = 0; j < m.depth; ++j)
 		for(int i = 0; i < m.width; ++i)
 		{
-			const float x = (m.minX + i) * 2.0f, z = (m.minZ + j) * 2.0f, h = TerrainFindFloor(x, z), d = h - before[m.At(i, j)];
-			if(std::fabs(d) < 0.01f) continue;
+			const int x = m.minX + i, z = m.minZ + j;
+			const double v = LiveValue(page, texture, x, z), d = LiveApart(page, v, before[m.At(i, j)]);
+			if(d < still) continue;
 			++moved[(2 * i < m.width ? 0 : 2) + (2 * j < m.depth ? 0 : 1)];
-			most = std::max(most, std::fabs(d));
-			worst = std::max(worst, std::fabs(h - TerrainFindFloor((m.minX + m.width - 1 - i) * 2.0f, z)));
-			if(lines % 2 == 0) worst = std::max(worst, std::fabs(h - TerrainFindFloor(x, (m.minZ + m.depth - 1 - j) * 2.0f)));
+			most = std::max(most, d);
+			worst = std::max(worst, LiveApart(page, v, LiveValue(page, texture, m.minX + m.width - 1 - i, z)));
+			if(lines % 2 == 0) worst = std::max(worst, LiveApart(page, v, LiveValue(page, texture, x, m.minZ + m.depth - 1 - j)));
+			// A texture's weight shows the layer's tile of its block: the
+			// mirror's block should hold the same one.
+			int tile = 0, mirrored = 0;
+			if(page == 2 && vrv::editorbrush::PointTile(x, z, texture, tile) &&
+			   vrv::editorbrush::PointTile(m.minX + m.width - 1 - i, z, texture, mirrored) && tile != mirrored) ++tilesApart;
 		}
+	if(page == 2) VrvLog("TEST editorlive %s: layer %d, %lld moved points whose mirror's block has another tile", phase, texture, tilesApart);
 	const vrv::editorbrush::Seen &seen = vrv::editorbrush::Watched();
 	char line[64] = "";
 	IFace_GetString(vrv::editorterrain::kLIVE_VAR, line, sizeof(line));
 	VrvLog("TEST editorlive %s: page %d, line %s '%s'", phase, IFace_GetInteger("editor.page"), IFace_IsActive(vrv::editorterrain::kLIVE_WINDOW + 1) ? "shown" : "hidden", line);
-	VrvLog("TEST editorlive %s: points moved SW %lld NW %lld SE %lld NE %lld, most %.2f m; worst against its mirror %.3f m; %u touches, %u copied, last cells %d..%d x %d..%d",
-		phase, moved[0], moved[1], moved[2], moved[3], most, worst, seen.touches, seen.copied, seen.last[0], seen.last[2], seen.last[1], seen.last[3]);
+	VrvLog("TEST editorlive %s: %s; points moved SW %lld NW %lld SE %lld NE %lld, most %.2f; worst against its mirror %.3f; %u touches, %u copied, last cells %d..%d x %d..%d",
+		phase, page == 1 ? "colour (channel 0-255)" : page == 2 ? "texture weight (0-255)" : "height (m)", moved[0], moved[1], moved[2], moved[3], most, worst,
+		seen.touches, seen.copied, seen.last[0], seen.last[2], seen.last[1], seen.last[3]);
 }
 
 // editorlive (T-476): opens the editor on its Height page in Raise, turns
@@ -286,39 +313,88 @@ void LiveCompare(const char *phase, const vrv::terrain::Grid &m, const std::vect
 // seam north), keeps every point's ground, asks the driver for a stroke
 // with the left button (drag), logs how the ground moved in each quarter
 // and against its mirror, then runs the editor's Undo and logs the ground
-// against the kept one.
+// against the kept one. VRV_LIVE_PAGE=colour or texture does the same on
+// the Color page (Paint, magenta) or the Texture page (Paint, layer 1, tile
+// 7): the colours, or layer 1's weights, of the map's middle are kept and
+// compared instead, and each moved point's block tile against its
+// mirror's (T-486).
 void LiveTick()
 {
-	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0, s_Quiet = 0, s_Lines = 1;
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0, s_Quiet = 0, s_Lines = 1, s_Page = 0;
 	static unsigned s_Seen = 0;
 	static vrv::terrain::Grid s_Map; // the map's points, bounds only
-	static std::vector<float> s_Before;
+	static std::vector<double> s_Before[4]; // by texture layer (the texture page keeps layer 1)
 	++s_Ticks;
 	if(!OpenEditor(s_Ticks, s_Asked)) return;
 	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorlive: editor open at tick %d", s_Ticks); }
 	const int since = s_Ticks - s_Open;
+	// Compares with the kept values of the texture the stroke painted.
+	const auto Compare = [](const char *phase) {
+		const int t = s_Page != 2 ? 0 : vrv::editorbrush::Watched().texture;
+		if(t < 0 || t > 3 || s_Before[t].empty()) VrvLog("TEST editorlive %s: texture %d is not one of those kept", phase, t);
+		else LiveCompare(phase, s_Map, s_Before[t], s_Lines, s_Page, t);
+	};
 	if(s_Step == 0 && since > 60)
 	{
-		char lines[8] = "";
+		char lines[8] = "", page[16] = "";
 		size_t size = 0;
 		if(getenv_s(&size, lines, sizeof(lines), "VRV_LIVE_LINES") == 0 && lines[0] >= '1' && lines[0] <= '8') s_Lines = lines[0] - '0';
+		if(getenv_s(&size, page, sizeof(page), "VRV_LIVE_PAGE") == 0) s_Page = !strcmp(page, "colour") ? 1 : !strcmp(page, "texture") ? 2 : 0;
 		IFace_SetInteger("vrv.editor.sym.mirror", 1);
 		IFace_SetInteger("vrv.editor.sym.count", s_Lines);
 		IFace_SetInteger("vrv.editor.sym.seam", 0);
 		IFace_SetInteger("vrv.editor.sym.live", 1);
-		IFace_SetInteger("editor.height.mode.value", 2);
-		IFace_ConsoleCmd("editor.height.mode.raise");
+		// Paint (mode 0; the page opens in Eyedrop), the colour magenta.
+		if(s_Page == 1)
+		{
+			ShowPage(1, "|EditColor");
+			for(const char *c : { "editor.color.foreground.red 255", "editor.color.foreground.green 0", "editor.color.foreground.blue 255",
+				"editor.color.mode.value 0", "editor.color.mode.paint" }) IFace_ConsoleCmd(c);
+		}
+		else if(s_Page == 2)
+		{
+			ShowPage(2, "|EditTexture");
+			// Layer 1 (layer 0 is full everywhere), tile 7.
+			for(const char *c : { "editor.texture.layer 1", "editor.texture.index 7", "editor.texture.mode.value 0", "editor.texture.mode.paint" })
+				IFace_ConsoleCmd(c);
+		}
+		else
+		{
+			IFace_SetInteger("editor.height.mode.value", 2);
+			IFace_ConsoleCmd("editor.height.mode.raise");
+		}
 		s_Step = 1;
 	}
 	else if(s_Step == 1 && since > 120)
 	{
 		s_Map = vrv::brush::Bounds(GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
 		if(s_Map.width < 2 || s_Map.depth < 2 || s_Map.Count() > 4u * 1024u * 1024u) { VrvLog("TEST editorlive: no map (%dx%d)", s_Map.width, s_Map.depth); Signal("done"); s_Step = 99; return; }
-		s_Before.resize(s_Map.Count());
-		for(int j = 0; j < s_Map.depth; ++j)
-			for(int i = 0; i < s_Map.width; ++i) s_Before[s_Map.At(i, j)] = TerrainFindFloor((s_Map.minX + i) * 2.0f, (s_Map.minZ + j) * 2.0f);
-		VrvLog("TEST editorlive: map cells %d..%d x %d..%d kept; live %d", s_Map.minX, s_Map.minX + s_Map.width - 1, s_Map.minZ,
-			s_Map.minZ + s_Map.depth - 1, IFace_GetInteger("vrv.editor.sym.live"));
+		// The colour and texture pages read each point through the editor
+		// (a texture weight ~20 us): keep only the middle 320 x 320 cells,
+		// symmetric round the map's middle so its mirror lines stay, and
+		// only layer 1, the one painted. A whole map froze the game for a
+		// minute (Windows: Not Responding).
+		if(s_Page != 0)
+		{
+			int w = std::min(320, s_Map.width), d = std::min(320, s_Map.depth);
+			w -= (s_Map.width - w) % 2;
+			d -= (s_Map.depth - d) % 2;
+			s_Map.minX += (s_Map.width - w) / 2;
+			s_Map.minZ += (s_Map.depth - d) / 2;
+			s_Map.width = w;
+			s_Map.depth = d;
+		}
+		for(int t = s_Page == 2 ? 1 : 0; t < (s_Page == 2 ? 2 : 1); ++t)
+		{
+			s_Before[t].resize(s_Map.Count());
+			for(int j = 0; j < s_Map.depth; ++j)
+				for(int i = 0; i < s_Map.width; ++i) s_Before[t][s_Map.At(i, j)] = LiveValue(s_Page, t, s_Map.minX + i, s_Map.minZ + j);
+		}
+		unsigned colour = 0;
+		int weight = 0;
+		VrvLog("TEST editorlive: page %d, map cells %d..%d x %d..%d kept; live %d; engine colour %s, texture weight %s", s_Page, s_Map.minX,
+			s_Map.minX + s_Map.width - 1, s_Map.minZ, s_Map.minZ + s_Map.depth - 1, IFace_GetInteger("vrv.editor.sym.live"),
+			vrv::editorbrush::PointColour(0, 0, colour) ? "read" : "unavailable", vrv::editorbrush::PointWeight(0, 0, 0, weight) ? "read" : "unavailable");
 		s_Seen = vrv::editorbrush::Watched().touches;
 		Signal("drag");
 		s_Step = 2;
@@ -330,12 +406,12 @@ void LiveTick()
 		if(touches != s_Seen) { s_Seen = touches; s_Quiet = 0; return; }
 		if(touches > 0 && ++s_Quiet > 120)
 		{
-			LiveCompare("stroke", s_Map, s_Before, s_Lines);
+			Compare("stroke");
 			Signal("shot-stroke");
 			s_Step = 3;
 			s_Quiet = 0;
 		}
-		else if(since > 3000) { LiveCompare("no stroke", s_Map, s_Before, s_Lines); Signal("done"); s_Step = 99; }
+		else if(since > 3000) { Compare("no stroke"); Signal("done"); s_Step = 99; }
 	}
 	else if(s_Step == 3 && ++s_Quiet > 90)
 	{
@@ -345,7 +421,7 @@ void LiveTick()
 	}
 	else if(s_Step == 4 && ++s_Quiet > 90)
 	{
-		LiveCompare("undone", s_Map, s_Before, s_Lines);
+		Compare("undone");
 		Signal("shot-undone");
 		s_Step = 5;
 		s_Quiet = 0;

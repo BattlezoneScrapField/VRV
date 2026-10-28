@@ -157,10 +157,17 @@ tab's live brush on (the driver drags the mouse; `VRV_LIVE_LINES` 1..8 mirror
 lines) and logs, point by point over the whole map, what moved in each
 quarter, the worst difference from its mirror and, after the editor's Undo,
 what is left; the brush's own line in VRV.log gives the time of its parts.
+`VRV_LIVE_PAGE=colour` or `texture` paints magenta on the Color page or
+layer 1 with tile 7 on the Texture page instead and compares the colours or
+the layer's weights (and block tiles) of the map's middle 320 x 320 cells:
+the editor reads a texture weight in about 20 us, so a whole map would hold
+the game for a minute.
 
-The live brush (`EngineEditorBrush.h`) replaces one indirect call in the
-2.0.185 editor's height page and calls the editor's own height, rebuild and
-undo routines at their RVAs in the decrypted capture. It is in only while
+The live brush (`EngineEditorBrush.h`) replaces the indirect brush call of
+the 2.0.185 editor's Height, Color and Texture pages and calls the editor's
+own point, tile, rebuild and undo routines at their RVAs in the decrypted
+capture (a copy of the running game's image: the exe's `.text` is
+encrypted on disk). It is in only while
 the editor is open with Live brush on, and each piece is checked by its
 first bytes before the patch; a different exe leaves the brush the stock
 one (VRV.log `Editor live brush: unavailable`). The copy runs inside the

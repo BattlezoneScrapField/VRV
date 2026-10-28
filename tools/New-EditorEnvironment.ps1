@@ -391,8 +391,9 @@ Note 'ShapeHow8' 'Keep Mirror: Rough stays mirrored.'
 Note 'ShapeHow9' 'Save first (Resave Terrain Yes).'
 Add '}'
 
-# The live brush's line, under the Height page's window (0, 65, 160 x 425)
-# while the brush paints every slice; the DLL shows and hides it.
+# The live brush's line, under the Height, Color or Texture page's window
+# (0, 65, 160 x 425; Texture 140 wide) while the brush paints every slice;
+# the DLL shows and hides it.
 Add 'CreateControl("VrvEditorLive", "WINDOW")', '{', "`tPos(0, 492);", "`tSize(160, 13);", "`tColorGroup(`"BACKGROUND`");"
 Add "`tCreateControl(`"LiveLine`", `"STATIC`") { Pos(5, 2); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $liveVar)); Style(`"TRANSPARENT`"); }"
 Add '}'

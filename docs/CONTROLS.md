@@ -79,7 +79,7 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
 | **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. | Any game, on your own screen |
-| **Live brush** (editor, Mirror tab) | The Height page's brush paints every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to Height and paint. Ctrl+Z takes back a stroke with its copies. Colour and textures are not copied live. | Map editor, local games |
+| **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
 each with one exclusive **Off / Far first / Near first** choice (Off by

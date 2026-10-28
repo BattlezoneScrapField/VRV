@@ -1,15 +1,17 @@
 #pragma once
-// The editor's own height brush on every slice at once (T-476): with Live
-// brush on in the Mirror tab, each touch of the brush is copied round the
-// map's centre into the other slices while the player paints, by the
-// engine's own calls (EngineEditorBrush.h), so no Save and no restart.
+// The editor's own height, colour and texture brushes on every slice at
+// once (T-476, T-486): with Live brush on in the Mirror tab, each touch of
+// the brush is copied round the map's centre into the other slices while the
+// player paints, by the engine's own calls (EngineEditorBrush.h), so no Save
+// and no restart.
 //
 // The slice under the brush's middle is the source of a touch. After the
 // editor's brush has changed its cells, every point the copies cover takes
-// the height of its source point (TerrainShape.h Fold): halves, quarters and
+// the value of its source point (TerrainShape.h Fold): halves, quarters and
 // quarter turns land on points and copy exactly, other angles take the
-// height between the source's four points. Points of the source slice are
-// never written, so a brush across a seam leaves a clean mirror there.
+// value between the source's four points (a colour channel by channel).
+// Points of the source slice are never written, so a brush across a seam
+// leaves a clean mirror there.
 //
 // Cells are the engine's: a point every 2 m, cell (x, z) at world (2x, 2z),
 // the map's points from its world bounds (a 2048 m map: -512 .. 511).
@@ -72,29 +74,56 @@ static inline Turn TurnOf(const terrain::Folder &f, int k)
 	return { std::cos(t), std::sin(t), -std::sin(t), std::cos(t) };
 }
 
-// The copies of a touch: the cells its slices cover (boxes, in cells, each
-// one that holds a write) and the heights they take. height(x, z) reads the
-// ground as the editor's brush left it.
-template<class Height>
-static inline std::vector<Write> Plan(const terrain::Folder &f, const terrain::Grid &g, const Cells &brushed, Height height, std::vector<Cells> &boxes)
+// A point a copy writes and where its value comes from, in grid points (0
+// at the map's first point; may fall between points).
+struct Source { int x, z; double si, sj; };
+
+// A value between the four points round source point (si, sj): exact on a
+// point, weighted between them otherwise. read(x, z) gives a point's value,
+// mix(a, b, c, d, fi, fj) the one between a (x, z), b (x+1, z), c (x, z+1)
+// and d (x+1, z+1).
+template<class Read, class Mix>
+static inline auto Sample(const terrain::Grid &g, double si, double sj, Read read, Mix mix) -> decltype(read(0, 0))
 {
-	std::vector<Write> out;
+	si = terrain::Clamp(si, 0.0, g.width - 1.0);
+	sj = terrain::Clamp(sj, 0.0, g.depth - 1.0);
+	const int i = std::min(static_cast<int>(si), g.width - 2), j = std::min(static_cast<int>(sj), g.depth - 2);
+	const double fi = si - i, fj = sj - j;
+	const int x = g.minX + i, z = g.minZ + j;
+	if(fi == 0.0 && fj == 0.0) return read(x, z);
+	return mix(read(x, z), read(x + 1, z), read(x, z + 1), read(x + 1, z + 1), fi, fj);
+}
+static inline double Between(double a, double b, double c, double d, double fi, double fj)
+{
+	return (a * (1 - fi) + b * fi) * (1 - fj) + (c * (1 - fi) + d * fi) * fj;
+}
+// The ground's colour (0xAARRGGBB) channel by channel; a texture's weight.
+static inline unsigned MixColour(unsigned a, unsigned b, unsigned c, unsigned d, double fi, double fj)
+{
+	unsigned out = 0;
+	for(int shift = 0; shift < 32; shift += 8)
+	{
+		const double v = Between((a >> shift) & 0xff, (b >> shift) & 0xff, (c >> shift) & 0xff, (d >> shift) & 0xff, fi, fj);
+		out |= static_cast<unsigned>(std::min(255.0, std::max(0.0, std::floor(v + 0.5)))) << shift;
+	}
+	return out;
+}
+static inline int MixWeight(int a, int b, int c, int d, double fi, double fj)
+{
+	return static_cast<int>(std::min(255.0, std::max(0.0, std::floor(Between(a, b, c, d, fi, fj) + 0.5))));
+}
+
+// The copies of a touch: the cells its slices cover (boxes, in cells, each
+// one that holds a write) and, for each point they write, its source.
+static inline std::vector<Source> Sources(const terrain::Folder &f, const terrain::Grid &g, const Cells &brushed, std::vector<Cells> &boxes)
+{
+	std::vector<Source> out;
 	boxes.clear();
 	if(brushed.Empty() || g.width < 2 || g.depth < 2) return out;
 	// The brushed cells in grid points.
 	const double gi0 = brushed.x0 - g.minX, gj0 = brushed.z0 - g.minZ, gi1 = brushed.x1 - g.minX, gj1 = brushed.z1 - g.minZ;
 	// The source points a copy may read: the brushed cells and one round them.
 	const auto Changed = [&](double si, double sj) { return si >= gi0 - 1.0 && si <= gi1 + 1.0 && sj >= gj0 - 1.0 && sj <= gj1 + 1.0; };
-	const auto Sample = [&](double si, double sj) {
-		si = terrain::Clamp(si, 0.0, g.width - 1.0);
-		sj = terrain::Clamp(sj, 0.0, g.depth - 1.0);
-		const int i = std::min(static_cast<int>(si), g.width - 2), j = std::min(static_cast<int>(sj), g.depth - 2);
-		const double fi = si - i, fj = sj - j;
-		const int x = g.minX + i, z = g.minZ + j;
-		if(fi == 0.0 && fj == 0.0) return height(x, z);
-		const double h00 = height(x, z), h10 = height(x + 1, z), h01 = height(x, z + 1), h11 = height(x + 1, z + 1);
-		return static_cast<float>((h00 * (1 - fi) + h10 * fi) * (1 - fj) + (h01 * (1 - fi) + h11 * fi) * fj);
-	};
 	// Each other slice: the box its turn of the brushed cells (and one round
 	// them) covers, and in it the points of that slice whose source is there.
 	// A point's own slice is Fold's (terrain::Slice), so each is written once
@@ -136,7 +165,7 @@ static inline std::vector<Write> Plan(const terrain::Folder &f, const terrain::G
 				const double u = x - g.minX - f.cx, v = z - g.minZ - f.cz;
 				const double si = terrain::Snap(t.a * u + t.b * v + f.cx), sj = terrain::Snap(t.c * u + t.d * v + f.cz);
 				if(!Changed(si, sj) || (!inside && terrain::Slice(f, terrain::Compass(u, v)) != k)) continue;
-				out.push_back({ x, z, Sample(si, sj) });
+				out.push_back({ x, z, si, sj });
 			}
 		if(out.size() == before) continue;
 		// The box of this copy's writes.
@@ -150,6 +179,19 @@ static inline std::vector<Write> Plan(const terrain::Folder &f, const terrain::G
 		}
 		boxes.push_back(box);
 	}
+	return out;
+}
+
+// The copies' heights. height(x, z) reads the ground as the editor's brush
+// left it.
+template<class Height>
+static inline std::vector<Write> Plan(const terrain::Folder &f, const terrain::Grid &g, const Cells &brushed, Height height, std::vector<Cells> &boxes)
+{
+	std::vector<Write> out;
+	const std::vector<Source> sources = Sources(f, g, brushed, boxes);
+	out.reserve(sources.size());
+	const auto read = [&height](int x, int z) { return static_cast<double>(height(x, z)); };
+	for(const Source &s : sources) out.push_back({ s.x, s.z, static_cast<float>(Sample(g, s.si, s.sj, read, Between)) });
 	return out;
 }
 

@@ -1,8 +1,9 @@
-// The live mirror brush (EditorBrush.h) on the editor's height page: the
-// hook (EngineEditorBrush.h) calls Copy after each touch of the editor's own
-// brush. Copy runs inside the editor's frame, so it calls nothing of the
-// game's but the ground's own (no IFace, no log): the UI tick hands it the
-// Mirror tab's settings (SetLive) and logs each stroke once it ends.
+// The live mirror brush (EditorBrush.h) on the editor's height, colour and
+// texture pages: the hooks (EngineEditorBrush.h) call Copy after each touch
+// of the editor's own brush. Copy runs inside the editor's frame, so it
+// calls nothing of the game's but the ground's own (no IFace, no log): the
+// UI tick hands it the Mirror tab's settings (SetLive) and logs each stroke
+// once it ends.
 // Its own TU: EngineEditorBrush.h brings windows.h, whose RGB() is not the
 // SDK's (CLAUDE.md).
 #include <vector>
@@ -21,6 +22,7 @@ Live live;
 struct Stroke
 {
 	unsigned touches = 0, copied = 0, writes = 0, boxes = 0, noUndo = 0, failed = 0;
+	unsigned pages = 0; // a bit for each page touched
 	int source = -1, slices = 0;
 	brush::Cells area; // every box the copies wrote, for the log
 	long long time = 0, slowest = 0; // the copies' time, performance counter ticks
@@ -28,7 +30,7 @@ struct Stroke
 };
 Stroke stroke;
 unsigned lastTouches = 0;
-// The hook goes in once a time live turns on (a failure is logged once).
+// The hooks go in once a time live turns on (a failure is logged once).
 bool tried = false;
 Seen seen;
 
@@ -43,13 +45,49 @@ void Grow(brush::Cells &into, const brush::Cells &c)
 	into.z1 = into.z1 > c.z1 ? into.z1 : c.z1;
 }
 
-void Copy(int)
+unsigned char *Image(int page)
+{
+	switch(page)
+	{
+	case kHEIGHT: return heightBrush.Image();
+	case kCOLOUR: return colourBrush.Image();
+	case kTEXTURE: return textureBrush.Image();
+	}
+	return nullptr;
+}
+
+// The values round the brushed cells (and two round them), read once into
+// values: a sampled copy reads four points a write.
+template<class Value, class Get>
+struct Around
+{
+	std::vector<Value> &values;
+	int x0, z0, w, d;
+	Get get;
+	Around(std::vector<Value> &v, const brush::Cells &c, Get g) : values(v), x0(c.x0 - 2), z0(c.z0 - 2), w(c.x1 - c.x0 + 5), d(c.z1 - c.z0 + 5), get(g)
+	{
+		values.resize(static_cast<size_t>(w) * static_cast<size_t>(d));
+		for(int j = 0; j < d; ++j)
+			for(int i = 0; i < w; ++i) values[static_cast<size_t>(j) * w + i] = Ground(x0 + i, z0 + j) ? get(x0 + i, z0 + j) : Value();
+	}
+	Value operator()(int x, int z) const
+	{
+		const int i = x - x0, j = z - z0;
+		if(i >= 0 && j >= 0 && i < w && j < d) return values[static_cast<size_t>(j) * w + i];
+		return Ground(x, z) ? get(x, z) : Value();
+	}
+};
+template<class Value, class Get>
+Around<Value, Get> Read(std::vector<Value> &values, const brush::Cells &c, Get get) { return Around<Value, Get>(values, c, get); }
+
+void Copy(int page, int)
 {
 	if(!live.on) return;
-	unsigned char *const image = nativeBrush.Image();
+	unsigned char *const image = Image(page);
 	if(!image) return;
 	++stroke.touches;
 	++seen.touches;
+	stroke.pages |= 1u << page;
 	LARGE_INTEGER start = {};
 	QueryPerformanceCounter(&start);
 	struct Timed
@@ -66,7 +104,7 @@ void Copy(int)
 	} timed{ start };
 	try
 	{
-		const int *const at = reinterpret_cast<const int *>(image + BrushHook::kCELLS);
+		const int *const at = reinterpret_cast<const int *>(image + kSITE[page].cells);
 		const brush::Cells brushed = { at[0], at[1], at[2], at[3] };
 		for(int k = 0; k < 4; ++k) seen.last[k] = at[k];
 		if(brushed.Empty()) return;
@@ -84,40 +122,82 @@ void Copy(int)
 		if(!terrain::Lay(g, s, f)) return;
 		stroke.source = f.source;
 		stroke.slices = f.slices;
-		// The copies read only the brushed cells and two round them: read
-		// those once (a sampled copy reads four points a write).
-		static std::vector<float> around;
-		const int nx0 = brushed.x0 - 2, nz0 = brushed.z0 - 2, nw = brushed.x1 - brushed.x0 + 5, nd = brushed.z1 - brushed.z0 + 5;
-		around.resize(static_cast<size_t>(nw) * static_cast<size_t>(nd));
-		for(int j = 0; j < nd; ++j)
-			for(int i = 0; i < nw; ++i) around[static_cast<size_t>(j) * nw + i] = Ground(nx0 + i, nz0 + j) ? Height(image, nx0 + i, nz0 + j) : 0.0f;
-		const auto read = [image, nx0, nz0, nw, nd](int x, int z) {
-			const int i = x - nx0, j = z - nz0;
-			if(i >= 0 && j >= 0 && i < nw && j < nd) return around[static_cast<size_t>(j) * nw + i];
-			return Ground(x, z) ? Height(image, x, z) : 0.0f;
-		};
+		// The texture page paints the texture its stroke's record keeps.
+		const int texture = page == kTEXTURE ? StrokeTexture(image) : 0;
+		if(texture < 0) { ++stroke.noUndo; return; }
+		if(page == kTEXTURE) seen.texture = texture;
 		static std::vector<brush::Cells> boxes;
-		const std::vector<brush::Write> writes = brush::Plan(f, g, brushed, read, boxes);
-		long long mark = Now();
-		stroke.plan += mark - start.QuadPart;
+		static std::vector<brush::Source> sources;
+		sources = brush::Sources(f, g, brushed, boxes);
+		long long mark = start.QuadPart;
 		const auto Lap = [&mark](long long &into) { const long long now = Now(); into += now - mark; mark = now; };
-		if(writes.empty()) return;
-		// The old heights of every box go into the stroke's undo first, at
+		if(sources.empty()) { Lap(stroke.plan); return; }
+		// The values the copies take, read before any of them is written.
+		static std::vector<float> heights;
+		static std::vector<unsigned> colours;
+		static std::vector<int> weights;
+		if(page == kHEIGHT)
+		{
+			static std::vector<double> cache;
+			const auto around = Read(cache, brushed, [image](int x, int z) { return static_cast<double>(Height(image, x, z)); });
+			heights.clear();
+			for(const brush::Source &p : sources) heights.push_back(static_cast<float>(brush::Sample(g, p.si, p.sj, around, brush::Between)));
+		}
+		else if(page == kCOLOUR)
+		{
+			static std::vector<unsigned> cache;
+			const auto around = Read(cache, brushed, [image](int x, int z) { return Colour(image, x, z); });
+			colours.clear();
+			for(const brush::Source &p : sources) colours.push_back(brush::Sample(g, p.si, p.sj, around, brush::MixColour));
+		}
+		else
+		{
+			static std::vector<int> cache;
+			const auto around = Read(cache, brushed, [image, texture](int x, int z) { return Weight(image, x, z, texture); });
+			weights.clear();
+			for(const brush::Source &p : sources) weights.push_back(brush::Sample(g, p.si, p.sj, around, brush::MixWeight));
+		}
+		Lap(stroke.plan);
+		// The old values of every box go into the stroke's undo first, at
 		// once: the record grows to the box round all of them.
 		brush::Cells all;
 		for(const brush::Cells &b : boxes) Grow(all, b);
 		if(!Ground(all.x0 - 1, all.z0 - 1) || !Ground(all.x1 + 1, all.z1 + 1)) { ++stroke.failed; return; }
 		const int keep[4] = { all.x0, all.z0, all.x1, all.z1 };
-		if(!KeepForUndo(image, keep)) { ++stroke.noUndo; return; }
+		if(!KeepForUndo(image, page, keep)) { ++stroke.noUndo; return; }
 		Lap(stroke.undo);
-		for(const brush::Write &w : writes) SetHeight(image, w.x, w.z, w.height);
+		for(size_t n = 0; n < sources.size(); ++n)
+		{
+			const brush::Source &p = sources[n];
+			if(page == kHEIGHT) SetHeight(image, p.x, p.z, heights[n]);
+			else if(page == kCOLOUR) SetColour(image, p.x, p.z, colours[n]);
+			else SetWeight(image, p.x, p.z, texture, weights[n]);
+		}
+		// Each block of 16 cells a texture copy wrote takes the layer's tile
+		// of its first point's source block, as the brush gives its own.
+		if(page == kTEXTURE)
+		{
+			static std::vector<std::pair<long long, int>> tiles;
+			tiles.clear();
+			for(const brush::Source &p : sources)
+			{
+				const long long block = (static_cast<long long>(p.z & ~15) << 32) ^ static_cast<unsigned>(p.x & ~15);
+				bool known = false;
+				for(const auto &t : tiles) known = known || t.first == block;
+				if(known) continue;
+				const int sx = g.minX + static_cast<int>(std::floor(p.si + 0.5)), sz = g.minZ + static_cast<int>(std::floor(p.sj + 0.5));
+				const int tile = Tile(image, sx, sz, texture);
+				tiles.push_back({ block, tile });
+				SetTile(image, p.x & ~15, p.z & ~15, texture, tile);
+			}
+		}
 		Lap(stroke.set);
 		for(const brush::Cells &b : boxes) Rebuild(image, b.x0 - 1, b.z0 - 1, b.x1 + 1, b.z1 + 1);
-		RefreshWorld(image);
+		if(page == kHEIGHT) RefreshWorld(image);
 		Lap(stroke.rebuild);
 		++stroke.copied;
 		++seen.copied;
-		stroke.writes += static_cast<unsigned>(writes.size());
+		stroke.writes += static_cast<unsigned>(sources.size());
 		stroke.boxes += static_cast<unsigned>(boxes.size());
 		Grow(stroke.area, all);
 	}
@@ -139,7 +219,8 @@ void SetLive(const Live &next)
 		LARGE_INTEGER rate = {};
 		QueryPerformanceFrequency(&rate);
 		const double ms = rate.QuadPart ? 1000.0 / static_cast<double>(rate.QuadPart) : 0.0;
-		VrvLog("Editor live brush: %u touches, %u copied (source %d/%d), %u points in %u boxes, cells %d..%d x %d..%d; %u without undo, %u failed; %.1f ms (plan %.1f, undo %.1f, heights %.1f, rebuild %.1f), slowest touch %.2f ms",
+		VrvLog("Editor live brush: %s%s%s page, %u touches, %u copied (source %d/%d), %u points in %u boxes, cells %d..%d x %d..%d; %u without undo, %u failed; %.1f ms (plan %.1f, undo %.1f, values %.1f, rebuild %.1f), slowest touch %.2f ms",
+			(stroke.pages & 1u) ? "height " : "", (stroke.pages & 2u) ? "colour " : "", (stroke.pages & 4u) ? "texture" : "",
 			stroke.touches, stroke.copied, stroke.source + 1, stroke.slices, stroke.writes, stroke.boxes, stroke.area.x0, stroke.area.x1,
 			stroke.area.z0, stroke.area.z1, stroke.noUndo, stroke.failed, static_cast<double>(stroke.time) * ms, static_cast<double>(stroke.plan) * ms,
 			static_cast<double>(stroke.undo) * ms, static_cast<double>(stroke.set) * ms, static_cast<double>(stroke.rebuild) * ms, static_cast<double>(stroke.slowest) * ms);
@@ -149,14 +230,17 @@ void SetLive(const Live &next)
 	if(live.on && !tried)
 	{
 		tried = true;
-		VrvLog("Editor live brush: %s; map cells %d..%d x %d..%d", nativeBrush.Install(GetModuleHandleW(nullptr), Copy) ?
-			"on (height page)" : "unavailable (engine version/signature or patch conflict)", live.minX, live.minX + live.width - 1,
+		const HMODULE exe = GetModuleHandleW(nullptr);
+		const bool height = heightBrush.Install(exe, Copy), colour = colourBrush.Install(exe, Copy), texture = textureBrush.Install(exe, Copy);
+		VrvLog("Editor live brush: height page %s, colour page %s, texture page %s; map cells %d..%d x %d..%d",
+			height ? "on" : "unavailable", colour ? "on" : "unavailable", texture ? "on" : "unavailable", live.minX, live.minX + live.width - 1,
 			live.minZ, live.minZ + live.depth - 1);
 	}
 	else if(!live.on && tried)
 	{
 		tried = false;
-		if(!nativeBrush.Remove()) VrvLog("Editor live brush: restore unavailable");
+		const bool restored = heightBrush.Remove() & colourBrush.Remove() & textureBrush.Remove();
+		if(!restored) VrvLog("Editor live brush: restore unavailable");
 	}
 }
 
@@ -166,5 +250,37 @@ void Release()
 }
 
 const Seen &Watched() { return seen; }
+
+namespace {
+unsigned char *Verified(int page)
+{
+	static unsigned char *const image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	return image && PageCalls(image, page) ? image : nullptr;
+}
+}
+
+bool PointColour(int x, int z, unsigned &colour)
+{
+	const unsigned char *const image = Verified(kCOLOUR);
+	if(!image || !Ground(x, z)) return false;
+	colour = Colour(image, x, z);
+	return true;
+}
+
+bool PointWeight(int x, int z, int texture, int &weight)
+{
+	const unsigned char *const image = Verified(kTEXTURE);
+	if(!image || !Ground(x, z) || texture < 0) return false;
+	weight = Weight(image, x, z, texture);
+	return true;
+}
+
+bool PointTile(int x, int z, int layer, int &tile)
+{
+	const unsigned char *const image = Verified(kTEXTURE);
+	if(!image || !Ground(x, z) || layer < 0 || layer > 3) return false;
+	tile = Tile(image, x, z, layer);
+	return true;
+}
 
 } }

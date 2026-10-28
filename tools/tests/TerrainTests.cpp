@@ -600,6 +600,13 @@ int main(int argc, char **argv)
 		double mx = 0.0, mz = 0.0;
 		br::Middle(br::Cells{ 10, -4, 14, 3 }, mx, mz);
 		Check(mx == 24.0 && mz == -1.0, "a touch's middle in world metres");
+		// Colours and texture weights between points (T-486): channel by
+		// channel, rounded; on a point its own value.
+		Check(br::MixColour(0xff102030u, 0xff304050u, 0xff102030u, 0xff304050u, 0.5, 0.0) == 0xff203040u, "a colour halfway takes each channel halfway");
+		Check(br::MixColour(0x00000000u, 0xffffffffu, 0x00000000u, 0xffffffffu, 0.25, 0.0) == 0x40404040u, "a colour's channels round, alpha with them");
+		Check(br::MixWeight(0, 255, 0, 255, 0.5, 0.5) == 128 && br::MixWeight(10, 10, 10, 10, 0.3, 0.7) == 10, "a texture weight between points");
+		const auto colourAt = [](int x, int z) { return 0xff000000u | static_cast<unsigned>((x & 0xff) << 16) | static_cast<unsigned>((z & 0xff) << 8); };
+		Check(br::Sample(engine, 3.0, 4.0, colourAt, br::MixColour) == colourAt(engine.minX + 3, engine.minZ + 4), "a copy onto a point takes its source's colour exactly");
 		// One touch: the brush raises its cells (those on the map), then the
 		// copies. False when a write lands in the source slice, off the map,
 		// twice or outside its box.

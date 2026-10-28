@@ -69,6 +69,7 @@ static const char *const kSOURCE_VAR = "vrv.editor.sym.source";
 static const char *const kLIVE_VAR = "vrv.editor.sym.liveline";
 static const char *const kLIVE_WINDOW = "|VrvEditorLive";
 static const int kHEIGHT_PAGE = 0; // the editor's own Height tab
+static const int kCOLOR_PAGE = 1, kTEXTURE_PAGE = 2; // and its Color and Texture tabs (the live brush's too)
 
 // VRV's tabs beside the editor's top bar (EditorEnvironment.h has 11 and 12).
 static const int kMIRROR_PAGE = 13, kSHAPE_PAGE = 14;

@@ -327,8 +327,9 @@ void Update(bool editorOpen, bool tabsMade)
 		live.width = visit.bounds.width;
 		live.depth = visit.bounds.depth;
 		vrv::editorbrush::SetLive(live);
-		// Its line under the Height page, so a stroke's copies come as no surprise.
-		const bool line = live.on && page == kHEIGHT_PAGE;
+		// Its line under the Height, Color and Texture pages (their windows
+		// are all 425 high), so a stroke's copies come as no surprise.
+		const bool line = live.on && (page == kHEIGHT_PAGE || page == kCOLOR_PAGE || page == kTEXTURE_PAGE);
 		if(line)
 		{
 			char text[64];
