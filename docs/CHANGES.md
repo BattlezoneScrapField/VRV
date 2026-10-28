@@ -60,6 +60,14 @@
   was too slow) through a low-level
   mouse hook in a thread of its own (`EditorWheel.h`); the mission's end
   removes it. Maps made before with VrvPrepare.dll keep = and - only.
+- **Ctrl+K** opens the editor in a local game at one press, and closes it.
+  Ctrl+E opens it only while the game's editor cheat is on, and that cheat
+  is a switch the DLL cannot read, so Ctrl+K sends the editor's command,
+  and if the editor is still shut half a second later switches the cheat on
+  and asks again; an editor that still does not open gets the cheat back
+  as it was (`EditorKey.h`). Plain K stays the game's weapon link; Ctrl+K is
+  read only while the game is in front (a browser's search). Ctrl+, then
+  Ctrl+E works as before.
 - The editor has a **Sun** and a **Light/Fog** tab (right of Shortcuts),
   the settings 2.0.206's editor shows, rebuilt on what the 2.0.185 engine
   has. 185 takes the sun and the fog only as commands, so VRV's sliders move

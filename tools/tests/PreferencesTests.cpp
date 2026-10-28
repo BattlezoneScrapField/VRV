@@ -77,6 +77,8 @@ static std::vector<std::string> consoleCommands;
 static void IFace_ConsoleCmd(const char *command) { consoleCommands.push_back(command); }
 static int jetKeys[256];
 static int JetKeyState(int key) { return (key>0 && key<256) ? jetKeys[key] : 0; }
+static bool gameForeground=true; // UnitOrders.cpp: the game's window in front
+static bool GameWindowForeground() { return gameForeground; }
 static bool mapCreatorCheats=false; // WorkshopBootstrap: a map opened from Map Creator
 static bool TakeMapCreatorCheats() { const bool take=mapCreatorCheats; mapCreatorCheats=false; return take; }
 static std::map<std::string,std::string> strings;
@@ -258,6 +260,46 @@ int main(int argc,char **argv) {
         menu["vrv.editor.sun.speed"]=900; menu["vrv.editor.sun.angle"]=400; ui.RefreshEscape();
         Check(consoleCommands.size()==12 && consoleCommands[10]=="sun.period 1.0000" && consoleCommands[11]=="sun.angle 0.9972",
             "speed and place stop at their edges: 360 degrees an hour, 359 degrees");
+        menu.clear(); activeControls.clear(); consoleCommands.clear();
+    }
+    {
+        // Ctrl+K (T-464, EditorKey.h): the editor at one press in a local game, its cheat switched only when
+        // the editor's own command alone left it shut, and switched back when even that did not open it.
+        using namespace vrv::editorkey;
+        UnitOrders ui; menu.clear(); menu["options.entered"]=0; activeControls.clear(); consoleCommands.clear();
+        memset(jetKeys,0,sizeof(jetKeys));
+        const auto press=[&]() { jetKeys[0x11]=0x8000; jetKeys[kVK_K]=0x8000; ui.RefreshEscape(); jetKeys[0x11]=0; jetKeys[kVK_K]=0; };
+        jetKeys[0x11]=0x8000; jetKeys[kVK_K]=0x8000; ui.RefreshEscape();
+        Check(consoleCommands.size()==1 && consoleCommands[0]=="mission.edit","Ctrl+K asks for the editor as Ctrl+E does");
+        ui.RefreshEscape();
+        Check(consoleCommands.size()==1,"held down it is one press");
+        jetKeys[0x11]=0; jetKeys[kVK_K]=0; activeControls.insert("|EditMenu"); ui.RefreshEscape();
+        for(int i=0;i<2*kWAIT_TICKS;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==1,"the editor opened: its cheat was on and stays as it was");
+        press();
+        Check(consoleCommands.size()==2 && consoleCommands[1]=="mission.edit","Ctrl+K in the editor closes it");
+        activeControls.erase("|EditMenu"); ui.RefreshEscape();
+        consoleCommands.clear(); press();
+        for(int i=0;i<kWAIT_TICKS-1;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==1,"the editor gets its time to open");
+        ui.RefreshEscape();
+        Check(consoleCommands.size()==3 && consoleCommands[1]=="game.cheat bzeditor" && consoleCommands[2]=="mission.edit",
+            "still shut: the cheat was off, so it is switched on and the editor asked for again");
+        activeControls.insert("|EditMenu"); ui.RefreshEscape();
+        for(int i=0;i<2*kWAIT_TICKS;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==3,"open now: the cheat stays on for Ctrl+E");
+        activeControls.erase("|EditMenu"); consoleCommands.clear(); press();
+        for(int i=0;i<2*kWAIT_TICKS+2;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==4 && consoleCommands[3]=="game.cheat bzeditor","an editor that never opens leaves the cheat as it found it");
+        consoleCommands.clear(); press(); press();
+        Check(consoleCommands.size()==1,"a press while the last one settles is nothing");
+        for(int i=0;i<2*kWAIT_TICKS+2;++i) ui.RefreshEscape();
+        consoleCommands.clear(); gameForeground=false; press(); gameForeground=true;
+        Check(consoleCommands.empty(),"Ctrl+K typed into another window is not the editor");
+        network=true; press(); network=false;
+        Check(consoleCommands.empty(),"a network game has no editor key");
+        jetKeys[kVK_K]=0x8000; ui.RefreshEscape(); jetKeys[kVK_K]=0; ui.RefreshEscape();
+        Check(consoleCommands.empty(),"plain K stays the game's weapon link");
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";

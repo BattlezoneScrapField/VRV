@@ -17,10 +17,11 @@ NEW BLANK MAP: THE EASY START
 Playing a map made from the blank needs its strategy DLL and a .inf; VRV will set both for you in a coming build (Repair tells how by hand).
 
 OPEN AN INSTALLED MAP
-"Open an installed map" opens Instant Action: pick a map close to what you want (the preview shows it) and Launch. In the map press Ctrl+, (VRV's test cheats, the editor among them), then Ctrl+E. Save it under a NEW name: the original stays untouched for everyone else.
+"Open an installed map" opens Instant Action: pick a map close to what you want (the preview shows it) and Launch. In the map press Ctrl+K: the editor opens (or Ctrl+, for VRV's test cheats, the editor among them, then Ctrl+E). Save it under a NEW name: the original stays untouched for everyone else.
 
 KEYS
-Ctrl+,  test cheats on or off (needed for the editor in ordinary maps)
+Ctrl+K  editor on or off (VRV switches its cheat on when needed)
+Ctrl+,  test cheats on or off (needed for Ctrl+E in ordinary maps)
 Ctrl+E  editor on or off
 Shift+F9  the path view;  Shift+F1  back to the cockpit
 

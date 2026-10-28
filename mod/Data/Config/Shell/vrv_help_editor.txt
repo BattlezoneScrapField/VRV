@@ -1,7 +1,7 @@
 MAP CREATOR: YOUR FIRST MAP IN 10 STEPS
 
 1. Map Creator > Start a map: press "Choose a map in Instant Action", pick a map close to what you want and press Launch.
-2. The map loads. Press Ctrl+, (test cheats, the editor among them), then Ctrl+E: the editor opens. Press Save at once and give it a NEW name (letters, digits and _ only, no spaces). Ctrl+E again goes back to driving, so you can test as you build.
+2. The map loads. Press Ctrl+K: the editor opens (VRV switches the game's editor cheat on when needed; Ctrl+, then Ctrl+E works too). Press Save at once and give it a NEW name (letters, digits and _ only, no spaces). Ctrl+K or Ctrl+E again goes back to driving, so you can test as you build.
 3. Shape the land with the Height tool (top bar "Height").
 4. Paint it with the Texture tool ("Texture").
 5. Tint it with "Color" (vertex colours make depth and dirt).

@@ -795,8 +795,9 @@ function MapsSection([string]$Key, [string[]]$Body, [Collections.IDictionary]$Ev
 	$script:maps.Add("`t`t}")
 }
 # A picked map opens as a single-player mission. The editor needs the game's
-# editor cheat: Ctrl+, in the map turns VRV's test cheats on, bzeditor among
-# them, then Ctrl+E opens the editor. "game.cheat bzeditor" switches the
+# editor cheat: Ctrl+K in the map switches it on when needed and opens the
+# editor (EditorKey.h); Ctrl+, (VRV's test cheats, bzeditor among them) then
+# Ctrl+E works too. "game.cheat bzeditor" switches the
 # cheat (on or off), so the menu does not send it; it marks the start
 # instead (vrv.maps.edit) and the mission tells the player what to press
 # (WorkshopBootstrap.cpp NoteMapCreatorStart). The Instant Action list shows
@@ -810,7 +811,7 @@ $start = @(Label 'Title' 0 0 620 'Start a new map, or change an installed one an
 $start += Press 'Blank' 0 18 300 'New blank map: every path ready' 'Blank' 3 -Blink
 $start += Label 'BlankText' 315 19 305 'Flat 4096 m, your scout; drag the paths with Shift+F9.' 3 'TINY'
 $start += Press 'Open' 0 36 300 'Open an installed map (Instant Action)' 'Open' 3
-$start += Label 'Keys' 315 36 305 'In the map: Ctrl+,  then  Ctrl+E' 3 'MEDIUM'
+$start += Label 'Keys' 315 36 305 'In the map: Ctrl+K opens the editor' 3 'MEDIUM'
 $helpY = 58
 $startEvents = [ordered]@{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
 if ($templatesReady) {

@@ -11,6 +11,7 @@
 #include "ShieldCore.h"
 #include <map>
 #include "UnitDefense.h"
+#include "EditorKey.h"
 
 // Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
 #ifndef VRV_VERSION_STR
@@ -502,6 +503,10 @@ private:
 	// Ctrl+, down at the last look (TestCheats, local games).
 	bool m_CheatKeyDown;
 	void TestCheats(void);
+	// Ctrl+K: the editor at one press, its cheat switched when needed
+	// (EditorKey.h, local games).
+	vrv::editorkey::State m_EditorKey;
+	void EditorKey(void);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;

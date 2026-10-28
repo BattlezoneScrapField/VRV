@@ -37,6 +37,7 @@ try {
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
     $impl+=Method $orders 'void UnitOrders::JetKeys('
     $impl+=Method $orders 'void UnitOrders::TestCheats('
+    $impl+=Method $orders 'void UnitOrders::EditorKey('
     foreach($sig in @('UnitOrders::~UnitOrders(', 'void UnitOrders::PersistMenuPreferences(', 'void UnitOrders::FlushOptions(')) {
         if($orders.Contains($sig)) { $impl+=Method $orders $sig }
         elseif($sig.StartsWith('UnitOrders::~')) { $impl+="UnitOrders::~UnitOrders() {}`n" }

@@ -1,7 +1,7 @@
 MAP EDITOR HOTKEYS (VRV)
 
-FIRST: CTRL+,  THEN  CTRL+E
-Ctrl+, turns the game's test cheats on (the editor among them); only then does Ctrl+E open the editor. Ctrl+, again turns them off.
+CTRL+K OPENS THE EDITOR (AND CLOSES IT)
+Ctrl+K switches the game's editor cheat on by itself when it is off. The old way still works: Ctrl+, turns the game's test cheats on (the editor among them), then Ctrl+E opens the editor; Ctrl+, again turns them off.
 
 VRV adds these when the editor opens (Ctrl+E in a running map). Plain number keys and letters stay the game's own, so nothing changes outside the editor.
 
@@ -51,7 +51,8 @@ Shift+F1  back to the cockpit view
 Alt+K     this list inside the editor (or its Shortcuts button, under the top bar)
 
 THE GAME'S OWN KEYS THAT STILL WORK
-Ctrl+,    test cheats on / off (needed for the editor)
+Ctrl+K    open / close the editor (VRV: its cheat switched on when needed)
+Ctrl+,    test cheats on / off (needed for Ctrl+E)
 Ctrl+E    open / close the editor
 Ctrl+Z    undo        Ctrl+Y   redo
 Ctrl+S    save game (not the map: save the map with the editor's Save button)

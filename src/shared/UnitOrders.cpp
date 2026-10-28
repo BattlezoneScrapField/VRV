@@ -484,6 +484,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	JetBoost::BindStart(m_JetBind, 0);
 	m_JetNamed[0] = m_JetNamed[1] = -1;
 	m_CheatKeyDown = false;
+	vrv::editorkey::Reset(m_EditorKey);
 	m_ShieldBack = false;
 	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
 	m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
@@ -781,7 +782,7 @@ void UnitOrders::RefreshEscape(void)
 		m_TargetHud = -1;
 	}
 	JetKeys(open);
-	if(!IsNetworkOn()) TestCheats();
+	if(!IsNetworkOn()) { TestCheats(); EditorKey(); }
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	vrv::editorwheel::Update(!IsNetworkOn() && IFace_IsActive("EditMenu"));
 	EditorEnvironment(!IsNetworkOn() && IFace_IsActive("EditMenu"));
@@ -5611,7 +5612,7 @@ void UnitOrders::TestCheats(void)
 	if(TakeMapCreatorCheats())
 	{
 		for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
-		ShowVrvMessage("Map Creator: Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor). Save under a new name.");
+		ShowVrvMessage("Map Creator: Ctrl+K or Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor). Save under a new name.");
 		VrvLog("Test cheats: on for a map opened from Map Creator");
 	}
 	const bool down = ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_COMMA) & 0x8000) != 0);
@@ -5622,6 +5623,30 @@ void UnitOrders::TestCheats(void)
 		VrvLog("Test cheats: Ctrl+, switched bzbody, bztnt, bzfree, bzradar, bzeditor");
 	}
 	m_CheatKeyDown = down;
+}
+
+// Ctrl+K in a local game (UI timer, RefreshEscape): the editor opens at one
+// press, its cheat switched on when Ctrl+E alone would not open it, and
+// closes at the next (EditorKey.h). Read only while the game is in front:
+// Ctrl+K is a browser's search.
+void UnitOrders::EditorKey(void)
+{
+	using namespace vrv::editorkey;
+	const bool pressed = GameWindowForeground() && ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_K) & 0x8000) != 0);
+	switch(Step(m_EditorKey, pressed, IFace_IsActive("EditMenu"), [](const char *line) { IFace_ConsoleCmd(line); }))
+	{
+	case kOPENED: VrvLog("Editor key: Ctrl+K opened the editor (%d UI ticks)", m_EditorKey.ticks); break;
+	case kOPENED_CHEAT:
+		ShowVrvMessage("VRV: Ctrl+K switched the editor cheat on and opened the editor. Ctrl+K or Ctrl+E closes it.");
+		VrvLog("Editor key: Ctrl+K switched bzeditor on and opened the editor (%d UI ticks after)", m_EditorKey.ticks);
+		break;
+	case kCLOSED: VrvLog("Editor key: Ctrl+K closed the editor (%d UI ticks)", m_EditorKey.ticks); break;
+	case kFAILED:
+		ShowVrvMessage("VRV: the editor did not open (Ctrl+K)");
+		VrvLog("Editor key: Ctrl+K: the editor stayed %s", IFace_IsActive("EditMenu") ? "open" : "shut");
+		break;
+	default: break;
+	}
 }
 
 // Shields (ShieldCore.h): every craft's shield takes a hit before its hull,
