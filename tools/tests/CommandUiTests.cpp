@@ -156,6 +156,8 @@ static bool IsHeavyCraft(const char *, float) { return false; }
 static void VrvLog(const char *, ...) {}
 static void AddToMessagesBox(const char *) {}
 static void ShowVrvMessage(const char *) {}
+static std::vector<std::string> audioMessages;
+static int AudioMessage(const char *msg, bool = false) { audioMessages.push_back(msg); return 1; }
 HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
 bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
@@ -1307,13 +1309,17 @@ int main()
 		Check(deployOrders.empty(),"startup, selection and periodic UI updates never deploy a recycler");
 		commandContextCRC[4]=commandCRC[5];
 		Check(!NativeCommandInput(commandCRC[5]),"keyboard AutoDeploy retains original native dispatch");
-		objects[0].selected=false;commands.clear();deployUi.ApplyTacticalInput(30);
-		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once using the pre-dispatch captured recycler");
+		objects[0].selected=false;commands.clear();audioMessages.clear();deployUi.ApplyTacticalInput(30);
+		Check(deployOrders.empty(),"keyboard4 waits while the panel's own order settles (T-488)");
 		Check(!commands.empty() && commands.back()=="control.command.cancel","keyboard AutoDeploy closes the command panel (T-488)");
-		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1,"drained slot4 has no implicit retry");
+		++deployUi.m_TurnCounter;deployUi.ApplyTacticalInput(30);Check(deployOrders.empty(),"AutoDeploy still waits one turn after the press");
+		++deployUi.m_TurnCounter;deployUi.ApplyTacticalInput(30);
+		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once, two turns later, using the pre-dispatch captured recycler");
+		Check(audioMessages==std::vector<std::string>{"deployed.wav"},"the recycler answers AutoDeploy with its own Deploy report");
+		deployUi.m_TurnCounter+=2;deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1 && audioMessages.size()==1,"drained slot4 has no implicit retry");
 		objects[0].selected=true;deployUi.UpdateCommandPanel();
 		Check(deployUi.NativeCommandKey(4),"GUI AutoDeploy uses the same published row4 queue");
-		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
+		deployUi.ApplyTacticalInput(30);deployUi.m_TurnCounter+=2;deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
 		row2="Scavenger";deployUi.UpdateCommandPanel();
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"production and member submenus keep native slot4");
 		// T-448: the undeployed recycler greys Go To Nav; its Deploy row still
@@ -1332,9 +1338,9 @@ int main()
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"ordinary combat craft keep native Hold in slot4");
 		network=true;world=0;objects={{1,"CLASS_RECYCLERVEHICLE",false},{2,"CLASS_RECYCLERVEHICLE",false}};
 		const size_t prior=deployOrders.size();
-		deliver(deployUi,historyA,{1,4,0,0,0,0,1,2},nativeTurn++);
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,2},nativeTurn++);deployUi.m_TurnCounter+=2;deployUi.IssueAutoDeploys();
 		Check(deployOrders.size()==prior+1 && deployOrders.back()==HandleFor(2),"native MPI history deploys the authenticated remote recycler");
-		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);deployUi.m_TurnCounter+=2;deployUi.IssueAutoDeploys();
 		Check(deployOrders.size()==prior+1,"remote AutoDeploy cannot command a foreign recycler");
 		deployUi.ClearTacticalInput();vrv::orders::stream.Clear();network=false;
 	}

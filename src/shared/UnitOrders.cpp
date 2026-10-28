@@ -1900,6 +1900,14 @@ static void CloseTacticalMenu(std::uint64_t ExpectedEpoch)
 	MenuCloseEpoch()=vrv::input::PanelEpoch();
 }
 
+// AutoDeploy waits two turns (T-488). On the turn of the press the engine
+// still settles the panel's own order for the selected recycler: a deploy
+// given then was gone at once (its command 0 on every later turn, seen in
+// play), one given two turns later held (command 10, CMD_DEPLOY). Not saved:
+// a game saved inside those two turns loses the press.
+struct PendingDeploy { int team; std::vector<Handle> units; int turn; };
+static std::vector<PendingDeploy> &PendingDeploys() { static std::vector<PendingDeploy> pending; return pending; }
+
 static void FlushTacticalMenuClose(void)
 {
 	if(!MenuCloseRequest()) return;
@@ -1912,6 +1920,7 @@ void UnitOrders::ClearTacticalInput(bool InterfaceReady)
 	vrv::orders::localInput={};
 	vrv::orders::localInput.ctrlDown=(JetKeyState(0x11)&0x8000)!=0;
 	SoloTacticalQueue().clear();
+	PendingDeploys().clear();
 	PublishedTacticalCommands().clear();
 	PublishedPodReady()=false;
 	vrv::input::TakeQueuedKeys();
@@ -2086,6 +2095,23 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 	}
 }
 
+void UnitOrders::IssueAutoDeploys()
+{
+	auto &pending = PendingDeploys();
+	for(size_t i = 0; i < pending.size();)
+	{
+		if(m_TurnCounter < pending[i].turn) { ++i; continue; }
+		const PendingDeploy d = pending[i];
+		pending.erase(pending.begin() + i);
+		const int ordered = vrv::recycler::Request(d.team, d.units);
+		VrvLog("AutoDeploy: team %d, %d of %d recycler(s) ordered to deploy", d.team, ordered, static_cast<int>(d.units.size()));
+		// The recycler answers as to its own Deploy ([CraftClass] user1Msg,
+		// "Deploying underway"): an order from the mission plays no report.
+		char cfg[64] = "", wav[64] = "";
+		if(ordered > 0 && d.team == GetLocalPlayerTeamNumber() && GetObjInfo(d.units[0], Get_CFG, cfg) && cfg[0] &&
+			GetODFStringInherited(cfg, "CraftClass", "user1Msg", wav, sizeof(wav)) && wav[0]) AudioMessage(wav);
+	}
+}
 void UnitOrders::ApplyTacticalInput(int TPS)
 {
 	if(GetCurWorld() != 0) return;
@@ -2145,6 +2171,7 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 			ShowVrvMessage("Defend: no eligible unit or safe perimeter position; previous orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
 	}
+	IssueAutoDeploys();
 	const int localTeam=GetLocalPlayerTeamNumber();
 	const bool validTeam=localTeam>0 && localTeam<MAX_TEAMS;
 	PublishedPodTeam()=network && validTeam?m_NetworkAuto[localTeam].podTeam:m_Tail.podTeam;PublishedPodReady()=true;
@@ -2642,7 +2669,10 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
 	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
 	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
-	case VrvOrders::AutoDeploy: return vrv::recycler::Request(Command.team,Command.units);
+	case VrvOrders::AutoDeploy:
+		if(!vrv::recycler::Eligible(Command.team,Command.units) || PendingDeploys().size()>=16) return 0;
+		PendingDeploys().push_back({Command.team,Command.units,m_TurnCounter+2});
+		return static_cast<int>(Command.units.size());
 	default: return 0;
 	}
 }

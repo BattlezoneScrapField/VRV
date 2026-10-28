@@ -15,6 +15,15 @@
   SetPosition nor driving changes (measured, `VRV_SCENARIO=deploy`). VRV
   sets that pose before the native order. The team's Rotate Buildings (~)
   still adds its quarter turns on top.
+- AutoDeploy on 4 closes the command panel and deploys (T-488). Closing the
+  panel was fixed first (a captured row 4 keeps the panel's epoch), and then
+  the recycler stopped answering: on the turn of the press the engine still
+  settles the panel's own order for the selected recycler, and a deploy given
+  then was gone at once (command 0 on every later turn, seen in play). The
+  order now goes two turns after the press (command 10, CMD_DEPLOY, held) and
+  the recycler answers with its own Deploy report (`[CraftClass] user1Msg`,
+  "Deploying underway"). Seen in play on vsrnigeria: F1, 4, the panel shut
+  and ivrecy_vsr became ibrecy_vsr.
 - Row 4 AutoDeploy was missing in the owner's game: the stale local MPI
   candidate overlay (`T419-auto-deploy`, 27.10) in the profile's `addon`
   shadowed the item's `RuntimeRecipes`, `Config\Escape` and `Config\Shell`.

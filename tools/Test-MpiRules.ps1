@@ -321,6 +321,10 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	if($orders.Contains('static bool &MenuCloseRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &MenuCloseRequest\(void\)\s*\{.*?\r?\n\}').Value }
 	if($orders.Contains('static int &AutoBuildToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
 	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
+	# AutoDeploy's two-turn wait (T-488): its queue and the turn that issues it.
+	if($orders.Contains('struct PendingDeploy {')) { foreach($line in @('(?m)^struct PendingDeploy \{[^
+]+', '(?m)^static std::vector<PendingDeploy> &PendingDeploys\(\)[^
+]+')) { $uiImplementation += "`n" + [regex]::Match($orders,$line).Value }; $uiImplementation += "`n" + (Method $orders 'void UnitOrders::IssueAutoDeploys(') }
 	foreach($name in @('HUNT','DEFEND','SECURE','FORCE_GOTO')) {$uiImplementation += "`n" + [regex]::Match($orders,"(?m)^static const char \*k$($name)_VAR[^\r\n]+;").Value}
 	if($orders.Contains('bool UnitOrders::NativeCommandKey(')) { $uiImplementation += "`n" + (Method $orders 'bool UnitOrders::NativeCommandKey(') }
 	else { $uiImplementation += "`nbool UnitOrders::NativeCommandKey(int) {return false;}`n" }

@@ -193,6 +193,8 @@ public:
 	bool NativeCommandKey(int Key);
 	bool ToggleImmediateBuild(void);
 	void ApplyTacticalInput(int TPS);
+	// AutoDeploy's recyclers ordered two turns after the press (T-488).
+	void IssueAutoDeploys();
 	void PollNetworkOptions();
 	void ApplyNetworkOrders(int TPS);
 	void PollForcedGoto();

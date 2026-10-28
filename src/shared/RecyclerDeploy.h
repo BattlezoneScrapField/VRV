@@ -45,10 +45,16 @@ inline bool FaceMapMiddle(Handle) {return false;}
 // Slot 4 is one explicit native order, not a background retry controller.
 // Native placement owns the clearance checks. SetPosition on a tracked
 // recycler can lift it on every retry and bake that height into its terrain.
+// Every unit is one of team's undeployed recyclers.
+inline bool Eligible(int team,const std::vector<Handle>& units)
+{
+    if(team<=0 || team>=MAX_TEAMS || units.empty()) return false;
+    for(Handle h:units) if(!Vehicle(h) || GetTeamNum(h)!=team) return false;
+    return true;
+}
 inline int Request(int team,std::vector<Handle> units)
 {
-    if(GetCurWorld()!=0 || team<=0 || team>=MAX_TEAMS || units.empty()) return 0;
-    for(Handle h:units) if(!Vehicle(h) || GetTeamNum(h)!=team) return 0;
+    if(GetCurWorld()!=0 || !Eligible(team,units)) return 0;
     std::sort(units.begin(),units.end(),[](Handle a,Handle b) {
         return (static_cast<unsigned>(a)&0xfffff)<(static_cast<unsigned>(b)&0xfffff);
     });
