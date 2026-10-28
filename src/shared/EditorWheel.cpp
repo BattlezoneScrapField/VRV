@@ -1,12 +1,68 @@
 #include "EditorWheel.h"
 #include "VrvLog.h"
 #include <windows.h>
+#include "EngineMessages.h"
 #include <atomic>
+#include <cstring>
 #pragma comment(lib, "user32.lib")
 
 namespace vrv { namespace editorwheel {
 
 namespace {
+
+// The EDITOR camera (2.0.185, registered by name at RVA115c61) keeps its
+// distance at RVAa87b424: Zoom Reset puts 100 m, zoom in stops at 10 m and
+// zoom out at the 500.0 the instruction at RVA1155b8 loads from RVA41d6b0
+// (movss xmm0, [abs]). The patch points that load at VRV's own limit
+// (T-503): far enough for any map (cells -2048..2047, 8 km), finite so a
+// held - cannot grow the distance to infinity. Zoom in keeps its 10 m.
+const DWORD kZOOM_LOAD = 0x1155b8, kZOOM_LIMIT = 0x41d6b0, kZOOM_DISTANCE = 0xa87b424;
+const float kZOOM_OUT_LIMIT = 32768.0f;
+struct ZoomPatch { unsigned char *at = nullptr; std::uint32_t saved = 0; };
+ZoomPatch &Zoom() { static ZoomPatch patch; return patch; }
+
+bool WriteAddress(unsigned char *at, std::uint32_t value)
+{
+	DWORD old = 0, ignored = 0;
+	if(!VirtualProtect(at, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
+	std::memcpy(at, &value, 4);
+	const bool flushed = FlushInstructionCache(GetCurrentProcess(), at, 4) != FALSE;
+	return VirtualProtect(at, 4, old, &ignored) != FALSE && flushed;
+}
+
+void LiftZoomLimit()
+{
+	if(Zoom().at) return;
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(!image) { VrvLog("Editor zoom: unknown engine, zoom-out limit kept"); return; }
+	// movss xmm0, [limit]; movaps xmm2, xmm4; mulss xmm2, xmm7; addss xmm2, xmm6; mulss xmm2, [distance]
+	unsigned char expect[] = { 0xf3,0x0f,0x10,0x05,0,0,0,0, 0x0f,0x28,0xd4, 0xf3,0x0f,0x59,0xd7, 0xf3,0x0f,0x58,0xd6, 0xf3,0x0f,0x59,0x15,0,0,0,0 };
+	const auto limit = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + kZOOM_LIMIT));
+	const auto distance = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + kZOOM_DISTANCE));
+	std::memcpy(expect + 4, &limit, 4); std::memcpy(expect + 23, &distance, 4);
+	float stock = 0.0f;
+	if(!vrv::messages::Readable(image + kZOOM_LOAD, sizeof(expect)) || std::memcmp(image + kZOOM_LOAD, expect, sizeof(expect)) ||
+		!vrv::messages::Readable(image + kZOOM_LIMIT, 4) || (std::memcpy(&stock, image + kZOOM_LIMIT, 4), stock != 500.0f))
+	{
+		VrvLog("Editor zoom: EDITOR camera code not as expected, zoom-out limit kept");
+		return;
+	}
+	const auto own = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&kZOOM_OUT_LIMIT));
+	if(!WriteAddress(image + kZOOM_LOAD + 4, own)) { VrvLog("Editor zoom: patch FAILED"); return; }
+	Zoom().at = image + kZOOM_LOAD + 4; Zoom().saved = limit;
+	VrvLog("Editor zoom: zoom out up to %.0f m (stock 500 m)", kZOOM_OUT_LIMIT);
+}
+
+// Before the DLL (and the limit it points at) goes away.
+void RestoreZoomLimit()
+{
+	ZoomPatch &z = Zoom();
+	if(!z.at) return;
+	const auto own = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&kZOOM_OUT_LIMIT));
+	std::uint32_t now = 0; std::memcpy(&now, z.at, 4);
+	if(now == own && WriteAddress(z.at, z.saved)) VrvLog("Editor zoom: stock zoom-out limit restored");
+	z.at = nullptr;
+}
 
 struct State { std::atomic<bool> open{false}; std::atomic<DWORD> thread{0}; };
 State &Shared() { static State state; return state; }
@@ -88,6 +144,7 @@ void Update(bool editorOpen)
 {
 	auto &s = Shared();
 	s.open = editorOpen;
+	if(editorOpen) LiftZoomLimit();
 	if(!editorOpen || s.thread.load()) return;
 	HMODULE module = nullptr;
 	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&MouseHook), &module)) return;
@@ -103,6 +160,7 @@ void Stop()
 {
 	auto &s = Shared();
 	s.open = false;
+	RestoreZoomLimit();
 	if(const DWORD id = s.thread.exchange(0)) {VrvLog("Editor wheel: mission end, hook thread stopped");PostThreadMessageW(id, WM_QUIT, 0, 0);}
 }
 

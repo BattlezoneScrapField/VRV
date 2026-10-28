@@ -7,6 +7,9 @@
 // the focus, each notch taps = (up, nearer) or - (down, farther) four
 // times, the keys the game already reads.
 //
+// While the editor is open the EDITOR camera also zooms out past the
+// engine's 500 m (T-503, EditorWheel.cpp); Stop puts the stock limit back.
+//
 // The thread holds a reference to this DLL and leaves with it when the
 // mission ends (Stop, from PostRun), so the hook never outlives the code.
 // windows.h stays in EditorWheel.cpp: in a mission's TU it would turn the
@@ -18,7 +21,8 @@ namespace vrv { namespace editorwheel {
 // starts the first time it is.
 void Update(bool editorOpen);
 
-// The mission's end: the thread unhooks and lets the DLL go.
+// The mission's end: the zoom limit goes back, the thread unhooks and lets
+// the DLL go.
 void Stop();
 
 } }
