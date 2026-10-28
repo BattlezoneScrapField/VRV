@@ -68,6 +68,17 @@ static inline bool StepFits(const Row &r, int step) { return step >= 0 && step <
 static const char *const kPRESS_VAR = "vrv.hud.press";
 // A group's Reset: kRESET_BASE + the group's first row.
 static const int kRESET_BASE = 10000;
+// The player's layouts kept aside (T-475): a slot's Save keeps every row's
+// value now (VRV-hud-<slot>.txt), its Load sets them all again. Their
+// codes: kSLOT_SAVE or kSLOT_LOAD + the slot, 1 to kSLOTS.
+static const int kSLOTS = 3;
+static const int kSLOT_SAVE = 20000, kSLOT_LOAD = 20100;
+static inline int SlotOf(int code, bool &save)
+{
+	save = code > kSLOT_SAVE && code <= kSLOT_SAVE + kSLOTS;
+	if(save) return code - kSLOT_SAVE;
+	return code > kSLOT_LOAD && code <= kSLOT_LOAD + kSLOTS ? code - kSLOT_LOAD : 0;
+}
 static const char *const kWINDOW = "|VrvHudTuner";
 static const char *const kSTATUS_VAR = "vrv.hud.status";
 // The picked button's press code: the step buttons are radio buttons of it,
@@ -149,14 +160,21 @@ static inline void Pick(int &row, int &step, int rows, int steps)
 // centred on the screen (tools/New-HudTuner.ps1 writes the file from these,
 // Test-HudTuner.ps1 checks the two agree). Two columns of groups, the first
 // kLEFT_GROUPS on the left; a group: a title line with its Reset, then a line
-// a row: its name, its value, its steps in their columns.
-static const int kPANEL_W = 760, kPANEL_H = 300;
+// a row: its name, its value, its steps in their columns. A button's box is
+// the frame the game draws: the engine draws a button's border outside its
+// Size, so the file gives each kBORDER less a side (seen in play: Size 26 x
+// 10 with BorderSize 3 drew 32 x 16 and the steps lay on one another). The
+// text keeps to the Size: "+0.01" wants 24 units (at 21 it lost its "+").
+static const int kPANEL_W = 760, kPANEL_H = 312;
 static const int kCOLUMN_X = 386, kTOP = 6, kLINE = 12, kGROUP_GAP = 5, kLEFT_GROUPS = 2;
-static const int kLABEL_W = 58, kVALUE_W = 40, kSTEP_X = 102, kSTEP_PITCH = 27, kSTEP_W = 26, kBUTTON_H = 10;
+static const int kLABEL_W = 58, kVALUE_W = 40, kSTEP_X = 102, kSTEP_PITCH = 27, kSTEP_W = 26, kBUTTON_H = 10, kBORDER = 1;
 static const int kRESET_X = 322, kRESET_W = 50;
 static const int kSTATUS_Y = 250, kNOTE_Y = 263, kNOTE_W = 680;
-static const int kCLOSE_X = 690, kCLOSE_Y = 285, kCLOSE_W = 70;
+// The bottom line: each slot's name, Save and Load, then Close.
+static const int kSLOT_Y = 299, kSLOT_PITCH = 140, kSLOT_LABEL_W = 46, kSLOT_W = 40;
+static const int kCLOSE_X = 690, kCLOSE_Y = kSLOT_Y, kCLOSE_W = 70;
 static const int kCLOSE_CODE = -1; // the Close button's code (a step's is its press code, a Reset's its own)
+static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH + kSLOT_LABEL_W + (save ? 0 : kSLOT_W + 2); }
 
 // A button: where it is and its code.
 struct Box { int x, y, w, h, code; };
@@ -178,6 +196,11 @@ static inline std::vector<Box> Buttons()
 			if(StepFits(kROWS[i], s)) out.push_back({ x0 + kSTEP_X + kSTEP_PITCH * s, y, kSTEP_W, kBUTTON_H, PressCode(i, s) });
 		y += kLINE;
 	}
+	for(int slot = 1; slot <= kSLOTS; ++slot)
+	{
+		out.push_back({ SlotX(slot, true), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_SAVE + slot });
+		out.push_back({ SlotX(slot, false), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_LOAD + slot });
+	}
 	out.push_back({ kCLOSE_X, kCLOSE_Y, kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
 	return out;
 }
@@ -188,12 +211,12 @@ static inline void ToPanel(int px, int py, int width, int height, float scale, f
 	x = (static_cast<float>(px) - (width - kPANEL_W * scale) * 0.5f) / scale;
 	y = (static_cast<float>(py) - (height - kPANEL_H * scale) * 0.5f) / scale;
 }
-// The button at a point of the panel, 0 for none. Its border stands a unit
-// above and below it, in the gap between two rows.
+// The button at a point of the panel, 0 for none. A click between two takes
+// the nearer: the steps stand a unit apart, the rows two.
 static inline int HitCode(float x, float y)
 {
 	for(const Box &b : Buttons())
-		if(x >= b.x && x < b.x + b.w && y >= b.y - 1 && y < b.y + b.h + 1) return b.code;
+		if(x >= b.x - 0.5f && x < b.x + b.w + 0.5f && y >= b.y - 1 && y < b.y + b.h + 1) return b.code;
 	return 0;
 }
 

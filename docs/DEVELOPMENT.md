@@ -146,8 +146,16 @@ and checks `vrv_hud_tuner.cfg` against it: the file is what
 type, every button sends a step its row takes or its group's Reset, no two
 controls overlap and the DLL looks for each click where the file puts the
 button. In the game the scenarios are `hudpanel` (presses, keys, the mouse,
-clicks, Close and the Esc menu) and `hudmouse` (the craft's heading while
-the mouse moves, without the panel and with it), in `HudTunerTest.cpp`.
+clicks, Close and the Esc menu), `hudmouse` (the craft's heading while the
+mouse moves, without the panel and with it) and `hudbars` (the target's bars
+after the target view moved, was reset and came back from layout 1; an
+empty layout 2), in `HudTunerTest.cpp`. They change the profile's
+`VRV-hud*.txt`: keep the player's copy and put it back after. `editorpages`
+(`EditorTerrainTest.cpp`) opens the editor and screenshots VRV's four tabs.
+
+A button's `BorderSize` is drawn outside its `Size`: give a layout the frame
+as drawn and write the Size a border less a side (`New-HudTuner.ps1`,
+`New-EditorEnvironment.ps1` Frame). Its text is clipped to the Size.
 
 `Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every

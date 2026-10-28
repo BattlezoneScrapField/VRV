@@ -27,6 +27,9 @@ static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
 static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stage);}
+// WorkshopBootstrap: the target bars' own stream, when the HUD layout panel moved them.
+static bool barsMounted=false;
+static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars"); barsMounted=false;}
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -72,6 +75,11 @@ int main() {
         Check(!activeRuntimeSession,"release retained a live lease");
         ReleaseWorkshopRuntimeData();
         Check(executed.size()==2,"second release changed resources again");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "the target bars' stream goes before the mission's own (T-474)");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"retain-session"},"missing unmount config deleted mounted files");

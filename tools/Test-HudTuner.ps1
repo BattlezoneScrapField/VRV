@@ -55,8 +55,21 @@ foreach ($r in $rows) {
 # Every press is a step its row takes, sent by its own button.
 $codes = [regex]::Matches($cfg, 'OnEvent\("([A-Za-z0-9]+)"\)\s*\{\s*Cmd\("vrv\.hud\.press (\d+)"\);\s*\}')
 $groups = @{}
+# The layouts kept aside: Save1..N and Load1..N (HudTuner.h kSLOTS).
+$slotCount = [int][regex]::Match($header, 'kSLOTS = (\d+)').Groups[1].Value
+$slotSave = [int][regex]::Match($header, 'kSLOT_SAVE = (\d+)').Groups[1].Value
+$slotLoad = [int][regex]::Match($header, 'kSLOT_LOAD = (\d+)').Groups[1].Value
+Assert ($slotCount -ge 1 -and $slotSave -gt $reset -and $slotLoad -gt $slotSave + $slotCount) 'HudTuner.h has its slots past the Resets.'
+$slots = @{}
 foreach ($m in $codes) {
 	$code = [int]$m.Groups[2].Value
+	foreach ($kind in @(@('Save', $slotSave), @('Load', $slotLoad))) {
+		if ($code -gt $kind[1] -and $code -le $kind[1] + $slotCount) {
+			Assert ($m.Groups[1].Value -ceq "$($kind[0])$($code - $kind[1])") "slot code $code comes from its own $($kind[0]) button."
+			$slots[$code] = 1
+		}
+	}
+	if ($slots.ContainsKey($code)) { continue }
 	if ($code -ge $reset) {
 		$first = $code - $reset
 		Assert ($first -lt $rows.Count -and ($first -eq 0 -or $rows[$first - 1].Group -ne $rows[$first].Group)) "Reset $code names a group's first row."
@@ -70,7 +83,8 @@ foreach ($m in $codes) {
 	Assert ([regex]::IsMatch($cfg, "CreateControl\(`"P$code`", `"BUTTON`"\) \{[^}]*`"RADIO`"[^}]*UseVar\(`"vrv\.hud\.cell`"\); Value\($code\);")) "button P$code lights when the keys pick it."
 }
 $expected = 0; foreach ($r in $rows) { $expected += if ($r.Integer) { 6 } else { 10 } }
-Assert ($codes.Count - $groups.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count) of $expected)."
+Assert ($codes.Count - $groups.Count - $slots.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count - $slots.Count) of $expected)."
+Assert ($slots.Count -eq 2 * $slotCount) "every slot has its Save and Load ($($slots.Count) of $(2 * $slotCount))."
 foreach ($g in ($rows | ForEach-Object Group | Select-Object -Unique)) { Assert $groups.ContainsKey($g) "$g has a Reset." }
 Assert ($cfg.Contains('CreateInteger("vrv.hud.press", 0);') -and $cfg.Contains('CreateInteger("vrv.hud.cell", 0);') -and $cfg.Contains('CreateString("vrv.hud.status", "");')) 'the panel makes the variables the DLL reads.'
 Assert ($cfg.Contains('Deactivate("|VrvHudTuner");')) 'Close hides the panel.'
@@ -80,8 +94,12 @@ Assert ($cfg.Contains('Deactivate("|VrvHudTuner");')) 'Close hides the panel.'
 $size = [regex]::Match($cfg, '(?m)^\tSize\((\d+), (\d+)\);')
 $w = [int]$size.Groups[1].Value; $h = [int]$size.Groups[2].Value
 Assert ($w -le 760 -and $h -le 345) "the panel fits a 1920 x 1080 screen at hudScale 2.5 ($w x $h)."
-$boxes = @([regex]::Matches($cfg, 'CreateControl\("([^"]+)", "(?:BUTTON|STATIC)"\) \{ Position\((-?\d+), (-?\d+)\); Size\((\d+), (\d+)\);') | ForEach-Object {
-	[pscustomobject]@{ Name = $_.Groups[1].Value; X = [int]$_.Groups[2].Value; Y = [int]$_.Groups[3].Value; W = [int]$_.Groups[4].Value; H = [int]$_.Groups[5].Value } })
+# A button's box is the frame the game draws, its border outside its Size
+# (seen in play: BorderSize 3 laid the steps on one another).
+$boxes = @([regex]::Matches($cfg, 'CreateControl\("([^"]+)", "(BUTTON|STATIC)"\) \{ Position\((-?\d+), (-?\d+)\); Size\((\d+), (\d+)\);(?: BorderSize\((\d+)\);)?') | ForEach-Object {
+	$b = if ($_.Groups[7].Success) { [int]$_.Groups[7].Value } else { 0 }
+	Assert ($_.Groups[2].Value -eq 'STATIC' -or $_.Groups[7].Success) "$($_.Groups[1].Value) gives its border."
+	[pscustomobject]@{ Name = $_.Groups[1].Value; Button = $_.Groups[2].Value -eq 'BUTTON'; X = [int]$_.Groups[3].Value - $b; Y = [int]$_.Groups[4].Value - $b; W = [int]$_.Groups[5].Value + 2 * $b; H = [int]$_.Groups[6].Value + 2 * $b } })
 Assert ($boxes.Count -gt 300) "the panel's controls are read ($($boxes.Count))."
 foreach ($b in $boxes) { Assert ($b.X -ge 0 -and $b.Y -ge 0 -and $b.X + $b.W -le $w -and $b.Y + $b.H -le $h) "$($b.Name) lies inside the panel." }
 # The DLL finds a click's button in HudTuner.h's layout: every button of
@@ -95,7 +113,9 @@ Assert ($dllBoxes.Count -gt 0 -and (($dllBoxes | Sort-Object) -join ';') -ceq ($
 for ($i = 0; $i -lt $boxes.Count; $i++) {
 	for ($j = $i + 1; $j -lt $boxes.Count; $j++) {
 		$a = $boxes[$i]; $b = $boxes[$j]
-		$apart = $a.X + $a.W -le $b.X -or $b.X + $b.W -le $a.X -or $a.Y + $a.H -le $b.Y -or $b.Y + $b.H -le $a.Y
+		# Two buttons' frames keep a unit between them.
+		$gap = if ($a.Button -and $b.Button) { 1 } else { 0 }
+		$apart = $a.X + $a.W + $gap -le $b.X -or $b.X + $b.W + $gap -le $a.X -or $a.Y + $a.H + $gap -le $b.Y -or $b.Y + $b.H + $gap -le $a.Y
 		if (-not $apart) { Assert $false "$($a.Name) and $($b.Name) overlap." }
 	}
 }

@@ -10,9 +10,10 @@ changes each by -100 to +100 at a press. Each value is the engine's variable
 itself (UseVar), so the panel shows what the game uses; each button sends
 one number to vrv.hud.press (row * 10 + step + 1, a group's Reset 10000 +
 its first row) and the mission DLL's UI timer changes the variable, keeps it
-in range and stores it in the profile (VRV-hud.txt). In play the mouse
-steers the craft, so the panel's keys do the buttons' work: the step buttons
-are radio buttons of vrv.hud.cell, lit as the arrows pick them.
+in range and stores it in the profile (VRV-hud.txt). The bottom line keeps
+three layouts aside (Save and Load, 20000 and 20100 + the slot). The panel's
+keys do the buttons' work too: the step buttons are radio buttons of
+vrv.hud.cell, lit as the arrows pick them.
 
 The mission DLL runs this file, at the HUD's scale, when Ctrl+. first
 opens the panel in a mission; made again harmlessly.
@@ -45,10 +46,12 @@ $lines = New-Object System.Collections.Generic.List[string]
 function Add([string[]]$Text) { foreach ($t in $Text) { $lines.Add($t) } }
 function StepText([double]$s) { return $(if ($s -lt 0) { '-' } else { '+' }) + ([math]::Abs($s)).ToString([Globalization.CultureInfo]::InvariantCulture) }
 # A step button is a radio button of the picked cell ($Cell its number): the
-# one the panel's keys picked is lit.
+# one the panel's keys picked is lit. X, Y and W give the frame the game
+# draws (HudTuner.h Buttons); it draws the border outside the Size.
 function Button([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string[]]$Commands, [int]$Cell = 0) {
 	$style = if ($Cell) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $cellVar)); Value($Cell);" } else { "Style(`"ROLLOVER`", `"OUTLINE`");" }
-	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Position($X, $Y); Size($W, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $Text)); $style Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
+	$b = $script:border
+	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Position($($X + $b), $($Y + $b)); Size($($W - 2 * $b), $($script:buttonH - 2 * $b)); BorderSize($b); BevelSize(2); Font(`"TINY`"); Text($(Q $Text)); $style Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
 	Add "`tOnEvent($(Q $Name))", "`t{"
 	foreach ($c in $Commands) { Add "`t`t$c" }
 	Add "`t}"
@@ -75,7 +78,7 @@ function Layout([string]$Name) {
 	if (-not $m.Success) { throw "HudTuner.h: no $Name." }
 	return [int]$m.Groups[1].Value
 }
-$width = Layout 'kPANEL_W'; $height = Layout 'kPANEL_H'
+$width = Layout 'kPANEL_W'; $height = Layout 'kPANEL_H'; $border = Layout 'kBORDER'; $buttonH = Layout 'kBUTTON_H'
 Add "CreateControl($(Q $window), `"WINDOW`")", '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition(0, 0);", "`tSize($width, $height);",
 	"`tBorderSize(10);", "`tBevelSize(5);", "`tStyle(`"OUTLINE`");", "`tTitle(`"VRV HUD layout`");", "`tTitleFont(`"MEDIUM`");"
 
@@ -116,8 +119,17 @@ $noteY = Layout 'kNOTE_Y'; $noteW = Layout 'kNOTE_W'
 Static 'Status' 0 (Layout 'kSTATUS_Y') $width '%s' $status
 Static 'Note1' 0 $noteY $noteW 'Click a button or pick one with the arrows and press Enter (hold: again); Backspace resets the group.'
 Static 'Note2' 0 ($noteY + $line) $noteW 'Changes show at once and stay (VRV-hud.txt). Mult: a share of the screen; diff: an offset. Reset: the game''s values.'
-Static 'Note3' 0 ($noteY + 2 * $line) $noteW 'While the panel shows the mouse is its own, not the craft''s. VRV''s target bars follow at the next mission.'
-Button 'Close' (Layout 'kCLOSE_X') (Layout 'kCLOSE_Y') (Layout 'kCLOSE_W') 'Close' @("Deactivate($(Q "|$window"));")
+Static 'Note3' 0 ($noteY + 2 * $line) $noteW 'The mouse is the panel''s while it shows. Layout 1-3: Save keeps every value as it is now, Load sets them again.'
+# The bottom line: the player's layouts kept aside (HudTuner.h kSLOTS), then Close.
+$slotY = Layout 'kSLOT_Y'; $slotPitch = Layout 'kSLOT_PITCH'; $slotLabel = Layout 'kSLOT_LABEL_W'; $slotW = Layout 'kSLOT_W'
+$slotSave = Layout 'kSLOT_SAVE'; $slotLoad = Layout 'kSLOT_LOAD'
+for ($s = 1; $s -le (Layout 'kSLOTS'); $s++) {
+	$x0 = ($s - 1) * $slotPitch
+	Static "Slot$($s)Label" $x0 $slotY $slotLabel "Layout $s"
+	Button "Save$s" ($x0 + $slotLabel) $slotY $slotW 'Save' @("Cmd($(Q "$press $($slotSave + $s)"));")
+	Button "Load$s" ($x0 + $slotLabel + $slotW + 2) $slotY $slotW 'Load' @("Cmd($(Q "$press $($slotLoad + $s)"));")
+}
+Button 'Close' (Layout 'kCLOSE_X') $slotY (Layout 'kCLOSE_W') 'Close' @("Deactivate($(Q "|$window"));")
 Add '}'
 
 $text = ($lines -join "`r`n") + "`r`n"

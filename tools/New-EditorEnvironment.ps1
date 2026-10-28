@@ -81,6 +81,15 @@ function Add([string[]]$Text) { foreach ($t in $Text) { $lines.Add($t) } }
 # (bzeditor.cfg); EditCamera and EditVisRange stay.
 $stock = 'EditSaveGame', 'EditHeight', 'EditColor', 'EditTexture', 'EditWater', 'EditEnviron', 'EditObject', 'EditPath', 'EditFog', 'EditSky', 'EditStars', 'EditRain'
 
+# A control's place as the frame the game draws. The engine draws a border
+# outside the Size (seen in play: Size 72 x 8 with BorderSize 3 drew 78 x 14,
+# and the buttons and tabs lay on one another), so the Size is the frame less
+# the border a side. Frames: two columns, 4..79 and 81..156, or 4..156, 10
+# high on a line of 12.
+function Frame([int]$X, [int]$Y, [int]$W, [int]$H, [int]$Border = 2) {
+	return "Pos($($X + $Border), $($Y + $Border)); Size($($W - 2 * $Border), $($H - 2 * $Border)); BorderSize($Border); BevelSize($Border);"
+}
+function Column([int]$i) { if ($i % 2) { 81 } else { 4 } }
 # A window's controls, one per line, from the top down ($script:y).
 function Title([string]$Name, [string]$Text) {
 	Add "`tCreateControl($(Q $Name), `"STATIC`") { Pos(5, $script:y); Size(150, 9); Font(`"TINY`"); Text($(Q $Text)); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
@@ -92,15 +101,14 @@ function Note([string]$Name, [string]$Text) {
 }
 function Slider([string]$Name, [string]$Text, [string]$Var) {
 	Add "`tCreateControl($(Q ($Name + 'Label')), `"STATIC`") { Pos(5, $script:y); Size(75, 9); Font(`"TINY`"); Text($(Q $Text)); UseVar($(Q $Var)); Style(`"TRANSPARENT`"); }"
-	Add "`tCreateControl($(Q ($Name + 'Slider')), `"SLIDER`") { ColorGroup(`"LISTBOX`"); Pos(82, $($script:y + 2)); Size(72, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar($(Q $Var)); }"
+	Add "`tCreateControl($(Q ($Name + 'Slider')), `"SLIDER`") { ColorGroup(`"LISTBOX`"); $(Frame 81 $script:y 75 10) Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar($(Q $Var)); }"
 	$script:y += 12
 }
 # Buttons two to a row; each runs its commands on a press.
 function Buttons([object[]]$Items) {
 	for ($i = 0; $i -lt $Items.Count; $i++) {
-		$x = if ($i % 2) { 82 } else { 5 }
 		$b = $Items[$i]
-		Add "`tCreateControl($(Q $b.Name), `"BUTTON`") { Pos($x, $script:y); Size(72, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $b.Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $b.Name)); }"
+		Add "`tCreateControl($(Q $b.Name), `"BUTTON`") { $(Frame (Column $i) $script:y 75 10) Font(`"TINY`"); Text($(Q $b.Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $b.Name)); }"
 		if ($i % 2) { $script:y += 12 }
 	}
 	if ($Items.Count % 2) { $script:y += 12 }
@@ -154,19 +162,20 @@ Add '}'
 # A press left from an earlier visit would run as the editor opens.
 Add "Cmd($(Q 'vrv.editor.terrain.action 0'));"
 
-# The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15),
-# under the right end of the top bar (EditMenu, 160..874), two rows.
+# The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
+# its frame to 764), under the right end of the top bar (EditMenu,
+# 160..874), two rows of frames 52 x 11.
 $tabs = @(
-	[pscustomobject]@{ Name = 'Sun'; Text = 'Sun'; Page = 11; Window = 'VrvEditorSun'; X = 5; Y = 3 },
-	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 58; Y = 3 },
-	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 5; Y = 15 },
-	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 58; Y = 15 }
+	[pscustomobject]@{ Name = 'Sun'; Text = 'Sun'; Page = 11; Window = 'VrvEditorSun'; X = 2; Y = 1 },
+	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 56; Y = 1 },
+	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 2; Y = 14 },
+	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 56; Y = 14 }
 )
 if (($tabs | Where-Object Name -eq 'Mirror').Page -ne [int][regex]::Match($terrainHeader, 'kMIRROR_PAGE = (\d+)').Groups[1].Value -or
 	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror and Shape pages differ from the tabs.' }
 Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 27);", "`tColorGroup(`"BACKGROUND`");"
 foreach ($tab in $tabs) {
-	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { Pos($($tab.X), $($tab.Y)); Size(46, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
+	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { $(Frame $tab.X $tab.Y 52 11) Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
 }
 foreach ($tab in $tabs) {
 	Add "`tOnEvent($(Q $tab.Name))", "`t{"
@@ -269,17 +278,16 @@ function Live([string]$Name, [string]$Var) {
 function Choice([string]$Name, [string]$Text, [string]$Var, $Value = $null) { [pscustomobject]@{ Name = $Name; Text = $Text; Var = (TVar $Var); Value = $Value } }
 function Choices([object[]]$Items) {
 	for ($i = 0; $i -lt $Items.Count; $i++) {
-		$x = if ($i % 2) { 82 } else { 5 }
 		$c = $Items[$i]
 		$kind = if ($null -ne $c.Value) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value($($c.Value));" } else { "Style(`"ROLLOVER`", `"TOGGLE`", `"OUTLINE`");" }
-		Add "`tCreateControl($(Q $c.Name), `"BUTTON`") { Pos($x, $script:y); Size(72, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $c.Text)); $kind Cursor(`"Highlight`"); UseVar($(Q $c.Var)); }"
+		Add "`tCreateControl($(Q $c.Name), `"BUTTON`") { $(Frame (Column $i) $script:y 75 10) Font(`"TINY`"); Text($(Q $c.Text)); $kind Cursor(`"Highlight`"); UseVar($(Q $c.Var)); }"
 		if ($i % 2) { $script:y += 12 }
 	}
 	if ($Items.Count % 2) { $script:y += 12 }
 }
 # One button the window's width.
 function Wide([string]$Name, [string]$Text, [string[]]$Commands) {
-	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Pos(5, $script:y); Size(149, 9); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
+	Add "`tCreateControl($(Q $Name), `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text($(Q $Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
 	Add "`tOnEvent($(Q $Name))", "`t{"
 	foreach ($c in $Commands) { Add "`t`tCmd($(Q $c));" }
 	Add "`t}"

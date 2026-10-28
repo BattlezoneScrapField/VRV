@@ -789,7 +789,7 @@ void UnitOrders::RefreshEscape(void)
 	}
 	if((m_TargetHud == 1) && (open || !IFace_IsActive("StatusPanel")))
 	{
-		IFace_Deactivate("|VrvTargetHud");
+		IFace_Deactivate((std::string("|") + TargetHudRoot()).c_str());
 		m_TargetHud = -1;
 	}
 	JetKeys(open);
@@ -5839,13 +5839,22 @@ void UnitOrders::ShieldHud(void)
 // mission's runtime projection made for this window): its hull over the
 // view (red for a foe, green for an ally), its shield under it (a craft's,
 // while shields are on), lit from the left for what is left; hidden without
-// a target with a hull.
+// a target with a hull. After the HUD layout panel moved the view its bars
+// are another window (TargetHudRoot), lit afresh.
 void UnitOrders::TargetHud(bool Hud)
 {
 	if(m_TargetFile < 0)
 	{
 		m_TargetFile = DoesFileExist(vrv::hud::kTARGET_HUD_CFG) ? 1 : 0;
 		VrvLog("Target HUD: %s", m_TargetFile ? "bars along the target camera view" : "no file this mission");
+	}
+	static int s_Generation = 0;
+	int generation = 0;
+	const std::string root = std::string("|") + TargetHudRoot(&generation);
+	if(generation != s_Generation)
+	{
+		s_Generation = generation;
+		if(m_TargetHud == 1) m_TargetHud = -1;
 	}
 	const Handle target = GetUserTarget();
 	const bool show = Hud && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
@@ -5860,8 +5869,8 @@ void UnitOrders::TargetHud(bool Hud)
 		}
 		m_TargetHud = show ? 1 : 0;
 		m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
-		if(show) IFace_Activate("|VrvTargetHud");
-		else IFace_Deactivate("|VrvTargetHud");
+		if(show) IFace_Activate(root.c_str());
+		else IFace_Deactivate(root.c_str());
 	}
 	if(!show)
 		return;
@@ -5873,18 +5882,18 @@ void UnitOrders::TargetHud(bool Hud)
 	const bool ally = IsAlly(GetPlayerHandle(), target);
 	const float ammo = (ally && (GetMaxAmmo(target) > 0)) ? GetAmmo(target) : 0.0f;
 	const int lit = (ammo <= 0.0f) ? 0 : ((ammo >= 1.0f) ? segments : (int)(ammo * (float)segments + 0.999f));
-	char name[48];
+	char name[64];
 	if(hp + (ally ? 1000 : 0) != m_TargetHpLit)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.Hp%d", i);
+			sprintf_s(name, "%s.Hp%d", root.c_str(), i);
 			if(!ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.Ally%d", i);
+			sprintf_s(name, "%s.Ally%d", root.c_str(), i);
 			if(ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.AllyBack%d", i);
+			sprintf_s(name, "%s.AllyBack%d", root.c_str(), i);
 			if(ally) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
@@ -5895,7 +5904,7 @@ void UnitOrders::TargetHud(bool Hud)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.Ammo%d", i);
+			sprintf_s(name, "%s.Ammo%d", root.c_str(), i);
 			if(ally && (i <= lit)) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
@@ -5911,10 +5920,10 @@ void UnitOrders::TargetHud(bool Hud)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.ShBack%d", i);
+			sprintf_s(name, "%s.ShBack%d", root.c_str(), i);
 			if(shield >= 0) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.Sh%d", i);
+			sprintf_s(name, "%s.Sh%d", root.c_str(), i);
 			if(i <= shield) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}

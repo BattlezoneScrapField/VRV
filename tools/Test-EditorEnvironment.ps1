@@ -108,6 +108,34 @@ foreach ($tab in $tabs) {
 	Assert ($cfg.Contains("CreateControl(`"$($tab[2])`", `"WINDOW`")")) "$($tab[2]) is made."
 }
 
+# Each window's controls lie inside it and apart. A button's or slider's box is
+# the frame the game draws, its border outside its Size (seen in play: BorderSize
+# 3 and 5 laid the buttons and the tabs on one another); two frames keep a unit
+# between them.
+$parts = [regex]::Split($cfg, '(?=CreateControl\("[^"]+", "WINDOW"\))')
+$windowsSeen = 0
+foreach ($part in $parts) {
+	$win = [regex]::Match($part, '^CreateControl\("([^"]+)", "WINDOW"\)\s*\{\s*Pos\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
+	if (-not $win.Success) { continue }
+	$windowsSeen++
+	$name = $win.Groups[1].Value; $w = [int]$win.Groups[4].Value; $h = [int]$win.Groups[5].Value
+	$controls = @([regex]::Matches($part, 'CreateControl\("([^"]+)", "(BUTTON|STATIC|SLIDER)"\) \{ (?:ColorGroup\("[A-Z]+"\); )?Pos\((-?\d+), (-?\d+)\); Size\((\d+), (\d+)\);(?: BorderSize\((\d+)\);)?') | ForEach-Object {
+		$b = if ($_.Groups[7].Success) { [int]$_.Groups[7].Value } else { 0 }
+		Assert ($_.Groups[2].Value -eq 'STATIC' -or $_.Groups[7].Success) "$($_.Groups[1].Value) gives its border."
+		[pscustomobject]@{ Name = $_.Groups[1].Value; Framed = $_.Groups[2].Value -ne 'STATIC'; X = [int]$_.Groups[3].Value - $b; Y = [int]$_.Groups[4].Value - $b; W = [int]$_.Groups[5].Value + 2 * $b; H = [int]$_.Groups[6].Value + 2 * $b } })
+	Assert ($controls.Count -ge 4) "$name has its controls ($($controls.Count))."
+	foreach ($c in $controls) { Assert ($c.X -ge 0 -and $c.Y -ge 0 -and $c.X + $c.W -le $w -and $c.Y + $c.H -le $h) "$($c.Name) lies inside $name." }
+	for ($i = 0; $i -lt $controls.Count; $i++) {
+		for ($j = $i + 1; $j -lt $controls.Count; $j++) {
+			$a = $controls[$i]; $b = $controls[$j]
+			$gap = if ($a.Framed -and $b.Framed) { 1 } else { 0 }
+			$apart = $a.X + $a.W + $gap -le $b.X -or $b.X + $b.W + $gap -le $a.X -or $a.Y + $a.H + $gap -le $b.Y -or $b.Y + $b.H + $gap -le $a.Y
+			Assert $apart "$($a.Name) and $($b.Name) in $name lie apart."
+		}
+	}
+}
+Assert ($windowsSeen -eq 5) "the tabs and four windows are read ($windowsSeen)."
+
 # The editor opens and closes them; the package carries the file.
 $enter = [IO.File]::ReadAllText((Join-Path $editor 'bzeditor_enter.cfg'))
 $exit = [IO.File]::ReadAllText((Join-Path $editor 'bzeditor_exit.cfg'))

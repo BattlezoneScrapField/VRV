@@ -70,6 +70,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - Ctrl+. opens a HUD layout panel in play: radar, target view and score
   sizes, places and colours change live in ±100 to ±0.01 steps and persist.
   It brings its own mouse cursor; the craft stops steering while it shows.
+  The target's hull, shield and ammo bars follow the target view at once,
+  and three layout slots keep a whole layout to save and load.
+- The HUD panel's and the map editor's VRV buttons no longer lie on one
+  another.
 
 ## VRV 0.3.18 — public185 port candidate
 

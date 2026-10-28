@@ -16,6 +16,8 @@
 //
 // hudcursor: what the Esc menu's pause gives the panel (seen 28.10.2026: the
 // game's cursor and its clicks, but no HUD drawn, so no change to watch).
+// hudbars: the target's bars after the target view moved, and the layouts
+// kept aside (BarsProbe).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <cmath>
@@ -28,6 +30,7 @@
 #include "HudTuner.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
+#include "WorkshopBootstrap.h"
 
 namespace {
 
@@ -60,6 +63,29 @@ void LogStatus(const char *phase)
 	IFace_GetString(vrv::hudtune::kSTATUS_VAR, status, sizeof(status));
 	VrvLog("TEST hudpanel %s: status '%s', cell %d, panel %s, Esc menu %s", phase, status, IFace_GetInteger(vrv::hudtune::kCELL_VAR),
 		IFace_IsActive(vrv::hudtune::kWINDOW + 1) ? "shown" : "hidden", IFace_GetInteger("options.entered") ? "open" : "shut");
+}
+
+// The nearest enemy as the player's target, else a neutral tank 60 m ahead:
+// a target whose camera view and bars show.
+void TargetAhead()
+{
+	Handle target = GetNearestEnemy(GetPlayerHandle());
+	if(!target)
+	{
+		Matrix m;
+		GetPosition(GetPlayerHandle(), m);
+		m.posit.x += m.front.x * 60.0f;
+		m.posit.z += m.front.z * 60.0f;
+		m.posit.y = TerrainFindFloor(m.posit.x, m.posit.z) + 1.0f;
+		target = BuildObject("ivtank", 0, m);
+	}
+	char odf[64] = "none";
+	if(target)
+	{
+		SetUserTarget(target);
+		GetObjInfo(target, Get_ODF, odf);
+	}
+	VrvLog("TEST hud: target %s", odf);
 }
 
 // The player's craft's heading, degrees.
@@ -115,26 +141,7 @@ void PanelProbe()
 	{
 	case 0:
 		if(s_Ticks < 400) return;
-		{
-			// A neutral tank ahead when the map has no enemy: a target to view.
-			Handle target = GetNearestEnemy(GetPlayerHandle());
-			if(!target)
-			{
-				Matrix m;
-				GetPosition(GetPlayerHandle(), m);
-				m.posit.x += m.front.x * 60.0f;
-				m.posit.z += m.front.z * 60.0f;
-				m.posit.y = TerrainFindFloor(m.posit.x, m.posit.z) + 1.0f;
-				target = BuildObject("ivtank", 0, m);
-			}
-			char odf[64] = "none";
-			if(target)
-			{
-				SetUserTarget(target);
-				GetObjInfo(target, Get_ODF, odf);
-			}
-			VrvLog("TEST hudpanel: target %s", odf);
-		}
+		TargetAhead();
 		LogRows("start");
 		s_Heading = Heading();
 		Signal("shot-start");
@@ -194,14 +201,14 @@ void PanelProbe()
 		VrvLog("TEST hudpanel: the mouse with the panel: heading %.1f -> %.1f", s_Heading, Heading());
 		Signal("shot-cursor");
 		// The cockpit radar's +10 height on the owner's screen (HudTunerTests.cpp).
-		Signal("clickat-863-497");
+		Signal("clickat-863-485");
 		break;
 	case 9:
 		if(s_Ticks < 1000) return;
 		LogRows("clicked");
 		LogStatus("clicked");
 		Signal("shot-clicked");
-		Signal("clickat-1650-830"); // Close
+		Signal("clickat-1650-846"); // Close
 		break;
 	case 10:
 		if(s_Ticks < 1070) return;
@@ -270,11 +277,64 @@ void MouseProbe()
 	++s_Step;
 }
 
+// hudbars (T-474, T-475): the panel moves the target view (X mult -0.3, Y
+// mult +0.1) and the target's bars follow it in the same mission; layout 1
+// keeps that, the target view's Reset takes view and bars back, layout 1
+// brings them out again, an empty layout 2 says so, and a last Reset leaves
+// the player's view as it was. Screenshots with the panel hidden.
+void BarsProbe()
+{
+	using namespace vrv::hudtune;
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	const int xMult = RowOf("gameprefs.TargetViewXMult"), yMult = RowOf("gameprefs.TargetViewYMult");
+	const int reset = kRESET_BASE + GroupFirst(xMult);
+	auto press = [](int code) { IFace_SetInteger(kPRESS_VAR, code); };
+	auto bars = [](const char *phase) {
+		int generation = 0;
+		const char *root = TargetHudRoot(&generation);
+		VrvLog("TEST hudbars %s: view %.2f %.2f, bars %s (generation %d, %s), panel %s", phase, IFace_GetFloat("gameprefs.TargetViewXMult"),
+			IFace_GetFloat("gameprefs.TargetViewYMult"), root, generation, IFace_IsActive(root) ? "shown" : "hidden",
+			IFace_IsActive(kWINDOW + 1) ? "shown" : "hidden");
+	};
+	struct Step { int at; int what; };
+	// what: 1 target and Ctrl+., 2..4 X mult -0.1, 5 Y mult +0.1, 6 Ctrl+.,
+	// 7 screenshot, 8 Ctrl+., 9 Save 1, 10 Reset, 11 Ctrl+., 12 screenshot,
+	// 13 Ctrl+., 14 Load 1, 15 Ctrl+., 16 screenshot, 17 Load 2, 18 Reset,
+	// 19 the end.
+	static const Step kSTEPS_AT[] = { { 400, 1 }, { 470, 2 }, { 475, 3 }, { 480, 4 }, { 485, 5 }, { 540, 6 }, { 600, 7 }, { 620, 8 }, { 660, 9 },
+		{ 670, 10 }, { 720, 11 }, { 780, 12 }, { 800, 13 }, { 840, 14 }, { 890, 15 }, { 950, 16 }, { 960, 17 }, { 975, 18 }, { 1040, 19 } };
+	if(s_Step >= static_cast<int>(sizeof(kSTEPS_AT) / sizeof(kSTEPS_AT[0])) || s_Ticks < kSTEPS_AT[s_Step].at) return;
+	char status[160] = "";
+	switch(kSTEPS_AT[s_Step].what)
+	{
+	case 1: TargetAhead(); bars("start"); Signal("shot-bars0"); Signal("ctrlperiod1"); break;
+	case 2: case 3: case 4: press(PressCode(xMult, 3)); break;
+	case 5: press(PressCode(yMult, 6)); break;
+	case 6: bars("moved"); Signal("ctrlperiod2"); break;
+	case 7: bars("moved, panel hidden"); Signal("shot-bars1"); break;
+	case 8: Signal("ctrlperiod3"); break;
+	case 9: press(kSLOT_SAVE + 1); break;
+	case 10: press(reset); break;
+	case 11: bars("reset"); Signal("ctrlperiod4"); break;
+	case 12: bars("reset, panel hidden"); Signal("shot-bars2"); break;
+	case 13: Signal("ctrlperiod5"); break;
+	case 14: press(kSLOT_LOAD + 1); break;
+	case 15: IFace_GetString(kSTATUS_VAR, status, sizeof(status)); VrvLog("TEST hudbars load 1: status '%s'", status); bars("layout 1"); Signal("ctrlperiod6"); break;
+	case 16: bars("layout 1, panel hidden"); Signal("shot-bars3"); break;
+	case 17: press(kSLOT_LOAD + 2); break;
+	case 18: IFace_GetString(kSTATUS_VAR, status, sizeof(status)); VrvLog("TEST hudbars load 2: status '%s'", status); press(reset); break;
+	case 19: bars("end"); Signal("shot-bars4"); Signal("done"); break;
+	}
+	++s_Step;
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
 {
-	if(!strcmp(which, "hudmouse")) MouseProbe();
+	if(!strcmp(which, "hudbars")) BarsProbe();
+	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();
 	else if(!strcmp(which, "hudpanel")) PanelProbe();
 }

@@ -24,6 +24,10 @@
 // camera's slice is the source), logs every object of the test's kinds,
 // undoes and logs them again; then mirrors again, saves (the driver answers
 // the dialog), restarts (editorobjects2) and logs what the saved map holds.
+//
+// editorpages: opens the editor and shows VRV's four tabs' windows in turn,
+// a screenshot each (shot-sun, shot-air, shot-mirror, shot-shape), to see
+// their buttons apart.
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <cmath>
@@ -34,6 +38,7 @@
 #include <iterator>
 #include <string>
 #include <vector>
+#include "EditorEnvironment.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "ProfilePath.h"
@@ -220,6 +225,30 @@ void ObjectsTick(const std::string &phase)
 	}
 }
 
+// editorpages: a tab's window every 90 ticks once the editor is open.
+void PagesTick()
+{
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Shown = 0;
+	++s_Ticks;
+	if(!OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorpages: editor open at tick %d", s_Ticks); }
+	using namespace vrv::editorterrain;
+	using namespace vrv::editorenv;
+	struct Page { int page; const char *window, *shot; };
+	static const Page kPAGES[] = { { kSUN_PAGE, kSUN_WINDOW, "shot-sun" }, { kAIR_PAGE, kAIR_WINDOW, "shot-air" },
+		{ kMIRROR_PAGE, kMIRROR_WINDOW, "shot-mirror" }, { kSHAPE_PAGE, kSHAPE_WINDOW, "shot-shape" } };
+	const int since = s_Ticks - s_Open, count = static_cast<int>(sizeof(kPAGES) / sizeof(kPAGES[0]));
+	if(s_Shown < count && since > 60 + 90 * s_Shown)
+	{
+		ShowPage(kPAGES[s_Shown].page, kPAGES[s_Shown].window);
+		VrvLog("TEST editorpages: %s shown", kPAGES[s_Shown].window);
+		++s_Shown;
+	}
+	// The screenshot a while after its window shows.
+	if(s_Shown > 0 && s_Shown <= count && since == 60 + 90 * (s_Shown - 1) + 30) Signal(kPAGES[s_Shown - 1].shot);
+	if(s_Shown == count && since == 60 + 90 * count) { Signal("done"); ++s_Shown; }
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which); // HudTunerTest.cpp
@@ -234,6 +263,7 @@ void VrvTestUiTick()
 	if(getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") != 0 || IsNetworkOn()) return;
 	if(!strncmp(which, "editorobjects", 13)) { ObjectsTick(which); return; }
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
+	if(!strcmp(which, "editorpages")) { PagesTick(); return; }
 	if(strncmp(which, "editormirror", 12)) return;
 	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = s_Wait = 0; s_Ready = s_Phase == "editormirror"; }
 	// After a restart: wait for the map's new ground, at most 3000 ticks;

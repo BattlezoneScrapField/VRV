@@ -104,20 +104,40 @@ int main(int argc, char **argv)
 	Check(step == 9, "the steps stop at +100");
 	// The cursor's clicks: the owner's window (1914 x 1055 at HUD scale 2) and
 	// the cockpit radar's +10 height, measured on a screenshot at 860 485 of
-	// the client area with the panel 290 high (300 now: 5 units, 10 pixels up).
+	// the client area with the panel 290 high (312 now: 11 units, 22 pixels up).
 	const std::vector<Box> boxes = Buttons();
-	Check(static_cast<int>(boxes.size()) == 1 + 5 + 31 * 10 - 9 * 4, "a button for each step a row takes, a Reset a group and Close");
+	Check(static_cast<int>(boxes.size()) == 1 + 5 + 31 * 10 - 9 * 4 + 2 * kSLOTS, "a button for each step a row takes, a Reset a group, a slot's Save and Load and Close");
 	for(const Box &b : boxes)
 	{
 		Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= kPANEL_W && b.y + b.h <= kPANEL_H, "a button lies inside the panel");
 		Check(HitCode(b.x + b.w * 0.5f, b.y + b.h * 0.5f) == b.code, "a click in a button's middle is that button");
 	}
 	float px = 0.0f, py = 0.0f;
-	ToPanel(860, 475, 1914, 1055, 2.0f, px, py);
+	ToPanel(860, 463, 1914, 1055, 2.0f, px, py);
 	Check(HitCode(px, py) == PressCode(RowOf("gameprefs.Play_CockpitRadarHeight"), 8), "a click on the screen finds its button");
+	// The layouts kept aside (T-475): a slot's Save and Load on the bottom
+	// line, each its own code, none another button's.
+	for(int slot = 1; slot <= kSLOTS; ++slot)
+	{
+		bool save = false;
+		Check(SlotOf(kSLOT_SAVE + slot, save) == slot && save && SlotOf(kSLOT_LOAD + slot, save) == slot && !save, "a slot's codes name it");
+		int slotRow = 0, slotStep = 0;
+		Check(!Decode(kSLOT_SAVE + slot, slotRow, slotStep) && !Decode(kSLOT_LOAD + slot, slotRow, slotStep), "a slot's code is no step");
+		Check(HitCode(SlotX(slot, true) + 1.0f, kSLOT_Y + 5.0f) == kSLOT_SAVE + slot && HitCode(SlotX(slot, false) + 1.0f, kSLOT_Y + 5.0f) == kSLOT_LOAD + slot,
+			"Save and Load are where the panel shows them");
+	}
+	bool save = true;
+	Check(SlotOf(kSLOT_SAVE, save) == 0 && SlotOf(kSLOT_LOAD + kSLOTS + 1, save) == 0 && SlotOf(kRESET_BASE, save) == 0 && SlotOf(1, save) == 0, "other codes are no slot's");
+	Check(SlotX(kSLOTS, false) + kSLOT_W < kCLOSE_X && HitCode(kCLOSE_X + 1.0f, kSLOT_Y + 5.0f) == kCLOSE_CODE, "the slots end before Close, on its line");
 	ToPanel(957, 527, 1914, 1055, 2.0f, px, py);
 	Check(std::fabs(px - kPANEL_W / 2.0f) < 1.0f && std::fabs(py - kPANEL_H / 2.0f) < 1.0f, "the window's middle is the panel's");
-	Check(HitCode(-1.0f, 50.0f) == 0 && HitCode(kSTEP_X + kSTEP_W + 0.5f, kTOP + kLINE + 2.0f) == 0, "outside and between buttons nothing");
+	Check(HitCode(-1.0f, 50.0f) == 0 && HitCode(kSTEP_X - 2.5f, kTOP + kLINE + 2.0f) == 0, "outside the buttons nothing");
+	// The frames the game draws keep apart (the border is outside a Size, the
+	// box is the frame), and a click between two takes the nearer.
+	Check(kSTEP_W + 1 <= kSTEP_PITCH && kBUTTON_H + 1 <= kLINE && kSLOT_W + 1 <= SlotX(1, false) - SlotX(1, true), "the steps, rows and a slot's two buttons stand apart");
+	Check(kBUTTON_H > 2 * kBORDER && kSTEP_W - 2 * kBORDER >= 24, "a step's Size holds its text, \"+0.01\"");
+	Check(HitCode(kSTEP_X + 8 * kSTEP_PITCH + kSTEP_W + 0.25f, kTOP + kLINE + 2.0f) == PressCode(0, 8)
+		&& HitCode(kSTEP_X + 9 * kSTEP_PITCH - 0.25f, kTOP + kLINE + 2.0f) == PressCode(0, 9), "a click between two steps takes the nearer");
 	// A held key: once, then after the delay again and again.
 	int held = 0, fired = 0;
 	for(int t = 0; t < kREPEAT_DELAY; ++t) fired += Repeats(true, held) ? 1 : 0;

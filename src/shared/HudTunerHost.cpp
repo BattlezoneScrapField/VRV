@@ -37,23 +37,26 @@ struct State
 static const char kGAME_ENV[] = "VRV_HUD_GAME";
 State &Current() { static State state; return state; }
 
-fs::path File()
+// The player's values (VRV-hud.txt), or a layout kept aside (VRV-hud-1.txt
+// for slot 1).
+fs::path File(int slot = 0)
 {
 	const std::wstring profile = vrv::profile::Folder();
-	return profile.empty() ? fs::path() : fs::path(profile) / L"VRV-hud.txt";
+	if(profile.empty()) return fs::path();
+	return fs::path(profile) / (slot ? L"VRV-hud-" + std::to_wstring(slot) + L".txt" : std::wstring(L"VRV-hud.txt"));
 }
-void Load(Values &values)
+void Load(Values &values, int slot = 0)
 {
 	values.clear();
-	const fs::path path = File();
+	const fs::path path = File(slot);
 	std::ifstream in(path, std::ios::binary);
 	if(path.empty() || !in) return;
 	const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	if(!Parse(text, values)) VrvLog("HUD layout: %ls is not a VRV-hud file, left as it is", path.c_str());
 }
-void Store(const Values &values)
+void Store(const Values &values, int slot = 0)
 {
-	const fs::path path = File();
+	const fs::path path = File(slot);
 	if(path.empty()) return;
 	std::ofstream out(path, std::ios::binary | std::ios::trunc);
 	const std::string text = Text(values);
@@ -72,9 +75,51 @@ void Show(const Row &r, float value, char *out, size_t size)
 	else snprintf(out, size, "%.2f", value);
 }
 
+// A layout kept aside (HudTuner.h kSLOTS): Save keeps every row's value as
+// it is now, Load sets them all again; a value that is the game's own is
+// not the player's.
+void Slot(State &s, int slot, bool save)
+{
+	char line[160];
+	Values kept;
+	if(save)
+	{
+		for(int i = 0; i < kROW_COUNT; ++i) kept[kROWS[i].var] = Get(kROWS[i]);
+		Store(kept, slot);
+		snprintf(line, sizeof(line), "Layout %d saved: every value as it is now (VRV-hud-%d.txt).", slot, slot);
+		IFace_SetString(kSTATUS_VAR, line);
+		VrvLog("HUD layout: layout %d saved", slot);
+		return;
+	}
+	Load(kept, slot);
+	if(kept.empty())
+	{
+		snprintf(line, sizeof(line), "Layout %d is empty: its Save keeps the values as they are now.", slot);
+		IFace_SetString(kSTATUS_VAR, line);
+		return;
+	}
+	for(const auto &v : kept)
+	{
+		const int row = RowOf(v.first.c_str());
+		Set(kROWS[row], v.second);
+		if(v.second == s.game[row]) s.mine.erase(v.first);
+		else s.mine[v.first] = v.second;
+	}
+	Store(s.mine);
+	snprintf(line, sizeof(line), "Layout %d loaded: %u values.", slot, static_cast<unsigned>(kept.size()));
+	IFace_SetString(kSTATUS_VAR, line);
+	VrvLog("HUD layout: layout %d loaded, %u values", slot, static_cast<unsigned>(kept.size()));
+}
+
 void Press(State &s, int code)
 {
 	char line[160];
+	bool save = false;
+	if(const int slot = SlotOf(code, save))
+	{
+		Slot(s, slot, save);
+		return;
+	}
 	if(code >= kRESET_BASE && code - kRESET_BASE < kROW_COUNT)
 	{
 		const int first = code - kRESET_BASE;
@@ -233,9 +278,13 @@ void Update(const Keys &keys)
 	if(shown) Keyboard(s, keys);
 	else for(int &h : s.held) h = 0;
 	const int code = IFace_GetInteger(kPRESS_VAR);
-	if(!code) return;
-	IFace_SetInteger(kPRESS_VAR, 0);
-	Press(s, code);
+	if(code)
+	{
+		IFace_SetInteger(kPRESS_VAR, 0);
+		Press(s, code);
+	}
+	// The target's bars where the view is now (WorkshopBootstrap.h).
+	FollowTargetView();
 }
 
 Values Stored()

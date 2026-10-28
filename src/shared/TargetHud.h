@@ -134,8 +134,11 @@ inline std::string PartDds(int W, int H, const Rect &Inside, uint8_t R, uint8_t 
 // hull) a bar higher (the owner's sketch: green over blue), and Sh1..N
 // under its bottom edge (inside the view where the window has no room),
 // with HpBack/AllyBack/ShBack behind them, segment 1 at the left. A bar is
-// Thick units thick, in whole pixels.
-inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int Height, float Scale, int Thick = kTARGET_THICK, int Segments = kTARGET_SEGMENTS)
+// Thick units thick, in whole pixels. Root and Cfg name the window and its
+// file: the bars built again after the HUD layout panel moved the view
+// (WorkshopBootstrap FollowTargetView) are another window in another file.
+inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int Height, float Scale, int Thick = kTARGET_THICK, int Segments = kTARGET_SEGMENTS,
+	const std::string &Root = "VrvTargetHud", const std::string &Cfg = kTARGET_HUD_CFG)
 {
 	std::map<std::string, std::string> files;
 	const int thick = (Round((float)Thick * Scale) > 0) ? Round((float)Thick * Scale) : 1;
@@ -185,9 +188,9 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 	char line[256];
 	std::string cfg = "// VRV: the target's hull and shield along its camera view (TargetHud.h,\r\n"
 		"// UnitOrders::ShieldHud), written by the mission DLL for this window.\r\n";
-	snprintf(line, sizeof(line), "// View %d %d, %d x %d px, bars %d px thick at the HUD scale %.2f.\r\nCreateControl(\"VrvTargetHud\", \"STATIC\")\r\n{\r\n"
+	snprintf(line, sizeof(line), "// View %d %d, %d x %d px, bars %d px thick at the HUD scale %.2f.\r\nCreateControl(\"%s\", \"STATIC\")\r\n{\r\n"
 		"\tGeom(\"LEFT\", \"TOP\");\r\n\tPos(%d, %d);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
-		View.x, View.y, View.w, View.h, thick, Scale, box.x, box.y, box.w, box.h);
+		View.x, View.y, View.w, View.h, thick, Scale, Root.c_str(), box.x, box.y, box.w, box.h);
 	cfg += line;
 	for(const Control &c : controls)
 	{
@@ -196,7 +199,7 @@ inline std::map<std::string, std::string> TargetHudFiles(const Rect &View, int H
 		cfg += line;
 	}
 	cfg += "}\r\n";
-	files.emplace(kTARGET_HUD_CFG, cfg);
+	files.emplace(Cfg, cfg);
 	return files;
 }
 } }

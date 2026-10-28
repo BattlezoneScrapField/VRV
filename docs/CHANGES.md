@@ -126,9 +126,19 @@
   and a Reset per group to the values the game set at its start. The game
   reads them every frame, so a press shows at once (seen in play: the
   cockpit radar grows, the target view moves); the changed ones stay in
-  `VRV-hud.txt` in the profile and come back in every mission. VRV's target
-  bars take the target view at a mission's start, so they follow at the
-  next one. The arrows pick a button (it lights), Enter presses it (held:
+  `VRV-hud.txt` in the profile and come back in every mission. The
+  target's hull, shield and ammo bars follow the target view at once: they
+  are files a mission's start made for one place and a control cannot
+  move, so a third of a second after the view last moved VRV writes their
+  files again in a runtime session of their own, mounts it as a stream over
+  the mission's (through a file of the mission's own session written again
+  at one size, since the engine finds only files its streams indexed) and
+  shows the new window in the old one's place (`WorkshopBootstrap.cpp`
+  FollowTargetView, 16 to 47 ms; seen in play: moved, reset, loaded, the
+  bars always on the view). The mission's end drops that stream before its
+  own. **Layout 1 to 3** on the panel's bottom line keep a layout aside:
+  Save keeps every value as it is now (`VRV-hud-1.txt` ...), Load sets them
+  all again. The arrows pick a button (it lights), Enter presses it (held:
   again), Backspace resets its group. In play the game's interface takes no
   clicks and its cursor comes only with the Esc menu, whose pause draws no
   HUD, so the panel brings a cursor of its own (`HudCursor.h`): the game
@@ -140,10 +150,19 @@
   under it, and an arrow in a small window that never takes the focus
   follows it (seen in play: the craft kept its heading while the mouse
   moved 600 pixels; +10 and Close worked). The Esc menu hides the panel and
-  it comes back after. The panel is 760 x 300 HUD units (1520 x 600 pixels
+  it comes back after. The panel is 760 x 312 HUD units (1520 x 624 pixels
   at hudScale 2) and fits a 1920 x 1080 screen up to hudScale 2.5. The
   arrow is a window: windowed and borderless show it, exclusive full screen
   may not.
+- The HUD panel's and the editor's VRV buttons lay on one another: the
+  engine draws a button's border outside its `Size` (Size 26 x 10 with
+  BorderSize 3 drew 32 x 16 on a pitch of 27 x 12). The layouts now give the
+  frame as drawn and the generators write the Size a border less a side: a
+  unit between two steps, two between rows, the editor's tabs and columns
+  apart (seen in play). A button's text keeps to its Size, so the steps keep
+  24 units for "+0.01". `Test-HudTuner.ps1` and `Test-EditorEnvironment.ps1`
+  check the drawn frames apart (the old editor file had 109 pairs too close);
+  the test scenario `editorpages` screenshots the four editor tabs.
 - A sandbox map saved under a new name in the editor played as a skirmish
   after its restart (bases, a recycler, computers): the new name has no
   .inf, and the game's file list does not see files saved in this game. The

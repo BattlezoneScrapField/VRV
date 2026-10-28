@@ -74,15 +74,16 @@ float LaunchHudScale()
 // The player's target camera view settings (gameprefs.TargetView*, the
 // game's own variables); a value out of reason keeps the game's default.
 // The HUD layout panel's values (HudTunerHost.h) are set only at the
-// mission's first UI tick, after this, so they count here already.
-vrv::hud::TargetView CurrentTargetView()
+// mission's first UI tick, after the mission's start, so there its file
+// counts already (Stored); later the game's variables have them.
+vrv::hud::TargetView CurrentTargetView(bool Stored=true)
 {
     auto view=vrv::hud::DefaultTargetView();
     const struct { const char* name; float* value; float low,high; } prefs[]={
         {"gameprefs.TargetViewWidthMult",&view.widthMult,0.01f,1.0f},{"gameprefs.TargetViewHeightMult",&view.heightMult,0.01f,1.0f},
         {"gameprefs.TargetViewXMult",&view.xMult,0.0f,1.0f},{"gameprefs.TargetViewXDiff",&view.xDiff,-20000.0f,20000.0f},
         {"gameprefs.TargetViewYMult",&view.yMult,0.0f,1.0f},{"gameprefs.TargetViewYDiff",&view.yDiff,-20000.0f,20000.0f}};
-    const auto mine=vrv::hudtune::Stored();
+    const auto mine=Stored?vrv::hudtune::Stored():vrv::hudtune::Values();
     for(const auto& pref:prefs) {
         const auto stored=mine.find(pref.name);
         const float value=stored!=mine.end()?stored->second:IFace_GetFloat(pref.name);
@@ -144,6 +145,19 @@ void WriteFile(const std::filesystem::path& path, const std::string& data)
     const bool ok=::WriteFile(file,data.data(),static_cast<DWORD>(data.size()),&written,nullptr) && written==data.size();
     CloseHandle(file);
     if(!ok) throw std::runtime_error("cannot write runtime file");
+}
+// A file the live session declared and created, written again: opened
+// without following a reparse point and checked before it is truncated.
+void RewriteOwnedFile(const std::filesystem::path& path,const std::string& text)
+{
+    HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file==INVALID_HANDLE_VALUE) throw std::runtime_error("cannot open owned runtime file");
+    BY_HANDLE_FILE_INFORMATION info={};LARGE_INTEGER zero={};DWORD written=0;
+    const bool ok=GetFileInformationByHandle(file,&info) && !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) &&
+        SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) && SetEndOfFile(file) &&
+        ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size() && FlushFileBuffers(file);
+    CloseHandle(file);
+    if(!ok) throw std::runtime_error("cannot update owned runtime file");
 }
 std::vector<std::filesystem::path> CurrentSourceRoots()
 {
@@ -434,6 +448,112 @@ bool TakeMapCreatorCheats()
     return take;
 }
 
+// The target's bars after the HUD layout panel moved the target camera view
+// (T-474). The game reads its gameprefs every frame, but the bars are files
+// the mission's start made for one place (TargetHud.h) and a control cannot
+// move. So once the view has kept still a moment, its bars are made again:
+// their files in a runtime session of their own, a stream over the
+// mission's (VrvTargetHud1, 2, ... each in its own), and their window takes
+// the last one's place; UnitOrders::TargetHud lights the new one. The engine
+// finds only files its streams indexed, so the stream comes from a file the
+// mission's own session made for it (kTARGET_MOUNT), written again at one
+// size each time. Each generation's files stay until the mission's end,
+// when its stream goes before the mission's own.
+namespace {
+const char kTARGET_MOUNT[]="vrv_target_mount.cfg";
+const size_t kTARGET_MOUNT_BYTES=1024;
+const int kTARGET_SETTLE=10; // UI ticks (30 ms) the view keeps still before the bars follow
+struct TargetBars {
+    int state=-1;              // -1 not looked at, 0 no bars to follow this mission, 1 they follow
+    int generation=0;          // 0: the mission's own window
+    std::string root="VrvTargetHud", stream;
+    vrv::hud::TargetView built=vrv::hud::DefaultTargetView(), seen=built;
+    int still=0;
+    std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
+};
+TargetBars targetBars;
+bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
+{
+    return a.widthMult==b.widthMult && a.heightMult==b.heightMult && a.xMult==b.xMult && a.xDiff==b.xDiff && a.yMult==b.yMult && a.yDiff==b.yDiff;
+}
+// The mount file's text padded to its size (a comment), and what it says done.
+std::string MountText(const std::string& text)
+{
+    if(text.size()+4>kTARGET_MOUNT_BYTES) throw std::runtime_error("target bars mount too long");
+    return text+"\r\n//"+std::string(kTARGET_MOUNT_BYTES-text.size()-4,' ');
+}
+void ExecMount(const std::string& text)
+{
+    RewriteOwnedFile(activeRuntimeSession->Path()/kTARGET_MOUNT,MountText(text));
+    IFace_Exec(kTARGET_MOUNT);
+}
+// Before the mission's own stream goes: the bars' stream first, then their
+// files may go with it.
+void DropTargetBars()
+{
+    bool dropped=targetBars.stream.empty();
+    if(!dropped && activeRuntimeSession) {
+        try {
+            ExecMount("ConfigureFileSystem() { SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+targetBars.stream+"\"); }");
+            dropped=true;
+        } catch(const std::exception& error) { VrvLog("Target HUD: the bars' stream stays (%s); their files too",error.what()); }
+    }
+    for(auto& session:targetBars.sessions) if(dropped) session->RemoveFilesOnRelease();
+    targetBars=TargetBars();
+}
+}
+
+const char* TargetHudRoot(int* Generation)
+{
+    if(Generation) *Generation=targetBars.generation;
+    return targetBars.root.c_str();
+}
+
+void FollowTargetView()
+{
+    if(!activeRuntimeSession || targetBars.state==0) return;
+    if(targetBars.state<0) targetBars.state=(DoesFileExist(vrv::hud::kTARGET_HUD_CFG) && DoesFileExist(kTARGET_MOUNT)) ? 1 : 0;
+    if(targetBars.state!=1) return;
+    const auto view=CurrentTargetView(false);
+    if(SameView(view,targetBars.built)) { targetBars.seen=view; targetBars.still=0; return; }
+    if(!SameView(view,targetBars.seen)) { targetBars.seen=view; targetBars.still=0; return; }
+    if(++targetBars.still<kTARGET_SETTLE) return;
+    targetBars.still=0;
+    const ULONGLONG started=GetTickCount64();
+    const int generation=targetBars.generation+1;
+    try {
+        int width=0,height=0;
+        GameClientSize(width,height);
+        const auto rect=vrv::hud::TargetViewRect(view,width,height);
+        const std::string root="VrvTargetHud"+std::to_string(generation), cfg="vrv_target_hud"+std::to_string(generation)+".cfg";
+        const std::string stream="vrv_runtime_bars"+std::to_string(generation);
+        const auto files=vrv::hud::TargetHudFiles(rect,height,RuntimeHudScale(),vrv::hud::kTARGET_THICK,vrv::hud::kTARGET_SEGMENTS,root,cfg);
+        std::vector<std::string> names;
+        for(const auto& file:files) names.push_back(file.first);
+        targetBars.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),names));
+        auto& session=*targetBars.sessions.back();
+        session.RetainFiles(); // until its stream is gone
+        for(const auto& file:files) WriteFile(session.Path()/file.first,file.second);
+        std::string mount="ConfigureFileSystem() { ";
+        if(!targetBars.stream.empty()) mount+="SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+targetBars.stream+"\"); ";
+        mount+="ConfigureStream(\""+stream+"\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+session.Path().filename().string()+
+            "\"); AddStream(\"vrv_runtime\"); } SetActiveStream(\""+stream+"\"); }";
+        ExecMount(mount);
+        targetBars.stream=stream;
+        if(!DoesFileExist(cfg.c_str())) throw std::runtime_error("the new bars' file is not found");
+        IFace_ExecScaled(cfg.c_str(),false);
+        IFace_Deactivate(root.c_str());
+        IFace_Deactivate(targetBars.root.c_str());
+        targetBars.root=root;
+        targetBars.generation=generation;
+        targetBars.built=view;
+        VrvLog("Target HUD: the bars follow the view to %d %d, %d x %d (%s, %llu ms)",rect.x,rect.y,rect.w,rect.h,root.c_str(),GetTickCount64()-started);
+    } catch(const std::exception& error) {
+        targetBars.state=0;
+        VrvLog("Target HUD: the bars stay where they were until the next mission (%s)",error.what());
+    }
+}
+
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
@@ -464,6 +584,7 @@ bool PrepareWorkshopRuntimeData()
     };
     try {
         if(!DoesFileExist("vrv_runtime_source.cfg")) throw std::runtime_error("source stream config missing");
+        DropTargetBars();
         IFace_Exec("vrv_runtime_source.cfg");
         // Release only after the engine has stopped resolving this projection.
         if(activeRuntimeSession) activeRuntimeSession->RemoveFilesOnRelease();
@@ -559,7 +680,11 @@ bool PrepareWorkshopRuntimeData()
         {
             int width=0,height=0;
             GameClientSize(width,height);
-            const auto view=vrv::hud::TargetViewRect(CurrentTargetView(),width,height);
+            const auto settings=CurrentTargetView();
+            const auto view=vrv::hud::TargetViewRect(settings,width,height);
+            // The bars follow the view later from here (FollowTargetView).
+            projected.emplace(kTARGET_MOUNT,MountText("// VRV: written again to mount the target bars' later files (WorkshopBootstrap FollowTargetView)."));
+            targetBars.built=targetBars.seen=settings;
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
             const float scale=RuntimeHudScale();
@@ -630,6 +755,7 @@ void ReleaseWorkshopRuntimeData()
 {
     runtimeUiPending=false;
     if(!activeRuntimeSession) return;
+    DropTargetBars();
     IFace_Deactivate("VrvEscapeRouter");
     if(DoesFileExist("vrv_runtime_source.cfg")) {
         IFace_Exec("vrv_runtime_source.cfg");
@@ -672,17 +798,9 @@ bool BindNativeJetKeys(int first,int second)
     // to Jump or Special. The owner explicitly requires E as ordinary Jump.
     const std::string text="BindDiscrete(\"jump\",\"E\");\r\n";
     try {
-        // This leaf was already declared and created by our live session.
-        // Open its existing handle without following a reparse point, validate
-        // it before truncating, and close it before the engine executes it.
-        HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-        if(file==INVALID_HANDLE_VALUE) throw std::runtime_error("cannot open owned binding file");
-        BY_HANDLE_FILE_INFORMATION info={};LARGE_INTEGER zero={};DWORD written=0;
-        const bool ok=GetFileInformationByHandle(file,&info) && !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) &&
-            SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) && SetEndOfFile(file) &&
-            ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size() && FlushFileBuffers(file);
-        CloseHandle(file);
-        if(!ok) throw std::runtime_error("cannot update owned binding file");
+        // This leaf was already declared and created by our live session;
+        // it is closed again before the engine executes it.
+        RewriteOwnedFile(path,text);
         IFace_ConsoleCmd("inputbind.jump.clear");
         if(!vrv::physics::LoadJetBindings(engine,"vrv_nativejet_keys.cfg"))
             throw std::runtime_error("native input config reader rejected binding file");

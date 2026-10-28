@@ -91,6 +91,7 @@ namespace vrv { namespace editorterrain { static void Update(bool editorOpen,boo
 static int hudBegins=0,hudKey=-1,hudKeys=-1; // HudTunerHost.h: what the UI tick gave the HUD layout panel
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
     static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
+static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
