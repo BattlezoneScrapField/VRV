@@ -96,7 +96,9 @@ struct Game
 	}
 	float Floor(float x, float z) { return TerrainFindFloor(x, z); }
 	void Camera(double &x, double &z) { CameraGround(x, z); }
-	void Restart() { IFace_ConsoleCmd("mission.restart"); }
+	// The player already chose the change: no engine "Are you sure?" on top
+	// of it (T-502, the owner found it confusing).
+	void Restart() { if(!editorbrush::RestartWithoutAsking()) IFace_ConsoleCmd("mission.restart"); }
 };
 
 int Get(const char *name) { return IFace_GetInteger(name); }

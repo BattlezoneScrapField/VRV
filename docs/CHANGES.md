@@ -164,6 +164,17 @@
   stroke and a layer 1 tile 7 stroke each moved the same points on both
   sides, every one equal to its mirror (0 of 255), no block with another
   tile than its mirror's, and Undo put them all back. 0.2-0.3 ms a touch.
+- Shape's **Smooth** works three times as hard at the same Strength (T-490):
+  one press pulls the ground toward its blur three times, so 100 % now
+  takes the bumps out instead of only softening them.
+- The editor's camera **zooms out without the engine's 500 m stop** (T-503):
+  the EDITOR camera's limit load (RVA1155b8) points at VRV's own 32 km while
+  the editor is open, and goes back to the stock value at the mission's end.
+  Zoom in still stops at 10 m.
+- Mirror and Shape restart the map **without the engine's "Are you sure you
+  want to restart?"** (T-502): VRV calls the restart the engine itself makes
+  when no question is needed (RVA11c3d8, "loading game no prompt"); on
+  another engine the question stays.
 - **VRV Hotkeys** (`vrv_escape_keys.cfg`, `Write-EscapeKeys` in
   `New-InstantPages.ps1`): a page of the Esc menu, **Hotkeys >>** in the
   Play page's block next to Jet >>, page 6 of `UnitOrders::EscapeCommand`

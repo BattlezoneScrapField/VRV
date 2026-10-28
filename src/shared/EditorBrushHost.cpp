@@ -275,6 +275,26 @@ bool PointWeight(int x, int z, int texture, int &weight)
 	return true;
 }
 
+bool RestartWithoutAsking()
+{
+	// 2.0.185 mission.restart (RVA11c91d) asks "Are you sure you want to
+	// restart?" and its OK runs RVA11c3d8 (cdecl, one unused int): the
+	// running map loaded again by its name. While a pause screen is up the
+	// command skips the question and makes the same call (push 0, call, pop
+	// at RVA11ca0a), which is what VRV does here.
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(!image) return false;
+	const DWORD kRESTART = 0x11c3d8, kASKED = 0x11ca0a;
+	const unsigned char entry[] = { 0x55,0x8b,0xec,0x81,0xec,0x1c,0x02,0x00,0x00 };
+	unsigned char direct[8] = { 0x6a,0x00,0xe8,0,0,0,0,0x59 };
+	const auto relative = static_cast<std::uint32_t>(kRESTART - (kASKED + 7));
+	std::memcpy(direct + 3, &relative, 4);
+	if(!Matches(image + kRESTART, entry, sizeof(entry)) || !Matches(image + kASKED, direct, sizeof(direct))) return false;
+	using Restart = void (__cdecl *)(int);
+	reinterpret_cast<Restart>(image + kRESTART)(0);
+	return true;
+}
+
 bool PointTile(int x, int z, int layer, int &tile)
 {
 	const unsigned char *const image = Verified(kTEXTURE);

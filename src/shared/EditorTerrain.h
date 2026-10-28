@@ -16,9 +16,11 @@
 //      against the ground in play point by point (TerrainFindFloor; a
 //      difference is an edit not saved, which the restart would lose),
 //      keeps it beside as <name>.ter.vrvundo and writes the changed ground;
-//   3. mission.restart asks "Are you sure you want to restart?" and loads
-//      the map again with the new ground (seen in play: a square raised in
-//      the file stood 40 m higher after OK).
+//   3. the map loads again with the new ground (seen in play: a square
+//      raised in the file stood 40 m higher), by the engine's restart call
+//      without its "Are you sure you want to restart?" (T-502: the player
+//      already chose the change; mission.restart with the question only on
+//      another engine).
 // Undo swaps the file and its .vrvundo, so a second Undo redoes.
 //
 // The map's objects are copied live (ObjectSymmetry.h, PressObjects): the
@@ -166,7 +168,7 @@ static inline void Status(Outcome o, Action a, char *line1, char *line2, size_t 
 	const char *one = "", *two = "";
 	switch(o)
 	{
-	case kDONE: one = a == kUNDO ? "Swapped with the last change." : "Done; Undo puts it back."; two = "Restart (OK) shows the ground."; break;
+	case kDONE: one = a == kUNDO ? "Swapped with the last change." : "Done; Undo puts it back."; two = "The map restarts to show it."; break;
 	case kNO_MAP: one = "No map is loaded."; break;
 	case kNOT_SAVED: one = "Save the map first (Save,"; two = "Resave Terrain Yes, in addon)."; break;
 	case kBAD_FILE: one = "This map's .ter is not one"; two = "VRV can change (not 2.0.185)."; break;

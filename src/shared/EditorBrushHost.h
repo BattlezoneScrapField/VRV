@@ -35,4 +35,9 @@ bool PointWeight(int x, int z, int texture, int &weight);
 // The tile (0-15) a texture layer has in the block of 16 cells round a point.
 bool PointTile(int x, int z, int layer, int &tile);
 
+// The running map loaded again at once, as the engine's own restart does
+// after its "Are you sure?" (T-502); false on another engine, where the
+// caller falls back to mission.restart.
+bool RestartWithoutAsking();
+
 } }

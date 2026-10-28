@@ -349,7 +349,7 @@ $script:y += 4
 Note 'MirrorHow1' '1. Save with Resave Terrain Yes'
 Note 'MirrorHow2' '   in the folder it opens (addon).'
 Note 'MirrorHow3' '2. Camera over the part to keep.'
-Note 'MirrorHow4' '3. Press; OK restarts the map.'
+Note 'MirrorHow4' '3. Press: the map restarts.'
 Note 'MirrorHow5' '4. Objects: they replace those in'
 Note 'MirrorHow6' '   the other slices. Then Save.'
 Note 'MirrorHow7' 'Lines: 1 halves, 2 quarters ...'
