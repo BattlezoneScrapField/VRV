@@ -62,6 +62,14 @@ int main(int argc, char **argv)
 	Check(Ride("[DESCRIPTION]\r\nride = \"fvscout\"\r\n").empty(), "a ride outside [VRV] is not one");
 	Check(Ride("[VRV]\r\nride = \"..\\\\x\"\r\n").empty() && Ride("[VRV]\r\nride = \"\"\r\n").empty(), "only a plain ODF name");
 	Check(Ride("[VRV]\nride=fvtank").size() == 6, "LF and no quotes");
+	// An editor Save under a new name keeps the sandbox (T-469).
+	{
+		Choice choice; choice.name = "duel_map_9"; choice.craft = 1;
+		const std::string saved = SavedInf(Inf(choice), "vrv_symtest.bzn");
+		Check(Sandbox(saved) && Ride(saved) == Ride(Inf(choice)), "the saved map's .inf keeps the sandbox and the ride");
+		Check(saved.find("missionName = \"vrv_symtest\"\r\n") != std::string::npos && saved.find("duel_map_9\"") == std::string::npos, "under its new name");
+		Check(Sandbox(SavedInf("", "mine.bzn")) && SavedInf("", "mine.bzn").find("missionName = \"mine\"") != std::string::npos, "the blank's copy gets a bare sandbox .inf");
+	}
 	Check(!Sandbox("[DESCRIPTION]\r\nmissionName = \"x\"\r\n") && !Sandbox("[VRV]\r\nsandbox = 0\r\n") && Sandbox("[VRV]\r\nride = \"fvscout\"\r\nsandbox = 1\r\n"),
 		"only a Map Creator map is a sandbox");
 	Reject([&] { Choice c; c.name = "x"; Bzn("not a map", c); }, "not a BZN");

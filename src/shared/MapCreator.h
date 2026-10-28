@@ -234,6 +234,27 @@ inline std::string Inf(const Choice &choice)
 		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n\r\n[VRV]\r\nsandbox = 1\r\n" +
 		(*ride ? std::string("ride = \"") + ride + "\"\r\n" : std::string());
 }
+// The .inf of a sandbox map saved from the editor under a new name (mission,
+// "name.bzn"): the old one's with the new missionName, or a bare sandbox's.
+inline std::string SavedInf(const std::string &old, const std::string &mission)
+{
+	const std::string name = mission.size() > 4 ? mission.substr(0, mission.size() - 4) : mission;
+	if(old.empty()) return "[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n\r\n[VRV]\r\nsandbox = 1\r\n";
+	std::string out;
+	for(size_t start = 0; start < old.size();)
+	{
+		size_t end = old.find('\n', start);
+		end = end == std::string::npos ? old.size() : end + 1;
+		std::string line = old.substr(start, end - start);
+		size_t k = 0;
+		while(k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+		if(!_strnicmp(line.c_str() + k, "missionName", 11)) line = "missionName = \"" + name + "\"" + (line.find('\r') != std::string::npos ? "\r\n" : "\n");
+		out += line;
+		start = end;
+	}
+	return out;
+}
+
 // A value of an .inf's [VRV] section (Inf above): letters, digits and _, or
 // nothing.
 inline std::string VrvValue(const std::string &inf, const std::string &key)

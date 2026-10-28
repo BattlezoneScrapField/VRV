@@ -86,6 +86,44 @@
   read back, so sliders start at VRV's values and nothing changes until one
   moves. 206-only settings (separate colour channels, height and local fog,
   scrolling skies) stay out.
+- The editor has a **Mirror** and a **Shape** tab (under Sun and Light/Fog).
+  2.0.185 has no command or SDK call that writes the ground, so both work on
+  the saved map (`EditorTerrain.h`, `EditorTerrainHost.cpp`): the player
+  saves, puts the camera over the part to keep and presses; VRV takes the
+  newest `<map>.ter` under `<profile>\addon`, checks each point against the
+  ground the game stands on (a change made after the save stops it: "Save
+  the map first"), keeps the old file as `<map>.ter.vrvundo`, writes the new
+  one and asks for the restart, which loads it and closes the editor.
+  **Undo** swaps the two back. Mirror: mirror lines (kaleidoscope and
+  mandala, 2N wedges) or 2..32 turned copies, the first seam's compass
+  direction, ten presets, and which parts to copy (ground, colour,
+  textures). The slice under the camera's ground point is the source, and
+  the tab says which. The centre lies between the middle points, so halves
+  and quarters are exact copies (1,048,576 points of a 2048 m map, none
+  differs, 0.8 s); other angles take heights and colours between points and
+  each block's textures from one source block. Shape changes the whole map:
+  Smooth, Rough + and - (value noise: strength, grain in metres, contrast,
+  softness; Keep Mirror keeps the symmetry) and Relief + and - (about the
+  mean height). `TerrainFile.h` reads and writes the version 5 file; every
+  .ter of the game and its Workshop items reads back byte for byte
+  (`Test-Terrain.ps1`).
+- **Mirror the objects now** copies the objects at once, no restart
+  (`ObjectSymmetry.h`): each object in the camera's slice gets a copy in
+  every other slice, turned or mirrored with it (a mirrored copy faces the
+  mirrored way and keeps a right-handed frame), as high above the ground as
+  the original, on its team; the objects that stood in the other slices go,
+  the player's craft stays. A copy that falls off the map or onto the
+  original (an object on a mirror line) is not built, and a press builds at
+  most 4096. **Undo the objects** removes the copies and builds the removed
+  objects again with their labels, until the map restarts. The editor's
+  Save keeps the copies (seen in play: saved, restarted, all there). Paths
+  and water are not copied.
+- A sandbox map saved under a new name in the editor played as a skirmish
+  after its restart (bases, a recycler, computers): the new name has no
+  .inf, and the game's file list does not see files saved in this game. The
+  editor's host now writes `<new name>.inf` with the sandbox mark beside the
+  saved map, and the map's .inf is read from `addon` when the file list
+  lacks it.
 - A new Map Creator map has VRV's jet, shields and HUD: it names Instant.dll,
   which plays a map marked `[VRV] sandbox = 1` in its .inf as a sandbox (the
   core in the director's turn, no computers, no base, no powerups, no end; a
