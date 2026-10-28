@@ -28,8 +28,12 @@
 // editorpages: opens the editor and shows VRV's four tabs' windows in turn,
 // a screenshot each (shot-sun, shot-air, shot-mirror, shot-shape), to see
 // their buttons apart.
+//
+// editorlive: the live brush (EditorBrush.h): a stroke of the editor's own
+// Raise brush (the driver drags the mouse) and its mirror, then Undo (LiveTick).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +42,8 @@
 #include <iterator>
 #include <string>
 #include <vector>
+#include "EditorBrush.h"
+#include "EditorBrushHost.h"
 #include "EditorEnvironment.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
@@ -249,6 +255,104 @@ void PagesTick()
 	if(s_Shown == count && since == 60 + 90 * count) { Signal("done"); ++s_Shown; }
 }
 
+// editorlive: how the ground moved since `before` (every point of the map):
+// the points that moved in each quarter, the most, and the worst difference
+// of a moved point from its mirror across the north-south line (and with
+// an even count of lines across the east-west one too).
+void LiveCompare(const char *phase, const vrv::terrain::Grid &m, const std::vector<float> &before, int lines)
+{
+	long long moved[4] = {};
+	float most = 0.0f, worst = 0.0f;
+	for(int j = 0; j < m.depth; ++j)
+		for(int i = 0; i < m.width; ++i)
+		{
+			const float x = (m.minX + i) * 2.0f, z = (m.minZ + j) * 2.0f, h = TerrainFindFloor(x, z), d = h - before[m.At(i, j)];
+			if(std::fabs(d) < 0.01f) continue;
+			++moved[(2 * i < m.width ? 0 : 2) + (2 * j < m.depth ? 0 : 1)];
+			most = std::max(most, std::fabs(d));
+			worst = std::max(worst, std::fabs(h - TerrainFindFloor((m.minX + m.width - 1 - i) * 2.0f, z)));
+			if(lines % 2 == 0) worst = std::max(worst, std::fabs(h - TerrainFindFloor(x, (m.minZ + m.depth - 1 - j) * 2.0f)));
+		}
+	const vrv::editorbrush::Seen &seen = vrv::editorbrush::Watched();
+	char line[64] = "";
+	IFace_GetString(vrv::editorterrain::kLIVE_VAR, line, sizeof(line));
+	VrvLog("TEST editorlive %s: page %d, line %s '%s'", phase, IFace_GetInteger("editor.page"), IFace_IsActive(vrv::editorterrain::kLIVE_WINDOW + 1) ? "shown" : "hidden", line);
+	VrvLog("TEST editorlive %s: points moved SW %lld NW %lld SE %lld NE %lld, most %.2f m; worst against its mirror %.3f m; %u touches, %u copied, last cells %d..%d x %d..%d",
+		phase, moved[0], moved[1], moved[2], moved[3], most, worst, seen.touches, seen.copied, seen.last[0], seen.last[2], seen.last[1], seen.last[3]);
+}
+
+// editorlive (T-476): opens the editor on its Height page in Raise, turns
+// the Mirror tab's live brush on (VRV_LIVE_LINES mirror lines, 1 if unset;
+// seam north), keeps every point's ground, asks the driver for a stroke
+// with the left button (drag), logs how the ground moved in each quarter
+// and against its mirror, then runs the editor's Undo and logs the ground
+// against the kept one.
+void LiveTick()
+{
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0, s_Quiet = 0, s_Lines = 1;
+	static unsigned s_Seen = 0;
+	static vrv::terrain::Grid s_Map; // the map's points, bounds only
+	static std::vector<float> s_Before;
+	++s_Ticks;
+	if(!OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorlive: editor open at tick %d", s_Ticks); }
+	const int since = s_Ticks - s_Open;
+	if(s_Step == 0 && since > 60)
+	{
+		char lines[8] = "";
+		size_t size = 0;
+		if(getenv_s(&size, lines, sizeof(lines), "VRV_LIVE_LINES") == 0 && lines[0] >= '1' && lines[0] <= '8') s_Lines = lines[0] - '0';
+		IFace_SetInteger("vrv.editor.sym.mirror", 1);
+		IFace_SetInteger("vrv.editor.sym.count", s_Lines);
+		IFace_SetInteger("vrv.editor.sym.seam", 0);
+		IFace_SetInteger("vrv.editor.sym.live", 1);
+		IFace_SetInteger("editor.height.mode.value", 2);
+		IFace_ConsoleCmd("editor.height.mode.raise");
+		s_Step = 1;
+	}
+	else if(s_Step == 1 && since > 120)
+	{
+		s_Map = vrv::brush::Bounds(GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
+		if(s_Map.width < 2 || s_Map.depth < 2 || s_Map.Count() > 4u * 1024u * 1024u) { VrvLog("TEST editorlive: no map (%dx%d)", s_Map.width, s_Map.depth); Signal("done"); s_Step = 99; return; }
+		s_Before.resize(s_Map.Count());
+		for(int j = 0; j < s_Map.depth; ++j)
+			for(int i = 0; i < s_Map.width; ++i) s_Before[s_Map.At(i, j)] = TerrainFindFloor((s_Map.minX + i) * 2.0f, (s_Map.minZ + j) * 2.0f);
+		VrvLog("TEST editorlive: map cells %d..%d x %d..%d kept; live %d", s_Map.minX, s_Map.minX + s_Map.width - 1, s_Map.minZ,
+			s_Map.minZ + s_Map.depth - 1, IFace_GetInteger("vrv.editor.sym.live"));
+		s_Seen = vrv::editorbrush::Watched().touches;
+		Signal("drag");
+		s_Step = 2;
+	}
+	else if(s_Step == 2)
+	{
+		// The stroke is over once no touch came for 120 ticks.
+		const unsigned touches = vrv::editorbrush::Watched().touches;
+		if(touches != s_Seen) { s_Seen = touches; s_Quiet = 0; return; }
+		if(touches > 0 && ++s_Quiet > 120)
+		{
+			LiveCompare("stroke", s_Map, s_Before, s_Lines);
+			Signal("shot-stroke");
+			s_Step = 3;
+			s_Quiet = 0;
+		}
+		else if(since > 3000) { LiveCompare("no stroke", s_Map, s_Before, s_Lines); Signal("done"); s_Step = 99; }
+	}
+	else if(s_Step == 3 && ++s_Quiet > 90)
+	{
+		IFace_ConsoleCmd("editor.undo");
+		s_Step = 4;
+		s_Quiet = 0;
+	}
+	else if(s_Step == 4 && ++s_Quiet > 90)
+	{
+		LiveCompare("undone", s_Map, s_Before, s_Lines);
+		Signal("shot-undone");
+		s_Step = 5;
+		s_Quiet = 0;
+	}
+	else if(s_Step == 5 && ++s_Quiet > 60) { Signal("done"); s_Step = 99; }
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which); // HudTunerTest.cpp
@@ -264,6 +368,7 @@ void VrvTestUiTick()
 	if(!strncmp(which, "editorobjects", 13)) { ObjectsTick(which); return; }
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
 	if(!strcmp(which, "editorpages")) { PagesTick(); return; }
+	if(!strcmp(which, "editorlive")) { LiveTick(); return; }
 	if(strncmp(which, "editormirror", 12)) return;
 	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = s_Wait = 0; s_Ready = s_Phase == "editormirror"; }
 	// After a restart: wait for the map's new ground, at most 3000 ticks;

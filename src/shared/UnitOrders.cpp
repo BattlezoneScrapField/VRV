@@ -20,6 +20,7 @@
 #include "EditorWheel.h"
 #include "EditorEnvironment.h"
 #include "EditorTerrainHost.h"
+#include "EditorBrushHost.h"
 #include "HudTunerHost.h"
 
 #include <AiCmds.h>
@@ -831,6 +832,7 @@ void UnitOrders::RefreshEscape(void)
 UnitOrders::~UnitOrders(void)
 {
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
+	vrv::editorbrush::Release(); // The editor's brush call as it was (EditorBrushHost.h).
 }
 
 void UnitOrders::Init(void)

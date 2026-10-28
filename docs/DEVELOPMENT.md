@@ -152,6 +152,20 @@ after the target view moved, was reset and came back from layout 1; an
 empty layout 2), in `HudTunerTest.cpp`. They change the profile's
 `VRV-hud*.txt`: keep the player's copy and put it back after. `editorpages`
 (`EditorTerrainTest.cpp`) opens the editor and screenshots VRV's four tabs.
+`editorlive` paints one stroke of the editor's Raise brush with the Mirror
+tab's live brush on (the driver drags the mouse; `VRV_LIVE_LINES` 1..8 mirror
+lines) and logs, point by point over the whole map, what moved in each
+quarter, the worst difference from its mirror and, after the editor's Undo,
+what is left; the brush's own line in VRV.log gives the time of its parts.
+
+The live brush (`EngineEditorBrush.h`) replaces one indirect call in the
+2.0.185 editor's height page and calls the editor's own height, rebuild and
+undo routines at their RVAs in the decrypted capture. It is in only while
+the editor is open with Live brush on, and each piece is checked by its
+first bytes before the patch; a different exe leaves the brush the stock
+one (VRV.log `Editor live brush: unavailable`). The copy runs inside the
+editor's frame: no IFace call and no log there, the UI tick hands it its
+settings and logs the stroke after.
 
 A button's `BorderSize` is drawn outside its `Size`: give a layout the frame
 as drawn and write the Size a border less a side (`New-HudTuner.ps1`,

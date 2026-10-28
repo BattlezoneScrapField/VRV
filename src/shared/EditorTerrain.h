@@ -2,10 +2,11 @@
 // The map editor's Mirror and Shape tabs (T-469): symmetry round the map's
 // centre and Smooth, Rough and Relief for the whole map at once.
 //
-// The 2.0.185 engine keeps the ground of a running map where a mission DLL
-// cannot write it (no SDK call writes it, and a search of the game's memory
-// found no array of the file's heights), so a press changes the map's saved
-// .ter and restarts the map, the way the player's own Save and Restart would:
+// No SDK call writes the ground of a running map (a search of the game's
+// memory found no array of the file's heights); only the editor's own
+// height calls do, which the live brush uses for the cells it paints
+// (EditorBrush.h). The tabs' whole-map buttons change the map's saved .ter
+// and restart the map, the way the player's own Save and Restart would:
 //   1. the editor's Save writes the whole map (.bzn, .trn, .ter, .sky, .wat)
 //      under the name the player gives, in the folder its window opens
 //      (<profile>\addon), and the running map takes that name
@@ -43,7 +44,7 @@ namespace vrv { namespace editorterrain {
 struct Var { const char *name; int low, high, initial; };
 enum VarIndex
 {
-	kV_MIRROR, kV_COUNT, kV_SEAM, kV_HEIGHTS, kV_COLOURS, kV_TEXTURES,
+	kV_MIRROR, kV_COUNT, kV_SEAM, kV_HEIGHTS, kV_COLOURS, kV_TEXTURES, kV_LIVE,
 	kV_STRENGTH, kV_GRAIN, kV_CONTRAST, kV_SOFTNESS, kV_KEEP, kV_ACTION, kVAR_COUNT
 };
 static const Var kVARS[kVAR_COUNT] = {
@@ -53,6 +54,7 @@ static const Var kVARS[kVAR_COUNT] = {
 	{ "vrv.editor.sym.heights", 0, 1, 1 },
 	{ "vrv.editor.sym.colours", 0, 1, 1 },
 	{ "vrv.editor.sym.textures", 0, 1, 1 },
+	{ "vrv.editor.sym.live", 0, 1, 0 },       // the editor's height brush paints every slice (EditorBrush.h)
 	{ "vrv.editor.shape.strength", 0, 100, 50 },
 	{ "vrv.editor.shape.grain", 2, 64, 16 },  // metres
 	{ "vrv.editor.shape.contrast", 0, 100, 0 },
@@ -63,6 +65,10 @@ static const Var kVARS[kVAR_COUNT] = {
 enum Action { kNONE, kSYMMETRY, kSMOOTH, kROUGH_UP, kROUGH_DOWN, kRELIEF_UP, kRELIEF_DOWN, kUNDO, kOBJECTS, kUNDO_OBJECTS };
 static const char *const kSTATUS_VARS[2] = { "vrv.editor.terrain.status1", "vrv.editor.terrain.status2" };
 static const char *const kSOURCE_VAR = "vrv.editor.sym.source";
+// The line under the Height page while the live brush is on.
+static const char *const kLIVE_VAR = "vrv.editor.sym.liveline";
+static const char *const kLIVE_WINDOW = "|VrvEditorLive";
+static const int kHEIGHT_PAGE = 0; // the editor's own Height tab
 
 // VRV's tabs beside the editor's top bar (EditorEnvironment.h has 11 and 12).
 static const int kMIRROR_PAGE = 13, kSHAPE_PAGE = 14;
@@ -142,6 +148,14 @@ static inline void SourceLine(const terrain::Grid &bounds, const terrain::Symmet
 	const double u = s.x / 2.0 - bounds.minX - f.cx, v = s.z / 2.0 - bounds.minZ - f.cz;
 	const int heading = static_cast<int>(terrain::Compass(u, v) + 0.5) % 360;
 	snprintf(out, size, "Source %d/%d: camera at %d deg", f.source + 1, f.slices, heading);
+}
+
+// The live brush's line: what it copies to.
+static inline void LiveLine(const terrain::Symmetry &s, char *out, size_t size)
+{
+	if(s.mirror) snprintf(out, size, "Live brush (VRV): %d mirror line%s", s.count, s.count == 1 ? "" : "s");
+	else if(s.count < 2) snprintf(out, size, "Live brush (VRV): needs 2 copies");
+	else snprintf(out, size, "Live brush (VRV): %d turned copies", s.count);
 }
 
 enum Outcome { kDONE, kNO_MAP, kNOT_SAVED, kBAD_FILE, kUNSAVED, kNOTHING, kNO_PARTS, kNO_UNDO, kWRITE_FAILED, kTOO_MANY, kSTALE_UNDO };

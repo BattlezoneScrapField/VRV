@@ -37,9 +37,11 @@ foreach ($m in [regex]::Matches($terrain, '\{ "(vrv\.editor\.[a-z.]+)", (-?\d+),
 	$ranges[$v] = @([int]$m.Groups[2].Value, [int]$m.Groups[3].Value)
 	$initial[$v] = [int]$m.Groups[4].Value
 }
-Assert ($initial.Count -eq 12) "EditorTerrain.h names 12 variables (found $($initial.Count))."
-$strings = @([regex]::Match($terrain, 'kSTATUS_VARS\[2\] = \{ "([^"]+)", "([^"]+)" \}').Groups[1, 2].Value) + [regex]::Match($terrain, 'kSOURCE_VAR = "([^"]+)"').Groups[1].Value
-Assert (@($strings | Where-Object { $_ -like 'vrv.editor.*' }).Count -eq 3) "EditorTerrain.h names 3 text lines ($($strings -join ', '))."
+Assert ($initial.Count -eq 13) "EditorTerrain.h names 13 variables (found $($initial.Count))."
+Assert ($cfg -match 'UseVar\("vrv\.editor\.sym\.live"\)') 'the Mirror window turns the live brush on and off.'
+$strings = @([regex]::Match($terrain, 'kSTATUS_VARS\[2\] = \{ "([^"]+)", "([^"]+)" \}').Groups[1, 2].Value) + [regex]::Match($terrain, 'kSOURCE_VAR = "([^"]+)"').Groups[1].Value +
+	[regex]::Match($terrain, 'kLIVE_VAR = "([^"]+)"').Groups[1].Value
+Assert (@($strings | Where-Object { $_ -like 'vrv.editor.*' }).Count -eq 4) "EditorTerrain.h names 4 text lines ($($strings -join ', '))."
 
 # Made in the cfg, in range, and nothing else made.
 $made = @{}
@@ -123,7 +125,7 @@ foreach ($part in $parts) {
 		$b = if ($_.Groups[7].Success) { [int]$_.Groups[7].Value } else { 0 }
 		Assert ($_.Groups[2].Value -eq 'STATIC' -or $_.Groups[7].Success) "$($_.Groups[1].Value) gives its border."
 		[pscustomobject]@{ Name = $_.Groups[1].Value; Framed = $_.Groups[2].Value -ne 'STATIC'; X = [int]$_.Groups[3].Value - $b; Y = [int]$_.Groups[4].Value - $b; W = [int]$_.Groups[5].Value + 2 * $b; H = [int]$_.Groups[6].Value + 2 * $b } })
-	Assert ($controls.Count -ge 4) "$name has its controls ($($controls.Count))."
+	Assert ($controls.Count -ge 4 -or ($name -eq 'VrvEditorLive' -and $controls.Count -eq 1)) "$name has its controls ($($controls.Count))."
 	foreach ($c in $controls) { Assert ($c.X -ge 0 -and $c.Y -ge 0 -and $c.X + $c.W -le $w -and $c.Y + $c.H -le $h) "$($c.Name) lies inside $name." }
 	for ($i = 0; $i -lt $controls.Count; $i++) {
 		for ($j = $i + 1; $j -lt $controls.Count; $j++) {
@@ -134,14 +136,19 @@ foreach ($part in $parts) {
 		}
 	}
 }
-Assert ($windowsSeen -eq 5) "the tabs and four windows are read ($windowsSeen)."
+Assert ($windowsSeen -eq 6) "the tabs, four windows and the live brush line are read ($windowsSeen)."
+# The live brush's line lies under the Height page's window (0, 65, 160 x 425), the
+# DLL shows it (EditorTerrain.h kLIVE_WINDOW).
+$liveWindow = [regex]::Match($cfg, 'CreateControl\("VrvEditorLive", "WINDOW"\)\s*\{\s*Pos\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
+Assert ($liveWindow.Success -and [int]$liveWindow.Groups[2].Value -ge 490) 'the live brush line lies under the Height window.'
+Assert ($terrain.Contains('kLIVE_WINDOW = "|VrvEditorLive"')) 'the DLL names the live brush line.'
 
 # The editor opens and closes them; the package carries the file.
 $enter = [IO.File]::ReadAllText((Join-Path $editor 'bzeditor_enter.cfg'))
 $exit = [IO.File]::ReadAllText((Join-Path $editor 'bzeditor_exit.cfg'))
 Assert ($enter.Contains('Exec("vrv_editor_env.cfg");') -and $enter.Contains('Cmd("iface.activate VrvEditorTabs");')) 'opening the editor makes and shows the tabs.'
 Assert ($enter.IndexOf('Exec("vrv_editor_env.cfg");') -lt $enter.IndexOf('Cmd("iface.activate VrvEditorTabs");')) 'the tabs are made before they are shown.'
-foreach ($w in @($windows) + 'VrvEditorTabs') { Assert ($exit.Contains("Cmd(`"iface.deactivate $w`");")) "closing the editor hides $w." }
+foreach ($w in @($windows) + 'VrvEditorTabs', 'VrvEditorLive') { Assert ($exit.Contains("Cmd(`"iface.deactivate $w`");")) "closing the editor hides $w." }
 $package = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Get-PackageData.ps1'))
 Assert ($package.Contains("'Data/Config/Editor/vrv_editor_env.cfg'")) 'the package carries vrv_editor_env.cfg.'
 Write-Host "PASS: $checks editor Sun, Light & Fog, Mirror and Shape checks."

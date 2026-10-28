@@ -74,6 +74,11 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   and three layout slots keep a whole layout to save and load.
 - The HUD panel's and the map editor's VRV buttons no longer lie on one
   another.
+- The map editor's Mirror tab has **Live brush**: with it on, the Height
+  page's brush paints every slice of the map's symmetry while you paint
+  (halves, quarters, turned copies, mandalas), with no Save and no restart.
+  Ctrl+Z takes a stroke back with its copies. Colour and textures are not
+  copied live yet.
 
 ## VRV 0.3.18 — public185 port candidate
 

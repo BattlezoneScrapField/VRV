@@ -118,6 +118,29 @@
   objects again with their labels, until the map restarts. The editor's
   Save keeps the copies (seen in play: saved, restarted, all there). Paths
   and water are not copied.
+- **Live brush** on the Mirror tab (`EditorBrush.h`, `EditorBrushHost.cpp`,
+  `EngineEditorBrush.h`): while it is on, every touch of the editor's own
+  height brush (Paint, Spray, Raise, Blend) is copied into the other slices
+  of the tab's symmetry as the player paints. The 2.0.185 editor's height
+  page calls its brush through one pointer each frame a mouse button is
+  down; VRV calls the brush in that place and then copies the brushed cells
+  with the editor's own calls: their old heights into the stroke's undo
+  record, the heights, the rebuild of the ground round them and the world's
+  refresh. So the copies show at once and the editor's Undo (Ctrl+Z) takes
+  them back with the stroke. The slice under the brush's middle is the
+  source and its points are never written, so a brush over a seam leaves a
+  clean mirror there. Halves, quarters and quarter turns copy point for
+  point; other angles take the height between four source points. Each
+  slice is one turn or mirror (a 2 x 2 matrix), so planning a touch takes
+  0.01 to 0.8 ms off the game, and `Test-Terrain.ps1` checks the plan
+  against every point folded the slow way. In play the engine's rebuild is
+  the larger part, about 0.18 ms a copy: 4 ms a touch for a 1/16 mandala
+  (15 copies). Seen in play (test scenario `editorlive`, duel_map_9, 2048 m):
+  one line moved 3021 points on each side, two lines 2227 in each quarter,
+  eight lines 8806 in each quarter; every moved point stood as high as its
+  mirror (0.000 m), and Undo put every point of the map back. The hook is in
+  only while the editor is open with Live brush on. The colour and texture
+  brushes are not copied live yet.
 - **Ctrl+.** shows the **HUD layout** panel in play (`HudTuner.h`,
   `vrv_hud_tuner.cfg` from `New-HudTuner.ps1`): the 31 variables the game
   has for the map radar, the cockpit radar (size, place, colour), the target

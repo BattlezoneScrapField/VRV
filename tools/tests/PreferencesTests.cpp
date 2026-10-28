@@ -87,6 +87,8 @@ static int wheelOpen=-1; // EditorWheel.h: the last editor state the UI tick gav
 namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wheelOpen=editorOpen?1:0; } } }
 static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI tick gave the Mirror and Shape tabs
 namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
+static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the live brush's hook out
+namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } } }
 #include "HudTuner.h"
 static int hudBegins=0,hudKey=-1,hudKeys=-1; // HudTunerHost.h: what the UI tick gave the HUD layout panel
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }

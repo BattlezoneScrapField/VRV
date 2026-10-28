@@ -51,14 +51,17 @@ $terrain = [ordered]@{}
 foreach ($m in [regex]::Matches($terrainHeader, '\{ "(vrv\.editor\.[a-z.]+)", (\d+), (\d+), (\d+) \}')) {
 	$terrain[$m.Groups[1].Value] = [pscustomobject]@{ Low = [int]$m.Groups[2].Value; High = [int]$m.Groups[3].Value; Initial = [int]$m.Groups[4].Value }
 }
-if ($terrain.Count -ne 12) { throw "EditorTerrain.h: expected 12 variables in kVARS, found $($terrain.Count)." }
+if ($terrain.Count -ne 13) { throw "EditorTerrain.h: expected 13 variables in kVARS, found $($terrain.Count)." }
 $actions = @{}
 $actionList = [regex]::Match($terrainHeader, 'enum Action \{ ([^}]*) \}').Groups[1].Value -split ',\s*'
 for ($i = 0; $i -lt $actionList.Count; $i++) { $actions[$actionList[$i].Trim()] = $i }
 if ($actionList.Count - 1 -ne $terrain['vrv.editor.terrain.action'].High) { throw 'EditorTerrain.h: the action variable must hold every Action.' }
 $terrainStrings = @([regex]::Matches([regex]::Match($terrainHeader, 'kSTATUS_VARS\[2\] = \{([^}]*)\}').Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
 $terrainStrings += [regex]::Match($terrainHeader, 'kSOURCE_VAR = "([^"]+)"').Groups[1].Value
-if ($terrainStrings.Count -ne 3) { throw 'EditorTerrain.h: expected two status lines and the source line.' }
+$liveVar = [regex]::Match($terrainHeader, 'kLIVE_VAR = "([^"]+)"').Groups[1].Value
+$terrainStrings += $liveVar
+if (@($terrainStrings | Where-Object { $_ }).Count -ne 4) { throw 'EditorTerrain.h: expected two status lines, the source line and the live brush line.' }
+if ([regex]::Match($terrainHeader, 'kLIVE_WINDOW = "\|([^"]+)"').Groups[1].Value -ne 'VrvEditorLive') { throw 'EditorTerrain.h: the live brush line is VrvEditorLive.' }
 function TVar([string]$Name) { if (-not $terrain.Contains($Name)) { throw "EditorTerrain.h has no variable $Name." }; return $Name }
 function Act([string]$Name) { if (-not $actions.ContainsKey($Name)) { throw "EditorTerrain.h has no action $Name." }; return "vrv.editor.terrain.action $($actions[$Name])" }
 function Var([string]$Command, [int]$Index = 0) { return $settings[$Command].Vars[$Index] }
@@ -312,6 +315,10 @@ Slider 'Count' 'Count %d' (TVar 'vrv.editor.sym.count')
 Slider 'Seam' 'Seam at %d deg' (TVar 'vrv.editor.sym.seam')
 Live 'Source' 'vrv.editor.sym.source'
 $script:y += 4
+# The editor's own height brush on every slice as it paints (EditorBrush.h).
+Choices @((Choice 'LiveBrush' 'Live brush' 'vrv.editor.sym.live'))
+Note 'LiveNote' 'Height brush: every slice at once.'
+$script:y += 4
 Title 'SymPresetTitle' 'Presets'
 Buttons @(
 	(SymPreset 'Half' '1/2 left-right' 1 1 0),
@@ -382,6 +389,12 @@ Note 'ShapeHow6' 'Softness: 0 rocky, 100 rolling.'
 Note 'ShapeHow7' 'Relief: a steeper or flatter map.'
 Note 'ShapeHow8' 'Keep Mirror: Rough stays mirrored.'
 Note 'ShapeHow9' 'Save first (Resave Terrain Yes).'
+Add '}'
+
+# The live brush's line, under the Height page's window (0, 65, 160 x 425)
+# while the brush paints every slice; the DLL shows and hides it.
+Add 'CreateControl("VrvEditorLive", "WINDOW")', '{', "`tPos(0, 492);", "`tSize(160, 13);", "`tColorGroup(`"BACKGROUND`");"
+Add "`tCreateControl(`"LiveLine`", `"STATIC`") { Pos(5, 2); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $liveVar)); Style(`"TRANSPARENT`"); }"
 Add '}'
 
 $text = ($lines -join "`r`n") + "`r`n"

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <system_error>
+#include "EditorBrushHost.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "MapCreatorHost.h"
@@ -281,7 +282,7 @@ void CameraGround(double &x, double &z)
 void Update(bool editorOpen, bool tabsMade)
 {
 	Visit &visit = Current();
-	if(!editorOpen || !tabsMade) { visit.seen = false; return; }
+	if(!editorOpen || !tabsMade) { visit.seen = false; vrv::editorbrush::SetLive(vrv::editorbrush::Live()); return; }
 	const int page = IFace_GetInteger("editor.page");
 	if(page != kMIRROR_PAGE && IFace_IsActive(kMIRROR_WINDOW + 1)) IFace_Deactivate(kMIRROR_WINDOW);
 	if(page != kSHAPE_PAGE && IFace_IsActive(kSHAPE_WINDOW + 1)) IFace_Deactivate(kSHAPE_WINDOW);
@@ -307,6 +308,34 @@ void Update(bool editorOpen, bool tabsMade)
 		visit.seen = true;
 		visit.trn = name;
 		ReadBounds(visit);
+		// The .ter's points against the engine's world bounds (metres): the
+		// live brush takes the first, in the engine's cells of 2 m.
+		VrvLog("Editor: %s cells %d..%d x %d..%d (.ter%s), the engine's ground %.1f..%.1f x %.1f..%.1f m", name.c_str(), visit.bounds.minX,
+			visit.bounds.minX + visit.bounds.width - 1, visit.bounds.minZ, visit.bounds.minZ + visit.bounds.depth - 1, visit.bounded ? "" : " unread",
+			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
+	}
+	// The live brush paints with the Mirror tab's symmetry on the map's points.
+	{
+		vrv::editorbrush::Live live;
+		const terrain::Symmetry s = ReadSymmetry(Get, 0.0, 0.0);
+		live.on = visit.bounded && Clamped(kVARS[kV_LIVE], Get(kVARS[kV_LIVE].name)) != 0;
+		live.mirror = s.mirror;
+		live.count = s.count;
+		live.seam = static_cast<int>(s.seam);
+		live.minX = visit.bounds.minX;
+		live.minZ = visit.bounds.minZ;
+		live.width = visit.bounds.width;
+		live.depth = visit.bounds.depth;
+		vrv::editorbrush::SetLive(live);
+		// Its line under the Height page, so a stroke's copies come as no surprise.
+		const bool line = live.on && page == kHEIGHT_PAGE;
+		if(line)
+		{
+			char text[64];
+			LiveLine(s, text, sizeof(text));
+			IFace_SetString(kLIVE_VAR, text);
+		}
+		if(line != IFace_IsActive(kLIVE_WINDOW + 1)) { if(line) IFace_Activate(kLIVE_WINDOW); else IFace_Deactivate(kLIVE_WINDOW); }
 	}
 	const Action action = static_cast<Action>(Clamped(kVARS[kV_ACTION], IFace_GetInteger(kVARS[kV_ACTION].name)));
 	if(page == kMIRROR_PAGE && action == kNONE)

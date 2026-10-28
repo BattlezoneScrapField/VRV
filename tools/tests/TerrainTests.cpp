@@ -1,8 +1,8 @@
 // The map editor's Mirror and Shape tabs without the game (T-469): the .ter
 // file (TerrainFile.h), symmetry and the Smooth, Rough and Relief tools
-// (TerrainShape.h), the objects' copies (ObjectSymmetry.h) and a press of
-// the tabs' buttons (EditorTerrain.h) on files, a ground and objects of the
-// test's own. Optional argument: a list of .ter
+// (TerrainShape.h), the objects' copies (ObjectSymmetry.h), the live
+// brush's copies (EditorBrush.h) and a press of the tabs' buttons
+// (EditorTerrain.h) on files, a ground and objects of the test's own. Optional argument: a list of .ter
 // files (one path a line), each read and written back byte for byte and
 // mirrored.
 #include <cmath>
@@ -12,7 +12,10 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
+#include <vector>
+#include "EditorBrush.h"
 #include "EditorTerrain.h"
 
 using namespace vrv::terrain;
@@ -587,6 +590,164 @@ int main(int argc, char **argv)
 	}
 
 	// The game's own files: read and written back byte for byte, mirrored.
+	// The live brush (EditorBrush.h, T-476): a touch of the editor's brush and
+	// its copies, written the way the hook writes them; the map stays
+	// symmetric after every touch.
+	{
+		namespace br = vrv::brush;
+		const Grid engine = br::Bounds(-1024.0f, 1024.0f, -2048.0f, 1024.0f);
+		Check(engine.minX == -512 && engine.minZ == -1024 && engine.width == 1024 && engine.depth == 1536, "the engine's bounds in metres are cells of 2 m");
+		double mx = 0.0, mz = 0.0;
+		br::Middle(br::Cells{ 10, -4, 14, 3 }, mx, mz);
+		Check(mx == 24.0 && mz == -1.0, "a touch's middle in world metres");
+		// One touch: the brush raises its cells (those on the map), then the
+		// copies. False when a write lands in the source slice, off the map,
+		// twice or outside its box.
+		const auto Touch = [](Grid &g, const Symmetry &sym, const br::Cells &c, float raise, size_t &writes) {
+			for(int z = std::max(c.z0, g.minZ); z <= std::min(c.z1, g.minZ + g.depth - 1); ++z)
+				for(int x = std::max(c.x0, g.minX); x <= std::min(c.x1, g.minX + g.width - 1); ++x) g.height[g.At(x - g.minX, z - g.minZ)] += raise;
+			Symmetry s = sym;
+			br::Middle(c, s.x, s.z);
+			Folder f;
+			if(!Lay(g, s, f)) return false;
+			std::vector<br::Cells> boxes;
+			const std::vector<br::Write> out = br::Plan(f, g, c, [&g](int x, int z) { return g.height[g.At(x - g.minX, z - g.minZ)]; }, boxes);
+			writes = out.size();
+			std::set<long long> seen;
+			for(const br::Write &w : out)
+			{
+				double su = 0.0, sv = 0.0;
+				if(w.x < g.minX || w.z < g.minZ || w.x >= g.minX + g.width || w.z >= g.minZ + g.depth) return false;
+				if(!Fold(f, w.x - g.minX - f.cx, w.z - g.minZ - f.cz, su, sv)) return false;
+				bool boxed = false;
+				for(const br::Cells &b : boxes) boxed = boxed || (w.x >= b.x0 && w.x <= b.x1 && w.z >= b.z0 && w.z <= b.z1);
+				if(!boxed || !seen.insert((static_cast<long long>(w.z) << 32) ^ static_cast<unsigned>(w.x)).second) return false;
+			}
+			for(const br::Write &w : out) g.height[g.At(w.x - g.minX, w.z - g.minZ)] = w.height;
+			return true;
+		};
+		Grid g = Make(64, 64, -16, -48, false);
+		const double cx = Wx(g, 31.5), cz = Wz(g, 31.5);
+		const auto C = [&g](int i0, int j0, int i1, int j1) { return br::Cells{ g.minX + i0, g.minZ + j0, g.minX + i1, g.minZ + j1 }; };
+		const auto MirrorX = [](int i, int j, int &si, int &sj) { si = 63 - i; sj = j; };
+		const auto MirrorZ = [](int i, int j, int &si, int &sj) { si = i; sj = 63 - j; };
+		size_t n = 0;
+		const Symmetry half = Sym(true, 1, 0, cx + 20, cz, kHEIGHTS);
+		Symmetrize(g, half);
+		Check(Touch(g, half, C(40, 10, 47, 17), 1.5f, n) && Invariant(g, MirrorX, kHEIGHTS), "a touch in the east is copied to the west at once");
+		Check(n == 100, "the copy covers the brushed cells and one round them");
+		Check(Touch(g, half, C(30, 20, 37, 27), 2.0f, n) && Invariant(g, MirrorX, kHEIGHTS), "a touch across the seam leaves a clean mirror there");
+		bool stroke = true;
+		for(int t = 0; t < 12; ++t) stroke = Touch(g, half, C(14 + 3 * t / 2, 30 + t, 19 + 3 * t / 2, 34 + t), -0.7f, n) && stroke;
+		Check(stroke && Invariant(g, MirrorX, kHEIGHTS), "a stroke from the west into the east keeps the halves the same");
+		Check(Touch(g, half, C(60, -3, 67, 4), 1.0f, n) && Invariant(g, MirrorX, kHEIGHTS), "a brush over the map's corner copies the part on the map");
+		Grid q = Make(64, 64, -16, -48, false);
+		const Symmetry quarters = Sym(true, 2, 0, cx + 20, cz + 12, kHEIGHTS);
+		Symmetrize(q, quarters);
+		Check(Touch(q, quarters, C(40, 44, 49, 51), 3.0f, n) && Touch(q, quarters, C(5, 2, 12, 9), -1.0f, n) && Invariant(q, MirrorX, kHEIGHTS) &&
+			Invariant(q, MirrorZ, kHEIGHTS), "two mirror lines: every touch in four quarters");
+		Grid t4 = Make(64, 64, -16, -48, false);
+		const Symmetry turn = Sym(false, 4, 0, cx + 20, cz + 12, kHEIGHTS);
+		Symmetrize(t4, turn);
+		Check(Touch(t4, turn, C(36, 50, 45, 57), 2.5f, n) && Invariant(t4, [](int i, int j, int &si, int &sj) { si = 63 - j; sj = i; }, kHEIGHTS), "four turned copies: every touch turned round");
+		Grid d = Make(64, 64, -16, -48, false);
+		const Symmetry diagonal = Sym(true, 1, 45, cx + 20, cz - 12, kHEIGHTS);
+		Symmetrize(d, diagonal);
+		Check(Touch(d, diagonal, C(44, 8, 51, 15), 1.25f, n) && Invariant(d, [](int i, int j, int &si, int &sj) { si = j; sj = i; }, kHEIGHTS), "a diagonal seam: every touch across the diagonal");
+		// Three turned copies sample their source: a plateau's middle rises
+		// by the brush's step in each copy.
+		Grid s3 = Make(64, 64, -16, -48, true);
+		const Symmetry thirds = Sym(false, 3, 0, cx + 20, cz + 8, kHEIGHTS);
+		Symmetrize(s3, thirds);
+		Folder f3;
+		Symmetry at = thirds;
+		const br::Cells plateau = C(40, 36, 49, 45);
+		br::Middle(plateau, at.x, at.z);
+		Check(Lay(s3, at, f3), "three turned copies are a symmetry");
+		std::vector<size_t> twins;
+		std::vector<float> before;
+		for(int k = 0; k < f3.slices; ++k)
+		{
+			if(k == f3.source) continue;
+			double tu = 0.0, tv = 0.0;
+			br::Unfold(f3, k, 44.5 - f3.cx, 40.5 - f3.cz, tu, tv);
+			twins.push_back(s3.At(static_cast<int>(std::floor(tu + f3.cx + 0.5)), static_cast<int>(std::floor(tv + f3.cz + 0.5))));
+			before.push_back(s3.height[twins.back()]);
+		}
+		Check(Touch(s3, thirds, plateau, 1.5f, n) && twins.size() == 2, "a touch with three turned copies");
+		bool rose = true;
+		for(size_t k = 0; k < twins.size(); ++k) rose = rose && std::fabs(s3.height[twins[k]] - before[k] - 1.5f) < 1e-3f;
+		Check(rose, "each turned copy of the plateau's middle rises with it");
+		// Plan against every point of the map folded the slow way: the same
+		// points, the same heights, for exact and sampled symmetries, brushes
+		// inside a slice, over a seam and over the centre.
+		{
+			const Grid smooth = Make(96, 80, -40, -24, true);
+			const auto Height = [&smooth](int x, int z) { return smooth.height[smooth.At(x - smooth.minX, z - smooth.minZ)]; };
+			struct Case { bool mirror; int count; double seam; };
+			const Case cases[] = { { true, 1, 0 }, { true, 2, 30 }, { false, 2, 0 }, { false, 3, 10 }, { true, 3, 0 }, { false, 4, 0 }, { true, 8, 5 }, { false, 7, 0 } };
+			const br::Cells touches[] = { C(60, 50, 69, 57), C(44, 30, 53, 37), C(46, 36, 50, 44), C(0, 0, 6, 6), C(90, 70, 99, 85) };
+			bool same = true;
+			int compared = 0;
+			for(const Case &k : cases)
+				for(const br::Cells &touch : touches)
+				{
+					Symmetry s = Sym(k.mirror, k.count, k.seam, 0.0, 0.0, kHEIGHTS);
+					br::Middle(touch, s.x, s.z);
+					Folder f;
+					if(!Lay(smooth, s, f)) { same = false; continue; }
+					std::vector<br::Cells> boxes;
+					const std::vector<br::Write> plan = br::Plan(f, smooth, touch, Height, boxes);
+					std::map<long long, float> want;
+					const double gi0 = touch.x0 - smooth.minX, gj0 = touch.z0 - smooth.minZ, gi1 = touch.x1 - smooth.minX, gj1 = touch.z1 - smooth.minZ;
+					for(int j = 0; j < smooth.depth; ++j)
+						for(int i = 0; i < smooth.width; ++i)
+						{
+							double su = 0.0, sv = 0.0;
+							if(!Fold(f, i - f.cx, j - f.cz, su, sv)) continue;
+							const double si = Snap(su + f.cx), sj = Snap(sv + f.cz);
+							if(si < gi0 - 1.0 || si > gi1 + 1.0 || sj < gj0 - 1.0 || sj > gj1 + 1.0) continue;
+							want[(static_cast<long long>(smooth.minZ + j) << 32) ^ static_cast<unsigned>(smooth.minX + i)] = HeightAt(smooth, si, sj);
+						}
+					same = same && plan.size() == want.size();
+					for(const br::Write &w : plan)
+					{
+						const auto it = want.find((static_cast<long long>(w.z) << 32) ^ static_cast<unsigned>(w.x));
+						same = same && it != want.end() && std::fabs(it->second - w.height) < 1e-4f;
+					}
+					compared += static_cast<int>(want.size());
+				}
+			Check(same && compared > 2000, "Plan writes what folding every point would, no more and no less");
+		}
+		// Unfold is Fold the other way.
+		Folder fq;
+		Symmetry sq = quarters;
+		Check(Lay(q, sq, fq), "the quarters lie on the map");
+		bool inverse = true;
+		for(int k = 0; k < fq.slices; ++k)
+		{
+			if(k == fq.source) continue;
+			for(const double r : { 3.0, 11.5, 27.0 })
+			{
+				const double a = (fq.seam + fq.source * fq.width + fq.width * 0.37) / 57.29577951308232;
+				const double u = r * std::sin(a), v = r * std::cos(a);
+				double tu = 0.0, tv = 0.0, su = 0.0, sv = 0.0;
+				br::Unfold(fq, k, u, v, tu, tv);
+				inverse = inverse && Fold(fq, tu, tv, su, sv) && std::fabs(su - u) < 1e-9 && std::fabs(sv - v) < 1e-9;
+			}
+		}
+		Check(inverse, "a source point's copy in each slice folds back onto it");
+		bool fits = true;
+		for(int lines = 0; lines < 2; ++lines)
+			for(int count = 1; count <= 32; ++count)
+			{
+				char line[64];
+				et::LiveLine(Sym(lines == 1, count, 0, 0, 0), line, sizeof(line));
+				fits = fits && std::strlen(line) <= 34 && std::strstr(line, "Live brush") == line;
+			}
+		Check(fits, "the live brush line fits under the Height window (34 characters)");
+	}
+
 	if(argc > 1)
 	{
 		std::ifstream list(argv[1]);

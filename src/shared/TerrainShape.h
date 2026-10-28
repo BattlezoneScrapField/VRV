@@ -1,9 +1,10 @@
 #pragma once
 // A whole map's ground changed at once (T-469): symmetry round the map's
 // centre and the Smooth, Rough and Relief tools of VRV's editor tabs, on a
-// Grid read from the map's .ter (TerrainFile.h). The 2.0.185 engine has no
-// call that writes the ground of a running map, so the editor's tabs change
-// the saved file and the map is restarted (EditorTerrain.h).
+// Grid read from the map's .ter (TerrainFile.h). No SDK call writes the
+// ground of a running map, so the editor's tabs change the saved file and
+// the map is restarted (EditorTerrain.h); the live brush copies only the
+// cells the editor's brush paints, by the editor's own calls (EditorBrush.h).
 //
 // The centre is the middle of the grid, between its two middle rows and
 // columns: on a map of whole blocks every axis through it runs along block
