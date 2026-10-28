@@ -588,6 +588,20 @@ inline std::string LastMapFile(const std::vector<MapEntry> &maps, const std::str
 	return out + "}\r\n";
 }
 
+// The view lines of a preset page's values file (tools/New-MainMenu.ps1
+// PresetPage, T-487): per slot the files that make its view windows for the
+// values of its view settings, then the one that opens the page on the slot
+// it was left on. Stem names the page's files (vrv_play), Values[slot - 1]
+// holds the slot's values of Keys in their order.
+inline std::string ViewLines(const std::string &stem, const std::vector<std::string> &keys, const std::vector<std::vector<int>> &values, int shown)
+{
+	std::string out;
+	for(size_t s = 0; s < values.size() && s < 10; ++s)
+		for(size_t k = 0; k < keys.size() && k < values[s].size(); ++k)
+			out += "Exec(\"" + stem + "_view_" + std::to_string(s + 1) + "_" + keys[k] + std::to_string(values[s][k]) + ".cfg\");\r\n";
+	return out + "Exec(\"" + stem + "_open_" + std::to_string((shown >= 1 && shown <= 10) ? shown : 1) + ".cfg\");\r\n";
+}
+
 // The order of the starter presets a Play Presets values file was written
 // for (vrv.play.layout; $playLayout in tools/New-MainMenu.ps1). Layout 2 put
 // Vacuum Map Pack on slot 2 and Classic Duel on 3; the presets after them

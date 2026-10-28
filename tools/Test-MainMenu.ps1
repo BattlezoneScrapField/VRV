@@ -131,36 +131,58 @@ try {
 		# send 6..9 and a double click 10, and its lists sit where PlayRoll.h says.
 		$play = $Files['vrv_shell_play.cfg']
 		if ([regex]::Matches($play, 'OnEvent\("Pool"\)\s*\{\s*Deactivate\("\|VrvLastMap"\);\s*Cmd\("vrv\.play\.trip 5"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);').Count -ne 20) { $errors.Add('not every Play Presets slot opens its map pool with trip 5') }
-		# What a slot shows follows its Map choice (PresetPage views): no FFA
-		# rows for duel maps (Random 1v1, VRV maps), the last map's row only for
-		# Same as last, raised over the page, and no pool for it.
-		$views = @{}
-		foreach ($m in [regex]::Matches($play, '(?m)^CreateControl\("ShellVrvPlayView(\d+)_map(\d)", "WINDOW"\)\s*\{(?<b>(?:[^{}]|\{[^{}]*\})*)\}')) { $views["$($m.Groups[1].Value)_$($m.Groups[2].Value)"] = $m.Groups['b'].Value }
+		# What a slot shows follows its Map choice (PresetPage views, T-487): no
+		# FFA rows for duel maps (Random 1v1, VRV maps), the last map's row only
+		# for Same as last, raised over the page, and no pool for it. A view is a
+		# root window per slot made by a file per value, which the Map radios run
+		# and showing the slot shows again (the shell has no branches).
+		function Get-Trigger([string]$Text, [string]$Name) {
+			$m = [regex]::Match($Text, '(?m)^CreateControl\("' + $Name + '", "WINDOW"\)\s*\{[^{}]*OnEvent\("Control::ActivateSelf"\)\s*\{(?<b>[^{}]*)\}\s*\}')
+			if ($m.Success) { return $m.Groups['b'].Value } else { return $null }
+		}
+		$showsView = { param([string]$Text, [string]$Window, [int]$s, [string]$Key) $Text -match ('Deactivate\("\|' + $Window + 'State' + $s + '_' + $Key + '"\);\s*Activate\("\|' + $Window + 'State' + $s + '_' + $Key + '"\);') }
 		for ($s = 1; $s -le 10; $s++) {
 			for ($v = 0; $v -le 4; $v++) {
-				$b = $views["${s}_$v"]
+				$b = Get-Trigger $Files["vrv_play_view_${s}_map$v.cfg"] "ShellVrvPlayState${s}_map"
 				if (-not $b) { $errors.Add("Play Presets slot $s has no view for Map choice $v"); continue }
-				if ($b -notmatch ('UseVar\("vrv\.play\.view"\);\s*Value\(' + $s + '\);')) { $errors.Add("the view of slot $s for Map choice $v does not answer to its slot") }
 				$ffa = if ($v -eq 1 -or $v -eq 3) { 'Deactivate' } else { 'Activate' }
 				if ($b -notmatch ('(?<![A-Za-z])' + $ffa + '\("\|ShellVrvPlay\.Panel\.Edit' + $s + '\.Opt"\);')) { $errors.Add("slot $s with Map choice $v does not $($ffa.ToLower()) its FFA rows") }
 				$raised = $b -match 'Deactivate\("\|VrvLastMap"\);\s*Activate\("\|VrvLastMap"\);'
 				if ($raised -ne ($v -eq 4)) { $errors.Add("slot $s with Map choice $v $(if ($raised) { 'shows' } else { 'does not raise' }) the last map's row") }
 				if (($v -eq 4) -and $b -notmatch ('Deactivate\("\|ShellVrvPlay\.Panel\.Edit' + $s + '\.Tail\.Pool"\);')) { $errors.Add("slot $s offers a map pool for Same as last") }
+				if ($play -notmatch ('OnEvent\("map' + $v + '"\)\s*\{\s*Exec\("vrv_play_view_' + $s + '_map' + $v + '\.cfg"\);\s*Deactivate\("\|ShellVrvPlayState' + $s + '_map"\);\s*Activate\("\|ShellVrvPlayState' + $s + '_map"\);')) { $errors.Add("Map choice $v on slot $s does not show its view") }
 			}
-		}
-		if ($Files['vrv_play_vars.cfg'] -notmatch 'CreateInteger\("vrv\.play\.view", 0\);' -or $Files['vrv_mpi_vars.cfg'] -notmatch 'CreateInteger\("vrv\.mpi\.slotmark", 0\);') { $errors.Add('the preset pages'' keeper variables are missing') }
-		# Shown again, a page finds its slot through the keepers.
-		foreach ($p in @(@('vrv_shell_play.cfg', 'vrv.play'), @('vrv_shell_mpi.cfg', 'vrv.mpi'))) {
-			if ($Files[$p[0]] -notmatch ('OnEvent\("Control::FinishFadeInSelf"\)\s*\{[^}]*Cmd\("' + [regex]::Escape($p[1]) + '\.slotmark 0"\);\s*Cmd\("' + [regex]::Escape($p[1]) + '\.slotmark 1"\);[^}]*\}')) { $errors.Add("$($p[0]) does not show its slot again") }
 		}
 		$mpi = $Files['vrv_shell_mpi.cfg']
-		$mpiViews = @{}
-		foreach ($m in [regex]::Matches($mpi, '(?m)^CreateControl\("ShellVrvMpiView(\d+_\w+?\d)", "WINDOW"\)\s*\{(?<b>(?:[^{}]|\{[^{}]*\})*)\}')) { $mpiViews[$m.Groups[1].Value] = $m.Groups['b'].Value }
 		foreach ($k in @(@('session', 'OwnName'), @('visible', 'Password'))) {
 			for ($s = 1; $s -le 10; $s++) {
-				if ($mpiViews["${s}_$($k[0])1"] -notmatch ('(?<![A-Za-z])Activate\("\|ShellVrvMpi\.Panel\.' + $k[1] + '"\);')) { $errors.Add("MPI NOW slot $s does not show $($k[1]) for its $($k[0]) choice") }
-				if ($mpiViews["${s}_$($k[0])0"] -notmatch ('Deactivate\("\|ShellVrvMpi\.Panel\.' + $k[1] + '"\);')) { $errors.Add("MPI NOW slot $s shows $($k[1]) when its $($k[0]) choice does not use it") }
+				$on = Get-Trigger $Files["vrv_mpi_view_${s}_$($k[0])1.cfg"] "ShellVrvMpiState${s}_$($k[0])"; $off = Get-Trigger $Files["vrv_mpi_view_${s}_$($k[0])0.cfg"] "ShellVrvMpiState${s}_$($k[0])"
+				if ($on -notmatch ('(?<![A-Za-z])Activate\("\|ShellVrvMpi\.Panel\.' + $k[1] + '"\);')) { $errors.Add("MPI NOW slot $s does not show $($k[1]) for its $($k[0]) choice") }
+				if ($off -notmatch ('Deactivate\("\|ShellVrvMpi\.Panel\.' + $k[1] + '"\);')) { $errors.Add("MPI NOW slot $s shows $($k[1]) when its $($k[0]) choice does not use it") }
+				for ($v = 0; $v -le 1; $v++) {
+					if ($mpi -notmatch ('OnEvent\("' + $k[0] + $v + '"\)\s*\{\s*Exec\("vrv_mpi_view_' + $s + '_' + $k[0] + $v + '\.cfg"\);\s*Deactivate\("\|ShellVrvMpiState' + $s + '_' + $k[0] + '"\);\s*Activate\("\|ShellVrvMpiState' + $s + '_' + $k[0] + '"\);')) { $errors.Add("MPI NOW $($k[0]) choice $v on slot $s does not show its view") }
+				}
 			}
+		}
+		# A page shows a slot with its view, and opens on the slot the values
+		# file names (PlayRoll.h ViewLines) after the starter presets' views:
+		# from the panel's last window (shown after the slots) and again once shown.
+		foreach ($p in @(@('vrv_shell_play.cfg', 'vrv.play', 'ShellVrvPlay', @('map')), @('vrv_shell_mpi.cfg', 'vrv.mpi', 'ShellVrvMpi', @('session', 'visible')))) {
+			$page = $Files[$p[0]]; $stem = $p[1].Replace('vrv.', 'vrv_')
+			for ($s = 1; $s -le 10; $s++) {
+				$show = [regex]::Match($page, 'OnEvent\("ShowSlot' + $s + '"\)\s*\{(?<b>[^{}]*)\}').Groups['b'].Value
+				$open = Get-Trigger $Files["${stem}_open_$s.cfg"] "$($p[2])Open"
+				if ($open -notmatch ('Cmd\("' + [regex]::Escape($p[1]) + '\.slot ' + $s + '"\);')) { $errors.Add("$($p[0]) opening on slot $s does not select it") }
+				foreach ($b in @(@('ShowSlot', $show), @('open', $open))) {
+					$others = @(1..10 | Where-Object { $_ -ne $s } | Where-Object { $b[1] -notmatch ('Deactivate\("\|' + $p[2] + '\.Panel\.Edit' + $_ + '"\);') })
+					if ($others.Count -or $b[1] -notmatch ('(?<![A-Za-z])Activate\("\|' + $p[2] + '\.Panel\.Edit' + $s + '"\);')) { $errors.Add("$($p[0]) $($b[0]) $s does not show slot $s alone") }
+					foreach ($key in $p[3]) { if (-not (& $showsView $b[1] $p[2] $s $key)) { $errors.Add("$($p[0]) $($b[0]) $s does not show its $key view") } }
+				}
+			}
+			$lead = [regex]::Match($page, '(?s)^(.*?)ExecOptional\("' + $stem + '_values\.cfg"\);').Groups[1].Value
+			if ($lead -notmatch ('Exec\("' + $stem + '_open_1\.cfg"\);') -or [regex]::Matches($lead, 'Exec\("' + $stem + '_view_').Count -ne 10 * $p[3].Count) { $errors.Add("$($p[0]) has no starter view before its values file") }
+			if ($page -notmatch ('OnEvent\("Control::FinishFadeInSelf"\)\s*\{\s*Deactivate\("\|' + $p[2] + 'Open"\);\s*Activate\("\|' + $p[2] + 'Open"\);\s*\}')) { $errors.Add("$($p[0]) does not open on its slot once shown") }
+			if ($page -notmatch ('CreateControl\("Open", "WINDOW"\)\s*\{[^{}]*OnEvent\("Control::ActivateSelf"\)\s*\{\s*Deactivate\("\|' + $p[2] + 'Open"\);\s*Activate\("\|' + $p[2] + 'Open"\);\s*\}\s*\}\s*(OnEvent\("ShowSlot1"\)|\} // end of Panel)')) { $errors.Add("$($p[0]) does not open on its slot from the panel's last window") }
 		}
 		# Play Presets' PLAY NOW plays the slot on screen (MapPreparation.cpp Trip, mode 4).
 		if ($play -notmatch 'OnEvent\("Start"\)\s*\{[^}]*Cmd\("vrv\.play\.trip 4"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);') { $errors.Add('Play Presets'' PLAY NOW does not play the slot on screen (trip 4)') }
@@ -214,10 +236,15 @@ try {
 			'missing target' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace('Activate("|VrvAutoStart");', 'Activate("|VrvAutoStar");') }
 			'PLAY NOW does not start its roll' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace("`t`tActivate(`"|VrvPlayNowRoll`");", '') }
 			'PLAY NOW back through the trip' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace("`t`tActivate(`"|VrvPlayNowRoll`");", "`t`tActivate(`"|VrvPlayNowRoll`"); Cmd(`"shell.single.launch vrv_trip.bzn`");") }
-			'FFA rows on a duel slot' = { param($f) $f['vrv_shell_play.cfg'] = ([regex]'Deactivate\("\|ShellVrvPlay\.Panel\.Edit4\.Opt"\);').Replace($f['vrv_shell_play.cfg'], 'Activate("|ShellVrvPlay.Panel.Edit4.Opt");', 1) }
-			'view of another slot' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace("UseVar(`"vrv.play.view`");`r`n`t`tValue(7);", "UseVar(`"vrv.play.view`");`r`n`t`tValue(8);") }
-			'page forgets its slot' = { param($f) $f['vrv_shell_mpi.cfg'] = $f['vrv_shell_mpi.cfg'].Replace('Cmd("vrv.mpi.slotmark 1");', '') }
-			'password always shown' = { param($f) $f['vrv_shell_mpi.cfg'] = $f['vrv_shell_mpi.cfg'].Replace('Deactivate("|ShellVrvMpi.Panel.Password");', 'Activate("|ShellVrvMpi.Panel.Password");') }
+			'FFA rows on a duel slot' = { param($f) $f['vrv_play_view_4_map1.cfg'] = $f['vrv_play_view_4_map1.cfg'].Replace('Deactivate("|ShellVrvPlay.Panel.Edit4.Opt");', 'Activate("|ShellVrvPlay.Panel.Edit4.Opt");') }
+			'view of another slot' = { param($f) $f['vrv_play_view_7_map2.cfg'] = $f['vrv_play_view_7_map2.cfg'].Replace('ShellVrvPlayState7_map', 'ShellVrvPlayState8_map') }
+			'Map radio keeps the old view' = { param($f) $f['vrv_shell_play.cfg'] = ([regex]'(OnEvent\("map3"\)\s*\{\s*)Exec\("vrv_play_view_5_map3\.cfg"\);').Replace($f['vrv_shell_play.cfg'], '$1', 1) }
+			'slot shown without its view' = { param($f) $f['vrv_shell_play.cfg'] = ([regex]'(OnEvent\("ShowSlot2"\)\s*\{[^{}]*)Activate\("\|ShellVrvPlayState2_map"\);').Replace($f['vrv_shell_play.cfg'], '$1', 1) }
+			'page forgets its slot' = { param($f) $f['vrv_mpi_open_3.cfg'] = $f['vrv_mpi_open_3.cfg'].Replace('Cmd("vrv.mpi.slot 3");', '') }
+			'page never opens' = { param($f) $f['vrv_shell_mpi.cfg'] = $f['vrv_shell_mpi.cfg'].Replace('Activate("|ShellVrvMpiOpen");', '') }
+			'opens with every slot' = { param($f) $f['vrv_play_open_6.cfg'] = $f['vrv_play_open_6.cfg'].Replace('Deactivate("|ShellVrvPlay.Panel.Edit9");', '') }
+			'no starter view' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Exec("vrv_play_open_1.cfg");', '') }
+			'password always shown' = { param($f) $f['vrv_mpi_view_1_visible0.cfg'] = $f['vrv_mpi_view_1_visible0.cfg'].Replace('Deactivate("|ShellVrvMpi.Panel.Password");', 'Activate("|ShellVrvMpi.Panel.Password");') }
 			'pool map list off its place' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(-250,', 'Position(0,') }
 			'double click does not toggle' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Cmd("vrv.play.trip 10");', 'Cmd("vrv.play.trip 6");') }
 			'Instant Action list stays hidden' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace("`t`tActivate(`"|ShellInstant.Instant.List`");", '') }
@@ -232,7 +259,7 @@ try {
 			'colour file not run' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace('Exec("vrv_shell_colors.cfg");', '') }
 			'pool button sends another trip' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 7");', 'Cmd("vrv.play.trip 6");') }
 			'pool list off its panel' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(143,', 'Position(0,') }
-			'last map row left behind the page' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace("Deactivate(`"|VrvLastMap`");`r`n`t`tActivate(`"|VrvLastMap`");", 'Activate("|VrvLastMap");') }
+			'last map row left behind the page' = { param($f) $f['vrv_play_view_1_map4.cfg'] = $f['vrv_play_view_1_map4.cfg'].Replace("Deactivate(`"|VrvLastMap`");`r`n`t`tActivate(`"|VrvLastMap`");", 'Activate("|VrvLastMap");') }
 			'page PLAY NOW plays the default slot' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 4");', 'Cmd("vrv.play.trip 2");') }
 			'last map row off its place' ={ param($f) $f['vrv_last_map.cfg'] = $f['vrv_last_map.cfg'].Replace('Position(15,', 'Position(0,') }
 			'pool editor never opens' ={ param($f) $f['vrv_shell_play.cfg'] = ([regex]'Cmd\("vrv\.play\.trip 5"\);').Replace($f['vrv_shell_play.cfg'], 'Cmd("vrv.play.trip 1");', 1) }

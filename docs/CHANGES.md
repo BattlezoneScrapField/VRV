@@ -175,6 +175,20 @@
   want to restart?"** (T-502): VRV calls the restart the engine itself makes
   when no question is needed (RVA11c3d8, "loading game no prompt"); on
   another engine the question stays.
+- **Play Presets** and **MPI NOW Settings** open on a slot again (T-487): the
+  page came up empty, and a picked slot showed its FFA rows over the seed
+  rows. Checked in the game: radios announce only a click, and showing a
+  window shows every window inside it again, so the old keepers never ran.
+  A slot's view is now a root window made by a small file per value
+  (`Config\Shell\Views`, `New-MainMenu.ps1 PresetViewFiles`): a Map (or
+  Session, Who can join) radio runs the file of its value, and showing the
+  slot shows that window, whose ActivateSelf hides what the value does not
+  use. The values file VRV writes runs the files of the stored values and
+  opens the page on the slot it was left on (`PlayRoll.h ViewLines`). Seen in
+  play: slot 1 alone on entry, Vacuum Map Pack without FFA rows, FFA Brawl
+  changed to Random 1v1 kept that view over a slot switch, Same as last with
+  the last map and no pool, and the page came back on that slot after a
+  trip; MPI NOW's Own name followed its slot the same way.
 - **VRV Hotkeys** (`vrv_escape_keys.cfg`, `Write-EscapeKeys` in
   `New-InstantPages.ps1`): a page of the Esc menu, **Hotkeys >>** in the
   Play page's block next to Jet >>, page 6 of `UnitOrders::EscapeCommand`

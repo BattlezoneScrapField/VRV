@@ -132,6 +132,13 @@ $relativePaths = @(
 	'Data/Templates/vrv_new_blank.sky',
 	'Data/Templates/vrv_new_blank.wat'
 ) + @('presets', 'mpinow', 'newmap', 'mymaps', 'repair', 'editor', 'hotkeys', 'paths' | ForEach-Object { "Data/Config/Shell/vrv_help_$_.txt" }) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
+	# The preset pages' views (New-MainMenu.ps1 PresetViewFiles, T-487).
+	1..10 | ForEach-Object {
+		$s = $_
+		"Data/Config/Shell/Views/vrv_play_open_$s.cfg"; "Data/Config/Shell/Views/vrv_mpi_open_$s.cfg"
+		0..4 | ForEach-Object { "Data/Config/Shell/Views/vrv_play_view_${s}_map$_.cfg" }
+		foreach ($k in 'session', 'visible') { 0..1 | ForEach-Object { "Data/Config/Shell/Views/vrv_mpi_view_${s}_$k$_.cfg" } }
+	}) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',

@@ -379,6 +379,22 @@ int main()
 			lastFile.find("Text(\"[VRV] ST: Big Chill  (Map: Same as last plays it)\");") != std::string::npos, "the last map shows its preview and Instant Action name");
 		Check(LastMapFile(shown, "bad.bzn").find("Image(") == std::string::npos && LastMapFile(shown, "").find("none yet: PLAY NOW sets it") != std::string::npos &&
 			LastMapFile(shown, "").find("Image(") == std::string::npos, "an unsafe preview or no last map shows no picture");
+		// A values file shows the page again as its slots want it (T-487):
+		// the files New-MainMenu.ps1 writes, by slot, setting and value.
+		std::vector<std::vector<int>> mapsOf(10, std::vector<int>(1, 0));
+		mapsOf[2][0] = 4; mapsOf[9][0] = 1;
+		const std::string playView = ViewLines("vrv_play", { "map" }, mapsOf, 3);
+		Check(playView.find("Exec(\"vrv_play_view_1_map0.cfg\");\r\n") == 0 && playView.find("Exec(\"vrv_play_view_3_map4.cfg\");") != std::string::npos &&
+			playView.find("Exec(\"vrv_play_view_10_map1.cfg\");") != std::string::npos, "each Play Presets slot runs the view file of its Map choice");
+		const std::string opens = "Exec(\"vrv_play_open_3.cfg\");\r\n";
+		Check(playView.size() > opens.size() && playView.compare(playView.size() - opens.size(), opens.size(), opens) == 0, "the page opens on the slot it was left on, after the views");
+		std::vector<std::vector<int>> mpiOf(10, std::vector<int>(2, 0));
+		mpiOf[0] = { 1, 0 }; mpiOf[1] = { 0, 1 };
+		const std::string mpiView = ViewLines("vrv_mpi", { "session", "visible" }, mpiOf, 0);
+		Check(mpiView.find("Exec(\"vrv_mpi_view_1_session1.cfg\");\r\nExec(\"vrv_mpi_view_1_visible0.cfg\");\r\n") == 0 &&
+			mpiView.find("Exec(\"vrv_mpi_view_2_visible1.cfg\");") != std::string::npos, "an MPI NOW slot runs a view file per setting");
+		Check(mpiView.find("Exec(\"vrv_mpi_open_1.cfg\");") != std::string::npos && ViewLines("vrv_mpi", {}, {}, 11) == "Exec(\"vrv_mpi_open_1.cfg\");\r\n",
+			"a slot out of range opens slot 1");
 		Preset sameAsLast; sameAsLast.value[Map] = 4;
 		Check(Draw(sameAsLast, 7, catalogue, "duel.bzn").map == "duel.bzn", "Same as last plays the last map");
 	}

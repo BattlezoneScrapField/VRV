@@ -45,7 +45,9 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\mod\Data\Config' }
 $shellDir = Join-Path $OutDir 'Shell'
 $editorDir = Join-Path $OutDir 'Editor'
-New-Item -ItemType Directory -Force -Path $shellDir, $editorDir | Out-Null
+# The preset pages' view files (PresetViewFiles), a hundred small ones.
+$viewDir = Join-Path $shellDir 'Views'
+New-Item -ItemType Directory -Force -Path $shellDir, $editorDir, $viewDir | Out-Null
 
 $header = @"
 // ================
@@ -178,14 +180,16 @@ $slotCount = 10
 # to kPRESET_LAYOUT in src/shared/PlayRoll.h.
 $playLayout = 2
 
+# A slot's starter preset: the slots after the presets start as the first.
+function Starter($Presets, [int]$Slot) {
+	if ($Slot -le $Presets.Count) { return $Presets[$Slot - 1] }
+	return @{ Name = "Slot $Slot (Random)"; Values = $Presets[0].Values }
+}
 function PresetVars([string]$Prefix, $Settings, $Presets) {
 	$lines = New-Object System.Collections.Generic.List[string]
 	$lines.Add('ConfigureVarSys()'); $lines.Add('{')
 	$lines.Add("`tCreateInteger($(Q "$Prefix.slot"), 1);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.slot"), 1, $slotCount);")
 	$lines.Add("`tCreateInteger($(Q "$Prefix.default"), 1);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.default"), 1, $slotCount);")
-	# The page's keepers (PresetPage): which slot is on screen, and its view.
-	$lines.Add("`tCreateInteger($(Q "$Prefix.slotmark"), 0);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.slotmark"), 0, 1);")
-	$lines.Add("`tCreateInteger($(Q "$Prefix.view"), 0);"); $lines.Add("`tSetIntegerRange($(Q "$Prefix.view"), 0, $slotCount);")
 	$lines.Add("`tCreateString($(Q "$Prefix.lastseed"), `"`");")
 	# The roll sets these for the game it starts; the mission DLL reads them.
 	$lines.Add("`tCreateString($(Q "$Prefix.lastmap"), `"`");")
@@ -201,7 +205,7 @@ function PresetVars([string]$Prefix, $Settings, $Presets) {
 	# (PlayRoll.h MigratePresets moves an older profile's slots).
 	if ($Prefix -eq 'vrv.play') { $lines.Add("`tCreateInteger(`"vrv.play.layout`", $playLayout);") }
 	for ($s = 1; $s -le $slotCount; $s++) {
-		$preset = if ($s -le $Presets.Count) { $Presets[$s - 1] } else { @{ Name = "Slot $s (Random)"; Values = $Presets[0].Values } }
+		$preset = Starter $Presets $s
 		# 1 after Reset to default: the DLL puts the slot's map pool back
 		# (PlayNowMenu.h LoadPools); the menu cannot write the pools file.
 		if ($Prefix -eq 'vrv.play') { $lines.Add("`tCreateInteger($(Q "$Prefix.$s.poolreset"), 0);") }
@@ -220,7 +224,7 @@ function PresetVars([string]$Prefix, $Settings, $Presets) {
 }
 # Cmd lines that put one slot back to its starter preset.
 function ResetCommands([string]$Prefix, [int]$Slot, $Settings, $Presets) {
-	$preset = if ($Slot -le $Presets.Count) { $Presets[$Slot - 1] } else { @{ Name = "Slot $Slot (Random)"; Values = $Presets[0].Values } }
+	$preset = Starter $Presets $Slot
 	$out = @("Cmd(`"$Prefix.$Slot.name '$($preset.Name)'`");", "Cmd(`"$Prefix.$Slot.seed ''`");")
 	foreach ($set in $Settings) {
 		$v = if ($preset.Values.ContainsKey($set.Key)) { $preset.Values[$set.Key] } else { 0 }
@@ -236,38 +240,65 @@ function ResetCommands([string]$Prefix, [int]$Slot, $Settings, $Presets) {
 # under the others, and the seed rows come twice, under it (Tail) and in its
 # place (TailUp), so hiding it leaves no gap. $Apply gives the lines that show
 # a slot for one value of a setting in $ViewKeys.
-# The shell has no branches and cannot copy a variable, so a value is kept by
-# which window is active: per slot and value one root window
-# (<page>View<slot>_<key><value>) with a radio on <prefix>.view at the slot's
-# number, switched by the setting's own radios. A radio announces itself when
-# its variable changes while it is active (and when first activated), never
-# when it is activated again, so whatever shows a slot sets <prefix>.view to 0
-# and then to the slot: the slot's active windows apply their values. The
-# slot on screen is kept the same way (<page>Mark<slot>, on <prefix>.slotmark),
-# so the page comes back on the slot it was left on (the map pool editor).
-function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings, $Presets, [string]$StartText, [string]$StartEvent, [string]$Note, [switch]$Pool,
-	[string[]]$Optional = @(), [string[]]$ViewKeys = @(), [scriptblock]$Apply) {
-	$lines = New-Object System.Collections.Generic.List[string]
-	$lines.Add('Exec("' + $Prefix.Replace('vrv.', 'vrv_') + '_vars.cfg");')
-	$lines.Add('ExecOptional("' + $Prefix.Replace('vrv.', 'vrv_') + '_values.cfg");')
-	$lines.Add('')
-	$edits = 1..$slotCount | ForEach-Object { "|$Window.Panel.Edit$_" }
-	$nudgeMark = @("Cmd(`"$Prefix.slotmark 0`");", "Cmd(`"$Prefix.slotmark 1`");")
-	$show = @{}
+# The shell has no branches, its radios announce only a click, and showing a
+# window shows every window inside it again (all checked in the game, T-487).
+# So a slot's view lives in a root window per slot and setting
+# (<page>State<slot>_<key>) whose ActivateSelf applies the value: a file per
+# value makes that window again (PresetViewFiles; a window made again under
+# its name replaces the old one), the setting's radios run the file of their
+# value, and showing the slot shows its windows. The page opens through
+# <page>Open, made by a file per slot: the starter presets' files here, then
+# the values file VRV writes runs the files of the stored values and the slot
+# the page was left on (PlayNowMenu.h Values).
+function SlotView([string]$Window, [int]$Slot, [string[]]$ViewKeys) {
+	$out = @()
+	foreach ($key in $ViewKeys) { $out += @("Deactivate(`"|${Window}State${Slot}_$key`");", "Activate(`"|${Window}State${Slot}_$key`");") }
+	return $out
+}
+function ShowSlot([string]$Window, [int]$Slot, [string[]]$ViewKeys) {
+	$out = @(1..$slotCount | Where-Object { $_ -ne $Slot } | ForEach-Object { "Deactivate(`"|$Window.Panel.Edit$_`");" })
+	return $out + @("Activate(`"|$Window.Panel.Edit$Slot`");") + @(SlotView $Window $Slot $ViewKeys)
+}
+# The file that makes a slot's view window for one value, and the one that
+# opens the page on a slot (PlayRoll.h ViewLines names them).
+function ViewFile([string]$Prefix, [int]$Slot, [string]$Key, [int]$Value) { return $Prefix.Replace('vrv.', 'vrv_') + "_view_${Slot}_$Key$Value.cfg" }
+function OpenFile([string]$Prefix, [int]$Slot) { return $Prefix.Replace('vrv.', 'vrv_') + "_open_$Slot.cfg" }
+# A hidden root window that does $Body whenever it is shown.
+function Trigger([string]$Name, [string[]]$Body) {
+	$out = @("CreateControl($(Q $Name), `"WINDOW`")", '{', "`tGeometry(`"LEFT`", `"TOP`");", "`tSize(1, 1);", "`tStyle(`"TRANSPARENT`", `"INERT`");",
+		"`tOnEvent(`"Control::ActivateSelf`")", "`t{")
+	foreach ($b in $Body) { $out += "`t`t$b" }
+	return $out + @("`t}", '}')
+}
+# The view files of a preset page: name -> lines.
+function PresetViewFiles([string]$Window, [string]$Prefix, $Settings, [string[]]$ViewKeys, [scriptblock]$Apply) {
+	$files = [ordered]@{}
 	for ($s = 1; $s -le $slotCount; $s++) {
-		$show[$s] = @($edits | Where-Object { $_ -ne "|$Window.Panel.Edit$s" } | ForEach-Object { "Deactivate(`"$_`");" }) + @("Activate(`"|$Window.Panel.Edit$s`");")
-		if ($ViewKeys.Count) { $show[$s] += @("Cmd(`"$Prefix.view 0`");", "Cmd(`"$Prefix.view $s`");") }
-	}
-	# The keepers come before the page: its radios announce themselves as it
-	# is made, and a target made later is not there yet.
-	for ($s = 1; $s -le $slotCount; $s++) {
-		$lines.AddRange([string[]](Keeper "${Window}Mark$s" "$Prefix.slotmark" 1 'Show' $show[$s]))
 		foreach ($key in $ViewKeys) {
 			$set = $Settings | Where-Object { $_.Key -eq $key }
-			for ($c = 0; $c -lt $set.Choices.Count; $c++) { $lines.AddRange([string[]](Keeper "${Window}View${s}_$key$c" "$Prefix.view" $s 'Apply' (& $Apply $s $key $c))) }
+			for ($c = 0; $c -lt $set.Choices.Count; $c++) { $files[(ViewFile $Prefix $s $key $c)] = [string[]](Trigger "${Window}State${s}_$key" (& $Apply $s $key $c)) }
 		}
+		$files[(OpenFile $Prefix $s)] = [string[]](Trigger "${Window}Open" (@("Cmd(`"$Prefix.slot $s`");") + @(ShowSlot $Window $s $ViewKeys)))
 	}
+	return $files
+}
+# The lines that make a slot's view window for a value and show it.
+function ApplyView([string]$Window, [string]$Prefix, [int]$Slot, [string]$Key, [int]$Value) {
+	return @("Exec(`"$(ViewFile $Prefix $Slot $Key $Value)`");") + @(SlotView $Window $Slot @($Key))
+}
+function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings, $Presets, [string]$StartText, [string]$StartEvent, [string]$Note, [switch]$Pool,
+	[string[]]$Optional = @(), [string[]]$ViewKeys = @()) {
+	$lines = New-Object System.Collections.Generic.List[string]
+	$lines.Add('Exec("' + $Prefix.Replace('vrv.', 'vrv_') + '_vars.cfg");')
+	# The starter presets' view, made again by the values file for the stored presets.
+	for ($s = 1; $s -le $slotCount; $s++) {
+		$values = (Starter $Presets $s).Values
+		foreach ($key in $ViewKeys) { $lines.Add("Exec(`"$(ViewFile $Prefix $s $key ([int]$values[$key]))`");") }
+	}
+	$lines.Add("Exec(`"$(OpenFile $Prefix 1)`");")
+	$lines.Add('ExecOptional("' + $Prefix.Replace('vrv.', 'vrv_') + '_values.cfg");')
 	$lines.Add('')
+	$open = @("Deactivate(`"|${Window}Open`");", "Activate(`"|${Window}Open`");")
 	$lines.Add("CreateControl($(Q $Window), `"WINDOW`")"); $lines.Add('{')
 	$lines.Add("`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"); $lines.Add("`tStyle(`"TRANSPARENT`", `"INERT`");")
 	$lines.Add("`tCreateControl(`"Panel`", `"WINDOW`")"); $lines.Add("`t{")
@@ -333,26 +364,27 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		$lines.Add("`t`t`tOnEvent(`"Reset`")"); $lines.Add("`t`t`t{")
 		foreach ($c in (ResetCommands $Prefix $s $Settings $Presets)) { $lines.Add("`t`t`t`t$c") }
 		if ($Pool) { $lines.Add("`t`t`t`tCmd(`"$Prefix.$s.poolreset 1`");") }
+		$values = (Starter $Presets $s).Values
+		foreach ($key in $ViewKeys) { foreach ($l in (ApplyView $Window $Prefix $s $key ([int]$values[$key]))) { $lines.Add("`t`t`t`t$l") } }
 		$lines.Add("`t`t`t}")
-		# A setting the slot's view follows: its radio switches the slot's
-		# view windows, which then apply the value.
+		# A setting the slot's view follows: its radio makes the slot's view
+		# window for the value and shows it.
 		foreach ($key in $ViewKeys) {
 			$set = $Settings | Where-Object { $_.Key -eq $key }
 			for ($c = 0; $c -lt $set.Choices.Count; $c++) {
 				$lines.Add("`t`t`tOnEvent(`"$key$c`")"); $lines.Add("`t`t`t{")
-				for ($o = 0; $o -lt $set.Choices.Count; $o++) { if ($o -ne $c) { $lines.Add("`t`t`t`tDeactivate(`"|${Window}View${s}_$key$o`");") } }
-				$lines.Add("`t`t`t`tActivate(`"|${Window}View${s}_$key$c`");")
-				$lines.Add("`t`t`t`tCmd(`"$Prefix.view 0`");"); $lines.Add("`t`t`t`tCmd(`"$Prefix.view $s`");")
+				foreach ($l in (ApplyView $Window $Prefix $s $key $c)) { $lines.Add("`t`t`t`t$l") }
 				$lines.Add("`t`t`t}")
 			}
 		}
 		$lines.Add("`t`t}")
 	}
+	# Last in the panel: shown with the page after the slots, it opens the
+	# page on its slot without the slots first showing all at once.
+	$lines.AddRange([string[]](Trigger 'Open' $open | ForEach-Object { "`t`t$_" }))
 	for ($s = 1; $s -le $slotCount; $s++) {
 		$lines.Add("`t`tOnEvent(`"ShowSlot$s`")"); $lines.Add("`t`t{")
-		for ($o = 1; $o -le $slotCount; $o++) { if ($o -ne $s) { $lines.Add("`t`t`tDeactivate(`"|${Window}Mark$o`");") } }
-		$lines.Add("`t`t`tActivate(`"|${Window}Mark$s`");")
-		foreach ($l in $show[$s]) { $lines.Add("`t`t`t$l") }
+		foreach ($l in (ShowSlot $Window $s $ViewKeys)) { $lines.Add("`t`t`t$l") }
 		$lines.Add("`t`t}")
 	}
 	$lines.Add("`t} // end of Panel")
@@ -366,28 +398,17 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 	$lines.Add("`tOnEvent(`"Start`")"); $lines.Add("`t{"); $lines.AddRange([string[]]$hideLast); $lines.Add("`t`tCmd(`"vrv.play.trip $trip`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
 	# Leaving the page saves the presets (the trip returns to the main screen).
 	$lines.Add("`tOnEvent(`"Back`")"); $lines.Add("`t{"); $lines.AddRange([string[]]$hideLast); $lines.Add("`t`tCmd(`"vrv.play.trip 1`");"); $lines.Add("`t`tCmd(`"shell.single.launch vrv_trip.bzn`");"); $lines.Add("`t}")
-	# Shown again: only the slot it was left on, as its settings want it.
 	$lines.Add("`tOnEvent(`"Control::ActivateSelf`")"); $lines.Add("`t{")
 	$lines.Add("`t`tcmd(`"shell.background instant.tga BackStarField.tga`");")
 	if ($Pool) { foreach ($w in @('VrvPoolList', 'VrvPoolPanel', 'VrvPoolMaps', 'VrvLastMap')) { $lines.Add("`t`tDeactivate(`"|$w`");") } }
-	foreach ($e in $edits) { $lines.Add("`t`tDeactivate(`"$e`");") }
-	foreach ($l in $nudgeMark) { $lines.Add("`t`t$l") }
 	$lines.Add("`t}")
+	# Shown again: only the slot it opens on, as its settings want it (again,
+	# should the page show its windows after the panel's last one).
 	$lines.Add("`tOnEvent(`"Control::FinishFadeInSelf`")"); $lines.Add("`t{")
-	foreach ($e in $edits) { $lines.Add("`t`tDeactivate(`"$e`");") }
-	foreach ($l in $nudgeMark) { $lines.Add("`t`t$l") }
+	foreach ($l in $open) { $lines.Add("`t`t$l") }
 	$lines.Add("`t}")
 	$lines.Add('}')
 	return $lines
-}
-# A hidden root window holding one radio on $Var at $Value: whatever it keeps
-# applies ($Body) when the variable changes to that value while it is active.
-function Keeper([string]$Name, [string]$Var, [int]$Value, [string]$Event, [string[]]$Body) {
-	$out = @("CreateControl($(Q $Name), `"WINDOW`")", '{', "`tGeometry(`"LEFT`", `"TOP`");", "`tSize(1, 1);", "`tStyle(`"TRANSPARENT`", `"INERT`");",
-		"`tCreateControl(`"Keep`", `"BUTTON`")", "`t{", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tSize(1, 1);", "`t`tStyle(`"RADIO`");", "`t`tFont(`"TINY`");",
-		"`t`tUseVar($(Q $Var));", "`t`tValue($Value);", "`t`tNotifyParent(`"Button::Select`", $(Q $Event));", "`t}", "`tOnEvent($(Q $Event))", "`t{")
-	foreach ($b in $Body) { $out += "`t`t$b" }
-	return $out + @("`t}", '}')
 }
 # What a Play Presets slot shows for one Map choice: no FFA rows for maps
 # that are duels (Random 1v1, VRV maps: vacuum34's maps are all duels,
@@ -538,7 +559,7 @@ $guard.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.pla
 for ($s = 1; $s -le $slotCount; $s++) { $guard.Add("`tCreateInteger(`"vrv.play.$s.poolreset`", 0);") }
 $guard.Add('}')
 Write-Cfg $shellDir 'vrv_menu_guard.cfg' 'run by the mission DLL: 1 when the menu made the preset variables' $guard
-$playPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvPlay' 'Play Presets' 'vrv.play' $playSettings $playPresets 'PLAY NOW' 'VrvPlayNowRoll' 'vrv_help_presets.txt' -Pool -Optional @('cpus', 'allies') -ViewKeys @('map') -Apply $playView)
+$playPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvPlay' 'Play Presets' 'vrv.play' $playSettings $playPresets 'PLAY NOW' 'VrvPlayNowRoll' 'vrv_help_presets.txt' -Pool -Optional @('cpus', 'allies') -ViewKeys @('map'))
 # The map pool editor (T-434): a panel over the right half of the Instant
 # Action page, whose preview shows the map selected on the left. In place of
 # that page's list it shows VRV's own (VrvPoolMaps): only the maps that suit
@@ -599,9 +620,10 @@ $last.AddRange([string[]]@('CreateControl("VrvLastMap", "WINDOW")', '{', "`tGeom
 		"`tCreateControl(`"Name`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(115, 11);", "`t`tSize(300, 12);",
 		"`t`tStyle(`"TRANSPARENT`");", "`t`tFont(`"TINY`");", "`t`tJustifyText(`"LEFT`");", "`t`tText(`"none yet: PLAY NOW sets it`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_last_map.cfg' 'the last PLAY NOW map on Play Presets (the trip and the game write the current one)' $last
-$mpiPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvMpi' 'MPI NOW Settings' 'vrv.mpi' $mpiSettings $mpiPresets 'MPI NOW' 'VrvMpiNowRoll' 'vrv_help_mpinow.txt' -ViewKeys @('session', 'visible') -Apply $mpiView)
-# The session's own name and password (used when the preset says so).
-$at = $mpiPage.IndexOf("`t} // end of Panel")
+$mpiPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvMpi' 'MPI NOW Settings' 'vrv.mpi' $mpiSettings $mpiPresets 'MPI NOW' 'VrvMpiNowRoll' 'vrv_help_mpinow.txt' -ViewKeys @('session', 'visible'))
+# The session's own name and password (used when the preset says so),
+# before the panel's last window, which opens the page as its slot wants.
+$at = $mpiPage.IndexOf("`t`tCreateControl(`"Open`", `"WINDOW`")")
 $extra = New-Object System.Collections.Generic.List[string]
 $extra.AddRange([string[]](Label 'OwnNameTitle' 165 330 110 'Own name:'))
 $extra.AddRange([string[]](TextEdit 'OwnName' 280 330 250 'vrv.mpi.ownname' 40))
@@ -614,6 +636,12 @@ $mpiPage.Insert(4, "`tCreateString(`"vrv.mpi.ownname`", `"`");")
 $mpiPage.Insert(5, "`tCreateString(`"vrv.mpi.password`", `"`");")
 $mpiPage.Insert(6, '}')
 Write-Cfg $shellDir 'vrv_shell_mpi.cfg' 'MPI NOW settings: what MPI NOW hosts' $mpiPage
+Get-ChildItem $viewDir -File -Filter 'vrv_*.cfg' | Remove-Item
+foreach ($page in @(@('ShellVrvPlay', 'vrv.play', $playSettings, @('map'), $playView, 'a Play Presets slot''s view (New-MainMenu.ps1 PresetPage)'),
+		@('ShellVrvMpi', 'vrv.mpi', $mpiSettings, @('session', 'visible'), $mpiView, 'an MPI NOW slot''s view (New-MainMenu.ps1 PresetPage)'))) {
+	$views = PresetViewFiles $page[0] $page[1] $page[2] $page[3] $page[4]
+	foreach ($n in $views.Keys) { Write-Cfg $viewDir $n $page[5] ([System.Collections.Generic.List[string]]$views[$n]) }
+}
 
 # ---------------------------------------------------------------------------
 # The first rolls. The mission DLL writes the next ones into the profile
