@@ -25,6 +25,9 @@
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
+//   deploy  eight recycler vehicles round the map middle, turned away from
+//         it; six get AutoDeploy, two the plain Deploy. VRV.log ends with a
+//         PASS or FAIL for each AutoDeploy building facing the middle.
 
 #include <ScriptUtils.h>
 
@@ -37,6 +40,7 @@
 #include <AiCmds.h>
 #include "VrvLog.h"
 #include "ClassicWrecks.h"
+#include "RecyclerDeploy.h"
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -675,11 +679,106 @@ static inline void VrvTestMineFire(int Turn,int TPS)
 	}
 }
 
+// deploy: eight recycler vehicles (teams 5-12; 6 and 7 Scion) on a ring
+// round the map middle, each turned off the middle by 100, -70, 160 or 35
+// degrees. At 5 s 0 and 4 get the plain native Deploy, the others VRV's
+// AutoDeploy (RecyclerDeploy.h). Each second every vehicle (the same handle
+// once it is a building) is logged with its heading (0 = +z, 90 = +x) and
+// height over the ground; at 45 s each AutoDeploy building facing the
+// quarter turn toward the middle is a PASS.
+static inline float VrvTestHeading(const Vector &Front) { return atan2f(Front.x, Front.z) * 57.29578f; }
+static inline void VrvTestDeploy(int Turn, int TPS)
+{
+	enum { N = 8, TEAM0 = 5 };
+	static Handle s_Vehicle[N];
+	static int s_Quarter[N];
+	static int s_Start = -1;
+	if(GetCurWorld() != 0)
+		return;
+#if defined(VRV_PUBLIC_185)
+	const Vector middle = vrv::recycler::MapMiddle();
+	if(s_Start < 0)
+	{
+		if(Turn < 8 * TPS)
+			return;
+		s_Start = Turn;
+		const float sizeX = GetTerrainMaxX() - GetTerrainMinX(), sizeZ = GetTerrainMaxZ() - GetTerrainMinZ();
+		float radius = 0.225f * ((sizeX < sizeZ) ? sizeX : sizeZ);
+		radius = (radius < 100.0f) ? 100.0f : ((radius > 400.0f) ? 400.0f : radius);
+		const char *isdf = DoesODFExist("ivrecy_vsr") ? "ivrecy_vsr" : "ivrecy";
+		const char *scion = DoesODFExist("fvrecy_vsr") ? "fvrecy_vsr" : "fvrecy";
+		static const float kOff[N] = { 100.0f, -70.0f, 160.0f, 35.0f, 100.0f, -70.0f, 160.0f, 35.0f };
+		for(int i = 0; i < N; ++i)
+		{
+			const float at = (20.0f + 45.0f * i) / 57.29578f, heading = (20.0f + 45.0f * i + 180.0f + kOff[i]) / 57.29578f;
+			const float x = middle.x + radius * sinf(at), z = middle.z + radius * cosf(at);
+			Matrix m;
+			m.front = Vector(sinf(heading), 0.0f, cosf(heading));
+			m.up = Vector(0.0f, 1.0f, 0.0f);
+			m.right = Vector(cosf(heading), 0.0f, -sinf(heading));
+			m.posit = Vector(x, TerrainFindFloor(x, z) + 1.0f, z);
+			s_Vehicle[i] = BuildObject((i >= 6) ? scion : isdf, TEAM0 + i, m);
+			s_Quarter[i] = -1;
+		}
+		VrvLog("TEST deploy: %s and %s, middle (%.0f, %.0f), bounds x %.0f..%.0f z %.0f..%.0f, ring %.0f m", isdf, scion, middle.x, middle.z,
+			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ(), radius);
+	}
+	const int t = Turn - s_Start;
+	if(t == 5 * TPS)
+		for(int i = 0; i < N; ++i)
+		{
+			const Handle h = s_Vehicle[i];
+			if(!h || !IsAround(h))
+				continue;
+			const bool plain = (i % 4) == 0;
+			s_Quarter[i] = vrv::recycler::MiddleQuarter(h);
+			const int accepted = plain ? (SetCommand(h, CMD_DEPLOY, 0), 1) : vrv::recycler::Request(TEAM0 + i, std::vector<Handle>(1, h));
+			VrvLog("TEST deploy %d order %s: accepted %d heading %.1f, middle quarter %d", i, plain ? "plain" : "vrv", accepted,
+				VrvTestHeading(GetFront(h)), s_Quarter[i]);
+		}
+	if((t % TPS) || (t > 45 * TPS))
+		return;
+	int passed = 0, failed = 0;
+	for(int i = 0; i < N; ++i)
+	{
+		const Handle h = s_Vehicle[i];
+		if(!h || !IsAround(h))
+			continue;
+		Vector p(0.0f, 0.0f, 0.0f);
+		GetPosition(h, p);
+		const float heading = VrvTestHeading(GetFront(h));
+		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (i % 4) ? "vrv" : "plain", t / TPS, (int)GetCurrentCommand(h), heading,
+			p.y - TerrainFindFloor(p.x, p.z));
+		if((t == 45 * TPS) && (i % 4))
+		{
+			float off = fmodf(heading - 90.0f * s_Quarter[i] + 540.0f, 360.0f) - 180.0f;
+			const bool ok = (s_Quarter[i] >= 0) && (fabsf(off) < 1.0f);
+			ok ? ++passed : ++failed;
+			VrvLog("TEST deploy %d %s: faces %.1f, middle quarter %d", i, ok ? "PASS" : "FAIL", heading, s_Quarter[i]);
+		}
+	}
+	if(t == 45 * TPS)
+	{
+		VrvLog("TEST deploy: %d PASS, %d FAIL", passed, failed);
+		char dir[512] = "";
+		size_t size = 0;
+		FILE *file = nullptr;
+		if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] && (strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file)
+			fclose(file);
+	}
+#endif
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deploy") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestDeploy(Turn, TPS);
+			return;
+		}
 #if defined(VRV_PUBLIC_185)
 		if((getenv_s(&size,which,sizeof(which),"VRV_SCENARIO")==0)&&!strcmp(which,"public185")&&!IsNetworkOn()&&TPS>0) {
 			static bool ran=false;

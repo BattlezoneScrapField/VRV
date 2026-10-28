@@ -244,6 +244,24 @@ bool Vrv185IsUnDeploying(Handle h) {
     const auto* object=Object(h);
     return Craft(object) && *reinterpret_cast<const int*>(object+0x590)==3;
 }
+// A recycler vehicle deploys into the upright quarter-turn pose at +0xa20
+// (a Matrix: right, up, front, posit), turned by its team's Rotate Buildings.
+// The engine sets it from the heading at creation; SetPosition and driving
+// never change it (T-484, measured on ISDF and Scion recyclers). Only such a
+// pose is replaced, so another layout keeps the engine's own.
+bool Vrv185SetDeployQuarter(Handle h,int quarter) {
+    auto* object=Object(h);
+    if(!Craft(object) || quarter<0 || quarter>3) return false;
+    auto* rows=reinterpret_cast<float*>(object+0xa20);
+    const auto same=[](float a,float b) {return std::fabs(a-b)<1e-3f;};
+    const bool upright=same(rows[1],0) && same(rows[4],0) && same(rows[5],1) && same(rows[6],0) && same(rows[9],0);
+    const bool quarterTurn=(same(std::fabs(rows[8]),1) && same(rows[10],0)) || (same(rows[8],0) && same(std::fabs(rows[10]),1));
+    if(!upright || !quarterTurn || !same(rows[0],rows[10]) || !same(rows[2],-rows[8])) return false;
+    static const float kSin[4]={0,1,0,-1},kCos[4]={1,0,-1,0};
+    rows[0]=kCos[quarter];rows[2]=-kSin[quarter];
+    rows[8]=kSin[quarter];rows[10]=kCos[quarter];
+    return true;
+}
 void Vrv185SetSelected(Handle h,bool selected) {
     auto* object=Object(h);auto* image=Image();
     if(!object || !image) return;

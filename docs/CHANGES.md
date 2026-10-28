@@ -8,6 +8,17 @@
   that could lift the vehicle and produce an elevated terrain foundation.
   Keyboard and mouse use the same captured selection and native MPI history;
   other units retain their normal Hold command.
+- AutoDeploy builds the recycler facing the map middle (the quarter turn
+  nearest the direction to the centre of the terrain bounds). A deploying
+  recycler takes the quarter-turn pose the engine keeps at +0xa20 of the
+  vehicle: its heading at creation, snapped, which neither turning it with
+  SetPosition nor driving changes (measured, `VRV_SCENARIO=deploy`). VRV
+  sets that pose before the native order. The team's Rotate Buildings (~)
+  still adds its quarter turns on top.
+- Row 4 AutoDeploy was missing in the owner's game: the stale local MPI
+  candidate overlay (`T419-auto-deploy`, 27.10) in the profile's `addon`
+  shadowed the item's `RuntimeRecipes`, `Config\Escape` and `Config\Shell`.
+  Removed with `.freebuff\T374-CandidateOverlay.ps1 -Remove`.
 - Map Creator works as one page. Its buttons sat in section windows while
   their handlers were one level up, and the shell delivers a button's event
   to its direct parent only, so "Choose a map in Instant Action" did nothing;

@@ -44,6 +44,9 @@ float Vrv185GetTerrainMinZ();
 float Vrv185GetTerrainMaxZ();
 bool Vrv185IsDeploying(Handle);
 bool Vrv185IsUnDeploying(Handle);
+// The quarter turn (0 = +z, 1 = +x, 2 = -z, 3 = -x) a recycler vehicle will
+// deploy facing, before its team's Rotate Buildings; false leaves it as is.
+bool Vrv185SetDeployQuarter(Handle,int);
 void Vrv185SetSelected(Handle,bool);
 bool Vrv185IsObjectiveOn(Handle,int);
 void Vrv185SetObjectiveOn(Handle,int);
