@@ -837,7 +837,7 @@ void EnsureWorkshopRuntimeUi()
     // until an Activate call, and the panel activates only inactive rows.
     for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
-                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the
     // command panel; UnitOrders::JetHud shows it in local games.
     if(DoesFileExist("vrv_jet_hud.cfg")) {

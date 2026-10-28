@@ -65,6 +65,8 @@ try {
         @{Name='navHeal'; File='vrv_escape_aces.cfg'; Event='OpenHeal'},
         @{Name='navScreen'; File='vrv_escape_aces.cfg'; Event='OpenScreen'},
         @{Name='screenBack'; File='vrv_escape_screen.cfg'; Event='BackToGame'},
+        @{Name='navKeys'; File='vrv_escape_aces.cfg'; Event='OpenKeys'},
+        @{Name='keysBack'; File='vrv_escape_keys.cfg'; Event='BackToGame'},
         @{Name='ordersHeal'; File='vrv_escape_orders.cfg'; Event='OpenHeal'},
         @{Name='ordersBack'; File='vrv_escape_orders.cfg'; Event='BackToPlay'},
         @{Name='healOrders'; File='vrv_escape_heal.cfg'; Event='BackToOrders'},

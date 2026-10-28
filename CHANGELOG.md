@@ -79,6 +79,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   (halves, quarters, turned copies, mandalas), with no Save and no restart.
   Ctrl+Z takes a stroke back with its copies. Colour and textures are not
   copied live yet.
+- **Hotkeys >>** on the Esc menu's Play page and in the main menu's Options
+  opens **VRV Hotkeys**: every key VRV adds (Ctrl+., the jet, 6–0, F,
+  Ctrl+Space, Ctrl+2, Ctrl+, and the editor's Ctrl+K, Alt+K and wheel), what
+  it does and where it works.
 
 ## VRV 0.3.18 — public185 port candidate
 

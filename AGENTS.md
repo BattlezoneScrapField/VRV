@@ -15,3 +15,10 @@ changing the trampoline, callback, compiler flags, or its tests.
   dispatch; preserve register/FP state, removal and repeated installation.
 - Fixture success is separate from an owner's physical-key gameplay verdict.
   Identify the installed DLLs/configuration before attributing a recurrence.
+
+# Player hotkeys
+
+Every key VRV adds for a player gets a row in `$Hotkeys`
+(`tools/New-InstantPages.ps1`), which makes the Hotkeys page (Esc > Play >
+Hotkeys >> and the main menu's Options), and in the Hotkeys table of
+`docs/CONTROLS.md`. `Test-EscapeMenu.ps1` fails when the two differ.

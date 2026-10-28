@@ -88,6 +88,7 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_screen.cfg',
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Escape/vrv_escape_jet.cfg',
+	'Data/Config/Escape/vrv_escape_keys.cfg',
 	'Data/Config/Escape/vrv_hud_tuner.cfg',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).

@@ -47,12 +47,13 @@ try {
 	Assert ($text.IndexOf('Exec("vrv_escape_heal.cfg");') -gt $text.IndexOf('Exec("vrv_escape_orders.cfg");')) 'The Heal All page runs after VRV Orders.'
 	Assert ((Count $text 'Exec("vrv_escape_screen.cfg");') -eq 1) 'The VRV Screen page must be run once.'
 	Assert ((Count $text 'Exec("vrv_escape_jet.cfg");') -eq 1) 'The VRV Alt Jet page must be run once.'
+	Assert ((Count $text 'Exec("vrv_escape_keys.cfg");') -eq 1) 'The VRV Hotkeys page must be run once.'
 	# Per event: the block's action, then the page's (none on ActivateSelf).
 	$expect = @{ 'Control::ActivateSelf' = @('Activate', $null); 'Control::DeactivateSelf' = @('Deactivate', 'Deactivate')
 		'Play' = @('FadeIn', 'FadeOut'); 'Graphic' = @('FadeOut', 'FadeOut'); 'Sound' = @('FadeOut', 'FadeOut')
 		'Load' = @('FadeOut', 'FadeOut'); 'Input' = @('FadeOut', 'FadeOut') }
 	foreach ($e in $expect.GetEnumerator()) {
-		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeScreen`"\);\s*$($e.Value[1])\(`"\|VrvEscapeJet`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
+		$pageAction = if ($e.Value[1]) { "\s*$($e.Value[1])\(`"\|VrvEscapeOrders`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHeal`"\);\s*$($e.Value[1])\(`"\|VrvEscapeScreen`"\);\s*$($e.Value[1])\(`"\|VrvEscapeJet`"\);\s*$($e.Value[1])\(`"\|VrvEscapeKeys`"\);\s*$($e.Value[1])\(`"\|VrvEscapeHover`"\);" } else { '' }
 		$callback=if($e.Key -eq 'Control::ActivateSelf') { '\s*Cmd\("script\.vrv\.escape\.enter"\);[^\r\n]*' } elseif($e.Key -eq 'Control::DeactivateSelf') { '\s*Cmd\("script\.vrv\.escape\.leave"\);[^\r\n]*' } else { '' }
 		$navAction=if($e.Key -in @('Control::ActivateSelf','Control::DeactivateSelf')) {'Deactivate'} else {'FadeOut'}
 		$m = [regex]::Match($text, "(?s)OnEvent\(`"$([regex]::Escape($e.Key))`"\)\s*\{\s*Cmd\([^;]*;\s*$($e.Value[0])\(`"\|VrvEscapeAces`"\);$pageAction$callback\s*$navAction\(`"\|VrvEscapeNetwork`"\);[^\r\n]*\s*\}")
@@ -62,6 +63,7 @@ try {
 	Assert ((Count $text '|VrvEscapeOrders') -eq ($expect.Count - 1)) 'No other event touches the page.'
 	Assert ((Count $text '|VrvEscapeHeal') -eq ($expect.Count - 1)) 'No other event touches the Heal All page.'
 	Assert ((Count $text '|VrvEscapeScreen') -eq ($expect.Count - 1)) 'No other event touches the VRV Screen page.'
+	Assert ((Count $text '|VrvEscapeKeys') -eq ($expect.Count - 1)) 'No other event touches the VRV Hotkeys page.'
 	foreach ($e in $events) { Assert ($text.Contains("Cmd(`"x.$($e.Replace(':', ''))`");")) "The game's $e commands must stay." }
 
 	# Its own output first in the search order: the same file again.
@@ -364,14 +366,14 @@ try {
 	# mission DLL there), every page it shows defined, all hidden at first.
 	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet')) {
+	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys')) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
 	}
 	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
-		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
+		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
 	}
-	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'LandHeal', 'Defaults')) {
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'OpenKeys', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
 	}
 	Assert (-not $shell.Contains('CreateControl("KeyBind')) 'Main menu Options has no jet key Bind (no mission DLL there).'
@@ -385,6 +387,29 @@ try {
 		Assert ([regex]::IsMatch($jet, "(?s)CreateControl\(`"KeyName$k`", `"STATIC`"\).*?Text\(`"$($k): %s`"\); UseVar\(`"vrv\.jet\.name$k`"\)")) "Jet page: slot $k must show its key's name."
 	}
 	Assert ($jet.Contains('Cmd("vrv.jet.key1 18"); Cmd("vrv.jet.key2 0");')) 'Jet Defaults: Alt and no second key.'
+	# The hotkeys page (one table in New-InstantPages.ps1): opened from the
+	# Play page's block and the main menu's, back to Play, every row's key in
+	# the Hotkeys section of docs/CONTROLS.md, the rows above the Back button.
+	$keysPage = [IO.File]::ReadAllText((Join-Path $work 'Escape\vrv_escape_keys.cfg'))
+	Assert ($keysPage.Contains('CreateControl("VrvEscapeKeys", "WINDOW")') -and $keysPage.Contains('Title("VRV Hotkeys");')) 'The hotkeys window must be VrvEscapeKeys, VRV Hotkeys.'
+	Assert ($block.Contains('Text("Hotkeys >>");') -and $block.Contains('OnEvent("OpenKeys") { Cmd("script.vrv.escape.openkeys"); }')) 'Play Hotkeys opens the hotkeys page.'
+	Assert ($code.Contains('"script.vrv.escape.openkeys"')) 'UnitOrders.cpp must make script.vrv.escape.openkeys.'
+	Assert ($keysPage.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'Hotkeys Back returns to Play.'
+	Assert ($shell.Contains('CreateControl("OpenKeys", "BUTTON")') -and $shell.Contains('FadeIn("|VrvShellKeys");')) 'Main menu Options opens the hotkeys page.'
+	$controls = [IO.File]::ReadAllText((Join-Path $repo 'docs\CONTROLS.md'))
+	$section = [regex]::Match($controls, '(?s)\n## Hotkeys\r?\n(.*?)(?:\n## |$)').Groups[1].Value
+	Assert ($section.Length -gt 0) 'docs/CONTROLS.md must have a Hotkeys section.'
+	$rows = @([regex]::Matches($keysPage, 'CreateControl\("Key(\d+)", "STATIC"\) \{ Position\((\d+), (\d+)\);[^}]*Text\("([^"]+)"\)'))
+	Assert ($rows.Count -ge 10) 'The hotkeys page must list VRV''s keys.'
+	foreach ($r in $rows) {
+		$key = $r.Groups[4].Value
+		Assert ($section.Contains("**$key**")) "docs/CONTROLS.md, Hotkeys: $key is missing."
+		Assert ($keysPage.Contains("CreateControl(`"What$($r.Groups[1].Value)`"") -and $keysPage.Contains("CreateControl(`"Where$($r.Groups[1].Value)`"")) "Hotkeys: $key needs what it does and where."
+		Assert ([int]$r.Groups[3].Value + 8 -le 328) "Hotkeys: $key is under the Back button."
+	}
+	foreach ($m in [regex]::Matches($section, '\|\s*\*\*([^*]+)\*\*\s*\|')) {
+		Assert (@($rows | ForEach-Object { $_.Groups[4].Value }) -contains $m.Groups[1].Value) "docs/CONTROLS.md, Hotkeys: $($m.Groups[1].Value) is not on the page."
+	}
 	# Every VRV variable a page binds is made by vrv_heal_vars.cfg, which the
 	# DLL and the pages run: a page bound to a variable nobody made stopped
 	# the game with "Internal Exception" (vrv.jet.key, seen in play).
@@ -398,7 +423,7 @@ try {
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
 	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 5");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and
 		-not $shellDefaults.Contains('inputbind.') -and -not $shellDefaults.Contains('options.instant.bool4 ')) 'Main menu Defaults must restore VRV''s settings only.'
-	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders and Heal All pages, main menu Options."
+	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders, Heal All and Hotkeys pages, main menu Options."
 } finally {
 	Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

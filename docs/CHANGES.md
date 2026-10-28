@@ -141,6 +141,22 @@
   mirror (0.000 m), and Undo put every point of the map back. The hook is in
   only while the editor is open with Live brush on. The colour and texture
   brushes are not copied live yet.
+- **VRV Hotkeys** (`vrv_escape_keys.cfg`, `Write-EscapeKeys` in
+  `New-InstantPages.ps1`): a page of the Esc menu, **Hotkeys >>** in the
+  Play page's block next to Jet >>, page 6 of `UnitOrders::EscapeCommand`
+  (`script.vrv.escape.openkeys`; it only shows text, so it opens without the
+  command transport). The main menu's Options show the same page from
+  **Hotkeys >>** under VRV settings (on the Play page's y 306 row, where the
+  Esc menu has VRV Orders >>). Each row is a key, what it does and where
+  (all games, local games, IA and MPI, network games, editor), from one
+  table, `$Hotkeys`; the page is as tall as VRV Orders and the generator
+  stops when the rows reach its Back button. `docs/CONTROLS.md` has the
+  same table, and `Test-EscapeMenu.ps1` fails when a key is on one and not
+  the other. A key VRV adds later gets its row in both (`AGENTS.md`). The
+  game passes a control's text through its string table: "All games" came
+  out "All Games" and "Special Weapon" "SPECIAL WEAPON:", so the page says
+  "All Games" and "Spec. Weapon". Seen in play: a click on Hotkeys >> opens
+  the page, << Play goes back.
 - **Ctrl+.** shows the **HUD layout** panel in play (`HudTuner.h`,
   `vrv_hud_tuner.cfg` from `New-HudTuner.ps1`): the 31 variables the game
   has for the map radar, the cockpit radar (size, place, colour), the target

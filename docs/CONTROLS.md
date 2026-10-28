@@ -11,6 +11,35 @@ their own recorded hit. They choose another enemy in weapon range with a clear
 terrain/structure corridor and keep their assigned station. An explicit manual
 Attack remains under player control.
 
+## Hotkeys
+
+**Esc > Play > Hotkeys >>** (and **Hotkeys >>** in the main menu's
+Options, Play tab, VRV settings) lists every key VRV adds, what it does and
+where it works. The page is made from one table in
+`tools/New-InstantPages.ps1` (`$Hotkeys`); a new key gets its row there and
+here, and `Test-EscapeMenu` checks that both lists match.
+
+| Key | What it does | Where |
+|---|---|---|
+| **Ctrl+.** | HUD layout panel: size, place and colour of the radars, the target view, the score and timer. | All games |
+| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. | All games |
+| **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
+| **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
+| **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |
+| **7** | Defend: craft guard pools, scavengers and base; turrets take perimeter stations. | IA and MPI |
+| **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
+| **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
+| **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
+| **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
+| **Ctrl+Space** | Go To that does not stop to answer fire. | Local games |
+| **Ctrl+2, nav** | Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav's number). | Local games |
+| **Ctrl+,** | The game's five test cheats on / off at once, the map editor's among them. | Local games |
+| **Ctrl+K** | Map editor open / close; switches the editor's cheat on when it is off. | Local games |
+| **Alt+K** | In the editor: the list of its own hotkeys (brush size, shape, mode, tools, view). | Editor |
+| **Wheel** | In the editor: zoom in and out. | Editor |
+
+"Local games" are Instant Action and MPI with networking off.
+
 ## New keys
 
 Select a deployed Recycler or Factory and use **0 AutoBuild** to toggle that

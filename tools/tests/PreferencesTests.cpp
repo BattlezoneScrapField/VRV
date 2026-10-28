@@ -108,7 +108,7 @@ template<size_t N> static void MenuEvent(UnitOrders &u,const MenuOperation (&ope
     u.RefreshEscape();
 }
 static bool OnlyPage(const char *name) {
-    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
+    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeKeys","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
         if(activeControls.count(page)!=(strcmp(page,name)==0)) return false;
     return true;
 }
@@ -139,6 +139,10 @@ int main(int argc,char **argv) {
         Check(OnlyPage("|VrvEscapeScreen"),"generated Play Screen button opens the screen effects page exclusively");
         MenuEvent(ui,screenBack);
         Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeScreen"),"generated Screen Back restores Play and its Aces block");
+        MenuEvent(ui,navKeys);
+        Check(OnlyPage("|VrvEscapeKeys"),"generated Play Hotkeys button opens the hotkeys page exclusively");
+        MenuEvent(ui,keysBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeKeys"),"generated Hotkeys Back restores Play and its Aces block");
         MenuEvent(ui,navOrders);
         Check(OnlyPage("|VrvEscapeOrders"),"generated Play Orders button selects Orders exclusively after observer refresh");
         // Model the second click already queued while the old page was active.

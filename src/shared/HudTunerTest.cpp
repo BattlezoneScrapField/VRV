@@ -18,6 +18,7 @@
 // game's cursor and its clicks, but no HUD drawn, so no change to watch).
 // hudbars: the target's bars after the target view moved, and the layouts
 // kept aside (BarsProbe).
+// hudkeys: the Esc menu's Hotkeys page opens and goes back (KeysProbe).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <cmath>
@@ -329,11 +330,33 @@ void BarsProbe()
 	++s_Step;
 }
 
+// hudkeys (T-480): the Esc menu's Hotkeys page. The driver opens the menu,
+// the page's own command shows the page (as Hotkeys >> does), its Back
+// command the Play page again, and the driver shuts the menu. Which pages
+// are up is logged at each step, with a screenshot.
+void KeysProbe()
+{
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	auto pages = [](const char *phase) {
+		VrvLog("TEST hudkeys %s: entered %d, EscapePlay %d, aces %d, keys %d, key row %d, orders %d", phase, IFace_GetInteger("options.entered"),
+			IFace_IsActive("EscapePlay") ? 1 : 0, IFace_IsActive("VrvEscapeAces") ? 1 : 0, IFace_IsActive("VrvEscapeKeys") ? 1 : 0,
+			IFace_IsActive("VrvEscapeKeys.Keys.Key1") ? 1 : 0, IFace_IsActive("VrvEscapeOrders") ? 1 : 0);
+	};
+	if(s_Step == 0 && s_Ticks > 400) { pages("start"); Signal("esc"); s_Step = 1; }
+	else if(s_Step == 1 && s_Ticks > 480) { pages("menu"); Signal("shot-k0"); IFace_ConsoleCmd("script.vrv.escape.openkeys"); s_Step = 2; }
+	else if(s_Step == 2 && s_Ticks > 540) { pages("hotkeys"); Signal("shot-k1"); s_Step = 3; }
+	else if(s_Step == 3 && s_Ticks > 620) { IFace_ConsoleCmd("script.vrv.escape.opengame"); s_Step = 4; }
+	else if(s_Step == 4 && s_Ticks > 660) { pages("back"); Signal("shot-k2"); Signal("esc2"); s_Step = 5; }
+	else if(s_Step == 5 && s_Ticks > 760) { pages("end"); Signal("done"); s_Step = 99; }
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
 {
-	if(!strcmp(which, "hudbars")) BarsProbe();
+	if(!strcmp(which, "hudkeys")) KeysProbe();
+	else if(!strcmp(which, "hudbars")) BarsProbe();
 	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();
 	else if(!strcmp(which, "hudpanel")) PanelProbe();
