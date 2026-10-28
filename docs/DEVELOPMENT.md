@@ -129,6 +129,16 @@ presence-only query keeps coincident hostiles dangerous without choosing an
 ambiguous object identity. These are component checks; two-client engine
 acceptance remains separate.
 
+`tools\Test-Terrain.ps1` compiles the editor's Mirror and Shape code
+(`TerrainFile.h`, `TerrainShape.h`, `EditorTerrain.h`) in the debug and the
+release build and runs it without the game: the .ter file, every symmetry,
+the shape filters and each button pressed on a stand-in for the game. With
+the game installed, every version 5 .ter of the game and its Workshop items
+must read and write back byte for byte. The runs in the game are the test
+DLL's scenarios (`EditorTerrainTest.cpp`, `VRV_SCENARIO`): `editormirror`
+(save, mirror, restart, Relief, Undo on a test map) and `editorobjects`
+(objects built, mirrored, undone, mirrored again, saved and restarted).
+
 `Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every
 commit and push, once per clone:

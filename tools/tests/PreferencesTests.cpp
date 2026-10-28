@@ -85,6 +85,8 @@ static std::map<std::string,std::string> strings;
 static void IFace_SetString(const char *key,const char *value) { strings[key]=value; }
 static int wheelOpen=-1; // EditorWheel.h: the last editor state the UI tick gave the wheel
 namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wheelOpen=editorOpen?1:0; } } }
+static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI tick gave the Mirror and Shape tabs
+namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
@@ -217,6 +219,22 @@ int main(int argc,char **argv) {
         Check(wheelOpen==0,"a network game keeps the wheel to itself");
         activeControls.clear(); ui.RefreshEscape();
         Check(wheelOpen==0,"leaving the editor turns the wheel zoom off");
+        menu.clear();
+    }
+    {
+        // The Mirror and Shape tabs (T-469, EditorTerrainHost.h) run in the open editor of a local game, their
+        // buttons only once VRV's tabs exist.
+        UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); terrainOpen=terrainTabs=-1;
+        ui.RefreshEscape();
+        Check(terrainOpen==0 && terrainTabs==0,"no editor, no terrain tools");
+        activeControls.insert("|EditMenu"); ui.RefreshEscape();
+        Check(terrainOpen==1 && terrainTabs==0,"the editor without VRV's tabs has no terrain buttons");
+        activeControls.insert("|VrvEditorTabs"); ui.RefreshEscape();
+        Check(terrainOpen==1 && terrainTabs==1,"the open editor with VRV's tabs runs the terrain buttons");
+        network=true; ui.RefreshEscape(); network=false;
+        Check(terrainOpen==0 && terrainTabs==0,"a network game keeps the terrain tools off");
+        activeControls.clear(); ui.RefreshEscape();
+        Check(terrainOpen==0 && terrainTabs==0,"leaving the editor stops the terrain tools");
         menu.clear();
     }
     {

@@ -25,11 +25,16 @@ try {
     }
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     $impl+="`n"+[regex]::Match($orders,'enum \{ kTURRET_SECURE_SHARE_DEFAULT[^;]+;').Value+"`n"
+    if($orders.Contains('static bool &PodToggleRequest(')) { $impl+="static bool &PodToggleRequest(void);`n" }
+    if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+="static int &AutoBuildToggleRequest(void);`n" }
     foreach($sig in @('static void NormalizeMenuSliders(', 'UnitOrders::UnitOrders(', 'void UnitOrders::Init(',
         'void UnitOrders::ResetTail(', 'static void ReadHealMenu(', 'static void WriteHealMenu(', 'static void LogHeal(',
         'void UnitOrders::HealOptions(', 'void UnitOrders::AutoBuildOptions(', 'void UnitOrders::Options(', 'bool UnitOrders::SaveTail(', 'bool UnitOrders::LoadTail(')) { $impl+=Method $orders $sig }
-    if($orders.Contains('static bool &PodToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
-\}').Value }
+    if($orders.Contains('static bool &PodToggleRequest(')) {
+        $pod=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?\n\}')
+        if(-not $pod.Success) { throw 'Production PodToggleRequest definition missing.' }
+        $impl+=$pod.Value+"`n"
+    }
     if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
     if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $impl+=Method $orders 'bool UnitOrders::ToggleImmediateBuild(' }
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }

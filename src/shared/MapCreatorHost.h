@@ -7,11 +7,38 @@
 // .inf [VRV] section here.
 #include <ScriptUtils.h>
 #include "MapCreator.h"
+#include "ProfilePath.h"
 #include "VrvLog.h"
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <system_error>
 
 namespace vrv { namespace mapcreator {
+
+// The newest file of this name under <profile>\addon, or nothing: a map the
+// editor saved in this game is not in the game's file list until the next
+// start (LoadFile does not find it), and the folder its Save opens is addon.
+inline std::filesystem::path NewestInAddon(const std::string &file)
+{
+	namespace fs = std::filesystem;
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty() || file.empty()) return fs::path();
+	const fs::path wanted(file);
+	fs::path newest;
+	fs::file_time_type when{};
+	std::error_code error;
+	for(fs::recursive_directory_iterator it(fs::path(profile) / L"addon", fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error))
+	{
+		if(!it->is_regular_file(error) || _wcsicmp(it->path().filename().c_str(), wanted.c_str())) continue;
+		const fs::file_time_type at = it->last_write_time(error);
+		if(error) { error.clear(); continue; }
+		if(newest.empty() || at > when) { newest = it->path(); when = at; }
+	}
+	return newest;
+}
 
 // The loaded map's .inf ([VRV] section, Inf), or nothing.
 inline std::string MissionInf()
@@ -22,7 +49,15 @@ inline std::string MissionInf()
 	const std::string inf = name.substr(0, name.size() - 4) + ".inf";
 	size_t count = 0;
 	LoadFile(inf.c_str(), nullptr, count);
-	if(!count || count > 64U * 1024U) return std::string();
+	if(count > 64U * 1024U) return std::string();
+	if(!count)
+	{
+		const std::filesystem::path saved = NewestInAddon(inf);
+		std::ifstream in(saved, std::ios::binary);
+		if(saved.empty() || !in) return std::string();
+		std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		return bytes.size() > 64U * 1024U ? std::string() : bytes;
+	}
 	std::string bytes(count, '\0');
 	if(!LoadFile(inf.c_str(), &bytes[0], count)) return std::string();
 	bytes.resize(count);

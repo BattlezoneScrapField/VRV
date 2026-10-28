@@ -153,3 +153,8 @@ decides; points to weigh:
 .\tools\Test-Publishable.ps1 -SelfTest   # the checker itself
 .\tools\New-WorkshopItem.ps1             # runs Test-Publishable on the Workshop folder
 ```
+
+
+## Source-only publication, 2026-10-28
+
+The source counterpart excludes the sound directory. A provenance audit identified commercial and third-party recordings; remaining unidentified sounds are also withheld. Earlier ownership descriptions do not establish redistribution rights. Original source licenses and attributions remain applicable. No audio ownership is asserted by this import.

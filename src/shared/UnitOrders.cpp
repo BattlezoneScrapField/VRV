@@ -19,6 +19,7 @@
 #include "RecyclerDeploy.h"
 #include "EditorWheel.h"
 #include "EditorEnvironment.h"
+#include "EditorTerrainHost.h"
 
 #include <AiCmds.h>
 
@@ -743,9 +744,15 @@ static void EditorEnvironment(bool editorOpen)
 // Native escape handlers may already be cached when a mission DLL loads.
 // Observe actual native page changes from an independent UI timer instead of
 // relying on a second definition of EscapePanel replacing those handlers.
+#ifdef VRV_TEST_HOOKS
+void VrvTestUiTick(); // EditorTerrainTest.cpp: test scenarios that need the editor open
+#endif
 void UnitOrders::RefreshEscape(void)
 {
 	if(!m_HealVars) return;
+#ifdef VRV_TEST_HOOKS
+	VrvTestUiTick();
+#endif
 	// The 30 ms UI timer also runs with the command panel closed. Capture
 	// settings here; tactical selection polling must not gate menu edits.
 	if(IsNetworkOn() && CanUseTacticalInput()) {PollNetworkOptions();PollForcedGoto();}
@@ -784,8 +791,11 @@ void UnitOrders::RefreshEscape(void)
 	JetKeys(open);
 	if(!IsNetworkOn()) { TestCheats(); EditorKey(); }
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
-	vrv::editorwheel::Update(!IsNetworkOn() && IFace_IsActive("EditMenu"));
-	EditorEnvironment(!IsNetworkOn() && IFace_IsActive("EditMenu"));
+	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
+	vrv::editorwheel::Update(editing);
+	EditorEnvironment(editing);
+	// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
+	vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
 	if(!open) return;
 	if(!wasOpen && !IsNetworkOn())
 	{
