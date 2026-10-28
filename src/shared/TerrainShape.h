@@ -206,13 +206,19 @@ struct Shape
 static inline int GrainPoints(const Shape &s) { return std::max(1, std::min(s.grain, 64) / 2); }
 static inline double Fraction(int percent) { return std::min(std::max(percent, 0), 100) / 100.0; }
 
-// Smooth: the heights pulled toward their blur by the strength.
+// Smooth: the heights pulled toward their blur by the strength, three times
+// a press: one pull at 100 % still left most of the bumps (T-490).
+static const int kSMOOTH_PASSES = 3;
 static inline void Smooth(Grid &g, const Shape &s)
 {
 	std::vector<float> blur;
-	Blur(g, blur, std::max(1, GrainPoints(s) / 2));
 	const double t = Fraction(s.strength);
-	for(size_t p = 0; p < g.Count(); ++p) g.height[p] = Limit(static_cast<float>(g.height[p] + t * (blur[p] - g.height[p])), s.limit);
+	if(t <= 0.0) return;
+	for(int pass = 0; pass < kSMOOTH_PASSES; ++pass)
+	{
+		Blur(g, blur, std::max(1, GrainPoints(s) / 2));
+		for(size_t p = 0; p < g.Count(); ++p) g.height[p] = Limit(static_cast<float>(g.height[p] + t * (blur[p] - g.height[p])), s.limit);
+	}
 }
 
 // Rough: value noise of the grain's size (and finer octaves as the softness

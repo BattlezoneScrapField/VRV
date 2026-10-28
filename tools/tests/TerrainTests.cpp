@@ -282,6 +282,21 @@ int main(int argc, char **argv)
 		g = rough;
 		Smooth(g, s);
 		Check(Roughness(g) < Roughness(rough) * 0.05, "Smooth takes the bumps out");
+		{
+			// T-490: one press is three pulls at the same strength.
+			Shape half = s; half.strength = 50;
+			Grid once = rough, three = rough;
+			std::vector<float> blur;
+			for(int pass = 0; pass < 3; ++pass)
+			{
+				Blur(three, blur, std::max(1, GrainPoints(half) / 2));
+				for(size_t p = 0; p < three.Count(); ++p) three.height[p] += 0.5f * (blur[p] - three.height[p]);
+			}
+			Smooth(once, half);
+			double apart = 0.0;
+			for(size_t p = 0; p < once.Count(); ++p) apart = std::max(apart, static_cast<double>(std::fabs(once.height[p] - three.height[p])));
+			Check(apart < 1e-3, "one Smooth press pulls three times at the slider's strength");
+		}
 		s.strength = 0;
 		g = rough;
 		Smooth(g, s);
