@@ -686,6 +686,10 @@ static inline void VrvTestMineFire(int Turn,int TPS)
 // once it is a building) is logged with its heading (0 = +z, 90 = +x) and
 // height over the ground; at 45 s each AutoDeploy building facing the
 // quarter turn toward the middle is a PASS.
+// VRV_DEPLOY_ROTATE=1 (T-485): no AutoDeploy, every vehicle the plain
+// Deploy, 1 to 3 get the team's Rotate Buildings 1-3 times before it (each
+// adds a quarter turn). Rotation alone draws no artifacts; the giant flat
+// triangles came only with the removed probe that copied the engine object.
 static inline float VrvTestHeading(const Vector &Front) { return atan2f(Front.x, Front.z) * 57.29578f; }
 static inline void VrvTestDeploy(int Turn, int TPS)
 {
@@ -724,13 +728,30 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ(), radius);
 	}
 	const int t = Turn - s_Start;
+	char rotateMode[8] = "";
+	size_t rotateSize = 0;
+	const bool rotate = (getenv_s(&rotateSize, rotateMode, sizeof(rotateMode), "VRV_DEPLOY_ROTATE") == 0) && (rotateMode[0] == '1');
+	if(rotate && !(t % TPS) && (t >= TPS) && (t <= 3 * TPS))
+	{
+		const int s = t / TPS;
+		for(int i = 1; i <= 3; ++i)
+		{
+			const Handle h = s_Vehicle[i];
+			if(!h || !IsAround(h) || (s < 4 - i))
+				continue;
+			Vector p(0.0f, 0.0f, 0.0f);
+			GetPosition(h, p);
+			SetCommand(h, CMD_BUILD_ROTATE, 0, 0, p);
+			VrvLog("TEST deploy %d s=%d: rotate", i, s);
+		}
+	}
 	if(t == 5 * TPS)
 		for(int i = 0; i < N; ++i)
 		{
 			const Handle h = s_Vehicle[i];
 			if(!h || !IsAround(h))
 				continue;
-			const bool plain = (i % 4) == 0;
+			const bool plain = rotate || ((i % 4) == 0);
 			s_Quarter[i] = vrv::recycler::MiddleQuarter(h);
 			const int accepted = plain ? (SetCommand(h, CMD_DEPLOY, 0), 1) : vrv::recycler::Request(TEAM0 + i, std::vector<Handle>(1, h));
 			VrvLog("TEST deploy %d order %s: accepted %d heading %.1f, middle quarter %d", i, plain ? "plain" : "vrv", accepted,
@@ -747,9 +768,9 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 		Vector p(0.0f, 0.0f, 0.0f);
 		GetPosition(h, p);
 		const float heading = VrvTestHeading(GetFront(h));
-		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (i % 4) ? "vrv" : "plain", t / TPS, (int)GetCurrentCommand(h), heading,
+		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (rotate || !(i % 4)) ? "plain" : "vrv", t / TPS, (int)GetCurrentCommand(h), heading,
 			p.y - TerrainFindFloor(p.x, p.z));
-		if((t == 45 * TPS) && (i % 4))
+		if((t == 45 * TPS) && (i % 4) && !rotate)
 		{
 			float off = fmodf(heading - 90.0f * s_Quarter[i] + 540.0f, 360.0f) - 180.0f;
 			const bool ok = (s_Quarter[i] >= 0) && (fabsf(off) < 1.0f);
