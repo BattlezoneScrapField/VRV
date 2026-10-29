@@ -17,7 +17,12 @@ int main(int argc, char **argv)
 	if(argc > 1 && !std::strcmp(argv[1], "list"))
 	{
 		for(const char *reticle : kRETICLES) std::printf("reticle %s\n", reticle);
-		for(int p = 1; p < kPACK_COUNT; ++p) std::printf("pack %s %s\n", kPACKS[p].name, kPACKS[p].prefix);
+		for(int p = 1; p < kPACK_COUNT; ++p)
+		{
+			std::printf("pack %s %s", kPACKS[p].name, kPACKS[p].prefix);
+			for(int r = 0; r < kRETICLE_COUNT; ++r) if(Carries(p, r)) std::printf(" %s", kRETICLES[r]);
+			std::printf("\n");
+		}
 		return 0;
 	}
 
@@ -29,22 +34,40 @@ int main(int argc, char **argv)
 		Check(GameFile(r) == std::string(kRETICLES[r]) + ".dds", "a reticle under the game's name");
 	}
 	Check(!std::strcmp(kPACKS[0].name, "Standard") && !kPACKS[0].prefix, "the first pack is the game's own, no files");
+	for(int r = 0; r < kRETICLE_COUNT; ++r) Check(!Carries(0, r), "the game's own pack carries no copy");
 	Check(kPACK_COUNT >= 2, "a pack of VRV's");
 	std::set<std::string> files;
 	for(int p = 1; p < kPACK_COUNT; ++p)
 	{
 		Check(kPACKS[p].prefix && std::strlen(kPACKS[p].prefix) > 0, "a pack names its files");
-		Check(std::strlen(kPACKS[p].label) <= 12, "a pack's button text fits its button");
+		Check(std::strlen(kPACKS[p].label) <= 16, "a pack's button text fits its button");
 		Check(PackOf(kPACKS[p].name) == p, "a pack found by its name");
+		Check(files.insert(PreviewFile(p)).second && PreviewFile(p) == std::string(kPACKS[p].prefix) + "preview.dds", "a pack's preview, its own name");
+		int carried = 0;
 		for(int r = 0; r < kRETICLE_COUNT; ++r)
 		{
+			if(!Carries(p, r)) continue;
+			++carried;
 			const std::string file = ItemFile(p, r);
 			Check(files.insert(file).second, "each pack's file its own name");
 			Check(!names.count(file.substr(0, file.size() - 4)), "a pack's file does not take the game's place");
 			Check(file == std::string(kPACKS[p].prefix) + kRETICLES[r] + ".dds", "a pack's file: its prefix and the reticle");
 		}
+		Check(carried > 0, "a pack carries a reticle");
+		// What a pack leaves to the game is reticles the game names.
+		if(kPACKS[p].without)
+		{
+			int words = 1;
+			for(const char *c = kPACKS[p].without; *c; ++c) words += *c == ' ';
+			Check(carried == kRETICLE_COUNT - words, "a pack leaves only the game's reticles to the game");
+		}
+		else Check(carried == kRETICLE_COUNT, "a pack carries every reticle");
 	}
 	Check(!std::strcmp(kPACKS[1].name, "vac34_crosshair_pack_0.6") && !std::strcmp(kPACKS[1].prefix, "vac34_xh06_"), "vacuum34's pack 0.6");
+	// The owner's reticle mods one by one (T-498); Reticles 1 has no ir_horn.
+	Check(kPACK_COUNT == 26, "the game's own, pack 0.6 and vacuum34's 24 reticle mods");
+	const int one = PackOf("vac34_crosshair_reticles_1");
+	Check(one > 1 && !Carries(one, 2) && Carries(one, 0) && Carries(one, 1) && Carries(one, 3) && Carries(one, 9), "Reticles 1 leaves ir_horn to the game");
 	Check(PackOf("nothing") == -1, "an unknown pack");
 
 	// The profile's file.

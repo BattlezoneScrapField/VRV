@@ -986,8 +986,8 @@ CreateControl("VrvEscapeRouter", "STATIC")
 # The crosshair packs and the game's reticles (src\shared\Crosshair.h).
 $crosshairHeader = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\Crosshair.h'))
 $CrosshairReticles = @([regex]::Matches([regex]::Match($crosshairHeader, 'kRETICLES\[\] = \{([^}]+)\}').Groups[1].Value, '"([a-z_]+)"') | ForEach-Object { $_.Groups[1].Value })
-$CrosshairPacks = @(foreach ($m in [regex]::Matches($crosshairHeader, '\{ "([^"]+)", "([^"]+)", (nullptr|"([a-z0-9_]+)") \}')) {
-	[pscustomobject]@{ Name = $m.Groups[1].Value; Label = $m.Groups[2].Value; Prefix = $m.Groups[4].Value }
+$CrosshairPacks = @(foreach ($m in [regex]::Matches($crosshairHeader, '\{ "([^"]+)", "([^"]+)", (nullptr|"([a-z0-9_]+)")(?:, "([a-z_ ]+)")? \}')) {
+	[pscustomobject]@{ Name = $m.Groups[1].Value; Label = $m.Groups[2].Value; Prefix = $m.Groups[4].Value; Without = $m.Groups[5].Value }
 })
 if ($CrosshairReticles.Count -ne 10 -or $CrosshairPacks.Count -lt 2) { throw 'Crosshair.h: unexpected reticles or packs.' }
 
@@ -1593,7 +1593,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "{"
 	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
 	W "`tPosition(0, 0);"
-	W "`tSize(760, 345);"
+	W "`tSize(760, 365);"
 	W "`tBorderSize(10);"
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
@@ -1604,37 +1604,49 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "`tCreateControl(`"Crosshair`", `"WINDOW`")"
 	W "`t{"
 	W "`t`tPosition(50, 20);"
-	W "`t`tSize(660, 300);"
+	W "`t`tSize(660, 320);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
-	& $title "PackTitle" 0 "Crosshair pack: the reticles of every weapon. A pack counts from the next start of the game." $null
+	& $title "PackTitle" 0 "Reticles: vacuum34's sets one by one. A pick counts from the next start of the game." $null
+	# Five packs a row: a button's frame is 4 units outside its size.
 	for ($p = 0; $p -lt $CrosshairPacks.Count; $p++) {
-		& $button "Pack$p" (5 + 80 * $p) 16 65 $CrosshairPacks[$p].Label "vrv.crosshair.pack" $p $null
+		& $button "Pack$p" (4 + 132 * ($p % 5)) (16 + 16 * [math]::Floor($p / 5)) 120 $CrosshairPacks[$p].Label "vrv.crosshair.pack" $p $null
 	}
+	$y = 24 + 16 * [math]::Ceiling($CrosshairPacks.Count / 5)
 	# A row of sheets: 60 units each, 66 apart (ten fill the 660). The game
 	# draws a control's image as its background in its colour group: white
 	# as the game's own group icons (GROUPICON); TRANSPARENT would hide it.
-	$sheets = {
-		param([string]$Prefix, [int]$Y, [string]$File)
-		for ($r = 0; $r -lt $CrosshairReticles.Count; $r++) {
-			W "`t`tCreateControl(`"$Prefix$r`", `"STATIC`") { Position($(66 * $r), $Y); Size(60, 60); Image(`"$File$($CrosshairReticles[$r]).dds`", 0, 0, 512, 512); ColorGroup(`"GROUPICON`"); }"
-		}
-	}
-	& $title "NowTitle" 36 "In the game now (as it started):" $null
-	& $sheets "Now" 48 ""
+	& $title "NowTitle" $y "In the game now (as it started):" $null
 	for ($r = 0; $r -lt $CrosshairReticles.Count; $r++) {
-		W "`t`tCreateControl(`"Name$r`", `"STATIC`") { Position($(66 * $r), 110); Size(60, 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($CrosshairReticles[$r])`"); Style(`"TRANSPARENT`"); }"
+		W "`t`tCreateControl(`"Now$r`", `"STATIC`") { Position($(66 * $r), $($y + 12)); Size(60, 60); Image(`"$($CrosshairReticles[$r]).dds`", 0, 0, 512, 512); ColorGroup(`"GROUPICON`"); }"
+		W "`t`tCreateControl(`"Name$r`", `"STATIC`") { Position($(66 * $r), $($y + 74)); Size(60, 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($CrosshairReticles[$r])`"); Style(`"TRANSPARENT`"); }"
 	}
-	$y = 124
-	for ($p = 1; $p -lt $CrosshairPacks.Count; $p++) {
+	$y += 90
+	# The picked pack's preview (New-CrosshairPack.ps1: its ten sheets in a
+	# row, 1280 x 128, a cell 66 units under the row above): one window a
+	# pack, the DLL shows the picked one (CrosshairHost.cpp ShowPick).
+	for ($p = 0; $p -lt $CrosshairPacks.Count; $p++) {
 		$pack = $CrosshairPacks[$p]
-		& $title "Pack$($p)Title" $y "$($pack.Name):" $null
-		& $sheets "Pack$($p)Sheet" ($y + 12) $pack.Prefix
-		$y += 76
+		W "`t`tCreateControl(`"Pick$p`", `"WINDOW`")"
+		W "`t`t{"
+		W "`t`t`tPosition(0, $y);"
+		W "`t`t`tSize(660, 78);"
+		W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+		if ($p -eq 0) {
+			& $title "Title" 0 "Picked: the game's own, its stock reticles (no copies of VRV's)." $null
+		} else {
+			$left = if ($pack.Without) { " $($pack.Without -replace ' ', ', ') stays the game's." } else { "" }
+			& $title "Title" 0 "Picked: $($pack.Label), vacuum34's ($($pack.Name)).$left" $null
+			W "`t`tCreateControl(`"Sheets`", `"STATIC`") { Position(0, 12); Size(660, 66); Image(`"$($pack.Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`"); }"
+		}
+		W "`t`t} // Pick$p"
 	}
-	& $title "PackNote" $y "vac34 0.6: vacuum34's reticles (VACUI's reticles 0.6, the BZ1 User Interface mod's). Sources: VRV's crosshair folder." $null "TINY"
-	& $button "BackToScreen" 5 272 65 "<< Screen" $null 0 "BackToScreen"
+	$y += 82
+	& $title "PackNote" $y "The game loads its reticles as it starts. Sets: vacuum34's reticle mods and VACUI's reticles 0.6 (VRV's crosshair\SOURCES.md)." $null "TINY"
+	& $button "Reset" 4 ($y + 14) 120 "Reset to default" $null 0 "Reset"
+	W '`t`tOnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); }'.Replace('`t',"`t")
+	& $button "BackToScreen" 136 ($y + 14) 120 "<< Screen" $null 0 "BackToScreen"
 	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
-	& $button "BackToGame" 85 272 65 "<< Play" $null 0 "BackToGame"
+	& $button "BackToGame" 268 ($y + 14) 120 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"
 	W "}"

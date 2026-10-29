@@ -99,19 +99,6 @@ $relativePaths = @(
 	'Data/Radar/vrv_radar_red.dds',
 	'Data/Radar/vrv_radar_cyan.dds',
 	'Data/Radar/vrv_radar_ice.dds',
-	# vacuum34's crosshair pack 0.6 (New-CrosshairPack.ps1 from crosshair\,
-	# crosshair\SOURCES.md), under its own names: the DLL copies them under
-	# the game's for the next start (Crosshair.h).
-	'Data/Crosshair/vac34_xh06_ir_cann.dds',
-	'Data/Crosshair/vac34_xh06_ir_com.dds',
-	'Data/Crosshair/vac34_xh06_ir_horn.dds',
-	'Data/Crosshair/vac34_xh06_ir_mag.dds',
-	'Data/Crosshair/vac34_xh06_ir_mort.dds',
-	'Data/Crosshair/vac34_xh06_ir_rckt.dds',
-	'Data/Crosshair/vac34_xh06_ir_shad.dds',
-	'Data/Crosshair/vac34_xh06_sr_cann.dds',
-	'Data/Crosshair/vac34_xh06_sr_mort.dds',
-	'Data/Crosshair/vac34_xh06_sr_rcksp.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
@@ -161,6 +148,15 @@ $relativePaths = @(
 		0..4 | ForEach-Object { "Data/Config/Shell/Views/vrv_play_view_${s}_map$_.cfg" }
 		foreach ($k in 'session', 'visible') { 0..1 | ForEach-Object { "Data/Config/Shell/Views/vrv_mpi_view_${s}_$k$_.cfg" } }
 	}) + @(
+	# The crosshair packs (New-CrosshairPack.ps1 from crosshair\, whose
+	# SOURCES.md has each set's origin): each pack's copies of the reticles
+	# under its own names, which the DLL copies under the game's for the next
+	# start, and its preview for the page (src/shared/Crosshair.h kPACKS).
+	# Test-Crosshair.ps1 holds the folder to exactly those files; a source
+	# archive without src/ lists them too.
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Crosshair') -File -Force | Where-Object { $_.Name -cmatch '^vac34_x[hm]\d\d_[a-z_]+\.dds$' } |
+		Sort-Object Name | ForEach-Object { "Data/Crosshair/$($_.Name)" }
+	) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',

@@ -2,6 +2,22 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Reticles one by one** (T-498): the VRV Crosshair page also offers each
+  of vacuum34's 24 reticle mods on its own (Circle, Cross, Dynamic v1,
+  Reticles 1 and 2, Incross, Outcross, Plane, Rotated, Static, T-Style, Dot,
+  Target and their variants, No reticles): 26 buttons, five a row, and under
+  the reticles in the game now the picked set's ten sheets as a preview (the
+  DLL shows the picked one), with **Reset to default** for the game's own.
+  The game loads its reticles as it starts, so a pick counts from the next
+  start, as the page says. Sources: each published sheet's top level as a PNG
+  in `crosshair\<set>` (`crosshair\SOURCES.md`, every file's hash), built by
+  `tools\New-CrosshairPack.ps1` as the owner's png_to_dds.py does (BC1, no
+  mipmaps), BC7 with mipmaps where a sheet has soft edges; *Reticles 1*
+  leaves `ir_horn` to the game, as its mod did. The item grows by 39 MB.
+  Seen in play: Dot picked, the next start flew with the dot reticle and
+  showed its sheets on the page; Reset took VRV's copies away, the start
+  after that flew with the stock reticle. The page's button says "Target
+  Reticles": the game's string table turned "Target" into "Target:".
 - **Crosshair packs** (T-499): a new Esc page, VRV Crosshair (VRV Screen >
   Crosshair >>), picks the reticles of every weapon: the game's own or
   vacuum34's crosshair pack 0.6 (`Crosshair.h` kPACKS). The game loads its
