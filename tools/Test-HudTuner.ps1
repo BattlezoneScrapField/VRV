@@ -61,8 +61,22 @@ $slotSave = [int][regex]::Match($header, 'kSLOT_SAVE = (\d+)').Groups[1].Value
 $slotLoad = [int][regex]::Match($header, 'kSLOT_LOAD = (\d+)').Groups[1].Value
 Assert ($slotCount -ge 1 -and $slotSave -gt $reset -and $slotLoad -gt $slotSave + $slotCount) 'HudTuner.h has its slots past the Resets.'
 $slots = @{}
+# The cockpit radar's styles (T-500): S0..N, each its code past the slots,
+# lit as the keys pick it, its rim in the package.
+$styles = @([regex]::Matches($header, '\{ "([^"]+)", "([^"]+)", (\d+), (\d+), (\d+), (nullptr|"([^"]+)") \}') | ForEach-Object {
+	[pscustomobject]@{ Name = $_.Groups[1].Value; Label = $_.Groups[2].Value; Rim = $_.Groups[7].Value } })
+$styleBase = [int][regex]::Match($header, 'kSTYLE_BASE = (\d+)').Groups[1].Value
+Assert ($styles.Count -ge 2 -and $styleBase -gt $slotLoad + $slotCount) 'HudTuner.h has its radar styles past the slots.'
+$styleCodes = @{}
 foreach ($m in $codes) {
 	$code = [int]$m.Groups[2].Value
+	if ($code -ge $styleBase -and $code -lt $styleBase + $styles.Count) {
+		$i = $code - $styleBase
+		Assert ($m.Groups[1].Value -ceq "S$i") "style code $code comes from its own button."
+		Assert ([regex]::IsMatch($cfg, "CreateControl\(`"S$i`", `"BUTTON`"\) \{[^}]*Text\(`"$([regex]::Escape($styles[$i].Label))`"\);[^}]*UseVar\(`"vrv\.hud\.cell`"\); Value\($code\);")) "style $($styles[$i].Name) shows its label and lights when the keys pick it."
+		$styleCodes[$code] = 1
+		continue
+	}
 	foreach ($kind in @(@('Save', $slotSave), @('Load', $slotLoad))) {
 		if ($code -gt $kind[1] -and $code -le $kind[1] + $slotCount) {
 			Assert ($m.Groups[1].Value -ceq "$($kind[0])$($code - $kind[1])") "slot code $code comes from its own $($kind[0]) button."
@@ -83,7 +97,22 @@ foreach ($m in $codes) {
 	Assert ([regex]::IsMatch($cfg, "CreateControl\(`"P$code`", `"BUTTON`"\) \{[^}]*`"RADIO`"[^}]*UseVar\(`"vrv\.hud\.cell`"\); Value\($code\);")) "button P$code lights when the keys pick it."
 }
 $expected = 0; foreach ($r in $rows) { $expected += if ($r.Integer) { 6 } else { 10 } }
-Assert ($codes.Count - $groups.Count - $slots.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count - $slots.Count) of $expected)."
+Assert ($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count) of $expected)."
+Assert ($styleCodes.Count -eq $styles.Count) "every radar style has its button ($($styleCodes.Count) of $($styles.Count))."
+Assert ($cfg.Contains('CreateString("vrv.hud.radarstyle", "");') -and $cfg.Contains('Text("%s"); UseVar("vrv.hud.radarstyle");')) 'the panel shows the style the radar is now.'
+$packageText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Get-PackageData.ps1'))
+foreach ($s in $styles | Where-Object Rim) {
+	$rim = Join-Path $repo "mod\Data\Radar\$($s.Rim)"
+	Assert ((Test-Path -LiteralPath $rim) -and $packageText.Contains("'Data/Radar/$($s.Rim)'")) "the package carries $($s.Name)'s rim $($s.Rim)."
+	$b = [IO.File]::ReadAllBytes($rim)
+	# As the game's own ihrad00.dds: DX10 header, BC1 sRGB (72), 512 x 512, all mipmaps.
+	Assert ([Text.Encoding]::ASCII.GetString($b, 0, 4) -eq 'DDS ' -and [Text.Encoding]::ASCII.GetString($b, 84, 4) -eq 'DX10' -and [BitConverter]::ToInt32($b, 128) -eq 72 -and
+		[BitConverter]::ToInt32($b, 12) -eq 512 -and [BitConverter]::ToInt32($b, 16) -eq 512 -and [BitConverter]::ToInt32($b, 28) -eq 10) "$($s.Rim) is a rim as the game's own (BC1 sRGB, 512, mipmaps)."
+}
+$hostCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
+Assert ($hostCode.Contains('fs::path(profile) / L"addon" / kRIM_FOLDER') -and $hostCode.Contains('if(radar) ProjectRim(nullptr);')) 'a style puts its rim into the profile''s addon; the radar''s Reset takes it away.'
+$bootstrap = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
+Assert ($bootstrap.Contains('{L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}}')) 'a rim written into the main profile is taken away as a stray file.'
 Assert ($slots.Count -eq 2 * $slotCount) "every slot has its Save and Load ($($slots.Count) of $(2 * $slotCount))."
 foreach ($g in ($rows | ForEach-Object Group | Select-Object -Unique)) { Assert $groups.ContainsKey($g) "$g has a Reset." }
 Assert ($cfg.Contains('CreateInteger("vrv.hud.press", 0);') -and $cfg.Contains('CreateInteger("vrv.hud.cell", 0);') -and $cfg.Contains('CreateString("vrv.hud.status", "");')) 'the panel makes the variables the DLL reads.'

@@ -19,6 +19,7 @@
 // hudbars: the target's bars after the target view moved, and the layouts
 // kept aside (BarsProbe).
 // hudkeys: the Esc menu's Hotkeys page opens and goes back (KeysProbe).
+// hudstyle, hudstyle2: the cockpit radar's styles (StyleProbe, T-500).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <cmath>
@@ -351,11 +352,49 @@ void KeysProbe()
 	else if(s_Step == 5 && s_Ticks > 760) { pages("end"); Signal("done"); s_Step = 99; }
 }
 
+// hudstyle (T-500): the cockpit radar's styles. The driver opens the panel
+// (Ctrl+.: its Style line in the screenshot), the probe hides it and presses
+// Amber, Grey and BZ1 the way their buttons do (hudstyle2: Standard), a
+// screenshot after each: the radar's lines change at once, its rim stays
+// until the next start. VRV.log has the colours and VRV's rim in the
+// profile's addon.
+void StyleProbe(const char *which)
+{
+	using namespace vrv::hudtune;
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	auto state = [](const char *phase) {
+		std::error_code error;
+		const std::filesystem::path rim = std::filesystem::path(vrv::profile::Folder()) / L"addon" / kRIM_FOLDER / kRIM_FILE;
+		const bool there = std::filesystem::exists(rim, error);
+		VrvLog("TEST hudstyle %s: colour %d %d %d, rim %s (%d bytes)", phase, IFace_GetInteger(kSTYLE_COLOURS[0]), IFace_GetInteger(kSTYLE_COLOURS[1]),
+			IFace_GetInteger(kSTYLE_COLOURS[2]), there ? "VRV's" : "the game's", there ? static_cast<int>(std::filesystem::file_size(rim, error)) : 0);
+	};
+	static const int kFIRST[] = { 3, 1, 2 }, kSECOND[] = { 0 };
+	const bool second = !strcmp(which, "hudstyle2");
+	const int *presses = second ? kSECOND : kFIRST;
+	const int count = second ? 1 : 3;
+	static const char *const kSHOTS[] = { "shot-s1", "shot-s2", "shot-s3" };
+	if(s_Step == 0 && s_Ticks > 400) { state("start"); Signal("shot-s0"); Signal("ctrlperiod1"); s_Step = 1; s_Ticks = 0; }
+	else if(s_Step == 1 && s_Ticks > 90) { Signal("shot-panel"); s_Step = 2; s_Ticks = 0; }
+	else if(s_Step == 2 && s_Ticks > 30) { IFace_Deactivate(kWINDOW); s_Step = 3; s_Ticks = 0; }
+	else if(s_Step >= 3 && s_Step < 3 + 2 * count && s_Ticks > 60)
+	{
+		const int k = (s_Step - 3) / 2;
+		if((s_Step - 3) % 2 == 0) IFace_SetInteger(kPRESS_VAR, kSTYLE_BASE + presses[k]);
+		else { state(kSTYLES[presses[k]].name); Signal(kSHOTS[k]); }
+		++s_Step;
+		s_Ticks = 0;
+	}
+	else if(s_Step == 3 + 2 * count && s_Ticks > 60) { Signal("done"); s_Step = 99; }
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
 {
-	if(!strcmp(which, "hudkeys")) KeysProbe();
+	if(!strncmp(which, "hudstyle", 8)) StyleProbe(which);
+	else if(!strcmp(which, "hudkeys")) KeysProbe();
 	else if(!strcmp(which, "hudbars")) BarsProbe();
 	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();

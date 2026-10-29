@@ -40,6 +40,14 @@ $cellVar = [regex]::Match($header, 'kCELL_VAR = "([^"]+)"').Groups[1].Value
 $window = [regex]::Match($header, 'kWINDOW = "\|([^"]+)"').Groups[1].Value
 $resetBase = [int][regex]::Match($header, 'kRESET_BASE = (\d+)').Groups[1].Value
 if (-not $press -or -not $status -or -not $cellVar -or -not $window -or -not $resetBase) { throw 'HudTuner.h: the press, status and cell variables, the window and the Reset base are needed.' }
+# The cockpit radar's styles (T-500): a line of them under its Blue row.
+$styles = @(foreach ($m in [regex]::Matches($header, '\{ "([^"]+)", "([^"]+)", (\d+), (\d+), (\d+), (?:nullptr|"[^"]+") \}')) {
+	[pscustomobject]@{ Name = $m.Groups[1].Value; Label = $m.Groups[2].Value }
+})
+$styleBase = [int][regex]::Match($header, 'kSTYLE_BASE = (\d+)').Groups[1].Value
+$styleVar = [regex]::Match($header, 'kSTYLE_VAR = "([^"]+)"').Groups[1].Value
+$styleAfter = [regex]::Match($header, 'kSTYLE_COLOURS\[3\] = \{ "[^"]+", "[^"]+", "([^"]+)" \}').Groups[1].Value
+if ($styles.Count -lt 2 -or $styles.Count -gt $steps.Count -or -not $styleBase -or -not $styleVar -or -not ($rows | Where-Object Var -eq $styleAfter)) { throw 'HudTuner.h: the styles, their base, variable and row are needed.' }
 
 function Q([string]$s) { if ($s -match '["\\]') { throw "Quote or backslash in panel text: $s" }; return '"' + $s + '"' }
 $lines = New-Object System.Collections.Generic.List[string]
@@ -67,7 +75,7 @@ Add '// ===================', '// BATTLEZONE HUD PANEL', '// ===================
 	'// src\shared\HudTuner.h for the rows), not this file.', '//',
 	'// Each value shows the game''s own variable; a button sends its number to',
 	"// $press and the mission DLL changes the variable."
-Add 'ConfigureVarSys()', '{', "`tCreateInteger($(Q $press), 0);", "`tCreateInteger($(Q $cellVar), 0);", "`tCreateString($(Q $status), `"`");", '}'
+Add 'ConfigureVarSys()', '{', "`tCreateInteger($(Q $press), 0);", "`tCreateInteger($(Q $cellVar), 0);", "`tCreateString($(Q $status), `"`");", "`tCreateString($(Q $styleVar), `"`");", '}'
 Add "Cmd($(Q "$press 0"));"
 # The layout as the DLL finds its buttons (HudTuner.h kPANEL_W and the
 # rest). The DLL runs this file at the HUD's scale, a unit is hudScale
@@ -111,6 +119,15 @@ for ($c = 0; $c -lt 2; $c++) {
 				Button "P$code" ($x0 + $stepX + $pitch * $s) $y $button (StepText $steps[$s]) @("Cmd($(Q "$press $code"));") $code
 			}
 			$y += $line
+			if ($r.Var -ne $styleAfter) { continue }
+			# The styles' line: its name, the style the colours are now, a style a column.
+			Static 'StyleLabel' $x0 $y $label 'Style'
+			Static 'StyleValue' ($x0 + $label) $y $value '%s' $styleVar 'RIGHT'
+			for ($s = 0; $s -lt $styles.Count; $s++) {
+				$code = $styleBase + $s
+				Button "S$s" ($x0 + $stepX + $pitch * $s) $y $button $styles[$s].Label @("Cmd($(Q "$press $code"));") $code
+			}
+			$y += $line
 		}
 		$y += $gap
 	}
@@ -118,7 +135,7 @@ for ($c = 0; $c -lt 2; $c++) {
 $noteY = Layout 'kNOTE_Y'; $noteW = Layout 'kNOTE_W'
 Static 'Status' 0 (Layout 'kSTATUS_Y') $width '%s' $status
 Static 'Note1' 0 $noteY $noteW 'Click a button or pick one with the arrows and press Enter (hold: again); Backspace resets the group.'
-Static 'Note2' 0 ($noteY + $line) $noteW 'Changes show at once and stay (VRV-hud.txt). Mult: a share of the screen; diff: an offset. Reset: the game''s values.'
+Static 'Note2' 0 ($noteY + $line) $noteW 'Changes show at once and stay (VRV-hud.txt); a radar Style''s rim from the next start. Mult: a share of the screen; diff: an offset.'
 Static 'Note3' 0 ($noteY + 2 * $line) $noteW 'The mouse is the panel''s while it shows. Layout 1-3: Save keeps every value as it is now, Load sets them again.'
 # The bottom line: the player's layouts kept aside (HudTuner.h kSLOTS), then Close.
 $slotY = Layout 'kSLOT_Y'; $slotPitch = Layout 'kSLOT_PITCH'; $slotLabel = Layout 'kSLOT_LABEL_W'; $slotW = Layout 'kSLOT_W'

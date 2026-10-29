@@ -156,11 +156,17 @@ and checks `vrv_hud_tuner.cfg` against it: the file is what
 `New-HudTuner.ps1` writes, every row shows a variable the game has with its
 type, every button sends a step its row takes or its group's Reset, no two
 controls overlap and the DLL looks for each click where the file puts the
-button. In the game the scenarios are `hudpanel` (presses, keys, the mouse,
+button. The radar styles' line (T-500) is checked the same way: a style a
+column with its own code, the keys reach it, and each style's rim
+(`mod\Data\Radar`, written by `tools\New-RadarRims.ps1` from `radar\*.png`)
+is in the package as the game's own rim is made (BC1 sRGB, 512, mipmaps). In
+the game the scenarios are `hudpanel` (presses, keys, the mouse,
 clicks, Close and the Esc menu), `hudmouse` (the craft's heading while the
-mouse moves, without the panel and with it) and `hudbars` (the target's bars
+mouse moves, without the panel and with it), `hudbars` (the target's bars
 after the target view moved, was reset and came back from layout 1; an
-empty layout 2), in `HudTunerTest.cpp`. They change the profile's
+empty layout 2) and `hudstyle` (Gold, Grey and BZ1 pressed: the radar's lines
+change at once; `hudstyle2` at the next start: BZ1's rim, then Standard), in
+`HudTunerTest.cpp`. They change the profile's
 `VRV-hud*.txt`: keep the player's copy and put it back after. `editorpages`
 (`EditorTerrainTest.cpp`) opens the editor and screenshots VRV's four tabs.
 `editorlive` paints one stroke of the editor's Raise brush with the Mirror

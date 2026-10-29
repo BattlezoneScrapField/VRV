@@ -1,5 +1,6 @@
 // The HUD layout panel in the game (HudTuner.h): the panel's file, the
-// game's variables and the profile's VRV-hud.txt. The panel's variables
+// game's variables and the profile's VRV-hud.txt (and a radar style's rim in
+// the profile's addon\VRV Radar for the next start). The panel's variables
 // exist only once its file has run (reading one before that ends the game),
 // so nothing reads them before the first Ctrl+. of a mission.
 #include <ScriptUtils.h>
@@ -26,7 +27,7 @@ struct State
 {
 	bool made = false, keyDown = false, restored = false;
 	bool behindEscape = false;   // shown when the Esc menu opened
-	int row = 0, step = 7;       // the picked button: +1 of the first row
+	int row = 0, step = 7;       // the picked button, its line and column: +1 of the first row
 	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
 	float game[kROW_COUNT] = {}; // the game's values, for Reset
 	Values mine;                  // the player's
@@ -75,6 +76,75 @@ void Show(const Row &r, float value, char *out, size_t size)
 	else snprintf(out, size, "%.2f", value);
 }
 
+// VRV's copy of a style's rim for the next start (HudTuner.h kSTYLES), from
+// the item's file; none for the game's own. True when it is as asked.
+bool ProjectRim(const char *rim)
+{
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) return false;
+	const fs::path folder = fs::path(profile) / L"addon" / kRIM_FOLDER, path = folder / kRIM_FILE;
+	std::error_code error;
+	if(!rim)
+	{
+		fs::remove(path, error);
+		fs::remove(folder, error); // only while empty
+		return !fs::exists(path, error);
+	}
+	size_t size = 0;
+	if(DoesFileExist(rim)) LoadFile(rim, nullptr, size); // asked for its size only, it answers false
+	if(!size)
+	{
+		VrvLog("HUD layout: the radar's rim %s is not in VRV's files", rim);
+		return false;
+	}
+	std::string bytes(size, '\0');
+	if(!LoadFile(rim, &bytes[0], size)) return false;
+	bytes.resize(size);
+	{
+		std::ifstream in(path, std::ios::binary);
+		if(in && std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) == bytes) return true;
+	}
+	fs::create_directories(folder, error);
+	fs::path temporary = path;
+	temporary += L".tmp";
+	{
+		std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+		if(!out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return false;
+	}
+	fs::rename(temporary, path, error);
+	if(error) VrvLog("HUD layout: could not write %ls", path.c_str());
+	return !error;
+}
+
+// A style (HudTuner.h kSTYLES): its colours now, as the player's, and its
+// rim for the next start.
+void PickStyle(State &s, int style)
+{
+	const Style &st = kSTYLES[style];
+	const int colour[3] = { st.r, st.g, st.b };
+	for(int c = 0; c < 3; ++c)
+	{
+		const int row = RowOf(kSTYLE_COLOURS[c]);
+		Set(kROWS[row], static_cast<float>(colour[c]));
+		if(colour[c] == s.game[row]) s.mine.erase(kROWS[row].var);
+		else s.mine[kROWS[row].var] = static_cast<float>(colour[c]);
+	}
+	Store(s.mine);
+	const bool rim = ProjectRim(st.rim);
+	char line[160];
+	if(!rim) snprintf(line, sizeof(line), "Radar style %s: its colours now; its rim could not be put in place (VRV.log).", st.name);
+	else snprintf(line, sizeof(line), "Radar style %s: its colours now, %s from the next start of the game.", st.name, st.rim ? "its rim" : "the game's own rim");
+	IFace_SetString(kSTATUS_VAR, line);
+	VrvLog("HUD layout: radar style %s (%d %d %d), rim %s for the next start%s", st.name, st.r, st.g, st.b, st.rim ? st.rim : "the game's", rim ? "" : " NOT written");
+}
+
+// The style the cockpit radar's colours are now, on the panel.
+void ShowStyle()
+{
+	const int style = StyleOf(IFace_GetInteger(kSTYLE_COLOURS[0]), IFace_GetInteger(kSTYLE_COLOURS[1]), IFace_GetInteger(kSTYLE_COLOURS[2]));
+	IFace_SetString(kSTYLE_VAR, style >= 0 ? kSTYLES[style].name : "Own");
+}
+
 // A layout kept aside (HudTuner.h kSLOTS): Save keeps every row's value as
 // it is now, Load sets them all again; a value that is the game's own is
 // not the player's.
@@ -120,6 +190,12 @@ void Press(State &s, int code)
 		Slot(s, slot, save);
 		return;
 	}
+	const int style = StyleOfCode(code);
+	if(style >= 0)
+	{
+		PickStyle(s, style);
+		return;
+	}
 	if(code >= kRESET_BASE && code - kRESET_BASE < kROW_COUNT)
 	{
 		const int first = code - kRESET_BASE;
@@ -130,7 +206,10 @@ void Press(State &s, int code)
 			s.mine.erase(kROWS[i].var);
 		}
 		Store(s.mine);
-		snprintf(line, sizeof(line), "%s: the game's values again.", kROWS[first].group);
+		// The cockpit radar's: the game's rim again from the next start.
+		const bool radar = SameGroup(first, RowOf(kSTYLE_COLOURS[0]));
+		if(radar) ProjectRim(nullptr);
+		snprintf(line, sizeof(line), "%s: the game's values again%s.", kROWS[first].group, radar ? ", its rim from the next start" : "");
 		IFace_SetString(kSTATUS_VAR, line);
 		VrvLog("HUD layout: %s reset to the game's values", kROWS[first].group);
 		return;
@@ -153,9 +232,15 @@ void Press(State &s, int code)
 // The picked button lit, and named in the status line.
 void ShowPick(State &s)
 {
-	IFace_SetInteger(kCELL_VAR, PressCode(s.row, s.step));
-	const Row &r = kROWS[s.row];
+	IFace_SetInteger(kCELL_VAR, CellCode(s.row, s.step));
 	char value[32], line[160];
+	if(LineRow(s.row) < 0)
+	{
+		snprintf(line, sizeof(line), "Cockpit radar Style: Enter picks %s (colours now, rim from the next start). Arrows pick a button.", kSTYLES[s.step].name);
+		IFace_SetString(kSTATUS_VAR, line);
+		return;
+	}
+	const Row &r = kROWS[LineRow(s.row)];
 	Show(r, Get(r), value, sizeof(value));
 	snprintf(line, sizeof(line), "%s %s %s: Enter adds %s%g. Arrows pick a button, Backspace resets %s.", r.group, r.label, value,
 		kSTEPS[s.step] > 0.0f ? "+" : "", kSTEPS[s.step], r.group);
@@ -173,8 +258,9 @@ void Keyboard(State &s, const Keys &k)
 		Pick(s.row, s.step, (act[1] ? 1 : 0) - (act[0] ? 1 : 0), (act[3] ? 1 : 0) - (act[2] ? 1 : 0));
 		ShowPick(s);
 	}
-	if(act[4]) Press(s, PressCode(s.row, s.step));
-	if(act[5] && s.held[5] == 1) Press(s, kRESET_BASE + GroupFirst(s.row));
+	if(act[4]) Press(s, CellCode(s.row, s.step));
+	const int row = LineRow(s.row) >= 0 ? LineRow(s.row) : RowOf(kSTYLE_COLOURS[0]);
+	if(act[5] && s.held[5] == 1) Press(s, kRESET_BASE + GroupFirst(row));
 }
 
 // A left click of the panel's cursor (HudCursor.h), in the game's client
@@ -192,10 +278,10 @@ void Click(State &s, int px, int py, int width, int height)
 		return;
 	}
 	int row = 0, step = 0;
-	if(Decode(code, row, step))
+	if(Decode(code, row, step) || StyleOfCode(code) >= 0)
 	{
-		s.row = row;
-		s.step = step;
+		s.row = StyleOfCode(code) >= 0 ? StyleLine() : RowLine(row);
+		s.step = StyleOfCode(code) >= 0 ? StyleOfCode(code) : step;
 		IFace_SetInteger(kCELL_VAR, code);
 	}
 	if(code) Press(s, code);
@@ -277,6 +363,7 @@ void Update(const Keys &keys)
 		if(shown) Click(s, px, py, width, height);
 	if(shown) Keyboard(s, keys);
 	else for(int &h : s.held) h = 0;
+	if(shown) ShowStyle();
 	const int code = IFace_GetInteger(kPRESS_VAR);
 	if(code)
 	{

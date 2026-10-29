@@ -2,6 +2,20 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Radar styles** in the HUD layout panel (Ctrl+.), a line under the
+  cockpit radar's Red, Green and Blue (`HudTuner.h` kSTYLES, T-500):
+  Standard, Grey, BZ1, Gold, Red, Cyan and Ice. A style sets the radar's
+  line colour at once, kept as the player's colours in `VRV-hud.txt`, and
+  its rim (the ring with N E S W) from the next start of the game: the game
+  loads `ihrad00.dds` as it starts and keeps it (a rim put into the
+  mission's files changed nothing, the map loaded again neither; seen in
+  play), so VRV puts the style's copy into the profile's `addon\VRV Radar`
+  as vacuum34's own Grey Radar and BZ1 Radar mods do; Standard and the
+  group's Reset take it away. Grey and BZ1 are those mods' rims, the others
+  the grey one in their colour (`tools\New-RadarRims.ps1`,
+  `radar\SOURCES.md`). Seen in play: Gold, Grey and BZ1 changed the lines
+  at once, the next start showed BZ1's rim, Standard brought the game's back.
+
 - Switches for the **objective box** (with the network game's chat box on
   the same spot) and the **scoreboard**, on the Esc menu's VRV Screen page
   and the network game's page, kept in the profile's `VRV-boxes.txt`

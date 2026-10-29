@@ -11,7 +11,8 @@
 // shows each variable live and sends a press as one number to
 // kPRESS_VAR: row * kSTEP_COUNT + step + 1; its keys (Keys) press the same
 // buttons. The UI timer (UnitOrders::RefreshEscape) adds the step, keeps the
-// value inside its row's range and stores it.
+// value inside its row's range and stores it. Under the cockpit radar's
+// colours a line of styles sets all three at once (kSTYLES, T-500).
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -124,6 +125,42 @@ static inline int RowOf(const char *var)
 		if(!strcmp(kROWS[i].var, var)) return i;
 	return -1;
 }
+// The cockpit radar's styles (T-500), a line of buttons under its colour
+// rows: a style sets the three colours of the radar's lines at once, and its
+// rim (the ring with N E S W) from the next start of the game. The game loads
+// the rim, ihrad00.dds, as it starts and keeps it (seen in play: a rim put
+// into the mission's files changed nothing, the map loaded again neither), so
+// VRV puts the style's copy into the profile's addon folder as the owner's
+// Grey Radar and BZ1 Radar mods do. Standard is the game's own rim.
+struct Style { const char *name, *label; int r, g, b; const char *rim; };
+static const Style kSTYLES[] = {
+	{ "Standard", "Std", 0, 120, 255, nullptr },
+	{ "Grey", "Grey", 75, 75, 75, "vrv_radar_grey.dds" },
+	{ "BZ1", "BZ1", 0, 192, 0, "vrv_radar_bz1.dds" },
+	{ "Gold", "Gold", 255, 170, 0, "vrv_radar_gold.dds" },
+	{ "Red", "Red", 230, 40, 40, "vrv_radar_red.dds" },
+	{ "Cyan", "Cyan", 0, 200, 220, "vrv_radar_cyan.dds" },
+	{ "Ice", "Ice", 200, 230, 255, "vrv_radar_ice.dds" },
+};
+static const int kSTYLE_COUNT = static_cast<int>(sizeof(kSTYLES) / sizeof(kSTYLES[0]));
+// A style's code: kSTYLE_BASE + the style.
+static const int kSTYLE_BASE = 30000;
+static inline int StyleOfCode(int code) { return code >= kSTYLE_BASE && code < kSTYLE_BASE + kSTYLE_COUNT ? code - kSTYLE_BASE : -1; }
+// The style's name on the panel (a string its file makes).
+static const char *const kSTYLE_VAR = "vrv.hud.radarstyle";
+// The colours a style sets, Red, Green and Blue rows; the line stands under Blue.
+static const char *const kSTYLE_COLOURS[3] = { "gameprefs.Play_CockpitRadarColorR", "gameprefs.Play_CockpitRadarColorG", "gameprefs.Play_CockpitRadarColorB" };
+// The style these colours are, -1 for none.
+static inline int StyleOf(int r, int g, int b)
+{
+	for(int i = 0; i < kSTYLE_COUNT; ++i)
+		if(kSTYLES[i].r == r && kSTYLES[i].g == g && kSTYLES[i].b == b) return i;
+	return -1;
+}
+// The rim's name in the game, and VRV's copy of it under the profile's addon.
+static const char *const kRIM_FILE = "ihrad00.dds";
+static const wchar_t *const kRIM_FOLDER = L"VRV Radar";
+
 static inline bool SameGroup(int a, int b) { return a >= 0 && b >= 0 && !strcmp(kROWS[a].group, kROWS[b].group); }
 static inline int GroupFirst(int row)
 {
@@ -142,25 +179,41 @@ static inline int FitStep(const Row &r, int step)
 		if(StepFits(r, s)) return s;
 	return step;
 }
-// An arrow: rows wrap around, steps stop at the row's ends and pass over the
-// ones the row does not take.
-static inline void Pick(int &row, int &step, int rows, int steps)
+// The panel's lines: the rows, and the styles' line under the Blue row.
+static const int kLINE_COUNT = kROW_COUNT + 1;
+static inline int StyleLine() { return RowOf(kSTYLE_COLOURS[2]) + 1; }
+// A line's row (-1: the styles' line), and a row's line.
+static inline int LineRow(int line) { return line == StyleLine() ? -1 : line < StyleLine() ? line : line - 1; }
+static inline int RowLine(int row) { return row < StyleLine() ? row : row + 1; }
+// A line's button in a step's column: whether there is one, and its code.
+static inline bool CellFits(int line, int step)
 {
-	row = ((row + rows) % kROW_COUNT + kROW_COUNT) % kROW_COUNT;
+	const int row = LineRow(line);
+	return row < 0 ? step >= 0 && step < kSTYLE_COUNT : StepFits(kROWS[row], step);
+}
+static inline int CellCode(int line, int step) { const int row = LineRow(line); return row < 0 ? kSTYLE_BASE + step : PressCode(row, step); }
+
+// An arrow: lines wrap around, steps stop at the line's ends and pass over
+// the ones the line does not take.
+static inline void Pick(int &line, int &step, int lines, int steps)
+{
+	line = ((line + lines) % kLINE_COUNT + kLINE_COUNT) % kLINE_COUNT;
 	if(steps)
 	{
 		int s = step;
-		do s += steps; while(s >= 0 && s < kSTEP_COUNT && !StepFits(kROWS[row], s));
+		do s += steps; while(s >= 0 && s < kSTEP_COUNT && !CellFits(line, s));
 		if(s >= 0 && s < kSTEP_COUNT) step = s;
 	}
-	step = FitStep(kROWS[row], step);
+	const int row = LineRow(line);
+	step = row >= 0 ? FitStep(kROWS[row], step) : step < 0 ? 0 : step < kSTYLE_COUNT ? step : kSTYLE_COUNT - 1;
 }
 
 // The panel's layout in HUD units from the inside of its window, which is
 // centred on the screen (tools/New-HudTuner.ps1 writes the file from these,
 // Test-HudTuner.ps1 checks the two agree). Two columns of groups, the first
 // kLEFT_GROUPS on the left; a group: a title line with its Reset, then a line
-// a row: its name, its value, its steps in their columns. A button's box is
+// a row: its name, its value, its steps in their columns (the styles' line:
+// its name, the style now, a style a column). A button's box is
 // the frame the game draws: the engine draws a button's border outside its
 // Size, so the file gives each kBORDER less a side (seen in play: Size 26 x
 // 10 with BorderSize 3 drew 32 x 16 and the steps lay on one another). The
@@ -194,6 +247,9 @@ static inline std::vector<Box> Buttons()
 		}
 		for(int s = 0; s < kSTEP_COUNT; ++s)
 			if(StepFits(kROWS[i], s)) out.push_back({ x0 + kSTEP_X + kSTEP_PITCH * s, y, kSTEP_W, kBUTTON_H, PressCode(i, s) });
+		y += kLINE;
+		if(RowLine(i) + 1 != StyleLine()) continue;
+		for(int s = 0; s < kSTYLE_COUNT; ++s) out.push_back({ x0 + kSTEP_X + kSTEP_PITCH * s, y, kSTEP_W, kBUTTON_H, kSTYLE_BASE + s });
 		y += kLINE;
 	}
 	for(int slot = 1; slot <= kSLOTS; ++slot)

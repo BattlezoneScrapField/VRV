@@ -90,6 +90,14 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_jet.cfg',
 	'Data/Config/Escape/vrv_escape_keys.cfg',
 	'Data/Config/Escape/vrv_hud_tuner.cfg',
+	# The radar styles' rims (New-RadarRims.ps1 from vacuum34's own Grey Radar
+	# and BZ1 Radar, radar/SOURCES.md).
+	'Data/Radar/vrv_radar_grey.dds',
+	'Data/Radar/vrv_radar_bz1.dds',
+	'Data/Radar/vrv_radar_gold.dds',
+	'Data/Radar/vrv_radar_red.dds',
+	'Data/Radar/vrv_radar_cyan.dds',
+	'Data/Radar/vrv_radar_ice.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
