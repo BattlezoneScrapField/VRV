@@ -139,6 +139,17 @@ DLL's scenarios (`EditorTerrainTest.cpp`, `VRV_SCENARIO`): `editormirror`
 (save, mirror, restart, Relief, Undo on a test map) and `editorobjects`
 (objects built, mirrored, undone, mirrored again, saved and restarted).
 
+`tools\Test-HudBoxes.ps1` runs the objective box's and the scoreboard's
+switches (`HudBoxes.h`: the profile's `VRV-boxes.txt`, the copies of
+`bzgame_info.cfg` and `bzgame_stats.cfg` for `addon\VRV Boxes`) in the
+debug and the release build, on the game's own `bzgame_stats.cfg`: every
+part of its StatsPanel is under one switch and only those parts move. It
+checks the pages' radios and the Screen page's note that a switch counts
+from the next start. In the game the scenario is `boxes`
+(`HudBoxesHost.cpp`, local and network games): an objective added and the
+scoreboard's parts shown, then both switches set to `VRV_BOXES_SET` (off or
+on); the next start shows the result.
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

@@ -22,6 +22,7 @@
 #include "EditorTerrainHost.h"
 #include "EditorBrushHost.h"
 #include "HudTunerHost.h"
+#include "HudBoxesHost.h"
 
 #include <AiCmds.h>
 
@@ -812,6 +813,8 @@ void UnitOrders::RefreshEscape(void)
 		keys.back = held(kVK_BACK);
 		vrv::hudtune::Update(keys);
 	}
+	// The objective box's and the scoreboard's switches for the next start (HudBoxes.h).
+	vrv::hudboxes::Update();
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	vrv::editorwheel::Update(editing);
@@ -842,6 +845,7 @@ void UnitOrders::Init(void)
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
 	PersistMenuPreferences(); // The engine can reuse the mission object for a new game.
 	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
+	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));

@@ -34,6 +34,9 @@
 //
 // editorchecks: the editor's zoom out past 500 m and Shape's Smooth with the
 // restart that asks nothing (ChecksTick).
+//
+// boxes: the objective box's and the scoreboard's switches (HudBoxesHost.cpp),
+// in network games too.
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <algorithm>
@@ -51,6 +54,7 @@
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "EditorWheel.h"
+#include "HudBoxesHost.h"
 #include "ProfilePath.h"
 #include "TerrainFile.h"
 #include "VrvLog.h"
@@ -511,7 +515,9 @@ void VrvTestUiTick()
 	static bool s_Ready = false;
 	char which[32] = "";
 	size_t size = 0;
-	if(getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") != 0 || IsNetworkOn()) return;
+	if(getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") != 0) return;
+	if(!strcmp(which, "boxes")) { vrv::hudboxes::TestTick(); return; } // network games too (the scoreboard)
+	if(IsNetworkOn()) return;
 	if(!strncmp(which, "editorobjects", 13)) { ObjectsTick(which); return; }
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
 	if(!strcmp(which, "editorpages")) { PagesTick(); return; }

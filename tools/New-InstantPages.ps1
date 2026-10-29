@@ -901,6 +901,18 @@ CreateControl("VrvEscapeNetwork", "WINDOW")
 		CreateControl("Off", "BUTTON") { Position(165, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(0); }
 		CreateControl("On", "BUTTON") { Position(245, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(1); }
 	}
+	CreateControl("Boxes", "WINDOW")
+	{
+		// The same gap left of Betty: the HUD's chat box and scoreboard
+		// switched off at once (HudBoxes.h, T-501).
+		Position(10, 143); Size(410, 16); Style("TRANSPARENT", "INERT");
+		CreateControl("ChatTitle", "STATIC") { Position(0, 2); Size(60, 9); Font("Small"); Text("HUD chat:"); Style("TRANSPARENT"); }
+		CreateControl("ChatOff", "BUTTON") { Position(66, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.objective"); Value(0); }
+		CreateControl("ChatOn", "BUTTON") { Position(128, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.objective"); Value(1); }
+		CreateControl("ScoresTitle", "STATIC") { Position(200, 2); Size(70, 9); Font("Small"); Text("HUD scores:"); Style("TRANSPARENT"); }
+		CreateControl("ScoresOff", "BUTTON") { Position(282, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.stats"); Value(0); }
+		CreateControl("ScoresOn", "BUTTON") { Position(344, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.stats"); Value(1); }
+	}
 '@
 	W "}"
 
@@ -1035,6 +1047,10 @@ $OrderOptions = @(
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
 	@{ Var = "vrv.betty.ia"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.betty.mpi"; Min = 0; Max = 1; Default = 0 }
+	# The objective box (the chat box online) and the scoreboard, 1 shown
+	# (HudBoxes.h; the player's in VRV-boxes.txt).
+	@{ Var = "vrv.boxes.objective"; Min = 0; Max = 1; Default = 1 }
+	@{ Var = "vrv.boxes.stats"; Min = 0; Max = 1; Default = 1 }
 	@{ Var = "vrv.orders.immediaterecycler"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
 )
@@ -1435,6 +1451,11 @@ function Write-EscapeHeal([string]$Path) {
 	$script:written += (Split-Path $Path -Leaf)
 }
 
+# The VRV Screen page's switches of the game's boxes (HudBoxes.h).
+$ScreenBoxes = @(
+	@{ Name = 'Objective'; X = 220; Text = 'Objective and chat box:'; Var = 'vrv.boxes.objective' }
+	@{ Name = 'Scores'; X = 440; Text = 'Scoreboard (network games):'; Var = 'vrv.boxes.stats' }
+)
 # VRV Screen: the screen effects of UnitOrders::ScreenEffects, opened by
 # "Screen >>" on the Play page. Three rows of five columns: strength, length
 # (the pods), red, green, blue. Local games only (the game ignores screen
@@ -1519,6 +1540,15 @@ function Write-EscapeScreen([string]$Path) {
 	& $title "BettyTitle" 230 "Betty alerts (Instant Action):" $null
 	& $button "BettyOff" 5 246 65 "Off" "vrv.betty.ia" 0 $null
 	& $button "BettyOn" 85 246 65 "On" "vrv.betty.ia" 1 $null
+	# The game's objective box (online the chat box, on the same spot) and the
+	# network game's scoreboard, switched off from the next start of the game
+	# (the game builds them as it starts, HudBoxes.h, T-501).
+	foreach ($box in $ScreenBoxes) {
+		W "`t`tCreateControl(`"$($box.Name)Title`", `"STATIC`") { Position($($box.X), 230); Size(210, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($box.Text)`"); Style(`"TRANSPARENT`"); }"
+		& $button "$($box.Name)Off" ($box.X + 5) 246 65 "Off" $box.Var 0 $null
+		& $button "$($box.Name)On" ($box.X + 85) 246 65 "On" $box.Var 1 $null
+	}
+	W "`t`tCreateControl(`"BoxesWhen`", `"STATIC`") { Position(220, 272); Size(430, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Objective box and scoreboard: from the next start of the game.`"); Style(`"TRANSPARENT`"); }"
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"
@@ -1842,6 +1872,11 @@ CreateControl("VrvShellPlay", "WINDOW")
 			$note = "Strength is the game's own limit, read as the game starts: a change counts from the next start. 0%: no red at all."
 			if (-not $text.Contains($note)) { throw 'vrv_escape_screen.cfg: the Strength note changed' }
 			$text = $text.Replace($note, "Strength: the game's own limit, read as it starts. A change here counts from the start after your next mission. 0%: no red.")
+			# The boxes' switches: the next mission sets them from the profile
+			# (HudBoxes.h), so here they are only named.
+			$boxes = [regex]::Match($text, '(?s)\r\n\t\tCreateControl\("ObjectiveTitle".*?CreateControl\("ScoresOn", "BUTTON"\)\r\n\t\t\{.*?\r\n\t\t\}\r\n\t\tCreateControl\("BoxesWhen"[^\r\n]*')
+			if (-not $boxes.Success) { throw 'vrv_escape_screen.cfg: the boxes block changed' }
+			$text = $text.Remove($boxes.Index, $boxes.Length).Insert($boxes.Index, "`r`n`t`tCreateControl(`"BoxesNote`", `"STATIC`") { Position(220, 230); Size(420, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Objective box, scoreboard: in a mission, Esc > Play > Screen >> (next start).`"); Style(`"TRANSPARENT`"); }")
 		}
 		if ($text.Contains('script.vrv.')) { throw "VrvShell$page still calls the mission DLL" }
 		W $text.TrimEnd()

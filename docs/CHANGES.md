@@ -2,6 +2,21 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- Switches for the **objective box** (with the network game's chat box on
+  the same spot) and the **scoreboard**, on the Esc menu's VRV Screen page
+  and the network game's page, kept in the profile's `VRV-boxes.txt`
+  (`HudBoxes.h`, T-501). The game shows both itself at every frame: a box
+  deactivated from the DLL was back at the next UI tick, and a control made
+  again under its name was not the one the game drew (seen in play). So a
+  switch counts from the next start of the game, as the owner's NO CHAT and
+  NO CHAT&STATS mods do it: VRV writes into the profile's `addon\VRV Boxes`
+  an empty `bzgame_info.cfg` (no objective box) and the game's
+  `bzgame_stats.cfg` with the chat list and its Say: line, or the
+  scoreboard's 18 parts, at Position(999, 0), Size(1, 1); a switch back on
+  removes them. Seen in play: switched off, the next start shows no
+  objective box at a new objective and no scoreboard (its parts shown as a
+  network game shows them); switched on, both are back after the next start.
+
 - Undeployed recycler vehicles offer **AutoDeploy on command slot 4**. They
   remain mobile at game start until the player requests deployment. The order
   uses native placement at player priority, without repeated transform writes

@@ -93,6 +93,8 @@ namespace vrv { namespace editorbrush { static void Release() { ++brushReleases;
 static int hudBegins=0,hudKey=-1,hudKeys=-1; // HudTunerHost.h: what the UI tick gave the HUD layout panel
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
     static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
+static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and the scoreboard's switches
+namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
@@ -254,6 +256,11 @@ int main(int argc,char **argv) {
         UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); memset(jetKeys,0,sizeof(jetKeys)); hudKey=-1;
         ui.RefreshEscape();
         Check(hudKey==0,"no keys, no Ctrl+.");
+        {
+            // T-501: the boxes' switches at every UI tick, network games too (the scoreboard is theirs).
+            const int before=boxUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            Check(boxUpdates==before+2,"the UI tick takes the objective box's and the scoreboard's switches, network games too");
+        }
         jetKeys[0x11]=jetKeys[0xBE]=0x8000; ui.RefreshEscape();
         Check(hudKey==1,"Ctrl+. reaches the HUD layout panel");
         network=true; ui.RefreshEscape(); network=false;

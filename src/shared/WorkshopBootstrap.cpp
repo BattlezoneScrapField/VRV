@@ -208,7 +208,8 @@ void RemoveStrayProfileFiles()
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
             L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp"}},
-        {L"VRV Splash",{L"intro.dds",L"intro.txt"}}};
+        {L"VRV Splash",{L"intro.dds",L"intro.txt"}},
+        {L"VRV Boxes",{L"bzgame_info.cfg",L"bzgame_stats.cfg",L"bzgame_info.cfg.tmp",L"bzgame_stats.cfg.tmp"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
         if(!std::filesystem::is_directory(directory,error)) continue;
