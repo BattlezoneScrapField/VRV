@@ -1887,8 +1887,8 @@ function Write-EscapeJet([string]$Path) {
 # "SPECIAL WEAPON:"), hence the capitals and "Spec. Weapon".
 $Hotkeys = @(
 	@{ Section = 'In a mission'; Keys = @(
-		@{ Key = 'Ctrl+.'; Text = 'HUD layout: size, place and colour of the radars, target view, score and timer'; Where = 'All Games' },
-		@{ Key = 'Arrows, Enter'; Text = 'In the HUD layout panel: pick a button and press it; Backspace resets the group'; Where = 'All Games' },
+		@{ Key = 'Ctrl+.'; Text = 'HUD panel: radars, target view, score; tabs HUD colours, teams and view, start-up'; Where = 'All Games' },
+		@{ Key = 'Arrows, Enter'; Text = 'In the HUD panel: pick a button and press it; Backspace resets; Page Up/Down: pages'; Where = 'All Games' },
 		@{ Key = 'Alt'; Text = 'Jet: your hover craft pushes off along its own up (keys: Esc > Play > Jet >>)'; Where = 'Local Games' },
 		@{ Key = 'Spec. Weapon'; Text = 'Jet online: the game''s Special Weapon key, on a craft without a special weapon'; Where = 'Network Games' },
 		@{ Key = '6'; Text = 'Hunt; scavengers Find Pool, trucks Heal All, turrets Defend Pools, APCs Air Raid'; Where = 'IA and MPI' },

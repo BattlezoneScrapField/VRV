@@ -11,7 +11,9 @@ itself (UseVar), so the panel shows what the game uses; each button sends
 one number to vrv.hud.press (row * 10 + step + 1, a group's Reset 10000 +
 its first row) and the mission DLL's UI timer changes the variable, keeps it
 in range and stores it in the profile (VRV-hud.txt). The bottom line keeps
-three layouts aside (Save and Load, 20000 and 20100 + the slot). The panel's
+three layouts aside (Save and Load, 20000 and 20100 + the slot) and the
+tabs of the pages (40000 + the page, T-494: the others are the settings
+panel the mission DLL makes, src\shared\GamePrefs.h). The panel's
 keys do the buttons' work too: the step buttons are radio buttons of
 vrv.hud.cell, lit as the arrows pick them.
 
@@ -39,6 +41,9 @@ $status = [regex]::Match($header, 'kSTATUS_VAR = "([^"]+)"').Groups[1].Value
 $cellVar = [regex]::Match($header, 'kCELL_VAR = "([^"]+)"').Groups[1].Value
 $window = [regex]::Match($header, 'kWINDOW = "\|([^"]+)"').Groups[1].Value
 $resetBase = [int][regex]::Match($header, 'kRESET_BASE = (\d+)').Groups[1].Value
+$pageVar = [regex]::Match($header, 'kPAGE_VAR = "([^"]+)"').Groups[1].Value
+$pages = @([regex]::Matches([regex]::Match($header, 'kPAGE_LABELS\[kPAGES\] = \{([^}]*)\}').Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+if (-not $pageVar -or $pages.Count -lt 2) { throw 'HudTuner.h: the pages and their variable are needed.' }
 if (-not $press -or -not $status -or -not $cellVar -or -not $window -or -not $resetBase) { throw 'HudTuner.h: the press, status and cell variables, the window and the Reset base are needed.' }
 # The cockpit radar's styles (T-500): a line of them under its Blue row.
 $styles = @(foreach ($m in [regex]::Matches($header, '\{ "([^"]+)", "([^"]+)", (\d+), (\d+), (\d+), (?:nullptr|"[^"]+") \}')) {
@@ -56,8 +61,9 @@ function StepText([double]$s) { return $(if ($s -lt 0) { '-' } else { '+' }) + (
 # A step button is a radio button of the picked cell ($Cell its number): the
 # one the panel's keys picked is lit. X, Y and W give the frame the game
 # draws (HudTuner.h Buttons); it draws the border outside the Size.
-function Button([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string[]]$Commands, [int]$Cell = 0) {
-	$style = if ($Cell) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $cellVar)); Value($Cell);" } else { "Style(`"ROLLOVER`", `"OUTLINE`");" }
+function Button([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string[]]$Commands, [int]$Cell = 0, [string]$Var = $null) {
+	$style = if ($Var) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $Var)); Value($Cell);" }
+		elseif ($Cell) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $cellVar)); Value($Cell);" } else { "Style(`"ROLLOVER`", `"OUTLINE`");" }
 	$b = $script:border
 	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Position($($X + $b), $($Y + $b)); Size($($W - 2 * $b), $($script:buttonH - 2 * $b)); BorderSize($b); BevelSize(2); Font(`"TINY`"); Text($(Q $Text)); $style Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
 	Add "`tOnEvent($(Q $Name))", "`t{"
@@ -75,7 +81,7 @@ Add '// ===================', '// BATTLEZONE HUD PANEL', '// ===================
 	'// src\shared\HudTuner.h for the rows), not this file.', '//',
 	'// Each value shows the game''s own variable; a button sends its number to',
 	"// $press and the mission DLL changes the variable."
-Add 'ConfigureVarSys()', '{', "`tCreateInteger($(Q $press), 0);", "`tCreateInteger($(Q $cellVar), 0);", "`tCreateString($(Q $status), `"`");", "`tCreateString($(Q $styleVar), `"`");", '}'
+Add 'ConfigureVarSys()', '{', "`tCreateInteger($(Q $press), 0);", "`tCreateInteger($(Q $cellVar), 0);", "`tCreateInteger($(Q $pageVar), 0);", "`tCreateString($(Q $status), `"`");", "`tCreateString($(Q $styleVar), `"`");", '}'
 Add "Cmd($(Q "$press 0"));"
 # The layout as the DLL finds its buttons (HudTuner.h kPANEL_W and the
 # rest). The DLL runs this file at the HUD's scale, a unit is hudScale
@@ -136,7 +142,7 @@ $noteY = Layout 'kNOTE_Y'; $noteW = Layout 'kNOTE_W'
 Static 'Status' 0 (Layout 'kSTATUS_Y') $width '%s' $status
 Static 'Note1' 0 $noteY $noteW 'Click a button or pick one with the arrows and press Enter (hold: again); Backspace resets the group.'
 Static 'Note2' 0 ($noteY + $line) $noteW 'Changes show at once and stay (VRV-hud.txt); a radar Style''s rim from the next start. Mult: a share of the screen; diff: an offset.'
-Static 'Note3' 0 ($noteY + 2 * $line) $noteW 'The mouse is the panel''s while it shows. Layout 1-3: Save keeps every value as it is now, Load sets them again.'
+Static 'Note3' 0 ($noteY + 2 * $line) $noteW 'The mouse is the panel''s while it shows. Layout 1-3: Save keeps every value as it is now, Load sets them again. Page Up/Down: the pages.'
 # The bottom line: the player's layouts kept aside (HudTuner.h kSLOTS), then Close.
 $slotY = Layout 'kSLOT_Y'; $slotPitch = Layout 'kSLOT_PITCH'; $slotLabel = Layout 'kSLOT_LABEL_W'; $slotW = Layout 'kSLOT_W'
 $slotSave = Layout 'kSLOT_SAVE'; $slotLoad = Layout 'kSLOT_LOAD'
@@ -145,6 +151,11 @@ for ($s = 1; $s -le (Layout 'kSLOTS'); $s++) {
 	Static "Slot$($s)Label" $x0 $slotY $slotLabel "Layout $s"
 	Button "Save$s" ($x0 + $slotLabel) $slotY $slotW 'Save' @("Cmd($(Q "$press $($slotSave + $s)"));")
 	Button "Load$s" ($x0 + $slotLabel + $slotW + 2) $slotY $slotW 'Load' @("Cmd($(Q "$press $($slotLoad + $s)"));")
+}
+# The pages' tabs (HudTuner.h kPAGES): this is Layout, the page shown is lit.
+$tabX = Layout 'kTAB_X'; $tabPitch = Layout 'kTAB_PITCH'; $tabW = Layout 'kTAB_W'; $tabBase = Layout 'kTAB_BASE'
+for ($p = 0; $p -lt $pages.Count; $p++) {
+	Button "T$p" ($tabX + $tabPitch * $p) $slotY $tabW $pages[$p] @("Cmd($(Q "$press $($tabBase + $p)"));") $p $pageVar
 }
 Button 'Close' (Layout 'kCLOSE_X') $slotY (Layout 'kCLOSE_W') 'Close' @("Deactivate($(Q "|$window"));")
 Add '}'

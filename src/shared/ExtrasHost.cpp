@@ -10,6 +10,7 @@
 #include <vector>
 #include "ExtrasHost.h"
 #include "ProfilePath.h"
+#include "GamePrefsHost.h"
 #include "VrvLog.h"
 
 namespace vrv { namespace extras {
@@ -204,6 +205,7 @@ void Update()
 		Load(s.choice);
 		for(int i = 0; i < kSWITCH_COUNT; ++i) IFace_SetInteger(Var(i).c_str(), s.choice[i]);
 		Project(s.choice);
+		vrv::gameprefs::Refresh(); // the HUD's colours over the game's file the next mission has
 		s.loaded = true;
 		VrvLog("Extras: %s (VRV-extras.txt)", Summary(s.choice).c_str());
 		return;
@@ -214,6 +216,7 @@ void Update()
 	if(any && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
 	{
 		const bool ok = Project(s.choice);
+		vrv::gameprefs::Refresh();
 		VrvLog("Extras: other folders of addon changed, VRV's copies made again%s", ok ? "" : " (not all, see above)");
 	}
 	int now[kSWITCH_COUNT];
@@ -227,6 +230,7 @@ void Update()
 	for(int i = 0; i < kSWITCH_COUNT; ++i) s.choice[i] = now[i];
 	Store(now);
 	const bool ok = Project(now);
+	vrv::gameprefs::Refresh();
 	VrvLog("Extras: %s from the next start of the game%s", Summary(now).c_str(), ok ? "" : " (VRV's copies could not all be made, see above)");
 }
 

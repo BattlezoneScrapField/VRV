@@ -30,6 +30,9 @@ static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stag
 // WorkshopBootstrap: the target bars' own stream, when the HUD layout panel moved them.
 static bool barsMounted=false;
 static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars"); barsMounted=false;}
+// WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
+static bool playerColours=false;
+static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -82,9 +85,15 @@ int main() {
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "the target bars' stream goes before the mission's own (T-474)");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();playerColours=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"raw:vrv_runtime_source.cfg","mount-colours","remove-session"},
+            "the colours' stream goes on after the mission's is gone, for a restart too (T-494)");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"retain-session"},"missing unmount config deleted mounted files");
+        playerColours=false;
         Check(!runtimeUiPending&&!activeRuntimeSession,"failed unmount left UI/lease state active");
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;

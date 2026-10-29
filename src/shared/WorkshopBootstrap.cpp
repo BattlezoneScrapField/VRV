@@ -1,5 +1,6 @@
 #include "WorkshopBootstrap.h"
 #include "ClassicWrecks.h"
+#include "GamePrefs.h"
 #include "GaugeHud.h"
 #include "HudTunerHost.h"
 #include "ProfilePath.h"
@@ -327,7 +328,14 @@ void WriteShellOptions()
             VrvPreferences::Load(profile);
             if(!VrvPreferences::StoreMenu(profile)) throw std::runtime_error("cannot write the menu values");
         }
-        const auto text=ProjectShellOptions(ReadResource("bzshell_option.cfg"));
+        // The HUD's colours for the next mission (GamePrefs.h): the menu makes
+        // VRV's stream over the game's files, its folder there first.
+        std::string text=ProjectShellOptions(ReadResource("bzshell_option.cfg"));
+        const auto profile=vrv::profile::Folder();
+        std::error_code made;
+        const auto colours=std::filesystem::path(profile)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+        if(!profile.empty() && (std::filesystem::create_directories(colours,made),std::filesystem::is_directory(colours,made)))
+            text=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+text;
         const auto path=menu/L"bzshell_option.cfg", temporary=menu/L"bzshell_option.cfg.tmp";
         {
             std::ifstream old(path,std::ios::binary);
@@ -481,11 +489,15 @@ bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
 {
     return a.widthMult==b.widthMult && a.heightMult==b.heightMult && a.xMult==b.xMult && a.xDiff==b.xDiff && a.yMult==b.yMult && a.yDiff==b.yDiff;
 }
+// The settings pages' preview groups (GamePrefs.h SwatchGroups), run before
+// the panel's file the same way, at a size of their own.
+const char kPREFS_MOUNT[]="vrv_prefs_mount.cfg";
+const size_t kPREFS_MOUNT_BYTES=4096;
 // The mount file's text padded to its size (a comment), and what it says done.
-std::string MountText(const std::string& text)
+std::string MountText(const std::string& text,size_t bytes=kTARGET_MOUNT_BYTES)
 {
-    if(text.size()+4>kTARGET_MOUNT_BYTES) throw std::runtime_error("target bars mount too long");
-    return text+"\r\n//"+std::string(kTARGET_MOUNT_BYTES-text.size()-4,' ');
+    if(text.size()+4>bytes) throw std::runtime_error("mount file text too long");
+    return text+"\r\n//"+std::string(bytes-text.size()-4,' ');
 }
 void ExecMount(const std::string& text)
 {
@@ -506,6 +518,16 @@ void DropTargetBars()
     for(auto& session:targetBars.sessions) if(dropped) session->RemoveFilesOnRelease();
     targetBars=TargetBars();
 }
+}
+
+bool ExecRuntimeCfg(const std::string& Text)
+{
+    if(!activeRuntimeSession || !DoesFileExist(kPREFS_MOUNT)) return false;
+    try {
+        RewriteOwnedFile(activeRuntimeSession->Path()/kPREFS_MOUNT,MountText(Text,kPREFS_MOUNT_BYTES));
+        IFace_Exec(kPREFS_MOUNT);
+        return true;
+    } catch(const std::exception& error) { VrvLog("Runtime cfg: not run (%s)",error.what()); return false; }
 }
 
 const char* TargetHudRoot(int* Generation)
@@ -694,6 +716,9 @@ bool PrepareWorkshopRuntimeData()
             const auto view=vrv::hud::TargetViewRect(settings,width,height);
             // The bars follow the view later from here (FollowTargetView).
             projected.emplace(kTARGET_MOUNT,MountText("// VRV: written again to mount the target bars' later files (WorkshopBootstrap FollowTargetView)."));
+            // The settings pages of Ctrl+. and their preview's groups (GamePrefs.h).
+            projected.emplace(kPREFS_MOUNT,MountText("// VRV: written again with the settings pages' preview groups (GamePrefsHost.cpp).",kPREFS_MOUNT_BYTES));
+            projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg());
             targetBars.built=targetBars.seen=settings;
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
@@ -765,6 +790,37 @@ bool PrepareWorkshopRuntimeData()
     }
 }
 
+// The HUD's colours for the next mission (GamePrefs.h kCOLOUR_STREAM): a
+// restart does not pass the main menu, whose Options screen makes the same
+// stream (WriteShellOptions). Only while there are colours of the player's.
+static void MountColours()
+{
+    const auto profile=vrv::profile::Folder();
+    if(profile.empty() || !DoesFileExist("vrv_runtime_loader.cfg")) return;
+    const auto runtime=std::filesystem::path(profile)/L"Runtime";
+    std::error_code error;
+    if(!std::filesystem::exists(runtime/vrv::gameprefs::kCOLOUR_FOLDER/L"bzgame_init.cfg",error)) return;
+    try {
+        // The same text every time, and WriteFile refuses a file already there:
+        // kept from the last mission's end, made again only when it differs.
+        const auto stream=runtime/L"vrv_colours.cfg";
+        std::string old;
+        {
+            std::ifstream in(stream,std::ios::binary);
+            if(in) old.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        }
+        if(old!=vrv::gameprefs::kCOLOUR_STREAM) {
+            std::filesystem::remove(stream,error);
+            WriteFile(stream,vrv::gameprefs::kCOLOUR_STREAM);
+        }
+        // The loader indexes Runtime's config files over the game's.
+        IFace_Exec("vrv_runtime_loader.cfg");
+        if(!DoesFileExist("vrv_colours.cfg")) throw std::runtime_error("colour stream config not indexed");
+        IFace_Exec("vrv_colours.cfg");
+        VrvLog("HUD colours: the next mission reads the player's (Runtime\\Colours)");
+    } catch(const std::exception& failed) {VrvLog("HUD colours: the next mission has the game's own (%s)",failed.what());}
+}
+
 void ReleaseWorkshopRuntimeData()
 {
     runtimeUiPending=false;
@@ -774,6 +830,7 @@ void ReleaseWorkshopRuntimeData()
     if(DoesFileExist("vrv_runtime_source.cfg")) {
         IFace_Exec("vrv_runtime_source.cfg");
         activeRuntimeSession->RemoveFilesOnRelease();
+        MountColours();
     } else {
         // The VFS may still index these files. Leave a recoverable generation
         // rather than deleting beneath the next mission's early resource load.

@@ -20,6 +20,8 @@
 // kept aside (BarsProbe).
 // hudkeys: the Esc menu's Hotkeys page opens and goes back (KeysProbe).
 // hudstyle, hudstyle2: the cockpit radar's styles (StyleProbe, T-500).
+// hudprefs: the settings pages, the HUD's colours in the restarted mission
+// (PrefsProbe, T-494).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <cmath>
@@ -29,6 +31,8 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include "GamePrefs.h"
+#include "GamePrefsHost.h"
 #include "HudTuner.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
@@ -409,6 +413,121 @@ void TargetProbe()
 	else if(s_Step == 2 && s_Ticks > 60) { Signal("done"); s_Step = 3; }
 }
 
+// hudprefs (T-494): the settings pages of Ctrl+. A tank of the player's
+// team and one of team 6 ahead; Ctrl+. (the layout), a click on the HUD
+// colours tab; Gold, Hue +90 and Red pressed the way their buttons do (the
+// press variable), a shot after each (the preview's After); a click on the
+// Teams, view tab, Teams and the view's range cut by 0.5; Page Down to
+// Start-up, Show FPS on; Close clicked; the mission restarted (Enter takes
+// the game's question). In the restarted mission (the mission's time went
+// back): a shot of the HUD in Red, Ctrl+., the colours tab (Now is Red),
+// Standard pressed again and the team colours the game's; the end.
+std::string FileText(const std::filesystem::path &path)
+{
+	std::ifstream in(path, std::ios::binary);
+	std::string text = in ? std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) : std::string();
+	for(char &c : text) if(c == '\r' || c == '\n') c = '/';
+	return text;
+}
+void PrefsState(const char *phase)
+{
+	using namespace vrv::gameprefs;
+	const std::filesystem::path profile(vrv::profile::Folder());
+	std::error_code error;
+	const std::filesystem::path colours = profile / L"Runtime" / kCOLOUR_FOLDER / L"bzgame_init.cfg";
+	const bool there = std::filesystem::exists(colours, error);
+	std::string local = FileText(profile / L"addon" / L"LocalPrefs.ini");
+	const size_t start = local.find("Start-up");
+	char status[300] = "";
+	if(Shown()) IFace_GetString(kSTATUS_VAR, status, sizeof(status));
+	VrvLog("TEST hudprefs %s: time %.1f, layout %s, settings %s, colours file %s (%d bytes), view x %.2f, VRV-prefs '%s', LocalPrefs start-up '%s', status '%s'",
+		phase, static_cast<float>(GetTime()), IFace_IsActive(vrv::hudtune::kWINDOW + 1) ? "shown" : "hidden", Shown() ? "shown" : "hidden",
+		there ? "VRV's" : "none", there ? static_cast<int>(std::filesystem::file_size(colours, error)) : 0, IFace_GetFloat("gameprefs.VisibilityMult"),
+		FileText(profile / L"VRV-prefs.txt").c_str(), start == std::string::npos ? "" : local.substr(start).c_str(), status);
+}
+void PrefsProbe()
+{
+	using namespace vrv::gameprefs;
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	char phase[64] = "";
+	size_t size = 0;
+	getenv_s(&size, phase, sizeof(phase), "VRV_PREFS_PHASE");
+	// The restarted mission: its time went back past the restart's.
+	if(s_Step < 100 && phase[0] == '2' && static_cast<float>(GetTime()) + 1.0f < static_cast<float>(atof(phase + 2))) { s_Step = 100; s_Ticks = 0; }
+	const auto tank = [](int team, float side) {
+		Matrix m;
+		GetPosition(GetPlayerHandle(), m);
+		m.posit.x += m.front.x * 40.0f + m.right.x * side;
+		m.posit.z += m.front.z * 40.0f + m.right.z * side;
+		m.posit.y = TerrainFindFloor(m.posit.x, m.posit.z) + 1.0f;
+		BuildObject("ivtank", team, m);
+	};
+	struct Step { int after; void (*run)(); };
+	static const Step kSTEPS[] = {
+		{ 400, [] { PrefsState("start"); Signal("shot-p0"); } },
+		{ 25, [] { Signal("ctrlperiod1"); } },
+		{ 60, [] { PrefsState("Ctrl+."); Signal("shot-p1-layout"); } },
+		{ 25, [] { Signal("clickc-1227-823"); } },
+		{ 60, [] { PrefsState("colours tab"); Signal("shot-p2-colours"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("colour.preset"), 5)); } },
+		{ 40, [] { PrefsState("Gold"); Signal("shot-p3-gold"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("colour.hue"), 5)); } },
+		{ 40, [] { PrefsState("Hue +90"); Signal("shot-p4-hue"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("colour.preset"), 8)); } },
+		{ 40, [] { PrefsState("Red"); Signal("shot-p5-red"); } },
+		{ 25, [] { Signal("clickc-1363-823"); } },
+		{ 60, [] { PrefsState("teams tab"); Signal("shot-p6-teams"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("teams.colours"), 3)); } },
+		{ 10, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("gameprefs.VisibilityMult"), 0)); } },
+		{ 10, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("gameprefs.VisibilityMult"), 0)); } },
+		{ 10, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("gameprefs.VisibilityMult"), 0)); } },
+		{ 10, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("gameprefs.VisibilityMult"), 0)); } },
+		{ 10, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("gameprefs.VisibilityMult"), 0)); } },
+		{ 60, [] { PrefsState("Teams, view x 0.5"); Signal("shot-p7-teamsview"); } },
+		{ 25, [] { Signal("key-22-51"); } },
+		{ 50, [] { PrefsState("Page Down"); Signal("shot-p8-startup"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("ShowFPS"), 1)); } },
+		{ 40, [] { PrefsState("Show FPS"); Signal("shot-p9-fps"); } },
+		{ 25, [] { Signal("clickc-1647-823"); } },
+		{ 40, [] { PrefsState("Close"); Signal("shot-p10-closed"); } },
+		{ 30, [] {
+			char at[64];
+			sprintf_s(at, "2:%.1f", static_cast<float>(GetTime()));
+			_putenv_s("VRV_PREFS_PHASE", at);
+			VrvLog("TEST hudprefs: mission.restart at %s", at);
+			IFace_ConsoleCmd("mission.restart");
+		} },
+		{ 40, [] { Signal("shot-p11-restart"); } },
+		{ 25, [] { Signal("key-0d-1c"); } },
+	};
+	static const Step kAFTER[] = {
+		{ 300, [] { PrefsState("restarted"); Signal("shot-r0-hud"); } },
+		{ 25, [] { Signal("ctrlperiod2"); } },
+		// The driver takes a signal's name once: the restart's clicks get their own.
+		{ 60, [] { PrefsState("restarted Ctrl+."); Signal("clickc-1227-823-r"); } },
+		{ 60, [] { PrefsState("restarted colours tab"); Signal("shot-r1-colours"); } },
+		{ 20, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("colour.preset"), 0)); } },
+		{ 40, [] { PrefsState("Standard again"); Signal("shot-r2-standard"); } },
+		{ 25, [] { Signal("clickc-1363-823-r"); } },
+		{ 60, [] { if(Shown()) IFace_SetInteger(kPRESS_VAR, Code(LineOf("teams.colours"), 0)); } },
+		{ 40, [] { PrefsState("team colours the game's"); Signal("shot-r3-end"); } },
+		// A stream over a folder that is not there (the colour stream's when
+		// the player took Runtime away): the game goes on or not.
+		{ 20, [] { VrvLog("TEST hudprefs: a stream over a missing folder: %s", ExecRuntimeCfg("ConfigureFileSystem() { ConfigureStream(\"vrv_missing\") { AddDirRecurse(\"@mydocsdir\\Runtime\\NoSuchFolder\"); AddStream(\"base\"); } }") ? "run" : "not run"); } },
+		{ 60, [] { VrvLog("TEST hudprefs: the game went on after the missing folder"); Signal("shot-r4-missing"); Signal("done"); } },
+	};
+	if(s_Step == 0 && s_Ticks == 300) { tank(GetTeamNum(GetPlayerHandle()), -12.0f); tank(6, 12.0f); }
+	const bool after = s_Step >= 100;
+	const int index = after ? s_Step - 100 : s_Step;
+	const Step *steps = after ? kAFTER : kSTEPS;
+	const int count = after ? static_cast<int>(sizeof(kAFTER) / sizeof(kAFTER[0])) : static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
+	if(index >= count || s_Ticks < steps[index].after) return;
+	steps[index].run();
+	++s_Step;
+	s_Ticks = 0;
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
@@ -417,6 +536,7 @@ void HudTunerTestTick(const char *which)
 	else if(!strcmp(which, "hudkeys")) KeysProbe();
 	else if(!strcmp(which, "hudbars")) BarsProbe();
 	else if(!strcmp(which, "hudtarget")) TargetProbe();
+	else if(!strcmp(which, "hudprefs")) PrefsProbe();
 	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();
 	else if(!strcmp(which, "hudpanel")) PanelProbe();

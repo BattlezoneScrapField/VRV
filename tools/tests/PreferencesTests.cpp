@@ -961,7 +961,23 @@ int main(int argc,char **argv) {
             VrvPreferences::ParseLimit("[UserPrefs]\r\n")==VrvPreferences::kGAME_FADE_LIMIT,"VRV's own LocalPrefs.ini reads as 5 %, the game's empty one as its own");
         memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
         Check(strstr(text,"MaxColorFade = 0.01\n")!=NULL,"0 % is the limit 0.01, never 0");
+        // The settings pages' start-up settings (GamePrefs.h, T-494) under the limit: each writer keeps the other's part.
+        _wremove(prefs);
+        Check(VrvPreferences::StoreStartup("ShowFPS = true\n",0.05f),"start-up settings make VRV's file");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(!strncmp(text,VrvPreferences::kLIMIT_MARK,strlen(VrvPreferences::kLIMIT_MARK)) && strstr(text,"MaxColorFade = 0.05\n") &&
+            strstr(text,"MaxColorFade = 0.05\n// VRV: Ctrl+. > Start-up, read as the game starts\nShowFPS = true\n"),"a new file has the limit the game found, then the start-up settings");
+        Check(VrvPreferences::StoreLimit(30),"the limit written again");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n// VRV: Ctrl+. > Start-up, read as the game starts\nShowFPS = true\n")!=NULL,"the limit keeps the start-up settings");
+        Check(VrvPreferences::StoreStartup("AudioMultiplier_WEAPON = 1.50\n",0.05f),"other start-up settings");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n") && strstr(text,"AudioMultiplier_WEAPON = 1.50\n") && !strstr(text,"ShowFPS"),"the start-up settings keep the limit and replace their own");
+        Check(VrvPreferences::StoreStartup("",0.05f),"no start-up settings");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n") && !strstr(text,"Start-up"),"none under the limit");
         _wfopen_s(&f,prefs,L"w"); fputs("[UserPrefs]\nMaxColorFade = 0.5\n",f); fclose(f);
+        Check(!VrvPreferences::StoreStartup("ShowFPS = true\n",0.05f),"the player's own LocalPrefs.ini takes no start-up settings");
         Check(!VrvPreferences::StoreLimit(80),"the player's own LocalPrefs.ini is never rewritten");
         memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
         Check(!strcmp(text,"[UserPrefs]\nMaxColorFade = 0.5\n"),"the player's own LocalPrefs.ini stays as it is");

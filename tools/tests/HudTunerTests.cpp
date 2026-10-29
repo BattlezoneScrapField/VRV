@@ -106,7 +106,19 @@ int main(int argc, char **argv)
 	// the cockpit radar's +10 height, measured on a screenshot at 860 485 of
 	// the client area with the panel 290 high (312 now: 11 units, 22 pixels up).
 	const std::vector<Box> boxes = Buttons();
-	Check(static_cast<int>(boxes.size()) == 1 + 5 + 31 * 10 - 9 * 4 + 2 * kSLOTS + kSTYLE_COUNT, "a button for each step a row takes, a Reset a group, a slot's Save and Load, a style and Close");
+	Check(static_cast<int>(boxes.size()) == 1 + 5 + 31 * 10 - 9 * 4 + 2 * kSLOTS + kSTYLE_COUNT + kPAGES,
+		"a button for each step a row takes, a Reset a group, a slot's Save and Load, a style, a page's tab and Close");
+	// The pages' tabs (T-494): between the slots and Close, each its page's code, none another button's.
+	for(int page = 0; page < kPAGES; ++page)
+	{
+		int tabRow = 0, tabStep = 0;
+		bool tabSave = false;
+		Check(TabOf(kTAB_BASE + page) == page && !Decode(kTAB_BASE + page, tabRow, tabStep) && !SlotOf(kTAB_BASE + page, tabSave) &&
+			StyleOfCode(kTAB_BASE + page) < 0, "a tab's code names its page and nothing else");
+		Check(HitCode(TabX(page) + 2.0f, kSLOT_Y + 5.0f) == kTAB_BASE + page, "a tab is where the panel shows it");
+	}
+	Check(SlotX(kSLOTS, false) + kSLOT_W < TabX(0) && TabX(kPAGES - 1) + kTAB_W < kCLOSE_X && TabOf(kTAB_BASE + kPAGES) < 0 && TabOf(kSLOT_LOAD + 1) < 0,
+		"the tabs stand between the slots and Close");
 	for(const Box &b : boxes)
 	{
 		Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= kPANEL_W && b.y + b.h <= kPANEL_H, "a button lies inside the panel");

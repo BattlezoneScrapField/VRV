@@ -21,8 +21,8 @@ here, and `Test-EscapeMenu` checks that both lists match.
 
 | Key | What it does | Where |
 |---|---|---|
-| **Ctrl+.** | HUD layout panel: size, place and colour of the radars, the target view, the score and timer. | All games |
-| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. | All games |
+| **Ctrl+.** | HUD layout panel: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings. | All games |
+| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
 | **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |
@@ -78,7 +78,7 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
-| **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. | Any game, on your own screen |
+| **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game). **Reset page** sets a page back. | Any game, on your own screen |
 | **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,

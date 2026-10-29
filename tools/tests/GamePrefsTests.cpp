@@ -1,0 +1,225 @@
+// The settings pages of Ctrl+. without the game (T-494, GamePrefs.h): the
+// lines and their buttons, a press's value, the HUD's colours (the game's
+// groups read, a look's colours, VRV's block after the game's file), the
+// profile's VRV-prefs.txt, LocalPrefs.ini's lines and the panel's file
+// against the buttons the DLL finds.
+// Usage: gameprefs.exe <2.0.185 bzgame_init.cfg>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <regex>
+#include <set>
+#include <string>
+#include "GamePrefs.h"
+
+namespace vrv { namespace gameprefs {
+static bool operator==(const Rgba &a, const Rgba &b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+static bool operator==(const Colour &a, const Colour &b) { return a.kind == b.kind && a.state == b.state && a.c == b.c; }
+} }
+using namespace vrv::gameprefs;
+static int checks;
+static void Check(bool ok, const char *label) { ++checks; if(!ok) { std::fprintf(stderr, "FAIL: %s\n", label); std::exit(1); } }
+static bool Near(Rgba a, int r, int g, int b) { return std::abs(a.r - r) <= 1 && std::abs(a.g - g) <= 1 && std::abs(a.b - b) <= 1; }
+static bool Overlap(const Box &a, const Box &b, int gap)
+{
+	return !(a.x + a.w + gap <= b.x || b.x + b.w + gap <= a.x || a.y + a.h + gap <= b.y || b.y + b.h + gap <= a.y);
+}
+
+int main(int argc, char **argv)
+{
+	// The lines: a key once, a range holding the game's value, a set's
+	// values for a choice, a row of their own in their column.
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const Line &l = kLINES[i];
+		const Set &s = kSETS[l.set];
+		Check(LineOf(l.key) == i && l.low < l.high && l.game >= l.low && l.game <= l.high, "a line's key is its own, its game's value inside its range");
+		Check(l.page >= 1 && l.page < kPAGES && s.count >= 2 && s.count <= kBUTTONS_MAX, "a line is on a settings page with its buttons");
+		Check((l.kind == kSWITCH) == (l.set == SET_SWITCH) && (l.kind == kNUMBER) == (l.set <= SET_MULT), "a line's kind fits its buttons");
+		if(l.kind != kNUMBER)
+		{
+			bool found = false;
+			for(int b = 0; b < s.count; ++b) found = found || s.values[b] == l.game;
+			Check(found, "a choice's game value is one of its buttons");
+		}
+		Check(l.target != kLIVE || !std::strncmp(l.key, "gameprefs.", 10), "a live line is a gameprefs variable");
+		for(int k = 0; k < i; ++k)
+			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
+	}
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 40, "40 lines, and none for another key");
+	int line = 0, button = 0;
+	Check(Decode(Code(3, 5), line, button) && line == 3 && button == 5 && !Decode(Code(0, 14), line, button) && !Decode(0, line, button) &&
+		!Decode(kLINE_COUNT * kBUTTONS_MAX + 1, line, button), "a button's code gives its line and place, no other");
+
+	// A press: a step added (the hue goes round), kept to the range, a choice set.
+	const Line &hue = kLINES[LineOf("colour.hue")], &sat = kLINES[LineOf("colour.saturation")], &share = kLINES[LineOf("AudioMultiplier_WEAPON")];
+	Check(Pressed(hue, 170, 5) == -100 && Pressed(hue, -175, 0) == 95 && Pressed(hue, 179, 3) == -180, "the hue goes round");
+	Check(Pressed(sat, 195, 4) == 200 && Pressed(sat, 5, 0) == 0, "a percent stays inside 0 to 200");
+	Check(std::fabs(Pressed(share, 1.1f, 3) - 1.2f) < 1e-5f && std::fabs(Pressed(share, 0.0f, 2) - 0.01f) < 1e-5f, "a share steps by a tenth and a hundredth");
+	const Line &teams = kLINES[LineOf("teams.colours")];
+	Check(Pressed(teams, -1, 3) == 2 && Shown(teams, -1) == "Game's" && Shown(teams, 2) == "Teams", "a choice sets its value and shows its name");
+	Check(Shown(kLINES[LineOf("ShowFPS")], 1) == "on" && Shown(share, 1.1f) == "1.10" && Shown(hue, -90) == "-90", "values as the panel shows them");
+
+	// The look: presets, colours.
+	Look parts = {};
+	for(bool &p : parts.parts) p = true;
+	for(int i = 0; i < 14; ++i) Check(PresetOf(PresetLook(i, parts)) == i, "a preset's look is that preset");
+	Check(Plain(PresetLook(0, parts)) && !Plain(PresetLook(5, parts)), "Standard changes no colour");
+	Look none = PresetLook(5, parts);
+	for(bool &p : none.parts) p = false;
+	Check(Plain(none), "no part: no colour changed");
+	const Look shift = PresetLook(13, parts), dark = PresetLook(1, parts), gold = PresetLook(5, LookOf(Values()));
+	Look still = PresetLook(0, parts);
+	Check(Near(Apply(still, { 0, 127, 255, 127 }, true), 0, 127, 255) && Near(Apply(still, { 63, 95, 127, 0 }, false), 63, 95, 127), "the game's look keeps a colour");
+	Check(Near(Apply(shift, { 0, 127, 255, 127 }, true), 255, 128, 0) && Apply(shift, { 0, 127, 255, 99 }, true).a == 99, "Invert turns the hue half round, the alpha stays");
+	Check(Near(Apply(dark, { 255, 255, 255, 255 }, false), 255, 255, 255) && Near(Apply(dark, { 0, 127, 255, 127 }, true), 0, 70, 140), "Dark darkens backgrounds, not text");
+	Look one = PresetLook(7, parts); // Green: one hue 120
+	Check(Near(Apply(one, { 255, 255, 255, 255 }, false), 255, 255, 255) && Apply(one, { 0, 127, 255, 255 }, true).g > 200 && Apply(one, { 0, 127, 255, 255 }, true).r < 10,
+		"One hue gives colours the hue and leaves white white");
+	Look tint = PresetLook(0, parts);
+	tint.blue = 50;
+	Check(Near(Apply(tint, { 255, 255, 255, 255 }, false), 255, 255, 128), "a channel's tint");
+
+	// The game's groups from 2.0.185's bzgame_init.cfg.
+	Check(argc > 1, "the game's bzgame_init.cfg is given");
+	std::ifstream in(argv[1], std::ios::binary);
+	const std::string init((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	Groups groups;
+	ParseGroups(init, groups);
+	Check(groups.size() == 15 && groups["COMMANDTEXT"].size() == 48 && groups["DEFAULT"].size() == 24 && groups["HULLGAUGE"].size() == 12, "the game's 15 groups, each state's three colours");
+	Check(Find(groups, "HULLGAUGE", 0, 0).g == 255 && Find(groups, "GROUPBACK", 1, 1).r == 127 && Find(groups, "LANCOLOR", 0, 1).r == 225, "a colour as the file has it");
+	for(int p = 0; p < kPARTS; ++p)
+		for(const char *name : kPART_GROUPS[p]) Check(!name || groups.count(name), "a part's groups are the game's");
+	Check(ColourBlock(groups, PresetLook(0, parts)).empty() && ColourBlock(groups, none).empty(), "no block for the game's own colours");
+	const std::string block = ColourBlock(groups, gold);
+	Check(block.find(kCOLOUR_MARK) != std::string::npos && block.find("DefineColorGroup(\"COMMANDTEXT\")") != std::string::npos &&
+		block.find("\"WHITE\"") == std::string::npos && block.find("\"HULLGAUGE\"") == std::string::npos, "Gold recolours its parts, never WHITE, not the gauges unless asked");
+	Groups again;
+	ParseGroups(init + block, again);
+	Check(GameText(init + block) == init && again == groups, "VRV's block is not read as the game's");
+	Groups gilded;
+	ParseGroups(block, gilded);
+	Check(gilded.empty(), "the block alone is VRV's, nothing of the game's");
+	{
+		// The block read as a file of the game's: the colours the look gives.
+		const std::string bare = block.substr(block.find("ConfigureInterface"));
+		Groups seen;
+		ParseGroups(bare, seen);
+		const Rgba c = Find(groups, "COMMANDTEXT", 1, 0), g = Apply(gold, c, true);
+		Check(seen.size() == 12 && Near(Find(seen, "COMMANDTEXT", 1, 0), g.r, g.g, g.b) && Find(seen, "COMMANDTEXT", 1, 0).a == c.a, "the block holds each group's look");
+	}
+	Check(InitFiles("// x\r\nExec(\"bzgame_init_color.cfg\");\r\n// Exec(\"bzgame_init_old.cfg\");\r\nExec(\"bzgame_keys.cfg\");\r\n") == std::vector<std::string>{ "bzgame_init_color.cfg" },
+		"the colour files bzgame_init.cfg runs, not a line commented out");
+	const std::string swatches = SwatchGroups(groups, PresetLook(0, parts), gold);
+	const std::regex swatch("DefineColorGroup\\(\"VRVPREFS[NA][0-4]\"\\)");
+	Check(std::distance(std::sregex_iterator(swatches.begin(), swatches.end(), swatch), std::sregex_iterator()) == 2 * kPARTS &&
+		swatches.size() + 4 <= 4096, "the preview's groups, now and after, fit their mount file");
+	Check(swatches.find("DefineColorGroup(\"VRVPREFSN0\") { Foreground(0, 255, 255, 255, 255); Background(0, 0, 127, 255, 255);") != std::string::npos,
+		"now: the game's command text, opaque");
+	Check(std::string(kCOLOUR_STREAM).find("AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\"); AddStream(\"base\"); } SetActiveStream(\"vrv_colours\");") != std::string::npos,
+		"the colour stream lies over the game's");
+
+	// VRV-prefs.txt.
+	Values v;
+	PutLook(v, gold);
+	Check(v.size() == 6, "a preset keeps what is not the game's (Gold: all but its red)");
+	Check(!v.count("colour.red") && v["colour.hue"] == 42 && v["colour.mode"] == 1, "the game's own values are not kept");
+	PutLook(v, PresetLook(0, parts));
+	Check(v.empty(), "Standard keeps nothing");
+	v["colour.hue"] = -90; v["gameprefs.MaxVisibility"] = 800; v["ShowFPS"] = 1; v["TeamColorTeamA"] = 1; v["AudioMultiplier_WEAPON"] = 1.5f;
+	Values back;
+	Check(Parse(Text(v), back) && back == v, "VRV-prefs.txt reads back");
+	Check(Parse("VRV-prefs 1\r\ncolour.hue 500\r\ncolour.preset 3\r\nOther 1\r\nShowFPS 1\r\nbroken\r\n", back) && back.size() == 1 && back["ShowFPS"] == 1, "unknown, out of range and the preset are left out");
+	Check(!Parse("VRV-hud 1\n", back), "another file is not VRV-prefs.txt");
+	Check(StartupLines(v) == "TeamColorTeamA = \"31 31 255 255\"\nShowFPS = true\nAudioMultiplier_WEAPON = 1.50\n", "the start-up lines as GamePrefs.ini writes them");
+	Values look = v;
+	Check(LookOf(look).hue == -90 && LookOf(look).saturation == 100 && LookOf(look).parts[0] && !LookOf(look).parts[2], "the look from the player's values");
+
+	// The panel's file against the buttons the DLL finds.
+	const std::string cfg = PanelCfg();
+	size_t open = 0, close = 0;
+	for(char c : cfg) { open += c == '{'; close += c == '}'; Check(static_cast<unsigned char>(c) < 127, "the panel's file is ASCII (the game reads ANSI)"); }
+	Check(open == close, "the panel's file has its braces");
+	Check(cfg.find("CreateControl(\"VrvGamePrefs\", \"WINDOW\")") != std::string::npos && cfg.find("\tSize(760, 312);") != std::string::npos, "the window is the HUD layout's size");
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const std::string var = std::string("CreateString(\"vrv.prefs.v") + std::to_string(i) + "\", \"\");";
+		Check(cfg.find(var) != std::string::npos && cfg.find("UseVar(\"vrv.prefs.v" + std::to_string(i) + "\")") != std::string::npos, "a line's value is made and shown");
+	}
+	const std::regex control("CreateControl\\(\"([A-Za-z0-9]+)\", \"(BUTTON|STATIC)\"\\) \\{ Position\\((-?\\d+), (-?\\d+)\\); Size\\((\\d+), (\\d+)\\);( BorderSize\\((\\d+)\\);)?");
+	const std::regex event("OnEvent\\(\"([A-Za-z0-9]+)\"\\) \\{ ([^}]*) \\}");
+	std::map<std::string, std::string> commands;
+	for(auto it = std::sregex_iterator(cfg.begin(), cfg.end(), event); it != std::sregex_iterator(); ++it) commands[(*it)[1]] = (*it)[2];
+	// The pages one after another in the file: a control belongs to the last page opened.
+	std::map<int, std::vector<std::pair<std::string, Box>>> drawn;
+	std::set<std::string> names;
+	for(auto it = std::sregex_iterator(cfg.begin(), cfg.end(), control); it != std::sregex_iterator(); ++it)
+	{
+		const auto &m = *it;
+		const size_t at = static_cast<size_t>(m.position());
+		int page = 0;
+		for(int p = 1; p < kPAGES; ++p)
+		{
+			const size_t start = cfg.find("CreateControl(\"Page" + std::to_string(p) + "\"");
+			if(start < at) page = p;
+		}
+		const std::string name = m[1];
+		if(name == "Status" || name == "PageReset" || name == "Close" || name[0] == 'T') page = 0;
+		const int border = m[7].matched ? std::stoi(m[8]) : 0;
+		Check(m[2] == "STATIC" || border == kBORDER, "a button gives its border");
+		const Box b = { std::stoi(m[3]) - border, std::stoi(m[4]) - border, std::stoi(m[5]) + 2 * border, std::stoi(m[6]) + 2 * border, m[2] == "BUTTON" ? 1 : 0 };
+		Check(names.insert(std::to_string(page) + name).second, "a control's name once a page");
+		Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= 760 && b.y + b.h <= 312, "a control lies inside the window");
+		drawn[page].push_back({ name, b });
+	}
+	for(int page = 1; page < kPAGES; ++page)
+	{
+		// Every button of the DLL's at its place in the file, with its code.
+		std::set<std::string> dll, file;
+		for(const Box &b : Buttons(page)) dll.insert(std::to_string(b.code) + " " + std::to_string(b.x) + " " + std::to_string(b.y) + " " + std::to_string(b.w) + " " + std::to_string(b.h));
+		for(int p : { 0, page })
+			for(const auto &c : drawn[p])
+			{
+				if(!c.second.code) continue;
+				int code = kCLOSE_CODE;
+				if(c.first != "Close")
+				{
+					const std::smatch press = [&] { std::smatch m; std::regex_search(commands[c.first], m, std::regex("Cmd\\(\"vrv\\.prefs\\.press (\\d+)\"\\);")); return m; }();
+					Check(!press.empty(), "a button tells the DLL its code");
+					code = std::stoi(press[1]);
+				}
+				else Check(commands["Close"] == "Deactivate(\"|VrvGamePrefs\");", "Close hides the window");
+				file.insert(std::to_string(code) + " " + std::to_string(c.second.x) + " " + std::to_string(c.second.y) + " " + std::to_string(c.second.w) + " " + std::to_string(c.second.h));
+			}
+		Check(dll == file, "the DLL's buttons are the file's");
+		for(const Box &b : Buttons(page))
+		{
+			Check(HitCode(page, b.x + b.w * 0.5f, b.y + b.h * 0.5f) == b.code, "a click finds its button");
+			if(b.code > 0 && b.code < kTAB_BASE)
+			{
+				Decode(b.code, line, button);
+				Check(cfg.find("UseVar(\"vrv.prefs.cell\"); Value(" + std::to_string(b.code) + ");") != std::string::npos, "a line's button lights as the keys pick it");
+			}
+		}
+		// No two controls on one another (a unit between two buttons).
+		std::vector<std::pair<std::string, Box>> all = drawn[0];
+		all.insert(all.end(), drawn[page].begin(), drawn[page].end());
+		for(size_t i = 0; i < all.size(); ++i)
+			for(size_t k = i + 1; k < all.size(); ++k)
+			{
+				const bool buttons = all[i].second.code && all[k].second.code;
+				if(Overlap(all[i].second, all[k].second, buttons ? 1 : 0)) { std::fprintf(stderr, "%s and %s\n", all[i].first.c_str(), all[k].first.c_str()); Check(false, "two controls overlap"); }
+			}
+	}
+	for(int p = 0; p < kPAGES; ++p)
+		Check(cfg.find(std::string("UseVar(\"vrv.prefs.page\"); Value(") + std::to_string(p) + ");") != std::string::npos &&
+			commands["T" + std::to_string(p)] == "Cmd(\"vrv.prefs.press " + std::to_string(kTAB_BASE + p) + "\");", "a tab lights on its page and asks for it");
+	for(int p = 0; p < kPARTS; ++p)
+		Check(cfg.find("ColorGroup(\"VRVPREFSN" + std::to_string(p) + "\");") != std::string::npos && cfg.find("ColorGroup(\"VRVPREFSA" + std::to_string(p) + "\");") != std::string::npos,
+			"a part's swatches now and after");
+	std::printf("PASS: %d settings pages checks\n", checks);
+	return 0;
+}

@@ -445,40 +445,84 @@ inline float StartLimit(float Found = kGAME_FADE_LIMIT)
 	fclose(file);
 	return limit;
 }
-// Percent: the limit as a strength, 100 % full opacity (1.0); 0 % writes
-// 0.01 (1 %, 10 ms: nothing to see), never 0, which the game's notes leave
-// open as perhaps "no limit". False when the file is the player's own or
-// cannot be written.
-inline bool StoreLimit(int Percent)
+// The start-up settings of the Ctrl+. panel (GamePrefs.h, T-494) stand
+// after this line, under the limit: each writer keeps the other's part.
+static const char kSTART_MARK[] = "// VRV: Ctrl+. > Start-up, read as the game starts";
+// The file's text (up to 16 KB), empty when it is not there.
+inline bool ReadLocal(const wchar_t *path, char *text, size_t size)
 {
-	wchar_t path[1100], temporary[1120], folder[1100];
-	if(!LimitPath(path, _countof(path)) || !ProfileFile(folder, _countof(folder), L"addon") ||
-		(swprintf_s(temporary, L"%s.tmp", path) < 0))
-		return false;
-	char text[640];
-	if(sprintf_s(text, "%s writes this file; the game reads it as it starts.\n"
-		"// The game's limit on screen colours (its own is 2.0): the strongest of the hit\n"
-		"// and pod flash strengths there. A LocalPrefs.ini without the first line is the\n"
-		"// player's own, and VRV leaves it as it is.\n"
-		"[UserPrefs]\nMaxColorFade = %.2f\n", kLIMIT_MARK, (float)((Percent > 0) ? Percent : 1) / 100.0f) < 0)
-		return false;
+	text[0] = '\0';
 	FILE *file = NULL;
-	if(_wfopen_s(&file, path, L"r") == 0)
-	{
-		char old[1024];
-		const size_t length = fread(old, 1, sizeof(old) - 1, file);
-		fclose(file);
-		old[length] = '\0';
-		if(strncmp(old, kLIMIT_MARK, sizeof(kLIMIT_MARK) - 1) != 0) return false;
-		if(strcmp(old, text) == 0) return true;
-	}
+	if(_wfopen_s(&file, path, L"r") != 0) return false;
+	const size_t length = fread(text, 1, size - 1, file);
+	fclose(file);
+	text[length] = '\0';
+	return true;
+}
+inline bool WriteLocal(const wchar_t *path, const char *text)
+{
+	wchar_t temporary[1120], folder[1100];
+	if(!ProfileFile(folder, _countof(folder), L"addon") || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
 	CreateDirectoryW(folder, NULL);
+	FILE *file = NULL;
 	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
 	bool ok = fputs(text, file) >= 0;
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 	if(!ok) _wremove(temporary);
 	return ok;
+}
+// VRV's head of the file: its mark and the limit.
+inline bool LimitText(char *text, size_t size, int Percent)
+{
+	return sprintf_s(text, size, "%s writes this file; the game reads it as it starts.\n"
+		"// The game's limit on screen colours (its own is 2.0): the strongest of the hit\n"
+		"// and pod flash strengths there. A LocalPrefs.ini without the first line is the\n"
+		"// player's own, and VRV leaves it as it is.\n"
+		"[UserPrefs]\nMaxColorFade = %.2f\n", kLIMIT_MARK, (float)((Percent > 0) ? Percent : 1) / 100.0f) >= 0;
+}
+// Percent: the limit as a strength, 100 % full opacity (1.0); 0 % writes
+// 0.01 (1 %, 10 ms: nothing to see), never 0, which the game's notes leave
+// open as perhaps "no limit". False when the file is the player's own or
+// cannot be written. The start-up settings under kSTART_MARK stay.
+inline bool StoreLimit(int Percent)
+{
+	wchar_t path[1100];
+	if(!LimitPath(path, _countof(path))) return false;
+	static char text[20480], old[16384];
+	if(!LimitText(text, sizeof(text), Percent)) return false;
+	if(ReadLocal(path, old, sizeof(old)))
+	{
+		if(strncmp(old, kLIMIT_MARK, sizeof(kLIMIT_MARK) - 1) != 0) return false;
+		if(const char *tail = strstr(old, kSTART_MARK)) strcat_s(text, tail);
+		if(strcmp(old, text) == 0) return true;
+	}
+	return WriteLocal(path, text);
+}
+// The start-up settings (Lines: "Key = value" a line, GamePrefs.h
+// StartupLines) under VRV's limit: a new file takes the limit the game
+// found in its data (Found, VRV\Config\LocalPrefs.ini's), an old one keeps
+// its own. False when the file is the player's own or cannot be written.
+inline bool StoreStartup(const char *Lines, float Found)
+{
+	wchar_t path[1100];
+	if(!LimitPath(path, _countof(path))) return false;
+	static char text[20480], old[16384];
+	if(ReadLocal(path, old, sizeof(old)))
+	{
+		if(strncmp(old, kLIMIT_MARK, sizeof(kLIMIT_MARK) - 1) != 0) return false;
+		// The head: the file up to its start-up settings.
+		const char *tail = strstr(old, kSTART_MARK);
+		const size_t head = tail ? (size_t)(tail - old) : strlen(old);
+		if(strncpy_s(text, old, head) != 0) return false;
+	}
+	else if(!LimitText(text, sizeof(text), (int)(Found * 100.0f + 0.5f))) return false;
+	if(Lines && *Lines)
+	{
+		if((strcat_s(text, kSTART_MARK) != 0) || (strcat_s(text, "\n") != 0) || (strcat_s(text, Lines) != 0)) return false;
+	}
+	if(strcmp(old, text) == 0) return true;
+	return WriteLocal(path, text);
 }
 }
 #endif

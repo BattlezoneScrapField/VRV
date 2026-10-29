@@ -1,0 +1,34 @@
+#pragma once
+// The settings pages of Ctrl+. in the game (GamePrefs.h): the panel's file,
+// the game's variables and commands, the profile's VRV-prefs.txt, the HUD's
+// colours for the next mission (Runtime\Colours) and the start-up settings
+// (addon\LocalPrefs.ini). The HUD layout panel (HudTunerHost.cpp) runs them:
+// Ctrl+. shows the page last shown, a tab another page.
+#include "HudTuner.h"
+
+namespace vrv { namespace gameprefs {
+
+// A mission's start: the player's settings again at the first UI tick.
+void Begin();
+// The first UI tick: team colours and the view as the player has them, and
+// the HUD's colours' file made again from the game's colours now.
+void Restore();
+// The page (1 to 3) shown: false without the panel's file (the mission's
+// runtime files), the page then not shown.
+bool Show(int page);
+void Hide();
+bool Shown();
+// While the panel shows, each UI tick: a click of the panel's cursor, its
+// keys and its press variable. Each gives what the HUD layout panel does
+// next: a page to show (0 the layout's), kHIDE to close, else kSTAY.
+static const int kSTAY = -1, kHIDE = -2;
+int Click(int px, int py, int width, int height);
+int Keyboard(const hudtune::Keys &keys);
+int Tick();
+// A line on the settings' status line (once the panel is made).
+void Status(const char *text);
+// The game's colour files changed on disk (VRV Extras for the next start):
+// the HUD's colours' file made again from them.
+void Refresh();
+
+} }

@@ -1,5 +1,6 @@
 #ifndef VRV_WORKSHOP_BOOTSTRAP_H
 #define VRV_WORKSHOP_BOOTSTRAP_H
+#include <string>
 // In-process projection is opt-in through the native bundle's manifest.
 // False means the clean base stream remains active. Never launches a process.
 bool PrepareWorkshopRuntimeData();
@@ -22,4 +23,7 @@ const char* TargetHudRoot(int* Generation=nullptr);
 // Every UI tick while the HUD layout panel is in use: once the target view
 // has kept still a moment where the bars are not, the bars follow it.
 void FollowTargetView();
+// A cfg of up to 1 KB run now through the mission's mount file (the engine
+// sees only files its streams indexed); false without a runtime session.
+bool ExecRuntimeCfg(const std::string& Text);
 #endif

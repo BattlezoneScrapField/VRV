@@ -88,8 +88,9 @@ static const char *const kCELL_VAR = "vrv.hud.cell";
 
 // In play the mouse steers the craft and the panel takes no clicks, so its
 // keys do the buttons' work while it shows: the arrows pick a button (rows
-// wrap around), Enter presses it, Backspace resets the picked row's group.
-struct Keys { bool toggle, up, down, left, right, enter, back; };
+// wrap around), Enter presses it, Backspace resets the picked row's group,
+// Page Up and Page Down go to the page before and after (kPAGES).
+struct Keys { bool toggle, up, down, left, right, enter, back, pageUp, pageDown; };
 // A held arrow or Enter acts at once, then after kREPEAT_DELAY ticks of the
 // UI timer (30 ms) every kREPEAT_EVERY ticks.
 static const int kREPEAT_DELAY = 12, kREPEAT_EVERY = 3;
@@ -229,11 +230,23 @@ static const int kCOLUMN_X = 386, kTOP = 6, kLINE = 12, kGROUP_GAP = 5, kLEFT_GR
 static const int kLABEL_W = 58, kVALUE_W = 40, kSTEP_X = 102, kSTEP_PITCH = 27, kSTEP_W = 26, kBUTTON_H = 10, kBORDER = 1;
 static const int kRESET_X = 322, kRESET_W = 50;
 static const int kSTATUS_Y = 250, kNOTE_Y = 263, kNOTE_W = 680;
-// The bottom line: each slot's name, Save and Load, then Close.
+// The bottom line: each slot's name, Save and Load, the pages' tabs, then Close.
 static const int kSLOT_Y = 299, kSLOT_PITCH = 140, kSLOT_LABEL_W = 46, kSLOT_W = 40;
 static const int kCLOSE_X = 690, kCLOSE_Y = kSLOT_Y, kCLOSE_W = 70;
 static const int kCLOSE_CODE = -1; // the Close button's code (a step's is its press code, a Reset's its own)
 static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH + kSLOT_LABEL_W + (save ? 0 : kSLOT_W + 2); }
+
+// The panel's pages (T-494): tabs in the bottom line between the slots and
+// Close, the same in each page's window. Layout is this panel, the others
+// the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
+// page shown lights its tab (kPAGE_VAR).
+static const int kPAGES = 4;
+static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams, view", "Start-up" };
+static const int kTAB_BASE = 40000;
+static const int kTAB_X = 414, kTAB_PITCH = 68, kTAB_W = 66;
+static const char *const kPAGE_VAR = "vrv.prefs.page";
+static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
+static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }
 
 // A button: where it is and its code.
 struct Box { int x, y, w, h, code; };
@@ -263,6 +276,7 @@ static inline std::vector<Box> Buttons()
 		out.push_back({ SlotX(slot, true), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_SAVE + slot });
 		out.push_back({ SlotX(slot, false), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_LOAD + slot });
 	}
+	for(int page = 0; page < kPAGES; ++page) out.push_back({ TabX(page), kSLOT_Y, kTAB_W, kBUTTON_H, kTAB_BASE + page });
 	out.push_back({ kCLOSE_X, kCLOSE_Y, kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
 	return out;
 }

@@ -68,8 +68,20 @@ $styles = @([regex]::Matches($header, '\{ "([^"]+)", "([^"]+)", (\d+), (\d+), (\
 $styleBase = [int][regex]::Match($header, 'kSTYLE_BASE = (\d+)').Groups[1].Value
 Assert ($styles.Count -ge 2 -and $styleBase -gt $slotLoad + $slotCount) 'HudTuner.h has its radar styles past the slots.'
 $styleCodes = @{}
+# The pages' tabs (T-494): Layout is this panel, the others the settings panel.
+$tabBase = [int][regex]::Match($header, 'kTAB_BASE = (\d+)').Groups[1].Value
+$pageCount = [int][regex]::Match($header, 'kPAGES = (\d+)').Groups[1].Value
+Assert ($pageCount -ge 2 -and $tabBase -gt $styleBase + $styles.Count) 'HudTuner.h has its pages'' tabs past the styles.'
+$tabs = @{}
 foreach ($m in $codes) {
 	$code = [int]$m.Groups[2].Value
+	if ($code -ge $tabBase -and $code -lt $tabBase + $pageCount) {
+		$p = $code - $tabBase
+		Assert ($m.Groups[1].Value -ceq "T$p") "tab code $code comes from its own button."
+		Assert ([regex]::IsMatch($cfg, "CreateControl\(`"T$p`", `"BUTTON`"\) \{[^}]*UseVar\(`"vrv\.prefs\.page`"\); Value\($p\);")) "tab $p lights on its page."
+		$tabs[$code] = 1
+		continue
+	}
 	if ($code -ge $styleBase -and $code -lt $styleBase + $styles.Count) {
 		$i = $code - $styleBase
 		Assert ($m.Groups[1].Value -ceq "S$i") "style code $code comes from its own button."
@@ -97,7 +109,8 @@ foreach ($m in $codes) {
 	Assert ([regex]::IsMatch($cfg, "CreateControl\(`"P$code`", `"BUTTON`"\) \{[^}]*`"RADIO`"[^}]*UseVar\(`"vrv\.hud\.cell`"\); Value\($code\);")) "button P$code lights when the keys pick it."
 }
 $expected = 0; foreach ($r in $rows) { $expected += if ($r.Integer) { 6 } else { 10 } }
-Assert ($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count) of $expected)."
+Assert ($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count - $tabs.Count -eq $expected) "every row has its buttons ($($codes.Count - $groups.Count - $slots.Count - $styleCodes.Count - $tabs.Count) of $expected)."
+Assert ($tabs.Count -eq $pageCount -and $cfg.Contains('CreateInteger("vrv.prefs.page", 0);')) "every page has its tab ($($tabs.Count) of $pageCount)."
 Assert ($styleCodes.Count -eq $styles.Count) "every radar style has its button ($($styleCodes.Count) of $($styles.Count))."
 Assert ($cfg.Contains('CreateString("vrv.hud.radarstyle", "");') -and $cfg.Contains('Text("%s"); UseVar("vrv.hud.radarstyle");')) 'the panel shows the style the radar is now.'
 $packageText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Get-PackageData.ps1'))

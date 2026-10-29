@@ -220,6 +220,28 @@ a folder of the profile's `addon`. The game caps the HUD scale by the
 window: in the owner's 1914 x 1055 window launch.ini's 3.0 draws at 2.0
 (VRV.log `UI scale 2.00 (launch.ini 3.00)`).
 
+The settings pages (T-494, `GamePrefs.h`, `GamePrefsHost.cpp`): the panel's
+file `vrv_game_prefs.cfg` is made by the mission DLL from `kLINES` into the
+runtime files (`PanelCfg`), with a 4 KB mount file of its own
+(`vrv_prefs_mount.cfg`, `ExecRuntimeCfg`) that defines the preview's groups
+before the panel is made again: a control takes a group's colours as it is
+made. In play a window made again under its name is a new one and the old
+one stays drawn: `Remake` hides it first (without that page 1 showed over the
+other pages). The HUD's colours reach the next mission through
+`<profile>\Runtime\Colours\bzgame_init.cfg` (the game's next-start file,
+VRV Extras' copy or the game's own, with VRV's block after it) and the
+stream `kCOLOUR_STREAM`, made by the main menu's projected Options screen
+(`WriteShellOptions`, its folder made first) and at a mission's end
+(`MountColours`, a restart does not pass the menu). An Extras change makes
+the file again (`gameprefs::Refresh`). `tools\Test-GamePrefs.ps1` runs
+`tests\GamePrefsTests.cpp` in the debug and the release build against
+2.0.185's `bzgame_init.cfg` (the lines, a press, the colours, the block,
+VRV-prefs.txt, LocalPrefs.ini's lines, the panel's file against the
+buttons the DLL finds) and checks `docs\iface\GAMEPREFS.md` is what
+`Get-GamePrefs.py` writes. In the game: `VRV_SCENARIO=hudprefs` with the
+test DLLs (presets, hue, team colours, the view, Start-up, Close, a
+restart, the HUD in the player's colours after it).
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

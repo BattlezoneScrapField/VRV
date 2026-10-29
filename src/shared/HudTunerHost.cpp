@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include "GamePrefsHost.h"
 #include "HudCursor.h"
 #include "HudTuner.h"
 #include "HudTunerHost.h"
@@ -30,6 +31,8 @@ struct State
 	int picked = -1;             // the style the Extras page's radar cards show (kPICK_VAR), -1 not yet
 	int row = 0, step = 7;       // the picked button, its line and column: +1 of the first row
 	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
+	int page = 0;                // the page Ctrl+. shows (kPAGES: 0 this panel, the others GamePrefsHost.h)
+	bool pageKeys[2] = {};       // Page Up and Page Down down
 	float game[kROW_COUNT] = {}; // the game's values, for Reset
 	Values mine;                  // the player's
 };
@@ -206,9 +209,16 @@ void Slot(State &s, int slot, bool save)
 	VrvLog("HUD layout: layout %d loaded, %u values", slot, static_cast<unsigned>(kept.size()));
 }
 
+void ShowPage(State &s, int page);
+
 void Press(State &s, int code)
 {
 	char line[160];
+	if(const int tab = TabOf(code); tab >= 0)
+	{
+		ShowPage(s, tab);
+		return;
+	}
 	bool save = false;
 	if(const int slot = SlotOf(code, save))
 	{
@@ -270,6 +280,42 @@ void ShowPick(State &s)
 	snprintf(line, sizeof(line), "%s %s %s: Enter adds %s%g. Arrows pick a button, Backspace resets %s.", r.group, r.label, value,
 		kSTEPS[s.step] > 0.0f ? "+" : "", kSTEPS[s.step], r.group);
 	IFace_SetString(kSTATUS_VAR, line);
+}
+
+// A page of Ctrl+. (kPAGES): this panel, or a settings page (GamePrefsHost.h);
+// a settings page that cannot show (no runtime files) leaves this one up.
+void ShowPage(State &s, int page)
+{
+	if(page > 0 && vrv::gameprefs::Show(page))
+	{
+		if(s.made) IFace_Deactivate(kWINDOW);
+		s.page = page;
+		return;
+	}
+	vrv::gameprefs::Hide();
+	if(!s.made)
+	{
+		// At the HUD's scale (a unit is hudScale pixels): at the menus'
+		// the window shrinks in play, its text does not, and in the Esc
+		// menu it grows again.
+		IFace_Exec("vrv_hud_tuner.cfg");
+		s.made = true;
+		ShowPick(s);
+	}
+	IFace_Activate(kWINDOW);
+	IFace_SetInteger(kPAGE_VAR, 0);
+	s.page = 0;
+	if(page > 0) IFace_SetString(kSTATUS_VAR, "The settings pages need VRV's runtime files (the Workshop item's): this mission has none (VRV.log).");
+}
+// What a settings page asks for next (GamePrefsHost.h): a page, or Close.
+void Go(State &s, int next)
+{
+	if(next == vrv::gameprefs::kHIDE)
+	{
+		vrv::gameprefs::Hide();
+		if(s.made) IFace_Deactivate(kWINDOW);
+	}
+	else if(next >= 0 && next != s.page) ShowPage(s, next);
 }
 
 // The panel's keys while it shows (Keys).
@@ -345,58 +391,71 @@ void Begin()
 	State &s = Current();
 	s.made = s.restored = s.behindEscape = false;
 	s.picked = -1;
+	s.page = 0;
+	vrv::gameprefs::Begin();
 }
 
 void Update(const Keys &keys)
 {
 	State &s = Current();
 	const bool keyDown = keys.toggle;
-	if(!s.restored) Restore(s);
+	if(!s.restored)
+	{
+		Restore(s);
+		vrv::gameprefs::Restore(); // and the settings pages' (GamePrefsHost.h)
+	}
 	PickFromPage(s);
 	// The Esc menu draws over the HUD but under the panel: the panel steps
 	// aside while it is open and comes back after.
 	const bool escape = IFace_GetInteger("options.entered") != 0;
-	if(s.made && escape && IFace_IsActive(kWINDOW + 1))
+	const bool up = (s.made && IFace_IsActive(kWINDOW + 1)) || vrv::gameprefs::Shown();
+	if(escape && up)
 	{
-		IFace_Deactivate(kWINDOW);
+		if(s.made) IFace_Deactivate(kWINDOW);
+		vrv::gameprefs::Hide();
 		s.behindEscape = true;
 	}
 	else if(s.made && !escape && s.behindEscape)
 	{
-		IFace_Activate(kWINDOW);
+		ShowPage(s, s.page);
 		s.behindEscape = false;
 	}
 	if(keyDown && !s.keyDown && !escape)
 	{
-		if(!s.made)
-		{
-			// At the HUD's scale (a unit is hudScale pixels): at the menus'
-			// the window shrinks in play, its text does not, and in the Esc
-			// menu it grows again.
-			IFace_Exec("vrv_hud_tuner.cfg");
-			s.made = true;
-			ShowPick(s);
-		}
-		if(IFace_IsActive(kWINDOW + 1)) IFace_Deactivate(kWINDOW);
-		else IFace_Activate(kWINDOW);
+		// Ctrl+. shows the page last shown.
+		if(up) Go(s, vrv::gameprefs::kHIDE);
+		else ShowPage(s, s.page);
 	}
 	s.keyDown = keyDown;
 	if(!s.made) return;
 	// The mouse is the panel's while it shows (HudCursor.h).
-	const bool shown = !escape && IFace_IsActive(kWINDOW + 1);
+	const bool tuner = !escape && IFace_IsActive(kWINDOW + 1), prefs = !escape && vrv::gameprefs::Shown();
+	const bool shown = tuner || prefs;
 	vrv::hudcursor::Show(shown);
 	int px = 0, py = 0, width = 0, height = 0;
 	while(vrv::hudcursor::TakeClick(px, py, width, height))
-		if(shown) Click(s, px, py, width, height);
-	if(shown) Keyboard(s, keys);
+	{
+		if(tuner) Click(s, px, py, width, height);
+		else if(prefs) Go(s, vrv::gameprefs::Click(px, py, width, height));
+	}
+	if(tuner) Keyboard(s, keys);
 	else for(int &h : s.held) h = 0;
-	if(shown) ShowStyle();
+	if(prefs) Go(s, vrv::gameprefs::Keyboard(keys));
+	// Page Up and Page Down: the page before and after, round.
+	const bool pageKeys[2] = { keys.pageUp, keys.pageDown };
+	for(int i = 0; i < 2; ++i)
+	{
+		if(shown && pageKeys[i] && !s.pageKeys[i]) ShowPage(s, (s.page + (i ? 1 : kPAGES - 1)) % kPAGES);
+		s.pageKeys[i] = pageKeys[i];
+	}
+	if(tuner) ShowStyle();
 	const int code = IFace_GetInteger(kPRESS_VAR);
 	if(code)
 	{
 		IFace_SetInteger(kPRESS_VAR, 0);
 		Press(s, code);
 	}
+	Go(s, vrv::gameprefs::Tick());
 	// The target's bars where the view is now (WorkshopBootstrap.h).
 	FollowTargetView();
 }

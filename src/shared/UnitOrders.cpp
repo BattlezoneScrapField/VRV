@@ -160,6 +160,7 @@ static const int kVK_COMMA = 0xBC;
 static const int kVK_PERIOD = 0xBE; // Ctrl+.: the HUD layout panel (HudTunerHost.h)
 // The HUD layout panel's keys while it shows.
 static const int kVK_LEFT = 0x25, kVK_UP = 0x26, kVK_RIGHT = 0x27, kVK_DOWN = 0x28, kVK_RETURN = 0x0D, kVK_BACK = 0x08;
+static const int kVK_PRIOR = 0x21, kVK_NEXT = 0x22; // Page Up and Page Down: its pages
 static const int kVK_SHIFT = 0x10;
 static const int kVK_CONTROL = 0x11;
 static const float kCTRL_NAV_SECONDS = 4.0f;
@@ -817,6 +818,8 @@ void UnitOrders::RefreshEscape(void)
 		keys.right = held(kVK_RIGHT);
 		keys.enter = held(kVK_RETURN);
 		keys.back = held(kVK_BACK);
+		keys.pageUp = held(kVK_PRIOR);
+		keys.pageDown = held(kVK_NEXT);
 		vrv::hudtune::Update(keys);
 	}
 	// The objective box's and the scoreboard's switches for the next start (HudBoxes.h).

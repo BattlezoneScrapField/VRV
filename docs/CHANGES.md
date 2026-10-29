@@ -2,6 +2,32 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Settings pages of Ctrl+.** (T-494): the HUD layout panel has tabs
+  (*Layout*, *HUD colours*, *Teams, view*, *Start-up*; Page Up/Down too)
+  in its bottom line. *HUD colours*: 14 presets (Standard, Dark, Black,
+  Light, Grey, Gold, Yellow, Green, Red, Cyan, Orange, Purple, Ice, Invert),
+  a hue shift or one hue for all, saturation, the backgrounds' brightness,
+  a red, green and blue tint, and which parts take them (command panel,
+  unit groups, gauges, chat and scores, menus), with a preview of each part
+  now and after. The game copies a colour group into a control as it makes
+  it and makes the HUD before the mission DLL (seen in play: a group
+  defined again changed only controls made after it), so the HUD has the
+  colours from the next mission, a restart too: VRV writes the game's
+  `bzgame_init.cfg` with the player's groups after the game's into
+  `<profile>\Runtime\Colours`, and a stream over the game's files (made by
+  the main menu's Options screen and at a mission's end) gives it to the
+  next mission (`GamePrefs.h`). *Teams, view*: the game's team colours
+  (off, a colour a player, a colour a team; `game.teamcolors`) and the
+  view's range (`gameprefs.VisibilityMult`, `MaxVisibility`, the fog's) at
+  once and again at each mission's start; team A's and B's colours and the
+  mixed free-for-all colours from the next start. *Start-up*: settings the
+  game reads as it starts (FPS, version, Alt+Tab pause and sound, 3D sound,
+  chat times, AI kill lines, histogram, scores, clearing chat, restart
+  notes, the eight sound faders) into the profile's `addon\LocalPrefs.ini`
+  under VRV's colour limit (`VrvPreferences.h` kSTART_MARK); DopplerScaler
+  is left out, the game takes it only in private testing builds. Values in
+  `VRV-prefs.txt`. `docs\iface\GAMEPREFS.md` (`tools\Get-GamePrefs.py`)
+  lists all 248 settings of 2.0.185's `GamePrefs.ini` and which VRV offers.
 - **Mirrored UI** (T-504): vacuum34's mirrored HUD (Workshop 3716234543)
   as the BZ1 User Interface switch's third choice, a card of its own on the
   VRV Extras page (tabs now *HUD and look*, *Sound, radar, more*): the base
