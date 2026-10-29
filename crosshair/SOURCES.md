@@ -35,13 +35,13 @@ DirectXTex 2026.5.8.1 in `tools\DirectXTex`).
 
 | Reticle | Source PNG here (from `_VACUI\reticles`) | 0.6 file (sha256, 12) | Built by VRV (sha256, 12) |
 |---|---|---|---|
-| ir_cann | `ir_cann1.png`, 14.05.2026 00:21 | ir_cann.dds `a3c497c4950c` | `a3c497c4950c`, the same |
+| ir_cann | `ir_cann1.png`, 14.05.2026 00:21 | ir_cann.dds `a3c497c4950c` | `840b2b0780eb`, kept in its sprites (T-511) |
 | ir_com | `ir_com1.png`, 13.05.2026 02:21 | ir_com1.dds `98dc1d02cf4c` | `98dc1d02cf4c`, the same as ir_com1.dds |
 | ir_horn | `ir_horn1.png`, 13.05.2026 03:41 | ir_horn.dds `036be20d59ab` | `036be20d59ab`, the same |
 | ir_mag | none: the 0.6 file decoded (top level, RGBA) | ir_mag.dds `18ff06f2b35c` (BC7, 10 mipmaps, 06.05.2026) | `e27dff388faa`, BC7: same pixels, other bytes |
 | ir_mort | none: the 0.6 file decoded | ir_mort.dds `1a10aff46bd6` (BC7, 04.05.2026) | `ec1c3f9f36f0`, BC7: same pixels |
 | ir_rckt | `ir_rckt1.png`, 14.05.2026 00:17 | ir_rckt.dds `d362a522246a` | `d362a522246a`, the same |
-| ir_shad | `ir_shad1.png`, 13.05.2026 23:32 | ir_shad.dds `23d6734697bf` | `23d6734697bf`, the same |
+| ir_shad | `ir_shad1.png`, 13.05.2026 23:32 | ir_shad.dds `23d6734697bf` | `f301322a2d3d`, kept in its sprites (T-511) |
 | sr_cann | `sr_cann1.png`, 13.05.2026 23:49 | sr_cann.dds `319cb165adc7` | `319cb165adc7`, the same |
 | sr_mort | none: the 0.6 file decoded | sr_mort.dds `debb82bf1ecf` (BC7, 04.05.2026) | `37c65fd98080`, BC7: same pixels |
 | sr_rcksp | none: the 0.6 file decoded | sr_rcksp.dds `8ea3ac7814dc` (BC7, 05.05.2026) | `d7e5bf1559a4`, BC7: same pixels |
@@ -62,6 +62,15 @@ Notes for 1.0:
   here is the 0.6 file decoded; VRV keeps them BC7 with all mipmaps
   (`$Bc7Sets` in New-CrosshairPack.ps1), and they decode to the same pixels.
   Once the owner's drawing files turn up, put them here instead.
+- **ir_cann, ir_shad** (T-511, 29.10.2026): the game draws a reticle from
+  its sprite rectangle (`interface\sprite.stb`), so art past it shows in the
+  neighbouring reticle. gplstab's spikes were 130 texels across in a 128
+  cell: the left tip (x 127, y 62..65) stood in gatstab's right edge (the
+  owner's screenshot), the right tip in gspstab, the bottom tip in gminigun;
+  the sheet's own edge already cut the top one. Cut at the cell on all sides
+  (12 texels), so it stays symmetric. gshadow.A's glow ran 4 texels
+  (x 252..255, y 172..225) into gshadow.1's cell: cleared (102 texels). The
+  other pixels are the owner's.
 - Some shapes resemble fluxord's pack in `_CROSHAIRING` (circles with ticks,
   triangles). If any was made from it, CC-BY-SA 3.0 asks for fluxord's
   credit and the same licence for those pictures: for the owner to confirm
@@ -149,16 +158,25 @@ pack (`_CROSHAIRING`, 05.05.2026); see the note on fluxord above.
 
 | Reticle | Published file (sha256, 12) | Built by VRV (sha256, 12) |
 |---|---|---|
-| ir_cann | ir_cann.dds `f01149ff4bfd` (BGRA8 sRGB, no mipmaps) | `fbdff5181712`, BC1 |
+| ir_cann | ir_cann.dds `f01149ff4bfd` (BGRA8 sRGB, no mipmaps) | `dc17c72a84e6`, BC1, row 3 moved (T-511) |
 | ir_com | ir_com.dds `b4b69d1e1097` (BGRA8 sRGB, no mipmaps) | `0d3f1ec88f7b`, BC7 (soft edges) |
 | ir_horn | none: the mod leaves it to the game | none, the game's own |
 | ir_mag | ir_mag.dds `4bdc88f741a0` (BGRA8 sRGB, no mipmaps) | `02aa29c98bef`, BC1 |
 | ir_mort | ir_mort.dds `c903bdb05cc6` (BGRA8 sRGB, no mipmaps) | `6d890482ea0a`, BC1 |
-| ir_rckt | ir_rckt.dds `2b77b04f18b9` (BGRA8 sRGB, no mipmaps) | `15318cc70df0`, BC1 |
+| ir_rckt | ir_rckt.dds `2b77b04f18b9` (BGRA8 sRGB, no mipmaps) | `2517a632fe22`, BC1, gjax moved (T-511) |
 | ir_shad | ir_shad.dds `b1408371db75` (BGRA8 sRGB, no mipmaps) | `5ae4a997e9f7`, BC7 (soft edges) |
-| sr_cann | sr_cann.dds `424095517c98` (BGRA8 sRGB, no mipmaps) | `1f0761bd84c3`, BC1 |
-| sr_mort | sr_mort.dds `1496ff953251` (BGRA8 sRGB, no mipmaps) | `9c32b191c134`, BC1 |
+| sr_cann | sr_cann.dds `424095517c98` (BGRA8 sRGB, no mipmaps) | `2390e922cb1d`, BC1, row 3 moved (T-511) |
+| sr_mort | sr_mort.dds `1496ff953251` (BGRA8 sRGB, no mipmaps) | `e076aa1c46c6`, BC1, gstatic moved (T-511) |
 | sr_rcksp | sr_rcksp.dds `97614dfa1b26` (BGRA8 sRGB, no mipmaps) | `95d00a9e9b3f`, BC1 |
+
+T-511 (29.10.2026): art standing one texel past its sprite rectangle lost
+that row and showed it in the reticle below. Moved up a texel, every pixel
+kept: the row-3 crosses of ir_cann and sr_cann (y 258..384 to 257..383, now
+centred in x and y like the rows above), gjax.0/.1 of ir_rckt (y 257..384
+to 256..383) and gstatic.0/.1 of sr_mort (y 1..128 to 0..127; no sprite
+below, the row was only cut off). Art that crosses a cell border on purpose
+(the two-cell gjax and gstatic designs, the crosses of *Crosshair Reticles
+2*) stays. Test-Crosshair checks every sheet against `sprite.stb`.
 
 ## vac34_crosshair_reticles_2
 

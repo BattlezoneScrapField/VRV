@@ -2,12 +2,13 @@
 without the game in the debug and the release build; each pack's sources in
 crosshair\ build into exactly the files the item carries, its preview too
 (tools/New-CrosshairPack.ps1), and crosshair\SOURCES.md records each one;
+each reticle's art stays in its sprite rectangle of the game's sprite table;
 the package lists them; the Esc menu's VRV Crosshair page, opened from VRV
 Screen, picks a pack, shows the reticles now and the picked pack's, and
 resets to the game's own; the DLL carries the page and the packs into the
 profile. #>
 [CmdletBinding()]
-param()
+param([string]$Game = $(if ($env:BZCC_DIR) { $env:BZCC_DIR } else { 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R' }))
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 function Assert([bool]$Ok, [string]$Text) { if (-not $Ok) { throw "FAIL: $Text" }; $script:checks++ }
@@ -37,6 +38,92 @@ try {
 	$reticles = @($list | Where-Object { $_ -like 'reticle *' } | ForEach-Object { $_.Substring(8) })
 	$packs = @($list | Where-Object { $_ -like 'pack *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Name = $p[1]; Prefix = $p[2]; Reticles = @($p | Select-Object -Skip 3) } })
 	Assert ($reticles.Count -eq 10 -and $packs.Count -ge 1) "the DLL lists its reticles and packs ($($reticles.Count), $($packs.Count))."
+
+	# The game draws a reticle from its sprite rectangle of the sheet
+	# (interface\sprite.stb): art a few texels past it shows in the
+	# neighbouring reticle (T-511: gplstab's tip in AT-Stab's edge) or is cut
+	# off. Deeper crossings are designs (two-cell reticles, crosses meeting at
+	# a border).
+	$table = Join-Path $Game 'bz2r_res\interface\sprite.stb'
+	if (Test-Path -LiteralPath $table) {
+		$bytes = [IO.File]::ReadAllBytes($table)
+		$sprites = @(for ($at = 0; $at + 56 -le $bytes.Length; $at += 56) {
+			$sheet = [Text.Encoding]::ASCII.GetString($bytes, $at + 32, 8).Split([char]0)[0]
+			$u, $v, $w, $h, $tw = 40, 42, 44, 46, 48 | ForEach-Object { [int][BitConverter]::ToUInt16($bytes, $at + $_) }
+			if ($reticles -notcontains $sheet -or $w -lt 16 -or $h -lt 16) { continue } # dot, sight: inside another's cell
+			$k = 512 / $tw
+			[pscustomobject]@{ Sheet = $sheet; Name = [Text.Encoding]::ASCII.GetString($bytes, $at, 32).Split([char]0)[0]
+				Box = @([Math]::Floor($u * $k), [Math]::Floor($v * $k), ([Math]::Floor(($u + $w) * $k) - 1), ([Math]::Floor(($v + $h) * $k) - 1)) }
+		})
+		Assert (@($reticles | Where-Object { $sprites.Sheet -notcontains $_ }).Count -eq 0) 'sprite.stb has every reticle''s sprites.'
+		Add-Type -AssemblyName System.Drawing
+		if (-not ('ReticleBleed' -as [type])) {
+			Add-Type -TypeDefinition @'
+public static class ReticleBleed {
+	// Pieces of art (alpha > 0, 8-connected) mostly in one sprite's
+	// rectangle (or outside all) that stand at most Depth texels past it. P:
+	// BGRA rows of a Side x Side sheet; Boxes: x0, y0, x1, y1 a sprite,
+	// inclusive.
+	public static string[] Find(byte[] p, int side, int[] boxes, string[] names, int depth) {
+		int n = side * side, count = boxes.Length / 4;
+		int[] owner = new int[n], label = new int[n], queue = new int[n];
+		for (int i = 0; i < n; i++) owner[i] = -1;
+		for (int s = 0; s < count; s++)
+			for (int y = boxes[4 * s + 1]; y <= boxes[4 * s + 3]; y++)
+				for (int x = boxes[4 * s]; x <= boxes[4 * s + 2]; x++) owner[y * side + x] = s;
+		var found = new System.Collections.Generic.List<string>();
+		int piece = 0;
+		for (int start = 0; start < n; start++) {
+			if (p[4 * start + 3] == 0 || label[start] != 0) continue;
+			int head = 0, tail = 0;
+			label[start] = ++piece; queue[tail++] = start;
+			while (head < tail) {
+				int at = queue[head++], cx = at % side, cy = at / side;
+				for (int y = System.Math.Max(0, cy - 1); y <= System.Math.Min(side - 1, cy + 1); y++)
+					for (int x = System.Math.Max(0, cx - 1); x <= System.Math.Min(side - 1, cx + 1); x++) {
+						int k = y * side + x;
+						if (p[4 * k + 3] != 0 && label[k] == 0) { label[k] = piece; queue[tail++] = k; }
+					}
+			}
+			int[] votes = new int[count + 1];
+			for (int i = 0; i < tail; i++) votes[owner[queue[i]] + 1]++;
+			int keep = 0;
+			for (int o = 1; o <= count; o++) if (votes[o] > votes[keep]) keep = o;
+			// Index 0 counts texels outside every sprite: a reticle's art there
+			// is cut off at its edge.
+			for (int o = 0; o <= count; o++) {
+				if (o == keep || votes[o] == 0) continue;
+				int x0 = side, y0 = side, x1 = -1, y1 = -1;
+				for (int i = 0; i < tail; i++) {
+					if (owner[queue[i]] != o - 1) continue;
+					int x = queue[i] % side, y = queue[i] / side;
+					x0 = System.Math.Min(x0, x); x1 = System.Math.Max(x1, x); y0 = System.Math.Min(y0, y); y1 = System.Math.Max(y1, y);
+				}
+				if (System.Math.Min(x1 - x0, y1 - y0) + 1 <= depth)
+					found.Add((keep > 0 ? names[keep - 1] : "art outside the sprites") + (o > 0 ? " stands in " + names[o - 1] : " is cut off") + " at x " + x0 + ".." + x1 + " y " + y0 + ".." + y1);
+			}
+		}
+		return found.ToArray();
+	}
+}
+'@
+		}
+		foreach ($pack in $packs) {
+			foreach ($reticle in $pack.Reticles) {
+				$bitmap = New-Object System.Drawing.Bitmap (Join-Path $repo "crosshair\$($pack.Name)\$reticle.png")
+				try {
+					$data = $bitmap.LockBits((New-Object System.Drawing.Rectangle 0, 0, $bitmap.Width, $bitmap.Height), [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+					$pixels = New-Object byte[] ($data.Stride * $bitmap.Height)
+					[Runtime.InteropServices.Marshal]::Copy($data.Scan0, $pixels, 0, $pixels.Length)
+					$bitmap.UnlockBits($data)
+					Assert ($bitmap.Width -eq 512 -and $bitmap.Height -eq 512 -and $data.Stride -eq 2048) "$($pack.Name)'s $reticle.png is a 512 x 512 sheet."
+				} finally { $bitmap.Dispose() }
+				$mine = @($sprites | Where-Object { $_.Sheet -eq $reticle })
+				$found = [ReticleBleed]::Find($pixels, 512, [int[]]@($mine | ForEach-Object { $_.Box }), [string[]]@($mine | ForEach-Object { $_.Name }), 4)
+				Assert ($found.Count -eq 0) "$($pack.Name)'s $reticle keeps every reticle in its sprite ($($found -join '; '))."
+			}
+		}
+	} else { Write-Host "Crosshair: no game at $Game, the reticles' art not checked against its sprite table." }
 
 	# The sources build into exactly the item's files.
 	$built = Join-Path $work 'built'
