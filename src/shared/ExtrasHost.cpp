@@ -171,6 +171,24 @@ bool Project(const int choice[kSWITCH_COUNT])
 	return ok && whole;
 }
 
+// The tab's page of cards (vrv_escape_extras.cfg Page<N>), the other
+// hidden. Showing the page shows every child again, so this runs on every
+// tick the page is up and changes only what differs (as the crosshair
+// page's ShowPick).
+void ShowPage()
+{
+	if(!IFace_IsActive("VrvEscapeExtras")) return;
+	const int page = IFace_GetInteger(kPAGE_VAR);
+	for(int p = 0; p < kPAGE_COUNT; ++p)
+	{
+		char name[64];
+		sprintf_s(name, "VrvEscapeExtras.Extras.Page%d", p);
+		const bool shown = IFace_IsActive(name);
+		if(p == page && !shown) IFace_Activate(name);
+		else if(p != page && shown) IFace_Deactivate(name);
+	}
+}
+
 } // namespace
 
 void Begin()
@@ -190,6 +208,7 @@ void Update()
 		VrvLog("Extras: %s (VRV-extras.txt)", Summary(s.choice).c_str());
 		return;
 	}
+	ShowPage();
 	bool any = false;
 	for(int i = 0; i < kSWITCH_COUNT; ++i) any = any || s.choice[i];
 	if(any && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
@@ -252,8 +271,16 @@ void LogState(const char *phase)
 	std::string vars, file = ReadAll(ChoicesFile());
 	for(int s = 0; s < kSWITCH_COUNT; ++s) vars += std::string(s ? " " : "") + std::to_string(IFace_GetInteger(Var(s).c_str()));
 	for(char &c : file) if(c == '\r' || c == '\n') c = '/';
-	VrvLog("TEST extras %s: switches %s, page %d, VRV-extras.txt '%s'; %d file(s) in addon\\VRV Extras, %d of %d wanted as VRV's (%d silent sounds, %d left to other folders)", phase,
-		vars.c_str(), IFace_IsActive("VrvEscapeExtras") ? 1 : 0, file.c_str(), copies, same, static_cast<int>(wanted.size()), sounds, left);
+	std::string pages;
+	for(int p = 0; p < kPAGE_COUNT; ++p)
+	{
+		char name[64];
+		sprintf_s(name, "VrvEscapeExtras.Extras.Page%d", p);
+		pages += IFace_IsActive(name) ? '1' : '0';
+	}
+	VrvLog("TEST extras %s: switches %s, page %d (tab %d, cards shown %s), radar %d, boxes %d %d, VRV-extras.txt '%s'; %d file(s) in addon\\VRV Extras, %d of %d wanted as VRV's (%d silent sounds, %d left to other folders)", phase,
+		vars.c_str(), IFace_IsActive("VrvEscapeExtras") ? 1 : 0, IFace_GetInteger(kPAGE_VAR), pages.c_str(), IFace_GetInteger("vrv.extras.radar"),
+		IFace_GetInteger("vrv.boxes.objective"), IFace_GetInteger("vrv.boxes.stats"), file.c_str(), copies, same, static_cast<int>(wanted.size()), sounds, left);
 }
 
 void Set(const char *set)
@@ -262,6 +289,13 @@ void Set(const char *set)
 	{
 		for(int s = 0; s < kSWITCH_COUNT; ++s) IFace_ConsoleCmd((Var(s) + " 0").c_str()); // as the page's Reset to default
 		return;
+	}
+	// The cards of other pages' switches: the radar style, the boxes.
+	for(const char *var : { "vrv.extras.radar", "vrv.boxes.objective", "vrv.boxes.stats" })
+	{
+		const std::string key = std::string(strrchr(var, '.') + 1) + "=";
+		const char *at = strstr(set, key.c_str());
+		if(at) IFace_SetInteger(var, atoi(at + key.size()));
 	}
 	for(int s = 0; s < kSWITCH_COUNT; ++s)
 	{
@@ -293,16 +327,19 @@ void TestTick()
 	if(s_Step == 0 && s_Ticks > 400) { LogState("start"); Signal("shot-x0"); Signal("esc"); s_Step = 1; }
 	else if(s_Step == 1 && s_Ticks > 480) { IFace_ConsoleCmd("script.vrv.escape.openextras"); s_Step = 2; }
 	else if(s_Step == 2 && s_Ticks > 540) { LogState("page"); Signal("shot-x1"); s_Step = 3; }
-	else if(s_Step == 3 && s_Ticks > 600)
+	// The second tab's cards, as its radio button shows them.
+	else if(s_Step == 3 && s_Ticks > 570) { IFace_SetInteger(kPAGE_VAR, 1); s_Step = 4; }
+	else if(s_Step == 4 && s_Ticks > 600) { LogState("page 2"); Signal("shot-x1b"); s_Step = 5; }
+	else if(s_Step == 5 && s_Ticks > 630)
 	{
 		char set[128] = "";
 		size_t size = 0;
 		if(getenv_s(&size, set, sizeof(set), "VRV_EXTRAS_SET") == 0) Set(set);
-		s_Step = 4;
+		s_Step = 6;
 	}
-	else if(s_Step == 4 && s_Ticks > 660) { LogState("set"); Signal("shot-x2"); s_Step = 5; }
-	else if(s_Step == 5 && s_Ticks > 720) { IFace_ConsoleCmd("script.vrv.escape.opengame"); Signal("esc2"); s_Step = 6; }
-	else if(s_Step == 6 && s_Ticks > 800) { LogState("end"); Signal("shot-x3"); Signal("done"); s_Step = 99; }
+	else if(s_Step == 6 && s_Ticks > 690) { LogState("set"); Signal("shot-x2"); s_Step = 7; }
+	else if(s_Step == 7 && s_Ticks > 750) { IFace_ConsoleCmd("script.vrv.escape.opengame"); Signal("esc2"); s_Step = 8; }
+	else if(s_Step == 8 && s_Ticks > 830) { LogState("end"); Signal("shot-x3"); Signal("done"); s_Step = 99; }
 }
 #endif
 

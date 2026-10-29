@@ -50,6 +50,15 @@ static inline int Choices(int s)
 static inline std::string Var(int s) { return std::string("vrv.extras.") + kSWITCHES[s].name; }
 static inline int Clamp(int s, int value) { return value >= 0 && value < Choices(s) ? value : 0; }
 
+// The page shows each of vacuum34's mods VRV carries as a card with the
+// mod's own Workshop picture (T-495, tools/New-ModPreviews.ps1): the
+// switches' choices here, the radar styles (HudTuner.h), the objective box
+// and scoreboard (HudBoxes.h), the crosshair packs' page and the map pack.
+// The cards stand on pages of eight, the tab's page shown (Page<N> of the
+// page's file, ExtrasHost.cpp ShowPage).
+static const char *const kPAGE_VAR = "vrv.extras.page";
+static const int kPAGE_COUNT = 2;
+
 // VRV's copies: the folder under the profile's addon.
 static const wchar_t *const kFOLDER = L"VRV Extras";
 

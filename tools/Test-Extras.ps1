@@ -152,7 +152,8 @@ try {
 
 	# The sources as published (extras\SOURCES.md).
 	$sources = [IO.File]::ReadAllText((Join-Path $repo 'extras\SOURCES.md')).Replace("`r`n", "`n")
-	foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $repo 'extras') -Directory) {
+	# A folder a mod; previews holds the page's cards' pictures (FOLDER.md).
+	foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $repo 'extras') -Directory | Where-Object { $_.Name -cne 'previews' }) {
 		$at = $sources.IndexOf("`n## $($folder.Name)`n")
 		Assert ($at -ge 0) "extras\SOURCES.md records $($folder.Name)."
 		$section = $sources.Substring($at + 1)
@@ -174,26 +175,85 @@ try {
 	Remove-Item -LiteralPath $work -Recurse -Force
 }
 
-# The page: a row a switch, a radio button a choice, Reset to default, back
-# to VRV Screen and Play; VRV Screen opens it, the main menu's copy of VRV
-# Screen has no mission DLL to open it.
+# The page (T-495): cards with the mods' Workshop pictures on pages a tab
+# each, a card's radio buttons a choice of a switch (every choice has its
+# card), the radar styles' and the boxes' cards, the crosshair page's;
+# Reset to default, back to VRV Screen and Play; VRV Screen opens it, the
+# main menu's copy of VRV Screen has no mission DLL to open it.
 $escape = Join-Path $repo 'mod\Data\Config\Escape'
 $page = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_extras.cfg'))
 Assert ($page.Contains('CreateControl("VrvEscapeExtras", "WINDOW")') -and $page.Contains('Title("VRV Extras");') -and $page.Contains('CreateControl("Extras", "WINDOW")')) 'the page is VrvEscapeExtras, VRV Extras.'
-for ($s = 0; $s -lt $switches.Count; $s++) {
-	for ($c = 0; $c -lt $switches[$s].Choices; $c++) {
-		Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Switch' + $s + 'Choice' + $c + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.extras\.' + $switches[$s].Name + '"\);\s*Value\(' + $c + '\);')) "the page's Switch${s}Choice$c picks $($switches[$s].Name) $c."
+$extrasHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\Extras.h'))
+$pageCount = [int][regex]::Match($extrasHeader, 'kPAGE_COUNT = (\d+);').Groups[1].Value
+Assert ($pageCount -ge 2 -and $extrasHeader.Contains('kPAGE_VAR = "vrv.extras.page"')) 'Extras.h names the pages and their variable.'
+for ($p = 0; $p -lt $pageCount; $p++) {
+	Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Tab' + $p + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.extras\.page"\);\s*Value\(' + $p + '\);')) "the tab $p shows page $p."
+	Assert ($page.Contains("CreateControl(`"Page$p`", `"WINDOW`")") -and $page.Contains("} // Page$p")) "the page has its cards' page $p."
+}
+Assert (-not $page.Contains("CreateControl(`"Page$pageCount`"")) 'no page without its tab.'
+# A card's On or Off: its variable and value, on one line.
+function CardPicks([string]$Var, [int]$Value) { [regex]::IsMatch($page, '(?m)CreateControl\("Card\d+(On|Off)", "BUTTON"\) \{[^\r\n]*"RADIO"[^\r\n]*UseVar\("' + [regex]::Escape($Var) + '"\); Value\(' + $Value + '\);') }
+foreach ($s in $switches) {
+	Assert (CardPicks "vrv.extras.$($s.Name)" 0) "a card puts $($s.Name) back to the game's own."
+	for ($c = 1; $c -lt $s.Choices; $c++) { Assert (CardPicks "vrv.extras.$($s.Name)" $c) "a card picks $($s.Name) $c." }
+}
+$hudTuner = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTuner.h'))
+$styles = @([regex]::Matches([regex]::Match($hudTuner, '(?s)kSTYLES\[\] = \{(.*?)\n\};').Groups[1].Value, '\{ "([A-Za-z0-9]+)", ') | ForEach-Object { $_.Groups[1].Value })
+Assert ($hudTuner.Contains('kPICK_VAR = "vrv.extras.radar"') -and $styles[1] -eq 'Grey' -and $styles[2] -eq 'BZ1') 'the radar cards pick HudTuner.h''s Grey and BZ1 styles.'
+foreach ($v in 0, 1, 2) { Assert (CardPicks 'vrv.extras.radar' $v) "a radar card picks style $v ($($styles[$v]))." }
+Assert ((CardPicks 'vrv.boxes.objective' 0) -and (CardPicks 'vrv.boxes.objective' 1) -and (CardPicks 'vrv.boxes.stats' 0) -and (CardPicks 'vrv.boxes.stats' 1)) 'NO CHAT and NO CHAT&STATS switch the boxes, 1 shown.'
+$stats = [regex]::Match($page, '(?m)CreateControl\("(Card\d+)On", "BUTTON"\) \{[^\r\n]*UseVar\("vrv\.boxes\.stats"\); Value\(0\); NotifyParent\("Button::Select", "(Card\d+Also)"\); \}')
+Assert ($stats.Success -and $page.Contains("OnEvent(`"$($stats.Groups[2].Value)`") { Cmd(`"vrv.boxes.objective 0`"); }")) 'NO CHAT&STATS On hides the chat box too, as the mod.'
+Assert ($page.Contains('Cmd("script.vrv.escape.opencrosshair");') -and $page.Contains('Text("Crosshair >>");')) 'the crosshair card opens VRV Crosshair.'
+$reset = 'OnEvent("Reset") { ' + ((@($switches | ForEach-Object { "Cmd(`"vrv.extras.$($_.Name) 0`");" }) + 'Cmd("vrv.extras.radar 0");', 'Cmd("vrv.boxes.objective 1");', 'Cmd("vrv.boxes.stats 1");') -join ' ') + ' }'
+Assert ($page.Contains($reset) -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back for every card.'
+Assert ($page.Contains('OnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }') -and $page.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'the page goes back to VRV Screen and to Play.'
+Assert ($page.Contains('counts from the next start of the game')) 'the page says a choice counts from the next start.'
+$inner = [int][regex]::Match($page, 'CreateControl\("Extras", "WINDOW"\)\s*\{\s*Position\(\d+, \d+\);\s*Size\(660, (\d+)\);').Groups[1].Value
+Assert ($inner -gt 0 -and $inner + 45 -le 365) 'the page is no taller than VRV Crosshair.'
+# Every control in its window: the page's own in the page, a card's in its
+# cards' page (a button's frame 4 units outside its size).
+$cardsAt = [regex]::Match($page, '(?s)CreateControl\("Page0", "WINDOW"\)\s*\{\s*Position\(0, (\d+)\);\s*Size\(660, (\d+)\);')
+Assert ($cardsAt.Success -and [int]$cardsAt.Groups[1].Value + [int]$cardsAt.Groups[2].Value -le $inner) 'the cards'' pages stay inside the page.'
+$cardsH = [int]$cardsAt.Groups[2].Value
+foreach ($m in [regex]::Matches($page, '(?m)CreateControl\("Card\d+\w+", "(\w+)"\) \{[^\r\n]*?Position\((\d+), (\d+)\); Size\((\d+), (\d+)\);(?:[^\r\n]*BorderSize\((\d+)\))?')) {
+	$b = if ($m.Groups[6].Success) { [int]$m.Groups[6].Value } else { 0 }
+	Assert ([int]$m.Groups[2].Value - $b -ge 0 -and [int]$m.Groups[2].Value + [int]$m.Groups[4].Value + $b -le 660 -and [int]$m.Groups[3].Value - $b -ge 0 -and [int]$m.Groups[3].Value + [int]$m.Groups[5].Value + $b -le $cardsH) 'every card''s control stays inside its page.'
+}
+$head = $page.Substring($page.IndexOf('CreateControl("ExtrasTitle"'), $page.IndexOf('CreateControl("Page0"') - $page.IndexOf('CreateControl("ExtrasTitle"'))
+foreach ($m in [regex]::Matches($head + $page.Substring($page.IndexOf('} // Page' + ($pageCount - 1))), '(?s)Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
+	Assert ([int]$m.Groups[1].Value + [int]$m.Groups[3].Value -le 660 -and [int]$m.Groups[2].Value + [int]$m.Groups[4].Value -le $inner) 'every control stays inside the page.'
+}
+# The cards' pictures: vacuum34's own Workshop previews (New-ModPreviews.ps1),
+# a kept 256 x 256 PNG each, the item's DDS BC7 sRGB with every mip, and the
+# folder holds the cards' only.
+$pictures = @([regex]::Matches($page, 'Image\("vrv_preview_([a-z0-9_]+)\.dds", 0, 0, 256, 256\); ColorGroup\("GROUPICON"\);') | ForEach-Object { $_.Groups[1].Value })
+Assert ($pictures.Count -ge 14 -and @($pictures | Select-Object -Unique).Count -eq $pictures.Count) "every card has a picture of its own ($($pictures.Count))."
+$previews = Join-Path $repo 'mod\Data\Previews'
+Assert (@(Get-ChildItem -LiteralPath $previews -File).Count -eq $pictures.Count) 'mod\Data\Previews holds the cards'' pictures only.'
+Add-Type -AssemblyName System.Drawing
+foreach ($key in $pictures) {
+	$dds = [IO.File]::ReadAllBytes((Join-Path $previews "vrv_preview_$key.dds"))
+	Assert ([BitConverter]::ToInt32($dds, 12) -eq 256 -and [BitConverter]::ToInt32($dds, 16) -eq 256 -and [BitConverter]::ToInt32($dds, 28) -eq 9 -and [Text.Encoding]::ASCII.GetString($dds, 84, 4) -eq 'DX10' -and [BitConverter]::ToInt32($dds, 128) -eq 99) "the picture $key is 256 x 256 BC7 sRGB with every mip."
+	$png = Join-Path $repo "extras\previews\$key.png"
+	Assert (Test-Path -LiteralPath $png) "the picture $key is kept as its PNG."
+	$image = [Drawing.Image]::FromFile($png)
+	try { Assert ($image.Width -eq 256 -and $image.Height -eq 256) "the kept $key.png is 256 x 256." } finally { $image.Dispose() }
+}
+Assert (@(Get-ChildItem -LiteralPath (Join-Path $repo 'extras\previews') -File).Count -eq $pictures.Count) 'extras\previews keeps the cards'' pictures only.'
+$package = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') | ForEach-Object { $_.Relative })
+foreach ($key in $pictures) { Assert ($package -contains "Data/Previews/vrv_preview_$key.dds") "the package carries the picture $key." }
+# The owner's folder, entry by entry (extras\FOLDER.md): every entry has its
+# line, and where it is in VRV; a card each mod VRV carries.
+$folderText = [IO.File]::ReadAllText((Join-Path $repo 'extras\FOLDER.md')).Replace("`r`n", "`n")
+$owner = 'V:\___VAC\_BATTLEZONE\___vacuum34'
+if (Test-Path -LiteralPath $owner) {
+	foreach ($entry in Get-ChildItem -LiteralPath $owner -Force) {
+		Assert ([regex]::IsMatch($folderText, "(?m)^\| ``$([regex]::Escape($entry.Name))`` \| [^|]+ \| [^|]+ \|$")) "extras\FOLDER.md has $($entry.Name)."
 	}
 }
-$reset = 'OnEvent("Reset") { ' + (($switches | ForEach-Object { "Cmd(`"vrv.extras.$($_.Name) 0`");" }) -join ' ') + ' }'
-Assert ($page.Contains($reset) -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back for every switch.'
-Assert ($page.Contains('OnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }') -and $page.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'the page goes back to VRV Screen and to Play.'
-Assert ($page.Contains('from the next start of the game')) 'the page says a choice counts from the next start.'
-$buttons = [int][regex]::Match($page, '(?s)CreateControl\("Reset", "BUTTON"\)\s*\{[^{}]*?Position\(\d+, (\d+)\);').Groups[1].Value
-$inner = [int][regex]::Match($page, 'CreateControl\("Extras", "WINDOW"\)\s*\{\s*Position\(\d+, \d+\);\s*Size\(660, (\d+)\);').Groups[1].Value
-Assert ($buttons -gt 0 -and $buttons + 8 -le $inner) 'the buttons stay inside the page.'
-foreach ($m in [regex]::Matches($page.Substring($page.IndexOf('CreateControl("ExtrasTitle"')), '(?s)Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
-	Assert ([int]$m.Groups[1].Value + [int]$m.Groups[3].Value -le 660 -and [int]$m.Groups[2].Value + [int]$m.Groups[4].Value -le $inner) 'every control stays inside the page.'
+foreach ($m in [regex]::Matches($page, '(?m)CreateControl\("Card\d+Name", "STATIC"\) \{[^\r\n]*Text\("([^"]+)"\)')) {
+	Assert ($folderText.Contains("Extras card $($m.Groups[1].Value)")) "extras\FOLDER.md names the card $($m.Groups[1].Value)."
 }
 $screen = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_screen.cfg'))
 Assert ($screen.Contains('Text("Extras >>");') -and $screen.Contains('OnEvent("OpenExtras") { Cmd("script.vrv.escape.openextras"); }')) 'VRV Screen opens VRV Extras.'
@@ -207,7 +267,17 @@ foreach ($cfg in 'vrv_heal_vars.cfg', 'vrv_escape_orders.cfg') {
 	foreach ($s in $switches) {
 		Assert ($text.Contains("CreateInteger(`"vrv.extras.$($s.Name)`", 0);") -and $text.Contains("SetIntegerRange(`"vrv.extras.$($s.Name)`", 0, $($s.Choices - 1));")) "$cfg makes vrv.extras.$($s.Name) for each choice, the game's own by default."
 	}
+	Assert ($text.Contains('CreateInteger("vrv.extras.page", 0);') -and $text.Contains("SetIntegerRange(`"vrv.extras.page`", 0, $($pageCount - 1));")) "$cfg makes the page's tab."
+	Assert ($text.Contains('CreateInteger("vrv.extras.radar", 0);') -and $text.Contains("SetIntegerRange(`"vrv.extras.radar`", 0, $($styles.Count));")) "$cfg makes the radar cards' style, one past the styles for none."
 }
+$extrasHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ExtrasHost.cpp'))
+$update = $extrasHost.Substring($extrasHost.IndexOf("`nvoid Update()"))
+Assert ($update.Substring(0, $update.IndexOf("`n}")).Contains('ShowPage();') -and $extrasHost.Contains('sprintf_s(name, "VrvEscapeExtras.Extras.Page%d", p);')) 'each UI tick shows the tab''s cards, the other page''s hidden.'
+$tunerHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
+$tunerUpdate = $tunerHost.Substring($tunerHost.IndexOf("`nvoid Update(const Keys &keys)"))
+$tunerUpdate = $tunerUpdate.Substring(0, $tunerUpdate.IndexOf("`n}"))
+Assert ($tunerUpdate.Contains('PickFromPage(s);') -and $tunerUpdate.IndexOf('PickFromPage(s);') -lt $tunerUpdate.IndexOf('if(!s.made) return;')) 'the radar cards work before the HUD panel''s first Ctrl+.'
+Assert ($tunerHost.Contains('if(s.made) IFace_SetString(kSTATUS_VAR, line);')) 'a card''s style writes no panel variable before the panel''s file ran.'
 
 # The DLL: the page's command and its place among the pages, Begin at a
 # mission's start, Update at every UI tick, both DLLs, the escape screen runs

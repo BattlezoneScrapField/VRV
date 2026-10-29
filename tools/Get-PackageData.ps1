@@ -166,6 +166,12 @@ $relativePaths = @(
 	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Extras') -File -Force | Where-Object { $_.Name -cmatch '^vac34_ex_[a-z]+_[A-Za-z0-9_.-]+$' } |
 		Sort-Object Name | ForEach-Object { "Data/Extras/$($_.Name)" }
 	) + @(
+	# The VRV Extras page's cards' pictures (New-ModPreviews.ps1 from
+	# vacuum34's own Workshop previews, extras\previews). Test-Extras.ps1 holds
+	# the folder to exactly the cards'.
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Previews') -File -Force | Where-Object { $_.Name -cmatch '^vrv_preview_[a-z0-9_]+\.dds$' } |
+		Sort-Object Name | ForEach-Object { "Data/Previews/$($_.Name)" }
+	) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',

@@ -160,6 +160,12 @@ static inline int StyleOf(int r, int g, int b)
 // The rim's name in the game, and VRV's copy of it under the profile's addon.
 static const char *const kRIM_FILE = "ihrad00.dds";
 static const wchar_t *const kRIM_FOLDER = L"VRV Radar";
+// The VRV Extras page's radar cards (T-495, Grey Radar and BZ1 Radar): a
+// card's radio button sets the style's place in kSTYLES, VRV picks that
+// style; the colours' style is set there again as they change (on the
+// panel too), kSTYLE_COUNT for colours of no style (VRV's variables,
+// vrv_heal_vars.cfg).
+static const char *const kPICK_VAR = "vrv.extras.radar";
 
 static inline bool SameGroup(int a, int b) { return a >= 0 && b >= 0 && !strcmp(kROWS[a].group, kROWS[b].group); }
 static inline int GroupFirst(int row)

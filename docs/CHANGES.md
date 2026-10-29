@@ -2,6 +2,18 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **vacuum34's mods with pictures** (T-495): the VRV Extras page (Esc >
+  Play > Screen >> > Extras >>) shows each of vacuum34's mods VRV carries as
+  a card with the picture the owner made for its Workshop page, on two tabs:
+  *Look and sound* (BZ1 User Interface, Horizontal Gauge, Basic Cursor,
+  Blackout Background, the three group icon sets, Less Sound) and *Radar,
+  boxes, more* (Grey Radar and BZ1 Radar pick the Ctrl+. radar styles, their
+  colours at once; NO CHAT and NO CHAT&STATS the objective box and
+  scoreboard switches; Crosshair Reticles opens VRV Crosshair; the Vacuum Map
+  Pack's maps). `tools\New-ModPreviews.ps1` makes the pictures (BC7 sRGB,
+  `Data\Previews`); `extras\FOLDER.md` has every entry of the owner's
+  `___vacuum34` folder and where VRV has it. Mirrored UI (made on 2.0.206) is
+  T-504's, Ash Protocol's colours T-494's.
 - **BZ1 User Interface** (T-496): the first switch on the VRV Extras page,
   vacuum34's BZ1 look for the menus and the HUD (Workshop 3741883483), fixed
   for the 2.0.185 game. `tools\Import-BZui.py` makes `extras\bzui` from the

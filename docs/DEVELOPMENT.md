@@ -173,12 +173,21 @@ builds the copies again from `extras\` (`tools\New-Extras.ps1`, about 2 s)
 and wants the very bytes the item carries, each of Less Sound's 477 silent
 sounds in the shape it was published, Basic Cursor's arrow tip on the
 hotspot in all 16 frames, an old icon's pixels as its TGA has them, and the
-hashes `extras\SOURCES.md` records; then the VRV Extras page (a radio a
-choice, Reset to default for every switch), its button on VRV Screen, the
-variables and the DLL's wiring. In the game the scenario is `extras`
-(`ExtrasHost.cpp`): four units of the player's for the group icons, a
-screenshot of the flight, the page opened, the switches set to
-`VRV_EXTRAS_SET` (`all`, `reset`, `none` or `<switch>=<choice>,...`); VRV.log
+hashes `extras\SOURCES.md` records; then the VRV Extras page, its button on
+VRV Screen, the variables and the DLL's wiring. The page (T-495) is cards of
+vacuum34's mods on two tabs, each with the picture the owner made for its
+Workshop page (`tools\New-ModPreviews.ps1`: from `___vacuum34` into
+`extras\previews\<key>.png`, 256 x 256, and `mod\Data\Previews`, BC7 sRGB
+with every mip; without the owner's folder the kept PNGs make them again);
+the cards are `$ExtrasCards` in `New-InstantPages.ps1`, a switch's choices,
+the radar styles (`vrv.extras.radar`, HudTuner PickFromPage), the boxes,
+the crosshair page and the map pack. Test-Extras wants a card for every
+choice, every picture's shape, the controls inside their pages and
+`extras\FOLDER.md` naming every entry of the owner's folder. In the game the
+scenario is `extras` (`ExtrasHost.cpp`): four units of the player's for the
+group icons, a screenshot of the flight, the page opened on each tab, the
+switches set to `VRV_EXTRAS_SET` (`all`, `reset`, `none` or
+`<switch>=<choice>,...`, also `radar=`, `objective=`, `stats=`); VRV.log
 counts VRV's copies; the next start shows the choices (the main menu for
 Blackout Background and Basic Cursor: the game draws its cursor itself, so a
 screenshot has it).

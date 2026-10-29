@@ -27,6 +27,7 @@ struct State
 {
 	bool made = false, keyDown = false, restored = false;
 	bool behindEscape = false;   // shown when the Esc menu opened
+	int picked = -1;             // the style the Extras page's radar cards show (kPICK_VAR), -1 not yet
 	int row = 0, step = 7;       // the picked button, its line and column: +1 of the first row
 	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
 	float game[kROW_COUNT] = {}; // the game's values, for Reset
@@ -134,15 +135,39 @@ void PickStyle(State &s, int style)
 	char line[160];
 	if(!rim) snprintf(line, sizeof(line), "Radar style %s: its colours now; its rim could not be put in place (VRV.log).", st.name);
 	else snprintf(line, sizeof(line), "Radar style %s: its colours now, %s from the next start of the game.", st.name, st.rim ? "its rim" : "the game's own rim");
-	IFace_SetString(kSTATUS_VAR, line);
+	if(s.made) IFace_SetString(kSTATUS_VAR, line); // the panel's variable: there once its file ran
 	VrvLog("HUD layout: radar style %s (%d %d %d), rim %s for the next start%s", st.name, st.r, st.g, st.b, st.rim ? st.rim : "the game's", rim ? "" : " NOT written");
 }
+
+// The style the cockpit radar's colours are now, -1 for none.
+int StyleNow() { return StyleOf(IFace_GetInteger(kSTYLE_COLOURS[0]), IFace_GetInteger(kSTYLE_COLOURS[1]), IFace_GetInteger(kSTYLE_COLOURS[2])); }
 
 // The style the cockpit radar's colours are now, on the panel.
 void ShowStyle()
 {
-	const int style = StyleOf(IFace_GetInteger(kSTYLE_COLOURS[0]), IFace_GetInteger(kSTYLE_COLOURS[1]), IFace_GetInteger(kSTYLE_COLOURS[2]));
+	const int style = StyleNow();
 	IFace_SetString(kSTYLE_VAR, style >= 0 ? kSTYLES[style].name : "Own");
+}
+
+// The Extras page's radar cards (kPICK_VAR): a style the player picked
+// there is picked here; else the colours' style goes there when it changes.
+// Only a change is written: the same value again cancels the page's radio
+// press (KNOWLEDGE, native UI equal-value notify).
+void PickFromPage(State &s)
+{
+	const int now = StyleNow(), shown = now >= 0 ? now : kSTYLE_COUNT;
+	const int asked = IFace_GetInteger(kPICK_VAR);
+	if(s.picked >= 0 && asked != s.picked && asked >= 0 && asked < kSTYLE_COUNT)
+	{
+		PickStyle(s, asked);
+		s.picked = asked;
+		return;
+	}
+	if(shown != s.picked)
+	{
+		if(asked != shown) IFace_SetInteger(kPICK_VAR, shown);
+		s.picked = shown;
+	}
 }
 
 // A layout kept aside (HudTuner.h kSLOTS): Save keeps every row's value as
@@ -319,6 +344,7 @@ void Begin()
 {
 	State &s = Current();
 	s.made = s.restored = s.behindEscape = false;
+	s.picked = -1;
 }
 
 void Update(const Keys &keys)
@@ -326,6 +352,7 @@ void Update(const Keys &keys)
 	State &s = Current();
 	const bool keyDown = keys.toggle;
 	if(!s.restored) Restore(s);
+	PickFromPage(s);
 	// The Esc menu draws over the HUD but under the panel: the panel steps
 	// aside while it is open and comes back after.
 	const bool escape = IFace_GetInteger("options.entered") != 0;

@@ -1,7 +1,10 @@
 # Extras: vacuum34's small Workshop mods (T-497)
 
 VRV offers these of vacuum34's own Workshop mods as switches on the Esc menu's
-VRV Extras page (VRV Screen > Extras >>, `src/shared/Extras.h`). The files here
+VRV Extras page (VRV Screen > Extras >>, `src/shared/Extras.h`), each on a
+card with the picture the owner made for its Workshop page (T-495,
+`previews/`, `tools/New-ModPreviews.ps1`); `FOLDER.md` has every entry of the
+owner's folder and where VRV has it. The files here
 are the mods as published on the Steam Workshop (BZCC, app 624970, each item's
 `addonAssets`), the same as the owner's copies in `___vacuum34` (29.10.2026).
 `tools/New-Extras.ps1` builds VRV's copies from them into `mod/Data/Extras`
@@ -20,18 +23,21 @@ for the next start of the game.
 | `old_icons_grey` | Old Icons Grey | 3718541406 | icons | Old Grey |
 | `gauge` | Horizontal Gauge | 3716130494 | gauge | On |
 
-Not offered here, and why:
+Not switches of this list, and why:
 
 - Color Scheme Ash Protocol (3715364703): its colours are in `bzgame_init_color.cfg`,
   a file of the game's 2.0.206 that 2.0.185 does not read, and its `bzshell.cfg`
   would take the place of VRV's main menu. HUD colours are T-494's.
-- Mirrored UI and Mirrored UI No Chat No Stats: they move the HUD's boxes and
-  gauge to the other side, where VRV's own switches (VRV Screen) and bars do not.
-- NO CHAT, NO CHAT&STATS: VRV Screen's objective box and scoreboard switches (T-501).
-- Grey Radar, BZ1 Radar: the radar styles of Ctrl+. (T-500).
-- The reticle mods: VRV Crosshair (T-498).
+- Mirrored UI and Mirrored UI No Chat No Stats: made on the game's 2.0.206
+  files, they move the HUD's boxes and gauge to the other side, where VRV's
+  own rows and bars do not follow yet (T-504).
+- NO CHAT, NO CHAT&STATS: VRV Screen's objective box and scoreboard switches
+  (T-501); their cards on this page set the same.
+- Grey Radar, BZ1 Radar: the radar styles of Ctrl+. (T-500); their cards on
+  this page pick the same styles.
+- The reticle mods: VRV Crosshair (T-498); a card on this page opens it.
 - BZui (`___vacuum34\_BZui`), the owner's working folder and zips of BZ1
-  User Interface: the published item above is newer (T-495 sorts the folder).
+  User Interface: the published item above is newer (`FOLDER.md`).
 
 ## bzui
 
