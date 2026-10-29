@@ -646,4 +646,192 @@ static inline std::string PanelCfg()
 	return out + "}\r\n";
 }
 
+// ---- The main menu's copy (T-507) ---------------------------------------------
+//
+// The main menu's Options run no mission DLL, so the pages there are a file
+// of their own (MenuCfg, the profile's addon\VRV Menu\vrv_shell_prefs.cfg,
+// which the projected options screen runs, RuntimeData.h
+// ProjectShellOptions): the same lines on the same pages, each line's value
+// a variable of the menu's (a choice or a switch radio buttons, a number a
+// slider, a share in hundredths), set as the DLL last wrote the file, with a
+// twin (.was) that keeps that value. The next mission takes the lines whose
+// variable is no longer its twin into VRV-prefs.txt: team colours and the
+// view at once, the HUD's colours from the mission after it, the start-up
+// settings from the next start. vrv_heal_vars.cfg makes kMENU_MADE and
+// kMENU_SHOWN, so a mission reads them without the file; the file sets
+// kMENU_MADE to its table's mark once its variables are made (reading one
+// that is not ends the game), opening the options screen kMENU_SHOWN.
+static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
+static const char *const kMENU_MADE = "vrv.prefs.menu.made";
+static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
+static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3" };
+static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
+// Values are leaves in native VarSys, so their saved twins need a separate
+// scope, never a child of the value itself (owner startup crash, T-512).
+static inline std::string MenuWas(int line) { return std::string("vrv.prefs.menu.was.") + kLINES[line].key; }
+static inline int MenuScale(const Line &l) { return l.set == SET_MULT ? 100 : 1; }
+static inline int MenuInt(const Line &l, float value) { return static_cast<int>(std::floor(value * MenuScale(l) + 0.5f)); }
+static inline float MenuValue(const Line &l, int value) { return static_cast<float>(value) / static_cast<float>(MenuScale(l)); }
+// The table's mark: a file of another table (another VRV) names other
+// variables, so the mission takes nothing from it.
+static inline int MenuMark()
+{
+	// Include the variable-name schema; an older file cannot authorize reads
+	// of variables it never created.
+	unsigned hash = (2166136261u ^ 2u) * 16777619u;
+	for(const Line &l : kLINES)
+		for(const char *c = l.key; ; ++c)
+		{
+			hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619u;
+			if(!*c) break;
+		}
+	return static_cast<int>(hash % 999999u) + 1;
+}
+static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
+
+// The layout in the menu's units inside the page's window (as VRV's other
+// pages there, 740 x 300): a line's name, a number's value, its radio
+// buttons or slider; page 3 has two columns. A button's frame is its Size
+// and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
+static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
+static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
+static inline int MenuPitch(const Line &l) { return IsPreset(l) ? 42 : 56; }
+static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
+static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
+// The bottom line: back to the Play page, the pages, the page's Reset (frames
+// 73 wide on the menus' 80-unit grid).
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 320, kMENU_BOTTOM_PITCH = 80, kMENU_BOTTOM_W = 73;
+
+static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
+	"VRV settings: start-up (in play: Ctrl+.)" };
+static const char *const kMENU_NOTES[kPAGES][3] = {
+	{ "", "", "" },
+	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
+		"as a mission starts, before VRV. Brightness is the backgrounds' (text keeps its own); Mode One hue gives every colour the Hue.",
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>), with a preview of the colours; Page Up/Down the pages." },
+	{ "The next mission takes these into your profile: team colours and the view at once; the view only pulls in, never past the map's own.",
+		"Team A, Team B and Mixed colours are read as the game starts: from the start after that mission (the profile's addon\\LocalPrefs.ini).",
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages." },
+	{ "The next mission takes these into your profile; the game reads them as it starts: from the start after that mission.",
+		"Sound: a share of each kind's loudness, 0 to 200% (100% the game's); above 100% counts only with the volume slider under full.",
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages." },
+};
+
+// A variable's value for the file: six places whatever the value, so the
+// file keeps its size (the game indexes the addon folder as it starts).
+static inline std::string MenuSet(const std::string &var, int value)
+{
+	char line[160];
+	snprintf(line, sizeof(line), "Cmd(\"%s %6d\");\r\n", var.c_str(), value);
+	return line;
+}
+static inline std::string MenuButton(const std::string &name, int x, int y, int w, const char *text, const char *var, int value, const char *notify)
+{
+	char out[640];
+	const int b = kMENU_BUTTON_BORDER;
+	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"BUTTON\") { ColorGroup(\"LISTBOX\"); Position(%d, %d); Size(%d, 4); BorderSize(%d); BevelSize(2); "
+		"Style(\"ROLLOVER\"%s, \"OUTLINE\"); Font(\"TINY\"); Text(\"%s\"); Cursor(\"Highlight\");%s%s%s%s%s }\r\n",
+		name.c_str(), x + b, y + b, w - 2 * b, b, var ? ", \"RADIO\"" : "", text, var ? " UseVar(\"" : "", var ? var : "", var ? (std::string("\"); Value(") + std::to_string(value) + ");").c_str() : "",
+		notify ? (std::string(" NotifyParent(\"") + (var ? "Button::Select" : "Button::Press") + "\", \"").c_str() : "", notify ? (std::string(notify) + "\");").c_str() : "");
+	return out;
+}
+static inline std::string MenuStatic(const std::string &name, int x, int y, int w, const char *font, const char *text, const char *var, const char *justify)
+{
+	char out[640];
+	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"STATIC\") { Position(%d, %d); Size(%d, 8); Font(\"%s\"); JustifyText(\"%s\"); Text(\"%s\");%s%s%s Style(\"TRANSPARENT\"); }\r\n",
+		name.c_str(), x, y, w, font, justify, text, var ? " UseVar(\"" : "", var ? var : "", var ? "\");" : "");
+	return out;
+}
+// What a tab or Back does: this page goes, another shows.
+static inline std::string MenuGo(int from, int to)
+{
+	std::string out = std::string("FadeOut(\"|") + kMENU_WINDOWS[from] + "\");";
+	if(to) out += std::string(" Cmd(\"") + kMENU_PAGE + " " + std::to_string(to) + "\"); FadeIn(\"|" + kMENU_WINDOWS[to] + "\");";
+	else out += " FadeIn(\"|EscapePlay\"); FadeIn(\"|VrvShellPlay\");";
+	return out;
+}
+
+// The file: value[] the player's (as the panel shows them), game[] the
+// game's own (a page's Reset), preset the preset lit (-1 none).
+static inline std::string MenuCfg(const float value[kLINE_COUNT], const float game[kLINE_COUNT], int preset)
+{
+	std::string out = "// VRV writes this file: the settings pages of Ctrl+. for the main menu's Options (src\\shared\\GamePrefs.h MenuCfg, T-507).\r\n"
+		"ConfigureVarSys()\r\n{\r\n";
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const Line &l = kLINES[i];
+		const int low = IsPreset(l) ? -1 : MenuInt(l, l.low), high = MenuInt(l, l.high);
+		out += "\tCreateInteger(\"" + MenuVar(i) + "\", " + std::to_string(low) + ");\r\n\tSetIntegerRange(\"" + MenuVar(i) + "\", " + std::to_string(low) + ", " + std::to_string(high) + ");\r\n";
+		if(!IsPreset(l)) out += "\tCreateInteger(\"" + MenuWas(i) + "\", " + std::to_string(low) + ");\r\n";
+	}
+	out += "}\r\n";
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const Line &l = kLINES[i];
+		const int v = IsPreset(l) ? preset : MenuInt(l, value[i]);
+		out += MenuSet(MenuVar(i), v);
+		if(!IsPreset(l)) out += MenuSet(MenuWas(i), v);
+	}
+	out += MenuSet(kMENU_MADE, MenuMark());
+	for(int page = 1; page < kPAGES; ++page)
+	{
+		char head[640];
+		snprintf(head, sizeof(head), "CreateControl(\"%s\", \"WINDOW\")\r\n{\r\n\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n\tPosition(0, 0);\r\n\tSize(760, 345);\r\n\tBorderSize(10);\r\n"
+			"\tBevelSize(5);\r\n\tStyle(\"OUTLINE\", \"INERT\");\r\n\tTitle(\"%s\");\r\n\tTitleFont(\"MEDIUM\");\r\n\tCreateControl(\"Page\", \"WINDOW\")\r\n\t{\r\n"
+			"\t\tPosition(10, 20);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n", kMENU_WINDOWS[page], kMENU_TITLES[page], kMENU_W, kMENU_H);
+		out += head;
+		std::string reset;
+		for(int i = 0; i < kLINE_COUNT; ++i)
+		{
+			const Line &l = kLINES[i];
+			if(l.page != page) continue;
+			const std::string tag = "L" + std::to_string(i), var = MenuVar(i);
+			const int x = MenuX(l), y = MenuY(l);
+			out += MenuStatic(tag + "Label", x, y + 2, kMENU_LABEL_W, "Small", l.label, nullptr, "LEFT");
+			if(l.kind == kNUMBER)
+			{
+				out += MenuStatic(tag + "Value", x + kMENU_LABEL_W, y + 2, kMENU_VALUE_W, "Small", l.set == SET_MULT ? "%d%%" : "%d", var.c_str(), "RIGHT");
+				char slider[512];
+				snprintf(slider, sizeof(slider), "\t\tCreateControl(\"%sSlider\", \"SLIDER\") { ColorGroup(\"LISTBOX\"); Position(%d, %d); Size(%d, 6); BorderSize(3); BevelSize(3); "
+					"Style(\"ROLLOVER\"); Cursor(\"Highlight\"); UseVar(\"%s\"); }\r\n", tag.c_str(), x + kMENU_CONTROL_X + 3, y + 3, kMENU_SLIDER_W - 6, var.c_str());
+				out += slider;
+			}
+			else
+			{
+				const Set &s = kSETS[l.set];
+				for(int b = 0; b < s.count; ++b)
+				{
+					const std::string name = tag + "B" + std::to_string(b);
+					out += MenuButton(name, x + kMENU_CONTROL_X + MenuPitch(l) * b, y, MenuPitch(l) - 2, s.labels[b], var.c_str(), static_cast<int>(s.values[b]), IsPreset(l) ? name.c_str() : nullptr);
+					if(!IsPreset(l)) continue;
+					// A preset sets the colour lines as the panel's does (its parts aside).
+					const Look k = PresetLook(b, Look{});
+					const struct { const char *key; int v; } put[] = { { "colour.mode", k.mode }, { "colour.hue", Wrapped(k.hue) }, { "colour.saturation", k.saturation },
+						{ "colour.brightness", k.brightness }, { "colour.red", k.red }, { "colour.green", k.green }, { "colour.blue", k.blue } };
+					out += "\t\tOnEvent(\"" + name + "\") {";
+					for(const auto &p : put) out += " Cmd(\"" + MenuVar(LineOf(p.key)) + " " + std::to_string(p.v) + "\");";
+					out += " }\r\n";
+				}
+			}
+			reset += " Cmd(\"" + var + " " + std::to_string(IsPreset(l) ? 0 : MenuInt(l, game[i])) + "\");";
+		}
+		for(int n = 0; n < 3; ++n)
+			out += MenuStatic("Note" + std::to_string(n), 0, kMENU_NOTE_Y + n * 12, kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
+		out += MenuButton("Back", kMENU_BACK_X, kMENU_BOTTOM_Y, kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
+		out += "\t\tOnEvent(\"Back\") { " + MenuGo(page, 0) + " }\r\n";
+		for(int p = 1; p < kPAGES; ++p)
+		{
+			const std::string name = "T" + std::to_string(p);
+			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), kMENU_BOTTOM_Y, kMENU_BOTTOM_W, hudtune::kPAGE_LABELS[p], kMENU_PAGE, p, name.c_str());
+			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
+		}
+		out += MenuButton("Reset", kMENU_RESET_X, kMENU_BOTTOM_Y, kMENU_BOTTOM_W, "Reset page", nullptr, 0, "Reset");
+		out += "\t\tOnEvent(\"Reset\") {" + reset + " }\r\n\t}\r\n}\r\n";
+	}
+	// Root windows may come up shown; the options screen shows them.
+	for(int page = 1; page < kPAGES; ++page) out += std::string("Cmd(\"iface.deactivate ") + kMENU_WINDOWS[page] + "\");\r\n";
+	return out;
+}
+
 } }

@@ -209,7 +209,7 @@ void RemoveStrayProfileFiles()
     const struct { const wchar_t* folder; const wchar_t* files[26]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
-            L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp"}},
+            L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp",L"vrv_shell_prefs.cfg",L"vrv_shell_prefs.cfg.tmp"}},
         {L"VRV Splash",{L"intro.dds",L"intro.txt"}},
         {L"VRV Boxes",{L"bzgame_info.cfg",L"bzgame_stats.cfg",L"bzgame_info.cfg.tmp",L"bzgame_stats.cfg.tmp"}},
         {L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}},

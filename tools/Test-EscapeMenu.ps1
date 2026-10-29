@@ -369,14 +369,21 @@ try {
 	# The main menu's Options: the same pages, switched by the cfg itself (no
 	# mission DLL there), every page it shows defined, all hidden at first.
 	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
+	$prefsFile = Join-Path $repo 'mod/Data/Config/Shell/vrv_shell_prefs.cfg'
+	$prefs = [IO.File]::ReadAllText($prefsFile)
+	$shell += "`r`n" + $prefs
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	foreach ($root in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys')) {
+	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3')
+	foreach ($root in $shellRoots) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
 	}
 	foreach ($m in [regex]::Matches($shell, 'Fade(?:In|Out)\("\|(\w+)"\)')) {
-		Assert (@('EscapePlay', 'VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys') -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
+		Assert (@('EscapePlay') + $shellRoots -contains $m.Groups[1].Value) "Main menu Options shows an unknown page $($m.Groups[1].Value)."
 	}
+	Assert ($shell.Contains('CreateControl("OpenPrefs", "BUTTON")') -and $shell.Contains('FadeIn("|VrvShellPrefs1");') -and $prefs.Contains('in play: Ctrl+.')) 'Main menu Options opens the settings pages and names their in-game hotkey.'
+	$screen = [IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_screen.cfg'))
+	Assert ($screen.Contains('Cmd("script.vrv.escape.openprefs");')) 'Esc Screen opens the same Ctrl+. panel.'
 	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'OpenKeys', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
 	}
@@ -417,8 +424,8 @@ try {
 	# Every VRV variable a page binds is made by vrv_heal_vars.cfg, which the
 	# DLL and the pages run: a page bound to a variable nobody made stopped
 	# the game with "Internal Exception" (vrv.jet.key, seen in play).
-	$made = @([regex]::Matches($vars, 'Create(?:Integer|String)\("([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-	foreach ($file in @(Get-ChildItem (Join-Path $work 'Escape') -Filter '*.cfg') + @(Get-Item (Join-Path $pages 'vrv_shell_options.cfg'))) {
+	$made = @([regex]::Matches($vars + $prefs, 'Create(?:Integer|String)\("([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+	foreach ($file in @(Get-ChildItem (Join-Path $work 'Escape') -Filter '*.cfg') + @(Get-Item (Join-Path $pages 'vrv_shell_options.cfg')) + @(Get-Item -LiteralPath $prefsFile)) {
 		$text = [IO.File]::ReadAllText($file.FullName)
 		foreach ($m in [regex]::Matches($text, 'UseVar\("((?:script\.)?vrv\.[^"]+)"\)')) {
 			Assert ($made -contains $m.Groups[1].Value) "$($file.Name) binds $($m.Groups[1].Value), which vrv_heal_vars.cfg does not make."

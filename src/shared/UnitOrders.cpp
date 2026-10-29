@@ -538,7 +538,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
 		{
-			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.openkeys","script.vrv.escape.opencrosshair","script.vrv.escape.openextras","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.openkeys","script.vrv.escape.opencrosshair","script.vrv.escape.openextras","script.vrv.escape.openprefs","script.vrv.escape.opengame","script.vrv.escape.defaults"})
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
@@ -581,6 +581,15 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			IFace_SetString(VrvPreferences::kJET_KEY_NAMES[k], "PRESS A KEY");
 			m_JetNamed[k] = -1;
 		}
+		return true;
+	}
+	if(CRC==CalcCRC("script.vrv.escape.openprefs"))
+	{
+		// "Ctrl+. menu >>" on VRV Screen (T-507): the menu closes as its
+		// Resume does, then the Ctrl+. panel shows (HudTunerHost.h).
+		vrv::hudtune::ShowAfterEscape();
+		IFace_ConsoleCmd("mission.resume");
+		VrvLog("Escape: the Ctrl+. panel shows once the menu has closed");
 		return true;
 	}
 	int page=-1;

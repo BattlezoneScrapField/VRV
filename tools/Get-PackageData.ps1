@@ -82,6 +82,7 @@ if ($OwnedMaps) {
 }
 $relativePaths = @(
 	'VRV.cfg',
+	'Data/Config/Shell/vrv_shell_prefs.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',
 	'Data/Config/Escape/vrv_escape_heal.cfg',
 	'Data/Config/Escape/vrv_escape_orders.cfg',

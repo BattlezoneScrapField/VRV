@@ -297,6 +297,19 @@ buttons the DLL finds) and checks `docs\iface\GAMEPREFS.md` is what
 test DLLs (presets, hue, team colours, the view, Start-up, Close, a
 restart, the HUD in the player's colours after it).
 
+The same settings are available through **Esc > Play > Screen > Ctrl+. menu**
+and the main menu's **Options > Play > Ctrl+. menu** (T-507). The Esc entry
+resumes the mission and asks `HudTunerHost` to show the panel after Esc closes.
+`GamePrefs.h::MenuCfg` builds the shell copy from the same settings tables;
+`tools\New-GamePrefs.ps1` regenerates the shipped defaults, checked byte for
+byte by `Test-GamePrefs.ps1`. The mission writes the player's copy into
+`addon\VRV Menu\vrv_shell_prefs.cfg`. Shell edits are adopted once at the next
+mission start; startup settings take effect on the subsequent game start.
+The shell pages state the applicable delay and name the in-game Ctrl+. key.
+`MapPreparation` projects Options and mounts the settings during startup, so
+they work on a fresh profile. `WriteMenu` refreshes that process's mounted
+copies using the same helper as the preset menu, as well as the profile file.
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

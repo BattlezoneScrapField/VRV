@@ -71,6 +71,7 @@ try {
         @{Name='crosshairScreen'; File='vrv_escape_crosshair.cfg'; Event='BackToScreen'},
         @{Name='crosshairBack'; File='vrv_escape_crosshair.cfg'; Event='BackToGame'},
         @{Name='screenExtras'; File='vrv_escape_screen.cfg'; Event='OpenExtras'},
+        @{Name='screenPrefs'; File='vrv_escape_screen.cfg'; Event='OpenPrefs'},
         @{Name='extrasScreen'; File='vrv_escape_extras.cfg'; Event='BackToScreen'},
         @{Name='extrasBack'; File='vrv_escape_extras.cfg'; Event='BackToGame'},
         @{Name='ordersHeal'; File='vrv_escape_orders.cfg'; Event='OpenHeal'},

@@ -10,8 +10,10 @@ namespace vrv { namespace gameprefs {
 
 // A mission's start: the player's settings again at the first UI tick.
 void Begin();
-// The first UI tick: team colours and the view as the player has them, and
-// the HUD's colours' file made again from the game's colours now.
+// The first UI tick: what the player changed in the main menu's copy of the
+// pages taken into the profile (GamePrefs.h MenuCfg), team colours and the
+// view as the player has them, the HUD's colours' file made again from the
+// game's colours now, and the main menu's copy written again.
 void Restore();
 // The page (1 to 3) shown: false without the panel's file (the mission's
 // runtime files), the page then not shown.

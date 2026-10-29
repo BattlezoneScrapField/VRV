@@ -21,7 +21,7 @@ here, and `Test-EscapeMenu` checks that both lists match.
 
 | Key | What it does | Where |
 |---|---|---|
-| **Ctrl+.** | HUD layout panel: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings. | All games |
+| **Ctrl+.** | HUD layout panel: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
 | **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |

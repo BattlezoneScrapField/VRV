@@ -1448,6 +1448,13 @@ function Write-HealVars([string]$Path) {
 	# The main menu's Options were opened (VrvPreferences::AdoptMenu), and the
 	# game's colour limit at its start, hundredths (UnitOrders::ScreenEffects).
 	W '`tCreateInteger("vrv.menu.shown", 0);'.Replace('`t',"`t")
+	# The main menu's copy of the Ctrl+. settings pages (GamePrefs.h MenuCfg):
+	# its file's mark once its variables are made, the Options opened, and the
+	# page it shows.
+	W '`tCreateInteger("vrv.prefs.menu.made", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.prefs.menu.shown", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.prefs.menu.page", 1);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.prefs.menu.page", 1, 3);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
 	# The Alt jet's HUD: seconds of its cooldown, and its file was run
 	# (UnitOrders::JetHud, WorkshopBootstrap).
@@ -1629,7 +1636,7 @@ function Write-EscapeScreen([string]$Path) {
 		& $button "$($box.Name)Off" ($box.X + 5) 246 65 "Off" $box.Var 0 $null
 		& $button "$($box.Name)On" ($box.X + 85) 246 65 "On" $box.Var 1 $null
 	}
-	W "`t`tCreateControl(`"BoxesWhen`", `"STATIC`") { Position(250, 272); Size(400, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Objective box and scoreboard: from the next start of the game.`"); Style(`"TRANSPARENT`"); }"
+	W "`t`tCreateControl(`"BoxesWhen`", `"STATIC`") { Position(250, 272); Size(320, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Objective box and scoreboard: from the next start of the game.`"); Style(`"TRANSPARENT`"); }"
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	# The crosshair packs (Write-EscapeCrosshair).
@@ -1638,6 +1645,11 @@ function Write-EscapeScreen([string]$Path) {
 	# vacuum34's small mods (Write-EscapeExtras).
 	& $button "Extras" 165 272 65 "Extras >>" $null 0 "OpenExtras"
 	W '`t`tOnEvent("OpenExtras") { Cmd("script.vrv.escape.openextras"); }'.Replace('`t',"`t")
+	# The Ctrl+. panel (T-507, HudTunerHost.h ShowAfterEscape): the menu
+	# closes as its Resume does and the panel shows; the main menu's copy
+	# opens the settings pages' (GamePrefs.h MenuCfg).
+	& $button "Prefs" 585 272 65 "Ctrl+. menu >>" $null 0 "OpenPrefs"
+	W '`t`tOnEvent("OpenPrefs") { Cmd("script.vrv.escape.openprefs"); }'.Replace('`t',"`t")
 	W "`t}"
 	W "}"
 
@@ -2068,16 +2080,21 @@ function Get-MenuSettings {
 
 # VRV's pages there, each one the Esc menu's vrv_escape_<page>.cfg.
 $ShellPages = @('Orders', 'Heal', 'Screen', 'Jet', 'Keys')
+# The Ctrl+. settings pages (T-507, GamePrefs.h MenuCfg): the package carries
+# their defaults; the mission DLL writes the player's copy into addon\VRV Menu.
+$ShellPrefsPages = @('Prefs1', 'Prefs2', 'Prefs3')
 # Show one page of the Play tab: the game's Play page with VRV's block
 # (Play) or one of VRV's pages.
 function Get-ShellOpen([string]$Page) {
 	$lines = @()
-	foreach ($p in $ShellPages) {
+	foreach ($p in @($ShellPages) + @($ShellPrefsPages)) {
 		if ($p -ne $Page) { $lines += "FadeOut(`"|VrvShell$p`");" }
 	}
 	if ($Page -eq 'Play') {
 		$lines += 'FadeIn("|EscapePlay");', 'FadeIn("|VrvShellPlay");'
 	} else {
+		# The settings pages light their tab by this variable (vrv_heal_vars.cfg).
+		if ($ShellPrefsPages -contains $Page) { $lines += "Cmd(`"vrv.prefs.menu.page $($Page.Substring(5))`");" }
 		$lines += 'FadeOut("|EscapePlay");', 'FadeOut("|VrvShellPlay");', "FadeIn(`"|VrvShell$Page`");"
 	}
 	return $lines -join ' '
@@ -2154,9 +2171,12 @@ CreateControl("VrvShellPlay", "WINDOW")
 	# cut at "Instant Acti", owner screenshot 28.10.2026).
 	& $blockTitle "Note" 120 "From the next mission. Aces: IA page 2." "TINY"
 	& $blockButton "OpenKeys" 5 136 "Hotkeys >>" $null 0
+	# The settings pages of Ctrl+. (T-507), named by their key in play.
+	& $blockButton "OpenPrefs" 85 136 "Ctrl+. menu >>" $null 0
 	foreach ($page in $ShellPages) {
 		W "`t`tOnEvent(`"Open$page`") { $(Get-ShellOpen $page) }"
 	}
+	W "`t`tOnEvent(`"OpenPrefs`") { $(Get-ShellOpen 'Prefs1') }"
 	W "`t}"
 	W "}"
 	W ""
@@ -2166,9 +2186,9 @@ CreateControl("VrvShellPlay", "WINDOW")
 		$from = "CreateControl(`"VrvEscape$page`", `"WINDOW`")"
 		if (-not $text.Contains($from)) { throw "vrv_escape_$($page.ToLowerInvariant()).cfg: $from missing" }
 		$text = $text.Replace($from, "CreateControl(`"VrvShell$page`", `"WINDOW`")")
-		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|jet|keys|game)"\);', {
+		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|jet|keys|game|prefs)"\);', {
 			param($m)
-			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; jet = 'Jet'; keys = 'Keys'; game = 'Play' }[$m.Groups[1].Value])
+			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; jet = 'Jet'; keys = 'Keys'; game = 'Play'; prefs = 'Prefs1' }[$m.Groups[1].Value])
 		})
 		$text = $text.Replace('Cmd("script.vrv.escape.defaults");', $defaults)
 		if ($page -eq 'Jet') {
@@ -2201,6 +2221,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 		W ""
 	}
 	# Root windows may come up shown; the options screen shows them.
+	# MenuCfg deactivates its own windows after creating them.
 	foreach ($name in @('VrvShellPlay') + @($ShellPages | ForEach-Object { "VrvShell$_" })) {
 		W "Cmd(`"iface.deactivate $name`");"
 	}

@@ -1,7 +1,8 @@
 // The settings pages of Ctrl+. in the game (GamePrefsHost.h, GamePrefs.h):
 // the panel's file, the game's variables and team colours, the profile's
-// VRV-prefs.txt, the HUD's colours for the next mission (Runtime\Colours)
-// and the start-up settings (addon\LocalPrefs.ini). The panel's variables
+// VRV-prefs.txt, the HUD's colours for the next mission (Runtime\Colours),
+// the start-up settings (addon\LocalPrefs.ini) and the pages' copy for the
+// main menu's Options (addon\VRV Menu, T-507). The panel's variables
 // exist only once its file has run (reading one before that ends the game),
 // so nothing reads them before a page first shows in a mission.
 #include <ScriptUtils.h>
@@ -16,6 +17,7 @@
 #include "ProfilePath.h"
 #include "VrvLog.h"
 #include "VrvPreferences.h"
+#include "PlayNowMenu.h"
 #include "WorkshopBootstrap.h"
 
 namespace vrv { namespace gameprefs {
@@ -84,10 +86,77 @@ void Load(Values &values)
 	if(path.empty() || !fs::exists(path)) return;
 	if(!Parse(ReadAll(path), values)) VrvLog("Settings: %ls is not a VRV-prefs file, left as it is", path.c_str());
 }
+
+float GameOf(const State &s, int line) { return kLINES[line].target == kLIVE ? s.game[line] : kLINES[line].game; }
+// A line's value as the player has it: their own, else the game's.
+float Kept(const State &s, int line)
+{
+	const auto found = s.mine.find(kLINES[line].key);
+	return found != s.mine.end() ? found->second : GameOf(s, line);
+}
+void Put(State &s, int line, float value)
+{
+	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
+	else s.mine[kLINES[line].key] = value;
+}
+void ApplyTeams(int value)
+{
+	char command[48];
+	sprintf_s(command, "game.teamcolors %d", value);
+	IFace_ConsoleCmd(command);
+}
+
+// ---- The main menu's copy (GamePrefs.h MenuCfg) ----
+
+// The pages for the main menu's Options as the player's values are now: the
+// game sees the file from its next start (it indexes addon as it starts).
+void WriteMenu(const State &s)
+{
+	wchar_t folder[1100];
+	if(!VrvPreferences::MenuFolder(folder, _countof(folder))) return;
+	float value[kLINE_COUNT], game[kLINE_COUNT];
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		value[i] = Kept(s, i);
+		game[i] = GameOf(s, i);
+	}
+	const std::string text = MenuCfg(value, game, PresetOf(LookOf(s.mine)));
+	const fs::path path = fs::path(folder) / kMENU_FILE;
+	if(ReadAll(path) != text && !WriteAll(path, text)) VrvLog("Settings: could not write %ls", path.c_str());
+	// The startup preparation mounted this name before addon could index the
+	// player's file. Keep those process-owned copies current too.
+	vrv::playnow::RefreshSessions({ { kMENU_FILE, text } });
+}
+// What the player changed in the main menu's copy: the lines whose variable
+// is no longer its twin; the twin then takes the value, so it is taken once.
+int AdoptMenu(State &s)
+{
+	if(!DoesFileExist("vrv_heal_vars.cfg") || IFace_GetInteger(kMENU_SHOWN) != 1 || IFace_GetInteger(kMENU_MADE) != MenuMark()) return 0;
+	IFace_SetInteger(kMENU_SHOWN, 0);
+	int changed = 0;
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const Line &l = kLINES[i];
+		if(IsPreset(l)) continue;
+		const int now = IFace_GetInteger(MenuVar(i).c_str()), was = IFace_GetInteger(MenuWas(i).c_str());
+		const float v = MenuValue(l, now);
+		if(now == was || !(v >= l.low && v <= l.high)) continue;
+		Put(s, i, v);
+		// As the panel's press: the game's own again too.
+		if(l.target == kLIVE) IFace_SetFloat(l.key, v);
+		else if(l.target == kTEAMS) ApplyTeams(static_cast<int>(v));
+		IFace_SetInteger(MenuWas(i).c_str(), now);
+		VrvLog("Settings: main menu Options: %s %d -> %d", l.key, was, now);
+		++changed;
+	}
+	return changed;
+}
+
 void Store(const Values &values)
 {
 	const fs::path path = ProfileFile(L"VRV-prefs.txt");
 	if(!path.empty() && !WriteAll(path, Text(values))) VrvLog("Settings: could not write %ls", path.c_str());
+	WriteMenu(Current());
 }
 
 // ---- The HUD's colours ----
@@ -144,12 +213,6 @@ void WriteColours(State &s)
 
 // ---- The panel ----
 
-float GameOf(const State &s, int line) { return kLINES[line].target == kLIVE ? s.game[line] : kLINES[line].game; }
-void Put(State &s, int line, float value)
-{
-	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
-	else s.mine[kLINES[line].key] = value;
-}
 float Now(const State &s, int line)
 {
 	const Line &l = kLINES[line];
@@ -224,12 +287,6 @@ void Remake(State &s)
 }
 void SetStatus(const char *text) { if(Current().made) IFace_SetString(kSTATUS_VAR, text); }
 
-void ApplyTeams(int value)
-{
-	char command[48];
-	sprintf_s(command, "game.teamcolors %d", value);
-	IFace_ConsoleCmd(command);
-}
 // The start-up settings into LocalPrefs.ini: false when it is the player's own.
 bool WriteStartup(const State &s)
 {
@@ -363,18 +420,27 @@ void Restore()
 		const auto found = game.find(kLINES[i].key);
 		s.game[i] = found != game.end() ? found->second : IFace_GetFloat(kLINES[i].key);
 		if(!known) game[kLINES[i].key] = s.game[i];
-		const auto mine = s.mine.find(kLINES[i].key);
-		if(mine != s.mine.end()) IFace_SetFloat(kLINES[i].key, mine->second);
 	}
 	if(!known) _putenv_s(kGAME_ENV, Text(game).c_str());
+	// The look the shell's stream gave this mission's HUD (the file the last
+	// mission left), before the main menu's changes.
+	s.now = LookOf(s.mine);
+	if(const int adopted = AdoptMenu(s))
+	{
+		Store(s.mine);
+		VrvLog("Settings: main menu Options: %d setting(s) taken into the profile", adopted);
+	}
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const auto mine = s.mine.find(kLINES[i].key);
+		if(kLINES[i].target == kLIVE && mine != s.mine.end()) IFace_SetFloat(kLINES[i].key, mine->second);
+	}
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
 	if(teams != static_cast<int>(kLINES[LineOf("teams.colours")].game)) ApplyTeams(teams);
-	// The look the shell's stream gave this mission's HUD (the file the last
-	// mission left).
-	s.now = LookOf(s.mine);
 	ReadGame(s);
 	WriteColours(s);
 	WriteStartup(s);
+	WriteMenu(s);
 	if(!s.mine.empty()) VrvLog("Settings: %u of the player's values (VRV-prefs.txt), team colours %d, %u colour groups of the game",
 		static_cast<unsigned>(s.mine.size()), teams, static_cast<unsigned>(s.groups.size()));
 }

@@ -116,17 +116,23 @@ int main(int argc,char** argv) {
         options+="}\n";
         {
             const auto out=ProjectShellOptions(options);
-            Check(out.find("Exec(\"bzescape_input.cfg\");\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV")!=out.npos);
+            Check(out.find("Exec(\"bzescape_input.cfg\");\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV")!=out.npos);
             Check(out.find("Cmd(\"original.}\");")!=out.npos);
             const auto event=[&](const char* name) { const auto start=out.find(std::string("OnEvent(\"")+name+"\")"); return out.substr(start,ClosingBrace(out,out.find('{',start))-start); };
             Check(event("Play").find("FadeIn(\"|VrvShellPlay\");")!=out.npos && event("Play").find("FadeOut(\"|VrvShellOrders\");")!=out.npos);
             for(const auto* tab:{"Graphic","Sound","Load","Input","Back"})
-                Check(event(tab).find("FadeOut(\"|VrvShellPlay\");")!=out.npos && event(tab).find("FadeOut(\"|VrvShellScreen\");")!=out.npos);
+                Check(event(tab).find("FadeOut(\"|VrvShellPlay\");")!=out.npos && event(tab).find("FadeOut(\"|VrvShellScreen\");")!=out.npos &&
+                    event(tab).find("FadeOut(\"|VrvShellPrefs3\");")!=out.npos);
             Check(event("Control::ActivateSelf").find("Activate(\"|VrvShellPlay\");")!=out.npos &&
-                event("Control::ActivateSelf").find("Cmd(\"vrv.menu.shown 1\");")!=out.npos);
+                event("Control::ActivateSelf").find("Cmd(\"vrv.menu.shown 1\");")!=out.npos && event("Control::ActivateSelf").find("Cmd(\"vrv.prefs.menu.shown 1\");")!=out.npos &&
+                event("Control::ActivateSelf").find("Deactivate(\"|VrvShellPrefs1\");")!=out.npos);
             Check(event("Control::DeactivateSelf").find("Deactivate(\"|VrvShellHeal\");")!=out.npos &&
                 event("Control::DeactivateSelf").find("vrv.menu.shown")==out.npos);
             Check(ProjectShellOptions(out)==out);
+            const auto fresh=ProjectShellOptions(options,false);
+            Check(fresh.find("Exec(\"vrv_shell_prefs.cfg\"); // VRV")!=fresh.npos &&
+                fresh.find("Exec(\"vrv_menu_values.cfg\");")==fresh.npos);
+            Check(ProjectShellOptions(fresh,false)==fresh);
         }
         Reject([&]{ProjectShellOptions(options+"OnEvent(\"Back\") {}");});
         Reject([&]{ProjectShellOptions("unknown");});

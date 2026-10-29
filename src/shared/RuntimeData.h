@@ -338,7 +338,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
 // opening the screen marks the values as shown (VrvPreferences::AdoptMenu).
 // Text VRV wrote before (the file read back from the profile's addon) is
 // dropped first: every VRV line ends in "// VRV".
-inline std::string ProjectShellOptions(const std::string& original) {
+inline std::string ProjectShellOptions(const std::string& original,bool menuValues=true) {
     std::vector<std::string> kept;
     for(const auto& line:Lines(original)) {
         const auto trimmed=Trim(line);
@@ -352,8 +352,13 @@ inline std::string ProjectShellOptions(const std::string& original) {
     for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
     if(last==std::string::npos) throw std::runtime_error("unsupported options pages");
     // Whole lines of their own, so that dropping them gives the source back.
-    text.insert(last,"\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV");
-    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys"};
+    // The settings pages of Ctrl+. last (GamePrefs.h MenuCfg): the player's
+    // copy when present, otherwise the defaults shipped with the package.
+    std::string own="\r\nExec(\"vrv_shell_options.cfg\"); // VRV";
+    if(menuValues) own+="\r\nExec(\"vrv_menu_values.cfg\"); // VRV";
+    own+="\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV";
+    text.insert(last,own);
+    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys","VrvShellPrefs1","VrvShellPrefs2","VrvShellPrefs3"};
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
         if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");
@@ -367,7 +372,7 @@ inline std::string ProjectShellOptions(const std::string& original) {
         const std::string other=(activate||deactivate)?"Deactivate":"FadeOut";
         std::string insert="\t\t"+block+"(\"|VrvShellPlay\"); // VRV\r\n";
         for(const auto* name:pages) insert+="\t\t"+other+"(\"|"+name+"\"); // VRV\r\n";
-        if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n";
+        if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n\t\tCmd(\"vrv.prefs.menu.shown 1\"); // VRV\r\n";
         text.insert(line,insert);
     }
     return Bounded(std::move(text));

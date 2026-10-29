@@ -90,8 +90,9 @@ namespace vrv { namespace editorterrain { static void Update(bool editorOpen,boo
 static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the live brush's hook out
 namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } } }
 #include "HudTuner.h"
-static int hudBegins=0,hudKey=-1,hudKeys=-1; // HudTunerHost.h: what the UI tick gave the HUD layout panel
+static int hudBegins=0,hudKey=-1,hudKeys=-1,hudOpenRequests=0; // HudTunerHost.h: what the UI tick gave the HUD layout panel
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
+    static void ShowAfterEscape() { ++hudOpenRequests; }
     static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
 static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and the scoreboard's switches
 namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
@@ -145,6 +146,12 @@ int main(int argc,char **argv) {
         Check(OnlyPage("|VrvEscapeScreen"),"generated Play Screen button opens the screen effects page exclusively");
         MenuEvent(ui,screenBack);
         Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeScreen"),"generated Screen Back restores Play and its Aces block");
+        MenuEvent(ui,navScreen);
+        const int openRequests=hudOpenRequests;
+        consoleCommands.clear();
+        MenuEvent(ui,screenPrefs);
+        Check(hudOpenRequests==openRequests+1 && consoleCommands.size()==1 && consoleCommands[0]=="mission.resume",
+            "generated settings entry requests the Ctrl+. panel and resumes from Esc");
         // T-499: VRV Screen's Crosshair >> opens VRV Crosshair, its << Screen VRV Screen again, its << Play the Play page.
         MenuEvent(ui,navScreen); MenuEvent(ui,screenCrosshair);
         Check(OnlyPage("|VrvEscapeCrosshair"),"generated Screen Crosshair button opens the crosshair page exclusively");

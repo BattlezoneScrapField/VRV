@@ -220,6 +220,114 @@ int main(int argc, char **argv)
 	for(int p = 0; p < kPARTS; ++p)
 		Check(cfg.find("ColorGroup(\"VRVPREFSN" + std::to_string(p) + "\");") != std::string::npos && cfg.find("ColorGroup(\"VRVPREFSA" + std::to_string(p) + "\");") != std::string::npos,
 			"a part's swatches now and after");
+	// The main menu's copy (T-507, MenuCfg): each line's variable made with
+	// its range and set with its twin, the file the same size whatever the
+	// values, a page's controls inside its window and on none other, a
+	// preset's colour lines, a page's Reset the game's values, the tabs and
+	// Back, and the Ctrl+. key named on every page.
+	{
+		float game[kLINE_COUNT], low[kLINE_COUNT], high[kLINE_COUNT];
+		for(int i = 0; i < kLINE_COUNT; ++i)
+		{
+			const Line &l = kLINES[i];
+			game[i] = l.game; low[i] = l.low; high[i] = l.high;
+			Check(MenuValue(l, MenuInt(l, l.low)) == l.low && MenuValue(l, MenuInt(l, l.high)) == l.high && MenuValue(l, MenuInt(l, l.game)) == l.game,
+				"a line's values are the menu's integers and back");
+		}
+		low[LineOf("gameprefs.VisibilityMult")] = 0.55f;
+		const std::string menu = MenuCfg(game, game, 0), wide = MenuCfg(low, game, -1), tall = MenuCfg(high, game, 13);
+		// Native VarSys: a value cannot also be the scope of another value.
+		// Accepting "colour.mode" and "colour.mode.was" crashes the engine
+		// before the shell can display the menu (owner startup log, T-512).
+		const std::regex declaration("Create(?:Integer|String)\\(\"([^\"]+)\"");
+		std::set<std::string> variables;
+		for(auto it = std::sregex_iterator(menu.begin(), menu.end(), declaration); it != std::sregex_iterator(); ++it)
+			Check(variables.insert((*it)[1].str()).second, "each menu variable is declared once");
+		for(const auto &name : variables)
+			for(size_t dot = name.find('.'); dot != std::string::npos; dot = name.find('.', dot + 1))
+				Check(!variables.count(name.substr(0, dot)), "a scalar menu variable cannot own another variable");
+		Check(argc == 3, "the shipped first-launch settings file is supplied");
+		std::ifstream shipped(argv[2], std::ios::binary);
+		const std::string shippedMenu((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		Check(shipped.is_open() && shippedMenu == menu, "the shipped menu is generated from the current Ctrl+. settings tables");
+		Check(menu.size() == wide.size() && menu.size() == tall.size(), "the file keeps its size whatever the values");
+		Check(MenuMark() > 0 && MenuMark() < 1000000 && menu.find(MenuSet(kMENU_MADE, MenuMark())) != std::string::npos, "the file names its table");
+		Check(wide.find(MenuSet(MenuVar(LineOf("gameprefs.VisibilityMult")), 55)) != std::string::npos &&
+			wide.find(MenuSet(MenuWas(LineOf("gameprefs.VisibilityMult")), 55)) != std::string::npos && wide.find(MenuSet(MenuVar(LineOf("colour.hue")), -180)) != std::string::npos,
+			"a share in hundredths, a variable and its twin set alike");
+		Check(menu.find(MenuSet(MenuVar(0), 0)) != std::string::npos && wide.find(MenuSet(MenuVar(0), -1)) != std::string::npos && wide.find(MenuWas(0)) == std::string::npos,
+			"the preset lit, none for the player's own, no twin");
+		for(int i = 0; i < kLINE_COUNT; ++i)
+		{
+			const Line &l = kLINES[i];
+			const std::string var = MenuVar(i);
+			const int bottom = IsPreset(l) ? -1 : MenuInt(l, l.low);
+			Check(menu.find("CreateInteger(\"" + var + "\", " + std::to_string(bottom) + ");\r\n\tSetIntegerRange(\"" + var + "\", " + std::to_string(bottom) + ", " +
+				std::to_string(MenuInt(l, l.high)) + ");") != std::string::npos, "a line's variable made with its range");
+			Check(IsPreset(l) || (menu.find("CreateInteger(\"" + MenuWas(i) + "\"") != std::string::npos && menu.find(MenuSet(MenuWas(i), MenuInt(l, l.game))) != std::string::npos),
+				"a line's twin made and set");
+			Check(menu.find(std::string("Text(\"") + l.label + "\");") != std::string::npos, "a line's name");
+			if(l.kind == kNUMBER) Check(menu.find("\"SLIDER\"") != std::string::npos && menu.find("UseVar(\"" + var + "\"); }") != std::string::npos, "a number's slider");
+			else
+				for(int b = 0; b < kSETS[l.set].count; ++b)
+					Check(menu.find("UseVar(\"" + var + "\"); Value(" + std::to_string(static_cast<int>(kSETS[l.set].values[b])) + ");") != std::string::npos, "a choice's radio buttons");
+		}
+		const std::regex menuControl("CreateControl\\(\"([A-Za-z0-9]+)\", \"(BUTTON|STATIC|SLIDER)\"\\) \\{ (ColorGroup\\(\"LISTBOX\"\\); )?Position\\((-?\\d+), (-?\\d+)\\); Size\\((\\d+), (\\d+)\\);( Font\\(\"[A-Za-z]+\"\\);)?( BorderSize\\((\\d+)\\);)?");
+		const std::regex menuEvent("OnEvent\\(\"([A-Za-z0-9]+)\"\\) \\{ ?([^}]*) \\}");
+		for(int page = 1; page < kPAGES; ++page)
+		{
+			const size_t start = menu.find(std::string("CreateControl(\"") + kMENU_WINDOWS[page] + "\", \"WINDOW\")");
+			const size_t end = page + 1 < kPAGES ? menu.find(std::string("CreateControl(\"") + kMENU_WINDOWS[page + 1] + "\", \"WINDOW\")") : menu.find("Cmd(\"iface.deactivate");
+			Check(start != std::string::npos && end != std::string::npos && start < end, "a page's window");
+			const std::string text = menu.substr(start, end - start);
+			Check(text.find(std::string("Title(\"") + kMENU_TITLES[page] + "\");") != std::string::npos && std::string(kMENU_TITLES[page]).find("Ctrl+.") != std::string::npos &&
+				std::string(kMENU_NOTES[page][2]).find("Ctrl+.") != std::string::npos, "a page names the Ctrl+. key");
+			std::map<std::string, std::string> menuCommands;
+			for(auto it = std::sregex_iterator(text.begin(), text.end(), menuEvent); it != std::sregex_iterator(); ++it) menuCommands[(*it)[1]] = (*it)[2];
+			std::vector<std::pair<std::string, Box>> menuDrawn;
+			for(auto it = std::sregex_iterator(text.begin(), text.end(), menuControl); it != std::sregex_iterator(); ++it)
+			{
+				const auto &m = *it;
+				const int border = m[9].matched ? std::stoi(m[10]) : 0;
+				const Box b = { std::stoi(m[4]) - border, std::stoi(m[5]) - border, std::stoi(m[6]) + 2 * border, std::stoi(m[7]) + 2 * border, m[2] == "STATIC" ? 0 : 1 };
+				Check(m[2] == "STATIC" || border == (m[2] == "BUTTON" ? kMENU_BUTTON_BORDER : 3), "a button's or slider's border");
+				Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= kMENU_W && b.y + b.h <= kMENU_H, "a control lies inside the page");
+				menuDrawn.push_back({ m[1], b });
+			}
+			int lines = 0;
+			for(const Line &l : kLINES) if(l.page == page) lines += 1 + (l.kind == kNUMBER ? 2 : kSETS[l.set].count);
+			Check(static_cast<int>(menuDrawn.size()) == lines + 3 + 1 + (kPAGES - 1) + 1, "every control of the page read");
+			for(size_t i = 0; i < menuDrawn.size(); ++i)
+				for(size_t k = i + 1; k < menuDrawn.size(); ++k)
+				{
+					const bool buttons = menuDrawn[i].second.code && menuDrawn[k].second.code;
+					if(Overlap(menuDrawn[i].second, menuDrawn[k].second, buttons ? 1 : 0)) { std::fprintf(stderr, "%s and %s\n", menuDrawn[i].first.c_str(), menuDrawn[k].first.c_str()); Check(false, "two controls of the main menu's page overlap"); }
+				}
+			for(int i = 0; i < kLINE_COUNT; ++i)
+				if(kLINES[i].page == page)
+					Check(menuCommands["Reset"].find("Cmd(\"" + MenuVar(i) + " " + std::to_string(IsPreset(kLINES[i]) ? 0 : MenuInt(kLINES[i], game[i])) + "\");") != std::string::npos,
+						"the page's Reset gives its lines the game's values");
+				else Check(menuCommands["Reset"].find(MenuVar(i) + " ") == std::string::npos, "the page's Reset leaves the other pages");
+			for(int p = 1; p < kPAGES; ++p)
+				Check(text.find(std::string("UseVar(\"") + kMENU_PAGE + "\"); Value(" + std::to_string(p) + "); NotifyParent(\"Button::Select\", \"T" + std::to_string(p) + "\");") != std::string::npos &&
+					menuCommands["T" + std::to_string(p)] == MenuGo(page, p) && MenuGo(page, p).find(std::string("FadeIn(\"|") + kMENU_WINDOWS[p] + "\");") != std::string::npos,
+					"a tab lights on its page and shows it");
+			Check(menuCommands["Back"] == MenuGo(page, 0) && MenuGo(page, 0).find("FadeIn(\"|VrvShellPlay\");") != std::string::npos, "Back shows the Play page");
+			if(page == 1)
+				for(int p = 0; p < 14; ++p)
+				{
+					const Look k = PresetLook(p, Look{});
+					const std::string set = menuCommands["L0B" + std::to_string(p)];
+					Check(set.find("Cmd(\"" + MenuVar(LineOf("colour.hue")) + " " + std::to_string(Wrapped(k.hue)) + "\");") != std::string::npos &&
+						set.find("Cmd(\"" + MenuVar(LineOf("colour.brightness")) + " " + std::to_string(k.brightness) + "\");") != std::string::npos &&
+						set.find("colour.command") == std::string::npos, "a preset sets the colour lines, its parts aside");
+				}
+		}
+		for(int page = 1; page < kPAGES; ++page) Check(menu.find(std::string("Cmd(\"iface.deactivate ") + kMENU_WINDOWS[page] + "\");") != std::string::npos, "a page's window hidden until shown");
+		int depth = 0;
+		for(char c : menu) { depth += c == '{' ? 1 : c == '}' ? -1 : 0; Check(depth >= 0, "braces close in order"); }
+		Check(depth == 0, "every brace closes");
+	}
 	std::printf("PASS: %d settings pages checks\n", checks);
 	return 0;
 }

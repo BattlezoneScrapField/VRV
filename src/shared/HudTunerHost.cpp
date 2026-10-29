@@ -28,6 +28,7 @@ struct State
 {
 	bool made = false, keyDown = false, restored = false;
 	bool behindEscape = false;   // shown when the Esc menu opened
+	bool afterEscape = false;    // asked for from the Esc menu (ShowAfterEscape)
 	int picked = -1;             // the style the Extras page's radar cards show (kPICK_VAR), -1 not yet
 	int row = 0, step = 7;       // the picked button, its line and column: +1 of the first row
 	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
@@ -389,7 +390,7 @@ void Restore(State &s)
 void Begin()
 {
 	State &s = Current();
-	s.made = s.restored = s.behindEscape = false;
+	s.made = s.restored = s.behindEscape = s.afterEscape = false;
 	s.picked = -1;
 	s.page = 0;
 	vrv::gameprefs::Begin();
@@ -426,6 +427,12 @@ void Update(const Keys &keys)
 		if(up) Go(s, vrv::gameprefs::kHIDE);
 		else ShowPage(s, s.page);
 	}
+	else if(s.afterEscape && !escape)
+	{
+		// As Ctrl+. would, from the Esc menu.
+		s.afterEscape = false;
+		if(!up) ShowPage(s, s.page);
+	}
 	s.keyDown = keyDown;
 	if(!s.made) return;
 	// The mouse is the panel's while it shows (HudCursor.h).
@@ -459,6 +466,8 @@ void Update(const Keys &keys)
 	// The target's bars where the view is now (WorkshopBootstrap.h).
 	FollowTargetView();
 }
+
+void ShowAfterEscape() { Current().afterEscape = true; }
 
 Values Stored()
 {

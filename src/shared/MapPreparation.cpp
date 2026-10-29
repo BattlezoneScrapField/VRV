@@ -13,6 +13,7 @@
 #include "AutoStart.h"
 #include "GuideLinks.h"
 #include "PlayNowMenu.h"
+#include "GamePrefs.h"
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
 #include <objbase.h>
@@ -367,6 +368,19 @@ void DLLAPI Setup() {
         // profile played the packaged roll again after its game).
         for(const char* menu:{"vrv_playnow_roll.cfg","vrv_last_map.cfg"})
             if(DoesFileExist(menu)) projected.emplace(menu,Resource(menu));
+        // Options and the Ctrl+. settings from the very first menu. A file
+        // first written into addon during a mission is not indexed until the
+        // next process; this existing startup mount makes it available now.
+        if(DoesFileExist("vrv_shell_options.cfg") && DoesFileExist(vrv::gameprefs::kMENU_FILE)) {
+            auto options=ProjectShellOptions(Resource("bzshell_option.cfg"),DoesFileExist("vrv_menu_values.cfg"));
+            const auto colours=std::filesystem::path(vrv::profile::Folder())/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+            std::error_code error;
+            std::filesystem::create_directories(colours,error);
+            if(std::filesystem::is_directory(colours,error))
+                options=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+options;
+            projected["bzshell_option.cfg"]=std::move(options);
+            projected[vrv::gameprefs::kMENU_FILE]=Resource(vrv::gameprefs::kMENU_FILE);
+        }
 #if defined(VRV_TEST_HOOKS)
         char probeMap[129]={};size_t length=0;
         if(getenv_s(&length,probeMap,sizeof(probeMap),"VRV_PREPARE_LOAD_TEST")==0 &&
