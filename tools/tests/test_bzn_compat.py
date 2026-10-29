@@ -207,19 +207,37 @@ class ConverterTests(unittest.TestCase):
                 compat.write_result(source, destination, b"different", proof)
 
 
+class PrefixedCraftTests(unittest.TestCase):
+    def test_a_craft_with_its_own_fields_first_loses_its_ratio(self):
+        # Turrets, scavengers, the constructor, pilots and Scion spires save
+        # their own fields before abandoned (T-493, Chillzone).
+        source = binary_map()
+        matrix = record(12, bytes(range(64)))
+        prefixed = source.replace(matrix, matrix + record(1, b"\x00") + record(0, struct.pack("<i", 2)), 1)
+        info = compat.inspect_map(prefixed)
+        self.assertEqual((info["crafts"], info["later_crafts"]), (1, 1))
+        output, proof = compat.convert_map(prefixed, "185")
+        self.assertEqual(len(output), len(prefixed) - 7)
+        self.assertEqual(compat.inspect_map(output)["later_crafts"], 0)
+        self.assertEqual(compat.restore_map(output, proof)[0], prefixed)
+
+
 class OwnedMapTests(unittest.TestCase):
     def test_available_owned_pack_round_trips_exactly(self):
         root = Path(__file__).resolve().parents[3] / "vac34_maps"
         files = sorted(root.rglob("*.bzn")) if root.exists() else []
         if not files:
             self.skipTest("The owner's map pack is not part of a public source clone.")
-        self.assertEqual(len(files), 10)
+        # Ten MPI maps and Chillzone (T-493).
+        self.assertEqual(len(files), 11)
         for path in files:
             with self.subTest(map=path.name):
                 source = path.read_bytes()
                 info = compat.inspect_map(source)
                 output, proof = compat.convert_map(source, "185")
-                self.assertEqual(len(output), len(source) - 7 * info["later_crafts"])
+                # ejectRatio (7 bytes a craft) and, in Chillzone's 1200 layout,
+                # isDamped (5 bytes an object) go.
+                self.assertEqual(len(output), len(source) - 7 * info["later_crafts"] - 5 * info["damping_fields"])
                 self.assertEqual(compat.inspect_map(output)["objects"], info["objects"])
                 restored, _ = compat.restore_map(output, proof)
                 self.assertEqual(restored, source)

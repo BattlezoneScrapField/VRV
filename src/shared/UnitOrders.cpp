@@ -920,6 +920,7 @@ void UnitOrders::Init(void)
 	m_HuntMode = HuntTactics::ADAPTIVE;
 	m_DefendDeepness = 100;
 	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
+	m_LeaveNewUnits = false;
 	m_PodHintOn = false;
 	m_PodHint = 0;
 	m_PodHintName[0] = '\0';
@@ -2979,7 +2980,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(m_ReactiveGoto && nativeNetwork && GetCurWorld()==0) NetworkAutomationStep(TPS);
 	// This loop depends on synchronized unit orders and world state only.
-	if(m_ReactiveGoto)
+	if(m_ReactiveGoto && !m_LeaveNewUnits)
 		ScavAutonomy(TPS);
 }
 
@@ -3753,6 +3754,9 @@ void UnitOrders::StartNewUnits(int TPS)
 				(command == CMD_NONE || command == CMD_GO || command == CMD_STOP))
 				StackIntoSameGroup(h);
 		}
+		// Chillzone: grouped, no job (SetLeaveNewUnits).
+		if(m_LeaveNewUnits)
+			continue;
 		if((m_TurnCounter - m_NewUnitTurn[i]) < (int)(kNEW_UNIT_SECONDS * TPS))
 		{
 			m_NewUnit[kept] = h;
@@ -3840,7 +3844,8 @@ void UnitOrders::QueueStartingUnit(Handle h, const char *ObjClass)
 	if(!IsFighterClass(ObjClass) && !IsClass(ObjClass, "CLASS_TURRETTANK") &&
 		!IsClass(ObjClass, "CLASS_SERVICE") && !IsClass(ObjClass, "CLASS_SERVICEH"))
 		return;
-	if((GetCurrentCommand(h) != CMD_NONE) || m_Defense.HasJob(h) || m_Hunt.HasJob(h))
+	// Chillzone's map craft hold from the first turn: they still join groups.
+	if(((GetCurrentCommand(h) != CMD_NONE) && !m_LeaveNewUnits) || m_Defense.HasJob(h) || m_Hunt.HasJob(h))
 		return;
 	for(int i = 0; i < m_NumNewUnits; ++i)
 		if(m_NewUnit[i] == h)

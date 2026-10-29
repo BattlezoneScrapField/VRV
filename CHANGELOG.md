@@ -7,6 +7,18 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Chillzone (T-493): vacuum34's training and showcase ground heads the
+  Instant Action list as "[VRV] (Chillzone) Training Ground" and is an MPI
+  map. No computers, no difficulty, no starting forces, no end; your Race
+  picks your craft (ISDF Scout, Scion Drone, Hadean Xypos). The map's units
+  hold where the map put them, come back from the owner's spawners piloted,
+  leave no scrap, scorch or wreck and fire the owner's brighter weapons, on
+  this map only. MPI is a friendly free-for-all: every player on one side,
+  friendly fire always on.
+- Map conversion for public 2.0.185: craft that save their own fields first
+  (turrets, scavengers, constructors, pilots, APCs, Scion spires) lose
+  2.0.200's ejectRatio too; Chillzone's powered buildings lose
+  scriptPowerOverride (the map stopped with "Damaged or invalid save file").
 - Defense scans capture native class/position keys once before sorting;
   turret route and station safety rechecks run on a spread half-second cadence.
 - Command-row transition diagnostics record selection, world and transport

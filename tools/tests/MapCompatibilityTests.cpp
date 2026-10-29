@@ -45,6 +45,12 @@ int main() {
     bad=original;bad+=std::string(1,'\x05');Check(Refuses(bad),"incomplete binary header is rejected");
     bad=original;const auto vector=RecordBytes(9,std::string(12,1));bad.insert(bad.find(vector),Float(5));
     Check(Refuses(bad),"unrecognized Craft sequence is rejected");
+    // A turret's own fields before abandoned (T-493): its ratio goes too.
+    const auto matrix=RecordBytes(12,std::string(64,'x'));const auto own=RecordBytes(1,std::string(1,0))+RecordBytes(0,std::string("\x02\0\0\0",4));
+    auto turret=original;turret.insert(turret.find(matrix)+matrix.size(),own);
+    auto turretLegacy=Binary(false);turretLegacy.insert(turretLegacy.find(matrix)+matrix.size(),own);
+    const auto prefixed=Convert(turret);
+    Check(prefixed.changes.size()==1 && prefixed.bytes==turretLegacy,"a craft with its own fields first loses its ratio");
     const auto marker=Convert("// VRV catalogue marker.\r\n");Check(marker.bytes=="// VRV catalogue marker.\r\n" && marker.version==0,"catalogue marker remains distinct from geometry");
     auto terminated=original+std::string("\x0d\x80\0name\0",8);
     Check(!Refuses(terminated),"string capacity is not mistaken for stored string length");

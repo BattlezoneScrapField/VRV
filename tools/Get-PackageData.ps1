@@ -37,7 +37,11 @@ $ownedMapList = [ordered]@{
 	'Wireless' = 'Wireless'
 }
 $ownedMapFiles = @('.bzn', '.inf', '.des', '.trn', '.ter', '.sky', '.wat', '.dds', '_load.dds')
-if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles } }
+# Chillzone (T-493, chillzone\SOURCES.md): the map's own files only; its
+# description and listing are VRV's (Data/Chillzone), it has no picture.
+$chillzoneMap = [ordered]@{ 'Chillzone' = 'Chillzone_1' }
+$chillzoneFiles = @('.bzn', '.trn', '.ter', '.sky', '.wat')
+if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles; Chillzone = $chillzoneMap; ChillzoneFiles = $chillzoneFiles } }
 
 function Assert-NoLink([string]$Path, [string]$Label) {
 	$item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
@@ -64,13 +68,15 @@ if ($OwnedSounds) {
 if ($OwnedMaps) {
 	$maps = Join-Path $root 'Data/Maps'
 	foreach ($path in @($root, (Join-Path $root 'Data'), $maps)) { Assert-NoLink $path 'Data/Maps' | Out-Null }
-	$result = foreach ($folder in $ownedMapList.Keys) {
-		$name = $ownedMapList[$folder]
+	$sets = @($ownedMapList.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $ownedMapList[$_]; Files = $ownedMapFiles } }) +
+		@($chillzoneMap.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $chillzoneMap[$_]; Files = $chillzoneFiles } })
+	$result = foreach ($set in $sets) {
+		$folder = $set.Folder; $name = $set.Name
 		Assert-NoLink (Join-Path $maps $folder) "Data/Maps/$folder" | Out-Null
 		# Real file names keep their case (Illuminate.bzn beside illuminate.dds).
-		$wanted = @($ownedMapFiles | ForEach-Object { "$name$_" })
+		$wanted = @($set.Files | ForEach-Object { "$name$_" })
 		$files = @(Get-ChildItem -LiteralPath (Join-Path $maps $folder) -File -Force | Where-Object { $wanted -icontains $_.Name })
-		foreach ($suffix in $ownedMapFiles) {
+		foreach ($suffix in $set.Files) {
 			if (-not ($files | Where-Object { $_.Name -ieq "$name$suffix" })) { throw "Package data missing: Data/Maps/$folder/$name$suffix" }
 		}
 		foreach ($file in $files) {
@@ -114,6 +120,7 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg',
+	'Data/Config/Shell/bzshell_instant_xo_Chillzone.cfg', # Chillzone's page (T-493)
 	# VRV's main menu, Play Presets, MPI NOW and Map Creator (New-MainMenu.ps1)
 	'Data/Config/Shell/bzshell.cfg',
 	'Data/Config/Shell/bzshell_multi_warn_unit.cfg',
@@ -177,6 +184,14 @@ $relativePaths = @(
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',
 	'Data/Taunts/Taunts_attack.otf'
+) + @(
+	# Chillzone (New-Chillzone.ps1 from chillzone\, T-493): the owner's
+	# weapons and spawner under VRV names, the recipe of the map's own kinds,
+	# MPI's craft, the map's listing and description.
+	'Data/Chillzone/vrv_chillzone.txt', 'Data/Chillzone/vrvcz_spawn.odf', 'Data/Chillzone/vrvcz_vehicles.odf',
+	'Data/Chillzone/Chillzone_1.inf', 'Data/Chillzone/Chillzone_1.des'
+	'chain_a', 'chain_c', 'gchain_a', 'gchain_c', 'giongn_c', 'gminigun_a', 'gminigun_c', 'ionize_c', 'minigun_a', 'minigun_c' |
+		ForEach-Object { "Data/Chillzone/vrvcz_$_.odf" }
 )
 
 # Validate the complete selected inventory before emitting anything. Reject

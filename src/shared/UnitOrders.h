@@ -235,6 +235,10 @@ public:
 	// while the player's own craft is badly hurt (UpdatePodHint).
 	void SetPodHint(bool On) { m_PodHintOn = On; }
 	void SetApcWaitSeconds(int Seconds) { m_ApcWaitSeconds = Seconds; }
+	// Chillzone (T-493): new units, the map's and the spawners', take no job
+	// (they still join groups) and scavengers no autonomy; the mission holds
+	// the map's. Set from the map's .inf on every machine.
+	void SetLeaveNewUnits(bool On) { m_LeaveNewUnits = On; }
 	// Another controller that gives this side's units orders of its own (the
 	// APCs of AiDispatch): its orders count as autonomous for the radio.
 	typedef bool (*OrderOwner)(const void *Owner, Handle h, int Cmd, Handle Who);
@@ -528,6 +532,8 @@ private:
 	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
 	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
 	int m_ApcWaitSeconds; // saved by AiDispatch (APC block), not in this tail.
+	// Not saved: the mission sets it from the map each turn.
+	bool m_LeaveNewUnits;
 	// The pod hint: local HUD state only, never saved or lockstep input.
 	bool m_PodHintOn;
 	Handle m_PodHint;

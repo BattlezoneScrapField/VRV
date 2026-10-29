@@ -2,6 +2,39 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Chillzone** (T-493, `src/shared/Chillzone.h`, `ChillzoneHost.h`,
+  `chillzone/SOURCES.md`): vacuum34's map plays as it did in the owner's
+  addon. Its "_vsr_n" kinds are made at startup (`MapPreparation.cpp`)
+  from the installed VSR files plus the owner's lines (no scrap, no scorch,
+  pilot stays, `[VrvWreck] odf = "none"`), by `vrv_chillzone.txt`; no VSR
+  file travels with VRV. The owner's weapons and spawner are his own files
+  under `vrvcz_` names: the kinds name them, `GiveWeapon` changes the rest
+  (`RemapWeapons`, also after a powerup), and the map's spawners are
+  renamed to `vrvcz_spawn` (`tools/chillzone_bzn.py`), so the game's
+  weapons and spawner stay as they are on every other map. The engine makes
+  a kind's class from the first object made, before the mission DLL
+  mounts, so these files must be in VrvPrepare's startup projection.
+  Instant Action (`instantMission::ChillStart`): the Race's scout, every
+  craft of the map on Hold at the player's priority (at the computer's the
+  player's craft stayed out of the command bar's groups), new units take
+  no VRV job (`UnitOrders::SetLeaveNewUnits`; they still stack into
+  groups), no scavenger autonomy, no cheats, no end. MPI (`Strategy02`):
+  every team but the map's opponents (`[VRV] hostile`) allied after a load
+  or a join too, friendly fire forced on (ivar32, ivar50), no recycler or
+  starting force, the end check off, players start and respawn on a ring
+  about `[VRV] spawnx/spawnz`. The .inf is one for both lists
+  (`chillzone/Chillzone_1.inf`, `ExtraOptions = "Chillzone"`).
+- **2.0.185 map conversion**: `bzn_compat.py` and `MapCompatibility.h`
+  found the binary Craft prefix (abandoned, ammo, pilot) only at the body's
+  start; craft classes that save their own fields first kept 2.0.200's
+  ejectRatio. The prefix is now found where its physics follow it.
+  Chillzone (version 1200) also has `scriptPowerOverride`, an int of
+  1196+ maps' powered buildings that 2.0.185 does not read: 185 stopped at
+  the first one ("SAVEGAME CORRUPT AT OFFSET 1885", "Damaged or invalid
+  save file"). Binary maps do not name it; `chillzone_bzn.py` removes it
+  from the reviewed classes (before saveClass in buildings, after it in
+  the Scion spire) and refuses any other layout.
+
 - **Crosshair size** (T-505): VRV Crosshair offers 25% to 300% in steps of
   25%, independently of the selected reticle pack. The Minigun comparison
   shows the size loaded at game start alongside the pending size; changing

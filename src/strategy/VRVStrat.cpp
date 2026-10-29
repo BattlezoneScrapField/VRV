@@ -33,6 +33,7 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #include "../shared/MapUtils.h"
 #include "../shared/VrvLog.h"
 #include "../shared/VrvTestHooks.h"
+#include "../shared/ChillzoneHost.h"
 
 #include <math.h>
 #include <string.h>
@@ -99,6 +100,7 @@ static char TempODFName[64];
 Strategy02::Strategy02(void)
 {
 	WantChatMessageSent = true; // Observer is inert unless explicitly enabled.
+	WantPostPickupPowerup = true; // Chillzone's weapons (ChillzoneHost.h)
 	EnableHighTPS(m_GameTPS);
 	AllowRandomTracks(true); // If the user wants random music, we're fine with that.
 	m_Cpu.SetReactiveGoto(true);
@@ -134,6 +136,11 @@ void Strategy02::AddObject(Handle h)
 #ifndef EDITOR
 	char ODFName[64];
 	GetObjInfo(h, Get_CFG, ODFName);
+
+	// Chillzone: every craft fires the owner's weapons.
+	KnowChill();
+	if(m_Chill)
+		vrv::chillzone::RemapWeapons(h);
 
 #if 0
 #ifdef _DEBUG
@@ -490,6 +497,21 @@ void Strategy02::SetupTeam(int Team)
 		return;
 	if(m_TeamIsSetUp[Team])
 		return;
+
+	// Chillzone: no recycler, no starting force, no scrap; each team has its
+	// place on a ring about the map's start, where its player comes back.
+	KnowChill();
+	if(m_Chill)
+	{
+		float x = 0.0f, z = 0.0f;
+		vrv::chillzone::Spot(Team, m_ChillX, m_ChillZ, x, z);
+		m_TeamPos[3*Team+0] = x;
+		m_TeamPos[3*Team+1] = TerrainFindFloor(x, z) + 2.5f;
+		m_TeamPos[3*Team+2] = z;
+		m_TeamIsSetUp[Team] = true;
+		VrvLog("Chillzone: team %d starts at (%.0f, %.0f)", Team, x, z);
+		return;
+	}
 
 	char TeamRace=GetRaceOfTeam(Team);
 	if(IsTeamplayOn())
@@ -1363,6 +1385,19 @@ void Strategy02::Init(void)
 	} // Teamplay is off
 	*/
 
+	// Chillzone: everybody on one side and friendly fire always on, the
+	// map's own opponents ([VRV] hostile) stay opponents; no starting force;
+	// the map's craft hold where the map put them.
+	KnowChill();
+	if(m_Chill)
+	{
+		m_bIsFriendlyFireOn = true;
+		m_PlayerFriendlyFire = true;
+		m_StartingVehiclesMask = 0;
+		ApplyChillAllies();
+		vrv::chillzone::StartMapCraft();
+	}
+
 	m_RecyInvulnerabilityTime = GetVarItemInt("network.session.ivar25");
 	m_RecyInvulnerabilityTime *= 60 * m_GameTPS; // convert from minutes to ticks (10 ticks per second)
 
@@ -1568,6 +1603,9 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 #ifndef EDITOR
 	// No need to do anything more...
 	if((m_GameOver) || (m_ElapsedGameTime < (m_GameTPS)))
+		return;
+	// Chillzone has no recyclers and no end.
+	if(m_Chill)
 		return;
 
 	// Check for a gameover by no recycler & factory
@@ -2138,6 +2176,11 @@ void Strategy02::Execute(void)
 		Init();
 	}
 #ifndef EDITOR
+	// Chillzone after a load or a join: its alliances are not in the save.
+	// Its units take no VRV job.
+	KnowChill();
+	ApplyChillAllies();
+	m_Cpu.SetLeaveNewUnits(m_Chill);
 
 	// If Recycler invulnerability is on, then does the job of it.
 	{vrv::motion::Scope phase(vrv::motion::Phase::RecyInvulnerability,timingWorld,m_ElapsedGameTime);ExecuteRecyInvulnerability();}
@@ -2302,7 +2345,16 @@ EjectKillRetCodes Strategy02::RespawnPilot(Handle DeadObjectHandle, int Team)
 	spawnpointPosition.y += respawnHeight; // Bounce them in the air to prevent multi-kills
 	spawnpointPosition.y += GetRandomFloat(1.f) * RespawnDistanceAwayYRange;
 
-	Handle NewPerson = BuildObject(PilotODFForTeam(Team, m_RespawnWithSniper != 0), Team, spawnpointPosition);
+	Handle NewPerson = 0;
+	if(m_Chill && (Team > 0))
+	{
+		// Chillzone: back in the player's own craft, on the ground.
+		spawnpointPosition.y = TerrainFindFloor(spawnpointPosition.x, spawnpointPosition.z) + 2.5f;
+		NewPerson = BuildObject(GetPlayerODF(Team), Team, spawnpointPosition);
+		SetPilotClass(NewPerson, PilotODFForTeam(Team, false));
+	}
+	if(!NewPerson)
+		NewPerson = BuildObject(PilotODFForTeam(Team, m_RespawnWithSniper != 0), Team, spawnpointPosition);
 	SetAsUser(NewPerson, Team);
 	AddPilotByHandle(NewPerson);
 	SetRandomHeadingAngle(NewPerson);
@@ -2824,6 +2876,48 @@ PreGetInReturnCodes Strategy02::PreGetIn(const int curWorld, Handle pilotHandle,
 	return PREGETIN_ALLOW;
 }
 
+
+// Chillzone ([VRV] chill, ChillzoneHost.h, T-493), read from the map's own
+// .inf on every machine, after a load or a join too.
+void Strategy02::KnowChill(void)
+{
+	if(m_ChillKnown)
+		return;
+	m_ChillKnown = true;
+	std::string inf;
+	m_Chill = vrv::chillzone::LoadedMap(&inf);
+	if(!m_Chill)
+		return;
+	m_ChillX = vrv::chillzone::Number(inf, "spawnx", 0.0f);
+	m_ChillZ = vrv::chillzone::Number(inf, "spawnz", 0.0f);
+	m_ChillHostile = vrv::chillzone::Hostile(inf);
+	VrvLog("Chillzone: a friendly free-for-all about (%.0f, %.0f), %d opponent team(s) of the map", m_ChillX, m_ChillZ,
+		static_cast<int>(m_ChillHostile.size()));
+}
+
+void Strategy02::ApplyChillAllies(void)
+{
+	if(!m_Chill || m_ChillAllied)
+		return;
+	m_ChillAllied = true;
+	int teams = 0;
+	for(int a = 1; a < MAX_TEAMS; ++a)
+	{
+		if(m_ChillHostile.count(a))
+			continue;
+		++teams;
+		for(int b = 1; b < MAX_TEAMS; ++b)
+			if((a != b) && !m_ChillHostile.count(b))
+				Ally(a, b);
+	}
+	VrvLog("Chillzone: %d teams allied, friendly fire on", teams);
+}
+
+void Strategy02::PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
+{
+	if(m_Chill && (curWorld == 0))
+		vrv::chillzone::RemapWeapons(me);
+}
 
 DLLBase *BuildMission(void)
 {

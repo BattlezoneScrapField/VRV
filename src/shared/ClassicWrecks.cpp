@@ -451,7 +451,8 @@ void SpawnClassicWreck(Handle Dead)
 		GetODFString(file, "VrvWreck", "odf", sizeof(odf), odf, "");
 		CloseODF(file);
 	}
-	if(!odf[0])
+	// "none": a kind that leaves no wreck on purpose (Chillzone.h).
+	if(!odf[0] || !_stricmp(odf, "none"))
 	{
 		if(IsCraftButNotPerson(Dead))
 			SayOnce(cfg, "has no wreck");

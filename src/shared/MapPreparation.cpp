@@ -3,6 +3,7 @@
 #include <ScriptUtils.h>
 #include "EngineMessages.h"
 #include "MapCompatibility.h"
+#include "Chillzone.h"
 #include "PreparationShell.h"
 #include "SplashScreen.h"
 #include "RuntimeData.h"
@@ -380,6 +381,19 @@ void DLLAPI Setup() {
                 options=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+options;
             projected["bzshell_option.cfg"]=std::move(options);
             projected[vrv::gameprefs::kMENU_FILE]=Resource(vrv::gameprefs::kMENU_FILE);
+        }
+        // Chillzone's own kinds (Chillzone.h, T-493): made here from the
+        // installed VSR files, before any map loads, so the map's units are
+        // made from them too. Their names are the map's own.
+        if(DoesFileExist(vrv::chillzone::kRECIPE)) try {
+            std::vector<std::string> missing;
+            const auto kinds=vrv::chillzone::Project(vrv::chillzone::ParseRecipe(Resource(vrv::chillzone::kRECIPE)),
+                [](const std::string& name) {return DoesFileExist(name.c_str())?Resource(name):std::string();},&missing);
+            for(const auto& file:kinds) projected.emplace(file);
+            VrvLog("Map preparation: Chillzone's %d own kinds made%s%s",static_cast<int>(kinds.size()),
+                missing.empty()?"":"; VSR lacks the parents of ",missing.empty()?"":missing.front().c_str());
+        } catch(const std::exception& error) {
+            VrvLog("Map preparation: Chillzone's own kinds FAILED: %s",error.what());
         }
 #if defined(VRV_TEST_HOOKS)
         char probeMap[129]={};size_t length=0;

@@ -80,6 +80,13 @@ private:
 	bool m_SandboxKnown = false, m_Sandbox = false;
 	Vector m_SandboxSpot = Vector(0.0f, 0.0f, 0.0f);
 	void SandboxStart(void);
+	// Chillzone ([VRV] chill, ChillzoneHost.h, T-493): a sandbox without
+	// Map Creator's cheats; the race on the main screen picks the craft, a
+	// dead pilot comes back in it, and every craft fires the owner's weapons.
+	bool m_Chill = false;
+	void ChillStart(void);
+	// Reads the map's .inf once (also in a loaded game): sandbox, Chillzone.
+	void KnowSandbox(void);
 
 	// integers
 	int
@@ -167,6 +174,8 @@ public:
 	virtual void PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
 	// Shields (UnitOrders::ShieldDamage): every hit, before the hull.
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
+	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
+	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
 
 private:
 	// Rest of calls are internal functions, thus made private.

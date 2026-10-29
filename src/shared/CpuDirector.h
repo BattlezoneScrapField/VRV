@@ -163,6 +163,8 @@ public:
 	void SetReactiveGoto(bool On) { m_Orders.SetReactiveGoto(On); }
 	// Unit orders settings from the Esc menu (Esc > VRV Orders; Instant Action).
 	void SetMenuOrders(bool On) { m_Orders.SetMenuOptions(On); }
+	// Chillzone (T-493): new units take no job (UnitOrders::SetLeaveNewUnits).
+	void SetLeaveNewUnits(bool On) { m_Orders.SetLeaveNewUnits(On); }
 	int Brain(void) const { return m_Tactics.GetBrain(); }
 	// AiDispatch's turret defender (see CpuDirector.cpp).
 	bool DefendTurret(Handle h, bool Start);
