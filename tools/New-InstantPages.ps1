@@ -1112,6 +1112,18 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.immediaterecycler"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
 )
+# The reticles' and the mouse cursor's colour, CrosshairColour.h (T-508:
+# mode 0 as drawn, 1 Hue, 2 Colorize; the player's in VRV-crosshair.txt).
+$CrosshairTints = @(@{ Name = 'colour'; Title = "Reticles' colour" }, @{ Name = 'cursor'; Title = "Mouse cursor's colour" })
+$CrosshairTintFields = @(
+	@{ Field = 'mode'; Min = 0; Max = 2; Default = 0 }
+	@{ Field = 'hue'; Min = 0; Max = 359; Default = 0; Label = 'Hue: %d' }
+	@{ Field = 'sat'; Min = 0; Max = 100; Default = 100; Label = 'Saturation: %d%%' }
+	@{ Field = 'light'; Min = 0; Max = 100; Default = 100; Label = 'Light: %d%%' }
+)
+$OrderOptions += @(foreach ($t in $CrosshairTints) { foreach ($f in $CrosshairTintFields) { @{ Var = "vrv.crosshair.$($t.Name).$($f.Field)"; Min = $f.Min; Max = $f.Max; Default = $f.Default } } })
+# The page's tab: 0 the packs and the size, 1 the colours.
+$OrderOptions += @(@{ Var = "vrv.crosshair.tab"; Min = 0; Max = 1; Default = 0 })
 # The extras, Extras.h kSWITCHES (0 the game's own; the player's in
 # VRV-extras.txt).
 $OrderOptions += @(foreach ($s in $ExtrasSwitches) { @{ Var = "vrv.extras.$($s.Name)"; Min = 0; Max = ($s.Choices.Count - 1); Default = 0 } })
@@ -1654,7 +1666,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "{"
 	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
 	W "`tPosition(0, 0);"
-	W "`tSize(760, 395);"
+	W "`tSize(760, 373);"
 	W "`tBorderSize(10);"
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
@@ -1665,19 +1677,54 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "`tCreateControl(`"Crosshair`", `"WINDOW`")"
 	W "`t{"
 	W "`t`tPosition(50, 20);"
-	W "`t`tSize(660, 350);"
+	W "`t`tSize(660, 328);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	# Two tabs over the same place (the radio buttons at the bottom, the DLL
+	# shows the picked one, CrosshairHost.cpp ShowTab): the packs and the size,
+	# or the colours (T-508). The rows under them are the tabs' both.
+	$y = 14 + 16 * [math]::Ceiling($CrosshairPacks.Count / 5)
+	W "`t`tCreateControl(`"Packs`", `"WINDOW`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 0);"
+	W "`t`t`tSize(660, $($y + 24));"
+	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
 	& $title "PackTitle" 0 "Reticles: vacuum34's sets one by one. A pick counts from the next start of the game." $null
 	# Five packs a row: a button's frame is 4 units outside its size.
 	for ($p = 0; $p -lt $CrosshairPacks.Count; $p++) {
 		& $button "Pack$p" (4 + 132 * ($p % 5)) (16 + 16 * [math]::Floor($p / 5)) 120 $CrosshairPacks[$p].Label "vrv.crosshair.pack" $p $null
 	}
-	$y = 24 + 16 * [math]::Ceiling($CrosshairPacks.Count / 5)
 	& $title "SizeTitle" $y "Size: nearest pixels, no smoothing. The Minigun below compares Now / After." $null
 	for ($s = 1; $s -le 12; $s++) {
 		& $button "Size$s" (4 + 55 * ($s - 1)) ($y + 12) 43 "$($s * 25)%" "vrv.crosshair.size" $s $null
 	}
-	$y += 32
+	W "`t`t} // Packs"
+	# The reticles' and the mouse cursor's colour (T-508, CrosshairColour.h),
+	# a block each: its title and the sliders' values, then the mode's radio
+	# buttons and the sliders (frames 4 and 3 units outside their sizes). The
+	# After box below shows both (the cursor at its right, CrosshairHost.cpp).
+	W "`t`tCreateControl(`"Colours`", `"WINDOW`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 0);"
+	W "`t`t`tSize(660, $($y + 24));"
+	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	& $title "ColourTitle" 0 "Colours: Hue turns the colours (white stays white), Colorize gives all its hue (white too)." $null
+	$row = 20
+	foreach ($t in $CrosshairTints) {
+		W "`t`tCreateControl(`"$($t.Name)Title`", `"STATIC`") { Position(0, $row); Size(228, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($t.Title)`"); Style(`"TRANSPARENT`"); }"
+		$modes = @('Off', 'Hue', 'Colorize')
+		for ($m = 0; $m -lt 3; $m++) {
+			& $button "$($t.Name)Mode$m" (4 + 72 * $m) ($row + 14) 60 $modes[$m] "vrv.crosshair.$($t.Name).mode" $m $null
+		}
+		for ($f = 1; $f -lt $CrosshairTintFields.Count; $f++) {
+			$field = $CrosshairTintFields[$f]; $x = 236 + 140 * ($f - 1); $var = "vrv.crosshair.$($t.Name).$($field.Field)"
+			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Value`", `"STATIC`") { Position($x, $row); Size(136, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($field.Label)`"); UseVar(`"$var`"); Style(`"TRANSPARENT`"); }"
+			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Slider`", `"SLIDER`") { ColorGroup(`"LISTBOX`"); Position($x, $($row + 14)); Size(130, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar(`"$var`"); }"
+		}
+		$row += 34
+	}
+	& $title "CursorNote" $row "The mouse cursor: VRV Extras' Basic Cursor when it is on, else the game's own. Both count from the next start of the game." $null "TINY"
+	W "`t`t} // Colours"
+	$y += 30
 	# A row of sheets: 30 units each, 33 apart (ten fill the 330), their names
 	# under them in two staggered rows (a name is wider than 33 units). The game
 	# draws a control's image as its background in its colour group: white
@@ -1715,14 +1762,18 @@ function Write-EscapeCrosshair([string]$Path) {
 		W "`t`t`tCreateControl(`"$($side[0])`", `"WINDOW`") { Position($($side[1]), 12); Size(330, 98); Style(`"TRANSPARENT`", `"INERT`"); }"
 	}
 	W "`t`t}"
+	# The buttons right under the boxes: the page stays as low as VRV Orders,
+	# its title clear of the Esc menu's tabs (owner's screenshot, T-508).
 	$y += 110
-	& $title "PackNote" $y "The game loads its reticles as it starts. Sets: vacuum34's reticle mods and VACUI's reticles 0.6 (VRV's crosshair\SOURCES.md)." $null "TINY"
-	& $button "Reset" 4 ($y + 14) 120 "Reset to default" $null 0 "Reset"
-	W '`t`tOnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); Cmd("vrv.crosshair.size 4"); }'.Replace('`t',"`t")
-	& $button "BackToScreen" 136 ($y + 14) 120 "<< Screen" $null 0 "BackToScreen"
+	& $button "Reset" 4 ($y + 4) 120 "Reset to default" $null 0 "Reset"
+	$reset = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");') + @(foreach ($t in $CrosshairTints) { foreach ($field in $CrosshairTintFields) { "Cmd(`"vrv.crosshair.$($t.Name).$($field.Field) $($field.Default)`");" } })
+	W ("`t`tOnEvent(`"Reset`") { " + ($reset -join ' ') + " }")
+	& $button "BackToScreen" 136 ($y + 4) 120 "<< Screen" $null 0 "BackToScreen"
 	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
-	& $button "BackToGame" 268 ($y + 14) 120 "<< Play" $null 0 "BackToGame"
+	& $button "BackToGame" 268 ($y + 4) 120 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	& $button "TabPacks" 400 ($y + 4) 120 "Packs and size" "vrv.crosshair.tab" 0 $null
+	& $button "TabColours" 532 ($y + 4) 120 "Colours" "vrv.crosshair.tab" 1 $null
 	W "`t}"
 	W "}"
 

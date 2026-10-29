@@ -206,7 +206,7 @@ void RemoveStrayProfileFiles()
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
     int removed=0;
-    const struct { const wchar_t* folder; const wchar_t* files[24]; } owned[]={
+    const struct { const wchar_t* folder; const wchar_t* files[26]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
             L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp"}},
@@ -216,7 +216,7 @@ void RemoveStrayProfileFiles()
         {L"VRV Crosshair",{L"ir_cann.dds",L"ir_com.dds",L"ir_horn.dds",L"ir_mag.dds",L"ir_mort.dds",L"ir_rckt.dds",L"ir_shad.dds",
             L"sr_cann.dds",L"sr_mort.dds",L"sr_rcksp.dds",L"ir_cann.dds.tmp",L"ir_com.dds.tmp",L"ir_horn.dds.tmp",L"ir_mag.dds.tmp",
             L"ir_mort.dds.tmp",L"ir_rckt.dds.tmp",L"ir_shad.dds.tmp",L"sr_cann.dds.tmp",L"sr_mort.dds.tmp",L"sr_rcksp.dds.tmp",
-            L"sprite.stb",L"sprite.stb.tmp",L"vrv_crosshair_made.txt",L"vrv_crosshair_made.txt.tmp"}}};
+            L"sprite.stb",L"sprite.stb.tmp",L"vrv_crosshair_made.txt",L"vrv_crosshair_made.txt.tmp",L"cursor.dds",L"cursor.dds.tmp"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
         if(!std::filesystem::is_directory(directory,error)) continue;

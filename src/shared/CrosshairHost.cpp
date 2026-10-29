@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
+#include "Extras.h"
 #include "ProfilePath.h"
 #include "WorkshopBootstrap.h"
 #include "RuntimeSession.h"
@@ -30,12 +31,20 @@ struct State
 	bool loaded = false;
 	int pack = 0;
 	int size = kSIZE_OWN;
+	Tint tint[kTINT_TARGETS]; // the colours stored and made
+	int cursorSource = 0; // the made cursor's picture: 1 Basic Cursor's, 0 the game's own
+	Tint seen[kTINT_TARGETS]; // the page's colours, taken once they hold still
+	int settle = 0;
 	bool startup = false;
 	Made started;
 	std::unique_ptr<vrv::runtime::RuntimeSession> preview;
 	std::string previewStream;
 	std::string previewPrefix;
 	int previewMade = -1; // the pack the session's files are of
+	Tint previewTint[kTINT_TARGETS]; // and the colours
+	int previewCursorSource = -1;
+	bool previewCursor = false; // the session has the cursor's picture
+	int previewCursorSide = 0;
 	int previewBroken = -1; // the pack whose files could not be made (until another is picked)
 	int previewPack = -1, previewSize = -1;
 	float previewHud = 0.0f;
@@ -44,12 +53,21 @@ struct State
 	bool pagePatched = false, previewFront = false;
 };
 State &Current() { static State state; return state; }
+// A slider moves a colour through many values: VRV makes the files of the
+// value it stops at, this many UI ticks unchanged.
+const int kSETTLE_TICKS = 6;
+// The mouse cursor under the game's name (bzgame_init.cfg's cursor.tga).
+const wchar_t *const kCURSOR_FILE = L"cursor.dds";
 // Mounted files are indexed with their length: these keep theirs.
 const size_t kPREVIEW_CFG_BYTES = 65536;
 const char *const kPREVIEW_CFG = "vrv_xh_preview.cfg";
 const char *const kPAGE_CFG = "vrv_xh_page.cfg";
 const char *const kPAGE = "VrvEscapeCrosshair";
 const char *const kPREVIEW_WINDOW = "VrvCrosshairSizePreview";
+// The page's two tabs over the same place (T-508), the radio buttons'
+// variable: 0 the packs and the size, 1 the colours.
+const char *const kTAB_VAR = "vrv.crosshair.tab";
+const char *const kTABS[2] = { "VrvEscapeCrosshair.Crosshair.Packs", "VrvEscapeCrosshair.Crosshair.Colours" };
 
 fs::path File()
 {
@@ -78,19 +96,48 @@ bool WriteAll(const fs::path &path, const std::string &bytes)
 	fs::rename(temporary, path, error);
 	return !error;
 }
-int Load(int &size)
+int Load(int &size, Tint (&tint)[kTINT_TARGETS])
 {
 	const fs::path path = File();
 	int pack = 0;
 	size = kSIZE_OWN;
+	for(Tint &t : tint) t = Tint();
 	if(path.empty() || !fs::exists(path)) return 0;
-	if(!ParseSettings(ReadAll(path), pack, size)) { pack = 0; size = kSIZE_OWN; VrvLog("Crosshair: invalid preference file %ls; using the game's own reticles at 100%%", path.c_str()); }
+	if(!ParseSettings(ReadAll(path), pack, size, tint)) { pack = 0; size = kSIZE_OWN; VrvLog("Crosshair: invalid preference file %ls; using the game's own reticles at 100%%", path.c_str()); }
 	return pack;
 }
-void Store(int pack, int size)
+void Store(int pack, int size, const Tint (&tint)[kTINT_TARGETS])
 {
 	const fs::path path = File();
-	if(!path.empty() && !WriteAll(path, SettingsText(pack, size))) VrvLog("Crosshair: could not write %ls", path.c_str());
+	if(!path.empty() && !WriteAll(path, SettingsText(pack, size, tint))) VrvLog("Crosshair: could not write %ls", path.c_str());
+}
+// The page's colours (CrosshairColour.h TintVar).
+void ReadTints(Tint (&tint)[kTINT_TARGETS])
+{
+	for(int t = 0; t < kTINT_TARGETS; ++t)
+	{
+		int value[4];
+		for(int f = 0; f < 4; ++f) value[f] = IFace_GetInteger(TintVar(t, f).c_str());
+		tint[t] = MakeTint(value[0], value[1], value[2], value[3]);
+	}
+}
+void ShowTints(const Tint (&tint)[kTINT_TARGETS])
+{
+	for(int t = 0; t < kTINT_TARGETS; ++t)
+		for(int f = 0; f < 4; ++f) IFace_SetInteger(TintVar(t, f).c_str(), TintField(tint[t], f));
+}
+std::string Describe(const Tint &t)
+{
+	if(Plain(t)) return "as drawn";
+	char text[64];
+	snprintf(text, sizeof(text), t.mode == kTINT_HUE ? "hue %+d, saturation %d%%, light %d%%" : "colorized %d, saturation %d%%, light %d%%", t.hue, t.saturation, t.light);
+	return text;
+}
+// Basic Cursor on (VRV Extras, Extras.h): the cursor's picture is its.
+int CursorSource()
+{
+	const int cursor = vrv::extras::SwitchOf("cursor");
+	return cursor >= 0 && IFace_GetInteger(vrv::extras::Var(cursor).c_str()) == 1 ? 1 : 0;
 }
 
 // A file of VRV's (the item's), "" when it is not there.
@@ -157,17 +204,58 @@ bool Source(int pack, int reticle, Picture &out)
 	return !root.empty() && DecodeDds(ReadAll(root / L"bz2r_res" / L"baked" / L"HUD" / L"reticles" / GameFile(reticle)), out);
 }
 
-bool Project(int pack, int size)
+// The mouse cursor's picture: Basic Cursor's copy in VRV's files (VRV Extras'
+// list, Extras.h) or the game's own.
+bool CursorPicture(int source, Picture &out)
+{
+	out = Picture();
+	if(source)
+	{
+		std::vector<vrv::extras::File> files;
+		if(!vrv::extras::ParseList(ItemBytes(vrv::extras::kLIST), files)) return false;
+		for(const vrv::extras::File &f : files)
+			if(f.sw == vrv::extras::SwitchOf("cursor") && f.choice == 1 && vrv::extras::Lower(f.game) == "cursor.dds") return DecodeDds(ItemBytes(f.item), out);
+		return false;
+	}
+	const fs::path root = GameRoot();
+	return !root.empty() && DecodeDds(ReadAll(root / L"bz2r_res" / L"baked" / L"UI" / kCURSOR_FILE), out);
+}
+
+// The mouse cursor in its colour under the game's name, beside the reticles
+// (T-508). Plain, none: Basic Cursor's copy again (VRV Extras leaves out a
+// name another folder of addon has, Extras.h LeaveTaken) or the game's own.
+bool ProjectCursor(const Tint &tint, int source)
+{
+	const fs::path folder = Folder();
+	if(folder.empty()) return false;
+	const fs::path path = folder / kCURSOR_FILE;
+	std::error_code error;
+	if(Plain(tint)) { fs::remove(path, error); return !fs::exists(path, error); }
+	Picture cursor;
+	if(!CursorPicture(source, cursor)) { VrvLog("Crosshair: the mouse cursor's picture was not found; it keeps its colour"); return false; }
+	Colour(cursor, tint);
+	const std::string bytes = PictureDds(cursor);
+	if(fs::exists(path, error) && ReadAll(path) == bytes) return true;
+	fs::create_directories(folder, error);
+	if(WriteAll(path, bytes)) return true;
+	VrvLog("Crosshair: could not write %ls", path.c_str());
+	return false;
+}
+
+// Resized or coloured, the sheets are made again from the source at the
+// flight's size in one nearest pass (CrosshairSize.h Sized), then coloured.
+bool Project(int pack, int size, const Tint &tint)
 {
 	const fs::path folder = Folder();
 	if(folder.empty()) return false;
 	std::error_code error;
 	std::string bytes[kRETICLE_COUNT];
-	bool whole = pack > 0 || size != kSIZE_OWN;
+	const bool resized = Resized(size, tint);
+	bool whole = pack > 0 || resized;
 	const float hud = RuntimeHudScale();
 	for(int r = 0; whole && r < kRETICLE_COUNT; ++r)
 	{
-		if(size == kSIZE_OWN)
+		if(!resized)
 		{
 			if(!Carries(pack, r)) continue;
 			bytes[r] = ItemBytes(ItemFile(pack, r));
@@ -175,7 +263,12 @@ bool Project(int pack, int size)
 		else
 		{
 			Picture source;
-			if(Source(pack, r, source)) bytes[r] = PictureDds(Sized(source, hud, size));
+			if(Source(pack, r, source))
+			{
+				Picture sheet = Sized(source, hud, size);
+				Colour(sheet, tint);
+				bytes[r] = PictureDds(sheet);
+			}
 		}
 		if(bytes[r].empty()) { VrvLog("Crosshair: source missing for %s; retaining the installed pack", kRETICLES[r]); return false; }
 	}
@@ -186,7 +279,7 @@ bool Project(int pack, int size)
 	for(int r = 0; r < kRETICLE_COUNT; ++r)
 	{
 		const fs::path path = folder / GameFile(r);
-		if(!whole || (size == kSIZE_OWN && !Carries(pack, r)))
+		if(!whole || (!resized && !Carries(pack, r)))
 		{
 			fs::remove(path, error);
 			ok = !fs::exists(path, error) && ok;
@@ -204,7 +297,7 @@ bool Project(int pack, int size)
 	if(ok)
 	{
 		Made made;
-		made.pack = kPACKS[pack].name; made.size = size; made.hud = hud;
+		made.pack = kPACKS[pack].name; made.size = size; made.hud = hud; made.tint = tint;
 		ok = WriteAll(folder / kMADE_FILE, MadeText(made));
 	}
 	(void)any;
@@ -227,6 +320,19 @@ void ShowPick(int pack)
 	}
 }
 
+// The picked tab, the other hidden (as ShowPick).
+void ShowTab()
+{
+	if(!IFace_IsActive(kPAGE)) return;
+	const int tab = IFace_GetInteger(kTAB_VAR) == 1 ? 1 : 0;
+	for(int t = 0; t < 2; ++t)
+	{
+		const bool shown = IFace_IsActive(kTABS[t]);
+		if(t == tab && !shown) IFace_Activate(kTABS[t]);
+		else if(t != tab && shown) IFace_Deactivate(kTABS[t]);
+	}
+}
+
 void DropPreview()
 {
 	State &s = Current();
@@ -237,13 +343,14 @@ void DropPreview()
 	}
 	s.preview.reset();
 	s.previewStream.clear();
-	s.previewMade = s.previewPack = s.previewSize = -1;
-	s.previewFront = false;
+	s.previewMade = s.previewPack = s.previewSize = s.previewCursorSource = -1;
+	s.previewCursor = s.previewFront = false;
 }
 std::string PreviewName(int pack, int size)
 {
 	return Current().previewPrefix + std::to_string(pack) + "_" + std::to_string(size) + ".dds";
 }
+std::string PreviewCursorName() { return Current().previewPrefix + "cursor.dds"; }
 bool PreviewFailed(const char *why)
 {
 	static int reported = 0;
@@ -251,17 +358,18 @@ bool PreviewFailed(const char *why)
 	return false;
 }
 // The session's files: the Minigun as the game started (Now) and the picked
-// pack's at every size (After), each from the source in one nearest pass
-// (CrosshairSize.h Minigun), and the two fixed-length cfgs. Another pack
+// pack's at every size (After) in the picked colour, each from the source in
+// one nearest pass (CrosshairSize.h Minigun), the mouse cursor in its picked
+// colour (CursorFrame) and the two fixed-length cfgs. Another pack or colour
 // makes another session: the engine sees only the files a mount indexed.
-bool MakePreview(int pack)
+bool MakePreview(int pack, const Tint (&tint)[kTINT_TARGETS], int cursorSource)
 {
 	State &s = Current();
 	const float hud = RuntimeHudScale();
 	const fs::path root = fs::path(vrv::profile::Folder()) / L"Runtime";
 	if(vrv::profile::Folder().empty() || !fs::is_directory(root)) return PreviewFailed("no Runtime folder in the profile");
 	s.previewPrefix = "vrv_xhp" + std::to_string(GetTickCount64()) + "_";
-	std::vector<std::string> names = { PreviewName(-1, 0), kPREVIEW_CFG, kPAGE_CFG };
+	std::vector<std::string> names = { PreviewName(-1, 0), PreviewCursorName(), kPREVIEW_CFG, kPAGE_CFG };
 	for(int z = 1; z <= kSIZE_COUNT; ++z) names.push_back(PreviewName(pack, z));
 	auto session = std::make_unique<vrv::runtime::RuntimeSession>(root, names);
 	for(int box = 0; box < 2; ++box)
@@ -270,10 +378,21 @@ bool MakePreview(int pack)
 		if(!Source(box ? pack : Clamp(PackOf(s.started.pack.c_str())), 0, source)) return PreviewFailed("no ir_cann source");
 		for(int z = box ? 1 : 0; z <= (box ? kSIZE_COUNT : 0); ++z)
 		{
-			const Picture frame = Minigun(source, hud, box ? z : s.started.size);
+			Picture frame = Minigun(source, hud, box ? z : s.started.size);
+			Colour(frame, box ? tint[kTINT_RETICLES] : s.started.tint);
 			if(frame.rgba.empty() || !WriteAll(session->Path() / PreviewName(box ? pack : -1, z), PictureDds(frame))) return PreviewFailed("could not write the Minigun pictures");
 		}
 	}
+	// No cursor's picture is no reason to show no Minigun.
+	Picture cursor;
+	bool withCursor = CursorPicture(cursorSource, cursor);
+	if(withCursor)
+	{
+		cursor = CursorFrame(cursor);
+		Colour(cursor, tint[kTINT_CURSOR]);
+		withCursor = !cursor.rgba.empty() && WriteAll(session->Path() / PreviewCursorName(), PictureDds(cursor));
+	}
+	if(!withCursor) PreviewFailed("no mouse cursor picture");
 	for(const char *name : { kPREVIEW_CFG, kPAGE_CFG })
 		if(!WriteAll(session->Path() / name, "//" + std::string(kPREVIEW_CFG_BYTES - 2, ' '))) return PreviewFailed("could not write its cfg");
 	s.previewStream = "vrv_crosshair_preview" + std::to_string(++s.previewSerial);
@@ -285,6 +404,10 @@ bool MakePreview(int pack)
 	if(!ExecRuntimeCfg(mount) || !DoesFileExist(kPREVIEW_CFG)) { DropPreview(); return PreviewFailed("its files were not mounted"); }
 	s.previewHud = hud;
 	s.previewMade = pack;
+	for(int t = 0; t < kTINT_TARGETS; ++t) s.previewTint[t] = tint[t];
+	s.previewCursorSource = cursorSource;
+	s.previewCursor = withCursor;
+	s.previewCursorSide = withCursor ? cursor.w : 0;
 	return true;
 }
 // A mounted cfg's bytes replaced in place: the VFS may keep a handle open to
@@ -306,7 +429,7 @@ void PatchPage()
 	State &s = Current();
 	if(s.pagePatched) return;
 	s.pagePatched = true;
-	if(s.started.size == kSIZE_OWN) return;
+	if(!Resized(s.started.size, s.started.tint)) return;
 	const std::string side = std::to_string(SizedSide(s.started.hud, s.started.size));
 	std::string text = ItemBytes("vrv_escape_crosshair.cfg");
 	int patched = 0;
@@ -336,14 +459,18 @@ bool ShowPreview(int pack, int size)
 	int w = 0, h = 0;
 	RuntimeClientSize(w, h);
 	const Spot now = PreviewSpot(w, h, s.previewHud, s.started.size, 0), after = PreviewSpot(w, h, s.previewHud, size, 1);
-	char text[1024];
+	const Spot cursor = CursorSpot(w, h, s.previewCursorSide);
+	char text[1536], line[384] = "";
+	if(s.previewCursor)
+		snprintf(line, sizeof(line), "\tCreateControl(\"Cursor\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n",
+			cursor.x, cursor.y, cursor.units, cursor.units, PreviewCursorName().c_str(), cursor.texels, cursor.texels);
 	snprintf(text, sizeof(text),
 		"CreateControl(\"%s\", \"WINDOW\") { Geometry(\"HCENTRE\", \"VCENTRE\"); Position(%d, %d); Size(%d, %d); Style(\"TRANSPARENT\", \"INERT\");\n"
 		"\tCreateControl(\"Now\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n"
-		"\tCreateControl(\"After\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n}\n",
+		"\tCreateControl(\"After\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n%s}\n",
 		kPREVIEW_WINDOW, kBOXES_X + kBOXES_W / 2 - kPAGE_W / 2, (2 * kBOXES_Y + kBOXES_H - kPAGE_H + 1) / 2, kBOXES_W, kBOXES_H,
 		now.x, now.y, now.units, now.units, PreviewName(-1, 0).c_str(), now.texels, now.texels,
-		after.x, after.y, after.units, after.units, PreviewName(pack, size).c_str(), after.texels, after.texels);
+		after.x, after.y, after.units, after.units, PreviewName(pack, size).c_str(), after.texels, after.texels, line);
 	if(!Rewrite(kPREVIEW_CFG, text)) return false;
 	IFace_Deactivate(kPREVIEW_WINDOW);
 	IFace_ExecScaled(kPREVIEW_CFG, true);
@@ -355,7 +482,7 @@ bool ShowPreview(int pack, int size)
 #endif
 	return true;
 }
-void ShowSize(int pack, int size)
+void ShowSize(int pack, int size, const Tint (&tint)[kTINT_TARGETS], int cursorSource)
 {
 	State &s = Current();
 	if(!IFace_IsActive(kPAGE))
@@ -363,8 +490,10 @@ void ShowSize(int pack, int size)
 		if(s.previewFront) { IFace_Deactivate(kPREVIEW_WINDOW); s.previewFront = false; }
 		return;
 	}
-	if(s.preview && (s.previewHud != RuntimeHudScale() || s.previewMade != pack)) DropPreview();
-	if(!s.preview && s.previewBroken != pack && !MakePreview(pack)) s.previewBroken = pack;
+	bool sameColours = s.previewCursorSource == cursorSource;
+	for(int t = 0; t < kTINT_TARGETS; ++t) sameColours = sameColours && s.previewTint[t] == tint[t];
+	if(s.preview && (s.previewHud != RuntimeHudScale() || s.previewMade != pack || !sameColours)) DropPreview();
+	if(!s.preview && s.previewBroken != pack && !MakePreview(pack, tint, cursorSource)) s.previewBroken = pack;
 	if(!s.preview) return;
 	PatchPage();
 	int w = 0, h = 0;
@@ -400,7 +529,7 @@ void Update()
 	State &s = Current();
 	if(!s.loaded)
 	{
-		s.pack = Load(s.size);
+		s.pack = Load(s.size, s.tint);
 		if(!s.startup)
 		{
 			if(!ParseMade(ReadAll(Folder() / kMADE_FILE), s.started)) { s.started = Made(); s.started.pack = kPACKS[0].name; }
@@ -408,21 +537,45 @@ void Update()
 		}
 		IFace_SetInteger(kPACK_VAR, s.pack);
 		IFace_SetInteger(kSIZE_VAR, s.size);
-		Project(s.pack, s.size);
+		ShowTints(s.tint);
+		for(int t = 0; t < kTINT_TARGETS; ++t) s.seen[t] = s.tint[t];
+		s.settle = kSETTLE_TICKS;
+		s.cursorSource = CursorSource();
+		Project(s.pack, s.size, s.tint[kTINT_RETICLES]);
+		ProjectCursor(s.tint[kTINT_CURSOR], s.cursorSource);
 		s.loaded = true;
-		VrvLog("Crosshair: %s (VRV-crosshair.txt)", kPACKS[s.pack].name);
+		VrvLog("Crosshair: %s, colour %s, cursor %s (VRV-crosshair.txt)", kPACKS[s.pack].name, Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str());
 		return;
 	}
 	const int now = Clamp(IFace_GetInteger(kPACK_VAR));
 	const int size = ClampSize(IFace_GetInteger(kSIZE_VAR));
+	const int cursorSource = CursorSource();
+	// The colours count once they hold still; until then, the made ones.
+	Tint page[kTINT_TARGETS];
+	ReadTints(page);
+	bool moved = false;
+	for(int t = 0; t < kTINT_TARGETS; ++t) moved = moved || page[t] != s.seen[t];
+	if(moved) { for(int t = 0; t < kTINT_TARGETS; ++t) s.seen[t] = page[t]; s.settle = 0; s.previewBroken = -1; }
+	else if(s.settle < kSETTLE_TICKS) ++s.settle;
+	const Tint (&tint)[kTINT_TARGETS] = s.settle >= kSETTLE_TICKS ? s.seen : s.tint;
+	ShowTab();
 	ShowPick(now);
-	ShowSize(now, size);
-	if(now == s.pack && size == s.size) return;
+	ShowSize(now, size, tint, cursorSource);
+	const bool sheets = now != s.pack || size != s.size || tint[kTINT_RETICLES] != s.tint[kTINT_RETICLES];
+	const bool cursor = tint[kTINT_CURSOR] != s.tint[kTINT_CURSOR] || (cursorSource != s.cursorSource && !Plain(tint[kTINT_CURSOR]));
+	if(!sheets && !cursor)
+	{
+		s.cursorSource = cursorSource;
+		return;
+	}
 	s.pack = now;
 	s.size = size;
-	Store(now, size);
-	const bool ok = Project(now, size);
-	VrvLog("Crosshair: %s at %d%% from the next start of the game%s", kPACKS[now].name, Percent(size), ok ? "" : " (VRV's copies could not be made, see above)");
+	for(int t = 0; t < kTINT_TARGETS; ++t) s.tint[t] = tint[t];
+	s.cursorSource = cursorSource;
+	Store(now, size, s.tint);
+	const bool ok = (!sheets || Project(now, size, s.tint[kTINT_RETICLES])) && (!cursor || ProjectCursor(s.tint[kTINT_CURSOR], cursorSource));
+	VrvLog("Crosshair: %s at %d%%, colour %s, cursor %s from the next start of the game%s", kPACKS[now].name, Percent(size),
+		Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str(), ok ? "" : " (VRV's copies could not be made, see above)");
 }
 
 #ifdef VRV_TEST_HOOKS
@@ -473,6 +626,24 @@ void LogState(const char *phase)
 	VrvLog("TEST crosshair %s: pack %d, page %d (row %d, %d preview(s) shown, the last %d), VRV-crosshair.txt '%s'; %d of %d reticles in addon\\VRV Crosshair, %d the pack's", phase,
 		IFace_GetInteger(kPACK_VAR), IFace_IsActive("VrvEscapeCrosshair") ? 1 : 0, IFace_IsActive("VrvEscapeCrosshair.Crosshair.Now0") ? 1 : 0,
 		picks, pick, file.c_str(), copies, kRETICLE_COUNT, same);
+	Tint page[kTINT_TARGETS];
+	ReadTints(page);
+	std::string made = ReadAll(folder / kMADE_FILE);
+	for(char &c : made) if(c == '\r' || c == '\n') c = '/';
+	VrvLog("TEST crosshair colours %s: page colour %s, cursor %s (Basic Cursor %d); cursor.dds %d bytes, preview cursor %d; made '%s'", phase,
+		Describe(page[kTINT_RETICLES]).c_str(), Describe(page[kTINT_CURSOR]).c_str(), CursorSource(),
+		fs::exists(folder / kCURSOR_FILE, error) ? (int)fs::file_size(folder / kCURSOR_FILE, error) : 0,
+		IFace_IsActive("VrvCrosshairSizePreview.Cursor") ? 1 : 0, made.c_str());
+}
+// "mode,hue,saturation,light" of an environment variable into the page's
+// colour controls, as its buttons and sliders set them.
+void SetTint(const char *variable, int target)
+{
+	char text[64] = "";
+	size_t size = 0;
+	int value[4];
+	if(getenv_s(&size, text, sizeof(text), variable) != 0 || sscanf_s(text, "%d,%d,%d,%d", &value[0], &value[1], &value[2], &value[3]) != 4) return;
+	for(int f = 0; f < 4; ++f) IFace_SetInteger(TintVar(target, f).c_str(), value[f]);
 }
 
 } // namespace
@@ -489,10 +660,20 @@ void TestTick()
 		char set[64] = "";
 		size_t size = 0;
 		const int pack = getenv_s(&size, set, sizeof(set), "VRV_CROSSHAIR_SET") == 0 ? PackOf(set) : -1;
-		if(!strcmp(set, "reset")) IFace_ConsoleCmd("vrv.crosshair.pack 0"); // as the page's Reset to default
+		if(!strcmp(set, "reset")) // as the page's Reset to default
+		{
+			IFace_ConsoleCmd("vrv.crosshair.pack 0");
+			IFace_ConsoleCmd("vrv.crosshair.size 4");
+			for(int t = 0; t < kTINT_TARGETS; ++t)
+				for(int f = 0; f < 4; ++f) IFace_ConsoleCmd((TintVar(t, f) + " " + std::to_string(kTINT_DEFAULT[f])).c_str());
+		}
 		else if(pack >= 0) IFace_SetInteger(kPACK_VAR, pack);
 		char percent[16] = "";
 		if(getenv_s(&size, percent, sizeof(percent), "VRV_CROSSHAIR_SIZE") == 0 && percent[0]) IFace_SetInteger(kSIZE_VAR, SizeOf(atoi(percent)));
+		SetTint("VRV_CROSSHAIR_TINT", kTINT_RETICLES);
+		SetTint("VRV_CURSOR_TINT", kTINT_CURSOR);
+		// The colours' tab shown when a colour is set, as its radio button shows it.
+		if(getenv_s(&size, set, sizeof(set), "VRV_CROSSHAIR_TINT") == 0 && set[0]) IFace_SetInteger(kTAB_VAR, 1);
 		s_Step = 4;
 	}
 	else if(s_Step == 4 && s_Ticks > 660) { LogState("set"); Signal("shot-x2"); s_Step = 5; }

@@ -194,6 +194,33 @@ HUD scales, checks every output pixel, DDS round trips, sprite UVs and
 preference migration in debug and release. The live scenario additionally
 accepts `VRV_CROSSHAIR_SIZE` as a percentage.
 
+Colours (T-508, `CrosshairColour.h`) put the reticles and the mouse cursor
+in a colour: `vrv.crosshair.colour.*` and `vrv.crosshair.cursor.*` (`mode`
+0 as drawn, 1 Hue, 2 Colorize; `hue` 0..359, `sat`, `light` 0..100), stored
+as `colour m h s l` and `cursor m h s l` after the size line (files without
+them: as drawn). Hue turns each pixel's HSV hue (white stays white),
+Colorize gives every pixel the hue at the saturation (the owner's white
+reticles take it); both scale the value by light, alpha stays. The game
+shows a UNORM picture's colours sRGB encoded (it takes them as linear; a
+UNORM 0 170 255 was 0 213 255 on the screen) and an sRGB picture's as they
+are, so the tint works on the colours as shown and its sheet is sRGB
+(`CrosshairSize.h Colour`): in flight Colorize 200 of pack 0.6 is the
+computed colour texel for texel. A coloured sheet is made at the flight's
+size as a resized one is (`Resized`), the sprite table only for another
+size. The cursor (`cursor.dds` beside the reticles in `addon\VRV
+Crosshair`) is made from VRV Extras' Basic Cursor copy when that switch is
+on, else from the game's `baked\UI\cursor.dds`; VRV Extras leaves its own
+copy out while ours is there (`Extras.h LeaveTaken`) and makes it again
+once the colour is plain. A slider's value counts after `kSETTLE_TICKS`
+unchanged UI ticks. The page's colours share the packs' place as a second
+tab (`vrv.crosshair.tab`, `CrosshairHost.cpp ShowTab`); the After box shows
+the Minigun and the cursor (`CursorSpot`, bottom right) in the picked
+colours. The page is 373 units high as VRV Orders is: at 395 its title
+touched the Esc menu's Play tab; Test-Crosshair wants no taller page and
+no two controls of a tab overlapping. The scenario sets
+`VRV_CROSSHAIR_TINT` and `VRV_CURSOR_TINT` (`mode,hue,sat,light`), shows
+the colours' tab, and VRV.log has `TEST crosshair colours`.
+
 `tools\Test-Extras.ps1` runs the extras' code (`Extras.h`: the switches,
 VRV's list `vrv_extras.txt` as the DLL reads it, the silent sounds VRV
 writes, the profile's `VRV-extras.txt`) in the debug and the release build,

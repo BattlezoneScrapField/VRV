@@ -1,5 +1,6 @@
 // The crosshair packs without the game (T-499, Crosshair.h): the reticles'
-// names, each pack's files and the profile's VRV-crosshair.txt.
+// names, each pack's files and the profile's VRV-crosshair.txt; the sizes
+// (T-505, CrosshairSize.h) and the colours (T-508, CrosshairColour.h).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -194,6 +195,110 @@ int main(int argc, char **argv)
 					Check(spot.x >= box * kBOX_W && spot.x + spot.units <= (box + 1) * kBOX_W && spot.y >= kBOX_TOP && spot.y + spot.units <= kBOX_TOP + kBOX_H, "inside its box, under the labels");
 					Check(std::abs(2 * spot.x + spot.units - (2 * box + 1) * kBOX_W) <= 1 && std::abs(2 * spot.y + spot.units - (2 * kBOX_TOP + kBOX_H)) <= 1, "centred in its box");
 				}
+		}
+	// The colours (T-508, CrosshairColour.h): HSV of each pixel, alpha kept.
+	Check(TintVar(kTINT_RETICLES, 0) == "vrv.crosshair.colour.mode" && TintVar(kTINT_CURSOR, 3) == "vrv.crosshair.cursor.light", "the page's colour variables");
+	Check(Plain(Tint()) && Plain(MakeTint(kTINT_HUE, 0, 100, 100)) && !Plain(MakeTint(kTINT_HUE, 1, 100, 100)) && !Plain(MakeTint(kTINT_HUE, 0, 99, 100)) && !Plain(MakeTint(kTINT_COLORIZE, 0, 100, 100)), "plain: off, or a hue turned by nothing");
+	Check(MakeTint(3, 360, 101, -1) == Tint() && MakeTint(2, 359, 0, 0) == MakeTint(2, 359, 0, 0) && MakeTint(2, 359, 0, 0).hue == 359, "values outside their ranges are the defaults");
+	const std::vector<uint8_t> pixels = { 255, 0, 0, 255, 255, 255, 255, 128, 128, 128, 128, 255, 0, 0, 0, 255, 10, 200, 30, 0 };
+	std::vector<uint8_t> px = pixels;
+	ApplyTint(px, Tint());
+	Check(px == pixels, "off leaves every byte");
+	ApplyTint(px, MakeTint(kTINT_HUE, 0, 100, 100));
+	Check(px == pixels, "a hue turned by nothing leaves every byte");
+	ApplyTint(px, MakeTint(kTINT_HUE, 120, 100, 100));
+	Check(px[0] == 0 && px[1] == 255 && px[2] == 0 && px[3] == 255, "red turned 120 degrees is green, alpha kept");
+	Check(px[4] == 255 && px[5] == 255 && px[6] == 255 && px[7] == 128 && px[8] == 128 && px[9] == 128 && px[10] == 128, "Hue leaves white white and grey grey");
+	Check(!memcmp(&px[16], &pixels[16], 4), "a wholly transparent pixel untouched");
+	px = pixels;
+	ApplyTint(px, MakeTint(kTINT_COLORIZE, 240, 100, 100));
+	Check(px[0] == 0 && px[1] == 0 && px[2] == 255 && px[3] == 255, "Colorize: red takes the hue");
+	Check(px[4] == 0 && px[5] == 0 && px[6] == 255 && px[7] == 128, "white takes the hue (the owner's white reticles), alpha kept");
+	Check(px[8] == 0 && px[9] == 0 && px[10] == 128 && px[12] == 0 && px[13] == 0 && px[14] == 0, "grey its value of the hue, black stays black");
+	px = pixels;
+	ApplyTint(px, MakeTint(kTINT_COLORIZE, 60, 50, 50));
+	Check(px[4] == 128 && px[5] == 128 && px[6] == 64, "Colorize's saturation and light: white at hue 60, 50 %, 50 %");
+	px = pixels;
+	ApplyTint(px, MakeTint(kTINT_HUE, 0, 0, 100));
+	Check(px[0] == 255 && px[1] == 255 && px[2] == 255, "Hue's saturation 0: the grey of the value");
+	px = pixels;
+	ApplyTint(px, MakeTint(kTINT_HUE, 0, 100, 0));
+	Check(px[0] == 0 && px[4] == 0 && px[7] == 128, "light 0: black, alpha kept");
+	for(int hue = 0; hue < 360; hue += 15)
+	{
+		std::vector<uint8_t> turned = { 37, 180, 90, 255 };
+		ApplyTint(turned, MakeTint(kTINT_HUE, hue, 100, 100));
+		ApplyTint(turned, MakeTint(kTINT_HUE, (360 - hue) % 360, 100, 100));
+		Check(std::abs(turned[0] - 37) <= 1 && std::abs(turned[1] - 180) <= 1 && std::abs(turned[2] - 90) <= 1, "a hue turned and back again within a level");
+		std::vector<uint8_t> white = { 255, 255, 255, 255 };
+		ApplyTint(white, MakeTint(kTINT_COLORIZE, hue, 100, 100));
+		Check((white[0] == 255 || white[1] == 255 || white[2] == 255) && (white[0] == 0 || white[1] == 0 || white[2] == 0), "white colorized: the hue itself, full and pure");
+	}
+	// The game shows a UNORM picture's colours sRGB encoded (0 170 255 in
+	// flight as 0 213 255), an sRGB one's as they are: a coloured picture is
+	// the tint of the colours as shown, made sRGB.
+	std::vector<uint8_t> shown = { 0, 1, 128, 255, 170, 0, 255, 255, 9, 9, 9, 0 };
+	ShownColours(shown);
+	Check(shown[0] == 0 && shown[1] == 13 && shown[2] == 188 && shown[3] == 255 && shown[4] == 213 && shown[6] == 255, "UNORM colours as the game shows them, alpha kept");
+	Check(shown[8] == 9 && shown[9] == 9 && shown[10] == 9, "a wholly transparent pixel untouched");
+	Picture unorm;
+	unorm.w = 2; unorm.h = 1; unorm.rgba = { 255, 255, 255, 255, 0, 170, 255, 255 };
+	Picture plainCopy = unorm;
+	Colour(plainCopy, Tint());
+	Check(plainCopy.rgba == unorm.rgba && !plainCopy.srgb, "plain: the picture as it was, UNORM");
+	Picture colourCopy = unorm;
+	Colour(colourCopy, MakeTint(kTINT_COLORIZE, 200, 100, 100));
+	Check(colourCopy.srgb && colourCopy.rgba[0] == 0 && colourCopy.rgba[1] == 170 && colourCopy.rgba[2] == 255, "white colorized 200 is 0 170 255, sRGB: shown as it is");
+	Picture huedCopy = unorm;
+	Colour(huedCopy, MakeTint(kTINT_HUE, 0, 100, 99));
+	Check(huedCopy.srgb && huedCopy.rgba[5] == 211 && huedCopy.rgba[6] == 252, "a UNORM colour tinted as shown (213 at 99 % light)");
+	Picture srgbCopy = unorm;
+	srgbCopy.srgb = true;
+	Colour(srgbCopy, MakeTint(kTINT_HUE, 0, 100, 50));
+	Check(srgbCopy.srgb && srgbCopy.rgba[5] == 85 && srgbCopy.rgba[6] == 128, "an sRGB picture's colours tinted as they are");
+	Tint tints[kTINT_TARGETS] = { MakeTint(kTINT_HUE, 120, 80, 90), MakeTint(kTINT_COLORIZE, 200, 100, 60) }, readTints[kTINT_TARGETS];
+	Check(SettingsText(1, 4, tints) == "VRV-crosshair 1\nvac34_crosshair_pack_0.6\nsize 100\ncolour 1 120 80 90\ncursor 2 200 100 60\n", "the file's text with the colours");
+	Check(ParseSettings(SettingsText(3, 7, tints), pack, readSize, readTints) && pack == 3 && readSize == 7 && readTints[0] == tints[0] && readTints[1] == tints[1], "pack, size and both colours persist together");
+	std::string crlfColours = SettingsText(3, 7, tints);
+	for(size_t at = crlfColours.find('\n'); at != std::string::npos; at = crlfColours.find('\n', at + 2)) crlfColours.insert(at, "\r");
+	Check(ParseSettings(crlfColours, pack, readSize, readTints) && readTints[0] == tints[0] && readTints[1] == tints[1], "the colours with Windows line ends");
+	Check(ParseSettings(Text(1) + "size 150\n", pack, readSize, readTints) && readSize == 6 && Plain(readTints[0]) && Plain(readTints[1]), "a file of T-505 without colours: as drawn");
+	for(const char *bad : { "colour 1 120 80\n", "colour 3 0 100 100\n", "colour 1 360 100 100\n", "cursor 1 0 101 100\n", "cursor x\n", "colour 1 2 3 4 5\n" })
+		Check(!ParseSettings(Text(1) + "size 100\n" + bad, pack, readSize, readTints) && Plain(readTints[0]) && Plain(readTints[1]), "an invalid stored colour rejected");
+	made.tint = MakeTint(kTINT_COLORIZE, 30, 70, 80);
+	Check(ParseMade(MadeText(made), back) && back.tint == made.tint && back.size == made.size, "the started colour kept for the page's Now");
+	Check(ParseMade("VRV-crosshair-made 1\npack Standard\nsize 300\nhud 2\n", back) && Plain(back.tint), "a marker of T-505: as drawn");
+	Check(!ParseMade("VRV-crosshair-made 1\npack Standard\nsize 100\nhud 2\ncolour 2 400 0 0\n", back), "an invalid started colour rejected");
+	Check(!Resized(4, Tint()) && Resized(4, MakeTint(kTINT_HUE, 10, 100, 100)) && Resized(5, Tint()), "sheets made at the flight's size when resized or coloured");
+	// The cursor's picture beside the After Minigun.
+	Picture cursorSheet;
+	cursorSheet.w = cursorSheet.h = 128;
+	cursorSheet.rgba.resize(128 * 128 * 4);
+	for(int y = 0; y < 128; ++y) for(int x = 0; x < 128; ++x)
+	{
+		uint8_t *p = &cursorSheet.rgba[(y * 128 + x) * 4];
+		p[0] = (uint8_t)x; p[1] = (uint8_t)y; p[3] = 255;
+	}
+	const Picture cursorFrame = CursorFrame(cursorSheet);
+	Check(cursorFrame.w == 64 && cursorFrame.h == 64, "the cursor's first frame, twice as big");
+	bool frameExact = true;
+	for(int y = 0; y < 64; ++y) for(int x = 0; x < 64; ++x)
+		frameExact = frameExact && cursorFrame.rgba[(y * 64 + x) * 4] == x / 2 && cursorFrame.rgba[(y * 64 + x) * 4 + 1] == y / 2;
+	Check(frameExact, "the top-left frame by nearest pixels, nothing of the next frames");
+	Check(CursorFrame(Picture()).rgba.empty(), "no sheet, no frame");
+	Spot cursorSpot = CursorSpot(1914, 1055, 64);
+	Check(cursorSpot.units == 29 && cursorSpot.x == 625 && cursorSpot.y == 77, "the cursor at 1914 x 1055: 64 texels in 29 units at the After box's bottom right");
+	for(const auto &client : clients)
+		for(float hud : { 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f })
+		{
+			if(hud > MenuScale(client[0], client[1])) continue;
+			cursorSpot = CursorSpot(client[0], client[1], 64);
+			Check(cursorSpot.x >= kBOX_W && cursorSpot.x + cursorSpot.units <= 2 * kBOX_W && cursorSpot.y >= kBOX_TOP && cursorSpot.y + cursorSpot.units <= kBOX_TOP + kBOX_H, "the cursor inside the After box");
+			for(int size = 1; size <= 12; ++size)
+			{
+				spot = PreviewSpot(client[0], client[1], hud, size, 1);
+				Check(cursorSpot.x >= spot.x + spot.units || cursorSpot.y >= spot.y + spot.units, "the cursor clear of the After Minigun");
+			}
 		}
 	(void)argv;
 	std::printf("PASS %d\n", checks);

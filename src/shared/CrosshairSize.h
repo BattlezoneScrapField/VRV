@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 #include "Crosshair.h"
+#include "CrosshairColour.h"
 
 namespace vrv { namespace crosshair {
 
@@ -186,8 +187,8 @@ static inline Picture Minigun(const Picture &sheet, float hud, int size)
 }
 
 // The Minigun's Now / After on the page's SizePreview boxes
-// (vrv_escape_crosshair.cfg, New-InstantPages.ps1: 660 x 110 at 50, 234 of
-// the 760 x 395 page, two boxes 330 x 98 under 12 units of labels). The Esc
+// (vrv_escape_crosshair.cfg, New-InstantPages.ps1: 660 x 110 at 50, 222 of
+// the 760 x 373 page, two boxes 330 x 98 under 12 units of labels). The Esc
 // menu draws every window menu-scaled, a unit MenuScale pixels (the client's
 // height / 480 on a wide screen, 2.1979 at 1914 x 1055; HUD-scaled windows
 // that much more again), so no unit is a whole number of pixels there. IFace
@@ -195,8 +196,8 @@ static inline Picture Minigun(const Picture &sheet, float hud, int size)
 // (MinigunSide texels, one a pixel in flight) and its control the nearest
 // whole units to as many pixels, within a unit of the flight's size and
 // without smoothing.
-static const int kBOXES_W = 660, kBOXES_H = 110, kBOXES_X = 50, kBOXES_Y = 234, kBOX_W = 330, kBOX_H = 98, kBOX_TOP = 12;
-static const int kPAGE_W = 760, kPAGE_H = 395;
+static const int kBOXES_W = 660, kBOXES_H = 110, kBOXES_X = 50, kBOXES_Y = 222, kBOX_W = 330, kBOX_H = 98, kBOX_TOP = 12;
+static const int kPAGE_W = 760, kPAGE_H = 373;
 static inline double MenuScale(int w, int h) { return w > 0 && h > 0 ? (std::min)(w / 640.0, h / 480.0) : 1.0; }
 struct Spot { int x = 0, y = 0, units = 0, texels = 0; };
 // Box 0 (Now) or 1 (After): the reticle's top-left in menu units in the
@@ -210,11 +211,43 @@ static inline Spot PreviewSpot(int w, int h, float hud, int size, int box)
 	spot.y = kBOX_TOP + (kBOX_H - spot.units) / 2;
 	return spot;
 }
+// The mouse cursor after the colour (T-508): its first frame (the top-left
+// quarter of the 4 x 4 sheet the game draws 32 units big) twice as big, in
+// the After box's bottom-right corner, clear of the Minigun.
+static const int kCURSOR_ZOOM = 2;
+static inline Picture CursorFrame(const Picture &sheet)
+{
+	if(sheet.w <= 0 || sheet.w != sheet.h || sheet.w % 4 || sheet.rgba.size() != (size_t)sheet.w * sheet.h * 4) return Picture();
+	Picture frame;
+	frame.w = frame.h = sheet.w / 4;
+	frame.srgb = sheet.srgb;
+	frame.rgba.resize((size_t)frame.w * frame.h * 4);
+	for(int y = 0; y < frame.h; ++y) memcpy(&frame.rgba[(size_t)y * frame.w * 4], &sheet.rgba[(size_t)y * sheet.w * 4], (size_t)frame.w * 4);
+	return Nearest(frame, frame.w * kCURSOR_ZOOM, frame.h * kCURSOR_ZOOM);
+}
+static inline Spot CursorSpot(int w, int h, int texels)
+{
+	Spot spot;
+	spot.texels = texels;
+	spot.units = (std::max)(1, (int)std::floor(texels / MenuScale(w, h) + 0.5));
+	spot.x = 2 * kBOX_W - spot.units - 6;
+	spot.y = kBOX_TOP + kBOX_H - spot.units - 4;
+	return spot;
+}
 
-static inline std::string SettingsText(int pack, int size) { return Text(pack) + "size " + std::to_string(Percent(size)) + "\n"; }
-static inline bool ParseSettings(const std::string &text, int &pack, int &size)
+// The profile's VRV-crosshair.txt: the pack (Crosshair.h Text), its size and
+// the two colours (CrosshairColour.h, T-508; a file without them: plain).
+static inline std::string SettingsText(int pack, int size, const Tint (&tint)[kTINT_TARGETS])
+{
+	std::string text = Text(pack) + "size " + std::to_string(Percent(size)) + "\n";
+	for(int t = 0; t < kTINT_TARGETS; ++t) text += TintLine(t, tint[t]);
+	return text;
+}
+static inline std::string SettingsText(int pack, int size) { Tint plain[kTINT_TARGETS]; return SettingsText(pack, size, plain); }
+static inline bool ParseSettings(const std::string &text, int &pack, int &size, Tint (&tint)[kTINT_TARGETS])
 {
 	size = kSIZE_OWN;
+	for(Tint &t : tint) t = Tint();
 	if(!Parse(text, pack)) return false;
 	const size_t at = text.find("\nsize ");
 	if(at != std::string::npos)
@@ -223,7 +256,21 @@ static inline bool ParseSettings(const std::string &text, int &pack, int &size)
 		if(sscanf_s(text.c_str() + at, "\nsize %d", &percent) != 1 || percent < 25 || percent > 300 || percent % 25) return false;
 		size = SizeOf(percent);
 	}
+	for(int t = 0; t < kTINT_TARGETS; ++t)
+		if(!ParseTintLine(text, t, tint[t])) { for(Tint &u : tint) u = Tint(); return false; }
 	return true;
+}
+static inline bool ParseSettings(const std::string &text, int &pack, int &size) { Tint tint[kTINT_TARGETS]; return ParseSettings(text, pack, size, tint); }
+
+// A picture in its colour (CrosshairColour.h, T-508): the tint on its
+// colours as the game shows them, the picture sRGB so that the game shows
+// the tinted colours as they are. Plain, the picture as it was.
+static inline void Colour(Picture &p, const Tint &t)
+{
+	if(Plain(t)) return;
+	if(!p.srgb) ShownColours(p.rgba);
+	ApplyTint(p.rgba, t);
+	p.srgb = true;
 }
 
 // A DDS of a picture: DX10, R8G8B8A8 (UNORM or UNORM_SRGB as the picture's
@@ -286,18 +333,21 @@ static inline bool SizedSprites(const std::string &table, int size, std::string 
 	return changed > 0;
 }
 
-// What the profile's addon\VRV Crosshair holds (kMADE_FILE): the pack and
-// size VRV made there, for the page's Now: the game shows what was there
-// as it started.
+// What the profile's addon\VRV Crosshair holds (kMADE_FILE): the pack, size
+// and reticles' colour VRV made there, for the page's Now: the game shows
+// what was there as it started.
 static const char *const kMADE_FILE = "vrv_crosshair_made.txt";
 static const char *const kMADE_HEAD = "VRV-crosshair-made 1";
-struct Made { std::string pack; int size = kSIZE_OWN; float hud = 0.0f; };
+struct Made { std::string pack; int size = kSIZE_OWN; float hud = 0.0f; Tint tint; };
 static inline std::string MadeText(const Made &m)
 {
 	char text[256];
 	snprintf(text, sizeof(text), "%s\npack %s\nsize %d\nhud %.2f\n", kMADE_HEAD, m.pack.c_str(), Percent(m.size), m.hud);
-	return text;
+	return text + TintLine(kTINT_RETICLES, m.tint);
 }
+// The sheets' side VRV made: resized or coloured sheets are made at the
+// flight's size (Sized), the packs' and the game's own are 512.
+static inline bool Resized(int size, const Tint &tint) { return size != kSIZE_OWN || !Plain(tint); }
 static inline bool ParseMade(const std::string &text, Made &m)
 {
 	m = Made();
@@ -308,9 +358,12 @@ static inline bool ParseMade(const std::string &text, Made &m)
 	const char *at = strstr(text.c_str(), "\npack ");
 	if(!at || sscanf_s(at, "\npack %127s\nsize %d\nhud %f", pack, (unsigned)sizeof(pack), &size, &hud) != 3 ||
 		PackOf(pack) < 0 || size < 25 || size > 300 || size % 25 || !std::isfinite(hud) || hud < 0.25f || hud > 8.0f) return false;
+	Tint tint;
+	if(!ParseTintLine(text, kTINT_RETICLES, tint)) return false;
 	m.pack = pack;
 	m.size = SizeOf(size);
 	m.hud = hud;
+	m.tint = tint;
 	return true;
 }
 

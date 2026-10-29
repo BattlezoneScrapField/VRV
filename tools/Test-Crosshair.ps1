@@ -3,6 +3,7 @@ without the game in the debug and the release build; each pack's sources in
 crosshair\ build into exactly the files the item carries, its preview too
 (tools/New-CrosshairPack.ps1), and crosshair\SOURCES.md records each one;
 each reticle's art stays in its sprite rectangle of the game's sprite table;
+the colours of the reticles and the cursor (T-508) on the page's second tab;
 the package lists them; the Esc menu's VRV Crosshair page, opened from VRV
 Screen, picks a pack, shows the reticles now and the picked pack's, and
 resets to the game's own; the DLL carries the page and the packs into the
@@ -202,7 +203,62 @@ for ($p = 0; $p -lt $all.Count; $p++) {
 	if ($p -gt 0) { Assert ($pick.Groups[1].Value.Contains("Image(`"$($all[$p].Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`");")) "Pick$p shows $($all[$p].Name)'s preview." }
 	else { Assert (-not $pick.Groups[1].Value.Contains('Image(')) 'Pick0, the game''s own, names it, no copies to show.' }
 }
-Assert ($page.Contains('OnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); Cmd("vrv.crosshair.size 4"); }') -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back at 100 percent.'
+# The colours (T-508, CrosshairColour.h): each of its variables made with
+# its range and default, a row of Off / Hue / Colorize and three sliders
+# with their values, Reset puts the defaults back.
+$colourCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CrosshairColour.h'))
+$tintArrays = @{}
+foreach ($name in 'MIN', 'MAX', 'DEFAULT') {
+	$m = [regex]::Match($colourCode, "kTINT_$name\[4\] = \{ ([^}]+) \}")
+	Assert $m.Success "CrosshairColour.h has kTINT_$name."
+	$tintArrays[$name] = @($m.Groups[1].Value.Split(',') | ForEach-Object { $v = $_.Trim(); if ($v -eq 'kTINT_OFF') { 0 } elseif ($v -eq 'kTINT_MODES - 1') { 2 } else { [int]$v } })
+}
+$tintNames = @([regex]::Match($colourCode, 'kTINT_NAMES\[kTINT_TARGETS\] = \{ "([a-z]+)", "([a-z]+)" \}').Groups | Select-Object -Skip 1 | ForEach-Object { $_.Value })
+$tintFields = @([regex]::Match($colourCode, 'kTINT_FIELDS\[4\] = \{ "([a-z]+)", "([a-z]+)", "([a-z]+)", "([a-z]+)" \}').Groups | Select-Object -Skip 1 | ForEach-Object { $_.Value })
+Assert ($tintNames.Count -eq 2 -and $tintFields.Count -eq 4 -and $tintArrays.MAX[0] -eq 2 -and $tintArrays.MAX[1] -eq 359) 'CrosshairColour.h names the two colours, four fields, three modes and 360 hues.'
+$resetCmds = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");')
+$heal = [IO.File]::ReadAllText((Join-Path $escape 'vrv_heal_vars.cfg')); $ordersCfg = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_orders.cfg'))
+foreach ($t in $tintNames) {
+	for ($m = 0; $m -le 2; $m++) {
+		Assert ([regex]::IsMatch($page, '(?s)CreateControl\("' + $t + 'Mode' + $m + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.crosshair\.' + $t + '\.mode"\);\s*Value\(' + $m + '\);')) "the page's $t mode button $m."
+	}
+	for ($f = 0; $f -lt 4; $f++) {
+		$var = "vrv.crosshair.$t.$($tintFields[$f])"
+		foreach ($cfg in $heal, $ordersCfg) { Assert ($cfg.Contains("CreateInteger(`"$var`", $($tintArrays.DEFAULT[$f]));") -and $cfg.Contains("SetIntegerRange(`"$var`", $($tintArrays.MIN[$f]), $($tintArrays.MAX[$f]));")) "$var made with CrosshairColour.h's range and default." }
+		if ($f) { Assert ($page.Contains("CreateControl(`"$t$($tintFields[$f])Slider`", `"SLIDER`")") -and [regex]::IsMatch($page, 'CreateControl\("' + $t + $tintFields[$f] + 'Value", "STATIC"\)[^\n]*Text\("[^"]*%d[^"]*"\); UseVar\("' + [regex]::Escape($var) + '"\);') -and [regex]::IsMatch($page, 'CreateControl\("' + $t + $tintFields[$f] + 'Slider", "SLIDER"\)[^\n]*UseVar\("' + [regex]::Escape($var) + '"\);')) "the page's $var slider and its value." }
+		$resetCmds += "Cmd(`"$var $($tintArrays.DEFAULT[$f])`");"
+	}
+}
+Assert ($page.Contains('OnEvent("Reset") { ' + ($resetCmds -join ' ') + ' }') -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back at 100 percent, the colours as drawn.'
+# Two tabs over the same place: the packs and the size, or the colours.
+$packsTab = [regex]::Match($page, '(?s)CreateControl\("Packs", "WINDOW"\)(.*?)\} // Packs\n')
+$coloursTab = [regex]::Match($page, '(?s)CreateControl\("Colours", "WINDOW"\)(.*?)\} // Colours\n')
+Assert ($packsTab.Success -and $packsTab.Groups[1].Value.Contains('CreateControl("Pack0", "BUTTON")') -and $packsTab.Groups[1].Value.Contains('CreateControl("Size12", "BUTTON")') -and -not $packsTab.Groups[1].Value.Contains('Mode0')) 'the first tab holds the packs and the sizes.'
+Assert ($coloursTab.Success -and @($tintNames | Where-Object { -not $coloursTab.Groups[1].Value.Contains("CreateControl(`"$($_)Mode0`", `"BUTTON`")") -or -not $coloursTab.Groups[1].Value.Contains("CreateControl(`"$($_)lightSlider`", `"SLIDER`")") }).Count -eq 0 -and -not $coloursTab.Groups[1].Value.Contains('Pack0')) 'the second tab holds both colours.'
+Assert ([regex]::IsMatch($page, '(?s)CreateControl\("TabPacks", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.crosshair\.tab"\);\s*Value\(0\);') -and [regex]::IsMatch($page, '(?s)CreateControl\("TabColours", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.crosshair\.tab"\);\s*Value\(1\);')) 'the tabs'' radio buttons.'
+foreach ($cfg in $heal, $ordersCfg) { Assert ($cfg.Contains('CreateInteger("vrv.crosshair.tab", 0);') -and $cfg.Contains('SetIntegerRange("vrv.crosshair.tab", 0, 1);')) 'vrv.crosshair.tab made, the packs first.' }
+# Nothing on a tab overlaps (owner, T-508): each control's frame (its size
+# and BorderSize all round) clear of the others'.
+foreach ($tab in $packsTab, $coloursTab) {
+	$frames = @(foreach ($m in [regex]::Matches($tab.Groups[1].Value, '(?s)CreateControl\("([^"]+)", "(BUTTON|STATIC|SLIDER)"\)\s*\{(.*?)\}')) {
+		$body = $m.Groups[3].Value
+		$at = [regex]::Match($body, 'Position\((\d+), (\d+)\)'); $size = [regex]::Match($body, 'Size\((\d+), (\d+)\)'); $border = [regex]::Match($body, 'BorderSize\((\d+)\)')
+		$e = if ($border.Success) { [int]$border.Groups[1].Value } else { 0 }
+		[pscustomobject]@{ Name = $m.Groups[1].Value; X0 = [int]$at.Groups[1].Value - $e; Y0 = [int]$at.Groups[2].Value - $e; X1 = [int]$at.Groups[1].Value + [int]$size.Groups[1].Value + $e; Y1 = [int]$at.Groups[2].Value + [int]$size.Groups[2].Value + $e }
+	})
+	Assert ($frames.Count -ge 10) 'the tab''s controls found.'
+	for ($i = 0; $i -lt $frames.Count; $i++) {
+		for ($j = $i + 1; $j -lt $frames.Count; $j++) {
+			$a = $frames[$i]; $b = $frames[$j]
+			Assert (-not ($a.X0 -lt $b.X1 -and $b.X0 -lt $a.X1 -and $a.Y0 -lt $b.Y1 -and $b.Y0 -lt $a.Y1)) "$($a.Name) and $($b.Name) do not overlap."
+		}
+	}
+}
+# The page as low as VRV Orders (373): at 395 its title touched the Esc
+# menu's Play tab (owner's screenshot 2026-10-29).
+$ordersHeight = [int][regex]::Match($ordersCfg, 'CreateControl\("VrvEscapeOrders", "WINDOW"\)\s*\{[^{}]*?Size\(760, (\d+)\);').Groups[1].Value
+$pageHeight = [int][regex]::Match($page, 'CreateControl\("VrvEscapeCrosshair", "WINDOW"\)\s*\{[^{}]*?Size\(760, (\d+)\);').Groups[1].Value
+Assert ($ordersHeight -gt 0 -and $pageHeight -gt 0 -and $pageHeight -le $ordersHeight) "VRV Crosshair ($pageHeight) no taller than VRV Orders ($ordersHeight): its title clear of the Esc menu's tabs."
 for ($s = 1; $s -le 12; $s++) {
 	Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Size' + $s + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*Text\("' + ($s * 25) + '%"\);[^{}]*UseVar\("vrv\.crosshair\.size"\);\s*Value\(' + $s + '\);')) "size button $s selects $($s * 25) percent."
 }
@@ -243,11 +299,16 @@ Assert ($runtime.Contains('Exec(\"vrv_escape_crosshair.cfg\"); // VRV') -and $ru
 $bootstrap = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
 $stray = [regex]::Match($bootstrap, '(?s)\{L"VRV Crosshair",\{(.*?)\}\}')
 Assert $stray.Success 'the bootstrap owns addon\VRV Crosshair.'
-foreach ($reticle in $reticles) { Assert ($stray.Groups[1].Value.Contains("L`"$reticle.dds`"") -and $stray.Groups[1].Value.Contains("L`"$reticle.dds.tmp`"")) "the bootstrap knows VRV's $reticle.dds." }
+foreach ($name in @($reticles | ForEach-Object { "$_.dds" }) + 'cursor.dds') { Assert ($stray.Groups[1].Value.Contains("L`"$name`"") -and $stray.Groups[1].Value.Contains("L`"$name.tmp`"")) "the bootstrap knows VRV's $name." }
 $hostCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CrosshairHost.cpp'))
-Assert ($hostCode.Contains('if(!whole || (size == kSIZE_OWN && !Carries(pack, r)))') -and $hostCode.Contains('if(size == kSIZE_OWN) { fs::remove(table, error);')) '100 percent restores the original sprite table and unmodified pack files.'
-Assert ($hostCode.Contains('"VrvEscapeCrosshair.Crosshair.Pick%d"') -and $hostCode.Contains('ShowPick(now);') -and $hostCode.Contains('ShowSize(now, size);')) 'both live previews update while the page is up.'
-Assert ($hostCode.Contains('PictureDds(Sized(source, hud, size))') -and $hostCode.Contains('Minigun(source, hud,')) 'runtime reticles and minigun preview use the same nearest sampler at the game HUD scale.'
+Assert ($hostCode.Contains('if(!whole || (!resized && !Carries(pack, r)))') -and $hostCode.Contains('const bool resized = Resized(size, tint);') -and $hostCode.Contains('if(size == kSIZE_OWN) { fs::remove(table, error);')) '100 percent as drawn restores the original sprite table and unmodified pack files.'
+Assert ($hostCode.Contains('"VrvEscapeCrosshair.Crosshair.Pick%d"') -and $hostCode.Contains('ShowPick(now);') -and $hostCode.Contains('ShowSize(now, size, tint, cursorSource);')) 'both live previews update while the page is up.'
+Assert ($hostCode.Contains('Picture sheet = Sized(source, hud, size);') -and $hostCode.Contains('Colour(sheet, tint);') -and $hostCode.Contains('bytes[r] = PictureDds(sheet);') -and $hostCode.Contains('Minigun(source, hud,')) 'runtime reticles and minigun preview use the same nearest sampler at the game HUD scale, then the colour.'
+# The cursor (T-508): coloured from Basic Cursor's copy (VRV Extras' list) or
+# the game's own; plain, VRV's copy goes, the preview shows it after the colour.
+Assert ($hostCode.Contains('vrv::extras::ParseList(ItemBytes(vrv::extras::kLIST), files)') -and $hostCode.Contains('L"bz2r_res" / L"baked" / L"UI" / kCURSOR_FILE') -and $hostCode.Contains('if(Plain(tint)) { fs::remove(path, error);') -and $hostCode.Contains('Colour(cursor, tint);') -and $hostCode.Contains('Colour(cursor, tint[kTINT_CURSOR]);')) 'the cursor in its colour from its picture; plain, the copy goes.'
+Assert ($hostCode.Contains('s.settle >= kSETTLE_TICKS ? s.seen : s.tint') -and $hostCode.Contains('Store(now, size, s.tint);')) 'the colours count once the sliders hold still, and persist.'
+Assert ($hostCode.Contains('{ "VrvEscapeCrosshair.Crosshair.Packs", "VrvEscapeCrosshair.Crosshair.Colours" }') -and $hostCode.Contains('const char *const kTAB_VAR = "vrv.crosshair.tab";') -and [regex]::IsMatch($hostCode, 'ShowTab\(\);\r?\n\tShowPick\(now\);')) 'the DLL shows the picked tab on every tick of the page.'
 # The Esc menu is menu-scaled: the page made again and the Minigun's window
 # both so (HUD-scaled windows are drawn hudScale times bigger again there).
 Assert ($hostCode.Contains('IFace_ExecScaled(kPAGE_CFG, true);') -and $hostCode.Contains('IFace_ExecScaled(kPREVIEW_CFG, true);') -and -not $hostCode.Contains('IFace_ExecScaled(kPREVIEW_CFG, false)')) 'the page and the Minigun preview are made menu-scaled, as bzescape.cfg makes the page.'
