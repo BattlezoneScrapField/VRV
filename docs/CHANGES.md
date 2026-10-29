@@ -2,6 +2,14 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Crosshair size** (T-505): VRV Crosshair offers 25% to 300% in steps of
+  25%, independently of the selected reticle pack. The Minigun comparison
+  shows the size loaded at game start alongside the pending size; changing
+  either the pack or size updates the comparison. Scaling samples the
+  original pixels with nearest-neighbour sampling, without interpolation
+  or added antialiasing. The pack and size take effect on the next game
+  start. Reset restores the game's own pack and 100%.
+
 - **Settings pages of Ctrl+.** (T-494): the HUD layout panel has tabs
   (*Layout*, *HUD colours*, *Teams, view*, *Start-up*; Page Up/Down too)
   in its bottom line. *HUD colours*: 14 presets (Standard, Dark, Black,

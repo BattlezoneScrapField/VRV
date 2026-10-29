@@ -1108,6 +1108,7 @@ $OrderOptions = @(
 	# The crosshair pack, Crosshair.h kPACKS (0 the game's own; the player's
 	# in VRV-crosshair.txt).
 	@{ Var = "vrv.crosshair.pack"; Min = 0; Max = ($CrosshairPacks.Count - 1); Default = 0 }
+	@{ Var = "vrv.crosshair.size"; Min = 1; Max = 12; Default = 4 }
 	@{ Var = "vrv.orders.immediaterecycler"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
 )
@@ -1446,6 +1447,8 @@ function Write-HealVars([string]$Path) {
 	# the DLL made the page's Bind commands (UnitOrders.cpp kJET_BIND_COMMANDS).
 	W '`tCreateString("vrv.jet.name1", "ALT");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.jet.name2", "-");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.crosshair.nowlabel", "Minigun - Now");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.crosshair.afterlabel", "After (next start)");'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.jet.ready", 0);'.Replace('`t',"`t")
 	W "}"
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
@@ -1651,7 +1654,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "{"
 	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
 	W "`tPosition(0, 0);"
-	W "`tSize(760, 365);"
+	W "`tSize(760, 395);"
 	W "`tBorderSize(10);"
 	W "`tBevelSize(5);"
 	W "`tTabSize(180, 10);"
@@ -1662,7 +1665,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "`tCreateControl(`"Crosshair`", `"WINDOW`")"
 	W "`t{"
 	W "`t`tPosition(50, 20);"
-	W "`t`tSize(660, 320);"
+	W "`t`tSize(660, 350);"
 	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
 	& $title "PackTitle" 0 "Reticles: vacuum34's sets one by one. A pick counts from the next start of the game." $null
 	# Five packs a row: a button's frame is 4 units outside its size.
@@ -1670,15 +1673,20 @@ function Write-EscapeCrosshair([string]$Path) {
 		& $button "Pack$p" (4 + 132 * ($p % 5)) (16 + 16 * [math]::Floor($p / 5)) 120 $CrosshairPacks[$p].Label "vrv.crosshair.pack" $p $null
 	}
 	$y = 24 + 16 * [math]::Ceiling($CrosshairPacks.Count / 5)
-	# A row of sheets: 60 units each, 66 apart (ten fill the 660). The game
+	& $title "SizeTitle" $y "Size: nearest pixels, no smoothing. The Minigun below compares Now / After." $null
+	for ($s = 1; $s -le 12; $s++) {
+		& $button "Size$s" (4 + 55 * ($s - 1)) ($y + 12) 43 "$($s * 25)%" "vrv.crosshair.size" $s $null
+	}
+	$y += 32
+	# A row of sheets: 30 units each, 33 apart (ten fill the 330), their names
+	# under them in two staggered rows (a name is wider than 33 units). The game
 	# draws a control's image as its background in its colour group: white
 	# as the game's own group icons (GROUPICON); TRANSPARENT would hide it.
-	& $title "NowTitle" $y "In the game now (as it started):" $null
+	& $title "NowTitle" $y "Now: all reticles" $null
 	for ($r = 0; $r -lt $CrosshairReticles.Count; $r++) {
-		W "`t`tCreateControl(`"Now$r`", `"STATIC`") { Position($(66 * $r), $($y + 12)); Size(60, 60); Image(`"$($CrosshairReticles[$r]).dds`", 0, 0, 512, 512); ColorGroup(`"GROUPICON`"); }"
-		W "`t`tCreateControl(`"Name$r`", `"STATIC`") { Position($(66 * $r), $($y + 74)); Size(60, 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($CrosshairReticles[$r])`"); Style(`"TRANSPARENT`"); }"
+		W "`t`tCreateControl(`"Now$r`", `"STATIC`") { Position($(33 * $r), $($y + 12)); Size(30, 30); Image(`"$($CrosshairReticles[$r]).dds`", 0, 0, 512, 512); ColorGroup(`"GROUPICON`"); }"
+		W "`t`tCreateControl(`"Name$r`", `"STATIC`") { Position($(if ($r) { 33 * $r - 15 } else { 0 }), $($y + 44 + 8 * ($r % 2))); Size($(if ($r) { 60 } else { 33 }), 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($CrosshairReticles[$r])`"); Style(`"TRANSPARENT`"); }"
 	}
-	$y += 90
 	# The picked pack's preview (New-CrosshairPack.ps1: its ten sheets in a
 	# row, 1280 x 128, a cell 66 units under the row above): one window a
 	# pack, the DLL shows the picked one (CrosshairHost.cpp ShowPick).
@@ -1686,22 +1694,31 @@ function Write-EscapeCrosshair([string]$Path) {
 		$pack = $CrosshairPacks[$p]
 		W "`t`tCreateControl(`"Pick$p`", `"WINDOW`")"
 		W "`t`t{"
-		W "`t`t`tPosition(0, $y);"
-		W "`t`t`tSize(660, 78);"
+		W "`t`t`tPosition(330, $y);"
+		W "`t`t`tSize(330, 56);"
 		W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
 		if ($p -eq 0) {
-			& $title "Title" 0 "Picked: the game's own, its stock reticles (no copies of VRV's)." $null
+			& $title "Title" 0 "Picked: the game's own" $null
 		} else {
 			$left = if ($pack.Without) { " $($pack.Without -replace ' ', ', ') stays the game's." } else { "" }
-			& $title "Title" 0 "Picked: $($pack.Label), vacuum34's ($($pack.Name)).$left" $null
-			W "`t`tCreateControl(`"Sheets`", `"STATIC`") { Position(0, 12); Size(660, 66); Image(`"$($pack.Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`"); }"
+			& $title "Title" 0 "Picked: $($pack.Label)$left" $null
+			W "`t`tCreateControl(`"Sheets`", `"STATIC`") { Position(0, 12); Size(330, 33); Image(`"$($pack.Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`"); }"
 		}
 		W "`t`t} // Pick$p"
 	}
-	$y += 82
+	$y += 62
+	# The two boxes the DLL's window draws the Minigun over, Now and After
+	# (CrosshairSize.h PreviewSpot has their place and size).
+	W "`t`tCreateControl(`"SizePreview`", `"WINDOW`") { Position(0, $y); Size(660, 110); Style(`"TRANSPARENT`", `"INERT`");"
+	foreach ($side in @(@('Now', 0, 'nowlabel'), @('After', 330, 'afterlabel'))) {
+		W "`t`t`tCreateControl(`"$($side[0])Label`", `"STATIC`") { Position($($side[1]), 0); Size(330, 12); Font(`"SMALL`"); Text(`"%s`"); UseVar(`"vrv.crosshair.$($side[2])`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+		W "`t`t`tCreateControl(`"$($side[0])`", `"WINDOW`") { Position($($side[1]), 12); Size(330, 98); Style(`"TRANSPARENT`", `"INERT`"); }"
+	}
+	W "`t`t}"
+	$y += 110
 	& $title "PackNote" $y "The game loads its reticles as it starts. Sets: vacuum34's reticle mods and VACUI's reticles 0.6 (VRV's crosshair\SOURCES.md)." $null "TINY"
 	& $button "Reset" 4 ($y + 14) 120 "Reset to default" $null 0 "Reset"
-	W '`t`tOnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); }'.Replace('`t',"`t")
+	W '`t`tOnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); Cmd("vrv.crosshair.size 4"); }'.Replace('`t',"`t")
 	& $button "BackToScreen" 136 ($y + 14) 120 "<< Screen" $null 0 "BackToScreen"
 	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
 	& $button "BackToGame" 268 ($y + 14) 120 "<< Play" $null 0 "BackToGame"

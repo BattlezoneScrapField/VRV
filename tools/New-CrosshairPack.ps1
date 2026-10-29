@@ -135,6 +135,8 @@ try {
 				continue
 			}
 			if (-not (Test-Path -LiteralPath $png)) { throw "Crosshair source missing: $png" }
+			# Lossless source for the runtime nearest-neighbour size control.
+			Copy-Item -LiteralPath $png -Destination (Join-Path $OutDir "$($pack.Prefix)$reticle.png") -Force
 			$keepBc7 = if ($Bc7Sets.ContainsKey($pack.Name)) { $Bc7Sets[$pack.Name] -contains $reticle } else { [VrvCrosshairSheets]::SoftEdges($png) }
 			if ($keepBc7) { & $TexConv -nologo -y -ft dds -f BC7_UNORM -m 0 -o $work $png | Out-Null }
 			else { & $TexConv -nologo -y -ft dds -f BC1_UNORM -m 1 -o $work $png | Out-Null }

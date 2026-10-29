@@ -6,9 +6,18 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <memory>
+#include <Windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 #include "CrosshairHost.h"
+#include "CrosshairSize.h"
 #include "ProfilePath.h"
+#include "WorkshopBootstrap.h"
+#include "RuntimeSession.h"
 #include "VrvLog.h"
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 
 namespace vrv { namespace crosshair {
 
@@ -20,8 +29,27 @@ struct State
 {
 	bool loaded = false;
 	int pack = 0;
+	int size = kSIZE_OWN;
+	bool startup = false;
+	Made started;
+	std::unique_ptr<vrv::runtime::RuntimeSession> preview;
+	std::string previewStream;
+	std::string previewPrefix;
+	int previewMade = -1; // the pack the session's files are of
+	int previewBroken = -1; // the pack whose files could not be made (until another is picked)
+	int previewPack = -1, previewSize = -1;
+	float previewHud = 0.0f;
+	int previewW = 0, previewH = 0;
+	unsigned previewSerial = 0;
+	bool pagePatched = false, previewFront = false;
 };
 State &Current() { static State state; return state; }
+// Mounted files are indexed with their length: these keep theirs.
+const size_t kPREVIEW_CFG_BYTES = 65536;
+const char *const kPREVIEW_CFG = "vrv_xh_preview.cfg";
+const char *const kPAGE_CFG = "vrv_xh_page.cfg";
+const char *const kPAGE = "VrvEscapeCrosshair";
+const char *const kPREVIEW_WINDOW = "VrvCrosshairSizePreview";
 
 fs::path File()
 {
@@ -50,18 +78,19 @@ bool WriteAll(const fs::path &path, const std::string &bytes)
 	fs::rename(temporary, path, error);
 	return !error;
 }
-int Load()
+int Load(int &size)
 {
 	const fs::path path = File();
 	int pack = 0;
+	size = kSIZE_OWN;
 	if(path.empty() || !fs::exists(path)) return 0;
-	if(!Parse(ReadAll(path), pack)) VrvLog("Crosshair: %ls is not a VRV-crosshair file or names a pack VRV does not carry, the game's own reticles", path.c_str());
+	if(!ParseSettings(ReadAll(path), pack, size)) { pack = 0; size = kSIZE_OWN; VrvLog("Crosshair: invalid preference file %ls; using the game's own reticles at 100%%", path.c_str()); }
 	return pack;
 }
-void Store(int pack)
+void Store(int pack, int size)
 {
 	const fs::path path = File();
-	if(!path.empty() && !WriteAll(path, Text(pack))) VrvLog("Crosshair: could not write %ls", path.c_str());
+	if(!path.empty() && !WriteAll(path, SettingsText(pack, size))) VrvLog("Crosshair: could not write %ls", path.c_str());
 }
 
 // A file of VRV's (the item's), "" when it is not there.
@@ -80,24 +109,84 @@ std::string ItemBytes(const std::string &name)
 // for those it leaves to the game and for the game's own pack. A pack with a
 // reticle missing from VRV's files leaves the game's own too:
 // half a pack is no pack.
-bool Project(int pack)
+fs::path GameRoot()
+{
+	wchar_t exe[32768] = {};
+	const DWORD length = GetModuleFileNameW(nullptr, exe, _countof(exe));
+	return length && length < _countof(exe) ? fs::path(exe).parent_path() : fs::path();
+}
+
+// WIC decodes the lossless source PNG, not a BC-compressed or previously
+// resized copy. No scaler or colour conversion beyond RGBA is involved.
+bool Png(const std::string &bytes, Picture &out)
+{
+	using Microsoft::WRL::ComPtr;
+	out = Picture();
+	if(bytes.empty() || bytes.size() > 16 * 1024 * 1024) return false;
+	const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	bool ok = false;
+	{
+		ComPtr<IWICImagingFactory> factory;
+		ComPtr<IWICStream> stream;
+		ComPtr<IWICBitmapDecoder> decoder;
+		ComPtr<IWICBitmapFrameDecode> frame;
+		ComPtr<IWICFormatConverter> converter;
+		UINT w = 0, h = 0;
+		if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) &&
+			SUCCEEDED(factory->CreateStream(&stream)) &&
+			SUCCEEDED(stream->InitializeFromMemory((BYTE *)bytes.data(), (DWORD)bytes.size())) &&
+			SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) &&
+			SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w == 512 && h == 512 &&
+			SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
+			SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+		{
+			out.rgba.resize((size_t)w * h * 4);
+			ok = SUCCEEDED(converter->CopyPixels(nullptr, w * 4, (UINT)out.rgba.size(), out.rgba.data()));
+			if(ok) { out.w = (int)w; out.h = (int)h; }
+		}
+	}
+	if(SUCCEEDED(init)) CoUninitialize();
+	if(!ok) out = Picture();
+	return ok;
+}
+bool Source(int pack, int reticle, Picture &out)
+{
+	if(Carries(pack, reticle)) return Png(ItemBytes(std::string(kPACKS[pack].prefix) + kRETICLES[reticle] + ".png"), out);
+	// Physical originals bypass the profile's generated override on restart.
+	const fs::path root = GameRoot();
+	return !root.empty() && DecodeDds(ReadAll(root / L"bz2r_res" / L"baked" / L"HUD" / L"reticles" / GameFile(reticle)), out);
+}
+
+bool Project(int pack, int size)
 {
 	const fs::path folder = Folder();
 	if(folder.empty()) return false;
 	std::error_code error;
 	std::string bytes[kRETICLE_COUNT];
-	bool whole = pack > 0;
+	bool whole = pack > 0 || size != kSIZE_OWN;
+	const float hud = RuntimeHudScale();
 	for(int r = 0; whole && r < kRETICLE_COUNT; ++r)
 	{
-		if(!Carries(pack, r)) continue;
-		bytes[r] = ItemBytes(ItemFile(pack, r));
-		if(bytes[r].empty()) { VrvLog("Crosshair: %s is not in VRV's files, the game's own reticles", ItemFile(pack, r).c_str()); whole = false; }
+		if(size == kSIZE_OWN)
+		{
+			if(!Carries(pack, r)) continue;
+			bytes[r] = ItemBytes(ItemFile(pack, r));
+		}
+		else
+		{
+			Picture source;
+			if(Source(pack, r, source)) bytes[r] = PictureDds(Sized(source, hud, size));
+		}
+		if(bytes[r].empty()) { VrvLog("Crosshair: source missing for %s; retaining the installed pack", kRETICLES[r]); return false; }
 	}
+	std::string sprites;
+	int changed = 0;
+	if(size != kSIZE_OWN && !SizedSprites(ReadAll(GameRoot() / L"bz2r_res" / L"interface" / L"sprite.stb"), size, sprites, changed)) return false;
 	bool ok = true, any = false;
 	for(int r = 0; r < kRETICLE_COUNT; ++r)
 	{
 		const fs::path path = folder / GameFile(r);
-		if(!whole || !Carries(pack, r))
+		if(!whole || (size == kSIZE_OWN && !Carries(pack, r)))
 		{
 			fs::remove(path, error);
 			ok = !fs::exists(path, error) && ok;
@@ -108,8 +197,18 @@ bool Project(int pack)
 		fs::create_directories(folder, error);
 		if(!WriteAll(path, bytes[r])) { VrvLog("Crosshair: could not write %ls", path.c_str()); ok = false; }
 	}
-	if(!any) fs::remove(folder, error); // only while empty
-	return ok && whole == (pack > 0);
+	fs::create_directories(folder, error);
+	const fs::path table = folder / L"sprite.stb";
+	if(size == kSIZE_OWN) { fs::remove(table, error); ok = !fs::exists(table, error) && ok; }
+	else if(ReadAll(table) != sprites && !WriteAll(table, sprites)) ok = false;
+	if(ok)
+	{
+		Made made;
+		made.pack = kPACKS[pack].name; made.size = size; made.hud = hud;
+		ok = WriteAll(folder / kMADE_FILE, MadeText(made));
+	}
+	(void)any;
+	return ok;
 }
 
 // The page's preview of the picked pack (vrv_escape_crosshair.cfg Pick<N>),
@@ -128,32 +227,202 @@ void ShowPick(int pack)
 	}
 }
 
+void DropPreview()
+{
+	State &s = Current();
+	IFace_Deactivate(kPREVIEW_WINDOW);
+	if(s.preview && !s.previewStream.empty())
+	{
+		if(ExecRuntimeCfg("ConfigureFileSystem() { SetActiveStream(\"vrv_runtime\"); DeleteStream(\"" + s.previewStream + "\"); }")) s.preview->RemoveFilesOnRelease();
+	}
+	s.preview.reset();
+	s.previewStream.clear();
+	s.previewMade = s.previewPack = s.previewSize = -1;
+	s.previewFront = false;
+}
+std::string PreviewName(int pack, int size)
+{
+	return Current().previewPrefix + std::to_string(pack) + "_" + std::to_string(size) + ".dds";
+}
+bool PreviewFailed(const char *why)
+{
+	static int reported = 0;
+	if(reported++ < 4) VrvLog("Crosshair preview: %s", why);
+	return false;
+}
+// The session's files: the Minigun as the game started (Now) and the picked
+// pack's at every size (After), each from the source in one nearest pass
+// (CrosshairSize.h Minigun), and the two fixed-length cfgs. Another pack
+// makes another session: the engine sees only the files a mount indexed.
+bool MakePreview(int pack)
+{
+	State &s = Current();
+	const float hud = RuntimeHudScale();
+	const fs::path root = fs::path(vrv::profile::Folder()) / L"Runtime";
+	if(vrv::profile::Folder().empty() || !fs::is_directory(root)) return PreviewFailed("no Runtime folder in the profile");
+	s.previewPrefix = "vrv_xhp" + std::to_string(GetTickCount64()) + "_";
+	std::vector<std::string> names = { PreviewName(-1, 0), kPREVIEW_CFG, kPAGE_CFG };
+	for(int z = 1; z <= kSIZE_COUNT; ++z) names.push_back(PreviewName(pack, z));
+	auto session = std::make_unique<vrv::runtime::RuntimeSession>(root, names);
+	for(int box = 0; box < 2; ++box)
+	{
+		Picture source;
+		if(!Source(box ? pack : Clamp(PackOf(s.started.pack.c_str())), 0, source)) return PreviewFailed("no ir_cann source");
+		for(int z = box ? 1 : 0; z <= (box ? kSIZE_COUNT : 0); ++z)
+		{
+			const Picture frame = Minigun(source, hud, box ? z : s.started.size);
+			if(frame.rgba.empty() || !WriteAll(session->Path() / PreviewName(box ? pack : -1, z), PictureDds(frame))) return PreviewFailed("could not write the Minigun pictures");
+		}
+	}
+	for(const char *name : { kPREVIEW_CFG, kPAGE_CFG })
+		if(!WriteAll(session->Path() / name, "//" + std::string(kPREVIEW_CFG_BYTES - 2, ' '))) return PreviewFailed("could not write its cfg");
+	s.previewStream = "vrv_crosshair_preview" + std::to_string(++s.previewSerial);
+	const std::string mount = "ConfigureFileSystem() { ConfigureStream(\"" + s.previewStream + "\") { AddDirRecurse(\"@mydocsdir\\Runtime\\" +
+		session->Path().filename().string() + "\"); AddStream(\"vrv_runtime\"); } SetActiveStream(\"" + s.previewStream + "\"); }";
+	// Once indexed, files must survive until the stream has gone.
+	session->RetainFiles();
+	s.preview = std::move(session);
+	if(!ExecRuntimeCfg(mount) || !DoesFileExist(kPREVIEW_CFG)) { DropPreview(); return PreviewFailed("its files were not mounted"); }
+	s.previewHud = hud;
+	s.previewMade = pack;
+	return true;
+}
+// A mounted cfg's bytes replaced in place: the VFS may keep a handle open to
+// it, as to WorkshopBootstrap's mount files, and indexed its length.
+bool Rewrite(const char *name, const std::string &text)
+{
+	State &s = Current();
+	if(!s.preview || text.size() + 3 > kPREVIEW_CFG_BYTES) return PreviewFailed("cfg too long");
+	const std::string padded = text + "\n//" + std::string(kPREVIEW_CFG_BYTES - text.size() - 3, ' ');
+	std::fstream out(s.preview->Path() / name, std::ios::binary | std::ios::in | std::ios::out);
+	if(!out || !out.write(padded.data(), (std::streamsize)padded.size()).flush()) return PreviewFailed("cannot update a mounted cfg");
+	return true;
+}
+// The page's Now row draws the reticles the game started with. Image()
+// counts texels, and VRV's resized sheets are not 512 texels: made at
+// another size, the page is made again with theirs, once a mission.
+void PatchPage()
+{
+	State &s = Current();
+	if(s.pagePatched) return;
+	s.pagePatched = true;
+	if(s.started.size == kSIZE_OWN) return;
+	const std::string side = std::to_string(SizedSide(s.started.hud, s.started.size));
+	std::string text = ItemBytes("vrv_escape_crosshair.cfg");
+	int patched = 0;
+	for(int r = 0; r < kRETICLE_COUNT; ++r)
+	{
+		const std::string from = "Image(\"" + GameFile(r) + "\", 0, 0, 512, 512)";
+		const size_t at = text.find(from);
+		if(at == std::string::npos) continue;
+		text.replace(at, from.size(), "Image(\"" + GameFile(r) + "\", 0, 0, " + side + ", " + side + ")");
+		++patched;
+	}
+	if(patched != kRETICLE_COUNT) { PreviewFailed("the page's Now row was not found"); return; }
+	if(!Rewrite(kPAGE_CFG, text)) return;
+	// The engine's CFG loader has no ConfigureControl primitive: the page is
+	// made again under its name, menu-scaled as bzescape.cfg made it, the old
+	// one hidden first (a remade window is a new one, the old stays drawn).
+	IFace_Deactivate(kPAGE);
+	IFace_ExecScaled(kPAGE_CFG, true);
+	IFace_Activate(kPAGE);
+}
+// The Minigun's Now and After on the page's boxes (CrosshairSize.h
+// PreviewSpot), a window of the boxes' size over them, menu-scaled as the
+// page is and centred as it is: no window over the page's buttons.
+bool ShowPreview(int pack, int size)
+{
+	State &s = Current();
+	int w = 0, h = 0;
+	RuntimeClientSize(w, h);
+	const Spot now = PreviewSpot(w, h, s.previewHud, s.started.size, 0), after = PreviewSpot(w, h, s.previewHud, size, 1);
+	char text[1024];
+	snprintf(text, sizeof(text),
+		"CreateControl(\"%s\", \"WINDOW\") { Geometry(\"HCENTRE\", \"VCENTRE\"); Position(%d, %d); Size(%d, %d); Style(\"TRANSPARENT\", \"INERT\");\n"
+		"\tCreateControl(\"Now\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n"
+		"\tCreateControl(\"After\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n}\n",
+		kPREVIEW_WINDOW, kBOXES_X + kBOXES_W / 2 - kPAGE_W / 2, (2 * kBOXES_Y + kBOXES_H - kPAGE_H + 1) / 2, kBOXES_W, kBOXES_H,
+		now.x, now.y, now.units, now.units, PreviewName(-1, 0).c_str(), now.texels, now.texels,
+		after.x, after.y, after.units, after.units, PreviewName(pack, size).c_str(), after.texels, after.texels);
+	if(!Rewrite(kPREVIEW_CFG, text)) return false;
+	IFace_Deactivate(kPREVIEW_WINDOW);
+	IFace_ExecScaled(kPREVIEW_CFG, true);
+	IFace_Activate(kPREVIEW_WINDOW);
+	s.previewW = w; s.previewH = h;
+#ifdef VRV_TEST_HOOKS
+	VrvLog("TEST crosshair preview: client %dx%d, menu scale %.4f, HUD %.2f; Now %d%% %d texels in %d units at %d,%d; After %d%% %d texels in %d units at %d,%d",
+		w, h, MenuScale(w, h), s.previewHud, Percent(s.started.size), now.texels, now.units, now.x, now.y, Percent(size), after.texels, after.units, after.x, after.y);
+#endif
+	return true;
+}
+void ShowSize(int pack, int size)
+{
+	State &s = Current();
+	if(!IFace_IsActive(kPAGE))
+	{
+		if(s.previewFront) { IFace_Deactivate(kPREVIEW_WINDOW); s.previewFront = false; }
+		return;
+	}
+	if(s.preview && (s.previewHud != RuntimeHudScale() || s.previewMade != pack)) DropPreview();
+	if(!s.preview && s.previewBroken != pack && !MakePreview(pack)) s.previewBroken = pack;
+	if(!s.preview) return;
+	PatchPage();
+	int w = 0, h = 0;
+	RuntimeClientSize(w, h);
+	if(s.previewPack != pack || s.previewSize != size || s.previewW != w || s.previewH != h)
+	{
+		if(!ShowPreview(pack, size)) return;
+		const std::string nowLabel = "Minigun - Now: " + std::to_string(Percent(s.started.size)) + "%";
+		const std::string afterLabel = "After: " + std::to_string(Percent(size)) + "% (next start)";
+		IFace_SetString("vrv.crosshair.nowlabel", nowLabel.c_str());
+		IFace_SetString("vrv.crosshair.afterlabel", afterLabel.c_str());
+		s.previewPack = pack; s.previewSize = size;
+	}
+	// Shown over the page each time the page is shown again (a window shown
+	// later is drawn over it).
+	else if(!s.previewFront) { IFace_Deactivate(kPREVIEW_WINDOW); IFace_Activate(kPREVIEW_WINDOW); }
+	s.previewFront = true;
+}
+
 } // namespace
 
 void Begin()
 {
 	Current().loaded = false;
+	Current().pagePatched = false; // the mission makes its page again
+	Current().previewBroken = -1;
 }
+
+void ReleasePreview() { DropPreview(); }
 
 void Update()
 {
 	State &s = Current();
 	if(!s.loaded)
 	{
-		s.pack = Load();
+		s.pack = Load(s.size);
+		if(!s.startup)
+		{
+			if(!ParseMade(ReadAll(Folder() / kMADE_FILE), s.started)) { s.started = Made(); s.started.pack = kPACKS[0].name; }
+			s.startup = true;
+		}
 		IFace_SetInteger(kPACK_VAR, s.pack);
-		Project(s.pack);
+		IFace_SetInteger(kSIZE_VAR, s.size);
+		Project(s.pack, s.size);
 		s.loaded = true;
 		VrvLog("Crosshair: %s (VRV-crosshair.txt)", kPACKS[s.pack].name);
 		return;
 	}
 	const int now = Clamp(IFace_GetInteger(kPACK_VAR));
+	const int size = ClampSize(IFace_GetInteger(kSIZE_VAR));
 	ShowPick(now);
-	if(now == s.pack) return;
+	ShowSize(now, size);
+	if(now == s.pack && size == s.size) return;
 	s.pack = now;
-	Store(now);
-	const bool ok = Project(now);
-	VrvLog("Crosshair: %s from the next start of the game%s", kPACKS[now].name, ok ? "" : " (VRV's copies could not be made, see above)");
+	s.size = size;
+	Store(now, size);
+	const bool ok = Project(now, size);
+	VrvLog("Crosshair: %s at %d%% from the next start of the game%s", kPACKS[now].name, Percent(size), ok ? "" : " (VRV's copies could not be made, see above)");
 }
 
 #ifdef VRV_TEST_HOOKS
@@ -177,6 +446,12 @@ void Signal(const char *name)
 
 void LogState(const char *phase)
 {
+	VrvLog("TEST crosshair preview controls %s: boxes %d label %d window %d now %d after %d made %d", phase,
+		IFace_IsActive("VrvEscapeCrosshair.Crosshair.SizePreview") ? 1 : 0,
+		IFace_IsActive("VrvEscapeCrosshair.Crosshair.SizePreview.NowLabel") ? 1 : 0,
+		IFace_IsActive(kPREVIEW_WINDOW) ? 1 : 0,
+		IFace_IsActive("VrvCrosshairSizePreview.Now") ? 1 : 0,
+		IFace_IsActive("VrvCrosshairSizePreview.After") ? 1 : 0, Current().preview ? 1 : 0);
 	const fs::path folder = Folder();
 	std::error_code error;
 	int copies = 0, same = 0, picks = 0, pick = -1;
@@ -216,11 +491,16 @@ void TestTick()
 		const int pack = getenv_s(&size, set, sizeof(set), "VRV_CROSSHAIR_SET") == 0 ? PackOf(set) : -1;
 		if(!strcmp(set, "reset")) IFace_ConsoleCmd("vrv.crosshair.pack 0"); // as the page's Reset to default
 		else if(pack >= 0) IFace_SetInteger(kPACK_VAR, pack);
+		char percent[16] = "";
+		if(getenv_s(&size, percent, sizeof(percent), "VRV_CROSSHAIR_SIZE") == 0 && percent[0]) IFace_SetInteger(kSIZE_VAR, SizeOf(atoi(percent)));
 		s_Step = 4;
 	}
 	else if(s_Step == 4 && s_Ticks > 660) { LogState("set"); Signal("shot-x2"); s_Step = 5; }
 	else if(s_Step == 5 && s_Ticks > 720) { IFace_ConsoleCmd("script.vrv.escape.opengame"); Signal("esc2"); s_Step = 6; }
-	else if(s_Step == 6 && s_Ticks > 800) { LogState("end"); Signal("shot-x3"); Signal("done"); s_Step = 99; }
+	else if(s_Step == 6 && s_Ticks > 800) { LogState("end"); Signal("shot-x3"); Signal("key2"); s_Step = 7; }
+	// The Minigun in flight (weapon 2), as the game started: its pixels are
+	// the page's Now.
+	else if(s_Step == 7 && s_Ticks > 880) { Signal("shot-x4"); Signal("done"); s_Step = 99; }
 }
 #endif
 

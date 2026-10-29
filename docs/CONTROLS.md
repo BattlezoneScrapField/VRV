@@ -255,6 +255,14 @@ or cannot finish within a minute, the hunter uses its normal service route.
 
 **Screen >>** on the Play page (under Hover aces in detail) opens VRV Screen, the screen effects (local games; the game shows no screen colours in multiplayer):
 
+**Crosshair >>** on VRV Screen selects a reticle pack and its size, from
+**25% to 300%** in **25% steps** (100% by default). The **Minigun — Now /
+After** comparison updates with the pending pack and size. Now keeps the
+size loaded at game start; After shows the next start's selection. Resizing
+uses nearest pixels without added smoothing. Pack and size are local
+preferences, remembered in `VRV-crosshair.txt`; restart the game to apply
+them. **Reset to default** restores the game's own pack at 100%.
+
 | Setting | What it does |
 |---|---|
 | **When you are hit: Strength** | 100 % (default): the game's own red screen. Lower: it fades faster; 0 %: no flash at all. |

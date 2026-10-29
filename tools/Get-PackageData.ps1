@@ -155,7 +155,7 @@ $relativePaths = @(
 	# start, and its preview for the page (src/shared/Crosshair.h kPACKS).
 	# Test-Crosshair.ps1 holds the folder to exactly those files; a source
 	# archive without src/ lists them too.
-	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Crosshair') -File -Force | Where-Object { $_.Name -cmatch '^vac34_x[hm]\d\d_[a-z_]+\.dds$' } |
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Crosshair') -File -Force | Where-Object { $_.Name -cmatch '^vac34_x[hm]\d\d_[a-z_]+\.(dds|png)$' } |
 		Sort-Object Name | ForEach-Object { "Data/Crosshair/$($_.Name)" }
 	) + @(
 	# The extras (New-Extras.ps1 from extras\, whose SOURCES.md has each of

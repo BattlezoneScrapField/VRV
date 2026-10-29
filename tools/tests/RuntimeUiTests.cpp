@@ -33,6 +33,10 @@ static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars")
 // WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
 static bool playerColours=false;
 static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
+namespace vrv { namespace crosshair {
+static bool previewMounted=false;
+static void ReleasePreview() {if(previewMounted) executed.emplace_back("drop-crosshair-preview"); previewMounted=false;}
+} }
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -95,6 +99,12 @@ int main() {
         Check(executed==std::vector<std::string>{"retain-session"},"missing unmount config deleted mounted files");
         playerColours=false;
         Check(!runtimeUiPending&&!activeRuntimeSession,"failed unmount left UI/lease state active");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;
+        vrv::crosshair::previewMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-crosshair-preview","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "crosshair preview stream goes before target bars and mission files (T-505)");
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

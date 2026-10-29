@@ -64,6 +64,10 @@ try {
 			$pngHeight = [int]$head[20] * 16777216 + [int]$head[21] * 65536 + [int]$head[22] * 256 + [int]$head[23]
 			Assert ($head[1] -eq 0x50 -and $pngWidth -eq 512 -and $pngHeight -eq 512) "$reticle.png is a 512 x 512 PNG, as the game's sheet."
 			$file = "$($pack.Prefix)$reticle.dds"
+			$sourceCopy = Join-Path $data "$($pack.Prefix)$reticle.png"
+			Assert ((Test-Path -LiteralPath $sourceCopy) -and (Get-FileHash -LiteralPath $png).Hash -eq (Get-FileHash -LiteralPath $sourceCopy).Hash) 'runtime resizing receives the exact lossless source PNG.'
+			Assert ((Get-FileHash -LiteralPath $sourceCopy).Hash -eq (Get-FileHash -LiteralPath (Join-Path $built "$($pack.Prefix)$reticle.png")).Hash) 'the generated lossless source is reproducible.'
+			$files++
 			$item = Join-Path $data $file
 			Assert (Test-Path -LiteralPath $item) "the item carries $file."
 			$hash = (Get-FileHash -LiteralPath $item -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -102,16 +106,19 @@ for ($p = 0; $p -lt $all.Count; $p++) {
 	Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Pack' + $p + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.crosshair\.pack"\);\s*Value\(' + $p + '\);')) "the page's Pack$p picks pack $p."
 }
 for ($r = 0; $r -lt $reticles.Count; $r++) {
-	Assert ([regex]::IsMatch($page, "CreateControl\(`"Now$r`", `"STATIC`"\) \{ Position\($(66 * $r), \d+\); Size\(60, 60\); Image\(`"$($reticles[$r])\.dds`", 0, 0, 512, 512\); ColorGroup\(`"GROUPICON`"\);")) "the page shows the game's $($reticles[$r]) now."
+	Assert ([regex]::IsMatch($page, "CreateControl\(`"Now$r`", `"STATIC`"\) \{ Position\($(33 * $r), \d+\); Size\(30, 30\); Image\(`"$($reticles[$r])\.dds`", 0, 0, 512, 512\); ColorGroup\(`"GROUPICON`"\);")) "the page shows the game's $($reticles[$r]) now."
 }
 $page = $page.Replace("`r`n", "`n")
 for ($p = 0; $p -lt $all.Count; $p++) {
 	$pick = [regex]::Match($page, '(?s)CreateControl\("Pick' + $p + '", "WINDOW"\)\s*\{(.*?)\n\t\t\} // Pick' + $p + '\n')
 	Assert $pick.Success "the page has the preview Pick$p."
-	if ($p -gt 0) { Assert ($pick.Groups[1].Value.Contains("Image(`"$($all[$p].Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`");") -and $pick.Groups[1].Value.Contains($all[$p].Name)) "Pick$p shows $($all[$p].Name)'s preview." }
+	if ($p -gt 0) { Assert ($pick.Groups[1].Value.Contains("Image(`"$($all[$p].Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`");")) "Pick$p shows $($all[$p].Name)'s preview." }
 	else { Assert (-not $pick.Groups[1].Value.Contains('Image(')) 'Pick0, the game''s own, names it, no copies to show.' }
 }
-Assert ($page.Contains('OnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); }') -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back.'
+Assert ($page.Contains('OnEvent("Reset") { Cmd("vrv.crosshair.pack 0"); Cmd("vrv.crosshair.size 4"); }') -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back at 100 percent.'
+for ($s = 1; $s -le 12; $s++) {
+	Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Size' + $s + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*Text\("' + ($s * 25) + '%"\);[^{}]*UseVar\("vrv\.crosshair\.size"\);\s*Value\(' + $s + '\);')) "size button $s selects $($s * 25) percent."
+}
 Assert ($page.Contains('OnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }') -and $page.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'the page goes back to VRV Screen and to Play.'
 Assert ($page.Contains('from the next start of the game')) 'the page says a pack counts from the next start.'
 $buttons = [int][regex]::Match($page, '(?s)CreateControl\("Reset", "BUTTON"\)\s*\{[^{}]*?Position\(\d+, (\d+)\);').Groups[1].Value
@@ -151,6 +158,22 @@ $stray = [regex]::Match($bootstrap, '(?s)\{L"VRV Crosshair",\{(.*?)\}\}')
 Assert $stray.Success 'the bootstrap owns addon\VRV Crosshair.'
 foreach ($reticle in $reticles) { Assert ($stray.Groups[1].Value.Contains("L`"$reticle.dds`"") -and $stray.Groups[1].Value.Contains("L`"$reticle.dds.tmp`"")) "the bootstrap knows VRV's $reticle.dds." }
 $hostCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CrosshairHost.cpp'))
-Assert ($hostCode.Contains('fs::remove(folder, error); // only while empty') -and $hostCode.Contains('half a pack is no pack') -and $hostCode.Contains('if(!whole || !Carries(pack, r))')) 'the game''s own pack takes VRV''s copies away; half a pack is none; a reticle left to the game is the game''s.'
-Assert ($hostCode.Contains('"VrvEscapeCrosshair.Crosshair.Pick%d"') -and [regex]::IsMatch($hostCode, 'ShowPick\(now\);\s*if\(now == s\.pack\) return;')) 'the DLL shows the picked pack''s preview while the page is up.'
+Assert ($hostCode.Contains('if(!whole || (size == kSIZE_OWN && !Carries(pack, r)))') -and $hostCode.Contains('if(size == kSIZE_OWN) { fs::remove(table, error);')) '100 percent restores the original sprite table and unmodified pack files.'
+Assert ($hostCode.Contains('"VrvEscapeCrosshair.Crosshair.Pick%d"') -and $hostCode.Contains('ShowPick(now);') -and $hostCode.Contains('ShowSize(now, size);')) 'both live previews update while the page is up.'
+Assert ($hostCode.Contains('PictureDds(Sized(source, hud, size))') -and $hostCode.Contains('Minigun(source, hud,')) 'runtime reticles and minigun preview use the same nearest sampler at the game HUD scale.'
+# The Esc menu is menu-scaled: the page made again and the Minigun's window
+# both so (HUD-scaled windows are drawn hudScale times bigger again there).
+Assert ($hostCode.Contains('IFace_ExecScaled(kPAGE_CFG, true);') -and $hostCode.Contains('IFace_ExecScaled(kPREVIEW_CFG, true);') -and -not $hostCode.Contains('IFace_ExecScaled(kPREVIEW_CFG, false)')) 'the page and the Minigun preview are made menu-scaled, as bzescape.cfg makes the page.'
+Assert ($page.Contains('CreateControl("SizePreview", "WINDOW")') -and $page.Contains('UseVar("vrv.crosshair.nowlabel");') -and $page.Contains('UseVar("vrv.crosshair.afterlabel");')) 'the menu owns the two preview containers and their labels.'
+# CrosshairSize.h places the Minigun's window over the page's boxes by the
+# page's numbers: they must be the page's.
+$sizeCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CrosshairSize.h'))
+$k = @{}; foreach ($m in [regex]::Matches($sizeCode, '\b(k(?:BOXES|BOX|PAGE)_[A-Z]+) = (\d+)')) { $k[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+$crosshairAt = [regex]::Match($page, 'CreateControl\("Crosshair", "WINDOW"\)\s*\{\s*Position\((\d+), (\d+)\);')
+$boxesAt = [regex]::Match($page, 'CreateControl\("SizePreview", "WINDOW"\) \{ Position\((\d+), (\d+)\); Size\((\d+), (\d+)\);')
+Assert ($page.Contains("Size($($k.kPAGE_W), $($k.kPAGE_H));") -and $crosshairAt.Success -and $boxesAt.Success -and
+	[int]$crosshairAt.Groups[1].Value + [int]$boxesAt.Groups[1].Value -eq $k.kBOXES_X -and [int]$crosshairAt.Groups[2].Value + [int]$boxesAt.Groups[2].Value -eq $k.kBOXES_Y -and
+	[int]$boxesAt.Groups[3].Value -eq $k.kBOXES_W -and [int]$boxesAt.Groups[4].Value -eq $k.kBOXES_H) 'CrosshairSize.h has the page''s size and its SizePreview boxes'' place.'
+Assert ($page.Contains("CreateControl(`"Now`", `"WINDOW`") { Position(0, $($k.kBOX_TOP)); Size($($k.kBOX_W), $($k.kBOX_H));") -and $page.Contains("CreateControl(`"After`", `"WINDOW`") { Position($($k.kBOX_W), $($k.kBOX_TOP)); Size($($k.kBOX_W), $($k.kBOX_H));")) 'CrosshairSize.h has the Now and After boxes.'
+Assert ($bootstrap.Contains('vrv::crosshair::ReleasePreview();') -and $hostCode.Contains('session->RetainFiles();') -and $hostCode.Contains('s.preview->RemoveFilesOnRelease();')) 'preview stream is released before its owned files are collected.'
 Write-Host "PASS: crosshair packs ($checks checks)."

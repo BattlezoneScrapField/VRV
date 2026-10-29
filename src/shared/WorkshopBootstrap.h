@@ -16,6 +16,8 @@ bool BindNativeJetKeys(int first,int second);
 void ReleaseWorkshopRuntimeData();
 // The HUD's scale the game runs at: a HUD unit is this many pixels.
 float RuntimeHudScale();
+// The game window's client area in pixels (the screen's without one).
+void RuntimeClientSize(int& Width,int& Height);
 // The target bars' window now (TargetHud.h): VrvTargetHud, the mission's, or
 // the one built after the HUD layout panel moved the target view, the
 // Generation'th (0 for the mission's).

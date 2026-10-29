@@ -166,6 +166,34 @@ shown; the next start shows the pick. An IFace image is drawn as the control's b
 its colour group: `Style("TRANSPARENT")` hides it (seen: no sheets), the
 page uses the game's own `GROUPICON`.
 
+Crosshair size (T-505) adds `vrv.crosshair.size` (1..12, default 4), stored
+as `size 25` through `size 300` after the existing pack line; old pack-only
+files retain 100%. `CrosshairSize.h` scales the reticle records of the
+game's physical `bz2r_res/interface/sprite.stb`: U/V/W/H/TW/TH together
+preserve normalized UVs while changing the drawn extent. At 100% the
+override is removed. Source PNGs ship alongside each pack's original DDS
+and are decoded through Windows WIC; the game's physical BC1/BC3 DDS
+files supply stock and omitted sheets, bypassing previous generated
+overrides. One nearest-neighbour pass makes an uncompressed, single-mip
+RGBA DDS at the effective HUD size, preserving the source's colour space.
+The same sampler makes cropped Minigun previews in an owned RuntimeSession
+(the game-start Minigun and the picked pack's twelve sizes; another pack
+makes another session); its stream is unmounted before the mission's
+runtime files are released. The Esc menu draws every window menu-scaled, a
+unit `min(width / 640, height / 480)` pixels (2.1979 at 1914x1055), and a
+window loaded with `IFace_ExecScaled(..., false)` hudScale times bigger
+again (4.4 there): the preview window and the remade page are both loaded
+menu-scaled. IFace draws `Image()` with nearest texels, so the Minigun's
+control is the nearest whole menu units to its flight pixels
+(`CrosshairSize.h PreviewSpot`, within half a unit). `Image()` coordinates
+count texels: when the game started with resized sheets, the page is made
+again once a mission with their side in place of 512 for the Now row.
+The generated-file marker captures the game-start selection before a new
+projection overwrites it. Test-Crosshair executes all 12 factors at five
+HUD scales, checks every output pixel, DDS round trips, sprite UVs and
+preference migration in debug and release. The live scenario additionally
+accepts `VRV_CROSSHAIR_SIZE` as a percentage.
+
 `tools\Test-Extras.ps1` runs the extras' code (`Extras.h`: the switches,
 VRV's list `vrv_extras.txt` as the DLL reads it, the silent sounds VRV
 writes, the profile's `VRV-extras.txt`) in the debug and the release build,
