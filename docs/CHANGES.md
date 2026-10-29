@@ -2,6 +2,33 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **VRV Extras** (T-497): a new Esc page (VRV Screen > Extras >>) with
+  vacuum34's small Workshop mods as switches, each counting from the next
+  start: **Less Sound** (477 of the game's sounds silent, 35 replaced),
+  **Blackout Background** (the menus' 25 backgrounds black), **Basic
+  Cursor** (a plain arrow), the **group icons** (the game's own, Grey, Old,
+  Old Grey) and **Horizontal Gauge** (hull and ammo in a bar at the bottom
+  centre; VRV's jet and shield bars stay by the corner). As with the
+  crosshair packs, VRV puts a switch's copies under the game's names into
+  the profile's `addon\VRV Extras` (the choices in `VRV-extras.txt`); the
+  game's own takes them away, **Reset to default** sets every switch back.
+  The item carries the copies under their own names (`vac34_ex_*`, 6.8 MB)
+  with their list, `vrv_extras.txt`, built by `tools\New-Extras.ps1` from the
+  published files in `extras\` (`extras\SOURCES.md`, every file's hash).
+  Adapted for the 2.0.185 game: Basic Cursor was made for 2.0.206's
+  `bzgame_init_cursor.cfg`, which 2.0.185 does not read; VRV draws the
+  owner's arrow into each frame of the game's own `cursor.dds` (4 x 4 frames
+  of 32 x 32), its tip on that cursor's hotspot. Old Icons' TGAs become DDS
+  (the game asks for `icon_<unit>.dds`), their pixels unchanged. Less Sound's
+  silent sounds are written by VRV, not carried; its 8-bit ones held 0 in
+  every sample, a full offset rather than silence, VRV's hold 128. Not
+  offered, with the reasons in `extras\SOURCES.md`: Color Scheme Ash Protocol
+  (2.0.206 colour file; its `bzshell.cfg` would replace VRV's menu), Mirrored
+  UI (against VRV's boxes and bars); NO CHAT, the radars and the reticles are
+  in VRV already. Seen in play: every switch on, the next start showed a
+  black main menu with the plain arrow, Old Grey group icons and the gauge's
+  numbers at the bottom centre, with the 576 files in place; Reset took them
+  all away, and the start after that was the game's own again.
 - **Reticles one by one** (T-498): the VRV Crosshair page also offers each
   of vacuum34's 24 reticle mods on its own (Circle, Cross, Dynamic v1,
   Reticles 1 and 2, Incross, Outcross, Plane, Rotated, Static, T-Style, Dot,

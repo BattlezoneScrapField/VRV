@@ -24,6 +24,7 @@
 #include "HudTunerHost.h"
 #include "HudBoxesHost.h"
 #include "CrosshairHost.h"
+#include "ExtrasHost.h"
 
 #include <AiCmds.h>
 
@@ -536,7 +537,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
 		{
-			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.openkeys","script.vrv.escape.opencrosshair","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.openkeys","script.vrv.escape.opencrosshair","script.vrv.escape.openextras","script.vrv.escape.opengame","script.vrv.escape.defaults"})
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
@@ -590,11 +591,12 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC==CalcCRC("script.vrv.escape.openjet")) page=5;
 	if(CRC==CalcCRC("script.vrv.escape.openkeys")) page=6;
 	if(CRC==CalcCRC("script.vrv.escape.opencrosshair")) page=7;
+	if(CRC==CalcCRC("script.vrv.escape.openextras")) page=8;
 	const bool defaults=CRC==CalcCRC("script.vrv.escape.defaults");
 	if(page>=0 || defaults)
 	{
 		if(!m_HealVars) return true;
-		if(page!=3 && page!=6 && page!=7 && !CanUseTacticalInput())
+		if(page!=3 && page!=6 && page!=7 && page!=8 && !CanUseTacticalInput())
 		{
 			ShowVrvMessage("VRV command transport is unavailable for this engine.");
 			return true;
@@ -608,7 +610,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		}
 		VrvLog("Escape: page %d opens (tab %d, network %d, entered %d)",page,IFace_GetInteger("options.page"),
 			IsNetworkOn()?1:0,IFace_GetInteger("options.entered"));
-		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("vrv.escape.observedopen",1);
 		IFace_SetInteger("vrv.escape.tabseen",IFace_GetInteger("options.page"));
 		IFace_SetInteger("vrv.escape.custom",page==3?-1:page);
@@ -622,6 +624,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		else if(page==5) IFace_Activate("|VrvEscapeJet");
 		else if(page==6) IFace_Activate("|VrvEscapeKeys");
 		else if(page==7) IFace_Activate("|VrvEscapeCrosshair");
+		else if(page==8) IFace_Activate("|VrvEscapeExtras");
 		else IFace_Activate(page==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
 		return true;
 	}
@@ -679,14 +682,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	{
 		VrvLog("Escape: leave (entered %d, page %d, custom %d)",IFace_GetInteger("options.entered"),
 			IFace_GetInteger("options.page"),IFace_GetInteger("vrv.escape.custom"));
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		FlushOptions(); return true;
 	}
 	// Native MPI always enters on Game. Do not apply an Instant Action
 	// landing preference on top of that native window.
 	if(IsNetworkOn())
 	{
-		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("options.page",4);
 		IFace_Activate("|NoPauseGame"); IFace_Activate("|VrvEscapeNetwork");
 		return true;
@@ -714,7 +717,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			return true;
 		}
 	}
-	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeJet"); IFace_Deactivate("|VrvEscapeKeys"); IFace_Deactivate("|VrvEscapeCrosshair"); IFace_Deactivate("|VrvEscapeHover");
+	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeJet"); IFace_Deactivate("|VrvEscapeKeys"); IFace_Deactivate("|VrvEscapeCrosshair"); IFace_Deactivate("|VrvEscapeExtras"); IFace_Deactivate("|VrvEscapeHover");
 	if(mode==0)
 	{
 		IFace_Activate("|EscapePlay"); IFace_Activate("|VrvEscapeAces");
@@ -777,7 +780,7 @@ void UnitOrders::RefreshEscape(void)
 	if((!open && wasOpen) || (open && (!wasOpen || tab!=IFace_GetInteger("vrv.escape.tabseen") || nativeReturned)))
 	{
 		VrvLog("Escape UI: open %d, tab %d, previous custom %d",open?1:0,tab,custom);
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		custom=-1;
 		IFace_SetInteger("vrv.escape.custom",-1);
 		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
@@ -820,6 +823,8 @@ void UnitOrders::RefreshEscape(void)
 	vrv::hudboxes::Update();
 	// The crosshair pack for the next start (Crosshair.h).
 	vrv::crosshair::Update();
+	// And the extras (Extras.h).
+	vrv::extras::Update();
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	vrv::editorwheel::Update(editing);
@@ -852,6 +857,7 @@ void UnitOrders::Init(void)
 	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
 	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
 	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
+	vrv::extras::Begin(); // And the extras (Extras.h).
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));

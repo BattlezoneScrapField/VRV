@@ -104,7 +104,7 @@ $shellScreen = $shell.Substring($shell.IndexOf('CreateControl("VrvShellScreen", 
 $shellScreen = $shellScreen.Substring(0, $shellScreen.IndexOf('CreateControl("VrvShellJet", "WINDOW")'))
 Assert (-not $shellScreen.Contains('vrv.boxes.') -and $shellScreen.Contains('CreateControl("BoxesNote", "STATIC")') -and $shellScreen.Contains('(next start)') -and
 	-not $shellScreen.Contains('"BoxesWhen"')) 'the main menu names the switches only (the next mission sets them from the profile).'
-Assert ([regex]::IsMatch($screen, 'CreateControl\("BoxesWhen", "STATIC"\) \{ Position\(220, 272\);[^\r\n]*from the next start of the game')) 'the Screen page says the switches count from the next start of the game.'
+Assert ([regex]::IsMatch($screen, 'CreateControl\("BoxesWhen", "STATIC"\) \{ Position\(250, 272\);[^\r\n]*from the next start of the game')) 'the Screen page says the switches count from the next start of the game.'
 
 # The DLL: Begin at a mission's start, Update at every UI tick, both DLLs.
 $orders = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitOrders.cpp'))

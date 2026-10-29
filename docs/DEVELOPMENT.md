@@ -166,6 +166,23 @@ shown; the next start shows the pick. An IFace image is drawn as the control's b
 its colour group: `Style("TRANSPARENT")` hides it (seen: no sheets), the
 page uses the game's own `GROUPICON`.
 
+`tools\Test-Extras.ps1` runs the extras' code (`Extras.h`: the switches,
+VRV's list `vrv_extras.txt` as the DLL reads it, the silent sounds VRV
+writes, the profile's `VRV-extras.txt`) in the debug and the release build,
+builds the copies again from `extras\` (`tools\New-Extras.ps1`, about 2 s)
+and wants the very bytes the item carries, each of Less Sound's 477 silent
+sounds in the shape it was published, Basic Cursor's arrow tip on the
+hotspot in all 16 frames, an old icon's pixels as its TGA has them, and the
+hashes `extras\SOURCES.md` records; then the VRV Extras page (a radio a
+choice, Reset to default for every switch), its button on VRV Screen, the
+variables and the DLL's wiring. In the game the scenario is `extras`
+(`ExtrasHost.cpp`): four units of the player's for the group icons, a
+screenshot of the flight, the page opened, the switches set to
+`VRV_EXTRAS_SET` (`all`, `reset`, `none` or `<switch>=<choice>,...`); VRV.log
+counts VRV's copies; the next start shows the choices (the main menu for
+Blackout Background and Basic Cursor: the game draws its cursor itself, so a
+screenshot has it).
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

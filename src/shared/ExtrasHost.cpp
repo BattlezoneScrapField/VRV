@@ -1,0 +1,272 @@
+// The extras in the game (Extras.h): the page's variables, the profile's
+// VRV-extras.txt and the choices' copies in addon\VRV Extras for the next
+// start.
+#include <ScriptUtils.h>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+#include "ExtrasHost.h"
+#include "ProfilePath.h"
+#include "VrvLog.h"
+
+namespace vrv { namespace extras {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct State
+{
+	bool loaded = false;
+	int choice[kSWITCH_COUNT] = {};
+};
+State &Current() { static State state; return state; }
+
+fs::path ChoicesFile()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	return profile.empty() ? fs::path() : fs::path(profile) / L"VRV-extras.txt";
+}
+fs::path Folder()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	return profile.empty() ? fs::path() : fs::path(profile) / L"addon" / kFOLDER;
+}
+std::string ReadAll(const fs::path &path)
+{
+	std::ifstream in(path, std::ios::binary);
+	return in ? std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) : std::string();
+}
+bool WriteAll(const fs::path &path, const std::string &bytes)
+{
+	fs::path temporary = path;
+	temporary += L".tmp";
+	{
+		std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+		if(!out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return false;
+	}
+	std::error_code error;
+	fs::rename(temporary, path, error);
+	return !error;
+}
+// A file's name as the list writes it: VRV's names are plain ASCII.
+std::string Narrow(const std::wstring &name)
+{
+	std::string narrow;
+	for(wchar_t c : name) narrow += c < 128 ? static_cast<char>(c) : '?';
+	return narrow;
+}
+std::string Summary(const int choice[kSWITCH_COUNT])
+{
+	std::string text;
+	for(int s = 0; s < kSWITCH_COUNT; ++s) text += std::string(s ? ", " : "") + kSWITCHES[s].name + " " + kSWITCHES[s].choices[Clamp(s, choice[s])];
+	return text;
+}
+void Load(int choice[kSWITCH_COUNT])
+{
+	const fs::path path = ChoicesFile();
+	for(int s = 0; s < kSWITCH_COUNT; ++s) choice[s] = 0;
+	if(path.empty() || !fs::exists(path)) return;
+	if(!Parse(ReadAll(path), choice)) VrvLog("Extras: %ls is not a VRV-extras file, the game's own for each", path.c_str());
+}
+void Store(const int choice[kSWITCH_COUNT])
+{
+	const fs::path path = ChoicesFile();
+	if(!path.empty() && !WriteAll(path, Text(choice))) VrvLog("Extras: could not write %ls", path.c_str());
+}
+
+// A file of VRV's (the item's), "" when it is not there.
+std::string ItemBytes(const std::string &name)
+{
+	size_t size = 0;
+	if(DoesFileExist(name.c_str())) LoadFile(name.c_str(), nullptr, size); // asked for its size only, it answers false
+	if(!size) return std::string();
+	std::string bytes(size, '\0');
+	if(!LoadFile(name.c_str(), &bytes[0], size)) return std::string();
+	bytes.resize(size);
+	return bytes;
+}
+
+// The choices' copies under the game's names (Extras.h): a copy byte for
+// byte, a silent sound by its length (VRV writes it alike each time). Every
+// other file in the folder goes, it is VRV's own. A choice with a copy
+// missing from VRV's files is the game's own: half a mod is no mod.
+bool Project(const int choice[kSWITCH_COUNT])
+{
+	const fs::path folder = Folder();
+	if(folder.empty()) return false;
+	int use[kSWITCH_COUNT];
+	bool any = false, whole = true;
+	for(int s = 0; s < kSWITCH_COUNT; ++s) { use[s] = Clamp(s, choice[s]); any = any || use[s]; }
+	std::vector<File> files;
+	if(any && !ParseList(ItemBytes(kLIST), files))
+	{
+		VrvLog("Extras: %s is not in VRV's files or not VRV's list, the game's own for each", kLIST);
+		files.clear();
+		whole = false;
+	}
+	for(const File &f : files)
+	{
+		if(f.choice != use[f.sw] || f.item.empty() || DoesFileExist(f.item.c_str())) continue;
+		VrvLog("Extras: %s is not in VRV's files, %s stays the game's own", f.item.c_str(), kSWITCHES[f.sw].name);
+		use[f.sw] = 0;
+		whole = false;
+	}
+	const auto wanted = Wanted(files, use);
+	std::error_code error;
+	bool ok = true;
+	std::vector<fs::path> others;
+	if(fs::is_directory(folder, error))
+		for(const auto &entry : fs::directory_iterator(folder, error))
+			if(!wanted.count(Lower(Narrow(entry.path().filename().wstring())))) others.push_back(entry.path());
+	for(const fs::path &path : others)
+	{
+		fs::remove(path, error);
+		ok = !fs::exists(path, error) && ok;
+	}
+	for(const auto &w : wanted)
+	{
+		const File &f = *w.second;
+		const fs::path path = folder / f.game;
+		const bool there = fs::exists(path, error);
+		if(f.item.empty() && there && fs::file_size(path, error) == 44 + f.bytes) continue;
+		const std::string bytes = f.item.empty() ? Silence(f) : ItemBytes(f.item);
+		if(bytes.empty()) { VrvLog("Extras: %s could not be read", f.item.c_str()); ok = false; continue; }
+		if(there && ReadAll(path) == bytes) continue;
+		fs::create_directories(folder, error);
+		if(!WriteAll(path, bytes)) { VrvLog("Extras: could not write %ls", path.c_str()); ok = false; }
+	}
+	if(wanted.empty()) fs::remove(folder, error); // only while empty
+	return ok && whole;
+}
+
+} // namespace
+
+void Begin()
+{
+	Current().loaded = false;
+}
+
+void Update()
+{
+	State &s = Current();
+	if(!s.loaded)
+	{
+		Load(s.choice);
+		for(int i = 0; i < kSWITCH_COUNT; ++i) IFace_SetInteger(Var(i).c_str(), s.choice[i]);
+		Project(s.choice);
+		s.loaded = true;
+		VrvLog("Extras: %s (VRV-extras.txt)", Summary(s.choice).c_str());
+		return;
+	}
+	int now[kSWITCH_COUNT];
+	bool changed = false;
+	for(int i = 0; i < kSWITCH_COUNT; ++i)
+	{
+		now[i] = Clamp(i, IFace_GetInteger(Var(i).c_str()));
+		changed = changed || now[i] != s.choice[i];
+	}
+	if(!changed) return;
+	for(int i = 0; i < kSWITCH_COUNT; ++i) s.choice[i] = now[i];
+	Store(now);
+	const bool ok = Project(now);
+	VrvLog("Extras: %s from the next start of the game%s", Summary(now).c_str(), ok ? "" : " (VRV's copies could not all be made, see above)");
+}
+
+#ifdef VRV_TEST_HOOKS
+// Test builds only: the extras scenario (VRV_SCENARIO=extras, from
+// EditorTerrainTest.cpp's VrvTestUiTick). A screenshot of the flight (what
+// the game started with), the driver opens the Esc menu, the page's own
+// command shows VRV Extras (as Extras >> does), the switches are set as its
+// radio buttons set them, to VRV_EXTRAS_SET ("all": each switch's last
+// choice; "reset": the commands of Reset to default; else
+// "<switch>=<choice>,..."), a screenshot each; VRV.log has the choices, the
+// profile's file and VRV's copies. The next start shows what they did.
+namespace {
+
+void Signal(const char *name)
+{
+	char dir[512] = "";
+	size_t size = 0;
+	if(getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") != 0 || !dir[0]) return;
+	std::ofstream(std::string(dir) + "\\" + name + ".txt") << name;
+}
+
+void LogState(const char *phase)
+{
+	const fs::path folder = Folder();
+	std::error_code error;
+	std::vector<File> files;
+	ParseList(ItemBytes(kLIST), files);
+	const auto wanted = Wanted(files, Current().choice);
+	int copies = 0, same = 0, sounds = 0;
+	if(fs::is_directory(folder, error))
+		for(const auto &entry : fs::directory_iterator(folder, error))
+		{
+			++copies;
+			const auto w = wanted.find(Lower(Narrow(entry.path().filename().wstring())));
+			if(w == wanted.end()) continue;
+			const std::string bytes = w->second->item.empty() ? Silence(*w->second) : ItemBytes(w->second->item);
+			if(ReadAll(entry.path()) == bytes) ++same;
+			if(w->second->item.empty()) ++sounds;
+		}
+	std::string vars, file = ReadAll(ChoicesFile());
+	for(int s = 0; s < kSWITCH_COUNT; ++s) vars += std::string(s ? " " : "") + std::to_string(IFace_GetInteger(Var(s).c_str()));
+	for(char &c : file) if(c == '\r' || c == '\n') c = '/';
+	VrvLog("TEST extras %s: switches %s, page %d, VRV-extras.txt '%s'; %d file(s) in addon\\VRV Extras, %d of %d wanted as VRV's (%d silent sounds)", phase,
+		vars.c_str(), IFace_IsActive("VrvEscapeExtras") ? 1 : 0, file.c_str(), copies, same, static_cast<int>(wanted.size()), sounds);
+}
+
+void Set(const char *set)
+{
+	if(!strcmp(set, "reset"))
+	{
+		for(int s = 0; s < kSWITCH_COUNT; ++s) IFace_ConsoleCmd((Var(s) + " 0").c_str()); // as the page's Reset to default
+		return;
+	}
+	for(int s = 0; s < kSWITCH_COUNT; ++s)
+	{
+		if(!strcmp(set, "all")) { IFace_SetInteger(Var(s).c_str(), Choices(s) - 1); continue; }
+		const std::string key = std::string(kSWITCHES[s].name) + "=";
+		const char *at = strstr(set, key.c_str());
+		if(at) IFace_SetInteger(Var(s).c_str(), atoi(at + key.size()));
+	}
+}
+
+} // namespace
+
+void TestTick()
+{
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	if(s_Step == 0 && s_Ticks == 200)
+	{
+		// A few units of the player's, for the group icons (F1-F10) in the shots.
+		const Handle player = GetPlayerHandle();
+		const char *kinds[] = { "ivtank", "ivscout", "ivmisl", "ivturr" };
+		for(int i = 0; i < 4; ++i)
+		{
+			Vector at = GetPosition(player);
+			at.x += 20.0f + 12.0f * i; at.z += 25.0f;
+			BuildObject(kinds[i], GetTeamNum(player), at);
+		}
+	}
+	if(s_Step == 0 && s_Ticks > 400) { LogState("start"); Signal("shot-x0"); Signal("esc"); s_Step = 1; }
+	else if(s_Step == 1 && s_Ticks > 480) { IFace_ConsoleCmd("script.vrv.escape.openextras"); s_Step = 2; }
+	else if(s_Step == 2 && s_Ticks > 540) { LogState("page"); Signal("shot-x1"); s_Step = 3; }
+	else if(s_Step == 3 && s_Ticks > 600)
+	{
+		char set[128] = "";
+		size_t size = 0;
+		if(getenv_s(&size, set, sizeof(set), "VRV_EXTRAS_SET") == 0) Set(set);
+		s_Step = 4;
+	}
+	else if(s_Step == 4 && s_Ticks > 660) { LogState("set"); Signal("shot-x2"); s_Step = 5; }
+	else if(s_Step == 5 && s_Ticks > 720) { IFace_ConsoleCmd("script.vrv.escape.opengame"); Signal("esc2"); s_Step = 6; }
+	else if(s_Step == 6 && s_Ticks > 800) { LogState("end"); Signal("shot-x3"); Signal("done"); s_Step = 99; }
+}
+#endif
+
+} }

@@ -12,6 +12,7 @@ and keep a screenshot or a link to the message.
 | Aegeis, Aegeis VSR Map Pack and MPI AIP levels 4-5 | Pack page: "for use with VSR only" | not asked |
 | Feared_1, General BlackDragon (VSR) | Splash screen 8 (splashscreen/SplashScreen8.jpg, VRV\Splash\vrv_splash08.jpg) is VSR's own VSR\Extras\intro_2.dds. Ask together with the VSR request above, or take it out of splashscreen/ before the item goes public. | not asked |
 | vacuum34 (owner), fluxord's CC-BY-SA 3.0 pack | Crosshair pack 0.6 and the owner's reticle mods carried one by one (T-498, crosshair/SOURCES.md; those of 05.05.2026 and later postdate the owner's copy of fluxord's pack): the owner confirms whether any reticle was made from fluxord's Crosshairs Pack (in the owner's _CROSHAIRING). If so, credit fluxord and keep those pictures CC-BY-SA 3.0. | to confirm |
+| vacuum34 (owner) | VRV Extras (T-497, extras/SOURCES.md) carries the owner's small Workshop mods. Less Sound's 35 sounds with sound in them are not the game's (most are 32-bit, `UFOHatchOpen_HV.939.wav` is 24-bit 96 kHz and named like a sound library's file): the owner confirms where they come from and that VRV may carry them. | to confirm |
 
 ## VSR team (Feared_1, General BlackDragon)
 

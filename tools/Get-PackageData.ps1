@@ -90,6 +90,7 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_jet.cfg',
 	'Data/Config/Escape/vrv_escape_keys.cfg',
 	'Data/Config/Escape/vrv_escape_crosshair.cfg',
+	'Data/Config/Escape/vrv_escape_extras.cfg',
 	'Data/Config/Escape/vrv_hud_tuner.cfg',
 	# The radar styles' rims (New-RadarRims.ps1 from vacuum34's own Grey Radar
 	# and BZ1 Radar, radar/SOURCES.md).
@@ -156,6 +157,14 @@ $relativePaths = @(
 	# archive without src/ lists them too.
 	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Crosshair') -File -Force | Where-Object { $_.Name -cmatch '^vac34_x[hm]\d\d_[a-z_]+\.dds$' } |
 		Sort-Object Name | ForEach-Object { "Data/Crosshair/$($_.Name)" }
+	) + @(
+	# The extras (New-Extras.ps1 from extras\, whose SOURCES.md has each of
+	# vacuum34's mods): their copies under names of their own and the list
+	# the DLL copies them by, under the game's names for the next start
+	# (src/shared/Extras.h). Test-Extras.ps1 holds the folder to exactly those.
+	'Data/Extras/vrv_extras.txt'
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Extras') -File -Force | Where-Object { $_.Name -cmatch '^vac34_ex_[a-z]+_[A-Za-z0-9_.-]+$' } |
+		Sort-Object Name | ForEach-Object { "Data/Extras/$($_.Name)" }
 	) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.

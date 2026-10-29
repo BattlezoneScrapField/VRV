@@ -1,0 +1,188 @@
+<# The extras (T-497): src/shared/Extras.h executed without the game in the
+debug and the release build; the mods' sources in extras\ build into exactly
+the files the item carries and their list (tools/New-Extras.ps1), and
+extras\SOURCES.md records each source; the DLL reads the list; Basic Cursor's
+arrow sits on the 2.0.185 cursor's hotspot in every frame, Old Icons keep
+their pixels; the package lists them; the Esc menu's VRV Extras page, opened
+from VRV Screen, has a row of radio buttons a switch and resets to the game's
+own; the DLL carries the page and the copies into the profile. #>
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+function Assert([bool]$Ok, [string]$Text) { if (-not $Ok) { throw "FAIL: $Text" }; $script:checks++ }
+$checks = 0
+$data = Join-Path $repo 'mod\Data\Extras'
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$work = Join-Path $tempRoot ('VRV-extras-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+	$vcvars = $env:VCVARS
+	if (-not $vcvars) {
+		$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+		$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+		$vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
+	}
+	$shared = Join-Path $repo 'src/shared'
+	$fixture = Join-Path $PSScriptRoot 'tests/ExtrasTests.cpp'
+	foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {
+		$exe = Join-Path $work 'extras.exe'; $runner = Join-Path $work 'build.cmd'
+		[IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/extras.obj`" `"$fixture`"`r`n", [Text.Encoding]::ASCII)
+		& $env:ComSpec /d /c $runner | Out-Host
+		if ($LASTEXITCODE) { throw 'Extras fixture did not compile.' }
+		& $exe 2>&1 | Out-Host
+		if ($LASTEXITCODE) { throw 'Extras fixture failed.' }
+		$list = @(& $exe list (Join-Path $data 'vrv_extras.txt'))
+		if ($LASTEXITCODE) { throw 'The DLL does not read VRV''s list.' }
+	}
+	$switches = @($list | Where-Object { $_ -like 'switch *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Name = $p[1]; Choices = [int]$p[2] } })
+	$files = @($list | Where-Object { $_ -like 'file *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Switch = $p[1]; Choice = [int]$p[2]; Game = $p[3]; Item = $p[4]; Size = [long]$p[5] } })
+	Assert ($switches.Count -eq 5 -and $files.Count -gt 0) "the DLL lists its switches and reads VRV's list ($($switches.Count), $($files.Count))."
+	$listText = [IO.File]::ReadAllText((Join-Path $data 'vrv_extras.txt'))
+	Assert ($files.Count -eq ($listText.Split("`n").Count - 2)) 'the DLL reads every line of VRV''s list.'
+
+	# The sources build into exactly the item's files.
+	$built = Join-Path $work 'built'
+	& (Join-Path $PSScriptRoot 'New-Extras.ps1') -OutDir $built | Out-Host
+	$items = @(Get-ChildItem -LiteralPath $data -File)
+	Assert ($items.Count -eq @(Get-ChildItem -LiteralPath $built -File).Count) 'the sources build the item''s files, no other.'
+	foreach ($item in $items) {
+		$other = Join-Path $built $item.Name
+		Assert ((Test-Path -LiteralPath $other) -and (Get-FileHash -LiteralPath $item.FullName).Hash -eq (Get-FileHash -LiteralPath $other).Hash) "$($item.Name) is what its source builds."
+	}
+	$copies = @($files | Where-Object { $_.Item -ne 'silent' })
+	Assert ($items.Count -eq $copies.Count + 1) 'mod\Data\Extras holds the list and its copies only.'
+	foreach ($f in $copies) {
+		Assert ($f.Item -cmatch '^vac34_ex_[a-z]+_[A-Za-z0-9_.-]+$' -and (Test-Path -LiteralPath (Join-Path $data $f.Item))) "the item carries $($f.Item), under a name of its own."
+	}
+	foreach ($s in $switches) {
+		$seen = @{}
+		for ($c = 1; $c -lt $s.Choices; $c++) {
+			$mine = @($files | Where-Object { $_.Switch -eq $s.Name -and $_.Choice -eq $c })
+			Assert ($mine.Count -gt 0) "$($s.Name) $c has files."
+			foreach ($f in $mine) {
+				Assert (-not $seen.ContainsKey("$c $($f.Game.ToLowerInvariant())")) "$($s.Name) $c names $($f.Game) once."
+				$seen["$c $($f.Game.ToLowerInvariant())"] = $true
+			}
+		}
+	}
+	Assert (@($files | Where-Object { $_.Switch -notin $switches.Name }).Count -eq 0) 'the list names the DLL''s switches only.'
+
+	# Less Sound: its silent sounds written by VRV, the shape of each as published.
+	$silent = @(Get-Content -LiteralPath (Join-Path $repo 'extras\less_sound\silent.txt') | Where-Object { $_ -and $_ -notmatch '^#' })
+	$written = @($files | Where-Object { $_.Item -eq 'silent' })
+	Assert ($silent.Count -eq 477 -and $written.Count -eq 477) "Less Sound's 477 silent sounds are VRV's to write ($($written.Count))."
+	foreach ($line in $silent) {
+		$p = $line.Split(' ')
+		$f = $written | Where-Object { $_.Game -ceq $p[0] }
+		Assert ($f -and $f.Size -eq 44 + [long]$p[4] -and $listText.Contains("lesssound 1 $($p[0]) silent $($p[1]) $($p[2]) $($p[3]) $($p[4])`n")) "VRV writes $($p[0]) as published: $($p[1]) channel(s), $($p[2]) Hz, $($p[3]) bits, $($p[4]) bytes."
+	}
+	Assert (@($files | Where-Object { $_.Switch -eq 'lesssound' -and $_.Item -ne 'silent' }).Count -eq 35) 'Less Sound carries its 35 sounds with sound in them.'
+
+	# Basic Cursor: 4 x 4 frames of 32 x 32, the arrow's tip on the hotspot 5, 10.
+	$cursor = [IO.File]::ReadAllBytes((Join-Path $data 'vac34_ex_cursor_cursor.dds'))
+	Assert ([BitConverter]::ToInt32($cursor, 12) -eq 128 -and [BitConverter]::ToInt32($cursor, 16) -eq 128 -and [Text.Encoding]::ASCII.GetString($cursor, 84, 4) -eq 'DX10' -and [BitConverter]::ToInt32($cursor, 128) -eq 28) 'the cursor is a 128 x 128 R8G8B8A8_UNORM sheet, as the game''s cursor.dds.'
+	function Alpha([int]$X, [int]$Y) { $cursor[148 + ($Y * 128 + $X) * 4 + 3] }
+	for ($cell = 0; $cell -lt 16; $cell++) {
+		$x = ($cell % 4) * 32; $y = [math]::Floor($cell / 4) * 32
+		Assert ((Alpha ($x + 5) ($y + 10)) -gt 0 -and (Alpha ($x + 4) ($y + 10)) -eq 0 -and (Alpha ($x + 5) ($y + 9)) -eq 0 -and (Alpha ($x + 4) ($y + 9)) -eq 0) "the arrow's tip is on the hotspot in frame $cell."
+	}
+	Assert (@($files | Where-Object { $_.Switch -eq 'cursor' -and $_.Game -ceq 'cursor.dds' }).Count -eq 1) 'Basic Cursor takes the place of the game''s cursor.dds.'
+
+	# Old Icons: as DDS under the game's names, each pixel as the TGA has it.
+	$tga = [IO.File]::ReadAllBytes((Join-Path $repo 'extras\old_icons\icon_ivtank.tga'))
+	$dds = [IO.File]::ReadAllBytes((Join-Path $data 'vac34_ex_old_icon_ivtank.dds'))
+	$width = $tga[12] + 256 * $tga[13]; $height = $tga[14] + 256 * $tga[15]
+	Assert ([BitConverter]::ToInt32($dds, 12) -eq $height -and [BitConverter]::ToInt32($dds, 16) -eq $width -and [BitConverter]::ToInt32($dds, 128) -eq 28 -and [BitConverter]::ToInt32($dds, 28) -eq 7) 'the old icon is a 64 x 64 R8G8B8A8_UNORM DDS with every mip.'
+	$top = ($tga[17] -band 0x20) -ne 0
+	$same = $true
+	for ($y = 0; $y -lt $height -and $same; $y++) {
+		for ($x = 0; $x -lt $width; $x++) {
+			$from = 18 + $tga[0] + ((($(if ($top) { $y } else { $height - 1 - $y })) * $width) + $x) * 4; $to = 148 + ($y * $width + $x) * 4
+			if ($dds[$to] -ne $tga[$from + 2] -or $dds[$to + 1] -ne $tga[$from + 1] -or $dds[$to + 2] -ne $tga[$from] -or $dds[$to + 3] -ne $tga[$from + 3]) { $same = $false; break }
+		}
+	}
+	Assert $same 'the old icon keeps the TGA''s pixels.'
+	foreach ($c in 1..3) { Assert (@($files | Where-Object { $_.Switch -eq 'icons' -and $_.Choice -eq $c -and $_.Game -cmatch '^icon_[a-z0-9_]+\.dds$' }).Count -eq @($files | Where-Object { $_.Switch -eq 'icons' -and $_.Choice -eq $c }).Count) "icons $c take the game's icon_<unit>.dds names." }
+
+	# The sources as published (extras\SOURCES.md).
+	$sources = [IO.File]::ReadAllText((Join-Path $repo 'extras\SOURCES.md')).Replace("`r`n", "`n")
+	foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $repo 'extras') -Directory) {
+		$at = $sources.IndexOf("`n## $($folder.Name)`n")
+		Assert ($at -ge 0) "extras\SOURCES.md records $($folder.Name)."
+		$section = $sources.Substring($at + 1)
+		$next = $section.IndexOf("`n## ")
+		if ($next -ge 0) { $section = $section.Substring(0, $next) }
+		Assert ([regex]::IsMatch($section, 'Workshop \d{10}\.')) "extras\SOURCES.md names $($folder.Name)'s Workshop item."
+		foreach ($file in Get-ChildItem -LiteralPath $folder.FullName -File | Where-Object { $_.Name -cne 'silent.txt' }) {
+			$hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant().Substring(0, 12)
+			Assert ([regex]::IsMatch($section, "(?m)^\| $([regex]::Escape($file.Name)) \| ``[^``]+`` \| ``$hash`` \| $($file.Length) \|$")) "extras\SOURCES.md records $($folder.Name)\$($file.Name) as published ($hash)."
+		}
+	}
+	foreach ($not in 'Color Scheme Ash Protocol', 'Mirrored UI', 'NO CHAT', 'Grey Radar', 'BZ1 User Interface') { Assert ($sources.Contains($not)) "extras\SOURCES.md says why $not is not offered." }
+
+	$package = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') | ForEach-Object { $_.Relative })
+	foreach ($f in $items) { Assert ($package -contains "Data/Extras/$($f.Name)") "the package carries $($f.Name)." }
+	Assert ($package -contains 'Data/Config/Escape/vrv_escape_extras.cfg') 'the package carries the VRV Extras page.'
+} finally {
+	if ((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-extras-test-*') { throw 'Unexpected fixture cleanup path.' }
+	Remove-Item -LiteralPath $work -Recurse -Force
+}
+
+# The page: a row a switch, a radio button a choice, Reset to default, back
+# to VRV Screen and Play; VRV Screen opens it, the main menu's copy of VRV
+# Screen has no mission DLL to open it.
+$escape = Join-Path $repo 'mod\Data\Config\Escape'
+$page = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_extras.cfg'))
+Assert ($page.Contains('CreateControl("VrvEscapeExtras", "WINDOW")') -and $page.Contains('Title("VRV Extras");') -and $page.Contains('CreateControl("Extras", "WINDOW")')) 'the page is VrvEscapeExtras, VRV Extras.'
+for ($s = 0; $s -lt $switches.Count; $s++) {
+	for ($c = 0; $c -lt $switches[$s].Choices; $c++) {
+		Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Switch' + $s + 'Choice' + $c + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.extras\.' + $switches[$s].Name + '"\);\s*Value\(' + $c + '\);')) "the page's Switch${s}Choice$c picks $($switches[$s].Name) $c."
+	}
+}
+$reset = 'OnEvent("Reset") { ' + (($switches | ForEach-Object { "Cmd(`"vrv.extras.$($_.Name) 0`");" }) -join ' ') + ' }'
+Assert ($page.Contains($reset) -and $page.Contains('Text("Reset to default");')) 'Reset to default puts the game''s own back for every switch.'
+Assert ($page.Contains('OnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }') -and $page.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'the page goes back to VRV Screen and to Play.'
+Assert ($page.Contains('from the next start of the game')) 'the page says a choice counts from the next start.'
+$buttons = [int][regex]::Match($page, '(?s)CreateControl\("Reset", "BUTTON"\)\s*\{[^{}]*?Position\(\d+, (\d+)\);').Groups[1].Value
+$inner = [int][regex]::Match($page, 'CreateControl\("Extras", "WINDOW"\)\s*\{\s*Position\(\d+, \d+\);\s*Size\(660, (\d+)\);').Groups[1].Value
+Assert ($buttons -gt 0 -and $buttons + 8 -le $inner) 'the buttons stay inside the page.'
+foreach ($m in [regex]::Matches($page.Substring($page.IndexOf('CreateControl("ExtrasTitle"')), '(?s)Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
+	Assert ([int]$m.Groups[1].Value + [int]$m.Groups[3].Value -le 660 -and [int]$m.Groups[2].Value + [int]$m.Groups[4].Value -le $inner) 'every control stays inside the page.'
+}
+$screen = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_screen.cfg'))
+Assert ($screen.Contains('Text("Extras >>");') -and $screen.Contains('OnEvent("OpenExtras") { Cmd("script.vrv.escape.openextras"); }')) 'VRV Screen opens VRV Extras.'
+$extrasButton = [regex]::Match($screen, '(?s)CreateControl\("Extras", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);\s*Size\((\d+), 4\);\s*BorderSize\((\d+)\);')
+$boxesWhen = [regex]::Match($screen, 'CreateControl\("BoxesWhen", "STATIC"\) \{ Position\((\d+), (\d+)\);')
+Assert ($extrasButton.Success -and $boxesWhen.Success -and [int]$extrasButton.Groups[1].Value + [int]$extrasButton.Groups[3].Value + [int]$extrasButton.Groups[4].Value -le [int]$boxesWhen.Groups[1].Value) 'Extras >> leaves room for the boxes'' note beside it.'
+$shell = [IO.File]::ReadAllText((Join-Path $repo 'mod\Data\Config\Shell\vrv_shell_options.cfg'))
+Assert (-not $shell.Contains('OpenExtras') -and -not $shell.Contains('script.vrv.escape.openextras')) 'the main menu''s VRV Screen has no Extras button (no mission DLL there).'
+foreach ($cfg in 'vrv_heal_vars.cfg', 'vrv_escape_orders.cfg') {
+	$text = [IO.File]::ReadAllText((Join-Path $escape $cfg))
+	foreach ($s in $switches) {
+		Assert ($text.Contains("CreateInteger(`"vrv.extras.$($s.Name)`", 0);") -and $text.Contains("SetIntegerRange(`"vrv.extras.$($s.Name)`", 0, $($s.Choices - 1));")) "$cfg makes vrv.extras.$($s.Name) for each choice, the game's own by default."
+	}
+}
+
+# The DLL: the page's command and its place among the pages, Begin at a
+# mission's start, Update at every UI tick, both DLLs, the escape screen runs
+# the page, VRV's copies are its own in the profile's addon.
+$orders = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitOrders.cpp'))
+Assert ($orders.Contains('"script.vrv.escape.openextras"') -and $orders.Contains('if(CRC==CalcCRC("script.vrv.escape.openextras")) page=8;') -and $orders.Contains('IFace_Activate("|VrvEscapeExtras");') -and $orders.Contains('page!=8 &&')) 'UnitOrders.cpp makes and opens the page, in network games too.'
+Assert (([regex]::Matches($orders, '"\|VrvEscapeCrosshair","\|VrvEscapeExtras"')).Count -eq 4 -and $orders.Contains('IFace_Deactivate("|VrvEscapeExtras");')) 'every page change shuts VRV Extras too.'
+$refresh = $orders.Substring($orders.IndexOf('void UnitOrders::RefreshEscape(void)'))
+$refresh = $refresh.Substring(0, $refresh.IndexOf("`n}") + 2)
+$init = $orders.Substring($orders.IndexOf('void UnitOrders::Init(void)'))
+Assert ($refresh.Contains('vrv::extras::Update();') -and $refresh.IndexOf('vrv::extras::Update();') -lt $refresh.IndexOf('if(!open) return;')) 'the UI tick takes the choices, the Esc menu shut or open.'
+Assert ($init.Substring(0, $init.IndexOf("`n}")).Contains('vrv::extras::Begin();')) 'a mission reads the choices again.'
+$build = [IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
+foreach ($dll in 'Strategy02', 'Instant') {
+	Assert ([regex]::IsMatch($build, '(?m)^set "SRC_' + $dll + '=%SRC_' + $dll + '%[^"\r\n]*shared\\ExtrasHost\.cpp')) "$dll.dll builds the extras."
+}
+$runtime = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\RuntimeData.h'))
+Assert ($runtime.Contains('Exec(\"vrv_escape_extras.cfg\"); // VRV') -and $runtime.Contains('pageAction+"(\"|VrvEscapeExtras\"); // VRV\r\n"')) 'the escape screen runs the page and shuts it with the others.'
+$bootstrap = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
+Assert ($bootstrap.Contains('"VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork"')) 'the page starts inactive.'
+$hostCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ExtrasHost.cpp'))
+Assert ($hostCode.Contains('half a mod is no mod') -and $hostCode.Contains('fs::remove(folder, error); // only while empty') -and $hostCode.Contains('if(!wanted.count(Lower(Narrow(entry.path().filename().wstring())))) others.push_back(entry.path());')) 'a choice with a copy missing is the game''s own; what is not wanted leaves VRV''s folder; an empty folder goes.'
+Write-Host "PASS: extras ($checks checks)."
