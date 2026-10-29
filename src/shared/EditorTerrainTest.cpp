@@ -54,6 +54,7 @@
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "EditorWheel.h"
+#include "CrosshairHost.h"
 #include "HudBoxesHost.h"
 #include "ProfilePath.h"
 #include "TerrainFile.h"
@@ -517,6 +518,7 @@ void VrvTestUiTick()
 	size_t size = 0;
 	if(getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") != 0) return;
 	if(!strcmp(which, "boxes")) { vrv::hudboxes::TestTick(); return; } // network games too (the scoreboard)
+	if(!strcmp(which, "crosshair")) { vrv::crosshair::TestTick(); return; }
 	if(IsNetworkOn()) return;
 	if(!strncmp(which, "editorobjects", 13)) { ObjectsTick(which); return; }
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }

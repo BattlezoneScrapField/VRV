@@ -2,6 +2,24 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Crosshair packs** (T-499): a new Esc page, VRV Crosshair (VRV Screen >
+  Crosshair >>), picks the reticles of every weapon: the game's own or
+  vacuum34's crosshair pack 0.6 (`Crosshair.h` kPACKS). The game loads its
+  ten reticles as it starts and keeps them, so the pick counts from the next
+  start: VRV puts the pack's copies under the game's names into the
+  profile's `addon\VRV Crosshair` (the player's pick in
+  `VRV-crosshair.txt`), the game's own takes them away. The page shows the
+  ten reticle sheets as the game shows them now and as each pack has them.
+  Pack 0.6 is the newest of the owner's sets (`_VACUI\reticles`,
+  `reticles_0.6.zip`, the BZ1 User Interface mod's, 14.05.2026); its
+  sources are editable PNGs in `crosshair\vac34_crosshair_pack_0.6`, built
+  by `tools\New-CrosshairPack.ps1` the way the owner's png_to_dds.py does
+  (six files byte for byte the owner's, four BC7 ones pixel for pixel), and
+  the item carries them under their own names (`vac34_xh06_*.dds`). Origins
+  per file: `crosshair\SOURCES.md`. Seen in play: the pick made the next
+  start fly with the pack's reticles, the game's own brought the stock
+  ones back.
+
 - **Radar styles** in the HUD layout panel (Ctrl+.), a line under the
   cockpit radar's Red, Green and Blue (`HudTuner.h` kSTYLES, T-500):
   Standard, Grey, BZ1, Gold, Red, Cyan and Ice. A style sets the radar's

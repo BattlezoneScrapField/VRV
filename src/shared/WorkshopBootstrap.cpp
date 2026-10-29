@@ -204,13 +204,16 @@ void RemoveStrayProfileFiles()
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
     int removed=0;
-    const struct { const wchar_t* folder; const wchar_t* files[10]; } owned[]={
+    const struct { const wchar_t* folder; const wchar_t* files[20]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
             L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp"}},
         {L"VRV Splash",{L"intro.dds",L"intro.txt"}},
         {L"VRV Boxes",{L"bzgame_info.cfg",L"bzgame_stats.cfg",L"bzgame_info.cfg.tmp",L"bzgame_stats.cfg.tmp"}},
-        {L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}}};
+        {L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}},
+        {L"VRV Crosshair",{L"ir_cann.dds",L"ir_com.dds",L"ir_horn.dds",L"ir_mag.dds",L"ir_mort.dds",L"ir_rckt.dds",L"ir_shad.dds",
+            L"sr_cann.dds",L"sr_mort.dds",L"sr_rcksp.dds",L"ir_cann.dds.tmp",L"ir_com.dds.tmp",L"ir_horn.dds.tmp",L"ir_mag.dds.tmp",
+            L"ir_mort.dds.tmp",L"ir_rckt.dds.tmp",L"ir_shad.dds.tmp",L"sr_cann.dds.tmp",L"sr_mort.dds.tmp",L"sr_rcksp.dds.tmp"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
         if(!std::filesystem::is_directory(directory,error)) continue;
@@ -839,7 +842,7 @@ void EnsureWorkshopRuntimeUi()
     // until an Activate call, and the panel activates only inactive rows.
     for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
-                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+                         "VrvEscapeAces","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the
     // command panel; UnitOrders::JetHud shows it in local games.
     if(DoesFileExist("vrv_jet_hud.cfg")) {

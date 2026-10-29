@@ -95,6 +95,8 @@ namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
     static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
 static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and the scoreboard's switches
 namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
+static int crosshairBegins=0,crosshairUpdates=0; // CrosshairHost.h: the crosshair pack for the next start
+namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; } static void Update() { ++crosshairUpdates; } } }
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
@@ -110,7 +112,7 @@ template<size_t N> static void MenuEvent(UnitOrders &u,const MenuOperation (&ope
     u.RefreshEscape();
 }
 static bool OnlyPage(const char *name) {
-    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeKeys","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
+    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
         if(activeControls.count(page)!=(strcmp(page,name)==0)) return false;
     return true;
 }
@@ -141,6 +143,13 @@ int main(int argc,char **argv) {
         Check(OnlyPage("|VrvEscapeScreen"),"generated Play Screen button opens the screen effects page exclusively");
         MenuEvent(ui,screenBack);
         Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeScreen"),"generated Screen Back restores Play and its Aces block");
+        // T-499: VRV Screen's Crosshair >> opens VRV Crosshair, its << Screen VRV Screen again, its << Play the Play page.
+        MenuEvent(ui,navScreen); MenuEvent(ui,screenCrosshair);
+        Check(OnlyPage("|VrvEscapeCrosshair"),"generated Screen Crosshair button opens the crosshair page exclusively");
+        MenuEvent(ui,crosshairScreen);
+        Check(OnlyPage("|VrvEscapeScreen"),"generated Crosshair Screen button opens the screen effects page again");
+        MenuEvent(ui,screenCrosshair); MenuEvent(ui,crosshairBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeCrosshair"),"generated Crosshair Back restores Play and its Aces block");
         MenuEvent(ui,navKeys);
         Check(OnlyPage("|VrvEscapeKeys"),"generated Play Hotkeys button opens the hotkeys page exclusively");
         MenuEvent(ui,keysBack);
@@ -258,8 +267,9 @@ int main(int argc,char **argv) {
         Check(hudKey==0,"no keys, no Ctrl+.");
         {
             // T-501: the boxes' switches at every UI tick, network games too (the scoreboard is theirs).
-            const int before=boxUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            const int before=boxUpdates,crosshairBefore=crosshairUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
             Check(boxUpdates==before+2,"the UI tick takes the objective box's and the scoreboard's switches, network games too");
+            Check(crosshairUpdates==crosshairBefore+2,"the UI tick takes the crosshair pack (T-499), network games too");
         }
         jetKeys[0x11]=jetKeys[0xBE]=0x8000; ui.RefreshEscape();
         Check(hudKey==1,"Ctrl+. reaches the HUD layout panel");

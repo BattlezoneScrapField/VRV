@@ -150,6 +150,19 @@ from the next start. In the game the scenario is `boxes`
 scoreboard's parts shown, then both switches set to `VRV_BOXES_SET` (off or
 on); the next start shows the result.
 
+`tools\Test-Crosshair.ps1` runs the crosshair packs' code (`Crosshair.h`:
+the reticles, each pack's file names, the profile's `VRV-crosshair.txt`) in
+the debug and the release build, builds every pack again from
+`crosshair\<pack>\*.png` (`tools\New-CrosshairPack.ps1`) and wants the
+very bytes the item carries and `crosshair\SOURCES.md` records, and checks
+the VRV Crosshair page (a radio a pack, the sheets now and each pack's),
+its button on VRV Screen, the variable and the DLL's wiring. In the game the
+scenario is `crosshair` (`CrosshairHost.cpp`): a screenshot of the flight,
+the page opened, the pack set to `VRV_CROSSHAIR_SET` (a pack's name); the
+next start shows it. An IFace image is drawn as the control's background in
+its colour group: `Style("TRANSPARENT")` hides it (seen: no sheets), the
+page uses the game's own `GROUPICON`.
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

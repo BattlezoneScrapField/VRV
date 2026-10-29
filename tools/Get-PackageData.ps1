@@ -89,6 +89,7 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Escape/vrv_escape_jet.cfg',
 	'Data/Config/Escape/vrv_escape_keys.cfg',
+	'Data/Config/Escape/vrv_escape_crosshair.cfg',
 	'Data/Config/Escape/vrv_hud_tuner.cfg',
 	# The radar styles' rims (New-RadarRims.ps1 from vacuum34's own Grey Radar
 	# and BZ1 Radar, radar/SOURCES.md).
@@ -98,6 +99,19 @@ $relativePaths = @(
 	'Data/Radar/vrv_radar_red.dds',
 	'Data/Radar/vrv_radar_cyan.dds',
 	'Data/Radar/vrv_radar_ice.dds',
+	# vacuum34's crosshair pack 0.6 (New-CrosshairPack.ps1 from crosshair\,
+	# crosshair\SOURCES.md), under its own names: the DLL copies them under
+	# the game's for the next start (Crosshair.h).
+	'Data/Crosshair/vac34_xh06_ir_cann.dds',
+	'Data/Crosshair/vac34_xh06_ir_com.dds',
+	'Data/Crosshair/vac34_xh06_ir_horn.dds',
+	'Data/Crosshair/vac34_xh06_ir_mag.dds',
+	'Data/Crosshair/vac34_xh06_ir_mort.dds',
+	'Data/Crosshair/vac34_xh06_ir_rckt.dds',
+	'Data/Crosshair/vac34_xh06_ir_shad.dds',
+	'Data/Crosshair/vac34_xh06_sr_cann.dds',
+	'Data/Crosshair/vac34_xh06_sr_mort.dds',
+	'Data/Crosshair/vac34_xh06_sr_rcksp.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
