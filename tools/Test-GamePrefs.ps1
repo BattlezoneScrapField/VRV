@@ -41,6 +41,12 @@ Assert (([regex]::Matches($build, [regex]::Escape('shared\HudTunerHost.cpp share
 $tuner = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
 Assert ($tuner.Contains('vrv::gameprefs::Restore();') -and $tuner.Contains('vrv::gameprefs::Show(page)') -and $tuner.Contains('Go(s, vrv::gameprefs::Tick());') -and
 	$tuner.Contains('if(const int tab = TabOf(code); tab >= 0)')) 'the HUD layout panel shows the pages, its tabs ask for them and the pages restore the player''s settings.'
+$prefsHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\GamePrefsHost.cpp'))
+foreach ($panel in @($prefsHost, $tuner)) {
+	# T-513: a status text of 128 characters ended the game; one place sets it, through Fit.
+	Assert (([regex]::Matches($panel, [regex]::Escape('IFace_SetString(kSTATUS_VAR,'))).Count -eq 1 -and
+		$panel.Contains('IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str());')) 'a panel''s status line is set in one place, as IFaceText.h fits it.'
+}
 $boot = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
 Assert ($boot.Contains('projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg());') -and $boot.Contains('projected.emplace(kPREFS_MOUNT,')) 'the mission''s runtime files carry the panel and its preview''s mount file.'
 Assert ($boot.Contains('text=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+text;') -and $boot.Contains('MountColours();')) 'the main menu and a mission''s end make the colour stream for the next mission.'

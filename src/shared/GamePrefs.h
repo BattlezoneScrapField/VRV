@@ -27,6 +27,7 @@
 // them (tools/tests/GamePrefsTests.cpp checks both).
 #include <cctype>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -276,6 +277,48 @@ static inline bool Plain(const Look &l)
 	bool any = false;
 	for(bool p : l.parts) any = any || p;
 	return !any || PresetOf(l) == 0;
+}
+
+// ---- The status line (kSTATUS_VAR) ----------------------------------------
+
+// What a press did and what Enter would press. Each stays inside
+// IFaceText.h's kTEXT_MAX for every line and value (GamePrefsTests.cpp):
+// the game ends at a longer one (T-513).
+static inline std::string Said(const char *format, ...)
+{
+	char text[256];
+	va_list args;
+	va_start(args, format);
+	vsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	return text;
+}
+static inline const char *LookName(const Look &l) { return Plain(l) ? "the game's own" : PresetOf(l) >= 0 ? kPRESETS[PresetOf(l)].name : "your own"; }
+static inline std::string LookSaid(const char *look, const Line &l, const std::string &was, const std::string &now)
+{
+	return Said("HUD colours %s (%s %s -> %s): on the HUD from the next mission or restart; After shows them.", look, l.label, was.c_str(), now.c_str());
+}
+static inline std::string TeamsSaid(const std::string &now, int value)
+{
+	return Said("Team colours: %s now (game.teamcolors %d), and at each mission's start.", now.c_str(), value);
+}
+static inline std::string LiveSaid(const Line &l, const std::string &was, const std::string &now, const std::string &game)
+{
+	return Said("%s: %s -> %s now (%s; the game's %s).", l.label, was.c_str(), now.c_str(), l.key, game.c_str());
+}
+// ours: addon\LocalPrefs.ini is VRV's, so the start-up line went there too.
+static inline std::string StartSaid(const Line &l, const std::string &was, const std::string &now, bool ours)
+{
+	return ours ? Said("%s: %s -> %s from the next start of the game (addon\\LocalPrefs.ini %s).", l.label, was.c_str(), now.c_str(), l.key)
+		: Said("%s: %s -> %s in VRV-prefs.txt only: addon\\LocalPrefs.ini is your own (%s).", l.label, was.c_str(), now.c_str(), l.key);
+}
+static inline std::string PickSaid(const Line &l, const std::string &value, int button)
+{
+	return Said("%s %s: Enter presses %s. Arrows pick a button, Backspace sets the line back, Page Up/Down: the pages.", l.label, value.c_str(), kSETS[l.set].labels[button]);
+}
+static inline std::string ResetSaid(const char *what, bool look, bool start)
+{
+	return Said("%s: the game's own again%s.", what, look ? " (the HUD from the next mission)" : start ? " (from the next start)" : "");
 }
 
 struct Rgba { int r, g, b, a; };

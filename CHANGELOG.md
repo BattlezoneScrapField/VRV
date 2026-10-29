@@ -15,6 +15,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   leave no scrap, scorch or wreck and fire the owner's brighter weapons, on
   this map only. MPI is a friendly free-for-all: every player on one side,
   friendly fire always on.
+- Ctrl+. no longer ends the game on Std after another HUD colour preset
+  (T-513): the status line had reached 128 characters, which the game does
+  not survive. Every status text now fits (127 at most), and is cut if not.
 - Map conversion for public 2.0.185: craft that save their own fields first
   (turrets, scavengers, constructors, pilots, APCs, Scion spires) lose
   2.0.200's ejectRatio too; Chillzone's powered buildings lose

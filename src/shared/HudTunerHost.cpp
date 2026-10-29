@@ -14,6 +14,7 @@
 #include "HudCursor.h"
 #include "HudTuner.h"
 #include "HudTunerHost.h"
+#include "IFaceText.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
 #include "WorkshopBootstrap.h"
@@ -68,6 +69,9 @@ void Store(const Values &values, int slot = 0)
 	const std::string text = Text(values);
 	if(!out.write(text.data(), static_cast<std::streamsize>(text.size()))) VrvLog("HUD layout: could not write %ls", path.c_str());
 }
+
+// The panel's status line, as IFaceText.h fits it (a longer text ends the game).
+void Say(const char *text) { IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str()); }
 
 float Get(const Row &r) { return r.integer ? static_cast<float>(IFace_GetInteger(r.var)) : IFace_GetFloat(r.var); }
 void Set(const Row &r, float value)
@@ -139,7 +143,7 @@ void PickStyle(State &s, int style)
 	char line[160];
 	if(!rim) snprintf(line, sizeof(line), "Radar style %s: its colours now; its rim could not be put in place (VRV.log).", st.name);
 	else snprintf(line, sizeof(line), "Radar style %s: its colours now, %s from the next start of the game.", st.name, st.rim ? "its rim" : "the game's own rim");
-	if(s.made) IFace_SetString(kSTATUS_VAR, line); // the panel's variable: there once its file ran
+	if(s.made) Say(line); // the panel's variable: there once its file ran
 	VrvLog("HUD layout: radar style %s (%d %d %d), rim %s for the next start%s", st.name, st.r, st.g, st.b, st.rim ? st.rim : "the game's", rim ? "" : " NOT written");
 }
 
@@ -186,7 +190,7 @@ void Slot(State &s, int slot, bool save)
 		for(int i = 0; i < kROW_COUNT; ++i) kept[kROWS[i].var] = Get(kROWS[i]);
 		Store(kept, slot);
 		snprintf(line, sizeof(line), "Layout %d saved: every value as it is now (VRV-hud-%d.txt).", slot, slot);
-		IFace_SetString(kSTATUS_VAR, line);
+		Say(line);
 		VrvLog("HUD layout: layout %d saved", slot);
 		return;
 	}
@@ -194,7 +198,7 @@ void Slot(State &s, int slot, bool save)
 	if(kept.empty())
 	{
 		snprintf(line, sizeof(line), "Layout %d is empty: its Save keeps the values as they are now.", slot);
-		IFace_SetString(kSTATUS_VAR, line);
+		Say(line);
 		return;
 	}
 	for(const auto &v : kept)
@@ -206,7 +210,7 @@ void Slot(State &s, int slot, bool save)
 	}
 	Store(s.mine);
 	snprintf(line, sizeof(line), "Layout %d loaded: %u values.", slot, static_cast<unsigned>(kept.size()));
-	IFace_SetString(kSTATUS_VAR, line);
+	Say(line);
 	VrvLog("HUD layout: layout %d loaded, %u values", slot, static_cast<unsigned>(kept.size()));
 }
 
@@ -246,7 +250,7 @@ void Press(State &s, int code)
 		const bool radar = SameGroup(first, RowOf(kSTYLE_COLOURS[0]));
 		if(radar) ProjectRim(nullptr);
 		snprintf(line, sizeof(line), "%s: the game's values again%s.", kROWS[first].group, radar ? ", its rim from the next start" : "");
-		IFace_SetString(kSTATUS_VAR, line);
+		Say(line);
 		VrvLog("HUD layout: %s reset to the game's values", kROWS[first].group);
 		return;
 	}
@@ -261,7 +265,7 @@ void Press(State &s, int code)
 	Show(r, before, was, sizeof(was));
 	Show(r, after, now, sizeof(now));
 	snprintf(line, sizeof(line), "%s %s: %s -> %s (%s).", r.group, r.label, was, now, r.var);
-	IFace_SetString(kSTATUS_VAR, line);
+	Say(line);
 	VrvLog("HUD layout: %s %s -> %s", r.var, was, now);
 }
 
@@ -273,14 +277,14 @@ void ShowPick(State &s)
 	if(LineRow(s.row) < 0)
 	{
 		snprintf(line, sizeof(line), "Cockpit radar Style: Enter picks %s (colours now, rim from the next start). Arrows pick a button.", kSTYLES[s.step].name);
-		IFace_SetString(kSTATUS_VAR, line);
+		Say(line);
 		return;
 	}
 	const Row &r = kROWS[LineRow(s.row)];
 	Show(r, Get(r), value, sizeof(value));
 	snprintf(line, sizeof(line), "%s %s %s: Enter adds %s%g. Arrows pick a button, Backspace resets %s.", r.group, r.label, value,
 		kSTEPS[s.step] > 0.0f ? "+" : "", kSTEPS[s.step], r.group);
-	IFace_SetString(kSTATUS_VAR, line);
+	Say(line);
 }
 
 // A page of Ctrl+. (kPAGES): this panel, or a settings page (GamePrefsHost.h);
@@ -306,7 +310,7 @@ void ShowPage(State &s, int page)
 	IFace_Activate(kWINDOW);
 	IFace_SetInteger(kPAGE_VAR, 0);
 	s.page = 0;
-	if(page > 0) IFace_SetString(kSTATUS_VAR, "The settings pages need VRV's runtime files (the Workshop item's): this mission has none (VRV.log).");
+	if(page > 0) Say("The settings pages need VRV's runtime files (the Workshop item's): this mission has none (VRV.log).");
 }
 // What a settings page asks for next (GamePrefsHost.h): a page, or Close.
 void Go(State &s, int next)

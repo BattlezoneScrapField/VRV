@@ -14,6 +14,7 @@
 #include <string>
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
+#include "IFaceText.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
 #include "VrvPreferences.h"
@@ -285,7 +286,7 @@ void Remake(State &s)
 	ShowChildren(s);
 	ShowValues(s);
 }
-void SetStatus(const char *text) { if(Current().made) IFace_SetString(kSTATUS_VAR, text); }
+void SetStatus(const std::string &text) { if(Current().made) IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str()); }
 
 // The start-up settings into LocalPrefs.ini: false when it is the player's own.
 bool WriteStartup(const State &s)
@@ -303,7 +304,7 @@ bool WriteStartup(const State &s)
 void Press(State &s, int line, int button)
 {
 	const Line &l = kLINES[line];
-	char status[240];
+	std::string status;
 	const std::string was = ValueText(s, line);
 	if(l.target == kLOOK)
 	{
@@ -311,10 +312,7 @@ void Press(State &s, int line, int button)
 		else Put(s, line, Pressed(l, ValueOf(s.mine, line), button));
 		Store(s.mine);
 		WriteColours(s);
-		const Look look = LookOf(s.mine);
-		const int preset = PresetOf(look);
-		snprintf(status, sizeof(status), "HUD colours %s (%s %s -> %s): the HUD has them from the next mission (a restart too); After shows them.",
-			Plain(look) ? "the game's own" : preset >= 0 ? kPRESETS[preset].name : "of your own", l.label, was.c_str(), ValueText(s, line).c_str());
+		status = LookSaid(LookName(LookOf(s.mine)), l, was, ValueText(s, line));
 		Remake(s);
 	}
 	else if(l.target == kTEAMS)
@@ -323,7 +321,7 @@ void Press(State &s, int line, int button)
 		Put(s, line, v);
 		Store(s.mine);
 		ApplyTeams(static_cast<int>(v));
-		snprintf(status, sizeof(status), "Team colours: %s now (game.teamcolors %d), and at each mission's start.", ValueText(s, line).c_str(), static_cast<int>(v));
+		status = TeamsSaid(ValueText(s, line), static_cast<int>(v));
 	}
 	else if(l.target == kLIVE)
 	{
@@ -331,15 +329,13 @@ void Press(State &s, int line, int button)
 		IFace_SetFloat(l.key, v);
 		Put(s, line, v);
 		Store(s.mine);
-		snprintf(status, sizeof(status), "%s: %s -> %s now (%s; the game's %s).", l.label, was.c_str(), ValueText(s, line).c_str(), l.key, Shown(l, s.game[line]).c_str());
+		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
 	}
 	else
 	{
 		Put(s, line, Pressed(l, ValueOf(s.mine, line), button));
 		Store(s.mine);
-		const bool ok = WriteStartup(s);
-		snprintf(status, sizeof(status), ok ? "%s: %s -> %s from the next start of the game (addon\\LocalPrefs.ini %s)."
-			: "%s: %s -> %s kept in VRV-prefs.txt; addon\\LocalPrefs.ini is your own, VRV leaves it (%s).", l.label, was.c_str(), ValueText(s, line).c_str(), l.key);
+		status = StartSaid(l, was, ValueText(s, line), WriteStartup(s));
 	}
 	SetStatus(status);
 	VrvLog("Settings: %s %s -> %s", l.key, was.c_str(), ValueText(s, line).c_str());
@@ -365,21 +361,14 @@ void Reset(State &s, int only)
 	Store(s.mine);
 	if(look) { WriteColours(s); Remake(s); }
 	if(start) WriteStartup(s);
-	char status[160];
-	snprintf(status, sizeof(status), "%s: the game's own again%s.", only >= 0 ? kLINES[only].label : hudtune::kPAGE_LABELS[s.page],
-		look ? " (the HUD from the next mission)" : start ? " (from the next start)" : "");
-	SetStatus(status);
+	SetStatus(ResetSaid(only >= 0 ? kLINES[only].label : hudtune::kPAGE_LABELS[s.page], look, start));
 	VrvLog("Settings: %s reset", only >= 0 ? kLINES[only].key : hudtune::kPAGE_LABELS[s.page]);
 }
 void ShowPick(State &s)
 {
 	Lit(s);
 	if(s.line < 0) return;
-	const Line &l = kLINES[s.line];
-	char status[200];
-	snprintf(status, sizeof(status), "%s %s: Enter presses %s. Arrows pick a button, Backspace sets the line back, Page Up/Down: the pages.",
-		l.label, ValueText(s, s.line).c_str(), kSETS[l.set].labels[s.button]);
-	SetStatus(status);
+	SetStatus(PickSaid(kLINES[s.line], ValueText(s, s.line), s.button));
 }
 int Act(State &s, int code)
 {

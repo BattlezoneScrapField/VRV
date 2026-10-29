@@ -13,7 +13,9 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <vector>
 #include "GamePrefs.h"
+#include "IFaceText.h"
 
 namespace vrv { namespace gameprefs {
 static bool operator==(const Rgba &a, const Rgba &b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
@@ -62,6 +64,50 @@ int main(int argc, char **argv)
 	const Line &teams = kLINES[LineOf("teams.colours")];
 	Check(Pressed(teams, -1, 3) == 2 && Shown(teams, -1) == "Game's" && Shown(teams, 2) == "Teams", "a choice sets its value and shows its name");
 	Check(Shown(kLINES[LineOf("ShowFPS")], 1) == "on" && Shown(share, 1.1f) == "1.10" && Shown(hue, -90) == "-90", "values as the panel shows them");
+
+	// The status line (T-513): the game ended at a text of 128 (Light -> Std),
+	// not at 127 (Gold -> Std). Every line's every text, with every value it
+	// can show, stays inside kTEXT_MAX; Fit cuts anything else.
+	using vrv::iface::Fit;
+	using vrv::iface::kTEXT_MAX;
+	Check(Fit(std::string(127, 'a')) == std::string(127, 'a') && Fit(nullptr).empty(), "a text that fits stays as it is");
+	const std::string words = "HUD colours the game's own (Preset Light -> Standard): the HUD has them from the next mission (a restart too); After shows them.";
+	Check(words.size() == 128 && Fit(words).size() <= kTEXT_MAX && Fit(words).compare(Fit(words).size() - 3, 3, "...") == 0 &&
+		words.compare(0, Fit(words).size() - 3, Fit(words), 0, Fit(words).size() - 3) == 0, "the old Light -> Std line of 128 is cut after a whole word");
+	Check(Fit(std::string(300, 'x')).size() == kTEXT_MAX, "a text without spaces is cut too");
+	const std::vector<std::string> looks = [] {
+		std::vector<std::string> out = { "the game's own", "your own" };
+		for(const Preset &p : kPRESETS) out.push_back(p.name);
+		return out;
+	}();
+	size_t longest = 0;
+	const auto fits = [&longest](const std::string &text) { longest = text.size() > longest ? text.size() : longest; return text.size() <= kTEXT_MAX; };
+	for(int i = 0; i < kLINE_COUNT; ++i)
+	{
+		const Line &l = kLINES[i];
+		const Set &s = kSETS[l.set];
+		// What ValueText can give the line: a preset's name or Own, a button's
+		// name, on/off, "?" for a value of no button, a number in its range or
+		// (a live one) whatever the game holds.
+		std::vector<std::string> values;
+		if(IsPreset(l)) { values.push_back("Own"); for(const Preset &p : kPRESETS) values.push_back(p.name); }
+		else if(l.kind != kNUMBER) { values = { "on", "off", "?" }; for(int b = 0; b < s.count; ++b) values.push_back(s.labels[b]); }
+		else { values = { Shown(l, l.low), Shown(l, l.high), Shown(l, l.game) }; if(l.target == kLIVE) values.push_back("-2147483648"); }
+		for(const std::string &was : values)
+		{
+			for(int b = 0; b < s.count; ++b) Check(fits(PickSaid(l, was, b)), "what Enter presses fits the status line");
+			for(const std::string &now : values)
+			{
+				if(l.target == kLOOK) for(const std::string &look : looks) Check(fits(LookSaid(look.c_str(), l, was, now)), "a HUD colour's status fits");
+				if(l.target == kTEAMS) for(int v = -1; v <= 2; ++v) Check(fits(TeamsSaid(now, v)), "a team colours status fits");
+				if(l.target == kLIVE) for(const std::string &game : values) Check(fits(LiveSaid(l, was, now, game)), "a view status fits");
+				if(l.target == kSTART) Check(fits(StartSaid(l, was, now, true)) && fits(StartSaid(l, was, now, false)), "a start-up status fits");
+			}
+		}
+		Check(fits(ResetSaid(l.label, true, false)) && fits(ResetSaid(l.label, false, true)), "a line's reset fits");
+	}
+	for(int p = 0; p < kPAGES; ++p) Check(fits(ResetSaid(vrv::hudtune::kPAGE_LABELS[p], true, true)), "a page's reset fits");
+	std::printf("status line: the longest text %u of %u\n", static_cast<unsigned>(longest), static_cast<unsigned>(kTEXT_MAX));
 
 	// The look: presets, colours.
 	Look parts = {};

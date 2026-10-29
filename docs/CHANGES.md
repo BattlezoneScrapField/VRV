@@ -2,6 +2,19 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **IFace text limit** (T-513, `src/shared/IFaceText.h`): an
+  `IFace_SetString` value of 128 characters or more ends the game with no
+  line in its log and no Windows error report. Ctrl+. > HUD colours > Std
+  after Light, Purple, Yellow or Orange wrote such a status line (128-129),
+  after Gold (127) or Red (126) not; reproduced every time and gone with
+  the fix (`.saipen/evidence/T-513`). The settings pages' texts are
+  `GamePrefs.h` `*Said` functions, all of them checked for every line and
+  value against `kTEXT_MAX` (`GamePrefsTests.cpp`, longest 123; the
+  start-up line for "Restart notes" with a LocalPrefs.ini of the player's
+  was 129 too). Both panels set their status line in one place through
+  `Fit` (`Test-GamePrefs.ps1`); VRV's other string variables are written
+  from buffers of 64 bytes at most.
+
 - **Chillzone** (T-493, `src/shared/Chillzone.h`, `ChillzoneHost.h`,
   `chillzone/SOURCES.md`): vacuum34's map plays as it did in the owner's
   addon. Its "_vsr_n" kinds are made at startup (`MapPreparation.cpp`)
