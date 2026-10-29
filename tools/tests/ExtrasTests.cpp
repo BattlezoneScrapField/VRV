@@ -33,7 +33,8 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	Check(kSWITCH_COUNT == 5, "Less Sound, Blackout Background, Basic Cursor, the group icons, Horizontal Gauge");
+	Check(kSWITCH_COUNT == 6, "BZ1 User Interface, Less Sound, Blackout Background, Basic Cursor, the group icons, Horizontal Gauge");
+	Check(SwitchOf("bzui") == 0, "BZ1 User Interface first on the page");
 	std::set<std::string> names;
 	for(int s = 0; s < kSWITCH_COUNT; ++s)
 	{
@@ -54,14 +55,14 @@ int main(int argc, char **argv)
 	std::string crlf = Text(all);
 	for(size_t at = crlf.find('\n'); at != std::string::npos; at = crlf.find('\n', at + 2)) crlf.insert(at, "\r");
 	Check(Parse(crlf, back) && !std::memcmp(all, back, sizeof(all)), "Windows line ends read too");
-	Check(Text(all) == "VRV-extras 1\nlesssound 1\nblackout 1\ncursor 1\nicons 3\ngauge 1\n", "the file's text");
+	Check(Text(all) == "VRV-extras 1\nbzui 1\nlesssound 1\nblackout 1\ncursor 1\nicons 3\ngauge 1\n", "the file's text");
 	int none[kSWITCH_COUNT] = {};
 	Check(!Parse("", back) && !std::memcmp(none, back, sizeof(none)), "no file: the game's own");
 	Check(!Parse("VRV-extras 2\nicons 2\n", back) && !std::memcmp(none, back, sizeof(none)), "another file: the game's own");
 	Check(Parse("VRV-extras 1\nicons 2\nnothing 1\ngauge 7\ncursor x\nblackout\n", back) && back[icons] == 2 && back[SwitchOf("gauge")] == 0 && back[SwitchOf("cursor")] == 0 && back[SwitchOf("blackout")] == 0, "one switch read; unknown, out of range and broken lines the game's own");
 	Check(Parse("VRV-extras 1\nicons 1", back) && back[icons] == 1, "the last line without its end");
-	int wild[kSWITCH_COUNT] = { 9, -1, 1, 4, 1 };
-	Check(Text(wild) == "VRV-extras 1\nlesssound 0\nblackout 0\ncursor 1\nicons 0\ngauge 1\n", "a value outside a switch's choices: the game's own");
+	int wild[kSWITCH_COUNT] = { 2, 9, -1, 1, 4, 1 };
+	Check(Text(wild) == "VRV-extras 1\nbzui 0\nlesssound 0\nblackout 0\ncursor 1\nicons 0\ngauge 1\n", "a value outside a switch's choices: the game's own");
 
 	// VRV's list.
 	std::vector<File> files;
@@ -86,6 +87,21 @@ int main(int argc, char **argv)
 	pick[SwitchOf("gauge")] = 1;
 	Check(Wanted(files, pick).size() == 2, "and the gauge's");
 	Check(Lower("BackStarField.DDS") == "backstarfield.dds", "names in lower case");
+
+	// BZ1 User Interface first in the list: a small switch's file of the same
+	// name takes its place (T-496).
+	ParseList("VRV-extras-files 1\nbzui 1 icon_ivtank.dds vac34_ex_bzui_icon_ivtank.dds\nbzui 1 bzgame_init.cfg vac34_ex_bzui_bzgame_init.cfg\nbzui 1 ir_cann.dds vac34_ex_bzui_ir_cann.dds\nicons 1 icon_ivtank.dds vac34_ex_grey_icon_ivtank.dds\n", files);
+	int ui[kSWITCH_COUNT] = {};
+	ui[SwitchOf("bzui")] = 1;
+	wanted = Wanted(files, ui);
+	Check(wanted.size() == 3 && wanted["icon_ivtank.dds"]->item == "vac34_ex_bzui_icon_ivtank.dds", "BZ1 User Interface alone: its own icon");
+	ui[icons] = 1;
+	wanted = Wanted(files, ui);
+	Check(wanted.size() == 3 && wanted["icon_ivtank.dds"]->item == "vac34_ex_grey_icon_ivtank.dds" && wanted["bzgame_init.cfg"]->item == "vac34_ex_bzui_bzgame_init.cfg", "Grey icons with it: the grey icon, BZui's other files");
+	// A name another folder of addon holds stays that folder's.
+	const std::vector<std::string> left = LeaveTaken(wanted, { "ir_cann.dds", "bzshell_option.cfg", "intro.dds" });
+	Check(left.size() == 1 && left[0] == "ir_cann.dds" && wanted.size() == 2 && !wanted.count("ir_cann.dds"), "VRV Crosshair's reticle left to it, the rest copied");
+	Check(LeaveTaken(wanted, {}).empty() && wanted.size() == 2, "nothing taken: nothing left out");
 
 	// The silent sounds.
 	File f;

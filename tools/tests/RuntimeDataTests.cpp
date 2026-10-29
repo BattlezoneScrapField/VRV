@@ -48,6 +48,36 @@ int main(int argc,char** argv) {
         Reject([&]{ProjectCommand(panel+panel,"ROWS");});
         Reject([&]{ProjectCommand("unknown","ROWS");});
         Reject([&]{ProjectCommand(panel+"// VRV COMMAND ROOTS BEGIN","ROWS");});
+        // A panel whose rows sit at fixed places (BZ1 User Interface, T-496):
+        // VRV's rows move onto its rows, after the panel.
+        std::string fixed="DefineControlType(\"CommandPanelButton\", \"BUTTON\")\n{\n    Size(170, 16);\n    Geom(\"LEFT\", \"TOP\");\n}\n"
+            "DefineControlType(\"CommandPanelItemBG_RightCap\", \"STATIC\") {}\nCreateControl(\"CommandPanel\", \"STATIC\")\n{\n    Geom(\"LEFT\", \"TOP\");\n"
+            "    Pos(2, 62); // the panel's own\n    CreateControl(\"Back\", \"STATIC\") { Pos(0, 0); }\n";
+        for(int key=1;key<=10;++key) fixed+="    CreateControl(\"Command"+std::to_string(key%10)+"\", \"CommandPanelButton\")\n    {\n        Pos(0, "+std::to_string(4+12*key)+");\n"
+            "        NotifyParent(\"Button::Press\", \"PressCommand"+std::to_string(key%10)+"\");\n        CreateControl(\"Key\", \"CommandPanelKey\") { Pos(9, 9); }\n    }\n";
+        fixed+="    OnEvent(\"PressCommand7\")\n    {\n        Cmd(\"control.command.item7.trigger\");\n    }\n    OnEvent(\"PressCommand0\")\n    {\n        Cmd(\"control.command.item0.trigger\");\n    }\n\n"
+            "    CreateControl(\"PersistentBasePanel\", \"STATIC\") { Pos(0, -60); }\n}\nCreateControl(\"RequirePopup\", \"LISTBOX\") {}\n";
+        fixed="DefineControlType(\"CommandPanelKey4\", \"STATIC\") {}\n"+fixed;
+        const std::string own="CreateControl(\"VrvCommand4\", \"STATIC\")\n{\n\tPos(10, 177); Size(230, 16);\n\tCreateControl(\"Key\", \"CommandPanelKey\") { Text(\"4\"); }\n"
+            "\tCreateControl(\"BG2\", \"CommandPanelItemBG2\") {}\n}\n"
+            "CreateControl(\"VrvCommand0On\", \"STATIC\")\n{\n\tPos(10, 279); Size(230, 16); Style(\"TRANSPARENT\");\n\tCreateControl(\"Key\", \"CommandPanelKey\") {Text(\"0\");}\n}\n"
+            "CreateControl(\"VrvTacticalRefresh\", \"STATIC\") { Size(1,1); }\n";
+        const auto onRows=ProjectCommand(fixed,own);
+        Check(onRows.find("Pos(2, 114); Size(170, 16);")!=onRows.npos && onRows.find("Pos(2, 186); Size(170, 16); Style(\"TRANSPARENT\");")!=onRows.npos);
+        Check(onRows.find("Pos(10,")==onRows.npos && onRows.find("\"CommandPanelItemBG_RightCap\") {}\n}")!=onRows.npos && onRows.find("CommandPanelItemBG2")==onRows.npos);
+        Check(onRows.find("PersistentBasePanel")<onRows.find("VrvCommand4") && onRows.find("VrvTacticalRefresh")<onRows.find("RequirePopup"));
+        // The panel's own key 4; 0 has none, its text stays.
+        Check(onRows.find("\"CommandPanelKey4\") {}")!=onRows.npos && onRows.find("Text(\"4\")")==onRows.npos && onRows.find("{Text(\"0\");}")!=onRows.npos);
+        Check(onRows.find("script.vrv.tactical.key7")!=onRows.npos && onRows.find("control.command.item0.trigger")!=onRows.npos);
+        // The rows the mission runs on the HUD's panel: moved there too, as
+        // written for the game's.
+        const auto rowsOnly=CommandRows(fixed,own);
+        Check(rowsOnly.find("Pos(2, 114); Size(170, 16);")!=rowsOnly.npos && rowsOnly.find("CommandPanelItemBG2")==rowsOnly.npos && rowsOnly.find("CommandPanel\"")==rowsOnly.npos);
+        Check(CommandRows(panel,own)==own);
+        Reject([&]{CommandRows(panel+panel,own);});
+        Reject([&]{ProjectCommand(fixed,"CreateControl(\"VrvCommand5\", \"STATIC\") { Pos(10, 180); Size(230, 16); }\n");});
+        Reject([&]{ProjectCommand(std::regex_replace(fixed,std::regex("BG_RightCap"),"BG_Other"),own);});
+        Reject([&]{ProjectCommand(std::regex_replace(fixed,std::regex("\"Command3\""),"\"Command33\""),own);});
         std::string escape="Exec(\"bzescape_play.cfg\");\nCreateControl(\"EscapePanel\",\"WINDOW\") {\n";
         for(const auto& event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Game"}) escape+="OnEvent(\""+std::string(event)+"\") { Cmd(\"original.}\"); // { ignored\n }\n";
         escape+="}\n";

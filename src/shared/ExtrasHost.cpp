@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 #include "ExtrasHost.h"
@@ -21,7 +22,12 @@ struct State
 {
 	bool loaded = false;
 	int choice[kSWITCH_COUNT] = {};
+	std::set<std::string> taken; // the names other folders of addon held at the last copying
+	int ticks = 0;
 };
+// How often (UI ticks) the other folders of addon are looked at again: VRV's
+// other pages change theirs while the game runs.
+const int kRECHECK_TICKS = 100;
 State &Current() { static State state; return state; }
 
 fs::path ChoicesFile()
@@ -77,6 +83,26 @@ void Store(const int choice[kSWITCH_COUNT])
 	if(!path.empty() && !WriteAll(path, Text(choice))) VrvLog("Extras: could not write %ls", path.c_str());
 }
 
+// The names in the profile's addon outside VRV's copies (LeaveTaken).
+std::set<std::string> Taken()
+{
+	std::set<std::string> taken;
+	const fs::path folder = Folder();
+	if(folder.empty()) return taken;
+	std::error_code error;
+	fs::recursive_directory_iterator it(folder.parent_path(), fs::directory_options::skip_permission_denied, error), end;
+	for(; !error && it != end; it.increment(error))
+	{
+		if(it->is_directory(error))
+		{
+			if(it->path() == folder) it.disable_recursion_pending();
+			continue;
+		}
+		taken.insert(Lower(Narrow(it->path().filename().wstring())));
+	}
+	return taken;
+}
+
 // A file of VRV's (the item's), "" when it is not there.
 std::string ItemBytes(const std::string &name)
 {
@@ -114,7 +140,10 @@ bool Project(const int choice[kSWITCH_COUNT])
 		use[f.sw] = 0;
 		whole = false;
 	}
-	const auto wanted = Wanted(files, use);
+	auto wanted = Wanted(files, use);
+	Current().taken = Taken();
+	const std::vector<std::string> left = LeaveTaken(wanted, Current().taken);
+	if(!left.empty()) VrvLog("Extras: %d of VRV's copies left out, other folders of addon have them (%s ...)", static_cast<int>(left.size()), left.front().c_str());
 	std::error_code error;
 	bool ok = true;
 	std::vector<fs::path> others;
@@ -161,6 +190,13 @@ void Update()
 		VrvLog("Extras: %s (VRV-extras.txt)", Summary(s.choice).c_str());
 		return;
 	}
+	bool any = false;
+	for(int i = 0; i < kSWITCH_COUNT; ++i) any = any || s.choice[i];
+	if(any && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
+	{
+		const bool ok = Project(s.choice);
+		VrvLog("Extras: other folders of addon changed, VRV's copies made again%s", ok ? "" : " (not all, see above)");
+	}
 	int now[kSWITCH_COUNT];
 	bool changed = false;
 	for(int i = 0; i < kSWITCH_COUNT; ++i)
@@ -200,7 +236,8 @@ void LogState(const char *phase)
 	std::error_code error;
 	std::vector<File> files;
 	ParseList(ItemBytes(kLIST), files);
-	const auto wanted = Wanted(files, Current().choice);
+	auto wanted = Wanted(files, Current().choice);
+	const int left = static_cast<int>(LeaveTaken(wanted, Taken()).size());
 	int copies = 0, same = 0, sounds = 0;
 	if(fs::is_directory(folder, error))
 		for(const auto &entry : fs::directory_iterator(folder, error))
@@ -215,8 +252,8 @@ void LogState(const char *phase)
 	std::string vars, file = ReadAll(ChoicesFile());
 	for(int s = 0; s < kSWITCH_COUNT; ++s) vars += std::string(s ? " " : "") + std::to_string(IFace_GetInteger(Var(s).c_str()));
 	for(char &c : file) if(c == '\r' || c == '\n') c = '/';
-	VrvLog("TEST extras %s: switches %s, page %d, VRV-extras.txt '%s'; %d file(s) in addon\\VRV Extras, %d of %d wanted as VRV's (%d silent sounds)", phase,
-		vars.c_str(), IFace_IsActive("VrvEscapeExtras") ? 1 : 0, file.c_str(), copies, same, static_cast<int>(wanted.size()), sounds);
+	VrvLog("TEST extras %s: switches %s, page %d, VRV-extras.txt '%s'; %d file(s) in addon\\VRV Extras, %d of %d wanted as VRV's (%d silent sounds, %d left to other folders)", phase,
+		vars.c_str(), IFace_IsActive("VrvEscapeExtras") ? 1 : 0, file.c_str(), copies, same, static_cast<int>(wanted.size()), sounds, left);
 }
 
 void Set(const char *set)

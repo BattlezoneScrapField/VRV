@@ -673,8 +673,13 @@ bool PrepareWorkshopRuntimeData()
         VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
         projected.emplace("bzgame_keys.cfg",ProjectKeys(ReadResource("bzgame_keys.cfg"),ReadResource("vrv_runtime_keys.cfg")));
         projected.emplace("vrv_nativejet_keys.cfg","// Native Jet bindings are selected by the local player's controls.\r\n");
-        const auto command=ProjectCommand(ReadResource("bzgame_command.cfg"),ReadResource("vrv_runtime_command.cfg"));
+        const auto commandSource=ReadResource("bzgame_command.cfg"), commandRows=ReadResource("vrv_runtime_command.cfg");
+        const auto command=ProjectCommand(commandSource,commandRows);
         projected.emplace("bzgame_command.cfg",command);
+        // The rows the mission puts on the HUD's own panel (EnsureWorkshopRuntimeUi),
+        // where its rows sit elsewhere than the game's (BZ1 User Interface, T-496).
+        const auto rows=CommandRows(commandSource,commandRows);
+        if(rows!=commandRows) projected.emplace("vrv_runtime_command.cfg",rows);
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
@@ -693,10 +698,14 @@ bool PrepareWorkshopRuntimeData()
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
             const float scale=RuntimeHudScale();
-            for(auto& file:vrv::hud::GaugeHudFiles(scale)) projected.emplace(std::move(file));
+            // The bands by the HUD's own hull and ammo bars where it has them
+            // (BZ1 User Interface, T-496), else by the game's ring.
+            vrv::hud::GaugeBars bars{};
+            const bool ownBars=DoesFileExist("bzgame_weapon.cfg") && vrv::hud::StatusBars(ReadResource("bzgame_weapon.cfg"),bars);
+            for(auto& file:vrv::hud::GaugeHudFiles(scale,ownBars?&bars:nullptr)) projected.emplace(std::move(file));
             for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
-            VrvLog("Native HUD: jet and shield bands, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
-                view.x,view.y,view.w,view.h,width,height,scale,launch,step);
+            VrvLog("Native HUD: jet and shield bands %s, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
+                ownBars?"by the HUD's own bars":"by the game's ring",view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         lap("ui");

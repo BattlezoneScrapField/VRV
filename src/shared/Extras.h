@@ -7,11 +7,15 @@
 // switch puts its choice's copies under the game's names into the profile's
 // addon\VRV Extras for the next start, as the crosshair packs do
 // (Crosshair.h). The game's own takes them away again. Less Sound's silent
-// sounds are not carried: VRV writes the silence itself.
+// sounds are not carried: VRV writes the silence itself. BZ1 User Interface
+// (T-496) is the owner's whole look of the menus and the HUD, made for the
+// game's 2.0.206 and carried as fixed for 2.0.185 (tools/Import-BZui.py,
+// extras\SOURCES.md).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,6 +25,7 @@ namespace vrv { namespace extras {
 // on the page and its choices' buttons, the first the game's own.
 struct Switch { const char *name, *title, *choices[4]; };
 static const Switch kSWITCHES[] = {
+	{ "bzui", "BZ1 User Interface: BZ1's look for the menus and the HUD", { "Off", "On" } },
 	{ "lesssound", "Less Sound: many of the game's sounds silent, some replaced", { "Off", "On" } },
 	{ "blackout", "Blackout Background: the menus' backgrounds black", { "Off", "On" } },
 	{ "cursor", "Basic Cursor: a plain arrow, no animation", { "Off", "On" } },
@@ -155,7 +160,9 @@ static inline std::string Silence(const File &f)
 }
 
 // The copies the choices want, by the game's name (lower case: the game's
-// names know no case): a file of each switch at its choice.
+// names know no case): a file of each switch at its choice. A name twice
+// goes to the list's later file: BZ1 User Interface's come first, so a small
+// switch's choice (its cursor, its icons) takes the place of BZui's file.
 static inline std::string Lower(std::string name)
 {
 	for(char &c : name) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -167,6 +174,18 @@ static inline std::map<std::string, const File *> Wanted(const std::vector<File>
 	for(const File &f : files)
 		if(f.choice == choice[f.sw]) wanted[Lower(f.game)] = &f;
 	return wanted;
+}
+// A name another folder of addon holds (VRV's other pages, the player's own
+// files) stays that folder's: the game finds the name twice in addon, warns
+// of the clash ("Duplicate files") and takes one of the two (T-496). The
+// copies left out, by the game's name.
+static inline std::vector<std::string> LeaveTaken(std::map<std::string, const File *> &wanted, const std::set<std::string> &taken)
+{
+	std::vector<std::string> left;
+	for(auto w = wanted.begin(); w != wanted.end();)
+		if(taken.count(w->first)) { left.push_back(w->first); w = wanted.erase(w); }
+		else ++w;
+	return left;
 }
 
 } }

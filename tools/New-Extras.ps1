@@ -13,6 +13,9 @@ choice under the game's names (ExtrasHost.cpp), by the list vrv_extras.txt:
   <switch> <choice> <the game's name> <the copy's name>
   <switch> <choice> <the game's name> silent <channels> <rate> <bits> <bytes>
 
+BZ1 User Interface (extras\bzui, tools\Import-BZui.py) comes first, every
+file of its folders as it is: a name twice goes to the list's later line
+(Extras.h Wanted), so a small mod's choice takes the place of BZui's file.
 Most files go as they are. Old Icons' TGAs become DDS (the game asks for
 icon_<unit>.dds), each mip a box of four, the pixels as they were
 (R8G8B8A8_UNORM). Basic Cursor was made for the game's 2.0.206 files
@@ -30,8 +33,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $OutDir) { $OutDir = Join-Path $repo 'mod\Data\Extras' }
 
-# The mods: the switch and choice that picks each, its sources, its copies' tag.
+# The mods: the switch and choice that picks each, its sources, its copies' tag
+# (Whole: the folder's subfolders too, every file as it is).
 $Sets = @(
+	[pscustomobject]@{ Switch = 'bzui'; Choice = 1; Folder = 'bzui'; Tag = 'bzui'; Whole = $true }
 	[pscustomobject]@{ Switch = 'lesssound'; Choice = 1; Folder = 'less_sound'; Tag = 'sound' }
 	[pscustomobject]@{ Switch = 'blackout'; Choice = 1; Folder = 'blackout'; Tag = 'black' }
 	[pscustomobject]@{ Switch = 'cursor'; Choice = 1; Folder = 'cursor'; Tag = 'cursor' }
@@ -111,7 +116,7 @@ foreach ($set in $Sets) {
 	$folder = Join-Path $repo "extras\$($set.Folder)"
 	if (-not (Test-Path -LiteralPath $folder)) { throw "Extras source missing: $folder" }
 	$entries = [Collections.Generic.List[object]]::new()
-	foreach ($file in Get-ChildItem -LiteralPath $folder -File | Sort-Object { $_.Name.ToLowerInvariant() }) {
+	foreach ($file in Get-ChildItem -LiteralPath $folder -File -Recurse:([bool]$set.Whole) | Sort-Object { $_.Name.ToLowerInvariant() }) {
 		if ($file.Name -ceq 'silent.txt') {
 			foreach ($line in Get-Content -LiteralPath $file.FullName) {
 				if ($line -match '^#' -or -not $line) { continue }
@@ -122,7 +127,7 @@ foreach ($set in $Sets) {
 			continue
 		}
 		if ($file.Name -notmatch '^[A-Za-z0-9_.-]+$') { throw "Extras source with an unexpected name: $($file.FullName)" }
-		if ($set.Tag -eq 'cursor') {
+		if (-not $set.Whole -and $set.Tag -eq 'cursor') {
 			if ($file.Name -cne 'cursorHD.png') { throw "Basic Cursor: unexpected source $($file.Name)" }
 			Add-Type -AssemblyName System.Drawing
 			$arrow = [Drawing.Bitmap]::new($file.FullName)
@@ -146,7 +151,7 @@ foreach ($set in $Sets) {
 			$entries.Add([pscustomobject]@{ Game = 'cursor.dds'; Item = $item })
 			continue
 		}
-		if ($file.Extension -eq '.tga') {
+		if (-not $set.Whole -and $file.Extension -eq '.tga') {
 			$game = [IO.Path]::ChangeExtension($file.Name, '.dds')
 			$item = "vac34_ex_$($set.Tag)_$game"
 			$width = 0; $height = 0

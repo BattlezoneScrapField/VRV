@@ -11,6 +11,7 @@ for the next start of the game.
 
 | Folder | Mod | Workshop | Switch | Choice |
 |---|---|---|---|---|
+| `bzui` | BZ1 User Interface | 3741883483 | bzui | On |
 | `less_sound` | Less Sound | 3712437547 | lesssound | On |
 | `blackout` | Blackout Background | 3715370363 | blackout | On |
 | `cursor` | Basic Cursor | 3715317845 | cursor | On |
@@ -29,7 +30,48 @@ Not offered here, and why:
 - NO CHAT, NO CHAT&STATS: VRV Screen's objective box and scoreboard switches (T-501).
 - Grey Radar, BZ1 Radar: the radar styles of Ctrl+. (T-500).
 - The reticle mods: VRV Crosshair (T-498).
-- BZ1 User Interface and BZui: T-496 and T-495.
+- BZui (`___vacuum34\_BZui`), the owner's working folder and zips of BZ1
+  User Interface: the published item above is newer (T-495 sorts the folder).
+
+## bzui
+
+BZ1 User Interface, Workshop 3741883483. The owner's copy,
+`___vacuum34\BZ1 User Interface`, has the same files: BZ1's look for the
+menus and the HUD, made for the game's CommunityPatch (2.0.205/206). VRV carries it
+fixed for 2.0.185 (T-496); `tools/Import-BZui.py` makes `bzui` from the
+published files and the game's 2.0.185 and 2.0.206 files, and records each
+published file in `bzui.tsv`: as published, merged or fixed (with its
+sha256 both ways), or left out and why. Of its 595 files VRV carries 485:
+
+- 464 as published.
+- 18 merged onto 2.0.185's files (16 shell screens, the keys, the scrap
+  gauge): BZui changed 2.0.206's, and 2.0.185's differ (the multiplayer
+  options' chat buttons among them), so BZui's changes go onto 2.0.185's own
+  (`git merge-file`).
+  Its keys keep 2.0.185's playback keys (Ctrl+R, Ctrl+P), and their KeyName()
+  table, 2.0.206's, is commented out: 2.0.185 answers each line with
+  "Unknown command".
+- `bzgame_base.cfg`, `bzgame_command.cfg`: the base panel's lights were
+  gauges on control.base.health1-3, which 2.0.185 does not have: the game
+  stopped (Internal exception) when the base panel showed. Now 2.0.185's
+  STATIC Light, which the game colours itself, in BZui's place and size.
+  BZui's command panel has its rows at fixed places, not one under another
+  like the game's: VRV puts its own rows (AutoDeploy, Hunt, AutoBuild...) on
+  them (`src/shared/RuntimeData.h` ProjectCommand).
+- `bzgame_init.cfg`: 2.0.185 has no cockpit radar camera (BZui set its
+  distance, field of view and angle), so its 550 x 550 box covered a quarter
+  of the screen; the box now makes BZ1's ellipse at the bottom left, in HUD
+  units. The target view sat 1428 HUD units from the left, off the screen
+  at HUD scale 2: it is now at the screen's right edge at every scale.
+
+Left out: VRV's own screens (`bzshell.cfg`, `bzshell_instant.cfg`,
+`bzshell_multi_warn_unit.cfg`, `bzshell_option.cfg`: the main menu, Instant
+Action, the unit warning and VRV Menu's Options; BZui's MAGENTA is its green,
+so they match it), 28 of the game's own files BZui carries unchanged, 62
+that are the game's own but for comments and blank lines (2.0.185's
+multiplayer game pages among them, with the studio's header VRV does not
+publish), and 16 spare layouts the game never loads
+(`bzgame_*_<variant>.cfg`, `bzshell_loadbar.cfg`).
 
 ## less_sound
 

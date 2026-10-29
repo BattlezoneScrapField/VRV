@@ -2,6 +2,38 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **BZ1 User Interface** (T-496): the first switch on the VRV Extras page,
+  vacuum34's BZ1 look for the menus and the HUD (Workshop 3741883483), fixed
+  for the 2.0.185 game. `tools\Import-BZui.py` makes `extras\bzui` from the
+  published files and the game's 2.0.185 and 2.0.206 files and records what
+  became of each in `extras\bzui.tsv`: 464 of 595 as published, 18 merged
+  onto 2.0.185's screens (BZui's changes to 2.0.206 onto 2.0.185's own,
+  `git merge-file`), 3 fixed, 110 left out (VRV's own screens, the game's own
+  files, BZui's spare layouts, and 62 that differ from the game's only in
+  comments, 2.0.185's multiplayer game pages among them). The fixes: the base
+  panel's lights used 2.0.206's `control.base.health1-3` (F1 stopped the
+  game with an Internal exception), now 2.0.185's STATIC Light; the cockpit
+  radar's camera settings are 2.0.206's, so 2.0.185 drew a 550 x 550 box over
+  a quarter of the screen: its box now gives BZ1's ellipse at the bottom
+  left, in HUD units, and the target view (1428 units from the left, off the
+  screen at HUD scale 2) sits at the screen's right edge; the key table's
+  `KeyName()` lines (2.0.206) answered "Unknown command" and are commented
+  out, 2.0.185's playback keys kept. BZui's command panel has its rows at
+  fixed places: VRV's own rows (AutoDeploy, Hunt, AutoBuild...) now go onto
+  them with BZui's key boxes (`RuntimeData.h` CommandRows; before, the panel
+  stopped VRV's whole runtime projection, "unsupported command panel", and
+  VRV's rows asked for a control class BZui does not have). Its status panel
+  has bars of its own instead of the game's ring: VRV's jet and shield bands
+  run straight beside them (`GaugeHud.h` StatusBars), JET under the panel.
+  The switch's copies come first in VRV's list, so a small switch's file of
+  the same name (a grey icon) takes BZui's place; VRV leaves a name another
+  folder of `addon` holds to that folder (no "Duplicate files" box) and
+  makes its copies again when those folders change. Seen in play at 1920 x
+  1080 (HUD scale 1, 2 and 3) and 1280 x 720 (1 and 2): BZ1's menus, the
+  ellipse radar, the panels, F1 and F7 with VRV's rows, the bands; the
+  switch off took the 485 files away. In 2.0.185 the fonts do not follow the
+  HUD scale (2.0.206's `CreateFontScaled`): at HUD scale 1 BZui's labels are
+  larger than its boxes (Hull and Ammo touch).
 - **VRV Extras** (T-497): a new Esc page (VRV Screen > Extras >>) with
   vacuum34's small Workshop mods as switches, each counting from the next
   start: **Less Sound** (477 of the game's sounds silent, 35 replaced),

@@ -37,7 +37,7 @@ try {
 	}
 	$switches = @($list | Where-Object { $_ -like 'switch *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Name = $p[1]; Choices = [int]$p[2] } })
 	$files = @($list | Where-Object { $_ -like 'file *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Switch = $p[1]; Choice = [int]$p[2]; Game = $p[3]; Item = $p[4]; Size = [long]$p[5] } })
-	Assert ($switches.Count -eq 5 -and $files.Count -gt 0) "the DLL lists its switches and reads VRV's list ($($switches.Count), $($files.Count))."
+	Assert ($switches.Count -eq 6 -and $files.Count -gt 0) "the DLL lists its switches and reads VRV's list ($($switches.Count), $($files.Count))."
 	$listText = [IO.File]::ReadAllText((Join-Path $data 'vrv_extras.txt'))
 	Assert ($files.Count -eq ($listText.Split("`n").Count - 2)) 'the DLL reads every line of VRV''s list.'
 
@@ -105,6 +105,51 @@ try {
 	Assert $same 'the old icon keeps the TGA''s pixels.'
 	foreach ($c in 1..3) { Assert (@($files | Where-Object { $_.Switch -eq 'icons' -and $_.Choice -eq $c -and $_.Game -cmatch '^icon_[a-z0-9_]+\.dds$' }).Count -eq @($files | Where-Object { $_.Switch -eq 'icons' -and $_.Choice -eq $c }).Count) "icons $c take the game's icon_<unit>.dds names." }
 
+	# BZ1 User Interface (T-496): every file of extras\bzui recorded in
+	# extras\bzui.tsv, as published or as fixed for 2.0.185; first in the list,
+	# so a small switch's file of the same name takes its place.
+	$bzui = Join-Path $repo 'extras\bzui'
+	$record = @(Get-Content -LiteralPath (Join-Path $repo 'extras\bzui.tsv') | Select-Object -Skip 1 | ForEach-Object { $p = $_.Split("`t"); [pscustomobject]@{ Path = $p[0]; Published = $p[1]; Carried = $p[2]; How = $p[3] } })
+	$carried = @(Get-ChildItem -LiteralPath $bzui -File -Recurse)
+	Assert ($record.Count -eq 595 -and $carried.Count -eq @($record | Where-Object { $_.Carried -ne '-' }).Count) "extras\bzui.tsv records BZui's 595 published files, $($carried.Count) of them carried."
+	foreach ($file in $carried) {
+		$rel = $file.FullName.Substring($bzui.Length + 1).Replace('\', '/')
+		$r = $record | Where-Object { $_.Path -ceq $rel }
+		Assert ($r -and $r.Carried -eq (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) "extras\bzui.tsv records $rel as carried."
+		if ($r -and $r.How -eq 'as published') { Assert ($r.Carried -eq $r.Published) "$rel is as published." }
+	}
+	foreach ($r in $record | Where-Object { $_.Carried -eq '-' }) { Assert ($r.How -like 'left out: *' -and -not (Test-Path -LiteralPath (Join-Path $bzui $r.Path))) "$($r.Path): $($r.How)." }
+	$bzuiCfg = @($carried | Where-Object Extension -eq '.cfg')
+	foreach ($file in $bzuiCfg) {
+		$t = [IO.File]::ReadAllText($file.FullName)
+		Assert (-not $t.Contains('control.base.health')) "$($file.Name) uses no 2.0.206 base health variable (Internal exception in 2.0.185)."
+		Assert (-not [regex]::IsMatch($t, '(?m)^\s*KeyName\(')) "$($file.Name) runs no KeyName() (2.0.206 only)."
+	}
+	$init = [IO.File]::ReadAllText((Join-Path $bzui 'config\bzgame_init.cfg'))
+	Assert (-not [regex]::IsMatch($init, '(?m)^Cmd\("gameprefs\.(Play_CockpitRadar(Dist|Near|Far|FOV|Angle|CameraWidth|CameraHeight)|TargetViewXDiff 1428)')) 'BZui''s bzgame_init.cfg sets no 2.0.206 radar camera and no target view off the screen.'
+	Assert ($init.Contains('Exec("bzgame_init_color.cfg");') -and (Test-Path -LiteralPath (Join-Path $bzui 'config\bzgame_init_color.cfg'))) 'BZui''s bzgame_init.cfg runs its own colours, which VRV carries.'
+	$keys = [IO.File]::ReadAllText((Join-Path $bzui 'config\bzgame_keys.cfg'))
+	Assert ($keys.Contains('Bind("+ctrl R", "playback.restart");') -and $keys.Contains('Bind("+ctrl P", "playback.stop");')) 'BZui''s keys keep 2.0.185''s playback keys.'
+	# BZui changed 2.0.185's multiplayer game pages in comments only: the
+	# game reads its own, and the item holds no studio header (T-496).
+	$st = $record | Where-Object { $_.Path -ceq 'config/bzshell_multi_st.cfg' }
+	Assert ($st -and $st.How -ceq 'left out: the game''s own but for comments and blank lines') 'BZui''s strategy page is the game''s own: left to it.'
+	& (Join-Path $PSScriptRoot 'Test-Publishable.ps1') -Path $bzui | Out-Null
+	Assert ($LASTEXITCODE -eq 0) 'extras\bzui holds nothing VRV may not publish.'
+	# BZui's command panel keeps VRV's rows: its own rows sit at fixed
+	# places, which RuntimeData.h ProjectCommand puts VRV's on.
+	$command = [IO.File]::ReadAllText((Join-Path $bzui 'config\bzgame_command.cfg'))
+	Assert ([regex]::IsMatch($command, 'DefineControlType\("CommandPanelButton", "BUTTON"\)\s*\{\s*Size\(\d+, \d+\);') -and $command.Contains('DefineControlType("CommandPanelItemBG_RightCap"')) 'BZui''s command panel has the row size and right cap VRV''s rows take.'
+	foreach ($key in 0..9) { Assert ([regex]::IsMatch($command, "CreateControl\(`"Command$key`", `"CommandPanelButton`"\)\s*\{\s*Pos\(\d+, \d+\);")) "BZui's command row $key sits at a fixed place." }
+	$option = [IO.File]::ReadAllText((Join-Path $bzui 'config\bzshell_multi_option.cfg'))
+	Assert ($option.Contains('ColorGroup("UIPANELBUTTON");') -and -not $option.Contains('"ChatTeam"')) 'BZui''s multiplayer options: BZui''s colours on 2.0.185''s page (no team chat).'
+	foreach ($own in 'bzshell.cfg', 'bzshell_instant.cfg', 'bzshell_multi_warn_unit.cfg', 'bzshell_option.cfg') {
+		Assert (@($files | Where-Object { $_.Game -ieq $own }).Count -eq 0) "no switch takes the place of VRV's own $own."
+	}
+	Assert ($files[0].Switch -eq 'bzui' -and @($files | Where-Object Switch -eq 'bzui').Count -eq $carried.Count) 'BZ1 User Interface comes first in the list, every carried file.'
+	$firstOther = [array]::FindIndex([object[]]$files, [Predicate[object]]{ param($f) $f.Switch -ne 'bzui' })
+	Assert (@($files | Select-Object -Skip $firstOther | Where-Object Switch -eq 'bzui').Count -eq 0) 'no BZui file after a small switch''s: theirs win a name.'
+
 	# The sources as published (extras\SOURCES.md).
 	$sources = [IO.File]::ReadAllText((Join-Path $repo 'extras\SOURCES.md')).Replace("`r`n", "`n")
 	foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $repo 'extras') -Directory) {
@@ -119,7 +164,7 @@ try {
 			Assert ([regex]::IsMatch($section, "(?m)^\| $([regex]::Escape($file.Name)) \| ``[^``]+`` \| ``$hash`` \| $($file.Length) \|$")) "extras\SOURCES.md records $($folder.Name)\$($file.Name) as published ($hash)."
 		}
 	}
-	foreach ($not in 'Color Scheme Ash Protocol', 'Mirrored UI', 'NO CHAT', 'Grey Radar', 'BZ1 User Interface') { Assert ($sources.Contains($not)) "extras\SOURCES.md says why $not is not offered." }
+	foreach ($not in 'Color Scheme Ash Protocol', 'Mirrored UI', 'NO CHAT', 'Grey Radar', 'BZui') { Assert ($sources.Contains($not)) "extras\SOURCES.md says why $not is not offered." }
 
 	$package = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') | ForEach-Object { $_.Relative })
 	foreach ($f in $items) { Assert ($package -contains "Data/Extras/$($f.Name)") "the package carries $($f.Name)." }

@@ -183,6 +183,22 @@ counts VRV's copies; the next start shows the choices (the main menu for
 Blackout Background and Basic Cursor: the game draws its cursor itself, so a
 screenshot has it).
 
+BZ1 User Interface (T-496) is a whole HUD: `extras\bzui` keeps BZui's
+folders, `tools\Import-BZui.py` makes it again from a new published copy
+(`python -I tools\Import-BZui.py <addonAssets> <2.0.185 bz2r_res> <2.0.206
+bz2r_res>`), and Test-Extras checks `extras\bzui.tsv` against every file,
+that no 2.0.206-only call is left (`control.base.health`, `KeyName()`, the
+radar camera), and that `extras\bzui` is publishable (the multiplayer game
+pages carry the studio's header: they stay the game's own). Two of VRV's own
+HUD parts follow the HUD the game loads: the command rows the mission adds
+(`RuntimeData.h` CommandRows, written to the session as
+`vrv_runtime_command.cfg` when the panel is not the game's) and the jet and
+shield bands (`GaugeHud.h` StatusBars from `bzgame_weapon.cfg`; VRV.log
+`Native HUD: jet and shield bands by the HUD's own bars`). A cfg error in a
+file the mission runs (a cut line, an unknown control class) stops that file
+and leaves the HUD without its gauges and units: read the game's log for
+`Error!` and `Unknown control class` before anything else.
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

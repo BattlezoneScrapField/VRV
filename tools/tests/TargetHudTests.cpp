@@ -204,9 +204,74 @@ static void Bands(float scale)
 	}
 }
 
+// The bands by a HUD's own bars (BZ1 User Interface, T-496) at Scale.
+static const char *const kBARS_PANEL = "CreateControl(\"StatusPanel\", \"STATIC\")\n{\n    Style(\"TRANSPARENT\", \"INERT\");\n    Geom(\"RIGHT\", \"BOTTOM\");\n"
+	"    Pos(-64, -12);\n    Size(116, 110);\n    CreateControl(\"StatusBG\", \"STATIC\") { Pos(0, 24); Size(116, 84); }\n"
+	"    CreateControl(\"HullGauge\", \"GAUGE\")\n    {\n        Pos(6, 44);\n        Size(30, 57);\n        Orientation(\"VERTICAL\");\n    }\n"
+	"    CreateControl(\"AmmoGauge\", \"GAUGE\")\n    {\n        Style(\"TRANSPARENT\");\n        Pos(43, 44);\n        Size(13, 57);\n    }\n}\n"
+	"CreateControl(\"WeaponPanel\", \"STATIC\") { Geom(\"RIGHT\", \"BOTTOM\"); Pos(-14, -12); Size(102, 110); }\n";
+static void BarBands(float scale)
+{
+	using namespace vrv::hud;
+	GaugeBars bars = {};
+	Check(StatusBars(kBARS_PANEL, bars), "a status panel with its own bars");
+	// The panel's left at 260 - 64 - 116 = 80 units of the box, its top at
+	// 120 - 12 - 110 = -2 (measured in play: the hull bar at 1566 899 px).
+	Check(bars.hull.x == 86 && bars.hull.y == 42 && bars.hull.w == 30 && bars.hull.h == 57 && bars.ammo.x == 123 && bars.ammo.y == 42 &&
+		bars.ammo.w == 13 && bars.ammo.h == 57 && bars.bottom == 108, "the bars in units of the box");
+	const auto files = GaugeHudFiles(scale, &bars);
+	struct Band { const char *cfg; const Rect *bar; bool down; };
+	for(const Band &band : { Band{ kJET_HUD_CFG, &bars.ammo, false }, Band{ kSHIELD_HUD_CFG, &bars.hull, true } })
+	{
+		const std::string &cfg = files.at(band.cfg);
+		const auto controls = Controls(cfg);
+		Check(controls.size() == 3u * kGAUGE_SEGMENTS && cfg.find("by the HUD's own bars") != std::string::npos, "three layers of ten segments by the bars");
+		// The whole head (a cut one broke the HUD in play), the box the ring's.
+		const Rect box = Box(cfg);
+		Check(box.x == 0 && box.y == 0 && box.w == kGAUGE_BOX_W && box.h == kGAUGE_BOX_H && cfg.find("\tStyle(\"TRANSPARENT\");\r\n\tCreateControl(") != std::string::npos &&
+			std::count(cfg.begin(), cfg.end(), '{') == std::count(cfg.begin(), cfg.end(), '}'), "a bars' band file is whole");
+		Check(band.down || cfg.find("Pos(85, 108); Size(55, 12);") != std::string::npos, "the jet's text under the panel, ending at its band");
+		for(int k = 0; k < kGAUGE_SEGMENTS; ++k)
+		{
+			const int n = band.down ? kGAUGE_SEGMENTS - k : k + 1;
+			char name[16];
+			snprintf(name, sizeof(name), "Back%d", n);
+			const Control *seg = NULL;
+			for(const auto &c : controls) if(c.name == name) seg = &c;
+			Check(seg && !(seg->x % 2) && !(seg->y % 2) && !(seg->w % 2) && !(seg->h % 2) && seg->x + seg->w <= kGAUGE_BOX_W && seg->y + seg->h <= kGAUGE_BOX_H,
+				"a bar's segment lies on even units inside the box");
+			const unsigned char *back = Pixels(files, *seg, scale);
+			const int w = Round((float)seg->w * scale), h = Round((float)seg->h * scale);
+			// Its share of the pixels adds up to the segment: 3 units across, a
+			// tenth of the bar less the gaps.
+			double sum = 0.0;
+			for(int p = 0; p < w * h; ++p) sum += back[p * 4 + 3] / 150.0;
+			const double area = (kBAND_TO - kBAND_FROM) * (band.bar->h / (double)kGAUGE_SEGMENTS - 2.0 * kBAR_GAP) * scale * scale;
+			Check(fabs(sum - area) < 0.02 * area + 1.0, "a bar's segment is its band's size");
+			// At its middle: covered 2.25 units out from the bar, nothing a unit
+			// inside the bar or a unit beyond the band. Segment 1 at the
+			// bottom (the jet's) or the top (the shield's).
+			const double my = band.bar->y + band.bar->h - (k + 0.5) * band.bar->h / kGAUGE_SEGMENTS;
+			const struct { double d, share; } across[3] = { { -1.0, 0.0 }, { 2.25, 1.0 }, { kBAND_TO + 1.0, 0.0 } };
+			for(const auto &at : across)
+			{
+				const int px = (int)floor((band.bar->x + band.bar->w + at.d - seg->x) * scale), py = (int)floor((my - seg->y) * scale);
+				const double share = ((px >= 0) && (px < w) && (py >= 0) && (py < h)) ? back[(py * w + px) * 4 + 3] / 150.0 : 0.0;
+				Check(fabs(share - at.share) < 0.01, "a bar's band lies 0.75 to 3.75 units right of it");
+			}
+			Check((band.down ? n == kGAUGE_SEGMENTS - k : n == k + 1), "the jet's band from the bottom, the shield's from the top");
+		}
+	}
+}
+
 int main(void)
 {
 	using namespace vrv::hud;
+	GaugeBars none = {};
+	Check(!StatusBars("", none) && !StatusBars("CreateControl(\"StatusPanel\", \"STATIC\")\n{\n\tGeom(\"RIGHT\", \"BOTTOM\");\n\tPos(-138, 0);\n\tSize(90, 90);\n"
+		"\tCreateControl(\"Hull\", \"STATIC\") { Pos(0, -8); }\n}\n", none), "the game's panel has no bars: the ring");
+	Check(!StatusBars(std::regex_replace(std::string(kBARS_PANEL), std::regex("Orientation"), "Geom(\"RIGHT\", \"TOP\"); Orientation"), none) &&
+		!StatusBars(std::regex_replace(std::string(kBARS_PANEL), std::regex("\"AmmoGauge\""), "\"AmmoBar\""), none), "bars placed another way: the ring");
 	Check(UiScale(0) == 1.0f && UiScale(2) == 2.0f && UiScale(3) == 2.5f && UiScale(8) == 5.0f && UiScale(-1) == 2.0f && UiScale(9) == 2.0f, "the UI scale by its step");
 	// The owner's launch.ini (the game read gameuiscale 0 while its HUD was at 2.0).
 	const std::string launch = "[config]\r\nglobalConfigWorkshopId = 3820486276\r\nhudScale = 9.0\r\n\r\n[video]\r\nadapter = 0\r\n"
@@ -242,6 +307,7 @@ int main(void)
 		Bars(low, 1440, scale, "a view low in a large window has bars");
 		Bars(clamped, 1080, scale, "a view at the window's corner has bars");
 		Bands(scale);
+		BarBands(scale);
 	}
 	// A scale off the Options' steps (launch.ini edited by hand) still makes them.
 	Check(TargetHudFiles(stock, 1080, 1.3f).count(kTARGET_HUD_CFG) == 1 && GaugeHudFiles(1.3f).count(kJET_HUD_CFG) == 1, "any scale makes the files");
