@@ -1139,3 +1139,13 @@ icons 3 icon_ivturr.dds vac34_ex_oldgrey_icon_ivturr.dds
 icons 3 icon_ivwalk.dds vac34_ex_oldgrey_icon_ivwalk.dds
 gauge 1 bzgame_weapon.cfg vac34_ex_gauge_bzgame_weapon.cfg
 gauge 1 gauge1.dds vac34_ex_gauge_gauge1.dds
+bzui 2 bzgame_base.cfg vac34_ex_mirror_bzgame_base.cfg
+bzui 2 bzgame_command.cfg vac34_ex_mirror_bzgame_command.cfg
+bzui 2 bzgame_group.cfg vac34_ex_mirror_bzgame_group.cfg
+bzui 2 bzgame_info.cfg vac34_ex_mirror_bzgame_info.cfg
+bzui 2 bzgame_init.cfg vac34_ex_mirror_bzgame_init.cfg
+bzui 2 bzgame_scrap.cfg vac34_ex_mirror_bzgame_scrap.cfg
+bzui 2 bzgame_stats.cfg vac34_ex_mirror_bzgame_stats.cfg
+bzui 2 bzgame_weapon.cfg vac34_ex_mirror_bzgame_weapon.cfg
+bzui 2 gauge1.dds vac34_ex_mirror_gauge1.dds
+bzui 2 ihrad00.dds vac34_ex_mirror_ihrad00.dds

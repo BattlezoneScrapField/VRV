@@ -146,9 +146,39 @@ try {
 	foreach ($own in 'bzshell.cfg', 'bzshell_instant.cfg', 'bzshell_multi_warn_unit.cfg', 'bzshell_option.cfg') {
 		Assert (@($files | Where-Object { $_.Game -ieq $own }).Count -eq 0) "no switch takes the place of VRV's own $own."
 	}
-	Assert ($files[0].Switch -eq 'bzui' -and @($files | Where-Object Switch -eq 'bzui').Count -eq $carried.Count) 'BZ1 User Interface comes first in the list, every carried file.'
-	$firstOther = [array]::FindIndex([object[]]$files, [Predicate[object]]{ param($f) $f.Switch -ne 'bzui' })
-	Assert (@($files | Select-Object -Skip $firstOther | Where-Object Switch -eq 'bzui').Count -eq 0) 'no BZui file after a small switch''s: theirs win a name.'
+	Assert ($files[0].Switch -eq 'bzui' -and $files[0].Choice -eq 1 -and @($files | Where-Object { $_.Switch -eq 'bzui' -and $_.Choice -eq 1 }).Count -eq $carried.Count) 'BZ1 User Interface comes first in the list, every carried file.'
+	$firstOther = [array]::FindIndex([object[]]$files, [Predicate[object]]{ param($f) -not ($f.Switch -eq 'bzui' -and $f.Choice -eq 1) })
+	Assert (@($files | Select-Object -Skip $firstOther | Where-Object { $_.Switch -eq 'bzui' -and $_.Choice -eq 1 }).Count -eq 0) 'no BZui file after a small switch''s: theirs win a name.'
+
+	# Mirrored UI (T-504): the BZ1 User Interface switch's third choice, every
+	# published file recorded in extras\mirrored.tsv and carried, as published
+	# or fixed for 2.0.185; last in the list, so its weapon panel wins
+	# Horizontal Gauge's.
+	$mirrored = Join-Path $repo 'extras\mirrored'
+	$mirrorRecord = @(Get-Content -LiteralPath (Join-Path $repo 'extras\mirrored.tsv') | Select-Object -Skip 1 | ForEach-Object { $p = $_.Split("`t"); [pscustomobject]@{ Path = $p[0]; Published = $p[1]; Carried = $p[2]; How = $p[3] } })
+	$mirrorCarried = @(Get-ChildItem -LiteralPath $mirrored -File -Recurse)
+	Assert ($mirrorRecord.Count -eq 10 -and $mirrorCarried.Count -eq 10) "extras\mirrored.tsv records Mirrored UI's 10 published files, all carried ($($mirrorCarried.Count))."
+	foreach ($file in $mirrorCarried) {
+		$rel = $file.FullName.Substring($mirrored.Length + 1).Replace('\', '/')
+		$r = $mirrorRecord | Where-Object { $_.Path -ceq $rel }
+		Assert ($r -and $r.Carried -eq (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) "extras\mirrored.tsv records $rel as carried."
+		if ($r -and $r.How -eq 'as published') { Assert ($r.Carried -eq $r.Published) "$rel is as published." }
+		if ($file.Extension -eq '.cfg') {
+			$t = [IO.File]::ReadAllText($file.FullName)
+			Assert (-not $t.Contains('control.base.health') -and -not [regex]::IsMatch($t, 'Exec\("bzgame_init_')) "Mirrored UI's $($file.Name) uses no 2.0.206 base health variable and runs no 2.0.206 init file."
+		}
+	}
+	$mirrorInit = [IO.File]::ReadAllText((Join-Path $mirrored 'config\bzgame_init.cfg'))
+	foreach ($radar in 'Play_MapRadar', 'Play_CockpitRadar') { Assert ($mirrorInit.Contains("Cmd(`"gameprefs.$($radar)XMult 1.0`");")) "Mirrored UI's $radar stands at the right edge at every HUD scale." }
+	Assert (-not [regex]::IsMatch($mirrorInit, 'Cmd\("gameprefs\.\w+XDiff 930"\);') -and $mirrorInit.Contains('ConfigureCursors()') -and $mirrorInit.Contains('CreateFontRedux("TINY", "ds");')) 'Mirrored UI''s bzgame_init.cfg is 2.0.185''s own (its cursors and fonts), its radars not at XDiff 930.'
+	$mirrorCommand = [IO.File]::ReadAllText((Join-Path $mirrored 'config\bzgame_command.cfg'))
+	Assert ([regex]::IsMatch($mirrorCommand, 'CreateControl\("CommandPanel", "STATIC"\)\s*\{\s*Pos\(0, 86\);\s*Geom\("RIGHT"\);') -and $mirrorCommand.Contains('OnEvent("PressCommand0")')) 'Mirrored UI''s command menu is the game''s at the right edge, where RuntimeData.h RightRows puts VRV''s rows.'
+	$mirrorWeapon = [IO.File]::ReadAllText((Join-Path $mirrored 'config\bzgame_weapon.cfg'))
+	Assert ($mirrorWeapon.Contains('Geom("HCENTRE", "BOTTOM");') -and $mirrorWeapon.Contains('Size(-128, 5);') -and $mirrorWeapon.Contains('Size(128, 5);')) 'Mirrored UI''s hull and ammo lie at the bottom''s middle, where GaugeHud.h puts VRV''s bands.'
+	& (Join-Path $PSScriptRoot 'Test-Publishable.ps1') -Path $mirrored | Out-Null
+	Assert ($LASTEXITCODE -eq 0) 'extras\mirrored holds nothing VRV may not publish.'
+	$mine = @($files | Where-Object { $_.Switch -eq 'bzui' -and $_.Choice -eq 2 })
+	Assert ($mine.Count -eq 10 -and [array]::FindIndex([object[]]$files, [Predicate[object]]{ param($f) $f.Switch -eq 'bzui' -and $f.Choice -eq 2 }) -eq $files.Count - 10) 'Mirrored UI comes last in the list, every carried file.'
 
 	# The sources as published (extras\SOURCES.md).
 	$sources = [IO.File]::ReadAllText((Join-Path $repo 'extras\SOURCES.md')).Replace("`r`n", "`n")
@@ -165,7 +195,7 @@ try {
 			Assert ([regex]::IsMatch($section, "(?m)^\| $([regex]::Escape($file.Name)) \| ``[^``]+`` \| ``$hash`` \| $($file.Length) \|$")) "extras\SOURCES.md records $($folder.Name)\$($file.Name) as published ($hash)."
 		}
 	}
-	foreach ($not in 'Color Scheme Ash Protocol', 'Mirrored UI', 'NO CHAT', 'Grey Radar', 'BZui') { Assert ($sources.Contains($not)) "extras\SOURCES.md says why $not is not offered." }
+	foreach ($not in 'Color Scheme Ash Protocol', 'Mirrored UI No Chat No Stats', 'NO CHAT', 'Grey Radar', 'BZui') { Assert ($sources.Contains($not)) "extras\SOURCES.md says why $not is not offered." }
 
 	$package = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') | ForEach-Object { $_.Relative })
 	foreach ($f in $items) { Assert ($package -contains "Data/Extras/$($f.Name)") "the package carries $($f.Name)." }

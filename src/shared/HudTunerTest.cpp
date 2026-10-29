@@ -389,6 +389,26 @@ void StyleProbe(const char *which)
 	else if(s_Step == 3 + 2 * count && s_Ticks > 60) { Signal("done"); s_Step = 99; }
 }
 
+// hudtarget (T-504): a target, a screenshot of its view and bars with the
+// HUD at hand (the driver's probe folder: Mirrored UI's), then the end.
+void TargetProbe()
+{
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	if(s_Step == 0 && s_Ticks > 400) { TargetAhead(); s_Step = 1; s_Ticks = 0; }
+	else if(s_Step == 1 && s_Ticks > 40)
+	{
+		int generation = 0;
+		const char *root = TargetHudRoot(&generation);
+		VrvLog("TEST hudtarget: view %.2f %.0f %.2f %.0f, bars %s %s", IFace_GetFloat("gameprefs.TargetViewXMult"), IFace_GetFloat("gameprefs.TargetViewXDiff"),
+			IFace_GetFloat("gameprefs.TargetViewYMult"), IFace_GetFloat("gameprefs.TargetViewYDiff"), root, IFace_IsActive(root) ? "shown" : "hidden");
+		Signal("shot-t1");
+		s_Step = 2;
+		s_Ticks = 0;
+	}
+	else if(s_Step == 2 && s_Ticks > 60) { Signal("done"); s_Step = 3; }
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
@@ -396,6 +416,7 @@ void HudTunerTestTick(const char *which)
 	if(!strncmp(which, "hudstyle", 8)) StyleProbe(which);
 	else if(!strcmp(which, "hudkeys")) KeysProbe();
 	else if(!strcmp(which, "hudbars")) BarsProbe();
+	else if(!strcmp(which, "hudtarget")) TargetProbe();
 	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();
 	else if(!strcmp(which, "hudpanel")) PanelProbe();

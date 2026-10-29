@@ -264,6 +264,67 @@ static void BarBands(float scale)
 	}
 }
 
+// The bands above lying bars at the bottom's middle (Horizontal Gauge,
+// Mirrored UI, T-504) at Scale: their StatusPanel as the owner made it.
+static const char *const kLYING_PANEL = "CreateControl(\"StatusPanel\", \"STATIC\")\n{\n\tStyle(\"TRANSPARENT\");\n\tGeom(\"HCENTRE\", \"BOTTOM\");\n\tPos(0, 0);\n\tSize(90, 90);\n"
+	"\tCreateControl(\"Hull\", \"STATIC\")\n\t{\n\t\tGeom(\"BOTTOM\");\n\t\tPos(0, -8);\n\t\tSize(45, 12);\n\t}\n"
+	"\tCreateControl(\"HullGauge\", \"GAUGE\")\n{\n    ColorGroup(\"HULLGAUGE\");\n    Geom(\"BOTTOM\");\n    Pos(45, 0);\n    Size(-128, 5);\n    Orientation(\"HORIZONTAL\");\n}\n"
+	"\tCreateControl(\"AmmoGauge\", \"GAUGE\")\n\t{\n\t\tGeom(\"BOTTOM\");\n\t\tPos(45, 0);\n\t\tSize(128, 5);\n\t\tOrientation(\"HORIZONTAL\");\n\t}\n}\n";
+static void LyingBands(float scale)
+{
+	using namespace vrv::hud;
+	GaugeBars bars = {};
+	Check(StatusBars(kLYING_PANEL, bars) && bars.across, "a status panel with lying bars");
+	// The panel's left at (260 - 90) / 2 = 85 units of the box, its bottom
+	// the box's: the hull bar from 85 + 45 - 128 to the middle, the ammo bar
+	// from the middle on, both 5 units high at the bottom.
+	Check(bars.hull.x == 2 && bars.hull.y == 115 && bars.hull.w == 128 && bars.hull.h == 5 && bars.hullFromRight && bars.ammo.x == 130 && bars.ammo.y == 115 &&
+		bars.ammo.w == 128 && bars.ammo.h == 5 && !bars.ammoFromRight && bars.bottom == 120, "the lying bars in units of the box");
+	const auto files = GaugeHudFiles(scale, &bars);
+	struct Band { const char *cfg; const Rect *bar; bool down, fromRight; };
+	for(const Band &band : { Band{ kJET_HUD_CFG, &bars.ammo, false, false }, Band{ kSHIELD_HUD_CFG, &bars.hull, true, true } })
+	{
+		const std::string &cfg = files.at(band.cfg);
+		const auto controls = Controls(cfg);
+		Check(controls.size() == 3u * kGAUGE_SEGMENTS && cfg.find("by the HUD's own lying bars") != std::string::npos && cfg.find("\tGeom(\"HCENTRE\", \"BOTTOM\");\r\n") != std::string::npos,
+			"three layers of ten segments by the lying bars, the box at the bottom's middle");
+		Check(std::count(cfg.begin(), cfg.end(), '{') == std::count(cfg.begin(), cfg.end(), '}'), "a lying bars' band file is whole");
+		Check(band.down || cfg.find("Pos(203, 99); Size(55, 12);") != std::string::npos, "the jet's text above its band's far end");
+		for(int k = 0; k < kGAUGE_SEGMENTS; ++k)
+		{
+			const int n = band.down ? kGAUGE_SEGMENTS - k : k + 1;
+			char name[16];
+			snprintf(name, sizeof(name), "Back%d", n);
+			const Control *seg = NULL;
+			for(const auto &c : controls) if(c.name == name) seg = &c;
+			Check(seg && !(seg->x % 2) && !(seg->y % 2) && !(seg->w % 2) && !(seg->h % 2) && seg->x >= 0 && seg->x + seg->w <= kGAUGE_BOX_W && seg->y + seg->h <= kGAUGE_BOX_H,
+				"a lying bar's segment lies on even units inside the box");
+			const unsigned char *back = Pixels(files, *seg, scale);
+			const int w = Round((float)seg->w * scale), h = Round((float)seg->h * scale);
+			double sum = 0.0;
+			for(int p = 0; p < w * h; ++p) sum += back[p * 4 + 3] / 150.0;
+			const double area = (kBAND_TO - kBAND_FROM) * (band.bar->w / (double)kGAUGE_SEGMENTS - 2.0 * kBAR_GAP) * scale * scale;
+			Check(fabs(sum - area) < 0.02 * area + 1.0, "a lying bar's segment is its band's size");
+			// At its middle: covered 2.25 units above the bar, nothing a unit
+			// inside the bar or a unit beyond the band. Segment K from the
+			// bar's empty end: the middle of the screen.
+			const double mx = band.fromRight ? band.bar->x + band.bar->w - (k + 0.5) * band.bar->w / kGAUGE_SEGMENTS : band.bar->x + (k + 0.5) * band.bar->w / kGAUGE_SEGMENTS;
+			Check(fabs(mx - 130.0) < 13.0 * (k + 1), "segment K counts from the middle");
+			const struct { double d, share; } across[3] = { { -1.0, 0.0 }, { 2.25, 1.0 }, { kBAND_TO + 1.0, 0.0 } };
+			for(const auto &at : across)
+			{
+				const int px = (int)floor((mx - seg->x) * scale), py = (int)floor((band.bar->y - at.d - seg->y) * scale);
+				const double share = ((px >= 0) && (px < w) && (py >= 0) && (py < h)) ? back[(py * w + px) * 4 + 3] / 150.0 : 0.0;
+				Check(fabs(share - at.share) < 0.01, "a lying bar's band lies 0.75 to 3.75 units above it");
+			}
+		}
+	}
+	// The weapon panels VRV carries: Horizontal Gauge's and Mirrored UI's.
+	GaugeBars none = {};
+	Check(!StatusBars(std::regex_replace(std::string(kLYING_PANEL), std::regex("\"HORIZONTAL\""), "\"VERTICAL\""), none) &&
+		!StatusBars(std::regex_replace(std::string(kLYING_PANEL), std::regex("Size\\(90, 90\\)"), "Size(91, 90)"), none), "lying bars placed another way: the ring");
+}
+
 int main(void)
 {
 	using namespace vrv::hud;
@@ -308,6 +369,7 @@ int main(void)
 		Bars(clamped, 1080, scale, "a view at the window's corner has bars");
 		Bands(scale);
 		BarBands(scale);
+		LyingBands(scale);
 	}
 	// A scale off the Options' steps (launch.ini edited by hand) still makes them.
 	Check(TargetHudFiles(stock, 1080, 1.3f).count(kTARGET_HUD_CFG) == 1 && GaugeHudFiles(1.3f).count(kJET_HUD_CFG) == 1, "any scale makes the files");

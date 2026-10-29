@@ -22,15 +22,16 @@ for the next start of the game.
 | `old_icons` | Old Icons | 3718532983 | icons | Old |
 | `old_icons_grey` | Old Icons Grey | 3718541406 | icons | Old Grey |
 | `gauge` | Horizontal Gauge | 3716130494 | gauge | On |
+| `mirrored` | Mirrored UI | 3716234543 | bzui | Mirrored |
 
 Not switches of this list, and why:
 
 - Color Scheme Ash Protocol (3715364703): its colours are in `bzgame_init_color.cfg`,
   a file of the game's 2.0.206 that 2.0.185 does not read, and its `bzshell.cfg`
   would take the place of VRV's main menu. HUD colours are T-494's.
-- Mirrored UI and Mirrored UI No Chat No Stats: made on the game's 2.0.206
-  files, they move the HUD's boxes and gauge to the other side, where VRV's
-  own rows and bars do not follow yet (T-504).
+- Mirrored UI No Chat No Stats (3720791052): Mirrored UI with the chat box
+  and the scoreboard moved off the screen, as NO CHAT&STATS does: the Mirrored
+  UI card with NO CHAT&STATS's (`FOLDER.md`).
 - NO CHAT, NO CHAT&STATS: VRV Screen's objective box and scoreboard switches
   (T-501); their cards on this page set the same.
 - Grey Radar, BZ1 Radar: the radar styles of Ctrl+. (T-500); their cards on
@@ -78,6 +79,47 @@ that are the game's own but for comments and blank lines (2.0.185's
 multiplayer game pages among them, with the studio's header VRV does not
 publish), and 16 spare layouts the game never loads
 (`bzgame_*_<variant>.cfg`, `bzshell_loadbar.cfg`).
+
+## mirrored
+
+Mirrored UI, Workshop 3716234543. The owner's copy, `___vacuum34\Mirrored UI`,
+has the same files: the game's HUD on the other side (the base panel, the
+command menu and the radars at the right, the group icons next to the base
+panel, the objective box, the scoreboard and the weapons at the left, hull and
+ammo in Horizontal Gauge's bar, the radar grey), made on the game's 2.0.206
+files. It is the BZ1 User Interface switch's third choice (Mirrored): the two
+replace the same files. VRV carries its 10 files fixed for 2.0.185 (T-504);
+`tools/Import-Mirrored.py` makes `mirrored` from the published files and the
+game's 2.0.185 and 2.0.206 files, and records each in `mirrored.tsv` with its
+sha256 as published and as carried:
+
+- 3 as published: `bzgame_weapon.cfg` (Horizontal Gauge's with the weapons at
+  the left), `gauge1.dds` (Horizontal Gauge's) and `ihrad00.dds` (a grey
+  radar rim). They come last in VRV's list, so with Horizontal Gauge on too
+  the weapons stay at the left.
+- 5 merged onto 2.0.185's files (`git merge-file`: Mirrored UI changed
+  2.0.206's): the command menu, the group icons, the objective box, the scrap
+  gauge (Mirrored UI's grey) and the scoreboard (2.0.185's, with no backdrop
+  behind the chat). The info panel keeps 2.0.185's width.
+- `bzgame_base.cfg`: 2.0.206's base panel lights are gauges on
+  control.base.health1-3, which 2.0.185 does not have (Internal exception when
+  the base panel shows, as in BZ1 User Interface). VRV's is 2.0.185's base
+  panel in Mirrored UI's order and places: Power, 3, 2, 1, Nav at the right.
+- `bzgame_init.cfg`: 2.0.206's runs `bzgame_init_color/cursor/font/sound.cfg`,
+  which 2.0.185 does not have. VRV's is 2.0.185's own with Mirrored UI's
+  layout: its map radar, the game's cockpit radar box mirrored (2.0.185 draws
+  the radar into its box, Mirrored UI's 300 x 280 was for 2.0.206's radar
+  camera), both at the right edge at every HUD scale (Mirrored UI's XDiff 930
+  was the right edge at HUD scale 2 only), its target view (20 pixels higher:
+  VRV's bar under it touched the objective box at HUD scale 2) and grey radar;
+  Mirrored UI's `game.teamcolors 2` is left out (2.0.185 does not know the
+  command when the file runs: "Unknown command" in the console, nothing set).
+
+VRV's rows on the command menu go to the right edge with it
+(`src/shared/RuntimeData.h` RightRows), the jet's and shield's bands above
+the bars (`src/shared/GaugeHud.h`). NO CHAT or NO CHAT&STATS's cards with it
+write the game's own scoreboard with a part hidden (`src/shared/HudBoxes.h`):
+the part still shown stands where the game has it.
 
 ## less_sound
 
@@ -303,7 +345,7 @@ Old Icons Grey, Workshop 3718541406. As Old Icons.
 
 ## gauge
 
-Horizontal Gauge, Workshop 3716130494. Its `bzgame_weapon.cfg` (the 2.0.185 file with the gauge moved) and `gauge1.dds` as published. VRV's jet and shield bars stay where the round gauge was.
+Horizontal Gauge, Workshop 3716130494. Its `bzgame_weapon.cfg` (the 2.0.185 file with the gauge moved) and `gauge1.dds` as published. VRV's jet and shield bands lie above its bars (T-504, `src/shared/GaugeHud.h`).
 
 | File | Published as | sha256 (12) | Bytes |
 |---|---|---|---|

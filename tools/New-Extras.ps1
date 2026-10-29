@@ -16,6 +16,8 @@ choice under the game's names (ExtrasHost.cpp), by the list vrv_extras.txt:
 BZ1 User Interface (extras\bzui, tools\Import-BZui.py) comes first, every
 file of its folders as it is: a name twice goes to the list's later line
 (Extras.h Wanted), so a small mod's choice takes the place of BZui's file.
+Mirrored UI (extras\mirrored, tools\Import-Mirrored.py, the same switch's
+third choice) comes last: its weapon panel wins Horizontal Gauge's.
 Most files go as they are. Old Icons' TGAs become DDS (the game asks for
 icon_<unit>.dds), each mip a box of four, the pixels as they were
 (R8G8B8A8_UNORM). Basic Cursor was made for the game's 2.0.206 files
@@ -44,6 +46,7 @@ $Sets = @(
 	[pscustomobject]@{ Switch = 'icons'; Choice = 2; Folder = 'old_icons'; Tag = 'old' }
 	[pscustomobject]@{ Switch = 'icons'; Choice = 3; Folder = 'old_icons_grey'; Tag = 'oldgrey' }
 	[pscustomobject]@{ Switch = 'gauge'; Choice = 1; Folder = 'gauge'; Tag = 'gauge' }
+	[pscustomobject]@{ Switch = 'bzui'; Choice = 2; Folder = 'mirrored'; Tag = 'mirror'; Whole = $true }
 )
 # The 2.0.185 game's cursor (bzgame_init.cfg): its frames and hotspot.
 $CursorFrame = 32; $CursorSheet = 4; $CursorHotX = 5; $CursorHotY = 10

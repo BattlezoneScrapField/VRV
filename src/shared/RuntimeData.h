@@ -221,12 +221,32 @@ inline std::ptrdiff_t StockPanels(const std::string& text) {
     const std::regex anchor(kSTOCK_PANEL_END);
     return std::distance(std::sregex_iterator(text.begin(),text.end(),anchor),std::sregex_iterator());
 }
+// The game's panel at the right edge (Mirrored UI, T-504: Geom("RIGHT") on
+// the CommandPanel, its rows right in it): VRV's rows at the right edge too,
+// by the panel's own Pos (the game's at 10, 86).
+inline std::string RightRows(const std::string& text, const std::string& additions) {
+    const size_t panel=OnlyBlock(text,kFIXED_PANEL);
+    if(panel==text.npos) return additions;
+    const size_t close=ClosingBrace(text,panel), child=text.find("CreateControl(",panel);
+    if(!std::regex_search(text.substr(panel,(child<close?child:close)-panel),std::regex(R"vrv(Geom(etry)?\(\s*"RIGHT"\s*\))vrv"))) return additions;
+    int px=0,py=0;
+    if(!OwnPair(text,panel,"Pos",px,py)) throw std::runtime_error("unsupported command panel");
+    std::string rows;
+    size_t from=0;
+    const std::regex place(R"vrv(Pos\(10, (\d+)\); Size\(230, 16\);)vrv");
+    for(auto it=std::sregex_iterator(additions.begin(),additions.end(),place);it!=std::sregex_iterator();++it) {
+        rows+=additions.substr(from,static_cast<size_t>(it->position())-from)+"Geom(\"RIGHT\"); Pos("+std::to_string(px)+", "+
+            std::to_string(std::stoi((*it)[1].str())+py-86)+"); Size(230, 16);";
+        from=static_cast<size_t>(it->position()+it->length());
+    }
+    return rows+additions.substr(from);
+}
 // VRV's rows for the game's command panel at hand: the mission runs them on
 // the panel the HUD made (WorkshopBootstrap EnsureWorkshopRuntimeUi).
 inline std::string CommandRows(const std::string& original, const std::string& additions) {
     const auto text=Join(Lines(original));
     const auto count=StockPanels(text);
-    if (count==1) return additions;
+    if (count==1) return Bounded(RightRows(text,additions));
     if (count==0) return Bounded(FixedRows(text,additions));
     throw std::runtime_error("unsupported command panel");
 }
@@ -248,7 +268,7 @@ inline std::string ProjectCommand(const std::string& original, const std::string
     if (count!=1) throw std::runtime_error("unsupported command panel");
     const std::regex anchor(kSTOCK_PANEL_END);
     std::smatch match; std::regex_search(text,match,anchor);
-    text.insert(static_cast<size_t>(match.position()+match.length()),"\r\n"+additions);
+    text.insert(static_cast<size_t>(match.position()+match.length()),"\r\n"+RightRows(text,additions));
     return Bounded(std::move(text));
 }
 // The game's taunt switch on the Esc Play page, named for what it does in

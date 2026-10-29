@@ -1007,16 +1007,17 @@ if ($RadarStyles.Count -lt 3 -or $RadarStyles[1] -ne 'Grey' -or $RadarStyles[2] 
 # a tab each). A card's two radio buttons set Var to Off or On (Also: a
 # command its On runs too); Open: a button to that page instead; neither:
 # a line where the mod is.
-$ExtrasPages = @('Look and sound', 'Radar, boxes, more')
+$ExtrasPages = @('HUD and look', 'Sound, radar, more')
 $ExtrasCards = @(
 	[pscustomobject]@{ Page = 0; Key = 'bzui'; Name = 'BZ1 User Interface'; Line = "BZ1's look, menus and HUD"; Var = 'vrv.extras.bzui'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'mirrored'; Name = 'Mirrored UI'; Line = 'the HUD on the other side'; Var = 'vrv.extras.bzui'; Off = 0; On = 2 }
 	[pscustomobject]@{ Page = 0; Key = 'gauge'; Name = 'Horizontal Gauge'; Line = 'hull and ammo in a bar'; Var = 'vrv.extras.gauge'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 0; Key = 'cursor'; Name = 'Basic Cursor'; Line = 'a plain arrow'; Var = 'vrv.extras.cursor'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 0; Key = 'blackout'; Name = 'Blackout Background'; Line = "the menus' backgrounds black"; Var = 'vrv.extras.blackout'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 0; Key = 'grey_icons'; Name = 'Grey Group Icons'; Line = 'F1-F10 icons in grey'; Var = 'vrv.extras.icons'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 0; Key = 'old_icons'; Name = 'Old Icons'; Line = 'the first F1-F10 icons'; Var = 'vrv.extras.icons'; Off = 0; On = 2 }
 	[pscustomobject]@{ Page = 0; Key = 'old_icons_grey'; Name = 'Old Icons Grey'; Line = 'the first icons in grey'; Var = 'vrv.extras.icons'; Off = 0; On = 3 }
-	[pscustomobject]@{ Page = 0; Key = 'less_sound'; Name = 'Less Sound'; Line = 'many sounds silent'; Var = 'vrv.extras.lesssound'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 1; Key = 'less_sound'; Name = 'Less Sound'; Line = 'many sounds silent'; Var = 'vrv.extras.lesssound'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 1; Key = 'grey_radar'; Name = 'Grey Radar'; Line = 'the cockpit radar grey'; Var = 'vrv.extras.radar'; Off = 0; On = 1 }
 	[pscustomobject]@{ Page = 1; Key = 'bz1_radar'; Name = 'BZ1 Radar'; Line = "BZ1's green radar"; Var = 'vrv.extras.radar'; Off = 0; On = 2 }
 	[pscustomobject]@{ Page = 1; Key = 'no_chat'; Name = 'NO CHAT'; Line = 'no objective and chat box'; Var = 'vrv.boxes.objective'; Off = 1; On = 0 }
@@ -1792,7 +1793,7 @@ function Write-EscapeExtras([string]$Path) {
 		}
 		W "`t`t} // Page$p"
 	}
-	& $title "Note" 296 "Radar: its colours at once, its rim from the next start. NO CHAT&STATS hides the chat box too. Horizontal Gauge: VRV's bars stay by the corner." $null "TINY"
+	& $title "Note" 296 "Radar: its colours at once, its rim from the next start. NO CHAT&STATS hides the chat box too. BZ1 UI or Mirrored UI, not both." $null "TINY"
 	& $title "Sources" 306 "The mods: vacuum34's on the Workshop, as published, fixed for this game where they need it (VRV's extras\SOURCES.md, extras\FOLDER.md)." $null "TINY"
 	W "`t}"
 	W "}"

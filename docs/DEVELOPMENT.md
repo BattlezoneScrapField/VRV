@@ -208,6 +208,18 @@ file the mission runs (a cut line, an unknown control class) stops that file
 and leaves the HUD without its gauges and units: read the game's log for
 `Error!` and `Unknown control class` before anything else.
 
+Mirrored UI (T-504) is the same switch's third choice, `extras\mirrored`
+made by `tools\Import-Mirrored.py` (same arguments; it uses Import-BZui's
+merge) and recorded in `extras\mirrored.tsv`. Its command menu is the game's
+with `Geom("RIGHT")`: VRV's rows go to the right edge with it (`RuntimeData.h`
+RightRows); its hull and ammo bars lie at the bottom's middle (as Horizontal
+Gauge's), and StatusBars puts the bands above them (`GaugeBars::across`).
+The HUD in the game without the card: `VRV_SCENARIO=hudtarget` (a target
+ahead, a screenshot of its view and bars) with `extras\mirrored` copied into
+a folder of the profile's `addon`. The game caps the HUD scale by the
+window: in the owner's 1914 x 1055 window launch.ini's 3.0 draws at 2.0
+(VRV.log `UI scale 2.00 (launch.ini 3.00)`).
+
 `tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
 steps, keys, the file, the click map) in the debug and the release build
 and checks `vrv_hud_tuner.cfg` against it: the file is what

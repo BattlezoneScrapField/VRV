@@ -31,6 +31,7 @@ $Size = 256
 # none: the whole picture).
 $Previews = @(
 	[pscustomobject]@{ Key = 'bzui'; Source = 'BZ1 User Interface\mod.png' }
+	[pscustomobject]@{ Key = 'mirrored'; Source = 'Mirrored UI\prev1.png' }
 	[pscustomobject]@{ Key = 'gauge'; Source = 'Horizontal Gauge\prev1.png' }
 	[pscustomobject]@{ Key = 'cursor'; Source = 'Basic Cursor\prev1.png' }
 	[pscustomobject]@{ Key = 'blackout'; Source = 'Blackout Background\prev1.png' }

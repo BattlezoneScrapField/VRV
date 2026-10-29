@@ -2,6 +2,21 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Mirrored UI** (T-504): vacuum34's mirrored HUD (Workshop 3716234543)
+  as the BZ1 User Interface switch's third choice, a card of its own on the
+  VRV Extras page (tabs now *HUD and look*, *Sound, radar, more*): the base
+  panel, the command menu and the radars at the right, the weapons, the
+  objective box and the scoreboard at the left, hull and ammo in a bar at the
+  bottom's middle. Made on the game's 2.0.206 files, it is carried fixed for
+  2.0.185 (`tools\Import-Mirrored.py`, `extras\mirrored.tsv`): 2.0.185's own
+  `bzgame_init.cfg` and base panel with Mirrored UI's layout (no 2.0.206
+  init files, no control.base.health1-3), the radars at the right edge at
+  every HUD scale (XMult 1; its XDiff 930 was the edge at scale 2 only),
+  the other files merged onto 2.0.185's. VRV's command rows (AutoDeploy,
+  Hunt...) follow the menu to the right edge (`RuntimeData.h` RightRows),
+  and by lying hull and ammo bars at the bottom's middle (Mirrored UI's and
+  Horizontal Gauge's) the jet's and shield's bands lie above them
+  (`GaugeHud.h`) instead of by the corner, where Mirrored UI's radar is.
 - **vacuum34's mods with pictures** (T-495): the VRV Extras page (Esc >
   Play > Screen >> > Extras >>) shows each of vacuum34's mods VRV carries as
   a card with the picture the owner made for its Workshop page, on two tabs:

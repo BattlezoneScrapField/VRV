@@ -74,6 +74,18 @@ int main(int argc,char** argv) {
         const auto rowsOnly=CommandRows(fixed,own);
         Check(rowsOnly.find("Pos(2, 114); Size(170, 16);")!=rowsOnly.npos && rowsOnly.find("CommandPanelItemBG2")==rowsOnly.npos && rowsOnly.find("CommandPanel\"")==rowsOnly.npos);
         Check(CommandRows(panel,own)==own);
+        // The game's panel at the right edge (Mirrored UI, T-504): VRV's rows
+        // there too, by the panel's Pos; the game's own panel keeps them.
+        const std::string gamePanel="CreateControl(\"CommandPanel\", \"STATIC\")\n{\n\tPos(10, 86);\n\tSize(185, 209);\n\tCreateControl(\"Cancel\", \"CommandPanelButton\") { Pos(0, 0); }\n"
+            "\tOnEvent(\"PressCommand0\")\n\t{\n\t\tCmd(\"control.command.item0.trigger\");\n\t}\n}\n";
+        const std::string right=std::regex_replace(gamePanel,std::regex("\tPos\\(10, 86\\);"),"\tPos(0, 90);\n\tGeom(\"RIGHT\");");
+        Check(CommandRows(gamePanel,own)==own && ProjectCommand(gamePanel,own).find("Pos(10, 177); Size(230, 16);")!=std::string::npos);
+        const auto rightRows=CommandRows(right,own);
+        Check(rightRows.find("Geom(\"RIGHT\"); Pos(0, 181); Size(230, 16);")!=rightRows.npos && rightRows.find("Geom(\"RIGHT\"); Pos(0, 283); Size(230, 16); Style(\"TRANSPARENT\");")!=rightRows.npos &&
+            rightRows.find("Pos(10,")==rightRows.npos);
+        const auto rightPanel=ProjectCommand(right,own);
+        Check(rightPanel.find("Geom(\"RIGHT\"); Pos(0, 181); Size(230, 16);")!=rightPanel.npos && rightPanel.find("Pos(10, 177)")==rightPanel.npos);
+        Reject([&]{CommandRows(std::regex_replace(right,std::regex("\tPos\\(0, 90\\);\n"),""),own);});
         Reject([&]{CommandRows(panel+panel,own);});
         Reject([&]{ProjectCommand(fixed,"CreateControl(\"VrvCommand5\", \"STATIC\") { Pos(10, 180); Size(230, 16); }\n");});
         Reject([&]{ProjectCommand(std::regex_replace(fixed,std::regex("BG_RightCap"),"BG_Other"),own);});

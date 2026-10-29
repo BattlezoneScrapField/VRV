@@ -6,7 +6,7 @@ every entry of it and where VRV has it. A player finds them all on one
 page: Esc > Play > Screen >> > Extras >> (VRV Extras), a card a mod with
 the picture the owner made for its Workshop page (`tools/New-ModPreviews.ps1`,
 `extras/previews`), its switch on the card or a button to its own page.
-The cards' two tabs: *Look and sound*, and *Radar, boxes, more*.
+The cards' two tabs: *HUD and look*, and *Sound, radar, more*.
 `tools/Test-Extras.ps1` holds this list to the folder (29.10.2026).
 
 | Entry | What it is | In VRV |
@@ -57,8 +57,8 @@ The cards' two tabs: *Look and sound*, and *Radar, boxes, more*.
 | `Dot Reticles Tiny_building` | the owner's working files of Dot Reticles Tiny | its published mod's line (VRV Crosshair) |
 | `_MAPPACK1` | Vacuum Map Pack 1: the owner's 10 maps (`vacuum34`, its Workshop version), Chillzone, the pack's picture | Extras card Vacuum Map Pack: the 10 maps in Instant Action and MPI (`mod/Data/Maps`, `vac34_maps`, T-435); Chillzone is T-493's |
 | `map1_backup` | the owner's backup of a map in the making (VSR: Greenyard, its terrain pictures) | not carried: not published, not in the map pack |
-| `Mirrored UI` | the HUD's boxes and gauges on the other side (Workshop 3716234543) | not yet: made on the game's 2.0.206 files; carried fixed for 2.0.185 as BZui was, and VRV's bars, rows and boxes following it, is a ticket of its own (T-504) |
-| `Mirrored UI No Chat No Stats` | Mirrored UI with NO CHAT&STATS (Workshop 3720791052) | with Mirrored UI (T-504); NO CHAT&STATS is its Extras card |
+| `Mirrored UI` | the HUD's boxes and gauges on the other side (Workshop 3716234543) | Extras card Mirrored UI (`extras/mirrored`, fixed for 2.0.185, T-504; the BZ1 User Interface switch's third choice) |
+| `Mirrored UI No Chat No Stats` | Mirrored UI with NO CHAT&STATS (Workshop 3720791052) | the Extras cards Mirrored UI and NO CHAT&STATS together |
 | `Color Scheme Ash Protocol` | the interface's colours dark and grey (Workshop 3715364703) | not yet: its colours are in 2.0.206's `bzgame_init_color.cfg`; it becomes a colour scheme of T-494's HUD colours |
 | `_BZui` | the owner's working copies of BZ1 User Interface and VACUI: versions 0.1 to 0.7 as zips | the published BZ1 User Interface is newer (its card) |
 | `_VACUI_build` | the owner's VACUI working build: group icons, the colorize sheets, reticles 0.6 | its reticles are pack 0.6 (VRV Crosshair); the rest is in BZ1 User Interface |

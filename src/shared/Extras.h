@@ -10,7 +10,9 @@
 // sounds are not carried: VRV writes the silence itself. BZ1 User Interface
 // (T-496) is the owner's whole look of the menus and the HUD, made for the
 // game's 2.0.206 and carried as fixed for 2.0.185 (tools/Import-BZui.py,
-// extras\SOURCES.md).
+// extras\SOURCES.md); Mirrored UI (T-504, tools/Import-Mirrored.py) is the
+// game's HUD on the other side, the same switch's third choice: the two
+// replace the same files.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,7 +27,7 @@ namespace vrv { namespace extras {
 // on the page and its choices' buttons, the first the game's own.
 struct Switch { const char *name, *title, *choices[4]; };
 static const Switch kSWITCHES[] = {
-	{ "bzui", "BZ1 User Interface: BZ1's look for the menus and the HUD", { "Off", "On" } },
+	{ "bzui", "BZ1 User Interface or Mirrored UI: the owner's look for the HUD", { "Off", "On", "Mirrored" } },
 	{ "lesssound", "Less Sound: many of the game's sounds silent, some replaced", { "Off", "On" } },
 	{ "blackout", "Blackout Background: the menus' backgrounds black", { "Off", "On" } },
 	{ "cursor", "Basic Cursor: a plain arrow, no animation", { "Off", "On" } },
@@ -171,7 +173,9 @@ static inline std::string Silence(const File &f)
 // The copies the choices want, by the game's name (lower case: the game's
 // names know no case): a file of each switch at its choice. A name twice
 // goes to the list's later file: BZ1 User Interface's come first, so a small
-// switch's choice (its cursor, its icons) takes the place of BZui's file.
+// switch's choice (its cursor, its icons) takes the place of BZui's file;
+// Mirrored UI's come last, so its weapon panel stays with Horizontal
+// Gauge on (the gauge's is the one at the right, under Mirrored UI's radar).
 static inline std::string Lower(std::string name)
 {
 	for(char &c : name) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
