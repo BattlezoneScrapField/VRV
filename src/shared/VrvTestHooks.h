@@ -644,12 +644,31 @@ static inline void VrvTestKill(int Turn, int TPS)
 }
 
 // wave: see the list at the top.
-static inline void VrvTestWave(int Turn, int TPS)
+static inline void VrvTestWave(int Turn, int TPS, bool Classic = false)
 {
 	static int s_First = -1;
 	static Handle s_Unit = 0;
 	if(s_First < 0)
+	{
 		s_First = Turn;
+		if(Classic) {
+			// Private reference evidence only: use the installed resource,
+			// never redistribute the original game sound in the repository.
+			for(const char *name : {"ordin_a.wav", "vrv_classic_pass.wav"}) {
+				size_t length = 0;
+				LoadFile(name, nullptr, length);
+				if(!length || length > 4 * 1024 * 1024) continue;
+				std::vector<char> bytes(length);
+				if(!LoadFile(name, bytes.data(), length)) continue;
+				char path[512] = ""; size_t size = 0; FILE *file = nullptr;
+				if(getenv_s(&size, path, sizeof(path), "VRV_SIGNAL_DIR") == 0 && path[0] &&
+					strcat_s(path, "\\") == 0 && strcat_s(path, name) == 0 && fopen_s(&file, path, "wb") == 0 && file) {
+					fwrite(bytes.data(), 1, length, file); fclose(file);
+					VrvLog("TEST classic blast: installed %s bytes %u", name, static_cast<unsigned>(length));
+				}
+			}
+		}
+	}
 	const int kROUNDS = 5;
 	const int since = Turn - s_First - 4 * TPS, round = since / (8 * TPS), at = since % (8 * TPS);
 	if(since < 0)
@@ -674,7 +693,7 @@ static inline void VrvTestWave(int Turn, int TPS)
 	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
 	const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
 	// Ahead and right of the player, in metres.
-	const float place[kROUNDS][2] = { { 0.0f, -150.0f }, { 0.0f, 450.0f }, { -100.0f, -80.0f }, { 330.0f, 0.0f }, { 260.0f, 0.0f } };
+	const float place[kROUNDS][2] = { { 0.0f, Classic ? -30.0f : -150.0f }, { 0.0f, 450.0f }, { -100.0f, -80.0f }, { 330.0f, 0.0f }, { 260.0f, 0.0f } };
 	static Vector s_Push(0.0f, 0.0f, 0.0f);
 	if(at == 0)
 	{
@@ -944,6 +963,10 @@ static inline void VrvTestScenario(int Turn, int TPS)
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "blast") && !IsNetworkOn() && TPS > 0) {
+			VrvTestWave(Turn, TPS, true);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "doppler") && !IsNetworkOn() && (TPS > 0)) {
 			VrvTestDoppler(Turn, TPS);
 			return;

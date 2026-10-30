@@ -680,6 +680,9 @@ bool PrepareWorkshopRuntimeData()
         }
         const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
         for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
+        // The classic destruction passage's copy of the installed sound, with
+        // room above it for its Doppler rise (ClassicWrecks.h, T-519).
+        ProjectClassicPassage(projected,ReadRadioResource);
         lap("radio");
         // Craft deaths: ship bits that bounce like confetti, a harder kick (RuntimeFx.h).
         const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
