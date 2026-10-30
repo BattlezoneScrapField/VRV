@@ -22,6 +22,14 @@
 //         spinning probe that shows which axes GetOmega uses.
 //   hitflash  the VRV Screen effects: hits at several strengths and
 //         colours, a repair pod and an ammo pod, every 6 s.
+//   wave  explosion sound waves (ExplosionWave.h): an enemy craft at a time,
+//         built round the player and killed 3 s later, one every 8 s: 150 m
+//         on the left, 450 m on the right, 128 m behind on the left, a scout
+//         from 330 m ahead driving at the player, and a tank 260 m ahead with
+//         the player pushed at it at 40 m/s. VRV.log has each "TEST wave"
+//         kill (with the wall clock, for a recording of the speakers) and the
+//         "Wave:" line when its front arrives; done.txt in VRV_SIGNAL_DIR
+//         when all are heard.
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
@@ -36,6 +44,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
+#include <sys/timeb.h>
 #include <vector>
 #include <AiCmds.h>
 #include "VrvLog.h"
@@ -631,6 +640,82 @@ static inline void VrvTestKill(int Turn, int TPS)
 	}
 }
 
+// wave: see the list at the top.
+static inline void VrvTestWave(int Turn, int TPS)
+{
+	static int s_First = -1;
+	static Handle s_Unit = 0;
+	if(s_First < 0)
+		s_First = Turn;
+	const int kROUNDS = 5;
+	const int since = Turn - s_First - 4 * TPS, round = since / (8 * TPS), at = since % (8 * TPS);
+	if(since < 0)
+		return;
+	if(round >= kROUNDS)
+	{
+		if(since == kROUNDS * 8 * TPS + 2 * TPS)
+		{
+			VrvLog("TEST wave: done");
+			char dir[512] = "";
+			size_t size = 0;
+			FILE *file = nullptr;
+			if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] && (strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file)
+				fclose(file);
+		}
+		return;
+	}
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	Matrix pm;
+	GetPosition(me, pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
+	// Ahead and right of the player, in metres.
+	const float place[kROUNDS][2] = { { 0.0f, -150.0f }, { 0.0f, 450.0f }, { -100.0f, -80.0f }, { 330.0f, 0.0f }, { 260.0f, 0.0f } };
+	static Vector s_Push(0.0f, 0.0f, 0.0f);
+	if(at == 0)
+	{
+		const float x = pm.posit.x + f.x * place[round][0] + r.x * place[round][1];
+		const float z = pm.posit.z + f.z * place[round][0] + r.z * place[round][1];
+		const char *odf = (round == 3) ? (DoesODFExist("fvscout") ? "fvscout" : "ivscout") : (DoesODFExist("fvtank") ? "fvtank" : "ivtank");
+		const Vector back(-f.x, 0.0f, -f.z);
+		s_Unit = BuildObject(odf, 2, Matrix(Vector(-r.x, 0.0f, -r.z), up, back, Vector(x, TerrainFindFloor(x, z) + 3.0f, z)));
+		if(s_Unit)
+		{
+			SetIndependence(s_Unit, 0);
+			// The scout drives at the player; the rest stay where they are.
+			if(round == 3)
+				Goto(s_Unit, me, 1);
+			else
+				Stop(s_Unit, 1);
+		}
+		s_Push = Vector(f.x * 40.0f, 0.0f, f.z * 40.0f);
+		VrvLog("TEST wave: %s %d at %.0f m ahead, %.0f m right", odf, s_Unit, place[round][0], place[round][1]);
+	}
+	// The last round pushes the player at 40 m/s at the explosion, from half
+	// a second before it until its front has passed.
+	if((round == 4) && (at >= 5 * TPS / 2) && (at < 5 * TPS))
+		SetVelocity(me, s_Push);
+	if(!s_Unit || !IsAround(s_Unit))
+		return;
+	if(at == 3 * TPS)
+	{
+		Vector p(0.0f, 0.0f, 0.0f), camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
+		GetPosition(s_Unit, p);
+		GetCameraPosition(camera, dir);
+		const Vector v = GetVelocity(s_Unit);
+		const float dx = p.x - camera.x, dy = p.y - camera.y, dz = p.z - camera.z, d = sqrtf(dx * dx + dy * dy + dz * dz);
+		// Wall clock (ms since 1970) to find the kill in a recording of the
+		// speakers.
+		__timeb64 clock;
+		_ftime64_s(&clock);
+		VrvLog("TEST wave: kill %d at t %.2f, wall %lld.%03u, %.0f m from the camera, its front due %.2f s later, craft %.1f m/s, player %.1f m/s",
+			round, (float)GetTime(), (long long)clock.time, (unsigned)clock.millitm, d, d / 343.0f,
+			sqrtf(v.x * v.x + v.y * v.y + v.z * v.z), sqrtf(GetVelocity(me).x * GetVelocity(me).x + GetVelocity(me).z * GetVelocity(me).z));
+		Damage(s_Unit, me, 10 * GetMaxHealth(s_Unit) + 1);
+	}
+}
+
 // Isolated native-weapon experiment. Only build.cmd test contains this code;
 // it never changes weapon/mine definitions or consumes player craft ammo.
 static inline void VrvTestMineFire(int Turn,int TPS)
@@ -825,6 +910,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "names") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestNames(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wave") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestWave(Turn, TPS);
 			return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "hitflash") && !IsNetworkOn() && (TPS > 0))

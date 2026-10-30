@@ -1,0 +1,101 @@
+# The explosion's sound wave (T-491)
+
+The owner remembers BZ2 explosions as a wave of sound that came at the player
+from the explosion's side ("Doppler effect", reference clip
+`9026-9312.mp4`, titled "Explosion Doppler Effect (1.2)"), and the community
+saying that 1.3 broke it. This page records what the engines did and do, and
+what VRV adds.
+
+## BZ2 1.0 to 1.3: DirectSound 3D
+
+The 1.3 `bzone.exe` (2011, UEP install) plays through DirectSound 8 with a 3D
+listener: its strings include `Audio: DirectSound8 setup complete`,
+` - 3D Audio is OFF because DirectSound3DListener unavailable`,
+` -- AUTO-DISABLING 3D Audio, as soundcard can't handle!`,
+`options.audio.audioUse3D`, `options.audio.audioUseEAX` and
+`options.audio.audioloc3d`; GBD's command line notes still list `/audioloc`
+(hardware or software buffers) and `/nods3d` (2D sound only). On the sound
+cards of 1999 to 2006 a DirectSound 3D buffer was mixed by the card (A3D,
+EAX, Sensaura): head-related filtering put a sound on its side, and DirectSound
+applied a Doppler factor from the buffer's and the listener's velocities.
+Windows Vista removed hardware DirectSound; 3D buffers are mixed in software
+since, without the card's filtering. That is the "1.3 broke it" the owner
+quotes: the code stayed, the hardware path under it went away.
+
+The 1.2 clip (9.6 s, 48 kHz stereo) shows what that sounded like: the
+explosion of a tank on the left is 4 to 6 dB louder on the left channel for
+a second, a notch near 5 to 6 kHz sweeps through the noise (the filtering of
+a moving source), and falling tones follow the explosion (a moving source
+passing, Doppler). No travel delay can be measured in a clip that short.
+
+## BZCC 2.0.185: XAudio2 and X3DAudio
+
+`battlezone2.exe` imports `X3DAudio1_7.dll` (`X3DAudioInitialize`,
+`X3DAudioCalculate`) and creates XAudio2 voices (`Failed to create XAudio2
+SourceVoice`). `bz2r_res/config/GamePrefs.ini` sets the 3D range:
+
+| key | value | note in the file |
+|---|---|---|
+| `explosionMaxDist` | 225.0 | "must be between 2.0f and 250.0f" |
+| `CurveDistanceScaler` | 220.0 | "the max range at which 3D audio is hearable" |
+| `DopplerScaler` | 1.1 | "adjustable only in private testing builds" |
+| `UseListenerCone` | false | |
+
+and the Esc menu's "3D Sound (if supported)" switch is commented out
+(`config/escape/bzescape_sound.cfg`). An explosion's sound starts the moment
+it happens, with no travel time, and past about 225 m it is silent: a tank
+blowing up 450 m away makes no sound at all.
+
+## What VRV does
+
+`src/shared/ExplosionWave.h` (the arithmetic) and `ClassicWrecks.cpp` (the
+sounds). A craft's death (`ObjectKilled`), a destroyed building's removal and
+a classic wreck's end (`DeleteObject`) send out a front at 343 m/s from where
+it happened, with the dead object's velocity. Each turn the front's radius is
+compared with the camera's distance, so a camera flying at the explosion
+meets it sooner. When it arrives:
+
+- nearer than 40 m: nothing (the explosion's own sound is enough);
+- 40 to 225 m: the pressure wave `vrv_blast_wave1/2.wav` after the game's own
+  sound, volume 0.32 to 0.12;
+- 225 to 1400 m: the rumble `vrv_far_boom1/2.wav`, where the game plays
+  nothing, volume 0.35 to 0.05, deeper the farther.
+
+It is panned to the explosion's side and pitched by the Doppler factor
+`(c + listener speed toward it) / (c - source speed toward the listener)`,
+and while it plays `SetPan` and `SetRate` keep it on its side and pitch as the
+camera turns and moves. Sound only, on each machine for its own camera: no
+game state, no random numbers, nothing saved (lockstep safe).
+
+Two SDK facts this needed: `GetPosition` gives (0, 0, 0) for an object in
+`ObjectKilled` and `DeleteObject` (the first in-game run had every wave at the
+map's origin, the rumble before T-491 too), `GetPosition2` does not; and
+`SetRate` takes 0 to 44100, so the pressure wave is recorded a quarter higher
+and played at 35280, leaving room for a source coming closer
+(`tools/New-DistantBoom.py`).
+
+## Evidence
+
+`tools/Test-ClassicWrecks.ps1` runs the production code with a moving camera:
+arrival at the speed of sound, side, Doppler up for a source coming closer,
+the pan following a camera turned round, a camera flying at the explosion
+meeting the front at 0.87 s instead of 1 s, buildings, pilots and visual
+worlds.
+
+In the game (30.10.2026, `build.cmd test`, `VRV_SCENARIO=wave`, PLAY NOW;
+harness and run in `.saipen/evidence/T-491`), VRV.log:
+
+| kill | distance | heard after (front due) | band, side | Doppler |
+|---|---|---|---|---|
+| tank on the left | 130 m | 0.40 s (0.38) | wave, ahead-left | 1.000 |
+| tank on the right | 477 m, player moving away at 22 m/s | 1.50 s (1.39 at the kill) | rumble, right | 0.935 |
+| tank behind on the left | 157 m | 0.50 s (0.46) | wave, left, behind | 0.973 |
+| scout driving at the player | 266 m | 0.80 s (0.77) | rumble, ahead | 1.022 |
+| tank ahead, player pushed at it at 40 m/s | 208 m | 0.55 s (0.61 if standing) | wave, ahead | 1.111 |
+
+A WASAPI loopback recording of the same run (`analyse_loopback.py`): for the
+tank 477 m on the right the game plays nothing at the kill, and the rumble
+starts 1.37 s after it (the recording starts about 0.13 s early against the
+wall clock), the right channel 11.7 dB louder than the left; for the tank
+behind on the left the left channel becomes 6 to 9 dB louder from the wave's
+arrival on.

@@ -2,6 +2,20 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Explosion sound wave** (T-491, `src/shared/ExplosionWave.h`,
+  `docs/EXPLOSION_WAVE.md`): BZCC plays an explosion's sound at once and not
+  at all past about 225 m (XAudio2/X3DAudio, `explosionMaxDist`); BZ2's
+  DirectSound 3D on the hardware of its time put it on its side with a
+  Doppler shift. A craft's death, a destroyed building and a wreck's end
+  now send a front at the speed of sound: when it reaches the camera a
+  pressure wave (40-225 m, after the game's own sound) or a deep rumble
+  (225-1400 m) plays from the explosion's side, Doppler shifted by the
+  source's and the camera's speed, and follows the camera's turns while it
+  plays. The rumble before this came from the map's origin: `GetPosition`
+  gives (0, 0, 0) in `DeleteObject`, `GetPosition2` is the SDK's call for
+  objects that just blew up. Checked in the game with a recording of the
+  speakers (`VRV_SCENARIO=wave`, `.saipen/evidence/T-491`).
+
 - **IFace text limit** (T-513, `src/shared/IFaceText.h`): an
   `IFace_SetString` value of 128 characters or more ends the game with no
   line in its log and no Windows error report. Ctrl+. > HUD colours > Std

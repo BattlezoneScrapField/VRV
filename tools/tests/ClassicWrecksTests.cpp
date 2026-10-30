@@ -77,15 +77,23 @@ bool GetObjInfo(Handle h,int,char out[64]) {
     strcpy_s(out,64,it->second.cfg.c_str());return true;
 }
 bool DoesFileExist(const char*) {return wreckFile;}
-bool IsCraftButNotPerson(Handle) {return true;}
+// Kinds by name in the fixture: "ib..." a building, "pilot" a person, the
+// rest craft.
+static bool Named(Handle h,const char* prefix) {const auto it=bodies.find(h);return it!=bodies.end()&&!_strnicmp(it->second.cfg.c_str(),prefix,strlen(prefix));}
+bool IsBuilding(Handle h) {return Named(h,"ib");}
+bool IsPerson(Handle h) {return Named(h,"pilot");}
+bool IsCraftButNotPerson(Handle h) {return !IsBuilding(h)&&!IsPerson(h);}
 static bool network=false;
 static bool deadHealth=false;
 bool IsNetworkOn() {return network;}
 long GetCurHealth(Handle) {return deadHealth?0:1;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
-void GetPosition(Handle h,Vector& p) {p=bodies.at(h).p;}
+// In ObjectKilled and DeleteObject the game's GetPosition gives (0, 0, 0)
+// for the object going (seen in play, T-491); GetPosition2 finds it.
+static Handle leaving=0;
+void GetPosition(Handle h,Vector& p) {p=(h==leaving)?Vector():bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}
-void GetPosition2(Handle h,Vector& p) {GetPosition(h,p);}
+void GetPosition2(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition2(Handle h,Matrix& m) {GetPosition(h,m);}
 Vector GetVelocity(Handle h) {return bodies.at(h).v;}
 Vector GetOmega(Handle h) {return bodies.at(h).w;}
@@ -114,10 +122,22 @@ void VrvLog(const char* format,...) {
 }
 static bool Logged(const char* text) {for(const auto& line:logs) if(line.find(text)!=std::string::npos) return true;return false;}
 static Vector cameraPos,cameraDir(0,0,1);
-struct Played {std::string name;float volume,pan,rate,time;};
+// Each sound keeps its start and its latest pan and rate; it plays for its
+// length as the game does (blast waves 1.6 s, rumbles 4 s).
+struct Played {std::string name;float volume,pan,rate,time;int sound;};
 static std::vector<Played> played;
 void GetCameraPosition(Vector& p,Vector& d) {p=cameraPos;d=cameraDir;}
-int StartAudio2D2(const char* name,float volume,float pan,float rate,bool,bool,bool,bool) {played.push_back({name,volume,pan,rate,now});return 1;}
+int StartAudio2D2(const char* name,float volume,float pan,float rate,bool,bool,bool,bool) {
+    const int sound=static_cast<int>(played.size())+1;played.push_back({name,volume,pan,rate,now,sound});return sound;
+}
+static Played* Sound(int h) {return (h>0&&h<=static_cast<int>(played.size()))?&played[h-1]:nullptr;}
+bool IsAudioPlaying(int& h) {
+    const Played* p=Sound(h);
+    if(p&&now<p->time+(p->name.find("blast")!=std::string::npos?1.6f:4.0f)) return true;
+    h=0;return false;
+}
+void SetPan(int h,float pan) {if(Played* p=Sound(h)) p->pan=pan;}
+void SetRate(int h,float rate) {if(Played* p=Sound(h)) p->rate=rate;}
 struct FixtureMission {bool Load(bool){return true;}};
 static FixtureMission fixtureMission;
 static FixtureMission* Mission=&fixtureMission;
@@ -402,27 +422,77 @@ int main() {
         const float upright=fabsf(bodies[1].pose.front.y);
         Check(length>3?(upright<0.5f):(upright>0.95f),length>3?"a long wreck on its end tips over":"a near cube on a face stays as it is");
     }
+    // The callbacks as the game calls them for an object that goes.
+    const auto Gone=[](Handle h) {leaving=h;NoteClassicWreckGone(h);leaving=0;bodies.erase(h);};
+    const auto Killed=[](Handle h) {leaving=h;NoteExplosionWave(h);leaving=0;bodies.erase(h);};
     {
         // Distant rumble: a wreck that ends 686 m away is heard 2 s later,
-        // quiet and from its side; near ends (their own explosion sound) and
-        // ends beyond hearing add none, nor do the visual worlds.
+        // quiet and from its side; ends right by the camera (their own
+        // explosion sound) and beyond hearing add none, nor do live craft or
+        // the visual worlds.
         Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
         bodies[1]={Vector(686,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};
-        NoteClassicWreckGone(1);bodies.erase(1);
+        Gone(1);
         for(int i=0;i<tps*19/10;++i)Advance();
         Check(played.empty(),"distant rumble waits for the sound to arrive");
         for(int i=0;i<tps/5;++i)Advance();
-        Check(played.size()==1&&played[0].pan>0.5f&&played[0].volume>0.05f&&played[0].volume<0.35f&&played[0].rate<44100.0f,
+        Check(played.size()==1&&played[0].name.find("far_boom")!=std::string::npos&&played[0].pan>0.5f&&played[0].volume>0.05f&&played[0].volume<0.35f&&played[0].rate<44100.0f,
             "distant rumble arrives at the speed of sound, quiet and deeper, from the right");
-        bodies[2]={Vector(-50,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(2);bodies.erase(2);
-        bodies[3]={Vector(0,0,5000),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(3);bodies.erase(3);
-        bodies[4]={Vector(-600,0,0),Vector(),Vector(),"ivtank"};NoteClassicWreckGone(4);bodies.erase(4);
-        world=1;bodies[5]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(5);bodies.erase(5);world=0;
+        bodies[2]={Vector(-20,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(2);
+        bodies[3]={Vector(0,0,5000),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(3);
+        bodies[4]={Vector(-600,0,0),Vector(),Vector(),"ivtank"};Gone(4);
+        world=1;bodies[5]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(5);world=0;
         for(int i=0;i<4*tps;++i)Advance();
-        Check(played.size()==1,"no rumble for near or unheard ends, live craft, or visual worlds");
-        bodies[6]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(6);bodies.erase(6);
+        Check(played.size()==1,"no wave for ends by the camera or unheard, live craft, or visual worlds");
+        bodies[6]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(6);
         for(int i=0;i<3*tps;++i)Advance();
         Check(played.size()==2&&played[1].pan< -0.5f&&played[1].name!=played[0].name,"a rumble on the left, the other recording");
+    }
+    {
+        // The pressure wave: a craft killed 127 m ahead on the right, coming
+        // at the camera at 42 m/s, is heard when its front arrives (0.37 s),
+        // from the right, Doppler shifted up; it stays on its side when the
+        // camera turns round.
+        Reset();played.clear();logs.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        bodies[7]={Vector(90,0,90),Vector(-30,0,-30),Vector(),"ivtank"};
+        Killed(7);
+        for(int i=0;i<7;++i)Advance();
+        Check(played.empty(),"the pressure wave waits for its front");
+        for(int i=0;i<2;++i)Advance();
+        Check(played.size()==1&&played[0].name.find("blast_wave")!=std::string::npos&&played[0].time>0.36f&&played[0].time<0.42f,
+            "the pressure wave arrives at the speed of sound");
+        Check(played[0].pan>0.35f&&played[0].volume>=0.12f&&played[0].volume<=0.32f,"the pressure wave comes from the right, under the explosion's own sound");
+        Check(played[0].rate>36000.0f&&played[0].rate<44100.0f,"a source coming closer is heard higher, within the SDK's rates");
+        Check(Logged("Wave: ivtank at 127 m right, heard 0.40 s later (sound 0.37 s), wave"),"VRV.log says where the wave came from and when");
+        cameraDir=Vector(0,0,-1);Advance();
+        Check(played[0].pan< -0.35f,"the wave stays on its side when the camera turns round");
+        for(int i=0;i<2*tps;++i)Advance();
+        const float pan=played[0].pan;cameraDir=Vector(0,0,1);Advance();
+        Check(played[0].pan==pan,"a finished sound is no longer steered");
+    }
+    {
+        // A camera flying at the explosion at 50 m/s meets the front sooner
+        // (0.87 s for 343 m, not 1 s) and hears it higher.
+        Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        bodies[8]={Vector(0,0,343),Vector(),Vector(),"vrv_wreck_ivtank"};
+        Gone(8);
+        for(int i=0;i<tps&&played.empty();++i) {cameraPos.z=50.0f*now;Advance();}
+        Check(played.size()==1&&played[0].time>0.84f&&played[0].time<0.91f,"a camera flying at the explosion meets its front sooner");
+        Check(played[0].rate>44000.0f,"and hears it higher (the rumble's rate held at the SDK's top)");
+    }
+    {
+        // A destroyed building blows up as it is removed; a building removed
+        // alive, one ObjectKilled already had, and a pilot add none.
+        Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        deadHealth=true;
+        bodies[9]={Vector(-150,0,0),Vector(),Vector(),"ibfact"};Gone(9);
+        Check(bodies.empty(),"a building leaves no wreck");
+        bodies[10]={Vector(150,0,0),Vector(),Vector(),"ibgtow"};SpawnClassicWreck(10);Gone(10);
+        bodies[11]={Vector(0,0,150),Vector(),Vector(),"pilot"};Killed(11);
+        deadHealth=false;
+        bodies[12]={Vector(0,0,-150),Vector(),Vector(),"ibcbun"};Gone(12);
+        for(int i=0;i<tps;++i)Advance();
+        Check(played.size()==1&&played[0].pan< -0.35f&&played[0].name.find("blast_wave")!=std::string::npos,"a destroyed building's wave, from the left");
     }
     // An empty MPI world must not enumerate every object every turn. New
     // wrecks get physics on the next update through AddObject notification.

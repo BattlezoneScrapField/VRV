@@ -1,4 +1,5 @@
 #include "ClassicWrecks.h"
+#include "ExplosionWave.h"
 #include "VrvLog.h"
 #include "WreckBox.h"
 #include <ctype.h>
@@ -47,18 +48,20 @@ int g_Tracked = 0;
 // One point of the box touching the ground, for the impulse solver.
 struct Contact { Vector lever, normal, friction; float target, response, push; };
 
-// A wreck's end far from the camera is heard as a soft rush and rumble
-// (sound/vrv_far_boom*.wav, tools/New-DistantBoom.py) that arrives at the
-// speed of sound, quieter and duller the farther it is, from its side.
-// Nearer, the explosion's own sound plays. Local sound only: never game
-// state, never saved.
-const float kSOUND_SPEED = 343.0f, kECHO_NEAR = 120.0f, kECHO_FAR = 1400.0f;
-const float kECHO_LOUDEST = 0.35f, kECHO_QUIETEST = 0.05f, kECHO_GAP = 0.25f;
-const int kECHOES = 8;
-struct Echo { float at, volume, rate; Vector where; };
-Echo g_Echo[kECHOES];
-int g_Echoes = 0, g_EchoVariant = 0;
-float g_LastEcho = -100.0f;
+// An explosion's sound wave (ExplosionWave.h, T-491): a craft's death, a
+// building's and a wreck's end send out a front at the speed of sound; when
+// it reaches the camera a pressure wave (sound/vrv_blast_wave*.wav) or, past
+// the game's own hearing, a deep rumble (vrv_far_boom*.wav, both from
+// tools/New-DistantBoom.py) plays from its side, Doppler shifted, and keeps
+// its side and pitch while the camera turns and moves. Local sound only:
+// never game state, never saved.
+const int kWAVES = 8;
+const float kWAVE_GAP = 0.25f;
+struct Wave { float emitted, volume, tone; Vector where, source; vrv::wave::Band band; char what[40]; DLLAudioHandle sound; };
+Wave g_Wave[kWAVES];
+int g_Waves = 0, g_WaveVariant = 0;
+float g_LastWave = -100.0f, g_CameraTime = -1.0f;
+Vector g_Camera(0.0f, 0.0f, 0.0f), g_CameraVelocity(0.0f, 0.0f, 0.0f);
 // Kinds the game made before VRV's files were mounted (NoteKindsBeforeMount).
 std::vector<std::string> g_Premounted;
 
@@ -66,44 +69,75 @@ float Between(float Low, float High) { return Low + GetRandomFloat(High - Low); 
 float Spin(void) { const float s = Between(kSPIN_MIN, kSPIN_MAX); return (GetRandomFloat(1.0f) < 0.5f) ? -s : s; }
 float Length(const Vector &v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
 
-void QueueEcho(const Vector &Where)
+// The explosion at Where (its source moving at Source) happens now.
+void QueueWave(const Vector &Where, const Vector &Source, const char *What)
 {
+	using namespace vrv::wave;
 	Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
 	GetCameraPosition(camera, dir);
-	const float distance = Length(Vector(Where.x - camera.x, Where.y - camera.y, Where.z - camera.z));
-	if((distance < kECHO_NEAR) || (distance > kECHO_FAR) || (g_Echoes >= kECHOES))
+	const float distance = Distance(Where.x - camera.x, Where.y - camera.y, Where.z - camera.z);
+	const Band band = BandFor(distance);
+	if((band == NONE) || (g_Waves >= kWAVES))
 		return;
-	const float far = (distance - kECHO_NEAR) / (kECHO_FAR - kECHO_NEAR);
-	Echo &E = g_Echo[g_Echoes++];
-	E.at = (float)GetTime() + distance / kSOUND_SPEED;
-	E.volume = kECHO_QUIETEST + (kECHO_LOUDEST - kECHO_QUIETEST) * powf(1.0f - far, 1.5f);
-	E.rate = 44100.0f * (1.0f - 0.18f * far); // the sounds are 44.1 kHz; farther, deeper
-	E.where = Where;
+	Wave &W = g_Wave[g_Waves++];
+	W.emitted = (float)GetTime();
+	W.volume = Volume(band, distance);
+	W.tone = Tone(band, distance);
+	W.where = Where;
+	W.source = Source;
+	W.band = band;
+	strncpy_s(W.what, What, _TRUNCATE);
+	W.sound = 0;
 }
 
-// Echoes whose sound has arrived play now, panned to where they came from.
-void PlayEchoes(void)
+// Fronts that reach the camera start their sound, panned to where they came
+// from; sounds that play follow the camera's turns and speed.
+void PlayWaves(void)
 {
+	using namespace vrv::wave;
 	const float now = (float)GetTime();
-	for(int i = 0; i < g_Echoes; )
+	Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
+	GetCameraPosition(camera, dir);
+	if(now > g_CameraTime)
 	{
-		Echo &E = g_Echo[i];
-		if(E.at > now) { ++i; continue; }
-		if(now - g_LastEcho >= kECHO_GAP)
+		if(g_CameraTime >= 0.0f)
+			CameraVelocity(camera.x - g_Camera.x, camera.y - g_Camera.y, camera.z - g_Camera.z, now - g_CameraTime,
+				g_CameraVelocity.x, g_CameraVelocity.y, g_CameraVelocity.z);
+		g_Camera = camera;
+		g_CameraTime = now;
+	}
+	for(int i = 0; i < g_Waves; )
+	{
+		Wave &W = g_Wave[i];
+		const float tx = W.where.x - camera.x, ty = W.where.y - camera.y, tz = W.where.z - camera.z;
+		const float distance = Distance(tx, ty, tz);
+		if(!W.sound && !Arrived(W.emitted, now, distance)) { ++i; continue; }
+		const float to = (distance > 0.001f) ? distance : 1.0f;
+		const float pan = Pan(dir.x, dir.z, tx, tz);
+		const float doppler = Doppler(tx / to, ty / to, tz / to, W.source.x, W.source.y, W.source.z,
+			g_CameraVelocity.x, g_CameraVelocity.y, g_CameraVelocity.z);
+		const float rate = Rate(W.band, W.tone, doppler);
+		if(W.sound)
 		{
-			Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
-			GetCameraPosition(camera, dir);
-			const float facing = sqrtf(dir.x * dir.x + dir.z * dir.z);
-			const float tx = E.where.x - camera.x, tz = E.where.z - camera.z, to = sqrtf(tx * tx + tz * tz);
-			float pan = 0.0f;
-			if((facing > 0.001f) && (to > 0.001f))
-				pan = 0.7f * (dir.z * tx - dir.x * tz) / (facing * to); // the camera's right is (dir.z, 0, -dir.x)
-			StartAudio2D2(g_EchoVariant ? "vrv_far_boom2.wav" : "vrv_far_boom1.wav", E.volume, pan, E.rate, false, false, false, true);
-			VrvLog("Wreck: distant rumble, volume %.2f, pan %.2f, rate %.0f", E.volume, pan, E.rate);
-			g_EchoVariant ^= 1;
-			g_LastEcho = now;
+			if(!IsAudioPlaying(W.sound)) { W = g_Wave[--g_Waves]; continue; }
+			SetPan(W.sound, pan);
+			SetRate(W.sound, rate);
+			++i;
+			continue;
 		}
-		E = g_Echo[--g_Echoes];
+		if(now - g_LastWave >= kWAVE_GAP)
+		{
+			const char *const sound = (W.band == WAVE) ? (g_WaveVariant ? "vrv_blast_wave2.wav" : "vrv_blast_wave1.wav")
+				: (g_WaveVariant ? "vrv_far_boom2.wav" : "vrv_far_boom1.wav");
+			W.sound = StartAudio2D2(sound, W.volume, pan, rate, false, false, false, true);
+			VrvLog("Wave: %s at %.0f m %s, heard %.2f s later (sound %.2f s), %s, volume %.2f, pan %.2f, doppler %.3f, rate %.0f",
+				W.what, distance, Side(pan, Behind(dir.x, dir.z, tx, tz)), now - W.emitted, distance / kSOUND_SPEED,
+				(W.band == WAVE) ? "wave" : "rumble", W.volume, pan, doppler, rate);
+			g_WaveVariant ^= 1;
+			g_LastWave = now;
+			if(W.sound) { ++i; continue; }
+		}
+		W = g_Wave[--g_Waves];
 	}
 }
 
@@ -346,8 +380,9 @@ void InitClassicWrecks(void)
 	if(!(g_Gravity >= 0.0f && g_Gravity <= 1000.0f)) g_Gravity = 12.5f;
 	g_Tracked = 0; // telemetry only; simulation is reconstructed from the world
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
-	g_Echoes = 0;
-	g_LastEcho = -100.0f;
+	g_Waves = 0; // sound only: nothing to keep across a load
+	g_LastWave = -100.0f;
+	g_CameraTime = -1.0f;
 	g_Handled.clear(); // membership only: local handle values never order work
 	g_Wrecks.clear();
 	g_WreckScanTurn = 0;
@@ -378,13 +413,31 @@ void NoteClassicWreckGone(Handle h)
 		if(IsCraftButNotPerson(h) && (GetCurHealth(h) <= 0) && !g_Handled.count(h))
 		{
 			SayOnce(cfg, "died without ObjectKilled: wreck from its removal");
+			NoteExplosionWave(h);
 			SpawnClassicWreck(h);
 		}
+		// A building blows up as it is removed (unless ObjectKilled had it).
+		else if(IsBuilding(h) && (GetCurHealth(h) <= 0) && !g_Handled.count(h))
+			NoteExplosionWave(h);
 		return;
 	}
+	NoteExplosionWave(h);
+}
+
+void NoteExplosionWave(Handle h)
+{
+	if(GetCurWorld() != 0)
+		return;
+	char cfg[64] = "";
+	if(!GetObjInfo(h, Get_CFG, cfg) || IsPerson(h))
+		return;
+	// GetPosition gives (0, 0, 0) for an object in ObjectKilled or
+	// DeleteObject (seen in play: every wave came from the map's origin).
 	Vector where(0.0f, 0.0f, 0.0f);
-	GetPosition(h, where);
-	QueueEcho(where);
+	GetPosition2(h, where);
+	if((where.x == 0.0f) && (where.y == 0.0f) && (where.z == 0.0f))
+		return;
+	QueueWave(where, GetVelocity(h), cfg);
 }
 
 void SetWorldAndWreckGravity(float Gravity)
@@ -537,7 +590,7 @@ void UpdateClassicWrecks(void)
 {
 	if(GetCurWorld() != 0)
 		return;
-	PlayEchoes();
+	PlayWaves();
 	const float now = (float)GetTime();
 	// AddObject and SpawnClassicWreck cover new hulls. Discover saved hulls
 	// immediately, then reconcile once a second for engine-created objects

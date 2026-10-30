@@ -60,6 +60,12 @@ save/join fixtures at 10/20/30/60 TPS. Box fixtures check sideways/nose contact,
 scaled and off-centre models, corner clearance throughout rotation, contact
 torque and energy dissipation. It needs MSVC but no game SDK; rendered model
 contact, native object collision and the final explosion need an in-game check.
+The same fixture runs the explosion's sound wave (`ExplosionWave.h`,
+[EXPLOSION_WAVE.md](EXPLOSION_WAVE.md)) with a moving and turning camera. In
+the game the scenario is `wave`: craft killed round the player at known
+distances and sides, VRV.log's `Wave:` lines say when and from where each was
+heard, and the kill lines carry the wall clock to find them in a recording of
+the speakers (`.saipen/evidence/T-491/harness`).
 
 These checks need neither BZCC nor its SDK and run in GitHub Actions under
 Windows PowerShell 5.1 and PowerShell 7:

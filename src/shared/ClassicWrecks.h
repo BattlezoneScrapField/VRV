@@ -41,12 +41,15 @@ void NoteKindsBeforeMount(void);
 // wrecks' contact box, and where a shield's glints go (UnitOrders).
 const vrv::wreck::Box &ClassicWreckBox(const char *cfg);
 
-// A wreck that is gone (its end, from the exported DeleteObject): far from
-// the camera its explosion is heard later as a soft distant rumble.
+// An object that is gone (from the exported DeleteObject): a wreck's end
+// and a destroyed building send out their explosion's sound wave.
 void NoteClassicWreckGone(Handle h);
+// The explosion of h, now (a killed craft from the exported ObjectKilled):
+// its sound wave reaches the camera at the speed of sound (ExplosionWave.h).
+void NoteExplosionWave(Handle h);
 
 // Apply gravity and box contact impulses to every wreck, including loaded
-// objects, and play distant rumbles that have arrived. The first three
+// objects, and play the explosion waves that have arrived. The first three
 // wrecks report their motion twice a second.
 void UpdateClassicWrecks(void);
 // Predict the existing hulls with current-world handles; never spawn, remove,

@@ -34,7 +34,7 @@ using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
 static bool botKillMessages=false;
 static int preparedOrderStreams=0;
 static int preparedMarkers=0;
-static Handle wreckDead=0;
+static Handle wreckDead=0,waveDead=0;
 DLLBase *Mission=nullptr;
 DLLBase *BuildMission() {return new Router(true);}
 static void WantBotKillMessages() {botKillMessages=true;}
@@ -65,6 +65,7 @@ static struct {
     void Leave(const char*,ULONGLONG) {--open;}
 } missionStart;
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
+static void NoteExplosionWave(Handle dead) {waveDead=dead;}
 template<class T> void SetPreSnipeCallback(T) {}
 template<class T> void SetPreOrdnanceHitCallback(T) {}
 template<class T> void SetPreGetInCallback(T) {}
@@ -97,6 +98,7 @@ int main() {
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"new map did not subscribe to extended callbacks");
             if(botKillMessages) ::ObjectKilled(123,7);
             Check(wreckDead==123,"AI death did not reach the wreck callback");
+            Check(waveDead==123,"AI death did not reach the explosion wave");
             Check(Mission->Save(false),"death callback reload fixture did not save");
             delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
             registeredDamage=nullptr;registeredBullet=nullptr;registeredPickup=nullptr;registeredChat=nullptr;
@@ -107,6 +109,7 @@ int main() {
             Check(damage.value==kind&&seenChat==kind,"restored native callback does not reach the selected saved delegate");
             if(botKillMessages) ::ObjectKilled(456,7);
             Check(wreckDead==456,"restored AI death did not reach the wreck callback");
+            Check(waveDead==456,"restored AI death did not reach the explosion wave");
             delete Mission;Mission=nullptr;
         }
         for(bool instant:{false,true}) {

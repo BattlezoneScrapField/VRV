@@ -730,7 +730,9 @@ EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 {
-	// VRV: a hover craft leaves its classic wreck, in every mission DLL.
+	// VRV: the explosion's sound wave and a hover craft's classic wreck, in
+	// every mission DLL.
+	NoteExplosionWave(DeadObjectHandle);
 	SpawnClassicWreck(DeadObjectHandle);
 	if (Mission == NULL)
 		return DLLHandled;
