@@ -86,6 +86,41 @@ map's origin, the rumble before T-491 too), `GetPosition2` does not; and
 and played at 35280, leaving room for a source coming closer
 (`tools/New-DistantBoom.py`).
 
+## Classic destruction passage (T-519)
+
+The requested `ordin_a.wav` also plays when a craft, building or wreck is
+destroyed, including nearer than 40 m. It uses the installed sound resource;
+the original game recording is not copied into VRV's source or package.
+The supplied reference is mono 8-bit PCM at 11025 Hz, 1.670 seconds long;
+BZCC installs the same sound as 16-bit 44100 Hz (`weapons\isdf\cannons\gatstab\ORDIN_A.wav`,
+the shot sound of the AT/PL stabbers and Guard Cannon). Played as it is, a 44.1 kHz file has
+no room above it under `SetRate`'s 44100, so at every mission start the runtime
+projection (`WorkshopBootstrap.cpp`, `PassageWav`) makes `vrv_classic_pass.wav` from
+the installed file: 16-bit mono at 22050 Hz, played at 22050 times the Doppler factor
+(up to 1.35, 29768). Without the projection (an older local install) no cue plays and
+VRV.log says so once. The existing pressure and distant rumble layers above remain independent.
+
+The cue waits for the same 343 m/s front. On arrival, an audible packet starts
+60 m toward the explosion, offset 25 m from the listener, and passes at
+120 m/s. VRV calculates its changing position and radial velocity relative to
+the camera, applies the existing Doppler formula to playback rate, steers its
+pan as the camera turns, and fades it with distance. A stationary listener
+therefore hears a faster/higher attack followed by a slower/lower tail.
+This is an authored passing-wave rendition: a stationary explosion by itself
+does not change its emitted frequency merely because its sound travels.
+
+The SDK's categorized playback buffer carries this spatial controller;
+it is updated with position-derived pan, frequency and volume, rather than
+left as a fixed stereo sound. It creates no game object, network state or
+saved state. Reload stops both audio layers before discarding their handles.
+Scrap, people, live removals and visual worlds retain the T-517 exclusions.
+
+`tools/Test-ClassicWrecks.ps1` executes arrival, high-to-low passage at a
+stationary camera, recession fade, world-space panning, near deaths, reload
+cleanup and exclusions. `VRV_SCENARIO=blast` in test builds exercises actual
+deaths at near and far distances and retains the installed reference only in
+the private evidence directory. The normal release contains no test scenario.
+
 ## Evidence
 
 `tools/Test-ClassicWrecks.ps1` runs the production code with a moving camera:

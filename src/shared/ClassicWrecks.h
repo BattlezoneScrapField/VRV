@@ -3,6 +3,8 @@
 
 #include <ScriptUtils.h>
 #include "WreckBox.h"
+#include <map>
+#include <string>
 
 // Rebuild timing/gravity from the current mission; no trajectory state needs
 // saving. Deathmatch routes its custom world gravity through the same helper.
@@ -47,6 +49,10 @@ void NoteClassicWreckGone(Handle h);
 // The explosion of h, now (a killed craft from the exported ObjectKilled):
 // its sound wave reaches the camera at the speed of sound (ExplosionWave.h).
 void NoteExplosionWave(Handle h);
+// The runtime projection's copy of the installed classic destruction sound
+// (ExplosionWave.h PassageWav, T-519), added to Files under its own name when
+// Read (an installed file's bytes, empty for none) finds it as plain PCM.
+bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::string (*Read)(const std::string &));
 
 // Apply gravity and box contact impulses to every wreck, including loaded
 // objects, and play the explosion waves that have arrived. The first three

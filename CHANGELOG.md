@@ -7,6 +7,9 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Classic `ordin_a.wav` destruction sound now passes as a spatial sound wave:
+  a faster, higher attack and a slower, lower, fading tail (T-519).
+
 - Restore moving craft and projectile Doppler for profiles with zero hidden
   spatial audio channels or spatial master gain: approaching sounds rise in pitch and speed, and
   receding sounds fall, through the native audio system (T-518).

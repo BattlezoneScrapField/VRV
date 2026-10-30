@@ -129,18 +129,44 @@ static Vector cameraPos,cameraDir(0,0,1);
 // length as the game does (blast waves 1.6 s, rumbles 4 s).
 struct Played {std::string name;float volume,pan,rate,time;int sound;};
 static std::vector<Played> played;
+// Keep the existing pressure/rumble assertions independent of the newly
+// requested classic cue, and verify that cue explicitly below.
+static std::vector<Played> cues;
 void GetCameraPosition(Vector& p,Vector& d) {p=cameraPos;d=cameraDir;}
 int StartAudio2D2(const char* name,float volume,float pan,float rate,bool,bool,bool,bool) {
+    if(!_stricmp(name,"vrv_classic_pass.wav")) {
+        const int sound=100000+static_cast<int>(cues.size());cues.push_back({name,volume,pan,rate,now,sound});return sound;
+    }
     const int sound=static_cast<int>(played.size())+1;played.push_back({name,volume,pan,rate,now,sound});return sound;
 }
-static Played* Sound(int h) {return (h>0&&h<=static_cast<int>(played.size()))?&played[h-1]:nullptr;}
+static Played* Sound(int h) {
+    if(h>=100000) {const auto i=static_cast<size_t>(h-100000);return i<cues.size()?&cues[i]:nullptr;}
+    return (h>0&&h<=static_cast<int>(played.size()))?&played[h-1]:nullptr;
+}
+// Set to make the engine answer "not playing" once, as it does in the frame
+// right after a sound starts; the handle it was asked about is cleared then.
+static int earlyAudioFalse=0;
 bool IsAudioPlaying(int& h) {
     const Played* p=Sound(h);
-    if(p&&now<p->time+(p->name.find("blast")!=std::string::npos?1.6f:4.0f)) return true;
+    if(p&&now<p->time+(p->name=="vrv_classic_pass.wav"?2.4f:p->name.find("blast")!=std::string::npos?1.6f:4.0f)) {
+        if(earlyAudioFalse>0&&h>=100000) {--earlyAudioFalse;h=0;return false;}
+        return true;
+    }
     h=0;return false;
 }
 void SetPan(int h,float pan) {if(Played* p=Sound(h)) p->pan=pan;}
 void SetRate(int h,float rate) {if(Played* p=Sound(h)) p->rate=rate;}
+void SetVolume(int h,float volume,bool) {if(Played* p=Sound(h)) p->volume=volume;}
+void StopAudio(int h) {if(Played* p=Sound(h)) p->time=-10000.0f;}
+// Seconds of audio a handle has left, as the engine reports it: 0 once the
+// file has run out, and it does not clear the handle like IsAudioPlaying does.
+float GetAudioFileDuration(int h) {
+    const Played* p=Sound(h);
+    if(!p) return 0.0f;
+    const float length=p->name=="vrv_classic_pass.wav"?2.4f:p->name.find("blast")!=std::string::npos?1.6f:4.0f;
+    const float left=p->time+length-now;
+    return left>0.0f?left:0.0f;
+}
 struct FixtureMission {bool Load(bool){return true;}};
 static FixtureMission fixtureMission;
 static FixtureMission* Mission=&fixtureMission;
@@ -169,6 +195,7 @@ static void Reset(int rate=20) {
     meshHalf=Vector(2,1,3);meshCentre=Vector();modelScale=collisionScale=1;explicitCollision=badMesh=inheritedMesh=false;
     integrateSpin=false;wreckTier=1;deadHealth=false;
     Check(Load(true),"new mission setup succeeds");
+    cues.clear();
 }
 static void Advance() {
     UpdateClassicWrecks();
@@ -502,6 +529,98 @@ int main() {
         Check(played.size()==1&&played[0].pan< -0.35f&&played[0].name.find("blast_wave")!=std::string::npos,"a destroyed building's wave, from the left, and nothing for scrap");
         Check(Logged("npscrx makes no explosion wave: CLASS_ID_SCRAP"),"VRV.log says once why scrap makes no wave");
         Check(Logged(longScrap.c_str()),"and a 63-letter kind's line is cut, not the end of the game");
+    }
+    {
+        // A stationary death must still have the requested passing cue:
+        // speed/pitch falls as its audible packet crosses a stationary camera.
+        Reset();played.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);
+        bodies[20]={Vector(90,0,90),Vector(),Vector(),"ivtank"};Killed(20);
+        for(int i=0;i<7;++i)Advance();
+        Check(cues.empty(),"classic destruction cue waits for the actual sound front");
+        for(int i=0;i<3;++i)Advance();
+        Check(cues.size()==1,"stationary craft death plays the classic ordin_a cue once");
+        const float base=vrv::wave::kCLASSIC_RATE;
+        Check(cues[0].rate>1.3f*base&&cues[0].rate<=1.35f*base,"classic cue starts faster and higher than its source sample");
+        Check(cues[0].rate<=44100.0f,"its rise fits under SetRate's 44100");
+        Check(cues[0].pan>0.2f,"classic cue initially comes from the explosion side");
+        // The engine clears a handle it is asked about when it answers "not
+        // playing", and it can answer that in the frame right after a sound
+        // starts. The cue must survive that one answer: when the engine's
+        // clear reaches the handle we keep, SetRate stops arriving and the
+        // cue freezes at its first rate instead of continuing to recede. Ask
+        // the fixture's own record of the cue, not a fresh handle, or nothing
+        // the engine does to the real one is visible here.
+        const float beforeEarly=cues[0].rate;
+        earlyAudioFalse=1;
+        for(int i=0;i<6;++i)Advance();
+        Check(cues[0].rate<beforeEarly,"one early not-playing answer does not drop the live classic cue: it keeps being re-steered");
+        const float initialVolume=cues[0].volume;
+        for(int i=0;i<26;++i)Advance();
+        Check(cues[0].rate<0.8f*base&&cues[0].rate>=0.75f*base,"same stationary death cue recedes lower and slower without player movement");
+        Check(cues[0].volume<initialVolume,"receding packet fades with its physical distance");
+        Check(cues[0].pan<0.0f,"packet crosses the listener instead of staying a fixed stereo sound");
+        const float oldPan=cues[0].pan;cameraDir=Vector(0,0,-1);Advance();
+        Check(cues[0].pan*oldPan<0.0f,"classic packet remains in world space when camera turns");
+        int active=cues[0].sound;
+        Check(Load(true),"reload clears local sound state");
+        Check(!IsAudioPlaying(active),"reload stops active destruction audio before dropping its handles");
+    }
+    {
+        Reset();played.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);
+        bodies[21]={Vector(0,0,20),Vector(),Vector(),"ivtank"};Killed(21);
+        for(int i=0;i<4;++i)Advance();
+        Check(cues.size()==1&&played.empty(),"near death gets classic passage without adding a distant pressure/rumble layer");
+        bodies[22]={Vector(0,0,100),Vector(),Vector(),"npscrx"};Killed(22);
+        bodies[23]={Vector(0,0,100),Vector(),Vector(),"pilot"};Killed(23);
+        world=1;bodies[24]={Vector(0,0,100),Vector(),Vector(),"ivtank"};Killed(24);world=0;
+        for(int i=0;i<tps;++i)Advance();
+        Check(cues.size()==1,"scrap pickup, pilots and visual worlds create no classic destruction cue");
+        Reset();played.clear();logs.clear();wreckFile=false;
+        bodies[25]={Vector(0,0,100),Vector(),Vector(),"ivtank"};Killed(25);
+        for(int i=0;i<tps;++i)Advance();
+        wreckFile=true;
+        Check(cues.empty()&&!played.empty(),"without the projected copy the cue is skipped and the pressure wave still plays");
+        Check(Logged("Blast passage: no vrv_classic_pass.wav"),"VRV.log says why there is no passing cue");
+    }
+    {
+        // The copy of the installed sound: BZ2 1.x's 8-bit 11025 Hz and BZCC's
+        // 16-bit 44100 Hz files both become 16-bit mono at kCLASSIC_RATE.
+        using vrv::wave::PassageWav;
+        const auto wav=[](unsigned format,unsigned channels,unsigned rate,unsigned bits,const std::string& data,unsigned declared) {
+            std::string out="RIFF....WAVE";
+            const auto put=[&out](unsigned v,int n) {for(int i=0;i<n;++i) out+=static_cast<char>((v>>(8*i))&0xff);};
+            out+="LIST";put(4,4);out+="INFO";
+            out+="fmt ";put(16,4);put(format,2);put(channels,2);put(rate,4);put(rate*channels*bits/8,4);put(channels*bits/8,2);put(bits,2);
+            out+="data";put(declared,4);out+=data;
+            return out;
+        };
+        const auto u32=[](const std::string& s,size_t at) {unsigned v=0;for(int i=0;i<4;++i) v|=static_cast<unsigned>(static_cast<unsigned char>(s[at+i]))<<(8*i);return v;};
+        const auto s16=[](const std::string& s,size_t at) {return static_cast<short>(static_cast<unsigned char>(s[at])|(static_cast<unsigned char>(s[at+1])<<8));};
+        std::string old8;for(int i=0;i<1000;++i) old8+=static_cast<char>(i%2?228:28);
+        const auto low=PassageWav(wav(1,1,11025,8,old8,1000));
+        Check(low.size()==44+4000&&low.compare(0,4,"RIFF")==0&&low.compare(36,4,"data")==0,"BZ2 1.x 8-bit 11025 Hz source doubles to 2000 frames");
+        Check(u32(low,24)==22050&&u32(low,40)==4000&&u32(low,4)==low.size()-8,"its header says 16-bit mono at kCLASSIC_RATE");
+        Check(s16(low,44)==-25600&&s16(low,46)==0&&s16(low,48)==25600,"8-bit samples centre on 128 and are interpolated");
+        std::string cc16;for(int i=0;i<1000;++i) {const short l=static_cast<short>(i%2?1000:3000),r=static_cast<short>(-l);
+            cc16+=static_cast<char>(l&0xff);cc16+=static_cast<char>((l>>8)&0xff);cc16+=static_cast<char>(r&0xff);cc16+=static_cast<char>((r>>8)&0xff);}
+        const auto both=PassageWav(wav(1,2,44100,16,cc16,4000));
+        Check(both.size()==44+1000&&s16(both,44)==0,"BZCC's 44100 Hz halves; stereo channels fold to mono");
+        std::string mono16;for(int i=0;i<1000;++i) {const short v=static_cast<short>(i%2?1000:3000);mono16+=static_cast<char>(v&0xff);mono16+=static_cast<char>((v>>8)&0xff);}
+        const auto half=PassageWav(wav(1,1,44100,16,mono16,2000));
+        Check(half.size()==44+1000&&s16(half,44)==2000&&s16(half,1042)==2000,"going down averages each pair of the source");
+        Check(PassageWav(wav(1,1,44100,16,mono16,99999)).size()==44+1000,"a data size past the file's end is cut to what is there");
+        Check(PassageWav(wav(2,1,22050,4,mono16,2000)).empty(),"a compressed (ADPCM) source makes no copy");
+        Check(PassageWav(wav(1,1,44100,24,mono16,2000)).empty(),"24-bit source makes no copy");
+        Check(PassageWav(wav(1,1,44100,16,"",0)).empty()&&PassageWav("").empty()&&PassageWav("RIFF\x10\0\0\0WAVEfmt ").empty(),
+            "an empty, missing or cut file makes no copy");
+        static std::string installed;static std::string asked;
+        const auto read=[](const std::string& name) {asked=name;return installed;};
+        std::map<std::string,std::string> files;installed=wav(1,1,44100,16,mono16,2000);logs.clear();
+        Check(ProjectClassicPassage(files,read)&&asked=="ordin_a.wav"&&files.count("vrv_classic_pass.wav")&&files["vrv_classic_pass.wav"]==half,
+            "the runtime projection reads the installed ordin_a.wav and adds its copy");
+        Check(Logged("Native classic passage: ordin_a.wav 2056 bytes -> vrv_classic_pass.wav 1044 bytes at 22050 Hz"),"VRV.log says what it made");
+        files.clear();installed.clear();
+        Check(!ProjectClassicPassage(files,read)&&files.empty(),"no installed sound, no copy and the projection goes on");
     }
     // An empty MPI world must not enumerate every object every turn. New
     // wrecks get physics on the next update through AddObject notification.

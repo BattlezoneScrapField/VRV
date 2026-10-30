@@ -57,17 +57,54 @@ struct Contact { Vector lever, normal, friction; float target, response, push; }
 // never game state, never saved.
 const int kWAVES = 8;
 const float kWAVE_GAP = 0.25f;
-struct Wave { float emitted, volume, tone; Vector where, source; vrv::wave::Band band; char what[40]; DLLAudioHandle sound; };
+struct Wave {
+	float emitted, volume, tone, heard, cueDistance, nextCueLog;
+	Vector where, source, passageOrigin, passageDirection;
+	vrv::wave::Band band;
+	char what[40];
+	DLLAudioHandle sound, cue;
+};
 Wave g_Wave[kWAVES];
 int g_Waves = 0, g_WaveVariant = 0;
 float g_LastWave = -100.0f, g_CameraTime = -1.0f;
 Vector g_Camera(0.0f, 0.0f, 0.0f), g_CameraVelocity(0.0f, 0.0f, 0.0f);
+
+struct PassageMix { float pan, rate, volume; };
+PassageMix MixPassage(const Wave &W, float Now, const Vector &Camera, const Vector &Direction)
+{
+	using namespace vrv::wave;
+	const float along = PassageOffset(Now - W.heard);
+	const Vector offset(W.passageOrigin.x + W.passageDirection.x * along - Camera.x,
+		W.passageOrigin.y + W.passageDirection.y * along - Camera.y,
+		W.passageOrigin.z + W.passageDirection.z * along - Camera.z);
+	const float range = Distance(offset.x, offset.y, offset.z), unit = range > 0.001f ? range : 1.0f;
+	const float shift = Doppler(offset.x / unit, offset.y / unit, offset.z / unit,
+		-W.passageDirection.x * kPASS_SPEED, -W.passageDirection.y * kPASS_SPEED, -W.passageDirection.z * kPASS_SPEED,
+		g_CameraVelocity.x, g_CameraVelocity.y, g_CameraVelocity.z);
+	return {Pan(Direction.x, Direction.z, offset.x, offset.z), kCLASSIC_RATE * shift, PassageVolume(W.cueDistance, range)};
+}
 // Kinds the game made before VRV's files were mounted (NoteKindsBeforeMount).
 std::vector<std::string> g_Premounted;
 
 float Between(float Low, float High) { return Low + GetRandomFloat(High - Low); }
 float Spin(void) { const float s = Between(kSPIN_MIN, kSPIN_MAX); return (GetRandomFloat(1.0f) < 0.5f) ? -s : s; }
 float Length(const Vector &v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+// IsAudioPlaying takes its handle by reference and clears it whenever it
+// answers "finished" - and in the frame right after StartAudio2D2 it can answer
+// that before the voice has started mixing. Handing it the handle we mean to
+// keep therefore kills the sound for good on that first answer. Ask a copy, and
+// treat a sound with time left to run as still playing: an early false then
+// costs nothing, while a real end still clears the handle.
+bool StillPlaying(DLLAudioHandle &Handle)
+{
+	if(!Handle) return false;
+	DLLAudioHandle probe = Handle;
+	if(IsAudioPlaying(probe)) return true;
+	if(GetAudioFileDuration(Handle) > 0.0f) return true;
+	Handle = 0;
+	return false;
+}
 
 // The explosion at Where (its source moving at Source) happens now.
 void QueueWave(const Vector &Where, const Vector &Source, const char *What)
@@ -77,7 +114,7 @@ void QueueWave(const Vector &Where, const Vector &Source, const char *What)
 	GetCameraPosition(camera, dir);
 	const float distance = Distance(Where.x - camera.x, Where.y - camera.y, Where.z - camera.z);
 	const Band band = BandFor(distance);
-	if((band == NONE) || (g_Waves >= kWAVES))
+	if((distance > kFAR) || (g_Waves >= kWAVES))
 		return;
 	Wave &W = g_Wave[g_Waves++];
 	W.emitted = (float)GetTime();
@@ -88,6 +125,8 @@ void QueueWave(const Vector &Where, const Vector &Source, const char *What)
 	W.band = band;
 	strncpy_s(W.what, What, _TRUNCATE);
 	W.sound = 0;
+	W.cue = 0;
+	W.heard = -1.0f;
 }
 
 // Fronts that reach the camera start their sound, panned to where they came
@@ -111,31 +150,63 @@ void PlayWaves(void)
 		Wave &W = g_Wave[i];
 		const float tx = W.where.x - camera.x, ty = W.where.y - camera.y, tz = W.where.z - camera.z;
 		const float distance = Distance(tx, ty, tz);
-		if(!W.sound && !Arrived(W.emitted, now, distance)) { ++i; continue; }
+		if(W.heard < 0.0f && !Arrived(W.emitted, now, distance)) { ++i; continue; }
 		const float to = (distance > 0.001f) ? distance : 1.0f;
 		const float pan = Pan(dir.x, dir.z, tx, tz);
 		const float doppler = Doppler(tx / to, ty / to, tz / to, W.source.x, W.source.y, W.source.z,
 			g_CameraVelocity.x, g_CameraVelocity.y, g_CameraVelocity.z);
 		const float rate = Rate(W.band, W.tone, doppler);
-		if(W.sound)
+		if(W.heard >= 0.0f)
 		{
-			if(!IsAudioPlaying(W.sound)) { W = g_Wave[--g_Waves]; continue; }
-			SetPan(W.sound, pan);
-			SetRate(W.sound, rate);
+			if(StillPlaying(W.sound)) {
+				SetPan(W.sound, pan);
+				SetRate(W.sound, rate);
+			}
+			if(StillPlaying(W.cue)) {
+				const float age = now - W.heard;
+				const auto cue = MixPassage(W, now, camera, dir);
+				SetPan(W.cue, cue.pan);
+				SetRate(W.cue, cue.rate);
+				SetVolume(W.cue, cue.volume, true);
+				if(age >= W.nextCueLog) {
+					VrvLog("Blast passage: %s age %.2f rate %.0f pan %.2f volume %.3f", W.what, age, cue.rate, cue.pan, cue.volume);
+					W.nextCueLog = age + 0.5f;
+				}
+			}
+			if(!W.sound && !W.cue) { W = g_Wave[--g_Waves]; continue; }
 			++i;
 			continue;
 		}
 		if(now - g_LastWave >= kWAVE_GAP)
 		{
-			const char *const sound = (W.band == WAVE) ? (g_WaveVariant ? "vrv_blast_wave2.wav" : "vrv_blast_wave1.wav")
-				: (g_WaveVariant ? "vrv_far_boom2.wav" : "vrv_far_boom1.wav");
-			W.sound = StartAudio2D2(sound, W.volume, pan, rate, false, false, false, true);
-			VrvLog("Wave: %s at %.0f m %s, heard %.2f s later (sound %.2f s), %s, volume %.2f, pan %.2f, doppler %.3f, rate %.0f",
+			if(W.band != NONE) {
+				const char *const sound = (W.band == WAVE) ? (g_WaveVariant ? "vrv_blast_wave2.wav" : "vrv_blast_wave1.wav")
+					: (g_WaveVariant ? "vrv_far_boom2.wav" : "vrv_far_boom1.wav");
+				W.sound = StartAudio2D2(sound, W.volume, pan, rate, false, false, false, true);
+				VrvLog("Wave: %s at %.0f m %s, heard %.2f s later (sound %.2f s), %s, volume %.2f, pan %.2f, doppler %.3f, rate %.0f",
 				W.what, distance, Side(pan, Behind(dir.x, dir.z, tx, tz)), now - W.emitted, distance / kSOUND_SPEED,
 				(W.band == WAVE) ? "wave" : "rumble", W.volume, pan, doppler, rate);
-			g_WaveVariant ^= 1;
+				g_WaveVariant ^= 1;
+			}
+			W.heard = now;
+			W.cueDistance = distance;
+			W.passageDirection = distance > 0.001f ? Vector(tx / distance, ty / distance, tz / distance) : Vector(0.0f, 0.0f, 1.0f);
+			const float horizontal = sqrtf(W.passageDirection.x * W.passageDirection.x + W.passageDirection.z * W.passageDirection.z);
+			const Vector side = horizontal > 0.001f ? Vector(W.passageDirection.z / horizontal, 0.0f, -W.passageDirection.x / horizontal) : Vector(1.0f, 0.0f, 0.0f);
+			W.passageOrigin = Vector(camera.x + side.x * kPASS_OFFSET, camera.y, camera.z + side.z * kPASS_OFFSET);
+			const auto cue = MixPassage(W, now, camera, dir);
+			// The copy exists only under VRV's runtime projection (WorkshopBootstrap).
+			static bool s_Missing = false;
+			if(DoesFileExist(kCLASSIC_SOUND)) {
+				W.cue = StartAudio2D2(kCLASSIC_SOUND, cue.volume, cue.pan, cue.rate, false, false, false, true);
+				W.nextCueLog = 0.0f;
+				VrvLog("Blast passage: %s at %.0f m, %s, heard %.2f s later, rate %.0f, handle %d", W.what, distance, kCLASSIC_SOUND, now - W.emitted, cue.rate, W.cue);
+			} else if(!s_Missing) {
+				s_Missing = true;
+				VrvLog("Blast passage: no %s (no %s or no runtime projection), no passing cue", kCLASSIC_SOUND, kCLASSIC_SOURCE);
+			}
 			g_LastWave = now;
-			if(W.sound) { ++i; continue; }
+			if(W.sound || W.cue) { ++i; continue; }
 		}
 		W = g_Wave[--g_Waves];
 	}
@@ -382,6 +453,10 @@ void InitClassicWrecks(void)
 	if(!(g_Gravity >= 0.0f && g_Gravity <= 1000.0f)) g_Gravity = 12.5f;
 	g_Tracked = 0; // telemetry only; simulation is reconstructed from the world
 	g_Boxes.clear(); // asset metadata, reconstructed after load/join
+	for(int i = 0; i < g_Waves; ++i) {
+		if(g_Wave[i].sound) StopAudio(g_Wave[i].sound);
+		if(g_Wave[i].cue) StopAudio(g_Wave[i].cue);
+	}
 	g_Waves = 0; // sound only: nothing to keep across a load
 	g_LastWave = -100.0f;
 	g_CameraTime = -1.0f;
@@ -458,6 +533,16 @@ void NoteExplosionWave(Handle h)
 	if((where.x == 0.0f) && (where.y == 0.0f) && (where.z == 0.0f))
 		return;
 	QueueWave(where, GetVelocity(h), cfg);
+}
+
+bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::string (*Read)(const std::string &))
+{
+	using namespace vrv::wave;
+	const std::string source = Read(kCLASSIC_SOURCE);
+	std::string passage = PassageWav(source);
+	VrvLog("Native classic passage: %s %u bytes -> %s %u bytes at %.0f Hz", kCLASSIC_SOURCE, static_cast<unsigned>(source.size()),
+		kCLASSIC_SOUND, static_cast<unsigned>(passage.size()), kCLASSIC_RATE);
+	return !passage.empty() && Files.emplace(kCLASSIC_SOUND, std::move(passage)).second;
 }
 
 void SetWorldAndWreckGravity(float Gravity)

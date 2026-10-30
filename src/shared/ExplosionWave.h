@@ -2,6 +2,8 @@
 #define VRV_EXPLOSION_WAVE_H__
 
 #include <math.h>
+#include <string>
+#include <vector>
 
 // The explosion's sound wave (T-491). BZ2 1.0-1.2 played its sounds through
 // DirectSound3D, on the hardware 3D (A3D/EAX) sound cards of the time: an
@@ -114,6 +116,110 @@ inline float Doppler(float Ux, float Uy, float Uz, float Sx, float Sy, float Sz,
 	if(factor < kDOPPLER_MIN) factor = kDOPPLER_MIN;
 	if(factor > kDOPPLER_MAX) factor = kDOPPLER_MAX;
 	return factor;
+}
+
+// SRC-453: the classic destruction cue passes the listener, rather than
+// sitting at the dead craft. This is an authored moving sound packet, not
+// a claim that a stationary explosion itself changes its emitted pitch.
+// The front still travels at kSOUND_SPEED; its audible passage is subsonic.
+// The game's own kCLASSIC_SOURCE is a 44.1 kHz file in BZCC (11025 Hz in
+// BZ2 1.x), with no room above it under SetRate's 44100; the mission plays
+// kCLASSIC_SOUND, a copy at kCLASSIC_RATE made from it at the mission's start
+// (PassageWav), so that kDOPPLER_MAX still fits.
+const char kCLASSIC_SOURCE[] = "ordin_a.wav", kCLASSIC_SOUND[] = "vrv_classic_pass.wav";
+const float kCLASSIC_RATE = 22050.0f, kPASS_LEAD = 60.0f, kPASS_SPEED = 120.0f, kPASS_OFFSET = 25.0f;
+inline float PassageOffset(float Age) { return kPASS_LEAD - kPASS_SPEED * ((Age > 0.0f) ? Age : 0.0f); }
+// The packet is the layer that carries the classic file's arrival and
+// recession, and the boom it rides with peaks near 0.26. At the level the
+// packet first had, the two were indistinguishable in a speaker capture: the
+// cue was there but no listener could pick it out. It now sits above the boom.
+inline float PassageVolume(float ExplosionDistance, float PacketDistance)
+{
+	const float base = 0.62f / (1.0f + ExplosionDistance / 350.0f);
+	const float attenuation = (PacketDistance > 40.0f) ? 40.0f / PacketDistance : 1.0f;
+	return base * attenuation;
+}
+
+// kCLASSIC_SOUND from the bytes of an installed kCLASSIC_SOURCE: 8- or 16-bit
+// PCM, mono or stereo, at any rate, to 16-bit mono at kCLASSIC_RATE (a box
+// average going down, linear going up). Empty for anything else, and then no
+// cue plays.
+inline std::string PassageWav(const std::string &Source)
+{
+	const auto word = [&Source](size_t At, int Bytes) {
+		unsigned value = 0;
+		for(int i = 0; i < Bytes; ++i) value |= static_cast<unsigned>(static_cast<unsigned char>(Source[At + i])) << (8 * i);
+		return value;
+	};
+	if(Source.size() < 12 || Source.compare(0, 4, "RIFF") || Source.compare(8, 4, "WAVE"))
+		return std::string();
+	unsigned format = 0, channels = 0, rate = 0, bits = 0;
+	size_t data = 0, length = 0;
+	for(size_t at = 12; at + 8 <= Source.size(); )
+	{
+		const size_t size = word(at + 4, 4), body = at + 8;
+		const bool isData = !Source.compare(at, 4, "data");
+		if(isData) { data = body; length = (size < Source.size() - body) ? size : Source.size() - body; }
+		else if(!Source.compare(at, 4, "fmt ") && size >= 16 && size <= Source.size() - body)
+		{
+			format = word(body, 2); channels = word(body + 2, 2); rate = word(body + 4, 4); bits = word(body + 14, 2);
+		}
+		if(isData || size > Source.size() - body)
+			break;
+		at = body + size + (size & 1);
+	}
+	if(format != 1 || channels < 1 || channels > 2 || (bits != 8 && bits != 16) || rate < 4000 || rate > 192000 || !data)
+		return std::string();
+	const size_t step = channels * bits / 8, frames = length / step;
+	if(!frames)
+		return std::string();
+	std::vector<float> in(frames);
+	for(size_t f = 0; f < frames; ++f)
+	{
+		float sum = 0.0f;
+		for(unsigned c = 0; c < channels; ++c)
+		{
+			const size_t at = data + f * step + c * bits / 8;
+			sum += (bits == 8) ? 256.0f * (static_cast<float>(static_cast<unsigned char>(Source[at])) - 128.0f)
+				: static_cast<float>(static_cast<short>(word(at, 2)));
+		}
+		in[f] = sum / channels;
+	}
+	const double ratio = rate / static_cast<double>(kCLASSIC_RATE);
+	size_t count = static_cast<size_t>(frames / ratio);
+	if(!count) count = 1;
+	std::string out(44 + 2 * count, '\0');
+	const auto put = [&out](size_t At, unsigned Value, int Bytes) { for(int i = 0; i < Bytes; ++i) out[At + i] = static_cast<char>((Value >> (8 * i)) & 0xff); };
+	for(size_t i = 0; i < count; ++i)
+	{
+		float value;
+		if(ratio > 1.0)
+		{
+			size_t first = static_cast<size_t>(i * ratio), last = static_cast<size_t>((i + 1) * ratio);
+			if(first >= frames) first = frames - 1;
+			if(last <= first) last = first + 1;
+			if(last > frames) last = frames;
+			float sum = 0.0f;
+			for(size_t f = first; f < last; ++f) sum += in[f];
+			value = sum / static_cast<float>(last - first);
+		}
+		else
+		{
+			const double t = i * ratio;
+			size_t a = static_cast<size_t>(t);
+			if(a >= frames) a = frames - 1;
+			const size_t b = (a + 1 < frames) ? a + 1 : a;
+			const float part = static_cast<float>(t - static_cast<double>(a));
+			value = in[a] + (in[b] - in[a]) * part;
+		}
+		const int sample = static_cast<int>(value < -32768.0f ? -32768.0f : value > 32767.0f ? 32767.0f : value);
+		put(44 + 2 * i, static_cast<unsigned>(sample) & 0xffff, 2);
+	}
+	const unsigned bytes = static_cast<unsigned>(2 * count), outRate = static_cast<unsigned>(kCLASSIC_RATE);
+	out.replace(0, 4, "RIFF"); put(4, 36 + bytes, 4); out.replace(8, 8, "WAVEfmt ");
+	put(16, 16, 4); put(20, 1, 2); put(22, 1, 2); put(24, outRate, 4); put(28, 2 * outRate, 4); put(32, 2, 2); put(34, 16, 2);
+	out.replace(36, 4, "data"); put(40, bytes, 4);
+	return out;
 }
 
 // The camera's velocity from two positions DT apart; a jump (a new camera
