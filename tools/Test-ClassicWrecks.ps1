@@ -22,7 +22,7 @@ using Handle=int;
 typedef int DLLAudioHandle;
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
 struct Matrix {Vector right,up,front,posit;Matrix():right(1,0,0),up(0,1,0),front(0,0,1){} Matrix(Vector r,Vector u,Vector f,Vector p):right(r),up(u),front(f),posit(p){}};
-enum {Get_CFG};
+enum {Get_CFG,Get_EntityType};
 '@,[Text.Encoding]::ASCII)
     $vcvars=$env:VCVARS
     if(-not $vcvars) {

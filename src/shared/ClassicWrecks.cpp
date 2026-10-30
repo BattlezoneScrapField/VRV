@@ -351,13 +351,15 @@ static bool Handled(Handle h)
 {
 	return !h || !g_Handled.insert(h).second;
 }
-// Why a dead craft got no wreck, once per kind and reason in VRV.log.
+// Why a dead craft got no wreck, or a dying object no wave: once per kind
+// and reason in VRV.log.
 static void SayOnce(const char *cfg, const char *why)
 {
 	static char said[48][96];
 	static int saying = 0;
 	char key[96];
-	sprintf_s(key, "%s %s", cfg, why);
+	// Cut, not sprintf_s: a long ODF name past the key would end the game.
+	_snprintf_s(key, _TRUNCATE, "%s %s", cfg, why);
 	for(int i = 0; i < saying; ++i)
 		if(strcmp(said[i], key) == 0)
 			return;
@@ -424,12 +426,30 @@ void NoteClassicWreckGone(Handle h)
 	NoteExplosionWave(h);
 }
 
+// Whether a dying object blows up: a craft (not a pilot), a building, a
+// classic wreck's end. Scrap picked up goes the same way, and IsBuilding lets
+// it through (seen in play: every wave of two PLAY NOW minutes was npscrx,
+// T-517); its entity type does not. The rest says so once per kind.
+static bool BlowsUp(Handle h, const char *cfg)
+{
+	if(!_strnicmp(cfg, "vrv_wreck_", 10))
+		return true;
+	char type[64] = "";
+	GetObjInfo(h, Get_EntityType, type);
+	if(!strcmp(type, "CLASS_ID_CRAFT") || !strcmp(type, "CLASS_ID_VEHICLE") || !strcmp(type, "CLASS_ID_STRUCT") || !strcmp(type, "CLASS_ID_BUILDING"))
+		return true;
+	char why[80];
+	sprintf_s(why, "makes no explosion wave: %s", type[0] ? type : "no entity type");
+	SayOnce(cfg, why);
+	return false;
+}
+
 void NoteExplosionWave(Handle h)
 {
 	if(GetCurWorld() != 0)
 		return;
 	char cfg[64] = "";
-	if(!GetObjInfo(h, Get_CFG, cfg) || IsPerson(h))
+	if(!GetObjInfo(h, Get_CFG, cfg) || !BlowsUp(h, cfg))
 		return;
 	// GetPosition gives (0, 0, 0) for an object in ObjectKilled or
 	// DeleteObject (seen in play: every wave came from the map's origin).

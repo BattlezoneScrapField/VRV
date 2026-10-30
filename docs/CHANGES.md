@@ -14,7 +14,10 @@
   plays. The rumble before this came from the map's origin: `GetPosition`
   gives (0, 0, 0) in `DeleteObject`, `GetPosition2` is the SDK's call for
   objects that just blew up. Checked in the game with a recording of the
-  speakers (`VRV_SCENARIO=wave`, `.saipen/evidence/T-491`).
+  speakers (`VRV_SCENARIO=wave`, `.saipen/evidence/T-491`). Only craft,
+  buildings and wrecks send a wave, by the object's entity type: the game
+  calls `ObjectKilled` for scrap picked up too, and `IsBuilding` lets scrap
+  through (T-517).
 
 - **IFace text limit** (T-513, `src/shared/IFaceText.h`): an
   `IFace_SetString` value of 128 characters or more ends the game with no

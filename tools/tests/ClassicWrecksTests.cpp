@@ -72,15 +72,18 @@ bool LoadFile(const char*,void* out,size_t& size) {
     memcpy(out,mesh.data(),mesh.size());size=mesh.size();return true;
 }
 void SetGravity(float value) {mapGravity=value;}
-bool GetObjInfo(Handle h,int,char out[64]) {
+static bool Named(Handle h,const char* prefix);
+bool GetObjInfo(Handle h,int what,char out[64]) {
     const auto it=bodies.find(h);if(it==bodies.end()||!it->second.around){out[0]=0;return false;}
+    if(what==Get_EntityType) {strcpy_s(out,64,Named(h,"ib")?"CLASS_ID_BUILDING":Named(h,"pilot")?"CLASS_ID_PERSON":Named(h,"np")?"CLASS_ID_SCRAP":"CLASS_ID_CRAFT");return true;}
     strcpy_s(out,64,it->second.cfg.c_str());return true;
 }
 bool DoesFileExist(const char*) {return wreckFile;}
-// Kinds by name in the fixture: "ib..." a building, "pilot" a person, the
-// rest craft.
+// Kinds by name in the fixture: "ib..." a building, "pilot" a person,
+// "np..." scrap, the rest craft. The game's IsBuilding lets scrap through
+// (seen in play, T-517: scrap waves with no "has no wreck" note).
 static bool Named(Handle h,const char* prefix) {const auto it=bodies.find(h);return it!=bodies.end()&&!_strnicmp(it->second.cfg.c_str(),prefix,strlen(prefix));}
-bool IsBuilding(Handle h) {return Named(h,"ib");}
+bool IsBuilding(Handle h) {return Named(h,"ib")||Named(h,"np");}
 bool IsPerson(Handle h) {return Named(h,"pilot");}
 bool IsCraftButNotPerson(Handle h) {return !IsBuilding(h)&&!IsPerson(h);}
 static bool network=false;
@@ -482,17 +485,23 @@ int main() {
     }
     {
         // A destroyed building blows up as it is removed; a building removed
-        // alive, one ObjectKilled already had, and a pilot add none.
+        // alive, one ObjectKilled already had, a pilot and a piece of scrap
+        // (the game calls ObjectKilled for scrap picked up, T-517) add none.
         Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
         deadHealth=true;
         bodies[9]={Vector(-150,0,0),Vector(),Vector(),"ibfact"};Gone(9);
         Check(bodies.empty(),"a building leaves no wreck");
         bodies[10]={Vector(150,0,0),Vector(),Vector(),"ibgtow"};SpawnClassicWreck(10);Gone(10);
         bodies[11]={Vector(0,0,150),Vector(),Vector(),"pilot"};Killed(11);
+        bodies[13]={Vector(0,0,600),Vector(),Vector(),"npscrx"};Killed(13);
+        const std::string longScrap="np"+std::string(61,'x');
+        bodies[14]={Vector(0,0,700),Vector(),Vector(),longScrap};Killed(14);
         deadHealth=false;
         bodies[12]={Vector(0,0,-150),Vector(),Vector(),"ibcbun"};Gone(12);
-        for(int i=0;i<tps;++i)Advance();
-        Check(played.size()==1&&played[0].pan< -0.35f&&played[0].name.find("blast_wave")!=std::string::npos,"a destroyed building's wave, from the left");
+        for(int i=0;i<2*tps;++i)Advance();
+        Check(played.size()==1&&played[0].pan< -0.35f&&played[0].name.find("blast_wave")!=std::string::npos,"a destroyed building's wave, from the left, and nothing for scrap");
+        Check(Logged("npscrx makes no explosion wave: CLASS_ID_SCRAP"),"VRV.log says once why scrap makes no wave");
+        Check(Logged(longScrap.c_str()),"and a 63-letter kind's line is cut, not the end of the game");
     }
     // An empty MPI world must not enumerate every object every turn. New
     // wrecks get physics on the next update through AddObject notification.

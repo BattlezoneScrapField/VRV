@@ -51,7 +51,14 @@ blowing up 450 m away makes no sound at all.
 `src/shared/ExplosionWave.h` (the arithmetic) and `ClassicWrecks.cpp` (the
 sounds). A craft's death (`ObjectKilled`), a destroyed building's removal and
 a classic wreck's end (`DeleteObject`) send out a front at 343 m/s from where
-it happened, with the dead object's velocity. Each turn the front's radius is
+it happened, with the dead object's velocity. Nothing else does: the game
+calls `ObjectKilled` for scrap picked up too, and in the first package smoke
+run every wave of a PLAY NOW minute came from scrap (`npscrx`, T-517).
+`IsCraftButNotPerson || IsBuilding` did not stop it (the next smoke run had
+six scrap waves), so VRV goes by `GetObjInfo(Get_EntityType)`: `CLASS_ID_CRAFT`,
+`_VEHICLE`, `_STRUCT` and `_BUILDING` blow up, a classic wreck by its ODF
+name, the rest is logged once per kind (`Wreck: npscrx makes no explosion
+wave: CLASS_ID_SCRAP`). Each turn the front's radius is
 compared with the camera's distance, so a camera flying at the explosion
 meets it sooner. When it arrives:
 
@@ -99,3 +106,8 @@ starts 1.37 s after it (the recording starts about 0.13 s early against the
 wall clock), the right channel 11.7 dB louder than the left; for the tank
 behind on the left the left channel becomes 6 to 9 dB louder from the wave's
 arrival on.
+
+A smoke run of the whole package (PLAY NOW, about a minute, no scenario;
+`.saipen/evidence/T-517/smoke`) logs no scrap wave and one
+`npscrx makes no explosion wave: CLASS_ID_SCRAP`, while a turret 406 m on the
+left, a tank 95 m ahead and two wrecks' ends send theirs.
