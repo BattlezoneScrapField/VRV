@@ -307,7 +307,8 @@ $tunerHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cp
 $tunerUpdate = $tunerHost.Substring($tunerHost.IndexOf("`nvoid Update(const Keys &keys)"))
 $tunerUpdate = $tunerUpdate.Substring(0, $tunerUpdate.IndexOf("`n}"))
 Assert ($tunerUpdate.Contains('PickFromPage(s);') -and $tunerUpdate.IndexOf('PickFromPage(s);') -lt $tunerUpdate.IndexOf('if(!s.made) return;')) 'the radar cards work before the HUD panel''s first Ctrl+.'
-Assert ($tunerHost.Contains('if(s.made) IFace_SetString(kSTATUS_VAR, line);')) 'a card''s style writes no panel variable before the panel''s file ran.'
+Assert ($tunerHost.Contains('if(s.made) Say(line);') -and
+	$tunerHost.Contains('void Say(const char *text) { IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str()); }')) 'a card''s style writes no panel variable before the panel''s file ran, through the bounded status helper.'
 
 # The DLL: the page's command and its place among the pages, Begin at a
 # mission's start, Update at every UI tick, both DLLs, the escape screen runs

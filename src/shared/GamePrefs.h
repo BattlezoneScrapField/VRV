@@ -8,12 +8,14 @@
 // bzgame_init.cfg) into a control as the control is made, and makes the HUD
 // as a mission starts, before the mission DLL (seen in play, T-494: a group
 // defined again changed only controls made after it, and the HUD's own
-// files run again broke VRV's bars). So VRV writes the game's bzgame_init.cfg
-// with the player's groups after the game's (ColourBlock) into the profile's
-// Runtime\Colours, and the next mission reads it there through VRV's stream
+// files run again broke VRV's bars). So VRV projects the defining resources
+// (bzgame_init.cfg, bzgame_scrap.cfg and vrv_shell_colors.cfg), with the
+// player's groups before their controls, into the profile's Runtime\Colours
+// and startup/trip overlays. The next mission reads them through VRV's stream
 // over the game's (kCOLOUR_STREAM), made in the main menu (the Options
 // screen VRV projects, RuntimeData.h ProjectShellOptions) and at a mission's
-// end (a restart does not pass the menu). The page's preview shows the
+// end (a restart does not pass the menu). Startup and editor trips keep the
+// same palette in both mounts. The page's preview shows the
 // colours now and after (Swatches) in groups of its own, made again with the
 // panel.
 //
@@ -31,6 +33,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "HudTuner.h"
@@ -79,7 +82,7 @@ static const Line kLINES[] = {
 	{ "Blue %", "colour.blue", kNUMBER, kLOOK, 1, 0, 7, SET_PERCENT, 0, 200, 100 },
 	{ "Command panel", "colour.command", kSWITCH, kLOOK, 1, 0, 8, SET_SWITCH, 0, 1, 1 },
 	{ "Unit groups", "colour.groups", kSWITCH, kLOOK, 1, 0, 9, SET_SWITCH, 0, 1, 1 },
-	{ "Gauges", "colour.gauges", kSWITCH, kLOOK, 1, 0, 10, SET_SWITCH, 0, 1, 0 },
+	{ "Gauges", "colour.gauges", kSWITCH, kLOOK, 1, 0, 10, SET_SWITCH, 0, 1, 1 },
 	{ "Chat, scores", "colour.chat", kSWITCH, kLOOK, 1, 0, 11, SET_SWITCH, 0, 1, 1 },
 	{ "Menus", "colour.menus", kSWITCH, kLOOK, 1, 0, 12, SET_SWITCH, 0, 1, 1 },
 	{ "Team colours", "teams.colours", kCHOICE, kTEAMS, 2, 0, 0, SET_TEAMS, -1, 2, -1 },
@@ -224,12 +227,12 @@ struct Look { int mode, hue, saturation, brightness, red, green, blue; bool part
 static const char *const kPART_KEYS[kPARTS] = { "colour.command", "colour.groups", "colour.gauges", "colour.chat", "colour.menus" };
 static const char *const kPART_NAMES[kPARTS] = { "Command panel", "Unit groups", "Gauges", "Chat, scores", "Menus" };
 // The game's groups each part has (bzgame_init.cfg; WHITE stays white).
-static const char *const kPART_GROUPS[kPARTS][4] = {
+static const char *const kPART_GROUPS[kPARTS][7] = {
 	{ "COMMANDTEXT", "COMMANDICON", nullptr, nullptr },
 	{ "GROUPBACK", "GROUPICON", nullptr, nullptr },
-	{ "HULLGAUGE", "AMMOGAUGE", nullptr, nullptr },
+	{ "HULLGAUGE", "AMMOGAUGE", "HOLDER", "SEGMENT" },
 	{ "MAGENTA", "BRIGHTMAGENTA", "BLACKBLUE", "LANCOLOR" },
-	{ "DEFAULT", "LISTBOX", "BACKGROUND", "DARKBACKGROUND" },
+	{ "DEFAULT", "LISTBOX", "BACKGROUND", "DARKBACKGROUND", "VRVBUTTON", "VRVTEXT", "VRVPANEL" },
 };
 // The presets (SET_PRESET's order): mode, hue, saturation, brightness, red,
 // green, blue.
@@ -411,6 +414,46 @@ static inline std::vector<std::string> InitFiles(const std::string &text)
 }
 // VRV's block after the game's file: the player's look in each group of the
 // parts that take it; empty for a plain look.
+static inline bool SameRgba(Rgba a, Rgba b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+static inline std::vector<Colour> LookGroup(const Look &l, const char *name, const std::vector<Colour> &source)
+{
+	if(Plain(l)) return source;
+	std::vector<Colour> out = source;
+	for(Colour &c : out) c.c = Apply(l, c.c, c.kind != 0);
+	// Native BLINK alternates MAGENTA's 0/1 (2/3 while highlighted).
+	// One hue and greyscale erase the stock hue-only distinction. Preserve
+	// it as a brightness pulse, without changing alpha, hue or static groups.
+	if(strcmp(name, "MAGENTA")) return out;
+	for(int low : { 0, 2 })
+	{
+		bool sourceDiffers = false, resultDiffers = false;
+		for(int kind = 0; kind < 3; ++kind)
+		{
+			int first = -1, second = -1;
+			for(size_t i = 0; i < source.size(); ++i)
+			{
+				if(source[i].kind != kind) continue;
+				if(source[i].state == low) first = static_cast<int>(i);
+				if(source[i].state == low + 1) second = static_cast<int>(i);
+			}
+			if(first < 0 || second < 0) continue;
+			sourceDiffers = sourceDiffers || !SameRgba(source[first].c, source[second].c);
+			resultDiffers = resultDiffers || !SameRgba(out[first].c, out[second].c);
+		}
+		if(!sourceDiffers || resultDiffers) continue;
+		const auto dim = [](Rgba c) { return Rgba{ Clamp255(c.r * 0.55), Clamp255(c.g * 0.55), Clamp255(c.b * 0.55), c.a }; };
+		bool changed = false;
+		for(Colour &c : out) if(c.state == low && c.kind != 0)
+		{
+			const Rgba darker = dim(c.c);
+			changed = changed || !SameRgba(c.c, darker);
+			c.c = darker;
+		}
+		// With backgrounds explicitly black, pulse the label instead.
+		if(!changed) for(Colour &c : out) if(c.state == low && c.kind == 0) c.c = dim(c.c);
+	}
+	return out;
+}
 static inline std::string ColourBlock(const Groups &groups, const Look &l)
 {
 	if(Plain(l)) return std::string();
@@ -426,9 +469,9 @@ static inline std::string ColourBlock(const Groups &groups, const Look &l)
 			const auto found = groups.find(name);
 			if(found == groups.end() || found->second.empty()) continue;
 			out += std::string("\tDefineColorGroup(\"") + name + "\")\r\n\t{\r\n";
-			for(const Colour &c : found->second)
+			for(const Colour &c : LookGroup(l, name, found->second))
 			{
-				const Rgba n = Apply(l, c.c, c.kind != 0);
+				const Rgba n = c.c;
 				snprintf(line, sizeof(line), "\t\t%s(%d, %d, %d, %d, %d);\r\n", kKINDS[c.kind], c.state, n.r, n.g, n.b, n.a);
 				out += line;
 			}
@@ -438,10 +481,74 @@ static inline std::string ColourBlock(const Groups &groups, const Look &l)
 	}
 	return defined ? out + "}\r\n" : std::string();
 }
+// Some controls define their colours in their own resource, after init has
+// run. Override there, before the first control copies its colours. Keep a
+// removable block so a later trip or preset always starts from source RGB.
+static const char kRESOURCE_BEGIN[] = "\r\n// VRV: resource colours begin\r\n";
+static const char kRESOURCE_END[] = "// VRV: resource colours end\r\n";
+static inline std::string ColourSource(std::string text)
+{
+	const size_t begin = text.find(kRESOURCE_BEGIN);
+	if(begin != std::string::npos)
+	{
+		const size_t end = text.find(kRESOURCE_END, begin);
+		if(end == std::string::npos) throw std::runtime_error("incomplete resource colour block");
+		text.erase(begin, end + std::strlen(kRESOURCE_END) - begin);
+	}
+	return GameText(text);
+}
+typedef std::map<std::string, std::string> ColourFiles;
+template<class Read> static inline ColourFiles ColourSources(Read read)
+{
+	ColourFiles files;
+	const std::string init = ColourSource(read("bzgame_init.cfg"));
+	if(init.empty()) return files;
+	files.emplace("bzgame_init.cfg", init);
+	for(const std::string &name : InitFiles(init))
+	{
+		const std::string text = ColourSource(read(name.c_str()));
+		if(!text.empty()) files.emplace(name, text);
+	}
+	for(const char *name : { "bzgame_scrap.cfg", "vrv_shell_colors.cfg" })
+	{
+		const std::string text = ColourSource(read(name));
+		if(!text.empty()) files.emplace(name, text);
+	}
+	return files;
+}
+static inline ColourFiles ProjectColours(const ColourFiles &source, const Look &look)
+{
+	ColourFiles files = source;
+	const auto init = source.find("bzgame_init.cfg");
+	if(init == source.end()) return files;
+	Groups groups;
+	ParseGroups(init->second, groups);
+	for(const std::string &name : InitFiles(init->second))
+	{
+		const auto file = source.find(name);
+		if(file != source.end()) ParseGroups(file->second, groups);
+	}
+	// Referenced init files are kept intact; the root overrides them last.
+	const std::string block = ColourBlock(groups, look);
+	if(!block.empty()) files[init->first] += std::string(kRESOURCE_BEGIN) + block.substr(block.find("ConfigureInterface")) + kRESOURCE_END;
+	for(const char *name : { "bzgame_scrap.cfg", "vrv_shell_colors.cfg" })
+	{
+		const auto file = source.find(name);
+		if(file == source.end()) continue;
+		Groups own;
+		ParseGroups(file->second, own);
+		const std::string patch = ColourBlock(own, look);
+		if(patch.empty()) continue;
+		const size_t control = file->second.find("CreateControl(");
+		files[name].insert(control == std::string::npos ? file->second.size() : control,
+			std::string(kRESOURCE_BEGIN) + patch.substr(patch.find("ConfigureInterface")) + kRESOURCE_END);
+	}
+	return files;
+}
 // The stream the next mission reads the HUD's colours through: the
 // profile's Runtime\Colours over the game's files. Made again each time
-// (the menu after each mission, a mission's end); deleting one there is not
-// is harmless (vrv_runtime_source.cfg does the same at each mission's start).
+// (the menu after each mission, a mission's end). Standard writes originals
+// into existing indexed files rather than leaving stale copies mounted.
 static const wchar_t *const kCOLOUR_FOLDER = L"Colours"; // under <profile>\Runtime
 static const char kCOLOUR_STREAM[] = "ConfigureFileSystem() { SetActiveStream(\"base\"); DeleteStream(\"vrv_colours\"); "
 	"ConfigureStream(\"vrv_colours\") { AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\"); AddStream(\"base\"); } SetActiveStream(\"vrv_colours\"); }";
@@ -468,6 +575,14 @@ static inline Rgba Find(const Groups &groups, const char *name, int kind, int st
 			if(c.kind == kind && c.state == state) return c.c;
 	return { 255, 255, 255, 255 };
 }
+static inline Rgba LookColour(const Groups &groups, const Look &l, const char *name, int kind, int state)
+{
+	const auto found = groups.find(name);
+	if(found != groups.end())
+		for(const Colour &c : LookGroup(l, name, found->second))
+			if(c.kind == kind && c.state == state) return c.c;
+	return Apply(l, Find(groups, name, kind, state), kind != 0);
+}
 static inline bool PartOf(const char *group, int part)
 {
 	for(const char *name : kPART_GROUPS[part])
@@ -489,11 +604,11 @@ static inline std::string SwatchGroups(const Groups &groups, const Look &now, co
 		{
 			const Swatch &s = kSWATCHES[p];
 			Rgba fore = Find(groups, s.fore, 0, s.foreState), back = Find(groups, s.back, 1, s.backState);
-			if(!plain && l.parts[p] && PartOf(s.fore, p)) fore = Apply(l, fore, false);
-			if(!plain && l.parts[p] && PartOf(s.back, p)) back = Apply(l, back, true);
+			if(!plain && l.parts[p] && PartOf(s.fore, p)) fore = LookColour(groups, l, s.fore, 0, s.foreState);
+			if(!plain && l.parts[p] && PartOf(s.back, p)) back = LookColour(groups, l, s.back, 1, s.backState);
 			// The unit groups' parts share the background: the gauges' swatch
 			// takes the groups' look on it.
-			if(!plain && p == 2 && l.parts[1]) back = Apply(l, back, true);
+			if(!plain && p == 2 && l.parts[1]) back = LookColour(groups, l, s.back, 1, s.backState);
 			snprintf(text, sizeof(text), "\tDefineColorGroup(\"%s%c%d\") { Foreground(0, %d, %d, %d, 255); Background(0, %d, %d, %d, 255); Gradient(0, %d, %d, %d, 255); }\r\n",
 				kSWATCH_GROUP, which ? 'A' : 'N', p, fore.r, fore.g, fore.b, back.r, back.g, back.b, back.r, back.g, back.b);
 			out += text;

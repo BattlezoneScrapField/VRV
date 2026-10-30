@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <iterator>
 #include <regex>
 #include <set>
@@ -138,11 +139,11 @@ int main(int argc, char **argv)
 	Check(groups.size() == 15 && groups["COMMANDTEXT"].size() == 48 && groups["DEFAULT"].size() == 24 && groups["HULLGAUGE"].size() == 12, "the game's 15 groups, each state's three colours");
 	Check(Find(groups, "HULLGAUGE", 0, 0).g == 255 && Find(groups, "GROUPBACK", 1, 1).r == 127 && Find(groups, "LANCOLOR", 0, 1).r == 225, "a colour as the file has it");
 	for(int p = 0; p < kPARTS; ++p)
-		for(const char *name : kPART_GROUPS[p]) Check(!name || groups.count(name), "a part's groups are the game's");
+		for(const char *name : kPART_GROUPS[p]) Check(!name || groups.count(name) || !std::strcmp(name, "HOLDER") || !std::strcmp(name, "SEGMENT") || !std::strncmp(name, "VRV", 3), "a part's groups are from init or the scrap/shell resources");
 	Check(ColourBlock(groups, PresetLook(0, parts)).empty() && ColourBlock(groups, none).empty(), "no block for the game's own colours");
 	const std::string block = ColourBlock(groups, gold);
 	Check(block.find(kCOLOUR_MARK) != std::string::npos && block.find("DefineColorGroup(\"COMMANDTEXT\")") != std::string::npos &&
-		block.find("\"WHITE\"") == std::string::npos && block.find("\"HULLGAUGE\"") == std::string::npos, "Gold recolours its parts, never WHITE, not the gauges unless asked");
+		block.find("\"WHITE\"") == std::string::npos && block.find("\"HULLGAUGE\"") != std::string::npos, "Gold recolours its parts including gauges by default, never WHITE");
 	Groups again;
 	ParseGroups(init + block, again);
 	Check(GameText(init + block) == init && again == groups, "VRV's block is not read as the game's");
@@ -155,7 +156,44 @@ int main(int argc, char **argv)
 		Groups seen;
 		ParseGroups(bare, seen);
 		const Rgba c = Find(groups, "COMMANDTEXT", 1, 0), g = Apply(gold, c, true);
-		Check(seen.size() == 12 && Near(Find(seen, "COMMANDTEXT", 1, 0), g.r, g.g, g.b) && Find(seen, "COMMANDTEXT", 1, 0).a == c.a, "the block holds each group's look");
+		Check(seen.size() == 14 && Near(Find(seen, "COMMANDTEXT", 1, 0), g.r, g.g, g.b) && Find(seen, "COMMANDTEXT", 1, 0).a == c.a, "the block holds each group's look");
+	}
+	// T-514: exercise the actual stock scrap controls and shipped shell groups,
+	// including repeated menu/editor trips, switching presets and Standard.
+	{
+		Check(argc > 4, "scrap and VRV shell colour resource paths are given");
+		auto read = [](const std::filesystem::path &path) {
+			std::ifstream input(path, std::ios::binary);
+			return std::string(std::istreambuf_iterator<char>(input), {});
+		};
+		ColourFiles originals = { { "bzgame_init.cfg", init }, { "bzgame_scrap.cfg", read(argv[3]) }, { "vrv_shell_colors.cfg", read(argv[4]) } };
+		Check(!originals["bzgame_scrap.cfg"].empty() && !originals["vrv_shell_colors.cfg"].empty(), "real scrap and shell resources loaded");
+		auto sources = [](const ColourFiles &files) {
+			return ColourSources([&](const char *name) { const auto f = files.find(name); return f == files.end() ? std::string() : f->second; });
+		};
+		const ColourFiles gildedFiles = ProjectColours(originals, gold);
+		Check(sources(gildedFiles) == originals, "projection strips back to exact original bytes, including controls");
+		Check(ProjectColours(sources(gildedFiles), gold) == gildedFiles, "repeated trips do not compound colour or grow files");
+		Check(ProjectColours(sources(gildedFiles), still) == originals, "Standard restores all indexed resources byte for byte");
+		const Look green = PresetLook(7, LookOf(Values()));
+		Check(ProjectColours(sources(gildedFiles), green) == ProjectColours(originals, green), "switching presets uses source RGB, not old transformed colours");
+		for(const char *name : { "bzgame_scrap.cfg", "vrv_shell_colors.cfg" })
+		{
+			Groups originalGroups, result;
+			ParseGroups(originals[name], originalGroups);
+			const std::string &text = gildedFiles.at(name);
+			const size_t at = text.find(kRESOURCE_BEGIN), control = text.find("CreateControl(");
+			Check(at != std::string::npos && (control == std::string::npos || at < control), "resource override precedes construction of scrap/menu controls");
+			ParseGroups(text, result);
+			for(const auto &group : originalGroups) for(const Colour &colour : group.second)
+				Check(Find(result, group.first.c_str(), colour.kind, colour.state) == Apply(gold, colour.c, colour.kind != 0), "each state is transformed with its original alpha");
+			Check(result != originalGroups, "actual scrap and shell RGB change");
+		}
+		Look noGauges = gold; noGauges.parts[2] = false;
+		Check(ProjectColours(originals, noGauges).at("bzgame_scrap.cfg") == originals["bzgame_scrap.cfg"], "Gauges Off keeps the stock scrap colours");
+		Look noMenus = gold; noMenus.parts[4] = false;
+		Check(ProjectColours(originals, noMenus).at("vrv_shell_colors.cfg") == originals["vrv_shell_colors.cfg"], "Menus Off keeps the high contrast shell colours");
+		Check(ProjectColours(ColourFiles(), gold).empty(), "missing resources remain absent");
 	}
 	Check(InitFiles("// x\r\nExec(\"bzgame_init_color.cfg\");\r\n// Exec(\"bzgame_init_old.cfg\");\r\nExec(\"bzgame_keys.cfg\");\r\n") == std::vector<std::string>{ "bzgame_init_color.cfg" },
 		"the colour files bzgame_init.cfg runs, not a line commented out");
@@ -167,6 +205,30 @@ int main(int argc, char **argv)
 		"now: the game's command text, opaque");
 	Check(std::string(kCOLOUR_STREAM).find("AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\"); AddStream(\"base\"); } SetActiveStream(\"vrv_colours\");") != std::string::npos,
 		"the colour stream lies over the game's");
+	// Native BLINK must retain distinct enabled states even when the selected
+	// palette erases the original hue-only difference (SRC-451).
+	for(int preset = 0; preset < 14; ++preset)
+	{
+		const Look look = PresetLook(preset, LookOf(Values()));
+		Groups seen;
+		ParseGroups(ProjectColours({ { "bzgame_init.cfg", init } }, look).at("bzgame_init.cfg"), seen);
+		for(int low : { 0, 2 })
+		{
+			bool differs = false;
+			for(int kind = 0; kind < 3; ++kind)
+				differs = differs || !SameRgba(Find(seen, "MAGENTA", kind, low), Find(seen, "MAGENTA", kind, low + 1));
+			Check(differs, "normal and hovered native blink states remain distinct in every preset");
+		}
+		for(const Colour &colour : groups["MAGENTA"])
+			Check(Find(seen, "MAGENTA", colour.kind, colour.state).a == colour.c.a, "blink preservation retains original alpha in every state");
+		Check(SameRgba(LookColour(groups, look, "MAGENTA", 1, 0), Find(seen, "MAGENTA", 1, 0)), "colour preview uses the same group transform as the native control");
+	}
+	Look blackBackground = gold; blackBackground.brightness = 0;
+	const auto labelPulse = LookGroup(blackBackground, "MAGENTA", groups["MAGENTA"]);
+	Groups pulsing = { { "MAGENTA", labelPulse } };
+	Check(!SameRgba(Find(pulsing, "MAGENTA", 0, 0), Find(pulsing, "MAGENTA", 0, 1)), "fully black backgrounds retain a label pulse");
+	Check(LookGroup(still, "MAGENTA", groups["MAGENTA"]) == groups["MAGENTA"], "Standard retains every original blink-state byte");
+	Check(LookGroup(gold, "MAGENTA", {}).empty(), "missing blink group remains empty");
 
 	// VRV-prefs.txt.
 	Values v;
@@ -182,7 +244,7 @@ int main(int argc, char **argv)
 	Check(!Parse("VRV-hud 1\n", back), "another file is not VRV-prefs.txt");
 	Check(StartupLines(v) == "TeamColorTeamA = \"31 31 255 255\"\nShowFPS = true\nAudioMultiplier_WEAPON = 1.50\n", "the start-up lines as GamePrefs.ini writes them");
 	Values look = v;
-	Check(LookOf(look).hue == -90 && LookOf(look).saturation == 100 && LookOf(look).parts[0] && !LookOf(look).parts[2], "the look from the player's values");
+	Check(LookOf(look).hue == -90 && LookOf(look).saturation == 100 && LookOf(look).parts[0] && LookOf(look).parts[2], "the look from the player's values, gauges included by default");
 
 	// The panel's file against the buttons the DLL finds.
 	const std::string cfg = PanelCfg();
@@ -292,7 +354,7 @@ int main(int argc, char **argv)
 		for(const auto &name : variables)
 			for(size_t dot = name.find('.'); dot != std::string::npos; dot = name.find('.', dot + 1))
 				Check(!variables.count(name.substr(0, dot)), "a scalar menu variable cannot own another variable");
-		Check(argc == 3, "the shipped first-launch settings file is supplied");
+		Check(argc == 5, "the shipped first-launch settings file is supplied");
 		std::ifstream shipped(argv[2], std::ios::binary);
 		const std::string shippedMenu((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
 		Check(shipped.is_open() && shippedMenu == menu, "the shipped menu is generated from the current Ctrl+. settings tables");

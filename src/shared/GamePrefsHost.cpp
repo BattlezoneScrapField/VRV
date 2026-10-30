@@ -38,7 +38,7 @@ struct State
 	float game[kLINE_COUNT] = {};  // the game's own values (the view's as this game's first mission found them)
 	Look now = {};                 // the look this mission's HUD was made with
 	Groups groups;                 // the game's colour groups
-	std::string base;              // the game's bzgame_init.cfg
+	ColourFiles sources;           // original colour-defining resources
 	std::string shown[kLINE_COUNT];
 };
 State &Current() { static State state; return state; }
@@ -182,34 +182,40 @@ std::string NextGameFile(const char *name)
 }
 void ReadGame(State &s)
 {
-	s.base = GameText(NextGameFile("bzgame_init.cfg"));
+	s.sources = ColourSources(NextGameFile);
 	s.groups.clear();
-	ParseGroups(s.base, s.groups);
-	for(const std::string &file : InitFiles(s.base)) ParseGroups(NextGameFile(file.c_str()), s.groups);
+	const auto init = s.sources.find("bzgame_init.cfg");
+	if(init == s.sources.end()) return;
+	ParseGroups(init->second, s.groups);
+	for(const std::string &file : InitFiles(init->second)) ParseGroups(s.sources[file], s.groups);
+	for(const char *file : { "bzgame_scrap.cfg", "vrv_shell_colors.cfg" })
+	{
+		const auto found = s.sources.find(file);
+		if(found != s.sources.end()) ParseGroups(found->second, s.groups);
+	}
 }
-fs::path ColourFile() { return ProfileFile(L"Runtime") / kCOLOUR_FOLDER / L"bzgame_init.cfg"; }
-// The next mission's bzgame_init.cfg: the game's with the player's look
-// after it; none for the game's own colours. The folder stays: the stream
-// (kCOLOUR_STREAM) names it.
+// Rewrite originals even at Standard: already indexed copies must not keep
+// an old preset when the engine opens the first startup mount again.
 void WriteColours(State &s)
 {
-	const fs::path path = ColourFile();
-	if(path.empty()) return;
+	const fs::path runtime = ProfileFile(L"Runtime");
+	if(runtime.empty()) return;
 	std::error_code error;
-	fs::create_directories(path.parent_path(), error);
+	const fs::path folder = runtime / kCOLOUR_FOLDER;
+	fs::create_directories(folder, error);
 	const Look l = LookOf(s.mine);
-	const std::string block = s.base.empty() ? std::string() : ColourBlock(s.groups, l);
-	if(block.empty())
+	const ColourFiles files = ProjectColours(s.sources, l);
+	unsigned changed = 0;
+	for(const auto &file : files)
 	{
-		if(fs::exists(path, error) && !fs::remove(path, error)) VrvLog("Settings: could not remove %ls", path.c_str());
-		return;
+		const fs::path path = folder / file.first;
+		if(ReadAll(path) == file.second) continue;
+		if(!WriteAll(path, file.second)) VrvLog("Settings: could not write %ls", path.c_str());
+		else ++changed;
 	}
-	// The block on a line of its own.
-	const std::string text = s.base + (s.base.back() == '\n' ? "" : "\r\n") + block;
-	if(ReadAll(path) == text) return;
-	if(!WriteAll(path, text)) VrvLog("Settings: could not write %ls", path.c_str());
-	else VrvLog("Settings: HUD colours %s for the next mission (%u groups' file, %u bytes)", PresetOf(l) >= 0 ? kPRESETS[PresetOf(l)].name : "of the player's own",
-		static_cast<unsigned>(s.groups.size()), static_cast<unsigned>(text.size()));
+	vrv::playnow::RefreshSessions(files);
+	if(changed) VrvLog("Settings: HUD colours %s for the next mission and menu (%u resource files)",
+		LookName(l), changed);
 }
 
 // ---- The panel ----

@@ -16,9 +16,13 @@ them), so this file is the inventory, not the exe.
 The HUD's colours (its `DefineColorGroup`s in `bzgame_init.cfg`) are not a GamePrefs setting.
 A control takes its group's colours as it is made, and the game makes its HUD as a mission
 starts, before the mission DLL: a group defined again changes only controls made after it
-(seen in play, T-494). VRV's *HUD colours* page writes `bzgame_init.cfg` with the player's
-groups after the game's into `<profile>\Runtime\Colours`, which the next mission reads
-through VRV's stream over the game's files (`src\shared\GamePrefs.h`).
+(seen in play, T-494). VRV's *HUD colours* page projects the player's groups into
+`bzgame_init.cfg`, `bzgame_scrap.cfg` and `vrv_shell_colors.cfg` before their controls.
+The next mission and menu read them through `<profile>\Runtime\Colours` and the
+startup/trip overlays (`src\shared\GamePrefs.h`). Gauges (including scrap) default On;
+Gauges Off and Menus Off retain those parts' original colours. Standard restores the
+original resource bytes; menu/editor returns preserve the saved palette. PLAY NOW and
+MPI NOW retain a native brightness pulse when a palette merges their original blink hues.
 
 | Setting | Default | Type | Live variable | VRV | What it does |
 | --- | --- | --- | --- | --- | --- |

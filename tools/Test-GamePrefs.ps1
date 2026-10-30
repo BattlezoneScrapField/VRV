@@ -29,7 +29,7 @@ try {
 		[IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/gameprefs.obj`" `"$fixture`"`r`n", [Text.Encoding]::ASCII)
 		& $env:ComSpec /d /c $runner | Out-Host
 		if ($LASTEXITCODE) { throw 'Settings pages fixture did not compile.' }
-		& $exe $init (Join-Path $repo 'mod/Data/Config/Shell/vrv_shell_prefs.cfg') 2>&1 | Out-Host
+		& $exe $init (Join-Path $repo 'mod/Data/Config/Shell/vrv_shell_prefs.cfg') (Join-Path (Split-Path $init -Parent) 'bzgame_scrap.cfg') (Join-Path $repo 'mod/Data/Config/Shell/vrv_shell_colors.cfg') 2>&1 | Out-Host
 		if ($LASTEXITCODE) { throw 'Settings pages fixture failed.' }
 	}
 } finally {

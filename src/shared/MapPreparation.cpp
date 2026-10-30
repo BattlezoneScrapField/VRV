@@ -104,6 +104,26 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
             }
         } catch(const std::exception& error) {VrvLog("Map preparation: /fast draws from the last roll (%s)",error.what());}
     }
+    // Startup and menu/editor trips have no GamePrefsHost. They also select
+    // base again, so project the persisted palette into this same overlay.
+    // RefreshSessions below updates the first indexed copy on every return.
+    {
+        vrv::gameprefs::Values prefs;
+        std::ifstream in(std::filesystem::path(folder)/L"VRV-prefs.txt",std::ios::binary);
+        if(in) vrv::gameprefs::Parse(std::string(std::istreambuf_iterator<char>(in),{}),prefs);
+        const auto sources=vrv::gameprefs::ColourSources([](const char* name) {
+            return DoesFileExist(name)?Resource(name):std::string();
+        });
+        const auto colours=std::filesystem::path(folder)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+        std::filesystem::create_directories(colours,error);
+        if(error) throw std::runtime_error("cannot create colour runtime folder");
+        for(const auto& file:vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs))) {
+            // Options selects vrv_colours while the shell is built. Its
+            // already indexed files must match the startup overlay too.
+            vrv::playnow::ReplaceFile(colours/file.first,file.second);
+            projected[file.first]=file.second;
+        }
+    }
     std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
     auto pending=std::make_unique<RuntimeSession>(cache,outputs);
     for(const auto& file:projected) Write(pending->Path()/file.first,file.second);
