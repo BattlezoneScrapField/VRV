@@ -119,7 +119,9 @@ foreach ($set in $Sets) {
 	$folder = Join-Path $repo "extras\$($set.Folder)"
 	if (-not (Test-Path -LiteralPath $folder)) { throw "Extras source missing: $folder" }
 	$entries = [Collections.Generic.List[object]]::new()
-	foreach ($file in Get-ChildItem -LiteralPath $folder -File -Recurse:([bool]$set.Whole) | Sort-Object { $_.Name.ToLowerInvariant() }) {
+	$sourceFiles = [IO.FileInfo[]]@(Get-ChildItem -LiteralPath $folder -File -Recurse:([bool]$set.Whole))
+	[Array]::Sort($sourceFiles, [Comparison[IO.FileInfo]]{ param($left, $right) [StringComparer]::OrdinalIgnoreCase.Compare($left.Name, $right.Name) })
+	foreach ($file in $sourceFiles) {
 		if ($file.Name -ceq 'silent.txt') {
 			foreach ($line in Get-Content -LiteralPath $file.FullName) {
 				if ($line -match '^#' -or -not $line) { continue }
@@ -167,7 +169,10 @@ foreach ($set in $Sets) {
 		Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $OutDir $item)
 		$entries.Add([pscustomobject]@{ Game = $file.Name; Item = $item })
 	}
-	foreach ($e in $entries | Sort-Object { $_.Game.ToLowerInvariant() }) {
+	# The manifest is shipped byte for byte; punctuation order must not
+	# depend on the generator machine's current culture.
+	$entries.Sort([Comparison[object]]{ param($left, $right) [StringComparer]::OrdinalIgnoreCase.Compare($left.Game, $right.Game) })
+	foreach ($e in $entries) {
 		$key = "$($set.Switch) $($set.Choice) $($e.Game.ToLowerInvariant())"
 		if ($games.ContainsKey($key)) { throw "Extras: $($e.Game) twice in $($set.Switch) $($set.Choice)" }
 		$games[$key] = $true

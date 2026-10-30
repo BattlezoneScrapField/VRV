@@ -5,3 +5,9 @@
 *.cfg text eol=crlf
 *.odf text eol=crlf
 *.inf text eol=crlf
+
+# Extras data ships byte for byte: tools/Test-Extras.ps1 hashes it against
+# extras/*.tsv and regenerates mod/Data/Extras, so Git must never rewrite its
+# line endings on checkout. Without this a fresh clone cannot match the list.
+extras/** -text
+mod/Data/Extras/** -text
