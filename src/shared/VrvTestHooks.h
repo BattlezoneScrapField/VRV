@@ -33,6 +33,9 @@
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
+//   doppler  a neutral craft carries a steady test tone past the camera at
+//         80 m/s, once as an engine sound and once as ordnance audio. Then
+//         a rocket craft attacks a temporary target to exercise real shots.
 //   deploy  eight recycler vehicles round the map middle, turned away from
 //         it; six get AutoDeploy, two the plain Deploy. VRV.log ends with a
 //         PASS or FAIL for each AutoDeploy building facing the middle.
@@ -875,11 +878,76 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 #endif
 }
 
+static inline void VrvTestDoppler(int Turn, int TPS)
+{
+	static int first = -1, phase = -1;
+	static Handle probe = 0, shooter = 0, target = 0;
+	static DLLAudioHandle tone = 0;
+	static Vector origin;
+	static bool done = false;
+	if(done || Turn < 4 * TPS) return;
+	const Handle player = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	if(!player) return;
+	if(first < 0) {
+		first = Turn;
+		GetPosition(player, origin);
+		probe = BuildObject("ivscout", 0, Vector(origin.x - 240, origin.y + 25, origin.z + 35));
+		VrvLog("TEST doppler: native channels %d, probe %d, 1500 Hz tone at 80 m/s", IFace_GetInteger("options.audio.channels3D"), probe);
+	}
+	const float elapsed = (Turn - first) / static_cast<float>(TPS);
+	const int next = elapsed < 6 ? 0 : elapsed < 12 ? -1 : elapsed < 18 ? 1 : 2;
+	if(next != phase) {
+		if(tone) { StopAudio(tone); tone = 0; }
+		phase = next;
+		if((phase == 0 || phase == 1) && IsAround(probe)) {
+			// Return within hearing range before starting the second sound:
+			// the native API rejects a source that has already flown too far.
+			Matrix pose;
+			GetPosition(probe, pose);
+			pose.posit = Vector(origin.x, origin.y + 25, origin.z + 35);
+			SetPosition(probe, pose);
+			tone = StartAudio3D("vrv_doppler_probe.wav", probe, phase == 0 ? AUDIO_CAT_ENGINE : AUDIO_CAT_ORDNANCE, true, false);
+		}
+		if(phase == 2) {
+			const int team = GetLocalPlayerTeamNumber();
+			const int enemy = VrvTestEnemy(team);
+			shooter = BuildObject("ivrckt", team, Vector(origin.x - 100, origin.y + 3, origin.z));
+			target = BuildObject("ibpgen", enemy, Vector(origin.x + 150, origin.y, origin.z));
+			if(shooter && target) Attack(shooter, target, 1);
+			VrvLog("TEST doppler: actual projectile stage, shooter %d target %d", shooter, target);
+		}
+	}
+	if((phase == 0 || phase == 1) && IsAround(probe)) {
+		const float x = -240 + 80 * (elapsed - (phase == 1 ? 12 : 0));
+		const Vector at(origin.x + x, origin.y + 25, origin.z + 35);
+		Matrix pose;
+		GetPosition(probe, pose);
+		pose.posit = at;
+		SetPosition(probe, pose);
+		SetVelocity(probe, Vector(80, 0, 0));
+		if((Turn - first) % (TPS / 5 ? TPS / 5 : 1) == 0)
+			VrvLog("TEST doppler: phase %d t %.2f x %.1f tone %d", phase, elapsed, x, tone);
+	}
+	if(elapsed >= 36) {
+		if(tone) StopAudio(tone);
+		for(Handle unit : {probe, shooter, target}) if(unit && IsAround(unit)) RemoveObject(unit);
+		done = true;
+		VrvLog("TEST doppler: done");
+		char dir[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] &&
+			(strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file) fclose(file);
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "doppler") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestDoppler(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deploy") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestDeploy(Turn, TPS);

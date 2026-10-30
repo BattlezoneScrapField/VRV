@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'Test-MapCompatibility.ps1')
 & (Join-Path $PSScriptRoot 'Test-WorkshopPreload.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineWreck.ps1')
+& (Join-Path $PSScriptRoot 'Test-ClassicAudio.ps1')
 & (Join-Path $PSScriptRoot 'Test-RuntimeSession.ps1')
 & (Join-Path $PSScriptRoot 'Test-MpiLab.ps1')
 & (Join-Path $PSScriptRoot 'Test-MpiLive.ps1')

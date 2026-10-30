@@ -15,6 +15,7 @@
 #include "GuideLinks.h"
 #include "PlayNowMenu.h"
 #include "GamePrefs.h"
+#include "ClassicAudioHost.h"
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
 #include <objbase.h>
@@ -312,6 +313,7 @@ void EditorHost() {
 }
 void DLLAPI Setup() {
     using namespace vrv::runtime;
+    vrv::classic_audio::RestoreClassicDoppler();
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}

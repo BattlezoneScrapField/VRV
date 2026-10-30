@@ -30,9 +30,12 @@ passing, Doppler). No travel delay can be measured in a clip that short.
 
 ## BZCC 2.0.185: XAudio2 and X3DAudio
 
-`battlezone2.exe` imports `X3DAudio1_7.dll` (`X3DAudioInitialize`,
-`X3DAudioCalculate`) and creates XAudio2 voices (`Failed to create XAudio2
-SourceVoice`). `bz2r_res/config/GamePrefs.ini` sets the 3D range:
+`battlezone2.exe` contains a native XAudio2/X3DAudio path. Its imports and
+voice-creation code do not establish that a running game uses spatial voices:
+T-518 measured a ready backend with `options.audio.channels3D` at zero, leaving
+all sounds in the DirectSound 2D path without native Doppler. The
+[moving-source restoration](CLASSIC_AUDIO.md) enables native spatial allocation
+for such profiles. `bz2r_res/config/GamePrefs.ini` documents these parameters:
 
 | key | value | note in the file |
 |---|---|---|
@@ -41,10 +44,12 @@ SourceVoice`). `bz2r_res/config/GamePrefs.ini` sets the 3D range:
 | `DopplerScaler` | 1.1 | "adjustable only in private testing builds" |
 | `UseListenerCone` | false | |
 
-and the Esc menu's "3D Sound (if supported)" switch is commented out
+The Esc menu's "3D Sound (if supported)" switch is commented out
 (`config/escape/bzescape_sound.cfg`). An explosion's sound starts the moment
-it happens, with no travel time, and past about 225 m it is silent: a tank
-blowing up 450 m away makes no sound at all.
+it happens, with no travel time. In the measured zero-spatial-channel route,
+past about 225 m it is silent: a tank blowing up 450 m away makes no sound at
+all. Native spatial allocation has its own attenuation curve; the wave's
+additional distance bands below remain unchanged.
 
 ## What VRV does
 

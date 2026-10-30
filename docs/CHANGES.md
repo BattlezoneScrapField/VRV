@@ -2,6 +2,13 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Moving-source Doppler** (T-518, `ClassicAudioHost.h`,
+  `docs/CLASSIC_AUDIO.md`): restore the native spatial allocator when a pilot
+  profile's hidden 3D channel count or spatial master gain is zero. Approaching craft and ordnance
+  sound higher and faster, receding ones lower and slower, through the
+  engine's own Doppler calculation. Preparation enables the channels before
+  playable objects create sounds; existing positive counts and gain are preserved.
+
 - **Explosion sound wave** (T-491, `src/shared/ExplosionWave.h`,
   `docs/EXPLOSION_WAVE.md`): BZCC plays an explosion's sound at once and not
   at all past about 225 m (XAudio2/X3DAudio, `explosionMaxDist`); BZ2's

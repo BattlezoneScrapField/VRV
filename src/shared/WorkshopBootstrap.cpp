@@ -1,6 +1,7 @@
 #include "WorkshopBootstrap.h"
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
+#include "ClassicAudioHost.h"
 #include "CrosshairHost.h"
 #include "GaugeHud.h"
 #include "HudTunerHost.h"
@@ -588,6 +589,7 @@ void FollowTargetView()
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
+    vrv::classic_audio::RestoreClassicDoppler();
     runtimeUiPending=false;
     RemoveStrayProfileFiles();
     WriteShellOptions();
