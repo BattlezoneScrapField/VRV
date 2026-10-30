@@ -1,4 +1,4 @@
-<# The map editor's Sun, Light & Fog (T-460), Mirror and Shape (T-469) windows:
+<# The map editor's Sun, Light & Fog (T-460), Weather (T-453), Mirror and Shape (T-469) windows:
 vrv_editor_env.cfg is what New-EditorEnvironment.ps1 writes from EditorEnvironment.h and
 EditorTerrain.h, every variable a control or a preset uses is made there in its setting's
 range, every terrain action has its button, the editor's enter and exit files open and
@@ -26,7 +26,7 @@ $ranges = @{}
 foreach ($m in [regex]::Matches($header, '\{ "([a-zA-Z.]+)", \{ ([^}]*) \}, (\d+), (\d+), k[A-Z]+ \}')) {
 	foreach ($v in [regex]::Matches($m.Groups[2].Value, '"([^"]+)"')) { $ranges[$v.Groups[1].Value] = @([int]$m.Groups[3].Value, [int]$m.Groups[4].Value) }
 }
-Assert ($ranges.Count -eq 15) "EditorEnvironment.h names 15 variables (found $($ranges.Count))."
+Assert ($ranges.Count -eq 36) "EditorEnvironment.h names 36 variables (found $($ranges.Count))."
 # The Mirror and Shape tabs' variables (EditorTerrain.h kVARS), each with its first value,
 # and the text lines the DLL writes.
 $terrain = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\EditorTerrain.h'))
@@ -93,12 +93,13 @@ $pressed = @{}
 foreach ($m in [regex]::Matches($cfg, 'Cmd\("vrv\.editor\.terrain\.action (\d+)"\)')) { $pressed[[int]$m.Groups[1].Value] = 1 }
 for ($a = 1; $a -lt $actions.Count; $a++) { Assert $pressed.ContainsKey($a) "a button runs $($actions[$a])." }
 
-# The tabs: radio buttons on the editor's page, 11 to 14 as the DLL expects; each hides
+# The tabs: radio buttons on the editor's page, 11 to 15 as the DLL expects; each hides
 # the stock windows and the other VRV windows.
 Assert ($header.Contains('kSUN_PAGE = 11, kAIR_PAGE = 12')) 'the DLL keeps Sun on page 11 and Light & Fog on 12.'
+Assert ($header.Contains('kWEATHER_PAGE = 15') -and $header.Contains('kWEATHER_WINDOW = "|VrvEditorWeather"')) 'the DLL keeps Weather on page 15 and names its window.'
 Assert ($terrain.Contains('kMIRROR_PAGE = 13, kSHAPE_PAGE = 14')) 'the DLL keeps Mirror on page 13 and Shape on 14.'
 Assert ($terrain.Contains('kMIRROR_WINDOW = "|VrvEditorMirror"') -and $terrain.Contains('kSHAPE_WINDOW = "|VrvEditorShape"')) 'the DLL names the Mirror and Shape windows.'
-$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'))
+$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'), @('Weather', 15, 'VrvEditorWeather'))
 $windows = $tabs | ForEach-Object { $_[2] }
 foreach ($tab in $tabs) {
 	Assert ($cfg -match ('Value\(' + $tab[1] + '\); UseVar\("editor\.page"\); NotifyParent\("Button::Select", "' + $tab[0] + '"\)')) "the $($tab[0]) tab sets page $($tab[1])."
@@ -136,7 +137,7 @@ foreach ($part in $parts) {
 		}
 	}
 }
-Assert ($windowsSeen -eq 6) "the tabs, four windows and the live brush line are read ($windowsSeen)."
+Assert ($windowsSeen -eq 7) "the tabs, five windows and the live brush line are read ($windowsSeen)."
 # The live brush's line lies under the Height page's window (0, 65, 160 x 425), the
 # DLL shows it (EditorTerrain.h kLIVE_WINDOW).
 $liveWindow = [regex]::Match($cfg, 'CreateControl\("VrvEditorLive", "WINDOW"\)\s*\{\s*Pos\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')
@@ -151,4 +152,4 @@ Assert ($enter.IndexOf('Exec("vrv_editor_env.cfg");') -lt $enter.IndexOf('Cmd("i
 foreach ($w in @($windows) + 'VrvEditorTabs', 'VrvEditorLive') { Assert ($exit.Contains("Cmd(`"iface.deactivate $w`");")) "closing the editor hides $w." }
 $package = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Get-PackageData.ps1'))
 Assert ($package.Contains("'Data/Config/Editor/vrv_editor_env.cfg'")) 'the package carries vrv_editor_env.cfg.'
-Write-Host "PASS: $checks editor Sun, Light & Fog, Mirror and Shape checks."
+Write-Host "PASS: $checks editor Sun, Light & Fog, Weather, Mirror and Shape checks."

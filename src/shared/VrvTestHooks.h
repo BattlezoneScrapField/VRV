@@ -336,19 +336,19 @@ static inline void VrvTestSunAngle(int Turn, int TPS)
 	++s_Step;
 }
 
-// editorui: VRV's Sun and Light & Fog windows in the real editor (T-460).
-// Opens the editor (Ctrl+E's action; the editor cheat switched first if that
-// did not open it), shows each window as its tab would and moves its
-// variables as a slider would, every 4 s, for screenshots; the UI timer's
+// editorui: VRV's Sun, Light & Fog and Weather windows in the real editor
+// (T-460, T-453). Opens the editor (Ctrl+E's action; the editor cheat switched
+// first if that did not open it), shows each window as its tab would and moves
+// its variables as a slider would, every 4 s, for screenshots; the UI timer's
 // bridge logs each command it sends ("Editor: ...").
 static inline void VrvTestEditorUi(int Turn, int TPS)
 {
 	static int s_Step = 0;
-	if(s_Step > 7 || Turn < (s_Step + 2) * 4 * TPS)
+	if(s_Step > 9 || Turn < (s_Step + 2) * 4 * TPS)
 		return;
 	const bool open = IFace_IsActive("EditMenu"), tabs = IFace_IsActive("VrvEditorTabs");
-	VrvLog("TEST editorui: step %d at turn %d, editor %d, tabs %d, sun %d, air %d", s_Step + 1, Turn, open, tabs,
-		IFace_IsActive("VrvEditorSun"), IFace_IsActive("VrvEditorAir"));
+	VrvLog("TEST editorui: step %d at turn %d, editor %d, tabs %d, sun %d, air %d, weather %d", s_Step + 1, Turn, open, tabs,
+		IFace_IsActive("VrvEditorSun"), IFace_IsActive("VrvEditorAir"), IFace_IsActive("VrvEditorWeather"));
 	switch(s_Step++)
 	{
 	case 0: IFace_ConsoleCmd("mission.edit"); break;
@@ -377,7 +377,27 @@ static inline void VrvTestEditorUi(int Turn, int TPS)
 		IFace_SetInteger("vrv.editor.fog.start", 50);
 		IFace_SetInteger("vrv.editor.fog.end", 300);
 		break;
-	case 6: if(tabs) IFace_SetInteger("editor.page", 0); break;
+	case 6:
+		if(!tabs) break;
+		IFace_SetInteger("editor.page", 15);
+		IFace_Activate("|VrvEditorWeather");
+		break;
+	case 7:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.rain.cut", 900);
+		IFace_SetInteger("vrv.editor.rain.min", 20);
+		IFace_SetInteger("vrv.editor.rain.red", 120);
+		IFace_SetInteger("vrv.editor.rain.green", 160);
+		IFace_SetInteger("vrv.editor.rain.blue", 200);
+		break;
+	case 8:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.sprites.azim", 270);
+		IFace_SetInteger("vrv.editor.sprites.elev", 45);
+		IFace_SetInteger("vrv.editor.stars.distance", 1500);
+		IFace_SetInteger("vrv.editor.sky.tilesize", 2);
+		break;
+	case 9: if(tabs) IFace_SetInteger("editor.page", 0); break;
 	default: break;
 	}
 }

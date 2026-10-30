@@ -345,6 +345,33 @@ int main(int argc,char **argv) {
         menu["vrv.editor.sun.speed"]=900; menu["vrv.editor.sun.angle"]=400; ui.RefreshEscape();
         Check(consoleCommands.size()==12 && consoleCommands[10]=="sun.period 1.0000" && consoleCommands[11]=="sun.angle 0.9972",
             "speed and place stop at their edges: 360 degrees an hour, 359 degrees");
+        // The Weather window (T-453): the rain, splat, dome, reflection, sprite and star names 2.0.206.10's
+        // editor binds and 185 keeps behind the console, each with the arity docs/iface/FUNCTIONS.md measured.
+        menu["vrv.editor.rain.cut"]=900; ui.RefreshEscape();
+        Check(consoleCommands.size()==13 && consoleCommands[12]=="rain.cutDist 900",
+            "the rain's far distance is one number");
+        menu["vrv.editor.rain.red"]=10; menu["vrv.editor.rain.green"]=20; menu["vrv.editor.rain.blue"]=30; ui.RefreshEscape();
+        Check(consoleCommands.size()==14 && consoleCommands[13]=="rain.domeColor 10 20 30",
+            "the rain's colour is three numbers, one command");
+        menu["vrv.editor.splat.ground.green"]=7; ui.RefreshEscape();
+        Check(consoleCommands.size()==15 && consoleCommands[14]=="splat.ground.color 100 7 100",
+            "a ground splat's colour is three numbers");
+        menu["vrv.editor.dome.blue"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==16 && consoleCommands[15]=="dome.ambient 100 100 0",
+            "the dome's ambient light is three numbers");
+        menu["vrv.editor.chrome.alpha"]=128; ui.RefreshEscape();
+        Check(consoleCommands.size()==17 && consoleCommands[16]=="chrome.color 100 100 100 128",
+            "the reflection is four numbers, as 2.0.206.10's own chrome.color 0 0 0 255");
+        menu["vrv.editor.sprites.azim"]=270; ui.RefreshEscape();
+        Check(consoleCommands.size()==18 && consoleCommands[17]=="sprites.azim 270","a sky sprite's turn is one number");
+        menu["vrv.editor.stars.distance"]=1500; ui.RefreshEscape();
+        Check(consoleCommands.size()==19 && consoleCommands[18]=="stars.distance 1500","the stars' distance is one number");
+        menu["vrv.editor.sky.tilesize"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==20 && consoleCommands[19]=="sky.tileSize 1","the sky's tiling stops at one");
+        menu["editor.page"]=kWEATHER_PAGE;
+        activeControls.insert(kSUN_WINDOW); activeControls.insert(kAIR_WINDOW); activeControls.insert(kWEATHER_WINDOW); ui.RefreshEscape();
+        Check(!activeControls.count(kSUN_WINDOW) && !activeControls.count(kAIR_WINDOW) && activeControls.count(kWEATHER_WINDOW),
+            "the Weather tab's page keeps only the Weather window");
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     {

@@ -359,6 +359,18 @@
   read back, so sliders start at VRV's values and nothing changes until one
   moves. 206-only settings (separate colour channels, height and local fog,
   scrolling skies) stay out.
+- The editor has a **Weather** tab (under Mirror and Shape), T-453: the rain,
+  splat, dome-light, reflection, sprite, star and sky-tiling settings
+  2.0.206.10's editor shows and 2.0.185 keeps behind console commands alone.
+  The rain's drawn band (near and far distance) and its colour; the ground
+  splat colour; the dome's ambient light; the reflection's colour and alpha
+  (`chrome.color`, the four numbers 206 sends); a sky sprite's turn, height,
+  distance and size; the stars' distance; the sky texture's tiling. Every one
+  is an argument count measured in `docs/iface/FUNCTIONS.md` (handler
+  `0x6c6a2`), and the same variables-and-UI-timer bridge carries them.
+  Settings whose count is not measured stay out (`splat.water.color` shares a
+  `!=` guard list; `fog.density` has no measured range), as do the names 185
+  does not have at all (`EDITOR_MERGE_NOTES.md`).
 - The editor has a **Mirror** and a **Shape** tab (under Sun and Light/Fog).
   2.0.185 has no command or SDK call that writes the ground, so both work on
   the saved map (`EditorTerrain.h`, `EditorTerrainHost.cpp`): the player
