@@ -19,6 +19,7 @@
 #include "BettyPreferences.h"
 #include "HopAim.h"
 #include "SatelliteRtsHost.h"
+#include "PilotFallingPhysics.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -156,6 +157,11 @@ void PrepareNativeWorldMotion()
 	vrv::sync::Initialize();
 	VrvLog("Native world motion: %s",vrv::physics::nativeWorldMotion.Install(GetModuleHandleW(nullptr),NativeWorldMotion)?
 		"active (Aces and wrecks in prediction worlds)":"unavailable (engine version/signature or patch conflict)");
+}
+void PreparePilotFallingPhysics()
+{
+	VrvLog("Pilot falling physics: %s",vrv::physics::pilotFalling.Install(GetModuleHandleW(nullptr))?
+		"active (WASD descent slowdown decoupled)":"unavailable (engine version/signature or patch conflict)");
 }
 void PrepareNativeGroupCapacity()
 {
@@ -582,6 +588,7 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	PreparePilotFallingPhysics();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -617,6 +624,7 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	PreparePilotFallingPhysics();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -744,6 +752,7 @@ void DLLAPI PostRun(void)
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
+	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
 	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
