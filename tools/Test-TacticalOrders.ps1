@@ -2,6 +2,10 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
+$pyDir = 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64'
+if ((Test-Path $pyDir) -and -not (Get-Command python -ErrorAction SilentlyContinue)) {
+    $env:PATH = "$pyDir;$env:PATH"
+}
 & (Join-Path $PSScriptRoot 'Test-MapCompatibility.ps1')
 & (Join-Path $PSScriptRoot 'Test-WorkshopPreload.ps1')
 & (Join-Path $PSScriptRoot 'Test-EngineWreck.ps1')
@@ -29,7 +33,7 @@ foreach ($test in @('Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-Boarding
 }
 foreach ($test in @('Test-AiOverrides.ps1', 'Test-MpiPreset.ps1', 'Test-MpiProbe.ps1', 'Test-NativeCatalogue.ps1',
     'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1', 'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-Chillzone.ps1', 'Test-EditorEnvironment.ps1', 'Test-Terrain.ps1',
-    'Test-HudTuner.ps1', 'Test-GamePrefs.ps1', 'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1', 'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-WorkshopSetup.ps1')) {
+    'Test-HudTuner.ps1', 'Test-GamePrefs.ps1', 'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1', 'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-WorkshopSetup.ps1')) {
     & (Join-Path $PSScriptRoot $test)
 }
 & (Join-Path $PSScriptRoot 'Test-Publishable.ps1') -SelfTest

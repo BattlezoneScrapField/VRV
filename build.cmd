@@ -62,6 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Object
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ChecksumTrace.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineBuildQueue.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-SatelliteRts.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ComBunker.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 

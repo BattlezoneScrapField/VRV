@@ -81,7 +81,8 @@ try {
 		foreach ($suffix in $ownedList.ChillzoneFiles) {
 			$path = Join-Path $work "mod/Data/Maps/$folder/$name$suffix"
 			if ($suffix -eq '.bzn') {
-				& python -I (Join-Path $repo 'tools/tests/chillzone_fixture.py') $path
+				$pyCmd = Get-Command python -ErrorAction SilentlyContinue; $pyExe = if ($pyCmd) { $pyCmd.Source } elseif (Test-Path 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe') { 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe' } else { 'python' }
+				& $pyExe -I (Join-Path $repo 'tools/tests/chillzone_fixture.py') $path
 				Assert ($LASTEXITCODE -eq 0) 'Chillzone map fixture was not written.'
 			} else { Write-Fixture $path "VRV Chillzone fixture $name$suffix" }
 		}

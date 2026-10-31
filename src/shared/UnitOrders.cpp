@@ -27,6 +27,7 @@
 #include "ExtrasHost.h"
 #include "GamePrefsHost.h"
 #include "SatelliteRtsHost.h"
+#include "ComBunkerToggle.h"
 
 #include <AiCmds.h>
 
@@ -645,6 +646,24 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.key0")) { UpdateCommandPanel(); VrvLog("Tactical command: key0, panel kind %d", m_AutoBuildPanelKind); ToggleImmediateBuild(); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.key4")) {
+		UpdateCommandPanel();
+		const bool isSat = vrv::satrts::IsSatelliteActive();
+		const bool autoDeploy = vrv::input::RowListed(4);
+		const bool panelOwns = vrv::combunker::CommandPanelOwnsSlot4(m_PanelMode, false, autoDeploy);
+		if (!panelOwns) {
+			if (isSat) {
+				IFace_ConsoleCmd("control.satellite.exit");
+				return true;
+			}
+			const int team = GetLocalPlayerTeamNumber();
+			const Handle bunker = vrv::combunker::FindFriendlyPoweredCommTerminal(team);
+			if (bunker != 0) {
+				char cmd[64];
+				sprintf_s(cmd, "control.command.action.trigger %d", bunker);
+				IFace_ConsoleCmd(cmd);
+				return true;
+			}
+		}
 		if(!NativeCommandKey(4)) IFace_ConsoleCmd("control.command.item4.trigger");
 		return true;
 	}
@@ -6903,6 +6922,23 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 	const int localTeam = GetLocalPlayerTeamNumber();
 	if(CanUseTacticalInput() && localTeam > 0 && localTeam < MAX_TEAMS)
 	{
+		if (PopComBunkerToggleRequest())
+		{
+			if (IsSatelliteActive())
+			{
+				IFace_ConsoleCmd("control.satellite.exit");
+			}
+			else
+			{
+				const Handle bunker = vrv::combunker::FindFriendlyPoweredCommTerminal(localTeam);
+				if (bunker != 0)
+				{
+					char cmd[64];
+					sprintf_s(cmd, "control.command.action.trigger %d", bunker);
+					IFace_ConsoleCmd(cmd);
+				}
+			}
+		}
 		const auto curSel = CaptureLocalSelection(localTeam);
 		if(!curSel.empty())
 		{

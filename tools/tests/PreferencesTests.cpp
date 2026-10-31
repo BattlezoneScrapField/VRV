@@ -28,12 +28,32 @@ static int commandRegistrations;
 // snapshot behavior is executed separately by EnginePhysicsTests.
 void UnitOrders::UpdateNativeJetSave(int) {}
 int GetCurWorld() { return 0; }
+#ifndef Get_GOClass
+constexpr int Get_GOClass = 0;
+#endif
+bool GetAllGameObjectHandles(size_t &count, Handle *handles);
+bool IsAround(Handle);
+bool IsAlive2(Handle);
+int GetTeamNum(Handle);
+bool IsPowered(Handle);
+bool GetObjInfo(Handle, int, char*);
+
+#include "ComBunkerToggle.h"
+
+inline bool GetAllGameObjectHandles(size_t &count, Handle *handles) { count = 0; return true; }
+inline bool IsAround(Handle) { return false; }
+inline bool IsAlive2(Handle) { return false; }
+inline int GetTeamNum(Handle) { return 0; }
+inline bool IsPowered(Handle) { return false; }
+inline bool GetObjInfo(Handle, int, char*) { return false; }
+
 namespace vrv {
 namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
 namespace satrts {
 static SelectionController s_stubGroups;
 inline SelectionController &Groups() { return s_stubGroups; }
 inline void SetPreferenceReader(float (*)(const char *)) {}
+inline bool IsSatelliteActive() { return false; }
 }
 }
 static std::set<std::string> activeControls;

@@ -1217,6 +1217,7 @@ void InstallHooks() {
         h.overlayRegistered = true;
     }
 
+    h.comBunkerKey4Enabled.store(true, std::memory_order_relaxed);
     h.installed = true;
 }
 

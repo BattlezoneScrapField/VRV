@@ -1972,6 +1972,7 @@ $Hotkeys = @(
 		@{ Key = 'WASD, RMB drag'; Text = 'In Satellite: pan camera and wheel zoom; Q/E/F/X/Z/G/T grid (tabs: Ctrl+. > Satellite)'; Where = 'All Games' },
 		@{ Key = 'Shift+RMB'; Text = 'In Satellite: queue waypoint (FPS: Ctrl+Shift+Space; Backspace pops last, X clears)'; Where = 'IA and MPI' },
 		@{ Key = 'Ctrl+1..0'; Text = 'In Satellite: bind control group; 1..0 recalls (double-tap centers) when menu closed'; Where = 'All Games' },
+		@{ Key = '4'; Text = 'Toggle enter Com Bunker / Satellite (if bunker exists; exits from Satellite)'; Where = 'All Games' },
 		@{ Key = 'Alt'; Text = 'Jet: your hover craft pushes off along its own up (keys: Esc > Play > Jet >>)'; Where = 'Local Games' },
 		@{ Key = 'Spec. Weapon'; Text = 'Jet online: the game''s Special Weapon key, on a craft without a special weapon'; Where = 'Network Games' },
 		@{ Key = '6'; Text = 'Hunt; scavengers Find Pool, trucks Heal All, turrets Defend Pools, APCs Air Raid'; Where = 'IA and MPI' },
