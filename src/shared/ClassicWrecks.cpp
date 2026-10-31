@@ -58,14 +58,14 @@ struct Contact { Vector lever, normal, friction; float target, response, push; }
 const int kWAVES = 24;
 const float kWAVE_GAP = 0.0f;
 struct Wave {
-	float emitted, volume, tone, heard, cueDistance, nextCueLog, cueTotal, cueConsumed, cueLastTime;
-	Vector where, source, passageOrigin, passageDirection;
+	float emitted, volume, tone, heard, cueDistance, nextCueLog, cueTotal, cueConsumed, cueLastTime, echoDelay;
+	Vector where, source, passageOrigin, passageDirection, terrainNormal;
 	vrv::wave::Signature sig;
 	vrv::wave::Band band;
 	char what[40];
-	DLLAudioHandle sound, cue;
-	int cueSlot;
-	bool isCraft;
+	DLLAudioHandle sound, cue, echoCue;
+	int cueSlot, echoSlot;
+	bool isCraft, echoStarted;
 };
 Wave g_Wave[kWAVES];
 int g_Waves = 0, g_WaveVariant = 0;
@@ -74,6 +74,10 @@ float g_LastWave = -100.0f, g_CameraTime = -1.0f;
 Vector g_Camera(0.0f, 0.0f, 0.0f), g_CameraVelocity(0.0f, 0.0f, 0.0f);
 static bool g_MissingCueLogged = false;
 static int g_PassSlot = 0;
+static vrv::wave::Tuning g_WaveTuning = vrv::wave::DefaultTuning();
+static bool g_EchoVoicesEnabled = false;
+
+float Ground(const Vector &Point, Vector &Normal);
 
 int PickFreePassSlot(void)
 {
@@ -83,7 +87,7 @@ int PickFreePassSlot(void)
 		const int cand = (g_PassSlot + step) % kCLASSIC_SLOTS;
 		bool busy = false;
 		for(int i = 0; i < g_Waves; ++i)
-			if(g_Wave[i].cue && g_Wave[i].cueSlot == cand) { busy = true; break; }
+			if((g_Wave[i].cue && g_Wave[i].cueSlot == cand) || (g_Wave[i].echoCue && g_Wave[i].echoSlot == cand)) { busy = true; break; }
 		if(!busy)
 		{
 			g_PassSlot = (cand + 1) % kCLASSIC_SLOTS;
@@ -100,24 +104,44 @@ PassageMix MixPassage(const Wave &W, float Now, const Vector &Camera, const Vect
 {
 	using namespace vrv::wave;
 	const float age = (Now > W.heard && W.heard >= 0.0f) ? (Now - W.heard) : 0.0f;
-	const float along = PassageOffset(age);
+	const float passSpeed = kPASS_SPEED * g_WaveTuning.speed;
+	const float along = PassageOffset(age, g_WaveTuning.speed);
 	const Vector offset(W.passageOrigin.x + W.passageDirection.x * along - Camera.x,
 		W.passageOrigin.y + W.passageDirection.y * along - Camera.y,
 		W.passageOrigin.z + W.passageDirection.z * along - Camera.z);
 	const float range = Distance(offset.x, offset.y, offset.z), unit = range > 0.001f ? range : 1.0f;
-	const float shift = Doppler(offset.x / unit, offset.y / unit, offset.z / unit,
-		-W.passageDirection.x * kPASS_SPEED, -W.passageDirection.y * kPASS_SPEED, -W.passageDirection.z * kPASS_SPEED,
+	const float rawShift = Doppler(offset.x / unit, offset.y / unit, offset.z / unit,
+		-W.passageDirection.x * passSpeed, -W.passageDirection.y * passSpeed, -W.passageDirection.z * passSpeed,
 		g_CameraVelocity.x, g_CameraVelocity.y, g_CameraVelocity.z);
+	const float shift = ScaleShift(rawShift, g_WaveTuning.shift);
 	// T-525: per-explosion base pitch + unclipped multi-path wah-wah pitch modulation
-	const float wah = PassageWah(W.sig, age);
-	float rate = kCLASSIC_RATE * W.sig.pitch * shift * wah;
+	const float wah = PassageWah(W.sig, age, g_WaveTuning.wah);
+	float rate = kCLASSIC_RATE * W.sig.pitch * g_WaveTuning.pitch * shift * wah;
 	if(rate < 4000.0f) rate = 4000.0f;
 	if(rate > kMAX_RATE) rate = kMAX_RATE;
 	const float fade = PassageFade(age, Progress);
 	const float shimmer = 1.0f + 0.8f * (wah - 1.0f);
-	float volume = PassageVolume(W.cueDistance, range) * (shimmer > 0.5f ? shimmer : 0.5f) * fade;
+	float volume = PassageVolume(W.cueDistance, range) * (shimmer > 0.5f ? shimmer : 0.5f) * fade * g_WaveTuning.volume;
+	if(volume < 0.0f) volume = 0.0f;
 	if(volume > 1.0f) volume = 1.0f;
 	return {Pan(Direction.x, Direction.z, offset.x, offset.z), rate, volume, fade};
+}
+
+PassageMix MixTerrainEcho(const Wave &W, float Now, const Vector &Camera, const Vector &Direction, float Progress = 0.0f)
+{
+	using namespace vrv::wave;
+	const float echoNow = (Now > W.heard + W.echoDelay) ? (Now - W.echoDelay) : W.heard;
+	PassageMix mix = MixPassage(W, echoNow, Camera, Direction, Progress);
+	const float normalPan = Pan(Direction.x, Direction.z, W.terrainNormal.x, W.terrainNormal.z);
+	float pan = -0.62f * mix.pan + 0.38f * normalPan;
+	if(pan < -kPAN) pan = -kPAN;
+	if(pan > kPAN) pan = kPAN;
+	float rate = mix.rate * 0.84f;
+	if(rate < 4000.0f) rate = 4000.0f;
+	float volume = mix.volume * 0.48f * g_WaveTuning.reflection;
+	if(volume < 0.0f) volume = 0.0f;
+	if(volume > 1.0f) volume = 1.0f;
+	return {pan, rate, volume, mix.fade};
 }
 // Kinds the game made before VRV's files were mounted (NoteKindsBeforeMount).
 std::vector<std::string> g_Premounted;
@@ -159,6 +183,7 @@ void QueueWave(const Vector &Where, const Vector &Source, const char *What, bool
 			if(g_Wave[i].emitted < g_Wave[oldest].emitted) oldest = i;
 		if(g_Wave[oldest].sound) StopAudio(g_Wave[oldest].sound);
 		if(g_Wave[oldest].cue) StopAudio(g_Wave[oldest].cue);
+		if(g_Wave[oldest].echoCue) StopAudio(g_Wave[oldest].echoCue);
 		g_Wave[oldest] = g_Wave[--g_Waves];
 	}
 	Wave &W = g_Wave[g_Waves++];
@@ -172,13 +197,18 @@ void QueueWave(const Vector &Where, const Vector &Source, const char *What, bool
 	strncpy_s(W.what, What, _TRUNCATE);
 	W.sound = 0;
 	W.cue = 0;
+	W.echoCue = 0;
 	W.cueSlot = -1;
+	W.echoSlot = -1;
+	W.echoDelay = 0.06f;
+	W.terrainNormal = Vector(0.0f, 1.0f, 0.0f);
 	W.cueTotal = 0.0f;
 	W.cueConsumed = 0.0f;
 	W.cueLastTime = 0.0f;
 	W.nextCueLog = 0.0f;
 	W.heard = -1.0f;
 	W.isCraft = IsCraft;
+	W.echoStarted = false;
 }
 
 // Fronts that reach the camera start their sound, panned to where they came
@@ -214,11 +244,11 @@ void PlayWaves(void)
 				SetPan(W.sound, pan);
 				SetRate(W.sound, rate);
 			}
+			const float age = now - W.heard;
+			const float dt = (now > W.cueLastTime) ? (now - W.cueLastTime) : 0.0f;
+			W.cueLastTime = now;
+			const float progress = (W.cueTotal > 0.1f) ? (W.cueConsumed / W.cueTotal) : 0.0f;
 			if(StillPlaying(W.cue)) {
-				const float age = now - W.heard;
-				const float dt = (now > W.cueLastTime) ? (now - W.cueLastTime) : 0.0f;
-				W.cueLastTime = now;
-				const float progress = (W.cueTotal > 0.1f) ? (W.cueConsumed / W.cueTotal) : 0.0f;
 				const auto cue = MixPassage(W, now, camera, dir, progress);
 				W.cueConsumed += dt * (cue.rate / kCLASSIC_RATE);
 				if(cue.fade <= 0.0005f) {
@@ -238,7 +268,36 @@ void PlayWaves(void)
 			} else {
 				W.cueSlot = -1;
 			}
-			if(!W.sound && !W.cue) { W = g_Wave[--g_Waves]; continue; }
+			if(W.isCraft && g_EchoVoicesEnabled && !W.echoStarted && age >= W.echoDelay && age < kPASS_FADE_START &&
+				g_WaveTuning.reflection > 0.01f && g_WaveTuning.volume > 0.001f)
+			{
+				W.echoStarted = true;
+				const int echoSlot = PickFreePassSlot();
+				char echoName[32];
+				sprintf_s(echoName, "vrv_classic_pass_%d.wav", echoSlot);
+				const char *useEcho = DoesFileExist(echoName) ? echoName : NULL;
+				if(useEcho) {
+					const auto echo = MixTerrainEcho(W, now, camera, dir, progress);
+					W.echoCue = StartAudio2D2(useEcho, echo.volume, echo.pan, echo.rate, false, false, false, true);
+					if(W.echoCue) W.echoSlot = echoSlot;
+				}
+			}
+			if(StillPlaying(W.echoCue)) {
+				const auto echo = MixTerrainEcho(W, now, camera, dir, progress);
+				if(echo.fade <= 0.0005f) {
+					SetVolume(W.echoCue, 0.0f, true);
+					StopAudio(W.echoCue);
+					W.echoCue = 0;
+					W.echoSlot = -1;
+				} else {
+					SetPan(W.echoCue, echo.pan);
+					SetRate(W.echoCue, echo.rate);
+					SetVolume(W.echoCue, echo.volume, true);
+				}
+			} else {
+				W.echoSlot = -1;
+			}
+			if(!W.sound && !W.cue && !W.echoCue) { W = g_Wave[--g_Waves]; continue; }
 			++i;
 			continue;
 		}
@@ -248,6 +307,12 @@ void PlayWaves(void)
 		const float horizontal = sqrtf(W.passageDirection.x * W.passageDirection.x + W.passageDirection.z * W.passageDirection.z);
 		const Vector side = horizontal > 0.001f ? Vector(W.passageDirection.z / horizontal, 0.0f, -W.passageDirection.x / horizontal) : Vector(1.0f, 0.0f, 0.0f);
 		W.passageOrigin = Vector(camera.x + side.x * kPASS_OFFSET, camera.y, camera.z + side.z * kPASS_OFFSET);
+		const Vector mid((W.where.x + camera.x) * 0.5f, (W.where.y + camera.y) * 0.5f, (W.where.z + camera.z) * 0.5f);
+		const float midFloor = Ground(mid, W.terrainNormal);
+		const float srcFloor = TerrainFindFloor(W.where.x, W.where.z), camFloor = TerrainFindFloor(camera.x, camera.z);
+		const float terrainSlope = sqrtf(W.terrainNormal.x * W.terrainNormal.x + W.terrainNormal.z * W.terrainNormal.z);
+		(void)midFloor;
+		W.echoDelay = TerrainBounceDelay(distance, W.where.y - srcFloor, camera.y - camFloor, terrainSlope);
 		const auto cue = MixPassage(W, now, camera, dir, 0.0f);
 		// The copy exists only under VRV's runtime projection (WorkshopBootstrap).
 		// Engine deduplicates 2D sounds by filename; pick an idle projected alias
@@ -288,7 +353,7 @@ void PlayWaves(void)
 			g_WaveVariant ^= 1;
 		}
 		g_LastWave = now;
-		if(W.sound || W.cue) { ++i; continue; }
+		if(W.sound || W.cue || W.echoCue) { ++i; continue; }
 		W = g_Wave[--g_Waves];
 	}
 }
@@ -537,6 +602,7 @@ void InitClassicWrecks(void)
 	for(int i = 0; i < g_Waves; ++i) {
 		if(g_Wave[i].sound) StopAudio(g_Wave[i].sound);
 		if(g_Wave[i].cue) StopAudio(g_Wave[i].cue);
+		if(g_Wave[i].echoCue) StopAudio(g_Wave[i].echoCue);
 	}
 	g_Waves = 0; // sound only: nothing to keep across a load
 	g_WaveOrdinal = 0;
@@ -544,6 +610,8 @@ void InitClassicWrecks(void)
 	g_CameraTime = -1.0f;
 	g_MissingCueLogged = false;
 	g_PassSlot = 0;
+	g_WaveTuning = vrv::wave::DefaultTuning();
+	g_EchoVoicesEnabled = false;
 	g_Handled.clear(); // membership only: local handle values never order work
 	g_Wrecks.clear();
 	g_WreckScanTurn = 0;
@@ -646,6 +714,17 @@ bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::strin
 		Files.emplace(alias, passage);
 	}
 	return true;
+}
+
+void SetExplosionWaveTuning(float Volume, float Pitch, float Shift, float Wah, float Reflection, float Speed)
+{
+	g_WaveTuning.volume = (Volume < 0.0f) ? 0.0f : (Volume > 2.0f) ? 2.0f : Volume;
+	g_WaveTuning.pitch = (Pitch < 0.5f) ? 0.5f : (Pitch > 1.5f) ? 1.5f : Pitch;
+	g_WaveTuning.shift = (Shift < 0.0f) ? 0.0f : (Shift > 2.0f) ? 2.0f : Shift;
+	g_WaveTuning.wah = (Wah < 0.0f) ? 0.0f : (Wah > 2.0f) ? 2.0f : Wah;
+	g_WaveTuning.reflection = (Reflection < 0.0f) ? 0.0f : (Reflection > 2.0f) ? 2.0f : Reflection;
+	g_WaveTuning.speed = (Speed < 0.25f) ? 0.25f : (Speed > 3.0f) ? 3.0f : Speed;
+	g_EchoVoicesEnabled = true;
 }
 
 void SetWorldAndWreckGravity(float Gravity)

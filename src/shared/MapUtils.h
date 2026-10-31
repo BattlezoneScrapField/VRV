@@ -86,6 +86,13 @@ inline void FaceMapCenter(Handle h)
 // when that exists. Returns whether the ODF in Out exists.
 inline bool RaceVariantODF(char *Out, size_t OutSize, int Race, const char *ODF, const char *Variant)
 {
+	if(Race < 'a' || Race > 'z')
+	{
+		if(Race >= 'A' && Race <= 'Z')
+			Race = Race - 'A' + 'a';
+		else
+			Race = 'i';
+	}
 	if((Variant != NULL) && (Variant[0] != '\0'))
 	{
 		sprintf_s(Out, OutSize, "%s%s", ODF, Variant);
@@ -510,7 +517,8 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 	{
 		Out = Near;
 		Out.y = TerrainFindFloor(Out.x, Out.z);
-		return BuildingFootprintDelta(Out.x, Out.z) <= 0.65f;
+		// T-403: increased from 0.65f to 1.25f to accommodate bunker foundation slope
+		return BuildingFootprintDelta(Out.x, Out.z) <= 1.25f;
 	}
 	static std::vector<Handle> handles;
 	size_t count = 0;
@@ -557,7 +565,7 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 				break;
 		}
 	}
-	if(found && (bestDelta <= 0.65f))
+	if(found && (bestDelta <= 1.25f))
 	{
 		Out = bestPos;
 		Out.y = TerrainFindFloor(Out.x, Out.z);

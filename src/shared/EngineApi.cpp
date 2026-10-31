@@ -17,7 +17,9 @@ PreDamageCallback preDamage=nullptr;
 PostBulletInitCallback postBullet=nullptr;
 PostPickupPowerupCallback postPickup=nullptr;
 ChatMessageSentCallback chatSent=nullptr;
-vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent;
+vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent,reticleEvent;
+struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
+VtablePatch recyclerCanSelectPatch[4]={};
 unsigned char* reviewedImage=nullptr;
 bool profileChecked=false;
 unsigned char* Image() {
@@ -154,6 +156,76 @@ void __cdecl ChatReceiveEvent(const vrv::engine185::Registers* registers) {
     vrv::chat::Decode(message,turn,sequence);
     chatSent(team,turn,message);
 }
+bool __fastcall BuildingCanSelect(const unsigned char* self) {
+    if(!vrv::messages::Readable(self,0x480)) return false;
+    const unsigned flags=*reinterpret_cast<const unsigned*>(self+0x2e8);
+    if(*reinterpret_cast<const unsigned*>(self+0x43c)!=0 || (flags&0x1000)==0) return false;
+    return *reinterpret_cast<const void* const*>(self+0x47c)!=nullptr || (flags&0x80)!=0;
+}
+void PatchRecyclerCanSelect(unsigned char* recyObj,unsigned char* image) {
+    if(!vrv::messages::Readable(recyObj,0x480) || !image) return;
+    auto* classPtr=*reinterpret_cast<unsigned char* const*>(recyObj+0x478);
+    if(vrv::messages::Readable(classPtr,0x16e8)) classPtr[0x16e4]=1;
+    auto** vtable=*reinterpret_cast<void***>(recyObj);
+    if(!vrv::messages::Readable(vtable,0x1d8)) return;
+    void** slot=&vtable[0x1d4/4];
+    if(*slot==reinterpret_cast<void*>(&BuildingCanSelect)) return;
+    if(*slot!=reinterpret_cast<void*>(image+0x156480)) return;
+    for(auto& patch:recyclerCanSelectPatch) {
+        if(!patch.slot || patch.slot==slot) {
+            DWORD oldProtect=0;
+            if(VirtualProtect(slot,sizeof(void*),PAGE_EXECUTE_READWRITE,&oldProtect)) {
+                if(!patch.slot) {patch.slot=slot;patch.original=*slot;}
+                *slot=reinterpret_cast<void*>(&BuildingCanSelect);
+                VirtualProtect(slot,sizeof(void*),oldProtect,&oldProtect);
+            }
+            break;
+        }
+    }
+}
+void RestoreRecyclerCanSelect() {
+    for(auto& patch:recyclerCanSelectPatch) {
+        if(patch.slot && patch.original && vrv::messages::Readable(patch.slot,sizeof(void*))) {
+            DWORD oldProtect=0;
+            if(VirtualProtect(patch.slot,sizeof(void*),PAGE_EXECUTE_READWRITE,&oldProtect)) {
+                *patch.slot=patch.original;
+                VirtualProtect(patch.slot,sizeof(void*),oldProtect,&oldProtect);
+            }
+        }
+        patch={};
+    }
+}
+bool NavBeacon(const unsigned char* object) {
+    if(!vrv::messages::Readable(object,sizeof(void*))) return false;
+    using Test=bool (__thiscall*)(const void*);
+    const auto table=*reinterpret_cast<const void* const* const*>(object);
+    if(!vrv::messages::Readable(table,0xe0)) return false;
+    return reinterpret_cast<Test>(table[0xdc/4])(object);
+}
+void __cdecl ReticleEvent(const vrv::engine185::Registers*) {
+    auto* image=Image();
+    if(!image || GetCurWorld()!=0) return;
+    const int team=GetLocalPlayerTeamNumber();
+    if(team<=0 || team>=MAX_TEAMS) return;
+    const Handle recy=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+    if(!recy) return;
+    auto* recyObj=Object(recy);
+    if(!vrv::messages::Readable(recyObj,0x480)) return;
+    if((*reinterpret_cast<const unsigned*>(recyObj+0x2e8)&0x80)==0) return;
+    PatchRecyclerCanSelect(recyObj,image);
+    auto* selectSlot=reinterpret_cast<Handle*>(image+0x4b0e0c);
+    auto* inspectSlot=reinterpret_cast<Handle*>(image+0x4b0e10);
+    const bool hitValid=*reinterpret_cast<const unsigned char*>(image+0x4b0e14)!=0;
+    const auto* hitObj=*reinterpret_cast<const unsigned char* const*>(image+0x4b0e18);
+    const bool rayHitRecy=hitValid && hitObj==recyObj;
+    if(rayHitRecy && (*inspectSlot==0 || NavBeacon(Object(*inspectSlot)))) *inspectSlot=recy;
+    if(*inspectSlot!=recy && !rayHitRecy) return;
+    if(*selectSlot!=0 && *selectSlot!=recy && !NavBeacon(Object(*selectSlot))) return;
+    using SelectAction=int (__thiscall*)(void*);
+    const int action=reinterpret_cast<SelectAction>(image+0x1a4844)(recyObj);
+    if(action!=0) *selectSlot=recy;
+    else *selectSlot=0;
+}
 }
 
 namespace vrv { namespace engine185 {
@@ -166,22 +238,26 @@ bool Install() {
     const unsigned char pickupResult[]={0xf6,0xd8,0x8b,0xfe,0x1a,0xc0};
     const unsigned char chatSend[]={0x55,0x8b,0xec,0x81,0xec,0x48,2,0,0};
     const unsigned char chatReceive[]={0x8b,0x95,0xac,0xfd,0xff,0xff};
+    const unsigned char reticleExit[]={0x8b,0x4c,0x24,0x7c,0x5f,0x5e};
     if(!damageEvent.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent) ||
        !bulletEvent.Install(module,0x23b0be,bulletReady,sizeof(bulletReady),BulletEvent) ||
        !pickupEvent.Install(module,0x1745ed,pickupResult,sizeof(pickupResult),PickupEvent) ||
        !chatSendEvent.Install(module,0x1bcc5f,chatSend,sizeof(chatSend),ChatSendEvent) ||
-       !chatReceiveEvent.Install(module,0x1c3f85,chatReceive,sizeof(chatReceive),ChatReceiveEvent)) {
+       !chatReceiveEvent.Install(module,0x1c3f85,chatReceive,sizeof(chatReceive),ChatReceiveEvent) ||
+       !reticleEvent.Install(module,0x1b1cf8,reticleExit,sizeof(reticleExit),ReticleEvent)) {
         Remove();return false;
     }
     return true;
 }
 bool Remove() {
     preDamage=nullptr;postBullet=nullptr;postPickup=nullptr;chatSent=nullptr;
+    RestoreRecyclerCanSelect();
     bool ok=damageEvent.Remove();
     ok=bulletEvent.Remove() && ok;
     ok=pickupEvent.Remove() && ok;
     ok=chatSendEvent.Remove() && ok;
     ok=chatReceiveEvent.Remove() && ok;
+    ok=reticleEvent.Remove() && ok;
     reviewedImage=nullptr;profileChecked=false;
     return ok;
 }

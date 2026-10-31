@@ -52,7 +52,7 @@ $terrain = [ordered]@{}
 foreach ($m in [regex]::Matches($terrainHeader, '\{ "(vrv\.editor\.[a-z.]+)", (\d+), (\d+), (\d+) \}')) {
 	$terrain[$m.Groups[1].Value] = [pscustomobject]@{ Low = [int]$m.Groups[2].Value; High = [int]$m.Groups[3].Value; Initial = [int]$m.Groups[4].Value }
 }
-if ($terrain.Count -ne 13) { throw "EditorTerrain.h: expected 13 variables in kVARS, found $($terrain.Count)." }
+if ($terrain.Count -ne 16) { throw "EditorTerrain.h: expected 16 variables in kVARS, found $($terrain.Count)." }
 $actions = @{}
 $actionList = [regex]::Match($terrainHeader, 'enum Action \{ ([^}]*) \}').Groups[1].Value -split ',\s*'
 for ($i = 0; $i -lt $actionList.Count; $i++) { $actions[$actionList[$i].Trim()] = $i }
@@ -158,6 +158,7 @@ Add '// ==================', '// BATTLEZONE EDITOR', '// ==================', '/
 	'// engine as its command (sun.angle, sky.fogColor, ...). Made again harmlessly',
 	'// each time the editor opens.'
 Add 'ConfigureVarSys()', '{'
+Add "`tSetIntegerRange($(Q 'editor.page'), 0, 31);"
 foreach ($k in $settings.Keys | Sort-Object) {
 	$s = $settings[$k]
 	foreach ($v in $s.Vars) {
@@ -184,10 +185,12 @@ $tabs = @(
 	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 56; Y = 1 },
 	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 2; Y = 14 },
 	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 56; Y = 14 },
-	[pscustomobject]@{ Name = 'Weather'; Text = 'Weather'; Page = 15; Window = 'VrvEditorWeather'; X = 2; Y = 27 }
+	[pscustomobject]@{ Name = 'Weather'; Text = 'Weather'; Page = 15; Window = 'VrvEditorWeather'; X = 2; Y = 27 },
+	[pscustomobject]@{ Name = 'Save'; Text = 'AutoSave'; Page = 16; Window = 'VrvEditorSave'; X = 56; Y = 27 }
 )
 if (($tabs | Where-Object Name -eq 'Mirror').Page -ne [int][regex]::Match($terrainHeader, 'kMIRROR_PAGE = (\d+)').Groups[1].Value -or
-	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror and Shape pages differ from the tabs.' }
+	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value -or
+	($tabs | Where-Object Name -eq 'Save').Page -ne [int][regex]::Match($terrainHeader, 'kSAVE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror, Shape and Save pages differ from the tabs.' }
 if (($tabs | Where-Object Name -eq 'Weather').Page -ne [int][regex]::Match($header, 'kWEATHER_PAGE = (\d+)').Groups[1].Value) { throw 'EditorEnvironment.h: the Weather page differs from its tab.' }
 Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 40);", "`tColorGroup(`"BACKGROUND`");"
 foreach ($tab in $tabs) {
@@ -448,6 +451,59 @@ Note 'ShapeHow6' 'Softness: 0 rocky, 100 rolling.'
 Note 'ShapeHow7' 'Relief: a steeper or flatter map.'
 Note 'ShapeHow8' 'Keep Mirror: Rough stays mirrored.'
 Note 'ShapeHow9' 'Save first (Resave Terrain Yes).'
+Add '}'
+
+Window 'VrvEditorSave'
+Title 'SaveTitle' 'AUTO SAVE & BACKUP (VRV)'
+Note 'SaveNote1' 'Saves incremental copies in addon'
+Note 'SaveNote2' 'without overwriting the main map.'
+$script:y += 2
+Choices @((Choice 'AutoSaveOn' 'Auto save On' 'vrv.editor.autosave.on' 1), (Choice 'AutoSaveOff' 'Auto save Off' 'vrv.editor.autosave.on' 0))
+Slider 'SaveMinutes' 'Every %d min' (TVar 'vrv.editor.autosave.minutes')
+Slider 'SaveKeep' 'Backups %d' (TVar 'vrv.editor.autosave.keep')
+$script:y += 4
+Wide 'BackupNow' 'Save backup now' @(Act 'kBACKUP_NOW')
+Live 'SaveStatus1' 'vrv.editor.terrain.status1'
+Live 'SaveStatus2' 'vrv.editor.terrain.status2'
+$script:y += 4
+Title 'SaveIntervalTitle' 'Interval presets'
+Buttons @(
+	(Item 'Auto1m' '1 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 1')),
+	(Item 'Auto3m' '3 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 3')),
+	(Item 'Auto5m' '5 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 5')),
+	(Item 'Auto10m' '10 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 10'))
+)
+$script:y += 4
+Title 'SaveKeepTitle' 'Backup incrementals'
+Buttons @(
+	(Item 'Keep3' '3 versions' @('vrv.editor.autosave.keep 3')),
+	(Item 'Keep5' '5 versions' @('vrv.editor.autosave.keep 5')),
+	(Item 'Keep10' '10 versions' @('vrv.editor.autosave.keep 10')),
+	(Item 'Keep20' '20 versions' @('vrv.editor.autosave.keep 20'))
+)
+$script:y += 4
+Note 'SaveHow1' 'Writes <map>_autosave_01..20 in'
+Note 'SaveHow2' 'your addon folder (.bzn, .ter,'
+Note 'SaveHow3' '.trn, .sky, .wat, .inf).'
+Note 'SaveHow4' 'Your original map files are never'
+Note 'SaveHow5' 'overwritten by auto-save or'
+Note 'SaveHow6' 'Save backup now.'
+Note 'SaveHow7' 'When all slots fill, the oldest'
+Note 'SaveHow8' 'incremental slot is reused next.'
+$script:y += 4
+Title 'SaveWhereTitle' 'WHERE TO SAVE & WHY'
+Note 'SaveWhere1' 'Saved to profile addon:'
+Note 'SaveWhere2' 'Documents/My Games/BZCC/'
+Note 'SaveWhere3' 'VRV/addon/Maps/<map>/'
+Note 'SaveWhere4' 'Engine only scans addon.'
+Note 'SaveWhere5' 'Do NOT move outside addon'
+Note 'SaveWhere6' 'or missing file error shows'
+$script:y += 4
+Title 'SaveFixTitle' 'HOW TO AVOID LOAD ERRORS'
+Note 'SaveFix1' '1. Keep companions together'
+Note 'SaveFix2' '   .bzn .ter .trn .sky .wat'
+Note 'SaveFix3' '2. Resave Terrain: Yes'
+Note 'SaveFix4' '3. Menus need <map>.inf'
 Add '}'
 
 # The live brush's line, under the Height, Color or Texture page's window

@@ -360,8 +360,8 @@ int main(int argc, char **argv)
 			Check(v.low <= v.initial && v.initial <= v.high, "each variable starts inside its range");
 			for(int k = 0; k < i; ++k) Check(std::strcmp(v.name, et::kVARS[k].name) != 0, "variable names differ");
 		}
-		Check(et::kVARS[et::kV_ACTION].high == et::kUNDO_OBJECTS, "the action variable holds every button");
-		Check(et::kMIRROR_PAGE == 13 && et::kSHAPE_PAGE == 14, "pages after the Sun and Light/Fog tabs");
+		Check(et::kVARS[et::kV_ACTION].high == et::kBACKUP_NOW, "the action variable holds every button");
+		Check(et::kMIRROR_PAGE == 13 && et::kSHAPE_PAGE == 14 && et::kSAVE_PAGE == 16, "pages after the Sun and Light/Fog tabs");
 		for(int o = et::kDONE; o <= et::kSTALE_UNDO; ++o)
 		{
 			for(const et::Action a : { et::kSYMMETRY, et::kUNDO })
@@ -449,6 +449,44 @@ int main(int argc, char **argv)
 		env.trnText = "[Size]\r\nHeightGranularity = 1.0\r\n";
 		env.offAt = 10.0f;
 		Check(et::Press(env, et::kSYMMETRY, vars, report) == et::kDONE, "a coarse height step tolerates its own rounding");
+		// Incremental auto-save and manual backup: never overwrites the main map,
+		// rotates slots 1..keep and strips _autosave_NN if opened from a backup.
+		Check(et::BackupBase("C:\\x\\addon\\vrv_symtest.trn") == "vrv_symtest", "BackupBase strips path and extension");
+		Check(et::BackupBase("vrv_symtest_autosave_03.bzn") == "vrv_symtest" && et::BackupBase("vrv_symtest_AUTOSAVE_12_autosave_01") == "vrv_symtest",
+			"BackupBase strips trailing _autosave_NN so backups never nest");
+		Check(et::BackupStem("vrv_symtest.trn", 1) == "vrv_symtest_autosave_01" && et::BackupStem("vrv_symtest_autosave_04", 12) == "vrv_symtest_autosave_12",
+			"BackupStem names incremental slots");
+		Check(et::NextBackupSlot(0, 3) == 1 && et::NextBackupSlot(1, 3) == 2 && et::NextBackupSlot(2, 3) == 3 && et::NextBackupSlot(3, 3) == 1,
+			"NextBackupSlot rotates 1..keep and wraps around to 1");
+		env = Fresh();
+		env.offAt = 10.0f; // unsaved live terrain edit at x = 10 m
+		const std::string originalBytes = env.files["addon\\vrv_symtest.ter"];
+		Vars autoVars = vars;
+		autoVars.v["vrv.editor.autosave.on"] = 1;
+		autoVars.v["vrv.editor.autosave.minutes"] = 2;
+		autoVars.v["vrv.editor.autosave.keep"] = 3;
+		et::AutosaveState state;
+		Check(!et::AutosaveStep(state, env.trn, 60.0, autoVars) && std::fabs(state.elapsedSeconds - 60.0) < 1e-6, "halfway through interval does not trigger");
+		char s1[64], s2[64];
+		et::AutosaveStatus(state, s1, s2, sizeof(s1));
+		Check(std::strlen(s1) <= 34 && std::strlen(s2) <= 34 && std::strstr(s1, "1:00") != nullptr, "countdown status fits 34 chars");
+		Check(et::AutosaveStep(state, env.trn, 60.0, autoVars), "reaching the 2-minute interval triggers auto-save");
+		Check(et::PressBackup(env, autoVars, state, true) == et::kDONE && env.restarts == 0, "incremental backup writes without restarting");
+		Check(env.files["addon\\vrv_symtest.ter"] == originalBytes, "original map .ter is untouched by auto-save");
+		Check(state.lastSlot == 1 && state.lastStem == "vrv_symtest_autosave_01" && env.files.count("addon\\vrv_symtest_autosave_01.ter") == 1,
+			"slot 01 is written");
+		Grid saved1;
+		Check(Read(env.files["addon\\vrv_symtest_autosave_01.ter"], saved1) && saved1.height != base.height,
+			"incremental backup captures the live unsaved terrain edit");
+		et::BackupStatus(et::kDONE, state.lastStem, state.lastSlot, state.keep, true, s1, s2, sizeof(s1));
+		Check(std::strlen(s1) <= 34 && std::strlen(s2) <= 34, "backup status lines fit 34 chars");
+		Check(et::PressBackup(env, autoVars, state, false) == et::kDONE && state.lastSlot == 2 && env.files.count("addon\\vrv_symtest_autosave_02.ter") == 1,
+			"second backup writes slot 02");
+		Check(et::PressBackup(env, autoVars, state, true) == et::kDONE && state.lastSlot == 3 && env.files.count("addon\\vrv_symtest_autosave_03.ter") == 1,
+			"third backup writes slot 03");
+		Check(et::PressBackup(env, autoVars, state, true) == et::kDONE && state.lastSlot == 1 && state.savedCount == 4,
+			"fourth backup wraps around to slot 01 when keep == 3");
+		Check(env.files["addon\\vrv_symtest.ter"] == originalBytes, "original map .ter remains untouched after full ring rotation");
 	}
 
 	// The objects: copies round the centre, the other slices' objects

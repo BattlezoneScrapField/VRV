@@ -255,6 +255,88 @@ inline std::string SavedInf(const std::string &old, const std::string &mission)
 	return out;
 }
 
+// T-440: A map saved from the blank keeps dllName VrvPrepare.dll (or Instant.dll with
+// the blank's strategy paths) and has no .inf. Project it with Strategy02.dll and
+// a generated strategy .inf so it shows in Instant Action and plays as a strategy game.
+inline std::string StrategyInf(const std::string &name)
+{
+	return "// VRV Map Creator strategy map (generated)\r\n"
+	       "[DESCRIPTION]\r\n"
+	       "missionName = \"" + name + "\"\r\n"
+	       "mapTga = \"intro.dds\"\r\n"
+	       "mapDesc = \"\"\r\n"
+	       "mapLoadTga = \"intro.dds\"\r\n"
+	       "Aware_v13 = true\r\n"
+	       "RaceHuman = 105\r\n"
+	       "RaceCPU = 102\r\n"
+	       "ExtraOptions = \"VRV\"\r\n"
+	       "options_instant_bool1 = 1\r\n"
+	       "options_instant_bool2 = 0\r\n"
+	       "options_instant_float0 = 1.0\r\n\r\n"
+	       "[NetVars]\r\n"
+	       "ivar0 = 0\r\n"
+	       "ivar1 = 0\r\n"
+	       "ivar2 = 2\r\n"
+	       "ivar3 = 1\r\n"
+	       "ivar5 = 2\r\n"
+	       "ivar7 = 0\r\n"
+	       "ivar8 = 1\r\n"
+	       "ivar12 = 1\r\n"
+	       "ivar13 = 102\r\n"
+	       "ivar16 = 0\r\n";
+}
+
+// Checks if a BZN without an .inf was saved from the blank or names VrvPrepare.dll,
+// and finds which DLL string it holds.
+inline bool NeedsStrategyProjection(const std::string &bzn, std::string &dllFrom)
+{
+	auto HasString = [&](const std::string &s) {
+		if(s.empty() || s.size() > 255) return false;
+		const char len = static_cast<char>(s.size());
+		const std::string rec = std::string("\x02\x01\x00", 3) + len + std::string("\x02", 1) + len + std::string("\x00", 1) + s;
+		return bzn.find(rec) != std::string::npos;
+	};
+	if(HasString("VrvPrepare.dll")) { dllFrom = "VrvPrepare.dll"; return true; }
+	if(HasString("vrvprepare.dll")) { dllFrom = "vrvprepare.dll"; return true; }
+	if(HasString("Instant.dll") && (bzn.find("Enemy_11") != std::string::npos || bzn.find("11Patrol1") != std::string::npos)) {
+		dllFrom = "Instant.dll"; return true;
+	}
+	const size_t dllPos = bzn.find("dllName");
+	if(dllPos != std::string::npos) {
+		const size_t lineEnd = bzn.find_first_of("\r\n", dllPos);
+		const std::string line = bzn.substr(dllPos, lineEnd == std::string::npos ? std::string::npos : lineEnd - dllPos);
+		if(line.find("VrvPrepare.dll") != std::string::npos || line.find("vrvprepare.dll") != std::string::npos) {
+			dllFrom = "VrvPrepare.dll"; return true;
+		}
+		if(line.find("Instant.dll") != std::string::npos && (bzn.find("Enemy_11") != std::string::npos || bzn.find("11Patrol1") != std::string::npos)) {
+			dllFrom = "Instant.dll"; return true;
+		}
+	}
+	return false;
+}
+
+// Replaces the DLL name in the BZN with Strategy02.dll.
+inline std::string ProjectStrategyBzn(std::string bzn, const std::string &dllFrom)
+{
+	auto HasString = [&](const std::string &s) {
+		if(s.empty() || s.size() > 255) return false;
+		const char len = static_cast<char>(s.size());
+		const std::string rec = std::string("\x02\x01\x00", 3) + len + std::string("\x02", 1) + len + std::string("\x00", 1) + s;
+		return bzn.find(rec) != std::string::npos;
+	};
+	if(HasString(dllFrom)) return SetString(bzn, dllFrom, "Strategy02.dll");
+	const size_t dllPos = bzn.find("dllName");
+	if(dllPos != std::string::npos) {
+		const size_t lineEnd = bzn.find_first_of("\r\n", dllPos);
+		const std::string line = bzn.substr(dllPos, lineEnd == std::string::npos ? std::string::npos : lineEnd - dllPos);
+		const size_t at = line.find(dllFrom);
+		if(at != std::string::npos) {
+			bzn.replace(dllPos + at, dllFrom.size(), "Strategy02.dll");
+		}
+	}
+	return bzn;
+}
+
 // A value of an .inf's [VRV] section (Inf above): letters, digits and _, or
 // nothing.
 inline std::string VrvValue(const std::string &inf, const std::string &key)

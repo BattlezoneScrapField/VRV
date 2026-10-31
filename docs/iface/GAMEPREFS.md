@@ -64,10 +64,10 @@ MPI NOW retain a native brightness pulse when a palette merges their original bl
 | `TeamColorFFA13` | `"  0   0   0   0"` | colour |  |  | FFA & DM colors, one per team. |
 | `TeamColorFFA14` | `"  0   0   0   0"` | colour |  |  | FFA & DM colors, one per team. |
 | `TeamColorFFA15` | `"  0   0   0   0"` | colour |  |  | FFA & DM colors, one per team. |
-| `TeamColorTeamA` | `"255 31 31 255"` | colour |  | Ctrl+. Team A colour, from the next start | And, for teamplay (i.e. team strat or MPI) games, the teamcolors. |
-| `TeamColorTeamB` | `"31 31 255 255"` | colour |  | Ctrl+. Team B colour, from the next start | And, for teamplay (i.e. team strat or MPI) games, the teamcolors. |
+| `TeamColorTeamA` | `"255 31 31 255"` | colour |  | Ctrl+. Team A colour, at once (game.teamcolors) | And, for teamplay (i.e. team strat or MPI) games, the teamcolors. |
+| `TeamColorTeamB` | `"31 31 255 255"` | colour |  | Ctrl+. Team B colour, at once (game.teamcolors) | And, for teamplay (i.e. team strat or MPI) games, the teamcolors. |
 | `TeamplayColors` | `-1` | integer |  | Ctrl+. Team colours, at once (game.teamcolors) | Teamcolors for MP games. |
-| `ScrambleTeamplayColors` | `true` | bool |  | Ctrl+. Mixed colours, from the next start | If this is true, the Free For All (i.e. non-teamplay) colors will be scrambled by each session's server so that there's a little more variety in their use. |
+| `ScrambleTeamplayColors` | `true` | bool |  | Ctrl+. Mixed colours, at once (game.teamcolors) | If this is true, the Free For All (i.e. non-teamplay) colors will be scrambled by each session's server so that there's a little more variety in their use. |
 | `ExtraFPSInfo` | `false` | bool |  |  | Whether extra framerate stats (e.g. # of triangles, bitmap memory usage, etc) are displayed when the framerate display is turned on or not. |
 | `ShowVersion` | `true` | bool |  | Ctrl+. Show version, from the next start | Shows the version at the login and main menu screens, if true. |
 | `MaxColorFade` | `2.0` | float |  |  | For screen fills (e.g. the red overlay when taking damage), this can clamp how long it shows up. |

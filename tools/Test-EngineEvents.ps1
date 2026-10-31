@@ -8,8 +8,8 @@ $work=Join-Path $tempRoot ('VRV-engine-events-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/EngineApi.cpp'))
-    $implementation=foreach($name in @('DamageEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent')) {
-        $match=[regex]::Match($source,'(?s)(?:void __cdecl|int) '+$name+'\(.*?\n\}')
+    $implementation=foreach($name in @('DamageEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent')) {
+        $match=[regex]::Match($source,'(?s)(?:void __cdecl|void|int|bool __fastcall|bool) '+$name+'\(.*?\n\}')
         if(-not $match.Success) {throw "Production event observer missing: $name"}
         $match.Value
     }

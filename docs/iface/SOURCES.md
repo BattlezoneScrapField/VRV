@@ -206,8 +206,12 @@ Important supporting project sources:
 
 ## Verification of this documentation
 
-The documentation check resolves local Markdown links/anchors, parses the JSON,
-checks source hashes and reconciles catalogue counts with the recorded static
-registrations/CFG inputs. The work changes documentation and inventory data;
-it does not change engine hooks, mission code, build flags or game resources.
-No game-runtime or multiplayer acceptance is claimed from a document check.
+`python tools/verify_iface_docs.py` (in the sibling `_BZ_REA` workspace) runs the
+mechanical part: it regenerates `FUNCTIONS.md` from the measured records and
+fails on any difference, resolves every relative link and `#anchor` in this
+directory, and rebinds `branches.json` and `unindexed.json` to the capture,
+catalogue and branch hashes they were produced from. The catalogue's own counts were reconciled with the recorded
+static registrations/CFG inputs when it was generated. The work changes
+documentation and inventory data; it does not change engine hooks, mission code,
+build flags or game resources. No game-runtime or multiplayer acceptance is
+claimed from a document check.

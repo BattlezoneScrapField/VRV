@@ -213,9 +213,9 @@ foreach ($name in 'MIN', 'MAX', 'DEFAULT') {
 	Assert $m.Success "CrosshairColour.h has kTINT_$name."
 	$tintArrays[$name] = @($m.Groups[1].Value.Split(',') | ForEach-Object { $v = $_.Trim(); if ($v -eq 'kTINT_OFF') { 0 } elseif ($v -eq 'kTINT_MODES - 1') { 2 } else { [int]$v } })
 }
-$tintNames = @([regex]::Match($colourCode, 'kTINT_NAMES\[kTINT_TARGETS\] = \{ "([a-z]+)", "([a-z]+)" \}').Groups | Select-Object -Skip 1 | ForEach-Object { $_.Value })
+$tintNames = @([regex]::Match($colourCode, 'kTINT_NAMES\[kTINT_TARGETS\] = \{ "([a-z]+)", "([a-z]+)", "([a-z]+)" \}').Groups | Select-Object -Skip 1 | ForEach-Object { $_.Value })
 $tintFields = @([regex]::Match($colourCode, 'kTINT_FIELDS\[4\] = \{ "([a-z]+)", "([a-z]+)", "([a-z]+)", "([a-z]+)" \}').Groups | Select-Object -Skip 1 | ForEach-Object { $_.Value })
-Assert ($tintNames.Count -eq 2 -and $tintFields.Count -eq 4 -and $tintArrays.MAX[0] -eq 2 -and $tintArrays.MAX[1] -eq 359) 'CrosshairColour.h names the two colours, four fields, three modes and 360 hues.'
+Assert ($tintNames.Count -eq 3 -and $tintFields.Count -eq 4 -and $tintArrays.MAX[0] -eq 2 -and $tintArrays.MAX[1] -eq 359) 'CrosshairColour.h names the three colours, four fields, three modes and 360 hues.'
 $resetCmds = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");')
 $heal = [IO.File]::ReadAllText((Join-Path $escape 'vrv_heal_vars.cfg')); $ordersCfg = [IO.File]::ReadAllText((Join-Path $escape 'vrv_escape_orders.cfg'))
 foreach ($t in $tintNames) {

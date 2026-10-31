@@ -1114,7 +1114,7 @@ $OrderOptions = @(
 )
 # The reticles' and the mouse cursor's colour, CrosshairColour.h (T-508:
 # mode 0 as drawn, 1 Hue, 2 Colorize; the player's in VRV-crosshair.txt).
-$CrosshairTints = @(@{ Name = 'colour'; Title = "Reticles' colour" }, @{ Name = 'cursor'; Title = "Mouse cursor's colour" })
+$CrosshairTints = @(@{ Name = 'colour'; Title = "Reticles' colour" }, @{ Name = 'cursor'; Title = "Mouse cursor's colour" }, @{ Name = 'radar'; Title = "Cockpit radar's colour" })
 $CrosshairTintFields = @(
 	@{ Field = 'mode'; Min = 0; Max = 2; Default = 0 }
 	@{ Field = 'hue'; Min = 0; Max = 359; Default = 0; Label = 'Hue: %d' }
@@ -1732,7 +1732,7 @@ function Write-EscapeCrosshair([string]$Path) {
 			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Value`", `"STATIC`") { Position($x, $row); Size(136, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($field.Label)`"); UseVar(`"$var`"); Style(`"TRANSPARENT`"); }"
 			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Slider`", `"SLIDER`") { ColorGroup(`"LISTBOX`"); Position($x, $($row + 14)); Size(130, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar(`"$var`"); }"
 		}
-		$row += 34
+		$row += 28
 	}
 	& $title "CursorNote" $row "The mouse cursor: VRV Extras' Basic Cursor when it is on, else the game's own. Both count from the next start of the game." $null "TINY"
 	W "`t`t} // Colours"

@@ -126,6 +126,24 @@ void ShowTints(const Tint (&tint)[kTINT_TARGETS])
 	for(int t = 0; t < kTINT_TARGETS; ++t)
 		for(int f = 0; f < 4; ++f) IFace_SetInteger(TintVar(t, f).c_str(), TintField(tint[t], f));
 }
+std::string Describe(const Tint &t);
+// The cockpit radar's lines, at once: the game takes these three as it draws
+// them (the page's third block). The base is the game's own radar grey
+// (bzgame_init.cfg), so a tint reads the same on every start; as drawn it
+// writes nothing and the player's Ctrl+. rows keep theirs, unless it wrote a
+// tint in this session.
+void ApplyRadar(const Tint &t)
+{
+	static bool wrote = false;
+	if(Plain(t) && !wrote) return;
+	uint8_t r = 75, g = 75, b = 75; // gameprefs.Play_CockpitRadarColorR/G/B
+	TintedColour(t, r, g, b);
+	IFace_SetFloat("gameprefs.Play_CockpitRadarColorR", r);
+	IFace_SetFloat("gameprefs.Play_CockpitRadarColorG", g);
+	IFace_SetFloat("gameprefs.Play_CockpitRadarColorB", b);
+	wrote = !Plain(t);
+	VrvLog("Crosshair: the cockpit radar %d %d %d (%s)", (int)r, (int)g, (int)b, Describe(t).c_str());
+}
 std::string Describe(const Tint &t)
 {
 	if(Plain(t)) return "as drawn";
@@ -543,8 +561,9 @@ void Update()
 		s.cursorSource = CursorSource();
 		Project(s.pack, s.size, s.tint[kTINT_RETICLES]);
 		ProjectCursor(s.tint[kTINT_CURSOR], s.cursorSource);
+		ApplyRadar(s.tint[kTINT_RADAR]);
 		s.loaded = true;
-		VrvLog("Crosshair: %s, colour %s, cursor %s (VRV-crosshair.txt)", kPACKS[s.pack].name, Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str());
+		VrvLog("Crosshair: %s, colour %s, cursor %s, radar %s (VRV-crosshair.txt)", kPACKS[s.pack].name, Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str(), Describe(s.tint[kTINT_RADAR]).c_str());
 		return;
 	}
 	const int now = Clamp(IFace_GetInteger(kPACK_VAR));
@@ -563,7 +582,8 @@ void Update()
 	ShowSize(now, size, tint, cursorSource);
 	const bool sheets = now != s.pack || size != s.size || tint[kTINT_RETICLES] != s.tint[kTINT_RETICLES];
 	const bool cursor = tint[kTINT_CURSOR] != s.tint[kTINT_CURSOR] || (cursorSource != s.cursorSource && !Plain(tint[kTINT_CURSOR]));
-	if(!sheets && !cursor)
+	const bool radar = tint[kTINT_RADAR] != s.tint[kTINT_RADAR];
+	if(!sheets && !cursor && !radar)
 	{
 		s.cursorSource = cursorSource;
 		return;
@@ -574,8 +594,9 @@ void Update()
 	s.cursorSource = cursorSource;
 	Store(now, size, s.tint);
 	const bool ok = (!sheets || Project(now, size, s.tint[kTINT_RETICLES])) && (!cursor || ProjectCursor(s.tint[kTINT_CURSOR], cursorSource));
-	VrvLog("Crosshair: %s at %d%%, colour %s, cursor %s from the next start of the game%s", kPACKS[now].name, Percent(size),
-		Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str(), ok ? "" : " (VRV's copies could not be made, see above)");
+	if(radar) ApplyRadar(s.tint[kTINT_RADAR]);
+	VrvLog("Crosshair: %s at %d%%, colour %s, cursor %s from the next start of the game, radar %s at once%s", kPACKS[now].name, Percent(size),
+		Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str(), Describe(s.tint[kTINT_RADAR]).c_str(), ok ? "" : " (VRV's copies could not be made, see above)");
 }
 
 #ifdef VRV_TEST_HOOKS

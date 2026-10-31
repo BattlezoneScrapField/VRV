@@ -373,6 +373,22 @@ void DLLAPI Setup() {
                     if(asset.second) VrvLog("Map preparation: missing companion %s uses unchanged %s",destination.c_str(),source.c_str());
                 }
             }
+            // T-440: A map saved from the blank has no .inf and keeps dllName VrvPrepare.dll
+            // (or Instant.dll with the blank's strategy paths). Project it with Strategy02.dll
+            // and a generated strategy .inf so it shows in Instant Action and plays as a strategy game.
+            const auto base = name.substr(0, name.size() - 4);
+            const auto infName = base + ".inf";
+            if(base != "vrv_new_blank" && base != "vrv_prepare" && base != "vrv_trip" &&
+               !DoesFileExist(infName.c_str()) && !projected.count(infName)) {
+                std::string dllFrom;
+                std::string currentBytes = projected.count(name) ? projected[name] : result.bytes;
+                if(vrv::mapcreator::NeedsStrategyProjection(currentBytes, dllFrom)) {
+                    currentBytes = vrv::mapcreator::ProjectStrategyBzn(currentBytes, dllFrom);
+                    projected[name] = currentBytes;
+                    projected[infName] = vrv::mapcreator::StrategyInf(base);
+                    VrvLog("Map preparation: %s projected with Strategy02.dll and generated %s (T-440)", name.c_str(), infName.c_str());
+                }
+            }
         }
         for(const char* layout:{"VSRstmpi","VSRffampi"}) for(bool client:{false,true}) {
             const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";

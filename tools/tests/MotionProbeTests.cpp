@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 static int checks=0,reads=0,fixtureWorld=0,writes=0;
 static bool marker=false,badEncoding=false;
 static std::string capturedLog;
@@ -36,6 +37,8 @@ int main() {
     Check(writes==1,"all queued diagnostic lines use one logger append per drain");
     Check(capturedLog.find("nativeTurn=50 seq=7 world=1")!=std::string::npos && capturedLog.find("goalError=30.000")!=std::string::npos,
         "actual per-world SDK adapter matches stable identity and preserves different Group destinations");
+    Check(capturedLog.find("display=-1 resim=-1")!=std::string::npos,
+        "world delta records unsupported displayed-world metadata as explicit unknown (-1) rather than float-as-world");
     Check(capturedLog.find("cohort=99 mode=1")!=std::string::npos,"capture includes the tracked formation cohort");
     capturedLog.clear();badEncoding=true;SampleWorld(0,51);FlushProbe(true);
     Check(capturedLog.find("samples=0,0,0")!=std::string::npos,"unsupported handle encoding cannot silently name another unit");

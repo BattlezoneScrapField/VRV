@@ -70,6 +70,29 @@ int main(int argc, char **argv)
 		Check(saved.find("missionName = \"vrv_symtest\"\r\n") != std::string::npos && saved.find("duel_map_9\"") == std::string::npos, "under its new name");
 		Check(Sandbox(SavedInf("", "mine.bzn")) && SavedInf("", "mine.bzn").find("missionName = \"mine\"") != std::string::npos, "the blank's copy gets a bare sandbox .inf");
 	}
+	// T-440: A map saved from the blank projected with Strategy02.dll and a generated strategy .inf.
+	{
+		const std::string inf = StrategyInf("custom_map");
+		Check(inf.find("missionName = \"custom_map\"\r\n") != std::string::npos, "strategy .inf missionName");
+		Check(inf.find("ivar5 = 2\r\n") != std::string::npos && inf.find("ivar12 = 1\r\n") != std::string::npos, "strategy game netvars");
+		Check(inf.find("ExtraOptions = \"VRV\"\r\n") != std::string::npos, "VRV extra options");
+
+		// Binary BZN with VrvPrepare.dll
+		std::string bznPrep = SetString(blank, "Instant.dll", "VrvPrepare.dll");
+		std::string dll;
+		Check(NeedsStrategyProjection(bznPrep, dll) && dll == "VrvPrepare.dll", "detects VrvPrepare.dll binary");
+		std::string patched = ProjectStrategyBzn(bznPrep, dll);
+		Check(patched.find(StringRecord("Strategy02.dll")) != std::string::npos && patched.find("VrvPrepare") == std::string::npos, "projects Strategy02.dll binary");
+
+		// Binary blank with Instant.dll and Enemy_11
+		Check(NeedsStrategyProjection(blank, dll) && dll == "Instant.dll", "detects blank with Instant.dll and strategy paths");
+		patched = ProjectStrategyBzn(blank, dll);
+		Check(patched.find(StringRecord("Strategy02.dll")) != std::string::npos && patched.find(StringRecord("Instant.dll")) == std::string::npos, "projects blank to Strategy02.dll");
+
+		// Non-strategy skirmish map with Instant.dll and no Enemy_11
+		std::string bznSkirmish = "version [1] =\r\n1196\r\nbinarySave [1] =\r\ntrue\r\n" + StringRecord("Instant.dll") + "no_strategy_paths";
+		Check(!NeedsStrategyProjection(bznSkirmish, dll), "ordinary skirmish map without strategy paths is not projected");
+	}
 	Check(!Sandbox("[DESCRIPTION]\r\nmissionName = \"x\"\r\n") && !Sandbox("[VRV]\r\nsandbox = 0\r\n") && Sandbox("[VRV]\r\nride = \"fvscout\"\r\nsandbox = 1\r\n"),
 		"only a Map Creator map is a sandbox");
 	Reject([&] { Choice c; c.name = "x"; Bzn("not a map", c); }, "not a BZN");

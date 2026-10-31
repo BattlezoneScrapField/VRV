@@ -965,7 +965,7 @@ $enter.AddRange([string[]]@('Cmd("iface.activate EditMenu");', 'Exec("vrv_editor
 		'// The Hadean and Cerberi objects are in the Object tool''s own Vehicle, Building and PowerUp',
 		'// lists: the map preparation projects the game''s bzeditor_object1.cfg (New-EditorObjects.ps1).',
 		'// The shortcuts list (Alt+K or the Shortcuts button): its variable, made again harmlessly.',
-		'ConfigureVarSys()', '{', "`tCreateString(`"vrv.editor.keys`", `"`");", '}',
+		'ConfigureVarSys()', '{', "`tCreateString(`"vrv.editor.keys`", `"`");", "`tSetIntegerRange(`"editor.page`", 0, 31);", '}',
 		'CreateControl("VrvEditorKeys", "WINDOW")', '{', "`tPos(684, 50);", "`tSize(80, 15);", "`tColorGroup(`"BACKGROUND`");"))
 $enter.AddRange([string[]](Control 'Open' 'BUTTON' $keyButton))
 $enter.AddRange([string[]]@("`tOnEvent(`"Open`")", "`t{", "`t`tActivate(`"|VrvEditorKeysList`");", "`t}", '}',
@@ -973,11 +973,35 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Open`")", "`t{", "`t`tActivate(`"|VrvEd
 $enter.AddRange([string[]](Control 'Text' 'LISTBOX' $keyList))
 $enter.AddRange([string[]](Control 'Close' 'BUTTON' $keyClose))
 $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");',
-		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Cmd("iface.activate VrvEditorTabs");'))
+		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Cmd("iface.activate VrvEditorTabs");',
+		'// Enhanced Save Map dialog with storage rules and error guide',
+		'CreateControl("EditSaveGame", "WINDOW")', '{',
+		"`tColorGroup(`"BackGround`");", "`tGeom(`"HCENTRE`", `"VCENTRE`");", "`tPos(0, 0);", "`tSize(400, 215);",
+		"`tBorderSize(10);", "`tBevelSize(5);", "`tTabSize(220, 10);", "`tTitle(`"Save Map Options`");", "`tTitleFont(`"SMALL`");", "`tStyle(`"OUTLINE`");",
+		"`tCreateControl(`"BznFormatTitle`", `"STATIC`") { Pos(25, 8); Size(130, 10); BorderSize(1); BevelSize(2); Font(`"TINY`"); Text(`"Bzn Format:`"); JustifyText(`"RIGHT`"); Style(`"INERT`", `"TRANSPARENT`"); }",
+		"`tCreateControl(`"ascii`", `"BUTTON`") { Position(165, 8); Size(65, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Ascii`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(0); UseVar(`"game.binarysave`"); }",
+		"`tCreateControl(`"binary`", `"BUTTON`") { Position(240, 8); Size(65, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Binary`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(1); UseVar(`"game.binarysave`"); }",
+		"`tCreateControl(`"TerrainSaveTitle`", `"STATIC`") { Pos(25, 28); Size(130, 10); BorderSize(1); BevelSize(2); Font(`"TINY`"); Text(`"Resave Terrain:`"); JustifyText(`"RIGHT`"); Style(`"INERT`", `"TRANSPARENT`"); }",
+		"`tCreateControl(`"ResaveTerrainYes`", `"BUTTON`") { Position(165, 28); Size(65, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Yes`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(1); UseVar(`"game.terrainsave`"); }",
+		"`tCreateControl(`"ResaveTerrainNo`", `"BUTTON`") { Position(240, 28); Size(65, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"No`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(0); UseVar(`"game.terrainsave`"); }",
+		"`tCreateControl(`"save`", `"BUTTON`") { Position(80, 48); Size(110, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Save`"); Value(1); UseVar(`"editor.shell.savebutton`"); Cursor(`"Highlight`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); NotifyParent(`"Button::Select`", `"save2`"); }",
+		"`tCreateControl(`"Close`", `"BUTTON`") { Position(210, 48); Size(110, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Cancel`"); Value(3); UseVar(`"editor.shell.savebutton`"); Cursor(`"Highlight`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); NotifyParent(`"Button::Select`", `"SaveGameClose`"); }",
+		"`tCreateControl(`"GuideSep`", `"STATIC`") { Pos(15, 70); Size(370, 9); Font(`"TINY`"); Text(`"--- MAP STORAGE & RELOAD GUIDE ---`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideLoc1`", `"STATIC`") { Pos(15, 84); Size(370, 9); Font(`"TINY`"); Text(`"Saved to: Documents/My Games/BZCC/VRV/addon/Maps`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideLoc2`", `"STATIC`") { Pos(15, 96); Size(370, 9); Font(`"TINY`"); Text(`"Why: Engine only loads virtual stream paths (addon).`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideLoc3`", `"STATIC`") { Pos(15, 108); Size(370, 9); Font(`"TINY`"); Text(`"Do NOT move outside addon, or game throws missing file error!`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideErrTitle`", `"STATIC`") { Pos(15, 124); Size(370, 9); Font(`"TINY`"); Text(`"If you get load errors or missing textures:`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideErr1`", `"STATIC`") { Pos(15, 136); Size(370, 9); Font(`"TINY`"); Text(`"1. Keep all companion files together: .bzn .ter .trn .sky .wat`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideErr2`", `"STATIC`") { Pos(15, 148); Size(370, 9); Font(`"TINY`"); Text(`"2. If heights or textures changed: keep Resave Terrain: Yes`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideErr3`", `"STATIC`") { Pos(15, 160); Size(370, 9); Font(`"TINY`"); Text(`"3. For Instant/MPI menu listing: create <map>.inf with missionName`"); Style(`"TRANSPARENT`"); }",
+		"`tCreateControl(`"GuideErr4`", `"STATIC`") { Pos(15, 172); Size(370, 9); Font(`"TINY`"); Text(`"4. In VRV, use tools/Install-LocalMaps.ps1 to sync maps pack.`"); Style(`"TRANSPARENT`"); }",
+		"`tOnEvent(`"save2`")", "`t{", "`t`tDeactivate(`"|EditSaveGame`");", "`t`tCmd(`"game.save`");", "`t`tCmd(`"editor.shell.page 0`");", "`t`tCmd(`"editor.shell.savebutton 0`");", "`t}",
+		"`tOnEvent(`"SaveGameClose`")", "`t{", "`t`tDeactivate(`"|EditSaveGame`");", "`t`tCmd(`"editor.shell.page 0`");", "`t`tCmd(`"editor.shell.savebutton 0`");", "`t}",
+		'}'))
 Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
 $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
-		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorTabs");',
+		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorTabs");',
 		'Cmd("iface.deactivate VrvEditorLive");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 

@@ -3561,6 +3561,63 @@
         "normalized_sha256": "d688b39028cbaec92f008bfbaf2d411d8a89fd4d1bc8f401f6a8522d49c280aa",
         "body_sha256": "d688b39028cbaec92f008bfbaf2d411d8a89fd4d1bc8f401f6a8522d49c280aa"
       }
+    },
+    {
+      "id": "github-microsoft--DirectXTex-20190416",
+      "kind": "author-repository",
+      "url": "https://github.com/microsoft/DirectXTex",
+      "canonical_url": "https://github.com/microsoft/DirectXTex",
+      "title": "Microsoft DirectXTex pixel conversion implementation",
+      "author": "Microsoft Corporation",
+      "target_version": "2019 comparison edition at c7261a095121bc4e483df64d3dfb1fa74e0e48d7; not proof of engine's exact library commit",
+      "commit": "c7261a095121bc4e483df64d3dfb1fa74e0e48d7",
+      "retrieved_utc": "2026-10-28T10:52:38.878143+00:00",
+      "license_note": "MIT; original LICENSE and Microsoft notices retained in canonical corpus files.",
+      "scope_note": "Primary source used to compare scanline contracts, format dispatch and dither constants with public185 capture; source-family inference is separate from exact build provenance.",
+      "status": "collected",
+      "edition_key": "0b11da1525346cb55439277fa944c8af5279fe92a8e074b85fccbd8dd4dc2b6f",
+      "observations": [
+        {
+          "retrieved_utc": "2026-10-28T10:52:38.878143+00:00",
+          "manifest_path": "../../../../_BZ_REA/corpus/github/directxtex/c7261a095121bc4e483df64d3dfb1fa74e0e48d7/manifest.json",
+          "manifest_sha256": "fe57ea4d85f0c9031b60ace170b6bef704b9db8ccc9179f47f36e1c9f2aac416"
+        }
+      ],
+      "canonical": {
+        "kind": "repository",
+        "path": "../../../../_BZ_REA/corpus/github/directxtex/c7261a095121bc4e483df64d3dfb1fa74e0e48d7",
+        "selection": "pinned-primary-comparison-files",
+        "files": [
+          {
+            "path": "DirectXTex/DirectXTexConvert.cpp",
+            "sha256": "9fc22803e23e5e9a50a9eb52f8daeee2cc692f7ff97a83959c138392f10ba8cf",
+            "bytes": 194598,
+            "normalized_sha256": "a0a30242417e6a9c81d079c0b0ad735153d8dc5856c8d6e71894f2c6983c1f63",
+            "body_sha256": "a0a30242417e6a9c81d079c0b0ad735153d8dc5856c8d6e71894f2c6983c1f63"
+          },
+          {
+            "path": "DirectXTex/DirectXTexP.h",
+            "sha256": "a0365351833399a45d180ed27960fec4e350923ecdeb05e60574480957a40754",
+            "bytes": 11742,
+            "normalized_sha256": "79828c6461db6c829fad350d59773630cf5cd678af847cdb2fe2cd673f7efe78",
+            "body_sha256": "79828c6461db6c829fad350d59773630cf5cd678af847cdb2fe2cd673f7efe78"
+          },
+          {
+            "path": "LICENSE",
+            "sha256": "87168d7ef5cd0790a2aa2ddddde7db4482f9624c3bed14ba7ac42c08e0222191",
+            "bytes": 1132,
+            "normalized_sha256": "c2aacf785ba85b665b8ab42f2fcd606d2e6df5caa11322a209457b7b88a6126e",
+            "body_sha256": "c2aacf785ba85b665b8ab42f2fcd606d2e6df5caa11322a209457b7b88a6126e"
+          },
+          {
+            "path": "DirectXTex/DirectXTexUtil.cpp",
+            "sha256": "62ace8ac9e7a7a411f953d60fff3e67a8916b073cdc75b3bc90acea18bd560d1",
+            "bytes": 46093,
+            "normalized_sha256": "93599613999537556b9d92dcb11894cde267df752d156ab7698796b40e2d5353",
+            "body_sha256": "93599613999537556b9d92dcb11894cde267df752d156ab7698796b40e2d5353"
+          }
+        ]
+      }
     }
   ],
   "coverage_gaps": [
@@ -3570,5 +3627,5 @@
     "Stock resources/SDK/game binaries/decompiler payloads remain outside this target source store; existing project and REA evidence links supply those contexts.",
     "Unlicensed VSR Lua source is excluded; existing project provenance rules remain authoritative."
   ],
-  "generated_catalog_sha256": "8ebba3ddf3c739893a5c6c1d41c763a760d72158b750692867f7c6584f7dc3d2"
+  "generated_catalog_sha256": "918eb8f90d3485cfd2c32d972872bda0a137123ffc0208b71999ec27047bafca"
 }

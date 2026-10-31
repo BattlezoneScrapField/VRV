@@ -12,8 +12,12 @@ inline unsigned char* engine=nullptr;
 inline bool metadata=false;
 inline Meta ReadMeta() {
     Meta m;if(!metadata) return m;
-    m.display=*reinterpret_cast<const int*>(engine+0x45d738);
-    m.resim=*reinterpret_cast<const int*>(engine+0x45d744);
+    // T-401: RVA 0x45d738 is a native float quantity (maxss/movss/comiss in public185,
+    // recorded raw int values 1142702080 / 1145774080). Native field semantics review
+    // (metadata-native-refs.json and AUDIT.md) rejects float-as-world metadata.
+    // Unsupported context is explicit unknown (-1).
+    m.display=-1;
+    m.resim=-1;
     m.stage=*reinterpret_cast<const int*>(engine+0xa87bce0);
     auto* clock=*reinterpret_cast<unsigned char**>(engine+0x4c8e18);
     if(clock && vrv::messages::Readable(clock,0xcc)) {

@@ -130,7 +130,7 @@ const char kCLASSIC_SOURCE[] = "ordin_a.wav", kCLASSIC_SOUND[] = "vrv_classic_pa
 const int kCLASSIC_SLOTS = 24;
 const float kCLASSIC_RATE = 22050.0f, kCLASSIC_PITCH = 0.75f, kPASS_LEAD = 60.0f, kPASS_SPEED = 120.0f, kPASS_OFFSET = 25.0f;
 const float kPASS_FADE_START = 1.20f, kPASS_END = 2.15f;
-inline float PassageOffset(float Age) { return kPASS_LEAD - kPASS_SPEED * ((Age > 0.0f) ? Age : 0.0f); }
+inline float PassageOffset(float Age, float Speed = 1.0f) { return kPASS_LEAD - (kPASS_SPEED * Speed) * ((Age > 0.0f) ? Age : 0.0f); }
 // The packet is the layer that carries the classic file's arrival and
 // recession, and the boom it rides with peaks near 0.26. At the level the
 // packet first had, the two were indistinguishable in a speaker capture: the
@@ -189,7 +189,7 @@ inline Signature PassageSignature(unsigned Ordinal, float X, float Y, float Z, f
 
 // Multi-path terrain/air "wah-wah" pitch modulation (T-525). Applied after
 // Doppler's camera-jump clamp so recession and approach keep full oscillation.
-inline float PassageWah(const Signature &Sig, float Age)
+inline float PassageWah(const Signature &Sig, float Age, float WahScale = 1.0f)
 {
 	if(Age <= 0.06f)
 		return 1.0f;
@@ -198,7 +198,38 @@ inline float PassageWah(const Signature &Sig, float Age)
 	const float span = (t < 1.8f) ? t : 1.8f;
 	const float angle = Sig.wahPhase + t * Sig.wahRate * (1.0f + Sig.wahDrift * span);
 	const float wave = 0.78f * sinf(angle) + 0.22f * sinf(angle * 1.73f + 1.1f);
-	return 1.0f + ramp * Sig.wahDepth * wave;
+	return 1.0f + ramp * Sig.wahDepth * WahScale * wave;
+}
+
+// Live-tunable Doppler / passage acoustic parameters (Ctrl+. > Start-up / Audio).
+struct Tuning
+{
+	float volume;      // 0..2 (default 0.75 in GamePrefs)
+	float pitch;       // 0.5..1.5 (default 0.65 in GamePrefs)
+	float shift;       // 0..2 (default 2.0 in GamePrefs)
+	float wah;         // 0..2 (default 0.5 in GamePrefs)
+	float reflection;  // 0..2 (default 2.0 in GamePrefs, 3D terrain-reflected stereo body)
+	float speed;       // 0.25..3.0 (default 0.25 in GamePrefs)
+};
+
+// Raw un-tuned audio baseline before live GamePrefs apply.
+inline Tuning DefaultTuning() { return { 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 1.0f }; }
+
+inline float ScaleShift(float RawDoppler, float ShiftScale)
+{
+	const float scaled = 1.0f + (RawDoppler - 1.0f) * ShiftScale;
+	return (scaled < 0.45f) ? 0.45f : (scaled > 1.75f) ? 1.75f : scaled;
+}
+
+// Ground-bounce acoustic path delay (s) from source/camera height above terrain
+// and local terrain slope, clamped to the 35..140 ms outdoor reflection window.
+inline float TerrainBounceDelay(float Distance, float SourceClearance, float CameraClearance, float Slope)
+{
+	const float hs = (SourceClearance > 2.0f ? SourceClearance : 2.0f) + 12.0f * (1.0f + Slope);
+	const float hc = (CameraClearance > 2.0f ? CameraClearance : 2.0f) + 12.0f * (1.0f + Slope);
+	const float bouncePath = sqrtf(Distance * Distance + (hs + hc) * (hs + hc));
+	const float delay = (bouncePath - Distance) / kSOUND_SPEED + 0.032f;
+	return (delay < 0.035f) ? 0.035f : (delay > 0.140f) ? 0.140f : delay;
 }
 
 inline float SmoothDecay(float T)

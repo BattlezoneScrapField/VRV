@@ -489,7 +489,7 @@ bool UnitDefense::BaseBuildingSite(const Vector &Home, const Vector &Front, int 
 		const Vector point=OnGround(Home.x+offset.forward*Front.x+offset.lateral*Front.z,
 			Home.z+offset.forward*Front.z-offset.lateral*Front.x);
 		if(point.y<0 || !area.Inside(point) || !IsFlatGround(point.x,point.z) ||
-			BuildingFootprintDelta(point.x,point.z,16.0f)>0.65f || !DefenseTravelGround(Home,point)) continue;
+			BuildingFootprintDelta(point.x,point.z,16.0f)>1.25f || !DefenseTravelGround(Home,point)) continue;
 		bool clear=true;
 		for(const Vector &other:Occupied) if(DistanceXZ(other,point)<60.0f) {clear=false;break;}
 		if(clear) {Out=point;return true;}

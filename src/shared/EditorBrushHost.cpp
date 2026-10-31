@@ -303,4 +303,55 @@ bool PointTile(int x, int z, int layer, int &tile)
 	return true;
 }
 
+bool SaveBackupWithoutRenaming(const wchar_t *bznPath)
+{
+	if(!bznPath || !bznPath[0]) return false;
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(!image) return false;
+	const DWORD kFLUSH_TERRAIN = 0x21b2e7, kSAVE_DIRECT = 0x21b3fd, kRELOAD_TRN = 0x26bedf;
+	const DWORD kTERRAIN_SAVE_FLAG = 0x45dc5f, kMISSION_FILENAME = 0x48af18, kACTIVE_TRN_PATH = 0x48b060;
+	const DWORD kMAP_TRN_FILENAME = 0x4c2e58, kEDITOR_SAVE_MODE = 0xa87c0a8, kSAVE_DIALOG_PATH = 0xa8b0d98;
+	const unsigned char flushTail[] = { 0xe8, 0x7c, 0x72, 0x05, 0x00, 0x59, 0x59, 0x59, 0xc3 };
+	const unsigned char saveHead[] = { 0x56, 0x8b, 0xf1, 0xe8, 0xac, 0x56, 0xfd, 0xff, 0x0f, 0xb6, 0x05 };
+	const unsigned char saveTail[] = { 0x33, 0xd2, 0x50, 0x8b, 0xce, 0xe8, 0x94, 0xfc, 0xff, 0xff, 0x59, 0x5e, 0xc3 };
+	const unsigned char trnMid[] = { 0x74, 0x07, 0x8b, 0xcf, 0xe8, 0xff, 0xea, 0xef, 0xff };
+	if(!Matches(image + kFLUSH_TERRAIN + 25, flushTail, sizeof(flushTail)) ||
+		!Matches(image + kSAVE_DIRECT, saveHead, sizeof(saveHead)) ||
+		!Matches(image + kSAVE_DIRECT + 15, saveTail, sizeof(saveTail)) ||
+		!Matches(image + kRELOAD_TRN + 17, trnMid, sizeof(trnMid))) return false;
+	if(*reinterpret_cast<unsigned char *const *>(image + kSAVE_DIRECT + 11) != image + kTERRAIN_SAVE_FLAG ||
+		*reinterpret_cast<unsigned char *const *>(image + kRELOAD_TRN + 13) != image + kACTIVE_TRN_PATH) return false;
+	if(!vrv::messages::Readable(image + kMISSION_FILENAME, 64) ||
+		!vrv::messages::Readable(image + kMAP_TRN_FILENAME, 100) ||
+		!vrv::messages::Readable(image + kACTIVE_TRN_PATH, 260) ||
+		!vrv::messages::Readable(image + kEDITOR_SAVE_MODE, sizeof(int)) ||
+		!vrv::messages::Readable(image + kSAVE_DIALOG_PATH, 260 * sizeof(wchar_t))) return false;
+
+	char savedMission[64] = {}, savedMapTrn[100] = {}, savedActiveTrn[260] = {};
+	wchar_t savedDialogPath[260] = {};
+	std::memcpy(savedMission, image + kMISSION_FILENAME, sizeof(savedMission));
+	std::memcpy(savedMapTrn, image + kMAP_TRN_FILENAME, sizeof(savedMapTrn));
+	std::memcpy(savedActiveTrn, image + kACTIVE_TRN_PATH, sizeof(savedActiveTrn));
+	std::memcpy(savedDialogPath, image + kSAVE_DIALOG_PATH, sizeof(savedDialogPath));
+	const unsigned char savedTerrainFlag = *(image + kTERRAIN_SAVE_FLAG);
+	const int savedEditorMode = *reinterpret_cast<const int *>(image + kEDITOR_SAVE_MODE);
+
+	*(image + kTERRAIN_SAVE_FLAG) = 1;
+	*reinterpret_cast<int *>(image + kEDITOR_SAVE_MODE) = 1;
+	using FlushTerrain = void (__cdecl *)();
+	using SaveDirect = bool (__fastcall *)(const wchar_t *);
+	using ReloadTrn = void (__fastcall *)(const char *);
+	reinterpret_cast<FlushTerrain>(image + kFLUSH_TERRAIN)();
+	const bool ok = reinterpret_cast<SaveDirect>(image + kSAVE_DIRECT)(bznPath);
+
+	*(image + kTERRAIN_SAVE_FLAG) = savedTerrainFlag;
+	*reinterpret_cast<int *>(image + kEDITOR_SAVE_MODE) = savedEditorMode;
+	std::memcpy(image + kMISSION_FILENAME, savedMission, sizeof(savedMission));
+	std::memcpy(image + kMAP_TRN_FILENAME, savedMapTrn, sizeof(savedMapTrn));
+	std::memcpy(image + kSAVE_DIALOG_PATH, savedDialogPath, sizeof(savedDialogPath));
+	if(savedActiveTrn[0]) reinterpret_cast<ReloadTrn>(image + kRELOAD_TRN)(savedActiveTrn);
+	else std::memcpy(image + kACTIVE_TRN_PATH, savedActiveTrn, sizeof(savedActiveTrn));
+	return ok;
+}
+
 } }

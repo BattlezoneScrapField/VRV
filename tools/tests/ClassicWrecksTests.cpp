@@ -721,5 +721,18 @@ int main() {
     NoteClassicWreckGone(2);bodies.erase(2);
     for(int i=0;i<tps;++i) Advance();
     Check(fullScans==5,"deleted wreck stays out of the fast path");
+    {
+        // Live Doppler tuning and 3D terrain reflection voice:
+        Reset();played.clear();cues.clear();cameraPos=Vector(0,10,0);cameraDir=Vector(0,0,1);slope=0.25f;
+        SetExplosionWaveTuning(1.25f,1.10f,1.20f,1.15f,1.0f);
+        bodies[50]={Vector(80,15,80),Vector(),Vector(),"ivtank"};Killed(50);
+        for(int i=0;i<12;++i) Advance();
+        Check(cues.size()==2&&cues[0].name!=cues[1].name,"terrain reflection spawns a delayed secondary stereo voice on a free slot");
+        Check(cues[0].pan*cues[1].pan<0.0f&&cues[1].rate<cues[0].rate&&cues[1].volume<cues[0].volume,
+            "terrain reflection voice sweeps opposite/wider stereo field with deeper low-pass pitch");
+        for(int i=0;i<45;++i) Advance();
+        int h0=cues[0].sound,h1=cues[1].sound;
+        Check(!IsAudioPlaying(h0)&&!IsAudioPlaying(h1),"both primary and terrain reflection voices fade and release cleanly");
+    }
     printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
 }

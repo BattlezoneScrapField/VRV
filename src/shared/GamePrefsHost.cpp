@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include "ClassicWrecks.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
@@ -21,6 +22,9 @@
 #include "PlayNowMenu.h"
 #include "WorkshopBootstrap.h"
 
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+
 namespace vrv { namespace gameprefs {
 
 namespace {
@@ -29,7 +33,7 @@ namespace fs = std::filesystem;
 
 struct State
 {
-	bool made = false, restored = false;
+	bool made = false, restored = false, teamsSynced = false, rampActive = false;
 	int page = 1;                  // the page shown (or last shown)
 	int line = -1, button = 0;     // the picked button: its line (kLINES) and place
 	int held[5] = {};              // ticks the arrows and Enter have been down
@@ -100,11 +104,151 @@ void Put(State &s, int line, float value)
 	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
 	else s.mine[kLINES[line].key] = value;
 }
-void ApplyTeams(int value)
+void ApplyTeams(const State &s)
 {
+	const int mode = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
+	const int teamA = static_cast<int>(ValueOf(s.mine, LineOf("TeamColorTeamA"))) & 7;
+	const int teamB = static_cast<int>(ValueOf(s.mine, LineOf("TeamColorTeamB"))) & 7;
+	const bool mixed = ValueOf(s.mine, LineOf("ScrambleTeamplayColors")) != 0.0f;
 	char command[48];
-	sprintf_s(command, "game.teamcolors %d", value);
+	sprintf_s(command, "game.teamcolors %d", mode);
 	IFace_ConsoleCmd(command);
+	if(mode <= 0)
+	{
+		ClearTeamColors();
+		SetFFATeamColors(TEAMCOLOR_TYPE_DEFAULT);
+		return;
+	}
+	SetFFATeamColors(TEAMCOLOR_TYPE_DEFAULT);
+	const Handle player = GetPlayerHandle();
+	const int human = player ? GetTeamNum(player) : 1;
+	if(mode == 1)
+	{
+		SetTeamColor(human, kTEAM_RGB[teamA][0], kTEAM_RGB[teamA][1], kTEAM_RGB[teamA][2]);
+		for(int t = 1; t < 16; ++t)
+		{
+			if(t == human || IsTeamAllied(human, t)) continue;
+			SetTeamColor(t, kTEAM_RGB[teamB][0], kTEAM_RGB[teamB][1], kTEAM_RGB[teamB][2]);
+			break;
+		}
+		return;
+	}
+	for(int t = 1; t < 16; ++t)
+	{
+		const bool allied = (t == human) || IsTeamAllied(human, t);
+		const int *c = kTEAM_RGB[allied ? teamA : teamB];
+		const int shift = (mixed && mode == 2 && t != human) ? ((t % 3) - 1) * 24 : 0;
+		const auto clamp = [](int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); };
+		SetTeamColor(t, clamp(c[0] + shift), clamp(c[1] + shift), clamp(c[2] + shift));
+	}
+}
+void ApplyWave(const State &s)
+{
+	::SetExplosionWaveTuning(
+		ValueOf(s.mine, LineOf("wave.volume")) * 0.01f,
+		ValueOf(s.mine, LineOf("wave.pitch")) * 0.01f,
+		ValueOf(s.mine, LineOf("wave.shift")) * 0.01f,
+		ValueOf(s.mine, LineOf("wave.wah")) * 0.01f,
+		ValueOf(s.mine, LineOf("wave.echo")) * 0.01f,
+		ValueOf(s.mine, LineOf("wave.speed")) * 0.01f);
+}
+
+struct MagColorEffect {
+	float transform[5][5];
+};
+typedef BOOL (WINAPI *PFN_MagInitialize)();
+typedef BOOL (WINAPI *PFN_MagUninitialize)();
+typedef BOOL (WINAPI *PFN_MagSetFullscreenColorEffect)(MagColorEffect *pEffect);
+
+static void ApplyMagnification(float brightnessPct, float contrastPct, float saturationPct, bool custom)
+{
+	static HMODULE hMag = nullptr;
+	static PFN_MagInitialize pMagInit = nullptr;
+	static PFN_MagUninitialize pMagUninit = nullptr;
+	static PFN_MagSetFullscreenColorEffect pMagSet = nullptr;
+	static bool magInitialized = false;
+
+	if(!hMag)
+	{
+		hMag = LoadLibraryA("magnification.dll");
+		if(hMag)
+		{
+			pMagInit = reinterpret_cast<PFN_MagInitialize>(GetProcAddress(hMag, "MagInitialize"));
+			pMagUninit = reinterpret_cast<PFN_MagUninitialize>(GetProcAddress(hMag, "MagUninitialize"));
+			pMagSet = reinterpret_cast<PFN_MagSetFullscreenColorEffect>(GetProcAddress(hMag, "MagSetFullscreenColorEffect"));
+		}
+	}
+	if(!pMagInit || !pMagSet || !pMagUninit) return;
+
+	if(!magInitialized)
+	{
+		if(!pMagInit()) return;
+		magInitialized = true;
+	}
+
+	MagColorEffect effect = {};
+	if(!custom)
+	{
+		for(int i = 0; i < 5; ++i) effect.transform[i][i] = 1.0f;
+		pMagSet(&effect);
+		pMagUninit();
+		magInitialized = false;
+		return;
+	}
+
+	const float b = brightnessPct * 0.01f;
+	const float c = contrastPct * 0.01f;
+	const float s = saturationPct * 0.01f;
+
+	const float rw = 0.2126f;
+	const float gw = 0.7152f;
+	const float bw = 0.0722f;
+
+	const float scale = c * b;
+	effect.transform[0][0] = ((1.0f - s) * rw + s) * scale;
+	effect.transform[0][1] = ((1.0f - s) * rw) * scale;
+	effect.transform[0][2] = ((1.0f - s) * rw) * scale;
+
+	effect.transform[1][0] = ((1.0f - s) * gw) * scale;
+	effect.transform[1][1] = ((1.0f - s) * gw + s) * scale;
+	effect.transform[1][2] = ((1.0f - s) * gw) * scale;
+
+	effect.transform[2][0] = ((1.0f - s) * bw) * scale;
+	effect.transform[2][1] = ((1.0f - s) * bw) * scale;
+	effect.transform[2][2] = ((1.0f - s) * bw + s) * scale;
+
+	effect.transform[3][3] = 1.0f;
+
+	const float offset = 0.5f * (1.0f - c) + (b - 1.0f);
+	effect.transform[4][0] = offset;
+	effect.transform[4][1] = offset;
+	effect.transform[4][2] = offset;
+	effect.transform[4][4] = 1.0f;
+
+	pMagSet(&effect);
+}
+
+void ApplyViewRamp(State &s)
+{
+	const float b = ValueOf(s.mine, LineOf("view.brightness"));
+	const float c = ValueOf(s.mine, LineOf("view.contrast"));
+	const float g = ValueOf(s.mine, LineOf("view.gamma"));
+	const float sat = ValueOf(s.mine, LineOf("view.saturation"));
+	const bool custom = std::fabs(b - 100.0f) > 0.01f || std::fabs(c - 100.0f) > 0.01f ||
+		std::fabs(g - 1.0f) > 0.001f || std::fabs(sat - 100.0f) > 0.01f;
+	if(!custom && !s.rampActive) return;
+
+	ApplyMagnification(b, c, sat, custom);
+
+	unsigned short ramp[3][256] = {};
+	BuildGammaRamp(b, c, g, ramp);
+	if(const HDC hdc = GetDC(nullptr))
+	{
+		SetDeviceGammaRamp(hdc, ramp);
+		ReleaseDC(nullptr, hdc);
+	}
+
+	s.rampActive = custom;
 }
 
 // ---- The main menu's copy (GamePrefs.h MenuCfg) ----
@@ -135,6 +279,7 @@ int AdoptMenu(State &s)
 	if(!DoesFileExist("vrv_heal_vars.cfg") || IFace_GetInteger(kMENU_SHOWN) != 1 || IFace_GetInteger(kMENU_MADE) != MenuMark()) return 0;
 	IFace_SetInteger(kMENU_SHOWN, 0);
 	int changed = 0;
+	bool teams = false, wave = false, ramp = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -144,12 +289,20 @@ int AdoptMenu(State &s)
 		if(now == was || !(v >= l.low && v <= l.high)) continue;
 		Put(s, i, v);
 		// As the panel's press: the game's own again too.
-		if(l.target == kLIVE) IFace_SetFloat(l.key, v);
-		else if(l.target == kTEAMS) ApplyTeams(static_cast<int>(v));
+		if(l.target == kLIVE)
+		{
+			if(IsWave(l)) wave = true;
+			else if(IsViewRamp(l)) ramp = true;
+			else IFace_SetFloat(l.key, v);
+		}
+		else if(l.target == kTEAMS) teams = true;
 		IFace_SetInteger(MenuWas(i).c_str(), now);
 		VrvLog("Settings: main menu Options: %s %d -> %d", l.key, was, now);
 		++changed;
 	}
+	if(teams) ApplyTeams(s);
+	if(wave) ApplyWave(s);
+	if(ramp) ApplyViewRamp(s);
 	return changed;
 }
 
@@ -223,7 +376,7 @@ void WriteColours(State &s)
 float Now(const State &s, int line)
 {
 	const Line &l = kLINES[line];
-	if(l.target == kLIVE) return IFace_GetFloat(l.key);
+	if(l.target == kLIVE && !IsWave(l) && !IsViewRamp(l)) return IFace_GetFloat(l.key);
 	return ValueOf(s.mine, line);
 }
 std::string ValueText(const State &s, int line)
@@ -326,14 +479,18 @@ void Press(State &s, int line, int button)
 		const float v = Pressed(l, ValueOf(s.mine, line), button);
 		Put(s, line, v);
 		Store(s.mine);
-		ApplyTeams(static_cast<int>(v));
+		ApplyTeams(s);
+		WriteStartup(s);
 		status = TeamsSaid(ValueText(s, line), static_cast<int>(v));
 	}
 	else if(l.target == kLIVE)
 	{
-		const float v = Pressed(l, IFace_GetFloat(l.key), button);
-		IFace_SetFloat(l.key, v);
+		const float cur = (IsWave(l) || IsViewRamp(l)) ? ValueOf(s.mine, line) : IFace_GetFloat(l.key);
+		const float v = Pressed(l, cur, button);
 		Put(s, line, v);
+		if(IsWave(l)) ApplyWave(s);
+		else if(IsViewRamp(l)) ApplyViewRamp(s);
+		else IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
 	}
@@ -346,29 +503,38 @@ void Press(State &s, int line, int button)
 	SetStatus(status);
 	VrvLog("Settings: %s %s -> %s", l.key, was.c_str(), ValueText(s, line).c_str());
 }
-// A line, or every line of the page, as the game has it.
+// A line, every line of the page (-1), or every line on all pages (-2), as the game has it.
 void Reset(State &s, int only)
 {
-	bool look = false, start = false;
+	bool look = false, start = false, teams = false, wave = false, ramp = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
-		if(only >= 0 ? i != only : l.page != s.page) continue;
+		if(only >= 0 ? i != only : (only == -1 && l.page != s.page)) continue;
 		s.mine.erase(l.key);
 		if(l.target == kLOOK)
 		{
 			look = true;
 			if(!strcmp(l.key, "colour.preset")) PutLook(s.mine, PresetLook(0, LookOf(s.mine)));
 		}
-		else if(l.target == kTEAMS) ApplyTeams(static_cast<int>(l.game));
-		else if(l.target == kLIVE) IFace_SetFloat(l.key, s.game[i]);
+		else if(l.target == kTEAMS) { teams = true; start = true; }
+		else if(l.target == kLIVE)
+		{
+			if(IsWave(l)) wave = true;
+			else if(IsViewRamp(l)) ramp = true;
+			else IFace_SetFloat(l.key, s.game[i]);
+		}
 		else start = true;
 	}
 	Store(s.mine);
+	if(teams) ApplyTeams(s);
+	if(wave) ApplyWave(s);
+	if(ramp) ApplyViewRamp(s);
 	if(look) { WriteColours(s); Remake(s); }
 	if(start) WriteStartup(s);
-	SetStatus(ResetSaid(only >= 0 ? kLINES[only].label : hudtune::kPAGE_LABELS[s.page], look, start));
-	VrvLog("Settings: %s reset", only >= 0 ? kLINES[only].key : hudtune::kPAGE_LABELS[s.page]);
+	const char *what = only >= 0 ? kLINES[only].label : (only == -2 ? "All pages" : hudtune::kPAGE_LABELS[s.page]);
+	SetStatus(ResetSaid(what, look, start));
+	VrvLog("Settings: %s reset", only >= 0 ? kLINES[only].key : what);
 }
 void ShowPick(State &s)
 {
@@ -381,7 +547,13 @@ int Act(State &s, int code)
 	if(const int tab = hudtune::TabOf(code); tab >= 0) return tab;
 	if(code == kCLOSE_CODE) return kHIDE;
 	if(code == kRESET_BASE) { Reset(s, -1); return kSTAY; }
+	if(code == kALL_RESET_CODE) { Reset(s, -2); return kSTAY; }
 	int line = 0, button = 0;
+	if(DecodeLineReset(code, line))
+	{
+		if(kLINES[line].page == s.page) Reset(s, line);
+		return kSTAY;
+	}
 	if(!Decode(code, line, button) || kLINES[line].page != s.page) return kSTAY;
 	s.line = line;
 	s.button = button;
@@ -395,7 +567,7 @@ int Act(State &s, int code)
 void Begin()
 {
 	State &s = Current();
-	s.made = s.restored = false;
+	s.made = s.restored = s.teamsSynced = false;
 	s.line = -1;
 }
 
@@ -412,6 +584,7 @@ void Restore()
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		if(kLINES[i].target != kLIVE) continue;
+		if(IsWave(kLINES[i]) || IsViewRamp(kLINES[i])) { s.game[i] = kLINES[i].game; continue; }
 		const auto found = game.find(kLINES[i].key);
 		s.game[i] = found != game.end() ? found->second : IFace_GetFloat(kLINES[i].key);
 		if(!known) game[kLINES[i].key] = s.game[i];
@@ -428,10 +601,14 @@ void Restore()
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const auto mine = s.mine.find(kLINES[i].key);
-		if(kLINES[i].target == kLIVE && mine != s.mine.end()) IFace_SetFloat(kLINES[i].key, mine->second);
+		if(kLINES[i].target == kLIVE && !IsWave(kLINES[i]) && !IsViewRamp(kLINES[i]) && mine != s.mine.end())
+			IFace_SetFloat(kLINES[i].key, mine->second);
 	}
+	ApplyWave(s);
+	ApplyViewRamp(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
-	if(teams != static_cast<int>(kLINES[LineOf("teams.colours")].game)) ApplyTeams(teams);
+	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))
+		ApplyTeams(s);
 	ReadGame(s);
 	WriteColours(s);
 	WriteStartup(s);
@@ -498,6 +675,12 @@ int Keyboard(const hudtune::Keys &k)
 int Tick()
 {
 	State &s = Current();
+	if(!s.teamsSynced && s.restored && GetTime() > 0.2f)
+	{
+		s.teamsSynced = true;
+		if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))
+			ApplyTeams(s);
+	}
 	if(!s.made) return kSTAY;
 	const int code = IFace_GetInteger(kPRESS_VAR);
 	int next = kSTAY;

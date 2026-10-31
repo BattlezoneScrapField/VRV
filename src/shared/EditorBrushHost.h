@@ -40,4 +40,9 @@ bool PointTile(int x, int z, int layer, int &tile);
 // caller falls back to mission.restart.
 bool RestartWithoutAsking();
 
+// Writes an incremental editor snapshot (.bzn, .ter, .trn, .sky, .wat) to
+// bznPath via 2.0.185's direct save path without opening the modal file
+// dialog and without renaming the running map in memory.
+bool SaveBackupWithoutRenaming(const wchar_t *bznPath);
+
 } }

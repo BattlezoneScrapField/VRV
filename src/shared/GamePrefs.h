@@ -86,13 +86,23 @@ static const Line kLINES[] = {
 	{ "Chat, scores", "colour.chat", kSWITCH, kLOOK, 1, 0, 11, SET_SWITCH, 0, 1, 1 },
 	{ "Menus", "colour.menus", kSWITCH, kLOOK, 1, 0, 12, SET_SWITCH, 0, 1, 1 },
 	{ "Team colours", "teams.colours", kCHOICE, kTEAMS, 2, 0, 0, SET_TEAMS, -1, 2, -1 },
-	{ "View range x", "gameprefs.VisibilityMult", kNUMBER, kLIVE, 2, 0, 2, SET_MULT, 0.1f, 1, 1 },
-	{ "Visibility m", "gameprefs.MaxVisibility", kNUMBER, kLIVE, 2, 0, 3, SET_RANGE, 50, 99999, 99999 },
-	{ "Fog from m", "gameprefs.MinFogRange", kNUMBER, kLIVE, 2, 0, 4, SET_RANGE, 50, 99999, 99999 },
-	{ "Fog to m", "gameprefs.MaxFogRange", kNUMBER, kLIVE, 2, 0, 5, SET_RANGE, 50, 99999, 99999 },
-	{ "Team A colour", "TeamColorTeamA", kCHOICE, kSTART, 2, 0, 7, SET_TEAMCOLOUR, 0, 7, 0 },
-	{ "Team B colour", "TeamColorTeamB", kCHOICE, kSTART, 2, 0, 8, SET_TEAMCOLOUR, 0, 7, 1 },
-	{ "Mixed colours", "ScrambleTeamplayColors", kSWITCH, kSTART, 2, 0, 9, SET_SWITCH, 0, 1, 1 },
+	{ "View range x", "gameprefs.VisibilityMult", kNUMBER, kLIVE, 2, 0, 1, SET_MULT, 0.1f, 1, 1 },
+	{ "Visibility m", "gameprefs.MaxVisibility", kNUMBER, kLIVE, 2, 0, 2, SET_RANGE, 50, 99999, 99999 },
+	{ "Fog from m", "gameprefs.MinFogRange", kNUMBER, kLIVE, 2, 0, 3, SET_RANGE, 50, 99999, 99999 },
+	{ "Fog to m", "gameprefs.MaxFogRange", kNUMBER, kLIVE, 2, 0, 4, SET_RANGE, 50, 99999, 99999 },
+	{ "Scene gamma", "view.gamma", kNUMBER, kLIVE, 2, 0, 5, SET_MULT, 0.5f, 2.0f, 1.0f },
+	{ "Scene contr %", "view.contrast", kNUMBER, kLIVE, 2, 0, 6, SET_PERCENT, 50, 150, 100 },
+	{ "Scene bright %", "view.brightness", kNUMBER, kLIVE, 2, 0, 7, SET_PERCENT, 50, 150, 100 },
+	{ "Team A colour", "TeamColorTeamA", kCHOICE, kTEAMS, 2, 0, 8, SET_TEAMCOLOUR, 0, 7, 1 },
+	{ "Team B colour", "TeamColorTeamB", kCHOICE, kTEAMS, 2, 0, 9, SET_TEAMCOLOUR, 0, 7, 0 },
+	{ "Mixed colours", "ScrambleTeamplayColors", kSWITCH, kTEAMS, 2, 0, 10, SET_SWITCH, 0, 1, 0 },
+	{ "Doppler vol %", "wave.volume", kNUMBER, kLIVE, 2, 1, 0, SET_PERCENT, 0, 200, 75 },
+	{ "Doppler pitch %", "wave.pitch", kNUMBER, kLIVE, 2, 1, 1, SET_PERCENT, 50, 200, 65 },
+	{ "Doppler shift %", "wave.shift", kNUMBER, kLIVE, 2, 1, 2, SET_PERCENT, 0, 200, 200 },
+	{ "Doppler wah %", "wave.wah", kNUMBER, kLIVE, 2, 1, 3, SET_PERCENT, 0, 200, 50 },
+	{ "Terrain echo %", "wave.echo", kNUMBER, kLIVE, 2, 1, 4, SET_PERCENT, 0, 200, 200 },
+	{ "Doppler speed %", "wave.speed", kNUMBER, kLIVE, 2, 1, 5, SET_PERCENT, 25, 300, 25 },
+	{ "Scene satur %", "view.saturation", kNUMBER, kLIVE, 2, 1, 6, SET_PERCENT, 0, 200, 100 },
 	{ "Show FPS", "ShowFPS", kSWITCH, kSTART, 3, 0, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Show version", "ShowVersion", kSWITCH, kSTART, 3, 0, 1, SET_SWITCH, 0, 1, 1 },
 	{ "Alt+Tab pauses", "PauseSPOnAlttab", kSWITCH, kSTART, 3, 0, 2, SET_SWITCH, 0, 1, 1 },
@@ -125,6 +135,35 @@ static inline int LineOf(const char *key)
 // The team colour choices' colours as GamePrefs.ini writes them.
 static const char *const kTEAM_RGBA[8] = { "255 31 31 255", "31 31 255 255", "31 255 31 255", "255 255 31 255",
 	"31 255 255 255", "255 31 255 255", "255 255 255 255", "255 140 0 255" };
+static const int kTEAM_RGB[8][3] = {
+	{ 255, 31, 31 }, { 31, 95, 255 }, { 31, 255, 31 }, { 255, 255, 31 },
+	{ 31, 255, 255 }, { 255, 31, 255 }, { 255, 255, 255 }, { 255, 140, 0 }
+};
+static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
+static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
+// Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
+// Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
+static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
+{
+	const double b = (brightnessPct - 100.0) / 250.0;
+	const double c = contrastPct / 100.0;
+	const double invG = 1.0 / (gamma > 0.2f ? gamma : 0.2f);
+	for(int i = 0; i < 256; ++i)
+	{
+		double x = i / 255.0;
+		x = (x - 0.5) * c + 0.5 + b;
+		if(x < 0.0) x = 0.0;
+		if(x > 1.0) x = 1.0;
+		x = std::pow(x, invG);
+		int v = static_cast<int>(std::floor(x * 65280.0 + 0.5));
+		const int center = i * 256;
+		if(v < center - 32000) v = center - 32000;
+		if(v > center + 32000) v = center + 32000;
+		if(v < 0) v = 0;
+		if(v > 65535) v = 65535;
+		ramp[0][i] = ramp[1][i] = ramp[2][i] = static_cast<unsigned short>(v);
+	}
+}
 
 // The panel's variables (made by its file: reading one before that ends the
 // game) and window.
@@ -135,10 +174,18 @@ static const char *const kVALUE_VAR = "vrv.prefs.v"; // + the line
 static const char *const kWINDOW = "|VrvGamePrefs";
 static const char *const kPANEL_FILE = "vrv_game_prefs.cfg";
 
-// A line's button's code (a press or a click): line * 16 + button + 1; the
-// page's Reset kRESET_BASE (the page shown); a tab HudTuner.h's; Close -1.
-static const int kBUTTONS_MAX = 16, kRESET_BASE = 50000, kCLOSE_CODE = hudtune::kCLOSE_CODE;
+// A line's button's code (a press or a click): line * 16 + button + 1; a
+// line's Reset kLINE_RESET_BASE + line; the page's Reset kRESET_BASE; all
+// pages' Reset kALL_RESET_CODE; a tab HudTuner.h's; Close -1.
+static const int kBUTTONS_MAX = 16, kRESET_BASE = 50000, kALL_RESET_CODE = 50001, kLINE_RESET_BASE = 51000, kCLOSE_CODE = hudtune::kCLOSE_CODE;
 static inline int Code(int line, int button) { return line * kBUTTONS_MAX + button + 1; }
+static inline int LineResetCode(int line) { return kLINE_RESET_BASE + line; }
+static inline bool DecodeLineReset(int code, int &line)
+{
+	if(code < kLINE_RESET_BASE || code >= kLINE_RESET_BASE + kLINE_COUNT) return false;
+	line = code - kLINE_RESET_BASE;
+	return kLINES[line].set != SET_PRESET;
+}
 static inline bool Decode(int code, int &line, int &button)
 {
 	if(code < 1 || code > kLINE_COUNT * kBUTTONS_MAX) return false;
@@ -149,15 +196,17 @@ static inline bool Decode(int code, int &line, int &button)
 
 // The layout in HUD units from the inside of the window, the HUD layout's
 // size and place (HudTuner.h), so a page's tabs and Close stand where the
-// Layout's do. A line: its name, its value, its buttons.
+// Layout's do. A line: its name, its value, its buttons, and its Reset.
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = hudtune::kTOP, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
-static const int kLABEL_W = 80, kVALUE_W = 44, kBUTTON_X = 128;
+static const int kLABEL_W = 80, kVALUE_W = 44, kBUTTON_X = 128, kLINE_RESET_W = 34;
 // "+1000" does not fit a number's button (the game cut it to "100").
 static inline int Pitch(const Line &l) { return l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : 27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static inline int LineY(const Line &l) { return kTOP + l.row * kLINE; }
-static const int kPAGE_RESET_X = 0, kPAGE_RESET_W = 70;
+static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
+static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
+static const int kPAGE_RESET_X = 266, kPAGE_RESET_W = 70, kALL_RESET_X = 340, kALL_RESET_W = 70;
 // A page's window: down to the bottom line (its notes stand under the
 // shared status line).
 static const int kPAGE_H = hudtune::kSLOT_Y - 2;
@@ -171,8 +220,11 @@ static inline std::vector<Box> Buttons(int page)
 		if(l.page != page) continue;
 		for(int b = 0; b < kSETS[l.set].count; ++b)
 			out.push_back({ LineX(l) + kBUTTON_X + Pitch(l) * b, LineY(l), ButtonW(l), kBUTTON_H, Code(i, b) });
+		if(HasLineReset(l))
+			out.push_back({ LineResetX(l), LineY(l), kLINE_RESET_W, kBUTTON_H, LineResetCode(i) });
 	}
 	out.push_back({ kPAGE_RESET_X, hudtune::kSLOT_Y, kPAGE_RESET_W, kBUTTON_H, kRESET_BASE });
+	out.push_back({ kALL_RESET_X, hudtune::kSLOT_Y, kALL_RESET_W, kBUTTON_H, kALL_RESET_CODE });
 	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::kSLOT_Y, hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
 	return out;
@@ -467,15 +519,33 @@ static inline std::vector<Colour> LookGroup(const Look &l, const char *name, con
 		return out;
 	}
 	for(Colour &c : out) c.c = Apply(l, c.c, c.kind != 0);
+	const bool isListbox = !strcmp(name, "LISTBOX") || !strcmp(name, "BLACKBLUE");
+	if(isListbox)
+	{
+		const Rgba accent = IconTint(l);
+		for(Colour &c : out)
+		{
+			if(c.state != 1 && c.state != 3) continue;
+			if(c.kind == 0)
+			{
+				c.c = { Clamp255(accent.r > 200 ? accent.r : 255), Clamp255(accent.g > 200 ? accent.g : 255), Clamp255(accent.b > 200 ? accent.b : 255), c.c.a };
+			}
+			else
+			{
+				const double scale = c.state == 3 ? (c.kind == 1 ? 1.0 : 0.78) : (c.kind == 1 ? 0.82 : 0.60);
+				c.c = { Clamp255(accent.r * scale), Clamp255(accent.g * scale), Clamp255(accent.b * scale), c.c.a };
+			}
+		}
+		return out;
+	}
 	// Native BLINK alternates MAGENTA's 0/1 (2/3 while highlighted).
 	// One hue and greyscale erase the stock hue-only distinction. Preserve
 	// it as a brightness pulse, without changing alpha, hue or static groups.
-	// In COMMANDTEXT (the weapon HUD panel), state 0 is unselected weapon and
-	// state 1 is selected weapon. In stock they differ only by hue (cyan vs magenta).
-	// With custom HUD colour / one hue, both collapse to the same colour (T-523).
-	// Preserve weapon selection by dimming unselected (state 0/2) and boosting selected (state 1/3).
+	// In COMMANDTEXT (the weapon HUD panel) and DEFAULT (panel radio buttons),
+	// state 0 is unselected and state 1 is selected; in stock they differ only by hue.
 	const bool isCmdText = !strcmp(name, "COMMANDTEXT");
-	if(strcmp(name, "MAGENTA") && !isCmdText) return out;
+	const bool isDefault = !strcmp(name, "DEFAULT");
+	if(strcmp(name, "MAGENTA") && !isCmdText && !isDefault) return out;
 	for(int low : { 0, 2 })
 	{
 		bool sourceDiffers = false, resultDiffers = false;
@@ -491,6 +561,27 @@ static inline std::vector<Colour> LookGroup(const Look &l, const char *name, con
 			if(first < 0 || second < 0) continue;
 			sourceDiffers = sourceDiffers || !SameRgba(source[first].c, source[second].c);
 			resultDiffers = resultDiffers || !SameRgba(out[first].c, out[second].c);
+		}
+		if(isDefault && sourceDiffers)
+		{
+			// Ensure DEFAULT radio buttons always keep a strong step between unselected (low)
+			// and selected (low + 1), even in Dark, Black, Grey, or One-hue presets.
+			if(!resultDiffers || l.brightness < 85)
+			{
+				Rgba accent = IconTint(l);
+				for(Colour &c : out)
+				{
+					if(c.kind == 0) continue;
+					if(c.state == low)
+						c.c = { Clamp255(c.c.r * 0.55), Clamp255(c.c.g * 0.55), Clamp255(c.c.b * 0.55), c.c.a };
+					else if(c.state == low + 1)
+					{
+						const double scale = (low == 2 ? 1.0 : 0.85) * (c.kind == 1 ? 1.0 : 0.65);
+						c.c = { Clamp255(accent.r * scale), Clamp255(accent.g * scale), Clamp255(accent.b * scale), c.c.a };
+					}
+				}
+			}
+			continue;
 		}
 		if(!sourceDiffers || resultDiffers) continue;
 		if(isCmdText)
@@ -763,7 +854,8 @@ static inline std::string StartupLines(const Values &v)
 	{
 		const Line &l = kLINES[i];
 		const auto found = v.find(l.key);
-		if(l.target != kSTART || found == v.end()) continue;
+		const bool isTeamStartup = l.set == SET_TEAMCOLOUR || !strcmp(l.key, "ScrambleTeamplayColors");
+		if((l.target != kSTART && !isTeamStartup) || found == v.end()) continue;
 		if(l.set == SET_TEAMCOLOUR) snprintf(line, sizeof(line), "%s = \"%s\"\n", l.key, kTEAM_RGBA[static_cast<int>(found->second) & 7]);
 		else if(l.kind == kSWITCH) snprintf(line, sizeof(line), "%s = %s\n", l.key, found->second ? "true" : "false");
 		else snprintf(line, sizeof(line), "%s = %.2f\n", l.key, found->second);
@@ -779,9 +871,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Colours change from the next mission (a restart too): the game makes its HUD as a mission starts, before VRV. Now: this mission's;",
 		"After: the panel's. Brightness is the backgrounds' (text keeps its own); Mode One hue gives every colour the Hue (0-359).",
 		"Click a button or pick one with the arrows and press Enter; Backspace sets the line back. Page Up/Down: the pages." },
-	{ "Team colours and the view change at once and stay (VRV-prefs.txt); the view only pulls in, never past the map's own.",
-		"Team A, Team B and Mixed colours are read as the game starts: from the next start (the profile's addon\\LocalPrefs.ini).",
-		"Click a button or pick one with the arrows and press Enter; Backspace sets the line back. Page Up/Down: the pages." },
+	{ "Team colours, Team A/B, view range, scene gamma/contrast/brightness and Doppler wave settings change at once and stay (VRV-prefs.txt).",
+		"Team A (player/allies, default Blue) and Team B (enemies, default Red) apply now and write addon\\LocalPrefs.ini for the next start.",
+		"Click Reset on any row, Reset page or Reset all to restore defaults; Backspace resets the picked row. Page Up/Down: the pages." },
 	{ "These the game reads as it starts: from the next start (the profile's addon\\LocalPrefs.ini, after VRV's colour limit).",
 		"Sound: a share of each kind's loudness, 0 to 2 (1.00 the game's); above 1 counts only with the volume slider under full.",
 		"Click a button or pick one with the arrows and press Enter; Backspace sets the line back. Page Up/Down: the pages." },
@@ -840,6 +932,8 @@ static inline std::string PanelCfg()
 			const Set &s = kSETS[l.set];
 			for(int b = 0; b < s.count; ++b)
 				out += ButtonCfg(tag + "B" + std::to_string(b), LineX(l) + kBUTTON_X + Pitch(l) * b, LineY(l), ButtonW(l), s.labels[b], PressCmd(Code(i, b)), Code(i, b), kCELL_VAR);
+			if(HasLineReset(l))
+				out += ButtonCfg(tag + "Reset", LineResetX(l), LineY(l), kLINE_RESET_W, "Reset", PressCmd(LineResetCode(i)));
 		}
 		if(page == 1)
 		{
@@ -864,6 +958,7 @@ static inline std::string PanelCfg()
 	}
 	out += StaticCfg("Status", 0, hudtune::kSTATUS_Y, hudtune::kPANEL_W, kLINE - 2, "%s", kSTATUS_VAR, "LEFT");
 	out += ButtonCfg("PageReset", kPAGE_RESET_X, hudtune::kSLOT_Y, kPAGE_RESET_W, "Reset page", PressCmd(kRESET_BASE));
+	out += ButtonCfg("AllReset", kALL_RESET_X, hudtune::kSLOT_Y, kALL_RESET_W, "Reset all", PressCmd(kALL_RESET_CODE));
 	for(int p = 0; p < kPAGES; ++p)
 		out += ButtonCfg("T" + std::to_string(p), hudtune::TabX(p), hudtune::kSLOT_Y, hudtune::kTAB_W, hudtune::kPAGE_LABELS[p], PressCmd(kTAB_BASE + p), p, hudtune::kPAGE_VAR);
 	out += ButtonCfg("Close", hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, "Close", std::string("Deactivate(\"") + kWINDOW + "\");");

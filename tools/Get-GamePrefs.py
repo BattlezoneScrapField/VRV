@@ -86,7 +86,7 @@ def offered(repo):
             if target == 'LOOK':
                 continue
             # The team colours' line is the game's TeamplayColors.
-            out.setdefault('TeamplayColors' if target == 'TEAMS' else key, 'Ctrl+. %s, %s' % (label, when[target]))
+            out.setdefault('TeamplayColors' if key == 'teams.colours' else key, 'Ctrl+. %s, %s' % (label, when[target]))
     return out
 
 

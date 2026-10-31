@@ -48,14 +48,23 @@ int main(int argc, char **argv)
 			for(int b = 0; b < s.count; ++b) found = found || s.values[b] == l.game;
 			Check(found, "a choice's game value is one of its buttons");
 		}
-		Check(l.target != kLIVE || !std::strncmp(l.key, "gameprefs.", 10), "a live line is a gameprefs variable");
+		Check(l.target != kLIVE || !std::strncmp(l.key, "gameprefs.", 10) || IsWave(l) || IsViewRamp(l), "a live line is a gameprefs, wave or view variable");
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 40, "40 lines, and none for another key");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 50, "50 lines, and none for another key");
 	int line = 0, button = 0;
 	Check(Decode(Code(3, 5), line, button) && line == 3 && button == 5 && !Decode(Code(0, 14), line, button) && !Decode(0, line, button) &&
 		!Decode(kLINE_COUNT * kBUTTONS_MAX + 1, line, button), "a button's code gives its line and place, no other");
+	Check(DecodeLineReset(LineResetCode(7), line) && line == 7 && !DecodeLineReset(kALL_RESET_CODE, line) && !DecodeLineReset(LineResetCode(kLINE_COUNT), line),
+		"a per-row reset button's code decodes to its line, distinct from AllReset");
+	{
+		unsigned short ramp[3][256] = {};
+		BuildGammaRamp(100.0f, 100.0f, 1.0f, ramp);
+		Check(ramp[0][0] == 0 && ramp[0][255] == 65280 && ramp[0][128] == 32768, "identity gamma ramp matches stock Win32 LUT");
+		BuildGammaRamp(120.0f, 130.0f, 1.4f, ramp);
+		Check(ramp[0][128] > 32768 && ramp[1][128] == ramp[0][128] && ramp[2][128] == ramp[0][128], "brightened/contrasted gamma ramp lifts midtones across RGB");
+	}
 
 	// A press: a step added (the hue goes round), kept to the range, a choice set.
 	const Line &hue = kLINES[LineOf("colour.hue")], &sat = kLINES[LineOf("colour.saturation")], &share = kLINES[LineOf("AudioMultiplier_WEAPON")];
@@ -247,6 +256,13 @@ int main(int argc, char **argv)
 		Check(SameRgba(groupAttack, { 255, 0, 0, 255 }) && !SameRgba(groupNorm, groupAttack), "unit group under-attack red flash stays distinct in every preset");
 		Check(!SameRgba(Find(seen, "COMMANDTEXT", 1, 0), Find(seen, "COMMANDTEXT", 1, 1)) &&
 			!SameRgba(Find(seen, "COMMANDTEXT", 1, 2), Find(seen, "COMMANDTEXT", 1, 3)), "selected weapon slot stays distinct from unselected in every preset");
+		if(preset > 0)
+		{
+			Check(lum(Find(seen, "LISTBOX", 1, 1)) > lum(Find(seen, "LISTBOX", 1, 2)) + 20.0 &&
+				lum(Find(seen, "LISTBOX", 1, 3)) > lum(Find(seen, "LISTBOX", 1, 1)), "selected LISTBOX radio button (VRV Orders) stays brighter than hover/unselected in every non-Standard preset");
+		}
+		Check(!SameRgba(Find(seen, "DEFAULT", 1, 0), Find(seen, "DEFAULT", 1, 1)) &&
+			(preset == 0 || lum(Find(seen, "DEFAULT", 1, 1)) >= 85.0), "selected DEFAULT button stays visibly lit in every preset");
 	}
 	{
 		const auto lum = [](Rgba c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; };
@@ -318,7 +334,7 @@ int main(int argc, char **argv)
 			if(start < at) page = p;
 		}
 		const std::string name = m[1];
-		if(name == "Status" || name == "PageReset" || name == "Close" || name[0] == 'T') page = 0;
+		if(name == "Status" || name == "PageReset" || name == "AllReset" || name == "Close" || name[0] == 'T') page = 0;
 		const int border = m[7].matched ? std::stoi(m[8]) : 0;
 		Check(m[2] == "STATIC" || border == kBORDER, "a button gives its border");
 		const Box b = { std::stoi(m[3]) - border, std::stoi(m[4]) - border, std::stoi(m[5]) + 2 * border, std::stoi(m[6]) + 2 * border, m[2] == "BUTTON" ? 1 : 0 };

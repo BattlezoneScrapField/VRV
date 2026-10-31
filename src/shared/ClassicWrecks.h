@@ -54,6 +54,7 @@ void NoteExplosionWave(Handle h);
 // (ExplosionWave.h PassageWav, T-519), added to Files under its own name when
 // Read (an installed file's bytes, empty for none) finds it as plain PCM.
 bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::string (*Read)(const std::string &));
+void SetExplosionWaveTuning(float Volume, float Pitch, float Shift, float Wah, float Reflection, float Speed = 1.0f);
 
 // Apply gravity and box contact impulses to every wreck, including loaded
 // objects, and play the explosion waves that have arrived. The first three

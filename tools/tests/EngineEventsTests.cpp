@@ -16,7 +16,14 @@ using PreDamageCallback=void (*)(int,Handle,const char*,DAMAGE&);
 using PostBulletInitCallback=void (*)(Handle,const Matrix&,const Vector&,int,float,const char*);
 using PostPickupPowerupCallback=void (*)(int,Handle,Handle);
 using ChatMessageSentCallback=void (*)(int,long,const char*);
-enum {MAX_TEAMS=16};
+enum {MAX_TEAMS=16,DLL_TEAM_SLOT_RECYCLER=1};
+struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
+static VtablePatch recyclerCanSelectPatch[4]={};
+static Handle fixtureRecy=0,fixtureNav=0;
+static unsigned char* fixtureRecyObj=nullptr;
+static unsigned char* fixtureNavObj=nullptr;
+static Handle GetObjectByTeamSlot(int,int) {return fixtureRecy;}
+static unsigned char* Object(Handle h) {return h==fixtureRecy?fixtureRecyObj:h==fixtureNav?fixtureNavObj:nullptr;}
 static PreDamageCallback preDamage=nullptr;
 static PostBulletInitCallback postBullet=nullptr;
 static PostPickupPowerupCallback postPickup=nullptr;
@@ -62,7 +69,7 @@ int main() {
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
     eventImage=image;
     Check(image!=nullptr,"reserve relocated image");
-    for(DWORD page:{0U,0x152000U,0x174000U,0x23b000U,0x1bc000U,0x1c3000U,0x4ba000U,0x45d000U})
+    for(DWORD page:{0U,0x152000U,0x156000U,0x174000U,0x1a4000U,0x1b1000U,0x23b000U,0x1bc000U,0x1c3000U,0x4b0000U,0x4ba000U,0x45d000U})
         Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit event fixture pages");
     auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
     auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
@@ -243,6 +250,54 @@ int main() {
     Check(sendHook.Remove() && receiveHook.Remove(),"remove chat observers and restore original send/receive instructions");
     VirtualFree(players,0,MEM_RELEASE);
     Check(damageHook.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent) && damageHook.Remove(),"a later mission can reinstall event adapters");
+    // Deployed recycler hover selection (RVA 0x1b1cf8): BuildingClass clears
+    // classPtr[0x16e4] and Craft::CanSelect requires a pilot (+0x47c). Verify
+    // ReticleEvent enables deployed Recycler selection and overrides internal Base NavBeacon.
+    auto* recyVtable=static_cast<void**>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    auto* navVtable=static_cast<void**>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    auto* recyClass=static_cast<unsigned char*>(VirtualAlloc(nullptr,0x2000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    fixtureRecyObj=actor;fixtureNavObj=kind;fixtureRecy=101;fixtureNav=202;
+    std::memset(fixtureRecyObj,0,4096);std::memset(fixtureNavObj,0,4096);
+    recyVtable[0x1d4/4]=image+0x156480;
+    const unsigned char falseFn[]={0x32,0xc0,0xc3};
+    const unsigned char trueFn[]={0xb0,1,0xc3};
+    std::memcpy(image+0x156480,falseFn,sizeof(falseFn));
+    recyVtable[0xdc/4]=image+0x156480;
+    std::memcpy(image+0x156490,trueFn,sizeof(trueFn));
+    navVtable[0xdc/4]=image+0x156490;
+    // IsSelectable stub at image+0x1a4844: checks classPtr[0x16e4] and calls vtable[0x1d4/4].
+    const unsigned char isSelectableStub[]={
+        0x8b,0x81,0x78,0x04,0x00,0x00,             // mov eax,[ecx+478h]
+        0x80,0xb8,0xe4,0x16,0x00,0x00,0x00,        // cmp byte ptr [eax+16e4h],0
+        0x75,0x03,                                  // jne +3
+        0x33,0xc0,0xc3,                             // xor eax,eax; ret
+        0x8b,0x01,                                  // mov eax,[ecx]
+        0xff,0x90,0xd4,0x01,0x00,0x00,             // call dword ptr [eax+1d4h]
+        0x0f,0xb6,0xc0,                             // movzx eax,al
+        0xc3                                        // ret
+    };
+    std::memcpy(image+0x1a4844,isSelectableStub,sizeof(isSelectableStub));
+    *reinterpret_cast<void***>(fixtureRecyObj)=recyVtable;
+    *reinterpret_cast<void***>(fixtureNavObj)=navVtable;
+    *reinterpret_cast<unsigned char**>(fixtureRecyObj+0x478)=recyClass;
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x1080; // building + powered
+    recyClass[0x16e4]=0;
+    const unsigned char reticleExit[]={0x8b,0x4c,0x24,0x7c,0x5f,0x5e};
+    std::memcpy(image+0x1b1cf8,reticleExit,sizeof(reticleExit));
+    vrv::engine185::EventHook reticleHook;
+    Check(reticleHook.Install(module,0x1b1cf8,reticleExit,sizeof(reticleExit),ReticleEvent),"install reticle selection observer");
+    world=0;
+    *reinterpret_cast<Handle*>(image+0x4b0e0c)=fixtureNav; // Base nav inside recycler
+    *reinterpret_cast<Handle*>(image+0x4b0e10)=fixtureNav;
+    image[0x4b0e14]=1;
+    *reinterpret_cast<unsigned char**>(image+0x4b0e18)=fixtureRecyObj;
+    ReticleEvent(nullptr);
+    Check(recyClass[0x16e4]==1 && recyVtable[0x1d4/4]==reinterpret_cast<void*>(&BuildingCanSelect),"deployed recycler class and vtable patched for selection");
+    Check(*reinterpret_cast<Handle*>(image+0x4b0e10)==fixtureRecy && *reinterpret_cast<Handle*>(image+0x4b0e0c)==fixtureRecy,
+        "hovering deployed recycler promotes inspect and select handles over internal Base nav");
+    RestoreRecyclerCanSelect();
+    Check(recyVtable[0x1d4/4]==image+0x156480 && reticleHook.Remove(),"restore recycler vtable and reticle observer");
+    VirtualFree(recyVtable,0,MEM_RELEASE);VirtualFree(navVtable,0,MEM_RELEASE);VirtualFree(recyClass,0,MEM_RELEASE);
     VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
     std::printf("PASS: %d public-engine event, damage and shot ABI checks.\n",checks);
     return 0;

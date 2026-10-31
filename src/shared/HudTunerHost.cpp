@@ -413,25 +413,26 @@ void Update(const Keys &keys)
 	// The Esc menu draws over the HUD but under the panel: the panel steps
 	// aside while it is open and comes back after.
 	const bool escape = IFace_GetInteger("options.entered") != 0;
+	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	const bool up = (s.made && IFace_IsActive(kWINDOW + 1)) || vrv::gameprefs::Shown();
-	if(escape && up)
+	if((escape || editing) && up)
 	{
 		if(s.made) IFace_Deactivate(kWINDOW);
 		vrv::gameprefs::Hide();
-		s.behindEscape = true;
+		if(escape) s.behindEscape = true;
 	}
-	else if(s.made && !escape && s.behindEscape)
+	else if(s.made && !escape && !editing && s.behindEscape)
 	{
 		ShowPage(s, s.page);
 		s.behindEscape = false;
 	}
-	if(keyDown && !s.keyDown && !escape)
+	if(keyDown && !s.keyDown && !escape && !editing)
 	{
 		// Ctrl+. shows the page last shown.
 		if(up) Go(s, vrv::gameprefs::kHIDE);
 		else ShowPage(s, s.page);
 	}
-	else if(s.afterEscape && !escape)
+	else if(s.afterEscape && !escape && !editing)
 	{
 		// As Ctrl+. would, from the Esc menu.
 		s.afterEscape = false;
@@ -440,7 +441,8 @@ void Update(const Keys &keys)
 	s.keyDown = keyDown;
 	if(!s.made) return;
 	// The mouse is the panel's while it shows (HudCursor.h).
-	const bool tuner = !escape && IFace_IsActive(kWINDOW + 1), prefs = !escape && vrv::gameprefs::Shown();
+	const bool tuner = !escape && !editing && IFace_IsActive(kWINDOW + 1);
+	const bool prefs = !escape && !editing && vrv::gameprefs::Shown();
 	const bool shown = tuner || prefs;
 	vrv::hudcursor::Show(shown);
 	int px = 0, py = 0, width = 0, height = 0;

@@ -198,6 +198,15 @@ int main(int argc, char **argv)
 		}
 	// The colours (T-508, CrosshairColour.h): HSV of each pixel, alpha kept.
 	Check(TintVar(kTINT_RETICLES, 0) == "vrv.crosshair.colour.mode" && TintVar(kTINT_CURSOR, 3) == "vrv.crosshair.cursor.light", "the page's colour variables");
+	Check(TintVar(kTINT_RADAR, 0) == "vrv.crosshair.radar.mode" && TintVar(kTINT_RADAR, 3) == "vrv.crosshair.radar.light", "the radar's colour variables");
+	uint8_t radarGrey[3] = { 75, 75, 75 };
+	TintedColour(Tint(), radarGrey[0], radarGrey[1], radarGrey[2]);
+	Check(radarGrey[0] == 75 && radarGrey[1] == 75 && radarGrey[2] == 75, "the radar as drawn: the game's grey");
+	TintedColour(MakeTint(kTINT_COLORIZE, 200, 100, 100), radarGrey[0], radarGrey[1], radarGrey[2]);
+	Check(radarGrey[0] == 0 && radarGrey[1] == 170 && radarGrey[2] == 255, "the radar colorized 200: its hue at full saturation and value");
+	uint8_t radarLines[3] = { 75, 75, 75 };
+	TintedColour(MakeTint(kTINT_HUE, 0, 100, 50), radarLines[0], radarLines[1], radarLines[2]);
+	Check(radarLines[0] == 38 && radarLines[1] == 38 && radarLines[2] == 38, "the radar's grey at half light: darker");
 	Check(Plain(Tint()) && Plain(MakeTint(kTINT_HUE, 0, 100, 100)) && !Plain(MakeTint(kTINT_HUE, 1, 100, 100)) && !Plain(MakeTint(kTINT_HUE, 0, 99, 100)) && !Plain(MakeTint(kTINT_COLORIZE, 0, 100, 100)), "plain: off, or a hue turned by nothing");
 	Check(MakeTint(3, 360, 101, -1) == Tint() && MakeTint(2, 359, 0, 0) == MakeTint(2, 359, 0, 0) && MakeTint(2, 359, 0, 0).hue == 359, "values outside their ranges are the defaults");
 	const std::vector<uint8_t> pixels = { 255, 0, 0, 255, 255, 255, 255, 128, 128, 128, 128, 255, 0, 0, 0, 255, 10, 200, 30, 0 };
@@ -256,9 +265,9 @@ int main(int argc, char **argv)
 	srgbCopy.srgb = true;
 	Colour(srgbCopy, MakeTint(kTINT_HUE, 0, 100, 50));
 	Check(srgbCopy.srgb && srgbCopy.rgba[5] == 85 && srgbCopy.rgba[6] == 128, "an sRGB picture's colours tinted as they are");
-	Tint tints[kTINT_TARGETS] = { MakeTint(kTINT_HUE, 120, 80, 90), MakeTint(kTINT_COLORIZE, 200, 100, 60) }, readTints[kTINT_TARGETS];
-	Check(SettingsText(1, 4, tints) == "VRV-crosshair 1\nvac34_crosshair_pack_0.6\nsize 100\ncolour 1 120 80 90\ncursor 2 200 100 60\n", "the file's text with the colours");
-	Check(ParseSettings(SettingsText(3, 7, tints), pack, readSize, readTints) && pack == 3 && readSize == 7 && readTints[0] == tints[0] && readTints[1] == tints[1], "pack, size and both colours persist together");
+	Tint tints[kTINT_TARGETS] = { MakeTint(kTINT_HUE, 120, 80, 90), MakeTint(kTINT_COLORIZE, 200, 100, 60), MakeTint(kTINT_COLORIZE, 300, 100, 60) }, readTints[kTINT_TARGETS];
+	Check(SettingsText(1, 4, tints) == "VRV-crosshair 1\nvac34_crosshair_pack_0.6\nsize 100\ncolour 1 120 80 90\ncursor 2 200 100 60\nradar 2 300 100 60\n", "the file's text with the colours");
+	Check(ParseSettings(SettingsText(3, 7, tints), pack, readSize, readTints) && pack == 3 && readSize == 7 && readTints[0] == tints[0] && readTints[1] == tints[1] && readTints[2] == tints[2], "pack, size and all three colours persist together");
 	std::string crlfColours = SettingsText(3, 7, tints);
 	for(size_t at = crlfColours.find('\n'); at != std::string::npos; at = crlfColours.find('\n', at + 2)) crlfColours.insert(at, "\r");
 	Check(ParseSettings(crlfColours, pack, readSize, readTints) && readTints[0] == tints[0] && readTints[1] == tints[1], "the colours with Windows line ends");

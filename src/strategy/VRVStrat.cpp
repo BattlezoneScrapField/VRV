@@ -304,7 +304,7 @@ const char *Strategy02::PilotODFForTeam(int Team, bool WithSniper)
 				Recy = m_RecyclerHandles[CmdTeam];
 		}
 		if((Recy == 0) || !GetObjInfo(Recy, Get_CFG, RecyODF))
-			strcpy_s(RecyODF, GetInitialRecyclerODF(GetRaceOfTeam(CmdTeam)));
+			strcpy_s(RecyODF, GetInitialRecyclerODF(GetTeamRaceSafe(CmdTeam)));
 
 		if(GetRecyclerPilotODF(RecyODF, WithSniper, TempODFName, sizeof(TempODFName)))
 			return TempODFName;
@@ -312,10 +312,44 @@ const char *Strategy02::PilotODFForTeam(int Team, bool WithSniper)
 
 	const char *base = WithSniper ? "ispilo" : "isuser_m"; // isuser_m: the sniper-less pilot
 	strcpy_s(TempODFName, base);
-	TempODFName[0] = GetRaceOfTeam(Team);
+	TempODFName[0] = GetTeamRaceSafe(Team);
 	if(!DoesODFExist(TempODFName))
 		strcpy_s(TempODFName, base);
 	return TempODFName;
+}
+
+char Strategy02::GetTeamRaceSafe(int Team)
+{
+	char r = GetRaceOfTeam(Team);
+	if((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+		return (r >= 'A' && r <= 'Z') ? static_cast<char>(r - 'A' + 'a') : r;
+
+	if(!IsNetworkOn())
+	{
+		const int localTeam = GetLocalPlayerTeamNumber();
+		if(Team == 1 || Team == localTeam || (localTeam > 0 && WhichTeamGroup(Team) == WhichTeamGroup(localTeam)))
+		{
+			int ir = IFace_GetInteger("options.instant.myrace");
+			if(ir >= 'a' && ir <= 'z') return static_cast<char>(ir);
+			if(ir >= 'A' && ir <= 'Z') return static_cast<char>(ir - 'A' + 'a');
+			char s[32] = "";
+			IFace_GetString("options.instant.myrace", s, sizeof(s));
+			if(s[0] >= 'a' && s[0] <= 'z') return s[0];
+			if(s[0] >= 'A' && s[0] <= 'Z') return static_cast<char>(s[0] - 'A' + 'a');
+			int idx = IFace_GetInteger("options.instant.myraceidx");
+			static const char idxRaces[] = { 'i', 'f', 'e', 'c' };
+			if(idx >= 0 && idx < 4) return idxRaces[idx];
+			return 'i';
+		}
+		int hisRace = IFace_GetInteger("options.instant.hisrace");
+		if(hisRace >= 'a' && hisRace <= 'z') return static_cast<char>(hisRace);
+		if(hisRace >= 'A' && hisRace <= 'Z') return static_cast<char>(hisRace - 'A' + 'a');
+		int hisIdx = IFace_GetInteger("options.instant.hisraceidx");
+		static const char idxRaces[] = { 'i', 'f', 'e', 'c' };
+		if(hisIdx >= 0 && hisIdx < 4) return idxRaces[hisIdx];
+		return 'f';
+	}
+	return 'i';
 }
 
 // ivar120: keeps h safe for that many seconds or until someone gets in.
@@ -340,16 +374,28 @@ void Strategy02::NoteEmptyShip(Handle h)
 // Given a race identifier, get the recycler ODF back
 const char *Strategy02::GetInitialRecyclerODF(char Race)
 {
-	const char* pContents = DLLUtils::GetCheckedNetworkSvar(5, NETLIST_Recyclers);
+	const char* pContents = (!IsNetworkOn()) ? nullptr : DLLUtils::GetCheckedNetworkSvar(5, NETLIST_Recyclers);
 	if((pContents != NULL) && (pContents[0] != '\0'))
 	{
 		strcpy_s(TempODFName, pContents);
 	}
 	else
 	{
-		strcpy_s(TempODFName, "ivrecy_m");
+		char instantRecy[64] = "";
+		IFace_GetString("options.instant.string1", instantRecy, sizeof(instantRecy));
+		if(instantRecy[0] != '\0' && DoesODFExist(instantRecy))
+			strcpy_s(TempODFName, instantRecy);
+		else if(DoesODFExist("ivrecy_vsr"))
+			strcpy_s(TempODFName, "ivrecy_vsr");
+		else
+			strcpy_s(TempODFName, "ivrecy_m");
 	}
-	TempODFName[0]=Race;
+	if(Race >= 'a' && Race <= 'z')
+		TempODFName[0] = Race;
+	else if(Race >= 'A' && Race <= 'Z')
+		TempODFName[0] = static_cast<char>(Race - 'A' + 'a');
+	else
+		TempODFName[0] = 'i';
 	return TempODFName;
 }
 
@@ -513,7 +559,7 @@ void Strategy02::SetupTeam(int Team)
 		return;
 	}
 
-	char TeamRace=GetRaceOfTeam(Team);
+	char TeamRace=GetTeamRaceSafe(Team);
 	if(IsTeamplayOn())
 		SetMPTeamRace(WhichTeamGroup(Team), TeamRace); // Lock this down to prevent changes.
 
@@ -524,7 +570,7 @@ void Strategy02::SetupTeam(int Team)
 	char PlayerPath[16];
 	// Teamplay MPI: the human side's commander, whatever its team, at
 	// Player_1.
-	const bool HumanMpiSide = m_MpiMode && IsTeamplayOn() && (WhichTeamGroup(Team) == WhichTeamGroup(1));
+	const bool HumanMpiSide = m_MpiMode && (IsTeamplayOn() || !IsNetworkOn()) && (WhichTeamGroup(Team) == WhichTeamGroup(1));
 	sprintf_s(PlayerPath, "Player_%d", HumanMpiSide ? 1 : Team);
 	if((m_MpiMode || !IsTeamplayOn()) && PathExists(PlayerPath))
 		spawnpointPosition = PathStart(PlayerPath);
@@ -709,7 +755,29 @@ Handle Strategy02::SetupPlayer(int Team)
 		spawnpointPosition.y = TerrainFindFloor(spawnpointPosition.x, spawnpointPosition.z) + 2.5f;
 	} // Teamplay setup
 
-	PlayerH = BuildObject(GetPlayerODF(Team), Team, spawnpointPosition);
+	char playerOdf[64];
+	const char *rawOdf = GetPlayerODF(Team);
+	if(!rawOdf || !rawOdf[0]) rawOdf = "ivscout";
+	char playerVariant[16] = "";
+	Handle recyH = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	if(recyH != 0)
+	{
+		char recyCfg[64];
+		if(GetObjInfo(recyH, Get_CFG, recyCfg))
+			GetStartingVariant(recyCfg, playerVariant, sizeof(playerVariant));
+	}
+	if(playerVariant[0] == '\0')
+	{
+		const char *recyOdf = GetInitialRecyclerODF(GetTeamRaceSafe(Team));
+		if(recyOdf) GetStartingVariant(recyOdf, playerVariant, sizeof(playerVariant));
+	}
+	if(playerVariant[0] == '\0' && DoesODFExist("ivscout_vsr"))
+		strcpy_s(playerVariant, "_vsr");
+
+	if(!RaceVariantODF(playerOdf, sizeof(playerOdf), GetTeamRaceSafe(Team), rawOdf, playerVariant))
+		strcpy_s(playerOdf, rawOdf);
+
+	PlayerH = BuildObject(playerOdf, Team, spawnpointPosition);
 
 	// The starting pilot is of the team's race (or the one its recycler
 	// names) and carries the sniper rifle unless the sniper option is off.
@@ -781,6 +849,14 @@ void Strategy02::Init(void)
 	// Skip ivar2-- player limit. Assume the netmgr takes care of that.
 	// ivar4 (vehicle prefs 1) read elsewhere.
 	m_StartingVehiclesMask = GetVarItemInt("network.session.ivar7");
+	if(!IsNetworkOn() && m_StartingVehiclesMask == 0)
+	{
+		int pf = IFace_GetInteger("shell.instant.playerforce");
+		if(pf == 0) m_StartingVehiclesMask = 3;
+		else if(pf == 1) m_StartingVehiclesMask = 51;
+		else if(pf == 2) m_StartingVehiclesMask = -1;
+		else m_StartingVehiclesMask = 51;
+	}
 
 	m_bIsFriendlyFireOn = (GetVarItemInt("network.session.ivar32") != 0);
 
@@ -789,11 +865,11 @@ void Strategy02::Init(void)
 	// in FFA every human team plays for itself (FFA MPI), the computers on
 	// Enemy_11..15, and the FFA alliances (ivar60/67-80) stand.
 	m_Cpu.Init();
-	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0);
+	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0) || !IsNetworkOn();
 	if(m_MpiMode) vrv::orders::mpiDifficulty=vrv::difficulty::Normalize(GetVarItemInt("network.session.ivar115"));
 	// ivar23 is the human scrap cheat in MPI, but an FFA alliance value
 	// without teamplay.
-	m_HumanScrapCheat = (m_MpiMode && IsTeamplayOn()) ? GetVarItemInt("network.session.ivar23") : 0;
+	m_HumanScrapCheat = (m_MpiMode && (IsTeamplayOn() || !IsNetworkOn())) ? GetVarItemInt("network.session.ivar23") : 0;
 	if(m_HumanScrapCheat < 0)
 		m_HumanScrapCheat = 0;
 	else if(m_HumanScrapCheat > 3)
@@ -1812,7 +1888,7 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 // all one side.
 int Strategy02::SideOfTeam(int Team) const
 {
-	if(m_MpiMode && IsTeamplayOn() && (m_Cpu.FindCPU(Team) >= 0))
+	if(m_MpiMode && (IsTeamplayOn() || !IsNetworkOn()) && (m_Cpu.FindCPU(Team) >= 0))
 		return 2 * MAX_TEAMS;
 	if(IsTeamplayOn())
 	{
@@ -1835,8 +1911,27 @@ void Strategy02::SetupCpuTeams(void)
 
 	const char *pRecy = DLLUtils::GetCheckedNetworkSvar(12, NETLIST_Recyclers);
 	s.RecyclerODF = (pRecy != NULL) ? pRecy : "";
+	static char spRecyODF[64] = "";
+	if(s.RecyclerODF[0] == '\0')
+	{
+		IFace_GetString("options.instant.string1", spRecyODF, sizeof(spRecyODF));
+		if(spRecyODF[0] != '\0' && DoesODFExist(spRecyODF))
+			s.RecyclerODF = spRecyODF;
+		else if(DoesODFExist("ivrecycpu"))
+			s.RecyclerODF = "ivrecycpu";
+	}
+
 	const char *pAIP = DLLUtils::GetCheckedNetworkSvar(3, NETLIST_AIPs);
 	s.AIPBase = (pAIP != NULL) ? pAIP : "";
+	static char spAIPBase[64] = "";
+	if(s.AIPBase[0] == '\0')
+	{
+		IFace_GetString("options.instant.string0", spAIPBase, sizeof(spAIPBase));
+		if(spAIPBase[0] != '\0')
+			s.AIPBase = spAIPBase;
+		else
+			s.AIPBase = "vsr_";
+	}
 
 	s.NumWanted = CpuDirector::MAX_MPI_CPUS;
 	for(int k = 0; k < s.NumWanted; ++k)
@@ -1846,6 +1941,11 @@ void Strategy02::SetupCpuTeams(void)
 		int Race = GetVarItemInt(varName);
 		if((Race < 'a') || (Race > 'z'))
 			Race = 0;
+		if(k == 0 && Race == 0 && !IsNetworkOn())
+		{
+			int hisRace = IFace_GetInteger("options.instant.hisrace");
+			if(hisRace >= 'a' && hisRace <= 'z') Race = hisRace;
+		}
 		if(k == 0)
 		{
 			// Computer #1 always plays; ISDF when the shell set no usable race.
@@ -1858,7 +1958,7 @@ void Strategy02::SetupCpuTeams(void)
 		s.WantedGroup[k] = 2;
 	}
 
-	s.HumanRace = GetRaceOfTeam(1);
+	s.HumanRace = GetTeamRaceSafe(1);
 
 	// The computers' recycler and starting units take the variant of the
 	// human recycler (svar5 ivrecy_vsr: "_vsr"), so a VSR AIP set finds
@@ -1869,15 +1969,24 @@ void Strategy02::SetupCpuTeams(void)
 
 	s.MpiRules = true;
 	s.Force = GetVarItemInt("network.session.ivar24");
+	if(s.Force == 0 && !IsNetworkOn())
+		s.Force = IFace_GetInteger("shell.instant.computerforce");
 	// Native MPI labels ivar24 as the CPU scrap cheat. Zero means no
 	// bonus, including the old force-independent MPI reinforcement income.
 	if(s.Force==0) s.ScrapLevel=1+CpuTactics::SCRAP_NONE;
 	s.TurretSkill = GetVarItemInt("network.session.ivar21");
 	s.Skill = GetVarItemInt("network.session.ivar22");
+	if(s.Skill <= 0 && !IsNetworkOn())
+	{
+		int diff = IFace_GetInteger("shell.instant.difficulty");
+		s.Skill = (diff >= 0) ? diff : 1;
+		s.TurretSkill = s.Skill;
+	}
 	s.HumanTurretSkill = -1; // AddObject() already uses ivar17/18 for the humans
 	s.HumanSkill = -1;
 	s.NumHumans = CountPlayers();
 	s.FirstAIPSwitch = GetVarItemInt("network.session.ivar26");
+	if(s.FirstAIPSwitch <= 0) s.FirstAIPSwitch = 180;
 	s.HumanGroup = 1;
 	// AI Commander (ivar124, as in AI_Unit's MPI shell; VSR does not use it).
 	s.AiCommander = (GetVarItemInt("network.session.ivar124") != 0);

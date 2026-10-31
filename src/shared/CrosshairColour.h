@@ -1,7 +1,8 @@
 #pragma once
-// The reticles' and the mouse cursor's colour (T-508): the Esc menu's VRV
-// Crosshair page shifts their hue or colorizes them, from the next start as
-// the pack is (the game loads both pictures as it starts). A pixel keeps its
+// The reticles', the mouse cursor's and the cockpit radar's colour (T-508):
+// the Esc menu's VRV Crosshair page shifts their hue or colorizes them, the
+// pictures from the next start as the pack is (the game loads them as it
+// starts), the radar at once (its lines are gameprefs). A pixel keeps its
 // alpha; of its colour's HSV, Hue turns the hue by Hue degrees and Colorize
 // gives every pixel the Hue at Saturation (white and grey reticles, the
 // owner's, take the colour; Hue leaves them white); both scale the value by
@@ -24,8 +25,8 @@ struct Tint
 	bool operator!=(const Tint &o) const { return !(*this == o); }
 };
 // The two colours: the reticles' and the mouse cursor's.
-enum { kTINT_RETICLES, kTINT_CURSOR, kTINT_TARGETS };
-static const char *const kTINT_NAMES[kTINT_TARGETS] = { "colour", "cursor" };
+enum { kTINT_RETICLES, kTINT_CURSOR, kTINT_RADAR, kTINT_TARGETS };
+static const char *const kTINT_NAMES[kTINT_TARGETS] = { "colour", "cursor", "radar" };
 
 // The page's controls (vrv_escape_crosshair.cfg, VRV's variables in
 // vrv_heal_vars.cfg): vrv.crosshair.<colour|cursor>.<mode|hue|sat|light>.
@@ -102,6 +103,23 @@ static inline void ApplyTint(std::vector<uint8_t> &rgba, const Tint &t)
 		FromHsv(h, s, v, r, g, b);
 		p[0] = Channel(r); p[1] = Channel(g); p[2] = Channel(b);
 	}
+}
+
+// The cockpit radar's lines are one colour the game draws (gameprefs
+// Play_CockpitRadarColorR/G/B), not a picture: the same colour through the
+// same tint, as its block on the page reads (CrosshairHost.cpp).
+static inline void TintedColour(const Tint &t, uint8_t &r, uint8_t &g, uint8_t &b)
+{
+	if(Plain(t)) return;
+	double h, s, v, red, green, blue;
+	ToHsv(r / 255.0, g / 255.0, b / 255.0, h, s, v);
+	if(t.mode == kTINT_HUE) { h += t.hue; s *= t.saturation / 100.0; }
+	// Radar colorization selects the line colour itself; unlike picture
+	// pixels, the stock grey must not cap the selected colour's brightness.
+	else { h = t.hue; s = t.saturation / 100.0; v = 1.0; }
+	v *= t.light / 100.0;
+	FromHsv(h, s, v, red, green, blue);
+	r = Channel(red); g = Channel(green); b = Channel(blue);
 }
 
 // A tint as VRV-crosshair.txt keeps it: "<colour|cursor> mode hue sat light".

@@ -224,6 +224,9 @@ private:
 	// ivar120: a new empty ship cannot be hurt until someone gets in.
 	void NoteEmptyShip(Handle h);
 
+	// Safe team race lookup with offline/instant fallbacks (never returns 0).
+	char GetTeamRaceSafe(int Team);
+
 	// Given a race identifier, get the recycler ODF back
 	const char *GetInitialRecyclerODF(char Race);
 
