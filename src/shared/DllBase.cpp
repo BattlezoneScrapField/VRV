@@ -17,6 +17,8 @@
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
+#include "HopAim.h"
+#include <cmath>
 #include <memory>
 #include <string>
 #include <stdio.h>
@@ -656,6 +658,51 @@ void DLLAPI DeleteObject(Handle h)
 		Mission->DeleteObject(h);
 }
 
+namespace {
+static vrv::hopaim::Saved s_HopAim;
+
+static void UpdateHopAim(void)
+{
+	if (GetCurWorld() != 0) return;
+	const Handle me = GetPlayerHandle();
+	if (!me)
+	{
+		vrv::hopaim::Advance(s_HopAim);
+		return;
+	}
+	const int team = GetLocalPlayerTeamNumber();
+	const bool person = IsPerson(me);
+	if (person)
+	{
+		if (vrv::hopaim::Due(s_HopAim, team, person))
+		{
+			Matrix m;
+			GetPosition(me, m);
+			float fx = s_HopAim.dir.x;
+			float fz = s_HopAim.dir.z;
+			const float len = std::sqrt(fx * fx + fz * fz);
+			if (len > 1e-4f)
+			{
+				fx /= len;
+				fz /= len;
+				m.front = Vector(fx, 0.0f, fz);
+				m.up = Vector(0.0f, 1.0f, 0.0f);
+				m.right = Vector(fz, 0.0f, -fx);
+				SetPosition(me, m);
+			}
+			vrv::hopaim::Clear(s_HopAim);
+		}
+	}
+	else
+	{
+		Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
+		GetCameraPosition(camera, dir);
+		vrv::hopaim::Arm(s_HopAim, team, vrv::hopaim::Direction{ dir.x, dir.y, dir.z });
+	}
+	vrv::hopaim::Advance(s_HopAim);
+}
+}
+
 void DLLAPI Update(void)
 {
 	missionStart.FirstTurn();
@@ -669,11 +716,13 @@ void DLLAPI Update(void)
 	}
 	vrv::motion::FlushProbe();
 	vrv::objects::Flush();
+	UpdateHopAim();
 }
 
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::hopaim::Clear(s_HopAim);
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)
