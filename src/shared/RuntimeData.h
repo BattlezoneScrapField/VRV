@@ -358,7 +358,7 @@ inline std::string ProjectShellOptions(const std::string& original,bool menuValu
     if(menuValues) own+="\r\nExec(\"vrv_menu_values.cfg\"); // VRV";
     own+="\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV";
     text.insert(last,own);
-    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys","VrvShellPrefs1","VrvShellPrefs2","VrvShellPrefs3"};
+    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys","VrvShellPrefs1","VrvShellPrefs2","VrvShellPrefs3","VrvShellPrefs4"};
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
         if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");

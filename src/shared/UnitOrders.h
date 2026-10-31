@@ -12,6 +12,7 @@
 #include <map>
 #include "UnitDefense.h"
 #include "EditorKey.h"
+#include "SatelliteRts.h"
 
 // Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
 #ifndef VRV_VERSION_STR
@@ -557,6 +558,13 @@ private:
 	// The visual worlds' copies (VisualShieldOf), dropped every turn, never
 	// saved.
 	std::map<Handle, Shield::State> m_VisualShields;
+	vrv::satrts::WaypointPlanner m_Waypoints;
+	Handle m_LastFpsSelection[10]{};
+	int m_LastFpsSelectionCount = 0;
+	bool m_FpsWaypointKeyDown = false;
+	void ProcessSatelliteWaypoints(int TPS);
+	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
+	bool TransferWaypoints(bool Loading);
 };
 
 #endif // UNIT_ORDERS_H__

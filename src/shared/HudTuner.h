@@ -231,19 +231,19 @@ static const int kLABEL_W = 58, kVALUE_W = 40, kSTEP_X = 102, kSTEP_PITCH = 27, 
 static const int kRESET_X = 322, kRESET_W = 50;
 static const int kSTATUS_Y = 250, kNOTE_Y = 263, kNOTE_W = 680;
 // The bottom line: each slot's name, Save and Load, the pages' tabs, then Close.
-static const int kSLOT_Y = 299, kSLOT_PITCH = 140, kSLOT_LABEL_W = 46, kSLOT_W = 40;
-static const int kCLOSE_X = 690, kCLOSE_Y = kSLOT_Y, kCLOSE_W = 70;
+static const int kSLOT_Y = 299, kSLOT_PITCH = 120, kSLOT_LABEL_W = 42, kSLOT_W = 36;
+static const int kCLOSE_X = 694, kCLOSE_Y = kSLOT_Y, kCLOSE_W = 66;
 static const int kCLOSE_CODE = -1; // the Close button's code (a step's is its press code, a Reset's its own)
 static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH + kSLOT_LABEL_W + (save ? 0 : kSLOT_W + 2); }
 
-// The panel's pages (T-494): tabs in the bottom line between the slots and
+// The panel's pages (T-494, T-536): tabs in the bottom line between the slots and
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 4;
-static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams, view", "Start-up" };
+static const int kPAGES = 5;
+static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams, view", "Start-up", "Satellite" };
 static const int kTAB_BASE = 40000;
-static const int kTAB_X = 414, kTAB_PITCH = 68, kTAB_W = 66;
+static const int kTAB_X = 362, kTAB_PITCH = 66, kTAB_W = 64;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
 static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
 static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }

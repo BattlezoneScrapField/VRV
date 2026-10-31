@@ -32,5 +32,7 @@ void Status(const char *text);
 // The game's colour files changed on disk (VRV Extras for the next start):
 // the HUD's colours' file made again from them.
 void Refresh();
+// Current live value of a VRV setting key (falls back to kLINES default).
+float LiveValue(const char *key);
 
 } }

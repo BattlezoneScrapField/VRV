@@ -53,7 +53,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART };
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -65,6 +65,11 @@ static const Set kSETS[SET_COUNT] = {
 	{ 2, { "Off", "On" }, { 0, 1 } },
 	{ 4, { "Game's", "Off", "Players", "Teams" }, { -1, 0, 1, 2 } },
 	{ 8, { "Red", "Blue", "Green", "Yellow", "Cyan", "Purple", "White", "Orange" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 3, { "Classic", "WASD", "Edge" }, { 0, 1, 2 } },
+	{ 3, { "Auto", "QEFXZG", "Stock" }, { 0, 1, 2 } },
+	{ 3, { "Auto", "Off", "On" }, { 0, 1, 2 } },
+	{ 4, { "Off", "RMB", "MMB", "Both" }, { 0, 1, 2, 3 } },
+	{ 3, { "DblTap", "Space", "Off" }, { 0, 1, 2 } },
 };
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
@@ -124,6 +129,21 @@ static const Line kLINES[] = {
 	{ "Explosions", "AudioMultiplier_EXPLOSION", kNUMBER, kSTART, 3, 1, 5, SET_MULT, 0, 2, 1 },
 	{ "Engines", "AudioMultiplier_ENGINE", kNUMBER, kSTART, 3, 1, 6, SET_MULT, 0, 2, 1 },
 	{ "Ambient", "AudioMultiplier_AMBIENT", kNUMBER, kSTART, 3, 1, 7, SET_MULT, 0, 2, 1.1f },
+	// Page 4: Modern RTS Satellite View (T-536, live in VRV-prefs.txt).
+	{ "Cam profile", "sat.profile", kCHOICE, kLIVE, 4, 0, 0, SET_SAT_PROF, 0, 2, 1 },
+	{ "Action grid", "sat.grid", kCHOICE, kLIVE, 4, 0, 1, SET_SAT_GRID, 0, 2, 0 },
+	{ "Edge scroll", "sat.edge", kCHOICE, kLIVE, 4, 0, 2, SET_SAT_EDGE, 0, 2, 0 },
+	{ "Drag button", "sat.drag", kCHOICE, kLIVE, 4, 0, 3, SET_SAT_DRAG, 0, 3, 3 },
+	{ "Inverse drag", "sat.invdrag", kSWITCH, kLIVE, 4, 0, 4, SET_SWITCH, 0, 1, 0 },
+	{ "Recenter key", "sat.recenter", kCHOICE, kLIVE, 4, 0, 5, SET_SAT_REC, 0, 2, 0 },
+	{ "Queue paths", "sat.qpath", kSWITCH, kLIVE, 4, 0, 6, SET_SWITCH, 0, 1, 1 },
+	{ "Pan speed %", "sat.panspd", kNUMBER, kLIVE, 4, 1, 0, SET_PERCENT, 25, 300, 100 },
+	{ "Pan accel %", "sat.accel", kNUMBER, kLIVE, 4, 1, 1, SET_PERCENT, 0, 200, 100 },
+	{ "Edge width px", "sat.edgepx", kNUMBER, kLIVE, 4, 1, 2, SET_PERCENT, 2, 96, 24 },
+	{ "Drag sens %", "sat.dragsens", kNUMBER, kLIVE, 4, 1, 3, SET_PERCENT, 25, 300, 100 },
+	{ "Drag start px", "sat.dragpx", kNUMBER, kLIVE, 4, 1, 4, SET_PERCENT, 2, 32, 6 },
+	{ "Zoom speed %", "sat.zoomspd", kNUMBER, kLIVE, 4, 1, 5, SET_PERCENT, 25, 300, 100 },
+	{ "Cam smooth %", "sat.smooth", kNUMBER, kLIVE, 4, 1, 6, SET_PERCENT, 0, 200, 80 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -141,6 +161,8 @@ static const int kTEAM_RGB[8][3] = {
 };
 static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
+static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -206,7 +228,7 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static inline int LineY(const Line &l) { return kTOP + l.row * kLINE; }
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
-static const int kPAGE_RESET_X = 266, kPAGE_RESET_W = 70, kALL_RESET_X = 340, kALL_RESET_W = 70;
+static const int kPAGE_RESET_X = 214, kPAGE_RESET_W = 70, kALL_RESET_X = 288, kALL_RESET_W = 70;
 // A page's window: down to the bottom line (its notes stand under the
 // shared status line).
 static const int kPAGE_H = hudtune::kSLOT_Y - 2;
@@ -877,6 +899,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "These the game reads as it starts: from the next start (the profile's addon\\LocalPrefs.ini, after VRV's colour limit).",
 		"Sound: a share of each kind's loudness, 0 to 2 (1.00 the game's); above 1 counts only with the volume slider under full.",
 		"Click a button or pick one with the arrows and press Enter; Backspace sets the line back. Page Up/Down: the pages." },
+	{ "Modern RTS Satellite controls apply at once and stay (VRV-prefs.txt). WASD pans camera without moving your craft; Classic keeps stock keys.",
+		"QEFXZG grid: Q Attack, E Follow, F Defend, X Stop/clear, Z Patrol, G Move, T Same-type. Shift+RMB queues waypoints; RMB drag >= Drag start px pans.",
+		"Ctrl+1..0 binds control groups; 1..0 recalls (double-tap centers) when command menu is closed; Space/Tab/1..0 menu priority stays intact." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -984,7 +1009,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 // Values are leaves in native VarSys, so their saved twins need a separate
 // scope, never a child of the value itself (owner startup crash, T-512).
@@ -1020,10 +1045,10 @@ static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 320, kMENU_BOTTOM_PITCH = 80, kMENU_BOTTOM_W = 73;
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 400, kMENU_BOTTOM_PITCH = 80, kMENU_BOTTOM_W = 73;
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1035,6 +1060,9 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "The next mission takes these into your profile; the game reads them as it starts: from the start after that mission.",
 		"Sound: a share of each kind's loudness, 0 to 200% (100% the game's); above 100% counts only with the volume slider under full.",
 		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages." },
+	{ "The next mission takes these into your profile: WASD or Edge Satellite camera, RMB/MMB drag pan, zoom speed, smoothing and 3D waypoint paths.",
+		"QEFXZG grid (WASD profile): Q Attack, E Follow, F Defend, X Stop/clear, Z Patrol, G Move, T Same-type; Shift+RMB queues ground waypoints.",
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Classic preset keeps stock BZCC Satellite controls." },
 };
 
 // A variable's value for the file: six places whatever the value, so the

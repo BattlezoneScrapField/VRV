@@ -293,7 +293,7 @@ int AdoptMenu(State &s)
 		{
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
-			else IFace_SetFloat(l.key, v);
+			else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		}
 		else if(l.target == kTEAMS) teams = true;
 		IFace_SetInteger(MenuWas(i).c_str(), now);
@@ -376,7 +376,7 @@ void WriteColours(State &s)
 float Now(const State &s, int line)
 {
 	const Line &l = kLINES[line];
-	if(l.target == kLIVE && !IsWave(l) && !IsViewRamp(l)) return IFace_GetFloat(l.key);
+	if(l.target == kLIVE && !IsVrvLive(l)) return IFace_GetFloat(l.key);
 	return ValueOf(s.mine, line);
 }
 std::string ValueText(const State &s, int line)
@@ -485,14 +485,24 @@ void Press(State &s, int line, int button)
 	}
 	else if(l.target == kLIVE)
 	{
-		const float cur = (IsWave(l) || IsViewRamp(l)) ? ValueOf(s.mine, line) : IFace_GetFloat(l.key);
+		const float cur = IsVrvLive(l) ? ValueOf(s.mine, line) : IFace_GetFloat(l.key);
 		const float v = Pressed(l, cur, button);
 		Put(s, line, v);
 		if(IsWave(l)) ApplyWave(s);
 		else if(IsViewRamp(l)) ApplyViewRamp(s);
-		else IFace_SetFloat(l.key, v);
+		else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
+		if(IsSat(l))
+		{
+			const int prof = static_cast<int>(ValueOf(s.mine, LineOf("sat.profile")));
+			const int grid = static_cast<int>(ValueOf(s.mine, LineOf("sat.grid")));
+			const int drag = static_cast<int>(ValueOf(s.mine, LineOf("sat.drag")));
+			if(prof == 0 && (grid == 1 || drag != 0))
+				status = "Classic preset active: modern grid & mouse-drag overrides stay muted until WASD or Edge is picked.";
+			else if(!strcmp(l.key, "sat.drag") && (drag == 1 || drag == 3))
+				status = Said("Drag button -> %s: short RMB click orders; RMB drag >= Drag start px pans with zero move order.", ValueText(s, line).c_str());
+		}
 	}
 	else
 	{
@@ -522,7 +532,7 @@ void Reset(State &s, int only)
 		{
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
-			else IFace_SetFloat(l.key, s.game[i]);
+			else if(!IsSat(l)) IFace_SetFloat(l.key, s.game[i]);
 		}
 		else start = true;
 	}
@@ -584,7 +594,7 @@ void Restore()
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		if(kLINES[i].target != kLIVE) continue;
-		if(IsWave(kLINES[i]) || IsViewRamp(kLINES[i])) { s.game[i] = kLINES[i].game; continue; }
+		if(IsVrvLive(kLINES[i])) { s.game[i] = kLINES[i].game; continue; }
 		const auto found = game.find(kLINES[i].key);
 		s.game[i] = found != game.end() ? found->second : IFace_GetFloat(kLINES[i].key);
 		if(!known) game[kLINES[i].key] = s.game[i];
@@ -601,7 +611,7 @@ void Restore()
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const auto mine = s.mine.find(kLINES[i].key);
-		if(kLINES[i].target == kLIVE && !IsWave(kLINES[i]) && !IsViewRamp(kLINES[i]) && mine != s.mine.end())
+		if(kLINES[i].target == kLIVE && !IsVrvLive(kLINES[i]) && mine != s.mine.end())
 			IFace_SetFloat(kLINES[i].key, mine->second);
 	}
 	ApplyWave(s);
@@ -705,6 +715,15 @@ void Refresh()
 	if(!s.restored) return;
 	ReadGame(s);
 	WriteColours(s);
+}
+
+float LiveValue(const char *key)
+{
+	const int idx = LineOf(key);
+	if(idx < 0) return 0.0f;
+	const State &s = Current();
+	if(!s.restored) return kLINES[idx].game;
+	return ValueOf(s.mine, idx);
 }
 
 } }

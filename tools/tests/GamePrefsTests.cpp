@@ -48,11 +48,11 @@ int main(int argc, char **argv)
 			for(int b = 0; b < s.count; ++b) found = found || s.values[b] == l.game;
 			Check(found, "a choice's game value is one of its buttons");
 		}
-		Check(l.target != kLIVE || !std::strncmp(l.key, "gameprefs.", 10) || IsWave(l) || IsViewRamp(l), "a live line is a gameprefs, wave or view variable");
+		Check(l.target != kLIVE || !std::strncmp(l.key, "gameprefs.", 10) || IsVrvLive(l), "a live line is a gameprefs, wave, view or sat variable");
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 50, "50 lines, and none for another key");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 64, "64 lines, and none for another key");
 	int line = 0, button = 0;
 	Check(Decode(Code(3, 5), line, button) && line == 3 && button == 5 && !Decode(Code(0, 14), line, button) && !Decode(0, line, button) &&
 		!Decode(kLINE_COUNT * kBUTTONS_MAX + 1, line, button), "a button's code gives its line and place, no other");

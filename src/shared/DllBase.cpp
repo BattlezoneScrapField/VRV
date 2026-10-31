@@ -18,6 +18,7 @@
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
 #include "HopAim.h"
+#include "SatelliteRtsHost.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -580,6 +581,7 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
+	vrv::satrts::InstallHooks();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -614,6 +616,7 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
+	vrv::satrts::InstallHooks();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -653,6 +656,7 @@ void DLLAPI AddObject(Handle h)
 void DLLAPI DeleteObject(Handle h)
 {
 	vrv::objects::Lifecycle("delete",h);
+	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
 	NoteClassicWreckGone(h);
 	if (Mission)
 		Mission->DeleteObject(h);
@@ -722,6 +726,7 @@ void DLLAPI Update(void)
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();

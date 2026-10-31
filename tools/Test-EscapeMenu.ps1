@@ -373,7 +373,7 @@ try {
 	$prefs = [IO.File]::ReadAllText($prefsFile)
 	$shell += "`r`n" + $prefs
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3')
+	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3', 'VrvShellPrefs4')
 	foreach ($root in $shellRoots) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
