@@ -193,8 +193,10 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 }
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
+namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; } } }
 #include "mpi_ui_impl.inc"
 #include "native_commands_impl.inc"
+void UnitOrders::ApplyWaypointNetPacket(int, const vrv::satrts::WaypointPlanner::NetPacket &) {}
 static int runtimeReleases;
 static void ReleaseWorkshopRuntimeData() {++runtimeReleases;}
 // EditorWheel.h: the wheel's thread leaves with the mission (T-457).

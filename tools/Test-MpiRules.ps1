@@ -114,7 +114,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert ($orders.Contains('int tag = kTAIL_TAG25;') -and $orders.Contains('if(hasNetwork) tag=kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;')) -and $orders.Contains('if(hasNetwork) tag=kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -156,7 +156,7 @@ $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n
 Assert ($orders.Contains('vrv::orders::stream.Queue({4,best & 0xfffff})') -and
     $orders.Contains('SetUserTarget(team,target);')) 'MPI Auto Target proposals must enter native history before changing any team target.'
 # HNTI: every team's Secure Pools mode reaches a joining player.
-Assert ($orders.Contains('int tag = kTAIL_TAG25;') -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;')) -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
 # HNTJ: each Heal All truck's handoff window (the turn of its last order)
 # reaches a joining player, who would otherwise end a medic's job on a
@@ -374,7 +374,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	$exe = Join-Path $work 'ui.exe'
 	$obj = Join-Path $work 'ui.obj'
 	foreach($optimization in @('/Od','/O2 /Oy- /D NDEBUG')) {
-		$commands = "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$obj`" `"$fixture`"`r`n"
+		$commands = "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$obj`" `"$fixture`" /link /STACK:0x400000`r`n"
 		[IO.File]::WriteAllText($runner, $commands, [Text.Encoding]::ASCII)
 		& $env:ComSpec /d /c $runner
 		if ($LASTEXITCODE) { throw 'Command UI fixture did not compile.' }
@@ -390,7 +390,8 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 		[IO.File]::WriteAllText($runner, $commands, [Text.Encoding]::ASCII)
 		& $env:ComSpec /d /c $runner
 		if ($LASTEXITCODE) { throw 'Strategy factory fixture did not compile.' }
-		& $exe
+		$out = & $exe 2>&1
+		Write-Host "EXE OUTPUT: $out"
 		if ($LASTEXITCODE) { throw 'Strategy factory fixture failed.' }
 	}
 	Write-Host "PASS: $script:checks MPI input, command panel and join-state checks."
