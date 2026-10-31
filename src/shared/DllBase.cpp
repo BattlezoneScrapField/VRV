@@ -690,8 +690,12 @@ static void UpdateHopAim(void)
 		{
 			Matrix m;
 			GetPosition(me, m);
-			float fx = s_HopAim.dir.x;
-			float fz = s_HopAim.dir.z;
+			const vrv::hopaim::Point pilotEye{ m.posit.x, m.posit.y + 1.8f, m.posit.z };
+			const vrv::hopaim::Direction compensatedDir = vrv::hopaim::ComputeParallaxAim(
+				s_HopAim.camPos, s_HopAim.dir, pilotEye, 100.0f, s_HopAim.hasTarget, s_HopAim.targetPt);
+
+			float fx = compensatedDir.x;
+			float fz = compensatedDir.z;
 			const float len = std::sqrt(fx * fx + fz * fz);
 			if (len > 1e-4f)
 			{
@@ -702,6 +706,9 @@ static void UpdateHopAim(void)
 				m.right = Vector(fz, 0.0f, -fx);
 				SetPosition(me, m);
 			}
+			const Vector pCamPos(pilotEye.x, pilotEye.y, pilotEye.z);
+			const Vector pCamDir(compensatedDir.x, compensatedDir.y, compensatedDir.z);
+			SetCameraPosition(pCamPos, pCamDir);
 			vrv::hopaim::Clear(s_HopAim);
 		}
 	}
@@ -709,7 +716,20 @@ static void UpdateHopAim(void)
 	{
 		Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
 		GetCameraPosition(camera, dir);
-		vrv::hopaim::Arm(s_HopAim, team, vrv::hopaim::Direction{ dir.x, dir.y, dir.z });
+		const Handle tgt = GetTarget(me);
+		bool hasTarget = false;
+		vrv::hopaim::Point tgtPoint{};
+		if (tgt && IsAround(tgt) && IsAlive2(tgt))
+		{
+			Matrix tm;
+			GetPosition(tgt, tm);
+			tgtPoint = vrv::hopaim::Point{ tm.posit.x, tm.posit.y, tm.posit.z };
+			hasTarget = true;
+		}
+		vrv::hopaim::Arm(s_HopAim, team,
+			vrv::hopaim::Point{ camera.x, camera.y, camera.z },
+			vrv::hopaim::Direction{ dir.x, dir.y, dir.z },
+			hasTarget, tgtPoint);
 	}
 	vrv::hopaim::Advance(s_HopAim);
 }
