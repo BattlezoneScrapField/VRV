@@ -55,6 +55,7 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} } }
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.
 typedef unsigned long long ULONGLONG;

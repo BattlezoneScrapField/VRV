@@ -39,6 +39,8 @@ static void PrepareNativeOrderStream() {}
 namespace vrv { namespace objects { inline void Initialize() {} } }
 // The opt-in checksum hooks have their own executed ChecksumTraceTests.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
+// Satellite RTS hooks are tested in SatelliteRtsTests.
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}

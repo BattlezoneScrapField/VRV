@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
-& python -m unittest discover -s (Join-Path $PSScriptRoot 'tests') -p test_bzn_compat.py -v
+$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+$pyExe = if ($pyCmd) { $pyCmd.Source } elseif (Test-Path 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe') { 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe' } else { 'python' }
+& $pyExe -m unittest discover -s (Join-Path $PSScriptRoot 'tests') -p test_bzn_compat.py -v
 if($LASTEXITCODE) {throw 'BZN compatibility tests failed.'}
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-map-sync-'+[guid]::NewGuid().ToString('N'))
