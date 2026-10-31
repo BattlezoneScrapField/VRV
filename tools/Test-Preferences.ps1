@@ -46,6 +46,7 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferScopedRules('
     $impl+=Method $orders 'bool UnitOrders::TransferSecureNav('
     $impl+=Method $orders 'bool UnitOrders::TransferScoutOrders('
+    $impl+=Method $orders 'bool UnitOrders::TransferWaypoints('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 

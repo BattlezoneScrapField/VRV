@@ -27,6 +27,15 @@ static int commandRegistrations;
 // The byte-buffer fixture has no engine object registry. Physics/native
 // snapshot behavior is executed separately by EnginePhysicsTests.
 void UnitOrders::UpdateNativeJetSave(int) {}
+int GetCurWorld() { return 0; }
+namespace vrv {
+namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
+namespace satrts {
+static SelectionController s_stubGroups;
+inline SelectionController &Groups() { return s_stubGroups; }
+inline void SetPreferenceReader(float (*)(const char *)) {}
+}
+}
 static std::set<std::string> activeControls;
 bool IsNetworkOn() { return network; }
 static bool CanUseTacticalInput() { return !network || (server && players==1); }
@@ -613,6 +622,14 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x51544E48 && restored.ApcTailFollows(),"HNTQ announces satellite waypoint and RTS group state and preserves the APC block");
+        if(originalTag==0x51544E48) {
+            bytes.clear();Check(restored.TransferWaypoints(false),"measure the independently tagged satellite waypoint and group tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x50544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old25;Check(old25.LoadTail(false)&&cursor==bytes.size(),
+                "HNTP reads its original layout without taking satellite waypoint bytes");
+        }
         Check(originalTag==0x50544E48 && restored.ApcTailFollows(),"HNTP announces scoped scout state and preserves the APC block");
         if(originalTag==0x50544E48) {
             bytes.clear();Check(restored.TransferScoutOrders(false),"measure the independently tagged scouting and movement tail");
@@ -1049,7 +1066,10 @@ int main(int argc,char **argv) {
         Check(ScopeOf(74)==OptionScope::Team&&ScopeOf(77)==OptionScope::Team&&CanEdit(74,false,false),
             "ordinary teammates can edit their own Nav settings");
         bytes.clear();Check(nav.TransferScoutOrders(false),"measure the appended scouting block before corrupting a Nav setting");
-        const auto scoutBytes=bytes.size();bytes=saved;bytes[bytes.size()-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
+        const auto scoutBytes=bytes.size();
+        bytes.clear();Check(nav.TransferWaypoints(false),"measure the appended waypoints block before corrupting a Nav setting");
+        const auto waypointBytes=bytes.size();
+        bytes=saved;bytes[bytes.size()-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
         nav.m_ScoutPainted[1][0]=123;nav.m_ScoutPainted[2][0]=456;
@@ -1061,7 +1081,7 @@ int main(int argc,char **argv) {
             "a join preserves independent scout ownership, cadence and pending forced movement");
         bytes=scoutSave;bytes.pop_back();cursor=0;UnitOrders shortScout;
         Check(!shortScout.LoadTail(false),"a truncated HNTP extension refuses the save");
-        bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
+        bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-waypointBytes-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
         Check(!badScout.LoadTail(false),"invalid negative forced-movement windows refuse the save");
         teamRules={};
     }
