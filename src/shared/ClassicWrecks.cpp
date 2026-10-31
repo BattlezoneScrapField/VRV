@@ -676,9 +676,16 @@ void NoteKindsBeforeMount(void)
 	VrvLog("Wreck: kinds made before VRV's files were mounted: %s", kinds.empty() ? "none" : kinds.c_str());
 }
 
+static bool g_CrashOwned = false;
+
+void SetClassicWreckCrashOwned(bool Owned)
+{
+	g_CrashOwned = Owned;
+}
+
 bool ClassicWreckReplacesCrash(Handle Dead)
 {
-	if(!IsNetworkOn() || !Dead) return false;
+	if((!IsNetworkOn() && !g_CrashOwned) || !Dead) return false;
 	char cfg[64]="",file[96]="",wreck[64]="";
 	if(!GetObjInfo(Dead,Get_CFG,cfg) || !cfg[0]) return false;
 	if(char* colon=strchr(cfg,':')) *colon=0;
@@ -719,9 +726,9 @@ void SpawnClassicWreck(Handle Dead)
 			SayOnce(cfg, "has no wreck");
 		return;
 	}
-	// Its class came before VRV's files: the game's crash model falls
-	// already, a wreck beside it would be a second craft.
-	if(!IsNetworkOn() && std::find(g_Premounted.begin(), g_Premounted.end(), cfg) != g_Premounted.end())
+	// Its class came before VRV's files: without native crash ownership, the
+	// game's crash model falls already and a wreck beside it would be a second craft.
+	if(!IsNetworkOn() && !g_CrashOwned && std::find(g_Premounted.begin(), g_Premounted.end(), cfg) != g_Premounted.end())
 	{
 		SayOnce(cfg, "was made before VRV's files were mounted: the game's own crash");
 		return;

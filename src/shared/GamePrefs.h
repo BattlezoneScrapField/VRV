@@ -230,7 +230,7 @@ static const char *const kPART_NAMES[kPARTS] = { "Command panel", "Unit groups",
 static const char *const kPART_GROUPS[kPARTS][7] = {
 	{ "COMMANDTEXT", "COMMANDICON", nullptr, nullptr },
 	{ "GROUPBACK", "GROUPICON", nullptr, nullptr },
-	{ "HULLGAUGE", "AMMOGAUGE", "HOLDER", "SEGMENT" },
+	{ "HULLGAUGE", "AMMOGAUGE", "HOLDER", nullptr },
 	{ "MAGENTA", "BRIGHTMAGENTA", "BLACKBLUE", "LANCOLOR" },
 	{ "DEFAULT", "LISTBOX", "BACKGROUND", "DARKBACKGROUND", "VRVBUTTON", "VRVTEXT", "VRVPANEL" },
 };
@@ -415,15 +415,67 @@ static inline std::vector<std::string> InitFiles(const std::string &text)
 // VRV's block after the game's file: the player's look in each group of the
 // parts that take it; empty for a plain look.
 static inline bool SameRgba(Rgba a, Rgba b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+// Unit and weapon icons (GROUPICON, COMMANDICON) multiply greyscale sprites by
+// Background/Gradient (T-529): scaling them by panel Brightness % or dark
+// channel sliders crushes enabled icons below stock disabled (127) and empty
+// (63) slots. Keep enabled sprites crisp and preserve disabled/empty/alert states.
+static inline Rgba IconTint(const Look &l)
+{
+	Rgba base = Apply(l, { 255, 255, 255, 255 }, false);
+	const int peak = base.r > base.g ? (base.r > base.b ? base.r : base.b) : (base.g > base.b ? base.g : base.b);
+	if(peak == 0) return { 191, 191, 191, 255 };
+	if(peak < 191)
+	{
+		const double scale = 191.0 / peak;
+		base.r = Clamp255(base.r * scale);
+		base.g = Clamp255(base.g * scale);
+		base.b = Clamp255(base.b * scale);
+	}
+	const double lum = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
+	if(lum < 160.0)
+	{
+		const double lift = (160.0 - lum) / (255.0 - lum);
+		base.r = Clamp255(base.r + (255.0 - base.r) * lift);
+		base.g = Clamp255(base.g + (255.0 - base.g) * lift);
+		base.b = Clamp255(base.b + (255.0 - base.b) * lift);
+	}
+	return base;
+}
 static inline std::vector<Colour> LookGroup(const Look &l, const char *name, const std::vector<Colour> &source)
 {
 	if(Plain(l)) return source;
 	std::vector<Colour> out = source;
+	const bool isGroupIcon = !strcmp(name, "GROUPICON");
+	const bool isCmdIcon = !strcmp(name, "COMMANDICON");
+	if(isGroupIcon || isCmdIcon)
+	{
+		const Rgba tint = IconTint(l);
+		for(size_t i = 0; i < out.size(); ++i)
+		{
+			const Rgba src = source[i].c;
+			// GROUPICON states 1/3 flash pure red when a squad/building is under attack;
+			// keep that canonical alert distinct in greyscale and one-hue themes.
+			if(isGroupIcon && src.r == 255 && src.g == 0 && src.b == 0)
+			{
+				out[i].c = src;
+				continue;
+			}
+			const int srcPeak = src.r > src.g ? (src.r > src.b ? src.r : src.b) : (src.g > src.b ? src.g : src.b);
+			const double ratio = srcPeak / 255.0;
+			out[i].c = { Clamp255(tint.r * ratio), Clamp255(tint.g * ratio), Clamp255(tint.b * ratio), src.a };
+		}
+		return out;
+	}
 	for(Colour &c : out) c.c = Apply(l, c.c, c.kind != 0);
 	// Native BLINK alternates MAGENTA's 0/1 (2/3 while highlighted).
 	// One hue and greyscale erase the stock hue-only distinction. Preserve
 	// it as a brightness pulse, without changing alpha, hue or static groups.
-	if(strcmp(name, "MAGENTA")) return out;
+	// In COMMANDTEXT (the weapon HUD panel), state 0 is unselected weapon and
+	// state 1 is selected weapon. In stock they differ only by hue (cyan vs magenta).
+	// With custom HUD colour / one hue, both collapse to the same colour (T-523).
+	// Preserve weapon selection by dimming unselected (state 0/2) and boosting selected (state 1/3).
+	const bool isCmdText = !strcmp(name, "COMMANDTEXT");
+	if(strcmp(name, "MAGENTA") && !isCmdText) return out;
 	for(int low : { 0, 2 })
 	{
 		bool sourceDiffers = false, resultDiffers = false;
@@ -441,6 +493,20 @@ static inline std::vector<Colour> LookGroup(const Look &l, const char *name, con
 			resultDiffers = resultDiffers || !SameRgba(out[first].c, out[second].c);
 		}
 		if(!sourceDiffers || resultDiffers) continue;
+		if(isCmdText)
+		{
+			// T-523: when a custom HUD theme collapses unselected and selected
+			// weapon backgrounds to the same color, highlight the active weapon
+			// (state 1/3) with solid alpha and brightened saturation/luminance.
+			for(Colour &c : out) if(c.state == low + 1 && c.kind != 0)
+			{
+				c.c.r = Clamp255(c.c.r * 1.35 + 35);
+				c.c.g = Clamp255(c.c.g * 1.35 + 35);
+				c.c.b = Clamp255(c.c.b * 1.35 + 35);
+				c.c.a = 255;
+			}
+			continue;
+		}
 		const auto dim = [](Rgba c) { return Rgba{ Clamp255(c.r * 0.55), Clamp255(c.g * 0.55), Clamp255(c.b * 0.55), c.a }; };
 		bool changed = false;
 		for(Colour &c : out) if(c.state == low && c.kind != 0)

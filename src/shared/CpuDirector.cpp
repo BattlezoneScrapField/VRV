@@ -19,7 +19,7 @@ static const float kfSIEGE_DISTANCE = 250.0f;
 // A spawnpoint closer than this to an already chosen base, or to a human
 // base, is not used for another computer base. When the map runs out of
 // such spawnpoints, the next distance down is tried.
-static const float kfBASE_SEPARATIONS[] = { 150.0f, 75.0f, 40.0f };
+static const float kfBASE_SEPARATIONS[] = { SkirmishLayout::kDistinctBaseSeparation, 150.0f, 75.0f, 40.0f };
 
 // MPI: turns between the +10 scrap reinforcements of a large computer force.
 static const int kCPU_REINFORCEMENT_TURNS = 2000;
@@ -333,15 +333,20 @@ void CpuDirector::Setup(const Settings &s)
 		if(teamUsed[team])
 			continue;
 		char pathName[32];
-		sprintf_s(pathName, "Enemy_%d", team);
-		if(!PathExists(pathName) && s.FfaSkirmish)
+		if(s.FfaSkirmish)
+		{
 			sprintf_s(pathName, "Player_%d", team);
+			if(!PathExists(pathName))
+				sprintf_s(pathName, "Enemy_%d", team);
+		}
+		else
+			sprintf_s(pathName, "Enemy_%d", team);
 		if(!PathExists(pathName))
 			continue;
 		const Vector pos = PathStart(pathName);
 		const SkirmishLayout::Point candidate = { pos.x, pos.z };
-		if(SkirmishLayout::ChooseComputerBase(&candidate, 1, humans, numHumans, bases, numBases, 40.0f) < 0)
-			continue; // Duplicate paths must not place two recyclers on top of each other.
+		if(SkirmishLayout::ChooseComputerBase(&candidate, 1, humans, numHumans, bases, numBases, SkirmishLayout::kDistinctBaseSeparation) < 0)
+			continue; // Duplicate or same-base MPI alias paths must not share one base.
 		basePos[numBases] = pos;
 		bases[numBases] = candidate;
 		const int owner = s.MpiRules && !s.FfaSkirmish ?
@@ -362,33 +367,50 @@ void CpuDirector::Setup(const Settings &s)
 		for(int team = 1; team < MAX_TEAMS; ++team)
 		{
 			char pathName[32];
+			if(s.FfaSkirmish)
+			{
+				sprintf_s(pathName, "Player_%d", team);
+				if(PathExists(pathName))
+					positions.push_back(PathStart(pathName));
+			}
 			sprintf_s(pathName, "Enemy_%d", team);
 			if(PathExists(pathName))
 				positions.push_back(PathStart(pathName));
-			sprintf_s(pathName, "Player_%d", team);
-			if(PathExists(pathName))
-				positions.push_back(PathStart(pathName));
+			if(!s.FfaSkirmish)
+			{
+				sprintf_s(pathName, "Player_%d", team);
+				if(PathExists(pathName))
+					positions.push_back(PathStart(pathName));
+			}
 		}
 		std::vector<SkirmishLayout::Point> candidates;
 		for(size_t i = 0; i < positions.size(); ++i)
 			candidates.push_back({ positions[i].x, positions[i].z });
 
 		for(size_t tier = 0; tier < sizeof(kfBASE_SEPARATIONS) / sizeof(kfBASE_SEPARATIONS[0]); ++tier)
-		while((numBases < numWanted) && !candidates.empty())
 		{
-			int team = firstCpuTeam;
-			while((team < MAX_TEAMS) && teamUsed[team])
-				++team;
-			if(team >= MAX_TEAMS)
+			if(s.FfaSkirmish && (kfBASE_SEPARATIONS[tier] < SkirmishLayout::kDistinctBaseSeparation))
 				break;
-			const int best = SkirmishLayout::ChooseComputerBase(&candidates[0], (int)candidates.size(),
-				humans, numHumans, bases, numBases, kfBASE_SEPARATIONS[tier]);
-			if(best < 0)
-				break;
-			teamUsed[team] = true;
-			basePos[numBases] = positions[best];
-			bases[numBases] = candidates[best];
-			baseTeam[numBases++] = team;
+			while((numBases < numWanted) && !candidates.empty())
+			{
+				int team = firstCpuTeam;
+				while((team < MAX_TEAMS) && teamUsed[team])
+					++team;
+				if(team >= MAX_TEAMS)
+					break;
+				const int best = s.FfaSkirmish
+					? SkirmishLayout::ChooseComputerBase(&candidates[0], (int)candidates.size(),
+						humans, numHumans, bases, numBases, kfBASE_SEPARATIONS[tier])
+					: SkirmishLayout::ChooseComputerBaseGrouped(&candidates[0], (int)candidates.size(),
+						humans, numHumans, s.HumanGroup, bases, group, numBases, group[numBases],
+						kfBASE_SEPARATIONS[tier], SkirmishLayout::kDistinctBaseSeparation);
+				if(best < 0)
+					break;
+				teamUsed[team] = true;
+				basePos[numBases] = positions[best];
+				bases[numBases] = candidates[best];
+				baseTeam[numBases++] = team;
+			}
 		}
 	}
 	if(numBases < numWanted)

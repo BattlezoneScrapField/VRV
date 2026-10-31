@@ -186,8 +186,22 @@ int main(int argc, char **argv)
 			Check(at != std::string::npos && (control == std::string::npos || at < control), "resource override precedes construction of scrap/menu controls");
 			ParseGroups(text, result);
 			for(const auto &group : originalGroups) for(const Colour &colour : group.second)
-				Check(Find(result, group.first.c_str(), colour.kind, colour.state) == Apply(gold, colour.c, colour.kind != 0), "each state is transformed with its original alpha");
-			Check(result != originalGroups, "actual scrap and shell RGB change");
+			{
+				const Rgba expected = group.first == "SEGMENT" ? colour.c : Apply(gold, colour.c, colour.kind != 0);
+				Check(Find(result, group.first.c_str(), colour.kind, colour.state) == expected, "HOLDER/shell transform while canonical scrap SEGMENT stays untouched");
+			}
+			Check(result != originalGroups, "actual scrap HOLDER and shell RGB change");
+		}
+		for(int preset = 0; preset < 14; ++preset)
+		{
+			const Look look = PresetLook(preset, LookOf(Values()));
+			Groups scrapSeen;
+			ParseGroups(ProjectColours(originals, look).at("bzgame_scrap.cfg"), scrapSeen);
+			Check(SameRgba(Find(scrapSeen, "SEGMENT", 1, 0), { 0, 255, 0, 102 }) &&
+				SameRgba(Find(scrapSeen, "SEGMENT", 1, 1), { 0, 255, 0, 102 }) &&
+				SameRgba(Find(scrapSeen, "SEGMENT", 1, 2), { 255, 255, 0, 102 }) &&
+				SameRgba(Find(scrapSeen, "SEGMENT", 1, 3), { 255, 0, 0, 102 }),
+				"scrap capacity segments keep canonical green, yellow and red in every preset");
 		}
 		Look noGauges = gold; noGauges.parts[2] = false;
 		Check(ProjectColours(originals, noGauges).at("bzgame_scrap.cfg") == originals["bzgame_scrap.cfg"], "Gauges Off keeps the stock scrap colours");
@@ -222,6 +236,35 @@ int main(int argc, char **argv)
 		for(const Colour &colour : groups["MAGENTA"])
 			Check(Find(seen, "MAGENTA", colour.kind, colour.state).a == colour.c.a, "blink preservation retains original alpha in every state");
 		Check(SameRgba(LookColour(groups, look, "MAGENTA", 1, 0), Find(seen, "MAGENTA", 1, 0)), "colour preview uses the same group transform as the native control");
+		// T-529 / T-523: unit and weapon icons stay crisp foreground sprites across all
+		// presets, disabled/darkened weapon slots stay distinctly dimmer, GROUPICON keeps
+		// its red under-attack alert, and COMMANDTEXT distinguishes selected weapons.
+		const auto lum = [](Rgba c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; };
+		const Rgba groupNorm = Find(seen, "GROUPICON", 1, 0), groupAttack = Find(seen, "GROUPICON", 1, 1);
+		const Rgba cmdNorm = Find(seen, "COMMANDICON", 1, 0), cmdDis = Find(seen, "COMMANDICON", 1, 4), cmdDark = Find(seen, "COMMANDICON", 1, 12);
+		Check(lum(groupNorm) >= 160.0 && lum(cmdNorm) >= 160.0, "enabled unit and weapon icons stay bright in every preset including Black and Dark");
+		Check(lum(cmdNorm) > lum(cmdDis) * 1.7 && lum(cmdDis) > lum(cmdDark) * 1.7, "enabled, disabled and empty weapon icons keep clear brightness steps");
+		Check(SameRgba(groupAttack, { 255, 0, 0, 255 }) && !SameRgba(groupNorm, groupAttack), "unit group under-attack red flash stays distinct in every preset");
+		Check(!SameRgba(Find(seen, "COMMANDTEXT", 1, 0), Find(seen, "COMMANDTEXT", 1, 1)) &&
+			!SameRgba(Find(seen, "COMMANDTEXT", 1, 2), Find(seen, "COMMANDTEXT", 1, 3)), "selected weapon slot stays distinct from unselected in every preset");
+	}
+	{
+		const auto lum = [](Rgba c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; };
+		Look pitchBlack = PresetLook(2, LookOf(Values()));
+		pitchBlack.brightness = 0; pitchBlack.red = 0; pitchBlack.green = 0; pitchBlack.blue = 0;
+		Look deepBlue = PresetLook(0, LookOf(Values()));
+		deepBlue.brightness = 10; deepBlue.red = 0; deepBlue.green = 0; deepBlue.blue = 100;
+		Look boosted = PresetLook(1, LookOf(Values()));
+		boosted.red = 200; boosted.green = 200; boosted.blue = 200;
+		for(const Look &custom : { pitchBlack, deepBlue, boosted })
+		{
+			Groups seen;
+			ParseGroups(ProjectColours({ { "bzgame_init.cfg", init } }, custom).at("bzgame_init.cfg"), seen);
+			const Rgba cmdNorm = Find(seen, "COMMANDICON", 1, 0), cmdDis = Find(seen, "COMMANDICON", 1, 4), cmdDark = Find(seen, "COMMANDICON", 1, 12);
+			Check(lum(Find(seen, "GROUPICON", 1, 0)) >= 159.0 && lum(cmdNorm) >= 159.0, "extreme custom brightness/channel sliders cannot crush enabled icons");
+			Check(lum(cmdNorm) > lum(cmdDis) * 1.7 && lum(cmdDis) > lum(cmdDark) * 1.7, "extreme custom sliders preserve enabled > disabled > empty icon hierarchy");
+			Check(Find(seen, "COMMANDICON", 1, 8).a == 127, "ghosted icon alpha is preserved");
+		}
 	}
 	Look blackBackground = gold; blackBackground.brightness = 0;
 	const auto labelPulse = LookGroup(blackBackground, "MAGENTA", groups["MAGENTA"]);

@@ -38,6 +38,9 @@ namespace SkirmishLayout
 	}
 
 	struct Point { float x, z; };
+	// VSR FFA maps also author MPI Enemy_11..15 aliases 18..161 m inside Player_2..10
+	// bases while starting defences extend 120 m out; distinct map bases are >= 228 m apart.
+	constexpr float kDistinctBaseSeparation = 180.0f;
 	inline float DistanceSquared(const Point &A, const Point &B)
 	{
 		const float dx = A.x - B.x, dz = A.z - B.z;
@@ -67,6 +70,46 @@ namespace SkirmishLayout
 			for(int b = 0; b < NumBases; ++b)
 				if(DistanceSquared(Candidates[i], Bases[b]) < minimum)
 					clear = false;
+			if(clear && (humanDistance > bestDistance))
+			{
+				best = i;
+				bestDistance = humanDistance;
+			}
+		}
+		return best;
+	}
+
+	// Enforces HostileSeparation against opposing alliance groups (including humans
+	// when HumanGroup != CandidateGroup) so hostile forces never share one base.
+	inline int ChooseComputerBaseGrouped(const Point *Candidates, int Count,
+		const Point *Humans, int NumHumans, int HumanGroup,
+		const Point *Bases, const int *BaseGroups, int NumBases,
+		int CandidateGroup, float Separation, float HostileSeparation = kDistinctBaseSeparation)
+	{
+		const float minSame = Separation * Separation;
+		const float effHostile = (HostileSeparation > Separation) ? HostileSeparation : Separation;
+		const float minHostile = effHostile * effHostile;
+		const float humanMin = (HumanGroup != CandidateGroup) ? minHostile : minSame;
+		int best = -1;
+		float bestDistance = -1.0f;
+		for(int i = 0; i < Count; ++i)
+		{
+			float humanDistance = 1.0e30f;
+			for(int h = 0; h < NumHumans; ++h)
+			{
+				const float d = DistanceSquared(Candidates[i], Humans[h]);
+				if(d < humanDistance)
+					humanDistance = d;
+			}
+			if(humanDistance < humanMin)
+				continue;
+			bool clear = true;
+			for(int b = 0; b < NumBases; ++b)
+			{
+				const float needed = (BaseGroups && BaseGroups[b] != CandidateGroup) ? minHostile : minSame;
+				if(DistanceSquared(Candidates[i], Bases[b]) < needed)
+					clear = false;
+			}
 			if(clear && (humanDistance > bestDistance))
 			{
 				best = i;

@@ -26,8 +26,9 @@ void SetWorldAndWreckGravity(float Gravity);
 void SpawnClassicWreck(Handle Dead);
 // Track newly created wrecks without scanning the whole world each turn.
 void NoteClassicWreckAdded(Handle h);
-// Native crash decision: only network craft with an existing custom wreck.
+// Native crash decision: craft with an existing custom wreck when nativeWreckCrash or MPI owns it.
 bool ClassicWreckReplacesCrash(Handle Dead);
+void SetClassicWreckCrashOwned(bool Owned);
 
 // The kinds of everything in the world before VRV's runtime files are
 // mounted (WorkshopBootstrap; a saved game's objects are there, Load builds

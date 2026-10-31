@@ -127,7 +127,9 @@ void FilterAmmoText()
 }
 void PrepareClassicWreckCrash()
 {
-	VrvLog("Native wreck crash ownership: %s",vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash)?
+	const bool active=vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash);
+	SetClassicWreckCrashOwned(active);
+	VrvLog("Native wreck crash ownership: %s",active?
 		"active":"unavailable (engine version/signature or patch conflict)");
 }
 void NativeWorldMotion()
@@ -688,6 +690,7 @@ void DLLAPI PostRun(void)
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
+	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
 	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable");

@@ -2,6 +2,36 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **HUD colour icon contrast and canonical scrap segments** (T-523, T-529,
+  T-530, `src/shared/GamePrefs.h`, `tools/tests/GamePrefsTests.cpp`):
+  `GROUPICON` and `COMMANDICON` multiply greyscale unit/weapon sprites by
+  `Background`/`Gradient`, so scaling them by panel `Brightness %` crushed
+  enabled unit (`F1..F10`, base, team) and weapon (`Slot1..4`) icons below stock
+  disabled (`127`) and empty (`63`) slots in `Black`, `Dark`, and low-channel
+  palettes. `LookGroup` now computes foreground icon tints (`IconTint`) with
+  bright luminance floors, preserves proportional enabled > disabled > empty
+  contrast and `GROUPICON` red under-attack alerts across all 14 presets and
+  custom sliders, highlights selected weapon slots in `COMMANDTEXT`, and keeps
+  `bzgame_scrap.cfg` `SEGMENT` in canonical green / yellow / red.
+
+- **FFA skirmish and PLAY NOW base separation** (T-532,
+  `src/shared/SkirmishLayout.h`, `src/shared/CpuDirector.cpp`,
+  `tools/New-SkirmishMaps.ps1`): VSR FFA maps also author MPI `Enemy_11..15`
+  aliases 18..161 m inside `Player_2..10` bases while real bases stand >= 228 m
+  apart. Catalogue generation and `vrv_playnow_maps.txt` now deduplicate FFA
+  `AiPath` coordinates within 180 m (`Player_1..15` first), and `CpuDirector`
+  prefers `Player_<N>` on FFA maps, enforces `kDistinctBaseSeparation` (180 m),
+  and prevents hostile alliance groups from sharing a base perimeter in
+  fallback placement.
+
+- **Loaded savegame Classic Wrecks** (T-531, T-533,
+  `src/shared/ClassicWrecks.h`, `src/shared/ClassicWrecks.cpp`,
+  `src/shared/DllBase.cpp`): when `nativeWreckCrash` is active in local Instant
+  Action / loaded savegames, `ClassicWreckReplacesCrash` and `SpawnClassicWreck`
+  suppress the cached pre-mounted stock crash chunk and spawn VRV's tumbling
+  Classic Wreck for saved craft too, keeping the pre-mounted skip only as an
+  unhooked fallback.
+
 - **Classic destruction passage** (T-519, T-525, `ExplosionWave.h`,
   `ClassicWrecks.cpp`): the installed `ordin_a.wav` accompanies actual
   destruction as a delayed spatial passage, initially faster/higher then

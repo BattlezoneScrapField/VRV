@@ -413,7 +413,18 @@ int main() {
     wreckLine=false;Check(!ClassicWreckReplacesCrash(1),"unprojected MPI craft retains the native crash decision");wreckLine=true;
     SpawnClassicWreck(1);Check(bodies.size()==2,"a network game builds the wreck on every machine");
     network=false;
-    Check(!ClassicWreckReplacesCrash(1),"IA retains its cached-class crash ownership policy");
+    Check(!ClassicWreckReplacesCrash(1),"unhooked IA fallback retains its cached-class crash ownership policy");
+    // T-531 / T-533: when nativeWreckCrash is active in local IA / loaded savegames,
+    // pre-mounted savegame craft suppress the cached stock crash and spawn their Classic Wreck.
+    Reset();bodies[7]={Vector(50,3,50),Vector(),Vector(),"ivscout:1"};
+    NoteKindsBeforeMount();
+    bodies.erase(7);bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SetClassicWreckCrashOwned(true);
+    Check(ClassicWreckReplacesCrash(1),"active native crash ownership suppresses cached stock crash in local savegames");
+    SpawnClassicWreck(1);
+    Check(bodies.size()==2&&bodies.rbegin()->second.cfg=="vrv_wreck_ivscout",
+        "pre-mounted savegame craft gets its Classic Wreck when native crash ownership is active");
+    SetClassicWreckCrashOwned(false);
     Reset();deadHealth=true;bodies[1]={Vector(10,3,10),Vector(),Vector(),"ivfresh"};
     NoteClassicWreckGone(1);Check(bodies.size()==2,"removal-only death still creates its custom hull once");
     NoteClassicWreckGone(1);Check(bodies.size()==2,"repeated removal notification cannot duplicate the hull");
