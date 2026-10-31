@@ -2,6 +2,19 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Classic destruction passage** (T-519, T-525, `ExplosionWave.h`,
+  `ClassicWrecks.cpp`): the installed `ordin_a.wav` accompanies actual
+  destruction as a delayed spatial passage, initially faster/higher then
+  slower/lower with per-explosion base pitch and unclipped sinusoidal wah-wah
+  modulation (`PassageSignature`, `PassageWah`, zero lockstep RNG), fading
+  smoothly to silence (`PassageFade` + PCM raised-cosine tail) and releasing
+  its voice as its packet moves away. Runtime projection builds 22050 Hz
+  `vrv_classic_pass.wav` plus 24 playback aliases (`vrv_classic_pass_0.wav` ..
+  `23`) so concurrent craft explosions stack polyphonically under `SetRate`'s
+  44100 ceiling. Covers near craft deaths (first explosion only, T-522),
+  preserves building pressure waves / far rumble layers and scrap exclusion, and
+  stops active cues on reload. See `EXPLOSION_WAVE.md`.
+
 - **Moving-source Doppler** (T-518, `ClassicAudioHost.h`,
   `docs/CLASSIC_AUDIO.md`): restore the native spatial allocator when a pilot
   profile's hidden 3D channel count or spatial master gain is zero. Approaching craft and ordnance

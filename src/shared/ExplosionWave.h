@@ -127,7 +127,9 @@ inline float Doppler(float Ux, float Uy, float Uz, float Sx, float Sy, float Sz,
 // kCLASSIC_SOUND, a copy at kCLASSIC_RATE made from it at the mission's start
 // (PassageWav), so that kDOPPLER_MAX still fits.
 const char kCLASSIC_SOURCE[] = "ordin_a.wav", kCLASSIC_SOUND[] = "vrv_classic_pass.wav";
-const float kCLASSIC_RATE = 22050.0f, kPASS_LEAD = 60.0f, kPASS_SPEED = 120.0f, kPASS_OFFSET = 25.0f;
+const int kCLASSIC_SLOTS = 24;
+const float kCLASSIC_RATE = 22050.0f, kCLASSIC_PITCH = 0.75f, kPASS_LEAD = 60.0f, kPASS_SPEED = 120.0f, kPASS_OFFSET = 25.0f;
+const float kPASS_FADE_START = 1.20f, kPASS_END = 2.15f;
 inline float PassageOffset(float Age) { return kPASS_LEAD - kPASS_SPEED * ((Age > 0.0f) ? Age : 0.0f); }
 // The packet is the layer that carries the classic file's arrival and
 // recession, and the boom it rides with peaks near 0.26. At the level the
@@ -138,6 +140,81 @@ inline float PassageVolume(float ExplosionDistance, float PacketDistance)
 	const float base = 0.62f / (1.0f + ExplosionDistance / 350.0f);
 	const float attenuation = (PacketDistance > 40.0f) ? 40.0f / PacketDistance : 1.0f;
 	return base * attenuation;
+}
+
+// Per-explosion local acoustic signature (T-525): hashed locally from ordinal,
+// position and emission time so every explosion has its own base pitch and
+// wah-wah modulation without ever touching the simulation RNG (lockstep safe).
+struct Signature
+{
+	float pitch;
+	float wahRate;
+	float wahDepth;
+	float wahPhase;
+	float wahDrift;
+};
+
+inline unsigned MixSeed(unsigned h, unsigned x)
+{
+	h ^= x + 0x9e3779b9u + (h << 6) + (h >> 2);
+	h ^= h >> 16;
+	h *= 0x7feb352du;
+	h ^= h >> 15;
+	h *= 0x846ca68bu;
+	h ^= h >> 16;
+	return h;
+}
+
+inline float UnitHash(unsigned &State)
+{
+	State = MixSeed(State, 0x6d2b79f5u);
+	return static_cast<float>(State & 0xffffffu) / static_cast<float>(0x1000000u);
+}
+
+inline Signature PassageSignature(unsigned Ordinal, float X, float Y, float Z, float Emitted)
+{
+	unsigned s = MixSeed(0x56525621u, Ordinal);
+	s = MixSeed(s, static_cast<unsigned>(static_cast<int>(X * 16.0f)));
+	s = MixSeed(s, static_cast<unsigned>(static_cast<int>(Y * 16.0f)));
+	s = MixSeed(s, static_cast<unsigned>(static_cast<int>(Z * 16.0f)));
+	s = MixSeed(s, static_cast<unsigned>(static_cast<int>(Emitted * 100.0f)));
+	Signature out;
+	out.pitch = 0.68f + 0.15f * UnitHash(s);
+	out.wahRate = 20.0f + 16.0f * UnitHash(s);
+	out.wahDepth = 0.08f + 0.045f * UnitHash(s);
+	out.wahPhase = 6.2831853f * UnitHash(s);
+	out.wahDrift = -0.15f + 0.30f * UnitHash(s);
+	return out;
+}
+
+// Multi-path terrain/air "wah-wah" pitch modulation (T-525). Applied after
+// Doppler's camera-jump clamp so recession and approach keep full oscillation.
+inline float PassageWah(const Signature &Sig, float Age)
+{
+	if(Age <= 0.06f)
+		return 1.0f;
+	const float t = Age - 0.06f;
+	const float ramp = (t < 0.14f) ? (t / 0.14f) : 1.0f;
+	const float span = (t < 1.8f) ? t : 1.8f;
+	const float angle = Sig.wahPhase + t * Sig.wahRate * (1.0f + Sig.wahDrift * span);
+	const float wave = 0.78f * sinf(angle) + 0.22f * sinf(angle * 1.73f + 1.1f);
+	return 1.0f + ramp * Sig.wahDepth * wave;
+}
+
+inline float SmoothDecay(float T)
+{
+	if(T <= 0.0f) return 1.0f;
+	if(T >= 1.0f) return 0.0f;
+	return 0.5f * (1.0f + cosf(3.14159265f * T));
+}
+
+// Raised-cosine end fade across both passage age and consumed buffer fraction,
+// so neither fast-pitched buffers nor slow-pitched tails end abruptly.
+inline float PassageFade(float Age, float Progress)
+{
+	const float byAge = SmoothDecay((Age - kPASS_FADE_START) / (kPASS_END - kPASS_FADE_START));
+	const float byProgress = SmoothDecay((Progress - 0.68f) / (0.98f - 0.68f));
+	return (byAge < byProgress) ? byAge : byProgress;
 }
 
 // kCLASSIC_SOUND from the bytes of an installed kCLASSIC_SOURCE: 8- or 16-bit
@@ -211,6 +288,18 @@ inline std::string PassageWav(const std::string &Source)
 			const size_t b = (a + 1 < frames) ? a + 1 : a;
 			const float part = static_cast<float>(t - static_cast<double>(a));
 			value = in[a] + (in[b] - in[a]) * part;
+		}
+		if(count > static_cast<size_t>(kCLASSIC_RATE * 0.4f))
+		{
+			const size_t attack = 64;
+			const size_t release = count * 22 / 100;
+			if(i < attack)
+				value *= 0.5f * (1.0f - cosf(3.14159265f * static_cast<float>(i) / static_cast<float>(attack)));
+			if(release > 0 && i + release >= count)
+			{
+				const float t = static_cast<float>(i + release - count + 1) / static_cast<float>(release);
+				value *= SmoothDecay(t);
+			}
 		}
 		const int sample = static_cast<int>(value < -32768.0f ? -32768.0f : value > 32767.0f ? 32767.0f : value);
 		put(44 + 2 * i, static_cast<unsigned>(sample) & 0xffff, 2);
