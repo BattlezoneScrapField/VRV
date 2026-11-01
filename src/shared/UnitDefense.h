@@ -329,6 +329,7 @@ private:
 	bool LocalAdvantage(Handle Unit, Handle Enemy) const;
 	Handle NearbyDefendTarget(int u, const TeamView &V) const;
 	bool ClearFireLane(Handle Unit, Handle Target) const;
+	void GateTurretFire(Handle Unit) const;
 	void StationFire(int t, int TPS);
 	void GiveDefend(int u, Handle Who);
 	void Patrol(int u, const TeamView &V, int TPS);
@@ -358,6 +359,8 @@ private:
 	void ResumeTurretDefend(int t);
 	void UpdateTurret(int t, int TPS);
 	bool TurretGotoIsJobs(const Turret &T) const;
+	// Shot on its way to a post: dig in where it stands (T-161).
+	bool TurretDigInWhenShot(int t, const char *JobTag);
 	Handle EnemyBase(int Team, const Vector &Where) const;
 	// The team's recycler (else factory): the engine's team slot, with a scan
 	// of live friendly base objects when that slot is not filled yet.

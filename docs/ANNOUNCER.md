@@ -2,7 +2,8 @@
 
 The announcer starts **OFF**, independently of Hitmarks. In a Strategy or
 Instant Action mission, open **Ctrl+. > Hitmarks > Announcer >>**. From the
-last Hitmarks setting, Down then Enter also opens it. Its seven sections
+last Hitmarks setting, Down twice then Enter also opens it (Hitmarker studio
+is the first link). Its seven sections
 support mouse buttons, Up/Down, Left/Right, Enter and Page Up/Down. Back
 returns to Hitmarks; Ctrl+. closes. The original six settings pages remain.
 
@@ -42,6 +43,14 @@ RMS, category hint, decoder provenance, derived hash and unknown licensing.
 `mapping.txt` seeds event voices on the first configuration; repeated preparation
 preserves edits. Filename hints are suggestions, not proofs of what a recording
 says. Sounds selects any admitted local file, including none, and previews it.
+
+Preparation reuses an existing cache only when its source hash, derived hash,
+PCM header and conversion version agree. Unchanged voices need no decoder
+and retain their file timestamps. Corrupt cache files are rebuilt; `--rebuild`
+explicitly rebuilds everything. `suggested-mapping.txt` is regenerated from
+filename and folder hints while `mapping.txt` keeps user edits. Sounds >
+Fill empty event mappings takes the user's mapping first and fills remaining
+empty events from suggestions, retaining every existing selected sound.
 
 Derived files are PCM16 mono, averaged without gain normalization, with rate
 and frame count preserved. Complete channel cancellation is rejected.
@@ -114,6 +123,15 @@ Counter timestamps never come from delayed playback. Overlap is opt-in and
 audio handles remain bounded at eight. Queue capacity is bounded at 32;
 actor states at 256, pair states at 1024 and recent kill deduplication at 512.
 These are bounded cosmetic histories, not a complete match replay database.
+
+Unmapped or unavailable voices are rejected before tier coalescing, so a
+missing higher tier cannot remove a playable lower one. Missing voices and
+failed SDK playback never consume audio spacing or event cooldowns. A failed
+start is reported without retaining a fake handle. Actual playing priorities
+are shared across preview/game queues; a lower-priority event cannot interrupt
+a higher-priority preview by using an empty queue's priority history.
+Counters stay independent of all output failures. Text-only output keeps its
+own scheduling; unavailable audio can still show the configured HUD text.
 
 Testing > Simulate uses an independent tracker and queue. Preview auditions
 an event even with Master/event enable off. Arbitration previews competing

@@ -3,6 +3,8 @@
 #include "shared/MpiDifficulty.h"
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
+#include "../shared/HitmarkerHost.h"
+#include "../shared/AnnouncerHost.h"
 #include "../shared/HudCursor.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
@@ -133,6 +135,8 @@ const char *Strategy02::GetNextRandomVehicleODF(int Team)
 
 void Strategy02::AddObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectAdded(h);
 #ifndef EDITOR
 	char ODFName[64];
 	GetObjInfo(h, Get_CFG, ODFName);
@@ -256,6 +260,8 @@ void Strategy02::AddObject(Handle h)
 
 void Strategy02::DeleteObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectRemoved(h);
 	if(GetCurWorld()==0 && IsNetworkOn() && IsPerson(h) && DoesFileExist("vrv_boarding_trace.enable.txt"))
 		VrvLog("BoardingProbe person removed: pilot=%d team=%d",h,GetTeamNum(h));
 #ifndef EDITOR
@@ -2299,6 +2305,9 @@ void Strategy02::Execute(void)
 
 	// Do this as well...
 	UpdateGameTime();
+	// The hitmarker (Hitmarker.h): the hits noted since the last turn are
+	// measured on their victims' hulls now, and the marks' frames advance.
+	vrv::hitmarker::Turn();
 	for(int i=0;i<m_BoardingObserved;) {
 		const BoardingObservation observation=m_BoardingObservation[i];
 		if(m_ElapsedGameTime<observation.checkTurn) {++i;continue;}
@@ -2344,6 +2353,7 @@ void Strategy02::Execute(void)
 
 bool Strategy02::AddPlayer(DPID id, int Team, bool IsNewPlayer)
 {
+	vrv::announcer::PlayerAdded(id, Team);
 #ifndef EDITOR
 	if (!m_DidInit)
 	{
@@ -2373,6 +2383,7 @@ bool Strategy02::AddPlayer(DPID id, int Team, bool IsNewPlayer)
 
 void Strategy02::DeletePlayer(DPID id)
 {
+	vrv::announcer::PlayerRemoved(id);
 }
 
 // Rebuilds pilot
@@ -2659,9 +2670,14 @@ EjectKillRetCodes Strategy02::PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle);
 #ifdef EDITOR
 	return DLLHandled;
 #else
+	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
+	// player's craft only; a kill outranks the loss measured for it.
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+
 	const bool isDeadAI = !IsPlayer(DeadObjectHandle);
 	const bool isDeadPerson = IsPerson(DeadObjectHandle);
 
@@ -2681,6 +2697,7 @@ EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHand
 
 EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 #ifdef EDITOR
 	return DLLHandled;
 #else
@@ -2698,6 +2715,8 @@ EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHand
 
 bool Strategy02::Load(bool missionSave)
 {
+	if(GetCurWorld() == 0) vrv::hitmarker::ResetEvidence();
+	vrv::announcer::ResetSession();
 	return LoadData(missionSave, nullptr);
 }
 
@@ -2861,6 +2880,12 @@ bool Strategy02::Save(bool missionSave)
 
 void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
+	// The hitmarker's evidence (Hitmarker.h): the hull as the engine is about
+	// to apply the damage; the next turn measures what it lost. World 0 only,
+	// as the kills are (ObjectKilled's own sanity check).
+	if(curWorld == 0)
+		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
+
 	const int victimTeam = GetTeamNum(h);
 
 	// A freshly respawned pilot (ivar120).

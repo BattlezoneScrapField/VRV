@@ -4,6 +4,8 @@
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
+#include <process.h>
+#include <type_traits>
 using namespace vrv::announcer;
 namespace hitmarker=vrv::hitmarker;
 namespace gameprefs=vrv::gameprefs;
@@ -32,8 +34,10 @@ struct State {
     int section=0,event=0,row=0,traceBudget=200;std::vector<Voice> voices;
     std::vector<DLLAudioHandle> sounds;std::string status;
     std::map<DLLAudioHandle,int> priorities;
+    fs::path folder;
 };
 State state;State&S(){return state;}
+std::string Read(const fs::path&path){std::ifstream f(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(f),{});}
 float playedVolume=0,playedPan=999,playedRate=0;int plays=0;std::string playedName;
 bool playbackFails=false;
 void StopAudio(int){++stops;}
@@ -43,6 +47,7 @@ void Trace(const Kill&,const Decision&d){traced=d;}
 int pressed=0;void Pressed(int code){pressed=code;}float RuntimeHudScale(){return 1;}
 #include "announcer_host_impl.inc"
 void Check(bool v,const char*why){++checks;if(!v){std::fprintf(stderr,"FAIL host %s\n",why);std::exit(1);}}
+template<class Fn>void FillEmpty(Fn fill){if constexpr(std::is_invocable_v<Fn,bool>)fill(true);else fill();}
 int main(){
     units[1].human=true;units[1].team=1;
     state.config=Preset(1);state.config.enabled=true;
@@ -64,7 +69,7 @@ int main(){
     PlayerRemoved(456);Check(Participant(2).id==0 && state.tracker.actors.empty(),"disconnect clears identity and session counters");
     PlayerAdded(456,2);Check(Participant(2).id!=remote,"rejoin has fresh identity epoch");
     state.config.enabled=false;const auto count=state.life.size();ObserveKill(4,1,false);Check(state.life.size()==count,"master off allocates no kill evidence");
-    const fs::path fixture=fs::temp_directory_path()/"vrv-announcer-admission-test.wav";
+    const fs::path fixture=fs::temp_directory_path()/("vrv-announcer-admission-"+std::to_string(_getpid())+".wav");
     std::string wav="RIFF";const auto u32=[&](uint32_t v){wav.append(reinterpret_cast<const char*>(&v),4);};const auto u16=[&](uint16_t v){wav.append(reinterpret_cast<const char*>(&v),2);};
     u32(38);wav+="WAVEfmt ";u32(16);u16(1);u16(1);u32(22050);u32(44100);u16(2);u16(16);wav+="data";u32(2);u16(1000);
     const auto write=[&](){std::ofstream f(fixture,std::ios::binary);f.write(wav.data(),wav.size());};
@@ -116,5 +121,12 @@ int main(){
     state.section=2;bool readablePolicy=false;
     for(const auto&row:Rows())if(row.key=="policy")readablePolicy=row.value=="Interrupt";
     Check(readablePolicy,"queue policy is readable in the settings row");
+    state.folder=fs::temp_directory_path()/("vrv-announcer-mapping-"+std::to_string(_getpid()));fs::create_directories(state.folder);
+    {std::ofstream file(state.folder/"mapping.txt");file<<"firstblood=user_first.wav\ndouble=user_double.wav\n";}
+    {std::ofstream file(state.folder/"suggested-mapping.txt");file<<"firstblood=suggested_first.wav\ndouble=suggested_double.wav\ntriple=suggested_triple.wav\n";}
+    state.config=Config();state.config.rules[FirstBlood].sound="existing_choice.wav";FillEmpty(&DefaultMapping);
+    Check(state.config.rules[FirstBlood].sound=="existing_choice.wav","fill-empty action never overwrites an existing selected voice");
+    Check(state.config.rules[Double].sound=="user_double.wav" && state.config.rules[Triple].sound=="suggested_triple.wav","user mapping takes precedence while suggestions fill remaining empty events");
+    fs::remove(state.folder/"mapping.txt");fs::remove(state.folder/"suggested-mapping.txt");fs::remove(state.folder);
     std::printf("PASS Announcer production host %d checks\n",checks);
 }

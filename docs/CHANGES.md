@@ -2,6 +2,30 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Hitmarker studio and blocked turret fire**: `HitmarkerStyle.h` and
+  `HitmarkerEditor.inc` add per-category/per-weapon inheritance, versioned
+  profile storage, three editor sections and isolated previews. Eight frames
+  animate every damage class; repeat hits advance the motion phase. Explicit
+  child hiding after parent activation and content-specific texture names
+  prevent red-frame overlap and stale colours. Damage intervals retain the
+  actual source weapon where identifiable. `UnitDefense::ClearFireLane`
+  includes allied craft; `StationFire` validates current targets before
+  forced fire; `GateTurretFire` suppresses only the trigger through the SDK
+  for deployed AI turrets, including manual Attack and no-job turrets.
+  Geometry is a terrain/collision-radius proxy, not a native mesh raycast.
+  Regression fixtures distinguish the old/fixed turret implementations;
+  physical gameplay acceptance remains pending. See `HITMARKER.md`.
+
+- **Local combat announcer test implementation** (T-560): Strategy/Instant
+  gain an independent, default-OFF announcer under Ctrl+. > Hitmarks >
+  Announcer. Confirmed kills feed configurable participant/target filters,
+  per-actor multi/spree counters, special events and a bounded priority voice
+  queue. Seven sections expose presets, rules, timing, local sound selection
+  and isolated previews. User-owned WAV/MP3 preparation preserves originals
+  and creates PCM16 mono cache files outside the package. No voices ship.
+  Native playback, real IA/PvP acceptance and 5v5 remain unverified; see
+  `ANNOUNCER.md` for supported routes, configuration and evidence limits.
+
 - **HUD colour icon contrast and canonical scrap segments** (T-523, T-529,
   T-530, `src/shared/GamePrefs.h`, `tools/tests/GamePrefsTests.cpp`):
   `GROUPICON` and `COMMANDICON` multiply greyscale unit/weapon sprites by

@@ -18,6 +18,8 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/ChillzoneHost.h"
 #include "../shared/PreparationShell.h"
 #include "../shared/EditorWheel.h"
+#include "../shared/HitmarkerHost.h"
+#include "../shared/AnnouncerHost.h"
 #include "../shared/HudCursor.h"
 
 /*
@@ -281,6 +283,8 @@ void instantMission::Setup(void)
 // Execute() or something.  NM 3/22/02
 void instantMission::AddObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectAdded(h);
 	// Always grab the ODF name out, if possible. Makes life much easier
 	// in here.
 	char ODFName[64];
@@ -355,6 +359,8 @@ void instantMission::AddObject(Handle h)
 
 void instantMission::DeleteObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectRemoved(h);
 	char ObjClass[64];
 	GetObjInfo(h, Get_GOClass, ObjClass);
 	m_Cpu.DeleteObject(h, ObjClass);
@@ -455,6 +461,8 @@ void instantMission::Execute(void)
 	m_ElapsedGameTime++;
 	m_Player=GetPlayerHandle();
 	m_TurnCounter++;
+	// The hitmarker: the hits noted since the last turn measured now.
+	vrv::hitmarker::Turn();
 	DoGenericStrategy();
 	VrvTestScenario(m_TurnCounter, m_GameTPS);
 }
@@ -462,6 +470,8 @@ void instantMission::Execute(void)
 
 bool instantMission::Load(bool missionSave)
 {
+	if(GetCurWorld() == 0) vrv::hitmarker::ResetEvidence();
+	vrv::announcer::ResetSession();
 	// Always do this to hook up clients with the taunt engine as well.
 	InitTaunts(&m_ElapsedGameTime, &m_LastTauntPrintedAt, &m_GameTPS, "Computer Team");
 
@@ -1199,6 +1209,10 @@ void instantMission::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, i
 void instantMission::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
 	(void)pContext;
+	// The hitmarker's evidence (Hitmarker.h): the hull before the engine
+	// applies the damage; the next turn measures what it lost.
+	if(curWorld == 0)
+		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 
@@ -1311,6 +1325,10 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 
 EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle);
+	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
+	// player's only.
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
 	if(!IsPlayer(DeadObjectHandle)) { // J.Random AI-controlled Object is toast
 		// Should we eject a pilot instead?
 		bool bWasDeadPilot = IsPerson(DeadObjectHandle);
@@ -1328,6 +1346,7 @@ EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int Killers
 
 EjectKillRetCodes instantMission::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 	if(!IsPlayer(DeadObjectHandle))
 	{
 		// J.Random AI-controlled Object is toast

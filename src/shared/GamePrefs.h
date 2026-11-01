@@ -36,6 +36,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "Hitmarker.h"
 #include "HudTuner.h"
 
 namespace vrv { namespace gameprefs {
@@ -48,12 +49,14 @@ using hudtune::Box;
 // game's team colours (game.teamcolors), a gameprefs variable (at once) or
 // LocalPrefs.ini (the next start).
 enum Kind { kNUMBER, kCHOICE, kSWITCH };
-enum Target { kLOOK, kTEAMS, kLIVE, kSTART };
+// kHIT: VRV's own hitmarker settings (Hitmarker.h), the same page's preview
+// a button of its own.
+enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT };
 
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -70,6 +73,9 @@ static const Set kSETS[SET_COUNT] = {
 	{ 3, { "Auto", "Off", "On" }, { 0, 1, 2 } },
 	{ 4, { "Off", "RMB", "MMB", "Both" }, { 0, 1, 2, 3 } },
 	{ 3, { "DblTap", "Space", "Off" }, { 0, 1, 2 } },
+	{ 8, { "Wht", "Amb", "Red", "Cyan", "Grn", "Purp", "Pink", "Yel" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 8, { "1", "2", "3", "4", "5", "6", "7", "8" }, { 1, 2, 3, 4, 5, 6, 7, 8 } },
+	{ 4, { "Off", "Normal", "Heavy", "Kill" }, { 0, 1, 2, 3 } },
 };
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
@@ -144,6 +150,24 @@ static const Line kLINES[] = {
 	{ "Drag start px", "sat.dragpx", kNUMBER, kLIVE, 4, 1, 4, SET_PERCENT, 2, 32, 6 },
 	{ "Zoom speed %", "sat.zoomspd", kNUMBER, kLIVE, 4, 1, 5, SET_PERCENT, 25, 300, 100 },
 	{ "Cam smooth %", "sat.smooth", kNUMBER, kLIVE, 4, 1, 6, SET_PERCENT, 0, 200, 80 },
+	// Page 5: the hitmarker (Hitmarker.h, T-551). Off by default; the marks
+	// are presentation only and stay off in a network game.
+	{ "Hitmarkers", vrv::hitmarker::kKEY_ENABLED, kSWITCH, kHIT, 5, 0, 0, SET_SWITCH, 0, 1, 0 },
+	{ "Size %", vrv::hitmarker::kKEY_SIZE, kNUMBER, kHIT, 5, 0, 1, SET_PERCENT, 25, 300, 100 },
+	{ "Gap px", vrv::hitmarker::kKEY_GAP, kNUMBER, kHIT, 5, 0, 2, SET_PERCENT, 0, 128, 4 },
+	{ "Thickness", vrv::hitmarker::kKEY_STROKE, kCHOICE, kHIT, 5, 0, 3, SET_HITSTROKE, 1, 8, 1 },
+	{ "Normal", vrv::hitmarker::kKEY_NORMAL, kCHOICE, kHIT, 5, 0, 4, SET_HITCOLOUR, 0, 7, 0 },
+	{ "Heavy", vrv::hitmarker::kKEY_HEAVY, kCHOICE, kHIT, 5, 0, 5, SET_HITCOLOUR, 0, 7, 1 },
+	{ "Kill", vrv::hitmarker::kKEY_KILL, kCHOICE, kHIT, 5, 0, 6, SET_HITCOLOUR, 0, 7, 2 },
+	{ "Animation", vrv::hitmarker::kKEY_ANIMATE, kSWITCH, kHIT, 5, 0, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Sounds", vrv::hitmarker::kKEY_SOUNDS, kSWITCH, kHIT, 5, 1, 0, SET_SWITCH, 0, 1, 0 },
+	{ "Volume %", vrv::hitmarker::kKEY_VOLUME, kNUMBER, kHIT, 5, 1, 1, SET_PERCENT, 0, 100, 70 },
+	{ "Preview", vrv::hitmarker::kKEY_PREVIEW, kCHOICE, kHIT, 5, 1, 2, SET_HITPREVIEW, 0, 3, 0 },
+	{ "Combat units", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kCOMBAT], kSWITCH, kHIT, 5, 1, 3, SET_SWITCH, 0, 1, 1 },
+	{ "Service units", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kSERVICE], kSWITCH, kHIT, 5, 1, 4, SET_SWITCH, 0, 1, 1 },
+	{ "Pilots", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kPILOT], kSWITCH, kHIT, 5, 1, 5, SET_SWITCH, 0, 1, 1 },
+	{ "Buildings", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kBUILDING], kSWITCH, kHIT, 5, 1, 6, SET_SWITCH, 0, 1, 1 },
+	{ "Other targets", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kOTHER], kSWITCH, kHIT, 5, 1, 7, SET_SWITCH, 0, 1, 1 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -162,6 +186,7 @@ static const int kTEAM_RGB[8][3] = {
 static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
 static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
+static inline bool IsHit(const Line &l) { return l.target == kHIT; }
 static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
@@ -222,7 +247,7 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = hudtune::kTOP, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 80, kVALUE_W = 44, kBUTTON_X = 128, kLINE_RESET_W = 34;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : 27; }
+static inline int Pitch(const Line &l) { return (l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : 27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static inline int LineY(const Line &l) { return kTOP + l.row * kLINE; }
@@ -247,6 +272,8 @@ static inline std::vector<Box> Buttons(int page)
 	}
 	out.push_back({ kPAGE_RESET_X, hudtune::kSLOT_Y, kPAGE_RESET_W, kBUTTON_H, kRESET_BASE });
 	out.push_back({ kALL_RESET_X, hudtune::kSLOT_Y, kALL_RESET_W, kBUTTON_H, kALL_RESET_CODE });
+	if(page == 5) out.push_back({ 386, 126, 160, kBUTTON_H, 52000 });
+	if(page == 5) out.push_back({ 0, 126, 240, kBUTTON_H, 52001 });
 	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::kSLOT_Y, hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
 	return out;
@@ -902,6 +929,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Modern RTS Satellite controls apply at once and stay (VRV-prefs.txt). WASD pans camera without moving your craft; Classic keeps stock keys.",
 		"QEFXZG grid: Q Attack, E Follow, F Defend, X Stop/clear, Z Patrol, G Move, T Same-type. Shift+RMB queues waypoints; RMB drag >= Drag start px pans.",
 		"Ctrl+1..0 binds control groups; 1..0 recalls (double-tap centers) when command menu is closed; Space/Tab/1..0 menu priority stays intact." },
+	{ "The hitmarker flashes an X around your reticle for damage you deal: a hit, a heavy one (over 40 % of the victim's hull in one attack) and a kill. Off by default.",
+		"The class is measured on the victim's hull the turn after the engine applied it; a kill the engine reports outranks it. Marks stay off in a network game (they would confirm damage out of sight).",
+		"Preview shows a class without damage. Size, gap, thickness and colours change at once; sounds look for hit_mark.wav, hit_crit.wav and hit_kill.wav in the game's files." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -977,6 +1007,8 @@ static inline std::string PanelCfg()
 				}
 			}
 		}
+		if(page == 5) out += ButtonCfg("Announcer", 386, 126, 160, "Announcer >>", PressCmd(52000));
+		if(page == 5) out += ButtonCfg("HitEditor", 0, 126, 240, "Hitmarker studio >>", PressCmd(52001));
 		for(int n = 0; n < 3; ++n)
 			out += StaticCfg("Note" + std::to_string(n), 0, hudtune::kNOTE_Y + n * kLINE, hudtune::kNOTE_W, kLINE - 2, kPAGE_NOTES[page][n], nullptr, "LEFT");
 		out += "\t}\r\n";
@@ -1009,7 +1041,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 // Values are leaves in native VarSys, so their saved twins need a separate
 // scope, never a child of the value itself (owner startup crash, T-512).
@@ -1040,15 +1072,17 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 400, kMENU_BOTTOM_PITCH = 80, kMENU_BOTTOM_W = 73;
+// Six pages: the five tabs after Back take 74 units each (73-wide frames), so
+// Reset starts after them.
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 540, kMENU_BOTTOM_PITCH = 80, kMENU_BOTTOM_W = 73;
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1063,6 +1097,9 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "The next mission takes these into your profile: WASD or Edge Satellite camera, RMB/MMB drag pan, zoom speed, smoothing and 3D waypoint paths.",
 		"QEFXZG grid (WASD profile): Q Attack, E Follow, F Defend, X Stop/clear, Z Patrol, G Move, T Same-type; Shift+RMB queues ground waypoints.",
 		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Classic preset keeps stock BZCC Satellite controls." },
+	{ "The next mission takes these into your profile: an X around the reticle for damage you deal (a hit, over 40 % of the hull, a kill), off until you turn it on.",
+		"Size, gap, thickness and colours apply at once. The class is measured on the victim's hull; marks stay off in a network game (damage out of sight stays hidden).",
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>), with Preview buttons for the three marks." },
 };
 
 // A variable's value for the file: six places whatever the value, so the

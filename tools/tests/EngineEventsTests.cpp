@@ -1,11 +1,14 @@
 #include "EngineEvents.h"
 #include "EngineApiProfile.h"
+#include "EngineReticle.h"
 #include "MpiChatEnvelope.h"
+#include "EngineCommandCaption.h"
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
 
 using Handle=int;
+using ConstName=const char*;
 struct alignas(16) Vector {float x=0,y=0,z=0,padding=0;};
 struct Matrix {Vector right,up,front,posit;};
 enum DAMAGE_TYPE : unsigned char {DAMAGE_TYPE_UNKNOWN,DAMAGE_TYPE_ORDNANCE,DAMAGE_TYPE_EXPLOSION,
@@ -32,6 +35,8 @@ static int chatCalls=0,probeEnabled=1;
 static long chatTurn=-1;
 static char chatText[251]={};
 static unsigned char* eventImage=nullptr;
+static vrv::engine185::ReticleAnchor reticleAnchor;
+static void (*reticleDrawCallback)()=nullptr;
 static unsigned char* Image() {return eventImage;}
 static bool IsNetworkOn() {return true;}
 static int GetLocalPlayerTeamNumber() {return 2;}
@@ -44,7 +49,27 @@ static DAMAGE_TYPE seenType=DAMAGE_TYPE_UNKNOWN;
 static Vector seenVelocity,seenPosition;
 static float seenLifetime=0;
 static char seenOdf[64]={};
+static int nativePaints=0;
+static void* paintedControl=nullptr;
+static unsigned char* fixtureCaption=nullptr;
+static unsigned char* fixtureHitmark=nullptr;
+static void* __stdcall FindCaption(const char* name,void*) {
+    if(!strcmp(name,"|VrvHitmark")) return fixtureHitmark;
+    return !strcmp(name,"|CommandPanel.Command6.Item.Text")?fixtureCaption:nullptr;
+}
+static void __fastcall PaintCaption(void* self,void*,void*) {++nativePaints;paintedControl=self;}
+static int __fastcall SelectableBuilding(const unsigned char* self) {
+    // Native185 SelectAction's empty-selection branch: live commandable flag,
+    // class opt-in, owning team and CanSelect/NavBeacon virtual queries.
+    const unsigned flags=*reinterpret_cast<const unsigned*>(self+0x2e8);
+    const auto* cls=*reinterpret_cast<const unsigned char* const*>(self+0x478);
+    if(!(flags&0x4000) || (flags&15)!=2 || !cls[0x16e4]) return 0;
+    auto** table=*reinterpret_cast<void***>(const_cast<unsigned char*>(self));
+    using Test=bool (__thiscall*)(const void*);
+    return reinterpret_cast<Test>(table[0x1d4/4])(self) || reinterpret_cast<Test>(table[0xdc/4])(self);
+}
 static int GetCurWorld() {return world;}
+[[maybe_unused]] static void VrvLog(const char*,...) {}
 static void Check(bool ok,const char* why) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);}}
 static void Damage(int w,Handle h,const char*,DAMAGE& damage) {
     ++damageCalls;seenWorld=w;seenHandle=h;seenOwner=damage.owner;seenType=damage.damageType;
@@ -81,6 +106,40 @@ int main() {
         std::memcpy(image+site.rva,site.bytes,site.size);
     }
     Check(vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image))==image,"accept relocated public API signatures");
+    // Execute the production per-instance render guard against real x86
+    // vtable dispatch, including native reactivation between timer ticks.
+    for(DWORD page:{0x320000U,0x59000U})
+        Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit native STATIC fixture pages");
+    auto* caption=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    auto* replacement=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    void* captionTable[17]={};captionTable[0]=reinterpret_cast<void*>(0x1234);
+    captionTable[2]=image+0x32099c;captionTable[9]=image+0x59fae;
+    *reinterpret_cast<void***>(caption)=captionTable+1;fixtureCaption=caption;
+    *reinterpret_cast<void***>(replacement)=captionTable+1;
+    vrv::messages::Jump(image+0x32099c,reinterpret_cast<void*>(&PaintCaption));
+    // Keep the reviewed nine-byte lookup prologue intact, then unwind that
+    // frame before entering the deterministic stdcall lookup fixture.
+    image[0x326e78+9]=0xc9;
+    vrv::messages::Jump(image+0x326e78+10,reinterpret_cast<void*>(&FindCaption));
+    const auto paint=[](void* control) {
+        using Draw=void (__thiscall*)(void*,void*);
+        reinterpret_cast<Draw>((*reinterpret_cast<void***>(control))[1])(control,nullptr);
+    };
+    paint(caption);Check(nativePaints==1,"known-bad native renderer draws a caption when no guard exists");
+    Check(vrv::caption::nativeSix.SetHidden(true,reinterpret_cast<HMODULE>(image)),"guard installs on the reviewed native STATIC instance");
+    *reinterpret_cast<unsigned*>(caption+0x118)=0x70; // Native parent recursively activates it again.
+    paint(caption);Check(nativePaints==1,"native reactivation cannot redraw the caption under a custom6 row");
+    paint(replacement);Check(nativePaints==2 && paintedControl==replacement,"other STATIC instances retain native rendering");
+    vrv::caption::nativeSix.SetHidden(false,reinterpret_cast<HMODULE>(image));paint(caption);
+    Check(nativePaints==3 && paintedControl==caption,"native submenu rendering resumes without touching its variable or dispatch");
+    Check((*reinterpret_cast<void***>(caption))[-1]==captionTable[0],"instance vtable guard retains native RTTI");
+    fixtureCaption=replacement;vrv::caption::nativeSix.SetHidden(true,reinterpret_cast<HMODULE>(image));paint(replacement);
+    Check(nativePaints==3,"a rebuilt command panel receives the same render guard");
+    vrv::caption::nativeSix.Remove();paint(replacement);
+    Check(nativePaints==4 && *reinterpret_cast<void***>(replacement)==captionTable+1,"guard removal restores the live control table");
+    fixtureCaption=nullptr;VirtualFree(caption,0,MEM_RELEASE);VirtualFree(replacement,0,MEM_RELEASE);
+    // Restore the reviewed lookup prologue for the subsequent profile tests.
+    for(const auto& site:vrv::engine185::ApiSites) std::memcpy(image+site.rva,site.bytes,site.size);
     for(const auto& site:vrv::engine185::ApiSites) {
         image[site.rva]^=1;
         Check(!vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image)),"reject every mismatched extended API site before native calls");
@@ -265,6 +324,7 @@ int main() {
     recyVtable[0xdc/4]=image+0x156480;
     std::memcpy(image+0x156490,trueFn,sizeof(trueFn));
     navVtable[0xdc/4]=image+0x156490;
+    recyVtable[0xd0/4]=image+0x156490; // IsBuilding, as queried by the native public SDK.
     // IsSelectable stub at image+0x1a4844: checks classPtr[0x16e4] and calls vtable[0x1d4/4].
     const unsigned char isSelectableStub[]={
         0x8b,0x81,0x78,0x04,0x00,0x00,             // mov eax,[ecx+478h]
@@ -277,27 +337,82 @@ int main() {
         0xc3                                        // ret
     };
     std::memcpy(image+0x1a4844,isSelectableStub,sizeof(isSelectableStub));
+    vrv::messages::Jump(image+0x1a4844,reinterpret_cast<void*>(&SelectableBuilding));
     *reinterpret_cast<void***>(fixtureRecyObj)=recyVtable;
     *reinterpret_cast<void***>(fixtureNavObj)=navVtable;
     *reinterpret_cast<unsigned char**>(fixtureRecyObj+0x478)=recyClass;
-    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x1080; // building + powered
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x5002; // live, commandable, own team2; no allied-selection flag0x80.
     recyClass[0x16e4]=0;
     const unsigned char reticleExit[]={0x8b,0x4c,0x24,0x7c,0x5f,0x5e};
     std::memcpy(image+0x1b1cf8,reticleExit,sizeof(reticleExit));
     vrv::engine185::EventHook reticleHook;
     Check(reticleHook.Install(module,0x1b1cf8,reticleExit,sizeof(reticleExit),ReticleEvent),"install reticle selection observer");
+    for(world=0;world<3;++world) {
+        *reinterpret_cast<Handle*>(image+0x4b0e0c)=fixtureNav; // Base nav inside recycler
+        *reinterpret_cast<Handle*>(image+0x4b0e10)=fixtureNav;
+        image[0x4b0e14]=1;
+        *reinterpret_cast<unsigned char**>(image+0x4b0e18)=fixtureRecyObj;
+        ReticleEvent(nullptr);
+        Check(recyClass[0x16e4]==1 && recyVtable[0x1d4/4]==reinterpret_cast<void*>(&BuildingCanSelect),"deployed recycler class and vtable patched for selection");
+        Check(*reinterpret_cast<Handle*>(image+0x4b0e10)==fixtureRecy && *reinterpret_cast<Handle*>(image+0x4b0e0c)==fixtureRecy,
+            "hovering deployed recycler promotes inspect and select handles over internal Base nav");
+    }
     world=0;
-    *reinterpret_cast<Handle*>(image+0x4b0e0c)=fixtureNav; // Base nav inside recycler
-    *reinterpret_cast<Handle*>(image+0x4b0e10)=fixtureNav;
-    image[0x4b0e14]=1;
-    *reinterpret_cast<unsigned char**>(image+0x4b0e18)=fixtureRecyObj;
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x5003;
     ReticleEvent(nullptr);
-    Check(recyClass[0x16e4]==1 && recyVtable[0x1d4/4]==reinterpret_cast<void*>(&BuildingCanSelect),"deployed recycler class and vtable patched for selection");
-    Check(*reinterpret_cast<Handle*>(image+0x4b0e10)==fixtureRecy && *reinterpret_cast<Handle*>(image+0x4b0e0c)==fixtureRecy,
-        "hovering deployed recycler promotes inspect and select handles over internal Base nav");
+    Check(*reinterpret_cast<Handle*>(image+0x4b0e0c)==0,"native ownership gate still refuses another team's recycler");
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x4002;
+    ReticleEvent(nullptr);
+    Check(*reinterpret_cast<Handle*>(image+0x4b0e0c)==0,"dead or inactive recycler cannot become selectable");
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x2e8)=0x5002;
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x43c)=1;
+    ReticleEvent(nullptr);
+    Check(*reinterpret_cast<Handle*>(image+0x4b0e0c)==0,"native removal state still refuses recycler selection");
+    *reinterpret_cast<unsigned*>(fixtureRecyObj+0x43c)=0;
+    ReticleEvent(nullptr);
+    Check(*reinterpret_cast<Handle*>(image+0x4b0e0c)==fixtureRecy,"recycler selection recovers when its native state permits it");
     RestoreRecyclerCanSelect();
     Check(recyVtable[0x1d4/4]==image+0x156480 && reticleHook.Remove(),"restore recycler vtable and reticle observer");
     VirtualFree(recyVtable,0,MEM_RELEASE);VirtualFree(navVtable,0,MEM_RELEASE);VirtualFree(recyClass,0,MEM_RELEASE);
+    // The exact native renderer stack, including pushfd's four-byte shift.
+    unsigned char reticleStack[0x90]={};
+    vrv::engine185::Registers drawn={};
+    drawn.esp=static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(reticleStack)-4);
+    *reinterpret_cast<float*>(reticleStack+0x78)=976.0f;
+    *reinterpret_cast<float*>(reticleStack+0x14)=716.0f;
+    *reinterpret_cast<float*>(reticleStack+0x80)=50.0f;
+    *reinterpret_cast<unsigned*>(image+0x4b0e1c)=1;
+    ReticleDrawEvent(&drawn);
+    Check(reticleAnchor.valid && reticleAnchor.x==976 && reticleAnchor.y==716,
+        "native reticle uses rendered coordinates, including the owner's off-centre example");
+    *reinterpret_cast<float*>(reticleStack+0x78)=320.0f;
+    *reinterpret_cast<float*>(reticleStack+0x14)=240.0f;
+    ReticleDrawEvent(&drawn);
+    Check(reticleAnchor.x==320 && reticleAnchor.y==240,"a moving reticle updates on each draw");
+    *reinterpret_cast<float*>(reticleStack+0x80)=-1.0f;ReticleDrawEvent(&drawn);
+    Check(!reticleAnchor.valid,"behind-camera reticle is hidden");
+    *reinterpret_cast<float*>(reticleStack+0x80)=50.0f;
+    *reinterpret_cast<unsigned*>(image+0x4b0e1c)=1024;ReticleDrawEvent(&drawn);
+    Check(!reticleAnchor.valid,"missing sprite never falls back to screen centre");
+    reticleAnchor.Read(&drawn,1,100);
+    Check(reticleAnchor.Recent(250) && !reticleAnchor.Recent(251) && !reticleAnchor.Recent(99),
+        "stale or reversed-clock reticle sample is not reused");
+    reticleAnchor.Read(nullptr,1,100);
+    Check(!reticleAnchor.valid,"absent render registers are rejected");
+    vrv::engine185::EventHook anchorHook;
+    std::memcpy(image+vrv::engine185::ReticleDrawRva,vrv::engine185::ReticleDrawBytes,sizeof(vrv::engine185::ReticleDrawBytes));
+    Check(anchorHook.Install(module,vrv::engine185::ReticleDrawRva,vrv::engine185::ReticleDrawBytes,
+        sizeof(vrv::engine185::ReticleDrawBytes),ReticleDrawEvent) && anchorHook.Remove(),
+        "reticle draw observer installs reversibly at the reviewed instruction boundary");
+    fixtureHitmark=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    image[0x326e78+9]=0xc9;
+    vrv::messages::Jump(image+0x326e78+10,reinterpret_cast<void*>(&FindCaption));
+    Check(Vrv185IFaceSetPosition("|VrvHitmark",900,640),"production adapter moves only its own hitmarker control");
+    Check(*reinterpret_cast<int*>(fixtureHitmark+0x12c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x130)==640 &&
+        *reinterpret_cast<int*>(fixtureHitmark+0x14c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x150)==640,
+        "actual reviewed native SetPosition updates current/default physical pixels with the x86 thiscall ABI");
+    Check(!Vrv185IFaceSetPosition("|CommandPanel",900,640),"reticle position adapter cannot move unrelated HUD controls");
+    VirtualFree(fixtureHitmark,0,MEM_RELEASE);fixtureHitmark=nullptr;
     VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
     std::printf("PASS: %d public-engine event, damage and shot ABI checks.\n",checks);
     return 0;

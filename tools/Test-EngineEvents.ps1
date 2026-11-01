@@ -1,14 +1,15 @@
 <# Execute public-engine event adapters and x86 register preservation. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot,[string]$ApiSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) {(Resolve-Path -LiteralPath $SourceRoot).Path} else {Split-Path $PSScriptRoot -Parent}
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-engine-events-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $source=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/EngineApi.cpp'))
-    $implementation=foreach($name in @('DamageEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent')) {
+    $apiPath=if($ApiSource) {(Resolve-Path -LiteralPath $ApiSource).Path} else {Join-Path $repo 'src/shared/EngineApi.cpp'}
+    $source=[IO.File]::ReadAllText($apiPath)
+    $implementation=foreach($name in @('DamageEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent','ReticleDrawEvent','Vrv185IFaceSetPosition','Vrv185GetReticleScreenPosition')) {
         $match=[regex]::Match($source,'(?s)(?:void __cdecl|void|int|bool __fastcall|bool) '+$name+'\(.*?\n\}')
         if(-not $match.Success) {throw "Production event observer missing: $name"}
         $match.Value

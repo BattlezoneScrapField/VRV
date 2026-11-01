@@ -101,10 +101,15 @@ void Scan() {
     // Native file system indexes once per mount; rescan is an explicit user action.
     if(!S().voices.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
 }
-void DefaultMapping() {
-    std::istringstream in(Read(S().folder/L"mapping.txt"));std::string line;
-    while(std::getline(in,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();const auto p=line.find('=');if(p==std::string::npos)continue;
-        const int e=EventOf(line.substr(0,p));const auto name=line.substr(p+1);if(e>=0&&SafeSound(name))S().config.rules[e].sound=name;}
+void DefaultMapping(bool onlyMissing=false) {
+    for(const wchar_t*file:{L"mapping.txt",L"suggested-mapping.txt"}) {
+        std::istringstream in(Read(S().folder/file));std::string line;
+        while(std::getline(in,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();const auto p=line.find('=');if(p==std::string::npos)continue;
+            const int e=EventOf(line.substr(0,p));const auto name=line.substr(p+1);
+            if(e>=0 && SafeSound(name) && (!onlyMissing || S().config.rules[e].sound.empty()))S().config.rules[e].sound=name;
+        }
+        onlyMissing=true; // The user's mapping always takes precedence over suggestions.
+    }
     if(S().config.rules[MonsterSpree].sound.empty())S().config.rules[MonsterSpree].sound=S().config.rules[Monster].sound;
 }
 void Trace(const Kill &k,const Decision &d) {
@@ -183,6 +188,7 @@ std::vector<Row> Rows() {
         if(s.section==4) {const auto voice=std::find_if(s.voices.begin(),s.voices.end(),[&](const Voice&v){return v.name==r.sound;});
             rows.push_back({"sound","Local sound file",r.sound.empty()?"(none)":voice==s.voices.end()?"missing: "+r.sound:voice->label});rows.push_back({"r.volume","Event volume %",std::to_string(r.volume),0,100,5});
             rows.push_back({"preview","Preview selected voice",Names[s.event]});rows.push_back({"scan","Rescan local PCM cache",std::to_string(s.voices.size())+" valid files"});
+            rows.push_back({"fillmapping","Fill empty event mappings","Keep existing choices"});
             rows.push_back({"text","Event text (editable in settings.txt)",r.text});}
         if(s.section==5){rows.push_back({"simulate","Simulate qualifying kill","Isolated counters"});rows.push_back({"preview","Preview selected event",Names[s.event]});
             rows.push_back({"arbitrate","Preview all competing tiers","Isolated queue"});rows.push_back({"reset","Reset counters / stop voices","Reset"});rows.push_back({"reload","Reload edited settings.txt","Reload"});}
@@ -229,6 +235,7 @@ void Action(int row,int direction) {
     else if(k=="defaults"){s.config=Config();DefaultMapping();EvidenceReset();s.status="Defaults restored; Master OFF.";SaveNow();}
     else if(k=="reset"){EvidenceReset();s.traceBudget=200;s.synthetic=0;s.status="Counters and queues reset; voices stopped.";}
     else if(k=="scan"){Stop();Scan();s.status=std::to_string(s.voices.size())+" valid local voices; original sources untouched.";}
+    else if(k=="fillmapping"){DefaultMapping(true);Changed();s.status="Empty event mappings filled; existing choices retained.";}
     else if(k=="preview" || k=="arbitrate") {Config c=s.config;c.enabled=true;for(auto&r:c.rules)r.enabled=true;
         if(k=="preview")Enqueue(s.previewQueue,c,{static_cast<Event>(s.event),0,GetTime(),GetTime()+c.rules[s.event].delay,c.rules[s.event].priority});
         else for(int e=0;e<EventCount;++e)Enqueue(s.previewQueue,c,{static_cast<Event>(e),0,GetTime(),GetTime()+c.rules[e].delay,c.rules[e].priority});

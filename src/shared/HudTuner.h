@@ -240,10 +240,12 @@ static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH +
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 5;
-static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams, view", "Start-up", "Satellite" };
+static const int kPAGES = 6;
+static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams, view", "Start-up", "Satellite", "Hitmarks" };
 static const int kTAB_BASE = 40000;
-static const int kTAB_X = 362, kTAB_PITCH = 66, kTAB_W = 64;
+// Six tabs between the slots (the last Save/Load ends at 356) and Close
+// (694): 55 units a place, its frame 53.
+static const int kTAB_X = 360, kTAB_PITCH = 55, kTAB_W = 53;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
 static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
 static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }

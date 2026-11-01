@@ -15,6 +15,8 @@
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
+#include "HitmarkerHost.h"
+#include "AnnouncerHost.h"
 #include "IFaceText.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
@@ -38,6 +40,7 @@ struct State
 	int line = -1, button = 0;     // the picked button: its line (kLINES) and place
 	int held[5] = {};              // ticks the arrows and Enter have been down
 	bool backDown = false;
+	int hitLinkPicked = 0;
 	Values mine;                   // the player's (VRV-prefs.txt)
 	float game[kLINE_COUNT] = {};  // the game's own values (the view's as this game's first mission found them)
 	Look now = {};                 // the look this mission's HUD was made with
@@ -142,6 +145,11 @@ void ApplyTeams(const State &s)
 		SetTeamColor(t, clamp(c[0] + shift), clamp(c[1] + shift), clamp(c[2] + shift));
 	}
 }
+// The hitmarker's settings into the mission (Hitmarker.h): its page's
+// values are presentation only, and the host makes their files again when a
+// size, a gap, a stroke or a colour has changed.
+void ApplyHitmarkers(const State &s) { vrv::hitmarker::SetSettings(vrv::hitmarker::SettingsFromValues(s.mine)); }
+
 void ApplyWave(const State &s)
 {
 	::SetExplosionWaveTuning(
@@ -279,11 +287,11 @@ int AdoptMenu(State &s)
 	if(!DoesFileExist("vrv_heal_vars.cfg") || IFace_GetInteger(kMENU_SHOWN) != 1 || IFace_GetInteger(kMENU_MADE) != MenuMark()) return 0;
 	IFace_SetInteger(kMENU_SHOWN, 0);
 	int changed = 0;
-	bool teams = false, wave = false, ramp = false;
+	bool teams = false, wave = false, ramp = false, hit = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
-		if(IsPreset(l)) continue;
+		if(IsPreset(l) || !strcmp(l.key, vrv::hitmarker::kKEY_PREVIEW)) continue;
 		const int now = IFace_GetInteger(MenuVar(i).c_str()), was = IFace_GetInteger(MenuWas(i).c_str());
 		const float v = MenuValue(l, now);
 		if(now == was || !(v >= l.low && v <= l.high)) continue;
@@ -296,6 +304,7 @@ int AdoptMenu(State &s)
 			else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		}
 		else if(l.target == kTEAMS) teams = true;
+		else if(l.target == kHIT) hit = true;
 		IFace_SetInteger(MenuWas(i).c_str(), now);
 		VrvLog("Settings: main menu Options: %s %d -> %d", l.key, was, now);
 		++changed;
@@ -303,6 +312,7 @@ int AdoptMenu(State &s)
 	if(teams) ApplyTeams(s);
 	if(wave) ApplyWave(s);
 	if(ramp) ApplyViewRamp(s);
+	if(hit) ApplyHitmarkers(s);
 	return changed;
 }
 
@@ -504,6 +514,24 @@ void Press(State &s, int line, int button)
 				status = Said("Drag button -> %s: short RMB click orders; RMB drag >= Drag start px pans with zero move order.", ValueText(s, line).c_str());
 		}
 	}
+	else if(l.target == kHIT)
+	{
+		const float v = Pressed(l, ValueOf(s.mine, line), button);
+		if(!strcmp(l.key, vrv::hitmarker::kKEY_PREVIEW))
+		{
+			// A preview is shown at once and kept out of the profile: the
+			// line stays Off so that the same button previews again.
+			if(v > 0.0f) vrv::hitmarker::Preview((vrv::hitmarker::Kind)((int)v - 1));
+			status = Said("Hitmarker preview: %s, shown around the reticle now (no damage, nothing kept).", kSETS[l.set].labels[button]);
+		}
+		else
+		{
+			Put(s, line, v);
+			Store(s.mine);
+			ApplyHitmarkers(s);
+			status = Said("%s: %s -> %s now (hitmarkers; VRV-prefs.txt).", l.label, was.c_str(), ValueText(s, line).c_str());
+		}
+	}
 	else
 	{
 		Put(s, line, Pressed(l, ValueOf(s.mine, line), button));
@@ -516,7 +544,7 @@ void Press(State &s, int line, int button)
 // A line, every line of the page (-1), or every line on all pages (-2), as the game has it.
 void Reset(State &s, int only)
 {
-	bool look = false, start = false, teams = false, wave = false, ramp = false;
+	bool look = false, start = false, teams = false, wave = false, ramp = false, hit = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -534,9 +562,11 @@ void Reset(State &s, int only)
 			else if(IsViewRamp(l)) ramp = true;
 			else if(!IsSat(l)) IFace_SetFloat(l.key, s.game[i]);
 		}
+		else if(l.target == kHIT) hit = true;
 		else start = true;
 	}
 	Store(s.mine);
+	if(hit) ApplyHitmarkers(s);
 	if(teams) ApplyTeams(s);
 	if(wave) ApplyWave(s);
 	if(ramp) ApplyViewRamp(s);
@@ -554,6 +584,8 @@ void ShowPick(State &s)
 }
 int Act(State &s, int code)
 {
+	if(code == 52000) { vrv::announcer::Open(); return kSTAY; }
+	if(code == 52001) { vrv::hitmarker::EditorOpen(); return kSTAY; }
 	if(const int tab = hudtune::TabOf(code); tab >= 0) return tab;
 	if(code == kCLOSE_CODE) return kHIDE;
 	if(code == kRESET_BASE) { Reset(s, -1); return kSTAY; }
@@ -616,6 +648,7 @@ void Restore()
 	}
 	ApplyWave(s);
 	ApplyViewRamp(s);
+	ApplyHitmarkers(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
 	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))
 		ApplyTeams(s);
@@ -664,6 +697,20 @@ int Keyboard(const hudtune::Keys &k)
 	for(int i = 0; i < 5; ++i) act[i] = hudtune::Repeats(down[i], s.held[i]);
 	Pick(s);
 	if(s.line < 0) return kSTAY;
+	if(s.page == 5 && s.hitLinkPicked)
+	{
+		if(act[4]) {const int picked=s.hitLinkPicked;s.hitLinkPicked=0;if(picked==1)vrv::hitmarker::EditorOpen();else vrv::announcer::Open();return kSTAY;}
+		if(act[1] && s.hitLinkPicked==1){s.hitLinkPicked=2;SetStatus("Announcer >>: Enter opens announcer settings.");return kSTAY;}
+		if(act[0] && s.hitLinkPicked==2){s.hitLinkPicked=1;SetStatus("Hitmarker studio >>: Enter edits weapon profiles, geometry, colours and animation.");return kSTAY;}
+		if(act[0] || act[1]) s.hitLinkPicked=0;
+		else return kSTAY;
+	}
+	else if(s.page == 5 && act[1] && s.line == kLINE_COUNT-1)
+	{
+		s.hitLinkPicked=1;
+		SetStatus("Hitmarker studio >>: Enter edits weapon profiles, geometry, colours and animation.");
+		return kSTAY;
+	}
 	if(act[0] || act[1])
 	{
 		// The page's lines in the table's order, round.
@@ -724,6 +771,16 @@ float LiveValue(const char *key)
 	const State &s = Current();
 	if(!s.restored) return kLINES[idx].game;
 	return ValueOf(s.mine, idx);
+}
+void SaveHitmarkers(const hitmarker::Settings&s)
+{
+	State&state=Current();
+	const struct {const char*key;int value;} fields[]={
+		{hitmarker::kKEY_SIZE,s.size},{hitmarker::kKEY_GAP,s.gap},{hitmarker::kKEY_STROKE,s.stroke},
+		{hitmarker::kKEY_NORMAL,s.colour[0]},{hitmarker::kKEY_HEAVY,s.colour[1]},{hitmarker::kKEY_KILL,s.colour[2]},
+		{hitmarker::kKEY_ANIMATE,s.animate?1:0}};
+	for(const auto&f:fields)Put(state,LineOf(f.key),static_cast<float>(f.value));
+	Store(state.mine);
 }
 
 } }

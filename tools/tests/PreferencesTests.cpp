@@ -127,6 +127,12 @@ static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and 
 namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
 static int crosshairBegins=0,crosshairUpdates=0; // CrosshairHost.h: the crosshair pack for the next start
 namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; } static void Update() { ++crosshairUpdates; } } }
+static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its window (Hitmarker.h)
+namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
+static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
+namespace vrv { namespace announcer {
+static void Begin(){++announcerBegins;}static void Update(){++announcerUpdates;}static void Release(){++announcerReleases;}
+} }
 static int extrasBegins=0,extrasUpdates=0; // ExtrasHost.h: the extras for the next start
 namespace vrv { namespace extras { static void Begin() { ++extrasBegins; } static void Update() { ++extrasUpdates; } } }
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
@@ -312,7 +318,8 @@ int main(int argc,char **argv) {
         Check(hudKey==0,"no keys, no Ctrl+.");
         {
             // T-501: the boxes' switches at every UI tick, network games too (the scoreboard is theirs).
-            const int before=boxUpdates,crosshairBefore=crosshairUpdates,extrasBefore=extrasUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            const int before=boxUpdates,crosshairBefore=crosshairUpdates,extrasBefore=extrasUpdates,annBefore=announcerUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            Check(announcerUpdates==annBefore+2,"announcer presentation advances in both local and network UI ticks");
             Check(boxUpdates==before+2,"the UI tick takes the objective box's and the scoreboard's switches, network games too");
             Check(crosshairUpdates==crosshairBefore+2,"the UI tick takes the crosshair pack (T-499), network games too");
             Check(extrasUpdates==extrasBefore+2,"the UI tick takes the extras (T-497), network games too");

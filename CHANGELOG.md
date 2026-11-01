@@ -7,6 +7,13 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Hitmarker studio: independent weapon/category styles, arm lengths, gap,
+  thickness, colours and five animations with moving tips during continuous
+  hits. Fix overlapping red frames and cached textures after colour changes.
+- Deployed turrets hold their trigger when a friendly craft or intervening
+  building screens the target. Stationary fire no longer forces five seconds
+  of shots into a blocked lane before trying an exposed target.
+
 - Classic `ordin_a.wav` destruction sound now passes as a spatial sound wave:
   a faster, higher attack and a slower, lower, fading tail (T-519).
 

@@ -1,5 +1,6 @@
 #ifndef VRV_WORKSHOP_BOOTSTRAP_H
 #define VRV_WORKSHOP_BOOTSTRAP_H
+#include <map>
 #include <string>
 // In-process projection is opt-in through the native bundle's manifest.
 // False means the clean base stream remains active. Never launches a process.
@@ -28,4 +29,7 @@ void FollowTargetView();
 // A cfg of up to 1 KB run now through the mission's mount file (the engine
 // sees only files its streams indexed); false without a runtime session.
 bool ExecRuntimeCfg(const std::string& Text);
+// The hitmarker's files again (Hitmarker.h, HitmarkerHost.cpp): a stream of
+// their own over the mission's, executed now; false without a session.
+bool MountHitmarkerFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
 #endif

@@ -165,6 +165,11 @@ static int standFire=0;
 static Handle targetOf[4096];
 static Handle GetTarget(Handle h) {return targetOf[h];}
 static void FireAt(Handle h,Handle target,bool) {++standFire;targetOf[h]=target;}
+struct VehicleControls {char fire=0;};
+static std::set<Handle> fireHeld;
+static void SetControls(Handle h,const VehicleControls&controls,unsigned long mask) {
+    if(mask==(1UL<<8) && !controls.fire)fireHeld.insert(h);
+}
 static void Defend2(Handle h,Handle who,int) { objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
 static void SetCommand(Handle h,int cmd,int,Handle) { objects[h].cmd=cmd; }
@@ -447,6 +452,29 @@ int main() {
     objects[2].cmd=CMD_GO; objects[2].where=Vector(-400,0,-300);
     d.m_Turn+=d.m_TPS; d.UpdateTurret(0,10);
     Check(d.m_Turret[0].job==TURRET_NONE,"a Go To far elsewhere is the player's and ends the job at once");
+    // T-161: shot on its way, a turret stops where it is and deploys there
+    // instead of driving on through the fire to its post.
+    Reset(d);
+    Check(d.StartBaseTurret(2,40),"a new turret takes a post to drive to");
+    {
+        const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
+        const Vector onTheWay(0.5f*post.x,0,0.5f*post.z);
+        objects[2].pos=onTheWay; objects[2].cmd=CMD_GO; objects[2].where=post;
+        d.m_Turret[0].orderCmd=CMD_GO; d.m_Turret[0].shotSeen=0;
+        d.UpdateTurret(0,10);
+        Check(fabsf(d.m_Turret[0].x-post.x)<0.01f&&fabsf(d.m_Turret[0].z-post.z)<0.01f,
+            "an unhurt turret keeps driving to its post");
+        objects[9].team=2; objects[9].pos=Vector(onTheWay.x+60.0f,0,onTheWay.z);
+        shotAt[2]=1; shooterOf[2]=9;
+        d.UpdateTurret(0,10);
+        Check(fabsf(d.m_Turret[0].x-onTheWay.x)<0.01f&&fabsf(d.m_Turret[0].z-onTheWay.z)<0.01f,
+            "shot on its way, the turret takes the ground it stands on as its post");
+        Check(objects[2].cmd!=CMD_GO,"the dig-in stops the drive at once");
+        objects[2].where=post; d.m_Turn+=10; d.UpdateTurret(0,10);
+        Check(objects[2].cmd!=CMD_GO,"the dug-in turret does not drive on to the old post");
+        d.m_Turn+=20*10; d.UpdateTurret(0,10);
+        Check(objects[2].deployed,"the dug-in turret deploys where it stopped");
+    }
     Reset(d);
     Check(d.StartBaseTurret(2,40),"a new turret takes perimeter Defend again");
     objects[2].cmd=CMD_GO; objects[2].where=Vector(objects[2].pos.x+25,0,objects[2].pos.z);
@@ -1593,7 +1621,7 @@ int main() {
         d.m_NumSoft=2;d.m_Soft[0]={6,1,objects[6].pos,false};d.m_Soft[1]={7,2,objects[7].pos,false};
         d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,false};targetOf[2]=4;
         const int start=d.m_Turn;d.UpdateTurret(0,10);d.m_Turn=start+49;d.UpdateTurret(0,10);
-        Check(targetOf[2]==4,"stationary turret retains its target during the five-second aiming grace");
+        Check(targetOf[2]==7,"a screened current target yields immediately to an exposed target, without five seconds of wasted fire");
         d.m_Turn=start+50;d.UpdateTurret(0,10);
         Check(targetOf[2]==7,"after five seconds without a hit a turret selects the exposed hostile building instead of a screened target");
         Check(turret.job==TURRET_ON_STATION&&turret.pool==3&&objects[2].deployed&&objects[2].cmd!=CMD_GO,
@@ -1641,6 +1669,31 @@ int main() {
         const auto first=targets(false),second=targets(true);
         Check(first==second,"production Execute assigns identical fire targets with reversed peer registries");
         Check(first[0]!=4&&first[1]!=4&&first[0]!=first[1],"deployed turrets share reachable alternatives instead of all fixing on the same blocked unit");
+    }
+    {
+        Reset(d);auto&t=d.m_Turret[0];t.job=TURRET_ON_STATION;t.pool=3;
+        objects[2].deployed=true;objects[2].weaponRange=200;objects[4].pos=Vector(150,0,0);objects[4].cls="CLASS_WINGMAN";
+        objects[6].team=1;objects[6].cls="CLASS_BUILDING";objects[6].pos=Vector(75,0,0);
+        d.m_NumSoft=1;d.m_Soft[0]={6,1,objects[6].pos,false};d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,false};targetOf[2]=4;
+        const int fired=standFire;d.StationFire(0,10);
+        Check(standFire==fired,"a newly acquired target behind a friendly building never gets forced fire during the five-second grace period");
+        t.job=TURRET_NONE;d.m_NextTick=d.m_Turn+1000;fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.count(2)!=0,"autonomous turret without a VRV job holds its trigger behind a friendly building");
+        Check(targetOf[2]==4 && objects[2].deployed,"holding fire preserves native target and deployment");
+        objects[6].pos.z=80;fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.empty(),"a clear lane releases the trigger override without issuing an Attack order");
+        objects[6].pos=Vector(75,0,0);objects[6].cls="CLASS_WINGMAN";objects[6].team=3;
+        d.m_NumSoft=0;d.m_NumFoes=2;d.m_Foe[1]={6,3,objects[6].pos,false};
+        fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.count(2)!=0,"allied craft crossing a turret's lane also holds fire");
+        objects[2].cmd=CMD_ATTACK;objects[2].who=4;fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.count(2)!=0 && objects[2].who==4,"explicit Attack orders retain their target while the friendly-fire gate holds the trigger");
+        objects[6].pos.y=-50;fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.empty(),"an allied craft below the firing line does not block it");
+        objects[6].pos=Vector(200,0,0);fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.empty(),"an ally beyond the target cannot block the segment");
+        objects[6].pos=Vector(75,0,0);objects[6].team=2;fireHeld.clear();d.Execute(d.m_Turn+1,10);
+        Check(fireHeld.empty(),"intervening hostile craft is a legitimate shot, not a friendly-fire hold");
     }
     {
         const auto scanOrder=[&](bool reverse,bool coincident=false) {

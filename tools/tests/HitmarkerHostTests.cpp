@@ -1,0 +1,142 @@
+// Run the production observation/resolution bodies against an observable
+// health boundary, also executable against the T-553 source preimage.
+#include "Hitmarker.h"
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <vector>
+#include <set>
+using namespace vrv::hitmarker;
+struct Hit { int victim=0; long hpBefore=0, maxHp=0; float value=0; bool killed=false; };
+static const int kHITS=32;
+struct State {
+    Settings settings;
+    Style presented,rendered;
+    struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
+    std::map<std::string,Weapon> catalog;
+    Hit hits[kHITS]; int hitCount=0;
+    DamageTracker damage;
+    Timeline timeline;
+    bool started=true, offLogged=false;
+    bool ready=true,previewing=false;
+    bool previewPinned=false;float previewX=0,previewY=0;
+    float scale=2;
+    int reticleHalf=16;
+    std::string root="|VrvHitmark",shown;
+};
+static State state;
+static TargetKind fixtureTarget=kCOMBAT;
+[[maybe_unused]] static bool TargetEnabled(int) {return state.settings.targets[fixtureTarget];}
+static std::map<int,long> health;
+static std::vector<Kind> played;
+static bool network=false;
+static int world=0;
+static int menuEntered=0;
+[[maybe_unused]] static int IFace_GetInteger(const char*) {return menuEntered;}
+static float anchorX=960,anchorY=540;
+static bool anchorValid=true;
+static int controlX=0,controlY=0;
+static State &S() {return state;}
+static int GetCurWorld() {return world;}
+static bool Allowed() {return !network;}
+static bool LocalOwner(int owner) {return owner==1;}
+static bool Hostile(int owner,int victim) {return owner==1 && victim>=10;}
+static bool IsAround(int victim) {return health.count(victim)!=0;}
+static long GetCurHealth(int victim) {return health.at(victim);}
+static double GetTime() {return 10.0;}
+static void VrvLog(const char*,...) {}
+static void Note(const char*,Kind,int) {}
+static void NoteHit(Kind,int) {}
+static void Hide() {state.shown.clear();}
+static bool Vrv185GetReticleScreenPosition(float& x,float& y) {x=anchorX;y=anchorY;return anchorValid;}
+static bool Vrv185IFaceSetPosition(const char*,int x,int y) {controlX=x;controlY=y;return true;}
+static bool rootActive=false;
+static std::set<std::string> activeFrames;
+static bool IFace_IsActive(const char*) {return rootActive;}
+static void IFace_Activate(const char*name) {
+    if(state.root==name){rootActive=true;for(int k=0;k<3;++k)for(int f=0;f<8;++f)activeFrames.insert(state.root+"."+FrameControl(static_cast<Kind>(k),f));}
+    else activeFrames.insert(name);
+}
+static void IFace_Deactivate(const char*name) {activeFrames.erase(name);}
+static void HideFrames(){activeFrames.clear();state.shown.clear();}
+static bool PrepareStyle(const Style&style){state.presented=state.rendered=style;return true;}
+enum ObjectInfoType {Get_ODF,Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
+static std::vector<std::string> equipped;
+static std::map<int,std::string> sourceOdf;
+static std::map<std::string,std::pair<std::string,std::string>> definitions;
+static bool GetObjInfo(int h,ObjectInfoType info,char*out) {
+    std::string name;if(h==1 && info>=Get_Weapon0ODF && static_cast<size_t>(info-Get_Weapon0ODF)<equipped.size())name=equipped[info-Get_Weapon0ODF];
+    else if(info==Get_ODF && sourceOdf.count(h))name=sourceOdf[h];
+    strcpy_s(out,64,name.c_str());return !name.empty();
+}
+static bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,size_t size) {
+    const auto it=definitions.find(odf);if(it==definitions.end())return false;
+    strcpy_s(out,size,!strcmp(key,"ordName")?it->second.first.c_str():it->second.second.c_str());return true;
+}
+void ObserveDamage(int Owner,int Victim,long HpBefore,long MaxHp,float Value,int Source=0);
+namespace vrv { namespace satrts {static bool IsSatelliteActive() {return false;} } }
+static void Play(Kind kind) {played.push_back(kind);}
+#include "hitmarker_host_impl.inc"
+static int checks=0;
+static void Check(bool ok,const char* text) {++checks; if(!ok) {fprintf(stderr,"FAIL: %s\n",text); exit(1);}}
+static void Reset() {state=State();state.settings.enabled=true;health={{10,1000}};played.clear();network=false;world=0;anchorValid=true;menuEntered=0;rootActive=false;activeFrames.clear();equipped.clear();sourceOdf.clear();definitions.clear();}
+int main() {
+    Reset();
+    ObserveDamage(1,10,1000,1000,500);
+    ObserveDamage(1,10,500,1000,10);
+    health[10]=490; Resolve();
+    Check(played==std::vector<Kind>{kHEAVY},"production host must preserve a 50 percent hit followed by a 1 percent hit");
+    Reset();
+    ObserveDamage(1,10,1000,1000,250);
+    ObserveDamage(1,10,750,1000,250);
+    health[10]=500; Resolve();
+    Check(played==std::vector<Kind>{kNORMAL},"production host must not combine two 25 percent shots into heavy");
+    Reset();
+    ObserveDamage(1,10,1000,1000,100);
+    ObserveDamage(3,10,1000,1000,600);
+    health[10]=400; Resolve();
+    Check(played.empty(),"production host must not credit foreign damage after an absorbed local shot");
+    Reset(); ObserveDamage(1,10,1000,1000,100); ObserveKill(10,1); health.erase(10); Resolve();
+    Check(played==std::vector<Kind>{kKILL},"one local kill yields only one kill presentation");
+    Reset(); ObserveDamage(1,10,1000,1000,100); ObserveKill(10,3); health.erase(10); Resolve();
+    Check(played.empty(),"a foreign kill cannot resolve an outstanding local shot");
+    Reset(); ObserveDamage(1,10,1000,1000,100); health[10]=1000; Resolve();
+    Check(played.empty(),"zero effective damage is silent");
+    Reset(); network=true; ObserveDamage(1,10,1000,1000,500); health[10]=500; Resolve();
+    Check(played.empty(),"network callbacks cannot produce feedback");
+    Reset(); world=1; ObserveDamage(1,10,1000,1000,500); world=0; health[10]=500; Resolve();
+    Check(played.empty(),"prediction-world callbacks cannot produce feedback");
+    Reset(); state.settings.enabled=false; ObserveDamage(1,10,1000,1000,500); state.settings.enabled=true; health[10]=500; Resolve();
+    Check(played.empty(),"disabled observation cannot reappear after enabling");
+    for(int category=0;category<kTARGET_COUNT;++category) {
+        Reset();fixtureTarget=static_cast<TargetKind>(category);state.settings.targets[category]=false;
+        ObserveDamage(1,10,1000,1000,500);health[10]=500;ObserveKill(10,1);Resolve();
+        Check(played.empty(),"each disabled target category blocks both damage and kill feedback");
+        Reset();state.settings.targets[category]=true;
+        ObserveDamage(1,10,1000,1000,500);health[10]=500;Resolve();
+        Check(played==std::vector<Kind>{kHEAVY},"each enabled category retains legitimate damage feedback");
+    }
+    Reset();Trigger(state.timeline,kNORMAL,10.0);anchorX=976;anchorY=716;Show();
+    const int half=BoxPixels(state.settings,state.reticleHalf,state.scale)/2;
+    Check(controlX==976-half && controlY==716-half,"production Show centers the X on the rendered reticle");
+    Check(activeFrames==std::set<std::string>{state.root+".N0"},"parent activation must leave exactly one normal frame, never the red kill frames");
+    anchorX=320;anchorY=240;Show();
+    Check(controlX==320-half && controlY==240-half,"the existing frame follows a moving reticle without another damage event");
+    anchorValid=false;Show();
+    Check(state.shown.empty(),"missing reticle hides the mark rather than pinning it to screen centre");
+    Reset();Trigger(state.timeline,kNORMAL,10.0);Show();menuEntered=1;Show();
+    Check(state.shown.empty(),"native render-follow cannot reactivate a mark over the Escape menu");
+    Reset();equipped={"gmini"};definitions["gmini"]={"mini","GUN"};sourceOdf[77]="mini.odf";state.settings.profiles.categories[Gun].custom=true;
+    state.settings.profiles.categories[Gun].style.colour[0]=4;
+    ObserveDamage(1,10,1000,1000,100,77);health[10]=900;Resolve();
+    Check(state.presented.colour[0]==4,"production resolution chooses the damaging weapon category's colour");
+    Reset();equipped={"grocket","gmini"};definitions["grocket"]={"rocket","ROCK"};definitions["gmini"]={"mini","GUN"};CatalogWeapons(1);
+    equipped={"gmini"};sourceOdf[77]="rocket.odf";
+    const auto delayed=DamageWeapon(1,77);
+    Check(delayed.odf=="grocket" && delayed.category==Rocket,"delayed projectile uses the catalogued original weapon after the equipped gun changes");
+    equipped={"grocket2"};definitions["grocket2"]={"rocket","ROCK"};
+    Check(DamageWeapon(1,77).odf.empty() && DamageWeapon(1,77).category==Rocket,"shared ordnance falls back to its common category rather than choosing an arbitrary weapon");
+    equipped={"gcannon"};definitions["gcannon"]={"rocket","CANN"};
+    Check(DamageWeapon(1,77).category==UnknownWeapon,"ambiguous cross-category ordnance uses the explicit unknown profile");
+    printf("PASS: %d production hitmarker host checks.\n",checks);
+}

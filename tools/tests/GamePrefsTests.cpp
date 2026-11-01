@@ -52,7 +52,13 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 64, "64 lines, and none for another key");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 80, "80 lines, and none for another key");
+	for(int i=0;i<vrv::hitmarker::kTARGET_COUNT;++i) {
+		const int index=LineOf(vrv::hitmarker::kTARGET_KEYS[i]);
+		Check(index>=0 && kLINES[index].target==kHIT && kLINES[index].kind==kSWITCH &&
+			kLINES[index].page==5 && kLINES[index].column==1 && kLINES[index].row==i+3 && kLINES[index].game==1,
+			"every target category is an independent saved switch on the Hitmarks page");
+	}
 	int line = 0, button = 0;
 	Check(Decode(Code(3, 5), line, button) && line == 3 && button == 5 && !Decode(Code(0, 14), line, button) && !Decode(0, line, button) &&
 		!Decode(kLINE_COUNT * kBUTTONS_MAX + 1, line, button), "a button's code gives its line and place, no other");

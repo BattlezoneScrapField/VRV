@@ -4,6 +4,8 @@
 #include "ClassicAudioHost.h"
 #include "CrosshairHost.h"
 #include "GaugeHud.h"
+#include "HitmarkerHost.h"
+#include "AnnouncerHost.h"
 #include "HudTunerHost.h"
 #include "ProfilePath.h"
 #include "TargetHud.h"
@@ -490,6 +492,23 @@ struct TargetBars {
     std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
 };
 TargetBars targetBars;
+// The hitmarker's own files (HitmarkerHost.cpp): the mission's in its stream,
+// and later generations over it as the player changes their settings.
+struct HitmarkerStream {
+    std::string stream;
+    std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
+};
+HitmarkerStream hitmarkers;
+void ExecMount(const std::string& text);
+void DropHitmarker()
+{
+    if(!hitmarkers.stream.empty() && activeRuntimeSession) {
+        try { ExecMount("ConfigureFileSystem() { SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+hitmarkers.stream+"\"); }"); }
+        catch(const std::exception& error) { VrvLog("Hitmarker: its stream stays (%s); its files too",error.what()); }
+    }
+    for(auto& session:hitmarkers.sessions) session->RemoveFilesOnRelease();
+    hitmarkers=HitmarkerStream();
+}
 bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
 {
     return a.widthMult==b.widthMult && a.heightMult==b.heightMult && a.xMult==b.xMult && a.xDiff==b.xDiff && a.yMult==b.yMult && a.yDiff==b.yDiff;
@@ -583,6 +602,32 @@ void FollowTargetView()
     } catch(const std::exception& error) {
         targetBars.state=0;
         VrvLog("Target HUD: the bars stay where they were until the next mission (%s)",error.what());
+    }
+}
+
+bool MountHitmarkerFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation)
+{
+    if(!activeRuntimeSession) return false;
+    try {
+        const std::string stream="vrv_hitmarkers"+std::to_string(Generation);
+        std::vector<std::string> names;
+        for(const auto& file:Files) names.push_back(file.first);
+        hitmarkers.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),names));
+        auto& session=*hitmarkers.sessions.back();
+        session.RetainFiles();
+        for(const auto& file:Files) WriteFile(session.Path()/file.first,file.second);
+        std::string mount="ConfigureFileSystem() { ";
+        if(!hitmarkers.stream.empty()) mount+="SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+hitmarkers.stream+"\"); ";
+        mount+="ConfigureStream(\""+stream+"\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+session.Path().filename().string()+
+            "\"); AddStream(\"vrv_runtime\"); } SetActiveStream(\""+stream+"\"); }";
+        ExecMount(mount);
+        hitmarkers.stream=stream;
+        if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new hitmarker file is not found");
+        IFace_ExecScaled(Cfg.c_str(),false);
+        return true;
+    } catch(const std::exception& error) {
+        VrvLog("Hitmarker: the files could not be mounted (%s)",error.what());
+        return false;
     }
 }
 
@@ -728,6 +773,8 @@ bool PrepareWorkshopRuntimeData()
             // The settings pages of Ctrl+. and their preview's groups (GamePrefs.h).
             projected.emplace(kPREFS_MOUNT,MountText("// VRV: written again with the settings pages' preview groups (GamePrefsHost.cpp).",kPREFS_MOUNT_BYTES));
             projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg());
+            projected.emplace("vrv_announcer.cfg",vrv::announcer::PanelConfig());
+            projected.emplace("vrv_hiteditor.cfg",vrv::hitmarker::EditorPanelConfig());
             targetBars.built=targetBars.seen=settings;
             const int step=IFace_GetInteger("options.graphics.gameuiscale");
             const float launch=LaunchHudScale();
@@ -738,6 +785,13 @@ bool PrepareWorkshopRuntimeData()
             const bool ownBars=DoesFileExist("bzgame_weapon.cfg") && vrv::hud::StatusBars(ReadResource("bzgame_weapon.cfg"),bars);
             for(auto& file:vrv::hud::GaugeHudFiles(scale,ownBars?&bars:nullptr)) projected.emplace(std::move(file));
             for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
+            // The hitmarker (Hitmarker.h): its window and frames for the
+            // player's settings and the reticle this mission draws. Off by
+            // default, the files are there all the same (the settings page
+            // turns it on without a restart).
+            const int hitReticle=vrv::hitmarker::ReticleHalfUnits(vrv::hitmarker::ReticlePercent());
+            for(auto& file:vrv::hitmarker::Files(vrv::hitmarker::SettingsFromProfile(),scale,hitReticle)) projected.emplace(std::move(file));
+            VrvLog("Native HUD: hitmarkers %s, a %d-unit reticle",vrv::hitmarker::SettingsFromProfile().enabled?"on":"off",hitReticle*2);
             VrvLog("Native HUD: jet and shield bands %s, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
                 ownBars?"by the HUD's own bars":"by the game's ring",view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
@@ -835,6 +889,7 @@ void ReleaseWorkshopRuntimeData()
     runtimeUiPending=false;
     if(!activeRuntimeSession) return;
     vrv::crosshair::ReleasePreview();
+    DropHitmarker();
     DropTargetBars();
     IFace_Deactivate("VrvEscapeRouter");
     if(DoesFileExist("vrv_runtime_source.cfg")) {

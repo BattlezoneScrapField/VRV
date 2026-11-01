@@ -1,13 +1,15 @@
 """Exercise real inventory/conversion with generated, redistributable PCM fixtures."""
 import hashlib
 import importlib.util
+import os
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 import wave
+from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("prepare_announcer", Path(__file__).parents[1] / "Prepare-Announcer.py")
+spec = importlib.util.spec_from_file_location("prepare_announcer", os.environ.get("VRV_ANNOUNCER_CONVERTER", Path(__file__).parents[1] / "Prepare-Announcer.py"))
 prepare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prepare)
 
@@ -72,6 +74,48 @@ class Assets(unittest.TestCase):
         row = prepare.prepare(self.source, self.output)["assets"][0]
         with wave.open(str(self.output / row["cache"]), "rb") as wav:
             self.assertEqual(wav.readframes(1), struct.pack("<h", 1000))
+
+    def test_verified_cache_skips_decode_and_rewrite(self):
+        self.wav("doublekill.wav", 1, 2, struct.pack("<h", 123))
+        first = prepare.prepare(self.source, self.output)
+        cache = self.output / first["assets"][0]["cache"]
+        stamp = cache.stat().st_mtime_ns
+        with patch.object(prepare, "pcm_samples", side_effect=AssertionError("unnecessary decoding")):
+            second = prepare.prepare(self.source, self.output)
+        self.assertEqual(first, second)
+        self.assertEqual(cache.stat().st_mtime_ns, stamp)
+
+    def test_corrupt_cache_rebuilt_but_source_never_rewritten(self):
+        source = self.wav("doublekill.wav", 1, 2, struct.pack("<h", 123))
+        original = source.read_bytes()
+        first = prepare.prepare(self.source, self.output)
+        cache = self.output / first["assets"][0]["cache"]
+        correct = cache.read_bytes()
+        cache.write_bytes(b"broken cached data")
+        prepare.prepare(self.source, self.output)
+        self.assertEqual(cache.read_bytes(), correct)
+        self.assertEqual(source.read_bytes(), original)
+
+    def test_folder_hints_and_suggestions_preserve_custom_mapping(self):
+        self.wav("clip.wav", 1, 2, struct.pack("<h", 123))
+        folder = self.source / "2_doublekill"
+        folder.mkdir()
+        (self.source / "clip.wav").rename(folder / "clip.wav")
+        self.output.mkdir()
+        (self.output / "mapping.txt").write_text("double=my_custom.wav\n")
+        manifest = prepare.prepare(self.source, self.output)
+        self.assertEqual(manifest["assets"][0]["category"], "double")
+        self.assertIn("double=vrv_ann_", (self.output / "suggested-mapping.txt").read_text())
+        self.assertEqual((self.output / "mapping.txt").read_text(), "double=my_custom.wav\n")
+
+    def test_rebuild_is_explicit_and_invalid_manifest_recovers(self):
+        self.wav("doublekill.wav", 1, 2, struct.pack("<h", 123))
+        prepare.prepare(self.source, self.output)
+        with patch.object(prepare, "pcm_samples", wraps=prepare.pcm_samples) as decoder:
+            prepare.prepare(self.source, self.output, rebuild=True)
+            self.assertEqual(decoder.call_count, 1)
+        (self.output / "manifest.json").write_text("not json")
+        self.assertEqual(prepare.prepare(self.source, self.output)["assets"][0]["status"], "ready")
 
 
 if __name__ == "__main__":

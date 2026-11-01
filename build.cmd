@@ -64,6 +64,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Engine
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-SatelliteRts.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ComBunker.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotFalling.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Hitmarker.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Announcer.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 
@@ -91,10 +93,10 @@ if /i "%CONFIG%"=="debug" (
 )
 
 set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\CpuTactics.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
-set "SRC_Strategy02=%SRC_Strategy02% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorTerrainTest.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp"
+set "SRC_Strategy02=%SRC_Strategy02% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorTerrainTest.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp"
 if "%VRV_DIRECT_SOURCE_MAPS%"=="1" set "SRC_Strategy02=%SRC_Strategy02% instant\InstantMission.cpp shared\Taunts.cpp"
 set "SRC_Instant=instant\InstantMain.cpp instant\InstantMission.cpp shared\CpuDirector.cpp shared\CpuTactics.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
-set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorTerrainTest.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp"
+set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorTerrainTest.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp"
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp"
 set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp"
 set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp"

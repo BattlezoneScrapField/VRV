@@ -108,6 +108,8 @@ $relativePaths = @(
 	'Data/Radar/vrv_radar_cyan.dds',
 	'Data/Radar/vrv_radar_ice.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
+	# Procedural VRV hit sounds (tools/New-HitmarkerSounds.py), not local voices.
+	'Data/hit_mark.wav', 'Data/hit_crit.wav', 'Data/hit_kill.wav',
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
 	'Data/Effects/vrv_jet_scion.odf',

@@ -11,6 +11,8 @@
 #include <iterator>
 #include <string>
 #include "GamePrefsHost.h"
+#include "AnnouncerHost.h"
+#include "HitmarkerHost.h"
 #include "HudCursor.h"
 #include "HudTuner.h"
 #include "HudTunerHost.h"
@@ -402,6 +404,29 @@ void Begin()
 
 void Update(const Keys &keys)
 {
+	if(vrv::hitmarker::EditorShown())
+	{
+		if(IFace_GetInteger("options.entered") != 0) vrv::hitmarker::EditorHide();
+		else {
+			vrv::hudcursor::Show(true);
+			int x=0,y=0,w=0,h=0;
+			while(vrv::hudcursor::TakeClick(x,y,w,h))vrv::hitmarker::EditorClick(x,y,w,h);
+			vrv::hitmarker::EditorKeyboard(keys);Current().keyDown=keys.toggle;return;
+		}
+	}
+	if(vrv::announcer::Shown())
+	{
+		if(IFace_GetInteger("options.entered") != 0) vrv::announcer::Hide();
+		else
+		{
+			vrv::hudcursor::Show(true);
+			int x=0,y=0,w=0,h=0;
+			while(vrv::hudcursor::TakeClick(x,y,w,h)) vrv::announcer::Click(x,y,w,h);
+			vrv::announcer::Keyboard(keys);
+			Current().keyDown=keys.toggle;
+			return;
+		}
+	}
 	State &s = Current();
 	const bool keyDown = keys.toggle;
 	if(!s.restored)

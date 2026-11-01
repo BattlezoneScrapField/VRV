@@ -30,6 +30,8 @@ static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stag
 // WorkshopBootstrap: the target bars' own stream, when the HUD layout panel moved them.
 static bool barsMounted=false;
 static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars"); barsMounted=false;}
+static bool hitmarkerMounted=false;
+static void DropHitmarker() {if(hitmarkerMounted) executed.emplace_back("drop-hitmarker"); hitmarkerMounted=false;}
 // WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
 static bool playerColours=false;
 static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
@@ -105,6 +107,11 @@ int main() {
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"drop-crosshair-preview","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "crosshair preview stream goes before target bars and mission files (T-505)");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;hitmarkerMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "hitmarker stream goes before target bars and mission files");
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

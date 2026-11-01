@@ -32,6 +32,14 @@ static void AddKills(Handle h,int delta) {objects[h].kills+=delta;}
 static void AddDeaths(Handle h,int delta) {objects[h].deaths+=delta;}
 static int GetKills(Handle h) {return objects[h].kills;}
 static int GetCurWorld() {return world;}
+namespace vrv { namespace hitmarker {
+static int killedVictim=0, killedBy=0;
+static void ObserveKill(int victim,int killer) {killedVictim=victim;killedBy=killer;}
+} }
+namespace vrv { namespace announcer {
+static int victimObserved=0,killerObserved=0;static bool snipeObserved=false;
+static void ObserveKill(int victim,int killer,bool sniped=false){victimObserved=victim;killerObserved=killer;snipeObserved=sniped;}
+} }
 static const char *GetPlayerName(Handle) {return "player";}
 static void AddToMessagesBox(const char *) {}
 static void NoteGameoverByKillLimit(Handle) {}
@@ -50,6 +58,13 @@ static void Check(bool good,const char *why) {++checks;if(!good){++failures;std:
 static void Reset() {for(auto &o:objects)o=Object();objects[1].player=true;odf={true,40};haveCfg=true;world=diagnostics=0;}
 int main() {
     Strategy02 mission;
+    Reset();objects[2].team=2;mission.ObjectKilled(2,1);
+    Check(vrv::hitmarker::killedVictim==2 && vrv::hitmarker::killedBy==1,
+        "authoritative kill forwards the exact victim and killer to cosmetic feedback");
+    Check(vrv::announcer::victimObserved==2 && vrv::announcer::killerObserved==1 && !vrv::announcer::snipeObserved,
+        "announcer observes the actual kill before mission scoring and respawn");
+    mission.ObjectSniped(2,1);
+    Check(vrv::announcer::snipeObserved,"announcer observes explicit snipe provenance");
     for(int team:{1,3,2}) {
         Reset();objects[2].team=team;objects[2].rawCost=INT_MAX;
         mission.DeadObject(2,1,false,true);

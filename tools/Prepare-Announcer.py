@@ -16,11 +16,15 @@ import wave
 from pathlib import Path
 
 SCHEMA = 1
+CONVERSION = "pcm16-mono-average-v1; preserve rate/frames; no gain"
 EVENT_HINTS = {
     "firstblood": "firstblood", "doublekill": "double", "triplekill": "triple",
     "ultrakill": "ultra", "multikill": "multi", "monsterkill": "monster",
     "killingspree": "spree", "rampage": "rampage", "unstoppable": "unstoppable",
     "godlike": "godlike", "dominating": "domination", "humiliation": "death",
+    "quadrakill": "multi", "pentakill": "ultra", "hexakill": "monster",
+    "shutdown": "shutdown", "revenge": "revenge", "vengeance": "revenge",
+    "payback": "revenge", "retribution": "revenge", "teamkill": "teamkill",
 }
 
 
@@ -33,11 +37,37 @@ def pcm_samples(data: bytes, width: int) -> list[int]:
             for i in range(0, len(data), width)]
 
 
-def prepare(source: Path, output: Path) -> dict:
+def reusable(row: dict, cache: Path, digest: str) -> bool:
+    if row.get("status") != "ready" or row.get("sha256") != digest or cache.is_symlink():
+        return False
+    try:
+        if hashlib.sha256(cache.read_bytes()).hexdigest() != row.get("cache_sha256"):
+            return False
+        with wave.open(str(cache), "rb") as wav:
+            return (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes(), wav.getcomptype()) == (
+                1, 2, row.get("sample_rate"), row.get("frames"), "NONE")
+    except (OSError, wave.Error, EOFError):
+        return False
+
+
+def write_metadata(path: Path, text: str) -> None:
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(text, encoding="utf-8")
+    temp.replace(path)
+
+
+def prepare(source: Path, output: Path, *, rebuild: bool = False) -> dict:
     source, output = source.resolve(strict=True), output.resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("source and output trees must be disjoint")
     output.mkdir(parents=True, exist_ok=True)
+    previous = {}
+    try:
+        old = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        if old.get("schema") == SCHEMA and old.get("conversion") == CONVERSION:
+            previous = {row["path"]: row for row in old.get("assets", []) if isinstance(row, dict) and "path" in row}
+    except (OSError, ValueError, AttributeError):
+        pass
     assets, defaults, groups = [], {}, {}
     for path in sorted(source.rglob("*"), key=lambda p: p.relative_to(source).as_posix().casefold()):
         if not path.is_file():
@@ -47,10 +77,19 @@ def prepare(source: Path, output: Path) -> dict:
         original = path.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
         rel = path.relative_to(source).as_posix()
-        category = next((v for k, v in EVENT_HINTS.items() if k in path.stem.lower()), "unassigned")
+        category = next((v for k, v in EVENT_HINTS.items() if k in rel.lower()), "unassigned")
         row = dict(path=rel, sha256=digest, bytes=len(original), category=category,
                    licensing="unknown; local use only; not redistributable", status="unsupported")
         groups.setdefault(digest, []).append(rel)
+        cache_name = "vrv_ann_" + digest[:24] + "_pcm16m_v1.wav"
+        cache = output / cache_name
+        old_row = previous.get(rel, {})
+        if not rebuild and reusable(old_row, cache, digest):
+            row = dict(old_row, category=category, cache=cache_name)
+            assets.append(row)
+            if category != "unassigned":
+                defaults.setdefault(category, cache_name)
+            continue
         try:
             decoded = None
             if path.suffix.lower() != ".wav":
@@ -83,8 +122,6 @@ def prepare(source: Path, output: Path) -> dict:
                     for i in range(0, len(samples), channels)]
             if peak and not any(mono):
                 raise ValueError("complete channel cancellation; choose another source")
-            cache_name = "vrv_ann_" + digest[:24] + "_pcm16m_v1.wav"
-            cache = output / cache_name
             temp = cache.with_suffix(".tmp")
             with wave.open(str(temp), "wb") as wav:
                 wav.setparams((1, 2, rate, frames, "NONE", "not compressed"))
@@ -100,15 +137,17 @@ def prepare(source: Path, output: Path) -> dict:
         except (wave.Error, ValueError, EOFError, OSError, subprocess.SubprocessError) as exc:
             row.update(status="unreadable", error=str(exc))
         assets.append(row)
-    manifest = dict(schema=SCHEMA, conversion="pcm16-mono-average-v1; preserve rate/frames; no gain",
+    manifest = dict(schema=SCHEMA, conversion=CONVERSION,
                     assets=assets, duplicates=[v for v in groups.values() if len(v) > 1])
-    (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (output / "catalog.txt").write_text("".join(f"{a['cache']}={a['path']}\n" for a in assets if a["status"] == "ready"), encoding="utf-8")
+    write_metadata(output / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+    write_metadata(output / "catalog.txt", "".join(f"{a['cache']}={a['path']}\n" for a in assets if a["status"] == "ready"))
+    suggestions = "# VRV announcer mapping v1: event=cache filename (local only)\n" + "".join(
+        f"{key}={value}\n" for key, value in sorted(defaults.items()))
+    write_metadata(output / "suggested-mapping.txt", suggestions)
     # Existing user mappings survive repeated inventory/cache refreshes.
     mapping = output / "mapping.txt"
     if not mapping.exists():
-        mapping.write_text("# VRV announcer mapping v1: event=cache filename (local only)\n" +
-                           "".join(f"{key}={value}\n" for key, value in sorted(defaults.items())), encoding="utf-8")
+        write_metadata(mapping, suggestions)
     return manifest
 
 
@@ -116,7 +155,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--rebuild", action="store_true", help="rebuild even hash-verified compatible cache files")
     args = parser.parse_args()
-    result = prepare(args.source, args.output)
+    result = prepare(args.source, args.output, rebuild=args.rebuild)
     print(json.dumps(dict(assets=len(result["assets"]), ready=sum(a["status"] == "ready" for a in result["assets"]),
                           duplicates=len(result["duplicates"]), output=str(args.output))))

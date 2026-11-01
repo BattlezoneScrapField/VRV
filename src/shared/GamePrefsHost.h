@@ -5,6 +5,7 @@
 // (addon\LocalPrefs.ini). The HUD layout panel (HudTunerHost.cpp) runs them:
 // Ctrl+. shows the page last shown, a tab another page.
 #include "HudTuner.h"
+#include "Hitmarker.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -34,5 +35,6 @@ void Status(const char *text);
 void Refresh();
 // Current live value of a VRV setting key (falls back to kLINES default).
 float LiveValue(const char *key);
+void SaveHitmarkers(const hitmarker::Settings&settings);
 
 } }

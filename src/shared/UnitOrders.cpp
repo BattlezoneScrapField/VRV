@@ -23,6 +23,8 @@
 #include "EditorBrushHost.h"
 #include "HudTunerHost.h"
 #include "HudBoxesHost.h"
+#include "HitmarkerHost.h"
+#include "AnnouncerHost.h"
 #include "CrosshairHost.h"
 #include "ExtrasHost.h"
 #include "GamePrefsHost.h"
@@ -856,6 +858,10 @@ void UnitOrders::RefreshEscape(void)
 	}
 	// The objective box's and the scoreboard's switches for the next start (HudBoxes.h).
 	vrv::hudboxes::Update();
+	// The hitmarker: a mark outlives its turn, its settings' files and the
+	// menu's hiding (Hitmarker.h).
+	vrv::hitmarker::Update();
+	vrv::announcer::Update();
 	// The crosshair pack for the next start (Crosshair.h).
 	vrv::crosshair::Update();
 	// And the extras (Extras.h).
@@ -881,6 +887,7 @@ void UnitOrders::RefreshEscape(void)
 
 UnitOrders::~UnitOrders(void)
 {
+	vrv::announcer::Release();
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
 	vrv::editorbrush::Release(); // The editor's brush call as it was (EditorBrushHost.h).
 }
@@ -892,6 +899,8 @@ void UnitOrders::Init(void)
 	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
 	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
 	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
+	vrv::hitmarker::Begin(); // The hitmarker and its window (Hitmarker.h).
+	vrv::announcer::Begin();
 	vrv::extras::Begin(); // And the extras (Extras.h).
 	vrv::satrts::SetPreferenceReader(&vrv::gameprefs::LiveValue);
 	m_Waypoints.Reset();
