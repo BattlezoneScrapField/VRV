@@ -1,0 +1,140 @@
+# Local combat announcer (public 2.0.185)
+
+The announcer starts **OFF**, independently of Hitmarks. In a Strategy or
+Instant Action mission, open **Ctrl+. > Hitmarks > Announcer >>**. From the
+last Hitmarks setting, Down then Enter also opens it. Its seven sections
+support mouse buttons, Up/Down, Left/Right, Enter and Page Up/Down. Back
+returns to Hitmarks; Ctrl+. closes. The original six settings pages remain.
+
+For a first solo trial, General > Preset selects **1 (Solo Testing)**;
+**Load chosen preset** applies it. Then enable Master. A preset load is an
+explicit operation; changing sections never loads a preset. Template loads
+keep selected voices and start OFF. **0 Competitive**, **1 Solo Testing**,
+**2 Chaos**, **3 Custom** are separate choices; Save Custom stores a snapshot
+without rewriting the templates. Restore Defaults restores OFF.
+
+The feature currently runs through the Strategy02 and Instant adapters,
+including the native Commander IA wrapper and Strategy multiplayer. The
+separate Deathmatch, StratCTF and legacy MPInstant DLLs have no announcer
+adapter or Ctrl+. announcer UI. Do not infer support from their build passing.
+
+## Local voices
+
+The supplied `sound/amx_ultrakill/ultrakill_sound` directory stays unchanged
+and ignored by Git. No voice pack is distributed. Attribution and permission
+for redistribution are unknown. Local derived voices and the source folder
+are explicitly rejected by the publication check.
+
+From the repository, prepare an owned local collection with:
+
+```powershell
+$announcerCache = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games/Battlezone Combat Commander/VRV/Announcer'
+python tools/Prepare-Announcer.py --source sound/amx_ultrakill/ultrakill_sound --output $announcerCache
+```
+
+PCM WAV input uses the Python standard library; MP3 input additionally needs
+existing `ffmpeg` and `ffprobe` on PATH. Missing decoders and corrupt files
+are recorded per file. No download or installation is performed.
+
+`manifest.json` records each source hash, format, channels, duration, peak,
+RMS, category hint, decoder provenance, derived hash and unknown licensing.
+`catalog.txt` gives cache names their source-relative labels in the UI.
+`mapping.txt` seeds event voices on the first configuration; repeated preparation
+preserves edits. Filename hints are suggestions, not proofs of what a recording
+says. Sounds selects any admitted local file, including none, and previews it.
+
+Derived files are PCM16 mono, averaged without gain normalization, with rate
+and frame count preserved. Complete channel cancellation is rejected.
+Playback uses the existing public185 2D effects adapter, pan zero, actual
+sample rate, and master volume multiplied by event volume. Only this
+feature's audio handles are stopped. Betty, Doppler, jet, hitmarker and
+explosion settings are untouched. Ducking and fades are not implemented.
+
+Use Sounds > Rescan after updating the local cache. Cache scanning and native
+directory indexing happen on explicit opening/rescan or an enabled mission
+start. Missing, stereo, truncated or unsupported cache files stay silent.
+There is no filesystem scan in the playback loop.
+
+## Events, identity and filters
+
+Only real world-0 ObjectKilled/ObjectSniped callbacks enter the game adapter.
+The engine supplies the killer; no last-shooter guess, raw damage estimate,
+score change, simulation RNG or custom network message is used. Capture runs
+before mission scoring and respawn can change handles or ownership.
+
+A human-controlled ordinary vehicle loss is excluded: the pilot may eject.
+A human person death or an explicit snipe is eligible. IsPlayer distinguishes
+the actual controller from team-owned AI or an empty craft. Remote humans
+need a real AddPlayer DPID/team registration; unknown late-join identity fails
+closed. Local and remote identity domains differ. Remote registration epochs
+survive vehicle changes and change on disconnect/rejoin. No full 5v5 identity
+or callback-delivery verdict has yet been obtained in live play.
+
+The conservative Competitive preset hears the local human's confirmed enemy
+human deaths. Solo additionally allows enemy AI combat units and pilots.
+Combat, service, pilots, buildings and other are independent unit-target
+switches, sharing Hitmarks' classification helper. Human deaths have their
+own switch. Other humans, AI, human-team AI, friendly/enemy sources and
+human-team AI/empty targets are independently configurable. Human-team AI
+uses its own object lifetime; it never becomes its owner's player kill.
+Invalid team/relationship evidence cannot qualify an enemy kill.
+
+Vehicle-to-pilot ejection itself does not reset a spree. A real human death
+does, by default, including deaths caused by filtered sources or the
+environment. Save/load, match start, disconnect and explicit reset clear
+cosmetic evidence. Filters clear incompatible evidence. Volume, sound and
+rule edits clear queued voices while retaining real counters. Unknown or
+reused object handles cannot inherit an earlier object's AI identity.
+
+Supported events are First Blood; Double, Triple, Multi, Ultra and Monster
+multi-kills; Killing Spree, Rampage, Unstoppable, Monster Spree and Godlike;
+Revenge, Domination, Shutdown; optional Death, Teamkill and Suicide.
+Death/Teamkill/Suicide voices default disabled. Teamkills and suicides never
+earn positive kill tiers. First Blood is consumed by an earlier observed
+qualifying match kill even when this listener filters its source.
+Shutdown uses the victim's spree before death reset. Revenge and domination
+use verified actor pairs. Assist, last-man and headshot labels are absent
+because the adapter has no verified evidence for those classifications.
+
+Multi-kill timing defaults to three seconds since the preceding qualifying
+kill, inclusive at the boundary; an alternative anchors to the first kill.
+The range is 0.5–15 seconds. Every actor has separate counters. Spree means
+qualifying kills without death, with no default idle expiry. Event thresholds,
+repeat behavior, delays, priorities, cooldowns and volumes are editable.
+Optional idle/team/death resets are in Advanced. Display text can be edited
+in the versioned file and loaded explicitly from Testing.
+
+## Arbitration and testing
+
+Voices default to a two-second global gap, no overlap, five-second source-event
+expiry and a maximum queue of eight. Queue, Interrupt, Replace and Drop are
+selectable. Higher-priority multi tiers coalesce obsolete lower tiers;
+Shutdown outranks them. Event cooldowns and identical-repeat gaps are separate.
+Counter timestamps never come from delayed playback. Overlap is opt-in and
+audio handles remain bounded at eight. Queue capacity is bounded at 32;
+actor states at 256, pair states at 1024 and recent kill deduplication at 512.
+These are bounded cosmetic histories, not a complete match replay database.
+
+Testing > Simulate uses an independent tracker and queue. Preview auditions
+an event even with Master/event enable off. Arbitration previews competing
+priorities. None changes gameplay, scores, network state or real counters.
+Reset stops owned voices and clears counters/queues. Trace emits at most 200
+decision/playback lines per session/reset, including acceptance reason,
+classification, counters, priority, policy and queue depth.
+
+`Announcer/settings.txt` starts with `VRV-ANNOUNCER 1`. Parsing is transactional;
+invalid or unsupported versions retain the current settings (mission startup
+falls back to OFF). Writes use a temporary file and atomic replacement.
+Custom uses the same schema. `mapping.txt` is a first-run seed; after settings
+exist, use Sounds or edit each `event.sound` then Testing > Reload.
+
+Run `tools/Test-Announcer.ps1` for actual core, extracted production adapter,
+PCM admission, UI geometry and conversion tests in Debug and Release.
+The canonical suite includes it. Native DLL builds are a separate check.
+
+Live IA playback, native file-system remount behavior, UI appearance, actual
+ejection/snipe sequences, paired multiplayer, host migration and full 5v5 are
+**unverified**. There is no safe configured unattended game runner here;
+physical desktop input and foreground game launches were not used. Recent
+callback deduplication and DPID fixtures do not prove authoritative network
+delivery or every engine destruction order. Owner acceptance remains open.

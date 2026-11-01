@@ -1,0 +1,120 @@
+#include "Announcer.h"
+#include "GamePrefs.h"
+#include <filesystem>
+#include <fstream>
+#include <cstdio>
+#include <cstdlib>
+using namespace vrv::announcer;
+namespace hitmarker=vrv::hitmarker;
+namespace gameprefs=vrv::gameprefs;
+namespace hudtune=vrv::hudtune;
+namespace fs=std::filesystem;
+struct Voice {std::string name;int rate=44100;std::string label;};
+struct Row {std::string key,label,value;double low=0,high=1,step=1;};
+using Handle=int;
+using DLLAudioHandle=int;
+enum Relation {TEAMRELATIONSHIP_INVALIDHANDLE,TEAMRELATIONSHIP_SAMETEAM,TEAMRELATIONSHIP_ALLIEDTEAM,TEAMRELATIONSHIP_ENEMYTEAM};
+enum {Get_GOClass};
+struct Unit {bool human=false,person=false,building=false,craft=true;int team=2;const char*cls="CLASS_WINGMAN";};
+Unit units[16];int world=0;double now=0;int checks=0;Decision traced;int stops=0;
+int GetCurWorld(){return world;}double GetTime(){return now;}int GetTeamNum(int h){return units[h].team;}
+bool IsPlayer(int h){return units[h].human;}bool IsPerson(int h){return units[h].person;}
+bool IsBuilding(int h){return units[h].building;}bool IsCraftButNotPerson(int h){return units[h].craft&&!units[h].person;}
+int GetLocalPlayerTeamNumber(){return 1;}int GetPlayerHandle(int team){return team==1?1:0;}
+unsigned long GetLocalPlayerDPID(){return 123;}
+Relation GetTeamRelationship(int a,int b){return units[a].team==units[b].team?TEAMRELATIONSHIP_SAMETEAM:TEAMRELATIONSHIP_ENEMYTEAM;}
+void GetObjInfo(int h,int,char *out){strcpy_s(out,64,units[h].cls);}
+struct Player {unsigned long id=0;uint64_t epoch=0;};
+struct State {
+    Config config;Tracker tracker,preview;Arbiter arbiter,previewQueue;std::map<int,uint64_t> life;
+    double lastTime=-1,lastVoice=-1e9;
+    uint64_t sequence=0,playerEpoch=0;Player players[16];bool started=true;
+    int section=0,event=0,row=0,traceBudget=200;std::vector<Voice> voices;
+    std::vector<DLLAudioHandle> sounds;std::string status;
+    std::map<DLLAudioHandle,int> priorities;
+};
+State state;State&S(){return state;}
+float playedVolume=0,playedPan=999,playedRate=0;int plays=0;std::string playedName;
+bool playbackFails=false;
+void StopAudio(int){++stops;}
+int StartAudio2D2(const char*name,float volume,float pan,float rate,bool,bool,bool,bool){playedName=name;playedVolume=volume;playedPan=pan;playedRate=rate;++plays;return playbackFails?0:456;}
+void AddToMessagesBox(const char*){}void VrvLog(const char*,...){}
+void Trace(const Kill&,const Decision&d){traced=d;}
+int pressed=0;void Pressed(int code){pressed=code;}float RuntimeHudScale(){return 1;}
+#include "announcer_host_impl.inc"
+void Check(bool v,const char*why){++checks;if(!v){std::fprintf(stderr,"FAIL host %s\n",why);std::exit(1);}}
+int main(){
+    units[1].human=true;units[1].team=1;
+    state.config=Preset(1);state.config.enabled=true;
+    ObserveKill(2,1,false);Check(state.tracker.actors.size()==1 && state.tracker.actors.begin()->second.spree==1,"actual AI death reaches solo counter");
+    ObserveKill(2,1,false);Check(traced.reason==std::string("duplicate"),"production callback dedup");
+    ObjectAdded(2);ObserveKill(2,1,false);Check(traced.spree==2,"new handle lifetime receives independent credit");
+    world=1;ObjectAdded(3);ObserveKill(3,1,false);Check(state.life.count(3)==0,"prediction world does no cosmetic work");world=0;
+    state.config=Config();state.config.enabled=true;EvidenceReset();
+    units[2].human=true;units[2].team=2;ObjectAdded(2);
+    ObserveKill(2,1,false);Check(state.tracker.actors.empty() && traced.reason==std::string("human survived craft loss"),"occupied craft ejection is not player death");
+    units[2].person=true;ObserveKill(2,1,false);Check(state.tracker.actors.empty() && traced.reason==std::string("unknown human identity"),"unregistered remote identity fails closed");
+    PlayerAdded(0xffffffffUL,2);Check(Participant(2).id==0,"unknown network ID cannot become a registered participant");
+    PlayerAdded(456,2);const auto remote=Participant(2).id;
+    ObserveKill(2,1,false);Check(traced.accepted,"registered human pilot confirmed death");
+    Check(remote!=Participant(1).id,"local and remote identity domains distinct");
+    units[3].human=true;units[3].team=2;Check(Participant(3).id==remote,"human identity survives vehicle changes");
+    ObjectAdded(3);ObserveKill(3,1,true);Check(traced.accepted,"snipe confirms occupied human death before respawn");
+    ObserveKill(3,1,false);Check(traced.reason==std::string("human survived craft loss"),"later hull loss cannot double count human");
+    PlayerRemoved(456);Check(Participant(2).id==0 && state.tracker.actors.empty(),"disconnect clears identity and session counters");
+    PlayerAdded(456,2);Check(Participant(2).id!=remote,"rejoin has fresh identity epoch");
+    state.config.enabled=false;const auto count=state.life.size();ObserveKill(4,1,false);Check(state.life.size()==count,"master off allocates no kill evidence");
+    const fs::path fixture=fs::temp_directory_path()/"vrv-announcer-admission-test.wav";
+    std::string wav="RIFF";const auto u32=[&](uint32_t v){wav.append(reinterpret_cast<const char*>(&v),4);};const auto u16=[&](uint16_t v){wav.append(reinterpret_cast<const char*>(&v),2);};
+    u32(38);wav+="WAVEfmt ";u32(16);u16(1);u16(1);u32(22050);u32(44100);u16(2);u16(16);wav+="data";u32(2);u16(1000);
+    const auto write=[&](){std::ofstream f(fixture,std::ios::binary);f.write(wav.data(),wav.size());};
+    write();Voice voice;Check(Inspect(fixture,voice)&&voice.rate==22050,"production cache admission reads true sample rate");
+    wav[22]=2;write();Check(!Inspect(fixture,voice),"stereo bypass rejected at playback admission");
+    wav[22]=1;wav.pop_back();write();Check(!Inspect(fixture,voice),"truncated cache rejected");
+    fs::remove(fixture);
+    const std::string panel=Panel();int braces=0;bool nested=true;for(char ch:panel){if(ch=='{')++braces;if(ch=='}')--braces;nested=nested&&braces>=0;}
+    Check(nested && braces==0 && panel.size()>4096,"complete UI uses its own indexed resource, beyond small runtime command buffer");
+    for(int section=0;section<7;++section){state.section=section;const auto rows=Rows();Check(!rows.empty()&&rows.size()<=12,"every section fits actual visible rows");}
+    for(int row=0;row<12;++row){Click(710,14+row*17,760,312);Check(pressed==100+row*2,"mouse minus coordinates match real control");
+        Click(740,14+row*17,760,312);Check(pressed==101+row*2,"mouse plus coordinates match real control");}
+    for(int section=0;section<7;++section){Click(40+section*94,295,760,312);Check(pressed==10+section,"section tab dispatch matches UI");}
+    Click(700,295,760,312);Check(pressed==1,"back button is reachable");
+    state.lastVoice=1000;state.lastTime=1001;EvidenceReset();Check(state.lastVoice<0 && state.lastTime<0,"new match/save-load rewinds shared voice clock safely");
+    state.config.enabled=true;state.config.rules[Double].sound="voice.wav";state.config.rules[Double].volume=50;
+    state.voices.push_back({"voice.wav",22050,"Source voice"});now=10;
+    state.arbiter.Push(state.config,{Double,1,now,now,70});Pump(state.arbiter,state.config,false);
+    Check(plays==1 && playedName=="voice.wav" && playedPan==0 && playedRate==22050 && std::abs(playedVolume-0.35f)<0.001,"real playback dispatcher uses centered 2D, true rate and multiplied gain");
+    Check(state.sounds.size()==1,"playback retains its own audio handle");Stop();Check(stops>0 && state.sounds.empty(),"stop owns only its feature handles");
+    EvidenceReset();state.config.rules[Double].sound="missing.wav";state.arbiter.Push(state.config,{Double,1,now,now,70});Pump(state.arbiter,state.config,false);
+    Check(plays==1 && state.status.find("missing/invalid")!=std::string::npos,"missing mapping remains a silent event without SDK playback");
+    Check(state.lastVoice<0 && state.arbiter.lastStart<0,"missing voice cannot consume the shared voice gap or event cooldown");
+    EvidenceReset();state.config=Preset(1);state.config.enabled=true;
+    state.config.rules[FirstBlood].sound="voice.wav";units[2].human=units[2].person=false;
+    ObjectAdded(2);now=20;ObserveKill(2,1,false);ObjectAdded(3);units[3].human=false;units[3].person=false;
+    now=21;ObserveKill(3,1,false);
+    Check(state.arbiter.queue.size()==1 && state.arbiter.queue.front().event==FirstBlood,"unmapped higher kill tier cannot coalesce a playable lower announcement");
+    Check(traced.multi==2 && traced.spree==2,"missing voices leave genuine multi/spree counters intact");
+    Pump(state.arbiter,state.config,false);Check(playedName=="voice.wav" && state.lastVoice==21,"queued lower voice still starts after the missing higher tier");
+    EvidenceReset();state.config.rules[Double].sound="voice.wav";state.config.rules[Double].cooldown=10;now=30;
+    state.arbiter.Push(state.config,{Double,1,now,now,70});playbackFails=true;const int attempts=plays;
+    Pump(state.arbiter,state.config,false);playbackFails=false;
+    Check(plays==attempts+1 && state.sounds.empty() && state.status.find("Playback unavailable")!=std::string::npos,"native playback failure is reported without retaining a fake handle");
+    Check(state.lastVoice<0 && state.arbiter.lastStart<0 && state.arbiter.last[Double]<0,"failed native playback rolls back gap and cooldown metadata");
+    state.arbiter.Push(state.config,{Double,1,now,now,70});Pump(state.arbiter,state.config,false);
+    Check(plays==attempts+2 && state.lastVoice==30,"valid event can play immediately after failed output");
+    EvidenceReset();state.config.policy=Interrupt;state.config.gap=0;state.config.rules[Ultra].sound="voice.wav";now=40;
+    state.previewQueue.Push(state.config,{Ultra,1,now,now,90});Pump(state.previewQueue,state.config,true);
+    const int beforeLow=plays;
+    state.arbiter.Push(state.config,{Double,1,now,now,70});Pump(state.arbiter,state.config,false);
+    Check(plays==beforeLow && state.arbiter.queue.size()==1,"real queue cannot interrupt a higher-priority preview through its own stale active priority");
+    state.config.rules[Shutdown].sound="voice.wav";state.config.suppressLower=false;
+    state.arbiter.Push(state.config,{Shutdown,1,now,now,95});Pump(state.arbiter,state.config,false);
+    Check(plays==beforeLow+1 && state.priorities.size()==1 && state.priorities.begin()->second==95,"higher-priority real event can replace preview and records actual voice priority");
+    EvidenceReset();state.section=0;bool readablePreset=false;
+    for(const auto&row:Rows())if(row.key=="preset")readablePreset=row.value=="Solo testing";
+    Check(readablePreset,"preset row names the actual preset without a numeric legend");
+    state.section=2;bool readablePolicy=false;
+    for(const auto&row:Rows())if(row.key=="policy")readablePolicy=row.value=="Interrupt";
+    Check(readablePolicy,"queue policy is readable in the settings row");
+    std::printf("PASS Announcer production host %d checks\n",checks);
+}
