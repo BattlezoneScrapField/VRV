@@ -158,6 +158,21 @@ colour (`MountHitmarkerFiles`, as the target bars follow their view).
 * Only the currently presented style is rasterized. Switching to another
   weapon style rebuilds that small frame set; inherited styles share it.
 
+## Save/load and delayed kills
+
+Loading either Strategy or Instant restarts the local hitmarker host from
+the current profile. It reinstalls the render callback, clears transient
+hits/previews and creates a fresh control generation on the next UI/hit tick.
+Finding `vrv_hitmark.cfg` in the file system is not evidence that its native
+controls survived loading. No hitmarker state is added to the save format.
+
+ObjectKilled can arrive at the end of the destruction sequence, after
+IsAround has become false and the HP interval has already closed. Its
+engine-confirmed local killer and hostile victim metadata still authorize
+the Kill presentation. IsAround no longer suppresses that callback.
+ObjectSniped also produces a Kill mark. AI death messages are subscribed on
+fresh mission setup as well as restored games.
+
 ## Settings and sounds
 
 Keys in `VRV-prefs.txt` (the Ctrl+. page, `GamePrefs.h` page 5):
@@ -188,7 +203,14 @@ clears pending evidence and the current flash; previews remain independent.
 
 Sounds are the event ids `hit_mark`, `hit_crit`, `hit_kill`, looked up as
 `hit_mark.wav`, `hit_crit.wav`, `hit_kill.wav` in the game's files, played as
-2D sounds through `StartAudio2D`. VRV ships its own three (made by
+2D sounds through `StartAudio2D`. The local launcher first prepares the user's `sound/hitmark/hit_mark`,
+`hit_crit` and `hit_kill` folders. Each event selects a random admitted clip
+from its matching folder, avoiding immediate repeats, at its actual sample
+rate (the current user clips are 11025 Hz). The first clip keeps the exact
+`hit_mark.wav`, `hit_crit.wav`, `hit_kill.wav` cache names. Root-level loose
+files are not mixed into these events. Originals stay unchanged.
+
+Without local clips VRV ships its own three (made by
 `tools/New-HitmarkerSounds.py`, no third-party audio); a missing file leaves
 the event silent and logs once, and nothing else is played in its place.
 

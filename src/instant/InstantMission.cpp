@@ -422,6 +422,7 @@ void instantMission::TestObjectives()
 	if(m_Cpu.UpdateDefeats() == 0)
 	{
 		Taunt(TAUNTS_CPURecyDestroyed);
+		vrv::announcer::ObserveResult(true);
 		SucceedMission(GetTime()+5.0f, "instantw.txt");
 		m_EndCounter++;
 		return;
@@ -439,6 +440,7 @@ void instantMission::TestObjectives()
 		else
 		{
 			Taunt(TAUNTS_HumanRecyDestroyed);
+			vrv::announcer::ObserveResult(false);
 			FailMission(GetTime()+5.0f, "instantl.txt");
 			m_EndCounter++;
 		}
@@ -470,8 +472,8 @@ void instantMission::Execute(void)
 
 bool instantMission::Load(bool missionSave)
 {
-	if(GetCurWorld() == 0) vrv::hitmarker::ResetEvidence();
-	vrv::announcer::ResetSession();
+	if(GetCurWorld() == 0) vrv::hitmarker::Begin();
+	vrv::announcer::Begin();
 	// Always do this to hook up clients with the taunt engine as well.
 	InitTaunts(&m_ElapsedGameTime, &m_LastTauntPrintedAt, &m_GameTPS, "Computer Team");
 
@@ -1317,6 +1319,7 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 	else
 	{
 		// User can't respawn. Game over, man
+		vrv::announcer::ObserveResult(false);
 		FailMission(GetTime() + 3.0f);
 	}
 
@@ -1347,6 +1350,7 @@ EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int Killers
 
 EjectKillRetCodes instantMission::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
 	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 	if(!IsPlayer(DeadObjectHandle))
 	{

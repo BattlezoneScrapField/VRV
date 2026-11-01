@@ -105,8 +105,36 @@ class Assets(unittest.TestCase):
         (self.output / "mapping.txt").write_text("double=my_custom.wav\n")
         manifest = prepare.prepare(self.source, self.output)
         self.assertEqual(manifest["assets"][0]["category"], "double")
-        self.assertIn("double=vrv_ann_", (self.output / "suggested-mapping.txt").read_text())
+        self.assertIn("double=@2_doublekill", (self.output / "suggested-mapping.txt").read_text())
         self.assertEqual((self.output / "mapping.txt").read_text(), "double=my_custom.wav\n")
+
+    def test_folder_meaning_random_pools_and_exact_hit_names(self):
+        for folder, name, value in [("2_doublekill", "multikill.wav", 123), ("2_doublekill", "random.wav", 456), ("combo_7+", "godlike.wav", 789)]:
+            (self.source / folder).mkdir(exist_ok=True)
+            p = self.wav(name, 1, 2, struct.pack("<h", value))
+            p.rename(self.source / folder / name)
+        hits = self.root / "hits"
+        for kind in ["hit_mark", "hit_crit", "hit_kill"]:
+            (hits / kind).mkdir(parents=True)
+            p = self.wav(kind + ".wav", 1, 2, struct.pack("<h", 123))
+            p.rename(hits / kind / p.name)
+        (hits / "unrelated.wav").write_bytes(b"unrelated")
+        self.output.mkdir()
+        (self.output / "settings.txt").write_text("VRV-ANNOUNCER 1\nenabled=1\nvolume=35\ndouble.sound=old.wav\n")
+        result = prepare.prepare(self.source, self.output, hitmarks=hits, use_folders=True)
+        pools = (self.output / "pools.txt").read_text().splitlines()
+        self.assertEqual(sum(line.startswith("2_doublekill=") for line in pools), 2)
+        self.assertIn("hit_kill=hit_kill.wav", pools)
+        self.assertEqual(len(result["assets"]), 6)
+        categories = {row["path"]: row["category"] for row in result["assets"]}
+        self.assertEqual(categories["2_doublekill/multikill.wav"], "double")
+        self.assertEqual(categories["combo_7+/godlike.wav"], "combo7")
+        settings = (self.output / "settings.txt").read_text()
+        self.assertIn("enabled=1\nvolume=35\n", settings)
+        self.assertIn("double.sound=@2_doublekill", settings)
+        self.assertIn("combo7.sound=@combo_7+", settings)
+        again = prepare.prepare(self.source, self.output, hitmarks=hits)
+        self.assertEqual(result, again)
 
     def test_rebuild_is_explicit_and_invalid_manifest_recovers(self):
         self.wav("doublekill.wav", 1, 2, struct.pack("<h", 123))

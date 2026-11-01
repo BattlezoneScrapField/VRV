@@ -26,12 +26,51 @@ and ignored by Git. No voice pack is distributed. Attribution and permission
 for redistribution are unknown. Local derived voices and the source folder
 are explicitly rejected by the publication check.
 
-From the repository, prepare an owned local collection with:
+The local launcher `vrv_latest_start.bat` refreshes both source collections
+before starting the game. Put clips under `sound/hitmark/hit_mark`,
+`hit_crit`, `hit_kill`, or the existing announcer event folders. Files in the
+hitmark root are ignored. Originals stay untouched. A profile PCM cache is
+prepared automatically; the first folder activation preserves volume,
+Master and filters while switching event sound selections to folder pools.
+Later refreshes retain individual sound selections made in the UI.
+
+For an explicit refresh from the repository:
 
 ```powershell
-$announcerCache = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games/Battlezone Combat Commander/VRV/Announcer'
-python tools/Prepare-Announcer.py --source sound/amx_ultrakill/ultrakill_sound --output $announcerCache
+./tools/Prepare-LocalCombatSounds.ps1
 ```
+
+Every admitted clip in a folder participates in a local random pool, with no
+immediate repeat when another clip is available. Selection uses an independent
+cosmetic random generator, never simulation RNG. Filename meaning cannot
+override the enclosing folder: `2_doublekill/multikill.wav` is a Double clip.
+Sound selection can use a whole folder (`@2_doublekill`) or one cache WAV.
+
+| Source folder | Event |
+|---|---|
+| `1_firstblood` | First Blood |
+| `2_doublekill`, `3_triplekill`, `4_quadrakill`, `5_pentakill` | Double, Triple, four and five kills in the multi window |
+| `combo_3+` through `combo_10+` | Separate spree tiers at 3 through 10 |
+| `sniped` | Confirmed snipe |
+| `teamkiller` | Team Kill; event enable remains configurable |
+| `WIN`, `LOSE` | Verified mission victory/defeat |
+| `ACE` | Every known opposing human ship eliminated by the local player during this ship life |
+| `leaved_solo` | Local human has the only remaining allied human ship |
+
+Folder setup enables **Human kills count ships**. Human vehicle destruction
+then advances multi/spree, and an ejected pilot does not count again. Turn
+that setting off to retain the older pilot-death interpretation. ACE and
+Last player alive always use confirmed human ship destruction, independently
+of those counters. Pilots do not restore a ship; taking a new craft does.
+AI teammates never satisfy the human roster. ACE resets on a new own ship.
+In Events > Last player alive, **Minimum humans in team** defaults to **3**
+and can be set to 4 (range 2-15); smaller teams cannot trigger the line.
+Registered player identity and actual ship-loss callbacks are required.
+A disconnect clears the roster rather than pretending someone died.
+
+Win/Lose are wired to Instant objectives and Strategy base/team, capture and
+kill-limit outcomes with a known winner. Time-limit/no-base draws do not
+invent a winning team. Paired live multiplayer remains unverified.
 
 PCM WAV input uses the Python standard library; MP3 input additionally needs
 existing `ffmpeg` and `ffprobe` on PATH. Missing decoders and corrupt files
@@ -71,8 +110,9 @@ The engine supplies the killer; no last-shooter guess, raw damage estimate,
 score change, simulation RNG or custom network message is used. Capture runs
 before mission scoring and respawn can change handles or ownership.
 
-A human-controlled ordinary vehicle loss is excluded: the pilot may eject.
-A human person death or an explicit snipe is eligible. IsPlayer distinguishes
+With Human kills count ships off, a human-controlled ordinary vehicle loss
+is excluded: the pilot may eject. A human person death or an explicit snipe
+is eligible. Folder mode opts into human ship losses instead. IsPlayer distinguishes
 the actual controller from team-owned AI or an empty craft. Remote humans
 need a real AddPlayer DPID/team registration; unknown late-join identity fails
 closed. Local and remote identity domains differ. Remote registration epochs
@@ -95,15 +135,16 @@ cosmetic evidence. Filters clear incompatible evidence. Volume, sound and
 rule edits clear queued voices while retaining real counters. Unknown or
 reused object handles cannot inherit an earlier object's AI identity.
 
-Supported events are First Blood; Double, Triple, Multi, Ultra and Monster
+Legacy event names remain available. Supported events include First Blood; Double, Triple, Multi, Ultra and Monster
 multi-kills; Killing Spree, Rampage, Unstoppable, Monster Spree and Godlike;
 Revenge, Domination, Shutdown; optional Death, Teamkill and Suicide.
 Death/Teamkill/Suicide voices default disabled. Teamkills and suicides never
 earn positive kill tiers. First Blood is consumed by an earlier observed
 qualifying match kill even when this listener filters its source.
 Shutdown uses the victim's spree before death reset. Revenge and domination
-use verified actor pairs. Assist, last-man and headshot labels are absent
-because the adapter has no verified evidence for those classifications.
+use verified actor pairs. Last player alive has its separate human-ship roster above. A snipe means
+the native ObjectSniped callback; it does not infer head location from damage.
+Assists remain unavailable.
 
 Multi-kill timing defaults to three seconds since the preceding qualifying
 kill, inclusive at the boundary; an alternative anchors to the first kill.

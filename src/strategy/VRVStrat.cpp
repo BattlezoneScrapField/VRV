@@ -1852,6 +1852,7 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 						{
 							WinningTeamgroup = WhichTeamGroup(i);
 							NoteGameoverByLastTeamWithBase(WinningTeamgroup);
+							vrv::announcer::ObserveResult(WhichTeamGroup(GetLocalPlayerTeamNumber())==WinningTeamgroup);
 						}
 					}
 				}
@@ -1867,6 +1868,8 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 			} // Teamplay is on
 			else if(WinnerTeam >= 0) // Non-teamplay: the one side left wins
 			{
+                const int local=GetLocalPlayerTeamNumber();
+                vrv::announcer::ObserveResult(local==WinnerTeam || IsTeamAllied(local,WinnerTeam) || (m_AllyTeams[local]>0 && m_AllyTeams[local]==m_AllyTeams[WinnerTeam]));
 				if(m_AllyTeams[WinnerTeam] > 0)
 				{
 					sprintf_s(TempMsgString, "Team %d has won, killed all enemies.", m_AllyTeams[WinnerTeam]); // Tell who won. -GBD
@@ -2278,6 +2281,7 @@ void Strategy02::ExecuteCapture(void)
 		}
 	sprintf_s(TempMsgString, "Team %d captured every point.", (winnerTeam > 0) ? winnerTeam : 0);
 	NoteGameoverWithCustomMessage(TempMsgString);
+    if(winnerTeam>0){const int local=GetLocalPlayerTeamNumber();vrv::announcer::ObserveResult(local==winnerTeam || IsTeamAllied(local,winnerTeam));}
 	DoGameover(endDelta);
 	m_GameOver = true;
 }
@@ -2616,6 +2620,8 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 	if((m_KillLimit) && (GetKills(KillersHandle) >= m_KillLimit))
 	{
 		NoteGameoverByKillLimit(KillersHandle);
+        const int local=GetLocalPlayerTeamNumber(),winner=GetTeamNum(KillersHandle);
+        vrv::announcer::ObserveResult(local==winner || IsTeamAllied(local,winner));
 		DoGameover(10.0f);
 	}
 
@@ -2697,6 +2703,7 @@ EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHand
 
 EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
 	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 #ifdef EDITOR
 	return DLLHandled;
@@ -2715,8 +2722,6 @@ EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHand
 
 bool Strategy02::Load(bool missionSave)
 {
-	if(GetCurWorld() == 0) vrv::hitmarker::ResetEvidence();
-	vrv::announcer::ResetSession();
 	return LoadData(missionSave, nullptr);
 }
 
@@ -2727,6 +2732,9 @@ bool Strategy02::LoadWithStartKitCount(int Count)
 
 bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
 {
+    // Both Load and the native router's prefetched legacy-save route enter here.
+    if(GetCurWorld()==0) vrv::hitmarker::Begin();
+    vrv::announcer::Begin();
 	EnableHighTPS(m_GameTPS);
 	SetAutoGroupUnits(false);
 

@@ -6,6 +6,7 @@ void Begin();
 void Release();
 void Update();
 void ObserveKill(int victim,int killer,bool sniped=false);
+void ObserveResult(bool won);
 void ObjectAdded(int handle);
 void ObjectRemoved(int handle);
 void PlayerAdded(unsigned long id,int team);

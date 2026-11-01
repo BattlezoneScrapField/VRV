@@ -6,12 +6,14 @@
 #include <cstdlib>
 #include <process.h>
 #include <type_traits>
+#include <set>
 using namespace vrv::announcer;
+namespace audio=vrv::audio;
 namespace hitmarker=vrv::hitmarker;
 namespace gameprefs=vrv::gameprefs;
 namespace hudtune=vrv::hudtune;
 namespace fs=std::filesystem;
-struct Voice {std::string name;int rate=44100;std::string label;};
+using Voice=vrv::audio::Clip;
 struct Row {std::string key,label,value;double low=0,high=1,step=1;};
 using Handle=int;
 using DLLAudioHandle=int;
@@ -20,6 +22,7 @@ enum {Get_GOClass};
 struct Unit {bool human=false,person=false,building=false,craft=true;int team=2;const char*cls="CLASS_WINGMAN";};
 Unit units[16];int world=0;double now=0;int checks=0;Decision traced;int stops=0;
 int GetCurWorld(){return world;}double GetTime(){return now;}int GetTeamNum(int h){return units[h].team;}
+long GetCurHealth(int){return 100;}
 bool IsPlayer(int h){return units[h].human;}bool IsPerson(int h){return units[h].person;}
 bool IsBuilding(int h){return units[h].building;}bool IsCraftButNotPerson(int h){return units[h].craft&&!units[h].person;}
 int GetLocalPlayerTeamNumber(){return 1;}int GetPlayerHandle(int team){return team==1?1:0;}
@@ -28,10 +31,10 @@ Relation GetTeamRelationship(int a,int b){return units[a].team==units[b].team?TE
 void GetObjInfo(int h,int,char *out){strcpy_s(out,64,units[h].cls);}
 struct Player {unsigned long id=0;uint64_t epoch=0;};
 struct State {
-    Config config;Tracker tracker,preview;Arbiter arbiter,previewQueue;std::map<int,uint64_t> life;
+    Config config;Tracker tracker,preview;ShipRoster roster;Arbiter arbiter,previewQueue;std::map<int,uint64_t> life;
     double lastTime=-1,lastVoice=-1e9;
-    uint64_t sequence=0,playerEpoch=0;Player players[16];bool started=true;
-    int section=0,event=0,row=0,traceBudget=200;std::vector<Voice> voices;
+    uint64_t sequence=0,playerEpoch=0;Player players[16];bool started=true,resultAnnounced=false;
+    int section=0,event=0,row=0,traceBudget=200;std::vector<Voice> voices;vrv::audio::Pools pools;
     std::vector<DLLAudioHandle> sounds;std::string status;
     std::map<DLLAudioHandle,int> priorities;
     fs::path folder;
@@ -45,6 +48,7 @@ int StartAudio2D2(const char*name,float volume,float pan,float rate,bool,bool,bo
 void AddToMessagesBox(const char*){}void VrvLog(const char*,...){}
 void Trace(const Kill&,const Decision&d){traced=d;}
 int pressed=0;void Pressed(int code){pressed=code;}float RuntimeHudScale(){return 1;}
+void Pump(Arbiter&,const Config&,bool);
 #include "announcer_host_impl.inc"
 void Check(bool v,const char*why){++checks;if(!v){std::fprintf(stderr,"FAIL host %s\n",why);std::exit(1);}}
 template<class Fn>void FillEmpty(Fn fill){if constexpr(std::is_invocable_v<Fn,bool>)fill(true);else fill();}
@@ -128,5 +132,19 @@ int main(){
     Check(state.config.rules[FirstBlood].sound=="existing_choice.wav","fill-empty action never overwrites an existing selected voice");
     Check(state.config.rules[Double].sound=="user_double.wav" && state.config.rules[Triple].sound=="suggested_triple.wav","user mapping takes precedence while suggestions fill remaining empty events");
     fs::remove(state.folder/"mapping.txt");fs::remove(state.folder/"suggested-mapping.txt");fs::remove(state.folder);
+    EvidenceReset();state.config=Config();state.config.enabled=state.config.humanShips=true;
+    units[2].human=true;units[2].person=false;units[2].craft=true;units[2].team=2;PlayerAdded(456,2);ObjectAdded(2);now+=10;ObserveKill(2,1,false);
+    Check(traced.accepted && traced.multi==1,"ship mode credits confirmed human vehicle destruction");
+    units[2].person=true;ObjectAdded(2);ObserveKill(2,1,false);
+    Check(traced.reason==std::string("pilot excluded in ship mode"),"ship mode excludes the ejected pilot from counters");
+    state.voices={{"a.wav",11025,"A"},{"b.wav",22050,"B"},{"c.wav",44100,"C"}};
+    state.pools.groups["2_doublekill"]={"missing.wav","a.wav","b.wav","b.wav","c.wav"};
+    state.config.rules[Double].sound="@2_doublekill";state.config.repeatGap=state.config.gap=0;state.config.rules[Double].cooldown=0;
+    std::string previous;std::set<std::string> selected;
+    for(int n=0;n<20;++n){EvidenceReset();state.arbiter.Push(state.config,{Double,1,now,now,70});Pump(state.arbiter,state.config,false);Check(playedName!=previous,"folder playback avoids immediate repeat when alternatives exist");previous=playedName;selected.insert(playedName);}
+    Check(selected.size()>=2 && !selected.count("missing.wav"),"random folder uses multiple admitted voices and skips unavailable entries");
+    state.config.enabled=true;state.config.rules[Win].sound="a.wav";state.config.rules[Lose].sound="b.wav";EvidenceReset();
+    ObserveResult(true);const int resultPlays=plays;ObserveResult(false);
+    Check(playedName=="a.wav" && plays==resultPlays,"confirmed match result is played once without contradictory loss");
     std::printf("PASS Announcer production host %d checks\n",checks);
 }

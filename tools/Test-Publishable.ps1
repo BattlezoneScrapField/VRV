@@ -40,7 +40,7 @@ $names = @(("Pan" + "demic"), ("Activi" + "sion"), ("Rebellion" + " Developments
 $namePattern = "(" + (($names | ForEach-Object { [regex]::Escape($_) -replace '\\ ', '\s+' }) -join "|") + ")"
 $decompPattern = '\b(FUN|DAT|LAB|PTR)_[0-9A-Fa-f]{6,16}\b|\bundefined[1248]\b|\b(unaff|in_stack|extraout)_[A-Za-z0-9]+'
 $noticePattern = 'copyright|\(c\)\s*(19|20)\d\d|©'
-$pathPattern = '(^|/)(reference|vsr_study|decompiled|_work|amx_ultrakill)/|(^|/)vrv_ann_[0-9a-f]+_pcm16m_v1\.wav$|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
+$pathPattern = '(^|/)(reference|vsr_study|decompiled|_work|amx_ultrakill|sound/hitmark)/|(^|/)vrv_ann_[0-9a-f]+_pcm16m_v1\.wav$|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
 $localInputPattern = '(^|/)(?:(?:mod/)?Data|VRV)/Maps/|(^|/)(?:(?:mod/)?Data|VRV)/Config/Shell/bzshell_multi(?!_warn_unit\.cfg$)[^/]*\.cfg$'
 $localVoicesPattern = '(^|/)amx_ultrakill/|(^|/)vrv_ann_[0-9a-f]+_pcm16m_v1\.wav$'
 

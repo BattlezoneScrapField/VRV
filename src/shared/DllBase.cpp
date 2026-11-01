@@ -489,6 +489,7 @@ void DLLAPI DLLBaseChatMessageSentCallback(int senderTeam, long sentTurn, const 
 namespace {
 void SubscribeMissionCallbacks()
 {
+	WantBotKillMessages(); // Fresh missions need AI death callbacks as well as restored games.
 	// Subscribe to the 1.3.6.5+ callbacks so that all derived DLLs get
 	// it for free.
 	SetPreSnipeCallback(DLLBasePreSnipeCallback);

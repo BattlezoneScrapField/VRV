@@ -24,6 +24,7 @@
 #include "IFaceText.h"
 #include "MapUtils.h"
 #include "HitmarkerHost.h"
+#include "LocalSoundPool.h"
 #include "ProfilePath.h"
 #include "SatelliteRtsHost.h"
 #include "VrvLog.h"
@@ -63,6 +64,7 @@ struct State
 	float scale = 2.0f;
 	int reticleHalf = 16;
 	bool soundMissing[kKIND_COUNT] = {};
+	std::vector<audio::Clip> localSounds;audio::Pools soundPools;
 	double lastSound = -1000.0;
 	Kind lastSoundKind = kNONE;
 };
@@ -159,9 +161,10 @@ void Play(Kind Which)
 	// hit stays quiet.
 	if(((now - s.lastSound) < kSOUND_REPEAT) && (Which <= s.lastSoundKind)) return;
 	const int index = (int)Which;
-	const std::string file = SoundFile(Which);
+	const audio::Clip*clip=s.soundPools.Find(std::string("@")+SoundId(Which),s.localSounds,true);
+	const std::string file = clip?clip->name:SoundFile(Which);
 	if(DoesFileExist(file.c_str()))
-		StartAudio2D2(file.c_str(), Volume(Which, s.settings.volume), 0.0f, 44100.0f, false, false, false, true);
+		StartAudio2D2(file.c_str(), Volume(Which, s.settings.volume), 0.0f, clip?static_cast<float>(clip->rate):44100.0f, false, false, false, true);
 	else if(!s.soundMissing[index])
 	{
 		s.soundMissing[index] = true;
@@ -390,19 +393,25 @@ int ReticlePercent()
 
 void Begin()
 {
+    if(GetCurWorld()!=0)return;
 	ResetEditor();
 	State &s = S();
 	s = State();
 	s.started = true;
 	Vrv185SetReticleDrawCallback(FollowReticle);
 	s.settings = SettingsFromProfile();
+    const auto soundFolder=fs::path(vrv::profile::Folder())/L"Announcer";
+    audio::Scan(soundFolder,s.localSounds,s.soundPools);
+    if(!s.localSounds.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
 	s.presented=s.rendered=s.settings;s.renderedValid=true;
 	s.scale = RuntimeHudScale();
 	if(!(s.scale > 0.0f)) s.scale = 2.0f;
 	s.reticleHalf = ReticleHalfUnits(MissionReticlePercent());
 	s.root = "|VrvHitmark";
-	s.ready = DoesFileExist("vrv_hitmark.cfg");
-	s.stale = !s.ready;
+	// Indexed cfg bytes do not mean IFace controls survived a save/load.
+    // Always create a fresh generation on the first presentation/UI tick.
+    s.ready = false;
+    s.stale = true;
 	HideFrames();
 	Hide();
 	VrvLog("Hitmarker: %s; a %d-unit reticle, HUD scale %.2f; size %d%%, gap %d px, stroke %d, sounds %s at %d%%%s",
@@ -455,7 +464,7 @@ void ObserveKill(int Victim, int Killer)
 	// The actual killer wins. Another attacker's kill cancels our pending
 	// interval rather than treating a vanished hull as local damage.
 	s.damage.Kill(Victim, LocalOwner(Killer) &&
-		(s.damage.Contains(Victim) || (IsAround(Victim) && Hostile(Killer, Victim) && TargetEnabled(Victim))));
+		(s.damage.Contains(Victim) || (Hostile(Killer, Victim) && TargetEnabled(Victim))));
 }
 
 void ForgetObject(int Victim)

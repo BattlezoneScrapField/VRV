@@ -11,7 +11,7 @@ try {
     if(-not $HostSource){$HostSource=Join-Path $repo 'src/shared/AnnouncerHost.cpp'}
     $source=[IO.File]::ReadAllText($HostSource)
     $implementation=''
-    foreach($signature in @('void Stop(', 'void EvidenceReset(', 'bool Inspect(', 'void DefaultMapping(', 'uint64_t Lifetime(', 'Actor Participant(', 'void ObjectAdded(', 'void ObjectRemoved(', 'void PlayerAdded(', 'void PlayerRemoved(', 'const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(', 'void ObserveKill(', 'void Pump(', 'std::vector<Row> Rows(', 'std::string Command(', 'std::string Panel(', 'void Click(')) {
+    foreach($signature in @('void Stop(', 'void EvidenceReset(', 'bool Inspect(', 'void DefaultMapping(', 'uint64_t Lifetime(', 'Actor Participant(', 'void ObjectAdded(', 'void ObjectRemoved(', 'void PlayerAdded(', 'void PlayerRemoved(', 'const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(', 'void SyncRoster(', 'void ObserveKill(', 'void ObserveResult(', 'void Pump(', 'std::vector<Row> Rows(', 'std::string Command(', 'std::string Panel(', 'void Click(')) {
         if($signature -in @('const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(') -and -not $source.Contains($signature)){continue}
         $start=$source.IndexOf($signature);if($start -lt 0){throw "Missing production function $signature"}
         $open=$source.IndexOf('{',$start);$depth=1;$end=$open+1

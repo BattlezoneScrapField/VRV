@@ -1,16 +1,22 @@
 // Run the production observation/resolution bodies against an observable
 // health boundary, also executable against the T-553 source preimage.
 #include "Hitmarker.h"
+#include "LocalSoundPool.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <vector>
 #include <set>
 using namespace vrv::hitmarker;
+namespace audio=vrv::audio;namespace fs=std::filesystem;
 struct Hit { int victim=0; long hpBefore=0, maxHp=0; float value=0; bool killed=false; };
 static const int kHITS=32;
 struct State {
     Settings settings;
+    bool renderedValid=false,stale=false;
+    bool soundMissing[3]={};
+    double lastSound=-1000;Kind lastSoundKind=kNONE;
+    std::vector<audio::Clip> localSounds;audio::Pools soundPools;
     Style presented,rendered;
     struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
     std::map<std::string,Weapon> catalog;
@@ -62,7 +68,7 @@ static void IFace_Activate(const char*name) {
 }
 static void IFace_Deactivate(const char*name) {activeFrames.erase(name);}
 static void HideFrames(){activeFrames.clear();state.shown.clear();}
-static bool PrepareStyle(const Style&style){state.presented=state.rendered=style;return true;}
+static bool PrepareStyle(const Style&style){state.presented=state.rendered=style;state.stale=false;state.renderedValid=state.ready=true;return true;}
 enum ObjectInfoType {Get_ODF,Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
 static std::vector<std::string> equipped;
 static std::map<int,std::string> sourceOdf;
@@ -85,6 +91,19 @@ static void GetODFString(const char*file,const char*block,const char*key,size_t 
     }
     strcpy_s(out,size,value.c_str());
 }
+static Settings fixtureProfile;
+static std::set<std::string> audioFiles;
+static std::string audioPlayed;static float audioRate=0;
+static bool DoesFileExist(const char*file){return audioFiles.count(file)!=0;}
+static int StartAudio2D2(const char*file,float,float,float rate,bool,bool,bool,bool){audioPlayed=file;audioRate=rate;return 1;}
+static float RuntimeHudScale(){return 2;}
+static int MissionReticlePercent(){return 100;}
+static Settings SettingsFromProfile(){return fixtureProfile;}
+static void ResetEditor(){}
+static void (*drawCallback)()=nullptr;
+static void Vrv185SetReticleDrawCallback(void(*callback)()){drawCallback=callback;}
+[[maybe_unused]] static void ExecRuntimeCfg(const char*){}
+namespace vrv {namespace profile {[[maybe_unused]] static std::wstring Folder(){return L"";}}}
 void ObserveDamage(int Owner,int Victim,long HpBefore,long MaxHp,float Value,int Source=0);
 namespace vrv { namespace satrts {static bool IsSatelliteActive() {return false;} } }
 static void Play(Kind kind) {played.push_back(kind);}
@@ -128,6 +147,9 @@ int main() {
         ObserveDamage(1,10,1000,1000,500);health[10]=500;Resolve();
         Check(played==std::vector<Kind>{kHEAVY},"each enabled category retains legitimate damage feedback");
     }
+    Reset();ObserveDamage(1,10,1000,1000,100);health[10]=0;Resolve();played.clear();health.erase(10);
+    ObserveKill(10,1);Resolve();
+    Check(played==std::vector<Kind>{kKILL},"delayed ObjectKilled still draws Kill when IsAround is false after destruction");
     Reset();Trigger(state.timeline,kNORMAL,10.0);anchorX=976;anchorY=716;Show();
     const int half=BoxPixels(state.settings,state.reticleHalf,state.scale)/2;
     Check(controlX==976-half && controlY==716-half,"production Show centers the X on the rendered reticle");
@@ -183,5 +205,17 @@ int main() {
     state.settings.profiles.categories[Rocket].style.fadeOut=100;
     ObserveOrdnance(1,10,"rocket");ObserveDamage(1,10,500,1000,100);health[10]=400;Resolve();fixtureTime+=0.05;Show();
     Check(activeFrames.size()==1 && *activeFrames.begin()==state.shown && state.shown!="|VrvHitmark.N0","faded Rocket custom leaves exactly one selected layer after root activation");
+    Reset();state.settings.sounds=true;state.localSounds={{"hit_mark.wav",11025,"Normal"},{"hit_crit.wav",11025,"Heavy"},{"hit_kill.wav",11025,"Kill"}};
+    for(const auto&clip:state.localSounds){state.soundPools.groups[clip.name.substr(0,clip.name.size()-4)]={clip.name};audioFiles.insert(clip.name);}
+    ProductionPlay(kNORMAL);Check(audioPlayed=="hit_mark.wav" && audioRate==11025,"local hit_mark uses its configured file and actual sample rate");
+    fixtureTime+=0.01;ProductionPlay(kKILL);
+    Check(audioPlayed=="hit_kill.wav" && audioRate==11025,"Kill sound is not throttled by a preceding normal hit and retains its real rate");
+    fixtureProfile=state.settings;fixtureProfile.profiles.categories[Rocket].custom=true;fixtureProfile.profiles.categories[Rocket].style.fadeOut=75;
+    audioFiles.insert("vrv_hitmark.cfg");state.ready=true;state.stale=false;Trigger(state.timeline,kKILL,fixtureTime);
+    Begin();
+    Check(state.started && !state.ready && state.stale && state.timeline.kind==kNONE,"load reinitialization invalidates missing native controls despite an indexed cfg");
+    Check(drawCallback!=nullptr && state.settings.profiles.categories[Rocket].style.fadeOut==75,"load restores the native draw callback and persisted custom weapon settings");
+    ObserveDamage(1,10,1000,1000,100);health[10]=900;Resolve();
+    Check(state.ready && !state.shown.empty(),"first confirmed hit rebuilds and displays after presentation reinitialization");
     printf("PASS: %d production hitmarker host checks.\n",checks);
 }

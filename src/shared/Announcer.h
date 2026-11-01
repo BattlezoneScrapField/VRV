@@ -10,17 +10,18 @@
 #include <string>
 #include <vector>
 #include "Hitmarker.h"
+#include "LocalSoundPool.h"
 
 namespace vrv { namespace announcer {
 enum Event { FirstBlood, Double, Triple, Multi, Ultra, Monster, Spree, Rampage,
-    Unstoppable, MonsterSpree, Godlike, Revenge, Domination, Shutdown, Death, Teamkill, Suicide, EventCount };
+    Unstoppable, MonsterSpree, Godlike, Revenge, Domination, Shutdown, Death, Teamkill, Suicide, Combo3, Combo4, Combo5, Combo6, Combo7, Combo8, Combo9, Combo10, Sniped, Win, Lose, Ace, LastAlive, EventCount };
 inline constexpr const char *Names[EventCount] = {"firstblood","double","triple","multi","ultra","monster",
-    "spree","rampage","unstoppable","monster_spree","godlike","revenge","domination","shutdown","death","teamkill","suicide"};
+    "spree","rampage","unstoppable","monster_spree","godlike","revenge","domination","shutdown","death","teamkill","suicide","combo3","combo4","combo5","combo6","combo7","combo8","combo9","combo10","sniped","win","lose","ace","last_alive"};
 enum Policy { Queue, Interrupt, Replace, Drop };
 inline constexpr const char *PolicyNames[]={"Queue","Interrupt","Replace","Drop"};
 inline constexpr const char *PresetNames[]={"Competitive PvP","Solo testing","All events / Chaos","Custom"};
 inline constexpr const char *EventLabels[EventCount]={"First Blood","Double Kill","Triple Kill","Multi Kill","Ultra Kill","Monster Kill",
-    "Killing Spree","Rampage","Unstoppable","Monster Spree","Godlike","Revenge","Domination","Shutdown","Player Death","Team Kill","Suicide"};
+    "Killing Spree","Rampage","Unstoppable","Monster Spree","Godlike","Revenge","Domination","Shutdown","Player Death","Team Kill","Suicide","Combo 3+","Combo 4+","Combo 5+","Combo 6+","Combo 7+","Combo 8+","Combo 9+","Combo 10+","Sniped","Victory","Defeat","Ace","Last player alive"};
 struct Rule {
     bool enabled=true, repeat=false;
     int threshold=1, priority=50, volume=100;
@@ -29,6 +30,7 @@ struct Rule {
 };
 struct Config {
     bool enabled=false, local=true, otherHumans=false, ai=false, friendly=false, enemy=true;
+    bool humanShips=false;
     bool humanTargets=true, aiTargets=false, mute=false, hud=false, trace=false;
     bool ownedAI=false, ownedTargets=false;
     bool targets[hitmarker::kTARGET_COUNT]={true,false,true,false,false};
@@ -38,12 +40,15 @@ struct Config {
     double window=3, gap=2, maxWait=5, idle=0, repeatGap=2;
     std::array<Rule,EventCount> rules;
     Config() {
-        const int thresholds[EventCount]={1,2,3,4,5,6,3,5,7,9,10,1,3,3,1,1,1};
+        const int thresholds[EventCount]={1,2,3,4,5,6,3,5,7,9,10,1,3,3,1,1,1,3,4,5,6,7,8,9,10,1,1,1,1,1};
         for(int e=0;e<EventCount;++e) {
             rules[e].threshold=thresholds[e]; rules[e].text=Names[e];
             rules[e].priority=e>=Double && e<=Monster ? 70+(e-Double)*4 : e>=Spree && e<=Godlike ? 50+(e-Spree)*3 : 40;
         }
         rules[Shutdown].priority=95;
+        for(int e=Combo3;e<=Combo10;++e)rules[e].priority=63+e-Combo3;
+        rules[Sniped].priority=85;rules[Win].priority=rules[Lose].priority=100;
+        rules[Ace].priority=96;rules[LastAlive].priority=95;rules[LastAlive].threshold=3;
         rules[Death].enabled=rules[Teamkill].enabled=rules[Suicide].enabled=false;
     }
 };
@@ -64,7 +69,7 @@ inline int EventOf(const std::string &name) {for(int i=0;i<EventCount;++i)if(nam
 struct Field {const char *key,*label; int section; double low,high,step;};
 inline constexpr Field Fields[]={
     {"enabled","Master enabled",0,0,1,1},{"volume","Master volume %",0,0,100,5},
-    {"mute","Track silently",0,0,1,1},{"hud","Event text",0,0,1,1},
+    {"humanShips","Human kills count ships",0,0,1,1},{"mute","Track silently",0,0,1,1},{"hud","Event text",0,0,1,1},
     {"ownedAI","Human-team AI sources",0,0,1,1},{"ownedTargets","Human-team AI / empty targets",0,0,1,1},
     {"local","Local human source",1,0,1,1},{"otherHumans","Other human sources",1,0,1,1},
     {"ai","AI sources",1,0,1,1},{"friendly","Friendly sources",1,0,1,1},{"enemy","Enemy sources",1,0,1,1},
@@ -85,7 +90,7 @@ inline double Number(Config &c,const std::string &key,double value=0,bool put=fa
     VRV_ANN_FIELD(enabled) VRV_ANN_FIELD(volume) VRV_ANN_FIELD(mute) VRV_ANN_FIELD(hud)
     VRV_ANN_FIELD(ownedAI) VRV_ANN_FIELD(ownedTargets)
     VRV_ANN_FIELD(local) VRV_ANN_FIELD(otherHumans) VRV_ANN_FIELD(ai) VRV_ANN_FIELD(friendly) VRV_ANN_FIELD(enemy)
-    VRV_ANN_FIELD(humanTargets) VRV_ANN_FIELD(aiTargets) VRV_ANN_FIELD(window) VRV_ANN_FIELD(fromFirst)
+    VRV_ANN_FIELD(humanShips) VRV_ANN_FIELD(humanTargets) VRV_ANN_FIELD(aiTargets) VRV_ANN_FIELD(window) VRV_ANN_FIELD(fromFirst)
     VRV_ANN_FIELD(gap) VRV_ANN_FIELD(maxWait) VRV_ANN_FIELD(capacity) VRV_ANN_FIELD(policy)
     VRV_ANN_FIELD(repeatGap) VRV_ANN_FIELD(suppressLower) VRV_ANN_FIELD(overlap) VRV_ANN_FIELD(clearOnDeath)
     VRV_ANN_FIELD(resetOnDeath) VRV_ANN_FIELD(resetOnTeam) VRV_ANN_FIELD(idle) VRV_ANN_FIELD(trace)
@@ -125,7 +130,7 @@ inline bool Load(const std::string &text,Config &result) {
         const auto dot=key.find('.');if(dot==std::string::npos)continue;
         const int e=EventOf(key.substr(0,dot));if(e<0)continue;
         Rule &r=c.rules[e];const std::string name=key.substr(dot+1);
-        if(name=="sound"){if(!v.empty() && !SafeSound(v))return false;r.sound=v;continue;}
+        if(name=="sound"){if(!v.empty() && !audio::SafeSelection(v))return false;r.sound=v;continue;}
         if(name=="text"){if(v.size()>80 || v.find_first_of("\"\\\t")!=std::string::npos)return false;r.text=v;continue;}
         try{size_t end=0;double n=std::stod(v,&end);if(end!=v.size() || !std::isfinite(n))return false;
             if(name=="enabled")r.enabled=n!=0;
@@ -143,7 +148,7 @@ struct Actor {uint64_t id=0;bool human=false,local=false,friendly=false;int team
 struct Kill {
     uint64_t lifetime=0; double time=0; Actor killer,victim;
     hitmarker::TargetKind target=hitmarker::kOTHER;
-    bool confirmed=false, humanDeath=false, suicide=false, allied=false, hostile=false;
+    bool confirmed=false, humanDeath=false, suicide=false, allied=false, hostile=false,sniped=false;
 };
 struct Counts {int multi=0,spree=0,team=0;double first=-1,last=-1;uint64_t lastKiller=0;};
 struct Pending {Event event=FirstBlood;uint64_t actor=0;double at=0,due=0;int priority=0;};
@@ -198,6 +203,8 @@ struct Tracker {
         a.multi=(std::min)(a.multi+1,1000000);a.spree=(std::min)(a.spree+1,1000000);a.last=k.time;a.team=k.killer.team;
         d={true,"accepted",a.multi,a.spree};
         if(first)Emit(c,FirstBlood,k.killer.id,k.time);
+        if(k.sniped)Emit(c,Sniped,k.killer.id,k.time);
+        for(int e=Combo3;e<=Combo10;++e)if(a.spree==c.rules[e].threshold || (c.rules[e].repeat && a.spree>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
         for(int e=Double;e<=Monster;++e) if(a.multi==c.rules[e].threshold || (c.rules[e].repeat && a.multi>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
         for(int e=Spree;e<=Godlike;++e) if(a.spree==c.rules[e].threshold || (c.rules[e].repeat && a.spree>c.rules[e].threshold && a.spree%c.rules[e].threshold==0))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
         if(k.victim.id) {
@@ -214,6 +221,49 @@ struct Tracker {
             }
         }
         return d;
+    }
+};
+// Human ship participation is separate from pilot-death multi/spree counters.
+// Only observed ship destruction removes a participant; a respawned pilot does not.
+struct ShipRoster {
+    struct Ship {Actor actor;int handle=0,deadHandle=0;bool known=false,alive=false;};
+    std::map<uint64_t,Ship> ships;
+    std::map<uint64_t,std::vector<uint64_t>> defeated;
+    std::map<uint64_t,bool> ace;
+    bool solo=false,complete=true;
+    void Register(const Actor&a,int handle,bool alive) {
+        if(!a.human || !a.id || !handle || ships.size()>=32&&!ships.count(a.id))return;
+        auto&ship=ships[a.id];ship.actor=a;
+        if(alive && (handle!=ship.handle || !ship.alive)) {
+            ship.handle=handle;ship.known=ship.alive=true;ship.deadHandle=0;
+            defeated[a.id].clear();ace[a.id]=false;
+            for(auto&entry:defeated)entry.second.erase(std::remove(entry.second.begin(),entry.second.end(),a.id),entry.second.end());
+        }
+        int friends=0;for(const auto&entry:ships)if(entry.second.actor.friendly && entry.second.alive)++friends;
+        if(friends>1)solo=false;
+    }
+    std::vector<Event> Destroy(const Config&c,const Actor&killer,const Actor&victim,int handle,bool hostile) {
+        std::vector<Event> result;
+        if(!victim.human || !victim.id || !handle || (ships.size()>=32 && !ships.count(victim.id)))return result;
+        Register(victim,handle,false);auto&dead=ships[victim.id];
+        if(dead.deadHandle==handle)return result;
+        dead.handle=dead.deadHandle=handle;dead.known=true;dead.alive=false;defeated[victim.id].clear();ace[victim.id]=false;
+        if(!complete)return result;
+        if(c.local && killer.human && killer.local && killer.id && hostile) {
+            auto&kills=defeated[killer.id];if(std::find(kills.begin(),kills.end(),victim.id)==kills.end())kills.push_back(victim.id);
+            int enemies=0;bool all=true;
+            for(const auto&entry:ships)if(!entry.second.actor.friendly) {
+                ++enemies;all=all && entry.second.known && !entry.second.alive && std::find(kills.begin(),kills.end(),entry.first)!=kills.end();
+            }
+            if(all && enemies>=c.rules[Ace].threshold && !ace[killer.id]){result.push_back(Ace);ace[killer.id]=true;}
+        }
+        int friends=0;bool localAlive=false,othersDead=true;
+        for(const auto&entry:ships)if(entry.second.actor.friendly) {
+            ++friends;if(entry.second.actor.local)localAlive=entry.second.known&&entry.second.alive;
+            else othersDead=othersDead && entry.second.known && !entry.second.alive;
+        }
+        if(victim.friendly && friends>=(std::max)(2,c.rules[LastAlive].threshold) && localAlive && othersDead && !solo){result.push_back(LastAlive);solo=true;}
+        return result;
     }
 };
 struct Arbiter {

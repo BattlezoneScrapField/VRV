@@ -85,5 +85,33 @@ int main(){
     Check(a.queue.empty(),"invalid source times, reversed delays and priorities cannot enter the scheduler");
     a.Push(c,{Double,1,0,0,50});const auto depth=a.queue.size();
     Check(!a.Next(c,std::numeric_limits<double>::quiet_NaN(),false,p,stop)&&a.queue.size()==depth,"invalid playback clock cannot mutate queued events");
+    Config rosterConfig;ShipRoster roster;
+    Actor local={1,true,true,true,1};roster.Register(local,101,true);
+    for(int id=2;id<=6;++id)roster.Register({static_cast<uint64_t>(id),true,false,false,2},100+id,true);
+    for(int id=2;id<=6;++id) {
+        const auto events=roster.Destroy(rosterConfig,local,{static_cast<uint64_t>(id),true,false,false,2},100+id,true);
+        Check((std::find(events.begin(),events.end(),Ace)!=events.end())==(id==6),"ACE needs every known enemy human ship killed by this player");
+        roster.Register({static_cast<uint64_t>(id),true,false,false,2},200+id,false);
+        Check(!roster.ships[id].alive,"immediate pilot respawn does not revive an eliminated ship");
+    }
+    Check(roster.Destroy(rosterConfig,local,{6,true,false,false,2},106,true).empty(),"duplicate ship callback cannot repeat ACE");
+    roster.Register({2,true,false,false,2},302,true);
+    Check(roster.ships[2].alive && roster.defeated[1].size()==4,"new enemy ship returns its player to the alive roster");
+    roster.Register(local,401,true);Check(roster.defeated[1].empty(),"new own ship starts a fresh ACE life");
+    ShipRoster alone;alone.Register(local,101,true);Actor friendA={7,true,false,true,1},friendB={8,true,false,true,1},enemy={2,true,false,false,2};
+    alone.Register(friendA,107,true);alone.Register(friendB,108,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendA,107,true).empty(),"one remaining ally prevents last-player announcement");
+    auto last=alone.Destroy(rosterConfig,enemy,friendB,108,true);
+    Check(last==std::vector<Event>{LastAlive},"three-human team qualifies when all other human ships die");
+    alone=ShipRoster();alone.Register(local,101,true);alone.Register(friendA,107,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendA,107,true).empty(),"default minimum three humans suppresses two-player team spam");
+    rosterConfig.rules[LastAlive].threshold=4;alone=ShipRoster();alone.Register(local,101,true);alone.Register(friendA,107,true);alone.Register(friendB,108,true);
+    alone.Destroy(rosterConfig,enemy,friendA,107,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendB,108,true).empty(),"configurable minimum four suppresses a three-human team");
+    Actor friendC={9,true,false,true,1};alone.Register(friendC,109,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendC,109,true)==std::vector<Event>{LastAlive},"configured four-human roster qualifies at last ship");
+    c=Config();c.enabled=true;t.Reset();auto snipe=K(900,1);snipe.sniped=true;t.Observe(c,snipe);Check(Has(t,Sniped),"actual snipe emits its own folder event");
+    t.Reset();for(int n=1;n<=10;++n){t.Observe(c,K(1000+n,n*4));if(n>=3)Check(Has(t,static_cast<Event>(Combo3+n-3)),"folder combo tiers count ship-independent spree, outside the multi window");}
+    Check(Load("VRV-ANNOUNCER 1\ndouble.sound=@2_doublekill\n",copy) && copy.rules[Double].sound=="@2_doublekill","folder selection persists without accepting a path");
     std::printf("PASS Announcer %d checks\n",checks);return 0;
 }

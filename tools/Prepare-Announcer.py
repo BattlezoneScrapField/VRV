@@ -28,6 +28,27 @@ EVENT_HINTS = {
 }
 
 
+FOLDERS = {
+    "1_firstblood": "firstblood", "2_doublekill": "double", "3_triplekill": "triple",
+    "4_quadrakill": "multi", "5_pentakill": "ultra", "ace": "ace",
+    **{f"combo_{i}+": f"combo{i}" for i in range(3, 11)},
+    "leaved_solo": "last_alive", "lose": "lose", "win": "win", "sniped": "sniped", "teamkiller": "teamkill",
+}
+HITMARKS = {"hit_mark", "hit_crit", "hit_kill"}
+
+
+def assignment(rel: str) -> tuple[str, str]:
+    parts = Path(rel).parts
+    # Folder meaning wins over individual clip names (e.g. multikill in doublekill).
+    folder = parts[0].lower() if len(parts) > 1 else ""
+    if folder in FOLDERS:
+        return FOLDERS[folder], folder
+    if len(parts) > 2 and folder == "hitmark" and parts[1].lower() in HITMARKS:
+        return parts[1].lower(), parts[1].lower()
+    category = next((v for k, v in EVENT_HINTS.items() if k in rel.lower()), "unassigned")
+    return category, ""
+
+
 def pcm_samples(data: bytes, width: int) -> list[int]:
     if width not in (1, 2, 3, 4) or len(data) % width:
         raise ValueError("unsupported or truncated PCM sample data")
@@ -56,7 +77,7 @@ def write_metadata(path: Path, text: str) -> None:
     temp.replace(path)
 
 
-def prepare(source: Path, output: Path, *, rebuild: bool = False) -> dict:
+def prepare(source: Path, output: Path, *, rebuild: bool = False, hitmarks: Path | None = None, use_folders: bool = False) -> dict:
     source, output = source.resolve(strict=True), output.resolve()
     if output == source or source in output.parents or output in source.parents:
         raise ValueError("source and output trees must be disjoint")
@@ -68,27 +89,41 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False) -> dict:
             previous = {row["path"]: row for row in old.get("assets", []) if isinstance(row, dict) and "path" in row}
     except (OSError, ValueError, AttributeError):
         pass
-    assets, defaults, groups = [], {}, {}
-    for path in sorted(source.rglob("*"), key=lambda p: p.relative_to(source).as_posix().casefold()):
+    assets, defaults, groups, pools = [], {}, {}, {}
+    paths = [(p, p.relative_to(source).as_posix()) for p in source.rglob("*")]
+    if hitmarks is not None:
+        hitmarks = hitmarks.resolve(strict=True)
+        if output == hitmarks or hitmarks in output.parents or output in hitmarks.parents:
+            raise ValueError("hitmark source and output trees must be disjoint")
+        paths += [(p, "hitmark/" + p.relative_to(hitmarks).as_posix()) for p in hitmarks.rglob("*")
+                  if len(p.relative_to(hitmarks).parts) > 1 and p.relative_to(hitmarks).parts[0].lower() in HITMARKS]
+    aliases = set()
+    for path, rel in sorted(paths, key=lambda entry: entry[1].casefold()):
         if not path.is_file():
             continue
-        if path.is_symlink() or source not in path.resolve().parents:
+        if path.is_symlink() or not any(root is not None and root in path.resolve().parents for root in (source, hitmarks)):
             raise ValueError(f"source escape: {path}")
         original = path.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
-        rel = path.relative_to(source).as_posix()
-        category = next((v for k, v in EVENT_HINTS.items() if k in rel.lower()), "unassigned")
+        if path.suffix.lower() not in {".wav", ".mp3", ".ogg", ".flac"}:
+            continue
+        category, pool = assignment(rel)
         row = dict(path=rel, sha256=digest, bytes=len(original), category=category,
                    licensing="unknown; local use only; not redistributable", status="unsupported")
         groups.setdefault(digest, []).append(rel)
         cache_name = "vrv_ann_" + digest[:24] + "_pcm16m_v1.wav"
+        if category in HITMARKS and category not in aliases:
+            cache_name = category + ".wav"
+            aliases.add(category)
         cache = output / cache_name
         old_row = previous.get(rel, {})
         if not rebuild and reusable(old_row, cache, digest):
-            row = dict(old_row, category=category, cache=cache_name)
+            row = dict(old_row, category=category, pool=pool, cache=cache_name)
             assets.append(row)
+            if pool:
+                pools.setdefault(pool, []).append(cache_name)
             if category != "unassigned":
-                defaults.setdefault(category, cache_name)
+                defaults.setdefault(category, "@" + pool if pool else cache_name)
             continue
         try:
             decoded = None
@@ -131,12 +166,15 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False) -> dict:
                        codec=streams[0].get("codec_name") if decoded is not None else "PCM",
                        sample_rate=rate, channels=channels,
                        bit_depth=None if decoded is not None else width * 8, frames=frames, duration=frames / rate, peak=peak, rms=rms,
-                       cache=cache_name, cache_sha256=hashlib.sha256(cache.read_bytes()).hexdigest(), status="ready")
+                       pool=pool, cache=cache_name, cache_sha256=hashlib.sha256(cache.read_bytes()).hexdigest(), status="ready")
+            if pool:
+                pools.setdefault(pool, []).append(cache_name)
             if category != "unassigned":
-                defaults.setdefault(category, cache_name)
+                defaults.setdefault(category, "@" + pool if pool else cache_name)
         except (wave.Error, ValueError, EOFError, OSError, subprocess.SubprocessError) as exc:
             row.update(status="unreadable", error=str(exc))
         assets.append(row)
+    write_metadata(output / "pools.txt", "".join(f"{pool}={name}\n" for pool, names in sorted(pools.items()) for name in dict.fromkeys(names)))
     manifest = dict(schema=SCHEMA, conversion=CONVERSION,
                     assets=assets, duplicates=[v for v in groups.values() if len(v) > 1])
     write_metadata(output / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
@@ -144,10 +182,25 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False) -> dict:
     suggestions = "# VRV announcer mapping v1: event=cache filename (local only)\n" + "".join(
         f"{key}={value}\n" for key, value in sorted(defaults.items()))
     write_metadata(output / "suggested-mapping.txt", suggestions)
+    write_metadata(output / "folder-mapping.txt", suggestions)
     # Existing user mappings survive repeated inventory/cache refreshes.
     mapping = output / "mapping.txt"
     if not mapping.exists():
         write_metadata(mapping, suggestions)
+    if use_folders:
+        settings = output / "settings.txt"
+        text = settings.read_text(encoding="utf-8") if settings.exists() else "VRV-ANNOUNCER 1\n"
+        if text.splitlines()[0] != "VRV-ANNOUNCER 1":
+            raise ValueError("cannot apply folder mappings to unsupported settings")
+        events = set(FOLDERS.values()) | set(EVENT_HINTS.values()) | {"monster_spree", "suicide"}
+        values = {key + ".sound": defaults.get(key, "") for key in events if key not in HITMARKS}
+        values["humanShips"] = "1"
+        lines = []
+        for line in text.splitlines():
+            key = line.split("=", 1)[0]
+            lines.append(key + "=" + values.pop(key) if key in values else line)
+        lines += [key + "=" + value for key, value in sorted(values.items())]
+        write_metadata(settings, "\n".join(lines) + "\n")
     return manifest
 
 
@@ -156,7 +209,9 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rebuild", action="store_true", help="rebuild even hash-verified compatible cache files")
+    parser.add_argument("--hitmarks", type=Path, help="optional sound/hitmark root; only the three event subfolders are used")
+    parser.add_argument("--use-folders", action="store_true", help="apply folder sound selections while preserving all other settings")
     args = parser.parse_args()
-    result = prepare(args.source, args.output, rebuild=args.rebuild)
+    result = prepare(args.source, args.output, rebuild=args.rebuild, hitmarks=args.hitmarks, use_folders=args.use_folders)
     print(json.dumps(dict(assets=len(result["assets"]), ready=sum(a["status"] == "ready" for a in result["assets"]),
                           duplicates=len(result["duplicates"]), output=str(args.output))))

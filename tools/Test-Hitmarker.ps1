@@ -20,7 +20,7 @@ try {
     $implementation+=$utils.Substring($start,$end-$start)+"`r`n"
     if(-not $text.Contains('void ObserveOrdnance(')) {$implementation+='void ObserveOrdnance(int,int,const char*) {}'+"`r`n"}
 
-    foreach($signature in @('void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void Show()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveKill(', 'void ForgetObject(')) {
+    foreach($signature in @('void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
         $start=$text.IndexOf($signature)
         if($start -lt 0) {
             if($signature -in @('State::Weapon WeaponForOrdnance(', 'State::Weapon WeaponAtDamage(', 'void ObserveOrdnance(')) {continue}
@@ -29,7 +29,9 @@ try {
         $open=$text.IndexOf('{',$start); $depth=1; $end=$open+1
         while($end -lt $text.Length -and $depth -gt 0) {if($text[$end] -eq '{') {$depth++}; if($text[$end] -eq '}') {$depth--}; $end++}
         if($depth -ne 0) {throw 'Unclosed hitmarker host method.'}
-        $implementation+=$text.Substring($start,$end-$start)+"`r`n"
+        $body=$text.Substring($start,$end-$start)
+        if($signature -eq 'void Play(Kind Which)'){$body=$body.Replace('void Play(Kind Which)','void ProductionPlay(Kind Which)')}
+        $implementation+=$body+"`r`n"
     }
     [IO.File]::WriteAllText((Join-Path $work 'hitmarker_host_impl.inc'),$implementation,[Text.UTF8Encoding]::new($false))
     $vcvars=$env:VCVARS

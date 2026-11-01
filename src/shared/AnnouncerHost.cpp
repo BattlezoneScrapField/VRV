@@ -15,15 +15,16 @@ namespace vrv { namespace announcer {
 namespace {
 namespace fs=std::filesystem;
 const char *const Window="|VrvAnnouncer",*const Press="vrv.ann.press";
-struct Voice {std::string name;int rate=44100;std::string label;};
+using Voice=audio::Clip;
 struct Player {unsigned long id=0;uint64_t epoch=0;};
 struct State {
-    Config config;Tracker tracker,preview;Arbiter arbiter,previewQueue;
+    Config config;Tracker tracker,preview;ShipRoster roster;Arbiter arbiter,previewQueue;
     std::map<int,uint64_t> life;uint64_t sequence=0;
     Player players[16];uint64_t playerEpoch=0;
-    std::vector<Voice> voices;
+    std::vector<Voice> voices;audio::Pools pools;
     std::vector<DLLAudioHandle> sounds;
     std::map<DLLAudioHandle,int> priorities;
+    bool resultAnnounced=false;
     bool started=false,made=false,open=false,keys[9]={};
     int section=0,event=0,row=0,traceBudget=200,synthetic=0;
     double lastTime=-1,lastVoice=-1e9;std::string status="Announcer OFF. Load a preset, then enable Master.";
@@ -39,7 +40,7 @@ bool Write(const fs::path &p,const std::string &text) {
     return MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
 void Stop(){for(auto h:S().sounds)if(h)StopAudio(h);S().sounds.clear();S().priorities.clear();}
-void EvidenceReset(){Stop();S().tracker.Reset();S().arbiter.Reset();S().preview.Reset();S().previewQueue.Reset();S().lastTime=-1;S().lastVoice=-1e9;}
+void EvidenceReset(){Stop();S().tracker.Reset();S().roster=ShipRoster();S().arbiter.Reset();S().preview.Reset();S().previewQueue.Reset();S().lastTime=-1;S().lastVoice=-1e9;S().resultAnnounced=false;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().config)))S().status="Could not save settings; current changes are temporary.";}
 uint64_t Lifetime(int h) {
     if(!h)return 0;
@@ -66,47 +67,17 @@ Actor Participant(int h) {
     return a;
 }
 // Cache admission: PCM16 mono only, bounded chunks and readable complete data.
-bool Inspect(const fs::path &path,Voice &voice) {
-    std::ifstream in(path,std::ios::binary);if(!in)return false;
-    char head[12];if(!in.read(head,12) || memcmp(head,"RIFF",4) || memcmp(head+8,"WAVE",4))return false;
-    bool fmt=false,data=false;uint32_t rate=0;size_t walked=12;
-    std::error_code ec;const auto size=fs::file_size(path,ec);if(ec || size>32*1024*1024)return false;
-    while(in && walked+8<=size) {
-        char tag[4];uint32_t bytes=0;if(!in.read(tag,4) || !in.read(reinterpret_cast<char*>(&bytes),4))return false;
-        walked+=8;if(bytes>size-walked)return false;
-        if(!memcmp(tag,"fmt ",4)) {
-            if(bytes<16)return false;uint16_t kind=0,ch=0,bits=0,align=0;uint32_t avg=0;
-            in.read(reinterpret_cast<char*>(&kind),2);in.read(reinterpret_cast<char*>(&ch),2);in.read(reinterpret_cast<char*>(&rate),4);
-            in.read(reinterpret_cast<char*>(&avg),4);in.read(reinterpret_cast<char*>(&align),2);in.read(reinterpret_cast<char*>(&bits),2);
-            if(kind!=1 || ch!=1 || bits!=16 || align!=2 || avg!=rate*2 || rate<8000 || rate>192000)return false;
-            in.seekg(bytes-16,std::ios::cur);fmt=true;
-        }else {if(!memcmp(tag,"data",4)){if(bytes==0 || bytes%2)return false;data=true;}in.seekg(bytes,std::ios::cur);}
-        walked+=bytes;if(bytes&1){in.seekg(1,std::ios::cur);++walked;}
-    }
-    if(!fmt || !data)return false;voice={path.filename().string(),static_cast<int>(rate)};return true;
-}
+bool Inspect(const fs::path &path,Voice &voice) {return audio::InspectPcm(path,voice);}
 void Scan() {
-    S().voices.clear();std::error_code ec;if(!fs::is_directory(S().folder,ec))return;
-    std::map<std::string,std::string> labels;
-    std::istringstream catalog(Read(S().folder/L"catalog.txt"));std::string line;
-    while(std::getline(catalog,line)){const auto p=line.find('=');if(p!=std::string::npos)labels[line.substr(0,p)]=line.substr(p+1);}
-    for(fs::directory_iterator it(S().folder,ec),end; !ec && it!=end; it.increment(ec)) {
-        const auto &entry=*it;
-        if(ec || S().voices.size()>=256)break;
-        const std::string name=entry.path().filename().string();
-        if(!SafeSound(name) || entry.is_symlink(ec) || !entry.is_regular_file(ec))continue;
-        Voice voice;if(Inspect(entry.path(),voice)){voice.label=labels.count(name)?labels[name]:name;S().voices.push_back(voice);}
-    }
-    std::sort(S().voices.begin(),S().voices.end(),[](const Voice&a,const Voice&b){return a.name<b.name;});
-    // Native file system indexes once per mount; rescan is an explicit user action.
+    audio::Scan(S().folder,S().voices,S().pools);
     if(!S().voices.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
 }
 void DefaultMapping(bool onlyMissing=false) {
-    for(const wchar_t*file:{L"mapping.txt",L"suggested-mapping.txt"}) {
+    for(const wchar_t*file:{fs::exists(S().folder/L"folder-mode-v1.txt")?L"folder-mapping.txt":L"mapping.txt",L"suggested-mapping.txt"}) {
         std::istringstream in(Read(S().folder/file));std::string line;
         while(std::getline(in,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();const auto p=line.find('=');if(p==std::string::npos)continue;
             const int e=EventOf(line.substr(0,p));const auto name=line.substr(p+1);
-            if(e>=0 && SafeSound(name) && (!onlyMissing || S().config.rules[e].sound.empty()))S().config.rules[e].sound=name;
+            if(e>=0 && audio::SafeSelection(name) && (!onlyMissing || S().config.rules[e].sound.empty()))S().config.rules[e].sound=name;
         }
         onlyMissing=true; // The user's mapping always takes precedence over suggestions.
     }
@@ -117,11 +88,7 @@ void Trace(const Kill &k,const Decision &d) {
     VrvLog("Announcer decision: life=%llu at=%.3f actor=%llu victim=%llu humanDeath=%d target=%d %s multi=%d spree=%d queue=%u",
         k.lifetime,k.time,k.killer.id,k.victim.id,k.humanDeath,(int)k.target,d.reason,d.multi,d.spree,(unsigned)S().arbiter.queue.size());
 }
-const Voice *VoiceFor(const Rule&r) {
-    const auto &voices=S().voices;
-    const auto it=std::find_if(voices.begin(),voices.end(),[&](const Voice&v){return v.name==r.sound;});
-    return it==voices.end()?nullptr:&*it;
-}
+const Voice *VoiceFor(const Rule&r,bool choose=false) {return S().pools.Find(r.sound,S().voices,choose);}
 bool Presentable(const Config&c,Event event) {
     if(event<FirstBlood || event>=EventCount)return false;
     const auto&r=c.rules[event];
@@ -151,7 +118,7 @@ void Pump(Arbiter &queue,const Config &c,bool preview) {
     queue.activePriority=-1;
     for(const auto&playing:S().priorities)queue.activePriority=(std::max)(queue.activePriority,playing.second);
     if(!queue.Next(c,GetTime(),!sounds.empty(),p,stop))return;
-    const Rule &r=c.rules[p.event];const Voice*found=VoiceFor(r);
+    const Rule &r=c.rules[p.event];const Voice*found=VoiceFor(r,true);
     S().status=std::string(preview?"Preview ":"Event ")+EventLabels[p.event]+": "+(found?found->label:"text only");
     if(!c.mute && c.volume>0 && r.volume>0 && found) {
         if(stop)Stop();
@@ -181,12 +148,12 @@ std::vector<Row> Rows() {
         const Rule&r=s.config.rules[s.event];
         if(s.section==3) {
             const auto add=[&](const char*k,const char*l,double v,double lo,double hi,double step){std::ostringstream t;t<<v;rows.push_back({k,l,t.str(),lo,hi,step});};
-            add("r.enabled","Event enabled",r.enabled,0,1,1);add("r.threshold","Kill threshold",r.threshold,1,1000,1);
+            add("r.enabled","Event enabled",r.enabled,0,1,1);add("r.threshold",s.event==LastAlive?"Minimum humans in team":"Kill threshold",r.threshold,s.event==LastAlive?2:1,s.event==LastAlive?15:1000,1);
             add("r.priority","Priority",r.priority,0,100,1);add("r.delay","Delay seconds",r.delay,0,15,0.25);
             add("r.cooldown","Cooldown seconds",r.cooldown,0,120,0.5);add("r.repeat","Repeat higher tiers",r.repeat,0,1,1);
         }
         if(s.section==4) {const auto voice=std::find_if(s.voices.begin(),s.voices.end(),[&](const Voice&v){return v.name==r.sound;});
-            rows.push_back({"sound","Local sound file",r.sound.empty()?"(none)":voice==s.voices.end()?"missing: "+r.sound:voice->label});rows.push_back({"r.volume","Event volume %",std::to_string(r.volume),0,100,5});
+            rows.push_back({"sound","Local sound file",r.sound.empty()?"(none)":!r.sound.empty()&&r.sound[0]=='@'?"Random folder: "+r.sound.substr(1):voice==s.voices.end()?"missing: "+r.sound:voice->label});rows.push_back({"r.volume","Event volume %",std::to_string(r.volume),0,100,5});
             rows.push_back({"preview","Preview selected voice",Names[s.event]});rows.push_back({"scan","Rescan local PCM cache",std::to_string(s.voices.size())+" valid files"});
             rows.push_back({"fillmapping","Fill empty event mappings","Keep existing choices"});
             rows.push_back({"text","Event text (editable in settings.txt)",r.text});}
@@ -244,9 +211,11 @@ void Action(int row,int direction) {
         Kill kill;kill.lifetime=++s.synthetic;kill.time=GetTime();kill.confirmed=kill.hostile=true;kill.killer={1,true,true,true,1};kill.victim={static_cast<uint64_t>(1000+s.synthetic),false,false,false,6};kill.target=hitmarker::kCOMBAT;
         const Decision d=s.preview.Observe(c,kill);for(const auto&p:s.preview.generated)Enqueue(s.previewQueue,c,p);
         s.status="Simulation multi="+std::to_string(d.multi)+" spree="+std::to_string(d.spree)+" (isolated)";}
-    else if(k=="sound") {auto it=std::find_if(s.voices.begin(),s.voices.end(),[&](const Voice&v){return v.name==s.config.rules[s.event].sound;});
-        const int count=(int)s.voices.size()+1,index=it==s.voices.end()?0:1+(int)(it-s.voices.begin());const int next=(index+count+direction)%count;
-        s.config.rules[s.event].sound=next?s.voices[next-1].name:"";Changed();}
+    else if(k=="sound") {
+        std::vector<std::string> choices={""};for(const auto&pool:s.pools.groups)choices.push_back("@"+pool.first);for(const auto&voice:s.voices)choices.push_back(voice.name);
+        const auto it=std::find(choices.begin(),choices.end(),s.config.rules[s.event].sound);
+        const int count=static_cast<int>(choices.size()),index=it==choices.end()?0:static_cast<int>(it-choices.begin());
+        s.config.rules[s.event].sound=choices[(index+count+direction)%count];Changed();}
     else if(k=="text") {s.status="Edit event.text in Announcer/settings.txt, then Testing > Reload.";}
     else if(k.rfind("r.",0)==0) {
         Rule &r=s.config.rules[s.event];const double value=std::clamp(std::stod(f.value)+direction*f.step,f.low,f.high);
@@ -266,6 +235,7 @@ void Begin() {
     const auto profile=vrv::profile::Folder();if(profile.empty()){s.started=false;return;}s.folder=fs::path(profile)/L"Announcer";
     s.config=Config();const std::string text=Read(s.folder/L"settings.txt");
     if(text.empty())DefaultMapping();else if(!Load(text,s.config))s.status="Invalid settings version; announcer remains OFF.";
+    DefaultMapping(true);
     if(s.config.enabled)Scan();
     if(s.config.enabled)s.status="Announcer enabled; "+std::to_string(s.voices.size())+" valid local voices.";
 }
@@ -279,23 +249,44 @@ void PlayerAdded(unsigned long id,int team){
     for(int t=1;t<16;++t)if(S().players[t].epoch && S().players[t].id==id){
         if(t==team || !S().config.resetOnTeam)epoch=S().players[t].epoch;S().players[t]=Player();
     }
-    S().players[team]={id,epoch?epoch:++S().playerEpoch};
+    S().players[team]={id,epoch?epoch:++S().playerEpoch};S().roster=ShipRoster();
 }
 void PlayerRemoved(unsigned long id){if(GetCurWorld()!=0)return;for(auto&p:S().players)if(p.epoch&&p.id==id)p=Player();EvidenceReset();}
+void SyncRoster() {
+    S().roster.complete=true;
+    for(int team=1;team<16;++team) {
+        const int h=GetPlayerHandle(team);if(!h)continue;
+        const auto actor=Participant(h);
+        if(actor.human && !actor.id)S().roster.complete=false;
+        S().roster.Register(actor,h,actor.human && !IsPerson(h) && IsCraftButNotPerson(h) && GetCurHealth(h)>0);
+    }
+}
 void ObserveKill(int victim,int killer,bool sniped) {
     State &s=S();if(!s.started || !s.config.enabled || GetCurWorld()!=0 || !victim)return;
     Kill k;k.lifetime=Lifetime(victim);k.time=GetTime();k.killer=Participant(killer);k.victim=Participant(victim);
-    k.confirmed=true;k.humanDeath=sniped || IsPerson(victim);k.suicide=killer==victim;
+    k.confirmed=true;k.sniped=sniped;k.humanDeath=sniped || (s.config.humanShips?(!IsPerson(victim) && IsCraftButNotPerson(victim)):IsPerson(victim));k.suicide=killer==victim;
     const auto rel=killer?GetTeamRelationship(victim,killer):TEAMRELATIONSHIP_INVALIDHANDLE;
     k.allied=rel==TEAMRELATIONSHIP_SAMETEAM || rel==TEAMRELATIONSHIP_ALLIEDTEAM;
     k.hostile=rel==TEAMRELATIONSHIP_ENEMYTEAM;
     char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);
     k.target=hitmarker::TargetOf(IsPerson(victim),IsBuilding(victim),IsCraftButNotPerson(victim),cls);
-    if(k.victim.human && !k.humanDeath){Trace(k,{false,"human survived craft loss",0,0});return;}
+    if(k.victim.human && !IsPerson(victim) && !sniped) {
+        SyncRoster();
+        for(const Event event:s.roster.Destroy(s.config,k.killer,k.victim,victim,k.hostile)) {
+            const Rule&r=s.config.rules[event];Enqueue(s.arbiter,s.config,{event,k.killer.id,k.time,k.time+r.delay,r.priority});
+        }
+    }
+    if(k.victim.human && !k.humanDeath){Trace(k,{false,s.config.humanShips?"pilot excluded in ship mode":"human survived craft loss",0,0});return;}
     if(k.victim.human && !k.victim.id){Trace(k,{false,"unknown human identity",0,0});return;}
     const Decision d=s.tracker.Observe(s.config,k);
     if(k.victim.local && k.humanDeath && s.config.clearOnDeath){Stop();s.arbiter.Reset();}
     for(const auto &p:s.tracker.generated)Enqueue(s.arbiter,s.config,p);Trace(k,d);
+}
+void ObserveResult(bool won) {
+    State&s=S();if(GetCurWorld()!=0 || !s.started || !s.config.enabled || s.resultAnnounced)return;
+    s.resultAnnounced=true;Stop();s.arbiter.Reset();s.lastVoice=-1e9;
+    const Event e=won?Win:Lose;const Rule&r=s.config.rules[e];
+    Enqueue(s.arbiter,s.config,{e,0,GetTime(),GetTime()+r.delay,r.priority});Pump(s.arbiter,s.config,false);
 }
 void Open() {
     if(!S().started)return;
@@ -311,7 +302,7 @@ void Update() {
     s.sounds.erase(std::remove_if(s.sounds.begin(),s.sounds.end(),[](DLLAudioHandle h){return !IsAudioPlaying(h);}),s.sounds.end());
     for(auto it=s.priorities.begin();it!=s.priorities.end();)if(std::find(s.sounds.begin(),s.sounds.end(),it->first)==s.sounds.end())it=s.priorities.erase(it);else ++it;
     const double now=GetTime();if(s.lastTime>=0&&now<s.lastTime)EvidenceReset();s.lastTime=now;
-    if(s.config.enabled)Pump(s.arbiter,s.config,false);
+    if(s.config.enabled){SyncRoster();Pump(s.arbiter,s.config,false);}
     if(!s.previewQueue.queue.empty()){Config c=s.config;c.enabled=true;for(auto&r:c.rules)r.enabled=true;Pump(s.previewQueue,c,true);}
     if(Shown()){const int code=IFace_GetInteger(Press);if(code){IFace_SetInteger(Press,0);Pressed(code);}Refresh();}
 }
