@@ -262,6 +262,41 @@ int main()
 	s.animate=true;s.duration=200;Check(FrameAt(t,50.25,s,frame),"duration control extends a normal flash");
 	Check(!FrameAt(t,50.29,s,frame),"extended flash still expires");
 
+    // Opacity has its own finite lifetime, independent of motion/repeat phase.
+    Settings fading;fading.animate=false;fading.fadeIn=25;fading.fadeOut=50;fading.easing=0;
+    Check(FadeOpacity(fading,0)==0 && FadeOpacity(fading,1)==0,"fade has transparent endpoints");
+    Check(std::abs(FadeOpacity(fading,0.125f)-0.5f)<0.001f && FadeOpacity(fading,0.3f)==1,"fade in reaches the configured peak before fade out");
+    Check(std::abs(FadeOpacity(fading,0.75f)-0.5f)<0.001f,"fade out covers its configured fraction of a flash");
+    Timeline fadeTimeline;Trigger(fadeTimeline,kNORMAL,60);
+    int fadeFirst=0,fadePeak=0,fadeLast=0;
+    Check(FrameAt(fadeTimeline,60,fading,fadeFirst) && fadeFirst==56,"fade in starts with a transparent bank even when motion is disabled");
+    Check(FrameAt(fadeTimeline,60.03,fading,fadePeak) && fadePeak==0,"stationary geometry reaches full opacity");
+    Check(FrameAt(fadeTimeline,60.09,fading,fadeLast) && fadeLast>0,"stationary geometry fades before expiration");
+    Check(!FrameAt(fadeTimeline,60.101,fading,frame),"fade cannot extend the flash lifetime");
+    Trigger(fadeTimeline,kNORMAL,60.08);
+    Check(FrameAt(fadeTimeline,60.08,fading,frame) && frame==fadeFirst,"repeat hits restart opacity independently from accumulated motion");
+    Sheet faded,transparent,full;
+    Check(ReadSheet(XDds(fading,kNORMAL,0,2,half),full) && ReadSheet(XDds(fading,kNORMAL,32,2,half),faded) && ReadSheet(XDds(fading,kNORMAL,56,2,half),transparent),"all fade banks are valid DDS");
+    unsigned peak=0;for(size_t i=3;i<faded.rgba.size();i+=4)peak=(std::max)(peak,static_cast<unsigned>(faded.rgba[i]));
+    Check(peak>0 && peak<255 && Opaque(faded)==Opaque(full) && Opaque(transparent)==0,"fade changes alpha while retaining the configured geometry");
+    const auto fadeFiles=Files(fading,2,half);
+    Check(fadeFiles.size()==193,"fade palette includes every class and motion frame");
+    const auto&fadeCfg=fadeFiles.at("vrv_hitmark.cfg");
+    Check(fadeCfg.find("iface.deactivate |VrvHitmark.K63")!=std::string::npos && fadeCfg.find("CreateControl(\"N56\"")!=std::string::npos,"transparent and kill fade frames are created and initially hidden");
+    Check(TexturePrefix(fading,2,half,"test")!=TexturePrefix(Settings(),2,half,"test"),"fade settings cannot reuse the old opaque texture cache");
+    extreme.fadeOut=100;
+    Check(ReadSheet(XDds(extreme,kNORMAL,1,5,48),bounded) && bounded.w<=256,"extreme fade palettes keep bounded texture memory");
+    Settings shaped;shaped.easing=2;shaped.cycles=2;shaped.tipStart=70;shaped.fadeIn=20;shaped.fadeOut=80;
+    const auto shapedText=SaveStyles(shaped,shaped.profiles);Settings shapedLoaded;
+    Check(LoadStyles(shapedText,shapedLoaded,shapedLoaded.profiles) && SameStyle(shaped,shapedLoaded),"fade, easing, cycle count and tip region all survive persistence");
+    Settings oldLoaded;
+    Check(LoadStyles("VRV-HITMARKERS 1\nbase.duration=150\n",oldLoaded,oldLoaded.profiles) && oldLoaded.fadeIn==0 && oldLoaded.fadeOut==0,"old profiles retain instant appearance and disappearance");
+    Check(Eased(0,1)==0 && Eased(1,1)==1 && Eased(0.25f,1)>0.25f && Eased(0.25f,2)<0.25f,"easing has exact endpoints and changes the motion curve");
+    Settings waveA;waveA.amplitude=10;waveA.length[0]=40;Settings waveB=waveA;waveB.cycles=2;
+    Check(XDds(waveA,kNORMAL,2,2,half)!=XDds(waveB,kNORMAL,2,2,half),"cycle count changes visible tip motion");
+    waveB=waveA;waveB.tipStart=80;
+    Check(XDds(waveA,kNORMAL,2,2,half)!=XDds(waveB,kNORMAL,2,2,half),"bend start restricts motion to the outer arm portion");
+
 	// ---- Sound and its volume ---------------------------------------------
 	Check(!strcmp(SoundId(kNORMAL), "hit_mark") && !strcmp(SoundId(kHEAVY), "hit_crit") && !strcmp(SoundId(kKILL), "hit_kill"), "the three event ids");
 	Check(SoundFile(kHEAVY) == "hit_crit.wav", "the sound the host looks for");

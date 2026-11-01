@@ -14,6 +14,8 @@ struct State {
     Style presented,rendered;
     struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
     std::map<std::string,Weapon> catalog;
+    struct Impact {int owner=0;std::string ordnance;double at=0;};
+    std::map<int,Impact> impacts;
     Hit hits[kHITS]; int hitCount=0;
     DamageTracker damage;
     Timeline timeline;
@@ -43,7 +45,8 @@ static bool LocalOwner(int owner) {return owner==1;}
 static bool Hostile(int owner,int victim) {return owner==1 && victim>=10;}
 static bool IsAround(int victim) {return health.count(victim)!=0;}
 static long GetCurHealth(int victim) {return health.at(victim);}
-static double GetTime() {return 10.0;}
+static double fixtureTime=10.0;
+static double GetTime() {return fixtureTime;}
 static void VrvLog(const char*,...) {}
 static void Note(const char*,Kind,int) {}
 static void NoteHit(Kind,int) {}
@@ -54,7 +57,7 @@ static bool rootActive=false;
 static std::set<std::string> activeFrames;
 static bool IFace_IsActive(const char*) {return rootActive;}
 static void IFace_Activate(const char*name) {
-    if(state.root==name){rootActive=true;for(int k=0;k<3;++k)for(int f=0;f<8;++f)activeFrames.insert(state.root+"."+FrameControl(static_cast<Kind>(k),f));}
+    if(state.root==name){rootActive=true;for(int k=0;k<3;++k)for(int f=0;f<FrameCount(state.rendered);++f)activeFrames.insert(state.root+"."+FrameControl(static_cast<Kind>(k),f));}
     else activeFrames.insert(name);
 }
 static void IFace_Deactivate(const char*name) {activeFrames.erase(name);}
@@ -69,9 +72,18 @@ static bool GetObjInfo(int h,ObjectInfoType info,char*out) {
     else if(info==Get_ODF && sourceOdf.count(h))name=sourceOdf[h];
     strcpy_s(out,64,name.c_str());return !name.empty();
 }
-static bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,size_t size) {
-    const auto it=definitions.find(odf);if(it==definitions.end())return false;
-    strcpy_s(out,size,!strcmp(key,"ordName")?it->second.first.c_str():it->second.second.c_str());return true;
+static std::map<std::string,std::string> weaponParents;
+static void CleanODFName(char*name) {const auto key=WeaponKey(name);strcpy_s(name,64,key.c_str());}
+static bool DoesODFExist(const char*name) {return definitions.count(WeaponKey(name))!=0;}
+static bool OpenODF(const char*name) {return DoesODFExist(name);}
+static void CloseODF(const char*) {}
+static void GetODFString(const char*file,const char*block,const char*key,size_t size,char*out,const char*) {
+    const auto id=WeaponKey(file);std::string value;
+    if(!strcmp(block,"WeaponClass")) {
+        if(!strcmp(key,"classLabel")) {if(weaponParents.count(id))value=weaponParents[id];}
+        else if(definitions.count(id))value=!strcmp(key,"ordName")?definitions[id].first:definitions[id].second;
+    }
+    strcpy_s(out,size,value.c_str());
 }
 void ObserveDamage(int Owner,int Victim,long HpBefore,long MaxHp,float Value,int Source=0);
 namespace vrv { namespace satrts {static bool IsSatelliteActive() {return false;} } }
@@ -79,7 +91,7 @@ static void Play(Kind kind) {played.push_back(kind);}
 #include "hitmarker_host_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* text) {++checks; if(!ok) {fprintf(stderr,"FAIL: %s\n",text); exit(1);}}
-static void Reset() {state=State();state.settings.enabled=true;health={{10,1000}};played.clear();network=false;world=0;anchorValid=true;menuEntered=0;rootActive=false;activeFrames.clear();equipped.clear();sourceOdf.clear();definitions.clear();}
+static void Reset() {state=State();state.settings.enabled=true;health={{10,1000}};played.clear();network=false;world=0;anchorValid=true;menuEntered=0;rootActive=false;activeFrames.clear();equipped.clear();sourceOdf.clear();definitions.clear();weaponParents.clear();fixtureTime=10.0;}
 int main() {
     Reset();
     ObserveDamage(1,10,1000,1000,500);
@@ -138,5 +150,38 @@ int main() {
     Check(DamageWeapon(1,77).odf.empty() && DamageWeapon(1,77).category==Rocket,"shared ordnance falls back to its common category rather than choosing an arbitrary weapon");
     equipped={"gcannon"};definitions["gcannon"]={"rocket","CANN"};
     Check(DamageWeapon(1,77).category==UnknownWeapon,"ambiguous cross-category ordnance uses the explicit unknown profile");
+    Reset();equipped={"gfafmslvsr_c"};definitions["gfafmslvsr_c"]={"fafmsl_c",""};
+    weaponParents["gfafmslvsr_c"]="gfafmsl_c";definitions["gfafmsl_c"]={"fafmsl_c","ROCK"};
+    state.settings.profiles.categories[Rocket].custom=true;state.settings.profiles.categories[Rocket].style.size=150;
+    state.settings.profiles.categories[Rocket].style.gap=0;
+    sourceOdf[77]="fafmsl_c.odf";
+    ObserveDamage(1,10,1000,1000,100,77);health[10]=900;Resolve();
+    Check(state.presented.size==150 && state.presented.gap==0,"FAF missile inherits Rocket category through WeaponClass and applies its custom geometry");
+    state.settings.profiles.weapons["gfafmslvsr_c"].custom=true;state.settings.profiles.weapons["gfafmslvsr_c"].style.size=175;
+    ObserveDamage(1,10,900,1000,100,77);health[10]=800;Resolve();
+    Check(state.presented.size==175,"individual FAF profile still overrides the inherited Rocket category");
+    Reset();equipped={"grocket"};definitions["grocket"]={"rocket","ROCK"};
+    state.settings.profiles.categories[Rocket].custom=true;state.settings.profiles.categories[Rocket].style.colour[0]=4;
+    ObserveOrdnance(1,10,"rocket.odf");ObserveDamage(1,10,1000,1000,100);health[10]=900;Resolve();
+    Check(state.presented.colour[0]==4,"ordnance callback selects Rocket custom when DAMAGE.source has no queryable ODF");
+    Check(state.impacts.empty(),"impact identity is consumed once");
+    ObserveDamage(1,10,900,1000,100);health[10]=800;Resolve();
+    Check(state.presented.colour[0]==0,"a later unidentified shot cannot inherit an earlier rocket identity");
+    ObserveOrdnance(1,10,"rocket");fixtureTime+=0.1;ObserveDamage(1,10,800,1000,100);health[10]=700;Resolve();
+    Check(state.presented.colour[0]==0,"a prior simulation instant cannot supply a stale ordnance identity");
+    ObserveOrdnance(1,10,"rocket");ObserveOrdnance(3,10,"rocket");ObserveDamage(1,10,700,1000,100);health[10]=600;Resolve();
+    Check(state.presented.colour[0]==0,"foreign impact invalidates preceding local identity");
+    world=1;ObserveOrdnance(1,10,"rocket");world=0;
+    Check(state.impacts.empty(),"prediction ordnance cannot label authoritative damage");
+    ObserveOrdnance(1,10,"rocket");ForgetObject(10);
+    Check(state.impacts.empty(),"deleted and reused handles cannot retain ordnance identity");
+    ObserveOrdnance(1,10,"rocket");ObserveDamage(1,10,600,1000,0);health[10]=600;Resolve();
+    Check(state.impacts.empty(),"zero-damage callbacks consume identity without creating a hit");
+    equipped={"gmini"};definitions["gmini"]={"mini","GUN"};sourceOdf[77]="mini";
+    ObserveOrdnance(1,10,"rocket");ObserveDamage(1,10,600,1000,100,77);health[10]=500;Resolve();
+    Check(state.presented.colour[0]==0,"direct damage source outranks a conflicting ordnance callback");
+    state.settings.profiles.categories[Rocket].style.fadeOut=100;
+    ObserveOrdnance(1,10,"rocket");ObserveDamage(1,10,500,1000,100);health[10]=400;Resolve();fixtureTime+=0.05;Show();
+    Check(activeFrames.size()==1 && *activeFrames.begin()==state.shown && state.shown!="|VrvHitmark.N0","faded Rocket custom leaves exactly one selected layer after root activation");
     printf("PASS: %d production hitmarker host checks.\n",checks);
 }

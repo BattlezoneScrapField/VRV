@@ -7,8 +7,8 @@ Ctrl+. > Hitmarks (the main menu's Options has the same page).
 
 ## Hitmarker studio
 
-In a mission, open **Ctrl+. > Hitmarks > Hitmarker studio >>**. Three
-sections (Geometry, Colours, Animation) edit the selected profile. Use the
+In a mission, open **Ctrl+. > Hitmarks > Hitmarker studio >>**. Four
+sections (Geometry, Colours, Animation, Fade / motion) edit the selected profile. Use the
 profile row's minus/plus buttons to select Shared, a category, or an
 individual weapon. Categories cover every native hardpoint: Gun, Cannon,
 Rocket, Mortar, Special, Shield, Hand and Pack, plus Other / unknown.
@@ -27,6 +27,14 @@ duration (25–500%), and movement on repeated hits. Tip flutter keeps inner
 ends fixed and moves the tips. Repeated confirmations advance its phase
 instead of freezing every shot at frame zero. Animation Off stays finite.
 
+Fade / motion adds fade-in and fade-out (each 0-100% of the flash), Linear,
+Ease out, Smooth step and Spring curves, one to three oscillations per
+motion cycle, and the point along the arm where flutter starts (0-95%).
+Fades work with stationary geometry too. Each repeated hit restarts its
+opacity envelope while motion can keep advancing. Zero fade preserves the
+old instant flash; the flash duration still controls its finite lifetime.
+Overlapping fade ranges use the lower opacity rather than adding brightness.
+
 Normal, Heavy and Kill preview buttons show an isolated sample beside the
 controls. Preview series repeats at 80 ms intervals; press again to stop.
 Up/Down select, Left/Right edit, Page Up/Down change sections, Backspace
@@ -39,11 +47,19 @@ menu copy. Old profiles need no conversion. Corrupt/unsupported extended
 files fall back to common settings without replacing the file on load.
 
 Weapon attribution uses `DAMAGE.source`'s ODF matched to catalogued equipped
-weapons' `WeaponClass.ordName` and `wpnCategory`; the pending HP interval and
-lethal interval retain that identity. It never substitutes the weapon
+weapons' `WeaponClass.ordName` and `wpnCategory`. Both fields follow
+`WeaponClass.classLabel` inheritance, including FAF variants that omit a
+local `wpnCategory`. The generic ODF helper still defaults to
+`GameObjectClass` for existing craft callers. If the source is unavailable,
+`PreOrdnanceHit` can supply the actual ordnance ODF for the same owner,
+victim and simulation instant. That identity is consumed once and cleared
+on turn boundaries, foreign/zero damage, handle removal and resets. It is
+only a profile hint; measured HP loss is still required. The pending HP
+interval and lethal interval retain that identity. It never substitutes the weapon
 currently selected when a delayed projectile arrives. Shared ordnance with
 multiple possible weapons uses their common category; differing categories
-or an unavailable source use Other. The local observation boundary still
+or an unavailable source without a matching callback use Other. The SDK
+warns that PreOrdnanceHit does not cover every ordnance family. The local observation boundary still
 has the coverage limitations described below.
 
 ## Where a mark's truth comes from
@@ -105,7 +121,8 @@ network marks are unverified.
 
 ## Drawing
 
-`Files` (`Hitmarker.h`) writes one cfg and 24 DDS (eight per class) into the
+`Files` (`Hitmarker.h`) writes one cfg and 24 DDS (eight per class), or
+192 DDS with fades (eight motion frames and eight alpha levels per class), into the
 mission's runtime projection (`WorkshopBootstrap`), and a later generation
 into a stream of its own when the player changes a size, a gap, a stroke or a
 colour (`MountHitmarkerFiles`, as the target bars follow their view).
@@ -116,12 +133,13 @@ colour (`MountHitmarkerFiles`, as the target bars follow their view).
   reviewed native position method. It follows the moving reticle each draw,
   including when the same hit frame remains visible. Missing, stale (>150 ms),
   behind-camera or unavailable reticles hide the mark.
-* A frame control a class (`N0..N7`, `H0..H7`, `K0..K7`), each as
+* A frame control a class (`N0..N7`, `H0..H7`, `K0..K7`; up to 63 with fades), each as
   big as the box, `Image("<frame>.tga")`.
 * Textures are DX10 `R8G8B8A8_UNORM_SRGB` at exactly the control's pixels, so
   the game draws one texel to a pixel (nearest) and the colours are the ones
   chosen — UNORM data the engine would lift as a 2.2 gamma (T-508).
-  Extreme combinations cap the raster at 1024 pixels per side and stretch
+  Extreme combinations cap the raster at 1024 pixels per side (256 with
+  fade palettes) and stretch
   to the requested control size, bounding memory while retaining geometry.
 * The X's arms start at the reticle's half-width plus the gap and run a
   separately configurable arm length per class. A HUD unit is `hudScale`
@@ -179,7 +197,11 @@ the event silent and logs once, and nothing else is played in its place.
 * `tools/Test-Hitmarker.ps1` — `tools/tests/HitmarkerTests.cpp`, pure code:
   classification, category policy, priority, finite static/animated timelines,
   geometry and DDS; plus extracted production host observation and drawing
-  bodies, at /W4 /WX in Debug and Release.
+  bodies, at /W4 /WX in Debug and Release. Tests include actual ODF inheritance,
+  FAF Rocket/individual overrides, source-less impact fallback and its stale,
+  foreign and reused-handle rejection, fade alpha/geometry/lifetime, old
+  profile compatibility and cache identity. The FAF regression fails on the
+  source before the inheritance fix.
 * `tools/Test-EngineEvents.ps1` — actual x86 event trampoline, renderer stack,
   reticle validity/freshness and reviewed native control-position machine code.
 * `tools/Test-GamePrefs.ps1` — the page's layout, its persistence and the main

@@ -44,6 +44,8 @@ struct State
 	// Catalog remembers weapons seen before a delayed projectile lands.
 	struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
 	std::map<std::string,Weapon> catalog;
+	struct Impact {int owner=0;std::string ordnance;double at=0;};
+	std::map<int,Impact> impacts;
 	double catalogTime=-1;
 	DamageTracker damage;
 	Timeline timeline;
@@ -105,7 +107,7 @@ void HideFrames()
 	State &s = S();
 	if(s.ready && !s.root.empty())
 		for(int k = 0; k < kKIND_COUNT; ++k)
-			for(int f = 0; f < kANIMATION_FRAMES; ++f)
+			for(int f = 0; f < FrameCount(s.rendered); ++f)
 			{
 				const std::string name = s.root + "." + FrameControl((Kind)k, f);
 				IFace_Deactivate(name.c_str());
@@ -242,17 +244,15 @@ void CatalogWeapons(int owner)
 		char odf[64]={},ord[64]={},category[64]={};
 		if(!GetObjInfo(owner,static_cast<ObjectInfoType>(Get_Weapon0ODF+slot),odf))continue;
 		const std::string id=WeaponKey(odf);if(id.empty() || s.catalog.count(id) || s.catalog.size()>=128)continue;
-		GetODFStringInherited(odf,"WeaponClass","ordName",ord,sizeof(ord));
-		GetODFStringInherited(odf,"WeaponClass","wpnCategory",category,sizeof(category));
+		GetODFStringInherited(odf,"WeaponClass","ordName",ord,sizeof(ord),"WeaponClass");
+		GetODFStringInherited(odf,"WeaponClass","wpnCategory",category,sizeof(category),"WeaponClass");
 		s.catalog[id]={id,WeaponKey(ord),WeaponCategory(category)};
+		VrvLog("Hitmarker weapon: %s ord=%s category=%s",id.c_str(),WeaponKey(ord).c_str(),WeaponKeys[WeaponCategory(category)]);
 	}
 }
-State::Weapon DamageWeapon(int owner,int source)
+State::Weapon WeaponForOrdnance(const std::string&id)
 {
-	State&s=S();CatalogWeapons(owner);
-	char odf[64]={};
-	if(!source || !GetObjInfo(source,Get_ODF,odf))return {};
-	const auto id=WeaponKey(odf);
+	State&s=S();
 	if(id.empty())return {};
 	// Read the source's ODF, never the currently selected weapon mask.
 	// A rocket can arrive after the player changes weapons.
@@ -262,6 +262,24 @@ State::Weapon DamageWeapon(int owner,int source)
 	// Ambiguous shared ordnance has no provable individual weapon profile.
 	if(matches>1){WeaponKind cat=match.category;for(const auto&e:s.catalog)if(e.second.ordnance==id && e.second.category!=cat)return {};return {"","",cat};}
 	return {};
+}
+State::Weapon DamageWeapon(int owner,int source)
+{
+	CatalogWeapons(owner);char odf[64]={};
+	return source && GetObjInfo(source,Get_ODF,odf)?WeaponForOrdnance(WeaponKey(odf)):State::Weapon();
+}
+State::Weapon WeaponAtDamage(int owner,int source,int victim)
+{
+	const auto direct=DamageWeapon(owner,source);
+	const auto it=S().impacts.find(victim);
+	State::Weapon witnessed;
+	if(it!=S().impacts.end()) {
+		// Exact same simulation instant, consumed once. Never infer a weapon
+		// from a stale previous impact or the player's current weapon mask.
+		if(it->second.owner==owner && std::abs(GetTime()-it->second.at)<0.0001)witnessed=WeaponForOrdnance(it->second.ordnance);
+		S().impacts.erase(it);
+	}
+	return direct.category!=UnknownWeapon || !direct.odf.empty()?direct:witnessed;
 }
 
 void Resolve()
@@ -415,8 +433,18 @@ void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value
 	// Observe all sources, even healing and blocked attacks, so a later
 	// attack cannot be charged to the preceding local player's shot.
 	const bool eligible=Value > 0.0f && LocalOwner(Owner) && Hostile(Owner, Victim) && TargetEnabled(Victim);
-	const auto weapon=eligible?DamageWeapon(Owner,Source):State::Weapon();
+	const auto weapon=eligible?WeaponAtDamage(Owner,Source,Victim):State::Weapon();
+	if(!eligible)s.impacts.erase(Victim);
 	s.damage.Observe(Victim, HpBefore, MaxHp,eligible,weapon.category,weapon.odf);
+}
+void ObserveOrdnance(int Owner,int Victim,const char*Ordnance)
+{
+	State&s=S();if(!s.started || GetCurWorld()!=0 || !Victim || !s.settings.enabled || !Allowed())return;
+	s.impacts.erase(Victim);
+	const auto id=WeaponKey(Ordnance?Ordnance:"");
+	if(id.empty() || !LocalOwner(Owner) || !Hostile(Owner,Victim) || !TargetEnabled(Victim))return;
+	CatalogWeapons(Owner);
+	if(s.impacts.size()<64)s.impacts[Victim]={Owner,id,GetTime()};
 }
 
 void ObserveKill(int Victim, int Killer)
@@ -432,13 +460,14 @@ void ObserveKill(int Victim, int Killer)
 
 void ForgetObject(int Victim)
 {
-	if(GetCurWorld() == 0) S().damage.Forget(Victim);
+	if(GetCurWorld() == 0) {S().damage.Forget(Victim);S().impacts.erase(Victim);}
 }
 
 void ResetEvidence()
 {
 	State &s = S();
 	s.damage = DamageTracker();
+	s.impacts.clear();
 	s.timeline = Timeline();
 	s.previewing = false;
 	s.previewPinned=false;
@@ -450,6 +479,7 @@ void Turn()
 	if(!S().started || (GetCurWorld() != 0)) return;
 	CatalogWeapons(GetPlayerHandle(GetLocalPlayerTeamNumber()));
 	Resolve();
+	S().impacts.clear();
 	Show();
 }
 

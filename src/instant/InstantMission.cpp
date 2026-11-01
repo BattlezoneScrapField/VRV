@@ -1203,6 +1203,7 @@ if(m_HumanScrapCheat < 0)
 
 void instantMission::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
+	vrv::hitmarker::ObserveOrdnance(shooterHandle,victimHandle,pOrdnanceODF);
 	m_Cpu.PreOrdnanceHit(shooterHandle, victimHandle, ordnanceTeam, pOrdnanceODF);
 }
 

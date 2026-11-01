@@ -39,6 +39,7 @@ std::vector<EditorRow> EditorRows() {
         const int v=StyleValue(style,f.key);std::string value=std::to_string(v);
         if(std::string(f.key).rfind("colour.",0)==0)value=kCOLOUR_NAMES[v];
         else if(!strcmp(f.key,"animation"))value=AnimationNames[v];
+        else if(!strcmp(f.key,"easing"))value=EasingNames[v];
         else if(f.high==1)value=v?"On":"Off";
         rows.push_back({f.label,value,f.key});
     }
@@ -97,7 +98,7 @@ void EditorEdit(int row,int direction) {
             const int current=StyleValue(style,key);
             int value=std::clamp(current+direction*f.step,f.low,f.high);
             if(f.high==1)value=!current;
-            else if(key=="animation" || key.rfind("colour.",0)==0)value=(current+f.high+1+direction)%(f.high+1);
+            else if(key=="animation" || key=="easing" || key.rfind("colour.",0)==0)value=(current+f.high+1+direction)%(f.high+1);
             SetStyleValue(style,key,value);break;
         }
         if(p){p->style=style;p->custom=true;}else static_cast<Style&>(next)=style;
@@ -109,7 +110,7 @@ void EditorEdit(int row,int direction) {
 std::string EditorCommand(int code){return "Cmd(\"vrv.hitedit.press "+std::to_string(code)+"\");";}
 void EditorPress(int code) {
     if(code==1){EditorHide();gameprefs::Show(5);return;}
-    if(code>=10&&code<13){E().section=code-10;E().row=0;EditorRefresh();return;}
+    if(code>=10&&code<14){E().section=code-10;E().row=0;EditorRefresh();return;}
     if(code>=20&&code<23){E().previewKind=code-20;E().loop=false;EditorPreview();return;}
     if(code==23){E().loop=!E().loop;if(E().loop)EditorPreview();else ResetEvidence();E().status=E().loop?"Preview series running; press again to stop.":"Preview stopped.";EditorRefresh();return;}
     if(code>=100&&code<124)EditorEdit((code-100)/2,code%2?1:-1);
@@ -125,8 +126,8 @@ std::string EditorPanelConfig() {
         out+=StaticCfg("Value"+n,240,y,230,13,"%s",("vrv.hitedit.value"+n).c_str(),"LEFT");
         out+=ButtonCfg("Minus"+n,474,y,28,"-",EditorCommand(100+i*2));out+=ButtonCfg("Plus"+n,506,y,28,"+",EditorCommand(101+i*2));}
     out+=StaticCfg("Sample",555,10,195,13,"Live preview",nullptr,"CENTER");
-    const char*names[]={"Geometry","Colours","Animation"};
-    for(int i=0;i<3;++i)out+=ButtonCfg("Section"+std::to_string(i),i*110,220,106,names[i],EditorCommand(10+i));
+    const char*names[]={"Geometry","Colours","Animation","Fade / motion"};
+    for(int i=0;i<4;++i)out+=ButtonCfg("Section"+std::to_string(i),i*84,220,82,names[i],EditorCommand(10+i));
     const char*kinds[]={"Normal","Heavy","Kill"};
     for(int i=0;i<3;++i)out+=ButtonCfg("Preview"+std::to_string(i),340+i*75,220,72,kinds[i],EditorCommand(20+i));
     out+=ButtonCfg("Series",570,220,184,"Preview series",EditorCommand(23));
@@ -163,7 +164,7 @@ void EditorKeyboard(const hudtune::Keys&k) {
     for(int i=0;i<9;++i){if(down[i]&&!E().keys[i]) {
         if(i<2){const int count=static_cast<int>(EditorRows().size());E().row=(E().row+count+(i?1:-1))%count;}
         else if(i<5)EditorEdit(E().row,i==2?-1:1);
-        else if(i<7){E().section=(E().section+3+(i==5?-1:1))%3;E().row=0;}
+        else if(i<7){E().section=(E().section+4+(i==5?-1:1))%4;E().row=0;}
         else if(i==7){EditorPress(1);return;}else {EditorHide();return;}
         EditorRefresh();
     }E().keys[i]=down[i];}
@@ -172,6 +173,6 @@ void EditorClick(int x,int y,int width,int height) {
     const float scale=RuntimeHudScale();if(width<=0 || height<=0 || !(scale>0))return;
     float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);
     if(yy>=10&&yy<214&&xx>=474&&xx<534)EditorPress(100+(static_cast<int>(yy)-10)/17*2+(xx>=506?1:0));
-    if(yy>=220&&yy<230){if(xx>=0&&xx<330)EditorPress(10+static_cast<int>(xx)/110);else if(xx>=340&&xx<565)EditorPress(20+static_cast<int>(xx-340)/75);else if(xx>=570&&xx<754)EditorPress(23);}
+    if(yy>=220&&yy<230){if(xx>=0&&xx<336)EditorPress(10+static_cast<int>(xx)/84);else if(xx>=340&&xx<565)EditorPress(20+static_cast<int>(xx-340)/75);else if(xx>=570&&xx<754)EditorPress(23);}
     if(yy>=290&&yy<300&&xx>=665&&xx<754)EditorPress(1);
 }

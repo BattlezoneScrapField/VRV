@@ -240,23 +240,41 @@ inline std::string Dds(int W, int H, const std::vector<unsigned char> &Rgba)
 // The X of class K, frame F (0 the first): its arms start at Inner pixels
 // from the middle, a stroke of Thick pixels along their diagonals.
 static const int kANIMATION_FRAMES=8;
+static const int kFADE_LEVELS=8;
+inline int FrameCount(const Style&s){return kANIMATION_FRAMES*((s.fadeIn || s.fadeOut)?kFADE_LEVELS:1);}
+inline float Eased(float t,int easing) {
+	t=std::clamp(t,0.0f,1.0f);
+	if(easing==1)return 1-(1-t)*(1-t);
+	if(easing==2)return t*t*(3-2*t);
+	if(easing==3)return t+std::sin(t*6.2831853f)*(1-t)*0.18f;
+	return t;
+}
+inline float FadeOpacity(const Style&s,float progress) {
+	float alpha=1;
+	if(s.fadeIn>0)alpha=(std::min)(alpha,Eased(progress*100/s.fadeIn,s.easing));
+	if(s.fadeOut>0)alpha=(std::min)(alpha,Eased((1-progress)*100/s.fadeOut,s.easing));
+	return std::clamp(alpha,0.0f,1.0f);
+}
 inline std::string XDds(const Settings &s, Kind k, int F, float Scale, int ReticleHalf)
 {
 	const int pixels = BoxPixels(s, ReticleHalf, Scale);
 	if(pixels<=0)return {};
 	// Extreme legal combinations must not allocate 24 multi-thousand-pixel
 	// RGBA sheets. Keep the full control size and cap only raster resolution.
-	const int side=(std::min)(pixels,1024);
+	const int side=(std::min)(pixels,FrameCount(s)>8?256:1024);
 	const float scale = ((Scale > 0.0f) ? Scale : 1.0f)*static_cast<float>(side)/pixels;
 	const int strokes = (s.stroke > 0) ? s.stroke : 1;
 	const float thick = (float)strokes * scale;
-	const float phase=F*6.2831853f/kANIMATION_FRAMES;
+	const int fade=F/kANIMATION_FRAMES;
+	F%=kANIMATION_FRAMES;
+	const float motion=Eased(F/static_cast<float>(kANIMATION_FRAMES-1),s.easing);
+	const float phase=Eased(F/static_cast<float>(kANIMATION_FRAMES),s.easing)*6.2831853f*s.cycles;
 	const float wave=std::sin(phase);
 	float offset=0,angle=s.angle*0.017453293f;
 	if(s.animate) {
-		if(s.animation==Step)offset=s.amplitude*F/(float)(kANIMATION_FRAMES-1);
+		if(s.animation==Step)offset=s.amplitude*motion;
 		else if(s.animation==Pulse)offset=s.amplitude*(1-wave)*0.5f;
-		else if(s.animation==Contract)offset=s.amplitude*(1-F/(float)(kANIMATION_FRAMES-1));
+		else if(s.animation==Contract)offset=s.amplitude*(1-motion);
 		else if(s.animation==Twist)angle+=wave*s.amplitude*0.025f;
 	}
 	const float inner = (float)(ReticleHalf + GapUnits(s, Scale) + offset) * scale;
@@ -274,13 +292,14 @@ inline std::string XDds(const Settings &s, Kind k, int F, float Scale, int Retic
 			const float along=(dx*vx+dy*vy)/diagonal;
 			if((along < inner-0.5f) || (along > inner+arm+0.5f))continue;
 			const float progress=std::clamp((along-inner)/(std::max)(arm,1.0f),0.0f,1.0f);
-			const float bend=s.animate && s.animation==Flutter?wave*s.amplitude*scale*progress*progress:0;
+			const float tip=std::clamp((progress-s.tipStart*0.01f)/(1-s.tipStart*0.01f),0.0f,1.0f);
+			const float bend=s.animate && s.animation==Flutter?wave*s.amplitude*scale*tip*tip:0;
 			if(fabsf(-dx*vy+dy*vx-bend)>thick*0.5f)continue;
 			unsigned char *pixel = &rgba[((size_t)y * side + x) * 4];
 			pixel[0] = (unsigned char)c.r;
 			pixel[1] = (unsigned char)c.g;
 			pixel[2] = (unsigned char)c.b;
-			pixel[3] = (unsigned char)(255*s.opacity/100);
+			pixel[3] = (unsigned char)(255*s.opacity/100*(kFADE_LEVELS-1-fade)/(kFADE_LEVELS-1));
 		}
 	return Dds(side, side, rgba);
 }
@@ -324,7 +343,7 @@ inline std::map<std::string, std::string> Files(const Settings &SettingsIn, floa
 		"\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n", Scale, ReticleHalf * 2, Root.c_str(), side, side);
 	std::string cfg(line, (n > 0) ? (size_t)n : 0);
 	for(int k = 0; k < kKIND_COUNT; ++k)
-		for(int f = 0; f < kANIMATION_FRAMES; ++f)
+		for(int f = 0; f < FrameCount(s); ++f)
 		{
 			// The engine retains texture objects after a stream is replaced.
 			// A generation-specific name makes colour/geometry edits visible.
@@ -337,7 +356,7 @@ inline std::map<std::string, std::string> Files(const Settings &SettingsIn, floa
 	cfg += "}\r\n";
 	// Explicitly deactivate all child controls after creation. In particular,
 	// the last (red kill) frame must never remain behind a normal frame.
-	for(int k=0;k<kKIND_COUNT;++k)for(int f=0;f<kANIMATION_FRAMES;++f)
+	for(int k=0;k<kKIND_COUNT;++k)for(int f=0;f<FrameCount(s);++f)
 		cfg+="Cmd(\"iface.deactivate |"+Root+"."+FrameControl((Kind)k,f)+"\");\r\n";
 	cfg+="Cmd(\"iface.deactivate |"+Root+"\");\r\n";
 	files[Cfg] = cfg;
@@ -385,12 +404,15 @@ inline void Trigger(Timeline &t, Kind k, double Now)
 inline bool FrameAt(const Timeline&t,double now,const Style&s,int&frame)
 {
 	if(t.kind==kNONE || now<t.start || now-t.start>=kDURATION_MS[t.kind]*s.duration/100000.0)return false;
-	frame=0;if(!s.animate)return true;
+	frame=0;
 	const double elapsed=(s.retrigger?now-t.motion:now-t.start)*s.speed/100.0;
-	frame=static_cast<int>(elapsed/0.035)%kANIMATION_FRAMES;
+	if(s.animate)frame=static_cast<int>(elapsed/0.035)%kANIMATION_FRAMES;
 	// At the game's 10 Hz turn rate, each confirmed hit must move a tip
 	// even when every render lands at the start of a refreshed flash.
-	if(s.retrigger)frame=(frame+static_cast<int>(t.repeats*3))%kANIMATION_FRAMES;
+	if(s.animate && s.retrigger)frame=(frame+static_cast<int>(t.repeats*3))%kANIMATION_FRAMES;
+	const float progress=static_cast<float>((now-t.start)/(kDURATION_MS[t.kind]*s.duration/100000.0));
+	const int opacity=static_cast<int>(FadeOpacity(s,progress)*(kFADE_LEVELS-1)+0.5f);
+	frame+=(kFADE_LEVELS-1-opacity)*kANIMATION_FRAMES;
 	return true;
 }
 

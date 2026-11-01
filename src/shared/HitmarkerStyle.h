@@ -24,6 +24,7 @@ inline WeaponKind WeaponCategory(const std::string &name) {
 }
 enum Animation { Step, Pulse, Contract, Twist, Flutter, AnimationCount };
 static const char *const AnimationNames[] = { "Expand", "Pulse", "Contract", "Twist", "Tip flutter" };
+static const char *const EasingNames[]={"Linear","Ease out","Smooth step","Spring"};
 struct Style {
     int size=100,gap=4,stroke=1;
     int colour[3]={0,1,2};
@@ -32,19 +33,23 @@ struct Style {
     int animation=Flutter,amplitude=2,speed=100,duration=100;
     int angle=45,opacity=100;
     bool retrigger=true;
+    int fadeIn=0,fadeOut=0,easing=0,cycles=1,tipStart=0;
 };
 inline Style ClampStyle(Style s) {
     s.size=std::clamp(s.size,25,300);s.gap=std::clamp(s.gap,0,128);s.stroke=std::clamp(s.stroke,1,8);
     for(int i=0;i<3;++i){s.colour[i]=std::clamp(s.colour[i],0,7);s.length[i]=std::clamp(s.length[i],1,64);}
     s.animation=std::clamp(s.animation,0,AnimationCount-1);s.amplitude=std::clamp(s.amplitude,0,12);
     s.speed=std::clamp(s.speed,25,400);s.duration=std::clamp(s.duration,25,500);
-    s.angle=std::clamp(s.angle,0,90);s.opacity=std::clamp(s.opacity,5,100);return s;
+    s.angle=std::clamp(s.angle,0,90);s.opacity=std::clamp(s.opacity,5,100);
+    s.fadeIn=std::clamp(s.fadeIn,0,100);s.fadeOut=std::clamp(s.fadeOut,0,100);s.easing=std::clamp(s.easing,0,3);
+    s.cycles=std::clamp(s.cycles,1,3);s.tipStart=std::clamp(s.tipStart,0,95);return s;
 }
 inline bool SameStyle(const Style&a,const Style&b) {
     for(int i=0;i<3;++i)if(a.colour[i]!=b.colour[i] || a.length[i]!=b.length[i])return false;
     return a.size==b.size && a.gap==b.gap && a.stroke==b.stroke && a.animate==b.animate &&
         a.animation==b.animation && a.amplitude==b.amplitude && a.speed==b.speed && a.duration==b.duration &&
-        a.angle==b.angle && a.opacity==b.opacity && a.retrigger==b.retrigger;
+        a.angle==b.angle && a.opacity==b.opacity && a.retrigger==b.retrigger && a.fadeIn==b.fadeIn && a.fadeOut==b.fadeOut &&
+        a.easing==b.easing && a.cycles==b.cycles && a.tipStart==b.tipStart;
 }
 struct WeaponStyle {bool custom=false;Style style;};
 struct Styles {
@@ -59,13 +64,17 @@ static const StyleField StyleFields[]={
     {"angle","Arm angle degrees",0,90,1,0},{"opacity","Opacity %",5,100,5,0},
     {"colour.normal","Normal colour",0,7,1,1},{"colour.heavy","Heavy colour",0,7,1,1},{"colour.kill","Kill colour",0,7,1,1},
     {"animate","Animation enabled",0,1,1,2},{"animation","Animation style",0,4,1,2},{"amplitude","Motion amplitude",0,12,1,2},
-    {"speed","Motion speed %",25,400,25,2},{"duration","Flash duration %",25,500,25,2},{"retrigger","Move tips on repeat hits",0,1,1,2}
+    {"speed","Motion speed %",25,400,25,2},{"duration","Flash duration %",25,500,25,2},{"retrigger","Move tips on repeat hits",0,1,1,2},
+    {"fade.in","Fade in % of flash",0,100,5,3},{"fade.out","Fade out % of flash",0,100,5,3},
+    {"easing","Motion easing",0,3,1,3},{"cycles","Oscillations per cycle",1,3,1,3},{"tip.start","Bend starts at arm %",0,95,5,3}
 };
 inline int StyleValue(const Style&s,const std::string&key) {
     if(key=="size")return s.size;if(key=="gap")return s.gap;if(key=="stroke")return s.stroke;
     if(key=="angle")return s.angle;if(key=="opacity")return s.opacity;
     if(key=="animate")return s.animate;if(key=="animation")return s.animation;if(key=="amplitude")return s.amplitude;
     if(key=="speed")return s.speed;if(key=="duration")return s.duration;if(key=="retrigger")return s.retrigger;
+    if(key=="fade.in")return s.fadeIn;if(key=="fade.out")return s.fadeOut;if(key=="easing")return s.easing;
+    if(key=="cycles")return s.cycles;if(key=="tip.start")return s.tipStart;
     const char*names[]={"normal","heavy","kill"};
     for(int i=0;i<3;++i){if(key==std::string("length.")+names[i])return s.length[i];if(key==std::string("colour.")+names[i])return s.colour[i];}
     return 0;
@@ -75,6 +84,8 @@ inline void SetStyleValue(Style&s,const std::string&key,int v) {
     else if(key=="angle")s.angle=v;else if(key=="opacity")s.opacity=v;
     else if(key=="animate")s.animate=v!=0;else if(key=="animation")s.animation=v;else if(key=="amplitude")s.amplitude=v;
     else if(key=="speed")s.speed=v;else if(key=="duration")s.duration=v;else if(key=="retrigger")s.retrigger=v!=0;
+    else if(key=="fade.in")s.fadeIn=v;else if(key=="fade.out")s.fadeOut=v;else if(key=="easing")s.easing=v;
+    else if(key=="cycles")s.cycles=v;else if(key=="tip.start")s.tipStart=v;
     const char*names[]={"normal","heavy","kill"};
     for(int i=0;i<3;++i){if(key==std::string("length.")+names[i])s.length[i]=v;if(key==std::string("colour.")+names[i])s.colour[i]=v;}
     s=ClampStyle(s);

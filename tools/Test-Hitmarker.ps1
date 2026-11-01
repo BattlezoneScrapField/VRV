@@ -13,9 +13,19 @@ try {
     if(-not $HostSource) { $HostSource=Join-Path $shared 'HitmarkerHost.cpp' }
     $text=[IO.File]::ReadAllText($HostSource)
     $implementation=''
-    foreach($signature in @('void CatalogWeapons(', 'State::Weapon DamageWeapon(', 'void Show()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveKill(')) {
+    $utils=[IO.File]::ReadAllText((Join-Path $shared 'MapUtils.h'))
+    $start=$utils.IndexOf('inline bool GetODFStringInherited(')
+    $end=$utils.IndexOf('// Forward speed', $start)
+    if($start -lt 0 -or $end -lt 0) {throw 'ODF inheritance helper not found.'}
+    $implementation+=$utils.Substring($start,$end-$start)+"`r`n"
+    if(-not $text.Contains('void ObserveOrdnance(')) {$implementation+='void ObserveOrdnance(int,int,const char*) {}'+"`r`n"}
+
+    foreach($signature in @('void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void Show()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveKill(', 'void ForgetObject(')) {
         $start=$text.IndexOf($signature)
-        if($start -lt 0) {throw "Hitmarker host method not found: $signature"}
+        if($start -lt 0) {
+            if($signature -in @('State::Weapon WeaponForOrdnance(', 'State::Weapon WeaponAtDamage(', 'void ObserveOrdnance(')) {continue}
+            throw "Hitmarker host method not found: $signature"
+        }
         $open=$text.IndexOf('{',$start); $depth=1; $end=$open+1
         while($end -lt $text.Length -and $depth -gt 0) {if($text[$end] -eq '{') {$depth++}; if($text[$end] -eq '}') {$depth--}; $end++}
         if($depth -ne 0) {throw 'Unclosed hitmarker host method.'}
