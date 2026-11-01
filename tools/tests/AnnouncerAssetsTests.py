@@ -2,6 +2,9 @@
 import hashlib
 import importlib.util
 import os
+import json
+import shutil
+import subprocess
 from pathlib import Path
 import struct
 import tempfile
@@ -135,6 +138,36 @@ class Assets(unittest.TestCase):
         self.assertIn("combo7.sound=@combo_7+", settings)
         again = prepare.prepare(self.source, self.output, hitmarks=hits)
         self.assertEqual(result, again)
+
+    @unittest.skipUnless(shutil.which("powershell.exe"), "Windows PowerShell launcher contract")
+    def test_local_launcher_passes_converter_arguments_from_another_directory(self):
+        repo = self.root / "repo with spaces"
+        tools = repo / "tools"
+        tools.mkdir(parents=True)
+        (repo / "sound/amx_ultrakill/ultrakill_sound").mkdir(parents=True)
+        (repo / "sound/hitmark").mkdir(parents=True)
+        cache = self.root / "profile cache"
+        cache.mkdir()
+        wrapper = Path(os.environ.get("VRV_LOCAL_SOUND_PREPARER", Path(__file__).parents[1] / "Prepare-LocalCombatSounds.ps1"))
+        script = wrapper.read_text(encoding="utf-8-sig")
+        cache_line = next(line for line in script.splitlines() if line.startswith("$cache="))
+        script = script.replace(cache_line, "$cache='" + str(cache).replace("'", "''") + "'")
+        target = tools / "Prepare-LocalCombatSounds.ps1"
+        target.write_text(script, encoding="utf-8-sig")
+        converter = tools / "Prepare-Announcer.py"
+        converter.write_text("import json,sys\nfrom pathlib import Path\nPath(__file__).with_suffix('.argv.json').write_text(json.dumps(sys.argv[1:]))\n")
+        command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(target)]
+        result = subprocess.run(command, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        argv_file = converter.with_suffix(".argv.json")
+        self.assertTrue(argv_file.exists(), "launcher must invoke the converter rather than bare interactive Python")
+        argv = json.loads(argv_file.read_text())
+        self.assertEqual(Path(argv[argv.index("--source") + 1]), repo / "sound/amx_ultrakill/ultrakill_sound")
+        self.assertEqual(Path(argv[argv.index("--output") + 1]), cache)
+        self.assertEqual(Path(argv[argv.index("--hitmarks") + 1]), repo / "sound/hitmark")
+        self.assertIn("--use-folders", argv)
+        subprocess.run(command, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+        self.assertNotIn("--use-folders", json.loads(argv_file.read_text()))
 
     def test_rebuild_is_explicit_and_invalid_manifest_recovers(self):
         self.wav("doublekill.wav", 1, 2, struct.pack("<h", 123))

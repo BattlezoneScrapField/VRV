@@ -7,6 +7,6 @@ $prepareArguments=@((Join-Path $PSScriptRoot 'Prepare-Announcer.py'),'--source',
 $hits=Join-Path $repo 'sound/hitmark'
 if(Test-Path -LiteralPath $hits -PathType Container){$prepareArguments+=@('--hitmarks',$hits)}
 if(-not (Test-Path -LiteralPath (Join-Path $cache 'folder-mode-v1.txt'))){$prepareArguments+='--use-folders'}
-& python @args
+& python @prepareArguments
 if($LASTEXITCODE){throw 'Local combat sound preparation failed.'}
 [IO.File]::WriteAllText((Join-Path $cache 'folder-mode-v1.txt'),"Folder pools enabled; refresh with vrv_latest_start.bat.`r`n")
