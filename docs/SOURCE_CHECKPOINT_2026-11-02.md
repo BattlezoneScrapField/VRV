@@ -19,3 +19,11 @@ verdict. Rendered UI, paired MPI and remaining camera/pilot requirements retain
 their open tickets. The ejection correction removes selected-object aim snaps
 and prevents local-camera matrix writes in multiplayer. Full surface parallax,
 native firing-pitch continuity and synchronized network snipe-hop remain open.
+
+The subsequent T-572 source foundation adds a strict host-policy carrier,
+three named preset slots, profile/menu transactions and a guarded owned native
+command scope. Debug and Release fixtures check parsing, role rejection,
+publication ordering and native registration/lookup wrappers with controlled
+dependencies. Production menu projection, feature consumers, save/join wiring
+and live host/client acceptance remain unfinished. No new host-feature switch
+is enabled by this source checkpoint, and T-572 remains open.
