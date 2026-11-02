@@ -65,13 +65,12 @@ static const Option options[COUNT] = {
 	// switch; VRV keeps its choice. The landing page stays at ORDERS - 1.
 	{ "options.play.taunts", 0, 1, 0 },
 	// SCREEN..SCREEN_END, Esc > Play > VRV Screen (UnitOrders::ScreenEffects),
-	// the player's own view: the red screen when hit (strength, % opacity,
+	// the player's own view: incoming-damage edges (strength, % opacity,
 	// colour and, last, tenths of a second), and a flash in a pod's colour
 	// when a pod repairs or rearms the ship (strength, tenths of a second,
-	// colour). Faint and short by default, at most 5 % and a tenth of a
-	// second each (the owner, 0.3.14): the game's own red is too bright and
-	// too long, and at 25 % a fight flickered.
-	{ "vrv.view.hitflash", 0, 100, 5 },
+	// colour). Edges default to70% for0.6s; pod flashes remain faint/short.
+	// Existing saved choices keep their values; no preference record widens.
+	{ "vrv.view.hitflash", 0, 100, 70 },
 	{ "vrv.view.hitred", 0, 255, 255 },
 	{ "vrv.view.hitgreen", 0, 255, 0 },
 	{ "vrv.view.hitblue", 0, 255, 0 },
@@ -85,7 +84,7 @@ static const Option options[COUNT] = {
 	{ "vrv.view.ammored", 0, 255, 0 },
 	{ "vrv.view.ammogreen", 0, 255, 1 },
 	{ "vrv.view.ammoblue", 0, 255, 0 },
-	{ "vrv.view.hittime", 1, 20, 1 },
+	{ "vrv.view.hittime", 1, 20, 6 },
 	// The player's shield back whole (UnitOrders::Shields): a faint purple
 	// flash (strength, tenths of a second, colour).
 	{ "vrv.view.shieldflash", 0, 100, 5 },
@@ -227,14 +226,13 @@ inline bool Load(int *values, bool *Seen = NULL)
 	if(before312 && values[HEAL_FACTORY]==30) values[HEAL_FACTORY]=50;
 	if(before312 && values[HEAL_BUILDINGS]==0) values[HEAL_BUILDINGS]=35;
 	if(before312 && values[DEFEND_DEEPNESS]==40) values[DEFEND_DEEPNESS]=100;
-	// Screen flashes from before the hit length: the old bright defaults (the
-	// game's own red, pods at 60 %), all but always untouched, become the faint
-	// new ones; a strength the player chose stays.
+	// Ancient default values migrate to the current indicator/pod defaults;
+	// other choices and current-version profiles retain their saved values.
 	if(!seen[HIT_TIME] && values[HIT_FLASH]==100) values[HIT_FLASH]=options[HIT_FLASH].initial;
 	if(!seen[HIT_TIME] && values[POD_FLASH]==60) values[POD_FLASH]=options[POD_FLASH].initial;
 	if(!seen[HIT_TIME] && values[AMMO_FLASH]==60) values[AMMO_FLASH]=options[AMMO_FLASH].initial;
-	// And the 0.3.12 defaults (hit 25 %, service pods 10 % for 0.2 s): once,
-	// the 0.3.14 ones (5 %, 5 %, 0.1 s). The file is version 3 after.
+	// The same one-time migration covers the 0.3.12 default values.
+	// The stored profile is version 3 after this read.
 	if(before314 && values[HIT_FLASH]==25) values[HIT_FLASH]=options[HIT_FLASH].initial;
 	if(before314 && values[POD_FLASH]==10) values[POD_FLASH]=options[POD_FLASH].initial;
 	if(before314 && values[POD_FLASH + 1]==2) values[POD_FLASH + 1]=options[POD_FLASH + 1].initial;

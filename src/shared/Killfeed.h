@@ -16,13 +16,13 @@ enum Field { Enabled,Preset,Rows,Lifetime,Scale,Position,MarginX,MarginY,Newest,
     MyKills,MyDeaths,FriendlyEvents,EnemyEvents,AiVsAi,HumanVsAi,PvpOnly,
     FriendlyColour,EnemyColour,NeutralColour,AiColour,FfaNeutral,TeamAccent,
     NameLength,Font,IconSize,RowGap,Background,Opacity,WeaponIcon,KillerIcon,VictimIcon,WeaponName,Indicator,Compact,
-    FadeIn,FadeOut,Slide,ReducedMotion,UnknownWeapon,UnknownKiller,Spectators,Priority,Trace,WeaponReticle,FieldCount };
+    FadeIn,FadeOut,Slide,ReducedMotion,UnknownWeapon,UnknownKiller,Spectators,Priority,Trace,WeaponReticle,Width,RowHeight,AutoFit,OwnHighlight,OwnColour,OwnOpacity,OwnThickness,FieldCount };
 struct FieldDef {const char*key;const char*label;int page;double low,high,step,initial;};
 inline const FieldDef Fields[FieldCount]={
     {"enabled","Enable Killfeed",0,0,1,1,0},{"preset","Selected preset",0,0,3,1,0},
     {"rows","Maximum rows",0,1,10,1,5},{"lifetime","Entry lifetime seconds",0,1,20,.5,5},
-    {"scale","UI scale percent",0,50,200,10,100},{"position","Position (0 upper right, 1 upper left)",0,0,1,1,0},
-    {"margin.x","Horizontal margin",0,0,300,5,20},{"margin.y","Vertical margin",0,0,300,5,20},{"newest","Newest first",0,0,1,1,1},
+    {"scale","UI scale percent",7,50,200,10,100},{"position","Position (0 upper right, 1 upper left)",0,0,1,1,0},
+    {"margin.x","Horizontal margin",7,0,300,5,20},{"margin.y","Vertical margin",7,0,300,5,20},{"newest","Newest first",0,0,1,1,1},
     {"human","Human deaths",1,0,1,1,1},{"pilot","AI pilot deaths",1,0,1,1,1},{"combat","Combat units",1,0,1,1,1},
     {"service","Service units",1,0,1,1,1},{"building","Buildings",1,0,1,1,1},{"other","Other destructible objects",1,0,1,1,0},
     {"vehicle","Human hull loss (pilot not confirmed dead)",1,0,1,1,1},{"self","Self kills",1,0,1,1,1},
@@ -34,7 +34,7 @@ inline const FieldDef Fields[FieldCount]={
     {"colour.neutral","Neutral name colour",3,0,7,1,2},{"colour.ai","AI name colour",3,0,7,1,3},
     {"colour.ffa","Neutral colours for unaffiliated actors",3,0,1,1,1},{"colour.teamkill","Accent teamkill / selfkill",3,0,1,1,1},
     {"name.length","Maximum name characters",4,6,32,1,22},{"font","Name font (Tiny / Small / Medium)",4,0,2,1,0},
-    {"icon.size","Icon size logical pixels",4,12,40,2,24},{"row.gap","Row spacing",4,0,12,1,4},
+    {"icon.size","Icon size logical pixels",7,12,40,2,24},{"row.gap","Row spacing",7,0,12,1,4},
     {"background","Show background",4,0,1,1,1},{"opacity","Background opacity percent",4,0,100,5,45},
     {"icon.weapon","Show weapon icon",4,0,1,1,1},{"icon.killer","Show killer craft icon",4,0,1,1,1},
     {"icon.victim","Show victim craft icon",4,0,1,1,1},{"weapon.name","Weapon name fallback",4,0,1,1,1},
@@ -44,10 +44,18 @@ inline const FieldDef Fields[FieldCount]={
     {"unknown.weapon","Unknown weapon fallback",6,0,1,1,1},{"unknown.killer","Show unknown killer",6,0,1,1,1},
     {"spectator","Spectator presentation (solo only)",6,0,1,1,0},{"priority","Prefer human deaths in bursts",6,0,1,1,1},
     {"trace","Bounded event trace",6,0,1,1,0},
-    {"weapon.reticle","Use weapon reticle from Crosshairs",4,0,1,1,1}
+    {"weapon.reticle","Use weapon reticle from Crosshairs",4,0,1,1,1},
+    {"width","Maximum row width logical pixels",7,160,1200,20,420},
+    {"row.height","Row height logical pixels",7,18,96,2,28},
+    {"width.fit","Fit width to visible names",7,0,1,1,1},
+    {"highlight.mine","Highlight my kills",3,0,1,1,1},
+    {"highlight.colour","Own kill border colour",3,0,7,1,1},
+    {"highlight.opacity","Own kill border opacity percent",3,0,100,5,100},
+    {"highlight.width","Own kill border thickness",3,1,4,1,1}
 };
 inline const char*const PresetNames[]={"Solo Testing","Competitive 5v5","All Events","Custom"};
-inline const char*const PageNames[]={"General","Events","Scope","Colours","Appearance","Timing","Advanced"};
+inline const char*const PageNames[]={"General","Events","Scope","Colours","Appearance","Timing","Advanced","Geometry"};
+inline constexpr int PageCount=static_cast<int>(sizeof(PageNames)/sizeof(PageNames[0]));
 struct Settings {
     std::array<double,FieldCount> value{};
     Settings(){for(int i=0;i<FieldCount;++i)value[i]=Fields[i].initial;}
@@ -132,6 +140,10 @@ struct Attribution {
     Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&std::abs(it->second.at-now)<.0001)result=it->second.attacker;impacts.erase(it);}return result;}
 };
 struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;};
+inline bool OwnKillHighlight(const Settings& s,const Entry& entry){
+    return s.On(OwnHighlight)&&s[OwnOpacity]>0&&entry.event.confirmed&&entry.event.killer.id&&
+        entry.event.killer.local&&!entry.event.suicide;
+}
 inline int NameColour(const Settings&s,const combat::Actor&a,bool teamAccent=false){if(teamAccent && s.On(TeamAccent))return 4;
     if(!a.id || (!a.team && s.On(FfaNeutral)))return static_cast<int>(s[NeutralColour]);if(!a.human)return static_cast<int>(s[AiColour]);return static_cast<int>(s[a.friendly?FriendlyColour:EnemyColour]);}
 struct Queue {
@@ -160,8 +172,8 @@ inline int Phase(const Settings&s,double age){const float a=Alpha(s,age);return 
 struct Viewport {int left=0,top=0,right=0,bottom=0;};
 // All geometry is in physical pixels. cfgScale is the native loader's scale,
 // removed only when emitting CFG coordinates; SetPosition already uses pixels.
-struct Layout {int x=0,y=0,width=0,rowHeight=0,icon=0,nameWidth=0,glyph=7;float scale=1,cfgScale=1;bool valid=false;};
-inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserved={}){Layout out;if(vp.right<=vp.left||vp.bottom<=vp.top||!std::isfinite(hudScale)||hudScale<=0)return out;
+struct Layout {int x=0,y=0,width=0,rowHeight=0,icon=0,nameWidth=0,killerWidth=0,victimWidth=0,limitWidth=0,glyph=7;float scale=1,cfgScale=1;bool valid=false;};
+inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserved={},int killerChars=0,int victimChars=0){Layout out;if(vp.right<=vp.left||vp.bottom<=vp.top||!std::isfinite(hudScale)||hudScale<=0)return out;
     const int perRow=(vp.bottom-vp.top)/static_cast<int>(s[Rows]);
     out.cfgScale=hudScale;out.glyph=static_cast<int>(std::ceil((s[Font]<1?7:s[Font]<2?8:10)*hudScale));
     const int textHeight=static_cast<int>(std::ceil(18*hudScale));if(perRow<textHeight)return out;
@@ -170,12 +182,25 @@ inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserve
     out.scale=(std::min)(std::clamp(hudScale*static_cast<float>(s[Scale]/100),.5f,6.f),(std::max)(.25f,fit));
     const int rowGap=(std::min)(static_cast<int>(gap*out.scale),perRow-textHeight);
     out.icon=(std::min)(static_cast<int>(s[IconSize]*out.scale),perRow-rowGap);
-    out.rowHeight=(std::max)(out.icon,textHeight)+rowGap;
+    out.rowHeight=(std::max)((std::max)(out.icon,textHeight)+rowGap,(std::min)(perRow,static_cast<int>(s[RowHeight]*out.scale)));
     const int available=vp.right-vp.left;const int margin=(std::min)(available/8,static_cast<int>(s[MarginX]*out.scale));
     const int padding=static_cast<int>(std::ceil(24*hudScale));
-    const int wanted=static_cast<int>(s[NameLength])*out.glyph*2+out.icon*3+padding;
-    out.width=(std::min)(wanted,available-margin*2);out.icon=(std::min)(out.icon,(std::max)(8,out.width/8));
-    out.nameWidth=(out.width-out.icon*3-padding)/2;if(out.nameWidth<2*out.glyph)return out;
+    const int minimum=out.icon*3+padding+4*out.glyph;
+    out.limitWidth=(std::min)(available-margin*2,(std::max)(minimum,static_cast<int>(s[Width]*out.scale)));
+    const int maximumCharacters=static_cast<int>(s[NameLength]);
+    int k=maximumCharacters,v=maximumCharacters;
+    if(s.On(AutoFit)&&killerChars>0&&victimChars>0){
+        // Four-character buckets bound the runtime CFG cache to8x8 sizes.
+        k=(std::min)(maximumCharacters,((std::clamp(killerChars,1,maximumCharacters)+3)/4)*4);
+        v=(std::min)(maximumCharacters,((std::clamp(victimChars,1,maximumCharacters)+3)/4)*4);
+    }
+    const int wanted=(k+v)*out.glyph+out.icon*3+padding;
+    out.width=s.On(AutoFit)?(std::min)(wanted,out.limitWidth):out.limitWidth;
+    out.icon=(std::min)(out.icon,(std::max)(8,out.width/8));
+    const int textSpace=out.width-out.icon*3-padding;if(textSpace<4*out.glyph)return out;
+    out.killerWidth=std::clamp(textSpace*k/(k+v),2*out.glyph,textSpace-2*out.glyph);
+    out.victimWidth=textSpace-out.killerWidth;
+    out.nameWidth=(std::min)(out.killerWidth,out.victimWidth);
     out.x=s.On(Position)?vp.left+margin:vp.right-margin-out.width;
     const int height=static_cast<int>(s[Rows])*out.rowHeight;
     out.y=vp.top+(std::min)(static_cast<int>(s[MarginY]*out.scale),(std::max)(0,vp.bottom-vp.top-height));out.valid=height<=vp.bottom-vp.top;

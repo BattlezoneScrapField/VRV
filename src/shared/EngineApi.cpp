@@ -320,8 +320,17 @@ bool Vrv185GetReticleScreenPosition(float& x,float& y) {
 }
 bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     auto* image=Image();
+    const bool damageEdge=[name]() {
+        if(!name)return false;
+        const char* edge=!std::strncmp(name,"|VrvDamageDirection",19)?name+19:
+            !std::strncmp(name,"|VrvDamageShade",15)?name+15:nullptr;
+        if(!edge)return false;
+        if(*edge<'1'||*edge>'9')return false;
+        int digits=0;while(*edge>='0'&&*edge<='9'&&digits<10){++edge;++digits;}
+        return (*edge=='T'||*edge=='R'||*edge=='B'||*edge=='L')&&edge[1]=='\0';
+    }();
     const bool owned=name && (!std::strncmp(name,"|VrvHitmark",11) ||
-        (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')));
+        (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')) || damageEdge);
     if(!image || !owned || x<-32768 || y<-32768 || x>32768 || y>32768) return false;
     using Find=void* (__stdcall*)(const char*,void*);
     void* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);

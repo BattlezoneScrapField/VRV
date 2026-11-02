@@ -16,6 +16,7 @@
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "HitmarkerHost.h"
+#include "DamageDirectionHost.h"
 #include "AnnouncerHost.h"
 #include "KillfeedHost.h"
 #include "IFaceText.h"
@@ -106,11 +107,13 @@ float GameOf(const State &s, int line) { return kLINES[line].target == kLIVE ? s
 // A line's value as the player has it: their own, else the game's.
 float Kept(const State &s, int line)
 {
+    if(kLINES[line].target==kSCREEN)return static_cast<float>(IFace_GetInteger(kLINES[line].key));
 	const auto found = s.mine.find(kLINES[line].key);
 	return found != s.mine.end() ? found->second : GameOf(s, line);
 }
 void Put(State &s, int line, float value)
 {
+    if(kLINES[line].target==kSCREEN){IFace_SetInteger(kLINES[line].key,static_cast<int>(std::lround(value)));return;}
 	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
 	else s.mine[kLINES[line].key] = value;
 }
@@ -156,6 +159,13 @@ void ApplyTeams(const State &s)
 // values are presentation only, and the host makes their files again when a
 // size, a gap, a stroke or a colour has changed.
 void ApplyHitmarkers(const State &s) { vrv::hitmarker::SetSettings(vrv::hitmarker::SettingsFromValues(s.mine)); }
+
+void ApplyDamage(const State& s){vrv::damagedirection::SetSettings(vrv::damagedirection::SettingsFromValues(s.mine));}
+void SaveScreen(){
+    int profile[VrvPreferences::COUNT];VrvPreferences::Load(profile);
+    VrvPreferences::Capture(profile,VrvPreferences::SCREEN,VrvPreferences::SCREEN_END);
+    if(!VrvPreferences::Store(profile,true))VrvLog("Incoming damage: local Screen preferences could not be saved");
+}
 
 void ApplyWave(const State &s)
 {
@@ -307,7 +317,7 @@ int AdoptMenu(State &s)
 			if(v>=l.low && v<=l.high) Put(s,i,v);
 		}
 	}
-	bool teams = false, wave = false, ramp = false, hit = false;
+	bool teams = false, wave = false, ramp = false, hit = false, damage = false, screen = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -326,6 +336,8 @@ int AdoptMenu(State &s)
 		}
 		else if(l.target == kTEAMS) teams = true;
 		else if(l.target == kHIT) hit = true;
+        else if(l.target == kDAMAGE) damage = true;
+        else if(l.target == kSCREEN) screen = true;
 		IFace_SetInteger(MenuWas(i).c_str(), now);
 		VrvLog("Settings: main menu Options: %s %d -> %d", l.key, was, now);
 		++changed;
@@ -334,6 +346,8 @@ int AdoptMenu(State &s)
 	if(wave) ApplyWave(s);
 	if(ramp) ApplyViewRamp(s);
 	if(hit) ApplyHitmarkers(s);
+    if(damage) ApplyDamage(s);
+    if(screen) SaveScreen();
 	if(poseChanged) { NormalizeCameraValues(s.mine,"sat.pitch"); ++changed; }
 	else if(viewPick>=satrts::VIEW_GAME && viewPick<=satrts::VIEW_CUSTOM) {
 		PutView(s.mine,satrts::WithViewPreset(ViewOf(s.mine),viewPick));
@@ -448,6 +462,7 @@ void WriteColours(State &s)
 float Now(const State &s, int line)
 {
 	const Line &l = kLINES[line];
+	if(l.target==kSCREEN)return static_cast<float>(IFace_GetInteger(l.key));
 	if(l.target == kLIVE && !IsVrvLive(l)) return IFace_GetFloat(l.key);
 	return ValueOf(s.mine, line);
 }
@@ -595,6 +610,14 @@ void Press(State &s, int line, int button)
 				status = Said("Drag button -> %s: short RMB click orders; RMB drag >= Drag start px pans with zero move order.", ValueText(s, line).c_str());
 		}
 	}
+    else if(l.target==kDAMAGE || l.target==kSCREEN)
+    {
+        Put(s,line,Pressed(l,Now(s,line),button));
+        ApplyDamage(s);
+        if(l.target==kSCREEN)SaveScreen();
+        Store(s.mine);
+        status=Said("%s: %s -> %s; incoming damage, applied and saved.",l.label,was.c_str(),ValueText(s,line).c_str());
+    }
 	else if(l.target == kHIT)
 	{
 		const float v = Pressed(l, ValueOf(s.mine, line), button);
@@ -626,7 +649,7 @@ void Press(State &s, int line, int button)
 void Reset(State &s, int only)
 {
 	EndSlider(s);
-	bool look = false, start = false, teams = false, wave = false, ramp = false, hit = false;
+	bool look = false, start = false, teams = false, wave = false, ramp = false, hit = false, damage = false, screen = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -645,6 +668,8 @@ void Reset(State &s, int only)
 			else if(!IsSat(l)) IFace_SetFloat(l.key, s.game[i]);
 		}
 		else if(l.target == kHIT) hit = true;
+        else if(l.target == kDAMAGE) damage = true;
+        else if(l.target == kSCREEN) {IFace_SetInteger(l.key,static_cast<int>(l.game));screen=true;}
 		else start = true;
 	}
 	const bool cameraReset=only==-2 || (only==-1 && s.page==6) ||
@@ -652,6 +677,8 @@ void Reset(State &s, int only)
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
 	if(hit) ApplyHitmarkers(s);
+    if(damage) ApplyDamage(s);
+    if(screen) SaveScreen();
 	if(teams) ApplyTeams(s);
 	if(wave) ApplyWave(s);
 	if(ramp) ApplyViewRamp(s);
@@ -757,6 +784,7 @@ void Restore()
 	ApplyWave(s);
 	ApplyViewRamp(s);
 	ApplyHitmarkers(s);
+    ApplyDamage(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
 	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))
 		ApplyTeams(s);
@@ -852,7 +880,7 @@ int Keyboard(const hudtune::Keys &k)
 		if(act[0] || act[1]) s.hitLinkPicked=0;
 		else return kSTAY;
 	}
-	else if(s.page == 5 && act[1] && s.line == kLINE_COUNT-1)
+	else if(s.page == 5 && act[1] && s.line == LineOf(vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kOTHER]))
 	{
 		s.hitLinkPicked=1;
 		SetStatus("Hitmarker studio >>: Enter edits weapon profiles, geometry, colours and animation.");

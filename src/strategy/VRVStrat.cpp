@@ -4,6 +4,7 @@
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
 #include "../shared/HitmarkerHost.h"
+#include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
@@ -2741,6 +2742,7 @@ bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
 {
     // Both Load and the native router's prefetched legacy-save route enter here.
     if(GetCurWorld()==0) vrv::hitmarker::Begin();
+    if(GetCurWorld()==0) vrv::damagedirection::Begin();
     vrv::announcer::Begin();
     vrv::killfeed::Begin();
 	EnableHighTPS(m_GameTPS);
@@ -2943,6 +2945,7 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 		dmg.value=vrv::difficulty::Apply(vrv::orders::mpiDifficulty,h,dmg.owner,dmg.value,
 			[](int team){return GetPlayerHandle(team);},[](int unit){return IsPlayer(unit);},
 			[](int a,int b){return static_cast<int>(GetTeamRelationship(a,b));});
+	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 

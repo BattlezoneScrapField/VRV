@@ -370,9 +370,9 @@ try {
 	# The main menu's Options: the same pages, switched by the cfg itself (no
 	# mission DLL there), every page it shows defined, all hidden at first.
 	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
-	Assert ($vars.Contains('SetIntegerRange("vrv.prefs.menu.page", 1, 6);')) 'Main menu settings page selection must admit all six settings pages.'
+	Assert ($vars.Contains('SetIntegerRange("vrv.prefs.menu.page", 1, 7);')) 'Main menu settings page selection must admit all seven settings pages including Damage.'
 	foreach ($event in [regex]::Matches($shell, 'OnEvent\("[^"]+"\)\s*\{([^{}]*FadeIn\([^{}]*)\}')) {
-		foreach ($page in @('VrvShellPrefs5', 'VrvShellPrefs6')) {
+		foreach ($page in @('VrvShellPrefs5', 'VrvShellPrefs6', 'VrvShellPrefs7')) {
 			Assert ($event.Groups[1].Value.Contains("FadeOut(`"|$page`");")) "Main menu navigation must retire $page before showing another page."
 		}
 	}
@@ -380,7 +380,7 @@ try {
 	$prefs = [IO.File]::ReadAllText($prefsFile)
 	$shell += "`r`n" + $prefs
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3', 'VrvShellPrefs4', 'VrvShellPrefs5', 'VrvShellPrefs6')
+	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3', 'VrvShellPrefs4', 'VrvShellPrefs5', 'VrvShellPrefs6', 'VrvShellPrefs7')
 	foreach ($root in $shellRoots) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."
@@ -439,7 +439,7 @@ try {
 		}
 	}
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
-	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 5");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and
+	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 70");') -and $shellDefaults.Contains('Cmd("vrv.view.hittime 6");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and
 		-not $shellDefaults.Contains('inputbind.') -and -not $shellDefaults.Contains('options.instant.bool4 ')) 'Main menu Defaults must restore VRV''s settings only.'
 	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders, Heal All and Hotkeys pages, main menu Options."
 } finally {

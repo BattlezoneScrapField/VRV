@@ -54,7 +54,7 @@ using hudtune::Box;
 enum Kind { kNUMBER, kCHOICE, kSWITCH };
 // kHIT: VRV's own hitmarker settings (Hitmarker.h), the same page's preview
 // a button of its own.
-enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT };
+enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN };
 
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
@@ -186,6 +186,24 @@ static const Line kLINES[] = {
 	{ "Buildings", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kBUILDING], kSWITCH, kHIT, 5, 1, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Extractors", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kEXTRACTOR], kSWITCH, kHIT, 5, 1, 7, SET_SWITCH, 0, 1, 1 },
 	{ "Other targets", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kOTHER], kSWITCH, kHIT, 5, 1, 8, SET_SWITCH, 0, 1, 1 },
+    // Incoming damage: the victim's view, independent of outgoing hitmarks.
+    { "Indicators", "damage.icons", kSWITCH, kDAMAGE, 7, 0, 0, SET_SWITCH, 0, 1, 1 },
+    { "Size %", "damage.size", kNUMBER, kDAMAGE, 7, 0, 1, SET_PERCENT, 25, 300, 100 },
+    { "Length %", "damage.width", kNUMBER, kDAMAGE, 7, 0, 2, SET_PERCENT, 25, 300, 100 },
+    { "Thickness %", "damage.height", kNUMBER, kDAMAGE, 7, 0, 3, SET_PERCENT, 25, 300, 100 },
+    { "Edge gap px", "damage.gap", kNUMBER, kDAMAGE, 7, 0, 4, SET_PERCENT, 0, 256, 8 },
+    { "Shift X px", "damage.shiftx", kNUMBER, kDAMAGE, 7, 0, 5, SET_PERCENT, -512, 512, 0 },
+    { "Shift Y px", "damage.shifty", kNUMBER, kDAMAGE, 7, 0, 6, SET_PERCENT, -512, 512, 0 },
+    { "Icon alpha %", "vrv.view.hitflash", kNUMBER, kSCREEN, 7, 0, 7, SET_PERCENT, 0, 100, 70 },
+    { "Icon time .1s", "vrv.view.hittime", kNUMBER, kSCREEN, 7, 0, 8, SET_PERCENT, 1, 20, 6 },
+    { "Fade mask", "damage.mask", kSWITCH, kDAMAGE, 7, 1, 0, SET_SWITCH, 0, 1, 1 },
+    { "Mask alpha %", "damage.strength", kNUMBER, kDAMAGE, 7, 1, 1, SET_PERCENT, 0, 100, 30 },
+    { "Coverage %", "damage.coverage", kNUMBER, kDAMAGE, 7, 1, 2, SET_PERCENT, 5, 80, 25 },
+    { "Mask time .1s", "damage.duration", kNUMBER, kDAMAGE, 7, 1, 3, SET_PERCENT, 1, 50, 6 },
+    { "Fade curve %", "damage.softness", kNUMBER, kDAMAGE, 7, 1, 4, SET_PERCENT, 10, 400, 100 },
+    { "Damage red", "vrv.view.hitred", kNUMBER, kSCREEN, 7, 1, 5, SET_PERCENT, 0, 255, 255 },
+    { "Damage green", "vrv.view.hitgreen", kNUMBER, kSCREEN, 7, 1, 6, SET_PERCENT, 0, 255, 0 },
+    { "Damage blue", "vrv.view.hitblue", kNUMBER, kSCREEN, 7, 1, 7, SET_PERCENT, 0, 255, 0 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -1071,6 +1089,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Game keeps the native view; Top looks straight down; 45deg uses a diagonal side view. Editing a view value selects Own.",
 		"Smoothing Off removes movement and angle glide without losing your amounts. Drag the sliders or use the step buttons; release saves.",
 		"Height and zoom bounds limit the wheel. Zoom changes the base FOV; bounds keep the resulting field between 10 and 140 degrees." },
+	{ "Incoming damage lights the side it came from. Indicators and the soft edge mask can be enabled independently; colour affects both.",
+		"Coverage is mask depth as a share of the shorter viewport side. Higher Fade curve concentrates colour near the edge. Each layer has its own time.",
+		"Icon size, length, thickness, edge gap and X/Y shift are HUD units. Controls stay on screen; edits and resets apply now and are saved." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1194,6 +1215,23 @@ static const SettingHelp kSETTING_HELP[] = {
 	{hitmarker::kTARGET_KEYS[hitmarker::kBUILDING], "Allow hitmarks for damage to buildings."},
 	{hitmarker::kTARGET_KEYS[hitmarker::kEXTRACTOR], "Allow hitmarks for damage to Scion extractors that produce scrap."},
 	{hitmarker::kTARGET_KEYS[hitmarker::kOTHER], "Allow hitmarks for damage to other eligible destructible objects."},
+	{"damage.icons", "Show the four inward-pointing damage indicators. The edge fade mask has its own switch."},
+	{"damage.size", "Scale all damage icons. Length and Thickness stretch the long and short axes independently."},
+	{"damage.width", "Length of each icon along its screen edge, as a percentage of its normal length."},
+	{"damage.height", "Thickness of each icon inward from its screen edge, as a percentage of normal."},
+	{"damage.gap", "Space between the screen edge and the icon, in HUD pixels. The soft mask still begins at the screen edge."},
+	{"damage.shiftx", "Move all four icons horizontally in HUD pixels. Positive moves right; icons remain inside the viewport."},
+	{"damage.shifty", "Move all four icons vertically in HUD pixels. Positive moves down; icons remain inside the viewport."},
+	{"damage.mask", "Blend a coloured fade inward from the incoming-damage side. Works with or without the icons."},
+	{"damage.strength", "Maximum opacity at the damaged screen edge. Zero hides the mask without changing the icons."},
+	{"damage.coverage", "How far the mask reaches inward, as a percentage of the shorter viewport side."},
+	{"damage.duration", "Mask fade duration in tenths of a second. Separate from the icon duration."},
+	{"damage.softness", "Mask fade curve. Larger values keep the colour closer to the edge; lower values spread it inward."},
+	{"vrv.view.hitflash", "Damage icon opacity. This is the same setting as Esc > Play > Screen; zero hides only the icons."},
+	{"vrv.view.hittime", "Damage icon fade duration in tenths of a second. The mask has a separate duration."},
+	{"vrv.view.hitred", "Red component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"vrv.view.hitgreen", "Green component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"vrv.view.hitblue", "Blue component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -1296,8 +1334,8 @@ static inline std::string PanelCfg()
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Incoming damage indicators"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Directional fade mask / colour"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -1376,7 +1414,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -1415,10 +1453,11 @@ static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // 73 wide on the menus' 80-unit grid).
 // Six pages: the five tabs after Back take 74 units each (73-wide frames), so
 // Reset starts after them.
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 540, kMENU_BOTTOM_PITCH = 72, kMENU_BOTTOM_W = 65;
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage"};
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 540, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 55;
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: incoming damage (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1439,6 +1478,9 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Top looks straight down; 45deg is a diagonal view. Height, base FOV, zoom and their bounds are adjustable; editing selects Own.",
 		"Smoothing Off removes glide without losing your amounts. In play, the same sliders update the camera immediately and save on release.",
 		"In play: Ctrl+. The next mission keeps these settings; base FOV / zoom stays within 10 to 140 degrees." },
+	{ "These are incoming damage cues, separate from outgoing hitmarkers. Changes apply and are saved when the next mission starts.",
+		"Mask alpha, coverage, fade curve and time control the directional red wash; icons have separate size, gap, shift, alpha and time.",
+		"Both layers can be switched off independently. Colour is shared; values also appear in play under Ctrl+. > Damage." },
 };
 
 // A variable's value for the file: six places whatever the value, so the
@@ -1560,7 +1602,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 		for(int p = 1; p < kPAGES; ++p)
 		{
 			const std::string name = "T" + std::to_string(p);
-			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), kMENU_BOTTOM_Y, kMENU_BOTTOM_W, hudtune::kPAGE_LABELS[p], kMENU_PAGE, p, name.c_str());
+			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), kMENU_BOTTOM_Y, kMENU_BOTTOM_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
 			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
 		}
 		out += MenuButton("Reset", kMENU_RESET_X, kMENU_BOTTOM_Y, kMENU_BOTTOM_W, "Reset page", nullptr, 0, "Reset");

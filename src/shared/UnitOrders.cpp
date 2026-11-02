@@ -25,6 +25,7 @@
 #include "HudTunerHost.h"
 #include "HudBoxesHost.h"
 #include "HitmarkerHost.h"
+#include "DamageDirectionHost.h"
 #include "AnnouncerHost.h"
 #include "KillfeedHost.h"
 #include "CrosshairHost.h"
@@ -852,6 +853,7 @@ void UnitOrders::RefreshEscape(void)
 	// The hitmarker: a mark outlives its turn, its settings' files and the
 	// menu's hiding (Hitmarker.h).
 	vrv::hitmarker::Update();
+	vrv::damagedirection::Update();
 	vrv::announcer::Update();
 	vrv::killfeed::Update();
 	// The crosshair pack for the next start (Crosshair.h).
@@ -879,6 +881,7 @@ void UnitOrders::RefreshEscape(void)
 
 UnitOrders::~UnitOrders(void)
 {
+	vrv::damagedirection::Release();
 	vrv::killfeed::Release();
 	vrv::announcer::Release();
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
@@ -893,6 +896,7 @@ void UnitOrders::Init(void)
 	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
 	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
 	vrv::hitmarker::Begin(); // The hitmarker and its window (Hitmarker.h).
+	vrv::damagedirection::Begin();
 	vrv::announcer::Begin();
 	vrv::killfeed::Begin();
 	vrv::extras::Begin(); // And the extras (Extras.h).
@@ -5187,8 +5191,10 @@ void UnitOrders::Options(int TPS)
 		kNEW_UNITS_NAME[set.NewUnits], set.StackGroups ? "on" : "off", set.Talkative ? "on" : "off");
 }
 
-// Screen effects (Esc > Play > VRV Screen), the player's own view in a local
-// game (the engine ignores SetColorFade in a network game). SetColorFade(
+// Pod screen effects and the stock-hit compatibility fallback (Esc > Play >
+// Screen). DamageDirectionHost replaces hit feedback with four HUD edges when
+// its native adapter is available. The engine ignores SetColorFade in a
+// network game. SetColorFade(
 // ratio, rate, colour) raises the screen's colour to at least `ratio`
 // (shown up to 1), sets the colour and fades it as e^(-rate * t) (measured
 // in play on a clean screen: (0.3, 1) shows 1.6 s, (1, 4) 0.7 s, (0.5, 1)
@@ -5266,7 +5272,7 @@ void UnitOrders::ScreenEffects(void)
 		VrvLog("Screen: this game started with the colour limit %.2f", m_StartLimit);
 	}
 	// The game's limit for its next start: the strongest flash asked for.
-	int limit = IFace_GetInteger(kHIT_FLASH_VAR);
+	int limit = vrv::damagedirection::ReplacesNativeFlash() ? 0 : IFace_GetInteger(kHIT_FLASH_VAR);
 	for(const char *const *pod : { kPOD_FLASH_VARS, kAMMO_FLASH_VARS, kSHIELD_FLASH_VARS })
 	{
 		const int strength = IFace_GetInteger(pod[0]);
@@ -5296,6 +5302,9 @@ void UnitOrders::ScreenEffects(void)
 			return;
 		}
 	}
+	// The four incoming-damage edges own hit feedback once the native
+	// replacement is installed. Pod flashes above keep their existing path.
+	if(vrv::damagedirection::ReplacesNativeFlash()) {m_FlashUntil=-1;return;}
 	const int percent = IFace_GetInteger(kHIT_FLASH_VAR), tenths = IFace_GetInteger(kHIT_TIME_VAR);
 	const unsigned long colour = MenuColour(kHIT_COLOUR_VARS);
 	if(hit)

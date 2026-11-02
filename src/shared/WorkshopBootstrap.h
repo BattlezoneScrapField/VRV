@@ -34,5 +34,8 @@ bool ExecRuntimeCfg(const std::string& Text);
 // The hitmarker's files again (Hitmarker.h, HitmarkerHost.cpp): a stream of
 // their own over the mission's, executed now; false without a session.
 bool MountHitmarkerFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
+// Restore the Killfeed index before loading one of its cached layouts.
+bool UseKillfeedFiles(const std::string& cfg);
 bool MountKillfeedFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
+bool MountDamageDirectionFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
 #endif

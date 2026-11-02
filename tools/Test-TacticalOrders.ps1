@@ -31,6 +31,7 @@ if ((Test-Path $pyDir) -and -not (Get-Command python -ErrorAction SilentlyContin
 & (Join-Path $PSScriptRoot 'Test-WorkshopOutputs.ps1')
 & (Join-Path $PSScriptRoot 'Test-Announcer.ps1')
 & (Join-Path $PSScriptRoot 'Test-Killfeed.ps1')
+& (Join-Path $PSScriptRoot 'Test-DamageDirection.ps1')
 foreach ($test in @('Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1', 'Test-PackageData.ps1', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1', 'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',
     'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1', 'Test-ObjectScan.ps1',
     'Test-KeyBindings.ps1', 'Test-EscapeMenu.ps1', 'Test-Publishable.ps1')) {

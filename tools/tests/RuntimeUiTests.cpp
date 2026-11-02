@@ -22,7 +22,8 @@ struct SessionBoundary {
     ~SessionBoundary() {executed.emplace_back(remove?"remove-session":"retain-session");}
 };
 static std::unique_ptr<SessionBoundary> activeRuntimeSession;
-static bool DoesFileExist(const char* name) { return resources.count(name)!=0; }
+static std::string activeResourceStream="vrv_runtime";
+static bool DoesFileExist(const char* name) {return resources.count(name)!=0&&(std::string(name)!="cached_feed.cfg"||activeResourceStream=="feed3");}
 static bool IsNetworkOn() { return network; }
 static void IFace_Exec(const char* name) { executed.emplace_back(std::string("raw:")+name); }
 [[maybe_unused]] static void IFace_ExecScaled(const char* name,bool menu) { executed.emplace_back(std::string(menu?"menu:":"hud:")+name); }
@@ -30,9 +31,10 @@ static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name);
 static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
-struct HitmarkerStream {std::string stream;std::vector<std::unique_ptr<SessionBoundary>> sessions;};
-static bool mountFailure=false;
-static void ExecMount(const std::string&){if(mountFailure)throw std::runtime_error("fixture unmount failure");executed.emplace_back("unmount-cosmetic");}
+struct HitmarkerStream {std::string stream;std::vector<std::string> priorStreams;std::vector<std::unique_ptr<SessionBoundary>> sessions;};
+static HitmarkerStream killfeedFiles;
+static bool mountFailure=false;static std::vector<std::string> mountCommands;
+static void ExecMount(const std::string& text){if(mountFailure)throw std::runtime_error("fixture unmount failure");if(text.find("SetActiveStream(\"feed3\")")!=std::string::npos)activeResourceStream="feed3";mountCommands.push_back(text);executed.emplace_back("unmount-cosmetic");}
 static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stage);}
 // WorkshopBootstrap: the target bars' own stream, when the HUD layout panel moved them.
 static bool barsMounted=false;
@@ -41,6 +43,8 @@ static bool hitmarkerMounted=false;
 static void DropHitmarker() {if(hitmarkerMounted) executed.emplace_back("drop-hitmarker"); hitmarkerMounted=false;}
 static bool killfeedMounted=false;
 static void DropKillfeed() {if(killfeedMounted) executed.emplace_back("drop-killfeed");killfeedMounted=false;}
+static bool damageDirectionMounted=false;
+static void DropDamageDirection() {if(damageDirectionMounted) executed.emplace_back("drop-damage-direction");damageDirectionMounted=false;}
 // WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
 static bool playerColours=false;
 static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
@@ -121,13 +125,33 @@ int main() {
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"drop-hitmarker","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "hitmarker stream goes before target bars and mission files");
-        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();killfeedMounted=hitmarkerMounted=true;
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();damageDirectionMounted=killfeedMounted=hitmarkerMounted=true;
         resources.insert("vrv_runtime_source.cfg");ReleaseWorkshopRuntimeData();
-        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","raw:vrv_runtime_source.cfg","remove-session"},
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","drop-damage-direction","raw:vrv_runtime_source.cfg","remove-session"},
             "independent cosmetic streams unmount before releasing mission resources");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();HitmarkerStream overlay;overlay.stream="fixture";overlay.sessions.push_back(std::make_unique<SessionBoundary>());
         mountFailure=true;DropPresentation(overlay);Check(overlay.stream=="fixture"&&!overlay.sessions.front()->remove&&executed.empty(),"failed cosmetic unmount retains indexed resources and its retry state");
         mountFailure=false;DropPresentation(overlay);Check(overlay.stream.empty()&&executed==std::vector<std::string>{"unmount-cosmetic","remove-session"},"successful cosmetic unmount precedes file release");activeRuntimeSession.reset();
+        const auto retained=PresentationMount("feed2","owned2","feed1",true);
+        Check(retained.find("AddStream(\"feed1\")")!=std::string::npos&&retained.find("DeleteStream")==std::string::npos,
+            "new Killfeed layout keeps old indexed textures and cached CFG files reachable");
+        const auto replaced=PresentationMount("hit2","owned2","hit1",false);
+        Check(replaced.find("DeleteStream(\"hit1\")")!=std::string::npos&&replaced.find("AddStream(\"vrv_runtime\")")!=std::string::npos,
+            "other cosmetic families retain their existing replace-index behavior");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();HitmarkerStream cached;
+        cached.stream="feed3";cached.priorStreams={"feed1","feed2"};cached.sessions.push_back(std::make_unique<SessionBoundary>());
+        mountCommands.clear();DropPresentation(cached);
+        Check(mountCommands.size()==3&&mountCommands[0].find("feed3")!=std::string::npos&&mountCommands[1].find("feed2")!=std::string::npos&&mountCommands[2].find("feed1")!=std::string::npos,
+            "cached presentation indexes release newest to oldest before files");
+        Check(cached.priorStreams.empty()&&executed.back()=="remove-session","all cached indexes retire before their session files");
+        activeRuntimeSession.reset();
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();killfeedFiles.stream="feed3";
+        resources.insert("cached_feed.cfg");activeResourceStream="damage2";
+        Check(UseKillfeedFiles("cached_feed.cfg")&&activeResourceStream=="feed3"&&executed.back()=="hud:cached_feed.cfg",
+            "cached Killfeed layout restores its named stream after another cosmetic family was active");
+        resources.erase("cached_feed.cfg");Check(!UseKillfeedFiles("cached_feed.cfg"),"missing cached CFG is refused instead of claiming a rebuild");
+        mountFailure=true;Check(!UseKillfeedFiles("cached_feed.cfg"),"failed cache stream activation reports failure");mountFailure=false;
+        activeRuntimeSession.reset();killfeedFiles=HitmarkerStream();
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

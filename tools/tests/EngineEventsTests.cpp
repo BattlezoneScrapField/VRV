@@ -54,7 +54,7 @@ static void* paintedControl=nullptr;
 static unsigned char* fixtureCaption=nullptr;
 static unsigned char* fixtureHitmark=nullptr;
 static void* __stdcall FindCaption(const char* name,void*) {
-    if(!strcmp(name,"|VrvHitmark")) return fixtureHitmark;
+    if(!strcmp(name,"|VrvHitmark")||(!strncmp(name,"|VrvDamageDirection",19)||!strncmp(name,"|VrvDamageShade",15))) return fixtureHitmark;
     return !strcmp(name,"|CommandPanel.Command6.Item.Text")?fixtureCaption:nullptr;
 }
 static void __fastcall PaintCaption(void* self,void*,void*) {++nativePaints;paintedControl=self;}
@@ -412,6 +412,11 @@ int main() {
         *reinterpret_cast<int*>(fixtureHitmark+0x14c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x150)==640,
         "actual reviewed native SetPosition updates current/default physical pixels with the x86 thiscall ABI");
     Check(!Vrv185IFaceSetPosition("|CommandPanel",900,640),"reticle position adapter cannot move unrelated HUD controls");
+    for(const char* edge:{"|VrvDamageDirection1T","|VrvDamageDirection12R","|VrvDamageDirection3B","|VrvDamageDirection4L","|VrvDamageShade1T","|VrvDamageShade12R","|VrvDamageShade3B","|VrvDamageShade4L"})
+        Check(Vrv185IFaceSetPosition(edge,900,640),"production adapter moves each generated incoming-damage edge");
+    for(const char* invalid:{"|VrvDamageDirection","|VrvDamageDirectionT","|VrvDamageDirection0T","|VrvDamageDirection1T.F0",
+        "|VrvDamageDirection1TExtra","|VrvDamageDirection1X","|VrvDamageDirection12345678901T","|VrvDamageShade","|VrvDamageShade0T","|VrvDamageShade1T.F0","|VrvDamageShade1X"})
+        Check(!Vrv185IFaceSetPosition(invalid,900,640),"incoming-damage adapter rejects unrelated or malformed names");
     VirtualFree(fixtureHitmark,0,MEM_RELEASE);fixtureHitmark=nullptr;
     VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
     std::printf("PASS: %d public-engine event, damage and shot ABI checks.\n",checks);

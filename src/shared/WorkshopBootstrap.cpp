@@ -500,15 +500,21 @@ TargetBars targetBars;
 // and later generations over it as the player changes their settings.
 struct HitmarkerStream {
     std::string stream;
+    std::vector<std::string> priorStreams;
     std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
 };
 HitmarkerStream hitmarkers;
 HitmarkerStream killfeedFiles;
+HitmarkerStream damageDirectionFiles;
 void ExecMount(const std::string& text);
 void DropPresentation(HitmarkerStream& files)
 {
     if(!files.stream.empty() && activeRuntimeSession) {
-        try { ExecMount("ConfigureFileSystem() { SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+files.stream+"\"); }"); }
+        try {
+            const auto drop=[](const std::string& stream){ExecMount("ConfigureFileSystem() { SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+stream+"\"); }");};
+            drop(files.stream);
+            for(auto it=files.priorStreams.rbegin();it!=files.priorStreams.rend();++it)drop(*it);
+        }
         catch(const std::exception& error) {
             VrvLog("Cosmetic stream stays mounted (%s); its indexed files are retained",error.what());
             for(auto& session:files.sessions)session->RetainFiles();
@@ -520,6 +526,7 @@ void DropPresentation(HitmarkerStream& files)
 }
 void DropHitmarker(){DropPresentation(hitmarkers);}
 void DropKillfeed(){DropPresentation(killfeedFiles);}
+void DropDamageDirection(){DropPresentation(damageDirectionFiles);}
 bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
 {
     return a.widthMult==b.widthMult && a.heightMult==b.heightMult && a.xMult==b.xMult && a.xDiff==b.xDiff && a.yMult==b.yMult && a.yDiff==b.yDiff;
@@ -623,7 +630,15 @@ void FollowTargetView()
     }
 }
 
-static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation)
+static std::string PresentationMount(const std::string& stream,const std::string& folder,const std::string& previous,bool retainPrevious)
+{
+    std::string mount="ConfigureFileSystem() { ";
+    if(!previous.empty()&&!retainPrevious)mount+="SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+previous+"\"); ";
+    mount+="ConfigureStream(\""+stream+"\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+folder+"\"); ";
+    mount+="AddStream(\""+std::string(retainPrevious&&!previous.empty()?previous:"vrv_runtime")+"\"); } SetActiveStream(\""+stream+"\"); }";
+    return mount;
+}
+static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation,bool retainPrevious=false)
 {
     if(!activeRuntimeSession) return false;
     try {
@@ -634,11 +649,8 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
         auto& session=*owner.sessions.back();
         session.RetainFiles();
         for(const auto& file:Files) WriteFile(session.Path()/file.first,file.second);
-        std::string mount="ConfigureFileSystem() { ";
-        if(!owner.stream.empty()) mount+="SetActiveStream(\"vrv_runtime\"); DeleteStream(\""+owner.stream+"\"); ";
-        mount+="ConfigureStream(\""+stream+"\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+session.Path().filename().string()+
-            "\"); AddStream(\"vrv_runtime\"); } SetActiveStream(\""+stream+"\"); }";
-        ExecMount(mount);
+        ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,retainPrevious));
+        if(retainPrevious&&!owner.stream.empty())owner.priorStreams.push_back(owner.stream);
         owner.stream=stream;
         if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new hitmarker file is not found");
         IFace_ExecScaled(Cfg.c_str(),false);
@@ -649,7 +661,17 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
     }
 }
 bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(hitmarkers,"hitmarkers",files,cfg,generation);}
-bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation);}
+bool UseKillfeedFiles(const std::string& cfg)
+{
+    if(!activeRuntimeSession||killfeedFiles.stream.empty())return false;
+    try {
+        ExecMount("ConfigureFileSystem() { SetActiveStream(\""+killfeedFiles.stream+"\"); }");
+        if(!DoesFileExist(cfg.c_str()))return false;
+        IFace_ExecScaled(cfg.c_str(),false);return true;
+    }catch(const std::exception& error){VrvLog("Killfeed cached layout unavailable (%s)",error.what());return false;}
+}
+bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true);}
+bool MountDamageDirectionFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(damageDirectionFiles,"damage_direction",files,cfg,generation);}
 
 bool PrepareWorkshopRuntimeData()
 {
@@ -915,6 +937,7 @@ void ReleaseWorkshopRuntimeData()
     vrv::crosshair::ReleasePreview();
     DropHitmarker();
     DropKillfeed();
+    DropDamageDirection();
     DropTargetBars();
     IFace_Deactivate("VrvEscapeRouter");
     if(DoesFileExist("vrv_runtime_source.cfg")) {

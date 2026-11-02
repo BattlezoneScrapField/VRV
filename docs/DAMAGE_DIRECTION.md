@@ -1,0 +1,55 @@
+# Incoming damage indicators
+
+Damage to the local player's craft or pilot lights inward trapezoids and a
+soft directional colour mask at the four screen edges instead of the native
+full-screen red flash. Hits from
+ahead light the top, hits from behind the bottom, and side hits the matching
+side. Diagonal hits can light two adjacent edges. Bearings use the current
+view, including camera roll, rather than the vehicle's heading.
+
+Esc > Play > Screen controls opacity, duration and RGB colour. Changes in a
+mission apply immediately. New-profile defaults are 70% opacity and 0.6 seconds;
+existing saved choices remain intact. Set Strength to 0% to hide the icons;
+the mask has its own switch and strength.
+The main menu's Screen choices apply at the next mission.
+
+Ctrl+. > Damage adds a saved page for incoming cues, separate from outgoing
+hitmarkers. The same page is available from the main menu's Ctrl+. settings;
+main-menu edits are adopted on the next mission. In play, changes apply at once.
+
+- Indicators: On/Off, overall Size, Length and Thickness percentages, Edge gap,
+  X/Y shift, icon opacity and duration. Geometry uses HUD pixels and stays
+  inside the active viewport, including a resized or scaled HUD.
+- Fade mask: On/Off, edge opacity, coverage, independent duration and fade curve.
+  Coverage is depth as a percentage of the shorter viewport side. A larger
+  curve confines the colour closer to the edge. Defaults:30%,25%,0.6s,100% curve.
+- RGB colour is shared by both layers. Icon opacity, duration and RGB are the
+  same personal values as Esc > Play > Screen, with no duplicate profile owner.
+
+Each row, the page and all pages have reset controls. Mask/geometry values use
+VRV-prefs.txt; shared Screen values keep their existing personal preference
+file. Neither adds mission save fields or synchronized gameplay state. Icons
+and masks have independent per-edge fading, so either can outlast the other.
+Small alpha textures stretch across the viewport; no screen-sized texture is
+allocated per frame.
+
+A live damage source takes precedence over its attacker's current position.
+Missing or coincident sources fall back to the attacker; damage with no
+directional evidence lights all four edges. Only accepted positive damage to
+the local player in world 0 triggers feedback, including shield absorption.
+There are no simulation writes, new save fields, or outgoing-hit confirmations.
+
+The HUD hides during menus, Satellite View, death and absent native status HUD.
+Respawn, save/load and a backwards game clock clear old hits. Independent edge
+timelines allow repeated hits from different directions to overlap.
+
+On the supported native image, two signature-checked damage-fade callsites are
+disabled while this replacement owns them. Pod, repair, debug and scripted
+colour-fade calls retain their native paths. Signature or runtime-mount failure
+keeps the stock flash. Release restores only bytes still owned by VRV.
+
+`tools/Test-DamageDirection.ps1` runs the production bearing, texture, host and
+native patch code in Debug and Release. Its captured x86 caller blocks test
+native fade execution before installation, suppression, restoration and foreign
+patch refusal. These fixtures do not establish rendered-game or paired-MPI
+acceptance.

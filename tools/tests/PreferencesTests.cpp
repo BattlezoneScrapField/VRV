@@ -134,6 +134,7 @@ static int crosshairBegins=0,crosshairUpdates=0; // CrosshairHost.h: the crossha
 namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; } static void Update() { ++crosshairUpdates; } } }
 static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its window (Hitmarker.h)
 namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
+namespace vrv { namespace damagedirection { static void Begin(){} static void Update(){} static void Release(){} } }
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
 namespace vrv { namespace announcer {
 static void Begin(){++announcerBegins;}static void Update(){++announcerUpdates;}static void Release(){++announcerReleases;}
@@ -979,15 +980,15 @@ int main(int argc,char **argv) {
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\n",f); fclose(f);
     menu["options.play.taunts"]=1;VrvPreferences::ApplyTaunts();
     Check(menu["options.play.taunts"]==0,"the game-start taunt is silent unless Talkative AI was chosen");
-    // Hit flash: faint and short by default (5 %, 0.1 s; service pods 5 %, 0.1 s, ammo pods off); kept like Talkative AI.
+    // Damage edges:70%,0.6s; service pods5%,0.1s and ammo pods off.
     VrvPreferences::Defaults(global);
-    Check(!strcmp(VrvPreferences::options[VrvPreferences::HIT_FLASH].name,"vrv.view.hitflash") && global[VrvPreferences::HIT_FLASH]==5 &&
-        !strcmp(VrvPreferences::options[VrvPreferences::HIT_TIME].name,"vrv.view.hittime") && global[VrvPreferences::HIT_TIME]==1 &&
+    Check(!strcmp(VrvPreferences::options[VrvPreferences::HIT_FLASH].name,"vrv.view.hitflash") && global[VrvPreferences::HIT_FLASH]==70 &&
+        !strcmp(VrvPreferences::options[VrvPreferences::HIT_TIME].name,"vrv.view.hittime") && global[VrvPreferences::HIT_TIME]==6 &&
         !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH].name,"vrv.view.podflash") && global[VrvPreferences::POD_FLASH]==5 &&
         !strcmp(VrvPreferences::options[VrvPreferences::POD_FLASH+1].name,"vrv.view.podtime") && global[VrvPreferences::POD_FLASH+1]==1 &&
         !strcmp(VrvPreferences::options[VrvPreferences::AMMO_FLASH].name,"vrv.view.ammoflash") && global[VrvPreferences::AMMO_FLASH]==0 &&
         VrvPreferences::HIT_TIME<VrvPreferences::SCREEN_END && VrvPreferences::SCREEN_END<VrvPreferences::ORDERS,
-        "Hit flash is faint and short by default and an orders-page setting");
+        "Damage edges are visible and brief; pod defaults and preference layout stay stable");
     // Jet: on, thrust 30 m/s2 for 0.8 s from below 4 m, keys Alt and none; the player's own, shown in the main menu too.
     Check(!strcmp(VrvPreferences::options[VrvPreferences::JET].name,"vrv.jet.on") && global[VrvPreferences::JET]==1 &&
         !strcmp(VrvPreferences::options[VrvPreferences::JET+1].name,"vrv.jet.thrust") && global[VrvPreferences::JET+1]==60 &&
@@ -1017,16 +1018,16 @@ int main(int argc,char **argv) {
     Check(global[VrvPreferences::HIT_FLASH]==0,"Hit flash switched off stays off");
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hitflash 100\nvrv.view.podflash 60\nvrv.view.ammoflash 45\n",f); fclose(f);
     VrvPreferences::Load(global);
-    Check(global[VrvPreferences::HIT_FLASH]==5 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::AMMO_FLASH]==45,
-        "a profile from before the hit length gets the faint defaults for the old bright ones only");
+    Check(global[VrvPreferences::HIT_FLASH]==70 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::AMMO_FLASH]==45,
+        "an ancient default-only profile gets current edge opacity; pod migration and custom ammo remain separate");
     global[VrvPreferences::HIT_FLASH]=100; VrvPreferences::Store(global); VrvPreferences::Load(global);
     Check(global[VrvPreferences::HIT_FLASH]==100,"100 % chosen after that stays as chosen");
     // The 0.3.12 defaults (hit 25 %, service pods 10 % for 0.2 s) become the
     // 0.3.14 ones once; other values and a version 3 profile stay.
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hittime 1\nvrv.view.hitflash 25\nvrv.view.podflash 10\nvrv.view.podtime 2\n",f); fclose(f);
     VrvPreferences::Load(global);
-    Check(global[VrvPreferences::HIT_FLASH]==5 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::POD_FLASH+1]==1,
-        "a version 2 profile's 0.3.12 screen defaults become 5 %, 5 % and 0.1 s");
+    Check(global[VrvPreferences::HIT_FLASH]==70 && global[VrvPreferences::POD_FLASH]==5 && global[VrvPreferences::POD_FLASH+1]==1,
+        "a version 2 default profile gets current edge opacity and the unchanged faint pod defaults");
     _wfopen_s(&f,path,L"w"); fputs("VRV-preferences 2\nvrv.view.hittime 3\nvrv.view.hitflash 30\nvrv.view.podflash 12\nvrv.view.podtime 4\n",f); fclose(f);
     VrvPreferences::Load(global);
     Check(global[VrvPreferences::HIT_FLASH]==30 && global[VrvPreferences::POD_FLASH]==12 && global[VrvPreferences::POD_FLASH+1]==4 &&

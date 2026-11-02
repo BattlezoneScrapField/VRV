@@ -95,8 +95,38 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
         Check(layout.x+width<=1921&&layout.y+height<=1081,"composed native scaling keeps full row and victim inside viewport");
         Check(std::abs(width-layout.width)<=scale,"native CFG applies HUD scale exactly once");
     }
+    Settings geometry;geometry.Set(AutoFit,0);geometry.Set(Width,300);
+    const auto narrow=Place(geometry,{0,0,1920,1080},1);geometry.Set(Width,600);
+    const auto wide=Place(geometry,{0,0,1920,1080},1);
+    Check(narrow.width==300&&wide.width==600,"manual width controls the actual rendered row");
+    geometry.Set(RowHeight,48);const auto tall=Place(geometry,{0,0,1920,1080},1);
+    Check(tall.rowHeight==48&&tall.rowHeight>narrow.rowHeight,"row height changes the rendered geometry");
+    geometry.Set(AutoFit,1);const auto content=Place(geometry,{0,0,1920,1080},1,{},4,9);
+    const auto longNames=Place(geometry,{0,0,1920,1080},1,{},32,32);
+    Check(content.width<longNames.width&&content.killerWidth<content.victimWidth,"auto-fit follows each name column instead of reserving two maximum names");
+    Check(content.x+content.width==longNames.x+longNames.width,"different content lengths keep the same right edge");
+    Check(content.width<=wide.width&&content.killerWidth+content.victimWidth+content.icon*3+24==content.width,"fitted columns stay inside the configured width");
+    const auto extreme=Place(geometry,{0,0,1920,1080},1,{},2147483647,2147483647);
+    Check(extreme.valid&&extreme.width<=600,"untrusted character counts clamp before bucket arithmetic");
+    const auto neutral=NeutralReticleTexture();Check(neutral.size()==148+32*32*4&&neutral.substr(0,4)=="DDS ","neutral reticle is an original bounded DDS");
+    int lit=0;bool white=true;for(size_t i=148;i<neutral.size();i+=4)if(neutral[i+3]){++lit;white=white&&static_cast<unsigned char>(neutral[i])==255&&static_cast<unsigned char>(neutral[i+1])==255&&static_cast<unsigned char>(neutral[i+2])==255;}
+    Check(white&&lit>20&&lit<512,"neutral reticle has visible white strokes and transparent surroundings");
+    const auto weaponStart=cfg.find("CreateControl(\"W0\"");
+    const auto weaponBody=cfg.substr(weaponStart,cfg.find('}',weaponStart)-weaponStart);
+    Check(weaponBody.find("Image(\"vrv_kf_unknown.dds\")")!=std::string::npos&&weaponBody.find("Text(\"?\")")==std::string::npos,"unknown weapon renders a reticle, never a question-mark glyph");
+    Settings own;auto ownEntry=Event(5001,1);
+    Check(OwnKillHighlight(own,ownEntry),"confirmed own kill is highlighted by default");
+    ownEntry.event.killer.local=false;Check(!OwnKillHighlight(own,ownEntry),"other actors do not inherit own-kill highlight");ownEntry.event.killer.local=true;
+    ownEntry.event.suicide=true;Check(!OwnKillHighlight(own,ownEntry),"self kill is not highlighted as an own frag");ownEntry.event.suicide=false;
+    ownEntry.event.confirmed=false;Check(!OwnKillHighlight(own,ownEntry),"unconfirmed event cannot show own-kill highlight");ownEntry.event.confirmed=true;
+    own.Set(OwnHighlight,0);Check(!OwnKillHighlight(own,ownEntry),"own-kill highlight switch is independent");own.Set(OwnHighlight,1);own.Set(OwnOpacity,0);
+    Check(!OwnKillHighlight(own,ownEntry),"zero own-kill opacity hides the outline");
+    Check(cfg.find("DefineColorGroup(\"KfOwn3\"){Foreground(0,255,85,75,255);Background(0,255,85,75,255);Gradient(0,255,85,75,255);")!=std::string::npos,
+        "own-kill border has red native fill endpoints at full opacity");
+    Check(cfg.find("CreateControl(\"OwnBorder\",\"STATIC\")")!=std::string::npos&&cfg.find("ColorGroup(\"KfOwn0\")")!=std::string::npos,
+        "own-kill border is present in the faded native row tree");
     int braces=0;bool balanced=true;for(char c:cfg){if(c=='{')++braces;if(c=='}')--braces;balanced=balanced&&braces>=0;}Check(balanced&&braces==0,"complete bounded HUD tree");
-    std::array<int,7> count{};for(auto&f:Fields)++count[f.page];count[0]+=4;count[6]+=4;for(int n:count)Check(n<=14,"each settings page fits visible rows");
+    std::array<int,PageCount> count{};for(auto&f:Fields)++count[f.page];count[0]+=4;count[6]+=4;for(int n:count)Check(n<=14,"each settings page fits visible rows");
     const auto panel=SettingsPanelConfig();Check(panel.find("VrvKillfeedSettings")!=std::string::npos,"settings panel generated");
     Attribution a;Snapshot shot{"Shooter","ivscout","Rocket",1,2,true};a.Fire(1,"rocket",shot,10,5);shot.craft="ivtank";
     a.Hit(1,2,"rocket",11);a.Damage(1,2,"",11,10);const auto hit=a.Kill(2,1,11);Check(hit.craft=="ivscout"&&hit.weapon=="Rocket","weapon/craft snapshot survives equipment change before impact");

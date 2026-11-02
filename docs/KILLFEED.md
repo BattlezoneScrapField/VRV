@@ -1,6 +1,6 @@
 # Tactical Killfeed (public BZCC 2.0.185)
 
-Open **Ctrl+. > Hitmarkers > Killfeed >>**. Select **Solo Testing**, press
+Open **Ctrl+. > Combat HUD > Killfeed >>**. Select **Solo Testing**, press
 **Load chosen preset**, then enable Killfeed. Presets and Restore Defaults
 start with Master OFF. Advanced has a clearly labelled, isolated preview.
 Settings are local: `@mydocsdir/Killfeed/settings.txt`. The saved Custom preset
@@ -32,7 +32,7 @@ rows keep no object pointers. Names use bounded IFace variables, safe character
 handling and ellipsis truncation. Unsupported Unicode glyphs become `?` in the
 native font rather than entering generated configuration code.
 
-Native object, equipped-weapon and damage-source ODF names are normalized with
+Native object, equipped-weapon, shot/impact ordnance and damage-source ODF names are normalized with
 the shared `CleanODFName` helper before identification. Factory and restored
 instances can append `.odf` and `:team`; those native decorations must not turn
 a known craft or recorded weapon into an unknown. Config IDs remain strict.
@@ -104,9 +104,13 @@ The native game and some packs share a reticle between several weapon ODFs
 (for example Flamer and Minigun). Those weapons retain the shared shape;
 reticle art alone cannot distinguish weapons whose ODFs name the same sprite.
 
-Missing/invalid sprites or unavailable source sheets use the configured native
-weapon/category icon, then the normal name/unknown fallback. Ambiguous weapon
-evidence cannot choose an exact reticle. Native textures retain transparency;
+With weapon reticles enabled, missing/invalid sprites, unavailable sheets or
+missing weapon evidence use an original neutral crosshair instead of a question
+mark. This fallback does not identify a weapon. The Unknown weapon switch can
+hide it. With reticles disabled, explicit weapon/category mappings and known
+weapon-name text remain available. Ambiguous weapons retain a shared reticle
+only when every matching weapon names the same sprite; conflicting reticles
+never select one arbitrarily. Native textures retain transparency;
 only the temporary selected sheets are generated, with no new bundled art.
 
 VSR craft variants resolve their inherited `GameObjectClass.unitIcon` against
@@ -127,6 +131,27 @@ right (below target view)** or **Upper left**; a saved left position remains
 left. If the viewport cannot fit even the native font height, the feed hides.
 All feed HUD controls are inert so their transparent areas do not capture
 mouse input intended for the native Satellite Logout or other game controls.
+
+**Geometry** has maximum width, minimum row height, automatic content fitting,
+UI scale, icon size, row spacing and horizontal/vertical margins. Width and
+height use logical HUD pixels and remain bounded by the actual viewport.
+Font and icon minima prevent unreadable rows. Automatic fitting sizes killer
+and victim columns separately from visible names, with small bounded steps;
+turn it Off for a fixed configured width. All values persist in the existing
+version-one settings file and participate in page/all resets and Custom presets.
+
+Content fitting reuses already indexed selected-reticle sheets and at most64
+layout CFG variants per style/viewport limit. A steady row performs no repeated
+texture decoding or mounting. Cached layouts restore the Killfeed resource
+index if another cosmetic layer changed the active stream. Its retained indexes
+are removed newest-to-oldest before the corresponding files at mission end.
+
+**Colours > Highlight my kills** outlines confirmed local-player kills, red by
+default. Colour, opacity and line thickness are independent controls; zero
+opacity or the switch removes the outline. Other actors and self kills do not
+receive it. The outline follows the row's fade, stays inside its rectangle and
+remains independent of the background switch and actor-name colours. Presets,
+Custom save/load and both reset scopes retain the same rules as other settings.
 
 Add a local mapping without rebuilding:
 

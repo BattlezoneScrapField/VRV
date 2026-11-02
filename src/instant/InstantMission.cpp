@@ -19,6 +19,7 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/PreparationShell.h"
 #include "../shared/EditorWheel.h"
 #include "../shared/HitmarkerHost.h"
+#include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
@@ -475,6 +476,7 @@ void instantMission::Execute(void)
 bool instantMission::Load(bool missionSave)
 {
 	if(GetCurWorld() == 0) vrv::hitmarker::Begin();
+	if(GetCurWorld() == 0) vrv::damagedirection::Begin();
 	vrv::announcer::Begin();
 	vrv::killfeed::Begin();
 	// Always do this to hook up clients with the taunt engine as well.
@@ -1219,6 +1221,7 @@ void instantMission::PreDamage(const int curWorld, Handle h, const char* pContex
 	// applies the damage; the next turn measures what it lost.
 	if(curWorld == 0)
 		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
+	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 

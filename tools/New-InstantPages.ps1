@@ -1051,8 +1051,8 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	# VRV Screen page (UnitOrders::ScreenEffects): the hit flash and the pod flashes.
-	@{ Var = "vrv.view.hitflash"; Min = 0; Max = 100; Default = 5 } # red screen when hit: strength, % opacity
-	@{ Var = "vrv.view.hittime"; Min = 1; Max = 20; Default = 1 } # tenths of a second
+	@{ Var = "vrv.view.hitflash"; Min = 0; Max = 100; Default = 70 } # incoming-damage edges: opacity
+	@{ Var = "vrv.view.hittime"; Min = 1; Max = 20; Default = 6 } # tenths of a second
 	@{ Var = "vrv.view.hitred"; Min = 0; Max = 255; Default = 255 }
 	@{ Var = "vrv.view.hitgreen"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.view.hitblue"; Min = 0; Max = 255; Default = 0 }
@@ -1456,7 +1456,7 @@ function Write-HealVars([string]$Path) {
 	W '`tCreateInteger("vrv.prefs.menu.made", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.prefs.menu.shown", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.prefs.menu.page", 1);'.Replace('`t',"`t")
-	W '`tSetIntegerRange("vrv.prefs.menu.page", 1, 6);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.prefs.menu.page", 1, 7);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
 	# The Alt jet's HUD: seconds of its cooldown, and its file was run
 	# (UnitOrders::JetHud, WorkshopBootstrap).
@@ -1609,11 +1609,11 @@ function Write-EscapeScreen([string]$Path) {
 		& $cell "$($Prefix)Green" 3 $Y "Green %d" "vrv.view.$($Var)green"
 		& $cell "$($Prefix)Blue" 4 $Y "Blue %d" "vrv.view.$($Var)blue"
 	}
-	& $title "HitTitle" 0 "When you are hit: the game's red screen, as strong and as long as set here, in your colour" $null
+	& $title "HitTitle" 0 "Incoming damage: four screen-edge indicators, relative to your current view" $null
 	& $cell "Hit" 0 16 "Strength %d%%" "vrv.view.hitflash"
 	& $cell "HitTime" 1 16 "Length %d/10 s" "vrv.view.hittime"
 	& $colours "Hit" 16 "hit"
-	& $title "HitNote" 45 "Strength is the game's own limit, read as the game starts: a change counts from the next start. 0%: no red at all." $null "TINY"
+	& $title "HitNote" 45 "Front/back: top/bottom; sides: left/right; diagonal hits light two edges. Live settings; 0% hides indicators." $null "TINY"
 	& $title "PodTitle" 62 "A service pod repairs you: a flash in its colour" $null
 	& $cell "Pod" 0 78 "Strength %d%%" "vrv.view.podflash"
 	& $cell "PodTime" 1 78 "Length %d/10 s" "vrv.view.podtime"
@@ -1622,7 +1622,7 @@ function Write-EscapeScreen([string]$Path) {
 	& $cell "Ammo" 0 128 "Strength %d%%" "vrv.view.ammoflash"
 	& $cell "AmmoTime" 1 128 "Length %d/10 s" "vrv.view.ammotime"
 	& $colours "Ammo" 128 "ammo"
-	& $title "PodNote" 157 "Strength 0%: no flash. The game's limit is the strongest of the four. Flashes and colours: local games only." $null "TINY"
+	& $title "PodNote" 157 "Pod flashes: local games, 0% disables. Their colour limit changes next start. Damage edges work online too." $null "TINY"
 	& $title "ShieldTitle" 174 "Your shield comes back whole (it takes 10% of the hull's damage first, back 60 s after the last hit): a flash" $null
 	& $cell "Shield" 0 190 "Strength %d%%" "vrv.view.shieldflash"
 	& $cell "ShieldTime" 1 190 "Length %d/10 s" "vrv.view.shieldtime"
@@ -2088,7 +2088,7 @@ function Get-MenuSettings {
 $ShellPages = @('Orders', 'Heal', 'Screen', 'Jet', 'Keys')
 # The Ctrl+. settings pages (T-507, GamePrefs.h MenuCfg): the package carries
 # their defaults; the mission DLL writes the player's copy into addon\VRV Menu.
-$ShellPrefsPages = @('Prefs1', 'Prefs2', 'Prefs3', 'Prefs4', 'Prefs5', 'Prefs6')
+$ShellPrefsPages = @('Prefs1', 'Prefs2', 'Prefs3', 'Prefs4', 'Prefs5', 'Prefs6', 'Prefs7')
 # Show one page of the Play tab: the game's Play page with VRV's block
 # (Play) or one of VRV's pages.
 function Get-ShellOpen([string]$Page) {
@@ -2207,9 +2207,9 @@ CreateControl("VrvShellPlay", "WINDOW")
 			$text = $text.Remove($keys.Index, $keys.Length).Insert($keys.Index, "`r`n" + ($shellKeys -join "`r`n"))
 		}
 		if ($page -eq 'Screen') {
-			$note = "Strength is the game's own limit, read as the game starts: a change counts from the next start. 0%: no red at all."
+			$note = "Front/back: top/bottom; sides: left/right; diagonal hits light two edges. Live settings; 0% hides indicators."
 			if (-not $text.Contains($note)) { throw 'vrv_escape_screen.cfg: the Strength note changed' }
-			$text = $text.Replace($note, "Strength: the game's own limit, read as it starts. A change here counts from the start after your next mission. 0%: no red.")
+			$text = $text.Replace($note, "Damage edges: settings apply next mission. Front/back: top/bottom; sides: left/right; 0% hides indicators.")
 			# The boxes' switches: the next mission sets them from the profile
 			# (HudBoxes.h), so here they are only named.
 			$boxes = [regex]::Match($text, '(?s)\r\n\t\tCreateControl\("ObjectiveTitle".*?CreateControl\("ScoresOn", "BUTTON"\)\r\n\t\t\{.*?\r\n\t\t\}\r\n\t\tCreateControl\("BoxesWhen"[^\r\n]*')

@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 94, "94 lines including the complete camera view, and none for another key");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 111, "111 lines include incoming damage, camera view and all original settings");
 	for(const char *key:{"sat.view","sat.pitch","sat.yaw","sat.height","sat.fov","sat.zoom","sat.orbitspd",
 		"sat.smoothon","sat.smooth","sat.anglesmooth","sat.minheight","sat.maxheight","sat.minzoom","sat.maxzoom"}) {
 		const int n=LineOf(key);

@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "GamePrefs.h"
+#include "DamageDirection.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
 #include <atomic>
@@ -14,7 +15,8 @@
 #include "camera_features.inc"
 namespace fs=std::filesystem;
 static fs::path root;
-static int checks=0,menuWrites=0,floatWrites=0;
+static int checks=0,menuWrites=0,floatWrites=0,screenSaves=0;
+static vrv::damagedirection::Settings damageApplied;
 static std::map<std::string,int> integers;
 static std::map<std::string,float> floats;
 static std::map<std::string,std::string> strings;
@@ -35,6 +37,7 @@ namespace vrv {namespace hitmarker {static void Preview(Kind){}static void Edito
 namespace vrv {namespace gameprefs {
 struct State;
 static fs::path ProfileFile(const wchar_t *name){return root/name;}
+static void ApplyDamage(const State&);static void SaveScreen(){++screenSaves;}
 static void ApplyTeams(const State&){}static void ApplyWave(const State&){}static void ApplyViewRamp(State&){}static void ApplyHitmarkers(const State&){}
 static void WriteMenu(const State&){++menuWrites;}
 static void WriteColours(State&){}static void Remake(State&){}static bool WriteStartup(const State&){return true;}
@@ -42,6 +45,7 @@ static void SetStatus(const std::string&);
 static void ShowChildren(const State&){}static bool Make(State&){return true;}
 static void Pick(State&);static void Lit(const State&){}
 #include "camera_prefs_state.inc"
+static void ApplyDamage(const State&s){damageApplied=vrv::damagedirection::SettingsFromValues(s.mine);}
 #include "camera_prefs_store.inc"
 #include "camera_prefs_host.inc"
 static void Pick(State&s){if(s.line<0)s.line=LineOf("sat.smooth");}
@@ -161,6 +165,21 @@ int main(int argc,char **argv){
     // Actual write error must not be shown as saved.
     const auto realRoot=root;root/=L"missing-folder";Show(6);Click(b.x+3,b.y+4,820,420);Drag(false,0,0,820,420);
     Check(strings[kSTATUS_VAR].find("could not be saved")!=std::string::npos,"failed profile write reports live-only value");root=realRoot;
+    // Incoming damage uses the real press/reset/adopt paths, not camera variables.
+    Show(7);integers["vrv.view.hitflash"]=17;
+    const int strength=LineOf("vrv.view.hitflash"),maskSwitch=LineOf("damage.mask"),maskTime=LineOf("damage.duration");
+    const int screenBefore=screenSaves;Press(s,strength,4);
+    Check(integers["vrv.view.hitflash"]==27&&screenSaves==screenBefore+1&&!s.mine.count("vrv.view.hitflash"),
+        "Damage page edits the actual shared integer Screen strength and requests personal persistence");
+    Press(s,maskSwitch,0);Check(!damageApplied.mask&&s.mine.at("damage.mask")==0,"mask switch changes the production settings consumer and profile");
+    Press(s,maskTime,4);Check(damageApplied.maskTime==16&&s.mine.at("damage.duration")==16,"mask duration is independent and saved");
+    Reset(s,maskTime);Check(damageApplied.maskTime==6&&!s.mine.count("damage.duration"),"row reset reapplies mask default and removes only its override");
+    shell();integers[MenuVar(strength)]=66;integers[MenuVar(maskSwitch)]=1;
+    Check(AdoptMenu(s)>0&&integers["vrv.view.hitflash"]==66&&damageApplied.mask,
+        "main-menu Damage settings adopt both the shared Screen value and mask consumer");
+    Reset(s,strength);Check(integers["vrv.view.hitflash"]==70&&screenSaves>screenBefore,"shared Screen row resets and persists its actual default");
+    Check(!s.mine.count("vrv.view.hitflash"),"Screen values never acquire a second conflicting VRV-prefs owner");
+    s.mine.erase("damage.mask");
     {
         using namespace cursor_test;
         auto &cursor=Shared();cursor.game=reinterpret_cast<HWND>(1);cursor.arrow=reinterpret_cast<HWND>(2);cursor.thread=1;

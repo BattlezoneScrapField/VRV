@@ -20,7 +20,7 @@ enum ObjectInfoType {Get_CFG,Get_GOClass,Get_ODF,Get_Weapon0ODF=10};
 struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool human=false,person=false,building=false;std::array<std::string,5> weapons{};};
 static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFails=false;static int world=0,checks=0,mounts=0,sets=0;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
-static int selectedPack=1,selectedTint=0,sheetReads=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles;
+static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles;
 namespace vrv {namespace crosshair {
 std::string ReticleStyle(){return std::to_string(selectedPack)+":"+std::to_string(selectedTint);}
 bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)return false;out.w=out.h=selectedPack==1?512:256;out.rgba.assign(static_cast<size_t>(out.w)*out.h*4,static_cast<uint8_t>(selectedPack+selectedTint));return true;}
@@ -42,7 +42,7 @@ bool LoadFile(const char*name,void*out,size_t&size){const auto bytes=!strcmp(nam
 std::string Clean(const char*n){return n&&n[0]=='|'?n+1:n?n:"";}
 void IFace_Activate(const char*n){active.insert(Clean(n));}void IFace_Deactivate(const char*n){active.erase(Clean(n));}
 bool IFace_IsActive(const char*n){return active.count(Clean(n))!=0;}
-void IFace_Exec(const char*){}int IFace_GetInteger(const char*n){return integers[n];}void IFace_SetInteger(const char*n,int v){integers[n]=v;}
+void IFace_Exec(const char*){}bool UseKillfeedFiles(const std::string&){++cachedExecutions;active.clear();return true;}int IFace_GetInteger(const char*n){return integers[n];}void IFace_SetInteger(const char*n,int v){integers[n]=v;}
 void IFace_SetString(const char*n,const char*v){++sets;strings[n]=v;}
 bool Vrv185GetHudViewport(int&l,int&t,int&r,int&b){l=100;t=40;r=1380;b=760;return validViewport;}
 bool Vrv185IFaceSetPosition(const char*,int x,int y){return x>=0&&y>=0;}
@@ -60,9 +60,9 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     testProfile=fs::temp_directory_path()/("VRV-killfeed-host-"+std::to_string(_getpid()));fs::create_directories(testProfile);
     units[1].odf="ivscout";units[1].human=true;units[1].name="Owner";units[1].weapons[0]="gmini";units[3].odf="bolt";
     Begin();Check(S().started&&!S().settings.On(Enabled)&&!combat::Listening(),"default OFF registers no cosmetic subscribers");
-    CheckSettingsLayout(PanelConfig(),vrv::gameprefs::EditorButtons(14,7),Check);
+    CheckSettingsLayout(PanelConfig(),PanelButtons(),Check);
     Open();
-    for(int section=0;section<7;++section){S().section=section;const auto rows=PanelRows();
+    for(int section=0;section<PageCount;++section){S().section=section;const auto rows=PanelRows();
         for(int i=0;i<14;++i)for(const char *side:{"Minus","Plus"})active.insert("VrvKillfeedSettings."+std::string(side)+std::to_string(i));
         for(size_t row=0;row<rows.size();++row){const auto before=Save(S().settings);const auto queued=S().preview.rows.size();
             Click(40,30+static_cast<int>(row)*18,820,420);
@@ -82,7 +82,7 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Check(Value(Position)=="Upper right (below target view)","position setting explains its actual native placement");
     S().settings.Set(Position,1);Check(Value(Position)=="Upper left","explicit saved left position remains supported");S().settings.Set(Position,0);
     S().settings.Set(Enabled,1);SyncHooks();Check(combat::Listening(),"Master registers shared subscriber");
-    combat::Shot(1,"bolt",3);units[1].odf="ivtank";mockTime=11;combat::Ordnance(1,2,"bolt");combat::Damage(1,2,3,10);
+    combat::Shot(1,"bolt.odf:1",3);units[1].odf="ivtank";mockTime=11;combat::Ordnance(1,2,"bolt.odf:1");combat::Damage(1,2,3,10);
     auto kill=Event(1);combat::Publish(kill,2,1);Check(S().queue.rows.size()==1,"production confirmed event reaches queue");
     Check(S().queue.rows[0].killer.craft=="ivscout"&&S().queue.rows[0].killer.weapon=="Minigun","production shot adapter retains original vehicle/weapon");
     combat::Publish(kill,2,1);Check(S().queue.rows.size()==1,"production subscriber deduplicates engine callbacks");
@@ -97,7 +97,7 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Check(mounted.find("Image(\"vrv_kfr2_ir_cann.dds\",64,64,128,128)")!=std::string::npos&&mountedFiles.at("vrv_kfr2_ir_cann.dds")[148]==2,"new selection supplies both new pixels and matching crop dimensions");
     selectedTint=1;Update();Check(mounts==3&&mountedFiles.at("vrv_kfr3_ir_cann.dds")[148]==3&&S().queue.rows.size()==1,"reticle tint change refreshes the same event with selected coloured pixels");
     S().settings.Set(WeaponReticle,0);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("category.gun"))),"turning off reticles restores the normal weapon icon");
-    S().settings.Set(WeaponReticle,1);S().dirty=true;missingSheet=true;Update();Check(active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("category.gun"))),"missing selected sheet keeps the usual icon fallback");missingSheet=false;
+    S().settings.Set(WeaponReticle,1);S().dirty=true;missingSheet=true;Update();Check(active.count("VrvKillfeed.R0P3.W0")&&strings["vrv.kf.cause0"].empty(),"missing selected sheet uses the neutral reticle without question-mark text");missingSheet=false;
     units[1].weapons[0]="gatstab_c";Check(AtShot(1,"stab").reticle=="gatstab","inherited weapon reticle identifies AT-Stab without ODF-name guessing");
     units[1].weapons[1]="gplstab_c";Check(AtShot(1,"stab").reticle.empty(),"shared ordnance ambiguity never selects one weapon's reticle");units[1].weapons[0]="gmini";units[1].weapons[1].clear();
     validViewport=false;Update();Check(!active.count("VrvKillfeed"),"unknown viewport hides HUD");validViewport=true;
@@ -125,6 +125,22 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Settings resetSaved;Check(Load(Read(S().folder/L"settings.txt"),resetSaved)&&!resetSaved.On(Enabled),"global reset persists across restart");
     S().settings.Set(Enabled,1);SaveNow();Entry loading;loading.event=Event(20);S().queue.Push(loading,S().settings);Begin();
     Check(S().settings.On(Enabled)&&S().queue.rows.empty()&&combat::Listening(),"actual load/reinitialize restores settings and clears ephemeral rows");
+    mockTime=20;Entry fitEntry;fitEntry.event=Event(1001);fitEntry.killer.name="Owner";fitEntry.victim.name="AI Tank";fitEntry.killer.reticle="gminigun";
+    S().queue.Push(fitEntry,S().settings);mockTime=20.2;Update();const int firstFitMount=mounts,firstFitReads=sheetReads;
+    S().queue.rows[0].killer.name="Longer Owner Name";Update();
+    Check(mounts==firstFitMount+1&&sheetReads==firstFitReads&&mountedFiles.size()==1,"auto-fit changes only CFG and reuses indexed reticle textures");
+    S().queue.rows[0].killer.name="Owner";const int cachedBefore=cachedExecutions;Update();
+    Check(mounts==firstFitMount+1&&cachedExecutions==cachedBefore+1,"returning to an earlier width reuses its bounded indexed configuration");
+    for(int k=1;k<=32;k+=4)for(int v=1;v<=32;v+=4){S().queue.rows[0].killer.name=std::string(k,'K');S().queue.rows[0].victim.name=std::string(v,'V');Update();}
+    Check(S().hudCache.size()<=64&&!S().buildFailed&&sheetReads==firstFitReads,"all name buckets remain bounded without reexporting images");
+    Check(NativeOdfId("BOLT.ODF:6")=="bolt"&&NativeOdfId("../bolt.odf").empty()&&NativeOdfId(std::string(64,'a').c_str()).empty(),"ordnance normalization is bounded and preserves strict safe IDs");
+    auto &ownEvent=S().queue.rows[0].event;
+    ownEvent.killer.local=false;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer hides own outline on other actors");
+    ownEvent.killer.local=true;S().signature.clear();Update();Check(active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer highlights a confirmed local kill");
+    S().settings.Set(OwnHighlight,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"turning off own outline keeps the row but hides the border");
+    S().settings.Set(OwnHighlight,1);S().settings.Set(OwnOpacity,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"own outline opacity zero is respected by the actual renderer");
+    S().settings.Set(OwnOpacity,100);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.OwnBorder"),"own outline can be restored without another kill");
+    ownEvent.suicide=true;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer excludes self kills from own-frag highlight");
     Release();Check(!combat::Listening()&&!S().started,"release unregisters its subscribers");
     // Test root is allocated here, never an operator path.
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
