@@ -21,6 +21,37 @@ static int Value(const Roll &r, const std::string &var)
 }
 static int Index(const Roll &r, const std::string &text) { for(size_t i = 0; i < r.commands.size(); ++i) if(r.commands[i].find(text) != std::string::npos) return (int)i; return -1; }
 
+// SDK updates can write native CONST values; console Cmd cannot (public185
+// console.cpp tests flags & 0x4). Execute the real NoteStartedGame body.
+static std::map<std::string, int> startVars;
+static int sdkWrites;
+static int IFace_GetInteger(const char* name) { return startVars[name]; }
+static void IFace_SetInteger(const char* name, int value) { startVars[name] = value; ++sdkWrites; }
+static std::string VarString(const char*, int) { return "TEST-SEED"; }
+static void VrvLog(const char*, ...) {}
+static void AddToMessagesBox(const char*) {}
+#include "PlayNowStart.inc"
+static void ConsoleStart(const Roll& r)
+{
+	for(const auto& command : r.commands)
+	{
+		char name[96]; int value;
+		if(sscanf_s(command.c_str(), "Cmd(\"%95s %d", name, (unsigned)sizeof(name), &value) != 2) continue;
+		const std::string key = name;
+		if(key == "options.instant.myrace" || key == "options.instant.hisrace" || key == "options.instant.myraceidx" ||
+			key == "options.instant.hisraceidx" || key == "options.instant.awarev13") continue;
+		startVars[key] = value;
+	}
+}
+static std::string PersistedRoll(const std::string& text)
+{
+#if VRV_ROLL_UPGRADE
+	return UpgradeRoll(text);
+#else
+	return text; // exact legacy startup behavior: no upgrade
+#endif
+}
+
 int main()
 {
 	// Seeds: the code reads back, a typed word is a seed too, nothing is not.
@@ -51,15 +82,16 @@ int main()
 	{
 		const Roll r = Draw(random, s * 2654435761u, maps, "");
 		games.insert(r.summary); mapsSeen.insert(r.map);
-		mine.insert(Value(r, "options.instant.myrace")); theirs.insert(Value(r, "options.instant.hisrace"));
+		mine.insert(Value(r, "vrv.play.startmyrace")); theirs.insert(Value(r, "vrv.play.starthisrace"));
 		levels.insert(Value(r, "shell.instant.difficulty")); scraps.insert(Value(r, "options.instant.bool21"));
 		aips.insert(Value(r, "options.instant.int30"));
 		Check(Value(r, "shell.instant.goaltype") == 1, "every game is a commander game");
 		Check(Value(r, "options.instant.int29") == 0 && Has(r, "options.instant.string1 'ivrecy_vsr'"), "Random keeps standard bases for both sides");
-		Check(Index(r, "loadDataSelChanged") > Index(r, "shell.instant.name") && Index(r, "loadDataSelChanged") < Index(r, "options.instant.myrace"),
+		const int raceSettings = (std::max)(Index(r, "vrv.play.startmyrace"), Index(r, "options.instant.myrace"));
+		Check(Index(r, "loadDataSelChanged") > Index(r, "shell.instant.name") && Index(r, "loadDataSelChanged") < raceSettings,
 			"the map's own settings load before the draw overrides them");
 		Check(r.commands.back() == "Cmd(\"shell.instant.launch\");", "the list ends by starting the game");
-		Check(!(Value(r, "options.instant.int30") == 6 && (Value(r, "options.instant.hisrace") == 'e' || Value(r, "options.instant.hisrace") == 'c')),
+		Check(!(Value(r, "options.instant.int30") == 6 && (Value(r, "vrv.play.starthisrace") == 'e' || Value(r, "vrv.play.starthisrace") == 'c')),
 			"stock plans are never given to Hadean or Cerberi computers");
 		for(const auto &c : r.commands)
 		{
@@ -69,8 +101,51 @@ int main()
 	}
 	Check(games.size() > 2900, "three thousand seeds give nearly three thousand different games");
 	Check(mapsSeen.size() == maps.size(), "Random reaches every map");
+	// Exercise console -> pending handoff -> actual mission SDK writes, with
+	// every prior native selection and all sixteen requested race pairs.
+	const int nativeRaces[] = { 'i', 'f', 'e', 'c' };
+	for(int player = 0; player < 4; ++player) for(int cpu = 0; cpu < 4; ++cpu)
+	{
+		Preset chosen = random; chosen.value[MyRace] = player + 1; chosen.value[CpuRace] = cpu + 1;
+		const Roll r = Draw(chosen, 42, maps, "");
+		for(int previous = 3; previous >= 0; --previous)
+		{
+			startVars = {{"options.instant.myrace", nativeRaces[previous]}, {"options.instant.hisrace", nativeRaces[previous]}};
+			sdkWrites = 0; ConsoleStart(r); NoteStartedGame();
+			Check(startVars["options.instant.myrace"] == nativeRaces[player], "native CONST player race receives the draw through the mission SDK");
+			Check(startVars["options.instant.hisrace"] == nativeRaces[cpu], "native CONST computer race receives the draw through the mission SDK");
+			Check(startVars["options.instant.myraceidx"] == player && startVars["options.instant.hisraceidx"] == cpu &&
+				startVars["options.instant.awarev13"] == 1, "native race lists and the modern IA race path agree with the handoff");
+			Check(startVars["vrv.play.pending"] == 0 && startVars["vrv.play.startmyrace"] == 0 && startVars["vrv.play.starthisrace"] == 0,
+				"the mission consumes the race handoff once");
+			const int writes = sdkWrites; NoteStartedGame();
+			Check(sdkWrites == writes, "subsequent starts cannot replay a stale race handoff");
+		}
+	}
+	startVars = {{"options.instant.myrace", 'c'}, {"options.instant.hisrace", 'e'}, {"vrv.play.startmyrace", 'i'}, {"vrv.play.starthisrace", 'f'}};
+	sdkWrites = 0; NoteStartedGame();
+	Check(sdkWrites == 0 && startVars["options.instant.myrace"] == 'c', "ordinary IA and MPI starts receive no Play Now race override");
+	for(int invalid : { -1, 0, 42, 999 })
+	{
+		startVars = {{"vrv.play.pending", 1}, {"vrv.play.startmyrace", invalid}, {"vrv.play.starthisrace", 'f'}, {"options.instant.myrace", 'e'}};
+		NoteStartedGame();
+		Check(startVars["options.instant.myrace"] == 'e', "invalid or missing handoff cannot replace a native race");
+	}
 	Check(mine == std::set<int>({ 'i', 'f', 'e' }), "your Random race is ISDF, Scion or Hadean");
 	Check(theirs == std::set<int>({ 'i', 'f', 'e', 'c' }), "the enemy's Random race is any of the four");
+	// '-' terminates an unquoted console token. The actual installed Mars
+	// map reproduced Select a map; pass the complete filename as a string.
+	for(const char* name : { "rjx-mars.bzn", "123.bzn", "Upper_MAP.BZN", "small.bzn" })
+	{
+		const Roll r = Draw(random, 42, ParseMaps(std::string(name) + "|1|0\n"), "");
+		Check(Has(r, std::string("Cmd(\"shell.instant.name '") + name + "'\");"),
+			"native map assignment receives the entire filename as one quoted string");
+	}
+	const std::string legacyRoll = "Cmd(\"vrv.play.lastseed 'ABCD-1234'\");\r\nCmd(\"shell.instant.name rjx-mars.bzn\");\r\nCmd(\"options.instant.myrace 101\");\r\nCmd(\"options.instant.hisrace 99\");\r\n// leave this alone\r\n";
+	const std::string upgraded = PersistedRoll(legacyRoll);
+	Check(upgraded == "Cmd(\"vrv.play.lastseed 'ABCD-1234'\");\r\nCmd(\"shell.instant.name 'rjx-mars.bzn'\");\r\nCmd(\"vrv.play.startmyrace 101\");\r\nCmd(\"vrv.play.starthisrace 99\");\r\n// leave this alone\r\n",
+		"persisted legacy rolls retain their seed and settings while upgrading the map and race handoff");
+	Check(PersistedRoll(upgraded) == upgraded && PersistedRoll(RollFile(r1)) == RollFile(r1), "roll upgrade is idempotent and preserves current rolls");
 	Check(levels.size() == 3 && scraps.size() == 5, "difficulty and enemy scrap take every value");
 	Check(aips.size() == 6 && !aips.count(6), "Random plans are the six VSR-made sets");
 
@@ -113,7 +188,7 @@ int main()
 	Preset fixed; const int values[KEY_COUNT] = { 1, 4, 2, 3, 1, 3, 5, 4, 4, 0, 0, 1, 3, 2, 4, 2 };
 	for(int k = 0; k < KEY_COUNT; ++k) fixed.value[k] = values[k];
 	const Roll f = Draw(fixed, 5, maps, "");
-	Check(Value(f, "options.instant.myrace") == 'c' && Value(f, "options.instant.hisrace") == 'f', "fixed races");
+	Check(Value(f, "vrv.play.startmyrace") == 'c' && Value(f, "vrv.play.starthisrace") == 'f', "fixed races");
 	Check(Value(f, "shell.instant.difficulty") == 2 && Value(f, "shell.instant.computerforce") == 0 && Value(f, "shell.instant.playerforce") == 2, "fixed difficulty and forces");
 	Check(Value(f, "options.instant.bool21") == 4 && Value(f, "options.instant.int29") == 3 && Has(f, "string3 'vsr-stock13stratstarting.odf'"), "fixed scrap and stock bases");
 	Check(Value(f, "options.instant.int30") == 6 && Has(f, "string0 'stock_'"), "fixed stock plans for a stock race");
@@ -125,7 +200,7 @@ int main()
 	stockHadean.value[CpuRace] = 4;
 	Check(Has(Draw(stockHadean, 5, maps, ""), "string0 'vsr_'"), "chosen stock plans fall back to VSR's for a Cerberi computer");
 	Preset mirror = random; mirror.value[CpuRace] = 5;
-	for(uint32_t s = 1; s <= 200; ++s) { const Roll m = Draw(mirror, s, maps, ""); Check(Value(m, "options.instant.hisrace") == Value(m, "options.instant.myrace"), "Mirror plays your race"); }
+	for(uint32_t s = 1; s <= 200; ++s) { const Roll m = Draw(mirror, s, maps, ""); Check(Value(m, "vrv.play.starthisrace") == Value(m, "vrv.play.startmyrace"), "Mirror plays your race"); }
 
 	// The roll file is one hidden control the button can run.
 	const std::string file = RollFile(r1);
@@ -379,6 +454,22 @@ int main()
 			lastFile.find("Text(\"[VRV] ST: Big Chill  (Map: Same as last plays it)\");") != std::string::npos, "the last map shows its preview and Instant Action name");
 		Check(LastMapFile(shown, "bad.bzn").find("Image(") == std::string::npos && LastMapFile(shown, "").find("none yet: PLAY NOW sets it") != std::string::npos &&
 			LastMapFile(shown, "").find("Image(") == std::string::npos, "an unsafe preview or no last map shows no picture");
+		// A values file shows the page again as its slots want it (T-487):
+		// the files New-MainMenu.ps1 writes, by slot, setting and value.
+		std::vector<std::vector<int>> mapsOf(10, std::vector<int>(1, 0));
+		mapsOf[2][0] = 4; mapsOf[9][0] = 1;
+		const std::string playView = ViewLines("vrv_play", { "map" }, mapsOf, 3);
+		Check(playView.find("Exec(\"vrv_play_view_1_map0.cfg\");\r\n") == 0 && playView.find("Exec(\"vrv_play_view_3_map4.cfg\");") != std::string::npos &&
+			playView.find("Exec(\"vrv_play_view_10_map1.cfg\");") != std::string::npos, "each Play Presets slot runs the view file of its Map choice");
+		const std::string opens = "Exec(\"vrv_play_open_3.cfg\");\r\n";
+		Check(playView.size() > opens.size() && playView.compare(playView.size() - opens.size(), opens.size(), opens) == 0, "the page opens on the slot it was left on, after the views");
+		std::vector<std::vector<int>> mpiOf(10, std::vector<int>(2, 0));
+		mpiOf[0] = { 1, 0 }; mpiOf[1] = { 0, 1 };
+		const std::string mpiView = ViewLines("vrv_mpi", { "session", "visible" }, mpiOf, 0);
+		Check(mpiView.find("Exec(\"vrv_mpi_view_1_session1.cfg\");\r\nExec(\"vrv_mpi_view_1_visible0.cfg\");\r\n") == 0 &&
+			mpiView.find("Exec(\"vrv_mpi_view_2_visible1.cfg\");") != std::string::npos, "an MPI NOW slot runs a view file per setting");
+		Check(mpiView.find("Exec(\"vrv_mpi_open_1.cfg\");") != std::string::npos && ViewLines("vrv_mpi", {}, {}, 11) == "Exec(\"vrv_mpi_open_1.cfg\");\r\n",
+			"a slot out of range opens slot 1");
 		Preset sameAsLast; sameAsLast.value[Map] = 4;
 		Check(Draw(sameAsLast, 7, catalogue, "duel.bzn").map == "duel.bzn", "Same as last plays the last map");
 	}

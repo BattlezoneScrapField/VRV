@@ -1,8 +1,11 @@
 #include "NativeMissionRouter.h"
 #include "dll_base_impl.inc"
+#include "../../src/shared/CombatEvents.h"
 #include <iostream>
 #include <stdexcept>
 static int checks=0,kind=0,seenWorld=-1,seenInitial=0,seenCommand=0,seenChat=0,seenPostRun=0;
+static int cosmeticWorld=0;
+static int GetCurWorld(){return cosmeticWorld;}
 static void Check(bool ok,const char* text) {++checks;if(!ok) throw std::runtime_error(text);}
 static void Reset() {routeRecords.clear();routeCursor=0;writeLimit=10000;network=false;kind=0;seenWorld=-1;seenInitial=0;seenCommand=0;seenChat=0;seenPostRun=0;}
 struct FakeInstant: DLLBase {
@@ -33,8 +36,9 @@ using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
 // the production DLL entry points, including a Load without InitialSetup.
 static bool botKillMessages=false;
 static int preparedOrderStreams=0;
+static int preparedLaserRockets=0;
 static int preparedMarkers=0;
-static Handle wreckDead=0;
+static Handle wreckDead=0,waveDead=0;
 DLLBase *Mission=nullptr;
 DLLBase *BuildMission() {return new Router(true);}
 static void WantBotKillMessages() {botKillMessages=true;}
@@ -49,12 +53,15 @@ static void PrepareNativeOrderStream() {++preparedOrderStreams;}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
+static void PreparePilotFallingPhysics() {}
+static void PrepareLaserRocket() {++preparedLaserRockets;}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} } }
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.
 typedef unsigned long long ULONGLONG;
@@ -65,6 +72,7 @@ static struct {
     void Leave(const char*,ULONGLONG) {--open;}
 } missionStart;
 static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
+static void NoteExplosionWave(Handle dead) {waveDead=dead;}
 template<class T> void SetPreSnipeCallback(T) {}
 template<class T> void SetPreOrdnanceHitCallback(T) {}
 template<class T> void SetPreGetInCallback(T) {}
@@ -90,13 +98,22 @@ int main() {
         for(bool instant:{false,true}) {
             Reset();Mission=new Router(instant);botKillMessages=false;wreckDead=0;
             const int priorStreams=preparedOrderStreams;
+            const int priorLaserRockets=preparedLaserRockets;
             const int priorMarkers=preparedMarkers;
             Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
             Check(preparedMarkers==priorMarkers+1,"Load without InitialSetup did not prepare the local command marker");
             Check(preparedOrderStreams==priorStreams+1,"Load without InitialSetup did not prepare native MPI command history");
+            Check(preparedLaserRockets==priorLaserRockets+1,"Load without InitialSetup did not prepare the laser rocket adapter");
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"new map did not subscribe to extended callbacks");
+            static int shotSnapshots=0;const int previousShots=shotSnapshots;
+            vrv::combat::Hooks().shot=[](int,const char*,float){++shotSnapshots;};
+            const Matrix shotMatrix={};const Vector shotVelocity={};
+            registeredBullet(1,shotMatrix,shotVelocity,1,2,"ord");Check(shotSnapshots==previousShots+1,"actual subscribed shot bridge reaches cosmetic snapshot observer");
+            cosmeticWorld=1;registeredBullet(1,shotMatrix,shotVelocity,1,2,"ord");cosmeticWorld=0;
+            Check(shotSnapshots==previousShots+1,"prediction-world shot bridge does no cosmetic work");vrv::combat::Hooks()=vrv::combat::Observers();
             if(botKillMessages) ::ObjectKilled(123,7);
             Check(wreckDead==123,"AI death did not reach the wreck callback");
+            Check(waveDead==123,"AI death did not reach the explosion wave");
             Check(Mission->Save(false),"death callback reload fixture did not save");
             delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
             registeredDamage=nullptr;registeredBullet=nullptr;registeredPickup=nullptr;registeredChat=nullptr;
@@ -107,6 +124,7 @@ int main() {
             Check(damage.value==kind&&seenChat==kind,"restored native callback does not reach the selected saved delegate");
             if(botKillMessages) ::ObjectKilled(456,7);
             Check(wreckDead==456,"restored AI death did not reach the wreck callback");
+            Check(waveDead==456,"restored AI death did not reach the explosion wave");
             delete Mission;Mission=nullptr;
         }
         for(bool instant:{false,true}) {

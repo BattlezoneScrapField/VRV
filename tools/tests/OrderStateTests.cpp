@@ -47,6 +47,11 @@ UnitOrders::~UnitOrders() {}
 // Engine object pointers are outside this typed serialization/handle fixture.
 void UnitOrders::UpdateNativeJetSave(int) {}
 void UnitOrders::RestoreNativeJets() {}
+int GetCurWorld() { return 0; }
+namespace vrv { namespace satrts {
+static SelectionController s_stubGroups;
+SelectionController &Groups() { return s_stubGroups; }
+} }
 
 // Globals used only by the legacy DEF1 branch of PostLoadTail.
 struct SavedTurret { Handle h; int job; Handle pool; int slot; float x, z; };

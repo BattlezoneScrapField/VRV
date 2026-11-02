@@ -24,6 +24,9 @@ using PreDamageCallback=void (DLLAPI *)(int,Handle,const char*,DAMAGE&);
 using PostBulletInitCallback=void (DLLAPI *)(Handle,const Matrix&,const Vector&,int,float,const char*);
 using PostPickupPowerupCallback=void (DLLAPI *)(int,Handle,Handle);
 using ChatMessageSentCallback=void (DLLAPI *)(int,long,const char*);
+// Use the public SDK's five-axis controls structure before VehicleControls
+// is aliased to the larger compatibility structure below.
+inline void Vrv185HoldFire(Handle h) {::VehicleControls controls={};::SetControls(h,controls,1UL<<8);}
 
 void Vrv185Damage(Handle,long);
 void Vrv185Damage(Handle,Handle,long);
@@ -44,6 +47,9 @@ float Vrv185GetTerrainMinZ();
 float Vrv185GetTerrainMaxZ();
 bool Vrv185IsDeploying(Handle);
 bool Vrv185IsUnDeploying(Handle);
+// The quarter turn (0 = +z, 1 = +x, 2 = -z, 3 = -x) a recycler vehicle will
+// deploy facing, before its team's Rotate Buildings; false leaves it as is.
+bool Vrv185SetDeployQuarter(Handle,int);
 void Vrv185SetSelected(Handle,bool);
 bool Vrv185IsObjectiveOn(Handle,int);
 void Vrv185SetObjectiveOn(Handle,int);
@@ -66,6 +72,12 @@ void Vrv185SetPreDamageCallback(PreDamageCallback);
 void Vrv185SetPostBulletInitCallback(PostBulletInitCallback);
 void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback);
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
+// Local presentation: physical pixels from the native main-reticle draw.
+using VrvReticleDrawCallback=void (__cdecl*)();
+void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback);
+bool Vrv185GetReticleScreenPosition(float&,float&);
+bool Vrv185IFaceSetPosition(ConstName,int,int);
+bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom);
 
 namespace vrv { namespace engine185 {
 bool Install();

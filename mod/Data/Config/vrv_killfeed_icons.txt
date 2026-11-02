@@ -1,0 +1,46 @@
+# VRV native BZCC public185 asset references. No game textures redistributed.
+# key texture-name (the engine resolves .tga references to baked .dds).
+# Native source: bz2r_res/baked/HUD/icons and /hp. Reticles are excluded.
+# Profile Killfeed/icons.txt can add/override mappings; maximum 64 total.
+craft.ivscout icon_ivscout
+craft.ivtank icon_ivtank
+craft.ivapc icon_ivapc
+craft.ivatank icon_ivatank
+craft.ivbomb icon_ivbomb
+craft.ivcons icon_ivcons
+craft.ivintc icon_ivintc
+craft.ivmbike icon_ivmbike
+craft.ivmisl icon_ivmisl
+craft.ivrckt icon_ivrckt
+craft.ivrecy icon_ivrecy
+craft.ivscav icon_ivscav
+craft.ivserv icon_ivserv
+craft.ivstas icon_ivstas
+craft.ivtug icon_ivtug
+craft.ivturr icon_ivturr
+craft.ivwalk icon_ivwalk
+craft.ispilo icon_ispilo
+craft.issold icon_issold
+craft.fvscout icon_fvscout
+craft.fvtank icon_fvtank
+craft.fvarch icon_fvarch
+craft.fvartl icon_fvartl
+craft.fvatank icon_fvatank
+craft.fvcons icon_fvcons
+craft.fvrecy icon_fvrecy
+craft.fvsav icon_fvsav
+craft.fvscav icon_fvscav
+craft.fvsent icon_fvsent
+craft.fvserv icon_fvserv
+craft.fvtug icon_fvtug
+craft.fvturr icon_fvturr
+craft.fvwalk icon_fvwalk
+craft.fspilo icon_fspilo
+craft.fssold icon_fssold
+craft.pilot icon_ispilo
+craft.building icon_base
+category.gun hp_gun
+category.cannon hp_cannon
+category.mortar hp_mortar
+category.rocket hp_rocket
+category.special hp_special

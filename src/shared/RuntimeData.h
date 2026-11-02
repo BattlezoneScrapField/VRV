@@ -138,6 +138,118 @@ inline std::string ProjectKeys(const std::string& original, const std::string& a
     lines.erase(at,lines.end());
     return Bounded(Join(lines)+additions);
 }
+// Match a block without counting quoted/commented braces.
+inline size_t ClosingBrace(const std::string& text, size_t open) {
+    int depth=0; bool quote=false, comment=false;
+    for (size_t i=open;i<text.size();++i) {
+        const char c=text[i];
+        if (comment) { if(c=='\n') comment=false; continue; }
+        if(c=='"') { quote=!quote; continue; }
+        if(quote) continue;
+        if(c=='/' && i+1<text.size() && text[i+1]=='/') { comment=true; ++i; continue; }
+        if(c=='{') ++depth;
+        if(c=='}' && --depth==0) return i;
+    }
+    throw std::runtime_error("unclosed UI event");
+}
+// A block's own two numbers of Pos or Size: those before its first child.
+inline bool OwnPair(const std::string& text, size_t open, const char* call, int& a, int& b) {
+    const size_t close=ClosingBrace(text,open), child=text.find("CreateControl(",open);
+    const std::string own=text.substr(open,(child<close?child:close)-open);
+    std::smatch match;
+    if(!std::regex_search(own,match,std::regex(std::string(call)+R"vrv(\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\))vrv"))) return false;
+    a=std::stoi(match[1].str()); b=std::stoi(match[2].str());
+    return true;
+}
+// The brace that opens the one block the pattern starts, or npos.
+inline size_t OnlyBlock(const std::string& text, const std::string& pattern, size_t from=0, size_t to=std::string::npos) {
+    const std::regex start(pattern);
+    const auto first=text.begin()+static_cast<std::ptrdiff_t>(from), last=to==std::string::npos?text.end():text.begin()+static_cast<std::ptrdiff_t>(to);
+    if(std::distance(std::sregex_iterator(first,last,start),std::sregex_iterator())!=1) return std::string::npos;
+    std::smatch match; std::regex_search(first,last,match,start);
+    return from+static_cast<size_t>(match.position()+match.length()-1);
+}
+// VRV's rows (vrv_runtime_command.cfg) are written for the game's panel: the
+// row of key N at Pos(10, 126 + 17 (N - 1)), key 0 after 9, 230 x 16. A panel
+// whose rows sit at fixed places (BZ1 User Interface, T-496) gets them on its
+// own rows: the panel's Pos plus each CommandN's, its CommandPanelButton's
+// size, its CommandPanelKeyN keys, and its right cap where it has no
+// CommandPanelItemBG2.
+const char* const kFIXED_PANEL=R"vrv(CreateControl\("CommandPanel",\s*"STATIC"\)\s*\{)vrv";
+inline std::string FixedRows(const std::string& text, const std::string& additions) {
+    const size_t panel=OnlyBlock(text,kFIXED_PANEL);
+    const size_t button=OnlyBlock(text,R"vrv(DefineControlType\("CommandPanelButton",\s*"BUTTON"\)\s*\{)vrv");
+    int px=0,py=0,width=0,height=0,x[10],y[10];
+    if(panel==text.npos || button==text.npos || !OwnPair(text,panel,"Pos",px,py) || !OwnPair(text,button,"Size",width,height))
+        throw std::runtime_error("unsupported command panel");
+    const size_t end=ClosingBrace(text,panel);
+    for(int key=0;key<10;++key) {
+        const size_t row=OnlyBlock(text,"CreateControl\\(\"Command"+std::to_string(key)+"\",\\s*\"CommandPanelButton\"\\)\\s*\\{",panel,end);
+        if(row==text.npos || !OwnPair(text,row,"Pos",x[key],y[key])) throw std::runtime_error("unsupported command panel");
+    }
+    std::string rows;
+    size_t from=0;
+    const std::regex place(R"vrv(Pos\(10, (\d+)\); Size\(230, 16\);)vrv");
+    for(auto it=std::sregex_iterator(additions.begin(),additions.end(),place);it!=std::sregex_iterator();++it) {
+        const int at=std::stoi((*it)[1].str())-126, key=(at/17+1)%10;
+        if(at<0 || at%17 || at/17>9) throw std::runtime_error("unsupported VRV command row");
+        rows+=additions.substr(from,static_cast<size_t>(it->position())-from)+"Pos("+std::to_string(px+x[key])+", "+std::to_string(py+y[key])+"); Size("+
+            std::to_string(width)+", "+std::to_string(height)+");";
+        from=static_cast<size_t>(it->position()+it->length());
+    }
+    rows+=additions.substr(from);
+    // Its own key of each digit where it has one (BZ1's boxed digits).
+    const std::regex key(R"vrv("CommandPanelKey"\)\s*\{\s*Text\("(\d)"\);\s*\})vrv");
+    std::string keyed;
+    from=0;
+    for(auto it=std::sregex_iterator(rows.begin(),rows.end(),key);it!=std::sregex_iterator();++it) {
+        const auto digit=(*it)[1].str();
+        if(text.find("DefineControlType(\"CommandPanelKey"+digit+"\"")==text.npos) continue;
+        keyed+=rows.substr(from,static_cast<size_t>(it->position())-from)+"\"CommandPanelKey"+digit+"\") {}";
+        from=static_cast<size_t>(it->position()+it->length());
+    }
+    rows=keyed+rows.substr(from);
+    if(text.find("DefineControlType(\"CommandPanelItemBG2\"")==text.npos) {
+        if(text.find("DefineControlType(\"CommandPanelItemBG_RightCap\"")==text.npos) throw std::runtime_error("unsupported command panel");
+        rows=std::regex_replace(rows,std::regex("\"CommandPanelItemBG2\""),"\"CommandPanelItemBG_RightCap\"");
+    }
+    return rows;
+}
+// The game's panel: its last row's event closes the panel.
+const char* const kSTOCK_PANEL_END=R"vrv(OnEvent\("PressCommand0"\)\s*\{\s*Cmd\("control.command.item0.trigger"\);\s*\}\s*\})vrv";
+inline std::ptrdiff_t StockPanels(const std::string& text) {
+    const std::regex anchor(kSTOCK_PANEL_END);
+    return std::distance(std::sregex_iterator(text.begin(),text.end(),anchor),std::sregex_iterator());
+}
+// The game's panel at the right edge (Mirrored UI, T-504: Geom("RIGHT") on
+// the CommandPanel, its rows right in it): VRV's rows at the right edge too,
+// by the panel's own Pos (the game's at 10, 86).
+inline std::string RightRows(const std::string& text, const std::string& additions) {
+    const size_t panel=OnlyBlock(text,kFIXED_PANEL);
+    if(panel==text.npos) return additions;
+    const size_t close=ClosingBrace(text,panel), child=text.find("CreateControl(",panel);
+    if(!std::regex_search(text.substr(panel,(child<close?child:close)-panel),std::regex(R"vrv(Geom(etry)?\(\s*"RIGHT"\s*\))vrv"))) return additions;
+    int px=0,py=0;
+    if(!OwnPair(text,panel,"Pos",px,py)) throw std::runtime_error("unsupported command panel");
+    std::string rows;
+    size_t from=0;
+    const std::regex place(R"vrv(Pos\(10, (\d+)\); Size\(230, 16\);)vrv");
+    for(auto it=std::sregex_iterator(additions.begin(),additions.end(),place);it!=std::sregex_iterator();++it) {
+        rows+=additions.substr(from,static_cast<size_t>(it->position())-from)+"Geom(\"RIGHT\"); Pos("+std::to_string(px)+", "+
+            std::to_string(std::stoi((*it)[1].str())+py-86)+"); Size(230, 16);";
+        from=static_cast<size_t>(it->position()+it->length());
+    }
+    return rows+additions.substr(from);
+}
+// VRV's rows for the game's command panel at hand: the mission runs them on
+// the panel the HUD made (WorkshopBootstrap EnsureWorkshopRuntimeUi).
+inline std::string CommandRows(const std::string& original, const std::string& additions) {
+    const auto text=Join(Lines(original));
+    const auto count=StockPanels(text);
+    if (count==1) return Bounded(RightRows(text,additions));
+    if (count==0) return Bounded(FixedRows(text,additions));
+    throw std::runtime_error("unsupported command panel");
+}
 inline std::string ProjectCommand(const std::string& original, const std::string& additions) {
     auto text=Join(Lines(original));
     // A source already projected by VRV is not a clean dependency.
@@ -147,14 +259,18 @@ inline std::string ProjectCommand(const std::string& original, const std::string
         const std::regex event("(OnEvent\\(\"PressCommand"+digit+"\"\\)\\s*\\{\\s*)Cmd\\(\"control\\.command\\.item"+digit+"\\.trigger\"\\);");
         text=std::regex_replace(text,event,"$1Cmd(\"script.vrv.tactical.key"+digit+"\");");
     }
-    const std::regex anchor(R"vrv(OnEvent\("PressCommand0"\)\s*\{\s*Cmd\("control.command.item0.trigger"\);\s*\}\s*\})vrv");
-    const auto count=std::distance(std::sregex_iterator(text.begin(),text.end(),anchor),std::sregex_iterator());
+    const auto count=StockPanels(text);
+    if (count==0) {
+        const auto rows=FixedRows(text,additions);
+        text.insert(ClosingBrace(text,OnlyBlock(text,kFIXED_PANEL))+1,"\r\n"+rows);
+        return Bounded(std::move(text));
+    }
     if (count!=1) throw std::runtime_error("unsupported command panel");
+    const std::regex anchor(kSTOCK_PANEL_END);
     std::smatch match; std::regex_search(text,match,anchor);
-    text.insert(static_cast<size_t>(match.position()+match.length()),"\r\n"+additions);
+    text.insert(static_cast<size_t>(match.position()+match.length()),"\r\n"+RightRows(text,additions));
     return Bounded(std::move(text));
 }
-// Match a block without counting quoted/commented braces.
 // The game's taunt switch on the Esc Play page, named for what it does in
 // VRV: whether the computers' taunts pop up in the message box. A page
 // without that label is left as it is.
@@ -185,19 +301,6 @@ inline std::string ProjectMpiDifficultyPage(const std::string& original,bool cli
     row+="\tSetIntegerRange(\"network.session.ivar115\",0,2); }\n";
     auto result=original;result.insert(brace+1,row);return Bounded(std::move(result));
 }
-inline size_t ClosingBrace(const std::string& text, size_t open) {
-    int depth=0; bool quote=false, comment=false;
-    for (size_t i=open;i<text.size();++i) {
-        const char c=text[i];
-        if (comment) { if(c=='\n') comment=false; continue; }
-        if(c=='"') { quote=!quote; continue; }
-        if(quote) continue;
-        if(c=='/' && i+1<text.size() && text[i+1]=='/') { comment=true; ++i; continue; }
-        if(c=='{') ++depth;
-        if(c=='}' && --depth==0) return i;
-    }
-    throw std::runtime_error("unclosed UI event");
-}
 inline std::string ProjectEscape(const std::string& original, bool network) {
     auto text=Join(Lines(original));
     if(text.find("VrvEscape")!=text.npos || text.find("vrv_escape_")!=text.npos) throw std::runtime_error("escape source already projected");
@@ -205,7 +308,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
     size_t last=std::string::npos;
     for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
     if(last==std::string::npos) throw std::runtime_error("unsupported escape pages");
-    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\nExec(\"vrv_escape_jet.cfg\"); // VRV\r\n");
+    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\nExec(\"vrv_escape_jet.cfg\"); // VRV\r\nExec(\"vrv_escape_keys.cfg\"); // VRV\r\nExec(\"vrv_escape_crosshair.cfg\"); // VRV\r\nExec(\"vrv_escape_extras.cfg\"); // VRV\r\n");
     const std::vector<std::string> events=network ? std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Input","Game"}
         : std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input"};
     for(const auto& event:events) {
@@ -218,7 +321,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
         std::string insert="\r\n"+action+"(\"|VrvEscapeAces\"); // VRV\r\n";
         if(!activate || network) {
             const std::string pageAction=(activate||deactivate)?"Deactivate":"FadeOut";
-            insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeScreen\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeJet\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
+            insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeScreen\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeJet\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeKeys\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeCrosshair\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeExtras\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
         }
         if(activate||deactivate) insert+="Cmd(\"script.vrv.escape."+std::string(activate?"enter":"leave")+"\"); // VRV\r\n";
         const std::string navigation=activate?(network?"Activate":"Deactivate"):deactivate?"Deactivate":(network && event=="Game")?"FadeIn":"FadeOut";
@@ -235,7 +338,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
 // opening the screen marks the values as shown (VrvPreferences::AdoptMenu).
 // Text VRV wrote before (the file read back from the profile's addon) is
 // dropped first: every VRV line ends in "// VRV".
-inline std::string ProjectShellOptions(const std::string& original) {
+inline std::string ProjectShellOptions(const std::string& original,bool menuValues=true) {
     std::vector<std::string> kept;
     for(const auto& line:Lines(original)) {
         const auto trimmed=Trim(line);
@@ -249,8 +352,13 @@ inline std::string ProjectShellOptions(const std::string& original) {
     for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
     if(last==std::string::npos) throw std::runtime_error("unsupported options pages");
     // Whole lines of their own, so that dropping them gives the source back.
-    text.insert(last,"\r\nExec(\"vrv_shell_options.cfg\"); // VRV\r\nExec(\"vrv_menu_values.cfg\"); // VRV");
-    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet"};
+    // The settings pages of Ctrl+. last (GamePrefs.h MenuCfg): the player's
+    // copy when present, otherwise the defaults shipped with the package.
+    std::string own="\r\nExec(\"vrv_shell_options.cfg\"); // VRV";
+    if(menuValues) own+="\r\nExec(\"vrv_menu_values.cfg\"); // VRV";
+    own+="\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV";
+    text.insert(last,own);
+    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys","VrvShellPrefs1","VrvShellPrefs2","VrvShellPrefs3","VrvShellPrefs4"};
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
         if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");
@@ -264,7 +372,7 @@ inline std::string ProjectShellOptions(const std::string& original) {
         const std::string other=(activate||deactivate)?"Deactivate":"FadeOut";
         std::string insert="\t\t"+block+"(\"|VrvShellPlay\"); // VRV\r\n";
         for(const auto* name:pages) insert+="\t\t"+other+"(\"|"+name+"\"); // VRV\r\n";
-        if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n";
+        if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n\t\tCmd(\"vrv.prefs.menu.shown 1\"); // VRV\r\n";
         text.insert(line,insert);
     }
     return Bounded(std::move(text));

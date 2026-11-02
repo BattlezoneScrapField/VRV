@@ -394,7 +394,7 @@ static void TacticalAdapters() {
 	ObjectRegistry left,right; ObjectKey a,b,c,d;
 	Check(left.Add(100,1,a)&&left.Add(200,1,b)&&right.Add(900,1,c)&&right.Add(800,1,d),"two virtual peers register the same objects with different local handles");
 	Intent intent;intent.sender=1;intent.team=1;intent.sequence=1;intent.revision=7;intent.selection={a,b};
-	for(int mode=0;mode<=2;++mode) {
+	for(int mode=0;mode<=3;++mode) {
 		intent.action=Hunt;intent.values={0,mode,10};VrvOrders::Command x,y;
 		Check(ResolveTacticalIntent(intent,left,1,7,x)&&ResolveTacticalIntent(intent,right,1,7,y),"both peers decode the same complete Hunt intent");
 		Check(x.action==VrvOrders::Hunt&&x.mode==mode&&y.mode==mode&&x.repair==10&&y.repair==10&&

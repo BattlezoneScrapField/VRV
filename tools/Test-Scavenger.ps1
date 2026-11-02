@@ -24,7 +24,7 @@ try {
     if($source.Contains('static int CompareOrderPlace(')) { $impl+=Method 'static int CompareOrderPlace(' }
     foreach($sig in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'bool UnitOrders::PoolTaken(',
         'int UnitOrders::FindPool(', 'void UnitOrders::SendToPool(', 'void UnitOrders::AssignPools(', 'void UnitOrders::UpdateScav(', 'void UnitOrders::ScavAutonomy(',
-        'bool UnitOrders::NeedScrapKeeper(', 'int UnitOrders::KeepScrapNearBase(')) { $impl+=Method $sig }
+        'bool UnitOrders::NeedScrapKeeper(', 'int UnitOrders::KeepScrapNearBase(', 'bool UnitOrders::ScavRepair(', 'void UnitOrders::ScavResume(')) { $impl+=Method $sig }
     [IO.File]::WriteAllText((Join-Path $work 'scavenger_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once

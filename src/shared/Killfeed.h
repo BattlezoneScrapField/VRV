@@ -1,0 +1,190 @@
+#pragma once
+// Bounded, local HUD state. Only confirmed combat::Kill events enter this queue.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "CombatEvents.h"
+
+namespace vrv { namespace killfeed {
+enum Field { Enabled,Preset,Rows,Lifetime,Scale,Position,MarginX,MarginY,Newest,
+    Humans,Pilots,Combat,Service,Buildings,Other,VehicleLoss,SelfKills,TeamKills,Environment,
+    MyKills,MyDeaths,FriendlyEvents,EnemyEvents,AiVsAi,HumanVsAi,PvpOnly,
+    FriendlyColour,EnemyColour,NeutralColour,AiColour,FfaNeutral,TeamAccent,
+    NameLength,Font,IconSize,RowGap,Background,Opacity,WeaponIcon,KillerIcon,VictimIcon,WeaponName,Indicator,Compact,
+    FadeIn,FadeOut,Slide,ReducedMotion,UnknownWeapon,UnknownKiller,Spectators,Priority,Trace,WeaponReticle,FieldCount };
+struct FieldDef {const char*key;const char*label;int page;double low,high,step,initial;};
+inline const FieldDef Fields[FieldCount]={
+    {"enabled","Enable Killfeed",0,0,1,1,0},{"preset","Selected preset",0,0,3,1,0},
+    {"rows","Maximum rows",0,1,10,1,5},{"lifetime","Entry lifetime seconds",0,1,20,.5,5},
+    {"scale","UI scale percent",0,50,200,10,100},{"position","Position (0 upper right, 1 upper left)",0,0,1,1,0},
+    {"margin.x","Horizontal margin",0,0,300,5,20},{"margin.y","Vertical margin",0,0,300,5,20},{"newest","Newest first",0,0,1,1,1},
+    {"human","Human deaths",1,0,1,1,1},{"pilot","AI pilot deaths",1,0,1,1,1},{"combat","Combat units",1,0,1,1,1},
+    {"service","Service units",1,0,1,1,1},{"building","Buildings",1,0,1,1,1},{"other","Other destructible objects",1,0,1,1,0},
+    {"vehicle","Human hull loss (pilot not confirmed dead)",1,0,1,1,1},{"self","Self kills",1,0,1,1,1},
+    {"teamkill","Team kills",1,0,1,1,1},{"environment","Environmental / unknown causes",1,0,1,1,1},
+    {"scope.mine","My kills",2,0,1,1,1},{"scope.deaths","My deaths",2,0,1,1,1},
+    {"scope.friendly","Friendly events",2,0,1,1,1},{"scope.enemy","Enemy events",2,0,1,1,1},
+    {"scope.aiai","AI versus AI",2,0,1,1,1},{"scope.humanai","Human versus AI",2,0,1,1,1},{"scope.pvp","PvP only",2,0,1,1,0},
+    {"colour.friendly","Friendly name colour",3,0,7,1,0},{"colour.enemy","Enemy name colour",3,0,7,1,1},
+    {"colour.neutral","Neutral name colour",3,0,7,1,2},{"colour.ai","AI name colour",3,0,7,1,3},
+    {"colour.ffa","Neutral colours for unaffiliated actors",3,0,1,1,1},{"colour.teamkill","Accent teamkill / selfkill",3,0,1,1,1},
+    {"name.length","Maximum name characters",4,6,32,1,22},{"font","Name font (Tiny / Small / Medium)",4,0,2,1,0},
+    {"icon.size","Icon size logical pixels",4,12,40,2,24},{"row.gap","Row spacing",4,0,12,1,4},
+    {"background","Show background",4,0,1,1,1},{"opacity","Background opacity percent",4,0,100,5,45},
+    {"icon.weapon","Show weapon icon",4,0,1,1,1},{"icon.killer","Show killer craft icon",4,0,1,1,1},
+    {"icon.victim","Show victim craft icon",4,0,1,1,1},{"weapon.name","Weapon name fallback",4,0,1,1,1},
+    {"indicator","Destruction / death indicator",4,0,1,1,1},{"compact","Compact rows",4,0,1,1,0},
+    {"fade.in","Fade in seconds",5,0,1,.05,.1},{"fade.out","Fade out seconds",5,0,2,.1,.4},
+    {"slide","Row slide logical pixels",5,0,12,1,0},{"motion.reduced","Reduced motion",5,0,1,1,0},
+    {"unknown.weapon","Unknown weapon fallback",6,0,1,1,1},{"unknown.killer","Show unknown killer",6,0,1,1,1},
+    {"spectator","Spectator presentation (solo only)",6,0,1,1,0},{"priority","Prefer human deaths in bursts",6,0,1,1,1},
+    {"trace","Bounded event trace",6,0,1,1,0},
+    {"weapon.reticle","Use weapon reticle from Crosshairs",4,0,1,1,1}
+};
+inline const char*const PresetNames[]={"Solo Testing","Competitive 5v5","All Events","Custom"};
+inline const char*const PageNames[]={"General","Events","Scope","Colours","Appearance","Timing","Advanced"};
+struct Settings {
+    std::array<double,FieldCount> value{};
+    Settings(){for(int i=0;i<FieldCount;++i)value[i]=Fields[i].initial;}
+    double operator[](Field f)const{return value[f];}
+    bool On(Field f)const{return value[f]!=0;}
+    void Set(int f,double v){if(f<0 || f>=FieldCount || !std::isfinite(v))return;value[f]=std::clamp(v,Fields[f].low,Fields[f].high);if(Fields[f].step>=1)value[f]=std::round(value[f]);}
+};
+inline Settings MakePreset(int preset){Settings s;s.Set(Preset,preset);if(preset==1){
+    for(Field f:{Pilots,Combat,Service,Buildings,Other,VehicleLoss,AiVsAi,HumanVsAi})s.Set(f,0);
+    s.Set(PvpOnly,1);
+}else if(preset==2)s.Set(Other,1);return s;}
+inline std::string Save(const Settings&s){std::ostringstream out;out<<"VRV-KILLFEED 1\n";for(int i=0;i<FieldCount;++i)out<<Fields[i].key<<'='<<s.value[i]<<'\n';return out.str();}
+inline bool Load(const std::string&text,Settings&out){if(text.size()>32768)return false;std::istringstream in(text);std::string line;if(!std::getline(in,line))return false;if(!line.empty()&&line.back()=='\r')line.pop_back();if(line!="VRV-KILLFEED 1")return false;
+    Settings s;while(std::getline(in,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line.empty()||line[0]=='#')continue;const auto eq=line.find('=');if(eq==std::string::npos)return false;
+        const auto key=line.substr(0,eq);int field=-1;for(int i=0;i<FieldCount;++i)if(key==Fields[i].key){field=i;break;}if(field<0)continue;
+        try{size_t end=0;const auto raw=line.substr(eq+1);const double v=std::stod(raw,&end);if(end!=raw.size()||!std::isfinite(v))return false;s.Set(field,v);}catch(...){return false;}}
+    out=s;return true;
+}
+// IFace variable text is data, never a format string or generated CFG code.
+// Native fonts do not guarantee Unicode: one '?' per unsupported codepoint.
+inline std::string SafeName(const std::string&text,size_t limit=32){limit=std::clamp<size_t>(limit,3,64);std::string out;bool cut=false;
+    for(size_t i=0;i<text.size() && i<512;){const unsigned char c=static_cast<unsigned char>(text[i++]);if(c<32 || c==127)continue;
+        if(c=='^'){if(i<text.size() && text[i]>='0'&&text[i]<='9')++i;continue;}
+        char next=static_cast<char>(c);if(c>=128){next='?';while(i<text.size()&&(static_cast<unsigned char>(text[i])&0xc0)==0x80)++i;}
+        if(c=='%'||c=='"'||c=='\\'||c=='{'||c=='}'||c==';')next='_';if(out.size()>=limit){cut=true;break;}out+=next;}
+    if(text.size()>512)cut=true;if(cut && out.size()>=3)out.replace(out.size()-3,3,"...");return out.empty()?"Unknown":out;
+}
+inline std::string Id(std::string s){if(s.size()>63)return {};for(char&c:s){if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');if(!(c>='a'&&c<='z')&&!(c>='0'&&c<='9')&&c!='_'&&c!='-'&&c!='.')return {};}
+    if(s.size()>4&&s.substr(s.size()-4)==".odf")s.resize(s.size()-4);if(s.find("..")!=std::string::npos)return {};return s;}
+struct Icon {std::string key,texture;};
+struct Icons {
+    std::vector<Icon> entries={{"unknown",""}};
+    // The caller validates the referenced native resource once at admission.
+    bool Add(const std::string&key,const std::string&texture){if(entries.size()>=64||Id(key).empty()||Id(texture).empty())return false;for(auto&e:entries)if(e.key==key){e.texture=texture;return true;}entries.push_back({key,texture});return true;}
+    int Find(const std::string&key)const{for(size_t i=1;i<entries.size();++i)if(entries[i].key==key)return static_cast<int>(i);return 0;}
+    int FindTexture(std::string texture)const{texture=Id(texture);if(texture.size()>4&&(texture.substr(texture.size()-4)==".tga"||texture.substr(texture.size()-4)==".dds"))texture.resize(texture.size()-4);
+        for(size_t i=1;i<entries.size();++i)if(entries[i].texture==texture&&entries[i].key.rfind("craft.",0)==0)return static_cast<int>(i);return 0;}
+};
+enum Result {HumanDied,AiPilotDied,PlayerHullLost,CombatLost,ServiceLost,BuildingLost,OtherLost};
+inline Result ResultOf(const combat::Kill&k){if(k.humanDeath)return HumanDied;if(k.victim.human)return PlayerHullLost;if(k.sniped||k.target==hitmarker::kPILOT)return AiPilotDied;
+    if(k.target==hitmarker::kCOMBAT)return CombatLost;if(k.target==hitmarker::kSERVICE || k.target==hitmarker::kEXTRACTOR)return ServiceLost;if(k.target==hitmarker::kBUILDING)return BuildingLost;return OtherLost;}
+inline const char*ResultName(Result r){static const char*const names[]={"KILLED","PILOT KILLED","HULL LOST","DESTROYED","SERVICE LOST","BUILDING LOST","DESTROYED"};return names[static_cast<int>(r)];}
+inline bool Eligible(const Settings&s,const combat::Kill&k,bool network,bool spectator=false){
+    if(!s.On(Enabled)||!k.confirmed||!k.lifetime||!std::isfinite(k.time)||k.time<0)return false;
+    // No trustworthy public kill-visibility flag exists in the current adapter.
+    // Even All Events cannot reveal hidden enemy deaths or private equipment.
+    if(network && (!k.victim.local || !k.humanDeath || spectator))return false;
+    if(spectator&&!s.On(Spectators))return false;
+    if(k.victim.human&&!k.victim.id)return false;
+    if(k.suicide&&!s.On(SelfKills))return false;if(k.allied&&!k.suicide&&!s.On(TeamKills))return false;
+    if(!k.killer.id && (!s.On(Environment)||!s.On(UnknownKiller)))return false;
+    const Result r=ResultOf(k);const Field filter[]={Humans,Pilots,VehicleLoss,Combat,Service,Buildings,Other};if(!s.On(filter[r]))return false;
+    if(s.On(PvpOnly)&&(!k.victim.human||(!k.killer.human && k.killer.id)))return false;
+    if(!k.victim.human&&!k.killer.human&&!s.On(AiVsAi))return false;
+    if(k.victim.human!=k.killer.human && k.killer.id && !s.On(HumanVsAi))return false;
+    if(k.killer.local)return s.On(MyKills);if(k.victim.local)return s.On(MyDeaths);
+    return k.killer.friendly||k.victim.friendly?s.On(FriendlyEvents):s.On(EnemyEvents);
+}
+struct Snapshot {std::string name,craft,weapon;int craftIcon=0,weaponIcon=0;bool known=false;std::string reticle;};
+struct Shot {int owner=0;std::string ordnance;Snapshot attacker;double at=0,until=0;};
+struct Impact {int owner=0;Snapshot attacker;double at=0;bool ordnance=false;};
+struct Attribution {
+    std::vector<Shot> shots;std::map<int,Impact> impacts;
+    void Reset(){shots.clear();impacts.clear();}
+    void Forget(int h,bool added){impacts.erase(h);if(added){shots.erase(std::remove_if(shots.begin(),shots.end(),[&](const Shot&s){return s.owner==h;}),shots.end());for(auto it=impacts.begin();it!=impacts.end();)if(it->second.owner==h)it=impacts.erase(it);else ++it;}}
+    void Fire(int owner,const std::string&ord,Snapshot snap,double now,double lifespan){if(!owner||ord.empty()||!std::isfinite(now)||!std::isfinite(lifespan)||lifespan<0)return;
+        shots.erase(std::remove_if(shots.begin(),shots.end(),[&](const Shot&s){return now>s.until||now<s.at;}),shots.end());
+        const double until=now+std::clamp(lifespan,0.,120.);
+        for(auto&s:shots)if(s.owner==owner&&s.ordnance==ord&&s.attacker.name==snap.name&&s.attacker.craft==snap.craft&&s.attacker.weapon==snap.weapon&&s.attacker.reticle==snap.reticle){s.until=(std::max)(s.until,until);return;}
+        if(shots.size()>=256)shots.erase(shots.begin());shots.push_back({owner,ord,std::move(snap),now,until});}
+    Snapshot Find(int owner,const std::string&ord,double now)const{Snapshot result;bool found=false;
+        for(const auto&s:shots)if(s.owner==owner&&s.ordnance==ord&&now>=s.at&&now<=s.until){if(found&&(result.craft!=s.attacker.craft||result.weapon!=s.attacker.weapon||result.name!=s.attacker.name||result.reticle!=s.attacker.reticle))return {};result=s.attacker;found=true;}return result;}
+    void Hit(int owner,int victim,const std::string&ord,double now){if(!victim)return;impacts.erase(victim);if(impacts.size()>=128)impacts.erase(impacts.begin());impacts[victim]={owner,Find(owner,ord,now),now,true};}
+    void Damage(int owner,int victim,const std::string&source,double now,float amount){if(!victim)return;
+        if(!std::isfinite(amount)||amount<=0){impacts.erase(victim);return;}
+        auto it=impacts.find(victim);
+        // Mirror Hitmarker's same-impact fallback: a damage source handle is
+        // not always an ordnance object. Consume the preceding exact ordnance
+        // witness once when this source cannot independently identify a shot.
+        if(it!=impacts.end() && it->second.ordnance && it->second.owner==owner && std::abs(it->second.at-now)<.0001 && !Find(owner,source,now).known){it->second.ordnance=false;return;}
+        Hit(owner,victim,source,now);impacts[victim].ordnance=false;}
+    Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&std::abs(it->second.at-now)<.0001)result=it->second.attacker;impacts.erase(it);}return result;}
+};
+struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;};
+inline int NameColour(const Settings&s,const combat::Actor&a,bool teamAccent=false){if(teamAccent && s.On(TeamAccent))return 4;
+    if(!a.id || (!a.team && s.On(FfaNeutral)))return static_cast<int>(s[NeutralColour]);if(!a.human)return static_cast<int>(s[AiColour]);return static_cast<int>(s[a.friendly?FriendlyColour:EnemyColour]);}
+struct Queue {
+    std::vector<Entry> rows;
+    std::array<uint64_t,512> seen{};size_t cursor=0;double last=-1;
+    void Reset(){rows.clear();seen.fill(0);cursor=0;last=-1;}
+    void Tick(double now,const Settings&s){if(!std::isfinite(now)||now<0 || (last>=0&&now<last)){Reset();return;}last=now;
+        rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const Entry&e){return now<e.event.time||now-e.event.time>=s[Lifetime];}),rows.end());
+        if(rows.size()>static_cast<size_t>(s[Rows]))rows.resize(static_cast<size_t>(s[Rows]));}
+    bool Push(Entry e,const Settings&s,bool network=false,bool spectator=false){if(!e.preview&&!Eligible(s,e.event,network,spectator))return false;
+        if(!std::isfinite(e.event.time)||!e.event.lifetime)return false;
+        if(last<0 || e.event.time>=last)Tick(e.event.time,s);
+        else if(last-e.event.time>=s[Lifetime])return false;
+        for(auto id:seen)if(id==e.event.lifetime)return false;seen[cursor++%seen.size()]=e.event.lifetime;
+        if(ResultOf(e.event)==HumanDied)rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const Entry&r){return r.result==PlayerHullLost&&r.event.victim.id==e.event.victim.id&&std::abs(r.event.time-e.event.time)<.6;}),rows.end());
+        e.result=ResultOf(e.event);e.killer.name=SafeName(e.killer.name,static_cast<size_t>(s[NameLength]));e.victim.name=SafeName(e.victim.name,static_cast<size_t>(s[NameLength]));
+        rows.insert(rows.begin(),std::move(e));std::stable_sort(rows.begin(),rows.end(),[](const Entry&a,const Entry&b){return a.event.time>b.event.time;});
+        if(rows.size()>static_cast<size_t>(s[Rows])){
+            if(s.On(Priority)&&rows.front().result!=HumanDied){auto it=std::find_if(rows.rbegin(),rows.rend(),[](const Entry&r){return r.result!=HumanDied;});if(it!=rows.rend())rows.erase(std::next(it).base());else rows.pop_back();}
+            else rows.pop_back();}
+        return true;}
+};
+inline float Alpha(const Settings&s,double age){if(age<0 || age>=s[Lifetime])return 0;if(s.On(ReducedMotion))return 1;double a=1;
+    if(s[FadeIn]>0)a=(std::min)(a,age/s[FadeIn]);if(s[FadeOut]>0)a=(std::min)(a,(s[Lifetime]-age)/s[FadeOut]);return static_cast<float>(std::clamp(a,0.,1.));}
+inline int Phase(const Settings&s,double age){const float a=Alpha(s,age);return a<=0?-1:(std::min)(3,static_cast<int>(a*4));}
+struct Viewport {int left=0,top=0,right=0,bottom=0;};
+// All geometry is in physical pixels. cfgScale is the native loader's scale,
+// removed only when emitting CFG coordinates; SetPosition already uses pixels.
+struct Layout {int x=0,y=0,width=0,rowHeight=0,icon=0,nameWidth=0,glyph=7;float scale=1,cfgScale=1;bool valid=false;};
+inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserved={}){Layout out;if(vp.right<=vp.left||vp.bottom<=vp.top||!std::isfinite(hudScale)||hudScale<=0)return out;
+    const int perRow=(vp.bottom-vp.top)/static_cast<int>(s[Rows]);
+    out.cfgScale=hudScale;out.glyph=static_cast<int>(std::ceil((s[Font]<1?7:s[Font]<2?8:10)*hudScale));
+    const int textHeight=static_cast<int>(std::ceil(18*hudScale));if(perRow<textHeight)return out;
+    const double gap=s.On(Compact)?1:s[RowGap];
+    const float fit=static_cast<float>(perRow/(s[IconSize]+gap));
+    out.scale=(std::min)(std::clamp(hudScale*static_cast<float>(s[Scale]/100),.5f,6.f),(std::max)(.25f,fit));
+    const int rowGap=(std::min)(static_cast<int>(gap*out.scale),perRow-textHeight);
+    out.icon=(std::min)(static_cast<int>(s[IconSize]*out.scale),perRow-rowGap);
+    out.rowHeight=(std::max)(out.icon,textHeight)+rowGap;
+    const int available=vp.right-vp.left;const int margin=(std::min)(available/8,static_cast<int>(s[MarginX]*out.scale));
+    const int padding=static_cast<int>(std::ceil(24*hudScale));
+    const int wanted=static_cast<int>(s[NameLength])*out.glyph*2+out.icon*3+padding;
+    out.width=(std::min)(wanted,available-margin*2);out.icon=(std::min)(out.icon,(std::max)(8,out.width/8));
+    out.nameWidth=(out.width-out.icon*3-padding)/2;if(out.nameWidth<2*out.glyph)return out;
+    out.x=s.On(Position)?vp.left+margin:vp.right-margin-out.width;
+    const int height=static_cast<int>(s[Rows])*out.rowHeight;
+    out.y=vp.top+(std::min)(static_cast<int>(s[MarginY]*out.scale),(std::max)(0,vp.bottom-vp.top-height));out.valid=height<=vp.bottom-vp.top;
+    const auto overlaps=[&](){return reserved.right>reserved.left&&reserved.bottom>reserved.top&&out.x<reserved.right&&out.x+out.width>reserved.left&&out.y<reserved.bottom&&out.y+height>reserved.top;};
+    if(out.valid&&overlaps()){
+        const int below=reserved.bottom+static_cast<int>(4*out.scale);
+        if(below+height<=vp.bottom)out.y=below;
+        else {out.x=vp.left+margin;if(overlaps()){const int above=reserved.top-height-static_cast<int>(4*out.scale);if(above>=vp.top)out.y=above;else out.valid=false;}}
+    }
+    return out;
+}
+} }

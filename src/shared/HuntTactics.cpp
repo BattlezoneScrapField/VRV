@@ -247,7 +247,7 @@ static bool TargetKeyLess(const Vector &a,int aTeam,int aBase,const char *aClass
 	const int kind=strcmp(aClass,bClass);
 	return kind!=0 ? kind<0 : aHealth<bHealth;
 }
-void HuntTactics::Collect(std::vector<Target> &Targets) const
+void HuntTactics::Collect(std::vector<Target> &Targets,bool Buildings) const
 {
 	Targets.clear(); size_t count=0; GetAllGameObjectHandles(count,NULL);
 	std::vector<Handle> objects(count);
@@ -256,8 +256,9 @@ void HuntTactics::Collect(std::vector<Target> &Targets) const
 	{
 		const Handle h=objects[i]; if(!h || !IsAround(h) || !IsAlive2(h) || GetTeamNum(h)<=0) continue;
 		char c[64]=""; GetObjInfo(h,Get_GOClass,c);
-		if(!HuntPrey(c) && !HuntBase(c)) continue;
+		if(!HuntPrey(c) && !HuntBase(c) && !(Buildings && IsBuilding(h))) continue;
 		Target t={}; t.h=h; t.team=GetTeamNum(h); t.base=HuntBase(c)?1:0; t.pos=HuntPosition(h);
+		t.building=Buildings && IsBuilding(h);
 		if(!std::isfinite(t.pos.x) || !std::isfinite(t.pos.y) || !std::isfinite(t.pos.z)) continue;
 		strcpy_s(t.cls,c); const float health=GetHealth(h); t.health=std::isfinite(health)?health:0.0f;
 		for(size_t m=0;m<m_Members.size();++m) if(m_Members[m].target==h) ++t.claims;
@@ -328,7 +329,7 @@ int HuntTactics::Start(int Team,const std::vector<Handle>&Units,int mode,int Tur
 	vrv::motion::Scope timing(vrv::motion::Phase::HuntStart,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
 	if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::HuntStart,GetCurWorld(),Turn,
 		Team,6,static_cast<int>(Units.size()),mode,Units.empty()?0:Units[0]);
-	if(Team<=0 || Team>=MAX_TEAMS || mode<CHAOS || mode>ADAPTIVE || m_NextID==INT_MAX) return 0;
+	if(Team<=0 || Team>=MAX_TEAMS || mode<CHAOS || mode>DESTROY || m_NextID==INT_MAX) return 0;
 	if(!RefreshArea()) return 0;
 	std::vector<Handle> selected;
 	for(size_t i=0;i<Units.size();++i)
@@ -468,6 +469,58 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 	}
 	return false;
 }
+void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn)
+{
+	Vector center(0,0,0); int count=0;
+	for(const auto& member:m_Members) if(member.group==g.id) ++count;
+	for(const auto& member:m_Members) if(member.group==g.id) {
+		const Vector pos=HuntPosition(member.h);
+		center.x+=SeatNumber(pos.x)/count;center.z+=SeatNumber(pos.z)/count;
+	}
+	g.anchor=center;g.turn=Turn;
+	// Keep one strategic objective until it dies or changes side. Bases take
+	// priority; remaining infrastructure and craft are the cleanup phases.
+	const Target* objective=nullptr;int priority=3;float distance=1.0e30f;
+	for(const auto& target:targets) {
+		if(target.team==g.team || IsTeamAllied(g.team,target.team)) continue;
+		const int kind=target.base?0:target.building?1:2;
+		const float range=DistanceXZ(center,target.pos);
+		if(kind>priority || (!target.unique && target.h!=g.target)) continue;
+		if(kind<priority || target.h==g.target ||
+			(!objective || objective->h!=g.target) && range<distance) {
+			objective=&target;priority=kind;distance=range;
+		}
+	}
+	g.target=objective?objective->h:0;
+	for(auto& member:m_Members) if(member.group==g.id) {
+		vrv::motion::trace.Track(member.h,g.team,g.id,g.mode,Turn);
+		Handle target=g.target;
+		if(objective) {
+			const Vector pos=HuntPosition(member.h);
+			const float length=DistanceXZ(pos,objective->pos);
+			float nearest=1.0e30f;
+			// Fight only enemies ahead in the assault corridor. A mobile target
+			// leaving it cannot turn the advance into a map-wide chase.
+			if(length>1) for(const auto& blocker:targets) {
+				if(blocker.h==g.target || !blocker.unique || blocker.team==g.team || IsTeamAllied(g.team,blocker.team)) continue;
+				const float x=blocker.pos.x-pos.x,z=blocker.pos.z-pos.z;
+				const float ahead=(x*(objective->pos.x-pos.x)+z*(objective->pos.z-pos.z))/length;
+				const float side=fabsf(x*(objective->pos.z-pos.z)-z*(objective->pos.x-pos.x))/length;
+				const float range=DistanceXZ(pos,blocker.pos);
+				if(ahead>=0 && ahead<length && side<=55.0f && range<=190.0f && range<nearest) {
+					nearest=range;target=blocker.h;
+				}
+			}
+		}
+		member.repairSpot=0;member.repairDepot=0;member.flankUntil=0;member.avoid=0;
+		if(target) Fire(member,target,Turn);
+		else {
+			member.target=0;member.lastWho=0;
+			if(GetCurrentCommand(member.h)!=CMD_STOP) Stop(member.h,0);
+			member.lastCmd=CMD_STOP;member.orderTurn=Turn;
+		}
+	}
+}
 void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const HealAll *Medics)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::Hunt,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
@@ -490,6 +543,8 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 	std::stable_sort(m_Members.begin(),m_Members.end(),[](const Member&a,const Member&b){
 		return (a.group!=b.group) ? (a.group<b.group) : (a.slot<b.slot); });
 	std::vector<Target> targets; Collect(targets);
+	std::vector<Target> assaultTargets;
+	for(const auto& group:m_Groups) if(group.mode==DESTROY) {Collect(assaultTargets,true);break;}
 	std::vector<int> claimDelta(targets.size(),0);
 	auto targetIndex=[&targets](Handle h)->size_t
 	{
@@ -514,6 +569,9 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 		Group &g=m_Groups[gi]; int count=0; float speed=40;
 		for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].group==g.id) { ++count; speed=(std::min)(speed,m_Members[i].speed); }
 		if(!count) continue;
+		// Native Attack advances from any range. Destroy never enters the
+		// formation, resupply, wall recovery, exploration or flank branches.
+		if(g.mode==DESTROY) {Destroy(g,assaultTargets,Turn);continue;}
 		Vector boundedAnchor(0,0,0);
 		if(Ground(g.anchor,boundedAnchor)) g.anchor=boundedAnchor;
 		if(g.mode!=CHAOS) {
@@ -717,7 +775,7 @@ bool HuntTactics::Transfer(bool load)
 		if(extended && !(load?Read(&repair,1):Write(&repair,1))) return false;
 		if(!HuntVector(load,g.anchor)) return false;
 		if(load) { g.id=data[0]; g.team=data[1]; g.mode=data[2]; g.turn=data[3]; g.target=data[4]; g.repair=repair; }
-		if(g.id<1 || g.id>=m_NextID || !groupIDs.insert(g.id).second || g.team<1 || g.team>=MAX_TEAMS || g.mode<CHAOS || g.mode>ADAPTIVE) return false;
+		if(g.id<1 || g.id>=m_NextID || !groupIDs.insert(g.id).second || g.team<1 || g.team>=MAX_TEAMS || g.mode<CHAOS || g.mode>DESTROY) return false;
 		if(extended && ((g.repair<0) || (g.repair>50))) return false;
 	}
 	std::set<Handle> members;

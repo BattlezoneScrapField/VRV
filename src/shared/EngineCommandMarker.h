@@ -56,7 +56,8 @@ inline bool Submit(const Mesh& mesh,int texture,unsigned flags) {
     if(!indices || !indexBuffer) return false;
     std::memcpy(indices,mesh.indices.data(),mesh.indexCount*sizeof(std::uint16_t));
     reinterpret_cast<void(__fastcall*)(int)>(backend.unlockIndices)(indexBuffer);
-    void* item=reinterpret_cast<void*(__cdecl*)(unsigned)>(backend.allocate)(0x140);
+    // Public185's allocator returns with RET 4; its callee owns the size.
+    void* item=reinterpret_cast<void*(__stdcall*)(unsigned)>(backend.allocate)(0x140);
     if(!item) return false;
     item=reinterpret_cast<void*(__thiscall*)(void*)>(backend.construct)(item);
     if(!item) return false;

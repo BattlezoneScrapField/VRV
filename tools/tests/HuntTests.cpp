@@ -35,6 +35,7 @@ static Handle Add(int team,const char *cls,float x,float z) { Object o; o.team=t
 static bool IsAround(Handle h) { return h>0 && h<(int)world.size() && world[h].alive; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsPlayer(Handle h) { return world[h].player; }
+static bool IsBuilding(Handle h) { return !strcmp(world[h].cls,"CLASS_ARMORY") || !strcmp(world[h].cls,"CLASS_GUNTOWER") || !strcmp(world[h].cls,"CLASS_POWERED"); }
 static int GetCurWorld() {return 0;}
 static int GetTeamNum(Handle h) { return world[h].team; }
 static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3); }
@@ -127,8 +128,75 @@ static std::vector<Job> JobsOf(HuntTactics &hunt,const std::vector<Handle> &unit
 }
 static void DunesArea() { terrainMin=-2048; terrainMax=2048; edgePath={Vector(-868.213f,0,-956.440f),Vector(794.800f,0,796.997f)}; }
 static bool InDunes(const Vector &p) { return p.x>=-868.213f && p.x<=794.800f && p.z>=-956.440f && p.z<=796.997f; }
+static void DestroyScenarios(UnitDefense &defense) {
+    // Numeric3 also runs against the original implementation: no new enum is
+    // needed to demonstrate its refusal of the requested fourth mode.
+    Reset(); HuntTactics hunt;
+    std::vector<Handle> squad;
+    for(int n=0;n<512;++n) squad.push_back(Add(1,n%2?"CLASS_WINGMAN":"CLASS_ASSAULTTANK",-(float)n/10,0));
+    const Handle base=Add(2,"CLASS_RECYCLER",1500,0);
+    Add(2,"CLASS_WINGMAN",0,500); Add(2,"CLASS_WINGMAN",-200,0); Add(3,"CLASS_RECYCLER",100,0);
+    if(hunt.Start(1,squad,3,0,10,defense,50)!=512) {Check(false,"Destroy accepts all512 craft as fourth mode");return;}
+    bool direct=true;
+    for(Handle h:squad) direct=direct && world[h].cmd==CMD_ATTACK && world[h].who==base;
+    Check(direct,"Destroy immediately attacks the distant enemy base with every light and heavy craft");
+    nativeOrders.clear(); repairAvailable=true;fieldMedic=squad[0];homeSlot=Add(1,"CLASS_RECYCLER",-1000,0);
+    for(Handle h:squad) {world[h].health=0.01f;world[h].ammo=0;}
+    finiteWall=true;
+    for(int turn=10;turn<=300;turn+=10) hunt.Execute(turn,10,defense,true);
+    direct=nativeOrders.empty();
+    for(Handle h:squad) direct=direct && world[h].cmd==CMD_ATTACK && world[h].who==base && MemberOf(hunt,h).repairSpot==0;
+    Check(direct,"Destroy keeps native base Attack through terrain, empty ammo, low health and stalled ticks without flank or resupply orders");
+    bytes.clear();Check(hunt.Save(),"Destroy cohort saves in the existing HGT4 layout");const auto saved=bytes;
+    HuntTactics restored;cursor=0;Check(restored.Load() && cursor==bytes.size() && restored.Size()==512 && restored.m_Groups[0].mode==3,
+        "save/join restores Destroy and every cohort member");
+    bytes.clear();Check(restored.Save() && bytes==saved,"Destroy state roundtrips byte for byte");
+    restored.Execute(310,10,defense,true);Check(nativeOrders.empty(),"restored Destroy keeps the same native orders without staging");
+    world[squad[0]].cmd=CMD_STOP;restored.Execute(320,10,defense,true);
+    Check(!restored.HasJob(squad[0]) && restored.Size()==511,"manual Stop cancels only its own Destroy member");
+    Check(hunt.Start(1,{squad[1]},4,330,10,defense,25)==0,"mode4 remains invalid");
+
+    Reset();hunt.Init();
+    const Handle scout=Add(1,"CLASS_WINGMAN",0,0),recycler=Add(2,"CLASS_RECYCLER",1000,0);
+    const Handle gun=Add(2,"CLASS_GUNTOWER",130,0),armory=Add(2,"CLASS_ARMORY",60,5);
+    const Handle side=Add(2,"CLASS_WINGMAN",50,180),rear=Add(2,"CLASS_WINGMAN",-30,0);
+    Add(3,"CLASS_GUNTOWER",20,0);Add(0,"CLASS_ARMORY",10,0);
+    hunt.Start(1,{scout},3,0,10,defense,25);
+    Check(world[scout].cmd==CMD_ATTACK && world[scout].who==armory,"Destroy clears enemy infrastructure directly in its forward corridor");
+    world[armory].alive=false;hunt.Execute(10,10,defense,true);
+    Check(world[scout].who==gun,"Destroy advances to the next forward defense after destroying its blocker");
+    world[gun].pos=Vector(-20,0,0);hunt.Execute(20,10,defense,true);
+    Check(world[scout].who==recycler,"a blocker moving behind the assault cannot draw Destroy into a chase");
+    const Handle factory=Add(2,"CLASS_FACTORY",1200,0),power=Add(2,"CLASS_POWERED",1400,0);
+    world[recycler].alive=false;hunt.Execute(30,10,defense,true);
+    Check(world[scout].who==factory,"after recycler destruction Destroy immediately assaults the next enemy base");
+    world[factory].alive=false;world[gun].alive=false;hunt.Execute(40,10,defense,true);
+    Check(world[scout].who==power,"after all enemy bases fall Destroy clears remaining infrastructure");
+    world[power].alive=false;hunt.Execute(50,10,defense,true);
+    Check(world[scout].who==rear || world[scout].who==side,"after infrastructure falls Destroy finishes surviving enemies");
+    world[rear].alive=world[side].alive=false;hunt.Execute(60,10,defense,true);
+    Check(world[scout].cmd==CMD_STOP && hunt.HasJob(scout),"no remaining enemy means a quiet stop, never exploration loops");
+    world[recycler].alive=true;hunt.Execute(70,10,defense,true);
+    Check(world[scout].cmd==CMD_ATTACK && world[scout].who==recycler,"a surviving cohort resumes when an enemy base appears again");
+
+    std::vector<std::string> first;
+    for(bool reverse:{false,true}) {
+        Reset();hunt.Init();reverseEnumeration=reverse;nativeOrders.clear();
+        const Handle a=Add(1,"CLASS_WINGMAN",0,-10),b=Add(1,"CLASS_ASSAULTTANK",0,10);
+        const Handle enemy=Add(2,"CLASS_RECYCLER",1000,0);
+        const Handle left=Add(2,"CLASS_GUNTOWER",100,-30),right=Add(2,"CLASS_GUNTOWER",100,30);
+        std::vector<Handle> selected={a,b};if(reverse) std::reverse(selected.begin(),selected.end());
+        hunt.Start(1,selected,3,0,10,defense,25);
+        world[left].alive=false;hunt.Execute(10,10,defense,true);
+        world[right].alive=false;hunt.Execute(20,10,defense,true);
+        Check(world[a].who==enemy && world[b].who==enemy,"both Destroy seats resume the common base assault after blockers");
+        if(!reverse) first=nativeOrders;
+        else Check(first==nativeOrders,"Destroy issues identical orders with reversed object enumeration and selection");
+    }
+}
 int main() {
     UnitDefense defense;
+    DestroyScenarios(defense);
     Reset(); HuntTactics hunt;
     std::vector<Handle> selection;
     for(int i=0;i<512;++i) selection.push_back(Add(1,i%5?"CLASS_WINGMAN":"CLASS_ASSAULTTANK",-1000+(float)(i%20),-1000+(float)(i/20)));

@@ -9,7 +9,9 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $text=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/WorkshopBootstrap.cpp'))
     $implementation=''
-    foreach($signature in @('void EnsureWorkshopRuntimeUi()','void ReleaseWorkshopRuntimeData()')) {
+    $signatures=@('void EnsureWorkshopRuntimeUi()','void ReleaseWorkshopRuntimeData()')
+    if($text.Contains('void DropPresentation(')){$signatures=@('void DropPresentation(')+$signatures}
+    foreach($signature in $signatures) {
         $start=$text.IndexOf($signature)
         if($start -lt 0) { throw "Native lifecycle method not found: $signature" }
         $open=$text.IndexOf('{',$start); $depth=1; $end=$open+1

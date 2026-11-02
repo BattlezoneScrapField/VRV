@@ -74,5 +74,35 @@ int main()
 	Check(ChooseComputerBase(many, 129, humans, 2, bases, 0, 150) == 128,
 		"spawnpoints after the first 64 must not disappear");
 	Check(ChooseComputerBase(NULL, 0, humans, 2, bases, 0, 40) < 0, "empty map is handled");
+	// T-532: ground4.bzn 4-corner FFA geometry where Enemy_11..13 MPI aliases lie
+	// 65..74 m inside Player_2..4 bases; never stack enemy and allied bases.
+	{
+		const Point g4Human[] = { { 695.0f, -722.0f } };
+		const Point g4Paths[] = {
+			{ 718.0f, 709.0f },   // Player_2 (top-right)
+			{ -723.0f, 681.0f },  // Player_3 (top-left)
+			{ -769.0f, -720.0f }, // Player_4 (bottom-left)
+			{ -715.0f, -770.0f }, // Enemy_11 (73.7 m inside bottom-left)
+			{ 698.0f, 641.0f },   // Enemy_12 (71.3 m inside top-right)
+			{ -680.0f, 730.0f },  // Enemy_13 (65.4 m inside top-left)
+		};
+		Point g4Bases[6] = {};
+		int n = 0;
+		for(int i = 0; i < 6; ++i)
+		{
+			if(ChooseComputerBase(&g4Paths[i], 1, g4Human, 1, g4Bases, n, kDistinctBaseSeparation) >= 0)
+				g4Bases[n++] = g4Paths[i];
+		}
+		Check(n == 3, "FFA distinct base separation accepts 3 corner bases and rejects all 3 same-base MPI aliases");
+		Check(ChooseComputerBase(g4Paths, 6, g4Human, 1, g4Bases, n, kDistinctBaseSeparation) < 0,
+			"FFA fallback never stacks a 4th computer into an occupied corner base");
+		const int baseGroups[] = { 1, 2 };
+		const Point teamBases[] = { { -769.0f, -720.0f }, { -723.0f, 681.0f } };
+		const Point aliasInAllyBase[] = { { -715.0f, -770.0f } }; // 73.7 m from group 1 ally
+		Check(ChooseComputerBaseGrouped(aliasInAllyBase, 1, g4Human, 1, 1, teamBases, baseGroups, 2, 3, 40.0f, kDistinctBaseSeparation) < 0,
+			"hostile alliance group cannot share an allied base perimeter even in tight fallback tiers");
+		Check(ChooseComputerBaseGrouped(aliasInAllyBase, 1, g4Human, 1, 1, teamBases, baseGroups, 2, 1, 40.0f, kDistinctBaseSeparation) == 0,
+			"same alliance group can still use tight fallback on non-FFA maps when clear of enemies");
+	}
 	printf("PASS: %d executed group and spawn checks.\n", checks);
 }

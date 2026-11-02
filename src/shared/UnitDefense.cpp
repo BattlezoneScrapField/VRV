@@ -489,7 +489,7 @@ bool UnitDefense::BaseBuildingSite(const Vector &Home, const Vector &Front, int 
 		const Vector point=OnGround(Home.x+offset.forward*Front.x+offset.lateral*Front.z,
 			Home.z+offset.forward*Front.z-offset.lateral*Front.x);
 		if(point.y<0 || !area.Inside(point) || !IsFlatGround(point.x,point.z) ||
-			BuildingFootprintDelta(point.x,point.z,16.0f)>0.65f || !DefenseTravelGround(Home,point)) continue;
+			BuildingFootprintDelta(point.x,point.z,16.0f)>1.25f || !DefenseTravelGround(Home,point)) continue;
 		bool clear=true;
 		for(const Vector &other:Occupied) if(DistanceXZ(other,point)<60.0f) {clear=false;break;}
 		if(clear) {Out=point;return true;}
@@ -2375,19 +2375,37 @@ bool UnitDefense::ClearFireLane(Handle h, Handle Target) const
 	if(!TerrainView(from,to)) return false;
 	const float dx=to.x-from.x,dz=to.z-from.z,len2=dx*dx+dz*dz;
 	if(len2<1) return true;
-	for(int i=0;i<m_NumSoft;++i) {
-		const Handle blocker=m_Soft[i].h;
-		if(blocker==h || blocker==Target || !IsAlive2(blocker) || !IsBuilding(blocker)) continue;
+	const int team=GetTeamNum(h);
+	const auto blocked=[&](Handle blocker,bool building) {
+		if(blocker==h || blocker==Target || !IsAlive2(blocker)) return false;
+		if(!building && GetTeamNum(blocker)!=team && !IsTeamAllied(team,GetTeamNum(blocker))) return false;
 		const Vector p=PositionOf(blocker);
 		const float along=((p.x-from.x)*dx+(p.z-from.z)*dz)/len2;
-		if(along<=0 || along>=1) continue;
-		float radius=20.0f;char cfg[64]="",value[64]="";
+		if(along<=0 || along>=1) return false;
+		float radius=building?20.0f:7.5f;char cfg[64]="",value[64]="";
 		if(GetObjInfo(blocker,Get_CFG,cfg) && GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
 			const float declared=(float)atof(value);if(std::isfinite(declared) && declared>0 && declared<500) radius=declared;
 		}
-		if(SegmentDistance(p,from,to)<radius && p.y+radius>from.y+5+along*(to.y-from.y)) return false;
-	}
+		return SegmentDistance(p,from,to)<radius && p.y+radius>from.y+5+along*(to.y-from.y);
+	};
+	for(int i=0;i<m_NumSoft;++i)if(IsBuilding(m_Soft[i].h) && blocked(m_Soft[i].h,true))return false;
+	for(int i=0;i<m_NumFoes;++i)if(blocked(m_Foe[i].h,false))return false;
 	return true;
+}
+
+// SetControls overrides only the fire input for the next simulation tick.
+// Keep the native target/order/deployment: resume automatically as soon as
+// the friendly blocker moves, without issuing an Attack or wasting ammo.
+void UnitDefense::GateTurretFire(Handle h) const
+{
+	if(!h || !IsAlive2(h) || IsPlayer(h) || !IsDeployed(h))return;
+	const Handle target=GetCurrentCommand(h)==CMD_ATTACK?GetCurrentWho(h):GetTarget(h);
+	if(!target || !IsAlive2(target) || ClearFireLane(h,target))return;
+#if defined(VRV_PUBLIC_185)
+	Vrv185HoldFire(h);
+#else
+	VehicleControls controls={};SetControls(h,controls,1UL<<8);
+#endif
 }
 
 Handle UnitDefense::NearbyDefendTarget(int u, const TeamView &V) const
@@ -5180,7 +5198,7 @@ void UnitDefense::StationFire(int t, int TPS)
 	if(current) {
 		const float hit=GetLastEnemyShot(current);
 		if(hit>T.shotSeen && GetWhoShotMe(current)==T.h) {T.shotSeen=hit;T.fightStarted=m_Turn;}
-		if(m_Turn-T.fightStarted<5*TPS) {FireAt(T.h,current,true);return;}
+		if(ClearFireLane(T.h,current) && m_Turn-T.fightStarted<5*TPS) {FireAt(T.h,current,true);return;}
 	} else if(m_Turn-T.fightStarted<TPS) return;
 	for(int i=0;i<m_NumTurrets;++i) if(i!=t && m_Turret[i].job!=TURRET_NONE && m_Turret[i].h && IsAlive2(m_Turret[i].h) &&
 		GetTeamNum(m_Turret[i].h)==team && CompareCraftPlace(T.h,m_Turret[i].h)==0) {T.fightStarted=m_Turn;return;}
@@ -5207,6 +5225,53 @@ void UnitDefense::StationFire(int t, int TPS)
 	VrvLog("Turret fire: %d switches from %d to reachable target %d after no hit",T.h,current,best);
 }
 
+// T-161 (SRC-141): a turret driving to its post was an easy kill. It answered
+// the shooter but kept the Go To, so once the fight was over (or after the
+// transit fight limit) it drove off again through the fire. The owner asked
+// for the opposite: stop at once where it is shot at and deploy there. The
+// place it guards becomes the ground it stands on, so the ordinary arrival
+// path below stops it and deploys it after kDEPLOY_SECONDS; job, station and
+// order stay the saved transit ones, so no save field is added and a loaded
+// game digs in the same way. The Go To must still be the job's own: a player's
+// order is never overridden.
+bool UnitDefense::TurretDigInWhenShot(int t, const char *JobTag)
+{
+	Turret &T = m_Turret[t];
+	if((T.job != TURRET_MOVING) && (T.job != TURRET_SECURE_MOVING) &&
+		(T.job != TURRET_BASE_MOVING) && (T.job != TURRET_RING_MOVING))
+		return false;
+	if(IsDeployed(T.h))
+		return false;
+	const float shot = GetLastEnemyShot(T.h);
+	if(shot <= T.shotSeen)
+		return false;
+	T.shotSeen = shot;
+	const Handle shooter = GetWhoShotMe(T.h);
+	const int team = GetTeamNum(T.h);
+	if((shooter == 0) || !IsAround(shooter) || !IsAlive2(shooter) ||
+		(GetTeamNum(shooter) == team) || IsTeamAllied(team, GetTeamNum(shooter)))
+		return false;
+	if((GetCurrentCommand(T.h) != CMD_GO) || !TurretGotoIsJobs(T))
+		return false;
+	const Vector pos = PositionOf(T.h);
+	if(DistanceXZ(pos, OnGround(T.x, T.z)) <= kSTATION_ARRIVE)
+		return false;
+	const float postX = T.x, postZ = T.z;
+	T.x = pos.x;
+	T.z = pos.z;
+	T.viaX = 0.0f;
+	T.viaZ = 0.0f;
+	T.started = m_Turn;
+	T.deployOrdered = 0;
+	T.fight = 0;
+	T.fightStarted = 0;
+	Stop(T.h, kPLAYER_PRIORITY);
+	T.orderCmd = CMD_STOP;
+	VrvLog("%s: turret %d shot on its way, stops where it is (%.0f, %.0f) instead of (%.0f, %.0f)",
+		JobTag, T.h, pos.x, pos.z, postX, postZ);
+	return true;
+}
+
 void UnitDefense::UpdateTurret(int t, int TPS)
 {
 	Turret &T = m_Turret[t];
@@ -5224,6 +5289,10 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	const bool perimeter = (T.job == TURRET_BASE_MOVING) || (T.job == TURRET_BASE_ON_STATION);
 	const bool ring = (T.job == TURRET_RING_MOVING) || (T.job == TURRET_RING_ON_STATION);
 	const char *jobTag = ring ? "Secure Pools perimeter" : perimeter ? "Defend base" : secure ? "Secure Pools" : "Defend Pools";
+	// T-161: a new enemy shot ends the drive at once, before any branch can
+	// issue another Go To from the old station.
+	if(TurretDigInWhenShot(t, jobTag))
+		return;
 	if(perimeter && (T.repairSpot != 0))
 	{
 		// The repair trip before its post. Another order (the player's) ends
@@ -5754,6 +5823,9 @@ void UnitDefense::Execute(int Turn, int TPS)
 	for(int t=0;t<m_NumTurrets;++t) if(m_Turret[t].h && m_Turret[t].job!=TURRET_NONE) turretOrder.push_back(t);
 	std::sort(turretOrder.begin(),turretOrder.end(),[&](int a,int b) {return CompareCraftPlace(m_Turret[a].h,m_Turret[b].h)<0;});
 	for(int t:turretOrder) UpdateTurret(t,TPS);
+	// Covers native autonomous fire and explicit Attack orders too, including
+	// turrets without a VRV job. Never let a later forced FireAt bypass this.
+	for(int t=0;t<m_NumTurrets;++t)if(m_Turret[t].h)GateTurretFire(m_Turret[t].h);
 
 	// Once a tick: the scan (it also learns the craft of a loaded game) and
 	// the Defend jobs.

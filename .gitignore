@@ -47,10 +47,19 @@ desktop.ini
 __pycache__/
 
 # Third-party audio (Unreal Tournament announcer) kept for local trials only:
-# 8.8 MB of someone else's sound files, nothing in src/ reads them yet.
+# Source recordings stay local; playback uses the per-user PCM cache.
 /sound/amx_ultrakill/
 
 # Hash inventories and the prepared-package note are generated for one build
 # (New-WorkshopRelease.ps1); they go stale with the next one.
 /workshop/PREPARED_PACKAGE.json
 /workshop/CONTENT_SHA256SUMS.txt
+
+# User-selected hit sounds are local inputs, prepared into the profile cache.
+/sound/hitmark/
+
+# Source-only GitLab checkpoint: audio recordings remain local prerequisites.
+/sound/*.wav
+/extras/less_sound/*.wav
+/mod/Data/Extras/vac34_ex_sound_*.wav
+/mod/Data/*.wav

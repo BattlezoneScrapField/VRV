@@ -1,6 +1,7 @@
 <# Executes production menu persistence and versioned save/load methods. No game SDK needed. #>
 [CmdletBinding()]
-param([string]$SourceRoot, [string]$OrdersSource)
+param([string]$SourceRoot, [string]$OrdersSource,
+    [ValidateSet('Both','Debug','Release')][string]$Mode='Both')
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $current=Split-Path $PSScriptRoot -Parent
@@ -28,8 +29,7 @@ try {
     foreach($sig in @('static void NormalizeMenuSliders(', 'UnitOrders::UnitOrders(', 'void UnitOrders::Init(',
         'void UnitOrders::ResetTail(', 'static void ReadHealMenu(', 'static void WriteHealMenu(', 'static void LogHeal(',
         'void UnitOrders::HealOptions(', 'void UnitOrders::AutoBuildOptions(', 'void UnitOrders::Options(', 'bool UnitOrders::SaveTail(', 'bool UnitOrders::LoadTail(')) { $impl+=Method $orders $sig }
-    if($orders.Contains('static bool &PodToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?
-\}').Value }
+    if($orders.Contains('static bool &PodToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?\r?\n\}').Value }
     if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
     if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $impl+=Method $orders 'bool UnitOrders::ToggleImmediateBuild(' }
     if($orders.Contains('bool UnitOrders::EscapeCommand(')) { $impl+=Method $orders 'bool UnitOrders::EscapeCommand(' }
@@ -47,6 +47,7 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferScopedRules('
     $impl+=Method $orders 'bool UnitOrders::TransferSecureNav('
     $impl+=Method $orders 'bool UnitOrders::TransferScoutOrders('
+    $impl+=Method $orders 'bool UnitOrders::TransferWaypoints('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 
@@ -65,6 +66,15 @@ try {
         @{Name='navHeal'; File='vrv_escape_aces.cfg'; Event='OpenHeal'},
         @{Name='navScreen'; File='vrv_escape_aces.cfg'; Event='OpenScreen'},
         @{Name='screenBack'; File='vrv_escape_screen.cfg'; Event='BackToGame'},
+        @{Name='navKeys'; File='vrv_escape_aces.cfg'; Event='OpenKeys'},
+        @{Name='keysBack'; File='vrv_escape_keys.cfg'; Event='BackToGame'},
+        @{Name='screenCrosshair'; File='vrv_escape_screen.cfg'; Event='OpenCrosshair'},
+        @{Name='crosshairScreen'; File='vrv_escape_crosshair.cfg'; Event='BackToScreen'},
+        @{Name='crosshairBack'; File='vrv_escape_crosshair.cfg'; Event='BackToGame'},
+        @{Name='screenExtras'; File='vrv_escape_screen.cfg'; Event='OpenExtras'},
+        @{Name='screenPrefs'; File='vrv_escape_screen.cfg'; Event='OpenPrefs'},
+        @{Name='extrasScreen'; File='vrv_escape_extras.cfg'; Event='BackToScreen'},
+        @{Name='extrasBack'; File='vrv_escape_extras.cfg'; Event='BackToGame'},
         @{Name='ordersHeal'; File='vrv_escape_orders.cfg'; Event='OpenHeal'},
         @{Name='ordersBack'; File='vrv_escape_orders.cfg'; Event='BackToPlay'},
         @{Name='healOrders'; File='vrv_escape_heal.cfg'; Event='BackToOrders'},
@@ -112,11 +122,16 @@ inline bool Write(bool *p,int n) { return Write((const void*)p,n*(int)sizeof(boo
 '@,[Text.Encoding]::ASCII)
     $shared=Join-Path $current 'src\shared'; $fixture=Join-Path $PSScriptRoot 'tests\PreferencesTests.cpp'
     $runner=Join-Path $work 'build.cmd'; $exe=Join-Path $work 'preferences.exe'
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\preferences.obj`" `"$fixture`" /link /STACK:8388608`r`n",[Text.Encoding]::ASCII)
+    foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {
+    if ($Mode -eq 'Debug' -and $flags.Contains('/O2')) { continue }
+    if ($Mode -eq 'Release' -and $flags.Contains('/Od')) { continue }
+    Write-Output "Preferences: $flags"
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\preferences.obj`" `"$fixture`" /link /STACK:8388608`r`n",[Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE) { throw 'Preferences fixture did not compile.' }
     & $exe $work
     if($LASTEXITCODE) { throw 'Preferences fixture failed.' }
+    }
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-preferences-*') { throw 'Unexpected fixture cleanup path.' }
     Remove-Item -LiteralPath $work -Recurse -Force

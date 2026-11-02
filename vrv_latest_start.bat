@@ -25,6 +25,9 @@ if not errorlevel 1 (
     exit /b 1
 )
 
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\Prepare-LocalCombatSounds.ps1"
+if errorlevel 1 exit /b 1
+
 echo Syncing local latest payload to Workshop item %ITEM_ID%...
 robocopy "%SOURCE%" "%TARGET%" /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS
 if errorlevel 8 (

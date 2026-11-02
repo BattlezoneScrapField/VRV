@@ -12,6 +12,7 @@ the replacement is complete. The ZIP contains one VRV directory.
 param([Parameter(Mandatory)][string[]]$Source,
     [ValidatePattern('^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,19})?$')][string]$TestTag)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'WorkshopOutputRetention.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -TotalCount 1).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Release requires a numeric VERSION.' }
@@ -42,6 +43,7 @@ function Assert-RegularOutput([string]$Path) {
 Assert-RegularOutput (Join-Path $dist '.workshop-release.lock')
 $lease = [IO.File]::Open((Join-Path $dist '.workshop-release.lock'), [IO.FileMode]::OpenOrCreate,
     [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+$stage = $null
 try {
 $stage = Join-Path $dist ('staging/Publisher-' + [guid]::NewGuid().ToString('N'))
 Assert-RegularOutput $stage
@@ -86,8 +88,10 @@ foreach ($entry in Get-ChildItem -LiteralPath $dist -Force) {
         $previous += $entry.FullName
     }
 }
-New-Item -ItemType Directory -Path $archive | Out-Null
-foreach ($path in $previous) { Move-Item -LiteralPath $path -Destination $archive }
+if($previous.Count) {
+    New-Item -ItemType Directory -Path $archive | Out-Null
+    foreach ($path in $previous) { Move-Item -LiteralPath $path -Destination $archive }
+} else {$archive=$null}
 $uploadRoot = Join-Path $dist 'workshop'
 $handoffRoot = Join-Path $dist 'releases'
 Assert-RegularOutput $uploadRoot
@@ -115,9 +119,11 @@ $prepared=[ordered]@{
     content_inventory_sha256=(Get-FileHash -LiteralPath (Join-Path $currentKit 'ITEM_SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 [IO.File]::WriteAllText((Join-Path $repo 'workshop/PREPARED_PACKAGE.json'),($prepared | ConvertTo-Json)+"`n",[Text.UTF8Encoding]::new($false))
-Assert-RegularOutput $stage
-if (@(Get-ChildItem -LiteralPath $stage -Force).Count -eq 0) { Remove-Item -LiteralPath $stage }
+Limit-VrvPublisherArchives -DistRoot $dist -Keep $archive
+Clear-VrvPublisherStaging -DistRoot $dist -Except $stage
 [ordered]@{version=$version;item_id=$id;item=$currentItem;zip=$currentZip;sha256=$hash;files=$sums.Count;handoff=$currentKit;previous_outputs=$archive} | ConvertTo-Json
 } finally {
-    $lease.Dispose()
+    try {
+        if($stage -and (Test-Path -LiteralPath $stage)) {Remove-VrvPublisherStage -DistRoot $dist -Stage $stage}
+    } finally {$lease.Dispose()}
 }

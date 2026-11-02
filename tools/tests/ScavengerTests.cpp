@@ -8,7 +8,7 @@
 #include "UnitOrders.h"
 #undef private
 #include "ControllerFixtureInit.h"
-enum { CMD_NONE, CMD_GO, CMD_SCAVENGE, CMD_HUNT, CMD_DEFEND, CMD_FOLLOW, CMD_DEPLOY, CMD_UNDEPLOY };
+enum { CMD_NONE, CMD_GO, CMD_SCAVENGE, CMD_HUNT, CMD_DEFEND, CMD_FOLLOW, CMD_DEPLOY, CMD_UNDEPLOY, CMD_GET_REPAIR };
 enum { Get_GOClass };
 enum { DLL_TEAM_SLOT_RECYCLER };
 struct Object { Vector pos,goal; int cmd,team; float health; bool deployed; };
@@ -35,11 +35,13 @@ static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
 static void Stop(Handle h,int) { objects[h].cmd=CMD_DEFEND; }
 static void Deploy(Handle h) { objects[h].cmd=CMD_DEPLOY; objects[h].deployed=true; ++deployments; }
 static void VrvLog(const char*,...) {}
+static Handle repairSpot;
+Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairSpot; }
+void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { objects[h].cmd=CMD_GO; objects[h].goal=objects[spot].pos; }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
 HealAll::HealAll() { memset(this,0,sizeof(*this)); }
 UnitOrders::UnitOrders() { InitOrdersFixture(*this); ResetTail(); }
 UnitOrders::~UnitOrders() {}
-bool UnitOrders::ScavRepair(int,int) { return false; }
 void UnitOrders::ScavIdle(int,int,bool) {}
 bool UnitDefense::EnemyNear(int,const Vector&,float) const { return danger; }
 bool UnitDefense::NearEnemyBase(int,const Vector&,float) const { return enemyBase; }
@@ -49,6 +51,10 @@ Handle UnitDefense::PickScrapZone(int,Handle,const Vector&,int) const { return h
 bool UnitDefense::ScrapNear(const Vector &where,float range) const { return homeScrap && DistanceXZ(where,objects[31].pos)<range; }
 #include "scavenger_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
+static void QueueWaypoint(UnitOrders &u,Handle h) {
+    const int one=h; const vrv::satrts::Vec3 at{200,0,200};
+    u.m_Waypoints.EnqueueGroup(&one,&at,1,1,vrv::satrts::WP_ATTACK,at,0,false);
+}
 // Three scavengers on Scavenge that found no scrap for a long while (out of
 // scrap), a free pool 60 m out.
 static void Reset(UnitOrders &u) {
@@ -100,6 +106,32 @@ int main() {
     Check(Assigned(u)==1,"and a free one takes the pool");
     Reset(u); objects[1].cmd=CMD_DEFEND; objects[2].cmd=CMD_GO; objects[3].cmd=CMD_FOLLOW; u.ScavAutonomy(10);
     Check(Assigned(u)==0 && objects[1].cmd==CMD_DEFEND && objects[2].cmd==CMD_GO && objects[3].cmd==CMD_FOLLOW,"manual Hold, Go To and Follow remain authoritative");
+    // A Satellite waypoint is a manual task too: autonomy never reserves a
+    // pool for it, and an automatic pool job is cancelled instead of driving
+    // the craft on after its own goal.
+    Reset(u); QueueWaypoint(u,1); u.ScavAutonomy(10);
+    Check(u.m_ScavPool[0]<0,"a manual Satellite waypoint keeps autonomy from reserving that scavenger's pool");
+    Check(objects[1].cmd==CMD_SCAVENGE,"and the manual waypoint keeps its native command");
+    Reset(u); objects[1].cmd=CMD_HUNT; QueueWaypoint(u,1); u.AssignPools();
+    Check(u.m_ScavPool[0]<0 && objects[1].cmd==CMD_HUNT,"a manual Satellite waypoint keeps a native Find Pool from claiming the scavenger");
+    Reset(u); u.m_ScavPool[0]=0; u.m_Tail.scavAuto[0]=SCAV_POOL; u.m_ScavStarted[0]=u.m_TurnCounter; objects[1].cmd=CMD_GO; QueueWaypoint(u,1);
+    u.UpdateScav(0,10);
+    Check(u.m_ScavPool[0]<0,"a manual Satellite waypoint cancels an automatic pool job");
+    Check(objects[1].cmd==CMD_GO,"without touching the waypoint's native command");
+    Reset(u); u.m_Tail.scavAuto[0]=SCAV_REPAIR; u.m_Tail.scavResumePool[0]=0; u.m_Tail.scavRepairSpot[0]=20; objects[20].team=1; objects[1].cmd=CMD_GO; QueueWaypoint(u,1);
+    u.UpdateScav(0,10);
+    Check(u.m_Tail.scavAuto[0]==SCAV_NONE && u.m_Tail.scavResumePool[0]<0,"a manual Satellite waypoint abandons an automatic repair trip");
+    Check(objects[1].cmd==CMD_GO,"cancelling the old repair trip preserves the manual waypoint command");
+    u.m_Waypoints.RemoveUnit(1);
+    Check(!u.ScavRepair(0,10) && u.m_ScavPool[0]<0 && objects[1].cmd==CMD_GO,
+        "after the manual queue ends, the old repair trip cannot resume its pool job");
+    // The same rule for a low-health repair trip: it must not start, and one
+    // already under way is dropped rather than continuing as a Go To.
+    Reset(u); u.m_Tail.settings.RepairPercent=50; objects[1].health=.2f; objects[1].cmd=CMD_SCAVENGE; repairSpot=20; objects[20].team=1; QueueWaypoint(u,1);
+    Check(!u.ScavRepair(0,10),"a manual Satellite waypoint blocks an automatic repair trip");
+    Check(u.m_Tail.scavAuto[0]==SCAV_NONE && objects[1].cmd==CMD_SCAVENGE,"and keeps the manual command");
+    Reset(u); objects[1].health=.2f; u.m_Tail.scavAuto[0]=SCAV_REPAIR; u.m_Tail.scavRepairSpot[0]=20; objects[20].team=1; objects[1].cmd=CMD_GO; QueueWaypoint(u,1);
+    Check(!u.ScavRepair(0,10) && u.m_Tail.scavAuto[0]==SCAV_NONE,"a manual Satellite waypoint ends an automatic repair trip");
     Reset(u); recycler=20; objects[20].team=1; homeScrap=true; objects[1].cmd=CMD_DEFEND; objects[2].cmd=CMD_GO; objects[3].cmd=CMD_FOLLOW;
     u.ScavAutonomy(10);
     Check(objects[1].cmd==CMD_DEFEND && objects[2].cmd==CMD_GO && objects[3].cmd==CMD_FOLLOW,"scrap by the base never overrides Hold, Go To or Follow");

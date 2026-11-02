@@ -32,6 +32,18 @@ static void AddKills(Handle h,int delta) {objects[h].kills+=delta;}
 static void AddDeaths(Handle h,int delta) {objects[h].deaths+=delta;}
 static int GetKills(Handle h) {return objects[h].kills;}
 static int GetCurWorld() {return world;}
+static int GetLocalPlayerTeamNumber(){return 1;}
+static bool IsTeamAllied(int a,int b){return a==b||a==3||b==3;}
+namespace vrv { namespace hitmarker {
+static int killedVictim=0, killedBy=0;
+static void ObserveKill(int victim,int killer) {killedVictim=victim;killedBy=killer;}
+} }
+namespace vrv { namespace announcer {
+static int victimObserved=0,killerObserved=0;static bool snipeObserved=false;
+static int resultCalls=0;static bool won=false;
+static void ObserveKill(int victim,int killer,bool sniped=false){victimObserved=victim;killerObserved=killer;snipeObserved=sniped;}
+static void ObserveResult(bool win){++resultCalls;won=win;}
+} }
 static const char *GetPlayerName(Handle) {return "player";}
 static void AddToMessagesBox(const char *) {}
 static void NoteGameoverByKillLimit(Handle) {}
@@ -50,6 +62,13 @@ static void Check(bool good,const char *why) {++checks;if(!good){++failures;std:
 static void Reset() {for(auto &o:objects)o=Object();objects[1].player=true;odf={true,40};haveCfg=true;world=diagnostics=0;}
 int main() {
     Strategy02 mission;
+    Reset();objects[2].team=2;mission.ObjectKilled(2,1);
+    Check(vrv::hitmarker::killedVictim==2 && vrv::hitmarker::killedBy==1,
+        "authoritative kill forwards the exact victim and killer to cosmetic feedback");
+    Check(vrv::announcer::victimObserved==2 && vrv::announcer::killerObserved==1 && !vrv::announcer::snipeObserved,
+        "announcer observes the actual kill before mission scoring and respawn");
+    mission.ObjectSniped(2,1);
+    Check(vrv::announcer::snipeObserved,"announcer observes explicit snipe provenance");
     for(int team:{1,3,2}) {
         Reset();objects[2].team=team;objects[2].rawCost=INT_MAX;
         mission.DeadObject(2,1,false,true);
@@ -87,6 +106,10 @@ int main() {
         mission.ObjectKilled(2,1);mission.ObjectSniped(2,1);
         Check(objects[1].score==0 && objects[1].kills==0,"prediction death/snipe callbacks never change the shared score");
     }
+    Reset();mission=Strategy02();mission.m_KillLimit=1;objects[2].team=2;vrv::announcer::resultCalls=0;
+    mission.DeadObject(2,1,false,true);Check(vrv::announcer::resultCalls==1&&vrv::announcer::won,"local kill-limit victory reaches cosmetic result without changing scoring");
+    Reset();mission=Strategy02();mission.m_KillLimit=1;objects[3].player=true;objects[3].team=2;vrv::announcer::resultCalls=0;
+    mission.DeadObject(2,3,false,true);Check(vrv::announcer::resultCalls==1&&!vrv::announcer::won,"enemy kill-limit victory reports local defeat independently of score calculation");
     std::printf("%s: %d production Strategy scoring checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

@@ -1,0 +1,549 @@
+// The hitmarker in the game (Hitmarker.h, T-551): the hits the local player
+// deals, measured on the victim's hull the turn after the engine applied
+// them, and the X around the reticle their classes show.
+//
+// The engine's only damage event is the pre-damage callback: it runs before
+// armour and shields, so a hit there is not proof of lost hull. Each one is
+// noted with the victim's hull at that moment; the next turn reads the hull
+// again and only a measured loss makes a mark. A kill the engine reports
+// (ObjectKilled) outranks the measurement and needs no hull of its own.
+//
+// Presentation only: nothing here changes damage, orders or the simulation,
+// and a saved game carries none of it.
+#include <ScriptUtils.h>
+#include <Windows.h>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <string>
+#include <vector>
+#include "CrosshairSize.h"
+#include "GamePrefs.h"
+#include "GamePrefsHost.h"
+#include "IFaceText.h"
+#include "MapUtils.h"
+#include "HitmarkerHost.h"
+#include "CombatEvents.h"
+#include "LocalSoundPool.h"
+#include "ProfilePath.h"
+#include "SatelliteRtsHost.h"
+#include "VrvLog.h"
+#include "WorkshopBootstrap.h"
+
+namespace vrv { namespace hitmarker {
+void ResetEditor();
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct State
+{
+	Settings settings;
+	Style presented,rendered;
+	bool renderedValid=false;
+	// Catalog remembers weapons seen before a delayed projectile lands.
+	struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
+	std::map<std::string,Weapon> catalog;
+	struct Impact {int owner=0;std::string ordnance;double at=0;};
+	std::map<int,Impact> impacts;
+	double catalogTime=-1;
+	DamageTracker damage;
+	Timeline timeline;
+	bool previewing = false; // a class shown from the settings page, no damage
+	bool previewPinned=false;
+	float previewX=0,previewY=0;
+	bool started = false;
+	bool ready = false;        // its cfg is mounted (else nothing can be shown)
+	bool stale = false;        // the files are of other settings
+	bool suppressed = false;   // a network game was told once why no mark shows
+	bool offLogged = false;
+	int generation = 0;
+	std::string root;          // the window now: |VrvHitmark<generation>
+	std::string shown;         // the frame's control lit now
+	float scale = 2.0f;
+	int reticleHalf = 16;
+	int renderedSide = 0; // logical control size; editor samples may shrink to fit
+	bool soundMissing[kKIND_COUNT] = {};
+    int soundNotes[kKIND_COUNT]={};
+	std::vector<audio::Clip> localSounds;audio::Pools soundPools;
+	double lastSound = -1000.0;
+	Kind lastSoundKind = kNONE;
+};
+State &S() { static State s; return s; }
+
+std::string ReadAll(const fs::path &Path)
+{
+	std::ifstream in(Path, std::ios::binary);
+	return in ? std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) : std::string();
+}
+
+// The reticle the mission draws: the crosshair size the game started with
+// (CrosshairSize.h; the reticles are made for the next start).
+int MissionReticlePercent()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) return 100;
+	const std::string text = ReadAll(fs::path(profile) / L"VRV-crosshair.txt");
+	int pack = 0, size = vrv::crosshair::kSIZE_OWN;
+	if(!vrv::crosshair::ParseSettings(text, pack, size)) return 100;
+	return vrv::crosshair::Percent(size);
+}
+
+// A setting's value: the profile's, else the table's own (GamePrefs.h).
+float Val(const gameprefs::Values &Values, const char *Key, float Fallback)
+{
+	const int line = gameprefs::LineOf(Key);
+	return (line < 0) ? Fallback : gameprefs::ValueOf(Values, line);
+}
+
+void Hide()
+{
+	State &s = S();
+	if(!s.ready) return;
+	if(!s.shown.empty()) { IFace_Deactivate(s.shown.c_str()); s.shown.clear(); }
+	if(!s.root.empty() && IFace_IsActive(s.root.c_str())) IFace_Deactivate(s.root.c_str());
+}
+// The cfg makes every frame's control visible; the window shows one at a
+// time, so they are all hidden once, when its files are in place.
+void HideFrames()
+{
+	State &s = S();
+	if(s.ready && !s.root.empty())
+		for(int k = 0; k < kKIND_COUNT; ++k)
+			for(int f = 0; f < FrameCount(s.rendered); ++f)
+			{
+				const std::string name = s.root + "." + FrameControl((Kind)k, f);
+				IFace_Deactivate(name.c_str());
+			}
+	s.shown.clear();
+}
+
+void Show()
+{
+	State &s = S();
+	int frame = 0;
+	if(!s.ready || (s.previewPinned && s.stale) || !(s.settings.enabled || s.previewing) || IFace_GetInteger("options.entered") != 0 || vrv::satrts::IsSatelliteActive() ||
+		!FrameAt(s.timeline, GetTime(), s.presented, frame))
+	{
+		// Retain the last trigger's motion phase through the short invisible
+		// gap between shots. FrameAt still gives every flash a finite lifetime.
+		s.previewing = false;
+		Hide();
+		return;
+	}
+	if(s.root.empty()) return;
+	float x=0,y=0;
+	if(s.previewing && s.previewPinned){x=s.previewX;y=s.previewY;}
+	else if(!Vrv185GetReticleScreenPosition(x,y)) {Hide();return;}
+	const int half=s.renderedSide>0?static_cast<int>(s.renderedSide*s.scale+.5f)/2:BoxPixels(WithStyle(s.settings,s.rendered),s.reticleHalf,s.scale)/2;
+	if(!Vrv185IFaceSetPosition(s.root.c_str(),static_cast<int>(std::floor(x+0.5f))-half,
+		static_cast<int>(std::floor(y+0.5f))-half)) {Hide();return;}
+	const std::string name = s.root + "." + FrameControl(s.timeline.kind, frame);
+	if(name == s.shown) return;
+	if(!IFace_IsActive(s.root.c_str())) {
+		IFace_Activate(s.root.c_str());
+		// Parent activation can activate its children. Hide them afterwards,
+		// then enable exactly the requested class and frame.
+		HideFrames();
+	}
+	if(!s.shown.empty()) IFace_Deactivate(s.shown.c_str());
+	IFace_Activate(name.c_str());
+	s.shown = name;
+}
+void FollowReticle() {if(S().started && S().timeline.kind!=kNONE) Show();}
+
+void Play(Kind Which)
+{
+	State &s = S();
+	if(!s.settings.sounds || (s.settings.volume <= 0)) return;
+	const double now = GetTime();
+	// A rapid-fire stream of hits is one stream of marks: a lower mark's
+	// sound does not cut a better one just heard, and a hit right after a
+	// hit stays quiet.
+	if(((now - s.lastSound) < kSOUND_REPEAT) && (Which <= s.lastSoundKind)) return;
+	const int index = (int)Which;
+	const audio::Clip*clip=s.soundPools.Find(std::string("@")+SoundId(Which),s.localSounds,true);
+	const std::string file = clip?clip->name:SoundFile(Which);
+    if(!clip && s.soundPools.groups.count(SoundId(Which))) {
+        if(s.soundNotes[index]++<3)VrvLog("Hitmarker audio: no playable local %s clip",SoundId(Which));
+        return;
+    }
+    if(DoesFileExist(file.c_str())) {
+        const auto handle=StartAudio2D2(file.c_str(), Volume(Which, s.settings.volume), 0.0f, clip?static_cast<float>(clip->rate):44100.0f, false, false, false, true);
+        if(s.soundNotes[index]++<3)VrvLog("Hitmarker audio: %s -> %s at %d Hz (%s)",SoundId(Which),file.c_str(),clip?clip->rate:44100,handle?"started":"failed");
+        if(!handle)return;
+    }
+	else if(!s.soundMissing[index])
+	{
+		s.soundMissing[index] = true;
+		VrvLog("Hitmarker: no %s among the game's files; %s stays silent", file.c_str(), SoundId(Which));
+	}
+	s.lastSound = now;
+	s.lastSoundKind = Which;
+}
+
+// The player's own craft or person (the local player's), never an ally's.
+bool LocalOwner(int Owner)
+{
+	if(!Owner) return false;
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle me = GetPlayerHandle(team);
+	if(Owner == me) return true;
+	if(GetTeamNum(Owner) != team) return false;
+	return IsPlayer(Owner) != 0;
+}
+
+bool Hostile(int Owner, int Victim)
+{
+	if(!Owner || !Victim || (Owner == Victim)) return false;
+	const int mine = GetTeamNum(Owner), theirs = GetTeamNum(Victim);
+	if(!mine || !theirs || (mine == theirs)) return false;
+	return !IsTeamAllied(mine, theirs);
+}
+bool TargetEnabled(int Victim)
+{
+	char cls[64]="";
+	GetObjInfo(Victim,Get_GOClass,cls);
+	return S().settings.targets[TargetOf(IsPerson(Victim),IsBuilding(Victim),IsCraftButNotPerson(Victim),cls)];
+}
+
+// The marks are local presentation only, and the settings keep them off in
+// a network game: a mark would confirm damage the player cannot see (an
+// enemy behind a hill, a hit past the fog). Local IA and local MPI (not
+// networked) keep them.
+bool Allowed()
+{
+	State &s = S();
+	if(IsNetworkOn())
+	{
+		if(!s.suppressed) { s.suppressed = true; VrvLog("Hitmarker: a network game: marks stay off (they would confirm damage out of sight)"); }
+		return false;
+	}
+	return true;
+}
+
+void Note(const char *What, Kind K, int Victims)
+{
+	State &s = S();
+	VrvLog("Hitmarker: %s %s, %d victim(s), reticle %d units, scale %.2f%s", What,
+		(K == kKILL) ? "kill" : (K == kHEAVY) ? "heavy hit" : "hit", Victims, s.reticleHalf * 2, s.scale,
+		s.settings.enabled ? "" : " (marks are off)");
+}
+// A hit's contribution to the log: only the first few, so that a minigun
+// does not fill VRV.log; heavy hits and kills always do.
+int g_NormalNotes = 0;
+void NoteHit(Kind K, int Victims)
+{
+	if((K == kNORMAL) && (++g_NormalNotes > 3)) return;
+	Note("shown:", K, Victims);
+}
+
+void Rebuild();
+bool PrepareStyle(const Style&style)
+{
+	State&s=S();s.presented=style;
+	const int natural=BoxSideUnits(WithStyle(s.settings,style),s.reticleHalf,s.scale);
+	const int side=s.previewPinned?(std::min)(natural,180):natural;
+	if(!s.renderedValid || !SameStyle(style,s.rendered) || s.renderedSide!=side)s.stale=true;
+	if(s.stale)Rebuild();
+	return !s.stale && s.ready && s.renderedValid && s.renderedSide==side && SameStyle(style,s.rendered);
+}
+
+void CatalogWeapons(int owner)
+{
+	if(!owner)return;
+	State&s=S();
+	for(int slot=0;slot<5;++slot) {
+		char odf[64]={},ord[64]={},category[64]={};
+		if(!GetObjInfo(owner,static_cast<ObjectInfoType>(Get_Weapon0ODF+slot),odf))continue;
+		const std::string id=WeaponKey(odf);if(id.empty() || s.catalog.count(id) || s.catalog.size()>=128)continue;
+		GetODFStringInherited(odf,"WeaponClass","ordName",ord,sizeof(ord),"WeaponClass");
+		GetODFStringInherited(odf,"WeaponClass","wpnCategory",category,sizeof(category),"WeaponClass");
+		s.catalog[id]={id,WeaponKey(ord),WeaponCategory(category)};
+		VrvLog("Hitmarker weapon: %s ord=%s category=%s",id.c_str(),WeaponKey(ord).c_str(),WeaponKeys[WeaponCategory(category)]);
+	}
+}
+State::Weapon WeaponForOrdnance(const std::string&id)
+{
+	State&s=S();
+	if(id.empty())return {};
+	// Read the source's ODF, never the currently selected weapon mask.
+	// A rocket can arrive after the player changes weapons.
+	State::Weapon match;int matches=0;
+	for(const auto&entry:s.catalog)if(entry.second.ordnance==id || entry.first==id){match=entry.second;++matches;}
+	if(matches==1)return match;
+	// Ambiguous shared ordnance has no provable individual weapon profile.
+	if(matches>1){WeaponKind cat=match.category;for(const auto&e:s.catalog)if(e.second.ordnance==id && e.second.category!=cat)return {};return {"","",cat};}
+	return {};
+}
+State::Weapon DamageWeapon(int owner,int source)
+{
+	CatalogWeapons(owner);char odf[64]={};
+	return source && GetObjInfo(source,Get_ODF,odf)?WeaponForOrdnance(WeaponKey(odf)):State::Weapon();
+}
+State::Weapon WeaponAtDamage(int owner,int source,int victim)
+{
+	const auto direct=DamageWeapon(owner,source);
+	const auto it=S().impacts.find(victim);
+	State::Weapon witnessed;
+	if(it!=S().impacts.end()) {
+		// Exact same simulation instant, consumed once. Never infer a weapon
+		// from a stale previous impact or the player's current weapon mask.
+		if(it->second.owner==owner && std::abs(GetTime()-it->second.at)<0.0001)witnessed=WeaponForOrdnance(it->second.ordnance);
+		S().impacts.erase(it);
+	}
+	return direct.category!=UnknownWeapon || !direct.odf.empty()?direct:witnessed;
+}
+
+void Resolve()
+{
+	State &s = S();
+	for(const auto &hit : s.damage.pending)
+		if(hit.victim)
+		{
+			const int victim = hit.victim;
+			const bool exists = IsAround(victim);
+			s.damage.Resolve(victim, exists ? GetCurHealth(victim) : 0, exists);
+		}
+	const Kind best = s.damage.best;
+	const int victims = s.damage.confirmations;
+	s.damage.best = kNONE;
+	s.damage.confirmations = 0;
+	if(best == kNONE) return;
+	if(!Allowed() || !s.settings.enabled)
+	{
+		if(!s.settings.enabled && !s.offLogged) { s.offLogged = true; Note("readied, but off:", best, victims); }
+		return;
+	}
+	// A mark still on screen yields only to a better one. A hit refreshes a
+	// hit; a heavy hit replaces it; a kill is never cut short by a hit.
+	int frame = 0;
+	const Kind now = FrameAt(s.timeline, GetTime(), s.presented, frame) ? s.timeline.kind : kNONE;
+	if(!Accept(now, best))
+	{
+		if(now == kKILL) VrvLog("Hitmarker: %s while a kill's mark shows, kept", (best == kHEAVY) ? "a heavy hit" : "a hit");
+		return;
+	}
+	const Style style=ForWeapon(s.settings,s.damage.category,s.damage.weapon);
+	s.previewing=false;s.previewPinned=false;
+	if(!PrepareStyle(style))return;
+	Trigger(s.timeline, best, GetTime());
+	Show();
+	Play(best);
+	NoteHit(best, victims);
+}
+
+// The marks' files again for the settings now (the page changed a size, a
+// gap, a stroke or a colour): a new stream over the mission's, as the target
+// bars follow their view (WorkshopBootstrap FollowTargetView).
+void Rebuild()
+{
+	State &s = S();
+	s.stale = false;
+	if(!s.started) return;
+	const std::string root = "VrvHitmark" + std::to_string(s.generation + 1), cfg = "vrv_hitmark" + std::to_string(s.generation + 1) + ".cfg";
+	const int natural=BoxSideUnits(WithStyle(s.settings,s.presented),s.reticleHalf,s.scale);
+	const int side=s.previewPinned?(std::min)(natural,180):natural;
+	const auto files = Files(WithStyle(s.settings,s.presented), s.scale, s.reticleHalf, root, cfg,side);
+	if(!MountHitmarkerFiles(files, cfg, s.generation + 1))
+	{
+		VrvLog("Hitmarker: the files stay as they were (the runtime stream could not be mounted)");
+		s.stale=true;
+		return;
+	}
+	Hide();
+	IFace_Deactivate(("|" + root).c_str());
+	++s.generation;
+	s.root = "|" + root;
+	s.ready = true;
+	s.rendered=s.presented;s.renderedValid=true;
+	s.renderedSide=side;
+	HideFrames();
+	Hide();
+	s.shown.clear();
+	VrvLog("Hitmarker: the files made again, %s (reticle %d units, HUD scale %.2f)", cfg.c_str(), s.reticleHalf * 2, s.scale);
+}
+
+} // namespace
+
+Settings SettingsFromValues(const std::map<std::string, float> &Values)
+{
+	Settings s;
+	s.enabled = Val(Values, kKEY_ENABLED, 0.0f) != 0.0f;
+	s.size = (int)(Val(Values, kKEY_SIZE, 100.0f) + 0.5f);
+	s.gap = (int)(Val(Values, kKEY_GAP, 4.0f) + 0.5f);
+	s.stroke = (int)(Val(Values, kKEY_STROKE, 1.0f) + 0.5f);
+	s.colour[0] = (int)(Val(Values, kKEY_NORMAL, 0.0f) + 0.5f);
+	s.colour[1] = (int)(Val(Values, kKEY_HEAVY, 1.0f) + 0.5f);
+	s.colour[2] = (int)(Val(Values, kKEY_KILL, 2.0f) + 0.5f);
+	s.animate = Val(Values, kKEY_ANIMATE, 1.0f) != 0.0f;
+	s.sounds = Val(Values, kKEY_SOUNDS, 0.0f) != 0.0f;
+	s.volume = (int)(Val(Values, kKEY_VOLUME, 70.0f) + 0.5f);
+	for(int i=0;i<kTARGET_COUNT;++i) s.targets[i]=Val(Values,kTARGET_KEYS[i],1.0f)!=0;
+	const auto folder=vrv::profile::Folder();
+	if(!folder.empty()) {
+		const auto text=ReadAll(fs::path(folder)/L"VRV-hitmarkers.txt");
+		if(!text.empty() && !LoadStyles(text,s,s.profiles))VrvLog("Hitmarker: invalid extended settings; using base settings");
+	}
+	return Clamped(s);
+}
+
+Settings SettingsFromProfile()
+{
+	gameprefs::Values values;
+	const std::wstring profile = vrv::profile::Folder();
+	if(!profile.empty())
+	{
+		const fs::path path = fs::path(profile) / L"VRV-prefs.txt";
+		if(fs::exists(path)) gameprefs::Parse(ReadAll(path), values);
+	}
+	return SettingsFromValues(values);
+}
+
+int ReticlePercent()
+{
+	return MissionReticlePercent();
+}
+
+void Begin()
+{
+    if(GetCurWorld()!=0)return;
+	ResetEditor();
+	State &s = S();
+	s = State();
+	s.started = true;
+	Vrv185SetReticleDrawCallback(FollowReticle);
+	s.settings = SettingsFromProfile();
+    const auto soundFolder=fs::path(vrv::profile::Folder())/L"Announcer";
+    audio::Scan(soundFolder,s.localSounds,s.soundPools);
+    if(!s.localSounds.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
+	s.presented=s.rendered=s.settings;s.renderedValid=true;
+	s.scale = RuntimeHudScale();
+	if(!(s.scale > 0.0f)) s.scale = 2.0f;
+	s.reticleHalf = ReticleHalfUnits(MissionReticlePercent());
+	s.root = "|VrvHitmark";
+	// Indexed cfg bytes do not mean IFace controls survived a save/load.
+    // Always create a fresh generation on the first presentation/UI tick.
+    s.ready = false;
+    s.stale = true;
+	HideFrames();
+	Hide();
+	VrvLog("Hitmarker: %s; a %d-unit reticle, HUD scale %.2f; size %d%%, gap %d px, stroke %d, sounds %s at %d%%%s",
+		s.settings.enabled ? "on" : "off", s.reticleHalf * 2, s.scale, s.settings.size, s.settings.gap, s.settings.stroke,
+		s.settings.sounds ? "on" : "off", s.settings.volume, s.stale ? "; the files are made at the first UI tick" : "");
+}
+
+void SetSettings(const Settings &SettingsIn)
+{
+	State &s = S();
+	const Settings next = Clamped(SettingsIn);
+	bool filters=false;
+	for(int i=0;i<kTARGET_COUNT;++i) filters=filters || next.targets[i]!=s.settings.targets[i];
+	const bool files = !Same(next,s.settings);
+	s.settings = next;
+	s.offLogged = false;
+	if(files && s.started) {ResetEvidence();s.presented=next;s.stale=true;}
+	if(!next.enabled || filters) ResetEvidence();
+}
+
+const Settings &Current() { return S().settings; }
+
+void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source)
+{
+	if(GetCurWorld()==0) combat::Damage(Owner,Victim,Source,Value);
+	State &s = S();
+	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
+	if(!Allowed() || !s.settings.enabled) return;
+	// Observe all sources, even healing and blocked attacks, so a later
+	// attack cannot be charged to the preceding local player's shot.
+	const bool eligible=Value > 0.0f && LocalOwner(Owner) && Hostile(Owner, Victim) && TargetEnabled(Victim);
+	const auto weapon=eligible?WeaponAtDamage(Owner,Source,Victim):State::Weapon();
+	if(!eligible)s.impacts.erase(Victim);
+	s.damage.Observe(Victim, HpBefore, MaxHp,eligible,weapon.category,weapon.odf);
+}
+void ObserveOrdnance(int Owner,int Victim,const char*Ordnance)
+{
+	if(GetCurWorld()==0) combat::Ordnance(Owner,Victim,Ordnance);
+	State&s=S();if(!s.started || GetCurWorld()!=0 || !Victim || !s.settings.enabled || !Allowed())return;
+	s.impacts.erase(Victim);
+	const auto id=WeaponKey(Ordnance?Ordnance:"");
+	if(id.empty() || !LocalOwner(Owner) || !Hostile(Owner,Victim) || !TargetEnabled(Victim))return;
+	CatalogWeapons(Owner);
+	if(s.impacts.size()<64)s.impacts[Victim]={Owner,id,GetTime()};
+}
+
+void ObserveKill(int Victim, int Killer)
+{
+	State &s = S();
+	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
+	if(!Allowed() || !s.settings.enabled) return;
+	// The actual killer wins. Another attacker's kill cancels our pending
+	// interval rather than treating a vanished hull as local damage.
+	s.damage.Kill(Victim, LocalOwner(Killer) &&
+		(s.damage.Contains(Victim) || (Hostile(Killer, Victim) && TargetEnabled(Victim))));
+}
+
+void ForgetObject(int Victim)
+{
+	if(GetCurWorld() == 0) {S().damage.Forget(Victim);S().impacts.erase(Victim);}
+}
+
+void ResetEvidence()
+{
+	State &s = S();
+	s.damage = DamageTracker();
+	s.impacts.clear();
+	s.timeline = Timeline();
+	s.previewing = false;
+	s.previewPinned=false;
+	Hide();
+}
+
+void Turn()
+{
+	if(!S().started || (GetCurWorld() != 0)) return;
+	CatalogWeapons(GetPlayerHandle(GetLocalPlayerTeamNumber()));
+	Resolve();
+	S().impacts.clear();
+	Show();
+}
+
+void Update()
+{
+	State &s = S();
+	if(!s.started || (GetCurWorld() != 0)) return;
+	EditorUpdate();
+	if(IFace_GetInteger("options.entered") != 0) { Hide(); return; }
+	if(s.stale) Rebuild();
+	if(s.started) Show();
+}
+
+void Preview(Kind Which)
+{
+	State &s = S();
+	if(!s.started || (Which == kNONE)) return;
+	// Shown even while the marks are off: the page's preview is a look at
+	// what turning them on gives, and it changes nothing in the profile.
+	s.previewing = true;
+	s.previewPinned=false;
+	if(!PrepareStyle(s.settings))return;
+	Trigger(s.timeline, Which, GetTime());
+	Show();
+	Play(Which);
+	VrvLog("Hitmarker: preview %s", SoundId(Which));
+}
+
+void Release()
+{
+	State &s = S();
+	EditorHide();
+	Vrv185SetReticleDrawCallback(nullptr);
+	Hide();
+	s = State();
+}
+
+#include "HitmarkerEditor.inc"
+
+} }

@@ -15,3 +15,21 @@ changing the trampoline, callback, compiler flags, or its tests.
   dispatch; preserve register/FP state, removal and repeated installation.
 - Fixture success is separate from an owner's physical-key gameplay verdict.
   Identify the installed DLLs/configuration before attributing a recurrence.
+
+# Player hotkeys
+
+Every key VRV adds for a player gets a row in `$Hotkeys`
+(`tools/New-InstantPages.ps1`), which makes the Hotkeys page (Esc > Play >
+Hotkeys >> and the main menu's Options), and in the Hotkeys table of
+`docs/CONTROLS.md`. `Test-EscapeMenu.ps1` fails when the two differ.
+
+# Distribution output hygiene
+
+Prevent obsolete generated packages from accumulating in `dist/`. Keep the
+current Workshop payload, ZIP/checksum and publisher handoff, plus at most
+one previous publisher generation for rollback. A fixed development preview
+may be replaced in place. The publisher must clean its partial staging tree
+on success and failure and remove orphan publisher stages under its exclusive
+lease. Cleanup is limited to recognized producer-owned names beneath the
+resolved `dist/staging` and `dist/archive` directories; reject links and leave
+unclassified user files alone. Exercise this with `tools/Test-WorkshopOutputs.ps1`.

@@ -27,6 +27,39 @@ static int commandRegistrations;
 // The byte-buffer fixture has no engine object registry. Physics/native
 // snapshot behavior is executed separately by EnginePhysicsTests.
 void UnitOrders::UpdateNativeJetSave(int) {}
+int GetCurWorld() { return 0; }
+#ifndef Get_GOClass
+constexpr int Get_GOClass = 0;
+#endif
+bool GetAllGameObjectHandles(size_t &count, Handle *handles);
+bool IsAround(Handle);
+bool IsAlive2(Handle);
+int GetTeamNum(Handle);
+bool IsPowered(Handle);
+bool GetObjInfo(Handle, int, char*);
+
+#include "ComBunkerToggle.h"
+
+static bool friendlyPoweredTerminal=false;
+inline bool GetAllGameObjectHandles(size_t &count, Handle *handles) { count = friendlyPoweredTerminal?1:0; if(count&&handles)handles[0]=901; return true; }
+inline bool IsAround(Handle h) { return friendlyPoweredTerminal&&h==901; }
+inline bool IsAlive2(Handle h) { return IsAround(h); }
+inline int GetTeamNum(Handle h) { return IsAround(h)?1:0; }
+inline bool IsPowered(Handle h) { return IsAround(h); }
+inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;strcpy_s(out,64,"CLASS_COMMBUNKER");return true; }
+
+namespace vrv {
+namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
+namespace satrts {
+static SelectionController s_stubGroups;
+inline SelectionController &Groups() { return s_stubGroups; }
+inline void SetPreferenceReader(float (*)(const char *)) {}
+static bool satelliteActive=false;static int satelliteExits=0,satelliteEnters=0;
+inline bool IsSatelliteActive() { return satelliteActive; }
+inline bool ExitSatellite(){++satelliteExits;satelliteActive=false;return true;}
+inline bool EnterSatellite(){++satelliteEnters;satelliteActive=true;return true;}
+}
+}
 static std::set<std::string> activeControls;
 bool IsNetworkOn() { return network; }
 static bool CanUseTacticalInput() { return !network || (server && players==1); }
@@ -69,7 +102,8 @@ bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int
 bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTurn,MAX_TRUCKS) : Write(m_OrderTurn,MAX_TRUCKS); }
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
-bool UnitOrders::NativeCommandKey(int) {return false;}
+static bool customKey4=false;static int forwardedKey4=0;
+bool UnitOrders::NativeCommandKey(int key) {if(key==4){++forwardedKey4;return customKey4;}return false;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
 void UnitOrders::UpdateCommandPanel(bool UiEvent) {if(UiEvent) ++panelRefreshes;}
 void UnitOrders::FollowAimed(int) {}
@@ -87,6 +121,30 @@ static int wheelOpen=-1; // EditorWheel.h: the last editor state the UI tick gav
 namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wheelOpen=editorOpen?1:0; } } }
 static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI tick gave the Mirror and Shape tabs
 namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
+static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the live brush's hook out
+namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } } }
+#include "HudTuner.h"
+static int hudBegins=0,hudKey=-1,hudKeys=-1,hudOpenRequests=0; // HudTunerHost.h: what the UI tick gave the HUD layout panel
+namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
+    static void ShowAfterEscape() { ++hudOpenRequests; }
+    static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
+static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and the scoreboard's switches
+namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
+static int crosshairBegins=0,crosshairUpdates=0; // CrosshairHost.h: the crosshair pack for the next start
+namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; } static void Update() { ++crosshairUpdates; } } }
+static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its window (Hitmarker.h)
+namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
+static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
+namespace vrv { namespace announcer {
+static void Begin(){++announcerBegins;}static void Update(){++announcerUpdates;}static void Release(){++announcerReleases;}
+} }
+static int extrasBegins=0,extrasUpdates=0; // ExtrasHost.h: the extras for the next start
+static int killfeedBegins=0,killfeedUpdates=0,killfeedReleases=0;
+namespace vrv { namespace killfeed {
+static void Begin(){++killfeedBegins;}static void Update(){++killfeedUpdates;}static void Release(){++killfeedReleases;}
+} }
+namespace vrv { namespace extras { static void Begin() { ++extrasBegins; } static void Update() { ++extrasUpdates; } } }
+static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
@@ -101,7 +159,7 @@ template<size_t N> static void MenuEvent(UnitOrders &u,const MenuOperation (&ope
     u.RefreshEscape();
 }
 static bool OnlyPage(const char *name) {
-    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
+    for(const auto *page:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover","|NoPauseGame","|VrvEscapeNetwork"})
         if(activeControls.count(page)!=(strcmp(page,name)==0)) return false;
     return true;
 }
@@ -114,6 +172,27 @@ static void Poll(UnitOrders &u) {
 }
 static void ClearFile() { wchar_t path[1100]; VrvPreferences::Path(path,_countof(path)); _wremove(path); menu.clear(); }
 int main(int argc,char **argv) {
+    {
+        UnitOrders ui;friendlyPoweredTerminal=true;
+        const int oldEnters=vrv::satrts::satelliteEnters,oldRefreshes=panelRefreshes;
+        const auto oldCommands=consoleCommands;
+        for(int mode:{0,1,2}){
+            ui.m_PanelMode=mode;vrv::satrts::satelliteActive=false;
+            consoleCommands.clear();const int forwarded=forwardedKey4;
+            ui.EscapeCommand(CalcCRC("script.vrv.tactical.key4"));
+            Check(vrv::satrts::satelliteEnters==oldEnters&&!vrv::satrts::satelliteActive,"native factory, Hold and member4 never enter Satellite even with a powered terminal");
+            Check(forwardedKey4==forwarded+1&&consoleCommands.size()==1&&consoleCommands[0]=="control.command.item4.trigger","actual FPS row4 reaches native command forwarding exactly once");
+        }
+        customKey4=true;consoleCommands.clear();ui.m_PanelMode=128;
+        ui.EscapeCommand(CalcCRC("script.vrv.tactical.key4"));
+        Check(consoleCommands.empty()&&vrv::satrts::satelliteEnters==oldEnters,"AutoDeploy handler retains its custom row4 without native double dispatch or Satellite entry");
+        customKey4=false;friendlyPoweredTerminal=false;forwardedKey4=0;
+        panelRefreshes=oldRefreshes;consoleCommands=oldCommands;
+    }
+    {UnitOrders sat;const int previousExits=vrv::satrts::satelliteExits,previousPanelKeys=panelKeyCalls,previousRefreshes=panelRefreshes;const auto previousCommands=consoleCommands;
+     vrv::satrts::satelliteActive=true;sat.m_PanelMode=128;
+     sat.EscapeCommand(CalcCRC("script.vrv.tactical.key4"));
+     Check(vrv::satrts::satelliteExits==previousExits+1&&panelKeyCalls==previousPanelKeys,"actual Key4 command exits Satellite even when an FPS panel owns slot4");vrv::satrts::satelliteActive=false;panelRefreshes=previousRefreshes;panelKeyCalls=previousPanelKeys;consoleCommands=previousCommands;}
     {
         struct GuardedHover { HoverAces hover; unsigned int after[2]; } guard;
         guard.after[0]=0x13579bdu; guard.after[1]=0x2468aceu;
@@ -132,6 +211,30 @@ int main(int argc,char **argv) {
         Check(OnlyPage("|VrvEscapeScreen"),"generated Play Screen button opens the screen effects page exclusively");
         MenuEvent(ui,screenBack);
         Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeScreen"),"generated Screen Back restores Play and its Aces block");
+        MenuEvent(ui,navScreen);
+        const int openRequests=hudOpenRequests;
+        consoleCommands.clear();
+        MenuEvent(ui,screenPrefs);
+        Check(hudOpenRequests==openRequests+1 && consoleCommands.size()==1 && consoleCommands[0]=="mission.resume",
+            "generated settings entry requests the Ctrl+. panel and resumes from Esc");
+        // T-499: VRV Screen's Crosshair >> opens VRV Crosshair, its << Screen VRV Screen again, its << Play the Play page.
+        MenuEvent(ui,navScreen); MenuEvent(ui,screenCrosshair);
+        Check(OnlyPage("|VrvEscapeCrosshair"),"generated Screen Crosshair button opens the crosshair page exclusively");
+        MenuEvent(ui,crosshairScreen);
+        Check(OnlyPage("|VrvEscapeScreen"),"generated Crosshair Screen button opens the screen effects page again");
+        MenuEvent(ui,screenCrosshair); MenuEvent(ui,crosshairBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeCrosshair"),"generated Crosshair Back restores Play and its Aces block");
+        // T-497: VRV Screen's Extras >> opens VRV Extras, its << Screen VRV Screen again, its << Play the Play page.
+        MenuEvent(ui,navScreen); MenuEvent(ui,screenExtras);
+        Check(OnlyPage("|VrvEscapeExtras"),"generated Screen Extras button opens the extras page exclusively");
+        MenuEvent(ui,extrasScreen);
+        Check(OnlyPage("|VrvEscapeScreen"),"generated Extras Screen button opens the screen effects page again");
+        MenuEvent(ui,screenExtras); MenuEvent(ui,extrasBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeExtras"),"generated Extras Back restores Play and its Aces block");
+        MenuEvent(ui,navKeys);
+        Check(OnlyPage("|VrvEscapeKeys"),"generated Play Hotkeys button opens the hotkeys page exclusively");
+        MenuEvent(ui,keysBack);
+        Check(activeControls.count("|EscapePlay")&&activeControls.count("|VrvEscapeAces")&&!activeControls.count("|VrvEscapeKeys"),"generated Hotkeys Back restores Play and its Aces block");
         MenuEvent(ui,navOrders);
         Check(OnlyPage("|VrvEscapeOrders"),"generated Play Orders button selects Orders exclusively after observer refresh");
         // Model the second click already queued while the old page was active.
@@ -238,6 +341,37 @@ int main(int argc,char **argv) {
         menu.clear();
     }
     {
+        // The HUD layout panel (T-468, HudTunerHost.h) sees Ctrl+. in front of the game, network games too:
+        // what it changes is this player's screen only.
+        UnitOrders ui; menu["options.entered"]=0; activeControls.clear(); memset(jetKeys,0,sizeof(jetKeys)); hudKey=-1;
+        ui.RefreshEscape();
+        Check(hudKey==0,"no keys, no Ctrl+.");
+        {
+            // T-501: the boxes' switches at every UI tick, network games too (the scoreboard is theirs).
+            const int before=boxUpdates,crosshairBefore=crosshairUpdates,extrasBefore=extrasUpdates,annBefore=announcerUpdates,feedBefore=killfeedUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            Check(announcerUpdates==annBefore+2,"announcer presentation advances in both local and network UI ticks");
+            Check(killfeedUpdates==feedBefore+2,"independent Killfeed presentation advances in local and network UI ticks");
+            Check(boxUpdates==before+2,"the UI tick takes the objective box's and the scoreboard's switches, network games too");
+            Check(crosshairUpdates==crosshairBefore+2,"the UI tick takes the crosshair pack (T-499), network games too");
+            Check(extrasUpdates==extrasBefore+2,"the UI tick takes the extras (T-497), network games too");
+        }
+        jetKeys[0x11]=jetKeys[0xBE]=0x8000; ui.RefreshEscape();
+        Check(hudKey==1,"Ctrl+. reaches the HUD layout panel");
+        network=true; ui.RefreshEscape(); network=false;
+        Check(hudKey==1,"a network game keeps Ctrl+. for the panel");
+        gameForeground=false; ui.RefreshEscape(); gameForeground=true;
+        Check(hudKey==0,"Ctrl+. in another window is not the game's");
+        jetKeys[0x11]=0; ui.RefreshEscape();
+        Check(hudKey==0,"a lone . is not Ctrl+.");
+        memset(jetKeys,0,sizeof(jetKeys)); ui.RefreshEscape();
+        Check(hudKeys==0,"no panel keys held");
+        jetKeys[0x26]=jetKeys[0x28]=jetKeys[0x25]=jetKeys[0x27]=jetKeys[0x0D]=jetKeys[0x08]=0x8000; ui.RefreshEscape();
+        Check(hudKeys==63,"the arrows, Enter and Backspace reach the panel");
+        gameForeground=false; ui.RefreshEscape(); gameForeground=true;
+        Check(hudKeys==0,"keys in another window are not the panel's");
+        memset(jetKeys,0,sizeof(jetKeys)); menu.clear();
+    }
+    {
         // The editor's Sun and Light & Fog windows (T-460, EditorEnvironment.h): VRV's sliders' variables go to
         // the engine as commands, only after the first look, only what changed, only while VRV's tabs exist.
         using namespace vrv::editorenv;
@@ -278,6 +412,33 @@ int main(int argc,char **argv) {
         menu["vrv.editor.sun.speed"]=900; menu["vrv.editor.sun.angle"]=400; ui.RefreshEscape();
         Check(consoleCommands.size()==12 && consoleCommands[10]=="sun.period 1.0000" && consoleCommands[11]=="sun.angle 0.9972",
             "speed and place stop at their edges: 360 degrees an hour, 359 degrees");
+        // The Weather window (T-453): the rain, splat, dome, reflection, sprite and star names 2.0.206.10's
+        // editor binds and 185 keeps behind the console, each with the arity docs/iface/FUNCTIONS.md measured.
+        menu["vrv.editor.rain.cut"]=900; ui.RefreshEscape();
+        Check(consoleCommands.size()==13 && consoleCommands[12]=="rain.cutDist 900",
+            "the rain's far distance is one number");
+        menu["vrv.editor.rain.red"]=10; menu["vrv.editor.rain.green"]=20; menu["vrv.editor.rain.blue"]=30; ui.RefreshEscape();
+        Check(consoleCommands.size()==14 && consoleCommands[13]=="rain.domeColor 10 20 30",
+            "the rain's colour is three numbers, one command");
+        menu["vrv.editor.splat.ground.green"]=7; ui.RefreshEscape();
+        Check(consoleCommands.size()==15 && consoleCommands[14]=="splat.ground.color 100 7 100",
+            "a ground splat's colour is three numbers");
+        menu["vrv.editor.dome.blue"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==16 && consoleCommands[15]=="dome.ambient 100 100 0",
+            "the dome's ambient light is three numbers");
+        menu["vrv.editor.chrome.alpha"]=128; ui.RefreshEscape();
+        Check(consoleCommands.size()==17 && consoleCommands[16]=="chrome.color 100 100 100 128",
+            "the reflection is four numbers, as 2.0.206.10's own chrome.color 0 0 0 255");
+        menu["vrv.editor.sprites.azim"]=270; ui.RefreshEscape();
+        Check(consoleCommands.size()==18 && consoleCommands[17]=="sprites.azim 270","a sky sprite's turn is one number");
+        menu["vrv.editor.stars.distance"]=1500; ui.RefreshEscape();
+        Check(consoleCommands.size()==19 && consoleCommands[18]=="stars.distance 1500","the stars' distance is one number");
+        menu["vrv.editor.sky.tilesize"]=0; ui.RefreshEscape();
+        Check(consoleCommands.size()==20 && consoleCommands[19]=="sky.tileSize 1","the sky's tiling stops at one");
+        menu["editor.page"]=kWEATHER_PAGE;
+        activeControls.insert(kSUN_WINDOW); activeControls.insert(kAIR_WINDOW); activeControls.insert(kWEATHER_WINDOW); ui.RefreshEscape();
+        Check(!activeControls.count(kSUN_WINDOW) && !activeControls.count(kAIR_WINDOW) && activeControls.count(kWEATHER_WINDOW),
+            "the Weather tab's page keeps only the Weather window");
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     {
@@ -519,6 +680,14 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x51544E48 && restored.ApcTailFollows(),"HNTQ announces satellite waypoint and RTS group state and preserves the APC block");
+        if(originalTag==0x51544E48) {
+            bytes.clear();Check(restored.TransferWaypoints(false),"measure the independently tagged satellite waypoint and group tail");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x50544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old25;Check(old25.LoadTail(false)&&cursor==bytes.size(),
+                "HNTP reads its original layout without taking satellite waypoint bytes");
+        }
         Check(originalTag==0x50544E48 && restored.ApcTailFollows(),"HNTP announces scoped scout state and preserves the APC block");
         if(originalTag==0x50544E48) {
             bytes.clear();Check(restored.TransferScoutOrders(false),"measure the independently tagged scouting and movement tail");
@@ -750,6 +919,19 @@ int main(int argc,char **argv) {
     VrvPreferences::Defaults(global);
     Check(global[16]==HuntTactics::ADAPTIVE && global[9]==HealAll::MODE_BASE,
         "Defaults selects Hunt Adaptive and Heal All Base");
+    {
+        global[16]=HuntTactics::DESTROY;VrvPreferences::Store(global);VrvPreferences::Load(global);
+        Check(global[16]==HuntTactics::DESTROY,"Destroy persists as fourth Hunt preference");
+        UnitOrders source;Prime(source);Check(source.m_HuntMode==HuntTactics::DESTROY,"fresh session reads Destroy from the profile");
+        bytes.clear();Check(source.SaveTail(false),"HNTQ saves Destroy without a layout change");
+        global[16]=HuntTactics::GROUP;VrvPreferences::Store(global);
+        UnitOrders restored;cursor=0;Check(restored.LoadTail(false),"HNTQ restores Destroy");Prime(restored);
+        Check(restored.m_HuntMode==HuntTactics::DESTROY && menu["vrv.orders.huntmode"]==HuntTactics::DESTROY,
+            "saved Destroy overrides a different new-game profile on load/join");
+        global[16]=4;VrvPreferences::Store(global);VrvPreferences::Load(global);
+        Check(global[16]==HuntTactics::ADAPTIVE,"invalid fifth Hunt preference retains the established default");
+        VrvPreferences::Defaults(global);
+    }
     // Turret shares: 100 % by default; a profile from before New turrets
     // stored the old 50 % defaults, which become 100 %.
     Check(!strcmp(VrvPreferences::options[VrvPreferences::SECURE_SHARE].name,"vrv.orders.turretsecureshare") &&
@@ -901,7 +1083,23 @@ int main(int argc,char **argv) {
             VrvPreferences::ParseLimit("[UserPrefs]\r\n")==VrvPreferences::kGAME_FADE_LIMIT,"VRV's own LocalPrefs.ini reads as 5 %, the game's empty one as its own");
         memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
         Check(strstr(text,"MaxColorFade = 0.01\n")!=NULL,"0 % is the limit 0.01, never 0");
+        // The settings pages' start-up settings (GamePrefs.h, T-494) under the limit: each writer keeps the other's part.
+        _wremove(prefs);
+        Check(VrvPreferences::StoreStartup("ShowFPS = true\n",0.05f),"start-up settings make VRV's file");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(!strncmp(text,VrvPreferences::kLIMIT_MARK,strlen(VrvPreferences::kLIMIT_MARK)) && strstr(text,"MaxColorFade = 0.05\n") &&
+            strstr(text,"MaxColorFade = 0.05\n// VRV: Ctrl+. > Start-up, read as the game starts\nShowFPS = true\n"),"a new file has the limit the game found, then the start-up settings");
+        Check(VrvPreferences::StoreLimit(30),"the limit written again");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n// VRV: Ctrl+. > Start-up, read as the game starts\nShowFPS = true\n")!=NULL,"the limit keeps the start-up settings");
+        Check(VrvPreferences::StoreStartup("AudioMultiplier_WEAPON = 1.50\n",0.05f),"other start-up settings");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n") && strstr(text,"AudioMultiplier_WEAPON = 1.50\n") && !strstr(text,"ShowFPS"),"the start-up settings keep the limit and replace their own");
+        Check(VrvPreferences::StoreStartup("",0.05f),"no start-up settings");
+        memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
+        Check(strstr(text,"MaxColorFade = 0.30\n") && !strstr(text,"Start-up"),"none under the limit");
         _wfopen_s(&f,prefs,L"w"); fputs("[UserPrefs]\nMaxColorFade = 0.5\n",f); fclose(f);
+        Check(!VrvPreferences::StoreStartup("ShowFPS = true\n",0.05f),"the player's own LocalPrefs.ini takes no start-up settings");
         Check(!VrvPreferences::StoreLimit(80),"the player's own LocalPrefs.ini is never rewritten");
         memset(text,0,sizeof(text)); _wfopen_s(&f,prefs,L"r"); fread(text,1,sizeof(text)-1,f); fclose(f);
         Check(!strcmp(text,"[UserPrefs]\nMaxColorFade = 0.5\n"),"the player's own LocalPrefs.ini stays as it is");
@@ -939,7 +1137,11 @@ int main(int argc,char **argv) {
         Check(ScopeOf(74)==OptionScope::Team&&ScopeOf(77)==OptionScope::Team&&CanEdit(74,false,false),
             "ordinary teammates can edit their own Nav settings");
         bytes.clear();Check(nav.TransferScoutOrders(false),"measure the appended scouting block before corrupting a Nav setting");
-        const auto scoutBytes=bytes.size();bytes=saved;bytes[bytes.size()-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
+        const auto scoutBytes=bytes.size();
+        bytes.clear();Check(nav.TransferWaypoints(false),"measure the appended waypoints block before corrupting a Nav setting");
+        const auto waypointBytes=bytes.size();
+        const auto laserBytes=sizeof(int);
+        bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
         nav.m_ScoutPainted[1][0]=123;nav.m_ScoutPainted[2][0]=456;
@@ -951,7 +1153,7 @@ int main(int argc,char **argv) {
             "a join preserves independent scout ownership, cadence and pending forced movement");
         bytes=scoutSave;bytes.pop_back();cursor=0;UnitOrders shortScout;
         Check(!shortScout.LoadTail(false),"a truncated HNTP extension refuses the save");
-        bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
+        bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-laserBytes-waypointBytes-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
         Check(!badScout.LoadTail(false),"invalid negative forced-movement windows refuse the save");
         teamRules={};
     }

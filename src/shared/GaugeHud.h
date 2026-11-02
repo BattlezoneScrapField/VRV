@@ -1,5 +1,6 @@
 #ifndef VRV_GAUGE_HUD_H
 #define VRV_GAUGE_HUD_H
+#include "RuntimeData.h"
 #include "TargetHud.h"
 #include <cmath>
 #include <cstdio>
@@ -39,6 +40,19 @@
 // whole pixels at every scale the Options give (1.0 to 5.0 in steps of 0.5),
 // so nothing is rounded there. Its texture is as many pixels as the control,
 // each pixel's alpha the segment's share of it (4 x 4 samples).
+//
+// A HUD with bars of its own in place of the ring (BZ1 User Interface,
+// T-496: HullGauge and AmmoGauge, upright GAUGE controls in its StatusPanel,
+// bzgame_weapon.cfg) gets straight bands: the shield's right of the hull bar,
+// the jet's right of the ammo bar, 0.75 to 3.75 units out as by the ring, the
+// bar's height split in ten with a gap of 0.5 units at each split, the jet's
+// text under the panel. Lying bars at the bottom's middle (Horizontal Gauge,
+// Mirrored UI, T-504: the hull bar Size(-128, 5) left of the middle, the ammo
+// bar right of it) get lying bands above them, the box at the bottom's middle:
+// segment 1 of each band at the end where it stands by upright bars, the
+// jet's at its bar's empty end (the middle), the shield's at the full end,
+// the jet's text above its band's far end. (By the ring the bands stood on
+// Mirrored UI's radar.)
 namespace vrv { namespace hud {
 static const int kGAUGE_BOX_W = 260, kGAUGE_BOX_H = 120;
 static const double kRING_X = 121.5, kRING_Y = 75.25, kRING_RX = 68.5, kRING_RY = 38.625;
@@ -49,10 +63,87 @@ static const int kGAUGE_SEGMENTS = 10;
 static const double kGAUGE_SPLITS[kGAUGE_SEGMENTS + 1] = { 0.0, 9.8, 20.1, 30.0, 39.5, 48.8, 57.8, 66.2, 74.7, 82.6, 90.0 };
 static const double kGAUGE_GAP = 0.6;
 static const int kGAUGE_SAMPLES = 4;
+static const double kBAR_GAP = 0.5;
 static const char *const kJET_HUD_CFG = "vrv_jet_hud.cfg";
 static const char *const kSHIELD_HUD_CFG = "vrv_shield_hud.cfg";
 
 struct Point { double x, y; };
+
+// The HUD's own hull and ammo bars in units of the box, and its status
+// panel's bottom; across: lying bars, the box at the bottom's middle, each
+// bar empty at its right end where its Size is negative (fromRight).
+struct GaugeBars { Rect hull, ammo; int bottom; bool across, hullFromRight, ammoFromRight; };
+
+// The status panel's own bars, from the HUD's bzgame_weapon.cfg: false for
+// the game's (no bars, the ring) or a panel laid out another way.
+inline bool StatusBars(const std::string &Weapon, GaugeBars &Bars)
+{
+	using namespace vrv::runtime;
+	try
+	{
+		const std::string text = Join(Lines(Weapon));
+		const size_t panel = OnlyBlock(text, R"vrv(CreateControl\("StatusPanel",\s*"STATIC"\)\s*\{)vrv");
+		if(panel == std::string::npos) return false;
+		const size_t end = ClosingBrace(text, panel);
+		// A block's own lines, before its first child.
+		const auto own = [&](size_t open) { const size_t child = text.find("CreateControl(", open), close = ClosingBrace(text, open); return text.substr(open, ((child < close) ? child : close) - open); };
+		const std::regex corner(R"vrv(Geom(etry)?\(\s*"RIGHT",\s*"BOTTOM"\s*\))vrv"), middle(R"vrv(Geom(etry)?\(\s*"HCENTRE",\s*"BOTTOM"\s*\))vrv"),
+			geom(R"vrv(Geom(etry)?\()vrv"), bottom(R"vrv(Geom(etry)?\(\s*"BOTTOM"\s*\))vrv"), lying(R"vrv(Orientation\(\s*"HORIZONTAL"\s*\))vrv");
+		int px = 0, py = 0, pw = 0, ph = 0;
+		if(!OwnPair(text, panel, "Pos", px, py) || !OwnPair(text, panel, "Size", pw, ph)) return false;
+		Bars.across = std::regex_search(own(panel), middle);
+		if(!Bars.across && !std::regex_search(own(panel), corner)) return false;
+		// The panel's top left in the box: centred in it, or at its corner.
+		if(Bars.across && (kGAUGE_BOX_W - pw) % 2) return false;
+		const int left = Bars.across ? (kGAUGE_BOX_W - pw) / 2 + px : kGAUGE_BOX_W + px - pw, top = kGAUGE_BOX_H + py - ph;
+		Rect *bars[2] = { &Bars.hull, &Bars.ammo };
+		bool *fromRight[2] = { &Bars.hullFromRight, &Bars.ammoFromRight };
+		const char *names[2] = { "HullGauge", "AmmoGauge" };
+		for(int b = 0; b < 2; ++b)
+		{
+			const size_t gauge = OnlyBlock(text, std::string("CreateControl\\(\"") + names[b] + "\",\\s*\"GAUGE\"\\)\\s*\\{", panel, end);
+			if(gauge == std::string::npos || !OwnPair(text, gauge, "Pos", bars[b]->x, bars[b]->y) || !OwnPair(text, gauge, "Size", bars[b]->w, bars[b]->h)) return false;
+			*fromRight[b] = false;
+			if(Bars.across)
+			{
+				// At the panel's bottom, Pos up from there; a negative width
+				// reaches left of Pos.
+				const std::string mine = own(gauge);
+				if(!std::regex_search(mine, bottom) || !std::regex_search(mine, lying)) return false;
+				if(bars[b]->w < 0) { bars[b]->x += bars[b]->w; bars[b]->w = -bars[b]->w; *fromRight[b] = true; }
+				bars[b]->x += left;
+				bars[b]->y += top + ph - bars[b]->h;
+				if(bars[b]->x < 0 || bars[b]->w <= 0 || bars[b]->h <= 0 || bars[b]->x + bars[b]->w > kGAUGE_BOX_W ||
+					bars[b]->y - kBAND_TO - 12.0 < 0.0 || bars[b]->y + bars[b]->h > kGAUGE_BOX_H) return false;
+				continue;
+			}
+			if(std::regex_search(own(gauge), geom)) return false;
+			bars[b]->x += left;
+			bars[b]->y += top;
+			if(bars[b]->x < 0 || bars[b]->y < 0 || bars[b]->w <= 0 || bars[b]->h <= 0 || bars[b]->x + bars[b]->w + kBAND_TO + 1.0 > kGAUGE_BOX_W ||
+				bars[b]->y + bars[b]->h > kGAUGE_BOX_H) return false;
+		}
+		Bars.bottom = kGAUGE_BOX_H + py;
+		return Bars.bottom >= 0 && Bars.bottom <= kGAUGE_BOX_H;
+	}
+	catch(const std::exception &) { return false; }
+}
+
+// A straight band's segment K (0 at the bottom) right of Bar: its outline.
+inline std::vector<Point> BarSegment(const Rect &Bar, int K)
+{
+	const double x0 = Bar.x + Bar.w + kBAND_FROM, x1 = Bar.x + Bar.w + kBAND_TO, step = (double)Bar.h / kGAUGE_SEGMENTS;
+	const double bottom = Bar.y + Bar.h - K * step - kBAR_GAP, top = Bar.y + Bar.h - (K + 1) * step + kBAR_GAP;
+	return { { x0, top }, { x1, top }, { x1, bottom }, { x0, bottom } };
+}
+
+// A lying band's segment K (0 at the bar's empty end) above Bar: its outline.
+inline std::vector<Point> AcrossSegment(const Rect &Bar, bool FromRight, int K)
+{
+	const double step = (double)Bar.w / kGAUGE_SEGMENTS, top = Bar.y - kBAND_TO, bottom = Bar.y - kBAND_FROM;
+	const double at = FromRight ? Bar.x + Bar.w - (K + 1) * step : Bar.x + K * step, x0 = at + kBAR_GAP, x1 = at + step - kBAR_GAP;
+	return { { x0, top }, { x1, top }, { x1, bottom }, { x0, bottom } };
+}
 
 // An arc's outer edge at T degrees (Edge: kAMMO_EDGE or kHULL_EDGE), in
 // units of the box.
@@ -146,8 +237,9 @@ inline std::string CoverDds(const GaugeCover &Cover, uint8_t R, uint8_t G, uint8
 // where it is, a faint yellow one over it fills as the cooldown runs, all
 // turn full yellow once the jet is ready), its Wait and Ready texts, and
 // VrvShieldHud with its own (purple, lit for what is left, dim while a
-// broken one recharges).
-inline std::map<std::string, std::string> GaugeHudFiles(float Scale)
+// broken one recharges). Bars: the HUD's own bars (StatusBars), or none for
+// the game's ring.
+inline std::map<std::string, std::string> GaugeHudFiles(float Scale, const GaugeBars *Bars = nullptr)
 {
 	struct Colour { uint8_t r, g, b, a; };
 	struct Band { const char *cfg, *control, *texture, *about; const double *edge; double from; bool down; Colour back, dim, lit; };
@@ -157,17 +249,22 @@ inline std::map<std::string, std::string> GaugeHudFiles(float Scale)
 		{ kSHIELD_HUD_CFG, "VrvShieldHud", "vrv_shield", "the shield's HUD (UnitOrders::ShieldHud): the player's own along the hull gauge, filling from the top down",
 			kHULL_EDGE, 90.0, true, { 0, 0, 0, 150 }, { 140, 80, 210, 110 }, { 175, 70, 255, 230 } } };
 	std::map<std::string, std::string> files;
-	char line[320];
+	// Room for the longest line: the shield's head by bars is 334 bytes (a
+	// cut head left the file unreadable, the HUD's other files unloaded).
+	char line[512];
 	for(const Band &band : bands)
 	{
-		snprintf(line, sizeof(line), "// VRV: %s,\r\n// written by the mission DLL for the HUD scale %.2f (GaugeHud.h).\r\n"
-			"CreateControl(\"%s\", \"STATIC\")\r\n{\r\n\tGeom(\"RIGHT\", \"BOTTOM\");\r\n\tPos(0, 0);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
-			band.about, Scale, band.control, kGAUGE_BOX_W, kGAUGE_BOX_H);
+		snprintf(line, sizeof(line), "// VRV: %s,\r\n// written by the mission DLL for the HUD scale %.2f%s (GaugeHud.h).\r\n"
+			"CreateControl(\"%s\", \"STATIC\")\r\n{\r\n\tGeom(\"%s\", \"BOTTOM\");\r\n\tPos(0, 0);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
+			band.about, Scale, Bars ? (Bars->across ? ", by the HUD's own lying bars" : ", by the HUD's own bars") : "", band.control, (Bars && Bars->across) ? "HCENTRE" : "RIGHT",
+			kGAUGE_BOX_W, kGAUGE_BOX_H);
 		std::string cfg = line;
+		const Rect *bar = Bars ? ((band.edge == kHULL_EDGE) ? &Bars->hull : &Bars->ammo) : nullptr;
 		for(int k = 0; k < kGAUGE_SEGMENTS; ++k)
 		{
 			const int n = band.down ? kGAUGE_SEGMENTS - k : k + 1;
-			const GaugeCover cover = CoverSegment(GaugeSegment(band.from + kGAUGE_SPLITS[k] + kGAUGE_GAP,
+			const bool fromRight = bar && ((band.edge == kHULL_EDGE) ? Bars->hullFromRight : Bars->ammoFromRight);
+			const GaugeCover cover = CoverSegment(bar ? (Bars->across ? AcrossSegment(*bar, fromRight, k) : BarSegment(*bar, k)) : GaugeSegment(band.from + kGAUGE_SPLITS[k] + kGAUGE_GAP,
 				band.from + kGAUGE_SPLITS[k + 1] - kGAUGE_GAP, band.edge), Scale);
 			const struct { const char *kind, *texture; Colour colour; } layers[3] = {
 				{ "Back", "back", band.back }, { "Dim", "dim", band.dim }, { "Seg", "seg", band.lit } };
@@ -182,8 +279,20 @@ inline std::map<std::string, std::string> GaugeHudFiles(float Scale)
 			}
 		}
 		if(!band.down)
-			cfg += "\tCreateControl(\"Wait\", \"STATIC\") { ColorGroup(\"COMMANDTEXT\"); Pos(10, 106); Size(55, 12); Style(\"TRANSPARENT\"); JustifyText(\"RIGHT\"); Font(\"MEDIUM\"); Text(\"JET %d\"); UseVar(\"vrv.jet.wait\"); }\r\n"
-				"\tCreateControl(\"Ready\", \"STATIC\") { ColorGroup(\"HULLGAUGE\"); Pos(10, 106); Size(55, 12); Style(\"TRANSPARENT\"); JustifyText(\"RIGHT\"); Font(\"MEDIUM\"); Text(\"JET\"); }\r\n";
+		{
+			// By the ring: left of it at the bottom; by bars: under the panel,
+			// ending at the band; by lying bars: above the band's far end.
+			int x = bar ? (int)ceil(bar->x + bar->w + kBAND_TO) - 55 : 10, y = bar ? ((Bars->bottom + 12 <= kGAUGE_BOX_H) ? Bars->bottom : kGAUGE_BOX_H - 12) : 106;
+			if(bar && Bars->across)
+			{
+				x = Bars->ammoFromRight ? bar->x : bar->x + bar->w - 55;
+				y = (int)floor(bar->y - kBAND_TO) - 12;
+			}
+			snprintf(line, sizeof(line), "\tCreateControl(\"Wait\", \"STATIC\") { ColorGroup(\"COMMANDTEXT\"); Pos(%d, %d); Size(55, 12); Style(\"TRANSPARENT\"); JustifyText(\"RIGHT\"); Font(\"MEDIUM\"); Text(\"JET %%d\"); UseVar(\"vrv.jet.wait\"); }\r\n", x, y);
+			cfg += line;
+			snprintf(line, sizeof(line), "\tCreateControl(\"Ready\", \"STATIC\") { ColorGroup(\"HULLGAUGE\"); Pos(%d, %d); Size(55, 12); Style(\"TRANSPARENT\"); JustifyText(\"RIGHT\"); Font(\"MEDIUM\"); Text(\"JET\"); }\r\n", x, y);
+			cfg += line;
+		}
 		cfg += "}\r\n";
 		files[band.cfg] = cfg;
 	}

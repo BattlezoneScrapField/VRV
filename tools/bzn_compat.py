@@ -154,34 +154,40 @@ def binary_crafts(data: bytes, start: int) -> tuple[list[Craft], int]:
             or struct.unpack("<I", items[count_index].payload)[0] != len(headers)):
         raise ConversionError("Declared object count does not match complete GameObject records.")
     crafts: list[Craft] = []
-    for ordinal, (cursor, name, sequence) in enumerate(headers, 1):
+    for ordinal, (body, name, sequence) in enumerate(headers, 1):
+        end = headers[ordinal][0] if ordinal < len(headers) else len(items)
         # The map-only Craft prefix is abandoned, current/max/add ammo,
-        # curPilot. Other object classes use a different prefix.
-        if not is_record(items, cursor, 4, 4):
-            continue
-        cursor += 1
-        if not all(is_record(items, cursor + offset, 5, 4) for offset in range(3)):
-            continue
-        cursor += 3
-        pilot = string_at(items, cursor)
-        if pilot is None:
-            continue
-        _, cursor = pilot
-        first_float = cursor
-        while is_record(items, cursor, 5, 4):
-            cursor += 1
-        float_count = cursor - first_float
-        if float_count not in (7, 8) or not all(
-            is_record(items, cursor + offset, 9, 12) for offset in range(3)
-        ):
-            raise ConversionError(
-                f"Unrecognized craft physics sequence for {name!r}, sequence {sequence:x}: "
-                f"{float_count} floats before vectors; conversion refused."
-            )
-        modern = float_count == 8
-        ratio = data[items[first_float].offset:items[first_float].end] if modern else b""
-        crafts.append(Craft(ordinal, name.decode("latin-1"), sequence,
-                            items[first_float].offset, modern, ratio))
+        # curPilot. Other object classes use a different prefix. A craft
+        # class may save its own fields first (turrets, scavengers, the
+        # constructor, pilots, the APC, Scion spires), so the prefix is
+        # found where its physics follow it.
+        for start in range(body, end):
+            if not is_record(items, start, 4, 4):
+                continue
+            if not all(is_record(items, start + 1 + offset, 5, 4) for offset in range(3)):
+                continue
+            pilot = string_at(items, start + 4)
+            if pilot is None:
+                continue
+            first_float = cursor = pilot[1]
+            while is_record(items, cursor, 5, 4):
+                cursor += 1
+            float_count = cursor - first_float
+            physics = float_count in (7, 8) and all(
+                is_record(items, cursor + offset, 9, 12) for offset in range(3))
+            if not physics:
+                # Only the plain prefix is certain enough to refuse on.
+                if start == body:
+                    raise ConversionError(
+                        f"Unrecognized craft physics sequence for {name!r}, sequence {sequence:x}: "
+                        f"{float_count} floats before vectors; conversion refused."
+                    )
+                continue
+            modern = float_count == 8
+            ratio = data[items[first_float].offset:items[first_float].end] if modern else b""
+            crafts.append(Craft(ordinal, name.decode("latin-1"), sequence,
+                                items[first_float].offset, modern, ratio))
+            break
     return crafts, len(headers)
 
 

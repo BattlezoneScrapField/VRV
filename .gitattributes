@@ -5,3 +5,16 @@
 *.cfg text eol=crlf
 *.odf text eol=crlf
 *.inf text eol=crlf
+
+# Extras data ships byte for byte: tools/Test-Extras.ps1 hashes it against
+# extras/*.tsv and regenerates mod/Data/Extras, so Git must never rewrite its
+# line endings on checkout. Without this a fresh clone cannot match the list.
+extras/** -text
+mod/Data/Extras/** -text
+
+# Verbatim asset imports retain their original spacing and terminal blank lines.
+# Keep authored source whitespace checks enabled.
+extras/** whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
+mod/Data/Extras/** whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
+chillzone/source/weapons/** whitespace=-blank-at-eof
+mod/Data/Chillzone/** whitespace=-blank-at-eof

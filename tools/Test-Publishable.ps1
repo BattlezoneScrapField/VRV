@@ -40,8 +40,9 @@ $names = @(("Pan" + "demic"), ("Activi" + "sion"), ("Rebellion" + " Developments
 $namePattern = "(" + (($names | ForEach-Object { [regex]::Escape($_) -replace '\\ ', '\s+' }) -join "|") + ")"
 $decompPattern = '\b(FUN|DAT|LAB|PTR)_[0-9A-Fa-f]{6,16}\b|\bundefined[1248]\b|\b(unaff|in_stack|extraout)_[A-Za-z0-9]+'
 $noticePattern = 'copyright|\(c\)\s*(19|20)\d\d|©'
-$pathPattern = '(^|/)(reference|vsr_study|decompiled|_work)/|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
+$pathPattern = '(^|/)(reference|vsr_study|decompiled|_work|amx_ultrakill|sound/hitmark)/|(^|/)vrv_(?:ann|hit_mark|hit_crit|hit_kill)_[0-9a-f]+_pcm16m_v1\.wav$|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
 $localInputPattern = '(^|/)(?:(?:mod/)?Data|VRV)/Maps/|(^|/)(?:(?:mod/)?Data|VRV)/Config/Shell/bzshell_multi(?!_warn_unit\.cfg$)[^/]*\.cfg$'
+$localVoicesPattern = '(^|/)amx_ultrakill/|(^|/)vrv_(?:ann|hit_mark|hit_crit|hit_kill)_[0-9a-f]+_pcm16m_v1\.wav$'
 
 $rules = @(
 	@{ Name = "studio name"; Pattern = $namePattern; Where = '.' },
@@ -118,6 +119,7 @@ function Get-Findings {
 					$findings += "${rel}: external setup or executable script is forbidden in the native Workshop payload"
 				}
 				if ($rel.Replace('\', '/') -match $localInputPattern) { $findings += "${rel}: local imported data is not a package input" }
+				if ($rel.Replace('\', '/') -match $localVoicesPattern) { $findings += "${rel}: local announcer voices are not redistributable package inputs" }
 				$bytes = [IO.File]::ReadAllBytes($item.FullName)
 				# Binaries too: ASCII and UTF-16 strings, names only.
 				$text = [Text.Encoding]::ASCII.GetString($bytes) + "`n" + [Text.Encoding]::Unicode.GetString($bytes)
@@ -148,6 +150,9 @@ if ($SelfTest) {
 	foreach ($t in $good) { $r = Test-Text $t[0] $t[1]; if ($r) { Write-Host "SELFTEST FAIL: false positive: $r"; $fail++ } }
 	foreach ($p in @("reference/x.cpp", "vsr_study/decompiled/a.c", "x/ScriptUtils.h", "build/a.pdb", "Missions/a.dll", "mod/Data/Maps/local.bzn", "mod/Data/Config/Shell/bzshell_multi_VSRst2.cfg")) { if (-not (Test-FileName $p)) { Write-Host "SELFTEST FAIL: path not blocked: $p"; $fail++ } }
 	if (Test-FileName "src/shared/ScriptUtilsExtention.h") { Write-Host "SELFTEST FAIL: path false positive"; $fail++ }
+	foreach($p in @('sound/amx_ultrakill/voice.wav','Data/vrv_ann_123abc_pcm16m_v1.wav')) {
+		if($p -notmatch $localVoicesPattern -or -not (Test-FileName $p)){Write-Host "SELFTEST FAIL: local voice path not blocked: $p";$fail++}
+	}
 	if ($fail) { exit 1 }
 	Write-Host "Test-Publishable self-test: PASS"
 	exit 0

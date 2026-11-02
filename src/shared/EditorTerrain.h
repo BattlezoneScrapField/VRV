@@ -2,10 +2,11 @@
 // The map editor's Mirror and Shape tabs (T-469): symmetry round the map's
 // centre and Smooth, Rough and Relief for the whole map at once.
 //
-// The 2.0.185 engine keeps the ground of a running map where a mission DLL
-// cannot write it (no SDK call writes it, and a search of the game's memory
-// found no array of the file's heights), so a press changes the map's saved
-// .ter and restarts the map, the way the player's own Save and Restart would:
+// No SDK call writes the ground of a running map (a search of the game's
+// memory found no array of the file's heights); only the editor's own
+// height calls do, which the live brush uses for the cells it paints
+// (EditorBrush.h). The tabs' whole-map buttons change the map's saved .ter
+// and restart the map, the way the player's own Save and Restart would:
 //   1. the editor's Save writes the whole map (.bzn, .trn, .ter, .sky, .wat)
 //      under the name the player gives, in the folder its window opens
 //      (<profile>\addon), and the running map takes that name
@@ -15,9 +16,11 @@
 //      against the ground in play point by point (TerrainFindFloor; a
 //      difference is an edit not saved, which the restart would lose),
 //      keeps it beside as <name>.ter.vrvundo and writes the changed ground;
-//   3. mission.restart asks "Are you sure you want to restart?" and loads
-//      the map again with the new ground (seen in play: a square raised in
-//      the file stood 40 m higher after OK).
+//   3. the map loads again with the new ground (seen in play: a square
+//      raised in the file stood 40 m higher), by the engine's restart call
+//      without its "Are you sure you want to restart?" (T-502: the player
+//      already chose the change; mission.restart with the question only on
+//      another engine).
 // Undo swaps the file and its .vrvundo, so a second Undo redoes.
 //
 // The map's objects are copied live (ObjectSymmetry.h, PressObjects): the
@@ -43,8 +46,10 @@ namespace vrv { namespace editorterrain {
 struct Var { const char *name; int low, high, initial; };
 enum VarIndex
 {
-	kV_MIRROR, kV_COUNT, kV_SEAM, kV_HEIGHTS, kV_COLOURS, kV_TEXTURES,
-	kV_STRENGTH, kV_GRAIN, kV_CONTRAST, kV_SOFTNESS, kV_KEEP, kV_ACTION, kVAR_COUNT
+	kV_MIRROR, kV_COUNT, kV_SEAM, kV_HEIGHTS, kV_COLOURS, kV_TEXTURES, kV_LIVE,
+	kV_STRENGTH, kV_GRAIN, kV_CONTRAST, kV_SOFTNESS, kV_KEEP,
+	kV_AUTOSAVE_ON, kV_AUTOSAVE_MINUTES, kV_AUTOSAVE_KEEP,
+	kV_ACTION, kVAR_COUNT
 };
 static const Var kVARS[kVAR_COUNT] = {
 	{ "vrv.editor.sym.mirror", 0, 1, 1 },     // 1 mirror lines, 0 turned copies
@@ -53,22 +58,33 @@ static const Var kVARS[kVAR_COUNT] = {
 	{ "vrv.editor.sym.heights", 0, 1, 1 },
 	{ "vrv.editor.sym.colours", 0, 1, 1 },
 	{ "vrv.editor.sym.textures", 0, 1, 1 },
+	{ "vrv.editor.sym.live", 0, 1, 0 },       // the editor's height brush paints every slice (EditorBrush.h)
 	{ "vrv.editor.shape.strength", 0, 100, 50 },
 	{ "vrv.editor.shape.grain", 2, 64, 16 },  // metres
 	{ "vrv.editor.shape.contrast", 0, 100, 0 },
 	{ "vrv.editor.shape.softness", 0, 100, 50 },
 	{ "vrv.editor.shape.keep", 0, 1, 1 },     // Rough keeps the Mirror tab's symmetry
-	{ "vrv.editor.terrain.action", 0, 9, 0 }, // a pressed button (Action); back to 0 when done
+	{ "vrv.editor.autosave.on", 0, 1, 0 },    // 1 timed incremental backups while editing
+	{ "vrv.editor.autosave.minutes", 1, 30, 5 }, // minutes between incremental auto-saves
+	{ "vrv.editor.autosave.keep", 1, 20, 5 }, // rolling incremental backup slots (_autosave_01..keep)
+	{ "vrv.editor.terrain.action", 0, 10, 0 }, // a pressed button (Action); back to 0 when done
 };
-enum Action { kNONE, kSYMMETRY, kSMOOTH, kROUGH_UP, kROUGH_DOWN, kRELIEF_UP, kRELIEF_DOWN, kUNDO, kOBJECTS, kUNDO_OBJECTS };
+enum Action { kNONE, kSYMMETRY, kSMOOTH, kROUGH_UP, kROUGH_DOWN, kRELIEF_UP, kRELIEF_DOWN, kUNDO, kOBJECTS, kUNDO_OBJECTS, kBACKUP_NOW };
 static const char *const kSTATUS_VARS[2] = { "vrv.editor.terrain.status1", "vrv.editor.terrain.status2" };
 static const char *const kSOURCE_VAR = "vrv.editor.sym.source";
+// The line under the Height page while the live brush is on.
+static const char *const kLIVE_VAR = "vrv.editor.sym.liveline";
+static const char *const kLIVE_WINDOW = "|VrvEditorLive";
+static const int kHEIGHT_PAGE = 0; // the editor's own Height tab
+static const int kCOLOR_PAGE = 1, kTEXTURE_PAGE = 2; // and its Color and Texture tabs (the live brush's too)
 
-// VRV's tabs beside the editor's top bar (EditorEnvironment.h has 11 and 12).
-static const int kMIRROR_PAGE = 13, kSHAPE_PAGE = 14;
+// VRV's tabs beside the editor's top bar (EditorEnvironment.h has 11, 12 and 15).
+static const int kMIRROR_PAGE = 13, kSHAPE_PAGE = 14, kSAVE_PAGE = 16;
 static const char *const kMIRROR_WINDOW = "|VrvEditorMirror";
 static const char *const kSHAPE_WINDOW = "|VrvEditorShape";
+static const char *const kSAVE_WINDOW = "|VrvEditorSave";
 static const char *const kUNDO_SUFFIX = ".vrvundo";
+static const char *const kAUTOSAVE_TAG = "_autosave_";
 
 static inline int Clamped(const Var &v, int value) { return value < v.low ? v.low : (value > v.high ? v.high : value); }
 
@@ -144,6 +160,14 @@ static inline void SourceLine(const terrain::Grid &bounds, const terrain::Symmet
 	snprintf(out, size, "Source %d/%d: camera at %d deg", f.source + 1, f.slices, heading);
 }
 
+// The live brush's line: what it copies to.
+static inline void LiveLine(const terrain::Symmetry &s, char *out, size_t size)
+{
+	if(s.mirror) snprintf(out, size, "Live brush (VRV): %d mirror line%s", s.count, s.count == 1 ? "" : "s");
+	else if(s.count < 2) snprintf(out, size, "Live brush (VRV): needs 2 copies");
+	else snprintf(out, size, "Live brush (VRV): %d turned copies", s.count);
+}
+
 enum Outcome { kDONE, kNO_MAP, kNOT_SAVED, kBAD_FILE, kUNSAVED, kNOTHING, kNO_PARTS, kNO_UNDO, kWRITE_FAILED, kTOO_MANY, kSTALE_UNDO };
 // The window's two status lines for an outcome.
 static inline void Status(Outcome o, Action a, char *line1, char *line2, size_t size)
@@ -151,7 +175,7 @@ static inline void Status(Outcome o, Action a, char *line1, char *line2, size_t 
 	const char *one = "", *two = "";
 	switch(o)
 	{
-	case kDONE: one = a == kUNDO ? "Swapped with the last change." : "Done; Undo puts it back."; two = "Restart (OK) shows the ground."; break;
+	case kDONE: one = a == kUNDO ? "Swapped with the last change." : "Done; Undo puts it back."; two = "The map restarts to show it."; break;
 	case kNO_MAP: one = "No map is loaded."; break;
 	case kNOT_SAVED: one = "Save the map first (Save,"; two = "Resave Terrain Yes, in addon)."; break;
 	case kBAD_FILE: one = "This map's .ter is not one"; two = "VRV can change (not 2.0.185)."; break;
@@ -335,6 +359,160 @@ static inline void ObjectStatus(Outcome o, Action a, const ObjectReport &r, char
 	snprintf(line1, size, "%u copied, %u removed.", static_cast<unsigned>(r.built), static_cast<unsigned>(r.removed));
 	if(r.failed) snprintf(line2, size, "%u failed; Save keeps the rest.", static_cast<unsigned>(r.failed));
 	else snprintf(line2, size, "Save keeps them; Undo too.");
+}
+
+struct AutosaveConfig { bool on = false; int minutes = 5, keep = 5; };
+template<class Get> static AutosaveConfig ReadAutosave(Get get)
+{
+	AutosaveConfig c;
+	c.on = Clamped(kVARS[kV_AUTOSAVE_ON], get(kVARS[kV_AUTOSAVE_ON].name)) != 0;
+	c.minutes = Clamped(kVARS[kV_AUTOSAVE_MINUTES], get(kVARS[kV_AUTOSAVE_MINUTES].name));
+	c.keep = Clamped(kVARS[kV_AUTOSAVE_KEEP], get(kVARS[kV_AUTOSAVE_KEEP].name));
+	return c;
+}
+
+// Strips any trailing _autosave_NN from a map stem so opening an incremental
+// backup to continue editing keeps writing into the same <map>_autosave_01..keep
+// ring instead of nesting <map>_autosave_01_autosave_01, and never touches <map>.
+static inline std::string BackupBase(const std::string &fileOrBase)
+{
+	std::string s = Base(fileOrBase.c_str());
+	const size_t tagLen = std::strlen(kAUTOSAVE_TAG);
+	while(s.size() > tagLen + 2)
+	{
+		size_t digits = 0;
+		while(digits < s.size() && s[s.size() - 1 - digits] >= '0' && s[s.size() - 1 - digits] <= '9') ++digits;
+		if(digits < 1 || digits > 3 || s.size() <= tagLen + digits) break;
+		const size_t at = s.size() - tagLen - digits;
+		bool match = true;
+		for(size_t i = 0; i < tagLen; ++i)
+		{
+			const char a = s[at + i], b = kAUTOSAVE_TAG[i];
+			const char la = (a >= 'A' && a <= 'Z') ? static_cast<char>(a - 'A' + 'a') : a;
+			if(la != b) { match = false; break; }
+		}
+		if(!match) break;
+		s.erase(at);
+	}
+	return s;
+}
+
+static inline int NextBackupSlot(int lastSlot, int keep)
+{
+	const int k = Clamped(kVARS[kV_AUTOSAVE_KEEP], keep);
+	if(lastSlot < 1 || lastSlot > k) return 1;
+	return (lastSlot % k) + 1;
+}
+
+static inline std::string BackupStem(const std::string &fileOrBase, int slot)
+{
+	const std::string clean = BackupBase(fileOrBase);
+	if(clean.empty()) return std::string();
+	const int clampedSlot = slot < 1 ? 1 : (slot > 99 ? 99 : slot);
+	char suffix[32];
+	snprintf(suffix, sizeof(suffix), "%s%02d", kAUTOSAVE_TAG, clampedSlot);
+	return clean + suffix;
+}
+
+struct AutosaveState
+{
+	bool on = false;
+	int minutes = 5, keep = 5, lastSlot = 0;
+	double elapsedSeconds = 0.0;
+	unsigned savedCount = 0;
+	std::string mapBase, lastStem;
+};
+
+// Advances the editor's incremental auto-save timer; returns true when the
+// interval has elapsed and an automatic incremental backup should be written now.
+template<class Get> static bool AutosaveStep(AutosaveState &state, const std::string &currentTrnOrBzn, double dtSeconds, Get get)
+{
+	const AutosaveConfig cfg = ReadAutosave(get);
+	const std::string clean = BackupBase(currentTrnOrBzn);
+	if(clean != state.mapBase)
+	{
+		state.mapBase = clean;
+		state.elapsedSeconds = 0.0;
+		state.lastSlot = 0;
+		state.lastStem.clear();
+	}
+	if(!cfg.on && state.on) state.elapsedSeconds = 0.0;
+	state.on = cfg.on;
+	state.minutes = cfg.minutes;
+	state.keep = cfg.keep;
+	if(!state.on || state.mapBase.empty()) return false;
+	if(dtSeconds > 0.0) state.elapsedSeconds += dtSeconds;
+	const double interval = static_cast<double>(state.minutes) * 60.0;
+	if(state.elapsedSeconds + 1e-6 < interval) return false;
+	state.elapsedSeconds = 0.0;
+	return true;
+}
+
+static inline void AutosaveStatus(const AutosaveState &state, char *line1, char *line2, size_t size)
+{
+	const int nextSlot = NextBackupSlot(state.lastSlot, state.keep);
+	if(state.on)
+	{
+		const double total = static_cast<double>(state.minutes) * 60.0;
+		const double left = total > state.elapsedSeconds ? (total - state.elapsedSeconds) : 0.0;
+		const int sec = static_cast<int>(left + 0.5);
+		snprintf(line1, size, "Next auto-save in %d:%02d (%02d/%02d)", sec / 60, sec % 60, nextSlot, state.keep);
+	}
+	else
+	{
+		snprintf(line1, size, "Auto-save off (%d min, %d slots).", state.minutes, state.keep);
+	}
+	if(!state.lastStem.empty()) snprintf(line2, size, "Last: %.22s.bzn", state.lastStem.c_str());
+	else snprintf(line2, size, "Original map files stay untouched.");
+}
+
+static inline void BackupStatus(Outcome o, const std::string &stem, int slot, int keep, bool automatic, char *line1, char *line2, size_t size)
+{
+	if(o != kDONE)
+	{
+		Status(o, kBACKUP_NOW, line1, line2, size);
+		return;
+	}
+	snprintf(line1, size, "%s backup %02d/%02d saved.", automatic ? "Auto-save" : "Manual", slot, keep);
+	snprintf(line2, size, "File: %.22s.bzn", stem.c_str());
+}
+
+// Writes an incremental terrain backup (<base>_autosave_NN.ter) from the live
+// ground in play without modifying <base>.ter or restarting the map.
+template<class Env, class Get> static Outcome PressBackup(Env &env, Get get, AutosaveState &state, bool automatic)
+{
+	using namespace terrain;
+	const AutosaveConfig cfg = ReadAutosave(get);
+	const std::string clean = BackupBase(env.Trn());
+	if(clean.empty()) return kNO_MAP;
+	if(clean != state.mapBase)
+	{
+		state.mapBase = clean;
+		state.lastSlot = 0;
+		state.lastStem.clear();
+		state.elapsedSeconds = 0.0;
+	}
+	state.on = cfg.on;
+	state.minutes = cfg.minutes;
+	state.keep = cfg.keep;
+	typename Env::Path sourcePath;
+	if(!env.Find(env.Trn(), sourcePath) && !env.Find(clean, sourcePath)) return kNOT_SAVED;
+	std::string bytes;
+	Grid g;
+	if(!env.Load(sourcePath, bytes) || !Read(bytes, g)) return kBAD_FILE;
+	for(int j = 0; j < g.depth; ++j)
+		for(int i = 0; i < g.width; ++i)
+			g.height[g.At(i, j)] = env.Floor((g.minX + i) * 2.0f, (g.minZ + j) * 2.0f);
+	const int slot = NextBackupSlot(state.lastSlot, state.keep);
+	const std::string stem = BackupStem(clean, slot);
+	const typename Env::Path backupPath = static_cast<typename Env::Path>(std::string("addon\\") + stem + ".ter");
+	if(!env.Store(backupPath, Write(g))) return kWRITE_FAILED;
+	state.lastSlot = slot;
+	state.lastStem = stem;
+	state.elapsedSeconds = 0.0;
+	++state.savedCount;
+	(void)automatic;
+	return kDONE;
 }
 
 } }

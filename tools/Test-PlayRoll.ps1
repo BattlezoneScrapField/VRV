@@ -16,9 +16,16 @@ try {
         $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
     }
     $fixture=Join-Path $PSScriptRoot 'tests/PlayRollTests.cpp'
+    # Compile the actual mission handoff with the draw, including on a
+    # preimage: source-only assertions missed native CONST assignments.
+    $hostSource=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/PlayNowMenu.h'))
+    $start=[regex]::Match($hostSource,'(?ms)^inline void NoteStartedGame\(\)\r?\n\{.*?^\}').Value
+    if(-not $start) {throw 'PLAY NOW start handoff was not found.'}
+    [IO.File]::WriteAllText((Join-Path $work 'PlayNowStart.inc'),$start,[Text.Encoding]::ASCII)
     function Invoke-Fixture([string]$Include,[string]$Flags) {
         $exe=Join-Path $work 'playroll.exe';$runner=Join-Path $work 'build.cmd'
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $Flags /I`"$Include`" /Fe:`"$exe`" /Fo:`"$work/playroll.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        $upgrade=if([IO.File]::ReadAllText((Join-Path $Include 'PlayRoll.h')).Contains('inline std::string UpgradeRoll(')) {1} else {0}
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $Flags /D VRV_ROLL_UPGRADE=$upgrade /I`"$work`" /I`"$Include`" /Fe:`"$exe`" /Fo:`"$work/playroll.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner | Out-Host
         if($LASTEXITCODE) {throw 'PLAY NOW fixture did not compile.'}
         & $exe 2>&1 | Out-Host
@@ -38,6 +45,9 @@ try {
             'skipped maps unmarked'='(fits ? "" : "  (not " + kind + ": skipped)")=>std::string()'
             'unsafe preview shown'='if(!((c >= ''a'' && c <= ''z'') || (c >= ''A'' && c <= ''Z'') || (c >= ''0'' && c <= ''9'') || c == ''_'' || c == ''-'' || c == ''.'')) picture = false;=>if(c == 0) picture = false;'
             'options before the map loads'='Add(c, "cmd(\"shell.instant.loadDataSelChanged\");");=>'
+            'map filename parsed as tokens'='Add(c, "Cmd(\"shell.instant.name ''%s''\");", file.c_str());=>Add(c, "Cmd(\"shell.instant.name %s\");", file.c_str());'
+            'player race handoff dropped'='Add(c, "Cmd(\"vrv.play.startmyrace %d\");", kRace[my]);=>'
+            'computer race handoff dropped'='Add(c, "Cmd(\"vrv.play.starthisrace %d\");", kRace[cpu]);=>'
             'stock plans for every race'="if(aip == 6 && (kRace[cpu] == 'e' || kRace[cpu] == 'c')) aip = 0;=>"
             'old presets keep their slots'='const int moved = slot == 1 ? 1 : (slot >= 3 && slot <= 9) ? slot + 1 : 0;=>const int moved = slot;'
             'PLAY NOW slot not moved'='std::to_string(d <= 2 ? (d < 1 ? 1 : d) : (d >= 10 ? 10 : d + 1))=>std::to_string(d)'

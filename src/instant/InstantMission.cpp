@@ -15,8 +15,13 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/VrvLog.h"
 #include "../shared/VrvTestHooks.h"
 #include "../shared/MapCreatorHost.h"
+#include "../shared/ChillzoneHost.h"
 #include "../shared/PreparationShell.h"
 #include "../shared/EditorWheel.h"
+#include "../shared/HitmarkerHost.h"
+#include "../shared/AnnouncerHost.h"
+#include "../shared/KillfeedHost.h"
+#include "../shared/HudCursor.h"
 
 /*
 InstantMission
@@ -58,6 +63,7 @@ instantMission::instantMission(void)
 	m_Cpu.SetMenuOrders(true);
 	TRNAllies::SetupTRNAllies(GetMapTRNFilename());
 	m_Cpu.SetTauntHandler(CommanderTaunt);
+	WantPostPickupPowerup = true; // Chillzone's weapons (ChillzoneHost.h)
 }
 
 
@@ -278,6 +284,8 @@ void instantMission::Setup(void)
 // Execute() or something.  NM 3/22/02
 void instantMission::AddObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectAdded(h);
 	// Always grab the ODF name out, if possible. Makes life much easier
 	// in here.
 	char ODFName[64];
@@ -306,6 +314,15 @@ void instantMission::AddObject(Handle h)
 	// Computer units, the human recycler building (AIP stage switch) and
 	// human assault units (anti-assault plans).
 	NotePlanChange(m_Cpu.AddObject(h, ObjClass, ODFName, fRandomNum));
+
+	// Chillzone: the map's units as the map makes them, with the owner's
+	// weapons; none of Instant Action's skill or team changes.
+	KnowSandbox();
+	if(m_Chill)
+	{
+		vrv::chillzone::RemapWeapons(h);
+		return;
+	}
 
 #ifdef _DEBUG
 	if(m_Cpu.FindCPU(Team) >= 0)
@@ -343,6 +360,8 @@ void instantMission::AddObject(Handle h)
 
 void instantMission::DeleteObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectRemoved(h);
 	char ObjClass[64];
 	GetObjInfo(h, Get_GOClass, ObjClass);
 	m_Cpu.DeleteObject(h, ObjClass);
@@ -404,6 +423,7 @@ void instantMission::TestObjectives()
 	if(m_Cpu.UpdateDefeats() == 0)
 	{
 		Taunt(TAUNTS_CPURecyDestroyed);
+		vrv::announcer::ObserveResult(true);
 		SucceedMission(GetTime()+5.0f, "instantw.txt");
 		m_EndCounter++;
 		return;
@@ -421,6 +441,7 @@ void instantMission::TestObjectives()
 		else
 		{
 			Taunt(TAUNTS_HumanRecyDestroyed);
+			vrv::announcer::ObserveResult(false);
 			FailMission(GetTime()+5.0f, "instantl.txt");
 			m_EndCounter++;
 		}
@@ -430,7 +451,9 @@ void instantMission::TestObjectives()
 
 void instantMission::PostRun(void)
 {
+	vrv::killfeed::Release();
 	vrv::editorwheel::Stop();
+	vrv::hudcursor::Stop();
 	UnitOrders::ClearTacticalInput();
 	UnitRadio::ObserveSelection({});
 	ReleaseWorkshopRuntimeData();
@@ -442,6 +465,8 @@ void instantMission::Execute(void)
 	m_ElapsedGameTime++;
 	m_Player=GetPlayerHandle();
 	m_TurnCounter++;
+	// The hitmarker: the hits noted since the last turn measured now.
+	vrv::hitmarker::Turn();
 	DoGenericStrategy();
 	VrvTestScenario(m_TurnCounter, m_GameTPS);
 }
@@ -449,6 +474,9 @@ void instantMission::Execute(void)
 
 bool instantMission::Load(bool missionSave)
 {
+	if(GetCurWorld() == 0) vrv::hitmarker::Begin();
+	vrv::announcer::Begin();
+	vrv::killfeed::Begin();
 	// Always do this to hook up clients with the taunt engine as well.
 	InitTaunts(&m_ElapsedGameTime, &m_LastTauntPrintedAt, &m_GameTPS, "Computer Team");
 
@@ -844,23 +872,58 @@ void instantMission::SandboxStart(void)
 		GetMissionFilename() ? GetMissionFilename() : "?");
 }
 
+// Chillzone's first turn (T-493): the craft of the race on the main screen
+// (ISDF Scout, Scion Drone, Hadean Xypos), the owner's weapons on every
+// craft, every craft of the map on Hold, no cheats. Difficulty and the
+// starting forces do not apply.
+void instantMission::ChillStart(void)
+{
+	vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
+	int race = IFace_GetInteger("options.instant.myrace");
+	const auto &ride = vrv::chillzone::RideOf(race);
+	m_HumanTeamRace = ride.race;
+	m_Player = vrv::chillzone::RideInto(GetPlayerHandle(), ride);
+	vrv::chillzone::StartMapCraft();
+	AddToMessagesBox("Chillzone: vacuum34's training ground. No computers, no end; the spawners bring the units back.");
+	VrvLog("Chillzone: %s plays as a training ground in %s (%s, race %c)", GetMissionFilename() ? GetMissionFilename() : "?",
+		ride.label, ride.odf, static_cast<char>(ride.race));
+}
+
+void instantMission::KnowSandbox(void)
+{
+	if(m_SandboxKnown)
+		return;
+	m_SandboxKnown = true;
+	const std::string inf = vrv::mapcreator::MissionInf();
+	m_Chill = vrv::chillzone::Chill(inf);
+	m_Sandbox = m_Chill || vrv::mapcreator::SandboxMap(inf);
+}
+
+void instantMission::PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
+{
+	if(m_Chill && curWorld == 0)
+		vrv::chillzone::RemapWeapons(me);
+}
+
 void instantMission::DoGenericStrategy()
 {
 	m_TimeCount++;
 
-	if(!m_SandboxKnown)
-	{
-		m_SandboxKnown = true;
-		m_Sandbox = vrv::mapcreator::SandboxMap(vrv::mapcreator::MissionInf());
-	}
+	KnowSandbox();
 	if(m_Sandbox)
 	{
 		if(!m_StartDone)
 		{
 			m_StartDone = true;
-			SandboxStart();
+			if(m_Chill)
+				ChillStart();
+			else
+				SandboxStart();
 		}
 		if(IsAround(m_Player)) GetPosition(m_Player, m_SandboxSpot);
+		// Chillzone's units take no VRV job: the map's hold, the spawners'
+		// stay as the spawners make them.
+		m_Cpu.SetLeaveNewUnits(m_Chill);
 		// The core runs in the director's turn; with no computer set up it
 		// commands nothing. No powerups, no objectives, no end.
 		m_Cpu.Execute(m_GameTPS);
@@ -998,9 +1061,9 @@ if(m_HumanScrapCheat < 0)
 			char OldODFName[64];
 			if(GetObjInfo(PlayerH, Get_CFG, OldODFName))
 			{
-				// Got their cfg. Check if it's a pilot, and change to that if
-				// the BZN wanted them to start as that.
-				if(OldODFName[1] == 's')
+				// Scripted IA may intentionally start on foot. A wrapped
+				// skirmish is Commander mode even if its BZN embeds a pilot.
+				if(!m_Skirmish && OldODFName[1] == 's')
 					PilotODF(NewPlayerODF, sizeof(NewPlayerODF), m_SniperMode != 2);
 			}
 			VrvLog("Human ship %s (recycler variant '%s')", NewPlayerODF, m_Variant);
@@ -1145,12 +1208,17 @@ if(m_HumanScrapCheat < 0)
 
 void instantMission::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
+	vrv::hitmarker::ObserveOrdnance(shooterHandle,victimHandle,pOrdnanceODF);
 	m_Cpu.PreOrdnanceHit(shooterHandle, victimHandle, ordnanceTeam, pOrdnanceODF);
 }
 
 void instantMission::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
 	(void)pContext;
+	// The hitmarker's evidence (Hitmarker.h): the hull before the engine
+	// applies the damage; the next turn measures what it lost.
+	if(curWorld == 0)
+		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 }
 
@@ -1222,6 +1290,12 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 		Where.y += 30.0f;
 		char PlayerODF[64];
 		PilotODF(PlayerODF, sizeof(PlayerODF), false);
+		// Chillzone: back in the race's craft, on the ground.
+		if(m_Chill && DoesODFExist(vrv::chillzone::RideOf(m_HumanTeamRace).odf))
+		{
+			strcpy_s(PlayerODF, vrv::chillzone::RideOf(m_HumanTeamRace).odf);
+			Where.y = TerrainFindFloor(Where.x, Where.z) + 2.5f;
+		}
 		Handle PlayerH = BuildObject(PlayerODF, 1, Where);
 		SetAsUser(PlayerH, 1);
 		AddPilotByHandle(PlayerH);
@@ -1248,6 +1322,7 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 	else
 	{
 		// User can't respawn. Game over, man
+		vrv::announcer::ObserveResult(false);
 		FailMission(GetTime() + 3.0f);
 	}
 
@@ -1257,6 +1332,10 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 
 EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle);
+	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
+	// player's only.
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
 	if(!IsPlayer(DeadObjectHandle)) { // J.Random AI-controlled Object is toast
 		// Should we eject a pilot instead?
 		bool bWasDeadPilot = IsPerson(DeadObjectHandle);
@@ -1274,6 +1353,8 @@ EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int Killers
 
 EjectKillRetCodes instantMission::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 	if(!IsPlayer(DeadObjectHandle))
 	{
 		// J.Random AI-controlled Object is toast

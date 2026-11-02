@@ -1,0 +1,14 @@
+// VRV: the craft Chillzone offers in MPI (svar4 of Chillzone_1.inf, T-493):
+// the map's own scouts, which leave no scrap, scorch or wreck (Chillzone.h).
+[MPVehicles]
+xsi1 = "ivscout00.fbx"
+cfg1 = "ivscout_vsr_n"
+Description1 = "ISDF Scout"
+
+xsi2 = "fvscout_skel.fbx"
+cfg2 = "fvscout_vsr_n"
+Description2 = "Scion Drone"
+
+xsi3 = "evscout00.msh"
+cfg3 = "evscout_vsr_n"
+Description3 = "Hadean Xypos"

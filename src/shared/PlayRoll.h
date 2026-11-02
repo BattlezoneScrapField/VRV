@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vrv { namespace playroll {
@@ -233,11 +234,13 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	Add(c, "Cmd(\"vrv.play.pending 1\");");
 	Add(c, "cmd(\"shell.stopSound mire22_2.wav\");");
 	Add(c, "Cmd(\"shell.instant.load\");");
-	Add(c, "Cmd(\"shell.instant.name %s\");", file.c_str());
+	Add(c, "Cmd(\"shell.instant.name '%s'\");", file.c_str());
 	// The map's own settings first (its .inf), then the draw on top.
 	Add(c, "cmd(\"shell.instant.loadDataSelChanged\");");
-	Add(c, "Cmd(\"options.instant.myrace %d\");", kRace[my]);
-	Add(c, "Cmd(\"options.instant.hisrace %d\");", kRace[cpu]);
+	// Native race variables have CONST (0x4): console assignments are
+	// rejected. The mission's NoteStartedGame applies this handoff via SDK.
+	Add(c, "Cmd(\"vrv.play.startmyrace %d\");", kRace[my]);
+	Add(c, "Cmd(\"vrv.play.starthisrace %d\");", kRace[cpu]);
 	Add(c, "Cmd(\"shell.instant.difficulty %d\");", difficulty);
 	Add(c, "Cmd(\"shell.instant.computerforce %d\");", cpuForce);
 	Add(c, "Cmd(\"shell.instant.playerforce %d\");", myForce);
@@ -310,6 +313,30 @@ inline std::string RollFile(const Roll &r)
 	for(const auto &line : r.commands) out += "\t\t" + line + "\r\n";
 	out += "\t}\r\n}\r\n";
 	return out;
+}
+
+// Upgrade an already persisted roll before the shell creates its controls.
+// Keep its seed, map, settings and all other bytes; older rolls attempted
+// console writes to CONST race variables and left map names unquoted.
+inline std::string UpgradeRoll(std::string text)
+{
+	for(const auto &field : { std::pair<const char*, const char*>{ "options.instant.myrace", "vrv.play.startmyrace" },
+		{ "options.instant.hisrace", "vrv.play.starthisrace" } })
+	{
+		const std::string from = std::string("Cmd(\"") + field.first + " ";
+		const std::string to = std::string("Cmd(\"") + field.second + " ";
+		for(size_t at = 0; (at = text.find(from, at)) != text.npos; at += to.size()) text.replace(at, from.size(), to);
+	}
+	const std::string key = "Cmd(\"shell.instant.name ";
+	for(size_t at = 0; (at = text.find(key, at)) != text.npos; )
+	{
+		const size_t start = at + key.size(), end = text.find("\");", start);
+		if(end == text.npos) break;
+		const std::string name = text.substr(start, end - start);
+		if(SafeMapFile(name)) { text.insert(end, "'"); text.insert(start, "'"); at = end + 4; }
+		else at = end + 2;
+	}
+	return text;
 }
 
 // Slot names are typed by the player: keep them shell-safe.
@@ -586,6 +613,20 @@ inline std::string LastMapFile(const std::vector<MapEntry> &maps, const std::str
 	out += std::string("\t\tPosition(") + (picture ? "155" : "115") + ", 11);\r\n\t\tSize(300, 12);\r\n\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"TINY\");\r\n\t\tJustifyText(\"LEFT\");\r\n";
 	out += "\t\tText(\"" + text + "\");\r\n\t}\r\n";
 	return out + "}\r\n";
+}
+
+// The view lines of a preset page's values file (tools/New-MainMenu.ps1
+// PresetPage, T-487): per slot the files that make its view windows for the
+// values of its view settings, then the one that opens the page on the slot
+// it was left on. Stem names the page's files (vrv_play), Values[slot - 1]
+// holds the slot's values of Keys in their order.
+inline std::string ViewLines(const std::string &stem, const std::vector<std::string> &keys, const std::vector<std::vector<int>> &values, int shown)
+{
+	std::string out;
+	for(size_t s = 0; s < values.size() && s < 10; ++s)
+		for(size_t k = 0; k < keys.size() && k < values[s].size(); ++k)
+			out += "Exec(\"" + stem + "_view_" + std::to_string(s + 1) + "_" + keys[k] + std::to_string(values[s][k]) + ".cfg\");\r\n";
+	return out + "Exec(\"" + stem + "_open_" + std::to_string((shown >= 1 && shown <= 10) ? shown : 1) + ".cfg\");\r\n";
 }
 
 // The order of the starter presets a Play Presets values file was written

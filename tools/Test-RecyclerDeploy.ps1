@@ -23,7 +23,9 @@ struct Matrix {Vector right,up,front,posit;};
 int GetCurWorld();bool GetAllGameObjectHandles(size_t&,Handle*);
 bool IsAround(Handle);bool IsAlive2(Handle);bool IsPlayer(Handle);bool IsDeployed(Handle);
 void GetObjInfo(Handle,int,char*);int GetTeamNum(Handle);int GetCurrentCommand(Handle);
-void SetCommand(Handle,int,int);
+void SetCommand(Handle,int,int);void GetPosition(Handle,Vector&);
+float GetTerrainMinX();float GetTerrainMaxX();float GetTerrainMinZ();float GetTerrainMaxZ();
+bool Vrv185SetDeployQuarter(Handle,int);
 '@,[Text.Encoding]::ASCII)
     # Use the public command constants already recorded by the repository's
     # SDK-independent fixture instead of copying the installed SDK header.
@@ -37,7 +39,7 @@ enum {CMD_NONE,CMD_SELECT,CMD_STOP,CMD_GO,CMD_ATTACK,CMD_FOLLOW,CMD_FORMATION,
     $fixture=Join-Path $PSScriptRoot 'tests/RecyclerDeployTests.cpp'
     $shared=Join-Path $repo 'src/shared';$exe=Join-Path $work 'recycler.exe';$runner=Join-Path $work 'build.cmd'
     foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/recycler.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /D VRV_PUBLIC_185 /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/recycler.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE) {throw 'Recycler deployment fixture did not compile.'}
         & $exe

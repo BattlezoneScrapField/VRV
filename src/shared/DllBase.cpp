@@ -17,6 +17,12 @@
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
+#include "HopAim.h"
+#include "SatelliteRtsHost.h"
+#include "CombatEvents.h"
+#include "PilotFallingPhysics.h"
+#include "EngineLaserRocket.h"
+#include <cmath>
 #include <memory>
 #include <string>
 #include <stdio.h>
@@ -45,7 +51,10 @@ bool NativeCommandInput(unsigned long crc)
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
 		// Capture a published recycler row before native Hold retires the menu.
 		// An unlisted 4 keeps the original Hold/member/submenu behavior.
-		if(crc==commandCRC[5]) vrv::input::QueueKey(4);
+		// The recycler's native slot 4 does nothing, so the menu stays open:
+		// a captured AutoDeploy keeps this panel's epoch for the mission to
+		// close it (T-488), as 6-9 do.
+		if(crc==commandCRC[5] && vrv::input::QueueKey(4)) return false;
 		vrv::input::NativeContextChanged();
 		return false;
 	}
@@ -124,7 +133,9 @@ void FilterAmmoText()
 }
 void PrepareClassicWreckCrash()
 {
-	VrvLog("Native wreck crash ownership: %s",vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash)?
+	const bool active=vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash);
+	SetClassicWreckCrashOwned(active);
+	VrvLog("Native wreck crash ownership: %s",active?
 		"active":"unavailable (engine version/signature or patch conflict)");
 }
 void NativeWorldMotion()
@@ -148,6 +159,16 @@ void PrepareNativeWorldMotion()
 	vrv::sync::Initialize();
 	VrvLog("Native world motion: %s",vrv::physics::nativeWorldMotion.Install(GetModuleHandleW(nullptr),NativeWorldMotion)?
 		"active (Aces and wrecks in prediction worlds)":"unavailable (engine version/signature or patch conflict)");
+}
+void PreparePilotFallingPhysics()
+{
+	VrvLog("Pilot falling physics: %s",vrv::physics::pilotFalling.Install(GetModuleHandleW(nullptr))?
+		"active (WASD descent slowdown decoupled)":"unavailable (engine version/signature or patch conflict)");
+}
+void PrepareLaserRocket()
+{
+	VrvLog("Laser rocket adapter: %s",vrv::laserrocket::Install(GetModuleHandleW(nullptr))?
+		"active":"unavailable (engine version/signature or patch conflict)");
 }
 void PrepareNativeGroupCapacity()
 {
@@ -453,7 +474,8 @@ void DLLAPI DLLBasePreDamageCallback(const int curWorld, Handle h, const char* p
 
 void DLLAPI DLLBasePostBulletInitCallback(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF)
 {
-	if(Mission)
+	if(GetCurWorld()==0) vrv::combat::Shot(shooterHandle,pOrdnanceODF,ordnanceLifespan);
+	if(Mission && Mission->WantPostBulletInit)
 		Mission->PostBulletInit(shooterHandle, ordnanceMat, ordnanceVel, ordnanceTeam, ordnanceLifespan, pOrdnanceODF);
 }
 
@@ -475,6 +497,7 @@ void DLLAPI DLLBaseChatMessageSentCallback(int senderTeam, long sentTurn, const 
 namespace {
 void SubscribeMissionCallbacks()
 {
+	WantBotKillMessages(); // Fresh missions need AI death callbacks as well as restored games.
 	// Subscribe to the 1.3.6.5+ callbacks so that all derived DLLs get
 	// it for free.
 	SetPreSnipeCallback(DLLBasePreSnipeCallback);
@@ -485,7 +508,8 @@ void SubscribeMissionCallbacks()
 
 	// BZCC-only callbacks, opt-in per mission.
 	SetPreDamageCallback(Mission->WantPreDamage?DLLBasePreDamageCallback:nullptr);
-	SetPostBulletInitCallback(Mission->WantPostBulletInit?DLLBasePostBulletInitCallback:nullptr);
+	// Cosmetic shot snapshots also serve IA; mission callbacks retain their opt-in.
+	SetPostBulletInitCallback(DLLBasePostBulletInitCallback);
 	SetPostPickupPowerupCallback(Mission->WantPostPickupPowerup?DLLBasePostPickupPowerupCallback:nullptr);
 	SetChatMessageSentCallback(Mission->WantChatMessageSent?DLLBaseChatMessageSentCallback:nullptr);
 }
@@ -573,6 +597,9 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
+	vrv::satrts::InstallHooks();
+	PreparePilotFallingPhysics();
+	PrepareLaserRocket();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -607,6 +634,9 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
+	vrv::satrts::InstallHooks();
+	PreparePilotFallingPhysics();
+	PrepareLaserRocket();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -646,9 +676,76 @@ void DLLAPI AddObject(Handle h)
 void DLLAPI DeleteObject(Handle h)
 {
 	vrv::objects::Lifecycle("delete",h);
+	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
 	NoteClassicWreckGone(h);
 	if (Mission)
 		Mission->DeleteObject(h);
+}
+
+namespace {
+static vrv::hopaim::Saved s_HopAim;
+
+static void UpdateHopAim(void)
+{
+	if (GetCurWorld() != 0) return;
+	// Camera state is local. Writing a pilot matrix from it in lockstep world
+	// zero would give each peer a different simulation state.
+	if (IsNetworkOn())
+	{
+		vrv::hopaim::Clear(s_HopAim);
+		return;
+	}
+	const Handle me = GetPlayerHandle();
+	if (!me)
+	{
+		vrv::hopaim::Advance(s_HopAim);
+		return;
+	}
+	const int team = GetLocalPlayerTeamNumber();
+	const bool person = IsPerson(me);
+	if (person)
+	{
+		if (vrv::hopaim::Due(s_HopAim, team, person))
+		{
+			Matrix m;
+			GetPosition(me, m);
+			const vrv::hopaim::Point pilotEye{ m.posit.x, m.posit.y + 1.8f, m.posit.z };
+			// No verified surface trace is available here. Preserve the outgoing
+			// direction; a selected object or an invented 100 m convergence point
+			// can pull the reticle away from what the player was actually aiming at.
+			const float aimLength = std::sqrt(s_HopAim.dir.x * s_HopAim.dir.x +
+				s_HopAim.dir.y * s_HopAim.dir.y + s_HopAim.dir.z * s_HopAim.dir.z);
+			const vrv::hopaim::Direction compensatedDir{
+				s_HopAim.dir.x / aimLength, s_HopAim.dir.y / aimLength, s_HopAim.dir.z / aimLength };
+
+			float fx = compensatedDir.x;
+			float fz = compensatedDir.z;
+			const float len = std::sqrt(fx * fx + fz * fz);
+			if (len > 1e-4f)
+			{
+				fx /= len;
+				fz /= len;
+				m.front = Vector(fx, 0.0f, fz);
+				m.up = Vector(0.0f, 1.0f, 0.0f);
+				m.right = Vector(fz, 0.0f, -fx);
+				SetPosition(me, m);
+			}
+			const Vector pCamPos(pilotEye.x, pilotEye.y, pilotEye.z);
+			const Vector pCamDir(compensatedDir.x, compensatedDir.y, compensatedDir.z);
+			SetCameraPosition(pCamPos, pCamDir);
+			vrv::hopaim::Clear(s_HopAim);
+		}
+	}
+	else
+	{
+		Vector camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
+		GetCameraPosition(camera, dir);
+		vrv::hopaim::Arm(s_HopAim, team,
+			vrv::hopaim::Point{ camera.x, camera.y, camera.z },
+			vrv::hopaim::Direction{ dir.x, dir.y, dir.z });
+	}
+	vrv::hopaim::Advance(s_HopAim);
+}
 }
 
 void DLLAPI Update(void)
@@ -664,11 +761,15 @@ void DLLAPI Update(void)
 	}
 	vrv::motion::FlushProbe();
 	vrv::objects::Flush();
+	UpdateHopAim();
 }
 
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::satrts::RemoveHooks();
+	vrv::hopaim::Clear(s_HopAim);
+	if(!vrv::laserrocket::Remove()) VrvLog("Laser rocket adapter: restore unavailable");
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)
@@ -685,6 +786,8 @@ void DLLAPI PostRun(void)
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
+	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
+	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
 	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable");
@@ -727,7 +830,9 @@ EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 {
-	// VRV: a hover craft leaves its classic wreck, in every mission DLL.
+	// VRV: the explosion's sound wave and a hover craft's classic wreck, in
+	// every mission DLL.
+	NoteExplosionWave(DeadObjectHandle);
 	SpawnClassicWreck(DeadObjectHandle);
 	if (Mission == NULL)
 		return DLLHandled;

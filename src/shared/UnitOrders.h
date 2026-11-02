@@ -12,6 +12,7 @@
 #include <map>
 #include "UnitDefense.h"
 #include "EditorKey.h"
+#include "SatelliteRts.h"
 
 // Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
 #ifndef VRV_VERSION_STR
@@ -164,6 +165,7 @@ public:
 	bool Talkative(void) const;
 	bool Shift4JustPressed(void) const { return (m_TurnCounter > 0) && (m_Shift4Turn == m_TurnCounter); }
 	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
+	bool SilentHuntOrder(Handle h,int Cmd,Handle Who) const { return m_Hunt.Destroying(h) && m_Hunt.Owns(h,Cmd,Who); }
 	// A computer turret on the base's Defend posts (AiDispatch hands them
 	// over), Deepness 10..100 % as the player's Defend; and whether h holds
 	// a Defend job.
@@ -193,6 +195,8 @@ public:
 	bool NativeCommandKey(int Key);
 	bool ToggleImmediateBuild(void);
 	void ApplyTacticalInput(int TPS);
+	// AutoDeploy's recyclers ordered two turns after the press (T-488).
+	void IssueAutoDeploys();
 	void PollNetworkOptions();
 	void ApplyNetworkOrders(int TPS);
 	void PollForcedGoto();
@@ -233,6 +237,10 @@ public:
 	// while the player's own craft is badly hurt (UpdatePodHint).
 	void SetPodHint(bool On) { m_PodHintOn = On; }
 	void SetApcWaitSeconds(int Seconds) { m_ApcWaitSeconds = Seconds; }
+	// Chillzone (T-493): new units, the map's and the spawners', take no job
+	// (they still join groups) and scavengers no autonomy; the mission holds
+	// the map's. Set from the map's .inf on every machine.
+	void SetLeaveNewUnits(bool On) { m_LeaveNewUnits = On; }
 	// Another controller that gives this side's units orders of its own (the
 	// APCs of AiDispatch): its orders count as autonomous for the radio.
 	typedef bool (*OrderOwner)(const void *Owner, Handle h, int Cmd, Handle Who);
@@ -526,6 +534,8 @@ private:
 	int m_HuntMode; // HNT8; new orders use this mode, existing cohorts retain theirs.
 	int m_DefendDeepness; // HNT9; each perimeter job also retains its own depth.
 	int m_ApcWaitSeconds; // saved by AiDispatch (APC block), not in this tail.
+	// Not saved: the mission sets it from the map each turn.
+	bool m_LeaveNewUnits;
 	// The pod hint: local HUD state only, never saved or lockstep input.
 	bool m_PodHintOn;
 	Handle m_PodHint;
@@ -549,6 +559,13 @@ private:
 	// The visual worlds' copies (VisualShieldOf), dropped every turn, never
 	// saved.
 	std::map<Handle, Shield::State> m_VisualShields;
+	vrv::satrts::WaypointPlanner m_Waypoints;
+	Handle m_LastFpsSelection[10]{};
+	int m_LastFpsSelectionCount = 0;
+	bool m_FpsWaypointKeyDown = false;
+	void ProcessSatelliteWaypoints(int TPS);
+	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
+	bool TransferWaypoints(bool Loading);
 };
 
 #endif // UNIT_ORDERS_H__

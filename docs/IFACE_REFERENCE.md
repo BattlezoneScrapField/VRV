@@ -28,6 +28,8 @@ IFace_Exec("my_interface.cfg");
 | C++ declarations, Lua differences, version availability, EXU2 arguments | [SDK and extensions](iface/SDK.md) |
 | CFG scopes, controls, events, variables, bindings, filesystem streams | [CFG language](iface/CFG.md) |
 | Map loading, Instant Action, MPI, custom commands, UI lifecycle | [Recipes](iface/RECIPES.md) |
+| How a name becomes a dispatch branch; item types, registrars and argument helpers | [Dispatch model](iface/DISPATCH.md) |
+| Every analysed handler, registrar and callee, with one row per command branch | [Per-function reference](iface/FUNCTIONS.md) |
 | Searchable command/variable names with registration RVAs and CFG locations | [Catalogue](iface/CATALOGUE.md) |
 | Machine-readable entries, invocations, SDK symbols, source hashes | [catalogue.json](iface/catalogue.json) |
 | Provenance, confidence levels, reverse-engineering method and open questions | [Sources and coverage](iface/SOURCES.md) |

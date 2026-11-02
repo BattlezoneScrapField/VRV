@@ -60,6 +60,12 @@ save/join fixtures at 10/20/30/60 TPS. Box fixtures check sideways/nose contact,
 scaled and off-centre models, corner clearance throughout rotation, contact
 torque and energy dissipation. It needs MSVC but no game SDK; rendered model
 contact, native object collision and the final explosion need an in-game check.
+The same fixture runs the explosion's sound wave (`ExplosionWave.h`,
+[EXPLOSION_WAVE.md](EXPLOSION_WAVE.md)) with a moving and turning camera. In
+the game the scenario is `wave`: craft killed round the player at known
+distances and sides, VRV.log's `Wave:` lines say when and from where each was
+heard, and the kill lines carry the wall clock to find them in a recording of
+the speakers (`.saipen/evidence/T-491/harness`).
 
 These checks need neither BZCC nor its SDK and run in GitHub Actions under
 Windows PowerShell 5.1 and PowerShell 7:
@@ -138,6 +144,222 @@ must read and write back byte for byte. The runs in the game are the test
 DLL's scenarios (`EditorTerrainTest.cpp`, `VRV_SCENARIO`): `editormirror`
 (save, mirror, restart, Relief, Undo on a test map) and `editorobjects`
 (objects built, mirrored, undone, mirrored again, saved and restarted).
+
+`tools\Test-HudBoxes.ps1` runs the objective box's and the scoreboard's
+switches (`HudBoxes.h`: the profile's `VRV-boxes.txt`, the copies of
+`bzgame_info.cfg` and `bzgame_stats.cfg` for `addon\VRV Boxes`) in the
+debug and the release build, on the game's own `bzgame_stats.cfg`: every
+part of its StatsPanel is under one switch and only those parts move. It
+checks the pages' radios and the Screen page's note that a switch counts
+from the next start. In the game the scenario is `boxes`
+(`HudBoxesHost.cpp`, local and network games): an objective added and the
+scoreboard's parts shown, then both switches set to `VRV_BOXES_SET` (off or
+on); the next start shows the result.
+
+`tools\Test-Crosshair.ps1` runs the crosshair packs' code (`Crosshair.h`:
+the reticles, each pack's file names and the reticles it leaves to the game,
+the profile's `VRV-crosshair.txt`) in the debug and the release build,
+builds every pack again from `crosshair\<pack>\*.png`
+(`tools\New-CrosshairPack.ps1`, about 20 s for 26 packs) and wants the
+very bytes the item carries, previews too, and the hashes each pack's
+section of `crosshair\SOURCES.md` records, and checks the VRV Crosshair page
+(a radio a pack, the sheets now, a preview window `Pick<N>` a pack, Reset to
+default), its button on VRV Screen, the variable and the DLL's wiring. In
+the game the scenario is `crosshair` (`CrosshairHost.cpp`): a screenshot of
+the flight, the page opened, the pack set to `VRV_CROSSHAIR_SET` (a pack's
+name, or `reset` for the Reset button's command); VRV.log names the preview
+shown; the next start shows the pick. An IFace image is drawn as the control's background in
+its colour group: `Style("TRANSPARENT")` hides it (seen: no sheets), the
+page uses the game's own `GROUPICON`.
+
+Crosshair size (T-505) adds `vrv.crosshair.size` (1..12, default 4), stored
+as `size 25` through `size 300` after the existing pack line; old pack-only
+files retain 100%. `CrosshairSize.h` scales the reticle records of the
+game's physical `bz2r_res/interface/sprite.stb`: U/V/W/H/TW/TH together
+preserve normalized UVs while changing the drawn extent. At 100% the
+override is removed. Source PNGs ship alongside each pack's original DDS
+and are decoded through Windows WIC; the game's physical BC1/BC3 DDS
+files supply stock and omitted sheets, bypassing previous generated
+overrides. One nearest-neighbour pass makes an uncompressed, single-mip
+RGBA DDS at the effective HUD size, preserving the source's colour space.
+The same sampler makes cropped Minigun previews in an owned RuntimeSession
+(the game-start Minigun and the picked pack's twelve sizes; another pack
+makes another session); its stream is unmounted before the mission's
+runtime files are released. The Esc menu draws every window menu-scaled, a
+unit `min(width / 640, height / 480)` pixels (2.1979 at 1914x1055), and a
+window loaded with `IFace_ExecScaled(..., false)` hudScale times bigger
+again (4.4 there): the preview window and the remade page are both loaded
+menu-scaled. IFace draws `Image()` with nearest texels, so the Minigun's
+control is the nearest whole menu units to its flight pixels
+(`CrosshairSize.h PreviewSpot`, within half a unit). `Image()` coordinates
+count texels: when the game started with resized sheets, the page is made
+again once a mission with their side in place of 512 for the Now row.
+The generated-file marker captures the game-start selection before a new
+projection overwrites it. Test-Crosshair executes all 12 factors at five
+HUD scales, checks every output pixel, DDS round trips, sprite UVs and
+preference migration in debug and release. The live scenario additionally
+accepts `VRV_CROSSHAIR_SIZE` as a percentage.
+
+Colours (T-508, `CrosshairColour.h`) put the reticles and the mouse cursor
+in a colour: `vrv.crosshair.colour.*` and `vrv.crosshair.cursor.*` (`mode`
+0 as drawn, 1 Hue, 2 Colorize; `hue` 0..359, `sat`, `light` 0..100), stored
+as `colour m h s l` and `cursor m h s l` after the size line (files without
+them: as drawn). Hue turns each pixel's HSV hue (white stays white),
+Colorize gives every pixel the hue at the saturation (the owner's white
+reticles take it); both scale the value by light, alpha stays. The game
+shows a UNORM picture's colours sRGB encoded (it takes them as linear; a
+UNORM 0 170 255 was 0 213 255 on the screen) and an sRGB picture's as they
+are, so the tint works on the colours as shown and its sheet is sRGB
+(`CrosshairSize.h Colour`): in flight Colorize 200 of pack 0.6 is the
+computed colour texel for texel. A coloured sheet is made at the flight's
+size as a resized one is (`Resized`), the sprite table only for another
+size. The cursor (`cursor.dds` beside the reticles in `addon\VRV
+Crosshair`) is made from VRV Extras' Basic Cursor copy when that switch is
+on, else from the game's `baked\UI\cursor.dds`; VRV Extras leaves its own
+copy out while ours is there (`Extras.h LeaveTaken`) and makes it again
+once the colour is plain. A slider's value counts after `kSETTLE_TICKS`
+unchanged UI ticks. The page's colours share the packs' place as a second
+tab (`vrv.crosshair.tab`, `CrosshairHost.cpp ShowTab`); the After box shows
+the Minigun and the cursor (`CursorSpot`, bottom right) in the picked
+colours. The page is 373 units high as VRV Orders is: at 395 its title
+touched the Esc menu's Play tab; Test-Crosshair wants no taller page and
+no two controls of a tab overlapping. The scenario sets
+`VRV_CROSSHAIR_TINT` and `VRV_CURSOR_TINT` (`mode,hue,sat,light`), shows
+the colours' tab, and VRV.log has `TEST crosshair colours`.
+
+`tools\Test-Extras.ps1` runs the extras' code (`Extras.h`: the switches,
+VRV's list `vrv_extras.txt` as the DLL reads it, the silent sounds VRV
+writes, the profile's `VRV-extras.txt`) in the debug and the release build,
+builds the copies again from `extras\` (`tools\New-Extras.ps1`, about 2 s)
+and wants the very bytes the item carries, each of Less Sound's 477 silent
+sounds in the shape it was published, Basic Cursor's arrow tip on the
+hotspot in all 16 frames, an old icon's pixels as its TGA has them, and the
+hashes `extras\SOURCES.md` records; then the VRV Extras page, its button on
+VRV Screen, the variables and the DLL's wiring. The page (T-495) is cards of
+vacuum34's mods on two tabs, each with the picture the owner made for its
+Workshop page (`tools\New-ModPreviews.ps1`: from `___vacuum34` into
+`extras\previews\<key>.png`, 256 x 256, and `mod\Data\Previews`, BC7 sRGB
+with every mip; without the owner's folder the kept PNGs make them again);
+the cards are `$ExtrasCards` in `New-InstantPages.ps1`, a switch's choices,
+the radar styles (`vrv.extras.radar`, HudTuner PickFromPage), the boxes,
+the crosshair page and the map pack. Test-Extras wants a card for every
+choice, every picture's shape, the controls inside their pages and
+`extras\FOLDER.md` naming every entry of the owner's folder. In the game the
+scenario is `extras` (`ExtrasHost.cpp`): four units of the player's for the
+group icons, a screenshot of the flight, the page opened on each tab, the
+switches set to `VRV_EXTRAS_SET` (`all`, `reset`, `none` or
+`<switch>=<choice>,...`, also `radar=`, `objective=`, `stats=`); VRV.log
+counts VRV's copies; the next start shows the choices (the main menu for
+Blackout Background and Basic Cursor: the game draws its cursor itself, so a
+screenshot has it).
+
+BZ1 User Interface (T-496) is a whole HUD: `extras\bzui` keeps BZui's
+folders, `tools\Import-BZui.py` makes it again from a new published copy
+(`python -I tools\Import-BZui.py <addonAssets> <2.0.185 bz2r_res> <2.0.206
+bz2r_res>`), and Test-Extras checks `extras\bzui.tsv` against every file,
+that no 2.0.206-only call is left (`control.base.health`, `KeyName()`, the
+radar camera), and that `extras\bzui` is publishable (the multiplayer game
+pages carry the studio's header: they stay the game's own). Two of VRV's own
+HUD parts follow the HUD the game loads: the command rows the mission adds
+(`RuntimeData.h` CommandRows, written to the session as
+`vrv_runtime_command.cfg` when the panel is not the game's) and the jet and
+shield bands (`GaugeHud.h` StatusBars from `bzgame_weapon.cfg`; VRV.log
+`Native HUD: jet and shield bands by the HUD's own bars`). A cfg error in a
+file the mission runs (a cut line, an unknown control class) stops that file
+and leaves the HUD without its gauges and units: read the game's log for
+`Error!` and `Unknown control class` before anything else.
+
+Mirrored UI (T-504) is the same switch's third choice, `extras\mirrored`
+made by `tools\Import-Mirrored.py` (same arguments; it uses Import-BZui's
+merge) and recorded in `extras\mirrored.tsv`. Its command menu is the game's
+with `Geom("RIGHT")`: VRV's rows go to the right edge with it (`RuntimeData.h`
+RightRows); its hull and ammo bars lie at the bottom's middle (as Horizontal
+Gauge's), and StatusBars puts the bands above them (`GaugeBars::across`).
+The HUD in the game without the card: `VRV_SCENARIO=hudtarget` (a target
+ahead, a screenshot of its view and bars) with `extras\mirrored` copied into
+a folder of the profile's `addon`. The game caps the HUD scale by the
+window: in the owner's 1914 x 1055 window launch.ini's 3.0 draws at 2.0
+(VRV.log `UI scale 2.00 (launch.ini 3.00)`).
+
+The settings pages (T-494, `GamePrefs.h`, `GamePrefsHost.cpp`): the panel's
+file `vrv_game_prefs.cfg` is made by the mission DLL from `kLINES` into the
+runtime files (`PanelCfg`), with a 4 KB mount file of its own
+(`vrv_prefs_mount.cfg`, `ExecRuntimeCfg`) that defines the preview's groups
+before the panel is made again: a control takes a group's colours as it is
+made. In play a window made again under its name is a new one and the old
+one stays drawn: `Remake` hides it first (without that page 1 showed over the
+other pages). The HUD's colours reach the next mission through
+`<profile>\Runtime\Colours\bzgame_init.cfg` (the game's next-start file,
+VRV Extras' copy or the game's own, with VRV's block after it) and the
+stream `kCOLOUR_STREAM`, made by the main menu's projected Options screen
+(`WriteShellOptions`, its folder made first) and at a mission's end
+(`MountColours`, a restart does not pass the menu). An Extras change makes
+the file again (`gameprefs::Refresh`). `tools\Test-GamePrefs.ps1` runs
+`tests\GamePrefsTests.cpp` in the debug and the release build against
+2.0.185's `bzgame_init.cfg` (the lines, a press, the colours, the block,
+VRV-prefs.txt, LocalPrefs.ini's lines, the panel's file against the
+buttons the DLL finds) and checks `docs\iface\GAMEPREFS.md` is what
+`Get-GamePrefs.py` writes. In the game: `VRV_SCENARIO=hudprefs` with the
+test DLLs (presets, hue, team colours, the view, Start-up, Close, a
+restart, the HUD in the player's colours after it).
+
+The same settings are available through **Esc > Play > Screen > Ctrl+. menu**
+and the main menu's **Options > Play > Ctrl+. menu** (T-507). The Esc entry
+resumes the mission and asks `HudTunerHost` to show the panel after Esc closes.
+`GamePrefs.h::MenuCfg` builds the shell copy from the same settings tables;
+`tools\New-GamePrefs.ps1` regenerates the shipped defaults, checked byte for
+byte by `Test-GamePrefs.ps1`. The mission writes the player's copy into
+`addon\VRV Menu\vrv_shell_prefs.cfg`. Shell edits are adopted once at the next
+mission start; startup settings take effect on the subsequent game start.
+The shell pages state the applicable delay and name the in-game Ctrl+. key.
+`MapPreparation` projects Options and mounts the settings during startup, so
+they work on a fresh profile. `WriteMenu` refreshes that process's mounted
+copies using the same helper as the preset menu, as well as the profile file.
+
+`tools\Test-HudTuner.ps1` runs the HUD layout panel's code (`HudTuner.h`:
+steps, keys, the file, the click map) in the debug and the release build
+and checks `vrv_hud_tuner.cfg` against it: the file is what
+`New-HudTuner.ps1` writes, every row shows a variable the game has with its
+type, every button sends a step its row takes or its group's Reset, no two
+controls overlap and the DLL looks for each click where the file puts the
+button. The radar styles' line (T-500) is checked the same way: a style a
+column with its own code, the keys reach it, and each style's rim
+(`mod\Data\Radar`, written by `tools\New-RadarRims.ps1` from `radar\*.png`)
+is in the package as the game's own rim is made (BC1 sRGB, 512, mipmaps). In
+the game the scenarios are `hudpanel` (presses, keys, the mouse,
+clicks, Close and the Esc menu), `hudmouse` (the craft's heading while the
+mouse moves, without the panel and with it), `hudbars` (the target's bars
+after the target view moved, was reset and came back from layout 1; an
+empty layout 2) and `hudstyle` (Gold, Grey and BZ1 pressed: the radar's lines
+change at once; `hudstyle2` at the next start: BZ1's rim, then Standard), in
+`HudTunerTest.cpp`. They change the profile's
+`VRV-hud*.txt`: keep the player's copy and put it back after. `editorpages`
+(`EditorTerrainTest.cpp`) opens the editor and screenshots VRV's four tabs.
+`editorlive` paints one stroke of the editor's Raise brush with the Mirror
+tab's live brush on (the driver drags the mouse; `VRV_LIVE_LINES` 1..8 mirror
+lines) and logs, point by point over the whole map, what moved in each
+quarter, the worst difference from its mirror and, after the editor's Undo,
+what is left; the brush's own line in VRV.log gives the time of its parts.
+`VRV_LIVE_PAGE=colour` or `texture` paints magenta on the Color page or
+layer 1 with tile 7 on the Texture page instead and compares the colours or
+the layer's weights (and block tiles) of the map's middle 320 x 320 cells:
+the editor reads a texture weight in about 20 us, so a whole map would hold
+the game for a minute.
+
+The live brush (`EngineEditorBrush.h`) replaces the indirect brush call of
+the 2.0.185 editor's Height, Color and Texture pages and calls the editor's
+own point, tile, rebuild and undo routines at their RVAs in the decrypted
+capture (a copy of the running game's image: the exe's `.text` is
+encrypted on disk). It is in only while
+the editor is open with Live brush on, and each piece is checked by its
+first bytes before the patch; a different exe leaves the brush the stock
+one (VRV.log `Editor live brush: unavailable`). The copy runs inside the
+editor's frame: no IFace call and no log there, the UI tick hands it its
+settings and logs the stroke after.
+
+A button's `BorderSize` is drawn outside its `Size`: give a layout the frame
+as drawn and write the Size a border less a side (`New-HudTuner.ps1`,
+`New-EditorEnvironment.ps1` Frame). Its text is clipped to the Size.
 
 `Test-Publishable.ps1` blocks what must never reach the public repository (see
 [PROVENANCE.md](PROVENANCE.md)). Turn on the hooks that run it before every

@@ -91,6 +91,9 @@ A capability claim about this layer needs, at minimum:
 
 ## Relation to existing references
 
+- [API reference](API-REFERENCE.md) — the per-function layer: one entry for
+  every one of the 412 engine names, with its declared signature, header
+  comment and measured span.
 - [Mission ABI](MISSION-ABI.md) — the exported mission boundary and its exact
   decorated linkage.
 - [Object model](OBJECT-MODEL.md) — the internal class/vtable layer that gives

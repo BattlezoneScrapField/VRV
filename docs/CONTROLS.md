@@ -11,6 +11,69 @@ their own recorded hit. They choose another enemy in weapon range with a clear
 terrain/structure corridor and keep their assigned station. An explicit manual
 Attack remains under player control.
 
+## Hotkeys
+
+In play, **Ctrl+. > Hotkeys by mode >>** explains FPS, Classic, WASD, Edge,
+command menus, chat/settings and editor contexts separately. Click a mode tab or
+use the arrows; Enter/Backspace returns to settings. The guide does not change
+settings. Modern Satellite uses bare **4** to leave and **Alt+4** to recall group 4;
+text editing and modal menus retain their own input.
+
+**Esc > Play > Hotkeys >>** (and **Hotkeys >>** in the main menu's
+Options, Play tab, VRV settings) lists every key VRV adds, what it does and
+where it works. The page is made from one table in
+`tools/New-InstantPages.ps1` (`$Hotkeys`); a new key gets its row there and
+here, and `Test-EscapeMenu` checks that both lists match.
+
+| Key | What it does | Where |
+|---|---|---|
+| **Ctrl+.** | HUD layout panel with **Hotkeys by mode >>**: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings, and **Satellite** RTS controls. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
+| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games |
+| **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
+| **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). | IA and MPI |
+| **Ctrl+1..0** | In Satellite View: assign RTS control group (`Ctrl+Shift+1..0` appends) without overwriting native `F1..F10` factory squads; **1..0** recalls when the command menu is closed, and double-tapping **1..0** centers the Satellite camera. | All games |
+| **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key; exit from Satellite even when the command panel is open. Logout also restores the previous view after a sessionless entry. | All games |
+| **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
+| **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
+| **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |
+| **7** | Defend: craft guard pools, scavengers and base; turrets take perimeter stations. | IA and MPI |
+| **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
+| **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
+| **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
+| **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
+| **Ctrl+Space** | Go To that does not stop to answer fire. | Local games |
+| **Ctrl+2, nav** | Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav's number). | Local games |
+| **Ctrl+,** | The game's five test cheats on / off at once, the map editor's among them. | Local games |
+| **Ctrl+K** | Map editor open / close; switches the editor's cheat on when it is off. | Local games |
+| **Alt+K** | In the editor: the list of its own hotkeys (brush size, shape, mode, tools, view). | Editor |
+| **Wheel** | In the editor: zoom in and out. | Editor |
+
+"Local games" are Instant Action and MPI with networking off.
+
+**Ctrl+. > Camera view** also appears in the main menu's matching settings.
+**Smoothing Off** removes VRV movement and angle glide; On uses the saved **Move
+smooth %** and **Angle smooth %** amounts. Drag the numeric sliders to compare
+the result live. Release, close or change pages to save the final value.
+**Top** looks straight down at 90 degrees; **45deg** uses 45-degree pitch and
+heading. Both start at 400 m, base FOV 60 degrees and zoom 100%. **Own** exposes
+pitch, heading, height, base FOV, zoom, orbit speed and height/zoom bounds.
+Editing a pose value selects Own. Selecting a preset again reapplies it;
+opening settings alone preserves the camera position and orbit.
+Effective Satellite FOV is base FOV divided by zoom (100% = 1). Coupled limits
+keep it within 10–140 degrees. **Game** restores native view defaults and FOV.
+Classic retains native pan/drag ownership and its native pan smoothing;
+Classic with the Game view keeps native camera motion. Custom views use the selected
+height, zoom, orbit and smoothing controls. The FPS FOV stays native.
+
+With the Satellite QEFXZG grid enabled, **Q** gives each selected unit its
+supported action: combat craft attack the pointed enemy or engage visible
+enemies along the ground route; scavengers move to the resource area and
+**Scavenge here**, with a white route marker; service craft service a friendly
+target or move to the ground point. Constructors and other utility craft move.
+**F** guards a ground point after arrival (support craft hold there), **E**
+follows a friendly target, and **Z** patrols while combat craft engage enemies
+along the route. A later native order supersedes the unit's queued route.
+
 ## New keys
 
 Select a deployed Recycler or Factory and use **0 AutoBuild** to toggle that
@@ -49,6 +112,8 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
+| **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game), and **Satellite** (WASD / Edge / Classic camera profiles, QEFXZG tactical grid, RMB/MMB drag pan with movement threshold, multi-pixel edge scroll, wheel zoom speed, camera smoothing, double-tap recenter and 3D waypoint queue paths). **Reset page** sets a page back. | Any game, on your own screen |
+| **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
 each with one exclusive **Off / Far first / Near first** choice (Off by
@@ -194,8 +259,8 @@ changes apply at once, and "<< Play Options" goes back.
 
 | Setting | What it does |
 |---|---|
-| **Scavengers on their own** | A scavenger never stands about unless you told it to hold. One at a time, the nearest healthy scavenger drives to a free pool nearby that has no enemies near it and deploys; scavenging units spread across safe loose-scrap clusters when three or more crowd one spot; an idle one checks for underserved loose-scrap clusters first and only drives home when none remain. |
-| **Repair below N %** | Scavengers, Defend units and Hunt units this hurt (or out of ammo, 8 % or less) go to an unclaimed service/ammo pod within 750 m or your service bay, then back to work. Default 25 %. |
+| **Scavengers on their own** | A scavenger never stands about unless you told it to hold. One at a time, the nearest healthy scavenger drives to a free pool nearby that has no enemies near it and deploys; scavenging units spread across safe loose-scrap clusters when three or more crowd one spot; an idle one checks for underserved loose-scrap clusters first and only drives home when none remain. A Satellite order you gave a scavenger owns it: no pool is reserved for it, and an automatic pool job it already had is dropped, until that order queue is done. |
+| **Repair below N %** | Scavengers, Defend units and Hunt units this hurt (or out of ammo, 8 % or less) go to an unclaimed service/ammo pod within 750 m or your service bay, then back to work. Default 25 %. A scavenger on a Satellite order is not sent for repair until that order queue is done. |
 | **Auto Service Pod every N s** | The interval for Recycler 9 (5 to 15 s, default 10). The recycler builds the pod itself while idle, with enough scrap and fewer than 8 nearby pods. |
 | **Secure Pools: deploy N % of turrets** | The share of selected turrets sent out on key 8 (10 % to 100 %, default 100 %). Deployed turrets are prioritized to stay at their station over mobile or idle ones. In Aggressive the ring around the enemy base is filled first and the pools take what is left; in Side and Mid it is the share of forward pools. The rest, and any turret with no place, take Defend: perimeter posts of the base at the next Turret Defend Deepness. |
 | **Defend Pools: dispatch N % of turrets** | The share of selected turrets sent to your deployed pools on Defend Pools (6); the others hold where they are (10 % to 100 %, default 100 %). |
@@ -223,6 +288,14 @@ the heavy during combat. If the medic is lost, retreats, receives another order,
 or cannot finish within a minute, the hunter uses its normal service route.
 
 **Screen >>** on the Play page (under Hover aces in detail) opens VRV Screen, the screen effects (local games; the game shows no screen colours in multiplayer):
+
+**Crosshair >>** on VRV Screen selects a reticle pack and its size, from
+**25% to 300%** in **25% steps** (100% by default). The **Minigun — Now /
+After** comparison updates with the pending pack and size. Now keeps the
+size loaded at game start; After shows the next start's selection. Resizing
+uses nearest pixels without added smoothing. Pack and size are local
+preferences, remembered in `VRV-crosshair.txt`; restart the game to apply
+them. **Reset to default** restores the game's own pack at 100%.
 
 | Setting | What it does |
 |---|---|

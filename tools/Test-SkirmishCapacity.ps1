@@ -71,6 +71,23 @@ $cases = @(
 	@{ Name = 'empty'; Paths = @(); Ffa = $true; Count = 1 }
 )
 foreach ($case in $cases) { Write-Fixture $case.Name $case.Paths $case.Ffa ([bool]$case.Binary) }
+# T-532: ground4-style FFA map with 4 real corners (Player_1..4) plus 3 MPI
+# Enemy_11..13 aliases 65..74 m inside those same bases must count 3, not 6.
+$ground4Coords = @(
+	@{ Label = 'Player_1'; X = '6.95000000e+02'; Z = '-7.22000000e+02' },
+	@{ Label = 'Player_2'; X = '7.18000000e+02'; Z = '7.09000000e+02' },
+	@{ Label = 'Player_3'; X = '-7.23000000e+02'; Z = '6.81000000e+02' },
+	@{ Label = 'Player_4'; X = '-7.69000000e+02'; Z = '-7.20000000e+02' },
+	@{ Label = 'Enemy_11'; X = '-7.15000000e+02'; Z = '-7.70000000e+02' },
+	@{ Label = 'Enemy_12'; X = '6.98000000e+02'; Z = '6.41000000e+02' },
+	@{ Label = 'Enemy_13'; X = '-6.80000000e+02'; Z = '7.30000000e+02' }
+)
+[IO.File]::WriteAllText((Join-Path $source 'ground4alias.inf'), "[DESCRIPTION]`r`nmissionName = `"FFA: Ground Four`"`r`n[NetVars]`r`nivar3 = 0`r`n", [Text.Encoding]::ASCII)
+$g4Blocks = ($ground4Coords | ForEach-Object {
+	"pathType = 00000000`r`nname = AiPath`r`nsize [1] =`r`n8`r`nlabel = $($_.Label)`r`npointCount [1] =`r`n1`r`npoints [1] =`r`n  x [1] =`r`n$($_.X)`r`n  z [1] =`r`n$($_.Z)"
+}) -join "`r`n"
+[IO.File]::WriteAllText((Join-Path $source 'ground4alias.bzn'), "binarySave [1] = false`r`ndllName = strategy02.dll`r`nmsn_filename = ground4alias.bzn`r`n$g4Blocks`r`n", [Text.Encoding]::ASCII)
+$cases += @{ Name = 'ground4alias'; Paths = @(); Ffa = $true; Count = 3 }
 $before = @(Get-ChildItem -LiteralPath $source -File | ForEach-Object {
 	[pscustomobject]@{ Path = $_.FullName; Hash = (Get-Digest $_.FullName) }
 })

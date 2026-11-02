@@ -802,6 +802,9 @@ function Write-EscapeAces([string]$Path) {
 	# The Alt jet's page (Write-EscapeJet).
 	& $button "Jet" 165 106 "Jet >>" $null 0 "OpenJet"
 	W '`t`tOnEvent("OpenJet") { Cmd("script.vrv.escape.openjet"); }'.Replace('`t',"`t")
+	# VRV's keys (Write-EscapeKeys).
+	& $button "Keys" 245 106 "Hotkeys >>" $null 0 "OpenKeys"
+	W '`t`tOnEvent("OpenKeys") { Cmd("script.vrv.escape.openkeys"); }'.Replace('`t',"`t")
 	W "`t}"
 	# Screenshot authority: two marked buttons at lower right of the Play
 	# page, with the landing radios beneath them. Both sit on the stock grid
@@ -898,6 +901,18 @@ CreateControl("VrvEscapeNetwork", "WINDOW")
 		CreateControl("Off", "BUTTON") { Position(165, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(0); }
 		CreateControl("On", "BUTTON") { Position(245, 6); Size(65, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.betty.mpi"); Value(1); }
 	}
+	CreateControl("Boxes", "WINDOW")
+	{
+		// The same gap left of Betty: the HUD's chat box and scoreboard
+		// switched off at once (HudBoxes.h, T-501).
+		Position(10, 143); Size(410, 16); Style("TRANSPARENT", "INERT");
+		CreateControl("ChatTitle", "STATIC") { Position(0, 2); Size(60, 9); Font("Small"); Text("HUD chat:"); Style("TRANSPARENT"); }
+		CreateControl("ChatOff", "BUTTON") { Position(66, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.objective"); Value(0); }
+		CreateControl("ChatOn", "BUTTON") { Position(128, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.objective"); Value(1); }
+		CreateControl("ScoresTitle", "STATIC") { Position(200, 2); Size(70, 9); Font("Small"); Text("HUD scores:"); Style("TRANSPARENT"); }
+		CreateControl("ScoresOff", "BUTTON") { Position(282, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("Off"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.stats"); Value(0); }
+		CreateControl("ScoresOn", "BUTTON") { Position(344, 6); Size(50, 4); BorderSize(4); BevelSize(2); ColorGroup("LISTBOX"); Font("TINY"); Text("On"); Style("ROLLOVER", "RADIO", "OUTLINE"); UseVar("vrv.boxes.stats"); Value(1); }
+	}
 '@
 	W "}"
 
@@ -968,6 +983,60 @@ CreateControl("VrvEscapeRouter", "STATIC")
 # one). The escape screen that New-EscapeMenu.ps1 writes runs this file and
 # fades the page out with every tab and with the screen.
 
+# The crosshair packs and the game's reticles (src\shared\Crosshair.h).
+$crosshairHeader = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\Crosshair.h'))
+$CrosshairReticles = @([regex]::Matches([regex]::Match($crosshairHeader, 'kRETICLES\[\] = \{([^}]+)\}').Groups[1].Value, '"([a-z_]+)"') | ForEach-Object { $_.Groups[1].Value })
+$CrosshairPacks = @(foreach ($m in [regex]::Matches($crosshairHeader, '\{ "([^"]+)", "([^"]+)", (nullptr|"([a-z0-9_]+)")(?:, "([a-z_ ]+)")? \}')) {
+	[pscustomobject]@{ Name = $m.Groups[1].Value; Label = $m.Groups[2].Value; Prefix = $m.Groups[4].Value; Without = $m.Groups[5].Value }
+})
+if ($CrosshairReticles.Count -ne 10 -or $CrosshairPacks.Count -lt 2) { throw 'Crosshair.h: unexpected reticles or packs.' }
+# The extras' switches (src\shared\Extras.h): name, title, choices.
+$extrasHeader = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\Extras.h'))
+$ExtrasSwitches = @(foreach ($m in [regex]::Matches($extrasHeader, '\{ "([a-z]+)", "([^"]+)", \{ ((?:"[^"]+"(?:, )?)+) \} \}')) {
+	[pscustomobject]@{ Name = $m.Groups[1].Value; Title = $m.Groups[2].Value; Choices = @([regex]::Matches($m.Groups[3].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) }
+})
+if ($ExtrasSwitches.Count -lt 1) { throw 'Extras.h: no switches.' }
+$ExtrasPageCount = [int][regex]::Match($extrasHeader, 'kPAGE_COUNT = (\d+);').Groups[1].Value
+# The radar styles (src\shared\HudTuner.h kSTYLES), for the radar cards.
+$hudTunerHeader = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\HudTuner.h'))
+$RadarStyles = @([regex]::Matches([regex]::Match($hudTunerHeader, '(?s)kSTYLES\[\] = \{(.*?)\n\};').Groups[1].Value, '\{ "([A-Za-z0-9]+)", ') | ForEach-Object { $_.Groups[1].Value })
+if ($RadarStyles.Count -lt 3 -or $RadarStyles[1] -ne 'Grey' -or $RadarStyles[2] -ne 'BZ1') { throw 'HudTuner.h: unexpected radar styles.' }
+# The VRV Extras page's cards (T-495): each of vacuum34's mods VRV carries,
+# with the picture the owner made for its Workshop page (New-ModPreviews.ps1,
+# Data\Previews\vrv_preview_<Key>.dds), eight a page (Extras.h kPAGE_COUNT,
+# a tab each). A card's two radio buttons set Var to Off or On (Also: a
+# command its On runs too); Open: a button to that page instead; neither:
+# a line where the mod is.
+$ExtrasPages = @('HUD and look', 'Sound, radar, more')
+$ExtrasCards = @(
+	[pscustomobject]@{ Page = 0; Key = 'bzui'; Name = 'BZ1 User Interface'; Line = "BZ1's look, menus and HUD"; Var = 'vrv.extras.bzui'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'mirrored'; Name = 'Mirrored UI'; Line = 'the HUD on the other side'; Var = 'vrv.extras.bzui'; Off = 0; On = 2 }
+	[pscustomobject]@{ Page = 0; Key = 'gauge'; Name = 'Horizontal Gauge'; Line = 'hull and ammo in a bar'; Var = 'vrv.extras.gauge'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'cursor'; Name = 'Basic Cursor'; Line = 'a plain arrow'; Var = 'vrv.extras.cursor'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'blackout'; Name = 'Blackout Background'; Line = "the menus' backgrounds black"; Var = 'vrv.extras.blackout'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'grey_icons'; Name = 'Grey Group Icons'; Line = 'F1-F10 icons in grey'; Var = 'vrv.extras.icons'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 0; Key = 'old_icons'; Name = 'Old Icons'; Line = 'the first F1-F10 icons'; Var = 'vrv.extras.icons'; Off = 0; On = 2 }
+	[pscustomobject]@{ Page = 0; Key = 'old_icons_grey'; Name = 'Old Icons Grey'; Line = 'the first icons in grey'; Var = 'vrv.extras.icons'; Off = 0; On = 3 }
+	[pscustomobject]@{ Page = 1; Key = 'less_sound'; Name = 'Less Sound'; Line = 'many sounds silent'; Var = 'vrv.extras.lesssound'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 1; Key = 'grey_radar'; Name = 'Grey Radar'; Line = 'the cockpit radar grey'; Var = 'vrv.extras.radar'; Off = 0; On = 1 }
+	[pscustomobject]@{ Page = 1; Key = 'bz1_radar'; Name = 'BZ1 Radar'; Line = "BZ1's green radar"; Var = 'vrv.extras.radar'; Off = 0; On = 2 }
+	[pscustomobject]@{ Page = 1; Key = 'no_chat'; Name = 'NO CHAT'; Line = 'no objective and chat box'; Var = 'vrv.boxes.objective'; Off = 1; On = 0 }
+	[pscustomobject]@{ Page = 1; Key = 'no_chat_stats'; Name = 'NO CHAT&STATS'; Line = 'no chat box, no scoreboard'; Var = 'vrv.boxes.stats'; Off = 1; On = 0; Also = 'vrv.boxes.objective 0' }
+	[pscustomobject]@{ Page = 1; Key = 'crosshair'; Name = 'Crosshair Reticles'; Line = '24 reticle mods, pack 0.6'; Open = 'opencrosshair'; Button = 'Crosshair >>' }
+	[pscustomobject]@{ Page = 1; Key = 'maps'; Name = 'Vacuum Map Pack'; Line = "vacuum34's 10 maps"; Where = 'in Instant Action and MPI' }
+)
+if ($ExtrasPages.Count -ne $ExtrasPageCount) { throw "Extras.h kPAGE_COUNT $ExtrasPageCount, the page has $($ExtrasPages.Count) tabs" }
+foreach ($card in $ExtrasCards) {
+	if (@($ExtrasCards | Where-Object { $_.Page -eq $card.Page }).Count -gt 8) { throw "Extras page $($card.Page): more than eight cards" }
+	if ($card.Page -lt 0 -or $card.Page -ge $ExtrasPageCount) { throw "card $($card.Key): no page $($card.Page)" }
+	if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) "mod\Data\Previews\vrv_preview_$($card.Key).dds"))) { throw "card $($card.Key): no picture (New-ModPreviews.ps1)" }
+	if ($card.Var -like 'vrv.extras.*' -and $card.Var -ne 'vrv.extras.radar') {
+		$switch = $ExtrasSwitches | Where-Object { "vrv.extras.$($_.Name)" -eq $card.Var }
+		if (-not $switch -or $card.On -ge $switch.Choices.Count) { throw "card $($card.Key): $($card.Var) has no choice $($card.On)" }
+	}
+	if ($card.Var -eq 'vrv.extras.radar' -and $card.On -ge $RadarStyles.Count) { throw "card $($card.Key): no radar style $($card.On)" }
+}
+
 # The settings: variables as UnitOrders.cpp reads them, their ranges.
 $OrderOptions = @(
 	@{ Var = "options.instant.bool20"; Min = 0; Max = 1; Default = 0 },  # scavenger autonomy, 0 = on
@@ -978,7 +1047,7 @@ $OrderOptions = @(
 	@{ Var = "options.instant.bool27"; Min = 0; Max = 1; Default = 0 },  # talkative auto units, 1 = on
 	@{ Var = "options.instant.bool28"; Min = 0; Max = 19; Default = 13 } # AutoBuild: Factory 3 Tank; 0 off, 1..9 recycler, 11..19 factory
 	@{ Var = "vrv.orders.securemode"; Min = 0; Max = 2; Default = 2 } # Side, Mid, Aggressive (Aggressive is the default)
-	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 2; Default = 2 } # Chaos, Group, Adaptive (default)
+	@{ Var = "vrv.orders.huntmode"; Min = 0; Max = 3; Default = 2 } # Chaos, Group, Adaptive (default), Destroy
 	@{ Var = "vrv.orders.defenddeepness"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.apcwait"; Min = 10; Max = 120; Default = 30 } # APC ground wait after a drop, seconds (Heal All page)
 	# VRV Screen page (UnitOrders::ScreenEffects): the hit flash and the pod flashes.
@@ -1032,8 +1101,37 @@ $OrderOptions = @(
 	@{ Var = "vrv.mpi.probe"; Min = 0; Max = 1; Default = 0 } # Local diagnostic; not a gameplay setting.
 	@{ Var = "vrv.betty.ia"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.betty.mpi"; Min = 0; Max = 1; Default = 0 }
+	# The objective box (the chat box online) and the scoreboard, 1 shown
+	# (HudBoxes.h; the player's in VRV-boxes.txt).
+	@{ Var = "vrv.boxes.objective"; Min = 0; Max = 1; Default = 1 }
+	@{ Var = "vrv.boxes.stats"; Min = 0; Max = 1; Default = 1 }
+	# The crosshair pack, Crosshair.h kPACKS (0 the game's own; the player's
+	# in VRV-crosshair.txt).
+	@{ Var = "vrv.crosshair.pack"; Min = 0; Max = ($CrosshairPacks.Count - 1); Default = 0 }
+	@{ Var = "vrv.crosshair.size"; Min = 1; Max = 12; Default = 4 }
 	@{ Var = "vrv.orders.immediaterecycler"; Min = 0; Max = 1; Default = 0 }
 	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
+)
+# The reticles' and the mouse cursor's colour, CrosshairColour.h (T-508:
+# mode 0 as drawn, 1 Hue, 2 Colorize; the player's in VRV-crosshair.txt).
+$CrosshairTints = @(@{ Name = 'colour'; Title = "Reticles' colour" }, @{ Name = 'cursor'; Title = "Mouse cursor's colour" }, @{ Name = 'radar'; Title = "Cockpit radar's colour" })
+$CrosshairTintFields = @(
+	@{ Field = 'mode'; Min = 0; Max = 2; Default = 0 }
+	@{ Field = 'hue'; Min = 0; Max = 359; Default = 0; Label = 'Hue: %d' }
+	@{ Field = 'sat'; Min = 0; Max = 100; Default = 100; Label = 'Saturation: %d%%' }
+	@{ Field = 'light'; Min = 0; Max = 100; Default = 100; Label = 'Light: %d%%' }
+)
+$OrderOptions += @(foreach ($t in $CrosshairTints) { foreach ($f in $CrosshairTintFields) { @{ Var = "vrv.crosshair.$($t.Name).$($f.Field)"; Min = $f.Min; Max = $f.Max; Default = $f.Default } } })
+# The page's tab: 0 the packs and the size, 1 the colours.
+$OrderOptions += @(@{ Var = "vrv.crosshair.tab"; Min = 0; Max = 1; Default = 0 })
+# The extras, Extras.h kSWITCHES (0 the game's own; the player's in
+# VRV-extras.txt).
+$OrderOptions += @(foreach ($s in $ExtrasSwitches) { @{ Var = "vrv.extras.$($s.Name)"; Min = 0; Max = ($s.Choices.Count - 1); Default = 0 } })
+# The page's tab, and its radar cards' style (HudTuner.h kPICK_VAR: a place
+# in kSTYLES, their count for colours of no style).
+$OrderOptions += @(
+	@{ Var = "vrv.extras.page"; Min = 0; Max = ($ExtrasPageCount - 1); Default = 0 }
+	@{ Var = "vrv.extras.radar"; Min = 0; Max = $RadarStyles.Count; Default = 0 }
 )
 # AutoBuild: the DLL writes the names of the recycler's and the factory's
 # build items 1..9 into these string variables (UnitOrders.cpp
@@ -1247,11 +1345,13 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "HuntChaos" 355 272 65 "Chaos" "vrv.orders.huntmode" 0 $null
 	& $button "HuntGroup" 435 272 65 "Group" "vrv.orders.huntmode" 1 $null
 	& $button "HuntAdaptive" 515 272 65 "Adaptive" "vrv.orders.huntmode" 2 $null
+	& $button "HuntDestroy" 595 272 65 "Destroy" "vrv.orders.huntmode" 3 $null
 	foreach ($hint in @(
 		@{ Name = "HuntTitle"; X = 350; Y = 256; Width = 310; Font = "Small"; Justify = "LEFT"; Text = "Hunt (6): tactics for new Hunt orders" },
 		@{ Name = "HuntChaosNote"; X = 349; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Circle + intercept" },
 		@{ Name = "HuntGroupNote"; X = 429; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Stay in formation" },
-		@{ Name = "HuntAdaptiveNote"; X = 509; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Flank + heavy" }
+		@{ Name = "HuntAdaptiveNote"; X = 509; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Flank + heavy" },
+		@{ Name = "HuntDestroyNote"; X = 589; Y = 286; Width = 71; Font = "TINY"; Justify = "CENTER"; Text = "Rush enemy base" }
 	)) {
 		W "`t`tCreateControl(`"$($hint.Name)`", `"STATIC`")"
 		W "`t`t{"
@@ -1350,6 +1450,13 @@ function Write-HealVars([string]$Path) {
 	# The main menu's Options were opened (VrvPreferences::AdoptMenu), and the
 	# game's colour limit at its start, hundredths (UnitOrders::ScreenEffects).
 	W '`tCreateInteger("vrv.menu.shown", 0);'.Replace('`t',"`t")
+	# The main menu's copy of the Ctrl+. settings pages (GamePrefs.h MenuCfg):
+	# its file's mark once its variables are made, the Options opened, and the
+	# page it shows.
+	W '`tCreateInteger("vrv.prefs.menu.made", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.prefs.menu.shown", 0);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.prefs.menu.page", 1);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.prefs.menu.page", 1, 6);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
 	# The Alt jet's HUD: seconds of its cooldown, and its file was run
 	# (UnitOrders::JetHud, WorkshopBootstrap).
@@ -1361,6 +1468,8 @@ function Write-HealVars([string]$Path) {
 	# the DLL made the page's Bind commands (UnitOrders.cpp kJET_BIND_COMMANDS).
 	W '`tCreateString("vrv.jet.name1", "ALT");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.jet.name2", "-");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.crosshair.nowlabel", "Minigun - Now");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.crosshair.afterlabel", "After (next start)");'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.jet.ready", 0);'.Replace('`t',"`t")
 	W "}"
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
@@ -1432,6 +1541,11 @@ function Write-EscapeHeal([string]$Path) {
 	$script:written += (Split-Path $Path -Leaf)
 }
 
+# The VRV Screen page's switches of the game's boxes (HudBoxes.h).
+$ScreenBoxes = @(
+	@{ Name = 'Objective'; X = 220; Text = 'Objective and chat box:'; Var = 'vrv.boxes.objective' }
+	@{ Name = 'Scores'; X = 440; Text = 'Scoreboard (network games):'; Var = 'vrv.boxes.stats' }
+)
 # VRV Screen: the screen effects of UnitOrders::ScreenEffects, opened by
 # "Screen >>" on the Play page. Three rows of five columns: strength, length
 # (the pods), red, green, blue. Local games only (the game ignores screen
@@ -1516,8 +1630,253 @@ function Write-EscapeScreen([string]$Path) {
 	& $title "BettyTitle" 230 "Betty alerts (Instant Action):" $null
 	& $button "BettyOff" 5 246 65 "Off" "vrv.betty.ia" 0 $null
 	& $button "BettyOn" 85 246 65 "On" "vrv.betty.ia" 1 $null
+	# The game's objective box (online the chat box, on the same spot) and the
+	# network game's scoreboard, switched off from the next start of the game
+	# (the game builds them as it starts, HudBoxes.h, T-501).
+	foreach ($box in $ScreenBoxes) {
+		W "`t`tCreateControl(`"$($box.Name)Title`", `"STATIC`") { Position($($box.X), 230); Size(210, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($box.Text)`"); Style(`"TRANSPARENT`"); }"
+		& $button "$($box.Name)Off" ($box.X + 5) 246 65 "Off" $box.Var 0 $null
+		& $button "$($box.Name)On" ($box.X + 85) 246 65 "On" $box.Var 1 $null
+	}
+	W "`t`tCreateControl(`"BoxesWhen`", `"STATIC`") { Position(250, 272); Size(320, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Objective box and scoreboard: from the next start of the game.`"); Style(`"TRANSPARENT`"); }"
 	& $button "BackToGame" 5 272 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	# The crosshair packs (Write-EscapeCrosshair).
+	& $button "Crosshair" 85 272 65 "Crosshair >>" $null 0 "OpenCrosshair"
+	W '`t`tOnEvent("OpenCrosshair") { Cmd("script.vrv.escape.opencrosshair"); }'.Replace('`t',"`t")
+	# vacuum34's small mods (Write-EscapeExtras).
+	& $button "Extras" 165 272 65 "Extras >>" $null 0 "OpenExtras"
+	W '`t`tOnEvent("OpenExtras") { Cmd("script.vrv.escape.openextras"); }'.Replace('`t',"`t")
+	# The Ctrl+. panel (T-507, HudTunerHost.h ShowAfterEscape): the menu
+	# closes as its Resume does and the panel shows; the main menu's copy
+	# opens the settings pages' (GamePrefs.h MenuCfg).
+	& $button "Prefs" 585 272 65 "Ctrl+. menu >>" $null 0 "OpenPrefs"
+	W '`t`tOnEvent("OpenPrefs") { Cmd("script.vrv.escape.openprefs"); }'.Replace('`t',"`t")
+	W "`t}"
+	W "}"
+
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
+# VRV Crosshair (T-499, Crosshair.h): the crosshair packs, opened by
+# "Crosshair >>" on VRV Screen. The game's ten reticles, each a 4 x 4 sheet
+# drawn whole: first as the game shows them now (its own, or the pack it
+# started with), then each pack's own copies; a pack's radio button picks it
+# for the next start of the game (the game loads its reticles as it starts).
+function Write-EscapeCrosshair([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the Crosshair page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W ""
+	W "CreateControl(`"VrvEscapeCrosshair`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 373);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tTabSize(180, 10);"
+	W "`tStyle(`"OUTLINE`", `"INERT`");"
+	W "`tTitle(`"VRV Crosshair`");"
+	W "`tTitleFont(`"MEDIUM`");"
+	W ""
+	W "`tCreateControl(`"Crosshair`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 20);"
+	W "`t`tSize(660, 328);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	# Two tabs over the same place (the radio buttons at the bottom, the DLL
+	# shows the picked one, CrosshairHost.cpp ShowTab): the packs and the size,
+	# or the colours (T-508). The rows under them are the tabs' both.
+	$y = 14 + 16 * [math]::Ceiling($CrosshairPacks.Count / 5)
+	W "`t`tCreateControl(`"Packs`", `"WINDOW`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 0);"
+	W "`t`t`tSize(660, $($y + 24));"
+	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	& $title "PackTitle" 0 "Reticles: vacuum34's sets one by one. A pick counts from the next start of the game." $null
+	# Five packs a row: a button's frame is 4 units outside its size.
+	for ($p = 0; $p -lt $CrosshairPacks.Count; $p++) {
+		& $button "Pack$p" (4 + 132 * ($p % 5)) (16 + 16 * [math]::Floor($p / 5)) 120 $CrosshairPacks[$p].Label "vrv.crosshair.pack" $p $null
+	}
+	& $title "SizeTitle" $y "Size: nearest pixels, no smoothing. The Minigun below compares Now / After." $null
+	for ($s = 1; $s -le 12; $s++) {
+		& $button "Size$s" (4 + 55 * ($s - 1)) ($y + 12) 43 "$($s * 25)%" "vrv.crosshair.size" $s $null
+	}
+	W "`t`t} // Packs"
+	# The reticles' and the mouse cursor's colour (T-508, CrosshairColour.h),
+	# a block each: its title and the sliders' values, then the mode's radio
+	# buttons and the sliders (frames 4 and 3 units outside their sizes). The
+	# After box below shows both (the cursor at its right, CrosshairHost.cpp).
+	W "`t`tCreateControl(`"Colours`", `"WINDOW`")"
+	W "`t`t{"
+	W "`t`t`tPosition(0, 0);"
+	W "`t`t`tSize(660, $($y + 24));"
+	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	& $title "ColourTitle" 0 "Colours: Hue turns the colours (white stays white), Colorize gives all its hue (white too)." $null
+	$row = 20
+	foreach ($t in $CrosshairTints) {
+		W "`t`tCreateControl(`"$($t.Name)Title`", `"STATIC`") { Position(0, $row); Size(228, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($t.Title)`"); Style(`"TRANSPARENT`"); }"
+		$modes = @('Off', 'Hue', 'Colorize')
+		for ($m = 0; $m -lt 3; $m++) {
+			& $button "$($t.Name)Mode$m" (4 + 72 * $m) ($row + 14) 60 $modes[$m] "vrv.crosshair.$($t.Name).mode" $m $null
+		}
+		for ($f = 1; $f -lt $CrosshairTintFields.Count; $f++) {
+			$field = $CrosshairTintFields[$f]; $x = 236 + 140 * ($f - 1); $var = "vrv.crosshair.$($t.Name).$($field.Field)"
+			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Value`", `"STATIC`") { Position($x, $row); Size(136, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($field.Label)`"); UseVar(`"$var`"); Style(`"TRANSPARENT`"); }"
+			W "`t`tCreateControl(`"$($t.Name)$($field.Field)Slider`", `"SLIDER`") { ColorGroup(`"LISTBOX`"); Position($x, $($row + 14)); Size(130, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar(`"$var`"); }"
+		}
+		$row += 28
+	}
+	& $title "CursorNote" $row "The mouse cursor: VRV Extras' Basic Cursor when it is on, else the game's own. Both count from the next start of the game." $null "TINY"
+	W "`t`t} // Colours"
+	$y += 30
+	# A row of sheets: 30 units each, 33 apart (ten fill the 330), their names
+	# under them in two staggered rows (a name is wider than 33 units). The game
+	# draws a control's image as its background in its colour group: white
+	# as the game's own group icons (GROUPICON); TRANSPARENT would hide it.
+	& $title "NowTitle" $y "Now: all reticles" $null
+	for ($r = 0; $r -lt $CrosshairReticles.Count; $r++) {
+		W "`t`tCreateControl(`"Now$r`", `"STATIC`") { Position($(33 * $r), $($y + 12)); Size(30, 30); Image(`"$($CrosshairReticles[$r]).dds`", 0, 0, 512, 512); ColorGroup(`"GROUPICON`"); }"
+		W "`t`tCreateControl(`"Name$r`", `"STATIC`") { Position($(if ($r) { 33 * $r - 15 } else { 0 }), $($y + 44 + 8 * ($r % 2))); Size($(if ($r) { 60 } else { 33 }), 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($CrosshairReticles[$r])`"); Style(`"TRANSPARENT`"); }"
+	}
+	# The picked pack's preview (New-CrosshairPack.ps1: its ten sheets in a
+	# row, 1280 x 128, a cell 66 units under the row above): one window a
+	# pack, the DLL shows the picked one (CrosshairHost.cpp ShowPick).
+	for ($p = 0; $p -lt $CrosshairPacks.Count; $p++) {
+		$pack = $CrosshairPacks[$p]
+		W "`t`tCreateControl(`"Pick$p`", `"WINDOW`")"
+		W "`t`t{"
+		W "`t`t`tPosition(330, $y);"
+		W "`t`t`tSize(330, 56);"
+		W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+		if ($p -eq 0) {
+			& $title "Title" 0 "Picked: the game's own" $null
+		} else {
+			$left = if ($pack.Without) { " $($pack.Without -replace ' ', ', ') stays the game's." } else { "" }
+			& $title "Title" 0 "Picked: $($pack.Label)$left" $null
+			W "`t`tCreateControl(`"Sheets`", `"STATIC`") { Position(0, 12); Size(330, 33); Image(`"$($pack.Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`"); }"
+		}
+		W "`t`t} // Pick$p"
+	}
+	$y += 62
+	# The two boxes the DLL's window draws the Minigun over, Now and After
+	# (CrosshairSize.h PreviewSpot has their place and size).
+	W "`t`tCreateControl(`"SizePreview`", `"WINDOW`") { Position(0, $y); Size(660, 110); Style(`"TRANSPARENT`", `"INERT`");"
+	foreach ($side in @(@('Now', 0, 'nowlabel'), @('After', 330, 'afterlabel'))) {
+		W "`t`t`tCreateControl(`"$($side[0])Label`", `"STATIC`") { Position($($side[1]), 0); Size(330, 12); Font(`"SMALL`"); Text(`"%s`"); UseVar(`"vrv.crosshair.$($side[2])`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+		W "`t`t`tCreateControl(`"$($side[0])`", `"WINDOW`") { Position($($side[1]), 12); Size(330, 98); Style(`"TRANSPARENT`", `"INERT`"); }"
+	}
+	W "`t`t}"
+	# The buttons right under the boxes: the page stays as low as VRV Orders,
+	# its title clear of the Esc menu's tabs (owner's screenshot, T-508).
+	$y += 110
+	& $button "Reset" 4 ($y + 4) 120 "Reset to default" $null 0 "Reset"
+	$reset = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");') + @(foreach ($t in $CrosshairTints) { foreach ($field in $CrosshairTintFields) { "Cmd(`"vrv.crosshair.$($t.Name).$($field.Field) $($field.Default)`");" } })
+	W ("`t`tOnEvent(`"Reset`") { " + ($reset -join ' ') + " }")
+	& $button "BackToScreen" 136 ($y + 4) 120 "<< Screen" $null 0 "BackToScreen"
+	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
+	& $button "BackToGame" 268 ($y + 4) 120 "<< Play" $null 0 "BackToGame"
+	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	& $button "TabPacks" 400 ($y + 4) 120 "Packs and size" "vrv.crosshair.tab" 0 $null
+	& $button "TabColours" 532 ($y + 4) 120 "Colours" "vrv.crosshair.tab" 1 $null
+	W "`t}"
+	W "}"
+
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
+# VRV Extras (T-497, Extras.h): vacuum34's mods, opened by "Extras >>" on VRV
+# Screen. Cards with the mods' own Workshop pictures, four by two a page
+# ($ExtrasCards, T-495), the tabs' radio buttons above them pick the page
+# (the DLL shows it, ExtrasHost.cpp ShowPage); a switch's choice counts from
+# the next start of the game (the game reads those files as it starts), a
+# radar style's colours at once.
+function Write-EscapeExtras([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	$inner = 318
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the Extras page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W ""
+	W "CreateControl(`"VrvEscapeExtras`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, $($inner + 45));"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tTabSize(180, 10);"
+	W "`tStyle(`"OUTLINE`", `"INERT`");"
+	W "`tTitle(`"VRV Extras`");"
+	W "`tTitleFont(`"MEDIUM`");"
+	W ""
+	W "`tCreateControl(`"Extras`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 20);"
+	W "`t`tSize(660, $inner);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	& $title "ExtrasTitle" 0 "vacuum34's mods, each with its Workshop picture. Off or On counts from the next start of the game." $null
+	# The tabs, and the page's buttons on their right.
+	for ($p = 0; $p -lt $ExtrasPages.Count; $p++) {
+		& $button "Tab$p" (4 + 132 * $p) 18 120 $ExtrasPages[$p] "vrv.extras.page" $p $null
+	}
+	& $button "Reset" 304 18 108 "Reset to default" $null 0 "Reset"
+	$reset = @($ExtrasSwitches | ForEach-Object { "Cmd(`"vrv.extras.$($_.Name) 0`");" }) + @('Cmd("vrv.extras.radar 0");', 'Cmd("vrv.boxes.objective 1");', 'Cmd("vrv.boxes.stats 1");')
+	W ("`t`tOnEvent(`"Reset`") { " + ($reset -join ' ') + " }")
+	& $button "BackToScreen" 424 18 108 "<< Screen" $null 0 "BackToScreen"
+	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
+	& $button "BackToGame" 544 18 108 "<< Play" $null 0 "BackToGame"
+	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	# A card: 160 units of a 165 column, 124 of a 132 row. Its picture (the
+	# game draws an image as the control's background in its colour group,
+	# GROUPICON white), name, line and buttons (frames 4 units outside).
+	for ($p = 0; $p -lt $ExtrasPages.Count; $p++) {
+		W "`t`tCreateControl(`"Page$p`", `"WINDOW`")"
+		W "`t`t{"
+		W "`t`t`tPosition(0, 34);"
+		W "`t`t`tSize(660, 256);"
+		W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+		$cards = @($ExtrasCards | Where-Object { $_.Page -eq $p })
+		for ($c = 0; $c -lt $cards.Count; $c++) {
+			$card = $cards[$c]
+			$x = 2 + 165 * ($c % 4); $y = 132 * [math]::Floor($c / 4)
+			$n = "Card$c"
+			W "`t`t`tCreateControl(`"$($n)Picture`", `"STATIC`") { Position($($x + 36), $y); Size(88, 88); Image(`"vrv_preview_$($card.Key).dds`", 0, 0, 256, 256); ColorGroup(`"GROUPICON`"); }"
+			W "`t`t`tCreateControl(`"$($n)Name`", `"STATIC`") { Position($x, $($y + 91)); Size(160, 8); Font(`"Small`"); JustifyText(`"CENTRE`"); Text(`"$($card.Name)`"); Style(`"TRANSPARENT`"); }"
+			W "`t`t`tCreateControl(`"$($n)Line`", `"STATIC`") { Position($x, $($y + 101)); Size(160, 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($card.Line)`"); Style(`"TRANSPARENT`"); }"
+			if ($card.Var) {
+				W "`t`t`tCreateControl(`"$($n)Off`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position($($x + 8), $($y + 115)); Size(66, 4); BorderSize(4); BevelSize(2); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"Off`"); Cursor(`"Highlight`"); UseVar(`"$($card.Var)`"); Value($($card.Off)); }"
+				# A radio button tells its window of a click (Button::Select), not of a press.
+				$also = if ($card.Also) { " NotifyParent(`"Button::Select`", `"$($n)Also`");" } else { "" }
+				W "`t`t`tCreateControl(`"$($n)On`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position($($x + 86), $($y + 115)); Size(66, 4); BorderSize(4); BevelSize(2); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"On`"); Cursor(`"Highlight`"); UseVar(`"$($card.Var)`"); Value($($card.On));$also }"
+				if ($card.Also) { W "`t`t`tOnEvent(`"$($n)Also`") { Cmd(`"$($card.Also)`"); }" }
+			} elseif ($card.Open) {
+				W "`t`t`tCreateControl(`"$($n)Open`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position($($x + 30), $($y + 115)); Size(100, 4); BorderSize(4); BevelSize(2); Style(`"ROLLOVER`", `"OUTLINE`"); Font(`"TINY`"); Text(`"$($card.Button)`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"$($n)Open`"); }"
+				W "`t`t`tOnEvent(`"$($n)Open`") { Cmd(`"script.vrv.escape.$($card.Open)`"); }"
+			} else {
+				W "`t`t`tCreateControl(`"$($n)Where`", `"STATIC`") { Position($x, $($y + 113)); Size(160, 8); Font(`"TINY`"); JustifyText(`"CENTRE`"); Text(`"$($card.Where)`"); Style(`"TRANSPARENT`"); }"
+			}
+		}
+		W "`t`t} // Page$p"
+	}
+	& $title "Note" 296 "Radar: its colours at once, its rim from the next start. NO CHAT&STATS hides the chat box too. BZ1 UI or Mirrored UI, not both." $null "TINY"
+	& $title "Sources" 306 "The mods: vacuum34's on the Workshop, as published, fixed for this game where they need it (VRV's extras\SOURCES.md, extras\FOLDER.md)." $null "TINY"
 	W "`t}"
 	W "}"
 
@@ -1601,6 +1960,98 @@ function Write-EscapeJet([string]$Path) {
 	$script:written += (Split-Path $Path -Leaf)
 }
 
+# VRV Hotkeys: every key VRV adds, for a player to look up ("Hotkeys >>" on
+# the Play page and in the main menu's Options). A new hotkey gets its row
+# here and in docs/CONTROLS.md (Test-EscapeMenu checks both). Where: All
+# Games, Local Games (Instant Action, or MPI with networking off), IA and
+# MPI, Network Games, Editor. The game shows some words its own way (its
+# string table: "All games" came out "All Games", "Special Weapon" as
+# "SPECIAL WEAPON:"), hence the capitals and "Spec. Weapon".
+$Hotkeys = @(
+	@{ Section = 'In a mission'; Keys = @(
+		@{ Key = 'Ctrl+.'; Text = 'Settings / HUD layout; Hotkeys by mode >> explains each view and input context'; Where = 'All Games' },
+		@{ Key = 'Arrows, Enter'; Text = 'In the HUD panel: pick a button and press it; Backspace resets; Page Up/Down: pages'; Where = 'All Games' },
+		@{ Key = 'WASD, RMB drag'; Text = 'In Satellite: pan camera and wheel zoom; Q/E/F/X/Z/G/T grid (tabs: Ctrl+. > Satellite)'; Where = 'All Games' },
+		@{ Key = 'Shift+LMB'; Text = 'In Satellite: queue waypoint (FPS: Ctrl+Shift+Space; Backspace pops last, X clears)'; Where = 'IA and MPI' },
+		@{ Key = 'Ctrl+1..0'; Text = 'In Satellite: bind control group; 1..0 recalls (double-tap centers) when menu closed'; Where = 'All Games' },
+		@{ Key = '4'; Text = 'Toggle enter Com Bunker / Satellite (if bunker exists; exits from Satellite)'; Where = 'All Games' },
+		@{ Key = 'Alt'; Text = 'Jet: your hover craft pushes off along its own up (keys: Esc > Play > Jet >>)'; Where = 'Local Games' },
+		@{ Key = 'Spec. Weapon'; Text = 'Jet online: the game''s Special Weapon key, on a craft without a special weapon'; Where = 'Network Games' },
+		@{ Key = '6'; Text = 'Hunt; scavengers Find Pool, trucks Heal All, turrets Defend Pools, APCs Air Raid'; Where = 'IA and MPI' },
+		@{ Key = '7'; Text = 'Defend: craft guard pools, scavengers and base; turrets take perimeter stations'; Where = 'IA and MPI' },
+		@{ Key = '8'; Text = 'Secure Pools: craft and turrets take the forward pools (mode: Esc > VRV Orders)'; Where = 'IA and MPI' },
+		@{ Key = '9'; Text = 'With your recycler selected: Auto Service Pod on / off'; Where = 'IA and MPI' },
+		@{ Key = '0'; Text = 'With a recycler or factory selected: AutoBuild on / off'; Where = 'IA and MPI' },
+		@{ Key = 'F'; Text = 'Aiming at a craft of yours: it follows you (Follow Me)'; Where = 'IA and MPI' },
+		@{ Key = 'Ctrl+Space'; Text = 'Go To that does not stop to answer fire'; Where = 'Local Games' },
+		@{ Key = 'Ctrl+2, nav'; Text = 'Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav''s number)'; Where = 'Local Games' },
+		@{ Key = 'Ctrl+,'; Text = 'The game''s five test cheats on / off at once, the map editor''s among them'; Where = 'Local Games' }) },
+	@{ Section = 'Map editor'; Keys = @(
+		@{ Key = 'Ctrl+K'; Text = 'Map editor open / close (switches the editor''s cheat on when it is off)'; Where = 'Local Games' },
+		@{ Key = 'Alt+K'; Text = 'In the editor: the list of its own hotkeys (brush size, shape, mode, tools, view)'; Where = 'Editor' },
+		@{ Key = 'Wheel'; Text = 'In the editor: zoom in and out'; Where = 'Editor' }) }
+)
+# The page, as tall as VRV Orders: a row a key (Small) with what it does
+# and where (TINY), the sections between, all above the Back button.
+function Write-EscapeKeys([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the Hotkeys page of the in-game Esc menu (Instant Action)."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "CreateControl(`"VrvEscapeKeys`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 373);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tTabSize(180, 10);"
+	W "`tStyle(`"OUTLINE`", `"INERT`");"
+	W "`tTitle(`"VRV Hotkeys`");"
+	W "`tTitleFont(`"MEDIUM`");"
+	W ""
+	W "`tCreateControl(`"Keys`", `"WINDOW`")"
+	W "`t{"
+	W "`t`tPosition(50, 20);"
+	W "`t`tSize(660, 356);"
+	W "`t`tStyle(`"TRANSPARENT`", `"INERT`");"
+	$cell = {
+		param([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Font, [string]$Text)
+		W "`t`tCreateControl(`"$Name`", `"STATIC`") { Position($X, $Y); Size($Width, 8); Font(`"$Font`"); JustifyText(`"LEFT`"); Text(`"$Text`"); Style(`"TRANSPARENT`"); }"
+	}
+	& $title "Title" 0 "VRV's keys and where they work. Local games: Instant Action, or multiplayer with networking off." $null
+	$y = 20
+	$row = 0
+	foreach ($section in $Hotkeys) {
+		& $cell "Section$row" 0 $y 660 "Small" "$($section.Section):"
+		$y += 14
+		foreach ($k in $section.Keys) {
+			# Lengths that still fit their column (Small about 6.6 units a
+			# character, TINY about 5.3).
+			if ($k.Key.Length -gt 15 -or $k.Text.Length -gt 88 -or $k.Where.Length -gt 14) { throw "Hotkey $($k.Key): a column's text is too long for the page" }
+			if ($k.Text.Contains('"') -or $k.Key.Contains('"')) { throw "Hotkey $($k.Key): no quotes in a cfg string" }
+			$row++
+			& $cell "Key$row" 5 $y 100 "Small" $k.Key
+			& $cell "What$row" 110 $y 465 "TINY" $k.Text
+			& $cell "Where$row" 580 $y 80 "TINY" $k.Where
+			$y += 13
+		}
+		$y += 4
+	}
+	if ($y -gt 328) { throw "Hotkeys: $row rows end at y $y, under the Back button (328): split the page" }
+	& $button "BackToGame" 5 336 65 "<< Play" $null 0 "BackToGame"
+	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
+	W "`t}"
+	W "}"
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
 # --------------------------------------------------------------------------
 # VRV's settings in the main menu's Options (vrv_shell_options.cfg). The
 # game's options screen shares the Play page with the Esc menu; the mission
@@ -1633,16 +2084,23 @@ function Get-MenuSettings {
 	}
 }
 
+# VRV's pages there, each one the Esc menu's vrv_escape_<page>.cfg.
+$ShellPages = @('Orders', 'Heal', 'Screen', 'Jet', 'Keys')
+# The Ctrl+. settings pages (T-507, GamePrefs.h MenuCfg): the package carries
+# their defaults; the mission DLL writes the player's copy into addon\VRV Menu.
+$ShellPrefsPages = @('Prefs1', 'Prefs2', 'Prefs3', 'Prefs4', 'Prefs5', 'Prefs6')
 # Show one page of the Play tab: the game's Play page with VRV's block
 # (Play) or one of VRV's pages.
 function Get-ShellOpen([string]$Page) {
 	$lines = @()
-	foreach ($p in @('Orders', 'Heal', 'Screen', 'Jet')) {
+	foreach ($p in @($ShellPages) + @($ShellPrefsPages)) {
 		if ($p -ne $Page) { $lines += "FadeOut(`"|VrvShell$p`");" }
 	}
 	if ($Page -eq 'Play') {
 		$lines += 'FadeIn("|EscapePlay");', 'FadeIn("|VrvShellPlay");'
 	} else {
+		# The settings pages light their tab by this variable (vrv_heal_vars.cfg).
+		if ($ShellPrefsPages -contains $Page) { $lines += "Cmd(`"vrv.prefs.menu.page $($Page.Substring(5))`");" }
 		$lines += 'FadeOut("|EscapePlay");', 'FadeOut("|VrvShellPlay");', "FadeIn(`"|VrvShell$Page`");"
 	}
 	return $lines -join ' '
@@ -1671,7 +2129,8 @@ function Write-ShellOptions([string]$Path) {
 	W "Exec(`"vrv_heal_vars.cfg`");"
 	W ""
 	# The block, in the free right end of the Play page's right column, its
-	# buttons on the stock rows (186, 216, 246, 276; titles 16 above).
+	# buttons on the stock rows (186, 216, 246, 276, 306; titles 16 above):
+	# Hotkeys >> takes the place of the Esc menu's VRV Orders >>.
 	W @'
 CreateControl("VrvShellPlay", "WINDOW")
 {
@@ -1682,7 +2141,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 	CreateControl("Vrv", "WINDOW")
 	{
 		Position(550, 170);
-		Size(200, 130);
+		Size(200, 150);
 		Style("TRANSPARENT", "INERT");
 '@
 	$blockTitle = {
@@ -1714,22 +2173,28 @@ CreateControl("VrvShellPlay", "WINDOW")
 	& $blockButton "LandPlay" 5 76 "Play" "vrv.escape.landing" 0
 	& $blockButton "LandOrders" 85 76 "VRV Orders" "vrv.escape.landing" 1
 	& $blockButton "LandHeal" 5 106 "Heal All" "vrv.escape.landing" 2
-	& $blockTitle "Note" 120 "From the next mission. Hover aces: Instant Action, page 2." "TINY"
-	foreach ($page in @('Orders', 'Heal', 'Screen', 'Jet')) {
+	# The block is 200 wide: about 47 TINY characters (the longer note was
+	# cut at "Instant Acti", owner screenshot 28.10.2026).
+	& $blockTitle "Note" 120 "From the next mission. Aces: IA page 2." "TINY"
+	& $blockButton "OpenKeys" 5 136 "Hotkeys >>" $null 0
+	# The settings pages of Ctrl+. (T-507), named by their key in play.
+	& $blockButton "OpenPrefs" 85 136 "Ctrl+. menu >>" $null 0
+	foreach ($page in $ShellPages) {
 		W "`t`tOnEvent(`"Open$page`") { $(Get-ShellOpen $page) }"
 	}
+	W "`t`tOnEvent(`"OpenPrefs`") { $(Get-ShellOpen 'Prefs1') }"
 	W "`t}"
 	W "}"
 	W ""
-	foreach ($page in @('Orders', 'Heal', 'Screen', 'Jet')) {
+	foreach ($page in $ShellPages) {
 		$source = [IO.File]::ReadAllText((Join-Path $EscapeOutDir "vrv_escape_$($page.ToLowerInvariant()).cfg"))
 		$text = (@($source -split "`r?`n" | Where-Object { $_ -notmatch '^\s*//' })) -join "`r`n"
 		$from = "CreateControl(`"VrvEscape$page`", `"WINDOW`")"
 		if (-not $text.Contains($from)) { throw "vrv_escape_$($page.ToLowerInvariant()).cfg: $from missing" }
 		$text = $text.Replace($from, "CreateControl(`"VrvShell$page`", `"WINDOW`")")
-		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|jet|game)"\);', {
+		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|jet|keys|game|prefs)"\);', {
 			param($m)
-			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; jet = 'Jet'; game = 'Play' }[$m.Groups[1].Value])
+			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; jet = 'Jet'; keys = 'Keys'; game = 'Play'; prefs = 'Prefs1' }[$m.Groups[1].Value])
 		})
 		$text = $text.Replace('Cmd("script.vrv.escape.defaults");', $defaults)
 		if ($page -eq 'Jet') {
@@ -1745,13 +2210,25 @@ CreateControl("VrvShellPlay", "WINDOW")
 			$note = "Strength is the game's own limit, read as the game starts: a change counts from the next start. 0%: no red at all."
 			if (-not $text.Contains($note)) { throw 'vrv_escape_screen.cfg: the Strength note changed' }
 			$text = $text.Replace($note, "Strength: the game's own limit, read as it starts. A change here counts from the start after your next mission. 0%: no red.")
+			# The boxes' switches: the next mission sets them from the profile
+			# (HudBoxes.h), so here they are only named.
+			$boxes = [regex]::Match($text, '(?s)\r\n\t\tCreateControl\("ObjectiveTitle".*?CreateControl\("ScoresOn", "BUTTON"\)\r\n\t\t\{.*?\r\n\t\t\}\r\n\t\tCreateControl\("BoxesWhen"[^\r\n]*')
+			if (-not $boxes.Success) { throw 'vrv_escape_screen.cfg: the boxes block changed' }
+			$crosshair = [regex]::Match($text, '(?s)\r\n\t\tCreateControl\("Crosshair", "BUTTON"\)\r\n\t\t\{.*?\r\n\t\t\}\r\n\t\tOnEvent\("OpenCrosshair"\)[^\r\n]*')
+			if (-not $crosshair.Success) { throw 'vrv_escape_screen.cfg: the Crosshair button changed' }
+			$text = $text.Remove($crosshair.Index, $crosshair.Length)
+			$extras = [regex]::Match($text, '(?s)\r\n\t\tCreateControl\("Extras", "BUTTON"\)\r\n\t\t\{.*?\r\n\t\t\}\r\n\t\tOnEvent\("OpenExtras"\)[^\r\n]*')
+			if (-not $extras.Success) { throw 'vrv_escape_screen.cfg: the Extras button changed' }
+			$text = $text.Remove($extras.Index, $extras.Length)
+			$text = $text.Remove($boxes.Index, $boxes.Length).Insert($boxes.Index, "`r`n`t`tCreateControl(`"BoxesNote`", `"STATIC`") { Position(220, 230); Size(420, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Boxes, vacuum34's mods: in a mission, Esc > Play > Screen >> (next start).`"); Style(`"TRANSPARENT`"); }")
 		}
 		if ($text.Contains('script.vrv.')) { throw "VrvShell$page still calls the mission DLL" }
 		W $text.TrimEnd()
 		W ""
 	}
 	# Root windows may come up shown; the options screen shows them.
-	foreach ($name in @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet')) {
+	# MenuCfg deactivates its own windows after creating them.
+	foreach ($name in @('VrvShellPlay') + @($ShellPages | ForEach-Object { "VrvShell$_" })) {
 		W "Cmd(`"iface.deactivate $name`");"
 	}
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
@@ -1772,6 +2249,9 @@ Write-HealVars (Join-Path $EscapeOutDir "vrv_heal_vars.cfg")
 Write-EscapeHeal (Join-Path $EscapeOutDir "vrv_escape_heal.cfg")
 Write-EscapeScreen (Join-Path $EscapeOutDir "vrv_escape_screen.cfg")
 Write-EscapeJet (Join-Path $EscapeOutDir "vrv_escape_jet.cfg")
+Write-EscapeKeys (Join-Path $EscapeOutDir "vrv_escape_keys.cfg")
+Write-EscapeCrosshair (Join-Path $EscapeOutDir "vrv_escape_crosshair.cfg")
+Write-EscapeExtras (Join-Path $EscapeOutDir "vrv_escape_extras.cfg")
 Write-ShellOptions (Join-Path $OutDir "vrv_shell_options.cfg")
 
 Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

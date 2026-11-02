@@ -1,0 +1,88 @@
+#pragma once
+
+namespace vrv { namespace hotkeys {
+struct Mode { const char* name; const char* lines[14]; };
+inline const Mode Modes[]={
+ {"FPS",{
+  "Vehicle or pilot view; a command menu takes priority over field keys.",
+  "4: enter Satellite when a friendly powered communication terminal exists.",
+  "W/A/S/D: normal craft or pilot movement; mouse: normal aiming.",
+  "F: aimed friendly craft follows you (IA / supported MPI).",
+  "Ctrl+Shift+Space: append an aimed ground waypoint to selected units.",
+  "Ctrl+Space: reactive Go To without stopping to answer fire (local games).",
+  "Ctrl+2, then nav: reactive Go To Nav (local games).",
+  "Alt: local hover-craft Jet; online: configured Special Weapon key.",
+  "Ctrl+.: open this settings menu; release held keys after changing views.",
+  "Ctrl+K: local map editor. Ctrl+comma: local test cheats.",
+  "Native F1..F10 squads remain separate from Satellite control groups."}},
+ {"Classic",{
+  "Satellite Classic preserves the game's normal camera and command keys.",
+  "W/A/S/D and Q/E/F/X/Z/G/T: no Modern RTS keyboard overrides.",
+  "Right click: native command; Shift+left click: append ground waypoint.",
+  "Alt+right click: cyclic Patrol waypoint.",
+  "Screen-edge panning: native behavior unless explicitly enabled in settings.",
+  "Wheel, drag and control-group overrides belong to Modern profiles.",
+  "Logout: return to your previous view; this also works without a terminal login.",
+  "Bare 4 shortcut is provided by the Modern Satellite profiles.",
+  "Actual text editing, chat, Esc and the map editor keep their own keys."}},
+ {"WASD",{
+  "Satellite WASD profile: movement keys pan the camera, not your craft.",
+  "W/A/S/D: pan; screen edges: pan when Edge scroll is enabled.",
+  "RMB / MMB drag: pan with the configured button; a drag issues no order.",
+  "Mouse wheel, +/-: zoom; Home: recenter on the player.",
+  "4: leave Satellite; Alt+4: recall RTS group 4.",
+  "Ctrl+1..0: bind group; Ctrl+Shift+1..0: append selection to that group.",
+  "1..0: recall group; double tap: recenter when enabled (4 uses Alt+4).",
+  "Q: combat Attack-move / Attack; scavenger Scavenge here (white); service repair ally.",
+  "E Follow / F Guard or hold / G Move / X Stop and clear / Z Patrol / T same type.",
+  "Shift+LMB or Shift+G: append waypoint; Alt+RMB: cyclic Patrol.",
+  "Backspace: remove last waypoint; Shift adds orders instead of replacing.",
+  "Space: recenter with Space option, menu closed and no selected units.",
+  "An open command menu owns plain group-recall digits; 4 remains Logout.",
+  "Grid keys above require Grid Auto or QEFXZG; Grid Stock keeps native keys."}},
+ {"Edge",{
+  "Satellite Edge profile: W/A/S/D also pan, while screen edges pan by default.",
+  "RMB / MMB drag, wheel and +/-: configured camera drag and zoom.",
+  "4: leave Satellite; Alt+4: recall RTS group 4.",
+  "Ctrl+1..0: bind group; Ctrl+Shift+1..0: append; 1..0: recall.",
+  "Double tap group: recenter when enabled. Home: recenter on player.",
+  "Grid Auto keeps stock commands in Edge; choose QEFXZG to enable the RTS grid.",
+  "QEFXZG Q: combat Attack-move / Attack; scavenger Scavenge here (white); service repair ally.",
+  "QEFXZG: E Follow / F Guard or hold / G Move / X Stop / Z Patrol / T same type.",
+  "Shift+LMB: append ground waypoint; Alt+RMB: cyclic Patrol.",
+  "Backspace: remove last waypoint. Space recenter requires its setting.",
+  "Menu rows, chat and actual NavEdit retain their keys.",
+  "Edge scroll, drag buttons and recenter behavior follow the Satellite settings."}},
+ {"Commands",{
+  "Open squad, builder or order menus: visible native rows own their digits.",
+  "4 in FPS: Hold, member 4, build item 4 or AutoDeploy when that row is shown.",
+  "4 in Modern Satellite: Logout, including while a command menu is open.",
+  "6 Hunt; scavenger Find Pool; truck Heal All; turret Defend Pools; APC Air Raid.",
+  "7 Defend; 8 Secure Pools (IA / supported MPI, with eligible units selected).",
+  "9: selected recycler's Auto Service Pod; 0: selected producer's AutoBuild.",
+  "Ctrl+1..0 control-group binding belongs to Modern Satellite, not FPS menus.",
+  "Ctrl+Shift+Space appends aimed ground waypoints from FPS.",
+  "F while aiming at friendly craft: Follow Me (IA / supported MPI).",
+  "Orders depend on unit type and selection; a visible row explains the action."}},
+ {"Menus / chat",{
+  "Ctrl+.: open or close the settings panel.",
+  "Page Up / Page Down: switch settings pages.",
+  "Arrows: choose a settings row and button; Enter: apply selected action.",
+  "Backspace: reset the selected row / layout group, not all settings.",
+  "Click a row label: read its help and default without changing the value.",
+  "Hotkey guide: Left/Right or Up/Down changes mode; Enter/Backspace returns.",
+  "Chat and NavEdit: typing keys belong to the text field.",
+  "Esc, Ctrl+. panels and the map editor suspend Satellite camera hotkeys.",
+  "A visible navigation panel alone is not a text field.",
+  "After closing a menu or changing view, release held movement keys first."}},
+ {"Editor",{
+  "Ctrl+K: open / close the map editor in local games.",
+  "Alt+K: open the editor's detailed hotkey list, including brush and tools.",
+  "Mouse wheel: editor zoom; editor input takes priority over Satellite.",
+  "Camera, brush size, shape and tool keys depend on the active editor mode.",
+  "Use Alt+K for the current editor's exact mappings and mouse modifiers.",
+  "Ctrl+comma: toggle the local test cheats, including editor availability.",
+  "Editor actions and test cheats are local-game tools, not multiplayer orders."}}
+};
+inline constexpr int Count=sizeof(Modes)/sizeof(Modes[0]);
+} }

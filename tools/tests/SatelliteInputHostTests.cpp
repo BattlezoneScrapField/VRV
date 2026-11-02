@@ -1,0 +1,412 @@
+#define NOMINMAX
+#include <Windows.h>
+#include "EngineCommandInput.h"
+#include "SatelliteRtsHost.h"
+#include "GamePrefs.h"
+#include "CommandMarker.h"
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <set>
+#include <vector>
+#include "SatelliteUiNative.h"
+using namespace vrv::satrts;
+using Handle=int;
+using Vector=Vec3;
+enum ObjectInfoType {Get_GOClass,Get_CFG};
+// Boundary doubles: OS key/window state, SDK objects, native selection and
+// the two original engine calls. No game process, desktop input or hook patch.
+struct InlineDetour6 {unsigned char *bridge=nullptr;};
+struct MidFunctionObserver6 {};
+namespace vrv {namespace engine185 {struct EventHook {};}}
+namespace vrv {namespace profile {std::wstring Folder(){return {};}}}
+namespace vrv {namespace marker {
+    static unsigned char *markerImage=nullptr;
+    static int whiteSprite=0;
+    static struct {void *findSprite=reinterpret_cast<void*>(1);} backend;
+    static std::vector<Mesh> submitted;
+    static bool Submit(const Mesh &mesh,int,unsigned){submitted.push_back(mesh);return true;}
+}}
+struct Object {int team;Vector pos;const char *odf;bool person=false;};
+static std::map<int,Object> objects;
+static std::set<int> keys;
+static std::set<std::string> controls;
+static vrv::gameprefs::Values livePrefs;
+static bool focused=true;
+static int options=0,checks=0;
+static double timeNow=10;
+static bool GameWindowForeground(){return focused;}
+static bool KeyDown(int vk){return keys.count(vk)!=0;}
+static int IFace_GetInteger(const char*){return options;}
+static bool IFace_IsActive(const char *name){return controls.count(name)!=0;}
+[[maybe_unused]] static bool IFace_IsVisible(const char *name){return controls.count(name)!=0;}
+static Handle GetPlayerHandle(){return 1;}
+static bool IsAround(int h){return objects.count(h)!=0;}
+static int GetTeamNum(int h){return objects.at(h).team;}
+static Vector GetPosition(int h){return objects.at(h).pos;}
+static bool IsTeamAllied(int a,int b){return a==b;}
+static bool IsCraftButNotPerson(int h){return IsAround(h)&&!objects.at(h).person;}
+template<size_t N> static bool GetObjInfo(int h,ObjectInfoType type,char(&out)[N]){
+    if(!IsAround(h))return false;
+    const auto &o=objects.at(h);
+    strcpy_s(out,N,type==Get_CFG?o.odf:o.person?"CLASS_PERSON":"CLASS_WINGMAN");return true;
+}
+static bool GetAllGameObjectHandles(size_t &count,Handle *out){
+    if(!out){count=objects.size();return true;}
+    size_t i=0;for(const auto &o:objects){if(i<count)out[i++]=o.first;}count=i;return true;
+}
+static double NowSeconds(){return timeNow;}
+static void VrvLog(const char*,...){}
+static float TerrainFindFloor(float,float);
+static void NativeApplySelection(unsigned char*,const int*,int);
+static bool IsSelected(int);
+// Unmodified production state and complete functions, extracted by the runner.
+#include "satellite_settings_host_impl.inc"
+template<class T> static T &At(DWORD rva){return *reinterpret_cast<T*>(Host().image+rva);}
+static void Check(bool ok,const char *why){++checks;if(!ok){std::fprintf(stderr,"FAIL Satellite input host: %s\n",why);std::exit(1);}}
+static bool Near(float a,float b){return std::fabs(a-b)<0.001f;}
+static int nativeCameraCalls=0,nativeCommandCalls=0,nativeCx=0,nativeCy=0,nativeL=0,nativeR=0;
+static Vector nativeFocus;
+static bool snapNative=false;
+static bool smallNativePan=false;
+static void __fastcall NativeCamera(void*,void*){
+    ++nativeCameraCalls;nativeCx=At<int>(kRvaCursorX);nativeCy=At<int>(kRvaCursorY);
+    nativeFocus=At<Vec3>(kRvaFocusTarget);
+    if(snapNative){At<Vec3>(kRvaFocusTarget)={500,0,400};At<Vec3>(kRvaFocusSmooth)={500,0,400};}
+    if(smallNativePan){At<Vec3>(kRvaFocusTarget).x+=0.25f;At<Vec3>(kRvaFocusSmooth).x+=0.25f;}
+}
+static void __cdecl NativeCommand(){++nativeCommandCalls;nativeL=At<unsigned char>(kRvaCmdLClick);nativeR=At<unsigned char>(kRvaCmdRClick);}
+static void NativeApplySelection(unsigned char*,const int *handles,int count){
+    At<int>(kRvaSelectedCount)=count;
+    for(int i=0;i<count;++i)At<int>(kRvaSelectedUnits+i*4)=handles[i];
+}
+static bool IsSelected(int handle){
+    for(int i=0;i<At<int>(kRvaSelectedCount);++i)if(At<int>(kRvaSelectedUnits+i*4)==handle)return true;
+    return false;
+}
+static float ReadLive(const char *key){
+    const auto it=livePrefs.find(key);const int row=vrv::gameprefs::LineOf(key);
+    return it!=livePrefs.end()?it->second:row>=0?vrv::gameprefs::kLINES[row].game:0;
+}
+static unsigned char user[0x84];
+static float ground[3]={70,0,90};
+static float clockData[0xb0/4];
+// Native UI weak references: generation, generation-slot pointer, IControl*.
+// These offsets are observed independently in public185's hover producer and
+// mouse dispatcher, rather than being inferred from the command target.
+static unsigned uiGeneration=17;
+static unsigned char uiRoot[0x120],uiControl[0x120];
+static void UiRef(DWORD rva,void *control,bool valid=true){
+    At<unsigned>(rva)=valid?uiGeneration:uiGeneration+1;
+    At<unsigned*>(rva+4)=control?&uiGeneration:nullptr;
+    At<void*>(rva+8)=control;
+}
+static float TerrainFindFloor(float x,float z){return x*0.01f+z*0.02f;}
+static void Reset(unsigned char *image,int profile=PROFILE_WASD){
+    auto &h=Host();h.~RuntimeHostState();new(&h)RuntimeHostState();h.image=image;h.prefReader=ReadLive;
+    vrv::input::NativeSeenKeys()=vrv::input::QueuedKeys()=0;vrv::input::PublishRows(0,false);
+    h.satUpdateHook.bridge=reinterpret_cast<unsigned char*>(&NativeCamera);
+    h.cmdProcessHook.bridge=reinterpret_cast<unsigned char*>(&NativeCommand);
+    livePrefs.clear();livePrefs["sat.profile"]=static_cast<float>(profile);
+    livePrefs["sat.smooth"]=0;livePrefs["sat.accel"]=0;livePrefs["sat.edge"]=EDGE_OFF;
+    keys.clear();controls.clear();focused=true;options=0;timeNow=10;snapNative=false;smallNativePan=false;
+    nativeCameraCalls=nativeCommandCalls=nativeL=nativeR=0;
+    objects={{1,{1,{300,0,200},"player",true}},{10,{1,{20,0,30},"tank"}},
+             {11,{1,{30,0,40},"tank"}},{12,{1,{40,0,50},"scout"}},{20,{2,{60,0,70},"enemy"}}};
+    At<int>(kRvaCurWorld)=0;At<int>(kRvaLocalTeam)=1;
+    for(int w=0;w<4;++w)At<unsigned>(kRvaViewModeTable+w*4)=w==0?4u:1u;
+    At<int>(kRvaCommandMenuMode)=0;At<unsigned char>(kRvaNavEditFocused)=0;
+    At<unsigned char>(kRvaDragBoxActive)=0;
+    At<int>(kRvaViewportRect)=0;At<int>(kRvaViewportRect+4)=0;At<int>(kRvaViewportRect+8)=800;At<int>(kRvaViewportRect+12)=600;
+    At<int>(kRvaCursorX)=400;At<int>(kRvaCursorY)=300;
+    At<float>(kRvaTerrainMinX)=At<float>(kRvaTerrainMinZ)=-1000;
+    At<float>(kRvaTerrainMaxX)=At<float>(kRvaTerrainMaxZ)=1000;
+    At<float>(kRvaMinHeight)=40;At<float>(kRvaMaxHeight)=260;At<float>(kRvaDefHeight)=128;
+    At<float>(kRvaMinZoom)=0.5f;At<float>(kRvaMaxZoom)=4;At<float>(kRvaDefZoom)=1;
+    At<Vec3>(kRvaFocusTarget)=At<Vec3>(kRvaFocusSmooth)={};
+    At<float>(kRvaHeightTarget)=At<float>(kRvaHeightSmooth)=128;
+    At<float>(kRvaZoomTarget)=At<float>(kRvaZoomSmooth)=1;
+    At<float>(kRvaYawSmooth)=0;At<float>(kRvaPitchSmooth)=1;
+    At<int>(kRvaSelectedCount)=1;At<int>(kRvaSelectedUnits)=10;
+    At<int>(kRvaPointedHandle)=0;At<unsigned char>(kRvaTerrainHitValid)=1;At<Vec3>(kRvaTerrainHitPos)={70,0,90};
+    At<unsigned char>(kRvaCmdLClick)=At<unsigned char>(kRvaCmdRClick)=0;
+    At<void*>(0xa8ee2dc)=uiRoot;
+    for(DWORD rva:{0xa8987cU,0xa89214U,0xa88b4cU})UiRef(rva,nullptr);
+    std::memset(user,0,sizeof(user));*reinterpret_cast<int*>(user+0x70)=1;
+    *reinterpret_cast<float**>(user+0x7c)=ground;At<unsigned char*>(kRvaCurUser)=user;
+    clockData[0xa8/4]=1.0f/60;At<float*>(kRvaSimClockPtr)=clockData;
+    OnBeforePlayerWasd();HookedSatelliteUpdate(nullptr,nullptr); // neutral transition sample
+}
+static void Frame(){timeNow+=1.0/60;OnBeforePlayerWasd();HookedSatelliteUpdate(nullptr,nullptr);}
+static void Press(int vk){keys={vk};Frame();keys.clear();Frame();}
+static void SetVehicleBytes(unsigned char value){
+    for(DWORD rva:{kRvaInputThrottleUp,kRvaInputThrottleDown,kRvaInputStrafeRight,kRvaInputStrafeLeft})At<unsigned char>(rva)=value;
+}
+static bool VehicleBytesEqual(unsigned char value){
+    for(DWORD rva:{kRvaInputThrottleUp,kRvaInputThrottleDown,kRvaInputStrafeRight,kRvaInputStrafeLeft})if(At<unsigned char>(rva)!=value)return false;
+    return true;
+}
+int main(){
+    auto *image=static_cast<unsigned char*>(VirtualAlloc(nullptr,0xa997000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+    Check(image!=nullptr,"isolated native data allocated");
+    Check(native_ui_fixture::Install(image),"exact native UI getter and generation validator installed in isolated memory");
+    Reset(image);UiRef(0xa8987c,uiControl);
+    Check(native_ui_fixture::ReadMouseOver(image)==uiControl,"actual native getter confirms independent hovered UI control layout");
+    UiRef(0xa8987c,uiControl,false);
+    Check(native_ui_fixture::ReadMouseOver(image)==nullptr,"actual native getter rejects an expired UI generation");
+    UiRef(0xa8987c,uiRoot);
+    Check(native_ui_fixture::ReadMouseOver(image)==uiRoot,"actual native getter can report the desktop root");
+    UiRef(0xa8987c,nullptr);
+    Check(native_ui_fixture::ReadMouseOver(image)==nullptr,"actual native getter reports no hovered UI control");
+    for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
+        Reset(image,profile);keys={'W'};SetVehicleBytes(1);Frame();
+        Check(profile==PROFILE_CLASSIC?VehicleBytesEqual(1):VehicleBytesEqual(0),"actual WASD gate follows profile and protects the craft in both modern profiles");
+        Check(profile==PROFILE_CLASSIC?Near(At<Vec3>(kRvaFocusTarget).z,0):At<Vec3>(kRvaFocusTarget).z>0,"actual camera adapter pans WASD in both modern profiles");
+        Check(nativeCameraCalls==2,"native camera still executes once per update");
+    }
+    // SatelliteView::Update stops after an FPS switch. The pre-PlayerControl
+    // callback must block the held camera keys without needing another update.
+    Reset(image);keys={'W','A','S','D'};Frame();At<unsigned>(kRvaViewModeTable)=1;SetVehicleBytes(1);OnBeforePlayerWasd();
+    Check(VehicleBytesEqual(0),"actual FPS-only callback blocks all WASD held across Satellite exit");
+    keys.clear();OnBeforePlayerWasd();keys={'W','A','S','D'};SetVehicleBytes(1);OnBeforePlayerWasd();
+    Check(VehicleBytesEqual(1),"fresh FPS movement resumes after all held camera keys are released");
+    float speed[2]={};
+    for(int i=0;i<2;++i){Reset(image);livePrefs["sat.panspd"]=i?200.0f:100.0f;keys={'D'};Frame();speed[i]=At<Vec3>(kRvaFocusTarget).x;}
+    Check(Near(speed[1],2*speed[0]),"live pan-speed control scales actual native target");
+    float accelerated[2]={};
+    for(int i=0;i<2;++i){Reset(image);livePrefs["sat.accel"]=i?200.0f:0.0f;keys={'W'};for(int f=0;f<30;++f)Frame();accelerated[i]=At<Vec3>(kRvaFocusTarget).z;}
+    Check(accelerated[1]>accelerated[0]*1.5f,"acceleration control changes sustained production camera movement");
+    Reset(image);livePrefs["sat.smooth"]=200;keys={'W'};Frame();
+    Check(nativeFocus.z>0&&nativeFocus.z<Host().camera.target.z,"smoothing feeds a lagged focus into the actual native matrix call");
+    keys.clear();for(int f=0;f<120;++f)Frame();Check(Near(At<Vec3>(kRvaFocusSmooth).z,At<Vec3>(kRvaFocusTarget).z),"idle smoothing converges to the native target");
+    for(int edge:{EDGE_AUTO,EDGE_OFF,EDGE_ON}){
+        Reset(image);livePrefs["sat.edge"]=static_cast<float>(edge);At<int>(kRvaCursorX)=0;Frame();
+        Check(edge==EDGE_OFF?Near(At<Vec3>(kRvaFocusTarget).x,0):At<Vec3>(kRvaFocusTarget).x<0,"edge auto/off/on reaches native camera");
+        Check(nativeCx==1&&At<int>(kRvaCursorX)==0,"native 1px scrolling is suppressed and original cursor restored");
+    }
+    for(int edge:{EDGE_AUTO,EDGE_OFF,EDGE_ON}){
+        Reset(image,PROFILE_CLASSIC);livePrefs["sat.edge"]=static_cast<float>(edge);At<int>(kRvaCursorX)=0;Frame();
+        Check(edge==EDGE_ON?At<Vec3>(kRvaFocusTarget).x<0:Near(At<Vec3>(kRvaFocusTarget).x,0),"Classic explicit Edge On pans instead of suppressing both edge paths");
+        Check(nativeCx==(edge==EDGE_AUTO?0:1),"Classic Auto keeps the native border and explicit overrides suppress it");
+    }
+    for(int width:{2,96}){
+        Reset(image);livePrefs["sat.edge"]=EDGE_ON;livePrefs["sat.edgepx"]=static_cast<float>(width);At<int>(kRvaCursorX)=20;Frame();
+        Check(width==2?Near(At<Vec3>(kRvaFocusTarget).x,0):At<Vec3>(kRvaFocusTarget).x<0,"edge-width control changes the actual active band");
+    }
+    for(int drag:{DRAG_OFF,DRAG_RMB,DRAG_MMB,DRAG_BOTH})for(int vk:{VK_RBUTTON,VK_MBUTTON}){
+        Reset(image);livePrefs["sat.drag"]=static_cast<float>(drag);keys={vk};Frame();
+        At<int>(kRvaCursorX)+=20;Frame();
+        const bool enabled=drag==DRAG_BOTH||(drag==DRAG_RMB&&vk==VK_RBUTTON)||(drag==DRAG_MMB&&vk==VK_MBUTTON);
+        Check(enabled?At<Vec3>(kRvaFocusTarget).x<0:Near(At<Vec3>(kRvaFocusTarget).x,0),"each drag-button mode reaches actual native camera");
+        keys.clear();Frame();Check(!Host().pendingRmbClickOrder,"camera drag never becomes a stationary order");
+    }
+    for(int profile:{PROFILE_WASD,PROFILE_EDGE})for(int context=0;context<4;++context)for(int vk:{VK_RBUTTON,VK_MBUTTON}){
+        Reset(image,profile);
+        if(context==0)*reinterpret_cast<int*>(user+0x70)=0;
+        if(context==1)*reinterpret_cast<float**>(user+0x7c)=nullptr;
+        if(context==2)At<unsigned char*>(kRvaCurUser)=nullptr;
+        if(context==3){At<unsigned char>(kRvaTerrainHitValid)=0;At<int>(kRvaSelectedCount)=0;}
+        keys={vk};Frame();At<int>(kRvaCursorX)+=24;Frame();
+        Check(At<Vec3>(kRvaFocusTarget).x<0,"world camera drag works without command context, target position, current user or selection");
+        At<unsigned char>(kRvaCmdRClick)=1;HookedCommandProcess();
+        Check(nativeR==0,"world drag consumes native press-time RMB even without an order target");
+        keys.clear();Frame();HookedCommandProcess();
+        Check(nativeR==0&&!Host().pendingRmbClickOrder,"target-independent camera drag never emits a release order");
+    }
+    for(DWORD ref:{0xa8987cU,0xa89214U,0xa88b4cU})for(int vk:{VK_RBUTTON,VK_MBUTTON}){
+        Reset(image);UiRef(ref,uiControl);keys={vk};Frame();At<int>(kRvaCursorX)+=24;Frame();
+        Check(Near(At<Vec3>(kRvaFocusTarget).x,0),"native hover, mouse capture and modal control retain a press over UI");
+        keys.clear();Frame();HookedCommandProcess();
+        Check(nativeR==0&&!Host().pendingRmbClickOrder,"UI-owned press cannot become a world order");
+        UiRef(ref,nullptr);keys={vk};Frame();At<int>(kRvaCursorX)+=24;Frame();
+        Check(At<Vec3>(kRvaFocusTarget).x<0,"fresh world drag resumes after native UI ownership is released");
+    }
+    for(bool stale:{false,true}){
+        Reset(image);UiRef(0xa8987c,stale?uiControl:uiRoot,!stale);
+        keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=24;Frame();
+        Check(At<Vec3>(kRvaFocusTarget).x<0,"UI desktop root and expired weak references do not own world camera presses");
+    }
+    Reset(image);keys={VK_RBUTTON};Frame();keys.clear();Frame();
+    Check(Host().pendingRmbClickOrder,"stationary world RMB is deferred until release");HookedCommandProcess();
+    Check(nativeR==1&&Host().reqCount==1&&Host().requests[0].targetHandle==-1,"stationary RMB hands context command to the original engine once");
+    Reset(image);keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=20;Frame();
+    At<unsigned char>(kRvaCmdRClick)=1;HookedCommandProcess();
+    Check(nativeR==0&&Host().reqCount==0,"actual command adapter suppresses press-time order during drag");
+    keys.clear();Frame();HookedCommandProcess();Check(nativeR==0&&Host().reqCount==0,"released drag never emits an order");
+    for(int invert:{0,1}){
+        Reset(image);livePrefs["sat.invdrag"]=static_cast<float>(invert);keys={VK_MBUTTON};Frame();At<int>(kRvaCursorX)+=20;Frame();
+        Check(invert?At<Vec3>(kRvaFocusTarget).x>0:At<Vec3>(kRvaFocusTarget).x<0,"invert drag changes actual ground direction");
+    }
+    float dragged[2]={};
+    for(int i=0;i<2;++i){Reset(image);livePrefs["sat.dragsens"]=i?300.0f:25.0f;keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=20;Frame();dragged[i]=At<Vec3>(kRvaFocusTarget).x;}
+    Check(Near(dragged[1],12*dragged[0]),"drag sensitivity scales the production pan by its advertised ratio");
+    for(int threshold:{2,32}){
+        Reset(image);livePrefs["sat.dragpx"]=static_cast<float>(threshold);keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=10;Frame();
+        Check(threshold==2?At<Vec3>(kRvaFocusTarget).x<0:Near(At<Vec3>(kRvaFocusTarget).x,0),"drag threshold separates a camera pan from a stationary click");
+        keys.clear();Frame();Check(Host().pendingRmbClickOrder==(threshold==32),"below-threshold release remains a context order");
+    }
+    for(int wheel:{-120,120}){
+        Reset(image);Host().wheelNotchQ120.store(wheel);Frame();
+        Check(wheel>0?At<float>(kRvaHeightTarget)<128:At<float>(kRvaHeightTarget)>128,"wheel changes actual camera height with the right sign");
+        Check(wheel>0?At<float>(kRvaZoomTarget)>1:At<float>(kRvaZoomTarget)<1,"wheel changes actual zoom with the right sign");
+        Check(Host().wheelNotchQ120.load()==0,"wheel is consumed once");
+    }
+    Reset(image);keys={VK_ADD};Frame();Check(At<float>(kRvaZoomTarget)>1,"keyboard zoom reaches native target");
+    float zoomed[2]={};
+    for(int i=0;i<2;++i){Reset(image);livePrefs["sat.zoomspd"]=i?300.0f:25.0f;Host().wheelNotchQ120.store(120);Frame();zoomed[i]=128-At<float>(kRvaHeightTarget);}
+    Check(Near(zoomed[1],12*zoomed[0]),"zoom-speed control scales the production wheel step");
+    Reset(image,PROFILE_CLASSIC);livePrefs["sat.edge"]=EDGE_ON;Host().wheelNotchQ120.store(120);keys={VK_ADD,'W'};Frame();
+    Check(Near(At<float>(kRvaZoomTarget),1)&&Near(At<float>(kRvaHeightTarget),128)&&Near(At<Vec3>(kRvaFocusTarget).z,0),"Classic custom edges do not take ownership of native zoom or WASD");
+    Reset(image);snapNative=true;Frame();Check(Near(Host().camera.target.x,500)&&Near(Host().camera.target.z,400),"native recenter is adopted after original update");
+    for(int mode:{RECENTER_DBLTAP,RECENTER_HOME_SPACE,RECENTER_OFF}){
+        Reset(image);livePrefs["sat.recenter"]=static_cast<float>(mode);At<int>(kRvaSelectedCount)=0;Press(VK_SPACE);
+        Check(mode==RECENTER_HOME_SPACE?Near(At<Vec3>(kRvaFocusTarget).x,300):Near(At<Vec3>(kRvaFocusTarget).x,0),"Space recenter follows the selected mode");
+        Press(VK_HOME);Check(Near(At<Vec3>(kRvaFocusTarget).x,300),"explicit Home remains available in every modern recenter mode");
+    }
+    Reset(image);livePrefs["sat.recenter"]=RECENTER_HOME_SPACE;At<int>(kRvaCommandMenuMode)=1;Press(VK_SPACE);
+    Check(Near(At<Vec3>(kRvaFocusTarget).x,0),"command menu retains Space priority");
+    for(int grid:{GRID_AUTO,GRID_QEFXZG,GRID_STOCK})for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
+        Reset(image,profile);livePrefs["sat.grid"]=static_cast<float>(grid);Press('G');
+        const bool enabled=profile!=PROFILE_CLASSIC&&(grid==GRID_QEFXZG||(grid==GRID_AUTO&&profile==PROFILE_WASD));
+        Check(Host().reqCount==(enabled?1:0),"actual hotkey dispatch follows grid/profile matrix");
+        if(enabled)Check(Host().requests[0].kind==HREQ_WAYPOINT_REPLACE&&Near(Host().requests[0].pos.x,70),"grid move preserves native world hit and queue mode");
+    }
+    const int orderKeys[]={'G','Z','Q','E','F','X',VK_BACK};
+    for(int vk:orderKeys){
+        Reset(image);At<int>(kRvaPointedHandle)=vk=='Q'?20:11;Press(vk);
+        Check(Host().reqCount==1&&Host().requests[0].units[0]==10,"every tactical order is dispatched for the actual selected unit");
+        const auto &req=Host().requests[0];
+        if(vk=='Z')Check(req.kind==HREQ_WAYPOINT_APPEND&&req.wpKind==WP_PATROL,"patrol always queues");
+        if(vk=='Q')Check(req.wpKind==WP_ATTACK&&req.targetHandle==20,"attack preserves enemy target");
+        if(vk=='E')Check(req.wpKind==WP_FOLLOW&&req.targetHandle==11,"follow preserves allied target");
+        if(vk=='F')Check(req.wpKind==WP_DEFEND&&req.targetHandle==11,"defend preserves allied target");
+        if(vk=='X')Check(req.kind==HREQ_QUEUE_CLEAR_STOP,"stop clears the queue");
+        if(vk==VK_BACK)Check(req.kind==HREQ_QUEUE_POP_TAIL,"Backspace pops queue tail");
+    }
+    Reset(image);At<int>(kRvaPointedHandle)=10;Press('T');
+    Check(At<int>(kRvaSelectedCount)==2,"T selects nearby same-type owned craft through the native boundary");
+    Reset(image);keys={VK_CONTROL,'1'};Frame();keys.clear();Frame();At<int>(kRvaSelectedUnits)=12;Press('1');
+    Check(At<int>(kRvaSelectedUnits)==10,"Ctrl+digit assigns and a fresh digit recalls the actual selected units");
+    Press('1');Check(Near(At<Vec3>(kRvaFocusTarget).x,20)&&Near(At<Vec3>(kRvaFocusTarget).z,30),"double-tap group recenter reaches the native focus");
+    for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE})for(int modifier:{VK_SHIFT,VK_MENU}){
+        Reset(image,profile);At<int>(kRvaPointedHandle)=20;keys={VK_RBUTTON,modifier};Frame();
+        At<unsigned char>(kRvaCmdRClick)=1;
+        if(profile!=PROFILE_CLASSIC){HookedCommandProcess();keys={modifier};Frame();}
+        HookedCommandProcess();
+        Check(Host().reqCount==1&&Host().requests[0].kind==HREQ_WAYPOINT_APPEND&&nativeR==0,"Shift/Alt RMB queues through the actual command adapter in every profile");
+        Check(Host().requests[0].wpKind==(modifier==VK_MENU?WP_PATROL:WP_ATTACK),"Alt patrol and Shift enemy attack retain their distinct order types");
+    }
+    for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
+        Reset(image,profile);keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==1&&Host().requests[0].kind==HREQ_WAYPOINT_APPEND&&nativeL==0,"Shift LMB appends a world waypoint without native deselection in every profile");
+        const auto &req=Host().requests[0];
+        Check(req.wpKind==WP_MOVE&&Near(req.pos.x,70)&&Near(req.pos.z,90)&&req.unitCount==1&&req.units[0]==10,"Shift LMB snapshots the selected group and aimed ground");
+        At<Vec3>(kRvaTerrainHitPos)={120,0,130};At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==2&&Near(Host().requests[1].pos.x,120)&&At<int>(kRvaSelectedUnits)==10,"successive Shift LMB points preserve queue order and selection");
+        Reset(image,profile);At<int>(kRvaPointedHandle)=20;keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==1&&Host().requests[0].wpKind==WP_ATTACK&&Host().requests[0].targetHandle==20,"Shift LMB enemy preserves an attack waypoint");
+        Reset(image,profile);At<int>(kRvaPointedHandle)=11;keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==0&&(profile==PROFILE_CLASSIC?nativeL==1:At<int>(kRvaSelectedCount)==2),"Shift LMB own craft retains the selection gesture");
+        for(int boundary=0;boundary<5;++boundary){
+            Reset(image,profile);keys={VK_SHIFT,VK_LBUTTON};Frame();
+            if(boundary==0)At<unsigned char>(kRvaDragBoxActive)=1;
+            if(boundary==1)*reinterpret_cast<int*>(user+0x70)=0;
+            if(boundary==2){controls={"VrvGamePrefs"};Frame();}
+            if(boundary==3)At<int>(kRvaSelectedCount)=0;
+            if(boundary==4){At<unsigned>(kRvaViewModeTable)=1;OnBeforePlayerWasd();}
+            At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+            Check(Host().reqCount==0&&nativeL==1,"drag box, UI, modal, empty selection and FPS never emit Shift LMB waypoints");
+        }
+    }
+    for(bool person:{false,true}){
+        Reset(image);At<unsigned>(kRvaViewModeTable)=1;objects.at(1).person=person;OnBeforePlayerWasd();keys={'4'};OnBeforePlayerWasd();
+        Check(Host().fpsKey4Press.exchange(false),"bare FPS key 4 reaches the world-turn request for both pilot and vehicle");
+        OnBeforePlayerWasd();Check(!Host().fpsKey4Press.load(),"held FPS key 4 does not repeat");
+        keys.clear();OnBeforePlayerWasd();keys={VK_CONTROL,'4'};OnBeforePlayerWasd();Check(!Host().fpsKey4Press.load(),"modified FPS key 4 stays native");
+        keys.clear();OnBeforePlayerWasd();At<int>(kRvaCommandMenuMode)=1;keys={'4'};OnBeforePlayerWasd();Check(!Host().fpsKey4Press.load(),"active command panel retains digit 4");
+    }
+    for(bool person:{false,true}){
+        Reset(image);At<unsigned>(kRvaViewModeTable)=1;objects.at(1).person=person;OnBeforePlayerWasd();
+        controls={"|CommandPanel"};keys={'4'};OnBeforePlayerWasd();
+        Check(CommandPanelOpen(),"world-turn guard sees a visible native producer panel with mode zero");
+        Check(!Host().fpsKey4Press.load(),"native visible build/command4 stays native without any dispatcher witness");
+        Host().fpsKey4Press.store(true);OnBeforePlayerWasd();
+        Check(!Host().fpsKey4Press.load(),"opening a visible native menu cancels a pending field4 request");
+        controls.clear();OnBeforePlayerWasd();
+        Check(!Host().fpsKey4Press.load(),"closing the native menu while holding4 cannot synthesize a field entry");
+        keys.clear();OnBeforePlayerWasd();keys={'4'};OnBeforePlayerWasd();
+        Check(Host().fpsKey4Press.exchange(false),"released then freshly pressed field4 still enters after native menu closure");
+    }
+    Reset(image);At<unsigned>(kRvaViewModeTable)=1;OnBeforePlayerWasd();
+    Check(!vrv::input::QueueKey(4),"native producer row4 is observed without a custom row taking its command");
+    keys={'4'};At<int>(kRvaCommandMenuMode)=0;OnBeforePlayerWasd();
+    Check(!Host().fpsKey4Press.load(),"native producer4 that closed its menu cannot also become a field Satellite press");
+    OnBeforePlayerWasd();Check(!Host().fpsKey4Press.load(),"holding native4 across menu closure stays native");
+    Host().fpsKey4Press.store(true);OnBeforePlayerWasd();
+    Check(!Host().fpsKey4Press.load(),"native4 ownership cancels an already pending field request");
+    vrv::input::NativeSeenKeys()|=vrv::input::KEY6;
+    keys.clear();OnBeforePlayerWasd();
+    Check((vrv::input::NativeSeenKeys()&vrv::input::KEY4)==0&&(vrv::input::NativeSeenKeys()&vrv::input::KEY6)!=0,"release retires only native4 ownership");
+    keys={'4'};OnBeforePlayerWasd();
+    Check(Host().fpsKey4Press.exchange(false),"fresh field4 enters normally after releasing the native menu press");
+    for(const char *root:{"VrvGamePrefs","VrvHitEditor","VrvAnnouncer","VrvKillfeedSettings"}){
+        Reset(image);controls={root};keys={'W','G',VK_RBUTTON};Host().wheelNotchQ120.store(120);Frame();
+        Check(Host().owner==OWNER_MODAL_MENU&&Host().reqCount==0&&Near(At<Vec3>(kRvaFocusTarget).z,0),"settings root stops actual camera and order adapters");
+        Check(Host().wheelNotchQ120.load()==0,"modal entry discards pending camera wheel");
+        controls.clear();Frame();Check(Host().reqCount==0&&Near(At<Vec3>(kRvaFocusTarget).z,0),"held keys cannot restart camera or orders when panel closes");
+        keys.clear();Frame();Press('G');Check(Host().reqCount==1,"fresh order works after modal release");
+    }
+    Reset(image);keys={'W'};Frame();focused=false;Frame();const Vector stopped=At<Vec3>(kRvaFocusTarget);
+    focused=true;Frame();Check(Near(At<Vec3>(kRvaFocusTarget).z,stopped.z),"focus return does not replay a held movement key");
+    Reset(image);keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=20;Frame();
+    controls={"VrvGamePrefs"};keys.clear();Frame();controls.clear();Frame();
+    const float beforeNewDrag=At<Vec3>(kRvaFocusTarget).x;
+    keys={VK_RBUTTON};Frame();At<int>(kRvaCursorX)+=20;Frame();
+    Check(At<Vec3>(kRvaFocusTarget).x<beforeNewDrag,"fresh drag works after an active drag is released inside a modal panel");
+    Reset(image);keys={VK_RBUTTON};Frame();keys.clear();Frame();Check(Host().pendingRmbClickOrder,"stationary release arms a command before modal entry");
+    controls={"VrvGamePrefs"};Frame();controls.clear();Frame();HookedCommandProcess();
+    Check(nativeR==0&&Host().reqCount==0,"modal entry discards a deferred world click instead of replaying it after close");
+    Reset(image);keys={VK_RBUTTON};Frame();keys.clear();Frame();
+    At<unsigned>(kRvaViewModeTable)=1;OnBeforePlayerWasd();At<unsigned>(kRvaViewModeTable)=4;Frame();HookedCommandProcess();
+    Check(nativeR==0&&Host().reqCount==0,"FPS-only transition retires a deferred world click before the next Satellite visit");
+    Reset(image,PROFILE_CLASSIC);livePrefs["sat.edge"]=EDGE_ON;smallNativePan=true;Frame();
+    Check(Near(At<Vec3>(kRvaFocusTarget).x,0.25f)&&Near(Host().camera.target.x,0.25f),"Classic custom edges preserve even a small native keyboard pan");
+    Reset(image);WaypointPlanner planner;const int unit=10;const Vec3 unitPosition=objects.at(unit).pos;
+    Check(planner.EnqueueGroup(&unit,&unitPosition,1,1,WP_MOVE,{70,0,90},0,true)==1,"production waypoint planner accepts the renderer's source queue");
+    PublishOverlayState(planner,1);Check(Host().overlayCount==1,"production overlay publisher copies the local queue");
+    vrv::marker::markerImage=image;vrv::marker::whiteSprite=0;
+    At<int>(0xa8b2ecc)=1;At<int>(0xa8b5ed0)=7;
+    for(DWORD offset:{4u,12u,20u,28u})At<float>(0xa8b5ed0+offset)=0.5f;
+    At<unsigned>(0xa8b5ed0+44)=0;
+    for(int visible:{0,1}){
+        livePrefs["sat.qpath"]=static_cast<float>(visible);vrv::marker::submitted.clear();RenderWaypointOverlays();
+        Check(vrv::marker::submitted.empty()==(visible==0),"saved queue-path control gates the actual renderer");
+    }
+    int vertices=0,indices=0;
+    for(const auto &mesh:vrv::marker::submitted){
+        vertices+=mesh.vertexCount;indices+=mesh.indexCount;
+        Check(mesh.vertexCount%4==0&&mesh.indexCount%6==0,"submitted path mesh contains complete quads");
+        for(int i=0;i<mesh.vertexCount;++i){const auto &v=mesh.vertices[i];Check(std::isfinite(v.x)&&std::isfinite(v.z)&&Near(v.y,TerrainFindFloor(v.x,v.z)+0.30f),"actual path vertices follow terrain with their declared clearance");}
+        for(int i=0;i<mesh.indexCount;++i)Check(mesh.indices[i]<mesh.vertexCount,"every submitted path index addresses a real vertex");
+    }
+    Check(vertices>4&&indices>6,"actual renderer emits connecting ribbons as well as the destination diamond");
+    At<unsigned>(kRvaViewModeTable)=1;At<int>(kRvaSelectedCount)=0;vrv::marker::submitted.clear();RenderWaypointOverlays();
+    Check(vrv::marker::submitted.empty(),"FPS does not expose paths of unselected units");
+    At<unsigned>(kRvaViewModeTable)=4;RenderWaypointOverlays();Check(!vrv::marker::submitted.empty(),"Satellite shows the local team's unselected queued unit path");
+    PublishOverlayState(planner,2);vrv::marker::submitted.clear();RenderWaypointOverlays();Check(vrv::marker::submitted.empty(),"overlay publication filters the opposing team's queue");
+    PublishOverlayState(planner,1);objects.erase(unit);RenderWaypointOverlays();Check(vrv::marker::submitted.empty(),"dead or removed units do not leave queue geometry");
+    vrv::marker::markerImage=nullptr;
+    Check(VirtualFree(image,0,MEM_RELEASE)!=FALSE,"native data released");
+    std::printf("PASS: %d production Satellite camera/input/order checks\n",checks);
+    return 0;
+}

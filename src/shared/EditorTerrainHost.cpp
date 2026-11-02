@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <system_error>
+#include "EditorBrushHost.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "MapCreatorHost.h"
@@ -95,7 +96,9 @@ struct Game
 	}
 	float Floor(float x, float z) { return TerrainFindFloor(x, z); }
 	void Camera(double &x, double &z) { CameraGround(x, z); }
-	void Restart() { IFace_ConsoleCmd("mission.restart"); }
+	// The player already chose the change: no engine "Are you sure?" on top
+	// of it (T-502, the owner found it confusing).
+	void Restart() { if(!editorbrush::RestartWithoutAsking()) IFace_ConsoleCmd("mission.restart"); }
 };
 
 int Get(const char *name) { return IFace_GetInteger(name); }
@@ -103,10 +106,81 @@ int Get(const char *name) { return IFace_GetInteger(name); }
 // The live line's map bounds, read once a visit from the .ter's header
 // (saved: from the player's saved file), and whether the map is a Map
 // Creator sandbox (its .inf).
-struct Visit { bool seen = false, saved = false, bounded = false, sandbox = false; terrain::Grid bounds; std::string trn, mission, inf; };
+struct Visit { bool seen = false, saved = false, bounded = false, sandbox = false; terrain::Grid bounds; std::string trn, mission, inf; fs::file_time_type deployedTime{}; };
 Visit &Current() { static Visit visit; return visit; }
 // The last objects' press, kept while the editor closes and opens again.
 ObjectUndo &Objects() { static ObjectUndo undo; return undo; }
+AutosaveState &Autosave() { static AutosaveState state; return state; }
+
+void DiscoverExistingBackups(AutosaveState &state)
+{
+	if(state.mapBase.empty()) return;
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) return;
+	const fs::path addon = fs::path(profile) / L"addon";
+	std::error_code error;
+	fs::file_time_type newest{};
+	int bestSlot = 0;
+	for(int s = 1; s <= state.keep; ++s)
+	{
+		const std::string stem = BackupStem(state.mapBase, s);
+		fs::path candidate = addon / (stem + ".bzn");
+		if(!fs::exists(candidate, error)) candidate = addon / (stem + ".ter");
+		if(error || !fs::exists(candidate, error)) { error.clear(); continue; }
+		const fs::file_time_type when = fs::last_write_time(candidate, error);
+		if(error) { error.clear(); continue; }
+		if(!bestSlot || when > newest) { newest = when; bestSlot = s; }
+	}
+	if(bestSlot > 0)
+	{
+		state.lastSlot = bestSlot;
+		state.lastStem = BackupStem(state.mapBase, bestSlot);
+	}
+}
+
+Outcome WriteIncrementalBackup(const Visit &visit, AutosaveState &state, bool automatic)
+{
+	const AutosaveConfig cfg = ReadAutosave(Get);
+	const std::string clean = BackupBase(visit.trn.empty() ? visit.mission : visit.trn);
+	if(clean.empty()) return kNO_MAP;
+	if(clean != state.mapBase)
+	{
+		state.mapBase = clean;
+		state.lastSlot = 0;
+		state.lastStem.clear();
+		state.elapsedSeconds = 0.0;
+		state.keep = cfg.keep;
+		DiscoverExistingBackups(state);
+	}
+	state.on = cfg.on;
+	state.minutes = cfg.minutes;
+	state.keep = cfg.keep;
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) return kWRITE_FAILED;
+	const fs::path addon = fs::path(profile) / L"addon";
+	std::error_code error;
+	fs::create_directories(addon, error);
+	const int slot = NextBackupSlot(state.lastSlot, state.keep);
+	const std::string stem = BackupStem(clean, slot);
+	const fs::path bznPath = addon / (stem + ".bzn");
+	if(vrv::editorbrush::SaveBackupWithoutRenaming(bznPath.c_str()))
+	{
+		if(!visit.inf.empty())
+		{
+			const fs::path infPath = addon / (stem + ".inf");
+			const std::string infText = vrv::mapcreator::SavedInf(visit.inf, stem + ".bzn");
+			std::ofstream out(infPath, std::ios::binary | std::ios::trunc);
+			out.write(infText.data(), static_cast<std::streamsize>(infText.size()));
+		}
+		state.lastSlot = slot;
+		state.lastStem = stem;
+		state.elapsedSeconds = 0.0;
+		++state.savedCount;
+		return kDONE;
+	}
+	Game game;
+	return PressBackup(game, Get, state, automatic);
+}
 
 std::string OdfOf(Handle h)
 {
@@ -176,6 +250,7 @@ const char *Name(Action a)
 	case kUNDO: return "Undo";
 	case kOBJECTS: return "Mirror objects";
 	case kUNDO_OBJECTS: return "Undo objects";
+	case kBACKUP_NOW: return "Save backup now";
 	default: return "nothing";
 	}
 }
@@ -241,24 +316,75 @@ void ReadBounds(Visit &visit)
 	visit.saved = visit.saved && visit.bounded;
 }
 
-// An editor Save under a new name keeps a sandbox a sandbox: the map's
-// .inf goes beside the saved .bzn under the new name, unless one is there.
-// Without it the map restarted (Mirror, Shape, the menu's Restart) as a
-// skirmish with bases and computers (seen in play, T-469).
-void KeepSandbox(Visit &visit, const std::string &mission)
+// An editor Save under a new name keeps a sandbox a sandbox, or prepares a
+// skirmish map: the map's .inf goes beside the saved .bzn under the new name,
+// and files are copied to addon\Missions\Instant\VRV Skirmish\<stem>\ so the
+// engine's Instant Action lists and loads it regardless of what subfolder
+// under addon\ the player saved into.
+void DeploySavedMap(Visit &visit, const std::string &mission)
 {
-	if(!visit.sandbox || mission.size() < 5) return;
+	if(mission.size() < 5) return;
 	const fs::path bzn = vrv::mapcreator::NewestInAddon(mission);
-	if(bzn.empty()) { VrvLog("Editor: %s saved, but not under addon: it plays as a skirmish when restarted", mission.c_str()); return; }
+	if(bzn.empty()) { VrvLog("Editor: %s saved, but not under addon: not deployed to Instant Action", mission.c_str()); return; }
+
+	std::error_code error;
+	const fs::file_time_type bznTime = fs::last_write_time(bzn, error);
+	if(!error && visit.deployedTime.time_since_epoch().count() != 0 && bznTime == visit.deployedTime) return;
+
+	const std::string stem = bzn.stem().string();
 	fs::path inf = bzn;
 	inf.replace_extension(L".inf");
-	std::error_code error;
-	if(fs::exists(inf, error)) return;
-	const std::string text = vrv::mapcreator::SavedInf(visit.inf, mission);
-	std::ofstream out(inf, std::ios::binary | std::ios::trunc);
-	if(!out.write(text.data(), static_cast<std::streamsize>(text.size()))) { VrvLog("Editor: could not write %ls", inf.c_str()); return; }
-	visit.inf = text;
-	VrvLog("Editor: the sandbox saved as %s keeps its .inf (%ls)", mission.c_str(), inf.c_str());
+	if(!fs::exists(inf, error))
+	{
+		std::string text;
+		if(!visit.inf.empty()) text = vrv::mapcreator::SavedInf(visit.inf, mission);
+		else text = vrv::mapcreator::StrategyInf(stem);
+		std::ofstream out(inf, std::ios::binary | std::ios::trunc);
+		if(out.write(text.data(), static_cast<std::streamsize>(text.size())))
+		{
+			visit.inf = text;
+			VrvLog("Editor: %s keeps its .inf (%ls)", mission.c_str(), inf.c_str());
+		}
+	}
+	else if(visit.inf.empty())
+	{
+		std::ifstream in(inf, std::ios::binary);
+		if(in) visit.inf.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	}
+
+	const std::wstring profile = vrv::profile::Folder();
+	if(!profile.empty())
+	{
+		const fs::path instantDir = fs::path(profile) / L"addon" / L"Missions" / L"Instant" / L"VRV Skirmish" / bzn.stem();
+		if(_wcsicmp(bzn.parent_path().c_str(), instantDir.c_str()) != 0)
+		{
+			fs::create_directories(instantDir, error);
+			if(!error)
+			{
+				const wchar_t *const exts[] = { L".bzn", L".inf", L".ter", L".trn", L".sky", L".wat", L".dds", L".des" };
+				int copied = 0;
+				for(const wchar_t *ext : exts)
+				{
+					fs::path src = bzn;
+					src.replace_extension(ext);
+					fs::path dst = instantDir / (bzn.stem().wstring() + ext);
+					if(fs::exists(src, error))
+					{
+						const auto srcTime = fs::last_write_time(src, error);
+						const auto dstTime = fs::exists(dst, error) ? fs::last_write_time(dst, error) : fs::file_time_type{};
+						if(!fs::exists(dst, error) || srcTime > dstTime)
+						{
+							fs::copy_file(src, dst, fs::copy_options::overwrite_existing, error);
+							if(!error) ++copied;
+						}
+					}
+				}
+				if(copied > 0)
+					VrvLog("Editor: deployed %s (%d files) to %ls for Instant Action", mission.c_str(), copied, instantDir.c_str());
+			}
+		}
+	}
+	if(!error) visit.deployedTime = bznTime;
 }
 
 } // namespace
@@ -281,10 +407,27 @@ void CameraGround(double &x, double &z)
 void Update(bool editorOpen, bool tabsMade)
 {
 	Visit &visit = Current();
-	if(!editorOpen || !tabsMade) { visit.seen = false; return; }
+	static std::chrono::steady_clock::time_point s_LastTick{};
+	static std::chrono::steady_clock::time_point s_LastBackupNotice{};
+	const auto now = std::chrono::steady_clock::now();
+	if(!editorOpen || !tabsMade)
+	{
+		visit.seen = false;
+		s_LastTick = std::chrono::steady_clock::time_point{};
+		vrv::editorbrush::SetLive(vrv::editorbrush::Live());
+		return;
+	}
+	double dtSeconds = 0.0;
+	if(s_LastTick.time_since_epoch().count() != 0)
+	{
+		dtSeconds = std::chrono::duration<double>(now - s_LastTick).count();
+		if(dtSeconds < 0.0 || dtSeconds > 5.0) dtSeconds = 0.0;
+	}
+	s_LastTick = now;
 	const int page = IFace_GetInteger("editor.page");
 	if(page != kMIRROR_PAGE && IFace_IsActive(kMIRROR_WINDOW + 1)) IFace_Deactivate(kMIRROR_WINDOW);
 	if(page != kSHAPE_PAGE && IFace_IsActive(kSHAPE_WINDOW + 1)) IFace_Deactivate(kSHAPE_WINDOW);
+	if(page != kSAVE_PAGE && IFace_IsActive(kSAVE_WINDOW + 1)) IFace_Deactivate(kSAVE_WINDOW);
 	// A Save renames the running map: read its bounds again then.
 	const char *trn = GetMapTRNFilename(), *bzn = GetMissionFilename();
 	const std::string name = trn ? trn : "", mission = bzn ? bzn : "";
@@ -299,7 +442,7 @@ void Update(bool editorOpen, bool tabsMade)
 	}
 	else if(mission != visit.mission)
 	{
-		KeepSandbox(visit, mission);
+		DeploySavedMap(visit, mission);
 		visit.mission = mission;
 	}
 	if(!visit.seen || name != visit.trn)
@@ -307,7 +450,50 @@ void Update(bool editorOpen, bool tabsMade)
 		visit.seen = true;
 		visit.trn = name;
 		ReadBounds(visit);
+		DeploySavedMap(visit, mission);
+		// The .ter's points against the engine's world bounds (metres): the
+		// live brush takes the first, in the engine's cells of 2 m.
+		VrvLog("Editor: %s cells %d..%d x %d..%d (.ter%s), the engine's ground %.1f..%.1f x %.1f..%.1f m", name.c_str(), visit.bounds.minX,
+			visit.bounds.minX + visit.bounds.width - 1, visit.bounds.minZ, visit.bounds.minZ + visit.bounds.depth - 1, visit.bounded ? "" : " unread",
+			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
 	}
+	DeploySavedMap(visit, mission);
+	// The live brush paints with the Mirror tab's symmetry on the map's points.
+	{
+		vrv::editorbrush::Live live;
+		const terrain::Symmetry s = ReadSymmetry(Get, 0.0, 0.0);
+		live.on = visit.bounded && Clamped(kVARS[kV_LIVE], Get(kVARS[kV_LIVE].name)) != 0;
+		live.mirror = s.mirror;
+		live.count = s.count;
+		live.seam = static_cast<int>(s.seam);
+		live.minX = visit.bounds.minX;
+		live.minZ = visit.bounds.minZ;
+		live.width = visit.bounds.width;
+		live.depth = visit.bounds.depth;
+		vrv::editorbrush::SetLive(live);
+		// Its line under the Height, Color and Texture pages (their windows
+		// are all 425 high), so a stroke's copies come as no surprise.
+		const bool line = live.on && (page == kHEIGHT_PAGE || page == kCOLOR_PAGE || page == kTEXTURE_PAGE);
+		if(line)
+		{
+			char text[64];
+			LiveLine(s, text, sizeof(text));
+			IFace_SetString(kLIVE_VAR, text);
+		}
+		if(line != IFace_IsActive(kLIVE_WINDOW + 1)) { if(line) IFace_Activate(kLIVE_WINDOW); else IFace_Deactivate(kLIVE_WINDOW); }
+	}
+	AutosaveState &autosave = Autosave();
+	const std::string cleanBase = BackupBase(name.empty() ? mission : name);
+	if(cleanBase != autosave.mapBase)
+	{
+		autosave.mapBase = cleanBase;
+		autosave.lastSlot = 0;
+		autosave.lastStem.clear();
+		autosave.elapsedSeconds = 0.0;
+		autosave.keep = ReadAutosave(Get).keep;
+		DiscoverExistingBackups(autosave);
+	}
+	const bool timerDue = AutosaveStep(autosave, name.empty() ? mission : name, dtSeconds, Get);
 	const Action action = static_cast<Action>(Clamped(kVARS[kV_ACTION], IFace_GetInteger(kVARS[kV_ACTION].name)));
 	if(page == kMIRROR_PAGE && action == kNONE)
 	{
@@ -319,6 +505,35 @@ void Update(bool editorOpen, bool tabsMade)
 			SourceLine(visit.bounds, ReadSymmetry(Get, x, z), line, sizeof(line));
 		}
 		IFace_SetString(kSOURCE_VAR, line);
+	}
+	if(action == kBACKUP_NOW || (action == kNONE && timerDue))
+	{
+		if(action == kBACKUP_NOW) IFace_SetInteger(kVARS[kV_ACTION].name, kNONE);
+		const bool automatic = action != kBACKUP_NOW;
+		const auto start = std::chrono::steady_clock::now();
+		const Outcome outcome = WriteIncrementalBackup(visit, autosave, automatic);
+		const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+		char one[64], two[64];
+		BackupStatus(outcome, autosave.lastStem, autosave.lastSlot, autosave.keep, automatic, one, two, sizeof(one));
+		IFace_SetString(kSTATUS_VARS[0], one);
+		IFace_SetString(kSTATUS_VARS[1], two);
+		s_LastBackupNotice = std::chrono::steady_clock::now();
+		VrvLog("Editor backup (%s) on %s: %s (%s, slot %d/%d, total %u); %lld ms",
+			automatic ? "auto" : "manual", name.c_str(), outcome == kDONE ? "saved" : Name(outcome),
+			autosave.lastStem.empty() ? "-" : autosave.lastStem.c_str(), autosave.lastSlot, autosave.keep, autosave.savedCount, ms);
+		return;
+	}
+	if(page == kSAVE_PAGE && action == kNONE)
+	{
+		const bool recentNotice = s_LastBackupNotice.time_since_epoch().count() != 0 &&
+			std::chrono::duration<double>(now - s_LastBackupNotice).count() < 3.0;
+		if(!recentNotice)
+		{
+			char one[64], two[64];
+			AutosaveStatus(autosave, one, two, sizeof(one));
+			IFace_SetString(kSTATUS_VARS[0], one);
+			IFace_SetString(kSTATUS_VARS[1], two);
+		}
 	}
 	if(action == kNONE) return;
 	IFace_SetInteger(kVARS[kV_ACTION].name, kNONE);

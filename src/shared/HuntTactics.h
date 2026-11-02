@@ -10,7 +10,7 @@ class HealAll;
 class HuntTactics
 {
 public:
-	enum Mode { CHAOS, GROUP, ADAPTIVE };
+	enum Mode { CHAOS, GROUP, ADAPTIVE, DESTROY };
 	HuntTactics() { Init(); }
 	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; }
 	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent, const HealAll *Medics=nullptr);
@@ -26,6 +26,11 @@ public:
 	void PostLoad();
 	size_t Size() const { return m_Members.size(); }
 	int Cohort(Handle h) const;
+	bool Destroying(Handle h) const {
+		for(const auto& member:m_Members) if(member.h==h)
+			for(const auto& group:m_Groups) if(group.id==member.group) return group.mode==DESTROY;
+		return false;
+	}
 
 private:
 	struct Member
@@ -56,7 +61,7 @@ private:
 		Vector anchor;
 		Group() : id(0),team(0),mode(CHAOS),turn(-1),repair(25),target(0),anchor(0,0,0) {}
 	};
-	struct Target { Handle h; int team,base,claims; Vector pos; char cls[64]; float health; bool unique; };
+	struct Target { Handle h; int team,base,claims; Vector pos; char cls[64]; float health; bool unique,building; };
 	std::vector<Member> m_Members;
 	std::vector<Group> m_Groups;
 	int m_NextID, m_NextTurn, m_CurrentTurn;
@@ -73,6 +78,7 @@ private:
 	void Move(Member &M,const Vector &Goal,int Turn,bool Formation=false);
 	void Fire(Member &M,Handle Target,int Turn);
 	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0,bool Formation=false) const;
-	void Collect(std::vector<Target> &Targets) const;
+	void Collect(std::vector<Target> &Targets,bool Buildings=false) const;
+	void Destroy(Group &G,const std::vector<Target> &Targets,int Turn);
 };
 #endif

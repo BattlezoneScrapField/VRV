@@ -76,17 +76,24 @@ inline void BinaryChanges(const std::string& data,size_t start,Conversion& conve
     if(!Is(records,next+3,4,4) || U32(data,records[next+3].begin)!=objects.size())
         throw std::runtime_error("unrecognized BZN object count or object boundaries");
     for(size_t ordinal=0;ordinal<objects.size();++ordinal) {
-        const auto& object=objects[ordinal];size_t cursor=object.body;
+        const auto& object=objects[ordinal];
         const size_t end=ordinal+1<objects.size()?objects[ordinal+1].body:records.size();
-        if(Is(records,cursor,4,4) && Is(records,cursor+1,5,4) && Is(records,cursor+2,5,4) && Is(records,cursor+3,5,4)) {
-            cursor+=4;std::string pilot;size_t after=0;
-            if(String(data,records,cursor,pilot,after)) {
-                cursor=after;const size_t first=cursor;
-                while(Is(records,cursor,5,4)) ++cursor;
-                if((cursor-first!=7 && cursor-first!=8) || !Is(records,cursor,9,12) || !Is(records,cursor+1,9,12) || !Is(records,cursor+2,9,12))
-                    throw std::runtime_error("unrecognized BZN craft physics sequence");
-                if(cursor-first==8) conversion.changes.push_back({records[first].offset,records[first].end-records[first].offset,"ejectRatio"});
+        // The craft prefix (abandoned, ammo, pilot) may follow the class's
+        // own fields (turrets, scavengers, the constructor, pilots, Scion
+        // spires; T-493): found where its physics follow it, refused only
+        // when the body starts with it.
+        for(size_t prefix=object.body;prefix<end;++prefix) {
+            if(!Is(records,prefix,4,4) || !Is(records,prefix+1,5,4) || !Is(records,prefix+2,5,4) || !Is(records,prefix+3,5,4)) continue;
+            std::string pilot;size_t cursor=0;
+            if(!String(data,records,prefix+4,pilot,cursor)) continue;
+            const size_t first=cursor;
+            while(Is(records,cursor,5,4)) ++cursor;
+            if((cursor-first!=7 && cursor-first!=8) || !Is(records,cursor,9,12) || !Is(records,cursor+1,9,12) || !Is(records,cursor+2,9,12)) {
+                if(prefix==object.body) throw std::runtime_error("unrecognized BZN craft physics sequence");
+                continue;
             }
+            if(cursor-first==8) conversion.changes.push_back({records[first].offset,records[first].end-records[first].offset,"ejectRatio"});
+            break;
         }
         unsigned masks=0;
         for(size_t at=object.body;at<end;++at) {

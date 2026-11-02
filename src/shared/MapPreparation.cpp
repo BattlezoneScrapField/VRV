@@ -3,6 +3,7 @@
 #include <ScriptUtils.h>
 #include "EngineMessages.h"
 #include "MapCompatibility.h"
+#include "Chillzone.h"
 #include "PreparationShell.h"
 #include "SplashScreen.h"
 #include "RuntimeData.h"
@@ -13,6 +14,8 @@
 #include "AutoStart.h"
 #include "GuideLinks.h"
 #include "PlayNowMenu.h"
+#include "GamePrefs.h"
+#include "ClassicAudioHost.h"
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
 #include <objbase.h>
@@ -101,6 +104,26 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
                 projected.emplace("vrv_playnow_roll.cfg",vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play)));
             }
         } catch(const std::exception& error) {VrvLog("Map preparation: /fast draws from the last roll (%s)",error.what());}
+    }
+    // Startup and menu/editor trips have no GamePrefsHost. They also select
+    // base again, so project the persisted palette into this same overlay.
+    // RefreshSessions below updates the first indexed copy on every return.
+    {
+        vrv::gameprefs::Values prefs;
+        std::ifstream in(std::filesystem::path(folder)/L"VRV-prefs.txt",std::ios::binary);
+        if(in) vrv::gameprefs::Parse(std::string(std::istreambuf_iterator<char>(in),{}),prefs);
+        const auto sources=vrv::gameprefs::ColourSources([](const char* name) {
+            return DoesFileExist(name)?Resource(name):std::string();
+        });
+        const auto colours=std::filesystem::path(folder)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+        std::filesystem::create_directories(colours,error);
+        if(error) throw std::runtime_error("cannot create colour runtime folder");
+        for(const auto& file:vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs))) {
+            // Options selects vrv_colours while the shell is built. Its
+            // already indexed files must match the startup overlay too.
+            vrv::playnow::ReplaceFile(colours/file.first,file.second);
+            projected[file.first]=file.second;
+        }
     }
     std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
     auto pending=std::make_unique<RuntimeSession>(cache,outputs);
@@ -290,6 +313,7 @@ void EditorHost() {
 }
 void DLLAPI Setup() {
     using namespace vrv::runtime;
+    vrv::classic_audio::RestoreClassicDoppler();
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}
@@ -349,6 +373,22 @@ void DLLAPI Setup() {
                     if(asset.second) VrvLog("Map preparation: missing companion %s uses unchanged %s",destination.c_str(),source.c_str());
                 }
             }
+            // T-440: A map saved from the blank has no .inf and keeps dllName VrvPrepare.dll
+            // (or Instant.dll with the blank's strategy paths). Project it with Strategy02.dll
+            // and a generated strategy .inf so it shows in Instant Action and plays as a strategy game.
+            const auto base = name.substr(0, name.size() - 4);
+            const auto infName = base + ".inf";
+            if(base != "vrv_new_blank" && base != "vrv_prepare" && base != "vrv_trip" &&
+               !DoesFileExist(infName.c_str()) && !projected.count(infName)) {
+                std::string dllFrom;
+                std::string currentBytes = projected.count(name) ? projected[name] : result.bytes;
+                if(vrv::mapcreator::NeedsStrategyProjection(currentBytes, dllFrom)) {
+                    currentBytes = vrv::mapcreator::ProjectStrategyBzn(currentBytes, dllFrom);
+                    projected[name] = currentBytes;
+                    projected[infName] = vrv::mapcreator::StrategyInf(base);
+                    VrvLog("Map preparation: %s projected with Strategy02.dll and generated %s (T-440)", name.c_str(), infName.c_str());
+                }
+            }
         }
         for(const char* layout:{"VSRstmpi","VSRffampi"}) for(bool client:{false,true}) {
             const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";
@@ -366,7 +406,37 @@ void DLLAPI Setup() {
         // start is not in the game's file list (a first PLAY NOW in a fresh
         // profile played the packaged roll again after its game).
         for(const char* menu:{"vrv_playnow_roll.cfg","vrv_last_map.cfg"})
-            if(DoesFileExist(menu)) projected.emplace(menu,Resource(menu));
+            if(DoesFileExist(menu)) {
+                auto text=Resource(menu);
+                if(std::string(menu)=="vrv_playnow_roll.cfg") text=vrv::playroll::UpgradeRoll(std::move(text));
+                projected.emplace(menu,std::move(text));
+            }
+        // Options and the Ctrl+. settings from the very first menu. A file
+        // first written into addon during a mission is not indexed until the
+        // next process; this existing startup mount makes it available now.
+        if(DoesFileExist("vrv_shell_options.cfg") && DoesFileExist(vrv::gameprefs::kMENU_FILE)) {
+            auto options=ProjectShellOptions(Resource("bzshell_option.cfg"),DoesFileExist("vrv_menu_values.cfg"));
+            const auto colours=std::filesystem::path(vrv::profile::Folder())/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+            std::error_code error;
+            std::filesystem::create_directories(colours,error);
+            if(std::filesystem::is_directory(colours,error))
+                options=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+options;
+            projected["bzshell_option.cfg"]=std::move(options);
+            projected[vrv::gameprefs::kMENU_FILE]=Resource(vrv::gameprefs::kMENU_FILE);
+        }
+        // Chillzone's own kinds (Chillzone.h, T-493): made here from the
+        // installed VSR files, before any map loads, so the map's units are
+        // made from them too. Their names are the map's own.
+        if(DoesFileExist(vrv::chillzone::kRECIPE)) try {
+            std::vector<std::string> missing;
+            const auto kinds=vrv::chillzone::Project(vrv::chillzone::ParseRecipe(Resource(vrv::chillzone::kRECIPE)),
+                [](const std::string& name) {return DoesFileExist(name.c_str())?Resource(name):std::string();},&missing);
+            for(const auto& file:kinds) projected.emplace(file);
+            VrvLog("Map preparation: Chillzone's %d own kinds made%s%s",static_cast<int>(kinds.size()),
+                missing.empty()?"":"; VSR lacks the parents of ",missing.empty()?"":missing.front().c_str());
+        } catch(const std::exception& error) {
+            VrvLog("Map preparation: Chillzone's own kinds FAILED: %s",error.what());
+        }
 #if defined(VRV_TEST_HOOKS)
         char probeMap[129]={};size_t length=0;
         if(getenv_s(&length,probeMap,sizeof(probeMap),"VRV_PREPARE_LOAD_TEST")==0 &&

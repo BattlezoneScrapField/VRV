@@ -19,6 +19,9 @@ inline int &RowMask(void) { static int mask = 0; return mask; }
 inline int &RowAuthority(void) { static int authority = 0; return authority; }
 inline int &QueuedKeys(void) { static int queued = 0; return queued; }
 inline int &NativeSeenKeys(void) {static int keys=0;return keys;}
+// The Satellite panel's Logout is a native command: the dispatcher only marks
+// it, and the mission's world-0 turn arms the view fallback (SatelliteRtsHost).
+inline int &SatelliteLogoutRequests(void) {static int pending=0;return pending;}
 inline std::uint64_t &PanelEpoch(void) {static std::uint64_t epoch=1;return epoch;}
 // Tilde/cancel/navigation reach native dispatch before the UI timer redraws.
 // Retire the old rows synchronously; keep already accepted orders queued.

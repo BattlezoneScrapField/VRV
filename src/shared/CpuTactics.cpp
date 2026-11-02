@@ -1203,7 +1203,7 @@ bool CpuTactics::RingSite(int Team, const Vector &Center, const Vector &Toward, 
 			const Vector p = Ground(Center.x + cosf(a) * Radii[r], Center.z + sinf(a) * Radii[r]);
 			if((p.x < m_MinX) || (p.x > m_MaxX) || (p.z < m_MinZ) || (p.z > m_MaxZ))
 				continue;
-			if(!IsFlatGround(p.x, p.z) || (BuildingFootprintDelta(p.x, p.z, 16.0f) > 0.65f) || SiteFailed(Team, p))
+			if(!IsFlatGround(p.x, p.z) || (BuildingFootprintDelta(p.x, p.z, 16.0f) > 1.25f) || SiteFailed(Team, p))
 				continue;
 			bool clear = true;
 			for(int i = 0; (i < m_NumThings) && clear; ++i)

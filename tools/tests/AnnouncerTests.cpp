@@ -1,0 +1,164 @@
+#include "Announcer.h"
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+using namespace vrv::announcer;
+int checks=0;
+void Check(bool value,const char *why){++checks;if(!value){std::fprintf(stderr,"FAIL %s\n",why);std::exit(1);}}
+Kill K(uint64_t life,double at,uint64_t actor=1,uint64_t victim=2,bool human=true) {
+    Kill k;k.lifetime=life;k.time=at;k.killer={actor,true,true,true,1};k.victim={victim,human,false,false,2};
+    k.confirmed=k.hostile=true;k.humanDeath=human;k.target=vrv::hitmarker::kCOMBAT;return k;
+}
+bool Has(const Tracker&t,Event e){for(const auto&p:t.generated)if(p.event==e)return true;return false;}
+int main(){
+    // Owner screenshot: AI sources and other-side sources OFF, only combat
+    // AI targets ON. An unheard AI skirmish must not silently spend the first
+    // eligible solo announcement before the player makes their first kill.
+    {Config screenshot;Check(Load("VRV-ANNOUNCER 1\nenabled=1\nlocal=1\notherHumans=1\nai=0\nfriendly=0\nenemy=0\nhumanTargets=0\naiTargets=1\nownedTargets=1\ncombat=1\nservice=0\npilots=0\nbuildings=0\nextractors=0\nother=0\n",screenshot),"owner combat-only configuration loads");
+     Tracker exact;auto ai=K(9000,1,50,51,false);ai.killer.human=ai.killer.local=ai.killer.friendly=false;
+     Check(!exact.Observe(screenshot,ai).accepted,"owner configuration ignores AI source kills");
+     auto mine=K(9001,20,1,52,false);Check(exact.Observe(screenshot,mine).accepted&&Has(exact,FirstBlood),"combat-only solo first eligible kill speaks after excluded AI battle");}
+    {Config armed=Preset(1);armed.enabled=true;Tracker filter;auto tower=K(9100,1,1,2,false);tower.target=vrv::hitmarker::kBUILDING;tower.armed=true;
+     Check(filter.Observe(armed,tower).accepted,"offensively armed building qualifies as combat target");
+     tower=K(9101,2,1,3,false);tower.target=vrv::hitmarker::kSERVICE;tower.armed=true;Check(filter.Observe(armed,tower).accepted,"offensively armed support qualifies as combat target");
+     tower=K(9102,3,1,4,false);tower.target=vrv::hitmarker::kBUILDING;Check(!filter.Observe(armed,tower).accepted,"unarmed building remains excluded");
+     tower=K(9103,4,1,5,false);tower.target=vrv::hitmarker::kPILOT;tower.armed=true;armed.targets[vrv::hitmarker::kPILOT]=false;Check(!filter.Observe(armed,tower).accepted,"armed AI pilot still follows explicit pilot switch");
+     Number(armed,"armedCombat",0,true);tower=K(9104,5,1,6,false);tower.target=vrv::hitmarker::kSERVICE;tower.armed=true;Check(!filter.Observe(armed,tower).accepted,"structural class-only policy remains configurable");}
+    Config c;Tracker t;
+    Check(!t.Observe(c,K(1,0)).accepted && t.actors.empty(),"default off, no counters");
+    c.enabled=true;
+    Check(t.Observe(c,K(1,0)).accepted && Has(t,FirstBlood),"confirmed first blood");
+    Check(!t.Observe(c,K(1,0)).accepted && t.actors[1].spree==1,"callback dedup");
+    Check(t.Observe(c,K(2,3)).multi==2 && Has(t,Double),"inclusive multi boundary");
+    Check(t.Observe(c,K(3,6)).multi==3 && Has(t,Triple) && Has(t,Spree),"rolling multi and separate spree");
+    Check(t.Observe(c,K(4,9.001)).multi==1 && t.actors[1].spree==4,"window expires without spree expiry");
+    auto no=K(5,10);no.humanDeath=false;Check(!t.Observe(c,no).accepted,"human craft survival excluded");
+    no=K(6,10);no.victim.human=false;Check(!t.Observe(c,no).accepted,"competitive excludes AI");
+    no=K(7,10);no.allied=true;Check(!t.Observe(c,no).accepted,"friendly target excluded");
+    no=K(8,10);no.suicide=true;Check(!t.Observe(c,no).accepted,"suicide excluded");
+    no=K(9,10);no.killer.local=false;Check(!t.Observe(c,no).accepted,"other humans excluded");
+    no=K(10,10);no.killer.human=false;Check(!t.Observe(c,no).accepted,"AI source excluded");
+    no=K(11,10);no.confirmed=false;Check(!t.Observe(c,no).accepted,"prediction/unconfirmed excluded");
+    no=K(12,10);no.killer.id=0;Check(!t.Observe(c,no).accepted,"unknown identity excluded");
+    c.fromFirst=true;t.Reset();t.Observe(c,K(1,0));t.Observe(c,K(2,2));Check(t.Observe(c,K(3,4)).multi==1,"first anchored window");
+    c=Preset(1);c.enabled=true;t.Reset();
+    for(int category=0;category<vrv::hitmarker::kTARGET_COUNT;++category){auto kill=K(20+category,category,1,2,false);kill.target=static_cast<vrv::hitmarker::TargetKind>(category);
+        Check(t.Observe(c,kill).accepted==c.targets[category],"separate unit class filters");}
+    // The Extractor is its own switch in the saved file, not a building alias.
+    {Config x=Preset(1);x.enabled=true;x.aiTargets=true;x.targets[vrv::hitmarker::kEXTRACTOR]=false;
+     Tracker tx;auto k=K(90,1,1,2,false);k.target=vrv::hitmarker::kEXTRACTOR;Check(!tx.Observe(x,k).accepted,"Extractor kills follow their own switch");
+     Config back;Check(Load(Save(x),back)&&back.targets[vrv::hitmarker::kEXTRACTOR]==x.targets[vrv::hitmarker::kEXTRACTOR],"Extractor target survives a round trip");}
+    c=Config();c.enabled=true;t.Reset();t.Observe(c,K(1,0));t.Observe(c,K(2,1));t.Observe(c,K(3,2));
+    auto death=K(4,3,2,1);death.killer.local=false;death.killer.friendly=false;c.otherHumans=true;
+    Check(t.Observe(c,death).accepted && Has(t,Shutdown),"shutdown uses victim pre-death spree");
+    Check(t.actors[1].spree==0,"human death resets actor across respawn");
+    Check(t.Observe(c,K(5,4)).accepted && Has(t,Revenge),"verified revenge pair");
+    c=Config();c.enabled=true;t.Reset();
+    for(int i=1;i<=3;++i)t.Observe(c,K(i,i));
+    Check(Has(t,Domination),"pair domination threshold");
+    c.rules[Double].threshold=4;t.Reset();for(int i=1;i<=4;++i)t.Observe(c,K(i,i));Check(Has(t,Double),"editable thresholds used");
+    Config copy;Check(Load(Save(c),copy) && Save(copy)==Save(c),"versioned round trip");
+    const auto saved=Save(copy);Check(!Load("VRV-ANNOUNCER 99\nenabled=1",copy) && Save(copy)==saved,"unsupported schema preserves current");
+    Check(!Load("VRV-ANNOUNCER 1\nwindow=nan",copy),"NaN rejected");
+    Check(!Load("VRV-ANNOUNCER 1\ndouble.sound=../outside.wav",copy),"path traversal rejected");
+    Check(!Load("VRV-ANNOUNCER 1\ndouble.text=bad\"injection",copy),"config text injection rejected");
+    Check(SafeSound("voice_1.wav")&&!SafeSound("C:\\voice.wav")&&!SafeSound("voice.ogg"),"cache filename admission");
+    for(int i=0;i<3;++i)Check(!Preset(i).enabled,"all templates default off");
+    c=Config();c.enabled=true;c.ordered=false;c.suppressLower=false;Arbiter a;Pending p;bool stop=false;
+    a.Push(c,{Double,1,0,0,20});a.Push(c,{Ultra,1,0,0,80});
+    Check(a.Next(c,0,false,p,stop)&&p.event==Ultra,"highest priority wins same tick");
+    Check(!a.Next(c,1,false,p,stop),"global minimum gap");
+    Check(a.Next(c,2,false,p,stop)&&p.event==Double,"bounded queue waits until gap");
+    a.Reset();a.Push(c,{Double,1,0,0,20});Check(!a.Next(c,6,false,p,stop)&&a.queue.empty(),"stale queue expiry");
+    a.Reset();a.Push(c,{Double,1,0,3,20});Check(!a.Next(c,2,false,p,stop)&&a.Next(c,3,false,p,stop),"per event delay");
+    a.Reset();a.Push(c,{Double,1,0,0,20});Check(a.Next(c,0,false,p,stop),"first voice starts");
+    a.Push(c,{Ultra,1,2,2,80});Check(!a.Next(c,2,true,p,stop),"default no overlap");
+    c.policy=Interrupt;Check(a.Next(c,2,true,p,stop)&&stop,"higher priority interrupt is explicit");
+    c.policy=Queue;c.overlap=true;a.Push(c,{Double,1,4,4,20});Check(a.Next(c,4,true,p,stop)&&!stop,"optional bounded overlap");
+    c.overlap=false;c.suppressLower=true;a.Reset();a.Push(c,{Double,1,0,0,20});a.Push(c,{Ultra,1,0,0,80});Check(a.queue.size()==1&&a.queue[0].event==Ultra,"coalesce obsolete lower tiers");
+    c.suppressLower=false;c.capacity=2;a.Reset();a.Push(c,{Double,1,0,0,20});a.Push(c,{Triple,1,0,0,30});a.Push(c,{Ultra,1,0,0,80});Check(a.queue.size()==2,"queue capacity under burst");
+    a.Reset();c.rules[Double].cooldown=10;a.Push(c,{Double,1,0,0,20});a.Next(c,0,false,p,stop);a.Push(c,{Double,1,2,2,20});Check(!a.Next(c,2,false,p,stop),"per event cooldown");
+    Tracker preview;preview.Observe(c,K(100,0));Check(t.actors[1].spree==4,"preview state isolated");
+    c=Config();c.enabled=true;c.ordered=false;t.Reset();auto remote=K(1,0);remote.killer.local=false;remote.killer.friendly=false;
+    Check(!t.Observe(c,remote).accepted,"unheard remote source filtered");
+    t.Observe(c,K(2,1));Check(!Has(t,FirstBlood),"unheard earlier match kill consumes first blood");
+    c.policy=Drop;a.Reset();a.Push(c,{Double,1,0,0,20});Check(!a.Next(c,0,true,p,stop)&&a.queue.empty(),"drop policy never stores a busy voice for later");
+    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=10;++i){t.Observe(c,K(i,i));
+        if(i==9)Check(Has(t,MonsterSpree),"independent monster spree tier");}
+    Check(Has(t,Godlike),"godlike spree tier");
+    c.idle=5;t.Observe(c,K(11,20));Check(t.actors[1].spree==1,"optional idle reset");
+    auto moved=K(12,21);moved.killer.team=3;t.Observe(c,moved);Check(t.actors[1].spree==1,"optional team change reset");
+    c.resetOnTeam=false;moved=K(13,22);moved.killer.team=4;t.Observe(c,moved);Check(t.actors[1].spree==2,"team reset can be disabled");
+    c=Preset(1);c.enabled=true;t.Reset();auto owned=K(1,0,1,2,false);owned.victim.owned=true;
+    Check(!t.Observe(c,owned).accepted,"human-owned empty craft excluded from Solo by default");
+    c.ownedTargets=true;owned.lifetime=2;Check(t.Observe(c,owned).accepted,"owned targets can be explicitly included");
+    owned=K(3,1,3,4,false);owned.killer.human=false;owned.killer.local=false;owned.killer.friendly=false;owned.killer.owned=true;
+    c.ai=true;Check(!t.Observe(c,owned).accepted,"AI source and human-team AI source are independent");
+    c.ownedAI=true;owned.lifetime=4;Check(t.Observe(c,owned).accepted,"explicit human-team AI source enabled");
+    a.Reset();a.Push(c,{static_cast<Event>(EventCount),1,0,0,50});
+    Check(a.queue.empty(),"out-of-range event cannot index a rule or enter the queue");
+    a.Push(c,{Double,1,std::numeric_limits<double>::quiet_NaN(),0,50});
+    a.Push(c,{Double,1,1,0,50});a.Push(c,{Double,1,0,0,101});
+    Check(a.queue.empty(),"invalid source times, reversed delays and priorities cannot enter the scheduler");
+    a.Push(c,{Double,1,0,0,50});const auto depth=a.queue.size();
+    Check(!a.Next(c,std::numeric_limits<double>::quiet_NaN(),false,p,stop)&&a.queue.size()==depth,"invalid playback clock cannot mutate queued events");
+    Config rosterConfig;ShipRoster roster;
+    Actor local={1,true,true,true,1};roster.Register(local,101,true);
+    for(int id=2;id<=6;++id)roster.Register({static_cast<uint64_t>(id),true,false,false,2},100+id,true);
+    for(int id=2;id<=6;++id) {
+        const auto events=roster.Destroy(rosterConfig,local,{static_cast<uint64_t>(id),true,false,false,2},100+id,true);
+        Check((std::find(events.begin(),events.end(),Ace)!=events.end())==(id==6),"ACE needs every known enemy human ship killed by this player");
+        roster.Register({static_cast<uint64_t>(id),true,false,false,2},200+id,false);
+        Check(!roster.ships[id].alive,"immediate pilot respawn does not revive an eliminated ship");
+    }
+    Check(roster.Destroy(rosterConfig,local,{6,true,false,false,2},106,true).empty(),"duplicate ship callback cannot repeat ACE");
+    roster.Register({2,true,false,false,2},302,true);
+    Check(roster.ships[2].alive && roster.defeated[1].size()==4,"new enemy ship returns its player to the alive roster");
+    roster.Register(local,401,true);Check(roster.defeated[1].empty(),"new own ship starts a fresh ACE life");
+    ShipRoster alone;alone.Register(local,101,true);Actor friendA={7,true,false,true,1},friendB={8,true,false,true,1},enemy={2,true,false,false,2};
+    alone.Register(friendA,107,true);alone.Register(friendB,108,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendA,107,true).empty(),"one remaining ally prevents last-player announcement");
+    auto last=alone.Destroy(rosterConfig,enemy,friendB,108,true);
+    Check(last==std::vector<Event>{LastAlive},"three-human team qualifies when all other human ships die");
+    alone=ShipRoster();alone.Register(local,101,true);alone.Register(friendA,107,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendA,107,true).empty(),"default minimum three humans suppresses two-player team spam");
+    rosterConfig.rules[LastAlive].threshold=4;alone=ShipRoster();alone.Register(local,101,true);alone.Register(friendA,107,true);alone.Register(friendB,108,true);
+    alone.Destroy(rosterConfig,enemy,friendA,107,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendB,108,true).empty(),"configurable minimum four suppresses a three-human team");
+    Actor friendC={9,true,false,true,1};alone.Register(friendC,109,true);
+    Check(alone.Destroy(rosterConfig,enemy,friendC,109,true)==std::vector<Event>{LastAlive},"configured four-human roster qualifies at last ship");
+    c=Config();c.enabled=true;t.Reset();auto snipe=K(900,1);snipe.sniped=true;t.Observe(c,snipe);Check(Has(t,Sniped),"actual snipe emits its own folder event");
+    c=Config();c.enabled=true;c.gap=0;a.Reset();
+    for(int n=1;n<=3;++n){auto s=K(960+n,n*0.5,1,20+n);s.sniped=true;t.Reset();t.Observe(c,s);
+        for(const auto&event:t.generated)if(event.event==Sniped)a.Push(c,event);}
+    Check(a.queue.size()==3,"every snipe keeps its own line inside the identical gap");
+    Pending sn;bool snStop=false;
+    for(int n=0;n<3;++n)Check(a.Next(c,30+n*3,false,sn,snStop) && sn.event==Sniped,"queued snipes outlive maxWait and all play in order");
+    t.Reset();for(int n=1;n<=10;++n){t.Observe(c,K(1000+n,n*4));if(n>=3)Check(Has(t,static_cast<Event>(Combo3+n-3)),"folder combo tiers count ship-independent spree, outside the multi window");}
+    Check(Load("VRV-ANNOUNCER 1\ndouble.sound=@2_doublekill\n",copy) && copy.rules[Double].sound=="@2_doublekill","folder selection persists without accepting a path");
+    c=Config();c.enabled=true;c.gap=0;c.maxWait=0.1;c.capacity=8;a.Reset();t.Reset();
+    for(int n=1;n<=5;++n){t.Observe(c,K(2000+n,1+n*0.1));for(const auto&event:t.generated)if(event.event==FirstBlood || event.event>=Double&&event.event<=Ultra || event.event>=Combo3&&event.event<=Combo5)a.Push(c,event);}
+    Check(a.queue.size()==8,"five quick kills retain First Blood, every multi tier and all three spree milestones");
+    const Event expected[]={FirstBlood,Double,Triple,Multi,Ultra,Combo3,Combo4,Combo5};
+    for(int n=0;n<8;++n){Check(a.Next(c,10+n*4,false,p,stop) && p.event==expected[n],"spoken order is First Blood, Double, Triple, Quadra, Penta, then spree");}
+    c.policy=Interrupt;c.overlap=true;a.Reset();a.Push(c,{FirstBlood,1,0,0,1});Check(a.Next(c,0,false,p,stop),"First Blood starts before rising kill tiers");
+    a.Push(c,{Double,1,0,0,100});Check(!a.Next(c,1,true,p,stop) && !stop,"Double cannot interrupt First Blood even with overlap or Interrupt enabled");
+    Check(a.Next(c,2,false,p,stop) && p.event==Double,"Double remains queued until the current voice finishes");
+    c=Config();c.gap=0;c.rules[Double].delay=4;a.Reset();a.Push(c,{Double,1,0,4,70});a.Push(c,{Triple,1,1,1,74});a.Push(c,{Combo3,1,1,1,99});
+    Check(!a.Next(c,2,false,p,stop),"delayed earlier multi tier cannot be overtaken by Triple or spree");
+    Check(a.Next(c,4,false,p,stop) && p.event==Double,"earlier delayed multi tier eventually plays first");
+    for(int policy:{Replace,Drop}){c=Config();c.policy=policy;c.gap=2;a.Reset();a.Push(c,{FirstBlood,1,0,0,40});a.Push(c,{Double,1,1,1,70});a.Push(c,{Triple,1,2,2,74});
+        Check(a.queue.size()==3,"ordered milestones survive Replace and Drop policies");
+        if(policy==Drop){Check(!a.Next(c,2,true,p,stop) && a.queue.size()==3,"busy Drop keeps protected milestone sequence");}}
+    c=Config();c.gap=0;a.Reset();a.Push(c,{Double,1,0,0,70});a.Push(c,{Double,1,4,4,70});a.Push(c,{Double,1,4,4,70});
+    Check(a.queue.size()==2,"separate Double achievements remain separate while duplicate evidence is ignored");
+    c=Config();c.gap=0;c.repeatGap=0;c.rules[Combo10].cooldown=0;a.Reset();
+    a.Push(c,{Combo10,1,0,0,70});a.Push(c,{Combo10,1,1,1,70});Check(a.queue.size()==1,"repeated top-spree kills cannot stockpile identical pending lines");
+    Check(a.Next(c,2,false,p,stop) && p.event==Combo10,"top-spree initial voice starts");
+    a.Push(c,{Combo10,1,31.999,31.999,70});Check(a.queue.empty(),"top-spree repeat is suppressed until thirty seconds after actual playback");
+    a.Push(c,{Combo10,1,32,32,70});Check(a.Next(c,32,false,p,stop),"a fresh kill at the thirty-second boundary can repeat top spree");
+    c=Config();c.enabled=true;t.Reset();for(int n=1;n<=12;++n)t.Observe(c,K(3000+n,n*4));Check(Has(t,Combo10),"combo10 repeats on every subsequent qualifying kill independently of voice cooldown");
+    c.rules[Combo10].repeat=false;t.Reset();for(int n=1;n<=12;++n)t.Observe(c,K(4000+n,n*4));Check(Has(t,Combo10),"legacy repeat=0 cannot mute top-spree repetition");
+    Config orderedLoaded;Check(Load("VRV-ANNOUNCER 1\nenabled=1\n",orderedLoaded) && orderedLoaded.ordered,"old settings receive protected spoken order by default");
+    std::printf("PASS Announcer %d checks\n",checks);return 0;
+}

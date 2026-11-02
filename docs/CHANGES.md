@@ -2,12 +2,352 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Hitmarker studio and blocked turret fire**: `HitmarkerStyle.h` and
+  `HitmarkerEditor.inc` add per-category/per-weapon inheritance, versioned
+  profile storage, three editor sections and isolated previews. Eight frames
+  animate every damage class; repeat hits advance the motion phase. Explicit
+  child hiding after parent activation and content-specific texture names
+  prevent red-frame overlap and stale colours. Damage intervals retain the
+  actual source weapon where identifiable. `UnitDefense::ClearFireLane`
+  includes allied craft; `StationFire` validates current targets before
+  forced fire; `GateTurretFire` suppresses only the trigger through the SDK
+  for deployed AI turrets, including manual Attack and no-job turrets.
+  Geometry is a terrain/collision-radius proxy, not a native mesh raycast.
+  Regression fixtures distinguish the old/fixed turret implementations;
+  physical gameplay acceptance remains pending. See `HITMARKER.md`.
+
+- **Local combat announcer test implementation** (T-560): Strategy/Instant
+  gain an independent, default-OFF announcer under Ctrl+. > Hitmarks >
+  Announcer. Confirmed kills feed configurable participant/target filters,
+  per-actor multi/spree counters, special events and a bounded priority voice
+  queue. Seven sections expose presets, rules, timing, local sound selection
+  and isolated previews. User-owned WAV/MP3 preparation preserves originals
+  and creates PCM16 mono cache files outside the package. No voices ship.
+  Native playback, real IA/PvP acceptance and 5v5 remain unverified; see
+  `ANNOUNCER.md` for supported routes, configuration and evidence limits.
+
+- **HUD colour icon contrast and canonical scrap segments** (T-523, T-529,
+  T-530, `src/shared/GamePrefs.h`, `tools/tests/GamePrefsTests.cpp`):
+  `GROUPICON` and `COMMANDICON` multiply greyscale unit/weapon sprites by
+  `Background`/`Gradient`, so scaling them by panel `Brightness %` crushed
+  enabled unit (`F1..F10`, base, team) and weapon (`Slot1..4`) icons below stock
+  disabled (`127`) and empty (`63`) slots in `Black`, `Dark`, and low-channel
+  palettes. `LookGroup` now computes foreground icon tints (`IconTint`) with
+  bright luminance floors, preserves proportional enabled > disabled > empty
+  contrast and `GROUPICON` red under-attack alerts across all 14 presets and
+  custom sliders, highlights selected weapon slots in `COMMANDTEXT`, and keeps
+  `bzgame_scrap.cfg` `SEGMENT` in canonical green / yellow / red.
+
+- **FFA skirmish and PLAY NOW base separation** (T-532,
+  `src/shared/SkirmishLayout.h`, `src/shared/CpuDirector.cpp`,
+  `tools/New-SkirmishMaps.ps1`): VSR FFA maps also author MPI `Enemy_11..15`
+  aliases 18..161 m inside `Player_2..10` bases while real bases stand >= 228 m
+  apart. Catalogue generation and `vrv_playnow_maps.txt` now deduplicate FFA
+  `AiPath` coordinates within 180 m (`Player_1..15` first), and `CpuDirector`
+  prefers `Player_<N>` on FFA maps, enforces `kDistinctBaseSeparation` (180 m),
+  and prevents hostile alliance groups from sharing a base perimeter in
+  fallback placement.
+
+- **Loaded savegame Classic Wrecks** (T-531, T-533,
+  `src/shared/ClassicWrecks.h`, `src/shared/ClassicWrecks.cpp`,
+  `src/shared/DllBase.cpp`): when `nativeWreckCrash` is active in local Instant
+  Action / loaded savegames, `ClassicWreckReplacesCrash` and `SpawnClassicWreck`
+  suppress the cached pre-mounted stock crash chunk and spawn VRV's tumbling
+  Classic Wreck for saved craft too, keeping the pre-mounted skip only as an
+  unhooked fallback.
+
+- **Classic destruction passage** (T-519, T-525, `ExplosionWave.h`,
+  `ClassicWrecks.cpp`): the installed `ordin_a.wav` accompanies actual
+  destruction as a delayed spatial passage, initially faster/higher then
+  slower/lower with per-explosion base pitch and unclipped sinusoidal wah-wah
+  modulation (`PassageSignature`, `PassageWah`, zero lockstep RNG), fading
+  smoothly to silence (`PassageFade` + PCM raised-cosine tail) and releasing
+  its voice as its packet moves away. Runtime projection builds 22050 Hz
+  `vrv_classic_pass.wav` plus 24 playback aliases (`vrv_classic_pass_0.wav` ..
+  `23`) so concurrent craft explosions stack polyphonically under `SetRate`'s
+  44100 ceiling. Covers near craft deaths (first explosion only, T-522),
+  preserves building pressure waves / far rumble layers and scrap exclusion, and
+  stops active cues on reload. See `EXPLOSION_WAVE.md`.
+
+- **Moving-source Doppler** (T-518, `ClassicAudioHost.h`,
+  `docs/CLASSIC_AUDIO.md`): restore the native spatial allocator when a pilot
+  profile's hidden 3D channel count or spatial master gain is zero. Approaching craft and ordnance
+  sound higher and faster, receding ones lower and slower, through the
+  engine's own Doppler calculation. Preparation enables the channels before
+  playable objects create sounds; existing positive counts and gain are preserved.
+
+- **Explosion sound wave** (T-491, `src/shared/ExplosionWave.h`,
+  `docs/EXPLOSION_WAVE.md`): BZCC plays an explosion's sound at once and not
+  at all past about 225 m (XAudio2/X3DAudio, `explosionMaxDist`); BZ2's
+  DirectSound 3D on the hardware of its time put it on its side with a
+  Doppler shift. A craft's death, a destroyed building and a wreck's end
+  now send a front at the speed of sound: when it reaches the camera a
+  pressure wave (40-225 m, after the game's own sound) or a deep rumble
+  (225-1400 m) plays from the explosion's side, Doppler shifted by the
+  source's and the camera's speed, and follows the camera's turns while it
+  plays. The rumble before this came from the map's origin: `GetPosition`
+  gives (0, 0, 0) in `DeleteObject`, `GetPosition2` is the SDK's call for
+  objects that just blew up. Checked in the game with a recording of the
+  speakers (`VRV_SCENARIO=wave`, `.saipen/evidence/T-491`). Only craft,
+  buildings and wrecks send a wave, by the object's entity type: the game
+  calls `ObjectKilled` for scrap picked up too, and `IsBuilding` lets scrap
+  through (T-517).
+
+- **IFace text limit** (T-513, `src/shared/IFaceText.h`): an
+  `IFace_SetString` value of 128 characters or more ends the game with no
+  line in its log and no Windows error report. Ctrl+. > HUD colours > Std
+  after Light, Purple, Yellow or Orange wrote such a status line (128-129),
+  after Gold (127) or Red (126) not; reproduced every time and gone with
+  the fix (`.saipen/evidence/T-513`). The settings pages' texts are
+  `GamePrefs.h` `*Said` functions, all of them checked for every line and
+  value against `kTEXT_MAX` (`GamePrefsTests.cpp`, longest 123; the
+  start-up line for "Restart notes" with a LocalPrefs.ini of the player's
+  was 129 too). Both panels set their status line in one place through
+  `Fit` (`Test-GamePrefs.ps1`); VRV's other string variables are written
+  from buffers of 64 bytes at most.
+
+- **Chillzone** (T-493, `src/shared/Chillzone.h`, `ChillzoneHost.h`,
+  `chillzone/SOURCES.md`): vacuum34's map plays as it did in the owner's
+  addon. Its "_vsr_n" kinds are made at startup (`MapPreparation.cpp`)
+  from the installed VSR files plus the owner's lines (no scrap, no scorch,
+  pilot stays, `[VrvWreck] odf = "none"`), by `vrv_chillzone.txt`; no VSR
+  file travels with VRV. The owner's weapons and spawner are his own files
+  under `vrvcz_` names: the kinds name them, `GiveWeapon` changes the rest
+  (`RemapWeapons`, also after a powerup), and the map's spawners are
+  renamed to `vrvcz_spawn` (`tools/chillzone_bzn.py`), so the game's
+  weapons and spawner stay as they are on every other map. The engine makes
+  a kind's class from the first object made, before the mission DLL
+  mounts, so these files must be in VrvPrepare's startup projection.
+  Instant Action (`instantMission::ChillStart`): the Race's scout, every
+  craft of the map on Hold at the player's priority (at the computer's the
+  player's craft stayed out of the command bar's groups), new units take
+  no VRV job (`UnitOrders::SetLeaveNewUnits`; they still stack into
+  groups), no scavenger autonomy, no cheats, no end. MPI (`Strategy02`):
+  every team but the map's opponents (`[VRV] hostile`) allied after a load
+  or a join too, friendly fire forced on (ivar32, ivar50), no recycler or
+  starting force, the end check off, players start and respawn on a ring
+  about `[VRV] spawnx/spawnz`. The .inf is one for both lists
+  (`chillzone/Chillzone_1.inf`, `ExtraOptions = "Chillzone"`).
+- **2.0.185 map conversion**: `bzn_compat.py` and `MapCompatibility.h`
+  found the binary Craft prefix (abandoned, ammo, pilot) only at the body's
+  start; craft classes that save their own fields first kept 2.0.200's
+  ejectRatio. The prefix is now found where its physics follow it.
+  Chillzone (version 1200) also has `scriptPowerOverride`, an int of
+  1196+ maps' powered buildings that 2.0.185 does not read: 185 stopped at
+  the first one ("SAVEGAME CORRUPT AT OFFSET 1885", "Damaged or invalid
+  save file"). Binary maps do not name it; `chillzone_bzn.py` removes it
+  from the reviewed classes (before saveClass in buildings, after it in
+  the Scion spire) and refuses any other layout.
+
+- **Crosshair size** (T-505): VRV Crosshair offers 25% to 300% in steps of
+  25%, independently of the selected reticle pack. The Minigun comparison
+  shows the size loaded at game start alongside the pending size; changing
+  either the pack or size updates the comparison. Scaling samples the
+  original pixels with nearest-neighbour sampling, without interpolation
+  or added antialiasing. The pack and size take effect on the next game
+  start. Reset restores the game's own pack and 100%.
+
+- **Settings pages of Ctrl+.** (T-494): the HUD layout panel has tabs
+  (*Layout*, *HUD colours*, *Teams, view*, *Start-up*; Page Up/Down too)
+  in its bottom line. *HUD colours*: 14 presets (Standard, Dark, Black,
+  Light, Grey, Gold, Yellow, Green, Red, Cyan, Orange, Purple, Ice, Invert),
+  a hue shift or one hue for all, saturation, the backgrounds' brightness,
+  a red, green and blue tint, and which parts take them (command panel,
+  unit groups, gauges, chat and scores, menus), with a preview of each part
+  now and after. The game copies a colour group into a control as it makes
+  it and makes the HUD before the mission DLL (seen in play: a group
+  defined again changed only controls made after it), so the HUD has the
+  colours from the next mission, a restart too: VRV writes the game's
+  `bzgame_init.cfg` with the player's groups after the game's into
+  `<profile>\Runtime\Colours`, and a stream over the game's files (made by
+  the main menu's Options screen and at a mission's end) gives it to the
+  next mission (`GamePrefs.h`). *Teams, view*: the game's team colours
+  (off, a colour a player, a colour a team; `game.teamcolors`) and the
+  view's range (`gameprefs.VisibilityMult`, `MaxVisibility`, the fog's) at
+  once and again at each mission's start; team A's and B's colours and the
+  mixed free-for-all colours from the next start. *Start-up*: settings the
+  game reads as it starts (FPS, version, Alt+Tab pause and sound, 3D sound,
+  chat times, AI kill lines, histogram, scores, clearing chat, restart
+  notes, the eight sound faders) into the profile's `addon\LocalPrefs.ini`
+  under VRV's colour limit (`VrvPreferences.h` kSTART_MARK); DopplerScaler
+  is left out, the game takes it only in private testing builds. Values in
+  `VRV-prefs.txt`. `docs\iface\GAMEPREFS.md` (`tools\Get-GamePrefs.py`)
+  lists all 248 settings of 2.0.185's `GamePrefs.ini` and which VRV offers.
+- **Mirrored UI** (T-504): vacuum34's mirrored HUD (Workshop 3716234543)
+  as the BZ1 User Interface switch's third choice, a card of its own on the
+  VRV Extras page (tabs now *HUD and look*, *Sound, radar, more*): the base
+  panel, the command menu and the radars at the right, the weapons, the
+  objective box and the scoreboard at the left, hull and ammo in a bar at the
+  bottom's middle. Made on the game's 2.0.206 files, it is carried fixed for
+  2.0.185 (`tools\Import-Mirrored.py`, `extras\mirrored.tsv`): 2.0.185's own
+  `bzgame_init.cfg` and base panel with Mirrored UI's layout (no 2.0.206
+  init files, no control.base.health1-3), the radars at the right edge at
+  every HUD scale (XMult 1; its XDiff 930 was the edge at scale 2 only),
+  the other files merged onto 2.0.185's. VRV's command rows (AutoDeploy,
+  Hunt...) follow the menu to the right edge (`RuntimeData.h` RightRows),
+  and by lying hull and ammo bars at the bottom's middle (Mirrored UI's and
+  Horizontal Gauge's) the jet's and shield's bands lie above them
+  (`GaugeHud.h`) instead of by the corner, where Mirrored UI's radar is.
+- **vacuum34's mods with pictures** (T-495): the VRV Extras page (Esc >
+  Play > Screen >> > Extras >>) shows each of vacuum34's mods VRV carries as
+  a card with the picture the owner made for its Workshop page, on two tabs:
+  *Look and sound* (BZ1 User Interface, Horizontal Gauge, Basic Cursor,
+  Blackout Background, the three group icon sets, Less Sound) and *Radar,
+  boxes, more* (Grey Radar and BZ1 Radar pick the Ctrl+. radar styles, their
+  colours at once; NO CHAT and NO CHAT&STATS the objective box and
+  scoreboard switches; Crosshair Reticles opens VRV Crosshair; the Vacuum Map
+  Pack's maps). `tools\New-ModPreviews.ps1` makes the pictures (BC7 sRGB,
+  `Data\Previews`); `extras\FOLDER.md` has every entry of the owner's
+  `___vacuum34` folder and where VRV has it. Mirrored UI (made on 2.0.206) is
+  T-504's, Ash Protocol's colours T-494's.
+- **BZ1 User Interface** (T-496): the first switch on the VRV Extras page,
+  vacuum34's BZ1 look for the menus and the HUD (Workshop 3741883483), fixed
+  for the 2.0.185 game. `tools\Import-BZui.py` makes `extras\bzui` from the
+  published files and the game's 2.0.185 and 2.0.206 files and records what
+  became of each in `extras\bzui.tsv`: 464 of 595 as published, 18 merged
+  onto 2.0.185's screens (BZui's changes to 2.0.206 onto 2.0.185's own,
+  `git merge-file`), 3 fixed, 110 left out (VRV's own screens, the game's own
+  files, BZui's spare layouts, and 62 that differ from the game's only in
+  comments, 2.0.185's multiplayer game pages among them). The fixes: the base
+  panel's lights used 2.0.206's `control.base.health1-3` (F1 stopped the
+  game with an Internal exception), now 2.0.185's STATIC Light; the cockpit
+  radar's camera settings are 2.0.206's, so 2.0.185 drew a 550 x 550 box over
+  a quarter of the screen: its box now gives BZ1's ellipse at the bottom
+  left, in HUD units, and the target view (1428 units from the left, off the
+  screen at HUD scale 2) sits at the screen's right edge; the key table's
+  `KeyName()` lines (2.0.206) answered "Unknown command" and are commented
+  out, 2.0.185's playback keys kept. BZui's command panel has its rows at
+  fixed places: VRV's own rows (AutoDeploy, Hunt, AutoBuild...) now go onto
+  them with BZui's key boxes (`RuntimeData.h` CommandRows; before, the panel
+  stopped VRV's whole runtime projection, "unsupported command panel", and
+  VRV's rows asked for a control class BZui does not have). Its status panel
+  has bars of its own instead of the game's ring: VRV's jet and shield bands
+  run straight beside them (`GaugeHud.h` StatusBars), JET under the panel.
+  The switch's copies come first in VRV's list, so a small switch's file of
+  the same name (a grey icon) takes BZui's place; VRV leaves a name another
+  folder of `addon` holds to that folder (no "Duplicate files" box) and
+  makes its copies again when those folders change. Seen in play at 1920 x
+  1080 (HUD scale 1, 2 and 3) and 1280 x 720 (1 and 2): BZ1's menus, the
+  ellipse radar, the panels, F1 and F7 with VRV's rows, the bands; the
+  switch off took the 485 files away. In 2.0.185 the fonts do not follow the
+  HUD scale (2.0.206's `CreateFontScaled`): at HUD scale 1 BZui's labels are
+  larger than its boxes (Hull and Ammo touch).
+- **VRV Extras** (T-497): a new Esc page (VRV Screen > Extras >>) with
+  vacuum34's small Workshop mods as switches, each counting from the next
+  start: **Less Sound** (477 of the game's sounds silent, 35 replaced),
+  **Blackout Background** (the menus' 25 backgrounds black), **Basic
+  Cursor** (a plain arrow), the **group icons** (the game's own, Grey, Old,
+  Old Grey) and **Horizontal Gauge** (hull and ammo in a bar at the bottom
+  centre; VRV's jet and shield bars stay by the corner). As with the
+  crosshair packs, VRV puts a switch's copies under the game's names into
+  the profile's `addon\VRV Extras` (the choices in `VRV-extras.txt`); the
+  game's own takes them away, **Reset to default** sets every switch back.
+  The item carries the copies under their own names (`vac34_ex_*`, 6.8 MB)
+  with their list, `vrv_extras.txt`, built by `tools\New-Extras.ps1` from the
+  published files in `extras\` (`extras\SOURCES.md`, every file's hash).
+  Adapted for the 2.0.185 game: Basic Cursor was made for 2.0.206's
+  `bzgame_init_cursor.cfg`, which 2.0.185 does not read; VRV draws the
+  owner's arrow into each frame of the game's own `cursor.dds` (4 x 4 frames
+  of 32 x 32), its tip on that cursor's hotspot. Old Icons' TGAs become DDS
+  (the game asks for `icon_<unit>.dds`), their pixels unchanged. Less Sound's
+  silent sounds are written by VRV, not carried; its 8-bit ones held 0 in
+  every sample, a full offset rather than silence, VRV's hold 128. Not
+  offered, with the reasons in `extras\SOURCES.md`: Color Scheme Ash Protocol
+  (2.0.206 colour file; its `bzshell.cfg` would replace VRV's menu), Mirrored
+  UI (against VRV's boxes and bars); NO CHAT, the radars and the reticles are
+  in VRV already. Seen in play: every switch on, the next start showed a
+  black main menu with the plain arrow, Old Grey group icons and the gauge's
+  numbers at the bottom centre, with the 576 files in place; Reset took them
+  all away, and the start after that was the game's own again.
+- **Reticles one by one** (T-498): the VRV Crosshair page also offers each
+  of vacuum34's 24 reticle mods on its own (Circle, Cross, Dynamic v1,
+  Reticles 1 and 2, Incross, Outcross, Plane, Rotated, Static, T-Style, Dot,
+  Target and their variants, No reticles): 26 buttons, five a row, and under
+  the reticles in the game now the picked set's ten sheets as a preview (the
+  DLL shows the picked one), with **Reset to default** for the game's own.
+  The game loads its reticles as it starts, so a pick counts from the next
+  start, as the page says. Sources: each published sheet's top level as a PNG
+  in `crosshair\<set>` (`crosshair\SOURCES.md`, every file's hash), built by
+  `tools\New-CrosshairPack.ps1` as the owner's png_to_dds.py does (BC1, no
+  mipmaps), BC7 with mipmaps where a sheet has soft edges; *Reticles 1*
+  leaves `ir_horn` to the game, as its mod did. The item grows by 39 MB.
+  Seen in play: Dot picked, the next start flew with the dot reticle and
+  showed its sheets on the page; Reset took VRV's copies away, the start
+  after that flew with the stock reticle. The page's button says "Target
+  Reticles": the game's string table turned "Target" into "Target:".
+- **Crosshair packs** (T-499): a new Esc page, VRV Crosshair (VRV Screen >
+  Crosshair >>), picks the reticles of every weapon: the game's own or
+  vacuum34's crosshair pack 0.6 (`Crosshair.h` kPACKS). The game loads its
+  ten reticles as it starts and keeps them, so the pick counts from the next
+  start: VRV puts the pack's copies under the game's names into the
+  profile's `addon\VRV Crosshair` (the player's pick in
+  `VRV-crosshair.txt`), the game's own takes them away. The page shows the
+  ten reticle sheets as the game shows them now and as each pack has them.
+  Pack 0.6 is the newest of the owner's sets (`_VACUI\reticles`,
+  `reticles_0.6.zip`, the BZ1 User Interface mod's, 14.05.2026); its
+  sources are editable PNGs in `crosshair\vac34_crosshair_pack_0.6`, built
+  by `tools\New-CrosshairPack.ps1` the way the owner's png_to_dds.py does
+  (six files byte for byte the owner's, four BC7 ones pixel for pixel), and
+  the item carries them under their own names (`vac34_xh06_*.dds`). Origins
+  per file: `crosshair\SOURCES.md`. Seen in play: the pick made the next
+  start fly with the pack's reticles, the game's own brought the stock
+  ones back.
+
+- **Radar styles** in the HUD layout panel (Ctrl+.), a line under the
+  cockpit radar's Red, Green and Blue (`HudTuner.h` kSTYLES, T-500):
+  Standard, Grey, BZ1, Gold, Red, Cyan and Ice. A style sets the radar's
+  line colour at once, kept as the player's colours in `VRV-hud.txt`, and
+  its rim (the ring with N E S W) from the next start of the game: the game
+  loads `ihrad00.dds` as it starts and keeps it (a rim put into the
+  mission's files changed nothing, the map loaded again neither; seen in
+  play), so VRV puts the style's copy into the profile's `addon\VRV Radar`
+  as vacuum34's own Grey Radar and BZ1 Radar mods do; Standard and the
+  group's Reset take it away. Grey and BZ1 are those mods' rims, the others
+  the grey one in their colour (`tools\New-RadarRims.ps1`,
+  `radar\SOURCES.md`). Seen in play: Gold, Grey and BZ1 changed the lines
+  at once, the next start showed BZ1's rim, Standard brought the game's back.
+
+- Switches for the **objective box** (with the network game's chat box on
+  the same spot) and the **scoreboard**, on the Esc menu's VRV Screen page
+  and the network game's page, kept in the profile's `VRV-boxes.txt`
+  (`HudBoxes.h`, T-501). The game shows both itself at every frame: a box
+  deactivated from the DLL was back at the next UI tick, and a control made
+  again under its name was not the one the game drew (seen in play). So a
+  switch counts from the next start of the game, as the owner's NO CHAT and
+  NO CHAT&STATS mods do it: VRV writes into the profile's `addon\VRV Boxes`
+  an empty `bzgame_info.cfg` (no objective box) and the game's
+  `bzgame_stats.cfg` with the chat list and its Say: line, or the
+  scoreboard's 18 parts, at Position(999, 0), Size(1, 1); a switch back on
+  removes them. Seen in play: switched off, the next start shows no
+  objective box at a new objective and no scoreboard (its parts shown as a
+  network game shows them); switched on, both are back after the next start.
+
 - Undeployed recycler vehicles offer **AutoDeploy on command slot 4**. They
   remain mobile at game start until the player requests deployment. The order
   uses native placement at player priority, without repeated transform writes
   that could lift the vehicle and produce an elevated terrain foundation.
   Keyboard and mouse use the same captured selection and native MPI history;
   other units retain their normal Hold command.
+- AutoDeploy builds the recycler facing the map middle (the quarter turn
+  nearest the direction to the centre of the terrain bounds). A deploying
+  recycler takes the quarter-turn pose the engine keeps at +0xa20 of the
+  vehicle: its heading at creation, snapped, which neither turning it with
+  SetPosition nor driving changes (measured, `VRV_SCENARIO=deploy`). VRV
+  sets that pose before the native order. The team's Rotate Buildings (~)
+  still adds its quarter turns on top.
+- AutoDeploy on 4 closes the command panel and deploys (T-488). Closing the
+  panel was fixed first (a captured row 4 keeps the panel's epoch), and then
+  the recycler stopped answering: on the turn of the press the engine still
+  settles the panel's own order for the selected recycler, and a deploy given
+  then was gone at once (command 0 on every later turn, seen in play). The
+  order now goes two turns after the press (command 10, CMD_DEPLOY, held) and
+  the recycler answers with its own Deploy report (`[CraftClass] user1Msg`,
+  "Deploying underway"). Seen in play on vsrnigeria: F1, 4, the panel shut
+  and ivrecy_vsr became ibrecy_vsr.
+- Row 4 AutoDeploy was missing in the owner's game: the stale local MPI
+  candidate overlay (`T419-auto-deploy`, 27.10) in the profile's `addon`
+  shadowed the item's `RuntimeRecipes`, `Config\Escape` and `Config\Shell`.
+  Removed with `.freebuff\T374-CandidateOverlay.ps1 -Remove`.
 - Map Creator works as one page. Its buttons sat in section windows while
   their handlers were one level up, and the shell delivers a button's event
   to its direct parent only, so "Choose a map in Instant Action" did nothing;
@@ -86,6 +426,18 @@
   read back, so sliders start at VRV's values and nothing changes until one
   moves. 206-only settings (separate colour channels, height and local fog,
   scrolling skies) stay out.
+- The editor has a **Weather** tab (under Mirror and Shape), T-453: the rain,
+  splat, dome-light, reflection, sprite, star and sky-tiling settings
+  2.0.206.10's editor shows and 2.0.185 keeps behind console commands alone.
+  The rain's drawn band (near and far distance) and its colour; the ground
+  splat colour; the dome's ambient light; the reflection's colour and alpha
+  (`chrome.color`, the four numbers 206 sends); a sky sprite's turn, height,
+  distance and size; the stars' distance; the sky texture's tiling. Every one
+  is an argument count measured in `docs/iface/FUNCTIONS.md` (handler
+  `0x6c6a2`), and the same variables-and-UI-timer bridge carries them.
+  Settings whose count is not measured stay out (`splat.water.color` shares a
+  `!=` guard list; `fog.density` has no measured range), as do the names 185
+  does not have at all (`EDITOR_MERGE_NOTES.md`).
 - The editor has a **Mirror** and a **Shape** tab (under Sun and Light/Fog).
   2.0.185 has no command or SDK call that writes the ground, so both work on
   the saved map (`EditorTerrain.h`, `EditorTerrainHost.cpp`): the player
@@ -118,6 +470,127 @@
   objects again with their labels, until the map restarts. The editor's
   Save keeps the copies (seen in play: saved, restarted, all there). Paths
   and water are not copied.
+- **Live brush** on the Mirror tab (`EditorBrush.h`, `EditorBrushHost.cpp`,
+  `EngineEditorBrush.h`): while it is on, every touch of the editor's own
+  height brush (Paint, Spray, Raise, Blend) is copied into the other slices
+  of the tab's symmetry as the player paints. The 2.0.185 editor's height
+  page calls its brush through one pointer each frame a mouse button is
+  down; VRV calls the brush in that place and then copies the brushed cells
+  with the editor's own calls: their old heights into the stroke's undo
+  record, the heights, the rebuild of the ground round them and the world's
+  refresh. So the copies show at once and the editor's Undo (Ctrl+Z) takes
+  them back with the stroke. The slice under the brush's middle is the
+  source and its points are never written, so a brush over a seam leaves a
+  clean mirror there. Halves, quarters and quarter turns copy point for
+  point; other angles take the height between four source points. Each
+  slice is one turn or mirror (a 2 x 2 matrix), so planning a touch takes
+  0.01 to 0.8 ms off the game, and `Test-Terrain.ps1` checks the plan
+  against every point folded the slow way. In play the engine's rebuild is
+  the larger part, about 0.18 ms a copy: 4 ms a touch for a 1/16 mandala
+  (15 copies). Seen in play (test scenario `editorlive`, duel_map_9, 2048 m):
+  one line moved 3021 points on each side, two lines 2227 in each quarter,
+  eight lines 8806 in each quarter; every moved point stood as high as its
+  mirror (0.000 m), and Undo put every point of the map back. The hook is in
+  only while the editor is open with Live brush on.
+- **Live brush** also copies the editor's **Color** and **Texture** brushes
+  (T-486). Both pages call their brush the same way as Height, through
+  their own pointer; VRV hooks all three while Live brush is on. A colour
+  copy takes its source point's colour (between four points: channel by
+  channel), a texture copy the weight of the stroke's texture layer, and
+  each block of 16 cells a texture copy writes takes that layer's tile of
+  its source block, as the brush gives its own blocks. The old values go
+  into the stroke's own undo record first, so Ctrl+Z takes the copies back.
+  The line "Live brush (VRV)" shows under all three pages. Seen in play
+  (`editorlive`, `VRV_LIVE_PAGE=colour|texture`, duel_map_9): a magenta
+  stroke and a layer 1 tile 7 stroke each moved the same points on both
+  sides, every one equal to its mirror (0 of 255), no block with another
+  tile than its mirror's, and Undo put them all back. 0.2-0.3 ms a touch.
+- Shape's **Smooth** works three times as hard at the same Strength (T-490):
+  one press pulls the ground toward its blur three times, so 100 % now
+  takes the bumps out instead of only softening them.
+- The editor's camera **zooms out without the engine's 500 m stop** (T-503):
+  the EDITOR camera's limit load (RVA1155b8) points at VRV's own 32 km while
+  the editor is open, and goes back to the stock value at the mission's end.
+  Zoom in still stops at 10 m.
+- Mirror and Shape restart the map **without the engine's "Are you sure you
+  want to restart?"** (T-502): VRV calls the restart the engine itself makes
+  when no question is needed (RVA11c3d8, "loading game no prompt"); on
+  another engine the question stays.
+- **Play Presets** and **MPI NOW Settings** open on a slot again (T-487): the
+  page came up empty, and a picked slot showed its FFA rows over the seed
+  rows. Checked in the game: radios announce only a click, and showing a
+  window shows every window inside it again, so the old keepers never ran.
+  A slot's view is now a root window made by a small file per value
+  (`Config\Shell\Views`, `New-MainMenu.ps1 PresetViewFiles`): a Map (or
+  Session, Who can join) radio runs the file of its value, and showing the
+  slot shows that window, whose ActivateSelf hides what the value does not
+  use. The values file VRV writes runs the files of the stored values and
+  opens the page on the slot it was left on (`PlayRoll.h ViewLines`). Seen in
+  play: slot 1 alone on entry, Vacuum Map Pack without FFA rows, FFA Brawl
+  changed to Random 1v1 kept that view over a slot switch, Same as last with
+  the last map and no pool, and the page came back on that slot after a
+  trip; MPI NOW's Own name followed its slot the same way.
+- **VRV Hotkeys** (`vrv_escape_keys.cfg`, `Write-EscapeKeys` in
+  `New-InstantPages.ps1`): a page of the Esc menu, **Hotkeys >>** in the
+  Play page's block next to Jet >>, page 6 of `UnitOrders::EscapeCommand`
+  (`script.vrv.escape.openkeys`; it only shows text, so it opens without the
+  command transport). The main menu's Options show the same page from
+  **Hotkeys >>** under VRV settings (on the Play page's y 306 row, where the
+  Esc menu has VRV Orders >>). Each row is a key, what it does and where
+  (all games, local games, IA and MPI, network games, editor), from one
+  table, `$Hotkeys`; the page is as tall as VRV Orders and the generator
+  stops when the rows reach its Back button. `docs/CONTROLS.md` has the
+  same table, and `Test-EscapeMenu.ps1` fails when a key is on one and not
+  the other. A key VRV adds later gets its row in both (`AGENTS.md`). The
+  game passes a control's text through its string table: "All games" came
+  out "All Games" and "Special Weapon" "SPECIAL WEAPON:", so the page says
+  "All Games" and "Spec. Weapon". Seen in play: a click on Hotkeys >> opens
+  the page, << Play goes back.
+- **Ctrl+.** shows the **HUD layout** panel in play (`HudTuner.h`,
+  `vrv_hud_tuner.cfg` from `New-HudTuner.ps1`): the 31 variables the game
+  has for the map radar, the cockpit radar (size, place, colour), the target
+  view, the editor radar and the score and timer, each with -100 -10 -1
+  -0.1 -0.01 +0.01 +0.1 +1 +10 +100 (whole-number rows have no fractions),
+  and a Reset per group to the values the game set at its start. The game
+  reads them every frame, so a press shows at once (seen in play: the
+  cockpit radar grows, the target view moves); the changed ones stay in
+  `VRV-hud.txt` in the profile and come back in every mission. The
+  target's hull, shield and ammo bars follow the target view at once: they
+  are files a mission's start made for one place and a control cannot
+  move, so a third of a second after the view last moved VRV writes their
+  files again in a runtime session of their own, mounts it as a stream over
+  the mission's (through a file of the mission's own session written again
+  at one size, since the engine finds only files its streams indexed) and
+  shows the new window in the old one's place (`WorkshopBootstrap.cpp`
+  FollowTargetView, 16 to 47 ms; seen in play: moved, reset, loaded, the
+  bars always on the view). The mission's end drops that stream before its
+  own. **Layout 1 to 3** on the panel's bottom line keep a layout aside:
+  Save keeps every value as it is now (`VRV-hud-1.txt` ...), Load sets them
+  all again. The arrows pick a button (it lights), Enter presses it (held:
+  again), Backspace resets its group. In play the game's interface takes no
+  clicks and its cursor comes only with the Esc menu, whose pause draws no
+  HUD, so the panel brings a cursor of its own (`HudCursor.h`): the game
+  reads the mouse as raw input, which a low-level hook does not stop (the
+  craft still turned), so while the panel shows the game's raw mouse
+  registration is off and comes back as it was when the panel hides or the
+  mission ends; a hook keeps the mouse's messages from the game, moves the
+  Windows cursor inside its window and hands each left click to the button
+  under it, and an arrow in a small window that never takes the focus
+  follows it (seen in play: the craft kept its heading while the mouse
+  moved 600 pixels; +10 and Close worked). The Esc menu hides the panel and
+  it comes back after. The panel is 760 x 312 HUD units (1520 x 624 pixels
+  at hudScale 2) and fits a 1920 x 1080 screen up to hudScale 2.5. The
+  arrow is a window: windowed and borderless show it, exclusive full screen
+  may not.
+- The HUD panel's and the editor's VRV buttons lay on one another: the
+  engine draws a button's border outside its `Size` (Size 26 x 10 with
+  BorderSize 3 drew 32 x 16 on a pitch of 27 x 12). The layouts now give the
+  frame as drawn and the generators write the Size a border less a side: a
+  unit between two steps, two between rows, the editor's tabs and columns
+  apart (seen in play). A button's text keeps to its Size, so the steps keep
+  24 units for "+0.01". `Test-HudTuner.ps1` and `Test-EditorEnvironment.ps1`
+  check the drawn frames apart (the old editor file had 109 pairs too close);
+  the test scenario `editorpages` screenshots the four editor tabs.
 - A sandbox map saved under a new name in the editor played as a skirmish
   after its restart (bases, a recycler, computers): the new name has no
   .inf, and the game's file list does not see files saved in this game. The

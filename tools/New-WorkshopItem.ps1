@@ -80,6 +80,9 @@ $docs = [ordered]@{
 	"README.ru.md" = "workshop\PLAYING.ru.md"
 	"CHANGELOG.md" = "CHANGELOG.md"
 	"CONTROLS.md" = "docs\CONTROLS.md"
+	"ANNOUNCER.md" = "docs\ANNOUNCER.md"
+	"HITMARKER.md" = "docs\HITMARKER.md"
+	"KILLFEED.md" = "docs\KILLFEED.md"
 	"CREDITS.md" = "CREDITS.md"
 	"LICENSING.md" = "docs\LICENSING.md"
 	"BZN_COMPAT_SPEC.md" = "docs\BZN_COMPAT_SPEC.md"
@@ -211,6 +214,12 @@ if($Native) {
 			$text=$latin1.GetString([IO.File]::ReadAllBytes($entry.Source))
 			$text=[regex]::Replace($text,'(?im)^(\s*missionName\s*=\s*")(?!\(vac34\))(?:VSR:\s*)?([^"]*)"','${1}(vac34) ${2}"')
 			[IO.File]::WriteAllBytes($destination,$latin1.GetBytes($text))
+		} elseif($entry.Relative -like 'Data/Maps/Chillzone/*.bzn') {
+			# Chillzone (T-493): VRV's mission and the owner's spawner, then
+			# 2.0.185's layout (tools\chillzone_bzn.py, chillzone\SOURCES.md).
+			$proofDir=Join-Path $mapProofs 'Chillzone'
+			& python -I (Join-Path $PSScriptRoot 'chillzone_bzn.py') $entry.Source --output-dir (Split-Path $destination -Parent) --proof-dir $proofDir | Out-Null
+			if($LASTEXITCODE) {throw "Chillzone map preparation failed: $($entry.Source)"}
 		} elseif($entry.Source -like '*.bzn') {
 			# Convert a build copy, never the local input or subscribed originals.
 			# Python is a developer tool only; players load the finished BZN.
@@ -226,6 +235,13 @@ if($Native) {
 	$catalogue=Join-Path $OutDir 'Catalogue/Missions/Instant/VRV Skirmish'
 	$count=& (Join-Path $PSScriptRoot 'New-SkirmishMaps.ps1') -Source (@($Source)+@($mapsDir)) -OutDir (Join-Path $data 'Missions/Instant/VRV Skirmish') -ReuseSourceMap -CatalogueOutDir $catalogue
 	if(-not $count) {throw 'Native Workshop catalogue is empty.'}
+	# Chillzone has a listing of its own (VRV\Chillzone\Chillzone_1.inf): its
+	# marker puts it in Instant Action, outside the skirmish catalogue and
+	# PLAY NOW, whose maps have computers to play.
+	$chillMarker=Join-Path $OutDir 'Catalogue/Missions/Instant/Chillzone/Chillzone_1.bzn'
+	New-Item -ItemType Directory -Force -Path (Split-Path $chillMarker -Parent) | Out-Null
+	[IO.File]::WriteAllText($chillMarker,"// VRV catalogue marker. Load geometry from higher-priority subscribed originals.`r`n",[Text.Encoding]::ASCII)
+	$ownedMaps=@($ownedMaps | Where-Object {$_.Relative -notlike 'Data/Maps/Chillzone/*'})
 	foreach($map in @($ownedMaps | Where-Object {$_.Relative -like '*.bzn'})) {
 		$name=[IO.Path]::GetFileNameWithoutExtension($map.Source)
 		if(-not(Test-Path -LiteralPath (Join-Path $catalogue "$name/$name.bzn"))) {throw "Own map $name is missing from the native catalogue."}

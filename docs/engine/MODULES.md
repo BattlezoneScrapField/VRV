@@ -71,6 +71,16 @@ reported, and the neighbouring stamp names when that file was compiled. The
 other 317 paths are **inferred** to feed the same idiom from their shape and
 placement; only `parameterdb.cpp` is proven by a decoded store.
 
+## Measured module binding
+
+The [coverage ledger](COVERAGE.md) decodes every inventory procedure and keeps a
+path reference only when the string's VA appears as an instruction immediate or
+absolute displacement. That binds **825 procedures / 514,406 bytes** to the 12
+modules here, led by `core` (321 procedures), `fun3d` (244) and `network` (110).
+It is a lower bound twice over: a linear decode can desynchronise inside data,
+and a translation unit with no logging site stays invisible. It does not turn
+this page into a call map.
+
 ## What each module owns
 
 The file names are the evidence; the descriptions are the reading they support.
@@ -159,9 +169,10 @@ used. The machine-readable record also carries every absolute path.
 
 ## Remaining gaps
 
-- **No RVAs.** This is a file inventory, not a code map. Binding a file to
-  addresses requires a decoded log site per file; only `parameterdb.cpp` has
-  one.
+- **Partial RVAs.** This is a file inventory, not a code map. The
+  [coverage ledger](COVERAGE.md) binds 825 procedures to modules by decoding
+  operands that hold a path-string VA; the remaining procedures have no module
+  binding, and only `parameterdb.cpp` has a fully decoded log site.
 - **A lower bound.** Files without a logging site are invisible, and an
   embedded path does not prove the code is still linked into a reachable
   function.

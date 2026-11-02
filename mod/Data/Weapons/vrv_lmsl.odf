@@ -1,0 +1,123 @@
+[OrdnanceClass]
+classLabel = "lasermissile"
+
+shotGeometry = "iomshd00.fbx"
+shotSound = "smort03.wav"
+
+xplGround = "xshdwgnd"
+xplVehicle = "xshdwcar"
+xplBuilding = "xshdwbld"
+
+renderName = "vrv_lmsl.render"
+
+ammoCost = 28
+lifeSpan = 5.5 // 880m at 160 m/s
+shotSpeed = 160.0
+
+damageValue(N) = 200 // none; Shadow combat baseline
+damageValue(L) = 180 // light
+damageValue(H) = 140 // heavy
+
+damageValue(S) = 180 // standard
+damageValue(D) = 140 // deflection
+damageValue(A) = 200 // absorption
+
+[MissileClass]
+omegaTurn = 3.5
+
+[Render]
+renderBase = "draw_multi"
+renderCount = 7
+renderName1 = "vrv_lmsl.light"
+renderName2 = "vrv_lmsl.flare"
+renderName3 = "vrv_lmsl.smokecol"
+renderName4 = "vrv_lmsl.smoke"
+renderName5 = "vrv_lmsl.flame"
+renderName6 = "vrv_lmsl.sparks"
+renderName7 = "vrv_lmsl.beamglow"
+
+[Light]
+renderBase = "draw_light"
+startColor = "255 40 40 500"
+finishColor = "255 40 40 500"
+startRadius = 75.0
+finishRadius = 75.0
+attenuateConstant = 1.0
+attenuateLinear = 0.0
+attenuateQuadratic = 15.0
+
+[Flare]
+renderBase = "draw_twirl"
+textureName = "particle.tga"
+textureBlend = "one one modulate"
+startColor = "255 60 40 180"
+finishColor = "255 60 40 180"
+startRadius = 3.5
+finishRadius = 3.5
+rotationRate = 2.0
+BottomInteractsWithTerrain = false
+
+[Smokecol]
+renderBase = "draw_twirl_trail"
+textureName = "smoke.tga"
+textureBlend = "srcalpha invsrcalpha modulatealpha"
+startColor = "70 70 70 80"
+finishColor = "120 120 120 0"
+startRadius = 0.5
+finishRadius = 2.8
+animateTime = 1.2
+emitDelay = 0.015
+emitVelocity = "0.0 0.0 0.0"
+emitVariance = "1.0 1.0 1.0"
+emitLife = 1.2
+
+[Smoke]
+renderBase = "draw_twirl_trail"
+textureName = "smoke.tga"
+textureBlend = "srcalpha invsrcalpha modulatealpha"
+startColor = "100 100 100 120"
+finishColor = "150 150 150 0"
+startRadius = 0.4
+finishRadius = 2.2
+animateTime = 0.9
+emitDelay = 0.02
+emitVelocity = "0.0 0.0 0.0"
+emitVariance = "0.8 0.8 0.8"
+emitLife = 0.9
+
+[Flame]
+renderBase = "draw_twirl_trail"
+textureName = "flame.tga"
+textureBlend = "one one modulate"
+startColor = "255 120 50 200"
+finishColor = "255 30 10 0"
+startRadius = 0.7
+finishRadius = 0.2
+animateTime = 0.2
+emitDelay = 0.005
+emitVelocity = "0.0 0.0 0.0"
+emitVariance = "0.3 0.3 0.3"
+emitLife = 0.2
+
+[Sparks]
+renderBase = "draw_twirl_trail"
+textureName = "spark.tga"
+textureBlend = "one one modulate"
+startColor = "255 200 100 255"
+finishColor = "255 50 0 0"
+startRadius = 0.15
+finishRadius = 0.05
+animateTime = 0.3
+emitDelay = 0.01
+emitVelocity = "0.0 0.0 0.0"
+emitVariance = "3.0 3.0 3.0"
+emitLife = 0.3
+
+[Beamglow]
+renderBase = "draw_sprite"
+textureName = "flare.tga"
+textureBlend = "one one modulate"
+startColor = "255 30 30 220"
+finishColor = "255 30 30 220"
+startRadius = 1.8
+finishRadius = 1.8

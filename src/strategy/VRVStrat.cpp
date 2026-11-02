@@ -3,6 +3,10 @@
 #include "shared/MpiDifficulty.h"
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
+#include "../shared/HitmarkerHost.h"
+#include "../shared/AnnouncerHost.h"
+#include "../shared/KillfeedHost.h"
+#include "../shared/HudCursor.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
 {
@@ -11,7 +15,9 @@ void Strategy02::ProcessCommand(unsigned long CRC)
 
 void Strategy02::PostRun(void)
 {
+	vrv::killfeed::Release();
 	vrv::editorwheel::Stop();
+	vrv::hudcursor::Stop();
 	UnitOrders::ClearTacticalInput();
 	UnitRadio::ObserveSelection({});
 	ReleaseWorkshopRuntimeData();
@@ -31,6 +37,7 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #include "../shared/MapUtils.h"
 #include "../shared/VrvLog.h"
 #include "../shared/VrvTestHooks.h"
+#include "../shared/ChillzoneHost.h"
 
 #include <math.h>
 #include <string.h>
@@ -97,6 +104,7 @@ static char TempODFName[64];
 Strategy02::Strategy02(void)
 {
 	WantChatMessageSent = true; // Observer is inert unless explicitly enabled.
+	WantPostPickupPowerup = true; // Chillzone's weapons (ChillzoneHost.h)
 	EnableHighTPS(m_GameTPS);
 	AllowRandomTracks(true); // If the user wants random music, we're fine with that.
 	m_Cpu.SetReactiveGoto(true);
@@ -129,9 +137,16 @@ const char *Strategy02::GetNextRandomVehicleODF(int Team)
 
 void Strategy02::AddObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectAdded(h);
 #ifndef EDITOR
 	char ODFName[64];
 	GetObjInfo(h, Get_CFG, ODFName);
+
+	// Chillzone: every craft fires the owner's weapons.
+	KnowChill();
+	if(m_Chill)
+		vrv::chillzone::RemapWeapons(h);
 
 #if 0
 #ifdef _DEBUG
@@ -247,6 +262,8 @@ void Strategy02::AddObject(Handle h)
 
 void Strategy02::DeleteObject(Handle h)
 {
+	vrv::hitmarker::ForgetObject(h);
+	vrv::announcer::ObjectRemoved(h);
 	if(GetCurWorld()==0 && IsNetworkOn() && IsPerson(h) && DoesFileExist("vrv_boarding_trace.enable.txt"))
 		VrvLog("BoardingProbe person removed: pilot=%d team=%d",h,GetTeamNum(h));
 #ifndef EDITOR
@@ -295,7 +312,7 @@ const char *Strategy02::PilotODFForTeam(int Team, bool WithSniper)
 				Recy = m_RecyclerHandles[CmdTeam];
 		}
 		if((Recy == 0) || !GetObjInfo(Recy, Get_CFG, RecyODF))
-			strcpy_s(RecyODF, GetInitialRecyclerODF(GetRaceOfTeam(CmdTeam)));
+			strcpy_s(RecyODF, GetInitialRecyclerODF(GetTeamRaceSafe(CmdTeam)));
 
 		if(GetRecyclerPilotODF(RecyODF, WithSniper, TempODFName, sizeof(TempODFName)))
 			return TempODFName;
@@ -303,10 +320,44 @@ const char *Strategy02::PilotODFForTeam(int Team, bool WithSniper)
 
 	const char *base = WithSniper ? "ispilo" : "isuser_m"; // isuser_m: the sniper-less pilot
 	strcpy_s(TempODFName, base);
-	TempODFName[0] = GetRaceOfTeam(Team);
+	TempODFName[0] = GetTeamRaceSafe(Team);
 	if(!DoesODFExist(TempODFName))
 		strcpy_s(TempODFName, base);
 	return TempODFName;
+}
+
+char Strategy02::GetTeamRaceSafe(int Team)
+{
+	char r = GetRaceOfTeam(Team);
+	if((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+		return (r >= 'A' && r <= 'Z') ? static_cast<char>(r - 'A' + 'a') : r;
+
+	if(!IsNetworkOn())
+	{
+		const int localTeam = GetLocalPlayerTeamNumber();
+		if(Team == 1 || Team == localTeam || (localTeam > 0 && WhichTeamGroup(Team) == WhichTeamGroup(localTeam)))
+		{
+			int ir = IFace_GetInteger("options.instant.myrace");
+			if(ir >= 'a' && ir <= 'z') return static_cast<char>(ir);
+			if(ir >= 'A' && ir <= 'Z') return static_cast<char>(ir - 'A' + 'a');
+			char s[32] = "";
+			IFace_GetString("options.instant.myrace", s, sizeof(s));
+			if(s[0] >= 'a' && s[0] <= 'z') return s[0];
+			if(s[0] >= 'A' && s[0] <= 'Z') return static_cast<char>(s[0] - 'A' + 'a');
+			int idx = IFace_GetInteger("options.instant.myraceidx");
+			static const char idxRaces[] = { 'i', 'f', 'e', 'c' };
+			if(idx >= 0 && idx < 4) return idxRaces[idx];
+			return 'i';
+		}
+		int hisRace = IFace_GetInteger("options.instant.hisrace");
+		if(hisRace >= 'a' && hisRace <= 'z') return static_cast<char>(hisRace);
+		if(hisRace >= 'A' && hisRace <= 'Z') return static_cast<char>(hisRace - 'A' + 'a');
+		int hisIdx = IFace_GetInteger("options.instant.hisraceidx");
+		static const char idxRaces[] = { 'i', 'f', 'e', 'c' };
+		if(hisIdx >= 0 && hisIdx < 4) return idxRaces[hisIdx];
+		return 'f';
+	}
+	return 'i';
 }
 
 // ivar120: keeps h safe for that many seconds or until someone gets in.
@@ -331,16 +382,28 @@ void Strategy02::NoteEmptyShip(Handle h)
 // Given a race identifier, get the recycler ODF back
 const char *Strategy02::GetInitialRecyclerODF(char Race)
 {
-	const char* pContents = DLLUtils::GetCheckedNetworkSvar(5, NETLIST_Recyclers);
+	const char* pContents = (!IsNetworkOn()) ? nullptr : DLLUtils::GetCheckedNetworkSvar(5, NETLIST_Recyclers);
 	if((pContents != NULL) && (pContents[0] != '\0'))
 	{
 		strcpy_s(TempODFName, pContents);
 	}
 	else
 	{
-		strcpy_s(TempODFName, "ivrecy_m");
+		char instantRecy[64] = "";
+		IFace_GetString("options.instant.string1", instantRecy, sizeof(instantRecy));
+		if(instantRecy[0] != '\0' && DoesODFExist(instantRecy))
+			strcpy_s(TempODFName, instantRecy);
+		else if(DoesODFExist("ivrecy_vsr"))
+			strcpy_s(TempODFName, "ivrecy_vsr");
+		else
+			strcpy_s(TempODFName, "ivrecy_m");
 	}
-	TempODFName[0]=Race;
+	if(Race >= 'a' && Race <= 'z')
+		TempODFName[0] = Race;
+	else if(Race >= 'A' && Race <= 'Z')
+		TempODFName[0] = static_cast<char>(Race - 'A' + 'a');
+	else
+		TempODFName[0] = 'i';
 	return TempODFName;
 }
 
@@ -489,7 +552,22 @@ void Strategy02::SetupTeam(int Team)
 	if(m_TeamIsSetUp[Team])
 		return;
 
-	char TeamRace=GetRaceOfTeam(Team);
+	// Chillzone: no recycler, no starting force, no scrap; each team has its
+	// place on a ring about the map's start, where its player comes back.
+	KnowChill();
+	if(m_Chill)
+	{
+		float x = 0.0f, z = 0.0f;
+		vrv::chillzone::Spot(Team, m_ChillX, m_ChillZ, x, z);
+		m_TeamPos[3*Team+0] = x;
+		m_TeamPos[3*Team+1] = TerrainFindFloor(x, z) + 2.5f;
+		m_TeamPos[3*Team+2] = z;
+		m_TeamIsSetUp[Team] = true;
+		VrvLog("Chillzone: team %d starts at (%.0f, %.0f)", Team, x, z);
+		return;
+	}
+
+	char TeamRace=GetTeamRaceSafe(Team);
 	if(IsTeamplayOn())
 		SetMPTeamRace(WhichTeamGroup(Team), TeamRace); // Lock this down to prevent changes.
 
@@ -500,7 +578,7 @@ void Strategy02::SetupTeam(int Team)
 	char PlayerPath[16];
 	// Teamplay MPI: the human side's commander, whatever its team, at
 	// Player_1.
-	const bool HumanMpiSide = m_MpiMode && IsTeamplayOn() && (WhichTeamGroup(Team) == WhichTeamGroup(1));
+	const bool HumanMpiSide = m_MpiMode && (IsTeamplayOn() || !IsNetworkOn()) && (WhichTeamGroup(Team) == WhichTeamGroup(1));
 	sprintf_s(PlayerPath, "Player_%d", HumanMpiSide ? 1 : Team);
 	if((m_MpiMode || !IsTeamplayOn()) && PathExists(PlayerPath))
 		spawnpointPosition = PathStart(PlayerPath);
@@ -685,7 +763,29 @@ Handle Strategy02::SetupPlayer(int Team)
 		spawnpointPosition.y = TerrainFindFloor(spawnpointPosition.x, spawnpointPosition.z) + 2.5f;
 	} // Teamplay setup
 
-	PlayerH = BuildObject(GetPlayerODF(Team), Team, spawnpointPosition);
+	char playerOdf[64];
+	const char *rawOdf = GetPlayerODF(Team);
+	if(!rawOdf || !rawOdf[0]) rawOdf = "ivscout";
+	char playerVariant[16] = "";
+	Handle recyH = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	if(recyH != 0)
+	{
+		char recyCfg[64];
+		if(GetObjInfo(recyH, Get_CFG, recyCfg))
+			GetStartingVariant(recyCfg, playerVariant, sizeof(playerVariant));
+	}
+	if(playerVariant[0] == '\0')
+	{
+		const char *recyOdf = GetInitialRecyclerODF(GetTeamRaceSafe(Team));
+		if(recyOdf) GetStartingVariant(recyOdf, playerVariant, sizeof(playerVariant));
+	}
+	if(playerVariant[0] == '\0' && DoesODFExist("ivscout_vsr"))
+		strcpy_s(playerVariant, "_vsr");
+
+	if(!RaceVariantODF(playerOdf, sizeof(playerOdf), GetTeamRaceSafe(Team), rawOdf, playerVariant))
+		strcpy_s(playerOdf, rawOdf);
+
+	PlayerH = BuildObject(playerOdf, Team, spawnpointPosition);
 
 	// The starting pilot is of the team's race (or the one its recycler
 	// names) and carries the sniper rifle unless the sniper option is off.
@@ -757,6 +857,14 @@ void Strategy02::Init(void)
 	// Skip ivar2-- player limit. Assume the netmgr takes care of that.
 	// ivar4 (vehicle prefs 1) read elsewhere.
 	m_StartingVehiclesMask = GetVarItemInt("network.session.ivar7");
+	if(!IsNetworkOn() && m_StartingVehiclesMask == 0)
+	{
+		int pf = IFace_GetInteger("shell.instant.playerforce");
+		if(pf == 0) m_StartingVehiclesMask = 3;
+		else if(pf == 1) m_StartingVehiclesMask = 51;
+		else if(pf == 2) m_StartingVehiclesMask = -1;
+		else m_StartingVehiclesMask = 51;
+	}
 
 	m_bIsFriendlyFireOn = (GetVarItemInt("network.session.ivar32") != 0);
 
@@ -765,11 +873,11 @@ void Strategy02::Init(void)
 	// in FFA every human team plays for itself (FFA MPI), the computers on
 	// Enemy_11..15, and the FFA alliances (ivar60/67-80) stand.
 	m_Cpu.Init();
-	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0);
+	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0) || !IsNetworkOn();
 	if(m_MpiMode) vrv::orders::mpiDifficulty=vrv::difficulty::Normalize(GetVarItemInt("network.session.ivar115"));
 	// ivar23 is the human scrap cheat in MPI, but an FFA alliance value
 	// without teamplay.
-	m_HumanScrapCheat = (m_MpiMode && IsTeamplayOn()) ? GetVarItemInt("network.session.ivar23") : 0;
+	m_HumanScrapCheat = (m_MpiMode && (IsTeamplayOn() || !IsNetworkOn())) ? GetVarItemInt("network.session.ivar23") : 0;
 	if(m_HumanScrapCheat < 0)
 		m_HumanScrapCheat = 0;
 	else if(m_HumanScrapCheat > 3)
@@ -1361,6 +1469,19 @@ void Strategy02::Init(void)
 	} // Teamplay is off
 	*/
 
+	// Chillzone: everybody on one side and friendly fire always on, the
+	// map's own opponents ([VRV] hostile) stay opponents; no starting force;
+	// the map's craft hold where the map put them.
+	KnowChill();
+	if(m_Chill)
+	{
+		m_bIsFriendlyFireOn = true;
+		m_PlayerFriendlyFire = true;
+		m_StartingVehiclesMask = 0;
+		ApplyChillAllies();
+		vrv::chillzone::StartMapCraft();
+	}
+
 	m_RecyInvulnerabilityTime = GetVarItemInt("network.session.ivar25");
 	m_RecyInvulnerabilityTime *= 60 * m_GameTPS; // convert from minutes to ticks (10 ticks per second)
 
@@ -1567,6 +1688,9 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 	// No need to do anything more...
 	if((m_GameOver) || (m_ElapsedGameTime < (m_GameTPS)))
 		return;
+	// Chillzone has no recyclers and no end.
+	if(m_Chill)
+		return;
 
 	// Check for a gameover by no recycler & factory
 	int i, NumFunctioningTeams=0;
@@ -1730,6 +1854,7 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 						{
 							WinningTeamgroup = WhichTeamGroup(i);
 							NoteGameoverByLastTeamWithBase(WinningTeamgroup);
+							vrv::announcer::ObserveResult(WhichTeamGroup(GetLocalPlayerTeamNumber())==WinningTeamgroup);
 						}
 					}
 				}
@@ -1745,6 +1870,8 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 			} // Teamplay is on
 			else if(WinnerTeam >= 0) // Non-teamplay: the one side left wins
 			{
+                const int local=GetLocalPlayerTeamNumber();
+                vrv::announcer::ObserveResult(local==WinnerTeam || IsTeamAllied(local,WinnerTeam) || (m_AllyTeams[local]>0 && m_AllyTeams[local]==m_AllyTeams[WinnerTeam]));
 				if(m_AllyTeams[WinnerTeam] > 0)
 				{
 					sprintf_s(TempMsgString, "Team %d has won, killed all enemies.", m_AllyTeams[WinnerTeam]); // Tell who won. -GBD
@@ -1772,7 +1899,7 @@ void Strategy02::ExecuteCheckIfGameOver(void)
 // all one side.
 int Strategy02::SideOfTeam(int Team) const
 {
-	if(m_MpiMode && IsTeamplayOn() && (m_Cpu.FindCPU(Team) >= 0))
+	if(m_MpiMode && (IsTeamplayOn() || !IsNetworkOn()) && (m_Cpu.FindCPU(Team) >= 0))
 		return 2 * MAX_TEAMS;
 	if(IsTeamplayOn())
 	{
@@ -1795,8 +1922,27 @@ void Strategy02::SetupCpuTeams(void)
 
 	const char *pRecy = DLLUtils::GetCheckedNetworkSvar(12, NETLIST_Recyclers);
 	s.RecyclerODF = (pRecy != NULL) ? pRecy : "";
+	static char spRecyODF[64] = "";
+	if(s.RecyclerODF[0] == '\0')
+	{
+		IFace_GetString("options.instant.string1", spRecyODF, sizeof(spRecyODF));
+		if(spRecyODF[0] != '\0' && DoesODFExist(spRecyODF))
+			s.RecyclerODF = spRecyODF;
+		else if(DoesODFExist("ivrecycpu"))
+			s.RecyclerODF = "ivrecycpu";
+	}
+
 	const char *pAIP = DLLUtils::GetCheckedNetworkSvar(3, NETLIST_AIPs);
 	s.AIPBase = (pAIP != NULL) ? pAIP : "";
+	static char spAIPBase[64] = "";
+	if(s.AIPBase[0] == '\0')
+	{
+		IFace_GetString("options.instant.string0", spAIPBase, sizeof(spAIPBase));
+		if(spAIPBase[0] != '\0')
+			s.AIPBase = spAIPBase;
+		else
+			s.AIPBase = "vsr_";
+	}
 
 	s.NumWanted = CpuDirector::MAX_MPI_CPUS;
 	for(int k = 0; k < s.NumWanted; ++k)
@@ -1806,6 +1952,11 @@ void Strategy02::SetupCpuTeams(void)
 		int Race = GetVarItemInt(varName);
 		if((Race < 'a') || (Race > 'z'))
 			Race = 0;
+		if(k == 0 && Race == 0 && !IsNetworkOn())
+		{
+			int hisRace = IFace_GetInteger("options.instant.hisrace");
+			if(hisRace >= 'a' && hisRace <= 'z') Race = hisRace;
+		}
 		if(k == 0)
 		{
 			// Computer #1 always plays; ISDF when the shell set no usable race.
@@ -1818,7 +1969,7 @@ void Strategy02::SetupCpuTeams(void)
 		s.WantedGroup[k] = 2;
 	}
 
-	s.HumanRace = GetRaceOfTeam(1);
+	s.HumanRace = GetTeamRaceSafe(1);
 
 	// The computers' recycler and starting units take the variant of the
 	// human recycler (svar5 ivrecy_vsr: "_vsr"), so a VSR AIP set finds
@@ -1829,15 +1980,24 @@ void Strategy02::SetupCpuTeams(void)
 
 	s.MpiRules = true;
 	s.Force = GetVarItemInt("network.session.ivar24");
+	if(s.Force == 0 && !IsNetworkOn())
+		s.Force = IFace_GetInteger("shell.instant.computerforce");
 	// Native MPI labels ivar24 as the CPU scrap cheat. Zero means no
 	// bonus, including the old force-independent MPI reinforcement income.
 	if(s.Force==0) s.ScrapLevel=1+CpuTactics::SCRAP_NONE;
 	s.TurretSkill = GetVarItemInt("network.session.ivar21");
 	s.Skill = GetVarItemInt("network.session.ivar22");
+	if(s.Skill <= 0 && !IsNetworkOn())
+	{
+		int diff = IFace_GetInteger("shell.instant.difficulty");
+		s.Skill = (diff >= 0) ? diff : 1;
+		s.TurretSkill = s.Skill;
+	}
 	s.HumanTurretSkill = -1; // AddObject() already uses ivar17/18 for the humans
 	s.HumanSkill = -1;
 	s.NumHumans = CountPlayers();
 	s.FirstAIPSwitch = GetVarItemInt("network.session.ivar26");
+	if(s.FirstAIPSwitch <= 0) s.FirstAIPSwitch = 180;
 	s.HumanGroup = 1;
 	// AI Commander (ivar124, as in AI_Unit's MPI shell; VSR does not use it).
 	s.AiCommander = (GetVarItemInt("network.session.ivar124") != 0);
@@ -2123,6 +2283,7 @@ void Strategy02::ExecuteCapture(void)
 		}
 	sprintf_s(TempMsgString, "Team %d captured every point.", (winnerTeam > 0) ? winnerTeam : 0);
 	NoteGameoverWithCustomMessage(TempMsgString);
+    if(winnerTeam>0){const int local=GetLocalPlayerTeamNumber();vrv::announcer::ObserveResult(local==winnerTeam || IsTeamAllied(local,winnerTeam));}
 	DoGameover(endDelta);
 	m_GameOver = true;
 }
@@ -2130,12 +2291,22 @@ void Strategy02::ExecuteCapture(void)
 void Strategy02::Execute(void)
 {
 	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
+	const auto firstExecuteStart=m_DidInit?0:vrv::motion::Trace::Now();
 	EnsureWorkshopRuntimeUi();
 	if (!m_DidInit)
 	{
+		const auto initStarted=vrv::motion::Trace::Now();
 		Init();
+		VrvLog("Mission first execute timing (ms): runtime UI %llu, init %llu",
+			static_cast<unsigned long long>((initStarted-firstExecuteStart)/1000),
+			static_cast<unsigned long long>((vrv::motion::Trace::Now()-initStarted)/1000));
 	}
 #ifndef EDITOR
+	// Chillzone after a load or a join: its alliances are not in the save.
+	// Its units take no VRV job.
+	KnowChill();
+	ApplyChillAllies();
+	m_Cpu.SetLeaveNewUnits(m_Chill);
 
 	// If Recycler invulnerability is on, then does the job of it.
 	{vrv::motion::Scope phase(vrv::motion::Phase::RecyInvulnerability,timingWorld,m_ElapsedGameTime);ExecuteRecyInvulnerability();}
@@ -2145,6 +2316,9 @@ void Strategy02::Execute(void)
 
 	// Do this as well...
 	UpdateGameTime();
+	// The hitmarker (Hitmarker.h): the hits noted since the last turn are
+	// measured on their victims' hulls now, and the marks' frames advance.
+	vrv::hitmarker::Turn();
 	for(int i=0;i<m_BoardingObserved;) {
 		const BoardingObservation observation=m_BoardingObservation[i];
 		if(m_ElapsedGameTime<observation.checkTurn) {++i;continue;}
@@ -2190,6 +2364,7 @@ void Strategy02::Execute(void)
 
 bool Strategy02::AddPlayer(DPID id, int Team, bool IsNewPlayer)
 {
+	vrv::announcer::PlayerAdded(id, Team);
 #ifndef EDITOR
 	if (!m_DidInit)
 	{
@@ -2219,6 +2394,7 @@ bool Strategy02::AddPlayer(DPID id, int Team, bool IsNewPlayer)
 
 void Strategy02::DeletePlayer(DPID id)
 {
+	vrv::announcer::PlayerRemoved(id);
 }
 
 // Rebuilds pilot
@@ -2300,7 +2476,16 @@ EjectKillRetCodes Strategy02::RespawnPilot(Handle DeadObjectHandle, int Team)
 	spawnpointPosition.y += respawnHeight; // Bounce them in the air to prevent multi-kills
 	spawnpointPosition.y += GetRandomFloat(1.f) * RespawnDistanceAwayYRange;
 
-	Handle NewPerson = BuildObject(PilotODFForTeam(Team, m_RespawnWithSniper != 0), Team, spawnpointPosition);
+	Handle NewPerson = 0;
+	if(m_Chill && (Team > 0))
+	{
+		// Chillzone: back in the player's own craft, on the ground.
+		spawnpointPosition.y = TerrainFindFloor(spawnpointPosition.x, spawnpointPosition.z) + 2.5f;
+		NewPerson = BuildObject(GetPlayerODF(Team), Team, spawnpointPosition);
+		SetPilotClass(NewPerson, PilotODFForTeam(Team, false));
+	}
+	if(!NewPerson)
+		NewPerson = BuildObject(PilotODFForTeam(Team, m_RespawnWithSniper != 0), Team, spawnpointPosition);
 	SetAsUser(NewPerson, Team);
 	AddPilotByHandle(NewPerson);
 	SetRandomHeadingAngle(NewPerson);
@@ -2442,6 +2627,8 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 	if((m_KillLimit) && (GetKills(KillersHandle) >= m_KillLimit))
 	{
 		NoteGameoverByKillLimit(KillersHandle);
+        const int local=GetLocalPlayerTeamNumber(),winner=GetTeamNum(KillersHandle);
+        vrv::announcer::ObserveResult(local==winner || IsTeamAllied(local,winner));
 		DoGameover(10.0f);
 	}
 
@@ -2496,9 +2683,14 @@ EjectKillRetCodes Strategy02::PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle);
 #ifdef EDITOR
 	return DLLHandled;
 #else
+	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
+	// player's craft only; a kill outranks the loss measured for it.
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+
 	const bool isDeadAI = !IsPlayer(DeadObjectHandle);
 	const bool isDeadPerson = IsPerson(DeadObjectHandle);
 
@@ -2518,6 +2710,8 @@ EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHand
 
 EjectKillRetCodes Strategy02::ObjectSniped(int DeadObjectHandle, int KillersHandle)
 {
+	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+	vrv::announcer::ObserveKill(DeadObjectHandle, KillersHandle, true);
 #ifdef EDITOR
 	return DLLHandled;
 #else
@@ -2545,6 +2739,10 @@ bool Strategy02::LoadWithStartKitCount(int Count)
 
 bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
 {
+    // Both Load and the native router's prefetched legacy-save route enter here.
+    if(GetCurWorld()==0) vrv::hitmarker::Begin();
+    vrv::announcer::Begin();
+    vrv::killfeed::Begin();
 	EnableHighTPS(m_GameTPS);
 	SetAutoGroupUnits(false);
 
@@ -2698,6 +2896,12 @@ bool Strategy02::Save(bool missionSave)
 
 void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
+	// The hitmarker's evidence (Hitmarker.h): the hull as the engine is about
+	// to apply the damage; the next turn measures what it lost. World 0 only,
+	// as the kills are (ObjectKilled's own sanity check).
+	if(curWorld == 0)
+		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
+
 	const int victimTeam = GetTeamNum(h);
 
 	// A freshly respawned pilot (ivar120).
@@ -2744,6 +2948,7 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 
 void Strategy02::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
+	vrv::hitmarker::ObserveOrdnance(shooterHandle,victimHandle,pOrdnanceODF);
 	m_Cpu.PreOrdnanceHit(shooterHandle, victimHandle, ordnanceTeam, pOrdnanceODF);
 }
 
@@ -2822,6 +3027,48 @@ PreGetInReturnCodes Strategy02::PreGetIn(const int curWorld, Handle pilotHandle,
 	return PREGETIN_ALLOW;
 }
 
+
+// Chillzone ([VRV] chill, ChillzoneHost.h, T-493), read from the map's own
+// .inf on every machine, after a load or a join too.
+void Strategy02::KnowChill(void)
+{
+	if(m_ChillKnown)
+		return;
+	m_ChillKnown = true;
+	std::string inf;
+	m_Chill = vrv::chillzone::LoadedMap(&inf);
+	if(!m_Chill)
+		return;
+	m_ChillX = vrv::chillzone::Number(inf, "spawnx", 0.0f);
+	m_ChillZ = vrv::chillzone::Number(inf, "spawnz", 0.0f);
+	m_ChillHostile = vrv::chillzone::Hostile(inf);
+	VrvLog("Chillzone: a friendly free-for-all about (%.0f, %.0f), %d opponent team(s) of the map", m_ChillX, m_ChillZ,
+		static_cast<int>(m_ChillHostile.size()));
+}
+
+void Strategy02::ApplyChillAllies(void)
+{
+	if(!m_Chill || m_ChillAllied)
+		return;
+	m_ChillAllied = true;
+	int teams = 0;
+	for(int a = 1; a < MAX_TEAMS; ++a)
+	{
+		if(m_ChillHostile.count(a))
+			continue;
+		++teams;
+		for(int b = 1; b < MAX_TEAMS; ++b)
+			if((a != b) && !m_ChillHostile.count(b))
+				Ally(a, b);
+	}
+	VrvLog("Chillzone: %d teams allied, friendly fire on", teams);
+}
+
+void Strategy02::PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
+{
+	if(m_Chill && (curWorld == 0))
+		vrv::chillzone::RemapWeapons(me);
+}
 
 DLLBase *BuildMission(void)
 {

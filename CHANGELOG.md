@@ -7,6 +7,35 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.19 — multiplayer commands candidate
 
+- Hitmarker studio: independent weapon/category styles, arm lengths, gap,
+  thickness, colours and five animations with moving tips during continuous
+  hits. Fix overlapping red frames and cached textures after colour changes.
+- Deployed turrets hold their trigger when a friendly craft or intervening
+  building screens the target. Stationary fire no longer forces five seconds
+  of shots into a blocked lane before trying an exposed target.
+
+- Classic `ordin_a.wav` destruction sound now passes as a spatial sound wave:
+  a faster, higher attack and a slower, lower, fading tail (T-519).
+
+- Restore moving craft and projectile Doppler for profiles with zero hidden
+  spatial audio channels or spatial master gain: approaching sounds rise in pitch and speed, and
+  receding sounds fall, through the native audio system (T-518).
+
+- Chillzone (T-493): vacuum34's training and showcase ground heads the
+  Instant Action list as "[VRV] (Chillzone) Training Ground" and is an MPI
+  map. No computers, no difficulty, no starting forces, no end; your Race
+  picks your craft (ISDF Scout, Scion Drone, Hadean Xypos). The map's units
+  hold where the map put them, come back from the owner's spawners piloted,
+  leave no scrap, scorch or wreck and fire the owner's brighter weapons, on
+  this map only. MPI is a friendly free-for-all: every player on one side,
+  friendly fire always on.
+- Ctrl+. no longer ends the game on Std after another HUD colour preset
+  (T-513): the status line had reached 128 characters, which the game does
+  not survive. Every status text now fits (127 at most), and is cut if not.
+- Map conversion for public 2.0.185: craft that save their own fields first
+  (turrets, scavengers, constructors, pilots, APCs, Scion spires) lose
+  2.0.200's ejectRatio too; Chillzone's powered buildings lose
+  scriptPowerOverride (the map stopped with "Damaged or invalid save file").
 - Defense scans capture native class/position keys once before sorting;
   turret route and station safety rechecks run on a spread half-second cadence.
 - Command-row transition diagnostics record selection, world and transport
@@ -67,6 +96,22 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 - Shares Jet/hover ace/Heal All settings; synchronizes Auto Target proposals.
 - Adds debug/release native-stream fixtures and remote-team controller checks.
   Two-client gameplay acceptance remains separate from these component tests.
+- Ctrl+. opens a HUD layout panel in play: radar, target view and score
+  sizes, places and colours change live in ±100 to ±0.01 steps and persist.
+  It brings its own mouse cursor; the craft stops steering while it shows.
+  The target's hull, shield and ammo bars follow the target view at once,
+  and three layout slots keep a whole layout to save and load.
+- The HUD panel's and the map editor's VRV buttons no longer lie on one
+  another.
+- The map editor's Mirror tab has **Live brush**: with it on, the Height
+  page's brush paints every slice of the map's symmetry while you paint
+  (halves, quarters, turned copies, mandalas), with no Save and no restart.
+  Ctrl+Z takes a stroke back with its copies. Colour and textures are not
+  copied live yet.
+- **Hotkeys >>** on the Esc menu's Play page and in the main menu's Options
+  opens **VRV Hotkeys**: every key VRV adds (Ctrl+., the jet, 6–0, F,
+  Ctrl+Space, Ctrl+2, Ctrl+, and the editor's Ctrl+K, Alt+K and wheel), what
+  it does and where it works.
 
 ## VRV 0.3.18 — public185 port candidate
 

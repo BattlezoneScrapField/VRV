@@ -1,0 +1,385 @@
+#pragma once
+// Local presentation only. Confirmed deaths arrive before mission respawn code.
+// No damage, scores, simulation RNG or network writes belong in this module.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "Hitmarker.h"
+#include "CombatEvents.h"
+#include "LocalSoundPool.h"
+
+namespace vrv { namespace announcer {
+enum Event { FirstBlood, Double, Triple, Multi, Ultra, Monster, Spree, Rampage,
+    Unstoppable, MonsterSpree, Godlike, Revenge, Domination, Shutdown, Death, Teamkill, Suicide, Combo3, Combo4, Combo5, Combo6, Combo7, Combo8, Combo9, Combo10, Sniped, Win, Lose, Ace, LastAlive, EventCount };
+inline constexpr const char *Names[EventCount] = {"firstblood","double","triple","multi","ultra","monster",
+    "spree","rampage","unstoppable","monster_spree","godlike","revenge","domination","shutdown","death","teamkill","suicide","combo3","combo4","combo5","combo6","combo7","combo8","combo9","combo10","sniped","win","lose","ace","last_alive"};
+enum Policy { Queue, Interrupt, Replace, Drop };
+inline constexpr const char *PolicyNames[]={"Queue","Interrupt","Replace","Drop"};
+inline constexpr const char *PresetNames[]={"Competitive PvP","Solo testing","All events / Chaos","Custom"};
+inline constexpr const char *EventLabels[EventCount]={"First Blood","Double Kill","Triple Kill","Quadra Kill (Ultra Kill)","Penta Kill (Rampage)","Monster Kill",
+    "Killing Spree","Rampage","Unstoppable","Monster Spree","Godlike","Revenge","Domination","Shutdown","Player Death","Team Kill","Suicide","Combo 3+","Combo 4+","Combo 5+","Combo 6+","Combo 7+","Combo 8+","Combo 9+","Combo 10+","Sniped","Victory","Defeat","Ace","Last player alive"};
+struct Rule {
+    bool enabled=true, repeat=false;
+    int threshold=1, priority=50, volume=100;
+    double delay=0, cooldown=0;
+    std::string sound, text;
+};
+struct Config {
+    bool enabled=false, local=true, otherHumans=false, ai=false, friendly=false, enemy=true;
+    bool humanShips=false;
+    bool humanTargets=true, aiTargets=false, mute=false, hud=false, trace=false;
+    bool ownedAI=false, ownedTargets=false;
+    bool firstEligible=false,armedCombat=true;
+    // combat, service, pilots, buildings, extractor, other: each its own switch.
+    bool targets[hitmarker::kTARGET_COUNT]={true,false,true,false,false,false};
+    bool fromFirst=false, overlap=false, suppressLower=true, clearOnDeath=true,ordered=true;
+    bool resetOnDeath=true, resetOnTeam=true;
+    int volume=70, capacity=16, policy=Queue, preset=0;
+    double window=3, gap=2, maxWait=5, idle=0, repeatGap=2;
+    std::array<Rule,EventCount> rules;
+    Config() {
+        const int thresholds[EventCount]={1,2,3,4,5,6,3,5,7,9,10,1,3,3,1,1,1,3,4,5,6,7,8,9,10,1,1,1,1,1};
+        for(int e=0;e<EventCount;++e) {
+            rules[e].threshold=thresholds[e]; rules[e].text=Names[e];
+            rules[e].priority=e>=Double && e<=Monster ? 70+(e-Double)*4 : e>=Spree && e<=Godlike ? 50+(e-Spree)*3 : 40;
+        }
+        rules[Shutdown].priority=95;
+        for(int e=Combo3;e<=Combo10;++e)rules[e].priority=63+e-Combo3;
+        rules[Sniped].priority=85;rules[Win].priority=rules[Lose].priority=100;
+        rules[Ace].priority=96;rules[LastAlive].priority=95;rules[LastAlive].threshold=3;
+        rules[Combo10].repeat=true;rules[Combo10].cooldown=30;
+        rules[Death].enabled=rules[Teamkill].enabled=rules[Suicide].enabled=false;
+    }
+};
+inline Config Preset(int which) {
+    Config c; c.preset=which;
+    if(which==1) {c.humanTargets=false;c.aiTargets=true;c.trace=true;c.firstEligible=true;}
+    if(which==2) {c.otherHumans=c.ai=c.aiTargets=c.ownedAI=c.ownedTargets=true; for(bool &b:c.targets)b=true;}
+    return c; // All templates remain OFF until explicitly enabled.
+}
+inline bool SafeSound(const std::string &name) {
+    if(name.empty() || name.size()>180 || name.size()<5 || name.substr(name.size()-4)!=".wav") return false;
+    return name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-. ")==std::string::npos &&
+        name.find("..") == std::string::npos;
+}
+inline int EventOf(const std::string &name) {for(int i=0;i<EventCount;++i)if(name==Names[i])return i;return -1;}
+
+// The settings panel's rows: the Targets page has the most (13 switches),
+// and every row gets a help line under them.
+inline constexpr int kPANEL_ROWS = 14, kPANEL_ROW_PITCH = 14;
+
+// Keys shared by persistence and the editable UI. Defaults are read from Config.
+// help: the panel's one-line description of the picked row (what it does and
+// whose kills or deaths it counts), so every switch is explained in the game.
+struct Field {const char *key,*label; int section; double low,high,step; const char *help;};
+inline constexpr Field Fields[]={
+    {"enabled","Master enabled",0,0,1,1,"Master switch: Off silences every voice and stops all counting; On counts the sources and targets below."},
+    {"volume","Master volume %",0,0,100,5,"Loudness of every announced voice as a share of the game's own interface loudness."},
+    {"humanShips","Human kills count ships",0,0,1,1,"On: a human losing a craft counts as a death (multi/spree/death); Off: only a pilot on foot does."},
+    {"mute","Track silently",0,0,1,1,"Keeps counting and queueing but plays no sound: for checking HUD text or a voice mapping."},
+    {"hud","Event text",0,0,1,1,"Also prints each event's text in the game's message box."},
+    {"ownedAI","Human-team AI sources",0,0,1,1,"Kills by AI units of a human player's team count as that human's source."},
+    {"ownedTargets","Human-team AI / empty targets",0,0,1,1,"AI units and empty craft of a human team count as valid targets for a human source."},
+    {"firstEligible","First Blood uses enabled sources",0,0,1,1,"On: the first eligible kill speaks; excluded AI battles cannot consume it. Off: first death of the match (competitive)."},
+    {"local","Local human source",1,0,1,1,"Your own kills are announced."},
+    {"otherHumans","Other human sources",1,0,1,1,"Kills by other human players on your screen are announced."},
+    {"ai","AI sources",1,0,1,1,"Kills by AI units that have no human player are announced."},
+    {"friendly","Other friendly sources",1,0,1,1,"Other friendly attackers' kills; your own kills use Local human source. This does not select friendly victims."},
+    {"enemy","Enemy sources",1,0,1,1,"An enemy source's kills are announced (the usual competitive setting)."},
+    {"humanTargets","Human pilot deaths",1,0,1,1,"A human player's death is a valid target; Off means no human death is ever announced."},
+    {"aiTargets","AI / unit targets",1,0,1,1,"AI units, buildings and extractors are valid targets; Off leaves only human deaths."},
+    {"combat","Combat targets",1,0,1,1,"Combat craft; with Armed targets On, also offensively armed support and gun towers. Pilots keep their own switch."},
+    {"service","Service targets",1,0,1,1,"Scavengers, constructors, recycler vehicles, comm vehicles and tugs."},
+    {"pilots","Pilot targets",1,0,1,1,"Pilots on foot: a snipe or a kill after they bail out."},
+    {"buildings","Building targets",1,0,1,1,"Deployed structures: factories, recyclers, bunkers, towers, plants, armories."},
+    {"extractors","Extractor units",1,0,1,1,"The Scion Extractor (CLASS_EXTRACTOR) scrap maker, its own switch apart from buildings and other units."},
+    {"other","Other targets",1,0,1,1,"Everything else damageable: scrap, nav beacons and unknown classes. Off by default."},
+    {"armedCombat","Armed targets also count as combat",1,0,1,1,"With Combat On: offensive gun, cannon, rocket or mortar weapons qualify armed support and gun towers; pilots keep their own filter."},
+    {"window","Multi window sec",2,0.5,15,0.5,"Kills closer together than this chain into Double, Triple, Quadra (Ultra) and Penta (Rampage)."},
+    {"fromFirst","Window from first",2,0,1,1,"On: the multi window starts at the first kill of a chain; Off: each kill restarts it."},
+    {"gap","Voice gap sec",2,0,15,0.25,"Minimum seconds between two voices; anything queued waits for the gap."},
+    {"maxWait","Queue expiry sec",2,0,15,0.5,"A queued voice older than this is dropped; ordered kill tiers and snipes are kept."},
+    {"capacity","Queue capacity",2,1,32,1,"How many voices may wait at once before the lowest is dropped."},
+    {"policy","Queue / Interrupt / Replace / Drop",2,0,3,1,"Queue waits; Interrupt lets a higher priority cut in; Replace drops the queue; Drop skips while a voice plays."},
+    {"ordered","Speak kill tiers in order",2,0,1,1,"Speak First Blood, Double, Triple and the rest in order, never letting a later tier overtake."},
+    {"repeatGap","Identical gap sec",2,0,30,0.5,"Minimum seconds before the same event may speak again."},
+    {"suppressLower","Coalesce lower tiers",2,0,1,1,"A higher tier in the same instant cancels the lower tiers from the same player."},
+    {"overlap","Allow voice overlap",6,0,1,1,"Let a new voice start while another one still plays."},
+    {"clearOnDeath","Clear queue on death",6,0,1,1,"Your death clears the voices still waiting."},
+    {"resetOnDeath","Reset spree on death",6,0,1,1,"A player's multi and spree counters go back to zero when they die."},
+    {"resetOnTeam","Reset on team change",6,0,1,1,"Counters reset when the player changes team."},
+    {"idle","Spree idle reset sec (0 off)",6,0,600,5,"Seconds without a kill after which the spree counter resets; 0 never."},
+    {"trace","Bounded decision trace",5,0,1,1,"Write each decision and playback to VRV.log (bounded, for diagnosis)."},
+};
+inline double Number(Config &c,const std::string &key,double value=0,bool put=false) {
+#define VRV_ANN_FIELD(x) if(key==#x){if(put)c.x=static_cast<decltype(c.x)>(value);return static_cast<double>(c.x);}
+    VRV_ANN_FIELD(enabled) VRV_ANN_FIELD(volume) VRV_ANN_FIELD(mute) VRV_ANN_FIELD(hud)
+    VRV_ANN_FIELD(ownedAI) VRV_ANN_FIELD(ownedTargets)
+    VRV_ANN_FIELD(firstEligible) VRV_ANN_FIELD(armedCombat)
+    VRV_ANN_FIELD(local) VRV_ANN_FIELD(otherHumans) VRV_ANN_FIELD(ai) VRV_ANN_FIELD(friendly) VRV_ANN_FIELD(enemy)
+    VRV_ANN_FIELD(humanShips) VRV_ANN_FIELD(humanTargets) VRV_ANN_FIELD(aiTargets) VRV_ANN_FIELD(window) VRV_ANN_FIELD(fromFirst)
+    VRV_ANN_FIELD(gap) VRV_ANN_FIELD(maxWait) VRV_ANN_FIELD(capacity) VRV_ANN_FIELD(policy)
+    VRV_ANN_FIELD(ordered) VRV_ANN_FIELD(repeatGap) VRV_ANN_FIELD(suppressLower) VRV_ANN_FIELD(overlap) VRV_ANN_FIELD(clearOnDeath)
+    VRV_ANN_FIELD(resetOnDeath) VRV_ANN_FIELD(resetOnTeam) VRV_ANN_FIELD(idle) VRV_ANN_FIELD(trace)
+#undef VRV_ANN_FIELD
+    const char *targets[]={"combat","service","pilots","buildings","extractors","other"};
+    for(int i=0;i<hitmarker::kTARGET_COUNT;++i) if(key==targets[i]) {if(put)c.targets[i]=value!=0;return c.targets[i]?1:0;}
+    return 0;
+}
+inline std::string Save(Config c) {
+    std::ostringstream out;out<<"VRV-ANNOUNCER 1\n";
+    for(const Field &f:Fields)out<<f.key<<'='<<Number(c,f.key)<<'\n';
+    out<<"preset="<<c.preset<<'\n';
+    for(int i=0;i<EventCount;++i) {
+        const Rule &r=c.rules[i];const std::string prefix=std::string(Names[i])+".";
+        out<<prefix<<"enabled="<<r.enabled<<'\n'<<prefix<<"threshold="<<r.threshold<<'\n'
+           <<prefix<<"priority="<<r.priority<<'\n'<<prefix<<"volume="<<r.volume<<'\n'
+           <<prefix<<"delay="<<r.delay<<'\n'<<prefix<<"cooldown="<<r.cooldown<<'\n'
+           <<prefix<<"repeat="<<r.repeat<<'\n'<<prefix<<"sound="<<r.sound<<'\n'<<prefix<<"text="<<r.text<<'\n';
+    }return out.str();
+}
+inline bool Load(const std::string &text,Config &result) {
+    if(text.size()>65536)return false;
+    std::istringstream in(text);std::string line;
+    if(!std::getline(in,line) || (line!="VRV-ANNOUNCER 1" && line!="VRV-ANNOUNCER 1\r")) return false;
+    Config c;
+    while(std::getline(in,line)) {
+        if(!line.empty() && line.back()=='\r')line.pop_back();
+        const auto p=line.find('=');if(p==std::string::npos)continue;
+        const std::string key=line.substr(0,p),v=line.substr(p+1);
+        if(key=="preset") {try{c.preset=std::clamp(std::stoi(v),0,3);}catch(...){return false;}continue;}
+        bool field=false;
+        for(const Field &f:Fields)if(key==f.key) {
+            try{size_t end=0;const double n=std::stod(v,&end);if(end!=v.size() || !std::isfinite(n))return false;
+                Number(c,key,std::clamp(n,f.low,f.high),true);}catch(...){return false;}field=true;break;
+        }
+        if(field)continue;
+        const auto dot=key.find('.');if(dot==std::string::npos)continue;
+        const int e=EventOf(key.substr(0,dot));if(e<0)continue;
+        Rule &r=c.rules[e];const std::string name=key.substr(dot+1);
+        if(name=="sound"){if(!v.empty() && !audio::SafeSelection(v))return false;r.sound=v;continue;}
+        if(name=="text"){if(v.size()>80 || v.find_first_of("\"\\\t")!=std::string::npos)return false;r.text=v;continue;}
+        try{size_t end=0;double n=std::stod(v,&end);if(end!=v.size() || !std::isfinite(n))return false;
+            if(name=="enabled")r.enabled=n!=0;
+            else if(name=="threshold")r.threshold=static_cast<int>(std::clamp(n,1.,1000.));
+            else if(name=="priority")r.priority=static_cast<int>(std::clamp(n,0.,100.));
+            else if(name=="volume")r.volume=static_cast<int>(std::clamp(n,0.,100.));
+            else if(name=="delay")r.delay=std::clamp(n,0.,15.);
+            else if(name=="cooldown")r.cooldown=std::clamp(n,e==Combo10?30.:0.,120.);
+            else if(name=="repeat")r.repeat=n!=0;
+        }catch(...){return false;}
+    }
+    // Version-1 solo/custom profiles predate source-scoped First Blood.
+    // Preserve global competitive semantics; solo target-only setups use the
+    // configured listener's first eligible kill unless explicitly overridden.
+    if(text.find("\nfirstEligible=")==std::string::npos)c.firstEligible=c.aiTargets&&!c.humanTargets;
+    result=c;return true;
+}
+using Actor=combat::Actor;
+using Kill=combat::Kill;
+inline bool SourceAllowed(const Config&c,const Actor&a){return a.id && (a.human?(a.local?c.local:c.otherHumans):(a.owned?c.ownedAI:c.ai)) &&
+    (a.local || (a.friendly?c.friendly:c.enemy));}
+inline bool TargetAllowed(const Config&c,const Kill&k){if(k.victim.human)return k.humanDeath&&c.humanTargets;
+    if(!c.aiTargets || (k.victim.owned&&!c.ownedTargets) || k.target<0 || k.target>=hitmarker::kTARGET_COUNT)return false;
+    return c.targets[k.target] || (c.armedCombat&&c.targets[hitmarker::kCOMBAT]&&k.armed&&k.target!=hitmarker::kPILOT);}
+struct Counts {int multi=0,spree=0,team=0;double first=-1,last=-1;uint64_t lastKiller=0;};
+struct Pending {Event event=FirstBlood;uint64_t actor=0;double at=0,due=0;int priority=0;};
+inline bool Valid(const Pending&p) {return p.event>=FirstBlood && p.event<EventCount && std::isfinite(p.at) && std::isfinite(p.due) && p.at>=0 && p.due>=p.at && p.priority>=0 && p.priority<=100;}
+struct Decision {bool accepted=false;const char *reason="off";int multi=0,spree=0;};
+struct Tracker {
+    std::map<uint64_t,Counts> actors;
+    std::map<std::pair<uint64_t,uint64_t>,int> pairs;
+    std::array<uint64_t,512> seen{};size_t seenCursor=0;
+    bool firstBlood=false;
+    std::vector<Pending> generated;
+    void Reset(){*this=Tracker();}
+    void Emit(const Config &c,Event e,uint64_t actor,double at) {
+        const Rule &r=c.rules[e];if(r.enabled)generated.push_back({e,actor,at,at+r.delay,r.priority});
+    }
+    Decision Observe(const Config &c,const Kill &k) {
+        generated.clear();Decision d;
+        if(!c.enabled)return d;
+        d.reason="unconfirmed";
+        if(!k.confirmed || !k.lifetime || !std::isfinite(k.time) || k.time<0)return d;
+        d.reason="duplicate";
+        if(std::find(seen.begin(),seen.end(),k.lifetime)!=seen.end())return d;
+        seen[seenCursor++ % seen.size()]=k.lifetime;
+        // Death/reset state applies even when its killer is filtered out.
+        const auto oldVictim=actors.find(k.victim.id);
+        const int victimSpree=oldVictim==actors.end()?0:oldVictim->second.spree;
+        if((!k.victim.human || k.humanDeath) && k.victim.id) {
+            auto it=actors.find(k.victim.id);
+            if(it!=actors.end()) {if(c.resetOnDeath){it->second.spree=0;it->second.multi=0;}it->second.lastKiller=k.killer.id;}
+            else if(k.victim.human && actors.size()<256)actors[k.victim.id].lastKiller=k.killer.id;
+            if(k.victim.local)Emit(c,k.suicide?Suicide:Death,k.victim.id,k.time);
+        }
+        const bool validTarget=TargetAllowed(c,k),sourceAllowed=SourceAllowed(c,k.killer);
+        const bool first=validTarget && !k.suicide && k.hostile && (k.killer.human || k.killer.id) && !firstBlood && (!c.firstEligible||sourceAllowed);
+        if(first)firstBlood=true;
+        d.reason="source";
+        if(!sourceAllowed)return d;
+        d.reason="suicide/teamkill";
+        if(k.suicide || k.allied) {if(k.allied)Emit(c,Teamkill,k.killer.id,k.time);return d;}
+        d.reason="unverified relationship";if(!k.hostile)return d;
+        d.reason="target";
+        if(!validTarget)return d;
+        if(actors.size()>=256 && !actors.count(k.killer.id)){d.reason="actor capacity";return d;}
+        Counts &a=actors[k.killer.id];
+        if((a.team && a.team!=k.killer.team && c.resetOnTeam) || (a.last>=0 && k.time<a.last))a=Counts();
+        if(c.idle>0 && a.last>=0 && k.time-a.last>c.idle)a.spree=0;
+        const double base=c.fromFirst?a.first:a.last;
+        if(base<0 || k.time-base>c.window){a.multi=0;a.first=k.time;}
+        a.multi=(std::min)(a.multi+1,1000000);a.spree=(std::min)(a.spree+1,1000000);a.last=k.time;a.team=k.killer.team;
+        d={true,"accepted",a.multi,a.spree};
+        if(first)Emit(c,FirstBlood,k.killer.id,k.time);
+        if(k.sniped)Emit(c,Sniped,k.killer.id,k.time);
+        // Combo 10+ repeats on every later kill; the voice cooldown bounds it.
+        // Old settings files may still say repeat=0, so that flag must not mute it.
+        for(int e=Combo3;e<=Combo10;++e)if(a.spree==c.rules[e].threshold || ((e==Combo10 || c.rules[e].repeat) && a.spree>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
+        for(int e=Double;e<=Monster;++e) if(a.multi==c.rules[e].threshold || (c.rules[e].repeat && a.multi>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
+        for(int e=Spree;e<=Godlike;++e) if(a.spree==c.rules[e].threshold || (c.rules[e].repeat && a.spree>c.rules[e].threshold && a.spree%c.rules[e].threshold==0))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
+        if(k.victim.id) {
+            auto v=actors.find(k.victim.id);
+            (void)v;
+            if(victimSpree>=c.rules[Shutdown].threshold)Emit(c,Shutdown,k.killer.id,k.time);
+            if(a.lastKiller==k.victim.id){Emit(c,Revenge,k.killer.id,k.time);a.lastKiller=0;}
+            const auto pair=std::make_pair(k.killer.id,k.victim.id);
+            if(pairs.size()<1024 || pairs.count(pair)) {
+                int &n=pairs[pair];n=(std::min)(n+1,1000000);
+                const int threshold=c.rules[Domination].threshold;
+                if(n==threshold || (c.rules[Domination].repeat && n>threshold && n%threshold==0))Emit(c,Domination,k.killer.id,k.time);
+                pairs.erase(std::make_pair(k.victim.id,k.killer.id));
+            }
+        }
+        return d;
+    }
+};
+// Human ship participation is separate from pilot-death multi/spree counters.
+// Only observed ship destruction removes a participant; a respawned pilot does not.
+struct ShipRoster {
+    struct Ship {Actor actor;int handle=0,deadHandle=0;bool known=false,alive=false;};
+    std::map<uint64_t,Ship> ships;
+    std::map<uint64_t,std::vector<uint64_t>> defeated;
+    std::map<uint64_t,bool> ace;
+    bool solo=false,complete=true;
+    void Register(const Actor&a,int handle,bool alive) {
+        if(!a.human || !a.id || !handle || ships.size()>=32&&!ships.count(a.id))return;
+        auto&ship=ships[a.id];ship.actor=a;
+        if(alive && (handle!=ship.handle || !ship.alive)) {
+            ship.handle=handle;ship.known=ship.alive=true;ship.deadHandle=0;
+            defeated[a.id].clear();ace[a.id]=false;
+            for(auto&entry:defeated)entry.second.erase(std::remove(entry.second.begin(),entry.second.end(),a.id),entry.second.end());
+        }
+        int friends=0;for(const auto&entry:ships)if(entry.second.actor.friendly && entry.second.alive)++friends;
+        if(friends>1)solo=false;
+    }
+    std::vector<Event> Destroy(const Config&c,const Actor&killer,const Actor&victim,int handle,bool hostile) {
+        std::vector<Event> result;
+        if(!victim.human || !victim.id || !handle || (ships.size()>=32 && !ships.count(victim.id)))return result;
+        Register(victim,handle,false);auto&dead=ships[victim.id];
+        if(dead.deadHandle==handle)return result;
+        dead.handle=dead.deadHandle=handle;dead.known=true;dead.alive=false;defeated[victim.id].clear();ace[victim.id]=false;
+        if(!complete)return result;
+        if(c.local && killer.human && killer.local && killer.id && hostile) {
+            auto&kills=defeated[killer.id];if(std::find(kills.begin(),kills.end(),victim.id)==kills.end())kills.push_back(victim.id);
+            int enemies=0;bool all=true;
+            for(const auto&entry:ships)if(!entry.second.actor.friendly) {
+                ++enemies;all=all && entry.second.known && !entry.second.alive && std::find(kills.begin(),kills.end(),entry.first)!=kills.end();
+            }
+            if(all && enemies>=c.rules[Ace].threshold && !ace[killer.id]){result.push_back(Ace);ace[killer.id]=true;}
+        }
+        int friends=0;bool localAlive=false,othersDead=true;
+        for(const auto&entry:ships)if(entry.second.actor.friendly) {
+            ++friends;if(entry.second.actor.local)localAlive=entry.second.known&&entry.second.alive;
+            else othersDead=othersDead && entry.second.known && !entry.second.alive;
+        }
+        if(victim.friendly && friends>=(std::max)(2,c.rules[LastAlive].threshold) && localAlive && othersDead && !solo){result.push_back(LastAlive);solo=true;}
+        return result;
+    }
+};
+inline bool KillMilestone(Event e) {
+    return e==FirstBlood || (e>=Double && e<=Monster) || (e>=Spree && e<=Godlike) || (e>=Combo3 && e<=Combo10);
+}
+// Speech kept for the next voice even when it arrives with other events: the
+// ordered kill tiers, and every snipe. Each snipe is a separate kill word of
+// its own, so it is never coalesced into another snipe, silenced by the
+// identical-line gap or expired while the queue waits for a voice.
+inline bool KeptSpeech(const Config&c,Event e) {return (c.ordered && KillMilestone(e)) || e==Sniped;}
+inline double VoiceCooldown(const Config&c,Event e) {if(e==Sniped)return 0;return (std::max)(c.repeatGap,e==Combo10?(std::max)(30.0,c.rules[e].cooldown):c.rules[e].cooldown);}
+inline int SpeechGroup(Event e) {
+    if(e==FirstBlood)return 0;
+    if(e>=Double && e<=Monster)return 1;
+    if((e>=Spree && e<=Godlike) || (e>=Combo3 && e<=Combo10))return 3;
+    return 2;
+}
+inline bool EarlierSpeech(const Pending&a,const Pending&b) {
+    const int ag=SpeechGroup(a.event),bg=SpeechGroup(b.event);if(ag!=bg)return ag<bg;
+    if(ag==2 && a.priority!=b.priority)return a.priority>b.priority;
+    if(a.at!=b.at)return a.at<b.at;
+    return a.event<b.event;
+}
+struct Arbiter {
+    std::vector<Pending> queue;
+    std::array<double,EventCount> last;
+    double lastStart=-1e9;int activePriority=-1;bool activeMilestone=false;
+    Arbiter(){last.fill(-1e9);}
+    void Reset(){*this=Arbiter();}
+    void DropUnprotected(const Config&c) {
+        queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Pending&p){return !KeptSpeech(c,p.event);}),queue.end());
+    }
+    void Push(const Config &c,Pending p) {
+        if(!Valid(p) || !c.rules[p.event].enabled)return;
+        if(p.event==Combo10) {
+            if(p.at-last[Combo10]<VoiceCooldown(c,Combo10))return;
+            for(const auto&q:queue)if(q.event==Combo10 && q.actor==p.actor)return;
+        }
+        if(c.suppressLower && !KeptSpeech(c,p.event)) {
+            for(const Pending&q:queue)if(!KeptSpeech(c,q.event) && q.actor==p.actor && q.priority>p.priority && q.at>=p.at)return;
+            queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Pending&q){return !KeptSpeech(c,q.event) && q.actor==p.actor && q.priority<=p.priority && q.at<=p.at;}),queue.end());
+        }
+        // A snipe is a new kill even while an earlier one waits: only the
+        // same instant is a duplicate.
+        for(const Pending&q:queue)if(q.event==p.event && q.actor==p.actor && (!KeptSpeech(c,p.event) || q.at==p.at))return;
+        if(c.policy==Replace)DropUnprotected(c);
+        if(queue.size()>=static_cast<size_t>(std::clamp(c.capacity,1,32))) {
+            if(c.ordered) {
+                auto worst=std::max_element(queue.begin(),queue.end(),EarlierSpeech);
+                if(worst==queue.end() || !EarlierSpeech(p,*worst))return;
+                if(KeptSpeech(c,worst->event) && !KeptSpeech(c,p.event))return;
+                queue.erase(worst);
+            }else {
+                auto low=std::min_element(queue.begin(),queue.end(),[](const Pending&a,const Pending&b){return a.priority<b.priority;});
+                if(low==queue.end() || low->priority>=p.priority)return;
+                queue.erase(low);
+            }
+        }
+        queue.push_back(p);
+    }
+    // Kill tiers retain source order and survive waiting for real audio completion.
+    bool Next(const Config &c,double now,bool playing,Pending &out,bool &stop) {
+        stop=false;if(!std::isfinite(now))return false;
+        queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Pending&p){return !Valid(p) || now<p.at || !KeptSpeech(c,p.event) && now-p.at>c.maxWait || !c.rules[p.event].enabled;}),queue.end());
+        if(c.policy==Drop && (playing || now-lastStart<c.gap)){DropUnprotected(c);return false;}
+        if(now-lastStart<c.gap)return false;
+        auto best=queue.end();
+        for(auto it=queue.begin();it!=queue.end();++it) {
+            if(!c.ordered && (it->due>now || now-last[it->event]<VoiceCooldown(c,it->event)))continue;
+            if(best==queue.end() || (c.ordered?EarlierSpeech(*it,*best):it->priority>best->priority || it->priority==best->priority && it->at<best->at))best=it;
+        }
+        if(best==queue.end())return false;
+        if(best->due>now || now-last[best->event]<VoiceCooldown(c,best->event))return false;
+        if(playing && c.ordered && (activeMilestone || KillMilestone(best->event)))return false;
+        if(playing && !c.overlap) {
+            if(c.policy==Drop){queue.erase(best);return false;}
+            if(c.policy!=Interrupt || best->priority<=activePriority)return false;
+            stop=true;
+        }
+        out=*best;queue.erase(best);last[out.event]=lastStart=now;activePriority=out.priority;activeMilestone=KillMilestone(out.event);return true;
+    }
+};
+} }

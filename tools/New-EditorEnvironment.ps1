@@ -1,15 +1,17 @@
 <#
 .SYNOPSIS
-Writes the map editor's Sun, Light & Fog, Mirror and Shape windows (vrv_editor_env.cfg).
+Writes the map editor's Sun, Light & Fog, Weather, Mirror and Shape windows (vrv_editor_env.cfg).
 
 .DESCRIPTION
 The 2.0.185 editor has no sun panel, and its Sky and Fog panels only offer
-fixed colours and ranges. VRV adds two tabs beside the editor's top bar
+fixed colours and ranges. VRV adds tabs beside the editor's top bar
 (VrvEditorTabs, right of the Shortcuts button) that open a window each in the
 stock panels' place:
 
   Sun          angle, size, day length, colour, presets, texture
   Light & Fog  ambient (shadow) colour, fog colour, fog range, visibility, presets
+  Weather      rain band and colour, ground splats, dome light, reflection,
+               sky sprites, stars, sky tiling
   Mirror       symmetry of the saved map round its centre (mirror lines or
                turned copies, 1..32), presets, what it copies, Undo
   Shape        Smooth, Rough + and -, Relief + and - for the whole saved map
@@ -40,25 +42,27 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # The settings as the DLL sends them (EditorEnvironment.h kSETTINGS).
 $header = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\EditorEnvironment.h'))
 $settings = @{}
-foreach ($m in [regex]::Matches($header, '\{ "([a-zA-Z.]+)", \{ ([^}]*) \}, (\d+), (\d+), k[A-Z]+ \}')) {
-	$vars = @([regex]::Matches($m.Groups[2].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+foreach ($m in [regex]::Matches($header, '\{ "([a-zA-Z.]+)", \{ ([^}]*) \}, (\d+), (\d+), k[A-Z]+ \}')) {	$vars = @([regex]::Matches($m.Groups[2].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
 	$settings[$m.Groups[1].Value] = [pscustomobject]@{ Vars = $vars; Low = [int]$m.Groups[3].Value; High = [int]$m.Groups[4].Value }
 }
-if ($settings.Count -ne 8) { throw "EditorEnvironment.h: expected 8 settings in kSETTINGS, found $($settings.Count)." }
+if ($settings.Count -ne 20) { throw "EditorEnvironment.h: expected 20 settings in kSETTINGS, found $($settings.Count)." }
 # The Mirror and Shape windows' variables (EditorTerrain.h kVARS) and texts.
 $terrainHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\EditorTerrain.h'))
 $terrain = [ordered]@{}
 foreach ($m in [regex]::Matches($terrainHeader, '\{ "(vrv\.editor\.[a-z.]+)", (\d+), (\d+), (\d+) \}')) {
 	$terrain[$m.Groups[1].Value] = [pscustomobject]@{ Low = [int]$m.Groups[2].Value; High = [int]$m.Groups[3].Value; Initial = [int]$m.Groups[4].Value }
 }
-if ($terrain.Count -ne 12) { throw "EditorTerrain.h: expected 12 variables in kVARS, found $($terrain.Count)." }
+if ($terrain.Count -ne 16) { throw "EditorTerrain.h: expected 16 variables in kVARS, found $($terrain.Count)." }
 $actions = @{}
 $actionList = [regex]::Match($terrainHeader, 'enum Action \{ ([^}]*) \}').Groups[1].Value -split ',\s*'
 for ($i = 0; $i -lt $actionList.Count; $i++) { $actions[$actionList[$i].Trim()] = $i }
 if ($actionList.Count - 1 -ne $terrain['vrv.editor.terrain.action'].High) { throw 'EditorTerrain.h: the action variable must hold every Action.' }
 $terrainStrings = @([regex]::Matches([regex]::Match($terrainHeader, 'kSTATUS_VARS\[2\] = \{([^}]*)\}').Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
 $terrainStrings += [regex]::Match($terrainHeader, 'kSOURCE_VAR = "([^"]+)"').Groups[1].Value
-if ($terrainStrings.Count -ne 3) { throw 'EditorTerrain.h: expected two status lines and the source line.' }
+$liveVar = [regex]::Match($terrainHeader, 'kLIVE_VAR = "([^"]+)"').Groups[1].Value
+$terrainStrings += $liveVar
+if (@($terrainStrings | Where-Object { $_ }).Count -ne 4) { throw 'EditorTerrain.h: expected two status lines, the source line and the live brush line.' }
+if ([regex]::Match($terrainHeader, 'kLIVE_WINDOW = "\|([^"]+)"').Groups[1].Value -ne 'VrvEditorLive') { throw 'EditorTerrain.h: the live brush line is VrvEditorLive.' }
 function TVar([string]$Name) { if (-not $terrain.Contains($Name)) { throw "EditorTerrain.h has no variable $Name." }; return $Name }
 function Act([string]$Name) { if (-not $actions.ContainsKey($Name)) { throw "EditorTerrain.h has no action $Name." }; return "vrv.editor.terrain.action $($actions[$Name])" }
 function Var([string]$Command, [int]$Index = 0) { return $settings[$Command].Vars[$Index] }
@@ -71,6 +75,16 @@ $initial = @{
 	'vrv.editor.ambient.red' = 110; 'vrv.editor.ambient.green' = 110; 'vrv.editor.ambient.blue' = 120
 	'vrv.editor.fog.red' = 170; 'vrv.editor.fog.green' = 190; 'vrv.editor.fog.blue' = 210
 	'vrv.editor.fog.start' = 400; 'vrv.editor.fog.end' = 1000; 'vrv.editor.visibility' = 1000
+	# The Weather window (T-453): the stock 2.0.185 far rain's own numbers, and
+	# the stock splat colours, so a slider moved from these does not surprise.
+	'vrv.editor.rain.cut' = 400; 'vrv.editor.rain.min' = 50
+	'vrv.editor.rain.red' = 190; 'vrv.editor.rain.green' = 200; 'vrv.editor.rain.blue' = 215
+	'vrv.editor.splat.ground.red' = 180; 'vrv.editor.splat.ground.green' = 160; 'vrv.editor.splat.ground.blue' = 130
+	'vrv.editor.dome.red' = 110; 'vrv.editor.dome.green' = 110; 'vrv.editor.dome.blue' = 120
+	'vrv.editor.chrome.red' = 255; 'vrv.editor.chrome.green' = 255; 'vrv.editor.chrome.blue' = 255; 'vrv.editor.chrome.alpha' = 255
+	'vrv.editor.sprites.azim' = 0; 'vrv.editor.sprites.elev' = 30
+	'vrv.editor.sprites.distance' = 1000; 'vrv.editor.sprites.height' = 200
+	'vrv.editor.stars.distance' = 2000; 'vrv.editor.sky.tilesize' = 4
 }
 
 function Q([string]$s) { if ($s -match '["\\]') { throw "Quote or backslash in editor text: $s" }; return '"' + $s + '"' }
@@ -81,6 +95,15 @@ function Add([string[]]$Text) { foreach ($t in $Text) { $lines.Add($t) } }
 # (bzeditor.cfg); EditCamera and EditVisRange stay.
 $stock = 'EditSaveGame', 'EditHeight', 'EditColor', 'EditTexture', 'EditWater', 'EditEnviron', 'EditObject', 'EditPath', 'EditFog', 'EditSky', 'EditStars', 'EditRain'
 
+# A control's place as the frame the game draws. The engine draws a border
+# outside the Size (seen in play: Size 72 x 8 with BorderSize 3 drew 78 x 14,
+# and the buttons and tabs lay on one another), so the Size is the frame less
+# the border a side. Frames: two columns, 4..79 and 81..156, or 4..156, 10
+# high on a line of 12.
+function Frame([int]$X, [int]$Y, [int]$W, [int]$H, [int]$Border = 2) {
+	return "Pos($($X + $Border), $($Y + $Border)); Size($($W - 2 * $Border), $($H - 2 * $Border)); BorderSize($Border); BevelSize($Border);"
+}
+function Column([int]$i) { if ($i % 2) { 81 } else { 4 } }
 # A window's controls, one per line, from the top down ($script:y).
 function Title([string]$Name, [string]$Text) {
 	Add "`tCreateControl($(Q $Name), `"STATIC`") { Pos(5, $script:y); Size(150, 9); Font(`"TINY`"); Text($(Q $Text)); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
@@ -92,15 +115,14 @@ function Note([string]$Name, [string]$Text) {
 }
 function Slider([string]$Name, [string]$Text, [string]$Var) {
 	Add "`tCreateControl($(Q ($Name + 'Label')), `"STATIC`") { Pos(5, $script:y); Size(75, 9); Font(`"TINY`"); Text($(Q $Text)); UseVar($(Q $Var)); Style(`"TRANSPARENT`"); }"
-	Add "`tCreateControl($(Q ($Name + 'Slider')), `"SLIDER`") { ColorGroup(`"LISTBOX`"); Pos(82, $($script:y + 2)); Size(72, 6); BorderSize(3); BevelSize(3); Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar($(Q $Var)); }"
+	Add "`tCreateControl($(Q ($Name + 'Slider')), `"SLIDER`") { ColorGroup(`"LISTBOX`"); $(Frame 81 $script:y 75 10) Style(`"ROLLOVER`"); Cursor(`"Highlight`"); UseVar($(Q $Var)); }"
 	$script:y += 12
 }
 # Buttons two to a row; each runs its commands on a press.
 function Buttons([object[]]$Items) {
 	for ($i = 0; $i -lt $Items.Count; $i++) {
-		$x = if ($i % 2) { 82 } else { 5 }
 		$b = $Items[$i]
-		Add "`tCreateControl($(Q $b.Name), `"BUTTON`") { Pos($x, $script:y); Size(72, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $b.Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $b.Name)); }"
+		Add "`tCreateControl($(Q $b.Name), `"BUTTON`") { $(Frame (Column $i) $script:y 75 10) Font(`"TINY`"); Text($(Q $b.Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $b.Name)); }"
 		if ($i % 2) { $script:y += 12 }
 	}
 	if ($Items.Count % 2) { $script:y += 12 }
@@ -129,13 +151,14 @@ function Window([string]$Name) {
 }
 
 Add '// ==================', '// BATTLEZONE EDITOR', '// ==================', '//',
-	'// VRV: the map editor''s Sun, Light & Fog, Mirror and Shape windows and their tabs.',
+	'// VRV: the map editor''s Sun, Light & Fog, Weather, Mirror and Shape windows and their tabs.',
 	'// Generated by vrv\tools\New-EditorEnvironment.ps1 - edit that script (and',
 	'// src\shared\EditorEnvironment.h for the settings), not this file.', '//',
 	'// The sliders move VRV''s variables; the mission DLL sends each change to the',
 	'// engine as its command (sun.angle, sky.fogColor, ...). Made again harmlessly',
 	'// each time the editor opens.'
 Add 'ConfigureVarSys()', '{'
+Add "`tSetIntegerRange($(Q 'editor.page'), 0, 31);"
 foreach ($k in $settings.Keys | Sort-Object) {
 	$s = $settings[$k]
 	foreach ($v in $s.Vars) {
@@ -154,19 +177,24 @@ Add '}'
 # A press left from an earlier visit would run as the editor opens.
 Add "Cmd($(Q 'vrv.editor.terrain.action 0'));"
 
-# The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15),
-# under the right end of the top bar (EditMenu, 160..874), two rows.
+# The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
+# its frame to 764), under the right end of the top bar (EditMenu,
+# 160..874), three rows of frames 52 x 11.
 $tabs = @(
-	[pscustomobject]@{ Name = 'Sun'; Text = 'Sun'; Page = 11; Window = 'VrvEditorSun'; X = 5; Y = 3 },
-	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 58; Y = 3 },
-	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 5; Y = 15 },
-	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 58; Y = 15 }
+	[pscustomobject]@{ Name = 'Sun'; Text = 'Sun'; Page = 11; Window = 'VrvEditorSun'; X = 2; Y = 1 },
+	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 56; Y = 1 },
+	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 2; Y = 14 },
+	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 56; Y = 14 },
+	[pscustomobject]@{ Name = 'Weather'; Text = 'Weather'; Page = 15; Window = 'VrvEditorWeather'; X = 2; Y = 27 },
+	[pscustomobject]@{ Name = 'Save'; Text = 'AutoSave'; Page = 16; Window = 'VrvEditorSave'; X = 56; Y = 27 }
 )
 if (($tabs | Where-Object Name -eq 'Mirror').Page -ne [int][regex]::Match($terrainHeader, 'kMIRROR_PAGE = (\d+)').Groups[1].Value -or
-	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror and Shape pages differ from the tabs.' }
-Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 27);", "`tColorGroup(`"BACKGROUND`");"
+	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value -or
+	($tabs | Where-Object Name -eq 'Save').Page -ne [int][regex]::Match($terrainHeader, 'kSAVE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror, Shape and Save pages differ from the tabs.' }
+if (($tabs | Where-Object Name -eq 'Weather').Page -ne [int][regex]::Match($header, 'kWEATHER_PAGE = (\d+)').Groups[1].Value) { throw 'EditorEnvironment.h: the Weather page differs from its tab.' }
+Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 40);", "`tColorGroup(`"BACKGROUND`");"
 foreach ($tab in $tabs) {
-	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { Pos($($tab.X), $($tab.Y)); Size(46, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
+	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { $(Frame $tab.X $tab.Y 52 11) Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
 }
 foreach ($tab in $tabs) {
 	Add "`tOnEvent($(Q $tab.Name))", "`t{"
@@ -257,6 +285,52 @@ Note 'AirNote2' 'Fog past View is not drawn.'
 Note 'AirNote3' 'Sliders start at VRV''s values.'
 Add '}'
 
+# The Weather window (T-453): what 2.0.206.10's rain, sprites and stars panels
+# edit and 185 keeps behind console commands only. Every slider's command has
+# its argument count measured in docs/iface/FUNCTIONS.md.
+Window 'VrvEditorWeather'
+Title 'WeatherTitle' 'WEATHER & SKY (VRV)'
+Title 'RainTitle' 'Rain'
+Slider 'RainCut' 'Far %d m' (Var 'rain.cutDist')
+Slider 'RainMin' 'Near %d m' (Var 'rain.minDist')
+Slider 'RainRed' 'Red %d' (Var 'rain.domeColor' 0)
+Slider 'RainGreen' 'Green %d' (Var 'rain.domeColor' 1)
+Slider 'RainBlue' 'Blue %d' (Var 'rain.domeColor' 2)
+$script:y += 4
+Title 'SplatTitle' 'Ground splats'
+Slider 'SplatRed' 'Red %d' (Var 'splat.ground.color' 0)
+Slider 'SplatGreen' 'Green %d' (Var 'splat.ground.color' 1)
+Slider 'SplatBlue' 'Blue %d' (Var 'splat.ground.color' 2)
+$script:y += 4
+Title 'DomeTitle' 'Dome light'
+Slider 'DomeRed' 'Red %d' (Var 'dome.ambient' 0)
+Slider 'DomeGreen' 'Green %d' (Var 'dome.ambient' 1)
+Slider 'DomeBlue' 'Blue %d' (Var 'dome.ambient' 2)
+$script:y += 4
+Title 'ChromeTitle' 'Reflection'
+Slider 'ChromeRed' 'Red %d' (Var 'chrome.color' 0)
+Slider 'ChromeGreen' 'Green %d' (Var 'chrome.color' 1)
+Slider 'ChromeBlue' 'Blue %d' (Var 'chrome.color' 2)
+Slider 'ChromeAlpha' 'Alpha %d' (Var 'chrome.color' 3)
+$script:y += 4
+Title 'SpritesTitle' 'Sky sprites'
+Slider 'SpriteAzim' 'Turn %d deg' (Var 'sprites.azim')
+Slider 'SpriteElev' 'Height %d deg' (Var 'sprites.elev')
+Slider 'SpriteDist' 'Far %d m' (Var 'sprites.distance')
+Slider 'SpriteSize' 'Size %d m' (Var 'sprites.height')
+$script:y += 4
+Title 'StarsTitle' 'Stars and sky'
+Slider 'StarsDist' 'Stars %d m' (Var 'stars.distance')
+Slider 'SkyTiles' 'Sky tiles %d' (Var 'sky.tileSize')
+$script:y += 4
+Note 'WeatherNote1' 'Changes the map at once.'
+Note 'WeatherNote2' 'Sliders start at VRV''s values,'
+Note 'WeatherNote3' 'not the map''s own.'
+Note 'WeatherNote4' 'Rain far/near: the band drawn.'
+Note 'WeatherNote5' 'Sky tiles: texture repeats,'
+Note 'WeatherNote6' '1 is one stretch a side.'
+Add '}'
+
 # The Mirror and Shape windows: their buttons set the action variable, the
 # DLL changes the saved map and restarts it (EditorTerrain.h).
 # A line of text the DLL writes (a string variable).
@@ -269,17 +343,16 @@ function Live([string]$Name, [string]$Var) {
 function Choice([string]$Name, [string]$Text, [string]$Var, $Value = $null) { [pscustomobject]@{ Name = $Name; Text = $Text; Var = (TVar $Var); Value = $Value } }
 function Choices([object[]]$Items) {
 	for ($i = 0; $i -lt $Items.Count; $i++) {
-		$x = if ($i % 2) { 82 } else { 5 }
 		$c = $Items[$i]
 		$kind = if ($null -ne $c.Value) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value($($c.Value));" } else { "Style(`"ROLLOVER`", `"TOGGLE`", `"OUTLINE`");" }
-		Add "`tCreateControl($(Q $c.Name), `"BUTTON`") { Pos($x, $script:y); Size(72, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $c.Text)); $kind Cursor(`"Highlight`"); UseVar($(Q $c.Var)); }"
+		Add "`tCreateControl($(Q $c.Name), `"BUTTON`") { $(Frame (Column $i) $script:y 75 10) Font(`"TINY`"); Text($(Q $c.Text)); $kind Cursor(`"Highlight`"); UseVar($(Q $c.Var)); }"
 		if ($i % 2) { $script:y += 12 }
 	}
 	if ($Items.Count % 2) { $script:y += 12 }
 }
 # One button the window's width.
 function Wide([string]$Name, [string]$Text, [string[]]$Commands) {
-	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Pos(5, $script:y); Size(149, 9); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text($(Q $Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
+	Add "`tCreateControl($(Q $Name), `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text($(Q $Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
 	Add "`tOnEvent($(Q $Name))", "`t{"
 	foreach ($c in $Commands) { Add "`t`tCmd($(Q $c));" }
 	Add "`t}"
@@ -303,6 +376,10 @@ Choices @((Choice 'Lines' 'Mirror lines' 'vrv.editor.sym.mirror' 1), (Choice 'Co
 Slider 'Count' 'Count %d' (TVar 'vrv.editor.sym.count')
 Slider 'Seam' 'Seam at %d deg' (TVar 'vrv.editor.sym.seam')
 Live 'Source' 'vrv.editor.sym.source'
+$script:y += 4
+# The editor's own height brush on every slice as it paints (EditorBrush.h).
+Choices @((Choice 'LiveBrush' 'Live brush' 'vrv.editor.sym.live'))
+Note 'LiveNote' 'Height brush: every slice at once.'
 $script:y += 4
 Title 'SymPresetTitle' 'Presets'
 Buttons @(
@@ -334,7 +411,7 @@ $script:y += 4
 Note 'MirrorHow1' '1. Save with Resave Terrain Yes'
 Note 'MirrorHow2' '   in the folder it opens (addon).'
 Note 'MirrorHow3' '2. Camera over the part to keep.'
-Note 'MirrorHow4' '3. Press; OK restarts the map.'
+Note 'MirrorHow4' '3. Press: the map restarts.'
 Note 'MirrorHow5' '4. Objects: they replace those in'
 Note 'MirrorHow6' '   the other slices. Then Save.'
 Note 'MirrorHow7' 'Lines: 1 halves, 2 quarters ...'
@@ -376,9 +453,69 @@ Note 'ShapeHow8' 'Keep Mirror: Rough stays mirrored.'
 Note 'ShapeHow9' 'Save first (Resave Terrain Yes).'
 Add '}'
 
+Window 'VrvEditorSave'
+Title 'SaveTitle' 'AUTO SAVE & BACKUP (VRV)'
+Note 'SaveNote1' 'Saves incremental copies in addon'
+Note 'SaveNote2' 'without overwriting the main map.'
+$script:y += 2
+Choices @((Choice 'AutoSaveOn' 'Auto save On' 'vrv.editor.autosave.on' 1), (Choice 'AutoSaveOff' 'Auto save Off' 'vrv.editor.autosave.on' 0))
+Slider 'SaveMinutes' 'Every %d min' (TVar 'vrv.editor.autosave.minutes')
+Slider 'SaveKeep' 'Backups %d' (TVar 'vrv.editor.autosave.keep')
+$script:y += 4
+Wide 'BackupNow' 'Save backup now' @(Act 'kBACKUP_NOW')
+Live 'SaveStatus1' 'vrv.editor.terrain.status1'
+Live 'SaveStatus2' 'vrv.editor.terrain.status2'
+$script:y += 4
+Title 'SaveIntervalTitle' 'Interval presets'
+Buttons @(
+	(Item 'Auto1m' '1 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 1')),
+	(Item 'Auto3m' '3 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 3')),
+	(Item 'Auto5m' '5 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 5')),
+	(Item 'Auto10m' '10 min' @('vrv.editor.autosave.on 1', 'vrv.editor.autosave.minutes 10'))
+)
+$script:y += 4
+Title 'SaveKeepTitle' 'Backup incrementals'
+Buttons @(
+	(Item 'Keep3' '3 versions' @('vrv.editor.autosave.keep 3')),
+	(Item 'Keep5' '5 versions' @('vrv.editor.autosave.keep 5')),
+	(Item 'Keep10' '10 versions' @('vrv.editor.autosave.keep 10')),
+	(Item 'Keep20' '20 versions' @('vrv.editor.autosave.keep 20'))
+)
+$script:y += 4
+Note 'SaveHow1' 'Writes <map>_autosave_01..20 in'
+Note 'SaveHow2' 'your addon folder (.bzn, .ter,'
+Note 'SaveHow3' '.trn, .sky, .wat, .inf).'
+Note 'SaveHow4' 'Your original map files are never'
+Note 'SaveHow5' 'overwritten by auto-save or'
+Note 'SaveHow6' 'Save backup now.'
+Note 'SaveHow7' 'When all slots fill, the oldest'
+Note 'SaveHow8' 'incremental slot is reused next.'
+$script:y += 4
+Title 'SaveWhereTitle' 'WHERE TO SAVE & WHY'
+Note 'SaveWhere1' 'Saved to profile addon:'
+Note 'SaveWhere2' 'Documents/My Games/BZCC/'
+Note 'SaveWhere3' 'VRV/addon/Maps/<map>/'
+Note 'SaveWhere4' 'Engine only scans addon.'
+Note 'SaveWhere5' 'Do NOT move outside addon'
+Note 'SaveWhere6' 'or missing file error shows'
+$script:y += 4
+Title 'SaveFixTitle' 'HOW TO AVOID LOAD ERRORS'
+Note 'SaveFix1' '1. Keep companions together'
+Note 'SaveFix2' '   .bzn .ter .trn .sky .wat'
+Note 'SaveFix3' '2. Resave Terrain: Yes'
+Note 'SaveFix4' '3. Menus need <map>.inf'
+Add '}'
+
+# The live brush's line, under the Height, Color or Texture page's window
+# (0, 65, 160 x 425; Texture 140 wide) while the brush paints every slice;
+# the DLL shows and hides it.
+Add 'CreateControl("VrvEditorLive", "WINDOW")', '{', "`tPos(0, 492);", "`tSize(160, 13);", "`tColorGroup(`"BACKGROUND`");"
+Add "`tCreateControl(`"LiveLine`", `"STATIC`") { Pos(5, 2); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $liveVar)); Style(`"TRANSPARENT`"); }"
+Add '}'
+
 $text = ($lines -join "`r`n") + "`r`n"
 foreach ($c in $text.ToCharArray()) { if ([int]$c -gt 126) { throw "vrv_editor_env.cfg has a non-ASCII character: the game reads ANSI." } }
 $open = ([regex]::Matches($text, '\{')).Count; $close = ([regex]::Matches($text, '\}')).Count
 if ($open -ne $close) { throw "vrv_editor_env.cfg has unbalanced braces ($open/$close)." }
 [IO.File]::WriteAllText((Join-Path $OutDir 'vrv_editor_env.cfg'), $text, [Text.Encoding]::ASCII)
-Write-Host "Editor Sun, Light & Fog, Mirror and Shape windows written to $OutDir"
+Write-Host "Editor Sun, Light & Fog, Weather, Mirror and Shape windows written to $OutDir"

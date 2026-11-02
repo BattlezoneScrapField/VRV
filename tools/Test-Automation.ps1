@@ -1,6 +1,6 @@
 <# Executes production AutoBuild, Auto Pod and IA mirror-color decisions. #>
 [CmdletBinding()]
-param([string[]]$AipSource,[string]$OrdersSource,[string]$RestoreSource)
+param([string[]]$AipSource,[string]$OrdersSource,[string]$RestoreSource,[string]$CpuSource)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $vcvars=$env:VCVARS
@@ -29,7 +29,8 @@ try {
         $impl+="`n"+(Method $orders $signature)
     }
     [IO.File]::WriteAllText((Join-Path $work 'automation_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
-    $cpu=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/CpuDirector.cpp'))
+    $cpuPath=if($CpuSource) {(Resolve-Path -LiteralPath $CpuSource).Path} else {Join-Path $repo 'src/shared/CpuDirector.cpp'}
+    $cpu=[IO.File]::ReadAllText($cpuPath)
     [IO.File]::WriteAllText((Join-Path $work 'team_colors_impl.inc'),(Method $cpu 'void CpuDirector::ApplyInstantTeamColors('),[Text.UTF8Encoding]::new($false))
     $restorePath=if($RestoreSource) {(Resolve-Path -LiteralPath $RestoreSource).Path} else {Join-Path $repo 'src/shared/PlayerRestore.cpp'}
     $restore=[IO.File]::ReadAllText($restorePath)
@@ -52,12 +53,14 @@ struct Matrix {float values[16];};
         $shared=Join-Path $repo 'src/shared'
         $exe=Join-Path $work "$name.exe"
         $runner=Join-Path $work 'build.cmd'
-        $optimization=if($name -eq 'BaseLayoutTests') {'/O2'} else {''}
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 /MT $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/$name.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        $optimizations=if($name -eq 'TeamColorTests') {@('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')} elseif($name -eq 'BaseLayoutTests') {@('/O2 /MT')} else {@('/MT')}
+        foreach($optimization in $optimizations) {
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 $optimization /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/$name.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE) {throw "$name did not compile."}
         if($name -eq 'BaseLayoutTests' -and $AipSource) { & $exe @AipSource } else { & $exe }
         if($LASTEXITCODE) {throw "$name failed."}
+        }
     }
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-automation-*') {throw 'Unexpected fixture cleanup path.'}

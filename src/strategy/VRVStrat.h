@@ -5,6 +5,8 @@
 #include "../shared/CpuDirector.h"
 #include "../shared/PlayerRestore.h"
 #include "../shared/MpiProbe.h"
+#include <set>
+#include <string>
 #include <vector>
 
 // ST Capture: capturegoal1..16.
@@ -198,6 +200,8 @@ public:
 
 	// ivar50 (player friendly fire) and ivar120 (respawn invulnerability).
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
+	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
+	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
 	// A respawned pilot who fires loses the ivar120 invulnerability.
 	virtual void PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 
@@ -219,6 +223,9 @@ private:
 
 	// ivar120: a new empty ship cannot be hurt until someone gets in.
 	void NoteEmptyShip(Handle h);
+
+	// Safe team race lookup with offline/instant fallbacks (never returns 0).
+	char GetTeamRaceSafe(int Team);
 
 	// Given a race identifier, get the recycler ODF back
 	const char *GetInitialRecyclerODF(char Race);
@@ -285,6 +292,13 @@ private:
 	struct BoardingObservation { Handle pilot=0,craft=0; int checkTurn=0; };
 	BoardingObservation m_BoardingObservation[8]; // Local diagnostics, never serialized.
 	int m_BoardingObserved=0;
+	// Chillzone ([VRV] chill in the map's .inf, ChillzoneHost.h, T-493): a
+	// friendly free-for-all. Read from the map's .inf, never saved.
+	bool m_ChillKnown=false, m_Chill=false, m_ChillAllied=false;
+	float m_ChillX=0.0f, m_ChillZ=0.0f;
+	std::set<int> m_ChillHostile;
+	void KnowChill(void);
+	void ApplyChillAllies(void);
 }; // end of 'class Strategy02'
 
 #endif // STRATEGY_02_H__

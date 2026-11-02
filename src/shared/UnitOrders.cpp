@@ -14,12 +14,24 @@
 #include "TargetHud.h"
 #include "MotionTrace.h"
 #include "EngineCommandInput.h"
+#include "EngineCommandCaption.h"
 #include "CommandMarker.h"
 #include "EngineOrderStream.h"
 #include "RecyclerDeploy.h"
 #include "EditorWheel.h"
 #include "EditorEnvironment.h"
 #include "EditorTerrainHost.h"
+#include "EditorBrushHost.h"
+#include "HudTunerHost.h"
+#include "HudBoxesHost.h"
+#include "HitmarkerHost.h"
+#include "AnnouncerHost.h"
+#include "KillfeedHost.h"
+#include "CrosshairHost.h"
+#include "ExtrasHost.h"
+#include "GamePrefsHost.h"
+#include "SatelliteRtsHost.h"
+#include "ComBunkerToggle.h"
 
 #include <AiCmds.h>
 
@@ -152,6 +164,10 @@ static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "scri
 // each a switch of its own, as the owner types them in the console.
 static const char *const kTEST_CHEATS[5] = { "game.cheat bzbody", "game.cheat bztnt", "game.cheat bzfree", "game.cheat bzradar", "game.cheat bzeditor" };
 static const int kVK_COMMA = 0xBC;
+static const int kVK_PERIOD = 0xBE; // Ctrl+.: the HUD layout panel (HudTunerHost.h)
+// The HUD layout panel's keys while it shows.
+static const int kVK_LEFT = 0x25, kVK_UP = 0x26, kVK_RIGHT = 0x27, kVK_DOWN = 0x28, kVK_RETURN = 0x0D, kVK_BACK = 0x08;
+static const int kVK_PRIOR = 0x21, kVK_NEXT = 0x22; // Page Up and Page Down: its pages
 static const int kVK_SHIFT = 0x10;
 static const int kVK_CONTROL = 0x11;
 static const float kCTRL_NAV_SECONDS = 4.0f;
@@ -204,6 +220,7 @@ static const int kTAIL_TAG22 = 0x4D544E48; // HNTM: native MPI input and per-tea
 static const int kTAIL_TAG23 = 0x4E544E48; // HNTN: scoped team rules and MPI damage difficulty.
 static const int kTAIL_TAG24 = 0x4F544E48; // HNTO: Secure Pools Nav settings after the unchanged HNTN prefix.
 static const int kTAIL_TAG25 = 0x50544E48; // HNTP: scoped scout ownership and forced movement windows.
+static const int kTAIL_TAG26 = 0x51544E48; // HNTQ: Satellite RTS waypoint queues and non-destructive control groups.
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
 // scavenger that is at least this healthy; pools this close to an enemy
@@ -529,7 +546,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.escape.pages.ready") != 1)
 		{
-			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.opengame","script.vrv.escape.defaults"})
+			for(const auto* command:{"script.vrv.escape.openorders","script.vrv.escape.openheal","script.vrv.escape.openaces","script.vrv.escape.openscreen","script.vrv.escape.openjet","script.vrv.escape.openkeys","script.vrv.escape.opencrosshair","script.vrv.escape.openextras","script.vrv.escape.openprefs","script.vrv.escape.opengame","script.vrv.escape.defaults"})
 				IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.escape.pages.ready",1);
 		}
@@ -574,6 +591,15 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		}
 		return true;
 	}
+	if(CRC==CalcCRC("script.vrv.escape.openprefs"))
+	{
+		// "Ctrl+. menu >>" on VRV Screen (T-507): the menu closes as its
+		// Resume does, then the Ctrl+. panel shows (HudTunerHost.h).
+		vrv::hudtune::ShowAfterEscape();
+		IFace_ConsoleCmd("mission.resume");
+		VrvLog("Escape: the Ctrl+. panel shows once the menu has closed");
+		return true;
+	}
 	int page=-1;
 	if(CRC==CalcCRC("script.vrv.escape.openaces")) page=0;
 	if(CRC==CalcCRC("script.vrv.escape.openorders")) page=1;
@@ -581,11 +607,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC==CalcCRC("script.vrv.escape.opengame")) page=3;
 	if(CRC==CalcCRC("script.vrv.escape.openscreen")) page=4;
 	if(CRC==CalcCRC("script.vrv.escape.openjet")) page=5;
+	if(CRC==CalcCRC("script.vrv.escape.openkeys")) page=6;
+	if(CRC==CalcCRC("script.vrv.escape.opencrosshair")) page=7;
+	if(CRC==CalcCRC("script.vrv.escape.openextras")) page=8;
 	const bool defaults=CRC==CalcCRC("script.vrv.escape.defaults");
 	if(page>=0 || defaults)
 	{
 		if(!m_HealVars) return true;
-		if(page!=3 && !CanUseTacticalInput())
+		if(page!=3 && page!=6 && page!=7 && page!=8 && !CanUseTacticalInput())
 		{
 			ShowVrvMessage("VRV command transport is unavailable for this engine.");
 			return true;
@@ -599,7 +628,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		}
 		VrvLog("Escape: page %d opens (tab %d, network %d, entered %d)",page,IFace_GetInteger("options.page"),
 			IsNetworkOn()?1:0,IFace_GetInteger("options.entered"));
-		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|NoPauseGame","|VrvEscapeNetwork","|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("vrv.escape.observedopen",1);
 		IFace_SetInteger("vrv.escape.tabseen",IFace_GetInteger("options.page"));
 		IFace_SetInteger("vrv.escape.custom",page==3?-1:page);
@@ -611,6 +640,9 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		else if(page==0) IFace_Activate("|VrvEscapeHover");
 		else if(page==4) IFace_Activate("|VrvEscapeScreen");
 		else if(page==5) IFace_Activate("|VrvEscapeJet");
+		else if(page==6) IFace_Activate("|VrvEscapeKeys");
+		else if(page==7) IFace_Activate("|VrvEscapeCrosshair");
+		else if(page==8) IFace_Activate("|VrvEscapeExtras");
 		else IFace_Activate(page==1?"|VrvEscapeOrders":"|VrvEscapeHeal");
 		return true;
 	}
@@ -618,6 +650,13 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.key0")) { UpdateCommandPanel(); VrvLog("Tactical command: key0, panel kind %d", m_AutoBuildPanelKind); ToggleImmediateBuild(); return true; }
 	if(CRC == CalcCRC("script.vrv.tactical.key4")) {
+		UpdateCommandPanel();
+		if (vrv::satrts::IsSatelliteActive()) {
+			vrv::satrts::ExitSatellite();
+			return true;
+		}
+		// This event belongs to a command row (including native production,
+		// Hold and squad members). Bare field entry is sampled separately.
 		if(!NativeCommandKey(4)) IFace_ConsoleCmd("control.command.item4.trigger");
 		return true;
 	}
@@ -668,14 +707,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	{
 		VrvLog("Escape: leave (entered %d, page %d, custom %d)",IFace_GetInteger("options.entered"),
 			IFace_GetInteger("options.page"),IFace_GetInteger("vrv.escape.custom"));
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		FlushOptions(); return true;
 	}
 	// Native MPI always enters on Game. Do not apply an Instant Action
 	// landing preference on top of that native window.
 	if(IsNetworkOn())
 	{
-		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover"}) IFace_Deactivate(name);
+		for(const auto* name:{"|EscapePlay","|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover"}) IFace_Deactivate(name);
 		IFace_SetInteger("options.page",4);
 		IFace_Activate("|NoPauseGame"); IFace_Activate("|VrvEscapeNetwork");
 		return true;
@@ -703,7 +742,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			return true;
 		}
 	}
-	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeJet"); IFace_Deactivate("|VrvEscapeHover");
+	IFace_Deactivate("|VrvEscapeOrders"); IFace_Deactivate("|VrvEscapeHeal"); IFace_Deactivate("|VrvEscapeScreen"); IFace_Deactivate("|VrvEscapeJet"); IFace_Deactivate("|VrvEscapeKeys"); IFace_Deactivate("|VrvEscapeCrosshair"); IFace_Deactivate("|VrvEscapeExtras"); IFace_Deactivate("|VrvEscapeHover");
 	if(mode==0)
 	{
 		IFace_Activate("|EscapePlay"); IFace_Activate("|VrvEscapeAces");
@@ -717,10 +756,10 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	return true;
 }
 
-// The editor's Sun and Light & Fog windows (EditorEnvironment.h, local games):
-// only the window of the page VRV's tab chose shows, and each change of their
-// sliders goes to the engine as its command. VRV's variables exist once its
-// tabs do (vrv_editor_env.cfg), so nothing is read before.
+// The editor's Sun, Light & Fog and Weather windows (EditorEnvironment.h,
+// local games): only the window of the page VRV's tab chose shows, and each
+// change of their sliders goes to the engine as its command. VRV's variables
+// exist once its tabs do (vrv_editor_env.cfg), so nothing is read before.
 static vrv::editorenv::State s_EditorEnv;
 static int s_EditorEnvSent;
 static void EditorEnvironment(bool editorOpen)
@@ -729,7 +768,7 @@ static void EditorEnvironment(bool editorOpen)
 	if(!editorOpen || !IFace_IsActive(kTABS + 1))
 	{
 		// A dragged slider sends a command a tick: one line for the whole visit.
-		if(s_EditorEnvSent) VrvLog("Editor: %d sun and fog commands sent", s_EditorEnvSent);
+		if(s_EditorEnvSent) VrvLog("Editor: %d editor commands sent", s_EditorEnvSent);
 		s_EditorEnvSent = 0;
 		Reset(s_EditorEnv);
 		return;
@@ -737,8 +776,9 @@ static void EditorEnvironment(bool editorOpen)
 	const int page = IFace_GetInteger("editor.page");
 	if(page != kSUN_PAGE && IFace_IsActive(kSUN_WINDOW + 1)) IFace_Deactivate(kSUN_WINDOW);
 	if(page != kAIR_PAGE && IFace_IsActive(kAIR_WINDOW + 1)) IFace_Deactivate(kAIR_WINDOW);
+	if(page != kWEATHER_PAGE && IFace_IsActive(kWEATHER_WINDOW + 1)) IFace_Deactivate(kWEATHER_WINDOW);
 	Step(s_EditorEnv, [](const char *name) { return IFace_GetInteger(name); },
-		[](const char *line) { IFace_ConsoleCmd(line); if(!s_EditorEnvSent++) VrvLog("Editor: first sun or fog change: %s", line); });
+		[](const char *line) { IFace_ConsoleCmd(line); if(!s_EditorEnvSent++) VrvLog("Editor: first change: %s", line); });
 }
 
 // Native escape handlers may already be cached when a mission DLL loads.
@@ -766,7 +806,7 @@ void UnitOrders::RefreshEscape(void)
 	if((!open && wasOpen) || (open && (!wasOpen || tab!=IFace_GetInteger("vrv.escape.tabseen") || nativeReturned)))
 	{
 		VrvLog("Escape UI: open %d, tab %d, previous custom %d",open?1:0,tab,custom);
-		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
+		for(const auto* name:{"|VrvEscapeAces","|VrvEscapeOrders","|VrvEscapeHeal","|VrvEscapeScreen","|VrvEscapeJet","|VrvEscapeKeys","|VrvEscapeCrosshair","|VrvEscapeExtras","|VrvEscapeHover","|VrvEscapeNetwork"}) IFace_Deactivate(name);
 		custom=-1;
 		IFace_SetInteger("vrv.escape.custom",-1);
 		IFace_SetInteger("vrv.escape.observedopen",open?1:0);
@@ -785,11 +825,39 @@ void UnitOrders::RefreshEscape(void)
 	}
 	if((m_TargetHud == 1) && (open || !IFace_IsActive("StatusPanel")))
 	{
-		IFace_Deactivate("|VrvTargetHud");
+		IFace_Deactivate((std::string("|") + TargetHudRoot()).c_str());
 		m_TargetHud = -1;
 	}
 	JetKeys(open);
 	if(!IsNetworkOn()) { TestCheats(); EditorKey(); }
+	// Ctrl+. and the panel's keys: the HUD layout panel, network games too
+	// (it changes this machine's display only).
+	{
+		const bool front = GameWindowForeground();
+		const auto held = [front](int key) { return front && (JetKeyState(key) & 0x8000) != 0; };
+		vrv::hudtune::Keys keys = {};
+		keys.toggle = held(kVK_CONTROL) && held(kVK_PERIOD);
+		keys.up = held(kVK_UP);
+		keys.down = held(kVK_DOWN);
+		keys.left = held(kVK_LEFT);
+		keys.right = held(kVK_RIGHT);
+		keys.enter = held(kVK_RETURN);
+		keys.back = held(kVK_BACK);
+		keys.pageUp = held(kVK_PRIOR);
+		keys.pageDown = held(kVK_NEXT);
+		vrv::hudtune::Update(keys);
+	}
+	// The objective box's and the scoreboard's switches for the next start (HudBoxes.h).
+	vrv::hudboxes::Update();
+	// The hitmarker: a mark outlives its turn, its settings' files and the
+	// menu's hiding (Hitmarker.h).
+	vrv::hitmarker::Update();
+	vrv::announcer::Update();
+	vrv::killfeed::Update();
+	// The crosshair pack for the next start (Crosshair.h).
+	vrv::crosshair::Update();
+	// And the extras (Extras.h).
+	vrv::extras::Update();
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	vrv::editorwheel::Update(editing);
@@ -811,13 +879,29 @@ void UnitOrders::RefreshEscape(void)
 
 UnitOrders::~UnitOrders(void)
 {
+	vrv::killfeed::Release();
+	vrv::announcer::Release();
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
+	vrv::editorbrush::Release(); // The editor's brush call as it was (EditorBrushHost.h).
 }
 
 void UnitOrders::Init(void)
 {
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
 	PersistMenuPreferences(); // The engine can reuse the mission object for a new game.
+	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
+	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
+	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
+	vrv::hitmarker::Begin(); // The hitmarker and its window (Hitmarker.h).
+	vrv::announcer::Begin();
+	vrv::killfeed::Begin();
+	vrv::extras::Begin(); // And the extras (Extras.h).
+	vrv::satrts::SetPreferenceReader(&vrv::gameprefs::LiveValue);
+	m_Waypoints.Reset();
+	m_LastFpsSelectionCount = 0;
+	memset(m_LastFpsSelection, 0, sizeof(m_LastFpsSelection));
+	m_FpsWaypointKeyDown = false;
+	if(GetCurWorld() == 0) vrv::satrts::Groups().Reset();
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
@@ -868,11 +952,14 @@ void UnitOrders::Init(void)
 	m_HuntMode = HuntTactics::ADAPTIVE;
 	m_DefendDeepness = 100;
 	m_ApcWaitSeconds = kAPC_WAIT_DEFAULT;
+	m_LeaveNewUnits = false;
 	m_PodHintOn = false;
 	m_PodHint = 0;
 	m_PodHintName[0] = '\0';
 	m_NativeFollowSequence = m_NativeFollowFrames = 0;
 	m_Hunt.Init();
+	m_Waypoints.Reset();
+	if(GetCurWorld()==0) vrv::satrts::Groups().Reset();
 	m_OptionsTurn = 0;
 	m_OptionsSeen = m_Tail.settings;
 	memset(&m_Build, 0, sizeof(m_Build));
@@ -1141,6 +1228,26 @@ void UnitOrders::UpdateScav(int s, int TPS)
 		SetCommand(scav, CMD_HUNT, kPLAYER_PRIORITY);
 	}
 #endif
+	// A manual Satellite task owns the scavenger: an old pool job is off and
+	// none of its deploy steps may pull the craft off the player's route.
+	if(m_Waypoints.HasActiveQueue(scav))
+	{
+		if(m_Tail.scavAuto[s] == SCAV_REPAIR)
+		{
+			// The ScavAutonomy pass skips a queued scavenger, so a repair trip
+			// that began before the order has to be dropped here.
+			VrvLog("Scavenger autonomy: scavenger %d got a manual Satellite order on its repair trip", scav);
+			m_Tail.scavAuto[s] = SCAV_NONE;
+			m_Tail.scavResumePool[s] = -1;
+		}
+		if(m_ScavPool[s] >= 0)
+		{
+			VrvLog("Find Pool: scavenger %d got a manual Satellite order, job off", scav);
+			m_ScavPool[s] = -1;
+			m_Tail.scavAuto[s] = SCAV_NONE;
+		}
+		return;
+	}
 
 	char objClass[64];
 	objClass[0] = '\0';
@@ -1242,7 +1349,7 @@ void UnitOrders::AssignPools(void)
 	for(int s = 0; s < m_NumScavs; ++s)
 	{
 		const Handle scav = m_Scav[s];
-		if((scav == 0) || !IsAround(scav) || (GetCurrentCommand(scav) != CMD_HUNT))
+		if((scav == 0) || !IsAround(scav) || m_Waypoints.HasActiveQueue(scav) || (GetCurrentCommand(scav) != CMD_HUNT))
 			continue;
 		char objClass[64] = "";
 		GetObjInfo(scav, Get_GOClass, objClass);
@@ -1302,6 +1409,7 @@ void UnitOrders::AssignPools(void)
 void UnitOrders::UpdateFighter(int f, int TPS)
 {
 	const Handle h = m_Fighter[f];
+
 	const int command = GetCurrentCommand(h);
 	if((m_FighterInGoto[f] == kGOTO_FIGHTING) && UpdateFighterFight(f, command, TPS))
 		return;
@@ -1373,6 +1481,7 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 {
 	const Handle h = m_Fighter[f];
+
 	if(Command == CMD_GO)
 	{
 		m_FighterInGoto[f] = 0;
@@ -1441,6 +1550,7 @@ bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 void UnitOrders::ResumeGoto(int f)
 {
 	const Handle h = m_Fighter[f];
+
 	Vector pos;
 	GetPosition(h, pos);
 	// Go To Nav: back to the nav, wherever it is now.
@@ -1530,7 +1640,7 @@ static bool IncompatibleHuntSelection(int Team)
 
 int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int Mode, int TPS, int RepairPercent)
 {
-	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || Mode < HuntTactics::CHAOS || Mode > HuntTactics::ADAPTIVE ||
+	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || Mode < HuntTactics::CHAOS || Mode > HuntTactics::DESTROY ||
 		TPS <= 0 || RepairPercent < kREPAIR_PERCENT_MIN || RepairPercent > kREPAIR_PERCENT_MAX)
 		return 0;
 	// Validate the entire snapshot before HuntTactics cancels an existing job.
@@ -1544,6 +1654,7 @@ int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int M
 		GetObjInfo(h, Get_GOClass, cls);
 		if(!IsFighterClass(cls)) return 0;
 	}
+	for(Handle h : Units) m_Waypoints.RemoveUnit(h);
 	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, RepairPercent, &m_Heal);
 }
 
@@ -1554,7 +1665,9 @@ int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int
 	int started = 0;
 	for(Handle h : Units)
 	{
-		m_Hunt.Cancel(h);
+		m_Waypoints.RemoveUnit(h);
+		m_Waypoints.RemoveUnit(h);
+	m_Hunt.Cancel(h);
 		if(IsTurretCraft(h) ? m_Defense.StartBaseTurret(h,Deepness) : m_Defense.StartDefend(h)) ++started;
 	}
 	return started;
@@ -1577,6 +1690,7 @@ int UnitOrders::StartSecureOrder(int Team, const std::vector<Handle> &Units, int
 		else combat.push_back(h);
 	}
 	m_Defense.SetSecureMode(Team, Mode);
+	for(Handle h : Units) m_Waypoints.RemoveUnit(h);
 	for(Handle h : combat) m_Hunt.Cancel(h);
 	int previousShare = m_Defense.GetTurretSecureShare();
 	if(previousShare < kTURRET_SECURE_SHARE_MIN || previousShare > kTURRET_SECURE_SHARE_MAX)
@@ -1765,7 +1879,7 @@ static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int 
 	if(Menu && Key >= 6 && Key <= 8)
 	{
 		const int mode=IFace_GetInteger(Key==8?kOPT_SECURE_MODE_VAR:Key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
-		if(Key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=2)) command.mode=mode;
+		if(Key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=(Key==6?HuntTactics::DESTROY:UnitDefense::SECURE_AGGRESSIVE))) command.mode=mode;
 		const int repair=IFace_GetInteger(kOPT_REPAIR_VAR), share=IFace_GetInteger(Key==6?kOPT_TURRET_DEFEND_SHARE_VAR:kOPT_TURRET_SECURE_SHARE_VAR);
 		if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
 		if(share>=10 && share<=100) command.share=share;
@@ -1831,6 +1945,7 @@ int UnitOrders::StartFollowOrder(int Team, const std::vector<Handle> &Units)
 	const Handle h=Units[0], player=GetPlayerHandle(Team);
 	if(!player || !IsAround(player) || !IsAlive2(player) || !IsAround(h) || !IsAlive2(h) ||
 		IsPlayer(h) || GetTeamNum(h)!=Team || !IsCraftButNotPerson(h)) return 0;
+	m_Waypoints.RemoveUnit(h);
 	m_Hunt.Cancel(h);
 	m_Defense.Cancel(h);
 	Follow(h,player,kPLAYER_PRIORITY);
@@ -1876,6 +1991,14 @@ static void CloseTacticalMenu(std::uint64_t ExpectedEpoch)
 	MenuCloseEpoch()=vrv::input::PanelEpoch();
 }
 
+// AutoDeploy waits two turns (T-488). On the turn of the press the engine
+// still settles the panel's own order for the selected recycler: a deploy
+// given then was gone at once (its command 0 on every later turn, seen in
+// play), one given two turns later held (command 10, CMD_DEPLOY). Not saved:
+// a game saved inside those two turns loses the press.
+struct PendingDeploy { int team; std::vector<Handle> units; int turn; };
+static std::vector<PendingDeploy> &PendingDeploys() { static std::vector<PendingDeploy> pending; return pending; }
+
 static void FlushTacticalMenuClose(void)
 {
 	if(!MenuCloseRequest()) return;
@@ -1888,6 +2011,7 @@ void UnitOrders::ClearTacticalInput(bool InterfaceReady)
 	vrv::orders::localInput={};
 	vrv::orders::localInput.ctrlDown=(JetKeyState(0x11)&0x8000)!=0;
 	SoloTacticalQueue().clear();
+	PendingDeploys().clear();
 	PublishedTacticalCommands().clear();
 	PublishedPodReady()=false;
 	vrv::input::TakeQueuedKeys();
@@ -1960,6 +2084,7 @@ void UnitOrders::PollForcedGoto()
 	const bool edge=down && !vrv::orders::localInput.ctrlDown;
 	vrv::orders::localInput.ctrlDown=down;
 	const bool explicitForce=IFace_GetInteger(kFORCE_GOTO_VAR)!=0;
+	if(explicitForce && (JetKeyState(0x10)&0x8000)!=0 && !vrv::satrts::IsSatelliteActive()) return;
 	IFace_SetInteger(kFORCE_GOTO_VAR,0);
 	if((!edge && !explicitForce) || !GameWindowForeground() || IFace_GetInteger("options.entered")) return;
 	std::vector<int> words={5,explicitForce?0:1,0};
@@ -2062,6 +2187,23 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 	}
 }
 
+void UnitOrders::IssueAutoDeploys()
+{
+	auto &pending = PendingDeploys();
+	for(size_t i = 0; i < pending.size();)
+	{
+		if(m_TurnCounter < pending[i].turn) { ++i; continue; }
+		const PendingDeploy d = pending[i];
+		pending.erase(pending.begin() + i);
+		const int ordered = vrv::recycler::Request(d.team, d.units);
+		VrvLog("AutoDeploy: team %d, %d of %d recycler(s) ordered to deploy", d.team, ordered, static_cast<int>(d.units.size()));
+		// The recycler answers as to its own Deploy ([CraftClass] user1Msg,
+		// "Deploying underway"): an order from the mission plays no report.
+		char cfg[64] = "", wav[64] = "";
+		if(ordered > 0 && d.team == GetLocalPlayerTeamNumber() && GetObjInfo(d.units[0], Get_CFG, cfg) && cfg[0] &&
+			GetODFStringInherited(cfg, "CraftClass", "user1Msg", wav, sizeof(wav)) && wav[0]) AudioMessage(wav);
+	}
+}
 void UnitOrders::ApplyTacticalInput(int TPS)
 {
 	if(GetCurWorld() != 0) return;
@@ -2121,6 +2263,7 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 			ShowVrvMessage("Defend: no eligible unit or safe perimeter position; previous orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
 	}
+	IssueAutoDeploys();
 	const int localTeam=GetLocalPlayerTeamNumber();
 	const bool validTeam=localTeam>0 && localTeam<MAX_TEAMS;
 	PublishedPodTeam()=network && validTeam?m_NetworkAuto[localTeam].podTeam:m_Tail.podTeam;PublishedPodReady()=true;
@@ -2194,6 +2337,12 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 		const auto& w=message.words;
 		const int team=message.team;
 		if(team<=0 || team>=MAX_TEAMS || w.empty()) continue;
+		if(w[0]==vrv::satrts::WaypointPlanner::kNetTag) {
+			vrv::satrts::WaypointPlanner::NetPacket pkt{};
+			if(vrv::satrts::WaypointPlanner::DecodeNetPacket(w.data(),w.size(),pkt))
+				ApplyWaypointNetPacket(team,pkt);
+			continue;
+		}
 		if(w[0]==5) {
 			if(w.size()<4 || (w[1]!=0 && w[1]!=1) || w[2]<1 || w[2]>MAX_FIGHTERS || w.size()!=size_t(3+w[2])) continue;
 			std::vector<int> fighters;std::set<int> seen;bool valid=true;
@@ -2443,14 +2592,10 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	char nativeSix[80]="";
 	IFace_GetString("control.command.item6.text",nativeSix,sizeof(nativeSix));
 	const bool nativeSixVisible=IFace_IsVisible("|CommandPanel.Command6");
-	// Native PressCommand6 already uses our tactical key adapter. Reuse a
-	// correctly labelled native row instead of drawing a second copy over it.
 	const bool nativeHunt=nativeSixVisible && _stricmp(nativeSix,"Hunt")==0;
 	const bool nativeTurret=nativeSixVisible && _stricmp(nativeSix,"Defend Pools")==0;
 	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Heal All")==0;
 	const bool nativeScav=nativeSixVisible && _stricmp(nativeSix,"Find Pool")==0;
-	// The Workshop item's APCs have no native row 6 (see UpdateCommandPanel's
-	// role 64): VRV draws "Air Raid" so the player sees the order exists.
 	const bool nativeApc=nativeSixVisible && _stricmp(nativeSix,"Air Raid")==0;
 	const bool huntOffered=(mode & 1)!=0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam);
 	const bool roleOffered=(mode & 120)!=0;
@@ -2458,6 +2603,19 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		huntOffered && !nativeHunt,
 		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav,
 		(mode & 64) != 0 && !nativeApc };
+	// A mismatched native caption is still visible under the fallback. Hide
+	// only that label while our tactical row owns it; native variables and
+	// command dispatch remain untouched. Restore it for native/submenu rows.
+	static bool sixTextOwned=false;
+	const char* sixText="|CommandPanel.Command6.Item.Text";
+	const bool customSix=shows[4] || shows[5] || shows[6] || shows[7] || shows[8];
+	vrv::caption::nativeSix.SetHidden(customSix);
+	if(customSix) {
+		if(IFace_IsActive(sixText)) {IFace_Deactivate(sixText);sixTextOwned=true;}
+	} else if(sixTextOwned && nativeSixVisible) {
+		if(!IFace_IsActive(sixText)) IFace_Activate(sixText);
+		sixTextOwned=false;
+	}
 	for(int i = 0; i < 9; ++i)
 	{
 		const bool show = shows[i];
@@ -2466,6 +2624,18 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(IFace_IsActive(names[i]) == show) continue;
 		if(show) IFace_Activate(names[i]);
 		else IFace_Deactivate(names[i]);
+	}
+	// A native row already paints its key and translucent backdrop. Keep the
+	// custom caption, but paint its decoration only for a standalone fallback.
+	// Custom roots are activated above; reconcile children afterwards because
+	// root activation recursively enables them, including on panel recreation.
+	for(int i=4;i<9;++i) if(shows[i]) {
+		const bool standalone=!nativeSixVisible;
+		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"}) {
+			char child[80];sprintf_s(child,"%s%s",names[i],part);
+			if(IFace_IsActive(child)==standalone) continue;
+			if(standalone) IFace_Activate(child);else IFace_Deactivate(child);
+		}
 	}
 	const bool immediateOn=m_HealVars && m_AutoBuildPanelKind && IFace_GetInteger(m_AutoBuildPanelKind==1?
 		"vrv.orders.immediaterecycler":"vrv.orders.immediatefactory")==1;
@@ -2603,7 +2773,7 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 		if(vrv::orders::teamRules[Team].ready) vrv::orders::teamRules[Team].values[21]=TurretShare;
 		else m_Defense.SetTurretDefendShare(TurretShare);
 	}
-	for(Handle h : Units) { m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }
+	for(Handle h : Units) { m_Waypoints.RemoveUnit(h); m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }
 	return (int)Units.size();
 }
 
@@ -2618,7 +2788,10 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
 	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
 	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
-	case VrvOrders::AutoDeploy: return vrv::recycler::Request(Command.team,Command.units);
+	case VrvOrders::AutoDeploy:
+		if(!vrv::recycler::Eligible(Command.team,Command.units) || PendingDeploys().size()>=16) return 0;
+		PendingDeploys().push_back({Command.team,Command.units,m_TurnCounter+2});
+		return static_cast<int>(Command.units.size());
 	default: return 0;
 	}
 }
@@ -2649,6 +2822,7 @@ void UnitOrders::Execute(int TPS)
 		// Producer and tactical keys all use their pre-dispatch snapshot.
 	}
 	ApplyTacticalInput(TPS);
+	ProcessSatelliteWaypoints(TPS);
 	// The native UI timer owns the shared command rows. Simulation worlds
 	// have different selection flags and cannot repaint that local panel.
 	if(localAutomation) UpdateCommandPanel(false);
@@ -2662,7 +2836,7 @@ void UnitOrders::Execute(int TPS)
 			IFace_SetInteger(kHUNT_VAR, 0);
 			PanelKey(6, TPS);
 		}
-		if(localInputs && (IFace_GetInteger(kFORCE_GOTO_VAR) != 0))
+		if(localInputs && (IFace_GetInteger(kFORCE_GOTO_VAR) != 0) && ((JetKeyState(0x10) & 0x8000) == 0))
 		{
 			IFace_SetInteger(kFORCE_GOTO_VAR, 0);
 			m_ForceUntil = m_TurnCounter + (int)(kFORCE_WINDOW_SECONDS * TPS);
@@ -2828,7 +3002,8 @@ void UnitOrders::Execute(int TPS)
 					m_FighterPrevX[f] = w.x;
 					m_FighterPrevZ[f] = w.z;
 				}
-				if(!m_Defense.HasJob(fh))
+				if(m_Waypoints.HasActiveQueue(fh)) { m_FighterInGoto[f] = 0; m_FighterForced[f] = 0; }
+				else if(!m_Defense.HasJob(fh))
 					UpdateFighter(f, TPS);
 			}
 		}
@@ -2856,7 +3031,7 @@ void UnitOrders::Execute(int TPS)
 				m_HuntRepairSpot[f] = 0;
 				continue;
 			}
-			if(!m_Hunt.HasJob(m_Fighter[f])) UpdateHunter(f, TPS);
+			if(!m_Hunt.HasJob(m_Fighter[f]) && !m_Waypoints.HasActiveQueue(m_Fighter[f])) UpdateHunter(f, TPS);
 		}
 	}
 
@@ -2897,7 +3072,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(m_ReactiveGoto && nativeNetwork && GetCurWorld()==0) NetworkAutomationStep(TPS);
 	// This loop depends on synchronized unit orders and world state only.
-	if(m_ReactiveGoto)
+	if(m_ReactiveGoto && !m_LeaveNewUnits)
 		ScavAutonomy(TPS);
 }
 
@@ -3660,7 +3835,7 @@ void UnitOrders::StartNewUnits(int TPS)
 			continue;
 		// Explicit tactical jobs take ownership immediately, even while the
 		// engine still reports the factory's initial CMD_GO or idle command.
-		if(m_Defense.HasJob(h) || m_Hunt.HasJob(h)) continue;
+		if(m_Defense.HasJob(h) || m_Hunt.HasJob(h) || m_Waypoints.HasActiveQueue(h)) continue;
 		const int command = GetCurrentCommand(h);
 		if(m_NewUnitCmd[i] < 0)
 		{
@@ -3671,6 +3846,9 @@ void UnitOrders::StartNewUnits(int TPS)
 				(command == CMD_NONE || command == CMD_GO || command == CMD_STOP))
 				StackIntoSameGroup(h);
 		}
+		// Chillzone: grouped, no job (SetLeaveNewUnits).
+		if(m_LeaveNewUnits)
+			continue;
 		if((m_TurnCounter - m_NewUnitTurn[i]) < (int)(kNEW_UNIT_SECONDS * TPS))
 		{
 			m_NewUnit[kept] = h;
@@ -3758,7 +3936,8 @@ void UnitOrders::QueueStartingUnit(Handle h, const char *ObjClass)
 	if(!IsFighterClass(ObjClass) && !IsClass(ObjClass, "CLASS_TURRETTANK") &&
 		!IsClass(ObjClass, "CLASS_SERVICE") && !IsClass(ObjClass, "CLASS_SERVICEH"))
 		return;
-	if((GetCurrentCommand(h) != CMD_NONE) || m_Defense.HasJob(h) || m_Hunt.HasJob(h))
+	// Chillzone's map craft hold from the first turn: they still join groups.
+	if(((GetCurrentCommand(h) != CMD_NONE) && !m_LeaveNewUnits) || m_Defense.HasJob(h) || m_Hunt.HasJob(h))
 		return;
 	for(int i = 0; i < m_NumNewUnits; ++i)
 		if(m_NewUnit[i] == h)
@@ -3812,6 +3991,11 @@ void UnitOrders::ScavAutonomy(int TPS)
 			const Handle scav = m_Scav[s];
 			if((scav == 0) || !IsAround(scav) || (GetTeamNum(scav) != team))
 				continue;
+			if(m_Waypoints.HasActiveQueue(scav))
+			{
+				m_Tail.scavIdleSince[s] = -1;
+				continue; // A manual Satellite resource area owns this scavenger.
+			}
 			char objClass[64] = "";
 			GetObjInfo(scav, Get_GOClass, objClass);
 			if(IsDeployed(scav) || IsClass(objClass, "CLASS_EXTRACTOR"))
@@ -3978,7 +4162,7 @@ int UnitOrders::KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck)
 	for(int s = 0; s < m_NumScavs; ++s)
 	{
 		const Handle scav = m_Scav[s];
-		if((scav == 0) || !IsAround(scav) || (GetTeamNum(scav) != Team) || IsDeployed(scav) ||
+		if((scav == 0) || !IsAround(scav) || (GetTeamNum(scav) != Team) || IsDeployed(scav) || m_Waypoints.HasActiveQueue(scav) ||
 			(m_ScavPool[s] >= 0) || (m_Tail.scavAuto[s] != SCAV_NONE) || (GetHealth(scav) < kAUTO_DEPLOY_HEALTH))
 			continue;
 		const int command = GetCurrentCommand(scav);
@@ -4025,6 +4209,19 @@ bool UnitOrders::ScavRepair(int s, int TPS)
 	const Handle scav = m_Scav[s];
 	const int command = GetCurrentCommand(scav);
 	const float health = GetHealth(scav);
+	// A manual Satellite task owns the scavenger. An automatic repair trip
+	// already under way is dropped too: its first leg is a plain Go To, so it
+	// would otherwise keep steering the craft past the player's route.
+	if(m_Waypoints.HasActiveQueue(scav))
+	{
+		if(m_Tail.scavAuto[s] == SCAV_REPAIR)
+		{
+			VrvLog("Scavenger autonomy: scavenger %d got a manual Satellite order on its repair trip", scav);
+			m_Tail.scavAuto[s] = SCAV_NONE;
+			m_Tail.scavResumePool[s] = -1;
+		}
+		return false;
+	}
 	if(m_Tail.scavAuto[s] == SCAV_REPAIR)
 	{
 		const Handle spot = m_Tail.scavRepairSpot[s];
@@ -4871,7 +5068,7 @@ void UnitOrders::Options(int TPS)
 			IFace_SetInteger(kOPT_SECURE_MODE_VAR, m_SecureMode);
 			m_Defense.SetSecureMode(GetLocalPlayerTeamNumber(), m_SecureMode);
 			if(!m_TailLoaded) m_HuntMode = IFace_GetInteger(kOPT_HUNT_MODE_VAR);
-			if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::ADAPTIVE) m_HuntMode = HuntTactics::ADAPTIVE;
+			if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::DESTROY) m_HuntMode = HuntTactics::ADAPTIVE;
 			IFace_SetInteger(kOPT_HUNT_MODE_VAR, m_HuntMode);
 			if(!m_TailLoaded) m_DefendDeepness=IFace_GetInteger(kOPT_DEFEND_DEPTH_VAR);
 			if(m_DefendDeepness<10 || m_DefendDeepness>100) m_DefendDeepness=100;
@@ -4935,7 +5132,7 @@ void UnitOrders::Options(int TPS)
 		}
 		const int apcWait = IFace_GetInteger(kOPT_APC_WAIT_VAR);
 		if((apcWait >= kAPC_WAIT_MIN) && (apcWait <= kAPC_WAIT_MAX)) m_ApcWaitSeconds = apcWait;
-		if(huntMode >= HuntTactics::CHAOS && huntMode <= HuntTactics::ADAPTIVE) m_HuntMode = huntMode;
+		if(huntMode >= HuntTactics::CHAOS && huntMode <= HuntTactics::DESTROY) m_HuntMode = huntMode;
 		if((mode >= UnitDefense::SECURE_SIDE) && (mode <= UnitDefense::SECURE_AGGRESSIVE) && (mode != m_SecureMode))
 		{
 			m_SecureMode = mode;
@@ -5819,13 +6016,22 @@ void UnitOrders::ShieldHud(void)
 // mission's runtime projection made for this window): its hull over the
 // view (red for a foe, green for an ally), its shield under it (a craft's,
 // while shields are on), lit from the left for what is left; hidden without
-// a target with a hull.
+// a target with a hull. After the HUD layout panel moved the view its bars
+// are another window (TargetHudRoot), lit afresh.
 void UnitOrders::TargetHud(bool Hud)
 {
 	if(m_TargetFile < 0)
 	{
 		m_TargetFile = DoesFileExist(vrv::hud::kTARGET_HUD_CFG) ? 1 : 0;
 		VrvLog("Target HUD: %s", m_TargetFile ? "bars along the target camera view" : "no file this mission");
+	}
+	static int s_Generation = 0;
+	int generation = 0;
+	const std::string root = std::string("|") + TargetHudRoot(&generation);
+	if(generation != s_Generation)
+	{
+		s_Generation = generation;
+		if(m_TargetHud == 1) m_TargetHud = -1;
 	}
 	const Handle target = GetUserTarget();
 	const bool show = Hud && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
@@ -5840,8 +6046,8 @@ void UnitOrders::TargetHud(bool Hud)
 		}
 		m_TargetHud = show ? 1 : 0;
 		m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
-		if(show) IFace_Activate("|VrvTargetHud");
-		else IFace_Deactivate("|VrvTargetHud");
+		if(show) IFace_Activate(root.c_str());
+		else IFace_Deactivate(root.c_str());
 	}
 	if(!show)
 		return;
@@ -5853,18 +6059,18 @@ void UnitOrders::TargetHud(bool Hud)
 	const bool ally = IsAlly(GetPlayerHandle(), target);
 	const float ammo = (ally && (GetMaxAmmo(target) > 0)) ? GetAmmo(target) : 0.0f;
 	const int lit = (ammo <= 0.0f) ? 0 : ((ammo >= 1.0f) ? segments : (int)(ammo * (float)segments + 0.999f));
-	char name[48];
+	char name[64];
 	if(hp + (ally ? 1000 : 0) != m_TargetHpLit)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.Hp%d", i);
+			sprintf_s(name, "%s.Hp%d", root.c_str(), i);
 			if(!ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.Ally%d", i);
+			sprintf_s(name, "%s.Ally%d", root.c_str(), i);
 			if(ally && (i <= hp)) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.AllyBack%d", i);
+			sprintf_s(name, "%s.AllyBack%d", root.c_str(), i);
 			if(ally) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
@@ -5875,7 +6081,7 @@ void UnitOrders::TargetHud(bool Hud)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.Ammo%d", i);
+			sprintf_s(name, "%s.Ammo%d", root.c_str(), i);
 			if(ally && (i <= lit)) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
@@ -5891,10 +6097,10 @@ void UnitOrders::TargetHud(bool Hud)
 	{
 		for(int i = 1; i <= segments; ++i)
 		{
-			sprintf_s(name, "|VrvTargetHud.ShBack%d", i);
+			sprintf_s(name, "%s.ShBack%d", root.c_str(), i);
 			if(shield >= 0) IFace_Activate(name);
 			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvTargetHud.Sh%d", i);
+			sprintf_s(name, "%s.Sh%d", root.c_str(), i);
 			if(i <= shield) IFace_Activate(name);
 			else IFace_Deactivate(name);
 		}
@@ -5926,6 +6132,7 @@ void UnitOrders::FlushOptions(void)
 void UnitOrders::UpdateHunter(int f, int TPS)
 {
 	const Handle h = m_Fighter[f];
+
 	const int team = GetTeamNum(h);
 	const int command = GetCurrentCommand(h);
 	if(m_ReactiveGoto && IsHumanTeam(team) && !m_Defense.HasJob(h) && !IsTurretCraft(h))
@@ -6126,6 +6333,7 @@ void UnitOrders::UpdateHunter(int f, int TPS)
 bool UnitOrders::HuntLookAround(int f, Handle Current)
 {
 	const Handle h = m_Fighter[f];
+
 	const Handle enemy = GetNearestEnemy(h, true, false, kHUNT_SCAN_RANGE);
 	if((enemy == 0) || (enemy == Current))
 		return false;
@@ -6146,6 +6354,7 @@ bool UnitOrders::HuntLookAround(int f, Handle Current)
 bool UnitOrders::HuntStands(int f, int TPS)
 {
 	const Handle h = m_Fighter[f];
+
 	Vector pos;
 	GetPosition(h, pos);
 	if((m_HuntStillTurn[f] < 0) || (GetTarget(h) != 0) || (fabsf(pos.x - m_HuntStillX[f]) > kHUNT_STALL_MOVED) ||
@@ -6180,6 +6389,7 @@ bool UnitOrders::HuntStands(int f, int TPS)
 bool UnitOrders::HuntNearest(int f)
 {
 	const Handle h = m_Fighter[f];
+
 	Vector pos;
 	GetPosition(h, pos);
 	Handle enemy = m_Defense.NearestEnemy(GetTeamNum(h), pos);
@@ -6260,7 +6470,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG25;
+	int tag = kTAIL_TAG26;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -6295,6 +6505,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && TransferScopedRules(false);
 	ret = ret && TransferSecureNav(false);
 	ret = ret && TransferScoutOrders(false);
+	ret = ret && TransferWaypoints(false);
 	return ret;
 }
 
@@ -6449,6 +6660,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	m_Shields.clear();
 	m_Hunt.Init();
+	m_Waypoints.Reset();
+	if(GetCurWorld()==0) vrv::satrts::Groups().Reset();
 	m_HuntMode = HuntTactics::ADAPTIVE;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
 	m_AutoTarget = 0;
@@ -6465,11 +6678,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasWaypoints=tag==kTAIL_TAG26;
+	if(hasWaypoints) tag=kTAIL_TAG25;
 	const bool hasScoutOrders=tag==kTAIL_TAG25;
 	if(hasScoutOrders) tag=kTAIL_TAG24;
 	const bool hasSecureNav=tag==kTAIL_TAG24;
@@ -6553,7 +6768,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(tag == kTAIL_TAG8 || tag == kTAIL_TAG9 || (tag == kTAIL_TAG10 || tag == kTAIL_TAG11))
 	{
 		if(!Read(&m_HuntMode, 1) || !m_Hunt.Load()) return false;
-		if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::ADAPTIVE) return false;
+		if(m_HuntMode < HuntTactics::CHAOS || m_HuntMode > HuntTactics::DESTROY) return false;
 	}
 	if((tag == kTAIL_TAG9 || (tag == kTAIL_TAG10 || tag == kTAIL_TAG11)) && (!Read(&m_DefendDeepness,1) || m_DefendDeepness<10 || m_DefendDeepness>100)) return false;
 	if((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))
@@ -6599,6 +6814,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 		m_Defense.SetSecureNav(GetLocalPlayerTeamNumber(),m_SecureNav);
 	}
 	if(hasScoutOrders && !TransferScoutOrders(true)) return false;
+	if(hasWaypoints && !TransferWaypoints(true)) return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -6632,5 +6848,455 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	ConvertHandles(m_NewUnit, MAX_NEW_UNITS);
 	bool ret = m_Defense.PostLoadTail(missionSave);
 	ret = m_Heal.PostLoadTail(missionSave) && ret;
+	static auto convertOne = [](int h) -> int {
+		if(h <= 0) return 0;
+		Handle tmp = static_cast<Handle>(h);
+		ConvertHandles(&tmp, 1);
+		return static_cast<int>(tmp);
+	};
+	m_Waypoints.ConvertHandles(convertOne);
+	if(GetCurWorld() == 0) vrv::satrts::Groups().ConvertHandles(convertOne);
 	return ret;
+}
+
+static bool RaycastCameraGround(Vector &outGround)
+{
+	Vector camPos(0, 0, 0), camDir(0, 0, 1);
+	GetCameraPosition(camPos, camDir);
+	const float len = sqrtf(camDir.x * camDir.x + camDir.y * camDir.y + camDir.z * camDir.z);
+	if(len < 1e-4f) return false;
+	camDir.x /= len; camDir.y /= len; camDir.z /= len;
+	float prevT = 1.0f;
+	for(float t = 4.0f; t <= 450.0f; t += 3.0f)
+	{
+		const float px = camPos.x + camDir.x * t;
+		const float py = camPos.y + camDir.y * t;
+		const float pz = camPos.z + camDir.z * t;
+		const float floorY = TerrainFindFloor(px, pz);
+		if(py - floorY <= 0.0f)
+		{
+			float lo = prevT, hi = t;
+			for(int k = 0; k < 6; ++k)
+			{
+				const float mid = 0.5f * (lo + hi);
+				const float mx = camPos.x + camDir.x * mid;
+				const float my = camPos.y + camDir.y * mid;
+				const float mz = camPos.z + camDir.z * mid;
+				if(my - TerrainFindFloor(mx, mz) > 0.0f) lo = mid; else hi = mid;
+			}
+			const float hitT = 0.5f * (lo + hi);
+			outGround.x = camPos.x + camDir.x * hitT;
+			outGround.z = camPos.z + camDir.z * hitT;
+			outGround.y = TerrainFindFloor(outGround.x, outGround.z);
+			return std::isfinite(outGround.x) && std::isfinite(outGround.y) && std::isfinite(outGround.z);
+		}
+		prevT = t;
+	}
+	return false;
+}
+
+void UnitOrders::ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt)
+{
+	using namespace vrv::satrts;
+	if(Team <= 0 || Team >= MAX_TEAMS || Pkt.unitCount <= 0 || Pkt.unitCount > 10) return;
+	if(!std::isfinite(Pkt.pos.x) || !std::isfinite(Pkt.pos.z) ||
+		fabsf(Pkt.pos.x) > 32768.0f || fabsf(Pkt.pos.z) > 32768.0f) return;
+
+	int resolved[10] = {};
+	Vec3 unitPos[10] = {};
+	int validCount = 0;
+	std::set<int> seen;
+	for(int i = 0; i < Pkt.unitCount; ++i)
+	{
+		const int seqOrH = Pkt.units[i];
+		if(seqOrH <= 0) continue;
+		const Handle h = (seqOrH <= 0xFFFFF && GetHandle(seqOrH) != 0) ? GetHandle(seqOrH) : static_cast<Handle>(seqOrH);
+		if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || GetTeamNum(h) != Team || !IsCraftButNotPerson(h))
+			continue;
+		if(!seen.insert(h).second) continue;
+		Vector up(0, 0, 0);
+		GetPosition(h, up);
+		resolved[validCount] = h;
+		unitPos[validCount] = { up.x, up.y, up.z };
+		++validCount;
+	}
+	if(validCount <= 0) return;
+
+	if(Pkt.op == NET_WP_POP)
+	{
+		for(int i = 0; i < validCount; ++i)
+		{
+			const auto *queue = m_Waypoints.Find(resolved[i]);
+			if(queue && queue->count == 1)
+			{
+				m_Hunt.Cancel(resolved[i]);
+				m_Defense.Cancel(resolved[i]);
+				Stop(resolved[i], kPLAYER_PRIORITY);
+			}
+		}
+		m_Waypoints.PopTailForUnits(resolved, validCount);
+		return;
+	}
+	if(Pkt.op == NET_WP_CLEAR)
+	{
+		m_Waypoints.ClearUnits(resolved, validCount);
+		if(Pkt.targetHandle == -2)
+		{
+			for(int i = 0; i < validCount; ++i)
+			{
+				m_Hunt.Cancel(resolved[i]);
+				m_Defense.Cancel(resolved[i]);
+				Stop(resolved[i], kPLAYER_PRIORITY);
+			}
+		}
+		return;
+	}
+
+	int targetH = 0;
+	if(Pkt.targetHandle > 0)
+	{
+		const Handle th = (Pkt.targetHandle <= 0xFFFFF && GetHandle(Pkt.targetHandle) != 0)
+			? GetHandle(Pkt.targetHandle) : static_cast<Handle>(Pkt.targetHandle);
+		if(th && IsAround(th) && IsAlive2(th)) targetH = th;
+	}
+
+	for(int i = 0; i < validCount; ++i)
+	{
+		m_Hunt.Cancel(resolved[i]);
+		m_Defense.Cancel(resolved[i]);
+	}
+
+	Vec3 goal = { Pkt.pos.x, TerrainFindFloor(Pkt.pos.x, Pkt.pos.z), Pkt.pos.z };
+	const bool append = (Pkt.op == NET_WP_APPEND);
+
+	bool busyWithNativeGoto = false;
+	Vec3 existingGoal = {};
+	if(append && !m_Waypoints.HasActiveQueue(resolved[0]) && GetCurrentCommand(resolved[0]) == CMD_GO)
+	{
+		const Vector curWhere = GetCurrentCommandWhere(resolved[0]);
+		if(std::isfinite(curWhere.x) && std::isfinite(curWhere.z) && (fabsf(curWhere.x) > 0.01f || fabsf(curWhere.z) > 0.01f))
+		{
+			busyWithNativeGoto = true;
+			existingGoal = { curWhere.x, TerrainFindFloor(curWhere.x, curWhere.z), curWhere.z };
+		}
+	}
+
+	m_Waypoints.EnqueueGroup(resolved, unitPos, validCount, Team, Pkt.kind, goal, targetH,
+		append, busyWithNativeGoto, busyWithNativeGoto ? &existingGoal : nullptr);
+}
+
+void UnitOrders::ProcessSatelliteWaypoints(int TPS)
+{
+	using namespace vrv::satrts;
+	// Drain every turn, including blocked input contexts: an old field press
+	// must not enter Satellite after closing a menu or leaving the view.
+	const bool fpsKey4Press = GetCurWorld() == 0 && TakeFpsKey4Press();
+	const bool satelliteKey4Press = GetCurWorld() == 0 && PopComBunkerToggleRequest();
+	const bool network = IsNetworkOn() && vrv::orders::engineStream.Active();
+	if(network && GetCurWorld() != 0) return;
+
+	const int localTeam = GetLocalPlayerTeamNumber();
+	if(CanUseTacticalInput() && localTeam > 0 && localTeam < MAX_TEAMS)
+	{
+		if (satelliteKey4Press)
+		{
+			if (IsSatelliteActive())
+			{
+				ExitSatellite();
+			}
+			else
+			{
+				const Handle bunker = vrv::combunker::FindFriendlyPoweredCommTerminal(localTeam);
+				if (bunker != 0) EnterSatellite();
+			}
+		}
+		// A bare Key 4 in the field never reaches the command panel: the engine
+		// reports number keys only through an open menu. World zero reads the
+		// frame's fresh press here, after the menu, Esc, editor and text boxes
+		// have taken their keys.
+		if (GetCurWorld() == 0 && !IsSatelliteActive() && fpsKey4Press &&
+			!CommandPanelOpen() && IFace_GetInteger("options.entered") == 0 &&
+			!IFace_IsActive("EditMenu") && !IFace_IsActive("StatsPanel.GameChatEdit") &&
+			!IFace_IsActive("GameChatEdit") && !IFace_IsActive("ChatEdit"))
+		{
+			if (vrv::combunker::FindFriendlyPoweredCommTerminal(localTeam) != 0) EnterSatellite();
+		}
+		// The Satellite panel's Logout is a native command; the dispatcher only
+		// marks it, and this turn arms the host's fallback.
+		if (vrv::input::SatelliteLogoutRequests())
+		{
+			vrv::input::SatelliteLogoutRequests() = 0;
+			NoteSatelliteLogout();
+		}
+		// The Satellite panel's Logout (and VRV's Key 4 exit) leaves the view
+		// through the engine's terminal session; the host restores the view the
+		// player came from when there is no session to end.
+		ApplySatelliteExitFallback();
+		const auto curSel = CaptureLocalSelection(localTeam);
+		if(!curSel.empty())
+		{
+			m_LastFpsSelectionCount = (int)(curSel.size() > 10 ? 10 : curSel.size());
+			for(int i = 0; i < m_LastFpsSelectionCount; ++i) m_LastFpsSelection[i] = curSel[i];
+		}
+
+		// FPS ground-aimed waypoint append: Ctrl+Shift+Space while in FPS view.
+		const bool ctrlShiftSpace = GameWindowForeground() && !IFace_GetInteger("options.entered") &&
+			!IsSatelliteActive() &&
+			((JetKeyState(0x11) & 0x8000) != 0) &&
+			((JetKeyState(0x10) & 0x8000) != 0) &&
+			((JetKeyState(0x20) & 0x8000) != 0);
+		if(ctrlShiftSpace && !m_FpsWaypointKeyDown)
+		{
+			IFace_SetInteger(kFORCE_GOTO_VAR, 0);
+			Vector ground(0, 0, 0);
+			int units[10] = {};
+			int count = 0;
+			if(!curSel.empty())
+			{
+				count = (int)(curSel.size() > 10 ? 10 : curSel.size());
+				for(int i = 0; i < count; ++i) units[i] = curSel[i];
+			}
+			else
+			{
+				for(int i = 0; i < m_LastFpsSelectionCount && count < 10; ++i)
+				{
+					const Handle h = m_LastFpsSelection[i];
+					if(h && IsAround(h) && IsAlive2(h) && GetTeamNum(h) == localTeam && !IsPlayer(h))
+						units[count++] = h;
+				}
+			}
+			if(count > 0 && RaycastCameraGround(ground))
+			{
+				SelectLocalUnits(units, count);
+				WaypointPlanner::NetPacket pkt{};
+				pkt.op = NET_WP_APPEND;
+				pkt.kind = WP_MOVE;
+				pkt.team = localTeam;
+				pkt.pos = { ground.x, ground.y, ground.z };
+				pkt.targetHandle = 0;
+				pkt.unitCount = count;
+				for(int i = 0; i < count; ++i) pkt.units[i] = network ? (units[i] & 0xFFFFF) : units[i];
+				if(network)
+				{
+					std::int32_t words[16] = {};
+					const int nw = WaypointPlanner::EncodeNetPacket(pkt, words, 16);
+					if(nw > 0) vrv::orders::stream.Queue(std::vector<int>(words, words + nw));
+				}
+				else
+				{
+					ApplyWaypointNetPacket(localTeam, pkt);
+				}
+			}
+		}
+		m_FpsWaypointKeyDown = ctrlShiftSpace;
+
+		HostOrderRequest req{};
+		while(PopOrderRequest(req))
+		{
+			if(req.unitCount <= 0) continue;
+			WaypointPlanner::NetPacket pkt{};
+			pkt.team = localTeam;
+			pkt.kind = req.wpKind;
+			pkt.pos = req.pos;
+			pkt.unitCount = req.unitCount > 10 ? 10 : req.unitCount;
+			for(int i = 0; i < pkt.unitCount; ++i)
+				pkt.units[i] = network ? (req.units[i] & 0xFFFFF) : req.units[i];
+
+			if(req.kind == HREQ_QUEUE_POP_TAIL)
+			{
+				pkt.op = NET_WP_POP;
+			}
+			else if(req.kind == HREQ_QUEUE_CLEAR_STOP)
+			{
+				pkt.op = NET_WP_CLEAR;
+				pkt.targetHandle = -2;
+			}
+			else if(req.kind == HREQ_WAYPOINT_REPLACE && req.targetHandle == -1)
+			{
+				pkt.op = NET_WP_CLEAR;
+				pkt.targetHandle = 0;
+			}
+			else
+			{
+				pkt.op = (req.kind == HREQ_WAYPOINT_APPEND) ? NET_WP_APPEND : NET_WP_REPLACE;
+				pkt.targetHandle = (req.targetHandle > 0 && network) ? (req.targetHandle & 0xFFFFF) : req.targetHandle;
+			}
+
+			if(network)
+			{
+				std::int32_t words[16] = {};
+				const int nw = WaypointPlanner::EncodeNetPacket(pkt, words, 16);
+				if(nw > 0) vrv::orders::stream.Queue(std::vector<int>(words, words + nw));
+			}
+			else
+			{
+				ApplyWaypointNetPacket(localTeam, pkt);
+			}
+		}
+	}
+
+	if(!IsNetworkOn() || GetCurWorld() == 0)
+	{
+		WaypointDispatch dispatches[64] = {};
+		const int nDisp = m_Waypoints.StepAll(m_TurnCounter, TPS,
+			[this, TPS](int unitH, int targetH) -> WaypointPlanner::UnitRuntimeQuery {
+				WaypointPlanner::UnitRuntimeQuery q{};
+				if(unitH <= 0 || !IsAround(unitH) || !IsAlive2(unitH)) return q;
+				q.alive = true;
+				q.team = GetTeamNum(unitH);
+				q.isPlayerHoppedIn = IsPlayer(unitH);
+				q.currentCmd = GetCurrentCommand(unitH);
+				q.currentTarget = GetCurrentWho(unitH);
+				char cls[64] = {};
+				GetObjInfo(unitH, Get_GOClass, cls);
+				q.role = RoleForClass(cls);
+				if(q.currentCmd == CMD_GO)
+				{
+					const Vector goal = GetCurrentCommandWhere(unitH);
+					q.commandPosition = {goal.x, goal.y, goal.z};
+					q.commandPositionKnown = true;
+				}
+				Vector p(0, 0, 0);
+				GetPosition(unitH, p);
+				q.pos = { p.x, p.y, p.z };
+				q.targetAlive = (targetH > 0) && IsAround(targetH) && IsAlive2(targetH);
+				if(q.targetAlive)
+				{
+					q.targetRelationKnown = true;
+					q.targetAllied = GetTeamNum(targetH) == q.team || IsTeamAllied(q.team, GetTeamNum(targetH));
+					const Vector target = GetPosition(targetH);
+					q.targetPosition = {target.x, target.y, target.z};
+				}
+				const auto *queue = m_Waypoints.Find(unitH);
+				const int scanEvery = TPS > 4 ? TPS / 4 : 1;
+				if(queue && queue->count > 0 && q.role == UNIT_COMBAT && !queue->engagedTarget &&
+					(queue->nodes[0].kind == WP_PATROL ||
+					(queue->nodes[0].kind == WP_ATTACK && queue->nodes[0].target == 0)) &&
+					(!queue->headDispatched || m_TurnCounter - queue->lastScanTick >= scanEvery))
+				{
+					q.scannedForEnemy = true;
+					const Handle enemy = GetNearestEnemy(unitH, true, false, 180.0f);
+					if(enemy && IsAlive2(enemy) && GetTeamNum(enemy) != q.team &&
+						!IsTeamAllied(q.team, GetTeamNum(enemy)) && IsVisibleTo(enemy, q.team)) q.nearbyEnemy = enemy;
+				}
+				q.arrivalRadius = WaypointPlanner::kDefaultArrivalRadius;
+				return q;
+			}, dispatches, 64);
+
+		for(int i = 0; i < nDisp; ++i)
+		{
+			const WaypointDispatch &d = dispatches[i];
+			if(d.unit <= 0 || !IsAround(d.unit) || !IsAlive2(d.unit) || IsPlayer(d.unit)) continue;
+			switch(d.op)
+			{
+			case WP_EXEC_GOTO_POS:
+				Goto(d.unit, Vector(d.pos.x, TerrainFindFloor(d.pos.x, d.pos.z), d.pos.z), kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_ATTACK_OBJ:
+				if(d.target > 0 && IsAround(d.target)) Attack(d.unit, d.target, kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_DEFEND_OBJ:
+				if(d.target > 0 && IsAround(d.target)) Defend2(d.unit, d.target, kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_FOLLOW_OBJ:
+				if(d.target > 0 && IsAround(d.target)) Follow(d.unit, d.target, kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_STOP:
+				Stop(d.unit, kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_SCAVENGE_POS:
+				SetCommand(d.unit, CMD_SCAVENGE, kPLAYER_PRIORITY, 0,
+					Vector(d.pos.x, TerrainFindFloor(d.pos.x, d.pos.z), d.pos.z));
+				break;
+			case WP_EXEC_SERVICE_OBJ:
+				if(d.target > 0 && IsAround(d.target)) Service(d.unit, d.target, kPLAYER_PRIORITY);
+				break;
+			case WP_EXEC_GUARD_POS:
+				Defend(d.unit, kPLAYER_PRIORITY);
+				break;
+			default:
+				break;
+			}
+		}
+
+		if(GetCurWorld() == 0)
+		{
+			PublishOverlayState(m_Waypoints, localTeam);
+		}
+	}
+}
+
+bool UnitOrders::TransferWaypoints(bool Loading)
+{
+	using namespace vrv::satrts;
+	int qCount = Loading ? 0 : m_Waypoints.TrackedUnitCount();
+	if(!TransferOrderState(Loading, &qCount, 1) || qCount < 0 || qCount > WaypointPlanner::kMaxTrackedUnits)
+		return false;
+	if(Loading)
+	{
+		m_Waypoints.Reset();
+		m_Waypoints.SetTrackedUnitCount(qCount);
+	}
+	for(int i = 0; i < qCount; ++i)
+	{
+		UnitQueue *slot = m_Waypoints.MutableTrackedSlot(i);
+		if(!slot) return false;
+		int header[6] = {};
+		if(!Loading)
+		{
+			header[0] = slot->unit;
+			header[1] = slot->team;
+			header[2] = slot->count;
+			header[3] = slot->headDispatched ? 1 : 0;
+			header[4] = slot->dispatchTick;
+			header[5] = slot->lastProgressTick;
+		}
+		if(!TransferOrderState(Loading, header, 6)) return false;
+		if(Loading)
+		{
+			if(header[2] < 0 || header[2] > WaypointPlanner::kMaxWaypoints || header[1] < 0 || header[1] >= MAX_TEAMS)
+				return false;
+			slot->unit = header[0];
+			slot->team = header[1];
+			slot->count = header[2];
+			slot->headDispatched = (header[3] != 0);
+			slot->dispatchTick = header[4];
+			slot->lastProgressTick = header[5];
+		}
+		if(!TransferOrderState(Loading, &slot->lastDistSq, 1) || !std::isfinite(slot->lastDistSq))
+			return false;
+		for(int n = 0; n < slot->count; ++n)
+		{
+			int nodeInts[2] = { static_cast<int>(slot->nodes[n].kind), slot->nodes[n].target };
+			float nodePos[3] = { slot->nodes[n].pos.x, slot->nodes[n].pos.y, slot->nodes[n].pos.z };
+			if(!TransferOrderState(Loading, nodeInts, 2) || !TransferOrderState(Loading, nodePos, 3))
+				return false;
+			if(Loading)
+			{
+				if(nodeInts[0] < WP_MOVE || nodeInts[0] > WP_FOLLOW) return false;
+				if(!std::isfinite(nodePos[0]) || !std::isfinite(nodePos[1]) || !std::isfinite(nodePos[2])) return false;
+				slot->nodes[n].kind = static_cast<WaypointKind>(nodeInts[0]);
+				slot->nodes[n].target = nodeInts[1];
+				slot->nodes[n].pos = { nodePos[0], nodePos[1], nodePos[2] };
+			}
+		}
+	}
+
+	SelectionController &groups = Groups();
+	for(int s = 1; s <= SelectionController::kMaxGroupSlots; ++s)
+	{
+		SelectionController::ControlGroup *g = groups.MutableGroup(s);
+		if(!g) return false;
+		int meta[2] = { g->bound ? 1 : 0, g->count };
+		if(!TransferOrderState(Loading, meta, 2)) return false;
+		if(Loading)
+		{
+			if(meta[1] < 0 || meta[1] > SelectionController::kMaxUnitsPerGroup) return false;
+			g->bound = (meta[0] != 0) && (meta[1] > 0);
+			g->count = meta[1];
+		}
+		if(g->count > 0 && !TransferOrderState(Loading, g->handles, g->count))
+			return false;
+	}
+	return true;
 }

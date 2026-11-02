@@ -7,6 +7,7 @@
 #include "NativeOrderStream.h"
 #include "VrvPreferences.h"
 #include "MotionTrace.h"
+#include "GamePrefsHost.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -19,7 +20,7 @@ static const float kfSIEGE_DISTANCE = 250.0f;
 // A spawnpoint closer than this to an already chosen base, or to a human
 // base, is not used for another computer base. When the map runs out of
 // such spawnpoints, the next distance down is tried.
-static const float kfBASE_SEPARATIONS[] = { 150.0f, 75.0f, 40.0f };
+static const float kfBASE_SEPARATIONS[] = { SkirmishLayout::kDistinctBaseSeparation, 150.0f, 75.0f, 40.0f };
 
 // MPI: turns between the +10 scrap reinforcements of a large computer force.
 static const int kCPU_REINFORCEMENT_TURNS = 2000;
@@ -179,12 +180,25 @@ bool CpuDirector::IsHumanTeam(int Team) const
 void CpuDirector::ApplyInstantTeamColors(void) const
 {
 	if(IsNetworkOn() && !m_MpiRules) return;
+	// The mission defaults must not compete with the player's explicit palette.
+	if(vrv::gameprefs::LiveValue("teams.colours")!=-1 ||
+		vrv::gameprefs::LiveValue("TeamColorTeamA")!=1 ||
+		vrv::gameprefs::LiveValue("TeamColorTeamB")!=0 ||
+		vrv::gameprefs::LiveValue("ScrambleTeamplayColors")!=0) return;
 	// Use a readable blue human side and red primary opponent in IA and MPI
 	// race pairing; additional hostile alliances retain distinct native colors.
-	SetFFATeamColors(TEAMCOLOR_TYPE_DEFAULT);
+	// Native startup/options can replace the table after initial setup. Repair
+	// only changed entries; resetting the whole table loses unrelated colors.
+	int repaired=0;
+	const auto applyTeam=[&](int team,int r,int g,int b) {
+		int currentR=0,currentG=0,currentB=0;
+		GetFFATeamColor(TEAMCOLOR_TYPE_CURRENT,team,currentR,currentG,currentB);
+		if(currentR==r && currentG==g && currentB==b) return;
+		SetTeamColor(team,r,g,b);++repaired;
+	};
 	const int human = m_NumHumanTeams > 0 ? m_HumanTeams[0] : 1;
 	int red = 32, green = 96, blue = 255;
-	for(int j = 0; j < m_NumHumanTeams; ++j) SetTeamColor(m_HumanTeams[j],red,green,blue);
+	for(int j = 0; j < m_NumHumanTeams; ++j) applyTeam(m_HumanTeams[j],red,green,blue);
 	int primary = -1;
 	for(int k = 0; k < m_NumCPUs; ++k)
 		if(m_CPUGroup[k] != m_HumanGroup) { primary = k; break; }
@@ -201,9 +215,10 @@ void CpuDirector::ApplyInstantTeamColors(void) const
 		GetFFATeamColor(TEAMCOLOR_TYPE_DEFAULT,source,red,green,blue);
 		if(m_CPUGroup[k] == m_HumanGroup) { red = 32; green = 96; blue = 255; }
 		else if(primary >= 0 && m_CPUGroup[k] == m_CPUGroup[primary]) { red = 255; green = 32; blue = 32; }
-		SetTeamColor(m_CPUTeamNum[k],red,green,blue);
+		applyTeam(m_CPUTeamNum[k],red,green,blue);
 	}
-	VrvLog("%s: blue human side, red primary enemy (%d CPU teams)",m_MpiRules ? "MPI" : "IA",m_NumCPUs);
+	if(repaired) VrvLog("%s: blue human side, red primary enemy (%d CPU teams, %d palette entries repaired)",
+		m_MpiRules ? "MPI" : "IA",m_NumCPUs,repaired);
 }
 
 
@@ -333,15 +348,20 @@ void CpuDirector::Setup(const Settings &s)
 		if(teamUsed[team])
 			continue;
 		char pathName[32];
-		sprintf_s(pathName, "Enemy_%d", team);
-		if(!PathExists(pathName) && s.FfaSkirmish)
+		if(s.FfaSkirmish)
+		{
 			sprintf_s(pathName, "Player_%d", team);
+			if(!PathExists(pathName))
+				sprintf_s(pathName, "Enemy_%d", team);
+		}
+		else
+			sprintf_s(pathName, "Enemy_%d", team);
 		if(!PathExists(pathName))
 			continue;
 		const Vector pos = PathStart(pathName);
 		const SkirmishLayout::Point candidate = { pos.x, pos.z };
-		if(SkirmishLayout::ChooseComputerBase(&candidate, 1, humans, numHumans, bases, numBases, 40.0f) < 0)
-			continue; // Duplicate paths must not place two recyclers on top of each other.
+		if(SkirmishLayout::ChooseComputerBase(&candidate, 1, humans, numHumans, bases, numBases, SkirmishLayout::kDistinctBaseSeparation) < 0)
+			continue; // Duplicate or same-base MPI alias paths must not share one base.
 		basePos[numBases] = pos;
 		bases[numBases] = candidate;
 		const int owner = s.MpiRules && !s.FfaSkirmish ?
@@ -362,33 +382,50 @@ void CpuDirector::Setup(const Settings &s)
 		for(int team = 1; team < MAX_TEAMS; ++team)
 		{
 			char pathName[32];
+			if(s.FfaSkirmish)
+			{
+				sprintf_s(pathName, "Player_%d", team);
+				if(PathExists(pathName))
+					positions.push_back(PathStart(pathName));
+			}
 			sprintf_s(pathName, "Enemy_%d", team);
 			if(PathExists(pathName))
 				positions.push_back(PathStart(pathName));
-			sprintf_s(pathName, "Player_%d", team);
-			if(PathExists(pathName))
-				positions.push_back(PathStart(pathName));
+			if(!s.FfaSkirmish)
+			{
+				sprintf_s(pathName, "Player_%d", team);
+				if(PathExists(pathName))
+					positions.push_back(PathStart(pathName));
+			}
 		}
 		std::vector<SkirmishLayout::Point> candidates;
 		for(size_t i = 0; i < positions.size(); ++i)
 			candidates.push_back({ positions[i].x, positions[i].z });
 
 		for(size_t tier = 0; tier < sizeof(kfBASE_SEPARATIONS) / sizeof(kfBASE_SEPARATIONS[0]); ++tier)
-		while((numBases < numWanted) && !candidates.empty())
 		{
-			int team = firstCpuTeam;
-			while((team < MAX_TEAMS) && teamUsed[team])
-				++team;
-			if(team >= MAX_TEAMS)
+			if(s.FfaSkirmish && (kfBASE_SEPARATIONS[tier] < SkirmishLayout::kDistinctBaseSeparation))
 				break;
-			const int best = SkirmishLayout::ChooseComputerBase(&candidates[0], (int)candidates.size(),
-				humans, numHumans, bases, numBases, kfBASE_SEPARATIONS[tier]);
-			if(best < 0)
-				break;
-			teamUsed[team] = true;
-			basePos[numBases] = positions[best];
-			bases[numBases] = candidates[best];
-			baseTeam[numBases++] = team;
+			while((numBases < numWanted) && !candidates.empty())
+			{
+				int team = firstCpuTeam;
+				while((team < MAX_TEAMS) && teamUsed[team])
+					++team;
+				if(team >= MAX_TEAMS)
+					break;
+				const int best = s.FfaSkirmish
+					? SkirmishLayout::ChooseComputerBase(&candidates[0], (int)candidates.size(),
+						humans, numHumans, bases, numBases, kfBASE_SEPARATIONS[tier])
+					: SkirmishLayout::ChooseComputerBaseGrouped(&candidates[0], (int)candidates.size(),
+						humans, numHumans, s.HumanGroup, bases, group, numBases, group[numBases],
+						kfBASE_SEPARATIONS[tier], SkirmishLayout::kDistinctBaseSeparation);
+				if(best < 0)
+					break;
+				teamUsed[team] = true;
+				basePos[numBases] = positions[best];
+				bases[numBases] = candidates[best];
+				baseTeam[numBases++] = team;
+			}
 		}
 	}
 	if(numBases < numWanted)
@@ -1030,6 +1067,7 @@ bool CpuDirector::Execute(int TPS)
 	vrv::motion::Scope timing(vrv::motion::Phase::Director,timingWorld,m_TurnCounter);
 	++m_TurnCounter;
 	bool changed = false;
+	if(TPS>0 && m_TurnCounter%TPS==(1%TPS)) ApplyInstantTeamColors();
 	if(TPS>0)
 		for(int k=0;k<m_NumCPUs;++k) if(m_TurnCounter%(10*TPS)==(k+1)%(10*TPS))
 			PrepareBaseLayout(k,GetPlan(m_CPUTeamNum[k]));

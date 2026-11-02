@@ -86,6 +86,13 @@ inline void FaceMapCenter(Handle h)
 // when that exists. Returns whether the ODF in Out exists.
 inline bool RaceVariantODF(char *Out, size_t OutSize, int Race, const char *ODF, const char *Variant)
 {
+	if(Race < 'a' || Race > 'z')
+	{
+		if(Race >= 'A' && Race <= 'Z')
+			Race = Race - 'A' + 'a';
+		else
+			Race = 'i';
+	}
 	if((Variant != NULL) && (Variant[0] != '\0'))
 	{
 		sprintf_s(Out, OutSize, "%s%s", ODF, Variant);
@@ -174,8 +181,9 @@ inline Vector SafeGroundNear(float x, float z, float MaxRadius = 35.0f)
 // Reads [Block] Key of an ODF (name without ".odf"). A key the ODF does
 // not set is looked up in the ODFs its [GameObjectClass] classLabel names,
 // as BZ2 ODF inheritance does (ivrecy_12svsr -> ivrecy_vsr). Returns
-// whether a non-empty value was found.
-inline bool GetODFStringInherited(const char *ODF, const char *Block, const char *Key, char *Out, size_t OutSize)
+// whether a non-empty value was found. Weapons pass WeaponClass as the
+// inheritance block; their classLabel is not under GameObjectClass.
+inline bool GetODFStringInherited(const char *ODF, const char *Block, const char *Key, char *Out, size_t OutSize, const char *ClassBlock = "GameObjectClass")
 {
 	Out[0] = '\0';
 	if((ODF == NULL) || (ODF[0] == '\0'))
@@ -194,7 +202,7 @@ inline bool GetODFStringInherited(const char *ODF, const char *Block, const char
 			return false;
 		GetODFString(file, Block, Key, OutSize, Out, "");
 		char label[64];
-		GetODFString(file, "GameObjectClass", "classLabel", sizeof(label), label, "");
+		GetODFString(file, ClassBlock, "classLabel", sizeof(label), label, "");
 		CloseODF(file);
 		if(Out[0] != '\0')
 			return true;
@@ -510,7 +518,8 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 	{
 		Out = Near;
 		Out.y = TerrainFindFloor(Out.x, Out.z);
-		return BuildingFootprintDelta(Out.x, Out.z) <= 0.65f;
+		// T-403: increased from 0.65f to 1.25f to accommodate bunker foundation slope
+		return BuildingFootprintDelta(Out.x, Out.z) <= 1.25f;
 	}
 	static std::vector<Handle> handles;
 	size_t count = 0;
@@ -557,7 +566,7 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 				break;
 		}
 	}
-	if(found && (bestDelta <= 0.65f))
+	if(found && (bestDelta <= 1.25f))
 	{
 		Out = bestPos;
 		Out.y = TerrainFindFloor(Out.x, Out.z);

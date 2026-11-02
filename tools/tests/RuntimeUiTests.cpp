@@ -1,5 +1,6 @@
 // Execute the production loader against an observable engine resource boundary.
 #include <algorithm>
+#include <cstdint>
 #include <cstdarg>
 #include <iostream>
 #include <memory>
@@ -8,6 +9,9 @@
 #include <string>
 #include <vector>
 static bool runtimeUiPending=false, network=false;
+using ULONGLONG=std::uint64_t;
+static ULONGLONG fixtureUiClock=0;
+static ULONGLONG GetTickCount64() {return ++fixtureUiClock;}
 static std::set<std::string> resources;
 static std::vector<std::string> executed, deactivated;
 static std::vector<std::string> bindingStages;
@@ -26,7 +30,24 @@ static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name);
 static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
+struct HitmarkerStream {std::string stream;std::vector<std::unique_ptr<SessionBoundary>> sessions;};
+static bool mountFailure=false;
+static void ExecMount(const std::string&){if(mountFailure)throw std::runtime_error("fixture unmount failure");executed.emplace_back("unmount-cosmetic");}
 static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stage);}
+// WorkshopBootstrap: the target bars' own stream, when the HUD layout panel moved them.
+static bool barsMounted=false;
+static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars"); barsMounted=false;}
+static bool hitmarkerMounted=false;
+static void DropHitmarker() {if(hitmarkerMounted) executed.emplace_back("drop-hitmarker"); hitmarkerMounted=false;}
+static bool killfeedMounted=false;
+static void DropKillfeed() {if(killfeedMounted) executed.emplace_back("drop-killfeed");killfeedMounted=false;}
+// WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
+static bool playerColours=false;
+static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
+namespace vrv { namespace crosshair {
+static bool previewMounted=false;
+static void ReleasePreview() {if(previewMounted) executed.emplace_back("drop-crosshair-preview"); previewMounted=false;}
+} }
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -47,12 +68,14 @@ int main() {
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
             Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
-            Check(deactivated.size()==19,"all custom controls start inactive");
+            Check(deactivated.size()==22,"all custom controls start inactive");
     for(const char* row:{"VrvCommand4","VrvCommand0Off","VrvCommand0On"})
         Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
+            Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeCrosshair")!=deactivated.end(),"the crosshair page starts inactive (T-499)");
+            Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeExtras")!=deactivated.end(),"the extras page starts inactive (T-497)");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==19,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==22,"every later gameplay tick must be a no-op");
             Check(bindingStages.size()==1,"subsequent ticks do not repeat the binding diagnostic");
             const auto required=resources;
             for(const auto& missing:required) {
@@ -72,10 +95,39 @@ int main() {
         Check(!activeRuntimeSession,"release retained a live lease");
         ReleaseWorkshopRuntimeData();
         Check(executed.size()==2,"second release changed resources again");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "the target bars' stream goes before the mission's own (T-474)");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();playerColours=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"raw:vrv_runtime_source.cfg","mount-colours","remove-session"},
+            "the colours' stream goes on after the mission's is gone, for a restart too (T-494)");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"retain-session"},"missing unmount config deleted mounted files");
+        playerColours=false;
         Check(!runtimeUiPending&&!activeRuntimeSession,"failed unmount left UI/lease state active");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;
+        vrv::crosshair::previewMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-crosshair-preview","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "crosshair preview stream goes before target bars and mission files (T-505)");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;hitmarkerMounted=true;
+        resources.insert("vrv_runtime_source.cfg");
+        ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
+            "hitmarker stream goes before target bars and mission files");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();killfeedMounted=hitmarkerMounted=true;
+        resources.insert("vrv_runtime_source.cfg");ReleaseWorkshopRuntimeData();
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","raw:vrv_runtime_source.cfg","remove-session"},
+            "independent cosmetic streams unmount before releasing mission resources");
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();HitmarkerStream overlay;overlay.stream="fixture";overlay.sessions.push_back(std::make_unique<SessionBoundary>());
+        mountFailure=true;DropPresentation(overlay);Check(overlay.stream=="fixture"&&!overlay.sessions.front()->remove&&executed.empty(),"failed cosmetic unmount retains indexed resources and its retry state");
+        mountFailure=false;DropPresentation(overlay);Check(overlay.stream.empty()&&executed==std::vector<std::string>{"unmount-cosmetic","remove-session"},"successful cosmetic unmount precedes file release");activeRuntimeSession.reset();
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

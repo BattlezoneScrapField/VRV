@@ -32,6 +32,8 @@ static void PrepareClassicWreckCrash() {}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
+static void PreparePilotFallingPhysics() {}
+static void PrepareLaserRocket() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}
@@ -39,6 +41,8 @@ static void PrepareNativeOrderStream() {}
 namespace vrv { namespace objects { inline void Initialize() {} } }
 // The opt-in checksum hooks have their own executed ChecksumTraceTests.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
+// Satellite RTS hooks are tested in SatelliteRtsTests.
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}
@@ -72,20 +76,31 @@ bool LoadFile(const char*,void* out,size_t& size) {
     memcpy(out,mesh.data(),mesh.size());size=mesh.size();return true;
 }
 void SetGravity(float value) {mapGravity=value;}
-bool GetObjInfo(Handle h,int,char out[64]) {
+static bool Named(Handle h,const char* prefix);
+bool GetObjInfo(Handle h,int what,char out[64]) {
     const auto it=bodies.find(h);if(it==bodies.end()||!it->second.around){out[0]=0;return false;}
+    if(what==Get_EntityType) {strcpy_s(out,64,Named(h,"ib")?"CLASS_ID_BUILDING":Named(h,"pilot")?"CLASS_ID_PERSON":Named(h,"np")?"CLASS_ID_SCRAP":"CLASS_ID_CRAFT");return true;}
     strcpy_s(out,64,it->second.cfg.c_str());return true;
 }
 bool DoesFileExist(const char*) {return wreckFile;}
-bool IsCraftButNotPerson(Handle) {return true;}
+// Kinds by name in the fixture: "ib..." a building, "pilot" a person,
+// "np..." scrap, the rest craft. The game's IsBuilding lets scrap through
+// (seen in play, T-517: scrap waves with no "has no wreck" note).
+static bool Named(Handle h,const char* prefix) {const auto it=bodies.find(h);return it!=bodies.end()&&!_strnicmp(it->second.cfg.c_str(),prefix,strlen(prefix));}
+bool IsBuilding(Handle h) {return Named(h,"ib")||Named(h,"np");}
+bool IsPerson(Handle h) {return Named(h,"pilot");}
+bool IsCraftButNotPerson(Handle h) {return !IsBuilding(h)&&!IsPerson(h);}
 static bool network=false;
 static bool deadHealth=false;
 bool IsNetworkOn() {return network;}
 long GetCurHealth(Handle) {return deadHealth?0:1;}
 bool IsAround(Handle h) {return bodies.count(h)&&bodies.at(h).around;}
-void GetPosition(Handle h,Vector& p) {p=bodies.at(h).p;}
+// In ObjectKilled and DeleteObject the game's GetPosition gives (0, 0, 0)
+// for the object going (seen in play, T-491); GetPosition2 finds it.
+static Handle leaving=0;
+void GetPosition(Handle h,Vector& p) {p=(h==leaving)?Vector():bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}
-void GetPosition2(Handle h,Vector& p) {GetPosition(h,p);}
+void GetPosition2(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition2(Handle h,Matrix& m) {GetPosition(h,m);}
 Vector GetVelocity(Handle h) {return bodies.at(h).v;}
 Vector GetOmega(Handle h) {return bodies.at(h).w;}
@@ -95,7 +110,8 @@ void SetPosition(Handle h,Matrix& m) {bodies.at(h).p=m.posit;bodies.at(h).pose=m
 void SetVectorPosition(Handle h,Vector p) {bodies.at(h).p=p;++writes;}
 int GetTeamNum(Handle) {return 1;}
 int GetPerceivedTeam(Handle) {return 1;}
-float GetRandomFloat(float extent) {return extent*0.5f;}
+static int rngCalls=0;
+float GetRandomFloat(float extent) {++rngCalls;return extent*0.5f;}
 Handle BuildObject(const char* odf,int,Vector p) {const int h=100+static_cast<int>(bodies.size());bodies[h]={p,Vector(),Vector(),odf};return h;}
 float TerrainFindFloor(float x,float) {return slope*x;}
 bool TerrainGetHeightAndNormal(const Vector& p,float& height,Vector& normal,bool) {
@@ -114,10 +130,48 @@ void VrvLog(const char* format,...) {
 }
 static bool Logged(const char* text) {for(const auto& line:logs) if(line.find(text)!=std::string::npos) return true;return false;}
 static Vector cameraPos,cameraDir(0,0,1);
-struct Played {std::string name;float volume,pan,rate,time;};
+// Each sound keeps its start and its latest pan and rate; it plays for its
+// length as the game does (blast waves 1.6 s, rumbles 4 s).
+struct Played {std::string name;float volume,pan,rate,time;int sound;};
 static std::vector<Played> played;
+// Keep the existing pressure/rumble assertions independent of the newly
+// requested classic cue, and verify that cue explicitly below.
+static std::vector<Played> cues;
 void GetCameraPosition(Vector& p,Vector& d) {p=cameraPos;d=cameraDir;}
-int StartAudio2D2(const char* name,float volume,float pan,float rate,bool,bool,bool,bool) {played.push_back({name,volume,pan,rate,now});return 1;}
+int StartAudio2D2(const char* name,float volume,float pan,float rate,bool,bool,bool,bool) {
+    if(!_strnicmp(name,"vrv_classic_pass",16)) {
+        const int sound=100000+static_cast<int>(cues.size());cues.push_back({name,volume,pan,rate,now,sound});return sound;
+    }
+    const int sound=static_cast<int>(played.size())+1;played.push_back({name,volume,pan,rate,now,sound});return sound;
+}
+static Played* Sound(int h) {
+    if(h>=100000) {const auto i=static_cast<size_t>(h-100000);return i<cues.size()?&cues[i]:nullptr;}
+    return (h>0&&h<=static_cast<int>(played.size()))?&played[h-1]:nullptr;
+}
+// Set to make the engine answer "not playing" once, as it does in the frame
+// right after a sound starts; the handle it was asked about is cleared then.
+static int earlyAudioFalse=0;
+bool IsAudioPlaying(int& h) {
+    const Played* p=Sound(h);
+    if(p&&now<p->time+(p->name.find("vrv_classic_pass")!=std::string::npos?2.4f:p->name.find("blast")!=std::string::npos?1.6f:4.0f)) {
+        if(earlyAudioFalse>0&&h>=100000) {--earlyAudioFalse;h=0;return false;}
+        return true;
+    }
+    h=0;return false;
+}
+void SetPan(int h,float pan) {if(Played* p=Sound(h)) p->pan=pan;}
+void SetRate(int h,float rate) {if(Played* p=Sound(h)) p->rate=rate;}
+void SetVolume(int h,float volume,bool) {if(Played* p=Sound(h)) p->volume=volume;}
+void StopAudio(int h) {if(Played* p=Sound(h)) p->time=-10000.0f;}
+// Seconds of audio a handle has left, as the engine reports it: 0 once the
+// file has run out, and it does not clear the handle like IsAudioPlaying does.
+float GetAudioFileDuration(int h) {
+    const Played* p=Sound(h);
+    if(!p) return 0.0f;
+    const float length=p->name.find("vrv_classic_pass")!=std::string::npos?2.4f:p->name.find("blast")!=std::string::npos?1.6f:4.0f;
+    const float left=p->time+length-now;
+    return left>0.0f?left:0.0f;
+}
 struct FixtureMission {bool Load(bool){return true;}};
 static FixtureMission fixtureMission;
 static FixtureMission* Mission=&fixtureMission;
@@ -146,6 +200,7 @@ static void Reset(int rate=20) {
     meshHalf=Vector(2,1,3);meshCentre=Vector();modelScale=collisionScale=1;explicitCollision=badMesh=inheritedMesh=false;
     integrateSpin=false;wreckTier=1;deadHealth=false;
     Check(Load(true),"new mission setup succeeds");
+    cues.clear();
 }
 static void Advance() {
     UpdateClassicWrecks();
@@ -362,7 +417,18 @@ int main() {
     wreckLine=false;Check(!ClassicWreckReplacesCrash(1),"unprojected MPI craft retains the native crash decision");wreckLine=true;
     SpawnClassicWreck(1);Check(bodies.size()==2,"a network game builds the wreck on every machine");
     network=false;
-    Check(!ClassicWreckReplacesCrash(1),"IA retains its cached-class crash ownership policy");
+    Check(!ClassicWreckReplacesCrash(1),"unhooked IA fallback retains its cached-class crash ownership policy");
+    // T-531 / T-533: when nativeWreckCrash is active in local IA / loaded savegames,
+    // pre-mounted savegame craft suppress the cached stock crash and spawn their Classic Wreck.
+    Reset();bodies[7]={Vector(50,3,50),Vector(),Vector(),"ivscout:1"};
+    NoteKindsBeforeMount();
+    bodies.erase(7);bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
+    SetClassicWreckCrashOwned(true);
+    Check(ClassicWreckReplacesCrash(1),"active native crash ownership suppresses cached stock crash in local savegames");
+    SpawnClassicWreck(1);
+    Check(bodies.size()==2&&bodies.rbegin()->second.cfg=="vrv_wreck_ivscout",
+        "pre-mounted savegame craft gets its Classic Wreck when native crash ownership is active");
+    SetClassicWreckCrashOwned(false);
     Reset();deadHealth=true;bodies[1]={Vector(10,3,10),Vector(),Vector(),"ivfresh"};
     NoteClassicWreckGone(1);Check(bodies.size()==2,"removal-only death still creates its custom hull once");
     NoteClassicWreckGone(1);Check(bodies.size()==2,"repeated removal notification cannot duplicate the hull");
@@ -402,27 +468,247 @@ int main() {
         const float upright=fabsf(bodies[1].pose.front.y);
         Check(length>3?(upright<0.5f):(upright>0.95f),length>3?"a long wreck on its end tips over":"a near cube on a face stays as it is");
     }
+    // The callbacks as the game calls them for an object that goes.
+    const auto Gone=[](Handle h) {leaving=h;NoteClassicWreckGone(h);leaving=0;bodies.erase(h);};
+    const auto Killed=[](Handle h) {leaving=h;NoteExplosionWave(h);leaving=0;bodies.erase(h);};
     {
         // Distant rumble: a wreck that ends 686 m away is heard 2 s later,
-        // quiet and from its side; near ends (their own explosion sound) and
-        // ends beyond hearing add none, nor do the visual worlds.
+        // quiet and from its side; ends right by the camera (their own
+        // explosion sound) and beyond hearing add none, nor do live craft or
+        // the visual worlds.
         Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
         bodies[1]={Vector(686,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};
-        NoteClassicWreckGone(1);bodies.erase(1);
+        Gone(1);
         for(int i=0;i<tps*19/10;++i)Advance();
         Check(played.empty(),"distant rumble waits for the sound to arrive");
         for(int i=0;i<tps/5;++i)Advance();
-        Check(played.size()==1&&played[0].pan>0.5f&&played[0].volume>0.05f&&played[0].volume<0.35f&&played[0].rate<44100.0f,
+        Check(played.size()==1&&played[0].name.find("far_boom")!=std::string::npos&&played[0].pan>0.5f&&played[0].volume>0.05f&&played[0].volume<0.35f&&played[0].rate<44100.0f,
             "distant rumble arrives at the speed of sound, quiet and deeper, from the right");
-        bodies[2]={Vector(-50,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(2);bodies.erase(2);
-        bodies[3]={Vector(0,0,5000),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(3);bodies.erase(3);
-        bodies[4]={Vector(-600,0,0),Vector(),Vector(),"ivtank"};NoteClassicWreckGone(4);bodies.erase(4);
-        world=1;bodies[5]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(5);bodies.erase(5);world=0;
+        bodies[2]={Vector(-20,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(2);
+        bodies[3]={Vector(0,0,5000),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(3);
+        bodies[4]={Vector(-600,0,0),Vector(),Vector(),"ivtank"};Gone(4);
+        world=1;bodies[5]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(5);world=0;
         for(int i=0;i<4*tps;++i)Advance();
-        Check(played.size()==1,"no rumble for near or unheard ends, live craft, or visual worlds");
-        bodies[6]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};NoteClassicWreckGone(6);bodies.erase(6);
+        Check(played.size()==1,"no wave for ends by the camera or unheard, live craft, or visual worlds");
+        bodies[6]={Vector(-600,0,0),Vector(),Vector(),"vrv_wreck_ivtank"};Gone(6);
         for(int i=0;i<3*tps;++i)Advance();
         Check(played.size()==2&&played[1].pan< -0.5f&&played[1].name!=played[0].name,"a rumble on the left, the other recording");
+    }
+    {
+        // The pressure wave: a craft killed 127 m ahead on the right, coming
+        // at the camera at 42 m/s, is heard when its front arrives (0.37 s),
+        // from the right, Doppler shifted up; it stays on its side when the
+        // camera turns round. Fallback when classic passage is unprojected.
+        Reset();played.clear();logs.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        wreckFile=false;
+        bodies[7]={Vector(90,0,90),Vector(-30,0,-30),Vector(),"ivtank"};
+        Killed(7);
+        for(int i=0;i<7;++i)Advance();
+        Check(played.empty(),"the pressure wave waits for its front");
+        for(int i=0;i<2;++i)Advance();
+        Check(played.size()==1&&played[0].name.find("blast_wave")!=std::string::npos&&played[0].time>0.36f&&played[0].time<0.42f,
+            "the pressure wave arrives at the speed of sound");
+        Check(played[0].pan>0.35f&&played[0].volume>=0.12f&&played[0].volume<=0.32f,"the pressure wave comes from the right, under the explosion's own sound");
+        Check(played[0].rate>36000.0f&&played[0].rate<44100.0f,"a source coming closer is heard higher, within the SDK's rates");
+        Check(Logged("Wave: ivtank at 127 m right, heard 0.40 s later (sound 0.37 s), wave"),"VRV.log says where the wave came from and when");
+        cameraDir=Vector(0,0,-1);Advance();
+        Check(played[0].pan< -0.35f,"the wave stays on its side when the camera turns round");
+        for(int i=0;i<2*tps;++i)Advance();
+        const float pan=played[0].pan;cameraDir=Vector(0,0,1);Advance();
+        Check(played[0].pan==pan,"a finished sound is no longer steered");
+        wreckFile=true;
+    }
+    {
+        // A camera flying at the explosion at 50 m/s meets the front sooner
+        // (0.87 s for 343 m, not 1 s) and hears it higher.
+        Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        bodies[8]={Vector(0,0,343),Vector(),Vector(),"vrv_wreck_ivtank"};
+        Gone(8);
+        for(int i=0;i<tps&&played.empty();++i) {cameraPos.z=50.0f*now;Advance();}
+        Check(played.size()==1&&played[0].time>0.84f&&played[0].time<0.91f,"a camera flying at the explosion meets its front sooner");
+        Check(played[0].rate>44000.0f,"and hears it higher (the rumble's rate held at the SDK's top)");
+    }
+    {
+        // A destroyed building blows up as it is removed; a building removed
+        // alive, one ObjectKilled already had, a pilot and a piece of scrap
+        // (the game calls ObjectKilled for scrap picked up, T-517) add none.
+        Reset();played.clear();cameraPos=Vector(0,0,0);cameraDir=Vector(0,0,1);
+        deadHealth=true;
+        bodies[9]={Vector(-150,0,0),Vector(),Vector(),"ibfact"};Gone(9);
+        Check(bodies.empty(),"a building leaves no wreck");
+        bodies[10]={Vector(150,0,0),Vector(),Vector(),"ibgtow"};SpawnClassicWreck(10);Gone(10);
+        bodies[11]={Vector(0,0,150),Vector(),Vector(),"pilot"};Killed(11);
+        bodies[13]={Vector(0,0,600),Vector(),Vector(),"npscrx"};Killed(13);
+        const std::string longScrap="np"+std::string(61,'x');
+        bodies[14]={Vector(0,0,700),Vector(),Vector(),longScrap};Killed(14);
+        deadHealth=false;
+        bodies[12]={Vector(0,0,-150),Vector(),Vector(),"ibcbun"};Gone(12);
+        for(int i=0;i<2*tps;++i)Advance();
+        Check(played.size()==1&&played[0].pan< -0.35f&&played[0].name.find("blast_wave")!=std::string::npos,"a destroyed building's wave, from the left, and nothing for scrap");
+        Check(Logged("npscrx makes no explosion wave: CLASS_ID_SCRAP"),"VRV.log says once why scrap makes no wave");
+        Check(Logged(longScrap.c_str()),"and a 63-letter kind's line is cut, not the end of the game");
+    }
+    {
+        // A stationary death must still have the requested passing cue:
+        // speed/pitch falls as its audible packet crosses a stationary camera.
+        Reset();played.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);rngCalls=0;
+        bodies[20]={Vector(90,0,90),Vector(),Vector(),"ivtank"};Killed(20);
+        for(int i=0;i<7;++i)Advance();
+        Check(cues.empty(),"classic destruction cue waits for the actual sound front");
+        for(int i=0;i<3;++i)Advance();
+        Check(cues.size()==1,"stationary craft death plays the classic ordin_a cue once");
+        const float startRate=cues[0].rate;
+        Check(startRate>19000.0f&&startRate<=44100.0f,"classic cue starts faster and higher than its pitched base, within SetRate's 44100");
+        Check(cues[0].pan>0.2f,"classic cue initially comes from the explosion side");
+        // The engine clears a handle it is asked about when it answers "not
+        // playing", and it can answer that in the frame right after a sound
+        // starts. The cue must survive that one answer: when the engine's
+        // clear reaches the handle we keep, SetRate stops arriving and the
+        // cue freezes at its first rate instead of continuing to recede. Ask
+        // the fixture's own record of the cue, not a fresh handle, or nothing
+        // the engine does to the real one is visible here.
+        const float beforeEarly=cues[0].rate;
+        earlyAudioFalse=1;
+        for(int i=0;i<8;++i)Advance();
+        Check(cues[0].rate<beforeEarly-1500.0f,"one early not-playing answer does not drop the live classic cue: it keeps being re-steered");
+        const float initialVolume=cues[0].volume;
+        float minTailRate=1e9f,maxTailRate=0.0f,prevRate=0.0f;int dirSign=0,reversals=0;
+        for(int i=0;i<24;++i) {
+            Advance();
+            if(i>=8) {
+                const float r=cues[0].rate;
+                if(r<minTailRate) minTailRate=r;
+                if(r>maxTailRate) maxTailRate=r;
+                if(prevRate>0.0f && fabsf(r-prevRate)>15.0f) {
+                    const int s=(r>prevRate)?1:-1;
+                    if(dirSign && s!=dirSign) ++reversals;
+                    dirSign=s;
+                }
+                prevRate=r;
+            }
+        }
+        Check(cues[0].rate<0.72f*startRate&&cues[0].rate>=9500.0f,"same stationary death cue recedes lower and slower without player movement");
+        Check(maxTailRate-minTailRate>1200.0f&&reversals>=2,"recession tail keeps unclipped wah-wah pitch oscillation instead of clamping flat");
+        Check(cues[0].volume<initialVolume,"receding packet fades with its physical distance and tail envelope");
+        Check(cues[0].pan<0.0f,"packet crosses the listener instead of staying a fixed stereo sound");
+        Check(rngCalls==0,"explosion wave and wah-wah signature never advance simulation RNG");
+        const float oldPan=cues[0].pan;cameraDir=Vector(0,0,-1);Advance();
+        Check(cues[0].pan*oldPan<0.0f,"classic packet remains in world space when camera turns");
+        int active=cues[0].sound;
+        Check(Load(true),"reload clears local sound state");
+        Check(!IsAudioPlaying(active),"reload stops active destruction audio before dropping its handles");
+    }
+    {
+        // End fade + clean voice release + per-explosion uniqueness (T-525):
+        // each explosion receives its own pitch/wah signature, fades smoothly
+        // at the end of passage, and stops its voice before lingering silent.
+        Reset();played.clear();cues.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);rngCalls=0;
+        bodies[40]={Vector(60,0,60),Vector(),Vector(),"ivscout"};
+        bodies[41]={Vector(-60,0,60),Vector(),Vector(),"ivscout"};
+        Killed(40);Killed(41);
+        for(int i=0;i<6;++i)Advance();
+        Check(cues.size()==2&&cues[0].name!=cues[1].name,"two explosions at equal distance receive distinct projected aliases");
+        Check(fabsf(cues[0].rate-cues[1].rate)>150.0f,"each explosion has its own unique pitch signature");
+        float diffSum=0.0f,fadePeak=0.0f,lastVol=1.0f;
+        for(int i=0;i<24;++i) {
+            Advance();
+            diffSum+=fabsf(cues[0].rate-cues[1].rate);
+            if(i==20) fadePeak=cues[0].volume;
+        }
+        Check(diffSum/24.0f>300.0f,"unique wah-wah frequencies and phases keep concurrent explosions distinct over time");
+        lastVol=fadePeak;
+        for(int i=0;i<20;++i) Advance();
+        int h0=cues[0].sound,h1=cues[1].sound;
+        Check(fadePeak>0.02f&&cues[0].volume==0.0f&&!IsAudioPlaying(h0)&&!IsAudioPlaying(h1),
+            "smooth end fade brings volume cleanly to zero and stops finished cue handles");
+        Check(rngCalls==0,"concurrent unique explosions remain lockstep-safe with zero RNG calls");
+    }
+    {
+        Reset();played.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);
+        bodies[21]={Vector(0,0,20),Vector(),Vector(),"ivtank"};Killed(21);
+        for(int i=0;i<4;++i)Advance();
+        Check(cues.size()==1&&played.empty(),"near death gets classic passage without adding a distant pressure/rumble layer");
+        bodies[22]={Vector(0,0,100),Vector(),Vector(),"npscrx"};Killed(22);
+        bodies[23]={Vector(0,0,100),Vector(),Vector(),"pilot"};Killed(23);
+        world=1;bodies[24]={Vector(0,0,100),Vector(),Vector(),"ivtank"};Killed(24);world=0;
+        for(int i=0;i<tps;++i)Advance();
+        Check(cues.size()==1,"scrap pickup, pilots and visual worlds create no classic destruction cue");
+        Reset();played.clear();logs.clear();wreckFile=false;
+        bodies[25]={Vector(0,0,100),Vector(),Vector(),"ivtank"};Killed(25);
+        for(int i=0;i<tps;++i)Advance();
+        wreckFile=true;
+        Check(cues.empty()&&!played.empty(),"without the projected copy the cue is skipped and the pressure wave still plays");
+        Check(Logged("Blast passage: no vrv_classic_pass.wav"),"VRV.log says why there is no passing cue");
+    }
+    {
+        // Stacking: simultaneous destruction of multiple craft produces stacked
+        // classic passing cues on distinct free aliases without cutting off active voices (T-521/T-525).
+        Reset();played.clear();cues.clear();cameraPos=Vector();cameraDir=Vector(0,0,1);
+        for(int k=0;k<8;++k) {
+            const float ang=0.785398f*static_cast<float>(k);
+            bodies[30+k]={Vector(70.0f*cosf(ang),0,70.0f*sinf(ang)),Vector(),Vector(),"ivtank"};
+            Killed(30+k);
+        }
+        for(int i=0;i<7;++i)Advance();
+        Check(cues.size()==8,"simultaneous craft deaths stack all 8 classic cues without dropping");
+        std::set<std::string> usedAliases;int liveCount=0;
+        for(size_t k=0;k<cues.size();++k) {
+            usedAliases.insert(cues[k].name);
+            int probe=cues[k].sound;
+            if(IsAudioPlaying(probe)) ++liveCount;
+        }
+        Check(usedAliases.size()==8&&liveCount==8,"all stacked explosions play concurrently on distinct projected aliases");
+        // First explosion only: craft death plays the classic cue, while the
+        // wreck's subsequent end creates no passing cue (T-522).
+        bodies[39]={Vector(0,0,50),Vector(),Vector(),"vrv_wreck_ivtank"};
+        Gone(39);
+        for(int i=0;i<7;++i)Advance();
+        Check(cues.size()==8,"classic wreck gone creates no classic cue (first explosion only)");
+    }
+    {
+        // The copy of the installed sound: BZ2 1.x's 8-bit 11025 Hz and BZCC's
+        // 16-bit 44100 Hz files both become 16-bit mono at kCLASSIC_RATE.
+        using vrv::wave::PassageWav;
+        const auto wav=[](unsigned format,unsigned channels,unsigned rate,unsigned bits,const std::string& data,unsigned declared) {
+            std::string out="RIFF....WAVE";
+            const auto put=[&out](unsigned v,int n) {for(int i=0;i<n;++i) out+=static_cast<char>((v>>(8*i))&0xff);};
+            out+="LIST";put(4,4);out+="INFO";
+            out+="fmt ";put(16,4);put(format,2);put(channels,2);put(rate,4);put(rate*channels*bits/8,4);put(channels*bits/8,2);put(bits,2);
+            out+="data";put(declared,4);out+=data;
+            return out;
+        };
+        const auto u32=[](const std::string& s,size_t at) {unsigned v=0;for(int i=0;i<4;++i) v|=static_cast<unsigned>(static_cast<unsigned char>(s[at+i]))<<(8*i);return v;};
+        const auto s16=[](const std::string& s,size_t at) {return static_cast<short>(static_cast<unsigned char>(s[at])|(static_cast<unsigned char>(s[at+1])<<8));};
+        std::string old8;for(int i=0;i<1000;++i) old8+=static_cast<char>(i%2?228:28);
+        const auto low=PassageWav(wav(1,1,11025,8,old8,1000));
+        Check(low.size()==44+4000&&low.compare(0,4,"RIFF")==0&&low.compare(36,4,"data")==0,"BZ2 1.x 8-bit 11025 Hz source doubles to 2000 frames");
+        Check(u32(low,24)==22050&&u32(low,40)==4000&&u32(low,4)==low.size()-8,"its header says 16-bit mono at kCLASSIC_RATE");
+        Check(s16(low,44)==-25600&&s16(low,46)==0&&s16(low,48)==25600,"8-bit samples centre on 128 and are interpolated");
+        std::string cc16;for(int i=0;i<1000;++i) {const short l=static_cast<short>(i%2?1000:3000),r=static_cast<short>(-l);
+            cc16+=static_cast<char>(l&0xff);cc16+=static_cast<char>((l>>8)&0xff);cc16+=static_cast<char>(r&0xff);cc16+=static_cast<char>((r>>8)&0xff);}
+        const auto both=PassageWav(wav(1,2,44100,16,cc16,4000));
+        Check(both.size()==44+1000&&s16(both,44)==0,"BZCC's 44100 Hz halves; stereo channels fold to mono");
+        std::string mono16;for(int i=0;i<1000;++i) {const short v=static_cast<short>(i%2?1000:3000);mono16+=static_cast<char>(v&0xff);mono16+=static_cast<char>((v>>8)&0xff);}
+        const auto half=PassageWav(wav(1,1,44100,16,mono16,2000));
+        Check(half.size()==44+1000&&s16(half,44)==2000&&s16(half,1042)==2000,"going down averages each pair of the source");
+        Check(PassageWav(wav(1,1,44100,16,mono16,99999)).size()==44+1000,"a data size past the file's end is cut to what is there");
+        Check(PassageWav(wav(2,1,22050,4,mono16,2000)).empty(),"a compressed (ADPCM) source makes no copy");
+        Check(PassageWav(wav(1,1,44100,24,mono16,2000)).empty(),"24-bit source makes no copy");
+        Check(PassageWav(wav(1,1,44100,16,"",0)).empty()&&PassageWav("").empty()&&PassageWav("RIFF\x10\0\0\0WAVEfmt ").empty(),
+            "an empty, missing or cut file makes no copy");
+        std::string fullSec;fullSec.reserve(44100);
+        for(int i=0;i<22050;++i) {const short v=4000;fullSec+=static_cast<char>(v&0xff);fullSec+=static_cast<char>((v>>8)&0xff);}
+        const auto faded=PassageWav(wav(1,1,22050,16,fullSec,44100));
+        Check(faded.size()==44+44100&&s16(faded,44)==0&&s16(faded,44+2000)==4000&&s16(faded,44+40000)<3500&&s16(faded,44+44098)==0,
+            "full-length passage WAV bakes click-free attack and smooth cosine tail fade to zero");
+        static std::string installed;static std::string asked;
+        const auto read=[](const std::string& name) {asked=name;return installed;};
+        std::map<std::string,std::string> files;installed=wav(1,1,44100,16,mono16,2000);logs.clear();
+        Check(ProjectClassicPassage(files,read)&&asked=="ordin_a.wav"&&files.count("vrv_classic_pass.wav")&&files.count("vrv_classic_pass_23.wav")&&files["vrv_classic_pass.wav"]==half,
+            "the runtime projection reads the installed ordin_a.wav and adds its copy and 24 polyphonic aliases");
+        Check(Logged("Native classic passage: ordin_a.wav 2056 bytes -> vrv_classic_pass.wav 1044 bytes at 22050 Hz"),"VRV.log says what it made");
+        files.clear();installed.clear();
+        Check(!ProjectClassicPassage(files,read)&&files.empty(),"no installed sound, no copy and the projection goes on");
     }
     // An empty MPI world must not enumerate every object every turn. New
     // wrecks get physics on the next update through AddObject notification.
@@ -439,5 +725,18 @@ int main() {
     NoteClassicWreckGone(2);bodies.erase(2);
     for(int i=0;i<tps;++i) Advance();
     Check(fullScans==5,"deleted wreck stays out of the fast path");
+    {
+        // Live Doppler tuning and 3D terrain reflection voice:
+        Reset();played.clear();cues.clear();cameraPos=Vector(0,10,0);cameraDir=Vector(0,0,1);slope=0.25f;
+        SetExplosionWaveTuning(1.25f,1.10f,1.20f,1.15f,1.0f);
+        bodies[50]={Vector(80,15,80),Vector(),Vector(),"ivtank"};Killed(50);
+        for(int i=0;i<12;++i) Advance();
+        Check(cues.size()==2&&cues[0].name!=cues[1].name,"terrain reflection spawns a delayed secondary stereo voice on a free slot");
+        Check(cues[0].pan*cues[1].pan<0.0f&&cues[1].rate<cues[0].rate&&cues[1].volume<cues[0].volume,
+            "terrain reflection voice sweeps opposite/wider stereo field with deeper low-pass pitch");
+        for(int i=0;i<45;++i) Advance();
+        int h0=cues[0].sound,h1=cues[1].sound;
+        Check(!IsAudioPlaying(h0)&&!IsAudioPlaying(h1),"both primary and terrain reflection voices fade and release cleanly");
+    }
     printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
 }

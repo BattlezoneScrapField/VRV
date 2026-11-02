@@ -172,6 +172,37 @@ foreach ($root in $Source) {
 			ForEach-Object { [int]$_.Groups[1].Value } |
 			Where-Object { $_ -ge $minTeam -and $_ -le 15 } |
 			Sort-Object -Unique).Count
+		if ($isFfa) {
+			# VSR FFA maps also place Enemy_11..15 MPI aliases 18..161 m inside
+			# Player_2..10 bases (T-532). When AiPath coordinates are present,
+			# count only distinct bases >= 180 m from Player_1 and each other.
+			$coordMatches = [regex]::Matches($text, '(?i)label\s*=\s*((?:player|enemy)_(\d+))\s*\r?\npointCount\s*\[\d+\]\s*=\s*\d+\s*\r?\npoints\s*\[\d+\]\s*=\s*\r?\n\s*x\s*\[\d+\]\s*=\s*([-\d.eE+]+)\s*\r?\n\s*z\s*\[\d+\]\s*=\s*([-\d.eE+]+)')
+			if ($coordMatches.Count -gt 0) {
+				$ordered = @($coordMatches | ForEach-Object {
+					[pscustomobject]@{
+						IsEnemy = $_.Groups[1].Value.StartsWith('e', [StringComparison]::OrdinalIgnoreCase)
+						Team = [int]$_.Groups[2].Value
+						X = [double]::Parse($_.Groups[3].Value, [Globalization.CultureInfo]::InvariantCulture)
+						Z = [double]::Parse($_.Groups[4].Value, [Globalization.CultureInfo]::InvariantCulture)
+					}
+				} | Where-Object { $_.Team -ge 1 -and $_.Team -le 15 } | Sort-Object IsEnemy, Team)
+				$kept = @()
+				$usedTeams = @{}
+				foreach ($pt in $ordered) {
+					if ($usedTeams.ContainsKey($pt.Team)) { continue }
+					$tooClose = $false
+					foreach ($k in $kept) {
+						$dx = $pt.X - $k.X; $dz = $pt.Z - $k.Z
+						if (($dx * $dx + $dz * $dz) -lt (180.0 * 180.0)) { $tooClose = $true; break }
+					}
+					if (-not $tooClose) {
+						$kept += $pt
+						$usedTeams[$pt.Team] = $true
+					}
+				}
+				$bases = @($kept | Where-Object { $_.Team -ge 2 }).Count
+			}
+		}
 		$bases = [Math]::Max(1, [Math]::Min(14, $bases))
 		$cycle = @(105, 101, 99, 102) # ISDF, Hadean, Cerberi, Scion
 		if ($MpiOutDir -or $CatalogueOutDir) {

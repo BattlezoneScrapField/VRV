@@ -126,17 +126,19 @@ struct Page
 	std::vector<std::pair<const char *, int>> keys;	// integer settings and their number of choices
 	std::vector<const char *> strings;		// page-wide strings besides the slots' names and seeds
 	const wchar_t *file;
+	std::vector<std::string> view;		// the settings a slot's rows follow (PlayRoll.h ViewLines)
 };
 inline Page PlayPage()
 {
-	Page p{ "vrv.play", {}, { "lastmap", "lastseed" }, L"vrv_play_values.cfg" };
+	Page p{ "vrv.play", {}, { "lastmap", "lastseed" }, L"vrv_play_values.cfg", { "map" } };
 	for(int k = 0; k < playroll::KEY_COUNT; ++k) p.keys.push_back({ playroll::KeyName(k), playroll::Choices(k) });
 	return p;
 }
 inline Page MpiPage()
 {
 	return Page{ "vrv.mpi", { { "map", 5 }, { "players", 6 }, { "myrace", 6 }, { "cpurace", 6 }, { "difficulty", 4 }, { "bases", 5 }, { "force", 4 },
-		{ "units", 5 }, { "aces", 6 }, { "sniper", 4 }, { "friendly", 3 }, { "session", 2 }, { "visible", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg" };
+		{ "units", 5 }, { "aces", 6 }, { "sniper", 4 }, { "friendly", 3 }, { "session", 2 }, { "visible", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg",
+		{ "session", "visible" } };
 }
 
 // The ten slots of a page as its values file. Until that file is in the
@@ -162,6 +164,7 @@ inline std::string Values(const Page &page, const std::map<std::string, std::str
 		const std::string value = (std::string(s) == "lastmap" || std::string(s) == "lastseed") ? VarString(var, 63) : typed(var, 40);
 		sprintf_s(line, "Cmd(\"%s '%s'\");\r\n", var.c_str(), value.c_str()); out += line;
 	}
+	std::vector<std::vector<int>> view(10, std::vector<int>(page.view.size(), 0));
 	for(int slot = 1; slot <= 10; ++slot)
 	{
 		const std::string base = prefix + "." + std::to_string(slot) + ".";
@@ -169,11 +172,15 @@ inline std::string Values(const Page &page, const std::map<std::string, std::str
 		sprintf_s(line, "Cmd(\"%sseed '%s'\");\r\n", base.c_str(), typed(base + "seed", 15).c_str()); out += line;
 		for(const auto &key : page.keys)
 		{
-			const int v = IFace_GetInteger((base + key.first).c_str());
-			sprintf_s(line, "Cmd(\"%s%s %d\");\r\n", base.c_str(), key.first, (v >= 0 && v < key.second) ? v : 0); out += line;
+			int v = IFace_GetInteger((base + key.first).c_str());
+			if(v < 0 || v >= key.second) v = 0;
+			sprintf_s(line, "Cmd(\"%s%s %d\");\r\n", base.c_str(), key.first, v); out += line;
+			for(size_t k = 0; k < page.view.size(); ++k) if(page.view[k] == key.first) view[slot - 1][k] = v;
 		}
 	}
 	if(prefix == "vrv.play") out += std::string(playroll::kLAYOUT_LINE) + "\r\n";
+	// The page shown again as these values want it, on the slot it was left on.
+	out += playroll::ViewLines("vrv_" + prefix.substr(4), page.view, view, IFace_GetInteger((prefix + ".slot").c_str()));
 	sprintf_s(line, "Cmd(\"%s.restored 1\");\r\n", page.prefix); out += line;
 	return out;
 }
@@ -376,6 +383,23 @@ inline void NoteStartedGame()
 {
 	if(IFace_GetInteger("vrv.play.pending") != 1) return;
 	IFace_SetInteger("vrv.play.pending", 0);
+	// Console Cmd cannot write the engine's CONST race variables. Apply the
+	// roll's writable handoff before the mission reads its starting settings.
+	const int mine = IFace_GetInteger("vrv.play.startmyrace"), theirs = IFace_GetInteger("vrv.play.starthisrace");
+	const char races[] = { 'i', 'f', 'e', 'c' };
+	int myIndex = -1, hisIndex = -1;
+	for(int i = 0; i < 4; ++i) { if(mine == races[i]) myIndex = i; if(theirs == races[i]) hisIndex = i; }
+	if(myIndex >= 0 && hisIndex >= 0)
+	{
+		IFace_SetInteger("options.instant.awarev13", 1);
+		IFace_SetInteger("options.instant.myraceidx", myIndex);
+		IFace_SetInteger("options.instant.hisraceidx", hisIndex);
+		IFace_SetInteger("options.instant.myrace", mine);
+		IFace_SetInteger("options.instant.hisrace", theirs);
+		VrvLog("PLAY NOW races: %c vs %c (SDK handoff)", mine, theirs);
+	}
+	IFace_SetInteger("vrv.play.startmyrace", 0);
+	IFace_SetInteger("vrv.play.starthisrace", 0);
 	const auto seed = VarString("vrv.play.lastseed", 15);
 	VrvLog("PLAY NOW: this game is seed %s", seed.c_str());
 	char text[128];

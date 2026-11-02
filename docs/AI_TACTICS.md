@@ -104,9 +104,12 @@ player's turrets get from Defend (key 7) and Secure Pools (key 8):
   attacked.
 - Secure Pools for a share of them (Medium a quarter, Hard a third).
 
-A turret keeps its post until another order comes; on its way it stops to
-answer fire as the player's do. The old idle wandering (recycler, scrap
-field, enemy base) is left only for a turret the defender cannot take.
+A turret keeps its post until another order comes. On its way, the first
+enemy shot makes it dig in where it stands: the ground under it becomes its
+post, so it stops at once and deploys there instead of driving on through
+the fire (`VRV.log`: `...: turret N shot on its way, stops where it is (x, z)
+instead of (x, z)`, T-161). The old idle wandering (recycler, scrap field,
+enemy base) is left only for a turret the defender cannot take.
 
 ## Sonic cannon
 

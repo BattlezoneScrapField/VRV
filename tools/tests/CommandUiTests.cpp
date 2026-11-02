@@ -15,6 +15,7 @@
 #include "UnitRadio.h"
 #include "EngineCommandInput.h"
 #include "CommandMarker.h"
+#include "EngineCommandCaption.h"
 #undef private
 #include "ControllerFixtureInit.h"
 #include "EngineOrderStream.h"
@@ -60,7 +61,13 @@ static void IFace_SetInteger(const char *Name, int Value) {
 	++writes; values[Name] = Value;
 	if(pressedRadio==Name) pressedValue=Value;
 }
-static void IFace_Activate(const char *Name) { ++activations; active[Name] = true; }
+static void IFace_Activate(const char *Name) {
+	++activations; active[Name] = true;
+	// Activating a custom root also activates its native-style decoration.
+	if(!strncmp(Name,"VrvCommand6",11) && !strchr(Name,'.'))
+		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"})
+			active[std::string(Name)+part]=true;
+}
 static void IFace_Deactivate(const char *Name) { ++activations; active[Name] = false; }
 static bool IFace_IsActive(const char *Name) { return active[Name]; }
 static bool IFace_IsVisible(const char *Name) { return visible[Name]; }
@@ -156,6 +163,8 @@ static bool IsHeavyCraft(const char *, float) { return false; }
 static void VrvLog(const char *, ...) {}
 static void AddToMessagesBox(const char *) {}
 static void ShowVrvMessage(const char *) {}
+static std::vector<std::string> audioMessages;
+static int AudioMessage(const char *msg, bool = false) { audioMessages.push_back(msg); return 1; }
 HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
 bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
@@ -191,13 +200,20 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 }
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
+namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; } } }
 #include "mpi_ui_impl.inc"
 #include "native_commands_impl.inc"
-static int runtimeReleases;
-static void ReleaseWorkshopRuntimeData() {++runtimeReleases;}
+void UnitOrders::ApplyWaypointNetPacket(int, const vrv::satrts::WaypointPlanner::NetPacket &) {}
+static int runtimeReleases,killfeedReleases;
+static bool cosmeticReleaseOrder=true;
+static void ReleaseWorkshopRuntimeData() {cosmeticReleaseOrder=cosmeticReleaseOrder&&killfeedReleases>runtimeReleases;++runtimeReleases;}
+namespace vrv { namespace killfeed { static void Release(){++killfeedReleases;} } }
 // EditorWheel.h: the wheel's thread leaves with the mission (T-457).
 static int wheelStops;
 namespace vrv { namespace editorwheel { static void Stop() {++wheelStops;} } }
+// HudCursor.h: so does the HUD layout panel's cursor thread (T-468).
+static int cursorStops;
+namespace vrv { namespace hudcursor { static void Stop() {++cursorStops;} } }
 struct instantMission {void PostRun();};
 struct Strategy02 {void PostRun();};
 #include "mission_postrun_impl.inc"
@@ -587,6 +603,8 @@ int main()
 		"shared Hunt path accepts full remote-team snapshot, explicit mode/policy and canonical order");
 	Check(localTeamReads==localReads && selectionReads==selectedReads && commands.size()==commandCount,
 		"shared Hunt application reads no local selection/team and emits no UI command");
+	Check(ui.StartHuntOrder(2,remote,HuntTactics::DESTROY,20,23)==2048 && huntMode==HuntTactics::DESTROY,
+		"shared Hunt accepts Destroy for a remote owning team");
 	const int beforeRefusals=hunted;
 	Check(ui.StartHuntOrder(1,remote,0,10,10)==0,"wrong owning team refuses whole Hunt before any start");
 	objects.back().team=3;
@@ -600,7 +618,7 @@ int main()
 	auto duplicate=remote; duplicate.push_back(remote[0]);
 	Check(ui.StartHuntOrder(2,duplicate,0,10,10)==0,"duplicate snapshot object refuses whole Hunt");
 	Check(ui.StartHuntOrder(0,remote,0,10,10)==0 && ui.StartHuntOrder(MAX_TEAMS,remote,0,10,10)==0 &&
-		ui.StartHuntOrder(2,remote,3,10,10)==0 && ui.StartHuntOrder(2,remote,0,0,10)==0 &&
+		ui.StartHuntOrder(2,remote,4,10,10)==0 && ui.StartHuntOrder(2,remote,0,0,10)==0 &&
 		ui.StartHuntOrder(2,remote,0,10,0)==0 && ui.StartHuntOrder(2,remote,0,10,51)==0 &&
 		ui.StartHuntOrder(2,std::vector<Handle>(),0,10,10)==0,"invalid shared Hunt parameters refuse without effects");
 	Check(hunted==beforeRefusals,"all shared Hunt refusals leave existing backend jobs untouched");
@@ -652,6 +670,33 @@ int main()
 	Check(active["|CommandPanel.Command6"]&&!active["VrvCommand6"],"matching native Hunt row renders once without a custom overlay");
 	visible["|CommandPanel.Command6"]=false;ui.UpdateCommandPanel();
 	Check(active["VrvCommand6"],"custom Hunt still appears when the native command is absent");
+	// A mismatched native caption cannot render beneath a tactical fallback.
+	// Its variable remains native-owned; only the text control is hidden.
+	const char* nativeSixRoles[]={"CLASS_WINGMAN","CLASS_TURRETTANK","CLASS_SERVICE","CLASS_SCAVENGER","CLASS_APC"};
+	const char* nativeSixOverlays[]={"VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc"};
+	visible["|CommandPanel.Command6"]=true;
+	for(int role=0;role<5;++role) {
+		objects={{1,nativeSixRoles[role],true}};row6="Native old caption";
+		active["|CommandPanel.Command6.Item.Text"]=true;ui.UpdateCommandPanel();
+		Check(!active["|CommandPanel.Command6.Item.Text"],"a native caption is hidden underneath every tactical6 fallback");
+		Check(vrv::caption::nativeSix.Hidden(),"native text render suppression stays requested even if the engine reactivates the label between UI polls");
+		for(int label=0;label<5;++label) Check(active[nativeSixOverlays[label]]==(label==role),"exactly one role6 fallback caption is active");
+		Check(!strcmp(row6,"Native old caption") && active["|CommandPanel.Command6"],"native caption variable and command button remain untouched");
+		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"})
+			Check(!active[std::string(nativeSixOverlays[role])+part],"native row6 supplies the key and backdrop once, without a second translucent layer");
+		const int stableActivations=activations;ui.UpdateCommandPanel();
+		Check(activations==stableActivations,"a stable native-backed role6 does not churn decoration activity");
+		visible["|CommandPanel.Command6"]=false;ui.UpdateCommandPanel();
+		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"})
+			Check(active[std::string(nativeSixOverlays[role])+part],"standalone role6 restores its own key and backdrop when native row6 disappears");
+		visible["|CommandPanel.Command6"]=true;ui.UpdateCommandPanel();
+		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"})
+			Check(!active[std::string(nativeSixOverlays[role])+part],"native row6 reappearance removes duplicate decoration without hiding the tactical text");
+	}
+	row2="Nav Bravo";row6="Native submenu entry";ui.UpdateCommandPanel();
+	Check(active["|CommandPanel.Command6.Item.Text"] && !strcmp(row6,"Native submenu entry"),"native navigation submenu restores its caption");
+	Check(!vrv::caption::nativeSix.Hidden(),"native submenu releases text render suppression");
+	row2="Go To Nav";visible["|CommandPanel.Command6"]=false;
 	row6="";
 	// IA also has visual worlds; menu input must not mutate their controllers.
 	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",true}};
@@ -972,7 +1017,7 @@ int main()
 			objects.clear();
 			for(int i=0;i<9;++i) objects.push_back({1,i<3?"CLASS_WINGMAN":i<6?"CLASS_ASSAULTTANK":"CLASS_MORPHTANK",true});
 			ui.ClearTacticalInput();row2="Go To Nav";
-			values["vrv.orders.huntmode"]=values["vrv.orders.securemode"]=2;
+			values["vrv.orders.huntmode"]=HuntTactics::DESTROY;values["vrv.orders.securemode"]=2;
 			ui.UpdateCommandPanel();
 			Check(vrv::input::QueueKey(key),"the native observer queues the drawn squad order");
 			values["vrv.orders.huntmode"]=values["vrv.orders.securemode"]=0;
@@ -987,7 +1032,7 @@ int main()
 			world=0;ui.ApplyTacticalInput(10);
 			const int after=key==6?hunted:key==7?defended:securedUnits;
 			Check(after==before+9,"native dispatch preserves every mixed-squad member across selection/page changes");
-			if(key==6) Check(huntMode==2,"Hunt retains the mode visible before native dispatch");
+			if(key==6) Check(huntMode==HuntTactics::DESTROY,"Hunt retains Destroy across native dispatch and later menu edits");
 			if(key==8) Check(secureMode==2,"Secure Pools retains the mode visible before native dispatch");
 			ui.ApplyTacticalInput(10);
 			Check((key==6?hunted:key==7?defended:securedUnits)==after,"the queued native squad order is applied once");
@@ -1045,12 +1090,14 @@ int main()
 		Check(ui.NativeCommandKey(7),"an active mission can have native and GUI orders pending at exit");
 		UnitRadio::ObserveSelection({HandleFor(1)});
 		Check(vrv::input::QueuedKeys()!=0&&!SoloTacticalQueue().empty()&&MenuCloseRequest(),"exit fixture contains each pending input carrier");
-		const int releases=runtimeReleases,stops=wheelStops;
+		const int releases=runtimeReleases,stops=wheelStops,cursors=cursorStops,feedReleases=killfeedReleases;
 		if(mpi) {Strategy02 mission;mission.PostRun();} else {instantMission mission;mission.PostRun();}
 		Check(wheelStops==stops+1,"IA and MPI mission end stop the editor wheel's thread before the DLL can go");
+		Check(cursorStops==cursors+1,"IA and MPI mission end stop the HUD panel's cursor thread and give the game its mouse back");
 		Check(vrv::input::QueuedKeys()==0&&SoloTacticalQueue().empty()&&PublishedTacticalCommands().empty()&&!MenuCloseRequest(),
 			"IA and MPI mission end clear native keys, selection snapshots and delayed menu closes");
 		Check(RadioSelection().empty()&&runtimeReleases==releases+1,"mission end also clears radio selection and releases runtime data");
+		Check(killfeedReleases==feedReleases+1&&cosmeticReleaseOrder,"Killfeed releases before native resources in IA and Strategy PostRun");
 		objects={{1,"CLASS_WINGMAN",false}};world=0;
 		const int prior=hunted+defended+securedUnits;const auto priorCommands=commands.size();
 		ui.ApplyTacticalInput(10);FlushTacticalMenuClose();
@@ -1303,12 +1350,17 @@ int main()
 		Check(deployOrders.empty(),"startup, selection and periodic UI updates never deploy a recycler");
 		commandContextCRC[4]=commandCRC[5];
 		Check(!NativeCommandInput(commandCRC[5]),"keyboard AutoDeploy retains original native dispatch");
-		objects[0].selected=false;deployUi.ApplyTacticalInput(30);
-		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once using the pre-dispatch captured recycler");
-		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1,"drained slot4 has no implicit retry");
+		objects[0].selected=false;commands.clear();audioMessages.clear();deployUi.ApplyTacticalInput(30);
+		Check(deployOrders.empty(),"keyboard4 waits while the panel's own order settles (T-488)");
+		Check(!commands.empty() && commands.back()=="control.command.cancel","keyboard AutoDeploy closes the command panel (T-488)");
+		++deployUi.m_TurnCounter;deployUi.ApplyTacticalInput(30);Check(deployOrders.empty(),"AutoDeploy still waits one turn after the press");
+		++deployUi.m_TurnCounter;deployUi.ApplyTacticalInput(30);
+		Check(deployOrders==std::vector<Handle>{HandleFor(1)},"keyboard4 applies once, two turns later, using the pre-dispatch captured recycler");
+		Check(audioMessages==std::vector<std::string>{"deployed.wav"},"the recycler answers AutoDeploy with its own Deploy report");
+		deployUi.m_TurnCounter+=2;deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==1 && audioMessages.size()==1,"drained slot4 has no implicit retry");
 		objects[0].selected=true;deployUi.UpdateCommandPanel();
 		Check(deployUi.NativeCommandKey(4),"GUI AutoDeploy uses the same published row4 queue");
-		deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
+		deployUi.ApplyTacticalInput(30);deployUi.m_TurnCounter+=2;deployUi.ApplyTacticalInput(30);Check(deployOrders.size()==2,"GUI row4 applies one native placement order");
 		row2="Scavenger";deployUi.UpdateCommandPanel();
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"production and member submenus keep native slot4");
 		// T-448: the undeployed recycler greys Go To Nav; its Deploy row still
@@ -1327,9 +1379,9 @@ int main()
 		Check(!active["VrvCommand4"] && !vrv::input::RowListed(4),"ordinary combat craft keep native Hold in slot4");
 		network=true;world=0;objects={{1,"CLASS_RECYCLERVEHICLE",false},{2,"CLASS_RECYCLERVEHICLE",false}};
 		const size_t prior=deployOrders.size();
-		deliver(deployUi,historyA,{1,4,0,0,0,0,1,2},nativeTurn++);
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,2},nativeTurn++);deployUi.m_TurnCounter+=2;deployUi.IssueAutoDeploys();
 		Check(deployOrders.size()==prior+1 && deployOrders.back()==HandleFor(2),"native MPI history deploys the authenticated remote recycler");
-		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);
+		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);deployUi.m_TurnCounter+=2;deployUi.IssueAutoDeploys();
 		Check(deployOrders.size()==prior+1,"remote AutoDeploy cannot command a foreign recycler");
 		deployUi.ClearTacticalInput();vrv::orders::stream.Clear();network=false;
 	}

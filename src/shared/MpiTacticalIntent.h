@@ -6,7 +6,7 @@
 namespace VrvMpi {
 // Exact tactical payload schemas. This decoder supplies no transport authority
 // or application turn; call it from the journal's proven commit/application path.
-// Hunt: [0, mode 0..2, repair 1..50], or [role 8|16|32, 0, 0].
+// Hunt: [0, mode 0..3, repair 1..50], or [role 8|16|32, 0, 0].
 // Defend: []; Secure: [mode 0..2, turret share 10..100].
 inline bool ResolveTacticalIntent(const Intent &intent, const ObjectRegistry &registry,
 	uint8_t authorizedTeam, uint32_t acceptedRevision, VrvOrders::Command &output)
@@ -19,7 +19,7 @@ inline bool ResolveTacticalIntent(const Intent &intent, const ObjectRegistry &re
 		if(intent.values.size() != 3) return false;
 		const int role = intent.values[0];
 		if(role == 0) {
-			if(intent.values[1] < 0 || intent.values[1] > 2 || intent.values[2] < 1 || intent.values[2] > 50) return false;
+			if(intent.values[1] < 0 || intent.values[1] > 3 || intent.values[2] < 1 || intent.values[2] > 50) return false;
 			command.action = VrvOrders::Hunt; command.mode = intent.values[1]; command.repair = intent.values[2];
 		} else {
 			if((role != 8 && role != 16 && role != 32 && role != 64) || intent.values[1] || intent.values[2]) return false;

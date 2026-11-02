@@ -44,6 +44,40 @@ namespace StartKit
 			else if(!gap)
 				++s_Count;
 		}
+
+		if(s_Count == 0)
+		{
+			char list[64] = "";
+			IFace_GetString("options.instant.string3", list, sizeof(list));
+			if((list[0] == '\0') && DoesFileExist("stratstartingvsr.odf"))
+				strcpy_s(list, "stratstartingvsr.odf");
+			if((list[0] == '\0') && DoesFileExist("stratstarting.odf"))
+				strcpy_s(list, "stratstarting.odf");
+			if(list[0] && DoesFileExist(list) && OpenODF(list))
+			{
+				for(int i = 0; i < kMaxEntries; ++i)
+				{
+					char key[16];
+					sprintf_s(key, "cfg%d", i + 1);
+					char cfg[kEntryBytes] = "";
+					GetODFString(list, "StratStarting", key, sizeof(cfg), cfg, "");
+					if(cfg[0] == '\0')
+						break;
+					strncpy_s(s_Odf[i], cfg, _TRUNCATE);
+					++s_Count;
+				}
+				CloseODF(list);
+			}
+		}
+
+		if(s_Count == 0)
+		{
+			strncpy_s(s_Odf[0], "*vturr", _TRUNCATE);
+			strncpy_s(s_Odf[1], "*vturr", _TRUNCATE);
+			strncpy_s(s_Odf[2], "*vscav", _TRUNCATE);
+			strncpy_s(s_Odf[3], "*vscav", _TRUNCATE);
+			s_Count = 4;
+		}
 		s_Read = true;
 	}
 

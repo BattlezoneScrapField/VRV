@@ -3,6 +3,8 @@
 
 #include <ScriptUtils.h>
 #include "WreckBox.h"
+#include <map>
+#include <string>
 
 // Rebuild timing/gravity from the current mission; no trajectory state needs
 // saving. Deathmatch routes its custom world gravity through the same helper.
@@ -24,8 +26,9 @@ void SetWorldAndWreckGravity(float Gravity);
 void SpawnClassicWreck(Handle Dead);
 // Track newly created wrecks without scanning the whole world each turn.
 void NoteClassicWreckAdded(Handle h);
-// Native crash decision: only network craft with an existing custom wreck.
+// Native crash decision: craft with an existing custom wreck when nativeWreckCrash or MPI owns it.
 bool ClassicWreckReplacesCrash(Handle Dead);
+void SetClassicWreckCrashOwned(bool Owned);
 
 // The kinds of everything in the world before VRV's runtime files are
 // mounted (WorkshopBootstrap; a saved game's objects are there, Load builds
@@ -41,12 +44,20 @@ void NoteKindsBeforeMount(void);
 // wrecks' contact box, and where a shield's glints go (UnitOrders).
 const vrv::wreck::Box &ClassicWreckBox(const char *cfg);
 
-// A wreck that is gone (its end, from the exported DeleteObject): far from
-// the camera its explosion is heard later as a soft distant rumble.
+// An object that is gone (from the exported DeleteObject): a wreck's end
+// and a destroyed building send out their explosion's sound wave.
 void NoteClassicWreckGone(Handle h);
+// The explosion of h, now (a killed craft from the exported ObjectKilled):
+// its sound wave reaches the camera at the speed of sound (ExplosionWave.h).
+void NoteExplosionWave(Handle h);
+// The runtime projection's copy of the installed classic destruction sound
+// (ExplosionWave.h PassageWav, T-519), added to Files under its own name when
+// Read (an installed file's bytes, empty for none) finds it as plain PCM.
+bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::string (*Read)(const std::string &));
+void SetExplosionWaveTuning(float Volume, float Pitch, float Shift, float Wah, float Reflection, float Speed = 1.0f);
 
 // Apply gravity and box contact impulses to every wreck, including loaded
-// objects, and play distant rumbles that have arrived. The first three
+// objects, and play the explosion waves that have arrived. The first three
 // wrecks report their motion twice a second.
 void UpdateClassicWrecks(void);
 // Predict the existing hulls with current-world handles; never spawn, remove,

@@ -37,7 +37,11 @@ $ownedMapList = [ordered]@{
 	'Wireless' = 'Wireless'
 }
 $ownedMapFiles = @('.bzn', '.inf', '.des', '.trn', '.ter', '.sky', '.wat', '.dds', '_load.dds')
-if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles } }
+# Chillzone (T-493, chillzone\SOURCES.md): the map's own files only; its
+# description and listing are VRV's (Data/Chillzone), it has no picture.
+$chillzoneMap = [ordered]@{ 'Chillzone' = 'Chillzone_1' }
+$chillzoneFiles = @('.bzn', '.trn', '.ter', '.sky', '.wat')
+if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles; Chillzone = $chillzoneMap; ChillzoneFiles = $chillzoneFiles } }
 
 function Assert-NoLink([string]$Path, [string]$Label) {
 	$item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
@@ -64,13 +68,15 @@ if ($OwnedSounds) {
 if ($OwnedMaps) {
 	$maps = Join-Path $root 'Data/Maps'
 	foreach ($path in @($root, (Join-Path $root 'Data'), $maps)) { Assert-NoLink $path 'Data/Maps' | Out-Null }
-	$result = foreach ($folder in $ownedMapList.Keys) {
-		$name = $ownedMapList[$folder]
+	$sets = @($ownedMapList.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $ownedMapList[$_]; Files = $ownedMapFiles } }) +
+		@($chillzoneMap.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $chillzoneMap[$_]; Files = $chillzoneFiles } })
+	$result = foreach ($set in $sets) {
+		$folder = $set.Folder; $name = $set.Name
 		Assert-NoLink (Join-Path $maps $folder) "Data/Maps/$folder" | Out-Null
 		# Real file names keep their case (Illuminate.bzn beside illuminate.dds).
-		$wanted = @($ownedMapFiles | ForEach-Object { "$name$_" })
+		$wanted = @($set.Files | ForEach-Object { "$name$_" })
 		$files = @(Get-ChildItem -LiteralPath (Join-Path $maps $folder) -File -Force | Where-Object { $wanted -icontains $_.Name })
-		foreach ($suffix in $ownedMapFiles) {
+		foreach ($suffix in $set.Files) {
 			if (-not ($files | Where-Object { $_.Name -ieq "$name$suffix" })) { throw "Package data missing: Data/Maps/$folder/$name$suffix" }
 		}
 		foreach ($file in $files) {
@@ -82,13 +88,30 @@ if ($OwnedMaps) {
 }
 $relativePaths = @(
 	'VRV.cfg',
+	'Data/Config/Shell/vrv_shell_prefs.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',
 	'Data/Config/Escape/vrv_escape_heal.cfg',
 	'Data/Config/Escape/vrv_escape_orders.cfg',
 	'Data/Config/Escape/vrv_escape_screen.cfg',
 	'Data/Config/Escape/vrv_heal_vars.cfg',
 	'Data/Config/Escape/vrv_escape_jet.cfg',
+	'Data/Config/Escape/vrv_escape_keys.cfg',
+	'Data/Config/Escape/vrv_escape_crosshair.cfg',
+	'Data/Config/Escape/vrv_escape_extras.cfg',
+	'Data/Config/Escape/vrv_hud_tuner.cfg',
+	# VRV-authored references to installed native icons; no texture payloads.
+	'Data/Config/vrv_killfeed_icons.txt',
+	# The radar styles' rims (New-RadarRims.ps1 from vacuum34's own Grey Radar
+	# and BZ1 Radar, radar/SOURCES.md).
+	'Data/Radar/vrv_radar_grey.dds',
+	'Data/Radar/vrv_radar_bz1.dds',
+	'Data/Radar/vrv_radar_gold.dds',
+	'Data/Radar/vrv_radar_red.dds',
+	'Data/Radar/vrv_radar_cyan.dds',
+	'Data/Radar/vrv_radar_ice.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
+	# Procedural VRV hit sounds (tools/New-HitmarkerSounds.py), not local voices.
+	'Data/hit_mark.wav', 'Data/hit_crit.wav', 'Data/hit_kill.wav',
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
 	'Data/Effects/vrv_jet_scion.odf',
@@ -97,10 +120,15 @@ $relativePaths = @(
 	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
 	'Data/Weapons/vrv_nativejet.odf',
 	'Data/Weapons/vrv_nativejet_carrier.odf',
+	'Data/Weapons/vrv_lmsl.odf',
+	'Data/Weapons/vrv_glmsl.odf',
+	'Data/Weapons/vrv_aplmsl.odf',
+	'Data/Config/ibarmo.odf',
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg',
+	'Data/Config/Shell/bzshell_instant_xo_Chillzone.cfg', # Chillzone's page (T-493)
 	# VRV's main menu, Play Presets, MPI NOW and Map Creator (New-MainMenu.ps1)
 	'Data/Config/Shell/bzshell.cfg',
 	'Data/Config/Shell/bzshell_multi_warn_unit.cfg',
@@ -130,10 +158,48 @@ $relativePaths = @(
 	'Data/Templates/vrv_new_blank.sky',
 	'Data/Templates/vrv_new_blank.wat'
 ) + @('presets', 'mpinow', 'newmap', 'mymaps', 'repair', 'editor', 'hotkeys', 'paths' | ForEach-Object { "Data/Config/Shell/vrv_help_$_.txt" }) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
+	# The preset pages' views (New-MainMenu.ps1 PresetViewFiles, T-487).
+	1..10 | ForEach-Object {
+		$s = $_
+		"Data/Config/Shell/Views/vrv_play_open_$s.cfg"; "Data/Config/Shell/Views/vrv_mpi_open_$s.cfg"
+		0..4 | ForEach-Object { "Data/Config/Shell/Views/vrv_play_view_${s}_map$_.cfg" }
+		foreach ($k in 'session', 'visible') { 0..1 | ForEach-Object { "Data/Config/Shell/Views/vrv_mpi_view_${s}_$k$_.cfg" } }
+	}) + @(
+	# The crosshair packs (New-CrosshairPack.ps1 from crosshair\, whose
+	# SOURCES.md has each set's origin): each pack's copies of the reticles
+	# under its own names, which the DLL copies under the game's for the next
+	# start, and its preview for the page (src/shared/Crosshair.h kPACKS).
+	# Test-Crosshair.ps1 holds the folder to exactly those files; a source
+	# archive without src/ lists them too.
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Crosshair') -File -Force | Where-Object { $_.Name -cmatch '^vac34_x[hm]\d\d_[a-z_]+\.(dds|png)$' } |
+		Sort-Object Name | ForEach-Object { "Data/Crosshair/$($_.Name)" }
+	) + @(
+	# The extras (New-Extras.ps1 from extras\, whose SOURCES.md has each of
+	# vacuum34's mods): their copies under names of their own and the list
+	# the DLL copies them by, under the game's names for the next start
+	# (src/shared/Extras.h). Test-Extras.ps1 holds the folder to exactly those.
+	'Data/Extras/vrv_extras.txt'
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Extras') -File -Force | Where-Object { $_.Name -cmatch '^vac34_ex_[a-z]+_[A-Za-z0-9_.-]+$' } |
+		Sort-Object Name | ForEach-Object { "Data/Extras/$($_.Name)" }
+	) + @(
+	# The VRV Extras page's cards' pictures (New-ModPreviews.ps1 from
+	# vacuum34's own Workshop previews, extras\previews). Test-Extras.ps1 holds
+	# the folder to exactly the cards'.
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Previews') -File -Force | Where-Object { $_.Name -cmatch '^vrv_preview_[a-z0-9_]+\.dds$' } |
+		Sort-Object Name | ForEach-Object { "Data/Previews/$($_.Name)" }
+	) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',
 	'Data/Taunts/Taunts_attack.otf'
+) + @(
+	# Chillzone (New-Chillzone.ps1 from chillzone\, T-493): the owner's
+	# weapons and spawner under VRV names, the recipe of the map's own kinds,
+	# MPI's craft, the map's listing and description.
+	'Data/Chillzone/vrv_chillzone.txt', 'Data/Chillzone/vrvcz_spawn.odf', 'Data/Chillzone/vrvcz_vehicles.odf',
+	'Data/Chillzone/Chillzone_1.inf', 'Data/Chillzone/Chillzone_1.des'
+	'chain_a', 'chain_c', 'gchain_a', 'gchain_c', 'giongn_c', 'gminigun_a', 'gminigun_c', 'ionize_c', 'minigun_a', 'minigun_c' |
+		ForEach-Object { "Data/Chillzone/vrvcz_$_.odf" }
 )
 
 # Validate the complete selected inventory before emitting anything. Reject

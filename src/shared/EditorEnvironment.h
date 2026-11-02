@@ -1,15 +1,32 @@
 #pragma once
-// The map editor's Sun and Light & Fog windows (T-460). The 2.0.185 engine
-// takes the sun and the fog only as commands (sun.angle 12, sky.fogColor r g
-// b, ...): no variable a slider could hold. VRV's two windows
+// The map editor's Sun, Light & Fog and Weather windows (T-460, T-453). The
+// 2.0.185 engine takes the sun, the fog, the rain, the splats, the sprites,
+// the stars and the dome only as commands (sun.angle 12, sky.fogColor r g b,
+// rain.cutDist 400, ...): no variable a slider could hold. VRV's windows
 // (vrv_editor_env.cfg, tools/New-EditorEnvironment.ps1) move integer
 // variables of VRV's own, and the UI timer (UnitOrders::RefreshEscape) sends
 // each change as its command, as the stock panels' buttons do (sky.save
 // writes them to a .sky: seen in play). The map's own values cannot be read
 // back, so the first look after the editor opens only remembers the sliders:
 // nothing is sent until the player moves one or picks a preset.
+//
+// 2.0.206.10's editor drives these same names but binds them with UseVar,
+// which only works there because 206 registers them as variables. In 185 they
+// are console commands (docs/iface/FUNCTIONS.md, handler 0x6c6a2), so 206's
+// panes cannot be copied as cfg: the bridge above is what carries them.
+// Only commands whose argument count is measured in FUNCTIONS.md are here;
+// names 185 does not have at all (per-channel colours, fog.height*,
+// fog.local*, rain.bead*, splat.*.max/minwidth, stars.azim/elevspeed) are
+// engine-only and stay out (reference/BZCC-2.0.206.10/EDITOR_MERGE_NOTES.md).
+// `splat.water.color` is out too: its row shares a `!=` guard list, so its
+// argument count is not measured. The Sun and Light/Fog settings above the
+// Weather block were T-460's: their four names (sun.angle, sun.period,
+// sun.color, sky.fogColor) sit in guard lists too, but
+// docs/engine/ENVIRONMENT-COMMANDS.md measures their contracts directly, and
+// they have been in play since T-460.
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 namespace vrv { namespace editorenv {
 
@@ -30,7 +47,7 @@ namespace vrv { namespace editorenv {
 //            many turns).
 // The sun's size is in degrees ("sun size = %f degrees").
 enum Kind { kPLAIN, kPERIOD, kDAYTIME };
-struct Setting { const char *command; const char *vars[3]; int low, high; Kind kind; };
+struct Setting { const char *command; const char *vars[4]; int low, high; Kind kind; };
 static const float kSTILL_PERIOD = 100000.0f; // hours: a sun that stands
 static const char *const kSPEED_VAR = "vrv.editor.sun.speed";
 static const Setting kSETTINGS[] = {
@@ -42,9 +59,25 @@ static const Setting kSETTINGS[] = {
 	{ "sky.fogColor", { "vrv.editor.fog.red", "vrv.editor.fog.green", "vrv.editor.fog.blue" }, 0, 255, kPLAIN },
 	{ "sky.fogRange", { "vrv.editor.fog.start", "vrv.editor.fog.end", nullptr }, 0, 2000, kPLAIN },
 	{ "sky.visibilityRange", { "vrv.editor.visibility", nullptr, nullptr }, 50, 2000, kPLAIN },
+	// The Weather window (T-453), every one an argument count measured in
+	// docs/iface/FUNCTIONS.md. Rain's own numbers are in the engine's metres
+	// and metres a second; the splat colours take the stock panels' 0..255 and
+	// the engine divides by 255 itself (sky.fogColor is read the same way).
+	{ "rain.cutDist", { "vrv.editor.rain.cut", nullptr, nullptr }, 0, 2000, kPLAIN },
+	{ "rain.minDist", { "vrv.editor.rain.min", nullptr, nullptr }, 0, 2000, kPLAIN },
+	{ "rain.domeColor", { "vrv.editor.rain.red", "vrv.editor.rain.green", "vrv.editor.rain.blue" }, 0, 255, kPLAIN },
+	{ "splat.ground.color", { "vrv.editor.splat.ground.red", "vrv.editor.splat.ground.green", "vrv.editor.splat.ground.blue" }, 0, 255, kPLAIN },
+	{ "dome.ambient", { "vrv.editor.dome.red", "vrv.editor.dome.green", "vrv.editor.dome.blue" }, 0, 255, kPLAIN },
+	{ "chrome.color", { "vrv.editor.chrome.red", "vrv.editor.chrome.green", "vrv.editor.chrome.blue", "vrv.editor.chrome.alpha" }, 0, 255, kPLAIN },
+	{ "sprites.azim", { "vrv.editor.sprites.azim", nullptr, nullptr }, 0, 359, kPLAIN },
+	{ "sprites.elev", { "vrv.editor.sprites.elev", nullptr, nullptr }, 0, 90, kPLAIN },
+	{ "sprites.distance", { "vrv.editor.sprites.distance", nullptr, nullptr }, 0, 2000, kPLAIN },
+	{ "sprites.height", { "vrv.editor.sprites.height", nullptr, nullptr }, 0, 2000, kPLAIN },
+	{ "stars.distance", { "vrv.editor.stars.distance", nullptr, nullptr }, 0, 2000, kPLAIN },
+	{ "sky.tileSize", { "vrv.editor.sky.tilesize", nullptr, nullptr }, 1, 512, kPLAIN },
 };
 static const int kSETTING_COUNT = (int)(sizeof(kSETTINGS) / sizeof(kSETTINGS[0]));
-static inline int VarCount(const Setting &s) { int n = 0; while(n < 3 && s.vars[n]) ++n; return n; }
+static inline int VarCount(const Setting &s) { int n = 0; while(n < 4 && s.vars[n]) ++n; return n; }
 // The period of a sun of this speed, clamped to the speed's range as its own
 // command is (the sun's place must be read on the period the engine has).
 static inline float PeriodHours(int speed)
@@ -57,15 +90,16 @@ static inline float PeriodHours(int speed)
 // stock tabs use 0..10); a window shows only while the page is its own. A
 // stock tab hides only the stock windows, so the timer hides VRV's. The
 // paths take the leading | of (de)activation; IsActive takes the name (+1).
-static const int kSUN_PAGE = 11, kAIR_PAGE = 12;
+static const int kSUN_PAGE = 11, kAIR_PAGE = 12, kWEATHER_PAGE = 15;
 static const char *const kTABS = "|VrvEditorTabs";
 static const char *const kSUN_WINDOW = "|VrvEditorSun";
 static const char *const kAIR_WINDOW = "|VrvEditorAir";
+static const char *const kWEATHER_WINDOW = "|VrvEditorWeather";
 
 struct State
 {
 	bool seen;
-	int values[kSETTING_COUNT][3];
+	int values[kSETTING_COUNT][4];
 };
 static inline void Reset(State &state) { state.seen = false; }
 
@@ -74,7 +108,7 @@ static inline void Reset(State &state) { state.seen = false; }
 // sun's speed.
 static inline void Line(const Setting &s, const int *values, char *out, size_t size)
 {
-	int v[3] = { 0, 0, 0 };
+	int v[4] = { 0, 0, 0, 0 };
 	const int n = VarCount(s);
 	for(int k = 0; k < n; ++k) v[k] = values[k] < s.low ? s.low : (values[k] > s.high ? s.high : values[k]);
 	if(n == 2 && v[1] <= v[0]) v[1] = v[0] + 1;
@@ -82,7 +116,8 @@ static inline void Line(const Setting &s, const int *values, char *out, size_t s
 	else if(s.kind == kDAYTIME) snprintf(out, size, "%s %.4f", s.command, (float)v[0] / 360.0f * PeriodHours(values[1]));
 	else if(n == 1) snprintf(out, size, "%s %d", s.command, v[0]);
 	else if(n == 2) snprintf(out, size, "%s %d %d", s.command, v[0], v[1]);
-	else snprintf(out, size, "%s %d %d %d", s.command, v[0], v[1], v[2]);
+	else if(n == 3) snprintf(out, size, "%s %d %d %d", s.command, v[0], v[1], v[2]);
+	else snprintf(out, size, "%s %d %d %d %d", s.command, v[0], v[1], v[2], v[3]);
 }
 
 // One look (the UI timer, VRV's windows made): get(name) reads a variable,
@@ -96,7 +131,7 @@ template<class Get, class Send> static int Step(State &state, Get get, Send send
 	{
 		const Setting &s = kSETTINGS[i];
 		const int n = VarCount(s);
-		int now[3] = { 0, 0, 0 };
+		int now[4] = { 0, 0, 0, 0 };
 		bool changed = false;
 		for(int k = 0; k < n; ++k)
 		{

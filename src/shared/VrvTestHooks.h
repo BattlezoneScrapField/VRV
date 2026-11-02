@@ -22,9 +22,23 @@
 //         spinning probe that shows which axes GetOmega uses.
 //   hitflash  the VRV Screen effects: hits at several strengths and
 //         colours, a repair pod and an ammo pod, every 6 s.
+//   wave  explosion sound waves (ExplosionWave.h): an enemy craft at a time,
+//         built round the player and killed 3 s later, one every 8 s: 150 m
+//         on the left, 450 m on the right, 128 m behind on the left, a scout
+//         from 330 m ahead driving at the player, and a tank 260 m ahead with
+//         the player pushed at it at 40 m/s. VRV.log has each "TEST wave"
+//         kill (with the wall clock, for a recording of the speakers) and the
+//         "Wave:" line when its front arrives; done.txt in VRV_SIGNAL_DIR
+//         when all are heard.
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
+//   doppler  a neutral craft carries a steady test tone past the camera at
+//         80 m/s, once as an engine sound and once as ordnance audio. Then
+//         a rocket craft attacks a temporary target to exercise real shots.
+//   deploy  eight recycler vehicles round the map middle, turned away from
+//         it; six get AutoDeploy, two the plain Deploy. VRV.log ends with a
+//         PASS or FAIL for each AutoDeploy building facing the middle.
 
 #include <ScriptUtils.h>
 
@@ -33,10 +47,13 @@
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
+#include <sys/timeb.h>
 #include <vector>
 #include <AiCmds.h>
 #include "VrvLog.h"
 #include "ClassicWrecks.h"
+#include "ExplosionWave.h"
+#include "RecyclerDeploy.h"
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -320,19 +337,19 @@ static inline void VrvTestSunAngle(int Turn, int TPS)
 	++s_Step;
 }
 
-// editorui: VRV's Sun and Light & Fog windows in the real editor (T-460).
-// Opens the editor (Ctrl+E's action; the editor cheat switched first if that
-// did not open it), shows each window as its tab would and moves its
-// variables as a slider would, every 4 s, for screenshots; the UI timer's
+// editorui: VRV's Sun, Light & Fog and Weather windows in the real editor
+// (T-460, T-453). Opens the editor (Ctrl+E's action; the editor cheat switched
+// first if that did not open it), shows each window as its tab would and moves
+// its variables as a slider would, every 4 s, for screenshots; the UI timer's
 // bridge logs each command it sends ("Editor: ...").
 static inline void VrvTestEditorUi(int Turn, int TPS)
 {
 	static int s_Step = 0;
-	if(s_Step > 7 || Turn < (s_Step + 2) * 4 * TPS)
+	if(s_Step > 9 || Turn < (s_Step + 2) * 4 * TPS)
 		return;
 	const bool open = IFace_IsActive("EditMenu"), tabs = IFace_IsActive("VrvEditorTabs");
-	VrvLog("TEST editorui: step %d at turn %d, editor %d, tabs %d, sun %d, air %d", s_Step + 1, Turn, open, tabs,
-		IFace_IsActive("VrvEditorSun"), IFace_IsActive("VrvEditorAir"));
+	VrvLog("TEST editorui: step %d at turn %d, editor %d, tabs %d, sun %d, air %d, weather %d", s_Step + 1, Turn, open, tabs,
+		IFace_IsActive("VrvEditorSun"), IFace_IsActive("VrvEditorAir"), IFace_IsActive("VrvEditorWeather"));
 	switch(s_Step++)
 	{
 	case 0: IFace_ConsoleCmd("mission.edit"); break;
@@ -361,7 +378,27 @@ static inline void VrvTestEditorUi(int Turn, int TPS)
 		IFace_SetInteger("vrv.editor.fog.start", 50);
 		IFace_SetInteger("vrv.editor.fog.end", 300);
 		break;
-	case 6: if(tabs) IFace_SetInteger("editor.page", 0); break;
+	case 6:
+		if(!tabs) break;
+		IFace_SetInteger("editor.page", 15);
+		IFace_Activate("|VrvEditorWeather");
+		break;
+	case 7:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.rain.cut", 900);
+		IFace_SetInteger("vrv.editor.rain.min", 20);
+		IFace_SetInteger("vrv.editor.rain.red", 120);
+		IFace_SetInteger("vrv.editor.rain.green", 160);
+		IFace_SetInteger("vrv.editor.rain.blue", 200);
+		break;
+	case 8:
+		if(!tabs) break;
+		IFace_SetInteger("vrv.editor.sprites.azim", 270);
+		IFace_SetInteger("vrv.editor.sprites.elev", 45);
+		IFace_SetInteger("vrv.editor.stars.distance", 1500);
+		IFace_SetInteger("vrv.editor.sky.tilesize", 2);
+		break;
+	case 9: if(tabs) IFace_SetInteger("editor.page", 0); break;
 	default: break;
 	}
 }
@@ -627,6 +664,101 @@ static inline void VrvTestKill(int Turn, int TPS)
 	}
 }
 
+// wave: see the list at the top.
+static inline void VrvTestWave(int Turn, int TPS, bool Classic = false)
+{
+	static int s_First = -1;
+	static Handle s_Unit = 0;
+	if(s_First < 0)
+	{
+		s_First = Turn;
+		if(Classic) {
+			// Private reference evidence only: use the installed resource,
+			// never redistribute the original game sound in the repository.
+			for(const char *name : {"ordin_a.wav", "vrv_classic_pass.wav"}) {
+				size_t length = 0;
+				LoadFile(name, nullptr, length);
+				if(!length || length > 4 * 1024 * 1024) continue;
+				std::vector<char> bytes(length);
+				if(!LoadFile(name, bytes.data(), length)) continue;
+				char path[512] = ""; size_t size = 0; FILE *file = nullptr;
+				if(getenv_s(&size, path, sizeof(path), "VRV_SIGNAL_DIR") == 0 && path[0] &&
+					strcat_s(path, "\\") == 0 && strcat_s(path, name) == 0 && fopen_s(&file, path, "wb") == 0 && file) {
+					fwrite(bytes.data(), 1, length, file); fclose(file);
+					VrvLog("TEST classic blast: installed %s bytes %u", name, static_cast<unsigned>(length));
+				}
+			}
+		}
+	}
+	const int kROUNDS = 5;
+	const int since = Turn - s_First - 4 * TPS, round = since / (8 * TPS), at = since % (8 * TPS);
+	if(since < 0)
+		return;
+	if(round >= kROUNDS)
+	{
+		if(since == kROUNDS * 8 * TPS + 2 * TPS)
+		{
+			VrvLog("TEST wave: done");
+			char dir[512] = "";
+			size_t size = 0;
+			FILE *file = nullptr;
+			if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] && (strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file)
+				fclose(file);
+		}
+		return;
+	}
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	Matrix pm;
+	GetPosition(me, pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const Vector r(f.z, 0.0f, -f.x), up(0.0f, 1.0f, 0.0f);
+	// Ahead and right of the player, in metres.
+	const float place[kROUNDS][2] = { { 0.0f, Classic ? -30.0f : -150.0f }, { 0.0f, 450.0f }, { -100.0f, -80.0f }, { 330.0f, 0.0f }, { 260.0f, 0.0f } };
+	static Vector s_Push(0.0f, 0.0f, 0.0f);
+	if(at == 0)
+	{
+		const float x = pm.posit.x + f.x * place[round][0] + r.x * place[round][1];
+		const float z = pm.posit.z + f.z * place[round][0] + r.z * place[round][1];
+		const char *odf = (round == 3) ? (DoesODFExist("fvscout") ? "fvscout" : "ivscout") : (DoesODFExist("fvtank") ? "fvtank" : "ivtank");
+		const Vector back(-f.x, 0.0f, -f.z);
+		s_Unit = BuildObject(odf, 2, Matrix(Vector(-r.x, 0.0f, -r.z), up, back, Vector(x, TerrainFindFloor(x, z) + 3.0f, z)));
+		if(s_Unit)
+		{
+			SetIndependence(s_Unit, 0);
+			// The scout drives at the player; the rest stay where they are.
+			if(round == 3)
+				Goto(s_Unit, me, 1);
+			else
+				Stop(s_Unit, 1);
+		}
+		s_Push = Vector(f.x * 40.0f, 0.0f, f.z * 40.0f);
+		VrvLog("TEST wave: %s %d at %.0f m ahead, %.0f m right", odf, s_Unit, place[round][0], place[round][1]);
+	}
+	// The last round pushes the player at 40 m/s at the explosion, from half
+	// a second before it until its front has passed.
+	if((round == 4) && (at >= 5 * TPS / 2) && (at < 5 * TPS))
+		SetVelocity(me, s_Push);
+	if(!s_Unit || !IsAround(s_Unit))
+		return;
+	if(at == 3 * TPS)
+	{
+		Vector p(0.0f, 0.0f, 0.0f), camera(0.0f, 0.0f, 0.0f), dir(0.0f, 0.0f, 1.0f);
+		GetPosition(s_Unit, p);
+		GetCameraPosition(camera, dir);
+		const Vector v = GetVelocity(s_Unit);
+		const float dx = p.x - camera.x, dy = p.y - camera.y, dz = p.z - camera.z, d = sqrtf(dx * dx + dy * dy + dz * dz);
+		// Wall clock (ms since 1970) to find the kill in a recording of the
+		// speakers.
+		__timeb64 clock;
+		_ftime64_s(&clock);
+		VrvLog("TEST wave: kill %d at t %.2f, wall %lld.%03u, %.0f m from the camera, its front due %.2f s later, craft %.1f m/s, player %.1f m/s",
+			round, (float)GetTime(), (long long)clock.time, (unsigned)clock.millitm, d, d / 343.0f,
+			sqrtf(v.x * v.x + v.y * v.y + v.z * v.z), sqrtf(GetVelocity(me).x * GetVelocity(me).x + GetVelocity(me).z * GetVelocity(me).z));
+		Damage(s_Unit, me, 10 * GetMaxHealth(s_Unit) + 1);
+	}
+}
+
 // Isolated native-weapon experiment. Only build.cmd test contains this code;
 // it never changes weapon/mine definitions or consumes player craft ammo.
 static inline void VrvTestMineFire(int Turn,int TPS)
@@ -675,11 +807,273 @@ static inline void VrvTestMineFire(int Turn,int TPS)
 	}
 }
 
+// deploy: eight recycler vehicles (teams 5-12; 6 and 7 Scion) on a ring
+// round the map middle, each turned off the middle by 100, -70, 160 or 35
+// degrees. At 5 s 0 and 4 get the plain native Deploy, the others VRV's
+// AutoDeploy (RecyclerDeploy.h). Each second every vehicle (the same handle
+// once it is a building) is logged with its heading (0 = +z, 90 = +x) and
+// height over the ground; at 45 s each AutoDeploy building facing the
+// quarter turn toward the middle is a PASS.
+// VRV_DEPLOY_ROTATE=1 (T-485): no AutoDeploy, every vehicle the plain
+// Deploy, 1 to 3 get the team's Rotate Buildings 1-3 times before it (each
+// adds a quarter turn). Rotation alone draws no artifacts; the giant flat
+// triangles came only with the removed probe that copied the engine object.
+static inline float VrvTestHeading(const Vector &Front) { return atan2f(Front.x, Front.z) * 57.29578f; }
+static inline void VrvTestDeploy(int Turn, int TPS)
+{
+	enum { N = 8, TEAM0 = 5 };
+	static Handle s_Vehicle[N];
+	static int s_Quarter[N];
+	static int s_Start = -1;
+	if(GetCurWorld() != 0)
+		return;
+#if defined(VRV_PUBLIC_185)
+	const Vector middle = vrv::recycler::MapMiddle();
+	if(s_Start < 0)
+	{
+		if(Turn < 8 * TPS)
+			return;
+		s_Start = Turn;
+		const float sizeX = GetTerrainMaxX() - GetTerrainMinX(), sizeZ = GetTerrainMaxZ() - GetTerrainMinZ();
+		float radius = 0.225f * ((sizeX < sizeZ) ? sizeX : sizeZ);
+		radius = (radius < 100.0f) ? 100.0f : ((radius > 400.0f) ? 400.0f : radius);
+		const char *isdf = DoesODFExist("ivrecy_vsr") ? "ivrecy_vsr" : "ivrecy";
+		const char *scion = DoesODFExist("fvrecy_vsr") ? "fvrecy_vsr" : "fvrecy";
+		static const float kOff[N] = { 100.0f, -70.0f, 160.0f, 35.0f, 100.0f, -70.0f, 160.0f, 35.0f };
+		for(int i = 0; i < N; ++i)
+		{
+			const float at = (20.0f + 45.0f * i) / 57.29578f, heading = (20.0f + 45.0f * i + 180.0f + kOff[i]) / 57.29578f;
+			const float x = middle.x + radius * sinf(at), z = middle.z + radius * cosf(at);
+			Matrix m;
+			m.front = Vector(sinf(heading), 0.0f, cosf(heading));
+			m.up = Vector(0.0f, 1.0f, 0.0f);
+			m.right = Vector(cosf(heading), 0.0f, -sinf(heading));
+			m.posit = Vector(x, TerrainFindFloor(x, z) + 1.0f, z);
+			s_Vehicle[i] = BuildObject((i >= 6) ? scion : isdf, TEAM0 + i, m);
+			s_Quarter[i] = -1;
+		}
+		VrvLog("TEST deploy: %s and %s, middle (%.0f, %.0f), bounds x %.0f..%.0f z %.0f..%.0f, ring %.0f m", isdf, scion, middle.x, middle.z,
+			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ(), radius);
+	}
+	const int t = Turn - s_Start;
+	char rotateMode[8] = "";
+	size_t rotateSize = 0;
+	const bool rotate = (getenv_s(&rotateSize, rotateMode, sizeof(rotateMode), "VRV_DEPLOY_ROTATE") == 0) && (rotateMode[0] == '1');
+	if(rotate && !(t % TPS) && (t >= TPS) && (t <= 3 * TPS))
+	{
+		const int s = t / TPS;
+		for(int i = 1; i <= 3; ++i)
+		{
+			const Handle h = s_Vehicle[i];
+			if(!h || !IsAround(h) || (s < 4 - i))
+				continue;
+			Vector p(0.0f, 0.0f, 0.0f);
+			GetPosition(h, p);
+			SetCommand(h, CMD_BUILD_ROTATE, 0, 0, p);
+			VrvLog("TEST deploy %d s=%d: rotate", i, s);
+		}
+	}
+	if(t == 5 * TPS)
+		for(int i = 0; i < N; ++i)
+		{
+			const Handle h = s_Vehicle[i];
+			if(!h || !IsAround(h))
+				continue;
+			const bool plain = rotate || ((i % 4) == 0);
+			s_Quarter[i] = vrv::recycler::MiddleQuarter(h);
+			const int accepted = plain ? (SetCommand(h, CMD_DEPLOY, 0), 1) : vrv::recycler::Request(TEAM0 + i, std::vector<Handle>(1, h));
+			VrvLog("TEST deploy %d order %s: accepted %d heading %.1f, middle quarter %d", i, plain ? "plain" : "vrv", accepted,
+				VrvTestHeading(GetFront(h)), s_Quarter[i]);
+		}
+	if((t % TPS) || (t > 45 * TPS))
+		return;
+	int passed = 0, failed = 0;
+	for(int i = 0; i < N; ++i)
+	{
+		const Handle h = s_Vehicle[i];
+		if(!h || !IsAround(h))
+			continue;
+		Vector p(0.0f, 0.0f, 0.0f);
+		GetPosition(h, p);
+		const float heading = VrvTestHeading(GetFront(h));
+		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (rotate || !(i % 4)) ? "plain" : "vrv", t / TPS, (int)GetCurrentCommand(h), heading,
+			p.y - TerrainFindFloor(p.x, p.z));
+		if((t == 45 * TPS) && (i % 4) && !rotate)
+		{
+			float off = fmodf(heading - 90.0f * s_Quarter[i] + 540.0f, 360.0f) - 180.0f;
+			const bool ok = (s_Quarter[i] >= 0) && (fabsf(off) < 1.0f);
+			ok ? ++passed : ++failed;
+			VrvLog("TEST deploy %d %s: faces %.1f, middle quarter %d", i, ok ? "PASS" : "FAIL", heading, s_Quarter[i]);
+		}
+	}
+	if(t == 45 * TPS)
+	{
+		VrvLog("TEST deploy: %d PASS, %d FAIL", passed, failed);
+		char dir[512] = "";
+		size_t size = 0;
+		FILE *file = nullptr;
+		if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] && (strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file)
+			fclose(file);
+	}
+#endif
+}
+
+static inline void VrvTestDoppler(int Turn, int TPS)
+{
+	static int first = -1, phase = -1;
+	static Handle probe = 0, shooter = 0, target = 0;
+	static DLLAudioHandle tone = 0;
+	static Vector origin;
+	static bool done = false;
+	if(done || Turn < 4 * TPS) return;
+	const Handle player = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	if(!player) return;
+	if(first < 0) {
+		first = Turn;
+		GetPosition(player, origin);
+		probe = BuildObject("ivscout", 0, Vector(origin.x - 240, origin.y + 25, origin.z + 35));
+		VrvLog("TEST doppler: native channels %d, probe %d, 1500 Hz tone at 80 m/s", IFace_GetInteger("options.audio.channels3D"), probe);
+	}
+	const float elapsed = (Turn - first) / static_cast<float>(TPS);
+	const int next = elapsed < 6 ? 0 : elapsed < 12 ? -1 : elapsed < 18 ? 1 : 2;
+	if(next != phase) {
+		if(tone) { StopAudio(tone); tone = 0; }
+		phase = next;
+		if((phase == 0 || phase == 1) && IsAround(probe)) {
+			// Return within hearing range before starting the second sound:
+			// the native API rejects a source that has already flown too far.
+			Matrix pose;
+			GetPosition(probe, pose);
+			pose.posit = Vector(origin.x, origin.y + 25, origin.z + 35);
+			SetPosition(probe, pose);
+			tone = StartAudio3D("vrv_doppler_probe.wav", probe, phase == 0 ? AUDIO_CAT_ENGINE : AUDIO_CAT_ORDNANCE, true, false);
+		}
+		if(phase == 2) {
+			const int team = GetLocalPlayerTeamNumber();
+			const int enemy = VrvTestEnemy(team);
+			shooter = BuildObject("ivrckt", team, Vector(origin.x - 100, origin.y + 3, origin.z));
+			target = BuildObject("ibpgen", enemy, Vector(origin.x + 150, origin.y, origin.z));
+			if(shooter && target) Attack(shooter, target, 1);
+			VrvLog("TEST doppler: actual projectile stage, shooter %d target %d", shooter, target);
+		}
+	}
+	if((phase == 0 || phase == 1) && IsAround(probe)) {
+		const float x = -240 + 80 * (elapsed - (phase == 1 ? 12 : 0));
+		const Vector at(origin.x + x, origin.y + 25, origin.z + 35);
+		Matrix pose;
+		GetPosition(probe, pose);
+		pose.posit = at;
+		SetPosition(probe, pose);
+		SetVelocity(probe, Vector(80, 0, 0));
+		if((Turn - first) % (TPS / 5 ? TPS / 5 : 1) == 0)
+			VrvLog("TEST doppler: phase %d t %.2f x %.1f tone %d", phase, elapsed, x, tone);
+	}
+	if(elapsed >= 36) {
+		if(tone) StopAudio(tone);
+		for(Handle unit : {probe, shooter, target}) if(unit && IsAround(unit)) RemoveObject(unit);
+		done = true;
+		VrvLog("TEST doppler: done");
+		char dir[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") == 0) && dir[0] &&
+			(strcat_s(dir, "\\done.txt") == 0) && (fopen_s(&file, dir, "w") == 0) && file) fclose(file);
+	}
+}
+
+// T-552: the scavenger pickup sound and its side. A scrap piece under a
+// scavenger 45 m to the camera's left and one under a scavenger 45 m to its
+// right; every piece a scavenger takes is replaced where it stands, so the
+// engine's own soundPickup (suck.wav) plays from a known side again and
+// again. VRV.log has each pickup with its side, the scavenger's hold and the
+// pan its position asks for (ExplosionWave.h), for a recording of the
+// speakers made at the same time.
+static inline void VrvTestSuck(int Turn, int TPS)
+{
+	static int first = -1, started[2] = {0, 0}, taken[2] = {0, 0}, held[2] = {0, 0};
+	static Handle scav[2] = {0, 0}, scrap[2] = {0, 0};
+	static Vector camera, dir, home[2];
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const int team = GetLocalPlayerTeamNumber();
+	if(first < 0)
+	{
+		first = Turn;
+		GetCameraPosition(camera, dir);
+		const float length = vrv::wave::Distance(dir.x, 0.0f, dir.z);
+		const float rx = (length > 0.001f) ? (dir.z / length) : 1.0f;
+		const float rz = (length > 0.001f) ? (-dir.x / length) : 0.0f;
+		for(int i = 0; i < 2; ++i)
+		{
+			const float side = (i == 0) ? -45.0f : 45.0f;
+			const float x = camera.x + rx * side, z = camera.z + rz * side;
+			home[i] = Vector(x, TerrainFindFloor(x, z) + 1.0f, z);
+			scav[i] = BuildObject("ivscav", team, home[i]);
+			if(scav[i]) { Stop(scav[i], 1); scrap[i] = BuildObject("npscr1", 0, home[i]); started[i] = 1; }
+			VrvLog("TEST suck: %s scavenger %d at (%.0f, %.0f), camera (%.0f, %.0f, facing %.2f %.2f)",
+				(i == 0) ? "left" : "right", scav[i], home[i].x, home[i].z, camera.x, camera.z, dir.x, dir.z);
+		}
+	}
+	for(int i = 0; i < 2; ++i)
+	{
+		if(!scav[i] || !IsAround(scav[i])) continue;
+		// Keep it on its side: the scavenger AI would drive off to scrap of its own.
+		Vector at;
+		GetPosition(scav[i], at);
+		const float off = vrv::wave::Distance(at.x - home[i].x, at.y - home[i].y, at.z - home[i].z);
+		if(off > 6.0f)
+		{
+			Matrix pose;
+			GetPosition(scav[i], pose);
+			pose.posit = home[i];
+			SetPosition(scav[i], pose);
+			at = home[i];
+			Stop(scav[i], 1);
+		}
+		held[i] = GetScavengerCurScrap(scav[i]);
+		if(scrap[i] && IsAround(scrap[i])) continue;
+		scrap[i] = 0;
+		if(started[i])
+		{
+			++taken[i];
+			const float pan = vrv::wave::Pan(dir.x, dir.z, at.x - camera.x, at.z - camera.z);
+			VrvLog("TEST suck: %s pickup %d, hold %d, at (%.0f, %.0f), pan %.2f",
+				(i == 0) ? "left" : "right", taken[i], held[i], at.x, at.z, pan);
+		}
+		started[i] = 1;
+		scrap[i] = BuildObject("npscr1", 0, at);
+	}
+	if((Turn - first) >= 60 * TPS || (taken[0] >= 10 && taken[1] >= 10))
+	{
+		done = true;
+		for(int i = 0; i < 2; ++i) for(Handle unit : {scav[i], scrap[i]}) if(unit && IsAround(unit)) RemoveObject(unit);
+		VrvLog("TEST suck: done, %d left and %d right pickups, holds %d %d", taken[0], taken[1], held[0], held[1]);
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "blast") && !IsNetworkOn() && TPS > 0) {
+			VrvTestWave(Turn, TPS, true);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "doppler") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestDoppler(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "suck") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestSuck(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deploy") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestDeploy(Turn, TPS);
+			return;
+		}
 #if defined(VRV_PUBLIC_185)
 		if((getenv_s(&size,which,sizeof(which),"VRV_SCENARIO")==0)&&!strcmp(which,"public185")&&!IsNetworkOn()&&TPS>0) {
 			static bool ran=false;
@@ -705,6 +1099,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "names") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestNames(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wave") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestWave(Turn, TPS);
 			return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "hitflash") && !IsNetworkOn() && (TPS > 0))

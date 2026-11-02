@@ -326,7 +326,7 @@ void UnitRadio::BeforeOrders(int Turn, int TPS, const UnitOrders &Orders)
 		// The target of a reported Attack is dead.
 		if((U.attack != 0) && (U.cmd == CMD_ATTACK) && (U.who == U.attack) && !IsAlive2(U.attack))
 		{
-			if(!m_Spoke && (Orders.Talkative() || !Orders.IsAutonomousOrder(U.h, U.cmd, U.who)))
+			if(!m_Spoke && !Orders.SilentHuntOrder(U.h,U.cmd,U.who) && (Orders.Talkative() || !Orders.IsAutonomousOrder(U.h, U.cmd, U.who)))
 			{
 				if(Play(U.h, Wav(U, R_KILLED), false))
 					m_LastReportTurn = Turn;
@@ -413,7 +413,7 @@ void UnitRadio::AfterOrders(int Turn, int TPS, const UnitOrders &Orders)
 					VrvLog("Radio: unit %d (%s) took Shift+4 Defend from the player: %s", U.h, m_Type[U.type].odf, wav);
 				}
 			}
-			else if(talkative)
+			else if(talkative && !Orders.SilentHuntOrder(U.h,cmd,who))
 			{
 				U.attack = (cmd == CMD_ATTACK) ? who : 0;
 				if(!m_Spoke && ((Turn - m_LastReportTurn) >= autoGapTurns))
