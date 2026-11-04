@@ -1,7 +1,7 @@
 <# Executes native runtime transformations and compares semantic output with
    the existing installer generators, including refreshed dependency values. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot,[string]$CoreSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -60,7 +60,14 @@ try {
     $vcvars=$env:VCVARS
     if(-not $vcvars) { $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'; $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat' }
     $exe=Join-Path $work 'runtime.exe'; $runner=Join-Path $work 'build.cmd'; $fixture=Join-Path $PSScriptRoot 'tests/RuntimeDataTests.cpp'; $shared=Join-Path $repo 'src/shared'
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\runtime.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+    $subjectIncludes="/I`"$shared`""
+    if($CoreSource) {
+        $subjectRoot=Join-Path $work 'subject'
+        New-Item -ItemType Directory -Path $subjectRoot | Out-Null
+        Copy-Item -LiteralPath $CoreSource -Destination (Join-Path $subjectRoot 'RuntimeData.h')
+        $subjectIncludes="/I`"$subjectRoot`" $subjectIncludes"
+    }
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $subjectIncludes /Fe:`"$exe`" /Fo:`"$work\runtime.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE) { throw 'Native runtime fixture did not compile.' }
     foreach($generation in 1..4) {

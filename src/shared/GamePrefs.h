@@ -41,6 +41,8 @@
 #include "HudTuner.h"
 #include "NativeUiText.h"
 #include "SatelliteViewSettings.h"
+#include "CrosshairColour.h"
+#include "FontTool.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -54,12 +56,12 @@ using hudtune::Box;
 enum Kind { kNUMBER, kCHOICE, kSWITCH };
 // kHIT: VRV's own hitmarker settings (Hitmarker.h), the same page's preview
 // a button of its own.
-enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN };
+enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRADAR_GRID };
 
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -80,6 +82,9 @@ static const Set kSETS[SET_COUNT] = {
 	{ 8, { "1", "2", "3", "4", "5", "6", "7", "8" }, { 1, 2, 3, 4, 5, 6, 7, 8 } },
 	{ 4, { "Off", "Normal", "Heavy", "Kill" }, { 0, 1, 2, 3 } },
 	{ 4, { "Game", "Top", "45deg", "Own" }, { 0, 1, 2, 3 } },
+	{ 7, { "Std", "Grey", "BZ1", "Gold", "Red", "Cyan", "Ice" }, { 0, 1, 2, 3, 4, 5, 6 } },
+	{ 3, { "Off", "Hue", "Colorize" }, { 0, 1, 2 } },
+	{ 3, { "Sparse", "Std", "Dense" }, { 0, 1, 2 } },
 };
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
@@ -147,21 +152,24 @@ static const Line kLINES[] = {
 	{ "Inverse drag", "sat.invdrag", kSWITCH, kLIVE, 4, 0, 4, SET_SWITCH, 0, 1, 0 },
 	{ "Recenter key", "sat.recenter", kCHOICE, kLIVE, 4, 0, 5, SET_SAT_REC, 0, 2, 0 },
 	{ "Queue paths", "sat.qpath", kSWITCH, kLIVE, 4, 0, 6, SET_SWITCH, 0, 1, 1 },
+	{ "Sat. map frame", "sat.mapframe", kSWITCH, kLIVE, 4, 0, 7, SET_SWITCH, 0, 1, 1 },
 	{ "Pan speed %", "sat.panspd", kNUMBER, kLIVE, 4, 1, 0, SET_PERCENT, 25, 300, 100 },
 	{ "Pan accel %", "sat.accel", kNUMBER, kLIVE, 4, 1, 1, SET_PERCENT, 0, 200, 100 },
 	{ "Edge width px", "sat.edgepx", kNUMBER, kLIVE, 4, 1, 2, SET_PERCENT, 2, 96, 24 },
 	{ "Drag sens %", "sat.dragsens", kNUMBER, kLIVE, 4, 1, 3, SET_PERCENT, 25, 300, 100 },
 	{ "Drag start px", "sat.dragpx", kNUMBER, kLIVE, 4, 1, 4, SET_PERCENT, 2, 32, 6 },
 	{ "Zoom speed %", "sat.zoomspd", kNUMBER, kLIVE, 4, 1, 5, SET_PERCENT, 25, 300, 100 },
+	{ "Sat. fog", "sat.fog", kSWITCH, kLIVE, 4, 1, 6, SET_SWITCH, 0, 1, 0 },
+	{ "Sat. range m", "sat.dist", kNUMBER, kLIVE, 4, 1, 7, SET_RANGE, 700, 2000, 1000 },
 	{ "Move smooth %", "sat.smooth", kNUMBER, kLIVE, 6, 1, 1, SET_PERCENT, 0, 200, 80 },
-	{ "View preset", "sat.view", kCHOICE, kLIVE, 6, 0, 0, SET_SAT_VIEW, 0, 3, 0 },
+	{ "View preset", "sat.view", kCHOICE, kLIVE, 6, 0, 0, SET_SAT_VIEW, 0, 3, 2 },
 	{ "Pitch deg", "sat.pitch", kNUMBER, kLIVE, 6, 0, 1, SET_PERCENT, 0, 90, 45 },
-	{ "Heading deg", "sat.yaw", kNUMBER, kLIVE, 6, 0, 2, SET_PERCENT, -180, 180, 0 },
+	{ "Heading deg", "sat.yaw", kNUMBER, kLIVE, 6, 0, 2, SET_PERCENT, -180, 180, 45 },
 	{ "Height m", "sat.height", kNUMBER, kLIVE, 6, 0, 3, SET_RANGE, 50, 4096, 400 },
 	{ "Base FOV deg", "sat.fov", kNUMBER, kLIVE, 6, 0, 4, SET_PERCENT, 20, 120, 60 },
 	{ "Zoom %", "sat.zoom", kNUMBER, kLIVE, 6, 0, 5, SET_PERCENT, 25, 400, 100 },
 	{ "Orbit speed %", "sat.orbitspd", kNUMBER, kLIVE, 6, 0, 6, SET_PERCENT, 25, 300, 100 },
-	{ "Smoothing", "sat.smoothon", kSWITCH, kLIVE, 6, 1, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Smoothing", "sat.smoothon", kSWITCH, kLIVE, 6, 1, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Angle smooth %", "sat.anglesmooth", kNUMBER, kLIVE, 6, 1, 2, SET_PERCENT, 0, 200, 80 },
 	{ "Min height m", "sat.minheight", kNUMBER, kLIVE, 6, 1, 3, SET_RANGE, 50, 4096, 50 },
 	{ "Max height m", "sat.maxheight", kNUMBER, kLIVE, 6, 1, 4, SET_RANGE, 50, 4096, 800 },
@@ -196,14 +204,35 @@ static const Line kLINES[] = {
     { "Shift Y px", "damage.shifty", kNUMBER, kDAMAGE, 7, 0, 6, SET_PERCENT, -512, 512, 0 },
     { "Icon alpha %", "vrv.view.hitflash", kNUMBER, kSCREEN, 7, 0, 7, SET_PERCENT, 0, 100, 70 },
     { "Icon time .1s", "vrv.view.hittime", kNUMBER, kSCREEN, 7, 0, 8, SET_PERCENT, 1, 20, 6 },
-    { "Fade mask", "damage.mask", kSWITCH, kDAMAGE, 7, 1, 0, SET_SWITCH, 0, 1, 1 },
-    { "Mask alpha %", "damage.strength", kNUMBER, kDAMAGE, 7, 1, 1, SET_PERCENT, 0, 100, 30 },
-    { "Coverage %", "damage.coverage", kNUMBER, kDAMAGE, 7, 1, 2, SET_PERCENT, 5, 80, 25 },
-    { "Mask time .1s", "damage.duration", kNUMBER, kDAMAGE, 7, 1, 3, SET_PERCENT, 1, 50, 6 },
-    { "Fade curve %", "damage.softness", kNUMBER, kDAMAGE, 7, 1, 4, SET_PERCENT, 10, 400, 100 },
-    { "Damage red", "vrv.view.hitred", kNUMBER, kSCREEN, 7, 1, 5, SET_PERCENT, 0, 255, 255 },
-    { "Damage green", "vrv.view.hitgreen", kNUMBER, kSCREEN, 7, 1, 6, SET_PERCENT, 0, 255, 0 },
-    { "Damage blue", "vrv.view.hitblue", kNUMBER, kSCREEN, 7, 1, 7, SET_PERCENT, 0, 255, 0 },
+    // Around the crosshair: its own switch, geometry, opacity and duration.
+    { "Aim arrows", "damage.aim", kSWITCH, kDAMAGE, 7, 1, 0, SET_SWITCH, 0, 1, 1 },
+    { "Arrow size %", "damage.aimsize", kNUMBER, kDAMAGE, 7, 1, 1, SET_PERCENT, 25, 300, 100 },
+    { "Arrow length %", "damage.aimlength", kNUMBER, kDAMAGE, 7, 1, 2, SET_PERCENT, 25, 300, 100 },
+    { "Arrow width %", "damage.aimthick", kNUMBER, kDAMAGE, 7, 1, 3, SET_PERCENT, 25, 300, 100 },
+    { "Arrow radius px", "damage.aimradius", kNUMBER, kDAMAGE, 7, 1, 4, SET_PERCENT, 8, 400, 48 },
+    { "Arrow shift X", "damage.aimshiftx", kNUMBER, kDAMAGE, 7, 1, 5, SET_PERCENT, -256, 256, 0 },
+    { "Arrow shift Y", "damage.aimshifty", kNUMBER, kDAMAGE, 7, 1, 6, SET_PERCENT, -256, 256, 0 },
+    { "Arrow alpha %", "damage.aimalpha", kNUMBER, kDAMAGE, 7, 1, 7, SET_PERCENT, 0, 100, 80 },
+    { "Arrow time .1s", "damage.aimtime", kNUMBER, kDAMAGE, 7, 1, 8, SET_PERCENT, 1, 50, 6 },
+    { "Fade mask", "damage.mask", kSWITCH, kDAMAGE, 7, 0, 10, SET_SWITCH, 0, 1, 1 },
+    { "Mask alpha %", "damage.strength", kNUMBER, kDAMAGE, 7, 0, 11, SET_PERCENT, 0, 100, 30 },
+    { "Coverage %", "damage.coverage", kNUMBER, kDAMAGE, 7, 0, 12, SET_PERCENT, 5, 80, 25 },
+    { "Mask time .1s", "damage.duration", kNUMBER, kDAMAGE, 7, 0, 13, SET_PERCENT, 1, 50, 6 },
+    { "Fade curve %", "damage.softness", kNUMBER, kDAMAGE, 7, 0, 14, SET_PERCENT, 10, 400, 100 },
+    { "Damage red", "vrv.view.hitred", kNUMBER, kSCREEN, 7, 1, 10, SET_PERCENT, 0, 255, 255 },
+    { "Damage green", "vrv.view.hitgreen", kNUMBER, kSCREEN, 7, 1, 11, SET_PERCENT, 0, 255, 0 },
+    { "Damage blue", "vrv.view.hitblue", kNUMBER, kSCREEN, 7, 1, 12, SET_PERCENT, 0, 255, 0 },
+	{ "Preset", "radar.lines.style", kCHOICE, kRADAR, 8, 0, 0, SET_RADAR_STYLE, 0, 6, 0 },
+	{ "Mode", "radar.lines.mode", kCHOICE, kRADAR, 8, 0, 1, SET_RADAR_MODE, 0, 2, 0 },
+	{ "Hue", "radar.lines.hue", kNUMBER, kRADAR, 8, 0, 2, SET_HUE, 0, 359, 0 },
+	{ "Saturation %", "radar.lines.sat", kNUMBER, kRADAR, 8, 0, 3, SET_PERCENT, 0, 100, 100 },
+	{ "Light %", "radar.lines.light", kNUMBER, kRADAR, 8, 0, 4, SET_PERCENT, 0, 100, 100 },
+	{ "Grid density", "radar.grid.density", kCHOICE, kRADAR_GRID, 8, 0, 5, SET_RADAR_DENSITY, 0, 2, 1 },
+	{ "Preset", "radar.sprite.style", kCHOICE, kRADAR, 8, 1, 0, SET_RADAR_STYLE, 0, 6, 0 },
+	{ "Mode", "radar.sprite.mode", kCHOICE, kRADAR, 8, 1, 1, SET_RADAR_MODE, 0, 2, 0 },
+	{ "Hue", "radar.sprite.hue", kNUMBER, kRADAR, 8, 1, 2, SET_HUE, 0, 359, 0 },
+	{ "Saturation %", "radar.sprite.sat", kNUMBER, kRADAR, 8, 1, 3, SET_PERCENT, 0, 100, 100 },
+	{ "Light %", "radar.sprite.light", kNUMBER, kRADAR, 8, 1, 4, SET_PERCENT, 0, 100, 100 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -283,14 +312,14 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return (l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
-static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 ? 34 : kLINE); }
+static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
 static const char *const kSLIDER_VAR = "vrv.prefs.slider";
-static inline bool HasLiveSlider(const Line &l) { return l.page == 6 && l.kind == kNUMBER; }
+static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8) && l.kind == kNUMBER; }
 static inline Box SliderBox(const Line &l) {
 	return {LineX(l) + kBUTTON_X, LineY(l) + 18, Pitch(l) * kSETS[l.set].count - 2, 12, 0};
 }
@@ -330,6 +359,8 @@ static inline std::vector<Box> Buttons(int page)
 	if(page == 5) out.push_back({ 280, 220, 240, kBUTTON_H, 52000 });
 	if(page == 5) out.push_back({ 560, 220, 240, kBUTTON_H, 52002 });
 	if(page == 5) out.push_back({ 0, 220, 240, kBUTTON_H, 52001 });
+	if(page == 1) out.push_back({ 0, 226, 240, kBUTTON_H, 52004 });
+	if(page == 1) out.push_back({ 280, 226, 240, kBUTTON_H, 52005 });
 	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
     out.push_back({650,hudtune::kNOTE_Y,170,kBUTTON_H,52003});
@@ -361,6 +392,7 @@ static inline float Pressed(const Line &l, float value, int button)
 	out = std::floor(out * 100.0 + 0.5) / 100.0;
 	if(l.set == SET_HUE)
 	{
+		if(l.target == kRADAR) return static_cast<float>((static_cast<int>(out) % 360 + 360) % 360);
 		while(out > l.high) out -= 360.0;
 		while(out < l.low) out += 360.0;
 	}
@@ -821,6 +853,8 @@ static const char kRESOURCE_BEGIN[] = "\r\n// VRV: resource colours begin\r\n";
 static const char kRESOURCE_END[] = "// VRV: resource colours end\r\n";
 static inline std::string ColourSource(std::string text)
 {
+	// The Font Tool's role lines (FontTool.h) are VRV's too.
+	text = fonts::RestoreFonts(text);
 	const size_t begin = text.find(kRESOURCE_BEGIN);
 	if(begin != std::string::npos)
 	{
@@ -849,7 +883,7 @@ template<class Read> static inline ColourFiles ColourSources(Read read)
 	}
 	return files;
 }
-static inline ColourFiles ProjectColours(const ColourFiles &source, const Look &look)
+static inline ColourFiles ProjectColourParts(const ColourFiles &source, const Look &look)
 {
 	ColourFiles files = source;
 	const auto init = source.find("bzgame_init.cfg");
@@ -877,6 +911,25 @@ static inline ColourFiles ProjectColours(const ColourFiles &source, const Look &
 			std::string(kRESOURCE_BEGIN) + patch.substr(patch.find("ConfigureInterface")) + kRESOURCE_END);
 	}
 	return files;
+}
+// The colours, then the player's fonts (FontTool.h): their role lines in the
+// interface files, only for the roles whose files the caller found where these
+// files go (an unknown font file aborts the game at its first use).
+static inline ColourFiles WithFonts(ColourFiles files, const fonts::Roles &fontRoles)
+{
+	const auto init = files.find("bzgame_init.cfg");
+	if(init == files.end() || !fontRoles.Any()) return files;
+	std::vector<std::string> names = InitFiles(init->second);
+	names.insert(names.begin(), init->first);
+	std::map<std::string, std::string> part;
+	for(const auto &name : names) { const auto f = files.find(name); if(f != files.end()) part[name] = f->second; }
+	fonts::ProjectFonts(part, fontRoles);
+	for(const auto &f : part) files[f.first] = f.second;
+	return files;
+}
+static inline ColourFiles ProjectColours(const ColourFiles &source, const Look &look, const fonts::Roles &fontRoles = {})
+{
+	return WithFonts(ProjectColourParts(source, look), fontRoles);
 }
 // The stream the next mission reads the HUD's colours through: the
 // profile's Runtime\Colours over the game's files. Made again each time
@@ -958,6 +1011,29 @@ static inline float ValueOf(const Values &v, int line)
 {
 	const auto found = v.find(kLINES[line].key);
 	return found != v.end() ? found->second : kLINES[line].game;
+}
+// Radar layers share the original style catalogue, but keep independent HSV
+// settings. Explicit defaults retain ownership after resetting a layer.
+static inline std::string RadarKey(bool sprite, const char *field) {
+	return std::string(sprite ? "radar.sprite." : "radar.lines.") + field;
+}
+static inline crosshair::Tint RadarTint(const Values &v, bool sprite) {
+	const auto value = [&](const char *field) { return static_cast<int>(ValueOf(v, LineOf(RadarKey(sprite,field).c_str()))); };
+	return crosshair::MakeTint(value("mode"), value("hue"), value("sat"), value("light"));
+}
+static inline int RadarStyle(const Values &v, bool sprite) {
+	const int style = static_cast<int>(ValueOf(v, LineOf(RadarKey(sprite,"style").c_str())));
+	return style >= 0 && style < hudtune::kSTYLE_COUNT ? style : 0;
+}
+static inline bool OwnsRadar(const Values &v, bool sprite) {
+	const std::string prefix = RadarKey(sprite, "");
+	for(const auto &entry : v) if(entry.first.compare(0,prefix.size(),prefix)==0) return true;
+	return false;
+}
+static inline void RadarLineColour(const Values &v, uint8_t &r, uint8_t &g, uint8_t &b) {
+	const auto &style = hudtune::kSTYLES[RadarStyle(v,false)];
+	r=static_cast<uint8_t>(style.r); g=static_cast<uint8_t>(style.g); b=static_cast<uint8_t>(style.b);
+	crosshair::TintedColour(RadarTint(v,false),r,g,b);
 }
 static inline satrts::ViewSettings ViewOf(const Values &v) {
 	satrts::ViewSettings view;
@@ -1081,38 +1157,41 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 		"Sound: a share of each kind's loudness, 0 to 2 (1.00 the game's); above 1 counts only with the volume slider under full.",
 		"Click a button or pick one with the arrows and press Enter; Backspace sets the line back. Page Up/Down: the pages." },
 	{ "Modern RTS Satellite controls apply at once and stay (VRV-prefs.txt). WASD pans camera without moving your craft; Classic keeps stock keys.",
-		"Q: combat Attack-move / Attack; scavenger Scavenge here (white); service repair ally. E Follow, F Guard/hold, X Stop, Z Patrol, G Move, T Same-type.",
-		"Ctrl+1..0 binds control groups; 1..0 recalls (double-tap centers) when command menu is closed; Space/Tab/1..0 menu priority stays intact." },
+		"Satellite fog Off clears the wash only in this view; Range 700..2000 m sets clear sight and returns the game's values when you leave.",
+		"Q: combat Attack-move / Attack; scavenger Scavenge here (white); service repair ally. E Follow, F Guard/hold, X Stop, Z Patrol, G Move, T Same-type." },
 	{ "The hitmarker flashes an X around your reticle for damage you deal: a hit, a heavy one (over 40 % of the victim's hull in one attack) and a kill. Off by default.",
 		"Each target switch stands alone: combat, service, pilots, buildings, extractors (the Scion CLASS_EXTRACTOR scrap maker) and other objects.",
 		"Preview shows a class without damage. Size, gap, thickness and colours change at once; sounds look for hit_mark.wav, hit_crit.wav and hit_kill.wav in the game's files." },
 	{ "Game keeps the native view; Top looks straight down; 45deg uses a diagonal side view. Editing a view value selects Own.",
 		"Smoothing Off removes movement and angle glide without losing your amounts. Drag the sliders or use the step buttons; release saves.",
 		"Height and zoom bounds limit the wheel. Zoom changes the base FOV; bounds keep the resulting field between 10 and 140 degrees." },
-	{ "Incoming damage lights the side it came from. Indicators and the soft edge mask can be enabled independently; colour affects both.",
-		"Coverage is mask depth as a share of the shorter viewport side. Higher Fade curve concentrates colour near the edge. Each layer has its own time.",
-		"Icon size, length, thickness, edge gap and X/Y shift are HUD units. Controls stay on screen; edits and resets apply now and are saved." },
+	{ "Incoming damage has three independent cues: edge icons, arrows around the real reticle and a soft edge mask. Each has its own switch, geometry and time.",
+		"Coverage is mask depth as a share of the shorter viewport side. Higher Fade curve concentrates colour near the edge. Colour is shared by all three.",
+		"Arrow radius is the distance from the reticle centre in HUD units; arrows follow the reticle live and stay on screen with their X/Y shift." },
+	{ "Radar colours: lines apply live; full sprite and background apply after restarting the game.",
+		"Each layer keeps its own preset and Hue / Colorize, saturation and light. Drag sliders; release saves.",
+		"Previews show the selected colours; blips keep their team colours. HUD palette changes do not recolour the radar." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
 // A button: the frame the game draws is x, y, w, kBUTTON_H (its border
 // outside its Size, HudTuner.h); with a variable, a radio button of it
 // lit at Value.
-static inline std::string ButtonCfg(const std::string &name, int x, int y, int w, const char *text, const std::string &command, int value = 0, const char *var = nullptr)
+static inline std::string ButtonCfg(const std::string &name, int x, int y, int w, const char *text, const std::string &command, int value = 0, const char *var = nullptr, const char *font = "TINY")
 {
 	char out[768];
 	const std::string style = var ? std::string("Style(\"ROLLOVER\", \"RADIO\", \"OUTLINE\"); UseVar(") + Quoted(var) + "); Value(" + std::to_string(value) + ");"
 		: "Style(\"ROLLOVER\", \"OUTLINE\");";
-	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"BUTTON\") { Position(%d, %d); Size(%d, %d); BorderSize(%d); BevelSize(2); Font(\"TINY\"); Text(\"%s\"); %s Cursor(\"Highlight\"); NotifyParent(\"Button::Press\", \"%s\"); }\r\n"
+	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"BUTTON\") { Position(%d, %d); Size(%d, %d); BorderSize(%d); BevelSize(2); Font(\"%s\"); Text(\"%s\"); %s Cursor(\"Highlight\"); NotifyParent(\"Button::Press\", \"%s\"); }\r\n"
 		"\t\tOnEvent(\"%s\") { %s }\r\n",
-		name.c_str(), x + kBORDER, y + kBORDER, w - 2 * kBORDER, kBUTTON_H - 2 * kBORDER, kBORDER, text, style.c_str(), name.c_str(), name.c_str(), command.c_str());
+		name.c_str(), x + kBORDER, y + kBORDER, w - 2 * kBORDER, kBUTTON_H - 2 * kBORDER, kBORDER, font, text, style.c_str(), name.c_str(), name.c_str(), command.c_str());
 	return out;
 }
-static inline std::string StaticCfg(const std::string &name, int x, int y, int w, int h, const char *text, const char *var, const char *justify, const char *extra = "Style(\"TRANSPARENT\");")
+static inline std::string StaticCfg(const std::string &name, int x, int y, int w, int h, const char *text, const char *var, const char *justify, const char *extra = "Style(\"TRANSPARENT\");", const char *font = "TINY")
 {
 	char out[640];
-	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Font(\"TINY\"); Text(\"%s\");%s%s%s JustifyText(\"%s\"); %s }\r\n",
-		name.c_str(), x, y, w, h, text, var ? " UseVar(\"" : "", var ? var : "", var ? "\");" : "", justify, extra);
+	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Font(\"%s\"); Text(\"%s\");%s%s%s JustifyText(\"%s\"); %s }\r\n",
+		name.c_str(), x, y, w, h, font, text, var ? " UseVar(\"" : "", var ? var : "", var ? "\");" : "", justify, extra);
 	return out;
 }
 static inline std::string PressCmd(int code) { return "Cmd(\"" + std::string(kPRESS_VAR) + " " + std::to_string(code) + "\");"; }
@@ -1121,6 +1200,17 @@ static inline std::string PressCmd(int code) { return "Cmd(\"" + std::string(kPR
 // from editing, so reading help never writes a preference or previews audio.
 struct SettingHelp { const char *key, *text; };
 static const SettingHelp kSETTING_HELP[] = {
+	{"radar.lines.style", "Choose the lines' original radar preset. The sprite preset and its tint stay unchanged."},
+	{"radar.lines.mode", "Off preserves the preset. Hue rotates its colours; Colorize selects one hue. Radar lines apply live."},
+	{"radar.lines.hue", "Line hue angle, 0 to 359 degrees. Hue rotates the preset; Colorize uses this angle as the final hue."},
+	{"radar.lines.sat", "Radar line saturation. Zero is grey; 100% keeps the preset saturation in Hue mode."},
+	{"radar.lines.light", "Radar line brightness, from black at 0% to the preset at 100%. Team blips and other HUD parts stay unchanged."},
+	{"radar.sprite.style", "Choose the full radar sprite's original preset. Its separate tint applies on top, after a game restart."},
+	{"radar.sprite.mode", "Off preserves the preset. Hue rotates the full sprite's colours; Colorize selects one hue. Restart the game to apply."},
+	{"radar.sprite.hue", "Full sprite hue angle, 0 to 359 degrees. Its preview changes here; restart the game to apply to the radar."},
+	{"radar.sprite.sat", "Full sprite saturation. Zero is grey; 100% keeps the original saturation in Hue mode. Requires a game restart."},
+	{"radar.sprite.light", "Full sprite brightness, from black at 0% to the original at 100%. Requires a game restart."},
+	{"radar.grid.density", "Terrain grid line density: Sparse 50%, Standard 100%, Dense 200%. Applies live; radar range and blips stay unchanged. Very large ranges use the standard grid."},
 	{"colour.preset", "Apply a complete HUD palette. Individual HUD-part switches stay as you chose them."},
 	{"colour.mode", "Shift rotates existing hues; One hue recolours every enabled HUD part with the selected Hue."},
 	{"colour.hue", "Colour-wheel angle in degrees. Shift adds this angle; One hue uses it as the final colour."},
@@ -1178,21 +1268,24 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"sat.invdrag", "Reverse the direction of Satellite drag-panning."},
 	{"sat.recenter", "Choose how to centre the Satellite camera on a selected group: double-tap, Space or disabled."},
 	{"sat.qpath", "Draw queued Satellite waypoints and connecting paths. Shift+left-click queues ground waypoints."},
+	{"sat.mapframe", "Black frame around the Satellite minimap when it turns with the camera (45deg view), turned with it (default on). Off: the turned map alone."},
 	{"sat.panspd", "Satellite camera pan speed. 100% is the standard VRV speed."},
 	{"sat.accel", "Satellite camera pan acceleration. Higher values build camera speed faster."},
 	{"sat.edgepx", "Width of the edge-scroll activation strip, in screen pixels."},
 	{"sat.dragsens", "Satellite camera distance moved per drag-pixel. 100% is standard sensitivity."},
 	{"sat.dragpx", "Pointer travel required before a held mouse button becomes a camera drag instead of a click."},
 	{"sat.zoomspd", "Satellite camera zoom response speed. 100% is standard."},
+	{"sat.fog", "Keep the map's fog in Satellite view. Off (default) clears the fog and restores it when you leave the view."},
+	{"sat.dist", "Satellite sight range, 700 to 2000 m (default 1000). With fog off it is clear; leaving restores the game's own values."},
 	{"sat.smooth", "Satellite camera smoothing amount. Zero removes smoothing; larger values soften movement."},
-	{"sat.view", "Game keeps the native view. Top looks straight down; 45deg is a diagonal side view; Own uses your view values."},
+	{"sat.view", "Game keeps the native view. Top looks straight down; 45deg (default) is a diagonal side view; Own uses your view values."},
 	{"sat.pitch", "Camera angle below the horizon, in degrees. 90 looks straight down; 45 is an oblique side view. Editing selects Own."},
 	{"sat.yaw", "Camera heading in degrees. Zero keeps the normal north-facing view; 45 turns the map diagonally. Editing selects Own."},
 	{"sat.height", "Camera offset from the ground focus, in metres. Pitch affects vertical height. Editing selects Own."},
 	{"sat.fov", "Base field of view in degrees, before zoom. A lower value narrows the view; combine it with more height for a distant view."},
 	{"sat.zoom", "Initial zoom for Own and the view presets. 100% uses the base FOV; larger values narrow it. The wheel can change zoom."},
 	{"sat.orbitspd", "Arrow-key camera rotation speed. 100% keeps the native rate. Applies in modern profiles or with an adjustable view."},
-	{"sat.smoothon", "Off removes VRV movement and angle glide. On restores both saved amounts. Classic/Game retains native camera motion."},
+	{"sat.smoothon", "Off (default) removes VRV movement and angle glide. On restores both saved amounts. Classic/Game keeps native motion."},
 	{"sat.anglesmooth", "Camera rotation smoothing. Zero turns instantly; higher values soften rotation. Smoothing Off bypasses this amount."},
 	{"sat.minheight", "Lowest camera height for an adjustable view and its wheel zoom. Cannot exceed the maximum height."},
 	{"sat.maxheight", "Highest camera height for an adjustable view and its wheel zoom. Raise this to move farther from the battlefield."},
@@ -1215,7 +1308,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{hitmarker::kTARGET_KEYS[hitmarker::kBUILDING], "Allow hitmarks for damage to buildings."},
 	{hitmarker::kTARGET_KEYS[hitmarker::kEXTRACTOR], "Allow hitmarks for damage to Scion extractors that produce scrap."},
 	{hitmarker::kTARGET_KEYS[hitmarker::kOTHER], "Allow hitmarks for damage to other eligible destructible objects."},
-	{"damage.icons", "Show the four inward-pointing damage indicators. The edge fade mask has its own switch."},
+	{"damage.icons", "Show four Half-Life-style edge indicators. Icon alpha must exceed zero; the fade mask has its own switch and opacity."},
 	{"damage.size", "Scale all damage icons. Length and Thickness stretch the long and short axes independently."},
 	{"damage.width", "Length of each icon along its screen edge, as a percentage of its normal length."},
 	{"damage.height", "Thickness of each icon inward from its screen edge, as a percentage of normal."},
@@ -1227,11 +1320,20 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"damage.coverage", "How far the mask reaches inward, as a percentage of the shorter viewport side."},
 	{"damage.duration", "Mask fade duration in tenths of a second. Separate from the icon duration."},
 	{"damage.softness", "Mask fade curve. Larger values keep the colour closer to the edge; lower values spread it inward."},
-	{"vrv.view.hitflash", "Damage icon opacity. This is the same setting as Esc > Play > Screen; zero hides only the icons."},
+	{"damage.aim", "Show damage arrows around the real reticle. The screen-edge icons and mask keep their own switches."},
+	{"damage.aimsize", "Scale the reticle arrows. Length and Width stretch the radial and sideways axes independently."},
+	{"damage.aimlength", "Arrow length along the line from the reticle to its side, as a percentage of normal."},
+	{"damage.aimthick", "Arrow width across that line, as a percentage of normal. A wider arrow reads from farther away."},
+	{"damage.aimradius", "Distance in HUD units from the reticle centre to each arrow. The layer follows the reticle, including its offsets."},
+	{"damage.aimshiftx", "Move all four reticle arrows horizontally in HUD units. Arrows remain inside the viewport."},
+	{"damage.aimshifty", "Move all four reticle arrows vertically in HUD units. Arrows remain inside the viewport."},
+	{"damage.aimalpha", "Maximum arrow opacity. Zero hides only the reticle arrows; the edge icons and mask keep their own opacity."},
+	{"damage.aimtime", "Reticle arrow fade duration in tenths of a second. Separate from the icon and mask durations."},
+	{"vrv.view.hitflash", "Damage icon opacity. This is the same setting as Esc > Play > Screen; zero hides only the edge icons."},
 	{"vrv.view.hittime", "Damage icon fade duration in tenths of a second. The mask has a separate duration."},
-	{"vrv.view.hitred", "Red component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
-	{"vrv.view.hitgreen", "Green component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
-	{"vrv.view.hitblue", "Blue component for both incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"vrv.view.hitred", "Red component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"vrv.view.hitgreen", "Green component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"vrv.view.hitblue", "Blue component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -1284,17 +1386,33 @@ static inline std::string HotkeyGuideCfg() {
     return out+"}\n";
 }
 // Shared subpanel geometry is also its input map, including the empty gaps.
-static const int kEDITOR_TOP=28,kEDITOR_PITCH=18,kEDITOR_MINUS=748,kEDITOR_PLUS=786;
+// T-649: a row of the Announcer and Killfeed editors has eight buttons,
+// -50 -10 -5 - + +5 +10 +50. The single - and + use the row's own step (a
+// choice, a switch, 0.25 s); the six others add their amount in the number's
+// own units (clamped) and are shown only on rows that hold a number.
+static const int kEDITOR_TOP=28,kEDITOR_PITCH=18;
+static const int kEDITOR_STEP_X=596,kEDITOR_STEP_PITCH=28,kEDITOR_STEP_W=26,kEDITOR_STEPS=6;
+static const int kEDITOR_MINUS=kEDITOR_STEP_X+3*kEDITOR_STEP_PITCH,kEDITOR_PLUS=kEDITOR_STEP_X+4*kEDITOR_STEP_PITCH;
+static const int kEDITOR_STEP[kEDITOR_STEPS]={-50,-10,-5,5,10,50};
+static const char *const kEDITOR_STEP_TEXT[kEDITOR_STEPS]={"-50","-10","-5","+5","+10","+50"};
+static inline int EditorStepX(int k){return kEDITOR_STEP_X+(k<3?k:k+2)*kEDITOR_STEP_PITCH;}
+static inline int EditorStepCode(int row,int k){return 200+row*kEDITOR_STEPS+k;}
+// A big step button's row and amount; false for every other code.
+static inline bool EditorStep(int code,int rows,int &row,int &delta) {
+	if(code<200 || code>=200+rows*kEDITOR_STEPS) return false;
+	row=(code-200)/kEDITOR_STEPS;delta=kEDITOR_STEP[(code-200)%kEDITOR_STEPS];return true;
+}
 static inline int EditorRowAt(float y,int count) {
 	if(y<kEDITOR_TOP) return -1;
 	const int row=static_cast<int>((y-kEDITOR_TOP)/kEDITOR_PITCH);
 	return row<count && y<kEDITOR_TOP+row*kEDITOR_PITCH+kBUTTON_H?row:-1;
 }
-static inline std::vector<Box> EditorButtons(int rows,int sections,int minus=kEDITOR_MINUS,int plus=kEDITOR_PLUS) {
+static inline std::vector<Box> EditorButtons(int rows,int sections,int minus=kEDITOR_MINUS,int plus=kEDITOR_PLUS,int width=28,bool steps=false) {
 	std::vector<Box> out;
 	for(int i=0;i<rows;++i) {
-		out.push_back({minus,kEDITOR_TOP+i*kEDITOR_PITCH,28,kBUTTON_H,100+i*2});
-		out.push_back({plus,kEDITOR_TOP+i*kEDITOR_PITCH,28,kBUTTON_H,101+i*2});
+		out.push_back({minus,kEDITOR_TOP+i*kEDITOR_PITCH,width,kBUTTON_H,100+i*2});
+		out.push_back({plus,kEDITOR_TOP+i*kEDITOR_PITCH,width,kBUTTON_H,101+i*2});
+		if(steps) for(int k=0;k<kEDITOR_STEPS;++k) out.push_back({EditorStepX(k),kEDITOR_TOP+i*kEDITOR_PITCH,kEDITOR_STEP_W,kBUTTON_H,EditorStepCode(i,k)});
 	}
 	out.push_back({0,hudtune::kSLOT_Y,190,kBUTTON_H,2});
 	out.push_back({194,hudtune::kSLOT_Y,230,kBUTTON_H,3});
@@ -1306,10 +1424,26 @@ static inline int EditorHit(const std::vector<Box> &buttons,float x,float y) {
 	for(const auto &b:buttons) if(x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h) return b.code;
 	return 0;
 }
+// The Announcer and Killfeed editors' buttons: every row's eight.
+static inline std::vector<Box> EditorStepButtons(int rows,int sections) {
+	return EditorButtons(rows,sections,kEDITOR_MINUS,kEDITOR_PLUS,kEDITOR_STEP_W,true);
+}
+// One row's eight buttons (Minus<n>, Plus<n>, Step<code>), pressing pressVar.
+static inline std::string EditorRowCfg(int row,const char *pressVar) {
+	const int y=kEDITOR_TOP+row*kEDITOR_PITCH;const auto n=std::to_string(row);
+	const auto press=[&](int code){return "Cmd(\""+std::string(pressVar)+" "+std::to_string(code)+"\");";};
+	std::string out=ButtonCfg("Minus"+n,kEDITOR_MINUS,y,kEDITOR_STEP_W,"-",press(100+row*2))+ButtonCfg("Plus"+n,kEDITOR_PLUS,y,kEDITOR_STEP_W,"+",press(101+row*2));
+	for(int k=0;k<kEDITOR_STEPS;++k){const int code=EditorStepCode(row,k);out+=ButtonCfg("Step"+std::to_string(code),EditorStepX(k),y,kEDITOR_STEP_W,kEDITOR_STEP_TEXT[k],press(code));}
+	return out;
+}
+// The value a big step leaves: the number plus the amount, inside its range.
+static inline double EditorStepValue(double value,int delta,double low,double high) {
+	const double next=value+delta;return next<low?low:next>high?high:next;
+}
 
 // The window: a child window a page (Page1..3, the DLL shows one), the
 // status line and the bottom line (the page's Reset, the tabs, Close).
-static inline std::string PanelCfg()
+static inline std::string PanelCfg(const std::string &radarLines = {}, const std::string &radarSprite = {}, const char *fontButton = "TINY")
 {
 	std::string out = "// VRV: the settings pages of Ctrl+. (T-494), made by the mission DLL from src\\shared\\GamePrefs.h.\r\nConfigureVarSys()\r\n{\r\n";
 	out += std::string("\tCreateInteger(\"") + kPRESS_VAR + "\", 0);\r\n\tCreateInteger(\"" + kCELL_VAR + "\", 0);\r\n\tCreateInteger(\"" + hudtune::kPAGE_VAR + "\", 0);\r\n";
@@ -1334,8 +1468,8 @@ static inline std::string PanelCfg()
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Incoming damage indicators"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Directional fade mask / colour"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -1376,9 +1510,21 @@ static inline std::string PanelCfg()
 				}
 			}
 		}
+		if(page == 7) out += StaticCfg("MaskGroup",0,LineY(kLINES[0])+9*kLINE,390,12,"Directional fade mask",nullptr,"LEFT");
+		if(page == 7) out += StaticCfg("ColourGroup",kCOLUMN_X,LineY(kLINES[0])+9*kLINE,390,12,"Shared colour / switches",nullptr,"LEFT");
 		if(page == 5) out += ButtonCfg("Announcer", 280, 220, 240, "Announcer >>", PressCmd(52000));
 		if(page == 5) out += ButtonCfg("Killfeed", 560, 220, 240, "Killfeed >>", PressCmd(52002));
 		if(page == 5) out += ButtonCfg("HitEditor", 0, 220, 240, "Hitmarker studio >>", PressCmd(52001));
+		if(page == 1) out += ButtonCfg("RadarColours", 0, 226, 240, "Radar colours >>", PressCmd(52004));
+		// The Font Tool (FontToolHost.h), in its own readable font when there is one.
+		if(page == 1) out += ButtonCfg("FontTool", 280, 226, 240, "Fonts >>", PressCmd(52005), 0, nullptr, fontButton);
+		if(page == 8) out += StaticCfg("RadarWhen",kCOLUMN_X,198,406,12,"Lines and grid: live. Sprite/background: restart game.",nullptr,"LEFT");
+		if(page == 8) {
+			out += StaticCfg("RadarLineTitle",0,248,128,12,"Line/grid preview",nullptr,"RIGHT");
+			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X,248,128,12,"Texture preview",nullptr,"RIGHT");
+			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",160,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
+			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",574,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
+		}
 		out += "\t}\r\n";
 	}
     out += HotkeyGuideCfg();
@@ -1414,7 +1560,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -1446,18 +1592,23 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
 // Six pages: the five tabs after Back take 74 units each (73-wide frames), so
 // Reset starts after them.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage"};
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 540, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 55;
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar"};
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 55;
+// The Damage page carries three sections (edge icons, reticle arrows, mask and
+// shared colour) down to row 14. Its notes and footer stand 32 units lower so
+// no row and no note share a pixel; every other page keeps the stock rows.
+static inline int MenuNoteY(int page) { return page == 7 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuBottomY(int page) { return page == 7 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: incoming damage (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1470,7 +1621,7 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 		"Sound: a share of each kind's loudness, 0 to 200% (100% the game's); above 100% counts only with the volume slider under full.",
 		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages." },
 	{ "The next mission takes these into your profile: WASD or Edge Satellite camera, RMB/MMB drag pan, zoom speed, smoothing and 3D waypoint paths.",
-		"QEFXZG grid (WASD profile): Q Attack, E Follow, F Defend, X Stop/clear, Z Patrol, G Move, T Same-type; Shift+LMB queues ground waypoints.",
+		"Satellite fog Off and Range 700..2000 m apply only inside the view; leaving restores the game's fog and visibility. QEFXZG grid (WASD): Q Attack, E Follow, F Defend, X Stop, Z Patrol, G Move, T Same-type.",
 		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Classic preset keeps stock BZCC Satellite controls." },
 	{ "The next mission takes these into your profile: an X around the reticle for damage you deal (a hit, over 40 % of the hull, a kill), off until you turn it on.",
 		"Size, gap, thickness and colours apply at once. The class is measured on the victim's hull; marks stay off in a network game (damage out of sight stays hidden).",
@@ -1478,9 +1629,12 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Top looks straight down; 45deg is a diagonal view. Height, base FOV, zoom and their bounds are adjustable; editing selects Own.",
 		"Smoothing Off removes glide without losing your amounts. In play, the same sliders update the camera immediately and save on release.",
 		"In play: Ctrl+. The next mission keeps these settings; base FOV / zoom stays within 10 to 140 degrees." },
-	{ "These are incoming damage cues, separate from outgoing hitmarkers. Changes apply and are saved when the next mission starts.",
-		"Mask alpha, coverage, fade curve and time control the directional red wash; icons have separate size, gap, shift, alpha and time.",
-		"Both layers can be switched off independently. Colour is shared; values also appear in play under Ctrl+. > Damage." },
+	{ "These are incoming damage cues, separate from outgoing hitmarkers: edge icons, reticle arrows and a fade mask. Changes are saved for the next mission.",
+		"Mask alpha, coverage, fade curve and time control the red wash; edge icons and reticle arrows have separate size, shift, opacity and time.",
+		"All three layers switch off independently. Colour is shared; the arrows follow the real reticle. In play: Ctrl+. > Damage." },
+	{ "Left: radar lines. Right: full sprite and background. Each has a separate preset, Hue / Colorize, saturation and light.",
+		"The next mission saves these settings: lines apply then; the full sprite and background need a game restart after that mission.",
+		"In play: Ctrl+. > HUD colours > Radar colours >>, with live sliders and previews. Team blips keep their own colours." },
 };
 
 // A variable's value for the file: six places whatever the value, so the
@@ -1596,16 +1750,16 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 			reset += " Cmd(\"" + var + " " + std::to_string(IsPreset(l) ? 0 : MenuInt(l, game[i])) + "\");";
 		}
 		for(int n = 0; n < 3; ++n)
-			out += MenuStatic("Note" + std::to_string(n), 0, kMENU_NOTE_Y + n * 12, kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
-		out += MenuButton("Back", kMENU_BACK_X, kMENU_BOTTOM_Y, kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
+			out += MenuStatic("Note" + std::to_string(n), 0, MenuNoteY(page) + n * 12, kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
+		out += MenuButton("Back", kMENU_BACK_X, MenuBottomY(page), kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
 		out += "\t\tOnEvent(\"Back\") { " + MenuGo(page, 0) + " }\r\n";
 		for(int p = 1; p < kPAGES; ++p)
 		{
 			const std::string name = "T" + std::to_string(p);
-			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), kMENU_BOTTOM_Y, kMENU_BOTTOM_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
+			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), MenuBottomY(page), kMENU_BOTTOM_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
 			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
 		}
-		out += MenuButton("Reset", kMENU_RESET_X, kMENU_BOTTOM_Y, kMENU_BOTTOM_W, "Reset page", nullptr, 0, "Reset");
+		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page), kMENU_BOTTOM_W, "Reset page", nullptr, 0, "Reset");
 		if(page==6) {
 			reset += " Cmd(\""+std::string(kMENU_VIEW_PICK)+" 0\");";
 			for(int i=0;i<kLINE_COUNT;++i) if(IsViewPose(kLINES[i].key))

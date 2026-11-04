@@ -19,8 +19,9 @@ using Handle=int;
 enum ObjectInfoType {Get_CFG,Get_GOClass,Get_ODF,Get_Weapon0ODF=10};
 struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool human=false,person=false,building=false;std::array<std::string,5> weapons{};};
 static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFails=false;static int world=0,checks=0,mounts=0,sets=0;
+static std::map<std::string,std::map<std::string,std::string>> nativeOdfs;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
-static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles;
+static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles,everMounted;
 namespace vrv {namespace crosshair {
 std::string ReticleStyle(){return std::to_string(selectedPack)+":"+std::to_string(selectedTint);}
 bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)return false;out.w=out.h=selectedPack==1?512:256;out.rgba.assign(static_cast<size_t>(out.w)*out.h*4,static_cast<uint8_t>(selectedPack+selectedTint));return true;}
@@ -31,16 +32,24 @@ bool IsPlayer(int h){return h>0&&h<16&&units[h].human;}bool IsPerson(int h){retu
 bool IsBuilding(int h){return h>0&&h<16&&units[h].building;}bool IsCraftButNotPerson(int h){return h>0&&h<16&&!units[h].person&&!units[h].building;}
 const char*GetPlayerName(int h){return h>0&&h<16?units[h].name.c_str():nullptr;}
 bool GetObjInfo(int h,ObjectInfoType type,char*out){if(h<=0||h>=16){out[0]=0;return false;}std::string value;if(type>=Get_Weapon0ODF&&type<Get_Weapon0ODF+5)value=units[h].weapons[type-Get_Weapon0ODF];else value=type==Get_GOClass?units[h].cls:units[h].odf;strcpy_s(out,64,value.c_str());return !value.empty();}
+static std::string nativeSourceName;
+bool Vrv185GetEntityOdf(int h,char*out,size_t capacity){if(h==3&&!nativeSourceName.empty()){strcpy_s(out,capacity,nativeSourceName.c_str());return true;}return GetObjInfo(h,Get_ODF,out);}
 bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,size_t size,const char* = "GameObjectClass"){
-    std::string value;if(!strcmp(odf,"gmini")){if(!strcmp(key,"ordName"))value="bolt";else if(!strcmp(key,"wpnCategory"))value="GUN";else if(!strcmp(key,"wpnName"))value="Minigun";else if(!strcmp(key,"wpnReticle"))value="gminigun";}
+    std::string value;if(nativeOdfs.count(odf)&&nativeOdfs[odf].count(key))value=nativeOdfs[odf][key];
+    else if(!strcmp(odf,"gmini")){if(!strcmp(key,"ordName"))value="bolt";else if(!strcmp(key,"wpnCategory"))value="GUN";else if(!strcmp(key,"wpnName"))value="Minigun";else if(!strcmp(key,"wpnReticle"))value="gminigun";}
     else if(!strcmp(odf,"gatstab_c")||!strcmp(odf,"gplstab_c")){if(!strcmp(key,"ordName"))value="stab";else if(!strcmp(key,"wpnCategory"))value="CANN";else if(!strcmp(key,"wpnName"))value=odf;else if(!strcmp(key,"wpnReticle"))value=!strcmp(odf,"gatstab_c")?"gatstab":"gplstab";}
     else if(!strcmp(key,"unitName"))value="AI Tank";else if(!strcmp(key,"baseName"))value=odf;
     else if(!strcmp(key,"unitIcon")&&!strcmp(odf,"fvtank_vsr"))value="icon_fvtank.tga";
     strcpy_s(out,size,value.c_str());return !value.empty();}
-bool DoesFileExist(const char*name){const std::string n=name;return n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds";}
-bool LoadFile(const char*name,void*out,size_t&size){const auto bytes=!strcmp(name,"sprite.stb")?TestSprites():catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
+bool DoesFileExist(const char*name){const std::string n=name;return n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds";}
+bool LoadFile(const char*name,void*out,size_t&size){const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
 std::string Clean(const char*n){return n&&n[0]=='|'?n+1:n?n:"";}
-void IFace_Activate(const char*n){active.insert(Clean(n));}void IFace_Deactivate(const char*n){active.erase(Clean(n));}
+static int activations=0,deactivations=0,rootActivations=0,leafActivations=0;
+static bool IsLeaf(const std::string&n){return n.rfind("VrvKillfeed.R",0)==0&&std::count(n.begin(),n.end(),'.')==1;}
+void IFace_Activate(const char*n){++activations;const auto c=Clean(n);if(c=="VrvKillfeed")++rootActivations;if(IsLeaf(c))++leafActivations;active.insert(c);}void IFace_Deactivate(const char*n){++deactivations;active.erase(Clean(n));}
+// A row child (VrvKillfeed.RxPy.Name) is on screen.
+static bool RowsShown(){for(const auto&n:active)if(n.rfind("VrvKillfeed.R",0)==0&&std::count(n.begin(),n.end(),'.')>=2)return true;return false;}
+static bool ActivePrefix(const std::string&prefix){for(const auto&n:active)if(n.rfind(prefix,0)==0)return true;return false;}
 bool IFace_IsActive(const char*n){return active.count(Clean(n))!=0;}
 void IFace_Exec(const char*){}bool UseKillfeedFiles(const std::string&){++cachedExecutions;active.clear();return true;}int IFace_GetInteger(const char*n){return integers[n];}void IFace_SetInteger(const char*n,int v){integers[n]=v;}
 void IFace_SetString(const char*n,const char*v){++sets;strings[n]=v;}
@@ -48,29 +57,73 @@ bool Vrv185GetHudViewport(int&l,int&t,int&r,int&b){l=100;t=40;r=1380;b=760;retur
 bool Vrv185IFaceSetPosition(const char*,int x,int y){return x>=0&&y>=0;}
 float RuntimeHudScale(){return 1;}
 bool RuntimeTargetViewRect(int&l,int&t,int&r,int&b){l=1040;t=50;r=1380;b=180;return true;}
-bool MountKillfeedFiles(const std::map<std::string,std::string>&files,const std::string&cfg,int){++mounts;mounted=files.at(cfg);mountedFiles=files;active.clear();return !mountFails;}
+bool MountKillfeedFiles(const std::map<std::string,std::string>&files,const std::string&cfg,int){++mounts;mounted=files.at(cfg);mountedFiles=files;for(const auto&file:files)everMounted[file.first]=file.second;active.clear();return !mountFails;}
 namespace vrv {namespace profile {std::wstring Folder(){return testProfile.wstring();}} namespace gameprefs {bool Show(int){return true;}}}
 void VrvLog(const char*,...){}
+enum TEAMCOLOR_TYPE {TEAMCOLOR_TYPE_DEFAULT,TEAMCOLOR_TYPE_GAMEPREFS,TEAMCOLOR_TYPE_SERVER,TEAMCOLOR_TYPE_CURRENT};
+enum {TeamOneRed=32,TeamOneGreen=96,TeamOneBlue=255,TeamSixRed=255,TeamSixGreen=32,TeamSixBlue=32};
+static int teamColourReads=0,teamTwoGreen=255;
+void GetFFATeamColor(TEAMCOLOR_TYPE,int team,int&r,int&g,int&b){++teamColourReads;r=g=b=0;
+    if(team==1){r=TeamOneRed;g=TeamOneGreen;b=TeamOneBlue;}else if(team==6){r=TeamSixRed;g=TeamSixGreen;b=TeamSixBlue;}else if(team==2){r=32;g=teamTwoGreen;b=32;}}
+#define VRV_PUBLIC_185 1
 #include "killfeed_host_impl.inc"
 using namespace vrv::killfeed;
 namespace combat=vrv::combat;
 static void Check(bool ok,const char*why){++checks;if(!ok){std::fprintf(stderr,"FAIL Killfeed host: %s\n",why);std::exit(1);}}
 static combat::Kill Event(uint64_t life){combat::Kill k;k.lifetime=life;k.time=mockTime;k.confirmed=k.hostile=true;k.target=vrv::hitmarker::kCOMBAT;k.killer={1,true,true,true,1};k.victim={2,false,false,false,6};return k;}
+// The controls of one Killfeed editor row: - and +, then the six big steps.
+std::vector<std::string> KfRowControls(int i){std::vector<std::string> out={"VrvKillfeedSettings.Minus"+std::to_string(i),"VrvKillfeedSettings.Plus"+std::to_string(i)};
+    for(int k=0;k<vrv::gameprefs::kEDITOR_STEPS;++k)out.push_back("VrvKillfeedSettings.Step"+std::to_string(vrv::gameprefs::EditorStepCode(i,k)));return out;}
 int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[1]);catalog=std::string(std::istreambuf_iterator<char>(in),{});}
     testProfile=fs::temp_directory_path()/("VRV-killfeed-host-"+std::to_string(_getpid()));fs::create_directories(testProfile);
     units[1].odf="ivscout";units[1].human=true;units[1].name="Owner";units[1].weapons[0]="gmini";units[3].odf="bolt";
     Begin();Check(S().started&&!S().settings.On(Enabled)&&!combat::Listening(),"default OFF registers no cosmetic subscribers");
+    {   // T-639: one configuration per frame, made while the feed is empty. Rows
+        // that appear, fade and expire with new name widths and new teams run no
+        // further configuration and never re-show a parent (the engine then
+        // re-activates every child of it).
+        S().settings.Set(Enabled,1);S().settings.Set(AutoFit,1);S().settings.Set(FadeIn,.1);S().settings.Set(FadeOut,.4);S().settings.Set(Lifetime,5);S().dirty=true;
+        mockTime=5;Update();
+        Check(mounts==1&&S().queue.rows.empty()&&S().ready,"T-639: the Killfeed configuration is made before the first row, while the feed is empty");
+        const char*const names[]={"Bo","AI Tank","Service Truck","A","Very Long Commander Name","Scout"};const int teams[]={1,2,6,1,2,6};
+        const int roots=rootActivations,leaves=leafActivations;int busiest=0;
+        for(int tick=0;tick<200;++tick){
+            if(tick%20==0&&tick/20<6){const int i=tick/20;Entry row;row.event=Event(9000+static_cast<uint64_t>(i));row.event.killer.team=teams[i];row.event.victim.team=teams[(i+1)%6];
+                row.killer.name=names[i];row.victim.name=names[5-i];S().queue.Push(row,S().settings);}
+            mockTime+=.1;const int calls=activations+deactivations;Update();busiest=(std::max)(busiest,activations+deactivations-calls);}
+        Check(mounts==1&&cachedExecutions==0,("T-639: rows appearing and expiring with new name widths and teams run no further configuration ("+std::to_string(mounts)+" mounts)").c_str());
+        Check(rootActivations==roots&&leafActivations==leaves,"T-639: row changes never re-show the root or a row leaf");
+        Check(busiest<=96,("T-639: one Killfeed tick toggles only the controls of the rows that changed ("+std::to_string(busiest)+")").c_str());
+        Check(!RowsShown(),"T-639: expired rows leave nothing on screen");
+        // The block made one texture generation (vrv_kfr1_*); later names count on.
+        Release();Begin();mounts=0;cachedExecutions=0;active.clear();mockTime=10;
+    }
     CheckSettingsLayout(PanelConfig(),PanelButtons(),Check);
     Open();
     for(int section=0;section<PageCount;++section){S().section=section;const auto rows=PanelRows();
-        for(int i=0;i<14;++i)for(const char *side:{"Minus","Plus"})active.insert("VrvKillfeedSettings."+std::string(side)+std::to_string(i));
+        for(int i=0;i<14;++i)for(const auto &control:KfRowControls(i))active.insert(control);
         for(size_t row=0;row<rows.size();++row){const auto before=Save(S().settings);const auto queued=S().preview.rows.size();
             Click(40,30+static_cast<int>(row)*18,820,420);
             Check(S().row==static_cast<int>(row),"label click selects the actual Killfeed row");
             Check(!strings["vrv.kf.help0"].empty()&&!strings["vrv.kf.defaults"].empty(),"every Killfeed row explains its meaning and reset scope");
             Check(Save(S().settings)==before&&S().preview.rows.size()==queued,"reading help changes no settings or previews");}
-        for(int i=0;i<14;++i)for(const char *side:{"Minus","Plus"})
-            Check((active.count("VrvKillfeedSettings."+std::string(side)+std::to_string(i))!=0)==(i<(int)rows.size()),"only populated Killfeed rows expose edit buttons");}
+        for(int i=0;i<14;++i){const auto controls=KfRowControls(i);for(size_t b=0;b<controls.size();++b)
+            Check((active.count(controls[b])!=0)==(i<(int)rows.size()&&(b<2||NumberField(rows[i].field))),"only populated Killfeed rows expose edit buttons; only number rows the big steps");}}
+    // T-649: every number takes -50 -10 -5 +5 +10 +50 steps; switches and choices do not.
+    {const auto cfg=PanelConfig();for(const char *text:{"\"-50\"","\"-10\"","\"-5\"","\"+5\"","\"+10\"","\"+50\""}){size_t n=0;
+         for(auto at=cfg.find(std::string("Text(")+text);at!=std::string::npos;at=cfg.find(std::string("Text(")+text,at+1))++n;Check(n==14,"every Killfeed row has the big step buttons");}
+     Check(NumberField(Rows)&&NumberField(Width)&&NumberField(Opacity)&&NumberField(FadeIn)&&NumberField(NameLength),"Killfeed numbers take big steps");
+     Check(!NumberField(Enabled)&&!NumberField(Preset)&&!NumberField(Position)&&!NumberField(EnemyColour)&&!NumberField(OwnColour)&&!NumberField(Font),"switches and named choices do not");
+     Check(Value(FadeIn)=="0.1","Fade in seconds shows its number, not On/Off");
+     const auto find=[](Field f){for(int s=0;s<PageCount;++s){S().section=s;const auto r=PanelRows();for(int i=0;i<(int)r.size();++i)if(r[i].field==f)return i;}return -1;};
+     int row=find(Width);Action(row,1,50);Check(S().settings[Width]==470,"+50 adds fifty to the row width");
+     Action(row,-1,-10);Action(row,-1,-5);Check(S().settings[Width]==455,"-10 and -5 take their amounts off");
+     for(int n=0;n<30;++n)Action(row,1,50);Check(S().settings[Width]==1200,"big steps stop at the upper limit");
+     row=find(FadeIn);Action(row,1);Check(std::abs(S().settings[FadeIn]-0.15)<1e-9,"plain + on Fade in adds its 0.05 step instead of switching it to 1");
+     Action(row,1,5);Check(S().settings[FadeIn]==1,"a big step on a short range stops at its limit");
+     row=find(Rows);Action(row,-1,-50);Check(S().settings[Rows]==1,"Maximum rows stops at one");
+     row=find(EnemyColour);const double colour=S().settings[EnemyColour];Action(row,1,10);Check(S().settings[EnemyColour]==colour,"a big step leaves a colour choice alone");
+     ResetDefaults(true);}
     Hide();S().section=0;
     units[5].odf="fvtank_vsr.odf:6";
     Check(Capture(5).known&&Capture(5).craft=="fvtank_vsr"&&Capture(5).craftIcon==S().icons.Find("craft.fvtank")&&Capture(5).craftIcon!=0,"native factory/restored team suffix retains actual craft and inherited icon");
@@ -85,23 +138,41 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     combat::Shot(1,"bolt.odf:1",3);units[1].odf="ivtank";mockTime=11;combat::Ordnance(1,2,"bolt.odf:1");combat::Damage(1,2,3,10);
     auto kill=Event(1);combat::Publish(kill,2,1);Check(S().queue.rows.size()==1,"production confirmed event reaches queue");
     Check(S().queue.rows[0].killer.craft=="ivscout"&&S().queue.rows[0].killer.weapon=="Minigun","production shot adapter retains original vehicle/weapon");
+    combat::Shot(1,"unmapped_source",3);combat::Ordnance(1,6,"bolt");units[3].odf="unmapped_source";combat::Damage(1,6,3,10);
+    const auto retainedMethod=S().attribution.Kill(6,1,mockTime);units[3].odf="bolt";
+    Check(retainedMethod.reticle=="gminigun"&&retainedMethod.weapon=="Minigun","production source with only craft metadata preserves the actual recorded killing weapon sprite");
     combat::Publish(kill,2,1);Check(S().queue.rows.size()==1,"production subscriber deduplicates engine callbacks");
     mockTime=11.2;Update();Check(mounts==1&&mounted.find("icon_ivscout.tga")!=std::string::npos,"HUD mounts indexed native-icon tree");
+    Check(teamColourReads>0&&mounted.find("KfN0P0\"){Foreground(0,32,96,255,")!=std::string::npos&&
+        mounted.find("KfN5P1\"){Foreground(0,255,32,32,")!=std::string::npos,
+        "row names use the current team colours of killer and victim, not the fixed amber palette");
     Check(strings["vrv.kf.killer0"]=="Owner"&&strings["vrv.kf.victim0"]=="AI Tank","actual event metadata reaches IFace variables");
     Check(S().queue.rows[0].killer.reticle=="gminigun"&&active.count("VrvKillfeed.R0P3.Ret2"),"shot-time weapon reticle reaches the real render branch");
     Check(active.count("VrvKillfeed.R0P3.K"+std::to_string(S().icons.Find("craft.ivscout")))&&active.count("VrvKillfeed.R0P3.V"+std::to_string(S().icons.Find("craft.ivtank"))),"native decorated killer and victim select real image controls alongside the weapon reticle");
     Check(!active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("category.gun"))),"reticle replaces the category icon instead of stacking over it");
-    Check(mounted.find("Image(\"vrv_kfr1_ir_cann.dds\",128,128,256,256)")!=std::string::npos,"logical native sprite coordinates scale to actual selected-sheet texels");
+    Check(mounted.find("Image(\"vrv_kfr2_ir_cann.dds\",128,128,256,256)")!=std::string::npos,"logical native sprite coordinates scale to actual selected-sheet texels");
     const int writes=sets,reads=sheetReads;for(int i=0;i<50;++i)Update();Check(sets==writes&&mounts==1&&sheetReads==reads,"steady display has no repeated UI writes or texture decoding");
     selectedPack=2;Update();Check(mounts==2&&S().queue.rows.size()==1&&active.count("VrvKillfeed.R0P3.Ret2"),"changing selected Crosshairs rebuilds existing rows without losing event history");
-    Check(mounted.find("Image(\"vrv_kfr2_ir_cann.dds\",64,64,128,128)")!=std::string::npos&&mountedFiles.at("vrv_kfr2_ir_cann.dds")[148]==2,"new selection supplies both new pixels and matching crop dimensions");
-    selectedTint=1;Update();Check(mounts==3&&mountedFiles.at("vrv_kfr3_ir_cann.dds")[148]==3&&S().queue.rows.size()==1,"reticle tint change refreshes the same event with selected coloured pixels");
+    Check(mounted.find("Image(\"vrv_kfr3_ir_cann.dds\",64,64,128,128)")!=std::string::npos&&mountedFiles.at("vrv_kfr3_ir_cann.dds")[148]==2,"new selection supplies both new pixels and matching crop dimensions");
+    selectedTint=1;Update();Check(mounts==3&&mountedFiles.at("vrv_kfr4_ir_cann.dds")[148]==3&&S().queue.rows.size()==1,"reticle tint change refreshes the same event with selected coloured pixels");
     S().settings.Set(WeaponReticle,0);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("category.gun"))),"turning off reticles restores the normal weapon icon");
-    S().settings.Set(WeaponReticle,1);S().dirty=true;missingSheet=true;Update();Check(active.count("VrvKillfeed.R0P3.W0")&&strings["vrv.kf.cause0"].empty(),"missing selected sheet uses the neutral reticle without question-mark text");missingSheet=false;
+    S().settings.Set(WeaponReticle,1);S().dirty=true;missingSheet=true;Update();
+    Check(active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("category.gun")))&&!active.count("VrvKillfeed.R0P3.W0")&&mounted.find("vrv_kf_unknown")==std::string::npos,
+        "missing selected sheet preserves identified weapon art instead of a dash or generic crosshair");
+    const auto knownWeapon=S().queue.rows[0].killer;S().queue.rows[0].killer.weaponIcon=0;S().dirty=true;Update();
+    Check(active.count("VrvKillfeed.R0P3.Cause")&&!active.count("VrvKillfeed.R0P3.W0")&&!strings["vrv.kf.cause0"].empty(),
+        "known killing weapon without available art retains its name while reticle mode is enabled");
+    S().queue.rows[0].killer=Snapshot{};S().dirty=true;Update();
+    Check(active.count("VrvKillfeed.R0P3.Death")&&!active.count("VrvKillfeed.R0P3.W0")&&!active.count("VrvKillfeed.R0P3.Cause"),"absent weapon evidence uses the supplied death skull instead of a dash");
+    Check(everMounted.count(DeathTexture(S().layout))&&everMounted.at(DeathTexture(S().layout)).substr(0,4)=="DDS ","the actual native mount contains the transparent supplied death texture");
+    vrv::crosshair::Picture mountedDeath;const auto expectedDeath=DeathRaster(S().layout);
+    Check(vrv::crosshair::DecodeDds(everMounted.at(DeathTexture(S().layout)),mountedDeath)&&mountedDeath.w==expectedDeath.w&&mountedDeath.h==expectedDeath.h&&mountedDeath.rgba==expectedDeath.rgba,
+        "the mounted DDS preserves every skull pixel and its transparent alpha through serialization");
+    S().queue.rows[0].killer=knownWeapon;missingSheet=false;
     units[1].weapons[0]="gatstab_c";Check(AtShot(1,"stab").reticle=="gatstab","inherited weapon reticle identifies AT-Stab without ODF-name guessing");
     units[1].weapons[1]="gplstab_c";Check(AtShot(1,"stab").reticle.empty(),"shared ordnance ambiguity never selects one weapon's reticle");units[1].weapons[0]="gmini";units[1].weapons[1].clear();
-    validViewport=false;Update();Check(!active.count("VrvKillfeed"),"unknown viewport hides HUD");validViewport=true;
-    integers["options.entered"]=1;Update();Check(!active.count("VrvKillfeed"),"Esc menu hides HUD");integers["options.entered"]=0;
+    validViewport=false;Update();Check(!RowsShown(),"unknown viewport hides HUD");validViewport=true;
+    integers["options.entered"]=1;Update();Check(!RowsShown(),"Esc menu hides HUD");integers["options.entered"]=0;
     units[4].cls="CLASS_SCRAP";combat::Publish(Event(2),4,1);Check(S().queue.rows.size()==1,"scrap collection callback is not a combat kill");
     world=1;combat::Publish(Event(3),2,1);Check(S().queue.rows.size()==1,"prediction replay cannot render");world=0;
     Reset();mockNetwork=true;combat::Publish(Event(4),2,1);Check(S().queue.rows.empty(),"mockNetwork AI confirmations fail closed");
@@ -113,8 +184,10 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     units[3].odf="bolt.odf:6";combat::Shot(1,"bolt",3);combat::Damage(1,2,3,10);combat::Publish(Event(901),2,1);
     Check(S().queue.rows.size()==1&&S().queue.rows[0].killer.reticle=="gminigun","decorated native damage source resolves its actual recorded weapon without an ordnance callback");
     units[3].odf="bolt";Reset();
-    S().settings.Set(Enabled,0);SyncHooks();Action(preview,1);Check(S().preview.rows.size()==1&&S().queue.rows.empty()&&!combat::Listening(),"preview isolated from real events and Master");
-    mockTime=12.2;Update();Check(strings["vrv.kf.killer0"].find("PREVIEW")!=std::string::npos,"preview unmistakably labelled");
+    S().settings.Set(Enabled,0);SyncHooks();Action(preview,1);Check(S().preview.rows.size()==2&&S().queue.rows.empty()&&!combat::Listening(),"preview isolated from real events and Master");
+    mockTime=12.2;Update();Check(strings["vrv.kf.killer0"].find("PREVIEW")!=std::string::npos&&strings["vrv.kf.killer1"].find("PREVIEW")!=std::string::npos,("preview unmistakably labelled ("+strings["vrv.kf.killer0"]+" / "+strings["vrv.kf.killer1"]+")").c_str());
+    {int skulls=0,dashes=0;for(const auto&name:active){if(name.size()>6&&name.compare(name.size()-6,6,".Death")==0)++skulls;if(name.size()>3&&name.compare(name.size()-3,3,".W0")==0)++dashes;}
+        Check(skulls==1&&dashes==0,"T-631: the preview shows its unknown-weapon kill with the death skull (no dash), its known-weapon kill without one");}
     Open();Check(Shown(),"settings entry opens existing generated subpanel");Keyboard({});vrv::hudtune::Keys keys={};keys.toggle=true;Keyboard(keys);Check(!Shown(),"Ctrl+. closes subpanel without taking gameplay input");
     S().section=0;Action(0,1);Check(S().settings.On(Enabled)&&combat::Listening(),"settings Master enables independently");
     Settings saved;Check(Load(Read(S().folder/L"settings.txt"),saved)&&saved.On(Enabled),"production settings saved atomically");
@@ -125,22 +198,133 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Settings resetSaved;Check(Load(Read(S().folder/L"settings.txt"),resetSaved)&&!resetSaved.On(Enabled),"global reset persists across restart");
     S().settings.Set(Enabled,1);SaveNow();Entry loading;loading.event=Event(20);S().queue.Push(loading,S().settings);Begin();
     Check(S().settings.On(Enabled)&&S().queue.rows.empty()&&combat::Listening(),"actual load/reinitialize restores settings and clears ephemeral rows");
-    mockTime=20;Entry fitEntry;fitEntry.event=Event(1001);fitEntry.killer.name="Owner";fitEntry.victim.name="AI Tank";fitEntry.killer.reticle="gminigun";
+    const int loadedReads=sheetReads;mockTime=19.9;Update();
+    Check(sheetReads>loadedReads&&S().queue.rows.empty(),"reticle sheets are prepared at mission start, before the first combat row");
+    const int warmReads=sheetReads;mockTime=20;Entry fitEntry;fitEntry.event=Event(1001);fitEntry.killer.name="Owner";fitEntry.victim.name="AI Tank";fitEntry.killer.reticle="gminigun";
     S().queue.Push(fitEntry,S().settings);mockTime=20.2;Update();const int firstFitMount=mounts,firstFitReads=sheetReads;
-    S().queue.rows[0].killer.name="Longer Owner Name";Update();
-    Check(mounts==firstFitMount+1&&sheetReads==firstFitReads&&mountedFiles.size()==1,"auto-fit changes only CFG and reuses indexed reticle textures");
+    const int fitCached=cachedExecutions;S().queue.rows[0].killer.name="Longer Owner Name";Update();
+    Check(mounts==firstFitMount&&cachedExecutions==fitCached&&sheetReads==firstFitReads&&RowsShown(),"auto-fit width changes move the row inside the same configuration");
     S().queue.rows[0].killer.name="Owner";const int cachedBefore=cachedExecutions;Update();
-    Check(mounts==firstFitMount+1&&cachedExecutions==cachedBefore+1,"returning to an earlier width reuses its bounded indexed configuration");
+    Check(mounts==firstFitMount&&cachedExecutions==cachedBefore,"returning to an earlier width needs no configuration either");
+    Check(sheetReads==firstFitReads,"the mounted rows reuse the prepared sheets instead of decoding them again");
+    const int paletteMounts=mounts;S().queue.rows[0].event.killer.team=2;S().queue.rows[0].event.victim.team=2;S().signature.clear();Update();
+    Check(mounts==paletteMounts&&sheetReads==warmReads&&active.count("VrvKillfeed.R0P3.KName1"),"a new team on screen uses its own colour group in the same configuration");
+    Check(mounted.find("KfN1P0\"){Foreground(0,32,255,32,")!=std::string::npos,"the configuration already carries that team's colour");
+    teamTwoGreen=96;S().signature.clear();Update();mockTime=20.3;teamTwoGreen=128;Update();mockTime=20.4;Update();
+    Check(mounts==paletteMounts,"a team colour that is still changing does not rebuild the configuration on every step");
+    mockTime=20.7;Update();
+    Check(mounts==paletteMounts+1&&sheetReads==warmReads&&mountedFiles.size()==1&&mounted.find("KfN1P0\"){Foreground(0,32,128,32,")!=std::string::npos,"a live team-colour change re-emits only the CFG with the new colour");
+    teamTwoGreen=255;
     for(int k=1;k<=32;k+=4)for(int v=1;v<=32;v+=4){S().queue.rows[0].killer.name=std::string(k,'K');S().queue.rows[0].victim.name=std::string(v,'V');Update();}
     Check(S().hudCache.size()<=64&&!S().buildFailed&&sheetReads==firstFitReads,"all name buckets remain bounded without reexporting images");
     Check(NativeOdfId("BOLT.ODF:6")=="bolt"&&NativeOdfId("../bolt.odf").empty()&&NativeOdfId(std::string(64,'a').c_str()).empty(),"ordnance normalization is bounded and preserves strict safe IDs");
     auto &ownEvent=S().queue.rows[0].event;
-    ownEvent.killer.local=false;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer hides own outline on other actors");
-    ownEvent.killer.local=true;S().signature.clear();Update();Check(active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer highlights a confirmed local kill");
-    S().settings.Set(OwnHighlight,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"turning off own outline keeps the row but hides the border");
-    S().settings.Set(OwnHighlight,1);S().settings.Set(OwnOpacity,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"own outline opacity zero is respected by the actual renderer");
-    S().settings.Set(OwnOpacity,100);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.OwnBorder"),"own outline can be restored without another kill");
-    ownEvent.suicide=true;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnBorder"),"production renderer excludes self kills from own-frag highlight");
+    ownEvent.killer.local=false;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer hides own outline on other actors");
+    ownEvent.killer.local=true;S().signature.clear();Update();Check(active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer highlights a confirmed local kill");
+    S().settings.Set(OwnHighlight,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"turning off own outline keeps the row but hides the border");
+    S().settings.Set(OwnHighlight,1);S().settings.Set(OwnOpacity,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline opacity zero is respected by the actual renderer");
+    S().settings.Set(OwnOpacity,100);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline can be restored without another kill");
+    ownEvent.suicide=true;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer excludes self kills from own-frag highlight");
+    Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().dirty=true;mockTime=200;
+    nativeOdfs["gmitsmin"]={{"objectClass","mitsmin1"},{"wpnCategory","SPEC"},{"wpnName","MITS Mine"},{"wpnReticle","gmitsmin"}};
+    nativeOdfs["mitsmin1"]={{"payloadName","mitsmin2"}};
+    units[1].odf="ivscout";units[1].weapons[0]="gmitsmin";units[6].odf="mitsmin2.odf:1";units[6].cls="CLASS_MINE_MAGNET";
+    combat::Damage(1,2,6,10);combat::Publish(Event(2001),2,1);Update();
+    Check(S().queue.rows[0].killer.weapon=="MITS Mine"&&S().queue.rows[0].killer.reticle=="gmitsmin"&&active.count("VrvKillfeed.R0P3.Ret4"),"native second-stage MITS source without bullet callback reaches the actual weapon-sprite renderer");
+    units[1].weapons[0]="gmini";units[6].odf="proxmine";units[6].cls="CLASS_MINE_PROXIMITY";
+    nativeOdfs["gproxmin"]={{"objectClass","proxmine"},{"wpnCategory","SPEC"},{"wpnName","Prox Mine"},{"wpnReticle","gproxmin"}};
+    mockTime+=.1;combat::Damage(1,2,6,10);combat::Publish(Event(2002),2,1);Update();
+    Check(S().queue.rows[0].killer.weapon=="Prox Mine"&&active.count("VrvKillfeed.R0P3.Ret5"),"native prox damage keeps its mine picture after the owner changes equipment");
+    units[6].odf="unknown_mine";mockTime+=.1;combat::Damage(1,2,6,10);combat::Publish(Event(2003),2,1);
+    Check(S().queue.rows[0].killer.reticle.empty(),"unknown custom mine class never fabricates a prox or MITS sprite");
+    units[7].odf="ivbomb";units[7].cls="CLASS_BOMBER";mockTime+=.1;
+    auto indirect=Event(2004);indirect.killer={7,false,false,true,1,true};indirect.credit=indirect.killer;indirect.credit.id=1;indirect.credit.human=indirect.credit.local=true;indirect.method=combat::BomberSource;
+    combat::Damage(7,2,0,10);combat::Publish(indirect,2,7);Update();
+    Check(S().queue.rows[0].killer.name=="Owner"&&S().queue.rows[0].killer.methodIcon==S().icons.Find("weapon.bomber")&&active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("weapon.bomber")))&&active.count("VrvKillfeed.R0P3.OwnLeft"),"owner-attributed bomber kill renders bomber method art and common-series owner highlight");
+    for(const char*odf:{"ibgtow","fbspir"}){units[7].odf=odf;units[7].cls="CLASS_TURRET";units[7].building=true;mockTime+=.1;
+        indirect=Event(2005+(odf[0]=='f'));indirect.killer={7,false,false,true,1,true};indirect.credit={1,true,true,true,1};indirect.method=combat::TowerSource;
+        combat::Damage(7,2,0,10);combat::Publish(indirect,2,7);Update();
+        Check(S().queue.rows[0].killer.craftIcon==S().icons.Find("craft."+std::string(odf))&&active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("weapon."+std::string(odf))))&&S().queue.rows[0].killer.name=="Owner","both native factions' towers retain their method art under the common human owner");}
+    S().settings.Set(WeaponIcon,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.W"+std::to_string(S().icons.Find("weapon.fbspir"))),"weapon-icon switch also hides identified indirect methods");
+    Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().dirty=true;mockTime=300;
+    units[7].odf="fvsent_vsr";units[7].cls="CLASS_MORPHTANK";units[7].building=false;units[7].weapons[0]="giongn_c.odf:6";
+    nativeOdfs["giongn_c"]={{"ordName","ionize_c"},{"wpnName","Ion Gun"},{"wpnCategory","GUN"},{"wpnReticle","gion"}};
+    units[3].odf="unmapped_damage_source";
+    combat::Ordnance(7,2,"ionize_c.odf:6");combat::Damage(0,2,0,0);combat::Damage(7,2,3,10);combat::Damage(0,2,0,0);
+    const auto sentryEvent=[](uint64_t life){auto event=Event(life);event.killer={7,false,false,false,6};return event;};
+    combat::Publish(sentryEvent(3001),2,7);Update();
+    Check(S().queue.rows[0].killer.weapon=="Ion Gun"&&S().queue.rows[0].killer.reticle=="gion"&&active.count("VrvKillfeed.R0P3.Ret6"),"Sentry killing impact identifies its Ion Gun sprite without requiring a prior bullet callback");
+    Reset();mockTime+=1;combat::Publish(sentryEvent(3002),2,7);
+    Check(S().queue.rows[0].killer.reticle.empty(),"a confirmed killer and equipped Ion Gun alone cannot identify the killing weapon");
+    combat::Ordnance(7,2,"unknown_ordnance");combat::Damage(7,2,3,10);combat::Publish(sentryEvent(3003),2,7);
+    Check(S().queue.rows[0].killer.reticle.empty(),"unknown impact does not select the Sentry's familiar weapon sprite");
+    Reset();nativeOdfs["gotherion"]={{"ordName","ionize_c"},{"wpnName","Other Ion"},{"wpnCategory","GUN"},{"wpnReticle","gatstab"}};
+    combat::Shot(7,"ionize_c",3);units[7].weapons[0]="gotherion";combat::Shot(7,"ionize_c",3);units[7].weapons[0]="giongn_c";
+    combat::Ordnance(7,2,"ionize_c");combat::Damage(7,2,3,10);combat::Publish(sentryEvent(3004),2,7);
+    Check(S().queue.rows[0].killer.reticle.empty(),"conflicting recorded launches stay ambiguous even when only one weapon is equipped at impact");
+    Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().settings.Set(WeaponReticle,0);S().settings.Set(WeaponIcon,0);S().dirty=true;mockTime=400;
+    nativeOdfs["vrv_gbmbmort"]={{"ordName","vrv_bmbmort"},{"wpnName","Bomber-Mortar"},{"wpnCategory","MORT"},{"wpnReticle","gmortar"}};
+    nativeOdfs["vrv_bmbmort"]={{"xplGround","xbmbxpl"},{"xplVehicle","xbmbxpl"},{"xplBuilding","xbmbxpl"}};
+    units[1].weapons[0]="vrv_gbmbmort";units[3].odf="";nativeSourceName="xbmbxpl";
+    combat::Shot(1,"vrv_bmbmort",5);units[1].weapons[0]="gmini";
+    mockTime+=.5;combat::Damage(1,2,3,7600);mockTime+=.033;
+    auto blast=Event(3500);combat::Publish(blast,2,1);
+    Check(S().queue.rows[0].killer.weapon=="Bomber-Mortar"&&S().queue.rows[0].killer.reticle=="gmortar","splash-only victim retains the actual launch reticle through generic explosion source and next-tick death");
+    nativeSourceName="unrelated_explosion";combat::Damage(1,2,3,10);combat::Publish(Event(3501),2,1);
+    Check(S().queue.rows[0].killer.reticle.empty(),"an unrelated explosion never borrows the recorded mortar shot");
+    nativeSourceName="";Reset();
+    units[2].odf="ibscav.odf:6";units[2].cls="CLASS_EXTRACTOR";units[2].building=true;
+    nativeOdfs["ibscav"]={{"provideCount","5"},{"provideName2","VIRTUAL_CLASS_EXTRACTOR"},{"unitName","Extractor"}};
+    nativeOdfs["ibscup_vsr"]={{"provideCount","5"},{"provideName3","VIRTUAL_CLASS_EXTRACTOR_Upgraded"},{"baseName","ibscav"},{"unitName","Extractor"}};
+    combat::Publish(Event(4001),2,1);Update();
+    const int normalExtractor=S().icons.Find("craft.extractor"),upgradedExtractor=S().icons.Find("craft.extractor_upgraded");
+    Check(normalExtractor&&upgradedExtractor&&normalExtractor!=upgradedExtractor&&S().queue.rows[0].victim.craftIcon==normalExtractor&&active.count("VrvKillfeed.R0P3.V"+std::to_string(normalExtractor)),"destroyed normal Extractor renders its yellow square with weapon sprites disabled");
+    Check(mounted.find("Image(\"vrv_kf_extractor.tga\")")!=std::string::npos&&mountedFiles.count("vrv_kf_extractor.dds")&&mountedFiles.count("vrv_kf_extractor_u.dds"),"actual native icon controls and both owned DDS sprites are mounted independently of weapon reticles");
+    const auto yellow=mountedFiles.at("vrv_kf_extractor.dds"),red=mountedFiles.at("vrv_kf_extractor_u.dds");
+    const auto rgba=[](const std::string&dds,int x,int y,int c){return static_cast<unsigned char>(dds[148+(y*32+x)*4+c]);};
+    Check(yellow.size()==148+32*32*4&&red.size()==yellow.size()&&rgba(yellow,2,16,0)==255&&rgba(yellow,2,16,1)==215&&rgba(red,2,16,0)==255&&rgba(red,2,16,1)==48,"runtime DDS sprites carry distinct yellow and red outline pixels");
+    Check(rgba(yellow,16,16,3)==0&&rgba(red,16,16,3)==0&&rgba(yellow,0,0,3)==0&&rgba(red,0,0,3)==0,"both square sprites have a transparent centre and outer margin");
+    for(const auto&point:{std::pair<int,int>{2,16},{29,16},{16,2},{16,29}})
+        Check(rgba(yellow,point.first,point.second,3)==255&&rgba(red,point.first,point.second,3)==255,"all four sides of each outline are visible");
+    units[2].odf="ibscup_vsr.odf:6";mockTime+=.1;combat::Publish(Event(4002),2,1);Update();
+    Check(S().queue.rows[0].victim.craftIcon==upgradedExtractor&&active.count("VrvKillfeed.R0P3.V"+std::to_string(upgradedExtractor))&&!active.count("VrvKillfeed.R0P3.V"+std::to_string(normalExtractor)),"inherited native upgrade marker overrides the shared normal baseName and selects the red square");
+    units[2].odf="ibscav";Check(S().queue.rows[0].victim.craftIcon==upgradedExtractor&&S().queue.rows[1].victim.craftIcon==normalExtractor,"each destruction row retains its captured upgrade type after the native handle changes");
+    S().settings.Set(VictimIcon,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.V"+std::to_string(upgradedExtractor)),"victim icon switch also hides the Extractor glyph");
+    Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().dirty=true;mockTime=1000;
+    units[1].human=true;units[1].person=false;units[1].name="Owner";units[1].odf="ivscout";units[1].weapons[0]="gmini";
+    auto bailed=Event(5001);bailed.time=mockTime;bailed.victim=bailed.killer;bailed.bailed=bailed.suicide=true;
+    combat::Publish(bailed,1,1);Update();
+    Check(strings["vrv.kf.cause0"]=="Owner Bailed"&&active.count("VrvKillfeed.R0P3.Outcome0")&&active.count("VrvKillfeed.R0P3.OutcomeDeath")&&!active.count("VrvKillfeed.R0P3.W0"),
+        "actual bailout renders one actor and the full Bailed label immediately instead of an unknown weapon");
+    const int outcomeBucket=OutcomeBackgroundBucket(S().settings,S().layout,strings["vrv.kf.cause0"]);
+    Check(!ActivePrefix("VrvKillfeed.R0P3.Bg")&&active.count("VrvKillfeed.R0P3.OutcomeBg"+std::to_string(outcomeBucket))&&OutcomeBackgroundWidth(S().layout,outcomeBucket)<S().layout.width,
+        "bailout selects only its content-sized background and hides the wide normal row background");
+    auto hull=bailed;hull.bailed=false;combat::Publish(hull,1,1);
+    Check(S().queue.rows.size()==1,"later hull and repeated bail callbacks cannot duplicate the same native lifetime");
+    S().settings.Set(WeaponIcon,0);S().settings.Set(UnknownWeapon,0);S().dirty=true;Update();
+    Check(strings["vrv.kf.cause0"]=="Owner Bailed"&&active.count("VrvKillfeed.R0P3.Outcome0"),"bail label is an outcome, independent of weapon and unknown-icon switches");
+    auto died=bailed;died.lifetime=5002;died.bailed=false;died.humanDeath=true;died.target=vrv::hitmarker::kPILOT;units[1].person=true;
+    mockTime+=1;died.time=mockTime;combat::Publish(died,1,1);Update();
+    Check(strings["vrv.kf.cause0"]=="Owner Died"&&active.count("VrvKillfeed.R0P3.Outcome0")&&active.count("VrvKillfeed.R0P3.OutcomeDeath")&&!active.count("VrvKillfeed.R0P3.OwnLeft"),"confirmed pilot suicide renders Died and the death skull without a positive own-kill highlight");
+    died.lifetime=5003;died.killer={};died.suicide=false;mockTime+=1;died.time=mockTime;combat::Publish(died,1,0);Update();
+    Check(strings["vrv.kf.cause0"]=="Owner Died"&&!active.count("VrvKillfeed.R0P3.W0"),"unattributed confirmed pilot death also uses Died rather than a fictional weapon");
+    Reset();units[1].person=false;S().settings.Set(WeaponIcon,1);S().settings.Set(UnknownWeapon,1);S().dirty=true;mockTime+=1;
+    combat::Shot(1,"bolt",3);combat::Ordnance(1,2,"bolt");auto normal=Event(5004);normal.time=mockTime;combat::Publish(normal,2,1);Update();
+    Check(active.count("VrvKillfeed.R0P3.Ret2")&&!active.count("VrvKillfeed.R0P3.Outcome0")&&!active.count("VrvKillfeed.R0P3.Death")&&!active.count("VrvKillfeed.R0P3.OutcomeDeath"),"ordinary known-weapon kills retain their real reticle and hide both death skulls and unary labels");
+    Check(ActivePrefix("VrvKillfeed.R0P3.Bg"),"ordinary kills restore their normal row background after unary outcomes");
+    died.lifetime=5005;mockTime+=.2;died.time=mockTime;units[1].person=true;combat::Publish(died,1,0);Update();
+    const int mixedBucket=OutcomeBackgroundBucket(S().settings,S().layout,strings["vrv.kf.cause0"]);
+    Check(active.count("VrvKillfeed.R0P3.OutcomeBg"+std::to_string(mixedBucket))&&!ActivePrefix("VrvKillfeed.R0P3.Bg")&&ActivePrefix("VrvKillfeed.R1P3.Bg"),
+        "mixed ordinary and unary rows retain independently sized backgrounds");
+    Reset();S().settings.Set(Width,1200);S().settings.Set(IconSize,64);S().dirty=true;
+    Entry sized;sized.event=Event(7001);sized.killer.name=std::string(32,'W');sized.victim.name=std::string(32,'W');
+    S().queue.Push(sized,S().settings);Update();const int largeIcon=S().layout.icon;
+    S().queue.rows[0].killer.name="a";S().queue.rows[0].victim.name="b";const int sizedMounts=mounts;Update();
+    Check(S().layout.icon==largeIcon&&mounts==sizedMounts,"T-639: short names keep the frame's icon size and configuration");
+    S().settings.Set(IconSize,32);S().dirty=true;Update();
+    vrv::crosshair::Picture resizedDeath;
+    Check(S().layout.icon<largeIcon&&mountedFiles.count(DeathTexture(S().layout))&&vrv::crosshair::DecodeDds(mountedFiles.at(DeathTexture(S().layout)),resizedDeath)&&resizedDeath.w==DeathRaster(S().layout).w,
+        "an icon-size change rebuilds the pixel raster instead of rescaling a stale cached texture");
     Release();Check(!combat::Listening()&&!S().started,"release unregisters its subscribers");
     // Test root is allocated here, never an operator path.
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();

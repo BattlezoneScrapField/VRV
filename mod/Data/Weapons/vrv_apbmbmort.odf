@@ -1,0 +1,11 @@
+// Place this pickup in the editor to equip a compatible mortar hardpoint.
+[GameObjectClass]
+classLabel = "apmortar"
+baseName = "apmort"
+unitName = "Bomber-Mortar"
+scrapCost = 0
+requireCount = 0
+
+[WeaponPowerupClass]
+weaponName = "vrv_gbmbmort"
+

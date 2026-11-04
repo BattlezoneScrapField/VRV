@@ -27,12 +27,15 @@
 #include "HitmarkerHost.h"
 #include "DamageDirectionHost.h"
 #include "AnnouncerHost.h"
+#include "FontToolHost.h"
 #include "KillfeedHost.h"
 #include "CrosshairHost.h"
 #include "ExtrasHost.h"
 #include "GamePrefsHost.h"
 #include "SatelliteRtsHost.h"
+#include "SatelliteFogHost.h"
 #include "ComBunkerToggle.h"
+#include "AutoTargetPick.h"
 
 #include <AiCmds.h>
 
@@ -854,8 +857,10 @@ void UnitOrders::RefreshEscape(void)
 	// menu's hiding (Hitmarker.h).
 	vrv::hitmarker::Update();
 	vrv::damagedirection::Update();
+	vrv::satfog::Update(); // Satellite-only fog and range (T-615).
 	vrv::announcer::Update();
 	vrv::killfeed::Update();
+	vrv::fonttool::Update(); // The Font Tool's page (FontToolHost.h).
 	// The crosshair pack for the next start (Crosshair.h).
 	vrv::crosshair::Update();
 	// And the extras (Extras.h).
@@ -881,9 +886,11 @@ void UnitOrders::RefreshEscape(void)
 
 UnitOrders::~UnitOrders(void)
 {
+	vrv::satfog::Release();
 	vrv::damagedirection::Release();
 	vrv::killfeed::Release();
 	vrv::announcer::Release();
+	vrv::fonttool::Release();
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
 	vrv::editorbrush::Release(); // The editor's brush call as it was (EditorBrushHost.h).
 }
@@ -897,8 +904,10 @@ void UnitOrders::Init(void)
 	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
 	vrv::hitmarker::Begin(); // The hitmarker and its window (Hitmarker.h).
 	vrv::damagedirection::Begin();
+	vrv::satfog::Begin();
 	vrv::announcer::Begin();
 	vrv::killfeed::Begin();
+	vrv::fonttool::Begin();
 	vrv::extras::Begin(); // And the extras (Extras.h).
 	vrv::satrts::SetPreferenceReader(&vrv::gameprefs::LiveValue);
 	m_Waypoints.Reset();
@@ -3476,8 +3485,35 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 	if((m_AutoTargetReach > 0.0f) && (m_AutoTargetReach < reach))
 		reach = m_AutoTargetReach;
 
+	// Who fights right now (T-650, AutoTargetPick.h): the engine remembers
+	// the last shooter of every object and when an enemy last hit it.
+	const float now = GetTime();
+	const Handle playerHitBy = vrv::autotarget::Recent(GetLastEnemyShot(player), now) ? shooter : 0;
+	static std::vector<std::pair<Handle, int> > dealt;
+	dealt.clear();
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle f = handles[i];
+		if((f == 0) || (f == player) || !IsAround(f))
+			continue;
+		const int fTeam = GetTeamNum(f);
+		if((fTeam <= 0) || ((fTeam != Team) && !IsTeamAllied(Team, fTeam)))
+			continue;
+		if(!vrv::autotarget::Recent(GetLastEnemyShot(f), now))
+			continue;
+		const Handle by = GetWhoShotMe(f);
+		if(by == 0)
+			continue;
+		size_t k = 0;
+		while((k < dealt.size()) && (dealt[k].first != by))
+			++k;
+		if(k == dealt.size())
+			dealt.push_back(std::make_pair(by, 0));
+		++dealt[k].second;
+	}
+
 	Handle best = 0;
-	float bestScore = 1.0e30f;
+	vrv::autotarget::Candidate bestPick;
 	float bestDist = 0.0f;
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -3495,12 +3531,13 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 			continue;
 		char objClass[64] = "";
 		GetObjInfo(h, Get_GOClass, objClass);
-		const bool combatTarget = IsFighterClass(objClass) || IsClass(objClass, "CLASS_TURRETTANK") ||
-			IsClass(objClass, "CLASS_TURRET") || IsClass(objClass, "CLASS_SCAVENGER") ||
+		const bool fights = IsFighterClass(objClass) || IsClass(objClass, "CLASS_TURRETTANK") ||
+			IsClass(objClass, "CLASS_TURRET");
+		const bool support = IsClass(objClass, "CLASS_SCAVENGER") ||
 			IsClass(objClass, "CLASS_SCAVENGERH") || IsClass(objClass, "CLASS_SERVICE") ||
 			IsClass(objClass, "CLASS_SERVICEH") || IsClass(objClass, "CLASS_CONSTRUCTIONRIG") ||
 			IsClass(objClass, "CLASS_CONSTRUCTIONRIGT") || IsClass(objClass, "CLASS_RECYCLERVEHICLE");
-		if(!combatTarget && !IsCraftButNotPerson(h))
+		if(!fights && !support && !IsCraftButNotPerson(h))
 			continue;
 		Vector epos;
 		GetPosition(h, epos);
@@ -3508,26 +3545,35 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		const float d = DistanceXZ(ppos, epos);
 		if(d > reach)
 			continue;
-		float score = d;
+		vrv::autotarget::Candidate pick;
+		pick.distance = d;
 		if(d > 1.0f)
+			pick.facing = ((epos.x - ppos.x) / d) * front.x + ((epos.z - ppos.z) / d) * front.z;
+		pick.combat = fights;
+		for(size_t k = 0; k < dealt.size(); ++k)
+			if(dealt[k].first == h)
+				pick.hitsDealt = dealt[k].second;
+		pick.hitPlayer = (h == playerHitBy);
+		pick.underFire = vrv::autotarget::Recent(GetLastEnemyShot(h), now);
+		const Handle aim = GetTarget(h);
+		if((aim != 0) && IsAround(aim))
 		{
-			const float dx = (epos.x - ppos.x) / d;
-			const float dz = (epos.z - ppos.z) / d;
-			const float dot = dx * front.x + dz * front.z;
-			if(dot > 0.5f)
-				score -= 45.0f * dot;
+			const int aimTeam = GetTeamNum(aim);
+			pick.aimsAtUs = (aimTeam > 0) && ((aimTeam == Team) || IsTeamAllied(Team, aimTeam));
 		}
-		if(h == shooter)
-			score -= 60.0f;
-		if((best == 0) || (score < bestScore))
+		if((best == 0) || vrv::autotarget::Better(pick, bestPick))
 		{
 			best = h;
-			bestScore = score;
+			bestPick = pick;
 			bestDist = d;
 		}
 	}
 	if(best != 0)
 	{
+		VrvLog("Auto Target: unit %d, %s, activity %d (hit player %d, hits %d, aims %d, under fire %d), %.0f m", best,
+			(vrv::autotarget::Tier(bestPick) == 0) ? "fighting combat unit" : (bestPick.combat ? "combat unit" : "support craft"),
+			vrv::autotarget::Activity(bestPick), bestPick.hitPlayer ? 1 : 0, bestPick.hitsDealt, bestPick.aimsAtUs ? 1 : 0,
+			bestPick.underFire ? 1 : 0, bestDist);
 		if(IsNetworkOn()) {
 			if(!vrv::orders::stream.Queue({4,best & 0xfffff})) return;
 		} else SetUserTarget(Team, best);

@@ -1,4 +1,5 @@
 #include "SatelliteRts.h"
+#include "SatelliteRoute.h"
 #include "GamePrefs.h"
 
 #include <cmath>
@@ -453,12 +454,14 @@ void TestWaypointQueueFormationPatrolStallAndNetCodec() {
     ASSERT_TRUE(!wp.HasActiveQueue(201));
     ASSERT_TRUE(wp.HasActiveQueue(202));
 
-    // 2. Cyclic Patrol loop (leg <-> origin):
+    // 2. Cyclic Patrol loop (first click is point one):
     WaypointPlanner patrolWp;
     const int scout = 301;
     Vec3 scoutPos = { 0.0f, 0.0f, 0.0f };
     ASSERT_TRUE(patrolWp.EnqueueGroup(&scout, &scoutPos, 1, 1, WP_PATROL, { 0.0f, 0.0f, 100.0f }, 0, true) == 1);
-    ASSERT_TRUE(patrolWp.Find(scout)->count == 2); // Leg (0,100) + Origin (0,0)
+    ASSERT_TRUE(patrolWp.Find(scout)->count == 1); // First click is point one
+    ASSERT_TRUE(patrolWp.EnqueueGroup(&scout, &scoutPos, 1, 1, WP_PATROL, { 0.0f, 0.0f, 200.0f }, 0, true) == 1);
+    ASSERT_TRUE(patrolWp.Find(scout)->count == 2); // First click, then second
     auto scoutQuery = [&](int, int) -> WaypointPlanner::UnitRuntimeQuery {
         WaypointPlanner::UnitRuntimeQuery q{};
         q.alive = true; q.team = 1; q.currentCmd = 3; q.pos = scoutPos;
@@ -467,15 +470,16 @@ void TestWaypointQueueFormationPatrolStallAndNetCodec() {
     // Tick 1 immediately dispatches (0,100):
     n = patrolWp.StepAll(1, 20, scoutQuery, disp, 16);
     ASSERT_TRUE(n == 1 && std::fabs(disp[0].pos.z - 100.0f) < 1e-3f);
-    // Arrival at (0,100) rotates (0,100) to tail and dispatches (0,0):
+    // Arrival at (0,100) rotates (0,100) to tail and dispatches the second
+    // click (0,200), never the spot the unit happened to stand on:
     scoutPos = { 0.0f, 0.0f, 100.0f };
     n = patrolWp.StepAll(20, 20, scoutQuery, disp, 16);
-    ASSERT_TRUE(n == 1 && std::fabs(disp[0].pos.z - 0.0f) < 1e-3f);
-    // Arrival back at (0,0) rotates (0,0) to tail and dispatches (0,100) again!
-    scoutPos = { 0.0f, 0.0f, 0.0f };
+    ASSERT_TRUE(n == 1 && std::fabs(disp[0].pos.z - 200.0f) < 1e-3f);
+    // Arrival at (0,200) rotates (0,200) to tail and dispatches (0,100) again.
+    scoutPos = { 0.0f, 0.0f, 200.0f };
     n = patrolWp.StepAll(40, 20, scoutQuery, disp, 16);
     ASSERT_TRUE(n == 1 && std::fabs(disp[0].pos.z - 100.0f) < 1e-3f);
-    ASSERT_TRUE(patrolWp.Find(scout)->count == 2); // Cyclic!
+    ASSERT_TRUE(patrolWp.Find(scout)->count == 2); // Cyclic in click order
 
     // 3. Standard non-Shift replacement clears queue immediately:
     patrolWp.ClearUnits(&scout, 1);
@@ -556,13 +560,104 @@ void TestLogoutAndFieldKeyLifecycle() {
     ASSERT_TRUE(key.Sample(true, OWNER_FPS_PILOT, false));
 }
 
+void TestCreditRouteThinning() {
+    using namespace vrv::satrts;
+    RouteSamples out;
+    const float corner[] = { 0.0f, 0.0f, 0.0f, 50.0f, 100.0f, 50.0f };
+    ASSERT_TRUE(ThinRoute(corner, 3, { 100.0f, 7.0f, 50.0f }, out) == 3);
+    ASSERT_TRUE(out.points[0].x == 0.0f && out.points[1].z == 50.0f &&
+                out.points[2].x == 100.0f && out.points[2].y == 7.0f);
+    ASSERT_TRUE(ThinRoute(nullptr, 3, {}, out) == 0 && out.count == 0);
+    ASSERT_TRUE(ThinRoute(corner, 1, {}, out) == 0);
+
+    // A simplified engine route longer than the overlay budget is thinned
+    // evenly; the goal always closes the polyline.
+    float longRoute[80] = {};
+    for (int i = 0; i < 40; ++i) {
+        longRoute[i * 2] = static_cast<float>(i) * 10.0f;
+        longRoute[i * 2 + 1] = (i & 1) ? 25.0f : 0.0f;
+    }
+    ASSERT_TRUE(ThinRoute(longRoute, 40, { 390.0f, 0.0f, 25.0f }, out) <= kOverlayRoutePoints &&
+                out.count >= 8);
+    ASSERT_TRUE(out.points[out.count - 1].x == 390.0f && out.points[out.count - 1].z == 25.0f);
+    ASSERT_TRUE(out.points[0].x == 0.0f && out.points[0].z == 0.0f);
+
+    const float broken[] = { 0.0f, 0.0f, std::nanf(""), 10.0f, 20.0f, 20.0f };
+    ASSERT_TRUE(ThinRoute(broken, 3, { 20.0f, 0.0f, 20.0f }, out) == 2);
+    ASSERT_TRUE(out.points[0].x == 0.0f && out.points[1].x == 20.0f);
+
+    const float shortOfGoal[] = { 0.0f, 0.0f, 50.0f, 0.0f };
+    ASSERT_TRUE(ThinRoute(shortOfGoal, 2, { 100.0f, 0.0f, 0.0f }, out) == 3);
+    ASSERT_TRUE(out.points[2].x == 100.0f);
+}
+
+// T-643: Shift+click decided on release, and the kept selection after orders.
+void TestShiftClickAndKeptSelection() {
+    using namespace vrv::satrts;
+    ShiftClickGesture g;
+    ASSERT_TRUE(g.Update(true, 0, 0, 6) == ShiftClickGesture::IDLE);
+    g.Press(400, 300);
+    ASSERT_TRUE(g.Update(true, 406, 294, 6) == ShiftClickGesture::HOLD);
+    ASSERT_TRUE(g.Update(false, 406, 294, 6) == ShiftClickGesture::APPEND && !g.pending);
+    g.Press(400, 300);
+    ASSERT_TRUE(g.Update(true, 407, 300, 6) == ShiftClickGesture::BOX && !g.pending);
+    ASSERT_TRUE(g.Update(false, 407, 300, 6) == ShiftClickGesture::IDLE);
+    g.Press(400, 300);
+    ASSERT_TRUE(g.Update(true, 400, 333, 32) == ShiftClickGesture::BOX);
+    g.Press(400, 300);
+    ASSERT_TRUE(g.Update(false, 400, 300, -5) == ShiftClickGesture::APPEND);
+    g.Press(10, 10); g.Reset();
+    ASSERT_TRUE(g.Update(false, 10, 10, 6) == ShiftClickGesture::IDLE);
+
+    SelectionKeeper k;
+    const int sel[3] = { 10, 0, 11 };
+    k.Arm(sel, 3, 5.0);
+    ASSERT_TRUE(k.count == 2 && k.Armed(5.4) && !k.Armed(5.6));
+    const int same[2] = { 11, 10 };
+    ASSERT_TRUE(!k.ShouldRestore(same, 2, 5.1) && k.count == 2);
+    ASSERT_TRUE(k.ShouldRestore(nullptr, 0, 5.2));
+    k.Disarm(); ASSERT_TRUE(!k.ShouldRestore(nullptr, 0, 5.2));
+    k.Arm(sel, 3, 5.0);
+    ASSERT_TRUE(!k.ShouldRestore(nullptr, 0, 5.51) && k.count == 0);
+    k.Arm(sel, 3, 5.0);
+    const int other[1] = { 12 };
+    ASSERT_TRUE(!k.ShouldRestore(other, 1, 5.1) && k.count == 0);
+    ASSERT_TRUE(!k.ShouldRestore(nullptr, 0, 5.2));
+    const int fewer[1] = { 10 };
+    k.Arm(sel, 3, 5.0);
+    ASSERT_TRUE(!k.ShouldRestore(fewer, 1, 5.1) && k.count == 0);
+    const int none[2] = { 0, -3 };
+    k.Arm(none, 2, 5.0);
+    ASSERT_TRUE(k.count == 0 && !k.Armed(5.0));
+    int many[14];
+    for (int i = 0; i < 14; ++i) many[i] = 100 + i;
+    k.Arm(many, 14, 1.0);
+    ASSERT_TRUE(k.count == SelectionKeeper::kMaxUnits && k.units[9] == 109);
+
+    // Satellite defaults the owner asked for: no fog, 1000 m, no glide, 45deg.
+    const int fog = vrv::gameprefs::LineOf("sat.fog"), dist = vrv::gameprefs::LineOf("sat.dist");
+    const int view = vrv::gameprefs::LineOf("sat.view"), smooth = vrv::gameprefs::LineOf("sat.smoothon");
+    const int yaw = vrv::gameprefs::LineOf("sat.yaw");
+    ASSERT_TRUE(fog >= 0 && dist >= 0 && view >= 0 && smooth >= 0 && yaw >= 0);
+    ASSERT_TRUE(vrv::gameprefs::kLINES[fog].game == 0 && vrv::gameprefs::kLINES[dist].game == 1000);
+    ASSERT_TRUE(vrv::gameprefs::kLINES[view].game == VIEW_OBLIQUE && vrv::gameprefs::kLINES[smooth].game == 0);
+    ASSERT_TRUE(vrv::gameprefs::kLINES[yaw].game == 45);
+    const Settings plain;
+    ASSERT_TRUE(plain.fog == 0 && plain.fogDistance == 1000);
+    // T-645: the turned minimap keeps its black frame by default (the owner, 04.11.2026).
+    const int frame = vrv::gameprefs::LineOf("sat.mapframe");
+    ASSERT_TRUE(frame >= 0 && vrv::gameprefs::kLINES[frame].game == 1 && plain.mapFrame == 1);
+}
+
 int main() {
+    TestShiftClickAndKeptSelection();
     TestProfilesSettingsAndGamePrefs();
     TestInputOwnerAndZeroLeakageTransitionLatch();
     TestMouseDragArbitration();
     TestCameraKinematicsEdgeDragZoomAndSmoothing();
     TestSelectionSameTypeAndControlGroups();
     TestWaypointQueueFormationPatrolStallAndNetCodec();
+    TestCreditRouteThinning();
     TestLogoutAndFieldKeyLifecycle();
     std::printf("PASS: %d Satellite RTS unit & ABI checks\n", g_Checks);
     return 0;

@@ -34,7 +34,7 @@ struct BoundaryHook {
 };
 using namespace vrv::satrts;
 struct RuntimeHostState {
-    unsigned char* image=nullptr;bool installed=false,overlayRegistered=false,camSynced=false,satelliteWasOn=false;
+    unsigned char* image=nullptr;bool installed=false,overlayRegistered=false,camSynced=false,lastFocusValid=false,satelliteWasOn=false;
     HHOOK msgHook=nullptr;BoundaryHook wasdHook,satUpdateHook,cmdProcessHook;
     vrv::engine185::EventHook satelliteControlHook;
     TransitionLatch latch;MouseDragTracker mouseDrag;FpsKey4Edge key4Edge;SatelliteExitState exitState;

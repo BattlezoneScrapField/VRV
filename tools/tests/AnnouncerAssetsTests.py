@@ -111,6 +111,28 @@ class Assets(unittest.TestCase):
         self.assertIn("double=@2_doublekill", (self.output / "suggested-mapping.txt").read_text())
         self.assertEqual((self.output / "mapping.txt").read_text(), "double=my_custom.wav\n")
 
+    def test_humiliation_defaults_to_the_lose_folder(self):
+        folder = self.source / "LOSE"
+        folder.mkdir()
+        self.wav("humiliation.wav", 1, 2, struct.pack("<h", 321)).rename(folder / "humiliation.wav")
+        self.wav("loose_humiliation.wav", 1, 2, struct.pack("<h", 654))
+        self.output.mkdir()
+        (self.output / "settings.txt").write_text("VRV-ANNOUNCER 1\nenabled=1\n")
+        manifest = prepare.prepare(self.source, self.output, use_folders=True)
+        categories = {row["path"]: row["category"] for row in manifest["assets"]}
+        self.assertEqual(categories["LOSE/humiliation.wav"], "lose")
+        self.assertEqual(categories["loose_humiliation.wav"], "humiliation")
+        suggested = (self.output / "suggested-mapping.txt").read_text()
+        self.assertIn("lose=@lose", suggested)
+        self.assertRegex(suggested, r"humiliation=vrv_ann_\w+\.wav")
+        shutil.rmtree(self.output)
+        (self.source / "loose_humiliation.wav").unlink()
+        self.output.mkdir()
+        (self.output / "settings.txt").write_text("VRV-ANNOUNCER 1\nenabled=1\n")
+        prepare.prepare(self.source, self.output, use_folders=True)
+        self.assertIn("humiliation=@lose", (self.output / "suggested-mapping.txt").read_text())
+        self.assertIn("humiliation.sound=@lose", (self.output / "settings.txt").read_text())
+
     def test_folder_meaning_random_pools_and_exact_hit_names(self):
         for folder, name, value in [("2_doublekill", "multikill.wav", 123), ("2_doublekill", "random.wav", 456), ("combo_7+", "godlike.wav", 789)]:
             (self.source / folder).mkdir(exist_ok=True)
@@ -140,6 +162,26 @@ class Assets(unittest.TestCase):
         self.assertIn("combo7.sound=@combo_7+", settings)
         again = prepare.prepare(self.source, self.output, hitmarks=hits)
         self.assertEqual(result, again)
+
+    def test_settings_version_2_and_no_removed_events(self):
+        # T-649: three systems; no Monster Kill or Killing Spree..Godlike events.
+        removed = {"monster", "spree", "rampage", "unstoppable", "monster_spree", "godlike"}
+        self.assertFalse(removed & (set(prepare.FOLDERS.values()) | set(prepare.EVENT_HINTS.values())))
+        for name, event in [("killingspree.wav", "combo3"), ("godlike.wav", "combo10"), ("monsterkill.wav", "ultra")]:
+            self.assertEqual(prepare.assignment(name), (event, ""))
+        (self.source / "combo_3+").mkdir()
+        self.wav("tier.wav", 1, 2, struct.pack("<h", 42)).rename(self.source / "combo_3+" / "tier.wav")
+        prepare.prepare(self.source, self.output, use_folders=True)
+        created = (self.output / "settings.txt").read_text()
+        self.assertTrue(created.startswith("VRV-ANNOUNCER 2\n"))
+        self.assertIn("combo3.sound=@combo_3+", created)
+        self.assertFalse(any(line.split(".", 1)[0] in removed for line in created.splitlines()))
+        (self.output / "settings.txt").write_text("VRV-ANNOUNCER 2\nenabled=1\n")
+        prepare.prepare(self.source, self.output, use_folders=True)
+        self.assertTrue((self.output / "settings.txt").read_text().startswith("VRV-ANNOUNCER 2\nenabled=1\n"))
+        (self.output / "settings.txt").write_text("VRV-ANNOUNCER 1\nenabled=1\n")
+        prepare.prepare(self.source, self.output, use_folders=True)
+        self.assertTrue((self.output / "settings.txt").read_text().startswith("VRV-ANNOUNCER 1\n"))
 
     def test_hitmark_replacements_get_new_playback_identity(self):
         hits = self.root / "hits"

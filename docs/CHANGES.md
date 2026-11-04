@@ -2,6 +2,192 @@
 
 ## VRV 0.3.19: native multiplayer commands
 
+- **Announcer Humiliation** (T-641, `Announcer.h Humiliating`): a new event
+  for the local player's craft or pilot shot down by another player (PvP,
+  including that player's mines and towers) or lost to the environment (lava,
+  map damage: no attacker, as the Killfeed's "Environment"). AI kills, allies,
+  own weapons and bailing out do not count; a lost match stays the Defeat
+  event. A hull and its pilot lost within 8 s are one incident, one line.
+  On by default, priority 90 (a same-instant Death line is coalesced into it),
+  and it plays the Defeat voice (`LOSE/humiliation.wav`) unless another sound
+  is chosen; `Prepare-Announcer.py` maps a `humiliation` folder or clip to it.
+  Checked in game (test scenario `humiliation`): ownerless damage destroying
+  the player's craft spoke Humiliation, its pilot dying 2 s later did not
+  speak again, and a tank lost to enemy AI fire stayed silent.
+- **Announcer ship mode counts human hull losses** (T-644, `AnnouncerHost.cpp
+  ObserveKill`): with Human kills count ships On (the folder setup default) a
+  human's destroyed hull never counted, because at the death callback the
+  engine reports a dying hull as not a craft (`IsCraftButNotPerson` 0, health
+  -1234, seen in game for script and real AI-fire kills). A human-played
+  object that is neither a person nor a building is now its hull, so Death,
+  Shutdown, Revenge, Domination and streaks see human ship deaths again.
+- **The editor lists VSR's ships and buildings** (T-642,
+  `tools/New-EditorObjects.ps1`, `vrv_editor_objects.txt`): the Object tool's
+  Vehicle and Building lists now end with VSR's recycler-variant craft and
+  buildings (Standard, Plus and Experimental: 107 units, 79 buildings, e.g.
+  `VSR_ISDF_Tank (ivtank)`, `VSR_Scion_Warrior`), after the Hadean and
+  Cerberi rows. Labels are `VSR_<Race>_<unitName>`, the name inherited through
+  `classLabel` when the ODF has none; a name two ODFs share adds the ODF less
+  its `vsr`, fitted to the 36 characters the list shows (seen in game: wider
+  rows were cut). CPU-only copies are left out. Only ODF
+  names and unit names are read from the installed packs; no VSR file ships.
+- **Satellite keeps ordered units selected; Shift+click no longer boxes**
+  (T-643, `SatelliteRts.h ShiftClickGesture/SelectionKeeper`,
+  `SatelliteRtsHost.cpp HookedCommandProcess`): the engine deselects units
+  on the turn after a world order; in both modern profiles VRV puts the
+  ordered selection back within 0.5 s (LMB, Space or a command-menu number;
+  Tab, Esc, a box and RMB, the native Cancel, still change it). The native
+  box (`Reticle::Process` 0x1b1927) records its start only on the press and
+  opens past 100 px²: VRV consumed the Shift press, so the hold spanned from
+  an earlier click's start and replaced the selection. A consumed press now
+  closes the box; a Shift press decides on release: within **Drag start px**
+  it queues its waypoint, a longer drag is the Shift box from the press point.
+  New Satellite defaults: 45deg view, Smoothing Off, Sat. fog Off, Sat. range
+  1000 m (saved values are kept). Minimap rotation for 45deg is T-645.
+  Checked in game (two tanks, braveliltoaster): LMB, Space and a Shift+LMB
+  with a 3 px slip kept both selected (the Shift click queued its waypoint),
+  RMB deselected; Satellite opened at 45deg/45deg, fog off, range 1000 m.
+- **Satellite fog Off clears the map's fog** (T-615, `SatelliteFog.h
+  SkyCommands`, `SatelliteFogHost.cpp`): the switch and the range changed
+  only the gameprefs fog and visibility limits, which the map's own fog (its
+  sky: TRN `[NormalView]` or `.SKY`) stays inside, so Satellite looked the
+  same with fog on and off. Entering the view now saves the map's sky
+  (`sky.save vrvsatellite`, `addon\vrvsatellite.SKY`); fog Off pushes the fog
+  out to the range (`sky.fogRange`), every setting sets the sight range
+  (`sky.visibilityRange` 700-2000 m), and fog On or leaving loads the saved
+  sky back. At mission end the next map loads its own sky. Checked in game
+  (braveliltoaster, fog 500-600 m): fog Off with 1000 m showed the whole map
+  clear, fog On kept the map's fog, and leaving gave the ordinary view its
+  sky back.
+- **The Satellite minimap turns with the camera** (T-645, `SatelliteMinimap.h`,
+  `SatelliteMinimapHost.cpp`): in every Satellite view but Game the minimap
+  turns so the camera's heading points up, as in AoE2 or Dawn of War (45deg
+  shows the square map as a diamond), at the map's own size. Public 2.0.185
+  hooks turn the terrain quad, every point the engine places on the map
+  (`WorldToMap` 0x1a91c1: blips, the view frame) and the click back to the
+  engine's own map point. A diamond tip that would leave the screen moves
+  the whole map in until it touches the edge. **Sat. map frame** (Ctrl+. >
+  Camera, On by default) turns the engine's black backdrop with the map as a
+  thin diamond frame; Off hides it. A camera jump from a map click is now
+  followed by VRV's own camera, which used to put the old focus back.
+  Drawing and the camera only: no order, simulation or save state. The
+  native control still takes clicks only inside its own square, so the
+  diamond's tips outside it are not clickable. Checked in game
+  (braveliltoaster, 45deg): diamond with the view frame pointing up, frame
+  tip on the bottom edge, a click on the turned map moved the camera to the
+  clicked point (0.9 m), frame On and Off both drawn.
+- **Ctrl+. no longer ends in "Internal exception"** (T-653,
+  `GamePrefsHost.cpp Make`, `CrosshairHost.cpp UsePreviewStream`): only one
+  file stream is active, and every VRV layer mounted later (Killfeed,
+  hitmarkers, target bars) makes its own the active one. Ctrl+. made again
+  (a colour preset, a radar row) then ran its radar preview's panel by a
+  name the game no longer found, and the game aborted. The radar and
+  crosshair previews now make their stream active again and look for the
+  file before each run; a radar preview whose files are gone falls back to
+  the plain panel and is made again.
+- **Announcer: three event systems, big steps** (T-649, `Announcer.h`,
+  `AnnouncerHost.cpp`, `GamePrefs.h EditorRowCfg`): the Events page now picks
+  a group, then an event of it: Multi-kill (Double..Penta, 2-5 quick kills),
+  Spree (eight tiers at 10, 20, 30, 40, 50, 60, 75 and 90+ kills; combo 10+
+  used to come at 10 kills) and Special (First Blood, Sniped, Humiliation,
+  Last player alive, Ace, Shutdown, Revenge, Domination, Teamkiller, Suicide,
+  Death, Victory, Defeat). Monster Kill and Killing Spree, Rampage,
+  Unstoppable, Monster Spree and Godlike, which repeated the combo tiers, are
+  gone. Teamkiller and Suicide are On by default; Shutdown needs a 10-kill
+  spree. Settings save as `VRV-ANNOUNCER 2`; a version 1 file moves its values
+  still at the old defaults. Every number in the Announcer and Killfeed
+  settings has -50 -10 -5 - + +5 +10 +50 buttons (the six big ones only on
+  number rows). Killfeed "Fade in seconds" (0..1 s) showed On/Off and jumped
+  between 0 and 1; it is a number again.
+- **Auto Target locks the enemy fighting most** (T-650, `AutoTargetPick.h`,
+  `UnitOrders::UpdateAutoTarget`): it used to take the nearest enemy ahead,
+  60 m closer for the player's last shooter however old that shot, support
+  craft as good as tanks. Now a combat unit (fighter, artillery, turret tank,
+  turret) that is fighting comes first, then any combat unit, then support
+  craft (scavengers, service trucks, constructors, a moving recycler, other
+  craft). Fighting is the engine's own memory of shots, nothing kept between
+  turns: hitting the player within 4 s (6 points), each other object of the
+  team or its allies it hit last within 4 s (2 points, four at most), aiming
+  at one of ours (1), under enemy fire within 4 s (1). Inside a tier one
+  point outweighs 60 m; then the nearest one in front. The menu line reads
+  "Auto Target: lock the enemy fighting most". VRV.log names each pick.
+- **The splash folder is a hot folder** (T-652, `tools/Import-SplashScreens.ps1`):
+  every build (`New-SplashScreens.ps1`, so `New-WorkshopItem.ps1` too) first
+  takes in new art dropped into `splashscreen/` under any name and size
+  (png, jpg, bmp, gif, tif): scaled down to fit 1920x1080, JPEG quality 95,
+  the next free `SplashScreenN.jpg` (or the number of a `SplashScreenN` name),
+  the original moved to `_originals/` and its line added to `SOURCES.md` in
+  number order. A JPEG within 1920x1080 and 1.5 MB of another name is only
+  renamed; a finished `SplashScreenN.jpg` stays byte for byte; a file written
+  in the last 10 s or one that does not open waits for the next build.
+  Splash screens 155-166 (2752x1536, 2.0-2.8 MB each) became 1920x1072 at
+  314-549 KB, 41.8-42.9 dB against the same scaling uncompressed; the folder
+  went from 126.8 to 103.7 MB.
+
+- **Satellite Shift+click, Q and G reach open ground** (T-616, `SatelliteRtsHost.cpp
+  ReadCursorGroundOrTarget`): Satellite ground orders were gated on a cursor
+  field (CurUser +0x70) that is 0 over open terrain, so Shift+LMB queues,
+  Shift/Alt+RMB and grid Q (attack-move) / G fell through to the native Go To.
+  The gate is now the UI hover check, and on the click turn, where the engine
+  marks its terrain pick invalid, the pick seen on the hover turn is reused
+  (same cursor, same camera, within 0.25 s). Verified in game: two Shift+clicks
+  queued two waypoints shown as ribbons and diamonds, the tank drove to both;
+  Q attack-move engaged an enemy on the way, killed it and went on to the point.
+- **Killfeed rows appear and expire without hitches** (T-639, `KillfeedHost.cpp`,
+  `KillfeedUi.h`, `Killfeed.h`): every new name width, team on screen or row
+  count rebuilt and re-executed the whole Killfeed configuration (16-20 builds
+  of 45-68 ms per match), and the HUD viewport search enumerated every desktop
+  window on each tick (1-33 ms). Now one configuration per frame is made while
+  the feed is still empty: it holds a background and outline for every fitted
+  width, and the row moves inside it; each team 1-15 has a fixed name colour
+  group; rows show and hide only the controls that changed; a team colour
+  change is rebuilt once after the colours settle for 0.25 s;
+  `WorkshopBootstrap.cpp GameClientSize` keeps the game window it found. Measured
+  in game with production objects: configuration builds only at mission start,
+  rows on screen cost at most 0.46 ms per UI tick (one 1.04 ms outlier), and a
+  one-tick colour flicker that rebuilt twice (2 x 68 ms) no longer rebuilds.
+- **No more "BZCC internal error" on quit or page change** (T-640,
+  `EngineDyndataGuard.h`): stock 2.0.185 `ICControl::~ICControl` deletes the
+  variable `iface.dyndata.<control address>` by its 32-bit key alone. When the
+  address gives the key of another variable, that one is deleted instead, and a
+  NODELETE one aborts the game ("trying to destroy a NODELETE variable"). All
+  five logged aborts were such collisions with lobby session variables
+  (`network.session.ivar147/164`, `svar75/117/157`), including one in the shell
+  with no DLL and one before the Killfeed existed. The call is now guarded: a
+  control deletes only an item with its own name that is not NODELETE; any
+  other item is kept and noted in VRV.log. Installed by VrvPrepare at startup
+  and by every gameplay DLL (pinned, shared counters). Verified: fixture with
+  the captured bytes (stock call fails on the NODELETE item, guard passes),
+  and in game a mission restart deleted 117 own items and kept none.
+
+- **Satellite queue paths follow the real route** (T-618, `SatelliteRoute.h`,
+  `SatelliteRtsHost.cpp EngineAiRoute`): every queued ground leg is drawn along the
+  engine's own `FindAiPath` route (the path the unit will drive, around ridges and
+  buildings), not a straight line between waypoints. Long routes are thinned to 12
+  points; target legs and a missing path fall back to a straight line. Verified in
+  game: two queued legs drawn around a ridge, the tank drove exactly that way.
+
+- **Satellite Z patrol uses only the clicked points** (T-617, `SatelliteRts.h
+  EnqueueGroup`): the first Z / Alt+RMB click is patrol point 1, later clicks
+  append, and the unit loops through them in click order. The unit's own position
+  is no longer added as a hidden first point; a single point holds there.
+  Verified in game: a tank patrolled P1, P2, P1, P2... and never returned to its
+  start.
+
+- **Font Tool** (T-629, `FontTool.h`, `FontToolHost.cpp`, `tools/New-FontLibrary.py`):
+  Ctrl+. > HUD colours > Fonts lets the player pick and edit the five interface
+  fonts (Large, Medium, Small, Tiny, System) from the stock faces, the BZ1 UI fonts
+  and 93 supplied bitmap families, with a pixel-exact preview at the current UI
+  scale. Apply writes native BMF/BM2 files into the HUD colour projection; the
+  engine loads them from the next mission or Restart. VRV's own panels keep a
+  readable stock copy. Verified in game, both ways (applied and Reset all). See
+  `FONTS.md`; the supplied families need a licence check before a public release.
+
+- **Killfeed preview shows the unknown-weapon skull** (T-631, `KillfeedHost.cpp`):
+  Advanced > Preview now adds a second sample row whose weapon is unknown. A row
+  without weapon evidence shows the death skull where the weapon would be, never a
+  dash. Verified in game.
+
 - **Hitmarker studio and blocked turret fire**: `HitmarkerStyle.h` and
   `HitmarkerEditor.inc` add per-category/per-weapon inheritance, versioned
   profile storage, three editor sections and isolated previews. Eight frames

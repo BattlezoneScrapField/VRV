@@ -16,15 +16,25 @@ try {
     $signatures=@('float QueryPref(', 'Settings ReadLiveSettings(', 'ContextSnapshot CaptureContext(')
     if($InputHost){$signatures=@('struct OverlayUnitPath {','struct RuntimeHostState {','RuntimeHostState &Host(')+$signatures+@(
         'std::uint32_t SamplePhysicalKeys(', 'void PushOrderRequest(', 'std::vector<Handle> AllObjects(',
-        'int ReadSelectedUnits(', 'bool CursorOver3DWorld(', 'bool ReadCursorGroundOrTarget(',
+        'int ReadSelectedUnits(', 'bool CursorOver3DWorld(', 'struct CursorHitCache {', 'CursorHitCache &LastCursorHit(',
+        'void NoteCursorHit(', 'bool CachedCursorHit(', 'bool ReadCursorGroundOrTarget(',
         'void __cdecl OnBeforePlayerWasd(', 'void HandleSatelliteHotkeys(',
         'void __fastcall HookedSatelliteUpdate(', 'void __cdecl HookedCommandProcess(',
         'void AppendTerrainQuad(', 'void WaypointColor(', 'void __cdecl RenderWaypointOverlays(',
-        'void PublishOverlayState(', 'bool PopOrderRequest(', 'bool CommandPanelOpen(')}
+        'bool EngineAiRoute(', 'void PublishOverlayState(', 'bool PopOrderRequest(', 'bool CommandPanelOpen(')}
     # Older subjects lack the independent camera/UI gate. Keeping this optional
     # lets the identical input oracle execute their actual broken adapter.
     if($InputHost -and $source.Contains('bool CameraCursorOverUi(')){
         $signatures=@('bool CameraCursorOverUi(')+$signatures
+    }
+    # T-616 replaced the CurUser +0x70 gate with the UI gate and a cached
+    # terrain pick; older subjects keep their own helpers.
+    $signatures=@($signatures | Where-Object { -not ($_ -in @('bool CursorOver3DWorld(','struct CursorHitCache {','CursorHitCache &LastCursorHit(','void NoteCursorHit(','bool CachedCursorHit(')) -or $source.Contains($_) })
+    # T-643 helpers precede the command hook; older subjects lack them.
+    if($InputHost){
+        $helpers=@('void ConsumeLeftClick(','void RestoreKeptSelection(') | Where-Object { $source.Contains($_) }
+        $at=[array]::IndexOf($signatures,'void __cdecl HookedCommandProcess(')
+        if($helpers -and $at -ge 0){$signatures=@($signatures[0..($at-1)])+@($helpers)+@($signatures[$at..($signatures.Count-1)])}
     }
     if($InputHost -and $source.Contains('struct NativeCameraScope {')){
         $signatures+=@('void ApplyViewPreferences(', 'float CameraFrameDt(', 'struct NativeCameraScope {')

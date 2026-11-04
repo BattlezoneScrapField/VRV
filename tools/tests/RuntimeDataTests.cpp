@@ -1,4 +1,5 @@
 #include "RuntimeData.h"
+#include "GamePrefs.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "RuntimeSources.h"
@@ -128,6 +129,13 @@ int main(int argc,char** argv) {
                 event("Control::ActivateSelf").find("Deactivate(\"|VrvShellPrefs1\");")!=out.npos);
             Check(event("Control::DeactivateSelf").find("Deactivate(\"|VrvShellHeal\");")!=out.npos &&
                 event("Control::DeactivateSelf").find("vrv.menu.shown")==out.npos);
+            for(int page=1;page<vrv::hudtune::kPAGES;++page) {
+                const std::string root=vrv::gameprefs::kMENU_WINDOWS[page];
+                for(const char* name:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
+                    const std::string action=std::string(name).find("Control::")==0?"Deactivate":"FadeOut";
+                    Check(event(name).find(action+"(\"|"+root+"\");")!=out.npos);
+                }
+            }
             Check(ProjectShellOptions(out)==out);
             const auto fresh=ProjectShellOptions(options,false);
             Check(fresh.find("Exec(\"vrv_shell_prefs.cfg\"); // VRV")!=fresh.npos &&

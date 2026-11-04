@@ -7,6 +7,8 @@ craft.ivtank icon_ivtank
 craft.ivapc icon_ivapc
 craft.ivatank icon_ivatank
 craft.ivbomb icon_ivbomb
+craft.ibgtow icon_ibgtow
+craft.fbspir icon_fbspir
 craft.ivcons icon_ivcons
 craft.ivintc icon_ivintc
 craft.ivmbike icon_ivmbike
@@ -44,3 +46,6 @@ category.cannon hp_cannon
 category.mortar hp_mortar
 category.rocket hp_rocket
 category.special hp_special
+weapon.bomber icon_ivbomb
+weapon.ibgtow icon_ibgtow
+weapon.fbspir icon_fbspir

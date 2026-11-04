@@ -123,6 +123,9 @@ $relativePaths = @(
 	'Data/Weapons/vrv_lmsl.odf',
 	'Data/Weapons/vrv_glmsl.odf',
 	'Data/Weapons/vrv_aplmsl.odf',
+	'Data/Weapons/vrv_gbmbmort.odf', # editor-only Bomber-Mortar test weapon
+	'Data/Weapons/vrv_bmbmort.odf',
+	'Data/Weapons/vrv_apbmbmort.odf',
 	'Data/Config/ibarmo.odf',
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
@@ -187,6 +190,13 @@ $relativePaths = @(
 	# the folder to exactly the cards'.
 	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Previews') -File -Force | Where-Object { $_.Name -cmatch '^vrv_preview_[a-z0-9_]+\.dds$' } |
 		Sort-Object Name | ForEach-Object { "Data/Previews/$($_.Name)" }
+	) + @(
+	# The Font Tool's library (T-629, tools\New-FontLibrary.py): the list and
+	# the supplied families as VFZ1 bundles. The stock and BZ1 UI fonts are
+	# only named there (the game's and Data/Extras' own files), never copied.
+	'Data/Fonts/vrv_fonts.list'
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Fonts') -File -Force | Where-Object { $_.Name -cmatch '^vrv_f_[0-9a-f]{24}\.vfz$' } |
+		Sort-Object Name | ForEach-Object { "Data/Fonts/$($_.Name)" }
 	) + @(
 	# The jet's and shield's HUD bands are made by the mission DLL for the
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.

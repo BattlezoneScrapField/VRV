@@ -370,9 +370,13 @@ try {
 	# The main menu's Options: the same pages, switched by the cfg itself (no
 	# mission DLL there), every page it shows defined, all hidden at first.
 	$shell = [IO.File]::ReadAllText((Join-Path $pages 'vrv_shell_options.cfg'))
-	Assert ($vars.Contains('SetIntegerRange("vrv.prefs.menu.page", 1, 7);')) 'Main menu settings page selection must admit all seven settings pages including Damage.'
+	$prefsPageCount=[int][regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'src/shared/HudTuner.h')), 'kPAGES = (\d+);').Groups[1].Value - 1
+	$shellPrefsRoots=@(1..$prefsPageCount | ForEach-Object { "VrvShellPrefs$_" })
+	Assert ($vars.Contains("SetIntegerRange(`"vrv.prefs.menu.page`", 1, $prefsPageCount);")) 'Main menu settings selection admits every declared settings page, including Radar.'
 	foreach ($event in [regex]::Matches($shell, 'OnEvent\("[^"]+"\)\s*\{([^{}]*FadeIn\([^{}]*)\}')) {
-		foreach ($page in @('VrvShellPrefs5', 'VrvShellPrefs6', 'VrvShellPrefs7')) {
+		$shownRoots=@([regex]::Matches($event.Groups[1].Value, 'FadeIn\("\|(\w+)"\)') | ForEach-Object { $_.Groups[1].Value })
+		foreach ($page in $shellPrefsRoots) {
+			if ($shownRoots -contains $page) { continue }
 			Assert ($event.Groups[1].Value.Contains("FadeOut(`"|$page`");")) "Main menu navigation must retire $page before showing another page."
 		}
 	}
@@ -380,7 +384,7 @@ try {
 	$prefs = [IO.File]::ReadAllText($prefsFile)
 	$shell += "`r`n" + $prefs
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys', 'VrvShellPrefs1', 'VrvShellPrefs2', 'VrvShellPrefs3', 'VrvShellPrefs4', 'VrvShellPrefs5', 'VrvShellPrefs6', 'VrvShellPrefs7')
+	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys') + $shellPrefsRoots
 	foreach ($root in $shellRoots) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."

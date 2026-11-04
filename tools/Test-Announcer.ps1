@@ -16,8 +16,8 @@ try {
     $lexical=[regex]::Replace($source, '(?s)/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''',
         [Text.RegularExpressions.MatchEvaluator]{param($m) ' ' * $m.Length})
     $implementation=''
-    foreach($signature in @('void Stop(', 'void EvidenceReset(', 'bool Inspect(', 'void DefaultMapping(', 'uint64_t Lifetime(', 'Actor Participant(', 'void ObjectAdded(', 'void ObjectRemoved(', 'void PlayerAdded(', 'void PlayerRemoved(', 'const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(', 'void SyncRoster(', 'void ObserveKill(', 'void ObserveResult(', 'void Pump(', 'const char *HelpOf(', 'std::vector<Row> Rows(', 'void Refresh(', 'std::string Command(', 'std::string Panel(', 'void Click(')) {
-        if($signature -in @('const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(') -and -not $source.Contains($signature)){continue}
+    foreach($signature in @('void Stop(', 'void EvidenceReset(', 'bool Inspect(', 'void DefaultMapping(', 'uint64_t Lifetime(', 'Actor Participant(', 'void RememberSource(', 'void RefreshCredits(', 'void ObjectAdded(', 'void ObjectRemoved(', 'void PlayerAdded(', 'void PlayerRemoved(', 'const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(', 'void SyncRoster(', 'void ObserveBail(', 'void ObserveKill(', 'void ObserveResult(', 'void Pump(', 'const char *HelpOf(', 'std::vector<Row> Rows(', 'void Refresh(', 'std::string Command(', 'std::string Panel(', 'void Click(', 'void Changed(', 'void Action(')) {
+        if($signature -in @('const Voice *VoiceFor(', 'bool Presentable(', 'void Enqueue(', 'void Changed(', 'void Action(') -and -not $source.Contains($signature)){continue}
         $start=$source.IndexOf($signature);if($start -lt 0){throw "Missing production function $signature"}
         $open=$source.IndexOf('{',$start);$depth=1;$end=$open+1
         while($end -lt $source.Length -and $depth -gt 0){if($lexical[$end] -eq '{'){$depth++};if($lexical[$end] -eq '}'){$depth--};$end++}

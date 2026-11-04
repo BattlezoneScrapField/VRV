@@ -31,9 +31,12 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include "AnnouncerHost.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "HudTuner.h"
+#include "HudTunerHost.h"
+#include "KillfeedHost.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
 #include "WorkshopBootstrap.h"
@@ -528,10 +531,90 @@ void PrefsProbe()
 	s_Ticks = 0;
 }
 
+// hudann (T-649): the Announcer's Events page (the spree group's top tier,
+// then the multi-kill) and the Killfeed's Geometry page, opened as their links
+// open them. Arrows and pages go through each panel's own Keyboard; the -50 and
+// +50 buttons through the press variable their Cmd sets. Screenshots between,
+// the saved settings logged at the end.
+void AnnouncerProbe()
+{
+	using vrv::hudtune::Keys;
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	struct Step { int after; void (*run)(); };
+	static const auto key = [](void (*keyboard)(const Keys &), bool Keys::*which, int times) {
+		for(int n = 0; n < times; ++n) { Keys none = {}, on = {}; on.*which = true; keyboard(none); keyboard(on); keyboard(none); }
+	};
+	static const auto saved = [](const wchar_t *folder, const char *pick) {
+		std::ifstream in(std::filesystem::path(vrv::profile::Folder()) / folder / L"settings.txt");
+		std::string line, found;
+		while(std::getline(in, line)) if(line.find(pick) != std::string::npos) found += line + "; ";
+		VrvLog("TEST hudann: %ls settings %s", folder, found.empty() ? "(none)" : found.c_str());
+	};
+	static const Step kSTEPS[] = {
+		{ 300, [] { vrv::announcer::Open(); VrvLog("TEST hudann: Announcer shown %d", vrv::announcer::Shown()); } },
+		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::pageDown, 3); key(vrv::announcer::Keyboard, &Keys::left, 1);
+			key(vrv::announcer::Keyboard, &Keys::down, 1); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 2); } },
+		{ 60, [] { Signal("shot-1-events-spree-top"); } },
+		{ 100, [] { IFace_SetInteger("vrv.ann.press", vrv::gameprefs::EditorStepCode(3, 0)); } },
+		{ 60, [] { Signal("shot-2-events-minus50"); saved(L"Announcer", "combo10.threshold"); } },
+		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::up, 3); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 3); } },
+		{ 60, [] { Signal("shot-3-events-multikill"); } },
+		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::up, 3); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 1); key(vrv::announcer::Keyboard, &Keys::right, 8); } },
+		{ 60, [] { Signal("shot-4-events-special"); } },
+		{ 100, [] { vrv::announcer::Hide(); vrv::killfeed::Open(); VrvLog("TEST hudann: Killfeed shown %d", vrv::killfeed::Shown()); } },
+		{ 100, [] { key(vrv::killfeed::Keyboard, &Keys::pageUp, 1); key(vrv::killfeed::Keyboard, &Keys::down, 5); } },
+		{ 60, [] { Signal("shot-5-killfeed-geometry"); } },
+		{ 100, [] { IFace_SetInteger("vrv.kf.press", vrv::gameprefs::EditorStepCode(5, 5)); } },
+		{ 60, [] { Signal("shot-6-killfeed-plus50"); saved(L"Killfeed", "width="); } },
+		{ 100, [] { vrv::killfeed::Hide(); Signal("done"); } },
+	};
+	const int count = static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
+	if(s_Step >= count || s_Ticks < kSTEPS[s_Step].after) return;
+	kSTEPS[s_Step++].run();
+	s_Ticks = 0;
+}
+
+// hudstream (T-653): Ctrl+.'s panel made again (a colour preset, as the
+// owner pressed) while a stream mounted later is the active one, as the
+// Killfeed's was in the crash log. Before T-653 its Exec of the radar
+// preview's panel aborted the game ("Internal exception").
+void StreamProbe()
+{
+	using namespace vrv::gameprefs;
+	static int s_Ticks = 0, s_Step = 0;
+	++s_Ticks;
+	struct Step { int after; void (*run)(); };
+	static const Step kSTEPS[] = {
+		// Ctrl+. as the UI timer passes it (UnitOrders::RefreshEscape -> Update):
+		// a synthetic key is not seen without the game's window in front (T-513).
+		{ 300, [] { vrv::hudtune::Keys none = {}, on = {}; on.toggle = true; vrv::hudtune::Update(none); vrv::hudtune::Update(on); vrv::hudtune::Update(none); } },
+		{ 100, [] { Signal("shot-0-layout"); } },
+		// Page Down: Layout -> HUD colours, the settings pages' first (GamePrefsHost).
+		{ 60, [] { vrv::hudtune::Keys none = {}, on = {}; on.pageDown = true; vrv::hudtune::Update(none); vrv::hudtune::Update(on); vrv::hudtune::Update(none); } },
+		{ 100, [] { VrvLog("TEST hudstream: Ctrl+. HUD colours shown %d", Shown() ? 1 : 0); Signal("shot-1-panel"); } },
+		{ 60, [] {
+			const bool later = ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"vrv_t653_layer\"){AddStream(\"vrv_runtime\");}SetActiveStream(\"vrv_t653_layer\");}");
+			VrvLog("TEST hudstream: a later stream is active %d", later ? 1 : 0);
+			// Tick reads the press as Ctrl+.'s owner does each UI tick: Remake, then Make.
+			if(Shown()) { IFace_SetInteger(kPRESS_VAR, Code(LineOf("colour.preset"), 5)); Tick(); }
+			VrvLog("TEST hudstream: Gold pressed, press left %d", IFace_GetInteger(kPRESS_VAR));
+		} },
+		{ 100, [] { VrvLog("TEST hudstream: panel made again, the game went on, shown %d", Shown() ? 1 : 0); Signal("shot-2-remade"); } },
+		{ 60, [] { vrv::hudtune::Keys none = {}, on = {}; on.toggle = true; vrv::hudtune::Update(none); vrv::hudtune::Update(on); vrv::hudtune::Update(none); Signal("done"); } },
+	};
+	const int count = static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
+	if(s_Step >= count || s_Ticks < kSTEPS[s_Step].after) return;
+	kSTEPS[s_Step++].run();
+	s_Ticks = 0;
+}
+
 } // namespace
 
 void HudTunerTestTick(const char *which)
 {
+	if(!strcmp(which, "hudann")) { AnnouncerProbe(); return; }
+	if(!strcmp(which, "hudstream")) { StreamProbe(); return; }
 	if(!strncmp(which, "hudstyle", 8)) StyleProbe(which);
 	else if(!strcmp(which, "hudkeys")) KeysProbe();
 	else if(!strcmp(which, "hudbars")) BarsProbe();

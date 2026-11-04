@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iterator>
 #include "AnnouncerHost.h"
+#include "HitmarkerHost.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
@@ -21,6 +22,7 @@ struct Player {unsigned long id=0;uint64_t epoch=0;};
 struct State {
     Config config;Tracker tracker,preview;ShipRoster roster;Arbiter arbiter,previewQueue;
     std::map<int,uint64_t> life;uint64_t sequence=0;
+    std::map<int,Actor> sourceCredits;std::map<int,combat::SourceKind> pendingSources;
     Player players[16];uint64_t playerEpoch=0;
     std::vector<Voice> voices;audio::Pools pools;
     std::vector<DLLAudioHandle> sounds;
@@ -41,7 +43,7 @@ bool Write(const fs::path &p,const std::string &text) {
     return MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
 void Stop(){for(auto h:S().sounds)if(h)StopAudio(h);S().sounds.clear();S().priorities.clear();S().playingEvents.clear();}
-void EvidenceReset(){Stop();S().tracker.Reset();S().roster=ShipRoster();S().arbiter.Reset();S().preview.Reset();S().previewQueue.Reset();S().lastTime=-1;S().lastVoice=-1e9;S().resultAnnounced=false;}
+void EvidenceReset(){Stop();S().tracker.Reset();S().roster=ShipRoster();S().arbiter.Reset();S().preview.Reset();S().previewQueue.Reset();S().sourceCredits.clear();S().pendingSources.clear();S().lastTime=-1;S().lastVoice=-1e9;S().resultAnnounced=false;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().config)))S().status="Could not save settings; current changes are temporary.";}
 uint64_t Lifetime(int h) {
     if(!h)return 0;
@@ -67,6 +69,27 @@ Actor Participant(int h) {
     } else {a.id=Lifetime(h);const Handle controller=GetPlayerHandle(a.team);a.owned=controller && IsPlayer(controller);}
     return a;
 }
+void RememberSource(int h){
+    if(!h)return;char cls[64]={};GetObjInfo(h,Get_GOClass,cls);const auto kind=combat::SourceOf(cls);
+    if(kind==combat::DirectSource)return;
+    auto&cache=S();const auto old=cache.sourceCredits.find(h);
+    if(old!=cache.sourceCredits.end()){
+        const auto&a=old->second;
+        const bool registered=a.local?a.team==GetLocalPlayerTeamNumber():a.team>0&&a.team<16&&cache.players[a.team].epoch&&a.id==(0x8000000000000000ULL|cache.players[a.team].epoch);
+        if(a.team==GetTeamNum(h)&&registered)return;
+        cache.sourceCredits.erase(old);
+    }
+    const int credit=combat::CreditHandle(h,kind,[](int obj){return GetOwner(obj);},[](int obj){return GetTeamNum(obj);},[](int t){return GetPlayerHandle(t);},[](int obj){return IsPlayer(obj)!=0;});
+    const Actor actor=Participant(credit);
+    if(actor.id&&cache.sourceCredits.size()<512){cache.sourceCredits[h]=actor;cache.pendingSources.erase(h);}
+    else if(cache.pendingSources.size()<512)cache.pendingSources[h]=kind;
+}
+void RefreshCredits(){
+    // AddObject may precede initialization of the object's native owner.
+    // Retry only bounded pending special sources, never the whole world.
+    std::vector<int> pending;for(const auto&p:S().pendingSources)pending.push_back(p.first);
+    for(int h:pending)RememberSource(h);
+}
 // Cache admission: PCM16 mono only, bounded chunks and readable complete data.
 bool Inspect(const fs::path &path,Voice &voice) {return audio::InspectPcm(path,voice);}
 void Scan() {
@@ -82,7 +105,8 @@ void DefaultMapping(bool onlyMissing=false) {
         }
         onlyMissing=true; // The user's mapping always takes precedence over suggestions.
     }
-    if(S().config.rules[MonsterSpree].sound.empty())S().config.rules[MonsterSpree].sound=S().config.rules[Monster].sound;
+    // Humiliation speaks the defeat voice (LOSE/humiliation.wav) unless chosen.
+    if(S().config.rules[Humiliation].sound.empty())S().config.rules[Humiliation].sound=S().config.rules[Lose].sound;
 }
 void Trace(const Kill &k,const Decision &d) {
     if(!S().config.trace || S().traceBudget--<=0)return;
@@ -145,9 +169,10 @@ const char *HelpOf(const std::string &key) {
     if(key=="savecustom") return "Save the current values as your Custom preset.";
     if(key=="loadcustom") return "Load the saved Custom preset (Custom preset is the picker's last choice).";
     if(key=="defaults") return "Every value back to its default; Master Off.";
-    if(key=="event") return "The event the Events, Sounds and Testing pages edit.";
+    if(key=="group") return "Multi-kill: 2-5 kills inside the multi window. Spree: 10 to 90+ kills without dying. Special: everything else.";
+    if(key=="event") return "The event of the chosen group that the Events, Sounds and Testing pages edit.";
     if(key=="r.enabled") return "Whether this event may ever speak.";
-    if(key=="r.threshold") return "Kills needed for this event (same-type kills, a pair or the team size for Last Alive).";
+    if(key=="r.threshold") return "Kills needed for this event: quick kills (multi-kill), kills without dying (spree), a pair or the team size for Last Alive.";
     if(key=="r.priority") return "Which voice wins when several compete; higher speaks first.";
     if(key=="r.delay") return "Seconds this event waits before it may speak.";
     if(key=="r.cooldown") return "Minimum seconds before this event speaks again.";
@@ -174,13 +199,17 @@ std::vector<Row> Rows() {
         rows.push_back({"loadpreset","Load chosen preset (explicit)","Apply"});rows.push_back({"savecustom","Save Custom preset","Save"});rows.push_back({"loadcustom","Load Custom preset","Load"});rows.push_back({"defaults","Restore Defaults (OFF)","Reset"});}
     if(s.section==3 || s.section==4 || s.section==5) {
         rows.insert(rows.begin(),{"event","Selected event",EventLabels[s.event],0,EventCount-1,1});
+        rows.insert(rows.begin(),{"group","Event group",GroupNames[GroupOf(s.event)],0,GroupCount-1,1});
         const Rule&r=s.config.rules[s.event];
         if(s.section==3) {
             const auto add=[&](const char*k,const char*l,double v,double lo,double hi,double step){std::ostringstream t;t<<v;rows.push_back({k,l,t.str(),lo,hi,step});};
-            add("r.enabled","Event enabled",r.enabled,0,1,1);add("r.threshold",s.event==LastAlive?"Minimum humans in team":"Kill threshold",r.threshold,s.event==LastAlive?2:1,s.event==LastAlive?15:1000,1);
+            const char *count=s.event==LastAlive?"Minimum humans in team":GroupOf(s.event)==MultiKill?"Kills inside the multi window":
+                GroupOf(s.event)==KillSpree?"Kills without dying":s.event==Shutdown?"Victim's spree at least":s.event==Domination?"Kills of the same player":"Kill threshold";
+            const auto flag=[&](const char*k,const char*l,bool v){rows.push_back({k,l,v?"On":"Off",0,1,1});};
+            flag("r.enabled","Event enabled",r.enabled);add("r.threshold",count,r.threshold,s.event==LastAlive?2:1,s.event==LastAlive?15:1000,1);
             add("r.priority","Priority",r.priority,0,100,1);add("r.delay","Delay seconds",r.delay,0,15,0.25);
             add("r.cooldown",s.event==Combo10?"Minimum repeat gap sec":"Cooldown seconds",r.cooldown,s.event==Combo10?30:0,120,0.5);
-            if(s.event!=Combo10)add("r.repeat","Repeat higher tiers",r.repeat,0,1,1);
+            if(s.event!=Combo10)flag("r.repeat","Repeat higher tiers",r.repeat);
         }
         if(s.section==4) {const auto voice=std::find_if(s.voices.begin(),s.voices.end(),[&](const Voice&v){return v.name==r.sound;});
             rows.push_back({"sound","Local sound file",r.sound.empty()?"(none)":!r.sound.empty()&&r.sound[0]=='@'?"Random folder: "+r.sound.substr(1):voice==s.voices.end()?"missing: "+r.sound:voice->label});rows.push_back({"r.volume","Event volume %",std::to_string(r.volume),0,100,5});
@@ -197,13 +226,14 @@ void Refresh() {
     const auto rows=Rows();
     for(int i=0;i<kPANEL_ROWS;++i){std::string label,value;
         if(i<(int)rows.size()){label=(S().row==i?"> ":"  ")+rows[i].label;value=rows[i].value;}
-        for(const char *side:{"Minus","Plus"}){
-            const std::string control="VrvAnnouncer."+std::string(side)+std::to_string(i);
-            const bool visible=i<(int)rows.size();
+        const bool number=i<(int)rows.size() && NumberRow(rows[i].key,rows[i].high);
+        for(int b=0;b<2+gameprefs::kEDITOR_STEPS;++b){
+            const std::string control="VrvAnnouncer."+(b<2?std::string(b?"Plus":"Minus")+std::to_string(i):"Step"+std::to_string(gameprefs::EditorStepCode(i,b-2)));
+            const bool visible=i<(int)rows.size() && (b<2 || number);
             if(IFace_IsActive(control.c_str())!=visible){if(visible)IFace_Activate(control.c_str());else IFace_Deactivate(control.c_str());}
         }
-        IFace_SetString(("vrv.ann.label"+std::to_string(i)).c_str(),uitext::Fit(label,350).c_str());
-        IFace_SetString(("vrv.ann.value"+std::to_string(i)).c_str(),uitext::Fit(value,380).c_str());}
+        IFace_SetString(("vrv.ann.label"+std::to_string(i)).c_str(),uitext::Fit(label,300).c_str());
+        IFace_SetString(("vrv.ann.value"+std::to_string(i)).c_str(),uitext::Fit(value,285).c_str());}
     const std::string help=S().row>=0 && S().row<(int)rows.size()?HelpOf(rows[S().row].key):"";
     const auto helpLines=gameprefs::HelpLines(help);
     for(int n=0;n<2;++n)IFace_SetString(("vrv.ann.help"+std::to_string(n)).c_str(),n<(int)helpLines.size()?vrv::iface::Fit(helpLines[n]).c_str():"");
@@ -214,18 +244,19 @@ void Refresh() {
             if(key=="policy")value<<PolicyNames[stock.policy];else if(f.high==1)value<<(Number(stock,key)?"On":"Off");else value<<Number(stock,key);
             defaults="Default: "+value.str()+". Page Reset: this Announcer page. All Reset: Announcer only.";}
         if(key=="preset")defaults=std::string("Default template: ")+PresetNames[0]+". Selecting alone does not load it. Announcer defaults keep Master OFF.";
-        if(key=="event")defaults="Event selection is an editor choice. Events/Sounds Page Reset affects this event only.";
+        if(key=="event" || key=="group")defaults="Event selection is an editor choice. Events/Sounds Page Reset affects this event only.";
         if(key=="sound")defaults="Default: this event's local mapped voice, or none if unavailable. Page Reset: selected event's sound/text/volume.";
         if(key=="text")defaults="Default text: "+std::string(Names[S().event])+". Page Reset: selected event's sound/text/volume.";
         const Rule &r=stock.rules[S().event];
         double number=0;bool rule=true;
         if(key=="r.enabled")number=r.enabled;else if(key=="r.threshold")number=r.threshold;else if(key=="r.priority")number=r.priority;
         else if(key=="r.delay")number=r.delay;else if(key=="r.cooldown")number=r.cooldown;else if(key=="r.repeat")number=r.repeat;else if(key=="r.volume")number=r.volume;else rule=false;
-        if(rule){std::ostringstream value;value<<number;defaults="Event default: "+value.str()+". Page Reset: selected event on this page. All Reset: Announcer only.";}
+        if(rule){std::ostringstream value;if(key=="r.enabled" || key=="r.repeat")value<<(number?"On":"Off");else value<<number;defaults="Event default: "+value.str()+". Page Reset: selected event on this page. All Reset: Announcer only.";}
     }
     IFace_SetString("vrv.ann.defaults",vrv::iface::Fit(defaults).c_str());
     const Rule&r=S().config.rules[S().event];
-    const std::string detail=std::string(EventLabels[S().event])+" count="+std::to_string(r.threshold)+" priority="+std::to_string(r.priority)+" "+PolicyNames[S().config.policy]+" queued="+std::to_string(S().arbiter.queue.size());
+    const std::string detail=S().section==1?std::string("Master: ")+(S().config.enabled?"ON":"OFF (General)")+" | AI targets: "+(S().config.aiTargets?"ON":"OFF")+" | Human-team AI targets: "+(S().config.ownedTargets?"ON":"OFF (General)"):
+        std::string(EventLabels[S().event])+" count="+std::to_string(r.threshold)+" priority="+std::to_string(r.priority)+" "+PolicyNames[S().config.policy]+" queued="+std::to_string(S().arbiter.queue.size());
     IFace_SetString("vrv.ann.detail",vrv::iface::Fit(detail).c_str());IFace_SetString("vrv.ann.status",vrv::iface::Fit(S().status).c_str());
 }
 std::string Command(int code){return "Cmd(\"vrv.ann.press "+std::to_string(code)+"\");";}
@@ -235,9 +266,9 @@ std::string Panel() {
     for(int i=0;i<kPANEL_ROWS;++i)out+="CreateString(\"vrv.ann.label"+std::to_string(i)+"\",\"\");CreateString(\"vrv.ann.value"+std::to_string(i)+"\",\"\");";
     out+=gameprefs::HelpVars("vrv.ann");out+="}\n"+gameprefs::PanelWindow("VrvAnnouncer","VRV Announcer");
     for(int i=0;i<kPANEL_ROWS;++i){const int y=kEDITOR_TOP+i*kEDITOR_PITCH;const auto n=std::to_string(i);
-        out+=StaticCfg("Label"+n,0,y,350,13,"%s",("vrv.ann.label"+n).c_str(),"LEFT");
-        out+=StaticCfg("Value"+n,355,y,380,13,"%s",("vrv.ann.value"+n).c_str(),"LEFT");
-        out+=ButtonCfg("Minus"+n,kEDITOR_MINUS,y,28,"-",Command(100+i*2));out+=ButtonCfg("Plus"+n,kEDITOR_PLUS,y,28,"+",Command(101+i*2));}
+        out+=StaticCfg("Label"+n,0,y,300,13,"%s",("vrv.ann.label"+n).c_str(),"LEFT");
+        out+=StaticCfg("Value"+n,305,y,285,13,"%s",("vrv.ann.value"+n).c_str(),"LEFT");
+        out+=EditorRowCfg(i,"vrv.ann.press");}
     out+=HelpCfg("vrv.ann");
     out+=StaticCfg("Detail",0,280,hudtune::kPANEL_W,13,"%s","vrv.ann.detail","LEFT");
     out+=StaticCfg("Status",0,hudtune::kSTATUS_Y,hudtune::kPANEL_W,13,"%s","vrv.ann.status","LEFT");
@@ -249,10 +280,15 @@ std::string Panel() {
     out+=ButtonCfg("Close",hudtune::kCLOSE_X,hudtune::kCLOSE_Y,hudtune::kCLOSE_W,"Back",Command(1));return out+"}\n";
 }
 void Changed(bool reset=false){S().config.preset=3;if(reset)EvidenceReset();else{Stop();S().arbiter.Reset();S().previewQueue.Reset();}S().status=S().config.enabled?"Announcer enabled; local settings saved.":"Announcer OFF; local settings saved.";SaveNow();}
-void Action(int row,int direction) {
+// amount: a big step button's -50..+50 in the number's own units; 0 is the
+// row's own step in the direction.
+void Action(int row,int direction,int amount=0) {
     State &s=S();const auto rows=Rows();if(row<0 || row>=(int)rows.size())return;
     s.row=row;const Row &f=rows[row];const std::string &k=f.key;
-    if(k=="event"){s.event=(s.event+EventCount+direction)%EventCount;Refresh();return;}
+    if(amount && !NumberRow(k,f.high)){Refresh();return;}
+    const double delta=amount?amount:direction*f.step;
+    if(k=="group"){s.event=FirstOfGroup((GroupOf(s.event)+GroupCount+direction)%GroupCount);Refresh();return;}
+    if(k=="event"){s.event=NextInGroup(s.event,direction);Refresh();return;}
     if(k=="preset"){s.config.preset=(s.config.preset+4+direction)%4;SaveNow();Refresh();return;}
     if(k=="loadpreset"){if(s.config.preset==3){Config c;if(!Load(Read(s.folder/L"custom.txt"),c)){s.status="Custom preset missing or invalid.";Refresh();return;}c.preset=3;s.config=c;}else {const auto old=s.config.rules;s.config=Preset(s.config.preset);for(int i=0;i<EventCount;++i)s.config.rules[i].sound=old[i].sound;}EvidenceReset();s.status=s.config.enabled?"Preset loaded; announcer enabled.":"Preset loaded; Master remains OFF.";SaveNow();}
     else if(k=="savecustom") {s.status=Write(s.folder/L"custom.txt",Save(s.config))?"Custom preset saved.":"Custom preset could not be saved.";}
@@ -276,11 +312,13 @@ void Action(int row,int direction) {
         s.config.rules[s.event].sound=choices[(index+count+direction)%count];Changed();}
     else if(k=="text") {s.status="Edit event.text in Announcer/settings.txt, then Testing > Reload.";}
     else if(k.rfind("r.",0)==0) {
-        Rule &r=s.config.rules[s.event];const double value=std::clamp(std::stod(f.value)+direction*f.step,f.low,f.high);
+        // Event enabled and Repeat show On/Off and switch, as General's switches do.
+        const bool flag=k=="r.enabled" || k=="r.repeat";
+        Rule &r=s.config.rules[s.event];const double value=flag?(f.value=="On"?0:1):std::clamp(std::stod(f.value)+delta,f.low,f.high);
         if(k=="r.enabled")r.enabled=value!=0;else if(k=="r.threshold")r.threshold=(int)value;
         else if(k=="r.priority")r.priority=(int)value;else if(k=="r.delay")r.delay=value;else if(k=="r.cooldown")r.cooldown=value;
         else if(k=="r.repeat")r.repeat=value!=0;else if(k=="r.volume")r.volume=(int)value;Changed();
-    }else {const double current=Number(s.config,k);Number(s.config,k,f.high==1?!current:std::clamp(current+direction*f.step,f.low,f.high),true);Changed(s.section==1 || k=="enabled" || k=="ownedAI" || k=="ownedTargets" || k=="humanShips");}
+    }else {const double current=Number(s.config,k);Number(s.config,k,f.high==1?!current:std::clamp(current+delta,f.low,f.high),true);Changed(s.section==1 || k=="enabled" || k=="ownedAI" || k=="ownedTargets" || k=="humanShips");}
     Refresh();
 }
 void ResetDefaults(bool all){State&s=S();Config defaults;
@@ -295,25 +333,36 @@ void ResetDefaults(bool all){State&s=S();Config defaults;
     EvidenceReset();s.traceBudget=200;
     s.status=all?"All announcer defaults restored; Master OFF.":(s.section==3||s.section==4)?"Selected event on this page reset; other event/pages kept.":"This page reset to defaults; other pages kept.";SaveNow();Refresh();
 }
-void Pressed(int code){if(code==1){Hide();gameprefs::Show(5);return;}if(code==2||code==3){ResetDefaults(code==3);return;}if(code>=10&&code<17){S().section=code-10;S().row=0;Refresh();return;}if(code>=100&&code<100+kPANEL_ROWS*2)Action((code-100)/2,code%2?1:-1);}
+void Pressed(int code){if(code==1){Hide();gameprefs::Show(5);return;}if(code==2||code==3){ResetDefaults(code==3);return;}if(code>=10&&code<17){S().section=code-10;S().row=0;Refresh();return;}if(code>=100&&code<100+kPANEL_ROWS*2)Action((code-100)/2,code%2?1:-1);
+    int row=0,delta=0;if(gameprefs::EditorStep(code,kPANEL_ROWS,row,delta))Action(row,delta<0?-1:1,delta);}
 } // namespace
 
 std::string PanelConfig(){return Panel();}
 void Begin() {
     if(GetCurWorld()!=0)return;
+    combat::BailHook()=&ObserveBail;
+#if defined(VRV_PUBLIC_185)
+    Vrv185SetUnpilotedDeathCallback([](Handle victim,Handle killer){
+        ObserveKill(victim,killer);
+        hitmarker::ObserveKill(victim,killer);
+    });
+#endif
     combat::Reset();
     State &s=S();EvidenceReset();s.life.clear();s.started=true;s.traceBudget=200;s.made=s.open=false;
     const auto profile=vrv::profile::Folder();if(profile.empty()){s.started=false;return;}s.folder=fs::path(profile)/L"Announcer";
+    s.status="Announcer OFF. General > Master enables counting and sound.";
     s.config=Config();const std::string text=Read(s.folder/L"settings.txt");
     if(text.empty())DefaultMapping();else if(!Load(text,s.config))s.status="Invalid settings version; announcer remains OFF.";
     DefaultMapping(true);
     if(s.config.enabled)Scan();
     if(s.config.enabled)s.status="Announcer enabled; "+std::to_string(s.voices.size())+" valid local voices.";
+    VrvLog("Announcer settings: master=%d mute=%d aiTargets=%d service=%d local=%d trace=%d",s.config.enabled,s.config.mute,s.config.aiTargets,s.config.targets[hitmarker::kSERVICE],s.config.local,s.config.trace);
 }
-void Release(){if(GetCurWorld()!=0 || !S().started)return;Stop();Hide();S()=State();}
+void Release(){if(GetCurWorld()!=0)return;if(combat::BailHook()==&ObserveBail)combat::BailHook()=nullptr;
+    if(!S().started)return;Stop();Hide();S()=State();}
 void ResetSession(){if(GetCurWorld()==0){combat::Reset();EvidenceReset();S().life.clear();}}
-void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);}}}
-void ObjectRemoved(int h){if(GetCurWorld()==0){combat::Forget(h);S().life.erase(h);}}
+void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);S().sourceCredits.erase(h);S().pendingSources.erase(h);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);RememberSource(h);}}}
+void ObjectRemoved(int h){if(GetCurWorld()==0){combat::Forget(h);S().life.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);}}
 void PlayerAdded(unsigned long id,int team){
     if(GetCurWorld()!=0 || team<1 || team>=16 || id==0xffffffffUL)return;
     uint64_t epoch=0;
@@ -340,6 +389,15 @@ bool ArmedTarget(int victim) {
     }
     return false;
 }
+void ObserveBail(int victim) {
+    if(!S().started||!combat::Listening()||GetCurWorld()!=0||!victim||!IsPlayer(victim)||
+       IsPerson(victim)||!IsCraftButNotPerson(victim))return;
+    Kill k;k.lifetime=Lifetime(victim);k.time=GetTime();k.killer=k.victim=Participant(victim);
+    if(!k.victim.id)return;
+    k.confirmed=k.suicide=k.bailed=true;k.target=hitmarker::kCOMBAT;
+    // A surviving pilot is not a death, a kill or an Announcer milestone.
+    combat::Publish(k,victim,victim);
+}
 void ObserveKill(int victim,int killer,bool sniped) {
     State &s=S();if(!s.started || (!s.config.enabled && !combat::Listening()) || GetCurWorld()!=0 || !victim)return;
     Kill k;k.lifetime=Lifetime(victim);k.time=GetTime();k.killer=Participant(killer);k.victim=Participant(victim);
@@ -349,28 +407,51 @@ void ObserveKill(int victim,int killer,bool sniped) {
     k.hostile=rel==TEAMRELATIONSHIP_ENEMYTEAM;
     char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);
     k.target=hitmarker::TargetOf(IsPerson(victim),IsBuilding(victim),IsCraftButNotPerson(victim),cls);
+    char sourceClass[64]={};if(killer)GetObjInfo(killer,Get_GOClass,sourceClass);
+    k.method=combat::SourceOf(sourceClass);
+    RememberSource(killer);
+    if(const auto credit=s.sourceCredits.find(killer);credit!=s.sourceCredits.end())k.credit=credit->second;
     if(s.config.armedCombat && !k.victim.human && k.target!=hitmarker::kPILOT && k.target!=hitmarker::kCOMBAT)k.armed=ArmedTarget(victim);
     combat::Publish(k,victim,killer);
     if(!s.config.enabled)return;
+    // Decided before the counting policy below can drop this loss; queued
+    // last, after a death has cleared the voices still waiting.
+    const bool humiliated=k.victim.local && s.tracker.Humiliated(s.config,k);
+    const auto humiliate=[&]{if(!humiliated)return;const Rule&r=s.config.rules[Humiliation];
+        Enqueue(s.arbiter,s.config,{Humiliation,k.victim.id,k.time,k.time+r.delay,r.priority});
+        if(s.config.trace && s.traceBudget-- >0)VrvLog("Announcer humiliation: life=%llu at=%.3f killer=%llu human=%d",k.lifetime,k.time,combat::WithCredit(k,s.config.indirect).killer.id,(int)combat::WithCredit(k,s.config.indirect).killer.human);};
     // Announcer's optional ship milestones are a counting policy, separate
     // from the shared contract's confirmed human death semantics.
-    k.humanDeath=sniped || (s.config.humanShips?(!IsPerson(victim) && IsCraftButNotPerson(victim)):IsPerson(victim));
+    // At the death callback the engine no longer reports a dying hull as a
+    // craft (T-641/T-644 in game: CLASS_WINGMAN, craft 0, health -1234): an
+    // object a human plays that is neither a person nor a building is its hull.
+    const bool hull=!IsPerson(victim) && !IsBuilding(victim) && (IsCraftButNotPerson(victim) || k.victim.human);
+    k.humanDeath=sniped || (s.config.humanShips?hull:IsPerson(victim));
     if(k.victim.human && !IsPerson(victim) && !sniped) {
         SyncRoster();
-        for(const Event event:s.roster.Destroy(s.config,k.killer,k.victim,victim,k.hostile)) {
-            const Rule&r=s.config.rules[event];Enqueue(s.arbiter,s.config,{event,k.killer.id,k.time,k.time+r.delay,r.priority});
+        for(const Event event:s.roster.Destroy(s.config,combat::WithCredit(k,s.config.indirect).killer,k.victim,victim,k.hostile)) {
+            const Rule&r=s.config.rules[event];Enqueue(s.arbiter,s.config,{event,combat::WithCredit(k,s.config.indirect).killer.id,k.time,k.time+r.delay,r.priority});
         }
     }
-    if(k.victim.human && !k.humanDeath){Trace(k,{false,s.config.humanShips?"pilot excluded in ship mode":"human survived craft loss",0,0});return;}
+    if(k.victim.human && !k.humanDeath){Trace(k,{false,s.config.humanShips?"pilot excluded in ship mode":"human survived craft loss",0,0});humiliate();return;}
     if(k.victim.human && !k.victim.id){Trace(k,{false,"unknown human identity",0,0});return;}
     const Decision d=s.tracker.Observe(s.config,k);
-    if(k.victim.local && k.humanDeath && s.config.clearOnDeath){Stop();s.arbiter.queue.clear();s.arbiter.activePriority=-1;s.arbiter.activeMilestone=false;}
-    if(k.killer.local || k.victim.local) {
+    if(k.victim.local && k.humanDeath && s.config.clearOnDeath){
+        // The waiting or speaking Humiliation of this very incident (a hull
+        // burnt in lava, then its pilot) is not cut off by the pilot's death.
+        for(auto it=s.sounds.begin();it!=s.sounds.end();){
+            const auto playing=s.playingEvents.find(*it);
+            if(playing!=s.playingEvents.end() && playing->second==Humiliation){++it;continue;}
+            if(*it)StopAudio(*it);s.priorities.erase(*it);s.playingEvents.erase(*it);it=s.sounds.erase(it);
+        }
+        s.arbiter.queue.erase(std::remove_if(s.arbiter.queue.begin(),s.arbiter.queue.end(),[](const Pending&p){return p.event!=Humiliation;}),s.arbiter.queue.end());
+        s.arbiter.activePriority=-1;s.arbiter.activeMilestone=false;}
+    if(combat::WithCredit(k,s.config.indirect).killer.local || k.victim.local) {
         if(d.accepted)s.status="Counted: multi="+std::to_string(d.multi)+" spree="+std::to_string(d.spree)+(s.tracker.generated.empty()?"; no announcement threshold on this kill.":"; announcement queued.");
-        else if(!strcmp(d.reason,"target"))s.status=std::string("Ignored target: ")+ (k.victim.human?"human targets are Off":k.target>=0&&k.target<hitmarker::kTARGET_COUNT?hitmarker::kTARGET_KEYS[k.target]:"unknown class")+" (class / armed-combat filter).";
+        else if(!strcmp(d.reason,"target"))s.status=std::string("Ignored target: ")+TargetBlock(s.config,k)+'.';
         else s.status=std::string("Ignored: ")+d.reason+"; check source / target switches.";
     }
-    for(const auto &p:s.tracker.generated)Enqueue(s.arbiter,s.config,p);Trace(k,d);
+    for(const auto &p:s.tracker.generated)Enqueue(s.arbiter,s.config,p);humiliate();Trace(k,d);
 }
 void ObserveResult(bool won) {
     State&s=S();if(GetCurWorld()!=0 || !s.started || !s.config.enabled || s.resultAnnounced)return;
@@ -392,6 +473,7 @@ void Update() {
     s.sounds.erase(std::remove_if(s.sounds.begin(),s.sounds.end(),[](DLLAudioHandle h){return !IsAudioPlaying(h);}),s.sounds.end());
     for(auto it=s.priorities.begin();it!=s.priorities.end();)if(std::find(s.sounds.begin(),s.sounds.end(),it->first)==s.sounds.end())it=s.priorities.erase(it);else ++it;
     const double now=GetTime();if(s.lastTime>=0&&now<s.lastTime)EvidenceReset();s.lastTime=now;
+    if(s.config.enabled||combat::Listening())RefreshCredits();
     for(auto it=s.playingEvents.begin();it!=s.playingEvents.end();)if(std::find(s.sounds.begin(),s.sounds.end(),it->first)==s.sounds.end())it=s.playingEvents.erase(it);else ++it;
     if(s.config.enabled){SyncRoster();Pump(s.arbiter,s.config,false);}
     if(!s.previewQueue.queue.empty()){Config c=s.config;c.enabled=true;for(auto&r:c.rules)r.enabled=true;Pump(s.previewQueue,c,true);}
@@ -411,9 +493,9 @@ void Click(int x,int y,int width,int height) {
     // Same centered HUD coordinate transform as GamePrefsHost::Click.
     const float scale=RuntimeHudScale();if(!(scale>0))return;
     float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);
-    const int code=gameprefs::EditorHit(gameprefs::EditorButtons(kPANEL_ROWS,7),xx,yy);
+    const int code=gameprefs::EditorHit(gameprefs::EditorStepButtons(kPANEL_ROWS,7),xx,yy);
     if(code){Pressed(code);return;}
     const int row=gameprefs::EditorRowAt(yy,static_cast<int>(Rows().size()));
-    if(xx>=0 && xx<gameprefs::kEDITOR_MINUS && row>=0){S().row=row;Refresh();}
+    if(xx>=0 && xx<gameprefs::kEDITOR_STEP_X && row>=0){S().row=row;Refresh();}
 }
 } }

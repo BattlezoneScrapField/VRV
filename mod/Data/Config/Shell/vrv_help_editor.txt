@@ -17,7 +17,7 @@ Color - paint vertex colour onto the ground with the same brush controls.
 Texture - paint the terrain's tile textures. Up to 17 tile slots (TileTexture0 ... TileTexture16 in the .TRN, per GBD's docs). Foreground/Background choose the tile; layers blend tiles.
 Water - water planes, their height, colour and texture.
 Environ - place, select and erase environment objects; export them.
-Object - place, move, erase and copy objects: pick a list, pick an item, click on the map. Team and skill are set before placing. Objects of team 0 are neutral. VRV adds a panel left of the list: Hadean and Cerberi units, base buildings and powerups (pick a tab, pick an item, place it like any other).
+Object - place, move, erase and copy objects: pick a list, pick an item, click on the map. Team and skill are set before placing. Objects of team 0 are neutral. VRV adds the Hadean and Cerberi units, buildings and powerups and the VSR units and buildings to the game's Vehicle, Building and PowerUp lists (Hadean_..., Cerberi_..., VSR_...): pick and place them like any other.
 Path - opens the path tools (same as Shift+F9).
 Fog / Sky / Rain / Stars - atmosphere. Low graphics settings can hide fog and sky: use the Low/Med/High buttons at the top left to check how others will see the map.
 Sun (VRV, right of Shortcuts) - the sun's place in its day (the whole Angle slider is one day at any speed: 90 rises, 180 is noon, 270 sets; its ring cannot tilt), size in degrees, speed in degrees an hour (0 stands, 360 is a day of one hour), colour, light presets (they set the time of day too) and texture.

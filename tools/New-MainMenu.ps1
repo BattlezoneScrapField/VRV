@@ -966,7 +966,7 @@ $keyClose = @('Pos(220, 282);', 'Size(73, 10);', 'BorderSize(5);', 'BevelSize(5)
 	'Style("ROLLOVER", "OUTLINE");', 'Cursor("Highlight");', 'NotifyParent("Button::Press", "Close");')
 $enter = New-Object System.Collections.Generic.List[string]
 $enter.AddRange([string[]]@('Cmd("iface.activate EditMenu");', 'Exec("vrv_editor_keys.cfg");',
-		'// The Hadean and Cerberi objects are in the Object tool''s own Vehicle, Building and PowerUp',
+		'// The Hadean, Cerberi and VSR objects are in the Object tool''s own Vehicle, Building and PowerUp',
 		'// lists: the map preparation projects the game''s bzeditor_object1.cfg (New-EditorObjects.ps1).',
 		'// The shortcuts list (Alt+K or the Shortcuts button): its variable, made again harmlessly.',
 		'ConfigureVarSys()', '{', "`tCreateString(`"vrv.editor.keys`", `"`");", "`tSetIntegerRange(`"editor.page`", 0, 31);", '}',

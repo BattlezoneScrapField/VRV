@@ -3,6 +3,7 @@
 #include "Hitmarker.h"
 #include "CombatEvents.h"
 #include "LocalSoundPool.h"
+#include "ShieldCore.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -19,6 +20,10 @@ struct State {
     bool soundMissing[3]={};int soundNotes[3]={};
     double lastSound=-1000;Kind lastSoundKind=kNONE;
     std::vector<audio::Clip> localSounds;audio::Pools soundPools;
+    struct SoundVariant {std::string name;float rate=0;};
+    std::map<std::string,SoundVariant> soundVariants;size_t soundBytes=0;
+    std::vector<int> soundHandles;
+    std::string soundError;
     Style presented,rendered;
     struct Weapon {std::string odf,ordnance;WeaponKind category=UnknownWeapon;};
     std::map<std::string,Weapon> catalog;
@@ -101,6 +106,12 @@ static void GetODFString(const char*file,const char*block,const char*key,size_t 
 static Settings fixtureProfile;
 static std::set<std::string> audioFiles;
 static std::string audioPlayed;static float audioRate=0;
+static std::map<std::string,std::string> wavFiles;
+static int stoppedSounds=0,mountedSounds=0;static bool soundMountFails=false;
+static bool LoadFile(const char*name,void*out,size_t&bytes){const auto it=wavFiles.find(name);if(it==wavFiles.end()){bytes=0;return false;}const auto size=it->second.size();if(!out||bytes<size){bytes=size;return false;}bytes=size;memcpy(out,it->second.data(),size);return true;}
+static bool MountHitmarkerSound(const std::string&bytes,std::string&name){if(soundMountFails)return false;name="fixture_variant_"+std::to_string(++mountedSounds)+".wav";wavFiles[name]=bytes;return true;}
+static bool IsAudioPlaying(int&handle){handle=0;return false;}
+static void StopAudio(int){++stoppedSounds;}
 static bool DoesFileExist(const char*file){return audioFiles.count(file)!=0;}
 static int StartAudio2D2(const char*file,float,float,float rate,bool,bool,bool,bool){audioPlayed=file;audioRate=rate;return 1;}
 static float RuntimeHudScale(){return 2;}
@@ -119,6 +130,27 @@ static int checks=0;
 static void Check(bool ok,const char* text) {++checks; if(!ok) {fprintf(stderr,"FAIL: %s\n",text); exit(1);}}
 static void Reset() {state=State();state.settings.enabled=true;health={{10,1000}};played.clear();network=false;world=0;anchorValid=true;menuEntered=0;rootActive=false;activeFrames.clear();equipped.clear();sourceOdf.clear();definitions.clear();weaponParents.clear();fixtureTime=10.0;}
 int main() {
+    Reset();
+    Shield::State shield;const auto shieldRules=Shield::DefaultRules();Shield::Start(shield,1000,shieldRules);
+    ObserveDamage(1,10,1000,1000,25);
+    float absorbed=0;bool broke=false;const float hull=Shield::Hit(shield,25,shieldRules,10,absorbed,broke);
+    ObserveShieldDamage(1,10,absorbed,0);Resolve();
+    Check(hull==0&&shield.points==75&&health[10]==1000&&played==std::vector<Kind>{kNORMAL},"confirmed shield depletion produces Normal even when the hull stays intact");
+    Reset();ObserveDamage(1,10,1000,1000,600);ObserveShieldDamage(1,10,100,0);health[10]=500;Resolve();
+    Check(played==std::vector<Kind>{kHEAVY},"shield and hull damage coalesce once, preserving measured Heavy priority");
+    Reset();ObserveDamage(1,10,1000,1000,2000);ObserveShieldDamage(1,10,100,0);ObserveKill(10,1);health.erase(10);Resolve();
+    Check(played==std::vector<Kind>{kKILL},"confirmed local death outranks a shield hit in the same turn");
+    Reset();ObserveShieldDamage(1,10,0,0);ObserveShieldDamage(1,10,-1,0);ObserveShieldDamage(1,10,NAN,0);ObserveShieldDamage(1,10,INFINITY,0);Resolve();
+    Check(played.empty(),"zero, healing and nonfinite shield evidence cannot create a hit");
+    Reset();ObserveShieldDamage(3,10,10,0);ObserveShieldDamage(1,1,10,0);Resolve();
+    Check(played.empty(),"foreign and self shield damage cannot credit the local player");
+    Reset();network=true;ObserveShieldDamage(1,10,10,0);network=false;world=1;ObserveShieldDamage(1,10,10,0);world=0;Resolve();
+    Check(played.empty(),"network and prediction shield events remain suppressed");
+    Reset();state.settings.enabled=false;ObserveShieldDamage(1,10,10,0);state.settings.enabled=true;state.settings.targets[fixtureTarget]=false;ObserveShieldDamage(1,10,10,0);Resolve();
+    Check(played.empty(),"master and target switches apply to confirmed shield hits");
+    Reset();equipped={"grocket"};definitions["grocket"]={"rocket","ROCK"};state.settings.profiles.categories[Rocket].custom=true;state.settings.profiles.categories[Rocket].style.colour[0]=4;
+    ObserveOrdnance(1,10,"rocket");ObserveDamage(1,10,1000,1000,25);ObserveShieldDamage(1,10,25,0);Resolve();
+    Check(state.presented.colour[0]==4,"shield-only confirmation retains the already consumed ordnance profile");
     Reset();
     ObserveDamage(1,10,1000,1000,500);
     ObserveDamage(1,10,500,1000,10);
@@ -221,6 +253,19 @@ int main() {
     state.soundPools.groups["hit_mark"]={"vrv_hit_mark_userhash_pcm16m_v1.wav"};audioFiles.insert("vrv_hit_mark_userhash_pcm16m_v1.wav");
     ProductionPlay(kNORMAL);
     Check(audioPlayed=="vrv_hit_mark_userhash_pcm16m_v1.wav","local hit pool requests its unique cache name even when an old hit_mark.wav exists");
+    sound::Pcm tone;tone.rate=11025;tone.samples.resize(11025);
+    for(size_t i=0;i<tone.samples.size();++i)tone.samples[i]=static_cast<int16_t>(std::lround(10000*std::sin(i*0.25)));
+    wavFiles["vrv_hit_mark_userhash_pcm16m_v1.wav"]=sound::Encode(tone);
+    auto&var=state.settings.soundSettings.voice[kNORMAL];var.pitch=var.stretch=var.cutoff=true;var.pitchMin=var.pitchMax=125;var.stretchMin=var.stretchMax=150;var.cutoffMin=var.cutoffMax=100;
+    fixtureTime+=0.1;ProductionPlay(kNORMAL);sound::Pcm heard;
+    Check(audioPlayed.rfind("fixture_variant_",0)==0&&audioRate==13781.25f&&sound::Decode(wavFiles[audioPlayed],heard),"actual host plays a mounted transformed WAV at its independently selected pitch");
+    Check(std::abs(heard.samples.size()/audioRate-0.1f)<0.001f,"actual host cutoff stays 100ms with non-neutral pitch and full-length stretch");
+    const int beforeCache=mountedSounds;for(int i=0;i<100;++i){fixtureTime+=0.1;ProductionPlay(kNORMAL);}
+    Check(mountedSounds<=beforeCache+7&&state.soundVariants.size()<=8,"rapid hits reuse at most eight variants per clip and configuration");
+    state.settings.soundSettings.voice[kNORMAL]=sound::Variation();fixtureTime+=0.1;ProductionPlay(kNORMAL);
+    Check(audioPlayed=="vrv_hit_mark_userhash_pcm16m_v1.wav"&&audioRate==11025,"switching all effects off restores the original file and sample rate");
+    const int handles=static_cast<int>(state.soundHandles.size()),beforeStop=stoppedSounds;StopSounds();
+    Check(state.soundHandles.empty()&&stoppedSounds==beforeStop+handles,"lifecycle teardown stops owned sounds before their WAV stream is released");
     fixtureTime+=0.1;state.soundPools.groups["hit_mark"]={"missing_user.wav"};audioPlayed.clear();ProductionPlay(kNORMAL);
     Check(audioPlayed.empty(),"missing configured user sound cannot silently substitute the old procedural hitmark");
     fixtureProfile=state.settings;fixtureProfile.profiles.categories[Rocket].custom=true;fixtureProfile.profiles.categories[Rocket].style.fadeOut=75;

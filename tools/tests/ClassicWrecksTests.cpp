@@ -32,6 +32,7 @@ static void PrepareClassicWreckCrash() {}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
+static void PrepareDyndataGuard() {}
 static void PreparePilotFallingPhysics() {}
 static void PrepareLaserRocket() {}
 static void PrepareNativeCommands() {}
@@ -43,6 +44,7 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 // Satellite RTS hooks are tested in SatelliteRtsTests.
 namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } } }
+namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}

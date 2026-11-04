@@ -1,69 +1,141 @@
 <#
 .SYNOPSIS
-Writes the map editor's Hadean and Cerberi objects
+Writes the map editor's Hadean, Cerberi and VSR objects
 (mod\Data\Config\Editor\vrv_editor_objects.txt).
 
 .DESCRIPTION
 The game's Object tool lists the stock races only. VRV puts the Hadean and
-Cerberi objects into the game's own lists: units at the end of Vehicle,
-buildings at the end of Building, powerups at the end of PowerUp. The map
-preparation at game start projects the game's bzeditor_object1.cfg with them
-(src/shared/RuntimeData.h ProjectEditorObjects), so no copy of the game's
-file ships. One line per object: "<list>|<odf>|<label>", list 1 Vehicle,
-2 Building, 4 PowerUp, the label "<Race>_<unitName>" as the game's lists name
-theirs. Names come from the installed FE:R Hadean and Cerberi asset packs
-(Workshop 2785542655 and 2814914461, VSR's dependencies): only the ODF names
-and their unitName, no file of theirs. Craft ODFs start with <race>v,
-buildings with <race>b, powerups with ap or <race>p.
+Cerberi objects and the VSR craft and buildings VRV plays with into the game's
+own lists: units at the end of Vehicle, buildings at the end of Building,
+powerups at the end of PowerUp. The map preparation at game start projects the
+game's bzeditor_object1.cfg with them (src/shared/RuntimeData.h
+ProjectEditorObjects), so no copy of the game's file ships. One line per
+object: "<list>|<odf>|<label>", list 1 Vehicle, 2 Building, 4 PowerUp, the
+label "<Race>_<unitName>" as the game's lists name theirs ("VSR_<Race>_..."
+for VSR's). Names come from the installed packs: the FE:R Hadean and Cerberi
+asset packs (Workshop 2785542655 and 2814914461) and VSR's recycler variants
+(Workshop 3532748119 Standard, 1325933293 Experimental and Plus). Only the ODF
+names and their unitName are read, no file of theirs ships. FE:R craft ODFs
+start with <race>v, buildings with <race>b, powerups with ap or <race>p; VSR's
+are the <race>v / <race>b ODFs ending in "vsr" (CPU-only copies left out). An
+ODF without its own unitName takes the one it inherits through classLabel
+(VSR, FE:R or the game's bz2r_res ODFs).
 #>
 [CmdletBinding()]
-Param([string]$Workshop, [string]$OutDir)
+Param([string]$Workshop, [string]$GameRes, [string]$OutDir)
 $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\mod\Data\Config\Editor' }
+$steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
 if (-not $Workshop) {
-	$steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
 	$Workshop = @("$steam/steamapps/workshop/content/624970", 'V:\__STORE_V\_SOFT\Steam\steamapps\workshop\content\624970') | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
 if (-not $Workshop -or -not (Test-Path $Workshop)) { throw 'Workshop content folder 624970 not found; pass -Workshop.' }
+if (-not $GameRes) {
+	$GameRes = @("$steam/steamapps/common/BZ2R/bz2r_res", 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R\bz2r_res') | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $GameRes -or -not (Test-Path $GameRes)) { throw 'The game''s bz2r_res folder not found; pass -GameRes.' }
 
-function Get-Objects([string]$Pack, [string]$Race, [string]$RaceName) {
-	$root = Join-Path $Workshop $Pack
-	if (-not (Test-Path $root)) { throw "Asset pack $Pack is not installed." }
-	$seen = @{}
-	foreach ($odf in Get-ChildItem -LiteralPath $root -Recurse -Filter '*.odf' | Sort-Object Name) {
+function Read-Odfs([string]$Root) {
+	if (-not (Test-Path -LiteralPath $Root)) { throw "Pack folder $Root is not installed." }
+	foreach ($odf in Get-ChildItem -LiteralPath $Root -Recurse -Filter '*.odf' | Sort-Object Name) {
 		$name = [IO.Path]::GetFileNameWithoutExtension($odf.Name).ToLower()
-		if ($name -notmatch '^[a-z0-9_]{2,31}$' -or $seen.ContainsKey($name)) { continue }
-		$list = if ($name -match "^${Race}v") { 1 } elseif ($name -match "^${Race}b") { 2 } elseif ($name -match "^(ap|${Race}p)") { 4 } else { 0 }
-		if (-not $list) { continue }
+		if ($name -notmatch '^[a-z0-9_]{2,31}$') { continue }
 		$text = [IO.File]::ReadAllText($odf.FullName)
-		$label = if ($text -match '(?mi)^\s*unitName\s*=\s*"([^"]{1,40})"') { $Matches[1] } else { $name }
-		$label = ($label -replace '[^\x20-\x7E]', '' -replace '["\\|]', '').Trim()
-		if (-not $label) { $label = $name }
-		$seen[$name] = $true
-		[pscustomobject]@{ List = $list; Odf = $name; Label = "${RaceName}_$label" }
+		$unit = if ($text -match '(?mi)^\s*unitName\s*=\s*"([^"]{1,40})"') { $Matches[1] } else { '' }
+		$parent = if ($text -match '(?mi)^\s*classLabel\s*=\s*"?([A-Za-z0-9_]{2,31})') { $Matches[1].ToLower() } else { '' }
+		[pscustomobject]@{ Name = $name; Unit = $unit; Parent = $parent }
 	}
 }
-$races = @(
+# Names an ODF can inherit: the first ODF of a name wins, as in the mount order.
+$byName = @{}
+function Add-Known($Odfs) { foreach ($o in $Odfs) { if (-not $byName.ContainsKey($o.Name)) { $byName[$o.Name] = $o } } }
+function Get-UnitName([string]$Name) {
+	$n = $Name
+	for ($depth = 0; $n -and $depth -lt 8; $depth++) {
+		$o = $byName[$n]; if (-not $o) { break }
+		if ($o.Unit) { return $o.Unit }
+		if ($o.Parent -eq $n) { break }
+		$n = $o.Parent
+	}
+	return ''
+}
+function Get-Unit([string]$Name) {
+	$unit = ((Get-UnitName $Name) -replace '[^\x20-\x7E]', '' -replace '["\\|]', '').Trim()
+	if (-not $unit) { $unit = $Name }
+	return $unit
+}
+# The editor's list shows about 36 characters (seen in game). A VSR row that
+# tells its ODF apart names it without the "vsr" every VSR ODF ends in (the
+# Config box shows the whole name once picked); a row still too wide shortens
+# the unit name, whole words first.
+function Get-FittedRow([string]$Prefix, [string]$Unit, [string]$Tag) {
+	$tail = " ($Tag)"; $room = 36 - $Prefix.Length - 1 - $tail.Length
+	$words = @($Unit -split ' ')
+	while ($words.Count -gt 1 -and ($words -join ' ').Length -gt $room) { $words = @($words[0..($words.Count - 2)]) }
+	$text = $words -join ' '
+	if ($text.Length -gt $room) { $text = $text.Substring(0, [Math]::Max(1, $room)).TrimEnd() }
+	return "${Prefix}_$text$tail"
+}
+
+$fer = @(
 	@{ Pack = '2785542655'; Race = 'e'; Name = 'Hadean' },
 	@{ Pack = '2814914461'; Race = 'c'; Name = 'Cerberi' }
 )
+$vsrRoots = @((Join-Path $Workshop '3532748119\Recycler_Variants'), (Join-Path $Workshop '1325933293\VSR\Recycler Variants'))
+$vsrRace = @{ i = 'ISDF'; f = 'Scion'; e = 'Hadean'; h = 'Hadean'; c = 'Cerberi' }
+
+$vsrOdfs = @(foreach ($root in $vsrRoots) { Read-Odfs $root })
+$ferOdfs = @{}
+foreach ($race in $fer) { $ferOdfs[$race.Pack] = @(Read-Odfs (Join-Path $Workshop $race.Pack)) }
+Add-Known $vsrOdfs
+foreach ($race in $fer) { Add-Known $ferOdfs[$race.Pack] }
+Add-Known @(Read-Odfs $GameRes)
+
+$groups = New-Object System.Collections.Generic.List[object]
+foreach ($race in $fer) {
+	$seen = @{}
+	$objects = @(foreach ($o in $ferOdfs[$race.Pack]) {
+		if ($seen.ContainsKey($o.Name)) { continue }
+		$list = if ($o.Name -match "^$($race.Race)v") { 1 } elseif ($o.Name -match "^$($race.Race)b") { 2 } elseif ($o.Name -match "^(ap|$($race.Race)p)") { 4 } else { 0 }
+		if (-not $list) { continue }
+		$seen[$o.Name] = $true
+		# FE:R rows keep the ODF's own unitName, as before VSR's were added.
+		$label = ($o.Unit -replace '[^\x20-\x7E]', '' -replace '["\\|]', '').Trim()
+		if (-not $label) { $label = $o.Name }
+		[pscustomobject]@{ List = $list; Odf = $o.Name; Label = "$($race.Name)_$label" }
+	})
+	$groups.Add(@{ Name = $race.Name; Objects = $objects; Lists = @(1, 2, 4) })
+}
+$seen = @{}
+$vsr = @(foreach ($o in $vsrOdfs) {
+	if ($seen.ContainsKey($o.Name) -or $o.Name -notmatch '^([ifehc])([vb])[a-z0-9_]*vsr$' -or $o.Name -match 'cpu') { continue }
+	$race = $vsrRace[$Matches[1]]; $list = if ($Matches[2] -eq 'v') { 1 } else { 2 }
+	$seen[$o.Name] = $true
+	$unit = Get-Unit $o.Name
+	[pscustomobject]@{ List = $list; Odf = $o.Name; Prefix = "VSR_$race"; Unit = $unit; Label = "VSR_${race}_$unit"; Tag = ($o.Name -replace '_?vsr$', '') }
+})
+# Two ODFs that differ only in "_vsr" against "vsr" keep their whole names.
+foreach ($same in @($vsr | Group-Object Tag | Where-Object Count -gt 1)) { foreach ($o in $same.Group) { $o.Tag = $o.Odf } }
+$groups.Add(@{ Name = 'VSR'; Objects = $vsr; Lists = @(1, 2) })
+
 $out = New-Object System.Collections.Generic.List[string]
-$out.Add('// VRV: Hadean and Cerberi objects for the editor''s Vehicle (1), Building (2) and PowerUp (4) lists.')
+$out.Add('// VRV: Hadean, Cerberi and VSR objects for the editor''s Vehicle (1), Building (2) and PowerUp (4) lists.')
 $out.Add('// Generated by vrv\tools\New-EditorObjects.ps1 - edit that script, not this file. list|odf|label')
 $counts = @{}
-foreach ($race in $races) {
-	$objects = @(Get-Objects $race.Pack $race.Race $race.Name)
-	foreach ($list in 1, 2, 4) {
-		$items = @($objects | Where-Object { $_.List -eq $list } | Sort-Object Label, Odf)
-		if (-not $items.Count) { throw "No $($race.Name) objects for list $list in pack $($race.Pack)." }
+foreach ($group in $groups) {
+	foreach ($list in $group.Lists) {
+		$items = @($group.Objects | Where-Object { $_.List -eq $list } | Sort-Object Label, Odf)
+		if (-not $items.Count) { throw "No $($group.Name) objects for list $list." }
 		# A name two ODFs share gets the ODF beside it, so each row is told apart.
 		$shared = @($items | Group-Object Label | Where-Object Count -gt 1 | ForEach-Object Name)
 		foreach ($it in $items) {
-			$label = if ($shared -contains $it.Label) { "$($it.Label) ($($it.Odf))" } else { $it.Label }
+			$label = if ($shared -notcontains $it.Label) { $it.Label }
+				elseif ($it.PSObject.Properties['Prefix']) { Get-FittedRow $it.Prefix $it.Unit $it.Tag }
+				else { "$($it.Label) ($($it.Odf))" }
 			if ($label.Length -gt 48) { $label = $label.Substring(0, 48).TrimEnd() }
 			$out.Add("$list|$($it.Odf)|$label")
 		}
-		$counts["$($race.Name) $list"] = $items.Count
+		$counts["$($group.Name) $list"] = $items.Count
 	}
 }
 $text = ($out -join "`r`n") + "`r`n"
@@ -72,4 +144,6 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 [IO.File]::WriteAllText((Join-Path $OutDir 'vrv_editor_objects.txt'), $text, [Text.Encoding]::ASCII)
 $old = Join-Path $OutDir 'vrv_editor_objects.cfg'
 if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }
-Write-Host "Editor objects: $(($counts.Values | Measure-Object -Sum).Sum) Hadean and Cerberi objects for the Vehicle, Building and PowerUp lists"
+$fe = ($counts.GetEnumerator() | Where-Object { $_.Key -notlike 'VSR *' } | Measure-Object Value -Sum).Sum
+$vs = ($counts.GetEnumerator() | Where-Object { $_.Key -like 'VSR *' } | Measure-Object Value -Sum).Sum
+Write-Host "Editor objects: $fe Hadean and Cerberi and $vs VSR objects for the Vehicle, Building and PowerUp lists"

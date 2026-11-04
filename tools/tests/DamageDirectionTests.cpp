@@ -59,12 +59,12 @@ int main(int argc,char** argv) {
             const unsigned w=static_cast<unsigned>(Width(e)*scale+.5f),h=static_cast<unsigned>(Height(e)*scale+.5f);
             CHECK(texture.substr(0,4)=="DDS "&&U32(texture,16)==w&&U32(texture,12)==h);
             CHECK(U32(texture,128)==29&&texture.size()==148+static_cast<size_t>(w)*h*4);
-            int sum=0,lit=0;bool redOnly=true;
+            int sum=0,lit=0,dark=0,red=0;bool redOnly=true;
             for(size_t i=148;i<texture.size();i+=4) {
                 const auto alpha=static_cast<unsigned char>(texture[i+3]);sum+=alpha;
-                if(alpha) {++lit;redOnly=redOnly&&static_cast<unsigned char>(texture[i])==255&&texture[i+1]==0&&texture[i+2]==0;}
+                if(alpha) {++lit;const auto r=static_cast<unsigned char>(texture[i]);redOnly=redOnly&&(r==0||r==255)&&texture[i+1]==0&&texture[i+2]==0;if(r==0)++dark;else ++red;}
             }
-            CHECK(redOnly);CHECK(lit>0&&sum>previous);previous=sum;
+            CHECK(redOnly);CHECK(dark>0&&red>0);CHECK(lit>0&&sum>previous);previous=sum;
             // A trapezoid can cover its outer corner at low raster scales;
             // the omitted surrounding area must still be transparent.
             CHECK(static_cast<size_t>(lit)*4<static_cast<size_t>(w)*h*3);
@@ -124,12 +124,97 @@ int main(int argc,char** argv) {
     Settings sharp=defaults;sharp.softness=400;
     const auto softMask=MaskTexture({},defaults,Top,7),sharpMask=MaskTexture({},sharp,Top,7);
     CHECK(static_cast<unsigned char>(softMask[151+(32*128+64)*4])>static_cast<unsigned char>(sharpMask[151+(32*128+64)*4]));
-    const auto presentation=PresentationFiles({},defaults,2,"VrvDamageDirection3","VrvDamageShade3","damage3.cfg",1920,1080);
-    CHECK(presentation.size()==65);
+    // Around-crosshair arrows: their own pixel size, placement at the live
+    // reticle and generated art; no stretched sampling at the reticle.
+    CHECK(AimWidthPx(Top,defaults,2)==68&&AimHeightPx(Top,defaults,2)==44);
+    CHECK(AimWidthPx(Left,defaults,2)==44&&AimHeightPx(Left,defaults,2)==68);
+    const auto aimTop=AimPlacement(defaults,Top,2,960,540,0,0,1920,1080);
+    CHECK(aimTop.x==926&&aimTop.y==422&&aimTop.w==68&&aimTop.h==44);
+    const auto aimRight=AimPlacement(defaults,Right,2,960,540,0,0,1920,1080);
+    CHECK(aimRight.x==1034&&aimRight.y==506&&aimRight.w==44&&aimRight.h==68);
+    const auto aimLeft=AimPlacement(defaults,Left,2,960,540,0,0,1920,1080);
+    CHECK(aimLeft.x==842&&aimLeft.y==506);
+    const auto aimBottom=AimPlacement(defaults,Bottom,2,960,540,0,0,1920,1080);
+    CHECK(aimBottom.x==926&&aimBottom.y==614);
+    CHECK(AimPlacement(defaults,Top,2,10,10,0,0,1920,1080).x==0);
+    CHECK(AimPlacement(defaults,Top,2,10,10,0,0,1920,1080).y==0);
+    Settings shifted=defaults;shifted.aimShiftX=10;shifted.aimShiftY=-10;
+    const auto moved=AimPlacement(shifted,Top,2,960,540,0,0,1920,1080);
+    CHECK(moved.x==946&&moved.y==402);
+    CHECK(AimPlacement(defaults,Top,2,960,540,0,0,1920,1080).w==68);
+    CHECK(AimPlacement(defaults,Top,2,nan,540,0,0,1920,1080).w==0);
+    CHECK(AimPlacement(defaults,Top,2,3000,540,0,0,1920,1080).w==0);
+    CHECK(AimPlacement(defaults,static_cast<Edge>(9),2,960,540,0,0,1920,1080).w==0);
+    for(int edge=0;edge<EdgeCount;++edge) {
+        const auto e=static_cast<Edge>(edge);int previous=0;
+        const int w=AimWidthPx(e,defaults,2),h=AimHeightPx(e,defaults,2);
+        for(int frame=0;frame<FadeLevels;++frame) {
+            const auto texture=AimTexture({},defaults.aimAlpha,e,frame,w,h);
+            CHECK(texture.substr(0,4)=="DDS "&&static_cast<int>(U32(texture,16))==w&&static_cast<int>(U32(texture,12))==h);
+            CHECK(texture.size()==148+static_cast<size_t>(w)*h*4);
+            int sum=0,lit=0,red=0,dark=0;
+            for(size_t i=148;i<texture.size();i+=4) {
+                const auto alpha=static_cast<unsigned char>(texture[i+3]);sum+=alpha;
+                if(alpha){++lit;const auto r=static_cast<unsigned char>(texture[i]);CHECK(texture[i+1]==0&&texture[i+2]==0);if(r==0)++dark;else ++red;}
+            }
+            CHECK(lit>0&&red>0&&dark>0&&sum>previous);previous=sum;
+        }
+    }
+    CHECK(AimTexture({},80,Top,0,3,4).empty());CHECK(AimTexture({},80,Top,8,68,44).empty());
+    CHECK(AimTexture({},80,static_cast<Edge>(9),0,68,44).empty());
+    const auto aimOff=AimTexture({},0,Top,7,68,44);
+    bool aimClear=true;for(size_t i=151;i<aimOff.size();i+=4)aimClear=aimClear&&aimOff[i]==0;CHECK(aimClear);
+    Settings aimParsed=SettingsFromValues({{"damage.aim",0.f},{"damage.aimsize",150.f},{"damage.aimlength",120.f},
+        {"damage.aimthick",80.f},{"damage.aimradius",90.f},{"damage.aimshiftx",-12.f},{"damage.aimshifty",7.f},
+        {"damage.aimalpha",55.f},{"damage.aimtime",33.f}});
+    CHECK(!aimParsed.aim&&aimParsed.aimSize==150&&aimParsed.aimLength==120&&aimParsed.aimThickness==80&&
+        aimParsed.aimRadius==90&&aimParsed.aimShiftX==-12&&aimParsed.aimShiftY==7&&aimParsed.aimAlpha==55&&aimParsed.aimTime==33);
+    CHECK(SameSettings(aimParsed,aimParsed)&&!SameSettings(aimParsed,defaults));
+    const auto presentation=PresentationFiles({},defaults,2,"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3","damage3.cfg",1920,1080);
+    CHECK(presentation.size()==97);
     const auto& config=presentation.at("damage3.cfg");
-    for(int i=0;i<EdgeCount;++i)for(const char* root:{"VrvDamageDirection3","VrvDamageShade3"})
+    for(int i=0;i<EdgeCount;++i){
+        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageShade3")+EdgeId(edge)+"_7";
+        const auto& texture=presentation.at(name+".dds");const int w=static_cast<int>(U32(texture,16)),h=static_cast<int>(U32(texture,12));
+        const auto token="Image(\""+name+".tga\"";const auto at=config.find(token);CHECK(at!=config.npos);
+        int u0=0,v0=0,u1=w,v1=h;
+        if(config[at+token.size()]==',')CHECK(sscanf_s(config.c_str()+at+token.size()+1,"%d,%d,%d,%d",&u0,&v0,&u1,&v1)==4);
+        // Native Image normalizes these pixel coordinates. At the boundary,
+        // bilinear wrap samples half a texel on either side of the vertex.
+        const int coordinate=edge==Top?v1:edge==Bottom?v0:edge==Left?u1:u0;
+        const int dimension=edge==Top||edge==Bottom?h:w;
+        const int a=(coordinate+dimension-1)%dimension,b=coordinate%dimension;
+        const auto alpha=[&](int n){const int x=edge==Top||edge==Bottom?w/2:n,y=edge==Top||edge==Bottom?n:h/2;return static_cast<unsigned char>(texture[151+(y*w+x)*4]);};
+        CHECK(alpha(a)+alpha(b)==0);
+    }
+    for(int i=0;i<EdgeCount;++i)for(const char* root:{"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3"})
         CHECK(config.find(std::string("CreateControl(\"")+root+EdgeId(static_cast<Edge>(i))+"\", \"STATIC\")")!=config.npos);
-    CHECK(PresentationFiles({},defaults,0,"Root","Shade","file.cfg",1920,1080).empty());
+    for(int i=0;i<EdgeCount;++i){
+        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageAim3")+EdgeId(edge)+"_7";
+        const auto& texture=presentation.at(name+".dds");
+        CHECK(static_cast<int>(U32(texture,16))==AimWidthPx(edge,defaults,2)&&static_cast<int>(U32(texture,12))==AimHeightPx(edge,defaults,2));
+        CHECK(U32(texture,128)==29);
+    }
+    CHECK(PresentationFiles({},defaults,0,"Root","Shade","Aim","file.cfg",1920,1080).empty());
+    // Every admitted slider extreme must produce drawable assets and a
+    // viewport-contained footprint, rather than disabling all damage cues.
+    for(int size:{25,300})for(int stretch:{25,300})for(float scale:{.5f,8.f}) {
+        Settings extreme;extreme.aimSize=size;extreme.aimLength=stretch;extreme.aimThickness=stretch;
+        const auto assets=PresentationFiles({},extreme,scale,"Edge","Mask","Aim","extreme.cfg",640,480);
+        size_t aimBytes=0;
+        for(int i=0;i<EdgeCount;++i) {
+            const auto edge=static_cast<Edge>(i);
+            const auto rect=AimPlacement(extreme,edge,scale,320,240,0,0,640,480);
+            CHECK(rect.w>0&&rect.h>0&&rect.x>=0&&rect.y>=0&&rect.x+rect.w<=640&&rect.y+rect.h<=480);
+            for(int frame=0;frame<FadeLevels;++frame) {
+                const auto& dds=assets.at(std::string("Aim")+EdgeId(edge)+"_"+std::to_string(frame)+".dds");
+                CHECK(dds.substr(0,4)=="DDS "&&U32(dds,16)>=4&&U32(dds,12)>=4);
+                bool lit=false;for(size_t p=151;p<dds.size();p+=4)lit=lit||dds[p]!=0;
+                CHECK(lit);aimBytes+=dds.size();
+            }
+        }
+        CHECK(aimBytes<=32*(148+256*256*4));
+    }
     if(argc==2) {
         std::filesystem::create_directories(argv[1]);
         for(const auto& file:files) {

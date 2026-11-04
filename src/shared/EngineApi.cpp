@@ -19,7 +19,9 @@ PreDamageCallback preDamage=nullptr;
 PostBulletInitCallback postBullet=nullptr;
 PostPickupPowerupCallback postPickup=nullptr;
 ChatMessageSentCallback chatSent=nullptr;
+VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
 vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent,reticleEvent;
+vrv::engine185::EventHook unpilotedDeathEvent;
 vrv::engine185::EventHook reticleDrawEvent;
 vrv::engine185::ReticleAnchor reticleAnchor;
 VrvReticleDrawCallback reticleDrawCallback=nullptr;
@@ -79,6 +81,27 @@ void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
     value.m_FriendlyFireDamage=native[0x1a]!=0;
     preDamage(GetCurWorld(),handle,"VRV public engine damage",value);
     std::memcpy(native+20,&value.value,sizeof(value.value));
+}
+void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
+    using vrv::messages::Readable;
+    if(!unpilotedDeath || !registers || GetCurWorld()!=0) return;
+    const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
+    const auto* craft=reinterpret_cast<const unsigned char*>(registers->ecx);
+    // Native Craft destruction: 0 killed, 1 sniped, 2 ejected. The mission
+    // callback additionally requires pilot +0x7f0. Observe the missing branch
+    // before native wreck/deletion work, without changing its return policy.
+    if(!Readable(frame+8,4) || !Readable(craft,0x7f4) ||
+       *reinterpret_cast<const int*>(frame+8)!=0 ||
+       *reinterpret_cast<const int*>(craft+0x7f0)!=0) return;
+    const Handle victim=*reinterpret_cast<const Handle*>(craft+0x2e0);
+    auto* image=Image();
+    if(!victim || !image) return;
+    // GetWhoShotMe(handle) first resolves a live GameObject, which already
+    // fails for these destroyed support craft. The native Craft dispatcher
+    // calls this same reviewed method directly on its still-valid ECX.
+    using WhoShot=Handle (__thiscall*)(const void*);
+    const Handle killer=reinterpret_cast<WhoShot>(image+0x156ad3)(craft);
+    unpilotedDeath(victim,killer);
 }
 void __cdecl BulletEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
@@ -265,12 +288,14 @@ bool Install() {
     if(!Image()) {Remove();return false;}
     const unsigned char damageExit[]={0x5f,0x5e,0x5b,0xc9,0xc2,4,0};
     const unsigned char bulletReady[]={0x83,0xa6,0x34,4,0,0,0};
+    const unsigned char craftDeath[]={0x8b,0xd9,0x83,0xbb,0x7c,4,0,0,0};
     const unsigned char pickupResult[]={0xf6,0xd8,0x8b,0xfe,0x1a,0xc0};
     const unsigned char chatSend[]={0x55,0x8b,0xec,0x81,0xec,0x48,2,0,0};
     const unsigned char chatReceive[]={0x8b,0x95,0xac,0xfd,0xff,0xff};
     const unsigned char reticleExit[]={0x8b,0x4c,0x24,0x7c,0x5f,0x5e};
     if(!damageEvent.Install(module,0x152f5f,damageExit,sizeof(damageExit),DamageEvent) ||
        !bulletEvent.Install(module,0x23b0be,bulletReady,sizeof(bulletReady),BulletEvent) ||
+       !unpilotedDeathEvent.Install(module,0x13cdc7,craftDeath,sizeof(craftDeath),UnpilotedDeathEvent) ||
        !pickupEvent.Install(module,0x1745ed,pickupResult,sizeof(pickupResult),PickupEvent) ||
        !chatSendEvent.Install(module,0x1bcc5f,chatSend,sizeof(chatSend),ChatSendEvent) ||
        !chatReceiveEvent.Install(module,0x1c3f85,chatReceive,sizeof(chatReceive),ChatReceiveEvent) ||
@@ -282,11 +307,13 @@ bool Install() {
 }
 bool Remove() {
     preDamage=nullptr;postBullet=nullptr;postPickup=nullptr;chatSent=nullptr;
+    unpilotedDeath=nullptr;
     reticleDrawCallback=nullptr;reticleAnchor={};
     vrv::caption::nativeSix.Remove();
     RestoreRecyclerCanSelect();
     bool ok=damageEvent.Remove();
     ok=bulletEvent.Remove() && ok;
+    ok=unpilotedDeathEvent.Remove() && ok;
     ok=pickupEvent.Remove() && ok;
     ok=chatSendEvent.Remove() && ok;
     ok=chatReceiveEvent.Remove() && ok;
@@ -323,7 +350,8 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     const bool damageEdge=[name]() {
         if(!name)return false;
         const char* edge=!std::strncmp(name,"|VrvDamageDirection",19)?name+19:
-            !std::strncmp(name,"|VrvDamageShade",15)?name+15:nullptr;
+            !std::strncmp(name,"|VrvDamageShade",15)?name+15:
+            !std::strncmp(name,"|VrvDamageAim",13)?name+13:nullptr;
         if(!edge)return false;
         if(*edge<'1'||*edge>'9')return false;
         int digits=0;while(*edge>='0'&&*edge<='9'&&digits<10){++edge;++digits;}
@@ -346,6 +374,23 @@ bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom) {
     left=rect[0];top=rect[1];right=rect[2];bottom=rect[3];return true;
 }
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback callback) {chatSent=callback;}
+void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback callback) {unpilotedDeath=callback;}
+bool Vrv185GetEntityOdf(Handle h,char* out,size_t capacity) {
+    using vrv::messages::Readable;
+    if(!out || !capacity)return false;out[0]=0;
+    auto* image=Image();if(!image || !h)return false;
+    // Entity::GetEntity validates the full handle. GameObject::GetGameObject
+    // (used by GetObjInfo) rejects bullets and explosions before reading ODF.
+    using Resolve=const unsigned char* (__fastcall*)(Handle);
+    const auto* entity=reinterpret_cast<Resolve>(image+0x1f0eb1)(h);
+    if(!Readable(entity,0x404))return false;
+    const auto* kind=*reinterpret_cast<const unsigned char* const*>(entity+0x400);
+    if(!Readable(kind,0xa8))return false;
+    const char* name=reinterpret_cast<const char*>(kind+0x68);
+    const auto* end=static_cast<const char*>(std::memchr(name,0,64));
+    if(!end || end==name || static_cast<size_t>(end-name)>=capacity)return false;
+    std::memcpy(out,name,end-name+1);return true;
+}
 
 namespace {
 float TerrainBound(DWORD rva) {

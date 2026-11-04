@@ -1,5 +1,7 @@
-<# Makes VRV's splash screens (splashscreen\*.png and *.jpg, vacuum34's art)
-   into the pictures the game shows while it starts: build\splash\
+<# Makes VRV's splash screens (splashscreen\SplashScreenN.jpg, vacuum34's art;
+   the folder is a hot folder: Import-SplashScreens.ps1 first makes any new
+   picture there one of them, T-652) into the pictures the game shows while
+   it starts: build\splash\
    vrv_splash01.jpg and on, in the order of the number in each source name,
    and intro.dds, the first one, for testing the encoder and the layout.
    src/shared/SplashScreen.cpp makes one of the JPEGs the DDS of the next
@@ -34,7 +36,16 @@ $width = 1920; $height = 1080; $quality = 92
 $ddsLength = 148 + ($width / 4) * ($height / 4) * 16
 if (-not (Test-Path -LiteralPath $sources -PathType Container)) { return @() }
 
-$files = @(Get-ChildItem -LiteralPath $sources -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })
+# The hot folder first (T-652): new art of any name and size becomes a
+# SplashScreenN.jpg (Import-SplashScreens.ps1). One still being written waits.
+foreach ($done in @(& (Join-Path $PSScriptRoot 'Import-SplashScreens.ps1') -Root $sources)) {
+	Write-Host ('Splash hot folder: {0} -> {1} ({2}x{3}, {4:n0} KB -> {5:n0} KB, {6})' -f $done.Source, $done.Output, $done.Width, $done.Height, ($done.BytesBefore / 1KB), ($done.BytesAfter / 1KB), $done.Action)
+}
+$files = @(Get-ChildItem -LiteralPath $sources -File | Where-Object { $_.Extension -match '^\.(png|jpe?g|bmp|gif|tiff?)$' } | Where-Object {
+	if ($_.Name -match '^SplashScreen\d+\.jpg$') { return $true }
+	Write-Warning "Splash screen $($_.Name) is not imported yet; this build leaves it out."
+	$false
+})
 $numbered = @($files | ForEach-Object {
 	$m = [regex]::Match($_.BaseName, '\d+')
 	if (-not $m.Success) { throw "Splash screen without a number in its name: $($_.Name)" }

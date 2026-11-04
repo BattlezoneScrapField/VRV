@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "GamePrefs.h"
+#include "CrosshairSize.h"
 #include "DamageDirection.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
@@ -17,12 +18,34 @@ namespace fs=std::filesystem;
 static fs::path root;
 static int checks=0,menuWrites=0,floatWrites=0,screenSaves=0;
 static vrv::damagedirection::Settings damageApplied;
+namespace vrv {namespace radargrid {
+static bool available=true;
+struct FixtureRenderer {
+    int density=1,calls=0;
+    bool Set(int value){++calls;if(!available)return false;density=value;return true;}
+    int Effective()const{return density;}
+};
+static FixtureRenderer renderer;
+}}
 static std::map<std::string,int> integers;
 static std::map<std::string,float> floats;
 static std::map<std::string,std::string> strings;
 static std::set<std::string> active;
 static std::string Strip(const char *s){return s&&s[0]=='|'?s+1:s?s:"";}
-static bool DoesFileExist(const char*){return true;}
+static std::string executedPanel;
+static std::string activeStream="vrv_radar_preview_fixture";
+static bool previewFileGone=false;
+static bool DoesFileExist(const char *name){
+    if(std::string(name)=="fixture_radar_preview.cfg")return !previewFileGone&&activeStream=="vrv_radar_preview_fixture";
+    return true;
+}
+void IFace_Exec(const char *name){executedPanel=DoesFileExist(name)?name:std::string("ABORT ")+name;}
+static bool ExecRuntimeCfg(const std::string &text){
+    if(text.size()+4>4096)return false;
+    const std::string key="SetActiveStream(\"";const size_t at=text.rfind(key);
+    if(at!=std::string::npos){const size_t from=at+key.size();activeStream=text.substr(from,text.find('"',from)-from);}
+    return true;
+}
 static int IFace_GetInteger(const char *k){return integers[k];}
 static void IFace_SetInteger(const char *k,int v){integers[k]=v;}
 static float IFace_GetFloat(const char *k){return floats[k];}
@@ -33,7 +56,7 @@ static void IFace_Deactivate(const char *k){active.erase(Strip(k));}
 static bool IFace_IsActive(const char *k){return active.count(Strip(k))!=0;}
 static float RuntimeHudScale(){return 1;}
 static void VrvLog(const char*,...){}
-namespace vrv {namespace hitmarker {static void Preview(Kind){}static void EditorOpen(){}} namespace announcer {static void Open(){}} namespace killfeed {static void Open(){}}}
+namespace vrv {namespace hitmarker {static void Preview(Kind){}static void EditorOpen(){}} namespace announcer {static void Open(){}} namespace killfeed {static void Open(){}} namespace fonttool {[[maybe_unused]] static void Open(){}[[maybe_unused]] static const char* OwnFont(){return "TINY";}}}
 namespace vrv {namespace gameprefs {
 struct State;
 static fs::path ProfileFile(const wchar_t *name){return root/name;}
@@ -41,12 +64,27 @@ static void ApplyDamage(const State&);static void SaveScreen(){++screenSaves;}
 static void ApplyTeams(const State&){}static void ApplyWave(const State&){}static void ApplyViewRamp(State&){}static void ApplyHitmarkers(const State&){}
 static void WriteMenu(const State&){++menuWrites;}
 static void WriteColours(State&){}static void Remake(State&){}static bool WriteStartup(const State&){return true;}
+static void ApplyRadarColours(State&,bool);
+static bool ApplyGridDensity(State&);
 static void SetStatus(const std::string&);
-static void ShowChildren(const State&){}static bool Make(State&){return true;}
+static void ShowChildren(const State&){}
+struct RadarPreview {std::string stream="vrv_radar_preview_fixture",panel="fixture_radar_preview.cfg",lines,sprite,signature;};
+static RadarPreview &RadarPreviewState(){static RadarPreview preview;return preview;}
+static void MakeRadarPreview(const State&){}
 static void Pick(State&);static void Lit(const State&){}
 #include "camera_prefs_state.inc"
 static void ApplyDamage(const State&s){damageApplied=vrv::damagedirection::SettingsFromValues(s.mine);}
 #include "camera_prefs_store.inc"
+static std::string ReadAll(const fs::path &path);
+static std::string Resource(const char *name){return ReadAll(root/L"resources"/name);}
+static DWORD RadarModulePath(HMODULE,wchar_t *buffer,DWORD count){
+    const auto path=(root/L"battlezone2.exe").wstring();
+    if(path.size()>=count)return 0;wcscpy_s(buffer,count,path.c_str());return static_cast<DWORD>(path.size());
+}
+#define GetModuleFileNameW RadarModulePath
+#include "camera_radar.inc"
+#undef GetModuleFileNameW
+#include "camera_radar_grid.inc"
 #include "camera_prefs_host.inc"
 static void Pick(State&s){if(s.line<0)s.line=LineOf("sat.smooth");}
 #ifndef VRV_HAS_PREF_DRAG
@@ -124,7 +162,7 @@ int main(int argc,char **argv){
     // Cross-field safety is persisted and every live numeric row is captured.
     Show(6);
     for(const auto &l:kLINES)if(HasLiveSlider(l)){
-        const auto box=SliderBox(l);Check(SliderLineAt(6,static_cast<float>(box.x+5),static_cast<float>(box.y+5))==LineOf(l.key),"each drawn live slider maps to its own row");
+        const auto box=SliderBox(l);Check(SliderLineAt(l.page,static_cast<float>(box.x+5),static_cast<float>(box.y+5))==LineOf(l.key),"each drawn live slider maps to its own row");
     }
     // Read actual emitted slider rectangles, including their native border.
     const std::string cfg=PanelCfg();
@@ -132,18 +170,18 @@ int main(int argc,char **argv){
     std::vector<vrv::hudtune::Box> sliderBoxes;
     for(auto it=std::sregex_iterator(cfg.begin(),cfg.end(),slider);it!=std::sregex_iterator();++it){
         const auto&m=*it;const int i=std::stoi(m[1]),border=std::stoi(m[6]);
-        const vrv::hudtune::Box box{std::stoi(m[2])-border,std::stoi(m[3])-border,std::stoi(m[4])+2*border,std::stoi(m[5])+2*border,0};
+        const vrv::hudtune::Box box{std::stoi(m[2])-border,std::stoi(m[3])-border,std::stoi(m[4])+2*border,std::stoi(m[5])+2*border,kLINES[i].page};
         const auto hit=SliderBox(kLINES[i]);
         Check(box.x==hit.x&&box.y==hit.y&&box.w==hit.w&&box.h==hit.h,"actual emitted slider frame matches captured hit rectangle");
         Check(box.x>=0&&box.y>=0&&box.x+box.w<=820&&box.y+box.h<vrv::hudtune::kHELP_Y,"live slider fits above reserved help area");
         sliderBoxes.push_back(box);
     }
-    Check(sliderBoxes.size()==12,"every numeric camera row emits exactly one live slider");
+    Check(sliderBoxes.size()==18,"every numeric camera and radar row emits exactly one live slider");
     auto apart=[](const vrv::hudtune::Box&a,const vrv::hudtune::Box&b){return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;};
-    const auto buttons=Buttons(6);
     for(size_t i=0;i<sliderBoxes.size();++i){
+        const auto buttons=Buttons(sliderBoxes[i].code);
         for(const auto&button:buttons)Check(apart(sliderBoxes[i],button),"emitted slider never overlaps a step/reset/tab button");
-        for(size_t j=i+1;j<sliderBoxes.size();++j)Check(apart(sliderBoxes[i],sliderBoxes[j]),"emitted sliders never overlap one another");
+        for(size_t j=i+1;j<sliderBoxes.size();++j)if(sliderBoxes[i].code==sliderBoxes[j].code)Check(apart(sliderBoxes[i],sliderBoxes[j]),"emitted sliders never overlap one another");
     }
     s.mine["sat.fov"]=120;s.mine["sat.zoom"]=25;s.mine["sat.minzoom"]=25;s.mine["sat.maxzoom"]=400;
     NormalizeCameraValues(s.mine,"sat.fov");
@@ -174,12 +212,83 @@ int main(int argc,char **argv){
     Press(s,maskSwitch,0);Check(!damageApplied.mask&&s.mine.at("damage.mask")==0,"mask switch changes the production settings consumer and profile");
     Press(s,maskTime,4);Check(damageApplied.maskTime==16&&s.mine.at("damage.duration")==16,"mask duration is independent and saved");
     Reset(s,maskTime);Check(damageApplied.maskTime==6&&!s.mine.count("damage.duration"),"row reset reapplies mask default and removes only its override");
+    const int aimSwitch=LineOf("damage.aim"),aimRadius=LineOf("damage.aimradius"),aimAlpha=LineOf("damage.aimalpha");
+    Press(s,aimSwitch,0);Check(!damageApplied.aim&&damageApplied.icons&&!damageApplied.mask,
+        "aim switch leaves both screen-edge switches unchanged");
+    Press(s,aimRadius,4);Check(damageApplied.aimRadius==58&&s.mine.at("damage.aimradius")==58,
+        "aim geometry changes the live production consumer and saved value");
+    Press(s,aimAlpha,2);Check(damageApplied.aimAlpha==79&&damageApplied.maskStrength==30,
+        "aim opacity is independent from the mask strength");
+    Reset(s,aimRadius);Check(damageApplied.aimRadius==48&&!s.mine.count("damage.aimradius"),
+        "aim row reset removes only its own override");
     shell();integers[MenuVar(strength)]=66;integers[MenuVar(maskSwitch)]=1;
     Check(AdoptMenu(s)>0&&integers["vrv.view.hitflash"]==66&&damageApplied.mask,
         "main-menu Damage settings adopt both the shared Screen value and mask consumer");
+    shell();integers[MenuVar(aimSwitch)]=1;integers[MenuVar(aimRadius)]=91;integers[MenuVar(aimAlpha)]=53;
+    Check(AdoptMenu(s)>0&&damageApplied.aim&&damageApplied.aimRadius==91&&damageApplied.aimAlpha==53,
+        "main-menu aim settings adopt into the same live and saved production consumer");
     Reset(s,strength);Check(integers["vrv.view.hitflash"]==70&&screenSaves>screenBefore,"shared Screen row resets and persists its actual default");
     Check(!s.mine.count("vrv.view.hitflash"),"Screen values never acquire a second conflicting VRV-prefs owner");
     s.mine.erase("damage.mask");
+    // Actual radar adapter: its files and live native variables, independent
+    // from the camera, HUD palette, reticle and cursor preferences.
+    s.mine.clear();s.page=8;s.radarError.clear();
+    s.made=false;
+    Check(Show(8)&&executedPanel=="fixture_radar_preview.cfg","native panel executes its indexed CFG without exceeding the 4096-byte runtime mount limit");
+    // T-653: a layer mounted later (Killfeed) is the active stream; the panel
+    // is made again from the preview's own stream, never an Exec of a file
+    // the game cannot find (abort, "Internal exception").
+    activeStream="vrv_killfeed1";s.made=false;executedPanel.clear();
+    Check(Show(8)&&executedPanel=="fixture_radar_preview.cfg"&&activeStream=="vrv_radar_preview_fixture",
+        "a later stream does not hide the radar preview's panel from Exec");
+    previewFileGone=true;activeStream="vrv_killfeed1";s.made=false;executedPanel.clear();
+    Check(Show(8)&&executedPanel==kPANEL_FILE&&RadarPreviewState().signature.empty(),
+        "a preview whose files are gone falls back to the plain panel and is made again");
+    previewFileGone=false;
+    using vrv::crosshair::Picture;
+    Picture art;art.w=2;art.h=2;art.srgb=true;
+    art.rgba={255,0,0,255, 64,0,0,255, 0,0,255,0, 128,128,128,100};
+    const std::string original=vrv::crosshair::PictureDds(art);
+    fs::create_directories(root/L"resources");
+    fs::create_directories(root/L"bz2r_res"/L"baked"/L"HUD");
+    WriteAll(root/L"bz2r_res"/L"baked"/L"HUD"/L"ihrad00.dds",original);
+    for(int i=1;i<vrv::hudtune::kSTYLE_COUNT;++i)WriteAll(root/L"resources"/vrv::hudtune::kSTYLES[i].rim,original);
+    Check(Act(s,52004)==8,"HUD colours link opens the radar settings page");
+    const int lineMode=LineOf("radar.lines.mode"),spriteMode=LineOf("radar.sprite.mode");
+    Press(s,lineMode,2);s.mine["radar.lines.hue"]=120;ApplyRadarColours(s,true);
+    Check(integers[vrv::hudtune::kSTYLE_COLOURS[0]]==0&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255&&
+        integers[vrv::hudtune::kSTYLE_COLOURS[2]]==0,"line Colorize applies the selected full-brightness green through native integer variables");
+    const auto radarFile=root/L"addon"/vrv::hudtune::kRIM_FOLDER/vrv::hudtune::kRIM_FILE;
+    Check(!fs::exists(radarFile),"editing lines alone creates no sprite override");
+    Press(s,spriteMode,2);s.mine["radar.sprite.hue"]=120;ApplyRadarColours(s,true);
+    Picture projected;Check(vrv::crosshair::DecodeDds(ReadAll(radarFile),projected),"native sprite adapter writes a decodable DDS");
+    Check(projected.rgba[0]==0&&projected.rgba[1]==255&&projected.rgba[4]==0&&projected.rgba[5]==64,
+        "full sprite colorization includes both bright rim and dark background texels without flattening their light");
+    for(size_t at=3;at<art.rgba.size();at+=4)Check(projected.rgba[at]==art.rgba[at],"sprite recolouring preserves each alpha byte");
+    Check(ReadAll(root/L"bz2r_res"/L"baked"/L"HUD"/L"ihrad00.dds")==original,"source sprite stays unchanged");
+    const auto first=ReadAll(radarFile);ApplyRadarColours(s,true);
+    Check(ReadAll(radarFile)==first,"repeated application never compounds the sprite tint");
+    const int densityLine=LineOf("radar.grid.density");
+    Press(s,densityLine,2);
+    Check(vrv::radargrid::renderer.density==2&&s.mine.at("radar.grid.density")==2,"grid choice reaches the production native adapter and saved settings");
+    Check(ReadAll(radarFile)==first&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255,"grid changes leave sprite override and live line colour untouched");
+    Reset(s,densityLine);
+    Check(vrv::radargrid::renderer.density==1&&!s.mine.count("radar.grid.density"),"grid row reset restores Standard and removes only its own override");
+    Check(ValueOf(s.mine,lineMode)==2&&ReadAll(radarFile)==first,"resetting grid density preserves both independent colour layers");
+    vrv::radargrid::available=false;Press(s,densityLine,0);
+    Check(strings[kSTATUS_VAR].find("unavailable")!=std::string::npos&&vrv::radargrid::renderer.density==1,"unsupported native renderer cannot report a successful density change");
+    vrv::radargrid::available=true;Reset(s,densityLine);
+    Values radarSaved;Check(Parse(Saved(),radarSaved)&&radarSaved.count("radar.lines.mode")&&radarSaved.count("radar.sprite.mode"),"both layer settings persist through the production serializer");
+    Check(Pressed(kLINES[LineOf("radar.lines.hue")],359,3)==0&&Pressed(kLINES[LineOf("radar.lines.hue")],0,2)==359,"radar hue wraps in both directions");
+    Reset(s,spriteMode);Check(ReadAll(radarFile).empty(),"sprite reset removes its owned default override");
+    Check(ValueOf(s.mine,lineMode)==2&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255,"resetting the sprite mode leaves the live line colour unchanged");
+    s.mine.clear();const std::string legacy="VRV-crosshair 1\nstock\nradar 2 200 80 60\n";
+    WriteAll(root/L"VRV-crosshair.txt",legacy);AdoptLegacyRadar(s);
+    Check(RadarStyle(s.mine,false)==1&&RadarTint(s.mine,false)==vrv::crosshair::MakeTint(2,200,80,60),"old crosshair radar colour migrates over its original grey base");
+    Check(!OwnsRadar(s.mine,true)&&ReadAll(root/L"VRV-crosshair.txt")==legacy,"migration changes neither sprite nor reticle/cursor file");
+    s.mine["radar.lines.hue"]=10;AdoptLegacyRadar(s);Check(s.mine.at("radar.lines.hue")==10,"legacy migration cannot overwrite an edited radar setting");
+    s.mine["radar.sprite.style"]=1;fs::remove(root/L"resources"/vrv::hudtune::kSTYLES[1].rim);ApplyRadarColours(s,true);
+    Check(!s.radarError.empty(),"missing original art gives a visible error instead of saved-success evidence");
     {
         using namespace cursor_test;
         auto &cursor=Shared();cursor.game=reinterpret_cast<HWND>(1);cursor.arrow=reinterpret_cast<HWND>(2);cursor.thread=1;

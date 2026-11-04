@@ -13,6 +13,7 @@
 #include "GamePrefsHost.h"
 #include "GamePrefs.h"
 #include "AnnouncerHost.h"
+#include "FontToolHost.h"
 #include "KillfeedHost.h"
 #include "HitmarkerHost.h"
 #include "HudCursor.h"
@@ -144,6 +145,7 @@ void PickStyle(State &s, int style)
 	}
 	Store(s.mine);
 	const bool rim = ProjectRim(st.rim);
+	vrv::gameprefs::UseRadarStyle(style);
 	char line[160];
 	if(!rim) snprintf(line, sizeof(line), "Radar style %s: its colours now; its rim could not be put in place (VRV.log).", st.name);
 	else snprintf(line, sizeof(line), "Radar style %s: its colours now, %s from the next start of the game.", st.name, st.rim ? "its rim" : "the game's own rim");
@@ -253,7 +255,7 @@ void Press(State &s, int code)
 		Store(s.mine);
 		// The cockpit radar's: the game's rim again from the next start.
 		const bool radar = SameGroup(first, RowOf(kSTYLE_COLOURS[0]));
-		if(radar) ProjectRim(nullptr);
+		if(radar) { ProjectRim(nullptr); vrv::gameprefs::ForgetRadarColours(); }
 		snprintf(line, sizeof(line), "%s: the game's values again%s.", kROWS[first].group, radar ? ", its rim from the next start" : "");
 		Say(line);
 		VrvLog("HUD layout: %s reset to the game's values", kROWS[first].group);
@@ -450,6 +452,20 @@ void Update(const Keys &keys)
 			int x=0,y=0,w=0,h=0;
 			while(vrv::hudcursor::TakeClick(x,y,w,h))vrv::hitmarker::EditorClick(x,y,w,h);
 			vrv::hitmarker::EditorKeyboard(keys);Current().keyDown=keys.toggle;return;
+		}
+	}
+	if(vrv::fonttool::Shown())
+	{
+		vrv::gameprefs::Drag(false,0,0,0,0);
+		if(IFace_GetInteger("options.entered") != 0) vrv::fonttool::Hide();
+		else
+		{
+			vrv::hudcursor::Show(true);
+			int x=0,y=0,w=0,h=0;
+			while(vrv::hudcursor::TakeClick(x,y,w,h)) vrv::fonttool::Click(x,y,w,h);
+			vrv::fonttool::Keyboard(keys);
+			Current().keyDown=keys.toggle;
+			return;
 		}
 	}
 	if(vrv::announcer::Shown())

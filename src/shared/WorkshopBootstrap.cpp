@@ -7,6 +7,7 @@
 #include "HitmarkerHost.h"
 #include "AnnouncerHost.h"
 #include "KillfeedHost.h"
+#include "FontToolHost.h"
 #include "HudTunerHost.h"
 #include "ProfilePath.h"
 #include "TargetHud.h"
@@ -40,22 +41,34 @@ std::unique_ptr<vrv::runtime::RuntimeSession> activeRuntimeSession;
 const char moduleAnchor=0;
 // The game window's client area (what the target camera view is placed in):
 // this process's largest visible window, else the screen.
-struct GameWindow { DWORD process; LONG width,height; };
+struct GameWindow { DWORD process; LONG width,height; HWND window; };
 BOOL CALLBACK LargerGameWindow(HWND window,LPARAM data)
 {
     auto& found=*reinterpret_cast<GameWindow*>(data);
     DWORD process=0; GetWindowThreadProcessId(window,&process);
     RECT client;
     if(process==found.process && IsWindowVisible(window) && GetClientRect(window,&client) &&
-       (client.right*client.bottom>found.width*found.height)) { found.width=client.right; found.height=client.bottom; }
+       (client.right*client.bottom>found.width*found.height)) { found.width=client.right; found.height=client.bottom; found.window=window; }
     return TRUE;
 }
+// EnumWindows walks every top-level window of the desktop: 1-33 ms in game,
+// far too slow for the 30 ms UI tick that asks for it while the Killfeed shows
+// (T-639, measured). The window found answers again while it is still this
+// process's, visible and of a usable size; anything else searches again.
+// (VRV's only own window, the HUD cursor arrow, is never the largest.)
 void GameClientSize(int& width,int& height)
 {
-    GameWindow found={GetCurrentProcessId(),0,0};
-    EnumWindows(LargerGameWindow,reinterpret_cast<LPARAM>(&found));
-    width=(found.width>=320)?found.width:GetSystemMetrics(SM_CXSCREEN);
-    height=(found.height>=240)?found.height:GetSystemMetrics(SM_CYSCREEN);
+    static HWND known=nullptr;
+    const DWORD self=GetCurrentProcessId();
+    RECT client={0,0,0,0}; DWORD process=0;
+    if(!(known && IsWindow(known) && GetWindowThreadProcessId(known,&process) && process==self && IsWindowVisible(known) &&
+         GetClientRect(known,&client) && client.right>=320 && client.bottom>=240)) {
+        GameWindow found={self,0,0,nullptr};
+        EnumWindows(LargerGameWindow,reinterpret_cast<LPARAM>(&found));
+        known=found.window; client.right=found.width; client.bottom=found.height;
+    }
+    width=(client.right>=320)?client.right:GetSystemMetrics(SM_CXSCREEN);
+    height=(client.bottom>=240)?client.bottom:GetSystemMetrics(SM_CYSCREEN);
 }
 // The UI scale the game started with (TargetHud.h LaunchHudScale): launch.ini
 // is in the game's My Documents folder, the profile's or its parent (the
@@ -504,8 +517,13 @@ struct HitmarkerStream {
     std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
 };
 HitmarkerStream hitmarkers;
+HitmarkerStream hitmarkerSounds;
+std::vector<std::string> hitmarkerSoundNames;
+size_t hitmarkerSoundCount=0;
+size_t hitmarkerSoundBytes=0;
 HitmarkerStream killfeedFiles;
 HitmarkerStream damageDirectionFiles;
+HitmarkerStream fontToolFiles;
 void ExecMount(const std::string& text);
 void DropPresentation(HitmarkerStream& files)
 {
@@ -524,9 +542,10 @@ void DropPresentation(HitmarkerStream& files)
     for(auto& session:files.sessions) session->RemoveFilesOnRelease();
     files=HitmarkerStream();
 }
-void DropHitmarker(){DropPresentation(hitmarkers);}
+void DropHitmarker(){DropPresentation(hitmarkers);DropPresentation(hitmarkerSounds);if(hitmarkerSounds.stream.empty()){hitmarkerSoundNames.clear();hitmarkerSoundCount=hitmarkerSoundBytes=0;}}
 void DropKillfeed(){DropPresentation(killfeedFiles);}
 void DropDamageDirection(){DropPresentation(damageDirectionFiles);}
+void DropFontTool(){DropPresentation(fontToolFiles);}
 bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
 {
     return a.widthMult==b.widthMult && a.heightMult==b.heightMult && a.xMult==b.xMult && a.xDiff==b.xDiff && a.yMult==b.yMult && a.yDiff==b.yDiff;
@@ -661,6 +680,27 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
     }
 }
 bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(hitmarkers,"hitmarkers",files,cfg,generation);}
+bool MountHitmarkerSound(const std::string& bytes,std::string& name)
+{
+    if(!activeRuntimeSession||bytes.empty()||hitmarkerSoundCount>=2048||bytes.size()>64*1024*1024-hitmarkerSoundBytes)return false;
+    try {
+        if(hitmarkerSounds.sessions.empty()) {
+            static unsigned serial=0;
+            const auto prefix="vrv_hitsound_"+std::to_string(GetCurrentProcessId())+'_'+std::to_string(GetTickCount64())+'_'+std::to_string(++serial)+'_';
+            hitmarkerSoundNames.clear();
+            for(size_t i=0;i<2048;++i)hitmarkerSoundNames.push_back(prefix+std::to_string(i)+".wav");
+            hitmarkerSounds.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),hitmarkerSoundNames));
+            hitmarkerSounds.sessions.front()->RetainFiles();
+        }
+        auto&session=*hitmarkerSounds.sessions.front();
+        const auto&file=hitmarkerSoundNames[hitmarkerSoundCount];WriteFile(session.Path()/file,bytes);
+        // Re-index stable owned files; never replace or remove a playing WAV.
+        ExecMount(PresentationMount("vrv_hitsounds",session.Path().filename().string(),hitmarkerSounds.stream,false));
+        hitmarkerSounds.stream="vrv_hitsounds";
+        if(!DoesFileExist(file.c_str()))throw std::runtime_error("derived Hitmarker WAV is not indexed");
+        name=file;++hitmarkerSoundCount;hitmarkerSoundBytes+=bytes.size();return true;
+    }catch(const std::exception&error){VrvLog("Hitmarker sound variant unavailable (%s)",error.what());return false;}
+}
 bool UseKillfeedFiles(const std::string& cfg)
 {
     if(!activeRuntimeSession||killfeedFiles.stream.empty())return false;
@@ -672,6 +712,7 @@ bool UseKillfeedFiles(const std::string& cfg)
 }
 bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true);}
 bool MountDamageDirectionFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(damageDirectionFiles,"damage_direction",files,cfg,generation);}
+bool MountFontToolFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(fontToolFiles,"fonttool",files,cfg,generation);}
 
 bool PrepareWorkshopRuntimeData()
 {
@@ -817,8 +858,9 @@ bool PrepareWorkshopRuntimeData()
             projected.emplace(kTARGET_MOUNT,MountText("// VRV: written again to mount the target bars' later files (WorkshopBootstrap FollowTargetView)."));
             // The settings pages of Ctrl+. and their preview's groups (GamePrefs.h).
             projected.emplace(kPREFS_MOUNT,MountText("// VRV: written again with the settings pages' preview groups (GamePrefsHost.cpp).",kPREFS_MOUNT_BYTES));
-            projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg());
+            projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg({},{},vrv::fonttool::OwnFont()));
             projected.emplace("vrv_announcer.cfg",vrv::announcer::PanelConfig());
+            projected.emplace("vrv_fonttool.cfg",vrv::fonttool::PanelConfig());
             projected.emplace("vrv_killfeed.cfg",vrv::killfeed::PanelConfig());
             projected.emplace("vrv_hiteditor.cfg",vrv::hitmarker::EditorPanelConfig());
             targetBars.built=targetBars.seen=settings;
@@ -928,16 +970,27 @@ static void MountColours()
         IFace_Exec("vrv_colours.cfg");
         VrvLog("HUD colours: the next mission reads the player's (Runtime\\Colours)");
     } catch(const std::exception& failed) {VrvLog("HUD colours: the next mission has the game's own (%s)",failed.what());}
+    // The Font Tool's role lines (FontTool.h) only for the files this mount
+    // indexed: a font file the engine cannot find aborts the game.
+    try {
+        const auto colours=runtime/vrv::gameprefs::kCOLOUR_FOLDER;
+        const auto applied=vrv::fonts::ReadApplied(colours/vrv::fonts::kFOLDER);
+        const auto roles=vrv::fonts::Resolvable(applied,[](const std::string& name){return DoesFileExist(name.c_str())!=0;});
+        if(vrv::fonts::ReprojectFolder(colours,roles)) VrvLog("Fonts: the next mission's font lines made again (%d of the applied roles indexed)",
+            static_cast<int>(std::count(std::begin(roles.on),std::end(roles.on),true)));
+    } catch(const std::exception& failed) {VrvLog("Fonts: the font lines were not made again (%s)",failed.what());}
 }
 
 void ReleaseWorkshopRuntimeData()
 {
     runtimeUiPending=false;
+    if(GetCurWorld()==0)vrv::hitmarker::Release();
     if(!activeRuntimeSession) return;
     vrv::crosshair::ReleasePreview();
     DropHitmarker();
     DropKillfeed();
     DropDamageDirection();
+    DropFontTool();
     DropTargetBars();
     IFace_Deactivate("VrvEscapeRouter");
     if(DoesFileExist("vrv_runtime_source.cfg")) {

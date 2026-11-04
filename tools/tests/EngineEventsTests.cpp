@@ -3,6 +3,7 @@
 #include "EngineReticle.h"
 #include "MpiChatEnvelope.h"
 #include "EngineCommandCaption.h"
+#include "CombatEvents.h"
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
@@ -19,6 +20,19 @@ using PreDamageCallback=void (*)(int,Handle,const char*,DAMAGE&);
 using PostBulletInitCallback=void (*)(Handle,const Matrix&,const Vector&,int,float,const char*);
 using PostPickupPowerupCallback=void (*)(int,Handle,Handle);
 using ChatMessageSentCallback=void (*)(int,long,const char*);
+using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
+static VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
+static int deathCalls=0,deathVictim=0,deathKiller=0;
+static const unsigned char* sourceEntity=nullptr;
+static const unsigned char* __fastcall ResolveSource(Handle h){return h==99?sourceEntity:nullptr;}
+// The public handle resolver rejects a destroyed craft before the native
+// destruction dispatcher has finished reading its kill credit.
+[[maybe_unused]] static int GetWhoShotMe(Handle){return 0;}
+static const void* deathCreditObject=nullptr;
+static int __fastcall NativeWhoShotMe(const unsigned char* craft,void*) {
+    deathCreditObject=craft;return *reinterpret_cast<const int*>(craft+0x550);
+}
+static void Death(Handle victim,Handle killer){++deathCalls;deathVictim=victim;deathKiller=killer;__asm {xorps xmm0,xmm0}}
 enum {MAX_TEAMS=16,DLL_TEAM_SLOT_RECYCLER=1};
 struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
 static VtablePatch recyclerCanSelectPatch[4]={};
@@ -54,7 +68,7 @@ static void* paintedControl=nullptr;
 static unsigned char* fixtureCaption=nullptr;
 static unsigned char* fixtureHitmark=nullptr;
 static void* __stdcall FindCaption(const char* name,void*) {
-    if(!strcmp(name,"|VrvHitmark")||(!strncmp(name,"|VrvDamageDirection",19)||!strncmp(name,"|VrvDamageShade",15))) return fixtureHitmark;
+    if(!strcmp(name,"|VrvHitmark")||(!strncmp(name,"|VrvDamageDirection",19)||!strncmp(name,"|VrvDamageShade",15)||!strncmp(name,"|VrvDamageAim",13))) return fixtureHitmark;
     return !strcmp(name,"|CommandPanel.Command6.Item.Text")?fixtureCaption:nullptr;
 }
 static void __fastcall PaintCaption(void* self,void*,void*) {++nativePaints;paintedControl=self;}
@@ -88,13 +102,31 @@ static void Chat(int team,long turn,const char* text) {
     ++chatCalls;seenTeam=team;chatTurn=turn;strcpy_s(chatText,text);
 }
 #include "events_impl.inc"
+#define DLLAPI
+enum EjectKillRetCodes {DoEjectPilot,DoRespawnSafest,DLLHandled,DoGameOver};
+struct BailMission {EjectKillRetCodes result=DoEjectPilot;int calls=0;EjectKillRetCodes PlayerEjected(int){++calls;return result;}};
+static BailMission* Mission=nullptr;
+static int bailCalls=0,bailVictim=0;
+#include "bail_impl.inc"
 using Native=unsigned (__thiscall*)(void*,void*);
 int main() {
+    vrv::combat::BailHook()=[](int victim){++bailCalls;bailVictim=victim;};
+    BailMission bailMission;Mission=&bailMission;
+    for(auto result:{DoEjectPilot,DoRespawnSafest,DLLHandled,DoGameOver}){
+        bailMission.result=result;const int before=bailCalls;
+        Check(PlayerEjected(77)==result,"native bailout callback preserves every mission return code");
+        Check(bailCalls==before+(result==DoEjectPilot?1:0),"only accepted native ejection publishes cosmetic bailout");
+    }
+    Check(bailMission.calls==4&&bailVictim==77,"mission callback executes exactly once with its original victim");
+    world=1;bailMission.result=DoEjectPilot;const int beforeReplay=bailCalls;
+    Check(PlayerEjected(88)==DoEjectPilot&&bailCalls==beforeReplay,"prediction replay preserves native return without publishing bailout");
+    world=0;Mission=nullptr;Check(PlayerEjected(89)==DoEjectPilot&&bailVictim==89,"default native ejection policy also reaches its cosmetic observer");
+    vrv::combat::BailHook()=nullptr;Check(PlayerEjected(90)==DoEjectPilot,"no subscriber leaves native ejection functional");
     using namespace vrv::messages;
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
     eventImage=image;
     Check(image!=nullptr,"reserve relocated image");
-    for(DWORD page:{0U,0x152000U,0x156000U,0x174000U,0x1a4000U,0x1b1000U,0x23b000U,0x1bc000U,0x1c3000U,0x4b0000U,0x4ba000U,0x45d000U})
+    for(DWORD page:{0U,0x1f0000U,0x13c000U,0x152000U,0x156000U,0x174000U,0x1a4000U,0x1b1000U,0x23b000U,0x1bc000U,0x1c3000U,0x4b0000U,0x4ba000U,0x45d000U})
         Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit event fixture pages");
     auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
     auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
@@ -221,6 +253,44 @@ int main() {
     Check(bulletCalls==1 && seenHandle==37 && seenTeam==3,"firing notifies exactly the lockstep world with the real shooter");
     Check(seenPosition.x==12 && seenVelocity.z==200 && seenLifetime==8 && !std::strcmp(seenOdf,"bullet_test"),"bullet callback retains native shot context");
     Check(bulletHook.Remove(),"remove bullet observer");
+    auto* deathStart=image+0x13cdb0;
+    std::memset(deathStart,0x90,64);
+    const unsigned char deathBody[]={0x55,0x8b,0xec,0x53,0xb8,0xef,0xbe,0xad,0xde};
+    const unsigned char deathSite[]={0x8b,0xd9,0x83,0xbb,0x7c,4,0,0,0};
+    const unsigned char deathExit[]={0x5b,0x5d,0xc2,4,0};
+    std::memcpy(deathStart,deathBody,sizeof(deathBody));
+    std::memcpy(image+0x13cdc7,deathSite,sizeof(deathSite));
+    std::memcpy(image+0x13cdd0,deathExit,sizeof(deathExit));
+    vrv::engine185::EventHook deathHook;
+    Check(deathHook.Install(module,0x13cdc7,deathSite,sizeof(deathSite),UnpilotedDeathEvent),"install reviewed native unpiloted destruction boundary");
+    using NativeDeath=unsigned (__thiscall*)(void*,int);
+    const auto nativeDeath=reinterpret_cast<NativeDeath>(deathStart);unpilotedDeath=Death;
+    vrv::messages::Jump(image+0x156ad3,reinterpret_cast<void*>(&NativeWhoShotMe));
+    *reinterpret_cast<int*>(actor+0x550)=37;
+    for(world=0;world<3;++world){
+        const int before=deathCalls;
+        Check(nativeDeath(actor,0)==0xdeadbeef,"destruction observer preserves native integer return");
+        Check(deathCalls==before+(world==0?1:0),"unpiloted death is observed only in world zero");
+    }
+    Check(deathVictim==71&&deathKiller==37,"missing pilot branch supplies actual victim and native killer");
+    Check(deathCreditObject==actor,"native killer lookup receives the dying craft directly, without resolving its dead handle");
+    world=0;nativeDeath(actor,1);nativeDeath(actor,2);
+    Check(deathCalls==1,"snipe and ejection do not become an extra destruction");
+    *reinterpret_cast<int*>(actor+0x7f0)=1;nativeDeath(actor,0);
+    Check(deathCalls==1,"occupied craft keeps its existing native mission callback only");
+    *reinterpret_cast<int*>(actor+0x7f0)=0;unpilotedDeath=nullptr;nativeDeath(actor,0);
+    Check(deathCalls==1,"unsubscribed death observer is inert");
+    Check(deathHook.Remove()&&!std::memcmp(image+0x13cdc7,deathSite,sizeof(deathSite)),"death observer removal restores reviewed native bytes");
+    // Generic Entity handles include explosions which GetObjInfo excludes.
+    vrv::messages::Jump(image+0x1f0eb1,reinterpret_cast<void*>(&ResolveSource));
+    sourceEntity=actor;*reinterpret_cast<unsigned char**>(actor+0x400)=kind;
+    strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"xbmbxpl");char sourceName[64]={};
+    Check(Vrv185GetEntityOdf(99,sourceName,sizeof(sourceName))&&!strcmp(sourceName,"xbmbxpl"),"native generic damage Entity supplies the explosion ODF");
+    Check(!Vrv185GetEntityOdf(98,sourceName,sizeof(sourceName))&&!sourceName[0],"invalid source handle yields no stale ODF");
+    std::memset(kind+0x68,'x',64);
+    Check(!Vrv185GetEntityOdf(99,sourceName,sizeof(sourceName)),"unterminated source ODF is rejected");
+    strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"xbmbxpl");
+    Check(!Vrv185GetEntityOdf(99,sourceName,4),"short source output buffer cannot truncate into a different ODF");
     auto* pickupStart=image+0x1745c0;
     std::memset(pickupStart,0x90,80);
     // EBP+8 is the recipient, EBX is the powerup, EAX is the virtual
@@ -412,10 +482,11 @@ int main() {
         *reinterpret_cast<int*>(fixtureHitmark+0x14c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x150)==640,
         "actual reviewed native SetPosition updates current/default physical pixels with the x86 thiscall ABI");
     Check(!Vrv185IFaceSetPosition("|CommandPanel",900,640),"reticle position adapter cannot move unrelated HUD controls");
-    for(const char* edge:{"|VrvDamageDirection1T","|VrvDamageDirection12R","|VrvDamageDirection3B","|VrvDamageDirection4L","|VrvDamageShade1T","|VrvDamageShade12R","|VrvDamageShade3B","|VrvDamageShade4L"})
+    for(const char* edge:{"|VrvDamageDirection1T","|VrvDamageDirection12R","|VrvDamageDirection3B","|VrvDamageDirection4L","|VrvDamageShade1T","|VrvDamageShade12R","|VrvDamageShade3B","|VrvDamageShade4L","|VrvDamageAim1T","|VrvDamageAim12R","|VrvDamageAim3B","|VrvDamageAim4L"})
         Check(Vrv185IFaceSetPosition(edge,900,640),"production adapter moves each generated incoming-damage edge");
     for(const char* invalid:{"|VrvDamageDirection","|VrvDamageDirectionT","|VrvDamageDirection0T","|VrvDamageDirection1T.F0",
-        "|VrvDamageDirection1TExtra","|VrvDamageDirection1X","|VrvDamageDirection12345678901T","|VrvDamageShade","|VrvDamageShade0T","|VrvDamageShade1T.F0","|VrvDamageShade1X"})
+        "|VrvDamageDirection1TExtra","|VrvDamageDirection1X","|VrvDamageDirection12345678901T","|VrvDamageShade","|VrvDamageShade0T","|VrvDamageShade1T.F0","|VrvDamageShade1X",
+        "|VrvDamageAim","|VrvDamageAim0T","|VrvDamageAim1T.F0","|VrvDamageAim1X","|VrvDamageAim12345678901T"})
         Check(!Vrv185IFaceSetPosition(invalid,900,640),"incoming-damage adapter rejects unrelated or malformed names");
     VirtualFree(fixtureHitmark,0,MEM_RELEASE);fixtureHitmark=nullptr;
     VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);

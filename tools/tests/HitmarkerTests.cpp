@@ -153,6 +153,10 @@ int main()
 		Check(TargetOf(false,false,true,cls)==kSERVICE,"service vehicles share a separate category across races");
 	Check(TargetOf(false,false,true,"CLASS_HOVER")==kCOMBAT,"remaining combat craft include tanks and scouts");
 	Check(TargetOf(false,false,false,nullptr)==kOTHER,"other damageable objects have a separate switch");
+	// T-635: the death callback can already report craft=0 for a service truck.
+	for(const char *cls : {"CLASS_SERVICE","CLASS_SERVICEH","CLASS_SCAVENGER","CLASS_CONSTRUCTIONRIG"})
+		Check(TargetOf(false,false,false,cls)==kSERVICE,"a service truck without a live craft flag is still a service target");
+	Check(TargetOf(false,false,false,"CLASS_HOVER")==kOTHER,"a dead combat craft does not become a combat target on the class alone");
 	for(int i=0;i<kTARGET_COUNT;++i) Check(s.targets[i],"all target categories stay on by default");
 	Settings filtered=s;filtered.targets[kPILOT]=false;
 	Check(!Same(s,filtered),"a changed target filter is a real settings change");

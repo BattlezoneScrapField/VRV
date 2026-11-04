@@ -32,6 +32,38 @@ skirmish copies from the player's own installed data.
 
 ## Checks
 
+### The complete suite
+
+`tools/Test-TacticalOrders.ps1` runs every check script (CI and SAIPEN's
+declared suite). Each script runs in its own PowerShell process, up to the
+number of logical processors at a time, longest first by the last run's times
+(`build/test-suite/times.json`). The MSVC environment is loaded once; the
+scripts' `VCVARS` points to a shim that keeps it. The first failing script
+stops the run, and its output is printed last. Every script's own debug and
+release builds and checks are unchanged. Options:
+
+| Option | What it does |
+|---|---|
+| `-NoFailFast` | run everything and print every failure |
+| `-Serial` | one script at a time, the old order |
+| `-Only <script>` | just the named scripts (`Test-Terrain.ps1`) |
+| `-List` | the scripts whose inputs changed since the last green run, then stop |
+| `-Affected` | run only those scripts |
+
+A script's inputs are the files it or its fixtures name, followed through
+`#include` (`build/test-suite/stamp.json`, written by a green run). Scripts
+that read whole folders (package, maps, catalogue) always count as affected.
+Before a long run, use `-List` / `-Affected`. A fixture that cuts a function
+out of `DllBase.cpp` or counts a table's rows fails on the first changed name.
+
+Times (T-651, 16 logical processors): one at a time 982 s; in parallel about
+2-3 min. `Test-Terrain.ps1` reads every version 5 `.ter` of the game and the
+Workshop (969 files, 15 GB) in up to 8 lists at once, each copy checked once.
+`Test-PackageData.ps1` runs as two entries, `-Builder release` and
+`-Builder native`. A script that writes a file under `vrv/` must leave an
+unchanged file alone (`Get-GamePrefs.py`): other scripts may be reading it.
+A green run writes nothing else there.
+
 ### Native command ABI
 
 `build.cmd` runs `tools/Test-EngineCommandInput.ps1` before compiling any DLL.

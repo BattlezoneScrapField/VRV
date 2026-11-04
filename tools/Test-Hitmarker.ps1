@@ -20,9 +20,12 @@ try {
     $implementation+=$utils.Substring($start,$end-$start)+"`r`n"
     if(-not $text.Contains('void ObserveOrdnance(')) {$implementation+='void ObserveOrdnance(int,int,const char*) {}'+"`r`n"}
 
-    foreach($signature in @('bool PrepareStyle(', 'void Rebuild()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
+    foreach($signature in @('bool PrepareStyle(', 'void Rebuild()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void StopSounds()', 'bool SoundPlayback(', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveShieldDamage(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
         $start=if($signature -eq 'void Rebuild()'){$text.LastIndexOf($signature)}else{$text.IndexOf($signature)}
         if($start -lt 0) {
+            if($signature -eq 'void StopSounds()'){$implementation+='void StopSounds() {}'+"`r`n";continue}
+            if($signature -eq 'bool SoundPlayback('){continue}
+            if($signature -eq 'void ObserveShieldDamage('){$implementation+='void ObserveShieldDamage(int,int,float,int) {}'+"`r`n";continue}
             if($signature -in @('State::Weapon WeaponForOrdnance(', 'State::Weapon WeaponAtDamage(', 'void ObserveOrdnance(')) {continue}
             throw "Hitmarker host method not found: $signature"
         }
@@ -40,7 +43,7 @@ try {
         $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
     }
-    foreach ($fixtureName in @('HitmarkerTests.cpp','HitmarkerHostTests.cpp','HitmarkerEditorTests.cpp')) {
+    foreach ($fixtureName in @('HitmarkerTests.cpp','HitmarkerSoundTests.cpp','HitmarkerHostTests.cpp','HitmarkerEditorTests.cpp')) {
     $fixture=Join-Path $PSScriptRoot "tests/$fixtureName"
     $exe=Join-Path $work 'hitmarker.exe';$runner=Join-Path $work 'build.cmd'
     foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {

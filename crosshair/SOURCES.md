@@ -1,7 +1,7 @@
 # Crosshair packs: sources
 
 Editable sources of the crosshair packs VRV carries (T-499, T-498). Each
-pack is a folder of PNGs, one for each of the game's reticles (`ir_cann` ...
+pack is a folder of PNGs, one for each of the game's reticles (`ir_cann` ... 
 `sr_rcksp`, `src\shared\Crosshair.h` kRETICLES), each a 512 x 512 sheet of
 4 x 4 frames as the game's own (`bz2r_res\baked\HUD\reticles`). Edit a PNG,
 run `tools\New-CrosshairPack.ps1` and the pack's files in

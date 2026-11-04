@@ -16,6 +16,7 @@
 #include "ProfilePath.h"
 #include "WorkshopBootstrap.h"
 #include "RuntimeSession.h"
+#include "GamePrefsHost.h"
 #include "VrvLog.h"
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -134,6 +135,7 @@ std::string Describe(const Tint &t);
 // tint in this session.
 void ApplyRadar(const Tint &t)
 {
+	if(vrv::gameprefs::RadarColoursOwned()) return;
 	static bool wrote = false;
 	if(Plain(t) && !wrote) return;
 	uint8_t r = 75, g = 75, b = 75; // gameprefs.Play_CockpitRadarColorR/G/B
@@ -428,6 +430,20 @@ bool MakePreview(int pack, const Tint (&tint)[kTINT_TARGETS], int cursorSource)
 	s.previewCursorSide = withCursor ? cursor.w : 0;
 	return true;
 }
+// Only one stream is active: a layer mounted after the preview (Killfeed,
+// hitmarkers, the radar preview) hides its files, and Exec of a file not found
+// aborts the game (T-653). The preview's stream goes first.
+bool UsePreviewStream(const char *name)
+{
+	State &s = Current();
+	if(!s.preview || s.previewStream.empty()) return PreviewFailed("no preview stream");
+	if(!ExecRuntimeCfg("ConfigureFileSystem() { SetActiveStream(\"" + s.previewStream + "\"); }") || !DoesFileExist(name))
+	{
+		DropPreview();
+		return PreviewFailed("its files are not found");
+	}
+	return true;
+}
 // A mounted cfg's bytes replaced in place: the VFS may keep a handle open to
 // it, as to WorkshopBootstrap's mount files, and indexed its length.
 bool Rewrite(const char *name, const std::string &text)
@@ -460,7 +476,7 @@ void PatchPage()
 		++patched;
 	}
 	if(patched != kRETICLE_COUNT) { PreviewFailed("the page's Now row was not found"); return; }
-	if(!Rewrite(kPAGE_CFG, text)) return;
+	if(!Rewrite(kPAGE_CFG, text) || !UsePreviewStream(kPAGE_CFG)) return;
 	// The engine's CFG loader has no ConfigureControl primitive: the page is
 	// made again under its name, menu-scaled as bzescape.cfg made it, the old
 	// one hidden first (a remade window is a new one, the old stays drawn).
@@ -489,7 +505,7 @@ bool ShowPreview(int pack, int size)
 		kPREVIEW_WINDOW, kBOXES_X + kBOXES_W / 2 - kPAGE_W / 2, (2 * kBOXES_Y + kBOXES_H - kPAGE_H + 1) / 2, kBOXES_W, kBOXES_H,
 		now.x, now.y, now.units, now.units, PreviewName(-1, 0).c_str(), now.texels, now.texels,
 		after.x, after.y, after.units, after.units, PreviewName(pack, size).c_str(), after.texels, after.texels, line);
-	if(!Rewrite(kPREVIEW_CFG, text)) return false;
+	if(!Rewrite(kPREVIEW_CFG, text) || !UsePreviewStream(kPREVIEW_CFG)) return false;
 	IFace_Deactivate(kPREVIEW_WINDOW);
 	IFace_ExecScaled(kPREVIEW_CFG, true);
 	IFace_Activate(kPREVIEW_WINDOW);
@@ -518,7 +534,7 @@ void ShowSize(int pack, int size, const Tint (&tint)[kTINT_TARGETS], int cursorS
 	RuntimeClientSize(w, h);
 	if(s.previewPack != pack || s.previewSize != size || s.previewW != w || s.previewH != h)
 	{
-		if(!ShowPreview(pack, size)) return;
+		if(!ShowPreview(pack, size)) { if(!s.preview) s.previewBroken = pack; return; } // files gone: not made again each tick
 		const std::string nowLabel = "Minigun - Now: " + std::to_string(Percent(s.started.size)) + "%";
 		const std::string afterLabel = "After: " + std::to_string(Percent(size)) + "% (next start)";
 		IFace_SetString("vrv.crosshair.nowlabel", nowLabel.c_str());
@@ -551,6 +567,27 @@ std::string ReticleStyle()
 		std::to_string(t.saturation) + ":" + std::to_string(t.light);
 }
 
+// Read the same sheet as the native resource search, including installed
+// addons. Own generated/resized sheets are recognized to avoid tinting twice;
+// explicit built-in packs continue to use their lossless original sources.
+bool InstalledReticle(const std::string& name,Picture& out)
+{
+    out=Picture();
+    if(name.empty()||name.size()>8||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)return false;
+    const auto file=name+".dds";size_t size=0;
+    if(!DoesFileExist(file.c_str()))return false;
+    LoadFile(file.c_str(),nullptr,size);
+    if(size<128||size>16*1024*1024)return false;
+    std::string bytes(size,'\0');const size_t capacity=size;
+    if(!LoadFile(file.c_str(),&bytes[0],size)||size>capacity)return false;
+    bytes.resize(size);if(bytes.size()<128||bytes.compare(0,4,"DDS "))return false;
+    uint32_t width=0,height=0;std::memcpy(&height,bytes.data()+12,4);std::memcpy(&width,bytes.data()+16,4);
+    if(!width||!height||width>2048||height>2048)return false;
+    Made own;
+    if(ParseMade(ReadAll(Folder()/kMADE_FILE),own)&&bytes==ReadAll(Folder()/file))return false;
+    return DecodeDds(bytes,out);
+}
+
 bool ReticleSheet(const std::string& name,Picture& out)
 {
 	out = Picture();
@@ -558,11 +595,13 @@ bool ReticleSheet(const std::string& name,Picture& out)
 	if(!s.loaded) return false;
 	for(int r = 0; r < kRETICLE_COUNT; ++r) if(name == kRETICLES[r])
 	{
-		if(!Source(s.pack, r, out)) return false;
+        if(!Carries(s.pack,r)&&InstalledReticle(name,out)) {Colour(out,s.tint[kTINT_RETICLES]);return true;}
+        if(!Source(s.pack, r, out)) return false;
 		Colour(out, s.tint[kTINT_RETICLES]);
 		return true;
 	}
-	return false;
+    if(!InstalledReticle(name,out))return false;
+    Colour(out,s.tint[kTINT_RETICLES]);return true;
 }
 
 void Update()

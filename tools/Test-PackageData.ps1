@@ -130,14 +130,17 @@ try {
 				try { & (Join-Path $work 'tools/New-ShellBuildLabel.ps1') -Version $version -ItemId '1234567890' -DataDir $invalid -TestTag 'bad";Cmd("quit");' } catch {$rejected=$true}
 				Assert ($rejected -and -not (Test-Path -LiteralPath $invalid)) 'Unsafe test metadata must be rejected before creating output.'
 				Assert (-not(Test-Path -LiteralPath (Join-Path $outputRoot 'VRV Setup'))) 'Native item retained an external setup.'
-				foreach($suffix in @('.ps1','.cmd','.bat','.exe')) {
-					$injected=Join-Path $outputRoot ('VRV Documents/unwanted'+$suffix)
-					Write-Fixture $injected 'fixture unwanted setup file'
-					try {
-						& (Join-Path $work 'tools/Test-Publishable.ps1') -Path $outputRoot -NativeWorkshop *> $null
-						Assert ($LASTEXITCODE -eq 1) "Native content validation accepted an external $suffix file."
-					} finally {Remove-Item -LiteralPath $injected}
-				}
+				# One scan of the real item with all four planted (T-651: it was four
+				# scans): each must be reported by name.
+				$suffixes=@('.ps1','.cmd','.bat','.exe')
+				$injected=@(foreach($suffix in $suffixes) { $at=Join-Path $outputRoot ('VRV Documents/unwanted'+$suffix); Write-Fixture $at 'fixture unwanted setup file'; $at })
+				try {
+					$report=& (Join-Path $work 'tools/Test-Publishable.ps1') -Path $outputRoot -NativeWorkshop *>&1 | Out-String
+					Assert ($LASTEXITCODE -eq 1) 'Native content validation accepted external setup files.'
+					foreach($suffix in $suffixes) {
+						Assert ($report.Contains('unwanted'+$suffix+': external setup or executable script is forbidden')) "Native content validation accepted an external $suffix file."
+					}
+				} finally {foreach($at in $injected) {Remove-Item -LiteralPath $at}}
 				Assert (@(Get-ChildItem -LiteralPath $outputRoot -Recurse -File | Where-Object Extension -in @('.cmd','.ps1','.exe')).Count -eq 0) 'Native item contains executable setup/generator files.'
 				$startupMaps=@(Get-ChildItem -LiteralPath $dataRoot -Recurse -File -Filter '*.bzn')
 				# Owned missions only: the empty startup and menu-trip missions and Map Creator's

@@ -52,9 +52,11 @@ int main(int argc,char **argv){
         {"sat.qpath",&Settings::queuePath,0,1,1},{"sat.panspd",&Settings::panSpeedPct,25,300,100},
         {"sat.accel",&Settings::accelPct,0,200,100},{"sat.edgepx",&Settings::edgePx,2,96,24},
         {"sat.dragsens",&Settings::dragSensPct,25,300,100},{"sat.dragpx",&Settings::dragStartPx,2,32,6},
-        {"sat.zoomspd",&Settings::zoomSpeedPct,25,300,100},{"sat.smooth",&Settings::smoothPct,0,200,80}
+        {"sat.zoomspd",&Settings::zoomSpeedPct,25,300,100},{"sat.smooth",&Settings::smoothPct,0,200,80},
+        {"sat.fog",&Settings::fog,0,1,0},{"sat.dist",&Settings::fogDistance,700,2000,1000},
+        {"sat.mapframe",&Settings::mapFrame,0,1,1}
     };
-    Check(sizeof(fields)/sizeof(fields[0])==14,"all fourteen advertised settings are in the matrix");
+    Check(sizeof(fields)/sizeof(fields[0])==17,"all seventeen advertised settings are in the matrix");
     state.prefReader=ReadLive;
     for(const auto &f:fields){
         const int line=vrv::gameprefs::LineOf(f.key);

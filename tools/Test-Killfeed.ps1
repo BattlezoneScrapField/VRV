@@ -1,6 +1,8 @@
 [CmdletBinding()]
-param([string]$HostSource,[string]$UiSource,[string]$CoreSource,
+param([string]$HostSource,[string]$UiSource,[string]$CoreSource,[string]$DeathSource,
     [ValidateSet('All','Debug','Release')][string]$Configuration='All',
+    # Host: only the production host fixture (KillfeedHostTests.cpp), e.g. against older sources.
+    [ValidateSet('All','Host')][string]$Suite='All',
     [string]$Game=$(if($env:BZCC_DIR){$env:BZCC_DIR}else{'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R'}))
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
@@ -8,8 +10,24 @@ $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-killfeed-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    # Verify the baked source samples against the owner's unchanged PNG.
+    Add-Type -AssemblyName System.Drawing
+    $deathAsset=Join-Path $repo 'media/dead1.png'
+    $deathHeader=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/KillfeedDeath.h'))
+    $deathBody=[regex]::Match($deathHeader,'(?s)DeathIntensity\[32\*16\]=\{(.*?)\};').Groups[1].Value
+    $deathBytes=@([regex]::Matches($deathBody,'0x[0-9a-fA-F]{2}')|ForEach-Object {[Convert]::ToByte($_.Value.Substring(2),16)})
+    $deathImage=[Drawing.Bitmap]::FromFile($deathAsset)
+    try {
+        if($deathImage.Width -ne 32 -or $deathImage.Height -ne 16 -or $deathBytes.Count -ne 512){throw 'Death skull source dimensions differ'}
+        for($y=0;$y -lt 16;$y++){for($x=0;$x -lt 32;$x++){$pixel=$deathImage.GetPixel($x,$y);if($pixel.R -ne $deathBytes[$y*32+$x] -or $pixel.R -ne $pixel.G -or $pixel.R -ne $pixel.B){throw 'Baked death skull differs from supplied source pixels'}}}
+        $deathHasher=[Security.Cryptography.SHA256]::Create()
+        try {$deathHash=([BitConverter]::ToString($deathHasher.ComputeHash([IO.File]::ReadAllBytes($deathAsset)))).Replace('-','').ToLowerInvariant()}
+        finally {$deathHasher.Dispose()}
+        if(-not $deathHeader.Contains($deathHash)){throw 'Death skull source receipt hash differs'}
+    }finally{$deathImage.Dispose()}
+    Write-Output 'PASS: all 512 supplied death skull pixels match the untouched PNG'
     $hostPath=if($HostSource){(Resolve-Path -LiteralPath $HostSource).Path}else{Join-Path $repo 'src/shared/KillfeedHost.cpp'}
-    foreach($header in @(@('KillfeedUi.h',$UiSource),@('Killfeed.h',$CoreSource))){
+    foreach($header in @(@('KillfeedUi.h',$UiSource),@('Killfeed.h',$CoreSource),@('KillfeedDeath.h',$DeathSource))){
         $source=if($header[1]){(Resolve-Path -LiteralPath $header[1]).Path}else{Join-Path $repo ('src/shared/'+$header[0])}
         Copy-Item -LiteralPath $source -Destination (Join-Path $work $header[0])
     }
@@ -39,7 +57,8 @@ try {
         for($i=0;$i -lt $expected.Count;$i++){if($bytes[$offset+$i] -ne $expected[$i]){throw "Native Killfeed image body differs at byte $i"}}
         Write-Output 'PASS: all 2049 native image draw bytes match the public185 capture'
     }else{Write-Output 'NOT RUN: native image capture comparison (capture absent)'}
-    foreach($fixture in @('KillfeedImageNativeTests.cpp','KillfeedTests.cpp','KillfeedHostTests.cpp')) {
+    $fixtures=if($Suite -eq 'Host'){@('KillfeedHostTests.cpp')}else{@('KillfeedImageNativeTests.cpp','KillfeedTests.cpp','KillfeedHostTests.cpp')}
+    foreach($fixture in $fixtures) {
         $configFlags=switch($Configuration){'Debug'{@('/Od /MTd /D _DEBUG')}'Release'{@('/O2 /Oy- /MT /D NDEBUG')}default{@('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')}}
         foreach($flags in $configFlags){
             $exe=Join-Path $work 'killfeed.exe';$runner=Join-Path $work 'build.cmd'

@@ -3,6 +3,24 @@
 These are VRV's additions to the stock game and VSR: tactical defense,
 field medics, pool jobs, reactive travel and automatic unit management.
 
+Radar colours are under **Ctrl+. > HUD colours > Radar colours >>** (also
+the **Radar** tab). Lines and the full sprite, including its background,
+have separate Standard/Grey/BZ1/Gold/Red/Cyan/Ice presets, Off/Hue/Colorize,
+hue, saturation and light. Lines apply live; the full sprite requires a game
+restart, as the page states. Sliders save on release and refresh the line
+colour and texture previews. Existing Crosshair-page radar tints are preserved;
+that page now directs radar editing to HUD colours. Reticle, cursor and team
+blip colours remain independent.
+
+**Grid density** on the same Radar page changes the terrain wireframe live:
+Sparse (50%), Standard (100%, the original renderer) or Dense (200%). It is
+saved with the other personal settings; resetting that row restores Standard
+without changing either colour layer. Range, terrain heights, contacts and
+team blips keep their existing behavior. Very large ranges use the standard
+grid to stay within the renderer's geometry limit. The line preview follows
+the effective grid density. An unsupported renderer reports that the saved
+choice could not be applied.
+
 Defend can keep fighting nearby enemy buildings when enough healthy, supplied
 combat craft are together. Immediate base defense and repair still take priority;
 medics and distant allies do not authorize an assault on a protected base.
@@ -30,7 +48,7 @@ here, and `Test-EscapeMenu` checks that both lists match.
 | **Ctrl+.** | HUD layout panel with **Hotkeys by mode >>**: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings, and **Satellite** RTS controls. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
 | **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games |
 | **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
-| **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). | IA and MPI |
+| **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue on release; a press that moves no further than **Drag start px** stays a click, a longer drag is the Shift selection box (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). Each queued leg is drawn along the route the unit will really drive (the engine's own path around obstacles). | IA and MPI |
 | **Ctrl+1..0** | In Satellite View: assign RTS control group (`Ctrl+Shift+1..0` appends) without overwriting native `F1..F10` factory squads; **1..0** recalls when the command menu is closed, and double-tapping **1..0** centers the Satellite camera. | All games |
 | **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key; exit from Satellite even when the command panel is open. Logout also restores the previous view after a sessionless entry. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
@@ -51,6 +69,18 @@ here, and `Test-EscapeMenu` checks that both lists match.
 "Local games" are Instant Action and MPI with networking off.
 
 **Ctrl+. > Camera view** also appears in the main menu's matching settings.
+Satellite starts with the **45deg** view, **Smoothing Off**, **Sat. fog Off**
+and a 1000 m **Sat. range** (700–2000 m); values you saved stay. Fog Off
+clears the map's fog out to the range, fog On keeps the map's own fog; both
+apply only in Satellite and the map's sky comes back when you leave. In every
+Satellite view but Game the minimap turns with the camera (heading up; 45deg
+shows a diamond) and moves in until its tip touches the screen edge;
+**Sat. map frame** (On by default) draws the black frame turned with it. The
+map takes clicks only inside its original square. In both
+modern profiles the units you order (left click, Space or a command-menu
+number) stay selected; Tab, Esc, a selection box, another click on a unit and
+the right button (the native Cancel) still change the selection. Classic
+keeps the stock deselect.
 **Smoothing Off** removes VRV movement and angle glide; On uses the saved **Move
 smooth %** and **Angle smooth %** amounts. Drag the numeric sliders to compare
 the result live. Release, close or change pages to save the final value.
@@ -267,7 +297,7 @@ changes apply at once, and "<< Play Options" goes back.
 | **New units start on their own** | A unit you build, and every craft of your starting force but the scavengers (they go by themselves), starts its job: scavengers Find Pool, service trucks Heal All, turrets the job set by **New turrets**, combat craft **Secure Pools** by default, or **Defend** / **Hunt** by choice. Artillery can Secure Pools; under Hunt it retains Defend. **Off**: as in the stock game. |
 | **New turrets** | The job a turret you build starts: **Secure Pools** by default (the Secure Pools tactics chosen below), **Defend** (a perimeter station at the next Turret Defend Deepness), or **Defend Pools**. A turret that cannot take Defend (no recycler or factory) or Secure Pools starts Defend Pools. Off under New units leaves new turrets as the game made them. |
 | **New units join the group of their own type** | A unit gets its initial group once. MPI starting mobile combat craft share a battle group, up to ten members; extra craft open another. Starting turrets, Service trucks and scavengers each have separate groups. IA starts and later production use the type preference. Your later group changes are kept. When visible slots run out, combat units share only combat groups, and support units share only support groups, with up to ten members each. A free seat in the other category never causes mixing. Inaccessible teammate slots are recovered. Teamplay squads use F2-F6; FFA uses F2-F10. Scrap and technology requirements still apply. |
-| **Auto Target: lock nearest enemy in combat** | On (default) / Off: while you have no live hostile target locked, your craft locks onto the nearest visible enemy combat or economy unit within 180 m, preferring targets in front of your aim and whoever is shooting you. |
+| **Auto Target: lock the enemy fighting most** | On (default) / Off: while you have no live hostile target locked, your craft locks onto the visible enemy within 180 m that fights most right now: whoever hit you in the last 4 s first, then whoever hit your side or allies (more hits first), aims at you or is under fire. Combat units (fighters, artillery, turret tanks, turrets) come before support craft (scavengers, service trucks, constructors, a moving recycler); among equals the nearest one in front of your aim. |
 | **AutoBuild when your scrap is full** | Pick one button: a recycler item or a factory item (the names are your race's, e.g. Factory 3 Tank). Whenever your scrap reaches its limit (Cap), the producer is idle and your team has the unit's prerequisite buildings, it builds that unit itself (falling back down `buildItemN..1` to the strongest available combat unit if the selected item's tech is not ready yet), and if your team has zero live mobile scavengers the recycler immediately builds one as soon as you have the scrap for it. **Off**: nothing. |
 | **Units on these jobs report on the radio** | Off (default): the units VRV gives orders to (combat craft, turrets, artillery, service trucks, scavengers; every race) do their jobs without a word, and VRV gives fewer orders (Defend guards and pickets take their place once instead of patrolling, idle scavengers at home try to scavenge every 120 s instead of 30 s). Your own orders are always answered over the 2D radio, as in the game, and so is the kill of a target you sent them after. On: they also report VRV's orders, and the patrols are back. |
 

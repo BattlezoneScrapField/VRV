@@ -1,0 +1,9 @@
+// Editor test weapon. No Armory, AI loadout or production-list entry.
+[WeaponClass]
+classLabel = "gmortar"
+altName = "vrv_gbmbmort"
+ordName = "vrv_bmbmort"
+wpnName = "Bomber-Mortar"
+wpnCategory = "MORT"
+wpnReticle = "gmortar"
+

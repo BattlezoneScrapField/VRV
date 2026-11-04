@@ -58,6 +58,10 @@ constexpr DWORD kRvaTerrainMaxX         = 0x483de0;
 constexpr DWORD kRvaTerrainMinX         = 0x483de4;
 constexpr DWORD kRvaCmdLClick           = 0x48d990;
 constexpr DWORD kRvaCmdRClick           = 0x48d991;
+// Reticle::Process (0x1b1927) records the LMB press point here on cmd_lclick
+// and opens the box once the held span exceeds 100 px²; X < 0 disables it.
+constexpr DWORD kRvaBoxStartX           = 0x476ca8; // float, client px
+constexpr DWORD kRvaBoxStartY           = 0x476cac;
 constexpr DWORD kRvaCommandMenuMode     = 0x48ed70;
 constexpr DWORD kRvaActiveTerminal      = 0x4b0e24; // Handle[world]: the logged-in terminal, 0 when none
 constexpr DWORD kRvaSelectionDirty      = 0x4a3f19;
@@ -257,10 +261,15 @@ struct MidFunctionObserver6 {
 };
 
 struct OverlayUnitPath {
+    struct Route {
+        unsigned char count = 0;
+        Vec3          points[kOverlayRoutePoints] = {};
+    };
     int          unit      = 0;
     int          count     = 0;
     UnitRole     role      = UNIT_COMBAT;
     WaypointNode nodes[16] = {};
+    Route        routes[16] = {};
 };
 
 struct RuntimeHostState {
@@ -278,6 +287,8 @@ struct RuntimeHostState {
     SelectionController  selection;
     CameraState          camera;
     bool                 camSynced        = false;
+    Vec3                 lastFocus        = {}; // the focus VRV left in the engine last frame
+    bool                 lastFocusValid   = false;
     bool                 viewInitialized  = false;
     Settings             appliedView;
     unsigned             blockedOrbit = 0;
@@ -291,6 +302,9 @@ struct RuntimeHostState {
     bool                 prevRmbDown          = false;
     bool                 prevMmbDown          = false;
     bool                 prevEscDown          = false;
+    ShiftClickGesture    shiftClick;
+    HostOrderRequest     shiftClickReq        = {};
+    SelectionKeeper      keeper;
 
     std::mutex           reqMutex;
     HostOrderRequest     requests[16]     = {};
@@ -315,10 +329,13 @@ struct RuntimeHostState {
 
     void SuspendCameraInput() {
         mouseDrag.Reset();
+        shiftClick.Reset();
+        keeper.Disarm();
         pendingRmbClickOrder = false;
         pendingRmbShift = false;
         pendingRmbAlt = false;
         camSynced = false;
+        lastFocusValid = false;
         wheelNotchQ120.store(0, std::memory_order_relaxed);
     }
 };
@@ -412,6 +429,9 @@ Settings ReadLiveSettings() {
     s.dragStartPx  = static_cast<int>(std::lround(QueryPref("sat.dragpx", 6.0f)));
     s.zoomSpeedPct = static_cast<int>(std::lround(QueryPref("sat.zoomspd", 100.0f)));
     s.smoothPct    = static_cast<int>(std::lround(QueryPref("sat.smooth", 100.0f)));
+    s.fog          = static_cast<int>(std::lround(QueryPref("sat.fog", 0.0f)));
+    s.fogDistance  = static_cast<int>(std::lround(QueryPref("sat.dist", 1000.0f)));
+    s.mapFrame     = static_cast<int>(std::lround(QueryPref("sat.mapframe", 1.0f)));
     for (const auto &row : kViewFields) {
         const float v = QueryPref(row.key, static_cast<float>(s.*(row.member)));
         if (std::isfinite(v)) s.*(row.member) = static_cast<int>(std::lround(ClampFloat(v, -8192.0f, 8192.0f)));
@@ -578,27 +598,65 @@ bool CameraCursorOverUi(unsigned char *image) {
     return hovered && hovered != root;
 }
 
-bool CursorOver3DWorld(unsigned char *image) {
-    if (!image) return false;
-    const auto *curUser = *reinterpret_cast<const unsigned char *const *>(image + kRvaCurUser);
-    if (!curUser || !vrv::messages::Readable(curUser, 0x84)) return false;
-    const int hitValid = *reinterpret_cast<const int *>(curUser + 0x70);
-    const void *hitPtr = *reinterpret_cast<const void *const *>(curUser + 0x7c);
-    return hitValid != 0 && hitPtr != nullptr;
+// The engine's terrain pick (kRvaTerrainHitValid/Pos) is valid while the
+// cursor hovers the world, but reads 0 on the turns a mouse button goes down
+// (T-616, in-game probe: valid 0 with the button held, the position still the
+// hovered ground). The last valid pick, taken at the same cursor pixel with
+// the camera focus unchanged, stands in for those turns.
+struct CursorHitCache {
+    int    x = 0, y = 0;
+    Vec3   focus = {};
+    Vec3   pos = {};
+    double at = -1.0;
+};
+
+CursorHitCache &LastCursorHit() {
+    static CursorHitCache cache;
+    return cache;
 }
 
+void NoteCursorHit(unsigned char *image) {
+    if (!image || *reinterpret_cast<const std::uint8_t *>(image + kRvaTerrainHitValid) == 0) return;
+    const float *tp = reinterpret_cast<const float *>(image + kRvaTerrainHitPos);
+    if (!std::isfinite(tp[0]) || !std::isfinite(tp[1]) || !std::isfinite(tp[2])) return;
+    CursorHitCache &c = LastCursorHit();
+    c.x = *reinterpret_cast<const int *>(image + kRvaCursorX);
+    c.y = *reinterpret_cast<const int *>(image + kRvaCursorY);
+    c.focus = *reinterpret_cast<const Vec3 *>(image + kRvaFocusSmooth);
+    c.pos = { tp[0], tp[1], tp[2] };
+    c.at = NowSeconds();
+}
+
+bool CachedCursorHit(unsigned char *image, Vec3 &outGround) {
+    const CursorHitCache &c = LastCursorHit();
+    if (c.at < 0.0 || NowSeconds() - c.at > 0.25) return false;
+    if (c.x != *reinterpret_cast<const int *>(image + kRvaCursorX) ||
+        c.y != *reinterpret_cast<const int *>(image + kRvaCursorY)) return false;
+    const Vec3 focus = *reinterpret_cast<const Vec3 *>(image + kRvaFocusSmooth);
+    const float dx = focus.x - c.focus.x, dz = focus.z - c.focus.z;
+    if (!(dx * dx + dz * dz <= 0.25f)) return false;
+    outGround = c.pos;
+    return true;
+}
+
+// Ground or unit under the Satellite cursor. CurUser +0x70 is not a "cursor
+// over the world" flag (0 over open terrain in game, T-616): gating on it
+// sent every Shift+click, RMB and grid order to the native handler. The gate
+// is the native UI hover/capture/modal test.
 bool ReadCursorGroundOrTarget(unsigned char *image, Vec3 &outGround, int &outHandle) {
     outGround = {};
     outHandle = 0;
-    if (!image || !CursorOver3DWorld(image)) return false;
+    if (!image || CameraCursorOverUi(image)) return false;
     outHandle = *reinterpret_cast<const int *>(image + kRvaPointedHandle);
     if (*reinterpret_cast<const std::uint8_t *>(image + kRvaTerrainHitValid) != 0) {
         const float *tp = reinterpret_cast<const float *>(image + kRvaTerrainHitPos);
         outGround = { tp[0], tp[1], tp[2] };
         return true;
     }
+    if (CachedCursorHit(image, outGround)) return true;
     const auto *curUser = *reinterpret_cast<const unsigned char *const *>(image + kRvaCurUser);
-    const float *hp = *reinterpret_cast<const float *const *>(curUser + 0x7c);
+    const float *hp = curUser && vrv::messages::Readable(curUser, 0x84)
+        ? *reinterpret_cast<const float *const *>(curUser + 0x7c) : nullptr;
     if (hp && vrv::messages::Readable(hp, 12)) {
         outGround = { hp[0], hp[1], hp[2] };
         return true;
@@ -1090,6 +1148,16 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
         h.camera.wasdHoldSec  = 0.0f;
         h.camSynced = true;
     }
+    // A native jump between frames (a click on the minimap, T-645: 0x117bdc writes
+    // the focus target and smooth) moved the focus VRV left there: follow it
+    // instead of writing the old focus back.
+    if (h.lastFocusValid && cfg.EffectiveCameraPan()) {
+        const float jx = engTarget[0] - h.lastFocus.x, jz = engTarget[2] - h.lastFocus.z;
+        if (jx * jx + jz * jz > 1.0f) {
+            h.camera.target   = { engTarget[0], engTarget[1], engTarget[2] };
+            h.camera.smoothed = { engSmooth[0], engSmooth[1], engSmooth[2] };
+        }
+    }
     const float dt = CameraFrameDt(image);
     NativeCameraScope native(h, cfg, bounds, dt, inputOwned);
     h.camera.yaw   = *reinterpret_cast<const float *>(image + kRvaYawSmooth);
@@ -1220,6 +1288,29 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
         *engHTgt = h.camera.heightTarget;
         *engZTgt = h.camera.zoomTarget;
     }
+    h.lastFocus = { engTarget[0], engTarget[1], engTarget[2] };
+    h.lastFocusValid = cfg.EffectiveCameraPan();
+}
+
+// A left press VRV handles itself must not leave the native box armed with
+// the start point of an earlier click: the hold would then span from there
+// and replace the selection (T-643).
+void ConsumeLeftClick(unsigned char *image) {
+    *(image + kRvaCmdLClick) = 0;
+    *reinterpret_cast<float *>(image + kRvaBoxStartX) = -1.0f;
+    *reinterpret_cast<float *>(image + kRvaBoxStartY) = -1.0f;
+}
+
+// T-643: put back the units the engine deselected after an order.
+void RestoreKeptSelection(RuntimeHostState &h, unsigned char *image, int localTeam) {
+    int keep[SelectionKeeper::kMaxUnits] = {};
+    int n = 0;
+    for (int i = 0; i < h.keeper.count; ++i) {
+        const int u = h.keeper.units[i];
+        if (u > 0 && IsAround(u) && GetTeamNum(u) == localTeam) keep[n++] = u;
+    }
+    h.keeper.Disarm();
+    if (n > 0) NativeApplySelection(image, keep, n);
 }
 
 // Hook 3: CommandProcess (__cdecl) — enforces RMB drag vs order arbitration,
@@ -1239,6 +1330,7 @@ void __cdecl HookedCommandProcess() {
     const bool inSatellite = (*reinterpret_cast<const std::uint32_t *>(image + kRvaViewModeTable + safeWorld * 4) == 4u);
 
     if (inSatellite && h.owner == OWNER_SATELLITE) {
+        NoteCursorHit(image);
         const Settings cfg = ReadLiveSettings();
         std::uint8_t *pLClick = image + kRvaCmdLClick;
         std::uint8_t *pRClick = image + kRvaCmdRClick;
@@ -1256,7 +1348,7 @@ void __cdecl HookedCommandProcess() {
                     const int curCnt  = ReadSelectedUnits(image, curSel, nullptr, 10);
                     const int nextCnt = SelectionController::ToggleUnitInSelection(curSel, curCnt, pointed, nextSel, 10);
                     NativeApplySelection(image, nextSel, nextCnt);
-                    *pLClick = 0;
+                    ConsumeLeftClick(image);
                 } else if (h.selection.CheckDoubleClick(pointed, cx, cy, NowSeconds())) {
                     UnitSnapshot snaps[128] = {};
                     int snapCount = 0;
@@ -1275,7 +1367,7 @@ void __cdecl HookedCommandProcess() {
                     const int sameCnt = SelectionController::CollectSameType(pointed, localTeam, snaps, snapCount, 180.0f, same, 10);
                     if (sameCnt > 0) {
                         NativeApplySelection(image, same, sameCnt);
-                        *pLClick = 0;
+                        ConsumeLeftClick(image);
                     }
                 }
             }
@@ -1284,11 +1376,38 @@ void __cdecl HookedCommandProcess() {
         // A.3 + A.5: RMB Drag vs Stationary Click Order & Shift/Alt Waypoint Queueing.
         int selUnits[10] = {};
         Vec3 selPos[10]  = {};
-        const int selCount = ReadSelectedUnits(image, selUnits, selPos, 10);
+        int selCount = ReadSelectedUnits(image, selUnits, selPos, 10);
+        const double now = NowSeconds();
+        const bool keepSelection = cfg.IsModern();
+        // A native box replaces the selection on purpose; Tab and Esc close it.
+        if (!keepSelection || KeyDown(VK_TAB) || KeyDown(VK_ESCAPE) ||
+            *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) != 0) h.keeper.Disarm();
+        if (keepSelection && h.keeper.ShouldRestore(selUnits, selCount, now)) {
+            RestoreKeptSelection(h, image, localTeam);
+            selCount = ReadSelectedUnits(image, selUnits, selPos, 10);
+        }
 
         // Shift+LMB on the world appends a direction without letting native
         // selection clear the selected group. Friendly craft retain their
-        // Shift-selection gesture; a completed selection box stays native.
+        // Shift-selection gesture. T-643: the press is decided on release, so
+        // a jittered click queues its point and a real drag becomes the
+        // native Shift box from where the press started.
+        const int cursorX = *reinterpret_cast<const int *>(image + kRvaCursorX);
+        const int cursorY = *reinterpret_cast<const int *>(image + kRvaCursorY);
+        switch (h.shiftClick.Update(KeyDown(VK_LBUTTON), cursorX, cursorY, cfg.dragStartPx)) {
+        case ShiftClickGesture::HOLD:
+            *reinterpret_cast<float *>(image + kRvaBoxStartX) = -1.0f;
+            break;
+        case ShiftClickGesture::APPEND:
+            PushOrderRequest(h.shiftClickReq);
+            break;
+        case ShiftClickGesture::BOX:
+            *reinterpret_cast<float *>(image + kRvaBoxStartX) = static_cast<float>(h.shiftClick.x);
+            *reinterpret_cast<float *>(image + kRvaBoxStartY) = static_cast<float>(h.shiftClick.y);
+            break;
+        default:
+            break;
+        }
         if (*pLClick != 0 && KeyDown(VK_SHIFT) && selCount > 0 &&
             *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) == 0) {
             Vec3 ground = {};
@@ -1304,8 +1423,9 @@ void __cdecl HookedCommandProcess() {
                 req.unitCount = selCount;
                 std::memcpy(req.units, selUnits, sizeof(selUnits));
                 std::memcpy(req.unitPos, selPos, sizeof(selPos));
-                PushOrderRequest(req);
-                *pLClick = 0;
+                h.shiftClickReq = req;
+                h.shiftClick.Press(cursorX, cursorY);
+                ConsumeLeftClick(image);
             }
         }
 
@@ -1372,9 +1492,31 @@ void __cdecl HookedCommandProcess() {
                 PushOrderRequest(clr);
             }
         }
+
+        // T-643: an order given to the world (LMB, Space, or a menu digit)
+        // keeps its units selected; the engine deselects them right after.
+        // The native Satellite RMB is the command panel's Cancel (seen in
+        // game: selection cleared, no new goal), so it still deselects.
+        if (*pRClick != 0) h.keeper.Disarm();
+        else if (keepSelection && selCount > 0 && !h.shiftClick.pending &&
+                 *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) == 0) {
+            const bool menuOpen = *reinterpret_cast<const int *>(image + kRvaCommandMenuMode) != 0 ||
+                IFace_IsVisible("|CommandPanel");
+            bool orderKey = KeyDown(VK_SPACE);
+            for (int d = 0; d <= 9 && menuOpen && !orderKey; ++d) orderKey = KeyDown('0' + d);
+            const bool worldClick = *pLClick != 0 && !CameraCursorOverUi(image);
+            if (worldClick || orderKey) h.keeper.Arm(selUnits, selCount, now);
+        }
     }
 
     orig();
+
+    if (inSatellite && h.owner == OWNER_SATELLITE && h.keeper.count > 0) {
+        int after[10] = {};
+        const int afterCount = ReadSelectedUnits(image, after, nullptr, 10);
+        if (h.keeper.ShouldRestore(after, afterCount, NowSeconds()))
+            RestoreKeptSelection(h, image, *reinterpret_cast<const int *>(image + kRvaLocalTeam));
+    }
 }
 
 // Hook 4: 3D terrain-draped waypoint markers and connecting path ribbons.
@@ -1455,6 +1597,29 @@ void __cdecl RenderWaypointOverlays() {
         if (!IsSelected(up.unit) && !inSat) continue;
         const float alphaBoost = IsSelected(up.unit) ? 1.0f : 0.45f;
 
+        // Subdivided terrain-draped ribbon between two points. The actual
+        // engine route is fed through this span by span, so corners and
+        // obstacle detours stay where the unit will really drive.
+        auto drawRibbon = [&](const Vector &a, const Vector &b, const float lineRgba[4]) {
+            const float dx = b.x - a.x;
+            const float dz = b.z - a.z;
+            const float len = std::sqrt(dx * dx + dz * dz);
+            if (len <= 0.75f || len >= 8192.0f) return;
+            const float nx = (dz / len) * 0.35f;
+            const float nz = (-dx / len) * 0.35f;
+            const int segs = len > 96.0f ? 12 : (static_cast<int>(len / 8.0f) + 1);
+            for (int s = 0; s < segs; ++s) {
+                const float t0 = static_cast<float>(s) / static_cast<float>(segs);
+                const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
+                const float ax = a.x + dx * t0, az = a.z + dz * t0;
+                const float bx = a.x + dx * t1, bz = a.z + dz * t1;
+                AppendTerrainQuad(mesh, texture, flags,
+                                  ax - nx, az - nz, ax + nx, az + nz,
+                                  bx + nx, bz + nz, bx - nx, bz - nz,
+                                  lineRgba, u, v);
+            }
+        };
+
         Vector prev = GetPosition(up.unit);
         for (int n = 0; n < up.count; ++n) {
             const WaypointNode &wp = up.nodes[n];
@@ -1465,26 +1630,18 @@ void __cdecl RenderWaypointOverlays() {
             float rgba[4] = {};
             WaypointColor(wp.kind, rgba, up.role);
             rgba[3] *= alphaBoost;
+            float lineRgba[4] = { rgba[0], rgba[1], rgba[2], rgba[3] * 0.68f };
 
-            // Subdivided terrain-draped ribbon from prev -> goal.
-            const float dx = goal.x - prev.x;
-            const float dz = goal.z - prev.z;
-            const float len = std::sqrt(dx * dx + dz * dz);
-            if (len > 0.75f && len < 8192.0f) {
-                const float nx = (dz / len) * 0.35f;
-                const float nz = (-dx / len) * 0.35f;
-                const int segs = len > 96.0f ? 12 : (static_cast<int>(len / 8.0f) + 1);
-                float lineRgba[4] = { rgba[0], rgba[1], rgba[2], rgba[3] * 0.68f };
-                for (int s = 0; s < segs; ++s) {
-                    const float t0 = static_cast<float>(s) / static_cast<float>(segs);
-                    const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
-                    const float ax = prev.x + dx * t0, az = prev.z + dz * t0;
-                    const float bx = prev.x + dx * t1, bz = prev.z + dz * t1;
-                    AppendTerrainQuad(mesh, texture, flags,
-                                      ax - nx, az - nz, ax + nx, az + nz,
-                                      bx + nx, bz + nz, bx - nx, bz - nz,
-                                      lineRgba, u, v);
+            const OverlayUnitPath::Route &route = up.routes[n];
+            if (route.count >= 2) {
+                for (int r = 0; r < route.count; ++r) {
+                    const Vector p = { route.points[r].x, route.points[r].y, route.points[r].z };
+                    drawRibbon(prev, p, lineRgba);
+                    prev = p;
                 }
+                drawRibbon(prev, goal, lineRgba);
+            } else {
+                drawRibbon(prev, goal, lineRgba);
             }
 
             // Crisp diamond waypoint marker at goal.
@@ -1530,6 +1687,7 @@ void InstallHooks() {
     h.mouseDrag.Reset();
     h.key4Edge.held = KeyDown('4');
     h.camSynced = false;
+    h.lastFocusValid = false;
 
     const bool okWasd = h.wasdHook.Install(image + kRvaPlayerWasdGate, expectedWasd, &OnBeforePlayerWasd);
     const bool okSat  = h.satUpdateHook.Install(image + kRvaSatelliteUpdate, kPrologue6Std, &HookedSatelliteUpdate);
@@ -1587,6 +1745,7 @@ void RemoveHooks() {
     vrv::input::SatelliteLogoutRequests() = 0;
     h.overlayCount = 0;
     h.camSynced    = false;
+    h.lastFocusValid = false;
     h.installed    = false;
     h.image        = nullptr;
 }
@@ -1625,6 +1784,92 @@ bool PopOrderRequest(HostOrderRequest &outReq) {
     return true;
 }
 
+// Actual native route for a Satellite leg (Public 2.0.185 AiPath): vtable,
+// name, point count at +0x8, interleaved XZ points at +0xc, path type at
+// +0x10 (3 = BAD_PATH, the engine's straight two-point fallback). Resolved by
+// its exported name so the mission DLL gains no link dependency and the
+// standalone fixture stays inert.
+bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
+    out.count = 0;
+    struct AiPathImage {
+        void        *vtable;
+        const char  *name;
+        int          count;
+        const float *points;
+        int          pathType;
+        int          stamp;
+    };
+    typedef AiPathImage *(__cdecl *FindAiPathFn)(const Vec3 &, const Vec3 &);
+    typedef void (__cdecl *FreeAiPathFn)(AiPathImage *);
+    static FindAiPathFn find = nullptr;
+    static FreeAiPathFn release = nullptr;
+    static bool resolved = false;
+    if (!resolved) {
+        resolved = true;
+        HMODULE game = GetModuleHandleW(nullptr);
+        if (game) {
+            find = reinterpret_cast<FindAiPathFn>(GetProcAddress(game,
+                "?FindAiPath@@YAPAVAiPath@@ABUVector@@0@Z"));
+            release = reinterpret_cast<FreeAiPathFn>(GetProcAddress(game,
+                "?FreeAiPath@@YAXPAVAiPath@@@Z"));
+        }
+    }
+    static bool noted = false;
+    if (!noted) {
+        noted = true;
+        VrvLog("Satellite route: %s", find && release
+            ? "native FindAiPath available" : "native FindAiPath unavailable (straight lines)");
+    }
+    if (!find || !release) return false;
+
+    struct CacheEntry {
+        int          sx = 0, sz = 0, gx = 0, gz = 0;
+        unsigned     stamp = 0;
+        RouteSamples samples;
+    };
+    static CacheEntry cache[32];
+    static unsigned calls = 0, windowCalls = 0, computed = 0;
+    ++calls;
+    // Bound pathfinder work per overlay publish; cached legs fill in first.
+    if (calls - windowCalls >= 256) { windowCalls = calls; computed = 0; }
+    const int sx = static_cast<int>(std::lround(start.x * 0.5f));
+    const int sz = static_cast<int>(std::lround(start.z * 0.5f));
+    const int gx = static_cast<int>(std::lround(goal.x * 0.5f));
+    const int gz = static_cast<int>(std::lround(goal.z * 0.5f));
+    for (const CacheEntry &entry : cache) {
+        if (entry.stamp == 0 || entry.sx != sx || entry.sz != sz ||
+            entry.gx != gx || entry.gz != gz) continue;
+        if (calls - entry.stamp > 4096) continue;
+        out = entry.samples;
+        return out.count >= 2;
+    }
+    if (computed >= 8) return false;
+    ++computed;
+
+    AiPathImage *path = find(start, goal);
+    if (!path) return false;
+    int copied = 0;
+    if (path->count >= 2 && path->count <= 4096 && path->points) {
+        copied = ThinRoute(path->points, path->count, goal, out);
+    }
+    release(path);
+    if (copied < 2) return false;
+    static bool routed = false;
+    if (!routed) {
+        routed = true;
+        VrvLog("Satellite route: native path with %d of %d points", copied, out.count);
+    }
+    for (int i = 0; i < out.count; ++i) {
+        const float y = TerrainFindFloor(out.points[i].x, out.points[i].z);
+        out.points[i].y = std::isfinite(y) ? y : goal.y;
+    }
+    CacheEntry &slot = cache[calls % 32];
+    slot.sx = sx; slot.sz = sz; slot.gx = gx; slot.gz = gz;
+    slot.stamp = calls;
+    slot.samples = out;
+    return true;
+}
+
 void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
     RuntimeHostState &h = Host();
     h.overlayTeam  = localTeam;
@@ -1638,8 +1883,27 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         dst.unit  = q->unit;
         dst.role  = q->role;
         dst.count = q->count > 16 ? 16 : q->count;
+        const Vector unit = GetPosition(q->unit);
+        Vec3 from = { unit.x, unit.y, unit.z };
         for (int k = 0; k < dst.count; ++k) {
-            dst.nodes[k] = q->nodes[k];
+            dst.nodes[k]  = q->nodes[k];
+            dst.routes[k].count = 0;
+            Vec3 goal = q->nodes[k].pos;
+            if (q->nodes[k].target > 0 && IsAround(q->nodes[k].target)) {
+                const Vector target = GetPosition(q->nodes[k].target);
+                goal = { target.x, target.y, target.z };
+            }
+            // Target-order legs move with the target; only ground legs have a
+            // stable route the engine can draw.
+            if (q->nodes[k].target == 0) {
+                RouteSamples samples;
+                if (EngineAiRoute(from, goal, samples) &&
+                    samples.count >= 2 && samples.count <= kOverlayRoutePoints) {
+                    dst.routes[k].count = static_cast<unsigned char>(samples.count);
+                    for (int r = 0; r < samples.count; ++r) dst.routes[k].points[r] = samples.points[r];
+                }
+            }
+            from = goal;
         }
     }
     h.overlayCount = outIdx;

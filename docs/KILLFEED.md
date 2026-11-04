@@ -2,7 +2,9 @@
 
 Open **Ctrl+. > Combat HUD > Killfeed >>**. Select **Solo Testing**, press
 **Load chosen preset**, then enable Killfeed. Presets and Restore Defaults
-start with Master OFF. Advanced has a clearly labelled, isolated preview.
+start with Master OFF. Advanced has a clearly labelled, isolated preview: one
+row with a known weapon and one whose weapon is unknown, which shows the death
+skull where the weapon would be (never a dash).
 Settings are local: `@mydocsdir/Killfeed/settings.txt`. The saved Custom preset
 and optional `icons.txt` mappings live in the same folder.
 
@@ -18,6 +20,10 @@ before respawn code, independently of Announcer's Master, voice queue and
 optional human-ship counting policy. Hitmarker's existing ordnance/pre-damage
 boundaries publish attribution independently of its enable/sound switches.
 The shot callback retains the mission's original opt-in forwarding behavior.
+Public185 also observes Craft's native destruction dispatcher for vehicles
+without a pilot (for example Service Trucks). The engine omits ObjectKilled
+for that branch. Only destruction reason 0 in world zero qualifies; sniping,
+ejection and ordinary removal cannot create a second death event.
 
 Human pilot death and sniping qualify as human deaths. An occupied hull loss
 does not prove a human death; its distinct **HULL LOST** row is optional. Hull
@@ -26,6 +32,24 @@ The system never labels pilot survival as confirmed merely because ejection
 was requested. AI pilots, combat/service craft, buildings, extractors and other
 targets have separate filters. Scrap/powerup collection is excluded. Ordinary
 Add/Delete notifications invalidate evidence; they do not create kill rows.
+
+A native, accepted player bailout produces an **Actor Bailed** row. It uses
+the existing hull-loss and self-kill filters and the own-deaths scope. It is
+not a confirmed pilot death and never advances Announcer milestones or changes
+the native bailout return value, damage or scoring. Repeated bailout and later
+hull callbacks share one lifetime, preventing duplicate entries.
+
+A confirmed pilot suicide or death without an identified attacker produces
+**Actor Died**. These single-actor rows display the complete outcome text in
+the actor's current team colour beside the supplied death skull. Ordinary
+enemy kills retain their actual weapon/reticle. Network presentation still
+reveals only the local player's confirmed death or own accepted bailout.
+
+The skull uses binary alpha and nearest-neighbour rasterization at the actual
+native control dimensions. A transparent guard preserves all source edges;
+the original PNG is unchanged. Single-actor outcome backgrounds fit the name,
+label and skull instead of reserving the two-actor row's empty columns, even
+when ordinary kills are displayed alongside them.
 
 Names, native icon indices and weapon/craft descriptions are copied into rows;
 rows keep no object pointers. Names use bounded IFace variables, safe character
@@ -42,17 +66,56 @@ a known craft or recorded weapon into an unknown. Config IDs remain strict.
 The native post-bullet callback snapshots the attacker's craft/name and all
 equipped weapon ODFs. The actual ordnance identity selects a unique weapon or
 verified category; the selected weapon at kill time is never consulted.
-Ordnance/pre-damage evidence must match the confirmed killer and simulation
-instant. Overlapping incompatible shot snapshots, expired evidence, healing,
+Ordnance/pre-damage evidence must match the confirmed killer and the latest hit,
+allowing up to two seconds for native death dispatch after damage.
+Overlapping incompatible shot snapshots, expired evidence, healing,
 unknown sources and mismatched killers fail to an unknown fallback. Owner
 removal retains already-fired metadata; handle addition invalidates reused
 owner/victim evidence. No metadata is used to alter damage or scores.
+
+Damage sources are resolved as native Entity handles: GetObjInfo accepts
+GameObjects and silently excludes bullets and explosions. An explosion ODF
+is matched through the fired ordnance's inherited xplGround/xplVehicle/
+xplBuilding/xplPerson fields. This preserves launch-time craft and weapon
+metadata for splash victims, including Bomber-Mortar's xbmbxpl, after the
+shooter changes weapons. Conflicting launches remain unknown.
+
+The native ordnance-hit callback also identifies an attack when its bullet
+initialization was not observed. Its exact ordnance ODF must match the attacker's
+equipped weapon metadata; the selected weapon is never used. An already observed
+conflicting launch stays ambiguous. This path preserves an explicit Ion Gun
+impact instead of discarding it simply because a launch snapshot is missing.
+
+Zero-damage impact effects do not erase the real damaging hit. Stock Ion Gun's
+`xioncar`, for example, has zero explosion damage. Such effects cannot identify
+a killing weapon on their own. Healing and malformed damage still invalidate
+evidence, and a second unidentified positive hit cannot reuse an earlier witness.
 
 An unresolved pre-damage source handle does not erase the immediately preceding
 ordnance witness for the same owner, victim and simulation instant. That witness
 is consumed once; a second damage event cannot reuse it. If weapon evidence is
 still unavailable in solo play, the confirmed killer object's craft/name are
 retained independently, rather than replacing a known craft icon with `?`.
+Knowing the source's craft does not identify its weapon: craft-only source
+metadata cannot replace a same-hit ordnance witness that identifies the method.
+
+Mines, bombers and gun towers also work as **killing methods**. Their kills
+share the human owner's series and own-kill highlight; the row shows the
+owner's name while retaining the real attacking source's craft picture.
+Native ISDF/Scion towers have their specific images, and a bomber has its
+native bomber image as an identified-method fallback when no bullet reticle
+exists. An identified ordinary weapon still uses its actual reticle.
+
+Dispenser weapons can be identified from the positive pre-damage source even
+without a post-bullet callback. Matching follows the active dispenser's exact
+object ODF and bounded TripMine payload chain, including MITS/Seeker stages.
+Known stock mine objects additionally resolve their native dispenser metadata
+after the owner changes equipment. Mine reticles use the active Crosshairs
+pack and its real sprite rectangles. Unknown custom mines stay unknown unless
+their equipped dispenser's object/payload link proves the method. A special
+weapon category alone does not identify a mine. All fallback evidence must
+still match the confirmed killer, victim and simulation instant; it cannot
+overwrite an already identified weapon from that hit.
 
 This adapter does not expose an individual projectile lifetime ID to the
 mission subscriber. Correlation is therefore conservative within the observed
@@ -99,19 +162,28 @@ processing create temporary DDS sheets in the feed's owned resource stream;
 changing the pack/tint rebuilds that stream once, never on every kill or tick.
 Packs that omit a sheet use the standard sheet through the existing selector;
 the No reticles pack stays blank as selected.
+Standard and omitted sheets first use the native resource search, so installed
+external packs participate. Recognized VRV-generated copies use their original
+source to avoid applying the tint twice. Explicit selected VRV packs use their
+lossless sources. Installed packs replace the native reticle sheets using their
+native resource names. Sheet reads and aggregate exported
+texture memory are bounded; malformed/unavailable art does not invent a method.
 
 The native game and some packs share a reticle between several weapon ODFs
 (for example Flamer and Minigun). Those weapons retain the shared shape;
 reticle art alone cannot distinguish weapons whose ODFs name the same sprite.
 
-With weapon reticles enabled, missing/invalid sprites, unavailable sheets or
-missing weapon evidence use an original neutral crosshair instead of a question
-mark. This fallback does not identify a weapon. The Unknown weapon switch can
-hide it. With reticles disabled, explicit weapon/category mappings and known
-weapon-name text remain available. Ambiguous weapons retain a shared reticle
+With weapon reticles enabled, the actual weapon's `wpnReticle` selects its table
+rectangle; the active pack supplies that rectangle's art. Missing/invalid sprites
+or unavailable sheets retain an identified weapon/method icon, or the known
+weapon name when no icon is available and name fallback is enabled. Only missing
+weapon evidence uses the supplied death skull; a generic crosshair never
+stands in for a killing weapon. The Unknown weapon switch can hide this marker.
+With reticles disabled, explicit weapon/category mappings and known weapon-name
+text remain available. Ambiguous weapons retain a shared reticle
 only when every matching weapon names the same sprite; conflicting reticles
-never select one arbitrarily. Native textures retain transparency;
-only the temporary selected sheets are generated, with no new bundled art.
+never select one arbitrarily. Native textures retain transparency. Selected
+sheets are temporary derivatives; the Extractor outlines are VRV's own generated art.
 
 VSR craft variants resolve their inherited `GameObjectClass.unitIcon` against
 the admitted craft textures when an exact ODF/baseName mapping is absent. No
@@ -123,6 +195,14 @@ backgrounds likewise set both endpoints to the configured opacity.
 `TRANSPARENT` is reserved for text/containers because it suppresses a control's
 background image. This fixes a native drawing gate; missing or ambiguous weapon
 evidence still uses the configured unknown fallback rather than an invented icon.
+
+Destroyed Extractors use a hollow square: **yellow for normal**, **red for
+upgraded**. The inherited native `GameObjectClass.provideNameN` marker
+`VIRTUAL_CLASS_EXTRACTOR_Upgraded`, within `provideCount`, identifies the upgrade;
+the shared baseName, health and price are not used to guess it. The chosen icon
+is captured with the destruction row. Both 32x32 sprites are generated locally
+with opaque borders and transparent centres, independent of weapon-reticle
+settings, crosshair packs, actor name colours and the own-kill row border.
 
 Placement and text bounds use physical viewport pixels. Generated CFG geometry
 removes the native HUD loader scale before loading, so it is applied once.
@@ -145,6 +225,14 @@ layout CFG variants per style/viewport limit. A steady row performs no repeated
 texture decoding or mounting. Cached layouts restore the Killfeed resource
 index if another cosmetic layer changed the active stream. Its retained indexes
 are removed newest-to-oldest before the corresponding files at mission end.
+
+**Cold start.** The selected Crosshairs sheets are decoded and tinted once per
+pack/tint style as soon as an enabled feed runs at mission start, not when the
+first combat row arrives; that row then only writes bytes that are prepared
+already. Team colours are not texture inputs: a new team in the palette re-emits
+the CFG alone and keeps every indexed sheet. `VRV.log` records both costs
+(`Killfeed: prepared ... sheets`, `Killfeed: mounted ... files`), so a visible
+hitch can be measured instead of guessed.
 
 **Colours > Highlight my kills** outlines confirmed local-player kills, red by
 default. Colour, opacity and line thickness are independent controls; zero
@@ -212,7 +300,7 @@ body against SDK/IFace boundaries in Debug and Release. It covers filters,
 human/hull/snipe classification, bounded queues, source snapshots, late impacts,
 ambiguity, name safety, viewport/safe-area placement, disabled-feature
 independence, atomic settings, resets, previews and lifecycle. Local resource
-checks validate all 42 registry references and DDS headers. Announcer,
+checks validate all 47 registry references and DDS headers. Announcer,
 Hitmarker/editor, native router, runtime cleanup and the canonical
 `tools/Test-TacticalOrders.ps1` remain separate regression checks.
 

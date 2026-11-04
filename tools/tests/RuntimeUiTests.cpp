@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 static bool runtimeUiPending=false, network=false;
+static int fixtureWorld=0;
+static int GetCurWorld() {return fixtureWorld;}
 using ULONGLONG=std::uint64_t;
 static ULONGLONG fixtureUiClock=0;
 static ULONGLONG GetTickCount64() {return ++fixtureUiClock;}
@@ -40,11 +42,16 @@ static void LogInputBindings(const char* stage) {bindingStages.emplace_back(stag
 static bool barsMounted=false;
 static void DropTargetBars() {if(barsMounted) executed.emplace_back("drop-bars"); barsMounted=false;}
 static bool hitmarkerMounted=false;
-static void DropHitmarker() {if(hitmarkerMounted) executed.emplace_back("drop-hitmarker"); hitmarkerMounted=false;}
+static bool audioStoppedBeforeUnmount=false;
+static void CheckAudioStopped();
+static void DropHitmarker() {CheckAudioStopped();if(hitmarkerMounted) executed.emplace_back("drop-hitmarker"); hitmarkerMounted=false;}
 static bool killfeedMounted=false;
 static void DropKillfeed() {if(killfeedMounted) executed.emplace_back("drop-killfeed");killfeedMounted=false;}
 static bool damageDirectionMounted=false;
 static void DropDamageDirection() {if(damageDirectionMounted) executed.emplace_back("drop-damage-direction");damageDirectionMounted=false;}
+// WorkshopBootstrap: the Font Tool preview's stream (T-629).
+static bool fontToolMounted=false;
+static void DropFontTool() {if(fontToolMounted) executed.emplace_back("drop-font-tool");fontToolMounted=false;}
 // WorkshopBootstrap: the HUD colours' stream for the next mission, while the player has some (T-494).
 static bool playerColours=false;
 static void MountColours() {if(playerColours) executed.emplace_back("mount-colours");}
@@ -52,6 +59,12 @@ namespace vrv { namespace crosshair {
 static bool previewMounted=false;
 static void ReleasePreview() {if(previewMounted) executed.emplace_back("drop-crosshair-preview"); previewMounted=false;}
 } }
+namespace vrv { namespace hitmarker {
+static int releases=0;
+static bool soundPlaying=false;
+static void Release() {++releases; soundPlaying=false;}
+} }
+static void CheckAudioStopped() {audioStoppedBeforeUnmount=!vrv::hitmarker::soundPlaying;}
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -90,7 +103,9 @@ int main() {
             }
         }
         Reset(false);
+        vrv::hitmarker::soundPlaying=true;const int priorReleases=vrv::hitmarker::releases;
         ReleaseWorkshopRuntimeData();
+        Check(!vrv::hitmarker::soundPlaying&&vrv::hitmarker::releases==priorReleases+1,"legacy teardown releases native sound handles even without a runtime session");
         Check(executed.empty()&&!runtimeUiPending,"legacy release changed the VFS or left UI pending");
         activeRuntimeSession=std::make_unique<SessionBoundary>();
         resources.insert("vrv_runtime_source.cfg");
@@ -121,13 +136,15 @@ int main() {
         Check(executed==std::vector<std::string>{"drop-crosshair-preview","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "crosshair preview stream goes before target bars and mission files (T-505)");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();barsMounted=true;hitmarkerMounted=true;
+        vrv::hitmarker::soundPlaying=true;audioStoppedBeforeUnmount=false;
         resources.insert("vrv_runtime_source.cfg");
         ReleaseWorkshopRuntimeData();
+        Check(audioStoppedBeforeUnmount,"playing sounds stop before their presentation files unmount");
         Check(executed==std::vector<std::string>{"drop-hitmarker","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "hitmarker stream goes before target bars and mission files");
-        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();damageDirectionMounted=killfeedMounted=hitmarkerMounted=true;
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();fontToolMounted=damageDirectionMounted=killfeedMounted=hitmarkerMounted=true;
         resources.insert("vrv_runtime_source.cfg");ReleaseWorkshopRuntimeData();
-        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","drop-damage-direction","raw:vrv_runtime_source.cfg","remove-session"},
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","drop-damage-direction","drop-font-tool","raw:vrv_runtime_source.cfg","remove-session"},
             "independent cosmetic streams unmount before releasing mission resources");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();HitmarkerStream overlay;overlay.stream="fixture";overlay.sessions.push_back(std::make_unique<SessionBoundary>());
         mountFailure=true;DropPresentation(overlay);Check(overlay.stream=="fixture"&&!overlay.sessions.front()->remove&&executed.empty(),"failed cosmetic unmount retains indexed resources and its retry state");
@@ -152,6 +169,9 @@ int main() {
         resources.erase("cached_feed.cfg");Check(!UseKillfeedFiles("cached_feed.cfg"),"missing cached CFG is refused instead of claiming a rebuild");
         mountFailure=true;Check(!UseKillfeedFiles("cached_feed.cfg"),"failed cache stream activation reports failure");mountFailure=false;
         activeRuntimeSession.reset();killfeedFiles=HitmarkerStream();
+        fixtureWorld=1;const int beforePrediction=vrv::hitmarker::releases;
+        ReleaseWorkshopRuntimeData();fixtureWorld=0;
+        Check(vrv::hitmarker::releases==beforePrediction,"prediction-world teardown cannot release visual-world audio");
         std::cout<<"PASS: "<<checks<<" native UI lifecycle and preflight checks\n";
         return 0;
     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }

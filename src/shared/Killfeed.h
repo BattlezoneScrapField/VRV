@@ -53,6 +53,11 @@ inline const FieldDef Fields[FieldCount]={
     {"highlight.opacity","Own kill border opacity percent",3,0,100,5,100},
     {"highlight.width","Own kill border thickness",3,1,4,1,1}
 };
+// An On/Off field. Fade in (0..1 s in 0.05 steps) is a number, not a switch.
+inline bool IsSwitch(int i){return i>=0 && i<FieldCount && Fields[i].low==0 && Fields[i].high==1 && Fields[i].step==1;}
+// A field the panel shows as a number, with the -50..+50 buttons (T-649);
+// switches and the named choices (preset, colours, font) are not numbers.
+inline bool NumberField(int i){return i>=0 && i<FieldCount && !IsSwitch(i) && i!=Preset && !(i>=FriendlyColour && i<=AiColour) && i!=OwnColour && i!=Font;}
 inline const char*const PresetNames[]={"Solo Testing","Competitive 5v5","All Events","Custom"};
 inline const char*const PageNames[]={"General","Events","Scope","Colours","Appearance","Timing","Advanced","Geometry"};
 inline constexpr int PageCount=static_cast<int>(sizeof(PageNames)/sizeof(PageNames[0]));
@@ -98,11 +103,16 @@ enum Result {HumanDied,AiPilotDied,PlayerHullLost,CombatLost,ServiceLost,Buildin
 inline Result ResultOf(const combat::Kill&k){if(k.humanDeath)return HumanDied;if(k.victim.human)return PlayerHullLost;if(k.sniped||k.target==hitmarker::kPILOT)return AiPilotDied;
     if(k.target==hitmarker::kCOMBAT)return CombatLost;if(k.target==hitmarker::kSERVICE || k.target==hitmarker::kEXTRACTOR)return ServiceLost;if(k.target==hitmarker::kBUILDING)return BuildingLost;return OtherLost;}
 inline const char*ResultName(Result r){static const char*const names[]={"KILLED","PILOT KILLED","HULL LOST","DESTROYED","SERVICE LOST","BUILDING LOST","DESTROYED"};return names[static_cast<int>(r)];}
-inline bool Eligible(const Settings&s,const combat::Kill&k,bool network,bool spectator=false){
+inline const char* OutcomeLabel(const combat::Kill&event){const auto k=combat::WithCredit(event);
+    if(k.bailed)return "Bailed";
+    if((k.humanDeath||k.target==hitmarker::kPILOT)&&(k.suicide||!k.killer.id))return "Died";
+    return "";}
+inline bool Eligible(const Settings&s,const combat::Kill&event,bool network,bool spectator=false){
+    const auto k=combat::WithCredit(event);
     if(!s.On(Enabled)||!k.confirmed||!k.lifetime||!std::isfinite(k.time)||k.time<0)return false;
     // No trustworthy public kill-visibility flag exists in the current adapter.
     // Even All Events cannot reveal hidden enemy deaths or private equipment.
-    if(network && (!k.victim.local || !k.humanDeath || spectator))return false;
+    if(network && (!k.victim.local || (!k.humanDeath&&!k.bailed) || spectator))return false;
     if(spectator&&!s.On(Spectators))return false;
     if(k.victim.human&&!k.victim.id)return false;
     if(k.suicide&&!s.On(SelfKills))return false;if(k.allied&&!k.suicide&&!s.On(TeamKills))return false;
@@ -111,10 +121,12 @@ inline bool Eligible(const Settings&s,const combat::Kill&k,bool network,bool spe
     if(s.On(PvpOnly)&&(!k.victim.human||(!k.killer.human && k.killer.id)))return false;
     if(!k.victim.human&&!k.killer.human&&!s.On(AiVsAi))return false;
     if(k.victim.human!=k.killer.human && k.killer.id && !s.On(HumanVsAi))return false;
+    if(OutcomeLabel(k)[0]){if(k.victim.local)return s.On(MyDeaths);return k.victim.friendly?s.On(FriendlyEvents):s.On(EnemyEvents);}
     if(k.killer.local)return s.On(MyKills);if(k.victim.local)return s.On(MyDeaths);
     return k.killer.friendly||k.victim.friendly?s.On(FriendlyEvents):s.On(EnemyEvents);
 }
-struct Snapshot {std::string name,craft,weapon;int craftIcon=0,weaponIcon=0;bool known=false;std::string reticle;};
+struct Snapshot {std::string name,craft,weapon;int craftIcon=0,weaponIcon=0;bool known=false;std::string reticle;int methodIcon=0;};
+inline bool HasWeaponEvidence(const Snapshot& s){return !s.weapon.empty()||!s.reticle.empty()||s.weaponIcon>0||s.methodIcon>0;}
 struct Shot {int owner=0;std::string ordnance;Snapshot attacker;double at=0,until=0;};
 struct Impact {int owner=0;Snapshot attacker;double at=0;bool ordnance=false;};
 struct Attribution {
@@ -128,23 +140,54 @@ struct Attribution {
         if(shots.size()>=256)shots.erase(shots.begin());shots.push_back({owner,ord,std::move(snap),now,until});}
     Snapshot Find(int owner,const std::string&ord,double now)const{Snapshot result;bool found=false;
         for(const auto&s:shots)if(s.owner==owner&&s.ordnance==ord&&now>=s.at&&now<=s.until){if(found&&(result.craft!=s.attacker.craft||result.weapon!=s.attacker.weapon||result.name!=s.attacker.name||result.reticle!=s.attacker.reticle))return {};result=s.attacker;found=true;}return result;}
+    bool HasShot(int owner,const std::string&ord,double now)const{for(const auto&s:shots)if(s.owner==owner&&s.ordnance==ord&&now>=s.at&&now<=s.until)return true;return false;}
     void Hit(int owner,int victim,const std::string&ord,double now){if(!victim)return;impacts.erase(victim);if(impacts.size()>=128)impacts.erase(impacts.begin());impacts[victim]={owner,Find(owner,ord,now),now,true};}
     void Damage(int owner,int victim,const std::string&source,double now,float amount){if(!victim)return;
-        if(!std::isfinite(amount)||amount<=0){impacts.erase(victim);return;}
+        if(!std::isfinite(amount)||amount<0){impacts.erase(victim);return;}
+        // Native impact effects (for example xioncar) also issue zero-damage
+        // callbacks. They cannot kill and must not erase the real impact.
+        if(amount==0)return;
         auto it=impacts.find(victim);
         // Mirror Hitmarker's same-impact fallback: a damage source handle is
         // not always an ordnance object. Consume the preceding exact ordnance
         // witness once when this source cannot independently identify a shot.
-        if(it!=impacts.end() && it->second.ordnance && it->second.owner==owner && std::abs(it->second.at-now)<.0001 && !Find(owner,source,now).known){it->second.ordnance=false;return;}
+        if(it!=impacts.end() && it->second.ordnance && it->second.owner==owner && std::abs(it->second.at-now)<.0001 && !HasWeaponEvidence(Find(owner,source,now))){it->second.ordnance=false;return;}
         Hit(owner,victim,source,now);impacts[victim].ordnance=false;}
-    Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&std::abs(it->second.at-now)<.0001)result=it->second.attacker;impacts.erase(it);}return result;}
+    void Source(int owner,int victim,Snapshot snap,double now){
+        // An exact native source can fill a missing bullet witness. It must
+        // never replace an already identified weapon from this same hit.
+        auto it=impacts.find(victim);
+        if(it!=impacts.end()&&it->second.owner==owner&&std::abs(it->second.at-now)<.0001&&!HasWeaponEvidence(it->second.attacker))it->second.attacker=std::move(snap);
+    }
+    // Native death can follow damage on the next tick. Require the engine's
+    // killer and the most recent hit, with a bounded two-second delay.
+    Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&now>=it->second.at&&now-it->second.at<=2)result=it->second.attacker;impacts.erase(it);}return result;}
 };
 struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;};
 inline bool OwnKillHighlight(const Settings& s,const Entry& entry){
-    return s.On(OwnHighlight)&&s[OwnOpacity]>0&&entry.event.confirmed&&entry.event.killer.id&&
-        entry.event.killer.local&&!entry.event.suicide;
+    const auto k=combat::WithCredit(entry.event);
+    return s.On(OwnHighlight)&&s[OwnOpacity]>0&&k.confirmed&&k.killer.id&&k.killer.local&&!k.suicide;
 }
-inline int NameColour(const Settings&s,const combat::Actor&a,bool teamAccent=false){if(teamAccent && s.On(TeamAccent))return 4;
+// The live team colours of the actors on screen. The game's current table is
+// the authority (game.teamcolors, teamplay or FFA); configured name colours
+// remain only for actors without a team or without a readable colour.
+// Every team has its own fixed name group (team N -> group N-1), so a new
+// team on screen never changes the HUD configuration (T-639: re-executing it
+// cost 45-68 ms per row). Only a real colour change rebuilds it.
+constexpr int kTEAM_GROUPS=15,kFALLBACK_GROUP=15,kNAME_GROUPS=16;
+struct TeamPalette {
+    std::array<std::array<int,3>,kTEAM_GROUPS> rgb{};
+    std::array<bool,kTEAM_GROUPS> known{};
+    void Set(int team,int r,int g,int b){if(team<1||team>kTEAM_GROUPS)return;known[team-1]=r||g||b;rgb[team-1]={r,g,b};}
+    int Slot(int id) const {return id>=1&&id<=kTEAM_GROUPS&&known[id-1]?id-1:-1;}
+    bool Same(const TeamPalette&o) const {return known==o.known&&rgb==o.rgb;}
+    std::string Signature() const {std::string out;for(int i=0;i<kTEAM_GROUPS;++i){if(!known[i])continue;out+=std::to_string(i+1)+':';for(int c=0;c<3;++c)out+=std::to_string(rgb[i][c])+',';out+=';';}return out;}
+};
+// Groups 0..14 are teams 1..15; group 15 is the fallback (neutral, or the
+// teamkill accent) for actors without a team or a readable team colour.
+inline int NameColour(const Settings&s,const combat::Actor&a,bool teamAccent=false,const TeamPalette*teams=nullptr){
+    if(teams) {const int slot=teams->Slot(a.team);return slot>=0?slot:kFALLBACK_GROUP;}
+    if(teamAccent && s.On(TeamAccent))return 4;
     if(!a.id || (!a.team && s.On(FfaNeutral)))return static_cast<int>(s[NeutralColour]);if(!a.human)return static_cast<int>(s[AiColour]);return static_cast<int>(s[a.friendly?FriendlyColour:EnemyColour]);}
 struct Queue {
     std::vector<Entry> rows;
@@ -196,7 +239,9 @@ inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserve
     }
     const int wanted=(k+v)*out.glyph+out.icon*3+padding;
     out.width=s.On(AutoFit)?(std::min)(wanted,out.limitWidth):out.limitWidth;
-    out.icon=(std::min)(out.icon,(std::max)(8,out.width/8));
+    // The icon follows the widest row, not the fitted one: every auto-fit
+    // width shares one native configuration (T-639).
+    out.icon=(std::min)(out.icon,(std::max)(8,out.limitWidth/8));
     const int textSpace=out.width-out.icon*3-padding;if(textSpace<4*out.glyph)return out;
     out.killerWidth=std::clamp(textSpace*k/(k+v),2*out.glyph,textSpace-2*out.glyph);
     out.victimWidth=textSpace-out.killerWidth;

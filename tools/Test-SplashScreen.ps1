@@ -62,11 +62,65 @@ try {
     if(-not $prepare.Contains('SplashRotation splash;')) { throw 'The startup preparation no longer rotates the splash screen.' }
     $build=[IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
     if(([regex]::Matches($build,'shared\\DllBase\.cpp shared\\SplashScreen\.cpp')).Count -ne 5) { throw 'Every DLL must build SplashScreen.cpp beside DllBase.cpp.' }
+    # The hot folder (T-652, Import-SplashScreens.ps1): new art of any name and
+    # size becomes SplashScreenN.jpg within 1920x1080, the original goes to
+    # _originals with its SOURCES.md line; finished pictures stay as they are.
+    $hot=Join-Path $work 'hot'; New-Item -ItemType Directory -Path $hot | Out-Null
+    function New-Art([string]$Path,[int]$W,[int]$H,$Format) {
+        $bitmap=New-Object Drawing.Bitmap $W,$H
+        try {
+            $graphics=[Drawing.Graphics]::FromImage($bitmap)
+            $brush=New-Object Drawing.Drawing2D.LinearGradientBrush ((New-Object Drawing.Rectangle 0,0,$W,$H),[Drawing.Color]::FromArgb(20,40,120),[Drawing.Color]::FromArgb(230,180,60),30.0)
+            $graphics.FillRectangle($brush,0,0,$W,$H); $brush.Dispose(); $graphics.Dispose()
+            $bitmap.Save($Path,$Format)
+        } finally { $bitmap.Dispose() }
+    }
+    New-Art (Join-Path $hot 'big.png') 2400 1200 ([Drawing.Imaging.ImageFormat]::Png)
+    New-Art (Join-Path $hot 'odd name.jpg') 800 450 ([Drawing.Imaging.ImageFormat]::Jpeg)
+    New-Art (Join-Path $hot 'SplashScreen3.jpg') 640 360 ([Drawing.Imaging.ImageFormat]::Jpeg)
+    New-Art (Join-Path $hot 'SplashScreen5.png') 100 50 ([Drawing.Imaging.ImageFormat]::Png)
+    [IO.File]::WriteAllBytes((Join-Path $hot 'broken.png'),[byte[]](1..64))
+    $past=[DateTime]::UtcNow.AddMinutes(-1)
+    Get-ChildItem -LiteralPath $hot -File | ForEach-Object { $_.LastWriteTimeUtc=$past }
+    New-Art (Join-Path $hot 'fresh.png') 300 200 ([Drawing.Imaging.ImageFormat]::Png)
+    $kept=(Get-FileHash -LiteralPath (Join-Path $hot 'SplashScreen3.jpg')).Hash
+    $renamed=(Get-FileHash -LiteralPath (Join-Path $hot 'odd name.jpg')).Hash
+    $import=Join-Path $PSScriptRoot 'Import-SplashScreens.ps1'
+    $done=@(& $import -Root $hot -WarningVariable warned 3>$null)
+    $got=($done | Sort-Object Output | ForEach-Object { '{0}>{1}:{2}x{3}:{4}' -f $_.Source,$_.Output,$_.Width,$_.Height,$_.Action }) -join ' '
+    if($got -ne 'SplashScreen3.jpg>SplashScreen3.jpg:640x360:listed SplashScreen5.png>SplashScreen5.jpg:100x50:made big.png>SplashScreen6.jpg:1920x960:made odd name.jpg>SplashScreen7.jpg:800x450:renamed') { throw "The hot folder imported: $got" }
+    if(-not ($warned -match 'broken\.png')) { throw 'The hot folder did not report broken.png.' }
+    if((Get-FileHash -LiteralPath (Join-Path $hot 'SplashScreen3.jpg')).Hash -ne $kept) { throw 'The hot folder changed a finished SplashScreen3.jpg.' }
+    if((Get-FileHash -LiteralPath (Join-Path $hot 'SplashScreen7.jpg')).Hash -ne $renamed) { throw 'The hot folder re-encoded a JPEG it only had to rename.' }
+    foreach($name in 'big.png','odd name.jpg','SplashScreen5.png') { if(-not (Test-Path -LiteralPath (Join-Path $hot "_originals/$name"))) { throw "The original $name is not in _originals." } }
+    foreach($name in 'fresh.png','broken.png') { if(-not (Test-Path -LiteralPath (Join-Path $hot $name))) { throw "The hot folder took $name." } }
+    $notes=[IO.File]::ReadAllText((Join-Path $hot 'SOURCES.md'))
+    $want='- `SplashScreen3.jpg` (640x360): SplashScreen3.jpg','- `SplashScreen5.jpg` (100x50): SplashScreen5.png','- `SplashScreen6.jpg` (1920x960): big.png','- `SplashScreen7.jpg` (800x450): odd name.jpg'
+    if($notes -ne (($want -join "`n")+"`n")) { throw "SOURCES.md of the hot folder: $notes" }
+    # Visually lossless: the JPEG against the same scaling kept in memory.
+    $art=[Drawing.Image]::FromFile((Join-Path $hot '_originals/big.png'))
+    try {
+        $reference=New-Object Drawing.Bitmap 1920,960,([Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $graphics=[Drawing.Graphics]::FromImage($reference)
+        $graphics.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $graphics.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $edges=New-Object Drawing.Imaging.ImageAttributes; $edges.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+        $graphics.DrawImage($art,(New-Object Drawing.Rectangle 0,0,1920,960),0,0,$art.Width,$art.Height,[Drawing.GraphicsUnit]::Pixel,$edges); $graphics.Dispose()
+        $reference.Save((Join-Path $work 'reference.png'),[Drawing.Imaging.ImageFormat]::Png); $reference.Dispose()
+    } finally { $art.Dispose() }
+    $quality=[VrvSplashCompare]::Psnr((Read-Pixels (Join-Path $work 'reference.png')),(Read-Pixels (Join-Path $hot 'SplashScreen6.jpg')))
+    if($quality -lt 40.0) { throw ('The hot folder JPEG is {0:N1} dB against its scaling.' -f $quality) }
+    # Again, with every file settled: nothing more to do.
+    Remove-Item -LiteralPath (Join-Path $hot 'fresh.png')
+    Get-ChildItem -LiteralPath $hot -File | ForEach-Object { $_.LastWriteTimeUtc=$past }
+    $again=@(& $import -Root $hot 3>$null)
+    if($again.Count) { throw "A second hot folder run imported $(@($again.Source) -join ', ') again." }
+    Write-Host ('PASS: the splash hot folder makes new art SplashScreenN.jpg ({0:N1} dB), renames, keeps finished ones, waits for fresh and broken files.' -f $quality)
     $built=Join-Path $repo 'build/splash'
     if(Test-Path -LiteralPath (Join-Path $built 'intro.dds')) {
         $files=@(Get-ChildItem -LiteralPath $built -File -Filter 'vrv_splash*.jpg')
-        $sources=@(Get-ChildItem -LiteralPath (Join-Path $repo 'splashscreen') -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' })
-        if($files.Count -ne $sources.Count) { throw "build\splash has $($files.Count) JPEGs for $($sources.Count) splash screens." }
+        $sources=@(Get-ChildItem -LiteralPath (Join-Path $repo 'splashscreen') -File | Where-Object { $_.Name -match '^SplashScreen\d+\.jpg$' })
+        if($files.Count -ne $sources.Count) { throw "build\splash has $($files.Count) JPEGs for $($sources.Count) splash screens: run tools\New-SplashScreens.ps1." }
         foreach($file in $files) {
             $image=[Drawing.Image]::FromFile($file.FullName)
             try { if($image.Width -ne 1920 -or $image.Height -ne 1080) { throw "$($file.Name) is not 1920x1080." } } finally { $image.Dispose() }

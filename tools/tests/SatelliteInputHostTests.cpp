@@ -82,7 +82,16 @@ static void __fastcall NativeCamera(void*,void*){
     if(snapNative){At<Vec3>(kRvaFocusTarget)={500,0,400};At<Vec3>(kRvaFocusSmooth)={500,0,400};}
     if(smallNativePan){At<Vec3>(kRvaFocusTarget).x+=0.25f;At<Vec3>(kRvaFocusSmooth).x+=0.25f;}
 }
-static void __cdecl NativeCommand(){++nativeCommandCalls;nativeL=At<unsigned char>(kRvaCmdLClick);nativeR=At<unsigned char>(kRvaCmdRClick);}
+// In game the engine deselects the ordered units right after a world click
+// order (public185 0x19e970 -> 0x1a44ef); the double does that on request.
+static bool deselectOnOrder=false;
+static void __cdecl NativeCommand(){
+    ++nativeCommandCalls;nativeL=At<unsigned char>(kRvaCmdLClick);nativeR=At<unsigned char>(kRvaCmdRClick);
+    if(deselectOnOrder&&(nativeL||nativeR))At<int>(kRvaSelectedCount)=0;
+}
+// Reticle::Process press point (public185 0x1b1b92..0x1b1cc6), independent
+// of the host's constants: X < 0 keeps the native selection box closed.
+constexpr DWORD kBoxStartX=0x476ca8,kBoxStartY=0x476cac;
 static void NativeApplySelection(unsigned char*,const int *handles,int count){
     At<int>(kRvaSelectedCount)=count;
     for(int i=0;i<count;++i)At<int>(kRvaSelectedUnits+i*4)=handles[i];
@@ -115,9 +124,13 @@ static void Reset(unsigned char *image,int profile=PROFILE_WASD){
     h.satUpdateHook.bridge=reinterpret_cast<unsigned char*>(&NativeCamera);
     h.cmdProcessHook.bridge=reinterpret_cast<unsigned char*>(&NativeCommand);
     livePrefs.clear();livePrefs["sat.profile"]=static_cast<float>(profile);
+    // Camera mechanics are measured from the native Game view with glide on;
+    // the shipped defaults (45deg, no glide, T-643) have their own checks.
+    livePrefs["sat.view"]=0;livePrefs["sat.smoothon"]=1;livePrefs["sat.yaw"]=0;
     livePrefs["sat.smooth"]=0;livePrefs["sat.accel"]=0;livePrefs["sat.edge"]=EDGE_OFF;
     keys.clear();controls.clear();focused=true;options=0;timeNow=10;snapNative=false;smallNativePan=false;
-    nativeCameraCalls=nativeCommandCalls=nativeL=nativeR=0;
+    nativeCameraCalls=nativeCommandCalls=nativeL=nativeR=0;deselectOnOrder=false;
+    At<float>(kBoxStartX)=At<float>(kBoxStartY)=-1.0f;
     objects={{1,{1,{300,0,200},"player",true}},{10,{1,{20,0,30},"tank"}},
              {11,{1,{30,0,40},"tank"}},{12,{1,{40,0,50},"scout"}},{20,{2,{60,0,70},"enemy"}}};
     At<int>(kRvaCurWorld)=0;At<int>(kRvaLocalTeam)=1;
@@ -139,7 +152,7 @@ static void Reset(unsigned char *image,int profile=PROFILE_WASD){
     At<unsigned char>(kRvaCmdLClick)=At<unsigned char>(kRvaCmdRClick)=0;
     At<void*>(0xa8ee2dc)=uiRoot;
     for(DWORD rva:{0xa8987cU,0xa89214U,0xa88b4cU})UiRef(rva,nullptr);
-    std::memset(user,0,sizeof(user));*reinterpret_cast<int*>(user+0x70)=1;
+    std::memset(user,0,sizeof(user));*reinterpret_cast<int*>(user+0x70)=0; // in game: 0 over open terrain (T-616)
     *reinterpret_cast<float**>(user+0x7c)=ground;At<unsigned char*>(kRvaCurUser)=user;
     clockData[0xa8/4]=1.0f/60;At<float*>(kRvaSimClockPtr)=clockData;
     OnBeforePlayerWasd();HookedSatelliteUpdate(nullptr,nullptr); // neutral transition sample
@@ -305,22 +318,40 @@ int main(){
     }
     for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
         Reset(image,profile);keys={VK_SHIFT,VK_LBUTTON};Frame();
-        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();keys={VK_SHIFT};HookedCommandProcess();
         Check(Host().reqCount==1&&Host().requests[0].kind==HREQ_WAYPOINT_APPEND&&nativeL==0,"Shift LMB appends a world waypoint without native deselection in every profile");
         const auto &req=Host().requests[0];
         Check(req.wpKind==WP_MOVE&&Near(req.pos.x,70)&&Near(req.pos.z,90)&&req.unitCount==1&&req.units[0]==10,"Shift LMB snapshots the selected group and aimed ground");
-        At<Vec3>(kRvaTerrainHitPos)={120,0,130};At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        At<Vec3>(kRvaTerrainHitPos)={120,0,130};keys={VK_SHIFT,VK_LBUTTON};
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();keys={VK_SHIFT};HookedCommandProcess();
         Check(Host().reqCount==2&&Near(Host().requests[1].pos.x,120)&&At<int>(kRvaSelectedUnits)==10,"successive Shift LMB points preserve queue order and selection");
         Reset(image,profile);At<int>(kRvaPointedHandle)=20;keys={VK_SHIFT,VK_LBUTTON};Frame();
-        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();keys={VK_SHIFT};HookedCommandProcess();
         Check(Host().reqCount==1&&Host().requests[0].wpKind==WP_ATTACK&&Host().requests[0].targetHandle==20,"Shift LMB enemy preserves an attack waypoint");
+        // T-643: an earlier click left the native box start behind. The
+        // consumed Shift press must not let the hold span from there.
+        for(int jitter:{0,3,6}){
+            Reset(image,profile);At<float>(kBoxStartX)=120;At<float>(kBoxStartY)=80;keys={VK_SHIFT,VK_LBUTTON};Frame();
+            At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+            Check(At<float>(kBoxStartX)<0,"a consumed Shift press closes the native box over a stale start");
+            At<int>(kRvaCursorX)+=jitter;At<int>(kRvaCursorY)-=jitter;HookedCommandProcess();
+            Check(At<float>(kBoxStartX)<0&&Host().reqCount==0,"a Shift press held within the drag threshold keeps the box closed and waits");
+            keys={VK_SHIFT};HookedCommandProcess();
+            Check(Host().reqCount==1&&Near(Host().requests[0].pos.x,70)&&At<int>(kRvaSelectedUnits)==10,"a jittered Shift click queues its pressed ground on release");
+        }
+        Reset(image,profile);keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        At<int>(kRvaCursorX)+=7;HookedCommandProcess();
+        Check(Near(At<float>(kBoxStartX),400)&&Near(At<float>(kBoxStartY),300),"a Shift drag past the threshold becomes the native box from the press point");
+        keys={VK_SHIFT};HookedCommandProcess();
+        Check(Host().reqCount==0,"a Shift box never also queues a waypoint");
         Reset(image,profile);At<int>(kRvaPointedHandle)=11;keys={VK_SHIFT,VK_LBUTTON};Frame();
         At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
         Check(Host().reqCount==0&&(profile==PROFILE_CLASSIC?nativeL==1:At<int>(kRvaSelectedCount)==2),"Shift LMB own craft retains the selection gesture");
         for(int boundary=0;boundary<5;++boundary){
             Reset(image,profile);keys={VK_SHIFT,VK_LBUTTON};Frame();
             if(boundary==0)At<unsigned char>(kRvaDragBoxActive)=1;
-            if(boundary==1)*reinterpret_cast<int*>(user+0x70)=0;
+            if(boundary==1)UiRef(0xa8987c,uiControl);
             if(boundary==2){controls={"VrvGamePrefs"};Frame();}
             if(boundary==3)At<int>(kRvaSelectedCount)=0;
             if(boundary==4){At<unsigned>(kRvaViewModeTable)=1;OnBeforePlayerWasd();}
@@ -328,6 +359,65 @@ int main(){
             Check(Host().reqCount==0&&nativeL==1,"drag box, UI, modal, empty selection and FPS never emit Shift LMB waypoints");
         }
     }
+    // T-616 in-game facts: the terrain pick reads invalid on the turn the
+    // button goes down; the hovered ground at the same pixel stands in.
+    {
+        Reset(image,PROFILE_WASD);*reinterpret_cast<float**>(user+0x7c)=nullptr;
+        keys={VK_SHIFT};Frame();HookedCommandProcess();
+        keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaTerrainHitValid)=0;At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        keys={VK_SHIFT};HookedCommandProcess();
+        Check(Host().reqCount==1&&Host().requests[0].kind==HREQ_WAYPOINT_APPEND&&Near(Host().requests[0].pos.x,70)&&Near(Host().requests[0].pos.z,90)&&nativeL==0,
+            "Shift LMB on the click turn uses the hovered ground when the engine pick reads invalid");
+        Reset(image,PROFILE_WASD);*reinterpret_cast<float**>(user+0x7c)=nullptr;
+        keys={VK_SHIFT};Frame();HookedCommandProcess();
+        At<int>(kRvaCursorX)+=40;keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaTerrainHitValid)=0;At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==0&&nativeL==1,"a moved cursor never reuses the old hovered ground");
+        Reset(image,PROFILE_WASD);*reinterpret_cast<float**>(user+0x7c)=nullptr;
+        keys={VK_SHIFT};Frame();HookedCommandProcess();
+        timeNow+=1.0;keys={VK_SHIFT,VK_LBUTTON};Frame();
+        At<unsigned char>(kRvaTerrainHitValid)=0;At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(Host().reqCount==0&&nativeL==1,"a stale hovered ground is not reused");
+    }
+    // T-643: the engine deselects ordered units; modern Satellite keeps them.
+    for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
+        Reset(image,profile);deselectOnOrder=true;At<int>(kRvaSelectedCount)=2;At<int>(kRvaSelectedUnits+4)=11;
+        if(profile==PROFILE_CLASSIC){At<unsigned char>(kRvaCmdRClick)=1;HookedCommandProcess();}
+        else{keys={VK_RBUTTON};Frame();keys.clear();Frame();HookedCommandProcess();}
+        Check(nativeR==1,"the stationary RMB reaches the engine");
+        Check(At<int>(kRvaSelectedCount)==0,"the native Satellite RMB (command Cancel) still deselects in every profile");
+        Reset(image,profile);deselectOnOrder=true;At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(nativeL==1&&(profile==PROFILE_CLASSIC?At<int>(kRvaSelectedCount)==0:IsSelected(10)),"a world LMB order keeps its unit in modern profiles");
+    }
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;
+    At<int>(kRvaSelectedCount)=0;timeNow+=0.1;HookedCommandProcess();
+    Check(IsSelected(10),"a deselect the engine makes a turn later is put back within the window");
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;
+    At<int>(kRvaSelectedCount)=0;timeNow+=1.0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a deselect after the window stays");
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;
+    keys={VK_TAB};At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"Tab closes the selection on purpose");
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;
+    deselectOnOrder=true;keys={VK_RBUTTON};Frame();keys.clear();Frame();HookedCommandProcess();
+    Check(nativeR==1&&At<int>(kRvaSelectedCount)==0,"RMB Cancel right after an armed order still deselects");
+    Reset(image);deselectOnOrder=true;At<unsigned char>(kRvaDragBoxActive)=1;At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a native selection box replaces the selection on purpose");
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;
+    At<int>(kRvaSelectedUnits)=12;HookedCommandProcess();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a different selection disarms the keeper");
+    Reset(image);deselectOnOrder=true;UiRef(0xa8987c,uiControl);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a click on the interface is not a world order");
+    Reset(image);keys={VK_SPACE};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(IsSelected(10),"a Space order keeps its unit");
+    Reset(image);At<int>(kRvaCommandMenuMode)=0x18;keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(IsSelected(10),"a command-menu digit order keeps its unit");
+    Reset(image);keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a digit with the menu closed is not an order");
+    Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;objects.erase(10);
+    At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==0,"a unit lost after its order is not selected again");
     for(bool person:{false,true}){
         Reset(image);At<unsigned>(kRvaViewModeTable)=1;objects.at(1).person=person;OnBeforePlayerWasd();keys={'4'};OnBeforePlayerWasd();
         Check(Host().fpsKey4Press.exchange(false),"bare FPS key 4 reaches the world-turn request for both pilot and vehicle");

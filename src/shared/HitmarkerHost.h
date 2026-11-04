@@ -29,6 +29,8 @@ int ReticlePercent();
 // PreDamage (the engine is about to apply Owner's damage to Victim) and
 // ObjectKilled (the engine's killer), world 0 only.
 void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source=0);
+// Called after ShieldDamage has synchronously removed these shield points.
+void ObserveShieldDamage(int Owner,int Victim,float Absorbed,int Source=0);
 void ObserveOrdnance(int Owner,int Victim,const char*Ordnance);
 void ObserveKill(int Victim, int Killer);
 // Add/delete invalidate a handle's previous lifetime; load drops cosmetics.

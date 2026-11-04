@@ -1,0 +1,7 @@
+// Native mortar ballistics and rendering; native bomber blast on any impact.
+[OrdnanceClass]
+classLabel = "mortar_c"
+xplGround = "xbmbxpl"
+xplVehicle = "xbmbxpl"
+xplBuilding = "xbmbxpl"
+

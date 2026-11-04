@@ -53,6 +53,7 @@ static void PrepareNativeOrderStream() {++preparedOrderStreams;}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
+static void PrepareDyndataGuard() {}
 static void PreparePilotFallingPhysics() {}
 static void PrepareLaserRocket() {++preparedLaserRockets;}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
@@ -62,6 +63,8 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} } }
+// T-645: the Satellite minimap hooks follow the Satellite RTS hooks.
+namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.
 typedef unsigned long long ULONGLONG;

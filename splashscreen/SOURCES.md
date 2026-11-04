@@ -4,6 +4,10 @@
 renders, screenshots and video stills), at most 1920x1080, JPEG quality 95.
 The originals stay outside Git (`splashscreen/_originals/`).
 `tools/New-SplashScreens.ps1` makes the item's splash screens from these.
+This is a hot folder: a picture dropped here under any name and size (png,
+jpg, bmp, gif, tif) becomes the next `SplashScreenN.jpg` at the next build,
+its original goes to `_originals/` and its line below
+(`tools/Import-SplashScreens.ps1`).
 Splash screen 8 is VSR's own intro and stays outside Git too
 (`workshop/PERMISSIONS.md`).
 
@@ -161,3 +165,14 @@ Splash screen 8 is VSR's own intro and stays outside Git too
 - `SplashScreen152.jpg` (1920x1080): fK0bVk8.jpg
 - `SplashScreen153.jpg` (1360x768): ce58140d-30cb-40b7-8206-658ace88ffa0.png
 - `SplashScreen154.jpg` (1920x860): e7cGVQ4.jpg
+- `SplashScreen155.jpg` (1920x1072): SplashScreen155.jpg
+- `SplashScreen156.jpg` (1920x1072): SplashScreen156.jpg
+- `SplashScreen157.jpg` (1920x1072): SplashScreen157.jpg
+- `SplashScreen158.jpg` (1920x1072): SplashScreen158.jpg
+- `SplashScreen159.jpg` (1920x1072): SplashScreen159.jpg
+- `SplashScreen160.jpg` (1920x1072): SplashScreen160.jpg
+- `SplashScreen161.jpg` (1920x1072): SplashScreen161.jpg
+- `SplashScreen163.jpg` (1920x1072): SplashScreen163.jpg
+- `SplashScreen164.jpg` (1920x1072): SplashScreen164.jpg
+- `SplashScreen165.jpg` (1920x1072): SplashScreen165.jpg
+- `SplashScreen166.jpg` (1920x1072): SplashScreen166.jpg

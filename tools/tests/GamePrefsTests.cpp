@@ -69,7 +69,48 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 111, "111 lines include incoming damage, camera view and all original settings");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 134, "134 lines include independent radar layers, geometry, the Satellite map frame and all original settings");
+	{
+		Values radar;uint8_t red,green,blue;
+		const int grid=LineOf("radar.grid.density");
+		Check(grid>=0&&kLINES[grid].kind==kCHOICE&&kLINES[grid].target==kRADAR_GRID&&kLINES[grid].page==8&&kLINES[grid].game==1,
+			"radar geometry has its own saved choice with unchanged Standard default");
+		for(int density=0;density<3;++density){
+			radar["radar.grid.density"]=static_cast<float>(density);Values back;
+			Check(Parse(Text(radar),back)&&back==radar,"all three radar densities round-trip independently from tint settings");
+		}
+		for(int style=0;style<vrv::hudtune::kSTYLE_COUNT;++style) {
+			radar["radar.lines.style"]=static_cast<float>(style);
+			RadarLineColour(radar,red,green,blue);
+			const auto &base=vrv::hudtune::kSTYLES[style];
+			Check(red==base.r&&green==base.g&&blue==base.b,"all original radar presets preserve their exact line RGB");
+		}
+		radar["radar.lines.mode"]=2;radar["radar.lines.hue"]=120;
+		radar["radar.sprite.mode"]=2;radar["radar.sprite.hue"]=300;
+		RadarLineColour(radar,red,green,blue);
+		Check(red==0&&green==255&&blue==0&&RadarTint(radar,true).hue==300,"line and full-sprite hue are independent");
+		radar["radar.lines.light"]=0;RadarLineColour(radar,red,green,blue);
+		Check(red==0&&green==0&&blue==0,"zero line light reaches black");
+		Values back;Check(Parse(Text(radar),back)&&back==radar,"radar layers round-trip without losing explicit defaults");
+		const auto preview=PanelCfg("vrv_radar_lines_probe.dds","vrv_radar_sprite_probe.dds");
+		Check(preview.find("Image(\"vrv_radar_lines_probe.dds\",0,0,96,80);")!=std::string::npos&&
+			preview.find("Image(\"vrv_radar_sprite_probe.dds\",0,0,512,512);")!=std::string::npos,"native radar previews use their actual generated DDS dimensions");
+	}
+	// The Damage page holds three independent layers: edge icons (left),
+	// reticle arrows (right), mask (left) and the shared colour (right).
+	for(const char *key:{"damage.icons","damage.aim","damage.mask"}) {
+		const int n=LineOf(key);
+		Check(n>=0 && kLINES[n].page==7 && kLINES[n].kind==kSWITCH && kLINES[n].game==1,"each incoming-damage layer has its own switch");
+	}
+	for(const char *key:{"damage.aimsize","damage.aimlength","damage.aimthick","damage.aimradius",
+		"damage.aimshiftx","damage.aimshifty","damage.aimalpha","damage.aimtime"}) {
+		const int n=LineOf(key);
+		Check(n>=0 && kLINES[n].page==7 && kLINES[n].column==1 && kLINES[n].row>=1 && kLINES[n].row<=8,
+			"every reticle-arrow geometry control is a saved row of its own on the Damage page");
+	}
+	Check(kLINES[LineOf("damage.mask")].column==0 && kLINES[LineOf("damage.mask")].row==10 &&
+		kLINES[LineOf("damage.softness")].row==14 && kLINES[LineOf("vrv.view.hitblue")].column==1 &&
+		kLINES[LineOf("vrv.view.hitblue")].row==12, "the mask and shared colour rows leave room for both icon sections");
 	for(const char *key:{"sat.view","sat.pitch","sat.yaw","sat.height","sat.fov","sat.zoom","sat.orbitspd",
 		"sat.smoothon","sat.smooth","sat.anglesmooth","sat.minheight","sat.maxheight","sat.minzoom","sat.maxzoom"}) {
 		const int n=LineOf(key);
@@ -367,7 +408,7 @@ int main(int argc, char **argv)
 	Check(LookOf(look).hue == -90 && LookOf(look).saturation == 100 && LookOf(look).parts[0] && LookOf(look).parts[2], "the look from the player's values, gauges included by default");
 
 	// The panel's file against the buttons the DLL finds.
-	const std::string cfg = PanelCfg();
+	const std::string cfg = PanelCfg("vrv_radar_lines_probe.dds","vrv_radar_sprite_probe.dds");
 	size_t open = 0, close = 0;
 	for(char c : cfg) { open += c == '{'; close += c == '}'; Check(static_cast<unsigned char>(c) < 127, "the panel's file is ASCII (the game reads ANSI)"); }
 	Check(open == close, "the panel's file has its braces");

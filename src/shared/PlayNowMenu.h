@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -72,7 +73,9 @@ inline void ReplaceFile(const std::filesystem::path &path, const std::string &te
 // PLAY NOW came back to the main screen). So the copies already mounted are
 // rewritten too: only names already there, never a new file. The engine
 // reads a file's current content when it opens it.
-inline void RefreshSessions(const std::map<std::string, std::string> &files)
+// FilesFor gives a session's own files (the Font Tool's lines only where that
+// session holds their font files, FontTool.h).
+inline void RefreshSessions(const std::function<std::map<std::string, std::string>(const std::filesystem::path &)> &filesFor)
 {
 	const auto folder = profile::Folder();
 	if(folder.empty()) return;
@@ -83,7 +86,7 @@ inline void RefreshSessions(const std::map<std::string, std::string> &files)
 	for(const auto &entry : std::filesystem::directory_iterator(cache, error))
 	{
 		if(!entry.is_directory(error) || entry.path().filename().wstring().compare(0, prefix.size(), prefix)) continue;
-		for(const auto &file : files)
+		for(const auto &file : filesFor(entry.path()))
 		{
 			const auto path = entry.path() / file.first;
 			if(!std::filesystem::is_regular_file(path, error)) continue;
@@ -91,6 +94,10 @@ inline void RefreshSessions(const std::map<std::string, std::string> &files)
 			catch(const std::exception &failure) { VrvLog("Menu file %s in %s not refreshed: %s", file.first.c_str(), entry.path().filename().u8string().c_str(), failure.what()); }
 		}
 	}
+}
+inline void RefreshSessions(const std::map<std::string, std::string> &files)
+{
+	RefreshSessions([&files](const std::filesystem::path &) { return files; });
 }
 inline std::string VarString(const std::string &name, size_t limit)
 {

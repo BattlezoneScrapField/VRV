@@ -72,6 +72,10 @@ void Vrv185SetPreDamageCallback(PreDamageCallback);
 void Vrv185SetPostBulletInitCallback(PostBulletInitCallback);
 void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback);
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
+// Native185 skips mission ObjectKilled for craft without a pilot.
+using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
+void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback);
+bool Vrv185GetEntityOdf(Handle,char*,size_t);
 // Local presentation: physical pixels from the native main-reticle draw.
 using VrvReticleDrawCallback=void (__cdecl*)();
 void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback);

@@ -1,7 +1,9 @@
 #pragma once
 #include "Killfeed.h"
 #include "KillfeedReticle.h"
+#include "KillfeedDeath.h"
 #include "GamePrefs.h"
+#include "NativeUiText.h"
 namespace vrv { namespace killfeed {
 inline const char*const ColourNames[]={"Blue","Red","Neutral","Amber","Purple","Cyan","Green","White"};
 inline const int Colours[8][3]={{80,155,255},{255,85,75},{210,210,210},{255,195,80},{210,130,255},{100,220,255},{100,230,140},{245,245,245}};
@@ -22,8 +24,8 @@ inline const char* FieldHelp(int field) {
         "Include destroyed service vehicles such as scavengers and constructors.",
         "Include destroyed buildings.",
         "Include other eligible destructible objects.",
-        "Show a human losing their hull separately from a confirmed pilot death; it is marked as hull loss.",
-        "Include self-inflicted kills.",
+        "Show human hull loss and confirmed bailout separately from a pilot death. A bailout is labelled Bailed.",
+        "Include self-inflicted deaths and confirmed bailouts.",
         "Include kills of friendly victims.",
         "Include environmental deaths and events without a known attacker.",
         "Include events attributed to your own attacks, subject to the event and target filters.",
@@ -51,12 +53,12 @@ inline const char* FieldHelp(int field) {
         "Seconds spent fading an entry in.","Seconds spent fading an entry out before its lifetime ends.",
         "Distance of the entry's slide animation in logical HUD pixels.",
         "Disable row sliding and reduce motion while keeping entries readable.",
-        "Show a neutral reticle when the weapon or its reticle cannot be identified.",
+        "Show the death skull when the killing weapon is unknown. This marker never identifies a weapon.",
         "Allow entries whose attacker is unknown or environmental.",
         "Allow spectator presentation in solo play. Does not grant remote network information.",
         "Prefer human deaths when a burst of entries exceeds the row limit.",
         "Write a bounded event trace to the local log for diagnosis.",
-        "Use the identified weapon's Crosshairs sprite. Missing evidence uses a neutral reticle; Off uses explicit icon mappings.",
+        "Use the actual killing weapon's table sprite from the active Crosshairs pack. Missing evidence stays unknown; Off uses explicit icon mappings.",
         "Maximum feed width in logical HUD pixels, scaled by UI scale. Names shorten safely when this limit is reached.",
         "Minimum row height in logical HUD pixels. Font, icons and spacing keep their readable minimum size.",
         "Shrink rows to the currently visible names, in bounded small steps. Off uses the configured maximum width.",
@@ -71,61 +73,127 @@ inline const char* FieldHelp(int field) {
 inline std::string Leaf(int row,int phase){return "R"+std::to_string(row)+"P"+std::to_string(phase);}
 inline bool IconSlot(const Icon&i,int slot){return i.key=="unknown" || (slot==1?i.key.rfind("weapon.",0)==0||i.key.rfind("category.",0)==0:i.key.rfind("craft.",0)==0);}
 inline std::string IconControl(int slot,int index){return std::string(slot==0?"K":slot==1?"W":"V")+std::to_string(index);}
-inline std::string HudConfig(const Settings&s,const Layout&physical,const Icons&icons,const std::vector<Reticle>&reticles={},const std::string&fallback="vrv_kf_unknown"){std::ostringstream out;
-    Layout l=physical;
-    const auto units=[&](int pixels){return static_cast<int>(std::floor(pixels/physical.cfgScale));};
-    l.width=units(l.width);l.rowHeight=units(l.rowHeight);l.icon=units(l.icon);l.nameWidth=units(l.nameWidth);
-    const int textSpace=l.width-l.icon*3-24;
-    const int columns=physical.killerWidth+physical.victimWidth;
-    l.killerWidth=columns>0?textSpace*physical.killerWidth/columns:textSpace/2;
-    l.victimWidth=textSpace-l.killerWidth;l.nameWidth=(std::min)(l.killerWidth,l.victimWidth);
-    out<<"// Local native-resource Killfeed; no external textures.\nConfigureInterface(){\n";
+inline std::pair<int,int> DeathDimensions(const Layout&l){
+    const int width=(std::max)(1,static_cast<int>(std::floor(l.icon/l.cfgScale)));
+    return {width,(std::max)(1,static_cast<int>(std::lround(width*18./34)))};
+}
+inline crosshair::Picture DeathRaster(const Layout&l){const auto size=DeathDimensions(l);
+    return crosshair::Nearest(DeathPicture(),(std::max)(1,static_cast<int>(size.first*l.cfgScale)),(std::max)(1,static_cast<int>(size.second*l.cfgScale)));
+}
+inline std::string DeathTexture(const Layout&l){const auto size=DeathDimensions(l);
+    return "vrv_kf_death_"+std::to_string((std::max)(1,static_cast<int>(size.first*l.cfgScale)))+"x"+std::to_string((std::max)(1,static_cast<int>(size.second*l.cfgScale)))+".dds";
+}
+inline int OutcomeBackgroundBucket(const Settings&s,const Layout&l,const std::string&text){
+    const int pixels=s[Font]<1?static_cast<int>(std::ceil(uitext::Width(text)*l.cfgScale)):static_cast<int>(text.size())*l.glyph;
+    return std::clamp((pixels+4*l.glyph-1)/(4*l.glyph),1,16);
+}
+inline int OutcomeBackgroundWidth(const Layout&l,int bucket){
+    return (std::min)(l.width,l.icon+static_cast<int>(std::ceil(12*l.cfgScale))+bucket*4*l.glyph);
+}
+// One native configuration per frame (settings, viewport, UI scale), never per
+// row: re-executing it cost 45-68 ms whenever a row appeared or expired with a
+// new name width or team (T-639, measured in game). The name boxes are as wide
+// as the widest row and meet at a fixed split, so icons never move; a fitted
+// row only moves the root, picks its exact background/outline width, and its
+// unary parts follow its right end (native SetPosition, pixels).
+struct Geometry {
+    int width=0,rowHeight=0,icon=0,text=0,nameY=0,stroke=1,deathW=1,deathH=1;
+    std::vector<int> widths,outcome; // CFG units: fitted row widths (ascending); OutcomeBg1..16 widths
+    float cfgScale=1;
+    int Widest() const {return widths.empty()?0:widths.back();}
+};
+inline int CfgUnits(int pixels,float cfgScale){return static_cast<int>(std::floor(pixels/cfgScale));}
+inline int CfgPixels(int units,float cfgScale){return static_cast<int>(std::lround(units*cfgScale));}
+// Every width auto-fit can give (four-character buckets), so each has an
+// exact background and outline in the one configuration.
+inline std::vector<int> FitWidths(const Settings&s,Viewport vp,float hudScale,Viewport reserved={}){
+    std::vector<int> out;if(!s.On(AutoFit))return out;
+    const int most=(std::max)(1,static_cast<int>(s[NameLength]));std::vector<int> sizes;
+    for(int n=4;n<most;n+=4)sizes.push_back(n);sizes.push_back(most);
+    for(int k:sizes)for(int v:sizes){const auto l=Place(s,vp,hudScale,reserved,k,v);if(l.valid)out.push_back(l.width);}
+    return out;
+}
+// frame is the widest row: Place without name lengths.
+inline Geometry FrameGeometry(const Settings&s,const Layout&frame,std::vector<int> widthsPx={}){
+    Geometry g;g.cfgScale=frame.cfgScale;
+    const int widest=CfgUnits(frame.width,frame.cfgScale);
+    g.rowHeight=CfgUnits(frame.rowHeight,frame.cfgScale);g.icon=CfgUnits(frame.icon,frame.cfgScale);
+    g.text=(std::max)(0,widest-g.icon*3-24);g.width=g.text*2+g.icon*3+24;g.nameY=(g.rowHeight-13)/2;
+    g.stroke=std::clamp(static_cast<int>(std::lround(s[OwnThickness]*frame.scale/frame.cfgScale)),1,(std::max)(1,(std::min)(widest,g.rowHeight)/2));
+    const auto death=DeathDimensions(frame);g.deathW=death.first;g.deathH=death.second;
+    widthsPx.push_back(frame.width);
+    for(int px:widthsPx){const int w=(std::min)(widest,CfgUnits(px,frame.cfgScale));
+        if(w>0&&std::find(g.widths.begin(),g.widths.end(),w)==g.widths.end())g.widths.push_back(w);}
+    std::sort(g.widths.begin(),g.widths.end());
+    if(g.widths.size()>32)g.widths.erase(g.widths.begin(),g.widths.end()-32);
+    for(int bucket=1;bucket<=16;++bucket)g.outcome.push_back(CfgUnits(OutcomeBackgroundWidth(frame,bucket),frame.cfgScale));
+    return g;
+}
+// A fitted row inside the frame, in CFG units: where it starts (its killer
+// column ends at the split 4+text), its width and its background bucket.
+struct Fit {int start=0,width=0,bucket=-1;};
+inline Fit FitIn(const Geometry&g,const Layout&l){Fit f;
+    f.width=(std::min)(g.Widest(),CfgUnits(l.width,g.cfgScale));
+    const int textSpace=(std::max)(0,f.width-g.icon*3-24),columns=l.killerWidth+l.victimWidth;
+    const int killer=columns>0?textSpace*l.killerWidth/columns:textSpace/2;
+    f.start=std::clamp(g.text-killer,0,g.text);
+    for(size_t i=0;i<g.widths.size();++i)if(g.widths[i]>=f.width){f.bucket=static_cast<int>(i);break;}
+    if(f.bucket<0&&!g.widths.empty())f.bucket=static_cast<int>(g.widths.size())-1;
+    return f;
+}
+inline std::string HudConfig(const Settings&s,const Layout&frame,const Icons&icons,const std::vector<Reticle>&reticles={},const TeamPalette*teams=nullptr,const std::vector<int>&fitWidths={}){std::ostringstream out;
+    const Geometry g=FrameGeometry(s,frame,fitWidths);const int widest=g.Widest();
+    out<<"// Native-resource Killfeed with the supplied alpha death sprite.\nConfigureInterface(){\n";
     for(int p=0;p<4;++p){const int alpha=(p+1)*255/4;
-        for(int c=0;c<9;++c){const int*rgb=Colours[c<8?c:7];out<<"DefineColorGroup(\"KfC"<<c<<"P"<<p<<"\"){Foreground(0,"<<rgb[0]<<','<<rgb[1]<<','<<rgb[2]<<','<<alpha<<");";
+        for(int c=0;c<9;++c){const int*rgb=Colours[c<8?c:7];
+            out<<"DefineColorGroup(\"KfC"<<c<<"P"<<p<<"\"){Foreground(0,"<<rgb[0]<<','<<rgb[1]<<','<<rgb[2]<<','<<alpha<<");";
             // Native background/image emission requires both fill endpoints.
             if(c==8)out<<"Background(0,255,255,255,"<<alpha<<");Gradient(0,255,255,255,"<<alpha<<");";else out<<"Background(0,0,0,0,0);";out<<"}\n";}
+        // Name groups: teams 1..15 by number, then the fallback (NameColour).
+        for(int c=0;c<kNAME_GROUPS;++c){const int*rgb=c==kFALLBACK_GROUP?Colours[s.On(TeamAccent)?4:static_cast<int>(s[NeutralColour])]:Colours[c%8];
+            if(teams&&c<kTEAM_GROUPS&&teams->known[c])rgb=teams->rgb[c].data();
+            out<<"DefineColorGroup(\"KfN"<<c<<"P"<<p<<"\"){Foreground(0,"<<rgb[0]<<','<<rgb[1]<<','<<rgb[2]<<','<<alpha<<");Background(0,0,0,0,0);}\n";}
         out<<"DefineColorGroup(\"KfB"<<p<<"\"){Foreground(0,26,24,16,"<<static_cast<int>(alpha*s[Opacity]/100)<<");Background(0,26,24,16,"<<static_cast<int>(alpha*s[Opacity]/100)<<");Gradient(0,26,24,16,"<<static_cast<int>(alpha*s[Opacity]/100)<<");}\n";
         const int* ownRgb=Colours[static_cast<int>(s[OwnColour])];const int ownAlpha=static_cast<int>(alpha*s[OwnOpacity]/100);
         out<<"DefineColorGroup(\"KfOwn"<<p<<"\"){Foreground(0,"<<ownRgb[0]<<','<<ownRgb[1]<<','<<ownRgb[2]<<','<<ownAlpha<<");Background(0,"<<ownRgb[0]<<','<<ownRgb[1]<<','<<ownRgb[2]<<','<<ownAlpha<<");Gradient(0,"<<ownRgb[0]<<','<<ownRgb[1]<<','<<ownRgb[2]<<','<<ownAlpha<<");}\n";
     }out<<"}\nConfigureVarSys(){";
     for(int r=0;r<10;++r)for(const char*part:{"killer","victim","cause"})out<<"CreateString(\"vrv.kf."<<part<<r<<"\",\"\");";
-    out<<"}\nCreateControl(\"VrvKillfeed\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size("<<l.width<<','<<l.rowHeight*static_cast<int>(s[Rows])<<");Style(\"TRANSPARENT\",\"INERT\");\n";
+    out<<"}\nCreateControl(\"VrvKillfeed\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size("<<g.width<<','<<g.rowHeight*static_cast<int>(s[Rows])<<");Style(\"TRANSPARENT\",\"INERT\");\n";
     const char*font=s[Font]<1?"TINY":s[Font]<2?"SMALL":"MEDIUM";
-    const int nameY=(l.rowHeight-13)/2;
-    for(int r=0;r<static_cast<int>(s[Rows]);++r)for(int p=0;p<4;++p){out<<"CreateControl(\""<<Leaf(r,p)<<"\",\"STATIC\"){Position(0,"<<r*l.rowHeight<<");Size("<<l.width<<','<<l.rowHeight<<");Style(\"TRANSPARENT\",\"INERT\");\n";
-        if(s.On(Background))out<<"CreateControl(\"Bg\",\"STATIC\"){Position(0,0);Size("<<l.width<<','<<l.rowHeight<<");Style(\"INERT\");ColorGroup(\"KfB"<<p<<"\");}\n";
-        const int stroke=std::clamp(static_cast<int>(std::lround(s[OwnThickness]*physical.scale/physical.cfgScale)),1,(std::max)(1,(std::min)(l.width,l.rowHeight)/2));
-        out<<"CreateControl(\"OwnBorder\",\"STATIC\"){Position(0,0);Size("<<l.width<<','<<l.rowHeight<<");Style(\"TRANSPARENT\",\"INERT\");\n";
-        for(int edge=0;edge<4;++edge){const bool horizontal=edge<2;
-            const int x=edge==3?l.width-stroke:0,y=edge==1?l.rowHeight-stroke:0;
-            out<<"CreateControl(\"Edge"<<edge<<"\",\"STATIC\"){Position("<<x<<','<<y<<");Size("<<(horizontal?l.width:stroke)<<','<<(horizontal?stroke:l.rowHeight)<<");Style(\"INERT\");ColorGroup(\"KfOwn"<<p<<"\");}\n";
-        }out<<"}\n";
-        for(int c=0;c<8;++c)for(int n=0;n<2;++n){const int x=n?12+l.killerWidth+l.icon*3:4;
-            out<<"CreateControl(\""<<(n?"VName":"KName")<<c<<"\",\"STATIC\"){Position("<<x<<','<<nameY<<");Size("<<(n?l.victimWidth:l.killerWidth)<<",18);Font(\""<<font<<"\");Text(\"%s\");UseVar(\"vrv.kf."<<(n?"victim":"killer")<<r<<"\");JustifyText(\""<<(n?"LEFT":"RIGHT")<<"\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfC"<<c<<"P"<<p<<"\");}\n";}
-        for(int slot=0;slot<3;++slot)for(size_t i=0;i<icons.entries.size();++i){if(!IconSlot(icons.entries[i],slot))continue;
-            out<<"CreateControl(\""<<IconControl(slot,static_cast<int>(i))<<"\",\"STATIC\"){Position("<<8+l.killerWidth+slot*l.icon<<','<<(l.rowHeight-l.icon)/2<<");Size("<<l.icon<<','<<l.icon<<");Style(\"INERT\");ColorGroup(\"KfC"<<((i||slot==1)?8:2)<<"P"<<p<<"\");";
-            if(i)out<<"Image(\""<<icons.entries[i].texture<<".tga\");";else if(slot==1)out<<"Image(\""<<fallback<<".dds\");";else out<<"Style(\"TRANSPARENT\");Font(\"TINY\");Text(\"?\");JustifyText(\"CENTER\");";out<<"}\n";
+    const int split=4+g.text;
+    for(int r=0;r<static_cast<int>(s[Rows]);++r)for(int p=0;p<4;++p){out<<"CreateControl(\""<<Leaf(r,p)<<"\",\"STATIC\"){Position(0,"<<r*g.rowHeight<<");Size("<<g.width<<','<<g.rowHeight<<");Style(\"TRANSPARENT\",\"INERT\");\n";
+        // Fitted widths: background and the own-kill outline (moved to the row).
+        for(size_t j=0;j<g.widths.size();++j){const int w=g.widths[j];
+            if(s.On(Background))out<<"CreateControl(\"Bg"<<j<<"\",\"STATIC\"){Position(0,0);Size("<<w<<','<<g.rowHeight<<");Style(\"INERT\");ColorGroup(\"KfB"<<p<<"\");}\n";
+            out<<"CreateControl(\"OwnTop"<<j<<"\",\"STATIC\"){Position(0,0);Size("<<w<<','<<g.stroke<<");Style(\"INERT\");ColorGroup(\"KfOwn"<<p<<"\");}\n";
+            out<<"CreateControl(\"OwnBottom"<<j<<"\",\"STATIC\"){Position(0,"<<g.rowHeight-g.stroke<<");Size("<<w<<','<<g.stroke<<");Style(\"INERT\");ColorGroup(\"KfOwn"<<p<<"\");}\n";}
+        out<<"CreateControl(\"OwnLeft\",\"STATIC\"){Position(0,0);Size("<<g.stroke<<','<<g.rowHeight<<");Style(\"INERT\");ColorGroup(\"KfOwn"<<p<<"\");}\n";
+        out<<"CreateControl(\"OwnRight\",\"STATIC\"){Position("<<widest-g.stroke<<",0);Size("<<g.stroke<<','<<g.rowHeight<<");Style(\"INERT\");ColorGroup(\"KfOwn"<<p<<"\");}\n";
+        // Unary parts sit at the widest row's end; Render moves them to the row's.
+        if(s.On(Background))for(int bucket=1;bucket<=16;++bucket){const int width=g.outcome[bucket-1];
+            out<<"CreateControl(\"OutcomeBg"<<bucket<<"\",\"STATIC\"){Position("<<widest-width<<",0);Size("<<width<<','<<g.rowHeight<<");Style(\"INERT\");ColorGroup(\"KfB"<<p<<"\");}\n";}
+        const auto skull=[&](const char*name,int x){out<<"CreateControl(\""<<name<<"\",\"STATIC\"){Position("<<x+(g.icon-g.deathW)/2<<','<<(g.rowHeight-g.deathH)/2<<");Size("<<g.deathW<<','<<g.deathH<<");Style(\"INERT\");ColorGroup(\"KfC8P"<<p<<"\");Image(\""<<DeathTexture(frame)<<"\");}\n";};
+        skull("Death",8+g.text+g.icon);
+        skull("OutcomeDeath",widest-g.icon-4);
+        // Reserve the full outcome label beside the explicit death icon.
+        for(int c=0;c<kNAME_GROUPS;++c)out<<"CreateControl(\"Outcome"<<c<<"\",\"STATIC\"){Position(4,"<<g.nameY<<");Size("<<widest-g.icon-12<<",18);Font(\""<<font<<"\");Text(\"%s\");UseVar(\"vrv.kf.cause"<<r<<"\");JustifyText(\"RIGHT\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfN"<<c<<"P"<<p<<"\");}\n";
+        for(int c=0;c<kNAME_GROUPS;++c)for(int n=0;n<2;++n){const int x=n?split+8+g.icon*3:4;
+            out<<"CreateControl(\""<<(n?"VName":"KName")<<c<<"\",\"STATIC\"){Position("<<x<<','<<g.nameY<<");Size("<<g.text<<",18);Font(\""<<font<<"\");Text(\"%s\");UseVar(\"vrv.kf."<<(n?"victim":"killer")<<r<<"\");JustifyText(\""<<(n?"LEFT":"RIGHT")<<"\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfN"<<c<<"P"<<p<<"\");}\n";}
+        for(int slot=0;slot<3;++slot)for(size_t i=0;i<icons.entries.size();++i){if(!IconSlot(icons.entries[i],slot)||(slot==1&&!i))continue;
+            out<<"CreateControl(\""<<IconControl(slot,static_cast<int>(i))<<"\",\"STATIC\"){Position("<<split+4+slot*g.icon<<','<<(g.rowHeight-g.icon)/2<<");Size("<<g.icon<<','<<g.icon<<");Style(\"INERT\");ColorGroup(\"KfC"<<((i||slot==1)?8:2)<<"P"<<p<<"\");";
+            if(i)out<<"Image(\""<<icons.entries[i].texture<<".tga\");";else out<<"Style(\"TRANSPARENT\");Font(\"TINY\");Text(\""<<(slot==1?"-":"?")<<"\");JustifyText(\"CENTER\");";out<<"}\n";
         }
         for(size_t i=0;i<reticles.size();++i){const auto&sprite=reticles[i];if(sprite.texture.empty())continue;
-            const int w=sprite.w>=sprite.h?l.icon:(std::max)(1,l.icon*sprite.w/sprite.h);
-            const int h=sprite.h>=sprite.w?l.icon:(std::max)(1,l.icon*sprite.h/sprite.w);
+            const int w=sprite.w>=sprite.h?g.icon:(std::max)(1,g.icon*sprite.w/sprite.h);
+            const int h=sprite.h>=sprite.w?g.icon:(std::max)(1,g.icon*sprite.h/sprite.w);
             // Native Image takes end coordinates, unlike sprite.stb W/H.
-            out<<"CreateControl(\"Ret"<<i<<"\",\"STATIC\"){Position("<<8+l.killerWidth+l.icon+(l.icon-w)/2<<','<<(l.rowHeight-h)/2<<");Size("<<w<<','<<h<<");Style(\"INERT\");ColorGroup(\"KfC8P"<<p<<"\");Image(\""<<sprite.texture<<".dds\","<<sprite.u<<','<<sprite.v<<','<<sprite.u+sprite.w<<','<<sprite.v+sprite.h<<");}\n";
+            out<<"CreateControl(\"Ret"<<i<<"\",\"STATIC\"){Position("<<split+4+g.icon+(g.icon-w)/2<<','<<(g.rowHeight-h)/2<<");Size("<<w<<','<<h<<");Style(\"INERT\");ColorGroup(\"KfC8P"<<p<<"\");Image(\""<<sprite.texture<<".dds\","<<sprite.u<<','<<sprite.v<<','<<sprite.u+sprite.w<<','<<sprite.v+sprite.h<<");}\n";
         }
-        out<<"CreateControl(\"Cause\",\"STATIC\"){Position("<<8+l.killerWidth+l.icon<<','<<nameY<<");Size("<<l.icon<<",18);Font(\"TINY\");Text(\"%s\");UseVar(\"vrv.kf.cause"<<r<<"\");JustifyText(\"CENTER\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfC2P"<<p<<"\");}\n}\n";
+        out<<"CreateControl(\"Cause\",\"STATIC\"){Position("<<split+4+g.icon<<','<<g.nameY<<");Size("<<g.icon<<",18);Font(\"TINY\");Text(\"%s\");UseVar(\"vrv.kf.cause"<<r<<"\");JustifyText(\"CENTER\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfC2P"<<p<<"\");}\n}\n";
     }out<<"}\n";return out.str();
 }
-inline std::string NeutralReticleTexture(){
-    constexpr int side=32;std::vector<unsigned char> rgba(side*side*4,0);
-    for(int y=0;y<side;++y)for(int x=0;x<side;++x){
-        const int dx=std::abs(2*x-(side-1)),dy=std::abs(2*y-(side-1));
-        if(!((dx<=1&&dy>=7&&dy<=23)||(dy<=1&&dx>=7&&dx<=23)||(dx<=1&&dy<=1)))continue;
-        auto* pixel=rgba.data()+(y*side+x)*4;pixel[0]=pixel[1]=pixel[2]=pixel[3]=255;
-    }
-    return hitmarker::Dds(side,side,rgba);
-}
 inline std::vector<hudtune::Box> PanelButtons(){
-    auto out=gameprefs::EditorButtons(14,0);
+    auto out=gameprefs::EditorStepButtons(14,0);
     for(int i=0;i<PageCount;++i)out.push_back({i*90,hudtune::kTAB_Y,86,gameprefs::kBUTTON_H,10+i});
     return out;
 }
@@ -134,9 +202,9 @@ inline std::string SettingsPanelConfig(){using namespace gameprefs;std::string o
     out+=gameprefs::HelpVars("vrv.kf");out+="}\n"+gameprefs::PanelWindow("VrvKillfeedSettings","VRV Tactical Killfeed");
     const auto command=[](int code){return "Cmd(\"vrv.kf.press "+std::to_string(code)+"\");";};
     for(int i=0;i<14;++i){const auto n=std::to_string(i);const int y=kEDITOR_TOP+i*kEDITOR_PITCH;
-        out+=StaticCfg("Label"+n,0,y,430,13,"%s",("vrv.kf.label"+n).c_str(),"LEFT");
-        out+=StaticCfg("Value"+n,435,y,300,13,"%s",("vrv.kf.value"+n).c_str(),"LEFT");
-        out+=ButtonCfg("Minus"+n,kEDITOR_MINUS,y,28,"-",command(100+i*2));out+=ButtonCfg("Plus"+n,kEDITOR_PLUS,y,28,"+",command(101+i*2));}
+        out+=StaticCfg("Label"+n,0,y,330,13,"%s",("vrv.kf.label"+n).c_str(),"LEFT");
+        out+=StaticCfg("Value"+n,335,y,255,13,"%s",("vrv.kf.value"+n).c_str(),"LEFT");
+        out+=EditorRowCfg(i,"vrv.kf.press");}
     out+=HelpCfg("vrv.kf");
     out+=StaticCfg("Status",0,hudtune::kSTATUS_Y,hudtune::kPANEL_W,12,"%s","vrv.kf.status","LEFT");
     out+=StaticCfg("Keys",0,hudtune::kNOTE_Y,hudtune::kPANEL_W,13,"Click a label for help. Arrows select/edit; Enter acts; PgUp/PgDn sections. Network: own human deaths only.",nullptr,"LEFT");

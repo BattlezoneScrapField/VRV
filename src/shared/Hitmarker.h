@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 #include "HitmarkerStyle.h"
+#include "HitmarkerSound.h"
 
 namespace vrv { namespace hitmarker {
 
@@ -51,10 +52,13 @@ inline TargetKind TargetOf(bool Person, bool Building, bool Craft, const char *C
 	if(Person) return kPILOT;
 	if(Class && !std::strcmp(Class, "CLASS_EXTRACTOR")) return kEXTRACTOR;
 	if(Building) return kBUILDING;
-	if(!Craft) return kOTHER;
+	// T-635: at the death callback the craft flag can already be gone while the
+	// class string is still readable. A service vehicle then must not fall into
+	// "other", so the support classes are matched before the craft fallback.
 	static const char *const support[] = { "CLASS_SCAVENGER", "CLASS_SCAVENGERH", "CLASS_SERVICE", "CLASS_SERVICEH",
 		"CLASS_CONSTRUCTIONRIG", "CLASS_CONSTRUCTIONRIGT", "CLASS_RECYCLERVEHICLE", "CLASS_COMMVEHICLE", "CLASS_TUG" };
 	if(Class) for(const char *name : support) if(!std::strcmp(Class,name)) return kSERVICE;
+	if(!Craft) return kOTHER;
 	return kCOMBAT;
 }
 
@@ -67,6 +71,7 @@ struct Settings : Style
 	int volume = 70;             // % of the game's own interface loudness
 	bool targets[kTARGET_COUNT] = { true, true, true, true, true, true };
 	Styles profiles;
+	sound::Settings soundSettings;
 };
 inline const Style &ForWeapon(const Settings&s,WeaponKind category,const std::string&weapon={})
 {
@@ -94,7 +99,7 @@ inline int ClampInt(int Value, int Low, int High) { return Value < Low ? Low : (
 inline bool Same(const Settings &a, const Settings &b)
 {
 	for(int i=0;i<kTARGET_COUNT;++i) if(a.targets[i]!=b.targets[i]) return false;
-	return SameStyle(a,b) && SaveStyles(a,a.profiles)==SaveStyles(b,b.profiles) &&
+	return SameStyle(a,b) && sound::Same(a.soundSettings,b.soundSettings) && SaveStyles(a,a.profiles)==SaveStyles(b,b.profiles) &&
 		a.enabled == b.enabled && a.sounds == b.sounds && a.volume == b.volume;
 }
 inline Settings Clamped(Settings s)
@@ -103,6 +108,7 @@ inline Settings Clamped(Settings s)
 	for(auto &p:s.profiles.categories)p.style=ClampStyle(p.style);
 	for(auto &p:s.profiles.weapons)p.second.style=ClampStyle(p.second.style);
 	s.volume = ClampInt(s.volume, 0, 100);
+	s.soundSettings=sound::Clamped(s.soundSettings);
 	return s;
 }
 

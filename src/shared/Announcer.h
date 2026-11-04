@@ -14,15 +14,35 @@
 #include "LocalSoundPool.h"
 
 namespace vrv { namespace announcer {
-enum Event { FirstBlood, Double, Triple, Multi, Ultra, Monster, Spree, Rampage,
-    Unstoppable, MonsterSpree, Godlike, Revenge, Domination, Shutdown, Death, Teamkill, Suicide, Combo3, Combo4, Combo5, Combo6, Combo7, Combo8, Combo9, Combo10, Sniped, Win, Lose, Ace, LastAlive, EventCount };
-inline constexpr const char *Names[EventCount] = {"firstblood","double","triple","multi","ultra","monster",
-    "spree","rampage","unstoppable","monster_spree","godlike","revenge","domination","shutdown","death","teamkill","suicide","combo3","combo4","combo5","combo6","combo7","combo8","combo9","combo10","sniped","win","lose","ace","last_alive"};
+// Three systems (T-649): the multi-kill (Double..Penta: 2-5 kills inside the
+// short window), the spree (Combo3..Combo10: 10 to 90+ kills without dying)
+// and the special events. Version 1 also had Monster Kill and Killing Spree,
+// Rampage, Unstoppable, Monster Spree and Godlike, which repeated the combo
+// tiers; their saved keys are ignored now.
+enum Event { FirstBlood, Double, Triple, Multi, Ultra, Revenge, Domination, Shutdown, Death, Teamkill, Suicide,
+    Combo3, Combo4, Combo5, Combo6, Combo7, Combo8, Combo9, Combo10, Sniped, Win, Lose, Ace, LastAlive, Humiliation, EventCount };
+inline constexpr const char *Names[EventCount] = {"firstblood","double","triple","multi","ultra",
+    "revenge","domination","shutdown","death","teamkill","suicide","combo3","combo4","combo5","combo6","combo7","combo8","combo9","combo10","sniped","win","lose","ace","last_alive","humiliation"};
 enum Policy { Queue, Interrupt, Replace, Drop };
 inline constexpr const char *PolicyNames[]={"Queue","Interrupt","Replace","Drop"};
 inline constexpr const char *PresetNames[]={"Competitive PvP","Solo testing","All events / Chaos","Custom"};
-inline constexpr const char *EventLabels[EventCount]={"First Blood","Double Kill","Triple Kill","Quadra Kill (Ultra Kill)","Penta Kill (Rampage)","Monster Kill",
-    "Killing Spree","Rampage","Unstoppable","Monster Spree","Godlike","Revenge","Domination","Shutdown","Player Death","Team Kill","Suicide","Combo 3+","Combo 4+","Combo 5+","Combo 6+","Combo 7+","Combo 8+","Combo 9+","Combo 10+","Sniped","Victory","Defeat","Ace","Last player alive"};
+inline constexpr const char *EventLabels[EventCount]={"First Blood","Double Kill","Triple Kill","Quadra Kill","Penta Kill",
+    "Revenge","Domination","Shutdown","Player Death","Teamkiller","Suicide","Spree 1 (combo 3+ voice)","Spree 2 (combo 4+ voice)","Spree 3 (combo 5+ voice)","Spree 4 (combo 6+ voice)",
+    "Spree 5 (combo 7+ voice)","Spree 6 (combo 8+ voice)","Spree 7 (combo 9+ voice)","Spree 8 (combo 10+, repeats)","Sniped","Victory","Defeat","Ace","Last player alive (only)","Humiliation"};
+enum Group { MultiKill, KillSpree, Special, GroupCount };
+inline constexpr const char *GroupNames[GroupCount]={"1 Multi-kill: 2-5 quick kills","2 Spree: 10 to 90+ kills","3 Special events"};
+inline int GroupOf(int e) {return e>=Double && e<=Ultra ? MultiKill : e>=Combo3 && e<=Combo10 ? KillSpree : Special;}
+// The editor's order: each group's events together, in the order they rise.
+inline constexpr Event Order[EventCount]={Double,Triple,Multi,Ultra,Combo3,Combo4,Combo5,Combo6,Combo7,Combo8,Combo9,Combo10,
+    FirstBlood,Sniped,Humiliation,LastAlive,Ace,Shutdown,Revenge,Domination,Teamkill,Suicide,Death,Win,Lose};
+// The next (direction 1) or previous event of e's own group, wrapping.
+inline int NextInGroup(int e,int direction) {
+    std::vector<int> group;for(Event x:Order)if(GroupOf(x)==GroupOf(e))group.push_back(x);
+    const auto it=std::find(group.begin(),group.end(),e);const int n=static_cast<int>(group.size());
+    const int at=it==group.end()?0:static_cast<int>(it-group.begin());
+    return group[(at+n+(direction<0?-1:1))%n];
+}
+inline int FirstOfGroup(int g) {for(Event x:Order)if(GroupOf(x)==g)return x;return Order[0];}
 struct Rule {
     bool enabled=true, repeat=false;
     int threshold=1, priority=50, volume=100;
@@ -35,6 +55,7 @@ struct Config {
     bool humanTargets=true, aiTargets=false, mute=false, hud=false, trace=false;
     bool ownedAI=false, ownedTargets=false;
     bool firstEligible=false,armedCombat=true;
+    bool indirect=true;
     // combat, service, pilots, buildings, extractor, other: each its own switch.
     bool targets[hitmarker::kTARGET_COUNT]={true,false,true,false,false,false};
     bool fromFirst=false, overlap=false, suppressLower=true, clearOnDeath=true,ordered=true;
@@ -43,17 +64,22 @@ struct Config {
     double window=3, gap=2, maxWait=5, idle=0, repeatGap=2;
     std::array<Rule,EventCount> rules;
     Config() {
-        const int thresholds[EventCount]={1,2,3,4,5,6,3,5,7,9,10,1,3,3,1,1,1,3,4,5,6,7,8,9,10,1,1,1,1,1};
+        // The spree starts at 10 kills (combo 3+ voice) and tops at 90+
+        // (combo 10+, repeating); Shutdown ends a spree, so it needs 10 too.
+        const int thresholds[EventCount]={1,2,3,4,5, 1,3,10,1,1,1, 10,20,30,40,50,60,75,90, 1,1,1,1,3,1};
         for(int e=0;e<EventCount;++e) {
             rules[e].threshold=thresholds[e]; rules[e].text=Names[e];
-            rules[e].priority=e>=Double && e<=Monster ? 70+(e-Double)*4 : e>=Spree && e<=Godlike ? 50+(e-Spree)*3 : 40;
+            rules[e].priority=e>=Double && e<=Ultra ? 70+(e-Double)*4 : 40;
         }
         rules[Shutdown].priority=95;
         for(int e=Combo3;e<=Combo10;++e)rules[e].priority=63+e-Combo3;
         rules[Sniped].priority=85;rules[Win].priority=rules[Lose].priority=100;
-        rules[Ace].priority=96;rules[LastAlive].priority=95;rules[LastAlive].threshold=3;
+        rules[Ace].priority=96;rules[LastAlive].priority=95;
+        // Above Death (40): the same instant's plain Death line is coalesced away.
+        rules[Humiliation].priority=90;
         rules[Combo10].repeat=true;rules[Combo10].cooldown=30;
-        rules[Death].enabled=rules[Teamkill].enabled=rules[Suicide].enabled=false;
+        // Teamkiller and Suicide speak by default (T-649); a plain death does not.
+        rules[Death].enabled=false;
     }
 };
 inline Config Preset(int which) {
@@ -100,7 +126,7 @@ inline constexpr Field Fields[]={
     {"extractors","Extractor units",1,0,1,1,"The Scion Extractor (CLASS_EXTRACTOR) scrap maker, its own switch apart from buildings and other units."},
     {"other","Other targets",1,0,1,1,"Everything else damageable: scrap, nav beacons and unknown classes. Off by default."},
     {"armedCombat","Armed targets also count as combat",1,0,1,1,"With Combat On: offensive gun, cannon, rocket or mortar weapons qualify armed support and gun towers; pilots keep their own filter."},
-    {"window","Multi window sec",2,0.5,15,0.5,"Kills closer together than this chain into Double, Triple, Quadra (Ultra) and Penta (Rampage)."},
+    {"window","Multi window sec",2,0.5,15,0.5,"Kills closer together than this chain into the multi-kill group: Double, Triple, Quadra and Penta."},
     {"fromFirst","Window from first",2,0,1,1,"On: the multi window starts at the first kill of a chain; Off: each kill restarts it."},
     {"gap","Voice gap sec",2,0,15,0.25,"Minimum seconds between two voices; anything queued waits for the gap."},
     {"maxWait","Queue expiry sec",2,0,15,0.5,"A queued voice older than this is dropped; ordered kill tiers and snipes are kept."},
@@ -110,6 +136,7 @@ inline constexpr Field Fields[]={
     {"repeatGap","Identical gap sec",2,0,30,0.5,"Minimum seconds before the same event may speak again."},
     {"suppressLower","Coalesce lower tiers",2,0,1,1,"A higher tier in the same instant cancels the lower tiers from the same player."},
     {"overlap","Allow voice overlap",6,0,1,1,"Let a new voice start while another one still plays."},
+    {"indirect","Mines / bomber / tower owner series",6,0,1,1,"Kills by your mines, bomber and gun towers advance your own series. Mines require a known native owner; bomber and towers use their team's human commander. Off keeps each source's series separate."},
     {"clearOnDeath","Clear queue on death",6,0,1,1,"Your death clears the voices still waiting."},
     {"resetOnDeath","Reset spree on death",6,0,1,1,"A player's multi and spree counters go back to zero when they die."},
     {"resetOnTeam","Reset on team change",6,0,1,1,"Counters reset when the player changes team."},
@@ -121,6 +148,7 @@ inline double Number(Config &c,const std::string &key,double value=0,bool put=fa
     VRV_ANN_FIELD(enabled) VRV_ANN_FIELD(volume) VRV_ANN_FIELD(mute) VRV_ANN_FIELD(hud)
     VRV_ANN_FIELD(ownedAI) VRV_ANN_FIELD(ownedTargets)
     VRV_ANN_FIELD(firstEligible) VRV_ANN_FIELD(armedCombat)
+    VRV_ANN_FIELD(indirect)
     VRV_ANN_FIELD(local) VRV_ANN_FIELD(otherHumans) VRV_ANN_FIELD(ai) VRV_ANN_FIELD(friendly) VRV_ANN_FIELD(enemy)
     VRV_ANN_FIELD(humanShips) VRV_ANN_FIELD(humanTargets) VRV_ANN_FIELD(aiTargets) VRV_ANN_FIELD(window) VRV_ANN_FIELD(fromFirst)
     VRV_ANN_FIELD(gap) VRV_ANN_FIELD(maxWait) VRV_ANN_FIELD(capacity) VRV_ANN_FIELD(policy)
@@ -131,8 +159,17 @@ inline double Number(Config &c,const std::string &key,double value=0,bool put=fa
     for(int i=0;i<hitmarker::kTARGET_COUNT;++i) if(key==targets[i]) {if(put)c.targets[i]=value!=0;return c.targets[i]?1:0;}
     return 0;
 }
+// An editor row that holds a number: it also gets the -50..+50 buttons.
+// Switches, choices (policy, preset, event, group, sound) and actions do not.
+inline bool NumberRow(const std::string &key,double high) {
+    if(high<=1 || key=="policy")return false;
+    if(key.rfind("r.",0)==0)return key!="r.enabled" && key!="r.repeat";
+    for(const Field &f:Fields)if(key==f.key)return true;
+    return false;
+}
+inline constexpr const char *kSETTINGS_HEADER="VRV-ANNOUNCER 2";
 inline std::string Save(Config c) {
-    std::ostringstream out;out<<"VRV-ANNOUNCER 1\n";
+    std::ostringstream out;out<<kSETTINGS_HEADER<<'\n';
     for(const Field &f:Fields)out<<f.key<<'='<<Number(c,f.key)<<'\n';
     out<<"preset="<<c.preset<<'\n';
     for(int i=0;i<EventCount;++i) {
@@ -146,7 +183,10 @@ inline std::string Save(Config c) {
 inline bool Load(const std::string &text,Config &result) {
     if(text.size()>65536)return false;
     std::istringstream in(text);std::string line;
-    if(!std::getline(in,line) || (line!="VRV-ANNOUNCER 1" && line!="VRV-ANNOUNCER 1\r")) return false;
+    if(!std::getline(in,line))return false;
+    if(!line.empty() && line.back()=='\r')line.pop_back();
+    const int version=line=="VRV-ANNOUNCER 1"?1:line==kSETTINGS_HEADER?2:0;
+    if(!version)return false;
     Config c;
     while(std::getline(in,line)) {
         if(!line.empty() && line.back()=='\r')line.pop_back();
@@ -178,15 +218,42 @@ inline bool Load(const std::string &text,Config &result) {
     // Preserve global competitive semantics; solo target-only setups use the
     // configured listener's first eligible kill unless explicitly overridden.
     if(text.find("\nfirstEligible=")==std::string::npos)c.firstEligible=c.aiTargets&&!c.humanTargets;
+    // Version 1 counted its combo tiers from 3 to 10 kills and Shutdown from
+    // a 3-kill spree, with Teamkill and Suicide Off. A value still at that
+    // old default moves to the new one; Teamkiller and Suicide turn On.
+    if(version==1) {
+        const Config fresh;
+        for(int e=Combo3;e<=Combo10;++e)if(c.rules[e].threshold==3+(e-Combo3))c.rules[e].threshold=fresh.rules[e].threshold;
+        if(c.rules[Shutdown].threshold==3)c.rules[Shutdown].threshold=fresh.rules[Shutdown].threshold;
+        c.rules[Teamkill].enabled=c.rules[Suicide].enabled=true;
+    }
     result=c;return true;
 }
 using Actor=combat::Actor;
 using Kill=combat::Kill;
+// Humiliation: the local player's craft or pilot lost to an opposing human
+// player (PvP; credited mines and towers included), or to no attacker at all
+// (lava, map damage: the Killfeed's "Environment" rule, no killer identity).
+// Own weapons, the local player's own craft and allies do not humiliate.
+// A lost match is the separate Lose event.
+inline bool Humiliating(const Kill&k) {
+    return k.victim.local && !k.bailed && !k.suicide && !k.allied && !k.killer.local && (k.killer.human || !k.killer.id);
+}
+// One incident speaks once: a craft burnt in lava and its ejected pilot dying
+// in the same lava moments later are one Humiliation.
+inline constexpr double kHUMILIATION_WINDOW = 8;
 inline bool SourceAllowed(const Config&c,const Actor&a){return a.id && (a.human?(a.local?c.local:c.otherHumans):(a.owned?c.ownedAI:c.ai)) &&
     (a.local || (a.friendly?c.friendly:c.enemy));}
 inline bool TargetAllowed(const Config&c,const Kill&k){if(k.victim.human)return k.humanDeath&&c.humanTargets;
     if(!c.aiTargets || (k.victim.owned&&!c.ownedTargets) || k.target<0 || k.target>=hitmarker::kTARGET_COUNT)return false;
     return c.targets[k.target] || (c.armedCombat&&c.targets[hitmarker::kCOMBAT]&&k.armed&&k.target!=hitmarker::kPILOT);}
+inline const char* TargetBlock(const Config&c,const Kill&k){
+    if(k.victim.human)return c.humanTargets?"human pilot death is not confirmed":"Human pilot deaths are Off";
+    if(!c.aiTargets)return "AI / unit targets are Off";
+    if(k.victim.owned&&!c.ownedTargets)return "Human-team AI / empty targets are Off (General)";
+    static const char*const labels[]={"Combat targets are Off","Service targets are Off","Pilot targets are Off","Building targets are Off","Extractor targets are Off","Other targets are Off"};
+    return k.target>=0&&k.target<hitmarker::kTARGET_COUNT?labels[k.target]:"unknown target type";
+}
 struct Counts {int multi=0,spree=0,team=0;double first=-1,last=-1;uint64_t lastKiller=0;};
 struct Pending {Event event=FirstBlood;uint64_t actor=0;double at=0,due=0;int priority=0;};
 inline bool Valid(const Pending&p) {return p.event>=FirstBlood && p.event<EventCount && std::isfinite(p.at) && std::isfinite(p.due) && p.at>=0 && p.due>=p.at && p.priority>=0 && p.priority<=100;}
@@ -197,11 +264,25 @@ struct Tracker {
     std::array<uint64_t,512> seen{};size_t seenCursor=0;
     bool firstBlood=false;
     std::vector<Pending> generated;
+    uint64_t humiliatedLife=0;double humiliatedAt=-1;
     void Reset(){*this=Tracker();}
+    // Every confirmed loss of the local craft or pilot, independent of the
+    // "Human kills count ships" counting policy: at the death callback the
+    // engine no longer reports a dying hull as a craft (T-635/T-641), and a
+    // pilot burning on foot is the very case Humiliation is for.
+    bool Humiliated(const Config &c,const Kill &event) {
+        if(!c.enabled || !c.rules[Humiliation].enabled)return false;
+        const Kill k=combat::WithCredit(event,c.indirect);
+        if(!k.confirmed || !k.lifetime || !std::isfinite(k.time) || k.time<0 || !Humiliating(k))return false;
+        if(k.lifetime==humiliatedLife)return false;
+        if(humiliatedAt>=0 && k.time>=humiliatedAt && k.time-humiliatedAt<kHUMILIATION_WINDOW)return false;
+        humiliatedLife=k.lifetime;humiliatedAt=k.time;return true;
+    }
     void Emit(const Config &c,Event e,uint64_t actor,double at) {
         const Rule &r=c.rules[e];if(r.enabled)generated.push_back({e,actor,at,at+r.delay,r.priority});
     }
-    Decision Observe(const Config &c,const Kill &k) {
+    Decision Observe(const Config &c,const Kill &event) {
+        const Kill k=combat::WithCredit(event,c.indirect);
         generated.clear();Decision d;
         if(!c.enabled)return d;
         d.reason="unconfirmed";
@@ -241,8 +322,7 @@ struct Tracker {
         // Combo 10+ repeats on every later kill; the voice cooldown bounds it.
         // Old settings files may still say repeat=0, so that flag must not mute it.
         for(int e=Combo3;e<=Combo10;++e)if(a.spree==c.rules[e].threshold || ((e==Combo10 || c.rules[e].repeat) && a.spree>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
-        for(int e=Double;e<=Monster;++e) if(a.multi==c.rules[e].threshold || (c.rules[e].repeat && a.multi>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
-        for(int e=Spree;e<=Godlike;++e) if(a.spree==c.rules[e].threshold || (c.rules[e].repeat && a.spree>c.rules[e].threshold && a.spree%c.rules[e].threshold==0))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
+        for(int e=Double;e<=Ultra;++e) if(a.multi==c.rules[e].threshold || (c.rules[e].repeat && a.multi>c.rules[e].threshold))Emit(c,static_cast<Event>(e),k.killer.id,k.time);
         if(k.victim.id) {
             auto v=actors.find(k.victim.id);
             (void)v;
@@ -303,7 +383,7 @@ struct ShipRoster {
     }
 };
 inline bool KillMilestone(Event e) {
-    return e==FirstBlood || (e>=Double && e<=Monster) || (e>=Spree && e<=Godlike) || (e>=Combo3 && e<=Combo10);
+    return e==FirstBlood || (e>=Double && e<=Ultra) || (e>=Combo3 && e<=Combo10);
 }
 // Speech kept for the next voice even when it arrives with other events: the
 // ordered kill tiers, and every snipe. Each snipe is a separate kill word of
@@ -313,8 +393,8 @@ inline bool KeptSpeech(const Config&c,Event e) {return (c.ordered && KillMilesto
 inline double VoiceCooldown(const Config&c,Event e) {if(e==Sniped)return 0;return (std::max)(c.repeatGap,e==Combo10?(std::max)(30.0,c.rules[e].cooldown):c.rules[e].cooldown);}
 inline int SpeechGroup(Event e) {
     if(e==FirstBlood)return 0;
-    if(e>=Double && e<=Monster)return 1;
-    if((e>=Spree && e<=Godlike) || (e>=Combo3 && e<=Combo10))return 3;
+    if(e>=Double && e<=Ultra)return 1;
+    if(e>=Combo3 && e<=Combo10)return 3;
     return 2;
 }
 inline bool EarlierSpeech(const Pending&a,const Pending&b) {

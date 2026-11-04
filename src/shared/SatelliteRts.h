@@ -66,6 +66,13 @@ struct Settings : ViewSettings {
     int dragStartPx  = 6;   // 2..32
     int zoomSpeedPct = 100; // 25..300
     int smoothPct    = 80;  // 0..200 (0 = instant, 80 = crisp RTS glide, 200 = heavy glide)
+    // Satellite-only atmosphere: its own fog switch and a daylight range.
+    // T-643: fog off and 1000 m by default, so the whole battle is visible.
+    int fog          = 0;   // 0 removes fog; 1 keeps the map's fog
+    int fogDistance  = 1000; // 700..2000 m visible with no fog
+    // T-645: the minimap turned with the camera keeps the engine's black frame,
+    // turned with it (the owner: keep it by default); 0 the map alone.
+    int mapFrame     = 1;
     int EffectiveSmoothPct() const { return smoothOn ? smoothPct : 0; }
     int EffectiveAngleSmoothPct() const { return smoothOn ? angleSmoothPct : 0; }
 
@@ -134,6 +141,9 @@ inline Settings SanitizeSettings(const Settings &raw, std::uint32_t *outConflict
     s.dragStartPx  = ClampInt(s.dragStartPx, 2, 32, &clamped);
     s.zoomSpeedPct = ClampInt(s.zoomSpeedPct, 25, 300, &clamped);
     s.smoothPct    = ClampInt(s.smoothPct, 0, 200, &clamped);
+    s.fog          = ClampInt(s.fog, 0, 1, &clamped);
+    s.fogDistance  = ClampInt(s.fogDistance, 700, 2000, &clamped);
+    s.mapFrame     = ClampInt(s.mapFrame, 0, 1, &clamped);
     static_cast<ViewSettings &>(s) = NormalizeView(s, &clamped);
 
     std::uint32_t conflicts = CONFLICT_NONE;
@@ -654,6 +664,66 @@ struct DigitDecision {
     bool            recenter  = false;
 };
 
+// T-643: Shift+LMB on the ground belongs to VRV until the button comes up.
+// The native box starts as soon as the held cursor spans more than 100 px²
+// from its recorded start, and a press VRV consumed never records one, so a
+// stale start from an earlier click turned a Shift+click into a box that
+// replaced the selection. A press that stays within dragStartPx appends its
+// waypoint on release; moving further hands the gesture to the native box
+// from the press point.
+struct ShiftClickGesture {
+    enum Step : int { IDLE = 0, HOLD = 1, APPEND = 2, BOX = 3 };
+    bool pending = false;
+    int  x = 0, y = 0;
+    void Press(int cx, int cy) { pending = true; x = cx; y = cy; }
+    void Reset() { pending = false; }
+    Step Update(bool buttonDown, int cx, int cy, int thresholdPx) {
+        if (!pending) return IDLE;
+        const int limit = thresholdPx < 0 ? 0 : thresholdPx;
+        const int dx = cx > x ? cx - x : x - cx;
+        const int dy = cy > y ? cy - y : y - cy;
+        if (dx > limit || dy > limit) { pending = false; return BOX; }
+        if (buttonDown) return HOLD;
+        pending = false;
+        return APPEND;
+    }
+};
+
+// T-643: the engine deselects the ordered units right after a click or menu
+// order. Modern Satellite keeps them selected: the host arms this with the
+// selection seen on an order gesture and puts it back if the engine empties
+// it within the window. A different selection, or an explicit close (Tab,
+// Esc), disarms it.
+struct SelectionKeeper {
+    static constexpr int    kMaxUnits = 10;
+    static constexpr double kWindowSec = 0.5;
+    int    units[kMaxUnits] = {};
+    int    count = 0;
+    double until = -1.0;
+    void Arm(const int *sel, int n, double now) {
+        count = 0;
+        for (int i = 0; i < n && i < kMaxUnits; ++i) if (sel[i] > 0) units[count++] = sel[i];
+        until = count > 0 ? now + kWindowSec : -1.0;
+    }
+    void Disarm() { count = 0; until = -1.0; }
+    bool Armed(double now) const { return count > 0 && now <= until; }
+    // True once: the engine emptied the armed selection in time. The caller
+    // re-applies units[0..count) and the keeper disarms.
+    bool ShouldRestore(const int *sel, int n, double now) {
+        if (count <= 0) return false;
+        if (now > until) { Disarm(); return false; }
+        if (n <= 0) return true;
+        bool same = n == count;
+        for (int i = 0; same && i < n; ++i) {
+            bool found = false;
+            for (int j = 0; j < count && !found; ++j) found = units[j] == sel[i];
+            same = found;
+        }
+        if (!same) Disarm();
+        return false;
+    }
+};
+
 class SelectionController {
 public:
     static constexpr int kMaxGroupSlots = 10; // Slots 1..10 (keys 1..9, 0)
@@ -1165,20 +1235,16 @@ public:
                 dest.z += oz;
             }
 
-            // Patrol loop seeding: if starting a cyclic Patrol queue from empty,
-            // seed leg first and unit's current anchor second so it immediately
-            // drives to dest and then cycles dest <-> origin!
-            if (kind == WP_PATROL && q->count == 0 && unitPositions) {
-                WaypointNode origin = {};
-                origin.kind = WP_PATROL;
-                origin.pos  = unitPositions[i];
+            // Patrol stores exactly the points the player clicks. The first
+            // click is point one, not an implicit origin at the unit's feet;
+            // later clicks append, and the queue cycles through them in order.
+            if (kind == WP_PATROL && q->count == 0) {
                 WaypointNode leg = {};
                 leg.kind   = WP_PATROL;
                 leg.target = targetHandle;
                 leg.pos    = dest;
                 q->nodes[0] = leg;
-                q->nodes[1] = origin;
-                q->count    = 2;
+                q->count    = 1;
                 ResetHeadTracking(*q);
                 ++queuedUnits;
                 continue;
@@ -1361,6 +1427,9 @@ public:
                         if (distSq + 4.0f < q.lastDistSq) { q.lastDistSq = distSq; q.lastProgressTick = currentTick; }
                         else if (currentTick - q.lastProgressTick >= stallTicks) advance = true;
                     }
+                    // A single patrol point holds there instead of vanishing;
+                    // the next click then makes it the first cyclic leg.
+                    if (advance && arrived && q.count == 1 && head.kind == WP_PATROL) advance = false;
                     if (advance) { PopHead(q, true); continue; }
                 } else emit(WP_EXEC_GOTO_POS, 0);
                 break;

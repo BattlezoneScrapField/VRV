@@ -21,6 +21,7 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/HitmarkerHost.h"
 #include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
+#include "../shared/FontToolHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
 
@@ -479,6 +480,7 @@ bool instantMission::Load(bool missionSave)
 	if(GetCurWorld() == 0) vrv::damagedirection::Begin();
 	vrv::announcer::Begin();
 	vrv::killfeed::Begin();
+	vrv::fonttool::Begin();
 	// Always do this to hook up clients with the taunt engine as well.
 	InitTaunts(&m_ElapsedGameTime, &m_LastTauntPrintedAt, &m_GameTPS, "Computer Team");
 
@@ -1222,7 +1224,9 @@ void instantMission::PreDamage(const int curWorld, Handle h, const char* pContex
 	if(curWorld == 0)
 		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
 	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
+	const float beforeShield=dmg.value;
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
+	if(curWorld==0)vrv::hitmarker::ObserveShieldDamage(dmg.owner,h,beforeShield-dmg.value,dmg.source);
 }
 
 EjectKillRetCodes instantMission::PlayerEjected(Handle DeadObjectHandle)

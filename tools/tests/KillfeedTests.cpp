@@ -13,6 +13,31 @@ static void Check(bool ok,const char*why){++checks;if(!ok){std::fprintf(stderr,"
 static Entry Event(uint64_t life,double time){Entry e;e.event.lifetime=life;e.event.time=time;e.event.confirmed=e.event.hostile=true;e.event.target=vrv::hitmarker::kCOMBAT;
     e.event.killer={1,true,true,true,1};e.event.victim={life+100,false,false,false,6};e.killer.name="Player";e.victim.name="AI Tank";return e;}
 int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Settings loaded;Check(Load(Save(s),loaded)&&loaded.value==s.value,"all default fields persist");
+    const auto death=DeathPicture();int covered=0,clear=0,soft=0;
+    Check(death.w==34&&death.h==18,"complete supplied 32x16 skull has a clear one-pixel guard instead of cropped edges");
+    for(size_t i=0;i<death.rgba.size();i+=4){const auto alpha=death.rgba[i+3];covered+=alpha>0;clear+=alpha==0;soft+=alpha>0&&alpha<255;
+        Check(death.rgba[i]==255&&death.rgba[i+1]==255&&death.rgba[i+2]==255,"transparent death glyph never contains an opaque black matte or black antialias fringe");}
+    Check(covered>50&&clear>50&&soft==0,"NOAA death texture uses only fully covered or empty pixels");
+    for(int y=0;y<death.h;++y)for(int x=0;x<death.w;++x)if(!x||!y||x==death.w-1||y==death.h-1)
+        Check(death.rgba[(y*death.w+x)*4+3]==0,"complete skull is surrounded by a transparent guard");
+    for(float hud:{.75f,1.f,1.5f,1.8f,2.f,3.f}){
+        const auto layout=Place(s,{0,0,1920,1080},hud);const auto logical=DeathDimensions(layout);const auto raster=DeathRaster(layout);
+        Check(raster.w==static_cast<int>(logical.first*hud)&&raster.h==static_cast<int>(logical.second*hud),"native death raster matches the physical control size without engine upscaling");
+        for(size_t i=3;i<raster.rgba.size();i+=4)Check(raster.rgba[i]==0||raster.rgba[i]==255,"nearest resampling never introduces antialias alpha");
+        const std::string outcome="vacuum34_1 Bailed";const int bucket=OutcomeBackgroundBucket(s,layout,outcome);
+        const int width=OutcomeBackgroundWidth(layout,bucket);
+        Check(width<layout.width&&width>=vrv::uitext::Width(outcome)*hud+layout.icon,"unary background fits its actual name and outcome instead of two actor columns");
+    }
+    auto bail=Event(7000,10).event;bail.victim=bail.killer;bail.bailed=bail.suicide=true;
+    Settings outcomes;outcomes.Set(Enabled,1);
+    Check(std::string(OutcomeLabel(bail))=="Bailed"&&Eligible(outcomes,bail,false)&&Eligible(outcomes,bail,true),"confirmed local bailout has explicit text in solo and MPI without claiming pilot death");
+    outcomes.Set(MyKills,0);Check(Eligible(outcomes,bail,false),"bailout follows own deaths, not positive own kills");
+    outcomes.Set(MyDeaths,0);Check(!Eligible(outcomes,bail,false),"own death scope hides bailouts");outcomes.Set(MyDeaths,1);
+    outcomes.Set(SelfKills,0);Check(!Eligible(outcomes,bail,false),"self-kill filter hides bailout");outcomes.Set(SelfKills,1);
+    bail.victim.local=bail.killer.local=false;Check(!Eligible(outcomes,bail,true),"MPI does not reveal another player's bailout");
+    bail.bailed=false;bail.humanDeath=true;bail.killer={};Check(std::string(OutcomeLabel(bail))=="Died","unattributed actual pilot death has Died text");
+    bail.killer=bail.victim;bail.suicide=true;Check(std::string(OutcomeLabel(bail))=="Died","confirmed suicide has Died text");
+    bail.suicide=false;bail.killer.id=999;Check(!OutcomeLabel(bail)[0],"hostile death retains normal killing weapon presentation");
     if(argc>2&&argv[2][0]){std::ifstream input(argv[2],std::ios::binary);const std::string bytes(std::istreambuf_iterator<char>(input),{});auto nativeSprites=ReadReticles(bytes);
         Check(!nativeSprites.empty(),"installed native binary sprite table is readable");
         for(auto&r:nativeSprites)r.texture=r.sheet;
@@ -39,6 +64,10 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     e=Event(3,10.2);e.event.victim={2,true,false,false,2};e.event.humanDeath=true;Check(q.Push(e,s)&&q.rows.front().result==HumanDied,"human pilot death accepted");
     Check(q.rows.size()==2,"human death replaces paired hull entry");Check(combat::HumanDeath(true,false,true)&&!combat::HumanDeath(true,false,false),"snipe versus ejection contract");
     Check(!combat::HumanDeath(false,true,true),"AI pilot is not human");e=Event(4,10.3);e.event.sniped=true;Check(ResultOf(e.event)==AiPilotDied,"AI snipe is pilot death");
+    auto truck=Event(5,10.4).event;truck.target=vrv::hitmarker::kSERVICE;
+    Check(ResultOf(truck)==ServiceLost,"a service truck death is a service loss, not other");
+    Settings service=s;service.Set(Service,0);Check(!Eligible(service,truck,false),"service deaths obey the Service target switch");
+    service.Set(Service,1);service.Set(Other,0);Check(Eligible(service,truck,false),"service deaths are not filtered by the Other switch");
     q.Reset();for(int i=0;i<100;++i)q.Push(Event(100+i,20+i*.001),s);Check(q.rows.size()==5&&q.rows.front().event.lifetime==199,"burst bounded newest first");
     q.Tick(30,s);Check(q.rows.empty(),"expired rows removed");q.Push(Event(300,40),s);q.Tick(1,s);Check(q.rows.empty(),"save/load rewind clears cosmetic evidence");
     Check(q.Push(Event(300,1),s),"same handle in reset session accepted");q.Push(Event(301,1.2),s);q.Push(Event(302,1.1),s);Check(q.rows.front().event.lifetime==301,"out-of-order delivery sorted by event time");
@@ -54,6 +83,11 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     k=Event(902,50).event;k.victim={22,true,false,false,2};k.humanDeath=true;Check(Eligible(s,k,false),"competitive preset genuine human death");
     Check(NameColour(s,{1,true,false,true,9})==s[FriendlyColour],"friend colour does not assume Team1");Check(NameColour(s,{2,true,false,false,1})==s[EnemyColour],"enemy Team1 remains enemy colour");
     Check(NameColour(s,{3,false,false,false,6})==s[AiColour],"AI colour configurable separately");
+    TeamPalette teams;teams.Set(1,32,96,255);teams.Set(6,255,32,32);
+    Check(teams.Slot(1)==0&&teams.Slot(6)==5&&teams.Slot(2)==-1&&teams.Slot(0)==-1&&teams.Slot(16)==-1,"each team with a readable colour has its own fixed group; others and team 0 fall back");
+    Check(NameColour(s,{1,true,false,true,1},false,&teams)==0&&NameColour(s,{2,false,false,false,6},false,&teams)==5,"name colour comes from each actor's live team colour, one fixed group per team");
+    Check(NameColour(s,{3,false,false,false,0},false,&teams)==kFALLBACK_GROUP&&NameColour(s,{3,false,false,false,9},false,&teams)==kFALLBACK_GROUP,"an actor without a team keeps the fallback palette rather than an amber team");
+    TeamPalette other=teams;other.rgb[5]={1,2,3};Check(!teams.Same(other)&&teams.Signature()!=other.Signature(),"a live team-colour change is detectable");
     Check(SafeName("bad%sn\\\"{;}\x1b\n").find_first_of("%\\\"{};\x1b\n")==std::string::npos,"nickname cannot inject format or CFG/control codes");
     Check(SafeName("^1Player") == "Player","colour escape stripped");Check(SafeName("\xd0\x98\xd0\xb3\xd1\x80\xd0\xbe\xd0\xba")=="?????","unsupported UTF8 has safe glyph fallback");
     Check(SafeName(std::string(200,'a'),12)==std::string(9,'a')+"...","visible name truncation");Check(Id("../evil").empty()&&Id("a;cmd").empty(),"catalog path and command injection rejected");
@@ -82,6 +116,11 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     const auto unknownBody=cfg.substr(unknownStart,cfg.find('}',unknownStart)-unknownStart);
     Check(unknownBody.find("KfC2P")!=std::string::npos&&unknownBody.find("TRANSPARENT")!=std::string::npos,"unknown glyph has neutral foreground without an opaque white box");
     Check(cfg.find("KfC8P3\"){Foreground(0,245,245,245,255);Background(0,255,255,255,255);")!=std::string::npos,"full-opacity native images have a visible white background tint");
+    const auto teamCfg=HudConfig(s,Place(s,{0,0,1920,1080},1),native,{},&teams);
+    Check(teamCfg.find("KfN0P0\"){Foreground(0,32,96,255,")!=std::string::npos&&
+        teamCfg.find("KfN5P0\"){Foreground(0,255,32,32,")!=std::string::npos,"team groups carry the game's current colours, not the amber fallback");
+    Check(teamCfg.find("KfN0P0\"){Foreground(0,255,195,80,")==std::string::npos,"a known team never renders the fixed amber palette");
+    Check(teamCfg.find("CreateControl(\"KName"+std::to_string(kFALLBACK_GROUP)+"\"")!=std::string::npos&&teamCfg.find("KfN"+std::to_string(kFALLBACK_GROUP)+"P3")!=std::string::npos,"every team and the fallback have their own name controls");
     Check(native.FindTexture("ICON_IVSCOUT.TGA")==native.Find("craft.ivscout"),"inherited unitIcon extension and case normalize to admitted craft texture");
     Check(!native.FindTexture("../icon_ivscout.tga")&&!native.FindTexture("hp_gun.tga"),"untrusted paths and weapon textures cannot impersonate admitted craft icons");
     // CFG dimensions are scaled by IFace_ExecScaled(false), whereas Place and
@@ -89,11 +128,12 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     for(float scale:{.75f,1.f,1.5f,1.8f,2.f,3.f})for(int side=0;side<2;++side){
         Settings setting=s;setting.Set(Position,side);
         const auto layout=Place(setting,{0,0,1920,1080},scale,{1440,40,1920,360});
-        const auto scaledCfg=HudConfig(setting,layout,native);std::smatch dimensions;
+        const auto scaledCfg=HudConfig(setting,layout,native);std::smatch dimensions;const auto geometry=FrameGeometry(setting,layout);const auto fit=FitIn(geometry,layout);
         Check(std::regex_search(scaledCfg,dimensions,std::regex("CreateControl\\(\"VrvKillfeed\",\"STATIC\"\\)\\{[^\\n]*Size\\(([0-9]+),([0-9]+)\\)")),"native HUD root dimensions found");
         const double width=std::stoi(dimensions[1])*scale,height=std::stoi(dimensions[2])*scale;
-        Check(layout.x+width<=1921&&layout.y+height<=1081,"composed native scaling keeps full row and victim inside viewport");
-        Check(std::abs(width-layout.width)<=scale,"native CFG applies HUD scale exactly once");
+        // The root holds the widest row; it is moved left by the row's start.
+        Check(width+scale>=(fit.start+fit.width)*scale&&layout.x+fit.width*scale<=1921&&layout.y+height<=1081,"composed native scaling keeps full row and victim inside viewport");
+        Check(std::abs(fit.width*scale-layout.width)<=scale,"native CFG applies HUD scale exactly once");
     }
     Settings geometry;geometry.Set(AutoFit,0);geometry.Set(Width,300);
     const auto narrow=Place(geometry,{0,0,1920,1080},1);geometry.Set(Width,600);
@@ -108,12 +148,18 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     Check(content.width<=wide.width&&content.killerWidth+content.victimWidth+content.icon*3+24==content.width,"fitted columns stay inside the configured width");
     const auto extreme=Place(geometry,{0,0,1920,1080},1,{},2147483647,2147483647);
     Check(extreme.valid&&extreme.width<=600,"untrusted character counts clamp before bucket arithmetic");
-    const auto neutral=NeutralReticleTexture();Check(neutral.size()==148+32*32*4&&neutral.substr(0,4)=="DDS ","neutral reticle is an original bounded DDS");
-    int lit=0;bool white=true;for(size_t i=148;i<neutral.size();i+=4)if(neutral[i+3]){++lit;white=white&&static_cast<unsigned char>(neutral[i])==255&&static_cast<unsigned char>(neutral[i+1])==255&&static_cast<unsigned char>(neutral[i+2])==255;}
-    Check(white&&lit>20&&lit<512,"neutral reticle has visible white strokes and transparent surroundings");
-    const auto weaponStart=cfg.find("CreateControl(\"W0\"");
+    {Settings framed;framed.Set(AutoFit,1);framed.Set(Background,1);const Viewport vp{0,0,1920,1080};const auto frame=Place(framed,vp,2);const auto widths=FitWidths(framed,vp,2);
+        const auto g=FrameGeometry(framed,frame,widths);bool exact=true,inside=true;
+        for(int kc=1;kc<=40;kc+=3)for(int vc=1;vc<=40;vc+=5){const auto l=Place(framed,vp,2,{},kc,vc);const auto f=FitIn(g,l);
+            exact=exact&&f.bucket>=0&&g.widths[static_cast<size_t>(f.bucket)]==f.width&&l.icon==frame.icon&&l.rowHeight==frame.rowHeight;
+            inside=inside&&f.start>=0&&f.start+f.width<=g.width;}
+        Check(exact,"T-639: every auto-fit width has its exact background in the one frame configuration");
+        Check(inside&&g.widths.size()>1&&g.widths.size()<=32,"T-639: every framed row lies inside the frame root");
+        const auto frameCfg=HudConfig(framed,frame,Icons(),{},nullptr,widths);
+        Check(frameCfg.find("CreateControl(\"Bg"+std::to_string(g.widths.size()-1)+"\"")!=std::string::npos&&frameCfg.find("CreateControl(\"OwnBottom"+std::to_string(g.widths.size()-1)+"\"")!=std::string::npos,"the configuration carries every framed background and outline width");}
+    const auto weaponStart=cfg.find("CreateControl(\"Death\"");
     const auto weaponBody=cfg.substr(weaponStart,cfg.find('}',weaponStart)-weaponStart);
-    Check(weaponBody.find("Image(\"vrv_kf_unknown.dds\")")!=std::string::npos&&weaponBody.find("Text(\"?\")")==std::string::npos,"unknown weapon renders a reticle, never a question-mark glyph");
+    Check(weaponBody.find("Image(\"vrv_kf_death_")!=std::string::npos&&cfg.find("CreateControl(\"W0\"")==std::string::npos,"unknown killing weapon uses the supplied death skull and emits no dash control");
     Settings own;auto ownEntry=Event(5001,1);
     Check(OwnKillHighlight(own,ownEntry),"confirmed own kill is highlighted by default");
     ownEntry.event.killer.local=false;Check(!OwnKillHighlight(own,ownEntry),"other actors do not inherit own-kill highlight");ownEntry.event.killer.local=true;
@@ -123,7 +169,7 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     Check(!OwnKillHighlight(own,ownEntry),"zero own-kill opacity hides the outline");
     Check(cfg.find("DefineColorGroup(\"KfOwn3\"){Foreground(0,255,85,75,255);Background(0,255,85,75,255);Gradient(0,255,85,75,255);")!=std::string::npos,
         "own-kill border has red native fill endpoints at full opacity");
-    Check(cfg.find("CreateControl(\"OwnBorder\",\"STATIC\")")!=std::string::npos&&cfg.find("ColorGroup(\"KfOwn0\")")!=std::string::npos,
+    Check(cfg.find("CreateControl(\"OwnTop0\",\"STATIC\")")!=std::string::npos&&cfg.find("CreateControl(\"OwnRight\",\"STATIC\")")!=std::string::npos&&cfg.find("ColorGroup(\"KfOwn0\")")!=std::string::npos,
         "own-kill border is present in the faded native row tree");
     int braces=0;bool balanced=true;for(char c:cfg){if(c=='{')++braces;if(c=='}')--braces;balanced=balanced&&braces>=0;}Check(balanced&&braces==0,"complete bounded HUD tree");
     std::array<int,PageCount> count{};for(auto&f:Fields)++count[f.page];count[0]+=4;count[6]+=4;for(int n:count)Check(n<=14,"each settings page fits visible rows");
@@ -133,12 +179,21 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     a.Fire(1,"rocket",shot,11,5);Check(!a.Find(1,"rocket",12).known,"overlapping shots from different craft fail closed");
     a.Forget(1,false);Check(a.shots.size()==2,"dead owner does not erase already-fired projectile evidence");a.Forget(1,true);Check(a.shots.empty(),"reused owner handle cannot inherit old shots");
     a.Fire(1,"rocket",shot,20,1);Check(!a.Find(1,"rocket",22).known,"expired projectile evidence rejected");a.Hit(1,2,"rocket",20);Check(!a.Kill(2,9,20).known,"actual killer must match evidence");
-    a.Hit(1,2,"rocket",20);Check(!a.Kill(2,1,20.1).known,"previous attack cannot name a later kill weapon");a.Hit(1,2,"rocket",20);a.Damage(1,2,"",20,-1);Check(!a.Kill(2,1,20).known,"healing invalidates damage attribution");
+    a.Hit(1,2,"rocket",20);Check(!a.Kill(2,1,22.1).known,"expired last-hit evidence cannot name a later kill weapon");a.Hit(1,2,"rocket",20);a.Damage(1,2,"",20,-1);Check(!a.Kill(2,1,20).known,"healing invalidates damage attribution");
     a.Reset();Check(a.shots.empty()&&a.impacts.empty(),"session reset clears attribution");
+    a.Fire(1,"rocket",shot,30,5);a.Hit(1,2,"rocket",31);a.Damage(0,2,"zero_effect",31,0);
+    Check(a.Kill(2,1,31).weapon=="Rocket","zero-damage native impact effect before direct damage cannot erase the real ordnance");
+    a.Hit(1,2,"rocket",31);a.Damage(1,2,"unmapped_source",31,10);a.Damage(0,2,"zero_effect",31,0);
+    Check(a.Kill(2,1,31).weapon=="Rocket","zero-damage effect after a positive hit cannot hide its killing weapon");
+    a.Damage(0,2,"zero_effect",31,0);Check(!a.Kill(2,0,31).known,"zero damage alone never creates a killing-method witness");
     a.Fire(1,"rocket",shot,30,5);a.Hit(1,2,"rocket",31);a.Damage(1,2,"unmapped_source",31,10);
     Check(a.Kill(2,1,31).weapon=="Rocket","same-impact ordnance witness survives an unresolved damage-source handle");
     a.Hit(1,2,"rocket",31);a.Damage(1,2,"unmapped_source",31,10);a.Damage(1,2,"unmapped_source",31,10);
     Check(!a.Kill(2,1,31).known,"ordnance witness is consumed once and cannot name a second source-less damage event");
+    Snapshot craftOnly;craftOnly.name="Player";craftOnly.craft="ivscout";craftOnly.known=true;
+    a.Fire(1,"craft_only_source",craftOnly,30,5);
+    a.Hit(1,2,"rocket",31);a.Damage(1,2,"craft_only_source",31,10);
+    Check(a.Kill(2,1,31).weapon=="Rocket","a known craft is not weapon evidence and cannot erase the same-hit killing ordnance");
     a.Reset();
     shot.reticle="gatstab";a.Fire(1,"same_ord",shot,30,5);shot.reticle="gplstab";a.Fire(1,"same_ord",shot,30,5);
     Check(!a.Find(1,"same_ord",31).known,"same-name weapons with distinct reticles cannot merge into false attribution");

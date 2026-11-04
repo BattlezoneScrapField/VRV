@@ -27,8 +27,11 @@ try {
         'int AdoptMenu(') @() 'camera_prefs_state.inc'
     $store=if([IO.File]::ReadAllText($PrefsHostSource).Contains('bool Store(')){'bool Store('}else{'void Store('}
     Extract $PrefsHostSource @($store) @('void ViewEdited(','void EndSlider(','void Slide(') 'camera_prefs_store.inc'
+    Extract $PrefsHostSource @('std::string ReadAll(','std::string RadarSpriteSource(',
+        'void ApplyRadarColours(','void AdoptLegacyRadar(') @() 'camera_radar.inc'
+    Extract $PrefsHostSource @('bool ApplyGridDensity(') @() 'camera_radar_grid.inc'
     Extract $PrefsHostSource @('float Now(','std::string ValueText(','void ShowValues(','void SetStatus(const std::string &text) {',
-        'void Press(','void Reset(','void ShowPick(','void ShowHelp(','int Act(','bool Show(','void Hide(','bool Shown(',
+        'bool Make(','void Press(','void Reset(','void ShowPick(','void ShowHelp(','int Act(','bool Show(','void Hide(','bool Shown(',
         'int Click(','float LiveValue(') @('void Drag(') 'camera_prefs_host.inc'
     Extract $CursorSource @('struct Click','struct State','State &Shared(','unsigned ButtonOf(',
         'LRESULT CALLBACK MouseHook(','bool TakeClick(','void Stop(') @('bool HeldPointer(') 'camera_cursor.inc'

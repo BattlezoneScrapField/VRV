@@ -999,6 +999,8 @@ if ($ExtrasSwitches.Count -lt 1) { throw 'Extras.h: no switches.' }
 $ExtrasPageCount = [int][regex]::Match($extrasHeader, 'kPAGE_COUNT = (\d+);').Groups[1].Value
 # The radar styles (src\shared\HudTuner.h kSTYLES), for the radar cards.
 $hudTunerHeader = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\HudTuner.h'))
+$PrefsPageCount = [int][regex]::Match($hudTunerHeader, 'kPAGES = (\d+);').Groups[1].Value - 1
+if ($PrefsPageCount -lt 1) { throw 'HudTuner.h: no settings pages.' }
 $RadarStyles = @([regex]::Matches([regex]::Match($hudTunerHeader, '(?s)kSTYLES\[\] = \{(.*?)\n\};').Groups[1].Value, '\{ "([A-Za-z0-9]+)", ') | ForEach-Object { $_.Groups[1].Value })
 if ($RadarStyles.Count -lt 3 -or $RadarStyles[1] -ne 'Grey' -or $RadarStyles[2] -ne 'BZ1') { throw 'HudTuner.h: unexpected radar styles.' }
 # The VRV Extras page's cards (T-495): each of vacuum34's mods VRV carries,
@@ -1319,7 +1321,7 @@ function Write-EscapeOrders([string]$Path) {
 	W "`t`t`tSize(310, 8);"
 	W "`t`t`tFont(`"Small`");"
 	W "`t`t`tJustifyText(`"LEFT`");"
-	W "`t`t`tText(`"Auto Target: lock nearest enemy in combat:`");"
+	W "`t`t`tText(`"Auto Target: lock the enemy fighting most:`");"
 	W "`t`t`tStyle(`"TRANSPARENT`");"
 	W "`t`t}"
 	& $button "AutoTargetOff" 355 142 65 "Off" "vrv.orders.autotarget" 0 $null
@@ -1422,7 +1424,7 @@ $HealOptions = @(
 	@{ Var = "vrv.heal.buildings"; Min = 0; Max = 95; Default = 35 },
 	@{ Var = "vrv.heal.share"; Min = 10; Max = 100; Default = 50 },   # percent of the trucks a base call takes
 	@{ Var = "vrv.heal.patient"; Min = 50; Max = 100; Default = 90 }, # medics repair below this health (%)
-	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 1 }, # 0 off, 1 auto target nearest enemy (default)
+	@{ Var = "vrv.orders.autotarget"; Min = 0; Max = 1; Default = 1 }, # 0 off, 1 auto target the enemy fighting most (default)
 	@{ Var = "vrv.orders.turretsecureshare"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }, # percent of turrets sent on secure
 	@{ Var = "vrv.orders.autobasenav"; Min = 0; Max = 1; Default = 1 },
@@ -1456,7 +1458,7 @@ function Write-HealVars([string]$Path) {
 	W '`tCreateInteger("vrv.prefs.menu.made", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.prefs.menu.shown", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.prefs.menu.page", 1);'.Replace('`t',"`t")
-	W '`tSetIntegerRange("vrv.prefs.menu.page", 1, 7);'.Replace('`t',"`t")
+	W "`tSetIntegerRange(`"vrv.prefs.menu.page`", 1, $PrefsPageCount);"
 	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
 	# The Alt jet's HUD: seconds of its cooldown, and its file was run
 	# (UnitOrders::JetHud, WorkshopBootstrap).
@@ -1723,7 +1725,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
 	& $title "ColourTitle" 0 "Colours: Hue turns the colours (white stays white), Colorize gives all its hue (white too)." $null
 	$row = 20
-	foreach ($t in $CrosshairTints) {
+	foreach ($t in $CrosshairTints | Where-Object Name -ne 'radar') {
 		W "`t`tCreateControl(`"$($t.Name)Title`", `"STATIC`") { Position(0, $row); Size(228, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($t.Title)`"); Style(`"TRANSPARENT`"); }"
 		$modes = @('Off', 'Hue', 'Colorize')
 		for ($m = 0; $m -lt 3; $m++) {
@@ -1736,6 +1738,8 @@ function Write-EscapeCrosshair([string]$Path) {
 		}
 		$row += 28
 	}
+	& $title "RadarWhere" $row "Radar colours moved to Ctrl+. > HUD colours > Radar colours >> (lines and full sprite)." $null "TINY"
+	$row += 12
 	& $title "CursorNote" $row "The mouse cursor: VRV Extras' Basic Cursor when it is on, else the game's own. Both count from the next start of the game." $null "TINY"
 	W "`t`t} // Colours"
 	$y += 30
@@ -2088,7 +2092,7 @@ function Get-MenuSettings {
 $ShellPages = @('Orders', 'Heal', 'Screen', 'Jet', 'Keys')
 # The Ctrl+. settings pages (T-507, GamePrefs.h MenuCfg): the package carries
 # their defaults; the mission DLL writes the player's copy into addon\VRV Menu.
-$ShellPrefsPages = @('Prefs1', 'Prefs2', 'Prefs3', 'Prefs4', 'Prefs5', 'Prefs6', 'Prefs7')
+$ShellPrefsPages = @(1..$PrefsPageCount | ForEach-Object { "Prefs$_" })
 # Show one page of the Play tab: the game's Play page with VRV's block
 # (Play) or one of VRV's pages.
 function Get-ShellOpen([string]$Page) {

@@ -36,6 +36,9 @@
 //   doppler  a neutral craft carries a steady test tone past the camera at
 //         80 m/s, once as an engine sound and once as ordnance audio. Then
 //         a rocket craft attacks a temporary target to exercise real shots.
+//   humiliation  the Announcer's Humiliation: the player's craft destroyed
+//         by ownerless damage (speaks), its pilot the same way 2 s later (same
+//         incident, silent), then a new tank lost to enemy AI fire (silent).
 //   deploy  eight recycler vehicles round the map middle, turned away from
 //         it; six get AutoDeploy, two the plain Deploy. VRV.log ends with a
 //         PASS or FAIL for each AutoDeploy building facing the middle.
@@ -1052,11 +1055,181 @@ static inline void VrvTestSuck(int Turn, int TPS)
 	}
 }
 
+// The Satellite overlay draws its routes from the engine's exported
+// FindAiPath. This probe proves the returned AiPath layout (count at +0x8,
+// XZ pairs at +0xc) against the real game before a player relies on it.
+static inline void VrvTestPathProbe(int Turn)
+{
+	static bool ran = false;
+	if(ran) return;
+	ran = true;
+	Vector camera(0, 0, 0), dir(0, 0, 0);
+	GetCameraPosition(camera, dir);
+	Vector start(camera.x, camera.y, camera.z);
+	Vector goal(camera.x + 220.0f, 0.0f, camera.z + 140.0f);
+	goal.y = TerrainFindFloor(goal.x, goal.z) + 1.0f;
+	struct AiPathView { void *vtable; const char *name; int count; const float *points; int type; int stamp; };
+	AiPath *path = FindAiPath(start, goal);
+	const auto *view = reinterpret_cast<const AiPathView *>(path);
+	VrvLog("TEST pathprobe: turn %d from (%.0f,%.0f) to (%.0f,%.0f), path %p, count %d, type %d",
+		Turn, start.x, start.z, goal.x, goal.z, path, view ? view->count : -1, view ? view->type : -1);
+	if(view && view->count >= 0 && view->count <= 4096 && view->points)
+	{
+		for(int i = 0; i < view->count && i < 12; ++i)
+			VrvLog("TEST pathprobe: p%d (%.1f, %.1f)", i, view->points[i * 2], view->points[i * 2 + 1]);
+	}
+	if(path) FreeAiPath(path);
+	VrvLog("TEST pathprobe: done");
+	char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+	if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+		(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+}
+
+// Announcer Humiliation (T-641) in the real engine: at 4 s the player's craft
+// dies to damage with no damager (the environment: lava, map damage), which
+// must speak Humiliation; at 6 s its ejected pilot dies the same way, the same
+// incident, which must not speak again. At 16 s the player is put into a new
+// tank at low health and an enemy AI scout attacks it with its own weapons:
+// that loss must not speak. VRV.log carries the Announcer trace when the
+// profile's Announcer settings have trace=1.
+static inline void VrvTestHumiliation(int Turn, int TPS)
+{
+	static int s_First = -1, s_Dead = -1;
+	static Handle s_Ai = 0, s_Tank = 0;
+	if(s_First < 0) s_First = Turn;
+	const int at = Turn - s_First;
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle me = GetPlayerHandle(team);
+	if(at == 4 * TPS && me)
+	{
+		char cls[64] = "";
+		GetObjInfo(me, Get_GOClass, cls);
+		VrvLog("TEST humiliation: environment kill of player %d '%s' (person %d, craft %d, health %ld)", me, cls, IsPerson(me) ? 1 : 0, IsCraftButNotPerson(me) ? 1 : 0, GetCurHealth(me));
+		Damage(me, 0, 10 * GetMaxHealth(me) + 1);
+	}
+	if(at == 6 * TPS && me && IsPerson(me))
+	{
+		VrvLog("TEST humiliation: environment kill of its pilot %d on foot", me);
+		Damage(me, 0, 10 * GetMaxHealth(me) + 1);
+	}
+	if(at == 16 * TPS)
+	{
+		Matrix pm;
+		GetPosition(me, pm);
+		const float x = pm.posit.x + 25.0f, z = pm.posit.z;
+		s_Tank = BuildObject(DoesODFExist("ivtank") ? "ivtank" : "fvtank", team, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
+		if(s_Tank) { SetAsUser(s_Tank, team); SetCurHealth(s_Tank, GetMaxHealth(s_Tank) / 12 + 1); }
+		const float ax = x - 45.0f;
+		s_Ai = BuildObject(DoesODFExist("ivscout") ? "ivscout" : "fvscout", team == 2 ? 1 : 2, Vector(ax, TerrainFindFloor(ax, z) + 2.0f, z));
+		if(s_Ai && s_Tank) { SetIndependence(s_Ai, 1); Attack(s_Ai, s_Tank, 1); }
+		VrvLog("TEST humiliation: player now %d (tank %d, IsPlayer %d, health %ld), enemy AI %d attacks", GetPlayerHandle(team), s_Tank, s_Tank ? (IsPlayer(s_Tank) ? 1 : 0) : -1, s_Tank ? GetCurHealth(s_Tank) : -1, s_Ai);
+	}
+	if(at > 16 * TPS && s_Dead < 0 && s_Tank && (!IsAround(s_Tank) || GetCurHealth(s_Tank) <= 0))
+	{
+		s_Dead = at;
+		VrvLog("TEST humiliation: tank %d lost to enemy AI fire at %d s", s_Tank, at / TPS);
+	}
+	if((s_Dead >= 0 && at == s_Dead + 4 * TPS) || (s_Dead < 0 && at == 80 * TPS))
+	{
+		VrvLog("TEST humiliation: done (AI kill %s)", s_Dead >= 0 ? "seen" : "not seen");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+}
+
+// Auto Target's pick (T-650) in the real engine. At 3 s an idle enemy tank
+// 50 m ahead (A) and an idle enemy scavenger 25 m ahead (S): Auto Target must
+// lock A (combat before support). At 5 s an enemy tank 140 m to the right (B)
+// is ordered to attack a new wingman beside it (W). At 12 s the player's
+// target is cleared: B, fighting, must win over A, nearer and ahead. At 18 s A
+// and B die: S, support craft, is the one left. VRV.log: "TEST autotarget"
+// lines with the handles and "Auto Target:" lines with each pick.
+static inline void VrvTestAutoTarget(int Turn, int TPS)
+{
+	static int s_First = -1;
+	static Handle s_A = 0, s_S = 0, s_B = 0, s_W = 0;
+	if(s_First < 0) s_First = Turn;
+	const int at = Turn - s_First;
+	const int team = GetLocalPlayerTeamNumber();
+	const int enemy = (team == 2) ? 1 : 2;
+	const Handle me = GetPlayerHandle(team);
+	if(!me) return;
+	Matrix pm;
+	GetPosition(me, pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const Vector r(f.z, 0.0f, -f.x);
+	const char *tank = DoesODFExist("ivtank") ? "ivtank" : "fvtank";
+	const char *scav = DoesODFExist("ivscav") ? "ivscav" : "fvscav";
+	auto Place = [&](const char *odf, int t, float ahead, float right) {
+		const float x = pm.posit.x + f.x * ahead + r.x * right, z = pm.posit.z + f.z * ahead + r.z * right;
+		return BuildObject(odf, t, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
+	};
+	if(at == 3 * TPS)
+	{
+		s_A = Place(tank, enemy, 50.0f, 0.0f);
+		s_S = Place(scav, enemy, 25.0f, -10.0f);
+		// Idle for real: independence 0 alone still lets a tank shoot back.
+		if(s_A) { SetIndependence(s_A, 0); Stop(s_A, 1); SetCurAmmo(s_A, 0); }
+		if(s_S) { SetIndependence(s_S, 0); Stop(s_S, 1); }
+		VrvLog("TEST autotarget: idle enemy tank A %d 50 m ahead, idle enemy scavenger S %d 25 m ahead", s_A, s_S);
+	}
+	if(at == 5 * TPS)
+	{
+		s_B = Place(tank, enemy, 0.0f, 140.0f);
+		s_W = Place(tank, team, 15.0f, 140.0f);
+		if(s_B && s_W) { SetIndependence(s_B, 1); Attack(s_B, s_W, 1); }
+		VrvLog("TEST autotarget: enemy tank B %d 140 m right attacks wingman W %d", s_B, s_W);
+	}
+	if((at >= 3 * TPS) && (at <= 18 * TPS) && (at % TPS == 0))
+	{
+		// Who fights whom, as Auto Target sees it, once a second.
+		const Handle list[5] = { me, s_A, s_S, s_B, s_W };
+		const char *name[5] = { "player", "A", "S", "B", "W" };
+		for(int i = 0; i < 5; ++i)
+		{
+			const Handle h = list[i];
+			if(!h || !IsAround(h)) continue;
+			const float shot = GetLastEnemyShot(h);
+			VrvLog("TEST autotarget: %d s %s %d shot by %d %.1f s ago, aims at %d, ammo %ld", at / TPS, name[i], h, GetWhoShotMe(h),
+				shot > 0.0f ? GetTime() - shot : -1.0f, GetTarget(h), GetCurAmmo(h));
+		}
+	}
+	if(at == 12 * TPS)
+	{
+		VrvLog("TEST autotarget: target %d cleared (W hit by %d, %.1f s ago); B must be picked", GetUserTarget(team), s_W ? GetWhoShotMe(s_W) : 0,
+			s_W ? GetTime() - GetLastEnemyShot(s_W) : -1.0f);
+		SetUserTarget(team, 0);
+	}
+	if(at == 18 * TPS)
+	{
+		VrvLog("TEST autotarget: target %d; A and B die, S must be picked", GetUserTarget(team));
+		if(s_A) Damage(s_A, 10 * GetMaxHealth(s_A) + 1);
+		if(s_B) Damage(s_B, 10 * GetMaxHealth(s_B) + 1);
+	}
+	if(at == 24 * TPS)
+	{
+		VrvLog("TEST autotarget: done, target %d (A %d, S %d, B %d, W %d)", GetUserTarget(team), s_A, s_S, s_B, s_W);
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "autotarget") && !IsNetworkOn() && TPS > 0) {
+			VrvTestAutoTarget(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "humiliation") && !IsNetworkOn() && TPS > 0) {
+			VrvTestHumiliation(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "blast") && !IsNetworkOn() && TPS > 0) {
 			VrvTestWave(Turn, TPS, true);
 			return;
@@ -1072,6 +1245,11 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deploy") && !IsNetworkOn() && (TPS > 0))
 		{
 			VrvTestDeploy(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "pathprobe") && !IsNetworkOn() && (TPS > 0))
+		{
+			VrvTestPathProbe(Turn);
 			return;
 		}
 #if defined(VRV_PUBLIC_185)

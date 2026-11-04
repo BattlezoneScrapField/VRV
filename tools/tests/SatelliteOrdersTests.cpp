@@ -69,7 +69,11 @@ int main(){
  Scene();UnitOrders hidden;units[2].visible=false;Order(hidden,WP_ATTACK,{1000,0,0});Tick(hidden,1);Check(Last(1,CMD_GO),"attack-move does not acquire an unseen unit from the native spatial lookup");
  Scene();UnitOrders leash;Order(leash,WP_ATTACK,{1000,0,0});Tick(leash,1);units[2].pos={500,0,0};Tick(leash,2);Check(Last(1,CMD_GO)&&leash.m_Waypoints.HasActiveQueue(1),"an enemy fleeing beyond the engagement leash does not drag the route across the map");
  Scene();UnitOrders patrol;Order(patrol,WP_PATROL,{1000,0,0},0,1,true);Tick(patrol,1);Check(Last(1,CMD_ATTACK,2),"Z patrol engages nearby enemies along its route");
- Tick(patrol,150);Check(patrol.m_Waypoints.Find(1)&&patrol.m_Waypoints.Find(1)->count==2,"patrol retains both cyclic legs during combat");
+ Tick(patrol,150);Check(patrol.m_Waypoints.Find(1)&&patrol.m_Waypoints.Find(1)->count==1,"patrol retains its clicked route during combat");
+ units[2].alive=false;units[1].cmd=CMD_NONE;Tick(patrol,151);Check(Last(1,CMD_GO)&&GetCurrentCommandWhere(1).x==1000,"the patrol leg resumes after the enemy dies");
+ Scene();units[2].alive=false;UnitOrders loop;Order(loop,WP_PATROL,{1000,0,0},0,1,true);Order(loop,WP_PATROL,{1600,0,0},0,1,true);Tick(loop,1);Check(GetCurrentCommandWhere(1).x==1000,"the first patrol click is the first leg, not the unit's feet");
+ units[1].pos={1000,0,0};Tick(loop,2);Check(GetCurrentCommandWhere(1).x==1600,"the second patrol click follows the first");
+ units[1].pos={1600,0,0};Tick(loop,3);Check(GetCurrentCommandWhere(1).x==1000,"the loop returns to the first click and never the starting spot");
  Scene();units[2].alive=false;UnitOrders guard;Order(guard,WP_DEFEND,{1000,0,0});Tick(guard,1);Check(Last(1,CMD_GO),"ground F approaches its guard position first");
  units[1].pos={1000,0,0};Tick(guard,2);Check(Last(1,CMD_DEFEND,0),"ground F starts guarding after arrival");
  Tick(guard,1000);Check(guard.m_Waypoints.HasActiveQueue(1)&&Last(1,CMD_DEFEND),"guard remains a guard after the movement timeout");

@@ -19,16 +19,18 @@ try {
         $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
     }
     $shared = Join-Path $repo 'src/shared'
-    $fixture = Join-Path $PSScriptRoot 'tests/SatelliteRtsTests.cpp'
+    foreach ($fixtureName in @('SatelliteRtsTests.cpp','SatelliteFogTests.cpp','SatelliteMinimapTests.cpp')) {
+    $fixture = Join-Path $PSScriptRoot "tests/$fixtureName"
     foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {
         $exe = Join-Path $work 'satrts.exe'
         $runner = Join-Path $work 'build.cmd'
         [IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/satrts.obj`" `"$fixture`"`r`n", [Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner | Out-Host
-        if ($LASTEXITCODE) { throw "SatelliteRtsTests did not compile ($flags)." }
+        if ($LASTEXITCODE) { throw "$fixtureName did not compile ($flags)." }
         & $exe 2>&1 | Out-Host
-        if ($LASTEXITCODE) { throw "SatelliteRtsTests failed ($flags)." }
+        if ($LASTEXITCODE) { throw "$fixtureName failed ($flags)." }
         $checks++
+    }
     }
 } finally {
     if ((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-satrts-*') { throw 'Unexpected fixture cleanup path.' }
@@ -52,6 +54,7 @@ Assert ($dll -match [regex]::Escape('#include "SatelliteRtsHost.h"')) 'DllBase i
 Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satrts::InstallHooks()'))).Count -eq 2) 'DllBase installs Satellite hooks in InitialSetup and Load.'
 Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satrts::RemoveHooks()'))).Count -eq 1) 'DllBase removes Satellite hooks in PostRun.'
 
+Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satmap::Install()'))).Count -eq 2 -and ([regex]::Matches($dll, [regex]::Escape('vrv::satmap::Remove()'))).Count -eq 1) 'DllBase installs the Satellite minimap turn with the Satellite hooks and removes it in PostRun (T-645).'
 $ordersH = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.h'))
 Assert ($ordersH -match [regex]::Escape('vrv::satrts::WaypointPlanner m_Waypoints;')) 'UnitOrders owns WaypointPlanner m_Waypoints.'
 
@@ -63,6 +66,7 @@ Assert ($ordersCpp -match [regex]::Escape('WaypointPlanner::kNetTag')) 'UnitOrde
 $buildCmd = [IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
 foreach ($name in 'SRC_Strategy02', 'SRC_Instant', 'SRC_deathmatch01', 'SRC_mpinstant', 'SRC_StratCTF') {
     Assert ($buildCmd -match "$name=.*shared\\SatelliteRtsHost\.cpp") "$name links shared\SatelliteRtsHost.cpp."
+    Assert ($buildCmd -match "$name=.*shared\\SatelliteMinimapHost\.cpp") "$name links shared\SatelliteMinimapHost.cpp (T-645)."
 }
 
 # Verify exact Public 2.0.185 PE RVA signatures if the reference binary is present on disk.

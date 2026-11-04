@@ -2,6 +2,7 @@
 // mission's object reader runs. Subscribed map and terrain files stay read only.
 #include <ScriptUtils.h>
 #include "EngineMessages.h"
+#include "EngineDyndataGuard.h"
 #include "MapCompatibility.h"
 #include "Chillzone.h"
 #include "PreparationShell.h"
@@ -66,7 +67,7 @@ std::string EditorObjects() {
     if(!DoesFileExist("bzeditor_object1.cfg") || !DoesFileExist("vrv_editor_objects.txt")) return {};
     try {
         auto text=vrv::runtime::ProjectEditorObjects(Resource("bzeditor_object1.cfg"),Resource("vrv_editor_objects.txt"));
-        VrvLog("Map preparation: Hadean and Cerberi objects added to the editor's Vehicle, Building and PowerUp lists");
+        VrvLog("Map preparation: Hadean, Cerberi and VSR objects added to the editor's Vehicle, Building and PowerUp lists");
         return text;
     } catch(const std::exception& error) {
         VrvLog("Map preparation: editor keeps the game's object lists (%s)",error.what());
@@ -118,7 +119,15 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
         const auto colours=std::filesystem::path(folder)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
         std::filesystem::create_directories(colours,error);
         if(error) throw std::runtime_error("cannot create colour runtime folder");
-        for(const auto& file:vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs))) {
+        // The Font Tool's fonts (FontTool.h): the roles whose files are all on
+        // disk, copied into this session too so its lines always resolve.
+        const auto fontFolder=colours/vrv::fonts::kFOLDER;
+        const auto applied=vrv::fonts::ReadApplied(fontFolder);
+        const auto fontFiles=vrv::fonts::AppliedFiles(fontFolder,applied.roles);
+        const auto roles=vrv::fonts::Resolvable(applied,[&](const std::string& name){return fontFiles.count(name)!=0;});
+        for(const auto& file:fontFiles) projected[file.first]=file.second;
+        if(roles.Any()) VrvLog("Map preparation: the player's fonts for %d roles",static_cast<int>(std::count(std::begin(roles.on),std::end(roles.on),true)));
+        for(const auto& file:vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs),roles)) {
             // Options selects vrv_colours while the shell is built. Its
             // already indexed files must match the startup overlay too.
             vrv::playnow::ReplaceFile(colours/file.first,file.second);
@@ -314,6 +323,10 @@ void EditorHost() {
 void DLLAPI Setup() {
     using namespace vrv::runtime;
     vrv::classic_audio::RestoreClassicDoppler();
+    // T-640: from the first mission of the process (this startup one) on, a
+    // destroyed control - in the shell too - deletes only its own item.
+    {const std::wstring folder=vrv::profile::Folder();const std::wstring log=folder.empty()?std::wstring():folder+L"VRV.log";
+     VrvLog("Control teardown guard: %s",vrv::dyndata::guard.Install(GetModuleHandleW(nullptr),log.c_str())?"active":"unavailable (engine signature or patch conflict)");}
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}
@@ -394,7 +407,7 @@ void DLLAPI Setup() {
             const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";
             if(DoesFileExist(name.c_str())) projected.emplace(name,ProjectMpiDifficultyPage(Resource(name),client));
         }
-        // The editor's Object tool with the Hadean and Cerberi objects in its
+        // The editor's Object tool with the Hadean, Cerberi and VSR objects in its
         // own lists, for every map of this process, Map Creator's among them.
         if(const auto editor=EditorObjects(); !editor.empty()) projected.emplace("bzeditor_object1.cfg",editor);
         // Returning to the shell must select this completed initializer once;

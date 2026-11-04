@@ -10,6 +10,8 @@
 #include "EngineCommandMarker.h"
 #include "EngineOrderStream.h"
 #include "EngineBuildQueue.h"
+#include "EngineDyndataGuard.h"
+#include "ProfilePath.h"
 #include "EngineObjectTrace.h"
 #include "NativeHover.h"
 #include "VrvLog.h"
@@ -19,9 +21,11 @@
 #include "BettyPreferences.h"
 #include "HopAim.h"
 #include "SatelliteRtsHost.h"
+#include "SatelliteMinimapHost.h"
 #include "CombatEvents.h"
 #include "PilotFallingPhysics.h"
 #include "EngineLaserRocket.h"
+#include "EngineRadarGrid.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -174,6 +178,17 @@ void PrepareNativeGroupCapacity()
 {
 	VrvLog("Native group capacity: %s",vrv::groups::nativeCapacity.Install(GetModuleHandleW(nullptr))?
 		"active (first visible group with room)":"unavailable (engine version/signature or patch conflict)");
+}
+// T-640: a destroyed control deletes only its own iface.dyndata item, never a
+// NODELETE or unrelated variable whose key its heap address happens to share.
+void PrepareDyndataGuard()
+{
+	const std::wstring log=vrv::profile::Folder().empty()?std::wstring():vrv::profile::Folder()+L"VRV.log";
+	const bool active=vrv::dyndata::guard.Install(GetModuleHandleW(nullptr),log.c_str());
+	const auto* counters=vrv::dyndata::Guard::Counters();
+	if(!active||!counters){VrvLog("Control teardown guard: unavailable (engine signature or patch conflict)");return;}
+	VrvLog("Control teardown guard: active (%ld own items deleted, %ld kept, %ld of them NODELETE%s%s)",
+		counters->deleted,counters->kept,counters->keptNoDelete,counters->kept?"; last ":"",counters->kept?counters->lastItem:"");
 }
 void PrepareNativeBuildQueue()
 {
@@ -594,10 +609,12 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeWorldMotion();
 	PrepareNativeGroupCapacity();
 	PrepareNativeBuildQueue();
+	PrepareDyndataGuard();
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
 	vrv::objects::Initialize();
@@ -631,10 +648,12 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeWorldMotion();
 	PrepareNativeGroupCapacity();
 	PrepareNativeBuildQueue();
+	PrepareDyndataGuard();
 	PrepareNativeCommands();
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
 	vrv::objects::Initialize();
@@ -767,6 +786,8 @@ void DLLAPI Update(void)
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
+	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
 	if(!vrv::laserrocket::Remove()) VrvLog("Laser rocket adapter: restore unavailable");
@@ -823,9 +844,9 @@ void DLLAPI DeletePlayer(DPID id)
 
 EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 {
-	if (Mission == NULL)
-		return DoEjectPilot;
-	return Mission->PlayerEjected(DeadObjectHandle);
+	const auto result=Mission?Mission->PlayerEjected(DeadObjectHandle):DoEjectPilot;
+	if(result==DoEjectPilot&&GetCurWorld()==0)vrv::combat::Bail(DeadObjectHandle);
+	return result;
 }
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)

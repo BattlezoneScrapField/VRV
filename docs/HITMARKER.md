@@ -1,14 +1,14 @@
 # Hitmarkers (T-551)
 
 An optional X around the reticle for damage the local player deals, in three
-classes the owner asked for: a hit, a heavy hit (more than 40 % of the
+classes the owner asked for: a hit (including shield damage), a heavy hit (more than 40 % of the
 victim's hull in one attack) and a kill. Off until the player turns it on, in
 Ctrl+. > Hitmarks (the main menu's Options has the same page).
 
 ## Hitmarker studio
 
 In a mission, open **Ctrl+. > Hitmarks > Hitmarker studio >>**. Four
-sections (Geometry, Colours, Animation, Fade / motion) edit the selected profile. Use the
+style sections (Geometry, Colours, Animation, Fade / motion) edit the selected profile. Use the
 profile row's minus/plus buttons to select Shared, a category, or an
 individual weapon. Categories cover every native hardpoint: Gun, Cannon,
 Rocket, Mortar, Special, Shield, Hand and Pack, plus Other / unknown.
@@ -39,6 +39,31 @@ Normal, Heavy and Kill preview buttons show an isolated sample beside the
 controls. Preview series repeats at 80 ms intervals; press again to stop.
 Up/Down select, Left/Right edit, Page Up/Down change sections, Backspace
 returns to Hitmarks, and Ctrl+. closes. These reuse existing settings keys.
+
+**Sound Normal**, **Sound Heavy** and **Sound Kill** independently edit each
+sound's random pitch (50–200%), full-clip length (50–200%) and cutoff
+(5–2000 ms). Each effect has its own On/Off and minimum/maximum. All default
+to Off. A fixed range gives a fixed effect. The shared Sounds master and
+volume still apply. Sound settings apply to that event's selected folder
+pool, independently of weapon visual profiles. Reset page restores only
+this sound; the explicit Reset ALL sound variations row affects all three.
+Visual profile reset is hidden on sound pages.
+
+Full-clip stretching preserves pitch using waveform-similarity overlap-add;
+native pitch playback is compensated so pitch alone does not change the
+requested full duration. Cutoff then caps that playback, with a 2 ms fade
+at the cut. It never extends a shorter clip. Preview buttons and Preview
+series play the selected sound on these pages when Sounds master is On.
+The settings save immediately in `VRV-hitmark-sounds.txt` within the player
+profile. Unsupported or corrupt settings leave variations Off.
+
+Variations use a cosmetic RNG and eight sampled variants per clip/settings
+combination, reused during a mission. Source clips remain untouched. Derived
+PCM WAVs use the native runtime's owned stream; active sounds stop before
+the stream and its files are released. Processing accepts PCM16 mono clips
+up to eight seconds, with a 64 MiB / 2048-variant runtime budget. An
+unsupported clip or unavailable derived sound is reported in the sound
+page's status and log, without substituting another sound.
 
 Extended settings live in the profile's versioned `VRV-hitmarkers.txt`.
 Existing common size/gap/stroke/colour/animation keys remain in
@@ -84,6 +109,30 @@ treat it as one:
    outstanding interval. A kill is never shown as a hit as well.
 4. `Classify` (`src/shared/Hitmarker.h`): a kill; else `effective * 100 >
    maxHull * 40` is heavy, exactly 40 % is a normal hit; else a normal hit.
+
+Shield absorption is confirmed synchronously by VRV's `ShieldDamage`:
+the difference between its input and returned hull damage is the actual
+shield depletion. A positive finite loss produces Normal even with no hull
+loss. Both mission families report it after applying shield rules and keep
+the same local-player, hostile-target, category, master and network filters.
+Shield damage retains the damaging weapon profile and coalesces with hull
+damage in the same turn. Measured Heavy and confirmed Kill retain priority;
+shield absorption alone never produces either. Disabled shields, scripted
+shield bypass, invulnerability and unchanged shields produce no shield mark.
+
+Public185 skips `ObjectKilled` for craft without a pilot, including Builders
+and Service units. The reviewed native Craft destruction observer covers
+that branch in world 0, for destruction only; ejection and sniping retain
+their existing callbacks. It reads the native killer from the still-valid
+Craft directly. The public `GetWhoShotMe(handle)` cannot resolve that craft
+after destruction and would discard its killer. Unknown and foreign killers
+remain uncredited; disappearing hulls do not imply a local kill.
+
+At that destruction boundary a Service truck can already report that it is no
+longer a craft while its object class is still readable. The target category
+therefore matches `CLASS_SERVICE`/`CLASS_SERVICEH` (and the other support
+classes) before the craft fallback, so the death lands under **Service
+targets** and the Service switch, never under Other.
 
 Every callback for a tracked victim closes the preceding interval, including
 foreign attacks, healing and zero-damage attacks. Raw damage values never

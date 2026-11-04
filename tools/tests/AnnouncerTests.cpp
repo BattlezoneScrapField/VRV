@@ -30,7 +30,7 @@ int main(){
     Check(t.Observe(c,K(1,0)).accepted && Has(t,FirstBlood),"confirmed first blood");
     Check(!t.Observe(c,K(1,0)).accepted && t.actors[1].spree==1,"callback dedup");
     Check(t.Observe(c,K(2,3)).multi==2 && Has(t,Double),"inclusive multi boundary");
-    Check(t.Observe(c,K(3,6)).multi==3 && Has(t,Triple) && Has(t,Spree),"rolling multi and separate spree");
+    Check(t.Observe(c,K(3,6)).multi==3 && Has(t,Triple) && !Has(t,Combo3),"rolling multi; three kills are no spree yet");
     Check(t.Observe(c,K(4,9.001)).multi==1 && t.actors[1].spree==4,"window expires without spree expiry");
     auto no=K(5,10);no.humanDeath=false;Check(!t.Observe(c,no).accepted,"human craft survival excluded");
     no=K(6,10);no.victim.human=false;Check(!t.Observe(c,no).accepted,"competitive excludes AI");
@@ -48,11 +48,13 @@ int main(){
     {Config x=Preset(1);x.enabled=true;x.aiTargets=true;x.targets[vrv::hitmarker::kEXTRACTOR]=false;
      Tracker tx;auto k=K(90,1,1,2,false);k.target=vrv::hitmarker::kEXTRACTOR;Check(!tx.Observe(x,k).accepted,"Extractor kills follow their own switch");
      Config back;Check(Load(Save(x),back)&&back.targets[vrv::hitmarker::kEXTRACTOR]==x.targets[vrv::hitmarker::kEXTRACTOR],"Extractor target survives a round trip");}
-    c=Config();c.enabled=true;t.Reset();t.Observe(c,K(1,0));t.Observe(c,K(2,1));t.Observe(c,K(3,2));
-    auto death=K(4,3,2,1);death.killer.local=false;death.killer.friendly=false;c.otherHumans=true;
+    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=9;++i)t.Observe(c,K(i,i*4,1,100+i));
+    auto death=K(50,40,2,1);death.killer.local=false;death.killer.friendly=false;c.otherHumans=true;
+    Check(t.Observe(c,death).accepted && !Has(t,Shutdown),"a nine-kill run is no spree, so its end is no Shutdown");
+    t.Reset();for(int i=1;i<=10;++i)t.Observe(c,K(i,i*4,1,100+i));death.lifetime=51;
     Check(t.Observe(c,death).accepted && Has(t,Shutdown),"shutdown uses victim pre-death spree");
     Check(t.actors[1].spree==0,"human death resets actor across respawn");
-    Check(t.Observe(c,K(5,4)).accepted && Has(t,Revenge),"verified revenge pair");
+    Check(t.Observe(c,K(52,44)).accepted && Has(t,Revenge),"verified revenge pair");
     c=Config();c.enabled=true;t.Reset();
     for(int i=1;i<=3;++i)t.Observe(c,K(i,i));
     Check(Has(t,Domination),"pair domination threshold");
@@ -83,12 +85,47 @@ int main(){
     Check(!t.Observe(c,remote).accepted,"unheard remote source filtered");
     t.Observe(c,K(2,1));Check(!Has(t,FirstBlood),"unheard earlier match kill consumes first blood");
     c.policy=Drop;a.Reset();a.Push(c,{Double,1,0,0,20});Check(!a.Next(c,0,true,p,stop)&&a.queue.empty(),"drop policy never stores a busy voice for later");
-    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=10;++i){t.Observe(c,K(i,i));
-        if(i==9)Check(Has(t,MonsterSpree),"independent monster spree tier");}
-    Check(Has(t,Godlike),"godlike spree tier");
+    // T-649: the spree runs from 10 kills (combo 3+ voice) to 90+ (combo 10+).
+    {const int tiers[]={10,20,30,40,50,60,75,90};Config fresh;
+     for(int e=Combo3;e<=Combo10;++e)Check(fresh.rules[e].threshold==tiers[e-Combo3],"default spree tiers are 10, 20 .. 60, 75 and 90 kills");
+     c=Config();c.enabled=true;t.Reset();int heard=0;
+     for(int i=1;i<=92;++i){t.Observe(c,K(i,i*4,1,100+i));
+         for(int e=Combo3;e<=Combo10;++e)if(Has(t,static_cast<Event>(e))){++heard;Check(i==tiers[e-Combo3] || (e==Combo10 && i>90),"each spree tier speaks at its kill count");}}
+     Check(heard==10,"eight spree tiers plus the repeating 90+ on kills 91 and 92");
+     t.Reset();for(int i=1;i<=9;++i)t.Observe(c,K(i,i*4,1,100+i));Check(t.actors[1].spree==9,"spree counter counts kills without dying");}
+    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=10;++i)t.Observe(c,K(i,i));
     c.idle=5;t.Observe(c,K(11,20));Check(t.actors[1].spree==1,"optional idle reset");
     auto moved=K(12,21);moved.killer.team=3;t.Observe(c,moved);Check(t.actors[1].spree==1,"optional team change reset");
     c.resetOnTeam=false;moved=K(13,22);moved.killer.team=4;t.Observe(c,moved);Check(t.actors[1].spree==2,"team reset can be disabled");
+    // Three systems: no Monster Kill or separate Killing Spree..Godlike events.
+    for(const char *gone:{"monster","spree","rampage","unstoppable","monster_spree","godlike"})Check(EventOf(gone)<0,"the duplicate multi and spree events are gone");
+    {int seen[EventCount]={};int groups[GroupCount]={};for(Event e:Order){++seen[e];++groups[GroupOf(e)];}
+     bool once=true;for(int e=0;e<EventCount;++e)once=once&&seen[e]==1;Check(once,"the editor order lists every event exactly once");
+     Check(groups[MultiKill]==4 && groups[KillSpree]==8 && groups[Special]==EventCount-12,"multi-kill 2-5 (four), spree (eight tiers) and the special events");
+     for(Event e:{Double,Triple,Multi,Ultra})Check(GroupOf(e)==MultiKill,"Double..Penta are the multi-kill");
+     for(Event e:{FirstBlood,Sniped,Humiliation,LastAlive,Teamkill,Suicide,Ace})Check(GroupOf(e)==Special,"humiliation, sniped, only, teamkiller and suicide are special");
+     Check(NextInGroup(Ultra,1)==Double && NextInGroup(Double,-1)==Ultra && NextInGroup(Combo10,1)==Combo3,"the event picker stays inside its group");
+     Check(FirstOfGroup(KillSpree)==Combo3 && FirstOfGroup(Special)==FirstBlood,"a group starts at its lowest event");
+     Config fresh;Check(fresh.rules[Double].threshold==2 && fresh.rules[Ultra].threshold==5,"multi-kill is 2 to 5 kills");
+     Check(fresh.rules[Teamkill].enabled && fresh.rules[Suicide].enabled && !fresh.rules[Death].enabled,"Teamkiller and Suicide are On by default");
+     Check(std::string(EventLabels[Teamkill])=="Teamkiller","the team kill event is called Teamkiller");}
+    {Config d;d.enabled=true;Tracker tk;auto tkill=K(7000,1);tkill.allied=true;tkill.hostile=false;tk.Observe(d,tkill);
+     Check(Has(tk,Teamkill),"a team kill speaks with default settings");
+     auto self=K(7001,2,1,1);self.victim.local=true;self.suicide=true;tk.Observe(d,self);Check(Has(tk,Suicide),"a suicide speaks with default settings");}
+    // Version 1 settings: old default tiers and Shutdown move, custom ones stay.
+    {std::string v1="VRV-ANNOUNCER 1\nenabled=1\nteamkill.enabled=0\nsuicide.enabled=0\nshutdown.threshold=3\ngodlike.enabled=1\nmonster.threshold=6\n";
+     for(int i=3;i<=10;++i)v1+="combo"+std::to_string(i)+".threshold="+std::to_string(i==7?33:i)+"\n";
+     Config old;Check(Load(v1,old),"version 1 settings still load");
+     Check(old.rules[Combo3].threshold==10 && old.rules[Combo10].threshold==90 && old.rules[Combo7].threshold==33,"old default tiers move to 10..90; a changed tier is kept");
+     Check(old.rules[Shutdown].threshold==10,"old default Shutdown moves to a 10-kill spree");
+     Check(old.rules[Teamkill].enabled && old.rules[Suicide].enabled,"version 1 Teamkill and Suicide Off (the old default) turn On");
+     const std::string saved2=Save(old);Check(saved2.rfind("VRV-ANNOUNCER 2\n",0)==0 && saved2.find("godlike")==std::string::npos && saved2.find("monster")==std::string::npos,"settings save as version 2 without the removed events");
+     Config off=old;off.rules[Teamkill].enabled=false;Config back;Check(Load(Save(off),back) && !back.rules[Teamkill].enabled,"a version 2 Teamkiller Off stays Off");
+     Check(Load(Save(old),back) && back.rules[Combo7].threshold==33 && back.rules[Combo3].threshold==10,"version 2 tiers load as saved");
+     Config v2;Check(Load("VRV-ANNOUNCER 2\ncombo3.threshold=3\n",v2) && v2.rules[Combo3].threshold==3,"a version 2 tier of 3 is the player's choice, not migrated");}
+    // Rows with numbers get the -50..+50 buttons; switches and choices do not.
+    Check(NumberRow("r.threshold",1000) && NumberRow("r.priority",100) && NumberRow("r.delay",15) && NumberRow("volume",100) && NumberRow("window",15),"numbers have big steps");
+    Check(!NumberRow("r.enabled",1) && !NumberRow("r.repeat",1) && !NumberRow("policy",3) && !NumberRow("event",EventCount-1) && !NumberRow("group",2) && !NumberRow("preset",3) && !NumberRow("enabled",1) && !NumberRow("sound",1),"switches, choices and actions have none");
     c=Preset(1);c.enabled=true;t.Reset();auto owned=K(1,0,1,2,false);owned.victim.owned=true;
     Check(!t.Observe(c,owned).accepted,"human-owned empty craft excluded from Solo by default");
     c.ownedTargets=true;owned.lifetime=2;Check(t.Observe(c,owned).accepted,"owned targets can be explicitly included");
@@ -134,9 +171,10 @@ int main(){
     Check(a.queue.size()==3,"every snipe keeps its own line inside the identical gap");
     Pending sn;bool snStop=false;
     for(int n=0;n<3;++n)Check(a.Next(c,30+n*3,false,sn,snStop) && sn.event==Sniped,"queued snipes outlive maxWait and all play in order");
-    t.Reset();for(int n=1;n<=10;++n){t.Observe(c,K(1000+n,n*4));if(n>=3)Check(Has(t,static_cast<Event>(Combo3+n-3)),"folder combo tiers count ship-independent spree, outside the multi window");}
+    t.Reset();for(int n=1;n<=90;++n){t.Observe(c,K(1000+n,n*4));for(int e=Combo3;e<=Combo10;++e)if(n==c.rules[e].threshold)Check(Has(t,static_cast<Event>(e)),"folder combo tiers count ship-independent spree, outside the multi window");}
     Check(Load("VRV-ANNOUNCER 1\ndouble.sound=@2_doublekill\n",copy) && copy.rules[Double].sound=="@2_doublekill","folder selection persists without accepting a path");
     c=Config();c.enabled=true;c.gap=0;c.maxWait=0.1;c.capacity=8;a.Reset();t.Reset();
+    for(int e=Combo3;e<=Combo5;++e)c.rules[e].threshold=3+(e-Combo3); // spree tiers moved down to meet the multi-kill
     for(int n=1;n<=5;++n){t.Observe(c,K(2000+n,1+n*0.1));for(const auto&event:t.generated)if(event.event==FirstBlood || event.event>=Double&&event.event<=Ultra || event.event>=Combo3&&event.event<=Combo5)a.Push(c,event);}
     Check(a.queue.size()==8,"five quick kills retain First Blood, every multi tier and all three spree milestones");
     const Event expected[]={FirstBlood,Double,Triple,Multi,Ultra,Combo3,Combo4,Combo5};
@@ -157,8 +195,39 @@ int main(){
     Check(a.Next(c,2,false,p,stop) && p.event==Combo10,"top-spree initial voice starts");
     a.Push(c,{Combo10,1,31.999,31.999,70});Check(a.queue.empty(),"top-spree repeat is suppressed until thirty seconds after actual playback");
     a.Push(c,{Combo10,1,32,32,70});Check(a.Next(c,32,false,p,stop),"a fresh kill at the thirty-second boundary can repeat top spree");
-    c=Config();c.enabled=true;t.Reset();for(int n=1;n<=12;++n)t.Observe(c,K(3000+n,n*4));Check(Has(t,Combo10),"combo10 repeats on every subsequent qualifying kill independently of voice cooldown");
-    c.rules[Combo10].repeat=false;t.Reset();for(int n=1;n<=12;++n)t.Observe(c,K(4000+n,n*4));Check(Has(t,Combo10),"legacy repeat=0 cannot mute top-spree repetition");
+    c=Config();c.enabled=true;t.Reset();for(int n=1;n<=92;++n)t.Observe(c,K(3000+n,n*4));Check(Has(t,Combo10),"combo10 repeats on every subsequent qualifying kill independently of voice cooldown");
+    c.rules[Combo10].repeat=false;t.Reset();for(int n=1;n<=92;++n)t.Observe(c,K(4000+n,n*4));Check(Has(t,Combo10),"legacy repeat=0 cannot mute top-spree repetition");
     Config orderedLoaded;Check(Load("VRV-ANNOUNCER 1\nenabled=1\n",orderedLoaded) && orderedLoaded.ordered,"old settings receive protected spoken order by default");
+    // SRC-567: Humiliation when the local pilot is shot down by another
+    // player, or dies to the environment (lava: no attacker identity).
+    {const auto mine=[](uint64_t life,double at){Kill k=K(life,at,7,1);k.victim.local=true;k.victim.friendly=true;k.victim.team=1;
+         k.killer.local=false;k.killer.friendly=false;k.killer.team=2;return k;};
+     Check(orderedLoaded.rules[Humiliation].enabled && std::string(Names[Humiliation])=="humiliation" && std::string(EventLabels[Humiliation])=="Humiliation","old settings receive an enabled Humiliation event");
+     Config h;h.enabled=true;Tracker th;double at=0;
+     Check(th.Humiliated(h,mine(5000,at+=10)),"local pilot killed by an enemy human player is Humiliation");
+     Check(!th.Humiliated(h,mine(5000,at+1)),"a repeated callback for the same loss speaks once");
+     auto lava=mine(5001,at+=10);lava.killer=Actor();lava.hostile=false;
+     Check(th.Humiliated(h,lava),"local loss with no attacker (lava / map damage) is Humiliation");
+     auto pilotInLava=mine(5002,at+3);pilotInLava.killer=Actor();pilotInLava.hostile=false;
+     Check(!th.Humiliated(h,pilotInLava),"the ejected pilot dying in the same lava moments later is the same incident");
+     auto ai=mine(5003,at+=10);ai.killer.human=false;ai.killer.id=60;Check(!th.Humiliated(h,ai),"loss to an AI unit is not Humiliation");
+     auto self=mine(5004,at+=10);self.killer=self.victim;self.suicide=true;Check(!th.Humiliated(h,self),"own weapon death is not Humiliation");
+     auto ally=mine(5005,at+=10);ally.allied=true;ally.hostile=false;ally.killer.friendly=true;Check(!th.Humiliated(h,ally),"team kill by an allied human is not Humiliation");
+     auto other=mine(5006,at+=10);other.victim.local=false;other.victim.id=3;Check(!th.Humiliated(h,other),"another player's death does not humiliate the local player");
+     auto bail=mine(5007,at+=10);bail.killer=bail.victim;bail.suicide=bail.bailed=true;Check(!th.Humiliated(h,bail),"bailing out is not Humiliation");
+     auto mineCredit=mine(5008,at+=10);mineCredit.killer.human=false;mineCredit.killer.id=61;mineCredit.credit=Actor{9,true,false,false,2};
+     h.indirect=false;Check(!th.Humiliated(h,mineCredit),"with owner series Off the mine stays an AI source");
+     h.indirect=true;Check(th.Humiliated(h,mineCredit),"enemy player's mine or tower credited kill is PvP Humiliation");
+     auto unknown=mine(5009,at+=10);unknown.killer.id=0;Check(th.Humiliated(h,unknown),"remote human without a registered identity still counts as PvP");
+     auto unconfirmed=mine(5010,at+=10);unconfirmed.confirmed=false;Check(!th.Humiliated(h,unconfirmed),"prediction/unconfirmed loss stays silent");
+     h.rules[Humiliation].enabled=false;Check(!th.Humiliated(h,mine(5011,at+=10)),"Humiliation can be disabled");
+     h.rules[Humiliation].enabled=true;h.enabled=false;Check(!th.Humiliated(h,mine(5012,at+=10)),"Master Off stays silent");
+     h.enabled=true;th.Reset();Check(th.Humiliated(h,mine(5013,1)),"a new match (reset) starts a fresh incident window");
+     h.rules[Death].enabled=true;Tracker td;td.Observe(h,mine(5014,50));Arbiter ah;for(const auto&e:td.generated)ah.Push(h,e);
+     Check(Has(td,Death) && !Has(td,Humiliation),"counters emit only Death; Humiliation has its own path");
+     ah.Push(h,{Humiliation,mine(5014,50).victim.id,50,50,h.rules[Humiliation].priority});
+     Check(ah.queue.size()==1 && ah.queue[0].event==Humiliation,"same-instant Death coalesces into the higher Humiliation line");
+     Config back;h.rules[Humiliation].priority=77;h.rules[Humiliation].sound="@lose";
+     Check(Load(Save(h),back) && back.rules[Humiliation].priority==77 && back.rules[Humiliation].sound=="@lose","Humiliation rule survives a settings round trip");}
     std::printf("PASS Announcer %d checks\n",checks);return 0;
 }

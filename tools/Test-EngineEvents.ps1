@@ -9,12 +9,16 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $apiPath=if($ApiSource) {(Resolve-Path -LiteralPath $ApiSource).Path} else {Join-Path $repo 'src/shared/EngineApi.cpp'}
     $source=[IO.File]::ReadAllText($apiPath)
-    $implementation=foreach($name in @('DamageEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent','ReticleDrawEvent','Vrv185IFaceSetPosition','Vrv185GetReticleScreenPosition')) {
+    $implementation=foreach($name in @('DamageEvent','UnpilotedDeathEvent','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent','ReticleDrawEvent','Vrv185GetEntityOdf','Vrv185IFaceSetPosition','Vrv185GetReticleScreenPosition')) {
         $match=[regex]::Match($source,'(?s)(?:void __cdecl|void|int|bool __fastcall|bool) '+$name+'\(.*?\n\}')
         if(-not $match.Success) {throw "Production event observer missing: $name"}
         $match.Value
     }
     [IO.File]::WriteAllText((Join-Path $work 'events_impl.inc'),($implementation -join "`n"),[Text.UTF8Encoding]::new($false))
+    $base=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/DllBase.cpp'))
+    $bail=[regex]::Match($base,'(?s)EjectKillRetCodes DLLAPI PlayerEjected\(.*?\n\}').Value
+    if(-not $bail){throw 'Missing production bailout callback'}
+    [IO.File]::WriteAllText((Join-Path $work 'bail_impl.inc'),$bail,[Text.UTF8Encoding]::new($false))
     $vcvars=$env:VCVARS
     if(-not $vcvars) {
         $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

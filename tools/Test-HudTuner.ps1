@@ -128,7 +128,7 @@ foreach ($s in $styles | Where-Object Rim) {
 		[BitConverter]::ToInt32($b, 12) -eq 512 -and [BitConverter]::ToInt32($b, 16) -eq 512 -and [BitConverter]::ToInt32($b, 28) -eq 10) "$($s.Rim) is a rim as the game's own (BC1 sRGB, 512, mipmaps)."
 }
 $hostCode = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
-Assert ($hostCode.Contains('fs::path(profile) / L"addon" / kRIM_FOLDER') -and $hostCode.Contains('if(radar) ProjectRim(nullptr);')) 'a style puts its rim into the profile''s addon; the radar''s Reset takes it away.'
+Assert ($hostCode.Contains('fs::path(profile) / L"addon" / kRIM_FOLDER') -and $hostCode.Contains('if(radar) { ProjectRim(nullptr); vrv::gameprefs::ForgetRadarColours(); }') -and $hostCode.Contains('vrv::gameprefs::UseRadarStyle(style);')) 'legacy style picks and Reset keep the HUD-colour radar settings consistent with their projected rim.'
 $bootstrap = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
 Assert ($bootstrap.Contains('{L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}}')) 'a rim written into the main profile is taken away as a stray file.'
 Assert ($slots.Count -eq 2 * $slotCount) "every slot has its Save and Load ($($slots.Count) of $(2 * $slotCount))."

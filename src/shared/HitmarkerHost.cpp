@@ -5,7 +5,8 @@
 // The engine's only damage event is the pre-damage callback: it runs before
 // armour and shields, so a hit there is not proof of lost hull. Each one is
 // noted with the victim's hull at that moment; the next turn reads the hull
-// again and only a measured loss makes a mark. A kill the engine reports
+// again and only a measured loss makes a hull mark. Confirmed shield
+// absorption also produces a normal hit. A kill the engine reports
 // (ObjectKilled) outranks the measurement and needs no hull of its own.
 //
 // Presentation only: nothing here changes damage, orders or the simulation,
@@ -68,6 +69,11 @@ struct State
 	bool soundMissing[kKIND_COUNT] = {};
     int soundNotes[kKIND_COUNT]={};
 	std::vector<audio::Clip> localSounds;audio::Pools soundPools;
+	struct SoundVariant {std::string name;float rate=0;};
+	std::map<std::string,SoundVariant> soundVariants;
+	size_t soundBytes=0;
+	std::vector<DLLAudioHandle> soundHandles;
+	std::string soundError;
 	double lastSound = -1000.0;
 	Kind lastSoundKind = kNONE;
 };
@@ -154,9 +160,45 @@ void Show()
 }
 void FollowReticle() {if(S().started && S().timeline.kind!=kNONE) Show();}
 
+void StopSounds()
+{
+	for(const auto handle:S().soundHandles)if(handle)StopAudio(handle);
+	S().soundHandles.clear();
+}
+bool SoundPlayback(Kind which,const std::string&source,int rate,std::string&file,float&playRate)
+{
+	State&s=S();file=source;playRate=static_cast<float>(rate);
+	const auto&variation=s.settings.soundSettings.voice[static_cast<int>(which)];
+	if(!sound::Active(variation))return true;
+	std::string key=source;
+	for(const auto&f:sound::Fields)key+=':'+std::to_string(sound::Value(variation,f.key));
+	// Eight independently sampled variants per clip/configuration, reused
+	// during the mission. This avoids generating a WAV on every rapid hit.
+	key+=':'+std::to_string(std::uniform_int_distribution<int>(0,7)(s.soundPools.random));
+	auto found=s.soundVariants.find(key);
+	if(found==s.soundVariants.end()) {
+		if(s.soundVariants.size()>=2048 || s.soundBytes>=64*1024*1024)return false;
+		size_t size=0;LoadFile(source.c_str(),nullptr,size);
+		if(!size || size>32*1024*1024)return false;
+		std::string bytes(size,'\0');if(!LoadFile(source.c_str(),&bytes[0],size)||size!=bytes.size())return false;
+		sound::Pcm original,rendered;float hz=0;
+		if(!sound::Decode(bytes,original))return false;
+		const auto pick=sound::Choose(variation,s.soundPools.random);
+		if(!sound::Render(original,pick,rendered,hz))return false;
+		bytes=sound::Encode(rendered);
+		if(bytes.empty()||bytes.size()>64*1024*1024-s.soundBytes)return false;
+		std::string mounted;if(!MountHitmarkerSound(bytes,mounted))return false;
+		found=s.soundVariants.emplace(key,State::SoundVariant{mounted,hz}).first;s.soundBytes+=bytes.size();
+		VrvLog("Hitmarker sound variant: %s -> %s, pitch %d%% length %d%% cutoff %d ms",source.c_str(),mounted.c_str(),pick.pitch,pick.stretch,pick.cutoff);
+	}
+	file=found->second.name;playRate=found->second.rate;return true;
+}
+
 void Play(Kind Which)
 {
 	State &s = S();
+	if(Which<kNORMAL||Which>kKILL)return;
+	s.soundError.clear();
 	if(!s.settings.sounds || (s.settings.volume <= 0)) return;
 	const double now = GetTime();
 	// A rapid-fire stream of hits is one stream of marks: a lower mark's
@@ -165,21 +207,32 @@ void Play(Kind Which)
 	if(((now - s.lastSound) < kSOUND_REPEAT) && (Which <= s.lastSoundKind)) return;
 	const int index = (int)Which;
 	const audio::Clip*clip=s.soundPools.Find(std::string("@")+SoundId(Which),s.localSounds,true);
-	const std::string file = clip?clip->name:SoundFile(Which);
+    const std::string source = clip?clip->name:SoundFile(Which);
     if(!clip && s.soundPools.groups.count(SoundId(Which))) {
+        s.soundError="No playable clip in this sound's configured folder pool.";
         if(s.soundNotes[index]++<3)VrvLog("Hitmarker audio: no playable local %s clip",SoundId(Which));
         return;
     }
-    if(DoesFileExist(file.c_str())) {
-        const auto handle=StartAudio2D2(file.c_str(), Volume(Which, s.settings.volume), 0.0f, clip?static_cast<float>(clip->rate):44100.0f, false, false, false, true);
-        if(s.soundNotes[index]++<3)VrvLog("Hitmarker audio: %s -> %s at %d Hz (%s)",SoundId(Which),file.c_str(),clip?clip->rate:44100,handle?"started":"failed");
-        if(!handle)return;
+    if(DoesFileExist(source.c_str())) {
+        std::string file;float rate=0;
+        if(!SoundPlayback(Which,source,clip?clip->rate:44100,file,rate)) {
+            s.soundError="Variation unavailable: PCM mono clip up to 8 seconds; runtime cache up to 64 MiB.";
+            if(s.soundNotes[index]++<3)VrvLog("Hitmarker sound variation unavailable: %s (PCM mono clip must be at most 8 seconds; runtime cache up to 64 MiB)",source.c_str());
+            return;
+        }
+        for(auto it=s.soundHandles.begin();it!=s.soundHandles.end();) {if(!IsAudioPlaying(*it))it=s.soundHandles.erase(it);else ++it;}
+        if(s.soundHandles.size()>=16){StopAudio(s.soundHandles.front());s.soundHandles.erase(s.soundHandles.begin());}
+        const auto handle=StartAudio2D2(file.c_str(), Volume(Which, s.settings.volume), 0.0f, rate, false, false, false, true);
+        if(s.soundNotes[index]++<3)VrvLog("Hitmarker audio: %s -> %s at %.1f Hz (%s)",SoundId(Which),file.c_str(),rate,handle?"started":"failed");
+        if(!handle){s.soundError="The game could not start this sound.";return;}
+        s.soundHandles.push_back(handle);
     }
 	else if(!s.soundMissing[index])
 	{
 		s.soundMissing[index] = true;
-		VrvLog("Hitmarker: no %s among the game's files; %s stays silent", file.c_str(), SoundId(Which));
+		VrvLog("Hitmarker: no %s among the game's files; %s stays silent", source.c_str(), SoundId(Which));
 	}
+	if(!DoesFileExist(source.c_str()))s.soundError="The selected sound file is unavailable.";
 	s.lastSound = now;
 	s.lastSoundKind = Which;
 }
@@ -386,6 +439,8 @@ Settings SettingsFromValues(const std::map<std::string, float> &Values)
 	if(!folder.empty()) {
 		const auto text=ReadAll(fs::path(folder)/L"VRV-hitmarkers.txt");
 		if(!text.empty() && !LoadStyles(text,s,s.profiles))VrvLog("Hitmarker: invalid extended settings; using base settings");
+		const auto sounds=ReadAll(fs::path(folder)/L"VRV-hitmark-sounds.txt");
+		if(!sounds.empty() && !sound::Load(sounds,s.soundSettings))VrvLog("Hitmarker: invalid sound variation settings; variations remain off");
 	}
 	return Clamped(s);
 }
@@ -412,6 +467,7 @@ void Begin()
     if(GetCurWorld()!=0)return;
 	ResetEditor();
 	State &s = S();
+	StopSounds();
 	s = State();
 	s.started = true;
 	Vrv185SetReticleDrawCallback(FollowReticle);
@@ -472,6 +528,21 @@ void ObserveOrdnance(int Owner,int Victim,const char*Ordnance)
 	if(id.empty() || !LocalOwner(Owner) || !Hostile(Owner,Victim) || !TargetEnabled(Victim))return;
 	CatalogWeapons(Owner);
 	if(s.impacts.size()<64)s.impacts[Victim]={Owner,id,GetTime()};
+}
+
+void ObserveShieldDamage(int Owner,int Victim,float Absorbed,int Source)
+{
+	State &s=S();
+	if(!s.started || GetCurWorld()!=0 || !Allowed() || !s.settings.enabled ||
+		!std::isfinite(Absorbed) || Absorbed<=0 || !LocalOwner(Owner) ||
+		!Hostile(Owner,Victim) || !TargetEnabled(Victim))return;
+	// ObserveDamage already consumed this impact's weapon witness. Preserve
+	// it while the pending hull interval remains independent of shield loss.
+	auto weapon=DamageWeapon(Owner,Source);
+	for(const auto &hit:s.damage.pending)if(hit.victim==Victim){
+		weapon.category=hit.category;weapon.odf=hit.weapon;break;
+	}
+	s.damage.Confirm(kNORMAL,weapon.category,weapon.odf);
 }
 
 void ObserveKill(int Victim, int Killer)
@@ -538,6 +609,7 @@ void Preview(Kind Which)
 void Release()
 {
 	State &s = S();
+	StopSounds();
 	EditorHide();
 	Vrv185SetReticleDrawCallback(nullptr);
 	Hide();

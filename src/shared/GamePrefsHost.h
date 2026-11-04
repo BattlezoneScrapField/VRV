@@ -37,6 +37,9 @@ void Status(const char *text);
 void Refresh();
 // Current live value of a VRV setting key (falls back to kLINES default).
 float LiveValue(const char *key);
+bool RadarColoursOwned();
+void UseRadarStyle(int style);
+void ForgetRadarColours();
 void SaveHitmarkers(const hitmarker::Settings&settings);
 
 } }

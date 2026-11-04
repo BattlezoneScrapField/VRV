@@ -16,13 +16,15 @@ import wave
 from pathlib import Path
 
 SCHEMA = 1
+SETTINGS_HEADER = "VRV-ANNOUNCER 2"
 CONVERSION = "pcm16-mono-average-v1; preserve rate/frames; no gain"
 EVENT_HINTS = {
     "firstblood": "firstblood", "doublekill": "double", "triplekill": "triple",
-    "ultrakill": "ultra", "multikill": "multi", "monsterkill": "monster",
-    "killingspree": "spree", "rampage": "rampage", "unstoppable": "unstoppable",
-    "godlike": "godlike", "dominating": "domination", "humiliation": "death",
-    "quadrakill": "multi", "pentakill": "ultra", "hexakill": "monster",
+    "ultrakill": "ultra", "multikill": "multi", "monsterkill": "ultra",
+    # T-649: no separate Killing Spree..Godlike events; their clips name spree tiers.
+    "killingspree": "combo3", "rampage": "combo4", "unstoppable": "combo6",
+    "godlike": "combo10", "dominating": "domination", "humiliation": "humiliation",
+    "quadrakill": "multi", "pentakill": "ultra", "hexakill": "ultra",
     "shutdown": "shutdown", "revenge": "revenge", "vengeance": "revenge",
     "payback": "revenge", "retribution": "revenge", "teamkill": "teamkill",
 }
@@ -33,6 +35,7 @@ FOLDERS = {
     "4_quadrakill": "multi", "5_pentakill": "ultra", "ace": "ace",
     **{f"combo_{i}+": f"combo{i}" for i in range(3, 11)},
     "leaved_solo": "last_alive", "lose": "lose", "win": "win", "sniped": "sniped", "teamkiller": "teamkill",
+    "humiliation": "humiliation",
 }
 HITMARKS = {"hit_mark", "hit_crit", "hit_kill"}
 
@@ -183,6 +186,10 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False, hitmarks: Path
                 temp = alias.with_suffix(".tmp")
                 temp.write_bytes(data)
                 temp.replace(alias)
+    # Humiliation (PvP / environmental local death) speaks the defeat voice
+    # (LOSE/humiliation.wav) unless a humiliation folder or clip exists.
+    if "humiliation" not in defaults and "lose" in defaults:
+        defaults["humiliation"] = defaults["lose"]
     write_metadata(output / "pools.txt", "".join(f"{pool}={name}\n" for pool, names in sorted(pools.items()) for name in dict.fromkeys(names)))
     manifest = dict(schema=SCHEMA, conversion=CONVERSION,
                     assets=assets, duplicates=[v for v in groups.values() if len(v) > 1])
@@ -198,10 +205,11 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False, hitmarks: Path
         write_metadata(mapping, suggestions)
     if use_folders:
         settings = output / "settings.txt"
-        text = settings.read_text(encoding="utf-8") if settings.exists() else "VRV-ANNOUNCER 1\n"
-        if text.splitlines()[0] != "VRV-ANNOUNCER 1":
+        # A version 1 file keeps its header: the DLL moves its old defaults on load.
+        text = settings.read_text(encoding="utf-8") if settings.exists() else SETTINGS_HEADER + "\n"
+        if text.splitlines()[0] not in ("VRV-ANNOUNCER 1", SETTINGS_HEADER):
             raise ValueError("cannot apply folder mappings to unsupported settings")
-        events = set(FOLDERS.values()) | set(EVENT_HINTS.values()) | {"monster_spree", "suicide"}
+        events = set(FOLDERS.values()) | set(EVENT_HINTS.values()) | {"suicide"}
         values = {key + ".sound": defaults.get(key, "") for key in events if key not in HITMARKS}
         values["humanShips"] = "1"
         lines = []

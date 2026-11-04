@@ -6,6 +6,7 @@
 #include "../shared/HitmarkerHost.h"
 #include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
+#include "../shared/FontToolHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
 
@@ -2745,6 +2746,7 @@ bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
     if(GetCurWorld()==0) vrv::damagedirection::Begin();
     vrv::announcer::Begin();
     vrv::killfeed::Begin();
+    vrv::fonttool::Begin();
 	EnableHighTPS(m_GameTPS);
 	SetAutoGroupUnits(false);
 
@@ -2946,7 +2948,9 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 			[](int team){return GetPlayerHandle(team);},[](int unit){return IsPlayer(unit);},
 			[](int a,int b){return static_cast<int>(GetTeamRelationship(a,b));});
 	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
+	const float beforeShield=dmg.value;
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
+	if(curWorld==0)vrv::hitmarker::ObserveShieldDamage(dmg.owner,h,beforeShield-dmg.value,dmg.source);
 }
 
 void Strategy02::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)

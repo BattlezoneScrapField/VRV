@@ -1,5 +1,6 @@
 #ifndef VRV_RUNTIME_DATA_H
 #define VRV_RUNTIME_DATA_H
+#include "HudTuner.h"
 
 // Text-only projection of VRV edits onto installed originals. No engine or OS API.
 #include <algorithm>
@@ -358,7 +359,8 @@ inline std::string ProjectShellOptions(const std::string& original,bool menuValu
     if(menuValues) own+="\r\nExec(\"vrv_menu_values.cfg\"); // VRV";
     own+="\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV";
     text.insert(last,own);
-    const char* pages[]={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys","VrvShellPrefs1","VrvShellPrefs2","VrvShellPrefs3","VrvShellPrefs4"};
+    std::vector<std::string> pages={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys"};
+    for(int pageIndex=1;pageIndex<vrv::hudtune::kPAGES;++pageIndex) pages.push_back("VrvShellPrefs"+std::to_string(pageIndex));
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");
         if(std::distance(std::sregex_iterator(text.begin(),text.end(),pattern),std::sregex_iterator())!=1) throw std::runtime_error("unsupported options event");
@@ -371,14 +373,14 @@ inline std::string ProjectShellOptions(const std::string& original,bool menuValu
         const std::string block=activate?"Activate":deactivate?"Deactivate":event=="Play"?"FadeIn":"FadeOut";
         const std::string other=(activate||deactivate)?"Deactivate":"FadeOut";
         std::string insert="\t\t"+block+"(\"|VrvShellPlay\"); // VRV\r\n";
-        for(const auto* name:pages) insert+="\t\t"+other+"(\"|"+name+"\"); // VRV\r\n";
+        for(const auto& name:pages) insert+="\t\t"+other+"(\"|"+name+"\"); // VRV\r\n";
         if(activate) insert+="\t\tCmd(\"vrv.menu.shown 1\"); // VRV\r\n\t\tCmd(\"vrv.prefs.menu.shown 1\"); // VRV\r\n";
         text.insert(line,insert);
     }
     return Bounded(std::move(text));
 }
 // The map editor's Object tool (bzeditor_object1.cfg, the game's) with the
-// Hadean and Cerberi objects in its own lists: units after the stock
+// Hadean, Cerberi and VSR objects in its own lists: units after the stock
 // Vehicle list (ObjectList1), buildings after Building (ObjectList2),
 // powerups after PowerUp (ObjectList4). The items are vrv_editor_objects.txt
 // (tools/New-EditorObjects.ps1), one "<list>|<odf>|<label>" per line. Every

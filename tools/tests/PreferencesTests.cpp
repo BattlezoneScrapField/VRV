@@ -50,6 +50,12 @@ inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;
 
 namespace vrv {
 namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
+namespace satfog {
+static int updates=0;
+inline void Begin() {}
+inline void Update() { ++updates; }
+inline void Release() {}
+}
 namespace satrts {
 static SelectionController s_stubGroups;
 inline SelectionController &Groups() { return s_stubGroups; }
@@ -143,6 +149,10 @@ static int extrasBegins=0,extrasUpdates=0; // ExtrasHost.h: the extras for the n
 static int killfeedBegins=0,killfeedUpdates=0,killfeedReleases=0;
 namespace vrv { namespace killfeed {
 static void Begin(){++killfeedBegins;}static void Update(){++killfeedUpdates;}static void Release(){++killfeedReleases;}
+} }
+static int fontToolUpdates=0; // FontToolHost.h: the Font Tool's page (T-629)
+namespace vrv { namespace fonttool {
+static void Begin(){}static void Update(){++fontToolUpdates;}static void Release(){}
 } }
 namespace vrv { namespace extras { static void Begin() { ++extrasBegins; } static void Update() { ++extrasUpdates; } } }
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
@@ -349,7 +359,9 @@ int main(int argc,char **argv) {
         Check(hudKey==0,"no keys, no Ctrl+.");
         {
             // T-501: the boxes' switches at every UI tick, network games too (the scoreboard is theirs).
-            const int before=boxUpdates,crosshairBefore=crosshairUpdates,extrasBefore=extrasUpdates,annBefore=announcerUpdates,feedBefore=killfeedUpdates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            const int before=boxUpdates,crosshairBefore=crosshairUpdates,extrasBefore=extrasUpdates,annBefore=announcerUpdates,feedBefore=killfeedUpdates,fontBefore=fontToolUpdates,fogBefore=vrv::satfog::updates; ui.RefreshEscape(); network=true; ui.RefreshEscape(); network=false;
+            Check(fontToolUpdates==fontBefore+2,"the Font Tool's page advances in local and network UI ticks (T-629)");
+            Check(vrv::satfog::updates==fogBefore+2,"Satellite fog adapter receives both local and network UI ticks");
             Check(announcerUpdates==annBefore+2,"announcer presentation advances in both local and network UI ticks");
             Check(killfeedUpdates==feedBefore+2,"independent Killfeed presentation advances in local and network UI ticks");
             Check(boxUpdates==before+2,"the UI tick takes the objective box's and the scoreboard's switches, network games too");

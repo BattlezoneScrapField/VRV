@@ -2,7 +2,8 @@
 
 The in-game settings use a shared 820 x 420 HUD-unit panel. Page tabs have
 their own bottom row; saved layouts and reset actions sit above them. The
-Combat HUD page opens Hitmarker studio, Announcer and Killfeed.
+Combat HUD page opens Hitmarker studio, Announcer and Killfeed. The HUD
+colours page opens the Font Tool (`Fonts >>`, see `FONTS.md`).
 
 Click a setting's label or value to read its explanation without editing it.
 Arrow selection shows the same explanation. The help area displays the

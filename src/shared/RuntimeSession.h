@@ -54,7 +54,9 @@ class RuntimeSession {
         return name=="vrv_runtime_preload.list" || SafeOdfName(name) || SafeName(name,".cfg") || SafeName(name,".wav") ||
             SafeName(name,".aip") || SafeName(name,".lua") || SafeName(name,".msh") || SafeName(name,".material") || SafeName(name,".dds") ||
             SafeName(name,".bzn") || SafeName(name,".inf") || SafeName(name,".trn") || SafeName(name,".ter") ||
-            SafeName(name,".sky") || SafeName(name,".wat") || SafeName(name,".des");
+            SafeName(name,".sky") || SafeName(name,".wat") || SafeName(name,".des") ||
+            // .bmf/.bm2: the Font Tool's fonts in a menu session (FontTool.h).
+            SafeName(name,".bmf") || SafeName(name,".bm2");
     }
     static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
         HANDLE lock=INVALID_HANDLE_VALUE;

@@ -50,10 +50,11 @@ Sound selection can use a whole folder (`@2_doublekill`) or one cache WAV.
 |---|---|
 | `1_firstblood` | First Blood |
 | `2_doublekill`, `3_triplekill`, `4_quadrakill`, `5_pentakill` | Double, Triple, four and five kills in the multi window |
-| `combo_3+` through `combo_10+` | Separate spree tiers at 3 through 10 |
+| `combo_3+` through `combo_10+` | The eight spree tiers: 10, 20, 30, 40, 50, 60, 75 and 90+ kills |
 | `sniped` | Confirmed snipe |
-| `teamkiller` | Team Kill; event enable remains configurable |
+| `teamkiller` | Teamkiller (On by default) |
 | `WIN`, `LOSE` | Verified mission victory/defeat |
+| `humiliation` (optional) | Humiliation; without this folder it plays the `LOSE` voice |
 | `ACE` | Every known opposing human ship eliminated by the local player during this ship life |
 | `leaved_solo` | Local human has the only remaining allied human ship |
 
@@ -67,6 +68,21 @@ In Events > Last player alive, **Minimum humans in team** defaults to **3**
 and can be set to 4 (range 2-15); smaller teams cannot trigger the line.
 Registered player identity and actual ship-loss callbacks are required.
 A disconnect clears the roster rather than pretending someone died.
+
+Kills made **with mines, a bomber or gun towers** join the human owner's
+existing multi/spree series by default. They are killing methods, not new
+target categories. Advanced > **Mines / bomber / tower owner series** controls
+this policy. Mines require an observed native owner link; bomber and tower
+kills use the human commanding their team. Other AI units keep their separate
+source policy. The original engine killer remains available to Killfeed for
+the source picture; game scores and damage are unchanged.
+
+Ownership witnesses survive leaving the mine-laying craft. The bounded pending
+list retries native ownership after AddObject, which can run before owner
+initialization. Removal, handle reuse, disconnect and session/load/reset clear
+the relevant witnesses. Ownerless/ambiguous mines are not assigned to a player
+just because their team matches. Self kills, friendly victims, duplicate death
+callbacks and existing target/source filters cannot earn a positive tier.
 
 Win/Lose are wired to Instant objectives and Strategy base/team, capture and
 kill-limit outcomes with a known winner. Time-limit/no-base draws do not
@@ -105,7 +121,11 @@ There is no filesystem scan in the playback loop.
 
 ## Events, identity and filters
 
-Only real world-0 ObjectKilled/ObjectSniped callbacks enter the game adapter.
+Real world-0 ObjectKilled/ObjectSniped callbacks enter the game adapter.
+On public185, the native Craft destruction boundary additionally supplies
+confirmed deaths of unpiloted vehicles such as Service Trucks, which the
+engine excludes from ObjectKilled. Ejection and sniping do not enter this
+additional branch. These events use the same target filters and counter.
 The engine supplies the killer; no last-shooter guess, raw damage estimate,
 score change, simulation RNG or custom network message is used. Capture runs
 before mission scoring and respawn can change handles or ownership.
@@ -131,6 +151,15 @@ human-team AI/empty targets are independently configurable. Human-team AI
 uses its own object lifetime; it never becomes its owner's player kill.
 Invalid team/relationship evidence cannot qualify an enemy kill.
 
+Enemy healing trucks (`CLASS_SERVICE` / `CLASS_SERVICEH`) use **Service targets**;
+their repair weapon does not disqualify them. **Master**, **AI / unit targets**
+and **Service targets** must all be On. An enemy medic on a human player's team
+also follows General > **Human-team AI / empty targets**. The Targets detail
+line exposes the master and team-target gates, and an ignored local kill names
+the specific disabled target filter. Reset all restores Master Off and the
+competitive target defaults. A counted kill only speaks when it reaches an
+enabled event threshold; the Counted multi/spree status distinguishes these.
+
 Vehicle-to-pilot ejection itself does not reset a spree. A real human death
 does, by default, including deaths caused by filtered sources or the
 environment. Save/load, match start, disconnect and explicit reset clear
@@ -138,13 +167,42 @@ cosmetic evidence. Filters clear incompatible evidence. Volume, sound and
 rule edits clear queued voices while retaining real counters. Unknown or
 reused object handles cannot inherit an earlier object's AI identity.
 
-Legacy event names remain available. Supported events include First Blood; Double, Triple, Multi, Ultra and Monster
-multi-kills; Killing Spree, Rampage, Unstoppable, Monster Spree and Godlike;
-Revenge, Domination, Shutdown; optional Death, Teamkill and Suicide.
-Death/Teamkill/Suicide voices default disabled. Teamkills and suicides never
+The events form three systems (T-649), and the Events page picks the group
+first (**Event group**), then an event inside it:
+
+1. **Multi-kill**: Double, Triple, Quadra and Penta Kill, 2 to 5 kills inside
+   the multi window.
+2. **Spree**: eight tiers of kills without dying, 10 (the `combo 3+` voice),
+   20, 30, 40, 50, 60, 75 and 90+ (`combo 10+`, which repeats).
+3. **Special**: First Blood, Sniped, Humiliation, Last player alive (only),
+   Ace, Shutdown, Revenge, Domination, Teamkiller, Suicide, Player Death,
+   Victory and Defeat. Teamkiller and Suicide are On by default; Player Death
+   is Off.
+
+Monster Kill and the separate Killing Spree, Rampage, Unstoppable, Monster
+Spree and Godlike events are gone: they repeated the spree tiers. Their keys
+in an old settings file are ignored. Settings are saved as `VRV-ANNOUNCER 2`;
+a version 1 file still loads, and its values still at the old defaults move
+to the new ones (spree tiers 3..10 to 10..90, Shutdown 3 to 10, Teamkiller
+and Suicide On); a value the player changed stays.
+Every row with a number has **-50 -10 -5 - + +5 +10 +50** buttons (the same in
+the Killfeed settings): the single - and + use the row's own step, the six
+others add their amount in the number's units, kept inside its range.
+**Humiliation** (on by default, priority 90) speaks when the local player's
+craft or pilot is lost to an opposing human player (their mines and gun
+towers count when the owner series is On) or to no attacker at all: lava
+and other map damage, the Killfeed's "Environment" rule. Losses to AI units,
+allies, the player's own weapons and bailing out are not Humiliation; a lost
+match is the separate Defeat (`lose`) event. It does not depend on Human
+kills count ships (at the death callback the engine no longer reports a
+dying hull as a craft). One incident speaks once: a hull burnt in lava and
+its pilot dying in it within 8 seconds give one line, and Clear queue on
+death does not cut it off. It replaces a same-instant Death line and uses the
+Defeat voice (`LOSE/humiliation.wav`) until another sound is chosen.
+Teamkills and suicides never
 earn positive kill tiers. First Blood is consumed by an earlier observed
 qualifying match kill even when this listener filters its source.
-Shutdown uses the victim's spree before death reset. Revenge and domination
+Shutdown uses the victim's spree before death reset (default: a spree of 10 or more). Revenge and domination
 use verified actor pairs. Last player alive has its separate human-ship roster above. A snipe means
 the native ObjectSniped callback; it does not infer head location from damage.
 Each confirmed snipe keeps its own line: an earlier queued snipe cannot absorb

@@ -1,8 +1,9 @@
 # Incoming damage indicators
 
-Damage to the local player's craft or pilot lights inward trapezoids and a
-soft directional colour mask at the four screen edges instead of the native
-full-screen red flash. Hits from
+Damage to the local player's craft or pilot lights three independently
+configurable layers: inward trapezoids at the screen edges, arrows around the
+actual crosshair, and a soft directional colour mask at the four screen edges
+instead of the native full-screen red flash. Hits from
 ahead light the top, hits from behind the bottom, and side hits the matching
 side. Diagonal hits can light two adjacent edges. Bearings use the current
 view, including camera roll, rather than the vehicle's heading.
@@ -23,15 +24,24 @@ main-menu edits are adopted on the next mission. In play, changes apply at once.
 - Fade mask: On/Off, edge opacity, coverage, independent duration and fade curve.
   Coverage is depth as a percentage of the shorter viewport side. A larger
   curve confines the colour closer to the edge. Defaults:30%,25%,0.6s,100% curve.
-- RGB colour is shared by both layers. Icon opacity, duration and RGB are the
+- Aim arrows: On/Off, size, radial length, width, radius, X/Y shift, opacity and
+  duration. The arrows follow the real reticle including its configured offsets,
+  rather than the screen centre. A missing or out-of-viewport reticle temporarily
+  hides only these arrows. A recent valid reticle resumes them automatically.
+  Geometry stays inside the viewport and uses bounded textures at slider extremes.
+- RGB colour is shared by all three layers. Icon opacity, duration and RGB are the
   same personal values as Esc > Play > Screen, with no duplicate profile owner.
 
 Each row, the page and all pages have reset controls. Mask/geometry values use
 VRV-prefs.txt; shared Screen values keep their existing personal preference
 file. Neither adds mission save fields or synchronized gameplay state. Icons
-and masks have independent per-edge fading, so either can outlast the other.
+and masks and arrows have independent per-edge fading, so each can outlast the others.
 Small alpha textures stretch across the viewport; no screen-sized texture is
 allocated per frame.
+The native mask image uses a cropped texel guard to prevent bilinear wrapping
+from joining its opaque outer edge to the transparent inner edge. Indicators
+have a dark outline so they remain distinguishable over a strong same-colour
+mask. Icon opacity zero still deliberately hides the indicators.
 
 A live damage source takes precedence over its attacker's current position.
 Missing or coincident sources fall back to the attacker; damage with no

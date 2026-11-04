@@ -83,6 +83,7 @@ $docs = [ordered]@{
 	"ANNOUNCER.md" = "docs\ANNOUNCER.md"
 	"HITMARKER.md" = "docs\HITMARKER.md"
 	"KILLFEED.md" = "docs\KILLFEED.md"
+	"BOMBER_MORTAR.md" = "docs\BOMBER_MORTAR.md"
 	"CREDITS.md" = "CREDITS.md"
 	"LICENSING.md" = "docs\LICENSING.md"
 	"BZN_COMPAT_SPEC.md" = "docs\BZN_COMPAT_SPEC.md"

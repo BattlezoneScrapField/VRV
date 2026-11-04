@@ -58,7 +58,7 @@ foreach ($panel in @($prefsHost, $tuner)) {
 		$panel.Contains('IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str());')) 'a panel''s status line is set in one place, as IFaceText.h fits it.'
 }
 $boot = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\WorkshopBootstrap.cpp'))
-Assert ($boot.Contains('projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg());') -and $boot.Contains('projected.emplace(kPREFS_MOUNT,')) 'the mission''s runtime files carry the panel and its preview''s mount file.'
+Assert ($boot.Contains('projected.emplace(vrv::gameprefs::kPANEL_FILE,vrv::gameprefs::PanelCfg({},{},vrv::fonttool::OwnFont()));') -and $boot.Contains('projected.emplace(kPREFS_MOUNT,')) 'the mission''s runtime files carry the panel (in the Font Tool''s readable font, T-629) and its preview''s mount file.'
 Assert ($boot.Contains('text=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+text;') -and $boot.Contains('MountColours();')) 'the main menu and a mission''s end make the colour stream for the next mission.'
 $extras = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ExtrasHost.cpp'))
 Assert (([regex]::Matches($extras, [regex]::Escape('vrv::gameprefs::Refresh();'))).Count -eq 3) 'a change of the Extras makes the colours'' file again over the next start''s game file.'

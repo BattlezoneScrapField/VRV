@@ -64,6 +64,9 @@ struct Style {int opacity=70,red=255,green=0,blue=0;};
 struct Settings {
     int icons=1,size=100,width=100,height=100,gap=8,shiftX=0,shiftY=0;
     int mask=1,maskStrength=30,coverage=25,maskTime=6,softness=100;
+    // Third layer: arrows around the real reticle, each at its own bearing.
+    int aim=1,aimSize=100,aimLength=100,aimThickness=100,aimRadius=48;
+    int aimShiftX=0,aimShiftY=0,aimAlpha=80,aimTime=6;
 };
 struct Setting {const char* key;int Settings::* member;int low,high,initial;};
 inline constexpr Setting Fields[]={
@@ -72,7 +75,12 @@ inline constexpr Setting Fields[]={
     {"damage.gap",&Settings::gap,0,256,8},{"damage.shiftx",&Settings::shiftX,-512,512,0},
     {"damage.shifty",&Settings::shiftY,-512,512,0},{"damage.mask",&Settings::mask,0,1,1},
     {"damage.strength",&Settings::maskStrength,0,100,30},{"damage.coverage",&Settings::coverage,5,80,25},
-    {"damage.duration",&Settings::maskTime,1,50,6},{"damage.softness",&Settings::softness,10,400,100}
+    {"damage.duration",&Settings::maskTime,1,50,6},{"damage.softness",&Settings::softness,10,400,100},
+    {"damage.aim",&Settings::aim,0,1,1},{"damage.aimsize",&Settings::aimSize,25,300,100},
+    {"damage.aimlength",&Settings::aimLength,25,300,100},{"damage.aimthick",&Settings::aimThickness,25,300,100},
+    {"damage.aimradius",&Settings::aimRadius,8,400,48},{"damage.aimshiftx",&Settings::aimShiftX,-256,256,0},
+    {"damage.aimshifty",&Settings::aimShiftY,-256,256,0},{"damage.aimalpha",&Settings::aimAlpha,0,100,80},
+    {"damage.aimtime",&Settings::aimTime,1,50,6}
 };
 inline Settings Clamped(Settings s) {
     for(const auto& f:Fields)s.*(f.member)=std::clamp(s.*(f.member),f.low,f.high);return s;
@@ -113,10 +121,11 @@ inline std::string Texture(Style style,Edge edge,int frame,float scale) {
         if(u<side||u>1-side||v>.94f) continue;
         const float border=2.0f/(64*scale);
         const bool rim=u-side<border||1-side-u<border||v>.88f;
-        const float glow=rim?1.0f:.12f+.65f*v*v;
+        const bool dark=u-side<border*.5f||1-side-u<border*.5f||v<border*.5f||v>.915f;
+        const float glow=dark||rim?1.0f:.12f+.65f*v*v;
         auto* pixel=rgba.data()+(static_cast<size_t>(y)*w+x)*4;
-        pixel[0]=static_cast<unsigned char>(style.red);pixel[1]=static_cast<unsigned char>(style.green);
-        pixel[2]=static_cast<unsigned char>(style.blue);pixel[3]=static_cast<unsigned char>(std::lround(255*opacity*glow));
+        pixel[0]=static_cast<unsigned char>(dark?0:style.red);pixel[1]=static_cast<unsigned char>(dark?0:style.green);
+        pixel[2]=static_cast<unsigned char>(dark?0:style.blue);pixel[3]=static_cast<unsigned char>(std::lround(255*opacity*glow));
     }
     return hitmarker::Dds(w,h,rgba);
 }
@@ -144,6 +153,81 @@ inline std::map<std::string,std::string> Files(Style style,float scale,const std
     files[cfg]=std::move(text);return files;
 }
 struct Rect {int x=0,y=0,w=0,h=0;};
+// Around the crosshair: a small arrow on the damaged side, pointing away
+// from the reticle towards the source. Its own pixels: the boxes are placed
+// at the real reticle each presentation tick. Large arrows use a bounded
+// raster stretched within each window; no texture joins another arrow.
+inline int AimWidthPx(Edge edge,Settings settings,float scale) {
+    if(edge<0||edge>=EdgeCount||!std::isfinite(scale)||scale<.5f||scale>8)return 0;
+    settings=Clamped(settings);
+    const bool horizontal=edge==Top||edge==Bottom;
+    const double size=settings.aimSize*.01*scale;
+    const double length=settings.aimLength*.01,thick=settings.aimThickness*.01;
+    const double width=(horizontal?34.0:22.0)*size*(horizontal?thick:length);
+    return (std::max)(1,static_cast<int>(std::lround(width)));
+}
+inline int AimHeightPx(Edge edge,Settings settings,float scale) {
+    if(edge<0||edge>=EdgeCount||!std::isfinite(scale)||scale<.5f||scale>8)return 0;
+    settings=Clamped(settings);
+    const bool horizontal=edge==Top||edge==Bottom;
+    const double size=settings.aimSize*.01*scale;
+    const double length=settings.aimLength*.01,thick=settings.aimThickness*.01;
+    const double height=(horizontal?22.0:34.0)*size*(horizontal?length:thick);
+    return (std::max)(1,static_cast<int>(std::lround(height)));
+}
+inline Rect AimFootprint(Settings settings,Edge edge,float scale,int width,int height) {
+    const int w=AimWidthPx(edge,settings,scale),h=AimHeightPx(edge,settings,scale);
+    if(!w||!h||width<scale||height<scale||width>32768||height>32768)return {};
+    // Native CFG sizes are integral HUD units, while positions are physical
+    // pixels. Use the same rounded footprint for bounds and generated sizes.
+    const auto fit=[scale](int desired,int extent) {
+        const int units=std::clamp(static_cast<int>(std::lround(desired/scale)),1,
+            static_cast<int>(std::floor(extent/scale)));
+        return static_cast<int>(std::lround(units*scale));
+    };
+    return {0,0,fit(w,width),fit(h,height)};
+}
+inline Rect AimPlacement(const Settings& raw,Edge edge,float scale,float reticleX,float reticleY,
+    int left,int top,int right,int bottom) {
+    const Settings settings=Clamped(raw);
+    if(edge<0||edge>=EdgeCount||!std::isfinite(scale)||scale<.5f||scale>8||
+       !std::isfinite(reticleX)||!std::isfinite(reticleY)||reticleX<left||reticleY<top||
+       reticleX>=right||reticleY>=bottom||left<0||top<0||right>32768||bottom>32768||
+       right<=left||bottom<=top)return {};
+    const auto footprint=AimFootprint(settings,edge,scale,right-left,bottom-top);
+    const int w=footprint.w,h=footprint.h;if(!w||!h)return {};
+    const float radius=settings.aimRadius*scale;
+    const float shiftX=settings.aimShiftX*scale,shiftY=settings.aimShiftY*scale;
+    float centerX=reticleX+shiftX,centerY=reticleY+shiftY;
+    if(edge==Top)centerY-=radius;else if(edge==Bottom)centerY+=radius;
+    else if(edge==Left)centerX-=radius;else centerX+=radius;
+    int x=static_cast<int>(std::lround(centerX-w*.5f)),y=static_cast<int>(std::lround(centerY-h*.5f));
+    return {std::clamp(x,left,right-w),std::clamp(y,top,bottom-h),w,h};
+}
+// The arrow's own vector art: a dark rim around the shared colour keeps it
+// readable over the fade mask. Production rasters stay within 4..256 pixels.
+inline std::string AimTexture(Style style,int alpha,Edge edge,int frame,int w,int h) {
+    if(edge<0||edge>=EdgeCount||frame<0||frame>=FadeLevels||w<4||h<4||w>2048||h>2048)return {};
+    style=Clamped(style);alpha=std::clamp(alpha,0,100);
+    std::vector<unsigned char> rgba(static_cast<size_t>(w)*h*4,0);
+    const float opacity=alpha*.01f*(frame+1)/FadeLevels;
+    const float border=(std::max)(1.0f,2.0f*w/64.0f);
+    for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+        float u=(x+.5f)/w,v=(y+.5f)/h;
+        if(edge==Right) {const float old=u;u=v;v=1-old;}
+        else if(edge==Bottom) {u=1-u;v=1-v;}
+        else if(edge==Left) {const float old=u;u=1-v;v=old;}
+        const float half=.36f*(v-.08f)/.74f;
+        if(v<.06f||v>.9f||half<=0) continue;
+        const float distance=std::fabs(u-.5f);
+        if(distance>half) continue;
+        const bool dark=distance>half-border/(std::max)(1,w)||v<.16f||v>.86f;
+        auto* pixel=rgba.data()+(static_cast<size_t>(y)*w+x)*4;
+        pixel[0]=static_cast<unsigned char>(dark?0:style.red);pixel[1]=static_cast<unsigned char>(dark?0:style.green);
+        pixel[2]=static_cast<unsigned char>(dark?0:style.blue);pixel[3]=static_cast<unsigned char>(std::lround(255*opacity));
+    }
+    return hitmarker::Dds(w,h,rgba);
+}
 inline Rect Placement(Settings settings,Edge edge,bool mask,float scale,int left,int top,int right,int bottom) {
     if(edge<0||edge>=EdgeCount||!std::isfinite(scale)||scale<.5f||scale>8||left<0||top<0||right>32768||bottom>32768||right<=left||bottom<=top)return {};
     settings=Clamped(settings);const int vw=right-left,vh=bottom-top;
@@ -180,9 +264,20 @@ inline std::string MaskTexture(Style style,Settings settings,Edge edge,int frame
     }
     return hitmarker::Dds(w,h,pixels);
 }
+inline std::string GuardedMaskTexture(Style style,Settings settings,Edge edge,int frame){
+    const auto raw=MaskTexture(style,settings,edge,frame);if(raw.empty())return {};
+    const bool horizontal=edge==Top||edge==Bottom;const int w=horizontal?128:64,h=horizontal?64:128;
+    std::vector<unsigned char> pixels(static_cast<size_t>(w+2)*(h+2)*4);
+    for(int y=0;y<h+2;++y)for(int x=0;x<w+2;++x){
+        const int sx=std::clamp(x-1,0,w-1),sy=std::clamp(y-1,0,h-1);
+        std::memcpy(pixels.data()+(static_cast<size_t>(y)*(w+2)+x)*4,raw.data()+148+(static_cast<size_t>(sy)*w+sx)*4,4);
+    }
+    return hitmarker::Dds(w+2,h+2,pixels);
+}
 inline std::map<std::string,std::string> PresentationFiles(Style style,Settings settings,float scale,
-    const std::string& root,const std::string& maskRoot,const std::string& cfg,int viewportWidth,int viewportHeight) {
-    if(!std::isfinite(scale)||scale<.5f||scale>8||root.empty()||maskRoot.empty()||cfg.empty()||
+    const std::string& root,const std::string& maskRoot,const std::string& aimRoot,const std::string& cfg,
+    int viewportWidth,int viewportHeight) {
+    if(!std::isfinite(scale)||scale<.5f||scale>8||root.empty()||maskRoot.empty()||aimRoot.empty()||cfg.empty()||
        viewportWidth<=0||viewportHeight<=0)return {};
     settings=Clamped(settings);std::map<std::string,std::string> files;
     std::string text="// VRV local incoming-damage masks and indicators.\r\n";
@@ -191,12 +286,35 @@ inline std::map<std::string,std::string> PresentationFiles(Style style,Settings 
         const auto edge=static_cast<Edge>(i);const auto window=(mask?maskRoot:root)+EdgeId(edge);
         const auto rect=Placement(settings,edge,mask,scale,0,0,viewportWidth,viewportHeight);
         text+="CreateControl(\""+window+"\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size("+
-            std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"TRANSPARENT\");\r\n";
+            std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"TRANSPARENT\",\"INERT\");\r\n";
         for(int frame=0;frame<FadeLevels;++frame) {
             const auto texture=window+"_"+std::to_string(frame);
-            files[texture+".dds"]=mask?MaskTexture(style,settings,edge,frame):Texture(style,edge,frame,scale);
+            files[texture+".dds"]=mask?GuardedMaskTexture(style,settings,edge,frame):Texture(style,edge,frame,scale);
             text+="CreateControl(\"F"+std::to_string(frame)+"\", \"STATIC\") { ColorGroup(\"WHITE\"); Position(0,0); Size("+
-                std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Image(\""+texture+".tga\"); }\r\n";
+                std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"INERT\"); Image(\""+texture+".tga\"";
+            if(mask)text+=",1,1,"+std::to_string(edge==Top||edge==Bottom?129:65)+","+std::to_string(edge==Top||edge==Bottom?65:129);
+            text+="); }\r\n";
+        }
+        text+="}\r\n";
+        for(int frame=0;frame<FadeLevels;++frame) text+="Cmd(\"iface.deactivate |"+window+".F"+std::to_string(frame)+"\");\r\n";
+        text+="Cmd(\"iface.deactivate |"+window+"\");\r\n";
+    }
+    // The around-crosshair arrows: four independent windows, one per bearing.
+    for(int i=0;i<EdgeCount;++i) {
+        const auto edge=static_cast<Edge>(i);const std::string window=aimRoot+EdgeId(edge);
+        const auto rect=AimFootprint(settings,edge,scale,viewportWidth,viewportHeight);
+        if(!rect.w||!rect.h)return {};
+        const int w=rect.w,h=rect.h;
+        text+="CreateControl(\""+window+"\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size("+
+            std::to_string((std::max)(1,static_cast<int>(std::lround(w/scale))))+","+
+            std::to_string((std::max)(1,static_cast<int>(std::lround(h/scale))))+"); Style(\"TRANSPARENT\",\"INERT\");\r\n";
+        for(int frame=0;frame<FadeLevels;++frame) {
+            const auto texture=window+"_"+std::to_string(frame);
+            files[texture+".dds"]=AimTexture(style,settings.aimAlpha,edge,frame,
+                std::clamp(w,4,256),std::clamp(h,4,256));
+            text+="CreateControl(\"F"+std::to_string(frame)+"\", \"STATIC\") { ColorGroup(\"WHITE\"); Position(0,0); Size("+
+                std::to_string((std::max)(1,static_cast<int>(std::lround(w/scale))))+","+
+                std::to_string((std::max)(1,static_cast<int>(std::lround(h/scale))))+"); Style(\"INERT\"); Image(\""+texture+".tga\"); }\r\n";
         }
         text+="}\r\n";
         for(int frame=0;frame<FadeLevels;++frame) text+="Cmd(\"iface.deactivate |"+window+".F"+std::to_string(frame)+"\");\r\n";

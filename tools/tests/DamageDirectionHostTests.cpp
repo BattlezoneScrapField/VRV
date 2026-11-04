@@ -39,6 +39,8 @@ static bool MountDamageDirectionFiles(const std::map<std::string,std::string>& f
 }
 static bool Vrv185IFaceSetPosition(const char* key,int x,int y){positions[key]={x,y};return positionOk;}
 static bool Vrv185GetHudViewport(int& l,int& t,int& r,int& b){l=50;t=20;r=viewportRight;b=viewportBottom;return true;}
+static float fixtureReticleX=960,fixtureReticleY=540;static bool reticleOk=true;
+static bool Vrv185GetReticleScreenPosition(float& x,float& y){if(!reticleOk)return false;x=fixtureReticleX;y=fixtureReticleY;return true;}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace satrts {static bool IsSatelliteActive(){return satellite;}}}
 static HMODULE FixtureModule(const wchar_t*){return reinterpret_cast<HMODULE>(fixtureImage);}
@@ -89,6 +91,7 @@ static void CallFade(int which) {
     }
 }
 static bool Lit(Edge e){return visible.count(S().root+EdgeId(e))!=0;}
+static bool AimLit(Edge e){return visible.count(S().aimRoot+EdgeId(e))!=0;}
 static void Hit(int owner=20,int source=0,float amount=10){ObserveDamage(fixtureWorld,player,owner,source,amount);Update();}
 int main() {
     InitialImage();CallFade(0);CallFade(1);CHECK(fadeCalls==2);
@@ -102,15 +105,25 @@ int main() {
     CHECK(!adapter.Remove());CHECK(fixtureImage[FadeSites[0].rva]==0xcc);
     CHECK(!std::memcmp(fixtureImage+FadeSites[1].rva,FadeSites[1].call.data(),5));
     std::memcpy(fixtureImage+FadeSites[0].rva,FadeSites[0].call.data(),5);CHECK(adapter.Remove());
-    Begin();Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==65);CHECK(!Lit(Top));
+    Begin();Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==97);CHECK(!Lit(Top));
     Hit();CHECK(Lit(Top)&&!Lit(Right)&&!Lit(Bottom)&&!Lit(Left));
+    CHECK(AimLit(Top)&&!AimLit(Right)&&!AimLit(Bottom)&&!AimLit(Left));
     CHECK(positions.at(S().root+"T")==std::make_pair(946,36));
+    CHECK(positions.at(S().aimRoot+"T")==std::make_pair(926,422));
     CHECK(visible.count(S().root+"T.F7"));
-    clockNow=1.3;Update();CHECK(visible.count(S().root+"T.F3"));
-    Hit(20,30);CHECK(Lit(Right)); // source outranks remote owner
+    CHECK(visible.count(S().aimRoot+"T.F7"));
+    clockNow=1.3;Update();CHECK(visible.count(S().aimRoot+"T.F3"));
+    clockNow=1.61;Update();CHECK(!AimLit(Top)&&!Lit(Top));
+    clockNow=1.7;reticleOk=false;Hit();CHECK(Lit(Top)&&!AimLit(Top));
+    reticleOk=true;fixtureReticleX=1600;Update();CHECK(AimLit(Top));
+    CHECK(positions.at(S().aimRoot+"T")==std::make_pair(1566,422));
+    fixtureReticleX=3000;Update();CHECK(Lit(Top)&&!AimLit(Top)&&!S().failed&&ReplacesNativeFlash());
+    fixtureReticleX=960;
+    Update();CHECK(AimLit(Top));
+    clockNow=1.75;Hit(20,30);CHECK(Lit(Right)); // source outranks remote owner
     CHECK(positions.at(S().root+"R")==std::make_pair(1914,496));
-    clockNow=1.61;Update();CHECK(!Lit(Top)&&Lit(Right));
-    clockNow=1.91;Update();CHECK(!Lit(Right));
+    clockNow=2.0;Update();CHECK(Lit(Top)&&Lit(Right)&&AimLit(Right));
+    clockNow=2.4;Update();CHECK(!Lit(Top)&&!Lit(Right)&&!AimLit(Top)&&!AimLit(Right));
     fixtureWorld=1;Hit();fixtureWorld=0;Update();CHECK(!Lit(Top));
     ObserveDamage(0,99,20,0,10);Update();CHECK(!Lit(Top));
     for(float amount:{0.f,-1.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {Hit(20,0,amount);CHECK(!Lit(Top));}
@@ -137,23 +150,45 @@ int main() {
     mountOk=true;Begin();fixtureImage[FadeSites[1].rva]=0xcc;Update();CHECK(!ReplacesNativeFlash());CHECK(S().failed);
     CHECK(fixtureImage[FadeSites[0].rva]==0xe8);fixtureImage[FadeSites[1].rva]=0xe8;Release();
     mountOk=true;Begin();Update();
-    Settings custom;custom.maskTime=20;custom.size=150;custom.gap=20;custom.shiftX=30;
+    Settings custom;custom.maskTime=20;custom.size=150;custom.gap=20;custom.shiftX=30;custom.aimTime=20;
     SetSettings(custom);Update();Hit();
     CHECK(visible.count(S().maskRoot+"T")!=0&&Lit(Top));
     CHECK(positions.at(S().root+"T")==std::make_pair(974,60));
     clockNow+=.7;Update();CHECK(!Lit(Top)&&visible.count(S().maskRoot+"T")!=0);
+    CHECK(AimLit(Top)); // its own longer duration outlives the edge icon
     custom.mask=0;SetSettings(custom);Update();CHECK(visible.count(S().maskRoot+"T")==0);
     Hit();CHECK(Lit(Top));custom.icons=0;custom.mask=1;SetSettings(custom);Update();
     CHECK(!Lit(Top)&&visible.count(S().maskRoot+"T")!=0);
     const int beforeResize=mounts;viewportRight=1330;viewportBottom=740;Update();
     CHECK(mounts==beforeResize+1&&S().viewportWidth==1280&&S().viewportHeight==720);
+    CHECK(mounted.size()==97&&mounted.count("VrvDamageAim"+std::to_string(S().generation)+"T_0.dds")==1);
     CHECK(mounted.at("vrv_damage_direction"+std::to_string(S().generation)+".cfg").find("Size(640,90)")!=std::string::npos);
     viewportRight=1970;viewportBottom=1100;
+    // Every switch independently owns its layer, including the aim-only case.
+    for(int layer=0;layer<3;++layer) {
+        Settings only;only.icons=layer==0;only.mask=layer==1;only.aim=layer==2;
+        only.aimShiftX=13;only.aimShiftY=-7;only.aimRadius=60;
+        SetSettings(only);Update();Hit();
+        CHECK(Lit(Top)==(layer==0));CHECK((visible.count(S().maskRoot+"T")!=0)==(layer==1));
+        CHECK(AimLit(Top)==(layer==2));
+        if(layer==2)CHECK(positions.at(S().aimRoot+"T")==std::make_pair(952,384));
+    }
+    Settings independent;independent.aimAlpha=0;SetSettings(independent);Update();Hit();
+    CHECK(!AimLit(Top)&&Lit(Top)&&visible.count(S().maskRoot+"T"));
+    for(int size:{25,300}) {
+        independent.aimSize=size;independent.aimLength=size;independent.aimThickness=size;independent.aimAlpha=80;
+        hudScale=size==25?.5f:8.f;SetSettings(independent);Update();Hit();
+        CHECK(AimLit(Top)&&!S().failed&&ReplacesNativeFlash());
+        for(const auto& asset:mounted)if(asset.first.find("VrvDamageAim")==0)CHECK(asset.second.substr(0,4)=="DDS ");
+    }
+    hudScale=2;
     Release();
     const auto profile=std::filesystem::temp_directory_path()/("VRV-damage-profile-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
     CHECK(std::filesystem::create_directory(profile));vrv::profile::profileFolder=profile.wstring();
-    {std::ofstream file(profile/L"VRV-prefs.txt");file<<vrv::gameprefs::Text({{"damage.icons",0.f},{"damage.strength",42.f},{"damage.duration",19.f},{"damage.shiftx",27.f}});}
+    {std::ofstream file(profile/L"VRV-prefs.txt");file<<vrv::gameprefs::Text({{"damage.icons",0.f},{"damage.strength",42.f},{"damage.duration",19.f},{"damage.shiftx",27.f},
+        {"damage.aim",0.f},{"damage.aimsize",135.f},{"damage.aimshiftx",-22.f},{"damage.aimalpha",61.f},{"damage.aimtime",14.f}});}
     Begin();CHECK(!CurrentSettings().icons&&CurrentSettings().maskStrength==42&&CurrentSettings().maskTime==19&&CurrentSettings().shiftX==27);
+    CHECK(!CurrentSettings().aim&&CurrentSettings().aimSize==135&&CurrentSettings().aimShiftX==-22&&CurrentSettings().aimAlpha==61&&CurrentSettings().aimTime==14);
     Release();CHECK(std::filesystem::remove(profile/L"VRV-prefs.txt"));CHECK(std::filesystem::remove(profile));vrv::profile::profileFolder.clear();
     CHECK(VirtualFree(fixtureImage,0,MEM_RELEASE));
     std::printf("PASS: %d production incoming-damage host/native checks\n",checks);

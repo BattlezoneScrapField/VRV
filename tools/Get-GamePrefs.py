@@ -144,7 +144,16 @@ def main():
         for v in extra:
             md.append('| `%s` | %s | %s |' % (v, variables[v], vrv.get(v, '')))
     out = os.path.join(repo, 'docs', 'iface', 'GAMEPREFS.md')
-    open(out, 'w', encoding='utf-8', newline='\n').write('\n'.join(md) + '\n')
+    text = '\n'.join(md) + '\n'
+    # Unchanged text is not written again: the suite's other scripts may be
+    # reading the docs at the same time (T-651).
+    try:
+        with open(out, 'r', encoding='utf-8', newline='') as f:
+            same = f.read() == text
+    except OSError:
+        same = False
+    if not same:
+        open(out, 'w', encoding='utf-8', newline='\n').write(text)
     print('%d settings, %d live, %d extra variables, %d offered: %s' % (len(rows), n_live, len(extra), n_vrv, out))
 
 

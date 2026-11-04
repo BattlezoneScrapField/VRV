@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <utility>
 #include <string>
 #include <vector>
 #include "EditorBrush.h"
@@ -810,14 +811,37 @@ int main(int argc, char **argv)
 
 	if(argc > 1)
 	{
+		// T-651: the version is read first, the file in one read, and a file
+		// with the same bytes as one already checked (Workshop packs carry the
+		// same maps) is counted, not checked again.
 		std::ifstream list(argv[1]);
 		std::string path;
-		int files = 0;
+		int files = 0, copies = 0;
+		std::set<std::pair<std::pair<unsigned long long, unsigned long long>, size_t>> seen;
 		while(std::getline(list, path))
 		{
-			std::ifstream f(path, std::ios::binary);
-			const std::string bytes((std::istreambuf_iterator<char>(f)), {});
-			if(bytes.size() < 8 || bytes[4] != 5) continue;
+			std::ifstream f(path, std::ios::binary | std::ios::ate);
+			const std::streamoff size = f.tellg();
+			if(!f || size < 8) continue;
+			char head[8] = {};
+			f.seekg(0);
+			if(!f.read(head, sizeof(head)) || head[4] != 5) continue;
+			std::string bytes(static_cast<size_t>(size), '\0');
+			f.seekg(0);
+			Check(static_cast<bool>(f.read(&bytes[0], size)), path.c_str());
+			// Two 64-bit lanes over 8-byte words: a single changed word always
+			// changes the first, the second guards the rest.
+			unsigned long long h1 = 14695981039346656037ull, h2 = 0x9e3779b97f4a7c15ull;
+			size_t at = 0;
+			for(; at + 8 <= bytes.size(); at += 8)
+			{
+				unsigned long long w;
+				std::memcpy(&w, bytes.data() + at, 8);
+				h1 = (h1 ^ w) * 1099511628211ull;
+				h2 = ((h2 << 7) | (h2 >> 57)) ^ (w * 0xff51afd7ed558ccdull);
+			}
+			for(; at < bytes.size(); ++at) h1 = (h1 ^ static_cast<unsigned char>(bytes[at])) * 1099511628211ull;
+			if(!seen.insert({ { h1, h2 }, bytes.size() }).second) { ++copies; continue; }
 			Grid g;
 			Check(Read(bytes, g) && Write(g) == bytes, path.c_str());
 			if(files++ % 25 == 0)
@@ -832,7 +856,7 @@ int main(int argc, char **argv)
 			}
 		}
 		Check(files > 0, "the list holds version 5 files");
-		std::printf("PASS: %d .ter files read and written back byte for byte\n", files);
+		std::printf("PASS: %d .ter files read and written back byte for byte (%d copies of them skipped)\n", files, copies);
 	}
 	std::printf("PASS: %d terrain checks\n", checks);
 	return 0;

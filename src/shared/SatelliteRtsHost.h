@@ -4,6 +4,7 @@
 // Intentionally free of <windows.h> so mission TUs preserve ScriptUtils RGB().
 
 #include "SatelliteRts.h"
+#include "SatelliteRoute.h"
 
 namespace vrv { namespace satrts {
 
