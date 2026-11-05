@@ -402,14 +402,28 @@ git config core.hooksPath .githooks
 ```
 
 GitLab ([gitlab.com/vacuum34/vrv](https://gitlab.com/vacuum34/vrv)) is the
-primary repository and the one to push to. A GitHub remote, where a clone
-has one, is only a mirror, and built DLLs or packages never go to a GitHub
-release. In a clone with both remotes:
+primary repository and the one to push to. Both remotes hold one branch,
+`main`; the old `agent/codex/t406-desync` branch was merged into it and
+removed (05.11.2026). The owner's private GitHub repository (`origin`) is
+a mirror: GitLab's `main` plus the recordings that the public copy leaves
+out (the "Source-only GitLab checkpoint" section of `.gitignore`). Built
+DLLs and packages never go to a GitHub release. In a clone with both remotes:
 
 ```powershell
 git config remote.pushDefault gitlab
 git branch --set-upstream-to=gitlab/main main
 ```
+
+Commit to `main`, then push both remotes in one step. Both pushes only
+fast-forward and pass the pre-push hook:
+
+```powershell
+.\tools\Sync-Remotes.ps1          # -DryRun shows what would be pushed
+```
+
+The engine research notes in `docs/engine/` and `docs/iface/` are published
+with the source. Its copied third-party guides in `docs/engine/sources/`
+are not (see [PROVENANCE.md](PROVENANCE.md)).
 
 With the game installed, also check taunt coverage:
 

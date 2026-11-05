@@ -59,7 +59,13 @@ __pycache__/
 /sound/hitmark/
 
 # Source-only GitLab checkpoint: audio recordings remain local prerequisites.
+# tools/Sync-Remotes.ps1 adds exactly these files to the private GitHub mirror.
 /sound/*.wav
+/sound/vrv_fixed/*.wav
 /extras/less_sound/*.wav
 /mod/Data/Extras/vac34_ex_sound_*.wav
 /mod/Data/*.wav
+
+# Local archives and build logs.
+*.zip
+/*.log
