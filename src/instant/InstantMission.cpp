@@ -45,6 +45,9 @@ static void CommanderTaunt(const char *TeamName)
 instantMission::instantMission(void)
 {
 	WantPreDamage = true; // shields (UnitOrders::ShieldDamage)
+#ifdef VRV_TEST_HOOKS
+	WantPostBulletInit = true;
+#endif
 	EnableHighTPS(m_GameTPS);
 	AllowRandomTracks(true); // If the user wants random music, we're fine with that.
 	b_count = &b_last - &b_first - 1;
@@ -1216,6 +1219,14 @@ void instantMission::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, i
 	m_Cpu.PreOrdnanceHit(shooterHandle, victimHandle, ordnanceTeam, pOrdnanceODF);
 }
 
+#ifdef VRV_TEST_HOOKS
+void instantMission::PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF)
+{
+	(void)ordnanceTeam; (void)ordnanceLifespan;
+	VrvTestNoteBullet(shooterHandle, ordnanceMat, ordnanceVel, pOrdnanceODF);
+}
+#endif
+
 void instantMission::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
 	(void)pContext;
@@ -1223,6 +1234,9 @@ void instantMission::PreDamage(const int curWorld, Handle h, const char* pContex
 	// applies the damage; the next turn measures what it lost.
 	if(curWorld == 0)
 		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
+#ifdef VRV_TEST_HOOKS
+	if(curWorld == 0) VrvTestNoteDamage(h, dmg.owner, dmg.value);
+#endif
 	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
 	const float beforeShield=dmg.value;
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);

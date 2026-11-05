@@ -218,6 +218,15 @@ try {
 				Assert ($buildVars.Contains('CreateString("vrv.build.caption", "VRV '+$version+'");') -and $buildVars.Contains('CreateString("vrv.ui.text", "");')) 'Native main-menu variables must carry the stamped version and stable text-list binding.'
 				continue
 			}
+			# The map list's keys (T-658): the package writes the steps from its own
+			# PLAY NOW list (New-ShellKeys.py maps), Down from the first, Up from the last.
+			if($case -eq 'native' -and $relative -eq 'Config/Shell/Keys/vrv_kb_maplist.cfg') {
+				$keysDir=Join-Path $dataRoot 'Config/Shell/Keys'
+				$steps=@(Get-ChildItem -LiteralPath $keysDir -Filter 'vrv_kb_map_*.cfg' | Where-Object Name -match '^vrv_kb_map_\d+\.cfg$').Count
+				$list=[IO.File]::ReadAllText((Join-Path $dataRoot $relative))
+				Assert ($steps -gt 0 -and $list.Contains('Exec("vrv_kb_map_0.cfg");') -and $list.Contains('Exec("vrv_kb_map_'+($steps-1)+'.cfg");') -and -not (Test-Path -LiteralPath (Join-Path $keysDir "vrv_kb_map_$steps.cfg"))) 'Native map list keys must step through the package''s own map list.'
+				continue
+			}
 			Assert ((Get-FileHash -LiteralPath (Join-Path $dataRoot $relative)).Hash -eq (Get-FileHash -LiteralPath $entry.Source).Hash) "$case lost or changed owned data: $relative"
 		}
 		foreach ($relative in $imports) {

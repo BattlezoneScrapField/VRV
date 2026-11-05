@@ -8,6 +8,7 @@
 #include "VrvPreferences.h"
 #include "MotionTrace.h"
 #include "GamePrefsHost.h"
+#include "WeaponChoiceHost.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -1061,6 +1062,9 @@ Handle CpuDirector::NearestSiegeEnemy(int k) const
 	return 0;
 }
 
+// AiDispatch::WeaponCap for the weapon choice.
+static int WeaponCapOf(void *Ai, Handle h) { return static_cast<const AiDispatch *>(Ai)->WeaponCap(h); }
+
 bool CpuDirector::Execute(int TPS)
 {
 	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
@@ -1101,6 +1105,13 @@ bool CpuDirector::Execute(int TPS)
 	// Easy computers: the pod marker for a hurt player (local games only).
 	m_Orders.SetPodHint((m_Tactics.GetBrain() == CpuTactics::EASY) && m_Tactics.IsConfigured() && !IsNetworkOn());
 	m_Orders.Execute(TPS);
+	// Every computer-driven craft fires what suits its target (T-648), once a
+	// second in the lockstep world, within its team's difficulty.
+	if(TPS>0 && m_TurnCounter%TPS==(2%TPS) && (!IsNetworkOn() || GetCurWorld()==0))
+		vrv::weaponchoice::Update(&WeaponCapOf, &m_Ai);
+	// And the mortars of craft whose target stands, lobbed by the DLL.
+	if(!IsNetworkOn() || GetCurWorld()==0)
+		vrv::weaponchoice::Lob(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);
 	if(IsNetworkOn() && GetCurWorld()==0 && vrv::orders::rules.ready)
 		for(int g=0;g<HoverAces::NUM_GROUPS;++g) {
 			const auto* s=vrv::orders::rules.values.data()+56+g*8;

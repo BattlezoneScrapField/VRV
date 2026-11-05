@@ -13,7 +13,9 @@ VRV's data folder, which the game searches first:
   assaulthover): the Hunt command (canHunt), the AttachWingman AI process in
   place of the plain tank/wingman/scout processes (it can hunt, strafes when
   hit, turns on whoever shoots it and jumps when it cannot hit), and the
-  AI settings of $CombatProfile: evasion, strafing and better aim.
+  AI settings of $CombatProfile: evasion, strafing and better aim, and
+  UseSelectWeapon off, so the AI fires the weapon mask the mission DLL
+  picks for each target (T-648; turrets too).
 - Turrets (root class turrettank): the Hunt command, labelled
   "Defend Pools"; the mission DLL turns it into "deploy at a deployed pool,
   on the enemy's side".
@@ -109,6 +111,10 @@ $CombatProfile = [ordered]@{
 		"evadeRandomFactor0" = "5.0"; "evadeRandomFactor1" = "10.0"; "evadeRandomFactor2" = "15.0"; "evadeRandomFactor3" = "20.0"
 		"evadeSightFactor0" = "10.0"; "evadeSightFactor1" = "15.0"; "evadeSightFactor2" = "20.0"; "evadeSightFactor3" = "25.0"
 		"evadeOrdnanceFactor0" = "5.0"; "evadeOrdnanceFactor1" = "10.0"; "evadeOrdnanceFactor2" = "15.0"; "evadeOrdnanceFactor3" = "25.0"
+		# T-648: the AI fires the weapon mask the mission DLL picks per target
+		# (src/shared/WeaponChoice.h). With the default (true) the engine's own
+		# SelectWeapon resets the mask every turn: an ivtank fires its cannon only.
+		"UseSelectWeapon" = "false"
 	}
 }
 $ScavProfile = [ordered]@{
@@ -127,6 +133,7 @@ $TurretProfile = [ordered]@{
 	"CraftClass" = [ordered]@{
 		"canHunt" = "1"
 		"modeText11" = "`"Defend Pools`""
+		"UseSelectWeapon" = "false"
 	}
 }
 # APCs: Hunt (command 6) is VRV's Air Raid (AiDispatch.cpp).
@@ -171,6 +178,7 @@ $CommanderProfile = [ordered]@{
 	"evadeRandomFactor3" = "25.0"
 	"evadeSightFactor3" = "30.0"
 	"evadeOrdnanceFactor3" = "35.0"
+	"UseSelectWeapon" = "false"
 }
 
 # --------------------------------------------------------------------------
@@ -365,6 +373,10 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 		if ($quiet) {
 			foreach ($k in $quiet.Keys) { $changes[$k] = $quiet[$k] }
 		}
+		# So does the weapon mask the mission DLL picks (T-648): a variant may
+		# also set the key itself.
+		if ($isCombat) { $changes["UseSelectWeapon"] = $CombatProfile["CraftClass"]["UseSelectWeapon"] }
+		elseif ($isTurret) { $changes["UseSelectWeapon"] = $TurretProfile["CraftClass"]["UseSelectWeapon"] }
 	}
 	if ($isCombat) {
 		foreach ($k in @("aiName", "aiName2")) {

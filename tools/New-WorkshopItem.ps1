@@ -108,7 +108,7 @@ foreach ($d in $dlls) {
 $configFile = 'item/Mod.native.cfg'
 $descriptionFile = 'item/Mod.native.des'
 $required = @($configFile, "item\Mod.ini", $descriptionFile) | ForEach-Object { Join-Path $workshop $_ }
-$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','New-PlayNowMaps.ps1','VrvDefaults.psd1','bzn_compat.py' | ForEach-Object {Join-Path $repo "tools/$_"})
+$required+=@('New-RuntimeData.ps1','New-AiOverrides.ps1','New-KeyBindings.ps1','New-SkirmishMaps.ps1','New-PlayNowMaps.ps1','VrvDefaults.psd1','bzn_compat.py','New-ShellKeys.py' | ForEach-Object {Join-Path $repo "tools/$_"})
 if($Native) {
 	$required+=@((Join-Path $PSScriptRoot 'New-MapPreparation.ps1'),
 		(Join-Path $repo 'mod/Data/Preparation/bzshell_init.native.cfg'),(Join-Path $repo 'mod/Data/Config/Runtime/vrv_map_loader.cfg'))
@@ -250,6 +250,10 @@ if($Native) {
 	# PLAY NOW draws its games from this list (src/shared/PlayRoll.h).
 	$ownNames=@($ownedMaps | Where-Object {$_.Relative -like '*.bzn'} | ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_.Source)})
 	& (Join-Path $PSScriptRoot 'New-PlayNowMaps.ps1') -Catalogue (Join-Path $data 'Missions/Instant/VRV Skirmish') -OutFile (Join-Path $data 'Config/Shell/vrv_playnow_maps.txt') -Owned $ownNames | Out-Null
+	# The menu keys' steps through the Instant Action list, in the list's own
+	# order (New-ShellKeys.py maps, T-658): Up and Down select the next map.
+	& python -I (Join-Path $PSScriptRoot 'New-ShellKeys.py') maps (Join-Path $data 'Config/Shell') (Join-Path $data 'Config/Shell/vrv_playnow_maps.txt') (Join-Path $data 'Chillzone/Chillzone_1.inf') | Out-Null
+	if ($LASTEXITCODE) { throw "New-ShellKeys.py maps failed ($LASTEXITCODE)" }
 	[IO.File]::WriteAllText((Join-Path $documents 'BUILD_MODE'),'Native preview; local verification candidate, not proof of Steam subscription acceptance.',[Text.Encoding]::ASCII)
 }
 

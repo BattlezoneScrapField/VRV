@@ -36,6 +36,18 @@ int main(int argc,char** argv) {
         bool any=false;for(float weight:weights) {CHECK(std::isfinite(weight)&&weight>=0&&weight<=1);any=any||weight>0;}
         CHECK(any&&!(weights[Top]>0&&weights[Bottom]>0)&&!(weights[Right]>0&&weights[Left]>0));
     }
+    // T-656: a hit shows by how much it hurts, and hits from one side add up.
+    CHECK(Near(HitStrength(250,1000),1.0f));CHECK(Near(HitStrength(2000,1000),1.0f));
+    CHECK(Near(HitStrength(25,1000),.1f));CHECK(HitStrength(0,1000)==0);CHECK(HitStrength(-5,1000)==0);
+    CHECK(HitStrength(nan,1000)==0);CHECK(Near(HitStrength(25,0),1.0f));CHECK(Near(HitStrength(25,nan),1.0f));
+    {
+        Timeline sides;
+        CHECK(sides.Hit({HitStrength(10,1000),0,HitStrength(250,1000),0},2,.5));
+        CHECK(sides.Frame(Top,2,.5)<sides.Frame(Bottom,2,.5));CHECK(Near(sides.peak[Top],FaintestHit));
+        CHECK(sides.Frame(Top,2,.5)==1&&sides.Frame(Bottom,2,.5)==7);
+        CHECK(sides.Hit({.4f,0,0,0},2,.5));CHECK(Near(sides.peak[Top],.55f));
+        CHECK(sides.Hit({.8f,0,0,0},2,.5));CHECK(Near(sides.peak[Top],1.0f));
+    }
     Timeline timeline;
     CHECK(timeline.Frame(Top,1,.5)==-1);CHECK(!timeline.Hit({},1,.5));
     CHECK(timeline.Hit({1,0,0,0},1,.5));CHECK(timeline.Frame(Top,1,.5)==7);
@@ -45,7 +57,7 @@ int main(int argc,char** argv) {
     CHECK(timeline.Hit({0,1,0,0},1.1,.5));CHECK(Near(timeline.Alpha(Top,1.1,.5),.8f));
     CHECK(timeline.Frame(Right,1.1,.5)==7);CHECK(timeline.Frame(Top,1.5,.5)==-1);
     CHECK(timeline.Frame(Right,1.5,.5)>=0);
-    CHECK(timeline.Hit({0,.1f,0,0},1.2,.5));CHECK(Near(timeline.peak[Right],.8f));
+    CHECK(timeline.Hit({0,.1f,0,0},1.2,.5));CHECK(Near(timeline.peak[Right],.9f));
     const auto before=timeline.start;const auto peaks=timeline.peak;
     CHECK(!timeline.Hit({0,nan,0,0},1.3,.5));CHECK(timeline.start==before&&timeline.peak==peaks);
     CHECK(!timeline.Hit({0,2,0,0},1.3,.5));CHECK(!timeline.Hit({-1,0,0,0},1.3,.5));

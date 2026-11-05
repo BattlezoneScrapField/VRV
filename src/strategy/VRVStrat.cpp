@@ -2905,6 +2905,9 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 	// as the kills are (ObjectKilled's own sanity check).
 	if(curWorld == 0)
 		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
+#ifdef VRV_TEST_HOOKS
+	if(curWorld == 0) VrvTestNoteDamage(h, dmg.owner, dmg.value);
+#endif
 
 	const int victimTeam = GetTeamNum(h);
 
@@ -2961,6 +2964,9 @@ void Strategy02::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int o
 
 void Strategy02::PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF)
 {
+#ifdef VRV_TEST_HOOKS
+	VrvTestNoteBullet(shooterHandle, ordnanceMat, ordnanceVel, pOrdnanceODF);
+#endif
 	const int team = GetTeamNum(shooterHandle);
 	if((team > 0) && (team < MAX_TEAMS) && (m_InvulnerablePilot[team] == shooterHandle))
 		m_InvulnerablePilot[team] = 0;

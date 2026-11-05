@@ -15,6 +15,9 @@ static Object objects[8];static int bases[2]={1,0},basesB[2]={4,5};
 static bool pairedAutomation=false;
 static CachedODFInfo recycler,factory,scout,tank,scav;
 static bool selected,groupSelected,liveScav=true,squadSpace=true,buildable=true;
+static int scavCount=2;
+static float gameClock=30.0f;
+static float GetTime() {return gameClock;}
 static bool commandPanel;
 static int panelTakeovers;
 static int scrap=50,cap=50,builtProducer,buildCalls,checks,failures;
@@ -67,6 +70,7 @@ enum { WHITE=0xffffff };
 static bool IsNetworkOn() {return messageNetwork;}
 static void AddObjective(const char*,long,float showTime) {++objectiveCalls;lastShowTime=showTime;}
 #include "VrvMessages.h"
+#include "AutoBuildOpening.h"
 static void VrvLog(const char*,...) {}
 static void TakeBuildPanel() {if(commandPanel) {++panelTakeovers;commandPanel=false;}}
 static void Build(Handle h,const char *odf,int priority) {TakeBuildPanel();builtProducer=h;strcpy_s(builtODF,odf);++buildCalls;if(priority!=1) abort();}
@@ -79,6 +83,7 @@ HealAll::HealAll() {memset(this,0,sizeof(*this));}
 UnitOrders::UnitOrders() {InitOrdersFixture(*this);ResetTail();m_Build.producer=AUTOBUILD_FACTORY;m_Build.item=3;m_AutoRecyclerItem=2;m_AutoFactoryItem=3;m_AutoBuildNext=AUTOBUILD_FACTORY;}
 UnitOrders::~UnitOrders() {}
 bool UnitOrders::HasLiveScavenger(int) const {return liveScav;}
+int UnitOrders::CountScavengers(int) const {return scavCount;}
 bool UnitOrders::HasSquadSpace(int) const {return squadSpace;}
 int UnitOrders::SelectedOnDone(int,Handle,int &count) const {count=0;return 0;}
 #include "automation_impl.inc"
@@ -86,6 +91,7 @@ static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;f
 static void Reset(UnitOrders &u) {
     pairedAutomation=false;objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";objects[2].group=1;
     bases[0]=1;bases[1]=0;selected=groupSelected=false;messageNetwork=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
+    scavCount=2;gameClock=30.0f;
     commandPanel=false;panelTakeovers=0;
     recycler=CachedODFInfo();factory=CachedODFInfo();tank=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
     strcpy_s(scav.baseClassLabel,"scavenger");strcpy_s(recycler.buildItems[1],"scav");strcpy_s(recycler.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
@@ -142,7 +148,15 @@ int main() {
     ++u.m_TurnCounter;u.AutoBuildDone();u.AutoBuildStep(10);objects[1].busy=false;objects[1].cmd=CMD_NONE;u.AutoBuildStep(10);
     bases[1]=2;u.AutoBuildStep(10);Check(builtProducer==2&&!strcmp(builtODF,"tank"),"configured Factory Tank resumes once factory exists");
     Reset(u);scrap=49;u.AutoBuildStep(10);Check(buildCalls==0,"Scout fallback waits for full Cap");
-    Reset(u);liveScav=false;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"no-factory full Cap always selects Scout2");
+    Reset(u);liveScav=false;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"no scavenger left: one first, also with the scrap full");
+    // T-660: the opening. The owner's game: Cap on the recycler's scout, scrap full, no scavenger.
+    Reset(u);scavCount=0;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: the first build is a scavenger");
+    Reset(u);scavCount=1;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: and the second");
+    Reset(u);scavCount=2;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"opening over: the capped unit");
+    Reset(u);scavCount=1;bases[1]=2;objects[1].busy=true;u.AutoBuildStep(10);Check(buildCalls==0,"opening: recycler busy, the factory waits too");
+    Reset(u);scavCount=1;bases[1]=2;scrap=10;scav.scrapCost=20;u.m_ImmediateBuild[1]=1;tank.scrapCost=5;u.AutoBuildStep(10);Check(buildCalls==0,"opening: no scrap for the scavenger, nothing else takes it");
+    Reset(u);scavCount=1;gameClock=601.0f;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"after the opening one lost scavenger stops nothing");
+    Reset(u);scavCount=0;liveScav=false;u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"Cap off: no change");
     Reset(u);liveScav=false;scrap=20;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"missing scavenger still recovers below Cap");
     Reset(u);u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"explicit AutoBuild Off does not queue fallback Scouts");
     Reset(u);selected=true;u.AutoBuildStep(10);Check(buildCalls==0,"fallback preserves player's active selection");

@@ -300,6 +300,7 @@ private:
 	int SelectedOnDone(int Team, Handle Producer, int &Selected) const;
 	bool AnySelected(int Team) const;
 	bool HasLiveScavenger(int Team) const;
+	int CountScavengers(int Team) const;
 	bool HasSquadSpace(int Team) const;
 	void ShowBuildNames(void);
 	Handle BuildProducer(int Team, int Kind) const;

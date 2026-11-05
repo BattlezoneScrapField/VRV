@@ -451,7 +451,7 @@ int main()
 		const std::string lastFile = LastMapFile(shown, "chill.bzn");
 		int lastDepth = 0; for(char c : lastFile) { if(c == '{') ++lastDepth; if(c == '}') --lastDepth; Check(lastDepth >= 0, "the last map's braces never close early"); }
 		Check(lastDepth == 0 && lastFile.find("CreateControl(\"VrvLastMap\", \"WINDOW\")") != std::string::npos && lastFile.find("Image(\"chill.bmp\");") != std::string::npos &&
-			lastFile.find("Text(\"[VRV] ST: Big Chill  (Map: Same as last plays it)\");") != std::string::npos, "the last map shows its preview and Instant Action name");
+			lastFile.find("Text(\"[VRV] ST: Big Chill\");") != std::string::npos && lastFile.find("Position(115, 42);") != std::string::npos, "the last map shows its preview with its Instant Action name under it");
 		Check(LastMapFile(shown, "bad.bzn").find("Image(") == std::string::npos && LastMapFile(shown, "").find("none yet: PLAY NOW sets it") != std::string::npos &&
 			LastMapFile(shown, "").find("Image(") == std::string::npos, "an unsafe preview or no last map shows no picture");
 		// A values file shows the page again as its slots want it (T-487):

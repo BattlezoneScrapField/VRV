@@ -1,7 +1,9 @@
 # VRV native BZCC public185 asset references. No game textures redistributed.
 # key texture-name (the engine resolves .tga references to baked .dds).
 # Native source: bz2r_res/baked/HUD/icons and /hp. Reticles are excluded.
-# Profile Killfeed/icons.txt can add/override mappings; maximum 64 total.
+# Profile Killfeed/icons.txt can add/override mappings; maximum 256 total.
+# A kind not named here uses its unitIcon or icon_<baseName> when the game or a pack
+# has that file, otherwise a picture drawn from its mesh at its first kill (T-647).
 craft.ivscout icon_ivscout
 craft.ivtank icon_ivtank
 craft.ivapc icon_ivapc

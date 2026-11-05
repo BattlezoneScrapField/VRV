@@ -121,6 +121,32 @@ unless its target is a heavy tracked craft (`CLASS_ASSAULTTANK`,
 `CLASS_TRACKEDVEHICLE`) within 110 m, which it waves away
 (`CMD_MORPH_SETDEPLOYED`). `VRV.log`: `CPU sonic ...`.
 
+## Weapons
+
+Every craft not flown by a player, allied or enemy, picks its weapons once a
+second (`WeaponChoice.h`, `WeaponChoiceHost.cpp`, T-648). Each hardpoint rates as
+damage per second on the craft's target: its range, its round's flight against
+how the target moves, its scatter, the damage against the target's armour or
+shield class, the hit points left, and how long the ammo above the reserve would
+last. What rates at least a quarter of the best fires too (linked). The team's
+difficulty caps the choice (`AiDispatch::WeaponCap`). This needs
+`UseSelectWeapon = false`, which the AI profile sets; a kind the game made before
+VRV's files were mounted keeps the default and its mask holds for a turn only.
+
+Mortars are never in the mask: the AI would throw them flat, 38 m ahead. The DLL
+lobs them at a target under 6 m/s, from 60 m out to what the pitch control can aim
+at (some 180 m), by the ballistic angle: the control for 3 turns, every 2 s when
+only the mortar reaches, every 4 s otherwise. No lob with the nose more than 3
+degrees off the target, at or below the ammo reserve, with one of its own within
+30 m of the target, or when the round would not pay for its ammo (a blast of 5 on
+small heavy armour far away).
+
+`Weapon choice:` and `Weapon lob:` in VRV.log list the first 60 of each. The lab is
+`VRV_SCENARIO=weaponlab` and `weapons` on the flat `vrv_new_blank.bzn`, with the
+tank `ivtank_vsr`: that map's `player` kind derives from `ivtank`, made before the
+mount. A tank held in place at long range wants to drive and does not aim: use a
+row with a negative distance there.
+
 ## Network games and saves
 
 Everything runs on game state, the synced turn and `GetRandomFloat`, so

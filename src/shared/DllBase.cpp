@@ -26,6 +26,7 @@
 #include "PilotFallingPhysics.h"
 #include "EngineLaserRocket.h"
 #include "EngineRadarGrid.h"
+#include "CamPodWatchHost.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -781,11 +782,13 @@ void DLLAPI Update(void)
 	vrv::motion::FlushProbe();
 	vrv::objects::Flush();
 	UpdateHopAim();
+	vrv::campod::Tick();
 }
 
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::campod::Reset();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();

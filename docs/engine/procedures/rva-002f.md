@@ -1,0 +1,86 @@
+# Procedure entries 0x2f0000–0x2fffff
+
+[Full index and evidence-status definitions](../PROCEDURES.md). Generated; not authored coverage.
+Spans are inventory measurements, not proof of complete function boundaries.
+
+| RVA | Inventory name | Span bytes | Evidence status | References |
+|---|---|---:|---|---|
+| `0x2f0480` | `FUN_010d0480` | 72 | unresolved | — |
+| `0x2f04d0` | `FUN_010d04d0` | 255 | unresolved | — |
+| `0x2f05d0` | `FUN_010d05d0` | 541 | unresolved | — |
+| `0x2f07f0` | `FUN_010d07f0` | 361 | unresolved | — |
+| `0x2f0960` | `FUN_010d0960` | 141 | unresolved | — |
+| `0x2f09f0` | `FUN_010d09f0` | 246 | unresolved | — |
+| `0x2f0af0` | `FUN_010d0af0` | 215 | unresolved | — |
+| `0x2f0bd0` | `FUN_010d0bd0` | 132 | unresolved | — |
+| `0x2f0c60` | `FUN_010d0c60` | 725 | unresolved | — |
+| `0x2f0f40` | `FUN_010d0f40` | 1066 | unresolved | — |
+| `0x2f1370` | `FUN_010d1370` | 665 | unresolved | — |
+| `0x2f1610` | `FUN_010d1610` | 545 | unresolved | — |
+| `0x2f1840` | `FUN_010d1840` | 105 | unresolved | — |
+| `0x2f18b0` | `FUN_010d18b0` | 633 | unresolved | — |
+| `0x2f1b30` | `FUN_010d1b30` | 239 | unresolved | — |
+| `0x2f1c70` | `FUN_010d1c70` | 59 | unresolved | — |
+| `0x2f1cb0` | `FUN_010d1cb0` | 84 | unresolved | — |
+| `0x2f1d10` | `FUN_010d1d10` | 145 | unresolved | — |
+| `0x2f1db0` | `FUN_010d1db0` | 303 | unresolved | — |
+| `0x2f1ee0` | `FUN_010d1ee0` | 3401 | module anchor only | — |
+| `0x2f2c30` | `FUN_010d2c30` | 7314 | module anchor only | — |
+| `0x2f48d0` | `FUN_010d48d0` | 10108 | explicit topic scope | [AUDIO-REGEN; explicit](../../engine/AUDIO-REGEN.md); [CLASS-LABEL-RESOLUTION; legacy](../../engine/CLASS-LABEL-RESOLUTION.md) |
+| `0x2f7050` | `FUN_010d7050` | 5308 | explicit topic scope | [AUDIO-REGEN; explicit](../../engine/AUDIO-REGEN.md) |
+| `0x2f8520` | `FUN_010d8520` | 20 | unresolved | — |
+| `0x2f8540` | `FUN_010d8540` | 1526 | module anchor only | — |
+| `0x2f8c90` | `FUN_010d8c90` | 522 | module anchor only | — |
+| `0x2f9040` | `FUN_010d9040` | 17 | unresolved | — |
+| `0x2f9060` | `FUN_010d9060` | 51 | unresolved | — |
+| `0x2f90a0` | `FUN_010d90a0` | 313 | unresolved | — |
+| `0x2f91e0` | `FUN_010d91e0` | 781 | module anchor only | — |
+| `0x2f94f0` | `FUN_010d94f0` | 63 | unresolved | — |
+| `0x2f9530` | `FUN_010d9530` | 63 | unresolved | — |
+| `0x2f9570` | `FUN_010d9570` | 143 | unresolved | — |
+| `0x2f96b0` | `FUN_010d96b0` | 104 | unresolved | — |
+| `0x2f9720` | `FUN_010d9720` | 67 | unresolved | — |
+| `0x2f9770` | `FUN_010d9770` | 258 | unresolved | — |
+| `0x2f99d0` | `FUN_010d99d0` | 64 | unresolved | — |
+| `0x2f9a10` | `FUN_010d9a10` | 257 | unresolved | — |
+| `0x2f9b20` | `FUN_010d9b20` | 166 | unresolved | — |
+| `0x2f9bd0` | `FUN_010d9bd0` | 172 | unresolved | — |
+| `0x2f9c80` | `FUN_010d9c80` | 224 | module anchor only | — |
+| `0x2f9d60` | `FUN_010d9d60` | 26 | unresolved | — |
+| `0x2f9d80` | `FUN_010d9d80` | 74 | unresolved | — |
+| `0x2f9dd0` | `FUN_010d9dd0` | 338 | unresolved | — |
+| `0x2f9f30` | `FUN_010d9f30` | 185 | unresolved | — |
+| `0x2f9ff0` | `FUN_010d9ff0` | 97 | unresolved | — |
+| `0x2fa060` | `FUN_010da060` | 106 | unresolved | — |
+| `0x2fa0d0` | `FUN_010da0d0` | 376 | unresolved | — |
+| `0x2fa250` | `FUN_010da250` | 281 | unresolved | — |
+| `0x2fa370` | `FUN_010da370` | 62 | unresolved | — |
+| `0x2fa3b0` | `FUN_010da3b0` | 83 | unresolved | — |
+| `0x2fa5d0` | `FUN_010da5d0` | 1333 | explicit topic scope | [CORE-MESH-GOD; explicit](../../engine/CORE-MESH-GOD.md) |
+| `0x2fab10` | `FUN_010dab10` | 562 | unresolved | — |
+| `0x2fad50` | `FUN_010dad50` | 1795 | explicit topic scope | [CORE-MESH-GOD; explicit](../../engine/CORE-MESH-GOD.md) |
+| `0x2fb460` | `FUN_010db460` | 1663 | unresolved | — |
+| `0x2fbae0` | `FUN_010dbae0` | 487 | unresolved | — |
+| `0x2fbcd0` | `FUN_010dbcd0` | 236 | unresolved | — |
+| `0x2fbdc0` | `FUN_010dbdc0` | 75 | unresolved | — |
+| `0x2fbe10` | `FUN_010dbe10` | 427 | unresolved | — |
+| `0x2fbfc0` | `FUN_010dbfc0` | 187 | unresolved | — |
+| `0x2fc080` | `FUN_010dc080` | 67 | unresolved | — |
+| `0x2fc0d0` | `FUN_010dc0d0` | 233 | unresolved | — |
+| `0x2fc1f0` | `FUN_010dc1f0` | 323 | unresolved | — |
+| `0x2fc360` | `FUN_010dc360` | 422 | explicit topic scope | [CORE-MESH-LOAD; explicit](../../engine/CORE-MESH-LOAD.md) |
+| `0x2fc510` | `FUN_010dc510` | 497 | explicit topic scope | [CORE-MESH-LOAD; explicit](../../engine/CORE-MESH-LOAD.md) |
+| `0x2fc710` | `FUN_010dc710` | 692 | explicit topic scope | [CORE-MESH-LOAD; explicit](../../engine/CORE-MESH-LOAD.md) |
+| `0x2fc9f0` | `FUN_010dc9f0` | 706 | unresolved | — |
+| `0x2fcce0` | `FUN_010dcce0` | 803 | unresolved | — |
+| `0x2fd040` | `FUN_010dd040` | 1845 | unresolved | — |
+| `0x2fd780` | `FUN_010dd780` | 1917 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
+| `0x2fdf00` | `FUN_010ddf00` | 308 | unresolved | — |
+| `0x2fe060` | `FUN_010de060` | 38 | unresolved | — |
+| `0x2fe090` | `FUN_010de090` | 42 | unresolved | — |
+| `0x2fe0c0` | `FUN_010de0c0` | 147 | unresolved | — |
+| `0x2fe170` | `FUN_010de170` | 157 | unresolved | — |
+| `0x2fe210` | `FUN_010de210` | 945 | unresolved | — |
+| `0x2fe5d0` | `FUN_010de5d0` | 726 | explicit topic scope | [CORE-BITMAPSAVEDDS; explicit](../../engine/CORE-BITMAPSAVEDDS.md) |
+| `0x2fe8b0` | `FUN_010de8b0` | 4967 | explicit topic scope | [CORE-BITMAPSAVEDDS; explicit](../../engine/CORE-BITMAPSAVEDDS.md) |
+| `0x2ffd10` | `FUN_010dfd10` | 2237 | module anchor only | — |

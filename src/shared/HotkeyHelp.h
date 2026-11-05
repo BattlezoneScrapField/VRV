@@ -8,6 +8,7 @@ inline const Mode Modes[]={
   "4: enter Satellite when a friendly powered communication terminal exists.",
   "W/A/S/D: normal craft or pilot movement; mouse: normal aiming.",
   "F: aimed friendly craft follows you (IA / supported MPI).",
+  "P: flying a camera pod, view from the next player's craft; Shift+P: the one before.",
   "Ctrl+Shift+Space: append an aimed ground waypoint to selected units.",
   "Ctrl+Space: reactive Go To without stopping to answer fire (local games).",
   "Ctrl+2, then nav: reactive Go To Nav (local games).",

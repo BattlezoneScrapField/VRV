@@ -7,6 +7,7 @@
 #include "SettingsLayoutChecks.h"
 #include "GamePrefsHost.h"
 #include "WorkshopBootstrap.h"
+#include "MeshFixture.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,7 +18,7 @@
 namespace fs=std::filesystem;
 using Handle=int;
 enum ObjectInfoType {Get_CFG,Get_GOClass,Get_ODF,Get_Weapon0ODF=10};
-struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool human=false,person=false,building=false;std::array<std::string,5> weapons{};};
+struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool human=false,person=false,building=false;std::array<std::string,5> weapons{};int team=2;bool noCraft=false;};
 static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFails=false;static int world=0,checks=0,mounts=0,sets=0;
 static std::map<std::string,std::map<std::string,std::string>> nativeOdfs;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
@@ -28,8 +29,8 @@ bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)r
 }}
 int GetCurWorld(){return world;}double GetTime(){return mockTime;}bool IsNetworkOn(){return mockNetwork;}
 int GetLocalPlayerTeamNumber(){return 1;}int GetPlayerHandle(int){return 1;}
-bool IsPlayer(int h){return h>0&&h<16&&units[h].human;}bool IsPerson(int h){return h>0&&h<16&&units[h].person;}
-bool IsBuilding(int h){return h>0&&h<16&&units[h].building;}bool IsCraftButNotPerson(int h){return h>0&&h<16&&!units[h].person&&!units[h].building;}
+int GetTeamNum(int h){return h>0&&h<16?units[h].team:0;}bool IsPlayer(int h){return h>0&&h<16&&units[h].human;}bool IsPerson(int h){return h>0&&h<16&&units[h].person;}
+bool IsBuilding(int h){return h>0&&h<16&&units[h].building;}bool IsCraftButNotPerson(int h){return h>0&&h<16&&!units[h].person&&!units[h].building&&!units[h].noCraft;}
 const char*GetPlayerName(int h){return h>0&&h<16?units[h].name.c_str():nullptr;}
 bool GetObjInfo(int h,ObjectInfoType type,char*out){if(h<=0||h>=16){out[0]=0;return false;}std::string value;if(type>=Get_Weapon0ODF&&type<Get_Weapon0ODF+5)value=units[h].weapons[type-Get_Weapon0ODF];else value=type==Get_GOClass?units[h].cls:units[h].odf;strcpy_s(out,64,value.c_str());return !value.empty();}
 static std::string nativeSourceName;
@@ -41,8 +42,10 @@ bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,si
     else if(!strcmp(key,"unitName"))value="AI Tank";else if(!strcmp(key,"baseName"))value=odf;
     else if(!strcmp(key,"unitIcon")&&!strcmp(odf,"fvtank_vsr"))value="icon_fvtank.tga";
     strcpy_s(out,size,value.c_str());return !value.empty();}
-bool DoesFileExist(const char*name){const std::string n=name;return n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds";}
-bool LoadFile(const char*name,void*out,size_t&size){const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
+bool DoesFileExist(const char*name){const std::string n=name;return n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
+static int meshReads=0;
+bool LoadFile(const char*name,void*out,size_t&size){if(!strcmp(name,"cbrecy00.msh")||!strcmp(name,"broken.msh")){const auto mesh=!strcmp(name,"broken.msh")?std::string(200,'x'):meshfixture::Sample();size=mesh.size();if(!out){++meshReads;return false;}memcpy(out,mesh.data(),size);return true;}
+    const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
 std::string Clean(const char*n){return n&&n[0]=='|'?n+1:n?n:"";}
 static int activations=0,deactivations=0,rootActivations=0,leafActivations=0;
 static bool IsLeaf(const std::string&n){return n.rfind("VrvKillfeed.R",0)==0&&std::count(n.begin(),n.end(),'.')==1;}
@@ -109,14 +112,15 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
             Check(Save(S().settings)==before&&S().preview.rows.size()==queued,"reading help changes no settings or previews");}
         for(int i=0;i<14;++i){const auto controls=KfRowControls(i);for(size_t b=0;b<controls.size();++b)
             Check((active.count(controls[b])!=0)==(i<(int)rows.size()&&(b<2||NumberField(rows[i].field))),"only populated Killfeed rows expose edit buttons; only number rows the big steps");}}
-    // T-649: every number takes -50 -10 -5 +5 +10 +50 steps; switches and choices do not.
-    {const auto cfg=PanelConfig();for(const char *text:{"\"-50\"","\"-10\"","\"-5\"","\"+5\"","\"+10\"","\"+50\""}){size_t n=0;
+    // T-649, T-609: every number takes -100 -50 -10 -5 +5 +10 +50 +100 steps; switches and choices do not.
+    {const auto cfg=PanelConfig();for(const char *text:{"\"-100\"","\"-50\"","\"-10\"","\"-5\"","\"+5\"","\"+10\"","\"+50\"","\"+100\""}){size_t n=0;
          for(auto at=cfg.find(std::string("Text(")+text);at!=std::string::npos;at=cfg.find(std::string("Text(")+text,at+1))++n;Check(n==14,"every Killfeed row has the big step buttons");}
      Check(NumberField(Rows)&&NumberField(Width)&&NumberField(Opacity)&&NumberField(FadeIn)&&NumberField(NameLength),"Killfeed numbers take big steps");
      Check(!NumberField(Enabled)&&!NumberField(Preset)&&!NumberField(Position)&&!NumberField(EnemyColour)&&!NumberField(OwnColour)&&!NumberField(Font),"switches and named choices do not");
      Check(Value(FadeIn)=="0.1","Fade in seconds shows its number, not On/Off");
      const auto find=[](Field f){for(int s=0;s<PageCount;++s){S().section=s;const auto r=PanelRows();for(int i=0;i<(int)r.size();++i)if(r[i].field==f)return i;}return -1;};
      int row=find(Width);Action(row,1,50);Check(S().settings[Width]==470,"+50 adds fifty to the row width");
+     Action(row,1,100);Check(S().settings[Width]==570,"+100 adds a hundred (T-609)");Action(row,-1,-100);Check(S().settings[Width]==470,"-100 takes it off");
      Action(row,-1,-10);Action(row,-1,-5);Check(S().settings[Width]==455,"-10 and -5 take their amounts off");
      for(int n=0;n<30;++n)Action(row,1,50);Check(S().settings[Width]==1200,"big steps stop at the upper limit");
      row=find(FadeIn);Action(row,1);Check(std::abs(S().settings[FadeIn]-0.15)<1e-9,"plain + on Fade in adds its 0.05 step instead of switching it to 1");
@@ -327,6 +331,67 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         "an icon-size change rebuilds the pixel raster instead of rescaling a stale cached texture");
     Release();Check(!combat::Listening()&&!S().started,"release unregisters its subscribers");
     // Test root is allocated here, never an operator path.
+    // T-647: kinds no registry row names.
+    {   Begin();S().settings.Set(Enabled,1);SyncHooks();mockNetwork=false;world=0;meshReads=0;mockTime=40;Update();
+        units[6]=Unit{};units[6].odf="evturr";Check(Capture(6).craftIcon&&S().icons.entries[Capture(6).craftIcon].texture=="icon_evturr","a pack's icon_<baseName> shows for a kind whose ODF names no unitIcon");
+        nativeOdfs["ev_variant"]["baseName"]="evturr";units[6].odf="ev_variant";Check(Capture(6).craftIcon==S().icons.Find("craft.evturr"),"a variant shares its base's icon");
+        nativeOdfs["cvpack_x"]["baseName"]="nothing";nativeOdfs["cvpack_x"]["unitIcon"]="ICON_CVPACK.tga";units[6].odf="cvpack_x";Check(S().icons.entries[Capture(6).craftIcon].texture=="icon_cvpack","a named unitIcon outside the registry shows when its file exists");
+        Check(!S().dirty,"found at a shot, it waits for a kill to rebuild");
+        nativeOdfs["cbrecy"]["geometryName"]="cbrecy00.xsi";nativeOdfs["ebbad"]["geometryName"]="broken.xsi";nativeOdfs["ebnone"]["geometryName"]="absent.xsi";
+        units[7]=Unit{};units[7].odf="cbrecy";units[7].building=true;units[7].name="Cerberi Recycler";units[1]=Unit{};units[1].odf="ivtank";
+        Check(Capture(7).craftIcon==S().icons.Find("craft.building")&&meshReads==0,"a shot shows the generic building and reads no mesh");
+        const int before=mounts;mockTime=40.2;combat::Publish(Event(4701),7,1);
+        const int drawn=S().icons.Find("craft.cbrecy");
+        Check(drawn&&S().icons.entries[drawn].texture=="vrv_kfm_cbrecy00"&&S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==drawn&&meshReads==1,"the first kill of a building with no icon draws its mesh");
+        Check(S().dirty,"and rebuilds the configuration");mockTime=40.3;Update();
+        Check(mounts==before+1,("a rebuild mounts once ("+std::to_string(mounts-before)+")").c_str());Check(mountedFiles.count("vrv_kfm_cbrecy00.dds")!=0,"its picture goes to the game");Check(mounted.find("vrv_kfm_cbrecy00.tga")!=std::string::npos,"with the configuration that shows it");
+        Check(mountedFiles.at("vrv_kfm_cbrecy00.dds").substr(0,4)=="DDS "&&S().drawn.empty(),"as a DDS, once");
+        Check(active.count("VrvKillfeed.R0P3.V"+std::to_string(drawn))!=0,"and it is what the row shows");
+        mockTime=40.4;combat::Publish(Event(4702),7,1);const int steady=mounts;mockTime=40.5;Update();
+        Check(S().queue.rows.size()==2&&S().queue.rows[1].victim.craftIcon==drawn&&meshReads==1&&mounts==steady&&!S().dirty,"the next kill shows it, with no second drawing and no rebuild");
+        for(const char*kind:{"ebbad","ebnone"}){units[8]=Unit{};units[8].odf=kind;units[8].building=true;Reset();mockTime+=.2;combat::Publish(Event(4703),8,1);
+            Check(S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==S().icons.Find("craft.building"),"a mesh that cannot be read leaves the generic building");
+            const int tried=meshReads;Reset();mockTime+=.2;combat::Publish(Event(4704),8,1);Check(meshReads==tried,"and is not read again");}
+        // Kinds of one mesh or one icon file share a picture and its controls: the Power of the owner's run had "?" with the list full.
+        {   Reset();mockTime+=.2;const int drawings=meshReads;const size_t size=S().icons.entries.size();nativeOdfs["cbrecy_vsr"]["geometryName"]="cbrecy00.xsi";nativeOdfs["cbrecy_vsr"]["baseName"]="cbrecy_vsr";
+            units[13]=Unit{};units[13].odf="cbrecy_vsr";units[13].building=true;combat::Publish(Event(4710),13,1);
+            Check(S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==S().icons.Find("craft.cbrecy")&&meshReads==drawings&&S().icons.entries.size()==size,"a variant on one mesh shares its picture, with no drawing");
+            units[13].odf="ev_other";nativeOdfs["ev_other"]["baseName"]="ev_other";nativeOdfs["ev_other"]["unitIcon"]="icon_evturr.tga";units[13].building=false;
+            Check(Capture(13).craftIcon==S().icons.Find("craft.evturr")&&S().icons.entries.size()==size,"so does one naming the same icon file");
+            units[13].odf="vrv_wreck_ivtank";nativeOdfs["vrv_wreck_ivtank"]["geometryName"]="cbrecy00.xsi";OnObject(13,true);Check(!S().met.count("vrv_wreck_ivtank"),"VRV's wrecks take no icon");
+            units[13].odf="sign01";units[13].cls="CLASS_SIGN";units[13].noCraft=true;OnObject(13,true);Check(!S().kinds.count("sign01"),"nor does what is no craft or building");}
+        // The Environment has a picture of its own, of hard pixels (T-662).
+        {   Reset();mockTime+=.2;auto alone=Event(4709);alone.killer={};combat::Publish(alone,2,0);const int mountain=S().icons.Find("craft.environment");
+            Check(mountain&&S().queue.rows.size()==1&&S().queue.rows[0].killer.name=="Environment"&&S().queue.rows[0].killer.craftIcon==mountain,"a death with no killer shows the Environment's own picture");
+            Check(mounted.find("vrv_kf_environment.tga")!=std::string::npos,"which the configuration has");
+            mockTime+=.1;Update();Check(active.count("VrvKillfeed.R0P3.K"+std::to_string(mountain))!=0&&!active.count("VrvKillfeed.R0P3.K0"),"and the row shows it, no question mark");
+            vrv::crosshair::Picture art;Check(vrv::crosshair::DecodeDds(everMounted.at("vrv_kf_environment.dds"),art)&&art.w==32&&art.h==32&&art.srgb,"32 x 32, its colours as they are");
+            std::set<std::array<uint8_t,4>> colours;for(size_t i=0;i+3<art.rgba.size();i+=4){const std::array<uint8_t,4> c={art.rgba[i],art.rgba[i+1],art.rgba[i+2],art.rgba[i+3]};if(c[3]==0||c[3]==255)colours.insert(c);else colours.insert({0,0,0,1});}
+            Check(colours.size()==5&&!colours.count({0,0,0,1}),"four colours and clear, no blended pixel");
+            bool square=true;for(int y=0;y<32;y+=2)for(int x=0;x<32;x+=2)for(int j=0;j<2;++j)for(int i=0;i<2;++i)if(std::memcmp(&art.rgba[(y*32+x)*4],&art.rgba[((y+j)*32+x+i)*4],4))square=false;
+            Check(square,"each picture square two texels wide");}
+        // A building or armed craft whose flags are gone at the death callback (T-647).
+        {   Reset();mockTime+=.2;units[12]=Unit{};units[12].odf="ivtank";units[12].cls="CLASS_PLANT";units[12].person=false;units[12].building=false;
+            auto dead=Event(4706);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.size()==1&&S().queue.rows[0].result==BuildingLost,"a building dying with its flags gone is a row of its own");
+            Reset();mockTime+=.2;units[12].cls="CLASS_WINGMAN";dead=Event(4707);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.size()==1&&S().queue.rows[0].result==CombatLost,"and so is a combat craft");
+            Reset();mockTime+=.2;units[12].cls="CLASS_SIGN";dead=Event(4708);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.empty(),"what is neither follows its own switch, off by default");}
+        // With the list full a building still is no question mark.
+        {   Reset();mockTime+=.2;for(int i=0;i<300;++i)S().icons.Add("craft.fill"+std::to_string(i),"icon_ivtank");Check(S().icons.entries.size()==kMAX_ICONS,"the list is full");
+            nativeOdfs["ebfull"]["geometryName"]="other00.xsi";units[14]=Unit{};units[14].odf="ebfull";units[14].cls="CLASS_PLANT";units[14].building=false;units[14].noCraft=true;combat::Publish(Event(4711),14,1);
+            Check(S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==S().icons.Find("craft.building"),"the generic building, flags gone or not");}
+        const size_t found=S().icons.entries.size();ReadIcons();Check(S().icons.entries.size()<found&&!S().icons.Find("craft.cbrecy")&&S().kinds.empty(),"reloading the icons forgets what the mission found");
+        // As a kind appears: ready before its first kill, and made part of the configuration while the feed is empty.
+        Reset();mockTime+=2;Update();const int quiet=mounts;meshReads=0;
+        units[9]=Unit{};units[9].odf="cbrecy";units[9].building=true;
+        OnObject(9,true);const int met=S().icons.Find("craft.cbrecy");Check(met&&meshReads==1,"a team's new kind is drawn as it appears");
+        units[10]=Unit{};units[10].odf="evturr";OnObject(10,true);Check(S().icons.Find("craft.evturr")!=0,"and its file found");
+        OnObject(9,true);Check(meshReads==1,"a kind is met once");
+        units[11]=Unit{};units[11].odf="ebnone";units[11].team=0;OnObject(11,true);Check(!S().met.count("ebnone"),"a neutral object is not");
+        mockNetwork=true;units[11].team=2;OnObject(11,true);Check(!S().met.count("ebnone"),"nor anything in a network game, whose feed has only the local death");mockNetwork=false;units[11].team=0;
+        const double appeared=mockTime;Update();Check(mounts==quiet,"the configuration waits until the kinds stop coming");
+        mockTime=appeared+1.2;Update();Check(mounts==quiet+1&&mountedFiles.count("vrv_kfm_cbrecy00.dds")&&mounted.find("vrv_kfm_cbrecy00.tga")!=std::string::npos&&mounted.find("icon_evturr.tga")!=std::string::npos,"the empty feed then takes them all in, once");
+        const int taken=mounts;mockTime+=.1;combat::Publish(Event(4705),9,1);mockTime+=.1;Update();Check(mounts==taken&&S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==met&&active.count("VrvKillfeed.R0P3.V"+std::to_string(met))!=0,"so its first kill builds nothing");
+    }
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
     Check(fs::equivalent(resolvedProfile.parent_path(),fs::temp_directory_path())&&!fs::is_symlink(resolvedProfile)&&resolvedProfile.filename().wstring().find(L"VRV-killfeed-host-")==0,"cleanup remains in allocated test root");fs::remove_all(resolvedProfile);
     std::printf("PASS: %d production Killfeed host checks\n",checks);

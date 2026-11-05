@@ -68,3 +68,7 @@ Before a public Workshop release most supplied families need a licence check:
   colours (04), Tiny → Aldrich preview (05), draft kept across missions (08), Apply (09),
   next mission HUD in the applied fonts (13, 14), Reset all + Apply (16b) and the stock
   fonts back in the following mission (17, 18). No aborts in the game logs.
+- T-646 (04.11.2026, `.saipen\evidence\T-646ccept`, `ui646.ps1`): the same on the package of that day,
+  Large -> BZ1 UI, Tiny -> Aldrich, Apply; after a full restart of the game the HUD has them (06,
+  `crop-06-vs-09.png`); Reset all + Apply and the next start has the game's own again (09). The
+  main menu's Options > HUD colours note names the page: the shell runs no DLL, so the page itself is in play.

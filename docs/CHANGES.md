@@ -1,5 +1,65 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## VRV: every kill has a picture
+
+- **The menus work from the keyboard** (T-658, `tools/New-ShellKeys.py`,
+  `docs/CONTROLS.md` Menu keys). In the main menu, Instant Action and its second
+  page, Map Creator, Play Presets and MPI NOW Settings a gold frame marks a button,
+  the arrows move it and Enter presses it. Up and Down walk Instant Action's map list:
+  the map is selected, scrolled to and loaded as with a click. Text boxes, sliders and
+  Instant Action's two race lists still need the mouse.
+- **Weapon effects nearer BZ2** (T-661, `WeaponFx.h`, `docs/WEAPON_FX.md`): bigger
+  muzzle flashes, wider trails, bigger hits (small ones most), brighter lights up to
+  BZ2's 60 m, and hot embers flying off craft and buildings again, as BZ2's bullet
+  hits threw them. Damage and sounds stay; no measurable frame-rate cost in a fight
+  of 60 craft.
+- **Play Presets shows the last map all the time** (T-659): a small preview with its
+  name under it, under Last seed, whatever the slot's Map setting. It was there before,
+  but only with Map: Same as last, and without a picture for a map with no preview.
+- **Incoming damage cues show how much it hurt** (T-656, `docs/DAMAGE_DIRECTION.md`).
+  Icons, arrows and the colour mask no longer light up in full for any scratch. A
+  quarter of the hull in one hit is full strength, a small hit is faint, and hits from
+  one side add up, so the side taking the most fire is the brightest.
+- **AutoBuild at Cap: scavengers first** (T-660, `AutoBuildOpening.h`). With full scrap
+  at the start the capped unit took all of it, and with no scavenger nothing brought
+  more. While Cap is on, the first builds are now two scavengers, in the first ten
+  minutes of a game, and later one whenever none is left, even with the scrap full.
+- **Terrace 2 is out of VRV's map lists** (T-657): Instant Action and PLAY NOW. VSR's
+  own multiplayer list comes from VSR's item, which VRV does not change.
+- **Camera pod: watch other players** (T-571, `CamPodWatch.h`, `docs/CONTROLS.md`). The
+  third ability after flying it and Satellite View. **P** and **Shift+P** step your view
+  through allied players' craft in a network game and the craft on the map in a local
+  one. Only your camera moves, your HUD is hidden while you watch, and a death, a new
+  craft or a player leaving moves the view on by itself.
+- **Cockpit radar: a line from you down to the ground while you are in the air**
+  (T-570, `EngineRadarGrid.h`, `docs/CONTROLS.md`): Ctrl+. > Radar > Airborne line, on
+  by default, live and saved. Four metres of air or more, in the radar's line colour.
+  Drawn the way the grid draws, on the stock grid or any density.
+- **Killfeed: every destroyable kind of every race has a picture** (T-647,
+  `docs/KILLFEED.md`, `MeshIcon.h`). Hadean and Cerberi units use their packs'
+  `icon_<baseName>`, which their ODFs do not name. The 41 meshes with no icon
+  anywhere, every building of the four races and the VSR bombers, are drawn by the
+  DLL from the player's own files as a kind first appears: nothing is shipped. A
+  reader of the baked mesh format, worked out from the installed files.
+- **Killfeed: buildings and armed craft that die with no pilot have a row**
+  (`hitmarker::KillTarget`): their flags are gone at the callback, they fell into
+  "other", off by default.
+- **Killfeed: a death the game does not report has its row** (`PublishUnreported`):
+  a building lost to a blast, with who last hit it. A killer gone from the world before
+  its victim's callback still gets the row, from the same record of the hits.
+- **Announcer: bombers and other blasts count** (T-610, T-613): such kills go to the
+  counters too, once. The **Building** and **Service** target switches now work: a dead
+  craft or building was always "other" to them. Both
+  are still off until you turn them on.
+- **Announcer and Killfeed settings: -100 and +100** (T-609) beside -50 -10 -5 - + +5
+  +10 +50, on every row with a number.
+- **Killfeed: Gun Spire rows** (T-612): spire's own picture and its weapon, stock and
+  VSR, checked in play. **Team colours** (T-614): rows follow `game.teamcolors` live.
+- **Killfeed: the Environment has a picture** (T-662): a pixel mountain, no
+  smoothing, in place of `?`.
+- Test scenario `killfeedicons` builds and kills all 245 reachable kinds on the
+  empty map, then ten with a real tank's fire.
+
 ## VRV 0.3.19: native multiplayer commands
 
 - **Announcer Humiliation** (T-641, `Announcer.h Humiliating`): a new event
@@ -76,6 +136,43 @@
   (braveliltoaster, 45deg): diamond with the view frame pointing up, frame
   tip on the bottom edge, a click on the turned map moved the camera to the
   clicked point (0.9 m), frame On and Off both drawn.
+- **Computer craft pick their weapons and lob their mortars** (T-648,
+  `WeaponChoice.h`, `WeaponChoiceHost.cpp`, `AiDispatch::WeaponCap`): once a
+  second every craft not flown by a player, allied or enemy, gets the weapon
+  mask that suits its target. Each hardpoint rates as damage per second on that
+  target: the round's flight time against how fast and how much across the line
+  of fire the target moves, the damage column of its armour or shield class, the
+  weapon's scatter at that range, never more than the hit points it has left.
+  Weapons rating at least a quarter of the best fire together (linked): in the
+  weapon lab cannon and guns together beat either alone on every target that was
+  not heavily armoured. Ammo lasts: a quarter of it (up to 45 % with enemies near)
+  is kept back, and linked weapons that would empty the rest in under 20 s drop
+  the weakest (lab: a full ivtank_vsr spends about 37 a second linked, at 27 % it
+  goes to the cannon alone and its ammo stays level); a finishing shot is always
+  fired. Out of every range, or with no target, the craft gets its ODF weaponMask
+  back without the mortars.
+  The mask needs `[CraftClass] UseSelectWeapon = false`, now in VRV's AI profile:
+  with the default the engine resets the mask every turn and an ivtank fires its
+  cannon alone. A kind the game made before VRV's files were mounted (objects of
+  a save or of the .bzn, and their ODF ancestors) keeps the default.
+  Mortars: the AI throws one flat, 38 m ahead of it whatever the target, so
+  mortars left the mask and the DLL lobs them itself at a target that as good as
+  stands (under 6 m/s) and 60 m or more off, with the nose on it, ammo above the
+  reserve, none of its own within 30 m of the target, and when the round pays for
+  its ammo (no blast of 5 on small heavy armour at long range). It sets the pitch
+  control for the ballistic angle for 3 turns and fires that one hardpoint; the
+  aim follows the control at once, the nose does not rise and the other weapons
+  stay on the target. On the flat lab map the rounds leave within 0.1 degree of
+  the wanted angle, 91 m delivers 3187 in 8 s with cannon, guns and mortar, a tank
+  that drives 170 m in on a standing scout 3046, and at 160 m, past every other
+  weapon, the blast hits 3 times in 4. Lockstep: the facts are the ODFs and the
+  synchronized state of the turn, the choice and the lob run in world 0 on the
+  director's saved turn counter and keep nothing between turns, so a loaded game
+  or a joining player decides the same. The difficulty weapon masks of the VSR
+  unit configs (`<Level>WeaponSlot<n>` `WeaponMask<n>`, `MinWeaponMask`) were a
+  random mask per craft; they are now the cap the choice picks within (an Easy
+  ivtank: cannon and guns, no mortar). VRV.log `Weapon choice:` and `Weapon lob:`
+  list the first 60 of each.
 - **Ctrl+. no longer ends in "Internal exception"** (T-653,
   `GamePrefsHost.cpp Make`, `CrosshairHost.cpp UsePreviewStream`): only one
   file stream is active, and every VRV layer mounted later (Killfeed,

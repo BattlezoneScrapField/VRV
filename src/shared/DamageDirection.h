@@ -35,6 +35,17 @@ inline Weights Bearing(Vec towardSource,Vec cameraRight,Vec cameraUp,Vec cameraF
     const auto visible=[](float component){return component>.35f?(std::min)(1.0f,component):0.0f;};
     return {visible(z),visible(x),visible(-z),visible(-x)};
 }
+// A hit lights its side by how much it hurts (T-656): a quarter of the craft's hull in
+// one hit or more is full strength, and a smaller one is that share of it. Hits from one
+// side add up, so the side taking the most fire is the brightest whatever the weapon.
+constexpr float FullStrengthShare=.25f;
+// The faintest a hit shows: a scratch can still be seen, if you look for it.
+constexpr float FaintestHit=.15f;
+inline float HitStrength(float amount,float maxHealth) {
+    if(!std::isfinite(amount)||amount<=0) return 0;
+    if(!std::isfinite(maxHealth)||maxHealth<=0) return 1;
+    return (std::min)(1.0f,amount/maxHealth/FullStrengthShare);
+}
 struct Timeline {
     std::array<double,EdgeCount> start{{-1,-1,-1,-1}};
     Weights peak{};
@@ -51,7 +62,7 @@ struct Timeline {
         if(last>=0&&now<last) Reset();
         last=now;bool any=false;
         for(int i=0;i<EdgeCount;++i) if(weights[i]>0) {
-            peak[i]=(std::max)(Alpha(i,now,duration),weights[i]);start[i]=now;any=true;
+            peak[i]=(std::min)(1.0f,(std::max)(FaintestHit,Alpha(i,now,duration)+weights[i]));start[i]=now;any=true;
         }
         return any;
     }

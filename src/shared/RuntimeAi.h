@@ -125,6 +125,13 @@ inline std::map<std::string,std::string> ProjectAi(const std::map<std::string,st
             // MPI may already have cached the base prototype. Every derived
             // unit needs explicit quiet fields, even if it inherited all voices.
             if(quiet) for(const auto& entry:policy.at("quiet")) craft[entry.first]=entry.second;
+            // The same goes for the weapon mask the mission DLL picks (T-648):
+            // a variant may also set the key itself.
+            if(combat||turret) {
+                const auto& own=policy.at(combat?"craft.combat":"craft.turret");
+                const auto select=own.find("useselectweapon");
+                if(select!=own.end()) craft[select->first]=select->second;
+            }
         }
         if(combat) for(const auto* key:{"ainame","ainame2"}) {
             if(member("plainprocesses",Lower(Unquote(IniValue(ini,"gameobjectclass",key))))) object[key]="\"AttachWingman\"";

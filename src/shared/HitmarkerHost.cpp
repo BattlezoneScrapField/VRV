@@ -508,7 +508,7 @@ const Settings &Current() { return S().settings; }
 
 void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source)
 {
-	if(GetCurWorld()==0) combat::Damage(Owner,Victim,Source,Value);
+	if(GetCurWorld()==0) {combat::NoteHit(Owner,Victim,Value,GetTime());combat::Damage(Owner,Victim,Source,Value);}
 	State &s = S();
 	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
 	if(!Allowed() || !s.settings.enabled) return;
@@ -550,6 +550,7 @@ void ObserveKill(int Victim, int Killer)
 	State &s = S();
 	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
 	if(!Allowed() || !s.settings.enabled) return;
+	if(!Killer) Killer = combat::Attacker(Victim, GetTime());
 	// The actual killer wins. Another attacker's kill cancels our pending
 	// interval rather than treating a vanished hull as local damage.
 	s.damage.Kill(Victim, LocalOwner(Killer) &&

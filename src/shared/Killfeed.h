@@ -55,7 +55,7 @@ inline const FieldDef Fields[FieldCount]={
 };
 // An On/Off field. Fade in (0..1 s in 0.05 steps) is a number, not a switch.
 inline bool IsSwitch(int i){return i>=0 && i<FieldCount && Fields[i].low==0 && Fields[i].high==1 && Fields[i].step==1;}
-// A field the panel shows as a number, with the -50..+50 buttons (T-649);
+// A field the panel shows as a number, with the -100..+100 buttons (T-649, T-609);
 // switches and the named choices (preset, colours, font) are not numbers.
 inline bool NumberField(int i){return i>=0 && i<FieldCount && !IsSwitch(i) && i!=Preset && !(i>=FriendlyColour && i<=AiColour) && i!=OwnColour && i!=Font;}
 inline const char*const PresetNames[]={"Solo Testing","Competitive 5v5","All Events","Custom"};
@@ -91,10 +91,13 @@ inline std::string SafeName(const std::string&text,size_t limit=32){limit=std::c
 inline std::string Id(std::string s){if(s.size()>63)return {};for(char&c:s){if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');if(!(c>='a'&&c<='z')&&!(c>='0'&&c<='9')&&c!='_'&&c!='-'&&c!='.')return {};}
     if(s.size()>4&&s.substr(s.size()-4)==".odf")s.resize(s.size()-4);if(s.find("..")!=std::string::npos)return {};return s;}
 struct Icon {std::string key,texture;};
+// The registry, then each kind a mission's kills bring (T-647). A row has a control
+// per icon, so they come as they are needed.
+constexpr size_t kMAX_ICONS=256;
 struct Icons {
     std::vector<Icon> entries={{"unknown",""}};
     // The caller validates the referenced native resource once at admission.
-    bool Add(const std::string&key,const std::string&texture){if(entries.size()>=64||Id(key).empty()||Id(texture).empty())return false;for(auto&e:entries)if(e.key==key){e.texture=texture;return true;}entries.push_back({key,texture});return true;}
+    bool Add(const std::string&key,const std::string&texture){if(entries.size()>=kMAX_ICONS||Id(key).empty()||Id(texture).empty())return false;for(auto&e:entries)if(e.key==key){e.texture=texture;return true;}entries.push_back({key,texture});return true;}
     int Find(const std::string&key)const{for(size_t i=1;i<entries.size();++i)if(entries[i].key==key)return static_cast<int>(i);return 0;}
     int FindTexture(std::string texture)const{texture=Id(texture);if(texture.size()>4&&(texture.substr(texture.size()-4)==".tga"||texture.substr(texture.size()-4)==".dds"))texture.resize(texture.size()-4);
         for(size_t i=1;i<entries.size();++i)if(entries[i].texture==texture&&entries[i].key.rfind("craft.",0)==0)return static_cast<int>(i);return 0;}

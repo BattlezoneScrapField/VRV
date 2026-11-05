@@ -174,6 +174,9 @@ public:
 	virtual void PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
 	// Shields (UnitOrders::ShieldDamage): every hit, before the hull.
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
+#ifdef VRV_TEST_HOOKS
+	virtual void PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
+#endif
 	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
 	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
 

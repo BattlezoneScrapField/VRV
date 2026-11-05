@@ -62,6 +62,30 @@ inline TargetKind TargetOf(bool Person, bool Building, bool Craft, const char *C
 	return kCOMBAT;
 }
 
+// What a kill is. T-647: for all that dies with no pilot in it, buildings too, the
+// flags are gone at the death callback (a mark on a dead craft must stay "other",
+// above): it fell into "other", off by default, and the Killfeed never showed it.
+inline TargetKind KillTarget(TargetKind Seen, const char *Class)
+{
+	if(Seen != kOTHER || !Class) return Seen;
+	static const char *const buildings[] = { "CLASS_ARMORY", "CLASS_BARRACKS", "CLASS_BOMBERBAY", "CLASS_BUILDING", "CLASS_COMMBUNKER",
+		"CLASS_COMMTOWER", "CLASS_DEPLOYBUILDING", "CLASS_DEPLOYBUILDINGH", "CLASS_FACTORY", "CLASS_I76BUILDING", "CLASS_JAMMER", "CLASS_PLANT",
+		"CLASS_POWERED", "CLASS_RECYCLER", "CLASS_SHIELDTOWER", "CLASS_SILO", "CLASS_SPRAYBUILDING", "CLASS_SUPPLYDEPOT", "CLASS_TECHCENTER",
+		"CLASS_TURRET" };
+	for(const char *name : buildings) if(!std::strcmp(Class,name)) return kBUILDING;
+	static const char *const combat[] = { "CLASS_APC", "CLASS_ARTILLERY", "CLASS_ASSAULTHOVER", "CLASS_ASSAULTTANK", "CLASS_BOMBER", "CLASS_CRAFT",
+		"CLASS_HOVER", "CLASS_HOWITZER", "CLASS_MINELAYER", "CLASS_MORPHTANK", "CLASS_SAV", "CLASS_TRACKEDDEPLOYABLE", "CLASS_TRACKEDVEHICLE",
+		"CLASS_TURRETTANK", "CLASS_WALKER", "CLASS_WINGMAN" };
+	for(const char *name : combat) if(!std::strcmp(Class,name)) return kCOMBAT;
+	return !std::strcmp(Class,"CLASS_PERSON") ? kPILOT : kOTHER;
+}
+
+// Scrap and powerups are picked up, not killed, whatever their flags say.
+inline bool NeverKilled(const char *Class)
+{
+	return Class && (!std::strcmp(Class,"CLASS_SCRAP") || !std::strcmp(Class,"CLASS_POWERUP") || !std::strcmp(Class,"CLASS_SCRAPDEPOSIT"));
+}
+
 // The player's settings (VRV-prefs.txt, the Ctrl+. Hitmarkers page). Off
 // until the player turns them on: a mark reveals damage they may not see.
 struct Settings : Style

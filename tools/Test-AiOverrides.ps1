@@ -66,6 +66,7 @@ try {
 	Assert ($text -match '(?m)^canHunt = 1') 'The turret needs the Hunt command.'
 	Assert ($text -match '(?m)^modeText11 = "Defend Pools"') 'The turret Hunt command must read "Defend Pools".'
 	Assert ($text -notmatch 'AttachWingman') 'Turrets keep their own AI process.'
+	Assert ($text -match '(?m)^UseSelectWeapon = false') 'Turrets fire the weapon mask the mission DLL picks (T-648).'
 
 	$scout = [IO.File]::ReadAllText((Join-Path $out 'ivscout.odf'))
 	Assert ($scout -notmatch 'modeText7|canRescue') 'Pick Me Up (slot 5) stays the stock command.'
@@ -73,6 +74,7 @@ try {
 
 	$morph = [IO.File]::ReadAllText((Join-Path $out 'fvtank.odf'))
 	Assert ($morph -match '(?m)^canHunt = 1') 'Morph craft get the combat profile.'
+	Assert ($morph -match '(?m)^UseSelectWeapon = false') 'Combat craft fire the weapon mask the mission DLL picks (T-648).'
 	Assert ($morph -notmatch 'modeText2[89]|modeText30') 'The Scion morph commands (slots 7, 8) stay the stock ones.'
 
 	$serv = Join-Path $out 'ivserv.odf'
@@ -96,6 +98,8 @@ try {
 	$variant = [IO.File]::ReadAllText((Join-Path $out 'ivtank_vsr.odf'))
 	Assert ($variant -match '(?m)^killedMsg = "vrv_quiet.wav"') 'A variant with its own kill report must be silenced too.'
 	Assert ($variant -match '(?m)^attackMsg = "vrv_quiet.wav"') 'Variants explicitly silence inherited reports even when MPI cached the original base.'
+	Assert ($variant -match '(?m)^UseSelectWeapon = false') 'Variants explicitly fire the DLL''s weapon mask even when MPI cached the original base (T-648).'
+	Assert ([IO.File]::ReadAllText((Join-Path $out 'ivcmdr.odf')) -match '(?m)^UseSelectWeapon = false') 'The AI Commander fires the DLL''s weapon mask (T-648).'
 	Assert (Test-Path (Join-Path $out 'ivtank_plain.odf')) 'Variants without direct voice fields still need explicit MPI quiet overrides.'
 	$artl = [IO.File]::ReadAllText((Join-Path $out 'ivartl.odf'))
 	Assert ($artl -match '(?m)^attackMsg = "vrv_quiet.wav"') 'Artillery (Defend) must report attacks silently.'

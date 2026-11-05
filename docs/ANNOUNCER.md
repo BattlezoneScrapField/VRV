@@ -185,9 +185,9 @@ in an old settings file are ignored. Settings are saved as `VRV-ANNOUNCER 2`;
 a version 1 file still loads, and its values still at the old defaults move
 to the new ones (spree tiers 3..10 to 10..90, Shutdown 3 to 10, Teamkiller
 and Suicide On); a value the player changed stays.
-Every row with a number has **-50 -10 -5 - + +5 +10 +50** buttons (the same in
-the Killfeed settings): the single - and + use the row's own step, the six
-others add their amount in the number's units, kept inside its range.
+Every row with a number has **-100 -50 -10 -5 - + +5 +10 +50 +100** buttons (the
+same in the Killfeed settings): the single - and + use the row's own step, one on a
+count, the eight others add their amount in the number's units, kept inside its range.
 **Humiliation** (on by default, priority 90) speaks when the local player's
 craft or pilot is lost to an opposing human player (their mines and gun
 towers count when the owner series is On) or to no attacker at all: lava
@@ -272,6 +272,13 @@ eligible player kill can speak even after excluded AI armies have fought.
 Version-1 profiles with AI targets On and human targets Off adopt this setting
 when the key is absent. Competitive profiles retain match-global First Blood;
 the General switch selects either policy explicitly.
+
+A kill counts however the game told of it: a building lost to a blast, with no death
+callback, is counted once like any other, for whoever last hit it within 2 s. A dead
+craft's flags are gone by its death callback, its class string is not, so the **Building**
+and **Service** switches go by class: until T-610 every such kill was "other" and only an
+armed craft was counted. With **AI sources** on, a bomber's kill speaks for the bomber, or
+for the human of its team under the owner series.
 
 **Armed targets also count as combat** admits armed support and gun towers
 under Combat targets even when their structural class is Off. Admission needs

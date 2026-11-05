@@ -69,12 +69,15 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 134, "134 lines include independent radar layers, geometry, the Satellite map frame and all original settings");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 135, "135 lines include independent radar layers, geometry, the Satellite map frame and all original settings");
 	{
 		Values radar;uint8_t red,green,blue;
 		const int grid=LineOf("radar.grid.density");
 		Check(grid>=0&&kLINES[grid].kind==kCHOICE&&kLINES[grid].target==kRADAR_GRID&&kLINES[grid].page==8&&kLINES[grid].game==1,
 			"radar geometry has its own saved choice with unchanged Standard default");
+		const int airLine=LineOf("radar.air.line");
+		Check(airLine>=0&&kLINES[airLine].kind==kSWITCH&&kLINES[airLine].target==kRADAR_GRID&&kLINES[airLine].page==8&&kLINES[airLine].game==1,
+			"the airborne line has its own saved switch, on by default");
 		for(int density=0;density<3;++density){
 			radar["radar.grid.density"]=static_cast<float>(density);Values back;
 			Check(Parse(Text(radar),back)&&back==radar,"all three radar densities round-trip independently from tint settings");

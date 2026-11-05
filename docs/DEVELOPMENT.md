@@ -537,9 +537,56 @@ explicit SDK-version comparison. Names with only CFG evidence are kept
 separate from native registrations; a name alone does not establish arguments
 or runtime availability.
 
+## Menu keys
+
+The shell has no keyboard of its own for VRV's pages, so `tools/New-ShellKeys.py`
+(T-658) builds one from what it has. `New-MainMenu.ps1` and `New-InstantPages.ps1`
+run it over their pages; `New-WorkshopItem.ps1` runs its `maps` mode over the
+package's map list. Never edit its output: every line it adds to a page ends with
+`// vrv-keys` and is taken out and written again on each run, and `Config\Shell\Keys`
+is all its own. `Test-ShellKeys.ps1` checks the files against a fresh generation.
+
+- The arrows and Enter are bound once (`Keys\vrv_kb_binds.cfg`, run by
+  `vrv_shell_keys.cfg`) to the children of `VrvKbCur`. Never `Bind` in a file a key
+  runs: a bind made while its key is handled runs again (Right went PlayNow,
+  Instant Action, Load in one press).
+- Focus state N (`Keys\vrv_kb_N.cfg`, 0..160) sets `vrv.kb.focus` and makes
+  `VrvKbCur` again; its children poke `|VrvKbNav.U/D/L/RN` and `|VrvKbPress.EN`.
+  A control may run a file that makes its own root again: the rest of its handler
+  still runs, the new root answers next time. A poke at a child that is not there
+  is ignored (the game log's "Control [...] not found. Ignoring command").
+- `VrvKbNav` comes from the nav file of the layout shown (Map Creator's tab, a
+  preset slot's map layout), `VrvKbPress` from the page's or the open slot's press
+  file: a button's radio value, then the parent handlers its clicks notify, then
+  its own `Button::Press`. `iface.activate` runs a child's `ActivateSelf` even in a
+  root that was never shown, so those roots stay hidden.
+- The frame is a `RADIO` button on `vrv.kb.focus` behind each button, colour group
+  `VRVKBFOCUS`: the shell colours a radio by index (0 plain, 1 selected, 2 lit,
+  3 both, 4-7 disabled), only 1 and 3 are gold. The page's last child `VrvKbEnter`
+  gets `ActivateSelf` whenever the page shows and starts its keys.
+- Handlers that open a page VRV does not cover run state 0 (no keys). A handler
+  that shows a preset slot runs that slot's press file, and the slot's `open_N`
+  view (the saved slot, restored on `FinishFadeInSelf`) its press file and frame.
+- The map list: `shell.instant.name '<file>.bzn'` + `shell.instant.loadDataSelChanged`
+  select, scroll to and load a map; the steps follow the list's order (missionName,
+  case not counted). The race lists are left out: `Cmd` does not change
+  `options.instant.myraceidx/hisraceidx` or `myrace/hisrace` (a STATIC on the
+  variable kept the old value).
+- Up and Down pick the nearest button that starts below or above the middle,
+  keeping to the button's own window first; Left and Right stay on the row.
+
 ## Source origins
 
 Read [PROVENANCE.md](PROVENANCE.md) before contributing. VSR features are
 implemented from published behaviour descriptions recorded in
 [BEHAVIOR_SPEC.md](BEHAVIOR_SPEC.md). Changes against the public 1.3 template
 are recorded in [CHANGES.md](CHANGES.md).
+
+## Sounds are mono
+
+The engine plays a stereo WAV used as a 3D sound out of the left speaker only,
+wherever its source is. Measured under T-552 with a test tone in place of
+`suck.wav`, one scavenger left or right of the camera and the speakers recorded:
+a stereo file was 37 and 41 dB louder on the left from both sides; a mono file
+followed the position (+32 and -33.5 dB), in 16 and in 32 bit. Every WAV we ship
+is mono, and `tools/Test-MonoSounds.ps1` refuses anything else.

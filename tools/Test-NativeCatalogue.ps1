@@ -36,11 +36,16 @@ try {
         [IO.File]::WriteAllText((Join-Path $source "$name.bzn"),$bzn,[Text.Encoding]::ASCII)
         [IO.File]::WriteAllText((Join-Path $source "$name.inf"),$inf,[Text.Encoding]::ASCII)
     }
+    # A map the owner took out of the lists (T-657), complete in every way.
+    $removed=[IO.File]::ReadAllText((Join-Path $source 'native_team.inf')).Replace('Native team','Terrace 2')
+    [IO.File]::WriteAllText((Join-Path $source 'vsrterrace2.inf'),$removed,[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText((Join-Path $source 'vsrterrace2.bzn'),[IO.File]::ReadAllText((Join-Path $source 'native_team.bzn')).Replace('native_team','vsrterrace2'),[Text.Encoding]::ASCII)
     foreach($file in Get-ChildItem -LiteralPath $source -File) {$hashes[$file.Name]=(Get-FileHash -LiteralPath $file.FullName).Hash}
     $legacyIa=Join-Path $work 'legacy-ia';$legacyMpi=Join-Path $work 'legacy-mpi'
     & $generator -Source @($source) -OutDir $legacyIa -MpiOutDir $legacyMpi | Out-Null
     $count=& $generator -Source @($source) -OutDir $metadata -ReuseSourceMap -CatalogueOutDir $markers
-    Assert ($count -eq 2) 'Native catalogue omitted a supported layout.'
+    Assert ($count -eq 2) 'Native catalogue omitted a supported layout or kept a removed map.'
+    Assert (@(Get-ChildItem -LiteralPath $metadata,$markers -Recurse -File -Filter 'vsrterrace2*').Count -eq 0) 'Terrace 2 was taken out of the lists (T-657).'
     Assert (@(Get-ChildItem -LiteralPath $metadata -Recurse -File -Filter '*.bzn').Count -eq 0) 'Metadata mount contains map geometry/listing markers.'
     Assert (@(Get-ChildItem -LiteralPath $metadata -Recurse -File -Filter '*.inf').Count -eq 2) 'Each map must have one shared description.'
     foreach($layout in @('team','ffa')) {

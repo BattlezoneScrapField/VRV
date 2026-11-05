@@ -27,6 +27,8 @@ using ChatMessageSentCallback=void (DLLAPI *)(int,long,const char*);
 // Use the public SDK's five-axis controls structure before VehicleControls
 // is aliased to the larger compatibility structure below.
 inline void Vrv185HoldFire(Handle h) {::VehicleControls controls={};::SetControls(h,controls,1UL<<8);}
+// CTRL_PITCH only: the AI keeps steering and throttle.
+inline void Vrv185SetPitch(Handle h,float pitch) {::VehicleControls controls={};controls.pitch=pitch;::SetControls(h,controls,1UL<<2);}
 
 void Vrv185Damage(Handle,long);
 void Vrv185Damage(Handle,Handle,long);

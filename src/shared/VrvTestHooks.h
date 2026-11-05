@@ -18,6 +18,8 @@
 //         second each craft's deploy state is logged.
 //   nav   three APCs of the player's team get Go To on a new nav 500 m away
 //         (they must fly to it and circle it, not circle where they are).
+//   weaponfx  two lines of craft fighting 60 m ahead, none dying: the weapon
+//         effects (T-661); VRV_WEAPONFX_PAIRS makes it a big fight.
 //   wreck classic wrecks dropped and thrown in front of the player, and a
 //         spinning probe that shows which axes GetOmega uses.
 //   hitflash  the VRV Screen effects: hits at several strengths and
@@ -43,6 +45,8 @@
 //         it; six get AutoDeploy, two the plain Deploy. VRV.log ends with a
 //         PASS or FAIL for each AutoDeploy building facing the middle.
 
+#include "Crosshair.h"
+#include "DamageDirectionHost.h"
 #include <ScriptUtils.h>
 
 #ifdef VRV_TEST_HOOKS
@@ -51,6 +55,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <sys/timeb.h>
+#include <time.h>
+#include <string>
 #include <vector>
 #include <AiCmds.h>
 #include "VrvLog.h"
@@ -989,6 +995,320 @@ static inline void VrvTestDoppler(int Turn, int TPS)
 // again. VRV.log has each pickup with its side, the scavenger's hold and the
 // pan its position asks for (ExplosionWave.h), for a recording of the
 // speakers made at the same time.
+// VRV_SCENARIO=campodlab (T-571): what moves the camera to another craft and back,
+// without touching the player's craft. A tank drives past a power generator. 12 s
+// each: nothing; SetCameraPosition every turn; the same after CameraReady; the
+// same after CameraFinish. The harness takes pictures; the log has the camera.
+static inline void VrvTestCamPodLab(int Turn, int TPS)
+{
+	static int first = -1, last = -1;
+	static Handle tank = 0;
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const Handle me = GetPlayerHandle();
+	if(!me) return;
+	if(first < 0)
+	{
+		first = Turn;
+		Matrix pose;
+		GetPosition(me, pose);
+		const auto ahead = [&pose](float forward, float side) {
+			Vector v(pose.posit.x + pose.front.x * forward + pose.right.x * side, 0.0f, pose.posit.z + pose.front.z * forward + pose.right.z * side);
+			v.y = TerrainFindFloor(v.x, v.z);
+			return v;
+		};
+		Vector at = ahead(60.0f, 30.0f);
+		at.y += 1.0f;
+		tank = BuildObject("ivtank", GetLocalPlayerTeamNumber(), at);
+		Vector far = ahead(600.0f, 30.0f);
+		if(tank) Goto(tank, far, 1);
+		BuildObject("ibpgen", GetLocalPlayerTeamNumber(), ahead(160.0f, 45.0f));
+	}
+	const int step = (Turn - first) / (12 * TPS);
+	if(step >= 5)
+	{
+		done = true;
+		VrvLog("TEST campodlab: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		return;
+	}
+	if(step != last)
+	{
+		last = step;
+		bool result = true;
+		if(step == 2) result = CameraReady();
+		if(step == 3) result = CameraFinish();
+		VrvLog("TEST campodlab: step %d, result %d", step, result ? 1 : 0);
+	}
+	if((step == 1 || step == 2) && tank && IsAround(tank))
+	{
+		Matrix pose;
+		GetPosition(tank, pose);
+		SetCameraPosition(Vector(pose.posit.x + pose.front.x * 1.5f, pose.posit.y + 2.0f + pose.front.y * 1.5f, pose.posit.z + pose.front.z * 1.5f), pose.front);
+	}
+	if((Turn - first) % (2 * TPS) == 0)
+	{
+		Vector camera, dir, t(0.0f, 0.0f, 0.0f), mine;
+		GetCameraPosition(camera, dir);
+		if(tank) GetPosition(tank, t);
+		GetPosition(me, mine);
+		VrvLog("TEST campodlab: step %d camera (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) tank (%.1f %.1f %.1f) me (%.1f %.1f %.1f)", step,
+			camera.x, camera.y, camera.z, dir.x, dir.y, dir.z, t.x, t.y, t.z, mine.x, mine.y, mine.z);
+	}
+}
+
+// VRV_SCENARIO=campodwatch (T-571): the player in a camera pod, craft of several kinds
+// driving past a power generator. Real presses of P and Shift+P through the driver
+// (Run-T647.ps1, key-*.txt), one every 7 s; the craft nearest the camera is killed
+// while watched; then the pilot gets out while watching. VRV_CAMPOD_END=deploy deploys
+// the pod instead; VRV_CAMPOD_END=restart holds Space, taps Space, then restarts the
+// mission while watching, and plays the whole scenario once more in the new mission.
+static inline void VrvTestCamPodWatch(int Turn, int TPS)
+{
+	static int first = -1, sent = 0;
+	static Handle pod = 0, tanks[6] = {0, 0, 0, 0, 0, 0};
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const auto signal = [](const char *name) {
+		char path[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, path, sizeof(path), "VRV_SIGNAL_DIR") == 0) && path[0] &&
+			(strcat_s(path, "\\") == 0) && (strcat_s(path, name) == 0) && (strcat_s(path, ".txt") == 0) && (fopen_s(&file, path, "w") == 0) && file) fclose(file);
+	};
+	const int team = GetLocalPlayerTeamNumber();
+	if(first < 0)
+	{
+		first = Turn;
+		Matrix pose;
+		GetPosition(GetPlayerHandle(), pose);
+		const auto ahead = [&pose](float forward, float side) {
+			Vector v(pose.posit.x + pose.front.x * forward + pose.right.x * side, 0.0f, pose.posit.z + pose.front.z * forward + pose.right.z * side);
+			v.y = TerrainFindFloor(v.x, v.z) + 1.0f;
+			return v;
+		};
+		const char *const kinds[6] = { "ivtank", "fvtank", "ivscout", "ivwalk", "ivrckt", "fvsent" };
+		for(int i = 0; i < 6; ++i)
+		{
+			if(!DoesODFExist(kinds[i])) { VrvLog("TEST campodwatch: no %s", kinds[i]); continue; }
+			tanks[i] = BuildObject(kinds[i], team, ahead(40.0f + 20.0f * i, -50.0f + 20.0f * i));
+			if(tanks[i]) Goto(tanks[i], ahead(500.0f, -250.0f + 100.0f * i), 1);
+		}
+		BuildObject("ibpgen", team, ahead(160.0f, 45.0f));
+		pod = BuildObject("ivcamr_vsr", team, ahead(0.0f, 12.0f));
+		if(pod) SetAsUser(pod, team);
+		char cls[64] = "";
+		if(pod) GetObjInfo(pod, Get_GOClass, cls);
+		VrvLog("TEST campodwatch: pod %d class %s, tanks %d %d %d", pod, cls, tanks[0], tanks[1], tanks[2]);
+	}
+	const int elapsed = (Turn - first) / TPS;
+	const int step = elapsed / 7;
+	if(step == sent || step == 0) return;
+	sent = step;
+	Vector camera, dir;
+	GetCameraPosition(camera, dir);
+	VrvLog("TEST campodwatch: step %d, player %d, camera (%.0f %.0f %.0f), turn %d, game %.1f s, clock %.1f s", step, GetPlayerHandle(), camera.x, camera.y, camera.z, Turn, GetTime(), static_cast<double>(clock()) / CLOCKS_PER_SEC);
+	char end[16] = ""; size_t endSize = 0;
+	if(getenv_s(&endSize, end, sizeof(end), "VRV_CAMPOD_END") != 0) end[0] = 0;
+	switch(step)
+	{
+	case 1: signal("key-80-1"); break;
+	case 2: signal("key-80-2"); break;
+	case 3: signal("keys-16-80"); break;        // back to the first
+	case 4: signal("key-80-3"); break;
+	case 5: signal("key-80-4"); break;
+	case 6: signal("key-80-5"); break;
+	case 7: signal("key-80-6"); break;
+	case 8: signal("key-80-7"); break;
+	case 9:                                     // whatever is being watched dies; the view steps on by itself
+	{
+		Handle nearest = 0;
+		float best = 1e9f;
+		for(const Handle tank : tanks)
+		{
+			if(!tank || !IsAround(tank)) continue;
+			const Vector at = GetPosition(tank);
+			const float gap = (at.x - camera.x) * (at.x - camera.x) + (at.z - camera.z) * (at.z - camera.z);
+			if(gap < best) { best = gap; nearest = tank; }
+		}
+		if(nearest) { Damage(nearest, 100000); VrvLog("TEST campodwatch: killed %d at %.0f m", nearest, sqrtf(best)); }
+		break;
+	}
+	case 10:
+		if(!strcmp(end, "restart")) { signal("key-32-1"); VrvLog("TEST campodwatch: space"); }
+		break;
+	case 11:
+		if(!strcmp(end, "restart")) { signal("keytap-32-2"); VrvLog("TEST campodwatch: tap space"); }
+		else if(!strcmp(end, "deploy")) { if(pod) Deploy(pod); VrvLog("TEST campodwatch: deploy"); }
+		else { if(GetPlayerHandle()) EjectPilot(GetPlayerHandle()); VrvLog("TEST campodwatch: eject"); }
+		break;
+	case 13:
+		if(!strcmp(end, "restart"))
+		{
+			VrvLog("TEST campodwatch: restart while watching");
+			_putenv_s("VRV_CAMPOD_END", "");
+			IFace_ConsoleCmd("mission.restart");
+			signal("key-13-1");                 // the game asks first
+			first = -1; sent = 0;               // in case the DLL stays loaded
+			pod = 0;
+			return;
+		}
+		signal("key-80-8");                     // no pod any more: nothing should happen
+		break;
+	case 15: done = true; VrvLog("TEST campodwatch: done"); signal("done"); break;
+	default: break;
+	}
+}
+
+// VRV_SCENARIO=damagecues (T-656): measured hits on the incoming damage cues through the
+// production entry point, 12 s each, every half second, shares of the hull from the left
+// and from the right: 1 % and 25 %, 1 % and 1 %, 5 % and 5 %, 25 % and 1 %. Then a real
+// enemy tank on the left shoots at the player. The harness takes pictures.
+static inline void VrvTestDamageCues(int Turn, int TPS)
+{
+	static int first = -1, sent = -1;
+	static Handle left = 0, right = 0;
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const Handle me = GetPlayerHandle();
+	const int team = GetLocalPlayerTeamNumber();
+	if(first < 0)
+	{
+		first = Turn;
+		Matrix pose;
+		GetPosition(me, pose);
+		Vector a(pose.posit.x - pose.right.x * 90.0f, 0.0f, pose.posit.z - pose.right.z * 90.0f);
+		Vector b(pose.posit.x + pose.right.x * 90.0f, 0.0f, pose.posit.z + pose.right.z * 90.0f);
+		a.y = TerrainFindFloor(a.x, a.z) + 1.0f;
+		b.y = TerrainFindFloor(b.x, b.z) + 1.0f;
+		left = BuildObject("ivtank", team, a);
+		right = BuildObject("ivtank", team, b);
+		VrvLog("TEST damagecues: hull %ld, left %d, right %d", GetMaxHealth(me), left, right);
+	}
+	static const float shares[4][2] = { { .01f, .25f }, { .01f, .01f }, { .05f, .05f }, { .25f, .01f } };
+	const int phase = ((Turn - first) / TPS) / 12;
+	if(phase != sent)
+	{
+		sent = phase;
+		VrvLog("TEST damagecues: phase %d, clock %.1f s, hull %ld", phase, static_cast<double>(clock()) / CLOCKS_PER_SEC, GetCurHealth(me));
+		if(phase == 4 && left)
+		{
+			SetTeamNum(left, team == 5 ? 6 : 5);
+			Attack(left, me, 1);
+		}
+		if(phase == 6)
+		{
+			done = true;
+			VrvLog("TEST damagecues: done");
+			char path[512] = ""; size_t length = 0; FILE *file = nullptr;
+			if((getenv_s(&length, path, sizeof(path), "VRV_SIGNAL_DIR") == 0) && path[0] &&
+				(strcat_s(path, "\\done.txt") == 0) && (fopen_s(&file, path, "w") == 0) && file) fclose(file);
+		}
+	}
+	if(phase < 4 && TPS > 1 && ((Turn - first) % (TPS / 2)) == 0)
+	{
+		const float hull = static_cast<float>(GetMaxHealth(me));
+		vrv::damagedirection::ObserveDamage(0, me, left, 0, shares[phase][0] * hull);
+		vrv::damagedirection::ObserveDamage(0, me, right, 0, shares[phase][1] * hull);
+	}
+}
+
+// VRV_SCENARIO=autobuildopen (T-660): a recycler of the player's team on the map, with
+// the scrap at 40 of 40 and AutoBuild at Cap on the recycler's scout, as the owner had
+// it. The first builds should be two scavengers, and the scout after that once the
+// scrap is full again. VRV_AUTOBUILD_OFF=1 turns Cap off: no build at all.
+static inline void VrvTestAutoBuildOpen(int Turn, int TPS)
+{
+	static int first = -1, sent = 0;
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const int team = GetLocalPlayerTeamNumber();
+	char off[8] = ""; size_t size = 0;
+	const bool capOff = (getenv_s(&size, off, sizeof(off), "VRV_AUTOBUILD_OFF") == 0) && off[0];
+	if(first < 0)
+	{
+		first = Turn;
+		Matrix pose;
+		GetPosition(GetPlayerHandle(), pose);
+		Vector at(pose.posit.x + pose.front.x * 70.0f, 0.0f, pose.posit.z + pose.front.z * 70.0f);
+		at.y = TerrainFindFloor(at.x, at.z);
+		const char *const odf = DoesODFExist("ibrecy_vsr") ? "ibrecy_vsr" : "ibrecy";
+		const Handle recycler = BuildObject(odf, team, at);
+		IFace_ConsoleCmd("game.cheat bzfree");  // the sandbox map builds for free: builds cost scrap here
+		SetMaxScrap(static_cast<TeamNum>(team), 40);
+		SetScrap(static_cast<TeamNum>(team), 40);
+		IFace_SetInteger("vrv.orders.buildpriority", capOff ? 0 : 1);
+		IFace_SetInteger("vrv.orders.buildrecycleritem", 2);
+		VrvLog("TEST autobuildopen: recycler %d %s, cap %s", recycler, odf, capOff ? "off" : "on");
+	}
+	const int step = (Turn - first) / (5 * TPS);
+	if(step == sent) return;
+	sent = step;
+	int scavengers = 0, others = 0;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, nullptr);
+	std::vector<Handle> all(count);
+	if(count && GetAllGameObjectHandles(count, all.data()))
+		for(const Handle h : all)
+		{
+			if(!IsAround(h) || GetTeamNum(h) != team || !IsCraftButNotPerson(h) || h == GetPlayerHandle()) continue;
+			char cls[64] = "";
+			GetObjInfo(h, Get_GOClass, cls);
+			if(!_stricmp(cls, "CLASS_SCAVENGER") || !_stricmp(cls, "CLASS_SCAVENGERH")) ++scavengers;
+			else if(_stricmp(cls, "CLASS_RECYCLERVEHICLE")) ++others;
+		}
+	VrvLog("TEST autobuildopen: %d s, scrap %d/%d, scavengers %d, other craft %d", (Turn - first) / TPS, GetScrap(team), GetMaxScrap(team), scavengers, others);
+	if((step % 4) == 0) SetScrap(static_cast<TeamNum>(team), 40);  // full again: the capped unit's turn
+	if(step == 24)
+	{
+		done = true;
+		VrvLog("TEST autobuildopen: done");
+		char path[512] = ""; size_t length = 0; FILE *file = nullptr;
+		if((getenv_s(&length, path, sizeof(path), "VRV_SIGNAL_DIR") == 0) && path[0] &&
+			(strcat_s(path, "\\done.txt") == 0) && (fopen_s(&file, path, "w") == 0) && file) fclose(file);
+	}
+}
+
+// VRV_SCENARIO=radarline (T-570): the player's craft on the ground, then held 40 m
+// up, then 400 m up (further than the radar reaches), then let down again, 14 s
+// each. The harness takes pictures of the cockpit radar along the way.
+static inline void VrvTestRadarLine(int Turn, int TPS)
+{
+	static int first = -1, last = -1;
+	static bool done = false;
+	if(done || (Turn < 4 * TPS)) return;
+	const Handle me = GetPlayerHandle();
+	if(!me) return;
+	if(first < 0) first = Turn;
+	const int step = (Turn - first) / (14 * TPS);
+	static const float kHEIGHT[] = {0.0f, 40.0f, 400.0f, 0.0f};
+	if(step >= 4)
+	{
+		done = true;
+		VrvLog("TEST radarline: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		return;
+	}
+	const float height = kHEIGHT[step];
+	if(height > 0.0f)
+	{
+		Matrix pose;
+		GetPosition(me, pose);
+		pose.posit.y = TerrainFindFloor(pose.posit.x, pose.posit.z) + height;
+		SetPosition(me, pose);
+		SetVelocity(me, Vector(0.0f, 0.0f, 0.0f));
+	}
+	if(step != last)
+	{
+		last = step;
+		Vector at;
+		GetPosition(me, at);
+		VrvLog("TEST radarline: step %d, asked %.0f m, at y %.1f, floor %.1f", step, height, at.y, TerrainFindFloor(at.x, at.z));
+	}
+}
+
 static inline void VrvTestSuck(int Turn, int TPS)
 {
 	static int first = -1, started[2] = {0, 0}, taken[2] = {0, 0}, held[2] = {0, 0};
@@ -1004,8 +1324,11 @@ static inline void VrvTestSuck(int Turn, int TPS)
 		const float length = vrv::wave::Distance(dir.x, 0.0f, dir.z);
 		const float rx = (length > 0.001f) ? (dir.z / length) : 1.0f;
 		const float rz = (length > 0.001f) ? (-dir.x / length) : 0.0f;
+		char only[16] = ""; size_t onlySize = 0;
+		getenv_s(&onlySize, only, sizeof(only), "VRV_SUCK_SIDE");
 		for(int i = 0; i < 2; ++i)
 		{
+			if((!strcmp(only, "left") && i == 1) || (!strcmp(only, "right") && i == 0)) continue;
 			const float side = (i == 0) ? -45.0f : 45.0f;
 			const float x = camera.x + rx * side, z = camera.z + rz * side;
 			home[i] = Vector(x, TerrainFindFloor(x, z) + 1.0f, z);
@@ -1032,6 +1355,7 @@ static inline void VrvTestSuck(int Turn, int TPS)
 			Stop(scav[i], 1);
 		}
 		held[i] = GetScavengerCurScrap(scav[i]);
+		if(held[i] >= 15) SetScavengerCurScrap(scav[i], 0);
 		if(scrap[i] && IsAround(scrap[i])) continue;
 		scrap[i] = 0;
 		if(started[i])
@@ -1217,11 +1541,618 @@ static inline void VrvTestAutoTarget(int Turn, int TPS)
 	}
 }
 
+// VRV_SCENARIO=weapons (T-648), on the flat, empty vrv_new_blank.bzn: an enemy
+// tank T 150 m to the right attacks a jinking scout S of the player's team 100 m
+// ahead of it; at 15 s the scout stands, at 23 s the tank is low on ammo. Each
+// second VRV.log has T's weapon mask, its ammo and the scout's speed: cannon and
+// guns linked on the scout, and fewer ammo weapons when ammo runs low. The tank
+// is ivtank_vsr: that map's "player" kind derives from ivtank, which the game
+// makes before VRV's files are mounted (WeaponChoice.h).
+static inline void VrvTestWeapons(int Turn, int TPS)
+{
+	static int s_First = -1;
+	static Handle s_T = 0, s_S = 0;
+	static Vector s_Base(0.0f, 0.0f, 0.0f), s_Side(1.0f, 0.0f, 0.0f);
+	if(s_First < 0) s_First = Turn;
+	const int at = Turn - s_First;
+	const int team = GetLocalPlayerTeamNumber();
+	const int enemy = (team == 2) ? 1 : 2;
+	const Handle me = GetPlayerHandle(team);
+	if(!me) return;
+	if(at == 3 * TPS)
+	{
+		Matrix pm;
+		GetPosition(me, pm);
+		const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+		const Vector r(f.z, 0.0f, -f.x);
+		auto Place = [&](const char *odf, int t, float ahead, float right) {
+			const float x = pm.posit.x + f.x * ahead + r.x * right, z = pm.posit.z + f.z * ahead + r.z * right;
+			return BuildObject(odf, t, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
+		};
+		s_T = Place("ivtank_vsr", enemy, 0.0f, 150.0f);
+		s_S = Place("fvscout", team, 100.0f, 150.0f);
+		s_Side = r;
+		s_Base = Vector(pm.posit.x + f.x * 100.0f + r.x * 150.0f, 0.0f, pm.posit.z + f.z * 100.0f + r.z * 150.0f);
+		if(s_S) { SetMaxHealth(s_S, 60000); SetCurHealth(s_S, 60000); SetIndependence(s_S, 0); }
+		if(s_T) { SetMaxHealth(s_T, 60000); SetCurHealth(s_T, 60000); SetIndependence(s_T, 0); Attack(s_T, s_S, 1); }
+		char w[5][64];
+		GetObjInfo(s_T, Get_Weapon0Config, w[0]); GetObjInfo(s_T, Get_Weapon1Config, w[1]); GetObjInfo(s_T, Get_Weapon2Config, w[2]);
+		GetObjInfo(s_T, Get_Weapon3Config, w[3]); GetObjInfo(s_T, Get_Weapon4Config, w[4]);
+		VrvLog("TEST weapons: enemy ivtank_vsr T %d (%s|%s|%s|%s|%s, mask %ld) attacks scout S %d of team %d, 100 m",
+			s_T, w[0], w[1], w[2], w[3], w[4], s_T ? GetWeaponMask(s_T) : -1L, s_S, team);
+	}
+	if(!s_T || !s_S || !IsAround(s_T) || !IsAround(s_S)) return;
+	if(at > 3 * TPS && at < 15 * TPS && (at % (3 * TPS)) == TPS)
+	{
+		// Across the tank's line of fire, 50 m each way.
+		const float side = ((at / (3 * TPS)) % 2) ? 50.0f : -50.0f;
+		const float x = s_Base.x + s_Side.x * side, z = s_Base.z + s_Side.z * side;
+		Goto(s_S, Vector(x, TerrainFindFloor(x, z), z), 1);
+	}
+	if(at == 15 * TPS) { Stop(s_S, 1); SetCurAmmo(s_T, GetMaxAmmo(s_T)); VrvLog("TEST weapons: the scout stands, T's ammo full"); }
+	if(at == 23 * TPS) { SetCurAmmo(s_T, GetMaxAmmo(s_T) * 27 / 100); VrvLog("TEST weapons: T low on ammo (%ld)", GetCurAmmo(s_T)); }
+	if(at > 3 * TPS && at <= 31 * TPS && (at % TPS) == 0)
+	{
+		Vector t, s;
+		GetPosition(s_T, t);
+		GetPosition(s_S, s);
+		const Vector v = GetVelocity(s_S);
+		const float dx = s.x - t.x, dz = s.z - t.z;
+		VrvLog("TEST weapons: %d s T mask %ld ammo %ld/%ld target %d, S %.0f m %.1f m/s mask %ld", at / TPS, GetWeaponMask(s_T),
+			GetCurAmmo(s_T), GetMaxAmmo(s_T), GetTarget(s_T), sqrtf(dx * dx + dz * dz), sqrtf(v.x * v.x + v.z * v.z), GetWeaponMask(s_S));
+	}
+	if(at == 32 * TPS)
+	{
+		VrvLog("TEST weapons: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+}
+
+// VRV_SCENARIO=weaponfx (T-661), on the flat, empty vrv_new_blank.bzn: weapon
+// effects to look at. A line of the player's craft (ISDF) and a line of enemy
+// craft (Scion) 30 m ahead and on, 28 m apart across the view, each attacking the
+// one facing it; none dies (their hulls and ammo are kept full) and none moves
+// (held where it was built, as the player is), so flashes, trails and hits go on
+// for 30 s in the same place each run. VRV_WEAPONFX_PAIRS (default 5, at most 40) makes it a
+// big fight for the frame rate: the engine's frame rate shows (vid.framerate)
+// from 4 s. VRV_WEAPON_FX_OFF set: the game's own effects, for the "before".
+// done.txt in VRV_SIGNAL_DIR at 34 s.
+static inline void VrvTestWeaponFx(int Turn, int TPS)
+{
+	static const char *const kOurs[] = { "ivtank", "ivmisl", "ivrckt", "ivscout", "ivatank" };
+	static const char *const kTheirs[] = { "fvtank", "fvsent", "fvarch", "fvscout", "fvatank" };
+	static int s_First = -1, s_Pairs = 5;
+	static Handle s_Ours[40] = {}, s_Theirs[40] = {};
+	static Vector s_At[80];
+	static Matrix s_Me;
+	if(s_First < 0)
+	{
+		s_First = Turn;
+		char text[16] = ""; size_t size = 0;
+		if((getenv_s(&size, text, sizeof(text), "VRV_WEAPONFX_PAIRS") == 0) && text[0]) s_Pairs = atoi(text);
+		if(s_Pairs < 1) s_Pairs = 1;
+		if(s_Pairs > 40) s_Pairs = 40;
+	}
+	const int at = Turn - s_First;
+	const int team = GetLocalPlayerTeamNumber();
+	const int enemy = (team == 2) ? 1 : 2;
+	const Handle me = GetPlayerHandle(team);
+	if(!me) return;
+	if(at == 3 * TPS)
+	{
+		Matrix pm;
+		GetPosition(me, pm);
+		const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+		const Vector r(f.z, 0.0f, -f.x);
+		auto Place = [&](const char *odf, int t, float ahead, float right) {
+			const float x = pm.posit.x + f.x * ahead + r.x * right, z = pm.posit.z + f.z * ahead + r.z * right;
+			return BuildObject(odf, t, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
+		};
+		// Pairs 7 m apart going away, each five 40 m further on.
+		s_Me = pm;
+		for(int i = 0; i < s_Pairs; ++i)
+		{
+			const float ahead = 30.0f + 7.0f * (i % 5) + 40.0f * (i / 5);
+			s_Ours[i] = Place(kOurs[i % 5], team, ahead, -14.0f);
+			s_Theirs[i] = Place(kTheirs[i % 5], enemy, ahead, 14.0f);
+			if(s_Ours[i]) GetPosition(s_Ours[i], s_At[2 * i]);
+			if(s_Theirs[i]) GetPosition(s_Theirs[i], s_At[2 * i + 1]);
+		}
+		for(int i = 0; i < s_Pairs; ++i)
+		{
+			for(Handle h : { s_Ours[i], s_Theirs[i] })
+				if(h) { SetMaxHealth(h, 60000); SetCurHealth(h, 60000); SetIndependence(h, 0); }
+			if(s_Ours[i] && s_Theirs[i]) { Attack(s_Ours[i], s_Theirs[i], 1); Attack(s_Theirs[i], s_Ours[i], 1); }
+		}
+		char off[8] = ""; size_t offSize = 0;
+		const bool fxOff = (getenv_s(&offSize, off, sizeof(off), "VRV_WEAPON_FX_OFF") == 0) && offSize > 1;
+		VrvLog("TEST weaponfx: %d pairs, weapon effects %s", s_Pairs, fxOff ? "off (the game's own)" : "on");
+	}
+	if(at == 4 * TPS) IFace_ConsoleCmd("vid.framerate");
+	if(at > 3 * TPS && at < 34 * TPS)
+	{
+		// Held in place: each turns to aim but stays where it was built.
+		SetPosition(me, s_Me); SetVelocity(me, Vector(0.0f, 0.0f, 0.0f));
+		for(int i = 0; i < 2 * s_Pairs; ++i)
+		{
+			const Handle h = (i % 2) ? s_Theirs[i / 2] : s_Ours[i / 2];
+			if(!h || !IsAround(h)) continue;
+			Matrix m;
+			GetPosition(h, m);
+			m.posit = s_At[i];
+			SetPosition(h, m); SetVelocity(h, Vector(0.0f, 0.0f, 0.0f));
+		}
+	}
+	if(at == 6 * TPS)
+	{
+		// fight.txt: the runner takes its pictures from here.
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\fight.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+	if(at > 3 * TPS && at < 34 * TPS && (at % TPS) == 0)
+		for(int i = 0; i < s_Pairs; ++i)
+			for(Handle h : { s_Ours[i], s_Theirs[i] })
+				if(h && IsAround(h)) { SetCurHealth(h, GetMaxHealth(h)); SetCurAmmo(h, GetMaxAmmo(h)); }
+	if(at == 34 * TPS)
+	{
+		VrvLog("TEST weaponfx: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+	}
+}
+
+// VRV_SCENARIO=killfeedicons (T-647), on the flat, empty vrv_new_blank.bzn: each
+// kind named in the file VRV_KF_KINDS is built ahead of the player and killed by
+// them, two a second. The Killfeed's trace in VRV.log names the icon of each kill.
+static inline void VrvTestKillfeedIcons(int Turn, int TPS)
+{
+	static int s_First = -1;
+	static std::vector<std::string> s_Kinds;
+	static size_t s_Next = 0;
+	static Handle s_H = 0;
+	if(s_First < 0)
+	{
+		s_First = Turn;
+		char path[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, path, sizeof(path), "VRV_KF_KINDS") == 0) && path[0] && (fopen_s(&file, path, "r") == 0) && file)
+		{
+			char line[128];
+			while(fgets(line, sizeof(line), file))
+			{
+				std::string kind(line);
+				while(!kind.empty() && (kind.back() == '\n' || kind.back() == '\r' || kind.back() == ' ')) kind.pop_back();
+				if(!kind.empty()) s_Kinds.push_back(kind);
+			}
+			fclose(file);
+		}
+		VrvLog("TEST killfeedicons: %d kinds", (int)s_Kinds.size());
+	}
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	const int at = Turn - s_First, step = TPS >= 4 ? TPS / 4 : 1;
+	if(!me || at < 5 * TPS || at % step) return;
+	if(s_H)
+	{
+		if(IsAround(s_H)) Damage(s_H, me, 100000000L);
+		s_H = 0;
+		return;
+	}
+	if(s_Next >= s_Kinds.size())
+	{
+		// Then killed by real fire: a tank of the player's team and a few weak targets.
+		static Handle s_Tank = 0, s_Target = 0;
+		static const char *const kTARGETS[] = { "ibpgen", "ebfact", "cbarmo", "fbover", "ibgtow", "cvtank", "evtank", "fvtank", "ibrecy", "cbrecy" };
+		static int s_Shot = 0, s_Wait = 0;
+		Matrix mine;
+		GetPosition(me, mine);
+		if(!s_Tank)
+		{
+			s_Tank = BuildObject("ivtank_vsr", GetLocalPlayerTeamNumber(), Vector(mine.posit.x + 30.0f, TerrainFindFloor(mine.posit.x + 30.0f, mine.posit.z) + 1.0f, mine.posit.z));
+			if(s_Tank) { SetMaxHealth(s_Tank, 60000); SetCurHealth(s_Tank, 60000); SetIndependence(s_Tank, 0); }
+			return;
+		}
+		if(s_Target && IsAround(s_Target) && ++s_Wait < 200) { Attack(s_Tank, s_Target, 1); return; }
+		if(s_Target) { VrvLog("TEST killfeedicons: real fire on %s: %s", kTARGETS[s_Shot - 1], IsAround(s_Target) ? "still standing" : "dead"); if(IsAround(s_Target)) RemoveObject(s_Target); s_Target = 0; }
+		if(s_Shot < (int)(sizeof(kTARGETS) / sizeof(kTARGETS[0])))
+		{
+			const float tx = mine.posit.x + 90.0f, tz = mine.posit.z + 60.0f;
+			s_Target = BuildObject(kTARGETS[s_Shot++], GetLocalPlayerTeamNumber() == 2 ? 1 : 2, Vector(tx, TerrainFindFloor(tx, tz) + 1.0f, tz));
+			if(s_Target) { SetCurHealth(s_Target, 400); SetIndependence(s_Target, 0); Attack(s_Tank, s_Target, 1); s_Wait = 0; }
+			return;
+		}
+		if(s_Next++ != s_Kinds.size() + 24) return;
+		VrvLog("TEST killfeedicons: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		return;
+	}
+	Matrix pm;
+	GetPosition(me, pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const float x = pm.posit.x + f.x * 200.0f, z = pm.posit.z + f.z * 200.0f;
+	const int enemy = GetLocalPlayerTeamNumber() == 2 ? 1 : 2;
+	const std::string kind = s_Kinds[s_Next++];
+	s_H = BuildObject(kind.c_str(), enemy, Vector(x, TerrainFindFloor(x, z) + 1.0f, z));
+	if(!s_H) VrvLog("TEST killfeedicons: %s was not built", kind.c_str());
+	else SetIndependence(s_H, 0);
+}
+
+// VRV_SCENARIO=killfeedpacks (T-607), on the flat, empty vrv_new_blank.bzn: under each
+// of a few crosshair packs, switched as the Crosshairs page switches them, a tank
+// kills a building. Rows live 20 s: the older ones should take the new pack's art too.
+static inline void VrvTestKillfeedPacks(int Turn, int TPS)
+{
+	static const int kPACK_INDEX[] = { 0, 1, 2, -1 };
+	static int s_First = -1, s_Step = 0, s_Wait = 0, s_Rest = 0;
+	static Handle s_Tank = 0, s_Target = 0;
+	if(s_First < 0) s_First = Turn;
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	if(!me || Turn - s_First < 5 * TPS || s_Step >= 1000) return;
+	if(s_Rest > 0) { --s_Rest; return; }
+	if(s_Target && IsAround(s_Target) && ++s_Wait < 30 * TPS) { Attack(s_Tank, s_Target, 1); return; }
+	if(s_Target)
+	{
+		VrvLog("TEST killfeedpacks: target %s after %.1f s", IsAround(s_Target) ? "still standing" : "dead", (float)s_Wait / TPS);
+		if(IsAround(s_Target)) RemoveObject(s_Target);
+		s_Target = 0;
+		s_Rest = 7 * TPS;
+		return;
+	}
+	if(s_Step >= (int)(sizeof(kPACK_INDEX) / sizeof(kPACK_INDEX[0])))
+	{
+		IFace_SetInteger("vrv.crosshair.pack", 0);
+		VrvLog("TEST killfeedpacks: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		s_Step = 1000;
+		return;
+	}
+	Matrix mine;
+	GetPosition(me, mine);
+	const int own = GetLocalPlayerTeamNumber(), enemy = own == 2 ? 1 : 2;
+	if(!s_Tank)
+	{
+		s_Tank = BuildObject("ivtank_vsr", own, Vector(mine.posit.x + 30.0f, TerrainFindFloor(mine.posit.x + 30.0f, mine.posit.z) + 1.0f, mine.posit.z));
+		if(s_Tank) { SetMaxHealth(s_Tank, 60000); SetCurHealth(s_Tank, 60000); SetIndependence(s_Tank, 0); }
+		return;
+	}
+	if(s_Wait >= 0)
+	{
+		// The pack first, then a rest: rows already on screen change to it.
+		const int index = kPACK_INDEX[s_Step] >= 0 ? kPACK_INDEX[s_Step] : vrv::crosshair::kPACK_COUNT - 1;
+		IFace_SetInteger("vrv.crosshair.pack", index);
+		VrvLog("TEST killfeedpacks: pack %s", vrv::crosshair::kPACKS[index].name);
+		s_Wait = -1;
+		s_Rest = 4 * TPS;
+		return;
+	}
+	++s_Step;
+	const float tx = mine.posit.x + 90.0f, tz = mine.posit.z + 60.0f;
+	s_Target = BuildObject("ibpgen", enemy, Vector(tx, TerrainFindFloor(tx, tz) + 1.0f, tz));
+	if(s_Target) { SetCurHealth(s_Target, 400); SetIndependence(s_Target, 0); Attack(s_Tank, s_Target, 1); }
+	s_Wait = 0;
+}
+
+// Raw damage of each hit on the weapon lab's target, from PreDamage: the
+// shooter's hits by value, and how many came from anyone else.
+static Handle g_VrvTestDamageVictim = 0, g_VrvTestDamageOwner = 0;
+static float g_VrvTestDamage = 0.0f;
+static int g_VrvTestDamageHits = 0, g_VrvTestDamageOther = 0, g_VrvTestDamageKinds = 0;
+static float g_VrvTestDamageValue[8] = {};
+static int g_VrvTestDamageCount[8] = {};
+// VRV_SCENARIO=killfeedteams (T-612, T-614), on the flat, empty vrv_new_blank.bzn:
+// Gun Spires, stock and VSR, kill a target of the player's team; bombers of each
+// side bomb a building and a tank (T-610, T-613); then, under each game.teamcolors, a
+// tank of each side kills one of the other. The Killfeed's and the Announcer's traces
+// name killer, icon, method and what was counted; the harness photographs the rows.
+static inline void VrvTestKillfeedTeams(int Turn, int TPS)
+{
+	struct Step { const char *shooter; bool enemy; int colours; const char *target; };
+	static const Step kSTEPS[] = {
+		{ "fbspir", true, -1, "ivscout" }, { "fbspir_vsr", true, -1, "ivscout" },
+		{ "ivbomb", false, -1, "fbover" }, { "ivbomb", false, -1, "fvtank" }, { "ivbomb", true, -1, "ibpgen" }, { "ivbomb", true, -1, "ivtank" },
+		{ "ivtank_vsr", false, 0, "fvscout" }, { "ivtank_vsr", true, 0, "ivscout" },
+		{ "ivtank_vsr", false, 1, "fvscout" }, { "ivtank_vsr", true, 1, "ivscout" },
+		{ "ivtank_vsr", false, 2, "fvscout" }, { "ivtank_vsr", true, 2, "ivscout" },
+	};
+	static int s_First = -1, s_Step = 0, s_Wait = 0, s_Rest = 0;
+	static Handle s_Shooter = 0, s_Target = 0, s_Bay = 0;
+	if(s_First < 0) s_First = Turn;
+	const Handle me = GetPlayerHandle(GetLocalPlayerTeamNumber());
+	if(!me || Turn - s_First < 5 * TPS) return;
+	// A bomber gets its order once in a while: it has a run to fly.
+	if(s_Target && IsAround(s_Target) && ++s_Wait < 40 * TPS) { if(s_Bay ? (s_Wait % (10 * TPS)) == 0 : IsAround(s_Shooter)) Attack(s_Shooter, s_Target, 1); return; }
+	if(s_Target)
+	{
+		VrvLog("TEST killfeedteams: %s on the target: %s after %.1f s, %d hits of %.0f from it, %d from others", kSTEPS[s_Step - 1].shooter, IsAround(s_Target) ? "still standing" : "dead", (float)s_Wait / TPS, g_VrvTestDamageHits, g_VrvTestDamage, g_VrvTestDamageOther);
+		if(IsAround(s_Target)) RemoveObject(s_Target);
+		s_Target = 0;
+		s_Rest = 6 * TPS;
+	}
+	if(s_Rest > 0) { --s_Rest; return; }
+	// Only now: a killer gone before its victim's callback is no killer to the engine.
+	if(s_Shooter && IsAround(s_Shooter)) RemoveObject(s_Shooter);
+	if(s_Bay && IsAround(s_Bay)) RemoveObject(s_Bay);
+	s_Shooter = s_Bay = 0;
+	if(s_Step >= 1000) return;
+	if(s_Step >= (int)(sizeof(kSTEPS) / sizeof(kSTEPS[0])))
+	{
+		VrvLog("TEST killfeedteams: done");
+		char signal[512] = ""; size_t size = 0; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		s_Step = 1000;
+		return;
+	}
+	const Step &step = kSTEPS[s_Step++];
+	if(step.colours >= 0 && (s_Step < 2 || kSTEPS[s_Step - 2].colours != step.colours))
+	{
+		char command[48];
+		sprintf_s(command, "game.teamcolors %d", step.colours);
+		IFace_ConsoleCmd(command);
+		VrvLog("TEST killfeedteams: %s", command);
+	}
+	Matrix pm;
+	GetPosition(me, pm);
+	const float length = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+	const Vector f = (length > 0.01f) ? Vector(pm.front.x / length, 0.0f, pm.front.z / length) : Vector(0.0f, 0.0f, 1.0f);
+	const int own = GetLocalPlayerTeamNumber(), enemy = own == 2 ? 1 : 2;
+	const float x = pm.posit.x + f.x * 300.0f, z = pm.posit.z + f.z * 300.0f, x2 = x + f.z * 40.0f, z2 = z - f.x * 40.0f;
+	s_Shooter = BuildObject(step.shooter, step.enemy ? enemy : own, Vector(x, TerrainFindFloor(x, z) + 1.0f, z));
+	s_Target = BuildObject(step.target, step.enemy ? own : enemy, Vector(x2, TerrainFindFloor(x2, z2) + 1.0f, z2));
+	if(!s_Shooter || !s_Target) { VrvLog("TEST killfeedteams: %s or its target was not built", step.shooter); s_Target = 0; return; }
+	if(!strcmp(step.shooter, "ivbomb")) s_Bay = BuildObject("ibbomb", step.enemy ? enemy : own, Vector(x - f.z * 60.0f, TerrainFindFloor(x - f.z * 60.0f, z + f.x * 60.0f) + 1.0f, z + f.x * 60.0f));
+	SetMaxHealth(s_Shooter, 60000); SetCurHealth(s_Shooter, 60000);
+	SetCurHealth(s_Target, 300);
+	SetIndependence(s_Target, 0);
+	Attack(s_Shooter, s_Target, 1);
+	s_Wait = 0;
+	g_VrvTestDamageVictim = s_Target; g_VrvTestDamageOwner = s_Shooter; g_VrvTestDamage = 0.0f; g_VrvTestDamageHits = g_VrvTestDamageOther = g_VrvTestDamageKinds = 0;
+}
+
+static inline void VrvTestNoteDamage(Handle victim, Handle owner, float value)
+{
+	if(!victim || (victim != g_VrvTestDamageVictim)) return;
+	if(owner != g_VrvTestDamageOwner) { ++g_VrvTestDamageOther; return; }
+	g_VrvTestDamage += value;
+	++g_VrvTestDamageHits;
+	for(int i = 0; i < g_VrvTestDamageKinds; ++i)
+		if(fabsf(g_VrvTestDamageValue[i] - value) < 0.5f) { ++g_VrvTestDamageCount[i]; return; }
+	if(g_VrvTestDamageKinds < 8) { g_VrvTestDamageValue[g_VrvTestDamageKinds] = value; g_VrvTestDamageCount[g_VrvTestDamageKinds] = 1; ++g_VrvTestDamageKinds; }
+}
+
+// The mortar rounds of the weapon lab's shooter, as they leave it.
+static inline void VrvTestNoteBullet(Handle shooter, const Matrix &m, const Vector &v, const char *odf)
+{
+	if(!shooter || (shooter != g_VrvTestDamageOwner) || !odf || !strstr(odf, "mortar")) return;
+	const float along = sqrtf(v.x * v.x + v.z * v.z), speed = sqrtf(along * along + v.y * v.y);
+	const Vector front = GetFront(shooter), moving = GetVelocity(shooter);
+	VrvLog("TEST weaponlab: round %s speed %.1f, up %.1f deg, from %.1f m over the ground, shooter's nose %.1f deg, moving %.1f m/s", odf, speed,
+		atan2f(v.y, along) * 57.2958f, m.posit.y - TerrainFindFloor(m.posit.x, m.posit.z), asinf(front.y) * 57.2958f, sqrtf(moving.x * moving.x + moving.z * moving.z));
+}
+
+// VRV_SCENARIO=weaponlab (T-648 probe), on the flat, empty vrv_new_blank.bzn:
+// what an AI craft delivers with each weapon mask. An enemy tank T attacks a
+// scout S of the player's team in front of the player. That map's "player" kind
+// derives from ivtank, which the game makes before VRV's files are mounted, so
+// the tank there is VRV_WEAPON_LAB_SHOOTER=ivtank_vsr, VRV_WEAPON_LAB_SLOT=-1
+// (slot -1: it keeps the mortar it has). Rows of 8 s from
+// VRV_WEAPON_LAB, "mask,distance,speed;...": T is held at the distance (it still
+// turns and aims; a negative distance: it starts there and drives as it likes,
+// as a held one wants to and cannot, past its weapons' reach), S swings across
+// T's line of fire at that peak speed with a period of
+// 10 s, or stands at speed 0; a negative speed is S flying itself between points
+// that far off the line, every 5 s the other one. VRV_WEAPON_LAB_TARGET names
+// another target than fvscout. With VRV_WEAPON_CHOICE_OFF set the lab forces the
+// row's mask every turn; without it the DLL's own choice runs (mask 0 in a row
+// reads the same). VRV.log has per row the masks seen, the ammo spent, T's hits
+// on S by raw damage and how long T's nose was on S.
+static inline void VrvTestWeaponLab(int Turn, int TPS)
+{
+	struct Row { int mask; float distance, speed; int control; };
+	static Row s_Rows[32];
+	static int s_Count = 0;
+	const int length = 8 * TPS;
+	static int s_First = -1;
+	static Handle s_T = 0, s_S = 0;
+	static Vector s_Site(0.0f, 0.0f, 0.0f), s_Along(0.0f, 0.0f, 1.0f);
+	static long s_Ammo = 0, s_Spent = 0;
+	static int s_Drops = 0, s_Masks = 0, s_Aimed = 0, s_Turns = 0;
+	static float s_Fastest = 0.0f, s_NoseLow = 0.0f, s_NoseHigh = 0.0f;
+	if(s_First < 0) s_First = Turn;
+	const int at = Turn - s_First;
+	const int team = GetLocalPlayerTeamNumber();
+	const int enemy = (team == 2) ? 1 : 2;
+	const Handle me = GetPlayerHandle(team);
+	if(!me) return;
+	char off[8] = "";
+	size_t size = 0;
+	const bool forced = (getenv_s(&size, off, sizeof(off), "VRV_WEAPON_CHOICE_OFF") == 0) && off[0];
+	if(at >= 3 * TPS)
+	{
+		// A clean lab: the map's own computers and hover aces shoot at both.
+		static std::vector<Handle> s_All;
+		size_t all = 0;
+		GetAllGameObjectHandles(all, NULL);
+		if(all)
+		{
+			s_All.resize(all);
+			if(GetAllGameObjectHandles(all, &s_All[0]))
+				for(size_t i = 0; i < all; ++i)
+				{
+					const Handle h = s_All[i];
+					if((h == me) || (h == s_T) || (h == s_S) || !IsAround(h) || !IsCraftButNotPerson(h)) continue;
+					char cfg[64] = "";
+					GetObjInfo(h, Get_CFG, cfg);
+					if(strstr(cfg, "recy") || strstr(cfg, "fact") || strstr(cfg, "cons") || strstr(cfg, "bay")) continue;
+					RemoveObject(h);
+				}
+		}
+	}
+	const auto Put = [](Handle h, const Vector &where, const Vector &velocity) {
+		Matrix m;
+		GetPosition(h, m);
+		m.posit = Vector(where.x, TerrainFindFloor(where.x, where.z) + 2.0f, where.z);
+		SetPosition(h, m);
+		SetVelocity(h, velocity);
+	};
+	if(at == 3 * TPS)
+	{
+		char rows[512] = "";
+		if((getenv_s(&size, rows, sizeof(rows), "VRV_WEAPON_LAB") != 0) || !rows[0])
+			strcpy_s(rows, "1,91,0;6,91,0;7,91,0;9,91,0;1,91,25;6,91,25;7,91,25");
+		for(const char *part = rows; part && *part && (s_Count < 32);)
+		{
+			Row r = {};
+			r.control = -1000;
+			if(sscanf_s(part, "%d,%f,%f,%d", &r.mask, &r.distance, &r.speed, &r.control) >= 3) s_Rows[s_Count++] = r;
+			part = strchr(part, ';');
+			if(part) ++part;
+		}
+		// In view: S 110 m ahead of the player, T's line of fire across the view.
+		Matrix pm;
+		GetPosition(me, pm);
+		const float flat = sqrtf(pm.front.x * pm.front.x + pm.front.z * pm.front.z);
+		const Vector ahead = (flat > 0.01f) ? Vector(pm.front.x / flat, 0.0f, pm.front.z / flat) : Vector(0.0f, 0.0f, 1.0f);
+		s_Along = Vector(ahead.z, 0.0f, -ahead.x);
+		s_Site = Vector(pm.posit.x + ahead.x * 110.0f, 0.0f, pm.posit.z + ahead.z * 110.0f);
+		char gun[64] = "";
+		if((getenv_s(&size, gun, sizeof(gun), "VRV_WEAPON_LAB_SHOOTER") != 0) || !gun[0]) strcpy_s(gun, "ivtank");
+		const float startX = s_Site.x - s_Along.x * 120.0f, startZ = s_Site.z - s_Along.z * 120.0f;
+		s_T = BuildObject(gun, enemy, Vector(startX, TerrainFindFloor(startX, startZ) + 2.0f, startZ));
+		// A craft without a mortar of its own gets one in the first free slot it has.
+		if(strcmp(gun, "ivtank") && s_T)
+		{
+			char slot[8] = "";
+			const int at0 = ((getenv_s(&size, slot, sizeof(slot), "VRV_WEAPON_LAB_SLOT") == 0) && slot[0]) ? atoi(slot) : 0;
+			if(at0 >= 0) GiveWeapon(s_T, at0, "gmortar");
+		}
+		char aim[64] = "";
+		if((getenv_s(&size, aim, sizeof(aim), "VRV_WEAPON_LAB_TARGET") != 0) || !aim[0]) strcpy_s(aim, "fvscout");
+		s_S = BuildObject(aim, team, Vector(s_Site.x, TerrainFindFloor(s_Site.x, s_Site.z) + (DoesODFExist(aim) ? 2.0f : 0.0f), s_Site.z));
+		if(s_S) { SetMaxHealth(s_S, 60000); SetCurHealth(s_S, 60000); SetIndependence(s_S, 0); Stop(s_S, 1); }
+		if(s_T) { SetMaxHealth(s_T, 60000); SetCurHealth(s_T, 60000); SetIndependence(s_T, 0); Attack(s_T, s_S, 1); }
+		g_VrvTestDamageVictim = s_S;
+		g_VrvTestDamageOwner = s_T;
+		VrvLog("TEST weaponlab: site %.0f %.0f, T %d, S %d %s, %s, TPS %d, %d rows", s_Site.x, s_Site.z, s_T, s_S, aim, forced ? "forced masks" : "the DLL's choice", TPS, s_Count);
+	}
+	if((at <= 3 * TPS) || !s_T || !s_S || !IsAround(s_T) || !IsAround(s_S)) return;
+	const int stage = (at - 3 * TPS - 1) / length, in = (at - 3 * TPS - 1) % length;
+	if(stage >= s_Count)
+	{
+		VrvLog("TEST weaponlab: done");
+		char signal[512] = ""; FILE *file = nullptr;
+		if((getenv_s(&size, signal, sizeof(signal), "VRV_SIGNAL_DIR") == 0) && signal[0] &&
+			(strcat_s(signal, "\\done.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
+		s_T = 0;
+		return;
+	}
+	const Row &row = s_Rows[stage];
+	const Vector across(s_Along.z, 0.0f, -s_Along.x);
+	if(in == 0)
+	{
+		SetCurAmmo(s_T, GetMaxAmmo(s_T));
+		SetCurHealth(s_S, GetMaxHealth(s_S));
+		s_Ammo = GetCurAmmo(s_T);
+		s_Spent = 0; s_Drops = 0; s_Masks = 0; s_Aimed = 0; s_Turns = 0;
+		g_VrvTestDamage = 0.0f; g_VrvTestDamageHits = 0; g_VrvTestDamageOther = 0; g_VrvTestDamageKinds = 0;
+		char control[16] = "";
+		if(row.control != -1000) sprintf_s(control, "%d", row.control);
+		_putenv_s("VRV_LOB_CONTROL", control);
+	}
+	// S swings on a line across T's fire, T stays where the row puts it. The
+	// first second of a row settles the aim and is not counted.
+	const float w = 2.0f * 3.14159265f / 10.0f, time = (float)in / (float)TPS;
+	const float swing = (row.speed / w) * sinf(w * time), swift = row.speed * cosf(w * time);
+	if(row.speed >= 0.0f)
+	{
+		if(!IsBuilding(s_S)) Put(s_S, Vector(s_Site.x + across.x * swing, 0.0f, s_Site.z + across.z * swing), Vector(across.x * swift, 0.0f, across.z * swift));
+	}
+	else if((in % (5 * TPS)) == 0)
+	{
+		const float side = ((in / (5 * TPS)) % 2) ? row.speed : -row.speed;
+		const float x = s_Site.x + across.x * side, z = s_Site.z + across.z * side;
+		Goto(s_S, Vector(x, TerrainFindFloor(x, z), z), 1);
+	}
+	// A negative distance: T starts there and drives as it likes.
+	if((row.distance > 0.0f) || (in == 0))
+	{
+		const float back = fabsf(row.distance);
+		Put(s_T, Vector(s_Site.x - s_Along.x * back, 0.0f, s_Site.z - s_Along.z * back), Vector(0.0f, 0.0f, 0.0f));
+	}
+	if(forced && row.mask) SetWeaponMask(s_T, row.mask);
+	const long ammo = GetCurAmmo(s_T);
+	if(ammo < s_Ammo) { s_Spent += s_Ammo - ammo; ++s_Drops; }
+	s_Ammo = ammo;
+	const long mask = GetWeaponMask(s_T);
+	if((mask >= 0) && (mask < 32)) s_Masks |= 1 << mask;
+	Vector t, s;
+	GetPosition(s_T, t);
+	GetPosition(s_S, s);
+	const float dx = s.x - t.x, dz = s.z - t.z, distance = sqrtf(dx * dx + dz * dz);
+	const Vector front = GetFront(s_T);
+	const float dot = (distance > 0.01f) ? (front.x * dx + front.z * dz) / distance : 1.0f;
+	if(dot > cosf(10.0f * 3.14159265f / 180.0f)) ++s_Aimed;
+	++s_Turns;
+	{
+		const Vector v = GetVelocity(s_S);
+		s_Fastest = (in == 0) ? 0.0f : s_Fastest;
+		s_Fastest += sqrtf(v.x * v.x + v.z * v.z);
+		const float nose = asinf(front.y) * 57.2958f;
+		if(in == 0) { s_NoseLow = nose; s_NoseHigh = nose; }
+		if(nose < s_NoseLow) s_NoseLow = nose;
+		if(nose > s_NoseHigh) s_NoseHigh = nose;
+	}
+	if(in == length - 1)
+	{
+		char seen[64] = "";
+		for(int m = 0; m < 32; ++m)
+			if(s_Masks & (1 << m)) { char one[8]; sprintf_s(one, "%d ", m); strcat_s(seen, one); }
+		char kinds[96] = "";
+		for(int k = 0; k < g_VrvTestDamageKinds; ++k) { char one[24]; sprintf_s(one, "%dx%.0f ", g_VrvTestDamageCount[k], g_VrvTestDamageValue[k]); strcat_s(kinds, one); }
+		VrvLog("TEST weaponlab: row %d mask %d at %.0f m, S %.0f (mean %.1f m/s): masks %sspent %ld ammo in %d drops, %d hits %.0f damage (%s) others %d, %.0f m, nose on S %d%%, pitch %.1f..%.1f deg, target %d",
+			stage, row.mask, row.distance, row.speed, s_Fastest / (float)(s_Turns > 0 ? s_Turns : 1), seen, s_Spent, s_Drops, g_VrvTestDamageHits, g_VrvTestDamage, kinds, g_VrvTestDamageOther,
+			distance, 100 * s_Aimed / (s_Turns > 0 ? s_Turns : 1), s_NoseLow, s_NoseHigh, GetTarget(s_T));
+	}
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "killfeedicons") && !IsNetworkOn() && TPS > 0) {
+			VrvTestKillfeedIcons(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "killfeedpacks") && !IsNetworkOn() && TPS > 0) {
+			VrvTestKillfeedPacks(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "killfeedteams") && !IsNetworkOn() && TPS > 0) {
+			VrvTestKillfeedTeams(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "weaponlab") && !IsNetworkOn() && TPS > 0) {
+			VrvTestWeaponLab(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "weapons") && !IsNetworkOn() && TPS > 0) {
+			VrvTestWeapons(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "weaponfx") && !IsNetworkOn() && TPS > 0) {
+			VrvTestWeaponFx(Turn, TPS);
+			return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "autotarget") && !IsNetworkOn() && TPS > 0) {
 			VrvTestAutoTarget(Turn, TPS);
 			return;
@@ -1236,6 +2167,26 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "doppler") && !IsNetworkOn() && (TPS > 0)) {
 			VrvTestDoppler(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "campodwatch") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestCamPodWatch(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "campodlab") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestCamPodLab(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "damagecues") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestDamageCues(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "autobuildopen") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestAutoBuildOpen(Turn, TPS);
+			return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "radarline") && !IsNetworkOn() && (TPS > 0)) {
+			VrvTestRadarLine(Turn, TPS);
 			return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "suck") && !IsNetworkOn() && (TPS > 0)) {

@@ -389,9 +389,10 @@ void SetStatus(const std::string &text);
 bool ApplyGridDensity(State &s)
 {
 	const int density=static_cast<int>(ValueOf(s.mine,LineOf("radar.grid.density")));
-	const bool ok=vrv::radargrid::renderer.Set(density);
-	s.gridError=ok?"":"Grid density unavailable; saved selection was not applied.";
-	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d",density);
+	const bool airLine=ValueOf(s.mine,LineOf("radar.air.line"))!=0;
+	const bool ok=vrv::radargrid::renderer.Apply(density,airLine);
+	s.gridError=ok?"":"Radar grid unavailable; saved selection was not applied.";
+	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d, airborne line %d",density,airLine?1:0);
 	return ok;
 }
 // Read the original sprite from the selected preset, never from our own
@@ -730,7 +731,9 @@ void Press(State &s, int line, int button)
 		const bool saved=Store(s.mine);
 		const bool applied=ApplyGridDensity(s);
 		Remake(s);
-		status=!applied?s.gridError:!saved?"Grid density changed; VRV-prefs.txt could not be saved.":
+		const bool densityRow=!strcmp(l.key,"radar.grid.density");
+		status=!applied?s.gridError:!saved?(densityRow?"Grid density changed; VRV-prefs.txt could not be saved.":"Airborne line changed; VRV-prefs.txt could not be saved."):
+			!densityRow?"Airborne line saved; it shows while you are in the air.":
 			vrv::radargrid::renderer.Effective()!=static_cast<int>(ValueOf(s.mine,line))?
 			"Grid density saved; this radar range uses the standard grid.":"Grid density applied and saved; radar range and blips unchanged.";
 	}

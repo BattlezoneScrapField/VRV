@@ -139,12 +139,15 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $written = 0
 $seen = @{}
 $mapIds = @{}
+# Maps the owner took out of VRV's lists (T-657); VSR's item still has its own copy.
+$removedMaps = @('vsrterrace2')
 
 foreach ($root in $Source) {
 	if (-not (Test-Path -LiteralPath $root)) { continue }
 	foreach ($bzn in Get-ChildItem -LiteralPath $root -Recurse -Filter *.bzn -File) {
 		$base = [System.IO.Path]::GetFileNameWithoutExtension($bzn.Name)
 		if ($base -like "*_vrv") { continue }
+		if ($removedMaps -contains $base.ToLowerInvariant()) { continue }
 		$inf = Join-Path $bzn.DirectoryName "$base.inf"
 		if (-not (Test-Path -LiteralPath $inf)) { continue }
 		$infLines = Get-Content -LiteralPath $inf

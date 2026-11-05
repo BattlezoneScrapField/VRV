@@ -1,0 +1,20 @@
+#pragma once
+// Engine side of WeaponChoice.h (T-648): once a second, in the lockstep
+// world, every computer-driven craft gets the weapon mask that suits its
+// current target. CpuDirector::Execute calls it.
+#include <ScriptUtils.h>
+
+namespace vrv { namespace weaponchoice {
+
+// The hardpoints a craft may fire at most (bit 0 = hardpoint 1), on top of
+// its ODF weaponMask: AiDispatch::WeaponCap gives a computer team's
+// difficulty, everyone else gets all five.
+typedef int (*CapFn)(void *Context, Handle h);
+
+void Update(CapFn Cap, void *Context);
+
+// Every turn: the craft whose target stands lob their mortar (WantLob), all
+// together at kLOB_CYCLE of the director's turn count, so nothing is kept.
+void Lob(int Turn, int TPS, CapFn Cap, void *Context);
+
+} } // namespace vrv::weaponchoice

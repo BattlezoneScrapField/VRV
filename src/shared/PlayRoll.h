@@ -585,12 +585,12 @@ inline std::string PoolMapsFile(int slot, const std::vector<std::string> &pool, 
 	return out + "}\r\n";
 }
 
-// Where Play Presets shows the last PLAY NOW map ("Same as last" plays it):
-// the free rows under Last seed, lined up with the slot's labels, in the
-// shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
-static const int kLAST_MAP_X = 15, kLAST_MAP_Y = 195, kLAST_MAP_W = 460, kLAST_MAP_H = 32;
+// Where Play Presets shows the last PLAY NOW map, whatever the slot's Map setting
+// (T-659; "Same as last" plays it): the free rows under Last seed, lined up with the
+// slot's labels, in the shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
+static const int kLAST_MAP_X = 0, kLAST_MAP_Y = 190, kLAST_MAP_W = 460, kLAST_MAP_H = 56;
 // That row (vrv_last_map.cfg), a root window the Play Presets page activates:
-// a small preview and the Instant Action name of the map, or that there is
+// a small preview with the Instant Action name of the map under it, or that there is
 // none yet.
 inline std::string LastMapFile(const std::vector<MapEntry> &maps, const std::string &lastMap)
 {
@@ -600,17 +600,17 @@ inline std::string LastMapFile(const std::vector<MapEntry> &maps, const std::str
 		kLAST_MAP_X, kLAST_MAP_Y, kLAST_MAP_W, kLAST_MAP_H);
 	out += head;
 	out += "\tStyle(\"TRANSPARENT\", \"INERT\");\r\n";
-	out += "\tCreateControl(\"Title\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 10);\r\n\t\tSize(110, 12);\r\n"
+	out += "\tCreateControl(\"Title\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 2);\r\n\t\tSize(110, 12);\r\n"
 		"\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"SMALL\");\r\n\t\tJustifyText(\"LEFT\");\r\n\t\tText(\"Last map:\");\r\n\t}\r\n";
 	const MapEntry *m = SafeMapFile(lastMap) ? FindMap(maps, lastMap) : nullptr;
 	const std::string preview = m ? m->preview : std::string();
 	bool picture = preview.size() > 4 && preview.size() < 64;
 	for(char c : preview) if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) picture = false;
 	if(picture)
-		out += "\tCreateControl(\"Preview\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"WHITE\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(115, 0);\r\n\t\tSize(32, 32);\r\n\t\tImage(\"" + preview + "\");\r\n\t}\r\n";
-	const std::string text = SafeMapFile(lastMap) ? ShownName(maps, lastMap) + "  (Map: Same as last plays it)" : std::string("none yet: PLAY NOW sets it");
+		out += "\tCreateControl(\"Preview\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"WHITE\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(115, 0);\r\n\t\tSize(40, 40);\r\n\t\tImage(\"" + preview + "\");\r\n\t}\r\n";
+	const std::string text = SafeMapFile(lastMap) ? ShownName(maps, lastMap) : std::string("none yet: PLAY NOW sets it");
 	out += "\tCreateControl(\"Name\", \"STATIC\")\r\n\t{\r\n\t\tColorGroup(\"VRVTEXT\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n";
-	out += std::string("\t\tPosition(") + (picture ? "155" : "115") + ", 11);\r\n\t\tSize(300, 12);\r\n\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"TINY\");\r\n\t\tJustifyText(\"LEFT\");\r\n";
+	out += std::string("\t\tPosition(115, ") + (picture ? "42" : "3") + ");\r\n\t\tSize(300, 12);\r\n\t\tStyle(\"TRANSPARENT\");\r\n\t\tFont(\"TINY\");\r\n\t\tJustifyText(\"LEFT\");\r\n";
 	out += "\t\tText(\"" + text + "\");\r\n\t}\r\n";
 	return out + "}\r\n";
 }

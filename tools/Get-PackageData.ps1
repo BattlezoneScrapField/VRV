@@ -89,6 +89,7 @@ if ($OwnedMaps) {
 $relativePaths = @(
 	'VRV.cfg',
 	'Data/Config/Shell/vrv_shell_prefs.cfg',
+	'Data/Config/Escape/vrv_campod.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',
 	'Data/Config/Escape/vrv_escape_heal.cfg',
 	'Data/Config/Escape/vrv_escape_orders.cfg',
@@ -147,6 +148,7 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_maps_vars.cfg',
 	'Data/Config/Shell/vrv_menu_guard.cfg',
 	'Data/Config/Shell/vrv_autostart.cfg',
+	'Data/Config/Shell/vrv_shell_keys.cfg', # the menu keys' focus and frame (T-658)
 	'Data/Config/Shell/vrv_playnow_roll.cfg',
 	'Data/Config/Shell/vrv_mpinow_roll.cfg',
 	'Data/Config/Editor/bzeditor_enter.cfg',
@@ -161,6 +163,10 @@ $relativePaths = @(
 	'Data/Templates/vrv_new_blank.sky',
 	'Data/Templates/vrv_new_blank.wat'
 ) + @('presets', 'mpinow', 'newmap', 'mymaps', 'repair', 'editor', 'hotkeys', 'paths' | ForEach-Object { "Data/Config/Shell/vrv_help_$_.txt" }) + @(2..14 | ForEach-Object { "Data/Config/Shell/bzshell_instant_xo_VRVffa$_.cfg" }) + @(
+	# The menu keys (New-ShellKeys.py, T-658): focus states, layouts, presses;
+	# the package adds the Instant Action list's steps (vrv_kb_map_N.cfg).
+	Get-ChildItem -LiteralPath (Join-Path $root 'Data/Config/Shell/Keys') -File -Force | Where-Object { $_.Name -cmatch '^vrv_kb_[a-z0-9_]+\.cfg$' } |
+		Sort-Object Name | ForEach-Object { "Data/Config/Shell/Keys/$($_.Name)" }
 	# The preset pages' views (New-MainMenu.ps1 PresetViewFiles, T-487).
 	1..10 | ForEach-Object {
 		$s = $_

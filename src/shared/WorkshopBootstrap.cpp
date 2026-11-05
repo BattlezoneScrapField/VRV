@@ -16,6 +16,7 @@
 #include "RuntimeData.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
+#include "WeaponFx.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
@@ -754,9 +755,12 @@ bool PrepareWorkshopRuntimeData()
         if(activeRuntimeSession) activeRuntimeSession->RemoveFilesOnRelease();
         activeRuntimeSession.reset();
         std::map<std::string,std::string> projected;
+        // Every ODF the game has, for the weapon effects after the death effects.
+        std::map<std::string,std::string> sourceOdfs;
         size_t total=0;
         if(DoesFileExist("vrv_ai_policy.ini")) {
-            const auto originals=CurrentAiOriginals();
+            sourceOdfs=CurrentAiOriginals();
+            const auto& originals=sourceOdfs;
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
@@ -819,6 +823,24 @@ bool PrepareWorkshopRuntimeData()
         const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
         for(const auto& file:deaths) if(!projected.emplace(file).second) throw std::runtime_error("death effect collision");
         VrvLog("Native death effects: %d explosion(s) with bouncing ship bits",static_cast<int>(deaths.size()));
+        // Weapon effects nearer BZ2: bigger flashes, trails and hits, embers off craft (WeaponFx.h, T-661).
+        if(!sourceOdfs.empty()) {
+            bool weaponFx=true;
+#ifdef VRV_TEST_HOOKS
+            // Before/after captures from one test build (T-661).
+            char off[8]="";size_t offSize=0;
+            if(getenv_s(&offSize,off,sizeof(off),"VRV_WEAPON_FX_OFF")==0 && offSize>1) weaponFx=false;
+#endif
+            // Only looks: an ODF it cannot read leaves the game's own effects, never the rest of the projection.
+            try {
+                const int weapons=weaponFx ? vrv::runtime::weaponfx::ProjectWeaponFx(sourceOdfs,projected,
+                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); }) : 0;
+                VrvLog("Native weapon effects: %d weapon, ordnance and explosion file(s)%s",weapons,weaponFx ? "" : " (off for a test)");
+            } catch(const std::exception& error) {
+                VrvLog("Native weapon effects: the game's own (%s)",error.what());
+            }
+            lap("weaponfx");
+        }
         std::map<std::string,std::string> aips;
         for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
         auto layouts=vrv::layout::ProjectAips(aips);

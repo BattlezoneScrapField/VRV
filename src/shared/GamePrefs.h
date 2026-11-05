@@ -228,6 +228,7 @@ static const Line kLINES[] = {
 	{ "Saturation %", "radar.lines.sat", kNUMBER, kRADAR, 8, 0, 3, SET_PERCENT, 0, 100, 100 },
 	{ "Light %", "radar.lines.light", kNUMBER, kRADAR, 8, 0, 4, SET_PERCENT, 0, 100, 100 },
 	{ "Grid density", "radar.grid.density", kCHOICE, kRADAR_GRID, 8, 0, 5, SET_RADAR_DENSITY, 0, 2, 1 },
+	{ "Airborne line", "radar.air.line", kSWITCH, kRADAR_GRID, 8, 0, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Preset", "radar.sprite.style", kCHOICE, kRADAR, 8, 1, 0, SET_RADAR_STYLE, 0, 6, 0 },
 	{ "Mode", "radar.sprite.mode", kCHOICE, kRADAR, 8, 1, 1, SET_RADAR_MODE, 0, 2, 0 },
 	{ "Hue", "radar.sprite.hue", kNUMBER, kRADAR, 8, 1, 2, SET_HUE, 0, 359, 0 },
@@ -1211,6 +1212,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"radar.sprite.sat", "Full sprite saturation. Zero is grey; 100% keeps the original saturation in Hue mode. Requires a game restart."},
 	{"radar.sprite.light", "Full sprite brightness, from black at 0% to the original at 100%. Requires a game restart."},
 	{"radar.grid.density", "Terrain grid line density: Sparse 50%, Standard 100%, Dense 200%. Applies live; radar range and blips stay unchanged. Very large ranges use the standard grid."},
+	{"radar.air.line", "While you are in the air, a line on the radar from you straight down to the ground, in the radar's line colour. Applies live. Off draws nothing."},
 	{"colour.preset", "Apply a complete HUD palette. Individual HUD-part switches stay as you chose them."},
 	{"colour.mode", "Shift rotates existing hues; One hue recolours every enabled HUD part with the selected Hue."},
 	{"colour.hue", "Colour-wheel angle in degrees. Shift adds this angle; One hue uses it as the final colour."},
@@ -1386,16 +1388,22 @@ static inline std::string HotkeyGuideCfg() {
     return out+"}\n";
 }
 // Shared subpanel geometry is also its input map, including the empty gaps.
-// T-649: a row of the Announcer and Killfeed editors has eight buttons,
-// -50 -10 -5 - + +5 +10 +50. The single - and + use the row's own step (a
-// choice, a switch, 0.25 s); the six others add their amount in the number's
-// own units (clamped) and are shown only on rows that hold a number.
+// T-649, T-609: a row of the Announcer and Killfeed editors has ten buttons,
+// -100 -50 -10 -5 - + +5 +10 +50 +100. The single - and + use the row's own step
+// (1 on a count, a choice, a switch, 0.25 s); the eight others add their amount in
+// the number's own units (clamped) and are shown only on rows that hold a number.
+// The two outer ones are wider: "+100" does not fit a button of 26. The row ends
+// at the panel's right edge, 820.
 static const int kEDITOR_TOP=28,kEDITOR_PITCH=18;
-static const int kEDITOR_STEP_X=596,kEDITOR_STEP_PITCH=28,kEDITOR_STEP_W=26,kEDITOR_STEPS=6;
-static const int kEDITOR_MINUS=kEDITOR_STEP_X+3*kEDITOR_STEP_PITCH,kEDITOR_PLUS=kEDITOR_STEP_X+4*kEDITOR_STEP_PITCH;
-static const int kEDITOR_STEP[kEDITOR_STEPS]={-50,-10,-5,5,10,50};
-static const char *const kEDITOR_STEP_TEXT[kEDITOR_STEPS]={"-50","-10","-5","+5","+10","+50"};
-static inline int EditorStepX(int k){return kEDITOR_STEP_X+(k<3?k:k+2)*kEDITOR_STEP_PITCH;}
+static const int kEDITOR_STEP_X=534,kEDITOR_STEP_PITCH=28,kEDITOR_STEP_W=26,kEDITOR_STEP_WIDE=30,kEDITOR_STEPS=8;
+static const int kEDITOR_INNER_X=kEDITOR_STEP_X+kEDITOR_STEP_WIDE+2;
+static const int kEDITOR_MINUS=kEDITOR_INNER_X+3*kEDITOR_STEP_PITCH,kEDITOR_PLUS=kEDITOR_INNER_X+4*kEDITOR_STEP_PITCH;
+static const int kEDITOR_STEP[kEDITOR_STEPS]={-100,-50,-10,-5,5,10,50,100};
+static const char *const kEDITOR_STEP_TEXT[kEDITOR_STEPS]={"-100","-50","-10","-5","+5","+10","+50","+100"};
+static inline int EditorStepX(int k){return k==0?kEDITOR_STEP_X:kEDITOR_INNER_X+(k<4?k-1:k+1)*kEDITOR_STEP_PITCH;}
+static inline int EditorStepW(int k){return k==0||k==kEDITOR_STEPS-1?kEDITOR_STEP_WIDE:kEDITOR_STEP_W;}
+// What the row's name and value may take, left of the buttons.
+static const int kEDITOR_TEXT_RIGHT=kEDITOR_STEP_X-5;
 static inline int EditorStepCode(int row,int k){return 200+row*kEDITOR_STEPS+k;}
 // A big step button's row and amount; false for every other code.
 static inline bool EditorStep(int code,int rows,int &row,int &delta) {
@@ -1412,7 +1420,7 @@ static inline std::vector<Box> EditorButtons(int rows,int sections,int minus=kED
 	for(int i=0;i<rows;++i) {
 		out.push_back({minus,kEDITOR_TOP+i*kEDITOR_PITCH,width,kBUTTON_H,100+i*2});
 		out.push_back({plus,kEDITOR_TOP+i*kEDITOR_PITCH,width,kBUTTON_H,101+i*2});
-		if(steps) for(int k=0;k<kEDITOR_STEPS;++k) out.push_back({EditorStepX(k),kEDITOR_TOP+i*kEDITOR_PITCH,kEDITOR_STEP_W,kBUTTON_H,EditorStepCode(i,k)});
+		if(steps) for(int k=0;k<kEDITOR_STEPS;++k) out.push_back({EditorStepX(k),kEDITOR_TOP+i*kEDITOR_PITCH,EditorStepW(k),kBUTTON_H,EditorStepCode(i,k)});
 	}
 	out.push_back({0,hudtune::kSLOT_Y,190,kBUTTON_H,2});
 	out.push_back({194,hudtune::kSLOT_Y,230,kBUTTON_H,3});
@@ -1424,16 +1432,16 @@ static inline int EditorHit(const std::vector<Box> &buttons,float x,float y) {
 	for(const auto &b:buttons) if(x>=b.x && x<b.x+b.w && y>=b.y && y<b.y+b.h) return b.code;
 	return 0;
 }
-// The Announcer and Killfeed editors' buttons: every row's eight.
+// The Announcer and Killfeed editors' buttons: every row's ten.
 static inline std::vector<Box> EditorStepButtons(int rows,int sections) {
 	return EditorButtons(rows,sections,kEDITOR_MINUS,kEDITOR_PLUS,kEDITOR_STEP_W,true);
 }
-// One row's eight buttons (Minus<n>, Plus<n>, Step<code>), pressing pressVar.
+// One row's ten buttons (Minus<n>, Plus<n>, Step<code>), pressing pressVar.
 static inline std::string EditorRowCfg(int row,const char *pressVar) {
 	const int y=kEDITOR_TOP+row*kEDITOR_PITCH;const auto n=std::to_string(row);
 	const auto press=[&](int code){return "Cmd(\""+std::string(pressVar)+" "+std::to_string(code)+"\");";};
 	std::string out=ButtonCfg("Minus"+n,kEDITOR_MINUS,y,kEDITOR_STEP_W,"-",press(100+row*2))+ButtonCfg("Plus"+n,kEDITOR_PLUS,y,kEDITOR_STEP_W,"+",press(101+row*2));
-	for(int k=0;k<kEDITOR_STEPS;++k){const int code=EditorStepCode(row,k);out+=ButtonCfg("Step"+std::to_string(code),EditorStepX(k),y,kEDITOR_STEP_W,kEDITOR_STEP_TEXT[k],press(code));}
+	for(int k=0;k<kEDITOR_STEPS;++k){const int code=EditorStepCode(row,k);out+=ButtonCfg("Step"+std::to_string(code),EditorStepX(k),y,EditorStepW(k),kEDITOR_STEP_TEXT[k],press(code));}
 	return out;
 }
 // The value a big step leaves: the number plus the amount, inside its range.
@@ -1520,10 +1528,11 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		if(page == 1) out += ButtonCfg("FontTool", 280, 226, 240, "Fonts >>", PressCmd(52005), 0, nullptr, fontButton);
 		if(page == 8) out += StaticCfg("RadarWhen",kCOLUMN_X,198,406,12,"Lines and grid: live. Sprite/background: restart game.",nullptr,"LEFT");
 		if(page == 8) {
-			out += StaticCfg("RadarLineTitle",0,248,128,12,"Line/grid preview",nullptr,"RIGHT");
-			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X,248,128,12,"Texture preview",nullptr,"RIGHT");
-			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",160,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
-			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",574,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
+			// Beside the Airborne line row, which ends at x 236.
+			out += StaticCfg("RadarLineTitle",124,248,128,12,"Line/grid preview",nullptr,"RIGHT");
+			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X+124,248,128,12,"Texture preview",nullptr,"RIGHT");
+			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
+			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",kCOLUMN_X+260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
 		}
 		out += "\t}\r\n";
 	}
@@ -1613,7 +1622,7 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
 		"as a mission starts, before VRV. Brightness is the backgrounds' (text keeps its own); Mode One hue gives every colour the Hue.",
-		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>), with a preview of the colours; Page Up/Down the pages." },
+		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>), with a preview of the colours; Page Up/Down the pages. Fonts: in play, HUD colours > Fonts >>." },
 	{ "The next mission takes these into your profile: team colours and the view at once; the view only pulls in, never past the map's own.",
 		"Team A, Team B and Mixed colours are read as the game starts: from the start after that mission (the profile's addon\\LocalPrefs.ini).",
 		"The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages." },

@@ -12,6 +12,30 @@ constexpr size_t GridBytes=1575,PageBytes=4096,ConstantsOffset=2048;
 constexpr DWORD ScaleRva=0x51acb0,InverseRva=0x51ace4,RadiusRva=0x48ed54;
 constexpr unsigned OriginalDigest=0x381bbec5;
 enum Density { Sparse=0,Standard=1,Dense=2 };
+// The airborne line is drawn the way the grid draws its lines. VerifiedGrid's
+// digest covers every call and global below, since the grid body names them all.
+constexpr DWORD CentreRva=0x825dd4,ViewScaleRva=0x48ed50;
+constexpr DWORD RedRva=0x48b354,GreenRva=0x45d5dd,BlueRva=0x45d5dc;
+constexpr DWORD LineEffectRva=0x5fc09c,LineFlagsRva=0x5fc304,LineMaskRva=0x4661c4;
+constexpr DWORD ColourRva=0xe881,VertexRoomRva=0x2c73f0,IndexRoomRva=0x2cd580;
+constexpr DWORD VerticesRva=0x2c7680,UnlockVerticesRva=0x2c76c0,IndicesRva=0x2cdcc0,UnlockIndicesRva=0x2cde60;
+constexpr DWORD AllocateRva=0x32df68,ConstructRva=0x2c9290,RangeRva=0x2c93e0,FinishRva=0x2c9500,HeightRva=0x27254d;
+// Hover craft ride about two metres up and slopes pass under them: this much
+// clear air under the player is what counts as airborne.
+constexpr float kAirborneMetres=4.0f;
+// The radar is a tilted disc: on screen a line straight down leaves it at about
+// 0.36 of the range (rim 0.357 as high as wide, seen in the game at 400 m up).
+constexpr float kLineReach=0.33f;
+struct LineVertex {float x,y,z,r,g,b,a;};
+static_assert(sizeof(LineVertex)==28,"the grid's vertex layout");
+inline bool Airborne(float height,float ground) {
+    return std::isfinite(height)&&std::isfinite(ground)&&height-ground>=kAirborneMetres;
+}
+// The line's foot: the ground, or the rim of the disc when the ground is further
+// down than the disc can show.
+inline float LineFoot(float height,float ground,float radius) {
+    return std::isfinite(radius)&&radius>0&&height-ground>radius*kLineReach?height-radius*kLineReach:ground;
+}
 inline int Normalize(int value) {return value>=Sparse&&value<=Dense?value:Standard;}
 inline float Ratio(int value) {return value==Sparse?0.5f:value==Dense?2.0f:1.0f;}
 inline bool Scales(float step,float inverse) {
@@ -53,6 +77,88 @@ inline unsigned Digest(const unsigned char* body,unsigned imageBase) {
         } else hash=(hash^body[i++])*16777619U;
     }
     return hash;
+}
+inline float GroundHeight(const unsigned char* image,int x,int z) {
+    const void* function=image+HeightRva;float height=0;
+    __asm {
+        mov ecx,x
+        mov edx,z
+        call function
+        movss height,xmm0
+    }
+    return height;
+}
+inline LineVertex* LineVertices(const unsigned char* image,int* first,int* handle) {
+    const void* function=image+VerticesRva;LineVertex* result=nullptr;
+    __asm {
+        push 0
+        mov eax,handle
+        push eax
+        mov eax,first
+        push eax
+        push 7
+        mov edx,28
+        mov ecx,2
+        call function
+        add esp,16
+        mov result,eax
+    }
+    return result;
+}
+inline std::uint16_t* LineIndices(const unsigned char* image,int* first,int* handle) {
+    const void* function=image+IndicesRva;std::uint16_t* result=nullptr;
+    __asm {
+        mov eax,handle
+        push eax
+        mov edx,first
+        mov ecx,2
+        call function
+        add esp,4
+        mov result,eax
+    }
+    return result;
+}
+// A line straight down from the player, in the radar's own colour at full
+// strength, under the matrix the grid uses (metres here, so scale s on all axes).
+inline bool SubmitAirLine(unsigned char* image,float cellsPerMetre) {
+    using VertexRoom=bool(__fastcall*)(int);
+    using Unlock=void(__fastcall*)(int);
+    const auto* centre=reinterpret_cast<const float*>(image+CentreRva);
+    const float scale=*reinterpret_cast<const float*>(image+ViewScaleRva);
+    const float radius=*reinterpret_cast<const float*>(image+RadiusRva);
+    if(!std::isfinite(centre[0])||!std::isfinite(centre[1])||!std::isfinite(centre[2])||!std::isfinite(scale)||scale<=0) return false;
+    const float ground=GroundHeight(image,static_cast<int>(std::floor(centre[0]*cellsPerMetre+0.5f)),
+        static_cast<int>(std::floor(centre[2]*cellsPerMetre+0.5f)));
+    if(!Airborne(centre[1],ground)) return false;
+    if(!reinterpret_cast<VertexRoom>(image+VertexRoomRva)(2)||!reinterpret_cast<VertexRoom>(image+IndexRoomRva)(2)) return false;
+    int firstVertex=0,vertexBuffer=0,firstIndex=0,indexBuffer=0;
+    auto* vertices=LineVertices(image,&firstVertex,&vertexBuffer);
+    if(!vertices||!vertexBuffer) return false;
+    float colour[4]={};
+    const unsigned packed=0xff000000U|(static_cast<unsigned>(image[RedRva])<<16)|(static_cast<unsigned>(image[GreenRva])<<8)|image[BlueRva];
+    reinterpret_cast<void(__thiscall*)(float*,unsigned)>(image+ColourRva)(colour,packed);
+    vertices[0]={centre[0],centre[1],centre[2],colour[0],colour[1],colour[2],colour[3]};
+    vertices[1]={centre[0],LineFoot(centre[1],ground,radius),centre[2],colour[0],colour[1],colour[2],colour[3]};
+    reinterpret_cast<Unlock>(image+UnlockVerticesRva)(vertexBuffer);
+    auto* indices=LineIndices(image,&firstIndex,&indexBuffer);
+    if(!indices||!indexBuffer) return false;
+    indices[0]=0;indices[1]=1;
+    reinterpret_cast<Unlock>(image+UnlockIndicesRva)(indexBuffer);
+    // The allocator returns with RET 4.
+    auto* item=static_cast<unsigned char*>(reinterpret_cast<void*(__stdcall*)(unsigned)>(image+AllocateRva)(0x140));
+    if(!item) return false;
+    item=static_cast<unsigned char*>(reinterpret_cast<void*(__thiscall*)(void*)>(image+ConstructRva)(item));
+    if(!item) return false;
+    *reinterpret_cast<unsigned*>(item+0x24)=0;
+    *reinterpret_cast<unsigned*>(item+0xac)=*reinterpret_cast<const unsigned*>(image+LineEffectRva);
+    item[0x20]=1;
+    *reinterpret_cast<unsigned*>(item+0x110)=(*reinterpret_cast<const unsigned*>(image+LineFlagsRva)|0x8065281cU)&*reinterpret_cast<const unsigned*>(image+LineMaskRva);
+    const float matrix[16]={scale,0,0,0, 0,scale,0,0, 0,0,scale,0, -centre[0]*scale,-centre[1]*scale,-centre[2]*scale,1};
+    std::memcpy(item+0xd0,matrix,sizeof(matrix));
+    // The native call takes the item a second time, in a slot it ignores.
+    reinterpret_cast<void(__thiscall*)(void*,int,int,int,void*,int,int,int)>(image+RangeRva)(item,vertexBuffer,indexBuffer,firstVertex,item,2,firstIndex,1);
+    reinterpret_cast<void(__thiscall*)(void*)>(image+FinishRva)(item);
+    return true;
 }
 inline unsigned char* VerifiedGrid(HMODULE module) {
     auto* image=messages::VerifiedImage(module);
@@ -111,7 +217,7 @@ class Adapter {
     unsigned char* image_=nullptr;
     unsigned char* copies_=nullptr;
     unsigned char original_[5]={},patch_[5]={};
-    volatile LONG density_=Standard,limited_=0;
+    volatile LONG density_=Standard,limited_=0,airLine_=0;
     float inverse_=0;
     static void __cdecl Draw() {
         Adapter* self=active_;
@@ -124,6 +230,7 @@ class Adapter {
         const auto* selected=density==Standard?self->image_+GridRva:
             self->copies_+(density==Dense?PageBytes:0);
         reinterpret_cast<Render>(const_cast<unsigned char*>(selected))();
+        if(self->airLine_) SubmitAirLine(self->image_,self->inverse_*16.0f);
     }
     void ReleaseCopies() {if(copies_){VirtualFree(copies_,0,MEM_RELEASE);copies_=nullptr;}}
 public:
@@ -134,20 +241,23 @@ public:
     bool Installed() const {return image_!=nullptr;}
     bool Limited() const {return limited_!=0;}
     int Selected() const {return static_cast<int>(density_);}
+    bool AirLine() const {return airLine_!=0;}
     int Effective() const {
         const int density=Normalize(Selected());
         if(!image_||density==Standard) return Standard;
         const auto* radius=reinterpret_cast<const float*>(image_+RadiusRva);
         return messages::Readable(radius,4)&&Fits(*radius,inverse_,density)?density:Standard;
     }
-    bool Set(int density,HMODULE module=GetModuleHandleW(nullptr)) {
+    bool Set(int density,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(density,AirLine(),module);}
+    bool SetAirLine(bool on,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(Selected(),on,module);}
+    bool Apply(int density,bool airLine,HMODULE module=GetModuleHandleW(nullptr)) {
         if(density!=Normalize(density)) return false;
         if(image_) {
             if(reinterpret_cast<HMODULE>(image_)!=module||!messages::Readable(image_+CallRva,5)||
                std::memcmp(image_+CallRva,patch_,5)) return false;
-            InterlockedExchange(&density_,density);InterlockedExchange(&limited_,0);return true;
+            InterlockedExchange(&density_,density);InterlockedExchange(&limited_,0);InterlockedExchange(&airLine_,airLine?1:0);return true;
         }
-        if(density==Standard) {density_=Standard;return true;}
+        if(density==Standard&&!airLine) {density_=Standard;airLine_=0;return true;}
         if(active_&&active_!=this) return false;
         auto* image=VerifiedGrid(module);
         if(!image||!messages::Readable(image+ScaleRva,4)||!messages::Readable(image+InverseRva,4)) return false;
@@ -174,7 +284,7 @@ public:
         Word(patch_+1,Address(reinterpret_cast<const void*>(&Draw))-Address(call+5));
         DWORD protection=0;
         if(!VirtualProtect(call,5,PAGE_EXECUTE_READWRITE,&protection)) {VirtualFree(copies,0,MEM_RELEASE);return false;}
-        image_=image;copies_=copies;inverse_=inverse;density_=density;limited_=0;active_=this;
+        image_=image;copies_=copies;inverse_=inverse;density_=density;limited_=0;airLine_=airLine?1:0;active_=this;
         std::memcpy(call,patch_,5);
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
@@ -191,7 +301,7 @@ public:
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
         if(!flushed||!restored) return false;
-        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;inverse_=0;ReleaseCopies();
+        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;inverse_=0;ReleaseCopies();
         return true;
     }
 };

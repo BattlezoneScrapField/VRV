@@ -1,4 +1,5 @@
 #include "UnitOrders.h"
+#include "AutoBuildOpening.h"
 #include "NativeJet.h"
 #include "EngineJet.h"
 #include "EnginePhysics.h"
@@ -4645,6 +4646,31 @@ bool UnitOrders::HasLiveScavenger(int Team) const
 	return false;
 }
 
+// Scavengers of the team on the map, and the extractors they deployed into.
+int UnitOrders::CountScavengers(int Team) const
+{
+	static std::vector<Handle> handles;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, NULL);
+	if(count == 0)
+		return 0;
+	handles.resize(count);
+	if(!GetAllGameObjectHandles(count, &handles[0]))
+		return 0;
+	int found = 0;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = handles[i];
+		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurHealth(h) <= 0))
+			continue;
+		char objClass[64] = "";
+		GetObjInfo(h, Get_GOClass, objClass);
+		if(IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH") || IsClass(objClass, "CLASS_EXTRACTOR"))
+			++found;
+	}
+	return found;
+}
+
 bool UnitOrders::HasSquadSpace(int Team) const
 {
 	static std::vector<Handle> handles;
@@ -4827,49 +4853,62 @@ void UnitOrders::AutoBuildStep(int TPS)
 		break;
 	}
 
-	// Whenever AutoBuild is enabled and the commander has zero live scavengers,
-	// ensure the recycler builds at least one scavenger immediately once its
-	// scrap cost is met (without waiting for full scrap cap).
 	if(!HasSquadSpace(team))
 		return;
-	if((m_Build.producer != AUTOBUILD_OFF) && !HasLiveScavenger(team) && !full)
+	// With AutoBuild at Cap on, scavengers come before any capped unit: two at the
+	// opening (AutoBuildOpening.h), and later one whenever none is left. Otherwise the
+	// capped unit spends full scrap and nothing can bring more (T-660).
+	if(m_Build.producer != AUTOBUILD_OFF)
 	{
 		const Handle recy = BuildProducer(team, AUTOBUILD_RECYCLER);
-		if((recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && !IsBusy(recy) &&
-			(GetCurrentCommand(recy) == CMD_NONE) && !AnySelected(team))
-		{
-			char rcfg[64] = "";
+		const char *scavenger = NULL;
+		int scavengerCost = 0;
+		char rcfg[64] = "";
+		if(recy != 0)
 			GetObjInfo(recy, Get_CFG, rcfg);
-			const CachedODFInfo *recyInfo = GetCachedODFInfo(rcfg);
-			if((recyInfo != NULL) && recyInfo->exists)
+		const CachedODFInfo *recyInfo = (recy != 0) ? GetCachedODFInfo(rcfg) : NULL;
+		if((recyInfo != NULL) && recyInfo->exists)
+		{
+			for(int item = 1; item <= 9; ++item)
 			{
-				for(int item = 1; item <= 9; ++item)
+				const char *cand = recyInfo->buildItems[item];
+				if((cand == NULL) || (cand[0] == '\0'))
+					continue;
+				const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
+				if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
+					continue;
+				if(!IsClass(itemInfo->baseClassLabel, "scavenger") && !IsClass(itemInfo->baseClassLabel, "scavengerh"))
+					continue;
+				if(CanTeamBuildODF(team, cand))
 				{
-					const char *cand = recyInfo->buildItems[item];
-					if((cand == NULL) || (cand[0] == '\0'))
-						continue;
-					const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
-					if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
-						continue;
-					if(!IsClass(itemInfo->baseClassLabel, "scavenger") && !IsClass(itemInfo->baseClassLabel, "scavengerh"))
-						continue;
-					const int curScrap = GetScrap(team);
-					if(((itemInfo->scrapCost <= 0) || (curScrap >= itemInfo->scrapCost)) && CanTeamBuildODF(team, cand))
-					{
-						Build(recy, cand, kBUILD_PRIORITY);
-						m_Build.kind = AUTOBUILD_RECYCLER;
-						m_Build.state = BUILD_QUEUED;
-						m_Build.stateTurn = m_TurnCounter;
-						m_Build.checked = 0;
-						strcpy_s(m_Build.odf, cand);
-						VrvLog("AutoBuild: team %d has no scavenger, recycler queues %s (scrap %d/%d)", team, cand,
-							curScrap, itemInfo->scrapCost);
-						return;
-					}
-					break;
+					scavenger = cand;
+					scavengerCost = itemInfo->scrapCost;
 				}
+				break;
 			}
 		}
+		const int haveScrap = GetScrap(team);
+		const bool affordable = (scavengerCost <= 0) || (haveScrap >= scavengerCost);
+		const bool recyclerFree = (recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && !IsBusy(recy) &&
+			(GetCurrentCommand(recy) == CMD_NONE) && !AnySelected(team);
+		const int scavengers = CountScavengers(team);
+		const vrv::autobuild::Opening opening = vrv::autobuild::OpeningStep(static_cast<int>(GetTime()), scavengers,
+			recy != 0, scavenger != NULL, recyclerFree, affordable);
+		if((opening == vrv::autobuild::Opening::Build) ||
+			((opening == vrv::autobuild::Opening::None) && !HasLiveScavenger(team) && (scavenger != NULL) && recyclerFree && affordable))
+		{
+			Build(recy, scavenger, kBUILD_PRIORITY);
+			m_Build.kind = AUTOBUILD_RECYCLER;
+			m_Build.state = BUILD_QUEUED;
+			m_Build.stateTurn = m_TurnCounter;
+			m_Build.checked = 0;
+			strcpy_s(m_Build.odf, scavenger);
+			VrvLog("AutoBuild: team %d has %d scavenger(s), recycler queues %s (scrap %d/%d)", team, scavengers, scavenger,
+				haveScrap, scavengerCost);
+			return;
+		}
+		if(opening == vrv::autobuild::Opening::Hold)
+			return;
 	}
 
 	if((producer == 0) || (wantedItem < 1))

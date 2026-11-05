@@ -159,7 +159,7 @@ inline double Number(Config &c,const std::string &key,double value=0,bool put=fa
     for(int i=0;i<hitmarker::kTARGET_COUNT;++i) if(key==targets[i]) {if(put)c.targets[i]=value!=0;return c.targets[i]?1:0;}
     return 0;
 }
-// An editor row that holds a number: it also gets the -50..+50 buttons.
+// An editor row that holds a number: it also gets the -100..+100 buttons.
 // Switches, choices (policy, preset, event, group, sound) and actions do not.
 inline bool NumberRow(const std::string &key,double high) {
     if(high<=1 || key=="policy")return false;

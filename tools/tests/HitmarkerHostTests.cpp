@@ -168,6 +168,11 @@ int main() {
     Check(played.empty(),"production host must not credit foreign damage after an absorbed local shot");
     Reset(); ObserveDamage(1,10,1000,1000,100); ObserveKill(10,1); health.erase(10); Resolve();
     Check(played==std::vector<Kind>{kKILL},"one local kill yields only one kill presentation");
+    // T-612: a death callback names no killer once the killer is gone; the last hit is the witness.
+    Reset(); ObserveDamage(1,10,1000,1000,100); ObserveKill(10,0); health.erase(10); Resolve();
+    Check(played==std::vector<Kind>{kKILL},"a kill the engine names no killer of is the local player's when they hit it last");
+    Reset(); ObserveDamage(1,10,1000,1000,100); ObserveDamage(3,10,1000,1000,100); ObserveKill(10,0); health.erase(10); Resolve();
+    Check(played.empty(),"and not when someone else hit it after them");
     Reset(); ObserveDamage(1,10,1000,1000,100); ObserveKill(10,3); health.erase(10); Resolve();
     Check(played.empty(),"a foreign kill cannot resolve an outstanding local shot");
     Reset(); ObserveDamage(1,10,1000,1000,100); health[10]=1000; Resolve();

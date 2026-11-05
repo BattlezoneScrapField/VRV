@@ -1,0 +1,376 @@
+// Engine side of the weapon choice (T-648, WeaponChoice.h). The ODF facts of
+// weapons and craft are read once and kept by name; the decision itself uses
+// only the synchronized state of this turn, so it keeps no state to save.
+#include "WeaponChoiceHost.h"
+#include "WeaponChoice.h"
+#include "MapUtils.h"
+#include "VrvLog.h"
+#include "EngineApi.h"
+
+#include <AiCmds.h>
+#include <map>
+#include <string>
+#include <vector>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace vrv { namespace weaponchoice {
+namespace {
+
+// Hit radius by what the target is.
+constexpr float kCRAFT_RADIUS = 3.f, kWALKER_RADIUS = 5.f, kBUILDING_RADIUS = 8.f;
+// Log this many mask changes per session (VRV.log "Weapon choice").
+constexpr int kLOG_CHANGES = 60;
+
+struct Body {
+    int damageClass = kN;
+    float radius = kCRAFT_RADIUS;
+    float ammoRegen = 0.f;
+    float pitchUp = 0.f;    // radians its nose can rise
+    int odfMask = (1 << kSLOTS) - 1;
+};
+
+struct Seen {
+    Handle h = 0;
+    int team = 0;
+    Vector pos = Vector(0.f, 0.f, 0.f);
+    bool craft = false;     // a craft, not a person or a building
+};
+
+std::map<std::string, Weapon> s_Weapons;
+std::map<std::string, Body> s_Bodies;
+int s_Logged = 0, s_LoggedLobs = 0;
+
+void Lower(char *text) { for (; *text; ++text) if (*text >= 'A' && *text <= 'Z') *text = (char)(*text - 'A' + 'a'); }
+
+float OdfFloat(const char *odf, const char *block, const char *key, float fallback, const char *classBlock) {
+    char value[64] = "";
+    if (!odf[0] || !GetODFStringInherited(odf, block, key, value, sizeof(value), classBlock) || !value[0]) return fallback;
+    const float v = (float)atof(value);
+    return (v == v && v > -1e9f && v < 1e9f) ? v : fallback;
+}
+
+// The engine class at the base of an ODF's classLabel chain: "machinegun"
+// for vrvcz_gminigun_c -> gminigun_c -> machinegun, the first label that is
+// no ODF of its own.
+void BaseLabel(const char *odf, const char *block, char *out, size_t size) {
+    out[0] = '\0';
+    char name[64];
+    strcpy_s(name, odf);
+    CleanODFName(name);
+    for (int depth = 0; depth < 8 && name[0]; ++depth) {
+        char file[96];
+        sprintf_s(file, "%s.odf", name);
+        if (!OpenODF(file)) return;
+        char label[64] = "";
+        GetODFString(file, block, "classLabel", sizeof(label), label, "");
+        CloseODF(file);
+        CleanODFName(label);
+        if (!label[0]) return;
+        strcpy_s(out, size, label);
+        if (_stricmp(label, name) == 0 || !DoesODFExist(label)) return;
+        strcpy_s(name, label);
+    }
+}
+
+void ReadDamage(const char *odf, const char *block, float (&out)[kCLASSES]) {
+    static const char *keys[kCLASSES] = { "damageValue(N)", "damageValue(L)", "damageValue(H)",
+                                          "damageValue(S)", "damageValue(D)", "damageValue(A)" };
+    for (int c = 0; c < kCLASSES; ++c) out[c] = More(OdfFloat(odf, block, keys[c], 0.f, block), 0.f);
+}
+
+const Weapon &WeaponOf(const char *config) {
+    char name[64];
+    strcpy_s(name, config);
+    CleanODFName(name);
+    Lower(name);
+    const auto known = s_Weapons.find(name);
+    if (known != s_Weapons.end()) return known->second;
+    Weapon w;
+    w.present = name[0] != '\0';
+    char weaponClass[64] = "", ordnance[64] = "", ordnanceClass[64] = "";
+    if (w.present) {
+        BaseLabel(name, "WeaponClass", weaponClass, sizeof(weaponClass));
+        GetODFStringInherited(name, "WeaponClass", "ordName", ordnance, sizeof(ordnance), "WeaponClass");
+        CleanODFName(ordnance);
+        if (ordnance[0]) BaseLabel(ordnance, "OrdnanceClass", ordnanceClass, sizeof(ordnanceClass));
+        w.kind = ordnance[0] ? KindOf(weaponClass, ordnanceClass) : kUnrated;
+    }
+    if (w.kind != kUnrated) {
+        static const char *delays[] = { "CannonClass", "LauncherClass", "ChargeGunClass" };
+        for (const char *block : delays) {
+            const float delay = OdfFloat(name, block, "shotDelay", -1.f, "WeaponClass");
+            if (delay > 0.f) { w.shotDelay = delay; w.spread = 2.f * More(OdfFloat(name, block, "shotVariance", 0.f, "WeaponClass"), 0.f); break; }
+        }
+        w.shotSpeed = OdfFloat(ordnance, "OrdnanceClass", "shotSpeed", 0.f, "OrdnanceClass");
+        w.ammoCost = More(OdfFloat(ordnance, "OrdnanceClass", "ammoCost", 0.f, "OrdnanceClass"), 0.f);
+        ReadDamage(ordnance, "OrdnanceClass", w.direct);
+        // As UnitDefense's reach: aiRange, or the round's flight when longer.
+        w.range = OdfFloat(name, "WeaponClass", "aiRange", 0.f, "WeaponClass");
+        const float flight = OdfFloat(ordnance, "OrdnanceClass", "lifeSpan", 0.f, "OrdnanceClass") * w.shotSpeed;
+        if (flight > w.range && flight < 100000.f) w.range = flight;
+        // A miss lands on the ground: its blast is the splash.
+        char blast[64] = "";
+        GetODFStringInherited(ordnance, "OrdnanceClass", "xplGround", blast, sizeof(blast), "OrdnanceClass");
+        CleanODFName(blast);
+        if (blast[0]) {
+            w.splashRadius = More(OdfFloat(blast, "ExplosionClass", "damageRadius", 0.f, "ExplosionClass"), 0.f);
+            if (w.splashRadius > 0.f) ReadDamage(blast, "ExplosionClass", w.splash);
+        }
+    }
+    if (s_Weapons.size() < 4096) return s_Weapons.emplace(name, w).first->second;
+    static Weapon spare;
+    spare = w;
+    return spare;
+}
+
+const Body &BodyOf(Handle h) {
+    char cfg[64] = "";
+    GetObjInfo(h, Get_CFG, cfg);
+    CleanODFName(cfg);
+    Lower(cfg);
+    const auto known = s_Bodies.find(cfg);
+    if (known != s_Bodies.end()) return known->second;
+    Body b;
+    if (cfg[0]) {
+        char armour[16] = "", shield[16] = "", mask[16] = "", base[64] = "";
+        GetODFStringInherited(cfg, "GameObjectClass", "armorClass", armour, sizeof(armour));
+        GetODFStringInherited(cfg, "GameObjectClass", "shieldClass", shield, sizeof(shield));
+        b.damageClass = DamageClassOf(armour[0], shield[0]);
+        b.ammoRegen = More(OdfFloat(cfg, "GameObjectClass", "addAmmo", 0.f, "GameObjectClass"), 0.f);
+        b.pitchUp = More(OdfFloat(cfg, "HoverCraftClass", "pitchPitch", 0.f, "GameObjectClass"), 0.f);
+        if (GetODFStringInherited(cfg, "GameObjectClass", "weaponMask", mask, sizeof(mask))) b.odfMask = MaskOf(mask);
+        BaseLabel(cfg, "GameObjectClass", base, sizeof(base));
+        if (IsBuilding(h)) b.radius = kBUILDING_RADIUS;
+        else if (Same(base, "walker")) b.radius = kWALKER_RADIUS;
+    }
+    if (s_Bodies.size() < 2048) return s_Bodies.emplace(cfg, b).first->second;
+    static Body spare;
+    spare = b;
+    return spare;
+}
+
+float Ground(const Vector &a, const Vector &b) {
+    const float dx = a.x - b.x, dz = a.z - b.z;
+    return sqrtf(dx * dx + dz * dz);
+}
+
+bool Enemies(int a, int b) { return a != b && !IsTeamAllied(a, b); }
+
+void WeaponConfig(Handle h, int slot, char (&out)[64]) {
+    out[0] = '\0';
+    switch (slot) {
+    case 0: GetObjInfo(h, Get_Weapon0Config, out); break;
+    case 1: GetObjInfo(h, Get_Weapon1Config, out); break;
+    case 2: GetObjInfo(h, Get_Weapon2Config, out); break;
+    case 3: GetObjInfo(h, Get_Weapon3Config, out); break;
+    default: GetObjInfo(h, Get_Weapon4Config, out); break;
+    }
+}
+
+// Every craft and building that is there this turn; false when none.
+bool Collect(std::vector<Seen> &seen) {
+    static std::vector<Handle> handles;
+    size_t count = 0;
+    GetAllGameObjectHandles(count, NULL);
+    if (count == 0) return false;
+    handles.resize(count);
+    if (!GetAllGameObjectHandles(count, &handles[0])) return false;
+    seen.clear();
+    for (size_t i = 0; i < count; ++i) {
+        const Handle h = handles[i];
+        if (!IsAround(h)) continue;
+        const bool craft = IsCraftButNotPerson(h);
+        if (!craft && !IsCraftOrPerson(h) && !IsBuilding(h)) continue;
+        if (!IsBuilding(h) && !IsAlive2(h)) continue;
+        Seen s;
+        s.h = h;
+        s.team = GetTeamNum(h);
+        GetPosition(h, s.pos);
+        s.craft = craft;
+        seen.push_back(s);
+    }
+    return !seen.empty();
+}
+
+// The craft's weapons and the hardpoints it may fire.
+int Armed(const Seen &me, const Body &body, Weapon (&weapon)[kSLOTS], CapFn Cap, void *Context) {
+    int present = 0;
+    for (int slot = 0; slot < kSLOTS; ++slot) {
+        char config[64];
+        WeaponConfig(me.h, slot, config);
+        if (!config[0]) continue;
+        weapon[slot] = WeaponOf(config);
+        if (weapon[slot].present) present |= 1 << slot;
+    }
+    int allowed = body.odfMask & present;
+    if (Cap) allowed &= Cap(Context, me.h);
+    return allowed;
+}
+
+// What the craft fights: its target, or what it was ordered to attack while
+// that is not in its sights yet (a building far off).
+Handle AimOf(Handle h) {
+    const Handle target = GetTarget(h);
+    if (target) return target;
+    return GetCurrentCommand(h) == CMD_ATTACK ? GetCurrentWho(h) : 0;
+}
+
+bool EnemyTarget(const Seen &me, Handle target) {
+    return target && target != me.h && IsAround(target) && Enemies(me.team, GetTeamNum(target)) && GetCurHealth(target) > 0;
+}
+
+// What the craft knows of its target and of itself this turn.
+void Facts(const Seen &me, const Body &body, Handle target, const Vector &where, float blast, const std::vector<Seen> &seen, Target &t, Shooter &s) {
+    const Body &aim = BodyOf(target);
+    t.distance = Ground(me.pos, where);
+    t.radius = aim.radius;
+    t.health = (float)GetCurHealth(target);
+    t.damageClass = aim.damageClass;
+    if (IsBuilding(target)) t.still = true;
+    else {
+        const Vector v = GetVelocity(target);
+        t.speed = sqrtf(v.x * v.x + v.z * v.z);
+        const float dx = where.x - me.pos.x, dz = where.z - me.pos.z, d = More(t.distance, 0.01f);
+        // Across the line of fire: the velocity's part normal to it.
+        t.lateral = fabsf((v.x * dz - v.z * dx) / d);
+        t.still = t.speed < 0.5f;
+    }
+    s.ammo = (float)GetCurAmmo(me.h);
+    s.maxAmmo = (float)GetMaxAmmo(me.h);
+    s.ammoRegen = body.ammoRegen;
+    for (const Seen &other : seen) {
+        if (other.h == me.h || other.h == target || !Enemies(me.team, other.team) || other.team == 0) continue;
+        if (other.craft && Ground(other.pos, me.pos) <= kTHREAT_RANGE) ++s.threats;
+        if (blast > 0.f && Ground(other.pos, where) <= blast) ++t.clustered;
+    }
+}
+
+#ifdef VRV_TEST_HOOKS
+// The weapon lab (VrvTestHooks.h) forces the masks and leaves the mortars out.
+bool LabHolds() {
+    char off[8] = "";
+    size_t length = 0;
+    return getenv_s(&length, off, sizeof(off), "VRV_WEAPON_CHOICE_OFF") == 0 && off[0];
+}
+// The lab's row can hold the control itself, in hundredths, to measure it.
+bool LabControl(float &control) {
+    char value[16] = "";
+    size_t length = 0;
+    if (getenv_s(&length, value, sizeof(value), "VRV_LOB_CONTROL") != 0 || !value[0]) return false;
+    control = (float)atof(value) / 100.f;
+    return true;
+}
+#endif
+
+} // namespace
+
+void Update(CapFn Cap, void *Context) {
+#ifdef VRV_TEST_HOOKS
+    if (LabHolds()) return;
+#endif
+    static std::vector<Seen> seen;
+    if (!Collect(seen)) return;
+    for (const Seen &me : seen) {
+        if (!me.craft || me.team == 0 || IsPlayer(me.h)) continue;
+        const Body &body = BodyOf(me.h);
+        Weapon weapon[kSLOTS];
+        const int allowed = Armed(me, body, weapon, Cap, Context);
+        if (allowed == 0) continue;
+        int mask = WithoutMortars(weapon, allowed);
+        const Handle target = AimOf(me.h);
+        if (EnemyTarget(me, target)) {
+            Vector where(0.f, 0.f, 0.f);
+            GetPosition(target, where);
+            float blast = 0.f;
+            for (int slot = 0; slot < kSLOTS; ++slot)
+                if ((allowed & (1 << slot)) && weapon[slot].kind != kUnrated) blast = More(blast, weapon[slot].splashRadius);
+            Target t;
+            Shooter s;
+            Facts(me, body, target, where, blast, seen, t, s);
+            mask = Choose(weapon, allowed, t, s);
+            if (mask != (int)GetWeaponMask(me.h) && s_Logged < kLOG_CHANGES) {
+                ++s_Logged;
+                char mine[64] = "", theirs[64] = "";
+                GetObjInfo(me.h, Get_CFG, mine);
+                GetObjInfo(target, Get_CFG, theirs);
+                VrvLog("Weapon choice: %s %d (team %d, ammo %.0f/%.0f, %d near) on %s %d at %.0f m, %.0f m/s (%.0f across)%s: mask %d -> %d",
+                    mine, me.h, me.team, s.ammo, s.maxAmmo, s.threats, theirs, target, t.distance, t.speed, t.lateral,
+                    t.still ? " still" : "", (int)GetWeaponMask(me.h), mask);
+            }
+        }
+        if (mask != (int)GetWeaponMask(me.h)) SetWeaponMask(me.h, mask);
+    }
+}
+
+void Lob(int Turn, int TPS, CapFn Cap, void *Context) {
+    if (TPS <= 0) return;
+    // The far cycle's start holds the near one's too.
+    const int near = Turn % (kLOB_CYCLE * TPS), far = Turn % (kLOB_CYCLE_FAR * TPS);
+    if (far >= kLOB_TURNS) return;
+#ifdef VRV_TEST_HOOKS
+    if (LabHolds()) return;
+#endif
+    static std::vector<Seen> seen;
+    if (!Collect(seen)) return;
+    for (const Seen &me : seen) {
+        if (!me.craft || me.team == 0 || IsPlayer(me.h)) continue;
+        const Body &body = BodyOf(me.h);
+        if (body.pitchUp <= 0.f) continue;
+        Weapon weapon[kSLOTS];
+        const int allowed = Armed(me, body, weapon, Cap, Context);
+        int slot = -1;
+        for (int i = 0; i < kSLOTS && slot < 0; ++i)
+            if ((allowed & (1 << i)) && weapon[i].kind == kArcing) slot = i;
+        if (slot < 0) continue;
+        const Handle target = AimOf(me.h);
+        if (!EnemyTarget(me, target)) continue;
+        const Vector moving = GetVelocity(me.h);
+        if (moving.x * moving.x + moving.z * moving.z > kLOB_SHOOTER_SPEED * kLOB_SHOOTER_SPEED) continue;
+        Vector where(0.f, 0.f, 0.f);
+        GetPosition(target, where);
+        Target t;
+        Shooter s;
+        Facts(me, body, target, where, 0.f, seen, t, s);
+        const float rise = where.y - me.pos.y - kLOB_MUZZLE;
+        float angle = 0.f;
+        if (!WantLob(weapon[slot], t, s, rise, angle)) continue;
+        // Another weapon that reaches the target: the slower cycle.
+        bool reached = false;
+        for (int i = 0; i < kSLOTS; ++i)
+            if ((allowed & (1 << i)) && weapon[i].kind != kArcing && weapon[i].kind != kUnrated && InRange(weapon[i], t.distance)) reached = true;
+        const int phase = reached ? near : far;
+        if (phase >= kLOB_TURNS) continue;
+        const Vector front = GetFront(me.h);
+        const float flat = sqrtf(front.x * front.x + front.z * front.z);
+        const float dx = where.x - me.pos.x, dz = where.z - me.pos.z;
+        if (flat <= 0.f || (front.x * dx + front.z * dz) / (flat * More(t.distance, 0.01f)) < kLOB_COS_YAW) continue;
+        bool friendNear = false;
+        for (const Seen &other : seen)
+            if (other.craft && other.h != me.h && other.team != 0 && !Enemies(me.team, other.team) && Ground(other.pos, where) <= kLOB_FRIEND_RANGE) { friendNear = true; break; }
+        if (friendNear) continue;
+        const float nose = asinf(Clamp(front.y, -1.f, 1.f));
+        float control = LobControl(angle, nose);
+#ifdef VRV_TEST_HOOKS
+        LabControl(control);
+#endif
+        Vrv185SetPitch(me.h, control);
+        if (phase == 0) continue;
+        const long keep = GetWeaponMask(me.h);
+        SetWeaponMask(me.h, 1L << slot);
+        FireAt(me.h, target, false);
+        SetWeaponMask(me.h, keep);
+        if (s_LoggedLobs < kLOG_CHANGES) {
+            ++s_LoggedLobs;
+            char mine[64] = "", theirs[64] = "";
+            GetObjInfo(me.h, Get_CFG, mine);
+            GetObjInfo(target, Get_CFG, theirs);
+            VrvLog("Weapon lob: %s %d on %s %d at %.0f m, %.1f m higher: angle %.1f, control %.2f, nose %.1f deg, ammo %.0f",
+                mine, me.h, theirs, target, t.distance, rise, angle * 57.2958f, control, nose * 57.2958f, s.ammo);
+        }
+    }
+}
+
+} } // namespace vrv::weaponchoice

@@ -22,24 +22,24 @@ struct Row {std::string key,label,value;double low=0,high=1,step=1;};
 using Handle=int;
 using DLLAudioHandle=int;
 enum Relation {TEAMRELATIONSHIP_INVALIDHANDLE,TEAMRELATIONSHIP_SAMETEAM,TEAMRELATIONSHIP_ALLIEDTEAM,TEAMRELATIONSHIP_ENEMYTEAM};
-enum ObjectInfoType {Get_GOClass,Get_Weapon0ODF=10};
-struct Unit {bool human=false,person=false,building=false,craft=true;int team=2;const char*cls="CLASS_WINGMAN";const char*weapon="";};
+enum ObjectInfoType {Get_GOClass,Get_CFG,Get_Weapon0ODF=10};
+struct Unit {bool human=false,person=false,building=false,craft=true;int team=2;const char*cls="CLASS_WINGMAN";const char*weapon="";long health=100;const char*odf="";};
 Unit units[16];int world=0;double now=0;int checks=0;Decision traced;int stops=0;
 int nativeOwners[16]={};int GetOwner(int h){return h>0&&h<16?nativeOwners[h]:0;}
 int GetCurWorld(){return world;}double GetTime(){return now;}int GetTeamNum(int h){return units[h].team;}
-long GetCurHealth(int){return 100;}
+long GetCurHealth(int h){return units[h].health;}int whoShot=0;int GetWhoShotMe(int){return whoShot;}
 bool IsPlayer(int h){return units[h].human;}bool IsPerson(int h){return units[h].person;}
 bool IsBuilding(int h){return units[h].building;}bool IsCraftButNotPerson(int h){return units[h].craft&&!units[h].person;}
 int GetLocalPlayerTeamNumber(){return 1;}int GetPlayerHandle(int team){return team==1?1:0;}
 unsigned long GetLocalPlayerDPID(){return 123;}
 Relation GetTeamRelationship(int a,int b){return units[a].team==units[b].team?TEAMRELATIONSHIP_SAMETEAM:TEAMRELATIONSHIP_ENEMYTEAM;}
-bool GetObjInfo(int h,int type,char *out){const char*value=type==Get_GOClass?units[h].cls:type==Get_Weapon0ODF?units[h].weapon:"";strcpy_s(out,64,value);return value[0]!=0;}
+bool GetObjInfo(int h,int type,char *out){const char*value=type==Get_GOClass?units[h].cls:type==Get_CFG?units[h].odf:type==Get_Weapon0ODF?units[h].weapon:"";strcpy_s(out,64,value);return value[0]!=0;}
 std::map<std::string,std::string> weaponCategories;
 bool GetODFStringInherited(const char*odf,const char*,const char*,char*out,size_t size,const char*){const auto value=weaponCategories[odf];strcpy_s(out,size,value.c_str());return !value.empty();}
 struct Player {unsigned long id=0;uint64_t epoch=0;};
 struct State {
     Config config;Tracker tracker,preview;ShipRoster roster;Arbiter arbiter,previewQueue;std::map<int,uint64_t> life;
-    std::map<int,Actor> sourceCredits;std::map<int,combat::SourceKind> pendingSources;
+    std::map<int,Actor> sourceCredits;std::map<int,combat::SourceKind> pendingSources;std::set<int> reported;
     double lastTime=-1,lastVoice=-1e9;
     uint64_t sequence=0,playerEpoch=0;Player players[16];bool started=true,resultAnnounced=false,made=true;
     int section=0,event=0,row=0,traceBudget=200,synthetic=0;std::vector<Voice> voices;vrv::audio::Pools pools;
@@ -66,6 +66,7 @@ void AddToMessagesBox(const char*){}void VrvLog(const char*,...){}
 void Trace(const Kill&,const Decision&d){traced=d;}
 int pressed=0;void Pressed(int code){pressed=code;}float RuntimeHudScale(){return 1;}
 void Pump(Arbiter&,const Config&,bool);
+void PublishUnreported(int);void ObserveKill(int,int,bool);
 int writes=0;bool Write(const fs::path&,const std::string&){++writes;return true;}
 void Scan(){}
 #include "announcer_host_impl.inc"
@@ -106,8 +107,8 @@ int main(){
     const std::string panel=Panel();int braces=0;bool nested=true;for(char ch:panel){if(ch=='{')++braces;if(ch=='}')--braces;nested=nested&&braces>=0;}
     Check(nested && braces==0 && panel.size()>4096,"complete UI uses its own indexed resource, beyond small runtime command buffer");
     CheckSettingsLayout(panel,gameprefs::EditorStepButtons(kPANEL_ROWS,7),Check);
-    for(const char *text:{"\"-50\"","\"-10\"","\"-5\"","\"+5\"","\"+10\"","\"+50\""}){size_t n=0;for(auto at=panel.find(std::string("Text(")+text);at!=std::string::npos;at=panel.find(std::string("Text(")+text,at+1))++n;
-        Check(n==kPANEL_ROWS,"every Announcer row has the -50 -10 -5 +5 +10 +50 buttons");}
+    for(const char *text:{"\"-100\"","\"-50\"","\"-10\"","\"-5\"","\"+5\"","\"+10\"","\"+50\"","\"+100\""}){size_t n=0;for(auto at=panel.find(std::string("Text(")+text);at!=std::string::npos;at=panel.find(std::string("Text(")+text,at+1))++n;
+        Check(n==kPANEL_ROWS,"every Announcer row has the -100 -50 -10 -5 +5 +10 +50 +100 buttons");}
     for(int section=0;section<7;++section){state.section=section;const auto rows=Rows();Check(!rows.empty()&&rows.size()<=kPANEL_ROWS,"every section fits actual visible rows");
         for(int i=0;i<kPANEL_ROWS;++i)for(const auto &control:RowControls(i))activeControls.insert(control);
         for(size_t row=0;row<rows.size();++row){const auto before=Save(state.config);const int voicesBefore=plays;pressed=0;
@@ -134,6 +135,11 @@ int main(){
      rows=Rows();int threshold=-1,enabled=-1;for(int i=0;i<(int)rows.size();++i){if(rows[i].key=="r.threshold")threshold=i;if(rows[i].key=="r.enabled")enabled=i;}
      Check(threshold>0&&rows[threshold].label=="Kills without dying"&&rows[threshold].value=="90","the spree tier row says what it counts: 90 kills");
      Action(threshold,-1,-50);Check(state.config.rules[Combo10].threshold==40,"-50 takes fifty kills off");
+     Action(threshold,1,100);Check(state.config.rules[Combo10].threshold==140,"+100 adds a hundred kills (T-609)");
+     Action(threshold,-1,-100);Check(state.config.rules[Combo10].threshold==40,"-100 takes a hundred kills off");
+     Action(threshold,1);Check(state.config.rules[Combo10].threshold==41,"the plain + is one kill");Action(threshold,-1);
+     {const auto buttons=gameprefs::EditorStepButtons(kPANEL_ROWS,7);int right=0;for(const auto&b:buttons)if(b.y<hudtune::kSLOT_Y)right=std::max(right,b.x+b.w);Check(right==hudtune::kPANEL_W,"the row's buttons end at the panel's edge");
+      for(size_t i=0;i<buttons.size();++i)for(size_t j=i+1;j<buttons.size();++j)if(buttons[i].y==buttons[j].y)Check(buttons[i].x+buttons[i].w<=buttons[j].x||buttons[j].x+buttons[j].w<=buttons[i].x,"no two buttons of a row overlap");}
      Action(threshold,1,10);Action(threshold,1,5);Check(state.config.rules[Combo10].threshold==55,"+10 and +5 add their amounts");
      Action(threshold,1);Check(state.config.rules[Combo10].threshold==56,"the plain + still adds the row's own step");
      for(int n=0;n<3;++n)Action(threshold,-1,-50);Check(state.config.rules[Combo10].threshold==1,"big steps stop at the lower limit");
@@ -277,6 +283,40 @@ int main(){
     state.config.indirect=false;ObjectAdded(2);ObserveKill(2,7,false);Check(!traced.accepted,"owner-series option Off restores source filtering");
     state.config.indirect=true;state.config.enabled=false;combat::Hooks().kill=[](const Kill&k,int,int){observed=k;++published;};
     ObjectAdded(2);ObserveKill(2,7,false);Check(observed.credit.id==ownerIdentity&&observed.killer.id!=ownerIdentity&&observed.method==combat::TowerSource,"shared feed receives owner credit and original tower identity even while announcer is Off");combat::Hooks()=combat::Observers();
+    // T-647: a death no callback told of reaches the feed as the object goes, once, with who shot it.
+    {   combat::Hooks().kill=[](const Kill&k,int,int){observed=k;++published;};const auto counted=state.tracker.actors;Unit building;building.building=true;building.craft=false;building.cls="CLASS_PLANT";building.health=0;units[11]=building;whoShot=1;
+        ObjectAdded(11);int before=published;ObjectRemoved(11);
+        Check(published==before+1,"a building gone with no health and no callback is told");Check(observed.target==vrv::hitmarker::kBUILDING,"as a building");Check(observed.victim.id!=0,"with its identity");Check(observed.killer.id!=0,"and who shot it");
+        Check(state.tracker.actors.size()==counted.size(),"the master off counts nothing");
+        ObjectAdded(11);ObserveKill(11,1,false);before=published;ObjectRemoved(11);Check(published==before,"a death a callback told of is not told twice");
+        ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before+1,"the next object on that handle starts afresh");
+        units[11].health=100;ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before,"an object removed alive is no death");
+        units[11]=Unit{};units[11].health=0;units[11].craft=false;units[11].cls="CLASS_SIGN";ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before,"nor is what is neither craft nor building");
+        units[11]=Unit{};units[11].health=0;units[11].building=true;units[11].craft=false;units[11].cls="CLASS_SCRAP";ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before,"nor is scrap, whatever its flags say");
+        units[11]=Unit{};units[11].health=0;units[11].odf="vrv_wreck_ivtank";ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before,"nor one of VRV's wrecks");
+        units[11]=Unit{};units[11].health=0;units[11].person=true;units[11].cls="CLASS_PERSON";ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before,"a pilot's callbacks are reliable");
+        whoShot=0;units[11]=building;ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());before=published;ObjectRemoved(11);Check(published==before+1&&observed.killer.id!=0,"a blast leaves no shooter: the record of the hits names one");
+        // T-612: a death callback names no killer once the killer is gone from the world.
+        units[11]=Unit{};
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());ObserveKill(11,0,false);Check(observed.killer.id!=0&&observed.killer.human,"no killer named: who last hit it is the killer");
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime()-3);ObserveKill(11,0,false);Check(observed.killer.id==0,"but not a hit older than two seconds");
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());combat::NoteHit(0,11,5.f,GetTime());ObserveKill(11,0,false);Check(observed.killer.id==0,"nor one before map damage: the Environment killed it");
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());combat::NoteHit(1,11,-5.f,GetTime());ObserveKill(11,0,false);Check(observed.killer.id==0,"nor one before healing");
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());combat::NoteHit(1,11,0.f,GetTime());ObserveKill(11,0,false);Check(observed.killer.id!=0,"a zero-damage effect leaves the hit as it was");
+        ObjectAdded(11);combat::NoteHit(7,11,5.f,GetTime());ObserveKill(11,1,false);Check(observed.killer.human,"a killer the engine does name wins");
+        ObjectAdded(11);combat::NoteHit(1,11,5.f,GetTime());ObjectRemoved(11);ObjectAdded(11);ObserveKill(11,0,false);Check(observed.killer.id==0,"the next object on that handle has no hits");
+        units[11]=Unit{};
+        // T-610: with AI sources on, a bomber's or a mortar's kill counts, however the game told of it.
+        {   const Config off=state.config;state.config=Preset(2);state.config.enabled=true;state.config.trace=false;state.config.targets[hitmarker::kBUILDING]=true;
+            Unit dead=building;dead.building=false;dead.health=0;dead.team=6;units[11]=dead;units[7].team=2;
+            const auto spree=[&]{const auto id=combat::WithCredit(observed,true).killer.id;for(const auto&a:state.tracker.actors)if(a.first==id)return a.second.spree;return 0;};
+            whoShot=7;ObjectAdded(11);ObserveKill(11,7,false);Check(observed.target==hitmarker::kBUILDING,"a dead building is a building by its class");const int told=spree();Check(told>0,"and counts for the AI source, with Building targets on");
+            ObjectAdded(11);before=published;ObjectRemoved(11);Check(published==before+1&&spree()==told+1,"so does a building gone with no callback");
+            ObjectAdded(11);ObserveKill(11,7,false);const int once=spree();ObjectRemoved(11);Check(spree()==once,"counted once however it was told");
+            state.config.targets[hitmarker::kBUILDING]=false;ObjectAdded(11);before=published;ObjectRemoved(11);Check(spree()==once&&published==before+1,"Building targets off: the feed has it, the counters do not");
+            units[11]=Unit{};units[11].team=6;units[11].health=0;units[11].craft=false;units[11].cls="CLASS_SCAVENGER";state.config.targets[hitmarker::kSERVICE]=true;ObjectAdded(11);ObserveKill(11,7,false);Check(observed.target==hitmarker::kSERVICE&&spree()==once+1,"a dead service craft counts under Service targets");
+            state.config=off;whoShot=0;}
+        units[11]=Unit{};combat::Hooks()=combat::Observers();}
     EvidenceReset();Check(state.sourceCredits.empty()&&state.pendingSources.empty(),"reset/load boundary clears native ownership witnesses");
     state.config=Preset(1);state.config.enabled=true;state.config.targets[hitmarker::kSERVICE]=true;now=400;
     units[2]=Unit();units[2].team=2;units[2].weapon="repair";weaponCategories["repair"]="PACK";

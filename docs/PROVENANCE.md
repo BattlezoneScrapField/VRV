@@ -47,7 +47,15 @@ publishes, and the terms of every upstream part, are in
 
 - Copyright notices in `src/`, and the names of the studios or publishers
   behind Battlezone II and BZCC anywhere in the repository or a release.
-- Decompiler output of any kind.
+- Decompiler output of any kind: no pseudo-code anywhere. One exception, made
+  by the owner on 05.11.2026 (T-665): the engine research notes in
+  `docs/engine/` and `docs/iface/` are published with the source, and they may
+  name engine addresses by their Ghidra labels (`FUN_`, `DAT_`, `LAB_`,
+  `PTR_` + hex). They describe the 2.0.185 executable in prose, tables and
+  measurements; they hold no decompiled bodies. Decompiler type and register
+  tokens (`undefinedN`, `unaff_`, `in_stack_`, `extraout_`) stay blocked
+  there too. The copied third-party guides in `docs/engine/sources/` are
+  ignored by git and are never published.
 - SDK and game files (`ScriptUtils.h`, `AiCmds.h`, `*.lib`), binaries, PDBs,
   Ghidra projects, `reference/` and `vsr_study/`.
 - Local imported maps and upstream multiplayer shell derivatives. The two

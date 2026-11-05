@@ -2,6 +2,9 @@
 #include "GamePrefs.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
+#include "WeaponFx.h"
+#include <algorithm>
+#include <cstring>
 #include "RuntimeSources.h"
 #include <filesystem>
 #include <fstream>
@@ -508,6 +511,90 @@ int main(int argc,char** argv) {
             const auto fx=ProjectDeathFx([](const std::string& name){ return name=="xcarxpl.odf" ? std::string("[ExplosionClass]\nparticleTypes = 12\nkickVeloc = 3.0\n") : std::string(); });
             Check(fx.size()==1 && fx.count("xcarxpl.odf") && Get(Lines(fx.at("xcarxpl.odf")),"explosionclass","kickveloc")=="6.0");
         }
+        // Weapon effects nearer BZ2 (WeaponFx.h, T-661): bigger flashes, trails
+        // and hits, embers off craft and buildings, brighter lights.
+        {
+            using namespace vrv::runtime::weaponfx;
+            const std::string weapon="[WeaponClass]\nordName = \"mini_c\"\nflashName = \"gmini_c.flash\"\n[Flash]\nrenderBase = \"draw_geom\"\nstartRadius = 2.0\nfinishRadius = 0.75\nanimateTime = 0.1\n";
+            const auto w=ProjectFile("gmini_c.odf",weapon,kMUZZLE_ROLE);const auto wl=Lines(w);
+            Check(w.compare(0,strlen(kMARK),kMARK)==0 && Get(wl,"flash","startradius")=="2.8" && Get(wl,"flash","finishradius")=="1.05" && Get(wl,"flash","animatetime")=="0.1");
+            Check(ProjectFile("gmini_c.odf",w,kMUZZLE_ROLE)==w); // once only
+            const std::string ordnance="[OrdnanceClass]\nxplGround = \"xhitgnd\"\nxplVehicle = \"xhitcar\"\nxplBuilding = \"xhitcar\"\nrenderName = \"mini_c.render\"\n"
+                "[Render]\nrenderBase = \"draw_trail\"\nstartRadius = 0.02\nfinishRadius = 0.05\nsegmentTime = 0.05\n";
+            const auto o=Lines(ProjectFile("mini_c.odf",ordnance,kTRAIL_ROLE));
+            Check(Get(o,"render","startradius")=="0.026" && Get(o,"render","finishradius")=="0.065" && Get(o,"render","segmenttime")=="0.05");
+            // A hit on a craft without embers: its spark and light bigger, BZ2's embers back.
+            const std::string hit="[ExplosionClass]\nclassLabel = \"explosion\"\nparticleTypes = 3\nparticleClass1 = \"xhitcar.core\"\nparticleCount1 = 1\n"
+                "particleClass2 = \"xhitgnd.smoke\"\nparticleCount2 = 1 //2\nparticleClass3 = \"xhitcar.light\"\nparticleCount3 = 1\nexplSound = \"wmgr1.wav\"\ndamageRadius = 0.0\n"
+                "[Core]\nsimulateBase = \"sim_smoke\"\nlifeTime = 0.2\nrenderBase = \"draw_twirl\"\ntextureBlend = \"one one modulate\"\nstartRadius = 0.05\nfinishRadius = 0.5\nanimateTime = 0.2\n"
+                "[Light]\nrenderBase = \"draw_light\"\nstartRadius = 10.0\nfinishRadius = 7.0\n";
+            const auto h=Lines(ProjectFile("xhitcar.odf",hit,kHIT_ROLE));
+            Check(Get(h,"core","finishradius")=="0.7" && Get(h,"core","startradius")=="0.07" && Get(h,"core","lifetime")=="0.2" &&
+                Get(h,"light","startradius")=="15.0" && Get(h,"light","finishradius")=="10.5");
+            Check(Get(h,"explosionclass","particletypes")=="5" && Get(h,"explosionclass","particleclass4")=="\"xhitcar.vrvspark\"" &&
+                Get(h,"explosionclass","particleclass5")=="\"xhitcar.vrvsparktrail\"" && Get(h,"explosionclass","particlecount4")=="3" &&
+                Get(h,"vrvspark","simulatebase")=="\"sim_ember\"" && Get(h,"vrvspark","texturename")=="\"spark.tga\"" && Get(h,"vrvsparktrail","renderbase")=="\"draw_trail\"");
+            Check(Get(h,"explosionclass","explsound")=="\"wmgr1.wav\"" && Get(h,"explosionclass","damageradius")=="0.0" && Get(h,"explosionclass","particlecount2")=="1");
+            // The same file where a shot lands on the ground: no embers added.
+            const auto g=Lines(ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE));
+            Check(Get(g,"explosionclass","particletypes")=="3" && Get(g,"vrvspark","simulatebase").empty() && Get(g,"core","finishradius")=="0.7");
+            // Embers it throws already: half again (at most 4 more), none added; smoke a
+            // little bigger and longer; lights to 60 m, one above stays.
+            const std::string blast="[ExplosionClass]\nparticleTypes = 3\nparticleClass1 = \"xblast.spark\"\nparticleCount1 = 2\nparticleClass2 = \"xblast.smoke\"\nparticleCount2 = 12\n"
+                "particleClass3 = \"xblast.flare\"\nparticleCount3 = 1\n[Spark]\nsimulateBase = \"sim_ember\"\nrenderBase = \"draw_twirl\"\nstartRadius = 0.1\n"
+                "[Smoke]\nsimulateBase = \"sim_smoke\"\nlifeTime = 1.0\nrenderBase = \"draw_twirl\"\ntextureBlend = \"srcalpha invsrcalpha modulatealpha\"\nstartRadius = 2.0\nfinishRadius = 30.0\nanimateTime = 1.0\n"
+                "[Flare]\nrenderBase = \"draw_light\"\nstartRadius = 50.0\nfinishRadius = 70.0\n";
+            const auto b=Lines(ProjectFile("xblast.odf",blast,kHIT_ROLE));
+            Check(Get(b,"explosionclass","particlecount1")=="3" && Get(b,"explosionclass","particletypes")=="3" && Get(b,"vrvspark","renderbase").empty());
+            Check(Get(b,"smoke","startradius")=="2.1" && Get(b,"smoke","finishradius")=="31.5" && Get(b,"smoke","lifetime")=="1.25" && Get(b,"smoke","animatetime")=="1.25");
+            Check(Get(b,"flare","startradius")=="60.0" && Get(b,"flare","finishradius")=="70.0");
+            const std::string many="[ExplosionClass]\nparticleTypes = 1\nparticleClass1 = \"xmany.spark\"\nparticleCount1 = 20\n[Spark]\nsimulateBase = \"sim_ember\"\n";
+            Check(Get(Lines(ProjectFile("xmany.odf",many,kIMPACT_ROLE)),"explosionclass","particlecount1")=="24");
+            // Embers borrowed from another file (xleadcar throws xbulcar.spark) count as
+            // its own: half again, none added. Unknown borrowed classes are not embers.
+            const std::string lead="[ExplosionClass]\nparticleTypes = 2\nparticleClass1 = \"xbulcar.spark\"\nparticleCount1 = 2\n"
+                "particleClass2 = \"xleadcar.puff\"\nparticleCount2 = 1\n[Puff]\nrenderBase = \"draw_twirl\"\nstartRadius = 0.5\n";
+            const Simulation borrowed=[](const std::string& stem,const std::string& section){
+                return stem=="xbulcar" && section=="spark" ? std::string("sim_ember") : std::string(); };
+            const auto l=Lines(ProjectFile("xleadcar.odf",lead,kHIT_ROLE,borrowed));
+            Check(Get(l,"explosionclass","particlecount1")=="3" && Get(l,"explosionclass","particletypes")=="2" && Get(l,"vrvspark","renderbase").empty());
+            const auto l0=Lines(ProjectFile("xleadcar.odf",lead,kHIT_ROLE));
+            Check(Get(l0,"explosionclass","particlecount1")=="2" && Get(l0,"explosionclass","particletypes")=="4");
+            // A class written past the declared count would come alive: no embers added.
+            const std::string stray="[ExplosionClass]\nparticleTypes = 1\nparticleClass1 = \"xstray.puff\"\nparticleClass2 = \"xstray.puff\"\n[Puff]\nrenderBase = \"draw_twirl\"\nstartRadius = 0.5\n";
+            const auto st=Lines(ProjectFile("xstray.odf",stray,kHIT_ROLE));
+            Check(Get(st,"explosionclass","particletypes")=="1" && Get(st,"vrvspark","renderbase").empty() && Get(st,"puff","startradius")=="0.7");
+            // An inherited particle list or a full one gets no embers.
+            const auto inherit=Lines(ProjectFile("xchild.odf","[ExplosionClass]\nclassLabel = \"xhitcar\"\n[Core]\nrenderBase = \"draw_twirl\"\nstartRadius = 1.0\n",kHIT_ROLE));
+            Check(Get(inherit,"vrvspark","simulatebase").empty() && Get(inherit,"explosionclass","particletypes").empty() && Get(inherit,"core","startradius")=="1.4");
+            std::string full="[ExplosionClass]\nparticleTypes = 15\n";
+            for(int i=1;i<=15;++i) full+="particleClass"+std::to_string(i)+" = \"x.p\"\n";
+            Check(Get(Lines(ProjectFile("xfull.odf",full,kHIT_ROLE)),"explosionclass","particletypes")=="15");
+            // Nothing drawn: the file as it is.
+            const std::string bare="[ExplosionClass]\nparticleTypes = 0\n";
+            Check(ProjectFile("xbare.odf",bare,kIMPACT_ROLE)==bare);
+            // The whole set: the weapon's ordnance and explosions found through it,
+            // a name already projected left alone, files that change nothing left out.
+            std::map<std::string,std::string> fxOriginals{{"gmini_c.odf",weapon},{"ivtank.odf","[GameObjectClass]\nclassLabel = \"wingman\"\n"},
+                {"xhitgnd.odf","[ExplosionClass]\nparticleTypes = 1\nparticleClass1 = \"xhitgnd.smoke\"\n[Smoke]\nrenderBase = \"draw_twirl\"\nstartRadius = 1.0\n"}};
+            std::map<std::string,std::string> projectedFx{{"xhitgnd.odf","kept"}};
+            std::vector<std::string> asked;
+            const int fxCount=ProjectWeaponFx(fxOriginals,projectedFx,[&](const std::string& name){ asked.push_back(name);
+                return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); });
+            Check(fxCount==3 && projectedFx.size()==4 && projectedFx.at("xhitgnd.odf")=="kept" && !projectedFx.count("ivtank.odf"));
+            Check(Get(Lines(projectedFx.at("xhitcar.odf")),"explosionclass","particleclass4")=="\"xhitcar.vrvspark\"" &&
+                Get(Lines(projectedFx.at("mini_c.odf")),"render","startradius")=="0.026" && Get(Lines(projectedFx.at("gmini_c.odf")),"flash","startradius")=="2.8");
+            Check(std::count(asked.begin(),asked.end(),std::string("xhitcar.odf"))==1);
+            // All or nothing: a file it cannot read leaves Projected as it was.
+            std::map<std::string,std::string> untouched{{"xhitgnd.odf","kept"}};
+            bool threw=false;
+            try {
+                ProjectWeaponFx(fxOriginals,untouched,[&](const std::string& name) -> std::string {
+                    if(name=="xhitcar.odf") throw std::runtime_error("unreadable");
+                    return name=="mini_c.odf" ? ordnance : std::string(); });
+            } catch(const std::exception&) { threw=true; }
+            Check(threw && untouched.size()==1 && untouched.at("xhitgnd.odf")=="kept");
+        }
         if(argc==4) {
             const std::filesystem::path originals=argv[1], recipes=argv[2], out=argv[3];
             std::filesystem::create_directory(out);
@@ -526,6 +613,8 @@ int main(int argc,char** argv) {
             Check(Get(Lines(ai.at("ivarchived_vsr.odf")),"craftclass","gomsg")=="\"vrv_quiet.wav\"");
             Check(Get(Lines(ai.at("ivarchived_vsr.odf")),"vrvradio","gomsg")=="\"packed.wav\"");
             Check(Get(Lines(ai.at("ivtank_vsr.odf")),"craftclass","attackmsg")=="\"vrv_quiet.wav\"");
+            // T-648: a variant fires the DLL's weapon mask whatever its base was cached with.
+            Check(Get(Lines(ai.at("ivtank_vsr.odf")),"craftclass","useselectweapon")=="false");
             for(const auto& file:ai) write(file.first,file.second);
             Reject([&]{AiSourceRoots("../outside\n",{originals},originals,originals/"absent");});
             Reject([&]{AiSourceRoots("99999999\n",{originals},originals,originals/"absent");});

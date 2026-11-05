@@ -249,8 +249,65 @@ craft.custom_scout existing_native_scout_texture
 ```
 
 Only simple resource identifiers are accepted, never paths or CFG fragments.
-The registry is capped at 64 entries. Advanced > Reload icons explicitly
+The icon list is capped at 256 entries. Advanced > Reload icons explicitly
 reloads the catalog and clears rows whose old indices could become stale.
+
+### Every kind has a picture (T-647)
+
+A kind no registry line names finds its picture in this order, the same for any
+mod: its ODF's `unitIcon`, then `icon_<baseName>`, then `icon_<odf>`, when the
+game or a pack has that file (no Hadean or Cerberi ODF names one; their packs
+have them all). Failing that, the DLL draws it from its mesh
+(`src/shared/MeshIcon.h`): 64 x 64 sRGB with mips, from the front a little to
+the side and above, its own textures, without the ground pad, effects, collision
+shape and holograms, and lifted when a dark hull would vanish on a dark row. It
+reads the player's installed files and writes to the mission's runtime session:
+nothing of it is shipped. Of the 245 objects the game's recyclers can reach, 69
+kinds are in the registry, 86 have a file and 90 (41 meshes: all buildings of the
+four races, the VSR bombers) are drawn. A mesh this reader refuses (nodes with
+per-vertex animation data: 187 of 847 installed, none of those 41) leaves the
+generic building, and a line in `VRV.log`.
+
+Kinds that look the same share one entry: a row holds a control per entry, so a
+variant on one mesh or icon file adds nothing. That also is what keeps the list
+short: with a copy for each `_vsr` variant the 192 of the first version ran out
+in the bulk test, and ISDF, last in the alphabet, showed `?`.
+
+So that a first kill does not stutter, a team's kind is met as it appears
+(`MeetKind`, from AddObject): its picture is found or drawn then, about 15 ms a
+mesh and 63 at most. The new configuration waits for an empty feed and one second
+with no new kind (T-639); a kill of a kind it does not yet have rebuilds at once.
+That rebuild takes 47 to 79 ms at the default 5 rows in the bulk test (0.6 to 1.2 MB
+of configuration; 94 to 188 ms at 10 rows, one of 547 ms). A loaded game calls no
+AddObject: its kinds wait for their first kill. Nor does a network game meet kinds,
+whose feed shows only the local death.
+
+What nothing killed shows the **Environment** picture, a mountain drawn in the
+DLL pixel by pixel with no smoothing (`EnvironmentPicture`, T-662).
+
+### What a kill is at its death (T-647)
+
+All that dies with no pilot in it reaches the Killfeed through the native
+destruction callback, and there the engine's building and craft flags are already
+gone. It used to fall into "other", off by default: buildings and armed craft had
+no row at all from that path, or a `?`. `hitmarker::KillTarget` decides from the
+class string, which stays readable. Hitmarks keep `TargetOf`: a mark on a dead
+craft stays "other".
+
+The game also does not tell of every death: a building lost to a mortar's blast
+goes with no callback at all and `GetWhoShotMe` 0 (the first target of the test
+scenario, twice in a row). `AnnouncerHost PublishUnreported` hears of it in
+DeleteObject, where it has no health left, and names who last hit it from the
+record of the hits, at most 2 s old (`combat::NoteHit`, `combat::Attacker`):
+**Tank, Mortar, Power**, not the Environment. The same record names the killer when
+a death callback has none: a killer gone from the world before its victim's callback
+is no killer to the engine. A later hit with no owner (lava) or healing takes the
+witness away. An object removed with health left is no death.
+
+A Gun Spire's row, stock and VSR variant, in play: **Gun Spire, its Arc Blast, Scout**
+with the spire's own picture; a bomber's: **Bomber, bomber, Lung**. `weapon.bomber` is
+named by the source's class, CLASS_BOMBER, never by an explosion: `xbmbxpl` is what a
+Bomber-Mortar's shell and the bomb both explode with, and it names neither.
 
 ## Presentation and settings
 

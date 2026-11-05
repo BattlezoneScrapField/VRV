@@ -8,6 +8,12 @@ ahead light the top, hits from behind the bottom, and side hits the matching
 side. Diagonal hits can light two adjacent edges. Bearings use the current
 view, including camera roll, rather than the vehicle's heading.
 
+Every layer shows how much a hit hurts. A quarter of the craft's hull in one hit
+is full strength, a smaller hit is that share of it, and the faintest hit is 15%
+of the opacity you set. Hits from one side add up while they fade, so the side
+taking the most fire is the brightest. The opacity sliders set the strongest it
+can get.
+
 Esc > Play > Screen controls opacity, duration and RGB colour. Changes in a
 mission apply immediately. New-profile defaults are 70% opacity and 0.6 seconds;
 existing saved choices remain intact. Set Strength to 0% to hide the icons;

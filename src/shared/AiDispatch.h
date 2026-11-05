@@ -156,6 +156,12 @@ public:
 	// h holds a job there. Not saved: set it again after loading.
 	typedef bool (*TurretDefender)(const void *Owner, Handle h, bool Start);
 	void SetTurretDefender(TurretDefender Defender, const void *Owner) { m_TurretDefender = Defender; m_DefenderOwner = Owner; }
+	// The hardpoints (bit 0 = hardpoint 1) a computer team's craft may fire
+	// at its difficulty: every WeaponMask<n> and MinWeaponMask of the
+	// "<Level>WeaponSlot<n>" sections of its config, so an Easy ivtank keeps
+	// to its cannon and guns. All five without a difficulty or a config.
+	// The weapon choice (T-648, WeaponChoiceHost.h) picks among them.
+	int WeaponCap(Handle h) const;
 
 private:
 	enum Role { ROLE_NONE = 0, ROLE_PATROL, ROLE_HUNT, ROLE_TURRET, ROLE_MINELAYER, ROLE_ESCORT, ROLE_SERVICER, ROLE_APC,

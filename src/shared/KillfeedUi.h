@@ -203,7 +203,7 @@ inline std::string SettingsPanelConfig(){using namespace gameprefs;std::string o
     const auto command=[](int code){return "Cmd(\"vrv.kf.press "+std::to_string(code)+"\");";};
     for(int i=0;i<14;++i){const auto n=std::to_string(i);const int y=kEDITOR_TOP+i*kEDITOR_PITCH;
         out+=StaticCfg("Label"+n,0,y,330,13,"%s",("vrv.kf.label"+n).c_str(),"LEFT");
-        out+=StaticCfg("Value"+n,335,y,255,13,"%s",("vrv.kf.value"+n).c_str(),"LEFT");
+        out+=StaticCfg("Value"+n,335,y,kEDITOR_TEXT_RIGHT-335,13,"%s",("vrv.kf.value"+n).c_str(),"LEFT");
         out+=EditorRowCfg(i,"vrv.kf.press");}
     out+=HelpCfg("vrv.kf");
     out+=StaticCfg("Status",0,hudtune::kSTATUS_Y,hudtune::kPANEL_W,12,"%s","vrv.kf.status","LEFT");

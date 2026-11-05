@@ -1974,7 +1974,7 @@ function Write-EscapeJet([string]$Path) {
 $Hotkeys = @(
 	@{ Section = 'In a mission'; Keys = @(
 		@{ Key = 'Ctrl+.'; Text = 'Settings / HUD layout; Hotkeys by mode >> explains each view and input context'; Where = 'All Games' },
-		@{ Key = 'Arrows, Enter'; Text = 'In the HUD panel: pick a button and press it; Backspace resets; Page Up/Down: pages'; Where = 'All Games' },
+		@{ Key = 'Arrows, Enter'; Text = 'HUD panel and main menu pages: pick a button, press it; Backspace resets; PgUp/PgDn'; Where = 'Games, Menu' },
 		@{ Key = 'WASD, RMB drag'; Text = 'In Satellite: pan camera and wheel zoom; Q/E/F/X/Z/G/T grid (tabs: Ctrl+. > Satellite)'; Where = 'All Games' },
 		@{ Key = 'Shift+LMB'; Text = 'In Satellite: queue waypoint (FPS: Ctrl+Shift+Space; Backspace pops last, X clears)'; Where = 'IA and MPI' },
 		@{ Key = 'Ctrl+1..0'; Text = 'In Satellite: bind control group; 1..0 recalls (double-tap centers) when menu closed'; Where = 'All Games' },
@@ -2257,5 +2257,9 @@ Write-EscapeKeys (Join-Path $EscapeOutDir "vrv_escape_keys.cfg")
 Write-EscapeCrosshair (Join-Path $EscapeOutDir "vrv_escape_crosshair.cfg")
 Write-EscapeExtras (Join-Path $EscapeOutDir "vrv_escape_extras.cfg")
 Write-ShellOptions (Join-Path $OutDir "vrv_shell_options.cfg")
+
+# The menu keys over Instant Action and its second pages (T-658).
+& python -I (Join-Path $PSScriptRoot 'New-ShellKeys.py') pages $OutDir --only 'bzshell_instant.cfg' 'bzshell_instant_xo_*.cfg' | Out-Null
+if ($LASTEXITCODE) { throw "New-ShellKeys.py failed ($LASTEXITCODE)" }
 
 Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

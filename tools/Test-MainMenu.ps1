@@ -107,6 +107,11 @@ try {
 		}
 		foreach ($m in [regex]::Matches($all, '(?:Activate|Deactivate|FadeIn|FadeOut)\("\|([^".]+)((?:\.[^".]+)*)"')) {
 			$root = $m.Groups[1].Value
+			# The menu keys' roots (VrvKbNav, VrvKbPress, VrvKbCur, VrvKbList) are
+			# made per page and layout, a child only where the key leads somewhere,
+			# so a key press may poke a child that is not there (the shell ignores
+			# it). Test-ShellKeys.ps1 checks them.
+			if ($root -like 'VrvKb*') { continue }
 			if (-not $roots.ContainsKey($root) -and ($stock -notcontains $root) -and $root -ne 'ShellMain') { $errors.Add("target |$root is not defined") }
 			elseif ($m.Groups[2].Value -and $roots.ContainsKey($root) -and -not $paths.ContainsKey($root + $m.Groups[2].Value)) { $errors.Add("target |$root$($m.Groups[2].Value) is not defined") }
 		}
@@ -148,7 +153,7 @@ try {
 				$ffa = if ($v -eq 1 -or $v -eq 3) { 'Deactivate' } else { 'Activate' }
 				if ($b -notmatch ('(?<![A-Za-z])' + $ffa + '\("\|ShellVrvPlay\.Panel\.Edit' + $s + '\.Opt"\);')) { $errors.Add("slot $s with Map choice $v does not $($ffa.ToLower()) its FFA rows") }
 				$raised = $b -match 'Deactivate\("\|VrvLastMap"\);\s*Activate\("\|VrvLastMap"\);'
-				if ($raised -ne ($v -eq 4)) { $errors.Add("slot $s with Map choice $v $(if ($raised) { 'shows' } else { 'does not raise' }) the last map's row") }
+				if (-not $raised) { $errors.Add("slot $s with Map choice $v does not raise the last map's row") }
 				if (($v -eq 4) -and $b -notmatch ('Deactivate\("\|ShellVrvPlay\.Panel\.Edit' + $s + '\.Tail\.Pool"\);')) { $errors.Add("slot $s offers a map pool for Same as last") }
 				if ($play -notmatch ('OnEvent\("map' + $v + '"\)\s*\{\s*Exec\("vrv_play_view_' + $s + '_map' + $v + '\.cfg"\);\s*Deactivate\("\|ShellVrvPlayState' + $s + '_map"\);\s*Activate\("\|ShellVrvPlayState' + $s + '_map"\);')) { $errors.Add("Map choice $v on slot $s does not show its view") }
 			}
@@ -261,7 +266,7 @@ try {
 			'pool list off its panel' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(143,', 'Position(0,') }
 			'last map row left behind the page' = { param($f) $f['vrv_play_view_1_map4.cfg'] = $f['vrv_play_view_1_map4.cfg'].Replace("Deactivate(`"|VrvLastMap`");`r`n`t`tActivate(`"|VrvLastMap`");", 'Activate("|VrvLastMap");') }
 			'page PLAY NOW plays the default slot' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 4");', 'Cmd("vrv.play.trip 2");') }
-			'last map row off its place' ={ param($f) $f['vrv_last_map.cfg'] = $f['vrv_last_map.cfg'].Replace('Position(15,', 'Position(0,') }
+			'last map row off its place' ={ param($f) $f['vrv_last_map.cfg'] = $f['vrv_last_map.cfg'].Replace('Position(0, 190', 'Position(40, 190') }
 			'pool editor never opens' ={ param($f) $f['vrv_shell_play.cfg'] = ([regex]'Cmd\("vrv\.play\.trip 5"\);').Replace($f['vrv_shell_play.cfg'], 'Cmd("vrv.play.trip 1");', 1) }
 			'non-ASCII' = { param($f) $f['vrv_shell_play.cfg'] += [string][char]0x2014 }
 		}

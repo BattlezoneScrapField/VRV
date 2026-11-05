@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include "AnnouncerHost.h"
 #include "HitmarkerHost.h"
 #include "GamePrefs.h"
@@ -23,6 +24,8 @@ struct State {
     Config config;Tracker tracker,preview;ShipRoster roster;Arbiter arbiter,previewQueue;
     std::map<int,uint64_t> life;uint64_t sequence=0;
     std::map<int,Actor> sourceCredits;std::map<int,combat::SourceKind> pendingSources;
+    // The objects whose death the game has told of.
+    std::set<int> reported;
     Player players[16];uint64_t playerEpoch=0;
     std::vector<Voice> voices;audio::Pools pools;
     std::vector<DLLAudioHandle> sounds;
@@ -233,7 +236,7 @@ void Refresh() {
             if(IFace_IsActive(control.c_str())!=visible){if(visible)IFace_Activate(control.c_str());else IFace_Deactivate(control.c_str());}
         }
         IFace_SetString(("vrv.ann.label"+std::to_string(i)).c_str(),uitext::Fit(label,300).c_str());
-        IFace_SetString(("vrv.ann.value"+std::to_string(i)).c_str(),uitext::Fit(value,285).c_str());}
+        IFace_SetString(("vrv.ann.value"+std::to_string(i)).c_str(),uitext::Fit(value,gameprefs::kEDITOR_TEXT_RIGHT-305).c_str());}
     const std::string help=S().row>=0 && S().row<(int)rows.size()?HelpOf(rows[S().row].key):"";
     const auto helpLines=gameprefs::HelpLines(help);
     for(int n=0;n<2;++n)IFace_SetString(("vrv.ann.help"+std::to_string(n)).c_str(),n<(int)helpLines.size()?vrv::iface::Fit(helpLines[n]).c_str():"");
@@ -267,7 +270,7 @@ std::string Panel() {
     out+=gameprefs::HelpVars("vrv.ann");out+="}\n"+gameprefs::PanelWindow("VrvAnnouncer","VRV Announcer");
     for(int i=0;i<kPANEL_ROWS;++i){const int y=kEDITOR_TOP+i*kEDITOR_PITCH;const auto n=std::to_string(i);
         out+=StaticCfg("Label"+n,0,y,300,13,"%s",("vrv.ann.label"+n).c_str(),"LEFT");
-        out+=StaticCfg("Value"+n,305,y,285,13,"%s",("vrv.ann.value"+n).c_str(),"LEFT");
+        out+=StaticCfg("Value"+n,305,y,gameprefs::kEDITOR_TEXT_RIGHT-305,13,"%s",("vrv.ann.value"+n).c_str(),"LEFT");
         out+=EditorRowCfg(i,"vrv.ann.press");}
     out+=HelpCfg("vrv.ann");
     out+=StaticCfg("Detail",0,280,hudtune::kPANEL_W,13,"%s","vrv.ann.detail","LEFT");
@@ -280,7 +283,7 @@ std::string Panel() {
     out+=ButtonCfg("Close",hudtune::kCLOSE_X,hudtune::kCLOSE_Y,hudtune::kCLOSE_W,"Back",Command(1));return out+"}\n";
 }
 void Changed(bool reset=false){S().config.preset=3;if(reset)EvidenceReset();else{Stop();S().arbiter.Reset();S().previewQueue.Reset();}S().status=S().config.enabled?"Announcer enabled; local settings saved.":"Announcer OFF; local settings saved.";SaveNow();}
-// amount: a big step button's -50..+50 in the number's own units; 0 is the
+// amount: a big step button's -100..+100 in the number's own units; 0 is the
 // row's own step in the direction.
 void Action(int row,int direction,int amount=0) {
     State &s=S();const auto rows=Rows();if(row<0 || row>=(int)rows.size())return;
@@ -360,9 +363,10 @@ void Begin() {
 }
 void Release(){if(GetCurWorld()!=0)return;if(combat::BailHook()==&ObserveBail)combat::BailHook()=nullptr;
     if(!S().started)return;Stop();Hide();S()=State();}
-void ResetSession(){if(GetCurWorld()==0){combat::Reset();EvidenceReset();S().life.clear();}}
-void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);S().sourceCredits.erase(h);S().pendingSources.erase(h);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);RememberSource(h);}}}
-void ObjectRemoved(int h){if(GetCurWorld()==0){combat::Forget(h);S().life.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);}}
+void ResetSession(){if(GetCurWorld()==0){combat::Reset();EvidenceReset();S().life.clear();S().reported.clear();}}
+void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);S().reported.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);RememberSource(h);}}}
+void PublishUnreported(int);
+void ObjectRemoved(int h){if(GetCurWorld()==0){PublishUnreported(h);combat::Forget(h);S().life.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);}}
 void PlayerAdded(unsigned long id,int team){
     if(GetCurWorld()!=0 || team<1 || team>=16 || id==0xffffffffUL)return;
     uint64_t epoch=0;
@@ -398,20 +402,44 @@ void ObserveBail(int victim) {
     // A surviving pilot is not a death, a kill or an Announcer milestone.
     combat::Publish(k,victim,victim);
 }
-void ObserveKill(int victim,int killer,bool sniped) {
-    State &s=S();if(!s.started || (!s.config.enabled && !combat::Listening()) || GetCurWorld()!=0 || !victim)return;
-    Kill k;k.lifetime=Lifetime(victim);k.time=GetTime();k.killer=Participant(killer);k.victim=Participant(victim);
+// Builds the event of a death; false: no one is listening.
+static bool KillEvent(Kill&k,int victim,int killer,bool sniped) {
+    State &s=S();if(!s.started || (!s.config.enabled && !combat::Listening()) || GetCurWorld()!=0 || !victim)return false;
+    k.lifetime=Lifetime(victim);k.time=GetTime();k.killer=Participant(killer);k.victim=Participant(victim);
     k.confirmed=true;k.sniped=sniped;k.humanDeath=combat::HumanDeath(k.victim.human,IsPerson(victim),sniped);k.suicide=killer==victim;
     const auto rel=killer?GetTeamRelationship(victim,killer):TEAMRELATIONSHIP_INVALIDHANDLE;
     k.allied=rel==TEAMRELATIONSHIP_SAMETEAM || rel==TEAMRELATIONSHIP_ALLIEDTEAM;
     k.hostile=rel==TEAMRELATIONSHIP_ENEMYTEAM;
     char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);
-    k.target=hitmarker::TargetOf(IsPerson(victim),IsBuilding(victim),IsCraftButNotPerson(victim),cls);
+    // A dead object's flags are gone by now, its class string is not: without this every
+    // dead craft and building was "other", and the Building and Service switches did nothing.
+    k.target=hitmarker::KillTarget(hitmarker::TargetOf(IsPerson(victim),IsBuilding(victim),IsCraftButNotPerson(victim),cls),cls);
     char sourceClass[64]={};if(killer)GetObjInfo(killer,Get_GOClass,sourceClass);
     k.method=combat::SourceOf(sourceClass);
     RememberSource(killer);
     if(const auto credit=s.sourceCredits.find(killer);credit!=s.sourceCredits.end())k.credit=credit->second;
     if(s.config.armedCombat && !k.victim.human && k.target!=hitmarker::kPILOT && k.target!=hitmarker::kCOMBAT)k.armed=ArmedTarget(victim);
+    return true;
+}
+// T-647: the game does not tell of every death: a building lost to a mortar's blast
+// goes with no callback (seen in T-647's scenario; ClassicWrecks has met the same).
+// It still goes through DeleteObject with no health left: heard of there, it is a
+// kill like any other, for the feed and for the Announcer's counters (T-610).
+void PublishUnreported(int h) {
+    State &s=S();if(s.reported.erase(h)||(!s.config.enabled&&!combat::Listening())||GetCurHealth(h)>0||IsPerson(h)||IsPlayer(h))return;
+    char odf[64]={},cls[64]={};GetObjInfo(h,Get_CFG,odf);GetObjInfo(h,Get_GOClass,cls);
+    if(!_strnicmp(odf,"vrv_wreck_",10)||hitmarker::NeverKilled(cls))return;
+    if(hitmarker::KillTarget(hitmarker::TargetOf(false,IsBuilding(h),IsCraftButNotPerson(h),cls),cls)==hitmarker::kOTHER)return;
+    // A blast leaves no shooter on what it kills; the record of the hits has one.
+    const int shot=GetWhoShotMe(h),killer=shot?shot:combat::Attacker(h,GetTime());
+    if(s.config.trace && s.traceBudget-- >0)VrvLog("Announcer: %s died untold, shot by %d",odf,killer);
+    ObserveKill(h,killer,false);
+    s.reported.erase(h);
+}
+void ObserveKill(int victim,int killer,bool sniped) {
+    if(!killer)killer=combat::Attacker(victim,GetTime());
+    State &s=S();Kill k;if(!KillEvent(k,victim,killer,sniped))return;
+    s.reported.insert(victim);
     combat::Publish(k,victim,killer);
     if(!s.config.enabled)return;
     // Decided before the counting policy below can drop this loss; queued

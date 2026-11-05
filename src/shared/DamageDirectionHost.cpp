@@ -186,6 +186,8 @@ void ObserveDamage(int world,int victim,int owner,int source,float amount) {
         if(std::any_of(weights.begin(),weights.end(),[](float w){return w>0;}))break;
     }
     if(std::none_of(weights.begin(),weights.end(),[](float w){return w>0;}))weights={1,1,1,1};
+    const float strength=HitStrength(amount,static_cast<float>(GetMaxHealth(victim)));
+    for(float &weight:weights)weight*=strength;
     s.timeline.Hit(weights,GetTime(),Duration());
     s.maskTimeline.Hit(weights,GetTime(),s.settings.maskTime*.1);
     s.aimTimeline.Hit(weights,GetTime(),s.settings.aimTime*.1);

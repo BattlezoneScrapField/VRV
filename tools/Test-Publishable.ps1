@@ -7,7 +7,11 @@ never publish.
 Blocked everywhere:
   - names of the studios and publishers behind Battlezone II and BZCC, as
     found in the copyright headers of the 1.3 template and the game files;
-  - decompiler output (Ghidra-style FUN_/DAT_/LAB_ names, undefinedN types);
+  - decompiler output: pseudo-code tokens (undefinedN types, unaff_/in_stack_/
+    extraout_ names) everywhere; Ghidra-style FUN_/DAT_/LAB_/PTR_ address
+    labels everywhere except the engine research notes docs/engine/ and
+    docs/iface/, which name addresses with them (owner, 05.11.2026, T-665:
+    the engine documentation is published with the source);
   - SDK, study and binary paths (ScriptUtils.h, AiCmds.h, *.lib, *.pdb,
     *.dll, *.exe, reference/, vsr_study/, decompiled/, Ghidra projects).
 Blocked in src/: any copyright notice. VRV's own source carries none.
@@ -38,7 +42,10 @@ $repo = Split-Path $PSScriptRoot -Parent
 # The names are split so that this file never matches itself.
 $names = @(("Pan" + "demic"), ("Activi" + "sion"), ("Rebellion" + " Developments"), ("Big Boat" + " Interactive"))
 $namePattern = "(" + (($names | ForEach-Object { [regex]::Escape($_) -replace '\\ ', '\s+' }) -join "|") + ")"
-$decompPattern = '\b(FUN|DAT|LAB|PTR)_[0-9A-Fa-f]{6,16}\b|\bundefined[1248]\b|\b(unaff|in_stack|extraout)_[A-Za-z0-9]+'
+$decompLabelPattern = '\b(FUN|DAT|LAB|PTR)_[0-9A-Fa-f]{6,16}\b'
+$decompCodePattern = '\bundefined[1248]\b|\b(unaff|in_stack|extraout)_[A-Za-z0-9]+'
+# Research notes that name engine addresses by their labels; never src/ or tools/.
+$researchNotes = '^docs/(engine|iface)/'
 $noticePattern = 'copyright|\(c\)\s*(19|20)\d\d|©'
 $pathPattern = '(^|/)(reference|vsr_study|decompiled|_work|amx_ultrakill|sound/hitmark)/|(^|/)vrv_(?:ann|hit_mark|hit_crit|hit_kill)_[0-9a-f]+_pcm16m_v1\.wav$|\.(pdb|lib|exp|idb|ilk|dll|exe|gpr|gzf)$|(^|/)(ScriptUtils|AiCmds)\.h$|\.rep/'
 $localInputPattern = '(^|/)(?:(?:mod/)?Data|VRV)/Maps/|(^|/)(?:(?:mod/)?Data|VRV)/Config/Shell/bzshell_multi(?!_warn_unit\.cfg$)[^/]*\.cfg$'
@@ -46,7 +53,8 @@ $localVoicesPattern = '(^|/)amx_ultrakill/|(^|/)vrv_(?:ann|hit_mark|hit_crit|hit
 
 $rules = @(
 	@{ Name = "studio name"; Pattern = $namePattern; Where = '.' },
-	@{ Name = "decompiler output"; Pattern = $decompPattern; Where = '.' },
+	@{ Name = "decompiler output"; Pattern = $decompLabelPattern; Where = '.'; Except = $researchNotes },
+	@{ Name = "decompiler output"; Pattern = $decompCodePattern; Where = '.' },
 	@{ Name = "copyright notice in source"; Pattern = $noticePattern; Where = '^src/' }
 )
 
@@ -54,6 +62,7 @@ function Test-Text([string]$File, [string]$Text, [string]$Label = $File) {
 	$found = @()
 	foreach ($rule in $rules) {
 		if ($File.Replace('\', '/') -notmatch $rule.Where) { continue }
+		if ($rule.Except -and $File.Replace('\', '/') -match $rule.Except) { continue }
 		$m = [regex]::Match($Text, $rule.Pattern, "IgnoreCase")
 		if ($m.Success) {
 			$line = ($Text.Substring(0, $m.Index) -split "`n").Count
@@ -138,9 +147,16 @@ if ($SelfTest) {
 		@("docs/a.md", "by $($names[1]) Blizzard"),
 		@("src/b.cpp", ("int x = FUN_" + "1000a2b4(1);")),
 		@("src/c.cpp", ("undefined" + "4 local_8;")),
-		@("src/d.h", "// (c) 2005 someone")
+		@("src/d.h", "// (c) 2005 someone"),
+		@("docs/a.md", ("see FUN_" + "1000a2b4")),
+		@("tools/x.ps1", ("DAT_" + "00e30040")),
+		@("docs/engine/a.md", ("undefined" + "4 local_8;")),
+		@("docs/iface/a.md", ("unaff" + "_EBX = 0;")),
+		@("src/engine/a.cpp", ("FUN_" + "00e30040();"))
 	)
 	$good = @(
+		@("docs/engine/a.md", ("| ``0x50040`` | ``FUN_" + "00e30040`` | 65 |")),
+		@("docs/iface/b.md", ("DAT_" + "0145d730 holds the editor brush")),
 		@("src/e.cpp", "`"Question Rebellion`", // taunt"),
 		@("docs/f.md", "Copyright terms of EXU2 are LGPL-3.0."),
 		@("src/g.cpp", "UpdateCarrier(c);")

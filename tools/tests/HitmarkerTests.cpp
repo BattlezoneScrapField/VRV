@@ -152,6 +152,12 @@ int main()
 	for(const char *cls : {"CLASS_SCAVENGER","CLASS_SERVICEH","CLASS_CONSTRUCTIONRIGT","CLASS_RECYCLERVEHICLE","CLASS_COMMVEHICLE","CLASS_TUG"})
 		Check(TargetOf(false,false,true,cls)==kSERVICE,"service vehicles share a separate category across races");
 	Check(TargetOf(false,false,true,"CLASS_HOVER")==kCOMBAT,"remaining combat craft include tanks and scouts");
+	for(const char *cls : { "CLASS_RECYCLER", "CLASS_FACTORY", "CLASS_PLANT", "CLASS_COMMTOWER", "CLASS_TURRET", "CLASS_ARMORY", "CLASS_BARRACKS", "CLASS_SUPPLYDEPOT", "CLASS_JAMMER", "CLASS_COMMBUNKER", "CLASS_BOMBERBAY" })
+		Check(KillTarget(TargetOf(false,false,false,cls),cls)==kBUILDING,"T-647: a building whose flags are gone at its death is a building's kill");
+	for(const char *cls : { "CLASS_WINGMAN", "CLASS_MORPHTANK", "CLASS_TURRETTANK", "CLASS_ASSAULTTANK", "CLASS_WALKER", "CLASS_APC", "CLASS_ARTILLERY", "CLASS_MINELAYER", "CLASS_BOMBER" })
+		Check(KillTarget(TargetOf(false,false,false,cls),cls)==kCOMBAT,"T-647: a combat craft whose flags are gone at its death is a combat kill");
+	Check(KillTarget(kOTHER,"CLASS_SIGN")==kOTHER&&KillTarget(kOTHER,nullptr)==kOTHER&&KillTarget(kSERVICE,"CLASS_RECYCLER")==kSERVICE,"what is neither stays other, and a known kind stays what it is");
+	Check(NeverKilled("CLASS_SCRAP")&&NeverKilled("CLASS_POWERUP")&&NeverKilled("CLASS_SCRAPDEPOSIT")&&!NeverKilled("CLASS_PLANT")&&!NeverKilled(nullptr),"scrap and powerups are picked up, not killed");
 	Check(TargetOf(false,false,false,nullptr)==kOTHER,"other damageable objects have a separate switch");
 	// T-635: the death callback can already report craft=0 for a service truck.
 	for(const char *cls : {"CLASS_SERVICE","CLASS_SERVICEH","CLASS_SCAVENGER","CLASS_CONSTRUCTIONRIG"})

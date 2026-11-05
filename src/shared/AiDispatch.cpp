@@ -11,6 +11,8 @@
 #include <math.h>
 #include <vector>
 #include <set>
+#include <map>
+#include <string>
 
 // [Start] Difficulty 1..4 picks the "<Level>WeaponSlot<n>" sections.
 static const char *kLevelNames[] = { "", "Easy", "Medium", "Hard", "Extreme" };
@@ -368,6 +370,61 @@ float AiDispatch::ConfigFloat(const char *Config, int Difficulty, const char *Na
 	}
 	CloseODF(file);
 	return value;
+}
+
+int AiDispatch::WeaponCap(Handle h) const
+{
+	const int all = (1 << kMAX_HARDPOINTS) - 1;
+	const int team = GetTeamNum(h);
+	if((team <= 0) || (team >= MAX_TEAMS))
+		return all;
+	const int difficulty = m_TeamDifficulty[team];
+	if((difficulty <= 0) || (difficulty > kMAX_LEVEL))
+		return all;
+	char odf[64] = "";
+	GetObjInfo(h, Get_CFG, odf);
+	CleanODFName(odf);
+	if(odf[0] == '\0')
+		return all;
+	// ODF facts by name and level: the same on every machine.
+	static std::map<std::string, int> s_Caps;
+	char key[80];
+	sprintf_s(key, "%s|%d", odf, difficulty);
+	_strlwr_s(key);
+	const auto known = s_Caps.find(key);
+	if(known != s_Caps.end())
+		return known->second;
+	int cap = all;
+	char config[64];
+	char file[96];
+	if(FindConfig(odf, config, sizeof(config)))
+	{
+		sprintf_s(file, "%s.odf", config);
+		if(OpenODF(file))
+		{
+			int masks = 0;
+			for(int slot = 1; slot <= kMAX_HARDPOINTS; ++slot)
+			{
+				char section[64];
+				sprintf_s(section, "%sWeaponSlot%d", kLevelNames[difficulty], slot);
+				for(int n = 0; n <= kMAX_CHOICES; ++n)
+				{
+					char name[32];
+					if(n == 0) strcpy_s(name, "MinWeaponMask");
+					else sprintf_s(name, "WeaponMask%d", n);
+					int mask = 0;
+					if(GetODFInt(file, section, name, &mask, 0))
+						masks |= mask;
+				}
+			}
+			CloseODF(file);
+			if((masks & all) != 0)
+				cap = masks & all;
+		}
+	}
+	if(s_Caps.size() < 1024)
+		s_Caps.emplace(key, cap);
+	return cap;
 }
 
 void AiDispatch::RandomizeWeapons(Handle h, const char *Config, int Difficulty) const

@@ -77,13 +77,14 @@ static inline void Bc3Alpha(const uint8_t *block, uint8_t (*pixels)[4])
 	for(int i = 0; i < 6; ++i) bits |= (uint64_t)block[2 + i] << (8 * i);
 	for(int i = 0; i < 16; ++i) pixels[i][3] = a[(bits >> (3 * i)) & 7];
 }
-static inline bool DecodeDds(const std::string &bytes, Picture &out)
+// MaxSide: the first mip that fits it (T-647: a mesh's picture needs no 4K texture).
+static inline bool DecodeDds(const std::string &bytes, Picture &out, int MaxSide = 0)
 {
 	out = Picture();
 	if(bytes.size() < 128 || memcmp(bytes.data(), "DDS ", 4)) return false;
 	uint32_t head[32];
 	memcpy(head, bytes.data(), 128);
-	const int h = (int)head[3], w = (int)head[4];
+	int h = (int)head[3], w = (int)head[4];
 	const uint32_t flags = head[20], four = head[21], bitsPixel = head[22];
 	size_t at = 128;
 	enum { kNONE, kBC1, kBC3, kRGBA, kBGRA } kind = kNONE;
@@ -106,6 +107,15 @@ static inline bool DecodeDds(const std::string &bytes, Picture &out)
 	else if((flags & 0x40) && bitsPixel == 32) kind = head[23] == 0x000000FFu ? kRGBA : kBGRA;
 	if(kind == kNONE || w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
 	const bool blocks = kind == kBC1 || kind == kBC3;
+	for(uint32_t mip = 1; MaxSide > 0 && mip < head[7] && (w > MaxSide || h > MaxSide) && w >= 8 && h >= 8; ++mip)
+	{
+		if(blocks && (w % 4 || h % 4)) return false;
+		const size_t level = blocks ? (size_t)(w / 4) * (h / 4) * (kind == kBC1 ? 8 : 16) : (size_t)w * h * 4;
+		if(level > bytes.size() - at) return false;
+		at += level;
+		w /= 2;
+		h /= 2;
+	}
 	if(blocks && (w % 4 || h % 4)) return false;
 	const size_t need = blocks ? (size_t)(w / 4) * (h / 4) * (kind == kBC1 ? 8 : 16) : (size_t)w * h * 4;
 	if(bytes.size() < at + need) return false;

@@ -21,6 +21,12 @@ grid to stay within the renderer's geometry limit. The line preview follows
 the effective grid density. An unsupported renderer reports that the saved
 choice could not be applied.
 
+**Airborne line** on the same page (on by default) draws a line on the radar from
+you straight down to the ground while you have four metres or more of air under
+you, in the radar's line colour at full strength, so height reads at a glance
+during a jump or from a cliff. Ground further down than the radar can show ends
+the line at the rim of the disc. It applies live and is saved. Off draws nothing.
+
 Defend can keep fighting nearby enemy buildings when enough healthy, supplied
 combat craft are together. Immediate base defense and repair still take priority;
 medics and distant allies do not authorize an assault on a protected base.
@@ -46,7 +52,7 @@ here, and `Test-EscapeMenu` checks that both lists match.
 | Key | What it does | Where |
 |---|---|---|
 | **Ctrl+.** | HUD layout panel with **Hotkeys by mode >>**: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings, and **Satellite** RTS controls. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
-| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games |
+| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. In VRV's main menu pages a gold frame marks the button, the arrows move it, Enter (or the numpad's) presses it, and Up/Down walk Instant Action's map list: see [Menu keys](#menu-keys). | All games, main menu |
 | **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
 | **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue on release; a press that moves no further than **Drag start px** stays a click, a longer drag is the Shift selection box (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). Each queued leg is drawn along the route the unit will really drive (the engine's own path around obstacles). | IA and MPI |
 | **Ctrl+1..0** | In Satellite View: assign RTS control group (`Ctrl+Shift+1..0` appends) without overwriting native `F1..F10` factory squads; **1..0** recalls when the command menu is closed, and double-tapping **1..0** centers the Satellite camera. | All games |
@@ -59,6 +65,7 @@ here, and `Test-EscapeMenu` checks that both lists match.
 | **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
 | **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
 | **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
+| **P**, **Shift+P** | Flying a camera pod: your view moves to the next or the previous craft to watch; past the end of the list is your own view again. See below. | IA and MPI |
 | **Ctrl+Space** | Go To that does not stop to answer fire. | Local games |
 | **Ctrl+2, nav** | Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav's number). | Local games |
 | **Ctrl+,** | The game's five test cheats on / off at once, the map editor's among them. | Local games |
@@ -67,6 +74,30 @@ here, and `Test-EscapeMenu` checks that both lists match.
 | **Wheel** | In the editor: zoom in and out. | Editor |
 
 "Local games" are Instant Action and MPI with networking off.
+
+### Menu keys
+
+The main menu, Instant Action with its second page (Computers, Alliances &
+Hover Aces), Map Creator, Play Presets and MPI NOW Settings work without the
+mouse (T-658). A gold frame marks one button; the arrows move it to the
+nearest button that way (Left and Right stay on the row, Up and Down keep to
+the button's own panel first) and **Enter** presses it as a click would. A page
+opens with its first button framed: PLAY NOW in the main menu, the map list in
+Instant Action, Start a map in Map Creator and the open slot in Play Presets and
+MPI NOW.
+
+In Instant Action's map list **Up** and **Down** select the map above or below,
+scroll to it and load its picture and text; past the first or last map the
+arrow leaves the list. The first press after the game starts goes to the first
+map (Down) or the last (Up): the keys cannot read which map the mouse chose.
+Enter on the list launches the map, like a double click.
+
+Not reachable from the keyboard: text boxes (preset and map names, seed,
+session name, password), sliders and the two race lists of Instant Action (the
+game does not let a menu file set them). The map pool editor of Play Presets
+is mouse only: the keys rest while it is open and come back with Done. The
+game's own pages (Options, Single, Multi, Load, Mods) keep their stock
+behaviour; the keys rest there.
 
 **Ctrl+. > Camera view** also appears in the main menu's matching settings.
 Satellite starts with the **45deg** view, **Smoothing Off**, **Sat. fog Off**
@@ -335,6 +366,8 @@ them. **Reset to default** restores the game's own pack at 100%.
 | **An ammo pod rearms you: Strength, Length, Red / Green / Blue** | The same when a tenth of your ammo comes back at once (default 60 %, 6, orange 255, 170, 40). |
 
 Units on Hunt that the game leaves standing hunt again by themselves. The
+With AutoBuild at Cap on, scavengers come first: two at the start of a game (the first
+ten minutes), and later one whenever none is left. Capped units wait for them.
 auto pods and AutoBuild start a build only while you have nothing selected
 (a build order from the mission would take your selection away), so they
 wait while you give orders. VRV Orders, Heal All, VRV Screen, Auto Target, the turret
@@ -465,3 +498,19 @@ Their Orders / Play / Heal radio controls choose the next Escape landing page
 in local games. Play restores the standard default. The shared radio value
 allows one choice and saves it immediately, without waiting for play to resume.
 
+## Camera pod: watching
+
+Flying a camera pod (the VSR spectator craft), **P** puts your view in the next craft
+to watch, **Shift+P** in the one before. Past the end of the list you are back in your
+own view. Your pod stays where it is, and the craft you watch knows nothing about it:
+this is only your machine's camera.
+
+The list is allied players in a network game (never an enemy) and every craft on the
+map in a local game, which has no other players. A watched player who dies is given
+six seconds to come back in a new craft, then the view steps on; a craft that dies in
+a local game steps on at once. Getting out of the pod or deploying it brings your own
+view back. The view looks where the craft looks, from just above and ahead of its
+nose, because the game draws the hull of a craft you are not flying. It hides the HUD
+while a camera is up, so you see neither the watched player's HUD nor your own; a line
+at the top of the screen says whose view it is. Space does nothing here: the view just
+waits while it is held.

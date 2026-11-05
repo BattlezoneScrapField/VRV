@@ -448,6 +448,27 @@ void PrefsState(const char *phase)
 		there ? "VRV's" : "none", there ? static_cast<int>(std::filesystem::file_size(colours, error)) : 0, IFace_GetFloat("gameprefs.VisibilityMult"),
 		FileText(profile / L"VRV-prefs.txt").c_str(), start == std::string::npos ? "" : local.substr(start).c_str(), status);
 }
+// hudradar (T-570): Ctrl+., the radar settings page, real clicks on the Airborne
+// line row's Off and On. The driver (T-570/Run-Page.ps1) takes the pictures and
+// copies VRV-prefs.txt with each.
+void RadarPageProbe()
+{
+	using namespace vrv::gameprefs;
+	static int s_Ticks = 0;
+	++s_Ticks;
+	switch(s_Ticks)
+	{
+	case 400: Signal("ctrlperiod1"); break;
+	case 520: VrvLog("TEST hudradar: page shown %d", Show(8) ? 1 : 0); break;
+	case 620: Signal("shot-1-on"); break;
+	case 700: Signal("click-449-584"); break;
+	case 880: Signal("shot-2-off"); break;
+	case 960: Signal("click-503-584"); break;
+	case 1140: Signal("shot-3-on"); break;
+	case 1240: VrvLog("TEST hudradar: done"); Signal("done"); break;
+	default: break;
+	}
+}
 void PrefsProbe()
 {
 	using namespace vrv::gameprefs;
@@ -533,8 +554,8 @@ void PrefsProbe()
 
 // hudann (T-649): the Announcer's Events page (the spree group's top tier,
 // then the multi-kill) and the Killfeed's Geometry page, opened as their links
-// open them. Arrows and pages go through each panel's own Keyboard; the -50 and
-// +50 buttons through the press variable their Cmd sets. Screenshots between,
+// open them. Arrows and pages go through each panel's own Keyboard; the step
+// buttons (T-609: to -100 and +100) through the press variable their Cmd sets. Screenshots between,
 // the saved settings logged at the end.
 void AnnouncerProbe()
 {
@@ -556,8 +577,12 @@ void AnnouncerProbe()
 		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::pageDown, 3); key(vrv::announcer::Keyboard, &Keys::left, 1);
 			key(vrv::announcer::Keyboard, &Keys::down, 1); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 2); } },
 		{ 60, [] { Signal("shot-1-events-spree-top"); } },
-		{ 100, [] { IFace_SetInteger("vrv.ann.press", vrv::gameprefs::EditorStepCode(3, 0)); } },
+		{ 100, [] { IFace_SetInteger("vrv.ann.press", vrv::gameprefs::EditorStepCode(3, 1)); } },
 		{ 60, [] { Signal("shot-2-events-minus50"); saved(L"Announcer", "combo10.threshold"); } },
+		{ 100, [] { IFace_SetInteger("vrv.ann.press", vrv::gameprefs::EditorStepCode(3, 7)); } },
+		{ 60, [] { Signal("shot-2b-events-plus100"); saved(L"Announcer", "combo10.threshold"); } },
+		{ 100, [] { IFace_SetInteger("vrv.ann.press", vrv::gameprefs::EditorStepCode(3, 0)); } },
+		{ 60, [] { Signal("shot-2c-events-minus100"); saved(L"Announcer", "combo10.threshold"); } },
 		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::up, 3); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 3); } },
 		{ 60, [] { Signal("shot-3-events-multikill"); } },
 		{ 100, [] { key(vrv::announcer::Keyboard, &Keys::up, 3); key(vrv::announcer::Keyboard, &Keys::left, 1); key(vrv::announcer::Keyboard, &Keys::down, 1); key(vrv::announcer::Keyboard, &Keys::right, 8); } },
@@ -565,8 +590,10 @@ void AnnouncerProbe()
 		{ 100, [] { vrv::announcer::Hide(); vrv::killfeed::Open(); VrvLog("TEST hudann: Killfeed shown %d", vrv::killfeed::Shown()); } },
 		{ 100, [] { key(vrv::killfeed::Keyboard, &Keys::pageUp, 1); key(vrv::killfeed::Keyboard, &Keys::down, 5); } },
 		{ 60, [] { Signal("shot-5-killfeed-geometry"); } },
-		{ 100, [] { IFace_SetInteger("vrv.kf.press", vrv::gameprefs::EditorStepCode(5, 5)); } },
+		{ 100, [] { IFace_SetInteger("vrv.kf.press", vrv::gameprefs::EditorStepCode(5, 6)); } },
 		{ 60, [] { Signal("shot-6-killfeed-plus50"); saved(L"Killfeed", "width="); } },
+		{ 100, [] { IFace_SetInteger("vrv.kf.press", vrv::gameprefs::EditorStepCode(5, 7)); } },
+		{ 60, [] { Signal("shot-7-killfeed-plus100"); saved(L"Killfeed", "width="); } },
 		{ 100, [] { vrv::killfeed::Hide(); Signal("done"); } },
 	};
 	const int count = static_cast<int>(sizeof(kSTEPS) / sizeof(kSTEPS[0]));
@@ -620,6 +647,7 @@ void HudTunerTestTick(const char *which)
 	else if(!strcmp(which, "hudbars")) BarsProbe();
 	else if(!strcmp(which, "hudtarget")) TargetProbe();
 	else if(!strcmp(which, "hudprefs")) PrefsProbe();
+	else if(!strcmp(which, "hudradar")) RadarPageProbe();
 	else if(!strcmp(which, "hudmouse")) MouseProbe();
 	else if(!strcmp(which, "hudcursor")) CursorProbe();
 	else if(!strcmp(which, "hudpanel")) PanelProbe();

@@ -28,6 +28,112 @@ struct Image {
     HMODULE Module()const{return reinterpret_cast<HMODULE>(bytes);}
     ~Image(){VirtualFree(bytes,0,MEM_RELEASE);}
 };
+// A stand-in for the engine's draw routines at their real offsets, reached through
+// the production calling conventions in both Debug and Release.
+struct Engine {
+    float height=0;int vertexRoom=0,indexRoom=0,format=0,stride=0,vertexCount=0,indexCount=0,zero=-1;int vertexUnlock=0,indexUnlock=0,allocated=0;
+    int range[7]={};void* rangeItem=nullptr;void* finished=nullptr;int heightX=0,heightZ=0;bool room=true;
+    LineVertex vertices[2]={};std::uint16_t indices[2]={};unsigned char item[0x140]={};
+};
+static Engine engine;
+static void __cdecl SeeHeight(int x,int z){engine.heightX=x;engine.heightZ=z;}
+__declspec(naked) static void FakeHeight(){__asm{
+    push edx
+    push ecx
+    call SeeHeight
+    add esp,8
+    movss xmm0,engine.height
+    ret
+}}
+static bool __fastcall FakeVertexRoom(int n){engine.vertexRoom=n;return engine.room;}
+static bool __fastcall FakeIndexRoom(int n){engine.indexRoom=n;return true;}
+static LineVertex* __cdecl SeeVertices(int count,int stride,int format,int* first,int* handle,int zero){
+    engine.vertexCount=count;engine.stride=stride;engine.format=format;engine.zero=zero;*first=5;*handle=0x1234;return engine.vertices;
+}
+__declspec(naked) static void FakeVertices(){__asm{
+    push ebp
+    mov ebp,esp
+    push dword ptr [ebp+20]
+    push dword ptr [ebp+16]
+    push dword ptr [ebp+12]
+    push dword ptr [ebp+8]
+    push edx
+    push ecx
+    call SeeVertices
+    add esp,24
+    pop ebp
+    ret
+}}
+static std::uint16_t* __cdecl SeeIndices(int count,int* first,int* handle){engine.indexCount=count;*first=9;*handle=0x5678;return engine.indices;}
+__declspec(naked) static void FakeIndices(){__asm{
+    push ebp
+    mov ebp,esp
+    push dword ptr [ebp+8]
+    push edx
+    push ecx
+    call SeeIndices
+    add esp,12
+    pop ebp
+    ret
+}}
+static void __fastcall FakeUnlockVertices(int handle){if(handle==0x1234)++engine.vertexUnlock;}
+static void __fastcall FakeUnlockIndices(int handle){if(handle==0x5678)++engine.indexUnlock;}
+static void* __stdcall FakeAllocate(unsigned size){engine.allocated=static_cast<int>(size);return engine.item;}
+struct FakeItem {
+    void* __thiscall Construct(){return this;}
+    void __thiscall Range(int a,int b,int c,void* d,int e,int f,int g){engine.range[0]=a;engine.range[1]=b;engine.range[2]=c;engine.rangeItem=d;engine.range[4]=e;engine.range[5]=f;engine.range[6]=g;}
+    void __thiscall Finish(){engine.finished=this;}
+    void __thiscall Colour(unsigned packed){auto* out=reinterpret_cast<float*>(this);out[0]=((packed>>16)&255)/255.0f;out[1]=((packed>>8)&255)/255.0f;out[2]=(packed&255)/255.0f;out[3]=(packed>>24)/255.0f;}
+};
+template<class T> static const void* CodeOf(T member){const void* code=nullptr;std::memcpy(&code,&member,sizeof(code));return code;}
+static void Route(Image& image,DWORD rva,const void* to){
+    Check(VirtualAlloc(image.bytes+(rva&~0xfffU),4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit a stand-in routine");
+    image.bytes[rva]=0xe9;Word(image.bytes+rva+1,Address(to)-Address(image.bytes+rva+5));
+}
+static void AirLine(){
+    Image image;
+    Route(image,HeightRva,reinterpret_cast<const void*>(&FakeHeight));
+    Route(image,VertexRoomRva,reinterpret_cast<const void*>(&FakeVertexRoom));
+    Route(image,IndexRoomRva,reinterpret_cast<const void*>(&FakeIndexRoom));
+    Route(image,VerticesRva,reinterpret_cast<const void*>(&FakeVertices));
+    Route(image,UnlockVerticesRva,reinterpret_cast<const void*>(&FakeUnlockVertices));
+    Route(image,IndicesRva,reinterpret_cast<const void*>(&FakeIndices));
+    Route(image,UnlockIndicesRva,reinterpret_cast<const void*>(&FakeUnlockIndices));
+    Route(image,AllocateRva,reinterpret_cast<const void*>(&FakeAllocate));
+    Route(image,ConstructRva,CodeOf(&FakeItem::Construct));
+    Route(image,RangeRva,CodeOf(&FakeItem::Range));
+    Route(image,FinishRva,CodeOf(&FakeItem::Finish));
+    Route(image,ColourRva,CodeOf(&FakeItem::Colour));
+    for(DWORD rva:{CentreRva,RedRva,GreenRva,BlueRva,LineEffectRva,LineFlagsRva,LineMaskRva})image.Commit(rva,4096);
+    auto* centre=reinterpret_cast<float*>(image.bytes+CentreRva);centre[0]=101;centre[1]=60;centre[2]=-33;
+    *reinterpret_cast<float*>(image.bytes+ViewScaleRva)=0.5f;
+    image.bytes[RedRva]=255;image.bytes[GreenRva]=128;image.bytes[BlueRva]=0;
+    *reinterpret_cast<unsigned*>(image.bytes+LineEffectRva)=0xabcd;
+    *reinterpret_cast<unsigned*>(image.bytes+LineFlagsRva)=1;
+    *reinterpret_cast<unsigned*>(image.bytes+LineMaskRva)=0xffffffffU;
+    engine.height=20;
+    Check(SubmitAirLine(image.bytes,0.5f),"forty metres of air draws the line");
+    Check(engine.heightX==51&&engine.heightZ==-16,"the ground is read at the player's nearest cell");
+    Check(engine.vertexRoom==2&&engine.indexRoom==2&&engine.vertexCount==2&&engine.indexCount==2&&engine.stride==28&&engine.format==7&&engine.zero==0,"the grid's vertex format and room checks");
+    Check(engine.vertices[0].x==101&&engine.vertices[0].y==60&&engine.vertices[0].z==-33,"the line starts at the player");
+    Check(engine.vertices[1].x==101&&engine.vertices[1].y==20&&engine.vertices[1].z==-33,"it ends straight below, on the ground");
+    Check(engine.vertices[0].r==1&&engine.vertices[0].g==128/255.0f&&engine.vertices[0].b==0&&engine.vertices[0].a==1&&engine.vertices[1].r==1&&engine.vertices[1].a==1,"both ends carry the radar's line colour at full strength");
+    Check(engine.indices[0]==0&&engine.indices[1]==1&&engine.vertexUnlock==1&&engine.indexUnlock==1,"two indices, both buffers unlocked");
+    Check(engine.allocated==0x140&&engine.finished==engine.item&&engine.rangeItem==engine.item,"allocated, ranged and finished on one item");
+    Check(engine.range[0]==0x1234&&engine.range[1]==0x5678&&engine.range[2]==5&&engine.range[4]==2&&engine.range[5]==9&&engine.range[6]==1,"one line from the buffers' reserved slots");
+    Check(*reinterpret_cast<unsigned*>(engine.item+0xac)==0xabcd&&*reinterpret_cast<unsigned*>(engine.item+0x24)==0&&engine.item[0x20]==1&&*reinterpret_cast<unsigned*>(engine.item+0x110)==(0x8065281cU|1),"the grid's material");
+    const auto* m=reinterpret_cast<const float*>(engine.item+0xd0);
+    Check(m[0]==0.5f&&m[5]==0.5f&&m[10]==0.5f&&m[12]==-50.5f&&m[13]==-30&&m[14]==16.5f&&m[15]==1,"the matrix centres the player and scales metres as the radar does");
+    *reinterpret_cast<float*>(image.bytes+RadiusRva)=25;
+    Check(SubmitAirLine(image.bytes,0.5f)&&engine.vertices[1].y==60-25*kLineReach,"ground further down than the disc shows ends the line at its rim");
+    *reinterpret_cast<float*>(image.bytes+RadiusRva)=128;
+    const int allocations=engine.vertexRoom;engine.vertexRoom=0;engine.height=57;
+    Check(!SubmitAirLine(image.bytes,0.5f)&&engine.vertexRoom==0,"on the ground nothing is drawn or reserved");
+    engine.vertexRoom=allocations;engine.height=20;engine.room=false;engine.finished=nullptr;
+    Check(!SubmitAirLine(image.bytes,0.5f)&&!engine.finished,"no room in the buffers: nothing is drawn");
+    engine.room=true;centre[1]=std::numeric_limits<float>::quiet_NaN();
+    Check(!SubmitAirLine(image.bytes,0.5f),"an invalid position is refused");
+}
 static void Synthetic(Image& image){
     auto* body=image.Body();std::memset(body,0x90,GridBytes);
     for(unsigned offset:Relocations)Word(body+offset,Address(image.bytes)+0x2000+offset);
@@ -83,7 +189,11 @@ static void Native(const char* path){
     Check(VerifiedGrid(image.Module())==image.bytes,"production image verifier accepts actual captured native grid");
     const std::string original(reinterpret_cast<const char*>(image.bytes+CallRva),5);
     Adapter adapter;
-    Check(adapter.Set(Standard,image.Module())&&!adapter.Installed(),"default profile installs no hook");
+    Check(adapter.Set(Standard,image.Module())&&!adapter.Installed(),"standard grid with the line off installs no hook");
+    Check(adapter.SetAirLine(true,image.Module())&&adapter.Installed()&&adapter.AirLine()&&adapter.Selected()==Standard,"the airborne line alone installs the adapter over the original grid");
+    Check(adapter.Set(Dense,image.Module())&&adapter.AirLine()&&adapter.Selected()==Dense,"density changes keep the line");
+    Check(adapter.SetAirLine(false,image.Module())&&!adapter.AirLine()&&adapter.Selected()==Dense,"the line's switch keeps the density");
+    Check(adapter.Remove()&&!adapter.Installed()&&!adapter.AirLine()&&std::memcmp(image.bytes+CallRva,original.data(),5)==0,"mission exit clears the line and restores the caller");
     for(int cycle=0;cycle<3;++cycle){
         Check(adapter.Set(Dense,image.Module())&&adapter.Installed()&&adapter.Effective()==Dense,"install actual verified native dense renderer");
         Check(adapter.Set(Sparse,image.Module())&&adapter.Effective()==Sparse,"live density changes select the sparse variant without a second install");
@@ -105,6 +215,9 @@ static void Native(const char* path){
 }
 int main(int argc,char** argv){
     Check(Normalize(-1)==Standard&&Normalize(3)==Standard,"invalid settings fall back to Standard");
+    Check(Airborne(64,60)&&!Airborne(63.9f,60)&&!Airborne(60,60)&&!Airborne(50,60)&&!Airborne(std::numeric_limits<float>::quiet_NaN(),60)&&!Airborne(60,std::numeric_limits<float>::infinity()),"airborne needs four metres of clear air and finite heights");
+    Check(LineFoot(100,70,128)==70&&LineFoot(100,20,128)==100-128*kLineReach&&LineFoot(100,20,0)==20&&LineFoot(100,20,std::numeric_limits<float>::quiet_NaN())==20,"the foot is the ground or the disc's rim");
+    AirLine();
     Check(Scales(32,1.0f/32)&&!Scales(0,1)&&!Scales(32,1)&&!Scales(std::numeric_limits<float>::infinity(),1),"only finite positive reciprocal terrain scales are admitted");
     Check(Fits(128,1.0f/32,Dense)&&!Fits(1000000,1.0f/32,Dense)&&!Fits(-1,1.0f/32,Dense)&&!Fits(std::numeric_limits<float>::quiet_NaN(),1,Dense),"geometry bound rejects excessive or invalid native ranges");
     Image first,second;Synthetic(first);Synthetic(second);

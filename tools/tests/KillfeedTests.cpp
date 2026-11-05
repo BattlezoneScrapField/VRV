@@ -92,7 +92,7 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Set
     Check(SafeName("^1Player") == "Player","colour escape stripped");Check(SafeName("\xd0\x98\xd0\xb3\xd1\x80\xd0\xbe\xd0\xba")=="?????","unsupported UTF8 has safe glyph fallback");
     Check(SafeName(std::string(200,'a'),12)==std::string(9,'a')+"...","visible name truncation");Check(Id("../evil").empty()&&Id("a;cmd").empty(),"catalog path and command injection rejected");
     Icons icons;Check(icons.Add("weapon.custom_rocket","native_rocket"),"custom mapping without compilation");Check(icons.Find("weapon.custom_rocket")==1,"custom exact weapon mapping");
-    Check(!icons.Add("weapon.bad","../escape"),"unsafe asset path rejected");for(int i=0;i<100;++i)icons.Add("craft.unit"+std::to_string(i),"native");Check(icons.entries.size()==64,"icon catalog bounded");
+    Check(!icons.Add("weapon.bad","../escape"),"unsafe asset path rejected");for(int i=0;i<300;++i)icons.Add("craft.unit"+std::to_string(i),"native");Check(icons.entries.size()==kMAX_ICONS,"icon catalog bounded");
     s=MakePreset(0);s.Set(Enabled,1);Check(Alpha(s,-1)==0&&Alpha(s,s[Lifetime])==0,"alpha outside lifetime");Check(Alpha(s,1)==1&&Alpha(s,4.9)<1,"fade follows elapsed seconds");s.Set(ReducedMotion,1);Check(Alpha(s,.01)==1,"reduced motion is immediate");
     for(auto vp:{Viewport{0,0,1920,1080},Viewport{0,0,3440,1440},Viewport{100,40,1380,760},Viewport{0,0,640,480}}){auto l=Place(s,vp,1);Check(l.valid&&l.x>=vp.left&&l.x+l.width<=vp.right&&l.y>=vp.top,"placement stays inside actual viewport");}
     Check(!Place(s,{0,0,0,0},1).valid,"invalid viewport hidden");

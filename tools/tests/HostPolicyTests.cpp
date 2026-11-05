@@ -153,7 +153,7 @@ int main() {
         }
     }
     CHECK(catalogue == KnownMask && gameplay == 11 && presentation == 9);
-    CHECK(required == 4 && local == 4 && deferred == 5 && assets == 2);
+    CHECK(required == 4 && local == 6 && deferred == 3 && assets == 2);
 
     // Round-trip every individual flag, disabled flag, and independent pair.
     for(unsigned i = 0; i < FlagCount; ++i) {

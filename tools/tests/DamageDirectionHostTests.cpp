@@ -27,6 +27,8 @@ static double GetTime(){return clockNow;}
 static int GetLocalPlayerTeamNumber(){return 1;}
 static int GetPlayerHandle(int){return player;}
 static bool IsAlive(int h){return h&&alive;}
+static long fixtureMaxHealth=40;
+static long GetMaxHealth(int){return fixtureMaxHealth;}
 static bool IsAround(int h){return objects.count(h)!=0;}
 static Vec GetPosition(int h){return objects.at(h);}
 static int IFace_GetInteger(const char* key){return values[key];}
@@ -93,6 +95,20 @@ static void CallFade(int which) {
 static bool Lit(Edge e){return visible.count(S().root+EdgeId(e))!=0;}
 static bool AimLit(Edge e){return visible.count(S().aimRoot+EdgeId(e))!=0;}
 static void Hit(int owner=20,int source=0,float amount=10){ObserveDamage(fixtureWorld,player,owner,source,amount);Update();}
+// A small hit and a big one, from where the fixture's objects stand (T-656).
+static void CheckStrength(){
+    S().timeline.Reset();
+    const double now=GetTime();
+    ObserveDamage(fixtureWorld,player,20,0,.1f);
+    const float faint=(std::max)({S().timeline.peak[0],S().timeline.peak[1],S().timeline.peak[2],S().timeline.peak[3]});
+    CHECK(faint>FaintestHit-.001f&&faint<FaintestHit+.001f);
+    S().timeline.Reset();
+    ObserveDamage(fixtureWorld,player,20,0,1000);
+    const float big=(std::max)({S().timeline.peak[0],S().timeline.peak[1],S().timeline.peak[2],S().timeline.peak[3]});
+    CHECK(big>.3f&&big>faint);
+    CHECK(S().timeline.start[0]==now||S().timeline.start[1]==now||S().timeline.start[2]==now||S().timeline.start[3]==now);
+    S().timeline.Reset();
+}
 int main() {
     InitialImage();CallFade(0);CallFade(1);CHECK(fadeCalls==2);
     NativeDamageFlash adapter;CHECK(adapter.Install(reinterpret_cast<HMODULE>(fixtureImage)));CHECK(adapter.Active());
@@ -106,6 +122,7 @@ int main() {
     CHECK(!std::memcmp(fixtureImage+FadeSites[1].rva,FadeSites[1].call.data(),5));
     std::memcpy(fixtureImage+FadeSites[0].rva,FadeSites[0].call.data(),5);CHECK(adapter.Remove());
     Begin();Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==97);CHECK(!Lit(Top));
+    CheckStrength();
     Hit();CHECK(Lit(Top)&&!Lit(Right)&&!Lit(Bottom)&&!Lit(Left));
     CHECK(AimLit(Top)&&!AimLit(Right)&&!AimLit(Bottom)&&!AimLit(Left));
     CHECK(positions.at(S().root+"T")==std::make_pair(946,36));

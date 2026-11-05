@@ -1,7 +1,9 @@
 #pragma once
 // Local cosmetic subscribers share the confirmed engine death boundary.
 // No subscriber may affect callback return codes, scoring, damage or networking.
+#include <cmath>
 #include <cstdint>
+#include <map>
 #include "Hitmarker.h"
 #include "CombatSource.h"
 
@@ -35,6 +37,15 @@ inline void Publish(const Kill&k,int victim,int killer){if(Hooks().kill)Hooks().
 inline void Ordnance(int owner,int victim,const char*odf){if(Hooks().ordnance)Hooks().ordnance(owner,victim,odf);}
 inline void Damage(int owner,int victim,int source,float value){if(Hooks().damage)Hooks().damage(owner,victim,source,value);}
 inline void Shot(int owner,const char*odf,float lifespan){if(Hooks().shot)Hooks().shot(owner,odf,lifespan);}
-inline void Forget(int h,bool added=false){if(Hooks().object)Hooks().object(h,added);}
-inline void Reset(){if(Hooks().reset)Hooks().reset();}
+// Who last hit what, whoever is listening. A death callback names no killer once the
+// killer is gone from the world, in the same turn as its victim (seen in game, T-612),
+// and nothing at all tells of a building lost to a blast. The last damaging hit, at
+// most 2 s old, is the witness. A later hit with no owner (lava, map damage) or healing
+// takes it away: nothing older gets the credit.
+struct LastHit {int owner=0;double at=0;};
+inline std::map<int,LastHit> &LastHits(){static std::map<int,LastHit> hits;return hits;}
+inline void NoteHit(int owner,int victim,float value,double now){if(!victim)return;if(!std::isfinite(value)||value<0){LastHits().erase(victim);return;}if(value>0)LastHits()[victim]={owner,now};}
+inline int Attacker(int victim,double now){const auto it=LastHits().find(victim);return it!=LastHits().end()&&now>=it->second.at&&now-it->second.at<=2?it->second.owner:0;}
+inline void Forget(int h,bool added=false){LastHits().erase(h);if(Hooks().object)Hooks().object(h,added);}
+inline void Reset(){LastHits().clear();if(Hooks().reset)Hooks().reset();}
 } }

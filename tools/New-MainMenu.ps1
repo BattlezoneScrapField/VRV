@@ -416,15 +416,16 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 }
 # What a Play Presets slot shows for one Map choice: no FFA rows for maps
 # that are duels (Random 1v1, VRV maps: vacuum34's maps are all duels,
-# New-PlayNowMaps.ps1), no map pool for Same as last, which plays the last map
-# and shows it with its preview (PlayRoll.h LastMapFile) only then.
+# New-PlayNowMaps.ps1), no map pool for Same as last, which plays the last map.
+# The last map's row with its preview (PlayRoll.h LastMapFile) shows for every
+# choice, raised over the page.
 $playView = {
 	param([int]$s, [string]$key, [int]$v)
 	$e = "|ShellVrvPlay.Panel.Edit$s"
 	$out = if ($v -eq 1 -or $v -eq 3) { @("Deactivate(`"$e.Opt`");", "Deactivate(`"$e.Tail`");", "Activate(`"$e.TailUp`");") }
 	else { @("Activate(`"$e.Opt`");", "Deactivate(`"$e.TailUp`");", "Activate(`"$e.Tail`");") }
-	if ($v -eq 4) { $out += @("Deactivate(`"$e.Tail.Pool`");", 'Deactivate("|VrvLastMap");', 'Activate("|VrvLastMap");') }
-	else { $out += 'Deactivate("|VrvLastMap");' }
+	if ($v -eq 4) { $out += "Deactivate(`"$e.Tail.Pool`");" }
+	$out += @('Deactivate("|VrvLastMap");', 'Activate("|VrvLastMap");')
 	return $out
 }
 # MPI NOW: the session's own name only for "My own", the password only for
@@ -444,6 +445,8 @@ function FadeAllBut([string[]]$Keep) { return @($pages | Where-Object { $Keep -n
 
 $main = New-Object System.Collections.Generic.List[string]
 $main.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"shell.page`", 0);", "`tSetIntegerRange(`"shell.page`", 0, 8);", '}', '',
+		'// the menu keys'' frame and focus first: a colour group colours only the controls made after it',
+		'Exec("vrv_shell_keys.cfg");', '',
 		'// the game''s screens'))
 foreach ($f in @('bzshell_init.cfg', 'bzshell_single.cfg', 'bzshell_multi.cfg', 'bzshell_instant.cfg', 'bzshell_login.cfg', 'bzshell_load.cfg',
 		'bzshell_option.cfg', 'bzshell_single_debrief.cfg', 'bzshell_login_warn_dupfiles.cfg', 'bzshell_warn_crashlogged.cfg',
@@ -548,6 +551,22 @@ $colors.AddRange([string[]](ColorGroup 'VRVPANEL' @(
 	@(255, 255, 255, 60, 14, 52, 90, 20, 78, 255), @(255, 255, 255, 110, 16, 90, 70, 10, 58, 255))))
 Write-Cfg $shellDir 'vrv_shell_colors.cfg' 'the colours of VRV''s pages (Play Presets, MPI NOW, Map Creator)' $colors
 
+# The menu keys (T-658, New-ShellKeys.py): the focus variable and the frame's
+# group, run before every page so that the frames behind the buttons take it.
+# The frame is a RADIO button on vrv.kb.focus: gold when selected (1, 3),
+# clear otherwise.
+$keys = New-Object System.Collections.Generic.List[string]
+$keys.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.kb.focus`", 0);", '}'))
+$clear = @(255, 200, 40, 255, 200, 40, 255, 160, 20, 0); $gold = @(255, 200, 40, 255, 200, 40, 255, 160, 20, 255)
+$keys.AddRange([string[]](ColorGroup 'VRVKBFOCUS' @($clear, $gold, $clear, $gold, $clear, $clear, $clear, $clear)))
+# The arrows and Enter (Keys\vrv_kb_binds.cfg); a mission forgets them, the
+# menu binds them again on return.
+$keys.Add('Exec("vrv_kb_binds.cfg");')
+# The map list's place once per menu, not per showing of Instant Action:
+# back from a page or the extras, Down goes on from the map the keys chose.
+$keys.Add('Exec("vrv_kb_maplist.cfg");')
+Write-Cfg $shellDir 'vrv_shell_keys.cfg' 'the menu keys: their focus and the gold frame around the focused button (T-658)' $keys
+
 # ---------------------------------------------------------------------------
 # Preset screens and their variables
 # ---------------------------------------------------------------------------
@@ -596,11 +615,14 @@ $playPage.AddRange([string[]](Press 'Done' 0 316 235 'Done: back to Play Presets
 foreach ($e in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 	$playPage.AddRange([string[]]@("`tOnEvent(`"$($e[0])`")", "`t{", "`t`tCmd(`"vrv.play.trip $($e[1])`");", "`t`tCmd(`"shell.single.launch vrv_trip.bzn`");", "`t}"))
 }
-# The Instant Action list comes back for that page's own use.
+# The Instant Action list comes back for that page's own use. The editor
+# opens over Instant Action, whose menu keys (T-658) would still walk and
+# launch its hidden map list: they rest (state 0) until Done shows Play
+# Presets again with its own.
 $playPage.AddRange([string[]]@("`tOnEvent(`"Done`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tDeactivate(`"|VrvPoolPanel`");",
 		"`t`tActivate(`"|ShellInstant.Instant.List`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
 		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");",
-		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t}", '}'))
+		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t`tExec(`"vrv_kb_0.cfg`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_shell_play.cfg' 'Play Presets: what PLAY NOW starts, and the map pool editor' $playPage
 # The editor's lists before any trip wrote them: equal to PlayRoll.h
 # PoolListFile and PoolMapsFile for no slot.
@@ -620,9 +642,9 @@ Write-Cfg $shellDir 'vrv_pool_list.cfg' 'the map pool editor''s list (the trip w
 # with no map.
 $last = New-Object System.Collections.Generic.List[string]
 $last.AddRange([string[]]@('CreateControl("VrvLastMap", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($lastMap[0]), $($lastMap[1]));", "`tSize($($lastMap[2]), $($lastMap[3]));",
-		"`tStyle(`"TRANSPARENT`", `"INERT`");", "`tCreateControl(`"Title`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 10);", "`t`tSize(110, 12);",
+		"`tStyle(`"TRANSPARENT`", `"INERT`");", "`tCreateControl(`"Title`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 2);", "`t`tSize(110, 12);",
 		"`t`tStyle(`"TRANSPARENT`");", "`t`tFont(`"SMALL`");", "`t`tJustifyText(`"LEFT`");", "`t`tText(`"Last map:`");", "`t}",
-		"`tCreateControl(`"Name`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(115, 11);", "`t`tSize(300, 12);",
+		"`tCreateControl(`"Name`", `"STATIC`")", "`t{", "`t`tColorGroup(`"VRVTEXT`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(115, 3);", "`t`tSize(300, 12);",
 		"`t`tStyle(`"TRANSPARENT`");", "`t`tFont(`"TINY`");", "`t`tJustifyText(`"LEFT`");", "`t`tText(`"none yet: PLAY NOW sets it`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_last_map.cfg' 'the last PLAY NOW map on Play Presets (the trip and the game write the current one)' $last
 $mpiPage = [System.Collections.Generic.List[string]](PresetPage 'ShellVrvMpi' 'MPI NOW Settings' 'vrv.mpi' $mpiSettings $mpiPresets 'MPI NOW' 'VrvMpiNowRoll' 'vrv_help_mpinow.txt' -ViewKeys @('session', 'visible'))
@@ -1008,5 +1030,9 @@ $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deac
 		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorTabs");',
 		'Cmd("iface.deactivate VrvEditorLive");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
+
+# The menu keys over these pages: frames, focus states, presses (T-658).
+& python -I (Join-Path $PSScriptRoot 'New-ShellKeys.py') pages $shellDir --only 'bzshell.cfg' 'vrv_shell_maps.cfg' 'vrv_shell_play.cfg' 'vrv_shell_mpi.cfg' | Out-Null
+if ($LASTEXITCODE) { throw "New-ShellKeys.py failed ($LASTEXITCODE)" }
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

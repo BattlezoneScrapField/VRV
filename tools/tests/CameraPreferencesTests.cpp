@@ -21,8 +21,8 @@ static vrv::damagedirection::Settings damageApplied;
 namespace vrv {namespace radargrid {
 static bool available=true;
 struct FixtureRenderer {
-    int density=1,calls=0;
-    bool Set(int value){++calls;if(!available)return false;density=value;return true;}
+    int density=1,calls=0;bool airLine=false;
+    bool Apply(int value,bool line){++calls;if(!available)return false;density=value;airLine=line;return true;}
     int Effective()const{return density;}
 };
 static FixtureRenderer renderer;
@@ -278,6 +278,13 @@ int main(int argc,char **argv){
     vrv::radargrid::available=false;Press(s,densityLine,0);
     Check(strings[kSTATUS_VAR].find("unavailable")!=std::string::npos&&vrv::radargrid::renderer.density==1,"unsupported native renderer cannot report a successful density change");
     vrv::radargrid::available=true;Reset(s,densityLine);
+    const int airLine=LineOf("radar.air.line");
+    Check(vrv::radargrid::renderer.airLine,"the airborne line is on by default and reaches the native adapter");
+    Press(s,airLine,0);
+    Check(!vrv::radargrid::renderer.airLine&&s.mine.at("radar.air.line")==0&&vrv::radargrid::renderer.density==1,"its switch turns only the line off and is saved");
+    Check(ReadAll(radarFile)==first&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255,"the line's switch leaves the sprite override and line colour untouched");
+    Reset(s,airLine);
+    Check(vrv::radargrid::renderer.airLine&&!s.mine.count("radar.air.line"),"its reset restores the line and removes only its own override");
     Values radarSaved;Check(Parse(Saved(),radarSaved)&&radarSaved.count("radar.lines.mode")&&radarSaved.count("radar.sprite.mode"),"both layer settings persist through the production serializer");
     Check(Pressed(kLINES[LineOf("radar.lines.hue")],359,3)==0&&Pressed(kLINES[LineOf("radar.lines.hue")],0,2)==359,"radar hue wraps in both directions");
     Reset(s,spriteMode);Check(ReadAll(radarFile).empty(),"sprite reset removes its owned default override");

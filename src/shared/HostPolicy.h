@@ -72,8 +72,8 @@ inline constexpr Feature Features[] = {
     {"facing", "Automatic building facing", Scope::Deferred, 0, "T-569"},
     {"snipehop", "Complete native snipe-hop", Scope::Deferred, 0, "T-574"},
     {"pilotfps", "Native pilot response adapter", Scope::Deferred, 0, "T-541"},
-    {"radar", "Alternative radar modes", Scope::Deferred, 0, "T-570"},
-    {"campod", "Campod first-person observer", Scope::Deferred, 0, "T-571"}
+    {"radar", "Cockpit radar density and airborne line", Scope::Local, 0, "GamePrefs.h/EngineRadarGrid.h"},
+    {"campod", "Camera pod view of allied players", Scope::Local, 0, "CamPodWatch.h"}
 };
 
 inline bool Valid(Mask mask) { return (mask & ~KnownMask) == 0; }

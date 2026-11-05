@@ -1,0 +1,265 @@
+# Procedure entries 0x1e0000–0x1effff
+
+[Full index and evidence-status definitions](../PROCEDURES.md). Generated; not authored coverage.
+Spans are inventory measurements, not proof of complete function boundaries.
+
+| RVA | Inventory name | Span bytes | Evidence status | References |
+|---|---|---:|---|---|
+| `0x1e0187` | `FUN_00fc0187` | 46 | explicit topic scope | [NETWORK-PLAYERS; explicit](../../engine/NETWORK-PLAYERS.md) |
+| `0x1e01b5` | `FUN_00fc01b5` | 74 | explicit topic scope | [NETWORK-PLAYERS; explicit](../../engine/NETWORK-PLAYERS.md) |
+| `0x1e01ff` | `FUN_00fc01ff` | 55 | unresolved | — |
+| `0x1e0236` | `FUN_00fc0236` | 103 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e029d` | `FUN_00fc029d` | 120 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0315` | `FUN_00fc0315` | 94 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0373` | `FUN_00fc0373` | 332 | explicit topic scope | [NETWORK-IMPROVEMENTS; explicit](../../engine/NETWORK-IMPROVEMENTS.md); [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md); [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e04ca` | `FUN_00fc04ca` | 176 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e057e` | `FUN_00fc057e` | 18 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0590` | `FUN_00fc0590` | 18 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e05a2` | `FUN_00fc05a2` | 330 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e06f4` | `FUN_00fc06f4` | 200 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e07bc` | `FUN_00fc07bc` | 125 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0839` | `FUN_00fc0839` | 31 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0858` | `FUN_00fc0858` | 34 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e087a` | `FUN_00fc087a` | 143 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0909` | `FUN_00fc0909` | 14 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0917` | `FUN_00fc0917` | 17 | explicit topic scope | [NETWORK-MOVES; explicit](../../engine/NETWORK-MOVES.md) |
+| `0x1e0928` | `FUN_00fc0928` | 272 | unresolved | — |
+| `0x1e0a38` | `FUN_00fc0a38` | 136 | unresolved | — |
+| `0x1e0ac0` | `FUN_00fc0ac0` | 66 | unresolved | — |
+| `0x1e0b02` | `FUN_00fc0b02` | 47 | unresolved | — |
+| `0x1e0b3b` | `FUN_00fc0b3b` | 34 | unresolved | — |
+| `0x1e0b5d` | `FUN_00fc0b5d` | 671 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e0dfc` | `FUN_00fc0dfc` | 3619 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e1c1f` | `FUN_00fc1c1f` | 520 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e1e27` | `FUN_00fc1e27` | 937 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e21d0` | `FUN_00fc21d0` | 506 | unresolved | — |
+| `0x1e23ca` | `FUN_00fc23ca` | 558 | explicit topic scope | [NETWORK-CONNECT; explicit](../../engine/NETWORK-CONNECT.md) |
+| `0x1e25f8` | `FUN_00fc25f8` | 672 | explicit topic scope | [NETWORK-CONNECT; explicit](../../engine/NETWORK-CONNECT.md) |
+| `0x1e2898` | `FUN_00fc2898` | 391 | unresolved | — |
+| `0x1e2a1f` | `FUN_00fc2a1f` | 112 | unresolved | — |
+| `0x1e2a8f` | `FUN_00fc2a8f` | 1014 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e2e85` | `FUN_00fc2e85` | 135 | unresolved | — |
+| `0x1e2f0c` | `FUN_00fc2f0c` | 19 | unresolved | — |
+| `0x1e2f1f` | `FUN_00fc2f1f` | 155 | unresolved | — |
+| `0x1e2fba` | `FUN_00fc2fba` | 287 | unresolved | — |
+| `0x1e30d9` | `FUN_00fc30d9` | 31 | unresolved | — |
+| `0x1e30f8` | `FUN_00fc30f8` | 32 | unresolved | — |
+| `0x1e3118` | `FUN_00fc3118` | 76 | unresolved | — |
+| `0x1e3164` | `FUN_00fc3164` | 386 | explicit topic scope | [NETWORK-CONNECT; explicit](../../engine/NETWORK-CONNECT.md) |
+| `0x1e32e6` | `FUN_00fc32e6` | 470 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e34bc` | `FUN_00fc34bc` | 178 | unresolved | — |
+| `0x1e356e` | `FUN_00fc356e` | 17 | unresolved | — |
+| `0x1e357f` | `FUN_00fc357f` | 178 | unresolved | — |
+| `0x1e3631` | `FUN_00fc3631` | 520 | unresolved | — |
+| `0x1e383f` | `FUN_00fc383f` | 59 | unresolved | — |
+| `0x1e387a` | `FUN_00fc387a` | 551 | explicit topic scope | [NETWORK-CONNECT; explicit](../../engine/NETWORK-CONNECT.md) |
+| `0x1e3aa1` | `FUN_00fc3aa1` | 147 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1e3b34` | `FUN_00fc3b34` | 216 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1e3c0c` | `FUN_00fc3c0c` | 1400 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e4184` | `FUN_00fc4184` | 505 | explicit topic scope | [NETWORK-PACKETS; explicit](../../engine/NETWORK-PACKETS.md); [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e437d` | `FUN_00fc437d` | 71 | unresolved | — |
+| `0x1e43c4` | `FUN_00fc43c4` | 153 | unresolved | — |
+| `0x1e445d` | `FUN_00fc445d` | 4757 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e56f2` | `FUN_00fc56f2` | 200 | unresolved | — |
+| `0x1e57ba` | `FUN_00fc57ba` | 1225 | explicit topic scope | [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1e5c83` | `FUN_00fc5c83` | 36 | unresolved | — |
+| `0x1e5ca7` | `FUN_00fc5ca7` | 50 | unresolved | — |
+| `0x1e5cd9` | `FUN_00fc5cd9` | 101 | unresolved | — |
+| `0x1e5d44` | `FUN_00fc5d44` | 18 | unresolved | — |
+| `0x1e5d5c` | `FUN_00fc5d5c` | 71 | unresolved | — |
+| `0x1e5da3` | `FUN_00fc5da3` | 40 | unresolved | — |
+| `0x1e5dcb` | `FUN_00fc5dcb` | 72 | unresolved | — |
+| `0x1e5e13` | `FUN_00fc5e13` | 17 | unresolved | — |
+| `0x1e5e24` | `FUN_00fc5e24` | 124 | unresolved | — |
+| `0x1e5ea0` | `FUN_00fc5ea0` | 135 | unresolved | — |
+| `0x1e5f27` | `FUN_00fc5f27` | 142 | explicit topic scope | [NETWORK-BROWSER; explicit](../../engine/NETWORK-BROWSER.md) |
+| `0x1e5fb5` | `FUN_00fc5fb5` | 80 | explicit topic scope | [NETWORK-BROWSER; explicit](../../engine/NETWORK-BROWSER.md) |
+| `0x1e6005` | `FUN_00fc6005` | 1457 | unresolved | — |
+| `0x1e65be` | `FUN_00fc65be` | 254 | unresolved | — |
+| `0x1e66bc` | `FUN_00fc66bc` | 37 | unresolved | — |
+| `0x1e66e1` | `FUN_00fc66e1` | 37 | unresolved | — |
+| `0x1e6706` | `FUN_00fc6706` | 48 | unresolved | — |
+| `0x1e6736` | `FUN_00fc6736` | 48 | unresolved | — |
+| `0x1e6766` | `FUN_00fc6766` | 26 | unresolved | — |
+| `0x1e6780` | `FUN_00fc6780` | 26 | unresolved | — |
+| `0x1e679a` | `FUN_00fc679a` | 26 | unresolved | — |
+| `0x1e67b4` | `FUN_00fc67b4` | 26 | unresolved | — |
+| `0x1e67ce` | `FUN_00fc67ce` | 30 | unresolved | — |
+| `0x1e67ec` | `FUN_00fc67ec` | 30 | unresolved | — |
+| `0x1e680a` | `FUN_00fc680a` | 48 | unresolved | — |
+| `0x1e683a` | `FUN_00fc683a` | 48 | unresolved | — |
+| `0x1e686b` | `FUN_00fc686b` | 210 | unresolved | — |
+| `0x1e693d` | `FUN_00fc693d` | 2797 | explicit topic scope | [NETWORK-BROWSER; explicit](../../engine/NETWORK-BROWSER.md) |
+| `0x1e742a` | `FUN_00fc742a` | 36 | unresolved | — |
+| `0x1e7455` | `FUN_00fc7455` | 65 | unresolved | — |
+| `0x1e7496` | `FUN_00fc7496` | 31 | machine contract | [leaf: sequence](../LEAF-CONTRACTS.md) |
+| `0x1e74b5` | `FUN_00fc74b5` | 379 | unresolved | — |
+| `0x1e763e` | `FUN_00fc763e` | 44 | explicit topic scope | [NETWORK-BROWSER; explicit](../../engine/NETWORK-BROWSER.md) |
+| `0x1e766a` | `FUN_00fc766a` | 135 | unresolved | — |
+| `0x1e76f1` | `FUN_00fc76f1` | 13 | unresolved | — |
+| `0x1e7704` | `FUN_00fc7704` | 1319 | unresolved | — |
+| `0x1e7c2b` | `FUN_00fc7c2b` | 87 | unresolved | — |
+| `0x1e7c82` | `FUN_00fc7c82` | 42 | unresolved | — |
+| `0x1e7cac` | `FUN_00fc7cac` | 47 | unresolved | — |
+| `0x1e7cdb` | `FUN_00fc7cdb` | 113 | unresolved | — |
+| `0x1e7d5a` | `FUN_00fc7d5a` | 115 | unresolved | — |
+| `0x1e7de5` | `FUN_00fc7de5` | 51 | unresolved | — |
+| `0x1e7e18` | `FUN_00fc7e18` | 37 | unresolved | — |
+| `0x1e7e3d` | `FUN_00fc7e3d` | 29 | unresolved | — |
+| `0x1e7e5a` | `FUN_00fc7e5a` | 111 | unresolved | — |
+| `0x1e7ec9` | `FUN_00fc7ec9` | 62 | unresolved | — |
+| `0x1e7f07` | `FUN_00fc7f07` | 786 | unresolved | — |
+| `0x1e8219` | `FUN_00fc8219` | 193 | unresolved | — |
+| `0x1e82da` | `FUN_00fc82da` | 16 | unresolved | — |
+| `0x1e82ea` | `FUN_00fc82ea` | 76 | unresolved | — |
+| `0x1e8336` | `FUN_00fc8336` | 190 | unresolved | — |
+| `0x1e83f4` | `FUN_00fc83f4` | 32 | unresolved | — |
+| `0x1e841c` | `FUN_00fc841c` | 222 | unresolved | — |
+| `0x1e84fa` | `FUN_00fc84fa` | 121 | unresolved | — |
+| `0x1e8573` | `FUN_00fc8573` | 74 | unresolved | — |
+| `0x1e85c5` | `FUN_00fc85c5` | 40 | unresolved | — |
+| `0x1e8600` | `FUN_00fc8600` | 15 | unresolved | — |
+| `0x1e8681` | `FUN_00fc8681` | 17 | unresolved | — |
+| `0x1e8699` | `FUN_00fc8699` | 94 | unresolved | — |
+| `0x1e86f7` | `FUN_00fc86f7` | 15 | unresolved | — |
+| `0x1e8706` | `FUN_00fc8706` | 653 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1e8993` | `FUN_00fc8993` | 364 | unresolved | — |
+| `0x1e8aff` | `FUN_00fc8aff` | 48 | unresolved | — |
+| `0x1e8b2f` | `FUN_00fc8b2f` | 90 | unresolved | — |
+| `0x1e8b89` | `FUN_00fc8b89` | 46 | unresolved | — |
+| `0x1e8bb7` | `FUN_00fc8bb7` | 77 | unresolved | — |
+| `0x1e8c04` | `FUN_00fc8c04` | 45 | unresolved | — |
+| `0x1e8c31` | `FUN_00fc8c31` | 221 | unresolved | — |
+| `0x1e8d0e` | `FUN_00fc8d0e` | 116 | unresolved | — |
+| `0x1e8d82` | `FUN_00fc8d82` | 918 | unresolved | — |
+| `0x1e9119` | `FUN_00fc9119` | 530 | unresolved | — |
+| `0x1e9332` | `FUN_00fc9332` | 49 | unresolved | — |
+| `0x1e9363` | `FUN_00fc9363` | 126 | explicit topic scope | [NETWORK-HANDSHAKE; explicit](../../engine/NETWORK-HANDSHAKE.md) |
+| `0x1e93e1` | `FUN_00fc93e1` | 63 | unresolved | — |
+| `0x1e9420` | `FUN_00fc9420` | 23 | unresolved | — |
+| `0x1e9437` | `FUN_00fc9437` | 57 | explicit topic scope | [NETWORK-HANDSHAKE; explicit](../../engine/NETWORK-HANDSHAKE.md) |
+| `0x1e9470` | `FUN_00fc9470` | 36 | unresolved | — |
+| `0x1e9494` | `FUN_00fc9494` | 345 | unresolved | — |
+| `0x1e95ff` | `FUN_00fc95ff` | 228 | unresolved | — |
+| `0x1e9717` | `FUN_00fc9717` | 49 | unresolved | — |
+| `0x1e9748` | `FUN_00fc9748` | 31 | unresolved | — |
+| `0x1e9767` | `FUN_00fc9767` | 133 | explicit topic scope | [NETWORK-HANDSHAKE; explicit](../../engine/NETWORK-HANDSHAKE.md) |
+| `0x1e97ec` | `FUN_00fc97ec` | 22 | unresolved | — |
+| `0x1e9802` | `FUN_00fc9802` | 69 | unresolved | — |
+| `0x1e9847` | `FUN_00fc9847` | 24 | unresolved | — |
+| `0x1e9880` | `FUN_00fc9880` | 66 | unresolved | — |
+| `0x1e98c2` | `FUN_00fc98c2` | 122 | unresolved | — |
+| `0x1e994e` | `FUN_00fc994e` | 66 | unresolved | — |
+| `0x1e9990` | `FUN_00fc9990` | 39 | unresolved | — |
+| `0x1e99b7` | `FUN_00fc99b7` | 24 | unresolved | — |
+| `0x1e99cf` | `FUN_00fc99cf` | 49 | unresolved | — |
+| `0x1e9a00` | `FUN_00fc9a00` | 615 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1e9c88` | `FUN_00fc9c88` | 256 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1e9d88` | `FUN_00fc9d88` | 71 | unresolved | — |
+| `0x1e9dcf` | `FUN_00fc9dcf` | 30 | explicit topic scope | [NETWORK-CONTROL; explicit](../../engine/NETWORK-CONTROL.md) |
+| `0x1e9ded` | `FUN_00fc9ded` | 125 | explicit topic scope | [NETWORK-STATE; explicit](../../engine/NETWORK-STATE.md) |
+| `0x1e9e6a` | `FUN_00fc9e6a` | 1235 | explicit topic scope | [NETWORK-IMPROVEMENTS; explicit](../../engine/NETWORK-IMPROVEMENTS.md); [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1ea357` | `FUN_00fca357` | 116 | unresolved | — |
+| `0x1ea3cb` | `FUN_00fca3cb` | 33 | unresolved | — |
+| `0x1ea3f3` | `FUN_00fca3f3` | 185 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1ea4b8` | `FUN_00fca4b8` | 340 | unresolved | — |
+| `0x1ea60c` | `FUN_00fca60c` | 201 | unresolved | — |
+| `0x1ea6d5` | `FUN_00fca6d5` | 425 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1ea87e` | `FUN_00fca87e` | 15 | unresolved | — |
+| `0x1ea88d` | `FUN_00fca88d` | 15 | unresolved | — |
+| `0x1ea89c` | `FUN_00fca89c` | 21 | unresolved | — |
+| `0x1ea8b1` | `FUN_00fca8b1` | 20 | unresolved | — |
+| `0x1ea8c5` | `FUN_00fca8c5` | 35 | unresolved | — |
+| `0x1ea8f3` | `FUN_00fca8f3` | 34 | unresolved | — |
+| `0x1ea92c` | `FUN_00fca92c` | 74 | unresolved | — |
+| `0x1ea976` | `FUN_00fca976` | 75 | unresolved | — |
+| `0x1ea9c1` | `FUN_00fca9c1` | 59 | unresolved | — |
+| `0x1ea9fc` | `FUN_00fca9fc` | 465 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1eabcd` | `FUN_00fcabcd` | 26 | unresolved | — |
+| `0x1eabf9` | `FUN_00fcabf9` | 298 | unresolved | — |
+| `0x1ead2a` | `FUN_00fcad2a` | 90 | explicit topic scope | [NETWORK-CONTROL; explicit](../../engine/NETWORK-CONTROL.md) |
+| `0x1ead84` | `FUN_00fcad84` | 73 | explicit topic scope | [NETWORK-CONTROL; explicit](../../engine/NETWORK-CONTROL.md) |
+| `0x1eadcd` | `FUN_00fcadcd` | 25 | unresolved | — |
+| `0x1eae0a` | `FUN_00fcae0a` | 104 | unresolved | — |
+| `0x1eae72` | `FUN_00fcae72` | 146 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
+| `0x1eaff5` | `FUN_00fcaff5` | 1097 | unresolved | — |
+| `0x1eb4a1` | `FUN_00fcb4a1` | 49 | unresolved | — |
+| `0x1eb4d2` | `FUN_00fcb4d2` | 80 | unresolved | — |
+| `0x1eb522` | `FUN_00fcb522` | 314 | unresolved | — |
+| `0x1eb65c` | `FUN_00fcb65c` | 39 | unresolved | — |
+| `0x1eb683` | `FUN_00fcb683` | 41 | unresolved | — |
+| `0x1eb6ac` | `FUN_00fcb6ac` | 39 | unresolved | — |
+| `0x1eb6d3` | `FUN_00fcb6d3` | 129 | unresolved | — |
+| `0x1eb754` | `FUN_00fcb754` | 360 | unresolved | — |
+| `0x1eb8bc` | `FUN_00fcb8bc` | 74 | unresolved | — |
+| `0x1eb906` | `FUN_00fcb906` | 81 | unresolved | — |
+| `0x1eb957` | `FUN_00fcb957` | 25 | unresolved | — |
+| `0x1eb970` | `FUN_00fcb970` | 91 | unresolved | — |
+| `0x1eb9cb` | `FUN_00fcb9cb` | 23 | unresolved | — |
+| `0x1eb9e2` | `FUN_00fcb9e2` | 34 | unresolved | — |
+| `0x1eba04` | `FUN_00fcba04` | 145 | unresolved | — |
+| `0x1eba95` | `FUN_00fcba95` | 1338 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ebfcf` | `FUN_00fcbfcf` | 396 | explicit topic scope | [NETWORK-HANDSHAKE; explicit](../../engine/NETWORK-HANDSHAKE.md) |
+| `0x1ec15b` | `FUN_00fcc15b` | 758 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ec451` | `FUN_00fcc451` | 718 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md); [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1ec71f` | `FUN_00fcc71f` | 177 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ec7d0` | `FUN_00fcc7d0` | 334 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ec91e` | `FUN_00fcc91e` | 2523 | explicit topic scope | [NETWORK-IMPROVEMENTS; explicit](../../engine/NETWORK-IMPROVEMENTS.md); [NETWORK-STATE; explicit](../../engine/NETWORK-STATE.md); [NETWORK; explicit](../../engine/NETWORK.md) |
+| `0x1ed2f9` | `FUN_00fcd2f9` | 605 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ed556` | `FUN_00fcd556` | 316 | explicit topic scope | [NETWORK-JOIN; explicit](../../engine/NETWORK-JOIN.md) |
+| `0x1ed692` | `FUN_00fcd692` | 303 | explicit topic scope | [NETWORK-STATE; explicit](../../engine/NETWORK-STATE.md) |
+| `0x1ed7c1` | `FUN_00fcd7c1` | 164 | unresolved | — |
+| `0x1ed865` | `FUN_00fcd865` | 235 | unresolved | — |
+| `0x1ed950` | `FUN_00fcd950` | 42 | unresolved | — |
+| `0x1ed97a` | `FUN_00fcd97a` | 206 | unresolved | — |
+| `0x1eda48` | `FUN_00fcda48` | 18 | unresolved | — |
+| `0x1eda5b` | `FUN_00fcda5b` | 97 | unresolved | — |
+| `0x1edabc` | `FUN_00fcdabc` | 36 | unresolved | — |
+| `0x1edaf9` | `FUN_00fcdaf9` | 31 | unresolved | — |
+| `0x1edb20` | `FUN_00fcdb20` | 50 | unresolved | — |
+| `0x1edb52` | `FUN_00fcdb52` | 26 | unresolved | — |
+| `0x1edb6c` | `FUN_00fcdb6c` | 105 | unresolved | — |
+| `0x1edbd5` | `FUN_00fcdbd5` | 27 | unresolved | — |
+| `0x1edbf0` | `FUN_00fcdbf0` | 35 | unresolved | — |
+| `0x1edc13` | `FUN_00fcdc13` | 606 | unresolved | — |
+| `0x1ede71` | `FUN_00fcde71` | 150 | unresolved | — |
+| `0x1edf09` | `FUN_00fcdf09` | 70 | unresolved | — |
+| `0x1edf4f` | `FUN_00fcdf4f` | 40 | unresolved | — |
+| `0x1edf7f` | `FUN_00fcdf7f` | 308 | unresolved | — |
+| `0x1ee0b3` | `FUN_00fce0b3` | 382 | unresolved | — |
+| `0x1ee231` | `FUN_00fce231` | 124 | unresolved | — |
+| `0x1ee2ad` | `FUN_00fce2ad` | 291 | explicit topic scope | [CORE-OBJ76; explicit](../../engine/CORE-OBJ76.md) |
+| `0x1ee40f` | `FUN_00fce40f` | 119 | unresolved | — |
+| `0x1ee486` | `FUN_00fce486` | 619 | unresolved | — |
+| `0x1ee6f1` | `FUN_00fce6f1` | 63 | unresolved | — |
+| `0x1ee730` | `FUN_00fce730` | 301 | unresolved | — |
+| `0x1ee85d` | `FUN_00fce85d` | 283 | unresolved | — |
+| `0x1ee978` | `FUN_00fce978` | 130 | unresolved | — |
+| `0x1ee9fa` | `FUN_00fce9fa` | 183 | unresolved | — |
+| `0x1eeab1` | `FUN_00fceab1` | 82 | unresolved | — |
+| `0x1eeb03` | `FUN_00fceb03` | 32 | unresolved | — |
+| `0x1eeb23` | `FUN_00fceb23` | 107 | unresolved | — |
+| `0x1eeb8e` | `FUN_00fceb8e` | 106 | unresolved | — |
+| `0x1eebf8` | `FUN_00fcebf8` | 143 | explicit topic scope | [CORE-OBJ76; explicit](../../engine/CORE-OBJ76.md) |
+| `0x1eec94` | `FUN_00fcec94` | 145 | unresolved | — |
+| `0x1eed32` | `FUN_00fced32` | 426 | unresolved | — |
+| `0x1eeedc` | `FUN_00fceedc` | 128 | unresolved | — |
+| `0x1eef5c` | `FUN_00fcef5c` | 135 | unresolved | — |
+| `0x1eefe3` | `FUN_00fcefe3` | 451 | unresolved | — |
+| `0x1ef1a6` | `FUN_00fcf1a6` | 1100 | unresolved | — |
+| `0x1ef5f2` | `FUN_00fcf5f2` | 83 | unresolved | — |
+| `0x1ef645` | `FUN_00fcf645` | 47 | unresolved | — |
+| `0x1ef674` | `FUN_00fcf674` | 25 | unresolved | — |
+| `0x1ef68d` | `FUN_00fcf68d` | 340 | explicit topic scope | [CORE-OBJ76; explicit](../../engine/CORE-OBJ76.md) |
+| `0x1ef7e1` | `FUN_00fcf7e1` | 127 | unresolved | — |
+| `0x1ef860` | `FUN_00fcf860` | 213 | unresolved | — |
+| `0x1ef935` | `FUN_00fcf935` | 9 | unresolved | — |
+| `0x1ef93e` | `FUN_00fcf93e` | 122 | unresolved | — |
+| `0x1ef9b8` | `FUN_00fcf9b8` | 140 | unresolved | — |
+| `0x1efa44` | `FUN_00fcfa44` | 201 | unresolved | — |
+| `0x1efb0d` | `FUN_00fcfb0d` | 200 | unresolved | — |
+| `0x1efbd5` | `FUN_00fcfbd5` | 226 | unresolved | — |
+| `0x1efcb7` | `FUN_00fcfcb7` | 236 | unresolved | — |
+| `0x1efda3` | `FUN_00fcfda3` | 543 | unresolved | — |
+| `0x1effc2` | `FUN_00fcffc2` | 15 | unresolved | — |
+| `0x1effd1` | `FUN_00fcffd1` | 103 | unresolved | — |
