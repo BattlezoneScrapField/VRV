@@ -54,7 +54,9 @@ int main() {
     const unsigned char gate[]={0x8b,0x86,0x1c,0x04,0,0,0x89,0x44,0x24,0x0c,0x9c,0x58,0xc3};
     const unsigned char aim[]={0xf3,0x0f,0x10,0x44,0x24,0x70};
     const unsigned char finish[]={0x8b,0x8c,0x24,0x9c,0,0,0};
-    std::memcpy(fake+0x23d267,gate,sizeof(gate));std::memcpy(fake+0x23d3ed,aim,sizeof(aim));std::memcpy(fake+0x23d4b8,finish,sizeof(finish));
+    const unsigned char trace[]={0x8d,0x44,0x24,0x20,0x56};
+    std::memcpy(fake+0x23d267,gate,sizeof(gate));std::memcpy(fake+0x23d3ed,aim,sizeof(aim));
+    std::memcpy(fake+0x23d4b8,finish,sizeof(finish));std::memcpy(fake+0x23d319,trace,sizeof(trace));
     unsigned char clock[0x64]={};*reinterpret_cast<unsigned*>(clock+0x60)=123;
     *reinterpret_cast<unsigned char**>(fake+0x4c8e18)=clock;
     alignas(16) unsigned char missile[0x440]={},kind[0xa8]={};
@@ -69,20 +71,45 @@ int main() {
     CHECK((RunGate(missile,0x202)&0x41)==0);
     auto* flight=Find(reinterpret_cast<std::uintptr_t>(missile),0);
     CHECK(flight && flight->sequence==7 && flight->tick==123 && !flight->surface);
-    fixtureMask=2;CHECK((RunGate(missile,0x202)&0x41)==0x40);
-    CHECK(!Find(reinterpret_cast<std::uintptr_t>(missile),0));
-    fixtureMask=1;alive=false;CHECK((RunGate(missile,0x202)&0x41)==0x40);alive=true;
+    // Every vrv_lmsl guides; the local player's weapon selection only gates the dot.
     strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"laserrocket");
     CHECK((RunGate(missile,0x243)&0x41)==0x41); // Native stock behavior unchanged.
     strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"vrv_lmsl");
     fixtureMask=4;weaponSlot=2;CHECK((RunGate(missile,0x243)&0x41)==0);
+    // The native trace stores the surface distance at [esp+0x58] and its hit
+    // flag at [esp+0x17] when the LaserSim hook runs at 0x23d319.
     alignas(16) unsigned char stack[0xa0]={};
     *reinterpret_cast<Vector3*>(stack+0x70)={0,0,1};
     *reinterpret_cast<Vector3*>(stack+0x80)={10,20,30};
-    *reinterpret_cast<float*>(stack+0x4c)=80;
+    *reinterpret_cast<float*>(stack+0x58)=80;
+    stack[0x17]=1;
     Registers saved{};saved.esi=reinterpret_cast<unsigned>(missile);saved.esp=reinterpret_cast<unsigned>(stack)-4;
+    Trace(&saved);flight=Find(saved.esi,0);
+    CHECK(flight && flight->traced && flight->traceDistance==80);
     Aim(&saved);flight=Find(saved.esi,0);
     CHECK(flight && flight->surface);CHECK(flight->point.x==10 && flight->point.y==20 && flight->point.z==110);
+    CHECK(*reinterpret_cast<float*>(stack+0x4c)==80);
+    // TargetScan may have replaced the native distance with an object centre;
+    // Aim restores the surface trace for both steering and the dot.
+    *reinterpret_cast<float*>(stack+0x4c)=42;
+    Aim(&saved);flight=Find(saved.esi,0);
+    CHECK(flight && flight->surface && flight->point.z==110);
+    CHECK(*reinterpret_cast<float*>(stack+0x4c)==80);
+    // No surface under the ray: fly straight along the aim, never onto an
+    // object the scan happened to find, and show no dot.
+    stack[0x17]=0;
+    Trace(&saved);Aim(&saved);flight=Find(saved.esi,0);
+    CHECK(flight && !flight->surface && !flight->traced);
+    CHECK(flight->point.z==330);
+    CHECK(*reinterpret_cast<float*>(stack+0x4c)==300);
+    // A new surface trace takes over again.
+    stack[0x17]=1;*reinterpret_cast<float*>(stack+0x58)=80;
+    Trace(&saved);Aim(&saved);flight=Find(saved.esi,0);
+    CHECK(flight && flight->surface && flight->point.z==110);
+    // Native distance garbage no longer changes the guided point.
+    *reinterpret_cast<float*>(stack+0x4c)=std::numeric_limits<float>::quiet_NaN();
+    Aim(&saved);flight=Find(saved.esi,0);
+    CHECK(flight && flight->surface && flight->point.z==110);
     Finish(&saved);CHECK(Find(saved.esi,0));
     // Missiles on different prediction worlds cannot share visual identities.
     fixtureWorld=1;RunGate(missile,0x243);CHECK(Find(saved.esi,1) && !Find(saved.esi,1)->surface);
@@ -91,11 +118,9 @@ int main() {
     CHECK(Find(saved.esi,1));
     // Lost ray hit is cleared every simulation step; sky never leaves an old dot.
     RunGate(missile,0x243);flight=Find(saved.esi,0);CHECK(flight && !flight->surface);
-    *reinterpret_cast<float*>(stack+0x4c)=std::numeric_limits<float>::quiet_NaN();Aim(&saved);CHECK(!flight->surface);
-    *reinterpret_cast<float*>(stack+0x4c)=301;Aim(&saved);CHECK(!flight->surface);
-    *reinterpret_cast<float*>(stack+0x4c)=-1;Aim(&saved);CHECK(!flight->surface);
     CHECK(Remove());CHECK(!overlayRegistered && !image && !Find(saved.esi,1));
-    CHECK(!std::memcmp(fake+0x23d267,gate,10));CHECK(!std::memcmp(fake+0x23d3ed,aim,6));CHECK(!std::memcmp(fake+0x23d4b8,finish,7));
+    CHECK(!std::memcmp(fake+0x23d267,gate,10));CHECK(!std::memcmp(fake+0x23d3ed,aim,6));
+    CHECK(!std::memcmp(fake+0x23d4b8,finish,7));CHECK(!std::memcmp(fake+0x23d319,trace,5));
     fake[0x23d3ed]^=1;CHECK(!Install(reinterpret_cast<HMODULE>(fake)));
     CHECK(!overlayRegistered && !image);CHECK(!std::memcmp(fake+0x23d267,gate,10));
     CHECK(Remove());VirtualFree(fake,0,MEM_RELEASE);

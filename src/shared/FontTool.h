@@ -59,9 +59,9 @@ inline int RoleOf(const std::string &name)
 	for(int r = 0; r < kROLES; ++r) if(Lower(name) == Lower(kROLE_INFO[r].name)) return r;
 	return -1;
 }
-// The Font Tool's own readable font: a copy of the stock TINY face at the
-// HUD scale of the Apply, registered beside the roles (never bound unless the
-// engine's registry has it, EngineFontLookup.h).
+// The Font Tool's own font name: Apply writes it as the Tiny role's face at
+// the HUD scale, so pages made by older versions follow the family too. It is
+// registered beside the roles and never bound unless the engine has it.
 inline const char kSAFE_FONT[] = "VRVFONTSAFE";
 inline const char kSAFE_FILE[] = "vrvfont_safe";
 inline const char kMANIFEST[] = "vrv_fonts_applied.txt";

@@ -21,7 +21,7 @@ empty.
 
 **Per-index key read.** `edi` starts at 1 (`inc edi` at `0x106f853`). Each iteration
 formats `plans%d` (`0x11c9a64`) into a 0x44-byte stack buffer with `0xdec1e0`
-(`0x106f866`), hashes the name with `0x110dd81` seeded from `edx = 0x3b8ee7e1`
+(`0x106f866`), hashes the name with `0x110dd81` seeded from `edx = 0x3b8e7ee1`
 (`0x106f899`), and reads the key through `0xf4ac31` (`0x106f89f`).
 `test al, al` / `je 0x106f91c` skips to the next index when the key is absent.
 
@@ -50,7 +50,7 @@ in the census `calls` list; the inbound site `0x28e072` is the census `callers` 
   table-driven CRC-32 over a NUL-terminated string with a seed in the second argument, but
   this call site pushes five operands (including `0x1185e00` and a 0x80 length), so the
   helper is a hashing wrapper whose later code is outside this batch. The claim here is
-  limited to "the formatted `plans%d` name is hashed with seed `0x3b8ee7e1` to form the
+  limited to "the formatted `plans%d` name is hashed with seed `0x3b8e7ee1` to form the
   key".
 - `0xf4ac31`'s argument order is quoted from the T-109 reading of the same helper; this
   page does not re-derive it.

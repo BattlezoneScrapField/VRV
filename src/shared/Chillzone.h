@@ -1,5 +1,9 @@
 #pragma once
 // Chillzone (T-493): vacuum34's training and showcase ground, the first map
+// (The old map itself, a 2.0.206 conversion, was removed from VRV in
+// November 2026: the owner is making a new training ground for these hooks.
+// The [VRV] chill section and the spawner/weapon recipe stay the entry point,
+// so a new map only has to name the kinds it wants.)
 // of Instant Action and a friendly free-for-all in MPI. The map plays as it
 // did in the owner's addon: its own units (the "_vsr_n" kinds) leave no scrap,
 // no scorch and no wreck, its spawners make piloted units, and its units fire

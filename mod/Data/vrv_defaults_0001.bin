@@ -1,0 +1,6 @@
+// VRV: Esc > Play > VRV Screen writes this file; the game reads it as it starts.
+// The game's limit on screen colours (its own is 2.0): the strongest of the hit
+// and pod flash strengths there. A LocalPrefs.ini without the first line is the
+// player's own, and VRV leaves it as it is.
+[UserPrefs]
+MaxColorFade = 0.05

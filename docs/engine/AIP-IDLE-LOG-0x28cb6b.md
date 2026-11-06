@@ -3,9 +3,9 @@
 29 instructions in a 94-byte body (`FUN_0106cb6b`, RVA `0x28cb6b`, VA `0x0106cb6b`).
 `__thiscall`: `ecx` is the AIP object. The census records 29 call sites, in the planner
 range (`0x28fcc6` in `FUN_0106fcb9`, `0x28db8a` in `FUN_0106d836`) and in the
-mission-side range (`0x43a02` three times in `FUN_00e23a02`, `0x4403b`/`0x44054` in
-`FUN_00e2401d`). Two callees: the move-state copier `0xf353de` and the channel logger
-`0x28d54a`.
+mission-side range (`0x43a7f`, `0x43a8a` and `0x43e68` in `FUN_00e23a02`, `0x4403b`/
+`0x44054` in `FUN_00e2401d`). Two callees: the move-state copier `0xf353de` and the channel
+logger `0x28d54a`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`.
 Retained disassembly `evidence/deep/coverage/capture-disassembly-0x28cb6b.txt` (29

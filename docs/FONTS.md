@@ -53,6 +53,10 @@ that possible:
 - `vrv_runtime`, every layer on it, and `vrv_colours` after the mission all see that folder,
   so the names the fonts now hold stay readable at the next resize and in the main menu.
 
+The engine also keeps a separate `bgmm_16` object for the red target names and the
+list of targets. It is not one of the five roles, so Apply and mission start load the
+Small role's file into it at the same grid; Reset all puts the stock `bgmm_16` back.
+
 Going back to the game's own font reads `<own base>_<grid>.bmf` the same way. Any failure
 leaves that role as it was and the status line says it shows from the next mission.
 
@@ -68,9 +72,11 @@ mission's `vrv_runtime` stream lists that folder too. Apply also rewrites the co
 process has mounted (`PlayNowMenu.h RefreshSessions`), because a name opens the copy mounted
 first and Restart would otherwise show the old font.
 
-VRV's own panels use `VRVFONTSAFE` (a stock `ds` copy written with every Apply) when the
-engine has registered it, so a strange Tiny font cannot make the settings unreadable.
-VRV's text fitting re-reads the active Tiny font at mission start (`VRV.log`
+VRV's own panels use the Tiny role (`OwnFont` is `TINY`), so they follow the
+chosen family with no Restart. `VRVFONTSAFE` remains as the legacy name for
+pages made by older versions: Apply writes it as the same Tiny face at the
+current HUD scale and reloads both of its engine objects, so those pages follow
+too. VRV's text fitting re-reads the active Tiny font at mission start (`VRV.log`
 `Fonts: VRV's text fitted to the Tiny font ...`) and at each change of it in flight.
 
 Fonts are local display only; they do not touch the simulation (multiplayer-safe).
@@ -112,4 +118,4 @@ Before a public Workshop release most supplied families need a licence check:
 
 - A face wider than the stock one clips the labels of the game's own buttons (Esc menu with Bebas Neue: "Forward" shows
   "orwar", T-694 `17-esc.png`). The buttons are the game's and do not grow; Size − on that role, then Copy to every role, brings them back.
-- VRV's own panels use `VRVFONTSAFE` when it is registered, so they do not follow the family until the next mission without one.
+- VRV's own panels follow Tiny now. A Tiny face much wider than the stock one can clip their labels; Size − on Tiny brings them back.

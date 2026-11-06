@@ -1287,7 +1287,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"sat.dragsens", "Satellite camera distance moved per drag-pixel. 100% is standard sensitivity."},
 	{"sat.dragpx", "Pointer travel required before a held mouse button becomes a camera drag instead of a click."},
 	{"sat.zoomspd", "Satellite camera zoom response speed. 100% is standard."},
-	{"sat.fog", "Keep the map's fog in Satellite view. Off (default) clears the fog and restores it when you leave the view."},
+	{"sat.fog", "Keep the map's fog in Satellite view. Off (default) clears the fog past the view's draw distance and restores it when you leave."},
 	{"sat.dist", "Satellite sight range, 700 to 2000 m (default 1000). With fog off it is clear; leaving restores the game's own values."},
 	{"sat.smooth", "Satellite camera smoothing amount. Zero removes smoothing; larger values soften movement."},
 	{"sat.view", "Game keeps the native view. Top looks straight down; 45deg (default) is a diagonal side view; Own uses your view values."},

@@ -1,7 +1,8 @@
 #pragma once
-// Original ISDF Laser-Guided Rocket Launcher (T-540, SRC-470 #5).
-// Half-Life 2 inspired laser RPG concept: fast rocket (160 m/s), shorter cooldown (0.65s),
-// manual surface-designated steering, and active-guidance-only laser dot.
+// Original ISDF Laser-Guided Rocket Launcher (T-540, SRC-470 #5; T-696).
+// Half-Life 2 inspired laser RPG: the rocket follows the laser's surface
+// point, not an object centre. 4.0 s life (half the stock Shadow's 8.0 s),
+// 1.3 s cooldown (half the old rate), 25 % less damage.
 //
 // Pure header without SDK types or Windows headers. Executed by LaserRocketTests.cpp
 // and integrated into VRV mission DLLs.
@@ -14,9 +15,10 @@ namespace vrv { namespace laserrocket {
 
 // Guidance parameters
 static constexpr float kDEFAULT_MAX_RANGE = 300.0f; // matches native 2.0.185 LaserMissile range
-static constexpr int kMAX_GUIDANCE_TICKS = 165;     // 5.5s @ 30 ticks/s
+static constexpr float kLIFETIME_SECONDS = 4.0f;    // half the stock Shadow's 8.0 s
+static constexpr int kMAX_GUIDANCE_TICKS = 120;     // 4.0 s @ 30 ticks/s
 static constexpr float kROCKET_SPEED = 160.0f;       // baseline Shadow was 100.0f
-static constexpr float kCOOLDOWN_SECONDS = 0.65f;    // baseline Shadow was 1.0f
+static constexpr float kCOOLDOWN_SECONDS = 1.3f;     // old 0.65 s, halved rate
 
 struct Vector3
 {

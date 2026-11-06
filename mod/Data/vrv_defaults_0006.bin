@@ -1,0 +1,1024 @@
+ConfigureInterface() { CreateFont("VRVFONTSAFE", "vrvfont_safe.bmf"); } // VRV font
+// ================================
+// BATTLEZONE EDITOR INITIALIZATION
+// ================================
+
+//
+// CONFIGURE FONTS
+//
+ConfigureInterface()
+{
+	//to mod these fonts, supply your fonts for the folloing sizes
+	//example: CreateFontRedux("LARGE", "myfontfile");
+	//system will look for files like "myfontfile_15.bmf" and "myfontfile_10.bmf"
+	//so make sure you have provided those files
+	
+	
+	CreateFontRedux("LARGE", "vrvfont_large"); // VRV font
+	// VRV font: CreateFontRedux("LARGE", "bgmm");
+	CreateFontRedux("MEDIUM", "vrvfont_medium"); // VRV font
+	// VRV font: CreateFontRedux("MEDIUM", "bgmm");
+	CreateFontRedux("SMALL", "vrvfont_small"); // VRV font
+	// VRV font: CreateFontRedux("SMALL", "bgmm");
+	CreateFontRedux("TINY", "vrvfont_tiny"); // VRV font
+	// VRV font: CreateFontRedux("TINY", "ds");
+	CreateFontRedux("SYSTEM", "vrvfont_system"); // VRV font
+	// VRV font: CreateFontRedux("SYSTEM", "bgmm");
+}
+
+//
+// CONFIGURE COLORS
+//
+ConfigureInterface()
+{
+	// blue interface elements
+	DefineColorGroup("DEFAULT")
+	{
+		// unselected, unhighlit, enabled
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 127, 255, 127);
+		Gradient(0, 0, 63, 127, 127);
+
+		// selected, unhighlit, enabled
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 255, 0, 127, 127);
+		Gradient(1, 127, 0, 63, 127);
+
+		// unselected, highlit, enabled
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 127, 191, 255, 127);
+		Gradient(2, 63, 95, 127, 127);
+
+		// selected, highlit, enabled
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 127, 191, 127);
+		Gradient(3, 127, 63, 95, 127);
+
+		// unselected, unhighlit, disabled
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 127, 127, 127, 127);
+		Gradient(4, 63, 63, 63, 127);
+
+		// selected, unhighlit, disabled
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 191, 191, 191, 127);
+		Gradient(5, 95, 95, 95, 127);
+
+		// unselected, highlit, disabled
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 191, 191, 191, 127);
+		Gradient(6, 95, 95, 95, 127);
+
+		// selected, highlit, disabled
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 127);
+		Gradient(7, 127, 127, 127, 127);
+	}
+
+	// magenta interface elements
+	DefineColorGroup("MAGENTA")
+	{
+		// unselected, unhighlit, enabled
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 255, 0, 127, 127);
+		Gradient(0, 127, 0, 63, 127);
+
+		// selected, unhighlit, enabled
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 0, 127, 255, 127);
+		Gradient(1, 0, 63, 127, 127);
+
+		// unselected, highlit, enabled
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 127, 191, 127);
+		Gradient(2, 127, 63, 95, 127);
+
+		// selected, highlit, enabled
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 127, 191, 255, 127);
+		Gradient(3, 63, 95, 127, 127);
+
+		// unselected, unhighlit, disabled
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 127, 127, 127, 127);
+		Gradient(4, 63, 63, 63, 127);
+
+		// selected, unhighlit, disabled
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 191, 191, 191, 127);
+		Gradient(5, 95, 95, 95, 127);
+
+		// unselected, highlit, disabled
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 191, 191, 191, 127);
+		Gradient(6, 95, 95, 95, 127);
+
+		// selected, highlit, disabled
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 127);
+		Gradient(7, 127, 127, 127, 127);
+	}
+
+
+	// Bright magenta interface elements
+	DefineColorGroup("BRIGHTMAGENTA")
+	{
+		// unselected, unhighlit, enabled
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 200, 0, 127, 127);
+		Gradient(0, 200, 0, 127, 127);
+
+		// selected, unhighlit, enabled
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 0, 127, 255, 127);
+		Gradient(1, 0, 63, 127, 127);
+
+		// unselected, highlit, enabled
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 127, 191, 127);
+		Gradient(2, 127, 63, 95, 127);
+
+		// selected, highlit, enabled
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 127, 191, 255, 127);
+		Gradient(3, 63, 95, 127, 127);
+
+		// unselected, unhighlit, disabled
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 127, 127, 127, 127);
+		Gradient(4, 63, 63, 63, 127);
+
+		// selected, unhighlit, disabled
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 191, 191, 191, 127);
+		Gradient(5, 95, 95, 95, 127);
+
+		// unselected, highlit, disabled
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 191, 191, 191, 127);
+		Gradient(6, 95, 95, 95, 127);
+
+		// selected, highlit, disabled
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 127);
+		Gradient(7, 127, 127, 127, 127);
+	}
+
+	// magenta listbox elements
+	DefineColorGroup("LISTBOX")
+	{
+		// unselected, unhighlit
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 255);
+		Gradient(0, 0, 0, 0, 255);
+
+		// selected, unhighlit
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 127, 0, 63, 255);
+		Gradient(1, 127, 0, 63, 255);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 63, 63, 63, 255);
+		Gradient(2, 63, 63, 63, 255);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 0, 127, 255);
+		Gradient(3, 255, 0, 127, 255);
+
+		// unselected, unhighlit, disabled
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 0, 0, 0, 255);
+		Gradient(4, 0, 0, 0, 255);
+
+		// selected, unhighlit, disabled
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 63, 63, 63, 255);
+		Gradient(5, 63, 63, 63, 255);
+
+		// unselected, highlit, disabled
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 63, 63, 63, 255);
+		Gradient(6, 63, 63, 63, 255);
+
+		// selected, highlit, disabled
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 127, 127, 127, 255);
+		Gradient(7, 127, 127, 127, 255);
+	}
+
+	// blue listbox elements
+	DefineColorGroup("BLACKBLUE")
+	{
+		// unselected, unhighlit, enabled
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 255);
+		Gradient(0, 0, 0, 0, 255);
+
+		// selected, unhighlit, enabled
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 0, 63, 127, 255);
+		Gradient(1, 0, 63, 127, 255);
+
+		// unselected, highlit, enabled
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 63, 63, 63, 255);
+		Gradient(2, 63, 63, 63, 255);
+
+		// selected, highlit, enabled
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 0, 127, 255, 255);
+		Gradient(3, 0, 127, 255, 255);
+
+		// unselected, unhighlit, disabled
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 0, 0, 0, 255);
+		Gradient(4, 0, 0, 0, 255);
+
+		// selected, unhighlit, disabled
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 63, 63, 63, 255);
+		Gradient(5, 63, 63, 63, 255);
+
+		// unselected, highlit, disabled
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 63, 63, 63, 255);
+		Gradient(6, 63, 63, 63, 255);
+
+		// selected, highlit, disabled
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 127, 127, 127, 255);
+		Gradient(7, 127, 127, 127, 255);
+	}
+
+	// 50% black background
+	DefineColorGroup("BACKGROUND")
+	{
+		// unselected, unhighlit
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+
+		// selected, unhighlit
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+	
+		// 75% black background
+	DefineColorGroup("DARKBACKGROUND")
+	{
+		// unselected, unhighlit
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 193);
+		Gradient(0, 0, 0, 0, 193);
+
+		// selected, unhighlit
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 0, 0, 0, 193);
+		Gradient(1, 0, 0, 0, 193);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 0, 0, 0, 193);
+		Gradient(2, 0, 0, 0, 193);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 0, 0, 0, 193);
+		Gradient(3, 0, 0, 0, 193);
+	}
+
+	// opaque white
+	DefineColorGroup("WHITE")
+	{
+		// unselected, unhighlit
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 255, 255, 255, 255);
+		Gradient(0, 255, 255, 255, 255);
+
+		// selected, unhighlit
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 255, 255, 255, 255);
+		Gradient(1, 255, 255, 255, 255);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 255, 255, 255);
+		Gradient(2, 255, 255, 255, 255);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 255, 255, 255);
+		Gradient(3, 255, 255, 255, 255);
+	}
+
+	// group unit icon
+	DefineColorGroup("GROUPICON")
+	{
+		// normal mode
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 255, 255, 255, 255);
+		Gradient(0, 255, 255, 255, 255);
+
+		// attacked mode
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 255, 0, 0, 255);
+		Gradient(1, 255, 0, 0, 255);
+
+		// normal mode (ignore highlight)
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 255, 255, 255);
+		Gradient(2, 255, 255, 255, 255);
+
+		// attacked mode (ignore highlight)
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 0, 0, 255);
+		Gradient(3, 255, 0, 0, 255);
+	}
+
+	// group unit background
+	DefineColorGroup("GROUPBACK")
+	{
+		// unselected, unhighlit
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 63, 127, 0);
+		Gradient(0, 0, 63, 127, 0);
+
+		// selected, unhighlit
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 127, 0, 63, 127);
+		Gradient(1, 127, 0, 63, 127);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 63, 95, 127, 0);
+		Gradient(2, 63, 95, 127, 0);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 127, 63, 95, 127);
+		Gradient(3, 127, 63, 95, 127);
+	}
+
+	DefineColorGroup("COMMANDTEXT")
+	{
+		// normal mode: inert
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 0, 127, 255, 127);
+		Gradient(0, 0, 63, 127, 127);
+
+		// normal mode: selected
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 255, 0, 127, 127);
+		Gradient(1, 127, 0, 63, 127);
+
+		// normal mode: highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 127, 191, 255, 127);
+		Gradient(2, 63, 95, 127, 127);
+
+		// normal mode: highlit and selected 
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 127, 191, 127);
+		Gradient(3, 127, 63, 95, 127);
+
+		// disabled mode: inert
+		Foreground(4, 191, 191, 191, 255);
+		Background(4, 63, 63, 63, 127);
+		Gradient(4, 31, 31, 31, 127);
+
+		// disabled mode: selected
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 127, 127, 127, 127);
+		Gradient(5, 63, 63, 63, 127);
+
+		// disabled mode: highlit
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 127, 127, 127, 127);
+		Gradient(6, 63, 63, 63, 127);
+
+		// disabled mode: highlit and selected 
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 127);
+		Gradient(7, 127, 127, 127, 127);
+
+		// ghosted mode: inert
+		Foreground(8, 255, 255, 255, 127);
+		Background(8, 0, 127, 255, 127);
+		Gradient(8, 0, 63, 127, 127);
+
+		// ghosted mode: selected
+		Foreground(9, 255, 255, 255, 255);
+		Background(9, 255, 0, 127, 127);
+		Gradient(9, 127, 0, 63, 127);
+
+		// ghosted mode: highlit
+		Foreground(10, 255, 255, 255, 255);
+		Background(10, 127, 191, 255, 127);
+		Gradient(10, 63, 95, 127, 127);
+
+		// ghosted mode: highlit and selected
+		Foreground(11, 255, 255, 255, 255);
+		Background(11, 255, 127, 191, 127);
+		Gradient(11, 127, 63, 95, 127);
+
+		// darkened mode: inert
+		Foreground(12, 127, 127, 127, 255);
+		Background(12, 0, 0, 0, 127);
+		Gradient(12, 0, 0, 0, 127);
+
+		// darkened mode: selected
+		Foreground(13, 255, 255, 255, 255);
+		Background(13, 63, 63, 63, 127);
+		Gradient(13, 31, 31, 31, 127);
+
+		// darkened mode: highlit
+		Foreground(14, 255, 255, 255, 255);
+		Background(14, 63, 63, 63, 127);
+		Gradient(14, 31, 31, 31, 127);
+
+		// darkened mode: highlit and selected
+		Foreground(15, 255, 255, 255, 255);
+		Background(15, 127, 127, 127, 127);
+		Gradient(15, 63, 63, 63, 127);
+	}
+
+	DefineColorGroup("COMMANDICON")
+	{
+		// normal mode: inert
+		Foreground(0, 255, 255, 255, 255);
+		Background(0, 255, 255, 255, 255);
+		Gradient(0, 255, 255, 255, 255);
+
+		// normal mode: selected
+		Foreground(1, 255, 255, 255, 255);
+		Background(1, 255, 255, 255, 255);
+		Gradient(1, 255, 255, 255, 255);
+
+		// normal mode: highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 255, 255, 255);
+		Gradient(2, 255, 255, 255, 255);
+
+		// normal mode: highlit and selected
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 255, 255, 255);
+		Gradient(3, 255, 255, 255, 255);
+
+		// disabled mode: inert
+		Foreground(4, 127, 127, 127, 255);
+		Background(4, 127, 127, 127, 255);
+		Gradient(4, 127, 127, 127, 255);
+
+		// disabled mode: selected
+		Foreground(5, 255, 255, 255, 255);
+		Background(5, 255, 255, 255, 255);
+		Gradient(5, 255, 255, 255, 255);
+
+		// disabled mode: highlit
+		Foreground(6, 255, 255, 255, 255);
+		Background(6, 255, 255, 255, 255);
+		Gradient(6, 255, 255, 255, 255);
+
+		// disabled mode: highlit and selected
+		Foreground(7, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 255);
+		Gradient(7, 255, 255, 255, 255);
+
+		// ghosted mode: inert
+		Foreground(8, 255, 255, 255, 127);
+		Background(8, 255, 255, 255, 127);
+		Gradient(8, 255, 255, 255, 127);
+
+		// ghosted mode: selected
+		Foreground(9, 255, 255, 255, 255);
+		Background(9, 255, 255, 255, 255);
+		Gradient(9, 255, 255, 255, 255);
+
+		// ghosted mode: highlit
+		Foreground(10, 255, 255, 255, 255);
+		Background(10, 255, 255, 255, 255);
+		Gradient(10, 255, 255, 255, 255);
+
+		// ghosted mode: highlit and selected
+		Foreground(11, 255, 255, 255, 255);
+		Background(11, 255, 255, 255, 255);
+		Gradient(11, 255, 255, 255, 255);
+
+		// darkened mode: inert
+		Foreground(12, 63, 63, 63, 255);
+		Background(12, 63, 63, 63, 255);
+		Gradient(12, 63, 63, 63, 255);
+
+		// darkened mode: selected
+		Foreground(13, 255, 255, 255, 255);
+		Background(13, 255, 255, 255, 255);
+		Gradient(13, 255, 255, 255, 255);
+
+		// darkened mode: highlit
+		Foreground(14, 255, 255, 255, 255);
+		Background(14, 255, 255, 255, 255);
+		Gradient(14, 255, 255, 255, 255);
+
+		// darkened mode: highlit and selected
+		Foreground(15, 255, 255, 255, 255);
+		Background(15, 255, 255, 255, 255);
+		Gradient(15, 255, 255, 255, 255);
+	}
+
+	DefineColorGroup("LANCOLOR")
+	{
+		// unselected, unhighlit  
+		Foreground(0, 150, 150, 150, 240);
+		Background(0, 190, 190, 190, 230);
+		Gradient(0, 100, 100, 100, 230);
+
+		// selected, unhighlit
+		Foreground(1, 225, 0, 0, 255);
+		Background(1, 200, 200, 200, 255);
+		Gradient(1, 155, 155, 155, 255);
+
+		// unselected, highlit
+		Foreground(2, 255, 255, 255, 255);
+		Background(2, 255, 0, 0, 255);
+		Gradient(2, 127, 0, 0, 255);
+
+		// selected, highlit
+		Foreground(3, 255, 255, 255, 255);
+		Background(3, 255, 190, 40, 255);
+		Gradient(3, 150, 80, 0, 255);
+	}
+
+	DefineColorGroup("HULLGAUGE")
+	{
+		// state 0: normal
+		Foreground(0, 0, 255, 0, 127);
+		Background(0, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+
+		// state 1: low
+		Foreground(1, 255, 255, 0, 127);
+		Background(1, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+
+		// state 2: critical
+		Foreground(2, 255, 0, 0, 127);
+		Background(2, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+
+		// state 3: empty
+		Foreground(3, 0, 0, 0, 127);
+		Background(3, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+
+	DefineColorGroup("AMMOGAUGE")
+	{
+		// state 0: normal
+		Foreground(0, 0, 127, 255, 127);
+		Background(0, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+
+		// state 1: low
+		Foreground(1, 0, 127, 255, 127);
+		Background(1, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+
+		// state 2: critical
+		Foreground(2, 0, 127, 255, 127);
+		Background(2, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+
+		// state 3: empty
+		Foreground(3, 0, 0, 0, 127);
+		Background(3, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+}
+
+//
+// CONFIGURE SOUNDS
+//
+ConfigureInterface()
+{
+	DefaultSound("MouseEnter", "shmroll.wav");
+	DefaultSound("MouseLeave", "");
+	DefaultSound("ButtonPress", "shmclick.wav");
+	DefaultSound("ButtonRelease", "");
+}
+
+//
+// CONFIGURE CURSORS
+//
+ConfigureCursors()
+{
+	// DEFAULT CURSOR
+	CreateCursor("Default")
+	{
+		Size(32, 32);
+		Hotspot(5, 10);
+		Image("cursor.tga");
+		Frames(0, 15);
+  	}
+
+	// HIGHLIGHT CURSOR
+	CreateCursor("Highlight")
+  	{
+	    	Size(32, 32);
+    		Hotspot(5, 10);
+    		Image("cursor.tga");
+		Frames(0, 15);
+  	}
+
+	// SET STANDARD CURSORS
+  	StandardCursors()
+	{
+		Default("Default");
+		IBeam("Default");
+		Wait("Default");
+		No("Default");
+	}
+}
+
+// Default UI size/position
+Cmd("gameprefs.Play_MapRadarHeight 128");
+Cmd("gameprefs.Play_MapRadarWidth 128");
+Cmd("gameprefs.Play_MapRadarXDiff 30");
+Cmd("gameprefs.Play_MapRadarYDiff -10");
+
+Cmd("gameprefs.Edit_MapRadarHeight 128");
+Cmd("gameprefs.Edit_MapRadarWidth 128");
+Cmd("gameprefs.Edit_MapRadarXDiff -30");
+Cmd("gameprefs.Edit_MapRadarYDiff -10");
+
+Cmd("gameprefs.Play_CockpitRadarHeight 140");
+Cmd("gameprefs.Play_CockpitRadarWidth 260");
+Cmd("gameprefs.Play_CockpitRadarXDiff 35");
+// Cmd("gameprefs.Play_CockpitRadarXSIScale 0.75");  // Don't touch this, just the height/width/pos
+
+Cmd("gameprefs.TargetViewWidthMult 0.25");
+Cmd("gameprefs.TargetViewHeightMult 0.25");
+Cmd("gameprefs.TargetViewXMult 0.75");
+Cmd("gameprefs.TargetViewXDiff -10.0");
+Cmd("gameprefs.TargetViewYMult 0.0");
+Cmd("gameprefs.TargetViewYDiff 60.0");
+
+// VRV: resource colours begin
+ConfigureInterface()
+{
+	DefineColorGroup("COMMANDTEXT")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 0, 0, 0, 255);
+		Foreground(2, 0, 0, 0, 255);
+		Foreground(3, 0, 0, 0, 255);
+		Foreground(4, 160, 160, 160, 255);
+		Foreground(5, 255, 255, 255, 255);
+		Foreground(6, 255, 255, 255, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Foreground(8, 255, 255, 255, 127);
+		Foreground(9, 255, 255, 255, 255);
+		Foreground(10, 255, 255, 255, 255);
+		Foreground(11, 255, 255, 255, 255);
+		Foreground(12, 127, 127, 127, 255);
+		Foreground(13, 160, 160, 160, 255);
+		Foreground(14, 160, 160, 160, 255);
+		Foreground(15, 255, 255, 255, 255);
+		Background(0, 118, 118, 118, 127);
+		Background(1, 180, 180, 180, 255);
+		Background(2, 176, 176, 176, 192);
+		Background(3, 228, 228, 228, 255);
+		Background(4, 32, 32, 32, 127);
+		Background(5, 64, 64, 64, 127);
+		Background(6, 64, 64, 64, 127);
+		Background(7, 118, 118, 118, 127);
+		Background(8, 118, 118, 118, 127);
+		Background(9, 118, 118, 118, 127);
+		Background(10, 118, 118, 118, 127);
+		Background(11, 118, 118, 118, 127);
+		Background(12, 0, 0, 0, 127);
+		Background(13, 32, 32, 32, 127);
+		Background(14, 32, 32, 32, 127);
+		Background(15, 64, 64, 64, 127);
+		Gradient(0, 64, 64, 64, 127);
+		Gradient(1, 121, 121, 121, 255);
+		Gradient(2, 117, 117, 117, 192);
+		Gradient(3, 169, 169, 169, 255);
+		Gradient(4, 16, 16, 16, 127);
+		Gradient(5, 32, 32, 32, 127);
+		Gradient(6, 32, 32, 32, 127);
+		Gradient(7, 64, 64, 64, 127);
+		Gradient(8, 64, 64, 64, 127);
+		Gradient(9, 64, 64, 64, 127);
+		Gradient(10, 64, 64, 64, 127);
+		Gradient(11, 64, 64, 64, 127);
+		Gradient(12, 0, 0, 0, 127);
+		Gradient(13, 16, 16, 16, 127);
+		Gradient(14, 16, 16, 16, 127);
+		Gradient(15, 32, 32, 32, 127);
+	}
+	DefineColorGroup("COMMANDICON")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Foreground(4, 127, 127, 127, 255);
+		Foreground(5, 255, 255, 255, 255);
+		Foreground(6, 255, 255, 255, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Foreground(8, 255, 255, 255, 127);
+		Foreground(9, 255, 255, 255, 255);
+		Foreground(10, 255, 255, 255, 255);
+		Foreground(11, 255, 255, 255, 255);
+		Foreground(12, 63, 63, 63, 255);
+		Foreground(13, 255, 255, 255, 255);
+		Foreground(14, 255, 255, 255, 255);
+		Foreground(15, 255, 255, 255, 255);
+		Background(0, 255, 255, 255, 255);
+		Background(1, 255, 255, 255, 255);
+		Background(2, 255, 255, 255, 255);
+		Background(3, 255, 255, 255, 255);
+		Background(4, 127, 127, 127, 255);
+		Background(5, 255, 255, 255, 255);
+		Background(6, 255, 255, 255, 255);
+		Background(7, 255, 255, 255, 255);
+		Background(8, 255, 255, 255, 127);
+		Background(9, 255, 255, 255, 255);
+		Background(10, 255, 255, 255, 255);
+		Background(11, 255, 255, 255, 255);
+		Background(12, 63, 63, 63, 255);
+		Background(13, 255, 255, 255, 255);
+		Background(14, 255, 255, 255, 255);
+		Background(15, 255, 255, 255, 255);
+		Gradient(0, 255, 255, 255, 255);
+		Gradient(1, 255, 255, 255, 255);
+		Gradient(2, 255, 255, 255, 255);
+		Gradient(3, 255, 255, 255, 255);
+		Gradient(4, 127, 127, 127, 255);
+		Gradient(5, 255, 255, 255, 255);
+		Gradient(6, 255, 255, 255, 255);
+		Gradient(7, 255, 255, 255, 255);
+		Gradient(8, 255, 255, 255, 127);
+		Gradient(9, 255, 255, 255, 255);
+		Gradient(10, 255, 255, 255, 255);
+		Gradient(11, 255, 255, 255, 255);
+		Gradient(12, 63, 63, 63, 255);
+		Gradient(13, 255, 255, 255, 255);
+		Gradient(14, 255, 255, 255, 255);
+		Gradient(15, 255, 255, 255, 255);
+	}
+	DefineColorGroup("GROUPBACK")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Background(0, 64, 64, 64, 0);
+		Background(1, 64, 64, 64, 127);
+		Background(2, 64, 64, 64, 0);
+		Background(3, 64, 64, 64, 127);
+		Gradient(0, 64, 64, 64, 0);
+		Gradient(1, 64, 64, 64, 127);
+		Gradient(2, 64, 64, 64, 0);
+		Gradient(3, 64, 64, 64, 127);
+	}
+	DefineColorGroup("GROUPICON")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Background(0, 255, 255, 255, 255);
+		Background(1, 255, 0, 0, 255);
+		Background(2, 255, 255, 255, 255);
+		Background(3, 255, 0, 0, 255);
+		Gradient(0, 255, 255, 255, 255);
+		Gradient(1, 255, 0, 0, 255);
+		Gradient(2, 255, 255, 255, 255);
+		Gradient(3, 255, 0, 0, 255);
+	}
+	DefineColorGroup("HULLGAUGE")
+	{
+		Foreground(0, 255, 255, 255, 127);
+		Foreground(1, 255, 255, 255, 127);
+		Foreground(2, 255, 255, 255, 127);
+		Foreground(3, 0, 0, 0, 127);
+		Background(0, 0, 0, 0, 127);
+		Background(1, 0, 0, 0, 127);
+		Background(2, 0, 0, 0, 127);
+		Background(3, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+	DefineColorGroup("AMMOGAUGE")
+	{
+		Foreground(0, 255, 255, 255, 127);
+		Foreground(1, 255, 255, 255, 127);
+		Foreground(2, 255, 255, 255, 127);
+		Foreground(3, 0, 0, 0, 127);
+		Background(0, 0, 0, 0, 127);
+		Background(1, 0, 0, 0, 127);
+		Background(2, 0, 0, 0, 127);
+		Background(3, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+	DefineColorGroup("MAGENTA")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Foreground(4, 191, 191, 191, 255);
+		Foreground(5, 255, 255, 255, 255);
+		Foreground(6, 255, 255, 255, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Background(0, 70, 70, 70, 127);
+		Background(1, 128, 128, 128, 127);
+		Background(2, 70, 70, 70, 127);
+		Background(3, 128, 128, 128, 127);
+		Background(4, 64, 64, 64, 127);
+		Background(5, 96, 96, 96, 127);
+		Background(6, 96, 96, 96, 127);
+		Background(7, 128, 128, 128, 127);
+		Gradient(0, 35, 35, 35, 127);
+		Gradient(1, 64, 64, 64, 127);
+		Gradient(2, 35, 35, 35, 127);
+		Gradient(3, 64, 64, 64, 127);
+		Gradient(4, 32, 32, 32, 127);
+		Gradient(5, 48, 48, 48, 127);
+		Gradient(6, 48, 48, 48, 127);
+		Gradient(7, 64, 64, 64, 127);
+	}
+	DefineColorGroup("BRIGHTMAGENTA")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Foreground(4, 191, 191, 191, 255);
+		Foreground(5, 255, 255, 255, 255);
+		Foreground(6, 255, 255, 255, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Background(0, 100, 100, 100, 127);
+		Background(1, 128, 128, 128, 127);
+		Background(2, 128, 128, 128, 127);
+		Background(3, 128, 128, 128, 127);
+		Background(4, 64, 64, 64, 127);
+		Background(5, 96, 96, 96, 127);
+		Background(6, 96, 96, 96, 127);
+		Background(7, 128, 128, 128, 127);
+		Gradient(0, 100, 100, 100, 127);
+		Gradient(1, 64, 64, 64, 127);
+		Gradient(2, 64, 64, 64, 127);
+		Gradient(3, 64, 64, 64, 127);
+		Gradient(4, 32, 32, 32, 127);
+		Gradient(5, 48, 48, 48, 127);
+		Gradient(6, 48, 48, 48, 127);
+		Gradient(7, 64, 64, 64, 127);
+	}
+	DefineColorGroup("BLACKBLUE")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 0, 0, 0, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 0, 0, 0, 255);
+		Foreground(4, 160, 160, 160, 255);
+		Foreground(5, 160, 160, 160, 255);
+		Foreground(6, 160, 160, 160, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 255);
+		Background(1, 209, 209, 209, 255);
+		Background(2, 32, 32, 32, 255);
+		Background(3, 255, 255, 255, 255);
+		Background(4, 0, 0, 0, 255);
+		Background(5, 32, 32, 32, 255);
+		Background(6, 32, 32, 32, 255);
+		Background(7, 64, 64, 64, 255);
+		Gradient(0, 0, 0, 0, 255);
+		Gradient(1, 153, 153, 153, 255);
+		Gradient(2, 32, 32, 32, 255);
+		Gradient(3, 199, 199, 199, 255);
+		Gradient(4, 0, 0, 0, 255);
+		Gradient(5, 32, 32, 32, 255);
+		Gradient(6, 32, 32, 32, 255);
+		Gradient(7, 64, 64, 64, 255);
+	}
+	DefineColorGroup("LANCOLOR")
+	{
+		Foreground(0, 150, 150, 150, 240);
+		Foreground(1, 225, 225, 225, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Background(0, 95, 95, 95, 230);
+		Background(1, 100, 100, 100, 255);
+		Background(2, 128, 128, 128, 255);
+		Background(3, 128, 128, 128, 255);
+		Gradient(0, 50, 50, 50, 230);
+		Gradient(1, 78, 78, 78, 255);
+		Gradient(2, 64, 64, 64, 255);
+		Gradient(3, 75, 75, 75, 255);
+	}
+	DefineColorGroup("DEFAULT")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 0, 0, 0, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 0, 0, 0, 255);
+		Foreground(4, 191, 191, 191, 255);
+		Foreground(5, 255, 255, 255, 255);
+		Foreground(6, 255, 255, 255, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Background(0, 70, 70, 70, 127);
+		Background(1, 217, 217, 217, 127);
+		Background(2, 70, 70, 70, 127);
+		Background(3, 255, 255, 255, 127);
+		Background(4, 64, 64, 64, 127);
+		Background(5, 96, 96, 96, 127);
+		Background(6, 96, 96, 96, 127);
+		Background(7, 118, 118, 118, 127);
+		Gradient(0, 35, 35, 35, 127);
+		Gradient(1, 141, 141, 141, 127);
+		Gradient(2, 35, 35, 35, 127);
+		Gradient(3, 166, 166, 166, 127);
+		Gradient(4, 32, 32, 32, 127);
+		Gradient(5, 48, 48, 48, 127);
+		Gradient(6, 48, 48, 48, 127);
+		Gradient(7, 64, 64, 64, 127);
+	}
+	DefineColorGroup("LISTBOX")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 0, 0, 0, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 0, 0, 0, 255);
+		Foreground(4, 160, 160, 160, 255);
+		Foreground(5, 160, 160, 160, 255);
+		Foreground(6, 160, 160, 160, 255);
+		Foreground(7, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 255);
+		Background(1, 209, 209, 209, 255);
+		Background(2, 32, 32, 32, 255);
+		Background(3, 255, 255, 255, 255);
+		Background(4, 0, 0, 0, 255);
+		Background(5, 32, 32, 32, 255);
+		Background(6, 32, 32, 32, 255);
+		Background(7, 64, 64, 64, 255);
+		Gradient(0, 0, 0, 0, 255);
+		Gradient(1, 153, 153, 153, 255);
+		Gradient(2, 32, 32, 32, 255);
+		Gradient(3, 199, 199, 199, 255);
+		Gradient(4, 0, 0, 0, 255);
+		Gradient(5, 32, 32, 32, 255);
+		Gradient(6, 32, 32, 32, 255);
+		Gradient(7, 64, 64, 64, 255);
+	}
+	DefineColorGroup("BACKGROUND")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 127);
+		Background(1, 0, 0, 0, 127);
+		Background(2, 0, 0, 0, 127);
+		Background(3, 0, 0, 0, 127);
+		Gradient(0, 0, 0, 0, 127);
+		Gradient(1, 0, 0, 0, 127);
+		Gradient(2, 0, 0, 0, 127);
+		Gradient(3, 0, 0, 0, 127);
+	}
+	DefineColorGroup("DARKBACKGROUND")
+	{
+		Foreground(0, 255, 255, 255, 255);
+		Foreground(1, 255, 255, 255, 255);
+		Foreground(2, 255, 255, 255, 255);
+		Foreground(3, 255, 255, 255, 255);
+		Background(0, 0, 0, 0, 193);
+		Background(1, 0, 0, 0, 193);
+		Background(2, 0, 0, 0, 193);
+		Background(3, 0, 0, 0, 193);
+		Gradient(0, 0, 0, 0, 193);
+		Gradient(1, 0, 0, 0, 193);
+		Gradient(2, 0, 0, 0, 193);
+		Gradient(3, 0, 0, 0, 193);
+	}
+}
+// VRV: resource colours end

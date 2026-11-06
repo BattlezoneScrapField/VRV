@@ -22,6 +22,7 @@
 #include "EditorWheel.h"
 #include "EditorEnvironment.h"
 #include "EditorTerrainHost.h"
+#include "EditorSaveHost.h"
 #include "EditorBrushHost.h"
 #include "HudTunerHost.h"
 #include "HudBoxesHost.h"
@@ -873,6 +874,7 @@ void UnitOrders::RefreshEscape(void)
 	EditorEnvironment(editing);
 	// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
 	vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
+	vrv::editorsave::Update(editing);
 	if(!open) return;
 	if(!wasOpen && !IsNetworkOn())
 	{
@@ -900,6 +902,10 @@ UnitOrders::~UnitOrders(void)
 void UnitOrders::Init(void)
 {
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
+	// VRV's runtime data is mounted for this mission; a cache filled before
+	// that mount (or in the previous mission) can hold stock Factory/Recycler
+	// build lists. Read them again for this mission's files.
+	ClearCachedODFInfo();
 	PersistMenuPreferences(); // The engine can reuse the mission object for a new game.
 	vrv::hudtune::Begin(); // The player's HUD layout again at the first UI tick.
 	vrv::hudboxes::Begin(); // And the boxes' switches (HudBoxes.h).
@@ -4767,16 +4773,17 @@ void UnitOrders::ShowBuildNames(void)
 		char cfg[64] = "";
 		if(producer != 0)
 			GetObjInfo(producer, Get_CFG, cfg);
+		// The same cached list AutoBuildStep builds from, so a Recycler or
+		// Factory whose ODFs a mod changed shows the names it will build
+		// (FactoryClass and ConstructionRigClass, through inheritance).
+		const CachedODFInfo *info = (cfg[0] != '\0') ? GetCachedODFInfo(cfg) : NULL;
 		for(int n = 1; n <= 9; ++n)
 		{
 			char var[48];
 			sprintf_s(var, "options.instant.string%d", strings[n - 1]);
-			char key[16];
-			sprintf_s(key, "buildItem%d", n);
-			char odf[64] = "";
+			const char *odf = ((info != NULL) && info->exists) ? info->buildItems[n] : "";
 			char name[64] = "";
-			if((cfg[0] != '\0') && GetODFStringInherited(cfg, "FactoryClass", key, odf, sizeof(odf)) && DoesODFExist(odf) &&
-				!GetODFStringInherited(odf, "GameObjectClass", "unitName", name, sizeof(name)))
+			if((odf[0] != '\0') && !GetODFStringInherited(odf, "GameObjectClass", "unitName", name, sizeof(name)))
 				strcpy_s(name, odf);
 			IFace_SetString(var, name);
 		}

@@ -76,20 +76,8 @@ try {
 			Write-Fixture (Join-Path $work "mod/Data/Maps/$folder/$name$suffix") $text
 		}
 	}
-	# Chillzone (T-493): a binary stand-in tools\chillzone_bzn.py takes.
-	foreach ($folder in $ownedList.Chillzone.Keys) {
-		$name = $ownedList.Chillzone[$folder]
-		foreach ($suffix in $ownedList.ChillzoneFiles) {
-			$path = Join-Path $work "mod/Data/Maps/$folder/$name$suffix"
-			if ($suffix -eq '.bzn') {
-				$pyCmd = Get-Command python -ErrorAction SilentlyContinue; $pyExe = if ($pyCmd) { $pyCmd.Source } elseif (Test-Path 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe') { 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe' } else { 'python' }
-				& $pyExe -I (Join-Path $repo 'tools/tests/chillzone_fixture.py') $path
-				Assert ($LASTEXITCODE -eq 0) 'Chillzone map fixture was not written.'
-			} else { Write-Fixture $path "VRV Chillzone fixture $name$suffix" }
-		}
-	}
 	$ownedMaps = @(& (Join-Path $work 'tools/Get-PackageData.ps1') -OwnedMaps)
-	Assert ($ownedMaps.Count -eq $ownedList.Maps.Count * $ownedList.Files.Count + $ownedList.Chillzone.Count * $ownedList.ChillzoneFiles.Count) 'Own map inventory is incomplete.'
+	Assert ($ownedMaps.Count -eq $ownedList.Maps.Count * $ownedList.Files.Count) 'Own map inventory is incomplete.'
 	$imports = @('Data/Maps/Local [map]/local.bzn', 'Data/Maps/Hard/hard3.TRN', 'Data/Config/Shell/bzshell_multi_VSRst2.cfg', 'Data/Config/Escape/local-copy.cfg', 'Data/unknown-import.txt')
 	$originalHashes = @{}
 	foreach ($relative in $imports) {
@@ -148,16 +136,10 @@ try {
 				$ownedMissions=@((Join-Path $dataRoot 'Preparation/vrv_prepare.bzn'),(Join-Path $dataRoot 'Preparation/vrv_trip.bzn'),(Join-Path $dataRoot 'Templates/vrv_new_blank.bzn'))
 				Assert ($startupMaps.Count -eq 3 -and @($startupMaps | Where-Object { $_.FullName -notin $ownedMissions }).Count -eq 0) 'Native high-priority data must contain only the owned startup, menu-trip and Map Creator blank missions.'
 				$markers=@(Get-ChildItem -LiteralPath (Join-Path $outputRoot 'Catalogue') -Recurse -File -Filter '*.bzn')
-				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count + $ownedList.Chillzone.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
-				# Chillzone: its own listing in Instant Action, never a skirmish or PLAY NOW map.
-				Assert ((Test-Path -LiteralPath (Join-Path $outputRoot 'Catalogue/Missions/Instant/Chillzone/Chillzone_1.bzn')) -and (Test-Path -LiteralPath (Join-Path $dataRoot 'Chillzone/Chillzone_1.inf'))) 'Chillzone has no Instant Action listing.'
-				Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot 'Catalogue/Missions/Instant/VRV Skirmish/Chillzone_1')) -and -not ([IO.File]::ReadAllText((Join-Path $dataRoot 'Config/Shell/vrv_playnow_maps.txt')) -match '(?i)chillzone')) 'Chillzone is listed as a skirmish or PLAY NOW map.'
+				Assert ($markers.Count -eq 1 + $ownedList.Maps.Count -and @($markers | Where-Object Length -ge 128).Count -eq 0) 'Native catalogue marker missing or includes source geometry.'
 				foreach ($entry in $ownedMaps) {
 					$shipped = Join-Path $outputRoot ('Maps/Missions/Multiplayer/vacuum34/' + $entry.Relative.Substring('Data/Maps/'.Length))
-					if ($entry.Relative -like 'Data/Maps/Chillzone/*.bzn') {
-						$proof=[IO.File]::ReadAllText((Join-Path $outputRoot 'VRV Documents/MapCompatibility/Chillzone/Chillzone_1.bzn.chillzone.json')) | ConvertFrom-Json
-						Assert ($proof.spawners -eq 1 -and $proof.source_sha256 -eq (Get-FileHash -LiteralPath $entry.Source).Hash.ToLowerInvariant() -and $proof.target_sha256 -eq (Get-FileHash -LiteralPath $shipped).Hash.ToLowerInvariant()) 'Chillzone proof is not bound to the actual source and shipped map.'
-					} elseif ($entry.Source -like '*.inf') {
+					if ($entry.Source -like '*.inf') {
 						# Only the name changes: "(vac34) <name>" heads both map lists.
 						$sourceText = [IO.File]::ReadAllText($entry.Source)
 						$expectedText = [regex]::Replace($sourceText, '(?im)^(\s*missionName\s*=\s*")([^"]*)"', '${1}(vac34) ${2}"')

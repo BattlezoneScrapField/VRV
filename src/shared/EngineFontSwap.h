@@ -23,6 +23,11 @@ constexpr int MaxDepth=64;
 // The engine's hash of each role's name, read from its trees.
 struct RoleHash {const char* name;unsigned hash;};
 inline constexpr RoleHash RoleHashes[]={{"LARGE",0x858527b6},{"MEDIUM",0xc111ee37},{"SMALL",0xfccb00d0},{"TINY",0x06c5a76f},{"SYSTEM",0xf81d1051}};
+// VRVFONTSAFE, the Font Tool's own name, in both trees (T-694 trees-*.txt).
+inline constexpr unsigned SafeHash=0x5631f60d;
+// The engine's separate target-name font in the second tree (key bgmm_16,BMF);
+// it is not one of the five roles (T-694 trees-mission.txt).
+inline constexpr unsigned Bgmm16Hash=0xcb9adbecu;
 inline unsigned HashOf(const char* role) {
     for(const auto& known:RoleHashes)if(!std::strcmp(known.name,role))return known.hash;
     return 0;

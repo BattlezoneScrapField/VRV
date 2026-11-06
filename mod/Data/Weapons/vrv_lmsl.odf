@@ -11,16 +11,16 @@ xplBuilding = "xshdwbld"
 renderName = "vrv_lmsl.render"
 
 ammoCost = 28
-lifeSpan = 5.5 // 880m at 160 m/s
+lifeSpan = 4.0 // 640m at 160 m/s; half the stock Shadow's 8.0 s
 shotSpeed = 160.0
 
-damageValue(N) = 200 // none; Shadow combat baseline
-damageValue(L) = 180 // light
-damageValue(H) = 140 // heavy
+damageValue(N) = 150 // none; 25% below the Shadow baseline
+damageValue(L) = 135 // light
+damageValue(H) = 105 // heavy
 
-damageValue(S) = 180 // standard
-damageValue(D) = 140 // deflection
-damageValue(A) = 200 // absorption
+damageValue(S) = 135 // standard
+damageValue(D) = 105 // deflection
+damageValue(A) = 150 // absorption
 
 [MissileClass]
 omegaTurn = 3.5

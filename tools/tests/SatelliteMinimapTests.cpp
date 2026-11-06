@@ -174,8 +174,22 @@ int main() {
     Check(!Make(true, pi / 4, 200.f, 100.f, 100.f, 200.f, 0.f, 0.f, 0.f, 0.f).on, "an empty panel leaves the map");
 
     const Turn diamond = Make(true, pi / 4, 100.f, 100.f, 200.f, 200.f, 0.f, 0.f, 0.f, 0.f);
-    Check(diamond.on && diamond.k == 1.f && diamond.cx == 150.f && diamond.cy == 150.f,
+    Check(diamond.on && diamond.k == 1.f && diamond.cx == 150.f && diamond.cy == 150.f &&
+          diamond.hw == 50.f && diamond.hh == 50.f,
         "45deg on a square panel: its centre, the map's own size");
+    {
+        float bl, bt, br, bb;
+        Bounds(diamond, bl, bt, br, bb);
+        Check(Near(bl, 79.289f) && Near(bt, 79.289f) && Near(br, 220.711f) && Near(bb, 220.711f),
+            "the diamond's box is larger than the un-turned panel");
+        Check(Contains(diamond, 150.f, 79.289f) && Contains(diamond, 220.711f, 150.f) &&
+              Contains(diamond, 150.f, 220.711f) && Contains(diamond, 79.289f, 150.f),
+            "all four tips of the diamond take a click");
+        Check(!Contains(diamond, 80.f, 80.f) && !Contains(diamond, 220.f, 220.f) &&
+              !Contains(diamond, 150.f, 79.f),
+            "the empty corners outside the diamond do not");
+        Check(Contains(diamond, 150.f, 150.f), "the middle of the diamond takes a click");
+    }
     float x = 100.f, y = 100.f;
     Forward(diamond, x, y);
     Check(Near(x, 79.289f) && Near(y, 150.f), "the north-west corner becomes the diamond's left point");
@@ -230,6 +244,14 @@ int main() {
     const Turn owner = Make(true, pi / 4, 60.f, 779.f, 315.f, 1034.f, 0.f, 0.f, 1914.f, 1055.f);
     Check(owner.on && owner.ox == 0.f && Near(owner.oy, -31.81f),
         "the owner's panel at 45deg: the bottom tip would leave the screen, the map moves up 32 px");
+    {
+        float bl, bt, br, bb;
+        Bounds(owner, bl, bt, br, bb);
+        Check(Near(bl, 7.19f) && Near(bt, 694.38f) && Near(br, 367.81f) && Near(bb, 1055.f),
+            "the button's box follows the map's own shift");
+        Check(Contains(owner, 187.5f, 1055.f) && !Contains(owner, 8.f, 812.f),
+            "the moved map's bottom tip clicks, its empty box corner does not");
+    }
     x = 60.f; y = 1034.f;
     Forward(owner, x, y);
     Check(Near(x, 187.5f) && Near(y, 1055.f), "the bottom tip touches the screen's bottom edge");

@@ -995,6 +995,9 @@ $enter.AddRange([string[]](Control 'Text' 'LISTBOX' $keyList))
 $enter.AddRange([string[]](Control 'Close' 'BUTTON' $keyClose))
 $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");',
 		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Cmd("iface.activate VrvEditorTabs");',
+		'// A marker the mission DLL checks before reading the save dialog''s variables.',
+		'CreateControl("VrvEditorSaveVars", "WINDOW")', '{', "`tPos(9999, 9999);", "`tSize(1, 1);", "`tStyle(`"INERT`", `"TRANSPARENT`");", '}',
+		'Cmd("iface.activate VrvEditorSaveVars");',
 		'// Enhanced Save Map dialog with storage rules and error guide',
 		'CreateControl("EditSaveGame", "WINDOW")', '{',
 		"`tColorGroup(`"BackGround`");", "`tGeom(`"HCENTRE`", `"VCENTRE`");", "`tPos(0, 0);", "`tSize(400, 215);",
@@ -1016,13 +1019,13 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|Vr
 		"`tCreateControl(`"GuideErr2`", `"STATIC`") { Pos(15, 148); Size(370, 9); Font(`"TINY`"); Text(`"2. If heights or textures changed: keep Resave Terrain: Yes`"); Style(`"TRANSPARENT`"); }",
 		"`tCreateControl(`"GuideErr3`", `"STATIC`") { Pos(15, 160); Size(370, 9); Font(`"TINY`"); Text(`"3. For Instant/MPI menu listing: create <map>.inf with missionName`"); Style(`"TRANSPARENT`"); }",
 		"`tCreateControl(`"GuideErr4`", `"STATIC`") { Pos(15, 172); Size(370, 9); Font(`"TINY`"); Text(`"4. In VRV, use tools/Install-LocalMaps.ps1 to sync maps pack.`"); Style(`"TRANSPARENT`"); }",
-		"`tOnEvent(`"save2`")", "`t{", "`t`tDeactivate(`"|EditSaveGame`");", "`t`tCmd(`"game.save`");", "`t`tCmd(`"editor.shell.page 0`");", "`t`tCmd(`"editor.shell.savebutton 0`");", "`t}",
+		"`tOnEvent(`"save2`")", "`t{", "`t`tDeactivate(`"|EditSaveGame`");", "`t`tActivate(`"|VrvEditorMapSave`");", "`t`tCmd(`"editor.shell.page 0`");", "`t`tCmd(`"editor.shell.savebutton 0`");", "`t}",
 		"`tOnEvent(`"SaveGameClose`")", "`t{", "`t`tDeactivate(`"|EditSaveGame`");", "`t`tCmd(`"editor.shell.page 0`");", "`t`tCmd(`"editor.shell.savebutton 0`");", "`t}",
 		'}'))
 Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
 $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
-		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorTabs");',
+		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
 		'Cmd("iface.deactivate VrvEditorLive");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 

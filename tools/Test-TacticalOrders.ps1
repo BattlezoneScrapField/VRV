@@ -42,7 +42,7 @@ $kSUITE = @(
     'Test-ObjectScan.ps1', 'Test-KeyBindings.ps1', 'Test-EscapeMenu.ps1', 'Test-Publishable.ps1',
     'Test-AiOverrides.ps1', 'Test-MpiPreset.ps1', 'Test-HostPolicy.ps1', 'Test-EngineHostCommands.ps1', 'Test-MpiProbe.ps1',
     'Test-NativeCatalogue.ps1', 'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1',
-    'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-Chillzone.ps1', 'Test-EditorEnvironment.ps1',
+    'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-EditorEnvironment.ps1', 'Test-EditorSave.ps1',
     'Test-EditorObjects.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
     'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-LaserRocket.ps1',
@@ -55,7 +55,7 @@ $kSERIAL = @(
 )
 
 # Scripts that read whole folders (package, maps, catalogue): -Affected always runs them.
-$kWIDE = @('Test-Chillzone.ps1', 'Test-Extras.ps1', 'Test-KeyBindings.ps1', 'Test-MapCreator.ps1', 'Test-NativeCatalogue.ps1',
+$kWIDE = @('Test-Extras.ps1', 'Test-KeyBindings.ps1', 'Test-MapCreator.ps1', 'Test-NativeCatalogue.ps1',
     'Test-PackageData.ps1', 'Test-Publishable.ps1', 'Test-ShellKeys.ps1', 'Test-SkirmishCapacity.ps1', 'Test-Terrain.ps1', 'Test-WorkshopSetup.ps1')
 
 function Get-Entry([string]$spec) {

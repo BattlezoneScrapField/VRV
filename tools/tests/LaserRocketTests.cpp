@@ -36,15 +36,18 @@ static void TestParametersAndBaseline()
 {
 	using namespace vrv::laserrocket;
 	CHECK(kDEFAULT_MAX_RANGE == 300.0f);
-	CHECK(kMAX_GUIDANCE_TICKS == 165); // 5.5s @ 30 ticks
+	CHECK(kLIFETIME_SECONDS == 4.0f);
+	CHECK(kMAX_GUIDANCE_TICKS == 120); // 4.0 s @ 30 ticks
 	CHECK(kROCKET_SPEED == 160.0f);
-	CHECK(kCOOLDOWN_SECONDS == 0.65f);
+	CHECK(kCOOLDOWN_SECONDS == 1.3f);
 
-	// Baseline Shadow missile comparison: faster speed, shorter cooldown
+	// Baseline Shadow missile: faster, half its lifetime, half the old fire rate
 	const float shadowSpeed = 100.0f;
-	const float shadowCooldown = 1.0f;
+	const float shadowLifetime = 8.0f;
+	const float oldLaserCooldown = 0.65f;
 	CHECK(kROCKET_SPEED > shadowSpeed * 1.5f);
-	CHECK(kCOOLDOWN_SECONDS < shadowCooldown * 0.7f);
+	CHECK(kLIFETIME_SECONDS == shadowLifetime * 0.5f);
+	CHECK(kCOOLDOWN_SECONDS == oldLaserCooldown * 2.0f);
 }
 
 static void TestGuidanceLifecycle()
@@ -178,7 +181,13 @@ static void TestOdfDefinitions(const std::string &repoRoot)
 	CHECK(content.find("classLabel = \"lasermissile\"") != std::string::npos);
 	CHECK(content.find("shotSpeed = 160.0") != std::string::npos);
 	CHECK(content.find("omegaTurn = 3.5") != std::string::npos);
-	CHECK(content.find("damageValue(N) = 200") != std::string::npos);
+	CHECK(content.find("lifeSpan = 4.0") != std::string::npos);
+	CHECK(content.find("damageValue(N) = 150") != std::string::npos);
+	CHECK(content.find("damageValue(L) = 135") != std::string::npos);
+	CHECK(content.find("damageValue(H) = 105") != std::string::npos);
+	CHECK(content.find("damageValue(S) = 135") != std::string::npos);
+	CHECK(content.find("damageValue(D) = 105") != std::string::npos);
+	CHECK(content.find("damageValue(A) = 150") != std::string::npos);
 
 	// Validate vrv_glmsl.odf
 	std::string glmslPath = repoRoot + "/mod/Data/Weapons/vrv_glmsl.odf";
@@ -190,7 +199,8 @@ static void TestOdfDefinitions(const std::string &repoRoot)
 	CHECK(gContent.find("shotLead = 0") != std::string::npos);
 	CHECK(gContent.find("lockDelay") == std::string::npos);
 	CHECK(gContent.find("ordName = \"vrv_lmsl\"") != std::string::npos);
-	CHECK(gContent.find("shotDelay = 0.65") != std::string::npos);
+	CHECK(gContent.find("shotDelay = 1.3") != std::string::npos);
+	CHECK(gContent.find("shotDelay = 0.65") == std::string::npos);
 	CHECK(gContent.find("wpnName = \"Laser Rocket\"") != std::string::npos);
 
 	// Validate vrv_aplmsl.odf

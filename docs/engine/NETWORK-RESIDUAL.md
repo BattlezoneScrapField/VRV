@@ -145,7 +145,7 @@ Direct call edges:
 | `0x1be016` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x1be025` | `0x120ed` | FUN_00df20ed | — |
 | `0x1be04f` | `0x10844` | FUN_00df0844 | — |
-| `0x1be063` | `0x1bf1e2` | FUN_00f9f1e2 | — |
+| `0x1be063` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1be069` | `0x739d3` | FUN_00e539d3 | — |
 
 Referenced strings (exact):
@@ -206,7 +206,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x1c67bb` | `0x1c6733` | FUN_00fa6733 | — |
 | `0x1c67c2` | `0x1c6b87` | FUN_00fa6b87 | — |
-| `0x1c6804` | `0x1bf1e2` | FUN_00f9f1e2 | — |
+| `0x1c6804` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1c6810` | `0x6502c` | FUN_00e4502c | — |
 | `0x1c6822` | `0x16a8b3` | FUN_00f4a8b3 | [FUN3D-PARAMETERDB.md](FUN3D-PARAMETERDB.md) |
 | `0x1c682b` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -393,8 +393,8 @@ Direct call edges:
 |---|---|---|---|
 | `0x1eaa89` | `0x21db72` | FUN_00ffdb72 | — |
 | `0x1eaa96` | `0x10844` | FUN_00df0844 | — |
-| `0x1eaaa4` | `0x1bf1e2` | FUN_00f9f1e2 | — |
-| `0x1eab01` | `0x1bf1e2` | FUN_00f9f1e2 | — |
+| `0x1eaaa4` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
+| `0x1eab01` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1eab60` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x1eaba0` | `0x1c4269` | FUN_00fa4269 | [NETWORK.md](NETWORK.md) |
 | `0x1eabc6` | `0x72e4c` | __security_check_cookie | — |
@@ -433,7 +433,7 @@ Direct call edges:
 | `0x1e9cfa` | `0x1bc406` | FUN_00f9c406 | [NETWORK-PACKETS.md](NETWORK-PACKETS.md) |
 | `0x1e9d38` | `0x1d8c57` | FUN_00fb8c57 | [NETWORK-IMPROVEMENTS.md](NETWORK-IMPROVEMENTS.md) |
 | `0x1e9d4a` | `0x1df166` | FUN_00fbf166 | — |
-| `0x1e9d61` | `0x1bf1e2` | FUN_00f9f1e2 | — |
+| `0x1e9d61` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1e9d6d` | `0x1962c8` | FUN_00f762c8 | — |
 | `0x1e9d72` | `0x19609b` | FUN_00f7609b | — |
 | `0x1e9d77` | `0x195f80` | FUN_00f75f80 | — |
@@ -488,7 +488,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x1eaeb7` | `0x1bf1e2` | FUN_00f9f1e2 | — |
+| `0x1eaeb7` | `0x1bf1e2` | FUN_00f9f1e2 | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md](MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1eaee7` | `0x1c4269` | FUN_00fa4269 | [NETWORK.md](NETWORK.md) |
 
 Referenced strings (exact):
@@ -726,7 +726,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x1c13d7` | `0x1c0b30` | FUN_00fa0b30 | — |
+| `0x1c13d7` | `0x1c0b30` | FUN_00fa0b30 | [MENU-SHARED-CONFIG-FORMATTER-0x1c0b30.md](MENU-SHARED-CONFIG-FORMATTER-0x1c0b30.md) |
 | `0x1c146e` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x1c1495` | `0x15f25` | FUN_00df5f25 | — |
 | `0x1c14c8` | `0x5c553` | FUN_00e3c553 | — |

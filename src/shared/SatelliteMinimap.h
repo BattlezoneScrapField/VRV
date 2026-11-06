@@ -23,6 +23,7 @@ struct Turn {
     float c = 1.f, s = 0.f;   // cos and sin of the camera's yaw
     float k = 1.f;            // scale: 1, the map keeps its size
     float ox = 0.f, oy = 0.f; // shift that keeps the turned map's tips on screen
+    float hw = 0.f, hh = 0.f; // half the map's width and height, screen pixels
 };
 
 // yaw: the Satellite camera's heading in radians, front = (sin yaw, cos yaw)
@@ -42,6 +43,8 @@ inline Turn Make(bool wanted, float yaw, float left, float top, float right, flo
     t.c = c;
     t.s = s;
     t.k = 1.f;
+    t.hw = 0.5f * (right - left);
+    t.hh = 0.5f * (bottom - top);
     if (std::isfinite(screenLeft) && std::isfinite(screenTop) && std::isfinite(screenRight) &&
         std::isfinite(screenBottom) && screenRight > screenLeft && screenBottom > screenTop) {
         const float w = right - left, h = bottom - top;
@@ -74,6 +77,29 @@ inline void Inverse(const Turn &t, float &x, float &y) {
     const float dx = (x - t.cx - t.ox) / t.k, dy = (y - t.cy - t.oy) / t.k;
     x = t.cx + dx * t.c - dy * t.s;
     y = t.cy + dx * t.s + dy * t.c;
+}
+
+// The turned map's axis-aligned box on screen. The native map button is an
+// ordinary square control, so while turned its hit box grows to this box; the
+// click itself is still refused outside the diamond (Contains).
+inline void Bounds(const Turn &t, float &left, float &top, float &right, float &bottom) {
+    const float cx = t.cx + t.ox, cy = t.cy + t.oy;
+    const float ex = t.hw * std::fabs(t.c) + t.hh * std::fabs(t.s);
+    const float ey = t.hw * std::fabs(t.s) + t.hh * std::fabs(t.c);
+    left = cx - ex;
+    top = cy - ey;
+    right = cx + ex;
+    bottom = cy + ey;
+}
+
+// A screen point on the turned map itself (not in the empty box corners).
+inline bool Contains(const Turn &t, float x, float y) {
+    if (!t.on) return false;
+    const float dx = (x - t.cx - t.ox) / t.k, dy = (y - t.cy - t.oy) / t.k;
+    const float ix = dx * t.c - dy * t.s;
+    const float iy = dx * t.s + dy * t.c;
+    // A tip lands exactly on the edge; pixel rounding must not lose it.
+    return std::fabs(ix) <= t.hw + 0.01f && std::fabs(iy) <= t.hh + 0.01f;
 }
 
 // The engine keeps minimap points on whole pixels.

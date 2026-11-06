@@ -37,11 +37,7 @@ $ownedMapList = [ordered]@{
 	'Wireless' = 'Wireless'
 }
 $ownedMapFiles = @('.bzn', '.inf', '.des', '.trn', '.ter', '.sky', '.wat', '.dds', '_load.dds')
-# Chillzone (T-493, chillzone\SOURCES.md): the map's own files only; its
-# description and listing are VRV's (Data/Chillzone), it has no picture.
-$chillzoneMap = [ordered]@{ 'Chillzone' = 'Chillzone_1' }
-$chillzoneFiles = @('.bzn', '.trn', '.ter', '.sky', '.wat')
-if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles; Chillzone = $chillzoneMap; ChillzoneFiles = $chillzoneFiles } }
+if ($OwnedMapNames) { return [pscustomobject]@{ Maps = $ownedMapList; Files = $ownedMapFiles } }
 
 function Assert-NoLink([string]$Path, [string]$Label) {
 	$item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
@@ -68,8 +64,7 @@ if ($OwnedSounds) {
 if ($OwnedMaps) {
 	$maps = Join-Path $root 'Data/Maps'
 	foreach ($path in @($root, (Join-Path $root 'Data'), $maps)) { Assert-NoLink $path 'Data/Maps' | Out-Null }
-	$sets = @($ownedMapList.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $ownedMapList[$_]; Files = $ownedMapFiles } }) +
-		@($chillzoneMap.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $chillzoneMap[$_]; Files = $chillzoneFiles } })
+	$sets = @($ownedMapList.Keys | ForEach-Object { [pscustomobject]@{ Folder = $_; Name = $ownedMapList[$_]; Files = $ownedMapFiles } })
 	$result = foreach ($set in $sets) {
 		$folder = $set.Folder; $name = $set.Name
 		Assert-NoLink (Join-Path $maps $folder) "Data/Maps/$folder" | Out-Null
@@ -132,7 +127,6 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_shell_options.cfg',
 	'Data/Config/Shell/bzshell_instant.cfg',
 	'Data/Config/Shell/bzshell_instant_xo_VRV.cfg',
-	'Data/Config/Shell/bzshell_instant_xo_Chillzone.cfg', # Chillzone's page (T-493)
 	# VRV's main menu, Play Presets, MPI NOW and Map Creator (New-MainMenu.ps1)
 	'Data/Config/Shell/bzshell.cfg',
 	'Data/Config/Shell/vrv_kb_go.cfg', # T-691: empty, for older pages left in a profile
@@ -206,15 +200,13 @@ $relativePaths = @(
 	# player's HUD scale (src/shared/GaugeHud.h), not carried as files.
 	'Data/Taunts/CREDITS.txt',
 	'Data/Taunts/Taunts_attack.otf'
-) + @(
-	# Chillzone (New-Chillzone.ps1 from chillzone\, T-493): the owner's
-	# weapons and spawner under VRV names, the recipe of the map's own kinds,
-	# MPI's craft, the map's listing and description.
-	'Data/Chillzone/vrv_chillzone.txt', 'Data/Chillzone/vrvcz_spawn.odf', 'Data/Chillzone/vrvcz_vehicles.odf',
-	'Data/Chillzone/Chillzone_1.inf', 'Data/Chillzone/Chillzone_1.des'
-	'chain_a', 'chain_c', 'gchain_a', 'gchain_c', 'giongn_c', 'gminigun_a', 'gminigun_c', 'ionize_c', 'minigun_a', 'minigun_c' |
-		ForEach-Object { "Data/Chillzone/vrvcz_$_.odf" }
 )
+
+# First-start defaults imported from the owner's profile
+# (tools/Import-CurrentAsDefaults.ps1): the manifest and its flat files.
+$relativePaths += @(Get-ChildItem -LiteralPath (Join-Path $root 'Data') -File -Force |
+	Where-Object { $_.Name -cmatch '^vrv_defaults(?:_[0-9]{4}\.bin|\.list)$' } |
+	Sort-Object Name | ForEach-Object { "Data/$($_.Name)" })
 
 # Validate the complete selected inventory before emitting anything. Reject
 # links in every input component, including mod itself, before copying bytes.

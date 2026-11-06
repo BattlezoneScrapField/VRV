@@ -55,6 +55,9 @@ Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satrts::InstallHooks()')))
 Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satrts::RemoveHooks()'))).Count -eq 1) 'DllBase removes Satellite hooks in PostRun.'
 
 Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satmap::Install()'))).Count -eq 2 -and ([regex]::Matches($dll, [regex]::Escape('vrv::satmap::Remove()'))).Count -eq 1) 'DllBase installs the Satellite minimap turn with the Satellite hooks and removes it in PostRun (T-645).'
+$minimap = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/SatelliteMinimapHost.cpp'))
+Assert ($minimap -match [regex]::Escape('kRvaMapButton    = 0x4aa0e8') -and $minimap -match [regex]::Escape('kRvaClickPressed = 0x1a9858')) 'The minimap host shapes the native map button and its press gate (T-645 follow-up).'
+Assert ($minimap -match [regex]::Escape('Bounds(g.turn') -and $minimap -match [regex]::Escape('Contains(g.turn')) 'The minimap host fits the button to the diamond box and refuses its empty corners.'
 $ordersH = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.h'))
 Assert ($ordersH -match [regex]::Escape('vrv::satrts::WaypointPlanner m_Waypoints;')) 'UnitOrders owns WaypointPlanner m_Waypoints.'
 

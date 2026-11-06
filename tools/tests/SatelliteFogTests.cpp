@@ -66,18 +66,15 @@ int main() {
         return true;
     };
     Sky sky;
-    Check(SkyCommands(false, false, 1000, sky).count == 0, "the ordinary view sends no sky command");
-    Check(is(SkyCommands(true, false, 1000, sky), {"sky.save vrvsatellite", "sky.fogRange 1000 1001", "sky.visibilityRange 1000"}),
-        "entering Satellite with fog off saves the map's sky, pushes the fog out and sets the range");
-    Check(SkyCommands(true, false, 1000, sky).count == 0, "a steady Satellite frame sends nothing");
-    Check(is(SkyCommands(true, false, 1600, sky), {"sky.fogRange 1600 1601", "sky.visibilityRange 1600"}),
-        "a new range moves the fog and the sight range together");
-    Check(is(SkyCommands(true, false, 99999, sky), {"sky.fogRange 2000 2001", "sky.visibilityRange 2000"}),
+    Check(SkyCommands(false, false, 1000, sky).count == 0, "the ordinary view sends no sky command");	Check(is(SkyCommands(true, false, 1000, sky), {"sky.save vrvsatellite", "sky.fogRange 30000 30000", "sky.visibilityRange 1000"}),
+        "entering Satellite with fog off saves the map's sky, pushes the fog past the draw distance and sets the range");
+    Check(SkyCommands(true, false, 1000, sky).count == 0, "a steady Satellite frame sends nothing");	Check(is(SkyCommands(true, false, 1600, sky), {"sky.visibilityRange 1600"}),
+        "a new range moves the sight range and leaves the fog far out");
+    Check(is(SkyCommands(true, false, 99999, sky), {"sky.visibilityRange 2000"}),
         "the sky range is clamped to 2000 m");
     Check(is(SkyCommands(true, true, 2000, sky), {"sky.load vrvsatellite", "sky.visibilityRange 2000"}),
-        "fog back on restores the map's own fog and keeps the range");
-    Check(is(SkyCommands(true, false, 10, sky), {"sky.fogRange 700 701", "sky.visibilityRange 700"}),
-        "fog off again clears it at the 700 m minimum");
+        "fog back on restores the map's own fog and keeps the range");	Check(is(SkyCommands(true, false, 10, sky), {"sky.fogRange 30000 30000", "sky.visibilityRange 700"}),
+        "fog off again clears it past the draw distance at the 700 m minimum");
     Check(is(SkyCommands(false, false, 700, sky), {"sky.load vrvsatellite"}) && !sky.saved,
         "leaving Satellite loads the map's sky back");
     Check(SkyCommands(false, false, 700, sky).count == 0, "leaving twice sends nothing");

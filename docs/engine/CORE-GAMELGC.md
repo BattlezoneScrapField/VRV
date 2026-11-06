@@ -1091,7 +1091,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x11e212` | `0x21dfa2` | FUN_00ffdfa2 | — |
 | `0x11e223` | `0x21e08b` | FUN_00ffe08b | [CORE-UTILITY.md](CORE-UTILITY.md) |
-| `0x11e2c2` | `0x21f83f` | FUN_00fff83f | — |
+| `0x11e2c2` | `0x21f83f` | FUN_00fff83f | [MENU-VIDEO-CONFIG-GET-0x21f83f.md](MENU-VIDEO-CONFIG-GET-0x21f83f.md) |
 | `0x11e34d` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x11e3da` | `0xe692` | FUN_00dee692 | — |
 | `0x11e3e3` | `0x6502c` | FUN_00e4502c | — |

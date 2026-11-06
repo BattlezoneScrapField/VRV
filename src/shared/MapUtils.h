@@ -321,6 +321,19 @@ inline bool IsCombatClassLabelName(const char *Label)
 	return false;
 }
 
+inline std::map<std::string, CachedODFInfo> &CachedODFStore()
+{
+	static std::map<std::string, CachedODFInfo> s_Cache;
+	return s_Cache;
+}
+
+// A mission can mount ODFs that replace the files read before it (VRV's
+// runtime data, a changed mod). The cache belongs to one mission's files.
+inline void ClearCachedODFInfo()
+{
+	CachedODFStore().clear();
+}
+
 inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 {
 	if((ODF == NULL) || (ODF[0] == '\0'))
@@ -336,7 +349,7 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 	// once full: an entry a caller still held (a tower's requirements while
 	// their providers were looked up) became another ODF's, and every new
 	// ODF was read again on each look.
-	static std::map<std::string, CachedODFInfo> s_Cache;
+	auto &s_Cache = CachedODFStore();
 	char key[64];
 	strcpy_s(key, clean);
 	_strlwr_s(key);

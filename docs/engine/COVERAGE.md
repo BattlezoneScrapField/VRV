@@ -48,10 +48,10 @@ or a verified leaf table does not turn all inventory entries into authored topic
 | module-bound | 825 (514,406 B) | 16.8% of inventory |
 | exported interfaces | 446 (31,603 B) | declarations; prose is checked separately |
 | interface-only (no prose anywhere) | 101 (7,730 B) | signature only; never described |
-| topic-cited | 986 (957,878 B) | 31.2% of inventory |
-| **described (interface or topic)** | **1,235 (974,949 B)** | **31.8% of inventory** |
-| **anchored (+ module binding)** | **1,719 (1,139,176 B)** | **37.1% of inventory** |
-| **gap (no signal)** | **12,403 (1,930,475 B)** | **62.9% of inventory** |
+| topic-cited | 1,010 (965,054 B) | 31.4% of inventory |
+| **described (interface or topic)** | **1,259 (982,125 B)** | **32.0% of inventory** |
+| **anchored (+ module binding)** | **1,743 (1,146,352 B)** | **37.3% of inventory** |
+| **gap (no signal)** | **12,379 (1,923,299 B)** | **62.7% of inventory** |
 
 The individual signals overlap, so their byte counts do not add up to either union. What does add up is
 anchored plus gap: every inventory row is in exactly one of the two. Classification is per row, not per
@@ -119,14 +119,14 @@ critical path can be worth more than a large table-driven one. The twenty larges
 | `0x20a53b` | FUN_00fea53b | 1,480 | — |
 
 These 25 rows are 38,930 bytes. The full list of all
-12,403 gap rows is in the machine record.
+12,379 gap rows is in the machine record.
 
 ## What 100% would require
 
 - **412,863 `.text` bytes are outside every inventory row.** They cannot be documented
   per function until function recognition reaches them; [byte map](BYTE-MAP.md) shows most are truncated
   row tails, so the fix is row length, not new discovery.
-- **1,930,475 inventory bytes have no coverage signal at all.** Each needs a page that cites it
+- **1,923,299 inventory bytes have no coverage signal at all.** Each needs a page that cites it
   and states a contract; a citation alone would move it into the described set without adding knowledge.
 - **Runtime behaviour is not measured by any of this.** A procedure with a citation and a module still has
   no proof that the description matches what the shipped code does.
@@ -135,11 +135,11 @@ These 25 rows are 38,930 bytes. The full list of all
 
 ## Invariants
 
-- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,139,176 + gap 1,930,475 = 3,069,651
+- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,146,352 + gap 1,923,299 = 3,069,651
 - 8 adjacent span pairs share 732 bytes; the full duplication is 2,776
 - 825 module-bound procedures from 12 modules with 318 source paths
 - 101 interface-only procedures are anchored by a signature and excluded from described
-- described 1,235 = topic-cited 986 ∪ commented exports 303; 54 rows carry both
+- described 1,259 = topic-cited 1,010 ∪ commented exports 303; 54 rows carry both
 - module binding and citation are both lower bounds; generated pages never count as topic evidence
 
 Regenerate with `python tools/coverage_ledger.py`; `python tools/verify_coverage.py` re-checks every figure.

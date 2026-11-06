@@ -13,7 +13,6 @@
 #include "FontToolHost.h"
 #include "FontTool.h"
 #include "FontBundle.h"
-#include "EngineFontLookup.h"
 #include "EngineFontSwap.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
@@ -52,7 +51,6 @@ struct State
 	std::shared_ptr<bitmapfont::Face> game[kROLES], label;
 };
 State &S() { static State s; return s; }
-int ownFont = -1; // OwnFont: -1 not asked this mission, 0 TINY, 1 the safe copy
 
 std::string Resource(const std::string &name, size_t limit = 16U * 1024U * 1024U)
 {
@@ -239,8 +237,7 @@ std::vector<Row> Rows()
 	}
 	return rows;
 }
-bool StockMetrics() { return !strcmp(OwnFont(), kSAFE_FONT); }
-std::string FitTo(const std::string &text, int units) { return iface::Fit(uitext::Fit(text, units, StockMetrics())); }
+std::string FitTo(const std::string &text, int units) { return iface::Fit(uitext::Fit(text, units)); }
 void Refresh()
 {
 	State &s = S();
@@ -357,6 +354,52 @@ bool LoadRole(unsigned char *image, int r, const Edit &e)
 	}
 	return all && loaded > 0;
 }
+// The engine keeps a separate bgmm_16 object for the red target names and the
+// target list. It is not one of the five roles, so LoadRole never reaches it:
+// point it at the Small role's file at the same grid. Reset all loads the
+// game's own bgmm_16 back.
+bool LoadBgmm16(unsigned char *image, const Edit &smallRole)
+{
+	State &s = S();
+	const std::string own = s.ownBase[kSMALL].empty() ? kROLE_INFO[kSMALL].face : s.ownBase[kSMALL];
+	int loaded = 0;
+	for(int tree = 0; tree < fontswap::Trees; ++tree)
+	{
+		unsigned char *const font = fontswap::Find(image, tree, fontswap::Bgmm16Hash);
+		if(!font) continue;
+		const std::string was = fontswap::FileOf(font);
+		const int k = ScaleOfFile(was, kSMALL, s.k);
+		const std::string file = FileToLoad(kSMALL, k, smallRole, own);
+		if(file == was) { ++loaded; continue; }
+		if(!DoesFileExist(file.c_str())) { VrvLog("Fonts: %s is not in the stream, bgmm_16 keeps %s", file.c_str(), was.c_str()); continue; }
+		if(fontswap::Reload(image, font, file.c_str())) { VrvLog("Fonts: bgmm_16 -> %s", file.c_str()); ++loaded; continue; }
+		VrvLog("Fonts: %s did not load, bgmm_16 back on %s", file.c_str(), was.c_str());
+		fontswap::Reload(image, font, was.c_str());
+	}
+	if(!loaded) VrvLog("Fonts: bgmm_16 is not in the engine's font trees");
+	return loaded > 0;
+}
+// VRVFONTSAFE, the Font Tool's own name: the same Tiny face, so a page made
+// by an older version follows the family too. It has an object in both trees.
+bool LoadSafe(unsigned char *image)
+{
+	const std::string file = std::string(kSAFE_FILE) + ".bmf";
+	if(!DoesFileExist(file.c_str())) { VrvLog("Fonts: %s is not in the stream; VRV's panels keep their font", file.c_str()); return false; }
+	int loaded = 0;
+	bool all = true;
+	for(int tree = 0; tree < fontswap::Trees; ++tree)
+	{
+		unsigned char *const font = fontswap::Find(image, tree, fontswap::SafeHash);
+		if(!font) continue;
+		const std::string was = fontswap::FileOf(font);
+		if(fontswap::Reload(image, font, file.c_str())) { ++loaded; continue; }
+		VrvLog("Fonts: %s did not load, VRV panels back on %s", file.c_str(), was.c_str());
+		fontswap::Reload(image, font, was.c_str());
+		all = false;
+	}
+	if(!loaded) VrvLog("Fonts: %s is not in the engine's font trees", kSAFE_FONT);
+	return all && loaded > 0;
+}
 std::string LoadChanged()
 {
 	State &s = S();
@@ -370,7 +413,9 @@ std::string LoadChanged()
 		if(image && LoadRole(image, r, e)) { s.inEngine.roles[r] = e; tiny = tiny || r == kTINY; }
 		else later += std::string(later.empty() ? "" : ", ") + kROLE_INFO[r].label;
 	}
+	if(image && !LoadBgmm16(image, s.applied.made.roles[kSMALL])) later += std::string(later.empty() ? "" : ", ") + "target names";
 	if(tiny) TinyMetricsNow();
+	if(image && s.applied.roles.safe && !LoadSafe(image)) later += std::string(later.empty() ? "" : ", ") + "VRV panels";
 	return later;
 }
 
@@ -403,14 +448,28 @@ void Apply(bool running = true)
 	}
 	if(a.roles.Any())
 	{
-		// The Font Tool's own readable font: the stock Tiny face at this scale.
-		const int stock = s.library.Find("stock");
-		Source source;
-		int size = 0;
-		const int target = Grid(kTINY, ScaleIndex(RuntimeHudScale()));
+		// VRV's own pages read the chosen Tiny face too: the old safe name is
+		// that face at this HUD scale, for pages made before OwnFont returned
+		// TINY. A custom Tiny's file is already made above; the game's own is
+		// serialized from the face read at this mission's start.
+		const int scale = ScaleIndex(RuntimeHudScale());
 		std::string bmf, bm2;
-		const auto face = stock >= 0 && Pick(s.library.families[stock], "ds", target, size, source) && size == target ? SourceFace(source) : nullptr;
-		if(face && bitmapfont::Serialize(*face, bmf, bm2)) { files[std::string(kSAFE_FILE) + ".bmf"] = bmf; files[std::string(kSAFE_FILE) + ".bm2"] = bm2; a.roles.safe = true; }
+		const auto file = files.find(FileName(kTINY, scale, false));
+		const auto metrics = files.find(FileName(kTINY, scale, true));
+		if(file != files.end() && metrics != files.end()) { bmf = file->second; bm2 = metrics->second; }
+		else if(s.game[kTINY]) bitmapfont::Serialize(*s.game[kTINY], bmf, bm2);
+		if(bmf.empty() || bm2.empty())
+		{
+			// No engine face cached yet: the stock Tiny face is the fallback.
+			const int stock = s.library.Find("stock");
+			Source source;
+			int size = 0;
+			const int target = Grid(kTINY, scale);
+			bmf.clear(); bm2.clear();
+			const auto face = stock >= 0 && Pick(s.library.families[stock], "ds", target, size, source) && size == target ? SourceFace(source) : nullptr;
+			if(face) bitmapfont::Serialize(*face, bmf, bm2);
+		}
+		if(!bmf.empty() && !bm2.empty()) { files[std::string(kSAFE_FILE) + ".bmf"] = bmf; files[std::string(kSAFE_FILE) + ".bm2"] = bm2; a.roles.safe = true; }
 	}
 	std::map<std::string, size_t> sizes;
 	for(const auto &file : files)
@@ -521,8 +580,7 @@ std::string Command(int code) { return "Cmd(\"vrv.font.press " + std::to_string(
 
 const char *OwnFont()
 {
-	if(ownFont < 0) ownFont = fontlookup::registry.Get(kSAFE_FONT) ? 1 : 0;
-	return ownFont ? kSAFE_FONT : "TINY";
+	return "TINY";
 }
 
 std::string PanelConfig()
@@ -566,13 +624,15 @@ void Begin()
 	if(GetCurWorld() != 0) return;
 	State &s = S();
 	s = State();
-	ownFont = -1;
 	const auto profile = vrv::profile::Folder();
 	if(profile.empty()) return;
 	s.started = true;
 	s.fonts = fs::path(profile) / L"Runtime" / gameprefs::kCOLOUR_FOLDER / kFOLDER;
 	s.applied = ReadApplied(s.fonts);
 	s.inEngine = s.applied.made;
+	// The five roles come from the ini lines at mission INIT; bgmm_16 has no
+	// line, so it starts stock in every mission and is pointed here.
+	if(unsigned char *image = fontswap::Image()) LoadBgmm16(image, s.applied.made.roles[kSMALL]);
 	s.status = "Pick a font family: all text changes at once. The tabs below tune one role.";
 	TinyMetrics();
 }
@@ -585,7 +645,6 @@ void Release()
 		Hide();
 	}
 	S() = State();
-	ownFont = -1;
 }
 void Open()
 {

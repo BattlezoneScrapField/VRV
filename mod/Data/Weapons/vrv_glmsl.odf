@@ -10,5 +10,5 @@ isAssault = 0
 aiRange = 250
 
 [CannonClass]
-shotDelay = 0.65
+shotDelay = 1.3
 shotLead = 0

@@ -35,7 +35,8 @@ in 0x1000-byte steps to `0x13dbc20` looking for a non-zero slot; on a hit it cal
 `[eax + ecx*8 + 4]` at `[ebp-0x38]`, the per-frame rotation value used later at
 `0x1070d1b`.
 
-**Per-team pass (16 teams).** `0x1070b0a`–`0x1070b90` iterates `esi = 0..0xf`; the team
+**Per-team pass (16 teams).** The loop head is `0x1070b0a` with its back-edge at
+`0x1071090` (`cmp esi, 0x10` / `jl 0x1070b0a`), so it iterates `esi = 0..0xf`; the team
 block is `esi * 0x1000 + 0x13cbc20` and a zero head word `[ebx]` skips the team
 (`0x1070b18`, `je 0x1071089`). Before the pass, global `0x1245d04` (the watched plan
 index) seeds the debug slot when it names this team: `0x13cb660 = 0`, and

@@ -46,11 +46,14 @@ inline Output Apply(bool satellite,bool fogOn,int distance,const Values& current
 // The map's own fog and sight range are the sky's state (TRN NormalView or
 // .SKY), not the gameprefs above, which only cap it. The game's console
 // commands change the live sky: entering Satellite saves it under kSkyName
-// (<profile>\addon\<name>.SKY), fog off pushes the fog out to the selected
-// range, every setting sets the sight range, switching fog back on and
+// (<profile>\addon\<name>.SKY), fog off pushes the fog past the Satellite
+// draw distance, every setting sets the sight range, switching fog back on and
 // leaving load the saved sky again. At mission end the next map loads its own
 // sky, so nothing is sent then. Checked in game (T-615 probe).
 constexpr const char* kSkyName="vrvsatellite";
+// Far past any Satellite view: the camera's far plane can be 20 km, and fog
+// that starts at the sight range still washed the map when zoomed out.
+constexpr int kFogFar=30000;
 struct Sky {bool saved=false;bool fogOn=true;int range=0;};
 struct SkyOutput {int count=0;char line[3][48]={};};
 
@@ -73,9 +76,8 @@ inline SkyOutput SkyCommands(bool satellite,bool fogOn,int distance,Sky& sky,boo
     const bool first=!sky.saved;
     if(!first&&fogOn==sky.fogOn&&range==sky.range) return out;
     if(first) std::snprintf(out.line[out.count++],sizeof out.line[0],"sky.save %s",kSkyName);
-    else if(fogOn&&!sky.fogOn) std::snprintf(out.line[out.count++],sizeof out.line[0],"sky.load %s",kSkyName);
-    if(!fogOn) Add(out,"sky.fogRange %d %d",range,range+1);
-    Add(out,"sky.visibilityRange %d",range);
+    else if(fogOn&&!sky.fogOn) std::snprintf(out.line[out.count++],sizeof out.line[0],"sky.load %s",kSkyName);	if(!fogOn && (first || sky.fogOn)) Add(out,"sky.fogRange %d %d",kFogFar,kFogFar);
+	Add(out,"sky.visibilityRange %d",range);
     sky.saved=true;sky.fogOn=fogOn;sky.range=range;
     return out;
 }

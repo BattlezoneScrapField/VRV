@@ -24,6 +24,13 @@ and the package metadata. Generated upstream menu content stays in the local
 VRV profile, outside the upload package. A fresh Steam-only launch without
 this local preparation does not yet have the main-menu label.
 
+`vrv_latest_new_user.bat` starts the same local payload with a throwaway
+`VRVNewUser` profile: no pilots, saves or settings, and the profile is removed
+when the game exits. The normal `VRV` profile is never touched, so the next run
+starts from the same defaults again. `vrv_import_current_as_defaults.bat`
+imports the active profile's settings into the package before a build; the
+first mission copies them into a profile that has no file of its own yet.
+
 ## You need
 
 - Battlezone Combat Commander on Steam.

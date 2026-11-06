@@ -69,6 +69,15 @@ int main()
 		"the VSR spire is a turret building with the stock spire's cost");
 	const CachedODFInfo *recycler = GetCachedODFInfo("ivrecy");
 	Check(!strcmp(recycler->buildItems[1], "ivscav") && !recycler->buildItems[2][0], "a recycler keeps its [FactoryClass] list");
+	// A mission restart may mount a modified Factory/Recycler list. A cached
+	// entry must not keep the previous mission's items.
+	Odf("ivtank", { { "GameObjectClass.classLabel", "assaulttank" }, { "GameObjectClass.scrapCost", "80" } });
+	Odf("ivrecy", { { "GameObjectClass.classLabel", "recycler" }, { "FactoryClass.buildItem1", "ivscav" },
+		{ "FactoryClass.buildItem2", "ivtank" } });
+	Check(!GetCachedODFInfo("ivrecy")->buildItems[2][0], "an ODF read once keeps its items until the cache is cleared");
+	ClearCachedODFInfo();
+	Check(!strcmp(GetCachedODFInfo("ivrecy")->buildItems[2], "ivtank"),
+		"clearing the cache reads the modified Factory/Recycler build list again");
 	// A big game asks for more ODFs than a fixed table holds: an entry a
 	// caller holds stays that ODF's while others are looked up.
 	char name[32];
@@ -85,8 +94,8 @@ int main()
 		if(i == 500) held = info;
 	}
 	Check(held && !strcmp(held->name, "vrvunit500") && (held->scrapCost == 40), "an entry held while 99 more ODFs are looked up stays its own");
-	Check(GetCachedODFInfo("fvconscpu_vsr") == rig, "an early entry is still found as it was");
-	Check(GetCachedODFInfo("FVCONSCPU_VSR") == rig, "names are matched without case");
+	Check(!strcmp(GetCachedODFInfo("fvconscpu_vsr")->buildItems[1], "fbkiln_vsr"), "an early entry is read again after the clear");
+	Check(GetCachedODFInfo("FVCONSCPU_VSR") != NULL, "names are matched without case");
 	printf("ODF cache: %d checks passed\n", checks);
 	return 0;
 }

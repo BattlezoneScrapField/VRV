@@ -1,5 +1,42 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## Unreleased
+
+- **Satellite fog Off now clears the whole view** (follow-up to T-615). The sky's fog was pushed out
+  to the 700-2000 m sight range, but the Satellite camera draws up to 20 km (T-676), so a zoomed-out
+  map still showed the map's wash beyond that range. Fog Off pushes it to 30000 m instead; the sight
+  range still sets unit visibility, and leaving the view restores the map's own sky.
+- **AutoBuild reads modified Factory and Recycler lists again.** The ODF cache survived a mission
+  restart and could hold the stock build items while the menu showed the mod's ones. The cache is
+  cleared at mission start, and the AutoBuild rows take their names from the same cached list that
+  the build decision uses (both `[FactoryClass]` and `[ConstructionRigClass]`).
+- **VRV's own pages followed the stock font** (T-629 follow-up). The Font Tool and the other
+  VRV panels were pinned to `VRVFONTSAFE`, a stock `ds` copy, so their text stayed smooth while
+  the HUD, the F1-F9 tabs and the preview took the chosen family. They now use the Tiny role;
+  the legacy safe name is written as the same Tiny face at the current HUD scale and reloaded
+  in both engine trees, so pages made by older versions follow the family in flight too.
+- **Target names follow the chosen font too.** The engine's separate `bgmm_16` object
+  (the red enemy names and the target list) is reloaded from the Small role's file at
+  its own grid, at Apply and at mission start; Reset all restores the stock face.
+- **First-start defaults can be the owner's settings.** `vrv_import_current_as_defaults.bat`
+  imports the active profile's settings (not pilots, saves, logs or caches) into the
+  package; the first mission copies each missing file once, and `vrv_latest_new_user.bat`
+  shows the result in a throwaway profile.
+- **The editor's Save asks for the map's name, description and author, and makes its own picture.** The stock
+  Save dialog is replaced by one window: Pools, Loose, Map size and Base to Base are counted from the map and only
+  shown. The map is written directly under `<profile>\addon\Missions\Instant\VRV Skirmish\<name>` with its `.des`
+  and `.inf` (the same details come back on the next save and on a cold load), then a screenshot is taken over the
+  map's middle with the editor's windows off, fog out and a wide far plane, cut square to `<name>.dds` and 16:9 to
+  `<name>_load.dds`. A second button removes every object on the map, keeping the player's craft.
+- **The old Chillzone training ground is removed** from the mod, its maps and its shell page; the `[VRV] chill`
+  mode hook stays for the new training map.
+- **Laser Rocket follows the terrain dot, not an object centre** (T-696). The native `LaserMissile::Sim` traces the
+  shooter's aim into the world, but its target scan then replaced the steering distance with the centre of the first
+  object on the ray, so a rocket aimed at the ground could turn onto a craft or building. VRV keeps the surface trace
+  distance and restores it just before steering; the dot, the flight path and the impact now use the same point.
+  Collision and damage stay native. The weapon fires every 1.3 s (was 0.65), damage is 25 % lower (150/135/105),
+  and the round lives 4.0 s, half the stock Shadow's 8.0 s.
+
 ## VRV 0.3.20: every kill has a picture
 
 - **Secure Pools: turrets stand where they can hit the enemy extractor, and hit it** (T-655). An Attack order at first
@@ -225,11 +262,15 @@
   thin diamond frame; Off hides it. A camera jump from a map click is now
   followed by VRV's own camera, which used to put the old focus back.
   Drawing and the camera only: no order, simulation or save state. The
-  native control still takes clicks only inside its own square, so the
-  diamond's tips outside it are not clickable. Checked in game
-  (braveliltoaster, 45deg): diamond with the view frame pointing up, frame
-  tip on the bottom edge, a click on the turned map moved the camera to the
-  clicked point (0.9 m), frame On and Off both drawn.
+  native map button is an ordinary square ICButton: while the map is turned,
+  VRV fits its hit frame (+0xe0) to the diamond's box and the press gate
+  (0x1a9858) checks the drawn diamond, so its tips and edges click and the
+  empty box corners do nothing. Checked in game (braveliltoaster, 45deg):
+  diamond with the view frame pointing up, frame tip on the bottom edge, a
+  click on the turned map moved the camera to the clicked point (0.9 m),
+  frame On and Off both drawn. T-645 follow-up (06.11.2026): a click at the
+  diamond's left tip (client 31,888, left of the old square at x=60) moved the
+  camera to the target (1.1 m apart); evidence `edge46`.
 - **Computer craft pick their weapons and lob their mortars** (T-648,
   `WeaponChoice.h`, `WeaponChoiceHost.cpp`, `AiDispatch::WeaponCap`): once a
   second every craft not flown by a player, allied or enemy, gets the weapon

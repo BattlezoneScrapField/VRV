@@ -59,6 +59,9 @@ try {
     foreach($line in @('if(s.every) SetFamily(s.draft, id);','if(s.pending && GetTickCount64() - s.changedAt >= kAPPLY_MS)','if(S().pending) Apply(false);','running ? LoadChanged() : std::string()')){
         if(-not $host694.Contains($line)){throw "The Font Tool page lost: $line"}
     }
+    # T-629 follow-up: VRV's panels follow Tiny, and the legacy safe name follows it in flight.
+    if(-not $host694.Contains('const char *OwnFont()') -or -not $host694.Contains('return "TINY";')){throw 'VRV''s panels do not use the Tiny role.'}
+    if(-not $host694.Contains('fontswap::SafeHash') -or -not $host694.Contains('LoadSafe(image)')){throw 'The legacy safe font is not reloaded in flight.'}
 } finally {
     $resolved=[IO.Path]::GetFullPath($work)
     if((Split-Path $resolved -Parent) -ine $tempRoot -or (Split-Path $resolved -Leaf) -notlike 'VRV-font-tool-*'){throw 'Unexpected font fixture cleanup path'}

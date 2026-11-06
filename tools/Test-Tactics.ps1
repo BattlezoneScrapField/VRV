@@ -38,7 +38,10 @@ struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z
     $utils=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/MapUtils.h'))
     $parts=foreach($pattern in @('(?s)inline void CleanODFName\(char \*Name\)\r?\n\{.*?\r?\n\}',
         '(?s)inline bool GetODFStringInherited\(.*?\r?\n\}', '(?s)struct CachedODFInfo\r?\n\{.*?\r?\n\};',
-        '(?s)inline bool IsBuildingClassLabelName\(.*?\r?\n\}', '(?s)inline const CachedODFInfo \*GetCachedODFInfo\(.*?\r?\n\}')) {
+        '(?s)inline bool IsBuildingClassLabelName\(.*?\r?\n\}',
+        '(?s)inline std::map<std::string, CachedODFInfo> &CachedODFStore\(\)\r?\n\{.*?\r?\n\}',
+        '(?s)inline void ClearCachedODFInfo\(\)\r?\n\{.*?\r?\n\}',
+        '(?s)inline const CachedODFInfo \*GetCachedODFInfo\(.*?\r?\n\}')) {
         $m=[regex]::Match($utils,$pattern)
         if(-not $m.Success) { throw "MapUtils.h no longer matches $pattern" }
         $m.Value

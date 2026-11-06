@@ -12,6 +12,11 @@
 extras/** -text
 mod/Data/Extras/** -text
 
+# First-start defaults are the owner's exact settings and font bytes
+# (tools/Import-CurrentAsDefaults.ps1); never normalize their whitespace or
+# line endings. NewUserDefaults.h copies them verbatim.
+mod/Data/vrv_defaults* -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
+
 # Verbatim asset imports retain their original spacing and terminal blank lines.
 # Keep authored source whitespace checks enabled.
 extras/** whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol

@@ -12,6 +12,7 @@
 #include "EngineBuildQueue.h"
 #include "EngineDyndataGuard.h"
 #include "ProfilePath.h"
+#include "NewUserDefaults.h"
 #include "EngineObjectTrace.h"
 #include "NativeHover.h"
 #include "VrvLog.h"
@@ -604,6 +605,7 @@ void DLLAPI InitialSetup(void)
 	VrvLog("Public 2.0.185 event adapters: active");
 #endif
 	missionStart.Begin();
+	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
@@ -643,6 +645,7 @@ bool DLLAPI Load(bool misnSave)
 	}
 #endif
 	missionStart.Begin();
+	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();

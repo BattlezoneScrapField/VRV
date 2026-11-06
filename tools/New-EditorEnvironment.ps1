@@ -93,7 +93,7 @@ function Add([string[]]$Text) { foreach ($t in $Text) { $lines.Add($t) } }
 
 # The stock windows a VRV tab hides, as the stock tabs hide each other
 # (bzeditor.cfg); EditCamera and EditVisRange stay.
-$stock = 'EditSaveGame', 'EditHeight', 'EditColor', 'EditTexture', 'EditWater', 'EditEnviron', 'EditObject', 'EditPath', 'EditFog', 'EditSky', 'EditStars', 'EditRain'
+$stock = 'EditSaveGame', 'VrvEditorMapSave', 'VrvEditorClear', 'EditHeight', 'EditColor', 'EditTexture', 'EditWater', 'EditEnviron', 'EditObject', 'EditPath', 'EditFog', 'EditSky', 'EditStars', 'EditRain'
 
 # A control's place as the frame the game draws. The engine draws a border
 # outside the Size (seen in play: Size 72 x 8 with BorderSize 3 drew 78 x 14,
@@ -176,6 +176,17 @@ foreach ($s in $terrainStrings) { Add "`tCreateString($(Q $s), `"`");" }
 Add '}'
 # A press left from an earlier visit would run as the editor opens.
 Add "Cmd($(Q 'vrv.editor.terrain.action 0'));"
+
+# The Save dialog's letters and numbers (EditorSaveHost.cpp). The marker
+# window lets the DLL see that they exist before it reads one.
+Add 'ConfigureVarSys()', '{'
+foreach ($v in 'vrv.editor.save.name', 'vrv.editor.save.desc', 'vrv.editor.save.author', 'vrv.editor.save.stats', 'vrv.editor.save.status') {
+	Add "`tCreateString($(Q $v), `"`");"
+}
+Add "`tCreateInteger($(Q 'vrv.editor.save.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.save.press'), 0, 1);"
+Add "`tCreateInteger($(Q 'vrv.editor.clear.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.clear.press'), 0, 1);"
+Add '}'
+Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");'
 
 # The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
 # its frame to 764), under the right end of the top bar (EditMenu,
@@ -463,6 +474,10 @@ Slider 'SaveMinutes' 'Every %d min' (TVar 'vrv.editor.autosave.minutes')
 Slider 'SaveKeep' 'Backups %d' (TVar 'vrv.editor.autosave.keep')
 $script:y += 4
 Wide 'BackupNow' 'Save backup now' @(Act 'kBACKUP_NOW')
+$script:y += 4
+Add "`tCreateControl(`"SaveMap`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Save map (name, picture)...`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"SaveMap`"); }"
+$script:y += 12
+Add "`tOnEvent(`"SaveMap`")", "`t{", "`t`tActivate(`"|VrvEditorMapSave`");", "`t}"
 Live 'SaveStatus1' 'vrv.editor.terrain.status1'
 Live 'SaveStatus2' 'vrv.editor.terrain.status2'
 $script:y += 4
@@ -504,6 +519,38 @@ Note 'SaveFix1' '1. Keep companions together'
 Note 'SaveFix2' '   .bzn .ter .trn .sky .wat'
 Note 'SaveFix3' '2. Resave Terrain: Yes'
 Note 'SaveFix4' '3. Menus need <map>.inf'
+Add '}'
+
+# The Save dialog: the player's name, description and author, the numbers the
+# map gives by itself, and the satellite picture taken on every save
+# (EditorSaveHost.cpp). The stock Save window and this page's Save map button
+# both open it.
+Add 'CreateControl("VrvEditorMapSave", "WINDOW")', '{'
+Add "`tColorGroup(`"BackGround`");", "`tGeom(`"HCENTRE`", `"VCENTRE`");", "`tPos(0, 0);", "`tSize(400, 215);", "`tBorderSize(10);", "`tBevelSize(5);", "`tTabSize(220, 10);", "`tTitle(`"Save Map (VRV)`");", "`tTitleFont(`"SMALL`");", "`tStyle(`"OUTLINE`");"
+Add "`tCreateControl(`"NameTitle`", `"STATIC`") { Pos(20, 8); Size(90, 9); Font(`"TINY`"); Text(`"Map name:`"); JustifyText(`"RIGHT`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Name`", `"EDIT`") { ColorGroup(`"LISTBOX`"); Position(120, 8); Size(250, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.save.name`"); MaxLength(48); }"
+Add "`tCreateControl(`"DescTitle`", `"STATIC`") { Pos(20, 30); Size(90, 9); Font(`"TINY`"); Text(`"Description:`"); JustifyText(`"RIGHT`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Description`", `"EDIT`") { ColorGroup(`"LISTBOX`"); Position(120, 30); Size(250, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.save.desc`"); MaxLength(120); }"
+Add "`tCreateControl(`"AuthorTitle`", `"STATIC`") { Pos(20, 52); Size(90, 9); Font(`"TINY`"); Text(`"Author:`"); JustifyText(`"RIGHT`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Author`", `"EDIT`") { ColorGroup(`"LISTBOX`"); Position(120, 52); Size(250, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.save.author`"); MaxLength(40); }"
+Add "`tCreateControl(`"Stats`", `"STATIC`") { Pos(15, 76); Size(370, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.save.stats`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Status`", `"STATIC`") { Pos(15, 90); Size(370, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.save.status`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Hint`", `"STATIC`") { Pos(15, 104); Size(370, 9); Font(`"TINY`"); Text(`"Saved to addon/Missions/Instant/VRV Skirmish/<name>.`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"Save`", `"BUTTON`") { Position(30, 150); Size(100, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Save map`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"Save`"); }"
+Add "`tCreateControl(`"Clear`", `"BUTTON`") { Position(145, 150); Size(100, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Clear all...`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"Clear`"); }"
+Add "`tCreateControl(`"Close`", `"BUTTON`") { Position(260, 150); Size(100, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Close`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"Close`"); }"
+Add "`tOnEvent(`"Save`")", "`t{", "`t`tCmd(`"vrv.editor.save.press 1`");", "`t}"
+Add "`tOnEvent(`"Clear`")", "`t{", "`t`tActivate(`"|VrvEditorClear`");", "`t}"
+Add "`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorMapSave`");", "`t}"
+Add '}'
+Add 'CreateControl("VrvEditorClear", "WINDOW")', '{'
+Add "`tColorGroup(`"BackGround`");", "`tGeom(`"HCENTRE`", `"VCENTRE`");", "`tPos(0, 0);", "`tSize(320, 90);", "`tBorderSize(10);", "`tBevelSize(5);", "`tTabSize(260, 10);", "`tTitle(`"Clear the map?`");", "`tTitleFont(`"SMALL`");", "`tStyle(`"OUTLINE`");"
+Add "`tCreateControl(`"ClearAsk`", `"STATIC`") { Pos(15, 10); Size(290, 9); Font(`"TINY`"); Text(`"Delete every object on this map?`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"ClearNote`", `"STATIC`") { Pos(15, 22); Size(290, 9); Font(`"TINY`"); Text(`"Ground, textures and paths stay.`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+Add "`tCreateControl(`"ClearYes`", `"BUTTON`") { Position(40, 50); Size(100, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Clear all`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ClearYes`"); }"
+Add "`tCreateControl(`"ClearNo`", `"BUTTON`") { Position(180, 50); Size(100, 8); BorderSize(5); BevelSize(5); Font(`"TINY`"); Text(`"Cancel`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ClearNo`"); }"
+Add "`tOnEvent(`"ClearYes`")", "`t{", "`t`tCmd(`"vrv.editor.clear.press 1`");", "`t`tDeactivate(`"|VrvEditorClear`");", "`t}"
+Add "`tOnEvent(`"ClearNo`")", "`t{", "`t`tDeactivate(`"|VrvEditorClear`");", "`t}"
 Add '}'
 
 # The live brush's line, under the Height, Color or Texture page's window

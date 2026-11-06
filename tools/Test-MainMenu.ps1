@@ -61,7 +61,9 @@ try {
 		return @{ Controls = $controls; Handlers = $handlers; Notes = $notes }
 	}
 	$stock = @('ShellLogin', 'ShellMulti', 'ShellInstant', 'ShellSingle', 'EscapeLoad', 'ShellLoad', 'OptionPanel', 'ShellPreMods', 'Communications',
-		'ShellMultiVehicle', 'GameName', 'MultiWarningUnits')
+		'ShellMultiVehicle', 'GameName', 'MultiWarningUnits',
+		# Made by vrv_editor_env.cfg, which the editor's enter file runs (New-EditorEnvironment.ps1).
+		'VrvEditorMapSave', 'VrvEditorClear')
 
 	function Test-Files([hashtable]$Files) {
 		$errors = New-Object System.Collections.Generic.List[string]

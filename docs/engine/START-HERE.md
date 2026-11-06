@@ -10,9 +10,9 @@ Target: public build **2.0.185**, PE32 x86. A native address is an RVA plus a ca
 | measure | value | reading |
 |---|---|---|
 | Inventory rows | 14,122 | every recorded procedure start, including unresolved ones |
-| Described (prose or header) | 1,235 (8.7% of rows) | 31.8% of span bytes; a citation is not correctness |
-| Anchored (described or module-bound) | 1,719 (12.2% of rows) | 37.1% of span bytes |
-| Gap (no signal at all) | 12,403 (87.8% of rows) | 62.9% of span bytes |
+| Described (prose or header) | 1,259 (8.9% of rows) | 32.0% of span bytes; a citation is not correctness |
+| Anchored (described or module-bound) | 1,743 (12.3% of rows) | 37.3% of span bytes |
+| Gap (no signal at all) | 12,379 (87.7% of rows) | 62.7% of span bytes |
 | `.text` outside every row | 412,863 | row tails, not missing discovery |
 | Runtime observations in this ledger | 0 | the capture is historical metadata, not a run |
 

@@ -36,10 +36,13 @@ constexpr DWORD kRvaQuadUnlock   = 0x1a7f22; // call VertexBuffer::Unlock after 
 constexpr DWORD kRvaUnlock       = 0x2c76c0;
 constexpr DWORD kRvaClickReadX   = 0x1a9865; // call ReadCursorX
 constexpr DWORD kRvaClickReadY   = 0x1a98a9; // call ReadCursorY
+constexpr DWORD kRvaClickPressed = 0x1a9858; // call the map button's pressed-state test
+constexpr DWORD kRvaPressedFn    = 0x323465; // ICButton::GetValue, AL
 constexpr DWORD kRvaCursorXFn    = 0x314830;
 constexpr DWORD kRvaCursorYFn    = 0x314806;
 constexpr DWORD kRvaMapScaleY    = 0x828104; // the first global WorldToMap reads
 constexpr DWORD kRvaMapRect      = 0x4aa0d8; // int left, top, right, bottom
+constexpr DWORD kRvaMapButton    = 0x4aa0e8; // ICButton* that receives clicks on the panel
 constexpr DWORD kRvaYawSmooth    = 0xa87b954; // Satellite camera yaw, radians
 constexpr DWORD kRvaViewportRect = 0x5fc270; // int left, top, right, bottom: the game's view
 constexpr int   kQuadStride      = 0x20;
@@ -64,12 +67,14 @@ struct Site {
 struct State {
     unsigned char *image = nullptr;
     unsigned char *code  = nullptr;
-    Site           sites[6];
+    Site           sites[7];
     Turn           turn;
     bool           frame = false;
     float          margin = 0.f; // the backdrop's border past the panel, pixels
     bool           logged = false;
 } g;
+
+using PressedFn = unsigned char(__thiscall *)(void *);
 
 bool CallsTo(const unsigned char *site, const unsigned char *target) {
     if (!vrv::messages::Readable(site, 5) || site[0] != 0xe8) return false;
@@ -132,6 +137,43 @@ void Screen(float &left, float &top, float &right, float &bottom) {
     bottom = static_cast<float>(view[3]);
 }
 
+// The native click target is an ICButton with an axis-aligned frame at +0xe0.
+// Its frame is local to its position (+0x14c/+0x150 on itself and its parents);
+// while the map is turned the frame becomes the diamond's box, so the engine
+// delivers presses at its tips. The click is still checked against the diamond
+// in MapPressed, so the empty corners of that box do nothing.
+bool AbsoluteOffset(const unsigned char *control, int &x, int &y) {
+    x = y = 0;
+    for (int depth = 0; control && depth < 16; ++depth) {
+        if (!vrv::messages::Readable(control, 0x158)) return false;
+        x += *reinterpret_cast<const int *>(control + 0x14c);
+        y += *reinterpret_cast<const int *>(control + 0x150);
+        control = *reinterpret_cast<unsigned char *const *>(control + 0x154);
+    }
+    return control == nullptr;
+}
+
+void FitButton() {
+    auto *slot = reinterpret_cast<unsigned char **>(g.image + kRvaMapButton);
+    unsigned char *button = *slot;
+    if (!button || !vrv::messages::Readable(button, 0x158)) return;
+    int ax = 0, ay = 0;
+    if (!AbsoluteOffset(button, ax, ay)) return;
+    float left, top, right, bottom;
+    if (g.turn.on) {
+        Bounds(g.turn, left, top, right, bottom);
+    } else {
+        const int *rect = reinterpret_cast<const int *>(g.image + kRvaMapRect);
+        left = static_cast<float>(rect[0]);
+        top = static_cast<float>(rect[1]);
+        right = static_cast<float>(rect[2]);
+        bottom = static_cast<float>(rect[3]);
+    }
+    const int frame[4] = {static_cast<int>(Whole(left - ax)), static_cast<int>(Whole(top - ay)),
+                          static_cast<int>(Whole(right - ax)), static_cast<int>(Whole(bottom - ay))};
+    std::memcpy(button + 0xe0, frame, sizeof(frame));
+}
+
 // The drawn map decides the turn: its backdrop and its terrain quad come in
 // that order each frame; the points and the click use the last decision.
 void DecideTurn() {
@@ -155,6 +197,7 @@ void DecideTurn() {
                g.frame ? "on" : "off");
     }
     if (!g.turn.on) g.logged = false;
+    FitButton();
 }
 
 // The backdrop is the panel grown by the engine's border on every side.
@@ -205,9 +248,13 @@ float *__cdecl FrameCorner(float *out) {
     return TurnPoint(out);
 }
 
-void CursorOnMap(int &x, int &y) {
+void RawCursor(int &x, int &y) {
     x = reinterpret_cast<CursorFn>(g.image + kRvaCursorXFn)();
     y = reinterpret_cast<CursorFn>(g.image + kRvaCursorYFn)();
+}
+
+void CursorOnMap(int &x, int &y) {
+    RawCursor(x, y);
     if (!g.turn.on) return;
     float fx = static_cast<float>(x), fy = static_cast<float>(y);
     Inverse(g.turn, fx, fy);
@@ -218,9 +265,18 @@ void CursorOnMap(int &x, int &y) {
 int __cdecl ClickX() { int x = 0, y = 0; CursorOnMap(x, y); return x; }
 int __cdecl ClickY() { int x = 0, y = 0; CursorOnMap(x, y); return y; }
 
+// The map button's own pressed-state test, but only inside the drawn diamond.
+bool __fastcall MapPressed(void *self) {
+    const unsigned char pressed = reinterpret_cast<PressedFn>(g.image + kRvaPressedFn)(self);
+    if (!pressed || !g.turn.on) return pressed != 0;
+    int x = 0, y = 0;
+    RawCursor(x, y);
+    return Contains(g.turn, static_cast<float>(x), static_cast<float>(y));
+}
+
 void Release() {
     bool restored = true;
-    for (int i = 5; i >= 0; --i) restored = RestoreSite(g.sites[i]) && restored;
+    for (int i = 6; i >= 0; --i) restored = RestoreSite(g.sites[i]) && restored;
     // The code page stays mapped if a site could not be put back.
     if (restored && g.code) VirtualFree(g.code, 0, MEM_RELEASE);
     if (!restored) VrvLog("Satellite minimap: native sites changed; code page kept");
@@ -249,7 +305,8 @@ void Install() {
         !CallsTo(backdrop + sizeof(kBackdropReplay), image + kRvaUnlock) ||
         !CallsTo(image + kRvaFrameCorner, entry) ||
         !CallsTo(image + kRvaClickReadX, image + kRvaCursorXFn) ||
-        !CallsTo(image + kRvaClickReadY, image + kRvaCursorYFn)) {
+        !CallsTo(image + kRvaClickReadY, image + kRvaCursorYFn) ||
+        !CallsTo(image + kRvaClickPressed, image + kRvaPressedFn)) {
         VrvLog("Satellite minimap: native signature mismatch; the map stays north-up");
         return;
     }
@@ -280,7 +337,8 @@ void Install() {
                     WriteSite(g.sites[2], quad, 0xe8, observer) &&
                     WriteSite(g.sites[3], backdrop, 0xe9, hider, 8) &&
                     WriteSite(g.sites[4], image + kRvaFrameCorner, 0xe8, corner) &&
-                    WriteSite(g.sites[5], entry, 0xe9, wrapper);
+                    WriteSite(g.sites[5], image + kRvaClickPressed, 0xe8, reinterpret_cast<const void *>(&MapPressed)) &&
+                    WriteSite(g.sites[6], entry, 0xe9, wrapper);
     if (!ok) {
         VrvLog("Satellite minimap: patch failed; the map stays north-up");
         Release();
