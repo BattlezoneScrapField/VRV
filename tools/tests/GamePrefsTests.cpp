@@ -53,8 +53,19 @@ int main(int argc, char **argv)
 		std::string joined;for(const auto &part:help){if(!joined.empty())joined+=' ';joined+=part;CheckTinyText(part,820,12,Check);}
 		Check(joined==std::string(l.label)+": "+HelpOf(l),"wrapping preserves every word of the explanation");
 		Check(HelpLineAt(l.page,LineX(l)+4.f,LineY(l)+4.f)==i,"clicking a label selects exactly its row for help");
-		CheckTinyText(l.label,kLABEL_W,kLINE-2,Check);
-		CheckTinyText(Shown(l,l.game),kVALUE_W,kLINE-2,Check);
+		CheckTinyText(l.label,ValueX(l)-LineX(l),kLINE-2,Check);
+		Check(ValueX(l)+ValueWidth(l)==LineX(l)+kLABEL_W+kVALUE_W,"a value's right edge stands where it always did, whatever its label");
+		Check(ValueWidth(l)>=kVALUE_W,"a value's field is never smaller than the column");
+		{
+			const Set &shown=kSETS[l.set];
+			for(int b=0;b<(l.kind==kNUMBER?1:shown.count);++b)
+			{
+				const std::string text=l.kind==kNUMBER?Shown(l,l.high):Shown(l,shown.values[b]);
+				CheckTinyText(text,ValueWidth(l),kLINE-2,Check);
+				if(static_cast<int>(text.size())*kWIDE_CHAR>ValueWidth(l))std::fprintf(stderr,"wide font: %s = %s\n",l.label,text.c_str());
+				Check(static_cast<int>(text.size())*kWIDE_CHAR<=ValueWidth(l),"every value of a line fits its field in a wide font (T-693: tANDARD)");
+			}
+		}
 		const Set &s = kSETS[l.set];
 		Check(LineOf(l.key) == i && l.low < l.high && l.game >= l.low && l.game <= l.high, "a line's key is its own, its game's value inside its range");
 		Check(l.page >= 1 && l.page < kPAGES && s.count >= 2 && s.count <= kBUTTONS_MAX, "a line is on a settings page with its buttons");

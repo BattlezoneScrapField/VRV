@@ -47,6 +47,8 @@ $Previews = @(
 	[pscustomobject]@{ Key = 'crosshair'; Source = '_CROSHAIRING\crosshairs\preview.png'; Part = @(0, 0, 577, 577) }
 	# The map pack's first two maps of each row, with their names.
 	[pscustomobject]@{ Key = 'maps'; Source = '_MAPPACK1\mappack_v1.png'; Part = @(0, 0, 512, 600) }
+	# VRV's own drawing (tools\New-Bz2EffectsPreview.py, T-663): the kept PNG is the source.
+	[pscustomobject]@{ Key = 'bz2_effects'; Own = $true }
 )
 
 Add-Type -AssemblyName System.Drawing
@@ -57,7 +59,7 @@ try {
 	$haveFolder = Test-Path -LiteralPath $From
 	foreach ($p in $Previews) {
 		$png = Join-Path $kept "$($p.Key).png"
-		if ($haveFolder) {
+		if ($haveFolder -and -not $p.Own) {
 			$source = Join-Path $From $p.Source
 			if (-not (Test-Path -LiteralPath $source)) { throw "preview not found: $source" }
 			$image = [Drawing.Image]::FromFile($source)

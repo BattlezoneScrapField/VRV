@@ -11,6 +11,12 @@
 
 namespace vrv { namespace satmap {
 
+// A map point kept on the map (the view frame's corners, T-676).
+inline void KeepInside(float &value, float low, float high) {
+    if (value < low) value = low;
+    else if (value > high) value = high;
+}
+
 struct Turn {
     bool  on = false;
     float cx = 0.f, cy = 0.f; // the panel's centre, screen pixels

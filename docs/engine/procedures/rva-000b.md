@@ -5,19 +5,19 @@ Spans are inventory measurements, not proof of complete function boundaries.
 
 | RVA | Inventory name | Span bytes | Evidence status | References |
 |---|---|---:|---|---|
-| `0xb01fe` | `PlayMovie` | 254 | declaration only | [PlayMovie](../API-REFERENCE.md) |
-| `0xb02fc` | `PlayMove` | 67 | declaration only | [PlayMove](../API-REFERENCE.md) |
-| `0xb033f` | `FUN_00e9033f` | 39 | unresolved | — |
+| `0xb01fe` | `PlayMovie` | 254 | explicit topic scope | [PlayMovie](../API-REFERENCE.md); [MOVIE-PLAYMOVIE-0xb01fe; explicit](../../engine/MOVIE-PLAYMOVIE-0xb01fe.md) |
+| `0xb02fc` | `PlayMove` | 67 | explicit topic scope | [PlayMove](../API-REFERENCE.md); [MOVIE-PLAYMOVE-0xb02fc; explicit](../../engine/MOVIE-PLAYMOVE-0xb02fc.md) |
+| `0xb033f` | `FUN_00e9033f` | 39 | explicit topic scope | [MOVIE-SCENE-LOOKUP-0xb033f; explicit](../../engine/MOVIE-SCENE-LOOKUP-0xb033f.md) |
 | `0xb0366` | `FUN_00e90366` | 201 | unresolved | — |
-| `0xb042f` | `FUN_00e9042f` | 510 | unresolved | — |
-| `0xb062d` | `FUN_00e9062d` | 74 | unresolved | — |
+| `0xb042f` | `FUN_00e9042f` | 510 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
+| `0xb062d` | `FUN_00e9062d` | 74 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
 | `0xb0677` | `FUN_00e90677` | 251 | unresolved | — |
 | `0xb0772` | `FUN_00e90772` | 1013 | module anchor only | — |
 | `0xb0b67` | `FUN_00e90b67` | 79 | unresolved | — |
 | `0xb0bb6` | `FUN_00e90bb6` | 142 | unresolved | — |
 | `0xb0c44` | `FUN_00e90c44` | 86 | unresolved | — |
-| `0xb0cd5` | `FUN_00e90cd5` | 303 | unresolved | — |
-| `0xb0e04` | `FUN_00e90e04` | 1175 | unresolved | — |
+| `0xb0cd5` | `FUN_00e90cd5` | 303 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
+| `0xb0e04` | `FUN_00e90e04` | 1175 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
 | `0xb129b` | `FUN_00e9129b` | 274 | unresolved | — |
 | `0xb13ad` | `FUN_00e913ad` | 679 | unresolved | — |
 | `0xb1654` | `FUN_00e91654` | 113 | unresolved | — |

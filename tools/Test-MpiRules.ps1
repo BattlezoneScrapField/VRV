@@ -132,6 +132,10 @@ Assert ($nativeJets.Contains('if(GetCurWorld()!=0) return;') -and $nativeJets.Co
 Assert ($orders.Contains('_strnicmp(category, "SPEC", 4) == 0')) 'Native loadout planning recognizes inherited special weapons.'
 Assert ($orders.Contains('ret = ret && TransferJets(false, kJET_TRANSFER_INTS);') -and $orders.Contains('if(hasJets && !TransferJets(true, jetInts))') -and
 	[regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?\r?\n\}').Value.Contains('ConvertHandles(m_JetShip, MAX_TEAMS);')) 'A joining player continues every jet''s burn and cooldown.'
+# T-683: the glints of a shield are objects: a turn has a limit, set again where every machine sets it.
+$shieldLook = [regex]::Match($orders, '(?s)void UnitOrders::ShieldShimmer\(.*?\n\}').Value
+$shieldTurn = [regex]::Match($orders, '(?s)void UnitOrders::Shields\(.*?\n\}').Value
+Assert ($shieldLook.Contains('Shield::TakeGlints(m_GlintsLeft, Points)') -and ([regex]::Matches($shieldTurn, 'm_GlintsLeft = Shield::kGLINTS_PER_TURN').Count -eq 2)) 'shield glints have a limit per turn'
 # Shields: the same rules on every machine, every world keeps its own; only
 # the lockstep world builds the glints; a joining player gets every shield
 # with the craft's handles converted.

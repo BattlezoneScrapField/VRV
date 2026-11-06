@@ -7,10 +7,13 @@
 // no hook stops, so its raw mouse registration is off while the cursor is
 // on and comes back as it was. A low-level mouse hook in a thread of its
 // own keeps the mouse's messages from the game too, moves the Windows
-// cursor itself inside the game's window, draws an arrow there in a small
-// window of its own that never takes the focus (the game pauses without
-// it) and hands each left click to the panel. While another window is in
-// front everything is the system's again.
+// cursor itself inside the game's window and hands each left click to the
+// panel. While another window is in front everything is the system's again.
+//
+// The arrow is drawn by the game's own interface, last in its paint, while the
+// panel shows (HudArrow.h). It must stay there: a window of its own, topmost
+// over the game, threw exclusive fullscreen away the moment it appeared
+// (T-689: "Deactivate App", the game minimised or back in a window).
 //
 // The thread holds a reference to this DLL and leaves with it when the panel
 // hides or the mission ends (Stop, from PostRun), so the hook never outlives

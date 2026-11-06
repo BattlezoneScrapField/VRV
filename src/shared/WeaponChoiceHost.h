@@ -17,4 +17,8 @@ void Update(CapFn Cap, void *Context);
 // together at kLOB_CYCLE of the director's turn count, so nothing is kept.
 void Lob(int Turn, int TPS, CapFn Cap, void *Context);
 
+// A new round (EngineApi's BulletEvent, in every world): true and `aimed` when it
+// is the mortar round of a computer-driven craft that has an enemy to land on.
+bool AimRound(Handle Shooter, const Vector &From, const Vector &Velocity, const char *Odf, Vector &Aimed);
+
 } } // namespace vrv::weaponchoice

@@ -136,7 +136,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1c808b` | `FUN_00fa808b` | 280 | unresolved | — |
 | `0x1c81a4` | `FUN_00fa81a4` | 440 | unresolved | — |
 | `0x1c835c` | `FUN_00fa835c` | 469 | unresolved | — |
-| `0x1c8531` | `FUN_00fa8531` | 1724 | unresolved | — |
+| `0x1c8531` | `FUN_00fa8531` | 1724 | explicit topic scope | [EXTRAOPTIONS-SHELL-0x1c8531; explicit](../../engine/EXTRAOPTIONS-SHELL-0x1c8531.md) |
 | `0x1c8bed` | `FUN_00fa8bed` | 130 | unresolved | — |
 | `0x1c8c6f` | `FUN_00fa8c6f` | 23 | unresolved | — |
 | `0x1c8c86` | `FUN_00fa8c86` | 4048 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
@@ -196,7 +196,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1ce072` | `FUN_00fae072` | 81 | unresolved | — |
 | `0x1ce0c3` | `FUN_00fae0c3` | 128 | explicit topic scope | [NETWORK-NETCOMMANDS; explicit](../../engine/NETWORK-NETCOMMANDS.md) |
 | `0x1ce143` | `FUN_00fae143` | 69 | unresolved | — |
-| `0x1ce188` | `FUN_00fae188` | 1794 | unresolved | — |
+| `0x1ce188` | `FUN_00fae188` | 1794 | explicit topic scope | [STATUS-OVERLAY-TEXT-0x1ce188; explicit](../../engine/STATUS-OVERLAY-TEXT-0x1ce188.md) |
 | `0x1ce88a` | `FUN_00fae88a` | 280 | unresolved | — |
 | `0x1ce9a2` | `FUN_00fae9a2` | 230 | unresolved | — |
 | `0x1cea88` | `FUN_00faea88` | 374 | unresolved | — |

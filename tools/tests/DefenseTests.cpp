@@ -1000,9 +1000,106 @@ int main() {
     }
     Reset(d); objects[11].team=2; objects[11].pos=objects[10].pos; d.m_NumScavEntries=1;
     d.m_ScavEntry[0].h=11; d.m_ScavEntry[0].team=2; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[11].pos;
-    Secure(d,true); objects[2].pos=Vector(650,0,100); d.UpdateTurret(0,10);
-    Check(objects[2].cmd==CMD_ATTACK && objects[2].who==11,"secure turret actively clears its isolated enemy extractor");
-    objects[11].team=0; d.UpdateTurret(0,10);
+    objects[2].weaponRange=150; Secure(d,true); objects[2].pos=Vector(650,0,100); d.UpdateTurret(0,10);
+    Check(objects[2].cmd!=CMD_ATTACK,"a Secure turret does not stop short on an Attack 100 m from the extractor it clears");
+    objects[2].pos=Vector(d.m_Turret[0].x,0,d.m_Turret[0].z); objects[2].deployed=true; objects[2].cmd=CMD_NONE; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_SECURE_ON_STATION,"the turret deploys at its place");
+    standFire=0; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].fight==11 && targetOf[2]==11 && standFire==1 && objects[2].cmd!=CMD_ATTACK,
+        "secure turret on its place actively clears its isolated enemy extractor, without an order that could pack it up");
+    for(int i=0;i<80;++i) { d.m_Turn+=10; d.UpdateTurret(0,10); }
+    Check(d.m_Turret[0].job==TURRET_SECURE_ON_STATION && d.m_Turret[0].fight==11,
+        "a turret still able to fire stays on the job past the 60 s fight limit");
+    unitMaxAmmo[2]=100; unitAmmo[2]=0; d.m_Turn+=610; d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_SECURE_ON_STATION && objects[2].cmd!=CMD_GO,"a turret out of ammo beside the extractor stays: its ammo comes back");
+    {
+        // T-655: the place it clears from. Owner: "turret does not stand even in the kill zone".
+        const auto extractor=[&]() {
+            Reset(d); objects[11].team=2; objects[11].pos=objects[10].pos; objects[11].cls="CLASS_EXTRACTOR"; d.m_NumScavEntries=1;
+            d.m_ScavEntry[0].h=11; d.m_ScavEntry[0].team=2; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[11].pos;
+        };
+        const auto xyz=[](const Vector &a,const Vector &b) { const float x=a.x-b.x,y=a.y-b.y,z=a.z-b.z; return sqrtf(x*x+y*y+z*z); };
+        Vector place,via;
+        for(float range : {150.0f,120.0f,60.0f}) {
+            extractor(); objects[2].weaponRange=range;
+            Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && xyz(place,objects[11].pos)<=range*0.95f-10.0f,
+                "Aggressive picks a place within the turret's own reach of the extractor, less its stopping margin");
+        }
+        extractor(); objects[2].weaponRange=30;
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE),"a turret too short for any ring still gets a place");
+        // terrain 8: a wall north of the pool from x 500 to 700, z 80 to 100, so no line from beyond it.
+        extractor(); objects[2].weaponRange=150; terrain=8; objects[2].pos=Vector(650,0,300);
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && (place.z<=80),
+            "a place with a ridge between it and the extractor is refused, however near the turret");
+        // Nine turrets from one side, more than the first ring holds: nobody in another's line.
+        extractor(); d.m_NumTurrets=9;
+        const Handle guards[]={2,6,7,30,31,32,33,34,35};
+        for(int i=0;i<9;++i) { objects[guards[i]].team=1; objects[guards[i]].cls="CLASS_TURRETTANK"; objects[guards[i]].weaponRange=150;
+            objects[guards[i]].pos=Vector(650.0f-300.0f,0,(float)i); d.m_Turret[i].h=guards[i]; }
+        Vector places[9];
+        for(int i=0;i<9;++i) {
+            Check(d.SecureStation(1,guards[i],10,objects[10].pos,places[i],via,UnitDefense::SECURE_AGGRESSIVE),"each of nine turrets finds a place");
+            d.m_Turret[i].x=places[i].x; d.m_Turret[i].z=places[i].z; d.m_Turret[i].job=TURRET_SECURE_MOVING; d.m_Turret[i].pool=10;
+        }
+        const auto lane=[](const Vector &p,const Vector &a,const Vector &b) {
+            const float dx=b.x-a.x,dz=b.z-a.z,t=std::max(0.0f,std::min(1.0f,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz)));
+            const float ex=a.x+t*dx-p.x,ez=a.z+t*dz-p.z; return sqrtf(ex*ex+ez*ez);
+        };
+        bool spread=true;
+        for(int i=0;i<9;++i) for(int j=0;j<9;++j) if(i!=j && lane(places[j],places[i],objects[11].pos)<12.0f) spread=false;
+        Check(spread,"nine turrets from one side take places with no friend in each other's line of fire");
+        // A turret already further out: the new place does not stand in its line.
+        extractor(); objects[2].weaponRange=150; objects[2].pos=Vector(350,0,0); d.m_NumTurrets=2;
+        objects[30].team=1; objects[30].cls="CLASS_TURRETTANK"; objects[30].pos=Vector(580,0,0); d.m_Turret[1].h=30;
+        d.m_Turret[1].x=580; d.m_Turret[1].z=0; d.m_Turret[1].job=TURRET_SECURE_ON_STATION; d.m_Turret[1].pool=10;
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && lane(place,objects[30].pos,objects[11].pos)>=12.0f,
+            "a place in another turret's line is refused");
+        // A friendly tower on the near side: the place is not behind it.
+        extractor(); objects[2].weaponRange=150; objects[2].pos=Vector(350,0,0);
+        d.m_NumGuns=1; d.m_Gun[0].h=6; d.m_Gun[0].team=1; d.m_Gun[0].pos=Vector(630,0,0); objects[6].team=1;
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && lane(d.m_Gun[0].pos,place,objects[11].pos)>=12.0f,
+            "a place behind a friendly tower is refused");
+        // A building on the near side: the same.
+        extractor(); objects[2].weaponRange=150; objects[2].pos=Vector(350,0,0);
+        objects[6].team=1; objects[6].cls="CLASS_BUILDING"; objects[6].pos=Vector(620,0,0); d.m_NumSoft=1; d.m_Soft[0].h=6;
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && lane(objects[6].pos,place,objects[11].pos)>=20.0f,
+            "a place behind a building is refused");
+        // Every lane screened: a place in reach still beats none.
+        // The near side of the first ring is taken and a nearer second ring beckons, out of its reach.
+        extractor(); objects[2].weaponRange=60; objects[2].pos=Vector(350,0,0);
+        d.m_NumGuns=1; d.m_Gun[0].h=6; d.m_Gun[0].team=1; d.m_Gun[0].pos=objects[10].pos; objects[6].team=1;
+        d.m_NumTurrets=4;
+        const Vector near3[]={Vector(612,0,0),Vector(631,0,33),Vector(631,0,-33)};
+        for(int i=0;i<3;++i) { objects[30+i].team=1; objects[30+i].cls="CLASS_TURRETTANK"; objects[30+i].pos=near3[i]; d.m_Turret[1+i].h=30+i;
+            d.m_Turret[1+i].x=near3[i].x; d.m_Turret[1+i].z=near3[i].z; d.m_Turret[1+i].job=TURRET_SECURE_ON_STATION; d.m_Turret[1+i].pool=10; }
+        Check(d.SecureStation(1,2,10,objects[10].pos,place,via,UnitDefense::SECURE_AGGRESSIVE) && xyz(place,objects[11].pos)<=47.0f,
+            "a turret with no free line still stands within reach");
+        // A place out of reach (an extractor built after the turret got there): after a while it moves.
+        extractor(); objects[2].weaponRange=120; d.m_Turret[0].job=TURRET_SECURE_ON_STATION; d.m_Turret[0].pool=10;
+        d.m_Turret[0].x=650; d.m_Turret[0].z=135; objects[2].pos=Vector(650,0,135); objects[2].deployed=true; objects[2].cmd=CMD_NONE;
+        gameTime=500; d.m_Turret[0].started=d.m_Turn; d.m_NextTick=0;
+        d.UpdateTurret(0,10);
+        Check(d.m_Turret[0].job==TURRET_SECURE_ON_STATION,"it does not pack up at the first look");
+        d.m_Turn+=110; d.UpdateTurret(0,10);
+        Check(d.m_Turret[0].job==TURRET_SECURE_MOVING && objects[2].cmd==CMD_GO &&
+            xyz(Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),objects[11].pos)<=104.0f,"a turret out of reach of the extractor moves to a place within reach");
+        // Under fire it stays dug in.
+        extractor(); objects[2].weaponRange=120; d.m_Turret[0].job=TURRET_SECURE_ON_STATION; d.m_Turret[0].pool=10;
+        d.m_Turret[0].x=650; d.m_Turret[0].z=135; objects[2].pos=Vector(650,0,135); objects[2].deployed=true; objects[2].cmd=CMD_NONE;
+        gameTime=500; shotAt[2]=495; d.m_NextTick=0; d.UpdateTurret(0,10); d.m_Turn+=110; d.UpdateTurret(0,10);
+        Check(d.m_Turret[0].job==TURRET_SECURE_ON_STATION,"a turret being shot at does not pack up to look for a better place");
+        // A friend in its line, deployed for good: it holds fire, then moves out of the column.
+        extractor(); objects[2].weaponRange=150; d.m_Turret[0].job=TURRET_SECURE_ON_STATION; d.m_Turret[0].pool=10;
+        d.m_Turret[0].x=650; d.m_Turret[0].z=100; objects[2].pos=Vector(650,0,100); objects[2].deployed=true; objects[2].cmd=CMD_NONE;
+        objects[6].team=1; objects[6].cls="CLASS_TURRETTANK"; objects[6].pos=Vector(650,0,60); objects[6].deployed=true;
+        d.m_NumFoes=1; d.m_Foe[0].h=6; d.m_Foe[0].team=1; d.m_Foe[0].pos=objects[6].pos;
+        gameTime=500; d.m_NextTick=0; standFire=0; d.UpdateTurret(0,10); d.m_Turn+=110; d.UpdateTurret(0,10);
+        Check(standFire==0 && d.m_Turret[0].job==TURRET_SECURE_MOVING &&
+            lane(objects[6].pos,Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),objects[11].pos)>=7.5f,"a turret behind a friend moves out of the column");
+    }
+    Reset(d); objects[11].team=2; objects[11].pos=objects[10].pos; d.m_NumScavEntries=1;
+    d.m_ScavEntry[0].h=11; d.m_ScavEntry[0].team=2; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[11].pos;
+    Secure(d,true); objects[11].team=0; d.UpdateTurret(0,10);
     Check(d.m_Turret[0].pool==10,"cleared extractor becomes a held deposit objective");
     {
         // A craft drives over a hill the engine's navigation routes around; only

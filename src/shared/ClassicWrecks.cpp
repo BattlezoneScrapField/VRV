@@ -3,6 +3,8 @@
 #include "VrvLog.h"
 #include "WreckBox.h"
 #include <ctype.h>
+// EngineApi.cpp: GetVelocity and GetOmega read 0 for a craft in ObjectKilled.
+bool Vrv185GetDyingMotion(Handle h, Vector &Velocity, Vector &Omega);
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +37,12 @@ const float kSTAND_RATIO = 1.3f, kSTAND_COS = 0.82f, kTOPPLE = 6.0f;
 // in their own death animation.
 const float kFLIP_SPEED = 3.0f;
 const float kTRACKED_UP_MIN = 3.0f, kTRACKED_UP_MAX = 5.0f, kTRACKED_PUSH = 3.0f, kTRACKED_TURN_MIN = 3.0f, kTRACKED_TURN_MAX = 4.5f;
+// The killing blow pushes the wreck away from its killer (T-669): m/s, a heavy
+// hull's part of that, and how steeply it may push down (a shot from above would
+// only bounce it off the ground). Nothing but the game's own state goes into a
+// throw: ObjectKilled comes a turn after the hit (0.05 s, 12 of 12), so a record
+// kept from the damage hook would differ on a machine that joined in between.
+const float kPUSH = 7.0f, kPUSH_HEAVY = 0.5f, kPUSH_MAX_DOWN = 0.2f;
 int g_TPS = 20;
 float g_Gravity = 12.5f;
 // Telemetry: the first few wrecks, twice a second, for their first seconds.
@@ -44,6 +52,8 @@ const float kSAMPLE_SECONDS = 0.5f, kTRACK_SECONDS = 5.0f;
 struct Track { Handle h; float born, next; char odf[64]; };
 Track g_Track[kTRACKED];
 int g_Tracked = 0;
+int g_ThrowLogs = 0;
+const int kTHROW_LOGS = 12;
 
 // One point of the box touching the ground, for the impulse solver.
 struct Contact { Vector lever, normal, friction; float target, response, push; };
@@ -613,6 +623,7 @@ void InitClassicWrecks(void)
 	g_WaveTuning = vrv::wave::DefaultTuning();
 	g_EchoVoicesEnabled = false;
 	g_Handled.clear(); // membership only: local handle values never order work
+	g_ThrowLogs = 0;
 	g_Wrecks.clear();
 	g_WreckScanTurn = 0;
 	g_WreckScanDue = true; // loaded objects need discovery on the first update
@@ -695,7 +706,9 @@ void NoteExplosionWave(Handle h)
 	if((where.x == 0.0f) && (where.y == 0.0f) && (where.z == 0.0f))
 		return;
 	const bool isCraft = IsCraftUnit(h, cfg);
-	QueueWave(where, GetVelocity(h), cfg, isCraft);
+	Vector velocity(0.0f, 0.0f, 0.0f), omega(0.0f, 0.0f, 0.0f);
+	Vrv185GetDyingMotion(h, velocity, omega);
+	QueueWave(where, velocity, cfg, isCraft);
 }
 
 bool ProjectClassicPassage(std::map<std::string, std::string> &Files, std::string (*Read)(const std::string &))
@@ -777,7 +790,7 @@ bool ClassicWreckReplacesCrash(Handle Dead)
 	return DoesFileExist(file);
 }
 
-void SpawnClassicWreck(Handle Dead)
+void SpawnClassicWreck(Handle Dead, Handle Killer)
 {
 	if(GetCurWorld() != 0)
 		return;
@@ -842,18 +855,39 @@ void SpawnClassicWreck(Handle Dead)
 	Matrix pose;
 	GetPosition2(Dead, pose);
 	SetPosition(wreck, pose);
-	const Vector own = GetVelocity(Dead);
-	Vector throwOut(own.x * kINHERIT + Between(-kSIDE, kSIDE), own.y * kINHERIT + Between(kUP_MIN, kUP_MAX),
-		own.z * kINHERIT + Between(-kSIDE, kSIDE));
+	// What the craft was doing, and where the blow came from.
+	Vector own(0.0f, 0.0f, 0.0f), ownSpin(0.0f, 0.0f, 0.0f), away(0.0f, 0.0f, 0.0f);
+	Vrv185GetDyingMotion(Dead, own, ownSpin);
+	float killerDistance = 0.0f;
+	if(Killer && (Killer != Dead) && IsAround(Killer))
+	{
+		Vector killerAt(0.0f, 0.0f, 0.0f);
+		GetPosition2(Killer, killerAt);
+		const Vector line = vrv::wreck::Sub(pos, killerAt);
+		killerDistance = Length(line);
+		if(killerDistance > 0.01f)
+		{
+			away = vrv::wreck::Scale(line, 1.0f / killerDistance);
+			if(away.y < -kPUSH_MAX_DOWN)
+				away.y = -kPUSH_MAX_DOWN;
+		}
+	}
+	const float push = kPUSH * ((tier >= 2) ? kPUSH_HEAVY : 1.0f);
+	Vector throwOut(own.x * kINHERIT + Between(-kSIDE, kSIDE) + (away.x * push), own.y * kINHERIT + Between(kUP_MIN, kUP_MAX) + (away.y * push),
+		own.z * kINHERIT + Between(-kSIDE, kSIDE) + (away.z * push));
 	Vector spin(Spin(), Spin(), Spin());
 	if(tier >= 2)
 	{
 		// A heavy hull goes over: moving, toward where it drove (it flips
-		// end over end); standing, onto a side. Its top turns that way.
+		// end over end); standing, away from the blow, or with none onto a
+		// side. Its top turns that way.
 		const float flat = sqrtf(own.x * own.x + own.z * own.z);
+		const float blown = sqrtf(away.x * away.x + away.z * away.z);
 		Vector toward;
 		if(flat > kFLIP_SPEED)
 			toward = Vector(own.x / flat, 0.0f, own.z / flat);
+		else if(blown > 0.01f)
+			toward = Vector(away.x / blown, 0.0f, away.z / blown);
 		else
 		{
 			const float side = (GetRandomFloat(1.0f) < 0.5f) ? -1.0f : 1.0f;
@@ -866,9 +900,17 @@ void SpawnClassicWreck(Handle Dead)
 		spin = OmegaFromWorld(pose, vrv::wreck::Scale(vrv::wreck::Cross(Vector(0.0f, 1.0f, 0.0f), toward), turn));
 		spin.y += Between(-0.5f, 0.5f);
 	}
+	// Same pose as the craft: its turn, in its own axes, goes on as it was.
+	spin = vrv::wreck::Add(spin, ownSpin);
 	SetVelocity(wreck, throwOut);
 	SetOmega(wreck, spin);
 	NoteClassicWreckAdded(wreck);
+	if(g_ThrowLogs < kTHROW_LOGS)
+	{
+		++g_ThrowLogs;
+		VrvLog("Wreck throw: %s craft (%.1f, %.1f, %.1f) %.1f m/s, killer %d at %.0f m, pushed %.1f m/s, thrown (%.1f, %.1f, %.1f)",
+			odf, own.x, own.y, own.z, Length(own), (int)Killer, killerDistance, Length(away) * push, throwOut.x, throwOut.y, throwOut.z);
+	}
 	if(g_Tracked < kTRACKED)
 	{
 		Track &T = g_Track[g_Tracked++];

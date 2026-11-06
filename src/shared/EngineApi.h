@@ -22,6 +22,8 @@ struct VrvVehicleControls {
 };
 using PreDamageCallback=void (DLLAPI *)(int,Handle,const char*,DAMAGE&);
 using PostBulletInitCallback=void (DLLAPI *)(Handle,const Matrix&,const Vector&,int,float,const char*);
+// A new round: true sends it off at the velocity in the last argument (T-668).
+using BulletAimCallback=bool (*)(Handle,const Vector&,const Vector&,const char*,Vector&);
 using PostPickupPowerupCallback=void (DLLAPI *)(int,Handle,Handle);
 using ChatMessageSentCallback=void (DLLAPI *)(int,long,const char*);
 // Use the public SDK's five-axis controls structure before VehicleControls
@@ -52,6 +54,8 @@ bool Vrv185IsUnDeploying(Handle);
 // The quarter turn (0 = +z, 1 = +x, 2 = -z, 3 = -x) a recycler vehicle will
 // deploy facing, before its team's Rotate Buildings; false leaves it as is.
 bool Vrv185SetDeployQuarter(Handle,int);
+bool Vrv185GetDyingMotion(Handle,Vector&,Vector&);
+float Vrv185GetGravity();
 void Vrv185SetSelected(Handle,bool);
 bool Vrv185IsObjectiveOn(Handle,int);
 void Vrv185SetObjectiveOn(Handle,int);
@@ -72,6 +76,7 @@ void Vrv185BuildExplosion(ConstName,Handle,Handle=0);
 DLLAudioHandle Vrv185StartAudio2D(ConstName,float,float,float,bool=false,bool=false,bool=false,bool=false);
 void Vrv185SetPreDamageCallback(PreDamageCallback);
 void Vrv185SetPostBulletInitCallback(PostBulletInitCallback);
+void Vrv185SetBulletAimCallback(BulletAimCallback);
 void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback);
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
 // Native185 skips mission ObjectKilled for craft without a pilot.

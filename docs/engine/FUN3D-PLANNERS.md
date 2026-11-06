@@ -68,7 +68,7 @@ Direct call edges:
 | `0x28d85d` | `0x28d54a` | FUN_0106d54a | — |
 | `0x28d89d` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x28d8bc` | `0x16a8b3` | FUN_00f4a8b3 | [FUN3D-PARAMETERDB.md](FUN3D-PARAMETERDB.md) |
-| `0x28d8cc` | `0x2900fd` | FUN_010700fd | — |
+| `0x28d8cc` | `0x2900fd` | FUN_010700fd | [AIP-PLANNER-ERROR-0x2900fd.md](AIP-PLANNER-ERROR-0x2900fd.md) |
 | `0x28d8dc` | `0x217b9b` | FUN_00ff7b9b | — |
 | `0x28d8fb` | `0x28aa69` | FUN_0106aa69 | — |
 | `0x28d903` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -82,7 +82,7 @@ Direct call edges:
 | `0x28da75` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28daf7` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28db42` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x28db8a` | `0x28cb6b` | FUN_0106cb6b | — |
+| `0x28db8a` | `0x28cb6b` | FUN_0106cb6b | [AIP-IDLE-LOG-0x28cb6b.md](AIP-IDLE-LOG-0x28cb6b.md) |
 | `0x28dbaf` | `0x28d54a` | FUN_0106d54a | — |
 | `0x28dbb9` | `0x28b2ed` | FUN_0106b2ed | — |
 | `0x28dbc8` | `0x28c515` | FUN_0106c515 | — |
@@ -108,9 +108,9 @@ Direct call edges:
 | `0x28df79` | `0xc1e0` | FUN_00dec1e0 | — |
 | `0x28df9f` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28dfe7` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x28e046` | `0x28fcd8` | FUN_0106fcd8 | — |
+| `0x28e046` | `0x28fcd8` | FUN_0106fcd8 | [AIP-MATCHING-FORCE-REBUILD-0x28fcd8.md](AIP-MATCHING-FORCE-REBUILD-0x28fcd8.md) |
 | `0x28e05e` | `0x7458d` | memset | — |
-| `0x28e072` | `0x28f835` | FUN_0106f835 | — |
+| `0x28e072` | `0x28f835` | FUN_0106f835 | [AIP-PLAN-LIST-STRING-0x28f835.md](AIP-PLAN-LIST-STRING-0x28f835.md) |
 | `0x28e0cd` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x28e0df` | `0x32d53a` | FUN_0110d53a | — |
 | `0x28e11e` | `0x7458d` | memset | — |
@@ -255,8 +255,8 @@ Direct call edges:
 | `0x28f6f2` | `0x288cf2` | FUN_01068cf2 | — |
 | `0x28f723` | `0x72e5d` | FUN_00e52e5d | — |
 | `0x28f74c` | `0x72e5d` | FUN_00e52e5d | — |
-| `0x28f7b3` | `0x2900fd` | FUN_010700fd | — |
-| `0x28f81c` | `0x2900fd` | FUN_010700fd | — |
+| `0x28f7b3` | `0x2900fd` | FUN_010700fd | [AIP-PLANNER-ERROR-0x2900fd.md](AIP-PLANNER-ERROR-0x2900fd.md) |
+| `0x28f81c` | `0x2900fd` | FUN_010700fd | [AIP-PLANNER-ERROR-0x2900fd.md](AIP-PLANNER-ERROR-0x2900fd.md) |
 | `0x28f82a` | `0x16a9f8` | FUN_00f4a9f8 | — |
 | `0x28f82f` | `0x739d3` | FUN_00e539d3 | — |
 

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <math.h>
 
 using Handle=int;
 using ConstName=const char*;
@@ -18,6 +19,7 @@ struct DAMAGE {int owner=0,source=0;float base=0,armor=0,shield=0,value=0;
     DAMAGE_TYPE damageType=DAMAGE_TYPE_UNKNOWN;bool m_SelfDamage=false,m_FriendlyFireDamage=false;};
 using PreDamageCallback=void (*)(int,Handle,const char*,DAMAGE&);
 using PostBulletInitCallback=void (*)(Handle,const Matrix&,const Vector&,int,float,const char*);
+using BulletAimCallback=bool (*)(Handle,const Vector&,const Vector&,const char*,Vector&);
 using PostPickupPowerupCallback=void (*)(int,Handle,Handle);
 using ChatMessageSentCallback=void (*)(int,long,const char*);
 using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
@@ -43,6 +45,16 @@ static Handle GetObjectByTeamSlot(int,int) {return fixtureRecy;}
 static unsigned char* Object(Handle h) {return h==fixtureRecy?fixtureRecyObj:h==fixtureNav?fixtureNavObj:nullptr;}
 static PreDamageCallback preDamage=nullptr;
 static PostBulletInitCallback postBullet=nullptr;
+static BulletAimCallback bulletAim=nullptr;
+static int aimCalls=0,aimHandle=0;
+static float aimFromX=0,aimLaunchedZ=0;
+static char aimOdf[64]={};
+static bool aimAnswer=false;
+static bool AimFake(Handle h,const Vector& from,const Vector& launched,const char* odf,Vector& out) {
+    ++aimCalls;aimHandle=h;aimFromX=from.x;aimLaunchedZ=launched.z;strcpy_s(aimOdf,odf);
+    out.x=30;out.y=40;out.z=0;
+    return aimAnswer;
+}
 static PostPickupPowerupCallback postPickup=nullptr;
 static ChatMessageSentCallback chatSent=nullptr;
 static int chatCalls=0,probeEnabled=1;
@@ -252,6 +264,32 @@ int main() {
     for(world=0;world<3;++world) native(actor,nullptr);
     Check(bulletCalls==1 && seenHandle==37 && seenTeam==3,"firing notifies exactly the lockstep world with the real shooter");
     Check(seenPosition.x==12 && seenVelocity.z==200 && seenLifetime==8 && !std::strcmp(seenOdf,"bullet_test"),"bullet callback retains native shot context");
+    // T-668: a round can be sent off another way. In every world, with the world's
+    // own round; what the mission hears is the round as it now flies.
+    bulletAim=AimFake;aimAnswer=false;bulletCalls=0;
+    for(world=0;world<3;++world) native(actor,nullptr);
+    Check(aimCalls==3 && aimHandle==37 && aimFromX==12 && aimLaunchedZ==200 && !std::strcmp(aimOdf,"bullet_test"),"the aim is asked in every world with the round's shooter, place, velocity and ordnance");
+    Check(reinterpret_cast<Vector*>(actor+0x320)->z==200 && reinterpret_cast<Vector*>(actor+0x320)->x==0,"a round the aim leaves alone keeps its velocity");
+    Check(bulletCalls==1,"the mission still hears of it once");
+    aimAnswer=true;bulletCalls=0;world=0;
+    reinterpret_cast<Matrix*>(actor+0x50)->up.y=1;
+    native(actor,nullptr);
+    {
+        const auto* flying=reinterpret_cast<Vector*>(actor+0x320);
+        const auto* pose=reinterpret_cast<Matrix*>(actor+0x50);
+        Check(flying->x==30 && flying->y==40 && flying->z==0,"the aim's velocity is the round's");
+        Check(fabsf(pose->front.x-0.6f)<1e-5f && fabsf(pose->front.y-0.8f)<1e-5f && fabsf(pose->front.z)<1e-5f,"the round faces where it flies");
+        const float rr=pose->right.x*pose->right.x+pose->right.y*pose->right.y+pose->right.z*pose->right.z;
+        const float uu=pose->up.x*pose->up.x+pose->up.y*pose->up.y+pose->up.z*pose->up.z;
+        const float rf=pose->right.x*pose->front.x+pose->right.y*pose->front.y+pose->right.z*pose->front.z;
+        const float uf=pose->up.x*pose->front.x+pose->up.y*pose->front.y+pose->up.z*pose->front.z;
+        const float ru=pose->right.x*pose->up.x+pose->right.y*pose->up.y+pose->right.z*pose->up.z;
+        Check(fabsf(rr-1)<1e-4f && fabsf(uu-1)<1e-4f && fabsf(rf)<1e-4f && fabsf(uf)<1e-4f && fabsf(ru)<1e-4f,"its pose stays a rotation");
+        Check(pose->up.y>0,"and upright");
+        Check(pose->posit.x==12,"its place stays");
+        Check(bulletCalls==1 && seenVelocity.x==30 && seenVelocity.y==40,"the mission hears the velocity it flies at");
+    }
+    bulletAim=nullptr;
     Check(bulletHook.Remove(),"remove bullet observer");
     auto* deathStart=image+0x13cdb0;
     std::memset(deathStart,0x90,64);

@@ -553,41 +553,37 @@ or runtime availability.
 
 ## Menu keys
 
-The shell has no keyboard of its own for VRV's pages, so `tools/New-ShellKeys.py`
-(T-658) builds one from what it has. `New-MainMenu.ps1` and `New-InstantPages.ps1`
-run it over their pages; `New-WorkshopItem.ps1` runs its `maps` mode over the
-package's map list. Never edit its output: every line it adds to a page ends with
-`// vrv-keys` and is taken out and written again on each run, and `Config\Shell\Keys`
-is all its own. `Test-ShellKeys.ps1` checks the files against a fresh generation.
+One native keyboard, `src/shared/MenuKeys.cpp` in `VrvPrepare.dll` (T-680; it replaced
+the cfg keyboard of T-658, which covered only pages it was generated for). No page file
+knows about it: on each key it walks the engine's live control tree, keeps what the mouse
+could reach, and sends the control's own `HandleEvent` what the mouse or the engine's own
+keys would send. A page nobody has seen yet works, a mod's too.
 
-- The arrows and Enter are bound once (`Keys\vrv_kb_binds.cfg`, run by
-  `vrv_shell_keys.cfg`) to the children of `VrvKbCur`. Never `Bind` in a file a key
-  runs: a bind made while its key is handled runs again (Right went PlayNow,
-  Instant Action, Load in one press).
-- Focus state N (`Keys\vrv_kb_N.cfg`, 0..160) sets `vrv.kb.focus` and makes
-  `VrvKbCur` again; its children poke `|VrvKbNav.U/D/L/RN` and `|VrvKbPress.EN`.
-  A control may run a file that makes its own root again: the rest of its handler
-  still runs, the new root answers next time. A poke at a child that is not there
-  is ignored (the game log's "Control [...] not found. Ignoring command").
-- `VrvKbNav` comes from the nav file of the layout shown (Map Creator's tab, a
-  preset slot's map layout), `VrvKbPress` from the page's or the open slot's press
-  file: a button's radio value, then the parent handlers its clicks notify, then
-  its own `Button::Press`. `iface.activate` runs a child's `ActivateSelf` even in a
-  root that was never shown, so those roots stay hidden.
-- The frame is a `RADIO` button on `vrv.kb.focus` behind each button, colour group
-  `VRVKBFOCUS`: the shell colours a radio by index (0 plain, 1 selected, 2 lit,
-  3 both, 4-7 disabled), only 1 and 3 are gold. The page's last child `VrvKbEnter`
-  gets `ActivateSelf` whenever the page shows and starts its keys.
-- Handlers that open a page VRV does not cover run state 0 (no keys). A handler
-  that shows a preset slot runs that slot's press file, and the slot's `open_N`
-  view (the saved slot, restored on `FinishFadeInSelf`) its press file and frame.
-- The map list: `shell.instant.name '<file>.bzn'` + `shell.instant.loadDataSelChanged`
-  select, scroll to and load a map; the steps follow the list's order (missionName,
-  case not counted). The race lists are left out: `Cmd` does not change
-  `options.instant.myraceidx/hisraceidx` or `myrace/hisrace` (a STATIC on the
-  variable kept the old value).
-- Up and Down pick the nearest button that starts below or above the middle,
-  keeping to the button's own window first; Left and Right stay on the row.
+- `MenuKeysRules.h`: the rules, pure, every one tested. `MenuKeysSites.h`: all addresses and
+  offsets of 2.0.185 and `CheckSites`, which `Install` runs before patching and the test runs
+  over the recorded image. Another build of the game only loses the keys (VRV.log `Menu keys:
+  unavailable`). The engine's side is in `CLAUDE.md`, "Интерфейс 2.0.185 изнутри".
+- Two calls are redirected. The event pump's pop (0x314a3a): a key used here never reaches the
+  game's binds, and its release and Enter's `\r` are taken with it. The call after which the
+  children are painted (0x3170db): the frame comes after the pages, under the tooltip and cursor.
+- Keep `bool` returns in AL: the pump tests `al` only (`DirtyPop` in the test), see "Native
+  command ABI". The test runs debug and the exact release flags.
+- `Install` runs once per process from `MapPreparation.cpp Setup` and pins the DLL. `Pump` and
+  the paint run under a fault guard: a bad read turns the keys off, the game goes on (`Menu keys:
+  off`). The actions run after the guard, so a fault in the game's own handler stays the game's.
+- What counts as a stop: an active, visible, not INERT control of a class in `kCLASSES`
+  that the engine's hit test returns for one of 5 points of it. So a covered control is no
+  stop and a modal window leaves only its own.
+- When it stands aside: no cursor, a mouse capture, Ctrl or Alt, the console or another
+  control with the key focus, a root of `OwnKeysWindow` up (Satellite, the editor), nothing to
+  reach. Then every key goes to the game. The flight HUD's roots (`HudWindow`) are never stops.
+- `tools/Test-MenuKeys.ps1` runs the module against a fake tree at the engine's real offsets,
+  and `tools/tests/MenuKeysCoverage.py` over all page files of VRV, the game and VSR: a new
+  control class, a HUD root the keys would take or a menu root that would turn them off fails it.
+- `OldMenuKeys.h`: pages the cfg keyboard left in a profile's `addon\VRV Menu` lose their keys in
+  the startup mission, in place and at the same size, since the game has already listed them. The
+  shell reads those pages once before that, before any DLL can run: `bzshell.cfg` keeps
+  `vrv.kb.focus` and the unseen group `VRVKBFOCUS`, or the game aborts on start (T-691).
 
 ## Source origins
 

@@ -59,7 +59,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2fa5d0` | `FUN_010da5d0` | 1333 | explicit topic scope | [CORE-MESH-GOD; explicit](../../engine/CORE-MESH-GOD.md) |
 | `0x2fab10` | `FUN_010dab10` | 562 | unresolved | — |
 | `0x2fad50` | `FUN_010dad50` | 1795 | explicit topic scope | [CORE-MESH-GOD; explicit](../../engine/CORE-MESH-GOD.md) |
-| `0x2fb460` | `FUN_010db460` | 1663 | unresolved | — |
+| `0x2fb460` | `FUN_010db460` | 1663 | explicit topic scope | [MESHROOT-WRITE-0x2fb460; explicit](../../engine/MESHROOT-WRITE-0x2fb460.md) |
 | `0x2fbae0` | `FUN_010dbae0` | 487 | unresolved | — |
 | `0x2fbcd0` | `FUN_010dbcd0` | 236 | unresolved | — |
 | `0x2fbdc0` | `FUN_010dbdc0` | 75 | unresolved | — |
@@ -72,8 +72,8 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2fc510` | `FUN_010dc510` | 497 | explicit topic scope | [CORE-MESH-LOAD; explicit](../../engine/CORE-MESH-LOAD.md) |
 | `0x2fc710` | `FUN_010dc710` | 692 | explicit topic scope | [CORE-MESH-LOAD; explicit](../../engine/CORE-MESH-LOAD.md) |
 | `0x2fc9f0` | `FUN_010dc9f0` | 706 | unresolved | — |
-| `0x2fcce0` | `FUN_010dcce0` | 803 | unresolved | — |
-| `0x2fd040` | `FUN_010dd040` | 1845 | unresolved | — |
+| `0x2fcce0` | `FUN_010dcce0` | 803 | legacy topic citation | [MESH-STATE-REBUILD; legacy](../../engine/MESH-STATE-REBUILD.md) |
+| `0x2fd040` | `FUN_010dd040` | 1845 | legacy topic citation | [MESH-STATE-REBUILD; legacy](../../engine/MESH-STATE-REBUILD.md) |
 | `0x2fd780` | `FUN_010dd780` | 1917 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
 | `0x2fdf00` | `FUN_010ddf00` | 308 | unresolved | — |
 | `0x2fe060` | `FUN_010de060` | 38 | unresolved | — |

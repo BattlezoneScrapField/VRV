@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 SCHEMA = 1
-SETTINGS_HEADER = "VRV-ANNOUNCER 2"
+SETTINGS_HEADER = "VRV-ANNOUNCER 3"
 CONVERSION = "pcm16-mono-average-v1; preserve rate/frames; no gain"
 EVENT_HINTS = {
     "firstblood": "firstblood", "doublekill": "double", "triplekill": "triple",
@@ -205,9 +205,9 @@ def prepare(source: Path, output: Path, *, rebuild: bool = False, hitmarks: Path
         write_metadata(mapping, suggestions)
     if use_folders:
         settings = output / "settings.txt"
-        # A version 1 file keeps its header: the DLL moves its old defaults on load.
+        # An older file keeps its header: the DLL moves its old defaults on load.
         text = settings.read_text(encoding="utf-8") if settings.exists() else SETTINGS_HEADER + "\n"
-        if text.splitlines()[0] not in ("VRV-ANNOUNCER 1", SETTINGS_HEADER):
+        if text.splitlines()[0] not in ("VRV-ANNOUNCER 1", "VRV-ANNOUNCER 2", SETTINGS_HEADER):
             raise ValueError("cannot apply folder mappings to unsupported settings")
         events = set(FOLDERS.values()) | set(EVENT_HINTS.values()) | {"suicide"}
         values = {key + ".sound": defaults.get(key, "") for key in events if key not in HITMARKS}

@@ -289,8 +289,8 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `PauseAudio` | 663 | 0xd3bf9 | 27 | yes | — |
 | `PetWatchdogThread` | 664 | 0xd2b40 | 7 | yes | — |
 | `Pickup` | 665 | 0xd6de5 | 62 | yes | — |
-| `PlayMove` | 666 | 0xb02fc | 67 | declaration only | — |
-| `PlayMovie` | 667 | 0xb01fe | 254 | declaration only | — |
+| `PlayMove` | 666 | 0xb02fc | 67 | declaration only | MOVIE-PLAYMOVE-0xb02fc.md |
+| `PlayMovie` | 667 | 0xb01fe | 254 | declaration only | MOVIE-PLAYMOVIE-0xb01fe.md |
 | `PlayRecording` | 668 | 0xaeede | 476 | declaration only | — |
 | `PlaybackVehicle` | 670 | 0xae928 | 156 | declaration only | — |
 | `PreloadAudioMessage` | 671 | 0xef061 | 26 | declaration only | — |

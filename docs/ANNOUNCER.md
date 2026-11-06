@@ -1,6 +1,10 @@
 # Local combat announcer (public 2.0.185)
 
-The announcer starts **OFF**, independently of Hitmarks. In a Strategy or
+The announcer starts **ON**, independently of Hitmarks: a human losing a craft
+counts as a death, AI units count as targets, human-team AI and empty craft too,
+combat and service craft but not pilots, volume 75, and Combo 10+ repeats at most
+every 5 minutes (T-670: the owner's saved Custom preset). A saved `settings.txt` wins.
+No voice pack is distributed: without local voices it stays silent. In a Strategy or
 Instant Action mission, open **Ctrl+. > Hitmarks > Announcer >>**. From the
 last Hitmarks setting, Down twice then Enter also opens it (Hitmarker studio
 is the first link). Its seven sections
@@ -8,11 +12,11 @@ support mouse buttons, Up/Down, Left/Right, Enter and Page Up/Down. Back
 returns to Hitmarks; Ctrl+. closes. The original six settings pages remain.
 
 For a first solo trial, General > Preset selects **1 (Solo Testing)**;
-**Load chosen preset** applies it. Then enable Master. A preset load is an
+**Load chosen preset** applies it. Then enable Master: a template starts OFF. A preset load is an
 explicit operation; changing sections never loads a preset. Template loads
 keep selected voices and start OFF. **0 Competitive**, **1 Solo Testing**,
 **2 Chaos**, **3 Custom** are separate choices; Save Custom stores a snapshot
-without rewriting the templates. Restore Defaults restores OFF.
+without rewriting the templates. Restore Defaults restores the default setup, Master ON.
 
 The feature currently runs through the Strategy02 and Instant adapters,
 including the native Commander IA wrapper and Strategy multiplayer. The
@@ -156,8 +160,8 @@ their repair weapon does not disqualify them. **Master**, **AI / unit targets**
 and **Service targets** must all be On. An enemy medic on a human player's team
 also follows General > **Human-team AI / empty targets**. The Targets detail
 line exposes the master and team-target gates, and an ignored local kill names
-the specific disabled target filter. Reset all restores Master Off and the
-competitive target defaults. A counted kill only speaks when it reaches an
+the specific disabled target filter. Reset all restores Master On and the
+default targets. A counted kill only speaks when it reaches an
 enabled event threshold; the Counted multi/spree status distinguishes these.
 
 Vehicle-to-pilot ejection itself does not reset a spree. A real human death
@@ -181,10 +185,12 @@ first (**Event group**), then an event inside it:
 
 Monster Kill and the separate Killing Spree, Rampage, Unstoppable, Monster
 Spree and Godlike events are gone: they repeated the spree tiers. Their keys
-in an old settings file are ignored. Settings are saved as `VRV-ANNOUNCER 2`;
+in an old settings file are ignored. Settings are saved as `VRV-ANNOUNCER 3`;
 a version 1 file still loads, and its values still at the old defaults move
 to the new ones (spree tiers 3..10 to 10..90, Shutdown 3 to 10, Teamkiller
-and Suicide On); a value the player changed stays.
+and Suicide On); a value the player changed stays. In a version 1 or 2 file a
+key it does not hold reads as the old default, and a Combo 10+ repeat gap of 30
+(the old default) or 120 s (the old maximum) moves to 300; the row now goes to 600.
 Every row with a number has **-100 -50 -10 -5 - + +5 +10 +50 +100** buttons (the
 same in the Killfeed settings): the single - and + use the row's own step, one on a
 count, the eight others add their amount in the number's units, kept inside its range.
@@ -250,7 +256,7 @@ Reset stops owned voices and clears counters/queues. Trace emits at most 200
 decision/playback lines per session/reset, including acceptance reason,
 classification, counters, priority, policy and queue depth.
 
-`Announcer/settings.txt` starts with `VRV-ANNOUNCER 1`. Parsing is transactional;
+`Announcer/settings.txt` starts with `VRV-ANNOUNCER 3`. Parsing is transactional;
 invalid or unsupported versions retain the current settings (mission startup
 falls back to OFF). Writes use a temporary file and atomic replacement.
 Custom uses the same schema. `mapping.txt` is a first-run seed; after settings
@@ -297,4 +303,4 @@ Page reset keeps the other pages. On Events it resets the selected event's
 thresholds and scheduling; its chosen sound, text and volume belong to Sounds
 and remain intact. Sounds resets only that selected event's mapping/volume/text
 from the local default mapping. Global reset restores all defaults with Master
-OFF. Source audio and the saved Custom preset file are not deleted.
+ON. Source audio and the saved Custom preset file are not deleted.

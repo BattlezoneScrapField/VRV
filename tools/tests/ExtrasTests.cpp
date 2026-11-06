@@ -33,7 +33,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	Check(kSWITCH_COUNT == 6, "BZ1 User Interface, Less Sound, Blackout Background, Basic Cursor, the group icons, Horizontal Gauge");
+	Check(kSWITCH_COUNT == 7, "BZ1 User Interface, Less Sound, Blackout Background, Basic Cursor, the group icons, Horizontal Gauge, BZ2 Effects");
 	Check(SwitchOf("bzui") == 0, "BZ1 User Interface first on the page");
 	Check(Choices(0) == 3 && !std::strcmp(kSWITCHES[0].choices[1], "On") && !std::strcmp(kSWITCHES[0].choices[2], "Mirrored"), "the HUD's look: the game's own, BZ1 User Interface, Mirrored UI (T-504)");
 	std::set<std::string> names;
@@ -56,14 +56,14 @@ int main(int argc, char **argv)
 	std::string crlf = Text(all);
 	for(size_t at = crlf.find('\n'); at != std::string::npos; at = crlf.find('\n', at + 2)) crlf.insert(at, "\r");
 	Check(Parse(crlf, back) && !std::memcmp(all, back, sizeof(all)), "Windows line ends read too");
-	Check(Text(all) == "VRV-extras 1\nbzui 2\nlesssound 1\nblackout 1\ncursor 1\nicons 3\ngauge 1\n", "the file's text");
+	Check(Text(all) == "VRV-extras 1\nbzui 2\nlesssound 1\nblackout 1\ncursor 1\nicons 3\ngauge 1\nclassicfx 1\n", "the file's text");
 	int none[kSWITCH_COUNT] = {};
 	Check(!Parse("", back) && !std::memcmp(none, back, sizeof(none)), "no file: the game's own");
 	Check(!Parse("VRV-extras 2\nicons 2\n", back) && !std::memcmp(none, back, sizeof(none)), "another file: the game's own");
 	Check(Parse("VRV-extras 1\nicons 2\nnothing 1\ngauge 7\ncursor x\nblackout\n", back) && back[icons] == 2 && back[SwitchOf("gauge")] == 0 && back[SwitchOf("cursor")] == 0 && back[SwitchOf("blackout")] == 0, "one switch read; unknown, out of range and broken lines the game's own");
 	Check(Parse("VRV-extras 1\nicons 1", back) && back[icons] == 1, "the last line without its end");
-	int wild[kSWITCH_COUNT] = { 3, 9, -1, 1, 4, 1 };
-	Check(Text(wild) == "VRV-extras 1\nbzui 0\nlesssound 0\nblackout 0\ncursor 1\nicons 0\ngauge 1\n", "a value outside a switch's choices: the game's own");
+	int wild[kSWITCH_COUNT] = { 3, 9, -1, 1, 4, 1, 2 };
+	Check(Text(wild) == "VRV-extras 1\nbzui 0\nlesssound 0\nblackout 0\ncursor 1\nicons 0\ngauge 1\nclassicfx 0\n", "a value outside a switch's choices: the game's own");
 
 	// VRV's list.
 	std::vector<File> files;

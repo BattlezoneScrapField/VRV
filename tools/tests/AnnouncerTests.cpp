@@ -1,4 +1,5 @@
 #include "Announcer.h"
+#include "AnnouncerOwnerPreset.inc"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -24,7 +25,7 @@ int main(){
      tower=K(9102,3,1,4,false);tower.target=vrv::hitmarker::kBUILDING;Check(!filter.Observe(armed,tower).accepted,"unarmed building remains excluded");
      tower=K(9103,4,1,5,false);tower.target=vrv::hitmarker::kPILOT;tower.armed=true;armed.targets[vrv::hitmarker::kPILOT]=false;Check(!filter.Observe(armed,tower).accepted,"armed AI pilot still follows explicit pilot switch");
      Number(armed,"armedCombat",0,true);tower=K(9104,5,1,6,false);tower.target=vrv::hitmarker::kSERVICE;tower.armed=true;Check(!filter.Observe(armed,tower).accepted,"structural class-only policy remains configurable");}
-    Config c;Tracker t;
+    Config c=Preset(0);Tracker t;
     Check(!t.Observe(c,K(1,0)).accepted && t.actors.empty(),"default off, no counters");
     c.enabled=true;
     Check(t.Observe(c,K(1,0)).accepted && Has(t,FirstBlood),"confirmed first blood");
@@ -48,14 +49,14 @@ int main(){
     {Config x=Preset(1);x.enabled=true;x.aiTargets=true;x.targets[vrv::hitmarker::kEXTRACTOR]=false;
      Tracker tx;auto k=K(90,1,1,2,false);k.target=vrv::hitmarker::kEXTRACTOR;Check(!tx.Observe(x,k).accepted,"Extractor kills follow their own switch");
      Config back;Check(Load(Save(x),back)&&back.targets[vrv::hitmarker::kEXTRACTOR]==x.targets[vrv::hitmarker::kEXTRACTOR],"Extractor target survives a round trip");}
-    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=9;++i)t.Observe(c,K(i,i*4,1,100+i));
+    c=Preset(0);c.enabled=true;t.Reset();for(int i=1;i<=9;++i)t.Observe(c,K(i,i*4,1,100+i));
     auto death=K(50,40,2,1);death.killer.local=false;death.killer.friendly=false;c.otherHumans=true;
     Check(t.Observe(c,death).accepted && !Has(t,Shutdown),"a nine-kill run is no spree, so its end is no Shutdown");
     t.Reset();for(int i=1;i<=10;++i)t.Observe(c,K(i,i*4,1,100+i));death.lifetime=51;
     Check(t.Observe(c,death).accepted && Has(t,Shutdown),"shutdown uses victim pre-death spree");
     Check(t.actors[1].spree==0,"human death resets actor across respawn");
     Check(t.Observe(c,K(52,44)).accepted && Has(t,Revenge),"verified revenge pair");
-    c=Config();c.enabled=true;t.Reset();
+    c=Preset(0);c.enabled=true;t.Reset();
     for(int i=1;i<=3;++i)t.Observe(c,K(i,i));
     Check(Has(t,Domination),"pair domination threshold");
     c.rules[Double].threshold=4;t.Reset();for(int i=1;i<=4;++i)t.Observe(c,K(i,i));Check(Has(t,Double),"editable thresholds used");
@@ -66,7 +67,7 @@ int main(){
     Check(!Load("VRV-ANNOUNCER 1\ndouble.text=bad\"injection",copy),"config text injection rejected");
     Check(SafeSound("voice_1.wav")&&!SafeSound("C:\\voice.wav")&&!SafeSound("voice.ogg"),"cache filename admission");
     for(int i=0;i<3;++i)Check(!Preset(i).enabled,"all templates default off");
-    c=Config();c.enabled=true;c.ordered=false;c.suppressLower=false;Arbiter a;Pending p;bool stop=false;
+    c=Preset(0);c.enabled=true;c.ordered=false;c.suppressLower=false;Arbiter a;Pending p;bool stop=false;
     a.Push(c,{Double,1,0,0,20});a.Push(c,{Ultra,1,0,0,80});
     Check(a.Next(c,0,false,p,stop)&&p.event==Ultra,"highest priority wins same tick");
     Check(!a.Next(c,1,false,p,stop),"global minimum gap");
@@ -81,19 +82,19 @@ int main(){
     c.suppressLower=false;c.capacity=2;a.Reset();a.Push(c,{Double,1,0,0,20});a.Push(c,{Triple,1,0,0,30});a.Push(c,{Ultra,1,0,0,80});Check(a.queue.size()==2,"queue capacity under burst");
     a.Reset();c.rules[Double].cooldown=10;a.Push(c,{Double,1,0,0,20});a.Next(c,0,false,p,stop);a.Push(c,{Double,1,2,2,20});Check(!a.Next(c,2,false,p,stop),"per event cooldown");
     Tracker preview;preview.Observe(c,K(100,0));Check(t.actors[1].spree==4,"preview state isolated");
-    c=Config();c.enabled=true;c.ordered=false;t.Reset();auto remote=K(1,0);remote.killer.local=false;remote.killer.friendly=false;
+    c=Preset(0);c.enabled=true;c.ordered=false;t.Reset();auto remote=K(1,0);remote.killer.local=false;remote.killer.friendly=false;
     Check(!t.Observe(c,remote).accepted,"unheard remote source filtered");
     t.Observe(c,K(2,1));Check(!Has(t,FirstBlood),"unheard earlier match kill consumes first blood");
     c.policy=Drop;a.Reset();a.Push(c,{Double,1,0,0,20});Check(!a.Next(c,0,true,p,stop)&&a.queue.empty(),"drop policy never stores a busy voice for later");
     // T-649: the spree runs from 10 kills (combo 3+ voice) to 90+ (combo 10+).
     {const int tiers[]={10,20,30,40,50,60,75,90};Config fresh;
      for(int e=Combo3;e<=Combo10;++e)Check(fresh.rules[e].threshold==tiers[e-Combo3],"default spree tiers are 10, 20 .. 60, 75 and 90 kills");
-     c=Config();c.enabled=true;t.Reset();int heard=0;
+     c=Preset(0);c.enabled=true;t.Reset();int heard=0;
      for(int i=1;i<=92;++i){t.Observe(c,K(i,i*4,1,100+i));
          for(int e=Combo3;e<=Combo10;++e)if(Has(t,static_cast<Event>(e))){++heard;Check(i==tiers[e-Combo3] || (e==Combo10 && i>90),"each spree tier speaks at its kill count");}}
      Check(heard==10,"eight spree tiers plus the repeating 90+ on kills 91 and 92");
      t.Reset();for(int i=1;i<=9;++i)t.Observe(c,K(i,i*4,1,100+i));Check(t.actors[1].spree==9,"spree counter counts kills without dying");}
-    c=Config();c.enabled=true;t.Reset();for(int i=1;i<=10;++i)t.Observe(c,K(i,i));
+    c=Preset(0);c.enabled=true;t.Reset();for(int i=1;i<=10;++i)t.Observe(c,K(i,i));
     c.idle=5;t.Observe(c,K(11,20));Check(t.actors[1].spree==1,"optional idle reset");
     auto moved=K(12,21);moved.killer.team=3;t.Observe(c,moved);Check(t.actors[1].spree==1,"optional team change reset");
     c.resetOnTeam=false;moved=K(13,22);moved.killer.team=4;t.Observe(c,moved);Check(t.actors[1].spree==2,"team reset can be disabled");
@@ -109,7 +110,7 @@ int main(){
      Config fresh;Check(fresh.rules[Double].threshold==2 && fresh.rules[Ultra].threshold==5,"multi-kill is 2 to 5 kills");
      Check(fresh.rules[Teamkill].enabled && fresh.rules[Suicide].enabled && !fresh.rules[Death].enabled,"Teamkiller and Suicide are On by default");
      Check(std::string(EventLabels[Teamkill])=="Teamkiller","the team kill event is called Teamkiller");}
-    {Config d;d.enabled=true;Tracker tk;auto tkill=K(7000,1);tkill.allied=true;tkill.hostile=false;tk.Observe(d,tkill);
+    {Config d=Preset(0);d.enabled=true;Tracker tk;auto tkill=K(7000,1);tkill.allied=true;tkill.hostile=false;tk.Observe(d,tkill);
      Check(Has(tk,Teamkill),"a team kill speaks with default settings");
      auto self=K(7001,2,1,1);self.victim.local=true;self.suicide=true;tk.Observe(d,self);Check(Has(tk,Suicide),"a suicide speaks with default settings");}
     // Version 1 settings: old default tiers and Shutdown move, custom ones stay.
@@ -119,7 +120,7 @@ int main(){
      Check(old.rules[Combo3].threshold==10 && old.rules[Combo10].threshold==90 && old.rules[Combo7].threshold==33,"old default tiers move to 10..90; a changed tier is kept");
      Check(old.rules[Shutdown].threshold==10,"old default Shutdown moves to a 10-kill spree");
      Check(old.rules[Teamkill].enabled && old.rules[Suicide].enabled,"version 1 Teamkill and Suicide Off (the old default) turn On");
-     const std::string saved2=Save(old);Check(saved2.rfind("VRV-ANNOUNCER 2\n",0)==0 && saved2.find("godlike")==std::string::npos && saved2.find("monster")==std::string::npos,"settings save as version 2 without the removed events");
+     const std::string saved2=Save(old);Check(saved2.rfind("VRV-ANNOUNCER 3\n",0)==0 && saved2.find("godlike")==std::string::npos && saved2.find("monster")==std::string::npos,"settings save as version 3 without the removed events");
      Config off=old;off.rules[Teamkill].enabled=false;Config back;Check(Load(Save(off),back) && !back.rules[Teamkill].enabled,"a version 2 Teamkiller Off stays Off");
      Check(Load(Save(old),back) && back.rules[Combo7].threshold==33 && back.rules[Combo3].threshold==10,"version 2 tiers load as saved");
      Config v2;Check(Load("VRV-ANNOUNCER 2\ncombo3.threshold=3\n",v2) && v2.rules[Combo3].threshold==3,"a version 2 tier of 3 is the player's choice, not migrated");}
@@ -139,7 +140,7 @@ int main(){
     Check(a.queue.empty(),"invalid source times, reversed delays and priorities cannot enter the scheduler");
     a.Push(c,{Double,1,0,0,50});const auto depth=a.queue.size();
     Check(!a.Next(c,std::numeric_limits<double>::quiet_NaN(),false,p,stop)&&a.queue.size()==depth,"invalid playback clock cannot mutate queued events");
-    Config rosterConfig;ShipRoster roster;
+    Config rosterConfig=Preset(0);ShipRoster roster;
     Actor local={1,true,true,true,1};roster.Register(local,101,true);
     for(int id=2;id<=6;++id)roster.Register({static_cast<uint64_t>(id),true,false,false,2},100+id,true);
     for(int id=2;id<=6;++id) {
@@ -164,8 +165,8 @@ int main(){
     Check(alone.Destroy(rosterConfig,enemy,friendB,108,true).empty(),"configurable minimum four suppresses a three-human team");
     Actor friendC={9,true,false,true,1};alone.Register(friendC,109,true);
     Check(alone.Destroy(rosterConfig,enemy,friendC,109,true)==std::vector<Event>{LastAlive},"configured four-human roster qualifies at last ship");
-    c=Config();c.enabled=true;t.Reset();auto snipe=K(900,1);snipe.sniped=true;t.Observe(c,snipe);Check(Has(t,Sniped),"actual snipe emits its own folder event");
-    c=Config();c.enabled=true;c.gap=0;a.Reset();
+    c=Preset(0);c.enabled=true;t.Reset();auto snipe=K(900,1);snipe.sniped=true;t.Observe(c,snipe);Check(Has(t,Sniped),"actual snipe emits its own folder event");
+    c=Preset(0);c.enabled=true;c.gap=0;a.Reset();
     for(int n=1;n<=3;++n){auto s=K(960+n,n*0.5,1,20+n);s.sniped=true;t.Reset();t.Observe(c,s);
         for(const auto&event:t.generated)if(event.event==Sniped)a.Push(c,event);}
     Check(a.queue.size()==3,"every snipe keeps its own line inside the identical gap");
@@ -173,7 +174,7 @@ int main(){
     for(int n=0;n<3;++n)Check(a.Next(c,30+n*3,false,sn,snStop) && sn.event==Sniped,"queued snipes outlive maxWait and all play in order");
     t.Reset();for(int n=1;n<=90;++n){t.Observe(c,K(1000+n,n*4));for(int e=Combo3;e<=Combo10;++e)if(n==c.rules[e].threshold)Check(Has(t,static_cast<Event>(e)),"folder combo tiers count ship-independent spree, outside the multi window");}
     Check(Load("VRV-ANNOUNCER 1\ndouble.sound=@2_doublekill\n",copy) && copy.rules[Double].sound=="@2_doublekill","folder selection persists without accepting a path");
-    c=Config();c.enabled=true;c.gap=0;c.maxWait=0.1;c.capacity=8;a.Reset();t.Reset();
+    c=Preset(0);c.enabled=true;c.gap=0;c.maxWait=0.1;c.capacity=8;a.Reset();t.Reset();
     for(int e=Combo3;e<=Combo5;++e)c.rules[e].threshold=3+(e-Combo3); // spree tiers moved down to meet the multi-kill
     for(int n=1;n<=5;++n){t.Observe(c,K(2000+n,1+n*0.1));for(const auto&event:t.generated)if(event.event==FirstBlood || event.event>=Double&&event.event<=Ultra || event.event>=Combo3&&event.event<=Combo5)a.Push(c,event);}
     Check(a.queue.size()==8,"five quick kills retain First Blood, every multi tier and all three spree milestones");
@@ -182,20 +183,20 @@ int main(){
     c.policy=Interrupt;c.overlap=true;a.Reset();a.Push(c,{FirstBlood,1,0,0,1});Check(a.Next(c,0,false,p,stop),"First Blood starts before rising kill tiers");
     a.Push(c,{Double,1,0,0,100});Check(!a.Next(c,1,true,p,stop) && !stop,"Double cannot interrupt First Blood even with overlap or Interrupt enabled");
     Check(a.Next(c,2,false,p,stop) && p.event==Double,"Double remains queued until the current voice finishes");
-    c=Config();c.gap=0;c.rules[Double].delay=4;a.Reset();a.Push(c,{Double,1,0,4,70});a.Push(c,{Triple,1,1,1,74});a.Push(c,{Combo3,1,1,1,99});
+    c=Preset(0);c.gap=0;c.rules[Double].delay=4;a.Reset();a.Push(c,{Double,1,0,4,70});a.Push(c,{Triple,1,1,1,74});a.Push(c,{Combo3,1,1,1,99});
     Check(!a.Next(c,2,false,p,stop),"delayed earlier multi tier cannot be overtaken by Triple or spree");
     Check(a.Next(c,4,false,p,stop) && p.event==Double,"earlier delayed multi tier eventually plays first");
-    for(int policy:{Replace,Drop}){c=Config();c.policy=policy;c.gap=2;a.Reset();a.Push(c,{FirstBlood,1,0,0,40});a.Push(c,{Double,1,1,1,70});a.Push(c,{Triple,1,2,2,74});
+    for(int policy:{Replace,Drop}){c=Preset(0);c.policy=policy;c.gap=2;a.Reset();a.Push(c,{FirstBlood,1,0,0,40});a.Push(c,{Double,1,1,1,70});a.Push(c,{Triple,1,2,2,74});
         Check(a.queue.size()==3,"ordered milestones survive Replace and Drop policies");
         if(policy==Drop){Check(!a.Next(c,2,true,p,stop) && a.queue.size()==3,"busy Drop keeps protected milestone sequence");}}
-    c=Config();c.gap=0;a.Reset();a.Push(c,{Double,1,0,0,70});a.Push(c,{Double,1,4,4,70});a.Push(c,{Double,1,4,4,70});
+    c=Preset(0);c.gap=0;a.Reset();a.Push(c,{Double,1,0,0,70});a.Push(c,{Double,1,4,4,70});a.Push(c,{Double,1,4,4,70});
     Check(a.queue.size()==2,"separate Double achievements remain separate while duplicate evidence is ignored");
-    c=Config();c.gap=0;c.repeatGap=0;c.rules[Combo10].cooldown=0;a.Reset();
+    c=Preset(0);c.gap=0;c.repeatGap=0;c.rules[Combo10].cooldown=0;a.Reset();
     a.Push(c,{Combo10,1,0,0,70});a.Push(c,{Combo10,1,1,1,70});Check(a.queue.size()==1,"repeated top-spree kills cannot stockpile identical pending lines");
     Check(a.Next(c,2,false,p,stop) && p.event==Combo10,"top-spree initial voice starts");
     a.Push(c,{Combo10,1,31.999,31.999,70});Check(a.queue.empty(),"top-spree repeat is suppressed until thirty seconds after actual playback");
     a.Push(c,{Combo10,1,32,32,70});Check(a.Next(c,32,false,p,stop),"a fresh kill at the thirty-second boundary can repeat top spree");
-    c=Config();c.enabled=true;t.Reset();for(int n=1;n<=92;++n)t.Observe(c,K(3000+n,n*4));Check(Has(t,Combo10),"combo10 repeats on every subsequent qualifying kill independently of voice cooldown");
+    c=Preset(0);c.enabled=true;t.Reset();for(int n=1;n<=92;++n)t.Observe(c,K(3000+n,n*4));Check(Has(t,Combo10),"combo10 repeats on every subsequent qualifying kill independently of voice cooldown");
     c.rules[Combo10].repeat=false;t.Reset();for(int n=1;n<=92;++n)t.Observe(c,K(4000+n,n*4));Check(Has(t,Combo10),"legacy repeat=0 cannot mute top-spree repetition");
     Config orderedLoaded;Check(Load("VRV-ANNOUNCER 1\nenabled=1\n",orderedLoaded) && orderedLoaded.ordered,"old settings receive protected spoken order by default");
     // SRC-567: Humiliation when the local pilot is shot down by another
@@ -203,7 +204,7 @@ int main(){
     {const auto mine=[](uint64_t life,double at){Kill k=K(life,at,7,1);k.victim.local=true;k.victim.friendly=true;k.victim.team=1;
          k.killer.local=false;k.killer.friendly=false;k.killer.team=2;return k;};
      Check(orderedLoaded.rules[Humiliation].enabled && std::string(Names[Humiliation])=="humiliation" && std::string(EventLabels[Humiliation])=="Humiliation","old settings receive an enabled Humiliation event");
-     Config h;h.enabled=true;Tracker th;double at=0;
+     Config h=Preset(0);h.enabled=true;Tracker th;double at=0;
      Check(th.Humiliated(h,mine(5000,at+=10)),"local pilot killed by an enemy human player is Humiliation");
      Check(!th.Humiliated(h,mine(5000,at+1)),"a repeated callback for the same loss speaks once");
      auto lava=mine(5001,at+=10);lava.killer=Actor();lava.hostile=false;
@@ -229,5 +230,42 @@ int main(){
      Check(ah.queue.size()==1 && ah.queue[0].event==Humiliation,"same-instant Death coalesces into the higher Humiliation line");
      Config back;h.rules[Humiliation].priority=77;h.rules[Humiliation].sound="@lose";
      Check(Load(Save(h),back) && back.rules[Humiliation].priority==77 && back.rules[Humiliation].sound=="@lose","Humiliation rule survives a settings round trip");}
+    // T-670: the defaults are the owner's saved Custom preset, with the gap they asked for.
+    {
+     Config fresh;
+     Check(fresh.enabled,"the announcer is on by default");
+     Check(fresh.rules[Combo10].cooldown==300 && VoiceCooldown(fresh,Combo10)==300,"Combo 10+ repeats at most every 5 minutes by default");
+     Config owner;Check(Load(kOWNER_PRESET,owner),"the owner's preset loads");
+     Check(owner.rules[Combo10].cooldown==300,"the owner's saved 120 moves to the new gap");
+     // Their voices are their local folders, not a default: without them the two match.
+     Config voiceless=owner;for(auto &rule:voiceless.rules)rule.sound.clear();
+     Check(Save(voiceless)==Save(fresh),"the defaults are the owner's preset, key by key");
+     // Saved gaps.
+     const auto gapOf=[](const std::string &text,double &out){Config l;const bool ok=Load(text,l);out=l.rules[Combo10].cooldown;return ok;};
+     double gap=0;
+     Check(gapOf("VRV-ANNOUNCER 2\ncombo10.cooldown=30\n",gap) && gap==300,"a version 2 gap of 30, the old default, moves");
+     Check(gapOf("VRV-ANNOUNCER 2\ncombo10.cooldown=120\n",gap) && gap==300,"a version 2 gap of 120, the old maximum, moves");
+     Check(gapOf("VRV-ANNOUNCER 2\ncombo10.cooldown=75\n",gap) && gap==75,"a version 2 gap between them is the player's choice");
+     Check(gapOf("VRV-ANNOUNCER 1\ncombo10.cooldown=90\n",gap) && gap==90,"a version 1 gap between them too");
+     Check(gapOf("VRV-ANNOUNCER 3\ncombo10.cooldown=120\n",gap) && gap==120,"a version 3 gap of 120 is the player's choice");
+     Check(gapOf("VRV-ANNOUNCER 3\ncombo10.cooldown=30\n",gap) && gap==30,"a version 3 gap of 30 too");
+     Check(gapOf("VRV-ANNOUNCER 3\ncombo10.cooldown=600\n",gap) && gap==600,"the row goes to 10 minutes");
+     Check(gapOf("VRV-ANNOUNCER 3\ncombo10.cooldown=9000\n",gap) && gap==kMAX_COOLDOWN,"and stops there");
+     Check(gapOf("VRV-ANNOUNCER 3\ncombo10.cooldown=1\n",gap) && gap==kCOMBO10_MIN_GAP,"Combo 10+ never repeats faster than 30 s");
+     Config tripled=fresh;tripled.rules[Combo10].cooldown=210;Config tripledBack;
+     Check(Load(Save(tripled),tripledBack) && tripledBack.rules[Combo10].cooldown==210 && VoiceCooldown(tripledBack,Combo10)==210,"a gap over the old maximum survives saving");
+     // An older file holds what it holds: a key it does not hold is the default of its day.
+     Config oldFile;Check(Load("VRV-ANNOUNCER 2\nvolume=40\n",oldFile),"a sparse version 2 file loads");
+     Check(!oldFile.enabled && !oldFile.aiTargets && !oldFile.humanShips && !oldFile.ownedTargets && oldFile.targets[vrv::hitmarker::kPILOT] && !oldFile.targets[vrv::hitmarker::kSERVICE],"a key it does not hold reads as it did: a saved file does not turn on");
+     Check(oldFile.volume==40,"and what it holds stays");
+     Config enabledOff;Check(Load("VRV-ANNOUNCER 3\nenabled=0\n",enabledOff) && !enabledOff.enabled && enabledOff.aiTargets,"a player's Master Off stays off");
+     // The templates are what they were.
+     for(int i=0;i<3;++i){const Config tmpl=Preset(i);
+         Check(!tmpl.enabled && tmpl.volume==70 && tmpl.preset==i && !tmpl.humanShips && tmpl.ownedTargets==(i==2),"a template keeps its filters and starts off");
+         Check(tmpl.targets[vrv::hitmarker::kCOMBAT],"every template counts combat craft");}
+     Check(!Preset(0).aiTargets && !Preset(0).targets[vrv::hitmarker::kSERVICE] && Preset(0).targets[vrv::hitmarker::kPILOT],"Competitive PvP: human targets, combat and pilots");
+     Check(Preset(1).aiTargets && Preset(1).targets[vrv::hitmarker::kPILOT] && Preset(1).trace,"Solo testing: AI targets, trace");
+     Check(Preset(2).otherHumans && Preset(2).ai && Preset(2).ownedAI && Preset(2).targets[vrv::hitmarker::kOTHER],"All events: everything counts");
+    }
     std::printf("PASS Announcer %d checks\n",checks);return 0;
 }

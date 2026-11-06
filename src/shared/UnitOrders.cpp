@@ -509,6 +509,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_CheatKeyDown = false;
 	vrv::editorkey::Reset(m_EditorKey);
 	m_ShieldBack = false;
+	m_GlintsLeft = Shield::kGLINTS_PER_TURN;
 	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
 	m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
@@ -6016,6 +6017,9 @@ void UnitOrders::ShieldShimmer(Handle h, int Points)
 	char cfg[64] = "";
 	if(!GetObjInfo(h, Get_CFG, cfg) || !cfg[0])
 		return;
+	Points = Shield::TakeGlints(m_GlintsLeft, Points);
+	if(Points <= 0)
+		return;
 	const vrv::wreck::Box &box = ClassicWreckBox(cfg);
 	Matrix pose;
 	GetPosition(h, pose);
@@ -6038,6 +6042,10 @@ void UnitOrders::Shields(int TPS)
 	m_VisualShields.clear();
 	const Handle me = GetPlayerHandle();
 	const bool shows = GetCurWorld() == 0;
+	// The room is new here, for this turn's recharges and again after them for
+	// the next turn's hits: never saved, and the same on a machine that joins.
+	if(shows)
+		m_GlintsLeft = Shield::kGLINTS_PER_TURN;
 	for(auto it = m_Shields.begin(); it != m_Shields.end();)
 	{
 		if(!IsAround(it->first))
@@ -6054,6 +6062,8 @@ void UnitOrders::Shields(int TPS)
 		}
 		++it;
 	}
+	if(shows)
+		m_GlintsLeft = Shield::kGLINTS_PER_TURN;
 	if(shows || !IsNetworkOn())
 		ShieldHud();
 }

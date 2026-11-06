@@ -38,6 +38,8 @@ try {
     }
     if($InputHost -and $source.Contains('struct NativeCameraScope {')){
         $signatures+=@('void ApplyViewPreferences(', 'float CameraFrameDt(', 'struct NativeCameraScope {')
+        # T-676: older subjects keep the game's far plane.
+        if($source.Contains('void KeepObjectsInView(')){$signatures+=@('void KeepObjectsInView(')}
         # Helpers must precede the update body in the extracted translation unit.
         $signatures=@($signatures | Where-Object {$_ -ne 'void __fastcall HookedSatelliteUpdate('})+@('void __fastcall HookedSatelliteUpdate(')
     }

@@ -38,7 +38,7 @@ try {
 	}
 	$switches = @($list | Where-Object { $_ -like 'switch *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Name = $p[1]; Choices = [int]$p[2] } })
 	$files = @($list | Where-Object { $_ -like 'file *' } | ForEach-Object { $p = $_.Split(' '); [pscustomobject]@{ Switch = $p[1]; Choice = [int]$p[2]; Game = $p[3]; Item = $p[4]; Size = [long]$p[5] } })
-	Assert ($switches.Count -eq 6 -and $files.Count -gt 0) "the DLL lists its switches and reads VRV's list ($($switches.Count), $($files.Count))."
+	Assert ($switches.Count -eq 7 -and $files.Count -gt 0) "the DLL lists its switches and reads VRV's list ($($switches.Count), $($files.Count))."
 	$listText = [IO.File]::ReadAllText((Join-Path $data 'vrv_extras.txt'))
 	Assert ($files.Count -eq ($listText.Split("`n").Count - 2)) 'the DLL reads every line of VRV''s list.'
 
@@ -60,7 +60,8 @@ try {
 		$seen = @{}
 		for ($c = 1; $c -lt $s.Choices; $c++) {
 			$mine = @($files | Where-Object { $_.Switch -eq $s.Name -and $_.Choice -eq $c })
-			Assert ($mine.Count -gt 0) "$($s.Name) $c has files."
+			# BZ2 Effects (T-663) copies nothing: a mission start projects it (Bz2ClassicHost.cpp).
+			Assert ($mine.Count -gt 0 -or $s.Name -eq 'classicfx') "$($s.Name) $c has files."
 			foreach ($f in $mine) {
 				Assert (-not $seen.ContainsKey("$c $($f.Game.ToLowerInvariant())")) "$($s.Name) $c names $($f.Game) once."
 				$seen["$c $($f.Game.ToLowerInvariant())"] = $true

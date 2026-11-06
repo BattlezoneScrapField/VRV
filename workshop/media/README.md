@@ -12,7 +12,7 @@ folder stay local (`.gitignore`); only this README is tracked.
 | Description banner | hosted image | About 1200 px wide, any height; JPG or PNG under 2 MB | Replace `https://REPLACE-WITH-BANNER-URL` in `workshop\steam\description.*.bbcode` |
 | Screenshots and videos | `.jpg`/`.png`, YouTube links | 16:9, 1920x1080 is ideal | Item page > "Add/edit images & videos", after the first upload |
 
-`docs/assets/vrv-banner.svg` (the GitHub banner) can be a starting point.
+`docs/assets/vrv-banner.png` (the README banner) can be a starting point.
 
 ### Making Mod.dds
 

@@ -11,12 +11,19 @@ try {
     $source=[IO.File]::ReadAllText($CursorSource)
     $lexical=[regex]::Replace($source,'(?s)/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''',
         [Text.RegularExpressions.MatchEvaluator]{param($m)' '*$m.Length})
-    $constants=$source.IndexOf('const wchar_t kCLASS[]')
+    # An OS window over the game throws exclusive fullscreen away (T-689): the arrow is the game's to draw.
+    foreach($banned in @('CreateWindow','SetWindowPos','WS_EX_TOPMOST','RegisterClass')){
+        if($lexical.Contains($banned)){throw "HudCursor.cpp must not use $banned`: a window of its own costs the game exclusive fullscreen"}
+    }
+    foreach($needed in @('PaintOn();','PaintOff();')){
+        if(-not $lexical.Contains($needed)){throw "HudCursor.cpp no longer calls $needed"}
+    }
+    $constants=$source.IndexOf('const size_t kQUEUE')
     $functions=$source.IndexOf('bool GameInFront(')
     if($constants -lt 0 -or $functions -le $constants){throw 'Missing production cursor constants'}
     $body=$source.Substring($constants,$functions-$constants)
     foreach($signature in @('struct Click','struct State','State &Shared(',
-        'bool GameInFront(','bool ClientRect(','void Follow(','LRESULT CALLBACK ArrowProc(',
+        'bool GameInFront(','bool ClientRect(','void DrawArrow(','void __cdecl GuardedArrow(','__declspec(naked) void ArrowPaintThunk(',
         'unsigned ButtonOf(','LRESULT CALLBACK MouseHook(','void MouseOff(','void MouseBack(',
         'bool TakeClick(','bool HeldPointer(','void Stop(')){
         $start=$source.IndexOf($signature)

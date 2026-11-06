@@ -193,6 +193,15 @@ inline void SetNumber(Edit &e, int f, int value)
 	else Number(e, f) = value;
 }
 inline bool Plain(const Edit &e) { return e.family.empty(); }
+// The family row: a role takes the family with its own face; no family is the
+// game's own font, nothing kept (T-694). Settings: on every role at once.
+inline void SetFamily(Edit &e, const std::string &id)
+{
+	if(id.empty()) { e = Edit(); return; }
+	e.family = id;
+	e.face.clear();
+}
+inline void SetFamily(Settings &s, const std::string &id) { for(Edit &e : s.roles) SetFamily(e, id); }
 inline std::string SettingsText(const Settings &s)
 {
 	std::string out = "VRV-fonts 1\r\n";
@@ -608,6 +617,77 @@ inline bool ReprojectFolder(const fs::path &folder, const Roles &roles)
 		changed = changed || !error;
 	}
 	return changed;
+}
+
+// What is in use, in the fewest words: one family on every role says so.
+inline std::string InUseText(const Applied &a)
+{
+	std::string family;
+	bool same = true, any = false;
+	for(int r = 0; r < kROLES; ++r)
+	{
+		const std::string name = a.roles.on[r] ? a.labels[r].substr(0, a.labels[r].find(" / ")) : std::string();
+		if(r && name != family) same = false;
+		if(!r) family = name;
+		any = any || a.roles.on[r];
+	}
+	if(!any) return "In use: the game's own fonts.";
+	if(same) return "In use: " + family + " on every role.";
+	std::string out = "In use:";
+	bool first = true;
+	for(int r = 0; r < kROLES; ++r)
+	{
+		out += std::string(first ? " " : ", ") + kROLE_INFO[r].label + " " + (a.roles.on[r] ? a.labels[r] : "game's own");
+		first = false;
+	}
+	return out;
+}
+
+// ---- The names a mission can load at any time (T-694) ----
+// The engine opens only names its directory index had when the stream was
+// mounted, then the file as it is at that moment. So every role file's name
+// exists before the mission's stream is mounted, and Apply can fill them in
+// flight. Until then a name holds a valid font of one empty glyph, never read:
+// no role line names a file the manifest does not list (ReadApplied).
+inline std::string EmptyFont()
+{
+	static const unsigned char kBYTES[] = { 'F', 'O', 'N', 'T', 1, 1, 1, 0, ' ', 1, 0, 0, 1, 1, 1, 1, 0 };
+	return std::string(reinterpret_cast<const char *>(kBYTES), sizeof(kBYTES));
+}
+inline bool ReserveNames(const fs::path &folder)
+{
+	std::error_code error;
+	fs::create_directories(folder, error);
+	bool all = !error;
+	const auto reserve = [&](const std::string &name, const std::string &bytes) {
+		const fs::path path = folder / name;
+		if(fs::exists(path, error)) return;
+		std::ofstream out(path, std::ios::binary | std::ios::trunc);
+		all = static_cast<bool>(out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()))) && all;
+	};
+	const std::string font = EmptyFont(), metrics(bitmapfont::MetricsBytes, '\0');
+	for(int r = 0; r < kROLES; ++r)
+		for(int k = 0; k < kSCALES; ++k) { reserve(FileName(r, k, false), font); reserve(FileName(r, k, true), metrics); }
+	return all;
+}
+// The UI scale a role's font file was made for ("<base>_<grid>.bmf"), or
+// Otherwise for any other name.
+inline int ScaleOfFile(const std::string &file, int role, int otherwise)
+{
+	const std::string name = Lower(file);
+	const size_t mark = name.rfind('_'), dot = name.rfind('.');
+	if(mark == std::string::npos || dot == std::string::npos || dot <= mark + 1 || dot - mark - 1 > 3) return otherwise;
+	const std::string digits = name.substr(mark + 1, dot - mark - 1);
+	if(digits.find_first_not_of("0123456789") != std::string::npos) return otherwise;
+	const int steps = std::stoi(digits) - kROLE_INFO[role].base;
+	if(steps < 0 || steps % kROLE_INFO[role].step) return otherwise;
+	const int k = steps / kROLE_INFO[role].step;
+	return k < kSCALES ? k : otherwise;
+}
+// The file a role's font reads at a scale: VRV's, or the game's own base.
+inline std::string FileToLoad(int role, int k, const Edit &e, const std::string &ownBase)
+{
+	return Plain(e) ? ownBase + "_" + std::to_string(Grid(role, k)) + ".bmf" : FileName(role, k, false);
 }
 
 // ---- The preview: rows of text drawn with the faces themselves ----

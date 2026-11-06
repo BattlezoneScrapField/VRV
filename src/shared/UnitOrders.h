@@ -501,6 +501,7 @@ private:
 	// yet, -1: none), whether this mission has their file (-1: not looked
 	// yet). The map itself is last.
 	bool m_ShieldBack;
+	int m_GlintsLeft; // of this turn's Shield::kGLINTS_PER_TURN
 	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetAmmoLit, m_TargetLit, m_TargetFile;
 	Shield::State &ShieldOf(Handle h);
 	Shield::State &VisualShieldOf(Handle h);

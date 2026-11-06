@@ -128,24 +128,60 @@ second (`WeaponChoice.h`, `WeaponChoiceHost.cpp`, T-648). Each hardpoint rates a
 damage per second on the craft's target: its range, its round's flight against
 how the target moves, its scatter, the damage against the target's armour or
 shield class, the hit points left, and how long the ammo above the reserve would
-last. What rates at least a quarter of the best fires too (linked). The team's
+last. What rates at least a quarter of the best fires too (linked). Two hardpoints
+with the same weapon are a pair: they fire together and the ammo rule drops them
+together. A stock `weaponMask` does not limit what rates: it is `00001` on most
+craft, the game's own `SelectWeapon` ignores it, but with `UseSelectWeapon = false`
+it would hold (T-688). Unrated weapons (flares, mines, shields) still follow it, and
+`00000` still means the craft never fires. The team's
 difficulty caps the choice (`AiDispatch::WeaponCap`). This needs
 `UseSelectWeapon = false`, which the AI profile sets; a kind the game made before
 VRV's files were mounted keeps the default and its mask holds for a turn only.
 
 Mortars are never in the mask: the AI would throw them flat, 38 m ahead. The DLL
-lobs them at a target under 6 m/s, from 60 m out to what the pitch control can aim
-at (some 180 m), by the ballistic angle: the control for 3 turns, every 2 s when
-only the mortar reaches, every 4 s otherwise. No lob with the nose more than 3
-degrees off the target, at or below the ammo reserve, with one of its own within
-30 m of the target, or when the round would not pay for its ammo (a blast of 5 on
-small heavy armour far away).
+lobs them at a target under 6 m/s, from 60 m out to 189 m, by the ballistic angle:
+the control for 3 turns, every 2 s when only the mortar reaches, every 4 s otherwise.
+No lob with the nose more than 3 degrees off the target, at or below the ammo
+reserve, with one of its own within 30 m of the target, when the ground is in the
+way of the arc (`Weapon lob: ... ground in the way`), or when the round would not pay
+for its ammo (a blast of 5 on small heavy armour that moves, far away).
+
+The control only gets a round close. Each round that falls (ordnance class `grenade`)
+is pointed as it leaves, in every world: `EngineApi` calls `AimRound` from the hook at
+0x23b0be, it solves the low arc from the round's own place and speed to where the
+target will be by then, with the map's gravity (12.5 unless `[World] Gravity` says
+otherwise), and writes velocity and pose. It keeps nothing, so a joining player gets
+the same. A round stays as thrown when it would have to turn more than 25 degrees, on
+the player's craft, on a person, on a deployed craft (artillery aims with its turret)
+and on a target that is no enemy. On a craft the aim is its middle. On a building it
+is 2 m above its position, so that the round meets it on the way down whatever its
+shape. Not by the floor: `TerrainFindFloor` and `TerrainGetHeightAndNormal` read the
+building's collision mesh (9 m up on a Scion extractor), and rounds aimed there flew
+36 m past it from 80 m. For the same reason the path check stops 30 m short of a
+building. `Weapon aim:` lists the first 60.
+
+Measured in the lab, each row 8 s (T-668): a standing scout took a direct hit (400 and
+the blast of 100) from every round from 70 to 180 m, 0.0 m across. A tank held with its
+nose on a building put 54 of 54 rounds into it (300 and the blast of 5), landing 2.8 to
+7.9 m before its middle: a Scion extractor 14 of 14 from 79 to 139 m, an ISDF extractor
+22 of 22 from 81 to 170 m, a recycler 18 of 18 from 84 to 144 m. Held further out (168 m
+on the Scion extractor, 174 m on the recycler, 185 m on the ISDF one) no round left: it
+does not miss there, it does not lob. Why is not measured; a scout at 180 m is lobbed, and
+a held tank wants to drive on to a far building and looks away (T-648), which the 3 degree
+gate on the nose would refuse. A tank that drives itself lobbed on the recycler from 65 to
+145 m. A target swinging at 2 to 5 m/s took 3 direct hits in 24 rounds from 100 to 180 m,
+the rest within the blast. With `SetGravity(8)` every round still hit (velocity -0.4 a
+turn). Before, past 100 m, a scout took the blast alone, and a lob with the nose still
+rising fell 30 m short of the extractor for 4. Not measured: a hilly map, other mortars
+and tanks, rounds in the other worlds of a network game.
 
 `Weapon choice:` and `Weapon lob:` in VRV.log list the first 60 of each. The lab is
 `VRV_SCENARIO=weaponlab` and `weapons` on the flat `vrv_new_blank.bzn`, with the
 tank `ivtank_vsr`: that map's `player` kind derives from `ivtank`, made before the
 mount. A tank held in place at long range wants to drive and does not aim: use a
-row with a negative distance there.
+row with a negative distance there. On a building the lab turns a held tank's nose
+onto it each turn. A building stands up to 15 m off the lab's line.
+`.saipen/evidence/T-668/lab.ps1` runs it, `-Off` leaves the rounds as thrown.
 
 ## Network games and saves
 

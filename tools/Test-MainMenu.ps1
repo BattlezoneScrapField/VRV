@@ -107,11 +107,6 @@ try {
 		}
 		foreach ($m in [regex]::Matches($all, '(?:Activate|Deactivate|FadeIn|FadeOut)\("\|([^".]+)((?:\.[^".]+)*)"')) {
 			$root = $m.Groups[1].Value
-			# The menu keys' roots (VrvKbNav, VrvKbPress, VrvKbCur, VrvKbList) are
-			# made per page and layout, a child only where the key leads somewhere,
-			# so a key press may poke a child that is not there (the shell ignores
-			# it). Test-ShellKeys.ps1 checks them.
-			if ($root -like 'VrvKb*') { continue }
 			if (-not $roots.ContainsKey($root) -and ($stock -notcontains $root) -and $root -ne 'ShellMain') { $errors.Add("target |$root is not defined") }
 			elseif ($m.Groups[2].Value -and $roots.ContainsKey($root) -and -not $paths.ContainsKey($root + $m.Groups[2].Value)) { $errors.Add("target |$root$($m.Groups[2].Value) is not defined") }
 		}

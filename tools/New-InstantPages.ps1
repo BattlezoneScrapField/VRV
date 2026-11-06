@@ -1026,6 +1026,7 @@ $ExtrasCards = @(
 	[pscustomobject]@{ Page = 1; Key = 'no_chat_stats'; Name = 'NO CHAT&STATS'; Line = 'no chat box, no scoreboard'; Var = 'vrv.boxes.stats'; Off = 1; On = 0; Also = 'vrv.boxes.objective 0' }
 	[pscustomobject]@{ Page = 1; Key = 'crosshair'; Name = 'Crosshair Reticles'; Line = '24 reticle mods, pack 0.6'; Open = 'opencrosshair'; Button = 'Crosshair >>' }
 	[pscustomobject]@{ Page = 1; Key = 'maps'; Name = 'Vacuum Map Pack'; Line = "vacuum34's 10 maps"; Where = 'in Instant Action and MPI' }
+	[pscustomobject]@{ Page = 1; Key = 'bz2_effects'; Name = 'BZ2 Effects'; Line = "BZ2's weapon look, from your BZ2"; Var = 'vrv.extras.classicfx'; Off = 0; On = 1 }
 )
 if ($ExtrasPages.Count -ne $ExtrasPageCount) { throw "Extras.h kPAGE_COUNT $ExtrasPageCount, the page has $($ExtrasPages.Count) tabs" }
 foreach ($card in $ExtrasCards) {
@@ -1974,7 +1975,7 @@ function Write-EscapeJet([string]$Path) {
 $Hotkeys = @(
 	@{ Section = 'In a mission'; Keys = @(
 		@{ Key = 'Ctrl+.'; Text = 'Settings / HUD layout; Hotkeys by mode >> explains each view and input context'; Where = 'All Games' },
-		@{ Key = 'Arrows, Enter'; Text = 'HUD panel and main menu pages: pick a button, press it; Backspace resets; PgUp/PgDn'; Where = 'Games, Menu' },
+		@{ Key = 'Arrows, Enter'; Text = 'Every menu and the HUD panel: gold frame, arrows move it, Enter presses; PgUp/PgDn'; Where = 'Games, Menu' },
 		@{ Key = 'WASD, RMB drag'; Text = 'In Satellite: pan camera and wheel zoom; Q/E/F/X/Z/G/T grid (tabs: Ctrl+. > Satellite)'; Where = 'All Games' },
 		@{ Key = 'Shift+LMB'; Text = 'In Satellite: queue waypoint (FPS: Ctrl+Shift+Space; Backspace pops last, X clears)'; Where = 'IA and MPI' },
 		@{ Key = 'Ctrl+1..0'; Text = 'In Satellite: bind control group; 1..0 recalls (double-tap centers) when menu closed'; Where = 'All Games' },
@@ -2257,9 +2258,5 @@ Write-EscapeKeys (Join-Path $EscapeOutDir "vrv_escape_keys.cfg")
 Write-EscapeCrosshair (Join-Path $EscapeOutDir "vrv_escape_crosshair.cfg")
 Write-EscapeExtras (Join-Path $EscapeOutDir "vrv_escape_extras.cfg")
 Write-ShellOptions (Join-Path $OutDir "vrv_shell_options.cfg")
-
-# The menu keys over Instant Action and its second pages (T-658).
-& python -I (Join-Path $PSScriptRoot 'New-ShellKeys.py') pages $OutDir --only 'bzshell_instant.cfg' 'bzshell_instant_xo_*.cfg' | Out-Null
-if ($LASTEXITCODE) { throw "New-ShellKeys.py failed ($LASTEXITCODE)" }
 
 Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

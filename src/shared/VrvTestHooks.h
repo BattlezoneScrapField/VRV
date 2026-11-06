@@ -1653,12 +1653,17 @@ static inline void VrvTestWeaponFx(int Turn, int TPS)
 			return BuildObject(odf, t, Vector(x, TerrainFindFloor(x, z) + 2.0f, z));
 		};
 		// Pairs 7 m apart going away, each five 40 m further on.
+		// VRV_WEAPONFX_OURS / VRV_WEAPONFX_THEIRS: one kind for the whole side
+		// (T-663: ivscout, the minigun's shots).
+		char ours[32] = "", theirs[32] = ""; size_t kindSize = 0;
+		if(getenv_s(&kindSize, ours, sizeof(ours), "VRV_WEAPONFX_OURS") != 0) ours[0] = 0;
+		if(getenv_s(&kindSize, theirs, sizeof(theirs), "VRV_WEAPONFX_THEIRS") != 0) theirs[0] = 0;
 		s_Me = pm;
 		for(int i = 0; i < s_Pairs; ++i)
 		{
 			const float ahead = 30.0f + 7.0f * (i % 5) + 40.0f * (i / 5);
-			s_Ours[i] = Place(kOurs[i % 5], team, ahead, -14.0f);
-			s_Theirs[i] = Place(kTheirs[i % 5], enemy, ahead, 14.0f);
+			s_Ours[i] = Place(ours[0] ? ours : kOurs[i % 5], team, ahead, -14.0f);
+			s_Theirs[i] = Place(theirs[0] ? theirs : kTheirs[i % 5], enemy, ahead, 14.0f);
 			if(s_Ours[i]) GetPosition(s_Ours[i], s_At[2 * i]);
 			if(s_Theirs[i]) GetPosition(s_Theirs[i], s_At[2 * i + 1]);
 		}
@@ -1675,9 +1680,14 @@ static inline void VrvTestWeaponFx(int Turn, int TPS)
 	if(at == 4 * TPS) IFace_ConsoleCmd("vid.framerate");
 	if(at > 3 * TPS && at < 34 * TPS)
 	{
-		// Held in place: each turns to aim but stays where it was built.
+		// Only the player is held. VRV_WEAPONFX_HOLD set: the craft too, each turns to aim but
+		// stays where it was built. Not for looks at the shooting (T-674, measured): nailed down,
+		// a craft whose AI wants to move sits at full throttle and hardly fires (ISDF scouts 0-2
+		// of 30 s), the same craft flying free fire most of the time. The owner saw this twice.
 		SetPosition(me, s_Me); SetVelocity(me, Vector(0.0f, 0.0f, 0.0f));
-		for(int i = 0; i < 2 * s_Pairs; ++i)
+		static int s_Hold = -1;
+		if(s_Hold < 0) { char hold[8] = ""; size_t holdSize = 0; s_Hold = (getenv_s(&holdSize, hold, sizeof(hold), "VRV_WEAPONFX_HOLD") == 0 && holdSize > 1) ? 1 : 0; }
+		for(int i = 0; i < 2 * s_Pairs && s_Hold; ++i)
 		{
 			const Handle h = (i % 2) ? s_Theirs[i / 2] : s_Ours[i / 2];
 			if(!h || !IsAround(h)) continue;
@@ -1695,9 +1705,80 @@ static inline void VrvTestWeaponFx(int Turn, int TPS)
 			(strcat_s(signal, "\\fight.txt") == 0) && (fopen_s(&file, signal, "w") == 0) && file) fclose(file);
 	}
 	if(at > 3 * TPS && at < 34 * TPS && (at % TPS) == 0)
+	{
+		// T-674: who fired in the last second (ammo spent, read before the refill), what
+		// its stick asks for (throttle back or ahead, turning), and its order and target.
+		int fired = 0, firing = 0, ahead = 0, back = 0, turning = 0, counted = 0;
+		static int s_Fired[80] = {};
+		static char s_Story[80][2][40] = {};
+		const int second = (at - 3 * TPS) / TPS;
+		for(int i = 0; i < 2 * s_Pairs; ++i)
+		{
+			const Handle h = (i % 2) ? s_Theirs[i / 2] : s_Ours[i / 2], him = (i % 2) ? s_Ours[i / 2] : s_Theirs[i / 2];
+			if(!h || !IsAround(h)) continue;
+			const long spent = GetMaxAmmo(h) - GetCurAmmo(h);
+			const auto stick = GetControls(h);
+			++counted;
+			if(spent > 0) { ++fired; ++s_Fired[i]; }
+			if(second >= 1 && second < 39)
+			{
+				s_Story[i][0][second - 1] = spent > 0 ? 'F' : '.';
+				s_Story[i][1][second - 1] = stick.braccel > 0.5f ? '+' : (stick.braccel < -0.5f ? '-' : '0');
+			}
+			if(at == 33 * TPS)
+			{
+				char kind[64] = "", weapons[5][64] = {};
+				GetObjInfo(h, Get_CFG, kind);
+				for(int slot = 0; slot < 5; ++slot) GetObjInfo(h, (ObjectInfoType)(Get_Weapon0Config + slot), weapons[slot]);
+				VrvLog("TEST story %2d %s %s mask %d max ammo %ld [%s %s %s %s %s]: %s  %s",
+					i, (i % 2) ? "theirs" : "ours", kind, (int)GetWeaponMask(h), (long)GetMaxAmmo(h), weapons[0], weapons[1], weapons[2], weapons[3], weapons[4], s_Story[i][0], s_Story[i][1]);
+			}
+			if(stick.fire) ++firing;
+			if(stick.braccel > 0.1f) ++ahead;
+			if(stick.braccel < -0.1f) ++back;
+			if(fabsf(stick.steer) > 0.5f) ++turning;
+			// One line a craft every five seconds: the whole story of each.
+			if((at - 3 * TPS) / TPS % 5 == 1)
+			{
+				Vector there(0.0f, 0.0f, 0.0f);
+				if(him && IsAround(him)) GetPosition(him, there);
+				Matrix m;
+				GetPosition(h, m);
+				const float dx = there.x - m.posit.x, dz = there.z - m.posit.z;
+				const float d = sqrtf(dx * dx + dz * dz), flat = sqrtf(m.front.x * m.front.x + m.front.z * m.front.z);
+				const float cosine = (d > 0.01f && flat > 0.01f) ? (m.front.x * dx + m.front.z * dz) / (d * flat) : 1.0f;
+				VrvLog("TEST craft %2d %s: spent %ld, fired in %d s so far, throttle %+.2f steer %+.2f strafe %+.2f fire %d, command %d who %s target %s, cos %+.2f, %.0f m",
+					i, (i % 2) ? "theirs" : "ours", spent, s_Fired[i], stick.braccel, stick.steer, stick.strafe, stick.fire ? 1 : 0,
+					(int)GetCurrentCommand(h), GetCurrentWho(h) == him ? "partner" : (GetCurrentWho(h) ? "other" : "none"),
+					GetTarget(h) == him ? "partner" : (GetTarget(h) ? "other" : "none"), cosine, d);
+			}
+		}
+		VrvLog("TEST firing %d s: %d of %d craft spent ammo, %d with the trigger held, throttle %d ahead %d back, %d turning hard",
+			(at - 3 * TPS) / TPS, fired, counted, firing, ahead, back, turning);
 		for(int i = 0; i < s_Pairs; ++i)
 			for(Handle h : { s_Ours[i], s_Theirs[i] })
 				if(h && IsAround(h)) { SetCurHealth(h, GetMaxHealth(h)); SetCurAmmo(h, GetMaxAmmo(h)); }
+		// T-674: who looks at its enemy and who has turned away, every second.
+		int on = 0, away = 0, craft = 0;
+		float apart = 0.0f;
+		for(int i = 0; i < 2 * s_Pairs; ++i)
+		{
+			const Handle h = (i % 2) ? s_Theirs[i / 2] : s_Ours[i / 2], him = (i % 2) ? s_Ours[i / 2] : s_Theirs[i / 2];
+			if(!h || !him || !IsAround(h) || !IsAround(him)) continue;
+			Matrix m;
+			Vector there;
+			GetPosition(h, m);
+			GetPosition(him, there);
+			const float dx = there.x - m.posit.x, dz = there.z - m.posit.z;
+			const float d = sqrtf(dx * dx + dz * dz), flat = sqrtf(m.front.x * m.front.x + m.front.z * m.front.z);
+			const float cosine = (d > 0.01f && flat > 0.01f) ? (m.front.x * dx + m.front.z * dz) / (d * flat) : 1.0f;
+			++craft;
+			apart += d;
+			if(cosine > 0.866f) ++on;
+			if(cosine < 0.0f) ++away;
+		}
+		VrvLog("TEST facing %d s: %d of %d craft on their enemy, %d turned away, %.0f m apart", (at - 3 * TPS) / TPS, on, craft, away, craft ? apart / craft : 0.0f);
+	}
 	if(at == 34 * TPS)
 	{
 		VrvLog("TEST weaponfx: done");
@@ -1929,10 +2010,44 @@ static inline void VrvTestNoteDamage(Handle victim, Handle owner, float value)
 	if(g_VrvTestDamageKinds < 8) { g_VrvTestDamageValue[g_VrvTestDamageKinds] = value; g_VrvTestDamageCount[g_VrvTestDamageKinds] = 1; ++g_VrvTestDamageKinds; }
 }
 
+// The flight of those rounds (T-668): their own fields, read every turn until
+// they stop changing or turn into another round.
+struct VrvTestRound { const Matrix *m; const Vector *v; Vector from, last, lastV; int id, turns; };
+static VrvTestRound g_VrvTestRound[16] = {};
+static int g_VrvTestRoundCount = 0, g_VrvTestRoundNext = 0;
+
+static inline void VrvTestTrackRounds(Handle victim)
+{
+	Vector s(0.0f, 0.0f, 0.0f);
+	if(victim && IsAround(victim)) GetPosition(victim, s);
+	for(int i = 0; i < g_VrvTestRoundCount; )
+	{
+		VrvTestRound &r = g_VrvTestRound[i];
+		const Vector at = r.m->posit, velocity = *r.v;
+		const float mx = at.x - r.last.x, my = at.y - r.last.y, mz = at.z - r.last.z;
+		const float moved = sqrtf(mx * mx + my * my + mz * mz);
+		if((moved > 0.01f) && (moved < 30.0f))
+		{
+			if(r.id < 3) VrvLog("TEST round %d turn %d at %.3f %.3f %.3f velocity %.3f %.3f %.3f", r.id, r.turns, at.x, at.y, at.z, velocity.x, velocity.y, velocity.z);
+			r.last = at; r.lastV = velocity; ++r.turns;
+			++i;
+			continue;
+		}
+		// Gone: how far from the target, along the line of fire and across it.
+		const float lx = s.x - r.from.x, lz = s.z - r.from.z, line = sqrtf(lx * lx + lz * lz);
+		const float ex = r.last.x - s.x, ez = r.last.z - s.z;
+		const float along = (line > 0.01f) ? (ex * lx + ez * lz) / line : 0.0f, across = (line > 0.01f) ? (ex * lz - ez * lx) / line : 0.0f;
+		VrvLog("TEST round %d gone after %d turns, %.0f m from its start: %.1f m along, %.1f m across the target, %.1f m over its middle, %.1f m over the floor, last velocity %.1f %.1f %.1f",
+			r.id, r.turns, line, along, across, r.last.y - s.y, r.last.y - TerrainFindFloor(r.last.x, r.last.z), r.lastV.x, r.lastV.y, r.lastV.z);
+		g_VrvTestRound[i] = g_VrvTestRound[--g_VrvTestRoundCount];
+	}
+}
+
 // The mortar rounds of the weapon lab's shooter, as they leave it.
 static inline void VrvTestNoteBullet(Handle shooter, const Matrix &m, const Vector &v, const char *odf)
 {
 	if(!shooter || (shooter != g_VrvTestDamageOwner) || !odf || !strstr(odf, "mortar")) return;
+	if(g_VrvTestRoundCount < 16) { VrvTestRound r = { &m, &v, m.posit, m.posit, v, g_VrvTestRoundNext++, 0 }; g_VrvTestRound[g_VrvTestRoundCount++] = r; }
 	const float along = sqrtf(v.x * v.x + v.z * v.z), speed = sqrtf(along * along + v.y * v.y);
 	const Vector front = GetFront(shooter), moving = GetVelocity(shooter);
 	VrvLog("TEST weaponlab: round %s speed %.1f, up %.1f deg, from %.1f m over the ground, shooter's nose %.1f deg, moving %.1f m/s", odf, speed,
@@ -2017,6 +2132,8 @@ static inline void VrvTestWeaponLab(int Turn, int TPS)
 			part = strchr(part, ';');
 			if(part) ++part;
 		}
+		char pull[16] = "";
+		if((getenv_s(&size, pull, sizeof(pull), "VRV_WEAPON_LAB_GRAVITY") == 0) && pull[0]) { SetGravity((float)atof(pull)); VrvLog("TEST weaponlab: gravity %.2f", Vrv185GetGravity()); }
 		// In view: S 110 m ahead of the player, T's line of fire across the view.
 		Matrix pm;
 		GetPosition(me, pm);
@@ -2044,6 +2161,7 @@ static inline void VrvTestWeaponLab(int Turn, int TPS)
 		g_VrvTestDamageOwner = s_T;
 		VrvLog("TEST weaponlab: site %.0f %.0f, T %d, S %d %s, %s, TPS %d, %d rows", s_Site.x, s_Site.z, s_T, s_S, aim, forced ? "forced masks" : "the DLL's choice", TPS, s_Count);
 	}
+	VrvTestTrackRounds(s_S);
 	if((at <= 3 * TPS) || !s_T || !s_S || !IsAround(s_T) || !IsAround(s_S)) return;
 	const int stage = (at - 3 * TPS - 1) / length, in = (at - 3 * TPS - 1) % length;
 	if(stage >= s_Count)
@@ -2068,6 +2186,20 @@ static inline void VrvTestWeaponLab(int Turn, int TPS)
 		if(row.control != -1000) sprintf_s(control, "%d", row.control);
 		_putenv_s("VRV_LOB_CONTROL", control);
 	}
+	// A held tank wants to drive to a far building and looks away: its nose stays on it.
+	// Turns T's nose flat onto S, a building's place being off the line.
+	const auto FaceS = [&]() {
+		Matrix facing;
+		Vector at;
+		GetPosition(s_T, facing);
+		GetPosition(s_S, at);
+		const float fx = at.x - facing.posit.x, fz = at.z - facing.posit.z, fl = sqrtf(fx * fx + fz * fz);
+		if(fl < 0.01f) return;
+		facing.front = Vector(fx / fl, 0.0f, fz / fl);
+		facing.up = Vector(0.0f, 1.0f, 0.0f);
+		facing.right = Vector(fz / fl, 0.0f, -fx / fl);
+		SetPosition(s_T, facing);
+	};
 	// S swings on a line across T's fire, T stays where the row puts it. The
 	// first second of a row settles the aim and is not counted.
 	const float w = 2.0f * 3.14159265f / 10.0f, time = (float)in / (float)TPS;
@@ -2082,11 +2214,12 @@ static inline void VrvTestWeaponLab(int Turn, int TPS)
 		const float x = s_Site.x + across.x * side, z = s_Site.z + across.z * side;
 		Goto(s_S, Vector(x, TerrainFindFloor(x, z), z), 1);
 	}
-	// A negative distance: T starts there and drives as it likes.
+	// A negative distance: T starts there, its nose on S, and drives as it likes.
 	if((row.distance > 0.0f) || (in == 0))
 	{
 		const float back = fabsf(row.distance);
 		Put(s_T, Vector(s_Site.x - s_Along.x * back, 0.0f, s_Site.z - s_Along.z * back), Vector(0.0f, 0.0f, 0.0f));
+		if(((row.distance < 0.0f) && (in == 0)) || ((row.distance > 0.0f) && IsBuilding(s_S))) FaceS();
 	}
 	if(forced && row.mask) SetWeaponMask(s_T, row.mask);
 	const long ammo = GetCurAmmo(s_T);

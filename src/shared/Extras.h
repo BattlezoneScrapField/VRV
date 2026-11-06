@@ -33,6 +33,7 @@ static const Switch kSWITCHES[] = {
 	{ "cursor", "Basic Cursor: a plain arrow, no animation", { "Off", "On" } },
 	{ "icons", "Group icons (F1-F10)", { "Game's own", "Grey", "Old", "Old Grey" } },
 	{ "gauge", "Horizontal Gauge: hull and ammo in a bar at the bottom", { "Off", "On" } },
+	{ "classicfx", "BZ2 Effects: Battlezone II's own weapon look, from the player's own BZ2", { "Off", "On" } },
 };
 static const int kSWITCH_COUNT = static_cast<int>(sizeof(kSWITCHES) / sizeof(kSWITCHES[0]));
 static inline int SwitchOf(const char *name)

@@ -7,7 +7,8 @@
 // takes, a pack of enemies draws the blast weapons, and the ammo lasts instead
 // of going in a few shots. Hardpoints that rate alike fire together (linked).
 // The AI throws a mortar flat, some 40 m ahead whatever the target: the DLL
-// lobs it itself at a target that as good as stands, by the ballistic angle.
+// lobs it itself at a target that as good as stands, by the ballistic angle, and
+// points each round as it leaves so that it comes down on the target (T-668).
 //
 // Pure scoring, shared by WeaponChoiceHost.cpp and the tests. Every fact comes
 // from the ODFs and the synchronized craft state of this turn, and nothing is
@@ -169,13 +170,38 @@ inline int WithoutMortars(const Weapon (&w)[kSLOTS], int allowed) {
     return rest ? rest : allowed;
 }
 
-// The weapon mask for the craft: among `allowed` (the ODF weaponMask of the
-// hardpoints that have a weapon), the best weapon and those that rate at
-// least kLINK_SHARE of it. Linked ammo weapons that together would drain the
-// spare ammo in less than kDRAIN_SECONDS lose the weakest one first, while
-// another stays. Nothing rated in range: `allowed` without the mortars, the
-// engine's own choice. Unrated weapons in `allowed` (dispensers, shields) stay
-// with the engine. Mortars are not in the mask: see WantLob.
+// Two hardpoints the rules cannot tell apart are a pair: the game groups them
+// (ODF weaponGroup: same hardpoint type and assault setting) and they fire
+// together. Nothing here fires half of one (T-688).
+inline bool SameWeapon(const Weapon &a, const Weapon &b) {
+    if (a.kind != b.kind || a.range != b.range || a.shotSpeed != b.shotSpeed || a.shotDelay != b.shotDelay ||
+        a.spread != b.spread || a.ammoCost != b.ammoCost || a.splashRadius != b.splashRadius) return false;
+    for (int c = 0; c < kCLASSES; ++c)
+        if (a.direct[c] != b.direct[c] || a.splash[c] != b.splash[c]) return false;
+    return true;
+}
+
+// The hardpoints a computer craft may fire. Every weapon that rates: a stock
+// weaponMask is 00001 on most craft, and the game's own SelectWeapon ignored it,
+// but with UseSelectWeapon off it holds, so a Scion turret fired one of its two
+// guns and a Scion tank its plasma alone (T-688, lab: 40 hits in 8 s with the mask,
+// 79 with both). Unrated weapons (flares, mines, shields, jets) still only by the
+// mask. A mask of 00000 means the craft never fires.
+inline int AllowedSlots(const Weapon (&w)[kSLOTS], int odfMask) {
+    if (!odfMask) return 0;
+    int allowed = 0;
+    for (int i = 0; i < kSLOTS; ++i)
+        if (w[i].present && (w[i].kind != kUnrated || (odfMask & (1 << i)))) allowed |= 1 << i;
+    return allowed;
+}
+
+// The weapon mask for the craft: among `allowed` (AllowedSlots), the best weapon
+// and those that rate at least kLINK_SHARE of it. Linked ammo weapons that
+// together would drain the spare ammo in less than kDRAIN_SECONDS lose the
+// weakest one first, a pair as one, while another stays. Nothing rated in range:
+// `allowed` without the mortars, the engine's own choice. Unrated weapons in
+// `allowed` (dispensers, shields) stay with the engine. Mortars are not in the
+// mask: see WantLob.
 inline int Choose(const Weapon (&w)[kSLOTS], int allowed, const Target &t, const Shooter &s) {
     float score[kSLOTS] = {};
     float best = 0.f;
@@ -193,19 +219,21 @@ inline int Choose(const Weapon (&w)[kSLOTS], int allowed, const Target &t, const
         if (score[i] > 0.f && score[i] >= kLINK_SHARE * best) mask |= 1 << i;
     const float spare = s.ammo - Reserve(s) * s.maxAmmo;
     for (int guard = 0; guard < kSLOTS && s.maxAmmo > 0.f; ++guard) {
-        float drain = -s.ammoRegen;
-        int ammoWeapons = 0, weakest = -1;
+        float drain = -s.ammoRegen, weakest = 0.f;
+        int group = 0, ammoWeapons = 0;
         for (int i = 0; i < kSLOTS; ++i) {
             if (!(mask & (1 << i)) || w[i].ammoCost <= 0.f) continue;
             drain += w[i].ammoCost * ShotsPerSecond(w[i]);
-            ++ammoWeapons;
-            if (weakest < 0 || score[i] < score[weakest]) weakest = i;
+            ammoWeapons |= 1 << i;
+            // A pair counts as what the two deliver together.
+            float together = 0.f;
+            int same = 0;
+            for (int j = 0; j < kSLOTS; ++j)
+                if ((mask & (1 << j)) && w[j].ammoCost > 0.f && SameWeapon(w[i], w[j])) { together += score[j]; same |= 1 << j; }
+            if (!group || together < weakest) { weakest = together; group = same; }
         }
-        if (ammoWeapons < 2 || drain <= 0.f || spare / drain >= kDRAIN_SECONDS) break;
-        // Two of the same weapon rate the same: the later slot goes first.
-        for (int i = kSLOTS - 1; i >= 0; --i)
-            if ((mask & (1 << i)) && w[i].ammoCost > 0.f && score[i] == score[weakest]) { weakest = i; break; }
-        mask &= ~(1 << weakest);
+        if (group == ammoWeapons || drain <= 0.f || spare / drain >= kDRAIN_SECONDS) break;
+        mask &= ~group;
     }
     return mask | unrated;
 }
@@ -213,13 +241,16 @@ inline int Choose(const Weapon (&w)[kSLOTS], int allowed, const Target &t, const
 // Lobbing. A round leaves at the craft's nose angle plus an aim that follows the
 // pitch control at once, without the nose having to rise: measured on an ivtank
 // (pitchPitch 0.25 rad), control 1 aims 28.3 degrees above the nose, a mortar
-// round left at 42.8 with the nose at 14.5, -17.1 at control -0.4. It falls at
-// kGRAVITY: thrown flat from 3.3 m it lands 38 m on, at 12.7 degrees from 91 m
-// it hits (400) and bursts (100).
-constexpr float kGRAVITY = 11.4f;
+// round left at 42.8 with the nose at 14.5, -17.1 at control -0.4. It falls at the
+// world's gravity, 12.5 unless the map says otherwise: its own velocity loses 0.625
+// a turn, its place follows the exact parabola (T-668, its fields read each turn).
+// T-648 took 11.4 from where one round landed, and rounds came down 4 m short at
+// 130 m, 8 m at 160 m.
+constexpr float kGRAVITY = 12.5f;
 constexpr float kLOB_AIM_PER_CONTROL = 0.494f;
-// Lobs no steeper than the control can aim: some 180 m with a 50 m/s round.
-constexpr float kLOB_STEEPEST = 0.49f;
+// Lobs no steeper than this: 189 m with a 50 m/s round. The control aims 28.3
+// degrees above the nose, the rest the round gets as it leaves (LobShot).
+constexpr float kLOB_STEEPEST = 0.62f;
 // A craft slower than this as good as stands for a mortar: a target under fire
 // drifts at 2 m/s from the hits (lab), and in the round's 2 s of flight at this
 // speed it gets 12 m away, well inside the 50 m blast.
@@ -230,10 +261,12 @@ constexpr float kLOB_NEAREST = 60.f;
 // (lab: 50.0 m/s from a tank at 26 m/s) and lands true from one that drives: 2
 // direct hits and 5 blasts in 8 s at 16 to 26 m/s.
 constexpr float kLOB_SHOOTER_SPEED = 30.f;
-// How far a lobbed round lands off its aim, per m to the target. On a target of
-// 3 m radius the lab saw 3 direct hits in 10 rounds at 70 to 91 m and none in 12
-// past 110 m; on a recycler 2 in 3 at 81 m.
-constexpr float kLOB_MISS = 0.05f;
+// How far a lobbed round lands off its aim, per m to the target. Pointed as it
+// leaves it comes down on a target that stands: every round a direct hit from 70
+// to 180 m on a scout, 0.0 m across (T-668, the lab). A target that moves changes
+// its mind in the flight: at 2 to 5 m/s on a swing 3 direct hits in 24 rounds from
+// 100 to 180 m, the rest within the blast.
+constexpr float kLOB_MISS = 0.01f, kLOB_MISS_MOVING = 0.04f;
 // What a lob has to deliver per unit of ammo, or the ammo stays for the cannon: a
 // blast of 5 on heavy armour does not pay for 50 ammo.
 constexpr float kLOB_WORTH = 1.f;
@@ -252,12 +285,12 @@ constexpr float kLOB_MUZZLE = 1.2f;
 
 // The launch angle above the horizon (the low arc) that lands a round `x` m away
 // and `rise` m higher; false when it cannot reach.
-inline bool LobAngle(float x, float rise, float speed, float &angle) {
-    if (x <= 0.f || speed <= 0.f) return false;
+inline bool LobAngle(float x, float rise, float speed, float &angle, float gravity = kGRAVITY) {
+    if (x <= 0.f || speed <= 0.f || gravity <= 0.f) return false;
     const float v2 = speed * speed;
-    const float root = v2 * v2 - kGRAVITY * (kGRAVITY * x * x + 2.f * rise * v2);
+    const float root = v2 * v2 - gravity * (gravity * x * x + 2.f * rise * v2);
     if (root < 0.f) return false;
-    angle = atanf((v2 - sqrtf(root)) / (kGRAVITY * x));
+    angle = atanf((v2 - sqrtf(root)) / (gravity * x));
     return true;
 }
 
@@ -265,7 +298,7 @@ inline bool LobAngle(float x, float rise, float speed, float &angle) {
 // blast alone a little off.
 inline float LobDamage(const Weapon &w, const Target &t) {
     const int c = (t.damageClass >= 0 && t.damageClass < kCLASSES) ? t.damageClass : kN;
-    const float r = More(t.radius, 0.5f), miss = kLOB_MISS * t.distance;
+    const float r = More(t.radius, 0.5f), miss = (t.still ? kLOB_MISS : kLOB_MISS_MOVING) * t.distance;
     const float hit = (r * r) / (r * r + miss * miss);
     const float blast = w.splashRadius > 0.f ? Clamp(1.f - (miss * miss) / (w.splashRadius * w.splashRadius), 0.f, 1.f) : 0.f;
     return hit * (w.direct[c] + w.splash[c]) + (1.f - hit) * blast * w.splash[c];
@@ -274,17 +307,75 @@ inline float LobDamage(const Weapon &w, const Target &t) {
 // Should the craft lob this mortar at the target, and at what angle? Only at a
 // target that as good as stands, with ammo above the reserve, within the
 // weapon's range, and when the round pays for its ammo.
-inline bool WantLob(const Weapon &w, const Target &t, const Shooter &s, float rise, float &angle) {
+inline bool WantLob(const Weapon &w, const Target &t, const Shooter &s, float rise, float &angle, float gravity = kGRAVITY) {
     if (!w.present || w.kind != kArcing || (!t.still && t.speed > kLOB_TARGET_SPEED)) return false;
     if (t.distance < kLOB_NEAREST || !InRange(w, t.distance)) return false;
     if (s.ammo < w.ammoCost || s.ammo - w.ammoCost < Reserve(s) * s.maxAmmo) return false;
     if (LobDamage(w, t) < kLOB_WORTH * w.ammoCost) return false;
-    return LobAngle(t.distance, rise, w.shotSpeed, angle) && angle <= kLOB_STEEPEST;
+    return LobAngle(t.distance, rise, w.shotSpeed, angle, gravity) && angle <= kLOB_STEEPEST;
 }
 
 // The pitch control that aims at `want` from a nose at `now` (radians, both).
 inline float LobControl(float want, float now) {
     return Clamp((want - now) / kLOB_AIM_PER_CONTROL, -1.f, 1.f);
+}
+
+// The round itself (T-668). The owner, 05.11.2026: a tank's mortar from afar has
+// to hit the object, its blast does next to nothing. The nose cannot do that: it
+// is let through at up to 3 degrees off the target, 8 m at 160 m, the control runs
+// out when the nose points down, and the craft may have turned since. So the round
+// is pointed as it leaves, at its own place and at its own speed, from nothing but
+// the state of the turn.
+struct Point {
+    float x = 0.f, y = 0.f, z = 0.f;
+    Point() = default;
+    Point(float a, float b, float c) : x(a), y(b), z(c) {}
+};
+
+// A round is left as it is when it would have to turn further than this, cosine
+// of 25 degrees: it is not the lob of a craft that looks at its target.
+constexpr float kLOB_COS_TURN = 0.906f;
+// How far apart the path of a round is checked against the ground, m.
+constexpr float kLOB_PATH_STEP = 4.f;
+
+// The velocity at `speed` that lands a round from `from` on `at`, which moves at
+// `move`: the low arc to where it will be by then. False when it cannot reach.
+inline bool LobShot(const Point &from, const Point &at, const Point &move, float speed, Point &velocity, float gravity = kGRAVITY) {
+    Point aim = at;
+    float angle = 0.f, x = 0.f, dx = 0.f, dz = 0.f;
+    for (int i = 0; i < 4; ++i) {
+        dx = aim.x - from.x;
+        dz = aim.z - from.z;
+        x = sqrtf(dx * dx + dz * dz);
+        if (!LobAngle(x, aim.y - from.y, speed, angle, gravity)) return false;
+        const float flight = x / (speed * cosf(angle));
+        aim = Point(at.x + move.x * flight, at.y + move.y * flight, at.z + move.z * flight);
+    }
+    const float along = speed * cosf(angle) / x;
+    velocity = Point(dx * along, speed * sinf(angle), dz * along);
+    return true;
+}
+
+// Does a round with this velocity stay above the ground for `stop` m along it?
+// `floor(x, z)` is the ground's height.
+template <class Floor>
+inline bool LobPathClear(const Point &from, const Point &velocity, float stop, Floor floor, float gravity = kGRAVITY) {
+    const float along = sqrtf(velocity.x * velocity.x + velocity.z * velocity.z);
+    if (along <= 0.f) return false;
+    for (float d = kLOB_PATH_STEP; d < stop; d += kLOB_PATH_STEP) {
+        const float t = d / along;
+        const float y = from.y + velocity.y * t - 0.5f * gravity * t * t;
+        if (y < floor(from.x + velocity.x * t, from.z + velocity.z * t)) return false;
+    }
+    return true;
+}
+
+// May a round leaving at `launched` be turned to `wanted`? Both of the same speed.
+inline bool LobTurnAllowed(const Point &launched, const Point &wanted) {
+    const float a = launched.x * launched.x + launched.y * launched.y + launched.z * launched.z;
+    const float b = wanted.x * wanted.x + wanted.y * wanted.y + wanted.z * wanted.z;
+    if (a <= 0.f || b <= 0.f) return false;
+    return launched.x * wanted.x + launched.y * wanted.y + launched.z * wanted.z >= kLOB_COS_TURN * sqrtf(a * b);
 }
 
 // ODF class labels, lower case, at the base of their inheritance.

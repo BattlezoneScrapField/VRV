@@ -17,6 +17,7 @@
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "WeaponFx.h"
+#include "Bz2ClassicHost.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
@@ -26,8 +27,11 @@
 #include "VrvPreferences.h"
 #include "PlayNowMenu.h"
 #include "AutoStart.h"
+#include "MeshLod.h"
+#include "EngineLodGate.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
+#include "EngineMessages.h"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -178,6 +182,86 @@ void RewriteOwnedFile(const std::filesystem::path& path,const std::string& text)
         ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size() && FlushFileBuffers(file);
     CloseHandle(file);
     if(!ok) throw std::runtime_error("cannot update owned runtime file");
+}
+// A file of the LOD store, whole or not at all: that folder outlives the session.
+bool WriteStoreFile(const std::filesystem::path& path,const std::string& data)
+{
+    auto temporary=path;
+    temporary+=L".tmp";
+    std::error_code error;
+    std::filesystem::remove(temporary,error);
+    try {
+        WriteFile(temporary,data);
+    } catch(const std::exception&) {
+        return false;
+    }
+    if(MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING)) return true;
+    std::filesystem::remove(temporary,error);
+    return false;
+}
+// The LOD lines for this mission's ODFs, the meshes kept in <profile>\LodCache
+// (made the first time, at most a few seconds). True when that folder is to be
+// mounted. Only looks: anything wrong here leaves the game's own full models.
+bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<std::string,std::string>& projected)
+{
+#ifdef VRV_TEST_HOOKS
+    // Before/after captures from one test build (T-683).
+    char off[8]="";size_t offSize=0;
+    if(getenv_s(&offSize,off,sizeof(off),"VRV_LOD_OFF")==0 && offSize>1) {
+        VrvLog("LOD models: off for a test");
+        return false;
+    }
+#endif
+    try {
+        const auto folder=std::filesystem::path(vrv::profile::Folder())/L"LodCache";
+        PlainDirectory(folder);
+        const auto listPath=folder/L"lods.list";
+        vrv::meshlod::Store store;
+        std::string listed;
+        {
+            std::ifstream list(listPath,std::ios::binary);
+            listed.assign(std::istreambuf_iterator<char>(list),std::istreambuf_iterator<char>());
+        }
+        vrv::meshlod::StoreLoad(listed,store);
+        store.size=[](const std::string& name) {
+            if(!DoesFileExist(name.c_str())) return size_t(0);
+            size_t length=0;LoadFile(name.c_str(),nullptr,length);
+            return length>vrv::runtime::MaxFileBytes ? size_t(0) : length;
+        };
+        store.write=[&folder](const std::string& name,const std::string& bytes) {return WriteStoreFile(folder/name,bytes);};
+        store.has=[&folder](const std::string& name) {std::error_code error;return std::filesystem::exists(folder/name,error);};
+        int logged=0;
+        const auto stats=vrv::meshlod::ProjectLods(sourceOdfs,projected,
+            [](const std::string& name) {
+                if(!DoesFileExist(name.c_str())) return std::string();
+                size_t length=0;LoadFile(name.c_str(),nullptr,length);
+                if(!length || length>vrv::runtime::MaxFileBytes) return std::string();
+                std::string bytes(length,'\0');
+                if(!LoadFile(name.c_str(),&bytes[0],length)) return std::string();
+                bytes.resize(length);
+                return bytes;
+            },store,[&logged](const std::string& line) {if(logged++<40) VrvLog("LOD models: %s",line.c_str());});
+        if(store.changed && !WriteStoreFile(listPath,vrv::meshlod::StoreText(store))) VrvLog("LOD models: the list could not be kept");
+        bool open=false;
+        if(auto* image=vrv::messages::VerifiedImage(GetModuleHandleW(nullptr))) {
+            open=vrv::lodgate::Open(image,[](unsigned char* at,unsigned char value) {
+                DWORD old=0;
+                if(!VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old)) return false;
+                *at=value;
+                FlushInstructionCache(GetCurrentProcess(),at,1);
+                DWORD ignored=0;
+                VirtualProtect(at,1,old,&ignored);
+                return true;
+            });
+        }
+        VrvLog("LOD models: %d classes, %d models (%d made now, %d refused; triangles %u -> %u, %u; %u MB written), %s",
+            stats.odfs,stats.models,stats.made,stats.refused,static_cast<unsigned>(stats.triangles),static_cast<unsigned>(stats.lod1),static_cast<unsigned>(stats.lod2),
+            static_cast<unsigned>(stats.bytes/(1024*1024)),open?"drawn at every detail setting":"the engine's switch not found: drawn below High only");
+        return true;
+    } catch(const std::exception& error) {
+        VrvLog("LOD models: the game's own full models (%s)",error.what());
+        return false;
+    }
 }
 std::vector<std::filesystem::path> CurrentSourceRoots()
 {
@@ -823,6 +907,16 @@ bool PrepareWorkshopRuntimeData()
         const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
         for(const auto& file:deaths) if(!projected.emplace(file).second) throw std::runtime_error("death effect collision");
         VrvLog("Native death effects: %d explosion(s) with bouncing ship bits",static_cast<int>(deaths.size()));
+        // BZ2 Effects (VRV Extras): Battlezone II's own sections and textures, from the
+        // player's own BZ2 (Bz2ClassicHost.h, T-663). The weapon effects below leave those files alone.
+        if(!sourceOdfs.empty()) {
+            try {
+                vrv::bz2classic::Project(sourceOdfs,projected);
+            } catch(const std::exception& error) {
+                VrvLog("BZ2 Effects: the game's own (%s)",error.what());
+            }
+            lap("bz2");
+        }
         // Weapon effects nearer BZ2: bigger flashes, trails and hits, embers off craft (WeaponFx.h, T-661).
         if(!sourceOdfs.empty()) {
             bool weaponFx=true;
@@ -841,6 +935,9 @@ bool PrepareWorkshopRuntimeData()
             }
             lap("weaponfx");
         }
+        // Coarser models for far objects (MeshLod.h, T-677, T-679, T-683).
+        const bool lodStore=!sourceOdfs.empty() && PrepareLods(sourceOdfs,projected);
+        lap("lod");
         std::map<std::string,std::string> aips;
         for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
         auto layouts=vrv::layout::ProjectAips(aips);
@@ -927,7 +1024,17 @@ bool PrepareWorkshopRuntimeData()
         lap("write");
         const auto leafAscii=session.filename().string();
         const auto configName=leafAscii+".cfg";
-        WriteFile(runtime/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
+        // The engine opens every font's file again when the display changes, which it
+        // does at the end of each mission load. A file the active stream cannot see leaves
+        // that font without its atlas and all its text solid blocks (T-691). A start of the
+        // game has the player's fonts in vrv_map_ready; after Apply + Restart only
+        // Runtime\Colours\Fonts has them, so the mission's stream lists that folder.
+        // Every name is there before this mount: a font the player picks in this
+        // mission loads at once (T-694, FontTool.h ReserveNames).
+        if(!vrv::fonts::ReserveNames(runtime/vrv::gameprefs::kCOLOUR_FOLDER/vrv::fonts::kFOLDER)) VrvLog("Fonts: not every font name could be reserved");
+        WriteFile(runtime/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); "
+            "AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\\Fonts\"); "+
+            std::string(lodStore?"AddDirRecurse(\"@mydocsdir\\LodCache\"); ":"")+"AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
         // IFace_Exec accepts resource names, not arbitrary absolute paths.
         // The loader indexes only Runtime's config files, never old sessions.
         IFace_Exec("vrv_runtime_loader.cfg");

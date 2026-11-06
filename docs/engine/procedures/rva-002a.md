@@ -82,9 +82,9 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2a2413` | `FUN_01082413` | 167 | unresolved | — |
 | `0x2a24ba` | `FUN_010824ba` | 84 | unresolved | — |
 | `0x2a250e` | `FUN_0108250e` | 454 | unresolved | — |
-| `0x2a26d4` | `FUN_010826d4` | 182 | unresolved | — |
-| `0x2a27ad` | `FUN_010827ad` | 172 | unresolved | — |
-| `0x2a2859` | `FUN_01082859` | 249 | unresolved | — |
+| `0x2a26d4` | `FUN_010826d4` | 182 | legacy topic citation | [MD5-BLOCK-TRANSFORM; legacy](../../engine/MD5-BLOCK-TRANSFORM.md) |
+| `0x2a27ad` | `FUN_010827ad` | 172 | legacy topic citation | [MD5-BLOCK-TRANSFORM; legacy](../../engine/MD5-BLOCK-TRANSFORM.md) |
+| `0x2a2859` | `FUN_01082859` | 249 | legacy topic citation | [MD5-BLOCK-TRANSFORM; legacy](../../engine/MD5-BLOCK-TRANSFORM.md) |
 | `0x2a2972` | `FUN_01082972` | 21 | unresolved | — |
 | `0x2a298e` | `FUN_0108298e` | 19 | unresolved | — |
 | `0x2a29aa` | `FUN_010829aa` | 17 | unresolved | — |

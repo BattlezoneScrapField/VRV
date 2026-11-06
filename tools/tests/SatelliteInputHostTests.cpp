@@ -47,6 +47,8 @@ static bool KeyDown(int vk){return keys.count(vk)!=0;}
 static int IFace_GetInteger(const char*){return options;}
 static bool IFace_IsActive(const char *name){return controls.count(name)!=0;}
 [[maybe_unused]] static bool IFace_IsVisible(const char *name){return controls.count(name)!=0;}
+static std::string panelRow4;
+static void IFace_GetString(const char *name,char *out,int size){strcpy_s(out,(size_t)size,strcmp(name,"control.command.item4.text")==0?panelRow4.c_str():"");}
 static Handle GetPlayerHandle(){return 1;}
 static bool IsAround(int h){return objects.count(h)!=0;}
 static int GetTeamNum(int h){return objects.at(h).team;}
@@ -413,6 +415,17 @@ int main(){
     Check(IsSelected(10),"a Space order keeps its unit");
     Reset(image);At<int>(kRvaCommandMenuMode)=0x18;keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
     Check(IsSelected(10),"a command-menu digit order keeps its unit");
+    // T-671: a visible row on 4 keeps the key in Satellite; Hold, no row and a hidden row with stale text leave.
+    const auto press4=[&](const char *row,bool rowShown){
+        Reset(image);Host().comBunkerKey4Enabled.store(true);Host().comBunkerTogglePending.store(false);panelRow4=row;At<int>(kRvaCommandMenuMode)=1;
+        controls={"|CommandPanel"};if(rowShown)controls.insert("|CommandPanel.Command4");
+        Press('4');controls.clear();At<int>(kRvaCommandMenuMode)=0;panelRow4.clear();
+        const bool left=Host().comBunkerTogglePending.exchange(false);Host().comBunkerKey4Enabled.store(false);return left;};
+    Check(!press4("Armory",true),"Armory on 4 of the Build page stays in the view");
+    Check(!press4("Upgrade",true),"Upgrade on 4 stays in the view");
+    Check(press4("Hold",true),"Hold on 4 still leaves the view");
+    Check(press4("Armory",false),"a hidden row with stale text does not hold the view");
+    Check(press4("",true),"an empty row does not hold the view");
     Reset(image);keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
     Check(At<int>(kRvaSelectedCount)==0,"a digit with the menu closed is not an order");
     Reset(image);At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();At<unsigned char>(kRvaCmdLClick)=0;objects.erase(10);

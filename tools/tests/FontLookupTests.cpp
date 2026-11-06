@@ -1,4 +1,5 @@
 #include "EngineFontLookup.h"
+#include "EngineFontSwap.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -86,8 +87,77 @@ static void Native(const char* path){
     Check(!reader.Prepare(image.Module())&&!reader.Ready(),"changed real native lookup body is refused before publication");
     std::puts("PASS: actual captured native lookup body executes under controlled hash/registry dependencies (no gameplay claim)");
 }
+// T-694: the reload-all routine must name both trees, both calls and the fields.
+static void SwapTests(){
+    namespace swap=vrv::fontswap;
+    Image image;
+    for(DWORD rva:{swap::Pushes[0].rva,swap::Fields[0].rva,swap::TreeRvas[0]})
+        Check(VirtualAlloc(image.bytes+(rva&~0xfffU),4096,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit reload-all fixture page");
+    Check(swap::Image(image.Module())==nullptr,"a PE label without the reload routine is refused");
+    for(const auto& push:swap::Pushes){image.bytes[push.rva]=0x68;Word(image.bytes+push.rva+1,Address(image.bytes+push.value));}
+    for(const auto& call:swap::Calls){image.bytes[call.rva]=0xe8;Word(image.bytes+call.rva+1,Address(image.bytes+call.target)-Address(image.bytes+call.rva+5));}
+    for(const auto& field:swap::Fields)std::memcpy(image.bytes+field.rva,field.bytes,6);
+    Check(swap::Image(image.Module())==image.bytes,"the measured reload routine is accepted at any base");
+    const auto refused=[&](unsigned char* at,const char* reason){at[0]^=1;Check(swap::Image(image.Module())==nullptr,reason);at[0]^=1;};
+    for(const auto& push:swap::Pushes){refused(image.bytes+push.rva,"push opcode");refused(image.bytes+push.rva+1,"tree address");}
+    for(const auto& call:swap::Calls){refused(image.bytes+call.rva,"call opcode");refused(image.bytes+call.rva+1,"call target");}
+    for(const auto& field:swap::Fields)for(int i=0;i<6;++i)refused(image.bytes+field.rva+i,"field offset");
+    Check(swap::Image(image.Module())==image.bytes,"accepted again");
+    // A tree as the game has it: LARGE at the root, TINY smaller, MEDIUM larger.
+    Check(swap::Find(image.bytes,0,swap::HashOf("TINY"))==nullptr&&swap::Find(image.bytes,-1,1)==nullptr&&swap::Find(image.bytes,2,1)==nullptr,"no tree, no font");
+    std::vector<unsigned char> memory(0x20000);
+    auto* heap=memory.data();
+    const auto node=[&](size_t at,unsigned hash,size_t value,size_t left,size_t right){
+        Word(heap+at,hash);Word(heap+at+4,value?Address(heap+value):0);Word(heap+at+8,left?Address(heap+left):0);Word(heap+at+12,right?Address(heap+right):0);Word(heap+at+16,0);};
+    node(0x100,swap::HashOf("LARGE"),0x1000,0x140,0x180);
+    node(0x140,swap::HashOf("TINY"),0x5000,0,0);
+    node(0x180,swap::HashOf("MEDIUM"),0x9000,0,0);
+    Word(image.bytes+swap::TreeRvas[0],Address(heap+0x100));
+    Check(swap::Find(image.bytes,0,swap::HashOf("LARGE"))==heap+0x1000+swap::ObjectOffset,"root");
+    Check(swap::Find(image.bytes,0,swap::HashOf("TINY"))==heap+0x5000+swap::ObjectOffset,"smaller hash");
+    Check(swap::Find(image.bytes,0,swap::HashOf("MEDIUM"))==heap+0x9000+swap::ObjectOffset,"larger hash");
+    Check(swap::Find(image.bytes,0,swap::HashOf("SMALL"))==nullptr&&swap::Find(image.bytes,0,0)==nullptr&&swap::HashOf("NOPE")==0,"not there");
+    Check(swap::Find(image.bytes,1,swap::HashOf("LARGE"))==nullptr,"each tree alone");
+    // A loop never hangs, a value-less node is no font.
+    Word(heap+0x180+12,Address(heap+0x180));
+    Check(swap::Find(image.bytes,0,swap::HashOf("SMALL"))==nullptr,"a loop ends");
+    Word(heap+0x140+4,0);
+    Check(swap::Find(image.bytes,0,swap::HashOf("TINY"))==nullptr,"no value");
+    std::memcpy(heap+0x1000+swap::ObjectOffset+swap::FileOffset,"bgmm_24.bmf",12);
+    Check(swap::FileOf(heap+0x1000+swap::ObjectOffset)=="bgmm_24.bmf","the file name");
+    std::memset(heap+0x1000+swap::ObjectOffset+swap::FileOffset,'x',swap::FileBytes);
+    Check(swap::FileOf(heap+0x1000+swap::ObjectOffset).size()==swap::FileBytes,"an unterminated name is bounded");
+    // The addresses as measured in 2.0.185: the fixture above builds its image from the same tables.
+    Check(swap::FreeRva==0x319dde&&swap::LoadRva==0x31a27d,"free and load as measured");
+    Check(swap::Calls[0].rva==0x3190fa&&swap::Calls[0].target==0x319dde&&swap::Calls[1].rva==0x319117&&swap::Calls[1].target==0x31a27d,"first tree's calls as measured");
+    Check(swap::Calls[2].rva==0x31917f&&swap::Calls[2].target==0x319dde&&swap::Calls[3].rva==0x31919c&&swap::Calls[3].target==0x31a27d,"second tree's calls as measured");
+    Check(swap::Pushes[0].rva==0x3190af&&swap::Pushes[0].value==0xa861870&&swap::Pushes[1].rva==0x319134&&swap::Pushes[1].value==0xa861868,"trees as measured");
+    // Reload: the old rows go first, then free, then load with this font and name; the load's answer comes back.
+    Check(VirtualAlloc(image.bytes+(swap::LoadRva&~0xfffU),4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit load stub");
+    DWORD protect=0;Check(VirtualProtect(image.bytes+(swap::FreeRva&~0xfffU),4096,PAGE_EXECUTE_READWRITE,&protect)!=FALSE,"free stub page");
+    static DWORD freed=0,loadedFont=0,loadedName=0;
+    unsigned char* freeStub=image.bytes+swap::FreeRva;                  // mov [freed],ecx; ret
+    freeStub[0]=0x89;freeStub[1]=0x0d;Word(freeStub+2,Address(&freed));freeStub[6]=0xc3;
+    unsigned char* loadStub=image.bytes+swap::LoadRva;                  // mov [loadedFont],ecx; mov byte [ecx+rows],0x77; mov eax,[esp+4]; mov [loadedName],eax; mov al,1; ret 4
+    loadStub[0]=0x89;loadStub[1]=0x0d;Word(loadStub+2,Address(&loadedFont));
+    const unsigned char writeRow[]={0xc6,0x81,0x20,0x04,0x00,0x00,0x77,0x8b,0x44,0x24,0x04,0xa3};std::memcpy(loadStub+6,writeRow,sizeof(writeRow));
+    Word(loadStub+18,Address(&loadedName));
+    const unsigned char answer[]={0xb0,0x01,0xc2,0x04,0x00};std::memcpy(loadStub+22,answer,sizeof(answer));
+    Check(FlushInstructionCache(GetCurrentProcess(),image.bytes+swap::FreeRva,0x1000)!=FALSE,"stubs in place");
+    std::vector<unsigned char> font(swap::FontBytes,0xab);
+    const char* name="vrvfont_tiny_14.bmf";
+    Check(swap::Reload(image.bytes,font.data(),name),"the load's yes comes back");
+    Check(freed==Address(font.data())&&loadedFont==Address(font.data())&&loadedName==Address(name),"free and load of this font with this name");
+    const auto all=[&](size_t from,size_t bytes,unsigned char value){for(size_t i=0;i<bytes;++i)if(font[from+i]!=value)return false;return true;};
+    Check(all(swap::WidthsOffset,swap::WidthsBytes,0),"old widths cleared");
+    Check(font[swap::RowsOffset]==0x77&&all(swap::RowsOffset+1,swap::RowsBytes-1,0),"old rows cleared, before the load wrote its own");
+    Check(font[swap::WidthsOffset-1]==0xab&&font[swap::RowsOffset+swap::RowsBytes]==0xab&&font[swap::FileOffset]==0xab,"nothing else touched");
+    loadStub[23]=0x00;
+    Check(!swap::Reload(image.bytes,font.data(),name),"the load's no comes back");
+    Check(swap::RowsOffset+swap::RowsBytes<=swap::FileOffset&&swap::WidthsOffset+swap::WidthsBytes<=swap::RowsOffset,"the fields do not overlap");
+}
 int main(int argc,char** argv){
-    MissingAbi();Reader reader;
+    MissingAbi();SwapTests();Reader reader;
     Check(reader.Get(nullptr)==nullptr&&reader.Get("")==nullptr&&reader.Get(std::string(64,'X').c_str())==nullptr,"invalid and oversized font names never enter native lookup");
     unsigned char unknown[FindBytes]={},copy[FindBytes]={};Check(!BuildCopy(copy,sizeof(copy),unknown,0)&&!BuildCopy(copy,FindBytes-1,unknown,0),"unknown native bytes and short allocations fail closed");
     Image image;Check(!reader.Prepare(image.Module()),"a PE version label without the measured font body is insufficient");

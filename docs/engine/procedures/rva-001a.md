@@ -51,7 +51,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a38bd` | `FUN_00f838bd` | 372 | unresolved | — |
 | `0x1a3a31` | `FUN_00f83a31` | 363 | unresolved | — |
 | `0x1a3ba8` | `FUN_00f83ba8` | 501 | unresolved | — |
-| `0x1a3d9d` | `FUN_00f83d9d` | 304 | unresolved | — |
+| `0x1a3d9d` | `FUN_00f83d9d` | 304 | explicit topic scope | [OBJPROC-CONTROL-GROUP-INIT-0x1a3d9d; explicit](../../engine/OBJPROC-CONTROL-GROUP-INIT-0x1a3d9d.md) |
 | `0x1a3ecd` | `FUN_00f83ecd` | 71 | unresolved | — |
 | `0x1a3f14` | `FUN_00f83f14` | 82 | unresolved | — |
 | `0x1a3f66` | `FUN_00f83f66` | 78 | unresolved | — |
@@ -59,7 +59,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a3fed` | `FUN_00f83fed` | 40 | unresolved | — |
 | `0x1a4015` | `FUN_00f84015` | 59 | unresolved | — |
 | `0x1a4050` | `FUN_00f84050` | 27 | unresolved | — |
-| `0x1a40e7` | `FUN_00f840e7` | 858 | unresolved | — |
+| `0x1a40e7` | `FUN_00f840e7` | 858 | explicit topic scope | [OBJPROC-GROUP-PANEL-BUILD-0x1a40e7; explicit](../../engine/OBJPROC-GROUP-PANEL-BUILD-0x1a40e7.md) |
 | `0x1a4499` | `FUN_00f84499` | 86 | unresolved | — |
 | `0x1a44ef` | `FUN_00f844ef` | 239 | unresolved | — |
 | `0x1a45de` | `FUN_00f845de` | 106 | unresolved | — |
@@ -68,7 +68,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a4844` | `FUN_00f84844` | 187 | unresolved | — |
 | `0x1a48ff` | `FUN_00f848ff` | 93 | unresolved | — |
 | `0x1a495c` | `FUN_00f8495c` | 88 | unresolved | — |
-| `0x1a49b4` | `FUN_00f849b4` | 561 | unresolved | — |
+| `0x1a49b4` | `FUN_00f849b4` | 561 | explicit topic scope | [OBJPROC-GROUP-SELECT-UPDATE-0x1a49b4; explicit](../../engine/OBJPROC-GROUP-SELECT-UPDATE-0x1a49b4.md) |
 | `0x1a4be5` | `FUN_00f84be5` | 218 | unresolved | — |
 | `0x1a4cde` | `FUN_00f84cde` | 45 | unresolved | — |
 | `0x1a4d0b` | `FUN_00f84d0b` | 161 | unresolved | — |
@@ -78,25 +78,25 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a4e03` | `FUN_00f84e03` | 76 | unresolved | — |
 | `0x1a4e4f` | `FUN_00f84e4f` | 88 | unresolved | — |
 | `0x1a4ea7` | `FUN_00f84ea7` | 41 | unresolved | — |
-| `0x1a4f09` | `FUN_00f84f09` | 82 | unresolved | — |
+| `0x1a4f09` | `FUN_00f84f09` | 82 | explicit topic scope | [OBJPROC-GROUP-SLOT-REFRESH-0x1a4f09; explicit](../../engine/OBJPROC-GROUP-SLOT-REFRESH-0x1a4f09.md) |
 | `0x1a4f5b` | `FUN_00f84f5b` | 47 | unresolved | — |
 | `0x1a4f90` | `FUN_00f84f90` | 23 | unresolved | — |
-| `0x1a4fc8` | `FUN_00f84fc8` | 632 | unresolved | — |
+| `0x1a4fc8` | `FUN_00f84fc8` | 632 | explicit topic scope | [OBJPROC-SCREEN-MARKER-0x1a4fc8; explicit](../../engine/OBJPROC-SCREEN-MARKER-0x1a4fc8.md) |
 | `0x1a5379` | `FUN_00f85379` | 27 | unresolved | — |
 | `0x1a54ff` | `FUN_00f854ff` | 234 | unresolved | — |
-| `0x1a5681` | `FUN_00f85681` | 204 | unresolved | — |
-| `0x1a574d` | `FUN_00f8574d` | 211 | unresolved | — |
+| `0x1a5681` | `FUN_00f85681` | 204 | explicit topic scope | [OBJPROC-ODF-INFO-REFRESH-0x1a5681; explicit](../../engine/OBJPROC-ODF-INFO-REFRESH-0x1a5681.md) |
+| `0x1a574d` | `FUN_00f8574d` | 211 | explicit topic scope | [OBJPROC-ODF-PARAM-READ-0x1a574d; explicit](../../engine/OBJPROC-ODF-PARAM-READ-0x1a574d.md) |
 | `0x1a5820` | `FUN_00f85820` | 141 | unresolved | — |
 | `0x1a58ad` | `FUN_00f858ad` | 30 | unresolved | — |
 | `0x1a58cb` | `FUN_00f858cb` | 36 | unresolved | — |
 | `0x1a58ef` | `FUN_00f858ef` | 200 | unresolved | — |
 | `0x1a59b7` | `FUN_00f859b7` | 86 | unresolved | — |
-| `0x1a5a0d` | `FUN_00f85a0d` | 309 | unresolved | — |
+| `0x1a5a0d` | `FUN_00f85a0d` | 309 | explicit topic scope | [OBJPROC-GROUP-MARKER-INTERP-0x1a5a0d; explicit](../../engine/OBJPROC-GROUP-MARKER-INTERP-0x1a5a0d.md) |
 | `0x1a5ba4` | `FUN_00f85ba4` | 131 | module anchor only | — |
 | `0x1a5c3c` | `FUN_00f85c3c` | 117 | module anchor only | — |
 | `0x1a5cb1` | `FUN_00f85cb1` | 21 | unresolved | — |
 | `0x1a5cc6` | `FUN_00f85cc6` | 1161 | module anchor only | — |
-| `0x1a614f` | `FUN_00f8614f` | 88 | unresolved | — |
+| `0x1a614f` | `FUN_00f8614f` | 88 | explicit topic scope | [OBJPROC-DIR-SCAN-FLAG-0x1a614f; explicit](../../engine/OBJPROC-DIR-SCAN-FLAG-0x1a614f.md) |
 | `0x1a61a7` | `FUN_00f861a7` | 16 | unresolved | — |
 | `0x1a61b7` | `FUN_00f861b7` | 43 | unresolved | — |
 | `0x1a61e2` | `FUN_00f861e2` | 247 | unresolved | — |
@@ -105,7 +105,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a63c7` | `FUN_00f863c7` | 28 | unresolved | — |
 | `0x1a63e3` | `FUN_00f863e3` | 2347 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
 | `0x1a6d0e` | `FUN_00f86d0e` | 2108 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
-| `0x1a754a` | `FUN_00f8754a` | 1647 | unresolved | — |
+| `0x1a754a` | `FUN_00f8754a` | 1647 | explicit topic scope | [OBJPROC-RECORD-BUILD-0x1a754a; explicit](../../engine/OBJPROC-RECORD-BUILD-0x1a754a.md) |
 | `0x1a7bb9` | `FUN_00f87bb9` | 965 | unresolved | — |
 | `0x1a7f7e` | `FUN_00f87f7e` | 78 | unresolved | — |
 | `0x1a7fcc` | `FUN_00f87fcc` | 43 | unresolved | — |
@@ -129,8 +129,8 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a96fc` | `FUN_00f896fc` | 3914 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
 | `0x1aa662` | `FUN_00f8a662` | 153 | unresolved | — |
 | `0x1aa6fb` | `FUN_00f8a6fb` | 519 | unresolved | — |
-| `0x1aa902` | `FUN_00f8a902` | 264 | unresolved | — |
-| `0x1aaa0a` | `FUN_00f8aa0a` | 447 | unresolved | — |
+| `0x1aa902` | `FUN_00f8a902` | 264 | explicit topic scope | [OBJPROC-OBJECT-OPEN-0x1aa902; explicit](../../engine/OBJPROC-OBJECT-OPEN-0x1aa902.md) |
+| `0x1aaa0a` | `FUN_00f8aa0a` | 447 | explicit topic scope | [OBJPROC-LONG-NAME-GUARD-0x1aaa0a; explicit](../../engine/OBJPROC-LONG-NAME-GUARD-0x1aaa0a.md) |
 | `0x1aabca` | `FUN_00f8abca` | 59 | unresolved | — |
 | `0x1aac05` | `FUN_00f8ac05` | 23 | unresolved | — |
 | `0x1aac1c` | `FUN_00f8ac1c` | 88 | unresolved | — |

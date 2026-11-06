@@ -52,11 +52,11 @@ here, and `Test-EscapeMenu` checks that both lists match.
 | Key | What it does | Where |
 |---|---|---|
 | **Ctrl+.** | HUD layout panel with **Hotkeys by mode >>**: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings, and **Satellite** RTS controls. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
-| **Arrows, Enter** | In the HUD layout panel: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. In VRV's main menu pages a gold frame marks the button, the arrows move it, Enter (or the numpad's) presses it, and Up/Down walk Instant Action's map list: see [Menu keys](#menu-keys). | All games, main menu |
+| **Arrows, Enter** | Every menu, the Esc menu and pop-ups included: a gold frame marks where the keys are, the arrows move it and Enter presses as a click would (see Menu keys below). In the HUD layout panel in flight: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games, main menu |
 | **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
 | **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue on release; a press that moves no further than **Drag start px** stays a click, a longer drag is the Shift selection box (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). Each queued leg is drawn along the route the unit will really drive (the engine's own path around obstacles). | IA and MPI |
 | **Ctrl+1..0** | In Satellite View: assign RTS control group (`Ctrl+Shift+1..0` appends) without overwriting native `F1..F10` factory squads; **1..0** recalls when the command menu is closed, and double-tapping **1..0** centers the Satellite camera. | All games |
-| **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key; exit from Satellite even when the command panel is open. Logout also restores the previous view after a sessionless entry. | All games |
+| **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key; exit from Satellite, also over the panel's Hold. A build item, Upgrade or other row on 4 keeps the key there (Armory on a constructor's Build page). Logout also restores the previous view after a sessionless entry. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
 | **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |
@@ -77,63 +77,37 @@ here, and `Test-EscapeMenu` checks that both lists match.
 
 ### Menu keys
 
-The main menu, Instant Action with its second page (Computers, Alliances &
-Hover Aces), Map Creator, Play Presets and MPI NOW Settings work without the
-mouse (T-658). A gold frame marks one button; the arrows move it to the
-nearest button that way (Left and Right stay on the row, Up and Down keep to
-the button's own panel first) and **Enter** presses it as a click would. A page
-opens with its first button framed: PLAY NOW in the main menu, the map list in
-Instant Action, Start a map in Map Creator and the open slot in Play Presets and
-MPI NOW.
+Every menu works from the keyboard (T-680): the main menu and all its pages, Instant
+Action, Single Player, Multiplayer, Options, Load, Mods, Stats, the Esc menu with all
+its VRV pages, pop-ups and message boxes, and pages other mods add. Whatever the mouse
+can press there the keys can press, because they read what is on the screen and not a
+list of pages. A gold frame marks where they are.
 
-In Instant Action's map list **Up** and **Down** select the map above or below,
-scroll to it and load its picture and text; past the first or last map the
-arrow leaves the list. The first press after the game starts goes to the first
-map (Down) or the last (Up): the keys cannot read which map the mouse chose.
-Enter on the list launches the map, like a double click.
+- **Arrows** move the frame to the nearest thing that way. Left and Right stay on the
+  row; Up and Down keep to the same panel first.
+- **Enter** (or the numpad's) presses a button, a radio button or a check box as a
+  click would, and puts the caret in a text box.
+- **Lists:** Up and Down pick the row, past the first or last row the arrow goes on,
+  Left and Right leave at once. **Page Up/Down, Home, End** work in them. Enter on a
+  long list does what a double click does: on the map list it launches the map. A list
+  that fits, like the race lists, is one stop, and Enter takes its next row, round and
+  round. A list with nothing to pick scrolls with Up and Down.
+- **Check lists:** Up and Down move the row, Enter ticks it.
+- **Sliders:** Left and Right change a flat one, Up and Down a tall one; the other
+  pair goes on to the next stop.
+- **Text boxes:** after Enter all keys type. Up and Down leave the box, and so do the
+  box's own Enter, Tab and Esc.
 
-Not reachable from the keyboard: text boxes (preset and map names, seed,
-session name, password), sliders and the two race lists of Instant Action (the
-game does not let a menu file set them). The map pool editor of Play Presets
-is mouse only: the keys rest while it is open and come back with Done. The
-game's own pages (Options, Single, Multi, Load, Mods) keep their stock
-behaviour; the keys rest there.
+The frame shows only while you use the keys. The first arrow or Enter brings it back
+where it was, or on the page's first stop, and presses nothing; a page opened with the
+keys shows it at once. It goes 6 seconds after the last key and as soon as the mouse
+moves or clicks. Each page remembers where the frame was.
 
-**Ctrl+. > Camera view** also appears in the main menu's matching settings.
-Satellite starts with the **45deg** view, **Smoothing Off**, **Sat. fog Off**
-and a 1000 m **Sat. range** (700–2000 m); values you saved stay. Fog Off
-clears the map's fog out to the range, fog On keeps the map's own fog; both
-apply only in Satellite and the map's sky comes back when you leave. In every
-Satellite view but Game the minimap turns with the camera (heading up; 45deg
-shows a diamond) and moves in until its tip touches the screen edge;
-**Sat. map frame** (On by default) draws the black frame turned with it. The
-map takes clicks only inside its original square. In both
-modern profiles the units you order (left click, Space or a command-menu
-number) stay selected; Tab, Esc, a selection box, another click on a unit and
-the right button (the native Cancel) still change the selection. Classic
-keeps the stock deselect.
-**Smoothing Off** removes VRV movement and angle glide; On uses the saved **Move
-smooth %** and **Angle smooth %** amounts. Drag the numeric sliders to compare
-the result live. Release, close or change pages to save the final value.
-**Top** looks straight down at 90 degrees; **45deg** uses 45-degree pitch and
-heading. Both start at 400 m, base FOV 60 degrees and zoom 100%. **Own** exposes
-pitch, heading, height, base FOV, zoom, orbit speed and height/zoom bounds.
-Editing a pose value selects Own. Selecting a preset again reapplies it;
-opening settings alone preserves the camera position and orbit.
-Effective Satellite FOV is base FOV divided by zoom (100% = 1). Coupled limits
-keep it within 10–140 degrees. **Game** restores native view defaults and FOV.
-Classic retains native pan/drag ownership and its native pan smoothing;
-Classic with the Game view keeps native camera motion. Custom views use the selected
-height, zoom, orbit and smoothing controls. The FPS FOV stays native.
-
-With the Satellite QEFXZG grid enabled, **Q** gives each selected unit its
-supported action: combat craft attack the pointed enemy or engage visible
-enemies along the ground route; scavengers move to the resource area and
-**Scavenge here**, with a white route marker; service craft service a friendly
-target or move to the ground point. Constructors and other utility craft move.
-**F** guards a ground point after arrival (support craft hold there), **E**
-follows a friendly target, and **Z** patrols while combat craft engage enemies
-along the route. A later native order supersedes the unit's queued route.
+The keys stay the game's in flight, in Satellite and in the map editor, where the
+arrows steer, and while the console is open. Ctrl or Alt held, or a mouse button held
+on a control, also leaves them to the game. The Ctrl+. panels in flight have their own
+keys, listed above. **Viewers** (the unit pictures you can turn) have no key: dragging
+only looks around.
 
 ## New keys
 
@@ -223,6 +197,13 @@ Turrets on Defend, Defend Pools or Secure Pools keep the place they were
 sent to. Enemy craft are weighed when a pool or station is chosen; after
 that a turret answers them where it stands. Only a fixed threat, an enemy
 gun, tower or producer covering its place, sends it somewhere else.
+
+A turret on Secure Pools sent to a pool with an enemy extractor drives to a
+place that reaches the extractor with its own weapon, with nothing between
+them and no other turret in its line, deploys there and fires until it is
+gone. If the extractor is built later or a friend stands in the line, it
+looks for another such place after 10 s, unless it is being shot at. Out of
+ammo it stays: the ammo comes back.
 
 ## APCs
 

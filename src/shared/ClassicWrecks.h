@@ -22,8 +22,9 @@ void SetWorldAndWreckGravity(float Gravity);
 // craft's ODF names its wreck ([VrvWreck] odf); a craft without the line
 // dies as the game makes it. Here the
 // dead craft's wreck is built in its place, thrown with the craft's own
-// velocity, a small kick up and a spin (lockstep random numbers, world 0 only).
-void SpawnClassicWreck(Handle Dead);
+// velocity and turn, a small kick up, a spin (lockstep random numbers, world 0
+// only) and a push away from its killer, when it has one (T-669).
+void SpawnClassicWreck(Handle Dead, Handle Killer = 0);
 // Track newly created wrecks without scanning the whole world each turn.
 void NoteClassicWreckAdded(Handle h);
 // Native crash decision: craft with an existing custom wreck when nativeWreckCrash or MPI owns it.

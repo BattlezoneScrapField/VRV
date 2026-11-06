@@ -1,6 +1,8 @@
-<# Execute the production all-race recycler controller without the game SDK. #>
+<# Execute the production all-race recycler controller without the game SDK, and the
+   computer's recycler (T-686): CpuDirector::DeployRecycler from CpuDirector.cpp with
+   DeployWatch.h against a small fake world (tests/DeployWatchTests.cpp). #>
 [CmdletBinding()]
-param()
+param([string]$DirectorSource,[string]$WatchHeader)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -44,6 +46,25 @@ enum {CMD_NONE,CMD_SELECT,CMD_STOP,CMD_GO,CMD_ATTACK,CMD_FOLLOW,CMD_FORMATION,
         if($LASTEXITCODE) {throw 'Recycler deployment fixture did not compile.'}
         & $exe
         if($LASTEXITCODE) {throw 'Recycler deployment fixture failed.'}
+    }
+
+    # T-686: the production function, cut out of CpuDirector.cpp.
+    if(-not $DirectorSource) {$DirectorSource=Join-Path $shared 'CpuDirector.cpp'}
+    if($WatchHeader) {Copy-Item -LiteralPath $WatchHeader -Destination (Join-Path $work 'DeployWatch.h')}
+    $director=[IO.File]::ReadAllText($DirectorSource)
+    $body=[regex]::Match($director,'(?ms)^void CpuDirector::DeployRecycler\(int k\).*?^\}')
+    if(-not $body.Success) {throw 'FAIL: CpuDirector::DeployRecycler not found.'}
+    [IO.File]::WriteAllText((Join-Path $work 'deploy_body.inc'),$body.Value,[Text.UTF8Encoding]::new($false))
+    if($director -notmatch '#include "DeployWatch\.h"') {throw 'FAIL: CpuDirector.cpp does not include DeployWatch.h.'}
+    if($director -notmatch '\(m_TurnCounter % \(vrv::deploywatch::kCHECK_SECONDS \* TPS\)\) == 1') {throw 'FAIL: the deploy check does not run on kCHECK_SECONDS.'}
+    if($body.Value -match 'GroundNear\(where, 20\.0f, 20\.0f \+') {throw 'FAIL: the relocation radius grows without a cap again.'}
+    $fixture=Join-Path $PSScriptRoot 'tests/DeployWatchTests.cpp';$exe=Join-Path $work 'deploywatch.exe'
+    foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/deploywatch.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        & $env:ComSpec /d /c $runner
+        if($LASTEXITCODE) {throw 'Computer recycler fixture did not compile.'}
+        & $exe
+        if($LASTEXITCODE) {throw 'Computer recycler fixture failed.'}
     }
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-recycler-deploy-*') {throw 'Unexpected recycler fixture cleanup path.'}

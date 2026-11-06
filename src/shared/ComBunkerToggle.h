@@ -34,8 +34,8 @@ inline bool CommandPanelOwnsSlot4(int panelMode, bool activeSquadMember4, bool a
 
 // Determines whether bare Key 4 should toggle Com Bunker / Satellite:
 // In FPS mode: requires !panelOwnsSlot4 and at least one friendly powered comm bunker/tower.
-// In Satellite mode the view's 4 is always its Logout, even with a stock
-// command panel open (that panel is not the satellite screen's UI).
+// In Satellite mode a toggle request is always its Logout; whether a bare 4 becomes a
+// request at all is decided at the key (satrts::PanelRow4OwnsKey, T-671).
 inline bool ShouldToggleComBunker(bool isSatelliteActive, bool panelOwnsSlot4, bool hasPoweredComm) {
     if (isSatelliteActive) return true;
     if (panelOwnsSlot4) return false;

@@ -75,6 +75,21 @@ inline int Quarter(float Points, float Capacity)
 	const int q = (int)(Points * 4.0f / Capacity + 0.999f);
 	return (q > 4) ? 4 : q;
 }
+// A shield's look is objects (UnitOrders::ShieldShimmer), and the engine ends
+// the game at 4096 objects in the world. Every craft on the map breaking at
+// once (T-683: the game's own Da Bomb, 14 glints a craft) made 2783 in one
+// turn. So a turn has so many, about two craft's worth, and the rest go
+// unseen. 0.35 s of life at 20 turns a second keeps fewer than 200 alive.
+const int kGLINTS_PER_TURN = 28;
+// How many of Wanted glints the turn still has room for.
+inline int TakeGlints(int &Left, int Wanted)
+{
+	const int granted = (Wanted < Left) ? Wanted : Left;
+	if(granted <= 0)
+		return 0;
+	Left -= granted;
+	return granted;
+}
 // How much of the shield is there, 0 .. 1.
 inline float Share(const State &s)
 {

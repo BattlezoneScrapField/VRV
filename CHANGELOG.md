@@ -5,6 +5,28 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.3.20 — every kill has a picture
+
+- Killfeed: a picture for every destroyable kind of every race, drawn from the player's
+  own files where the game has none. Rows for buildings, blasts and pilotless deaths.
+- Announcer: three event systems, Humiliation; bombers and blasts count. On by default, but
+  no voices are distributed: it stays silent without local voices.
+- Far models get coarser copies made once on the player's machine (`LodCache` in the
+  profile). Frames took about 30 % less time in a test with about 1000 objects. Models that unfold
+  (turrets, artillery, morphers) keep the full model.
+- Satellite: the whole map stays visible, RTS selection and Shift+click queues, the
+  minimap turns with the camera.
+- Ctrl+. panel: HUD layout, colours, radar styles; drawn by the game, so it no longer
+  leaves fullscreen.
+- Font Tool: 93 families. A family goes on every role and is in use at once, no Restart.
+- Menus work from the keyboard: every page, the Esc menu and pop-ups included. Passed the
+  suite; the in-game verdict (T-680) is still open.
+- Computer craft fire every gun and pick their weapons. Tank mortars hit what they aim
+  at. The computer's recycler deploys on one order.
+- Wrecks keep the craft's motion and fly from the killing blow. Explosion sound wave.
+  Weapon effects nearer BZ2.
+- Editor: Ctrl+K, live brush, mirror, VSR's ships and buildings listed.
+
 ## VRV 0.3.19 — multiplayer commands candidate
 
 - Hitmarker studio: independent weapon/category styles, arm lengths, gap,

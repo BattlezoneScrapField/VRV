@@ -11,12 +11,12 @@ exports and topic links remain visible in the range table and machine-readable c
 | Evidence status | Entries | Meaning |
 |---|---:|---|
 | machine contract | 433 | exact bounded leaf machine effects; no recovered domain types |
-| explicit topic scope | 767 | authored page declares this exact entry; completeness still requires review |
-| legacy topic citation | 78 | hex citation falls inside this row; may be incidental |
+| explicit topic scope | 868 | authored page declares this exact entry; completeness still requires review |
+| legacy topic citation | 94 | hex citation falls inside this row; may be incidental |
 | SDK comment | 249 | exported declaration has author prose; native implementation not thereby verified |
-| declaration only | 102 | exported signature without a behavioral description |
+| declaration only | 100 | exported signature without a behavioral description |
 | module anchor only | 383 | decoded source-file reference; no behavioral description |
-| unresolved | 12,110 | no description or location signal beyond the inventory |
+| unresolved | 11,995 | no description or location signal beyond the inventory |
 
 The status rows partition inventory entries, not file bytes. Span sizes overlap and can omit tails.
 There are also **412,863 `.text` bytes outside every inventory entry**;

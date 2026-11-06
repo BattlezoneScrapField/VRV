@@ -234,6 +234,15 @@ void Update()
 	VrvLog("Extras: %s from the next start of the game%s", Summary(now).c_str(), ok ? "" : " (VRV's copies could not all be made, see above)");
 }
 
+int Chosen(const char *name)
+{
+	const int s = SwitchOf(name);
+	if(s < 0) return 0;
+	int choice[kSWITCH_COUNT];
+	Load(choice);
+	return choice[s];
+}
+
 #ifdef VRV_TEST_HOOKS
 // Test builds only: the extras scenario (VRV_SCENARIO=extras, from
 // EditorTerrainTest.cpp's VrvTestUiTick). A screenshot of the flight (what

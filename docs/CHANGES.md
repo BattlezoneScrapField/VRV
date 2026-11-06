@@ -1,13 +1,107 @@
 # Changes against the BZ2 1.3 public DLL source
 
-## VRV: every kill has a picture
+## VRV 0.3.20: every kill has a picture
 
+- **Secure Pools: turrets stand where they can hit the enemy extractor, and hit it** (T-655). An Attack order at first
+  contact 150 m out stopped turrets in a column short of their places; the engine's AI holds fire with a friendly in the line,
+  so the rear ones never fired, and after 60 s the fight limit took them off the job beside a live extractor (measured: guards
+  174 and 277 m away, ammo 1.00). Now the place is chosen for the turret's own reach (120 m Cerberi, 150 m others, height
+  counted, stopping margin taken off), with a view over the ground and no turret, tower or building in the line. The
+  turret drives there, deploys, and fires without an order that could pack it up. A place that stops working (extractor
+  built later, friend in the line) is replaced after 10 s unless it is under fire. Out of ammo it stays. In game: 9 Xyr Guards,
+  places 29-104 m, every guard at a Drainer fired, the three 5000 hp Drainers gone 10-30 s after the first shot.
+- **Font family goes on all the text at once and is in use at once** (T-694). The Family row changed the current role
+  only and Apply wrote files for the next mission, so fonts arrived role by role, and a role left on an earlier pick looked
+  like a font that did not apply. Now the row sets every role (each with its own face); **Family: one** beside it keeps the
+  old single-role choice for the rest of the mission. There is no Apply: 300 ms after the last press the files are written and the
+  engine's fonts read them in the running mission, both objects of each role, so HUD, Esc menu and panel change together with no
+  Restart. Five roles: writing 92 files 190-750 ms, loading 0-47 ms. Also the Ctrl+. status says what is really in use.
+- **Tank mortars hit the object** (T-668). Rounds came down short: the lob used gravity 11.4 where the engine's is 12.5 (read
+  from the round's own fields each turn), 4 m short at 130 m, 8 m at 160 m, and at 180 m the pitch control ran out, 23 m short.
+  A lob started with the nose still rising fell 30 m short. A round short of an extractor did 4 damage. Each round is now
+  pointed as it leaves (`AimRound`), from its own place and speed, with the map's gravity and the target's motion.
+  Measured results are in `docs/AI_TACTICS.md`. Player rounds, artillery and other guns stay as they were.
+- **Wrecks keep the craft's motion and the killing blow pushes them** (T-669). `GetVelocity` and `GetOmega` read 0 for a
+  craft in `ObjectKilled`, so no wreck ever inherited anything and every one tumbled on the spot (VRV.log, every wreck:
+  `craft 0.0 m/s`); the fixture's engine returned the real speed, so its test passed. The wreck now takes velocity and turn from
+  the craft's own fields (`Vrv185GetDyingMotion`) and gets 7 m/s away from its killer (half for heavy hulls, which also go over
+  away from it when standing). Only the game's state goes in, so it stays the same on every machine. VRV.log: `Wreck throw:`.
+  The explosion wave's Doppler (T-491) read the same 0 and now gets the same speed.
+- **The announcer is on by default** (T-670), with the owner's saved Custom preset: a human losing a craft counts as a
+  death, AI units count as targets (combat and service craft, not pilots), volume 75. Combo 10+ repeats at most every 5 minutes by default
+  (the row goes to 600 s, was 120). A saved 30 or 120 moves to 300; other saved settings stay. Templates start OFF as before.
+- **The computer's recycler took minutes to deploy** (T-686): a new deploy order came every 20 s whether it was driving
+  or deploying, and a deployment alone takes 14-18 s, so any order with more than a few seconds of driving was replaced.
+  From the third order on each went to a random place up to 210 m away, so it never caught up: one game 19 orders and
+  7 minutes. Now the wait runs only while the recycler stands (40 s), with 120 s as the hard limit of an order, and a
+  new place is at most 60 m away. VRV.log has a `deploy check` line for each check of the first orders.
+- **Computer craft fired one gun of a pair** (T-688): `UseSelectWeapon = false` made a stock `weaponMask` of `00001`
+  hold, so a Scion turret, sentry or walker fired one of its two guns, an ISDF scout one of its miniguns, and a Scion
+  tank its plasma alone. Lab: a Scion turret 40 hits in 8 s before, 79 after. Every weapon that rates may fire now, and
+  a pair fires together at any ammo: the ammo rule drops it as one.
+- **Ctrl+. HUD colours showed "tANDARD"** under a wide Tiny font (T-693): every settings row's value now has the spare
+  width its label leaves; values stay right-aligned where they always stood.
+- **Ctrl+. threw the game out of fullscreen** (T-689): the panel's arrow was a small topmost window of its own, and a
+  window over the game costs it exclusive fullscreen. The game's interface draws the arrow now, last in its paint, in
+  the panel's own frame and without any window.
+- **Turrets looked folded from afar** (T-690): LOD copies were made from a model's rest pose, which for anything with
+  a `deploy` animation is the folded one. Those models now keep their own mesh at any range. `docs/LOD.md`.
+- **Ctrl+. Style showed "ANDARD"** under a wide Tiny font (T-692): the value now has the label's spare width.
+- **Applied fonts drew as solid blocks after Restart** (T-691): the engine reopens every font's file when a mission
+  finishes loading, and the mission's stream could not see the files of a font applied in that session. It sees them
+  now, and Apply over an earlier font shows the new one on Restart. `docs/FONTS.md`.
+- **The game aborted on start after the new keyboard** (T-691): pages the old keyboard left in the profile's
+  `addon\VRV Menu` are read before any DLL runs, and their frames need `vrv.kb.focus` ("Var is not an integer").
+  `bzshell.cfg` now makes it; the startup mission cleans the pages.
+- **The keyboard works in every menu** (T-680, `MenuKeys.cpp`). Rewritten natively: the keys now read the live control
+  tree and press what the mouse could press, on every page, the Esc menu, pop-ups and other mods' pages included, with
+  lists, sliders, check lists and text boxes. The generated cfg keyboard (`New-ShellKeys.py`, `Config\Shell\Keys`, its
+  frames in the pages and the copies written to `addon\VRV Menu`) is gone.
+- **Satellite shows the whole map** (T-676, `SatelliteRts.h SatelliteFarPlane`,
+  `SatelliteRtsHost.cpp KeepObjectsInView`). Zoomed out or tilted, Satellite dropped
+  craft and buildings 500 m from the camera while the ground stayed, far ones losing
+  their lower parts first. The camera now draws out to the map's diagonal plus 2 km
+  (3 to 20 km), and the view frame on the minimap stays inside its panel. The cockpit
+  gets its own 650 m back on leaving Satellite.
+- **Far models are simpler: more frames per second** (T-677 to T-683, `MeshLod.h`,
+  `EngineLodGate.h`, meshoptimizer in `third_party/`). At the first mission VRV makes
+  two coarser copies, about half and a quarter of the triangles, of every model of
+  400 triangles or more that gets at least 20 % simpler, keeps them in the profile's
+  `LodCache` (2.4 s once, 0.3 s after) and names them in the ODF's `[Lod1]`/`[Lod2]`.
+  They show from 60 and 150 m, further for big models, three times as far for what
+  walks. The game used such models only below Objects High; VRV lets it use them at
+  every setting. With 1388 kinds on one map at High: Satellite over the whole map 23
+  FPS instead of 15, the close view 19-20 ms a frame instead of 27-29, under 1 % of
+  the picture changed. Wrecks get the copies of their craft. Nothing of other mods'
+  models is shipped: the copies are made on the player's machine. The engine notes
+  and a stand-alone maker for an official patch: `docs/LOD.md`,
+  `tools/MeshLodTool.cpp`, `tools/New-GbdLodPackage.ps1` (T-684).
+
+- **Armory on 4 builds in Satellite** (T-671, `SatelliteRts.h PanelRow4OwnsKey`). A bare 4
+  was Logout whatever the open panel showed: on a constructor's Build page it left the view
+  instead of choosing Armory. A row on 4 other than Hold now keeps the key, disabled too.
+  With Hold or no panel, 4 still leaves.
+- **Every hit throws tiny sparks, every shot is saturated and meaty** (T-673,
+  `WeaponFx.h`, `docs/WEAPON_FX.md`). Small orange points and short streaks fly off
+  whatever a shot hits, ground or hull, as after welding, then fall and bounce. Over
+  BZ2 Effects too. Pale shots got strong colours and no shot is thin any more. About
+  2 ms of frame time in a fight of 80 craft; damage and sounds stay.
 - **The menus work from the keyboard** (T-658, `tools/New-ShellKeys.py`,
   `docs/CONTROLS.md` Menu keys). In the main menu, Instant Action and its second
   page, Map Creator, Play Presets and MPI NOW Settings a gold frame marks a button,
   the arrows move it and Enter presses it. Up and Down walk Instant Action's map list:
-  the map is selected, scrolled to and loaded as with a click. Text boxes, sliders and
-  Instant Action's two race lists still need the mouse.
+  the map is selected, scrolled to and loaded as with a click. Text boxes and sliders
+  still need the mouse.
+- **The menu's gold frame shows only while you use the keys** (T-672, `docs/CONTROLS.md`
+  Menu keys). None with the mouse; the first key only brings it back and presses
+  nothing; it goes 6 seconds after the last key. **Your Race and Computer #1 Race
+  work from the keyboard**: the arrows stop on each list and Enter takes the next race.
+- **BZ2 Effects** (T-663, `Bz2Classic.h`, `docs/BZ2_EFFECTS.md`): a VRV Extras card
+  draws weapons as Battlezone II drew them, read from the player's own BZ2 (its folder
+  in the profile's `VRV-bz2.txt`): BZ2's textures with their star cores, its muzzle
+  flashes, shot trails and hit particles. Damage, speed and sounds stay the game's.
+  BZ2's hair-thin minigun and chain gun trails get a fat tracer of their colour with a
+  pale core. Nothing of BZ2's is shipped.
 - **Weapon effects nearer BZ2** (T-661, `WeaponFx.h`, `docs/WEAPON_FX.md`): bigger
   muzzle flashes, wider trails, bigger hits (small ones most), brighter lights up to
   BZ2's 60 m, and hot embers flying off craft and buildings again, as BZ2's bullet

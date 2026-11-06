@@ -317,6 +317,16 @@ static inline int Pitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
+// A value's field reaches left over what its label leaves empty. In 44 units a
+// wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
+// so it stands where it always did. A wide TINY takes 5.6 units a character.
+static const int kWIDE_CHAR = 6;
+static inline int ValueX(const Line &l)
+{
+	const int label = (static_cast<int>(std::strlen(l.label)) + 1) * kWIDE_CHAR;
+	return LineX(l) + (label < kLABEL_W ? label : kLABEL_W);
+}
+static inline int ValueWidth(const Line &l) { return LineX(l) + kLABEL_W + kVALUE_W - ValueX(l); }
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
 static const char *const kSLIDER_VAR = "vrv.prefs.slider";
@@ -1486,8 +1496,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 			if(l.page != page) continue;
 			const std::string tag = "L" + std::to_string(i);
 			const std::string var = kVALUE_VAR + std::to_string(i);
-			out += StaticCfg(tag + "Label", LineX(l), LineY(l), kLABEL_W, kLINE - 2, l.label, nullptr, "LEFT");
-			out += StaticCfg(tag + "Value", LineX(l) + kLABEL_W, LineY(l), kVALUE_W, kLINE - 2, "%s", var.c_str(), "RIGHT");
+			out += StaticCfg(tag + "Label", LineX(l), LineY(l), ValueX(l) - LineX(l), kLINE - 2, l.label, nullptr, "LEFT");
+			out += StaticCfg(tag + "Value", ValueX(l), LineY(l), ValueWidth(l), kLINE - 2, "%s", var.c_str(), "RIGHT");
 			const Set &s = kSETS[l.set];
 			for(int b = 0; b < s.count; ++b)
 				out += ButtonCfg(tag + "B" + std::to_string(b), LineX(l) + kBUTTON_X + Pitch(l) * b, LineY(l), ButtonW(l), s.labels[b], PressCmd(Code(i, b)), Code(i, b), kCELL_VAR);

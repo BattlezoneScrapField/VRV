@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/vrv-banner.svg" alt="VRV — Vacuum Recycler Variant for Battlezone Combat Commander" width="100%">
+  <img src="docs/assets/vrv-banner.png" alt="Vacuum Recycler Variant" width="100%">
 </p>
 
 <p align="center">

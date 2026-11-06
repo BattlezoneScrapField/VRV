@@ -857,7 +857,7 @@ EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 	// VRV: the explosion's sound wave and a hover craft's classic wreck, in
 	// every mission DLL.
 	NoteExplosionWave(DeadObjectHandle);
-	SpawnClassicWreck(DeadObjectHandle);
+	SpawnClassicWreck(DeadObjectHandle, KillersHandle);
 	if (Mission == NULL)
 		return DLLHandled;
 	return Mission->ObjectKilled(DeadObjectHandle, KillersHandle);

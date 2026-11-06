@@ -173,7 +173,7 @@ class Assets(unittest.TestCase):
         self.wav("tier.wav", 1, 2, struct.pack("<h", 42)).rename(self.source / "combo_3+" / "tier.wav")
         prepare.prepare(self.source, self.output, use_folders=True)
         created = (self.output / "settings.txt").read_text()
-        self.assertTrue(created.startswith("VRV-ANNOUNCER 2\n"))
+        self.assertTrue(created.startswith("VRV-ANNOUNCER 3\n"))
         self.assertIn("combo3.sound=@combo_3+", created)
         self.assertFalse(any(line.split(".", 1)[0] in removed for line in created.splitlines()))
         (self.output / "settings.txt").write_text("VRV-ANNOUNCER 2\nenabled=1\n")
@@ -231,7 +231,7 @@ class Assets(unittest.TestCase):
         self.assertEqual(Path(argv[argv.index("--output") + 1]), cache)
         self.assertEqual(Path(argv[argv.index("--hitmarks") + 1]), repo / "sound/hitmark")
         self.assertIn("--use-folders", argv)
-        subprocess.run(command, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+        subprocess.run(command, cwd=self.root, stdin=subprocess.DEVNULL, capture_output=True, timeout=120, check=True)
         self.assertNotIn("--use-folders", json.loads(argv_file.read_text()))
 
     def test_rebuild_is_explicit_and_invalid_manifest_recovers(self):

@@ -48,10 +48,10 @@ or a verified leaf table does not turn all inventory entries into authored topic
 | module-bound | 825 (514,406 B) | 16.8% of inventory |
 | exported interfaces | 446 (31,603 B) | declarations; prose is checked separately |
 | interface-only (no prose anywhere) | 101 (7,730 B) | signature only; never described |
-| topic-cited | 911 (912,324 B) | 29.7% of inventory |
-| **described (interface or topic)** | **1,160 (929,395 B)** | **30.3% of inventory** |
-| **anchored (+ module binding)** | **1,644 (1,093,622 B)** | **35.6% of inventory** |
-| **gap (no signal)** | **12,478 (1,976,029 B)** | **64.4% of inventory** |
+| topic-cited | 986 (957,878 B) | 31.2% of inventory |
+| **described (interface or topic)** | **1,235 (974,949 B)** | **31.8% of inventory** |
+| **anchored (+ module binding)** | **1,719 (1,139,176 B)** | **37.1% of inventory** |
+| **gap (no signal)** | **12,403 (1,930,475 B)** | **62.9% of inventory** |
 
 The individual signals overlap, so their byte counts do not add up to either union. What does add up is
 anchored plus gap: every inventory row is in exactly one of the two. Classification is per row, not per
@@ -92,15 +92,6 @@ critical path can be worth more than a large table-driven one. The twenty larges
 
 | RVA | inventory name | bytes | module |
 |---|---|---|---|
-| `0xe72a7` | FUN_00ec72a7 | 1,654 | — |
-| `0x1a754a` | FUN_00f8754a | 1,647 | — |
-| `0x231839` | FUN_01011839 | 1,647 | — |
-| `0x295ef1` | FUN_01075ef1 | 1,646 | — |
-| `0x23bafc` | FUN_0101bafc | 1,643 | — |
-| `0x11540e` | FUN_00ef540e | 1,634 | — |
-| `0x14bb7` | FUN_00df4bb7 | 1,633 | — |
-| `0x24264c` | FUN_0102264c | 1,632 | — |
-| `0x290a6a` | FUN_01070a6a | 1,632 | — |
 | `0x93ec0` | FUN_00e73ec0 | 1,621 | — |
 | `0x125fa9` | FUN_00f05fa9 | 1,610 | — |
 | `0x1bf74c` | FUN_00f9f74c | 1,602 | — |
@@ -117,16 +108,25 @@ critical path can be worth more than a large table-driven one. The twenty larges
 | `0x3006f0` | FUN_010e06f0 | 1,561 | — |
 | `0x20946b` | FUN_00fe946b | 1,559 | — |
 | `0x1fdbf7` | FUN_00fddbf7 | 1,557 | — |
+| `0x756e0` | FUN_00e556e0 | 1,547 | — |
+| `0x217cd7` | FUN_00ff7cd7 | 1,535 | — |
+| `0xe6cb5` | FUN_00ec6cb5 | 1,522 | — |
+| `0x146c15` | FUN_00f26c15 | 1,520 | — |
+| `0x179687` | FUN_00f59687 | 1,506 | — |
+| `0x17b6ac` | FUN_00f5b6ac | 1,501 | — |
+| `0x2eb280` | FUN_010cb280 | 1,494 | — |
+| `0x128c44` | FUN_00f08c44 | 1,492 | — |
+| `0x20a53b` | FUN_00fea53b | 1,480 | — |
 
-These 25 rows are 40,101 bytes. The full list of all
-12,478 gap rows is in the machine record.
+These 25 rows are 38,930 bytes. The full list of all
+12,403 gap rows is in the machine record.
 
 ## What 100% would require
 
 - **412,863 `.text` bytes are outside every inventory row.** They cannot be documented
   per function until function recognition reaches them; [byte map](BYTE-MAP.md) shows most are truncated
   row tails, so the fix is row length, not new discovery.
-- **1,976,029 inventory bytes have no coverage signal at all.** Each needs a page that cites it
+- **1,930,475 inventory bytes have no coverage signal at all.** Each needs a page that cites it
   and states a contract; a citation alone would move it into the described set without adding knowledge.
 - **Runtime behaviour is not measured by any of this.** A procedure with a citation and a module still has
   no proof that the description matches what the shipped code does.
@@ -135,11 +135,11 @@ These 25 rows are 40,101 bytes. The full list of all
 
 ## Invariants
 
-- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,093,622 + gap 1,976,029 = 3,069,651
+- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,139,176 + gap 1,930,475 = 3,069,651
 - 8 adjacent span pairs share 732 bytes; the full duplication is 2,776
 - 825 module-bound procedures from 12 modules with 318 source paths
 - 101 interface-only procedures are anchored by a signature and excluded from described
-- described 1,160 = topic-cited 911 ∪ commented exports 303; 54 rows carry both
+- described 1,235 = topic-cited 986 ∪ commented exports 303; 54 rows carry both
 - module binding and citation are both lower bounds; generated pages never count as topic evidence
 
 Regenerate with `python tools/coverage_ledger.py`; `python tools/verify_coverage.py` re-checks every figure.

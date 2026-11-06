@@ -52,7 +52,7 @@ struct Fake {
     std::string cfg;
     std::string weapon[5];
     Vector pos, velocity;
-    bool craft = true, building = false, player = false;
+    bool craft = true, building = false, player = false, unfolded = false;
     Handle target = 0;
     long health = 1000, ammo = 2200, maxAmmo = 2200, mask = 15;
     Vector front = Vector(1, 0, 0);
@@ -94,6 +94,17 @@ long GetWeaponMask(Handle h) { const Fake *f = Find(h); return f ? f->mask : 0; 
 void SetWeaponMask(Handle h, long mask) { if (Fake *f = Find(h)) { f->mask = mask; ++g_SetMasks; } }
 Vector GetFront(Handle h) { const Fake *f = Find(h); return f ? f->front : Vector(); }
 void Vrv185SetPitch(Handle h, float pitch) { if (Fake *f = Find(h)) { f->pitch = pitch; f->pitched = true; } }
+typedef bool (*BulletAimCallback)(Handle, const Vector &, const Vector &, const char *, Vector &);
+static BulletAimCallback g_BulletAim = nullptr;
+void Vrv185SetBulletAimCallback(BulletAimCallback callback) { g_BulletAim = callback; }
+static float g_DuneFrom = 1e9f, g_DuneTo = 1e9f;
+static float g_Roof = 0.f;
+// The collision floor: a building's mesh where it stands (the recycler at 100 m below).
+float TerrainFindFloor(float x, float) { return (g_Roof > 0.f && x > 75.f && x < 125.f) ? g_Roof : (x > g_DuneFrom && x < g_DuneTo) ? 50.f : 0.f; }
+bool IsDeployed(Handle h) { const Fake *f = Find(h); return f && f->unfolded; }
+int GetCurWorld() { return 0; }
+static float g_Gravity = 12.5f;
+float Vrv185GetGravity() { return g_Gravity; }
 void FireAt(Handle h, Handle him, bool) { if (Fake *f = Find(h)) { f->firedMask = f->mask; f->firedAt = him; } }
 // Teams 2 and 3 are allies.
 bool IsTeamAllied(TeamNum a, TeamNum b) { return a == b || (a > 1 && b > 1); }
@@ -232,6 +243,19 @@ int main() {
     Check(Mask(7) == 0x01, "an Easy tank keeps to its cap (7): the cannon alone on the recycler");
     Check(Mask(8) == 0x07, "an allied target is no target");
     Check(Mask(2) == 1, "the scout keeps its ODF mask 00001: the flare stays off");
+    {
+        // T-688: stock fvturr, weaponMask 00001 and the same gun twice.
+        Fake turret = Tank(30, 2, 7000, 0, 31, 1);
+        turret.cfg = "fvscout:1";
+        turret.weapon[0] = "gminigun_c"; turret.weapon[1] = "gminigun_c"; turret.weapon[2] = ""; turret.weapon[3] = ""; turret.weapon[4] = "";
+        g_World.push_back(turret);
+        Fake prey = Tank(31, 1, 7050, 0, 0, 15);
+        g_World.push_back(prey);
+        Update(&Cap, nullptr);
+        Check(Mask(30) == 0x03, "a turret with weaponMask 00001 fires both its guns, not one");
+        g_World.pop_back();
+        g_World.pop_back();
+    }
     Check(g_OpenOdfs == 0, "every ODF opened is closed");
 
     const Weapon &stab = WeaponOf("vrvcz_gatstab_c");
@@ -285,9 +309,15 @@ int main() {
     Lob(cycle + 3, 20, &Cap, nullptr);
     Check(!Find(1)->pitched, "out of the lob's turns: no control touched");
     Lob(cycle, 20, &Cap, nullptr);
-    Check(Find(1)->pitched && Find(1)->pitch > 0.3f && Find(1)->pitch < 0.5f, "the lob's first turn: the aim goes up for 100 m");
+    Check(Find(1)->pitched && Find(1)->pitch > 0.4f && Find(1)->pitch < 0.6f, "the lob's first turn: the aim goes up for 100 m");
     Check(Find(1)->firedAt == 0, "no round yet");
     Check(!Find(3)->pitched, "the player's tank is left alone");
+    // On a map of less gravity the aim goes up less for the same 100 m.
+    g_Gravity = 6.f;
+    Find(1)->pitched = false;
+    Lob(cycle, 20, &Cap, nullptr);
+    Check(Find(1)->pitched && Find(1)->pitch > 0.15f && Find(1)->pitch < 0.35f, "the lob goes by the map's gravity");
+    g_Gravity = 12.5f;
     Check(!Find(4)->pitched, "600/2200 ammo: no lob");
     Check(!Find(7)->pitched, "the cap keeps an Easy tank's mortar off");
     const long before = Find(1)->mask;
@@ -318,6 +348,128 @@ int main() {
     Find(2)->velocity = Vector(0, 0, 10);
     Lob(cycle, 20, &Cap, nullptr);
     Check(!Find(1)->pitched, "a target on the move: no lob");
+
+    // T-668: the round itself. Lob hands the engine AimRound.
+    Check(g_BulletAim == &AimRound, "Lob asks the engine for every new round");
+    Find(2)->velocity = Vector(0, 0, 0);
+    Find(1)->pos = Vector(0, 0, 0);
+    {
+        const Vector from(0.f, 1.2f, 0.f), nose(50.f, 0.f, 0.f);
+        Vector aimed(0, 0, 0);
+        const auto Comes = [&](const Vector &v, float y) {
+            const float t = (v.y + sqrtf(v.y * v.y + 2.f * kGRAVITY * (from.y - y))) / kGRAVITY;
+            return Vector(from.x + v.x * t, y, from.z + v.z * t);
+        };
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "a tank's mortar round on its target: aimed");
+        Vector down = Comes(aimed, 0.f);
+        Check(fabsf(down.x - 100.f) < 0.05f && fabsf(down.z) < 0.05f, "it comes down on the scout");
+        Check(fabsf(sqrtf(aimed.x * aimed.x + aimed.y * aimed.y + aimed.z * aimed.z) - 50.f) < 0.01f, "at the speed it left with");
+        // The nose let through at up to 3 degrees off, 8 m at 160 m: no matter.
+        Check(AimRound(1, from, Vector(49.9f, 0.f, 2.6f), "mortar_c.odf", aimed) && fabsf(Comes(aimed, 0.f).z) < 0.05f, "3 degrees off: it still comes down on the scout");
+        // A target on the move is met.
+        Find(2)->velocity = Vector(0, 0, 5);
+        Check(AimRound(1, from, nose, "MORTAR_C.ODF", aimed), "any case of the name");
+        Check(fabsf(aimed.z - 5.f) < 0.1f, "a moving target: the round keeps up with it across the line");
+        Find(2)->velocity = Vector(0, 0, 0);
+        // A map of its own gravity: the round falls by that.
+        g_Gravity = 6.f;
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a floaty map");
+        {
+            const float flight = (aimed.y + sqrtf(aimed.y * aimed.y + 2.f * 6.f * from.y)) / 6.f;
+            Check(fabsf(from.x + aimed.x * flight - 100.f) < 0.05f, "it comes down on the scout by that map's gravity");
+        }
+        g_Gravity = 12.5f;
+        // Not the guns.
+        Check(!AimRound(1, from, nose, "minigun_c.odf", aimed), "a bullet stays as it is");
+        Check(!AimRound(1, from, nose, "atstab_c.odf", aimed), "a cannon's round stays as it is");
+        Check(!AimRound(1, from, nose, "nosuchround.odf", aimed), "an ordnance without an ODF stays as it is");
+        Check(!AimRound(1, from, nose, "", aimed) && !AimRound(1, from, nose, nullptr, aimed), "no name: stays");
+        // Nor the players.
+        Find(3)->target = 2;
+        Check(!AimRound(3, from, nose, "mortar_c.odf", aimed), "a player's round is the player's");
+        // And not because it is out of reach: a player 100 m from an enemy.
+        {
+            const Vector kept = Find(3)->pos;
+            Find(3)->pos = Vector(100, 0, 0);
+            Find(3)->target = 1;
+            Check(!AimRound(3, Vector(100.f, 1.2f, 0.f), Vector(-49.9f, 0.f, 2.6f), "mortar_c.odf", aimed), "a player's round in reach is the player's too");
+            Find(3)->player = false;
+            Check(AimRound(3, Vector(100.f, 1.2f, 0.f), Vector(-49.9f, 0.f, 2.6f), "mortar_c.odf", aimed), "the same craft under the computer: aimed");
+            Find(3)->player = true;
+            Find(3)->pos = kept;
+            Find(3)->target = 2;
+        }
+        // Nor when there is nothing to land on.
+        Check(!AimRound(6, from, nose, "mortar_c.odf", aimed), "no target: stays");
+        Check(!AimRound(8, from, nose, "mortar_c.odf", aimed), "an ally as target: stays");
+        Check(!AimRound(99, from, nose, "mortar_c.odf", aimed), "a shooter that is gone: stays");
+        Check(!AimRound(0, from, nose, "mortar_c.odf", aimed), "no shooter: stays");
+        Find(2)->health = 0;
+        Check(!AimRound(1, from, nose, "mortar_c.odf", aimed), "a dead target: stays");
+        Find(2)->health = 1200;
+        // A round that left another way is not this craft's lob.
+        Check(!AimRound(1, from, Vector(0.f, 0.f, 50.f), "mortar_c.odf", aimed), "thrown 90 degrees off: stays");
+        Check(!AimRound(1, from, Vector(20.f, 45.f, 0.f), "mortar_c.odf", aimed), "thrown high as artillery: stays");
+        // A craft without hover pitch, a deployed gun.
+        Odf("ivgun", "GameObjectClass", "classLabel", "turrettank");
+        Fake deployed = Tank(40, 2, 0, 0, 2, 15); deployed.cfg = "ivgun";
+        g_World.push_back(deployed);
+        Check(!AimRound(40, from, nose, "mortar_c.odf", aimed), "a craft without pitchPitch: stays");
+        g_World.pop_back();
+        // A person's hand grenade.
+        Fake pilot = Tank(41, 2, 0, 0, 2, 15); pilot.craft = false;
+        g_World.push_back(pilot);
+        Check(!AimRound(41, from, nose, "mortar_c.odf", aimed), "a person: stays");
+        g_World.pop_back();
+        // A building: above its base.
+        Find(1)->target = 5;
+        Find(5)->pos = Vector(100, 0, 0);
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a building");
+        down = Comes(aimed, kBUILDING_AIM);
+        Check(fabsf(down.x - 100.f) < 0.05f, "above its base, where it stands");
+        // A collision mesh over its position: the round still goes for its base.
+        g_Roof = 9.f;
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a building with a roof");
+        down = Comes(aimed, kBUILDING_AIM);
+        Check(fabsf(down.x - 100.f) < 0.05f, "above its base, not above its roof");
+        g_Roof = 0.f;
+        // On higher ground: above its base there.
+        Find(5)->pos = Vector(100, 6, 0);
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a building up on a hill");
+        down = Comes(aimed, 6.f + kBUILDING_AIM);
+        Check(fabsf(down.x - 100.f) < 0.05f, "above its base up there");
+        Find(5)->pos = Vector(100, 0, 0);
+        // A deployed artillery piece: its shells stay as the engine threw them.
+        Find(1)->unfolded = true;
+        Check(!AimRound(1, from, nose, "mortar_c.odf", aimed), "a deployed craft: stays");
+        Find(1)->unfolded = false;
+        Find(1)->target = 2;
+        Find(5)->pos = Vector(590, 0, 0);
+    }
+    // A roof the round will meet is no dune: the lob goes.
+    Find(1)->target = 5;
+    Find(5)->pos = Vector(100, 0, 0);
+    g_Roof = 60.f;
+    Find(1)->pitched = false;
+    Lob(cycle, 20, &Cap, nullptr);
+    Check(Find(1)->pitched, "a building's roof on the way to its middle: still a lob");
+    g_Roof = 0.f;
+    Find(1)->target = 2;
+    Find(5)->pos = Vector(590, 0, 0);
+    // A dune between the tank and its target: no lob, the round would land in it.
+    Find(1)->pos = Vector(0, 0, 0);
+    Find(1)->pitched = false;
+    Find(1)->firedAt = 0;
+    g_DuneFrom = 40.f; g_DuneTo = 60.f;
+    Lob(cycle, 20, &Cap, nullptr);
+    Lob(cycle + 1, 20, &Cap, nullptr);
+    Check(!Find(1)->pitched && !Find(1)->firedAt, "a dune on the way: no lob");
+    bool told = false;
+    for (const std::string &line : g_Log) if (line.find("ground in the way") != std::string::npos) told = true;
+    Check(told, "VRV.log says so");
+    g_DuneFrom = 1e9f; g_DuneTo = 1e9f;
+    Lob(cycle, 20, &Cap, nullptr);
+    Check(Find(1)->pitched, "the dune gone: the lob");
 
     printf("%d failure(s)\n", g_Failures);
     return g_Failures ? 1 : 0;

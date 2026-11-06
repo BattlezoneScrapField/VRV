@@ -54,12 +54,6 @@ static Target Still(float distance) {
     return t;
 }
 
-static int Ammo(const Weapon (&w)[kSLOTS], int mask) {
-    int n = 0;
-    for (int i = 0; i < kSLOTS; ++i) if ((mask & (1 << i)) && w[i].ammoCost > 0.f) ++n;
-    return n;
-}
-
 int main() {
     Weapon w[kSLOTS];
     Tank(w);
@@ -100,13 +94,17 @@ int main() {
     Check(Choose(bike, 0x01, Still(90.f), Full()) == 0x01, "a mortar bike has nothing else: it keeps its mortar");
     Check(WithoutMortars(w, 0x0f) == 0x07 && WithoutMortars(bike, 0x01) == 0x01, "WithoutMortars");
 
-    // Lobbing: 50 m/s, 11.4 m/s2.
+    // Lobbing: 50 m/s, 12.5 m/s2 (measured: velocity -0.625 a turn, T-668).
     float angle = 0.f;
-    Check(LobAngle(100.f, 0.f, 50.f, angle) && fabsf(angle - 0.2349f) < 0.002f, "100 m on the level: 0.2349 rad");
+    Check(kGRAVITY == 12.5f, "the engine's default gravity");
+    Check(LobAngle(100.f, 0.f, 50.f, angle) && fabsf(angle - 0.2618f) < 0.002f, "100 m on the level: 15 degrees");
+    Check(LobAngle(100.f, 0.f, 50.f, angle, 6.25f) && fabsf(angle - 0.1262f) < 0.002f, "half the gravity: 7.2 degrees");
+    Check(!LobAngle(100.f, 0.f, 50.f, angle, 0.f), "no gravity: no arc");
     float higher = 0.f;
     Check(LobAngle(100.f, 10.f, 50.f, higher) && higher > angle, "a target higher up: a steeper lob");
     Check(!LobAngle(400.f, 0.f, 50.f, angle), "400 m: out of the round's reach");
-    Check(WantLob(w[3], Still(100.f), Full(), 0.f, angle) && fabsf(angle - 0.2349f) < 0.002f, "a target that stands at 100 m: lob");
+    Check(WantLob(w[3], Still(100.f), Full(), 0.f, angle) && fabsf(angle - 0.2618f) < 0.002f, "a target that stands at 100 m: lob");
+    Check(WantLob(w[3], Still(100.f), Full(), 0.f, angle, 6.25f) && fabsf(angle - 0.1262f) < 0.002f, "by the map's gravity");
     // The lab: at 12.7 degrees from 91 m a round hit. In the model's terms that is the right arc.
     Check(LobAngle(91.f, 0.f, 50.f, angle) && fabsf(angle * 57.2958f - 12.7f) < 1.f, "91 m: the measured 12.7 degrees");
     Check(WantLob(w[3], Still(180.f), Full(), 0.f, angle), "180 m: lob, far past the cannon");
@@ -121,10 +119,12 @@ int main() {
     Check(!WantLob(w[0], Still(100.f), Full(), 0.f, angle), "a cannon does not lob");
     // Heavy armour takes 5 from the blast: only a direct hit pays for the round.
     Target armoured = Still(170.f); armoured.damageClass = kH;
-    Check(!WantLob(w[3], armoured, Full(), 0.f, angle), "heavy armour, small, at 170 m: the blast does not pay");
-    armoured.distance = 90.f;
-    Check(WantLob(w[3], armoured, Full(), 0.f, angle), "heavy armour at 90 m: a direct hit is likely enough");
-    armoured.distance = 170.f; armoured.radius = 15.f;
+    Check(WantLob(w[3], armoured, Full(), 0.f, angle), "heavy armour, small, standing, at 170 m: the round comes down on it");
+    Target drifter = armoured; drifter.distance = 180.f; drifter.still = false; drifter.speed = 2.f;
+    Check(!WantLob(w[3], drifter, Full(), 0.f, angle), "drifting at 180 m: a direct hit is unlikely, the blast does not pay");
+    drifter.distance = 60.f;
+    Check(WantLob(w[3], drifter, Full(), 0.f, angle), "drifting, near: a direct hit is likely enough");
+    armoured.radius = 15.f;
     Check(WantLob(w[3], armoured, Full(), 0.f, angle), "a heavy building at 170 m: too big to miss");
     Shooter dry = Full(); dry.ammo = 590.f;
     Check(!WantLob(w[3], Still(100.f), dry, 0.f, angle), "ammo at the reserve: no lob");
@@ -133,11 +133,96 @@ int main() {
     Check(fabsf(LobControl(42.8f / 57.2958f, 14.5f / 57.2958f) - 1.f) < 0.01f, "control 1 at nose 14.5 gave 42.8");
     Check(LobControl(1.f, 0.f) == 1.f && LobControl(-1.f, 0.f) == -1.f, "the control stays within its range");
 
+    // T-668: the round itself. It comes down where it was sent, whatever the nose.
+    {
+        const auto Lands = [](const Point &from, const Point &v, float y) {
+            // Where the arc passes the height `y` going down, on the ground plane.
+            const float root = sqrtf(v.y * v.y + 2.f * kGRAVITY * (from.y - y));
+            const float t = (v.y + root) / kGRAVITY;
+            return Point(from.x + v.x * t, y, from.z + v.z * t);
+        };
+        const auto Off = [](const Point &a, const Point &b) { return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); };
+        Point v;
+        const Point from(10.f, 5.f, -20.f), rest;
+        const float reaches[] = { 60.f, 100.f, 140.f, 180.f };
+        for (float d : reaches) {
+            const Point at(10.f + d * 0.6f, 5.f, -20.f + d * 0.8f);
+            Check(LobShot(from, at, rest, 50.f, v), "a round reaches a target in range");
+            Check(fabsf(sqrtf(v.x * v.x + v.y * v.y + v.z * v.z) - 50.f) < 0.01f, "at the round's own speed");
+            Check(Off(Lands(from, v, 5.f), at) < 0.05f, "it comes down on the target, level");
+        }
+        Point up(70.f, 25.f, 60.f), down(70.f, -15.f, 60.f);
+        Check(LobShot(from, up, rest, 50.f, v) && Off(Lands(from, v, 25.f), up) < 0.05f, "and on one 20 m higher");
+        Check(LobShot(from, down, rest, 50.f, v) && Off(Lands(from, v, -15.f), down) < 0.05f, "and on one 20 m lower");
+        Check(!LobShot(from, Point(400.f, 5.f, 0.f), rest, 50.f, v), "out of the round's reach: false");
+        Check(!LobShot(from, from, rest, 50.f, v), "on its own place: false");
+        // A target that moves is met where it will be.
+        const Point target(100.f, 5.f, -20.f), move(0.f, 0.f, 5.f);
+        Check(LobShot(from, target, move, 50.f, v), "a moving target");
+        const float t = 90.f / v.x;
+        const Point met(target.x + move.x * t, target.y, target.z + move.z * t);
+        Check(fabsf(from.z + v.z * t - met.z) < 0.2f, "the round meets it where it will be");
+        Point fixed;
+        Check(LobShot(from, target, rest, 50.f, fixed) && fabsf(v.z) > fabsf(fixed.z) + 1.f, "not where it is");
+        // The ground on the way.
+        const auto Flat = [](float, float) { return 0.f; };
+        const auto Dune = [](float x, float) { return (x > 50.f && x < 60.f) ? 12.f : 0.f; };
+        const auto FarDune = [](float x, float) { return x > 96.f ? 30.f : 0.f; };
+        Point shot;
+        const Point muzzle(0.f, 3.f, 0.f);
+        Check(LobShot(muzzle, Point(100.f, 3.f, 0.f), rest, 50.f, shot), "the round over open ground");
+        Check(LobPathClear(muzzle, shot, 97.f, Flat), "open ground: clear");
+        Check(!LobPathClear(muzzle, shot, 97.f, Dune), "a dune on the way: blocked");
+        Check(LobPathClear(muzzle, shot, 92.f, FarDune), "ground past where it stops: no matter");
+        Check(!LobPathClear(muzzle, Point(0.f, 50.f, 0.f), 97.f, Flat), "straight up: nothing to follow");
+        // The turn a round may take.
+        Check(LobTurnAllowed(Point(50.f, 0.f, 0.f), Point(48.f, 14.f, 0.f)), "16 degrees: turned");
+        Check(!LobTurnAllowed(Point(50.f, 0.f, 0.f), Point(42.f, 27.f, 0.f)), "33 degrees: left alone");
+        Check(!LobTurnAllowed(Point(50.f, 0.f, 0.f), Point(-50.f, 0.f, 0.f)), "the other way: left alone");
+        Check(!LobTurnAllowed(Point(), Point(50.f, 0.f, 0.f)), "no velocity: left alone");
+    }
+
+    // T-688: a stock mask of 00001 does not hold a craft to one gun.
+    {
+        Weapon turret[kSLOTS];
+        turret[0] = Minigun(); turret[1] = Minigun();
+        Check(AllowedSlots(turret, 0x01) == 0x03, "a turret with mask 00001 may fire both its guns");
+        Weapon tank[kSLOTS];
+        Weapon flare; flare.present = true;
+        tank[0] = Stabber(); tank[1] = Minigun(); tank[2] = Minigun(); tank[3] = flare;
+        Check(AllowedSlots(tank, 0x01) == 0x07, "a tank with mask 00001 may fire all that rates, not its mine layer");
+        Check(AllowedSlots(tank, 0x09) == 0x0f, "an unrated weapon in the mask stays");
+        Check(AllowedSlots(tank, 0x00) == 0, "a mask of 00000 never fires");
+        Weapon empty[kSLOTS];
+        Check(AllowedSlots(empty, 0x1f) == 0, "nothing on the hardpoints, nothing to fire");
+        Check(SameWeapon(tank[1], tank[2]) && !SameWeapon(tank[0], tank[1]), "two miniguns are a pair, a cannon and a minigun are not");
+
+        // At no ammo and range does a pair fire half, and a lone pair never stops.
+        Target at[] = { Scout(30.f), Scout(100.f), Still(30.f), Still(90.f) };
+        int halves = 0, silent = 0;
+        for (const Target &t : at)
+            for (float ammo = 0.f; ammo <= 2200.f; ammo += 25.f) {
+                Shooter s = Full(); s.ammo = ammo;
+                const int both = Choose(tank, 0x07, t, s);
+                if (((both >> 1) & 1) != ((both >> 2) & 1)) ++halves;
+                const int pair = Choose(turret, 0x03, t, s);
+                if (pair != 0x03) ++silent;
+            }
+        Check(halves == 0, "a tank never fires half its pair of guns, at any ammo");
+        Check(silent == 0, "a turret's pair stays together, at any ammo");
+        Shooter thin = Full(); thin.ammo = 900.f;
+        const int thinMask = Choose(tank, 0x07, Scout(30.f), thin);
+        printf("  tank at 900 ammo on a scout at 30 m: mask %d\n", thinMask);
+        Check(thinMask == 0x01 || thinMask == 0x06 || thinMask == 0x07, "low ammo drops a whole weapon, not half a pair");
+        Shooter few = Full(); few.ammo = 800.f;
+        Check(Choose(tank, 0x07, Scout(100.f), few) == 0x06, "low ammo on a far, fast scout: the guns stay together, the cannon goes");
+    }
+
     // Ammo: low ammo links fewer ammo weapons than full ammo.
     Shooter low = Full(); low.ammo = 600.f;
     const int lean = Choose(w, all, Still(90.f), low);
     printf("  600/2200 ammo on a still target: mask %d\n", lean);
-    Check(Ammo(w, lean) == 1, "low ammo: one ammo weapon, not the whole rack");
+    Check(lean == 0x01 || lean == 0x06, "low ammo: one ammo weapon (a pair is one), not the whole rack");
     Check(AmmoFactor(w[3], Still(90.f), low) < 0.2f, "low ammo: the mortar fires seldom");
     Shooter mid = Full(); mid.ammo = 1200.f;
     float drain = -mid.ammoRegen;

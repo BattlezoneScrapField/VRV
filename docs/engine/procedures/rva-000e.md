@@ -85,9 +85,9 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xe367d` | `FUN_00ec367d` | 79 | unresolved | — |
 | `0xe36cc` | `FUN_00ec36cc` | 87 | unresolved | — |
 | `0xe3777` | `FUN_00ec3777` | 209 | unresolved | — |
-| `0xe3848` | `FUN_00ec3848` | 354 | unresolved | — |
+| `0xe3848` | `FUN_00ec3848` | 354 | explicit topic scope | [OBJPROC-ROT-BASIS-TEST-0xe3848; explicit](../../engine/OBJPROC-ROT-BASIS-TEST-0xe3848.md) |
 | `0xe39aa` | `FUN_00ec39aa` | 262 | unresolved | — |
-| `0xe3ab0` | `FUN_00ec3ab0` | 350 | unresolved | — |
+| `0xe3ab0` | `FUN_00ec3ab0` | 350 | explicit topic scope | [OBJPROC-MATRIX-TEST-0xe3ab0; explicit](../../engine/OBJPROC-MATRIX-TEST-0xe3ab0.md) |
 | `0xe3c0e` | `FUN_00ec3c0e` | 36 | unresolved | — |
 | `0xe3c32` | `FUN_00ec3c32` | 480 | unresolved | — |
 | `0xe3e12` | `FUN_00ec3e12` | 61 | unresolved | — |
@@ -113,24 +113,24 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xe595c` | `FUN_00ec595c` | 69 | unresolved | — |
 | `0xe59a1` | `FUN_00ec59a1` | 27 | unresolved | — |
 | `0xe59c0` | `FUN_00ec59c0` | 119 | unresolved | — |
-| `0xe5a37` | `FUN_00ec5a37` | 472 | unresolved | — |
+| `0xe5a37` | `FUN_00ec5a37` | 472 | explicit topic scope | [OBJPROC-AIM-NORMALISE-0xe5a37; explicit](../../engine/OBJPROC-AIM-NORMALISE-0xe5a37.md) |
 | `0xe5c0f` | `FUN_00ec5c0f` | 197 | unresolved | — |
 | `0xe5cd4` | `FUN_00ec5cd4` | 132 | unresolved | — |
 | `0xe5d58` | `FUN_00ec5d58` | 543 | unresolved | — |
 | `0xe5f77` | `FUN_00ec5f77` | 203 | unresolved | — |
 | `0xe6042` | `FUN_00ec6042` | 39 | unresolved | — |
 | `0xe6069` | `FUN_00ec6069` | 425 | unresolved | — |
-| `0xe6212` | `FUN_00ec6212` | 770 | unresolved | — |
+| `0xe6212` | `FUN_00ec6212` | 770 | explicit topic scope | [OBJPROC-PITCH-GATE-0xe6212; explicit](../../engine/OBJPROC-PITCH-GATE-0xe6212.md) |
 | `0xe6514` | `FUN_00ec6514` | 325 | unresolved | — |
-| `0xe6659` | `FUN_00ec6659` | 309 | unresolved | — |
-| `0xe678e` | `FUN_00ec678e` | 490 | unresolved | — |
+| `0xe6659` | `FUN_00ec6659` | 309 | explicit topic scope | [OBJPROC-TABLE-TICK-0xe6659; explicit](../../engine/OBJPROC-TABLE-TICK-0xe6659.md) |
+| `0xe678e` | `FUN_00ec678e` | 490 | explicit topic scope | [OBJPROC-BLEND-TEST-0xe678e; explicit](../../engine/OBJPROC-BLEND-TEST-0xe678e.md) |
 | `0xe6978` | `FUN_00ec6978` | 267 | unresolved | — |
 | `0xe6a84` | `FUN_00ec6a84` | 31 | unresolved | — |
 | `0xe6ab8` | `FUN_00ec6ab8` | 64 | unresolved | — |
 | `0xe6af8` | `FUN_00ec6af8` | 200 | unresolved | — |
 | `0xe6bc0` | `FUN_00ec6bc0` | 245 | unresolved | — |
 | `0xe6cb5` | `FUN_00ec6cb5` | 1522 | unresolved | — |
-| `0xe72a7` | `FUN_00ec72a7` | 1654 | unresolved | — |
+| `0xe72a7` | `FUN_00ec72a7` | 1654 | explicit topic scope | [OBJPROC-STATE-READER-0xe72a7; explicit](../../engine/OBJPROC-STATE-READER-0xe72a7.md) |
 | `0xe791d` | `FUN_00ec791d` | 247 | unresolved | — |
 | `0xe7a15` | `FUN_00ec7a15` | 31 | unresolved | — |
 | `0xe7a34` | `FUN_00ec7a34` | 24 | unresolved | — |
@@ -142,20 +142,20 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xe7cbc` | `FUN_00ec7cbc` | 2032 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
 | `0xe84ac` | `FUN_00ec84ac` | 898 | unresolved | — |
 | `0xe882e` | `FUN_00ec882e` | 115 | unresolved | — |
-| `0xe88a1` | `FUN_00ec88a1` | 606 | unresolved | — |
+| `0xe88a1` | `FUN_00ec88a1` | 606 | explicit topic scope | [OBJPROC-OCCLUSION-0xe88a1; explicit](../../engine/OBJPROC-OCCLUSION-0xe88a1.md) |
 | `0xe8aff` | `FUN_00ec8aff` | 149 | unresolved | — |
 | `0xe8b94` | `FUN_00ec8b94` | 100 | unresolved | — |
 | `0xe8bf8` | `FUN_00ec8bf8` | 308 | unresolved | — |
-| `0xe8d2c` | `FUN_00ec8d2c` | 1141 | unresolved | — |
+| `0xe8d2c` | `FUN_00ec8d2c` | 1141 | explicit topic scope | [OBJPROC-OVERLAY-DRAW-0xe8d2c; explicit](../../engine/OBJPROC-OVERLAY-DRAW-0xe8d2c.md) |
 | `0xe91a1` | `FUN_00ec91a1` | 47 | unresolved | — |
 | `0xe91d0` | `FUN_00ec91d0` | 326 | unresolved | — |
 | `0xe9344` | `FUN_00ec9344` | 816 | unresolved | — |
 | `0xe9679` | `FUN_00ec9679` | 728 | unresolved | — |
 | `0xe9951` | `FUN_00ec9951` | 32 | unresolved | — |
 | `0xe9971` | `FUN_00ec9971` | 2362 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
-| `0xea2ab` | `FUN_00eca2ab` | 498 | unresolved | — |
-| `0xea49d` | `FUN_00eca49d` | 1182 | unresolved | — |
-| `0xea942` | `FUN_00eca942` | 621 | unresolved | — |
+| `0xea2ab` | `FUN_00eca2ab` | 498 | explicit topic scope | [OBJPROC-PLAYER-SWEEP-0xea2ab; explicit](../../engine/OBJPROC-PLAYER-SWEEP-0xea2ab.md) |
+| `0xea49d` | `FUN_00eca49d` | 1182 | explicit topic scope | [OBJPROC-RESELECT-0xea49d; explicit](../../engine/OBJPROC-RESELECT-0xea49d.md) |
+| `0xea942` | `FUN_00eca942` | 621 | explicit topic scope | [OBJPROC-DEBUG-BLOCK-0xea942; explicit](../../engine/OBJPROC-DEBUG-BLOCK-0xea942.md) |
 | `0xeabaf` | `FUN_00ecabaf` | 145 | unresolved | — |
 | `0xeac40` | `FUN_00ecac40` | 38 | unresolved | — |
 | `0xeac66` | `FUN_00ecac66` | 285 | unresolved | — |
@@ -282,7 +282,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xef600` | `FUN_00ecf600` | 18 | unresolved | — |
 | `0xef612` | `FUN_00ecf612` | 30 | unresolved | — |
 | `0xef630` | `FUN_00ecf630` | 32 | unresolved | — |
-| `0xef650` | `FUN_00ecf650` | 1676 | unresolved | — |
+| `0xef650` | `FUN_00ecf650` | 1676 | explicit topic scope | [AUDIO-SETTINGS-0xef650; explicit](../../engine/AUDIO-SETTINGS-0xef650.md) |
 | `0xefce8` | `FUN_00ecfce8` | 45 | unresolved | — |
 | `0xefd15` | `FUN_00ecfd15` | 82 | unresolved | — |
 | `0xefd67` | `FUN_00ecfd67` | 149 | unresolved | — |

@@ -42,7 +42,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1f1bdc` | `FUN_00fd1bdc` | 232 | unresolved | — |
 | `0x1f1cc4` | `FUN_00fd1cc4` | 775 | unresolved | — |
 | `0x1f1fcb` | `FUN_00fd1fcb` | 33 | unresolved | — |
-| `0x1f1fec` | `FUN_00fd1fec` | 1731 | unresolved | — |
+| `0x1f1fec` | `FUN_00fd1fec` | 1731 | explicit topic scope | [ENTITYCLASS-CTOR-0x1f1fec; explicit](../../engine/ENTITYCLASS-CTOR-0x1f1fec.md) |
 | `0x1f26af` | `FUN_00fd26af` | 108 | unresolved | — |
 | `0x1f271b` | `FUN_00fd271b` | 24 | unresolved | — |
 | `0x1f2733` | `FUN_00fd2733` | 1800 | explicit topic scope | [CLASS-LABEL-RESOLUTION; legacy](../../engine/CLASS-LABEL-RESOLUTION.md); [CORE-OBJ76; explicit](../../engine/CORE-OBJ76.md) |
@@ -74,7 +74,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1f518a` | `FUN_00fd518a` | 214 | unresolved | — |
 | `0x1f5260` | `FUN_00fd5260` | 167 | unresolved | — |
 | `0x1f5307` | `FUN_00fd5307` | 129 | unresolved | — |
-| `0x1f5388` | `FUN_00fd5388` | 1815 | unresolved | — |
+| `0x1f5388` | `FUN_00fd5388` | 1815 | explicit topic scope | [AIM-LEAD-SOLUTION-0x1f5388; explicit](../../engine/AIM-LEAD-SOLUTION-0x1f5388.md) |
 | `0x1f5aaa` | `FUN_00fd5aaa` | 192 | module anchor only | — |
 | `0x1f5b6a` | `FUN_00fd5b6a` | 98 | unresolved | — |
 | `0x1f5c5f` | `FUN_00fd5c5f` | 450 | unresolved | — |
@@ -86,7 +86,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1f60ec` | `FUN_00fd60ec` | 48 | unresolved | — |
 | `0x1f611c` | `FUN_00fd611c` | 50 | unresolved | — |
 | `0x1f614e` | `FUN_00fd614e` | 1139 | unresolved | — |
-| `0x1f65d4` | `FUN_00fd65d4` | 1720 | unresolved | — |
+| `0x1f65d4` | `FUN_00fd65d4` | 1720 | explicit topic scope | [ENTITY-TRAIL-EMITTER-0x1f65d4; explicit](../../engine/ENTITY-TRAIL-EMITTER-0x1f65d4.md) |
 | `0x1f6c97` | `FUN_00fd6c97` | 270 | module anchor only | — |
 | `0x1f6da5` | `FUN_00fd6da5` | 40 | unresolved | — |
 | `0x1f6e60` | `FUN_00fd6e60` | 580 | unresolved | — |

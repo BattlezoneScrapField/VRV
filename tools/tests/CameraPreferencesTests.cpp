@@ -98,24 +98,21 @@ static bool focused=true,rectOk=true;
 static POINT pointer{100,100};
 static const unsigned kLEFT=1,kRIGHT=2,kMIDDLE=4,kX=8;
 static const size_t kQUEUE=16;
-static const UINT kFOLLOW=WM_APP+0x68;
 static bool GameInFront(HWND){return focused;}
 static bool ClientRect(HWND,RECT&r){r={0,0,820,420};return rectOk;}
 static BOOL CursorPos(POINT*p){*p=pointer;return TRUE;}
 static BOOL Warp(int x,int y){pointer={x,y};return TRUE;}
-static BOOL Post(HWND,UINT,WPARAM,LPARAM){return TRUE;}
 static BOOL PostThread(DWORD,UINT,WPARAM,LPARAM){return TRUE;}
 static LRESULT Next(HHOOK,int,WPARAM,LPARAM){return 77;}
 struct State;static void MouseBack(State&){}
+static void PaintOff(){}
 #define GetCursorPos CursorPos
 #define SetCursorPos Warp
-#define PostMessageW Post
 #define PostThreadMessageW PostThread
 #define CallNextHookEx Next
 #include "camera_cursor.inc"
 #undef GetCursorPos
 #undef SetCursorPos
-#undef PostMessageW
 #undef PostThreadMessageW
 #undef CallNextHookEx
 #ifndef VRV_HAS_HELD_POINTER
@@ -298,7 +295,7 @@ int main(int argc,char **argv){
     Check(!s.radarError.empty(),"missing original art gives a visible error instead of saved-success evidence");
     {
         using namespace cursor_test;
-        auto &cursor=Shared();cursor.game=reinterpret_cast<HWND>(1);cursor.arrow=reinterpret_cast<HWND>(2);cursor.thread=1;
+        auto &cursor=Shared();cursor.game=reinterpret_cast<HWND>(1);cursor.thread=1;
         int x=0,y=0,w=0,h=0;
         cursor.held=kLEFT;Event(WM_LBUTTONUP);
         Check(!HeldPointer(x,y,w,h),"startup-held release never starts a panel drag");

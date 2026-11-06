@@ -74,7 +74,7 @@ static struct {
     ULONGLONG Enter(const char*) {return 1;}
     void Leave(const char*,ULONGLONG) {--open;}
 } missionStart;
-static void SpawnClassicWreck(Handle dead) {wreckDead=dead;}
+static void SpawnClassicWreck(Handle dead,Handle=0) {wreckDead=dead;}
 static void NoteExplosionWave(Handle dead) {waveDead=dead;}
 template<class T> void SetPreSnipeCallback(T) {}
 template<class T> void SetPreOrdnanceHitCallback(T) {}

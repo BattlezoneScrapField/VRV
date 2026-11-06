@@ -444,10 +444,16 @@ $pages = @('|ShellLogin', '|ShellMulti', '|ShellInstant', '|ShellSingle', '|Esca
 function FadeAllBut([string[]]$Keep) { return @($pages | Where-Object { $Keep -notcontains $_ } | ForEach-Object { "FadeOut(`"$_`");" }) }
 
 $main = New-Object System.Collections.Generic.List[string]
-$main.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"shell.page`", 0);", "`tSetIntegerRange(`"shell.page`", 0, 8);", '}', '',
-		'// the menu keys'' frame and focus first: a colour group colours only the controls made after it',
-		'Exec("vrv_shell_keys.cfg");', '',
-		'// the game''s screens'))
+$main.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"shell.page`", 0);", "`tSetIntegerRange(`"shell.page`", 0, 8);", '}', ''))
+# T-691: the cfg keyboard (T-658) is gone, but the pages it left in a profile's
+# addon\VRV Menu are read here, before any DLL can run (OldMenuKeys.h cleans them in
+# the startup mission that follows). Their frames read vrv.kb.focus: without the
+# variable the game aborts ("Var is not an integer"). The group keeps them unseen.
+$main.AddRange([string[]]@('// Older pages in the profile name these until the startup mission cleans them',
+		'ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.kb.focus`", 0);", '}',
+		'ConfigureInterface()', '{', "`tDefineColorGroup(`"VRVKBFOCUS`")", "`t{"))
+foreach ($i in 0..7) { $main.Add("`t`tForeground($i, 0, 0, 0, 0); Background($i, 0, 0, 0, 0); Gradient($i, 0, 0, 0, 0);") }
+$main.AddRange([string[]]@("`t}", '}', '', '// the game''s screens'))
 foreach ($f in @('bzshell_init.cfg', 'bzshell_single.cfg', 'bzshell_multi.cfg', 'bzshell_instant.cfg', 'bzshell_login.cfg', 'bzshell_load.cfg',
 		'bzshell_option.cfg', 'bzshell_single_debrief.cfg', 'bzshell_login_warn_dupfiles.cfg', 'bzshell_warn_crashlogged.cfg',
 		'bzshell_premods.cfg', 'bzshell_addons.cfg', 'bzshell_mods.cfg', 'bzshell_stats.cfg')) { $main.Add("Exec(`"$f`");") }
@@ -505,6 +511,11 @@ MainEvent 'MpiNow' @('cmd("shell.stopSound mire22_2.wav");', 'Deactivate("|VrvMp
 MainEvent 'Quit' @('FadeOut("|ShellMain");', 'FadeIn("|ShellLogin");')
 $main.Add('}')
 Write-Cfg $shellDir 'bzshell.cfg' 'the main screen, with PLAY NOW, MPI NOW, Play Presets and Map Creator' $main
+# T-691: those older pages also run these when the shell opens them on its way to the
+# startup mission; a file that is not there aborts the game. The mission cleans the pages.
+foreach ($old in @('vrv_kb_go.cfg', 'vrv_kb_h_1.cfg', 'vrv_kb_h_4.cfg')) {
+	Write-Cfg $shellDir $old 'nothing: an older page in the profile runs this until the startup mission cleans it' (New-Object System.Collections.Generic.List[string])
+}
 
 # The build caption for the main screen (New-ShellBuildLabel.ps1 writes the
 # packaged one); this one is the fallback of a source tree.
@@ -550,22 +561,6 @@ $colors.AddRange([string[]](ColorGroup 'VRVPANEL' @(
 	@(222, 208, 226, 40, 8, 34, 70, 14, 60, 255), @(255, 240, 250, 90, 10, 70, 60, 6, 48, 255),
 	@(255, 255, 255, 60, 14, 52, 90, 20, 78, 255), @(255, 255, 255, 110, 16, 90, 70, 10, 58, 255))))
 Write-Cfg $shellDir 'vrv_shell_colors.cfg' 'the colours of VRV''s pages (Play Presets, MPI NOW, Map Creator)' $colors
-
-# The menu keys (T-658, New-ShellKeys.py): the focus variable and the frame's
-# group, run before every page so that the frames behind the buttons take it.
-# The frame is a RADIO button on vrv.kb.focus: gold when selected (1, 3),
-# clear otherwise.
-$keys = New-Object System.Collections.Generic.List[string]
-$keys.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.kb.focus`", 0);", '}'))
-$clear = @(255, 200, 40, 255, 200, 40, 255, 160, 20, 0); $gold = @(255, 200, 40, 255, 200, 40, 255, 160, 20, 255)
-$keys.AddRange([string[]](ColorGroup 'VRVKBFOCUS' @($clear, $gold, $clear, $gold, $clear, $clear, $clear, $clear)))
-# The arrows and Enter (Keys\vrv_kb_binds.cfg); a mission forgets them, the
-# menu binds them again on return.
-$keys.Add('Exec("vrv_kb_binds.cfg");')
-# The map list's place once per menu, not per showing of Instant Action:
-# back from a page or the extras, Down goes on from the map the keys chose.
-$keys.Add('Exec("vrv_kb_maplist.cfg");')
-Write-Cfg $shellDir 'vrv_shell_keys.cfg' 'the menu keys: their focus and the gold frame around the focused button (T-658)' $keys
 
 # ---------------------------------------------------------------------------
 # Preset screens and their variables
@@ -622,7 +617,7 @@ foreach ($e in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 $playPage.AddRange([string[]]@("`tOnEvent(`"Done`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tDeactivate(`"|VrvPoolPanel`");",
 		"`t`tActivate(`"|ShellInstant.Instant.List`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
 		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");",
-		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t`tExec(`"vrv_kb_0.cfg`");", "`t}", '}'))
+		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_shell_play.cfg' 'Play Presets: what PLAY NOW starts, and the map pool editor' $playPage
 # The editor's lists before any trip wrote them: equal to PlayRoll.h
 # PoolListFile and PoolMapsFile for no slot.
@@ -1030,9 +1025,5 @@ $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deac
 		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorTabs");',
 		'Cmd("iface.deactivate VrvEditorLive");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
-
-# The menu keys over these pages: frames, focus states, presses (T-658).
-& python -I (Join-Path $PSScriptRoot 'New-ShellKeys.py') pages $shellDir --only 'bzshell.cfg' 'vrv_shell_maps.cfg' 'vrv_shell_play.cfg' 'vrv_shell_mpi.cfg' | Out-Null
-if ($LASTEXITCODE) { throw "New-ShellKeys.py failed ($LASTEXITCODE)" }
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

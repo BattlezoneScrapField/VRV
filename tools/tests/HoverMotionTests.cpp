@@ -277,6 +277,17 @@ int main() {
         JetBoost::State air; JetBoost::Reset(air);
         Check(JetBoost::Turn(air,true,80.0f,JetBoost::DefaultRules(),tps)>0.0f,"a press 80 m up burns: the jet works anywhere");
     }
+    // T-683: a turn's glints have a limit, so every craft breaking at once cannot
+    // reach the engine's 4096 objects; the ones within it show in full.
+    {
+        int left=Shield::kGLINTS_PER_TURN;
+        Check(Shield::TakeGlints(left,14)==14 && Shield::TakeGlints(left,5)==5,"glints within the turn's room all show");
+        int made=19;
+        for(int craft=0;craft<500;++craft) made+=Shield::TakeGlints(left,14);
+        Check(made==Shield::kGLINTS_PER_TURN && left==0,"500 shields breaking in one turn stay inside the turn's room");
+        Check(Shield::TakeGlints(left,14)==0 && left==0,"no room, no glints");
+        Check(Shield::kGLINTS_PER_TURN*7<4096/16,"7 turns of life keeps the alive glints far under the engine limit");
+    }
     // Shields (ShieldCore.h): 10 % of the hull, taken before the hull; every
     // hit starts the 60 s recharge again; whole again after it runs out.
     for(int tps:{10,20}) {

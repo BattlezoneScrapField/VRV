@@ -122,6 +122,20 @@ static const float kSTATION_DISTANCE = 38.0f;
 // Secure Pools, Aggressive: an enemy base or gun this close to the pool is
 // watched from its reach edge; a farther one is not.
 static const float kOBSERVE_RANGE = 450.0f;
+// T-655: an enemy extractor this close to a pool is what a Secure turret came
+// to clear. It clears it from its place, deployed, so the place must reach it:
+// within this share of the weapon's reach, less how far short of the place the
+// turret may stop. The engine's AI holds fire while a friendly is in the line
+// (ODF FireWhenCanHitFriends, default false): three Guards in a column were one
+// firing, so a place keeps this far from the line of another turret.
+static const float kCLEAR_EXTRACTOR_RANGE = 45.0f;
+static const float kCLEAR_REACH_SHARE = 0.95f;
+static const float kCLEAR_LANE_WIDTH = 12.0f;
+static const float kCLEAR_BUILDING_WIDTH = 20.0f;
+// A turret on its place that cannot hit the extractor for this long, and is
+// not being shot at, tries another place.
+static const int kCLEAR_REPLAN_SECONDS = 10;
+static const float kCLEAR_QUIET_SECONDS = 12.0f;
 // A turret this close to its place stops there (and deploys); deployed
 // this close it is done.
 static const float kSTATION_ARRIVE = 10.0f;
@@ -422,6 +436,15 @@ static bool TerrainView(const Vector &From, const Vector &To)
 			From.y + 5.0f + t * (To.y - From.y)) return false;
 	}
 	return true;
+}
+
+// T-655: can a turret with this reach hit To from From? A shot flies in 3-D, so
+// the height between them counts. Margin is how far short of From it may stop.
+static bool CanHitFrom(const Vector &From, const Vector &To, float Reach, float Margin)
+{
+	const float dx = To.x - From.x, dy = To.y - From.y, dz = To.z - From.z;
+	const float limit = Reach * kCLEAR_REACH_SHARE - Margin;
+	return (limit > 0.0f) && ((dx * dx + dy * dy + dz * dz) <= (limit * limit)) && TerrainView(From, To);
 }
 
 // Local patrol moves must not select a flat ledge above a canyon wall.
@@ -1412,10 +1435,10 @@ bool UnitDefense::SecureStation(int Team, Handle Turret, Handle Pool, const Vect
 	if((Mode >= 0 ? Mode : GetSecureMode(Team)) != SECURE_AGGRESSIVE)
 		return DefenseGround(from, Wanted, Place) && SecureRoute(Team, from, Place, Pool, Via, Mode);
 	const Vector center = PositionOf(Pool);
-	bool clearing = false;
+	Handle clearing = 0;
 	for(int i = 0; i < m_NumScavEntries; ++i)
 		if(m_ScavEntry[i].deployed && IsEnemyOf(Team, m_ScavEntry[i].h) &&
-			(DistanceXZ(m_ScavEntry[i].pos, center) < 35.0f)) clearing = true;
+			(DistanceXZ(m_ScavEntry[i].pos, center) < kCLEAR_EXTRACTOR_RANGE)) clearing = m_ScavEntry[i].h;
 	Handle observe = 0;
 	float nearest = 1.0e30f;
 	for(int team = 1; team < MAX_TEAMS; ++team)
@@ -1436,33 +1459,55 @@ bool UnitDefense::SecureStation(int Team, Handle Turret, Handle Pool, const Vect
 		observe = 0;
 	float best = 1.0e30f;
 	const float rings[] = { 38.0f, 70.0f, 110.0f, 160.0f };
-	for(int ring = 0; ring < 4; ++ring)
-		for(int i = 0; i < 12; ++i)
-		{
-			if((ring == 3) && clearing) continue;
-			const float angle = i * 0.52359878f;
-			Vector point, route(0.0f, 0.0f, 0.0f);
-			if(!DefenseGround(from, OnGround(center.x + rings[ring] * sinf(angle), center.z + rings[ring] * cosf(angle)), point)) continue;
-			if(clearing && (DistanceXZ(point, center) > kPOST_THREAT - 10.0f)) continue;
-			bool taken = false;
-			for(int t = 0; t < m_NumTurrets; ++t)
-				if((m_Turret[t].h != Turret) && (m_Turret[t].h != 0) && IsAround(m_Turret[t].h) && (m_Turret[t].job != TURRET_NONE) &&
-					(DistanceXZ(point, Vector(m_Turret[t].x, 0.0f, m_Turret[t].z)) < 22.0f)) taken = true;
-			for(int g = 0; g < m_NumGuns; ++g)
-				if((m_Gun[g].h != Turret) && ((m_Gun[g].team == Team) || IsTeamAllied(Team, m_Gun[g].team)) &&
-					(DistanceXZ(point, m_Gun[g].pos) < kPLACE_TAKEN)) taken = true;
-			if(taken || !SecureRoute(Team, from, point, Pool, route, Mode)) continue;
-			float score = 0.25f * DistanceXZ(from, point) + 0.2f * DistanceXZ(center, point);
-			if(observe != 0)
+	// T-655, clearing: first a place that hits the extractor with nobody in the
+	// line, then one that hits it once the line is free, and only then what is
+	// left (hills on every side), which the turret leaves when it can.
+	const float clearReach = (clearing != 0) ? WeaponReach(Turret, m_Turn) : 0.0f;
+	const Vector clearAt = (clearing != 0) ? PositionOf(clearing) : center;
+	for(int pass = (clearReach > 0.0f) ? 0 : 2; (pass < 3) && (best >= 1.0e30f); ++pass)
+	{
+		if((pass == 2) && (clearReach > 0.0f))
+			VrvLog("Secure Pools: turret %d has no place within reach (%.0f m) of extractor %d", Turret, clearReach, clearing);
+		for(int ring = 0; ring < 4; ++ring)
+			for(int i = 0; i < 12; ++i)
 			{
-				const Vector enemy = PositionOf(observe);
-				const float reach = WeaponReach(observe, m_Turn);
-				const float edge = (reach > 0.0f) ? reach + 55.0f : 185.0f;
-				score += fabsf(DistanceXZ(point, enemy) - edge);
-				if(!TerrainView(point, enemy)) continue;
+				if((ring == 3) && (clearing != 0)) continue;
+				const float angle = i * 0.52359878f;
+				Vector point, route(0.0f, 0.0f, 0.0f);
+				if(!DefenseGround(from, OnGround(center.x + rings[ring] * sinf(angle), center.z + rings[ring] * cosf(angle)), point)) continue;
+				if((clearing != 0) && (DistanceXZ(point, center) > kPOST_THREAT - 10.0f)) continue;
+				if((pass < 2) && !CanHitFrom(point, clearAt, clearReach, kSTATION_ARRIVE)) continue;
+				bool taken = false;
+				for(int t = 0; t < m_NumTurrets; ++t)
+					if((m_Turret[t].h != Turret) && (m_Turret[t].h != 0) && IsAround(m_Turret[t].h) && (m_Turret[t].job != TURRET_NONE))
+					{
+						const Vector other(m_Turret[t].x, 0.0f, m_Turret[t].z);
+						if(DistanceXZ(point, other) < 22.0f) taken = true;
+						// Neither in the other's line nor with the other in this one.
+						if((pass == 0) && ((SegmentDistance(other, point, clearAt) < kCLEAR_LANE_WIDTH) ||
+							((m_Turret[t].pool == Pool) && (SegmentDistance(point, other, clearAt) < kCLEAR_LANE_WIDTH)))) taken = true;
+					}
+				for(int g = 0; g < m_NumGuns; ++g)
+					if((m_Gun[g].h != Turret) && ((m_Gun[g].team == Team) || IsTeamAllied(Team, m_Gun[g].team)) &&
+						((DistanceXZ(point, m_Gun[g].pos) < kPLACE_TAKEN) ||
+						((pass == 0) && (SegmentDistance(m_Gun[g].pos, point, clearAt) < kCLEAR_LANE_WIDTH)))) taken = true;
+				if(pass == 0)
+					for(int s = 0; s < m_NumSoft; ++s)
+						if((m_Soft[s].h != clearing) && IsBuilding(m_Soft[s].h) &&
+							(SegmentDistance(PositionOf(m_Soft[s].h), point, clearAt) < kCLEAR_BUILDING_WIDTH)) taken = true;
+				if(taken || !SecureRoute(Team, from, point, Pool, route, Mode)) continue;
+				float score = 0.25f * DistanceXZ(from, point) + ((clearing != 0) ? 0.5f : 0.2f) * DistanceXZ(center, point);
+				if(observe != 0)
+				{
+					const Vector enemy = PositionOf(observe);
+					const float reach = WeaponReach(observe, m_Turn);
+					const float edge = (reach > 0.0f) ? reach + 55.0f : 185.0f;
+					score += fabsf(DistanceXZ(point, enemy) - edge);
+					if(!TerrainView(point, enemy)) continue;
+				}
+				if(score < best) { best = score; Place = point; Via = route; }
 			}
-			if(score < best) { best = score; Place = point; Via = route; }
-		}
+	}
 	return best < 1.0e30f;
 }
 
@@ -5493,23 +5538,62 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	}
 
 	// Clear only the assigned isolated, deployed extractor. Never chase a
-	// mobile scavenger off the zone or loop forever against an unkillable target.
+	// mobile scavenger off the zone.
+	// T-655: from the turret's place, deployed: an Attack at first contact 150 m
+	// out stopped turrets in a column short of their places, the rear ones with
+	// a friendly in the line never fired, and 60 s later the fight limit took
+	// them off the job beside a live extractor. StationFire does the firing and
+	// never packs up. No limit here: out of ammo it stays, its ammo comes back
+	// (measured: empty after ~90 s of fire, every round regained goes on firing).
 	if(secure && (T.viaX == 0.0f) && (T.viaZ == 0.0f))
 	{
 		const Vector center = ((T.pool != 0) && IsAround(T.pool)) ? PositionOf(T.pool) : station;
 		Handle clearTarget = 0;
 		for(int i = 0; i < m_NumScavEntries; ++i)
 			if(m_ScavEntry[i].deployed && IsEnemyOf(GetTeamNum(T.h), m_ScavEntry[i].h) &&
-				(DistanceXZ(m_ScavEntry[i].pos, center) < 45.0f)) clearTarget = m_ScavEntry[i].h;
+				(DistanceXZ(m_ScavEntry[i].pos, center) < kCLEAR_EXTRACTOR_RANGE)) clearTarget = m_ScavEntry[i].h;
 		if((clearTarget == 0) && T.slot<kSECURE_NAV_SLOT && IsEnemyOf(GetTeamNum(T.h), T.pool))
 		{ StartSecureTurrets(GetTeamNum(T.h), &T.h, 1, m_Deposit, m_NumDeposits); return; }
-		if((clearTarget != 0) && (T.fight == clearTarget) && ((m_Turn - T.fightStarted) > kTURRET_FIGHT_SECONDS * TPS))
-		{ ResumeTurretDefend(t); return; }
-		if((clearTarget != 0) && (T.fight == 0) && (DistanceXZ(pos, PositionOf(clearTarget)) <= kPOST_THREAT))
+		if((clearTarget != 0) && (T.job == TURRET_SECURE_ON_STATION))
 		{
-			Attack(T.h, clearTarget, kPLAYER_PRIORITY);
-			T.fight = clearTarget; T.fightStarted = m_Turn; T.orderCmd = CMD_ATTACK;
-			return;
+			if(IsDeployed(T.h) && !IsPlayer(T.h))
+			{
+				const float reach = WeaponReach(T.h, m_Turn);
+				const Vector clearAt = PositionOf(clearTarget);
+				if(((reach <= 0.0f) || CanHitFrom(pos, clearAt, reach, 0.0f)) && ClearFireLane(T.h, clearTarget))
+				{
+					T.deployOrdered = 0;
+					if(T.fight == 0)
+					{
+						VrvLog("Secure Pools: turret %d clears extractor %d from %.0f m", T.h, clearTarget, DistanceXZ(pos, clearAt));
+						T.fight = clearTarget; T.fightStarted = m_Turn; T.shotSeen = GetLastEnemyShot(clearTarget);
+					}
+				}
+				else if(T.deployOrdered == 0)
+					// On its place this field has no other use: since when it cannot hit.
+					T.deployOrdered = m_Turn;
+				else if(validate && (reach > 0.0f) && ((m_Turn - T.deployOrdered) >= kCLEAR_REPLAN_SECONDS * TPS) &&
+					((GetTime() - GetLastEnemyShot(T.h)) >= kCLEAR_QUIET_SECONDS) && (T.pool != 0) && IsAround(T.pool))
+				{
+					T.deployOrdered = m_Turn;
+					Vector place, via;
+					if(SecureStation(GetTeamNum(T.h), T.h, T.pool, station, place, via, SECURE_AGGRESSIVE) &&
+						CanHitFrom(place, clearAt, reach, kSTATION_ARRIVE) && (DistanceXZ(place, pos) >= kPLACE_TAKEN))
+					{
+						VrvLog("Secure Pools: turret %d cannot hit extractor %d from here (%.0f m, reach %.0f), moves to (%.0f, %.0f)",
+							T.h, clearTarget, DistanceXZ(pos, clearAt), reach, place.x, place.z);
+						T.x = place.x; T.z = place.z; T.viaX = via.x; T.viaZ = via.z;
+						T.job = TURRET_SECURE_MOVING;
+						T.started = m_Turn;
+						T.deployOrdered = 0;
+						T.shotSeen = GetLastEnemyShot(T.h);
+						T.fight = 0; T.fightStarted = 0;
+						Goto(T.h, ((via.x != 0.0f) || (via.z != 0.0f)) ? OnGround(via.x, via.z) : OnGround(place.x, place.z), kPLAYER_PRIORITY);
+						T.orderCmd = CMD_GO;
+						return;
+					}
+				}
+			}
 		}
 	}
 

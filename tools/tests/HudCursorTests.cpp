@@ -4,38 +4,32 @@
 #include <atomic>
 #include <mutex>
 #include <vector>
-#include <map>
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
+#include "../../src/shared/HudArrow.h"
+#include "../../src/shared/MenuKeysSites.h"
 #pragma comment(lib, "user32.lib")
-#pragma comment(lib, "gdi32.lib")
+using namespace vrv;
+using namespace vrv::hudcursor;
 
-static HWND fixtureGame=reinterpret_cast<HWND>(1),fixtureArrow=reinterpret_cast<HWND>(2);
-static bool focused=true,positionOk=true,rectOk=true,postOk=true,registerOk=true;
+static HWND fixtureGame=reinterpret_cast<HWND>(1);
+static bool focused=true,positionOk=true,rectOk=true,registerOk=true,faultInFill=false;
 static POINT pointer{110,120};
-struct Window { bool visible=false; LONG x=0,y=0; };
-static std::map<HWND,Window> windows;
-struct Posted { HWND window; UINT message; };
-static std::vector<Posted> messages;
-static unsigned warps=0,posts=0,placements=0,hides=0,forwarded=0,registrations=0,threadPosts=0;
-static UINT placementFlags=0,threadMessage=0;
+static unsigned warps=0,forwarded=0,registrations=0,threadPosts=0,paintOffs=0;
+static UINT threadMessage=0;
 static bool rawRegistered=true;
 static RAWINPUTDEVICE rawMouse={1,2,RIDEV_INPUTSINK,reinterpret_cast<HWND>(1)};
+struct Fill { int l,t,r,b; unsigned colour,flags; };
+static std::vector<Fill> fills;
+static unsigned fakeFlags=0x801;
 static HWND Foreground(){return focused?fixtureGame:reinterpret_cast<HWND>(99);}
 static BOOL Client(HWND,RECT*r){*r={0,0,800,600};return rectOk;}
 static BOOL Screen(HWND,POINT*p){p->x+=10;p->y+=20;return TRUE;}
 static BOOL Position(POINT*p){*p=pointer;return positionOk;}
 static BOOL Warp(int x,int y){++warps;pointer={x,y};return TRUE;}
-static BOOL Post(HWND w,UINT message,WPARAM,LPARAM){++posts;if(!postOk)return FALSE;messages.push_back({w,message});return TRUE;}
 static BOOL PostThread(DWORD,UINT message,WPARAM,LPARAM){++threadPosts;threadMessage=message;return TRUE;}
 static LRESULT Next(HHOOK,int,WPARAM,LPARAM){++forwarded;return 77;}
-static BOOL Visible(HWND w){return windows[w].visible;}
-BOOL Bounds(HWND w,RECT*r){const auto p=windows[w];*r={p.x,p.y,p.x+20,p.y+31};return TRUE;}
-static BOOL ShowWindowFake(HWND w,int command){if(command==SW_HIDE){++hides;windows[w].visible=false;}return TRUE;}
-static BOOL Place(HWND w,HWND,int x,int y,int,int,UINT flags){
-    ++placements;placementFlags=flags;windows[w]={true,x,y};return TRUE;
-}
-static LRESULT DefaultProc(HWND,UINT,WPARAM,LPARAM){return 9;}
 static UINT RawDevices(PRAWINPUTDEVICE out,PUINT count,UINT){
     if(!rawRegistered){*count=0;return 0;}out[0]=rawMouse;*count=1;return 1;
 }
@@ -44,19 +38,18 @@ static BOOL Register(const RAWINPUTDEVICE*in,UINT,UINT){
     rawRegistered=(in->dwFlags&RIDEV_REMOVE)==0;if(rawRegistered)rawMouse=*in;return TRUE;
 }
 static void VrvLog(const char*,...){}
+static void PaintOff(){++paintOffs;}
+static void FillPixels(int l,int t,int r,int b,unsigned colour){
+    fills.push_back({l,t,r,b,colour,fakeFlags});
+    if(faultInFill)RaiseException(0xE0000001,0,0,nullptr);
+}
 #define GetForegroundWindow Foreground
 #define GetClientRect Client
 #define ClientToScreen Screen
 #define GetCursorPos Position
 #define SetCursorPos Warp
-#define PostMessageW Post
 #define PostThreadMessageW PostThread
 #define CallNextHookEx Next
-#define IsWindowVisible Visible
-#define GetWindowRect Bounds
-#define ShowWindow ShowWindowFake
-#define SetWindowPos Place
-#define DefWindowProcW DefaultProc
 #define GetRegisteredRawInputDevices RawDevices
 #define RegisterRawInputDevices Register
 #include "hud_cursor_impl.inc"
@@ -65,14 +58,8 @@ static void VrvLog(const char*,...){}
 #undef ClientToScreen
 #undef GetCursorPos
 #undef SetCursorPos
-#undef PostMessageW
 #undef PostThreadMessageW
 #undef CallNextHookEx
-#undef IsWindowVisible
-#undef GetWindowRect
-#undef ShowWindow
-#undef SetWindowPos
-#undef DefWindowProcW
 #undef GetRegisteredRawInputDevices
 #undef RegisterRawInputDevices
 
@@ -81,12 +68,68 @@ static void Check(bool yes,const char*why){++checks;if(!yes){std::fprintf(stderr
 static LRESULT Event(WPARAM kind,LONG x=110,LONG y=120,int code=HC_ACTION){
     MSLLHOOKSTRUCT event{};event.pt={x,y};return MouseHook(code,kind,reinterpret_cast<LPARAM>(&event));
 }
-static void Drain(){while(!messages.empty()){const Posted p=messages.front();messages.erase(messages.begin());ArrowProc(p.window,p.message,0,0);}}
+
+// The paint call's target: a thiscall with one argument, ret 4, as fastcall.
+static void *paintSelf=nullptr;static int paintArgument=0;static size_t paintFills=99;
+static void __fastcall Paint(void *self,void *,int argument){paintSelf=self;paintArgument=argument;paintFills=fills.size();}
+
+static void Arrow(){
+    g_RunCount=ArrowRuns(g_Runs,kARROW_RUNS);
+    Check(g_RunCount>0&&g_RunCount<kARROW_RUNS,"the arrow's runs fit their room");
+    Check(g_Runs[0].y==0&&g_Runs[0].x0==0&&!g_Runs[0].white,"the arrow begins with a black pixel on the hot spot");
+    static int picture[kARROW_H+2][kARROW_W+2];
+    int pixels=0;
+    for(int i=0;i<g_RunCount;++i){
+        const ArrowRun &run=g_Runs[i];
+        Check(run.x0>=0&&run.x0<run.x1&&run.x1<=kARROW_W&&run.y>=0&&run.y<kARROW_H,"each run lies inside the arrow's box");
+        for(int x=run.x0;x<run.x1;++x){
+            Check(picture[run.y+1][x+1]==0,"runs do not overlap");
+            picture[run.y+1][x+1]=run.white?2:1;++pixels;
+        }
+    }
+    int whites=0;
+    for(int y=1;y<=kARROW_H;++y)for(int x=1;x<=kARROW_W;++x)if(picture[y][x]==2){
+        ++whites;
+        for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)Check(picture[y+dy][x+dx]!=0,"the black line closes the white all round");
+    }
+    Check(whites>100,"the arrow has a white inside");
+    double area=0;
+    for(int i=0,j=kARROW_CORNERS-1;i<kARROW_CORNERS;j=i++)area+=kARROW[j].x*kARROW[i].y-kARROW[i].x*kARROW[j].y;
+    area=std::fabs(area)/2;
+    Check(std::fabs(pixels-area)<area*0.1,"the pixels cover the outline's area");
+
+    // At the cursor, in client pixels, with the UI's scale off.
+    fakeFlags=0x801;g_Image=reinterpret_cast<unsigned char*>(&fakeFlags)-menukeys::kRVA_UI_FLAGS;
+    auto &s=Shared();s.game=fixtureGame;pointer={110,120};fills.clear();
+    GuardedArrow();
+    Check(fills.size()==static_cast<size_t>(g_RunCount),"every run is drawn, each frame");
+    Check(fills[0].l==100&&fills[0].t==100&&fills[0].b==101&&fills[0].colour==0xff000000u,"the tip is on the cursor's client pixel");
+    bool white=false;for(const Fill &f:fills){Check(f.flags==0x001,"the UI's scale is off while the arrow draws, the rest of the flags kept");white|=f.colour==0xffffffffu;}
+    Check(white,"the inside is drawn white");
+    Check(fakeFlags==0x801,"the UI's scale comes back");
+    focused=false;fills.clear();GuardedArrow();Check(fills.empty()&&fakeFlags==0x801,"no arrow while another window is in front");focused=true;
+    positionOk=false;GuardedArrow();Check(fills.empty(),"no arrow without a cursor position");positionOk=true;
+    rectOk=false;GuardedArrow();Check(fills.empty(),"no arrow without the game's client area");rectOk=true;
+
+    // The thunk: the previous target gets the same object and argument, then the arrow is drawn over.
+    fills.clear();paintFills=99;g_Previous=reinterpret_cast<unsigned char*>(&Paint);
+    int object=0;
+    using Thiscall=void(__thiscall*)(void*,int);
+    reinterpret_cast<Thiscall>(&ArrowPaintThunk)(&object,7);
+    Check(paintSelf==&object&&paintArgument==7,"the paint call's target still gets its object and argument");
+    Check(paintFills==0&&fills.size()==static_cast<size_t>(g_RunCount),"the arrow is drawn after the interface");
+
+    faultInFill=true;fills.clear();GuardedArrow();faultInFill=false;
+    Check(fills.size()==1&&g_ArrowOff&&fakeFlags==0x801,"a fault turns the arrow off and gives the scale back");
+    fills.clear();GuardedArrow();Check(fills.empty(),"after a fault no more arrow");g_ArrowOff=false;
+    g_Image=nullptr;fakeFlags=0x801;GuardedArrow();Check(fills.empty()&&fakeFlags==0x801,"out of the paint nothing is touched");
+}
+
 int main(){
-    auto&s=Shared();s.game=fixtureGame;s.arrow=fixtureArrow;s.thread=123;windows[fixtureArrow]={true,110,120};
+    Arrow();
+    auto&s=Shared();s.game=fixtureGame;s.thread=123;pointer={110,120};
     for(int i=0;i<1000;++i)Check(Event(WM_MOUSEMOVE)==1,"foreground stationary move is consumed");
     Check(warps==0,"stationary mouse events do not warp the cursor");
-    Check(posts==0,"stationary mouse events do not enqueue arrow work");
     for(int i=0;i<1000;++i){
         const LONG x=111+(i%600),y=121+(i%400);
         Event(WM_MOUSEMOVE,x,y);
@@ -94,34 +137,10 @@ int main(){
         Check(warps==before,"controlled same-position follow-up settles without another warp");
     }
     Check(warps==1000,"changed physical coordinates still move the cursor");
-    Check(posts==1&&messages.size()==1,"high-rate movement keeps at most one pending follow");
-    Drain();
-    Check(placements==1&&windows[fixtureArrow].x==pointer.x&&windows[fixtureArrow].y==pointer.y,"one consumer displays the latest cursor point");
-    Check((placementFlags&SWP_NOACTIVATE)!=0,"following never takes focus");
-    Event(WM_MOUSEMOVE,200,250);
-    Check(posts==2&&messages.size()==1,"consuming follow allows a subsequent update");
-    ArrowProc(reinterpret_cast<HWND>(3),kFOLLOW,0,0);
-    Event(WM_MOUSEMOVE,210,260);
-    Check(posts==2&&messages.size()==1,"stale-window callback cannot release another window's pending follow");
-    Drain();
-    const auto placed=placements;
-    for(int i=0;i<100;++i)ArrowProc(fixtureArrow,WM_TIMER,kWATCH,0);
-    Check(placements==placed,"stationary timer checks do not reposition the visible arrow");
-    focused=false;ArrowProc(fixtureArrow,WM_TIMER,kWATCH,0);ArrowProc(fixtureArrow,WM_TIMER,kWATCH,0);
-    Check(!windows[fixtureArrow].visible&&hides==1,"focus loss hides the arrow only once");
-    focused=true;ArrowProc(fixtureArrow,WM_TIMER,kWATCH,0);
-    Check(windows[fixtureArrow].visible&&placements==placed+1,"focus return restores the arrow at the current point");
-    positionOk=false;ArrowProc(fixtureArrow,WM_TIMER,kWATCH,0);
-    Check(!windows[fixtureArrow].visible,"unavailable cursor position hides the arrow");
+    positionOk=false;
     const auto unavailableWarps=warps;Event(WM_MOUSEMOVE,310,320);
     Check(warps==unavailableWarps,"unavailable cursor position never triggers a warp");positionOk=true;
-    s.arrow=nullptr;const auto absentPosts=posts;Event(WM_MOUSEMOVE,215,265);
-    Check(posts==absentPosts&&pointer.x==215&&pointer.y==265,"missing arrow window preserves cursor movement without posting");s.arrow=fixtureArrow;
-    Check(ArrowProc(fixtureArrow,WM_MOUSEACTIVATE,0,0)==MA_NOACTIVATE&&ArrowProc(fixtureArrow,WM_NCHITTEST,0,0)==HTTRANSPARENT,"arrow remains inert to focus and mouse hit testing");
-    postOk=false;Event(WM_MOUSEMOVE,220,270);const auto failedPosts=posts;
-    postOk=true;Event(WM_MOUSEMOVE,230,280);
-    Check(posts==failedPosts+1&&messages.size()==1,"failed post releases the pending latch for retry");Drain();
-    Event(WM_MOUSEMOVE,1000,-100);Drain();
+    Event(WM_MOUSEMOVE,1000,-100);
     Check(pointer.x==809&&pointer.y==20,"actual client-to-screen rectangle confines both axes");
     const auto confinedWarps=warps;Event(WM_MOUSEMOVE,1000,-100);
     Check(warps==confinedWarps,"repeated out-of-bounds proposal does not rewarp an already-clamped cursor");
@@ -147,8 +166,10 @@ int main(){
     MouseBack(rawState);Check(rawRegistered&&rawMouse.dwFlags==RIDEV_INPUTSINK&&rawMouse.hwndTarget==fixtureGame,"original raw registration and target are restored exactly");
     MouseBack(rawState);Check(registrations==2,"repeated restoration does not register again");
     registerOk=false;MouseOff(rawState);Check(!rawState.mouseOff&&rawRegistered&&rawState.mouseFailed,"failed removal retains native input and records failure");registerOk=true;
+    const auto offs=paintOffs;
     Event(WM_LBUTTONDOWN);s.thread=123;Stop();
     Check(!HeldPointer(x,y,w,h)&&s.thread==0&&threadPosts==1&&threadMessage==WM_QUIT,"Stop retires held pointer and worker once");
+    Check(paintOffs==offs+1,"Stop takes the arrow out of the game's paint");
     Stop();Check(threadPosts==1,"repeated Stop does not post another quit");
-    std::printf("PASS: %u production HUD cursor motion, queue, focus and native-input checks\n",checks);
+    std::printf("PASS: %u production HUD cursor motion, arrow, queue, focus and native-input checks\n",checks);
 }

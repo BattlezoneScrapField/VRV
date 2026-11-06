@@ -45,6 +45,20 @@ try {
         & $exe @toolArgs
         if($LASTEXITCODE){throw 'Font Tool fixture failed'}
     }
+    # T-691: the engine reopens font files when a mission finishes loading: the mission's stream must see them,
+    # and Apply must rewrite the copies this process mounted, or Restart shows blocks or the old font.
+    $bootstrap=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/WorkshopBootstrap.cpp'))
+    $mount=$bootstrap.IndexOf('AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\\Fonts\")')
+    if($mount -lt 0 -or $mount -gt $bootstrap.IndexOf('AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\")')){throw 'vrv_runtime does not list the fonts before base.'}
+    # T-694: the names exist before that mount, or a font picked in this mission cannot load.
+    $reserve=$bootstrap.IndexOf('vrv::fonts::ReserveNames(')
+    if($reserve -lt 0 -or $reserve -gt $mount){throw 'The font names are not reserved before the mount.'}
+    $host694=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/FontToolHost.cpp'))
+    if(-not $host694.Contains('playnow::RefreshSessions(files);')){throw 'Apply does not rewrite the mounted copies.'}
+    # T-694: the page's own decisions, which only the game runs: family on every role, in use by itself.
+    foreach($line in @('if(s.every) SetFamily(s.draft, id);','if(s.pending && GetTickCount64() - s.changedAt >= kAPPLY_MS)','if(S().pending) Apply(false);','running ? LoadChanged() : std::string()')){
+        if(-not $host694.Contains($line)){throw "The Font Tool page lost: $line"}
+    }
 } finally {
     $resolved=[IO.Path]::GetFullPath($work)
     if((Split-Path $resolved -Parent) -ine $tempRoot -or (Split-Path $resolved -Leaf) -notlike 'VRV-font-tool-*'){throw 'Unexpected font fixture cleanup path'}

@@ -11,15 +11,6 @@ drifted copy. Do not hand-edit.
 
 | RVA | inventory name | bytes | instructions | string refs | direct callees | direct callers |
 |---|---|---|---|---|---|---|
-| `0xe72a7` | FUN_00ec72a7 | 1,654 | 562 | 0 | 3 | 21 |
-| `0x1a754a` | FUN_00f8754a | 1,647 | 389 | 0 | 2 | 2 |
-| `0x231839` | FUN_01011839 | 1,647 | 423 | 0 | 15 | 0 |
-| `0x295ef1` | FUN_01075ef1 | 1,646 | 517 | 4 | 22 | 1 |
-| `0x23bafc` | FUN_0101bafc | 1,643 | 369 | 1 | 19 | 0 |
-| `0x11540e` | FUN_00ef540e | 1,634 | 344 | 0 | 6 | 0 |
-| `0x14bb7` | FUN_00df4bb7 | 1,633 | 442 | 0 | 3 | 1 |
-| `0x24264c` | FUN_0102264c | 1,632 | 383 | 0 | 12 | 13 |
-| `0x290a6a` | FUN_01070a6a | 1,632 | 497 | 4 | 14 | 1 |
 | `0x93ec0` | FUN_00e73ec0 | 1,621 | 527 | 0 | 6 | 2 |
 | `0x125fa9` | FUN_00f05fa9 | 1,610 | 320 | 0 | 2 | 1 |
 | `0x1bf74c` | FUN_00f9f74c | 1,602 | 463 | 10 | 26 | 1 |
@@ -31,614 +22,25 @@ drifted copy. Do not hand-edit.
 | `0x89c10` | FUN_00e69c10 | 1,586 | 513 | 0 | 3 | 1 |
 | `0x19c7d5` | FUN_00f7c7d5 | 1,574 | 384 | 1 | 12 | 1 |
 | `0x231f2` | FUN_00e031f2 | 1,566 | 445 | 0 | 2 | 1 |
+| `0x43a02` | FUN_00e23a02 | 1,563 | 392 | 17 | 13 | 0 |
+| `0x18b06c` | FUN_00f6b06c | 1,562 | 412 | 13 | 15 | 1 |
+| `0x3006f0` | FUN_010e06f0 | 1,561 | 493 | 0 | 8 | 1 |
+| `0x20946b` | FUN_00fe946b | 1,559 | 393 | 11 | 26 | 1 |
+| `0x1fdbf7` | FUN_00fddbf7 | 1,557 | 375 | 0 | 22 | 0 |
+| `0x756e0` | FUN_00e556e0 | 1,547 | 463 | 0 | 6 | 1 |
+| `0x217cd7` | FUN_00ff7cd7 | 1,535 | 363 | 4 | 10 | 1 |
+| `0xe6cb5` | FUN_00ec6cb5 | 1,522 | 530 | 59 | 6 | 21 |
+| `0x146c15` | FUN_00f26c15 | 1,520 | 347 | 0 | 4 | 4 |
 
 The selection follows the ledger: these are the first rows of its gap worklist, not a hand-picked sample.
 A procedure with no strings and few calls is not empty — it is code whose evidence is numeric, and the page
 says so rather than inventing a label.
 
-No direct call edge connects two of the twenty.
+Direct edges inside the selection:
 
-## 0xe72a7
-
-`FUN_00ec72a7` · 1,654 bytes · VA `0xec72a7` · 562 instructions
-
-### Census
-
-| measure | value | reading |
+| caller | callee | call sites |
 |---|---|---|
-| decoded bytes | 1,654 | 0 left undecoded |
-| direct calls | 3 | 3 distinct targets inside the inventory |
-| indirect calls | 68 | targets not resolved statically |
-| conditional jumps | 16 | intra-procedure control flow |
-| direct jumps | 5 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 17 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `push` | 198 |
-| `mov` | 158 |
-| `call` | 71 |
-| `lea` | 70 |
-| `cmp` | 14 |
-| `jl` | 6 |
-| `and` | 6 |
-| `jmp` | 5 |
-| `jge` | 4 |
-| `movss` | 4 |
-| `mulss` | 4 |
-| `cvttss2si` | 4 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x11319` | FUN_00df1319 | 104 | 1 | entry |
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-| `0xc02b0` | FUN_00ea02b0 | 34 | 1 | entry |
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0x11a07` | FUN_00df194d |
-| `0x11c22` | FUN_00df1bf4 |
-| `0xa7c22` | FUN_00e87aca |
-| `0xa9491` | FUN_00e8946c |
-| `0xa9b01` | FUN_00e89adc |
-| `0xac3db` | FUN_00e8c36e |
-| `0xad027` | FUN_00e8cf5e |
-| `0xad8e9` | FUN_00e8d8dd |
-| `0xb2091` | — |
-| `0xb304a` | — |
-
-The remaining 11 callers are in the machine record.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x1a754a
-
-`FUN_00f8754a` · 1,647 bytes · VA `0xf8754a` · 389 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,647 | 0 left undecoded |
-| direct calls | 3 | 2 distinct targets inside the inventory |
-| indirect calls | 12 | targets not resolved statically |
-| conditional jumps | 7 | intra-procedure control flow |
-| direct jumps | 5 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 47 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `movsd` | 64 |
-| `movss` | 51 |
-| `mulss` | 45 |
-| `mov` | 29 |
-| `movzx` | 18 |
-| `call` | 15 |
-| `xorps` | 15 |
-| `lea` | 14 |
-| `addss` | 13 |
-| `cvtps2pd` | 12 |
-| `fstp` | 12 |
-| `add` | 10 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0xe881` | FUN_00dee881 | 85 | 2 | entry |
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0x1a6543` | FUN_00f863e3 |
-| `0x1a6e07` | FUN_00f86d0e |
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x231839
-
-`FUN_01011839` · 1,647 bytes · VA `0x1011839` · 423 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,647 | 0 left undecoded |
-| direct calls | 18 | 15 distinct targets inside the inventory |
-| indirect calls | 0 | targets not resolved statically |
-| conditional jumps | 16 | intra-procedure control flow |
-| direct jumps | 4 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 4 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `mov` | 79 |
-| `movss` | 77 |
-| `mulss` | 49 |
-| `push` | 39 |
-| `addss` | 30 |
-| `movaps` | 24 |
-| `call` | 18 |
-| `lea` | 17 |
-| `subss` | 15 |
-| `test` | 11 |
-| `je` | 11 |
-| `xor` | 7 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x15687` | FUN_00df5687 | 58 | 4 | entry |
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-| `0x22c8e9` | FUN_0100c8e9 | 95 | 1 | entry |
-| `0x2bba50` | FUN_0109ba50 | 381 | 1 | entry |
-| `0x2bdb80` | FUN_0109db80 | 1,327 | 1 | entry |
-| `0x2c7410` | FUN_010a7410 | 18 | 1 | entry |
-| `0x2c7680` | FUN_010a7680 | 56 | 1 | entry |
-| `0x2c76c0` | FUN_010a76c0 | 31 | 1 | entry |
-| `0x2c9320` | FUN_010a9320 | 154 | 1 | entry |
-| `0x2c93c0` | FUN_010a93c0 | 22 | 1 | entry |
-| `0x2c93e0` | FUN_010a93e0 | 59 | 1 | entry |
-| `0x2c9440` | FUN_010a9440 | 123 | 1 | entry |
-
-The remaining 3 targets are in the machine record.
-
-### Direct callers
-
-No direct `call` to this entry was found in the linear decode. It may be reached indirectly, from a
-vtable slot, or from a call site the decode could not see; none of those is claimed here.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x295ef1
-
-`FUN_01075ef1` · 1,646 bytes · VA `0x1075ef1` · 517 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,646 | 0 left undecoded |
-| direct calls | 56 | 22 distinct targets inside the inventory |
-| indirect calls | 12 | targets not resolved statically |
-| conditional jumps | 16 | intra-procedure control flow |
-| direct jumps | 4 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 4 | 4 distinct printable strings |
-| data references | 6 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `mov` | 144 |
-| `push` | 115 |
-| `lea` | 87 |
-| `call` | 68 |
-| `xor` | 16 |
-| `cmp` | 15 |
-| `je` | 11 |
-| `add` | 10 |
-| `pop` | 10 |
-| `sub` | 8 |
-| `movzx` | 6 |
-| `rep movsd` | 6 |
-
-### Referenced strings
-
-Quoted exactly as stored; they say which literals the code touches, not what it does with them.
-
-| VA | string |
-|---|---|
-| `0x11cb510` | `Got ID_NAT_GET_MOST_RECENT_PORT from systemAddress %s guid %s. port=%i. sessionId=%i. userFound=%i.` |
-| `0x11cb5c0` | `Sending ID_NAT_CONNECT_AT_TIME to sender systemAddress %s guid %s` |
-| `0x11cb608` | `Sending ID_NAT_CONNECT_AT_TIME to recipient systemAddress %s guid %s` |
-| `0x11cb6a0` | `Ignoring ID_NAT_GET_MOST_RECENT_PORT from systemAddress %s guid %s` |
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x2925e4` | FUN_010725e4 | 106 | 8 | entry |
-| `0x102b5` | AddressOrGUID | 64 | 4 | entry |
-| `0x478ee` | FUN_00e278ee | 88 | 4 | entry |
-| `0x47a3a` | FUN_00e27a3a | 123 | 4 | entry |
-| `0x291f7c` | FUN_01071f7c | 65 | 4 | entry |
-| `0x29220e` | FUN_0107220e | 168 | 4 | entry |
-| `0x292e14` | FUN_01072e14 | 23 | 4 | entry |
-| `0x292fd0` | FUN_01072fd0 | 68 | 4 | entry |
-| `0x2939f5` | FUN_010739f5 | 223 | 4 | entry |
-| `0x47644` | FUN_00e27644 | 72 | 2 | entry |
-| `0x4768c` | FUN_00e2768c | 78 | 2 | entry |
-| `0x2938fe` | FUN_010738fe | 84 | 2 | entry |
-
-The remaining 10 targets are in the machine record.
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0x296fe7` | — |
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x23bafc
-
-`FUN_0101bafc` · 1,643 bytes · VA `0x101bafc` · 369 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,643 | 0 left undecoded |
-| direct calls | 26 | 19 distinct targets inside the inventory |
-| indirect calls | 2 | targets not resolved statically |
-| conditional jumps | 32 | intra-procedure control flow |
-| direct jumps | 6 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 1 | 1 distinct printable strings |
-| data references | 10 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `mov` | 67 |
-| `movss` | 52 |
-| `push` | 32 |
-| `call` | 28 |
-| `lea` | 27 |
-| `test` | 16 |
-| `je` | 15 |
-| `and` | 14 |
-| `cmp` | 10 |
-| `mulss` | 10 |
-| `xor` | 9 |
-| `subss` | 9 |
-
-### Referenced strings
-
-Quoted exactly as stored; they say which literals the code touches, not what it does with them.
-
-| VA | string |
-|---|---|
-| `0x11ba394` | `hp_fire` |
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x109ec` | FUN_00df09ec | 42 | 2 | entry |
-| `0x10a16` | FUN_00df0a16 | 98 | 2 | entry |
-| `0x7458d` | memset | 6 | 2 | entry |
-| `0xa611e` | FUN_00e8611e | 46 | 2 | entry |
-| `0xa614c` | FUN_00e8614c | 60 | 2 | entry |
-| `0xf314a` | FUN_00ed314a | 361 | 2 | entry |
-| `0xf3a43` | FUN_00ed3a43 | 29 | 2 | entry |
-| `0xabb1` | FUN_00deabb1 | 25 | 1 | entry |
-| `0x19fbe` | FUN_00df9fbe | 43 | 1 | entry |
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-| `0x74530` | __alloca_probe | 45 | 1 | entry |
-| `0xf3013` | FUN_00ed3013 | 76 | 1 | entry |
-
-The remaining 7 targets are in the machine record.
-
-### Direct callers
-
-No direct `call` to this entry was found in the linear decode. It may be reached indirectly, from a
-vtable slot, or from a call site the decode could not see; none of those is claimed here.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x11540e
-
-`FUN_00ef540e` · 1,634 bytes · VA `0xef540e` · 344 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,634 | 0 left undecoded |
-| direct calls | 6 | 6 distinct targets inside the inventory |
-| indirect calls | 1 | targets not resolved statically |
-| conditional jumps | 41 | intra-procedure control flow |
-| direct jumps | 8 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 18 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `movss` | 94 |
-| `mulss` | 37 |
-| `movaps` | 27 |
-| `comiss` | 21 |
-| `mov` | 20 |
-| `cmp` | 16 |
-| `je` | 16 |
-| `subss` | 16 |
-| `addss` | 13 |
-| `ja` | 12 |
-| `jmp` | 8 |
-| `call` | 7 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0xfb11a` | FUN_00edb11a | 302 | 1 | entry |
-| `0x115b23` | FUN_00ef5b23 | 134 | 1 | entry |
-| `0x21e6c0` | FUN_00ffe6c0 | 231 | 1 | entry |
-| `0x26fd31` | FUN_0104fd31 | 264 | 1 | entry |
-| `0x2be180` | FUN_0109e180 | 429 | 1 | entry |
-| `0x2be5b0` | FUN_0109e5b0 | 194 | 1 | entry |
-
-### Direct callers
-
-No direct `call` to this entry was found in the linear decode. It may be reached indirectly, from a
-vtable slot, or from a call site the decode could not see; none of those is claimed here.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x14bb7
-
-`FUN_00df4bb7` · 1,633 bytes · VA `0xdf4bb7` · 442 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,633 | 0 left undecoded |
-| direct calls | 3 | 3 distinct targets inside the inventory |
-| indirect calls | 6 | targets not resolved statically |
-| conditional jumps | 1 | intra-procedure control flow |
-| direct jumps | 0 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 13 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `movaps` | 123 |
-| `mulps` | 39 |
-| `addps` | 38 |
-| `mov` | 36 |
-| `unpcklps` | 26 |
-| `push` | 25 |
-| `andps` | 18 |
-| `lea` | 15 |
-| `xorps` | 15 |
-| `movss` | 13 |
-| `unpckhps` | 13 |
-| `movsd` | 13 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-| `0x33727f` | FUN_0111727f | 33 | 1 | entry |
-| `0x3372a0` | FUN_011172a0 | 33 | 1 | entry |
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0xf642a` | FUN_00ed63ce |
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x24264c
-
-`FUN_0102264c` · 1,632 bytes · VA `0x102264c` · 383 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,632 | 0 left undecoded |
-| direct calls | 36 | 12 distinct targets inside the inventory |
-| indirect calls | 0 | targets not resolved statically |
-| conditional jumps | 12 | intra-procedure control flow |
-| direct jumps | 6 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 0 | 0 distinct printable strings |
-| data references | 9 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `push` | 99 |
-| `mov` | 86 |
-| `movss` | 49 |
-| `call` | 36 |
-| `lea` | 31 |
-| `add` | 16 |
-| `test` | 12 |
-| `je` | 7 |
-| `jmp` | 6 |
-| `xorps` | 6 |
-| `ucomiss` | 5 |
-| `lahf` | 5 |
-
-### Referenced strings
-
-None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
-the page does not turn that absence into a guess.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x16b0a5` | FUN_00f4b0a5 | 59 | 13 | entry |
-| `0x1f3204` | FUN_00fd3204 | 81 | 6 | entry |
-| `0x16a637` | FUN_00f4a637 | 72 | 5 | entry |
-| `0x16b037` | FUN_00f4b037 | 110 | 4 | entry |
-| `0x739be` | __EH_epilog3 | 21 | 1 | entry |
-| `0x739f5` | __EH_prolog3 | 52 | 1 | entry |
-| `0x7458d` | memset | 6 | 1 | entry |
-| `0x16ac31` | FUN_00f4ac31 | 184 | 1 | entry |
-| `0x16af4f` | FUN_00f4af4f | 72 | 1 | entry |
-| `0x1f1887` | FUN_00fd1887 | 685 | 1 | entry |
-| `0x1f1fec` | FUN_00fd1fec | 1,731 | 1 | entry |
-| `0x32dd81` | FUN_0110dd81 | 59 | 1 | entry |
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0x239d94` | — |
-| `0x239dc4` | FUN_01019db4 |
-| `0x23b617` | — |
-| `0x23b688` | FUN_0101b678 |
-| `0x23cb90` | FUN_0101cb80 |
-| `0x23dde8` | FUN_0101ddd0 |
-| `0x23e293` | FUN_0101e281 |
-| `0x23fa42` | FUN_0101fa2f |
-| `0x24118f` | FUN_0102117c |
-| `0x24256e` | — |
-
-The remaining 3 callers are in the machine record.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
-## 0x290a6a
-
-`FUN_01070a6a` · 1,632 bytes · VA `0x1070a6a` · 497 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,632 | 0 left undecoded |
-| direct calls | 27 | 14 distinct targets inside the inventory |
-| indirect calls | 5 | targets not resolved statically |
-| conditional jumps | 69 | intra-procedure control flow |
-| direct jumps | 20 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 4 | 3 distinct printable strings |
-| data references | 6 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `mov` | 152 |
-| `push` | 58 |
-| `cmp` | 45 |
-| `call` | 32 |
-| `je` | 25 |
-| `test` | 23 |
-| `jmp` | 20 |
-| `xor` | 19 |
-| `add` | 18 |
-| `jl` | 12 |
-| `jne` | 12 |
-| `lea` | 11 |
-
-### Referenced strings
-
-Quoted exactly as stored; they say which literals the code touches, not what it does with them.
-
-| VA | string |
-|---|---|
-| `0x11c9804` | `<No busy plans. Zzzz...>` |
-| `0x11c984c` | `Loop Group: priority(%d) inProgress(%d) curPlan(%d)...` |
-| `0x11c98ac` | `Execute - section(%s) planType(%s) priority(%d)...` |
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0x28d54a` | FUN_0106d54a | 404 | 6 | entry |
-| `0x28bfd5` | FUN_0106bfd5 | 141 | 3 | entry |
-| `0x28c062` | FUN_0106c062 | 120 | 3 | entry |
-| `0x28c0da` | FUN_0106c0da | 137 | 3 | entry |
-| `0x28c163` | FUN_0106c163 | 120 | 3 | entry |
-| `0x11de4d` | FUN_00efde4d | 73 | 1 | entry |
-| `0x1ead2a` | FUN_00fcad2a | 90 | 1 | entry |
-| `0x289bdb` | FUN_01069bdb | 38 | 1 | entry |
-| `0x28b5df` | FUN_0106b5df | 33 | 1 | entry |
-| `0x28bd1c` | FUN_0106bd1c | 442 | 1 | entry |
-| `0x28bfae` | FUN_0106bfae | 39 | 1 | entry |
-| `0x28d806` | FUN_0106d806 | 48 | 1 | entry |
-
-The remaining 2 targets are in the machine record.
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0xa0274` | FUN_00e8018c |
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
+| `0x146c15` | `0x140282` | 1 |
 
 ## 0x93ec0
 
@@ -1347,6 +749,657 @@ the page does not turn that absence into a guess.
 - No call order, data layout or return contract beyond what the declaration-free bytes show.
 - No runtime observation: nothing here was executed or traced.
 
+## 0x43a02
+
+`FUN_00e23a02` · 1,563 bytes · VA `0xe23a02` · 392 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,563 | 0 left undecoded |
+| direct calls | 39 | 13 distinct targets inside the inventory |
+| indirect calls | 3 | targets not resolved statically |
+| conditional jumps | 34 | intra-procedure control flow |
+| direct jumps | 18 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 17 | 15 distinct printable strings |
+| data references | 3 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 113 |
+| `push` | 55 |
+| `call` | 42 |
+| `and` | 27 |
+| `test` | 20 |
+| `jmp` | 18 |
+| `je` | 15 |
+| `add` | 14 |
+| `movss` | 12 |
+| `jne` | 10 |
+| `pop` | 10 |
+| `or` | 9 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x11c8d40` | `Building service truck %s...` |
+| `0x11c8d60` | `NULL service class...` |
+| `0x11c8d78` | `Service with %s(%d) ` |
+| `0x11c8d90` | `No idle service station found %s...` |
+| `0x11c8db4` | `%s(%d) to repair %s(%d)` |
+| `0x11c8dcc` | `Nothing to repair` |
+| `0x11c8de0` | `repaired` |
+| `0x11c8dec` | `Service station died` |
+| `0x11c8e04` | `wreck %s ` |
+| `0x11c8e10` | `died` |
+| `0x11c8e18` | `%d arrived near %d` |
+| `0x11c8e2c` | `end of shift for %d` |
+
+The remaining 3 distinct strings are in the machine record.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x28cb04` | FUN_0106cb04 | 103 | 9 | entry |
+| `0x28ca19` | FUN_0106ca19 | 94 | 6 | entry |
+| `0x28d54a` | FUN_0106d54a | 404 | 6 | entry |
+| `0x28bb9a` | FUN_0106bb9a | 119 | 4 | entry |
+| `0xabb1` | FUN_00deabb1 | 25 | 3 | entry |
+| `0x28cb6b` | FUN_0106cb6b | 94 | 3 | entry |
+| `0xd7042` | Goto | 152 | 2 | entry |
+| `0x437f8` | FUN_00e237f8 | 167 | 1 | entry |
+| `0x4389f` | FUN_00e2389f | 355 | 1 | entry |
+| `0x28ba46` | FUN_0106ba46 | 50 | 1 | entry |
+| `0x28cbc9` | FUN_0106cbc9 | 194 | 1 | entry |
+| `0x2906c9` | FUN_010706c9 | 35 | 1 | entry |
+
+The remaining 1 targets are in the machine record.
+
+### Direct callers
+
+No direct `call` to this entry was found in the linear decode. It may be reached indirectly, from a
+vtable slot, or from a call site the decode could not see; none of those is claimed here.
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x18b06c
+
+`FUN_00f6b06c` · 1,562 bytes · VA `0xf6b06c` · 412 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,562 | 0 left undecoded |
+| direct calls | 46 | 15 distinct targets inside the inventory |
+| indirect calls | 0 | targets not resolved statically |
+| conditional jumps | 10 | intra-procedure control flow |
+| direct jumps | 2 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 13 | 13 distinct printable strings |
+| data references | 7 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 106 |
+| `push` | 93 |
+| `call` | 46 |
+| `movss` | 29 |
+| `lea` | 25 |
+| `pop` | 21 |
+| `add` | 15 |
+| `movzx` | 9 |
+| `test` | 8 |
+| `or` | 8 |
+| `and` | 7 |
+| `je` | 6 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x119b420` | `ffff` |
+| `0x119b428` | `%02d` |
+| `0x119b430` | `wwww` |
+| `0x1259450` | `tunnel00Edge` |
+| `0x1259456` | `00Edge` |
+| `0x1259460` | `tunnel00Dz` |
+| `0x1259466` | `00Dz` |
+| `0x125946c` | `tunnel00Dx` |
+| `0x1259472` | `00Dx` |
+| `0x1259478` | `tunnel00Z0` |
+| `0x125947e` | `00Z0` |
+| `0x1259484` | `tunnel00X0` |
+
+The remaining 1 distinct strings are in the machine record.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x16b0a5` | FUN_00f4b0a5 | 59 | 10 | entry |
+| `0x16b037` | FUN_00f4b037 | 110 | 9 | entry |
+| `0x18b794` | FUN_00f6b794 | 45 | 8 | entry |
+| `0x32dd81` | FUN_0110dd81 | 59 | 5 | entry |
+| `0x72e9b` | FUN_00e52e9b | 9 | 2 | entry |
+| `0x16aad6` | FUN_00f4aad6 | 55 | 2 | entry |
+| `0x16ac31` | FUN_00f4ac31 | 184 | 2 | entry |
+| `0x19bb7` | FUN_00df9bb7 | 28 | 1 | entry |
+| `0x739d3` | FUN_00e539d3 | 17 | 1 | entry |
+| `0x73a29` | __EH_prolog3_GS | 55 | 1 | entry |
+| `0x74575` | memcpy | 6 | 1 | entry |
+| `0x7458d` | memset | 6 | 1 | entry |
+
+The remaining 3 targets are in the machine record.
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x18b036` | — |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x3006f0
+
+`FUN_010e06f0` · 1,561 bytes · VA `0x10e06f0` · 493 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,561 | 0 left undecoded |
+| direct calls | 13 | 8 distinct targets inside the inventory |
+| indirect calls | 15 | targets not resolved statically |
+| conditional jumps | 55 | intra-procedure control flow |
+| direct jumps | 18 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 0 | 0 distinct printable strings |
+| data references | 4 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 158 |
+| `push` | 118 |
+| `cmp` | 30 |
+| `call` | 28 |
+| `test` | 22 |
+| `je` | 21 |
+| `jmp` | 19 |
+| `lea` | 17 |
+| `add` | 15 |
+| `jne` | 11 |
+| `ja` | 10 |
+| `sub` | 9 |
+
+### Referenced strings
+
+None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
+the page does not turn that absence into a guess.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x300d20` | FUN_010e0d20 | 887 | 3 | entry |
+| `0x72ea4` | free | 5 | 2 | entry |
+| `0x3010a0` | FUN_010e10a0 | 482 | 2 | entry |
+| `0x301950` | FUN_010e1950 | 83 | 2 | entry |
+| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
+| `0x7376a` | FUN_00e5376a | 9 | 1 | entry |
+| `0x301340` | FUN_010e1340 | 1,099 | 1 | entry |
+| `0x301810` | FUN_010e1810 | 237 | 1 | entry |
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x300684` | FUN_010e05d0 |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x20946b
+
+`FUN_00fe946b` · 1,559 bytes · VA `0xfe946b` · 393 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,559 | 0 left undecoded |
+| direct calls | 52 | 26 distinct targets inside the inventory |
+| indirect calls | 25 | targets not resolved statically |
+| conditional jumps | 15 | intra-procedure control flow |
+| direct jumps | 7 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 11 | 7 distinct printable strings |
+| data references | 25 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 79 |
+| `call` | 77 |
+| `lea` | 75 |
+| `push` | 72 |
+| `cmp` | 14 |
+| `add` | 11 |
+| `je` | 11 |
+| `xor` | 7 |
+| `pop` | 7 |
+| `jmp` | 7 |
+| `and` | 6 |
+| `sub` | 5 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x11bbe1c` | `NONE` |
+| `0x11bbe40` | `modType` |
+| `0x11bbe48` | `.ini` |
+| `0x11bbe50` | `modName` |
+| `0x11bbe58` | `WORKSHOP` |
+| `0x11bbe64` | `assetDependencies` |
+| `0x11bbe90` | `Asset Pack :` |
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x120ed` | FUN_00df20ed | 38 | 8 | entry |
+| `0x16406` | FUN_00df6406 | 48 | 4 | entry |
+| `0x3226b` | FUN_00e1226b | 37 | 4 | entry |
+| `0x324bb` | FUN_00e124bb | 154 | 4 | entry |
+| `0x209d61` | FUN_00fe9d61 | 159 | 4 | entry |
+| `0x321e8` | FUN_00e121e8 | 131 | 3 | entry |
+| `0x16338` | FUN_00df6338 | 90 | 2 | entry |
+| `0x1856d` | operator= | 53 | 2 | entry |
+| `0x18787` | FUN_00df8787 | 84 | 2 | entry |
+| `0x3200b` | FUN_00e1200b | 100 | 2 | entry |
+| `0x32631` | FUN_00e12631 | 319 | 2 | entry |
+| `0x1204d` | FUN_00df204d | 107 | 1 | entry |
+
+The remaining 14 targets are in the machine record.
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x209ae2` | FUN_00fe9abe |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x1fdbf7
+
+`FUN_00fddbf7` · 1,557 bytes · VA `0xfddbf7` · 375 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,557 | 0 left undecoded |
+| direct calls | 25 | 22 distinct targets inside the inventory |
+| indirect calls | 1 | targets not resolved statically |
+| conditional jumps | 44 | intra-procedure control flow |
+| direct jumps | 4 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 0 | 0 distinct printable strings |
+| data references | 6 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 109 |
+| `push` | 26 |
+| `call` | 26 |
+| `movss` | 19 |
+| `lea` | 18 |
+| `cmp` | 17 |
+| `test` | 17 |
+| `mulss` | 16 |
+| `je` | 14 |
+| `addss` | 13 |
+| `and` | 9 |
+| `comiss` | 9 |
+
+### Referenced strings
+
+None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
+the page does not turn that absence into a guess.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x156c88` | FUN_00f36c88 | 31 | 3 | entry |
+| `0x221efa` | FUN_01001efa | 130 | 2 | entry |
+| `0xabb1` | FUN_00deabb1 | 25 | 1 | entry |
+| `0x109ec` | FUN_00df09ec | 42 | 1 | entry |
+| `0x10a16` | FUN_00df0a16 | 98 | 1 | entry |
+| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
+| `0x7458d` | memset | 6 | 1 | entry |
+| `0xf314a` | FUN_00ed314a | 361 | 1 | entry |
+| `0x141d23` | FUN_00f21d23 | 78 | 1 | entry |
+| `0x151553` | FUN_00f31553 | 25 | 1 | entry |
+| `0x1a59b7` | FUN_00f859b7 | 86 | 1 | entry |
+| `0x1fafed` | FUN_00fdafed | 1,162 | 1 | entry |
+
+The remaining 10 targets are in the machine record.
+
+### Direct callers
+
+No direct `call` to this entry was found in the linear decode. It may be reached indirectly, from a
+vtable slot, or from a call site the decode could not see; none of those is claimed here.
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x756e0
+
+`FUN_00e556e0` · 1,547 bytes · VA `0xe556e0` · 463 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,547 | 0 left undecoded |
+| direct calls | 36 | 6 distinct targets inside the inventory |
+| indirect calls | 4 | targets not resolved statically |
+| conditional jumps | 26 | intra-procedure control flow |
+| direct jumps | 37 | tail jumps and blocks |
+| returns | 7 | exit points |
+| string references | 0 | 0 distinct printable strings |
+| data references | 32 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 104 |
+| `push` | 94 |
+| `call` | 40 |
+| `jmp` | 38 |
+| `lea` | 32 |
+| `add` | 29 |
+| `pop` | 28 |
+| `cmp` | 16 |
+| `xor` | 11 |
+| `test` | 9 |
+| `jne` | 8 |
+| `or` | 8 |
+
+### Referenced strings
+
+None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
+the page does not turn that absence into a guess.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x74575` | memcpy | 6 | 24 | entry |
+| `0x72e4c` | __security_check_cookie | 17 | 7 | entry |
+| `0x75df0` | FUN_00e55df0 | 159 | 2 | entry |
+| `0x58790` | FUN_00e38790 | 36 | 1 | entry |
+| `0x7458d` | memset | 6 | 1 | entry |
+| `0x76d50` | FUN_00e56d50 | 730 | 1 | entry |
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x75288` | FUN_00e55220 |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x217cd7
+
+`FUN_00ff7cd7` · 1,535 bytes · VA `0xff7cd7` · 363 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,535 | 0 left undecoded |
+| direct calls | 25 | 10 distinct targets inside the inventory |
+| indirect calls | 0 | targets not resolved statically |
+| conditional jumps | 14 | intra-procedure control flow |
+| direct jumps | 4 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 4 | 4 distinct printable strings |
+| data references | 27 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `push` | 91 |
+| `mov` | 52 |
+| `call` | 25 |
+| `add` | 19 |
+| `movss` | 16 |
+| `mulss` | 14 |
+| `movd` | 13 |
+| `cvtdq2ps` | 13 |
+| `lea` | 12 |
+| `test` | 11 |
+| `cvttss2si` | 11 |
+| `pop` | 11 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x11adaa8` | `2.0.185` |
+| `0x11bd750` | `Scr %d/%d, CRig %d. %s` |
+| `0x11bd768` | `%s - %s priority %d` |
+| `0x11bd794` | `Scr %d/%d, CRig %d. [no explanation of wait]` |
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x27fb41` | FUN_0105fb41 | 47 | 7 | entry |
+| `0xde77` | FUN_00dede77 | 31 | 6 | entry |
+| `0xe692` | FUN_00dee692 | 31 | 3 | entry |
+| `0x1882a` | FUN_00df882a | 31 | 2 | entry |
+| `0x27fcd0` | FUN_0105fcd0 | 58 | 2 | entry |
+| `0x2319b` | FUN_00e0319b | 87 | 1 | entry |
+| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
+| `0xef0ca` | FUN_00ecf0ca | 47 | 1 | entry |
+| `0x2182d6` | FUN_00ff82d6 | 2,100 | 1 | entry |
+| `0x31a1e7` | FUN_010fa1e7 | 72 | 1 | entry |
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x2c5f90` | FUN_010a5f50 |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0xe6cb5
+
+`FUN_00ec6cb5` · 1,522 bytes · VA `0xec6cb5` · 530 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,522 | 0 left undecoded |
+| direct calls | 8 | 6 distinct targets inside the inventory |
+| indirect calls | 61 | targets not resolved statically |
+| conditional jumps | 14 | intra-procedure control flow |
+| direct jumps | 2 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 59 | 58 distinct printable strings |
+| data references | 3 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `push` | 189 |
+| `mov` | 159 |
+| `call` | 69 |
+| `lea` | 58 |
+| `je` | 10 |
+| `cmp` | 8 |
+| `test` | 7 |
+| `xor` | 6 |
+| `and` | 5 |
+| `pop` | 4 |
+| `jne` | 3 |
+| `jmp` | 2 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x11876f8` | `saveState` |
+| `0x1187794` | `strafeDir` |
+| `0x118b818` | `curState` |
+| `0x118b824` | `nextState` |
+| `0x118c6c8` | `targetDir` |
+| `0x118e794` | `wpnSlot` |
+| `0x118ec2c` | `wasInTransition` |
+| `0x118ec64` | `timeOut` |
+| `0x118f034` | `himHandle` |
+| `0x118f040` | `saveHandle` |
+| `0x118f04c` | `isSubTask` |
+| `0x118f058` | `taskMsg` |
+
+The remaining 46 distinct strings are in the machine record.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0xbee3` | FUN_00debee3 | 214 | 3 | entry |
+| `0xb37d` | FUN_00deb37d | 24 | 1 | entry |
+| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
+| `0xe3e85` | FUN_00ec3e85 | 96 | 1 | entry |
+| `0x134818` | FUN_00f14818 | 33 | 1 | entry |
+| `0x156c88` | FUN_00f36c88 | 31 | 1 | entry |
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x11942` | FUN_00df18f6 |
+| `0x11be9` | FUN_00df1bc7 |
+| `0xa7d00` | FUN_00e87c38 |
+| `0xa94be` | FUN_00e8949c |
+| `0xa9b2e` | FUN_00e89b0c |
+| `0xac447` | FUN_00e8c3e6 |
+| `0xad0e8` | FUN_00e8d033 |
+| `0xad87e` | FUN_00e8d873 |
+| `0xb21ac` | FUN_00e920a1 |
+| `0xb3165` | FUN_00e9305a |
+
+The remaining 11 callers are in the machine record.
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
+## 0x146c15
+
+`FUN_00f26c15` · 1,520 bytes · VA `0xf26c15` · 347 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,520 | 0 left undecoded |
+| direct calls | 6 | 4 distinct targets inside the inventory |
+| indirect calls | 22 | targets not resolved statically |
+| conditional jumps | 55 | intra-procedure control flow |
+| direct jumps | 12 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 0 | 0 distinct printable strings |
+| data references | 8 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `mov` | 82 |
+| `je` | 39 |
+| `movss` | 28 |
+| `call` | 28 |
+| `test` | 23 |
+| `cmp` | 18 |
+| `push` | 16 |
+| `jmp` | 12 |
+| `pop` | 11 |
+| `sub` | 9 |
+| `and` | 8 |
+| `comiss` | 8 |
+
+### Referenced strings
+
+None. This procedure references no printable string in `.rdata` or `.data`; its evidence is numeric and
+the page does not turn that absence into a guess.
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0xedbde` | FUN_00ecdbde | 67 | 2 | entry |
+| `0xf3a43` | FUN_00ed3a43 | 29 | 2 | entry |
+| `0x140282` | FUN_00f20282 | 1,587 | 1 | entry |
+| `0x1f0602` | FUN_00fd0602 | 244 | 1 | entry |
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0xb58d9` | FUN_00e958c9 |
+| `0x138168` | FUN_00f17db4 |
+| `0x17aa82` | — |
+| `0x18c652` | FUN_00f6c627 |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
 ## What this page does not claim
 
 - A string table is not a purpose. `texture = %s` appearing in a procedure does not prove a renderer path.
@@ -1358,6 +1411,6 @@ the page does not turn that absence into a guess.
 
 ## Invariants
 
-- selection: `0xe72a7`, `0x1a754a`, `0x231839`, `0x295ef1`, `0x23bafc`, `0x11540e`, `0x14bb7`, `0x24264c`, `0x290a6a`, `0x93ec0`, `0x125fa9`, `0x1bf74c`, `0x234d00`, `0x8e040`, `0x22b648`, `0x895d0`, `0x140282`, `0x89c10`, `0x19c7d5`, `0x231f2`
-- total bytes covered: 32,299
+- selection: `0x93ec0`, `0x125fa9`, `0x1bf74c`, `0x234d00`, `0x8e040`, `0x22b648`, `0x895d0`, `0x140282`, `0x89c10`, `0x19c7d5`, `0x231f2`, `0x43a02`, `0x18b06c`, `0x3006f0`, `0x20946b`, `0x1fdbf7`, `0x756e0`, `0x217cd7`, `0xe6cb5`, `0x146c15`
+- total bytes covered: 31,457
 - every count is reproduced from the capture by `tools/gap_top.py`; the verifier refuses a page that drops a row

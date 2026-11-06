@@ -102,6 +102,8 @@ constexpr DWORD kRvaMaxYaw              = 0x467eb0;
 constexpr DWORD kRvaYawTarget           = 0xa87b950;
 constexpr DWORD kRvaDefaultYaw          = 0xa87b958;
 constexpr DWORD kRvaCameraOwner         = 0x4c2ec0;
+constexpr DWORD kRvaCameraRecord        = 0x5fc298; // the camera SatelliteView::Update works on
+constexpr DWORD kRvaLastFieldOfView     = 0xa87b970; // the view rebuilds its projection when the zoom leaves this
 constexpr DWORD kRvaOrbitInput          = 0x48e1cc; // pitch +,-,reset; yaw -,+,reset; zoom +,-,reset
 constexpr DWORD kRvaNativePanX          = 0x8062d8; // signed native camera axes
 constexpr DWORD kRvaNativePanY          = 0x8062dc;
@@ -758,9 +760,19 @@ void HandleSatelliteHotkeys(RuntimeHostState &h, unsigned char *image, const Con
     // 1. Top-row digits 1..0: RTS Control Groups + Wave B Key-4 cooperation.
     for (int d = 0; d <= 9; ++d) {
         if (!(justPressed & DigitKeyBit(d))) continue;
+        bool key4Toggles = h.comBunkerKey4Enabled.load(std::memory_order_relaxed);
+        if (d == 4 && key4Toggles && ctx.commandPanelOpen) {
+            // T-671: Armory on 4 of a constructor's Build page must be built, not Logout.
+            // The text variable outlives its row (a page without row 4 keeps the last page's
+            // text and hides the button), so only a visible row counts.
+            char row4[64] = {};
+            if (IFace_IsVisible("|CommandPanel.Command4"))
+                IFace_GetString("control.command.item4.text", row4, sizeof(row4));
+            if (PanelRow4OwnsKey(row4)) key4Toggles = false;
+        }
         const DigitDecision dec = h.selection.ResolveDigit(
             d, ctrlDown, shiftDown, altDown, ctx.commandPanelOpen,
-            h.comBunkerKey4Enabled.load(std::memory_order_relaxed), nowSec, cfg);
+            key4Toggles, nowSec, cfg);
         if (dec.kind == DIGIT_COMBUNKER_TOGGLE) {
             h.comBunkerTogglePending.store(true, std::memory_order_relaxed);
             continue;
@@ -1078,6 +1090,19 @@ struct NativeCameraScope {
     ~NativeCameraScope() { Restore(); }
 };
 
+// The view reads its far plane from the camera whenever it rebuilds the
+// projection, which forgetting its last field of view asks for. Leaving
+// Satellite gives the camera back to the view that sets its own.
+void KeepObjectsInView(unsigned char *image, const CameraBounds &bounds) {
+    unsigned char *const camera = *reinterpret_cast<unsigned char **>(image + kRvaCameraRecord);
+    if (!camera) return;
+    float *const farPlane = reinterpret_cast<float *>(camera + 0x3c4);
+    const float wanted = SatelliteFarPlane(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+    if (*farPlane == wanted) return;
+    *farPlane = wanted;
+    *reinterpret_cast<float *>(image + kRvaLastFieldOfView) = -1.0f;
+}
+
 // Hook 2: SatelliteView::Update (__thiscall on View/Camera*).
 void __fastcall HookedSatelliteUpdate(void *self, void *) {
     RuntimeHostState &h = Host();
@@ -1130,6 +1155,7 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
     if (bounds.minX > bounds.maxX) { const float t = bounds.minX; bounds.minX = bounds.maxX; bounds.maxX = t; }
     if (bounds.minZ > bounds.maxZ) { const float t = bounds.minZ; bounds.minZ = bounds.maxZ; bounds.maxZ = t; }
     ApplyViewPreferences(h, image, cfg, bounds);
+    KeepObjectsInView(image, bounds);
 
     float *engTarget = reinterpret_cast<float *>(image + kRvaFocusTarget);
     float *engSmooth = reinterpret_cast<float *>(image + kRvaFocusSmooth);

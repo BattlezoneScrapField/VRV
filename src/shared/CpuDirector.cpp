@@ -9,6 +9,7 @@
 #include "MotionTrace.h"
 #include "GamePrefsHost.h"
 #include "WeaponChoiceHost.h"
+#include "DeployWatch.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -28,7 +29,6 @@ static const int kCPU_REINFORCEMENT_TURNS = 2000;
 
 // A recycler still on one deploy order after this many 5-second checks is
 // sent to deploy somewhere else.
-static const int kDEPLOY_STUCK_CHECKS = 4;
 
 // m_TailVersion of a save that has SaveTail() data ("VRVT").
 static const int kTAIL_VERSION = 0x54565256;
@@ -1021,18 +1021,25 @@ void CpuDirector::DeployRecycler(int k)
 		VrvLog("Computer #%d (team %d): recycler deployed after %d order(s)", k + 1, m_CPUTeamNum[k], m_CPUDeployTries[k]);
 		return;
 	}
-	// Still on its way to deploy: give it time, then look for room
-	// elsewhere (no room where it stands, or it is stuck).
-	if((GetCurrentCommand(recy) == CMD_DEPLOY) && (++m_CPUDeployWaits[k] < kDEPLOY_STUCK_CHECKS))
+	// A new order only when this one has failed (DeployWatch.h): given too
+	// early it restarts the drive, and the deployment if that has begun.
+	Vector where;
+	GetPosition(recy, where);
+	const Vector velocity = GetVelocity(recy);
+	const float speed = sqrtf(velocity.x * velocity.x + velocity.z * velocity.z);
+	const int command = GetCurrentCommand(recy);
+	const vrv::deploywatch::Next next = vrv::deploywatch::Check(m_CPUDeployWaits[k], command == CMD_DEPLOY, speed);
+	if(m_CPUDeployTries[k] <= 3)
+		VrvLog("Computer #%d (team %d): deploy check at (%.0f, %.0f), %.1f m/s, command %d, order %d, standing %d/%d",
+			k + 1, m_CPUTeamNum[k], where.x, where.z, speed, command, m_CPUDeployTries[k],
+			vrv::deploywatch::StandingChecks(m_CPUDeployWaits[k]), vrv::deploywatch::kSTILL_CHECKS);
+	if(next == vrv::deploywatch::kWAIT)
 		return;
-	m_CPUDeployWaits[k] = 0;
 	++m_CPUDeployTries[k];
 	// A deploy order with a place lets the unit find room to build; a
 	// plain Deploy() only tries where it stands.
-	Vector where;
-	GetPosition(recy, where);
-	if(m_CPUDeployTries[k] > 2)
-		where = GroundNear(where, 20.0f, 20.0f + 10.0f * (float)m_CPUDeployTries[k]);
+	if(next == vrv::deploywatch::kNEW_PLACE)
+		where = SafeGroundNear(where, vrv::deploywatch::kMIN_ELSEWHERE, vrv::deploywatch::ElsewhereRadius(m_CPUDeployTries[k]));
 	SetCommand(recy, CMD_DEPLOY, 1, 0, where, 0);
 	if(m_CPUDeployTries[k] <= 12)
 		VrvLog("Computer #%d (team %d): deploy order %d at (%.0f, %.0f)", k + 1, m_CPUTeamNum[k], m_CPUDeployTries[k], where.x, where.z);
@@ -1167,7 +1174,7 @@ bool CpuDirector::Execute(int TPS)
 			AddScrap(team, 10);
 	}
 
-	if((TPS > 0) && ((m_TurnCounter % (5 * TPS)) == 1))
+	if((TPS > 0) && ((m_TurnCounter % (vrv::deploywatch::kCHECK_SECONDS * TPS)) == 1))
 		for(int k = 0; k < m_NumCPUs; ++k)
 			if(!m_CPUDefeated[k] && !m_CPUDeployed[k])
 				DeployRecycler(k);

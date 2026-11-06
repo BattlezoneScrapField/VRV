@@ -11,6 +11,8 @@ try {
     if($CoreSource){Copy-Item -LiteralPath $CoreSource -Destination (Join-Path $work 'Announcer.h')}
     if(-not $HostSource){$HostSource=Join-Path $repo 'src/shared/AnnouncerHost.cpp'}
     $source=[IO.File]::ReadAllText($HostSource)
+    # T-670: the defaults are On, so an unreadable settings file has to say Off itself.
+    if(-not $source.Contains('else if(!Load(text,s.config)){s.config.enabled=false;')){throw 'An invalid settings file must leave the announcer OFF.'}
     # Braces inside generated CFG strings are data, not C++ scope. Mask
     # literals/comments without changing offsets before extracting bodies.
     $lexical=[regex]::Replace($source, '(?s)/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''',

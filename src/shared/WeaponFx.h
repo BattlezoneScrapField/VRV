@@ -19,7 +19,8 @@ namespace vrv { namespace runtime { namespace weaponfx {
 // 60 m. VRV projects the player's own weapon, ordnance and explosion ODFs:
 // bigger muzzle flashes, wider trails, bigger hits (small ones most), more
 // embers where a hit already throws them, embers flying off craft and
-// buildings again where it throws none, and brighter lights. Damage, kick,
+// buildings again where it throws none, brighter lights, and (T-673) tiny
+// weld sparks off every hit and saturated, never thin, shots. Damage, kick,
 // sound and how long a flash or spark lasts stay as they are; smoke and dust
 // linger a little longer. Particles are seen only, never simulated, and the
 // text is the same on every machine (a network game has every player's
@@ -29,6 +30,8 @@ static const float kMUZZLE = 1.4f, kTRAIL = 1.3f, kTRACE = 1.4f;
 static const float kLIGHT = 1.5f, kLIGHT_CAP = 60.0f, kSMOKE_TIME = 1.25f;
 static const int kMAX_TYPES = 16; // [ExplosionClass] particleTypes, engine limit
 static const int kEMBER_EXTRA = 4; // embers a hit throws: half again, at most this many more
+// BZ2 Effects (Bz2Classic.h) drew the file: only what VRV adds over any drawing goes on it.
+static const char *const kBZ2_MARK = "// VRV BZ2 effects";
 
 // What an ODF is to a shot: the weapon (its muzzle flash), the ordnance (its
 // trail), an explosion where it lands (ground, expiry) or where it hits
@@ -149,6 +152,56 @@ static const char *const kSparkTrail[] = { "simulateBase = \"sim_ember\"", "life
 struct Ember { const char *section; int count; const char *const *body; };
 static const Ember kEmbers[] = { { "vrvspark", 3, kSpark }, { "vrvsparktrail", 2, kSparkTrail } };
 
+// Tiny sparks off every hit and every landing, as off a weld (T-673): a hot
+// point and a thin streak, falling and bouncing on the ground (sim_ember).
+// Everything a shot hits throws them, in any weapon, over BZ2's drawing too.
+static const char *const kWeld[] = { "simulateBase = \"sim_ember\"", "lifeTime = 1.2", "maxCount = 400", "renderBase = \"draw_twirl\"",
+    "textureName = \"spark.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 150 50 255\"",
+    "finishColor = \"255 50 0 0\"", "startRadius = 0.06", "finishRadius = 0.02", "animateTime = 1.2", "rotationRate = 20.0",
+    "BottomInteractsWithTerrain = false", nullptr };
+static const char *const kWeldStreak[] = { "simulateBase = \"sim_ember\"", "lifeTime = 0.5", "maxCount = 400", "renderBase = \"draw_trail\"",
+    "textureName = \"trail.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 140 40 255\"",
+    "finishColor = \"255 40 0 0\"", "startRadius = 0.03", "finishRadius = 0.0", "trailTime = 0.1", "segmentTime = 0.03", nullptr };
+// How many and how fast by the hit's biggest sprite: a bullet's spark, a
+// cannon's flash, a missile's fireball.
+struct WeldSize { float below; int points, streaks; const char *veloc, *bias; };
+static const WeldSize kWeldSizes[] = { { 5.0f, 5, 3, "6.0 5.0 6.0", "0.0 2.5 0.0" }, { 20.0f, 8, 5, "9.0 7.0 9.0", "0.0 3.0 0.0" },
+    { 1e30f, 14, 9, "14.0 11.0 14.0", "0.0 4.0 0.0" } };
+
+// The sparks as the explosion's next particle classes: both while the list has
+// room (the engine reads 16), the point alone at 15, none at 16. A class written
+// past the declared count (xgaussbld) is overwritten, so it stays unseen. An
+// inherited list is the parent's. False: nothing added.
+inline bool AddWeld(Doc &doc, const std::string &stem) {
+    if(!doc.Has("explosionclass") || doc.Has("vrvweld")) return false;
+    const int declared = atoi(Plain(doc.Get("explosionclass", "particletypes")).c_str());
+    if(declared <= 0 || declared >= kMAX_TYPES) return false;
+    float biggest = 0.0f;
+    for(const auto &section : doc.sections) {
+        const auto base = Plain(doc.Get(section, "renderbase"));
+        if(base.empty() || base == "draw_light" || base == "draw_multi" || base == "draw_emit") continue;
+        biggest = (std::max)({ biggest, KeyValue(doc, section, "startradius"), KeyValue(doc, section, "finishradius") });
+    }
+    const WeldSize *size = kWeldSizes;
+    while(biggest >= size->below) ++size;
+    const struct { const char *section; int count; const char *const *body; } parts[] = {
+        { "vrvweld", size->points, kWeld }, { "vrvweldstreak", size->streaks, kWeldStreak } };
+    int types = declared;
+    for(const auto &part : parts) {
+        if(types >= kMAX_TYPES) break;
+        const std::string n = std::to_string(++types);
+        doc.Set("explosionclass", "particleclass" + n, "\"" + stem + "." + part.section + "\"");
+        doc.Set("explosionclass", "particlecount" + n, std::to_string(part.count));
+        doc.Set("explosionclass", "particleveloc" + n, std::string("\"") + size->veloc + "\"");
+        doc.Set("explosionclass", "particlebias" + n, std::string("\"") + size->bias + "\"");
+        doc.lines.push_back("[" + std::string(part.section) + "]");
+        for(const char *const *line = part.body; *line; ++line) doc.lines.push_back(*line);
+        doc.Index();
+    }
+    doc.Set("explosionclass", "particletypes", std::to_string(types));
+    return true;
+}
+
 // What a particle class of another file ("stem.section") simulates, in lower
 // case; empty when the file or the section is unknown.
 using Simulation = std::function<std::string(const std::string &stem, const std::string &section)>;
@@ -180,7 +233,7 @@ inline void ProjectParticles(Doc &doc, const std::string &stem, Role role, const
     }
     // A class written past the declared count (xgaussbld: 3 declared, a 4th
     // written) would come alive with the count raised: no embers there.
-    if(role != kHIT_ROLE || embers || types > listed || listed + 2 > kMAX_TYPES) return;
+    if(role != kHIT_ROLE || embers || types > listed || listed + 4 > kMAX_TYPES) return;
     types = listed;
     for(const Ember &ember : kEmbers) {
         const std::string n = std::to_string(++types);
@@ -195,6 +248,60 @@ inline void ProjectParticles(Doc &doc, const std::string &stem, Role role, const
     doc.Set("explosionclass", "particletypes", std::to_string(types));
 }
 
+// Saturated, meaty shots in every weapon (T-673). A colour "r g b a" with its
+// weakest channels pulled down and the strongest at full, as BZ2's are ("120
+// 127 230" comes to "70 82 255"): grey, white and dark ones stay, so a smoke
+// stays smoke and a white core white.
+inline std::string Saturated(const std::string &color) {
+    int c[3] = { 0, 0, 0 }, alpha = 255;
+    const int read = sscanf_s(color.c_str(), "%d %d %d %d", &c[0], &c[1], &c[2], &alpha);
+    if(read < 3) return color;
+    const int top = (std::max)({ c[0], c[1], c[2] }), low = (std::min)({ c[0], c[1], c[2] });
+    if(top < 150 || (top - low) * 10 < top) return color;
+    const float floor = low * 0.65f, scale = 255.0f / (top - floor);
+    char text[48];
+    if(read == 3) snprintf(text, sizeof(text), "%d %d %d", static_cast<int>((c[0] - floor) * scale + 0.5f), static_cast<int>((c[1] - floor) * scale + 0.5f), static_cast<int>((c[2] - floor) * scale + 0.5f));
+    else snprintf(text, sizeof(text), "%d %d %d %d", static_cast<int>((c[0] - floor) * scale + 0.5f), static_cast<int>((c[1] - floor) * scale + 0.5f), static_cast<int>((c[2] - floor) * scale + 0.5f), alpha);
+    return text;
+}
+static const float kTHIN = 0.3f, kMEATY = 0.4f, kMEATY_CORE = 0.1f; // metres; at 1080p 0.3 m is a hair at 30 m
+// What of the shot can be seen: drawn, not smoke, not almost clear.
+inline std::vector<std::string> SeenSections(const Doc &doc) {
+    std::vector<std::string> seen;
+    for(const auto &section : doc.sections) {
+        const auto base = Plain(doc.Get(section, "renderbase"));
+        if(base != "draw_tracer" && base != "draw_trail" && base != "draw_bolt" && base != "draw_twirl" && base != "draw_twirl_trail" && base != "draw_sprite") continue;
+        if(Plain(doc.Get(section, "textureblend")).find("invsrcalpha") != std::string::npos) continue;
+        int r = 0, g = 0, b = 0, alpha = 255;
+        if(sscanf_s(Plain(doc.Get(section, "startcolor")).c_str(), "%d %d %d %d", &r, &g, &b, &alpha) == 4 && alpha < 64) continue;
+        seen.push_back(section);
+    }
+    return seen;
+}
+// A shot drawn thinner than kTHIN at its widest grows to kMEATY, no part of it
+// under kMEATY_CORE. A shot that is fat somewhere keeps its shape.
+inline void Meaty(Doc &doc) {
+    const auto seen = SeenSections(doc);
+    float widest = 0.0f;
+    for(const auto &section : seen) widest = (std::max)({ widest, KeyValue(doc, section, "startradius"), KeyValue(doc, section, "finishradius") });
+    if(widest <= 0.0f || widest >= kTHIN) return;
+    const float factor = kMEATY / widest;
+    for(const auto &section : seen)
+        for(const char *key : { "startradius", "finishradius" }) {
+            const float value = KeyValue(doc, section, key);
+            if(value > 0.0f) doc.Set(section, key, Num((std::max)(value * factor, kMEATY_CORE)));
+        }
+}
+inline void SaturateShot(Doc &doc) {
+    for(const auto &section : SeenSections(doc))
+        for(const char *key : { "startcolor", "finishcolor" }) {
+            const auto color = Plain(doc.Get(section, key));
+            if(color.empty()) continue;
+            const auto saturated = Saturated(color);
+            if(saturated != color) doc.Set(section, key, "\"" + saturated + "\"");
+        }
+}
+
 // One file projected for its role; the same text when it draws nothing VRV
 // changes or was projected already. Other tells the particle classes it
 // borrows from other files.
@@ -204,10 +311,23 @@ inline std::string ProjectFile(const std::string &name, const std::string &origi
     const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
     const auto sections = doc.sections;
     for(const auto &section : sections) ScaleSection(doc, section, role);
-    if(role == kIMPACT_ROLE || role == kHIT_ROLE) ProjectParticles(doc, stem, role, other);
+    if(role == kTRAIL_ROLE) { SaturateShot(doc); Meaty(doc); }
+    if(role == kIMPACT_ROLE || role == kHIT_ROLE) { ProjectParticles(doc, stem, role, other); AddWeld(doc, stem); }
     const auto text = Join(doc.lines);
     if(text == Join(Lines(original))) return original;
     return std::string(kMARK) + "\r\n" + text;
+}
+
+// A file BZ2 Effects drew: BZ2's colours and sizes stay, the sparks go on its
+// hits and a thin shot of BZ2's grows. The same text when nothing changes.
+inline std::string OverBz2(const std::string &name, const std::string &projected, Role role) {
+    if(role != kTRAIL_ROLE && role != kIMPACT_ROLE && role != kHIT_ROLE) return projected;
+    Doc doc(Lines(projected));
+    const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
+    if(role == kTRAIL_ROLE) Meaty(doc);
+    else AddWeld(doc, stem);
+    const auto text = Join(doc.lines);
+    return text == Join(Lines(projected)) ? projected : text;
 }
 
 inline std::string OdfName(const std::string &value) {
@@ -283,16 +403,24 @@ inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, 
         if(found == borrowed.end()) found = borrowed.emplace(name, Doc(Lines(text(name)))).first;
         return Plain(found->second.Get(section, "simulatebase"));
     };
-    std::map<std::string, std::string> fx;
+    std::map<std::string, std::string> fx, over;
     for(const auto &entry : Roles(originals, read, extra)) {
-        if(projected.count(entry.first)) continue;
+        const auto made = projected.find(entry.first);
+        if(made != projected.end()) {
+            if(made->second.compare(0, strlen(kBZ2_MARK), kBZ2_MARK) == 0) {
+                auto out = OverBz2(entry.first, made->second, entry.second);
+                if(out != made->second) over.emplace(entry.first, std::move(out));
+            }
+            continue;
+        }
         const std::string &source = text(entry.first);
         if(source.empty()) continue;
         auto out = ProjectFile(entry.first, source, entry.second, other);
         if(out != source) fx.emplace(entry.first, std::move(out));
     }
-    const int count = static_cast<int>(fx.size());
+    const int count = static_cast<int>(fx.size() + over.size());
     for(auto &file : fx) projected.emplace(file.first, std::move(file.second));
+    for(auto &file : over) projected[file.first] = std::move(file.second);
     return count;
 }
 }}} // namespace vrv::runtime::weaponfx

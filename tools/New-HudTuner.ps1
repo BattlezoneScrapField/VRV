@@ -127,8 +127,10 @@ for ($c = 0; $c -lt 2; $c++) {
 			$y += $line
 			if ($r.Var -ne $styleAfter) { continue }
 			# The styles' line: its name, the style the colours are now, a style a column.
-			Static 'StyleLabel' $x0 $y $label 'Style'
-			Static 'StyleValue' ($x0 + $label) $y $value '%s' $styleVar 'RIGHT'
+			# 'Style' is short and a style's name long: the value has the label's spare half, or a wide Tiny font clips it (T-692).
+			$styleLabel = [int]($label / 2)
+			Static 'StyleLabel' $x0 $y $styleLabel 'Style'
+			Static 'StyleValue' ($x0 + $styleLabel) $y ($label - $styleLabel + $value) '%s' $styleVar 'RIGHT'
 			for ($s = 0; $s -lt $styles.Count; $s++) {
 				$code = $styleBase + $s
 				Button "S$s" ($x0 + $stepX + $pitch * $s) $y $button $styles[$s].Label @("Cmd($(Q "$press $code"));") $code

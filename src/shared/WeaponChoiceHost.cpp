@@ -21,6 +21,11 @@ namespace {
 
 // Hit radius by what the target is.
 constexpr float kCRAFT_RADIUS = 3.f, kWALKER_RADIUS = 5.f, kBUILDING_RADIUS = 8.f;
+// A lobbed round aims this far above a building's position (AimPoint).
+constexpr float kBUILDING_AIM = 2.f;
+// The ground under a lobbed round is not checked this near a building: the floor
+// reads its collision mesh, which the round is meant to meet.
+constexpr float kBUILDING_CLEAR = 30.f;
 // Log this many mask changes per session (VRV.log "Weapon choice").
 constexpr int kLOG_CHANGES = 60;
 
@@ -41,7 +46,8 @@ struct Seen {
 
 std::map<std::string, Weapon> s_Weapons;
 std::map<std::string, Body> s_Bodies;
-int s_Logged = 0, s_LoggedLobs = 0;
+std::map<std::string, bool> s_Arcing;
+int s_Logged = 0, s_LoggedLobs = 0, s_LoggedAims = 0, s_LoggedBlocked = 0;
 
 void Lower(char *text) { for (; *text; ++text) if (*text >= 'A' && *text <= 'Z') *text = (char)(*text - 'A' + 'a'); }
 
@@ -197,15 +203,13 @@ bool Collect(std::vector<Seen> &seen) {
 
 // The craft's weapons and the hardpoints it may fire.
 int Armed(const Seen &me, const Body &body, Weapon (&weapon)[kSLOTS], CapFn Cap, void *Context) {
-    int present = 0;
     for (int slot = 0; slot < kSLOTS; ++slot) {
         char config[64];
         WeaponConfig(me.h, slot, config);
         if (!config[0]) continue;
         weapon[slot] = WeaponOf(config);
-        if (weapon[slot].present) present |= 1 << slot;
     }
-    int allowed = body.odfMask & present;
+    int allowed = AllowedSlots(weapon, body.odfMask);
     if (Cap) allowed &= Cap(Context, me.h);
     return allowed;
 }
@@ -220,6 +224,36 @@ Handle AimOf(Handle h) {
 
 bool EnemyTarget(const Seen &me, Handle target) {
     return target && target != me.h && IsAround(target) && Enemies(me.team, GetTeamNum(target)) && GetCurHealth(target) > 0;
+}
+
+// Is this ordnance a round that falls? Bullets of every kind come by here, the
+// guns' many times a turn: the answer is kept by name.
+bool ArcingRound(const char *odf) {
+    char name[64];
+    strcpy_s(name, odf);
+    CleanODFName(name);
+    Lower(name);
+    const auto known = s_Arcing.find(name);
+    if (known != s_Arcing.end()) return known->second;
+    char label[64] = "";
+    BaseLabel(name, "OrdnanceClass", label, sizeof(label));
+    const bool arcing = Same(label, "grenade");
+    if (s_Arcing.size() < 4096) s_Arcing.emplace(name, arcing);
+    return arcing;
+}
+
+// Where a round has to come down: the middle of a craft, just above a building's
+// position, so that it meets the building on the way down whatever its shape. Not by
+// the floor: TerrainFindFloor and TerrainGetHeightAndNormal read its collision mesh,
+// 9 m up on a Scion extractor, and rounds aimed there flew 36 m past it from 80 m
+// and did 3 (lab).
+Vector AimPoint(Handle target, const Vector &where) {
+    return IsBuilding(target) ? Vector(where.x, where.y + kBUILDING_AIM, where.z) : where;
+}
+Point MotionOf(Handle target) {
+    if (IsBuilding(target)) return Point();
+    const Vector v = GetVelocity(target);
+    return Point(v.x, v.y, v.z);
 }
 
 // What the craft knows of its target and of itself this turn.
@@ -254,6 +288,12 @@ bool LabHolds() {
     char off[8] = "";
     size_t length = 0;
     return getenv_s(&length, off, sizeof(off), "VRV_WEAPON_CHOICE_OFF") == 0 && off[0];
+}
+// The lab's rows measure the rounds as the craft throws them.
+bool LabLeavesRounds() {
+    char off[8] = "";
+    size_t length = 0;
+    return getenv_s(&length, off, sizeof(off), "VRV_LOB_AIM_OFF") == 0 && off[0];
 }
 // The lab's row can hold the control itself, in hundredths, to measure it.
 bool LabControl(float &control) {
@@ -306,6 +346,7 @@ void Update(CapFn Cap, void *Context) {
 }
 
 void Lob(int Turn, int TPS, CapFn Cap, void *Context) {
+    Vrv185SetBulletAimCallback(&AimRound);
     if (TPS <= 0) return;
     // The far cycle's start holds the near one's too.
     const int near = Turn % (kLOB_CYCLE * TPS), far = Turn % (kLOB_CYCLE_FAR * TPS);
@@ -334,9 +375,11 @@ void Lob(int Turn, int TPS, CapFn Cap, void *Context) {
         Target t;
         Shooter s;
         Facts(me, body, target, where, 0.f, seen, t, s);
-        const float rise = where.y - me.pos.y - kLOB_MUZZLE;
+        const Vector aimAt = AimPoint(target, where);
+        const float rise = aimAt.y - me.pos.y - kLOB_MUZZLE;
         float angle = 0.f;
-        if (!WantLob(weapon[slot], t, s, rise, angle)) continue;
+        const float gravity = Vrv185GetGravity();
+        if (!WantLob(weapon[slot], t, s, rise, angle, gravity)) continue;
         // Another weapon that reaches the target: the slower cycle.
         bool reached = false;
         for (int i = 0; i < kSLOTS; ++i)
@@ -351,6 +394,20 @@ void Lob(int Turn, int TPS, CapFn Cap, void *Context) {
         for (const Seen &other : seen)
             if (other.craft && other.h != me.h && other.team != 0 && !Enemies(me.team, other.team) && Ground(other.pos, where) <= kLOB_FRIEND_RANGE) { friendNear = true; break; }
         if (friendNear) continue;
+        // Not into a dune on the way: the round would land there (T-668).
+        const Point from(me.pos.x, me.pos.y + kLOB_MUZZLE, me.pos.z);
+        Point path;
+        if (!LobShot(from, Point(aimAt.x, aimAt.y, aimAt.z), MotionOf(target), weapon[slot].shotSpeed, path, gravity) ||
+            !LobPathClear(from, path, t.distance - (IsBuilding(target) ? kBUILDING_CLEAR : t.radius), [](float x, float z) { return TerrainFindFloor(x, z); }, gravity)) {
+            if (phase == 1 && s_LoggedBlocked < kLOG_CHANGES) {
+                ++s_LoggedBlocked;
+                char mine[64] = "", theirs[64] = "";
+                GetObjInfo(me.h, Get_CFG, mine);
+                GetObjInfo(target, Get_CFG, theirs);
+                VrvLog("Weapon lob: %s %d on %s %d at %.0f m: ground in the way", mine, me.h, theirs, target, t.distance);
+            }
+            continue;
+        }
         const float nose = asinf(Clamp(front.y, -1.f, 1.f));
         float control = LobControl(angle, nose);
 #ifdef VRV_TEST_HOOKS
@@ -371,6 +428,42 @@ void Lob(int Turn, int TPS, CapFn Cap, void *Context) {
                 mine, me.h, theirs, target, t.distance, rise, angle * 57.2958f, control, nose * 57.2958f, s.ammo);
         }
     }
+}
+
+bool AimRound(Handle Shooter, const Vector &From, const Vector &Velocity, const char *Odf, Vector &Aimed) {
+    if (!Shooter || !Odf || !Odf[0] || !ArcingRound(Odf)) return false;
+#ifdef VRV_TEST_HOOKS
+    if (LabLeavesRounds()) return false;
+#endif
+    if (!IsAround(Shooter) || !IsCraftButNotPerson(Shooter) || IsPlayer(Shooter)) return false;
+    // A deployed artillery piece aims with its own turret: its shells stay the engine's.
+    if (IsDeployed(Shooter)) return false;
+    Seen me;
+    me.h = Shooter;
+    me.team = GetTeamNum(Shooter);
+    if (me.team == 0 || BodyOf(Shooter).pitchUp <= 0.f) return false;
+    const Handle target = AimOf(Shooter);
+    if (!EnemyTarget(me, target)) return false;
+    Vector where(0.f, 0.f, 0.f);
+    GetPosition(target, where);
+    const Vector aimAt = AimPoint(target, where);
+    const Point launched(Velocity.x, Velocity.y, Velocity.z);
+    const float speed = sqrtf(launched.x * launched.x + launched.y * launched.y + launched.z * launched.z);
+    Point wanted;
+    if (!LobShot(Point(From.x, From.y, From.z), Point(aimAt.x, aimAt.y, aimAt.z), MotionOf(target), speed, wanted, Vrv185GetGravity())) return false;
+    if (!LobTurnAllowed(launched, wanted)) return false;
+    Aimed = Vector(wanted.x, wanted.y, wanted.z);
+    if (s_LoggedAims < kLOG_CHANGES) {
+        ++s_LoggedAims;
+        char mine[64] = "", theirs[64] = "";
+        GetObjInfo(Shooter, Get_CFG, mine);
+        GetObjInfo(target, Get_CFG, theirs);
+        const float dot = launched.x * wanted.x + launched.y * wanted.y + launched.z * wanted.z;
+        VrvLog("Weapon aim: %s %d on %s %d, world %d: %.0f m, up %.1f -> %.1f deg, turned %.1f deg", mine, Shooter, theirs, target, GetCurWorld(),
+            Ground(From, where), asinf(Clamp(launched.y / More(speed, 0.01f), -1.f, 1.f)) * 57.2958f, asinf(Clamp(wanted.y / More(speed, 0.01f), -1.f, 1.f)) * 57.2958f,
+            acosf(Clamp(dot / More(speed * speed, 0.01f), -1.f, 1.f)) * 57.2958f);
+    }
+    return true;
 }
 
 } } // namespace vrv::weaponchoice

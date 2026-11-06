@@ -49,18 +49,24 @@ struct Rule {
     double delay=0, cooldown=0;
     std::string sound, text;
 };
+// Combo 10+ repeats: at most this often, seconds. 5 minutes unless the player
+// changes it (T-670); every event's cooldown stops at the maximum.
+inline constexpr double kCOMBO10_GAP=300, kCOMBO10_MIN_GAP=30, kMAX_COOLDOWN=600;
+// The defaults are the owner's saved Custom preset (T-670,
+// tools/tests/AnnouncerOwnerPreset.inc), Master on. The templates keep their own
+// filters: Preset(). The voices are not here: they are local (DefaultMapping).
 struct Config {
-    bool enabled=false, local=true, otherHumans=false, ai=false, friendly=false, enemy=true;
-    bool humanShips=false;
-    bool humanTargets=true, aiTargets=false, mute=false, hud=false, trace=false;
-    bool ownedAI=false, ownedTargets=false;
+    bool enabled=true, local=true, otherHumans=false, ai=false, friendly=false, enemy=true;
+    bool humanShips=true;
+    bool humanTargets=true, aiTargets=true, mute=false, hud=false, trace=false;
+    bool ownedAI=false, ownedTargets=true;
     bool firstEligible=false,armedCombat=true;
     bool indirect=true;
     // combat, service, pilots, buildings, extractor, other: each its own switch.
-    bool targets[hitmarker::kTARGET_COUNT]={true,false,true,false,false,false};
+    bool targets[hitmarker::kTARGET_COUNT]={true,true,false,false,false,false};
     bool fromFirst=false, overlap=false, suppressLower=true, clearOnDeath=true,ordered=true;
     bool resetOnDeath=true, resetOnTeam=true;
-    int volume=70, capacity=16, policy=Queue, preset=0;
+    int volume=75, capacity=16, policy=Queue, preset=3;
     double window=3, gap=2, maxWait=5, idle=0, repeatGap=2;
     std::array<Rule,EventCount> rules;
     Config() {
@@ -77,16 +83,20 @@ struct Config {
         rules[Ace].priority=96;rules[LastAlive].priority=95;
         // Above Death (40): the same instant's plain Death line is coalesced away.
         rules[Humiliation].priority=90;
-        rules[Combo10].repeat=true;rules[Combo10].cooldown=30;
+        rules[Combo10].repeat=true;rules[Combo10].cooldown=kCOMBO10_GAP;
         // Teamkiller and Suicide speak by default (T-649); a plain death does not.
         rules[Death].enabled=false;
     }
 };
 inline Config Preset(int which) {
     Config c; c.preset=which;
+    // What Competitive PvP always was: whatever the defaults are, a template
+    // keeps its filters and starts OFF.
+    c.enabled=false;c.volume=70;c.humanShips=false;c.aiTargets=false;c.ownedTargets=false;
+    c.targets[hitmarker::kSERVICE]=false;c.targets[hitmarker::kPILOT]=true;
     if(which==1) {c.humanTargets=false;c.aiTargets=true;c.trace=true;c.firstEligible=true;}
     if(which==2) {c.otherHumans=c.ai=c.aiTargets=c.ownedAI=c.ownedTargets=true; for(bool &b:c.targets)b=true;}
-    return c; // All templates remain OFF until explicitly enabled.
+    return c;
 }
 inline bool SafeSound(const std::string &name) {
     if(name.empty() || name.size()>180 || name.size()<5 || name.substr(name.size()-4)!=".wav") return false;
@@ -167,7 +177,7 @@ inline bool NumberRow(const std::string &key,double high) {
     for(const Field &f:Fields)if(key==f.key)return true;
     return false;
 }
-inline constexpr const char *kSETTINGS_HEADER="VRV-ANNOUNCER 2";
+inline constexpr const char *kSETTINGS_HEADER="VRV-ANNOUNCER 3";
 inline std::string Save(Config c) {
     std::ostringstream out;out<<kSETTINGS_HEADER<<'\n';
     for(const Field &f:Fields)out<<f.key<<'='<<Number(c,f.key)<<'\n';
@@ -185,9 +195,10 @@ inline bool Load(const std::string &text,Config &result) {
     std::istringstream in(text);std::string line;
     if(!std::getline(in,line))return false;
     if(!line.empty() && line.back()=='\r')line.pop_back();
-    const int version=line=="VRV-ANNOUNCER 1"?1:line==kSETTINGS_HEADER?2:0;
+    const int version=line=="VRV-ANNOUNCER 1"?1:line=="VRV-ANNOUNCER 2"?2:line==kSETTINGS_HEADER?3:0;
     if(!version)return false;
-    Config c;
+    // What an older file does not hold reads as the defaults of its day.
+    Config c=version<3?Preset(0):Config();
     while(std::getline(in,line)) {
         if(!line.empty() && line.back()=='\r')line.pop_back();
         const auto p=line.find('=');if(p==std::string::npos)continue;
@@ -210,7 +221,7 @@ inline bool Load(const std::string &text,Config &result) {
             else if(name=="priority")r.priority=static_cast<int>(std::clamp(n,0.,100.));
             else if(name=="volume")r.volume=static_cast<int>(std::clamp(n,0.,100.));
             else if(name=="delay")r.delay=std::clamp(n,0.,15.);
-            else if(name=="cooldown")r.cooldown=std::clamp(n,e==Combo10?30.:0.,120.);
+            else if(name=="cooldown")r.cooldown=std::clamp(n,e==Combo10?kCOMBO10_MIN_GAP:0.,kMAX_COOLDOWN);
             else if(name=="repeat")r.repeat=n!=0;
         }catch(...){return false;}
     }
@@ -227,6 +238,9 @@ inline bool Load(const std::string &text,Config &result) {
         if(c.rules[Shutdown].threshold==3)c.rules[Shutdown].threshold=fresh.rules[Shutdown].threshold;
         c.rules[Teamkill].enabled=c.rules[Suicide].enabled=true;
     }
+    // Before version 3 Combo 10+ repeated every 30 s by default and every 120 s at
+    // the slowest: a value at either moves to the new gap, one between them stays.
+    if(version<3 && (c.rules[Combo10].cooldown==30 || c.rules[Combo10].cooldown==120))c.rules[Combo10].cooldown=kCOMBO10_GAP;
     result=c;return true;
 }
 using Actor=combat::Actor;
@@ -390,7 +404,7 @@ inline bool KillMilestone(Event e) {
 // its own, so it is never coalesced into another snipe, silenced by the
 // identical-line gap or expired while the queue waits for a voice.
 inline bool KeptSpeech(const Config&c,Event e) {return (c.ordered && KillMilestone(e)) || e==Sniped;}
-inline double VoiceCooldown(const Config&c,Event e) {if(e==Sniped)return 0;return (std::max)(c.repeatGap,e==Combo10?(std::max)(30.0,c.rules[e].cooldown):c.rules[e].cooldown);}
+inline double VoiceCooldown(const Config&c,Event e) {if(e==Sniped)return 0;return (std::max)(c.repeatGap,e==Combo10?(std::max)(kCOMBO10_MIN_GAP,c.rules[e].cooldown):c.rules[e].cooldown);}
 inline int SpeechGroup(Event e) {
     if(e==FirstBlood)return 0;
     if(e>=Double && e<=Ultra)return 1;

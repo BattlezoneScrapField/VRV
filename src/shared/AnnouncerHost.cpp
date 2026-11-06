@@ -211,7 +211,7 @@ std::vector<Row> Rows() {
             const auto flag=[&](const char*k,const char*l,bool v){rows.push_back({k,l,v?"On":"Off",0,1,1});};
             flag("r.enabled","Event enabled",r.enabled);add("r.threshold",count,r.threshold,s.event==LastAlive?2:1,s.event==LastAlive?15:1000,1);
             add("r.priority","Priority",r.priority,0,100,1);add("r.delay","Delay seconds",r.delay,0,15,0.25);
-            add("r.cooldown",s.event==Combo10?"Minimum repeat gap sec":"Cooldown seconds",r.cooldown,s.event==Combo10?30:0,120,0.5);
+            add("r.cooldown",s.event==Combo10?"Minimum repeat gap sec":"Cooldown seconds",r.cooldown,s.event==Combo10?kCOMBO10_MIN_GAP:0,kMAX_COOLDOWN,0.5);
             if(s.event!=Combo10)flag("r.repeat","Repeat higher tiers",r.repeat);
         }
         if(s.section==4) {const auto voice=std::find_if(s.voices.begin(),s.voices.end(),[&](const Voice&v){return v.name==r.sound;});
@@ -246,7 +246,7 @@ void Refresh() {
         for(const auto &f:Fields)if(key==f.key){std::ostringstream value;
             if(key=="policy")value<<PolicyNames[stock.policy];else if(f.high==1)value<<(Number(stock,key)?"On":"Off");else value<<Number(stock,key);
             defaults="Default: "+value.str()+". Page Reset: this Announcer page. All Reset: Announcer only.";}
-        if(key=="preset")defaults=std::string("Default template: ")+PresetNames[0]+". Selecting alone does not load it. Announcer defaults keep Master OFF.";
+        if(key=="preset")defaults=std::string("Default template: ")+PresetNames[0]+". Selecting alone does not load it. Templates start with Master OFF; Defaults: Master ON.";
         if(key=="event" || key=="group")defaults="Event selection is an editor choice. Events/Sounds Page Reset affects this event only.";
         if(key=="sound")defaults="Default: this event's local mapped voice, or none if unavailable. Page Reset: selected event's sound/text/volume.";
         if(key=="text")defaults="Default text: "+std::string(Names[S().event])+". Page Reset: selected event's sound/text/volume.";
@@ -296,7 +296,7 @@ void Action(int row,int direction,int amount=0) {
     if(k=="loadpreset"){if(s.config.preset==3){Config c;if(!Load(Read(s.folder/L"custom.txt"),c)){s.status="Custom preset missing or invalid.";Refresh();return;}c.preset=3;s.config=c;}else {const auto old=s.config.rules;s.config=Preset(s.config.preset);for(int i=0;i<EventCount;++i)s.config.rules[i].sound=old[i].sound;}EvidenceReset();s.status=s.config.enabled?"Preset loaded; announcer enabled.":"Preset loaded; Master remains OFF.";SaveNow();}
     else if(k=="savecustom") {s.status=Write(s.folder/L"custom.txt",Save(s.config))?"Custom preset saved.":"Custom preset could not be saved.";}
     else if(k=="loadcustom" || k=="reload") {Config c;if(Load(Read(s.folder/(k=="reload"?L"settings.txt":L"custom.txt")),c)){if(k=="loadcustom")c.preset=3;s.config=c;EvidenceReset();s.status="Settings loaded.";SaveNow();}else s.status="Missing or invalid versioned configuration; current settings retained.";}
-    else if(k=="defaults"){s.config=Config();DefaultMapping();EvidenceReset();s.status="Defaults restored; Master OFF.";SaveNow();}
+    else if(k=="defaults"){s.config=Config();DefaultMapping();EvidenceReset();s.status="Defaults restored; Master ON.";SaveNow();}
     else if(k=="reset"){EvidenceReset();s.traceBudget=200;s.synthetic=0;s.status="Counters and queues reset; voices stopped.";}
     else if(k=="scan"){Stop();Scan();s.status=std::to_string(s.voices.size())+" valid local voices; original sources untouched.";}
     else if(k=="fillmapping"){DefaultMapping(true);Changed();s.status="Empty event mappings filled; existing choices retained.";}
@@ -334,7 +334,7 @@ void ResetDefaults(bool all){State&s=S();Config defaults;
         s.config.preset=3;
     }
     EvidenceReset();s.traceBudget=200;
-    s.status=all?"All announcer defaults restored; Master OFF.":(s.section==3||s.section==4)?"Selected event on this page reset; other event/pages kept.":"This page reset to defaults; other pages kept.";SaveNow();Refresh();
+    s.status=all?"All announcer defaults restored; Master ON.":(s.section==3||s.section==4)?"Selected event on this page reset; other event/pages kept.":"This page reset to defaults; other pages kept.";SaveNow();Refresh();
 }
 void Pressed(int code){if(code==1){Hide();gameprefs::Show(5);return;}if(code==2||code==3){ResetDefaults(code==3);return;}if(code>=10&&code<17){S().section=code-10;S().row=0;Refresh();return;}if(code>=100&&code<100+kPANEL_ROWS*2)Action((code-100)/2,code%2?1:-1);
     int row=0,delta=0;if(gameprefs::EditorStep(code,kPANEL_ROWS,row,delta))Action(row,delta<0?-1:1,delta);}
@@ -355,7 +355,7 @@ void Begin() {
     const auto profile=vrv::profile::Folder();if(profile.empty()){s.started=false;return;}s.folder=fs::path(profile)/L"Announcer";
     s.status="Announcer OFF. General > Master enables counting and sound.";
     s.config=Config();const std::string text=Read(s.folder/L"settings.txt");
-    if(text.empty())DefaultMapping();else if(!Load(text,s.config))s.status="Invalid settings version; announcer remains OFF.";
+    if(text.empty())DefaultMapping();else if(!Load(text,s.config)){s.config.enabled=false;s.status="Invalid settings version; announcer remains OFF.";}
     DefaultMapping(true);
     if(s.config.enabled)Scan();
     if(s.config.enabled)s.status="Announcer enabled; "+std::to_string(s.voices.size())+" valid local voices.";

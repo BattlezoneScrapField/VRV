@@ -182,6 +182,58 @@ static void ProjectionTests(const std::string &init)
 	CHECK(RestoreFonts(lf["bzgame_init.cfg"]) == "// x\n\tCreateFontRedux(\"TINY\", \"ds\");");
 }
 
+// T-694: the family row, the names a mission can load, the file a role reads.
+static void InFlightTests()
+{
+	Settings s;
+	s.roles[kTINY].family = "bz1"; s.roles[kTINY].face = "bzone"; s.roles[kTINY].size = 2;
+	s.roles[kLARGE].family = "stock"; s.roles[kLARGE].face = "ds";
+	SetFamily(s, "f_0123456789abcdef0123");
+	for(const Edit &e : s.roles) CHECK(e.family == "f_0123456789abcdef0123" && e.face.empty());
+	CHECK(s.roles[kTINY].size == 2);
+	SetFamily(s.roles[kSMALL], "bz1");
+	CHECK(s.roles[kSMALL].family == "bz1" && s.roles[kTINY].family == "f_0123456789abcdef0123");
+	SetFamily(s, "");
+	for(const Edit &e : s.roles) CHECK(e == Edit());
+
+	Applied a;
+	CHECK(InUseText(a) == "In use: the game's own fonts.");
+	for(int r = 0; r < kROLES; ++r) { a.roles.on[r] = true; a.labels[r] = std::string("BZ1 UI / ") + kROLE_INFO[r].face; }
+	CHECK(InUseText(a) == "In use: BZ1 UI on every role.");
+	a.roles.on[kSMALL] = false; a.labels[kSMALL].clear();
+	CHECK(InUseText(a).find("Small game's own") != std::string::npos && InUseText(a).find("Tiny BZ1 UI / ds") != std::string::npos);
+
+	const fs::path folder = fs::temp_directory_path() / ("VRV-font-names-" + std::to_string(GetCurrentProcessId()));
+	std::error_code error;
+	fs::remove_all(folder, error);
+	CHECK(ReserveNames(folder));
+	size_t names = 0;
+	for(const auto &entry : fs::directory_iterator(folder, error)) { (void)entry; ++names; }
+	CHECK(names == kROLES * kSCALES * 2);
+	bitmapfont::Face empty;
+	CHECK(bitmapfont::Parse(ReadFile(folder / FileName(kTINY, 2, false)), ReadFile(folder / FileName(kTINY, 2, true)), empty));
+	// A real font is never replaced, and reserved names are not applied fonts.
+	WriteFile(folder / FileName(kLARGE, 0, false), "real");
+	CHECK(ReserveNames(folder));
+	CHECK(ReadFile(folder / FileName(kLARGE, 0, false)) == "real");
+	const Applied none = ReadApplied(folder);
+	CHECK(!none.roles.Any());
+	fs::remove_all(folder, error);
+
+	CHECK(ScaleOfFile("bgmm_24.bmf", kLARGE, 7) == 2);
+	CHECK(ScaleOfFile("ds_14.bmf", kTINY, 7) == 2);
+	CHECK(ScaleOfFile("BGMM_16.BMF", kSMALL, 7) == 2);
+	CHECK(ScaleOfFile("vrvfont_system_40.bmf", kSYSTEM, 7) == 8);
+	CHECK(ScaleOfFile("bzone.bmf", kLARGE, 7) == 7);
+	CHECK(ScaleOfFile("bgmm_25.bmf", kLARGE, 7) == 7); // off the role's grid
+	CHECK(ScaleOfFile("bgmm_6.bmf", kLARGE, 7) == 7);  // under it
+	CHECK(ScaleOfFile("bgmm_66.bmf", kLARGE, 7) == 7); // over it
+	CHECK(ScaleOfFile("a_b.bmf", kLARGE, 7) == 7);
+	CHECK(FileToLoad(kLARGE, 2, Edit(), "bgmm") == "bgmm_24.bmf");
+	Edit picked; picked.family = "bz1";
+	CHECK(FileToLoad(kLARGE, 2, picked, "bgmm") == "vrvfont_large_24.bmf");
+}
+
 static void AppliedTests()
 {
 	const fs::path folder = fs::temp_directory_path() / ("VRV-fonttool-" + std::to_string(GetCurrentProcessId()));
@@ -317,6 +369,7 @@ int main(int argc, char **argv)
 	ProjectionTests(init);
 	if(init != kINIT) ProjectionTests(kINIT);
 	AppliedTests();
+	InFlightTests();
 	FaceTests();
 	if(!list.empty()) RealLibrary(list, stock);
 	std::printf("PASS: Font Tool core, %d checks\n", checks);

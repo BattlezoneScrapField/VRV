@@ -66,3 +66,7 @@ The cards' two tabs: *HUD and look*, and *Sound, radar, more*.
 | `.saipen` | the folder's own SAIPEN memory | not carried: tooling |
 | `.gitattributes` | the folder's git settings | not carried: tooling |
 | `.gitignore` | the folder's git settings | not carried: tooling |
+
+One card is not from this folder: Extras card BZ2 Effects draws weapons as the
+player's own Battlezone II draws them (`docs/BZ2_EFFECTS.md`, T-663); nothing of
+it is carried.

@@ -61,6 +61,16 @@ int main(){
     AddVectoredExceptionHandler(1,NativeCrash);
     auto *image=static_cast<unsigned char*>(VirtualAlloc(nullptr,0xa997000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
     Check(image!=nullptr,"native camera image allocated");
+    // T-676: the view draws the whole map, whatever the game's ODF says (500 m), on the
+    // first frame and again if something sets the far plane back; each change rebuilds.
+    CameraReset(image);*reinterpret_cast<float*>(nativeView+0x3c4)=500.f;Frame();
+    const float wantedFar=SatelliteFarPlane(At<float>(kRvaTerrainMaxX)-At<float>(kRvaTerrainMinX),At<float>(kRvaTerrainMaxZ)-At<float>(kRvaTerrainMinZ));
+    Check(*reinterpret_cast<float*>(nativeView+0x3c4)==wantedFar && wantedFar>=3000.f,"Satellite's far plane reaches the whole map");
+    const int rebuilt=projections;
+    Check(rebuilt>=1,"a new far plane reaches the projection");
+    Frame();Check(projections==rebuilt,"an unchanged far plane rebuilds nothing");
+    *reinterpret_cast<float*>(nativeView+0x3c4)=500.f;Frame();
+    Check(*reinterpret_cast<float*>(nativeView+0x3c4)==wantedFar && projections==rebuilt+1,"a far plane set back is raised again");
     CameraReset(image);Frame();
     Check(poses==1&&finalized==1&&projections==1,"complete original native Update and angle matrix execute");
     Check(Near(projection,Radians(75)),"Game view uses native unsigned-byte FOV");

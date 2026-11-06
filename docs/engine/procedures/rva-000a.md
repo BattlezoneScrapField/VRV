@@ -128,7 +128,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xa6be4` | `FUN_00e86be4` | 195 | unresolved | — |
 | `0xa6ca7` | `FUN_00e86ca7` | 721 | unresolved | — |
 | `0xa6f88` | `FUN_00e86f88` | 73 | unresolved | — |
-| `0xa6fd1` | `FUN_00e86fd1` | 1819 | unresolved | — |
+| `0xa6fd1` | `FUN_00e86fd1` | 1819 | legacy topic citation | [CRAFT-DRIVE-FSM; legacy](../../engine/CRAFT-DRIVE-FSM.md) |
 | `0xa76ec` | `FUN_00e876ec` | 207 | unresolved | — |
 | `0xa77bb` | `FUN_00e877bb` | 728 | unresolved | — |
 | `0xa7a93` | `FUN_00e87a93` | 55 | unresolved | — |
@@ -261,14 +261,14 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xaebc2` | `FUN_00e8ebc2` | 310 | unresolved | — |
 | `0xaecf8` | `PlayRecording` | 486 | declaration only | [PlayRecording](../API-REFERENCE.md) |
 | `0xaeede` | `PlayRecording` | 476 | declaration only | [PlayRecording](../API-REFERENCE.md) |
-| `0xaf0ba` | `FUN_00e8f0ba` | 193 | unresolved | — |
-| `0xaf17b` | `FUN_00e8f17b` | 175 | unresolved | — |
-| `0xaf22a` | `FUN_00e8f22a` | 176 | unresolved | — |
-| `0xaf2da` | `FUN_00e8f2da` | 39 | unresolved | — |
+| `0xaf0ba` | `FUN_00e8f0ba` | 193 | explicit topic scope | [MOVIE-CAMERA-RECORDER-0xaf0ba; explicit](../../engine/MOVIE-CAMERA-RECORDER-0xaf0ba.md) |
+| `0xaf17b` | `FUN_00e8f17b` | 175 | explicit topic scope | [MOVIE-RECORDING-LOAD-0xaf17b; explicit](../../engine/MOVIE-RECORDING-LOAD-0xaf17b.md) |
+| `0xaf22a` | `FUN_00e8f22a` | 176 | explicit topic scope | [MOVIE-RECORDING-SAVE-0xaf22a; explicit](../../engine/MOVIE-RECORDING-SAVE-0xaf22a.md) |
+| `0xaf2da` | `FUN_00e8f2da` | 39 | explicit topic scope | [MOVIE-RECORDING-CLEAR-0xaf2da; explicit](../../engine/MOVIE-RECORDING-CLEAR-0xaf2da.md) |
 | `0xaf301` | `StopMovie` | 55 | declaration only | [StopMovie](../API-REFERENCE.md) |
-| `0xaf338` | `FUN_00e8f338` | 1700 | unresolved | — |
-| `0xaf9dc` | `FUN_00e8f9dc` | 441 | unresolved | — |
-| `0xafb95` | `FUN_00e8fb95` | 689 | unresolved | — |
-| `0xafe46` | `FUN_00e8fe46` | 94 | unresolved | — |
-| `0xafea4` | `FUN_00e8fea4` | 298 | unresolved | — |
+| `0xaf338` | `FUN_00e8f338` | 1700 | explicit topic scope | [MOVIE-CAMERA-TRANSITION-0xaf338; explicit](../../engine/MOVIE-CAMERA-TRANSITION-0xaf338.md) |
+| `0xaf9dc` | `FUN_00e8f9dc` | 441 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
+| `0xafb95` | `FUN_00e8fb95` | 689 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
+| `0xafe46` | `FUN_00e8fe46` | 94 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
+| `0xafea4` | `FUN_00e8fea4` | 298 | explicit topic scope | [MOVIE-CINTOOLS-FAMILY; explicit](../../engine/MOVIE-CINTOOLS-FAMILY.md) |
 | `0xaffce` | `FUN_00e8ffce` | 560 | unresolved | — |

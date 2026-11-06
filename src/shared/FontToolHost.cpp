@@ -14,11 +14,13 @@
 #include "FontTool.h"
 #include "FontBundle.h"
 #include "EngineFontLookup.h"
+#include "EngineFontSwap.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "Hitmarker.h"
 #include "IFaceText.h"
 #include "NativeUiText.h"
+#include "PlayNowMenu.h"
 #include "ProfilePath.h"
 #include "WorkshopBootstrap.h"
 #include "VrvLog.h"
@@ -32,21 +34,22 @@ const int kROWS = 2 + F_COUNT;                         // Family, Face, the fiel
 const int kLABEL_W = 150, kVALUE_X = 154, kVALUE_W = 176, kMINUS_X = 334, kPLUS_X = 366;
 const int kPREVIEW_X = 404, kPREVIEW_Y = 28, kPREVIEW_W = 416, kPREVIEW_H = 234;
 const int kGENERATIONS = 300;                          // preview files kept until the mission's end
-enum Code { kBACK = 1, kRESET_ROLE = 2, kRESET_ALL = 3, kAPPLY = 4, kCOPY = 5, kTAB = 10, kSTEP = 100 };
+const ULONGLONG kAPPLY_MS = 300;                       // a change goes in once the player stops for this long
+enum Code { kBACK = 1, kRESET_ROLE = 2, kRESET_ALL = 3, kEVERY = 4, kCOPY = 5, kTHIS = 6, kTAB = 10, kSTEP = 100 };
 
 struct State
 {
 	bool started = false, made = false, open = false, keys[9] = {};
-	bool loaded = false, nowCached = false, dirty = false;
+	bool loaded = false, nowCached = false, dirty = false, pending = false, every = true;
 	int role = kTINY, row = 0, generation = 0, k = 0;
 	ULONGLONG changedAt = 0;
 	Library library;
-	Settings draft;
+	Settings draft, inEngine; // what the panel shows, what the engine's fonts hold
 	Applied applied;
-	std::string status, preview, nowLabel[kROLES];
-	fs::path fonts, draftFile;
+	std::string status, preview, ownBase[kROLES];
+	fs::path fonts;
 	std::map<std::string, std::shared_ptr<bitmapfont::Face>> sources;
-	std::shared_ptr<bitmapfont::Face> now[kROLES], game[kROLES], label;
+	std::shared_ptr<bitmapfont::Face> game[kROLES], label;
 };
 State &S() { static State s; return s; }
 int ownFont = -1; // OwnFont: -1 not asked this mission, 0 TINY, 1 the safe copy
@@ -163,12 +166,9 @@ void CacheNow()
 	s.k = ScaleIndex(RuntimeHudScale());
 	for(int r = 0; r < kROLES; ++r)
 	{
-		std::string base = ActiveBase(EngineText, r);
-		if(base.empty()) base = kROLE_INFO[r].face;
 		const std::string own = ActiveBase([](const std::string &n) { return RestoreFonts(EngineText(n)); }, r);
-		s.game[r] = EngineFace(own.empty() ? kROLE_INFO[r].face : own, r, s.k);
-		s.now[r] = Lower(base) == Base(r) ? EngineFace(base, r, s.k) : s.game[r];
-		s.nowLabel[r] = Lower(base) == Base(r) ? (s.applied.labels[r].empty() ? "VRV's" : s.applied.labels[r]) : "game's own (" + base + ")";
+		s.ownBase[r] = own.empty() ? kROLE_INFO[r].face : own;
+		s.game[r] = EngineFace(s.ownBase[r], r, s.k);
 	}
 	// The labels: the stock Tiny face at this scale.
 	const int stock = s.library.Find("stock");
@@ -192,11 +192,7 @@ void TinyMetrics()
 	else uitext::SetTinyAdvances(nullptr);
 }
 
-// ---- The draft ----
-void SaveDraft()
-{
-	if(S().draftFile.empty() || !WriteAtomic(S().draftFile, SettingsText(S().draft))) S().status = "The draft could not be saved (VRV-fonts.txt); it stays until the mission ends.";
-}
+// ---- The panel's choice ----
 bool LoadLibrary()
 {
 	State &s = S();
@@ -204,10 +200,10 @@ bool LoadLibrary()
 	const std::string text = Resource("vrv_fonts.list");
 	if(!ParseLibrary(text, s.library)) { s.status = "The font library (vrv_fonts.list) is missing or damaged: only the game's own fonts."; return false; }
 	s.loaded = true;
-	s.draft = DraftOf(ReadAll(s.draftFile), s.applied.made, s.library);
+	s.draft = DraftOf(std::string(), s.applied.made, s.library);
 	return true;
 }
-void Changed() { S().dirty = true; S().changedAt = GetTickCount64(); SaveDraft(); }
+void Changed() { S().dirty = S().pending = true; S().changedAt = GetTickCount64(); }
 
 // ---- The panel's rows ----
 struct Row { std::string label, value, help; };
@@ -220,8 +216,9 @@ std::vector<Row> Rows()
 	const int index = s.library.Find(e.family);
 	std::string family = "Game's own (no change)";
 	if(!Plain(e) && index >= 0) family = s.library.families[index].label;
-	rows.push_back({ "Font family", family, "The font for " + std::string(kROLE_INFO[s.role].label) + " text: the game's own, Stock game, BZ1 UI or one of " +
-		std::to_string(s.library.families.size() > 2 ? s.library.families.size() - 2 : 0) + " supplied families." });
+	rows.push_back({ s.every ? "Font family (all roles)" : "Font family (" + std::string(kROLE_INFO[s.role].label) + ")", family,
+		std::string(s.every ? "The font for all text at once" : "The font for " + std::string(kROLE_INFO[s.role].label) + " text only (Family: all goes back)") +
+		": the game's own, Stock game, BZ1 UI or one of " + std::to_string(s.library.families.size() > 2 ? s.library.families.size() - 2 : 0) + " supplied families." });
 	std::string face = "-";
 	if(!Plain(e) && index >= 0)
 	{
@@ -258,22 +255,19 @@ void Refresh()
 	const std::string help = s.row >= 0 && s.row < static_cast<int>(rows.size()) ? rows[s.row].help : "";
 	const auto lines = gameprefs::HelpLines(help, 100);
 	for(int n = 0; n < 2; ++n) IFace_SetString(("vrv.font.help" + std::to_string(n)).c_str(), n < static_cast<int>(lines.size()) ? FitTo(lines[n], hudtune::kPANEL_W).c_str() : "");
-	std::string defaults = "Default: the game's own font. Reset role / Reset all change the draft; Apply writes it for the next mission.";
+	std::string defaults = "Default: the game's own font. Every change is in use at once, no Restart. Face and the numbers below: this role.";
 	if(s.row >= 2 && s.row - 2 < F_COUNT)
 	{
 		const Field &f = kFIELDS[s.row - 2];
-		defaults = "Default: " + (f.high == 1 && f.low == 0 ? std::string(f.def ? "On" : "Off") : std::to_string(f.def)) + " (" + std::to_string(f.low) + ".." + std::to_string(f.high) + "). Reset role: this role's draft. Apply: next mission.";
+		defaults = "Default: " + (f.high == 1 && f.low == 0 ? std::string(f.def ? "On" : "Off") : std::to_string(f.def)) + " (" + std::to_string(f.low) + ".." + std::to_string(f.high) + "). This role only; Copy to every role gives it to all. In use at once.";
 	}
 	IFace_SetString("vrv.font.defaults", FitTo(defaults, hudtune::kPANEL_W).c_str());
 	char scale[32];
 	snprintf(scale, sizeof(scale), "%.1f", ScaleOf(s.k));
-	IFace_SetString("vrv.font.header", FitTo(std::string("Role: ") + kROLE_INFO[s.role].label + " (" + kROLE_INFO[s.role].name + ")   Now: " + s.nowLabel[s.role], 400).c_str());
-	IFace_SetString("vrv.font.pheader", FitTo(std::string("Preview at UI scale ") + scale + ", pixel for pixel: Now, After, the other roles after", kPREVIEW_W).c_str());
-	std::string detail = "Applied for the next mission:";
-	bool any = false;
-	for(int r = 0; r < kROLES; ++r) if(s.applied.roles.on[r]) { detail += std::string(any ? ", " : " ") + kROLE_INFO[r].label + " " + s.applied.labels[r]; any = true; }
-	if(!any) detail += " none (the game's own fonts)";
-	if(s.draft != s.applied.made) detail = "Draft not applied yet (Apply).  " + detail;
+	IFace_SetString("vrv.font.header", FitTo(std::string("Role: ") + kROLE_INFO[s.role].label + " (" + kROLE_INFO[s.role].name + ")   Now: " + SourceLabel(s.inEngine.roles[s.role], s.role), 400).c_str());
+	IFace_SetString("vrv.font.pheader", FitTo(std::string("Preview at UI scale ") + scale + ", pixel for pixel: this role, then the others", kPREVIEW_W).c_str());
+	std::string detail = InUseText(s.applied);
+	if(!s.pending && s.draft != s.applied.made) detail = "This choice is not in use (see below).  " + detail;
 	IFace_SetString("vrv.font.detail", FitTo(detail, hudtune::kPANEL_W).c_str());
 	IFace_SetString("vrv.font.status", FitTo(s.status, hudtune::kPANEL_W).c_str());
 }
@@ -284,7 +278,7 @@ void RenderPreview()
 {
 	State &s = S();
 	s.dirty = false;
-	if(s.generation >= kGENERATIONS) { s.status = "Preview paused: too many previews this mission (Apply still works)."; return; }
+	if(s.generation >= kGENERATIONS) { s.status = "Preview paused: too many previews this mission (the fonts still change)."; return; }
 	const float hud = RuntimeHudScale() > 0 ? RuntimeHudScale() : 1.0f;
 	Canvas c;
 	c.w = (std::min)(2048, static_cast<int>(std::lround(kPREVIEW_W * hud)));
@@ -303,10 +297,9 @@ void RenderPreview()
 	};
 	const int r = s.role;
 	std::string why;
-	const auto after = Made(s.draft.roles[r], r, s.k, &why);
-	line("Now", s.now[r], kROLE_INFO[r].sample, white, "the game's font could not be read");
-	line("After", after, kROLE_INFO[r].sample, gold, why);
-	line("", after, "AaBbCcDdEeFf 0123456789 !?%:/()[]", gold, why);
+	const auto chosen = Made(s.draft.roles[r], r, s.k, &why);
+	line(kROLE_INFO[r].label, chosen, kROLE_INFO[r].sample, gold, why);
+	line("", chosen, "AaBbCcDdEeFf 0123456789 !?%:/()[]", gold, why);
 	if(y - pad / 2 < c.h)
 		for(int x = pad; x < c.w - pad; ++x) { unsigned char *p = &c.rgba[(static_cast<size_t>(y - pad / 2) * c.w + x) * 4]; p[0] = p[1] = p[2] = 90; p[3] = 255; }
 	for(int o = 0; o < kROLES; ++o)
@@ -332,10 +325,60 @@ void RenderPreview()
 	else IFace_Deactivate(s.preview.c_str());
 }
 
-// ---- Apply ----
-void Apply()
+// ---- The fonts of the running mission (EngineFontSwap.h) ----
+void TinyMetricsNow()
 {
 	State &s = S();
+	const Edit &e = s.inEngine.roles[kTINY];
+	if(Plain(e) && Lower(s.ownBase[kTINY]) == "ds") { uitext::SetTinyAdvances(nullptr); return; }
+	std::vector<std::shared_ptr<bitmapfont::Face>> faces(kSCALES);
+	const bitmapfont::Face *pointers[kSCALES] = {};
+	for(int k = 0; k < kSCALES; ++k) { faces[k] = Plain(e) ? EngineFace(s.ownBase[kTINY], kTINY, k) : Made(e, kTINY, k); pointers[k] = faces[k].get(); }
+	std::array<unsigned char, 95> advances{};
+	uitext::SetTinyAdvances(Advances(pointers, advances) ? &advances : nullptr);
+}
+// Both of the engine's fonts for the role read the files the role now has.
+bool LoadRole(unsigned char *image, int r, const Edit &e)
+{
+	State &s = S();
+	int loaded = 0;
+	bool all = true;
+	for(int tree = 0; tree < fontswap::Trees; ++tree)
+	{
+		unsigned char *const font = fontswap::Find(image, tree, fontswap::HashOf(kROLE_INFO[r].name));
+		if(!font) continue;
+		const std::string was = fontswap::FileOf(font);
+		const std::string file = FileToLoad(r, ScaleOfFile(was, r, s.k), e, s.ownBase[r]);
+		if(!DoesFileExist(file.c_str())) { VrvLog("Fonts: %s is not in the stream, %s keeps %s", file.c_str(), kROLE_INFO[r].name, was.c_str()); all = false; continue; }
+		if(fontswap::Reload(image, font, file.c_str())) { ++loaded; continue; }
+		VrvLog("Fonts: %s did not load, %s back on %s", file.c_str(), kROLE_INFO[r].name, was.c_str());
+		fontswap::Reload(image, font, was.c_str());
+		all = false;
+	}
+	return all && loaded > 0;
+}
+std::string LoadChanged()
+{
+	State &s = S();
+	unsigned char *const image = fontswap::Image();
+	std::string later;
+	bool tiny = false;
+	for(int r = 0; r < kROLES; ++r)
+	{
+		const Edit &e = s.applied.made.roles[r];
+		if(s.inEngine.roles[r] == e) continue;
+		if(image && LoadRole(image, r, e)) { s.inEngine.roles[r] = e; tiny = tiny || r == kTINY; }
+		else later += std::string(later.empty() ? "" : ", ") + kROLE_INFO[r].label;
+	}
+	if(tiny) TinyMetricsNow();
+	return later;
+}
+
+// ---- Apply: the files for every later mission, then the running one ----
+void Apply(bool running = true)
+{
+	State &s = S();
+	const ULONGLONG started = GetTickCount64();
 	std::map<std::string, std::string> files;
 	Applied a;
 	for(int r = 0; r < kROLES; ++r)
@@ -348,7 +391,7 @@ void Apply()
 			const auto face = Made(e, r, k, &why);
 			if(!face || !bitmapfont::Serialize(*face, bmf, bm2))
 			{
-				s.status = std::string(kROLE_INFO[r].label) + " at UI scale " + std::to_string(ScaleOf(k)).substr(0, 3) + ": " + (why.empty() ? "not a native font" : why) + ". Nothing applied.";
+				s.status = std::string(kROLE_INFO[r].label) + " at UI scale " + std::to_string(ScaleOf(k)).substr(0, 3) + ": " + (why.empty() ? "not a native font" : why) + ". Nothing changed.";
 				return;
 			}
 			files[FileName(r, k, false)] = bmf;
@@ -383,13 +426,18 @@ void Apply()
 		}
 		sizes[file.first] = file.second.size();
 	}
+	// A start of the game mounted these names in vrv_map_ready, and a name opens the copy
+	// mounted first (PlayNowMenu.h): that copy takes the new font too, or Restart shows the old one.
+	playnow::RefreshSessions(files);
 	if(!WriteAtomic(s.fonts / kMANIFEST, AppliedText(a, sizes))) { s.status = "Could not write the fonts' list; nothing changes."; return; }
 	s.applied = ReadApplied(s.fonts);
 	gameprefs::Refresh(); // Runtime\Colours: the role lines where the engine has the files
+	const ULONGLONG written = GetTickCount64();
+	const std::string later = running ? LoadChanged() : std::string();
 	std::string said;
 	for(int r = 0; r < kROLES; ++r) if(s.applied.roles.on[r]) said += std::string(said.empty() ? "" : ", ") + kROLE_INFO[r].label;
-	s.status = said.empty() ? "Applied: the game's own fonts from the next mission (or Restart)." : "Applied " + said + ": they show from the next mission (or Restart).";
-	VrvLog("Fonts: applied %s (%u files)", said.empty() ? "none" : said.c_str(), static_cast<unsigned>(files.size()));
+	s.status = later.empty() ? "In use now: no Restart needed." : later + " will show from the next mission (or Restart); the rest is in use now.";
+	VrvLog("Fonts: applied %s (%u files, %llu ms), loaded in %llu ms%s%s", said.empty() ? "none" : said.c_str(), static_cast<unsigned>(files.size()), written - started, GetTickCount64() - written, later.empty() ? "" : ", next mission: ", later.c_str());
 }
 
 // ---- Actions ----
@@ -404,8 +452,9 @@ void Step(int row, int direction)
 		const int count = static_cast<int>(s.library.families.size());
 		int index = Plain(e) ? -1 : s.library.Find(e.family);
 		index = (index + 1 + direction + count + 1) % (count + 1) - 1;
-		if(index < 0) { const Edit fresh; e = fresh; }
-		else { e.family = s.library.families[index].id; e.face.clear(); }
+		const std::string id = index < 0 ? std::string() : s.library.families[index].id;
+		if(s.every) SetFamily(s.draft, id);
+		else SetFamily(e, id);
 	}
 	else if(Plain(e) || s.library.Find(e.family) < 0) { s.status = "Pick a font family first (the first row)."; return; }
 	else if(row == 1)
@@ -423,21 +472,26 @@ void Step(int row, int direction)
 		const int v = NumberOf(e, f);
 		SetNumber(e, f, kFIELDS[f].high == 1 && kFIELDS[f].low == 0 ? !v : v + direction * kFIELDS[f].step);
 	}
-	s.status = std::string(kROLE_INFO[s.role].label) + ": " + SourceLabel(e, s.role) + ". Apply to use it from the next mission.";
+	s.status = (row == 0 && s.every ? std::string("Every role: ") + (Plain(e) ? "game's own" : s.library.families[s.library.Find(e.family)].label) : std::string(kROLE_INFO[s.role].label) + ": " + SourceLabel(e, s.role)) + ".";
 	Changed();
 }
 void Pressed(int code)
 {
 	State &s = S();
 	if(code == kBACK) { Hide(); gameprefs::Show(1); return; }
-	if(code == kRESET_ROLE) { s.draft.roles[s.role] = Edit(); s.status = std::string(kROLE_INFO[s.role].label) + ": the game's own font in the draft (Apply to keep it)."; Changed(); }
-	else if(code == kRESET_ALL) { s.draft = Settings(); s.status = "Every role: the game's own font in the draft (Apply to keep it)."; Changed(); }
-	else if(code == kAPPLY) Apply();
+	if(code == kRESET_ROLE) { s.draft.roles[s.role] = Edit(); s.status = std::string(kROLE_INFO[s.role].label) + ": the game's own font."; Changed(); }
+	else if(code == kRESET_ALL) { s.draft = Settings(); s.status = "Every role: the game's own font."; Changed(); }
+	else if(code == kEVERY || code == kTHIS)
+	{
+		s.every = code == kEVERY;
+		IFace_SetInteger("vrv.font.every", s.every ? 1 : 0);
+		s.status = s.every ? "The family row now sets every role." : std::string("The family row now sets ") + kROLE_INFO[s.role].label + " only (the tabs pick the role).";
+	}
 	else if(code == kCOPY)
 	{
 		const Edit from = s.draft.roles[s.role];
 		for(int r = 0; r < kROLES; ++r) if(r != s.role) { s.draft.roles[r] = from; s.draft.roles[r].face = from.face == kROLE_INFO[s.role].face ? std::string() : from.face; }
-		s.status = std::string("Every role now has ") + kROLE_INFO[s.role].label + "'s font and settings in the draft (each its own face).";
+		s.status = std::string("Every role now has ") + kROLE_INFO[s.role].label + "'s font and settings (each its own face).";
 		Changed();
 	}
 	else if(code >= kTAB && code < kTAB + kROLES) { s.role = code - kTAB; s.row = 0; s.dirty = true; s.changedAt = 0; }
@@ -455,7 +509,8 @@ std::vector<hudtune::Box> Buttons()
 	}
 	out.push_back({ 0, hudtune::kSLOT_Y, 150, hudtune::kBUTTON_H, kRESET_ROLE });
 	out.push_back({ 154, hudtune::kSLOT_Y, 150, hudtune::kBUTTON_H, kRESET_ALL });
-	out.push_back({ 308, hudtune::kSLOT_Y, 200, hudtune::kBUTTON_H, kAPPLY });
+	out.push_back({ 308, hudtune::kSLOT_Y, 98, hudtune::kBUTTON_H, kEVERY });
+	out.push_back({ 410, hudtune::kSLOT_Y, 98, hudtune::kBUTTON_H, kTHIS });
 	out.push_back({ 512, hudtune::kSLOT_Y, 200, hudtune::kBUTTON_H, kCOPY });
 	for(int r = 0; r < kROLES; ++r) out.push_back({ r * 94, hudtune::kTAB_Y, 92, hudtune::kBUTTON_H, kTAB + r });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, hudtune::kBUTTON_H, kBACK });
@@ -474,7 +529,7 @@ std::string PanelConfig()
 {
 	using namespace gameprefs;
 	const char *font = OwnFont();
-	std::string out = "// VRV: the Font Tool (T-629), made by the mission DLL from src\\shared\\FontToolHost.cpp.\r\nConfigureVarSys(){CreateInteger(\"vrv.font.press\",0);"
+	std::string out = "// VRV: the Font Tool (T-629), made by the mission DLL from src\\shared\\FontToolHost.cpp.\r\nConfigureVarSys(){CreateInteger(\"vrv.font.press\",0);CreateInteger(\"vrv.font.every\",1);"
 		"CreateString(\"vrv.font.status\",\"\");CreateString(\"vrv.font.detail\",\"\");CreateString(\"vrv.font.header\",\"\");CreateString(\"vrv.font.pheader\",\"\");";
 	for(int i = 0; i < kROWS; ++i) out += "CreateString(\"vrv.font.label" + std::to_string(i) + "\",\"\");CreateString(\"vrv.font.value" + std::to_string(i) + "\",\"\");";
 	out += HelpVars("vrv.font");
@@ -498,7 +553,8 @@ std::string PanelConfig()
 	out += StaticCfg("Keys", 0, hudtune::kNOTE_Y, hudtune::kPANEL_W, 13, "Click a row for help. Arrows select/edit; PgUp/PgDn change role; Ctrl+. closes.", nullptr, "LEFT", plain, font);
 	out += ButtonCfg("ResetRole", 0, hudtune::kSLOT_Y, 150, "Reset role", Command(kRESET_ROLE), 0, nullptr, font);
 	out += ButtonCfg("ResetAll", 154, hudtune::kSLOT_Y, 150, "Reset all", Command(kRESET_ALL), 0, nullptr, font);
-	out += ButtonCfg("Apply", 308, hudtune::kSLOT_Y, 200, "Apply (next mission)", Command(kAPPLY), 0, nullptr, font);
+	out += ButtonCfg("FamilyEvery", 308, hudtune::kSLOT_Y, 98, "Family: all", Command(kEVERY), 1, "vrv.font.every", font);
+	out += ButtonCfg("FamilyOne", 410, hudtune::kSLOT_Y, 98, "Family: one", Command(kTHIS), 0, "vrv.font.every", font);
 	out += ButtonCfg("Copy", 512, hudtune::kSLOT_Y, 200, "Copy to every role", Command(kCOPY), 0, nullptr, font);
 	for(int r = 0; r < kROLES; ++r) out += ButtonCfg("Role" + std::to_string(r), r * 94, hudtune::kTAB_Y, 92, kROLE_INFO[r].label, Command(kTAB + r), 0, nullptr, font);
 	out += ButtonCfg("Close", hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, "Back", Command(kBACK), 0, nullptr, font);
@@ -515,15 +571,19 @@ void Begin()
 	if(profile.empty()) return;
 	s.started = true;
 	s.fonts = fs::path(profile) / L"Runtime" / gameprefs::kCOLOUR_FOLDER / kFOLDER;
-	s.draftFile = fs::path(profile) / L"VRV-fonts.txt";
 	s.applied = ReadApplied(s.fonts);
-	s.status = "Pick a role (tabs below), a family and a face; the preview shows it at your UI scale.";
+	s.inEngine = s.applied.made;
+	s.status = "Pick a font family: all text changes at once. The tabs below tune one role.";
 	TinyMetrics();
 }
 void Release()
 {
 	if(GetCurWorld() != 0) return;
-	if(S().started) Hide();
+	if(S().started)
+	{
+		if(S().pending) Apply(false); // the next mission has it; this one is ending
+		Hide();
+	}
 	S() = State();
 	ownFont = -1;
 }
@@ -545,6 +605,7 @@ void Open()
 	s.open = true;
 	for(bool &held : s.keys) held = true;
 	IFace_SetInteger(kPRESS, 0);
+	IFace_SetInteger("vrv.font.every", s.every ? 1 : 0);
 	IFace_Activate(kWINDOW);
 	if(!s.preview.empty() && !s.dirty) IFace_Activate(s.preview.c_str());
 	else { s.dirty = true; s.changedAt = 0; }
@@ -560,7 +621,9 @@ void Hide()
 void Update()
 {
 	State &s = S();
-	if(!s.started || GetCurWorld() != 0 || !Shown()) return;
+	if(!s.started || GetCurWorld() != 0) return;
+	if(s.pending && GetTickCount64() - s.changedAt >= kAPPLY_MS) { s.pending = false; Apply(); Refresh(); }
+	if(!Shown()) return;
 	const int code = IFace_GetInteger(kPRESS);
 	if(code) { IFace_SetInteger(kPRESS, 0); Pressed(code); }
 	// A change redraws the preview once the player stops for a moment.

@@ -104,8 +104,12 @@ void GetPosition(Handle h,Vector& p) {p=(h==leaving)?Vector():bodies.at(h).p;}
 void GetPosition(Handle h,Matrix& m) {m=bodies.at(h).pose;m.posit=bodies.at(h).p;}
 void GetPosition2(Handle h,Vector& p) {p=bodies.at(h).p;}
 void GetPosition2(Handle h,Matrix& m) {GetPosition(h,m);}
-Vector GetVelocity(Handle h) {return bodies.at(h).v;}
-Vector GetOmega(Handle h) {return bodies.at(h).w;}
+// So does GetVelocity (VRV.log, every wreck of a real game: "craft 0.0 m/s"), T-669.
+Vector GetVelocity(Handle h) {return (h==leaving)?Vector():bodies.at(h).v;}
+Vector GetOmega(Handle h) {return (h==leaving)?Vector():bodies.at(h).w;}
+// The object's own fields, whatever its state.
+static bool motionUnread=false;
+bool Vrv185GetDyingMotion(Handle h,Vector& v,Vector& w) {if(motionUnread||!bodies.count(h))return false;v=bodies.at(h).v;w=bodies.at(h).w;return true;}
 void SetVelocity(Handle h,const Vector& v) {bodies.at(h).v=v;++writes;}
 void SetOmega(Handle h,const Vector& w) {bodies.at(h).w=w;++writes;}
 void SetPosition(Handle h,Matrix& m) {bodies.at(h).p=m.posit;bodies.at(h).pose=m;++writes;}
@@ -389,9 +393,10 @@ int main() {
     UpdateClassicWrecks();
     Check(fabsf(bodies[1].v.y+5.0f/tps)<0.0001f,"map gravity controls the fall");
     Check(bodies[1].v.x==10&&bodies[1].w.z==3,"airborne momentum and tumble do not brake");
+    const auto Die=[](Handle h) {leaving=h;SpawnClassicWreck(h);leaving=0;};
     Reset();bodies[1]={Vector(10,3,10),Vector(25,0,0),Vector(),"ivscout"};
-    SpawnClassicWreck(1);Check(bodies.size()==2,"death creates replacement model");
-    SpawnClassicWreck(1);Check(bodies.size()==2,"repeated ObjectKilled notification creates no second custom hull");
+    Die(1);Check(bodies.size()==2,"death creates replacement model");
+    Die(1);Check(bodies.size()==2,"repeated ObjectKilled notification creates no second custom hull");
     const auto& thrown=bodies.rbegin()->second;
     Check(thrown.v.x>=24&&thrown.v.y<=4,"throw preserves forward inertia with a small upward kick");
     Check(thrown.cfg=="vrv_wreck_ivscout","the wreck is the one the craft's ODF names");
@@ -448,7 +453,7 @@ int main() {
         Reset();wreckTier=2;integrateSpin=true;
         bodies[1]={Vector(10,3,10),Vector(8,0,0),Vector(),"ivatank"};
         bodies[1].pose=Matrix(Vector(1,0,0),Vector(0,1,0),Vector(0,0,1),Vector(10,3,10));
-        SpawnClassicWreck(1);
+        Die(1);
         const Handle h=bodies.rbegin()->first;
         const Body heavy=bodies[h];
         Check(heavy.v.y>=6.0f&&heavy.v.x>=10.5f,"a heavy wreck is thrown up and on, toward where it drove");
@@ -461,6 +466,66 @@ int main() {
     bodies[1].pose=Matrix(Vector(0,0,-1),Vector(0,1,0),Vector(1,0,0),Vector(10,3,10));
     SpawnClassicWreck(1);
     Check(bodies.rbegin()->second.v.z< -2.5f,"standing, a heavy wreck goes over onto a side");
+    // T-669: the wreck goes on as the craft did and the blow pushes it. In this fixture a
+    // random number is the middle of its range: no kick sideways, 3 up, spin +3.
+    {
+        const auto Wreck=[]() -> const Body& {return bodies.rbegin()->second;};
+        const auto Near=[](float a,float b) {return fabsf(a-b)<0.01f;};
+        const auto Craft=[](Vector v,Vector w=Vector()) {Reset();bodies[1]={Vector(0,3,0),v,w,"ivscout"};bodies[50]={Vector(-100,3,0),Vector(),Vector(),"ivtank"};};
+        const auto Kill=[](Handle dead,Handle killer) {leaving=dead;SpawnClassicWreck(dead,killer);leaving=0;};
+        // The owner's case: a craft coming straight at its killer.
+        Craft(Vector(-30,0,0));
+        Check(GetVelocity(1).x==-30,"the fixture's craft is moving");
+        leaving=1;Check(GetVelocity(1).x==0,"and reads 0 once it is dying, as in the game");leaving=0;
+        Kill(1,50);
+        Check(Near(Wreck().v.x,-30+kPUSH)&&Near(Wreck().v.y,3)&&Near(Wreck().v.z,0),"it keeps flying at its killer, pushed back");
+        Craft(Vector(-30,0,0));
+        Kill(1,0);
+        Check(Near(Wreck().v.x,-30)&&Near(Wreck().v.y,3),"no killer: the motion stays, no push");
+        Craft(Vector(-30,0,0));bodies[50].around=false;
+        Kill(1,50);
+        Check(Near(Wreck().v.x,-30),"a killer already gone: no push");
+        Craft(Vector(-30,0,0));
+        Kill(1,1);
+        Check(Near(Wreck().v.x,-30)&&Near(Wreck().v.y,3),"its own weapon: no push");
+        Craft(Vector());bodies[50].p=Vector(0,103,0);
+        Kill(1,50);
+        Check(Near(Wreck().v.y,3-kPUSH*kPUSH_MAX_DOWN),"a shot from above does not drive it into the ground");
+        Craft(Vector());bodies[50].p=Vector(0,3,-40);
+        Kill(1,50);
+        Check(Near(Wreck().v.z,kPUSH)&&Near(Wreck().v.x,0),"the side is the killer's");
+        Craft(Vector(-30,0,0));bodies[50].p=bodies[1].p;
+        Kill(1,50);
+        Check(Near(Wreck().v.x,-30)&&Near(Wreck().v.y,3),"a killer on the same spot has no side");
+        // The turn goes on as it was.
+        Craft(Vector(),Vector(0.5f,2,-1));
+        Kill(1,0);
+        Check(Near(Wreck().w.x,3.5f)&&Near(Wreck().w.y,5)&&Near(Wreck().w.z,2),"its spin goes on, on top of the tumble");
+        // A read that fails leaves what it was before T-669.
+        Craft(Vector(-30,0,0),Vector(0,2,0));motionUnread=true;
+        Kill(1,0);motionUnread=false;
+        Check(Near(Wreck().v.x,0)&&Near(Wreck().v.y,3)&&Near(Wreck().w.y,3),"no fields to read: it tumbles where it died");
+        // A heavy hull.
+        Craft(Vector());wreckTier=2;integrateSpin=true;
+        bodies[1].pose=Matrix(Vector(0,0,-1),Vector(0,1,0),Vector(1,0,0),Vector(0,3,0));
+        Kill(1,50);
+        Check(Near(Wreck().v.x,kPUSH*kPUSH_HEAVY+3)&&Near(Wreck().v.z,0),"a standing heavy hull: half the push, and it goes over away from the blow");
+        {const Handle over=bodies.rbegin()->first;bodies.erase(1);bodies.erase(50);
+         for(int i=0;i<tps*3/10;++i)Advance();
+         Check(bodies[over].pose.up.x>0.5f,"its top goes over away from the blow");}
+        // A craft that dies without ObjectKilled.
+        Craft(Vector(-30,0,0));deadHealth=true;
+        leaving=1;NoteClassicWreckGone(1);leaving=0;
+        Check(Near(Wreck().v.x,-30)&&Near(Wreck().v.y,3),"a wreck made only as the craft is removed keeps its motion too");
+        deadHealth=false;
+        // The same world on every machine: the same throw, nothing else goes in.
+        float first=0;
+        for(int run=0;run<2;++run) {
+            Craft(Vector(-30,4,2));
+            Kill(1,50);
+            if(run==0)first=Wreck().v.x;else Check(Wreck().v.x==first,"one throw for one state");
+        }
+    }
     // A long hull standing on its end tips over; a near cube stays.
     for(float length:{4.0f,2.2f}) {
         Reset();integrateSpin=true;meshHalf=Vector(2,2,length);

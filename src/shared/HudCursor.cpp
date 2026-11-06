@@ -1,11 +1,13 @@
 #include "HudCursor.h"
+#include "HudArrow.h"
+#include "EngineMessages.h"
+#include "MenuKeysSites.h"
 #include "VrvLog.h"
 #include <windows.h>
 #include <atomic>
 #include <mutex>
 #include <vector>
 #pragma comment(lib, "user32.lib")
-#pragma comment(lib, "gdi32.lib")
 
 namespace vrv { namespace hudcursor {
 
@@ -16,8 +18,6 @@ struct State
 {
 	std::atomic<DWORD> thread{0};
 	std::atomic<HWND> game{nullptr}; // the game's window, in front when the thread started
-	std::atomic<HWND> arrow{nullptr};
-	std::atomic<HWND> followPending{nullptr}; // one queued update, owned by its arrow window
 	std::mutex lock;
 	std::vector<Click> clicks;
 	std::atomic<bool> leftHeld{false};
@@ -28,16 +28,21 @@ struct State
 };
 State &Shared() { static State state; return state; }
 
-const wchar_t kCLASS[] = L"VrvHudCursor";
-const UINT kFOLLOW = WM_APP + 0x68; // the hook moved the cursor: the arrow follows
-const UINT_PTR kWATCH = 1;          // and a timer for the rest (the game behind another window)
-const UINT kWATCH_MS = 50;
 const size_t kQUEUE = 16;
-// The classic pointer's outline, half as large again; its tip is the hot spot.
-const POINT kARROW[] = { { 0, 0 }, { 0, 25 }, { 6, 19 }, { 10, 29 }, { 15, 27 }, { 11, 18 }, { 18, 18 } };
-const int kARROW_W = 20, kARROW_H = 31;
 // The mouse buttons (WM_*BUTTON*), as bits of State::held.
 const unsigned kLEFT = 1, kRIGHT = 2, kMIDDLE = 4, kX = 8;
+
+// The arrow's place in the game's paint; g_Image is set while it is there. A UI
+// rectangle is multiplied by the UI's scale only while this bit is set
+// (0x325323), so with it clear the arrow is in pixels.
+const unsigned kUI_SCALED = 0x800;
+const menukeys::Rva kRVA_RECT_SCALED = 0x325323; // test dword ptr [flags], 0x800
+unsigned char *g_Image = nullptr;
+unsigned char *g_Previous = nullptr;
+unsigned g_PaintRel = 0, g_ArrowRel = 0;
+bool g_ArrowOff = false;
+ArrowRun g_Runs[kARROW_RUNS];
+int g_RunCount = 0;
 
 bool GameInFront(HWND game) { return game && GetForegroundWindow() == game; }
 
@@ -51,48 +56,47 @@ bool ClientRect(HWND game, RECT &r)
 	return r.right > r.left && r.bottom > r.top;
 }
 
-void Follow(HWND arrow)
+void FillPixels(int l, int t, int r, int b, unsigned colour)
 {
-	POINT at;
-	if(!GameInFront(Shared().game.load()) || !GetCursorPos(&at))
-	{
-		if(IsWindowVisible(arrow)) ShowWindow(arrow, SW_HIDE);
-		return;
+	const int rect[4] = { l, t, r, b };
+	const int *where = rect;
+	void *draw = g_Image + menukeys::kRVA_DRAW_RECT;
+	__asm {
+		push 0
+		push 0
+		push 0
+		push colour
+		push colour
+		mov ecx, where
+		xor edx, edx
+		call draw
+		add esp, 0x14
 	}
-	RECT shown;
-	if(IsWindowVisible(arrow) && GetWindowRect(arrow, &shown) && shown.left == at.x && shown.top == at.y) return;
-	SetWindowPos(arrow, HWND_TOPMOST, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
-LRESULT CALLBACK ArrowProc(HWND w, UINT message, WPARAM wp, LPARAM lp)
+// Every frame the interface paints: the cursor is read here, so the arrow is never behind it.
+void DrawArrow()
 {
-	switch(message)
+	const HWND game = Shared().game.load();
+	POINT at;
+	RECT client;
+	if(!GameInFront(game) || !GetCursorPos(&at) || !ClientRect(game, client)) return;
+	const int x = at.x - client.left, y = at.y - client.top;
+	for(int i = 0; i < g_RunCount; ++i)
 	{
-	case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-	case WM_NCHITTEST: return HTTRANSPARENT;
-	case WM_PAINT:
-	{
-		PAINTSTRUCT ps;
-		HDC dc = BeginPaint(w, &ps);
-		HRGN shape = CreatePolygonRgn(kARROW, static_cast<int>(sizeof(kARROW) / sizeof(kARROW[0])), WINDING);
-		FillRgn(dc, shape, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-		FrameRgn(dc, shape, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)), 1, 1);
-		DeleteObject(shape);
-		EndPaint(w, &ps);
-		return 0;
+		const ArrowRun &run = g_Runs[i];
+		FillPixels(x + run.x0, y + run.y, x + run.x1, y + run.y + 1, run.white ? 0xffffffffu : 0xff000000u);
 	}
-	case WM_TIMER:
-		if(wp == kWATCH) Follow(w);
-		return 0;
-	default:
-		if(message == kFOLLOW) {
-			HWND pending = w;
-			Shared().followPending.compare_exchange_strong(pending, nullptr);
-			Follow(w);
-			return 0;
-		}
-	}
-	return DefWindowProcW(w, message, wp, lp);
+}
+
+void __cdecl GuardedArrow()
+{
+	if(!g_Image || g_ArrowOff) return;
+	unsigned *flags = reinterpret_cast<unsigned *>(g_Image + menukeys::kRVA_UI_FLAGS);
+	const unsigned kept = *flags;
+	__try { *flags = kept & ~kUI_SCALED; DrawArrow(); }
+	__except(EXCEPTION_EXECUTE_HANDLER) { g_ArrowOff = true; }
+	*flags = kept;
 }
 
 unsigned ButtonOf(WPARAM message, const MSLLHOOKSTRUCT *m)
@@ -125,16 +129,7 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data)
 		{
 			const LONG x = m->pt.x < r.left ? r.left : m->pt.x >= r.right ? r.right - 1 : m->pt.x;
 			const LONG y = m->pt.y < r.top ? r.top : m->pt.y >= r.bottom ? r.bottom - 1 : m->pt.y;
-			if(now.x != x || now.y != y) {
-				SetCursorPos(x, y);
-				if(const HWND arrow = s.arrow.load()) {
-					HWND pending = nullptr;
-					if(s.followPending.compare_exchange_strong(pending, arrow) && !PostMessageW(arrow, kFOLLOW, 0, 0)) {
-						pending = arrow;
-						s.followPending.compare_exchange_strong(pending, nullptr);
-					}
-				}
-			}
+			if(now.x != x || now.y != y) SetCursorPos(x, y);
 		}
 		return 1;
 	}
@@ -203,27 +198,11 @@ DWORD WINAPI Loop(void *parameter)
 	PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // the thread's queue, before Stop can post
 	s.held = (GetAsyncKeyState(VK_LBUTTON) < 0 ? kLEFT : 0) | (GetAsyncKeyState(VK_RBUTTON) < 0 ? kRIGHT : 0) |
 		(GetAsyncKeyState(VK_MBUTTON) < 0 ? kMIDDLE : 0) | (GetAsyncKeyState(VK_XBUTTON1) < 0 ? kX : 0) | (GetAsyncKeyState(VK_XBUTTON2) < 0 ? kX << 1 : 0);
-	WNDCLASSEXW wc = {};
-	wc.cbSize = sizeof(wc);
-	wc.lpfnWndProc = ArrowProc;
-	wc.hInstance = module;
-	wc.lpszClassName = kCLASS;
-	RegisterClassExW(&wc);
-	HWND arrow = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, kCLASS, L"", WS_POPUP, 0, 0, kARROW_W, kARROW_H,
-		nullptr, nullptr, module, nullptr);
-	if(arrow)
-	{
-		SetWindowRgn(arrow, CreatePolygonRgn(kARROW, static_cast<int>(sizeof(kARROW) / sizeof(kARROW[0])), WINDING), FALSE);
-		SetTimer(arrow, kWATCH, kWATCH_MS, nullptr);
-		s.followPending = nullptr;
-		s.arrow = arrow;
-	}
 	// The cursor starts in the middle of the game's window, on the panel.
 	RECT r;
 	if(ClientRect(s.game.load(), r)) SetCursorPos((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-	if(arrow) Follow(arrow);
 	HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, module, 0);
-	VrvLog("HUD cursor: hook %s, arrow %s", hook ? "installed" : "FAILED", arrow ? "made" : "FAILED");
+	VrvLog("HUD cursor: hook %s", hook ? "installed" : "FAILED");
 #ifdef VRV_TEST_HOOKS
 	{
 		RAWINPUTDEVICE devices[16];
@@ -237,11 +216,68 @@ DWORD WINAPI Loop(void *parameter)
 #endif
 	while(hook && GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
 	if(hook) UnhookWindowsHookEx(hook);
-	HWND mine = arrow;
-	s.arrow.compare_exchange_strong(mine, nullptr); // a thread started since keeps its own
-	if(arrow) DestroyWindow(arrow);
-	UnregisterClassW(kCLASS, module);
 	FreeLibraryAndExitThread(module, 0);
+}
+
+// The paint call can already be another's (MenuKeys.cpp); that one goes on being called.
+__declspec(naked) void ArrowPaintThunk()
+{
+	__asm {
+		push dword ptr [esp + 4]
+		call dword ptr [g_Previous] // its ret 4 takes the copy; ECX is as the caller set it
+		call GuardedArrow
+		ret 4
+	}
+}
+
+bool WriteRel(unsigned char *call, unsigned rel)
+{
+	DWORD old = 0;
+	if(!VirtualProtect(call, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
+	*reinterpret_cast<unsigned *>(call + 1) = rel;
+	const bool flushed = FlushInstructionCache(GetCurrentProcess(), call, 5) != FALSE;
+	DWORD ignored = 0;
+	return VirtualProtect(call, 5, old, &ignored) != FALSE && flushed;
+}
+
+bool PaintOn()
+{
+	if(g_Image) return true;
+	unsigned char *image = messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(!image) { VrvLog("HUD cursor: no arrow, another build of the game"); return false; }
+	unsigned char *call = image + menukeys::kRVA_PAINT_CALL;
+	const unsigned char *scaled = image + kRVA_RECT_SCALED;
+	const unsigned flagsAt = reinterpret_cast<unsigned>(image) + menukeys::kRVA_UI_FLAGS;
+	if(call[0] != 0xe8 || !menukeys::BytesMatch(call - 1, "51") ||
+	   !menukeys::BytesMatch(image + menukeys::kRVA_DRAW_RECT, "53 8b dc 51 51 83 e4 f0 83 c4 04 55 8b 6b 04") ||
+	   !menukeys::BytesMatch(scaled, "f7 05 ?? ?? ?? ?? 00 08 00 00") || menukeys::ReadU32(scaled + 2) != flagsAt)
+	{
+		VrvLog("HUD cursor: no arrow, the game's paint differs");
+		return false;
+	}
+	g_PaintRel = menukeys::ReadU32(call + 1);
+	g_Previous = call + 5 + static_cast<int>(g_PaintRel);
+	g_ArrowRel = reinterpret_cast<unsigned>(&ArrowPaintThunk) - reinterpret_cast<unsigned>(call + 5);
+	g_RunCount = ArrowRuns(g_Runs, kARROW_RUNS);
+	g_ArrowOff = false;
+	g_Image = image;
+	if(!WriteRel(call, g_ArrowRel))
+	{
+		g_Image = nullptr;
+		VrvLog("HUD cursor: no arrow, the game's code cannot be changed");
+		return false;
+	}
+	return true;
+}
+
+void PaintOff()
+{
+	if(!g_Image) return;
+	unsigned char *call = g_Image + menukeys::kRVA_PAINT_CALL;
+	// Nothing else takes this call while a mission runs; if it did, its call must stay.
+	if(menukeys::ReadU32(call + 1) == g_ArrowRel && !WriteRel(call, g_PaintRel))
+		VrvLog("HUD cursor: the game's paint could not be restored");
+	g_Image = nullptr;
 }
 
 } // namespace
@@ -268,6 +304,7 @@ void Show(bool on)
 	if(!thread) { FreeLibrary(module); return; }
 	s.thread = id;
 	CloseHandle(thread);
+	PaintOn();
 	MouseOff(s);
 }
 
@@ -304,7 +341,7 @@ void Stop()
 {
 	State &s = Shared();
 	s.leftHeld = false;
-	s.followPending = nullptr;
+	PaintOff();
 	MouseBack(s);
 	if(const DWORD id = s.thread.exchange(0)) PostThreadMessageW(id, WM_QUIT, 0, 0);
 }

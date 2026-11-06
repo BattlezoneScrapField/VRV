@@ -82,7 +82,7 @@ int main(){
     ObserveKill(2,1,false);Check(traced.reason==std::string("duplicate"),"production callback dedup");
     ObjectAdded(2);ObserveKill(2,1,false);Check(traced.spree==2,"new handle lifetime receives independent credit");
     world=1;ObjectAdded(3);ObserveKill(3,1,false);Check(state.life.count(3)==0,"prediction world does no cosmetic work");world=0;
-    state.config=Config();state.config.enabled=true;EvidenceReset();
+    state.config=Preset(0);state.config.enabled=true;EvidenceReset();
     units[2].human=true;units[2].team=2;ObjectAdded(2);
     ObserveKill(2,1,false);Check(state.tracker.actors.empty() && traced.reason==std::string("human survived craft loss"),"occupied craft ejection is not player death");
     units[2].person=true;ObserveKill(2,1,false);Check(state.tracker.actors.empty() && traced.reason==std::string("unknown human identity"),"unregistered remote identity fails closed");
@@ -126,7 +126,17 @@ int main(){
         for(int k=0;k<gameprefs::kEDITOR_STEPS;++k){Click(gameprefs::EditorStepX(k)+13,y,820,420);int r=-1,d=0;
             Check(pressed==gameprefs::EditorStepCode(row,k)&&gameprefs::EditorStep(pressed,kPANEL_ROWS,r,d)&&r==row&&d==gameprefs::kEDITOR_STEP[k],"each big step button reaches its row and amount");}}
     // T-649: Events page: a group, an event of it, then the event's numbers.
-    {state.config=Config();state.section=3;state.event=FirstBlood;state.row=0;auto rows=Rows();
+    // T-670: the owner's row. It starts at 5 minutes and goes past the old maximum of 120.
+    {state.config=Config();state.section=3;state.event=Combo10;state.row=0;auto rows=Rows();int gapRow=-1;
+     for(int i=0;i<(int)rows.size();++i)if(rows[i].key=="r.cooldown")gapRow=i;
+     Check(gapRow>=0&&rows[gapRow].label=="Minimum repeat gap sec"&&std::stod(rows[gapRow].value)==300,"the Combo 10+ repeat gap row shows 300 by default");
+     Action(gapRow,1,50);Check(state.config.rules[Combo10].cooldown==350,"the row steps up past 300");
+     Action(gapRow,1,1000);Check(state.config.rules[Combo10].cooldown==600,"and stops at 10 minutes");
+     Action(gapRow,-1,-1000);Check(state.config.rules[Combo10].cooldown==30,"and down at 30 s");
+     state.config.rules[Combo10].cooldown=120;state.event=Double;rows=Rows();
+     for(int i=0;i<(int)rows.size();++i)if(rows[i].key=="r.cooldown")gapRow=i;
+     Check(rows[gapRow].label=="Cooldown seconds"&&rows[gapRow].low==0&&rows[gapRow].high==600,"another event's cooldown row: 0 to 10 minutes");}
+    {state.config=Preset(0);state.section=3;state.event=FirstBlood;state.row=0;auto rows=Rows();
      Check(rows.size()>=3&&rows[0].key=="group"&&rows[1].key=="event"&&rows[0].value==std::string(GroupNames[Special]),"Events page starts with the event group, then its event");
      Action(0,-1);Check(state.event==Combo3,"the group picker moves to the first spree tier");
      Action(0,-1);Check(state.event==Double,"then to the multi-kill's Double Kill");
@@ -195,11 +205,11 @@ int main(){
     state.folder=fs::temp_directory_path()/("vrv-announcer-mapping-"+std::to_string(_getpid()));fs::create_directories(state.folder);
     {std::ofstream file(state.folder/"mapping.txt");file<<"firstblood=user_first.wav\ndouble=user_double.wav\n";}
     {std::ofstream file(state.folder/"suggested-mapping.txt");file<<"firstblood=suggested_first.wav\ndouble=suggested_double.wav\ntriple=suggested_triple.wav\n";}
-    state.config=Config();state.config.rules[FirstBlood].sound="existing_choice.wav";FillEmpty(&DefaultMapping);
+    state.config=Preset(0);state.config.rules[FirstBlood].sound="existing_choice.wav";FillEmpty(&DefaultMapping);
     Check(state.config.rules[FirstBlood].sound=="existing_choice.wav","fill-empty action never overwrites an existing selected voice");
     Check(state.config.rules[Double].sound=="user_double.wav" && state.config.rules[Triple].sound=="suggested_triple.wav","user mapping takes precedence while suggestions fill remaining empty events");
     fs::remove(state.folder/"mapping.txt");fs::remove(state.folder/"suggested-mapping.txt");fs::remove(state.folder);
-    EvidenceReset();state.config=Config();state.config.enabled=state.config.humanShips=true;
+    EvidenceReset();state.config=Preset(0);state.config.enabled=state.config.humanShips=true;
     units[2].human=true;units[2].person=false;units[2].craft=true;units[2].team=2;PlayerAdded(456,2);ObjectAdded(2);now+=10;ObserveKill(2,1,false);
     Check(traced.accepted && traced.multi==1,"ship mode credits confirmed human vehicle destruction");
     units[2].person=true;ObjectAdded(2);ObserveKill(2,1,false);
@@ -219,7 +229,7 @@ int main(){
     state.config.enabled=true;state.config.rules[Win].sound="a.wav";state.config.rules[Lose].sound="b.wav";EvidenceReset();
     ObserveResult(true);const int resultPlays=plays;ObserveResult(false);
     Check(playedName=="a.wav" && plays==resultPlays,"confirmed match result is played once without contradictory loss");
-    EvidenceReset();state.config=Config();state.config.enabled=true;state.config.gap=0;state.config.maxWait=0.1;
+    EvidenceReset();state.config=Preset(0);state.config.enabled=true;state.config.gap=0;state.config.maxWait=0.1;
     state.voices={{"first.wav",22050,"First"},{"double.wav",22050,"Double"},{"triple.wav",22050,"Triple"},{"spree.wav",22050,"Spree"}};
     state.config.rules[FirstBlood].sound="first.wav";state.config.rules[Double].sound="double.wav";state.config.rules[Triple].sound="triple.wav";state.config.rules[Combo3].sound="spree.wav";
     now=100;Enqueue(state.arbiter,state.config,{FirstBlood,1,now,now,40});Enqueue(state.arbiter,state.config,{Combo3,1,now,now,99});Enqueue(state.arbiter,state.config,{Double,1,now,now,70});Enqueue(state.arbiter,state.config,{Triple,1,now,now,74});
@@ -255,7 +265,7 @@ int main(){
     state.section=3;state.event=Double;state.config.rules[Double].threshold=99;state.config.rules[Double].sound="user_voice.wav";state.config.rules[Double].volume=25;
     state.config.rules[Triple].threshold=77;ResetDefaults(false);
     Check(state.config.rules[Double].threshold==2&&state.config.rules[Double].sound=="user_voice.wav"&&state.config.rules[Double].volume==25&&state.config.rules[Triple].threshold==77,"Events page resets selected event without overwriting sound choices or other events");
-    ResetDefaults(true);Config savedBack;Check(!state.config.enabled&&state.config.volume==70&&Load(savedSettings,savedBack)&&!savedBack.enabled,"global reset restores and persists safe OFF defaults");
+    ResetDefaults(true);Config savedBack;Check(state.config.enabled&&state.config.volume==75&&state.config.rules[Combo10].cooldown==300&&Load(savedSettings,savedBack)&&savedBack.enabled,"global reset restores and persists the defaults, Master ON");
     const auto resetPanel=Panel();Check(resetPanel.find("Reset page to defaults")!=std::string::npos&&resetPanel.find("Reset all to defaults")!=std::string::npos,"reset buttons are permanent controls on every section");
     Click(60,385,820,420);Check(pressed==2,"page reset click reaches its visible control");Click(240,385,820,420);Check(pressed==3,"global reset click reaches its visible control");
     EvidenceReset();state.config=Preset(1);state.config.enabled=true;now=300;
@@ -327,7 +337,7 @@ int main(){
     Check(!traced.accepted&&state.status=="Ignored target: Service targets are Off.","service filter gives the medic-specific reason rather than an armed-target guess");
     state.config.targets[hitmarker::kSERVICE]=true;state.config.aiTargets=false;ObjectAdded(2);ObserveKill(2,1,false);
     Check(!traced.accepted&&state.status=="Ignored target: AI / unit targets are Off.","master AI target filter explains why enabled Service alone cannot count a medic");
-    state.config=Config();state.section=1;Refresh();
+    state.config=Preset(0);state.section=1;Refresh();
     Check(uiStrings["vrv.ann.detail"].find("Master: OFF (General)")!=std::string::npos&&uiStrings["vrv.ann.detail"].find("AI targets: OFF")!=std::string::npos,"Targets page exposes the disabled master and AI gate alongside individual class switches");
     EvidenceReset();state.config=Preset(1);state.config.enabled=true;state.config.humanShips=true;state.config.targets[hitmarker::kSERVICE]=true;now=500;
     state.voices={{"tk.wav",22050,"Team Kill"}};state.config.rules[Teamkill].enabled=true;state.config.rules[Teamkill].sound="tk.wav";
@@ -342,7 +352,7 @@ int main(){
     Check(plays==beforeTk+1&&state.config.rules[Teamkill].enabled,"Event enabled alone cannot start a Team Kill voice while Master is Off");
     // SRC-567 through the production callback: the local pilot (handle 1)
     // dies to lava (no killer) or to a registered enemy human.
-    EvidenceReset();state.config=Config();state.config.enabled=true;state.config.gap=0;state.config.repeatGap=0;now=600;
+    EvidenceReset();state.config=Preset(0);state.config.enabled=true;state.config.gap=0;state.config.repeatGap=0;now=600;
     state.voices={{"humiliation.wav",22050,"LOSE/humiliation.wav"}};state.pools.groups.clear();
     state.folder=fs::temp_directory_path()/("vrv-announcer-humiliation-"+std::to_string(_getpid()));
     state.config.rules[Lose].sound="humiliation.wav";FillEmpty(&DefaultMapping);

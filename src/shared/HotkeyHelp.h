@@ -39,7 +39,7 @@ inline const Mode Modes[]={
   "Shift+LMB or Shift+G: append waypoint; Alt+RMB: cyclic Patrol.",
   "Backspace: remove last waypoint; Shift adds orders instead of replacing.",
   "Space: recenter with Space option, menu closed and no selected units.",
-  "An open command menu owns plain group-recall digits; 4 remains Logout.",
+  "An open command menu owns plain group-recall digits; 4 Logout unless a row owns it.",
   "Grid keys above require Grid Auto or QEFXZG; Grid Stock keeps native keys."}},
  {"Edge",{
   "Satellite Edge profile: W/A/S/D also pan, while screen edges pan by default.",
@@ -57,7 +57,7 @@ inline const Mode Modes[]={
  {"Commands",{
   "Open squad, builder or order menus: visible native rows own their digits.",
   "4 in FPS: Hold, member 4, build item 4 or AutoDeploy when that row is shown.",
-  "4 in Modern Satellite: Logout, including while a command menu is open.",
+  "4 in Modern Satellite: Logout, also over Hold; a build item or other row on 4 keeps it.",
   "6 Hunt; scavenger Find Pool; truck Heal All; turret Defend Pools; APC Air Raid.",
   "7 Defend; 8 Secure Pools (IA / supported MPI, with eligible units selected).",
   "9: selected recycler's Auto Service Pod; 0: selected producer's AutoBuild.",

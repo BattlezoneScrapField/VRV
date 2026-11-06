@@ -374,6 +374,17 @@ void TestSelectionSameTypeAndControlGroups() {
     // Logout): an open stock panel must not swallow the way out.
     auto dPanel4 = sel.ResolveDigit(4, false, false, false, /*commandPanelOpen=*/true, true, 2.1, cfg);
     ASSERT_TRUE(dPanel4.kind == DIGIT_COMBUNKER_TOGGLE);
+    // T-671: a row picked on purpose keeps the 4 (Armory on the Build page); Hold and no row do not.
+    ASSERT_TRUE(PanelRow4OwnsKey("Armory"));
+    ASSERT_TRUE(PanelRow4OwnsKey("Upgrade"));
+    ASSERT_TRUE(PanelRow4OwnsKey("Rocket Tank"));
+    ASSERT_TRUE(!PanelRow4OwnsKey("Hold"));
+    ASSERT_TRUE(!PanelRow4OwnsKey("HOLD"));
+    ASSERT_TRUE(!PanelRow4OwnsKey(""));
+    ASSERT_TRUE(!PanelRow4OwnsKey(nullptr));
+    // The host turns the toggle off for this press, and the panel gets the key.
+    auto dRow4 = sel.ResolveDigit(4, false, false, false, /*commandPanelOpen=*/true, PanelRow4OwnsKey("Armory") ? false : true, 2.15, cfg);
+    ASSERT_TRUE(dRow4.kind == DIGIT_PASS_TO_ENGINE);
 
     // Bare 1 recalls group 1; second tap within 350ms recenters camera:
     auto d1 = sel.ResolveDigit(1, false, false, false, false, true, 3.00, cfg);
@@ -650,6 +661,13 @@ void TestShiftClickAndKeptSelection() {
 }
 
 int main() {
+    {
+        // T-676: the far plane reaches the whole map from over it, on any map.
+        using vrv::satrts::SatelliteFarPlane;
+        Check(SatelliteFarPlane(500.f, 500.f) == 3000.f, "a small map still sees 3 km", __LINE__);
+        Check(SatelliteFarPlane(4096.f, 4096.f) > 5792.f + 1999.f && SatelliteFarPlane(4096.f, 4096.f) < 7793.f, "the diagonal and the height", __LINE__);
+        Check(SatelliteFarPlane(40000.f, 40000.f) == 20000.f, "never without a limit", __LINE__);
+    }
     TestShiftClickAndKeptSelection();
     TestProfilesSettingsAndGamePrefs();
     TestInputOwnerAndZeroLeakageTransitionLatch();

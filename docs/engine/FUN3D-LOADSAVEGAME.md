@@ -76,7 +76,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x21b4ad` | `0x1aabca` | FUN_00f8abca | — |
-| `0x21b4b8` | `0x1aa902` | FUN_00f8a902 | — |
+| `0x21b4b8` | `0x1aa902` | FUN_00f8a902 | [OBJPROC-OBJECT-OPEN-0x1aa902.md](OBJPROC-OBJECT-OPEN-0x1aa902.md) |
 | `0x21b4c8` | `0x1189a9` | FUN_00ef89a9 | — |
 | `0x21b508` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0x21b519` | `0x725d6` | FUN_00e525d6 | — |

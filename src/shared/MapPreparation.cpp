@@ -3,6 +3,8 @@
 #include <ScriptUtils.h>
 #include "EngineMessages.h"
 #include "EngineDyndataGuard.h"
+#include "MenuKeys.h"
+#include "OldMenuKeys.h"
 #include "MapCompatibility.h"
 #include "Chillzone.h"
 #include "PreparationShell.h"
@@ -23,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <vector>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "ole32.lib")
@@ -320,13 +323,43 @@ void EditorHost() {
     AddToMessagesBox("Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place. Save under your own name (editor top bar).");
     VrvLog("Editor host: %s, test cheats on",GetMissionFilename()?GetMissionFilename():"?");
 }
+// OldMenuKeys.h. The shell has read these pages once already, on its way to this
+// mission (bzshell.cfg keeps the names they need, T-691); it reads them again after it.
+static void RemoveOldMenuKeys() {
+    static bool done=false;
+    if(done) return;
+    done=true;
+    try {
+        const auto menu=vrv::playnow::MenuFolder();
+        std::error_code error;
+        std::vector<std::filesystem::path> pages;
+        for(const auto& entry:std::filesystem::directory_iterator(menu,error))
+            if(entry.path().extension()==L".cfg") pages.push_back(entry.path());
+        int cleaned=0;
+        for(const auto& page:pages) {
+            std::ifstream in(page,std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+            in.close();
+            if(!vrv::oldmenukeys::Holds(text)) continue;
+            vrv::playnow::ReplaceFile(page,vrv::oldmenukeys::Clean(text));
+            ++cleaned;
+        }
+        std::filesystem::remove_all(menu/L"Keys",error);
+        if(cleaned) VrvLog("Menu keys: the old keys taken out of %d pages",cleaned);
+    } catch(const std::exception& failure) {
+        VrvLog("Menu keys: the old keys not taken out: %s",failure.what());
+    }
+}
 void DLLAPI Setup() {
     using namespace vrv::runtime;
     vrv::classic_audio::RestoreClassicDoppler();
     // T-640: from the first mission of the process (this startup one) on, a
     // destroyed control - in the shell too - deletes only its own item.
     {const std::wstring folder=vrv::profile::Folder();const std::wstring log=folder.empty()?std::wstring():folder+L"VRV.log";
-     VrvLog("Control teardown guard: %s",vrv::dyndata::guard.Install(GetModuleHandleW(nullptr),log.c_str())?"active":"unavailable (engine signature or patch conflict)");}
+     VrvLog("Control teardown guard: %s",vrv::dyndata::guard.Install(GetModuleHandleW(nullptr),log.c_str())?"active":"unavailable (engine signature or patch conflict)");
+     // T-680: the keyboard in the menus, from before the first menu on.
+     vrv::menukeys::Install(GetModuleHandleW(nullptr),log.c_str());
+     RemoveOldMenuKeys();}
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}

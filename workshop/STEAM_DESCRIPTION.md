@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.19
+VRV - Vacuum Recycler Variant 0.3.20
 ```
 
 ## Short description
@@ -35,7 +35,7 @@ VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps
 ## Description
 
 ```
-[img]https://i.ibb.co/2YPvk7cQ/otd546d2.png[/img]
+[img]https://i.ibb.co/WN1dcmBP/afblbbkk.png[/img]
 [h1]VRV - Vacuum Recycler Variant[/h1]
 
 [h2]WARNING: 100% AI-WRITTEN CODE. YES, REALLY.[/h2]
@@ -56,16 +56,17 @@ VRV runs on your existing [url=https://steamcommunity.com/sharedfiles/filedetail
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url]
 
-[h2]What is new in 0.3.19[/h2]
-[b]Public185 MPI candidate:[/b] Use Steam's "Default Public Version" (2.0.185). Native input carries 6/7/8, AutoBuild 0 and AutoPod 9 between players. Paired gameplay and late join remain under test.
+[h2]What is new in 0.3.20[/h2]
+[b]Use Steam's "Default Public Version" (2.0.185).[/b] Two-player MPI and late join are still under test.
 [img]https://i.ibb.co/W46m2nmC/4jyf4am7.gif[/img]
 [list]
-[*][b]MPI Tactical & AutoBuild[/b]: Producer AutoBuild (0) and Recycler Auto Pod (9) retain their producer across worlds for a sole MPI host, with instant caption refresh. Two-player input/settings transport remains unfinished.
-[*][b]Command ABI[/b]: Fixed x86 bool AL return, keeping keys 1-0 and Tab/Space working in release builds.
-[*][b]Perimeter Ring[/b]: Secure Pools in Aggressive mode (now default) rings enemy bases outside defense range.
-[*][b]Default Tactics & Pool Coverage[/b]: Hunt defaults to Adaptive, Heal All to Base. Powered allied towers free mobile guards for unfortified pools; Aggressive searches forward sectors out to 700m.
-[*][b]Turret Repairs[/b]: Deployed Defend turrets retreat for repairs and return to post.
-[*][b]Score Guard[/b]: Fixed negative score bug (-2147483647) with ODF cost fallback.
+[*][b]Killfeed & Announcer[/b]: every unit and building of every race has a picture, blast kills get their row. The announcer ships without voices and stays silent unless you have your own.
+[*][b]More FPS[/b]: far models use coarser copies made on your own PC; frames took about 30% less time in a test with about 1000 objects.
+[*][b]Satellite[/b]: sees the whole map, RTS controls, minimap turns with the camera.
+[*][b]Ctrl+. panel[/b]: HUD layout, colours, radar styles and a Font Tool. A font family goes on all text at once, no restart.
+[*][b]Keyboard[/b]: every menu, Esc pages and pop-ups included, works from the keyboard. New and still being tested in play.
+[*][b]Meaner computers[/b]: all guns fire, mortars hit, the recycler deploys on one order instead of wandering for minutes.
+[*][b]Fixes[/b]: Ctrl+. no longer kicks you out of fullscreen, far turrets no longer look folded, wrecks keep their motion and fly from the killing blow.
 [/list]
 [img]https://i.ibb.co/3YdhXyht/ff4f404q.gif[/img]
 
@@ -154,15 +155,20 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.3.19 - native MPI command candidate[/h2]
+[h2]VRV 0.3.20 - every kill has a picture[/h2]
 [list]
-[*]Hunt 6, Defend 7, Secure Pools 8, Follow, producer AutoBuild 0 and Recycler AutoPod 9 use native synchronized player command history on public BZCC 2.0.185.
-[*]Each team retains its own producer choices, automation switches and replicated selection guard after another player joins.
-[*]Live VRV rules, Heal All, Jet and hover ace settings are shared through the same input history. Auto Target proposals apply only after replay.
-[*]HNTM saves team automation and partially transmitted selections for save/load and late join while preserving older save prefixes.
-[*]Retains the public185 SDK/event/physics adapters and startup preparation of installed maps from 0.3.18.
+[*]Killfeed: a picture for every destroyable kind of every race, drawn from your own files where the game has none. Rows for buildings, blasts and pilotless deaths.
+[*]Announcer: three event systems, Humiliation; bombers and blasts count. VRV ships no voices: it stays silent unless you have your own.
+[*]Far models get coarser copies, made once on your PC and kept in the profile. Frames took about 30% less time in a test with about 1000 objects. Models that unfold, such as turrets, keep the full model.
+[*]Satellite: the whole map stays visible, RTS selection and Shift+click queues, the minimap turns with the camera.
+[*]Ctrl+. panel: HUD layout, colours, radar styles. It no longer leaves fullscreen.
+[*]Font Tool: 93 families. A family goes on all text at once and is in use at once, no Restart.
+[*]Menus work from the keyboard: every page, the Esc menu and pop-ups included. New and still being tested in play.
+[*]Computer craft fire every gun and pick their weapons; tank mortars hit what they aim at; the computer's recycler deploys on one order.
+[*]Wrecks keep the craft's motion and fly from the killing blow. Explosion sound wave. Weapon effects nearer BZ2.
+[*]Editor: Ctrl+K, live brush, mirror, VSR's ships and buildings listed.
 [/list]
-Local test candidate. Native ABI/controller/save fixtures and a real engine load are separate from paired gameplay and late-join acceptance. The paired test remains required; no full IA/MPI parity claim.
+Checked: the full automated suite and single-player games on this build, except the keyboard, which only the suite has passed so far. Two-client games and late join are not accepted yet; no full IA/MPI parity claim.
 ```
 
 ## Guide, post 1: controls and settings

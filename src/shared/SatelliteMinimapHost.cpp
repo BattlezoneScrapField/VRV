@@ -29,6 +29,7 @@ namespace vrv { namespace satmap {
 namespace {
 
 constexpr DWORD kRvaWorldToMap   = 0x1a91c1;
+constexpr DWORD kRvaFrameCorner  = 0x1a8fc7; // call WorldToMap: a corner of the camera's view frame
 constexpr DWORD kRvaBackdropUnlock = 0x1a7d51; // mov ecx, [ebp-8]; call VertexBuffer::Unlock (backdrop)
 constexpr DWORD kRvaBackdropResume = 0x1a7d59;
 constexpr DWORD kRvaQuadUnlock   = 0x1a7f22; // call VertexBuffer::Unlock after the terrain quad
@@ -42,6 +43,7 @@ constexpr DWORD kRvaMapRect      = 0x4aa0d8; // int left, top, right, bottom
 constexpr DWORD kRvaYawSmooth    = 0xa87b954; // Satellite camera yaw, radians
 constexpr DWORD kRvaViewportRect = 0x5fc270; // int left, top, right, bottom: the game's view
 constexpr int   kQuadStride      = 0x20;
+constexpr std::size_t kCodeBytes = 640;
 
 constexpr unsigned char kPrologue[5] = {0x55, 0x8b, 0xec, 0x51, 0x51};
 // mov [edx+0x7c], 1.0: the quad's last vertex field, just before the unlock call.
@@ -62,7 +64,7 @@ struct Site {
 struct State {
     unsigned char *image = nullptr;
     unsigned char *code  = nullptr;
-    Site           sites[5];
+    Site           sites[6];
     Turn           turn;
     bool           frame = false;
     float          margin = 0.f; // the backdrop's border past the panel, pixels
@@ -191,6 +193,18 @@ float *__cdecl TurnPoint(float *out) {
     return out;
 }
 
+// A corner of the view frame is where its ray meets the ground or else the
+// far plane: with the Satellite view's far plane (T-676) a ray over the horizon
+// ends kilometres off the map and its line would cross the screen.
+float *__cdecl FrameCorner(float *out) {
+    const int *rect = reinterpret_cast<const int *>(g.image + kRvaMapRect);
+    if (out && rect[2] > rect[0] && rect[3] > rect[1]) {
+        KeepInside(out[0], static_cast<float>(rect[0]), static_cast<float>(rect[2]));
+        KeepInside(out[1], static_cast<float>(rect[1]), static_cast<float>(rect[3]));
+    }
+    return TurnPoint(out);
+}
+
 void CursorOnMap(int &x, int &y) {
     x = reinterpret_cast<CursorFn>(g.image + kRvaCursorXFn)();
     y = reinterpret_cast<CursorFn>(g.image + kRvaCursorYFn)();
@@ -206,7 +220,7 @@ int __cdecl ClickY() { int x = 0, y = 0; CursorOnMap(x, y); return y; }
 
 void Release() {
     bool restored = true;
-    for (int i = 4; i >= 0; --i) restored = RestoreSite(g.sites[i]) && restored;
+    for (int i = 5; i >= 0; --i) restored = RestoreSite(g.sites[i]) && restored;
     // The code page stays mapped if a site could not be put back.
     if (restored && g.code) VirtualFree(g.code, 0, MEM_RELEASE);
     if (!restored) VrvLog("Satellite minimap: native sites changed; code page kept");
@@ -233,6 +247,7 @@ void Install() {
         std::memcmp(backdrop - sizeof(kBackdropTail), kBackdropTail, sizeof(kBackdropTail)) ||
         std::memcmp(backdrop, kBackdropReplay, sizeof(kBackdropReplay)) ||
         !CallsTo(backdrop + sizeof(kBackdropReplay), image + kRvaUnlock) ||
+        !CallsTo(image + kRvaFrameCorner, entry) ||
         !CallsTo(image + kRvaClickReadX, image + kRvaCursorXFn) ||
         !CallsTo(image + kRvaClickReadY, image + kRvaCursorYFn)) {
         VrvLog("Satellite minimap: native signature mismatch; the map stays north-up");
@@ -241,18 +256,19 @@ void Install() {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&TurnPoint), &self)) return;
-    auto *code = static_cast<unsigned char *>(VirtualAlloc(nullptr, 512, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto *code = static_cast<unsigned char *>(VirtualAlloc(nullptr, kCodeBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!code) return;
-    std::memset(code, 0xcc, 512);
-    unsigned char *bridge = code, *wrapper = code + 32, *observer = code + 192, *hider = code + 320;
+    std::memset(code, 0xcc, kCodeBytes);
+    unsigned char *bridge = code, *wrapper = code + 32, *observer = code + 192, *hider = code + 320, *corner = code + 448;
     EmitBridge(bridge, kPrologue, sizeof(kPrologue), entry + sizeof(kPrologue));
     EmitPointWrapper(wrapper, bridge, reinterpret_cast<const void *>(&TurnPoint));
+    EmitPointWrapper(corner, bridge, reinterpret_cast<const void *>(&FrameCorner));
     EmitVertexObserver(observer, reinterpret_cast<const void *>(&ObserveQuad), VERTS_IN_EDX, nullptr, 0,
                        image + kRvaUnlock, nullptr);
     EmitVertexObserver(hider, reinterpret_cast<const void *>(&ObserveBackdrop), VERTS_IN_ECX, kBackdropReplay,
                        sizeof(kBackdropReplay), image + kRvaUnlock, image + kRvaBackdropResume);
     DWORD old = 0;
-    if (!VirtualProtect(code, 512, PAGE_EXECUTE_READ, &old) || !FlushInstructionCache(GetCurrentProcess(), code, 512)) {
+    if (!VirtualProtect(code, kCodeBytes, PAGE_EXECUTE_READ, &old) || !FlushInstructionCache(GetCurrentProcess(), code, kCodeBytes)) {
         VirtualFree(code, 0, MEM_RELEASE);
         return;
     }
@@ -263,7 +279,8 @@ void Install() {
                     WriteSite(g.sites[1], image + kRvaClickReadY, 0xe8, reinterpret_cast<const void *>(&ClickY)) &&
                     WriteSite(g.sites[2], quad, 0xe8, observer) &&
                     WriteSite(g.sites[3], backdrop, 0xe9, hider, 8) &&
-                    WriteSite(g.sites[4], entry, 0xe9, wrapper);
+                    WriteSite(g.sites[4], image + kRvaFrameCorner, 0xe8, corner) &&
+                    WriteSite(g.sites[5], entry, 0xe9, wrapper);
     if (!ok) {
         VrvLog("Satellite minimap: patch failed; the map stays north-up");
         Release();

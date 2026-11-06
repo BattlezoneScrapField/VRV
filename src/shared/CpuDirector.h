@@ -247,7 +247,7 @@ private:
 		m_CPUCommBunkerCount[MAX_CPUS],
 		m_NumCPUScavs[MAX_CPUS],
 		m_CPUDeployTries[MAX_CPUS],
-		m_CPUDeployWaits[MAX_CPUS], // checks the recycler spent on one deploy order
+		m_CPUDeployWaits[MAX_CPUS], // DeployWatch.h: checks standing and checks on this deploy order
 		m_AIPBaseInts[15],       // custom AIP base (60 bytes), stored as ints for Load/Save
 		m_TailVersion,           // kTAIL_VERSION: this save has SaveTail() data. In VRV
 		                         // 0.0.1 this was the AIP base's 16th int, always 0.

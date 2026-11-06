@@ -53,9 +53,9 @@ names. Each gets a role:
 | role | files | change |
 |---|---|---|
 | muzzle | weapon | every drawn section's radii x1.4 |
-| trail | ordnance | x1.3 |
-| impact | `xplGround`, `xplExpire` | trails and tracers x1.4; sprites x1.4 under 4 m, x1.25 under 15 m, x1.1 above |
-| hit | `xplVehicle`, `xplBuilding` | as impact, plus embers |
+| trail | ordnance | x1.3; saturated, never thin (T-673, below) |
+| impact | `xplGround`, `xplExpire` | trails and tracers x1.4; sprites x1.4 under 4 m, x1.25 under 15 m, x1.1 above; weld sparks |
+| hit | `xplVehicle`, `xplBuilding` | as impact, plus embers and weld sparks |
 
 - Lights (`draw_light`) of any role: radii x1.5, at most 60 m (BZ2's own
   ceiling); a light already above 60 m stays.
@@ -69,6 +69,25 @@ names. Each gets a role:
   (the engine reads 16 classes) and writes no class past its declared count
   (`xgaussbld` declares 3 and writes a 4th, which a higher count would show).
   Over VSR and the stock files: 45 hits get the embers back.
+- Weld sparks (T-673, owner: tiny particles "as after welding" on every hit, on
+  the ground and on objects, everywhere, because the physics shows so well): every
+  impact and hit throws small hot points (`draw_twirl`, 6 cm radius, 1.2 s) and thin
+  streaks (`draw_trail`, 3 cm, 0.1 s long, 0.5 s). Both fall and bounce
+  (`sim_ember`). The hit's biggest sprite sets how many and how fast: 5 + 3 at
+  6 m/s under 5 m, 8 + 5 at 9 m/s under 20 m, 14 + 9 at 14 m/s above. Deep orange,
+  because additive pale yellow washes out to white on the sand. Over VSR and the
+  stock files 172 of 174 explosions get the point and 169 the streak: a list of 15
+  classes takes the point alone, the two with all 16 (`xlockgnd`, `xstinggnd_c`)
+  and any inherited list nothing. The older embers now need room for these two.
+- Saturated, meaty shots (T-673, owner: all weapons saturated and meaty in the
+  end). A shot's drawn parts have their weakest channels pulled down and the
+  strongest brought to full, as BZ2's are (`120 127 230` comes to `70 82 255`);
+  grey, white, dark colours and smoke stay. A shot narrower than 0.3 m at its
+  widest grows to 0.4 m, no part under 0.1 m; a shot wide somewhere keeps its
+  shape. Of 113 drawn shots none stays thin.
+- Over BZ2 Effects (`Bz2Classic.h`, the file's first line is its mark): the
+  colours and sizes stay BZ2's, the hits get the weld sparks and a thin shot of
+  BZ2's grows.
 - Not changed: damage, kick, sounds, how long a flash or a spark lasts,
   `draw_multi`/`draw_emit` containers (their parts are scaled as sections),
   explosions whose particle list is inherited from a parent ODF (the parent's
@@ -81,9 +100,13 @@ the same files on every machine: a network game stays in step.
 ## Checked in game
 
 Scenario `weaponfx` (test-hook DLLs, `VrvTestHooks.h`): two lines of craft
-60 m ahead of the player on `vrv_new_blank.bzn` fight without dying, pinned in
-place so that pictures compare. `VRV_WEAPONFX_PAIRS` sets the craft per side,
-`VRV_WEAPON_FX_OFF=1` keeps the game's own effects (the test build only).
+60 m ahead of the player on `vrv_new_blank.bzn` fight without dying, flying as
+they want. `VRV_WEAPONFX_PAIRS` sets the craft per side, `VRV_WEAPON_FX_OFF=1`
+keeps the game's own effects (the test build only). `VRV_WEAPONFX_HOLD=1` nails
+them in place, as the pictures below were taken: not for judging the shooting
+(T-674, VSR scouts over 30 s: nailed, four of the five ISDF craft sit at full
+throttle and fire in 0 to 2 s; free, all ten fire in 16 to 29 s). VRV.log `TEST
+story` gives each craft's seconds of fire and throttle.
 Driver: `.saipen\evidence\T-661\Run-Fx.ps1` (`-Off`, `-Pairs`, `-Tag`),
 pictures every 2 s in `shots-<tag>\`.
 
@@ -97,6 +120,16 @@ pictures every 2 s in `shots-<tag>\`.
 - After the review fixes (borrowed embers, no class past the declared count):
   `shots-review\`; the packaged release in PLAY NOW: `shot-package2-*.png`
   (`Smoke-Package.ps1`, the package's own DLL loaded).
+- Weld sparks, T-673 (`.saipen\evidence\T-663\shots-weld6`, `-weld5` with BZ2
+  Effects, frames side by side in `T-673\sheet-*.png`): tiny orange sparks on hulls
+  and sand, in both modes. The first size (11 cm, pale yellow) read as white grains
+  near the camera. Big fight, 40 pairs (80 craft), median CPU frame time over 6
+  pictures: 25.2 ms with all weapon effects, 23.1 ms with the game's own, about
+  40 and 43 frames per second. `T-673\RealFiles.cpp` runs the projection over
+  the real stock and VSR files for the counts above. UNVERIFIED: the bounce is
+  the engine's `sim_ember`, stills do not show it moving.
+- The long pale needles at a green hit are the game's own: the ion gun's
+  `xioncar.sparks` (`215 255 83`, `trailTime = 1.0`, 25 m/s), left as they are.
 - An ODF the projection cannot read leaves the game's own weapon effects and
   the rest of VRV's projection in place (VRV.log `Native weapon effects: the
   game's own (...)`).

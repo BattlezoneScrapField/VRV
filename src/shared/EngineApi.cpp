@@ -17,6 +17,7 @@ thread_local int scriptDamageDepth=0;
 struct ScriptDamage {ScriptDamage(){++scriptDamageDepth;}~ScriptDamage(){--scriptDamageDepth;}};
 PreDamageCallback preDamage=nullptr;
 PostBulletInitCallback postBullet=nullptr;
+BulletAimCallback bulletAim=nullptr;
 PostPickupPowerupCallback postPickup=nullptr;
 ChatMessageSentCallback chatSent=nullptr;
 VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
@@ -103,13 +104,34 @@ void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
     const Handle killer=reinterpret_cast<WhoShot>(image+0x156ad3)(craft);
     unpilotedDeath(victim,killer);
 }
+// The round's own velocity and pose, written when its init is through: the next
+// step of the simulation moves it by these. Its speed stays what its ODF says.
+void TurnBullet(unsigned char* bullet,const Vector& velocity) {
+    const float length=sqrtf(velocity.x*velocity.x+velocity.y*velocity.y+velocity.z*velocity.z);
+    if(length<=0.0f) return;
+    *reinterpret_cast<Vector*>(bullet+0x320)=velocity;
+    auto& pose=*reinterpret_cast<Matrix*>(bullet+0x50);
+    const float fx=velocity.x/length,fy=velocity.y/length,fz=velocity.z/length;
+    const float flat=sqrtf(fx*fx+fz*fz);
+    const float rx=flat>0.001f?fz/flat:1.0f,rz=flat>0.001f?-fx/flat:0.0f;
+    pose.front.x=fx;pose.front.y=fy;pose.front.z=fz;
+    pose.right.x=rx;pose.right.y=0.0f;pose.right.z=rz;
+    pose.up.x=fy*rz;pose.up.y=fz*rx-fx*rz;pose.up.z=-fy*rx;
+}
 void __cdecl BulletEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
-    if(!postBullet || !registers || GetCurWorld()!=0) return;
-    const auto* bullet=reinterpret_cast<const unsigned char*>(registers->esi);
+    if((!postBullet && !bulletAim) || !registers) return;
+    auto* bullet=reinterpret_cast<unsigned char*>(registers->esi);
     if(!Readable(bullet,0x438)) return;
     const auto* kind=*reinterpret_cast<const unsigned char* const*>(bullet+0x41c);
     if(!Readable(kind,0xa8)) return;
+    // In every world: the one on screen has its own copy of the round.
+    if(bulletAim) {
+        Vector aimed;
+        if(bulletAim(*reinterpret_cast<const Handle*>(bullet+0x2e4),reinterpret_cast<const Matrix*>(bullet+0x50)->posit,
+            *reinterpret_cast<const Vector*>(bullet+0x320),reinterpret_cast<const char*>(kind+0x68),aimed)) TurnBullet(bullet,aimed);
+    }
+    if(!postBullet || GetCurWorld()!=0) return;
     postBullet(*reinterpret_cast<const Handle*>(bullet+0x2e4),
         *reinterpret_cast<const Matrix*>(bullet+0x50),
         *reinterpret_cast<const Vector*>(bullet+0x320),
@@ -306,7 +328,7 @@ bool Install() {
     return true;
 }
 bool Remove() {
-    preDamage=nullptr;postBullet=nullptr;postPickup=nullptr;chatSent=nullptr;
+    preDamage=nullptr;postBullet=nullptr;bulletAim=nullptr;postPickup=nullptr;chatSent=nullptr;
     unpilotedDeath=nullptr;
     reticleDrawCallback=nullptr;reticleAnchor={};
     vrv::caption::nativeSix.Remove();
@@ -339,6 +361,7 @@ void Vrv185RemoveObject(Handle h,const char* file,int line) {
 }
 void Vrv185SetPreDamageCallback(PreDamageCallback callback) {preDamage=callback;}
 void Vrv185SetPostBulletInitCallback(PostBulletInitCallback callback) {postBullet=callback;}
+void Vrv185SetBulletAimCallback(BulletAimCallback callback) {bulletAim=callback;}
 void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback callback) {postPickup=callback;}
 void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback callback) {reticleDrawCallback=callback;}
 bool Vrv185GetReticleScreenPosition(float& x,float& y) {
@@ -430,6 +453,24 @@ bool Vrv185IsDeploying(Handle h) {
 bool Vrv185IsUnDeploying(Handle h) {
     const auto* object=Object(h);
     return Craft(object) && *reinterpret_cast<const int*>(object+0x590)==3;
+}
+// GetVelocity and GetOmega read 0 for an object in ObjectKilled or DeleteObject:
+// both refuse object flag 0x400 (docs/engine/OBJECT-MOTION.md), as GetPosition
+// does. The fields are still the craft's (T-669: every wreck read "craft 0.0 m/s").
+// The world's gravity, as the export SetGravity (0xd3654) stores it: the map's
+// [World] Gravity, 12.5 by default. Ordnance that arcs falls by it (T-668).
+float Vrv185GetGravity() {
+    const auto* image=Image();
+    if(!image || !vrv::messages::Readable(image+0x465ce8,sizeof(float))) return 12.5f;
+    const float gravity=*reinterpret_cast<const float*>(image+0x465ce8);
+    return (gravity>0.0f && gravity<=1000.0f)?gravity:12.5f;
+}
+bool Vrv185GetDyingMotion(Handle h,Vector& velocity,Vector& omega) {
+    const auto* object=Object(h);
+    if(!object || !vrv::messages::Readable(object+0x320,24)) return false;
+    velocity=*reinterpret_cast<const Vector*>(object+0x320);
+    omega=*reinterpret_cast<const Vector*>(object+0x32c);
+    return true;
 }
 // A recycler vehicle deploys into the upright quarter-turn pose at +0xa20
 // (a Matrix: right, up, front, posit), turned by its team's Rotate Buildings.

@@ -158,6 +158,14 @@ inline Settings SanitizeSettings(const Settings &raw, std::uint32_t *outConflict
     return s;
 }
 
+// How far the Satellite camera draws (T-676). The game's view stops at 500 m, its
+// ODF's farPlane, so a base 500 m from a tilted or raised camera simply is not
+// drawn: the whole map from anywhere over it, past the height the camera can have.
+inline float SatelliteFarPlane(float mapWidth, float mapDepth) {
+    const float diagonal = sqrtf(mapWidth * mapWidth + mapDepth * mapDepth) + 2000.0f;
+    return diagonal < 3000.0f ? 3000.0f : (diagonal > 20000.0f ? 20000.0f : diagonal);
+}
+
 inline Settings WithViewPreset(Settings s, int preset) {
     static_cast<ViewSettings &>(s) = WithViewPreset(static_cast<ViewSettings>(s), preset);
     return SanitizeSettings(s);
@@ -664,6 +672,16 @@ struct DigitDecision {
     bool            recenter  = false;
 };
 
+// T-671: does the row on 4 of the open command panel take a bare 4 from the view's Logout?
+// A row the player picks on purpose does: a build item, Upgrade, a squad member, AutoDeploy,
+// disabled ones too (a disabled Armory must not throw the player out of the view). Hold does
+// not: every fighting selection shows it, and the view would have no 4 left while a unit is
+// selected. No text means no row.
+inline bool PanelRow4OwnsKey(const char *row4Text) {
+    if (!row4Text || !row4Text[0]) return false;
+    return _stricmp(row4Text, "Hold") != 0;
+}
+
 // T-643: Shift+LMB on the ground belongs to VRV until the button comes up.
 // The native box starts as soon as the held cursor spans more than 100 px²
 // from its recorded start, and a press VRV consumed never records one, so a
@@ -943,9 +961,9 @@ public:
             return d;
         }
         // Explicit Wave B cooperation: bare 4 (without Ctrl/Alt/Shift) toggles Com Bunker
-        // when Com Bunker Key-4 mode is enabled; Alt+4 recalls RTS Control Group 4. In the
-        // Satellite view this outranks the open command panel: its 4 is the view's own
-        // Logout, not a stock row the satellite screen shows.
+        // when Com Bunker Key-4 mode is enabled; Alt+4 recalls RTS Control Group 4. This
+        // outranks the open command panel unless the caller turned the mode off for this
+        // press because the panel's row 4 owns the key (PanelRow4OwnsKey, T-671).
         if (digit == 4 && comBunkerKey4Enabled && !ctrlDown && !altDown && !shiftDown) {
             d.kind = DIGIT_COMBUNKER_TOGGLE;
             return d;

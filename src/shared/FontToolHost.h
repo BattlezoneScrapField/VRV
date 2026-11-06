@@ -3,8 +3,10 @@
 // -> Fonts >>. The player picks a font family and face for each interface role
 // (Large, Medium, Small, Tiny, System), edits it (size, spacing, offsets,
 // outline, brightness, contrast, sharpness, shadow) and sees it drawn at the
-// HUD scale before Apply. Apply writes the role's nine native fonts into
-// Runtime\Colours\Fonts; the next mission (Restart too) makes them.
+// HUD scale. The family row sets every role unless the player asks for one.
+// Each change goes in by itself a moment later (T-694): the nine native fonts
+// of each role into Runtime\Colours\Fonts for later missions, and the engine's
+// fonts read them again in the running one.
 #include <string>
 #include "HudTuner.h"
 

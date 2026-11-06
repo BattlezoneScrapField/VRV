@@ -160,6 +160,12 @@ static bool XmmIs(const float (&got)[4], int reg) {
 }
 
 int main() {
+    {
+        // The view frame's corners stay on the map (T-676).
+        float v = -50.f; KeepInside(v, 10.f, 200.f); Check(v == 10.f, "a corner left of the map stops at its edge");
+        v = 9000.f; KeepInside(v, 10.f, 200.f); Check(v == 200.f, "a corner past the map stops at its edge");
+        v = 77.f; KeepInside(v, 10.f, 200.f); Check(v == 77.f, "a corner on the map stays");
+    }
     // ---- the turn ---------------------------------------------------------
     const float pi = 3.14159265f;
     Check(!Make(false, pi / 4, 100.f, 100.f, 200.f, 200.f, 0.f, 0.f, 0.f, 0.f).on, "off when not wanted (Game preset, ordinary view)");
