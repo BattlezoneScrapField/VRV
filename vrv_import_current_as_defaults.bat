@@ -2,7 +2,10 @@
 setlocal
 
 rem Import the active VRV profile's settings as the Workshop first-start defaults.
-rem The profile is only read; pilots, saves, logs and caches are not copied.
+rem The profile is only read. Every setting and appearance choice is copied:
+rem UserPrefs, VRV-* files, VRV Menu values and pools, crosshair/radar/extras,
+rem Announcer/Killfeed text, Runtime colours and fonts. Maps, saves, pilots,
+rem WAVs, logs and caches are not copied.
 
 set "PS_SCRIPT=%~dp0tools\Import-CurrentAsDefaults.ps1"
 if not exist "%PS_SCRIPT%" (

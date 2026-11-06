@@ -9,9 +9,12 @@
 
 // A new player's profile starts with the settings the package was built with.
 // tools/Import-CurrentAsDefaults.ps1 writes vrv_defaults.list and the files it
-// names into the Workshop item's root; this copies each one that the profile
-// does not have yet. Existing files are never overwritten, and a marker makes
-// this a first-start step only. VRV's own profile is the only target.
+// names into the Workshop item's root; this copies them on the profile's first
+// start. A new profile has no VRV settings of its own yet, but the game has
+// already written UserPrefs and LocalPrefs.ini by the time a mission DLL runs:
+// those files are replaced too. An existing profile is only filled in where a
+// listed file is absent. A marker makes this a first-start step only. VRV's own
+// profile is the only target.
 namespace vrv { namespace defaults {
 
 inline bool ReadResource(const char *Name, std::string &Data, bool Text = false)
@@ -51,6 +54,12 @@ inline bool Apply()
     std::error_code error;
     const std::filesystem::path marker = profile / L"vrv-defaults-applied.txt";
     if(std::filesystem::exists(marker, error)) return true;
+    // The first mission of a new profile runs after the game has made its own
+    // UserPrefs and LocalPrefs.ini. Those must not win over the imported
+    // settings, so a profile with no VRV settings yet is replaced wholesale.
+    const bool fresh = !std::filesystem::exists(profile / L"VRV-prefs.txt", error) &&
+        !std::filesystem::exists(profile / L"VRV-hud.txt", error) &&
+        !std::filesystem::exists(profile / L"addon" / L"VRV Menu" / L"vrv_menu_values.cfg", error);
 
     std::string list;
     if(!ReadResource("vrv_defaults.list", list, true)) return false;
@@ -69,7 +78,7 @@ inline bool Apply()
         const std::string source = line.substr(0, bar), target = line.substr(bar + 1);
         if(source.empty() || !SafeTarget(target)) { all = false; continue; }
         const std::filesystem::path destination = profile / std::filesystem::path(target);
-        if(std::filesystem::exists(destination, error)) continue;
+        if(!fresh && std::filesystem::exists(destination, error)) continue;
         std::string bytes;
         if(!ReadResource(source.c_str(), bytes)) { all = false; continue; }
         std::error_code made;
@@ -83,7 +92,7 @@ inline bool Apply()
     }
     if(!all) return false;
     std::ofstream out(marker, std::ios::binary | std::ios::trunc);
-    if(out) out << "VRV's first-start defaults were applied; the player's own files are never replaced.\r\n";
+    if(out) out << "VRV's first-start defaults were applied; later changes are the player's own.\r\n";
     return static_cast<bool>(out);
 }
 

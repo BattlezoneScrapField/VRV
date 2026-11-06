@@ -18,10 +18,19 @@
 - **Target names follow the chosen font too.** The engine's separate `bgmm_16` object
   (the red enemy names and the target list) is reloaded from the Small role's file at
   its own grid, at Apply and at mission start; Reset all restores the stock face.
-- **First-start defaults can be the owner's settings.** `vrv_import_current_as_defaults.bat`
-  imports the active profile's settings (not pilots, saves, logs or caches) into the
-  package; the first mission copies each missing file once, and `vrv_latest_new_user.bat`
-  shows the result in a throwaway profile.
+- **First-start defaults are the owner's full settings.** `vrv_import_current_as_defaults.bat`
+  imports every setting and appearance choice from the active profile: `UserPrefs` and
+  `addon\LocalPrefs.ini`, every `VRV-*` file (orders, HUD layouts, fonts, crosshair and
+  extras), the VRV Menu values, Play/MPI presets and map pools, the selected Crosshair,
+  Radar, Extras and Boxes files, Announcer and Killfeed text, `Runtime\Colours` with the
+  applied font files and `data\binData`. Maps, saves, pilots, WAVs, logs and caches stay
+  out. A profile with no VRV settings yet has already had `UserPrefs` and `LocalPrefs.ini`
+  written by the game, so its first mission replaces those too; an existing profile is
+  only filled in where a file is absent, and a marker makes this a first-start step only.
+  `vrv_latest_new_user.bat` seeds the throwaway profile with a random JPEG from the
+  package's `Splash` folder (texconv makes the same BC7 sRGB `intro.dds`), falling back
+  to the normal profile's last VRV splash or `build\splash`. A first-ever start otherwise
+  shows the VSR dependency's splash; VRV writes its random picture only for the next load.
 - **The editor's Save asks for the map's name, description and author, and makes its own picture.** The stock
   Save dialog is replaced by one window: Pools, Loose, Map size and Base to Base are counted from the map and only
   shown. The map is written directly under `<profile>\addon\Missions\Instant\VRV Skirmish\<name>` with its `.des`
