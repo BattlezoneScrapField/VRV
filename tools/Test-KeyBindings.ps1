@@ -49,6 +49,8 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($text.Contains('Bind("+ctrl E", "mission.edit");')) 'The game key bindings must stay.'
 	Assert (([regex]::Matches($text,[regex]::Escape('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");'))).Count -eq 1) 'F binds the aimed Follow adapter exactly once without replacing modifier bindings.'
 	Assert ($text.Contains("network.chateditline '/chatall'")) 'The game key bindings must stay unchanged.'
+	# T-698: Jump must stay visible in Controls in a profile made from defaults.
+	Assert (([regex]::Matches($text, [regex]::Escape('BindDiscrete("jump", "E");'))).Count -eq 1) 'Jump must stay bound to E once.'
 	Assert (([regex]::Matches($text, [regex]::Escape($bind))).Count -eq 1) 'Ctrl+Space must be bound once to the force flag and the Space order.'
 	foreach($key in 0..9) {
 		Assert (-not [regex]::IsMatch($text, 'Bind\("[^"\r\n]*\b'+$key+'"')) "Key $key must reach the native mode_select input for individual squad selection."
@@ -67,6 +69,12 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand9On"').Count -eq 1) "Custom row 9 [ON] must occur once."
 	Assert ($panel.Contains('Pos(10, 228);')) 'Custom row 7 matches native slot 7.'
 	Assert ($panel.Contains('Pos(10, 177);') -and $panel.Contains('Text("AutoDeploy");')) 'AutoDeploy is a visible row in native slot 4.'
+	# T-707: slot 4 wears the satellite icon of the VSR Experimental build.
+	Assert ([regex]::Matches($panel, [regex]::Escape('Image("vrv_bzcsat64.dds", 0, 0, 64, 64)')).Count -eq 1) 'Only the slot 4 row carries the satellite icon once.'
+	$iconPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data\vrv_bzcsat64.dds'
+	Assert (Test-Path -LiteralPath $iconPath) 'The satellite icon file is missing.'
+	$icon = [IO.File]::ReadAllBytes($iconPath)
+	Assert ([Text.Encoding]::ASCII.GetString($icon, 0, 4) -eq 'DDS ' -and [BitConverter]::ToInt32($icon, 12) -eq 64 -and [BitConverter]::ToInt32($icon, 16) -eq 64) 'The satellite icon must be a 64 x 64 DDS.'
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'

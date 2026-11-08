@@ -24,12 +24,16 @@ and the package metadata. Generated upstream menu content stays in the local
 VRV profile, outside the upload package. A fresh Steam-only launch without
 this local preparation does not yet have the main-menu label.
 
-`vrv_latest_new_user.bat` starts the same local payload with a throwaway
-`VRVNewUser` profile: no pilots, saves or settings, and the profile is removed
-when the game exits. The normal `VRV` profile is never touched, so the next run
-starts from the same defaults again. `vrv_import_current_as_defaults.bat`
-imports the active profile's settings into the package before a build; the
-first mission copies them into a profile that has no file of its own yet.
+`vrv_latest_new_user.bat` starts the same local payload with a reusable
+`VRVNewUser` profile: no pilots, saves or settings. The profile is kept after
+the game exits, so the next launch shows the imported defaults; run
+`vrv_flush_new_user.bat` to delete it. Add `fast` to start the prepared game at
+once. The normal `VRV` profile is never touched. `vrv_import_current_as_defaults.bat`
+imports the active profile's settings into the package before a build (230 files,
+the current splash included); the startup mission copies them into a profile that
+has no file of its own yet. `vrv_build_latest.bat` then rebuilds the art, the DLLs
+only when a source changed, and `dist\workshop\VRV` + `dist\VRV.zip` (add `full`
+to force the DLLs).
 
 ## You need
 

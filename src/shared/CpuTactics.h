@@ -137,7 +137,7 @@ public:
 
 private:
 	// One look at the world, rebuilt from game state (never saved).
-	enum Kind { K_OTHER = 0, K_COMBAT, K_ECON, K_TOWER, K_POWER, K_BASE, K_POOL, K_BUILDING };
+	enum Kind { K_OTHER = 0, K_COMBAT, K_ECON, K_TOWER, K_POWER, K_BASE, K_POOL, K_BUILDING, K_POD };
 	struct Thing
 	{
 		Handle h;
@@ -207,11 +207,20 @@ private:
 	void Release(Op &O, const char *Why);
 	void SetStage(Op &O, int Stage);
 	bool Retreating(const Op &O, const TeamView &V, const Vector &Center, float Health) const;
+	// A craft under kSERVICE_HEALTH/AMMO leaves its operation for a pod or
+	// the team's service bay, and comes back to the AIP when it is whole.
+	bool NeedsService(Handle h) const;
+	bool ServiceNear(int Team, const Vector &Where, float Range) const;
+	int ServiceUnits(Op &O);
+	// The recycler builds its own service pod when none stands by the base.
+	void HomePods(int Team);
 
 	int m_Turn, m_TPS;
 	int m_Configured, m_Brain, m_ScrapLevel;
 	int m_TeamOn[MAX_TEAMS];
 	int m_NextThink[MAX_TEAMS], m_NextRaid[MAX_TEAMS], m_TowersBuilt[MAX_TEAMS], m_NextTower[MAX_TEAMS];
+	int m_NextPod[MAX_TEAMS];      // next look at the base's service pods
+	int m_PodDoneTurn[MAX_TEAMS];  // the CMD_DONE for a queued pod, 0: none
 	int m_Round[MAX_TEAMS]; // which operation a team considers first, in turn
 	int m_Started[MAX_TEAMS]; // the team's base stands (a factory): its operations may begin
 	float m_FailedSite[MAX_TEAMS][2 * MAX_FAILED_SITES];

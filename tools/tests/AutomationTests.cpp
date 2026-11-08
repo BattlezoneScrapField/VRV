@@ -95,7 +95,7 @@ static void Reset(UnitOrders &u) {
     commandPanel=false;panelTakeovers=0;
     recycler=CachedODFInfo();factory=CachedODFInfo();tank=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
     strcpy_s(scav.baseClassLabel,"scavenger");strcpy_s(recycler.buildItems[1],"scav");strcpy_s(recycler.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
-    u=UnitOrders();u.m_TurnCounter=100;
+    u=UnitOrders();u.m_TurnCounter=100;u.m_CapFullTurn=-1; // Init gives a fresh game no cap wait
 }
 int main() {
     // Native command/member/nav pages can be open with no script-selection
@@ -147,7 +147,15 @@ int main() {
     Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY&&u.m_Build.item==3&&u.m_Build.kind==UnitOrders::AUTOBUILD_RECYCLER,"fallback retains selected Factory Tank while saving actual recycler producer");
     ++u.m_TurnCounter;u.AutoBuildDone();u.AutoBuildStep(10);objects[1].busy=false;objects[1].cmd=CMD_NONE;u.AutoBuildStep(10);
     bases[1]=2;u.AutoBuildStep(10);Check(builtProducer==2&&!strcmp(builtODF,"tank"),"configured Factory Tank resumes once factory exists");
-    Reset(u);scrap=49;u.AutoBuildStep(10);Check(buildCalls==0,"Scout fallback waits for full Cap");
+    Reset(u);scrap=49;u.AutoBuildStep(10);    Check(buildCalls==0,"Scout fallback waits for full Cap");
+    UnitOrders waits;Reset(waits);bases[1]=2;waits.m_BuildDelay=10;waits.AutoBuildStep(10);
+    Check(buildCalls==0,"Cap wait holds the full scrap at once");
+    waits.m_TurnCounter=199;waits.AutoBuildStep(10);
+    Check(buildCalls==0,"Cap wait still holds just before its seconds are up");
+    waits.m_TurnCounter=200;waits.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"tank"),"Cap wait spends after its seconds are up");
+    Reset(waits);bases[1]=2;waits.m_BuildDelay=10;waits.m_ImmediateBuild[1]=1;scrap=20;waits.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"tank"),"Immediate AutoBuild ignores the cap wait");
     Reset(u);liveScav=false;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"no scavenger left: one first, also with the scrap full");
     // T-660: the opening. The owner's game: Cap on the recycler's scout, scrap full, no scavenger.
     Reset(u);scavCount=0;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: the first build is a scavenger");

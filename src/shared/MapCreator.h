@@ -315,6 +315,49 @@ inline bool NeedsStrategyProjection(const std::string &bzn, std::string &dllFrom
 	return false;
 }
 
+// The editor's Save: a map made from the blank still names its sandbox DLL.
+// It becomes a normal VRV strategy map, as if it had been projected on the
+// next start (T-440), but immediately, so the saved file itself is right.
+inline std::string EditorStrategyBzn(std::string bzn, bool &changed)
+{
+	changed = false;
+	for(const char *name : { "Instant.dll", "VrvPrepare.dll", "vrvprepare.dll" })
+	{
+		if(bzn.find(StringRecord(name)) == std::string::npos) continue;
+		bzn = SetString(bzn, name, "Strategy02.dll");
+		changed = true;
+		break;
+	}
+	return bzn;
+}
+
+// T-718: the editing copy of a map: back to the sandbox DLL the blank names,
+// so a map saved as Editing loads and can be edited again without the
+// strategy mission (no spawned units). changed is false when it already
+// names it, or when the BZN holds no Strategy02.dll record (left as it is).
+inline std::string EditingBzn(std::string bzn, bool &changed)
+{
+	changed = false;
+	if(bzn.find(StringRecord(kHOST_DLL)) != std::string::npos) return bzn;
+	if(bzn.find(StringRecord("Strategy02.dll")) == std::string::npos) return bzn;
+	try
+	{
+		bzn = SetString(bzn, "Strategy02.dll", kHOST_DLL);
+		changed = true;
+	}
+	catch(...)
+	{
+	}
+	return bzn;
+}
+
+// The .inf of a map saved as Editing: a Map Creator sandbox with its name,
+// and no strategy races or [NetVars] the map does not have yet (T-718).
+inline std::string SandboxInf(const std::string &name)
+{
+	return "// VRV Map Creator sandbox map (editing)\r\n[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n\r\n[VRV]\r\nsandbox = 1\r\n";
+}
+
 // Replaces the DLL name in the BZN with Strategy02.dll.
 inline std::string ProjectStrategyBzn(std::string bzn, const std::string &dllFrom)
 {

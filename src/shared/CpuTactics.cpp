@@ -39,6 +39,15 @@ static const int kREAR_SWING = 3;
 static const int kRIG_ESCORTS = 2;
 // A unit is "ours" while its Go To is within this of the group's goal.
 static const float kGOAL_SLACK = 40.0f;
+// A craft under this hull or this much ammo leaves its operation for a
+// service/ammo pod or the team's bay, then comes back to the AIP idle.
+static const float kSERVICE_HEALTH = 0.30f;
+static const float kSERVICE_AMMO = 0.10f;
+static const float kSERVICE_RANGE = 2000.0f;
+// Service and ammo pods this close to the base count as its own; the
+// recycler keeps at most this many standing by it.
+static const float kPOD_NEAR_BASE = 400.0f;
+static const int kMAX_BASE_PODS = 2;
 
 static const CpuTactics::Profile kProfiles[CpuTactics::NUM_BRAINS] = {
 	// Easy: a small, late raid straight at the nearest economy target, one
@@ -125,6 +134,8 @@ void CpuTactics::Init(void)
 	memset(m_NextRaid, 0, sizeof(m_NextRaid));
 	memset(m_TowersBuilt, 0, sizeof(m_TowersBuilt));
 	memset(m_NextTower, 0, sizeof(m_NextTower));
+	memset(m_NextPod, 0, sizeof(m_NextPod));
+	memset(m_PodDoneTurn, 0, sizeof(m_PodDoneTurn));
 	memset(m_Round, 0, sizeof(m_Round));
 	memset(m_Started, 0, sizeof(m_Started));
 	memset(m_FailedSite, 0, sizeof(m_FailedSite));
@@ -293,6 +304,8 @@ void CpuTactics::Scan(void)
 			T.value = 6;
 			T.mobile = true;
 		}
+		else if(IsClass(cls, "CLASS_SERVICEPOD") || IsClass(cls, "CLASS_AMMOPOD"))
+			T.kind = K_POD;
 		else if(IsClass(cls, "CLASS_TURRET"))
 			T.kind = K_TOWER;
 		else if(IsClass(cls, "CLASS_RECYCLER") || IsClass(cls, "CLASS_FACTORY") || IsClass(cls, "CLASS_RECYCLERVEHICLE"))
@@ -507,6 +520,8 @@ bool CpuTactics::GroundFor(const Vector &Want, Vector &Out, float Margin) const
 bool CpuTactics::FreeUnit(const Thing &T, int Team) const
 {
 	if((T.team != Team) || (T.kind != K_COMBAT) || !T.mobile || (T.health < 0.6f))
+		return false;
+	if((GetMaxAmmo(T.h) > 0.0f) && (GetAmmo(T.h) <= kSERVICE_AMMO))
 		return false;
 	if(!IsAround(T.h) || !IsAlive2(T.h) || IsPlayer(T.h) || Owns(T.h))
 		return false;
@@ -1685,13 +1700,15 @@ void CpuTactics::Release(Op &O, const char *Why)
 		Refund(O, O.bank);
 		VrvLog("Tactics: team %d gets back %d scrap it had put aside", O.team, saved - O.bank);
 	}
-	const bool service = GetObjectByTeamSlot(O.team, DLL_TEAM_SLOT_SERVICE) != 0;
 	for(int k = 0; k < O.numUnits; ++k)
 	{
 		const Handle h = O.units[k];
 		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != O.team) || IsPlayer(h))
 			continue;
-		if(service && (GetHealth(h) < 0.5f))
+		const bool service = ServiceNear(O.team, Pos(h), kSERVICE_RANGE);
+		if(service && (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO))
+			SetCommand(h, CMD_GET_RELOAD, 0);
+		else if(service && (GetHealth(h) < 0.5f))
 			SetCommand(h, CMD_GET_REPAIR, 0);
 		else
 			Stop(h, 0);
@@ -1704,6 +1721,128 @@ void CpuTactics::Release(Op &O, const char *Why)
 	}
 	VrvLog("Tactics: team %d %s over (%s)", O.team, kOP_NAME[(O.type >= 0) && (O.type < NUM_OP_TYPES) ? O.type : 0], Why);
 	memset(&O, 0, sizeof(O));
+}
+
+// A craft that is hurt or dry of ammo must not be ordered into the next
+// fight: it leaves the operation for a pod or the service bay. The engine's
+// CMD_GET_REPAIR/RELOAD (who 0) finds the nearest service to it.
+bool CpuTactics::NeedsService(Handle h) const
+{
+	if((h == 0) || !IsAround(h))
+		return false;
+	if(GetHealth(h) < kSERVICE_HEALTH)
+		return true;
+	return (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO);
+}
+
+bool CpuTactics::ServiceNear(int Team, const Vector &Where, float Range) const
+{
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.kind != K_POD) || (T.team <= 0) || !IsAround(T.h))
+			continue;
+		if((T.team != Team) && !IsTeamAllied(Team, T.team))
+			continue;
+		if(DistanceXZ(T.pos, Where) < Range)
+			return true;
+	}
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if((t != Team) && !IsTeamAllied(Team, t))
+			continue;
+		if(GetObjectByTeamSlot(t, DLL_TEAM_SLOT_SERVICE) != 0)
+			return true;
+	}
+	return false;
+}
+
+int CpuTactics::ServiceUnits(Op &O)
+{
+	int kept = 0;
+	for(int k = 0; k < O.numUnits; ++k)
+	{
+		const Handle h = O.units[k];
+		if(NeedsService(h) && ServiceNear(O.team, Pos(h), kSERVICE_RANGE))
+		{
+			const bool ammo = (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO);
+			SetCommand(h, ammo ? CMD_GET_RELOAD : CMD_GET_REPAIR, kTACTICS_PRIORITY);
+			VrvLog("Tactics: team %d unit %d leaves for %s (hp %.0f%%, ammo %.0f%%)", O.team, h,
+				ammo ? "ammo" : "repair", 100.0f * GetHealth(h), 100.0f * ((GetMaxAmmo(h) > 0.0f) ? GetAmmo(h) : 1.0f));
+			continue;
+		}
+		O.units[kept++] = h;
+	}
+	for(int k = kept; k < O.numUnits; ++k)
+		O.units[k] = 0;
+	O.numUnits = kept;
+	return kept;
+}
+
+// The team's recycler, when it is deployed and idle, builds the Service Pod
+// of its own build list if fewer than kMAX_BASE_PODS stand by the base: the
+// same Build() + CMD_DONE one look later the player's Auto Pods use.
+void CpuTactics::HomePods(int Team)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	const Handle recy = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER);
+	if(m_PodDoneTurn[Team] != 0)
+	{
+		if(m_Turn < m_PodDoneTurn[Team])
+			return;
+		m_PodDoneTurn[Team] = 0;
+		if((recy != 0) && IsAround(recy) && !IsBusy(recy))
+			SetCommand(recy, CMD_DONE, kTACTICS_PRIORITY);
+	}
+	if(m_Turn < m_NextPod[Team])
+		return;
+	m_NextPod[Team] = m_Turn + 60 * m_TPS;
+	// An opening base belongs to the AIP's own plan first.
+	if((m_Turn < 90 * m_TPS) || (recy == 0) || !IsAround(recy) || IsBusy(recy) || (GetCurrentCommand(recy) != CMD_NONE))
+		return;
+	char cls[64] = "";
+	GetObjInfo(recy, Get_GOClass, cls);
+	if(!IsClass(cls, "CLASS_RECYCLER"))
+		return;
+	const Vector at = Pos(recy);
+	int pods = 0;
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.kind == K_POD) && (T.team > 0) && IsTeamAllied(Team, T.team) && (DistanceXZ(T.pos, at) < kPOD_NEAR_BASE))
+			++pods;
+	}
+	if(pods >= kMAX_BASE_PODS)
+		return;
+	char cfg[64] = "";
+	if(!GetObjInfo(recy, Get_CFG, cfg))
+		return;
+	const CachedODFInfo *info = GetCachedODFInfo(cfg);
+	if((info == NULL) || !info->exists)
+		return;
+	const char *odf = NULL;
+	for(int item = 1; item <= 9; ++item)
+	{
+		const char *cand = info->buildItems[item];
+		if((cand == NULL) || (cand[0] == '\0'))
+			continue;
+		const CachedODFInfo *pod = GetCachedODFInfo(cand);
+		if((pod != NULL) && pod->exists && IsClass(pod->baseClassLabel, "servicepod"))
+		{
+			odf = cand;
+			break;
+		}
+	}
+	if(odf == NULL)
+		return;
+	const CachedODFInfo *pod = GetCachedODFInfo(odf);
+	const int cost = (pod != NULL) ? pod->scrapCost : 0;
+	if((cost > 0) && (GetScrap(Team) < cost))
+		return;
+	Build(recy, odf, kTACTICS_PRIORITY);
+	m_PodDoneTurn[Team] = m_Turn + 1;
+	VrvLog("Tactics: team %d recycler builds %s (%d scrap; %d pod(s) by the base)", Team, odf, cost, pods);
 }
 
 bool CpuTactics::Retreating(const Op &O, const TeamView &V, const Vector &Center, float Health) const
@@ -2138,6 +2277,11 @@ void CpuTactics::Update(Op &O, int Index, const TeamView &V)
 		Release(O, "no craft left");
 		return;
 	}
+	if(ServiceUnits(O) == 0)
+	{
+		Release(O, "away for service");
+		return;
+	}
 	switch(O.type)
 	{
 	case OP_RAID:
@@ -2169,7 +2313,10 @@ void CpuTactics::Execute(int Turn, int TPS)
 	Scan();
 	for(int t = 1; t < MAX_TEAMS; ++t)
 		if(m_TeamOn[t])
+		{
 			BuildView(t, m_View[t]);
+			HomePods(t);
+		}
 	for(int i = 0; i < MAX_OPS; ++i)
 		if((m_Ops[i].type != OP_NONE) && (m_Ops[i].team > 0) && (m_Ops[i].team < MAX_TEAMS))
 			Update(m_Ops[i], i, m_View[m_Ops[i].team]);
@@ -2225,7 +2372,8 @@ void CpuTactics::Execute(int Turn, int TPS)
 // unread as on one read at another size. Its records, from that save: the
 // header, five ints a team, the failed sites (floats) and their turns, and
 // 24 operations of 52 ints.
-static const int kTACTICS_MAGIC = 0x32435443;
+static const int kTACTICS_MAGIC = 0x33435443;
+static const int kTACTICS_MAGIC_2 = 0x32435443;
 static const int kTACTICS_MAGIC_1 = 0x31435443;
 static const int kTACTICS_1_TEAM_ARRAYS = 5;
 static const int kTACTICS_1_OP_INTS = 24 * 52;
@@ -2259,6 +2407,8 @@ bool CpuTactics::Save(void)
 	ret = ret && Write(&m_FailedUntil[0][0], MAX_TEAMS * MAX_FAILED_SITES);
 	ret = ret && Write(&m_Built[0][0], MAX_TEAMS * MAX_BUILT_KEPT);
 	ret = ret && Write(reinterpret_cast<int *>(m_Ops), (int)(sizeof(m_Ops) / sizeof(int)));
+	ret = ret && Write(m_NextPod, MAX_TEAMS);
+	ret = ret && Write(m_PodDoneTurn, MAX_TEAMS);
 	return ret;
 }
 
@@ -2270,6 +2420,24 @@ bool CpuTactics::Load(void)
 	if(header[0] == kTACTICS_MAGIC_1)
 	{
 		SkipFirstLayout();
+		return false;
+	}
+	if(header[0] == kTACTICS_MAGIC_2)
+	{
+		// The layout before the base pods: read it whole, then start the
+		// tactics afresh so the stream stays where the next block begins.
+		bool old = Read(m_TeamOn, MAX_TEAMS);
+		old = old && Read(m_NextThink, MAX_TEAMS);
+		old = old && Read(m_NextRaid, MAX_TEAMS);
+		old = old && Read(m_TowersBuilt, MAX_TEAMS);
+		old = old && Read(m_NextTower, MAX_TEAMS);
+		old = old && Read(m_Round, MAX_TEAMS);
+		old = old && Read(m_Started, MAX_TEAMS);
+		old = old && Read(&m_FailedSite[0][0], MAX_TEAMS * 2 * MAX_FAILED_SITES);
+		old = old && Read(&m_FailedUntil[0][0], MAX_TEAMS * MAX_FAILED_SITES);
+		old = old && Read(&m_Built[0][0], MAX_TEAMS * MAX_BUILT_KEPT);
+		old = old && Read(reinterpret_cast<int *>(m_Ops), (int)(sizeof(m_Ops) / sizeof(int)));
+		(void)old;
 		return false;
 	}
 	if(header[0] != kTACTICS_MAGIC)
@@ -2285,6 +2453,8 @@ bool CpuTactics::Load(void)
 	ret = ret && Read(&m_FailedUntil[0][0], MAX_TEAMS * MAX_FAILED_SITES);
 	ret = ret && Read(&m_Built[0][0], MAX_TEAMS * MAX_BUILT_KEPT);
 	ret = ret && Read(reinterpret_cast<int *>(m_Ops), (int)(sizeof(m_Ops) / sizeof(int)));
+	ret = ret && Read(m_NextPod, MAX_TEAMS);
+	ret = ret && Read(m_PodDoneTurn, MAX_TEAMS);
 	if(!ret)
 		return false;
 	m_Configured = header[1] ? 1 : 0;

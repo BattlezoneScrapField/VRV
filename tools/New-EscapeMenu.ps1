@@ -56,7 +56,8 @@ $execs = @(
 	'Exec("vrv_escape_jet.cfg"); // VRV Alt Jet page, added by New-EscapeMenu.ps1',
 	'Exec("vrv_escape_keys.cfg"); // VRV Hotkeys page, added by New-EscapeMenu.ps1',
 	'Exec("vrv_escape_crosshair.cfg"); // VRV Crosshair page, added by New-EscapeMenu.ps1',
-	'Exec("vrv_escape_extras.cfg"); // VRV Extras page, added by New-EscapeMenu.ps1'
+	'Exec("vrv_escape_extras.cfg"); // VRV Extras page, added by New-EscapeMenu.ps1',
+	'Exec("vrv_escape_graphic.cfg"); // VRV LOD models switch, added by New-EscapeMenu.ps1'
 )
 
 function Patch-MenuFile([string]$FileName, [System.Collections.IDictionary]$EventMap) {
@@ -106,6 +107,8 @@ function Patch-MenuFile([string]$FileName, [System.Collections.IDictionary]$Even
 			Write-Warning "Escape screen ${target}: event '$($e.Key)' has no closing brace; hover aces stay out of the Esc menu."
 			return $null
 		}
+		# T-705: |VrvEscapeGraphic is not touched here: the VRV UI timer shows
+		# it by the tab the menu is on (UnitOrders::RefreshEscape).
 		$insText = "$indent`t$($e.Value[0])(`"$window`");"
 		if ($e.Value[1]) { foreach ($page in $pages) { $insText += "`r`n$indent`t$($e.Value[1])(`"$page`");" } }
 		if($e.Key -eq 'Control::ActivateSelf') { $insText += "`r`n$indent`tCmd(`"script.vrv.escape.enter`"); // VrvEscape landing" }

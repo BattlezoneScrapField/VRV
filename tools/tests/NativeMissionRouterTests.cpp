@@ -65,6 +65,8 @@ namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} } }
 // T-645: the Satellite minimap hooks follow the Satellite RTS hooks.
 namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
+namespace vrv { namespace defaults { inline bool Apply() { return false; } } }
+static void VrvLog(const char*, ...) {}
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.
 typedef unsigned long long ULONGLONG;

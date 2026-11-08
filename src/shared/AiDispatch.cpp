@@ -1,5 +1,6 @@
 #include "AiDispatch.h"
 #include "MapUtils.h"
+#include "MinePath.h"
 #include "UnitDefense.h"
 #include "VrvLog.h"
 #include "NativeHover.h"
@@ -241,7 +242,9 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	int maxPatrol = 0;
 	int maxHunt = 0;
 	GetODFInt(AIPFile, "Start", "Difficulty", &difficulty, 0);
-	GetODFBool(AIPFile, "Start", "UnitsService", &unitsService, false);
+	// A plan that says nothing about it gets the service: a computer's hurt
+	// or empty craft goes for repair/reload instead of into the next fight.
+	GetODFBool(AIPFile, "Start", "UnitsService", &unitsService, true);
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxPatrolUnits", &maxPatrol, 0);
 	int maxEscort = 0;
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxEscortUnits", &maxEscort, 0);
@@ -644,7 +647,7 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 	if(u < 0)
 		return;
 	m_UnitRole[u] = isTurret ? ROLE_TURRET : ROLE_NONE;
-	m_UnitServiceChance[u] = haveConfig ? ConfigFloat(config, difficulty, "AIServiceChance") : 0.0f;
+	m_UnitServiceChance[u] = haveConfig ? ConfigFloat(config, difficulty, "AIServiceChance") : 1.0f;
 
 	if(OpenODF(file))
 	{
@@ -652,7 +655,7 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 		bool canReload = true;
 		GetODFBool(file, "GameObjectClass", "CanAIRepair", &canRepair, true);
 		GetODFBool(file, "GameObjectClass", "CanAIReload", &canReload, true);
-		GetODFFloat(file, "GameObjectClass", "AIRepairHealthRatio", &m_UnitRepairRatio[u], 0.15f);
+		GetODFFloat(file, "GameObjectClass", "AIRepairHealthRatio", &m_UnitRepairRatio[u], 0.35f);
 		CloseODF(file);
 		m_UnitFlags[u] = (canRepair ? UNIT_CAN_REPAIR : 0) | (canReload ? UNIT_CAN_RELOAD : 0);
 	}
@@ -700,8 +703,8 @@ int AiDispatch::AddUnit(Handle h, int Team)
 	m_UnitTeam[u] = Team;
 	m_UnitRole[u] = ROLE_NONE;
 	m_UnitIdleChecks[u] = 0;
-	m_UnitServiceChance[u] = 0.0f;
-	m_UnitRepairRatio[u] = 0.15f;
+	m_UnitServiceChance[u] = 1.0f;
+	m_UnitRepairRatio[u] = 0.35f;
 	m_UnitFlags[u] = UNIT_CAN_REPAIR | UNIT_CAN_RELOAD;
 	m_UnitName[u] = 0;
 	m_ApcSeen[u] = 0;
@@ -734,6 +737,80 @@ int AiDispatch::CountRole(int Team, int Role) const
 	return count;
 }
 
+// A mine belt belongs on the enemy's way to our base, not on any random path
+// (T-709: mines appeared along a path far from every approach). The pure
+// choice lives in MinePath.h; here the routes are read from the map and the
+// winner is laid. Without our base or an enemy base the old random pick stays.
+bool AiDispatch::PickMinePath(int Team, char *Path, size_t PathSize) const
+{
+	int found[8];
+	int numFound = 0;
+	for(int n = 1; n <= 8; ++n)
+	{
+		sprintf_s(Path, PathSize, "%dMLay%d", Team, n);
+		if(PathExists(Path))
+			found[numFound++] = n;
+	}
+	if(numFound == 0)
+		return false;
+	sprintf_s(Path, PathSize, "%dMLay%d", Team, found[RandomIndex(numFound)]);
+	if(!m_TeamHasBase[Team])
+		return true;
+	const Vector ours(m_TeamBase[3 * Team], 0.0f, m_TeamBase[3 * Team + 2]);
+	Vector theirs(0.0f, 0.0f, 0.0f);
+	bool haveEnemyBase = false;
+	float nearest = 0.0f;
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		if((t == Team) || !m_TeamHasBase[t])
+			continue;
+		const Vector base(m_TeamBase[3 * t], 0.0f, m_TeamBase[3 * t + 2]);
+		const float dist = DistanceXZ(ours, base);
+		if(!haveEnemyBase || (dist < nearest))
+		{
+			nearest = dist;
+			theirs = base;
+			haveEnemyBase = true;
+		}
+	}
+	if(!haveEnemyBase)
+		return true;
+	static const int kMINE_POINTS = 128;
+	vrv::mine::Point points[8][kMINE_POINTS];
+	const vrv::mine::Point *routes[8];
+	int counts[8];
+	int numbers[8];
+	int usable = 0;
+	for(int n = 0; n < numFound; ++n)
+	{
+		char name[32];
+		sprintf_s(name, "%dMLay%d", Team, found[n]);
+		size_t count = 0;
+		GetPathPoints(name, count, NULL);
+		if((count < 2) || (count > kMINE_POINTS))
+			continue;
+		float flat[2 * kMINE_POINTS];
+		if(!GetPathPoints(name, count, flat) || (count < 2))
+			continue;
+		for(size_t i = 0; i < count; ++i)
+			points[usable][i] = vrv::mine::Point(flat[2 * i], flat[2 * i + 1]);
+		routes[usable] = points[usable];
+		counts[usable] = (int)count;
+		numbers[usable] = found[n];
+		++usable;
+	}
+	if(usable == 0)
+		return true;
+	float score = 0.0f;
+	const int best = vrv::mine::Best(routes, counts, usable,
+		vrv::mine::Point(ours.x, ours.z), vrv::mine::Point(theirs.x, theirs.z), &score);
+	if(best < 0)
+		return true;
+	sprintf_s(Path, PathSize, "%dMLay%d", Team, numbers[best]);
+	VrvLog("Minelayer: team %d lays along %s (%.0f m off the enemy approach)", Team, Path, score);
+	return true;
+}
+
 // A random "<team><Kind><n>" path of the map (Kind Patrol or MLay, n = 1..8).
 bool AiDispatch::PickPath(int Team, const char *Kind, char *Path, size_t PathSize) const
 {
@@ -762,7 +839,7 @@ void AiDispatch::OrderUnit(int u)
 			Patrol(m_Unit[u], path, 1);
 		break;
 	case ROLE_MINELAYER:
-		if(PickPath(m_UnitTeam[u], "MLay", path, sizeof(path)))
+		if(PickMinePath(m_UnitTeam[u], path, sizeof(path)))
 			Mine(m_Unit[u], path, 1);
 		break;
 	case ROLE_HUNT:
@@ -2960,10 +3037,17 @@ void AiDispatch::CheckService(int u)
 	if((command == CMD_GET_REPAIR) || (command == CMD_GET_RELOAD) || (command == CMD_SERVICE))
 		return;
 
+	const float ammo = (GetMaxAmmo(h) > 0.0f) ? GetAmmo(h) : 1.0f;
 	if((m_UnitFlags[u] & UNIT_CAN_REPAIR) && (GetHealth(h) < m_UnitRepairRatio[u]))
+	{
+		VrvLog("Dispatch: team %d unit %d (hp %.0f%%, ammo %.0f%%) goes for repair", m_UnitTeam[u], h, 100.0f * GetHealth(h), 100.0f * ammo);
 		SetCommand(h, CMD_GET_REPAIR, 1);
+	}
 	else if((m_UnitFlags[u] & UNIT_CAN_RELOAD) && (GetAmmo(h) <= kOUT_OF_AMMO))
+	{
+		VrvLog("Dispatch: team %d unit %d (hp %.0f%%, ammo %.0f%%) goes for ammo", m_UnitTeam[u], h, 100.0f * GetHealth(h), 100.0f * ammo);
 		SetCommand(h, CMD_GET_RELOAD, 1);
+	}
 }
 
 

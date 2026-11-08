@@ -38,6 +38,16 @@ changes nothing if either differs.
 ship LOD meshes for the stock models (made with the tool below) or name them in
 the stock ODFs.
 
+**The switch (T-705)**: the game's Esc > Graphic Options page carries a small
+VRV block, "VRV LOD models (far objects)", with Off and On (`vrv.lod` in
+`VRV-preferences.txt`, on by default). Off makes `PrepareLods` return before any
+ODF line is written, so the game draws its full models at every distance; the
+value is read from the profile at mission start, so a change takes effect on the
+next mission or Restart. Local setting: it never reaches a save or the network.
+The block is shown by VRV's own UI timer whenever the Graphic tab is up
+(`UnitOrders::RefreshEscape`), so it is there also when the menu opens on that
+tab already; the page's click events alone would miss that case.
+
 ## How the copies are made
 
 `src/shared/MeshLod.h/.cpp` (VRV's own code) plus meshoptimizer 1.3 (MIT,
@@ -66,6 +76,10 @@ the stock ODFs.
   `ivturr00` and 170 % for `fvartl_skel`, and few of these objects stand on a map at once.
   A scaled class (`geometryScale 1.10`) is baked as `<model>_1.10.msh` and so
   are its LODs (`<model>_vl1_1.10.msh`).
+- **What turns a turret gets none** (T-706): the engine aims by turning a node (`turret_x`,
+  `turret_y`, or a `barrel`), and a one-node copy cannot turn: a tank aiming away showed its
+  barrel forward while the shot left backwards. Every mesh with such a node keeps its own mesh
+  at any range (22 of the 512 stock meshes: tanks, rocket tanks, APCs, artillery, turrets).
 - **Which models**: 400 triangles or more, and LOD2 at least 20 % simpler. The
   rest are left alone (small props, Cerberi spiders and drones, mines).
 - **ODF lines**: `[Lod1] distance = max(60, 12 × radius)`, `radius = 2.0`;

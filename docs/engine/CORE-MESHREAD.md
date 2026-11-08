@@ -279,7 +279,7 @@ Direct call edges:
 | `0x2e3777` | `0xb0d9` | _Allocate<8,std::_Default_allocate_traits,0> | — |
 | `0x2e37b1` | `0x2e4e05` | FUN_010c4e05 | — |
 | `0x2e37cf` | `0x52486` | FUN_00e32486 | — |
-| `0x2e37dc` | `0xb26e` | FUN_00deb26e | — |
+| `0x2e37dc` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |
 | `0x2e37ff` | `0x2e138e` | FUN_010c138e | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x2e3819` | `0x2e3ced` | FUN_010c3ced | [CORE-MESH-ANIM.md](CORE-MESH-ANIM.md) |
 | `0x2e3822` | `0x2e1328` | FUN_010c1328 | — |

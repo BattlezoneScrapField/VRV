@@ -94,7 +94,7 @@ struct Game
 		if(!LoadFile(name.c_str(), &trn[0], count)) trn.clear();
 		return trn;
 	}
-	float Floor(float x, float z) { return TerrainFindFloor(x, z); }
+	float Floor(float x, float z) { return vrv::editorbrush::DirectHeight(x, z); }
 	void Camera(double &x, double &z) { CameraGround(x, z); }
 	// The player already chose the change: no engine "Are you sure?" on top
 	// of it (T-502, the owner found it confusing).
@@ -224,13 +224,15 @@ struct World
 			things.push_back(t);
 		}
 	}
-	float Floor(float x, float z) { return TerrainFindFloor(x, z); }
+	float Floor(float x, float z) { return vrv::editorbrush::DirectHeight(x, z); }
 	int Build(const terrain::Thing &kind, const terrain::Pose &p, bool label)
 	{
 		const auto V = [](const double *v) { return Vector(static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])); };
 		const Matrix m(V(p.right), V(p.up), V(p.front), V(p.posit));
+		const auto snapshot = vrv::editorbrush::CaptureGround(static_cast<float>(p.posit[0]), static_cast<float>(p.posit[2]), 48.0f);
 		const Handle h = BuildObject(kind.odf.c_str(), kind.team, m);
 		if(h && label && !kind.label.empty()) SetLabel(h, kind.label.c_str());
+		vrv::editorbrush::RestoreGround(snapshot);
 		return h;
 	}
 	void Remove(int id) { RemoveObject(id); }
@@ -279,6 +281,90 @@ void SetStatus(Outcome o, Action a)
 	Status(o, a, one, two, sizeof(one));
 	IFace_SetString(kSTATUS_VARS[0], one);
 	IFace_SetString(kSTATUS_VARS[1], two);
+}
+
+// T-720: a Shape press changes the running ground at once instead of writing
+// the map and restarting it. The heights go in through the editor's own calls
+// (EngineEditorBrush.h), a few rows a tick, so a big map does not stall; the
+// files are written too (the map's .ter and the .vrvundo beside it), so the
+// editor's Save and a later restart keep the change.
+struct GroundTask
+{
+	bool active = false, undo = false;
+	terrain::Grid grid;
+	fs::path path;
+	std::string undoBytes, writeBytes;
+	int row = 0, written = 0;
+	Action action = kNONE;
+	std::string name;
+};
+GroundTask &Ground() { static GroundTask task; return task; }
+// The map's last change went in live: its Undo has only heights to put back,
+// so it can go live too (a restart's Undo covers colours and textures).
+bool &LiveUndo() { static bool live = false; return live; }
+
+bool BeginGround(const std::string &name, Action action)
+{
+	GroundTask task;
+	Game game;
+	Report report;
+	std::string bytes;
+	const Outcome outcome = Plan(game, action, Get, report, task.grid, task.path, bytes);
+	if(outcome != kDONE)
+	{
+		SetStatus(outcome, action);
+		VrvLog("Editor terrain live: %s on %s: %s; %lld points checked, %lld differ, worst %.3f m", Name(action), name.c_str(), Name(outcome),
+			report.compared, report.differ, report.worst);
+		return false;
+	}
+	if(action == kUNDO)
+	{
+		if(!game.Load(game.Undo(task.path), task.writeBytes)) { SetStatus(kNO_UNDO, action); return false; }
+		task.undoBytes = bytes;
+	}
+	else
+	{
+		task.undoBytes = bytes;
+		task.writeBytes = terrain::Write(task.grid);
+	}
+	task.name = name;
+	task.action = action;
+	task.undo = action == kUNDO;
+	task.active = true;
+	LiveUndo() = true;
+	Ground() = task;
+	VrvLog("Editor terrain live: %s on %s: %d x %d points, %lld checked", Name(action), name.c_str(), task.grid.width, task.grid.depth, report.compared);
+	return true;
+}
+
+// A strip of rows a tick; true when the whole ground is in and the files are
+// written.
+bool StepGround()
+{
+	GroundTask &task = Ground();
+	if(!task.active) return true;
+	const auto start = std::chrono::steady_clock::now();
+	while(task.row < task.grid.depth)
+	{
+		int rows = task.grid.depth - task.row;
+		if(rows > 8) rows = 8;
+		task.written += vrv::editorbrush::WriteHeightRows(task.grid.minX, task.grid.minZ, task.grid.width, task.grid.depth, task.row, rows, task.grid.height.data());
+		task.row += rows;
+		if(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() >= 4.0) return false;
+	}
+	Game game;
+	const bool stored = game.Store(game.Undo(task.path), task.undoBytes) && game.Store(task.path, task.writeBytes);
+	if(stored)
+	{
+		vrv::editorbrush::RefreshGround();
+		IFace_SetString(kSTATUS_VARS[0], task.undo ? "Undone now, no reload." : "Applied now, no reload.");
+		IFace_SetString(kSTATUS_VARS[1], "Undo puts it back.");
+	}
+	else SetStatus(kWRITE_FAILED, task.action);
+	VrvLog("Editor terrain live: %s on %s: %s; %lld cells, %d rows", Name(task.action), task.name.c_str(), stored ? "done" : "write failed",
+		static_cast<long long>(task.written), task.grid.depth);
+	task = GroundTask();
+	return true;
 }
 
 // The bounds of the map's .ter (its header): the player's saved file, else
@@ -410,6 +496,8 @@ void Update(bool editorOpen, bool tabsMade)
 	static std::chrono::steady_clock::time_point s_LastTick{};
 	static std::chrono::steady_clock::time_point s_LastBackupNotice{};
 	const auto now = std::chrono::steady_clock::now();
+	// T-720: a live shape runs to its end even if the editor closes meanwhile.
+	if(Ground().active && !StepGround()) return;
 	if(!editorOpen || !tabsMade)
 	{
 		visit.seen = false;
@@ -554,6 +642,16 @@ void Update(bool editorOpen, bool tabsMade)
 			static_cast<unsigned>(r.same), ms);
 		return;
 	}
+	// T-720: the Shape tab's tools change the ground in play, not by a reload.
+	const bool liveShape = action == kSMOOTH || action == kROUGH_UP || action == kROUGH_DOWN || action == kRELIEF_UP || action == kRELIEF_DOWN ||
+		(action == kUNDO && LiveUndo());
+	if(liveShape && vrv::editorbrush::CanWriteGround())
+	{
+		VrvLog("Editor terrain: %s on %s at once", Name(action), name.c_str());
+		if(BeginGround(name, action)) StepGround();
+		return;
+	}
+	LiveUndo() = false;
 	Game game;
 	Report report;
 	const auto start = std::chrono::steady_clock::now();

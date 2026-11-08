@@ -64,6 +64,10 @@ bool Read(const std::string &bytes, Mesh &mesh, std::string &why);
 // A baked model with a "deploy" animation. Its rest pose is that animation's first frame, the
 // folded one, and a copy cannot unfold: such a model keeps its own mesh at any range (T-690).
 bool Unfolds(const std::string &bytes);
+// A mesh whose nodes the engine turns to aim (a "turret" node, or a "barrel"
+// one): a still copy would point the hull's way while the real weapon shoots
+// elsewhere, so the craft keeps its own mesh at any range (T-706).
+bool Turns(const std::string &bytes);
 // Keep is the share of triangles wanted; error the deformation allowed, as a
 // share of the model's size. Texture seams, material borders and hard edges
 // stay where they are. Prune drops small loose pieces (antennas, rails) that

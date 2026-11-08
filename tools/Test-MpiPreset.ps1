@@ -6,6 +6,10 @@ launcher's non-executing plan. Does not start a game or contact Steam.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
+# Imported player defaults may deliberately differ between IA and MPI.
+# Check generation against the configured input, not historical zero values.
+$presetAst = [scriptblock]::Create([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VrvDefaults.psd1'))).Ast
+$preset = $presetAst.EndBlock.Statements[0].PipelineElements[0].Expression.SafeGetValue()
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work = Join-Path $tempRoot ('VRV-preset-' + [guid]::NewGuid().ToString('N'))
 $script:checks = 0
@@ -87,11 +91,11 @@ svar3 = "Preserved_"
         $description = Read-Section (Join-Path $mpi "$name.inf") 'DESCRIPTION'
         Assert ($description.missionName -eq "[VRV MPI] $name" -and $description.mapTga -eq 'preview.tga') 'Keep the map metadata.'
         $instant = Read-Section (Join-Path $ia "$name\${name}_vrv.inf") 'DESCRIPTION'
-        Assert ($instant.options_instant_bool21 -eq '0' -and $instant.options_instant_int5 -eq '0') 'IA player and computer bonuses default to None.'
-        Assert ($net.ivar23 -eq '0' -and $net.ivar24 -eq '0') 'MPI player and computer bonuses default to zero.'
+        Assert ($instant.options_instant_bool21 -eq [string]$preset.Instant.options_instant_bool21 -and $instant.options_instant_int5 -eq [string]$preset.Instant.options_instant_int5) 'IA player and computer bonuses follow configured defaults.'
+        Assert ($net.ivar23 -eq [string]$preset.NetVars.ivar23 -and $net.ivar24 -eq [string]$preset.NetVars.ivar24) 'MPI player and computer bonuses follow configured defaults.'
         Assert ($instant.options_instant_string0 -eq $net.svar3) 'IA and MPI must select the same AIP set.'
         Assert ($instant.options_instant_string1 -eq $net.svar5) 'IA and MPI must select the same human recycler.'
-        Assert ($instant.options_instant_string2 -eq $net.svar12) 'IA and MPI must select the same CPU recycler.'
+        Assert ($instant.options_instant_string2 -eq $preset.Instant.options_instant_string2 -and $net.svar12 -eq $preset.NetVars.svar12) 'IA and MPI retain their configured CPU recyclers.'
         Assert ($instant.options_instant_string3 -eq $net.svar6) 'IA and MPI must select the same starting list.'
         Assert ([double]$instant.options_instant_float1 -eq [int]$net.ivar26) 'IA and MPI must use the same first-plan delay.'
         Assert ($net.ivar96 -eq $instant.options_instant_int7) 'IA and MPI must choose the same computer #2 race.'

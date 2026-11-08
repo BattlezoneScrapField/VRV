@@ -146,7 +146,8 @@ function Preset([string]$Name, [string]$Text, [hashtable]$Values) {
 	return Item $Name $Text $commands
 }
 function Window([string]$Name) {
-	Add "CreateControl($(Q $Name), `"WINDOW`")", '{', "`tPos(0, 65);", "`tSize(160, 425);", "`tColorGroup(`"BACKGROUND`");"
+	$h = if ($Name -eq 'VrvEditorWeather') { 525 } elseif ($Name -eq 'VrvEditorSave') { 475 } else { 425 }
+	Add "CreateControl($(Q $Name), `"WINDOW`")", '{', "`tPos(0, 65);", "`tSize(160, $h);", "`tColorGroup(`"BACKGROUND`");"
 	$script:y = 4
 }
 
@@ -185,8 +186,26 @@ foreach ($v in 'vrv.editor.save.name', 'vrv.editor.save.desc', 'vrv.editor.save.
 }
 Add "`tCreateInteger($(Q 'vrv.editor.save.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.save.press'), 0, 1);"
 Add "`tCreateInteger($(Q 'vrv.editor.clear.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.clear.press'), 0, 1);"
+# T-718: Final makes a strategy map; Editing keeps a sandbox one.
+Add "`tCreateInteger($(Q 'vrv.editor.save.final'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.save.final'), 0, 1);"
+# T-715: one press makes Pool_<texture>.odf for the Texture page's tile.
+Add "`tCreateInteger($(Q 'vrv.editor.pool.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.pool.press'), 0, 1);"
+# T-715: the Texture page's tile. The stock page makes this variable only
+# when its own cfg runs, and its cfg runs when the page is opened; VRV's
+# cfg runs at every editor visit, so the pool button can always read it.
+Add "`tCreateInteger(`"editor.texture.index`", 0);", "`tSetIntegerRange(`"editor.texture.index`", 0, 63);"
+# T-716: the sound loop: file, interval, volume, range.
+Add "`tCreateString($(Q 'vrv.editor.snd.file'), `"wind.wav`");"
+Add "`tCreateInteger($(Q 'vrv.editor.snd.interval'), 30);", "`tSetIntegerRange($(Q 'vrv.editor.snd.interval'), 1, 600);"
+Add "`tCreateInteger($(Q 'vrv.editor.snd.volume'), 70);", "`tSetIntegerRange($(Q 'vrv.editor.snd.volume'), 0, 100);"
+Add "`tCreateInteger($(Q 'vrv.editor.snd.range'), 200);", "`tSetIntegerRange($(Q 'vrv.editor.snd.range'), 1, 2000);"
+Add "`tCreateInteger($(Q 'vrv.editor.snd.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.snd.press'), 0, 1);"
+# T-719: the Project list's ten rows and their Load buttons.
+for ($i = 1; $i -le 10; $i++) { Add "`tCreateString($(Q ('vrv.editor.projects.row' + $i)), `"`");" }
+Add "`tCreateInteger($(Q 'vrv.editor.projects.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.press'), 0, 10);"
+Add "`tCreateInteger($(Q 'vrv.editor.projects.refresh'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.refresh'), 0, 1);"
 Add '}'
-Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");'
+Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");'
 
 # The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
 # its frame to 764), under the right end of the top bar (EditMenu,
@@ -334,6 +353,19 @@ Title 'StarsTitle' 'Stars and sky'
 Slider 'StarsDist' 'Stars %d m' (Var 'stars.distance')
 Slider 'SkyTiles' 'Sky tiles %d' (Var 'sky.tileSize')
 $script:y += 4
+# T-716: the invisible sound loop, written for this map and sound.
+Title 'SoundTitle' 'Sound loop (VRV)'
+Add "`tCreateControl(`"SndFile`", `"EDIT`") { ColorGroup(`"LISTBOX`"); $(Frame 4 $script:y 152 10) Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.snd.file`"); MaxLength(40); }"
+$script:y += 12
+Slider 'SndInterval' 'Every %d s' 'vrv.editor.snd.interval'
+Slider 'SndVolume' 'Volume %d' 'vrv.editor.snd.volume'
+Slider 'SndRange' 'Range %d m' 'vrv.editor.snd.range'
+Add "`tCreateControl(`"SndMake`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Make sound loop`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"SndMake`"); }"
+$script:y += 12
+Add "`tOnEvent(`"SndMake`")", "`t{", "`t`tCmd(`"vrv.editor.snd.press 1`");", "`t}"
+Note 'SndNote1' 'Saved for this map in the player addon;'
+Note 'SndNote2' 'the Object tool shows it next start.'
+$script:y += 4
 Note 'WeatherNote1' 'Changes the map at once.'
 Note 'WeatherNote2' 'Sliders start at VRV''s values,'
 Note 'WeatherNote3' 'not the map''s own.'
@@ -478,6 +510,15 @@ $script:y += 4
 Add "`tCreateControl(`"SaveMap`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Save map (name, picture)...`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"SaveMap`"); }"
 $script:y += 12
 Add "`tOnEvent(`"SaveMap`")", "`t{", "`t`tActivate(`"|VrvEditorMapSave`");", "`t}"
+$script:y += 2
+Add "`tCreateControl(`"ProjectsButton`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Load a saved project...`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsButton`"); }"
+$script:y += 12
+Add "`tOnEvent(`"ProjectsButton`")", "`t{", "`t`tActivate(`"|VrvEditorProjects`");", "`t}"
+$script:y += 12
+Add "`tCreateControl(`"PoolButton`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Make a pool from this tile`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"PoolButton`"); }"
+$script:y += 12
+Add "`tOnEvent(`"PoolButton`")", "`t{", "`t`tCmd(`"vrv.editor.pool.press 1`");", "`t}"
+Note 'PoolNote' 'Tile = Texture page; saved in the player addon.'
 Live 'SaveStatus1' 'vrv.editor.terrain.status1'
 Live 'SaveStatus2' 'vrv.editor.terrain.status2'
 $script:y += 4
@@ -533,6 +574,10 @@ Add "`tCreateControl(`"DescTitle`", `"STATIC`") { Pos(20, 30); Size(90, 9); Font
 Add "`tCreateControl(`"Description`", `"EDIT`") { ColorGroup(`"LISTBOX`"); Position(120, 30); Size(250, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.save.desc`"); MaxLength(120); }"
 Add "`tCreateControl(`"AuthorTitle`", `"STATIC`") { Pos(20, 52); Size(90, 9); Font(`"TINY`"); Text(`"Author:`"); JustifyText(`"RIGHT`"); Style(`"TRANSPARENT`"); }"
 Add "`tCreateControl(`"Author`", `"EDIT`") { ColorGroup(`"LISTBOX`"); Position(120, 52); Size(250, 10); BorderSize(3); BevelSize(3); Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.save.author`"); MaxLength(40); }"
+# T-718: the Final/Editing switch: Editing keeps the sandbox DLL, so the
+# map loads without spawned units and can be edited again.
+Add "`tCreateControl(`"SaveEditing`", `"BUTTON`") { Position(40, 64); Size(140, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Editing (no units)`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(0); UseVar(`"vrv.editor.save.final`"); NotifyParent(`"Button::Select`", `"SaveEditing`"); }"
+Add "`tCreateControl(`"SaveFinal`", `"BUTTON`") { Position(200, 64); Size(140, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Final (Strategy02)`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Value(1); UseVar(`"vrv.editor.save.final`"); NotifyParent(`"Button::Select`", `"SaveFinal`"); }"
 Add "`tCreateControl(`"Stats`", `"STATIC`") { Pos(15, 76); Size(370, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.save.stats`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
 Add "`tCreateControl(`"Status`", `"STATIC`") { Pos(15, 90); Size(370, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.save.status`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
 Add "`tCreateControl(`"Hint`", `"STATIC`") { Pos(15, 104); Size(370, 9); Font(`"TINY`"); Text(`"Saved to addon/Missions/Instant/VRV Skirmish/<name>.`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
@@ -558,6 +603,23 @@ Add '}'
 # the DLL shows and hides it.
 Add 'CreateControl("VrvEditorLive", "WINDOW")', '{', "`tPos(0, 492);", "`tSize(160, 13);", "`tColorGroup(`"BACKGROUND`");"
 Add "`tCreateControl(`"LiveLine`", `"STATIC`") { Pos(5, 2); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $liveVar)); Style(`"TRANSPARENT`"); }"
+Add '}'
+
+# T-719: the saved maps under addon, newest first, one Load a row. The
+# mission scans them and fills the rows (EditorSaveHost.cpp).
+Add 'CreateControl("VrvEditorProjects", "WINDOW")', '{'
+Add "`tColorGroup(`"BackGround`");", "`tGeom(`"HCENTRE`", `"VCENTRE`");", "`tPos(0, 0);", "`tSize(430, 196);", "`tBorderSize(10);", "`tBevelSize(5);", "`tTabSize(260, 10);", "`tTitle(`"Your saved maps (VRV)`");", "`tTitleFont(`"SMALL`");", "`tStyle(`"OUTLINE`");"
+Add "`tCreateControl(`"ProjectsNote`", `"STATIC`") { Pos(10, 16); Size(410, 9); Font(`"TINY`"); Text(`"Newest first, from your addon folder.`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+for ($i = 1; $i -le 10; $i++) {
+	$y = 16 + $i * 13
+	Add "`tCreateControl(`"ProjectLabel$i`", `"STATIC`") { Pos(14, $y); Size(330, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.projects.row$i`"); Style(`"TRANSPARENT`"); }"
+	Add "`tCreateControl(`"ProjectLoad$i`", `"BUTTON`") { Position(350, $y); Size(54, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Load`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectLoad$i`"); }"
+	Add "`tOnEvent(`"ProjectLoad$i`")", "`t{", "`t`tCmd(`"vrv.editor.projects.press $i`");", "`t}"
+}
+Add "`tCreateControl(`"ProjectsRefresh`", `"BUTTON`") { Position(14, 172); Size(90, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Refresh`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsRefresh`"); }"
+Add "`tCreateControl(`"ProjectsClose`", `"BUTTON`") { Position(330, 172); Size(90, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Close`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsClose`"); }"
+Add "`tOnEvent(`"ProjectsRefresh`")", "`t{", "`t`tCmd(`"vrv.editor.projects.refresh 1`");", "`t}"
+Add "`tOnEvent(`"ProjectsClose`")", "`t{", "`t`tDeactivate(`"|VrvEditorProjects`");", "`t}"
 Add '}'
 
 $text = ($lines -join "`r`n") + "`r`n"

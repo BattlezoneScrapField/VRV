@@ -14,7 +14,7 @@ inline const Mode Modes[]={
   "Ctrl+2, then nav: reactive Go To Nav (local games).",
   "Alt: local hover-craft Jet; online: configured Special Weapon key.",
   "Ctrl+.: open this settings menu; release held keys after changing views.",
-  "Ctrl+K: local map editor. Ctrl+comma: local test cheats.",
+  "Ctrl+K: local map editor (needs the test cheats, Ctrl+comma).",
   "Native F1..F10 squads remain separate from Satellite control groups."}},
  {"Classic",{
   "Satellite Classic preserves the game's normal camera and command keys.",

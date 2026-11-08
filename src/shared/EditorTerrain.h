@@ -64,7 +64,7 @@ static const Var kVARS[kVAR_COUNT] = {
 	{ "vrv.editor.shape.contrast", 0, 100, 0 },
 	{ "vrv.editor.shape.softness", 0, 100, 50 },
 	{ "vrv.editor.shape.keep", 0, 1, 1 },     // Rough keeps the Mirror tab's symmetry
-	{ "vrv.editor.autosave.on", 0, 1, 0 },    // 1 timed incremental backups while editing
+	{ "vrv.editor.autosave.on", 0, 1, 1 },    // 1 timed incremental backups while editing (on by default, SRC-613)
 	{ "vrv.editor.autosave.minutes", 1, 30, 5 }, // minutes between incremental auto-saves
 	{ "vrv.editor.autosave.keep", 1, 20, 5 }, // rolling incremental backup slots (_autosave_01..keep)
 	{ "vrv.editor.terrain.action", 0, 10, 0 }, // a pressed button (Action); back to 0 when done
@@ -203,16 +203,20 @@ static inline void Status(Outcome o, Action a, char *line1, char *line2, size_t 
 // report gets the check's result for the log: points compared, points that
 // differ and the largest difference.
 struct Report { long long compared = 0, differ = 0; float worst = 0.0f; int width = 0, depth = 0; };
-template<class Env, class Get> static Outcome Press(Env &env, Action action, Get get, Report &report)
+
+// The file part of a press, with no write and no restart (T-720): reads the
+// map's .ter into g, checks it against the ground in play, then puts the
+// tool's result in g (for Undo, the ground the .vrvundo holds). bytes keeps
+// the file as it was (the Undo's copy), path where it was found. The host
+// writes the heights into the running ground by the editor's own calls and
+// stores the files itself, so the map need not reload.
+template<class Env, class Get> static Outcome Plan(Env &env, Action action, Get get, Report &report, terrain::Grid &g, typename Env::Path &path, std::string &bytes)
 {
 	using namespace terrain;
 	report = Report();
 	const std::string base = Base(env.Trn().c_str());
 	if(base.empty()) return kNO_MAP;
-	typename Env::Path path;
 	if(!env.Find(base, path)) return kNOT_SAVED;
-	std::string bytes;
-	Grid g;
 	if(!env.Load(path, bytes) || !Read(bytes, g)) return kBAD_FILE;
 	report.width = g.width;
 	report.depth = g.depth;
@@ -227,14 +231,12 @@ template<class Env, class Get> static Outcome Press(Env &env, Action action, Get
 			if(d > report.worst) report.worst = d;
 		}
 	if(report.differ) return kUNSAVED;
-	const typename Env::Path undo = env.Undo(path);
 	if(action == kUNDO)
 	{
 		std::string previous;
 		Grid check;
-		if(!env.Load(undo, previous) || !Read(previous, check)) return kNO_UNDO;
-		if(!env.Store(undo, bytes) || !env.Store(path, previous)) return kWRITE_FAILED;
-		env.Restart();
+		if(!env.Load(env.Undo(path), previous) || !Read(previous, check)) return kNO_UNDO;
+		g = check;
 		return kDONE;
 	}
 	double x = 0.0, z = 0.0;
@@ -258,7 +260,29 @@ template<class Env, class Get> static Outcome Press(Env &env, Action action, Get
 	case kRELIEF_DOWN: Relief(g, shape, -1); break;
 	default: return kNOTHING;
 	}
-	if(!env.Store(undo, bytes) || !env.Store(path, Write(g))) return kWRITE_FAILED;
+	return kDONE;
+}
+
+// A press that writes the files and restarts the map: the whole-map change
+// for an engine without the editor's own height calls, and for the Mirror
+// tab's colours and textures, which are not written live.
+template<class Env, class Get> static Outcome Press(Env &env, Action action, Get get, Report &report)
+{
+	using namespace terrain;
+	typename Env::Path path;
+	Grid g;
+	std::string bytes;
+	const Outcome outcome = Plan(env, action, get, report, g, path, bytes);
+	if(outcome != kDONE) return outcome;
+	const typename Env::Path undo = env.Undo(path);
+	if(action == kUNDO)
+	{
+		std::string previous;
+		Grid check;
+		if(!env.Load(undo, previous) || !Read(previous, check)) return kNO_UNDO;
+		if(!env.Store(undo, bytes) || !env.Store(path, previous)) return kWRITE_FAILED;
+	}
+	else if(!env.Store(undo, bytes) || !env.Store(path, Write(g))) return kWRITE_FAILED;
 	env.Restart();
 	return kDONE;
 }

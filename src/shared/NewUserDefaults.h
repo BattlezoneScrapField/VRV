@@ -54,12 +54,14 @@ inline bool Apply()
     std::error_code error;
     const std::filesystem::path marker = profile / L"vrv-defaults-applied.txt";
     if(std::filesystem::exists(marker, error)) return true;
-    // The first mission of a new profile runs after the game has made its own
+    // The first start of a new profile runs after the game has made its own
     // UserPrefs and LocalPrefs.ini. Those must not win over the imported
     // settings, so a profile with no VRV settings yet is replaced wholesale.
+    // vrv_menu_values.cfg is not a sign of an old profile: the startup mission
+    // writes it too (WorkshopBootstrap WriteShellOptions), before the first
+    // gameplay mission reads the marker.
     const bool fresh = !std::filesystem::exists(profile / L"VRV-prefs.txt", error) &&
-        !std::filesystem::exists(profile / L"VRV-hud.txt", error) &&
-        !std::filesystem::exists(profile / L"addon" / L"VRV Menu" / L"vrv_menu_values.cfg", error);
+        !std::filesystem::exists(profile / L"VRV-hud.txt", error);
 
     std::string list;
     if(!ReadResource("vrv_defaults.list", list, true)) return false;

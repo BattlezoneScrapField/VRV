@@ -116,6 +116,24 @@ bool Unfolds(const std::string &bytes) {
     return bytes.find(kDEPLOY, 0, sizeof(kDEPLOY)) != std::string::npos;
 }
 
+bool Turns(const std::string &bytes) {
+    // A node name is framed like an animation's: a 16-bit length with the
+    // terminator, the letters, a zero (the tree calls them turret_y, turret_x_1
+    // and the like). A mesh of a craft that aims has one; a hull alone has not.
+    for(size_t at = bytes.find("turret"); at != std::string::npos; at = bytes.find("turret", at + 6)) {
+        if(at < 2) continue;
+        const size_t length = static_cast<unsigned char>(bytes[at - 2]) | (static_cast<unsigned char>(bytes[at - 1]) << 8);
+        if((length < 7) || (at + length - 1 >= bytes.size()) || bytes[at + length - 1]) continue;
+        bool name = true;
+        for(size_t i = at; (i + 1 < at + length) && name; ++i)
+            name = (bytes[i] == '_') || (bytes[i] >= '0' && bytes[i] <= '9') ||
+                (bytes[i] >= 'A' && bytes[i] <= 'Z') || (bytes[i] >= 'a' && bytes[i] <= 'z');
+        if(name) return true;
+    }
+    static const char kBARREL[] = "\x07\0barrel";
+    return bytes.find(kBARREL, 0, sizeof(kBARREL)) != std::string::npos;
+}
+
 bool Read(const std::string &bytes, Mesh &mesh, std::string &why) {
     mesh.parts.clear();
     uint32_t version = 0, layout = 0, length = 0;
@@ -419,7 +437,7 @@ const size_t kMIN_TRIANGLES = 400;
 // Each level must save at least this much to be worth a file.
 const float kWORTH = 0.8f;
 // Raised whenever the meshes come out different: the store is made again.
-const char kSTORE_VERSION[] = "VRV LOD store 2"; // 2: models with a deploy animation get none (T-690)
+const char kSTORE_VERSION[] = "VRV LOD store 3"; // 2: a deploy animation gets none (T-690); 3: a turning turret too (T-706)
 
 struct Levels { std::string lod1, lod2; float radius = 0.0f; };
 
@@ -520,6 +538,7 @@ Stats ProjectLods(const std::map<std::string, std::string> &odfs, std::map<std::
         const std::string bytes = own != projected.end() ? own->second : read(meshFile);
         if(bytes.empty()) why = "it could not be read";
         else if(Unfolds(bytes)) why = "it has a deploy animation, so a copy would stand folded";
+        else if(Turns(bytes)) why = "its turret turns, so a still copy would aim where the hull points";
         else if(Read(bytes, mesh, why) && (Triangles(mesh) >= kMIN_TRIANGLES)) {
             const size_t full = Triangles(mesh);
             const Mesh first = Level(mesh, 1), second = Level(mesh, 2);

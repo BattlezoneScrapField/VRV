@@ -50,6 +50,8 @@ try {
 	Assert ((Count $text 'Exec("vrv_escape_keys.cfg");') -eq 1) 'The VRV Hotkeys page must be run once.'
 	Assert ((Count $text 'Exec("vrv_escape_crosshair.cfg");') -eq 1) 'The VRV Crosshair page must be run once.'
 	Assert ((Count $text 'Exec("vrv_escape_extras.cfg");') -eq 1) 'The VRV Extras page must be run once.'
+	Assert ((Count $text 'Exec("vrv_escape_graphic.cfg");') -eq 1) 'The VRV LOD models switch must be run once.'
+	Assert ($text.IndexOf('Exec("vrv_escape_graphic.cfg");') -gt $text.IndexOf('Exec("vrv_escape_extras.cfg");')) 'The LOD switch runs after the Extras page.'
 	# Per event: the block's action, then the page's (none on ActivateSelf).
 	$expect = @{ 'Control::ActivateSelf' = @('Activate', $null); 'Control::DeactivateSelf' = @('Deactivate', 'Deactivate')
 		'Play' = @('FadeIn', 'FadeOut'); 'Graphic' = @('FadeOut', 'FadeOut'); 'Sound' = @('FadeOut', 'FadeOut')
@@ -68,6 +70,7 @@ try {
 	Assert ((Count $text '|VrvEscapeKeys') -eq ($expect.Count - 1)) 'No other event touches the VRV Hotkeys page.'
 	Assert ((Count $text '|VrvEscapeCrosshair') -eq ($expect.Count - 1)) 'No other event touches the VRV Crosshair page.'
 	Assert ((Count $text '|VrvEscapeExtras') -eq ($expect.Count - 1)) 'No other event touches the VRV Extras page.'
+	Assert ((Count $text '|VrvEscapeGraphic') -eq 0) 'The LOD models switch is shown by the UI timer, not by these events.'
 	foreach ($e in $events) { Assert ($text.Contains("Cmd(`"x.$($e.Replace(':', ''))`");")) "The game's $e commands must stay." }
 
 	# Its own output first in the search order: the same file again.
@@ -238,6 +241,9 @@ try {
 	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait has its own slider.'
 	Assert ([regex]::IsMatch($apcPage,'(?s)CreateControl\("ApcWaitTitle", "STATIC"\).*?%d s.*?UseVar\("vrv\.orders\.apcwait"\)')) 'The APC ground wait shows its seconds.'
 	Assert ($depthVars.Contains('CreateInteger("vrv.orders.apcwait", 30);') -and $depthVars.Contains('SetIntegerRange("vrv.orders.apcwait", 10, 120);')) 'The APC ground wait is 30 s by default, 10 to 120 s.'
+	Assert ([regex]::IsMatch($orders,'(?s)CreateControl\("BuildNote", "STATIC"\).*?%d s.*?UseVar\("vrv\.orders\.builddelay"\)')) 'The AutoBuild cap wait shows its seconds beside the capped rows.'
+	Assert ([regex]::IsMatch($orders,'(?s)CreateControl\("BuildDelaySlider", "SLIDER"\).*?UseVar\("vrv\.orders\.builddelay"\)')) 'The AutoBuild cap wait has its own slider.'
+	Assert ($depthVars.Contains('CreateInteger("vrv.orders.builddelay", 0);') -and $depthVars.Contains('SetIntegerRange("vrv.orders.builddelay", 0, 60);')) 'The AutoBuild cap wait is 0 by default, 0 to 60 s.'
 	# New turrets: Defend, Defend Pools or Secure Pools (the default), on the
 	# line of the new-units note, inside the right column and the page.
 	foreach ($job in @(@{Name='NewTurretsDefend'; Value=0; Text='Defend'}, @{Name='NewTurretsPools'; Value=1; Text='Defend Pools'},
@@ -246,10 +252,10 @@ try {
 		Assert ($m.Success -and [int]$m.Groups[5].Value -eq $job.Value -and $m.Groups[4].Value -eq $job.Text) "New turrets button missing or bound incorrectly: $($job.Name)"
 		Assert ([int]$m.Groups[1].Value -ge 350 -and [int]$m.Groups[1].Value + [int]$m.Groups[3].Value + 4 -le 660 -and [int]$m.Groups[2].Value -eq 115) "New turrets: $($job.Name) must sit in the right column on the note's line."
 	}
-	Assert ($orders.Contains('CreateControl("NewTurretsLabel", "STATIC") { Position(290, 113); Size(60, 8);') -and $orders.Contains('Text("New turrets:");')) 'New turrets carries its label just left of the right column.'
+	Assert ($orders.Contains('CreateControl("NewTurretsLabel", "STATIC") { Position(285, 113); Size(65, 8);') -and $orders.Contains('Text("New turrets:");')) 'New turrets carries its label just left of the right column.'
 	Assert ($orders.Contains('CreateInteger("vrv.orders.newturrets", 2);') -and $orders.Contains('SetIntegerRange("vrv.orders.newturrets", 0, 2);') -and
 		$depthVars.Contains('CreateInteger("vrv.orders.newturrets", 2);')) 'New turrets is 0..2, Secure Pools by default, made with the other order variables.'
-	Assert ([regex]::IsMatch($orders,'CreateControl\("NewNote", "STATIC"\) \{ Position\(0, 113\); Size\(285, 8\);') -and -not $orders.Contains('turrets Defend Pools; Off')) 'The new-units note ends before the turret label and no longer claims turrets always start Defend Pools.'
+	Assert ([regex]::IsMatch($orders,'CreateControl\("NewNote", "STATIC"\) \{ Position\(0, 113\); Size\(280, 8\);') -and -not $orders.Contains('turrets Defend Pools; Off')) 'The new-units note ends before the turret label and no longer claims turrets always start Defend Pools.'
 	Assert ($code.Contains('"vrv.orders.newturrets"') -and $code.Contains('m_Defense.StartBaseTurret(h, vrv::orders::TeamValue(team,17,m_DefendDeepness))')) 'UnitOrders reads the new-turret job and starts Defend with the next Deepness of that unit own team.'
 	foreach ($mode in @(@{Name='SecureSide'; Value=0}, @{Name='SecureMid'; Value=1}, @{Name='SecureAggressive'; Value=2})) {
 		$pattern='(?s)CreateControl\("'+$mode.Name+'".*?UseVar\("vrv\.orders\.securemode"\);\s*Value\('+$mode.Value+'\);'
@@ -267,7 +273,7 @@ try {
 	foreach ($page in @(@{ Name = 'VRV Orders'; Text = $orders }, @{ Name = 'Heal All'; Text = $healPage })) {
 		foreach ($m in [regex]::Matches($page.Text, '(?s)CreateControl\("(\w+)", "BUTTON"\)\s*\{[^{}]*?Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')) {
 			$name = $m.Groups[1].Value
-			if ($name -like 'Build*') { continue }
+			if ($name -like 'Build*' -or $name -in @('NewSecure', 'NewTurretsDefend', 'NewTurretsPools', 'NewTurretsSecure')) { continue }
 			Assert ([int]$m.Groups[4].Value -eq 65 -and [int]$m.Groups[5].Value -eq 4) "$($page.Name): $name is not a stock-size button."
 			Assert (@(5, 85, 165, 245, 355, 435, 515, 595) -contains [int]$m.Groups[2].Value) "$($page.Name): $name at x $($m.Groups[2].Value) is off the column grid."
 		}
@@ -280,10 +286,10 @@ try {
 	Assert ([int]$buildOff.Groups[1].Value -lt [int]$buildFirst.Groups[1].Value -and [int]$buildOff.Groups[2].Value -eq [int]$buildFirst.Groups[2].Value) 'AutoBuild Off / Recycler / Factory share one explicit producer-priority row.'
 	foreach ($hint in @(
 		@{Name='HuntTitle'; X=350; Y=256; Text='Hunt (6): tactics for new Hunt orders'},
-		@{Name='HuntChaosNote'; X=349; Y=286; Text='Circle + intercept'},
-		@{Name='HuntGroupNote'; X=429; Y=286; Text='Stay in formation'},
+		@{Name='HuntChaosNote'; X=349; Y=286; Text='Circle / cut'},
+		@{Name='HuntGroupNote'; X=429; Y=286; Text='Formation'},
 		@{Name='HuntAdaptiveNote'; X=509; Y=286; Text='Flank + heavy'},
-		@{Name='HuntDestroyNote'; X=589; Y=286; Text='Rush enemy base'}
+		@{Name='HuntDestroyNote'; X=589; Y=286; Text='Rush base'}
 	)) {
 		$hintBlock=[regex]::Match($orders,'(?s)CreateControl\("'+$hint.Name+'", "STATIC"\)\s*\{([^}]+)\}').Groups[1].Value
 		Assert ($hintBlock.Contains('Text("'+$hint.Text+'");')) "Hunt heading or mode explanation missing: $($hint.Name)"

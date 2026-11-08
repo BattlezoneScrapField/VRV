@@ -188,7 +188,7 @@ Blackout Background, Workshop 3715370363. Its 25 menu backgrounds as published.
 | instant.dds | `Background/instant.dds` | `661878e684a7` | 152 |
 | isdf_death.dds | `Background/isdf_death.dds` | `661878e684a7` | 152 |
 | login.dds | `Background/login.dds` | `661878e684a7` | 152 |
-| main.dds | `Background/main.dds` | `661878e684a7` | 152 |
+| main.dds | `Background/main.dds` | `6a641d3a7ec1` | 8294548 |
 | Main_end.dds | `Background/Main_end.dds` | `661878e684a7` | 152 |
 | multip_1a.dds | `Background/multip_1a.dds` | `661878e684a7` | 152 |
 | multip_client.dds | `Background/multip_client.dds` | `661878e684a7` | 152 |

@@ -56,12 +56,6 @@ bool UiFlag(const char* name,unsigned flag) {
     auto* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);
     return control && (*reinterpret_cast<const unsigned*>(control+0x118)&flag)!=0;
 }
-unsigned char* Path(const char* name) {
-    auto* image=Image();
-    if(!image || !name || !*name) return nullptr;
-    using Find=unsigned char* (__fastcall*)(const char*);
-    return reinterpret_cast<Find>(image+0xa0d22)(name);
-}
 
 // The old engine computes damage and friendly-fire policy in one shared
 // method used by craft, people, buildings and powerups. Observe its common
@@ -554,6 +548,15 @@ int Vrv185AddPathPoint(ConstName name,float x,float z) {
     reinterpret_cast<Resize>(image+0xa0d93)(path,size+1);
     return Vrv185SetPathPoint(name,size,x,z)?size+1:-1;
 }
+bool Vrv185ResizePath(ConstName name,int size) {
+    auto* path=Path(name);auto* image=Image();
+    if(!path || !image || size<0 || size>65535) return false;
+    // Same engine-owned allocator as AddPathPoint; zero points are valid for
+    // an unfinished native path and must survive an undo transaction.
+    using Resize=void (__thiscall*)(void*,int);
+    reinterpret_cast<Resize>(image+0xa0d93)(path,size);
+    return *reinterpret_cast<const int*>(path+8)==size;
+}
 bool Vrv185CreatePath(ConstName name,float x,float z) {
     auto* image=Image();
     if(!image || !name || !*name || std::strlen(name)>127 || Path(name) ||
@@ -567,6 +570,41 @@ bool Vrv185CreatePath(ConstName name,float x,float z) {
     using Construct=void* (__thiscall*)(void*,const char*,int);
     reinterpret_cast<Construct>(image+0xa12fd)(memory,name,1);
     return Vrv185SetPathPoint(name,0,x,z);
+}
+bool Vrv185RemovePathPoint(ConstName name,int index) {
+    auto* path=Path(name);auto* image=Image();
+    if(!path || !image || index<0) return false;
+    const int size=*reinterpret_cast<const int*>(path+8);
+    if(index>=size || size<=1) return false;
+    auto* coordinates=*reinterpret_cast<float**>(path+12);
+    if(!coordinates) return false;
+    for(int i=index; i<size-1; ++i) {
+        coordinates[2*i]=coordinates[2*(i+1)];
+        coordinates[2*i+1]=coordinates[2*(i+1)+1];
+    }
+    using Resize=void (__thiscall*)(void*,int);
+    reinterpret_cast<Resize>(image+0xa0d93)(path,size-1);
+    return true;
+}
+bool Vrv185DeletePath(ConstName name) {
+    auto* path=Path(name);
+    if(!path) return false;
+    using FreeAiPathFn=void (__cdecl*)(void*);
+    static FreeAiPathFn release=nullptr;
+    if(!release) {
+        release=reinterpret_cast<FreeAiPathFn>(GetProcAddress(GetModuleHandleW(nullptr),"?FreeAiPath@@YAXPAVAiPath@@@Z"));
+    }
+    if(release) {
+        release(path);
+        return true;
+    }
+    return false;
+}
+unsigned char* Vrv185GetPath(ConstName name) {
+    auto* image=Image();
+    if(!image || !name || !*name) return nullptr;
+    using Find=unsigned char* (__fastcall*)(const char*);
+    return reinterpret_cast<Find>(image+0xa0d22)(name);
 }
 void Vrv185BuildExplosion(ConstName name,const Vector& position,Handle owner) {
     Matrix pose;
@@ -644,6 +682,10 @@ void Vrv185RunApiProbe() {
     size_t count=2;float points[4]={};
     check(GetPathPoints(path,count,points) && count==2 && points[0]==55 && points[1]==66 &&
           points[2]==33 && points[3]==44,"path coordinates verified through public SDK reader");
+    check(Vrv185RemovePathPoint(path,1),"path point removal");
+    check(Vrv185ResizePath(path,0),"unfinished zero-point path resize");
+    check(Vrv185AddPathPoint(path,77,88)==1,"restore point after zero-point resize");
+    check(Vrv185DeletePath(path),"path deletion");
     const int team=GetLocalPlayerTeamNumber();
     Vector at=GetPosition(GetPlayerHandle(team));at.x+=30;at.y=TerrainFindFloor(at.x,at.z)+2;
     const Handle actor=BuildObject("ivscout",team,at);

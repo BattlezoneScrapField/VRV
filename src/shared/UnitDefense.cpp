@@ -1715,7 +1715,12 @@ void UnitDefense::SendForRepair(Handle h, Handle Spot, bool Depot)
 		if(DistanceXZ(PositionOf(h), bayPos) > kDEPOT_APPROACH)
 			Goto(h, SafeGroundNear(bayPos.x, bayPos.z, 35.0f), kPLAYER_PRIORITY);
 		else
-			SetCommand(h, CMD_GET_REPAIR, kPLAYER_PRIORITY, Spot);
+		{
+			char cls[64] = "";
+			GetObjInfo(Spot, Get_GOClass, cls);
+			const int cmd = !_stricmp(cls, "CLASS_ARMORY") ? CMD_GET_RELOAD : CMD_GET_REPAIR;
+			SetCommand(h, cmd, kPLAYER_PRIORITY, Spot);
+		}
 	}
 	else
 		Goto(h, PositionOf(Spot), kPLAYER_PRIORITY);

@@ -20,17 +20,19 @@
     Instant = @{
         options_instant_string0 = 'VSR_'
         options_instant_string1 = 'ivrecy_vsr'
-        options_instant_string2 = 'ivrecycpu'
+        options_instant_string2 = 'fvrecy_vsr'
         options_instant_string3 = 'stratstartingvsr.odf'
         options_instant_int5 = 0
-        options_instant_bool21 = 0 # Computer Scrap: None.
+        options_instant_bool21 = 4 # Computer Scrap: MAX.
         options_instant_float1 = '180.0'
         options_instant_int28 = 0
         options_instant_int29 = 0
+        options_instant_bool0 = 0 # Your Respawn: OFF.
+        options_instant_bool3 = 0 # AI Commander: OFF.
     }
     InstantShell = @{
-        difficulty = 2
-        computerforce = 2
-        playerforce = 2 # Huge: the same full starting-list mask as ivar7 = -1
+        difficulty = 0 # EASY
+        computerforce = 0 # SMALL
+        playerforce = 0 # SMALL
     }
 }

@@ -341,6 +341,16 @@ inline std::string LastMapText()
 	return playroll::LastMapFile(playroll::ParseMaps(Resource("vrv_playnow_maps.txt")), VarString("vrv.play.lastmap", 63));
 }
 
+// T-699: a new player's first PLAY NOW is the introductory map, Imposter,
+// with deliberately gentle settings; the marker is written when that game
+// starts, so the first draw stays available until it is actually played.
+inline std::filesystem::path IntroMarker() { return MenuFolder() / L"vrv_play_intro.txt"; }
+inline bool IntroPlayed()
+{
+	std::error_code error;
+	return std::filesystem::exists(IntroMarker(), error);
+}
+
 // The game PLAY NOW starts next, drawn from the slot it uses now, or from
 // the given one (Play Presets' own PLAY NOW plays the slot on screen).
 inline playroll::Roll DrawNext(const std::string &playValues, int shown = 0)
@@ -374,9 +384,34 @@ inline playroll::Roll DrawNext(const std::string &playValues, int shown = 0)
 	}
 	const auto all = ParseMaps(Resource("vrv_playnow_maps.txt"));
 	if(all.empty()) throw std::runtime_error("the map list is empty");
+	// T-699: while the introductory game is unplayed and the slot's Map is
+	// Random, draw Imposter with settings a first game can teach from. A slot
+	// with a chosen map is the player's own decision and is left alone.
+	const playroll::MapEntry *intro = nullptr;
+	if(!IntroPlayed() && preset.value[Map] == 0)
+		for(const auto &m : all) if(m.file == "imposter.bzn") { intro = &m; break; }
+	if(intro)
+	{
+		preset.value[Map] = 0;         // Random, with Imposter the only map below
+		preset.value[MyRace] = 4;      // ISDF
+		preset.value[CpuRace] = 3;     // Scion
+		preset.value[Difficulty] = 1;  // Easy
+		preset.value[CpuForce] = 1;    // Small
+		preset.value[MyForce] = 3;     // Huge
+		preset.value[CpuScrap] = 1;    // None
+		preset.value[Bases] = 1;
+		preset.value[Aip] = 2;         // Boxhead Easy
+		preset.value[Aces] = 1;        // Off
+		preset.value[Sniper] = 1;      // Off
+		preset.value[Respawn] = 1;     // Off
+		preset.value[Bonus] = 1;       // None
+		preset.value[Commander] = 1;   // Off
+		VrvLog("PLAY NOW first game: Imposter, ISDF vs Scion, easy (T-699)");
+	}
 	// The slot's map pool, only maps that suit its Map setting (all such maps
 	// when the pool has none). Same as last plays the last map, in the pool or not.
 	auto maps = SlotMaps(all, LoadPools(all).slot[slot], preset.value[Map]);
+	if(intro) maps.assign(1, *intro);
 	const auto lastMap = VarString("vrv.play.lastmap", 63);
 	if(preset.value[Map] == 4)
 		if(const MapEntry *last = FindMap(all, lastMap)) if(!FindMap(maps, last->file)) maps.push_back(*last);
@@ -390,6 +425,14 @@ inline void NoteStartedGame()
 {
 	if(IFace_GetInteger("vrv.play.pending") != 1) return;
 	IFace_SetInteger("vrv.play.pending", 0);
+	// T-699: the introductory draw is done once that game starts, not when
+	// the menu merely redraws it.
+	if(!IntroPlayed() && VarString("vrv.play.lastmap", 63) == "imposter.bzn")
+	{
+		std::ofstream out(IntroMarker(), std::ios::binary | std::ios::trunc);
+		if(out) out << "VRV's introductory PLAY NOW game was played; later draws are the preset's own.\r\n";
+		VrvLog("PLAY NOW: the introductory Imposter game started; the next draw is the preset's own");
+	}
 	// Console Cmd cannot write the engine's CONST race variables. Apply the
 	// roll's writable handoff before the mission reads its starting settings.
 	const int mine = IFace_GetInteger("vrv.play.startmyrace"), theirs = IFace_GetInteger("vrv.play.starthisrace");

@@ -11,6 +11,7 @@
 #include "SplashScreen.h"
 #include "RuntimeData.h"
 #include "ProfilePath.h"
+#include "NewUserDefaults.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "VrvLog.h"
@@ -22,6 +23,7 @@
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
 #include <objbase.h>
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -66,10 +68,41 @@ std::string Resource(const std::string& name,size_t limit=64U*1024U*1024U) {
 // The game's Object tool with VRV's objects in its lists (RuntimeData.h
 // ProjectEditorObjects). Empty when a file is missing or the game's lists are
 // not the expected ones: the editor then keeps the game's lists.
+// T-712/SRC-613: the pool and sound-loop ODFs the editor made into the
+// player's own resources are placed with the game's Object tool, so its
+// Building list carries them from the next start. Only the editor's own
+// names (Pool_, SoundLoop_) and names the list accepts (31 chars, ASCII).
+std::string GeneratedEditorObjects() {
+    std::string lines;std::vector<std::string> names;
+    const auto profile=vrv::profile::Folder();
+    if(profile.empty()) return lines;
+    const auto folder=std::filesystem::path(profile)/L"addon"/L"VRV Generated";
+    std::error_code error;
+    if(!std::filesystem::is_directory(folder,error)) return lines;
+    for(std::filesystem::directory_iterator it(folder,error),end;!error && it!=end;it.increment(error)) {
+        if(!it->is_regular_file(error)) continue;
+        std::string name=it->path().filename().string();
+        if(name.size()<5 || _stricmp(name.c_str()+name.size()-4,".odf")) continue;
+        name.resize(name.size()-4);
+        if(name.compare(0,5,"Pool_") && name.compare(0,10,"SoundLoop_")) continue;
+        if(name.size()>31) continue;
+        bool safe=!name.empty();
+        for(char c:name) if(!(c>='a' && c<='z') && !(c>='A' && c<='Z') && !(c>='0' && c<='9') && c!='_') safe=false;
+        if(safe) names.push_back(name);
+    }
+    std::sort(names.begin(),names.end());
+    for(const auto& name:names) {
+        std::string label="VRV "+name;
+        for(char& c:label) if(c=='_') c=' ';
+        if(label.size()>48) label.resize(48);
+        lines+="2|"+name+"|"+label+"\n";
+    }
+    return lines;
+}
 std::string EditorObjects() {
     if(!DoesFileExist("bzeditor_object1.cfg") || !DoesFileExist("vrv_editor_objects.txt")) return {};
     try {
-        auto text=vrv::runtime::ProjectEditorObjects(Resource("bzeditor_object1.cfg"),Resource("vrv_editor_objects.txt"));
+        auto text=vrv::runtime::ProjectEditorObjects(Resource("bzeditor_object1.cfg"),Resource("vrv_editor_objects.txt")+GeneratedEditorObjects());
         VrvLog("Map preparation: Hadean, Cerberi and VSR objects added to the editor's Vehicle, Building and PowerUp lists");
         return text;
     } catch(const std::exception& error) {
@@ -352,6 +385,10 @@ static void RemoveOldMenuKeys() {
 }
 void DLLAPI Setup() {
     using namespace vrv::runtime;
+    // The startup mission runs before the first game: fill a profile that has
+    // no VRV settings yet here, so even a menu-only first start leaves them
+    // for the next launch (T-698).
+    if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
     vrv::classic_audio::RestoreClassicDoppler();
     // T-640: from the first mission of the process (this startup one) on, a
     // destroyed control - in the shell too - deletes only its own item.

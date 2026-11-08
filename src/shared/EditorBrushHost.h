@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 // The live mirror brush in the game (EditorBrush.h, EngineEditorBrush.h,
 // EditorBrushHost.cpp).
 
@@ -21,6 +22,33 @@ void SetLive(const Live &live);
 
 // The hook out at a mission's end.
 void Release();
+
+// T-720: the running map's ground written whole by the editor's own height
+// calls, without a stroke and without a restart. CanWriteGround is false on
+// another engine; WriteHeightRows writes rows [row, row + rows) of a
+// row-major width x depth block whose first point is cell (minX, minZ) and
+// rebuilds them; RefreshGround rebuilds the world's ground once at the end.
+bool CanWriteGround();
+int WriteHeightRows(int minX, int minZ, int width, int depth, int row, int rows, const float *heights);
+void RefreshGround();
+
+// Direct terrain heights without collision mesh intersection.
+float DirectHeight(float x, float z);
+struct HeightSnapshot { int x0 = 0, z0 = 0, width = 0, depth = 0; std::vector<float> heights; };
+HeightSnapshot CaptureGround(float cx, float cz, float radiusMeters);
+void RestoreGround(const HeightSnapshot &snapshot);
+
+// T-723: put the folder of the newest .bzn under the profile's addon folder
+// into the engine's file-dialog path, so the editor's Load starts there.
+void RememberLastFolder(bool editorOpen);
+
+// The engine's 260-character file-dialog path (RVA 0xa8b0d98), so the
+// editor's own Load opens in a folder VRV picks (T-719); false on another
+// engine.
+bool SetDialogFolder(const std::wstring &folder);
+
+// T-722: the stock pressure is 100; lift it to 1000 on the active editor page.
+void BoostPressure(bool editorOpen);
 
 // What the brush did while live, for the test build's log: its touches and
 // copies since the game started, the cells of the last touch and the

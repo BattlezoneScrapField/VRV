@@ -13,7 +13,7 @@
 #undef private
 
 enum { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION, CMD_PICKUP, CMD_DROPOFF,
-	CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_BUILD, CMD_DEFEND };
+	CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_BUILD, CMD_DEFEND, CMD_DONE };
 enum { Get_GOClass = 1, Get_CFG = 2 };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
 
@@ -25,7 +25,7 @@ struct Obj
 	std::string cfg;
 	Vector pos, where;
 	Handle who = 0;
-	float health = 1.0f, speed = 40.0f, shot = 0.0f;
+	float health = 1.0f, speed = 40.0f, shot = 0.0f, ammo = 1.0f, maxAmmo = 0.0f;
 };
 static std::vector<Obj> world(1);
 static std::map<std::string, Vector> paths;
@@ -61,6 +61,9 @@ static bool IsPlayer(Handle h) { return IsAround(h) && world[h].player; }
 static int GetTeamNum(Handle h) { return IsAround(h) ? world[h].team : 0; }
 static void GetPosition(Handle h, Vector &v) { v = world[h].pos; }
 static float GetHealth(Handle h) { return world[h].health; }
+static float GetAmmo(Handle h) { return world[h].ammo; }
+static float GetMaxAmmo(Handle h) { return world[h].maxAmmo; }
+static bool IsBusy(Handle h) { return IsAround(h) && !world[h].idle; }
 static bool IsTeamAllied(int a, int b) { return (a == b) || allied[a][b]; }
 static float TerrainFindFloor(float, float) { return 0.0f; }
 static float GetTerrainMinX(void) { return -2000.0f; }
@@ -197,7 +200,8 @@ static void AddOdf(const char *name, const char *label, int cost, bool building,
 	i.isBuilding = building;
 	i.exists = true;
 	if(req) { strcpy_s(i.reqs[0], req); i.numReqs = 1; }
-	for(size_t k = 0; k < items.size(); ++k) strcpy_s(i.buildItems[k], items[k]);
+	// [FactoryClass]/[ConstructionRigClass] are read as buildItem1..9.
+	for(size_t k = 0; k < items.size(); ++k) strcpy_s(i.buildItems[k + 1], items[k]);
 	strcpy_s(i.powerName, power);
 	odfs.push_back(i);
 }
@@ -289,7 +293,8 @@ static void Reset(int units = 8)
 	rngState = 0.0f;
 	now = 100.0f;
 	rig = 0;
-	AddOdf("ivrecy", "recycler", 0, true);
+	AddOdf("ibpod", "servicepod", 40, false);
+	AddOdf("ivrecy", "recycler", 0, true, NULL, { "ibpod" });
 	AddOdf("ibpgen", "powerplant", 30, true);
 	AddOdf("ibcbun", "commbunker", 50, true);
 	AddOdf("ibgtow", "turret", 50, true, "ibcbun");
@@ -847,6 +852,57 @@ int main()
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		Check(o && o->numUnits == 3, "a Medium raid takes three of them");
 		Check(!t.Owns(craft[2]), "a craft the dispatcher runs is never taken");
+	}
+
+	// Low hull or empty ammo: out of the operation and away to a pod, not
+	// into the next fight.
+	Reset(4);
+	{
+		Add(CPU, "CLASS_SERVICEPOD", "ibpod", 70.0f, 30.0f);
+		CpuTactics t;
+		int turn = 2000;
+		scrap[CPU] = 100;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts while the craft are whole");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		const Handle low = o ? o->units[0] : 0;
+		if(low) { world[low].maxAmmo = 1.0f; world[low].ammo = 0.0f; }
+		Tick(t, turn);
+		Check((low != 0) && (world[low].cmd == CMD_GET_RELOAD), "an empty craft leaves the raid for ammo");
+		Check((low != 0) && !t.Owns(low), "and the raid no longer counts it");
+	}
+	Reset(4);
+	{
+		Add(CPU, "CLASS_SERVICEPOD", "ibpod", 70.0f, 30.0f);
+		CpuTactics t;
+		int turn = 2000;
+		scrap[CPU] = 100;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts while the craft are whole");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		const Handle hurt = o ? o->units[0] : 0;
+		if(hurt) world[hurt].health = 0.20f;
+		Tick(t, turn);
+		Check((hurt != 0) && (world[hurt].cmd == CMD_GET_REPAIR), "a badly hurt craft leaves the raid for repair");
+		Check((hurt != 0) && !t.Owns(hurt), "and is not ordered back in");
+	}
+
+	// The base builds its own service pod when none stands by it, as a
+	// player's recycler does (Build, then CMD_DONE at the next second).
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		scrap[CPU] = 100;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		lastBuild.clear();
+		t.HomePods(CPU);
+		Check(lastBuild == "ibpod", "an idle recycler with the scrap builds a service pod");
+		Check(t.m_PodDoneTurn[CPU] == turn + 1, "the start waits for the next second");
+		world[recycler[CPU]].idle = true;
+		t.m_Turn = turn + 1;
+		t.HomePods(CPU);
+		Check(world[recycler[CPU]].cmd == CMD_DONE, "and the recycler gets its CMD_DONE");
 	}
 
 	// Save / load: the operations come back whole.

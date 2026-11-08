@@ -26,9 +26,9 @@ The prepared ZIP has not itself been uploaded by this handoff. A fresh download
 from Steam after the update remains the publisher's final distribution check.
 Two-client synchronization and late join are outside 0.3.7 acceptance.
 
-For later versions, change `VERSION`, release notes and Steam texts, run
-`build.cmd native`, then `tools/New-WorkshopRelease.ps1 -Source <installed roots>`.
-Keep `workshop/ITEM_ID` unchanged. The upload folder stays `dist/workshop/VRV`,
+For later versions, change `VERSION`, release notes and Steam texts, then run
+`vrv_build_latest.bat` (add `full` to force the native DLLs). It rebuilds the art,
+the DLLs only when a source changed, and the upload folder. Keep `workshop/ITEM_ID` unchanged. The upload folder stays `dist/workshop/VRV`,
 the ZIP `dist/VRV.zip`, and the publisher handoff `dist/releases/VRV`.
 The builder prepares and checks the replacement in staging before archiving
 previous outputs under `dist/archive`. Versions belong inside the package;

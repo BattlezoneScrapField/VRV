@@ -8,12 +8,14 @@
 #include <set>
 #define private public
 #include "UnitOrders.h"
+#include "EditorLoad.h"
 #include "HoverAces.h"
 #include "NativeHover.h"
 #undef private
 #include "ControllerFixtureInit.h"
 #include "VrvPreferences.h"
 #include "EngineCommandInput.h"
+#include "EngineBuildProgressUi.h"
 #include "NativeOrderStream.h"
 static std::map<std::string,int> menu;
 static std::wstring output;
@@ -129,8 +131,13 @@ static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI ti
 namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
 // EditorSaveHost.h: the Save dialog and picture live in the game; this fixture has no objects or filesystem.
 namespace vrv { namespace editorsave { static void Update(bool) {} } }
+// EditorPreviewHost.h: the green brush lift is written to the running engine.
+namespace vrv { namespace editorpreview { static void Update(bool) {} } }
+// The path host has its own executable fixture; keep the production caller
+// linked here as for the other editor services.
+namespace vrv { namespace editorpath { static void Update(bool) {} static void Shutdown() {} } }
 static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the live brush's hook out
-namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } } }
+namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } static void RememberLastFolder(bool) {} static void BoostPressure(bool) {} } }
 #include "HudTuner.h"
 static int hudBegins=0,hudKey=-1,hudKeys=-1,hudOpenRequests=0; // HudTunerHost.h: what the UI tick gave the HUD layout panel
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
@@ -157,6 +164,7 @@ namespace vrv { namespace fonttool {
 static void Begin(){}static void Update(){++fontToolUpdates;}static void Release(){}
 } }
 namespace vrv { namespace extras { static void Begin() { ++extrasBegins; } static void Update() { ++extrasUpdates; } } }
+static void ClearCachedODFInfo() {}
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "orders_impl.inc"
@@ -457,8 +465,9 @@ int main(int argc,char **argv) {
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     {
-        // Ctrl+K (T-464, EditorKey.h): the editor at one press in a local game, its cheat switched only when
-        // the editor's own command alone left it shut, and switched back when even that did not open it.
+        // Ctrl+K (T-464, EditorKey.h): one press sends the game's editor command. The
+        // editor stays gated by the bzeditor cheat and VRV never switches a cheat on
+        // (T-721 correction): without cheats the command does nothing.
         using namespace vrv::editorkey;
         UnitOrders ui; menu.clear(); menu["options.entered"]=0; activeControls.clear(); consoleCommands.clear();
         memset(jetKeys,0,sizeof(jetKeys));
@@ -468,26 +477,15 @@ int main(int argc,char **argv) {
         ui.RefreshEscape();
         Check(consoleCommands.size()==1,"held down it is one press");
         jetKeys[0x11]=0; jetKeys[kVK_K]=0; activeControls.insert("|EditMenu"); ui.RefreshEscape();
-        for(int i=0;i<2*kWAIT_TICKS;++i) ui.RefreshEscape();
-        Check(consoleCommands.size()==1,"the editor opened: its cheat was on and stays as it was");
+        for(int i=0;i<40;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==1,"the editor opened: no cheat was sent");
         press();
         Check(consoleCommands.size()==2 && consoleCommands[1]=="mission.edit","Ctrl+K in the editor closes it");
         activeControls.erase("|EditMenu"); ui.RefreshEscape();
         consoleCommands.clear(); press();
-        for(int i=0;i<kWAIT_TICKS-1;++i) ui.RefreshEscape();
-        Check(consoleCommands.size()==1,"the editor gets its time to open");
-        ui.RefreshEscape();
-        Check(consoleCommands.size()==3 && consoleCommands[1]=="game.cheat bzeditor" && consoleCommands[2]=="mission.edit",
-            "still shut: the cheat was off, so it is switched on and the editor asked for again");
-        activeControls.insert("|EditMenu"); ui.RefreshEscape();
-        for(int i=0;i<2*kWAIT_TICKS;++i) ui.RefreshEscape();
-        Check(consoleCommands.size()==3,"open now: the cheat stays on for Ctrl+E");
-        activeControls.erase("|EditMenu"); consoleCommands.clear(); press();
-        for(int i=0;i<2*kWAIT_TICKS+2;++i) ui.RefreshEscape();
-        Check(consoleCommands.size()==4 && consoleCommands[3]=="game.cheat bzeditor","an editor that never opens leaves the cheat as it found it");
-        consoleCommands.clear(); press(); press();
-        Check(consoleCommands.size()==1,"a press while the last one settles is nothing");
-        for(int i=0;i<2*kWAIT_TICKS+2;++i) ui.RefreshEscape();
+        for(int i=0;i<40;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==1 && consoleCommands[0]=="mission.edit",
+            "the editor stayed shut without cheats: Ctrl+K never switches one on");
         consoleCommands.clear(); gameForeground=false; press(); gameForeground=true;
         Check(consoleCommands.empty(),"Ctrl+K typed into another window is not the editor");
         network=true; press(); network=false;
@@ -652,6 +650,7 @@ int main(int argc,char **argv) {
         // A medic's last order from Heal All, inside the handoff window.
         source.m_Heal.m_OrderTurn[2]=777;
         source.m_ImmediateBuild[0]=1;source.m_ImmediateBuild[1]=0;
+        source.m_CapFullTurn=321; // the AutoBuild cap wait's turn, HNTR
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
@@ -678,6 +677,7 @@ int main(int argc,char **argv) {
             "HNTI: a joining player runs every team's Secure Pools mode as the host does");
         Check(restored.m_Heal.m_OrderTurn[2]==777,"HNTJ: a joining player keeps each medic's handoff window as the host does");
         Check(restored.m_ImmediateBuild[0]==1&&restored.m_ImmediateBuild[1]==0,"save/join preserves independent producer AutoBuild switches");
+        Check(restored.m_CapFullTurn==321,"HNTR: a joining player continues the AutoBuild cap wait");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
         VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
         {
@@ -695,6 +695,13 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x52544E48 && restored.ApcTailFollows(),"HNTR announces the AutoBuild cap wait and preserves the APC block");
+        if(originalTag==0x52544E48) {
+            historical.resize(historical.size()-sizeof(int));
+            originalTag=0x51544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old26;Check(old26.LoadTail(false)&&cursor==bytes.size()&&old26.m_CapFullTurn==-1,
+                "HNTQ reads its original layout without taking the cap-wait turn");
+        }
         Check(originalTag==0x51544E48 && restored.ApcTailFollows(),"HNTQ announces satellite waypoint and RTS group state and preserves the APC block");
         if(originalTag==0x51544E48) {
             bytes.clear();Check(restored.TransferWaypoints(false),"measure the independently tagged satellite waypoint and group tail");
@@ -938,7 +945,7 @@ int main(int argc,char **argv) {
         global[16]=HuntTactics::DESTROY;VrvPreferences::Store(global);VrvPreferences::Load(global);
         Check(global[16]==HuntTactics::DESTROY,"Destroy persists as fourth Hunt preference");
         UnitOrders source;Prime(source);Check(source.m_HuntMode==HuntTactics::DESTROY,"fresh session reads Destroy from the profile");
-        bytes.clear();Check(source.SaveTail(false),"HNTQ saves Destroy without a layout change");
+        bytes.clear();Check(source.SaveTail(false),"HNTR saves Destroy without a layout change");
         global[16]=HuntTactics::GROUP;VrvPreferences::Store(global);
         UnitOrders restored;cursor=0;Check(restored.LoadTail(false),"HNTQ restores Destroy");Prime(restored);
         Check(restored.m_HuntMode==HuntTactics::DESTROY && menu["vrv.orders.huntmode"]==HuntTactics::DESTROY,

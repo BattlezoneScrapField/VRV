@@ -121,16 +121,23 @@ foreach ($set in $Sets) {
 	$entries = [Collections.Generic.List[object]]::new()
 	$sourceFiles = [IO.FileInfo[]]@(Get-ChildItem -LiteralPath $folder -File -Recurse:([bool]$set.Whole))
 	[Array]::Sort($sourceFiles, [Comparison[IO.FileInfo]]{ param($left, $right) [StringComparer]::OrdinalIgnoreCase.Compare($left.Name, $right.Name) })
-	foreach ($file in $sourceFiles) {
-		if ($file.Name -ceq 'silent.txt') {
-			foreach ($line in Get-Content -LiteralPath $file.FullName) {
-				if ($line -match '^#' -or -not $line) { continue }
-				$f = $line -split ' '
-				if ($f.Count -ne 7 -or $f[0] -notmatch '^[A-Za-z0-9_.-]+\.wav$') { throw "less_sound\silent.txt: bad line '$line'" }
-				$entries.Add([pscustomobject]@{ Game = $f[0]; Item = "silent $($f[1]) $($f[2]) $($f[3]) $($f[4])" })
-			}
-			continue
+	# Less Sound's silent.txt names a sound and its silence; the original WAV
+	# in the same folder is there to prove the duration, not to be copied (the
+	# DLL writes the silence). Read the list first, or a name that sorts before
+	# silent.txt would also be copied and fail the duplicate check.
+	$silent = Join-Path $folder 'silent.txt'
+	$silentNames = @{}
+	if (Test-Path -LiteralPath $silent) {
+		foreach ($line in Get-Content -LiteralPath $silent) {
+			if ($line -match '^#' -or -not $line) { continue }
+			$f = $line -split ' '
+			if ($f.Count -ne 7 -or $f[0] -notmatch '^[A-Za-z0-9_.-]+\.wav$') { throw "less_sound\silent.txt: bad line '$line'" }
+			$silentNames[$f[0]] = $true
+			$entries.Add([pscustomobject]@{ Game = $f[0]; Item = "silent $($f[1]) $($f[2]) $($f[3]) $($f[4])" })
 		}
+	}
+	foreach ($file in $sourceFiles) {
+		if ($file.Name -ceq 'silent.txt' -or $silentNames.ContainsKey($file.Name)) { continue }
 		if ($file.Name -notmatch '^[A-Za-z0-9_.-]+$') { throw "Extras source with an unexpected name: $($file.FullName)" }
 		if (-not $set.Whole -and $set.Tag -eq 'cursor') {
 			if ($file.Name -cne 'cursorHD.png') { throw "Basic Cursor: unexpected source $($file.Name)" }

@@ -23,7 +23,7 @@ Retained disassembly `evidence/deep/coverage/capture-disassembly-0x1c170d.txt` (
 
 ## What remains unknown
 
-- The global `0x129a56c` is a config pointer (also tested in `0x1c0533`, `0x1c0c81`, `0x1c1549`); this body clears it, so it acts as a destructor/reset. Whether a new config can be initialized after this call is not established.
+- The global `0x129a56c` is a config pointer (also tested in other config init pages); this body clears it, so it acts as a destructor/reset. Whether a new config can be initialized after this call is not established.
 - The global `0xb65cfa4` is a format string; its content is not restated.
 - `0xdf0844`, `0xfa0b30` are callees outside this page; their contracts are not reproduced.
 - The buffer `[ebp-0x404]` (0x404 bytes) is local; exact usage not established.

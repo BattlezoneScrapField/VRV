@@ -153,7 +153,7 @@ Direct call edges:
 | `0xfc004` | `0x32d6a8` | FUN_0110d6a8 | — |
 | `0xfc011` | `0x120ed` | FUN_00df20ed | — |
 | `0xfc01c` | `0x15749` | FUN_00df5749 | — |
-| `0xfc030` | `0xb2b8` | FID_conflict:_Tidy_deallocate | — |
+| `0xfc030` | `0xb2b8` | FID_conflict:_Tidy_deallocate | [CONTAINER-STRING16-TIDY-0xb2b8.md](CONTAINER-STRING16-TIDY-0xb2b8.md) |
 | `0xfc03e` | `0x739d3` | FUN_00e539d3 | — |
 
 Referenced strings (exact):
@@ -853,7 +853,7 @@ Direct call edges:
 | `0x11d45e` | `0x17bde` | FUN_00df7bde | — |
 | `0x11d472` | `0x17a77` | FUN_00df7a77 | — |
 | `0x11d481` | `0x120ed` | FUN_00df20ed | — |
-| `0x11d48c` | `0xb2b8` | FID_conflict:_Tidy_deallocate | — |
+| `0x11d48c` | `0xb2b8` | FID_conflict:_Tidy_deallocate | [CONTAINER-STRING16-TIDY-0xb2b8.md](CONTAINER-STRING16-TIDY-0xb2b8.md) |
 | `0x11d49d` | `0x32f57a` | FUN_0110f57a | — |
 | `0x11d4c9` | `0x17c0e` | FUN_00df7c0e | — |
 | `0x11d556` | `0x16406` | FUN_00df6406 | — |
@@ -868,8 +868,8 @@ Direct call edges:
 | `0x11d670` | `0x318847` | FUN_010f8847 | — |
 | `0x11d678` | `0x318847` | FUN_010f8847 | — |
 | `0x11d694` | `0x120ed` | FUN_00df20ed | — |
-| `0x11d69b` | `0xb2b8` | FID_conflict:_Tidy_deallocate | — |
-| `0x11d6c2` | `0xb26e` | FUN_00deb26e | — |
+| `0x11d69b` | `0xb2b8` | FID_conflict:_Tidy_deallocate | [CONTAINER-STRING16-TIDY-0xb2b8.md](CONTAINER-STRING16-TIDY-0xb2b8.md) |
+| `0x11d6c2` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |
 | `0x11d6c9` | `0x739d3` | FUN_00e539d3 | — |
 
 Referenced strings (exact):

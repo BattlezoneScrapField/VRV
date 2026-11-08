@@ -29,8 +29,8 @@ drifted copy. Do not hand-edit.
 | `0x1fdbf7` | FUN_00fddbf7 | 1,557 | 375 | 0 | 22 | 0 |
 | `0x756e0` | FUN_00e556e0 | 1,547 | 463 | 0 | 6 | 1 |
 | `0x217cd7` | FUN_00ff7cd7 | 1,535 | 363 | 4 | 10 | 1 |
-| `0xe6cb5` | FUN_00ec6cb5 | 1,522 | 530 | 59 | 6 | 21 |
 | `0x146c15` | FUN_00f26c15 | 1,520 | 347 | 0 | 4 | 4 |
+| `0x179687` | FUN_00f59687 | 1,506 | 363 | 1 | 16 | 1 |
 
 The selection follows the ledger: these are the first rows of its gap worklist, not a hand-picked sample.
 A procedure with no strings and few calls is not empty — it is code whose evidence is numeric, and the page
@@ -1252,93 +1252,6 @@ Quoted exactly as stored; they say which literals the code touches, not what it 
 - No call order, data layout or return contract beyond what the declaration-free bytes show.
 - No runtime observation: nothing here was executed or traced.
 
-## 0xe6cb5
-
-`FUN_00ec6cb5` · 1,522 bytes · VA `0xec6cb5` · 530 instructions
-
-### Census
-
-| measure | value | reading |
-|---|---|---|
-| decoded bytes | 1,522 | 0 left undecoded |
-| direct calls | 8 | 6 distinct targets inside the inventory |
-| indirect calls | 61 | targets not resolved statically |
-| conditional jumps | 14 | intra-procedure control flow |
-| direct jumps | 2 | tail jumps and blocks |
-| returns | 1 | exit points |
-| string references | 59 | 58 distinct printable strings |
-| data references | 3 | read-only/data operands that are not printable strings |
-
-| mnemonic | count |
-|---|---|
-| `push` | 189 |
-| `mov` | 159 |
-| `call` | 69 |
-| `lea` | 58 |
-| `je` | 10 |
-| `cmp` | 8 |
-| `test` | 7 |
-| `xor` | 6 |
-| `and` | 5 |
-| `pop` | 4 |
-| `jne` | 3 |
-| `jmp` | 2 |
-
-### Referenced strings
-
-Quoted exactly as stored; they say which literals the code touches, not what it does with them.
-
-| VA | string |
-|---|---|
-| `0x11876f8` | `saveState` |
-| `0x1187794` | `strafeDir` |
-| `0x118b818` | `curState` |
-| `0x118b824` | `nextState` |
-| `0x118c6c8` | `targetDir` |
-| `0x118e794` | `wpnSlot` |
-| `0x118ec2c` | `wasInTransition` |
-| `0x118ec64` | `timeOut` |
-| `0x118f034` | `himHandle` |
-| `0x118f040` | `saveHandle` |
-| `0x118f04c` | `isSubTask` |
-| `0x118f058` | `taskMsg` |
-
-The remaining 46 distinct strings are in the machine record.
-
-### Direct callees
-
-| target RVA | inventory name | bytes | call sites | target kind |
-|---|---|---|---|---|
-| `0xbee3` | FUN_00debee3 | 214 | 3 | entry |
-| `0xb37d` | FUN_00deb37d | 24 | 1 | entry |
-| `0x72e4c` | __security_check_cookie | 17 | 1 | entry |
-| `0xe3e85` | FUN_00ec3e85 | 96 | 1 | entry |
-| `0x134818` | FUN_00f14818 | 33 | 1 | entry |
-| `0x156c88` | FUN_00f36c88 | 31 | 1 | entry |
-
-### Direct callers
-
-| caller RVA | inventory name |
-|---|---|
-| `0x11942` | FUN_00df18f6 |
-| `0x11be9` | FUN_00df1bc7 |
-| `0xa7d00` | FUN_00e87c38 |
-| `0xa94be` | FUN_00e8949c |
-| `0xa9b2e` | FUN_00e89b0c |
-| `0xac447` | FUN_00e8c3e6 |
-| `0xad0e8` | FUN_00e8d033 |
-| `0xad87e` | FUN_00e8d873 |
-| `0xb21ac` | FUN_00e920a1 |
-| `0xb3165` | FUN_00e9305a |
-
-The remaining 11 callers are in the machine record.
-
-### What remains unknown
-
-- No semantic label. The name is the inventory's `FUN_` address label.
-- No call order, data layout or return contract beyond what the declaration-free bytes show.
-- No runtime observation: nothing here was executed or traced.
-
 ## 0x146c15
 
 `FUN_00f26c15` · 1,520 bytes · VA `0xf26c15` · 347 instructions
@@ -1400,6 +1313,77 @@ the page does not turn that absence into a guess.
 - No call order, data layout or return contract beyond what the declaration-free bytes show.
 - No runtime observation: nothing here was executed or traced.
 
+## 0x179687
+
+`FUN_00f59687` · 1,506 bytes · VA `0xf59687` · 363 instructions
+
+### Census
+
+| measure | value | reading |
+|---|---|---|
+| decoded bytes | 1,506 | 0 left undecoded |
+| direct calls | 42 | 16 distinct targets inside the inventory |
+| indirect calls | 0 | targets not resolved statically |
+| conditional jumps | 7 | intra-procedure control flow |
+| direct jumps | 1 | tail jumps and blocks |
+| returns | 1 | exit points |
+| string references | 1 | 1 distinct printable strings |
+| data references | 3 | read-only/data operands that are not printable strings |
+
+| mnemonic | count |
+|---|---|
+| `push` | 109 |
+| `mov` | 92 |
+| `call` | 42 |
+| `lea` | 38 |
+| `movss` | 24 |
+| `add` | 11 |
+| `movzx` | 11 |
+| `pop` | 10 |
+| `je` | 4 |
+| `xor` | 3 |
+| `cmp` | 3 |
+| `test` | 3 |
+
+### Referenced strings
+
+Quoted exactly as stored; they say which literals the code touches, not what it does with them.
+
+| VA | string |
+|---|---|
+| `0x1188870` | `sparker` |
+
+### Direct callees
+
+| target RVA | inventory name | bytes | call sites | target kind |
+|---|---|---|---|---|
+| `0x16b037` | FUN_00f4b037 | 110 | 12 | entry |
+| `0x16b0a5` | FUN_00f4b0a5 | 59 | 9 | entry |
+| `0x16aad6` | FUN_00f4aad6 | 55 | 3 | entry |
+| `0x16af97` | FUN_00f4af97 | 160 | 3 | entry |
+| `0x7458d` | memset | 6 | 2 | entry |
+| `0x16aa9f` | FUN_00f4aa9f | 55 | 2 | entry |
+| `0x16ac31` | FUN_00f4ac31 | 184 | 2 | entry |
+| `0x739be` | __EH_epilog3 | 21 | 1 | entry |
+| `0x739f5` | __EH_prolog3 | 52 | 1 | entry |
+| `0x16ace9` | FUN_00f4ace9 | 549 | 1 | entry |
+| `0x16af0e` | FUN_00f4af0e | 65 | 1 | entry |
+| `0x16af4f` | FUN_00f4af4f | 72 | 1 | entry |
+
+The remaining 4 targets are in the machine record.
+
+### Direct callers
+
+| caller RVA | inventory name |
+|---|---|
+| `0x17966f` | — |
+
+### What remains unknown
+
+- No semantic label. The name is the inventory's `FUN_` address label.
+- No call order, data layout or return contract beyond what the declaration-free bytes show.
+- No runtime observation: nothing here was executed or traced.
+
 ## What this page does not claim
 
 - A string table is not a purpose. `texture = %s` appearing in a procedure does not prove a renderer path.
@@ -1411,6 +1395,6 @@ the page does not turn that absence into a guess.
 
 ## Invariants
 
-- selection: `0x93ec0`, `0x125fa9`, `0x1bf74c`, `0x234d00`, `0x8e040`, `0x22b648`, `0x895d0`, `0x140282`, `0x89c10`, `0x19c7d5`, `0x231f2`, `0x43a02`, `0x18b06c`, `0x3006f0`, `0x20946b`, `0x1fdbf7`, `0x756e0`, `0x217cd7`, `0xe6cb5`, `0x146c15`
-- total bytes covered: 31,457
+- selection: `0x93ec0`, `0x125fa9`, `0x1bf74c`, `0x234d00`, `0x8e040`, `0x22b648`, `0x895d0`, `0x140282`, `0x89c10`, `0x19c7d5`, `0x231f2`, `0x43a02`, `0x18b06c`, `0x3006f0`, `0x20946b`, `0x1fdbf7`, `0x756e0`, `0x217cd7`, `0x146c15`, `0x179687`
+- total bytes covered: 31,441
 - every count is reproduced from the capture by `tools/gap_top.py`; the verifier refuses a page that drops a row

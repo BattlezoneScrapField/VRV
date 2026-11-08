@@ -1,6 +1,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -30,6 +32,10 @@ static void IFace_SetInteger(const char* name, int value) { startVars[name] = va
 static std::string VarString(const char*, int) { return "TEST-SEED"; }
 static void VrvLog(const char*, ...) {}
 static void AddToMessagesBox(const char*) {}
+// The real handoff asks whether the introductory game was played (T-699);
+// this fixture only exercises the SDK writes, with the intro already done.
+static bool IntroPlayed() { return true; }
+static std::filesystem::path IntroMarker() { return std::filesystem::path(L"TEST-intro.txt"); }
 #include "PlayNowStart.inc"
 static void ConsoleStart(const Roll& r)
 {

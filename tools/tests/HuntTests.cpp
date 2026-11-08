@@ -141,12 +141,12 @@ static void DestroyScenarios(UnitDefense &defense) {
     for(Handle h:squad) direct=direct && world[h].cmd==CMD_ATTACK && world[h].who==base;
     Check(direct,"Destroy immediately attacks the distant enemy base with every light and heavy craft");
     nativeOrders.clear(); repairAvailable=true;fieldMedic=squad[0];homeSlot=Add(1,"CLASS_RECYCLER",-1000,0);
-    for(Handle h:squad) {world[h].health=0.01f;world[h].ammo=0;}
+    for(Handle h:squad) {world[h].health=0.01f;world[h].ammo=1.0f;}
     finiteWall=true;
     for(int turn=10;turn<=300;turn+=10) hunt.Execute(turn,10,defense,true);
     direct=nativeOrders.empty();
     for(Handle h:squad) direct=direct && world[h].cmd==CMD_ATTACK && world[h].who==base && MemberOf(hunt,h).repairSpot==0;
-    Check(direct,"Destroy keeps native base Attack through terrain, empty ammo, low health and stalled ticks without flank or resupply orders");
+    Check(direct,"Destroy keeps native base Attack through terrain, low health and stalled ticks without flank or repair orders");
     bytes.clear();Check(hunt.Save(),"Destroy cohort saves in the existing HGT4 layout");const auto saved=bytes;
     HuntTactics restored;cursor=0;Check(restored.Load() && cursor==bytes.size() && restored.Size()==512 && restored.m_Groups[0].mode==3,
         "save/join restores Destroy and every cohort member");
@@ -154,6 +154,12 @@ static void DestroyScenarios(UnitDefense &defense) {
     restored.Execute(310,10,defense,true);Check(nativeOrders.empty(),"restored Destroy keeps the same native orders without staging");
     world[squad[0]].cmd=CMD_STOP;restored.Execute(320,10,defense,true);
     Check(!restored.HasJob(squad[0]) && restored.Size()==511,"manual Stop cancels only its own Destroy member");
+    fieldMedic=0;world[squad[1]].ammo=0.0f;restored.Execute(325,10,defense,true);
+    Check(world[squad[1]].cmd==CMD_GET_REPAIR && MemberOf(restored,squad[1]).repairSpot!=0,
+        "Destroy breaks off combat to reload when ammo is empty instead of attacking with nothing");
+    world[squad[1]].ammo=1.0f;restored.Execute(328,10,defense,true);
+    Check(world[squad[1]].cmd==CMD_ATTACK && world[squad[1]].who==base && MemberOf(restored,squad[1]).repairSpot==0,
+        "reloaded Destroy member resumes base Attack");
     Check(hunt.Start(1,{squad[1]},4,330,10,defense,25)==0,"mode4 remains invalid");
 
     Reset();hunt.Init();
@@ -540,6 +546,11 @@ int main() {
         fieldMedic=Add(1,"CLASS_SERVICE",620,600);homeSlot=Add(1,"CLASS_RECYCLER",-600,-600);
         world[light].ammo=0;hunt.Start(1,{light},HuntTactics::GROUP,0,10,defense,10,&medics);
         Check(MemberOf(hunt,light).repairDepot==2,"light hunters retain their existing empty-ammo route");
+        Reset();hunt.Init();
+        const Handle stranded=Add(1,"CLASS_WINGMAN",0,0);Add(2,"CLASS_WINGMAN",120,0);
+        world[stranded].ammo=0;hunt.Start(1,{stranded},HuntTactics::CHAOS,0,10,defense,10);
+        Check(world[stranded].cmd==CMD_STOP && hunt.HasJob(stranded),
+            "empty-ammo hunter with no pod, bay or home base stops instead of attacking with nothing");
     }
     for(int mode:{HuntTactics::GROUP,HuntTactics::ADAPTIVE}) {
         Reset();hunt.Init();cliffX=100;

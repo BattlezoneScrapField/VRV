@@ -29,6 +29,9 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#include "EditorPools.h"
+#include "EditorSoundLoop.h"
+#include "EditorProjects.h"
 #include "EditorSave.h"
 #include "EditorSaveHost.h"
 #include "EditorBrushHost.h"
@@ -56,6 +59,21 @@ const char *const kCLEAR_PRESS = "vrv.editor.clear.press";
 const char *const kVARS_WINDOW = "VrvEditorSaveVars";
 const char *const kSAVE_WINDOW = "VrvEditorMapSave";
 const char *const kCLEAR_WINDOW = "VrvEditorClear";
+// T-719: the saved maps' list and its rows.
+const char *const kPROJECTS_WINDOW = "VrvEditorProjects";
+const char *const kPROJECTS_PRESS = "vrv.editor.projects.press";
+const char *const kPROJECTS_REFRESH = "vrv.editor.projects.refresh";
+// T-718: 1 Final (a strategy map), 0 Editing (a sandbox kept editable).
+const char *const kFINAL = "vrv.editor.save.final";
+// T-715: a pool object made from the tile the Texture page has selected.
+const char *const kPOOL_PRESS = "vrv.editor.pool.press";
+const wchar_t *const kPOOL_FOLDER = L"VRV Generated";
+// T-716: the invisible sound-loop spawner made for this map.
+const char *const kSND_PRESS = "vrv.editor.snd.press";
+const char *const kSND_FILE = "vrv.editor.snd.file";
+const char *const kSND_INTERVAL = "vrv.editor.snd.interval";
+const char *const kSND_VOLUME = "vrv.editor.snd.volume";
+const char *const kSND_RANGE = "vrv.editor.snd.range";
 
 std::string ReadFile(const fs::path &path, size_t limit = 256U * 1024U)
 {
@@ -111,6 +129,105 @@ void Say(const std::string &line)
 }
 int GetInt(const char *name) { return IFace_GetInteger(name); }
 void SetInt(const char *name, int value) { IFace_SetInteger(name, value); }
+
+// T-715: the running map's .trn: a file the editor saved in this session is
+// not in the game's file list (LoadFile cannot see it), so the newest under
+// addon is read from disk first, as a saved project is.
+std::string ReadMapFile(const char *file)
+{
+	const std::string name = Base(file);
+	if(name.empty()) return std::string();
+	const std::string newest = vrv::mapcreator::NewestInAddon(name + ".trn").string();
+	if(!newest.empty())
+	{
+		const std::string bytes = ReadFile(fs::path(newest));
+		if(!bytes.empty()) return bytes;
+	}
+	size_t count = 0;
+	const std::string trn = name + ".trn";
+	LoadFile(trn.c_str(), nullptr, count);
+	if(!count || count > 1024U * 1024U) return std::string();
+	std::string bytes(count, '\0');
+	if(!LoadFile(trn.c_str(), &bytes[0], count)) return std::string();
+	bytes.resize(count);
+	return bytes;
+}
+
+// T-715: write Pool_<texture>.odf for the Texture page's selected tile into
+// the player's own VRV resources, where the game reads its extra ODFs from.
+void MakePool()
+{
+	const int slot = IFace_GetInteger("editor.texture.index");
+	const char *trn = GetMapTRNFilename();
+	const std::string world = ReadMapFile(trn);
+	if(world.empty()) { Say("The map's .trn could not be read."); VrvLog("Editor pool: %s unreadable", trn ? trn : "(no trn)"); return; }
+	const std::string texture = vrv::editorpools::TileTexture(world, slot);
+	if(texture.empty()) { Say("The Texture page's tile has no texture in this map."); VrvLog("Editor pool: tile %d has no TileTexture", slot); return; }
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) { Say("No player profile."); return; }
+	const fs::path folder = fs::path(profile) / L"addon" / kPOOL_FOLDER;
+	std::error_code error;
+	fs::create_directories(folder, error);
+	const std::string name = vrv::editorpools::Name(texture);
+	const fs::path out = folder / (std::wstring(name.begin(), name.end()) + L".odf");
+	if(!WriteFile(out, vrv::editorpools::Odf(texture, Base(GetMissionFilename())))) { Say("The pool could not be written."); VrvLog("Editor pool: %ls failed", out.c_str()); return; }
+	Say("Pool made: " + name);
+	VrvLog("Editor pool: tile %d = %s -> %ls", slot, texture.c_str(), out.c_str());
+}
+
+// T-716: SoundLoop_<map>_<sound>.odf and the pulse it spawns, in the same
+// player folder: the editor's own object list shows them from the next start.
+void MakeSoundLoop()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) { Say("No player profile."); return; }
+	std::string sound = GetText(kSND_FILE);
+	if(sound.empty()) { Say("Name a sound file first."); return; }
+	if(sound.size() < 4 || _stricmp(sound.c_str() + sound.size() - 4, ".wav")) sound += ".wav";
+	const std::string map = Base(GetMissionFilename());
+	const int interval = GetInt(kSND_INTERVAL), volume = GetInt(kSND_VOLUME), range = GetInt(kSND_RANGE);
+	const std::string name = vrv::editorsoundloop::Name(map, sound);
+	const fs::path folder = fs::path(profile) / L"addon" / kPOOL_FOLDER;
+	std::error_code error;
+	fs::create_directories(folder, error);
+	const fs::path out = folder / (std::wstring(name.begin(), name.end()) + L".odf");
+	if(!WriteFile(out, vrv::editorsoundloop::Odf(map, sound, interval, volume, range))) { Say("The sound loop could not be written."); VrvLog("Editor sound loop: %ls failed", out.c_str()); return; }
+	WriteFile(folder / L"vrv_sndpulse.odf", vrv::editorsoundloop::PulseOdf());
+	Say("Sound loop made: " + name);
+	VrvLog("Editor sound loop: %s, interval %d s, volume %d, range %d -> %ls", sound.c_str(), interval, volume, range, out.c_str());
+}
+
+// T-719: every .bzn under the profile's addon folder, newest first, one per
+// row of the Project list; a row's Load runs the editor's own load command.
+std::vector<vrv::editorprojects::Project> &Projects()
+{
+	static std::vector<vrv::editorprojects::Project> list;
+	return list;
+}
+
+void RefreshProjects(const std::wstring &profile)
+{
+	Projects() = profile.empty() ? std::vector<vrv::editorprojects::Project>() : vrv::editorprojects::Scan((fs::path(profile) / L"addon").wstring());
+	for(int i = 0; i < vrv::editorprojects::kROWS; ++i)
+	{
+		char name[32];
+		std::snprintf(name, sizeof(name), "vrv.editor.projects.row%d", i + 1);
+		SetText(name, i < static_cast<int>(Projects().size()) ? vrv::editorprojects::Narrow(Projects()[i].label) : std::string());
+	}
+	VrvLog("Editor projects: %u saved maps under addon", static_cast<unsigned>(Projects().size()));
+}
+
+void LoadProject(int row)
+{
+	const std::vector<vrv::editorprojects::Project> &list = Projects();
+	if(row < 1 || row > static_cast<int>(list.size())) { Say("That project is not in the list."); return; }
+	const fs::path file(list[row - 1].file);
+	if(!vrv::editorbrush::SetDialogFolder(file.parent_path().wstring())) VrvLog("Editor projects: the load dialog's folder was not set");
+	const std::string command = vrv::editorprojects::LoadCommand(list[row - 1].file);
+	VrvLog("Editor projects: loading %ls: %s", file.c_str(), command.c_str());
+	Say("Loading " + vrv::editorprojects::Narrow(file.stem().wstring()) + "...");
+	IFace_ConsoleCmd(command.c_str(), false);
+}
 
 // The running map's saved details: the .inf/.des beside its newest saved
 // .ter under addon (the editor writes there), or nothing for a map not saved
@@ -279,7 +396,7 @@ struct Preview
 	Vector camera, direction;
 	bool cameraOn = false;
 	unsigned char *image = nullptr;
-	int farPlane = 0; // not "far": a Windows macro (CLAUDE.md)
+	float farPlane = 0.0f; // not "far": a Windows macro (CLAUDE.md)
 	float zoom = 0.0f;
 	bool farSet = false, zoomSet = false;
 	std::string statusAtEnd;
@@ -297,7 +414,7 @@ const char *const kWINDOWS[] = {
 	"EditMenu", "EditSaveGame", "EditHeight", "EditColor", "EditTexture", "EditWater", "EditEnviron", "EditObject",
 	"EditPath", "EditFog", "EditSky", "EditStars", "EditRain", "EditCamera", "EditVisRange",
 	"VrvEditorTabs", "VrvEditorSun", "VrvEditorAir", "VrvEditorWeather", "VrvEditorMirror", "VrvEditorShape",
-	"VrvEditorSave", "VrvEditorMapSave", "VrvEditorKeys", "VrvEditorKeysList", "VrvEditorClear", "VrvEditorLive"
+	"VrvEditorSave", "VrvEditorMapSave", "VrvEditorKeys", "VrvEditorKeysList", "VrvEditorClear", "VrvEditorLive", "VrvEditorProjects"
 };
 
 void HideWindows(Preview &p)
@@ -320,18 +437,39 @@ void ShowWindows(Preview &p)
 	p.active.clear();
 }
 
-fs::path ScreenshotFolder() { return fs::path(vrv::profile::Folder()) / L"screenshots"; }
-
+// The game's screenshot command has no published folder; a profile game has
+// written it under the profile and sometimes under the main My Games folder.
+// Both are watched, and both are made if they are missing (the command does
+// not create one itself).
+std::vector<fs::path> ScreenshotFolders()
+{
+	std::vector<fs::path> folders;
+	const fs::path profile = vrv::profile::Folder();
+	if(profile.empty()) return folders;
+	folders.push_back(profile / L"screenshots");
+	if(profile.has_parent_path()) folders.push_back(profile.parent_path() / L"screenshots");
+	return folders;
+}
+bool ImageName(const std::string &name)
+{
+	const std::string lower = Lower(name);
+	for(const char *ext : { ".png", ".bmp", ".jpg", ".jpeg" })
+		if(lower.size() > strlen(ext) && lower.compare(lower.size() - strlen(ext), strlen(ext), ext) == 0) return true;
+	return false;
+}
 void MarkScreenshots(Preview &p)
 {
 	p.before.clear();
 	std::error_code error;
-	for(fs::directory_iterator it(ScreenshotFolder(), error), end; !error && it != end; it.increment(error))
+	for(const fs::path &folder : ScreenshotFolders())
 	{
-		if(!it->is_regular_file(error)) continue;
-		std::string name = it->path().filename().string();
-		const std::string lower = Lower(name);
-		if(lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".png") == 0) p.before.insert(name);
+		fs::create_directories(folder, error);
+		error.clear();
+		for(fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+		{
+			if(!it->is_regular_file(error) || !ImageName(it->path().filename().string())) continue;
+			p.before.insert(it->path().string());
+		}
 	}
 }
 fs::path NewScreenshot(Preview &p)
@@ -339,16 +477,17 @@ fs::path NewScreenshot(Preview &p)
 	fs::path newest;
 	fs::file_time_type when{};
 	std::error_code error;
-	for(fs::directory_iterator it(ScreenshotFolder(), error), end; !error && it != end; it.increment(error))
+	for(const fs::path &folder : ScreenshotFolders())
 	{
-		if(!it->is_regular_file(error)) continue;
-		const std::string name = it->path().filename().string();
-		const std::string lower = Lower(name);
-		if(lower.size() <= 4 || lower.compare(lower.size() - 4, 4, ".png") != 0) continue;
-		if(p.before.find(name) != p.before.end()) continue;
-		const fs::file_time_type at = it->last_write_time(error);
-		if(error) { error.clear(); continue; }
-		if(newest.empty() || at > when) { newest = it->path(); when = at; }
+		for(fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+		{
+			if(!it->is_regular_file(error) || !ImageName(it->path().filename().string())) continue;
+			const std::string key = it->path().string();
+			if(p.before.find(key) != p.before.end()) continue;
+			const fs::file_time_type at = it->last_write_time(error);
+			if(error) { error.clear(); continue; }
+			if(newest.empty() || at > when) { newest = it->path(); when = at; }
+		}
 	}
 	return newest;
 }
@@ -461,7 +600,7 @@ void Restore(Preview &p)
 		if(p.farSet && vrv::messages::Readable(p.image + 0x5fc298, 4))
 		{
 			unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
-			if(camera && vrv::messages::Readable(camera + 0x3c4, 4)) *reinterpret_cast<int *>(camera + 0x3c4) = p.farPlane;
+			if(camera && vrv::messages::Readable(camera + 0x3c4, 4)) *reinterpret_cast<float *>(camera + 0x3c4) = p.farPlane;
 		}
 		if(p.zoomSet && vrv::messages::Readable(p.image + 0xa87b970, 4)) *reinterpret_cast<float *>(p.image + 0xa87b970) = p.zoom;
 	}
@@ -471,6 +610,7 @@ void Restore(Preview &p)
 		IFace_ConsoleCmd("sky.load vrv_editor_preview");
 		CameraFinish();
 		p.cameraOn = false;
+		p.image = nullptr;
 		const std::wstring profile = vrv::profile::Folder();
 		if(!profile.empty())
 		{
@@ -506,8 +646,8 @@ void Begin(const fs::path &bzn, const std::string &stem)
 		unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
 		if(camera && vrv::messages::Readable(camera + 0x3c4, 4))
 		{
-			p.farPlane = *reinterpret_cast<int *>(camera + 0x3c4);
-			*reinterpret_cast<int *>(camera + 0x3c4) = 20000;
+			p.farPlane = *reinterpret_cast<float *>(camera + 0x3c4);
+			*reinterpret_cast<float *>(camera + 0x3c4) = 20000.0f;
 			p.farSet = true;
 		}
 	}
@@ -544,23 +684,45 @@ void WritePicture(Preview &p, const std::vector<unsigned char> &rgba, int w, int
 
 // One UI tick of the picture. Space is the game's "skip this cutscene": with
 // a camera up it makes the game run without drawing (T-571), so the picture
-// gives way instead.
+// gives way instead. Only a held Space counts: the low bit of
+// GetAsyncKeyState would still be set by the Space pressed in the Save
+// dialog, and that must not cancel the picture.
 void Tick()
 {
 	Preview &p = Shot();
 	if(!p.stage) return;
-	if(GetAsyncKeyState(VK_SPACE) != 0) { Restore(p); Say("Picture skipped (Space)."); return; }
+	if(GetAsyncKeyState(VK_SPACE) & 0x8000) { Restore(p); Say("Picture skipped (Space)."); return; }
 	const float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
 	const float side = (std::max)(std::fabs(maxX - minX), std::fabs(maxZ - minZ));
 	const float middleX = (minX + maxX) * 0.5f, middleZ = (minZ + maxZ) * 0.5f;
 	const float ground = TerrainFindFloor(middleX, middleZ);
-	const float height = (side > 1.0f ? side : 2048.0f) * 1.10f + 100.0f;
+	// The frame is a centred square of the 16:9 view. Its vertical field of
+	// view is the camera's own (0x3dc is tan(fov/2), 0.5625 here); at that
+	// angle the height that makes the map fill the square is half the map
+	// divided by it. 3 % keeps the edge off the cut. A 1024 m map lands near
+	// the owner's own 1000 m; a 2048 m map needs about 1.9 km.
+	float tanHalf = 0.5625f;
+	if(p.image && vrv::messages::Readable(p.image + 0x5fc298, 4))
+	{
+		unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
+		if(camera && vrv::messages::Readable(camera + 0x3dc, 4))
+		{
+			const float own = *reinterpret_cast<float *>(camera + 0x3dc);
+			if(own > 0.15f && own < 2.0f) tanHalf = own;
+		}
+	}
+	const float height = (side > 1.0f ? side : 2048.0f) * 0.5f / tanHalf * 1.03f + 8.0f;
 	if(!p.cameraOn)
 	{
 		CameraReady();
 		p.cameraOn = true;
 	}
-	SetCameraPosition(Vector(middleX, ground + height, middleZ), Vector(0.0001f, -1.0f, 0.0001f));
+	// No x and z together: that would turn the map 45 degrees on the screen.
+	// A hair of z keeps the view vector off the world up without yawing it.
+	SetCameraPosition(Vector(middleX, ground + height, middleZ), Vector(0.0f, -1.0f, 0.0001f));
+	// CameraReady/SetCameraPosition poll Space and can latch the engine's
+	// "no render, no logic" cutscene skip; the preview must always draw.
+	if(p.image && vrv::messages::Readable(p.image + 0x483dd6, 1)) *reinterpret_cast<unsigned char *>(p.image + 0x483dd6) = 0;
 	++p.ticks;
 	if(p.stage == 1)
 	{
@@ -636,11 +798,29 @@ void Save(const std::string &name, const std::string &description, const std::st
 	info.description = description;
 	info.author = author;
 	Collect(info);
+	// T-718: Final is the finished map: the .bzn names Strategy02.dll and the
+	// .inf carries the strategy races and [NetVars]. Editing keeps the map a
+	// Map Creator sandbox (Instant.dll), so it loads and can be edited again
+	// with nothing spawned; switching a Final map back to Editing puts the
+	// sandbox DLL back. The owner's maps were saved with no switch at all.
+	const bool final = GetInt(kFINAL) != 0;
+	bool projected = false;
+	std::string bznBytes = ReadFile(bzn, 64U * 1024U * 1024U);
+	if(!bznBytes.empty())
+	{
+		bool changed = false;
+		bznBytes = final ? vrv::mapcreator::EditorStrategyBzn(bznBytes, changed) : vrv::mapcreator::EditingBzn(bznBytes, changed);
+		if(changed && !WriteFile(bzn, bznBytes)) { Say("The map's DLL could not be changed."); VrvLog("Editor save: %ls projection failed", bzn.c_str()); return; }
+		projected = final && changed;
+	}
 	fs::path infPath = bzn;
 	infPath.replace_extension(L".inf");
 	std::string old = ReadFile(infPath);
 	if(old.empty()) old = vrv::mapcreator::MissionInf();
-	if(!WriteFile(infPath, InfText(old, name, stem + ".des", stem))) VrvLog("Editor save: %ls failed", infPath.c_str());
+	const bool strategy = projected || old.empty() || vrv::mapcreator::Sandbox(old);
+	const std::string base = final ? (strategy ? vrv::mapcreator::StrategyInf(name) : old) : vrv::mapcreator::SandboxInf(name);
+	if(!WriteFile(infPath, InfText(base, name, stem + ".des", stem, !final || !strategy))) VrvLog("Editor save: %ls failed", infPath.c_str());
+	VrvLog("Editor save: %s saved as %s%s", stem.c_str(), final ? "Final" : "Editing", projected ? " (Strategy02.dll)" : "");
 	fs::path desPath = bzn;
 	desPath.replace_extension(L".des");
 	if(!WriteFile(desPath, WriteDes(info))) VrvLog("Editor save: %ls failed", desPath.c_str());
@@ -649,7 +829,7 @@ void Save(const std::string &name, const std::string &description, const std::st
 	Push(info);
 	char line[128];
 	StatsLine(info, line, sizeof(line));
-	Say("Saved " + stem + ". " + line + ".");
+	Say("Saved " + stem + (final ? " (Final). " : " (Editing). ") + line + ".");
 	VrvLog("Editor save: %s saved (%s); %s", stem.c_str(), bzn.string().c_str(), line);
 	Begin(bzn, stem);
 }
@@ -659,9 +839,13 @@ void Save(const std::string &name, const std::string &description, const std::st
 void Update(bool editorOpen)
 {
 	Preview &p = Shot();
+	// The picture hides the editor's windows and calls CameraReady: from the
+	// next tick the editor is not "open", but the picture must keep running.
+	// Without this the first UI tick after Save restored everything and no
+	// screenshot was ever taken (seen in VRV.log: "picture ... begins" only).
+	if(p.stage) { Tick(); return; }
 	if(!editorOpen)
 	{
-		if(p.stage) Restore(p);
 		if(State().loaded)
 		{
 			State().loaded = false;
@@ -670,8 +854,10 @@ void Update(bool editorOpen)
 		return;
 	}
 	// The editor's enter file makes these once an editor visit; until it has,
-	// reading one would end the game.
-	if(!IFace_IsActive(kVARS_WINDOW)) return;
+	// reading one would end the game. The marker window is not in
+	// vrv_editor_env.cfg any more, so the Save page or its dialog being up is
+	// what says the variables exist (T-718: Save did nothing at all).
+	if(!IFace_IsActive("VrvEditorSave") && !IFace_IsActive(kSAVE_WINDOW) && !IFace_IsActive(kCLEAR_WINDOW)) return;
 	const char *mission = GetMissionFilename();
 	const char *trn = GetMapTRNFilename();
 	const std::string key = std::string(mission ? mission : "") + "|" + std::string(trn ? trn : "");
@@ -702,6 +888,36 @@ void Update(bool editorOpen)
 		SetInt(kCLEAR_PRESS, 0);
 		ClearObjects();
 	}
+	if(GetInt(kPOOL_PRESS) != 0)
+	{
+		SetInt(kPOOL_PRESS, 0);
+		MakePool();
+	}
+	if(GetInt(kSND_PRESS) != 0)
+	{
+		SetInt(kSND_PRESS, 0);
+		MakeSoundLoop();
+	}
+	// T-719: the Project list shows the newest maps under addon; a row's Load
+	// runs the editor's own game.load with that file, so no dialog is needed.
+	if(IFace_IsActive(kPROJECTS_WINDOW))
+	{
+		static int ticks = 0;
+		++ticks;
+		if(GetInt(kPROJECTS_REFRESH) != 0 || ticks == 1 || ticks >= 80)
+		{
+			SetInt(kPROJECTS_REFRESH, 0);
+			ticks = 0;
+			RefreshProjects(vrv::profile::Folder());
+		}
+		const int press = GetInt(kPROJECTS_PRESS);
+		if(press != 0)
+		{
+			SetInt(kPROJECTS_PRESS, 0);
+			LoadProject(press);
+		}
+	}
+	else if(GetInt(kPROJECTS_PRESS) != 0) SetInt(kPROJECTS_PRESS, 0);
 	Tick();
 }
 

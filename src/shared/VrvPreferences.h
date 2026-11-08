@@ -28,7 +28,7 @@ namespace VrvPreferences
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
 	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73,
-	SECURE_NAV = 74, COUNT = 78 };
+	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, COUNT = 80 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -130,7 +130,11 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.secureturretnav", 0, 1, 0 },
 	{ "vrv.orders.secureturretnavpriority", 0, 1, 0 }, // 0 far first, 1 near first
 	{ "vrv.orders.secureunitnav", 0, 1, 0 },
-	{ "vrv.orders.secureunitnavpriority", 0, 1, 0 }
+	{ "vrv.orders.secureunitnavpriority", 0, 1, 0 },
+	{ "vrv.lod", 0, 1, 1 }, // T-705: the game draws VRV's LOD models while this is On
+	// T-704: seconds the AutoBuild cap waits with the scrap full before it
+	// spends it; 0 builds at once, as before.
+	{ "vrv.orders.builddelay", 0, 60, 0 }
 };
 // Presentation only: retain the two legacy flags in profiles, saves and MPI.
 // The UI exposes one choice: Off=0, Far first=1, Near first=2. Its last
@@ -281,6 +285,14 @@ inline void KeyName(int Key, char *Name, size_t Size)
 	}
 	if(n == 0) { sprintf_s(Name, Size, "KEY%d", Key); return; }
 	Name[n] = '\0';
+}
+// T-705: whether the game may draw VRV's LOD models. The LOD lines are put
+// into the ODFs at the start of a mission, so the value is read from the
+// profile itself: the mission's variables carry it only later.
+inline bool LodModels()
+{
+	int values[COUNT];
+	return Load(values) ? (values[LOD] != 0) : true;
 }
 inline bool MenuSetting(int i)
 {

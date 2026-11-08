@@ -102,7 +102,10 @@ int main(int argc,char** argv) {
             Check(out.find("Cmd(\"original.}\");")!=out.npos);
             Check(out.find("script.vrv.escape.enter")!=out.npos);
             Check(out.find("Exec(\"vrv_escape_heal.cfg\");")!=out.npos);
+            Check(out.find("Exec(\"vrv_escape_graphic.cfg\");")!=out.npos);
             Check(out.find("FadeIn(\"|VrvEscapeAces\");")!=out.npos);
+            // The LOD models switch is shown by the UI timer (UnitOrders::RefreshEscape).
+            Check(out.find("|VrvEscapeGraphic")==out.npos);
             Check(out.find("FadeIn(\"|VrvEscapeNetwork\");")!=out.npos == network);
             if(network) {
                 const auto start=out.find("OnEvent(\"Game\")");
@@ -163,6 +166,8 @@ int main(int argc,char** argv) {
             Check(list(2).find("ebrecy")!=out.npos && list(2).find("evtank")==out.npos);
             Check(list(4).find("apammo")!=out.npos);
             Check(list(3).find("// VRV")==out.npos && list(5).find("// VRV")==out.npos);
+            Check(out.find("VrvPoolButton")!=out.npos && out.find("Cmd(\"vrv.editor.pool.press 1\")")!=out.npos);
+            Check(out.find("VrvPoolButton")>out.find("\"ObjectList5\""));
             Check(ProjectEditorObjects(out,items)==out);
             Reject([&]{ProjectEditorObjects(object1,"3|evtank|Hadean_Tank\n");});
             Reject([&]{ProjectEditorObjects(object1,"1|../evtank|Hadean_Tank\n");});

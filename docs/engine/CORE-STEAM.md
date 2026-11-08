@@ -475,7 +475,7 @@ Direct call edges:
 | `0x20ba80` | `0x1201c` | basic_string<char,std::char_traits<char>,std::allocator<char>_> | — |
 | `0x20ba8b` | `0x120ed` | FUN_00df20ed | — |
 | `0x20ba96` | `0x120ed` | FUN_00df20ed | — |
-| `0x20baa1` | `0xb2b8` | FID_conflict:_Tidy_deallocate | — |
+| `0x20baa1` | `0xb2b8` | FID_conflict:_Tidy_deallocate | [CONTAINER-STRING16-TIDY-0xb2b8.md](CONTAINER-STRING16-TIDY-0xb2b8.md) |
 | `0x20baac` | `0x25c82` | FUN_00e05c82 | — |
 | `0x20bac6` | `0x72e4c` | __security_check_cookie | — |
 

@@ -9,13 +9,13 @@ Retained disassembly `evidence/deep/coverage/capture-disassembly-0x1c104e.txt` (
 
 ## Contract
 
-**Hash dispatch.** `0xfa1070`–`0xfa1085` pushes global `0x129a520` and `[ebp+0xc]`, calls `[0x1133908]` (string hash/compare). If non-zero (match), jumps to `0xfa10ea` (skip).
+**Hash dispatch.** `0xfa1070`–`0xfa1084` pushes global `0x129a520` and `[ebp+0xc]`, calls `[0x1133908]` (string hash/compare). If non-zero (match), jumps to `0xfa10ea` (skip).
 
-**Match path.** `0xfa1088`–`0xfa1093`: pushes `[ebp+0x10]`, `ecx=0x16097b0`, calls `0xfa18b3` (sub-parser). Sets byte `0x129a11f = 1`.
+**Match path.** `0xfa1088`–`0xfa108e`: pushes `[ebp+0x10]`, `ecx=0x16097b0`, calls `0xfa18b3` (sub-parser). Sets byte `0x129a11f = 1`.
 
 **Mismatch path — two formats.** `0xfa109a`–`0xfa10de` tests `[ebp+0x1c]` (sub-selector):
-- If zero: `0xfa10a4`–`0xfa10bc` pushes `[ebp+0xc]`, `[ebp+0x10]`, global `0xb65d130`, local buffer `[ebp-0x40c]`, calls `0xdf0844`. Sets stack marker `0xff0080ff` at `[esp]`.
-- If non-zero: `0xfa10bf`–`0xfa10dd` pushes `[ebp-0x410]`, `[ebp+0x1c]`, `[ebp+0x10]`, global `0xb65d134`, local buffer `[ebp-0x40c]`, calls `0xdf0844`. Sets stack marker `0xffff` at `[esp]`.
+- If zero: `0xfa10a4`–`0xfa10bd` pushes `[ebp+0xc]`, `[ebp+0x10]`, global `0xb65d130`, local buffer `[ebp-0x40c]`, calls `0xdf0844`. Sets stack marker `0xff0080ff` at `[esp]`.
+- If non-zero: `0xfa10bf`–`0xfa10de` pushes `[ebp-0x410]`, `[ebp+0x1c]`, `[ebp+0x10]`, global `0xb65d134`, local buffer `[ebp-0x40c]`, calls `0xdf0844`. Sets stack marker `0xffff` at `[esp]`.
 
 **Shared formatter.** `0xfa10de`–`0xfa10e9`: loads buffer into `ecx`, calls `0xfa0b30`, pops `ecx`.
 

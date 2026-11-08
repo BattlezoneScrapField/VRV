@@ -66,6 +66,9 @@ $lines.Add("Bind(`"+ctrl Space`", `"options.instant.bool31 1;control.command.act
 # Global digit bindings consume mode_select before the engine can select a
 # squad member. Route tactical orders only through PressCommand events below.
 $lines.Add('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");')
+# T-698: the generated file replaces the game's own key file, so it must keep
+# Jump bound. Without this line Controls showed Jump as empty in a new profile.
+$lines.Add('BindDiscrete("jump", "E");')
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $out = Join-Path $OutDir "bzgame_keys.cfg"
@@ -113,6 +116,10 @@ if ($nativePanel) {
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29' },
 		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23' })) {
 		$trigger = "script.vrv.tactical.key$($row.Key)"
+		# T-707: the satellite icon of the VSR Experimental build marks the
+		# recycler's slot 4, as the Satellite view row there wears it.
+		$iconRow = ''
+		if ($row.Key -eq 4) { $iconRow = "`t`t`tCreateControl(`"Icon`", `"STATIC`") { Pos(2, 0); Size(14, 14); Image(`"vrv_bzcsat64.dds`", 0, 0, 64, 64); ColorGroup(`"GROUPICON`"); }" }
 		# A button never handles Button::Press itself: every control in this
 		# game raises that event upward with NotifyParent and the parent's
 		# OnEvent runs. The native rows and the escape pages both work that
@@ -131,6 +138,7 @@ CreateControl("VrvCommand$($row.Key)$($row.Suffix)", "STATIC")
 		{
 			CreateControl("BG1", "CommandPanelItemBG1") {}
 			CreateControl("BG2", "CommandPanelItemBG2") {}
+$iconRow
 			CreateControl("Text", "CommandPanelItemText") { Text("$($row.Text)"); }
 		}
 	}

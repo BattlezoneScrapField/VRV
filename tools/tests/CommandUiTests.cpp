@@ -16,6 +16,8 @@
 #include "EngineCommandInput.h"
 #include "CommandMarker.h"
 #include "EngineCommandCaption.h"
+#include "EngineBuildProgress.h"
+#include "EngineBuildProgressUi.h"
 #undef private
 #include "ControllerFixtureInit.h"
 #include "EngineOrderStream.h"
@@ -47,6 +49,7 @@ static Handle aimed;
 static std::vector<Handle> followed;
 static Handle existingDefense;
 static const int kPLAYER_PRIORITY = 0;
+static const int kNEW_UNIT_START_SECONDS = 10; // the starting-force window, as UnitOrders.cpp
 static void Check(bool Pass, const char *What)
 {
 	++checks;
@@ -118,14 +121,17 @@ enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFE
 	CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_RESCUE, CMD_RECYCLE, CMD_STOP, CMD_SCAVENGE,
 	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE };
 static Handle GetCurrentWho(Handle h) {return ObjectFor(h).who?HandleFor(ObjectFor(h).who):0;}
-static float enemyShot=1,forcedWhere=0;
+static float enemyShot=1,forcedWhere=0,fixtureAmmo=1.0f;
 static int reactiveAttacks=0;
 static float GetLastEnemyShot(Handle) {return enemyShot;}
+static float GetMaxAmmo(Handle) {return 1.0f;}
+static float GetAmmo(Handle) {return fixtureAmmo;}
 static Handle GetWhoShotMe(Handle) {return HandleFor(1);}
 static Vector GetCurrentCommandWhere(Handle) {return Vector(forcedWhere,0,0);}
 static void GetPosition(Handle,Vector& p) {p=Vector();}
 static void Attack(Handle,Handle,int) {++reactiveAttacks;}
 bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
+Handle HealAll::FieldMedic(Handle) const {return 0;}
 static void SetCommand(Handle h, int command, int priority) {
 	if(command==CMD_DEPLOY) {Check(priority==0,"AutoDeploy uses manual priority");deployOrders.push_back(h);ObjectFor(h).command=command;return;}
 	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
@@ -190,6 +196,7 @@ static bool PodODF(Handle h,char *out,size_t size) {if(!h || !podAvailable)retur
 static void TellOwner(Handle,const char *) {++pods;}
 void UnitOrders::FlushOptions() {}
 void UnitOrders::ShowBuildNames() {}
+void UnitOrders::UpdateBuildProgress() {}
 void UnitOrders::StackIntoSameGroup(Handle) {}
 bool UnitOrders::NeedScrapKeeper(int,Handle,int) const { return false; }
 bool HuntTactics::HasJob(Handle) const {return false;}
@@ -201,6 +208,22 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
 namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; } } }
+// The panel role helpers live outside the sliced functions, so the fixture
+// repeats them exactly as UnitOrders.cpp defines them (T-711).
+static int PanelRole(Handle h)
+{
+	if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h)) return 0;
+	const char *cls=ObjectFor(h).cls;
+	if(IsFighterClass(cls)) return 3;
+	if(IsTurretCraft(h)) return 11;
+	if(!strcmp(cls,"CLASS_SERVICE")||!strcmp(cls,"CLASS_SERVICEH")) return 16;
+	if(!strcmp(cls,"CLASS_SCAVENGER")||!strcmp(cls,"CLASS_SCAVENGERH")) return 32;
+	if(!strcmp(cls,"CLASS_RECYCLER")) return 4;
+	if(vrv::recycler::Vehicle(h)) return 128;
+	if(!strcmp(cls,"CLASS_APC")) return 64;
+	return 0;
+}
+static unsigned HuntRoleBit(int Role) { return Role==3?1u:Role==11?2u:Role==16?4u:Role==32?8u:16u; }
 #include "mpi_ui_impl.inc"
 #include "native_commands_impl.inc"
 void UnitOrders::ApplyWaypointNetPacket(int, const vrv::satrts::WaypointPlanner::NetPacket &) {}
@@ -242,7 +265,10 @@ int main()
 			objects={{1,"CLASS_WINGMAN",true,true,false,slot-1},{2,"CLASS_WINGMAN",true}};
 			markerUi.UpdateCommandPanel();
 			Check(vrv::marker::selectedSlot==slot,"own selected member publishes its exact F-slot in IA and MPI");
+			const int uiLocalReads=localTeamReads,uiSelectionReads=selectionReads;
 			objects[0].selected=false;markerUi.UpdateCommandPanel(false);
+			Check(localTeamReads==uiLocalReads && selectionReads==uiSelectionReads,
+				"simulation refresh cannot sample local producer selection for the progress fill");
 			Check(vrv::marker::selectedSlot==slot,"simulation refresh leaves local marker selection intact");
 			markerUi.UpdateCommandPanel();
 			Check(vrv::marker::selectedSlot==0,"foreign selection cannot retain a stale number");
@@ -442,6 +468,19 @@ int main()
 	CheckRows(ui, 3, "sole MPI host exposes combat Hunt, Defend and Secure Pools");
 	ui.PanelKey(6, 10); ui.PanelKey(7, 10); ui.PanelKey(8, 10);
 	Check(hunted == 514 && defended == 2 && securedUnits == 3, "sole-host combat rows execute their real handlers");
+	// A nav beacon (a production building) can share the selection with combat
+	// craft in play; it must not wipe their rows or refuse their order (T-711).
+	objects.push_back({1, "CLASS_NAVBEACON", true});
+	CheckRows(ui, 3, "a selected nav beacon does not hide the combat rows");
+	{
+		const int oldDefended = defended;
+		ui.PanelKey(7, 10);
+		Check(defended == oldDefended + 1, "7 defends the combat craft despite the selected nav beacon");
+		objects[0].cls = "CLASS_NAVBEACON";
+		CheckRows(ui, 0, "a nav beacon alone exposes no tactical rows");
+		objects[0].cls = "CLASS_WINGMAN";
+	}
+	objects.pop_back();
 	for(const auto &role : std::vector<std::pair<const char*,int>>{{"CLASS_TURRETTANK",11},
 		{"CLASS_SERVICE",16},{"CLASS_SERVICEH",16},{"CLASS_SCAVENGER",32},{"CLASS_SCAVENGERH",32},{"CLASS_APC",64}})
 	{
@@ -590,6 +629,8 @@ int main()
 	radio.m_Type[0].wav[UnitRadio::R_USER1][0] = '\0';
 	Check(strcmp(radio.Wav(unit, radio.ReportFor(unit, CMD_UPGRADE, 2)), "other.wav") == 0,
 		"constructor without a build voice retains the existing fallback");
+	Check(radio.ReportFor(unit, CMD_SCAVENGE, 0) == UnitRadio::R_GO,
+		"scavenger Scavenge reports as Go (Yes sir) per original game");
 	// The shared simulation path uses an explicit snapshot, even when the
 	// local player is another team and nothing is locally selected.
 	objects.clear();
@@ -715,7 +756,7 @@ int main()
 		"mixed combat/turret selection retains native navigation submenu slot6");
 	row2="Go To Nav";world=0;distinctWorldHandles=false;
 	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
-	existingDefense=2;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+	existingDefense=2;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitStarting[0]=false;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
 	const size_t beforeAuto=roleOrders.size();ui.StartNewUnits(10);
 	Check(roleOrders.size()==beforeAuto&&ui.m_NumNewUnits==0,"new-unit automation cannot overwrite a turret's already accepted Defend job");
 	ui.StartRoleOrder(1,{2},8);
@@ -726,7 +767,7 @@ int main()
 	for(int job : jobs)
 	{
 		objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
-		ui.m_NewTurrets=job;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+		ui.m_NewTurrets=job;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitStarting[0]=false;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
 		const int beforeDefend=defended,beforeSecure=securedTurrets;const size_t beforeHunt=roleOrders.size();
 		ui.StartNewUnits(10);
 		Check(ui.m_NumNewUnits==0,"a new turret leaves the queue once it has its job");
@@ -736,7 +777,7 @@ int main()
 	}
 	ui.m_NewTurrets=UnitOrders::NEW_TURRET_DEFEND;ui.m_Tail.settings.NewUnits=UnitOrders::NEW_OFF;
 	objects={{1,"CLASS_WINGMAN",false},{1,"CLASS_TURRETTANK",false}};
-	ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;
+	ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitStarting[0]=false;ui.m_NewUnitTurn[0]=0;
 	{ const int before=defended;const size_t beforeHunt=roleOrders.size();ui.StartNewUnits(10);
 	  Check(defended==before&&roleOrders.size()==beforeHunt,"new units Off leaves a new turret as the game made it"); }
 	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;
@@ -750,20 +791,22 @@ int main()
 			rules.values[3]=UnitOrders::NEW_SECURE;rules.values[15]=UnitDefense::SECURE_MID;rules.values[8]=70;
 			objects={{team,"CLASS_WINGMAN",false,true,true},{team,cls,false}};
 			ui.m_NewTurrets=UnitOrders::NEW_TURRET_DEFEND;ui.m_SecureMode=UnitDefense::SECURE_SIDE;
-			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
+			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitStarting[0]=false;ui.m_NewUnitTurn[0]=0;ui.m_TurnCounter=1000;
 			const int before=securedUnits,oldDefend=defended;const size_t oldHunt=roleOrders.size();
 			ui.StartNewUnits(10);
 			Check(securedUnits==before+1 && secureTeam==team && secureMode==UnitDefense::SECURE_MID &&
 				defended==oldDefend && roleOrders.size()==oldHunt && ui.m_NumNewUnits==0,
 				"new combat Secure Pools dispatches once with its owning-team settings, including artillery and remote teams");
-			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;objects[1].command=CMD_ATTACK;
+			ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=CMD_GO;ui.m_NewUnitStarting[0]=false;objects[1].command=CMD_ATTACK;
 			ui.StartNewUnits(10);
 			Check(securedUnits==before+1,"a manual command keeps a new combat craft out of automatic Secure Pools");
 			objects[1].command=CMD_NONE;ui.m_NumNewUnits=0;ui.m_TurnCounter=0;
 			ui.QueueStartingUnit(2,cls);
-			Check(ui.m_NumNewUnits==1,"Secure Pools includes an idle starting combat craft exactly once");
+			Check(ui.m_NumNewUnits==1,"the starting queue takes an idle starting combat craft exactly once");
+			const int oldStartDefend=defended;
 			ui.m_TurnCounter=100;ui.StartNewUnits(10);
-			Check(securedUnits==before+2 && ui.m_NumNewUnits==0,"starting combat craft enter the same owning-team Secure Pools controller");
+			Check(defended==oldStartDefend+1 && securedUnits==before+1 && ui.m_NumNewUnits==0,
+				"a starting combat craft takes Defend first, not Secure Pools, whatever the new-units setting");
 		}
 		vrv::orders::teamRules=previousRules;
 	}

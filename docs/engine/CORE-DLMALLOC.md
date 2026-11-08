@@ -294,7 +294,7 @@ Referenced strings (exact):
 
 - `e:\bigboat\bz2\source\core\system\dlmalloc.cpp` at `0x11fc334`
 
-#### `0x33250b` — malloc_entry (1,899 bytes)
+#### `0x33250b` — release_chunk (1,899 bytes)
 
 Inventory name `FUN_0111250b`; body SHA-256 `ea6be4e792e2242f4810a8d1d8fae0b4bbaff492b6d27900e23e8d00202d9d30`;
 545 decoded instructions over 1,899 bytes;
@@ -302,10 +302,18 @@ Inventory name `FUN_0111250b`; body SHA-256 `ea6be4e792e2242f4810a8d1d8fae0b4bba
 
 Direct callers: `0x18e5f` (inside `0x18e55`), `0x20224` (inside `0x20214`), `0x202cb` (inside `0x202bb`), `0x404c5` (inside `0x404aa`), `0x40683` (inside `0x40550`), `0x40746` (inside `0x40550`), `0x408b0` (inside `0x40890`), `0x522d9` (inside `0x522be`), `0x52359` (inside `0x5233e`), `0x53650` (inside `0x53640`), `0x53680` (inside `0x53670`), `0x536f0` (inside `0x536e0`), `0x53720` (inside `0x53710`), `0x53750` (inside `0x53740`), `0x53780` (inside `0x53770`), `0x537b0` (inside `0x537a0`), `0x537e0` (inside `0x537d0`), `0x53883` (inside `0x53870`), `0x538d3` (inside `0x538c0`), `0x53923` (inside `0x53910`), `0x53973` (inside `0x53960`), `0x539c3` (inside `0x539b0`), `0x53a13` (inside `0x53a00`), `0x53a63` (inside `0x53a50`), `0x53ab3` (inside `0x53aa0`), `0x54280` (inside `0x54260`), `0x57c58` (inside `0x57c30`), `0x58220` (inside `0x581f0`), `0x58380` (inside `0x58350`), `0x58520` (inside `0x58500`), `0x585a0` (inside `0x58580`), `0x58600` (inside `0x585e0`), `0x58660` (inside `0x58640`), `0xfc9f8` (inside `0xfc76a`), `0x15c9df` (inside `0x15c933`), `0x1874d0` (inside `0x187429`), `0x1edb8e` (inside `0x1edb6c`), `0x1edbac` (inside `0x1edb6c`), `0x1edbe2` (inside `0x1edbd5`), `0x1eebda` (inside `0x1eeb8e`), `0x1f1fde` (inside `0x1f1fcb`), `0x20f1ca`, `0x21a510` (inside `0x21a459`), `0x21df55` (inside `0x21df48`), `0x27a6ac` (inside `0x27a565`), `0x27f0bd` (inside `0x27ef90`), `0x27f180` (inside `0x27ef90`), `0x27f636` (inside `0x27f2a0`), `0x2b8185` (inside `0x2b8160`), `0x2b9853` (inside `0x2b9760`), `0x2b9880` (inside `0x2b9760`), `0x2df265` (inside `0x2df230`), `0x2df29d` (inside `0x2df230`), `0x2ecdd5` (inside `0x2ecce0`), `0x2ed130` (inside `0x2ecce0`), `0x2ed172` (inside `0x2ecce0`), `0x2ed23d` (inside `0x2ecce0`), `0x2ed27d` (inside `0x2ecce0`), `0x2ef55d` (inside `0x2ef520`), `0x2ef63a` (inside `0x2ef520`), `0x2ef671` (inside `0x2ef520`), `0x2ef6a8` (inside `0x2ef520`), `0x2ef6df` (inside `0x2ef520`), `0x2ef716` (inside `0x2ef520`), `0x2ef74d` (inside `0x2ef520`), `0x2ef784` (inside `0x2ef520`), `0x2ef7bb` (inside `0x2ef520`), `0x2ef7f2` (inside `0x2ef520`), `0x2ef829` (inside `0x2ef520`), `0x2ef860` (inside `0x2ef520`), `0x2ef897` (inside `0x2ef520`), `0x2ef8ce` (inside `0x2ef520`), `0x2f0cb3` (inside `0x2f0c60`), `0x2f14a6` (inside `0x2f1370`), `0x2f14d3` (inside `0x2f1370`), `0x2f1500` (inside `0x2f1370`), `0x2f152d` (inside `0x2f1370`), `0x2f155a` (inside `0x2f1370`), `0x2f1587` (inside `0x2f1370`), `0x2f15de` (inside `0x2f1370`), `0x2f1648` (inside `0x2f1610`), `0x2f1dbd` (inside `0x2f1db0`), `0x2f1dea` (inside `0x2f1db0`), `0x2f1e17` (inside `0x2f1db0`), `0x2f1e44` (inside `0x2f1db0`), `0x2f1e71` (inside `0x2f1db0`), `0x2f9047` (inside `0x2f9040`), `0x2fa704` (inside `0x2fa5d0`), `0x2fa78e` (inside `0x2fa5d0`), `0x2fafed` (inside `0x2fad50`), `0x2fb11b` (inside `0x2fad50`), `0x32c4d7` (inside `0x32c4c0`), `0x32c4eb` (inside `0x32c4c0`), `0x32c5b8` (inside `0x32c5a8`), `0x32c844` (inside `0x32c7d5`), `0x32ddd0` (inside `0x32ddbc`), `0x32ddf2` (inside `0x32ddbc`), `0x32e47b` (inside `0x32e451`), `0x3324ff` (inside `0x332439`).
 
-The largest body and the main entry: 1,899 bytes calling `0x33201f` and `0x33104d`, with
-`0x34` and `0x38` at the top of its frame.
-Many callers outside the file are recorded (`0x18e55`, `0x20214`, `0x202bb`), so this is the
-allocation entry the engine calls most.
+Chunk-release entry, not allocation: the existing allocation pointer arrives in ECX.
+Null ECX reaches the epilogue without accessing allocator state; otherwise the header is ECX-8
+(`lea esi, [ecx - 8]`), its size is masked by `0xfffffff8`, and the flags select the path.
+Conditional previous and following free-chunk coalescing updates boundary tags; small bins and
+tree bins are unlinked or relinked, with separate top/designated-chunk paths.
+The conditional mapped-region path calls VirtualQuery through `0x11331c0`, checks base/allocation
+base, state `0x1000` and region span, then attempts VirtualFree through `0x113308c` with
+`0x8000`, zero size and the region base. Query or release failure bypasses successful-release
+accounting; ordinary chunk release does not necessarily return pages to the OS.
+Conditional lock acquisition/release depends on flag bit 2 at `0xb6d79ec`; `0x33201f` is the wait
+helper. Calls to `0x33104d` and `0x331181` remain conditional. Caller count is static reach, not purpose.
+No useful return-value contract or upstream ABI/version is established from this capture.
 
 Direct call edges:
 

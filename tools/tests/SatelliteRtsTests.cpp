@@ -465,6 +465,28 @@ void TestWaypointQueueFormationPatrolStallAndNetCodec() {
     ASSERT_TRUE(!wp.HasActiveQueue(201));
     ASSERT_TRUE(wp.HasActiveQueue(202));
 
+    // T-708: a craft that stays idle did not take the order (deploying, held
+    // by an AI process, a refused target). The leg is sent again rather than
+    // dropped half a second after the click, twice, and only then given up.
+    {
+        WaypointPlanner idleWp;
+        const int idleUnit = 501;
+        Vec3 idlePos = { 0.0f, 0.0f, 0.0f };
+        ASSERT_TRUE(idleWp.EnqueueGroup(&idleUnit, &idlePos, 1, 1, WP_MOVE, { 100.0f, 0.0f, 0.0f }, 0, true) == 1);
+        auto idleQuery = [&](int, int) -> WaypointPlanner::UnitRuntimeQuery {
+            WaypointPlanner::UnitRuntimeQuery q{};
+            q.alive = true; q.team = 1; q.currentCmd = 0; q.pos = idlePos;
+            return q;
+        };
+        WaypointDispatch idleDisp[4] = {};
+        ASSERT_TRUE(idleWp.StepAll(10, 20, idleQuery, idleDisp, 4) == 1 && idleDisp[0].op == WP_EXEC_GOTO_POS);
+        ASSERT_TRUE(idleWp.StepAll(20, 20, idleQuery, idleDisp, 4) == 0); // retry one, not dropped
+        ASSERT_TRUE(idleWp.StepAll(21, 20, idleQuery, idleDisp, 4) == 1 && idleDisp[0].op == WP_EXEC_GOTO_POS);
+        ASSERT_TRUE(idleWp.StepAll(31, 20, idleQuery, idleDisp, 4) == 0); // retry two
+        ASSERT_TRUE(idleWp.StepAll(32, 20, idleQuery, idleDisp, 4) == 1 && idleDisp[0].op == WP_EXEC_GOTO_POS);
+        ASSERT_TRUE(idleWp.StepAll(42, 20, idleQuery, idleDisp, 4) == 0 && !idleWp.HasActiveQueue(idleUnit));
+    }
+
     // 2. Cyclic Patrol loop (first click is point one):
     WaypointPlanner patrolWp;
     const int scout = 301;

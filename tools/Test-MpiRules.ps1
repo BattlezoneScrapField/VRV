@@ -97,7 +97,7 @@ Assert ($pickup.Contains('if(tier[i] < bestTier)')) 'Pickup must drop lower heal
 $panelMethod = [regex]::Match($orders, '(?s)void UnitOrders::UpdateCommandPanel\(.*?\n\}').Value
 Assert (-not $panelMethod.Contains('IFace_SetString(')) 'Custom rows must not fight native caption updates.'
 Assert ($panelMethod.Contains('if(IFace_IsActive(names[i]) == show)')) 'Stable controls must not be reactivated; stale activity must still be reconciled.'
-Assert ($panelMethod.Contains('else if(IsClass(cls, "CLASS_RECYCLER")) role = 4;')) 'Sole-host Recycler must expose the Auto Pod row.'
+Assert ($panelMethod.Contains('const int role = PanelRole(h);') -and $orders.Contains('if(IsClass(cls, "CLASS_RECYCLER")) return 4;')) 'Sole-host Recycler must expose the Auto Pod row.'
 $escapeMethod = [regex]::Match($orders, '(?s)bool UnitOrders::EscapeCommand\(.*?\n\}').Value
 Assert ($escapeMethod.Contains('PodToggleRequest() = true;') -and $escapeMethod.Contains('vrv::input::QueuedKeys() & vrv::input::KEY9')) 'MPI key 9 must hand the Auto Pod request to simulation without duplicating the same native press.'
 $clearMethod = [regex]::Match($orders, '(?s)void UnitOrders::ClearTacticalInput\(.*?\r?\n\}').Value

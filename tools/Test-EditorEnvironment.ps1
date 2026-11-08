@@ -44,8 +44,22 @@ $strings = @([regex]::Match($terrain, 'kSTATUS_VARS\[2\] = \{ "([^"]+)", "([^"]+
 	[regex]::Match($terrain, 'kLIVE_VAR = "([^"]+)"').Groups[1].Value
 Assert (@($strings | Where-Object { $_ -like 'vrv.editor.*' }).Count -eq 4) "EditorTerrain.h names 4 text lines ($($strings -join ', '))."
 # The Save dialog's own lines and presses (EditorSaveHost.cpp).
-$saveStrings = 'vrv.editor.save.name', 'vrv.editor.save.desc', 'vrv.editor.save.author', 'vrv.editor.save.stats', 'vrv.editor.save.status'
+$saveStrings = @('vrv.editor.save.name', 'vrv.editor.save.desc', 'vrv.editor.save.author', 'vrv.editor.save.stats', 'vrv.editor.save.status')
 $savePresses = @('vrv.editor.save.press', 'vrv.editor.clear.press')
+$extraRanges = @{
+	'vrv.editor.save.final' = @(0, 1)
+	'vrv.editor.pool.press' = @(0, 1)
+	'editor.texture.index' = @(0, 63)
+	'vrv.editor.snd.interval' = @(1, 600)
+	'vrv.editor.snd.volume' = @(0, 100)
+	'vrv.editor.snd.range' = @(1, 2000)
+	'vrv.editor.snd.press' = @(0, 1)
+	'vrv.editor.projects.press' = @(0, 10)
+	'vrv.editor.projects.refresh' = @(0, 1)
+}
+foreach ($k in $extraRanges.Keys) { Assert (-not $ranges.ContainsKey($k)) "$k is an extra editor variable."; $ranges[$k] = $extraRanges[$k] }
+$extraStrings = @('vrv.editor.snd.file') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" })
+$saveStrings += $extraStrings
 
 # Made in the cfg, in range, and nothing else made.
 foreach ($v in $savePresses) { Assert (-not $ranges.ContainsKey($v)) "$v is the Save dialog's own press."; $ranges[$v] = @(0, 1) }
@@ -60,7 +74,7 @@ foreach ($m in [regex]::Matches($cfg, 'CreateInteger\("([^"]+)", (-?\d+)\);\s*Se
 	$made[$v] = 1
 }
 foreach ($v in $ranges.Keys) { Assert $made.ContainsKey($v) "the cfg makes $v." }
-$texts = [regex]::Matches($cfg, 'CreateString\("([^"]+)", ""\);')
+$texts = [regex]::Matches($cfg, 'CreateString\("([^"]+)", "[^"]*"\);')
 Assert ($texts.Count -eq $strings.Count + $saveStrings.Count) "the cfg makes $($strings.Count + $saveStrings.Count) text lines ($($texts.Count))."
 foreach ($m in $texts) {
 	$v = $m.Groups[1].Value

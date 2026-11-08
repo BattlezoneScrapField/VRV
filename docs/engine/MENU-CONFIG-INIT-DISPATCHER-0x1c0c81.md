@@ -13,14 +13,14 @@ Retained disassembly `evidence/deep/coverage/capture-disassembly-0x1c0c81.txt` (
 
 **Buffer clear.** `0xfa0ca7`–`0xfa0cb1` clears 8 dwords at `0x129a520` (32 bytes) via `rep stosd`.
 
-**Config source check.** `0xfa0cb3`–`0xfa0cc4` reads `0x1263584`; if null, `eax=0`. Else reads `[eax+0x18]`. Compares against `0xa293faeb`; if equal, clears `al` and jumps to exit (returning 0).
+**Config source check.** `0xfa0cb3`–`0xfa0cc5` reads `0x1263584`; if null, `eax=0`. Else reads `[eax+0x18]`. Compares against `0xa293faeb`; if equal, clears `al` and jumps to exit (returning 0).
 
-**Localization parse.** `0xfa0cd3`–`0xfa0cf7` pushes `0x123d8c0`, `0x123d77c`, `[ebp-0x804]`, `0x123d960`, `0xb65cf10`, calls `0xe03dfb` (localization lookup). Then `0xfa0cf8`–`0xfa0d07` calls shared formatter `0xfa0b30` with the result.
+**Localization parse.** `0xfa0cd3`–`0xfa0cf8` pushes `0x123d8c0`, `0x123d77c`, `[ebp-0x804]`, `0x123d960`, `0xb65cf10`, calls `0xe03dfb` (localization lookup). Then `0xfa0cf8`–`0xfa0d07` calls shared formatter `0xfa0b30` with the result.
 
-**String normalization.** `0xfa0d08`–`0xfa0d80`:
+**String normalization.** `0xfa0d08`–`0xfa0d8a`:
 - `0xfa0d08`: calls `0xe029d5` on `0x16097b0` (mission-state array base).
-- `0xfa0d13`–`0xfa0d2e`: computes `strlen` of `0x123d940` into `ecx`, if `< 2` fills with `0x20` via `0x1133958` and `0x11a0588`.
-- `0xfa0d45`–`0xfa0d58`: computes `strlen` of `0x123d8e0` into `ecx`, calls `0xe3c553` (normalizer), clears `0x123d8f4`, if `ecx < 3` fills with `0x20` similarly.
+- `0xfa0d13`–`0xfa0d27`: computes `strlen` of `0x123d940` into `ecx`, if `< 2` fills with `0x20` via `0x1133958` and `0x11a0588`.
+- `0xfa0d45`–`0xfa0d5b`: computes `strlen` of `0x123d8e0` into `ecx`, calls `0xe3c553` (normalizer), clears `0x123d8f4`, if `ecx < 3` fills with `0x20` similarly.
 
 **Character filter loop.** `0xfa0d81`–`0xfa0e1a`: sets up a jump table at `[ebp-0x818..-0x80c]` pointing to `0xfa170d`, `0xfa1549`, `0xfa14fc`. Iterates `0x123d8e0` string (loop at `0xfa0dae`–`0xfa0e1a`): for each char, allows `a-z` (`0x61`–`0x7a`), `|` (`0x7c`), `^` (`0x5e`), `[` (`0x5b`), `]` (`0x5d`), `{` (`0x7b`), `}` (`0x7d`), `-` (`0x2d`), digits `0-9` (`0x30`–`0x39`); others replaced with `_` (`0x5f`). Writes filtered result to `0x123d940`.
 

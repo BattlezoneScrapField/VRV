@@ -94,11 +94,14 @@ $relativePaths = @(
 	'Data/Config/Escape/vrv_escape_keys.cfg',
 	'Data/Config/Escape/vrv_escape_crosshair.cfg',
 	'Data/Config/Escape/vrv_escape_extras.cfg',
+	'Data/Config/Escape/vrv_escape_graphic.cfg',
 	'Data/Config/Escape/vrv_hud_tuner.cfg',
 	# VRV-authored references to installed native icons; no texture payloads.
 	'Data/Config/vrv_killfeed_icons.txt',
 	# The radar styles' rims (New-RadarRims.ps1 from vacuum34's own Grey Radar
 	# and BZ1 Radar, radar/SOURCES.md).
+	# T-707: the VSR Experimental build's satellite icon (bzcsat.svg), 64 x 64.
+	'Data/vrv_bzcsat64.dds',
 	'Data/Radar/vrv_radar_grey.dds',
 	'Data/Radar/vrv_radar_bz1.dds',
 	'Data/Radar/vrv_radar_gold.dds',
@@ -122,6 +125,7 @@ $relativePaths = @(
 	'Data/Weapons/vrv_gbmbmort.odf', # editor-only Bomber-Mortar test weapon
 	'Data/Weapons/vrv_bmbmort.odf',
 	'Data/Weapons/vrv_apbmbmort.odf',
+	'Data/Weapons/atstab_c.odf',
 	'Data/Config/ibarmo.odf',
 	'Data/Config/LocalPrefs.ini',
 	'Data/Config/Shell/vrv_shell_options.cfg',
@@ -148,6 +152,7 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_playnow_roll.cfg',
 	'Data/Config/Shell/vrv_mpinow_roll.cfg',
 	'Data/Config/Editor/bzeditor_enter.cfg',
+	'Data/Config/Editor/bzeditor_path.cfg',
 	'Data/Config/Editor/vrv_editor_keys.cfg',
 	'Data/Config/Editor/vrv_editor_env.cfg',
 	'Data/Config/Editor/bzeditor_exit.cfg',

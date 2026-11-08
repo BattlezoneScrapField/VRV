@@ -1088,6 +1088,7 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
 	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
+	@{ Var = "vrv.orders.builddelay"; Min = 0; Max = 60; Default = 0 } # seconds the cap waits with the scrap full
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 2 } # new turrets: Secure Pools by default
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
@@ -1294,17 +1295,17 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "NewOff" 5 100 65 "Off" $v[3].Var 2 $null
 	& $button "NewDefend" 85 100 65 "Defend" $v[3].Var 0 $null
 	& $button "NewHunt" 165 100 65 "Hunt" $v[3].Var 1 $null
-	& $button "NewSecure" 245 100 65 "Secure Pools" $v[3].Var 3 $null
+	& $button "NewSecure" 245 100 80 "Secure Pools" $v[3].Var 3 $null
 	W '`t`tCreateControl("DefendDepthTitle", "STATIC") { Position(350, 84); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Next turret Defend Deepness: %d%%"); UseVar("vrv.orders.defenddeepness"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("DefendDepthSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 99); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.defenddeepness"); }'.Replace('`t',"`t")
 	# New turrets: the page has no free row, so the choice shares the note's
 	# line: its label ends the note, its buttons stand in the right column
 	# between the Deepness slider and Auto Target.
-	W '`t`tCreateControl("NewNote", "STATIC") { Position(0, 113); Size(285, 8); Font("TINY"); JustifyText("LEFT"); Text("Off: no auto jobs. Otherwise scavs Find Pool; trucks Heal All."); Style("TRANSPARENT"); }'.Replace('`t',"`t")
-	W '`t`tCreateControl("NewTurretsLabel", "STATIC") { Position(290, 113); Size(60, 8); Font("TINY"); JustifyText("LEFT"); Text("New turrets:"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
-	& $button "NewTurretsDefend" 355 115 65 "Defend" "vrv.orders.newturrets" 0 $null
-	& $button "NewTurretsPools" 435 115 65 "Defend Pools" "vrv.orders.newturrets" 1 $null
-	& $button "NewTurretsSecure" 515 115 65 "Secure Pools" "vrv.orders.newturrets" 2 $null
+	W '`t`tCreateControl("NewNote", "STATIC") { Position(0, 113); Size(280, 8); Font("TINY"); JustifyText("LEFT"); Text("Off: no auto jobs. Scavs Find Pool; trucks Heal All."); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("NewTurretsLabel", "STATIC") { Position(285, 113); Size(65, 8); Font("TINY"); JustifyText("LEFT"); Text("New turrets:"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	& $button "NewTurretsDefend" 355 115 60 "Defend" "vrv.orders.newturrets" 0 $null
+	& $button "NewTurretsPools" 420 115 80 "Defend Pools" "vrv.orders.newturrets" 1 $null
+	& $button "NewTurretsSecure" 505 115 80 "Secure Pools" "vrv.orders.newturrets" 2 $null
 	W "`t`tCreateControl(`"StackTitle`", `"STATIC`")"
 	W "`t`t{"
 	W "`t`t`tPosition(0, 126);"
@@ -1351,10 +1352,10 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "HuntDestroy" 595 272 65 "Destroy" "vrv.orders.huntmode" 3 $null
 	foreach ($hint in @(
 		@{ Name = "HuntTitle"; X = 350; Y = 256; Width = 310; Font = "Small"; Justify = "LEFT"; Text = "Hunt (6): tactics for new Hunt orders" },
-		@{ Name = "HuntChaosNote"; X = 349; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Circle + intercept" },
-		@{ Name = "HuntGroupNote"; X = 429; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Stay in formation" },
+		@{ Name = "HuntChaosNote"; X = 349; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Circle / cut" },
+		@{ Name = "HuntGroupNote"; X = 429; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Formation" },
 		@{ Name = "HuntAdaptiveNote"; X = 509; Y = 286; Width = 85; Font = "TINY"; Justify = "CENTER"; Text = "Flank + heavy" },
-		@{ Name = "HuntDestroyNote"; X = 589; Y = 286; Width = 71; Font = "TINY"; Justify = "CENTER"; Text = "Rush enemy base" }
+		@{ Name = "HuntDestroyNote"; X = 589; Y = 286; Width = 71; Font = "TINY"; Justify = "CENTER"; Text = "Rush base" }
 	)) {
 		W "`t`tCreateControl(`"$($hint.Name)`", `"STATIC`")"
 		W "`t`t{"
@@ -1379,7 +1380,8 @@ function Write-EscapeOrders([string]$Path) {
 			& $label "Build$($r.Name)Name$n" ($x - 5) ($r.Y + 12) 60 "options.instant.string$($BuildNameStrings[$r.Name][$n - 1])"
 		}
 	}
-	& $title "BuildNote" 251 "Each row keeps its unit choice; enabled producers alternate." $null 'TINY'
+	& $title "BuildNote" 246 "AutoBuild at cap waits %d s (0 = at once):" 'vrv.orders.builddelay'
+	W '`t`tCreateControl("BuildDelaySlider", "SLIDER") { ColorGroup("LISTBOX"); Position(5, 259); Size(225, 4); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.builddelay"); }'.Replace('`t',"`t")
 	& $button "BackToPlay" 5 272 65 "<< Back" $null 0 "BackToPlay"
 	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
 	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
@@ -1433,15 +1435,22 @@ $HealOptions = @(
 	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 }
 )
 
+# The LOD models switch (Esc > Graphic Options, Write-EscapeGraphic): VRV's
+# own setting, read from the profile when a mission's LOD lines are made
+# (VrvPreferences::LodModels, WorkshopBootstrap PrepareLods).
+$LodOptions = @(
+	@{ Var = "vrv.lod"; Min = 0; Max = 1; Default = 1 }
+)
+
 function Write-HealVars([string]$Path) {
 	$script:out = [System.Text.StringBuilder]::new()
-	W "// VRV: the variables of the Heal All page of the in-game Esc menu."
+	W "// VRV: the variables of VRV's pages of the in-game Esc menu."
 	W "// Run by the mission DLL at the start of every mission and by vrv_escape_heal.cfg."
 	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
 	W "//"
 	W "ConfigureVarSys()"
 	W "{"
-	foreach ($o in @($HealOptions) + @($OrderOptions)) {
+	foreach ($o in @($HealOptions) + @($OrderOptions) + @($LodOptions)) {
 		W "`tCreateInteger(`"$($o.Var)`", $($o.Default));"
 		W "`tSetIntegerRange(`"$($o.Var)`", $($o.Min), $($o.Max));"
 	}
@@ -1994,6 +2003,7 @@ $Hotkeys = @(
 	@{ Section = 'Map editor'; Keys = @(
 		@{ Key = 'Ctrl+K'; Text = 'Map editor open / close (switches the editor''s cheat on when it is off)'; Where = 'Local Games' },
 		@{ Key = 'Alt+K'; Text = 'In the editor: the list of its own hotkeys (brush size, shape, mode, tools, view)'; Where = 'Editor' },
+		@{ Key = 'Ctrl+Z'; Text = 'Undo path edit in Paths; other editor tools keep native undo'; Where = 'Editor' },
 		@{ Key = 'Wheel'; Text = 'In the editor: zoom in and out'; Where = 'Editor' }) }
 )
 # The page, as tall as VRV Orders: a row a key (Small) with what it does
@@ -2043,7 +2053,7 @@ function Write-EscapeKeys([string]$Path) {
 			& $cell "Key$row" 5 $y 100 "Small" $k.Key
 			& $cell "What$row" 110 $y 465 "TINY" $k.Text
 			& $cell "Where$row" 580 $y 80 "TINY" $k.Where
-			$y += 13
+			$y += 12
 		}
 		$y += 4
 	}
@@ -2248,6 +2258,42 @@ foreach ($n in 2..14) {
 	Write-TeamsPage "bzshell_instant_xo_VRVffa$n.cfg" $n
 }
 
+# --------------------------------------------------------------------------
+# The LOD models switch on the game's Graphic Options page (Esc > Graphic):
+# a block of VRV's own in that page's empty lower right, shown with the
+# Graphic tab only. Off writes no LOD lines into the mission's ODFs, so from
+# the next mission (or Restart) the game draws its full models at every
+# distance; PrepareLods reads the profile before the page can be opened.
+
+function Write-EscapeGraphic([string]$Path) {
+	$script:out = [System.Text.StringBuilder]::new()
+	W "// ========================"
+	W "// BATTLEZONE ESCAPE SCREEN"
+	W "// ========================"
+	W "//"
+	W "// VRV: the LOD models switch on the Graphic Options page of the in-game Esc menu."
+	W "// Generated by vrv\tools\New-InstantPages.ps1 - edit that script, not this file."
+	W "//"
+	W "Exec(`"vrv_heal_vars.cfg`");"
+	W ""
+	W "CreateControl(`"VrvEscapeGraphic`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 345);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tStyle(`"TRANSPARENT`", `"INERT`");"
+	W "`tCreateControl(`"LodTitle`", `"STATIC`") { Position(410, 236); Size(340, 10); Font(`"SMALL`"); JustifyText(`"LEFT`"); Text(`"VRV LOD models (far objects):`"); Style(`"TRANSPARENT`"); }"
+	W "`tCreateControl(`"LodOff`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(415, 252); Size(65, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"Off`"); Cursor(`"Highlight`"); UseVar(`"vrv.lod`"); Value(0); }"
+	W "`tCreateControl(`"LodOn`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(495, 252); Size(65, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"On`"); Cursor(`"Highlight`"); UseVar(`"vrv.lod`"); Value(1); }"
+	W "`tCreateControl(`"LodNote`", `"STATIC`") { Position(410, 270); Size(340, 10); Font(`"TINY`"); JustifyText(`"LEFT`"); Text(`"Next mission or Restart: full models at every distance.`"); Style(`"TRANSPARENT`"); }"
+	W "}"
+	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
+	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)
+	$script:written += (Split-Path $Path -Leaf)
+}
+
 Write-EscapeAces (Join-Path $EscapeOutDir "vrv_escape_aces.cfg")
 Write-EscapeOrders (Join-Path $EscapeOutDir "vrv_escape_orders.cfg")
 Write-HealVars (Join-Path $EscapeOutDir "vrv_heal_vars.cfg")
@@ -2257,6 +2303,7 @@ Write-EscapeJet (Join-Path $EscapeOutDir "vrv_escape_jet.cfg")
 Write-EscapeKeys (Join-Path $EscapeOutDir "vrv_escape_keys.cfg")
 Write-EscapeCrosshair (Join-Path $EscapeOutDir "vrv_escape_crosshair.cfg")
 Write-EscapeExtras (Join-Path $EscapeOutDir "vrv_escape_extras.cfg")
+Write-EscapeGraphic (Join-Path $EscapeOutDir "vrv_escape_graphic.cfg")
 Write-ShellOptions (Join-Path $OutDir "vrv_shell_options.cfg")
 
 Write-Host "Wrote $($script:written.Count) pages to $OutDir and $EscapeOutDir"

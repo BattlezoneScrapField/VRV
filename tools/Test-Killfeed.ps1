@@ -72,7 +72,10 @@ try {
         }
     }
     $nativeHud=Join-Path $Game 'bz2r_res/baked/HUD'
-    if(Test-Path -LiteralPath $nativeHud){
+    if(-not (Test-Path -LiteralPath (Join-Path $nativeHud 'icons')) -and (Test-Path -LiteralPath 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R\bz2r_res\baked\HUD\icons')){
+        $nativeHud='V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R\bz2r_res\baked\HUD'
+    }
+    if((Test-Path -LiteralPath $nativeHud) -and (Test-Path -LiteralPath (Join-Path $nativeHud 'icons'))){
         $nativeIcons=0
         foreach($line in Get-Content -LiteralPath (Join-Path $repo 'mod/Data/Config/vrv_killfeed_icons.txt')){
             if(-not $line.Trim() -or $line.TrimStart().StartsWith('#')){continue}

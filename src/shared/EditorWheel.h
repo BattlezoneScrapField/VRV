@@ -1,11 +1,11 @@
 #pragma once
 // The mouse wheel as the editor's camera zoom (T-457). The game's zoom
-// actions sit on = and - (bzinput_common.cfg zoom_factor_plus/minus) and
-// work in the editor, but the wheel bound to them there did nothing (seen in
-// play). A low-level mouse hook in a thread of its own sees the wheel
-// whatever the game's input does; while the editor is open and the game has
-// the focus, each notch taps = (up, nearer) or - (down, farther) four
-// times, the keys the game already reads.
+// actions sit on = and - (bzinput_common.cfg zoom_factor_plus/minus); the
+// old wheel hook tapped those keys, which was slow (four taps, about 400 ms
+// a notch). A low-level mouse hook in a thread of its own now writes the
+// EDITOR camera's own distance target (EditorWheel.cpp), so each notch is
+// one immediate step and the editor's camera smooths it like Satellite's.
+// The hook does not swallow the wheel: the game's normal input still gets it.
 //
 // While the editor is open the EDITOR camera also zooms out past the
 // engine's 500 m (T-503, EditorWheel.cpp); Stop puts the stock limit back.

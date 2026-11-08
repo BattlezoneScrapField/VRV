@@ -2,7 +2,9 @@
 #include "VrvLog.h"
 #include <windows.h>
 #include "EngineMessages.h"
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #pragma comment(lib, "user32.lib")
 
@@ -17,7 +19,13 @@ namespace {
 // (T-503): far enough for any map (cells -2048..2047, 8 km), finite so a
 // held - cannot grow the distance to infinity. Zoom in keeps its 10 m.
 const DWORD kZOOM_LOAD = 0x1155b8, kZOOM_LIMIT = 0x41d6b0, kZOOM_DISTANCE = 0xa87b424;
-const float kZOOM_OUT_LIMIT = 32768.0f;
+const float kZOOM_OUT_LIMIT = 6000.0f, kZOOM_IN_LIMIT = 10.0f;
+// One wheel notch (Windows' WHEEL_DELTA) changes the distance by 14 %. The
+// editor's own camera code then smooths the distance to the new target, the
+// same way Satellite's camera does; the old four key taps took about 400 ms
+// and were the slow part.
+const float kZOOM_STEP = 1.14f;
+
 struct ZoomPatch { unsigned char *at = nullptr; std::uint32_t saved = 0; };
 ZoomPatch &Zoom() { static ZoomPatch patch; return patch; }
 
@@ -64,17 +72,41 @@ void RestoreZoomLimit()
 	z.at = nullptr;
 }
 
-struct State { std::atomic<bool> open{false}; std::atomic<DWORD> thread{0}; };
+struct State
+{
+	std::atomic<bool> open{false};
+	std::atomic<DWORD> thread{0};
+	unsigned char *image = nullptr; // the engine image, set before the hook starts
+};
 State &Shared() { static State state; return state; }
-// A notch is four taps of its key (one tap a notch was a quarter of the
-// zoom the owner wanted, T-459). A tap is pressed for a turn at the default
-// 20 per second (50 ms) and released briefly, so the game's keyboard sees
-// every tap; a fast spin queues at most four notches.
-const UINT kNOTCH = WM_APP + 0x57;
-const UINT kPRESS_MS = 60, kGAP_MS = 40;
-const int kTAPS = 4;
-const int kQUEUE = 4 * kTAPS;
-const WORD kNEARER = 0x0D, kFARTHER = 0x0C; // scan codes of = and -
+
+// One wheel event, in the game's own editor camera state. The hook does not
+// swallow the wheel: the game's normal input still sees it. Only the EDITOR
+// camera's distance changes, so a wheel over a menu does nothing extra.
+void ZoomByDelta(int delta)
+{
+	State &s = Shared();
+	if(!s.image || !vrv::messages::Readable(s.image + kZOOM_DISTANCE, 4)) return;
+	float *target = reinterpret_cast<float *>(s.image + kZOOM_DISTANCE);
+	float distance = *target;
+	if(!(distance >= kZOOM_IN_LIMIT) || distance > kZOOM_OUT_LIMIT) distance = kZOOM_IN_LIMIT;
+	// A high-resolution wheel sends 30 or 60 instead of 120: accumulate the
+	// remainder on the hook thread, which receives every event in order.
+	static int remainder = 0;
+	remainder += delta;
+	const int notches = remainder / WHEEL_DELTA;
+	remainder -= notches * WHEEL_DELTA;
+	if(!notches) return;
+	// Wheel up (positive) is nearer, as in Satellite and the game's own zoom.
+	const float factor = std::pow(kZOOM_STEP, static_cast<float>(-notches));
+	float next = distance * factor;
+	if(next < kZOOM_IN_LIMIT) next = kZOOM_IN_LIMIT;
+	if(next > kZOOM_OUT_LIMIT) next = kZOOM_OUT_LIMIT;
+	*target = next;
+	static int logged = 0;
+	if(!logged++)
+		VrvLog("Editor wheel: first notch %s, direct zoom %.1f -> %.1f m", notches > 0 ? "up" : "down", distance, next);
+}
 
 LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data)
 {
@@ -85,20 +117,10 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data)
 		if(owner == GetCurrentProcessId())
 		{
 			const short delta = static_cast<short>(HIWORD(reinterpret_cast<const MSLLHOOKSTRUCT *>(data)->mouseData));
-			if(delta) PostThreadMessageW(GetCurrentThreadId(), kNOTCH, delta > 0 ? 1 : 0, 0);
+			if(delta) ZoomByDelta(delta);
 		}
 	}
 	return CallNextHookEx(nullptr, code, message, data);
-}
-
-void Key(WORD scan, bool up)
-{
-	INPUT input{};
-	input.type = INPUT_KEYBOARD;
-	input.ki.wVk = scan == kNEARER ? VK_OEM_PLUS : VK_OEM_MINUS;
-	input.ki.wScan = scan;
-	input.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
-	SendInput(1, &input, sizeof(input));
 }
 
 DWORD WINAPI Loop(void *module)
@@ -108,34 +130,28 @@ DWORD WINAPI Loop(void *module)
 	HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseHook, static_cast<HMODULE>(module), 0);
 	// The one line that tells a live session whether the wheel can work at all.
 	VrvLog("Editor wheel: hook %s%s",hook?"installed":"FAILED",hook?"":" (is the game elevated?)");
-	int queued = 0, notches = 0;
-	WORD down = 0;
-	UINT_PTR timer = 0;
-	auto Step = [&]() {
-		if(down) { Key(down, true); down = 0; }
-		else if(queued) { down = queued > 0 ? kNEARER : kFARTHER; queued += queued > 0 ? -1 : 1; Key(down, false); }
-		// The next step: the tap's release, the next tap, or the end.
-		if(down || queued) { timer = SetTimer(nullptr, timer, down ? kPRESS_MS : kGAP_MS, nullptr); return; }
-		KillTimer(nullptr, timer);
-		timer = 0;
-	};
-	while(hook && GetMessageW(&msg, nullptr, 0, 0) > 0)
-	{
-		if(msg.message == kNOTCH)
-		{
-			// Seen in VRV.log: the hook hears the wheel, the rest is the game's = and -.
-			if(!notches++) VrvLog("Editor wheel: first notch %s, tapping %s",msg.wParam?"up":"down",msg.wParam?"=":"-");
-			queued += msg.wParam ? kTAPS : -kTAPS;
-			if(queued > kQUEUE) queued = kQUEUE;
-			if(queued < -kQUEUE) queued = -kQUEUE;
-			if(!timer) Step();
-		}
-		else if(msg.message == WM_TIMER && msg.wParam == timer) Step();
-	}
-	if(down) Key(down, true);
-	if(timer) KillTimer(nullptr, timer);
+	while(hook && GetMessageW(&msg, nullptr, 0, 0) > 0) {}
 	if(hook) UnhookWindowsHookEx(hook);
 	FreeLibraryAndExitThread(static_cast<HMODULE>(module), 0);
+}
+
+void KeepEditorFrustum(unsigned char *image)
+{
+	if(!image || !vrv::messages::Readable(image + 0x5fc298, 4)) return;
+	unsigned char *camera = *reinterpret_cast<unsigned char *const *>(image + 0x5fc298);
+	if(!camera || !vrv::messages::Readable(camera + 0x3c4, 4)) return;
+	float &farPlane = *reinterpret_cast<float *>(camera + 0x3c4);
+	float distance = Distance();
+	if(distance <= 0.0f) return;
+	const float wantedFar = (std::min)((std::max)(distance * 2.5f + 2000.0f, 2000.0f), 16000.0f);
+	if(wantedFar > farPlane + 10.0f || (distance < 500.0f && farPlane > 2500.0f))
+	{
+		farPlane = wantedFar;
+		if(vrv::messages::Readable(image + 0xa87b970, 4))
+		{
+			*reinterpret_cast<float *>(image + 0xa87b970) = -1.0f;
+		}
+	}
 }
 
 }
@@ -144,10 +160,16 @@ void Update(bool editorOpen)
 {
 	auto &s = Shared();
 	s.open = editorOpen;
-	if(editorOpen) LiftZoomLimit();
+	if(!s.image) s.image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(editorOpen)
+	{
+		LiftZoomLimit();
+		KeepEditorFrustum(s.image);
+	}
 	if(!editorOpen || s.thread.load()) return;
 	HMODULE module = nullptr;
 	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&MouseHook), &module)) return;
+	s.image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
 	DWORD id = 0;
 	HANDLE thread = CreateThread(nullptr, 0, Loop, module, 0, &id);
 	if(!thread) { FreeLibrary(module); return; }

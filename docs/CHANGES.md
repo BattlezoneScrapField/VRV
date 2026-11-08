@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+- **Full path list and Ctrl+Z** (T-735). The Paths tool lists every map path,
+  including custom names, plus 27 standard presets. Undo restores creation,
+  deletion, coordinates, path types, native point drags and whole Auto-Setup
+  transactions; other tools retain native undo. The guide uses explicit text
+  rows, and the 3D tool occupies a neutral editor page to isolate its controls
+  from the stock path tool's world-click behavior.
+
+- **Path editor safety and integration** (T-734). Preset selection and guide buttons
+  no longer create paths; every preset has its own button. Typed names select the
+  path immediately, RoundTrip is available, and whole-path deletion confirms its
+  target. The overlay unregisters on editor exit and avoids partial geometry on
+  failed terrain reads. Placement follows the camera ray over sloped terrain.
+  The checklist rejects unrelated names, duplicates and open boundaries, with
+  scoring that reaches 100 only when all weighted categories are present.
+  Generated UI and production host behavior now run in the normal CI suite.
+
+- **A new player's first PLAY NOW is the introductory Imposter game** (T-699). While the
+  profile has not played it yet and the slot's Map setting is Random, PLAY NOW draws
+  `imposter.bzn` with deliberately gentle settings (ISDF against Scion, Easy, a small enemy
+  force and no scrap bonus, sniper, respawn, aces or AI commander). The draw is marked as
+  played only when that game starts (`addon\VRV Menu\vrv_play_intro.txt`), so redrawing the
+  menu does not lose it; after that the slot's own random draw returns. The marker is not
+  imported into a new profile's defaults.
+- **Jump stays bound in a new profile** (T-698). The generated `bzgame_keys.cfg` replaces the
+  game's key file and did not carry Jump, so Controls showed it empty; it now keeps
+  `BindDiscrete("jump", "E")`.
+- **Scavenger Scavenge answers as in the original** (T-702). Order 3 (Scavenge) played the
+  generic "Whatever you say" line: the scavenger's ODF has no `user1Msg`, so VRV's radio fell
+  back to `otherMsg`. Scavenge now reports the Go line ("Yes sir"), as the original game does.
+- **Computers service their hurt and empty craft** (T-703). A computer craft below 30 % hull or
+  10 % of its ammo leaves its operation for a service or ammo pod (its own or an ally's) or the
+  team's service bay, and comes back to the AIP when it is whole; a plan that says nothing about
+  `UnitsService` now gets the service. The computer's recycler builds its own Service Pod when
+  fewer than two stand by its base and the team has the scrap, paid from the team's own scrap
+  (Build, then CMD_DONE one look later, as the player's Auto Pods). Pods of another side serve
+  only their owners. The tactics save block is "CTC3"; a block from an older build is read whole
+  and dropped, so those operations start fresh.
+- **AutoBuild at Cap can wait for its scrap** (T-704). The AutoBuild block on Esc > VRV Orders has a
+  0-60 s slider: the wait runs from the tick the team's scrap first reached the cap, and the producer
+  spends it only when the wait is up (0 s, the default, builds at once as before). A player can keep
+  e.g. 60 scrap for an Armory with one extractor; spending below the cap starts the wait again, and
+  Immediate AutoBuild is never delayed. The turn the scrap became full is saved with the mission (a
+  new tail block), the choice in the profile (`vrv.orders.builddelay`).
+- **LOD models have an Off switch on the Graphic Options page** (T-705). The game's Esc > Graphic
+  tab carries a VRV block, "VRV LOD models (far objects)", with Off and On. Off writes no LOD lines
+  into the mission's ODFs, so the game draws its full models at every distance; the choice lives in
+  the profile (`vrv.lod`, on by default) and is read when the mission's LOD models are prepared, so
+  it takes effect on the next mission or Restart. The block is shown by VRV's own UI timer for as
+  long as the Graphic tab is up, so it is there also when the menu opens on that tab already.
+  Local setting; no effect on other players.
 - **Satellite fog Off now clears the whole view** (follow-up to T-615). The sky's fog was pushed out
   to the 700-2000 m sight range, but the Satellite camera draws up to 20 km (T-676), so a zoomed-out
   map still showed the map's wash beyond that range. Fog Off pushes it to 30000 m instead; the sight
@@ -21,16 +71,21 @@
 - **First-start defaults are the owner's full settings.** `vrv_import_current_as_defaults.bat`
   imports every setting and appearance choice from the active profile: `UserPrefs` and
   `addon\LocalPrefs.ini`, every `VRV-*` file (orders, HUD layouts, fonts, crosshair and
-  extras), the VRV Menu values, Play/MPI presets and map pools, the selected Crosshair,
-  Radar, Extras and Boxes files, Announcer and Killfeed text, `Runtime\Colours` with the
-  applied font files and `data\binData`. Maps, saves, pilots, WAVs, logs and caches stay
-  out. A profile with no VRV settings yet has already had `UserPrefs` and `LocalPrefs.ini`
-  written by the game, so its first mission replaces those too; an existing profile is
-  only filled in where a file is absent, and a marker makes this a first-start step only.
-  `vrv_latest_new_user.bat` seeds the throwaway profile with a random JPEG from the
-  package's `Splash` folder (texconv makes the same BC7 sRGB `intro.dds`), falling back
-  to the normal profile's last VRV splash or `build\splash`. A first-ever start otherwise
-  shows the VSR dependency's splash; VRV writes its random picture only for the next load.
+  extras), the whole `addon\VRV Menu` folder (values, Play/MPI presets, map pools,
+  generated pages and the last map), the selected Crosshair, Radar, Extras and Boxes
+  files, Announcer and Killfeed text, `Runtime\Colours` with the applied font files and
+  `data\binData`. Maps, saves, pilots, WAVs, logs and caches stay out. The startup mission
+  (`VrvPrepare`) copies them, so even a menu-only first start fills the profile; a profile
+  with no `VRV-prefs.txt`/`VRV-hud.txt` replaces the game's already written `UserPrefs`
+  and `LocalPrefs.ini` too. `vrv_menu_values.cfg` is written by the startup as well, so
+  it does not mark a profile as old. The current splash (`addon\Splash` and
+  `addon\VRV Splash`) is part of the import too: 230 files, not 226. The `VRVNewUser`
+  test profile is kept between runs; `vrv_flush_new_user.bat` deletes it. The first
+  launch shows the imported splash; after that mission the game writes its next random
+  one as usual. `UserPrefs` is copied byte for byte, and the engine clears only the
+  player name (the new profile has no pilot), so sound and music settings stay.
+  `vrv_build_latest.bat` rebuilds the art, the DLLs only when a source is newer, and
+  the upload folder in one run (`full` forces the DLLs).
 - **The editor's Save asks for the map's name, description and author, and makes its own picture.** The stock
   Save dialog is replaced by one window: Pools, Loose, Map size and Base to Base are counted from the map and only
   shown. The map is written directly under `<profile>\addon\Missions\Instant\VRV Skirmish\<name>` with its `.des`

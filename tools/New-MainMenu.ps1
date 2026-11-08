@@ -45,6 +45,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot '..\mod\Data\Config' }
 $shellDir = Join-Path $OutDir 'Shell'
 $editorDir = Join-Path $OutDir 'Editor'
+& (Join-Path $PSScriptRoot 'New-EditorPaths.ps1') -OutDir $editorDir
 # The preset pages' view files (PresetViewFiles), a hundred small ones.
 $viewDir = Join-Path $shellDir 'Views'
 New-Item -ItemType Directory -Force -Path $shellDir, $editorDir, $viewDir | Out-Null
@@ -160,7 +161,11 @@ $mpiSettings = @(
 )
 # Starter presets. Values index the choices above (0 = Random).
 $playPresets = @(
-	@{ Name = 'Random'; Values = @{ bases = 1 } },
+	# The default a new profile starts on (T-727, the owner's Instant Action
+	# screenshot): ISDF versus Scion, Easy, small forces, Max enemy scrap,
+	# Standard bases, Stock plans, everything off. The map is the first one in
+	# the list (PlayRoll.h Draw: Map 0 takes pool[0]).
+	@{ Name = 'Instant Action'; Values = @{ map = 0; myrace = 1; cpurace = 2; difficulty = 1; cpuforce = 1; myforce = 1; cpuscrap = 5; bases = 1; aip = 4; sniper = 1; respawn = 1; bonus = 1; commander = 1 } },
 	# The owner's own preset (T-435): a duel on one of vacuum34's ten maps.
 	@{ Name = 'Vacuum Map Pack'; Values = @{ map = 3; difficulty = 2; cpuforce = 2; myforce = 2; cpuscrap = 3; bases = 1; aip = 1; aces = 3; sniper = 2; respawn = 1; bonus = 1 } },
 	@{ Name = 'Classic Duel'; Values = @{ map = 1; myrace = 1; cpurace = 2; difficulty = 2; cpuforce = 2; myforce = 2; cpuscrap = 4; bases = 1; aip = 1; aces = 1; sniper = 1; respawn = 2; bonus = 1; commander = 1 } },
@@ -927,7 +932,8 @@ Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
 # The map editor: VRV's entry file installs its hotkeys each time it opens.
 # Plain digits and letters stay the game's (the command panel's number keys
 # are native inputs); the hotkeys use Shift and Alt, which the game leaves
-# free, and Ctrl+Z / Ctrl+Y keep the game's undo and redo.
+# free. Ctrl+Z routes path transactions and delegates to native undo in other
+# tools; Ctrl+Y keeps the game's redo.
 # ---------------------------------------------------------------------------
 $sizes = @(4, 8, 16, 32, 64, 128)
 $keys = New-Object System.Collections.Generic.List[string]
@@ -963,6 +969,7 @@ $keys.Add('Bind("+alt X", "editor.object.mode.erase");')
 $keys.Add('Bind("+alt Y", "editor.object.mode.eyedrop");')
 $keys.Add('// View: Alt+W wireframe, Alt+1..4 visibility 250/400/600/1000 m.')
 $keys.Add('Bind("+alt W", "editor.camera.wireframe");')
+$keys.Add('Bind("+ctrl Z", "vrv.editor.path.action 16");')
 foreach ($v in @(@(1, 250), @(2, 400), @(3, 600), @(4, 1000))) { $keys.Add("Bind(`"+alt $($v[0])`", `"sky.visibilityrange $($v[1])`");") }
 $keys.Add('// Fill the whole map: Alt+F height foreground, Alt+G texture foreground.')
 $keys.Add('Bind("+alt F", "editor.height.fill");')
@@ -994,7 +1001,9 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Open`")", "`t{", "`t`tActivate(`"|VrvEd
 $enter.AddRange([string[]](Control 'Text' 'LISTBOX' $keyList))
 $enter.AddRange([string[]](Control 'Close' 'BUTTON' $keyClose))
 $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|VrvEditorKeysList`");", "`t}", '}', 'Cmd("iface.activate VrvEditorKeys");',
-		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Cmd("iface.activate VrvEditorTabs");',
+		'// The Sun and Light & Fog tabs and windows (New-EditorEnvironment.ps1).', 'Exec("vrv_editor_env.cfg");', 'Exec("bzeditor_path.cfg");', 'Cmd("iface.activate VrvEditorTabs");',
+		'// The VRV 3D path tool owns a neutral page, like Mirror and Shape. Native page 6 consumes world clicks.',
+		'ConfigureControl("EditMenu.Path") { Value(17); }',
 		'// A marker the mission DLL checks before reading the save dialog''s variables.',
 		'CreateControl("VrvEditorSaveVars", "WINDOW")', '{', "`tPos(9999, 9999);", "`tSize(1, 1);", "`tStyle(`"INERT`", `"TRANSPARENT`");", '}',
 		'Cmd("iface.activate VrvEditorSaveVars");',
@@ -1026,7 +1035,8 @@ Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface
 $exit = New-Object System.Collections.Generic.List[string]
 $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
 		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
-		'Cmd("iface.deactivate VrvEditorLive");'))
+		'Cmd("iface.deactivate VrvEditorLive");', 'Cmd("iface.deactivate VrvPathChecklist");', 'Cmd("iface.deactivate VrvPathDelete");', 'Cmd("iface.deactivate VrvPathList");',
+		'Bind("+ctrl Z", "editor.undo");'))
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

@@ -1,41 +1,245 @@
-1_firstblood=vrv_ann_4d175d758f98ef9b1f76cdef_pcm16m_v1.wav
-1_firstblood=vrv_ann_2fda97122bdd8cc304733361_pcm16m_v1.wav
-1_firstblood=vrv_ann_219901ff5baf0c6da8864d8f_pcm16m_v1.wav
-2_doublekill=vrv_ann_628304b5c260b533fdd8c307_pcm16m_v1.wav
-2_doublekill=vrv_ann_8191eba086a2bec0888aa1f2_pcm16m_v1.wav
-2_doublekill=vrv_ann_259f830023983ee7e8087aa1_pcm16m_v1.wav
-3_triplekill=vrv_ann_e19a203f6ba80b1d1b49172f_pcm16m_v1.wav
-4_quadrakill=vrv_ann_95a060f0985227b30a07974a_pcm16m_v1.wav
-4_quadrakill=vrv_ann_0dfa2af62fd40717f6f6d24e_pcm16m_v1.wav
-5_pentakill=vrv_ann_42daa6aa2af134977c1ba9d2_pcm16m_v1.wav
-5_pentakill=vrv_ann_58fbd424c10983f0d6118de7_pcm16m_v1.wav
-ace=vrv_ann_928f18c071986ef739a6a56e_pcm16m_v1.wav
-ace=vrv_ann_bb863d0bf33900f003cddd32_pcm16m_v1.wav
-ace=vrv_ann_6c2d7cd7d281f1bf6b4ac727_pcm16m_v1.wav
-combo_10+=vrv_ann_629ad2e1911dcdadbc9f44b3_pcm16m_v1.wav
-combo_10+=vrv_ann_b9b1f24a79be83fc192b2ecb_pcm16m_v1.wav
-combo_3+=vrv_ann_f1e47dccc4c69d1d807c1fb7_pcm16m_v1.wav
-combo_4+=vrv_ann_65105864f5508c25b925d81e_pcm16m_v1.wav
-combo_5+=vrv_ann_221a726b7e323cbdc48628a9_pcm16m_v1.wav
-combo_5+=vrv_ann_74904d2205f29f02280e3b26_pcm16m_v1.wav
-combo_5+=vrv_ann_4ac2425e63d4c964ae6d2e35_pcm16m_v1.wav
-combo_6+=vrv_ann_002a061eb1a99cb6780827d3_pcm16m_v1.wav
-combo_6+=vrv_ann_e6ee8b5685976d16aebea398_pcm16m_v1.wav
-combo_7+=vrv_ann_1d0829188b247ef2f4501c28_pcm16m_v1.wav
-combo_8+=vrv_ann_0ad797a97647d102ffa4a5ee_pcm16m_v1.wav
-combo_9+=vrv_ann_8e4177529a220b0390af098c_pcm16m_v1.wav
-hit_crit=vrv_hit_crit_eec22759085b67db355ecb0c_pcm16m_v1.wav
-hit_kill=vrv_hit_kill_f977dac97f17d30abfbd1e71_pcm16m_v1.wav
-hit_mark=vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav
-leaved_solo=vrv_ann_168418c146cfdc5463aa8f2b_pcm16m_v1.wav
-leaved_solo=vrv_ann_407accfde8652e748bab8bed_pcm16m_v1.wav
-lose=vrv_ann_3d2044cad69093cc44cae564_pcm16m_v1.wav
-sniped=vrv_ann_0dfe8b6c0cc0db8736e740b8_pcm16m_v1.wav
-sniped=vrv_ann_dd495c27a67a50a3e05adcba_pcm16m_v1.wav
-sniped=vrv_ann_44408d3b7fe8f682ba40d9ca_pcm16m_v1.wav
-sniped=vrv_ann_3db3a5db8b131ef6e31a4631_pcm16m_v1.wav
-sniped=vrv_ann_c348956db5bf6a0629d95672_pcm16m_v1.wav
-sniped=vrv_ann_8422e03a1f608925cdba9f88_pcm16m_v1.wav
-sniped=vrv_ann_50c243ad2d6912b689c5123a_pcm16m_v1.wav
-teamkiller=vrv_ann_6820a1ccd649f8e9d254b825_pcm16m_v1.wav
-win=vrv_ann_9a1fd911a1d9f212df63d27d_pcm16m_v1.wav
+// ================
+// BATTLEZONE SHELL
+// ================
+
+//
+// CREATE SHELL LOGIN PAGE
+//
+CreateControl("ShellStats", "WINDOW")
+{
+	// inherit root window's dimensions
+	Geometry("PARENTWIDTH", "PARENTHEIGHT");
+
+	// set window style
+	Style("TRANSPARENT");
+
+	//
+	// create the "main" button
+	//
+	CreateControl("Main", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Geometry("LEFT", "TOP");
+		Position(20, 20);
+		Size(130, 00);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("Back");
+		Font("SMALL");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "Main");
+	}
+
+	//
+	// create the game list box
+	//
+	CreateControl("Stats", "WINDOW")
+	{
+		Geometry("HCENTRE", "VCENTRE");
+		Position(-3, 4);
+		Size(280, 140);
+		BorderSize(10);
+		BevelSize(5);
+		TabSize(150, 10);
+		Style("OUTLINE", "INERT");
+		Title("Stats");
+		TitleFont("MEDIUM");
+
+		CreateControl("List", "LISTBOX")
+		{
+			ColorGroup("LISTBOX");
+			Position(5, 5);
+			Size(150, 129);
+			CellSize(270, 11);
+			BorderSize(5);
+			BevelSize(3);
+			//Style("VSLIDER");
+			Font("SMALL");
+			UseVar("shell.stats.name");
+			Cursor("Highlight");
+			//UseSlider("<LoadListSlider");
+		}
+		CreateControl("Value", "LISTBOX")
+		{
+			ColorGroup("LISTBOX");
+			//Position(5, 5);
+			Geometry("RIGHT", "VINTERNAL");
+			Align("<List");
+			Position(0, 0);
+			Size(120, 129);
+			CellSize(140, 11);
+			BorderSize(5);
+			BevelSize(3);
+			Font("SMALL");
+			Cursor("Highlight");
+			//UseSlider("<LoadListSlider");
+			ItemConfig()
+			{
+				Style("TRANSPARENT");
+				JustifyText("RIGHT");
+			}
+		}
+	}
+		
+	CreateControl("StatCheatEdit", "EDIT")
+	{
+		Geometry("LEFT", "TOP");
+		Position(20, 100);
+		Size(230, 20);
+		Style("ROLLOVER", "OUTLINE");
+		BorderSize(10);
+		BevelSize(5);
+		TabSize(120, 10);
+		Title("Change");
+		TitleFont("MEDIUM");
+		Font("LARGE");
+		Cursor("Highlight");
+		UseVar("shell.statcheat.value");
+		MaxLength(21);	// 20 characters + 1 for the end
+	}
+	
+	CreateControl("CheatScrap", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 145);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("Scrap");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatScrap");
+		
+	}
+	
+	CreateControl("CheatConstructBuilding", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 175);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("C - Buildings");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatConstructBuilding");
+		
+	}
+	
+	CreateControl("CheatDestructBuilding", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 205);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("D - Buildings");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatDestructBuilding");
+		
+	}
+	
+	CreateControl("CheatConstructCraft", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 235);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("C - Craft");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatConstructCraft");
+		
+	}
+	
+	CreateControl("CheatDestructCraft", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 265);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("D - Craft");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatDestructCraft");
+		
+	}
+	
+	CreateControl("CheatSnipe", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+
+		Geometry("LEFT", "TOP");
+		Position(20, 295);
+		Size(130, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "OUTLINE");
+		Text("Snipe");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Press", "CheatSnipe");
+		
+	}
+	
+	OnEvent("CheatScrap"){Cmd("shell.statcheat.CheatScrap");}
+	OnEvent("CheatConstructBuilding"){Cmd("shell.statcheat.CheatConstructBuilding");}
+	OnEvent("CheatDestructBuilding"){Cmd("shell.statcheat.CheatDestructBuilding");}
+	OnEvent("CheatConstructCraft"){Cmd("shell.statcheat.CheatConstructCraft");}
+	OnEvent("CheatDestructCraft"){Cmd("shell.statcheat.CheatDestructCraft");}
+	OnEvent("CheatSnipe"){Cmd("shell.statcheat.CheatSnipe");}
+
+	
+	
+	//
+	// handle the "back" event
+	//
+	OnEvent("Main")
+	{
+		cmd("shell.stopSound mire22_5.wav");
+		FadeOut();
+		FadeIn("|OptionPanel");
+	}
+
+
+	OnEvent("Control::ActivateSelf")
+	{
+		cmd("shell.stopSound mire22_2.wav");
+		cmd("shell.backgroundSound mire22_4.wav");
+		cmd("shell.background options_stats.tga BackStarField.tga");
+		
+		cmd("shell.stats.activate");
+		cmd("shell.stats.shown");
+	}
+
+	OnEvent("Control::StartFadeInSelf")
+	{
+		cmd("shell.stats.shown");
+	}
+
+	OnEvent("Control::FinishFadeInSelf")
+	{
+		cmd("shell.stats.shown");
+	}
+}
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                

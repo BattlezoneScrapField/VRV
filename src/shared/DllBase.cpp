@@ -28,6 +28,7 @@
 #include "EngineLaserRocket.h"
 #include "EngineRadarGrid.h"
 #include "CamPodWatchHost.h"
+#include "MdmDetonator.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -691,6 +692,7 @@ void DLLAPI AddObject(Handle h)
 	const ULONGLONG entered=GetTickCount64();
 	vrv::objects::Lifecycle("add",h);
 	NoteClassicWreckAdded(h);
+	vrv::mdm::Add(h);
 	if (Mission)
 		Mission->AddObject(h);
 	missionStart.Object(entered);
@@ -701,6 +703,7 @@ void DLLAPI DeleteObject(Handle h)
 	vrv::objects::Lifecycle("delete",h);
 	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
 	NoteClassicWreckGone(h);
+	vrv::mdm::Remove(h);
 	if (Mission)
 		Mission->DeleteObject(h);
 }
@@ -786,12 +789,14 @@ void DLLAPI Update(void)
 	vrv::objects::Flush();
 	UpdateHopAim();
 	vrv::campod::Tick();
+	vrv::mdm::Update();
 }
 
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
 	vrv::campod::Reset();
+	vrv::mdm::Reset();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();

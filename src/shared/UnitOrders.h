@@ -95,7 +95,10 @@
 //   The menu has a row of
 //   items for each producer and shows their names (the player's race):
 //   kRECYCLER_NAME_STRINGS and kFACTORY_NAME_STRINGS, filled while the game
-//   runs, as the game stands still in the Esc menu.
+//   runs, as the game stands still in the Esc menu. A wait set on the page
+//   (vrv.orders.builddelay, 0..60 s) holds the capped builds until the scrap
+//   has been full that long, so the player can keep it for a chosen item;
+//   0 spends it at once.
 // - Settings (Esc > VRV Orders in Instant Action, SetMenuOptions; other
 //   games keep the defaults): scavenger autonomy on/off
 //   (options.instant.bool20, 0 = on), the repair health in percent (bool21),
@@ -264,6 +267,7 @@ private:
 	bool HuntNearest(int f);
 	void LogPanel(void);
 	void UpdateCommandPanel(bool UiEvent = true);
+	void UpdateBuildProgress();
 	void PanelKey(int Key, int TPS);
 	void HuntSelected(int TPS);
 	void RoleOrderSelected(int TPS);
@@ -407,6 +411,7 @@ private:
 	Handle m_NewUnit[MAX_NEW_UNITS]; // built lately, waiting for their job
 	int m_NewUnitTurn[MAX_NEW_UNITS];
 	int m_NewUnitCmd[MAX_NEW_UNITS]; // the command the game gave it first, -1 not seen yet
+	bool m_NewUnitStarting[MAX_NEW_UNITS]; // queued as the game's starting force (SRC-613)
 	int m_NumNewUnits;
 	int m_PodDoneTurn;  // the pod's CMD_DONE is due at this turn, 0 none
 	bool m_PodCheck;    // log what the CMD_DONE did, at the next look
@@ -419,7 +424,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[78]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[80]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -510,8 +515,10 @@ private:
 	void ShieldHud(void);
 	void TargetHud(bool Hud);
 	bool TransferShields(bool Loading);
-	// Ctrl+, down at the last look (TestCheats, local games).
+	// Ctrl+, down at the last look, and the once-per-mission restore of the
+	// test cheats a map load switched off (TestCheats, local games).
 	bool m_CheatKeyDown;
+	bool m_CheatsRestored;
 	void TestCheats(void);
 	// Ctrl+K: the editor at one press, its cheat switched when needed
 	// (EditorKey.h, local games).
@@ -544,6 +551,8 @@ private:
 	char m_PodHintName[64];
 	int m_AutoRecyclerItem, m_AutoFactoryItem, m_AutoBuildNext; // HNTA, independent rows and next Cap producer.
 	int m_ImmediateBuild[2]; // HNTL: Recycler/Factory cost-based AutoBuild switches.
+	int m_CapFullTurn = -1; // HNTR: turn the scrap was first seen full, -1 not full.
+	int m_BuildDelay = 0; // seconds the cap waits before spending (Esc > VRV Orders).
 	int m_AutoBuildPanelKind; // local selected producer, never serialized.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.

@@ -30,18 +30,23 @@ and ignored by Git. No voice pack is distributed. Attribution and permission
 for redistribution are unknown. Local derived voices and the source folder
 are explicitly rejected by the publication check.
 
-The local launcher `vrv_latest_start.bat` refreshes both source collections
-before starting the game. Put clips under `sound/hitmark/hit_mark`,
-`hit_crit`, `hit_kill`, or the existing announcer event folders. Files in the
-hitmark root are ignored. Originals stay untouched. A profile PCM cache is
-prepared automatically; the first folder activation preserves volume,
-Master and filters while switching event sound selections to folder pools.
-Later refreshes retain individual sound selections made in the UI.
+The local launchers refresh both source collections before starting the game.
+`vrv_latest_start.bat` prepares the normal `VRV` profile, and
+`vrv_latest_new_user.bat` (through `Start-VrvNewUser.ps1`) prepares the
+reusable `VRVNewUser` profile. The cache is per profile and is never part of
+the Workshop item: without it the Announcer panel reports `0 valid files` and
+stays silent. Put clips under `sound/hitmark/hit_mark`, `hit_crit`,
+`hit_kill`, or the existing announcer event folders. Files in the hitmark
+root are ignored. Originals stay untouched. A profile PCM cache is prepared
+automatically; the first folder activation preserves volume, Master and
+filters while switching event sound selections to folder pools. Later
+refreshes retain individual sound selections made in the UI.
 
 For an explicit refresh from the repository:
 
 ```powershell
-./tools/Prepare-LocalCombatSounds.ps1
+./tools/Prepare-LocalCombatSounds.ps1                 # normal VRV profile
+./tools/Prepare-LocalCombatSounds.ps1 -Profile VRVNewUser
 ```
 
 Every admitted clip in a folder participates in a local random pool, with no

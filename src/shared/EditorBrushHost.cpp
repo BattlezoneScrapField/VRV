@@ -6,10 +6,16 @@
 // once it ends.
 // Its own TU: EngineEditorBrush.h brings windows.h, whose RGB() is not the
 // SDK's (CLAUDE.md).
+#include <chrono>
+#include <cstring>
+#include <cwchar>
+#include <filesystem>
+#include <string>
 #include <vector>
 #include "EditorBrush.h"
 #include "EditorBrushHost.h"
 #include "EngineEditorBrush.h"
+#include "ProfilePath.h"
 #include "VrvLog.h"
 
 namespace vrv { namespace editorbrush {
@@ -77,6 +83,7 @@ struct Around
 		return Ground(x, z) ? get(x, z) : Value();
 	}
 };
+
 template<class Value, class Get>
 Around<Value, Get> Read(std::vector<Value> &values, const brush::Cells &c, Get get) { return Around<Value, Get>(values, c, get); }
 
@@ -295,6 +302,102 @@ bool RestartWithoutAsking()
 	return true;
 }
 
+bool CanWriteGround()
+{
+	return Verified(kHEIGHT) != nullptr;
+}
+
+int WriteHeightRows(int minX, int minZ, int width, int depth, int row, int rows, const float *heights)
+{
+	unsigned char *const image = Verified(kHEIGHT);
+	if(!image || !heights || width < 1 || row < 0 || rows < 1 || row + rows > depth) return 0;
+	int written = 0;
+	for(int j = row; j < row + rows; ++j)
+	{
+		for(int i = 0; i < width; ++i)
+		{
+			const int x = minX + i, z = minZ + j;
+			if(!Ground(x, z)) continue;
+			SetHeight(image, x, z, heights[static_cast<size_t>(j) * static_cast<size_t>(width) + static_cast<size_t>(i)]);
+			++written;
+		}
+		// The strip's own ground mesh, as the editor's brush does for its
+		// cells (the box a point either side, within the engine's cells).
+		int x0 = minX - 1, x1 = minX + width, z0 = minZ + j - 1, z1 = minZ + j + 1;
+		if(x0 < -0x800) x0 = -0x800;
+		if(z0 < -0x800) z0 = -0x800;
+		if(x1 > 0x7ff) x1 = 0x7ff;
+		if(z1 > 0x7ff) z1 = 0x7ff;
+		Rebuild(image, x0, z0, x1, z1);
+	}
+	return written;
+}
+
+void RefreshGround()
+{
+	unsigned char *const image = Verified(kHEIGHT);
+	if(image) RefreshWorld(image);
+}
+
+float DirectHeight(float x, float z)
+{
+	unsigned char *const image = Verified(kHEIGHT);
+	if(!image) return TerrainFindFloor(x, z);
+	const int gx = static_cast<int>(std::floor(x * 0.5f + 0.5f));
+	const int gz = static_cast<int>(std::floor(z * 0.5f + 0.5f));
+	if(!Ground(gx, gz)) return TerrainFindFloor(x, z);
+	return Height(image, gx, gz);
+}
+
+HeightSnapshot CaptureGround(float cx, float cz, float radiusMeters)
+{
+	HeightSnapshot s;
+	unsigned char *const image = Verified(kHEIGHT);
+	if(!image) return s;
+	const int rx = static_cast<int>(std::ceil(radiusMeters * 0.5f));
+	const int midX = static_cast<int>(std::floor(cx * 0.5f + 0.5f));
+	const int midZ = static_cast<int>(std::floor(cz * 0.5f + 0.5f));
+	s.x0 = (std::max)(midX - rx, -0x800);
+	s.z0 = (std::max)(midZ - rx, -0x800);
+	const int x1 = (std::min)(midX + rx, 0x7ff);
+	const int z1 = (std::min)(midZ + rx, 0x7ff);
+	s.width = x1 - s.x0 + 1;
+	s.depth = z1 - s.z0 + 1;
+	if(s.width <= 0 || s.depth <= 0) { s.width = s.depth = 0; return s; }
+	s.heights.resize(static_cast<size_t>(s.width) * s.depth);
+	for(int j = 0; j < s.depth; ++j)
+		for(int i = 0; i < s.width; ++i)
+			s.heights[static_cast<size_t>(j) * s.width + i] = Height(image, s.x0 + i, s.z0 + j);
+	return s;
+}
+
+void RestoreGround(const HeightSnapshot &snapshot)
+{
+	if(snapshot.heights.empty() || snapshot.width <= 0 || snapshot.depth <= 0) return;
+	unsigned char *const image = Verified(kHEIGHT);
+	if(!image) return;
+	bool modified = false;
+	for(int j = 0; j < snapshot.depth; ++j)
+	{
+		for(int i = 0; i < snapshot.width; ++i)
+		{
+			const int gx = snapshot.x0 + i, gz = snapshot.z0 + j;
+			const float cur = Height(image, gx, gz);
+			const float orig = snapshot.heights[static_cast<size_t>(j) * snapshot.width + i];
+			if(std::fabs(cur - orig) > 1e-4f)
+			{
+				SetHeight(image, gx, gz, orig);
+				modified = true;
+			}
+		}
+	}
+	if(modified)
+	{
+		Rebuild(image, snapshot.x0, snapshot.z0, snapshot.x0 + snapshot.width - 1, snapshot.z0 + snapshot.depth - 1);
+		RefreshWorld(image);
+	}
+}
+
 bool PointTile(int x, int z, int layer, int &tile)
 {
 	const unsigned char *const image = Verified(kTEXTURE);
@@ -352,6 +455,91 @@ bool SaveBackupWithoutRenaming(const wchar_t *bznPath)
 	if(savedActiveTrn[0]) reinterpret_cast<ReloadTrn>(image + kRELOAD_TRN)(savedActiveTrn);
 	else std::memcpy(image + kACTIVE_TRN_PATH, savedActiveTrn, sizeof(savedActiveTrn));
 	return ok;
+}
+
+bool SetDialogFolder(const std::wstring &folder)
+{
+	if(folder.empty()) return false;
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	const DWORD kDialogPath = 0xa8b0d98;
+	if(!image || !vrv::messages::Readable(image + kDialogPath, 260 * sizeof(wchar_t))) return false;
+	wchar_t current[260] = {};
+	std::memcpy(current, image + kDialogPath, sizeof(current));
+	if(_wcsicmp(current, folder.c_str()) == 0) return true;
+	wchar_t value[260] = {};
+	wcsncpy(value, folder.c_str(), 259);
+	DWORD old = 0;
+	if(!VirtualProtect(image + kDialogPath, sizeof(value), PAGE_READWRITE, &old)) return false;
+	std::memcpy(image + kDialogPath, value, sizeof(value));
+	DWORD ignored = 0;
+	VirtualProtect(image + kDialogPath, sizeof(value), old, &ignored);
+	return true;
+}
+
+// T-723: the editor's Load button runs game.load, whose initial folder is the
+// engine's 260-character dialog path (RVA 0xa8b0d98). The game updates it for
+// its own Save, but a map saved by VRV never reaches that dialog. The newest
+// .bzn under the profile's addon folder is the last saved project; copy its
+// folder into the field while the editor is open.
+void RememberLastFolder(bool editorOpen)
+{
+	static bool open = false;
+	static std::wstring folder;
+	static std::wstring logged;
+	static std::chrono::steady_clock::time_point scanned{};
+	if(!editorOpen) { open = false; return; }
+	const auto now = std::chrono::steady_clock::now();
+	if(!open || now - scanned > std::chrono::seconds(2))
+	{
+		open = true;
+		scanned = now;
+		const std::wstring profile = vrv::profile::Folder();
+		if(!profile.empty())
+		{
+			namespace fs = std::filesystem;
+			std::error_code error;
+			fs::path newest;
+			fs::file_time_type when{};
+			for(fs::recursive_directory_iterator it(fs::path(profile) / L"addon", fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error))
+			{
+				if(!it->is_regular_file(error)) { error.clear(); continue; }
+				const std::wstring name = it->path().filename().wstring();
+				if(name.size() < 5 || _wcsicmp(name.c_str() + name.size() - 4, L".bzn")) continue;
+				const fs::file_time_type at = it->last_write_time(error);
+				if(error) { error.clear(); continue; }
+				if(newest.empty() || at > when) { newest = it->path(); when = at; }
+			}
+			if(!newest.empty()) folder = newest.parent_path().wstring();
+		}
+	}
+	if(folder.empty() || folder == logged) return;
+	if(!SetDialogFolder(folder)) return;
+	logged = folder;
+	VrvLog("Editor load: dialog folder %ls", folder.c_str());
+}
+
+// T-722: 100 was the stock maximum and the owner finds Blend too weak. The
+// pressure is read by the editor's own brush, so raising the variable ten
+// times raises the stroke; only a page's stock value is changed, a player's
+// own setting is left alone.
+void BoostPressure(bool editorOpen)
+{
+	static bool boosted[3] = {};
+	if(!editorOpen) { boosted[0] = boosted[1] = boosted[2] = false; return; }
+	struct Page { const char *window, *var; };
+	static const Page pages[] = {
+		{ "EditHeight", "editor.height.pressure" },
+		{ "EditColor", "editor.color.pressure" },
+		{ "EditTexture", "editor.texture.pressure" },
+	};
+	for(int i = 0; i < 3; ++i)
+	{
+		if(boosted[i] || !IFace_IsActive(pages[i].window)) continue;
+		boosted[i] = true;
+		if(IFace_GetInteger(pages[i].var) != 100) continue;
+		IFace_SetInteger(pages[i].var, 1000);
+		VrvLog("Editor: %s 100 -> 1000", pages[i].var);
+	}
 }
 
 } }

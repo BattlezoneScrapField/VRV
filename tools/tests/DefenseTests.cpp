@@ -1833,7 +1833,6 @@ int main() {
         Check(WeaponReach(2,33)==0,"removing the last equipped weapon clears the actor range");
         Reset(d);d.Init();objects[2].weaponRange=200;objects[2].physicalRange=600;definitionReads=0;
         Check(WeaponReach(2,1)==600 && definitionReads>0,"mission reset discards prior resource definitions");
-    }
-    printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
+    }	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

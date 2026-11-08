@@ -256,6 +256,34 @@ static void Folding() {
     CHECK(!third.count("gun.odf"));
 }
 
+// A craft whose turret turns gets no copies either: a still mesh would aim
+// where the hull points while the real weapon shoots elsewhere (T-706).
+static void Turning() {
+    const std::string sheet = Write(Sheet(40), "sheet");
+    const std::string turreted = sheet + std::string("\x09\0turret_y\0", 11);
+    const std::string barrel = sheet + std::string("\x07\0barrel\0", 9);
+    const std::string body = sheet + std::string("\x0a\0main_body\0", 12);
+    CHECK(Turns(turreted) && Turns(barrel) && !Turns(body) && !Turns(sheet));
+    const std::map<std::string, std::string> odfs = {
+        { "aim.odf", "[GameObjectClass]\r\nclassLabel = \"wingman\"\r\ngeometryName = \"turreted.xsi\"\r\n" },
+        { "hull.odf", "[GameObjectClass]\r\nclassLabel = \"wingman\"\r\ngeometryName = \"body.xsi\"\r\n" },
+    };
+    const auto read = [&](const std::string &name) -> std::string {
+        return name == "turreted.msh" ? turreted : name == "body.msh" ? body : std::string();
+    };
+    std::map<std::string, std::string> kept, projected;
+    std::vector<std::string> lines;
+    Store store;
+    store.size = [&](const std::string &name) { return read(name).size(); };
+    store.write = [&](const std::string &name, const std::string &bytes) { kept[name] = bytes; return true; };
+    store.has = [&](const std::string &name) { return kept.count(name) != 0; };
+    const Stats stats = ProjectLods(odfs, projected, read, store, [&](const std::string &line) { lines.push_back(line); });
+    CHECK(stats.refused == 1 && stats.made == 1);
+    CHECK(projected.count("hull.odf") && !projected.count("aim.odf"));
+    CHECK(!kept.count("turreted_vl1.msh") && !kept.count("turreted_vl2.msh"));
+    CHECK(lines.size() == 1 && lines[0].find("turreted.msh") == 0 && lines[0].find("turret") != std::string::npos);
+}
+
 // The ODFs: a model of its own, one inherited and scaled, one that names its
 // own LOD, one too small to need any.
 static void Project() {
@@ -466,17 +494,21 @@ static void Gate() {
 static void Sweep(const std::string &roots) {
     const auto meshes = Meshes(roots);
     std::map<std::string, int> refused;
-    size_t read = 0, big = 0, full = 0, one = 0, two = 0, bytes = 0, stubborn = 0, disagree = 0, folding = 0;
+    size_t read = 0, big = 0, full = 0, one = 0, two = 0, bytes = 0, stubborn = 0, disagree = 0, folding = 0, turning = 0;
     double worstGrowth = 0.0;
     std::string worstName;
     const auto start = std::chrono::steady_clock::now();
     // The real files (T-690): the stock turret and artillery unfold, the stock tank does not.
     for(const char *model : { "ivturr00.msh", "fvturr_skel.msh", "fvartl_skel.msh" }) { const auto it = meshes.find(model); if(it != meshes.end()) CHECK(Unfolds(Load(it->second))); }
     { const auto it = meshes.find("ivtank00.msh"); if(it != meshes.end()) CHECK(!Unfolds(Load(it->second))); }
+    // T-706: a tank, a rocket tank and an APC turn their turrets; a scout has none.
+    for(const char *model : { "ivatnk00.msh", "ivrckt00.msh", "ivapc00.msh" }) { const auto it = meshes.find(model); if(it != meshes.end()) CHECK(Turns(Load(it->second))); }
+    { const auto it = meshes.find("ivscout00.msh"); if(it != meshes.end()) CHECK(!Turns(Load(it->second))); }
     for(const auto &file : meshes) {
         Mesh mesh; std::string why;
         const std::string baked = Load(file.second);
         if(Unfolds(baked)) ++folding;
+        else if(Turns(baked)) ++turning;
         if(!Read(baked, mesh, why)) { ++refused[why]; continue; }
         ++read;
         const double agreement = Agreement(mesh);
@@ -503,7 +535,7 @@ static void Sweep(const std::string &roots) {
         }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    std::printf("meshes %zu, read %zu, with 400+ triangles %zu (%zu not 20%% simpler), %zu with a deploy animation\n", meshes.size(), read, big, stubborn, folding);
+    std::printf("meshes %zu, read %zu, with 400+ triangles %zu (%zu not 20%% simpler), %zu with a deploy animation, %zu with a turret\n", meshes.size(), read, big, stubborn, folding, turning);
     for(const auto &r : refused) std::printf("  refused %d: %s\n", r.second, r.first.c_str());
     if(full) std::printf("triangles %zu -> LOD1 %zu (%.0f%%), LOD2 %zu (%.0f%%); %.1f MB written; %.1f s\n",
         full, one, 100.0 * one / full, two, 100.0 * two / full, bytes / 1048576.0, seconds);
@@ -538,6 +570,7 @@ int main(int argc, char **argv) {
     RoundTrip();
     Project();
     Folding();
+    Turning();
     Gate();
     const std::string roots = argc > 1 ? argv[1] : "";
     char *out = nullptr, *models = nullptr;

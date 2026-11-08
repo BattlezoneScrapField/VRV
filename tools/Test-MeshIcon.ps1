@@ -4,8 +4,8 @@
    its own must make a picture. #>
 [CmdletBinding()]
 param(
-    [string]$Game=$(if($env:BZCC_DIR){$env:BZCC_DIR}else{'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R'}),
-    [string]$Workshop='',
+    [string]$Game=$(if(Test-Path -LiteralPath 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R'){'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R'}elseif($env:BZCC_DIR){$env:BZCC_DIR}else{'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R'}),
+    [string]$Workshop=$(if(Test-Path -LiteralPath 'V:\__STORE_V\_SOFT\Steam\steamapps\workshop\content\624970'){'V:\__STORE_V\_SOFT\Steam\steamapps\workshop\content\624970'}else{''}),
     # A folder for the buildings' pictures, to look at.
     [string]$Sheet=''
 )

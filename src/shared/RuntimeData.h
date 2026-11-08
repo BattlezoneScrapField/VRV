@@ -309,7 +309,7 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
     size_t last=std::string::npos;
     for(auto it=std::sregex_iterator(text.begin(),text.end(),page);it!=std::sregex_iterator();++it) last=it->position()+it->length();
     if(last==std::string::npos) throw std::runtime_error("unsupported escape pages");
-    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\nExec(\"vrv_escape_jet.cfg\"); // VRV\r\nExec(\"vrv_escape_keys.cfg\"); // VRV\r\nExec(\"vrv_escape_crosshair.cfg\"); // VRV\r\nExec(\"vrv_escape_extras.cfg\"); // VRV\r\n");
+    text.insert(last,"\r\nExec(\"vrv_escape_aces.cfg\"); // VRV\r\nExec(\"vrv_escape_orders.cfg\"); // VRV\r\nExec(\"vrv_escape_heal.cfg\"); // VRV\r\nExec(\"vrv_escape_screen.cfg\"); // VRV\r\nExec(\"vrv_escape_jet.cfg\"); // VRV\r\nExec(\"vrv_escape_keys.cfg\"); // VRV\r\nExec(\"vrv_escape_crosshair.cfg\"); // VRV\r\nExec(\"vrv_escape_extras.cfg\"); // VRV\r\nExec(\"vrv_escape_graphic.cfg\"); // VRV\r\n");
     const std::vector<std::string> events=network ? std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Input","Game"}
         : std::vector<std::string>{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input"};
     for(const auto& event:events) {
@@ -320,6 +320,9 @@ inline std::string ProjectEscape(const std::string& original, bool network) {
         const bool activate=event=="Control::ActivateSelf", deactivate=event=="Control::DeactivateSelf";
         const std::string action=activate ? (network?"Deactivate":"Activate") : deactivate?"Deactivate":event=="Play"?"FadeIn":"FadeOut";
         std::string insert="\r\n"+action+"(\"|VrvEscapeAces\"); // VRV\r\n";
+        // T-705: the LOD models switch on the game's Graphic Options page is
+        // shown by the UI timer (UnitOrders::RefreshEscape), which knows the
+        // tab the menu opened on; these events do not touch it.
         if(!activate || network) {
             const std::string pageAction=(activate||deactivate)?"Deactivate":"FadeOut";
             insert+=pageAction+"(\"|VrvEscapeOrders\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHeal\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeScreen\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeJet\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeKeys\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeCrosshair\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeExtras\"); // VRV\r\n"+pageAction+"(\"|VrvEscapeHover\"); // VRV\r\n";
@@ -417,6 +420,26 @@ inline std::string ProjectEditorObjects(const std::string& original, const std::
         const size_t line=text.rfind('\n',close)+1;
         if(line<=open || text.find_first_not_of(" \t",line)!=close) throw std::runtime_error("unsupported editor object list layout");
         text.insert(line,it->second);
+    }
+    // T-712/SRC-613: the pool tool's button under the Object tool's list.
+    // The list fills its window to 288, so the window grows one row (the
+    // stock 200x290 is the only geometry touched). Re-projection finds the
+    // button and leaves the file alone.
+    if(text.find("VrvPoolButton")==text.npos) {
+        const size_t control=text.find("CreateControl(\"ObjectListBox\", \"WINDOW\")");
+        const size_t open=control==text.npos?text.npos:text.find('{',control);
+        if(open!=text.npos) {
+            const size_t close=ClosingBrace(text,open);
+            const size_t line=text.rfind('\n',close)+1;
+            if(line>open && text.find_first_not_of(" \t",line)==close) {
+                const std::string size="Size(200, 290)";
+                const size_t at=text.find(size,control);
+                if(at!=text.npos && at<close) text.replace(at,size.size(),"Size(200, 311)");
+                text.insert(line,
+                    "\tCreateControl(\"VrvPoolButton\", \"BUTTON\") { Pos(7, 291); Size(163, 12); Font(\"TINY\"); Text(\"Generate textured pool\"); Style(\"ROLLOVER\", \"OUTLINE\"); Cursor(\"Highlight\"); NotifyParent(\"Button::Press\", \"VrvPoolButton\"); } // VRV\n"
+                    "\tOnEvent(\"VrvPoolButton\") { Cmd(\"vrv.editor.pool.press 1\"); } // VRV\n");
+            }
+        }
     }
     return Bounded(std::move(text));
 }

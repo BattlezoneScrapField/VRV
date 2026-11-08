@@ -183,9 +183,10 @@ inline std::string Quoted(std::string s)
 }
 
 // The map's .inf under the player's name, with the preview pictures and the
-// description beside it. The old file's other lines stay; a map saved from
-// the blank gets a sandbox's [VRV] section.
-inline std::string InfText(const std::string &old, const std::string &name, const std::string &desFile, const std::string &stem)
+// description beside it. The old file's other lines stay; sandbox = false
+// keeps a strategy map's [NetVars] and adds no [VRV] sandbox section (the
+// editor's Save now makes Strategy02 maps).
+inline std::string InfText(const std::string &old, const std::string &name, const std::string &desFile, const std::string &stem, bool sandbox = true)
 {
 	const std::string shown = Quoted(name);
 	const std::string description = Quoted(desFile);
@@ -248,13 +249,16 @@ inline std::string InfText(const std::string &old, const std::string &name, cons
 		if(line == std::string::npos) out += added;
 		else out.insert(line + 1, added);
 	}
-	if(Lower(out).find("[vrv]") == std::string::npos) out += "\r\n[VRV]\r\nsandbox = 1\r\n";
-	else if(Lower(out).find("sandbox") == std::string::npos)
+	if(sandbox)
 	{
-		const size_t section = Lower(out).find("[vrv]");
-		const size_t line = out.find('\n', section);
-		if(line == std::string::npos) out += "sandbox = 1\r\n";
-		else out.insert(line + 1, "sandbox = 1\r\n");
+		if(Lower(out).find("[vrv]") == std::string::npos) out += "\r\n[VRV]\r\nsandbox = 1\r\n";
+		else if(Lower(out).find("sandbox") == std::string::npos)
+		{
+			const size_t section = Lower(out).find("[vrv]");
+			const size_t line = out.find('\n', section);
+			if(line == std::string::npos) out += "sandbox = 1\r\n";
+			else out.insert(line + 1, "sandbox = 1\r\n");
+		}
 	}
 	return out;
 }

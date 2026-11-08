@@ -69,3 +69,4 @@ __pycache__/
 # Local archives and build logs.
 *.zip
 /*.log
+/vrv_audit_logs/

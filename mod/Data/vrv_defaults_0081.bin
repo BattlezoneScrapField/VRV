@@ -1,41 +1,341 @@
-vrv_ann_4d175d758f98ef9b1f76cdef_pcm16m_v1.wav=1_firstblood/firstblood.wav
-vrv_ann_2fda97122bdd8cc304733361_pcm16m_v1.wav=1_firstblood/firstblood2.wav
-vrv_ann_219901ff5baf0c6da8864d8f_pcm16m_v1.wav=1_firstblood/firstblood3.wav
-vrv_ann_628304b5c260b533fdd8c307_pcm16m_v1.wav=2_doublekill/doublekill.wav
-vrv_ann_8191eba086a2bec0888aa1f2_pcm16m_v1.wav=2_doublekill/doublekill2.wav
-vrv_ann_259f830023983ee7e8087aa1_pcm16m_v1.wav=2_doublekill/multikill.wav
-vrv_ann_e19a203f6ba80b1d1b49172f_pcm16m_v1.wav=3_triplekill/triplekill2.wav
-vrv_ann_95a060f0985227b30a07974a_pcm16m_v1.wav=4_quadrakill/ultrakill.wav
-vrv_ann_0dfa2af62fd40717f6f6d24e_pcm16m_v1.wav=4_quadrakill/ultrakill1.wav
-vrv_ann_42daa6aa2af134977c1ba9d2_pcm16m_v1.wav=5_pentakill/rampage.wav
-vrv_ann_58fbd424c10983f0d6118de7_pcm16m_v1.wav=5_pentakill/rampage_01.wav
-vrv_ann_928f18c071986ef739a6a56e_pcm16m_v1.wav=ACE/excellent.wav
-vrv_ann_bb863d0bf33900f003cddd32_pcm16m_v1.wav=ACE/ownage.wav
-vrv_ann_6c2d7cd7d281f1bf6b4ac727_pcm16m_v1.wav=ACE/perfect.wav
-vrv_ann_629ad2e1911dcdadbc9f44b3_pcm16m_v1.wav=combo_10+/holyshit.wav
-vrv_ann_b9b1f24a79be83fc192b2ecb_pcm16m_v1.wav=combo_10+/holyshit_01.wav
-vrv_ann_f1e47dccc4c69d1d807c1fb7_pcm16m_v1.wav=combo_3+/killingspree.wav
-vrv_ann_65105864f5508c25b925d81e_pcm16m_v1.wav=combo_4+/dominating.wav
-vrv_ann_221a726b7e323cbdc48628a9_pcm16m_v1.wav=combo_5+/ludicrouskill.wav
-vrv_ann_74904d2205f29f02280e3b26_pcm16m_v1.wav=combo_5+/megakill.wav
-vrv_ann_4ac2425e63d4c964ae6d2e35_pcm16m_v1.wav=combo_5+/megakill_01.wav
-vrv_ann_002a061eb1a99cb6780827d3_pcm16m_v1.wav=combo_6+/monsterkill.wav
-vrv_ann_e6ee8b5685976d16aebea398_pcm16m_v1.wav=combo_6+/monsterkill_01.wav
-vrv_ann_1d0829188b247ef2f4501c28_pcm16m_v1.wav=combo_7+/godlike.wav
-vrv_ann_0ad797a97647d102ffa4a5ee_pcm16m_v1.wav=combo_8+/unstoppable.wav
-vrv_ann_8e4177529a220b0390af098c_pcm16m_v1.wav=combo_9+/whickedsick.wav
-vrv_hit_crit_eec22759085b67db355ecb0c_pcm16m_v1.wav=hitmark/hit_crit/hit_crit.wav
-vrv_hit_kill_f977dac97f17d30abfbd1e71_pcm16m_v1.wav=hitmark/hit_kill/hit_kill.wav
-vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav=hitmark/hit_mark/hit_mark.wav
-vrv_ann_168418c146cfdc5463aa8f2b_pcm16m_v1.wav=leaved_solo/iamtheoneandonly.wav
-vrv_ann_407accfde8652e748bab8bed_pcm16m_v1.wav=leaved_solo/laughs.wav
-vrv_ann_3d2044cad69093cc44cae564_pcm16m_v1.wav=LOSE/humiliation.wav
-vrv_ann_0dfe8b6c0cc0db8736e740b8_pcm16m_v1.wav=sniped/eagleeye.wav
-vrv_ann_dd495c27a67a50a3e05adcba_pcm16m_v1.wav=sniped/eagleeye2.wav
-vrv_ann_44408d3b7fe8f682ba40d9ca_pcm16m_v1.wav=sniped/hattrick.wav
-vrv_ann_3db3a5db8b131ef6e31a4631_pcm16m_v1.wav=sniped/headhunter.wav
-vrv_ann_c348956db5bf6a0629d95672_pcm16m_v1.wav=sniped/headshot.wav
-vrv_ann_8422e03a1f608925cdba9f88_pcm16m_v1.wav=sniped/headshot2.wav
-vrv_ann_50c243ad2d6912b689c5123a_pcm16m_v1.wav=sniped/headshot3.wav
-vrv_ann_6820a1ccd649f8e9d254b825_pcm16m_v1.wav=teamkiller/teamkiller.wav
-vrv_ann_9a1fd911a1d9f212df63d27d_pcm16m_v1.wav=WIN/flawlessvictory.wav
+ConfigureFileSystem() { SetActiveStream("base"); DeleteStream("vrv_colours"); ConfigureStream("vrv_colours") { AddDirRecurse("@mydocsdir\Runtime\Colours"); AddStream("base"); } SetActiveStream("vrv_colours"); } // VRV
+// ========================
+// BATTLEZONE OPTION SCREEN
+// ========================
+
+// create page variable
+ConfigureVarSys()
+{
+	CreateInteger("options.page", 0);
+	SetIntegerRange("options.page", 0, 4);
+}
+
+// load escape screen pages
+Exec("bzescape_play.cfg");
+Exec("bzescape_graphic.cfg");
+Exec("bzescape_graphic2.cfg");
+Exec("bzescape_sound.cfg");
+Exec("bzescape_sound2.cfg");
+Exec("bzescape_load.cfg");
+Exec("bzescape_input.cfg");
+Exec("bzescape_noreschange.cfg");
+Exec("vrv_shell_options.cfg"); // VRV
+Exec("vrv_menu_values.cfg"); // VRV
+Exec("vrv_shell_prefs.cfg"); // VRV
+
+//
+// CREATE THE ESCAPE SCREEN PANEL
+//
+CreateControl("OptionPanel", "WINDOW")
+{
+	Geom("PARENTWIDTH", "PARENTHEIGHT");
+	Style("TRANSPARENT", "INERT");
+
+	//
+	// create the Main button
+	//
+	CreateControl("Main", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Position(20, 20);
+		Size(139, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "RADIO", "OUTLINE");
+		Text("Main");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Select", "Back");
+		UseVar("options.page");
+		Value(-1);
+	}
+
+	//
+	// create the play options button
+	//
+	CreateControl("Play", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Geometry("RIGHT");
+		Align("<Main");
+		Position(30, 0);
+		Size(139, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "RADIO", "OUTLINE");
+		Text("Play");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Select", "Play");
+		UseVar("options.page");
+		Value(0);
+	}
+
+	//
+	// create the graphic options button
+	//
+	CreateControl("Graphic", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Geometry("RIGHT");
+		Align("<Play");
+		Position(30, 0);
+		Size(139, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "RADIO", "OUTLINE");
+		Text("Graphic");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Select", "Graphic");
+		UseVar("options.page");
+		Value(1);
+	}
+
+	//
+	// create the sound options button
+	//
+	CreateControl("Sound", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Geometry("RIGHT");
+		Align("<Graphic");
+		Position(30, 0);
+		Size(139, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "RADIO", "OUTLINE");
+		Text("Sound");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Select", "Sound");
+		UseVar("options.page");
+		Value(2);
+	}
+	
+	//
+	// create the input options button
+	//
+	CreateControl("Input", "BUTTON")
+	{
+		ColorGroup("MAGENTA");
+		Geometry("RIGHT");
+		Align("<Sound");
+		Position(30, 0);
+		Size(139, 0);
+		BorderSize(10);
+		BevelSize(5);
+		Style("ROLLOVER", "RADIO", "OUTLINE");
+		Text("Input");
+		Font("MEDIUM");
+		Cursor("Highlight");
+		NotifyParent("Button::Select", "Input");
+		UseVar("options.page");
+		Value(3);
+	}
+
+	OnEvent("Control::ActivateSelf")
+	{
+		Cmd("options.page 0");
+		Cmd("options.entered 1");
+		Cmd("shell.backgroundSound mire22_5.wav");
+		//		Activate("|EscapeBottom");
+		Activate("|EscapePlay");
+		Cmd("options.warnrestartchanges 1");
+		Activate("|EscapePlay.AchMovCreGroup");
+		Activate("|VrvShellPlay"); // VRV
+		Deactivate("|VrvShellOrders"); // VRV
+		Deactivate("|VrvShellHeal"); // VRV
+		Deactivate("|VrvShellScreen"); // VRV
+		Deactivate("|VrvShellJet"); // VRV
+		Deactivate("|VrvShellKeys"); // VRV
+		Deactivate("|VrvShellPrefs1"); // VRV
+		Deactivate("|VrvShellPrefs2"); // VRV
+		Deactivate("|VrvShellPrefs3"); // VRV
+		Deactivate("|VrvShellPrefs4"); // VRV
+		Deactivate("|VrvShellPrefs5"); // VRV
+		Deactivate("|VrvShellPrefs6"); // VRV
+		Deactivate("|VrvShellPrefs7"); // VRV
+		Deactivate("|VrvShellPrefs8"); // VRV
+		Cmd("vrv.menu.shown 1"); // VRV
+		Cmd("vrv.prefs.menu.shown 1"); // VRV
+	}
+
+	OnEvent("Control::DeactivateSelf")
+	{
+		Cmd("options.save");
+		Cmd("options.entered 0");
+		Cmd("shell.stopSound mire22_5.wav");
+		Deactivate("|VrvShellPlay"); // VRV
+		Deactivate("|VrvShellOrders"); // VRV
+		Deactivate("|VrvShellHeal"); // VRV
+		Deactivate("|VrvShellScreen"); // VRV
+		Deactivate("|VrvShellJet"); // VRV
+		Deactivate("|VrvShellKeys"); // VRV
+		Deactivate("|VrvShellPrefs1"); // VRV
+		Deactivate("|VrvShellPrefs2"); // VRV
+		Deactivate("|VrvShellPrefs3"); // VRV
+		Deactivate("|VrvShellPrefs4"); // VRV
+		Deactivate("|VrvShellPrefs5"); // VRV
+		Deactivate("|VrvShellPrefs6"); // VRV
+		Deactivate("|VrvShellPrefs7"); // VRV
+		Deactivate("|VrvShellPrefs8"); // VRV
+	}
+
+	OnEvent("Play")
+	{
+		FadeOut("|EscapeGraphic");
+		FadeOut("|EscapeGraphic2");
+		FadeOut("|EscapeSound");
+		FadeOut("|EscapeSound2");
+		FadeOut("|EscapeLoad");
+		FadeOut("|EscapeInput");
+		FadeIn("|EscapePlay");
+		Cmd("options.warnrestartchanges 1");
+		FadeIn("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+
+	OnEvent("Graphic")
+	{
+		FadeOut("|EscapePlay");
+		FadeOut("|EscapeSound");
+		FadeOut("|EscapeSound2");
+		FadeOut("|EscapeLoad");
+		FadeOut("|EscapeInput");
+		FadeOut("|EscapeGraphic2");
+		Cmd("options.graphics.pageactivate 0");
+		Cmd("options.warnrestartchanges 1");
+		FadeOut("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+	
+	OnEvent("Sound")
+	{
+		FadeOut("|EscapePlay");
+		FadeOut("|EscapeGraphic");
+		FadeOut("|EscapeGraphic2");
+		FadeOut("|EscapeLoad");
+		FadeOut("|EscapeInput");
+		FadeOut("|EscapeSound2");
+		FadeIn("|EscapeSound");
+		Cmd("options.warnrestartchanges 1");
+		FadeOut("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+
+	OnEvent("Load")
+	{
+		FadeOut("|EscapePlay");
+		FadeOut("|EscapeGraphic");
+		FadeOut("|EscapeGraphic2");
+		FadeOut("|EscapeSound");
+		FadeOut("|EscapeSound2");
+		FadeOut("|EscapeInput");
+		FadeIn("|EscapeLoad");
+		Cmd("options.warnrestartchanges 0");
+		FadeOut("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+
+	OnEvent("Input")
+	{
+		FadeOut("|EscapePlay");
+		FadeOut("|EscapeGraphic");
+		FadeOut("|EscapeGraphic2");
+		FadeOut("|EscapeSound");
+		FadeOut("|EscapeSound2");
+		FadeOut("|EscapeLoad");
+		FadeIn("|EscapeInput");
+		Cmd("options.warnrestartchanges 0");
+		FadeOut("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+
+	OnEvent("Back")
+	{
+		FadeOut("|EscapePlay");
+		FadeOut("|EscapeGraphic");
+		FadeOut("|EscapeGraphic2");
+		FadeOut("|EscapeSound");
+		FadeOut("|EscapeSound2");
+		FadeOut("|EscapeInput");
+		FadeOut("|OptionPanel");
+		FadeIn("|ShellMain");
+		Cmd("options.warnrestartchanges 0");
+		FadeOut("|VrvShellPlay"); // VRV
+		FadeOut("|VrvShellOrders"); // VRV
+		FadeOut("|VrvShellHeal"); // VRV
+		FadeOut("|VrvShellScreen"); // VRV
+		FadeOut("|VrvShellJet"); // VRV
+		FadeOut("|VrvShellKeys"); // VRV
+		FadeOut("|VrvShellPrefs1"); // VRV
+		FadeOut("|VrvShellPrefs2"); // VRV
+		FadeOut("|VrvShellPrefs3"); // VRV
+		FadeOut("|VrvShellPrefs4"); // VRV
+		FadeOut("|VrvShellPrefs5"); // VRV
+		FadeOut("|VrvShellPrefs6"); // VRV
+		FadeOut("|VrvShellPrefs7"); // VRV
+		FadeOut("|VrvShellPrefs8"); // VRV
+	}
+}

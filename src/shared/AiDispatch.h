@@ -180,6 +180,7 @@ private:
 	void RandomizeWeapons(Handle h, const char *Config, int Difficulty) const;
 	float ConfigFloat(const char *Config, int Difficulty, const char *Name) const;
 	bool PickPath(int Team, const char *Kind, char *Path, size_t PathSize) const;
+	bool PickMinePath(int Team, char *Path, size_t PathSize) const;
 	int AddUnit(Handle h, int Team);
 	void AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass, int Team);
 	void OrderUnit(int u);

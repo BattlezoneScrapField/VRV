@@ -1032,6 +1032,9 @@ struct UnitQueue {
     int          engagedTarget     = 0;
     Vec3         engagementOrigin  = {};
     int          lastScanTick      = 0;
+    // T-708: the leg was sent again because the craft stayed idle; transient,
+    // like the reconstructed fields below, and not part of the saved queue.
+    int          retries           = 0;
     bool         actionStarted     = false;
     bool         hasExpectedCommand = false;
     int          expectedCommand   = 0;
@@ -1073,6 +1076,8 @@ public:
     static constexpr std::int32_t kNetTag = 9;
     static constexpr float kDefaultArrivalRadius = 16.0f;
     static constexpr float kStallTimeoutSec      = 6.0f;
+    // T-708: how many times a leg is sent again while the craft stays idle.
+    static constexpr int   kMaxOrderRetries      = 2;
     static constexpr float kMaxFormationOffset   = 36.0f;
 
 private:
@@ -1123,6 +1128,7 @@ private:
         q.engagedTarget = 0;
         q.engagementOrigin = {};
         q.lastScanTick = 0;
+        q.retries = 0;
         q.actionStarted = false;
         q.hasExpectedCommand = false;
         q.expectedCommand = 0;
@@ -1440,7 +1446,20 @@ public:
                 }
                 if (q.headDispatched) {
                     bool advance = arrived;
-                    if (!advance && st.currentCmd == 0 && currentTick - q.dispatchTick >= safeTps / 2) advance = true;
+                    // An idle craft half a second after the order did not take
+                    // it yet (a deploy, an AI process holding it, a refused
+                    // target): send the same leg again instead of silently
+                    // dropping the player's click (T-708: Q worked on one
+                    // craft and did nothing on another).
+                    if (!advance && st.currentCmd == 0 && currentTick - q.dispatchTick >= safeTps / 2) {
+                        if (q.retries < kMaxOrderRetries) {
+                            ++q.retries;
+                            q.headDispatched = false;
+                            q.hasExpectedCommand = false;
+                            break;
+                        }
+                        advance = true;
+                    }
                     if (!advance) {
                         if (distSq + 4.0f < q.lastDistSq) { q.lastDistSq = distSq; q.lastProgressTick = currentTick; }
                         else if (currentTick - q.lastProgressTick >= stallTicks) advance = true;

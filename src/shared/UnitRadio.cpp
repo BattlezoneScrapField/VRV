@@ -220,6 +220,10 @@ int UnitRadio::ReportFor(const Unit &U, int Cmd, Handle Who) const
 	case CMD_STOP:
 		return R_HOLD;
 	case CMD_SCAVENGE:
+		// A scavenger's ODF has no user1Msg, so R_USER1 fell back to the
+		// generic otherMsg ("Whatever you say"); the original game answers
+		// Scavenge with the Go line ("Yes sir").
+		return R_GO;
 	case CMD_DEPLOY:
 		return R_USER1;
 	case CMD_UNDEPLOY:

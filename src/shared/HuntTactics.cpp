@@ -427,33 +427,55 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 	}
 	if(m.repairSpot)
 	{
-		const bool ready=(!RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
+		char spotCls[64]="";
+		if(IsAround(m.repairSpot)) GetObjInfo(m.repairSpot,Get_GOClass,spotCls);
+		const bool armorySpot=!_stricmp(spotCls,"CLASS_ARMORY");
+		const bool ready=(armorySpot || !RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
 		if(ready || !IsAround(m.repairSpot) || !Inside(HuntPosition(m.repairSpot)) || (m.repairDepot!=2 && Turn-m.repairTurn>60*TPS))
-		{ m.repairSpot=0; m.repairRetry=ready?0:Turn+20*TPS; m.lastCmd=-1; return false; }
-		// Sent home for want of a pod or bay: look again now and then and take
-		// the first one there is (Auto pods builds them at the recycler), or
-		// the craft would wait at home for good.
-		if(m.repairDepot==2 && Turn>=m.repairRetry)
 		{
-			bool depot=false;
-			const bool wantHealth=RepairPercent>0 && GetHealth(m.h)<0.9f, wantAmmo=ammo && GetAmmo(m.h)<0.85f;
-			const Handle spot=Defense.RepairSpot(Team,HuntPosition(m.h),750.0f,depot,wantHealth || !wantAmmo,wantAmmo);
-			if(spot && spot!=m.repairSpot && Inside(HuntPosition(spot)))
-			{
-				m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
-				if(vrv::motion::trace.Enabled()) TraceHuntOrder(m.h,Turn,vrv::motion::Order::Repair,spot,HuntPosition(spot));
-				UnitDefense::SendForRepair(m.h,spot,depot); m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
-				return true;
-			}
-			m.repairRetry=Turn+20*TPS;
+			m.repairSpot=0; m.repairDepot=0; m.repairRetry=ready?0:Turn+20*TPS; m.lastCmd=-1;
+			if(ready || !needAmmo) return false;
 		}
-		if(m.repairDepot && DistanceXZ(HuntPosition(m.h),HuntPosition(m.repairSpot))>45.0f)
-			Move(m,HuntPosition(m.repairSpot),Turn);
-		return true;
+		else
+		{
+			// Sent home for want of a pod or bay: look again now and then and take
+			// the first one there is (Auto pods builds them at the recycler), or
+			// the craft would wait at home for good.
+			if(m.repairDepot==2 && Turn>=m.repairRetry)
+			{
+				bool depot=false;
+				const bool wantHealth=RepairPercent>0 && GetHealth(m.h)<0.9f, wantAmmo=ammo && GetAmmo(m.h)<0.85f;
+				Handle spot=Defense.RepairSpot(Team,HuntPosition(m.h),750.0f,depot,wantHealth || !wantAmmo,wantAmmo);
+				if(!spot && wantAmmo) spot=Defense.RepairSpot(Team,HuntPosition(m.h),1000000.0f,depot,wantHealth || !wantAmmo,wantAmmo);
+				if(spot && spot!=m.repairSpot && Inside(HuntPosition(spot)))
+				{
+					m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
+					if(vrv::motion::trace.Enabled()) TraceHuntOrder(m.h,Turn,vrv::motion::Order::Repair,spot,HuntPosition(spot));
+					UnitDefense::SendForRepair(m.h,spot,depot); m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
+					return true;
+				}
+				m.repairRetry=Turn+20*TPS;
+			}
+			if(m.repairDepot==1)
+			{
+				if(DistanceXZ(HuntPosition(m.h),HuntPosition(m.repairSpot))>45.0f)
+					Move(m,HuntPosition(m.repairSpot),Turn);
+				else if(GetCurrentCommand(m.h)!=CMD_GET_REPAIR && GetCurrentCommand(m.h)!=CMD_GET_RELOAD)
+				{
+					UnitDefense::SendForRepair(m.h,m.repairSpot,true);
+					m.lastCmd=GetCurrentCommand(m.h); m.lastWho=GetCurrentWho(m.h); m.goal=GetCurrentCommandWhere(m.h);
+				}
+			}
+			else if(m.repairDepot==2 && DistanceXZ(HuntPosition(m.h),HuntPosition(m.repairSpot))>45.0f)
+				Move(m,HuntPosition(m.repairSpot),Turn);
+			return true;
+		}
 	}
-	if((needHealth || needAmmo) && Turn>=m.repairRetry)
+	if(needAmmo || (needHealth && Turn>=m.repairRetry))
 	{
-		bool depot=false; const Handle spot=Defense.RepairSpot(Team,HuntPosition(m.h),750.0f,depot,needHealth,needAmmo);
+		bool depot=false;
+		Handle spot=Defense.RepairSpot(Team,HuntPosition(m.h),750.0f,depot,needHealth,needAmmo);
+		if(!spot && needAmmo) spot=Defense.RepairSpot(Team,HuntPosition(m.h),1000000.0f,depot,needHealth,needAmmo);
 		if(spot && Inside(HuntPosition(spot)))
 		{
 			m.repairSpot=spot; m.repairTurn=Turn; m.repairDepot=depot?1:0;
@@ -466,10 +488,17 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 		if(!home) home=GetObjectByTeamSlot(Team,DLL_TEAM_SLOT_FACTORY);
 		if(home && IsAround(home) && Inside(HuntPosition(home)))
 		{ m.repairSpot=home; m.repairTurn=Turn; m.repairDepot=2; Move(m,HuntPosition(home),Turn); return true; }
+		if(needAmmo)
+		{
+			m.target=0; m.lastWho=0;
+			if(GetCurrentCommand(m.h)!=CMD_STOP) Stop(m.h,0);
+			m.lastCmd=CMD_STOP; m.orderTurn=Turn;
+			return true;
+		}
 	}
 	return false;
 }
-void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn)
+void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn,int TPS,UnitDefense &Defense,const HealAll *Medics)
 {
 	Vector center(0,0,0); int count=0;
 	for(const auto& member:m_Members) if(member.group==g.id) ++count;
@@ -494,6 +523,7 @@ void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn)
 	g.target=objective?objective->h:0;
 	for(auto& member:m_Members) if(member.group==g.id) {
 		vrv::motion::trace.Track(member.h,g.team,g.id,g.mode,Turn);
+		if(Resupply(member,g.team,Turn,TPS,Defense,0,Medics)) continue;
 		Handle target=g.target;
 		if(objective) {
 			const Vector pos=HuntPosition(member.h);
@@ -570,8 +600,8 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 		for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].group==g.id) { ++count; speed=(std::min)(speed,m_Members[i].speed); }
 		if(!count) continue;
 		// Native Attack advances from any range. Destroy never enters the
-		// formation, resupply, wall recovery, exploration or flank branches.
-		if(g.mode==DESTROY) {Destroy(g,assaultTargets,Turn);continue;}
+		// formation, health-repair, wall recovery, exploration or flank branches.
+		if(g.mode==DESTROY) {Destroy(g,assaultTargets,Turn,TPS,Defense,Medics);continue;}
 		Vector boundedAnchor(0,0,0);
 		if(Ground(g.anchor,boundedAnchor)) g.anchor=boundedAnchor;
 		if(g.mode!=CHAOS) {

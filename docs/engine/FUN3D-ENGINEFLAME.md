@@ -130,10 +130,10 @@ Direct call edges:
 | `0x227639` | `0x3a883` | FUN_00e1a883 | — |
 | `0x227656` | `0x226d9e` | FUN_01006d9e | — |
 | `0x2276b3` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x227765` | `0xb26e` | FUN_00deb26e | — |
+| `0x227765` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |
 | `0x22777a` | `0x170d8` | FUN_00df70d8 | — |
-| `0x227790` | `0xb26e` | FUN_00deb26e | — |
-| `0x2277ae` | `0xb26e` | FUN_00deb26e | — |
+| `0x227790` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |
+| `0x2277ae` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |
 | `0x2277b7` | `0x739d3` | FUN_00e539d3 | — |
 | `0x2277bf` | `0xae90` | FUN_00deae90 | — |
 | `0x2277c4` | `0xae90` | FUN_00deae90 | — |

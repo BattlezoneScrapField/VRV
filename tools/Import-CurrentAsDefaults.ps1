@@ -12,10 +12,13 @@ This is the whole settings set, not only VRV's own rows:
   - every VRV-*.txt (orders, HUD layouts, fonts, crosshair, extras, hitmarkers,
     Betty, BZ2 path, preferences);
   - UserPrefs and addon\LocalPrefs.ini (the game's own settings);
-  - the VRV Menu values and Play/MPI presets and map pools;
+  - the whole addon\VRV Menu folder (values, Play/MPI presets, map pools,
+    the generated pages and the last map);
   - addon\VRV Crosshair, VRV Radar, VRV Extras and VRV Boxes (the selected
     files, not only the switches);
-  - Announcer and Killfeed settings (their WAV files already travel with VRV);
+  - the current splash (addon\Splash and addon\VRV Splash);
+  - Announcer and Killfeed settings (voice WAVs are a local per-profile cache,
+    prepared by the launchers and never shipped in the package);
   - Runtime\Colours, including the applied font files, and vrv_colours.cfg;
   - data\binData (the selected VRV Extras pictures).
 
@@ -27,10 +30,15 @@ Run this, then build.cmd native and New-WorkshopRelease.ps1 as usual.
 [CmdletBinding()]
 param(
     [string]$Profile = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Battlezone Combat Commander\VRV'),
-    [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data')
+    [string]$OutDir
 )
 
 $ErrorActionPreference = 'Stop'
+# $PSScriptRoot is not reliable in a parameter default when PowerShell runs
+# this file with -File; resolve it once the script body is running.
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data'
+}
 $profileRoot = [IO.Path]::GetFullPath($Profile).TrimEnd('\')
 $outRoot = [IO.Path]::GetFullPath($OutDir).TrimEnd('\')
 if (-not (Test-Path -LiteralPath $profileRoot -PathType Container)) {
@@ -50,6 +58,9 @@ function Add-Tree([string]$Relative, [string]$Filter = '*') {
     foreach ($file in @(Get-ChildItem -LiteralPath $path -Recurse -File -Force -Filter $Filter | Sort-Object FullName)) {
         $relative = $file.FullName.Substring($profileRoot.Length + 1)
         if ($relative -match '(?i)\.(tmp|bak|log|dmp|vrvundo)$' -or $relative -match '(?i)\.parked-by-harness$') { continue }
+        # T-699: the introductory game's marker belongs to one profile, not to
+        # the defaults: a new profile must still get its own Imposter game.
+        if ($relative -ieq 'addon\VRV Menu\vrv_play_intro.txt') { continue }
         $targets.Add($relative.Replace('/', '\'))
     }
 }
@@ -63,18 +74,22 @@ foreach ($file in @(Get-ChildItem -LiteralPath $profileRoot -File -Filter 'VRV-*
 Add-Leaf 'UserPrefs'
 Add-Tree 'addon' 'LocalPrefs.ini'
 
-# Main-menu settings, Play Presets, MPI NOW presets and their map pools.
-foreach ($name in @('vrv_menu_values.cfg', 'vrv_shell_prefs.cfg', 'vrv_play_values.cfg',
-                    'vrv_mpi_values.cfg', 'vrv_play_pools.txt')) {
-    Add-Leaf (Join-Path 'addon\VRV Menu' $name)
-}
+# The main menu exactly as the player left it: values, Play Presets, MPI NOW,
+# map pools, the generated pages and the last map. VRV rewrites these pages
+# from the package at every mission, so a first start can carry them too.
+Add-Tree 'addon\VRV Menu'
 # The selected copies behind the Extras, crosshair, radar and box switches.
 Add-Tree 'addon\VRV Crosshair'
 Add-Tree 'addon\VRV Radar'
 Add-Tree 'addon\VRV Extras'
 Add-Tree 'addon\VRV Boxes'
-# Announcer and Killfeed settings. Their voices and pictures already travel
-# with the package, so only the text settings are defaults.
+# The splash the player is looking at now: the first start would otherwise
+# show the dependency's or a random one. The next start rewrites it as usual.
+Add-Tree 'addon\Splash'
+Add-Tree 'addon\VRV Splash'
+# Announcer and Killfeed settings. The Announcer's voice cache is local and
+# deliberately not in the package (unknown redistribution rights), so only the
+# text settings are defaults; the profile launcher prepares its WAV cache.
 Add-Tree 'Announcer' '*.txt'
 Add-Tree 'Killfeed' '*.txt'
 # HUD colours and the applied font files.

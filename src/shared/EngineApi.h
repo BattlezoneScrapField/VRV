@@ -70,6 +70,10 @@ float Vrv185SetAnimationFrame(Handle,ConstName,int=0);
 bool Vrv185CreatePath(ConstName,float,float);
 bool Vrv185SetPathPoint(ConstName,int,float,float);
 int Vrv185AddPathPoint(ConstName,float,float);
+bool Vrv185ResizePath(ConstName,int);
+bool Vrv185RemovePathPoint(ConstName,int);
+bool Vrv185DeletePath(ConstName);
+unsigned char* Vrv185GetPath(ConstName);
 void Vrv185BuildExplosion(ConstName,const Vector&,Handle=0);
 void Vrv185BuildExplosion(ConstName,const Matrix&,Handle=0);
 void Vrv185BuildExplosion(ConstName,Handle,Handle=0);
@@ -123,6 +127,9 @@ void Vrv185RunApiProbe();
 #define CreatePath Vrv185CreatePath
 #define SetPathPoint Vrv185SetPathPoint
 #define AddPathPoint Vrv185AddPathPoint
+#define RemovePathPoint Vrv185RemovePathPoint
+#define DeletePath Vrv185DeletePath
+#define Path Vrv185GetPath
 #define BuildExplosion Vrv185BuildExplosion
 #define StartAudio2D2 Vrv185StartAudio2D
 #define SetPreDamageCallback Vrv185SetPreDamageCallback

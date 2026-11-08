@@ -50,6 +50,12 @@ from the team's own scrap.
   and a point in front of its base, and fights whatever comes close.
 - **Ambush.** A group waits still beside the enemy's way in, on its own half
   of the map, and springs on the first enemies that pass.
+- **Service.** A craft under 30 % hull or 10 % ammo leaves its operation
+  for the nearest service or ammo pod (its own or an ally's) or the team's
+  service bay, then goes back to the AIP; the engine's repair/reload order
+  finds the pod. The team's recycler builds a Service Pod itself when fewer
+  than two stand by its base and the team has the scrap, so a beaten group
+  comes back whole instead of fighting empty.
 - **Towers.** An idle constructor fortifies the team's pools, the one
   nearest its base first, so the towers spread out from home, and on Hard
   then a point further forward on its own half. A pool nearer the enemy's
