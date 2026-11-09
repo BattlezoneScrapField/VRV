@@ -12,6 +12,7 @@ namespace vrv { namespace weaponchoice {
 typedef int (*CapFn)(void *Context, Handle h);
 
 void Update(CapFn Cap, void *Context);
+void GateMines(CapFn Cap, void *Context);
 
 // Every turn: the craft whose target stands lob their mortar (WantLob), all
 // together at kLOB_CYCLE of the director's turn count, so nothing is kept.

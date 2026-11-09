@@ -261,7 +261,10 @@ void HoverAces::AddObject(Handle h, const char *ObjClass, const char *ODFName, i
 {
 	if((Group < 0) || (Group >= NUM_GROUPS))
 		return;
-	if(!IsClass(ObjClass, "CLASS_WINGMAN") && !IsClass(ObjClass, "CLASS_HOVER") && !IsClass(ObjClass, "CLASS_MORPHTANK"))
+	// T-772: Cerberi craft inherit VSR Hover 1.2 physics like the other races:
+	// accept their cv* vehicles even when the engine class name differs.
+	const bool cerberi = ODFName && ODFName[0] == 'c' && ODFName[1] == 'v' && !IsBuilding(h);
+	if(!cerberi && !IsClass(ObjClass, "CLASS_WINGMAN") && !IsClass(ObjClass, "CLASS_HOVER") && !IsClass(ObjClass, "CLASS_MORPHTANK"))
 		return;
 	if(strstr(ODFName, "mbike") != NULL)
 		return; // VSR keeps mortar bikes out of its hover physics
@@ -301,6 +304,7 @@ void HoverAces::AddObject(Handle h, const char *ObjClass, const char *ODFName, i
 
 void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 {
+	vrv::hover::jetProtected.clear();
 	if(m_NumCraft == 0)
 		return;
 	if(TPS <= 0)
@@ -354,6 +358,7 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 		const Settings &S = m_Settings[group];
 		if(!S.On || ((m_Roll[a] * 100.0f) >= (float)S.Chance) || IsPlayer(h))
 		{ releaseNative(); continue; }
+		vrv::hover::jetProtected.insert(h&0xfffff);
 		const int hover = S.HoverSeconds * TPS;
 		const int cycle = hover + S.RestSeconds * TPS;
 		const float maxClimb = (float)S.Lift;

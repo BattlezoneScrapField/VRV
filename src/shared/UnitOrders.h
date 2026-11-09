@@ -8,6 +8,7 @@
 
 #include "HealAll.h"
 #include "JetBoost.h"
+#include "AiJet.h"
 #include "ShieldCore.h"
 #include <map>
 #include "UnitDefense.h"
@@ -262,6 +263,7 @@ private:
 	bool UpdateFighterFight(int f, int Command, int TPS);
 	void ResumeGoto(int f);
 	void UpdateHunter(int f, int TPS);
+	bool UpdateBaseReturn(int f);
 	bool HuntLookAround(int f, Handle Current);
 	bool HuntStands(int f, int TPS);
 	bool HuntNearest(int f);
@@ -292,6 +294,7 @@ private:
 	void NativePlayerJets(int TPS);
 	void UpdateNativeJetSave(int Team);
 	void RestoreNativeJets();
+	bool TransferAiJets(bool Loading);
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -302,7 +305,6 @@ private:
 	void AutoBuildDone(void);
 	void AutoPodDone(void);
 	int SelectedOnDone(int Team, Handle Producer, int &Selected) const;
-	bool AnySelected(int Team) const;
 	bool HasLiveScavenger(int Team) const;
 	int CountScavengers(int Team) const;
 	bool HasSquadSpace(int Team) const;
@@ -424,7 +426,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[80]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[81]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -520,9 +522,14 @@ private:
 	bool m_CheatKeyDown;
 	bool m_CheatsRestored;
 	void TestCheats(void);
-	// Ctrl+K: the editor at one press, its cheat switched when needed
-	// (EditorKey.h, local games).
+	// Ctrl+K: the editor at one press, with no cheat switched by VRV
+	// (EditorKey.h, local games). Ctrl+E is left to the game (T-787).
 	vrv::editorkey::State m_EditorKey;
+	// A map opened from Map Creator, or loaded while the editor was open:
+	// the editor opens by itself, before the first turn can run the mission
+	// script (the game's -startedit behaviour, T-765 follow-up).
+	int m_EditorAutoOpen = 0;
+	bool m_EditorAutoRetried = false;
 	void EditorKey(void);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;
@@ -566,6 +573,7 @@ private:
 	int m_NativeFollowSequence, m_NativeFollowFrames; // UI state only, never saved.
 	int StartFollowOrder(int Team, const std::vector<Handle> &Units);
 	HuntTactics m_Hunt;
+	std::vector<vrv::aijet::Saved> m_AiJetSave;
 	std::map<Handle, Shield::State> m_Shields;
 	// The visual worlds' copies (VisualShieldOf), dropped every turn, never
 	// saved.

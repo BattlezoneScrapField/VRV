@@ -25,7 +25,7 @@ struct Weapon {std::string id,ord,category,name,reticle,object;};
 // exports unchanged, the size rescales the sprite table's subrectangles.
 struct Raster {std::string bytes;int w=0,h=0;};
 struct State {
-    Settings settings;Queue queue,preview;Attribution attribution;Icons icons;
+    Settings settings;Queue queue,preview;Attribution attribution;Icons icons;Combo combo;
     std::map<std::string,Weapon> weapons;
     std::map<std::string,std::vector<std::string>> explosions;
     std::map<std::string,bool> extractorUpgrades;
@@ -55,7 +55,7 @@ bool Write(const fs::path&p,const std::string&text){if(p.empty())return false;st
     return MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;}
 std::string Resource(const char*name){size_t n=0;if(!DoesFileExist(name))return {};LoadFile(name,nullptr,n);if(!n||n>65536)return {};std::string out(n,'\0');if(!LoadFile(name,&out[0],n))return {};out.resize(n);return out;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().settings)))S().status="Settings save failed; current changes are temporary.";}
-void Reset(){S().queue.Reset();S().preview.Reset();S().attribution.Reset();S().signature.clear();}
+void Reset(){S().queue.Reset();S().preview.Reset();S().attribution.Reset();S().combo.Reset();S().signature.clear();}
 void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();
     s.icons.Add("craft.extractor","vrv_kf_extractor");
     s.icons.Add("craft.extractor_upgraded","vrv_kf_extractor_u");
@@ -282,6 +282,10 @@ void MeetKind(int h){State&s=S();if(GetCurWorld()!=0||!s.started||IsNetworkOn()|
 void OnObject(int h,bool added){S().attribution.Forget(h,added);if(added)MeetKind(h);}
 void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCurWorld()!=0||!s.started||NonCombat(victim))return;
     combat::Kill k=event;{char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);k.target=hitmarker::KillTarget(k.target,cls);}
+    // T-745: the local player's hot combo, counted before the event filters:
+    // a hidden row still says the next visible one is 3x. A death clears it.
+    if(k.victim.local&&k.victim.id)s.combo.Died(k.victim.id);
+    if(k.killer.local&&k.killer.id&&k.confirmed)s.combo.Hit(k.killer.id,k.time,k.lifetime);
     const bool network=IsNetworkOn();const bool spectator=GetPlayerHandle(GetLocalPlayerTeamNumber())==0;
     if(!Eligible(s.settings,k,network,spectator)){
         if(s.settings.On(Trace)&&s.trace-->0){char odf[64]={};GetObjInfo(victim,Get_CFG,odf);VrvLog("Killfeed: not shown: %s result=%s actor=%llu local=%d",odf,ResultName(ResultOf(k)),k.killer.id,(int)k.killer.local);}
@@ -511,7 +515,9 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
     for(const auto* e:visible){const auto credited=combat::WithCredit(e->event);recoloured|=TeamColourChanged(credited.killer.team);recoloured|=TeamColourChanged(e->event.victim.team);}
     SettleTeamColours(recoloured,now);
     int killerChars=1,victimChars=1;
-    for(const auto* entry:visible){killerChars=(std::max)(killerChars,static_cast<int>(entry->killer.name.size()));
+    for(const auto* entry:visible){const auto credited=combat::WithCredit(entry->event);
+        const std::string combo=credited.killer.local?ComboText(S().combo.Active(credited.killer.id,now)):std::string();
+        killerChars=(std::max)(killerChars,static_cast<int>(combo.size()+entry->killer.name.size()));
         int suffix=0;if(s.settings.On(Indicator)){if(entry->result==PlayerHullLost||entry->event.sniped)suffix=7;else if(entry->event.suicide)suffix=7;else if(entry->event.allied)suffix=5;}
         victimChars=(std::max)(victimChars,static_cast<int>(entry->victim.name.size())+suffix);}
     const auto l=Place(s.settings,vp,RuntimeHudScale(),reserved,killerChars,victimChars);if(!l.valid){HideRows();return;}
@@ -532,7 +538,8 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         const size_t killerLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.killerWidth/l.glyph));
         const size_t victimLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.victimWidth/l.glyph));
         std::string victim=e.victim.name;if(s.settings.On(Indicator)){if(e.result==PlayerHullLost)victim+=" [hull]";else if(e.event.sniped)victim+=" [snipe]";else if(credited.suicide)victim+=" [self]";else if(e.event.allied)victim+=" [TK]";}
-        IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(e.killer.name,killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(victim,victimLimit).c_str());
+        const std::string combo=credited.killer.local?ComboText(S().combo.Active(credited.killer.id,now)):std::string();
+        IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(combo+e.killer.name,killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(victim,victimLimit).c_str());
         const int reticle=s.settings.On(WeaponReticle)?FindReticle(s.reticles,e.killer.reticle):-1;
         // Reticle preference does not erase a known weapon when the selected
         // pack lacks its sprite/sheet. Keep identified art, then its name.

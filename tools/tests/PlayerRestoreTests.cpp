@@ -67,7 +67,7 @@ int main() {
     Check(userCalls==1&&removed==1&&!ships[2].alive&&ships[3].player&&invulnerable==17,"successful restore transfers user and invulnerability exactly once");
     Check(ships[3].hull==75&&ships[3].ammo==40&&ships[3].score==90&&ships[3].kills==8&&ships[3].deaths==2,"retry retains hull, ammo and player statistics");
     Check(ships[3].pilot=="pilot"&&ships[3].weapons[0]=="gun"&&ships[3].mask==3&&ships[3].local[4]==7,"retry retains pilot, weapons, mask and local ammunition");
-    Check(builtWhere.values[12]==123&&builtWhere.values[14]==456,"retry retains saved spatial placement");
+    Check(builtWhere.posit.x==123&&builtWhere.posit.z==456,"retry retains saved spatial placement");
     Check(restore.Restore(1,2,invulnerable)==0&&buildCalls==2,"a successfully consumed record cannot duplicate a ship");
     Prepare(restore);odfExists=false;
     Check(restore.Restore(1,2,invulnerable)==0&&restore.m_Valid[saved]&&buildCalls==0,"missing ODF preserves the record without spawning");

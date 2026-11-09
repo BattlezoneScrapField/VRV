@@ -197,33 +197,64 @@ void MakeSoundLoop()
 	VrvLog("Editor sound loop: %s, interval %d s, volume %d, range %d -> %ls", sound.c_str(), interval, volume, range, out.c_str());
 }
 
-// T-719: every .bzn under the profile's addon folder, newest first, one per
-// row of the Project list; a row's Load runs the editor's own load command.
+// T-719: every .bzn under the profile's addon folder, newest first; T-763:
+// all of them, paged kROWS per page, so project 11 and beyond load too. A
+// row's Load runs the editor's own load command.
 std::vector<vrv::editorprojects::Project> &Projects()
 {
 	static std::vector<vrv::editorprojects::Project> list;
 	return list;
 }
-
-void RefreshProjects(const std::wstring &profile)
+int &ProjectsPage()
 {
-	Projects() = profile.empty() ? std::vector<vrv::editorprojects::Project>() : vrv::editorprojects::Scan((fs::path(profile) / L"addon").wstring());
+	static int page = 0;
+	return page;
+}
+
+void DrawProjects()
+{
+	const int total = static_cast<int>(Projects().size());
+	const int start = vrv::editorprojects::PageStart(total, ProjectsPage());
+	ProjectsPage() = total <= 0 ? 0 : start / vrv::editorprojects::kROWS;
 	for(int i = 0; i < vrv::editorprojects::kROWS; ++i)
 	{
 		char name[32];
 		std::snprintf(name, sizeof(name), "vrv.editor.projects.row%d", i + 1);
-		SetText(name, i < static_cast<int>(Projects().size()) ? vrv::editorprojects::Narrow(Projects()[i].label) : std::string());
+		const int at = start + i;
+		SetText(name, at < total ? vrv::editorprojects::Narrow(Projects()[at].label) : std::string());
 	}
+	char info[64];
+	std::snprintf(info, sizeof(info), "Page %d/%d (%d maps)", ProjectsPage() + 1, vrv::editorprojects::AllPages(total), total);
+	SetText("vrv.editor.projects.pageinfo", info);
+}
+
+void RefreshProjects(const std::wstring &profile)
+{
+	Projects() = profile.empty() ? std::vector<vrv::editorprojects::Project>() : vrv::editorprojects::Scan((fs::path(profile) / L"addon").wstring(), vrv::editorprojects::kMAX);
+	ProjectsPage() = 0;
+	DrawProjects();
 	VrvLog("Editor projects: %u saved maps under addon", static_cast<unsigned>(Projects().size()));
+}
+
+void MoveProjectPage(int step)
+{
+	const int pages = vrv::editorprojects::AllPages(static_cast<int>(Projects().size()));
+	int page = ProjectsPage() + step;
+	if(page < 0) page = 0;
+	if(page >= pages) page = pages - 1;
+	ProjectsPage() = page;
+	DrawProjects();
 }
 
 void LoadProject(int row)
 {
 	const std::vector<vrv::editorprojects::Project> &list = Projects();
-	if(row < 1 || row > static_cast<int>(list.size())) { Say("That project is not in the list."); return; }
-	const fs::path file(list[row - 1].file);
+	const int total = static_cast<int>(list.size());
+	const int at = vrv::editorprojects::PageStart(total, ProjectsPage()) + row - 1;
+	if(row < 1 || row > vrv::editorprojects::kROWS || at < 0 || at >= total) { Say("That project is not in the list."); return; }
+	const fs::path file(list[at].file);
 	if(!vrv::editorbrush::SetDialogFolder(file.parent_path().wstring())) VrvLog("Editor projects: the load dialog's folder was not set");
-	const std::string command = vrv::editorprojects::LoadCommand(list[row - 1].file);
+	const std::string command = vrv::editorprojects::LoadCommand(list[at].file);
 	VrvLog("Editor projects: loading %ls: %s", file.c_str(), command.c_str());
 	Say("Loading " + vrv::editorprojects::Narrow(file.stem().wstring()) + "...");
 	IFace_ConsoleCmd(command.c_str(), false);
@@ -900,9 +931,12 @@ void Update(bool editorOpen)
 	}
 	// T-719: the Project list shows the newest maps under addon; a row's Load
 	// runs the editor's own game.load with that file, so no dialog is needed.
+	// T-748: ticks must start again when the window is reopened.  The
+	// counter used to keep running while the window was closed, so after
+	// the first visit the list stayed empty until the 80-tick refresh.
+	static int ticks = 0;
 	if(IFace_IsActive(kPROJECTS_WINDOW))
 	{
-		static int ticks = 0;
 		++ticks;
 		if(GetInt(kPROJECTS_REFRESH) != 0 || ticks == 1 || ticks >= 80)
 		{
@@ -916,8 +950,15 @@ void Update(bool editorOpen)
 			SetInt(kPROJECTS_PRESS, 0);
 			LoadProject(press);
 		}
+		// T-763: paging through all saved projects, ten rows per page.
+		if(GetInt("vrv.editor.projects.prev") != 0) { SetInt("vrv.editor.projects.prev", 0); MoveProjectPage(-1); }
+		if(GetInt("vrv.editor.projects.next") != 0) { SetInt("vrv.editor.projects.next", 0); MoveProjectPage(1); }
 	}
-	else if(GetInt(kPROJECTS_PRESS) != 0) SetInt(kPROJECTS_PRESS, 0);
+	else
+	{
+		ticks = 0;
+		if(GetInt(kPROJECTS_PRESS) != 0) SetInt(kPROJECTS_PRESS, 0);
+	}
 	Tick();
 }
 

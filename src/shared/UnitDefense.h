@@ -85,6 +85,8 @@ public:
 	// Starts Defend for h (a combat craft or artillery of a human team).
 	// Returns false when h cannot defend.
 	bool StartDefend(Handle h);
+	bool StartBaseReturn(Handle h);
+	bool ReturningToBase(Handle h) const;
 	// Perimeter job uses the existing saved turret record; slot stores its
 	// depth limit so loaded jobs retain the order's own setting. Computer
 	// turrets take it too when Computer is set (AiDispatch hands them over).
@@ -315,6 +317,7 @@ private:
 	void AssignPosts(int *Members, int N, const TeamView &V);
 	void UpdateUnit(int u, const TeamView &V, int TPS);
 	void UpdateSecureUnit(int u, const TeamView &V, int TPS);
+	void UpdateBaseUnit(int u, const TeamView &V, int TPS);
 	bool UpdateRepair(int u, int TPS);
 	bool Defended(const Soft &S) const;
 	// True while U can leave its place for an attacked post away from the base.
@@ -367,7 +370,18 @@ private:
 	Handle BaseAnchor(int Team, const Vector &Near) const;
 	bool IsBaseClass(const char *ObjClass) const;
 	int BaseFortifications(int Team, const Vector &Home, float Radius = 350.0f) const;
-	bool TransferRuntime(bool Loading, bool Legacy = false, bool TurretsBefore311 = false);
+	bool TransferRuntime(bool Loading, bool Legacy = false, bool TurretsBefore311 = false, bool SecureIntent = false);
+	bool PlaceBaseTurret(Handle h, int Deepness, bool Computer);
+	void RememberSecure(Handle h, int Team, int Mode);
+	void ForgetSecure(Handle h);
+	void RememberSecureTurrets(int Team, const std::vector<int> &Fresh, int Count,
+		const std::vector<char> &Done, int Budget, int Mode);
+	void RetrySecure(int TPS);
+	// DEF4 sidecar: historical raw Unit/Turret records keep their byte layout.
+	struct SecureRequest { Handle h; int team, mode, retryTurn; }; // mode -1: combat craft
+	std::vector<SecureRequest> m_SecureRequests;
+	bool m_RetrySecure = false;
+	bool m_AdoptSecure = false; // Legacy saves acquire intent once objects and team settings are live.
 
 	std::vector<Unit> m_Unit;
 	int m_NumUnits;
@@ -400,6 +414,7 @@ private:
 	int m_TurretDefendShare; // Settings saved by the owning UnitOrders tail.
 	int m_DefendDepth;       // The owning UnitOrders' Defend Deepness, set by it (not saved here).
 	bool m_Quiet;
+	bool FormationPlace(int u,const Vector &Wanted,Vector &Out) const;
 	bool m_Dirty[MAX_TEAMS];
 	int m_NextAssign[MAX_TEAMS];
 	// Last shot time seen per post, so a post hit since the last tick counts

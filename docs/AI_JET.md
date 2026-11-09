@@ -1,0 +1,87 @@
+# AI Jet and coordinated ground tactics
+
+`Esc > Play > Jet >> > AI uses Jet` (`vrv.jet.ai`) defaults to On. Changes
+apply during play and persist in preferences. MPI uses the host's synchronized
+rule, through the existing native order stream; clients do not sample their
+local menu to decide shared physics.
+
+Only combat hover craft qualify: hover/wingman/morph tank classes, excluding
+assault flags, slow heavy craft, workers, mortar bikes, Archers and Lancers.
+Tracked tanks, walkers, artillery, turrets, service and construction units do
+not acquire Jet. Player controls remain unchanged. Hover Aces retain their
+existing controller, chance, rhythm and settings; ordinary Jet defers to
+selected Aces, including their rest phase.
+
+AI considers a burn for an elevated enemy, lateral close combat, or a
+screened firing line. Go To, Follow and Formation keep their ground route
+and do not trigger automatic Jet. Combat hops also refuse a corridor whose
+terrain rises more than five metres above the launch ground: a predicted
+landing on top of a wall is not proof of a route beyond it. A shot blocked by an allied
+hull or structure can cause a lateral rising manoeuvre only if the predicted
+flight exposes a clear shot and a landing. An airborne opponent is considered
+through the unit's known/visible target.
+
+Every burn uses the configured player thrust, duration and cooldown, along
+the craft's own up axis. A bounded angular-velocity controller banks towards
+the selected direction while leaving native yaw/aim intact. It does not
+teleport, hold altitude or add a separate horizontal boost. Native physics
+applies the impulse in the current engine world. The existing snapshot copy
+also copies the AI bank and Jet clock. HNTS appends AI fuel/attitude/switch
+records without widening any older record; older tags still read their exact
+prefix. Native handles are signed and negative handles are valid.
+
+The forward model samples the full burn and ballistic arc against terrain,
+hull clearance, intervening objects and the landing footprint, with the map's
+gravity. It rejects unreachable targets, roofs, dangerous cliff drops and
+uninspected flights. This is an approximation of the native collision/drag
+solver, not an exact pathfinding proof. Rendered flights, moving blockers,
+unusual collision meshes and two-peer MPI continuity still need gameplay
+acceptance. `AI Jet:` log lines record the first 128 launches (tactics:
+2 airborne counter, 3 flank, 4 clear shot). Older logs can also contain
+1 climb and 5 obstacle; the current rule does not initiate those launches.
+
+Ground recovery checks a downhill leg and its destination before redirecting
+a stranded unit. Defend/Secure retains its post; the native CPU dispatcher
+uses a ground detour. Old dispatcher/leader recovery no longer grants an
+unmetered upward velocity hop. Ordinary airborne movement is left to physics.
+Ground formations reserve separated berths using hull size, lateral lanes and
+staggered rows; transit/service points retain their precise routes. Identical
+Go To orders do not reset the progress timer. Secure admission checks the
+same original objective and legs as its subsequent update.
+
+Automatic mine control is separate from ordinary firing. A stationary or
+advancing attacker does not dump mines with its guns. A moving retreat with
+an enemy in its rear corridor, or an explicit mine-belt order, may place one
+on uncovered ground. Live mines and simultaneous allied placements share
+the same spacing check; native synchronized sequence breaks exact placement
+ties. Ordinary weapon masks and a player's manual firing remain independent.
+Mine policy runs each simulation turn, keeping an ammunition reserve.
+
+AutoBuild/AutoPod protect selection at queue and Start Build. In local games
+both stages wait while the command panel is open. MPI production does not
+depend on local panel state. Both stages restore the current selection after
+their native call. This intentionally delays local automatic production while
+the player keeps a command page open.
+
+Validation: `Test-AiJet.ps1` executes the planner, host, physics clocks,
+prediction copy and bridge geometry in Debug and Release. The integration
+suite also covers production automation, ground formations, mine policies,
+legacy save tags, native physics/input ABI and unchanged raw save shapes.
+Passing fixtures do not establish in-game or two-client acceptance.
+
+Secure Pools follow-up: a nearby opponent now enters the same firing-lane
+and flank handling as an existing response. Reacquiring it does not cancel
+an active sidestep. A stationary native Attack without a recent confirmed
+hit tries another checked firing position after four seconds, including at
+point-blank range. Productive stationary fire stays in place. Go To progress
+requires closing on its destination; lateral sliding cannot continually reset
+the stall clock. Checked slope escapes also work while a craft is sliding,
+search longer shallow diagonals and finish their downhill leg before restoring
+the objective.
+
+Hunt Chaos now uses checked local contour steering across cliffs for search
+and combat approaches, retaining long native routes across open ground.
+Empty exploration points exclude a 300 m radius around the team's recycler
+and factory (reduced on small maps); actual enemies and resupply remain valid
+there. If a whole search circuit lies inside that area, other map lanes are
+tried. These changes retain the existing saved cohort and unit record layouts.

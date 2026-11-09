@@ -24,6 +24,9 @@ Vector GetCurrentCommandWhere(Handle) {++reads;return Vector(5,6,7);}
 int GetTeamNum(Handle) {++reads;return 1;}
 float GetHealth(Handle) {++reads;return 0.5f;}
 float GetAmmo(Handle) {++reads;return 0.25f;}
+long GetMaxAmmo(Handle) {++reads;return 2000;}
+long GetWeaponMask(Handle) {++reads;return 5;}
+float TerrainFindFloor(float,float) {++reads;return 1.5f;}
 bool GetObjInfo(Handle,int,char* out) {++reads;std::snprintf(out,64,"ivscout");return true;}
 int GetCurrentCommand(Handle) {++reads;return 2;}
 Handle GetCurrentWho(Handle) {++reads;return (8<<20)|42;}
@@ -31,6 +34,25 @@ void VrvLog(const char* format,...) {
     char text[200000];va_list args;va_start(args,format);std::vsnprintf(text,sizeof(text),format,args);va_end(args);output+=text;
 }
 #include "SyncTrace.h"
+// Execute the real native boundary with read-only SDK and network-motion
+// shims, so an offline early return cannot hide behind observer-only tests.
+static bool network=false;
+static int nativeWorld=0,nativeTurn=30,worldReads=0,networkMotion=0;
+static bool IsNetworkOn() {return network;}
+int GetCurWorld() {++worldReads;return nativeWorld;}
+static unsigned char* GetModuleHandleW(void*) {return nullptr;}
+namespace vrv {
+namespace physics {inline int NativeJetTurn(unsigned char*) {++worldReads;return nativeTurn;}}
+namespace hover {inline void PredictWorld(int,int) {++networkMotion;}}
+namespace motion {
+enum class Phase {World};
+struct Scope {Scope(Phase,int,int) {}};
+inline void SampleWorld(int,int) {++networkMotion;}
+}
+}
+static void UpdateClassicWrecks() {++networkMotion;}
+static void UpdatePredictedClassicWrecks() {++networkMotion;}
+#include "sync_boundary_impl.inc"
 int main() {
     using namespace vrv::sync;
     Initialize();Observe(0,30);
@@ -52,5 +74,17 @@ int main() {
     Initialize();output.clear();objects.clear();frames=1799;Observe(0,90);const int lastReads=reads;
     Observe(0,120);
     Check(frames==1800 && reads==lastReads,"the session frame budget stops all further native reads");
+    Initialize();output.clear();objects={(3<<20)|7};NativeWorldMotion();
+    Check(output.find("SyncTrace frame nativeTurn=30")!=std::string::npos && networkMotion==0,
+        "enabled offline boundary records unit state without entering network motion");
+    Check(output.find("weaponMask=5 ammoMax=2000 ground=1.5")!=std::string::npos,
+        "unit records expose firing mask, ammo capacity and terrain height");
+    network=true;Initialize();output.clear();NativeWorldMotion();
+    Check(output.find("SyncTrace frame nativeTurn=30")!=std::string::npos && networkMotion==3,
+        "network boundary keeps prediction, wreck and motion sampling alongside observation");
+    network=false;marker=false;Initialize();output.clear();const int inactiveReads=reads;worldReads=0;
+    NativeWorldMotion();
+    Check(reads==inactiveReads && worldReads==0 && output.empty(),
+        "disabled offline boundary performs no additional unit or world-clock reads");
     std::printf("PASS: %d authoritative synchronization observer checks.\n",checks);
 }

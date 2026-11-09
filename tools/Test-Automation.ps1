@@ -23,7 +23,7 @@ try {
     $orders=[IO.File]::ReadAllText($ordersPath)
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
-        'bool UnitOrders::AnySelected(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
+        'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
         'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(',
         'void UnitOrders::ExchangeAutomation(', 'void UnitOrders::NetworkAutomationStep(')) {
         $impl+="`n"+(Method $orders $signature)
@@ -46,7 +46,7 @@ try {
 typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
-struct Matrix {float values[16];};
+struct Matrix {Vector right;float rightw;Vector up;float upw;Vector front;float frontw;Vector posit;float positw;};
 '@,[Text.Encoding]::ASCII)
     foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests')) {
         $fixture=Join-Path $PSScriptRoot "tests/$name.cpp"

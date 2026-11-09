@@ -4,6 +4,7 @@
 #include "UnitDefense.h"
 #include "VrvLog.h"
 #include "NativeHover.h"
+#include "TerrainEscape.h"
 
 #include <AiCmds.h>
 
@@ -147,10 +148,292 @@ static const float kLT_DEFEND_CHANCE = 0.25f;
 // Computer team and lieutenant names (AI_Unit's CPUNames).
 static const char *kLeaderNames[] =
 {
-	"SIR BRAMBLEY", "GrizzlyOne95", "BlackDragon", "Spymaster",
-	"Autarch Katherlyn", "blue_banana", "Zorn", "Gravey",
-	"VTrider", "Ultraken", "Darkvale", "Econchump",
-	"Sev", "TheBonelord", "Lithium", "Uncle Kunckles",
+	"Panoramis",
+	"Sesilion",
+	"Lernanto",
+	"Korpethi",
+	"Galgueiro",
+	"Mirabellchen",
+	"Berserker Becker",
+	"Earania",
+	"Anuma",
+	"Tildusk",
+	"Xonerax",
+	"Thyreos",
+	"Kilburn",
+	"Fra Villen",
+	"Panflam",
+	"Xenodron",
+	"Jamy",
+	"Ryko",
+	"Shoroune",
+	"Zigmo",
+	"Ozmeli",
+	"Legonaft",
+	"Joss",
+	"Kineza",
+	"Scaletta",
+	"Vintem/Vontam",
+	"Wonderwall",
+	"Etennaya",
+	"Garinit",
+	"Naeron",
+	"Rohrostahl",
+	"Leitnessen",
+	"Falazur",
+	"Newroth",
+	"Thanture",
+	"Loth Vorus",
+	"Blacien",
+	"Slaw",
+	"Niriun",
+	"Alvelon",
+	"Lyfasuna",
+	"Ulfbert",
+	"Zenova",
+	"Elinalissa",
+	"Unabinesco",
+	"Chaumet",
+	"Lagres",
+	"Ludicross",
+	"Tenchev",
+	"Abcarion",
+	"Etlina",
+	"Rayha",
+	"Melyssea",
+	"Koipador",
+	"Alta",
+	"Neophyte",
+	"Taenar",
+	"Bersebius",
+	"Juanki",
+	"Halios",
+	"Asarid",
+	"Eslok",
+	"Sarma",
+	"Nerves",
+	"Jarman",
+	"Esparda",
+	"Elderon",
+	"Merylwayn",
+	"Zhee",
+	"Morgoth",
+	"Herrgran",
+	"Irusou",
+	"Zavion",
+	"Madalax",
+	"Kapac",
+	"Ildissdra",
+	"Silentron",
+	"Nefinime",
+	"Gitzen",
+	"Luno",
+	"Baekheo",
+	"Kensuka",
+	"Garrota",
+	"Kleinstat",
+	"Brennows",
+	"Jacknub",
+	"Myrani",
+	"Laerula",
+	"Hargneux",
+	"Neisior",
+	"Toji/Tojiu",
+	"Malfred",
+	"Nisseki",
+	"Rimuru",
+	"Elizyum",
+	"Jubeka",
+	"Nicolox",
+	"Endast",
+	"Aorar",
+	"Daemin",
+	"Handelana",
+	"Valegan",
+	"Ximya",
+	"Muramanu",
+	"Rekioz",
+	"Fulbi",
+	"Gabyzer",
+	"Myleven",
+	"Eostres",
+	"Alerasim",
+	"Creokelshy",
+	"Siamimi",
+	"Larkky",
+	"Jubel",
+	"Jiggyny",
+	"Marsupilami",
+	"Pervymelissa",
+	"Zilonas Hourfart",
+	"Zilentio Clockberg",
+	"Mirotshnik",
+	"Bellido",
+	"Kaybd",
+	"Sallweth",
+	"Fettlana",
+	"Rushward",
+	"Amrithis",
+	"Gattox",
+	"Badeanstalt",
+	"Urias",
+	"Rocomat",
+	"Zizzo",
+	"Letrix",
+	"Ryborg",
+	"Jhep",
+	"Troundroth",
+	"Tapou",
+	"Janis",
+	"Lord Ladivan",
+	"Polisson",
+	"Seaweed",
+	"Kyspy",
+	"Byfler",
+	"Nelwyrr",
+	"Zaraki Rekshaishi",
+	"Thymwell",
+	"Schmichler",
+	"Taphel",
+	"Byaak",
+	"Luun",
+	"Elisleigh",
+	"Parteas",
+	"Sengo Muramasa",
+	"Zetzitoune",
+	"Keythos",
+	"Ghechik",
+	"Mumargi",
+	"Sploshua",
+	"Didomon",
+	"Namaya",
+	"Xientist",
+	"Nubenegra",
+	"Oryanui",
+	"Jasilo Cocodrilo",
+	"Lendesmain",
+	"Kase",
+	"Sanctus",
+	"Asaewin",
+	"Blooka",
+	"Shuviya",
+	"Ensiarix",
+	"Luitel",
+	"Kirlua",
+	"Nezumi",
+	"Nordlund",
+	"Swacripant",
+	"Vaerisvictus",
+	"Tarsios",
+	"Fatalis",
+	"Gezzman",
+	"Misumo",
+	"Swys",
+	"Tribanas",
+	"Katari",
+	"Shaymin",
+	"Lukira T",
+	"Vossitu",
+	"Alsein",
+	"Arsilol",
+	"Catamite",
+	"Kussock",
+	"Korchi",
+	"Kadine",
+	"Nosai",
+	"Whairen",
+	"Zenrax",
+	"Giuseppe",
+	"Bantra",
+	"Jotaro",
+	"Lael Raffles",
+	"Xypyxe",
+	"Scherzo",
+	"Jhined",
+	"Magnalulf",
+	"Kairi",
+	"Pepitoz",
+	"Tanou",
+	"Akumetsu",
+	"Fhiser",
+	"Nyxeth",
+	"Baltzersen",
+	"Cercidia",
+	"Valjussi",
+	"Beleborian",
+	"Hewyn",
+	"Toupak",
+	"Ucheat",
+	"Broxidur",
+	"Shmutz",
+	"Chiyokoo",
+	"Jiputski",
+	"Candarush",
+	"Broski",
+	"Balenchy",
+	"Victrix",
+	"Tino",
+	"Zinyxx",
+	"Thoilan",
+	"Fodien",
+	"Gitzen",
+	"Nyvan",
+	"Dantoraz",
+	"Niixtys",
+	"Gragussy",
+	"Qyowir",
+	"Qwir",
+	"Chef Retsukaio",
+	"Xtian",
+	"Arylesis",
+	"Trenogron",
+	"Nephrin",
+	"Dardasova",
+	"Kazzuola",
+	"Recaylin",
+	"Krachas",
+	"Yukirin",
+	"Avakuro",
+	"Louisky",
+	"Trabogo",
+	"Franzen",
+	"Wensien",
+	"Lappadam",
+	"Kelmi",
+	"Solur",
+	"Santero",
+	"Nito",
+	"Hembryz",
+	"Encysth",
+	"Arathis",
+	"Tintia",
+	"Bisumir",
+	"Splender",
+	"Mathhy",
+	"Hieon",
+	"Tigentil",
+	"Swengo",
+	"Limeracy",
+	"Lamsen",
+	"Anna Leindringen",
+	"Qyomi",
+	"Lawilyet",
+	"Jiad",
+	"Johan Liebert",
+	"Branabus",
+	"Zaretu",
+	"Sinzey",
+	"Ginnorum",
+	"Ciaravon",
+	"Gittig",
+	"Nejha",
+	"Lisaura",
+	"Wohli",
+	"Cecel",
+	"Xesrim",
+	"Nekorum",
+	"Ruzova",
+	"Ilex",
 };
 static const int kNUM_LEADER_NAMES = (int)(sizeof(kLeaderNames) / sizeof(kLeaderNames[0]));
 
@@ -193,6 +476,7 @@ void AiDispatch::Init(void)
 	for(auto& world:m_OrbitPrediction) for(auto& plan:world) plan={};
 	m_OrbitLastTurn[0]=m_OrbitLastTurn[1]=-1;
 	memset(&b_first, 0, (&b_last - &b_first) * sizeof(bool));
+	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
@@ -239,12 +523,17 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 
 	int difficulty = 0;
 	bool unitsService = false;
+	bool enhanceWeapons = false;
 	int maxPatrol = 0;
 	int maxHunt = 0;
 	GetODFInt(AIPFile, "Start", "Difficulty", &difficulty, 0);
 	// A plan that says nothing about it gets the service: a computer's hurt
 	// or empty craft goes for repair/reload instead of into the next fight.
 	GetODFBool(AIPFile, "Start", "UnitsService", &unitsService, true);
+	// T-739: the old random starting weapon upgrades are opt-in. AIPs that
+	// do not ask for them (all VRV AIPs) give the computer the stock unit
+	// and let it earn its upgrades in play.
+	GetODFBool(AIPFile, "Start", "EnhanceAIWeapons", &enhanceWeapons, false);
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxPatrolUnits", &maxPatrol, 0);
 	int maxEscort = 0;
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxEscortUnits", &maxEscort, 0);
@@ -261,10 +550,11 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	}
 	m_TeamDifficulty[Team] = (difficulty < 0) ? 0 : ((difficulty > kMAX_LEVEL) ? kMAX_LEVEL : difficulty);
 	m_TeamUnitsService[Team] = unitsService;
+	m_TeamEnhanceWeapons[Team] = enhanceWeapons;
 	m_TeamMaxPatrol[Team] = maxPatrol;
 	m_TeamMaxHunt[Team] = maxHunt;
-	VrvLog("Team %d plan %s: difficulty %d, units service %s, max patrol %d, max hunt %d", Team, AIPFile,
-		m_TeamDifficulty[Team], unitsService ? "on" : "off", maxPatrol, maxHunt);
+	VrvLog("Team %d plan %s: difficulty %d, units service %s, enhance AI weapons %s, max patrol %d, max hunt %d", Team, AIPFile,
+		m_TeamDifficulty[Team], unitsService ? "on" : "off", enhanceWeapons ? "on" : "off", maxPatrol, maxHunt);
 
 	if(firstPlan)
 	{
@@ -640,7 +930,7 @@ void AiDispatch::AddTeamUnit(Handle h, const char *ODFName, const char *ObjClass
 	char config[64];
 	const bool haveConfig = FindConfig(ODFName, config, sizeof(config));
 	const int difficulty = m_TeamDifficulty[team];
-	if(haveConfig && (difficulty > 0))
+	if(haveConfig && (difficulty > 0) && m_TeamEnhanceWeapons[team])
 		RandomizeWeapons(h, config, difficulty);
 
 	const int u = AddUnit(h, team);
@@ -829,8 +1119,52 @@ bool AiDispatch::PickPath(int Team, const char *Kind, char *Path, size_t PathSiz
 }
 
 // The standing order of a unit's role.
+// A computer craft with nothing left to fire leaves the fight: no player
+// will bring it back, and the native AI keeps an Attack order on an enemy
+// it can no longer hurt. It drives to its own base's edge, where a pod or
+// the service bay can reload it, and waits there. A service trip already
+// ordered keeps the craft. True while the unit is dry: the caller then
+// gives no Attack of its own. (T-737: the owner's empty scout stood at a
+// base and kept turning to attack.)
+static bool WithdrawDry(Handle h)
+{
+	if((GetMaxAmmo(h) <= 0) || (GetAmmo(h) > kOUT_OF_AMMO))
+		return false;
+	const int command = GetCurrentCommand(h);
+	if((command == CMD_GET_RELOAD) || (command == CMD_GET_REPAIR))
+		return true;
+	const int team = GetTeamNum(h);
+	Handle home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if((home == 0) || !IsAround(home))
+		home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_FACTORY);
+	if((home == 0) || !IsAround(home))
+	{
+		if((command == CMD_ATTACK) || (command == CMD_GO))
+			Stop(h, 0);
+		return true;
+	}
+	Vector pos, base;
+	GetPosition(h, pos);
+	GetPosition(home, base);
+	if(DistanceXZ(pos, base) <= kHOME_DISTANCE)
+	{
+		if((command == CMD_ATTACK) || (command == CMD_GO))
+			Stop(h, 0);
+		return true;
+	}
+	// A Go To already aimed at home is left alone: re-issuing it every
+	// second would restart the route.
+	const bool headingHome = (command == CMD_GO) &&
+		(DistanceXZ(GetCurrentCommandWhere(h), base) <= kHOME_DISTANCE + 40.0f);
+	if(!headingHome)
+		Goto(h, GroundNear(base, 40.0f, 60.0f), 0);
+	return true;
+}
+
 void AiDispatch::OrderUnit(int u)
 {
+	if(WithdrawDry(m_Unit[u]))
+		return;
 	char path[32];
 	switch(m_UnitRole[u])
 	{
@@ -2071,6 +2405,8 @@ bool AiDispatch::FallBack(int u)
 void AiDispatch::ReactIdle(int u)
 {
 	const Handle h = m_Unit[u];
+	if(WithdrawDry(h))
+		return;
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	if(enemy == 0)
 	{
@@ -2087,6 +2423,8 @@ void AiDispatch::ReactIdle(int u)
 void AiDispatch::WatchGuarded(int u)
 {
 	const Handle h = m_Unit[u];
+	if(WithdrawDry(h))
+		return;
 	const Handle guarded = m_UnitTarget[u];
 	const int command = GetCurrentCommand(h);
 	if((guarded == 0) || !IsAround(guarded) || ((command != CMD_DEFEND) && (command != CMD_FOLLOW)))
@@ -2207,7 +2545,7 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 	m_UnitFlags[u] = UNIT_CAN_REPAIR | UNIT_CAN_RELOAD;
 
 	char config[64];
-	if(FindConfig(LeaderODF(Team), config, sizeof(config)))
+	if(m_TeamEnhanceWeapons[Team] && FindConfig(LeaderODF(Team), config, sizeof(config)))
 	{
 		const int diff = (m_TeamDifficulty[Team] >= 3) ? m_TeamDifficulty[Team] : 3;
 		RandomizeWeapons(h, config, diff);
@@ -2244,8 +2582,8 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 }
 
 // Unstuck and combat maneuvers of AI Commanders and Lieutenants. The anchor
-// state is mission state (SaveApcs): the hop and the strafe change the
-// craft's velocity, so every machine must take them on the same turn.
+// state is mission state (SaveApcs). Jet owns upward acceleration; the
+// leader's existing horizontal evasion preserves its vertical velocity.
 bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 {
 	const Handle h = m_Unit[u];
@@ -2272,18 +2610,9 @@ bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 		}
 		else if((GetCurrentCommand(h) != CMD_NONE) && (FightTarget == 0) && ((TurnCounter - m_LeaderAnchorTurn[u]) >= 60))
 		{
-			// Stuck on a cliff wall or obstacle for ~6s: hop off toward flat ground.
+			// The caller replans/falls back. Legal Jet owns every new upward
+			// impulse; a leader cannot bypass its cooldown with a free hop.
 			m_LeaderAnchorTurn[u] = TurnCounter;
-			const Vector safe = SafeGroundNear(pos, 22.0f, 40.0f);
-			float vx = safe.x - pos.x;
-			float vz = safe.z - pos.z;
-			const float len = sqrtf(vx * vx + vz * vz);
-			if(len > 1.0f)
-			{
-				vx = (vx / len) * 18.0f;
-				vz = (vz / len) * 18.0f;
-			}
-			SetVelocity(h, Vector(vx, 10.0f, vz));
 			return true;
 		}
 	}
@@ -2314,8 +2643,7 @@ bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 			if(IsFlatGround(nextX, nextZ, floorY, 0.60f, 10.0f))
 			{
 				Vector vel = GetVelocity(h);
-				const float vy = ((pos.y - floorY) < 2.2f) ? 8.5f : vel.y;
-				SetVelocity(h, Vector(ux * radial + rx * strafe, vy, uz * radial + rz * strafe));
+				SetVelocity(h, Vector(ux * radial + rx * strafe, vel.y, uz * radial + rz * strafe));
 			}
 		}
 	}
@@ -2325,11 +2653,9 @@ bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 // A computer craft stuck on a cliff wall (seen in play on Wireless: two tanks
 // sliding down a canyon wall and driving up it again toward the same point):
 // no kUNSTICK_DISTANCE of progress for kUNSTICK_SECONDS under an order that
-// moves it, on ground too steep to drive. It hops off toward flat ground as a
-// leader does, and one on a role of the dispatcher's own takes a new order
-// (another scrap or enemy) instead of the way that failed. Mission state: the
-// leaders' anchor fields, saved in the APC block, so every machine hops on
-// the same turn.
+// moves it, on ground too steep to drive. A sampled downhill detour replaces
+// the old free velocity hop; Jet decides separately whether a legal burn is
+// useful. The saved anchors retain the recovery timing across loads/joins.
 void AiDispatch::Unstick(int u, int TPS)
 {
 	const int role = m_UnitRole[u];
@@ -2365,22 +2691,13 @@ void AiDispatch::Unstick(int u, int TPS)
 		return;
 	}
 	m_LeaderAnchorTurn[u] = m_TurnCounter;
-	const Vector safe = SafeGroundNear(pos, 22.0f, 40.0f);
-	float vx = safe.x - pos.x;
-	float vz = safe.z - pos.z;
-	const float len = sqrtf(vx * vx + vz * vz);
-	if(len > 1.0f)
-	{
-		vx = (vx / len) * 18.0f;
-		vz = (vz / len) * 18.0f;
-	}
-	SetVelocity(h, Vector(vx, 10.0f, vz));
-	const bool reorder = ((role == ROLE_HUNT) || (role == ROLE_PATROL) || (role == ROLE_MINELAYER) || (role == ROLE_ESCORT)) &&
-		!OwnedElsewhere(h);
-	VrvLog("Unstick: team %d unit %d (command %d) stuck on a slope at (%.0f, %.0f) for %d s, hops toward (%.0f, %.0f)%s",
-		m_UnitTeam[u], h, command, pos.x, pos.z, kUNSTICK_SECONDS, safe.x, safe.z, reorder ? ", new order" : "");
-	if(reorder)
-		OrderUnit(u);
+	if(OwnedElsewhere(h)) return;
+	vrv::aijet::Vec safe;
+	if(!vrv::terrainescape::Find({pos.x,pos.y,pos.z},safe,
+		[](float x,float z) {return TerrainFindFloor(x,z);})) return;
+	Goto(h,Vector(safe.x,safe.y,safe.z),0);
+	VrvLog("Unstick: team %d unit %d (command %d) leaves slope via checked ground (%.0f, %.0f); no free impulse",
+		m_UnitTeam[u],h,command,safe.x,safe.z);
 }
 
 // Commander: attack an enemy within reach (switching to closer threats,
@@ -2398,6 +2715,8 @@ void AiDispatch::Commander(int u)
 			FallBack(u);
 		return; // on the way to service; it fights again afterwards
 	}
+	if(WithdrawDry(h))
+		return;
 
 	const float health = GetHealth(h);
 	const bool lowAmmo = (GetMaxAmmo(h) > 0) && (GetAmmo(h) <= kOUT_OF_AMMO);
@@ -2482,6 +2801,8 @@ void AiDispatch::Lieutenant(int u)
 			FallBack(u);
 		return;
 	}
+	if(WithdrawDry(h))
+		return;
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	if(enemy != 0)
 	{
@@ -2715,6 +3036,8 @@ Handle AiDispatch::RandomScrap(void)
 void AiDispatch::HuntLook(int u)
 {
 	const Handle h = m_Unit[u];
+	if(WithdrawDry(h))
+		return;
 	if(IsIdle(h))
 	{
 		OrderUnit(u);
@@ -3232,6 +3555,7 @@ bool AiDispatch::Save(bool missionSave)
 
 bool AiDispatch::Load(bool missionSave)
 {
+	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
 	if(missionSave)
 		return true;
 	// A save without SaveApcs() data: the first idle turn recaptures the
@@ -3297,14 +3621,15 @@ static const int kAPC_BLOCK_WAIT = 0x57410000; // "WA"
 static const int kAPC_BLOCK_LEAD = 0x444C0000; // "LD": leader anchors and turret goals follow the wait
 static const int kAPC_BLOCK_TACT = 0x43540000; // "TC": LD, the turret fights, then CpuTactics' block
 static const int kAPC_BLOCK_MORPH = 0x44540000; // "TD": TC with the sonic morph targets before CpuTactics' block
+static const int kAPC_BLOCK_WEAPONS = 0x45540000; // "TE": TD plus opt-in AI starting weapon policy
 
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS + kAPC_BLOCK_MORPH;
+	int count = MAX_UNITS + kAPC_BLOCK_WEAPONS;
 	return Write(&count, 1) && TransferApcs(false) &&
 		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS) &&
 		Write(&m_ApcWaitSeconds, 1) && TransferLeads(false) && TransferTurretFights(false) &&
-		TransferApcField(false, m_MorphTarget, MAX_UNITS);
+		TransferApcField(false, m_MorphTarget, MAX_UNITS) && Write(m_TeamEnhanceWeapons,MAX_TEAMS);
 }
 
 bool AiDispatch::TransferTurretFights(bool Loading)
@@ -3330,9 +3655,11 @@ bool AiDispatch::LoadApcs(void)
 	int count = 0;
 	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID) &&
 		(count != MAX_UNITS + kAPC_BLOCK_WAIT) && (count != MAX_UNITS + kAPC_BLOCK_LEAD) &&
-		(count != MAX_UNITS + kAPC_BLOCK_TACT) && (count != MAX_UNITS + kAPC_BLOCK_MORPH)) || !TransferApcs(true))
+		(count != MAX_UNITS + kAPC_BLOCK_TACT) && (count != MAX_UNITS + kAPC_BLOCK_MORPH) &&
+		(count != MAX_UNITS + kAPC_BLOCK_WEAPONS)) || !TransferApcs(true))
 		return false;
-	const bool morphs = count == MAX_UNITS + kAPC_BLOCK_MORPH;
+	const bool weapons = count == MAX_UNITS + kAPC_BLOCK_WEAPONS;
+	const bool morphs = count == MAX_UNITS + kAPC_BLOCK_MORPH || weapons;
 	m_TacticsFollow = (count == MAX_UNITS + kAPC_BLOCK_TACT) || morphs;
 	const bool leads = (count == MAX_UNITS + kAPC_BLOCK_LEAD) || m_TacticsFollow;
 	// A block from before Air Raid: no craft is raiding.
@@ -3365,6 +3692,8 @@ bool AiDispatch::LoadApcs(void)
 	memset(m_MorphTarget, 0, sizeof(m_MorphTarget));
 	if(morphs && !TransferApcField(true, m_MorphTarget, MAX_UNITS))
 		return false;
+	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
+	if(weapons && !Read(m_TeamEnhanceWeapons,MAX_TEAMS)) return false;
 	// Values out of range are cleared, never a reason to refuse the save: a
 	// slot holding stale memory (unused, or written by a build that did not
 	// clear it) only loses its circle, which the next idle turn takes again.

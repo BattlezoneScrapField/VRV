@@ -42,6 +42,22 @@ inline const unsigned char* Front(const unsigned char* object,size_t deque) {
        !Read(block,(first&3)*4,recipe)) return nullptr;
     return recipe;
 }
+inline bool SameRecipe(const unsigned char* item,const unsigned char* recipe) {
+    if(item==recipe) return true;
+    // Native runtime copies have distinct identities (apserv_vsr:1) but
+    // retain their source ODF at +0x60. Automatic Build resolves the original
+    // class while the command menu may hold that copy. Never use unitName:
+    // unrelated recipes can share a displayed/localized label.
+    unsigned itemTag=0,recipeTag=0;
+    char itemFile[64]{},recipeFile[64]{};
+    if(!Read(item,0x20,itemTag) || !Read(recipe,0x20,recipeTag) || itemTag!=recipeTag ||
+       !Read(item,0x60,itemFile) || !Read(recipe,0x60,recipeFile)) return false;
+    const auto* itemEnd=static_cast<const char*>(std::memchr(itemFile,0,sizeof(itemFile)));
+    const auto* recipeEnd=static_cast<const char*>(std::memchr(recipeFile,0,sizeof(recipeFile)));
+    if(!itemEnd || !recipeEnd || itemEnd-itemFile<=4 || recipeEnd-recipeFile<=4 ||
+       _stricmp(itemEnd-4,".odf") || _stricmp(recipeEnd-4,".odf")) return false;
+    return _stricmp(itemFile,recipeFile)==0;
+}
 // rows use the displayed numeric key, including key zero at rows[0].
 // The native record order is '~1234567890'; tilde is never a recipe row.
 inline bool ReadRows(HMODULE module,int producerHandle,float (&rows)[10],bool* matchedRow=nullptr) {
@@ -73,7 +89,7 @@ inline bool ReadRows(HMODULE module,int producerHandle,float (&rows)[10],bool* m
     for(int key=0;key<10;++key) {
         const auto* row=image+0x827770+(key?key:10)*0x84;
         const unsigned char* item=nullptr;unsigned kind=0;
-        if(Read(row,0x6c,item) && item==recipe && Read(row,0x70,kind) && kind==0) {
+        if(Read(row,0x6c,item) && Read(row,0x70,kind) && kind==0 && SameRecipe(item,recipe)) {
             rows[key]=fraction;
             matched=true;
         }

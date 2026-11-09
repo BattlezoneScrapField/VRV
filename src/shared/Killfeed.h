@@ -167,6 +167,29 @@ struct Attribution {
     Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&now>=it->second.at&&now-it->second.at<=2)result=it->second.attacker;impacts.erase(it);}return result;}
 };
 struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;};
+// T-745: consecutive kills by one actor inside a short window, shown before
+// the local player's nickname as 2x, 3x, 4x... while the combo is hot. It is a
+// local HUD counter: it never touches damage, scores or the simulation.
+struct Combo {
+    static constexpr double kWindow=4.0;
+    struct State {int count=0;double last=-1;};
+    std::map<uint64_t,State> actors;
+    // The engine can repeat one confirmed callback: its lifetime counts once.
+    std::array<uint64_t,256> seen{};size_t cursor=0;
+    void Reset(){actors.clear();seen.fill(0);cursor=0;}
+    int Hit(uint64_t actor,double now,uint64_t life=0){if(!actor||!std::isfinite(now))return 0;
+        if(life){for(auto id:seen)if(id==life){const auto same=actors.find(actor);return same==actors.end()?0:same->second.count;}seen[cursor++%seen.size()]=life;}
+        auto it=actors.find(actor);
+        if(it==actors.end()){if(actors.size()>=64)actors.erase(actors.begin());it=actors.emplace(actor,State{}).first;}
+        State&state=it->second;
+        state.count=(state.last>=0&&now>=state.last&&now-state.last<=kWindow)?state.count+1:1;
+        state.last=now;return state.count;}
+    void Died(uint64_t actor){if(actor)actors.erase(actor);}
+    int Active(uint64_t actor,double now)const{if(!actor||!std::isfinite(now))return 0;
+        const auto it=actors.find(actor);if(it==actors.end()||now<it->second.last||now-it->second.last>kWindow)return 0;
+        return it->second.count>=2?it->second.count:0;}
+};
+inline std::string ComboText(int count){return count>=2?std::to_string(count)+"x ":std::string();}
 inline bool OwnKillHighlight(const Settings& s,const Entry& entry){
     const auto k=combat::WithCredit(entry.event);
     return s.On(OwnHighlight)&&s[OwnOpacity]>0&&k.confirmed&&k.killer.id&&k.killer.local&&!k.suicide;

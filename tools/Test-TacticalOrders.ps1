@@ -35,7 +35,7 @@ $kSUITE = @(
     'Test-RecyclerDeploy.ps1', 'Test-EngineBuildQueue.ps1', 'Test-EngineBuildProgress.ps1', 'Test-BuildProgressUi.ps1', 'Test-EngineDyndataGuard.ps1', 'Test-RadarGrid.ps1', 'Test-CamPodWatch.ps1', 'Test-AutoBuildOpening.ps1',
     'Test-LocalSettings.ps1', 'Test-NativeMissionRouter.ps1', 'Test-StartingPlayer.ps1', 'Test-WorkshopOutputs.ps1',
     'Test-Announcer.ps1', 'Test-Killfeed.ps1', 'Test-MeshIcon.ps1', 'Test-MeshLod.ps1', 'Test-FontTool.ps1', 'Test-DamageDirection.ps1', 'Test-WeaponChoice.ps1', 'Test-Bz2Classic.ps1',
-    'Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1',
+    'Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-AiJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1',
     'Test-PackageData.ps1 -Builder release', 'Test-PackageData.ps1 -Builder native', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1',
     'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',
     'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1',

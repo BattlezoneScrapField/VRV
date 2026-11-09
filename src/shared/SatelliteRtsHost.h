@@ -65,6 +65,10 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam);
 SelectionController &Groups();
 void NotifyUnitRemoved(int handle);
 void SelectLocalUnits(const int *handles, int count);
+// Protect the local command selection from background production UI changes.
+void KeepProductionSelection();
+// Put the kept selection back at once (after a native Build closed the panel).
+void RestoreProductionSelection();
 
 // Wave B (T-537) cooperation hook for bare Key-4 Com Bunker enter/exit toggle.
 void SetComBunkerKey4Enabled(bool enabled);

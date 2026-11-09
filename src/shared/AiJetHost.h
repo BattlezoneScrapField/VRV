@@ -1,0 +1,150 @@
+#pragma once
+#include "AiJet.h"
+#include "JetPhysics.h"
+#include "NativeHover.h"
+#include <vector>
+#include <map>
+#include <string>
+#include <cstdlib>
+#include <cstring>
+
+namespace vrv { namespace aijet {
+// Published at the authoritative mission boundary, never sampled from local
+// menu state inside network/prediction physics.
+inline JetBoost::Rules localRules=JetBoost::DefaultRules();
+inline bool localEnabled=true;
+inline bool Eligible(Handle h) {
+    char kind[64]="",cfg[64]="";
+    if(!GetObjInfo(h,Get_GOClass,kind) ||
+       (_stricmp(kind,"CLASS_WINGMAN") && _stricmp(kind,"CLASS_HOVER") && _stricmp(kind,"CLASS_MORPHTANK"))) return false;
+    if(!GetObjInfo(h,Get_CFG,cfg)) return false;
+    if(char* colon=strchr(cfg,':')) *colon=0;
+    for(char* p=cfg;*p;++p) if(*p>='A' && *p<='Z') *p=static_cast<char>(*p-'A'+'a');
+    static std::map<std::string,bool> known;
+    const auto found=known.find(cfg);if(found!=known.end()) return found->second;
+    char assault[32]="",speed[32]="",canAttack[32]="";
+    GetODFStringInherited(cfg,"GameObjectClass","isAssault",assault,sizeof(assault));
+    GetODFStringInherited(cfg,"HoverCraftClass","velocForward",speed,sizeof(speed));
+    GetODFStringInherited(cfg,"CraftClass","canAttack",canAttack,sizeof(canAttack));
+    const float forward=static_cast<float>(atof(speed));
+    const bool heavy=assault[0]=='1' || !_stricmp(assault,"true") || !_stricmp(assault,"yes") ||
+        (forward>0 && forward<24);
+    const bool worker=canAttack[0]=='0' || !_stricmp(canAttack,"false") || !_stricmp(canAttack,"no");
+    const bool allowed=!heavy && !worker && !strstr(cfg,"mbike") && !strstr(cfg,"arch") && !strstr(cfg,"lancer");
+    if(known.size()<4096) known.emplace(cfg,allowed);
+    return allowed;
+}
+inline std::vector<Saved> Capture() {
+    size_t count=0;GetAllGameObjectHandles(count,nullptr);
+    if(!count || count>4096) return {};
+    std::vector<Handle> handles(count);std::vector<Saved> result;
+    if(!GetAllGameObjectHandles(count,handles.data())) return {};
+    for(Handle h:handles) {
+        if(IsPlayer(h) || !IsAlive2(h)) continue;
+        auto* actor=physics::JetActor(h);if(!actor) continue;
+        const auto key=reinterpret_cast<std::uintptr_t>(actor);
+        Saved entry;entry.ship=h;
+        if(jet::physicsStates.Read(key,h,entry.state)) {
+            entry.tilt=jet::physicsStates.Tilt(key,h);result.push_back(entry);
+        }
+    }
+    return result;
+}
+inline void Restore(const Saved& saved) {
+    auto* actor=physics::JetActor(saved.ship);if(!actor) return;
+    const auto key=reinterpret_cast<std::uintptr_t>(actor);
+    jet::physicsStates.Restore(key,saved.ship,saved.state);
+    jet::physicsStates.Tilt(key,saved.ship,saved.tilt);
+}
+inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
+                    const JetBoost::Rules& rules,bool enabled,int elapsed) {
+    if(!enabled || !rules.on || !Eligible(ship) || hover::jetProtected.count(ship&0xfffff)) return false;
+    if(state.coolLeft>0 && !state.burnLeft) return false;
+    Matrix pose;GetPosition(ship,pose);
+    if(state.burnLeft>0) {
+        const auto tilt=jet::physicsStates.Tilt(key,ship);
+        const auto omega=GetOmega(ship);
+        const auto desired=Angular({pose.up.x,pose.up.y,pose.up.z},tilt,
+            {omega.x,omega.y,omega.z},static_cast<float>(elapsed)/jet::Micros);
+        SetOmega(ship,Vector(desired.x,desired.y,desired.z));
+        return true;
+    }
+    if(!state.armed) return false; // release once between burns
+    const int command=GetCurrentCommand(ship);
+    // Hold, Stop, deployed and idle units never abandon their order to fly.
+    if(command!=CMD_ATTACK && command!=CMD_HUNT && command!=CMD_DEFEND && command!=CMD_PATROL) return false;
+    const auto velocity=GetVelocity(ship);
+    Situation s;
+    s.position={pose.posit.x,pose.posit.y,pose.posit.z};
+    s.velocity={velocity.x,velocity.y,velocity.z};s.up={pose.up.x,pose.up.y,pose.up.z};
+    s.gravity=Vrv185GetGravity();
+    const int team=GetTeamNum(ship);
+    Handle target=GetTarget(ship);
+    if(!target) target=GetCurrentWho(ship);
+    const auto enemy=[team](Handle h) {return h && IsAround(h) && IsAlive2(h) &&
+        GetTeamNum(h)>0 && GetTeamNum(h)!=team && !IsTeamAllied(team,GetTeamNum(h));};
+    if(!enemy(target) && (command==CMD_HUNT || command==CMD_ATTACK || command==CMD_DEFEND || command==CMD_PATROL))
+        target=GetNearestEnemy(ship,true,false,150);
+    const bool hostile=enemy(target);
+    if(hostile && IsVisibleTo(target,team)) {
+        auto p=GetPosition(target);const auto v=GetVelocity(target);
+        // A short lead avoids chasing the position an airborne player left.
+        p.x+=v.x*0.4f;p.z+=v.z*0.4f;
+        s.goal={p.x,p.y,p.z};s.combat=true;
+    } else if(command==CMD_GO || command==CMD_FOLLOW || command==CMD_PATROL || command==CMD_FORMATION) {
+        const auto p=target && IsAround(target)?GetPosition(target):GetCurrentCommandWhere(ship);
+        s.goal={p.x,p.y,p.z};
+        const float dx=p.x-s.position.x,dz=p.z-s.position.z,distance=std::hypot(dx,dz);
+        if(distance>180) {
+            s.goal.x=s.position.x+dx*120/distance;s.goal.z=s.position.z+dz*120/distance;
+            s.goal.y=TerrainFindFloor(s.goal.x,s.goal.z)+3;
+        }
+    } else return false;
+    // Use current-world objects, including allied vehicles and structures.
+    // A bridge/roof is also an obstacle: clearing terrain alone is not enough.
+    size_t count=0;GetAllGameObjectHandles(count,nullptr);
+    if(count>4096) return false;
+    std::vector<Handle> objects(count);
+    if(count && !GetAllGameObjectHandles(count,objects.data())) return false;
+    // These immutable hull definitions are shared by all actors/worlds.
+    // Cache misses too: this native physics callback runs outside Execute,
+    // and reopening every neighbour's ODF can dominate an entire frame.
+    static std::map<std::string,float> obstacleRadii;
+    for(Handle h:objects) {
+        if(h==ship || h==target || !IsAlive2(h) || (!IsBuilding(h) && !IsCraftOrPerson(h))) continue;
+        const auto p=GetPosition(h);
+        if(std::hypot(p.x-s.position.x,p.z-s.position.z)>260) continue;
+        float radius=IsBuilding(h)?20.0f:7.5f;
+        char cfg[64]="",value[64]="";
+        if(GetObjInfo(h,Get_CFG,cfg)) {
+            if(char* colon=strchr(cfg,':')) *colon=0;
+            const size_t len=strlen(cfg);
+            if(len>=4 && !_stricmp(cfg+len-4,".odf")) cfg[len-4]=0;
+            for(char* c=cfg;*c;++c) if(*c>='A' && *c<='Z') *c=static_cast<char>(*c-'A'+'a');
+            if(cfg[0]) {
+                auto found=obstacleRadii.find(cfg);
+                if(found==obstacleRadii.end()) {
+                    float declared=0;
+                    if(GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
+                        const float parsed=static_cast<float>(atof(value));
+                        if(std::isfinite(parsed) && parsed>0 && parsed<500) declared=parsed;
+                    }
+                    found=obstacleRadii.emplace(cfg,declared).first;
+                }
+                if(found->second>0) radius=found->second;
+            }
+        }
+        s.obstacles.push_back({{p.x,p.y,p.z},radius});
+    }
+    const auto plan=Choose(s,rules,[](float x,float z) {return TerrainFindFloor(x,z);});
+    if(!plan.launch) return false;
+    jet::physicsStates.Tilt(key,ship,plan.tilt);
+    if(GetCurWorld()==0) {
+        static int logged=0;
+        if(logged++<128) VrvLog("AI Jet: unit %d team %d tactic %d, thrust %d burn %.1f s; (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f), checked landing %.1f s",
+            ship,team,static_cast<int>(plan.tactic),rules.thrust,rules.burn*0.1f,
+            s.position.x,s.position.y,s.position.z,s.goal.x,s.goal.y,s.goal.z,plan.landingTime);
+    }
+    return true;
+}
+} }

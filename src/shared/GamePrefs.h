@@ -153,6 +153,7 @@ static const Line kLINES[] = {
 	{ "Recenter key", "sat.recenter", kCHOICE, kLIVE, 4, 0, 5, SET_SAT_REC, 0, 2, 0 },
 	{ "Queue paths", "sat.qpath", kSWITCH, kLIVE, 4, 0, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Sat. map frame", "sat.mapframe", kSWITCH, kLIVE, 4, 0, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Keep cmd menu", "command.keepopen", kSWITCH, kLIVE, 4, 0, 8, SET_SWITCH, 0, 1, 0 },
 	{ "Pan speed %", "sat.panspd", kNUMBER, kLIVE, 4, 1, 0, SET_PERCENT, 25, 300, 100 },
 	{ "Pan accel %", "sat.accel", kNUMBER, kLIVE, 4, 1, 1, SET_PERCENT, 0, 200, 100 },
 	{ "Edge width px", "sat.edgepx", kNUMBER, kLIVE, 4, 1, 2, SET_PERCENT, 2, 96, 24 },
@@ -253,7 +254,7 @@ static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
 static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
 static inline bool IsHit(const Line &l) { return l.target == kHIT; }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || !strncmp(l.key,"command.",8); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -1211,6 +1212,7 @@ static inline std::string PressCmd(int code) { return "Cmd(\"" + std::string(kPR
 // from editing, so reading help never writes a preference or previews audio.
 struct SettingHelp { const char *key, *text; };
 static const SettingHelp kSETTING_HELP[] = {
+    {"command.keepopen", "On keeps the command menu and units selected after an order, in FPS and Satellite. Off closes it as in stock. Tab still closes it. Saved for this player; applies immediately."},
 	{"radar.lines.style", "Choose the lines' original radar preset. The sprite preset and its tint stay unchanged."},
 	{"radar.lines.mode", "Off preserves the preset. Hue rotates its colours; Colorize selects one hue. Radar lines apply live."},
 	{"radar.lines.hue", "Line hue angle, 0 to 359 degrees. Hue rotates the preset; Colorize uses this angle as the final hue."},

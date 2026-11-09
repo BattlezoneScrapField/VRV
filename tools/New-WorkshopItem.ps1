@@ -80,6 +80,7 @@ $docs = [ordered]@{
 	"README.ru.md" = "workshop\PLAYING.ru.md"
 	"CHANGELOG.md" = "CHANGELOG.md"
 	"CONTROLS.md" = "docs\CONTROLS.md"
+	"AI_JET.md" = "docs\AI_JET.md"
 	"ANNOUNCER.md" = "docs\ANNOUNCER.md"
 	"HITMARKER.md" = "docs\HITMARKER.md"
 	"KILLFEED.md" = "docs\KILLFEED.md"

@@ -56,9 +56,11 @@ $extraRanges = @{
 	'vrv.editor.snd.press' = @(0, 1)
 	'vrv.editor.projects.press' = @(0, 10)
 	'vrv.editor.projects.refresh' = @(0, 1)
+	'vrv.editor.projects.prev' = @(0, 1)
+	'vrv.editor.projects.next' = @(0, 1)
 }
 foreach ($k in $extraRanges.Keys) { Assert (-not $ranges.ContainsKey($k)) "$k is an extra editor variable."; $ranges[$k] = $extraRanges[$k] }
-$extraStrings = @('vrv.editor.snd.file') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" })
+$extraStrings = @('vrv.editor.snd.file', 'vrv.editor.projects.pageinfo') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" })
 $saveStrings += $extraStrings
 
 # Made in the cfg, in range, and nothing else made.

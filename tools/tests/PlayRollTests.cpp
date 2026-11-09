@@ -97,6 +97,7 @@ int main()
 		Check(Index(r, "loadDataSelChanged") > Index(r, "shell.instant.name") && Index(r, "loadDataSelChanged") < raceSettings,
 			"the map's own settings load before the draw overrides them");
 		Check(r.commands.back() == "Cmd(\"shell.instant.launch\");", "the list ends by starting the game");
+		Check(Value(r, "options.instant.bool3") == 1, "Random always enables AI Commander by default");
 		Check(!(Value(r, "options.instant.int30") == 6 && (Value(r, "vrv.play.starthisrace") == 'e' || Value(r, "vrv.play.starthisrace") == 'c')),
 			"stock plans are never given to Hadean or Cerberi computers");
 		for(const auto &c : r.commands)
@@ -201,6 +202,8 @@ int main()
 	Check(Value(f, "options.instant.bool4") == 0 && Value(f, "options.instant.bool12") == 0, "hover aces off");
 	Check(Value(f, "options.instant.int28") == 1 && Value(f, "options.instant.bool0") == 1 && Value(f, "options.instant.int5") == 3, "fixed sniper, respawn, bonus");
 	Check(Value(f, "options.instant.bool3") == 1 && Value(f, "shell.instant.goaltype") == 1, "fixed AI commander, and a commander game");
+	Preset commanderOff = fixed; commanderOff.value[Commander] = 1;
+	Check(Value(Draw(commanderOff, 5, maps, ""), "options.instant.bool3") == 0, "explicit AI Commander Off remains available");
 	Preset stockHadean = fixed; stockHadean.value[CpuRace] = 3; stockHadean.value[Aip] = 4;
 	Check(Value(Draw(stockHadean, 5, maps, ""), "options.instant.int30") == 0, "chosen stock plans fall back to VSR's for a Hadean computer");
 	stockHadean.value[CpuRace] = 4;

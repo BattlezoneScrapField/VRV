@@ -8,6 +8,7 @@
 #include "AiDispatch.h"
 #undef private
 #include "NativeHover.h"
+#include "TerrainEscape.h"
 
 struct Object
 {
@@ -54,7 +55,8 @@ static bool IsUnDeploying(Handle) { return undeploying; }
 static void GetPosition(Handle h, Vector &v) { v = objects[ObjectIndex(h)].pos; }
 // A ledge 30 m up east of ledgeX (none unless a scenario sets one).
 static float ledgeX = 1.0e9f;
-static float TerrainFindFloor(float x, float) { return (x > ledgeX) ? 30.0f : 0.0f; }
+static bool recoverySlope=false;
+static float TerrainFindFloor(float x, float) { return recoverySlope?std::max(0.0f,std::min(100.0f,(x-80)*1.5f)):((x > ledgeX) ? 30.0f : 0.0f); }
 static Vector GetVelocity(Handle h) { return velocity[ObjectIndex(h)]; }
 static void SetVelocity(Handle h, const Vector &v) { velocity[ObjectIndex(h)] = v; ++velocityWrites; }
 static void GetFront(Handle h, Vector &v) { v = frontOf[ObjectIndex(h)]; }
@@ -1290,13 +1292,14 @@ int main()
 	{
 		AiDispatch a;
 		a.m_ApcRaid[2] = AiDispatch::APC_RAID_RELOAD;
+		a.m_TeamEnhanceWeapons[2]=true;
 		a.m_ApcSquad[2] = 641;
 		apcStream.clear();
 		apcRead = 0;
 		Check(a.SaveApcs(), "the APC block with the raid is written");
 		AiDispatch b;
 		Check(b.LoadApcs() && b.m_ApcRaid[2] == AiDispatch::APC_RAID_RELOAD && b.m_ApcSquad[2] == 641 &&
-			apcRead == apcStream.size(), "a loaded game or a joiner keeps the raid and its squads");
+			apcRead == apcStream.size() && b.m_TeamEnhanceWeapons[2], "a loaded game or a joiner keeps the raid, its squads and explicit weapon-upgrade policy");
 		apcStream.clear();
 		apcRead = 0;
 		int count = AiDispatch::MAX_UNITS;
@@ -1408,7 +1411,7 @@ int main()
 		const Handle h = 7;
 		const int tps = 10;
 		objects[h].team = 6;
-		objects[h].pos = Vector(100.0f, 0.0f, 50.0f);
+		objects[h].pos = Vector(100.0f, 33.0f, 50.0f);recoverySlope=true;
 		classOf[h] = "CLASS_WINGMAN";
 		d.m_NumUnits = 1;
 		d.m_Unit[0] = h;
@@ -1425,34 +1428,34 @@ int main()
 		Check(velocityWrites == 0, "seven seconds without progress are not yet stuck");
 		d.m_TurnCounter = 8 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 1 && velocity[h].y > 0.0f && velocity[h].x < 0.0f && orderCalls == 1,
-			"stuck on a slope for eight seconds: it hops toward flat ground and a hunter takes a new order");
+		Check(velocityWrites == 0 && !gotoWhere.empty() && gotoWhere.back().x<100 && orderCalls == 0,
+			"stuck on a slope: a checked ground detour replaces the old free vertical impulse");
 		d.m_TurnCounter = 12 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 1, "the next hop waits another eight seconds");
+		Check(velocityWrites == 0 && gotoWhere.size()==1, "recovery waits before issuing another detour");
 		objects[h].pos = Vector(130.0f, 0.0f, 50.0f);
 		d.m_TurnCounter = 17 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 1 && d.m_LeaderAnchorTurn[0] == 17 * tps, "progress moves the mark on");
+		Check(velocityWrites == 0 && d.m_LeaderAnchorTurn[0] == 17 * tps, "progress moves the mark on");
 		steepX = 1.0e9f;
 		d.m_TurnCounter = 30 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 1, "standing still on flat ground is no trouble");
+		Check(velocityWrites == 0, "standing still on flat ground is no trouble");
 		steepX = 0.0f;
 		command = CMD_NONE;
 		d.m_TurnCounter = 45 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 1, "a craft without a moving order is left alone");
+		Check(velocityWrites == 0, "a craft without a moving order is left alone");
 		command = CMD_ATTACK;
 		d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
 		d.m_TurnCounter = 60 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 2 && orderCalls == 1, "a craft of the AIP's hops and keeps the AIP's order");
+		Check(velocityWrites == 0 && orderCalls == 0, "the native AIP craft receives no free jet impulse");
 		d.m_UnitRole[0] = AiDispatch::ROLE_TURRET;
 		d.m_TurnCounter = 80 * tps;
 		d.Unstick(0, tps);
-		Check(velocityWrites == 2, "turrets are never hopped");
-		steepX = 1.0e9f;
+		Check(velocityWrites == 0, "turrets are never hopped");
+		steepX = 1.0e9f;recoverySlope=false;
 	}
 
 	{

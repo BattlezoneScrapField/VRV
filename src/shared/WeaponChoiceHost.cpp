@@ -35,6 +35,7 @@ struct Body {
     float ammoRegen = 0.f;
     float pitchUp = 0.f;    // radians its nose can rise
     int odfMask = (1 << kSLOTS) - 1;
+    int groups[kSLOTS] = {};
 };
 
 struct Seen {
@@ -42,11 +43,13 @@ struct Seen {
     int team = 0;
     Vector pos = Vector(0.f, 0.f, 0.f);
     bool craft = false;     // a craft, not a person or a building
+    float mineSpacing = 0.f;
 };
 
 std::map<std::string, Weapon> s_Weapons;
 std::map<std::string, Body> s_Bodies;
 std::map<std::string, bool> s_Arcing;
+std::map<std::string, float> s_MineSpacing;
 int s_Logged = 0, s_LoggedLobs = 0, s_LoggedAims = 0, s_LoggedBlocked = 0;
 
 void Lower(char *text) { for (; *text; ++text) if (*text >= 'A' && *text <= 'Z') *text = (char)(*text - 'A' + 'a'); }
@@ -87,6 +90,20 @@ void ReadDamage(const char *odf, const char *block, float (&out)[kCLASSES]) {
     for (int c = 0; c < kCLASSES; ++c) out[c] = More(OdfFloat(odf, block, keys[c], 0.f, block), 0.f);
 }
 
+float MineSpacing(const char* config) {
+    char name[64];strcpy_s(name,config);CleanODFName(name);Lower(name);
+    const auto known=s_MineSpacing.find(name);
+    if(known!=s_MineSpacing.end()) return known->second;
+    char label[64]="";BaseLabel(name,"GameObjectClass",label,sizeof(label));
+    const char* block=Same(label,"proximity")?"ProximityMineClass":
+        Same(label,"tripmine")?"TripMineClass":Same(label,"magnet")?"MagnetMineClass":nullptr;
+    float spacing=0.f;
+    if(block) spacing=Clamp(OdfFloat(name,block,"suppressRadius",
+        2.f*OdfFloat(name,block,"triggerRadius",10.f,"GameObjectClass"),"GameObjectClass"),20.f,80.f);
+    if(s_MineSpacing.size()<4096) s_MineSpacing.emplace(name,spacing);
+    return spacing;
+}
+
 const Weapon &WeaponOf(const char *config) {
     char name[64];
     strcpy_s(name, config);
@@ -103,6 +120,12 @@ const Weapon &WeaponOf(const char *config) {
         CleanODFName(ordnance);
         if (ordnance[0]) BaseLabel(ordnance, "OrdnanceClass", ordnanceClass, sizeof(ordnanceClass));
         w.kind = ordnance[0] ? KindOf(weaponClass, ordnanceClass) : kUnrated;
+        if(Same(weaponClass,"dispenser")) {
+            char object[64]="";
+            GetODFStringInherited(name,"DispenserClass","objectClass",object,sizeof(object),"WeaponClass");
+            w.mineSpacing=MineSpacing(object);
+            if(w.mineSpacing>0) w.ammoCost=More(OdfFloat(object,"GameObjectClass","maxAmmo",0.f,"GameObjectClass"),0.f);
+        }
     }
     if (w.kind != kUnrated) {
         static const char *delays[] = { "CannonClass", "LauncherClass", "ChargeGunClass" };
@@ -148,6 +171,21 @@ const Body &BodyOf(Handle h) {
         b.ammoRegen = More(OdfFloat(cfg, "GameObjectClass", "addAmmo", 0.f, "GameObjectClass"), 0.f);
         b.pitchUp = More(OdfFloat(cfg, "HoverCraftClass", "pitchPitch", 0.f, "GameObjectClass"), 0.f);
         if (GetODFStringInherited(cfg, "GameObjectClass", "weaponMask", mask, sizeof(mask))) b.odfMask = MaskOf(mask);
+        // The AI loadout can replace just one barrel (e.g. Chain Gun plus
+        // Minigun). Native matching gun/cannon hardpoints still form a pair.
+        char hard[kSLOTS][64]={};int assault[kSLOTS]={};
+        for(int slot=0;slot<kSLOTS;++slot) {
+            char key[32];sprintf_s(key,"weaponHard%d",slot+1);
+            GetODFStringInherited(cfg,"GameObjectClass",key,hard[slot],sizeof(hard[slot]));Lower(hard[slot]);
+            size_t n=strlen(hard[slot]);while(n && (hard[slot][n-1]=='_' || (hard[slot][n-1]>='0' && hard[slot][n-1]<='9'))) hard[slot][--n]=0;
+            sprintf_s(key,"weaponAssault%d",slot+1);assault[slot]=(int)OdfFloat(cfg,"GameObjectClass",key,0.f,"GameObjectClass");
+            if(Same(hard[slot],"hp_gun") || Same(hard[slot],"hp_cannon")) {
+                b.groups[slot]=slot+1;
+                for(int before=0;before<slot;++before) if(Same(hard[slot],hard[before]) && assault[slot]==assault[before]) {
+                    b.groups[slot]=b.groups[before];break;
+                }
+            }
+        }
         BaseLabel(cfg, "GameObjectClass", base, sizeof(base));
         if (IsBuilding(h)) b.radius = kBUILDING_RADIUS;
         else if (Same(base, "walker")) b.radius = kWALKER_RADIUS;
@@ -189,13 +227,18 @@ bool Collect(std::vector<Seen> &seen) {
         const Handle h = handles[i];
         if (!IsAround(h)) continue;
         const bool craft = IsCraftButNotPerson(h);
-        if (!craft && !IsCraftOrPerson(h) && !IsBuilding(h)) continue;
-        if (!IsBuilding(h) && !IsAlive2(h)) continue;
+        float spacing=0.f;
+        if(!craft && !IsCraftOrPerson(h) && !IsBuilding(h)) {
+            char config[64]="";GetObjInfo(h,Get_CFG,config);spacing=MineSpacing(config);
+            if(spacing<=0) continue;
+        }
+        if (!spacing && !IsBuilding(h) && !IsAlive2(h)) continue;
         Seen s;
         s.h = h;
         s.team = GetTeamNum(h);
         GetPosition(h, s.pos);
         s.craft = craft;
+        s.mineSpacing=spacing;
         seen.push_back(s);
     }
     return !seen.empty();
@@ -208,6 +251,7 @@ int Armed(const Seen &me, const Body &body, Weapon (&weapon)[kSLOTS], CapFn Cap,
         WeaponConfig(me.h, slot, config);
         if (!config[0]) continue;
         weapon[slot] = WeaponOf(config);
+        weapon[slot].group=body.groups[slot];
     }
     int allowed = AllowedSlots(weapon, body.odfMask);
     if (Cap) allowed &= Cap(Context, me.h);
@@ -224,6 +268,53 @@ Handle AimOf(Handle h) {
 
 bool EnemyTarget(const Seen &me, Handle target) {
     return target && target != me.h && IsAround(target) && Enemies(me.team, GetTeamNum(target)) && GetCurHealth(target) > 0;
+}
+
+// Existing mines are synchronized world objects, so saves/joins need no
+// local cooldown. Reserve one placement among nearby allied craft before
+// their simultaneous native fire, ranked by synchronized place and sequence.
+bool UsefulMineSite(const Seen& me,const std::vector<Seen>& seen) {
+    const Vector velocity=GetVelocity(me.h);
+    const float speed2=velocity.x*velocity.x+velocity.z*velocity.z;
+    // Mines cover a pursuit lane during a moving retreat. Being in an
+    // Attack command or holding Fire is never itself a reason to spend one.
+    if(speed2<25.f || fabsf(me.pos.y-TerrainFindFloor(me.pos.x,me.pos.z))>6.f) return false;
+    if(GetCurrentCommand(me.h)==CMD_LAY_MINES) return true; // an explicit checked mine-belt route
+    for(const Seen& enemy:seen) {
+        if(!enemy.craft || !Enemies(me.team,enemy.team) || !IsVisibleTo(enemy.h,me.team)) continue;
+        const float dx=enemy.pos.x-me.pos.x,dz=enemy.pos.z-me.pos.z,distance2=dx*dx+dz*dz;
+        if(distance2<25.f || distance2>14400.f || fabsf(enemy.pos.y-me.pos.y)>15.f) continue;
+        const float along=dx*velocity.x+dz*velocity.z;
+        if(along<0 && along*along>0.36f*speed2*distance2) return true;
+    }
+    return false;
+}
+
+int SpaceMines(const Seen& me,const std::vector<Seen>& seen,const Weapon (&weapons)[kSLOTS],int mask,CapFn cap,void* context) {
+    int chosen=-1;
+    for(int slot=0;slot<kSLOTS;++slot) {
+        const auto& weapon=weapons[slot];
+        if(!(mask&(1<<slot)) || weapon.mineSpacing<=0) continue;
+        bool clear=chosen<0 && UsefulMineSite(me,seen);
+        const float maximum=static_cast<float>(GetMaxAmmo(me.h));
+        if(maximum>0 && GetCurAmmo(me.h)-weapon.ammoCost<kRESERVE*maximum) clear=false;
+        for(const Seen& other:seen) {
+            if(other.h==me.h || fabsf(other.pos.y-me.pos.y)>12.f) continue;
+            if(other.mineSpacing>0 && Ground(other.pos,me.pos)<More(weapon.mineSpacing,other.mineSpacing)) {clear=false;break;}
+            if(!other.craft || other.team==0 || Enemies(me.team,other.team) || IsPlayer(other.h) ||
+                Ground(other.pos,me.pos)>=weapon.mineSpacing || !UsefulMineSite(other,seen)) continue;
+            const bool before=other.pos.x<me.pos.x || (other.pos.x==me.pos.x &&
+                (other.pos.z<me.pos.z || (other.pos.z==me.pos.z &&
+                (other.pos.y<me.pos.y || (other.pos.y==me.pos.y &&
+                (static_cast<unsigned>(other.h)&0xfffff)<(static_cast<unsigned>(me.h)&0xfffff))))));
+            if(!before) continue;
+            Weapon theirs[kSLOTS];const int allowed=Armed(other,BodyOf(other.h),theirs,cap,context);
+            for(int n=0;n<kSLOTS;++n) if((allowed&(1<<n)) && theirs[n].mineSpacing>0 &&
+                (GetMaxAmmo(other.h)<=0 || GetCurAmmo(other.h)-theirs[n].ammoCost>=kRESERVE*GetMaxAmmo(other.h))) clear=false;
+        }
+        if(clear) chosen=slot;else mask&=~(1<<slot);
+    }
+    return mask;
 }
 
 // Is this ordnance a round that falls? Bullets of every kind come by here, the
@@ -341,7 +432,25 @@ void Update(CapFn Cap, void *Context) {
                     t.still ? " still" : "", (int)GetWeaponMask(me.h), mask);
             }
         }
+        mask=SpaceMines(me,seen,weapon,mask,Cap,Context);
         if (mask != (int)GetWeaponMask(me.h)) SetWeaponMask(me.h, mask);
+    }
+}
+
+// Mine control runs every simulation turn, independent of the slower weapon
+// scoring pass. A newly placed mine closes that area before the next shot.
+void GateMines(CapFn Cap,void* Context) {
+    std::vector<Seen> seen;if(!Collect(seen)) return;
+    for(const Seen& me:seen) {
+        if(!me.craft || me.team==0 || IsPlayer(me.h)) continue;
+        Weapon weapons[kSLOTS];const int allowed=Armed(me,BodyOf(me.h),weapons,Cap,Context);
+        int mineMask=0;
+        for(int slot=0;slot<kSLOTS;++slot) if(weapons[slot].mineSpacing>0) mineMask|=1<<slot;
+        if(!mineMask) continue;
+        const int current=static_cast<int>(GetWeaponMask(me.h));
+        const int policy=SpaceMines(me,seen,weapons,allowed&mineMask,Cap,Context);
+        const int mask=(current&~mineMask)|(policy&mineMask);
+        if(mask!=current) SetWeaponMask(me.h,mask);
     }
 }
 

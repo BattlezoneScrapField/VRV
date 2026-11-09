@@ -12,7 +12,17 @@ static int checks=0;
 static void Check(bool ok,const char*why){++checks;if(!ok){std::fprintf(stderr,"FAIL Killfeed: %s\n",why);std::exit(1);}}
 static Entry Event(uint64_t life,double time){Entry e;e.event.lifetime=life;e.event.time=time;e.event.confirmed=e.event.hostile=true;e.event.target=vrv::hitmarker::kCOMBAT;
     e.event.killer={1,true,true,true,1};e.event.victim={life+100,false,false,false,6};e.killer.name="Player";e.victim.name="AI Tank";return e;}
-int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");Settings loaded;Check(Load(Save(s),loaded)&&loaded.value==s.value,"all default fields persist");
+int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");
+    Combo combo;
+    Check(combo.Hit(1,10)==1&&combo.Active(1,10)==0,"the first kill is no multiplier");
+    Check(combo.Hit(1,12)==2&&combo.Active(1,12)==2,"the second quick kill is 2x");
+    Check(ComboText(2)=="2x "&&ComboText(5)=="5x "&&ComboText(1).empty(),"the feed prefixes 2x and up");
+    Check(combo.Hit(1,12.5)==3&&combo.Active(1,12.5)==3,"a third quick kill is 3x");
+    Check(combo.Hit(1,20)==1&&combo.Active(1,20)==0,"a cold gap starts the combo again");
+    combo.Hit(1,21);Check(combo.Active(1,21)==2,"a new pair inside the window is hot");
+    combo.Died(1);Check(combo.Active(1,21)==0,"death clears the multiplier");
+    combo.Hit(1,30);combo.Reset();Check(combo.Active(1,30)==0,"save/load clears the multiplier");
+    Check(combo.Hit(1,31,900)==1&&combo.Hit(1,31.1,900)==1&&combo.Active(1,31.1)==0,"a repeated confirmed callback does not inflate the combo");Settings loaded;Check(Load(Save(s),loaded)&&loaded.value==s.value,"all default fields persist");
     const auto death=DeathPicture();int covered=0,clear=0,soft=0;
     Check(death.w==34&&death.h==18,"complete supplied 32x16 skull has a clear one-pixel guard instead of cropped edges");
     for(size_t i=0;i<death.rgba.size();i+=4){const auto alpha=death.rgba[i+3];covered+=alpha>0;clear+=alpha==0;soft+=alpha>0&&alpha<255;

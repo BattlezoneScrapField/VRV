@@ -33,10 +33,11 @@ inline void Observe(int world,int turn) {
         Matrix pose;GetPosition(h,pose);const Vector pos=pose.posit;
         const Vector vel=GetVelocity(h),goal=GetCurrentCommandWhere(h),omega=GetOmega(h);
         char cfg[64]="";GetObjInfo(h,Get_CFG,cfg);
-        std::snprintf(line,sizeof(line),"SyncTrace unit nativeTurn=%d seq=%d team=%d cfg=%s pos=%.9g,%.9g,%.9g vel=%.9g,%.9g,%.9g health=%.9g ammo=%.9g cmd=%d who=%d goal=%.9g,%.9g,%.9g front=%.9g,%.9g,%.9g up=%.9g,%.9g,%.9g omega=%.9g,%.9g,%.9g target=%d\n",
+        std::snprintf(line,sizeof(line),"SyncTrace unit nativeTurn=%d seq=%d team=%d cfg=%s pos=%.9g,%.9g,%.9g vel=%.9g,%.9g,%.9g health=%.9g ammo=%.9g cmd=%d who=%d goal=%.9g,%.9g,%.9g front=%.9g,%.9g,%.9g up=%.9g,%.9g,%.9g omega=%.9g,%.9g,%.9g target=%d weaponMask=%ld ammoMax=%ld ground=%.9g\n",
             turn,h&0xfffff,GetTeamNum(h),cfg,pos.x,pos.y,pos.z,vel.x,vel.y,vel.z,GetHealth(h),GetAmmo(h),
             GetCurrentCommand(h),GetCurrentWho(h)&0xfffff,goal.x,goal.y,goal.z,
-            pose.front.x,pose.front.y,pose.front.z,pose.up.x,pose.up.y,pose.up.z,omega.x,omega.y,omega.z,GetTarget(h)&0xfffff);
+            pose.front.x,pose.front.y,pose.front.z,pose.up.x,pose.up.y,pose.up.z,omega.x,omega.y,omega.z,GetTarget(h)&0xfffff,
+            GetWeaponMask(h),GetMaxAmmo(h),TerrainFindFloor(pos.x,pos.z));
         text+=line;
     }
     std::snprintf(line,sizeof(line),"SyncTrace frame nativeTurn=%d objects=%zu units=%d truncated=%d\n",turn,count,units,truncated?1:0);

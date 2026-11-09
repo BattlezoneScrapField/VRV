@@ -20,7 +20,21 @@ struct Project
 	std::filesystem::file_time_type when{};
 };
 
-static const int kROWS = 10;
+static const int kROWS = 10; // visible rows; paging (T-763) reaches every project
+static const int kMAX = 4096; // scan cap: more projects than a player can own
+
+// T-763: paging over a scan that holds all projects, kROWS per page.
+// PageCount(0) is 0 rows worth of pages; PageStart clamps to the first
+// row of a valid page so a stale page after a refresh stays in range.
+static inline int PageCount(int total) { return total <= 0 ? 0 : (total + kROWS - 1) / kROWS; }
+static inline int AllPages(int total) { const int n = PageCount(total); return n > 0 ? n : 1; }
+static inline int PageStart(int total, int page)
+{
+	if(total <= 0) return 0;
+	if(page < 0) page = 0;
+	if(page >= AllPages(total)) page = AllPages(total) - 1;
+	return page * kROWS;
+}
 
 // The newest rows maps under root (the addon folder), newest first. An
 // autosave copy is a project too: a player may continue from one.

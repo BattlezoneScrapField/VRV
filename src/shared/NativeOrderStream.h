@@ -8,7 +8,8 @@
 #include <vector>
 
 namespace vrv { namespace orders {
-struct RuleState {int ready=0;std::array<int,78> values{};};
+constexpr int OptionCount=81;
+struct RuleState {int ready=0;std::array<int,OptionCount> values{};};
 inline RuleState rules;
 // IFace variables and keyboard input belong to the process, while the engine
 // constructs/reloads several mission worlds. A fresh prediction world must
@@ -18,13 +19,14 @@ struct LocalInputState {
     int pendingRevision=0;
     std::array<int,16> appliedRevision{};
     bool ctrlDown=false;
-    std::array<int,78> seen,pending;
+    std::array<int,OptionCount> seen,pending;
     LocalInputState() {seen.fill(-1);pending.fill(-1);}
 };
 inline LocalInputState localInput;
 inline int nextMenuRevision=0; // Local process lifetime; not prediction/save state.
 enum class OptionScope { Personal, Team, Commander, Host };
 inline OptionScope ScopeOf(int index) {
+	if(index==80) return OptionScope::Host; // AI Jet is a shared simulation rule.
 	if(index>=74 && index<78) return OptionScope::Team;
     if(index==5 || (index>=25 && index<48) || (index>=53 && index<56) || index>=72)
         return OptionScope::Personal;
@@ -39,11 +41,11 @@ inline bool CanEdit(int index,bool host,bool commander) {
     return scope==OptionScope::Personal || scope==OptionScope::Team ||
         (scope==OptionScope::Host?host:commander);
 }
-struct TeamRuleState {int ready=0;std::array<int,78> values{};};
+struct TeamRuleState {int ready=0;std::array<int,OptionCount> values{};};
 inline std::array<TeamRuleState,16> teamRules{};
 inline int mpiDifficulty=0; // Easy; HNTN retains the lobby choice across save/join.
 inline int TeamValue(int team,int index,int fallback) {
-    return team>0 && team<16 && index>=0 && index<78 && teamRules[team].ready ? teamRules[team].values[index] : fallback;
+    return team>0 && team<16 && index>=0 && index<OptionCount && teamRules[team].ready ? teamRules[team].values[index] : fallback;
 }
 inline float TeamPercent(int team,int index,float fallback) {
     const int value=TeamValue(team,index,-1);return value<0?fallback:value/100.0f;

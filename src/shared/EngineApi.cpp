@@ -325,7 +325,7 @@ bool Remove() {
     preDamage=nullptr;postBullet=nullptr;bulletAim=nullptr;postPickup=nullptr;chatSent=nullptr;
     unpilotedDeath=nullptr;
     reticleDrawCallback=nullptr;reticleAnchor={};
-    vrv::caption::nativeSix.Remove();
+    vrv::caption::RemoveAll();
     RestoreRecyclerCanSelect();
     bool ok=damageEvent.Remove();
     ok=bulletEvent.Remove() && ok;

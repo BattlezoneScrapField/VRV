@@ -546,10 +546,12 @@ float RuntimeHudScale()
 
 void RuntimeClientSize(int& Width,int& Height) { GameClientSize(Width,Height); }
 
-// A map opened from Map Creator (vrv.maps.edit, set by its buttons): the
-// editor needs the game's editor cheat. UnitOrders::TestCheats switches all
-// of VRV's test cheats on in the first turn (TakeMapCreatorCheats), so the
-// player only presses Ctrl+E; the menu cannot send a cheat into the mission.
+// A map opened from Map Creator for editing (vrv.maps.edit, set by its Edit
+// button): the editor needs the game's editor cheat. UnitOrders::TestCheats
+// switches all of VRV's test cheats on in the first turn (TakeMapCreatorCheats),
+// so the player only presses Ctrl+E; the menu cannot send a cheat into the
+// mission. A sandbox map played from the menu gets none of them: no cheats and
+// no editor for a player who never switched them on (T-787).
 static bool mapCreatorCheats=false;
 static void NoteMapCreatorStart()
 {
@@ -558,14 +560,6 @@ static void NoteMapCreatorStart()
     IFace_SetInteger("vrv.maps.edit",0);
     mapCreatorCheats=true;
     VrvLog("Map Creator: map opened for editing; test cheats go on in the first turn");
-}
-// A Map Creator map played as a sandbox (InstantMission.cpp): its first turn
-// switches the cheats on the same way.
-void NoteMapCreatorSandbox()
-{
-    if(IsNetworkOn()) return;
-    mapCreatorCheats=true;
-    VrvLog("Map Creator: sandbox map; test cheats go on in the first turn");
 }
 bool TakeMapCreatorCheats()
 {

@@ -52,6 +52,8 @@ struct Weapon {
     float direct[kCLASSES] = {};  // damage of a hit
     float splash[kCLASSES] = {};  // damage of its explosion
     float splashRadius = 0.f;   // m
+    int group = 0;             // matching native hardpoint family and assault mode
+    float mineSpacing = 0.f;    // dispenser mine coverage; zero for other tools
 };
 
 struct Target {
@@ -181,6 +183,10 @@ inline bool SameWeapon(const Weapon &a, const Weapon &b) {
     return true;
 }
 
+inline bool Linked(const Weapon &a,const Weapon &b) {
+    return (a.group>0 && a.group==b.group) || SameWeapon(a,b);
+}
+
 // The hardpoints a computer craft may fire. Every weapon that rates: a stock
 // weaponMask is 00001 on most craft, and the game's own SelectWeapon ignored it,
 // but with UseSelectWeapon off it holds, so a Scion turret fired one of its two
@@ -216,7 +222,12 @@ inline int Choose(const Weapon (&w)[kSLOTS], int allowed, const Target &t, const
     if (best <= 0.f) return WithoutMortars(w, allowed);
     int mask = 0;
     for (int i = 0; i < kSLOTS; ++i)
-        if (score[i] > 0.f && score[i] >= kLINK_SHARE * best) mask |= 1 << i;
+        if(score[i]>0.f && score[i]>=kLINK_SHARE*best) mask|=1<<i;
+    // A native pair can carry two different upgrades. Once either is chosen,
+    // keep its usable partner; out-of-range or unaffordable barrels stay off.
+    const int chosen=mask;
+    for(int i=0;i<kSLOTS;++i) if(score[i]>0.f && w[i].group>0)
+        for(int j=0;j<kSLOTS;++j) if((chosen&(1<<j)) && w[i].group==w[j].group) mask|=1<<i;
     const float spare = s.ammo - Reserve(s) * s.maxAmmo;
     for (int guard = 0; guard < kSLOTS && s.maxAmmo > 0.f; ++guard) {
         float drain = -s.ammoRegen, weakest = 0.f;
@@ -229,7 +240,7 @@ inline int Choose(const Weapon (&w)[kSLOTS], int allowed, const Target &t, const
             float together = 0.f;
             int same = 0;
             for (int j = 0; j < kSLOTS; ++j)
-                if ((mask & (1 << j)) && w[j].ammoCost > 0.f && SameWeapon(w[i], w[j])) { together += score[j]; same |= 1 << j; }
+                if ((mask & (1 << j)) && w[j].ammoCost > 0.f && Linked(w[i], w[j])) { together += score[j]; same |= 1 << j; }
             if (!group || together < weakest) { weakest = together; group = same; }
         }
         if (group == ammoWeapons || drain <= 0.f || spare / drain >= kDRAIN_SECONDS) break;

@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineMessages.h"
+#include "EngineCommandCaption.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -109,7 +110,8 @@ class Ui {
     }
     bool Hook(Control& target,void* current) {
         if(!messages::Readable(current,0x2bc)) return false;
-        auto** table=*reinterpret_cast<void***>(current);
+        auto*** slot=caption::RenderSlot(current);
+        auto** table=*slot;
         if(current==target.address && table==target.table+1) return true;
         if(!table || !messages::Readable(table-1,sizeof(target.table)) ||
            table[1]!=image_+0x32099c || table[8]!=image_+0x59fae) return false;
@@ -117,14 +119,14 @@ class Ui {
         target.original=table;
         std::memcpy(target.table,table-1,sizeof(target.table));
         target.table[2]=reinterpret_cast<void*>(&Render);
-        *reinterpret_cast<void***>(current)=target.table+1;
+        *slot=target.table+1;
         return true;
     }
     void Restore(Control& target,void* current) {
         // Resolve afresh; an old menu's controls may have been freed.
         if(current && current==target.address && messages::Readable(current,sizeof(void*)) &&
-           *reinterpret_cast<void***>(current)==target.table+1)
-            *reinterpret_cast<void***>(current)=target.original;
+           *caption::RenderSlot(current)==target.table+1)
+            *caption::RenderSlot(current)=target.original;
         target.address=nullptr;target.original=nullptr;
     }
 public:
@@ -146,6 +148,7 @@ public:
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&Render),&pinned)) return false;
         image_=image;owner_=this;
+        caption::AllowDelegate(reinterpret_cast<void*>(&Render));
         nativeDraw_=reinterpret_cast<Draw>(image+0x32099c);
         bool complete=true;
         for(int key=0;key<static_cast<int>(rows_.size());++key) {

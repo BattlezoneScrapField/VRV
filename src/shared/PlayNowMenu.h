@@ -405,7 +405,7 @@ inline playroll::Roll DrawNext(const std::string &playValues, int shown = 0)
 		preset.value[Sniper] = 1;      // Off
 		preset.value[Respawn] = 1;     // Off
 		preset.value[Bonus] = 1;       // None
-		preset.value[Commander] = 1;   // Off
+		preset.value[Commander] = 2;   // On
 		VrvLog("PLAY NOW first game: Imposter, ISDF vs Scion, easy (T-699)");
 	}
 	// The slot's map pool, only maps that suit its Map setting (all such maps

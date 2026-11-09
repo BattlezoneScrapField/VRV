@@ -172,7 +172,7 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
-| **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game), and **Satellite** (WASD / Edge / Classic camera profiles, QEFXZG tactical grid, RMB/MMB drag pan with movement threshold, multi-pixel edge scroll, wheel zoom speed, camera smoothing, double-tap recenter and 3D waypoint queue paths). **Reset page** sets a page back. | Any game, on your own screen |
+| **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game), and **Satellite** (**Keep cmd menu**: retain the command menu after orders, Off closes it as in stock; WASD / Edge / Classic camera profiles, QEFXZG tactical grid, RMB/MMB drag pan with movement threshold, multi-pixel edge scroll, wheel zoom speed, camera smoothing, double-tap recenter and 3D waypoint queue paths). **Reset page** sets a page back. | Any game, on your own screen |
 | **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
@@ -374,6 +374,9 @@ them. **Reset to default** restores the game's own pack at 100%.
 Units on Hunt that the game leaves standing hunt again by themselves. The
 With AutoBuild at Cap on, scavengers come first: two at the start of a game (the first
 ten minutes), and later one whenever none is left. Capped units wait for them.
+With new-unit and scavenger autonomy enabled, the first scavenger starts
+Scavenge immediately and the second starts Find Pool. Manual orders take
+priority; normal out-of-scrap autonomy still applies afterwards.
 auto pods and AutoBuild start a build only while you have nothing selected
 (a build order from the mission would take your selection away), so they
 wait while you give orders. VRV Orders, Heal All, VRV Screen, Auto Target, the turret
@@ -422,8 +425,8 @@ native AI yaw, steering and landing.
 **AutoBaseNav** in **Esc > VRV Orders** starts On. It maintains one native
 **Base** NAV for each human base at the recycler's initial Drop Off/Deploy
 destination, or its initial position when no deployment order is active.
-Moving the recycler leaves that anchor in place. Off removes the generated
-marker; switching On restores it at the original base. Existing player NAVs
+A powered Service Bay or Dower moves the marker to its exact position; without
+one the marker uses the original anchor. Off removes the generated marker. Existing player NAVs
 remain independent. Saves retain the switch, anchor and marker.
 
 Analog **Pitch** and **Steer** start at **40%** and **70%**. Adjust them in
@@ -520,3 +523,12 @@ nose, because the game draws the hull of a craft you are not flying. It hides th
 while a camera is up, so you see neither the watched player's HUD nor your own; a line
 at the top of the screen says whose view it is. Space does nothing here: the view just
 waits while it is held.
+
+The automatic **Base** marker moves to the exact position of an operational friendly
+Service Bay or Dower; without one it returns to the initial base anchor. Sending
+combat craft to Base requests repair and ammunition first, then a nearby patrol
+or a spaced heavy defensive position. **Keep cmd menu** on the Ctrl+. Satellite
+page controls automatic closing after orders in both first-person and Satellite
+views. Tab still closes the command menu.
+
+AI Jet: Esc > Play > Jet >> > **AI uses Jet** (default On). Combat hover craft only; heavy ground units keep ground formations and Hover Aces retain their own flight. See [AI_JET.md](AI_JET.md) for tactics, mine coordination and validation limits.

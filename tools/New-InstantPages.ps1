@@ -1079,6 +1079,7 @@ $OrderOptions = @(
 	# (m/s each second), burn (tenths of a second), start height (m), cooldown
 	# (tenths of a second), two keys (Windows key codes, 0 none; Alt and none).
 	@{ Var = "vrv.jet.on"; Min = 0; Max = 1; Default = 1 }
+	@{ Var = "vrv.jet.ai"; Min = 0; Max = 1; Default = 1 }
 	@{ Var = "vrv.jet.thrust"; Min = 10; Max = 80; Default = 60 }
 	@{ Var = "vrv.jet.burn"; Min = 1; Max = 30; Default = 6 }
 	@{ Var = "vrv.jet.ground"; Min = 1; Max = 10; Default = 4 }
@@ -1255,7 +1256,7 @@ function Write-EscapeOrders([string]$Path) {
 	W '`t`tCreateControl("DefendTurretsTitle", "STATIC") { Position(350, 0); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Defend Pools: dispatch %d%% turrets"); UseVar("vrv.orders.turretdefendshare"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("DefendTurretsSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(355, 15); Size(225, 6); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.turretdefendshare"); }'.Replace('`t',"`t")
 	& $title "RepairTitle" 28 "Repair below %d%% health: scavengers / Defend" $v[1].Var
-	W '`t`tCreateControl("BaseNavTitle", "STATIC") { Position(350, 28); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("AutoBaseNav: initial base marker"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("BaseNavTitle", "STATIC") { Position(350, 28); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("AutoBaseNav: repair building / initial base"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	& $button "BaseNavOff" 355 44 65 "Off" "vrv.orders.autobasenav" 0 $null
 	& $button "BaseNavOn" 435 44 65 "On" "vrv.orders.autobasenav" 1 $null
 	& $slider "RepairSlider" 28 $v[1].Var
@@ -1386,12 +1387,12 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
 	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
 	foreach($nav in @(@{Name='Turrets';X=0;Var='secureturretnav'},@{Name='Units';X=350;Var='secureunitnav'})) {
-		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 304); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
-		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 320 65 'Off' "vrv.orders.$($nav.Var)mode" 0 $null
-		& $button "SecureNav$($nav.Name)Far" ($nav.X+85) 320 65 'Far first' "vrv.orders.$($nav.Var)mode" 1 $null
-		& $button "SecureNav$($nav.Name)Near" ($nav.X+165) 320 65 'Near first' "vrv.orders.$($nav.Var)mode" 2 $null
+		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 296); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
+		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 310 65 'Off' "vrv.orders.$($nav.Var)mode" 0 $null
+		& $button "SecureNav$($nav.Name)Far" ($nav.X+85) 310 65 'Far first' "vrv.orders.$($nav.Var)mode" 1 $null
+		& $button "SecureNav$($nav.Name)Near" ($nav.X+165) 310 65 'Near first' "vrv.orders.$($nav.Var)mode" 2 $null
 	}
-	& $title 'SecureNavNote' 338 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
+	& $title 'SecureNavNote' 322 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
 	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")
 	W "`t`tOnEvent(`"OpenHeal`")"
 	W "`t`t{"
@@ -1902,7 +1903,7 @@ function Write-EscapeExtras([string]$Path) {
 # VRV Jet: the player's jetpack (UnitOrders::PlayerJets, JetBoost.h),
 # opened by "Jet >>" on the Play page: on, thrust, burn, start height,
 # cooldown, two keys, a Defaults button for these (the cfg itself, for tuning).
-$JetVars = @('vrv.jet.on', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.cooldown', 'vrv.jet.key1', 'vrv.jet.key2')
+$JetVars = @('vrv.jet.on', 'vrv.jet.ai', 'vrv.jet.thrust', 'vrv.jet.burn', 'vrv.jet.cooldown', 'vrv.jet.key1', 'vrv.jet.key2')
 function Write-EscapeJet([string]$Path) {
 	$script:out = [System.Text.StringBuilder]::new()
 	W "// ========================"
@@ -1940,6 +1941,9 @@ function Write-EscapeJet([string]$Path) {
 	& $slider "BurnSlider" 70 "vrv.jet.burn"
 	& $title "CooldownTitle" 98 "Cooldown: %d/10 s after a whole burn; a shorter one waits its share" "vrv.jet.cooldown"
 	& $slider "CooldownSlider" 98 "vrv.jet.cooldown"
+	& $title "AiJetTitle" 126 "AI uses Jet: terrain climbs, airborne counters and flanking (Hover Aces keep their own flight)" $null
+	& $button "AiJetOff" 5 140 65 "Off" "vrv.jet.ai" 0 $null
+	& $button "AiJetOn" 85 140 65 "On" "vrv.jet.ai" 1 $null
 	& $title "Note" 156 "One burn per press, anywhere: hold the key for a long push, tap it for a short one; the next needs the key let go and the cooldown run out." $null "TINY"
 	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
 	& $title "LocalNote" 180 "Defaults: Alt, 60, 0.6 s, 10 s: about 40 m up from level ground. A key the game uses keeps its own action too." $null "TINY"

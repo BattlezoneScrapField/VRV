@@ -865,12 +865,12 @@ static void BuildPowerupSpots(void)
 	}
 }
 
-// A Map Creator map's first turn: the test cheats on (the editor among them,
-// UnitOrders::TestCheats), the chosen craft, and the menu back on its own
-// page after the map, opened by shell.single.launch (T-450).
+// A Map Creator map's first turn: the chosen craft, and the menu back on its
+// own page after the map, opened by shell.single.launch (T-450). No cheats and
+// no editor: a sandbox is played like any local game, and the editor opens only
+// once the player switches the test cheats on (Ctrl+comma, T-787).
 void instantMission::SandboxStart(void)
 {
-	NoteMapCreatorSandbox();
 	vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
 	vrv::mapcreator::RideChosenCraft(vrv::mapcreator::MissionInf());
 	SetScrap(1, 40);

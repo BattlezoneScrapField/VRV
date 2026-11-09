@@ -64,7 +64,6 @@ bool g_Off = false;   // a bad read: the keys are gone, the game goes on
 bool g_Fault = false;
 bool g_Shown = false; // the frame is up
 DWORD g_LastKey = 0;
-bool g_AltXLogged = false;
 const void *g_Focus = nullptr; // compared with fresh nodes only, never read through
 int g_Row = 0;                 // a check list's row
 bool g_Held[256] = {};         // keys used here: their release is ours too
@@ -552,14 +551,8 @@ bool Swallow(const Event &event)
 	{
 	case kKEY_DOWN:
 	{
-		const int key = event.code & 0xff;
-		// Alt+X quit the game on one press and ate a half-finished map with it;
-		// VRV keeps it from the game everywhere (SRC-613).
-		if(key == kDIK_X && (GetAsyncKeyState(VK_MENU) & 0x8000))
-		{
-			if(!g_AltXLogged) { Log("Menu keys: Alt+X (mission.exit) is off"); g_AltXLogged = true; }
-			return true;
-		}
+		// T-758: the hardcoded Alt+X exit is removed (SRC-643); the game's own
+		// mission.exit bind applies. No local quit shortcut remains.
 		return KeyDown(event);
 	}
 	case kKEY_UP:

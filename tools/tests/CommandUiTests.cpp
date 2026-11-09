@@ -134,7 +134,9 @@ bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
 Handle HealAll::FieldMedic(Handle) const {return 0;}
 static void SetCommand(Handle h, int command, int priority) {
 	if(command==CMD_DEPLOY) {Check(priority==0,"AutoDeploy uses manual priority");deployOrders.push_back(h);ObjectFor(h).command=command;return;}
-	Check(command == CMD_HUNT && priority == 0, "role order enters the actual Hunt automation path at player priority");
+	const bool scavenger=!strcmp(ObjectFor(h).cls,"CLASS_SCAVENGER") || !strcmp(ObjectFor(h).cls,"CLASS_SCAVENGERH");
+	Check((command == CMD_HUNT || (scavenger && command == CMD_SCAVENGE)) && priority == 0,
+		"new scavengers Scavenge and other role orders enter Hunt at player priority");
 	if(!strcmp(ObjectFor(h).cls,"CLASS_APC")) return; // Native APC can consume unsupported Hunt before the next dispatch tick.
 	roleOrders.push_back(h);
 	ObjectFor(h).command=command;
@@ -205,6 +207,7 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 	hunted+=(int)units.size(); huntTeam=team; huntMode=mode; huntTPS=tps; huntRepair=repair; huntSelection=units;
 	return (int)units.size();
 }
+namespace vrv {namespace gameprefs {static float keepCommandMenu=0;static float LiveValue(const char *key){return !strcmp(key,"command.keepopen")?keepCommandMenu:0.f;}}}
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
 namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; } } }
@@ -389,10 +392,17 @@ int main()
 	Check(activations == previousActivations, "stable selection never toggles rows on later simulation ticks");
 	objects[0].cls = "CLASS_MORPHTANK";
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;
+	active["|CommandPanel.Command7.Item.Text"] = active["|CommandPanel.Command8.Item.Text"] = true;
 	CheckRows(ui, 3, "Scion combat units get the tactical rows even when native morph rows are visible");
+	Check(!active["|CommandPanel.Command7.Item.Text"] && !active["|CommandPanel.Command8.Item.Text"],
+		"Force Morph and Unmorph captions cannot overlap Defend and Secure Pools");
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = false;
 	row2 = "Nav Bravo";
 	CheckRows(ui, 0, "nav submenu remains accessible");
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;ui.UpdateCommandPanel();
+	Check(active["|CommandPanel.Command7.Item.Text"] && active["|CommandPanel.Command8.Item.Text"],
+		"native navigation rows restore both captions when tactical ownership ends");
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = false;
 	ui.PanelKey(8, 10);
 	Check(commands.back() == "control.command.item8.trigger", "nav entry 8 remains a native command");
 	row2 = "Go To Nav";
@@ -762,6 +772,34 @@ int main()
 	ui.StartRoleOrder(1,{2},8);
 	Check(existingDefense==0&&roleOrders.back()==2,"explicit Defend Pools still cancels a fresh perimeter job immediately");
 	existingDefense=0;
+	// T-778: the opening collector does not depend on scrap discovery, local
+	// array order, or the world-specific bits of a native handle.
+	{
+		const auto savedRules=vrv::orders::teamRules[1];
+		vrv::orders::teamRules[1].ready=0;
+		for(int phase:{0,2}) for(int reverse:{0,1}) {
+			world=phase;distinctWorldHandles=true;
+			objects={{2,"CLASS_SCAVENGER",false},{1,"CLASS_SCAVENGER",false},{1,"CLASS_SCAVENGERH",false}};
+			UnitOrders opening;opening.m_Tail.settings.ScavAuto=true;opening.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;
+			opening.m_NumScavs=3;opening.m_Scav[0]=HandleFor(1);
+			opening.m_Scav[1]=HandleFor(reverse?3:2);opening.m_Scav[2]=HandleFor(reverse?2:3);
+			opening.m_TurnCounter=1000;opening.m_NumNewUnits=2;
+			for(int i=0;i<2;++i) {
+				opening.m_NewUnit[i]=HandleFor(reverse?3-i:2+i);opening.m_NewUnitTurn[i]=0;
+				opening.m_NewUnitCmd[i]=CMD_NONE;opening.m_NewUnitStarting[i]=false;
+			}
+			opening.StartNewUnits(10);
+			Check(objects[1].command==CMD_SCAVENGE && objects[2].command==CMD_HUNT,
+				"first same-team scavenger starts Scavenge without observed scrap; second starts Find Pool");
+			const int first=reverse?2:1;
+			Check(opening.m_Tail.scavMovedTurn[first]==1000 && opening.m_Tail.scavIdleSince[first]==-1,
+				"initial Scavenge starts its own progress clock even at coordinate zero");
+			objects[1].command=CMD_FOLLOW;opening.m_NumNewUnits=1;opening.m_NewUnit[0]=HandleFor(2);
+			opening.m_NewUnitTurn[0]=0;opening.m_NewUnitCmd[0]=CMD_NONE;opening.StartNewUnits(10);
+			Check(objects[1].command==CMD_FOLLOW,"an explicit first-scavenger order wins over its automatic starting role");
+		}
+		vrv::orders::teamRules[1]=savedRules;world=0;distinctWorldHandles=false;
+	}
 	// A new turret starts the job chosen in VRV Orders.
 	const int jobs[] = { UnitOrders::NEW_TURRET_DEFEND, UnitOrders::NEW_TURRET_POOLS, UnitOrders::NEW_TURRET_SECURE };
 	for(int job : jobs)
@@ -824,7 +862,7 @@ int main()
 		"the starting force starts Defend (craft, turret, artillery) and Heal All (truck) at once"); }
 	ui.m_NumNewUnits=0;existingDefense=2;ui.QueueStartingUnit(2,"CLASS_WINGMAN");existingDefense=0;
 	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_OFF;ui.QueueStartingUnit(2,"CLASS_WINGMAN");
-	Check(ui.m_NumNewUnits==0,"a starting craft with a job, or New units Off, stays out of the queue");
+	Check(ui.m_NumNewUnits==1&&ui.m_NewUnit[0]==2,"a starting craft with a job stays out; New units Off still queues the starting force (T-770)");
 	ui.m_Tail.settings.NewUnits=UnitOrders::NEW_DEFEND;ui.m_TurnCounter=0;
 	objects={{1,"CLASS_RECYCLER",false},{1,"CLASS_RECYCLERVEHICLE",false},{1,"CLASS_WINGMAN",false}};
 	distinctWorldHandles=false;world=0;
@@ -997,6 +1035,25 @@ int main()
 		ui.ClearTacticalInput();
 	}
 	network=false;world=1;distinctWorldHandles=false;ui.m_HealVars=false;
+
+    {
+        world=1;network=false;ui.m_HealVars=true;ui.m_ReactiveGoto=1;
+        objects={{1,"CLASS_RECYCLER",true}};visible["|CommandPanel"]=true;
+        visible["|CommandPanel.Command9"]=false;visible["|CommandPanel.Command0"]=false;
+        ui.ClearTacticalInput();memset(fixtureKeys,0,sizeof(fixtureKeys));ui.UpdateCommandPanel();
+        fixtureKeys[0x39]=0x8000;ui.PollTacticalInput(true);
+        Check(vrv::input::QueuedKeys()&vrv::input::KEY9,"physical9 reaches AutoPod when the engine has no native ninth row");
+        const int before=ui.m_Tail.podTeam;world=0;ui.ApplyTacticalInput(10);world=1;
+        Check(ui.m_Tail.podTeam!=before,"physical AutoPod9 actually toggles the owning simulation state");
+        ui.PollTacticalInput(true);Check(!(vrv::input::QueuedKeys()&vrv::input::KEY9),"holding9 does not toggle AutoPod repeatedly");
+        fixtureKeys[0x39]=0;ui.PollTacticalInput(true);
+        vrv::input::QueueKey(9);fixtureKeys[0x39]=0x8000;ui.PollTacticalInput(true);
+        Check(vrv::input::QueuedKeys()==vrv::input::KEY9,"a native9 and fallback9 coalesce into one toggle");
+        fixtureKeys[0x39]=0;ui.PollTacticalInput(true);ui.ClearTacticalInput();
+        vrv::gameprefs::keepCommandMenu=1;commands.clear();CloseTacticalMenu(vrv::input::PanelEpoch());FlushTacticalMenuClose();
+        Check(commands.empty(),"keep-menu preference suppresses tactical automatic close");
+        vrv::gameprefs::keepCommandMenu=0;
+    }
 	// T-332: hover craft have no native seventh or eighth command, so the
 	// engine drops those digits before the panel sees them while VRV draws the
 	// Defend and Secure Pools rows. Windows' key state has to reach them, and
@@ -1093,7 +1150,7 @@ int main()
 			if(invalidation==3) ui.ClearTacticalInput();
 			const int before=defended;
 			world=0;ui.ApplyTacticalInput(10);
-			Check(defended==before,"join, ownership change, death or reset cannot apply a stale squad snapshot");
+			Check(defended==before+(invalidation==2?8:0),"Defend keeps eight survivors after a casualty; join, ownership change and reset still reject stale input");
 			Check(vrv::input::TakeQueuedKeys()==0,"invalidated squad input cannot replay later");
 		}
 		distinctWorldHandles=false;world=1;network=false;row2="Go To Nav";

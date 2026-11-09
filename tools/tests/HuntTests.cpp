@@ -1,3 +1,4 @@
+#include "TerrainEscape.h"
 #include <vector>
 #include <set>
 #include <algorithm>
@@ -393,7 +394,8 @@ int main() {
         const Handle climber=Add(1,"CLASS_WINGMAN",60,0);
         const Handle ridge=Add(2,"CLASS_WINGMAN",150,0); world[ridge].pos.y=60.0f;
         hunt.Start(1,{climber},HuntTactics::CHAOS,0,10,defense,10);
-        Check(world[climber].cmd==CMD_ATTACK && world[climber].who==ridge,"a Chaos hunter takes the enemy on the ridge");
+        Check(world[climber].cmd==CMD_GO && HuntLeg(world[climber].pos,world[climber].goal),
+            "Chaos approaches a ridge target along checked ground before handing it to native Attack");
         world[climber].pos=Vector(110,32,0); hunt.Execute(10,10,defense);
         Check(world[climber].cmd==CMD_GO && world[climber].goal.x<100.0f && hunt.m_Members[0].target==0 && hunt.m_Members[0].avoid==ridge,
             "a hunter on a cliff wall leaves its target and goes down the way the ground falls");
@@ -616,6 +618,41 @@ int main() {
         Check(!hunt.HasJob(hunter),"an independent manual Stop still cancels Group Hunt");
         Reset();cliffX=100;float downX=0,downZ=0;
         Check(!OnWall(Vector(98,0,0),downX,downZ),"the foot of a cliff is not repeatedly mistaken for a climber on its wall");
+    }
+    {
+        Reset();hunt.Init();const Handle hunter=Add(1,"CLASS_WINGMAN",0,0);
+        hunt.Start(1,{hunter},HuntTactics::CHAOS,0,10,defense,10);
+        const Vector ordinaryGoal=world[hunter].goal;
+        Reset();hunt.Init();const Handle searching=Add(1,"CLASS_WINGMAN",ordinaryGoal.x,ordinaryGoal.z);
+        homeSlot=Add(1,"CLASS_RECYCLER",ordinaryGoal.x,ordinaryGoal.z);
+        hunt.Start(1,{searching},HuntTactics::CHAOS,0,10,defense,10);
+        bool outsideHome=true;std::set<int> sectors;
+        for(int turn=10;turn<=240;turn+=10) {
+            outsideHome=outsideHome && world[searching].cmd==CMD_GO &&
+                DistanceXZ(world[searching].goal,world[homeSlot].pos)>=300;
+            sectors.insert((int)world[searching].goal.x*4000+(int)world[searching].goal.z);
+            world[searching].pos=world[searching].goal;hunt.Execute(turn,10,defense,true);
+        }
+        Check(outsideHome,"Chaos exploration excludes the empty friendly base perimeter across successive search sectors");
+        Check(sectors.size()>=12,"excluding the friendly base still searches a broad range of map sectors");
+        world[searching].pos=world[homeSlot].pos;
+        const Handle raider=Add(2,"CLASS_WINGMAN",ordinaryGoal.x+50,ordinaryGoal.z);
+        hunt.Execute(250,10,defense,true);
+        Check(world[searching].cmd==CMD_ATTACK && world[searching].who==raider,
+            "the Chaos search exclusion does not prevent fighting a real enemy at the friendly base");
+    }
+    {
+        Reset();hunt.Init();finiteWall=true;
+        const Handle searching=Add(1,"CLASS_WINGMAN",0,0);
+        hunt.Start(1,{searching},HuntTactics::CHAOS,0,10,defense,10);
+        bool checked=true,reachedOtherSide=false;
+        for(int turn=10;turn<=240;turn+=10) {
+            checked=checked && world[searching].cmd==CMD_GO && HuntLeg(world[searching].pos,world[searching].goal);
+            reachedOtherSide=reachedOtherSide || world[searching].goal.x>180;
+            world[searching].pos=world[searching].goal;hunt.Execute(turn,10,defense,true);
+        }
+        Check(checked,"Chaos exploration checks each cliff-crossing leg instead of driving into the wall");
+        Check(reachedOtherSide,"Chaos contour steering still reaches the field beyond a finite wall");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

@@ -51,6 +51,7 @@ inline bool IsPowered(Handle h) { return IsAround(h); }
 inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;strcpy_s(out,64,"CLASS_COMMBUNKER");return true; }
 
 namespace vrv {
+namespace aijet {inline bool localEnabled=true;static std::vector<Saved> captured;inline std::vector<Saved> Capture(){return captured;} }
 namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
 namespace satfog {
 static int updates=0;
@@ -329,7 +330,7 @@ int main(int argc,char **argv) {
         Check(consoleCommands.size()==10,"no cheats in a network game");
         jetKeys[0xBC]=jetKeys[0x11]=0; ui.RefreshEscape(); consoleCommands.clear();
         mapCreatorCheats=true; ui.RefreshEscape(); ui.RefreshEscape();
-        Check(consoleCommands.size()==5 && consoleCommands[4]=="game.cheat bzeditor","a map from Map Creator gets the cheats once, without Ctrl+,");
+        Check(consoleCommands.size()==6 && consoleCommands[4]=="game.cheat bzeditor" && consoleCommands[5]=="mission.edit","a map from Map Creator gets the cheats once and opens its editor, without Ctrl+,");
         memset(jetKeys,0,sizeof(jetKeys)); consoleCommands.clear(); menu.clear(); activeControls.clear();
     }
     {
@@ -695,6 +696,13 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x53544E48,"HNTS announces the appended AI Jet state");
+        if(originalTag==0x53544E48) {
+            bytes.clear();Check(restored.TransferAiJets(false),"measure the appended AI Jet state without widening older records");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x52544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            UnitOrders old27;Check(old27.LoadTail(false)&&cursor==bytes.size(),"HNTR consumes exactly its original bytes without AI Jet state");
+        }
         Check(originalTag==0x52544E48 && restored.ApcTailFollows(),"HNTR announces the AutoBuild cap wait and preserves the APC block");
         if(originalTag==0x52544E48) {
             historical.resize(historical.size()-sizeof(int));
@@ -1162,7 +1170,8 @@ int main(int argc,char **argv) {
         const auto scoutBytes=bytes.size();
         bytes.clear();Check(nav.TransferWaypoints(false),"measure the appended waypoints block before corrupting a Nav setting");
         const auto waypointBytes=bytes.size();
-        const auto laserBytes=sizeof(int);
+        bytes.clear();Check(nav.TransferAiJets(false),"measure the AI Jet block before legacy corruption checks");
+        const auto laserBytes=sizeof(int)+bytes.size();
         bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
@@ -1197,6 +1206,25 @@ int main(int argc,char **argv) {
         menu["vrv.orders.secureturretnavmode"]=2;Prime(restored);
         Check(menu["vrv.orders.secureturretnavmode"]==0 && menu["vrv.orders.secureunitnavmode"]==1,
             "a loaded save republishes its own choices instead of a stale UI selection");
+    }
+    {
+        // Native handles can be negative; neither save/join nor AI clocks
+        // may reject those valid objects (the last game's logs contain them).
+        UnitOrders source;network=false;menu["vrv.jet.ai"]=0;
+        vrv::aijet::Saved ai;ai.ship=-371154210;ai.state={450000,600000,150000,2500000,2500000,false};ai.tilt={0.2f,0,-0.1f};
+        vrv::aijet::captured={ai};bytes.clear();Check(source.TransferAiJets(false),"AI Jet saves a valid negative native handle");
+        const auto saved=bytes;cursor=0;UnitOrders joined;
+        Check(joined.TransferAiJets(true) && cursor==bytes.size() && joined.m_AiJetSave.size()==1 &&
+            joined.m_AiJetSave[0].ship==ai.ship && joined.m_AiJetSave[0].state.burnLeft==450000 &&
+            joined.m_AiJetSave[0].tilt.z==-0.1f && !vrv::aijet::localEnabled && menu["vrv.jet.ai"]==0,
+            "AI Jet save/join retains exact fuel, bank and Off switch");
+        bytes=saved;bytes.pop_back();cursor=0;Check(!joined.TransferAiJets(true),"a truncated AI Jet record refuses the save");
+        bytes=saved;int badCount=4097;memcpy(bytes.data()+sizeof(int),&badCount,sizeof(int));cursor=0;
+        Check(!joined.TransferAiJets(true),"corrupt AI Jet counts cannot allocate an unbounded vector");
+        vrv::aijet::captured.clear();menu["vrv.jet.ai"]=1;
+        Check(vrv::orders::ScopeOf(VrvPreferences::AI_JET)==vrv::orders::OptionScope::Host &&
+            !vrv::orders::CanEdit(VrvPreferences::AI_JET,false,true) &&
+            vrv::orders::CanEdit(VrvPreferences::AI_JET,true,false),"AI Jet is controlled by the MPI host and travels over shared rules");
     }
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

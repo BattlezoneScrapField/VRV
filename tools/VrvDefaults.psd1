@@ -28,7 +28,7 @@
         options_instant_int28 = 0
         options_instant_int29 = 0
         options_instant_bool0 = 0 # Your Respawn: OFF.
-        options_instant_bool3 = 0 # AI Commander: OFF.
+        options_instant_bool3 = 1 # AI Commander: ON.
     }
     InstantShell = @{
         difficulty = 0 # EASY

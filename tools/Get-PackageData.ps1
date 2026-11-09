@@ -111,6 +111,13 @@ $relativePaths = @(
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
 	# Procedural VRV hit sounds (tools/New-HitmarkerSounds.py), not local voices.
 	'Data/hit_mark.wav', 'Data/hit_crit.wav', 'Data/hit_kill.wav',
+	# Original generated silence for both native confirmations of Ctrl+,.
+	'Data/Sound/bzbody0.wav', 'Data/Sound/bzbody1.wav',
+	'Data/Sound/bztnt0.wav', 'Data/Sound/bztnt1.wav',
+	'Data/Sound/bzfree0.wav', 'Data/Sound/bzfree1.wav',
+	'Data/Sound/bzradar0.wav', 'Data/Sound/bzradar1.wav',
+	'Data/Sound/bzedit0.wav', 'Data/Sound/bzedit1.wav',
+	'Data/Sound/sjam01.wav', # Jammer/Excluder ambient loop: generated silence.
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
 	'Data/Effects/vrv_jet_scion.odf',

@@ -157,6 +157,8 @@ release is published.
 ```
 [h2]VRV 0.3.20 - every kill has a picture[/h2]
 [list]
+[*]Fixed sustained FPS drops with large Hunt/Defend groups: formation placement and AI Jet obstacle checks no longer reopen the same hull definitions repeatedly.
+[*]Fixed Force Morph/Unmorph captions overlapping Defend (7) and Secure Pools (8).
 [*]Killfeed: a picture for every destroyable kind of every race, drawn from your own files where the game has none. Rows for buildings, blasts and pilotless deaths.
 [*]Announcer: three event systems, Humiliation; bombers and blasts count. VRV ships no voices: it stays silent unless you have your own.
 [*]Far models get coarser copies, made once on your PC and kept in the profile. Frames took about 30% less time in a test with about 1000 objects. Models that unfold, such as turrets, keep the full model.

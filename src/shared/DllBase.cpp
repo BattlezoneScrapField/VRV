@@ -147,7 +147,13 @@ void PrepareClassicWreckCrash()
 }
 void NativeWorldMotion()
 {
-	if(!IsNetworkOn()) return;
+	if(!IsNetworkOn()) {
+		// Single-player firing/navigation reports need the same opt-in unit
+		// evidence. Keep all network motion work out of this observation path.
+		if(vrv::sync::enabled) vrv::sync::Observe(GetCurWorld(),
+			vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))));
+		return;
+	}
 	const int world=GetCurWorld();
 	const int turn=vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
 	vrv::motion::Scope timing(vrv::motion::Phase::World,world,turn);
@@ -817,6 +823,7 @@ void DLLAPI PostRun(void)
 	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
+	vrv::hover::jetProtected.clear();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
 	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
 	SetClassicWreckCrashOwned(false);

@@ -2,6 +2,7 @@
 // against a byte-buffer SDK shim. Engine movement/audio are outside this test.
 #include <vector>
 #include <map>
+#include <set>
 #include <string>
 #include <string.h>
 #include <stdio.h>
@@ -200,18 +201,31 @@ int main()
 	for(int i=0;i<512;++i){expanded.m_Unit[i].h=1000+i;expanded.m_Unit[i].job=true;expanded.m_Unit[i].role=4;}
 	for(int i=0;i<200;++i){expanded.m_Turret[i].h=3000+i;expanded.m_Turret[i].job=1;}
 	expanded.m_Turret[199].job=6; expanded.m_Turret[199].slot=85;
+	expanded.m_SecureRequests.push_back({1000,1,-1,120});
 	bytes.clear();
-	Check(expanded.SaveTail(false),"DEF3 writes expanded complete registries");
+	Check(expanded.SaveTail(false),"DEF4 writes expanded registries and Secure intent");
 	int writtenTag=0; memcpy(&writtenTag,bytes.data(),sizeof(writtenTag));
-	Check(writtenTag==0x33464544,"new registries use an explicit DEF3 version");
+	Check(writtenTag==0x34464544,"Secure intent uses an explicit DEF4 version");
 	const auto expandedBytes=bytes;
 	cursor=0; UnitDefense complete;
 	Check(complete.LoadTail(false)&&cursor==bytes.size()&&complete.m_NumUnits==512&&complete.m_NumTurrets==200,
-		"DEF3 restores all512 defenders and200 turrets");
+		"DEF4 restores all512 defenders and200 turrets");
+	Check(complete.m_SecureRequests.size()==1&&complete.m_SecureRequests[0].h==1000&&complete.m_SecureRequests[0].retryTurn==120,
+		"Secure intent and its retry deadline survive join-state transfer");
 	Check(complete.m_Turret[199].job==6&&complete.m_Turret[199].slot==85,"perimeter turret job and its order depth survive state transfer");
 	bytes.clear(); Check(complete.SaveTail(false)&&bytes==expandedBytes,"expanded registry round trip is byte-identical");
 	Check(complete.PostLoadTail(false)&&complete.m_Unit[511].h==101511&&complete.m_Turret[199].h==103199,
 		"every expanded-registry handle remaps on join");
+	Check(complete.m_SecureRequests[0].h==101000,"Secure intent remaps with its controlled unit");
+	bytes=expandedBytes;bytes.pop_back();cursor=0;UnitDefense truncated;
+	Check(!truncated.LoadTail(false),"a truncated Secure intent record refuses");
+	bytes=expandedBytes;const int invalidTeam=MAX_TEAMS;
+	memcpy(bytes.data()+bytes.size()-3*sizeof(int),&invalidTeam,sizeof(int));cursor=0;
+	Check(!truncated.LoadTail(false),"Secure intent with an invalid team refuses");
+	bytes.clear();tag=0x33464544;Write(&tag,1);Check(expanded.TransferRuntime(false),"historical DEF3 payload writes without a sidecar");
+	cursor=0;UnitDefense previous;
+	Check(previous.LoadTail(false)&&cursor==bytes.size()&&previous.m_NumUnits==512&&previous.m_NumTurrets==200,
+		"DEF3 expanded registries remain readable without consuming a sidecar");
 	// VRV 0.3.8 to 0.3.10 wrote DEF3 turrets without the Defend base repair
 	// trip, 56 bytes each; 0.3.11 grew the record under the same tag, and such
 	// a save lost its whole tail ("SAVEGAME CORRUPT AT OFFSET", seen loading
@@ -222,7 +236,8 @@ int main()
 		old.m_Turret.resize(2); old.m_NumTurrets=2;
 		for(int i=0;i<2;++i){ old.m_Turret[i].h=21+i; old.m_Turret[i].job=6; old.m_Turret[i].slot=40+i; old.m_Turret[i].fightStarted=7; old.m_Turret[i].repairSpot=99; }
 		old.m_Foe[0].h=31; old.m_NumFoes=1;
-		bytes.clear(); Check(old.SaveTail(false),"a current DEF3 to cut the old layout from");
+		bytes.clear();tag=0x33464544;Write(&tag,1);
+		Check(old.TransferRuntime(false),"a historical DEF3 payload to cut the old turret layout from");
 		const std::vector<unsigned char> current=bytes;
 		const size_t turrets=2*sizeof(int)+sizeof(UnitDefense::Unit); // tag, unit count, the unit
 		int n=0; memcpy(&n,&current[turrets],sizeof(n)); Check(n==2,"two turrets saved");

@@ -163,9 +163,9 @@ $mpiSettings = @(
 $playPresets = @(
 	# The default a new profile starts on (T-727, the owner's Instant Action
 	# screenshot): ISDF versus Scion, Easy, small forces, Max enemy scrap,
-	# Standard bases, Stock plans, everything off. The map is the first one in
+	# Standard bases, Stock plans, AI Commander on. The map is the first one in
 	# the list (PlayRoll.h Draw: Map 0 takes pool[0]).
-	@{ Name = 'Instant Action'; Values = @{ map = 0; myrace = 1; cpurace = 2; difficulty = 1; cpuforce = 1; myforce = 1; cpuscrap = 5; bases = 1; aip = 4; sniper = 1; respawn = 1; bonus = 1; commander = 1 } },
+	@{ Name = 'Instant Action'; Values = @{ map = 0; myrace = 1; cpurace = 2; difficulty = 1; cpuforce = 1; myforce = 1; cpuscrap = 5; bases = 1; aip = 4; sniper = 1; respawn = 1; bonus = 1; commander = 2 } },
 	# The owner's own preset (T-435): a duel on one of vacuum34's ten maps.
 	@{ Name = 'Vacuum Map Pack'; Values = @{ map = 3; difficulty = 2; cpuforce = 2; myforce = 2; cpuscrap = 3; bases = 1; aip = 1; aces = 3; sniper = 2; respawn = 1; bonus = 1 } },
 	@{ Name = 'Classic Duel'; Values = @{ map = 1; myrace = 1; cpurace = 2; difficulty = 2; cpuforce = 2; myforce = 2; cpuscrap = 4; bases = 1; aip = 1; aces = 1; sniper = 1; respawn = 2; bonus = 1; commander = 1 } },
@@ -694,7 +694,7 @@ Roll 'VrvPlayNowRoll' 'PLAY NOW, first roll (seed VRVFIRST): ISDF against Scion 
 	'Cmd("options.instant.bool21 2");',
 	'Cmd("options.instant.int29 0");', 'Cmd("options.instant.string1 ''ivrecy_vsr''");', 'Cmd("options.instant.string3 ''stratstartingvsr.odf''");',
 	'Cmd("options.instant.int30 0");', 'Cmd("options.instant.string0 ''vsr_''");',
-	'Cmd("options.instant.int28 2");', 'Cmd("options.instant.bool0 1");', 'Cmd("options.instant.int5 1");', 'Cmd("options.instant.bool3 0");',
+	'Cmd("options.instant.int28 2");', 'Cmd("options.instant.bool0 1");', 'Cmd("options.instant.int5 1");', 'Cmd("options.instant.bool3 1");',
 	'Cmd("shell.instant.goaltype 1");',
 	'Cmd("shell.instant.launch");')
 Roll 'VrvMpiNowRoll' 'MPI NOW, first roll: host a VRV strategy game on Brave Lil Toaster' @(

@@ -1116,6 +1116,7 @@ bool CpuDirector::Execute(int TPS)
 	// second in the lockstep world, within its team's difficulty.
 	if(TPS>0 && m_TurnCounter%TPS==(2%TPS) && (!IsNetworkOn() || GetCurWorld()==0))
 		vrv::weaponchoice::Update(&WeaponCapOf, &m_Ai);
+	if(!IsNetworkOn() || GetCurWorld()==0) vrv::weaponchoice::GateMines(&WeaponCapOf,&m_Ai);
 	// And the mortars of craft whose target stands, lobbed by the DLL.
 	if(!IsNetworkOn() || GetCurWorld()==0)
 		vrv::weaponchoice::Lob(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);

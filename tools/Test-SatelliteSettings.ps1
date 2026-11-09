@@ -32,7 +32,7 @@ try {
     $signatures=@($signatures | Where-Object { -not ($_ -in @('bool CursorOver3DWorld(','struct CursorHitCache {','CursorHitCache &LastCursorHit(','void NoteCursorHit(','bool CachedCursorHit(')) -or $source.Contains($_) })
     # T-643 helpers precede the command hook; older subjects lack them.
     if($InputHost){
-        $helpers=@('void ConsumeLeftClick(','void RestoreKeptSelection(') | Where-Object { $source.Contains($_) }
+        $helpers=@('void ConsumeLeftClick(','void RestoreKeptSelection(','void KeepProductionSelection(') | Where-Object { $source.Contains($_) }
         $at=[array]::IndexOf($signatures,'void __cdecl HookedCommandProcess(')
         if($helpers -and $at -ge 0){$signatures=@($signatures[0..($at-1)])+@($helpers)+@($signatures[$at..($signatures.Count-1)])}
     }

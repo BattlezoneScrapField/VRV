@@ -204,6 +204,10 @@ Add "`tCreateInteger($(Q 'vrv.editor.snd.press'), 0);", "`tSetIntegerRange($(Q '
 for ($i = 1; $i -le 10; $i++) { Add "`tCreateString($(Q ('vrv.editor.projects.row' + $i)), `"`");" }
 Add "`tCreateInteger($(Q 'vrv.editor.projects.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.press'), 0, 10);"
 Add "`tCreateInteger($(Q 'vrv.editor.projects.refresh'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.refresh'), 0, 1);"
+# T-763: paging through all saved projects (ten rows per page).
+Add "`tCreateInteger($(Q 'vrv.editor.projects.prev'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.prev'), 0, 1);"
+Add "`tCreateInteger($(Q 'vrv.editor.projects.next'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.next'), 0, 1);"
+Add "`tCreateString($(Q 'vrv.editor.projects.pageinfo'), `"`");"
 Add '}'
 Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");'
 
@@ -617,8 +621,14 @@ for ($i = 1; $i -le 10; $i++) {
 	Add "`tOnEvent(`"ProjectLoad$i`")", "`t{", "`t`tCmd(`"vrv.editor.projects.press $i`");", "`t}"
 }
 Add "`tCreateControl(`"ProjectsRefresh`", `"BUTTON`") { Position(14, 172); Size(90, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Refresh`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsRefresh`"); }"
+# T-763: paging controls, gap left between Refresh and Close.
+Add "`tCreateControl(`"ProjectsPrev`", `"BUTTON`") { Position(108, 172); Size(55, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"< Newer`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsPrev`"); }"
+Add "`tCreateControl(`"ProjectsNext`", `"BUTTON`") { Position(168, 172); Size(55, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Older >`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsNext`"); }"
+Add "`tCreateControl(`"ProjectsPage`", `"STATIC`") { Pos(228, 172); Size(100, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.projects.pageinfo`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
 Add "`tCreateControl(`"ProjectsClose`", `"BUTTON`") { Position(330, 172); Size(90, 8); BorderSize(3); BevelSize(3); Font(`"TINY`"); Text(`"Close`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"ProjectsClose`"); }"
 Add "`tOnEvent(`"ProjectsRefresh`")", "`t{", "`t`tCmd(`"vrv.editor.projects.refresh 1`");", "`t}"
+Add "`tOnEvent(`"ProjectsPrev`")", "`t{", "`t`tCmd(`"vrv.editor.projects.prev 1`");", "`t}"
+Add "`tOnEvent(`"ProjectsNext`")", "`t{", "`t`tCmd(`"vrv.editor.projects.next 1`");", "`t}"
 Add "`tOnEvent(`"ProjectsClose`")", "`t{", "`t`tDeactivate(`"|VrvEditorProjects`");", "`t}"
 Add '}'
 

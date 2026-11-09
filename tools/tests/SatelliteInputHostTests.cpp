@@ -125,7 +125,7 @@ static void Reset(unsigned char *image,int profile=PROFILE_WASD){
     vrv::input::NativeSeenKeys()=vrv::input::QueuedKeys()=0;vrv::input::PublishRows(0,false);
     h.satUpdateHook.bridge=reinterpret_cast<unsigned char*>(&NativeCamera);
     h.cmdProcessHook.bridge=reinterpret_cast<unsigned char*>(&NativeCommand);
-    livePrefs.clear();livePrefs["sat.profile"]=static_cast<float>(profile);
+    livePrefs.clear();livePrefs["command.keepopen"]=profile==PROFILE_CLASSIC?0.f:1.f;livePrefs["sat.profile"]=static_cast<float>(profile);
     // Camera mechanics are measured from the native Game view with glide on;
     // the shipped defaults (45deg, no glide, T-643) have their own checks.
     livePrefs["sat.view"]=0;livePrefs["sat.smoothon"]=1;livePrefs["sat.yaw"]=0;
@@ -415,6 +415,27 @@ int main(){
     Check(IsSelected(10),"a Space order keeps its unit");
     Reset(image);At<int>(kRvaCommandMenuMode)=0x18;keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
     Check(IsSelected(10),"a command-menu digit order keeps its unit");
+    // The explicit local setting applies in every camera profile and FPS.
+    for(bool satellite:{false,true}) for(bool keep:{false,true}) {
+        Reset(image);livePrefs["command.keepopen"]=keep?1.f:0.f;
+        if(!satellite) {At<unsigned>(kRvaViewModeTable)=1;OnBeforePlayerWasd();}
+        At<int>(kRvaCommandMenuMode)=1;deselectOnOrder=true;
+        At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+        Check(IsSelected(10)==keep,"Go To retains or closes the command selection according to the local setting in FPS and Satellite");
+    }
+    for(bool keepMenu:{false,true}) {
+        Reset(image);livePrefs["command.keepopen"]=keepMenu?1.f:0.f;
+        KeepProductionSelection();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+        Check(IsSelected(10),"background production restores its command selection independently of the after-order menu preference");
+        Reset(image);KeepProductionSelection();keys={VK_TAB};At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+        Check(At<int>(kRvaSelectedCount)==0,"Tab cancels background-production selection restoration");
+        Reset(image);KeepProductionSelection();vrv::input::NativeContextChanged();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+        Check(At<int>(kRvaSelectedCount)==0,"a later manual command invalidates the production UI snapshot");
+    }
+    Reset(image);At<int>(kRvaSelectedCount)=40;
+    for(int i=0;i<40;++i) {objects[100+i]={1,{0,0,0},"ivtank"};At<int>(kRvaSelectedUnits+i*4)=100+i;}
+    KeepProductionSelection();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();
+    Check(At<int>(kRvaSelectedCount)==40&&IsSelected(139),"background production preserves a large multi-squad selection without truncating to ten units");
     // T-671: a visible row on 4 keeps the key in Satellite; Hold, no row and a hidden row with stale text leave.
     const auto press4=[&](const char *row,bool rowShown){
         Reset(image);Host().comBunkerKey4Enabled.store(true);Host().comBunkerTogglePending.store(false);panelRow4=row;At<int>(kRvaCommandMenuMode)=1;
@@ -423,7 +444,7 @@ int main(){
         const bool left=Host().comBunkerTogglePending.exchange(false);Host().comBunkerKey4Enabled.store(false);return left;};
     Check(!press4("Armory",true),"Armory on 4 of the Build page stays in the view");
     Check(!press4("Upgrade",true),"Upgrade on 4 stays in the view");
-    Check(press4("Hold",true),"Hold on 4 still leaves the view");
+    Check(!press4("Hold",true),"Hold on 4 stays in Satellite and reaches the unit command");
     Check(press4("Armory",false),"a hidden row with stale text does not hold the view");
     Check(press4("",true),"an empty row does not hold the view");
     Reset(image);keys={'4'};HookedCommandProcess();keys.clear();At<int>(kRvaSelectedCount)=0;HookedCommandProcess();

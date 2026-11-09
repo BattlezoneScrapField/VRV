@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
+#include "AiJet.h"
 
 namespace vrv { namespace jet {
 // The native physics context can have fractional steps in prediction. Keep
@@ -58,7 +59,7 @@ inline JetBoost::State MicroUnits(const JetBoost::State& value,int tps)
     return result;
 }
 class PhysicsStates {
-    struct Entry {int handle;JetBoost::State state;int copiedSequence=0;bool pending=false;};
+    struct Entry {int handle;JetBoost::State state;int copiedSequence=0;bool pending=false;aijet::Vec tilt;};
     std::unordered_map<std::uintptr_t,Entry> states_;
     mutable std::mutex mutex_;
     static bool Matches(Entry& entry,int handle) {
@@ -98,13 +99,19 @@ public:
     void Restore(std::uintptr_t object,int handle,const JetBoost::State& state) {
         std::lock_guard<std::mutex> lock(mutex_);states_.insert_or_assign(object,Entry{handle,state});
     }
+    aijet::Vec Tilt(std::uintptr_t object,int handle) {
+        std::lock_guard<std::mutex> lock(mutex_);return Ensure(object,handle).tilt;
+    }
+    void Tilt(std::uintptr_t object,int handle,aijet::Vec tilt) {
+        std::lock_guard<std::mutex> lock(mutex_);Ensure(object,handle).tilt=tilt;
+    }
     void Copy(std::uintptr_t target,int targetHandle,std::uintptr_t source,int sourceHandle) {
         std::lock_guard<std::mutex> lock(mutex_);
         if(target==source) return;
         const auto found=states_.find(source);
         if(found==states_.end() || !Matches(found->second,sourceHandle)) {states_.erase(target);return;}
-        const auto state=found->second.state;
-        states_.insert_or_assign(target,Entry{targetHandle,state,sourceHandle&0xfffff,true});
+        const auto sourceEntry=found->second;
+        states_.insert_or_assign(target,Entry{targetHandle,sourceEntry.state,sourceHandle&0xfffff,true,sourceEntry.tilt});
     }
     float Step(std::uintptr_t object,int handle,bool held,int elapsed,const JetBoost::Rules& rules) {
         std::lock_guard<std::mutex> lock(mutex_);

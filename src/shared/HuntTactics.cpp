@@ -4,6 +4,7 @@
 #include "MapUtils.h"
 #include "VrvLog.h"
 #include "MotionTrace.h"
+#include "TerrainEscape.h"
 #include <AiCmds.h>
 #include <algorithm>
 #include <cmath>
@@ -177,18 +178,28 @@ bool HuntTactics::ChaosGoal(Member &m,const Group &g,int Count,const Vector &Fro
 	// Opposite directions and three overlapping lanes keep a dispersed
 	// circulation across the field instead of converging on a base.
 	const int direction=((m.slot%2+g.id%2)%2)?1:-1;
-	const float radius=0.35f+0.24f*((m.slot%3+g.id%3)%3);
 	const float centerX=0.5f*(m_MinX+m_MaxX), centerZ=0.5f*(m_MinZ+m_MaxZ);
-	for(int attempt=0;attempt<16;++attempt)
+	const float homeRadius=(std::min)(300.0f,0.2f*(std::min)(m_MaxX-m_MinX,m_MaxZ-m_MinZ));
+	const Handle homes[]={GetObjectByTeamSlot(g.team,DLL_TEAM_SLOT_RECYCLER),
+		GetObjectByTeamSlot(g.team,DLL_TEAM_SLOT_FACTORY)};
+	const auto field=[&](const Vector& point) {
+		if(Defense.NearEnemyBase(g.team,point,240.0f)) return false;
+		for(Handle home:homes) if(home && IsAround(home) && DistanceXZ(point,HuntPosition(home))<homeRadius) return false;
+		return true;
+	};
+	// Explore other lanes as well if an entire inner circuit lies inside
+	// our base. Combat interception and resupply have their own branches.
+	for(int attempt=0;attempt<48;++attempt)
 	{
+		const float radius=0.35f+0.24f*((m.slot%3+g.id%3+attempt/16)%3);
 		const int sector=(m.slot*16/(std::max)(Count,1)+g.id%16+direction*(m.searchStep%16)+16)%16;
 		const float angle=sector*0.3926990817f;
 		const Vector want(centerX+radius*0.5f*(m_MaxX-m_MinX)*cosf(angle),0,
 			centerZ+radius*0.5f*(m_MaxZ-m_MinZ)*sinf(angle));
-		if(Ground(want,Out) && !Defense.NearEnemyBase(g.team,Out,240.0f) && DistanceXZ(From,Out)>45.0f) return true;
+		if(Ground(want,Out) && field(Out) && DistanceXZ(From,Out)>45.0f) return true;
 		m.searchStep=(m.searchStep+1)%16;
 	}
-	return Ground(Vector(centerX,0,centerZ),Out) && !Defense.NearEnemyBase(g.team,Out,240.0f);
+	return Ground(Vector(centerX,0,centerZ),Out) && field(Out);
 }
 bool HuntTactics::HasJob(Handle h) const
 {
@@ -433,6 +444,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 		const bool ready=(armorySpot || !RepairPercent || GetHealth(m.h)>=0.9f) && (!ammo || GetAmmo(m.h)>=0.85f);
 		if(ready || !IsAround(m.repairSpot) || !Inside(HuntPosition(m.repairSpot)) || (m.repairDepot!=2 && Turn-m.repairTurn>60*TPS))
 		{
+			if(!ready) Stop(m.h,0);
 			m.repairSpot=0; m.repairDepot=0; m.repairRetry=ready?0:Turn+20*TPS; m.lastCmd=-1;
 			if(ready || !needAmmo) return false;
 		}
@@ -668,7 +680,11 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 					VrvLog("Hunt: team %d unit %d on a cliff wall at (%.0f, %.0f, %.0f): leaves target %d, goes down",g.team,m.h,pos.x,pos.y,pos.z,m.target);
 				if(m.target) m.avoid=m.target;
 				m.target=0; m.flankUntil=0; m.lastCmd=-1;
-				Move(m,Vector(pos.x+downX*40.0f,0,pos.z+downZ*40.0f),Turn); continue;
+				vrv::aijet::Vec escape;
+				if(vrv::terrainescape::Find({pos.x,pos.y,pos.z},escape,
+					[](float x,float z) {return TerrainFindFloor(x,z);}))
+					Move(m,Vector(escape.x,escape.y,escape.z),Turn);
+				continue;
 			}
 			if(m.avoid && (!IsAround(m.avoid) || !IsAlive2(m.avoid) ||
 				TerrainFindFloor(HuntPosition(m.avoid).x,HuntPosition(m.avoid).z)-TerrainFindFloor(pos.x,pos.z)<kWALL_HIGHER)) m.avoid=0;
@@ -708,7 +724,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 				const Vector at=HuntPosition(target); const float range=m.heavy?160.0f:190.0f;
 				// A native Attack may drive to a ridge even inside the nominal
 				// weapon radius. Approach along the floor before handing it over.
-				if(g.mode!=CHAOS && !HuntLeg(pos,at)) {Move(m,at,Turn,true);continue;}
+				if(!HuntLeg(pos,at)) {Move(m,at,Turn,true);continue;}
 				if(DistanceXZ(pos,at)<=range || danger)
 				{
 					if(m.flankUntil>Turn && m.lastCmd==CMD_GO && DistanceXZ(pos,m.goal)>10.0f) continue;
@@ -750,6 +766,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 			{
 				if(g.mode==CHAOS)
 				{
+					if(m.flankUntil>Turn && m.lastCmd==CMD_GO && DistanceXZ(pos,m.goal)>10.0f) continue;
 					if(!ChaosGoal(m,g,count,pos,Defense,goal)) continue;
 				}
 				else
@@ -766,8 +783,11 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 				const float sign=((m.slot+m.stalls)&1)?-1.0f:1.0f;
 				goal=Vector(pos.x-dz*sign*55.0f+dx*35.0f,0,pos.z+dx*sign*55.0f+dz*35.0f);
 				m.lastCmd=-1; if(m.stalls>=3) { m.target=0; ++m.searchStep; }
+				if(g.mode==CHAOS) m.flankUntil=Turn+3*TPS;
 			}
-			Move(m,goal,Turn,g.mode!=CHAOS);
+			// Open-field Chaos keeps long native routes. Across a cliff it uses
+			// the same checked local contour steering as the formation modes.
+			Move(m,goal,Turn,g.mode!=CHAOS || !HuntLeg(pos,goal));
 		}
 	}
 	m_Groups.erase(std::remove_if(m_Groups.begin(),m_Groups.end(),[this](const Group&g){

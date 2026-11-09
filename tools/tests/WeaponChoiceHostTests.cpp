@@ -83,8 +83,9 @@ TeamNum GetTeamNum(Handle h) { const Fake *f = Find(h); return f ? f->team : 0; 
 void GetPosition(Handle h, Vector &pos) { const Fake *f = Find(h); pos = f ? f->pos : Vector(); }
 Vector GetVelocity(Handle h) { const Fake *f = Find(h); return f ? f->velocity : Vector(); }
 bool IsPlayer(Handle h) { const Fake *f = Find(h); return f && f->player; }
+bool IsVisibleTo(Handle,int) {return true;}
 Handle GetTarget(Handle h) { const Fake *f = Find(h); return f ? f->target : 0; }
-enum AiCommand { CMD_NONE, CMD_ATTACK };
+enum AiCommand { CMD_NONE, CMD_ATTACK, CMD_LAY_MINES };
 AiCommand GetCurrentCommand(Handle h) { const Fake *f = Find(h); return f && f->ordered ? CMD_ATTACK : CMD_NONE; }
 Handle GetCurrentWho(Handle h) { const Fake *f = Find(h); return f ? f->ordered : 0; }
 long GetCurHealth(Handle h) { const Fake *f = Find(h); return f ? f->health : 0; }
@@ -255,6 +256,23 @@ int main() {
         Check(Mask(30) == 0x03, "a turret with weaponMask 00001 fires both its guns, not one");
         g_World.pop_back();
         g_World.pop_back();
+    }
+    {
+        Odf("mixedturret","GameObjectClass","classLabel","turrettank");
+        Odf("mixedturret","GameObjectClass","weaponMask","00011");
+        Odf("mixedturret","GameObjectClass","weaponHard1","HP_GUN_1");
+        Odf("mixedturret","GameObjectClass","weaponHard2","HP_GUN_2");
+        Odf("mixedturret","GameObjectClass","weaponAssault1","1");
+        Odf("mixedturret","GameObjectClass","weaponAssault2","1");
+        Fake turret=Tank(120,2,8000,0,121,1);turret.cfg="mixedturret";
+        turret.weapon[0]="gatstab_c";turret.weapon[1]="gminigun_c";
+        for(int i=2;i<5;++i)turret.weapon[i]="";
+        turret.ammo=600;g_World.push_back(turret);
+        g_World.push_back(Tank(121,1,8090,0,0,1));
+        Update(&Cap,nullptr);Check(Mask(120)==3,"a mixed-upgrade paired turret fires both usable barrels even at the ammo reserve");
+        Find(121)->pos.x=8110;Update(&Cap,nullptr);
+        Check(!(Mask(120)&1),"an out-of-range member of a mixed pair is not forced to waste ammunition");
+        g_World.pop_back();g_World.pop_back();
     }
     Check(g_OpenOdfs == 0, "every ODF opened is closed");
 
@@ -471,6 +489,32 @@ int main() {
     Lob(cycle, 20, &Cap, nullptr);
     Check(Find(1)->pitched, "the dune gone: the lob");
 
+    {
+        Odf("testminegun","WeaponClass","classLabel","dispenser");
+        Odf("testminegun","DispenserClass","objectClass","testprox");
+        Odf("testprox","GameObjectClass","classLabel","proximity");
+        Odf("testprox","GameObjectClass","maxAmmo","200");
+        Odf("testprox","ProximityMineClass","suppressRadius","40");
+        g_World.clear();
+        Fake a=Tank(100,2,0,0,0,31),b=Tank(101,3,10,0,0,31);
+        a.weapon[4]=b.weapon[4]="testminegun";g_World.push_back(a);g_World.push_back(b);
+        Update(&Cap,nullptr);
+        Check(!(Mask(100)&16) && !(Mask(101)&16),"stationary attackers never dump mines together with their guns");
+        Fake pursuer=Tank(103,1,-40,0,0,7);g_World.push_back(pursuer);
+        Find(100)->velocity=Find(101)->velocity=Vector(-10,0,0);GateMines(&Cap,nullptr);
+        Check(!(Mask(100)&16) && !(Mask(101)&16),"advancing towards the enemy does not justify a mine drop");
+        Find(100)->velocity=Find(101)->velocity=Vector(10,0,0);GateMines(&Cap,nullptr);
+        Check((Mask(100)&16) && !(Mask(101)&16),"nearby allied mine dispensers reserve one placement instead of firing together");
+        std::reverse(g_World.begin(),g_World.end());Update(&Cap,nullptr);
+        Check((Mask(100)&16) && !(Mask(101)&16),"mine reservation is independent of object enumeration order");
+        Fake mine;mine.h=102;mine.team=2;mine.cfg="testprox";mine.craft=false;mine.pos=Vector();g_World.push_back(mine);
+        Update(&Cap,nullptr);Check(!(Mask(100)&16) && !(Mask(101)&16),"an existing mine suppresses stationary repeat drops by every nearby ally");
+        Check((Mask(100)&7)==7,"mine spacing does not disable the tank's ordinary weapons");
+        Find(100)->pos.x=60;GateMines(&Cap,nullptr);Check(Mask(100)&16,"moving into an uncovered pursuit lane enables a new mine placement between weapon-scoring ticks");
+        Find(100)->ammo=300;Update(&Cap,nullptr);Check(!(Mask(100)&16),"mine placement preserves the combat ammunition reserve");
+        Find(100)->player=true;Find(100)->mask=31;Update(&Cap,nullptr);
+        Check(Mask(100)==31,"manual player mine firing remains under player control");
+    }
     printf("%d failure(s)\n", g_Failures);
     return g_Failures ? 1 : 0;
 }

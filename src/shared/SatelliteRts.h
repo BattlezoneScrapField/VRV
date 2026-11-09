@@ -672,14 +672,10 @@ struct DigitDecision {
     bool            recenter  = false;
 };
 
-// T-671: does the row on 4 of the open command panel take a bare 4 from the view's Logout?
-// A row the player picks on purpose does: a build item, Upgrade, a squad member, AutoDeploy,
-// disabled ones too (a disabled Armory must not throw the player out of the view). Hold does
-// not: every fighting selection shows it, and the view would have no 4 left while a unit is
-// selected. No text means no row.
+// A visible native row owns its digit, including Hold. Bare 4 with no
+// command row remains the Satellite toggle.
 inline bool PanelRow4OwnsKey(const char *row4Text) {
-    if (!row4Text || !row4Text[0]) return false;
-    return _stricmp(row4Text, "Hold") != 0;
+    return row4Text && row4Text[0];
 }
 
 // T-643: Shift+LMB on the ground belongs to VRV until the button comes up.
@@ -713,14 +709,14 @@ struct ShiftClickGesture {
 // it within the window. A different selection, or an explicit close (Tab,
 // Esc), disarms it.
 struct SelectionKeeper {
-    static constexpr int    kMaxUnits = 10;
+    static constexpr int    kMaxUnits = 255;
     static constexpr double kWindowSec = 0.5;
     int    units[kMaxUnits] = {};
     int    count = 0;
     double until = -1.0;
     void Arm(const int *sel, int n, double now) {
         count = 0;
-        for (int i = 0; i < n && i < kMaxUnits; ++i) if (sel[i] > 0) units[count++] = sel[i];
+        for (int i = 0; i < n && i < kMaxUnits; ++i) if (sel[i] != 0) units[count++] = sel[i];
         until = count > 0 ? now + kWindowSec : -1.0;
     }
     void Disarm() { count = 0; until = -1.0; }

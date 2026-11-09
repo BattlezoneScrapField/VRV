@@ -7,6 +7,10 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.3.20 — every kill has a picture
 
+- Fixed sustained FPS drops with large Hunt/Defend groups: formation placement
+  and AI Jet obstacle checks cache hull definitions instead of reopening them.
+- Fixed Force Morph/Unmorph labels overlapping Defend (7) and Secure Pools (8).
+
 - Killfeed: a picture for every destroyable kind of every race, drawn from the player's
   own files where the game has none. Rows for buildings, blasts and pilotless deaths.
 - Announcer: three event systems, Humiliation; bombers and blasts count. On by default, but

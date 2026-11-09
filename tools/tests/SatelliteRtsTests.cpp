@@ -374,17 +374,20 @@ void TestSelectionSameTypeAndControlGroups() {
     // Logout): an open stock panel must not swallow the way out.
     auto dPanel4 = sel.ResolveDigit(4, false, false, false, /*commandPanelOpen=*/true, true, 2.1, cfg);
     ASSERT_TRUE(dPanel4.kind == DIGIT_COMBUNKER_TOGGLE);
-    // T-671: a row picked on purpose keeps the 4 (Armory on the Build page); Hold and no row do not.
+    // Any visible row keeps its digit, including Hold on a combat squad.
     ASSERT_TRUE(PanelRow4OwnsKey("Armory"));
     ASSERT_TRUE(PanelRow4OwnsKey("Upgrade"));
     ASSERT_TRUE(PanelRow4OwnsKey("Rocket Tank"));
-    ASSERT_TRUE(!PanelRow4OwnsKey("Hold"));
-    ASSERT_TRUE(!PanelRow4OwnsKey("HOLD"));
+    ASSERT_TRUE(PanelRow4OwnsKey("Hold"));
+    ASSERT_TRUE(PanelRow4OwnsKey("HOLD"));
     ASSERT_TRUE(!PanelRow4OwnsKey(""));
     ASSERT_TRUE(!PanelRow4OwnsKey(nullptr));
     // The host turns the toggle off for this press, and the panel gets the key.
     auto dRow4 = sel.ResolveDigit(4, false, false, false, /*commandPanelOpen=*/true, PanelRow4OwnsKey("Armory") ? false : true, 2.15, cfg);
     ASSERT_TRUE(dRow4.kind == DIGIT_PASS_TO_ENGINE);
+    auto hold4=sel.ResolveDigit(4,false,false,false,true,!PanelRow4OwnsKey("Hold"),2.2,cfg);
+    ASSERT_TRUE(hold4.kind==DIGIT_PASS_TO_ENGINE);
+
 
     // Bare 1 recalls group 1; second tap within 350ms recenters camera:
     auto d1 = sel.ResolveDigit(1, false, false, false, false, true, 3.00, cfg);
@@ -659,13 +662,18 @@ void TestShiftClickAndKeptSelection() {
     const int fewer[1] = { 10 };
     k.Arm(sel, 3, 5.0);
     ASSERT_TRUE(!k.ShouldRestore(fewer, 1, 5.1) && k.count == 0);
-    const int none[2] = { 0, -3 };
+    const int none[2] = { 0, 0 };
     k.Arm(none, 2, 5.0);
     ASSERT_TRUE(k.count == 0 && !k.Armed(5.0));
+    const int signedHandle[1]={static_cast<int>(0xecc093a3u)};
+    k.Arm(signedHandle,1,5.0);
+    ASSERT_TRUE(k.count==1 && k.units[0]==signedHandle[0] && k.Armed(5.1));
+    k.Disarm();
+
     int many[14];
     for (int i = 0; i < 14; ++i) many[i] = 100 + i;
     k.Arm(many, 14, 1.0);
-    ASSERT_TRUE(k.count == SelectionKeeper::kMaxUnits && k.units[9] == 109);
+    ASSERT_TRUE(k.count == 14 && k.units[13] == 113);
 
     // Satellite defaults the owner asked for: no fog, 1000 m, no glide, 45deg.
     const int fog = vrv::gameprefs::LineOf("sat.fog"), dist = vrv::gameprefs::LineOf("sat.dist");

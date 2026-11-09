@@ -307,6 +307,8 @@ struct RuntimeHostState {
     ShiftClickGesture    shiftClick;
     HostOrderRequest     shiftClickReq        = {};
     SelectionKeeper      keeper;
+    SelectionKeeper      productionKeeper;
+    std::uint64_t        productionEpoch=0;
 
     std::mutex           reqMutex;
     HostOrderRequest     requests[16]     = {};
@@ -532,11 +534,11 @@ int ReadSelectedUnits(unsigned char *image, int *outUnits, Vec3 *outPositions, i
     const int rawCount = *reinterpret_cast<const int *>(image + kRvaSelectedCount);
     const int *arr     = reinterpret_cast<const int *>(image + kRvaSelectedUnits);
     const int localTeam = *reinterpret_cast<const int *>(image + kRvaLocalTeam);
-    const int limit = rawCount < 0 ? 0 : (rawCount > 32 ? 32 : rawCount);
+    const int limit = rawCount < 0 ? 0 : (rawCount > 255 ? 255 : rawCount);
     int count = 0;
     for (int i = 0; i < limit && count < maxUnits; ++i) {
         const int h = arr[i];
-        if (h <= 0 || !IsAround(h)) continue;
+        if (!h || !IsAround(h)) continue;
         if (localTeam > 0 && GetTeamNum(h) != localTeam) continue;
         outUnits[count] = h;
         if (outPositions) {
@@ -549,7 +551,7 @@ int ReadSelectedUnits(unsigned char *image, int *outUnits, Vec3 *outPositions, i
 }
 
 void NativeSetSelected(unsigned char *image, int handle, bool selected) {
-    if (!image || handle <= 0) return;
+    if (!image || !handle) return;
     using GetObjFn = void *(__fastcall *)(int);
     using SetSelFn = void (__thiscall *)(void *, int);
     void *obj = reinterpret_cast<GetObjFn>(image + kRvaGetObjectBySeqNo)(handle);
@@ -568,11 +570,11 @@ void NativeApplySelection(unsigned char *image, const int *newHandles, int newCo
     }
     const int curCount = *reinterpret_cast<const int *>(image + kRvaSelectedCount);
     const int *curArr  = reinterpret_cast<const int *>(image + kRvaSelectedUnits);
-    for (int i = 0; i < curCount && i < 64; ++i) {
-        if (curArr[i] > 0) NativeSetSelected(image, curArr[i], false);
+    for (int i = 0; i < curCount && i < 255; ++i) {
+        if (curArr[i] != 0) NativeSetSelected(image, curArr[i], false);
     }
-    for (int i = 0; i < newCount && i < 10; ++i) {
-        if (newHandles[i] > 0 && IsAround(newHandles[i])) {
+    for (int i = 0; i < newCount && i < 255; ++i) {
+        if (newHandles[i] != 0 && IsAround(newHandles[i])) {
             NativeSetSelected(image, newHandles[i], true);
         }
     }
@@ -760,6 +762,8 @@ void HandleSatelliteHotkeys(RuntimeHostState &h, unsigned char *image, const Con
     // 1. Top-row digits 1..0: RTS Control Groups + Wave B Key-4 cooperation.
     for (int d = 0; d <= 9; ++d) {
         if (!(justPressed & DigitKeyBit(d))) continue;
+        // Native Hold can close the menu before this observer runs.
+        if(d==4 && (vrv::input::NativeSeenKeys() & vrv::input::KEY4)) continue;
         bool key4Toggles = h.comBunkerKey4Enabled.load(std::memory_order_relaxed);
         if (d == 4 && key4Toggles && ctx.commandPanelOpen) {
             // T-671: Armory on 4 of a constructor's Build page must be built, not Logout.
@@ -1328,14 +1332,15 @@ void ConsumeLeftClick(unsigned char *image) {
 }
 
 // T-643: put back the units the engine deselected after an order.
-void RestoreKeptSelection(RuntimeHostState &h, unsigned char *image, int localTeam) {
+void RestoreKeptSelection(RuntimeHostState &h, unsigned char *image, int localTeam, SelectionKeeper *source=nullptr) {
+    SelectionKeeper &keeper=source?*source:h.keeper;
     int keep[SelectionKeeper::kMaxUnits] = {};
     int n = 0;
-    for (int i = 0; i < h.keeper.count; ++i) {
-        const int u = h.keeper.units[i];
-        if (u > 0 && IsAround(u) && GetTeamNum(u) == localTeam) keep[n++] = u;
+    for (int i = 0; i < keeper.count; ++i) {
+        const int u = keeper.units[i];
+        if (u != 0 && IsAround(u) && GetTeamNum(u) == localTeam) keep[n++] = u;
     }
-    h.keeper.Disarm();
+    keeper.Disarm();
     if (n > 0) NativeApplySelection(image, keep, n);
 }
 
@@ -1355,6 +1360,16 @@ void __cdecl HookedCommandProcess() {
     const int safeWorld = (curWorld >= 0 && curWorld < 4) ? curWorld : 0;
     const bool inSatellite = (*reinterpret_cast<const std::uint32_t *>(image + kRvaViewModeTable + safeWorld * 4) == 4u);
 
+    const bool keepCommandMenu=QueryPref("command.keepopen",0.f)>0.5f;
+    const bool fpsInput=h.owner==OWNER_FPS_VEHICLE || h.owner==OWNER_FPS_PILOT;
+    if(!keepCommandMenu || KeyDown(VK_TAB) || KeyDown(VK_ESCAPE) || KeyDown(VK_RBUTTON)) h.keeper.Disarm();
+    if(!inSatellite && fpsInput && keepCommandMenu) {
+        int selected[10]={};const int count=ReadSelectedUnits(image,selected,nullptr,10);
+        const bool panel=*reinterpret_cast<const int *>(image+kRvaCommandMenuMode)!=0 || IFace_IsVisible("|CommandPanel");
+        bool order=KeyDown(VK_SPACE) || (image[kRvaCmdLClick] && !CameraCursorOverUi(image));
+        for(int digit=0;digit<=9 && !order;++digit) order=KeyDown('0'+digit);
+        if(panel && order && count>0 && !KeyDown(VK_TAB) && !KeyDown(VK_ESCAPE)) h.keeper.Arm(selected,count,NowSeconds());
+    }
     if (inSatellite && h.owner == OWNER_SATELLITE) {
         NoteCursorHit(image);
         const Settings cfg = ReadLiveSettings();
@@ -1404,7 +1419,7 @@ void __cdecl HookedCommandProcess() {
         Vec3 selPos[10]  = {};
         int selCount = ReadSelectedUnits(image, selUnits, selPos, 10);
         const double now = NowSeconds();
-        const bool keepSelection = cfg.IsModern();
+        const bool keepSelection = QueryPref("command.keepopen",0.f)>0.5f;
         // A native box replaces the selection on purpose; Tab and Esc close it.
         if (!keepSelection || KeyDown(VK_TAB) || KeyDown(VK_ESCAPE) ||
             *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) != 0) h.keeper.Disarm();
@@ -1537,7 +1552,16 @@ void __cdecl HookedCommandProcess() {
 
     orig();
 
-    if (inSatellite && h.owner == OWNER_SATELLITE && h.keeper.count > 0) {
+    if(h.productionKeeper.count) {
+        if(KeyDown(VK_TAB) || KeyDown(VK_ESCAPE) || KeyDown(VK_RBUTTON) ||
+            h.productionEpoch!=vrv::input::PanelEpoch() || (!fpsInput && h.owner!=OWNER_SATELLITE)) h.productionKeeper.Disarm();
+        else {
+            int after[SelectionKeeper::kMaxUnits]={};const int count=ReadSelectedUnits(image,after,nullptr,SelectionKeeper::kMaxUnits);
+            if(h.productionKeeper.ShouldRestore(after,count,NowSeconds()))
+                RestoreKeptSelection(h,image,*reinterpret_cast<const int*>(image+kRvaLocalTeam),&h.productionKeeper);
+        }
+    }
+    if (keepCommandMenu && (fpsInput || (inSatellite && h.owner==OWNER_SATELLITE)) && h.keeper.count > 0) {
         int after[10] = {};
         const int afterCount = ReadSelectedUnits(image, after, nullptr, 10);
         if (h.keeper.ShouldRestore(after, afterCount, NowSeconds()))
@@ -1941,6 +1965,21 @@ SelectionController &Groups() {
 
 void NotifyUnitRemoved(int handle) {
     Host().selection.PurgeHandle(handle);
+}
+
+void KeepProductionSelection() {
+    RuntimeHostState &h=Host();if(!h.image) return;
+    int selected[SelectionKeeper::kMaxUnits]={};const int count=ReadSelectedUnits(h.image,selected,nullptr,SelectionKeeper::kMaxUnits);
+    if(count>0) {h.productionKeeper.Arm(selected,count,NowSeconds());h.productionEpoch=vrv::input::PanelEpoch();}
+}
+
+// T-746: Build() is a native build order and closes the player's command
+// panel. KeepProductionSelection armed the selection; put it back at once so
+// the panel returns, instead of waiting for the keeper's next tick.
+void RestoreProductionSelection() {
+    RuntimeHostState &h=Host();
+    if(!h.image||!h.productionKeeper.count) return;
+    RestoreKeptSelection(h,h.image,*reinterpret_cast<const int*>(h.image+kRvaLocalTeam),&h.productionKeeper);
 }
 
 void SelectLocalUnits(const int *handles, int count) {

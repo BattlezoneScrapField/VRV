@@ -1,7 +1,11 @@
 #pragma once
 #include <cmath>
+#include <set>
 
 namespace vrv { namespace hover {
+// Authoritative ace membership, rebuilt each simulation turn. Jets defer to
+// the existing ace controller, including during its ground/rest phase.
+inline std::set<int> jetProtected;
 using Predictor=void (*)(void*,int,int);
 using Snapshot=void (*)(void*,int,int);
 // Aces and APCs share the existing native world/snapshot boundary. Registering

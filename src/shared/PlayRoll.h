@@ -198,7 +198,7 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	r.map = file;
 
 	int my = pick(MyRace, 4);
-	if(my < 0) my = (p.value[MyRace] == 5) ? rng.Below(4) : rng.Below(3);	// Random: ISDF, Scion or Hadean
+	if(my < 0) my = rng.Below(3);	// T-771: Random is exactly ISDF, Scion or Hadean (no Cerberi spawn)
 	int cpuChoice = p.value[CpuRace];
 	int cpu = (cpuChoice >= 1 && cpuChoice <= 4) ? cpuChoice - 1 : (cpuChoice == 5 ? my : rng.Below(4));
 	const int difficulty = pick(Difficulty, 3) >= 0 ? pick(Difficulty, 3) : rng.Below(3);
@@ -222,7 +222,7 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	const int sniper = sniperValue[pick(Sniper, 3) >= 0 ? pick(Sniper, 3) : rng.Below(3)];
 	const int respawn = pick(Respawn, 2) >= 0 ? pick(Respawn, 2) : rng.Below(2);
 	const int bonus = pick(Bonus, 4) >= 0 ? pick(Bonus, 4) : rng.Below(4);
-	const int commander = pick(Commander, 2) >= 0 ? pick(Commander, 2) : rng.Below(2);
+	const int commander = pick(Commander, 2) >= 0 ? pick(Commander, 2) : 1;
 
 	// String values go in single quotes: the console takes a value with '-'
 	// (the seed code, "vsr-stock13...") only quoted (VRV.log showed the

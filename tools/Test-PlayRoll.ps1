@@ -2,7 +2,7 @@
 debug and the release build. -Control also runs the fixture against broken
 copies of the header (each must fail). #>
 [CmdletBinding()]
-param([switch]$Control)
+param([switch]$Control, [string]$RollHeader)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -32,6 +32,12 @@ try {
         return $LASTEXITCODE
     }
     $shared=Join-Path $repo 'src/shared'
+    if($RollHeader) {
+        $override=Join-Path $work 'preimage';New-Item -ItemType Directory $override | Out-Null
+        Copy-Item -LiteralPath (Join-Path $shared 'AutoStart.h'),(Join-Path $shared 'GuideLinks.h') -Destination $override
+        Copy-Item -LiteralPath $RollHeader -Destination (Join-Path $override 'PlayRoll.h')
+        $shared=$override
+    }
     foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
         if(Invoke-Fixture $shared $flags) {throw 'PLAY NOW fixture failed.'}
     }

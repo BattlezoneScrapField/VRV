@@ -96,5 +96,34 @@ int main() {
         }
     }
     Put(object,0x2e8,0x400u);Check(!ReadRows(module,17,rows)&&Empty(rows),"deleted native object has no fill");
+    Put(object,0x2e8,0u);
+    Put(cls,0x20,0x434e5354u);Put(object,0x934,recipe+0);
+    Put(object,0x949,static_cast<unsigned char>(1));Put(object,0x954,10.0f);
+    Put(recipe,0x20,0x53525650u);Put(other,0x20,0x53525650u);
+    std::memcpy(recipe+0x28,"apserv_vsr",11);std::memcpy(other+0x28,"apserv_vsr:1",13);
+    std::memcpy(recipe+0x60,"apserv_vsr.odf",15);std::memcpy(other+0x60,"apserv_vsr.odf",15);
+    std::memset(image+0x827770,0,11*0x84);Put(image,0x827770+7*0x84+0x6c,other+0);
+    Check(ReadRows(module,17,rows)&&rows[7]==0.5f,"automatic build matches the menu's native :1 class copy by source ODF");
+    Put(other,0x670,200.0f);
+    Check(ReadRows(module,17,rows)&&rows[7]==0.5f,"progress uses the actual queued recipe duration even when the menu copy differs");
+    std::memcpy(other+0x60,"different.odf",14);
+    Check(ReadRows(module,17,rows)&&Empty(rows),"same label/type with a different source ODF never gets another item's fill");
+    std::memcpy(other+0x60,"apserv_vsr.odf",15);Put(other,0x20,0x12345678u);
+    Check(ReadRows(module,17,rows)&&Empty(rows),"source filename alone cannot match a different native class type");
+    Put(other,0x20,0x53525650u);std::memset(other+0x60,'x',64);
+    Check(ReadRows(module,17,rows)&&Empty(rows),"unterminated source filenames cannot match");
+    std::memset(other+0x60,0,64);std::memset(recipe+0x60,0,64);
+    Check(ReadRows(module,17,rows)&&Empty(rows),"empty source filenames cannot merge unrelated class pointers");
+    std::memcpy(recipe+0x60,"apserv_vsr.odf",15);std::memcpy(other+0x60,"APSERV_VSR.ODF",15);
+    for(const auto& kind:kinds) {
+        std::memset(object+0x480,0,sizeof(object)-0x480);Put(cls,0x20,kind.tag);
+        if(kind.count) {Put(object,kind.recipe,proxy+0);Put(object,kind.recipe+12,27u);Put(object,kind.count,1);block[3]=recipe;}
+        else Put(object,kind.recipe,recipe+0);
+        Put(object,kind.active,static_cast<unsigned char>(1));Put(object,kind.elapsed,10.0f);
+        for(int key=0;key<10;++key) {
+            std::memset(image+0x827770,0,11*0x84);Put(image,0x827770+(key?key:10)*0x84+0x6c,other+0);
+            Check(ReadRows(module,17,rows)&&rows[key]==0.5f,"source ODF copies match all producer types and every numeric row, case-insensitively");
+        }
+    }
     VirtualFree(image,0,MEM_RELEASE);std::printf("PASS: %d native production progress checks\n",checks);
 }

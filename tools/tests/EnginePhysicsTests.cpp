@@ -22,6 +22,12 @@ static bool IsPlayer(Handle) {return fixturePlayer;}
 static bool IsAlive2(Handle) {return alive;}
 static bool JetCraft(Handle) {return hoverCraft;}
 static bool IsDeployed(Handle) {return deployed;}
+static bool IsNetworkOn() {return true;}
+namespace vrv {namespace aijet {
+inline JetBoost::Rules localRules=JetBoost::DefaultRules();inline bool localEnabled=true;
+inline bool Eligible(Handle) {return true;}
+inline bool Control(Handle,std::uintptr_t,JetBoost::State,const JetBoost::Rules&,bool,int) {return false;}
+}}
 [[maybe_unused]] static VehicleControls GetControls(Handle) {return fixtureControls;}
 [[maybe_unused]] static bool HasSpecialWeapon(Handle) {return realSpecial;}
 static int fixtureWorld=0;

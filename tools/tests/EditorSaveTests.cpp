@@ -100,6 +100,9 @@ int main()
 		Check(list.size() == 2, "projects list only .bzn files");
 		Check(!list.empty() && list[0].label == L"B/new_map" && list[1].label == L"A/old_map", "projects newest first, labelled");
 		Check(vrv::editorprojects::Scan(root.wstring(), 1).size() == 1, "projects list keeps the row count");
+		Check(vrv::editorprojects::PageCount(0) == 0 && vrv::editorprojects::PageCount(10) == 1 && vrv::editorprojects::PageCount(11) == 2 && vrv::editorprojects::PageCount(25) == 3, "project pages count");
+		Check(vrv::editorprojects::PageStart(25, 2) == 20 && vrv::editorprojects::PageStart(0, 0) == 0 && vrv::editorprojects::PageStart(23, 99) == 20, "project page start clamps");
+		Check(vrv::editorprojects::AllPages(0) == 1 && vrv::editorprojects::AllPages(25) == 3, "project all pages for empty");
 		Check(vrv::editorprojects::LoadCommand(L"C:\\maps\\My Map.bzn") == "game.load 'C:/maps/My Map.bzn'", "project load command");
 		fs::remove_all(root, error);
 	}

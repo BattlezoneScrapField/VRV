@@ -8,10 +8,12 @@
 // AIP and by per-unit "<unit>_config.odf" files (described in VSR's public
 // changelog; see docs/BEHAVIOR_SPEC.md section 5):
 //
-// - [Start] Difficulty = 1..4 (Easy, Medium, Hard, Extreme): every new unit
-//   gets a random weapon per hardpoint from [<Level>WeaponSlot<n>]
-//   weaponName1..16 (weapon powerup ODFs) and a random weapon mask from
-//   WeaponMask1..16, at least MinWeaponMask.
+// - [Start] Difficulty = 1..4 (Easy, Medium, Hard, Extreme): the weapon mask
+//   cap of a new unit from [<Level>WeaponSlot<n>] WeaponMask1..16, at least
+//   MinWeaponMask. The old random per-hardpoint weapon upgrades
+//   (weaponName1..16, weapon powerup ODFs) are now opt-in: an AIP must set
+//   [Start] EnhanceAIWeapons = true. Default off: computer units start with
+//   the same stock weapons as the player and earn upgrades in play (T-739).
 // - [Start] UnitsService = true: every 10 seconds, with the unit's
 //   AIServiceChance, a damaged (AIRepairHealthRatio, default 0.15) or empty
 //   unit goes to get repaired or reloaded; ODF CanAIRepair / CanAIReload =
@@ -254,6 +256,8 @@ private:
 		m_CommanderOn,
 		m_TeamHasBase[MAX_TEAMS], // SetCommanderBase() was called
 		b_last;
+	// Outside the historical raw bool record; the TE extension saves it.
+	bool m_TeamEnhanceWeapons[MAX_TEAMS]{};
 
 	float
 		f_first,

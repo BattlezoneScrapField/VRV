@@ -95,6 +95,11 @@ struct Fixture {
         auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
         nt->FileHeader.Machine=IMAGE_FILE_MACHINE_I386;nt->FileHeader.TimeDateStamp=EngineTimestamp;
         nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt->OptionalHeader.SizeOfImage=EngineImageSize;
+        for(const auto& site:vrv::engine185::ApiSites) {
+            const auto page=site.rva&~4095U;
+            Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit caption guard signature page");
+            std::memcpy(image+site.rva,site.bytes,site.size);
+        }
         for(const auto& site:vrv::buildprogress::UiSites) std::memcpy(image+site.rva,site.bytes,site.size);
         std::memcpy(image+0x31de03,KillfeedImageDraw,sizeof(KillfeedImageDraw));
         for(unsigned offset:KillfeedImageRelocs) *reinterpret_cast<unsigned*>(image+0x31de03+offset)+=
@@ -142,6 +147,30 @@ int main(int argc,char** argv) {
     const auto module=reinterpret_cast<HMODULE>(fixture.image);
     const bool stock=argc>1 && !std::strcmp(argv[1],"--stock-control");
     Check(stock || ui.Refresh(module),"attach to already-existing first-mission controls");
+    Check(vrv::caption::nativeSix.SetHidden(false,module),"caption guard attaches after the progress renderer");
+    Check(ui.Refresh(module),"progress refresh accepts its inner table beneath the caption guard");
+    ui.Set(6,0.5f);fixture.Paint(6);
+    Check(draws==1,"sixth production item retains its fill while the caption guard is present");
+    ui.Remove();fixture.Paint(6);
+    Check(draws==0,"progress removal restores the inner native render while leaving caption guard usable");
+    Check(ui.Refresh(module),"progress renderer can attach beneath an existing caption guard");
+    ui.Set(6,0.5f);fixture.Paint(6);Check(draws==1,"caption-first installation also retains progress");
+    Check(vrv::caption::nativeSix.SetHidden(true,module),"tactical caption can be suppressed while progress is attached");
+    fixture.Paint(6);Check(draws==0,"tactical caption suppression still prevents its native text renderer");
+    vrv::caption::nativeSix.Remove();fixture.Paint(6);
+    Check(draws==1,"caption removal restores the attached progress renderer");
+    Check(vrv::caption::nativeSeven.SetHidden(true,module) && vrv::caption::nativeEight.SetHidden(true,module),
+        "both morph captions receive independent render guards beneath tactical rows");
+    for(int key:{7,8}) {
+        ui.Set(key,0.5f);fixture.Paint(key);
+        Check(draws==0 && std::count(order.begin(),order.end(),"native text")==1,
+            "a reactivated native morph caption cannot render beneath Defend or Secure Pools");
+    }
+    ui.Remove();
+    Check(ui.Refresh(module),"production fills can reattach underneath both morph-caption guards");
+    vrv::caption::nativeSeven.SetHidden(false,module);vrv::caption::nativeEight.SetHidden(false,module);
+    for(int key:{7,8}) {ui.Set(key,0.5f);fixture.Paint(key);Check(draws==1,"production rows restore native text and fill after tactical ownership ends");}
+    vrv::caption::nativeSeven.Remove();vrv::caption::nativeEight.Remove();
     for(int key=0;key<10;++key) {
         ui.Set(key,0.5f);fixture.Paint(key);
         Check(draws==1,"each numeric command row can display its own active recipe");

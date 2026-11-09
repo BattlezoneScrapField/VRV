@@ -40,6 +40,12 @@ static bool Overlap(const Box &a, const Box &b, int gap)
 
 int main(int argc, char **argv)
 {
+    const int keepMenu=LineOf("command.keepopen");
+    Check(keepMenu>=0 && IsVrvLive(kLINES[keepMenu]) && kLINES[keepMenu].game==0,"command menu defaults to stock closing and is a local live preference");
+    Values menuPrefs;menuPrefs["command.keepopen"]=1;
+    Values menuRoundtrip;Parse(Text(menuPrefs),menuRoundtrip);
+    Check(menuRoundtrip["command.keepopen"]==1,"keep command menu survives the player preference file");
+
 	// The lines: a key once, a range holding the game's value, a set's
 	// values for a choice, a row of their own in their column.
 	for(int i = 0; i < kLINE_COUNT; ++i)
@@ -80,7 +86,7 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 135, "135 lines include independent radar layers, geometry, the Satellite map frame and all original settings");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 136, "136 lines include the local command-menu switch and all original settings");
 	{
 		Values radar;uint8_t red,green,blue;
 		const int grid=LineOf("radar.grid.density");

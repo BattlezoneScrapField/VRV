@@ -106,7 +106,10 @@ int Get(const char *name) { return IFace_GetInteger(name); }
 // The live line's map bounds, read once a visit from the .ter's header
 // (saved: from the player's saved file), and whether the map is a Map
 // Creator sandbox (its .inf).
-struct Visit { bool seen = false, saved = false, bounded = false, sandbox = false; terrain::Grid bounds; std::string trn, mission, inf; fs::file_time_type deployedTime{}; };
+struct Visit { bool seen = false, saved = false, bounded = false, sandbox = false; terrain::Grid bounds; std::string trn, mission, inf; fs::file_time_type deployedTime{};
+	// The map already reported as not under addon: scanning the whole addon
+	// tree again for the same name only repeats the same answer (T-786).
+	std::string missed; };
 Visit &Current() { static Visit visit; return visit; }
 // The last objects' press, kept while the editor closes and opens again.
 ObjectUndo &Objects() { static ObjectUndo undo; return undo; }
@@ -409,9 +412,15 @@ void ReadBounds(Visit &visit)
 // under addon\ the player saved into.
 void DeploySavedMap(Visit &visit, const std::string &mission)
 {
-	if(mission.size() < 5) return;
+	if(mission.size() < 5 || visit.missed == mission) return;
 	const fs::path bzn = vrv::mapcreator::NewestInAddon(mission);
-	if(bzn.empty()) { VrvLog("Editor: %s saved, but not under addon: not deployed to Instant Action", mission.c_str()); return; }
+	if(bzn.empty())
+	{
+		VrvLog("Editor: %s saved, but not under addon: not deployed to Instant Action", mission.c_str());
+		visit.missed = mission;
+		return;
+	}
+	visit.missed.clear();
 
 	std::error_code error;
 	const fs::file_time_type bznTime = fs::last_write_time(bzn, error);
@@ -545,7 +554,9 @@ void Update(bool editorOpen, bool tabsMade)
 			visit.bounds.minX + visit.bounds.width - 1, visit.bounds.minZ, visit.bounds.minZ + visit.bounds.depth - 1, visit.bounded ? "" : " unread",
 			GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
 	}
-	DeploySavedMap(visit, mission);
+	// Only a new visit or a new map name deploys: a Save renames the running map,
+	// and both branches above see that. Deploying every UI tick walked the whole
+	// addon tree 2036 times in one editor visit (T-786).
 	// The live brush paints with the Mirror tab's symmetry on the map's points.
 	{
 		vrv::editorbrush::Live live;

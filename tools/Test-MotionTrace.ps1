@@ -1,6 +1,6 @@
 <# Executes the production bounded local movement observer, without game writes. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$DllSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) {(Resolve-Path -LiteralPath $SourceRoot).Path} else {Split-Path $PSScriptRoot -Parent}
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -38,10 +38,17 @@ bool IsCraftOrPerson(Handle);
 int GetTeamNum(Handle);
 float GetHealth(Handle);
 float GetAmmo(Handle);
+long GetMaxAmmo(Handle);
+long GetWeaponMask(Handle);
+float TerrainFindFloor(float,float);
 constexpr int Get_CFG=0;
 bool GetObjInfo(Handle,int,char*);
 '@,[Text.Encoding]::ASCII)
     $shared=Join-Path $repo 'src/shared';$runner=Join-Path $work 'build.cmd'
+    $dllPath=if($DllSource) {$DllSource} else {Join-Path $shared 'DllBase.cpp'}
+    $boundary=[regex]::Match([IO.File]::ReadAllText($dllPath),'(?ms)^void NativeWorldMotion\(\)\r?\n\{.*?^\}').Value
+    if(-not $boundary) {throw 'Production world-motion boundary missing.'}
+    [IO.File]::WriteAllText((Join-Path $work 'sync_boundary_impl.inc'),$boundary,[Text.Encoding]::ASCII)
     foreach($name in @('MotionTraceTests','MotionProbeTests','SyncTraceTests')) {
         $fixture=Join-Path $PSScriptRoot ('tests/'+$name+'.cpp');$exe=Join-Path $work ($name+'.exe')
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 /MT /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\$name.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
