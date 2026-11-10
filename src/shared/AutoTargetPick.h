@@ -15,6 +15,8 @@ namespace vrv { namespace autotarget {
 constexpr float kFIGHT_SECONDS = 4.0f;
 
 struct Candidate {
+    bool hitByPlayer = false; // the object the player's latest confirmed shot hit
+    float playerShot = 0.f;
     float distance = 0.f; // m over the ground from the player's craft
     float facing = 0.f;   // cos of the angle between the player's look and the way to it
     bool combat = false;  // fighter, artillery, turret tank or turret
@@ -48,6 +50,8 @@ inline float Score(const Candidate &c) {
 
 // Whether a is a better pick than b; equal ones keep the first seen.
 inline bool Better(const Candidate &a, const Candidate &b) {
+    if (a.hitByPlayer != b.hitByPlayer) return a.hitByPlayer;
+    if (a.hitByPlayer && a.playerShot != b.playerShot) return a.playerShot > b.playerShot;
     const int ta = Tier(a), tb = Tier(b);
     if (ta != tb) return ta < tb;
     return Score(a) < Score(b);

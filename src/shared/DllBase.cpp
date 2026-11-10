@@ -25,7 +25,9 @@
 #include "SatelliteMinimapHost.h"
 #include "CombatEvents.h"
 #include "PilotFallingPhysics.h"
+#include "EnginePilotSteer.h"
 #include "EngineLaserRocket.h"
+#include "EngineThirdPerson.h"
 #include "EngineRadarGrid.h"
 #include "CamPodWatchHost.h"
 #include "MdmDetonator.h"
@@ -174,6 +176,13 @@ void PrepareNativeWorldMotion()
 	VrvLog("Native world motion: %s",vrv::physics::nativeWorldMotion.Install(GetModuleHandleW(nullptr),NativeWorldMotion)?
 		"active (Aces and wrecks in prediction worlds)":"unavailable (engine version/signature or patch conflict)");
 }
+bool PreparePilotSteering()
+{
+	const bool active=vrv::pilotsteer::adapter.Install(GetModuleHandleW(nullptr));
+	VrvLog("Pilot flick input: %s",active?
+		"active (64x turn headroom, native mouse gain)":"FAILED (mission rejected: engine signature or patch conflict)");
+	return active;
+}
 void PreparePilotFallingPhysics()
 {
 	VrvLog("Pilot falling physics: %s",vrv::physics::pilotFalling.Install(GetModuleHandleW(nullptr))?
@@ -218,6 +227,7 @@ void PrepareNativeCommandMarker()
 {
 	VrvLog("Native command marker: %s",vrv::marker::nativeMarker.Install(GetModuleHandleW(nullptr),CommandMarkerHeight,CommandMarkerCamera)?
 		"active (pixel F-slot number)":"unavailable (original terrain marker preserved)");
+	VrvLog("Third person views: %s",vrv::thirdperson::Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
 }
 }
 
@@ -612,6 +622,7 @@ void DLLAPI InitialSetup(void)
 	}
 	VrvLog("Public 2.0.185 event adapters: active");
 #endif
+	if(!PreparePilotSteering())return;
 	missionStart.Begin();
 	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
@@ -655,6 +666,7 @@ bool DLLAPI Load(bool misnSave)
 		return false;
 	}
 #endif
+	if(!PreparePilotSteering())return false;
 	missionStart.Begin();
 	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
@@ -825,6 +837,7 @@ void DLLAPI PostRun(void)
 		VrvLog("Native production queue guard: %u unresolved queue(s) cancelled this session",vrv::production::rejectedQueues);
 	if(!vrv::production::buildQueues.Remove()) VrvLog("Native production queue guard: restore unavailable");
 	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
+	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
 	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
 	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");
@@ -833,6 +846,7 @@ void DLLAPI PostRun(void)
 	vrv::hover::jetProtected.clear();
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
 	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
+	if(!vrv::pilotsteer::adapter.Remove()) VrvLog("Pilot flick input: restore unavailable");
 	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");

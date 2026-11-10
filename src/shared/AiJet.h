@@ -35,7 +35,9 @@ struct Situation {
     float gravity=12,clearance=3;
 };
 enum Tactic {None,Climb,Counter,Flank,ClearShot,ObstacleJump};
-struct Plan {bool launch=false;Vec tilt;float landingTime=0;Tactic tactic=None;};
+// Why no launch: counted by the host for the AI Jet audit in VRV.log.
+enum Refusal {Launched,Unset,Far,NoFight,Airborne,Wall,NoUse,Flight,Refusals};
+struct Plan {bool launch=false;Vec tilt;float landingTime=0;Tactic tactic=None;Refusal why=Flight;};
 struct Saved {int ship=0;JetBoost::State state{};Vec tilt;};
 // A forward model of the same own-up acceleration used by the player. No
 // teleport, altitude lock, extra horizontal impulse or free mid-air recharge.
@@ -43,15 +45,15 @@ struct Saved {int ship=0;JetBoost::State state{};Vec tilt;};
 template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rules,Floor floor) {
     Plan out;
     if(!rules.on || rules.thrust<=0 || rules.burn<=0 || !Finite(s.position) ||
-       !Finite(s.velocity) || !Finite(s.up) || !Finite(s.goal) || !(s.gravity>0)) return out;
+       !Finite(s.velocity) || !Finite(s.up) || !Finite(s.goal) || !(s.gravity>0)) {out.why=Unset;return out;}
     const float dx=s.goal.x-s.position.x,dz=s.goal.z-s.position.z;
     const float distance=std::hypot(dx,dz),ground=floor(s.position.x,s.position.z);
-    if(!std::isfinite(ground) || s.up.y<0.2f || distance>220) return out;
+    if(!std::isfinite(ground) || s.up.y<0.2f || distance>220) {out.why=Far;return out;}
     // Native ground navigation owns travel. A legal ballistic landing above
     // a wall does not prove the craft can continue its route from there.
-    if(!s.combat) return out;
+    if(!s.combat) {out.why=NoFight;return out;}
     const float height=s.position.y-ground,dy=s.goal.y-s.position.y;
-    if(height>8 && (!s.combat || dy<8)) return out; // no purposeless airborne re-boost
+    if(height>8 && (!s.combat || dy<8)) {out.why=Airborne;return out;} // no purposeless airborne re-boost
     const float fx=distance>1?dx/distance:0,fz=distance>1?dz/distance:0;
     // Combat hops must not bypass a terrain wall either. Check the complete
     // corridor, including its endpoint, before considering an airborne enemy
@@ -60,7 +62,7 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
     for(int step=1;step<=groundSteps;++step) {
         const float fraction=static_cast<float>(step)/groundSteps;
         const float y=floor(s.position.x+dx*fraction,s.position.z+dz*fraction);
-        if(!std::isfinite(y) || y>ground+5) return out;
+        if(!std::isfinite(y) || y>ground+5) {out.why=Wall;return out;}
     }
     const bool elevated=s.combat && dy>8 && distance<150;
     const bool screened=s.combat && distance<180 && !FireClear(s.position,s.goal,s.obstacles,floor);
@@ -68,7 +70,7 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
     // is visible. Geometry determines the side; never local handles/random.
     const float across=s.velocity.x*fz-s.velocity.z*fx;
     const bool flank=s.combat && distance>25 && distance<95 && std::fabs(across)>3;
-    if(!elevated && !flank && !screened) return out;
+    if(!elevated && !flank && !screened) {out.why=NoUse;return out;}
     out.tactic=screened?ClearShot:elevated?Counter:Flank;
     // Pitch/roll bounded to ~20 degrees. Correct excess closing speed before
     // a ledge, or accelerate towards the climb; a flank keeps lateral motion.
@@ -125,7 +127,7 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
             }
             if(!reached || !clearShot || y<ground-18 || (!s.combat &&
                std::hypot(p.x-s.goal.x,p.z-s.goal.z)>initialDistance-5)) return Plan{};
-            out.launch=true;out.landingTime=t;return out;
+            out.launch=true;out.landingTime=t;out.why=Launched;return out;
         }
         // Check the uphill edge throughout flight, not just the centre ray.
         if(t>0.15f) {

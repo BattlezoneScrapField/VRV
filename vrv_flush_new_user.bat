@@ -11,9 +11,17 @@ set "PS_SCRIPT=%~dp0tools\Remove-VrvNewUser.ps1"
 
 if not exist "%PS_SCRIPT%" (
     echo New-user cleanup helper not found: %PS_SCRIPT%
-    exit /b 1
+    goto fail
 )
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PS_SCRIPT%" -GameDir "%GAME_DIR%" -ItemId "%ITEM_ID%"
-if errorlevel 1 exit /b 1
+if errorlevel 1 goto fail
 endlocal
+exit /b 0
+
+:fail
+echo.
+echo FAILED. Read the message above, then press a key.
+pause >nul
+endlocal
+exit /b 1

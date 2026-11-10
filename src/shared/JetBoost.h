@@ -1,5 +1,6 @@
 #ifndef VRV_JET_BOOST_H__
 #define VRV_JET_BOOST_H__
+#include <cmath>
 
 // Jet (UnitOrders::PlayerJets): a thruster under the players' hover craft.
 // Pressing the jet key lights a burn: each turn while it stays held (or,
@@ -17,6 +18,22 @@
 // Engine-free, so the fixture runs it as it is.
 namespace JetBoost
 {
+// Pilot catapult: 45 degrees above the horizontal look direction, with the
+// same impulse magnitude and burn/cooldown clock as a craft's own-up Jet.
+inline bool Impulse(bool pilot,float push,const float* up,const float* front,float (&out)[3])
+{
+	if(!std::isfinite(push) || push<0)return false;
+	if(pilot) {
+		const float length=std::sqrt(front[0]*front[0]+front[2]*front[2]);
+		if(!std::isfinite(length) || length<0.0001f)return false;
+		const float along=push*0.7071067811865475f;
+		out[0]=front[0]/length*along;out[1]=along;out[2]=front[2]/length*along;
+	} else for(int i=0;i<3;++i) {
+		if(!std::isfinite(up[i]))return false;
+		out[i]=up[i]*push;
+	}
+	return true;
+}
 struct State
 {
 	int burnLeft;  // turns of the burn left, 0 none

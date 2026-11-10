@@ -175,7 +175,7 @@ static const WeldSize kWeldSizes[] = { { 5.0f, 5, 3, "6.0 5.0 6.0", "0.0 2.5 0.0
 inline bool AddWeld(Doc &doc, const std::string &stem) {
     if(!doc.Has("explosionclass") || doc.Has("vrvweld")) return false;
     const int declared = atoi(Plain(doc.Get("explosionclass", "particletypes")).c_str());
-    if(declared <= 0 || declared >= kMAX_TYPES) return false;
+    if(declared < 0 || declared >= kMAX_TYPES || doc.Get("explosionclass","particletypes").empty()) return false;
     float biggest = 0.0f;
     for(const auto &section : doc.sections) {
         const auto base = Plain(doc.Get(section, "renderbase"));
@@ -215,7 +215,7 @@ inline void ProjectParticles(Doc &doc, const std::string &stem, Role role, const
     for(int i = 1; i <= kMAX_TYPES; ++i)
         if(!doc.Get("explosionclass", "particleclass" + std::to_string(i)).empty()) types = i;
     const int declared = atoi(Plain(doc.Get("explosionclass", "particletypes")).c_str());
-    if(declared <= 0) return; // the list is inherited: left to the parent's projection
+    if(declared < 0 || doc.Get("explosionclass","particletypes").empty()) return; // an inherited list is projected on its parent
     const int listed = (std::min)(declared, kMAX_TYPES);
     bool embers = false;
     for(int i = 1; i <= listed; ++i) {
@@ -264,7 +264,7 @@ inline std::string Saturated(const std::string &color) {
     else snprintf(text, sizeof(text), "%d %d %d %d", static_cast<int>((c[0] - floor) * scale + 0.5f), static_cast<int>((c[1] - floor) * scale + 0.5f), static_cast<int>((c[2] - floor) * scale + 0.5f), alpha);
     return text;
 }
-static const float kTHIN = 0.3f, kMEATY = 0.4f, kMEATY_CORE = 0.1f; // metres; at 1080p 0.3 m is a hair at 30 m
+static const float kTHIN = 0.45f, kMEATY = 0.55f, kMEATY_CORE = 0.1f; // metres; keep already-wide shells unchanged
 // What of the shot can be seen: drawn, not smoke, not almost clear.
 inline std::vector<std::string> SeenSections(const Doc &doc) {
     std::vector<std::string> seen;
@@ -302,6 +302,30 @@ inline void SaturateShot(Doc &doc) {
         }
 }
 
+// Plasma keeps its original animated flame, with a bright compact head and
+// a wider coloured body over it. This changes render sections alone.
+inline void Plasma(Doc& doc,const std::string& stem) {
+    if(stem.find("plasma")==std::string::npos || !doc.Has("ordnanceclass") || doc.Has("vrvplasma"))return;
+    const auto original=doc.Get("ordnanceclass","rendername");if(original.empty())return;
+    doc.Set("ordnanceclass","rendername","\""+stem+".vrvplasma\"");
+    doc.Set("vrvplasma","renderbase","\"draw_multi\"");
+    doc.Set("vrvplasma","rendercount","3");
+    doc.Set("vrvplasma","rendername1",original);
+    doc.Set("vrvplasma","rendername2","\""+stem+".vrvplasmaglow\"");
+    doc.Set("vrvplasma","rendername3","\""+stem+".vrvplasmacore\"");
+    for(const char* section:{"vrvplasmaglow","vrvplasmacore"}) {
+        const bool core=!strcmp(section,"vrvplasmacore");
+        doc.Set(section,"renderbase","\"draw_tracer\"");
+        doc.Set(section,"texturename","\"spark2.tga\"");
+        doc.Set(section,"textureblend","\"one one modulate\"");
+        doc.Set(section,"startcolor",core?"\"255 255 240 255\"":"\"170 255 70 220\"");
+        doc.Set(section,"finishcolor",core?"\"255 255 240 180\"":"\"30 255 0 0\"");
+        doc.Set(section,"startradius",core?"0.2":"0.75");
+        doc.Set(section,"finishradius",core?"0.2":"0.75");
+        doc.Set(section,"tracerlength",core?"0.9":"3.0");
+    }
+}
+
 // One file projected for its role; the same text when it draws nothing VRV
 // changes or was projected already. Other tells the particle classes it
 // borrows from other files.
@@ -311,7 +335,7 @@ inline std::string ProjectFile(const std::string &name, const std::string &origi
     const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
     const auto sections = doc.sections;
     for(const auto &section : sections) ScaleSection(doc, section, role);
-    if(role == kTRAIL_ROLE) { SaturateShot(doc); Meaty(doc); }
+    if(role == kTRAIL_ROLE) { SaturateShot(doc); Meaty(doc); Plasma(doc,stem); }
     if(role == kIMPACT_ROLE || role == kHIT_ROLE) { ProjectParticles(doc, stem, role, other); AddWeld(doc, stem); }
     const auto text = Join(doc.lines);
     if(text == Join(Lines(original))) return original;
@@ -324,7 +348,7 @@ inline std::string OverBz2(const std::string &name, const std::string &projected
     if(role != kTRAIL_ROLE && role != kIMPACT_ROLE && role != kHIT_ROLE) return projected;
     Doc doc(Lines(projected));
     const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
-    if(role == kTRAIL_ROLE) Meaty(doc);
+    if(role == kTRAIL_ROLE) {Meaty(doc);Plasma(doc,stem);}
     else AddWeld(doc, stem);
     const auto text = Join(doc.lines);
     return text == Join(Lines(projected)) ? projected : text;
@@ -376,6 +400,21 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
         mark(name, kTRAIL_ROLE);
         for(const char *key : { "xplground", "xplexpire" }) mark(OdfName(doc.Get("ordnanceclass", key)), kIMPACT_ROLE);
         for(const char *key : { "xplvehicle", "xplbuilding" }) mark(OdfName(doc.Get("ordnanceclass", key)), kHIT_ROLE);
+    }
+    // Inherited impact lists were previously skipped here and in the child,
+    // leaving some weapons without sparks. Project their parents too, without
+    // replacing a child's native damage/sound or duplicating inherited lists.
+    std::vector<std::pair<std::string,Role>> pending;
+    for(const auto& role:roles)if(role.second==kIMPACT_ROLE || role.second==kHIT_ROLE)pending.push_back(role);
+    std::map<std::string,Role> visited;
+    for(size_t i=0;i<pending.size();++i) {
+        const auto item=pending[i];if(visited[item.first]>=item.second)continue;
+        visited[item.first]=item.second;
+        const Doc doc(Lines(text(item.first)));
+        const auto base=Plain(doc.Get("explosionclass","classlabel"));
+        if(base.empty() || base=="explosion")continue;
+        const auto parent=OdfName(base);if(parent.empty())continue;
+        mark(parent,item.second);pending.push_back({parent,roles[parent]});
     }
     return roles;
 }

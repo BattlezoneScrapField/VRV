@@ -56,7 +56,9 @@ class RuntimeSession {
             SafeName(name,".bzn") || SafeName(name,".inf") || SafeName(name,".trn") || SafeName(name,".ter") ||
             SafeName(name,".sky") || SafeName(name,".wat") || SafeName(name,".des") ||
             // .bmf/.bm2: the Font Tool's fonts in a menu session (FontTool.h).
-            SafeName(name,".bmf") || SafeName(name,".bm2");
+            SafeName(name,".bmf") || SafeName(name,".bm2") ||
+            // .tga: Blackout Background's two menu backgrounds (UiStyle.h).
+            SafeName(name,".tga");
     }
     static bool RemoveOwned(const std::filesystem::path& root,const std::filesystem::path& session) noexcept {
         HANDLE lock=INVALID_HANDLE_VALUE;

@@ -1114,6 +1114,8 @@ void UnitOrders::Init(void)
 	m_AutoTargetSeen = 0;
 	m_AutoTargetLast = 0;
 	m_AutoTargetTurn = -1000;
+	m_AutoTargetPlayer = 0;
+	m_AutoTargetScanTurn = -1000;
 	m_AutoTargetDist = 0.0f;
 	m_AutoTargetReach = 0.0f;
 	m_AutoTargetBanned = 0;
@@ -3126,6 +3128,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(m_ReactiveGoto)
 	{
+		FreeServicePods(TPS);
 		const auto targetingTiming=vrv::motion::trace.Begin();
 		if(localAutomation && m_MenuOptions)
 		{
@@ -3655,12 +3658,22 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 	const Handle player = GetPlayerHandle(Team);
 	if((player == 0) || !IsAround(player) || !IsAlive2(player))
 		return;
+	// A pilot boarding another craft must not inherit the previous craft's
+	// learned radar limit or rejected target.
+	if(player != m_AutoTargetPlayer)
+	{
+		m_AutoTargetPlayer = player;
+		m_AutoTargetReach = m_AutoTargetDist = 0.0f;
+		m_AutoTargetLast = m_AutoTargetBanned = 0;
+		m_AutoTargetTurn = m_AutoTargetScanTurn = -1000;
+	}
 	const Handle cur = GetUserTarget(Team);
+	bool keepCurrent = false;
 	if((cur != 0) && IsAround(cur) && (GetCurHealth(cur) > 0))
 	{
 		const int curTeam = GetTeamNum(cur);
 		if((curTeam > 0) && (curTeam != Team) && !IsTeamAllied(Team, curTeam))
-			return;
+			keepCurrent = true;
 	}
 	// The engine dropped our pick within moments (seen in play: past the
 	// pilot's own sight the lock blinks and resets). Learn that reach, and
@@ -3678,8 +3691,9 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		m_AutoTargetBanTurn = m_TurnCounter;
 		m_AutoTargetLast = 0;
 	}
-	if((m_TurnCounter - m_AutoTargetTurn) < ((TPS >= 4) ? (TPS / 2) : 1))
+	if((m_TurnCounter - m_AutoTargetScanTurn) < ((TPS >= 4) ? (TPS / 2) : 1))
 		return;
+	m_AutoTargetScanTurn = m_TurnCounter;
 
 	static std::vector<Handle> handles;
 	size_t count = 0;
@@ -3695,9 +3709,8 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 	GetLookFront(player, front);
 	const Handle shooter = GetWhoShotMe(player);
 	const std::vector<RadarJammer> jammers=TargetJammers(handles);
-	// The engine drops a target its pilot's own radar cannot reach (seen
-	// in play: the lock blinked and reset), so Auto Target looks no further
-	// than nine tenths of the player's craft rangeScan, 180 m at most.
+	// Use this craft's full radar range; 180 m is only a fallback for a
+	// missing/invalid ODF value. Native visibility and jammers still gate it.
 	float reach = 180.0f;
 	char playerCfg[64] = "", scan[32] = "";
 	if(GetObjInfo(player, Get_CFG, playerCfg) && (playerCfg[0] != '\0'))
@@ -3707,8 +3720,8 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 			*dot = '\0';
 		if(GetODFStringInherited(playerCfg, "CraftClass", "rangeScan", scan, sizeof(scan)))
 		{
-			const float radar = 0.9f * (float)atof(scan);
-			if((radar > 0.0f) && (radar < reach))
+			const float radar = (float)atof(scan);
+			if(std::isfinite(radar) && radar > 0.0f)
 				reach = radar;
 		}
 	}
@@ -3750,7 +3763,7 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		const Handle h = handles[i];
 		if((h == 0) || (h == player) || !IsAround(h) || (GetCurHealth(h) <= 0))
 			continue;
-		if((h == m_AutoTargetLast) && ((m_TurnCounter - m_AutoTargetTurn) < 3 * TPS))
+		if(!keepCurrent && (h == m_AutoTargetLast) && ((m_TurnCounter - m_AutoTargetTurn) < 3 * TPS))
 			continue;
 		if((h == m_AutoTargetBanned) && ((m_TurnCounter - m_AutoTargetBanTurn) < 15 * TPS))
 			continue;
@@ -3776,6 +3789,8 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 		if(d > reach)
 			continue;
 		vrv::autotarget::Candidate pick;
+		pick.playerShot = GetLastEnemyShot(h);
+		pick.hitByPlayer = GetWhoShotMe(h) == player && vrv::autotarget::Recent(pick.playerShot, now);
 		pick.distance = d;
 		if(d > 1.0f)
 			pick.facing = ((epos.x - ppos.x) / d) * front.x + ((epos.z - ppos.z) / d) * front.z;
@@ -3798,7 +3813,9 @@ void UnitOrders::UpdateAutoTarget(int Team, int TPS)
 			bestDist = d;
 		}
 	}
-	if(best != 0)
+	// Keep a live manual/automatic lock until a confirmed recent player hit
+	// gives a better target. Never issue the same lock every scan.
+	if(best != 0 && best != cur && (!keepCurrent || bestPick.hitByPlayer))
 	{
 		VrvLog("Auto Target: unit %d, %s, activity %d (hit player %d, hits %d, aims %d, under fire %d), %.0f m", best,
 			(vrv::autotarget::Tier(bestPick) == 0) ? "fighting combat unit" : (bestPick.combat ? "combat unit" : "support craft"),
@@ -4797,6 +4814,59 @@ void UnitOrders::UpdateBaseNav(void)
 			m_Defense.SetBaseNav(team,nav);
 			VrvLog("AutoBaseNav: team %d Base at (%.0f, %.0f)", team, base.x, base.z);
 		}
+	}
+}
+
+// Supply depots of every race make one free pod per mission minute. The
+// saved mission turn owns this schedule, so load/join needs no new timer.
+// Two nearby pods (including paid/manual pods) cap the shared local stock.
+void UnitOrders::FreeServicePods(int TPS)
+{
+	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<=0 || m_TurnCounter%(60*TPS)!=0 ||
+		!DoesODFExist("vrv_free_servicepod"))return;
+	size_t count=0;GetAllGameObjectHandles(count,nullptr);
+	if(!count)return;
+	std::vector<Handle> all(count),pods;
+	if(!GetAllGameObjectHandles(count,all.data()))return;
+	all.resize(count);
+	for(const Handle h:all) {
+		char kind[64]={};if(!h || !IsAround(h))continue;
+		GetObjInfo(h,Get_GOClass,kind);
+		if(IsClass(kind,"CLASS_SERVICEPOD"))pods.push_back(h);
+	}
+	struct Bay { Matrix place; int team; };
+	std::vector<Bay> bays;
+	for(const Handle bay:all) {
+		char kind[64]={};
+		if(!bay || !IsAround(bay) || !IsAlive2(bay) || !IsPowered(bay))continue;
+		GetObjInfo(bay,Get_GOClass,kind);
+		if(!IsClass(kind,"CLASS_SUPPLYDEPOT"))continue;
+		const int team=GetTeamNum(bay);if(team<=0 || team>=MAX_TEAMS)continue;
+		Matrix place;GetPosition(bay,place);
+		bays.push_back({place,team});
+	}
+	// Object enumeration/handles can differ after join. Adjacent depots share
+	// stock, so use world position/team to choose their production order.
+	std::sort(bays.begin(),bays.end(),[](const Bay& a,const Bay& b) {
+		if(a.place.posit.x!=b.place.posit.x)return a.place.posit.x<b.place.posit.x;
+		if(a.place.posit.z!=b.place.posit.z)return a.place.posit.z<b.place.posit.z;
+		if(a.place.posit.y!=b.place.posit.y)return a.place.posit.y<b.place.posit.y;
+		return a.team<b.team;
+	});
+	for(const Bay& bay:bays) {
+		Matrix place=bay.place;
+		int stock=0;
+		for(const Handle pod:pods)if(IsAround(pod)) {
+			Vector p;GetPosition(pod,p);
+			const float dx=p.x-place.posit.x,dz=p.z-place.posit.z;
+			if(dx*dx+dz*dz<=30.f*30.f)++stock;
+		}
+		if(stock>=2)continue;
+		place.posit.x+=20.f*place.front.x+(stock?3.f:-3.f)*place.right.x;
+		place.posit.z+=20.f*place.front.z+(stock?3.f:-3.f)*place.right.z;
+		place.posit.y=TerrainFindFloor(place.posit.x,place.posit.z)+0.5f;
+		const Handle pod=BuildObject("vrv_free_servicepod",bay.team,place);
+		if(pod)pods.push_back(pod);
 	}
 }
 
@@ -5808,11 +5878,13 @@ static bool JetControl(Handle Ship)
 {
 	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
 }
-// A craft a jet can push: a hover craft (a morph tank too), not a pilot.
+// Hover craft, morph tanks, and a player's pilot share the same Jet clock.
 static bool JetCraft(Handle Ship)
 {
 	char kind[64] = {};
-	return (Ship != 0) && !IsPerson(Ship) && GetObjInfo(Ship, Get_GOClass, kind) &&
+	if(!Ship)return false;
+	if(IsPerson(Ship))return IsPlayer(Ship)!=0;
+	return GetObjInfo(Ship, Get_GOClass, kind) &&
 		(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
 }
 // The player's own rules, from the page's variables.
@@ -5996,8 +6068,9 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
     }
     if(push<=0) return;
     const auto* up=reinterpret_cast<const float*>(object+0x60);
-    if(!std::isfinite(up[0]) || !std::isfinite(up[1]) || !std::isfinite(up[2])) return;
-    const float impulse[]={up[0]*push,up[1]*push,up[2]*push};
+    const auto* front=reinterpret_cast<const float*>(object+0x70);
+    float impulse[3];
+    if(!JetBoost::Impulse(IsPerson(ship),push,up,front,impulse))return;
     using Impulse=void (__thiscall*)(void*,const float*);
     reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);
     static unsigned int logged=0;
@@ -6188,10 +6261,12 @@ void UnitOrders::PlayerJets(int TPS)
 				m_JetBurnTurns[team] = 0;
 			continue;
 		}
+		const float up[]={pose.up.x,pose.up.y,pose.up.z},front[]={pose.front.x,pose.front.y,pose.front.z};
+		float impulse[3];if(!JetBoost::Impulse(IsPerson(ship),push,up,front,impulse))continue;
 		Vector vel = GetVelocity(ship);
-		vel.x += pose.up.x * push;
-		vel.y += pose.up.y * push;
-		vel.z += pose.up.z * push;
+		vel.x += impulse[0];
+		vel.y += impulse[1];
+		vel.z += impulse[2];
 		SetVelocity(ship, vel);
 		JetTrail(ship, team);
 		if(lit && !(m_JetLogged & (1 << team)))
@@ -6381,7 +6456,7 @@ Shield::State &UnitOrders::VisualShieldOf(Handle h)
 float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Script)
 {
 	const Shield::Rules &rules = ShieldRules();
-	if(!rules.on || (Damage <= 0.0f) || Script || !IsCraftButNotPerson(Victim))
+	if(!rules.on || (Damage <= 0.0f) || Script || (!IsCraftButNotPerson(Victim) && !IsPerson(Victim)))
 		return Damage;
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
 	Shield::State &s = (World == 0) ? ShieldOf(Victim) : VisualShieldOf(Victim);
@@ -6465,7 +6540,7 @@ void UnitOrders::ShieldHud(void)
 {
 	const Handle me = GetPlayerHandle();
 	const bool hud = m_HealVars && (IFace_GetInteger(kSHIELD_HUD_VAR) == 1) && IFace_IsActive("StatusPanel") &&
-		(me != 0) && IsCraftButNotPerson(me);
+		(me != 0) && (IsCraftButNotPerson(me) || IsPerson(me));
 	TargetHud(hud);
 	const bool show = hud && ShieldRules().on;
 	if((show ? 1 : 0) != m_ShieldHud)
@@ -6582,7 +6657,7 @@ void UnitOrders::TargetHud(bool Hud)
 	// alone. One not hit yet is whole.
 	const auto known = m_Shields.find(target);
 	const float share = (known != m_Shields.end()) ? Shield::Share(known->second) : 1.0f;
-	const int shield = (IsCraftButNotPerson(target) && ShieldRules().on) ? (int)(share * (float)segments + 0.999f) : -1;
+	const int shield = ((IsCraftButNotPerson(target) || IsPerson(target)) && ShieldRules().on) ? (int)(share * (float)segments + 0.999f) : -1;
 	if(shield != m_TargetLit)
 	{
 		for(int i = 1; i <= segments; ++i)
@@ -7266,6 +7341,9 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_HuntMode = HuntTactics::ADAPTIVE;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
 	m_AutoTarget = 0;
+	m_AutoTargetPlayer = m_AutoTargetLast = m_AutoTargetBanned = 0;
+	m_AutoTargetScanTurn = m_AutoTargetTurn = m_AutoTargetBanTurn = -1000;
+	m_AutoTargetDist = m_AutoTargetReach = 0.0f;
 	m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	memset(m_SecureNav,0,sizeof(m_SecureNav));
 	m_TurretSecureShare = kTURRET_SECURE_SHARE_DEFAULT;

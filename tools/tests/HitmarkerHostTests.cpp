@@ -38,6 +38,8 @@ struct State {
     float scale=2;
     int reticleHalf=16;
     int renderedSide=0;
+    struct CachedStyle {Style style;int side;std::string root;};
+    std::vector<CachedStyle> styleCache;size_t styleBytes=0;
     int generation=0;
     std::string root="|VrvHitmark",shown;
 };
@@ -267,6 +269,11 @@ int main() {
     Check(std::abs(heard.samples.size()/audioRate-0.1f)<0.001f,"actual host cutoff stays 100ms with non-neutral pitch and full-length stretch");
     const int beforeCache=mountedSounds;for(int i=0;i<100;++i){fixtureTime+=0.1;ProductionPlay(kNORMAL);}
     Check(mountedSounds<=beforeCache+7&&state.soundVariants.size()<=8,"rapid hits reuse at most eight variants per clip and configuration");
+    state.soundVariants.clear();state.soundBytes=0;WarmSounds();
+    const int warmedSounds=mountedSounds;
+    Check(state.soundVariants.size()==8,"loading prewarms all eight configured audio variants");
+    for(int i=0;i<100;++i){fixtureTime+=0.1;ProductionPlay(kNORMAL);}
+    Check(mountedSounds==warmedSounds,"100 hits after warm-up mount no audio files");
     state.settings.soundSettings.voice[kNORMAL]=sound::Variation();fixtureTime+=0.1;ProductionPlay(kNORMAL);
     Check(audioPlayed=="vrv_hit_mark_userhash_pcm16m_v1.wav"&&audioRate==11025,"switching all effects off restores the original file and sample rate");
     const int handles=static_cast<int>(state.soundHandles.size()),beforeStop=stoppedSounds;StopSounds();
@@ -297,11 +304,23 @@ int main() {
     Check(PrepareStyle(large)&&rebuilds==previewBuilds,"unchanged editor samples reuse their fitted controls");
     state.previewPinned=false;
     Check(PrepareStyle(large)&&state.renderedSide>180&&rebuilds==previewBuilds+1,"returning to gameplay restores the natural display size even for the same style");
-    state.previewPinned=true;mountFails=true;
+    state.previewPinned=true;mountFails=true;large.gap=127;
     Check(!PrepareStyle(large),"a failed fitted rebuild cannot display an oversized stale gameplay control in the editor");
     Show();Check(state.shown.empty(),"render-follow hides the oversized stale control after a failed preview rebuild");mountFails=false;
     Reset();state.previewPinned=state.previewing=true;state.renderedSide=180;
     ObserveDamage(1,10,1000,1000,100);health[10]=900;Resolve();
     Check(!state.previewPinned&&!state.previewing&&state.renderedSide==BoxSideUnits(state.settings,state.reticleHalf,state.scale),"real damage exits preview presentation and restores natural gameplay geometry");
+    Reset();state.settings.profiles.categories[Rocket].custom=true;
+    state.settings.profiles.categories[Rocket].style.size=150;
+    WarmStyles();const int warmedBuilds=rebuilds;
+    const std::string gunRoot=state.root;
+    const Style rocketStyle=state.settings.profiles.categories[Rocket].style;
+    Check(PrepareStyle(rocketStyle)&&state.root!=gunRoot,"configured rocket has its own preloaded controls");
+    for(int i=0;i<100;++i) {
+        Check(PrepareStyle(i%2?static_cast<Style>(state.settings):rocketStyle),"alternating gun/rocket style is available");
+        Trigger(state.timeline,kNORMAL,fixtureTime);Show();fixtureTime+=0.1;
+        Check(activeFrames.size()==1,"cached style switch displays exactly one current frame");
+    }
+    Check(rebuilds==warmedBuilds,"100 alternating gun/rocket hits generate and mount no files");
     printf("PASS: %d production hitmarker host checks.\n",checks);
 }

@@ -5,6 +5,45 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.1 — fresh Workshop candidate
+
+- Loading bar: one solid band along the bottom edge of the screen, coloured
+  from the player's HUD theme with the text kept readable; texts start at the
+  left with a small gap, and a text that does not fit (MPI waiting and
+  Esc: Abort lines) goes on its own line above.
+- `vrv_latest_new_user.bat` starts again (Blackout's `.tga` backgrounds were
+  refused by the runtime projection); every launcher stops with a message
+  instead of closing silently on an error.
+- A building's placement preview faces the player: Service Bay and Factory
+  show their open side.
+- Pilots on foot accelerate and stop faster; their speeds and jumps are
+  unchanged. Fast mouse flicks have 64 times more horizontal turn headroom,
+  including while deployed, with the race's original small-movement gain and
+  mouse smoothing retained. Computer pilots and craft keep native steering.
+- Pilot Jet: a catapult 45 degrees forward with the same cooldown; pilots have
+  their own shield.
+- Hitmarker: styles and sounds are prepared once, so Gun and Rocket hits
+  together no longer hitch.
+- Auto Target uses the current craft's radar range and prefers the enemy the
+  player is actually hitting.
+- Computer craft whose fight stalled (standing far from their target or
+  turning in place) take a visible enemy within 200 m after 8 s and are given
+  their Attack again after 15 s. AI Jet considers a visible enemy within
+  150 m when the order's target is across the map; VRV.log writes an
+  `AI Jet audit` of why craft did not jump.
+- Concurrent extractors pay scrap only up to the green zone of the bar.
+- Hits: sparks and embers on impacts that had none, brighter and fuller
+  plasma, thicker minigun and faint weapons.
+- Service Bay and similar buildings make one free service pod every 60 s,
+  at most 2 waiting.
+- Third person (Shift+F2/F3): the outlined aim ring follows the actual hit
+  surface and hitmarkers follow its screen position. Each view has separate
+  vertical-aim and rigid rear-camera switches; rigid follows craft pitch,
+  yaw and roll, including while hovering. View bobble, fallback aim range
+  and aim colour remain adjustable per view.
+
+In-game acceptance of these items is still open.
+
 ## VRV 0.4.0 — square menus and distinct kill combos
 
 - Ordinary menu backgrounds are solid `#43321F`; the main menu uses the

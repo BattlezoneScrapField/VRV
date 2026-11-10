@@ -38,6 +38,8 @@ static bool botKillMessages=false;
 static int preparedOrderStreams=0;
 static int preparedLaserRockets=0;
 static int preparedMarkers=0;
+static bool pilotAdapterReady=true;
+static int preparedPilotSteering=0;
 static Handle wreckDead=0,waveDead=0;
 DLLBase *Mission=nullptr;
 DLLBase *BuildMission() {return new Router(true);}
@@ -55,6 +57,7 @@ static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
 static void PrepareDyndataGuard() {}
 static void PreparePilotFallingPhysics() {}
+static bool PreparePilotSteering() {++preparedPilotSteering;return pilotAdapterReady;}
 static void PrepareLaserRocket() {++preparedLaserRockets;}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
@@ -102,15 +105,21 @@ static char s_Odf[kMaxEntries][kEntryBytes];
 }
 int main() {
     try {
+        pilotAdapterReady=false;
+        Check(!::Load(true) && Mission==nullptr && missionStart.open==0,"new game rejects a missing pilot steering adapter before simulation");
+        Check(!::Load(false) && routeCursor==0,"save/join rejects a missing pilot adapter before reading state");
+        pilotAdapterReady=true;
         for(bool instant:{false,true}) {
             Reset();Mission=new Router(instant);botKillMessages=false;wreckDead=0;
             const int priorStreams=preparedOrderStreams;
             const int priorLaserRockets=preparedLaserRockets;
             const int priorMarkers=preparedMarkers;
+            const int priorPilotSteering=preparedPilotSteering;
             Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
             Check(preparedMarkers==priorMarkers+1,"Load without InitialSetup did not prepare the local command marker");
             Check(preparedOrderStreams==priorStreams+1,"Load without InitialSetup did not prepare native MPI command history");
             Check(preparedLaserRockets==priorLaserRockets+1,"Load without InitialSetup did not prepare the laser rocket adapter");
+            Check(preparedPilotSteering==priorPilotSteering+1,"Load without InitialSetup did not require the pilot steering adapter");
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"new map did not subscribe to extended callbacks");
             static int shotSnapshots=0;const int previousShots=shotSnapshots;
             vrv::combat::Hooks().shot=[](int,const char*,float){++shotSnapshots;};

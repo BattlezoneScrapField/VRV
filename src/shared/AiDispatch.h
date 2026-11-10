@@ -230,6 +230,7 @@ private:
 	void Lieutenant(int u);
 	bool LeaderManeuver(int u, Handle FightTarget);
 	void Unstick(int u, int TPS);
+	bool RestartStalledFight(int u, const Vector &Pos, int Command, int Seconds);
 	bool TurretUnderFire(int u, int TPS);
 	void SonicMorph(int u);
 	bool OwnedElsewhere(Handle h) const { return (m_OwnerCheck != NULL) && m_OwnerCheck(m_Owner, h); }

@@ -14,219 +14,203 @@ vrv_defaults_0011.bin|addon\VRV Crosshair\sr_cann.dds
 vrv_defaults_0012.bin|addon\VRV Crosshair\sr_mort.dds
 vrv_defaults_0013.bin|addon\VRV Crosshair\sr_rcksp.dds
 vrv_defaults_0014.bin|addon\VRV Crosshair\vrv_crosshair_made.txt
-vrv_defaults_0015.bin|addon\VRV Extras\BackStarField.dds
-vrv_defaults_0016.bin|addon\VRV Extras\cursor.dds
-vrv_defaults_0017.bin|addon\VRV Extras\file_load.dds
-vrv_defaults_0018.bin|addon\VRV Extras\icon_base_armo.dds
-vrv_defaults_0019.bin|addon\VRV Extras\icon_base_fact.dds
-vrv_defaults_0020.bin|addon\VRV Extras\icon_base_nav.dds
-vrv_defaults_0021.bin|addon\VRV Extras\icon_base_recy.dds
-vrv_defaults_0022.bin|addon\VRV Extras\icon_base.dds
-vrv_defaults_0023.bin|addon\VRV Extras\icon_fspilo.dds
-vrv_defaults_0024.bin|addon\VRV Extras\icon_fvarch.dds
-vrv_defaults_0025.bin|addon\VRV Extras\icon_fvartl.dds
-vrv_defaults_0026.bin|addon\VRV Extras\icon_fvatank.dds
-vrv_defaults_0027.bin|addon\VRV Extras\icon_fvcons.dds
-vrv_defaults_0028.bin|addon\VRV Extras\icon_fvrecy.dds
-vrv_defaults_0029.bin|addon\VRV Extras\icon_fvscav.dds
-vrv_defaults_0030.bin|addon\VRV Extras\icon_fvscout.dds
-vrv_defaults_0031.bin|addon\VRV Extras\icon_fvsent.dds
-vrv_defaults_0032.bin|addon\VRV Extras\icon_fvserv.dds
-vrv_defaults_0033.bin|addon\VRV Extras\icon_fvtank.dds
-vrv_defaults_0034.bin|addon\VRV Extras\icon_fvtug.dds
-vrv_defaults_0035.bin|addon\VRV Extras\icon_fvturr.dds
-vrv_defaults_0036.bin|addon\VRV Extras\icon_fvwalk.dds
-vrv_defaults_0037.bin|addon\VRV Extras\icon_ispilo.dds
-vrv_defaults_0038.bin|addon\VRV Extras\icon_ivapc.dds
-vrv_defaults_0039.bin|addon\VRV Extras\icon_ivatank.dds
-vrv_defaults_0040.bin|addon\VRV Extras\icon_ivbomb.dds
-vrv_defaults_0041.bin|addon\VRV Extras\icon_ivcons.dds
-vrv_defaults_0042.bin|addon\VRV Extras\icon_ivmbike.dds
-vrv_defaults_0043.bin|addon\VRV Extras\icon_ivmisl.dds
-vrv_defaults_0044.bin|addon\VRV Extras\icon_ivrckt.dds
-vrv_defaults_0045.bin|addon\VRV Extras\icon_ivrecy.dds
-vrv_defaults_0046.bin|addon\VRV Extras\icon_ivscav.dds
-vrv_defaults_0047.bin|addon\VRV Extras\icon_ivscout.dds
-vrv_defaults_0048.bin|addon\VRV Extras\icon_ivserv.dds
-vrv_defaults_0049.bin|addon\VRV Extras\icon_ivstas.dds
-vrv_defaults_0050.bin|addon\VRV Extras\icon_ivtank.dds
-vrv_defaults_0051.bin|addon\VRV Extras\icon_ivtug.dds
-vrv_defaults_0052.bin|addon\VRV Extras\icon_ivturr.dds
-vrv_defaults_0053.bin|addon\VRV Extras\icon_ivwalk.dds
-vrv_defaults_0054.bin|addon\VRV Extras\instant.dds
-vrv_defaults_0055.bin|addon\VRV Extras\isdf_death.dds
-vrv_defaults_0056.bin|addon\VRV Extras\login.dds
-vrv_defaults_0057.bin|addon\VRV Extras\Main_end.dds
-vrv_defaults_0058.bin|addon\VRV Extras\main.dds
-vrv_defaults_0059.bin|addon\VRV Extras\multip_1a.dds
-vrv_defaults_0060.bin|addon\VRV Extras\multip_client.dds
-vrv_defaults_0061.bin|addon\VRV Extras\multip_create.dds
-vrv_defaults_0062.bin|addon\VRV Extras\multip_end.dds
-vrv_defaults_0063.bin|addon\VRV Extras\multip_extra.dds
-vrv_defaults_0064.bin|addon\VRV Extras\multip_team.dds
-vrv_defaults_0065.bin|addon\VRV Extras\option_graphic.dds
-vrv_defaults_0066.bin|addon\VRV Extras\option_input.dds
-vrv_defaults_0067.bin|addon\VRV Extras\option_input2.dds
-vrv_defaults_0068.bin|addon\VRV Extras\option_sound.dds
-vrv_defaults_0069.bin|addon\VRV Extras\options_stats.dds
-vrv_defaults_0070.bin|addon\VRV Extras\scion_death.dds
-vrv_defaults_0071.bin|addon\VRV Extras\shell_addons.dds
-vrv_defaults_0072.bin|addon\VRV Extras\Shell_Mods.dds
-vrv_defaults_0073.bin|addon\VRV Extras\Shell_PreMods.dds
-vrv_defaults_0074.bin|addon\VRV Extras\singlep_Archive.dds
-vrv_defaults_0075.bin|addon\VRV Extras\singlep_Briefing.dds
-vrv_defaults_0076.bin|addon\VRV Extras\singlep_main.dds
-vrv_defaults_0077.bin|addon\VRV Menu\bzshell_addons.cfg
-vrv_defaults_0078.bin|addon\VRV Menu\bzshell_load.cfg
-vrv_defaults_0079.bin|addon\VRV Menu\bzshell_mods.cfg
-vrv_defaults_0080.bin|addon\VRV Menu\bzshell_multi.cfg
-vrv_defaults_0081.bin|addon\VRV Menu\bzshell_option.cfg
-vrv_defaults_0082.bin|addon\VRV Menu\bzshell_premods.cfg
-vrv_defaults_0083.bin|addon\VRV Menu\bzshell_single_archive.cfg
-vrv_defaults_0084.bin|addon\VRV Menu\bzshell_single_briefing.cfg
-vrv_defaults_0085.bin|addon\VRV Menu\bzshell_single.cfg
-vrv_defaults_0086.bin|addon\VRV Menu\bzshell_stats.cfg
-vrv_defaults_0087.bin|addon\VRV Menu\vrv_last_map.cfg
-vrv_defaults_0088.bin|addon\VRV Menu\vrv_menu_values.cfg
-vrv_defaults_0089.bin|addon\VRV Menu\vrv_mpi_values.cfg
-vrv_defaults_0090.bin|addon\VRV Menu\vrv_play_pools.txt
-vrv_defaults_0091.bin|addon\VRV Menu\vrv_play_values.cfg
-vrv_defaults_0092.bin|addon\VRV Menu\vrv_playnow_roll.cfg
-vrv_defaults_0093.bin|addon\VRV Menu\vrv_shell_prefs.cfg
-vrv_defaults_0094.bin|addon\VRV Radar\ihrad00.dds
-vrv_defaults_0095.bin|addon\VRV Splash\intro.dds
-vrv_defaults_0096.bin|addon\VRV Splash\intro.txt
-vrv_defaults_0097.bin|Announcer\catalog.txt
-vrv_defaults_0098.bin|Announcer\custom.txt
-vrv_defaults_0099.bin|Announcer\folder-mapping.txt
-vrv_defaults_0100.bin|Announcer\folder-mode-v1.txt
-vrv_defaults_0101.bin|Announcer\mapping.txt
-vrv_defaults_0102.bin|Announcer\pools.txt
-vrv_defaults_0103.bin|Announcer\settings.txt
-vrv_defaults_0104.bin|Announcer\suggested-mapping.txt
-vrv_defaults_0105.bin|data\binData\colorize_x2_0.dds
-vrv_defaults_0106.bin|data\binData\colorize.dds
-vrv_defaults_0107.bin|data\binData\cursorHD.dds
-vrv_defaults_0108.bin|data\binData\icon_base.dds
-vrv_defaults_0109.bin|data\binData\icon_ivmisl.dds
-vrv_defaults_0110.bin|data\binData\icon_ivrecy.dds
-vrv_defaults_0111.bin|data\binData\icon_ivscav.dds
-vrv_defaults_0112.bin|data\binData\icon_ivscout.dds
-vrv_defaults_0113.bin|data\binData\icon_ivserv.dds
-vrv_defaults_0114.bin|data\binData\icon_ivtank.dds
-vrv_defaults_0115.bin|data\binData\icon_ivturr.dds
-vrv_defaults_0116.bin|data\binData\PlanetBZCC.dds
-vrv_defaults_0117.bin|data\binData\royalenv.dds
-vrv_defaults_0118.bin|data\binData\stmurkybzcc.dds
-vrv_defaults_0119.bin|data\binData\stnaturalbzcc.dds
-vrv_defaults_0120.bin|data\binData\Stonevsr.dds
-vrv_defaults_0121.bin|data\binData\WasteBZCC.dds
-vrv_defaults_0122.bin|Killfeed\settings.txt
-vrv_defaults_0123.bin|Runtime\Colours\bzgame_init.cfg
-vrv_defaults_0124.bin|Runtime\Colours\bzgame_scrap.cfg
-vrv_defaults_0125.bin|Runtime\Colours\Fonts\vrv_fonts_applied.txt
-vrv_defaults_0126.bin|Runtime\Colours\Fonts\vrvfont_large_12.bm2
-vrv_defaults_0127.bin|Runtime\Colours\Fonts\vrvfont_large_12.bmf
-vrv_defaults_0128.bin|Runtime\Colours\Fonts\vrvfont_large_18.bm2
-vrv_defaults_0129.bin|Runtime\Colours\Fonts\vrvfont_large_18.bmf
-vrv_defaults_0130.bin|Runtime\Colours\Fonts\vrvfont_large_24.bm2
-vrv_defaults_0131.bin|Runtime\Colours\Fonts\vrvfont_large_24.bmf
-vrv_defaults_0132.bin|Runtime\Colours\Fonts\vrvfont_large_30.bm2
-vrv_defaults_0133.bin|Runtime\Colours\Fonts\vrvfont_large_30.bmf
-vrv_defaults_0134.bin|Runtime\Colours\Fonts\vrvfont_large_36.bm2
-vrv_defaults_0135.bin|Runtime\Colours\Fonts\vrvfont_large_36.bmf
-vrv_defaults_0136.bin|Runtime\Colours\Fonts\vrvfont_large_42.bm2
-vrv_defaults_0137.bin|Runtime\Colours\Fonts\vrvfont_large_42.bmf
-vrv_defaults_0138.bin|Runtime\Colours\Fonts\vrvfont_large_48.bm2
-vrv_defaults_0139.bin|Runtime\Colours\Fonts\vrvfont_large_48.bmf
-vrv_defaults_0140.bin|Runtime\Colours\Fonts\vrvfont_large_54.bm2
-vrv_defaults_0141.bin|Runtime\Colours\Fonts\vrvfont_large_54.bmf
-vrv_defaults_0142.bin|Runtime\Colours\Fonts\vrvfont_large_60.bm2
-vrv_defaults_0143.bin|Runtime\Colours\Fonts\vrvfont_large_60.bmf
-vrv_defaults_0144.bin|Runtime\Colours\Fonts\vrvfont_medium_10.bm2
-vrv_defaults_0145.bin|Runtime\Colours\Fonts\vrvfont_medium_10.bmf
-vrv_defaults_0146.bin|Runtime\Colours\Fonts\vrvfont_medium_15.bm2
-vrv_defaults_0147.bin|Runtime\Colours\Fonts\vrvfont_medium_15.bmf
-vrv_defaults_0148.bin|Runtime\Colours\Fonts\vrvfont_medium_20.bm2
-vrv_defaults_0149.bin|Runtime\Colours\Fonts\vrvfont_medium_20.bmf
-vrv_defaults_0150.bin|Runtime\Colours\Fonts\vrvfont_medium_25.bm2
-vrv_defaults_0151.bin|Runtime\Colours\Fonts\vrvfont_medium_25.bmf
-vrv_defaults_0152.bin|Runtime\Colours\Fonts\vrvfont_medium_30.bm2
-vrv_defaults_0153.bin|Runtime\Colours\Fonts\vrvfont_medium_30.bmf
-vrv_defaults_0154.bin|Runtime\Colours\Fonts\vrvfont_medium_35.bm2
-vrv_defaults_0155.bin|Runtime\Colours\Fonts\vrvfont_medium_35.bmf
-vrv_defaults_0156.bin|Runtime\Colours\Fonts\vrvfont_medium_40.bm2
-vrv_defaults_0157.bin|Runtime\Colours\Fonts\vrvfont_medium_40.bmf
-vrv_defaults_0158.bin|Runtime\Colours\Fonts\vrvfont_medium_45.bm2
-vrv_defaults_0159.bin|Runtime\Colours\Fonts\vrvfont_medium_45.bmf
-vrv_defaults_0160.bin|Runtime\Colours\Fonts\vrvfont_medium_50.bm2
-vrv_defaults_0161.bin|Runtime\Colours\Fonts\vrvfont_medium_50.bmf
-vrv_defaults_0162.bin|Runtime\Colours\Fonts\vrvfont_safe.bm2
-vrv_defaults_0163.bin|Runtime\Colours\Fonts\vrvfont_safe.bmf
-vrv_defaults_0164.bin|Runtime\Colours\Fonts\vrvfont_small_12.bm2
-vrv_defaults_0165.bin|Runtime\Colours\Fonts\vrvfont_small_12.bmf
-vrv_defaults_0166.bin|Runtime\Colours\Fonts\vrvfont_small_16.bm2
-vrv_defaults_0167.bin|Runtime\Colours\Fonts\vrvfont_small_16.bmf
-vrv_defaults_0168.bin|Runtime\Colours\Fonts\vrvfont_small_20.bm2
-vrv_defaults_0169.bin|Runtime\Colours\Fonts\vrvfont_small_20.bmf
-vrv_defaults_0170.bin|Runtime\Colours\Fonts\vrvfont_small_24.bm2
-vrv_defaults_0171.bin|Runtime\Colours\Fonts\vrvfont_small_24.bmf
-vrv_defaults_0172.bin|Runtime\Colours\Fonts\vrvfont_small_28.bm2
-vrv_defaults_0173.bin|Runtime\Colours\Fonts\vrvfont_small_28.bmf
-vrv_defaults_0174.bin|Runtime\Colours\Fonts\vrvfont_small_32.bm2
-vrv_defaults_0175.bin|Runtime\Colours\Fonts\vrvfont_small_32.bmf
-vrv_defaults_0176.bin|Runtime\Colours\Fonts\vrvfont_small_36.bm2
-vrv_defaults_0177.bin|Runtime\Colours\Fonts\vrvfont_small_36.bmf
-vrv_defaults_0178.bin|Runtime\Colours\Fonts\vrvfont_small_40.bm2
-vrv_defaults_0179.bin|Runtime\Colours\Fonts\vrvfont_small_40.bmf
-vrv_defaults_0180.bin|Runtime\Colours\Fonts\vrvfont_small_8.bm2
-vrv_defaults_0181.bin|Runtime\Colours\Fonts\vrvfont_small_8.bmf
-vrv_defaults_0182.bin|Runtime\Colours\Fonts\vrvfont_system_12.bm2
-vrv_defaults_0183.bin|Runtime\Colours\Fonts\vrvfont_system_12.bmf
-vrv_defaults_0184.bin|Runtime\Colours\Fonts\vrvfont_system_16.bm2
-vrv_defaults_0185.bin|Runtime\Colours\Fonts\vrvfont_system_16.bmf
-vrv_defaults_0186.bin|Runtime\Colours\Fonts\vrvfont_system_20.bm2
-vrv_defaults_0187.bin|Runtime\Colours\Fonts\vrvfont_system_20.bmf
-vrv_defaults_0188.bin|Runtime\Colours\Fonts\vrvfont_system_24.bm2
-vrv_defaults_0189.bin|Runtime\Colours\Fonts\vrvfont_system_24.bmf
-vrv_defaults_0190.bin|Runtime\Colours\Fonts\vrvfont_system_28.bm2
-vrv_defaults_0191.bin|Runtime\Colours\Fonts\vrvfont_system_28.bmf
-vrv_defaults_0192.bin|Runtime\Colours\Fonts\vrvfont_system_32.bm2
-vrv_defaults_0193.bin|Runtime\Colours\Fonts\vrvfont_system_32.bmf
-vrv_defaults_0194.bin|Runtime\Colours\Fonts\vrvfont_system_36.bm2
-vrv_defaults_0195.bin|Runtime\Colours\Fonts\vrvfont_system_36.bmf
-vrv_defaults_0196.bin|Runtime\Colours\Fonts\vrvfont_system_40.bm2
-vrv_defaults_0197.bin|Runtime\Colours\Fonts\vrvfont_system_40.bmf
-vrv_defaults_0198.bin|Runtime\Colours\Fonts\vrvfont_system_8.bm2
-vrv_defaults_0199.bin|Runtime\Colours\Fonts\vrvfont_system_8.bmf
-vrv_defaults_0200.bin|Runtime\Colours\Fonts\vrvfont_tiny_10.bm2
-vrv_defaults_0201.bin|Runtime\Colours\Fonts\vrvfont_tiny_10.bmf
-vrv_defaults_0202.bin|Runtime\Colours\Fonts\vrvfont_tiny_14.bm2
-vrv_defaults_0203.bin|Runtime\Colours\Fonts\vrvfont_tiny_14.bmf
-vrv_defaults_0204.bin|Runtime\Colours\Fonts\vrvfont_tiny_18.bm2
-vrv_defaults_0205.bin|Runtime\Colours\Fonts\vrvfont_tiny_18.bmf
-vrv_defaults_0206.bin|Runtime\Colours\Fonts\vrvfont_tiny_22.bm2
-vrv_defaults_0207.bin|Runtime\Colours\Fonts\vrvfont_tiny_22.bmf
-vrv_defaults_0208.bin|Runtime\Colours\Fonts\vrvfont_tiny_26.bm2
-vrv_defaults_0209.bin|Runtime\Colours\Fonts\vrvfont_tiny_26.bmf
-vrv_defaults_0210.bin|Runtime\Colours\Fonts\vrvfont_tiny_30.bm2
-vrv_defaults_0211.bin|Runtime\Colours\Fonts\vrvfont_tiny_30.bmf
-vrv_defaults_0212.bin|Runtime\Colours\Fonts\vrvfont_tiny_34.bm2
-vrv_defaults_0213.bin|Runtime\Colours\Fonts\vrvfont_tiny_34.bmf
-vrv_defaults_0214.bin|Runtime\Colours\Fonts\vrvfont_tiny_38.bm2
-vrv_defaults_0215.bin|Runtime\Colours\Fonts\vrvfont_tiny_38.bmf
-vrv_defaults_0216.bin|Runtime\Colours\Fonts\vrvfont_tiny_6.bm2
-vrv_defaults_0217.bin|Runtime\Colours\Fonts\vrvfont_tiny_6.bmf
-vrv_defaults_0218.bin|Runtime\Colours\vrv_shell_colors.cfg
-vrv_defaults_0219.bin|Runtime\vrv_colours.cfg
-vrv_defaults_0220.bin|UserPrefs
-vrv_defaults_0221.bin|VRV-betty.txt
-vrv_defaults_0222.bin|VRV-bz2.txt
-vrv_defaults_0223.bin|VRV-crosshair.txt
-vrv_defaults_0224.bin|VRV-extras.txt
-vrv_defaults_0225.bin|VRV-fonts.txt
-vrv_defaults_0226.bin|VRV-hitmarkers.txt
-vrv_defaults_0227.bin|VRV-hud-1.txt
-vrv_defaults_0228.bin|VRV-hud.txt
-vrv_defaults_0229.bin|VRV-preferences.txt
-vrv_defaults_0230.bin|VRV-prefs.txt
+vrv_defaults_0015.bin|addon\VRV Extras\cursor.dds
+vrv_defaults_0016.bin|addon\VRV Extras\icon_base.dds
+vrv_defaults_0017.bin|addon\VRV Extras\icon_base_armo.dds
+vrv_defaults_0018.bin|addon\VRV Extras\icon_base_fact.dds
+vrv_defaults_0019.bin|addon\VRV Extras\icon_base_nav.dds
+vrv_defaults_0020.bin|addon\VRV Extras\icon_base_recy.dds
+vrv_defaults_0021.bin|addon\VRV Extras\icon_fspilo.dds
+vrv_defaults_0022.bin|addon\VRV Extras\icon_fvarch.dds
+vrv_defaults_0023.bin|addon\VRV Extras\icon_fvartl.dds
+vrv_defaults_0024.bin|addon\VRV Extras\icon_fvatank.dds
+vrv_defaults_0025.bin|addon\VRV Extras\icon_fvcons.dds
+vrv_defaults_0026.bin|addon\VRV Extras\icon_fvrecy.dds
+vrv_defaults_0027.bin|addon\VRV Extras\icon_fvscav.dds
+vrv_defaults_0028.bin|addon\VRV Extras\icon_fvscout.dds
+vrv_defaults_0029.bin|addon\VRV Extras\icon_fvsent.dds
+vrv_defaults_0030.bin|addon\VRV Extras\icon_fvserv.dds
+vrv_defaults_0031.bin|addon\VRV Extras\icon_fvtank.dds
+vrv_defaults_0032.bin|addon\VRV Extras\icon_fvtug.dds
+vrv_defaults_0033.bin|addon\VRV Extras\icon_fvturr.dds
+vrv_defaults_0034.bin|addon\VRV Extras\icon_fvwalk.dds
+vrv_defaults_0035.bin|addon\VRV Extras\icon_ispilo.dds
+vrv_defaults_0036.bin|addon\VRV Extras\icon_ivapc.dds
+vrv_defaults_0037.bin|addon\VRV Extras\icon_ivatank.dds
+vrv_defaults_0038.bin|addon\VRV Extras\icon_ivbomb.dds
+vrv_defaults_0039.bin|addon\VRV Extras\icon_ivcons.dds
+vrv_defaults_0040.bin|addon\VRV Extras\icon_ivmbike.dds
+vrv_defaults_0041.bin|addon\VRV Extras\icon_ivmisl.dds
+vrv_defaults_0042.bin|addon\VRV Extras\icon_ivrckt.dds
+vrv_defaults_0043.bin|addon\VRV Extras\icon_ivrecy.dds
+vrv_defaults_0044.bin|addon\VRV Extras\icon_ivscav.dds
+vrv_defaults_0045.bin|addon\VRV Extras\icon_ivscout.dds
+vrv_defaults_0046.bin|addon\VRV Extras\icon_ivserv.dds
+vrv_defaults_0047.bin|addon\VRV Extras\icon_ivstas.dds
+vrv_defaults_0048.bin|addon\VRV Extras\icon_ivtank.dds
+vrv_defaults_0049.bin|addon\VRV Extras\icon_ivtug.dds
+vrv_defaults_0050.bin|addon\VRV Extras\icon_ivturr.dds
+vrv_defaults_0051.bin|addon\VRV Extras\icon_ivwalk.dds
+vrv_defaults_0052.bin|addon\VRV Menu\bzshell_addons.cfg
+vrv_defaults_0053.bin|addon\VRV Menu\bzshell_load.cfg
+vrv_defaults_0054.bin|addon\VRV Menu\bzshell_mods.cfg
+vrv_defaults_0055.bin|addon\VRV Menu\bzshell_multi.cfg
+vrv_defaults_0056.bin|addon\VRV Menu\bzshell_option.cfg
+vrv_defaults_0057.bin|addon\VRV Menu\bzshell_premods.cfg
+vrv_defaults_0058.bin|addon\VRV Menu\bzshell_single.cfg
+vrv_defaults_0059.bin|addon\VRV Menu\bzshell_single_archive.cfg
+vrv_defaults_0060.bin|addon\VRV Menu\bzshell_single_briefing.cfg
+vrv_defaults_0061.bin|addon\VRV Menu\bzshell_stats.cfg
+vrv_defaults_0062.bin|addon\VRV Menu\vrv_last_map.cfg
+vrv_defaults_0063.bin|addon\VRV Menu\vrv_menu_values.cfg
+vrv_defaults_0064.bin|addon\VRV Menu\vrv_mpi_values.cfg
+vrv_defaults_0065.bin|addon\VRV Menu\vrv_play_pools.txt
+vrv_defaults_0066.bin|addon\VRV Menu\vrv_play_values.cfg
+vrv_defaults_0067.bin|addon\VRV Menu\vrv_playnow_roll.cfg
+vrv_defaults_0068.bin|addon\VRV Menu\vrv_shell_prefs.cfg
+vrv_defaults_0069.bin|addon\VRV Radar\ihrad00.dds
+vrv_defaults_0070.bin|addon\VRV Splash\intro.dds
+vrv_defaults_0071.bin|addon\VRV Splash\intro.txt
+vrv_defaults_0072.bin|Announcer\catalog.txt
+vrv_defaults_0073.bin|Announcer\custom.txt
+vrv_defaults_0074.bin|Announcer\folder-mapping.txt
+vrv_defaults_0075.bin|Announcer\folder-mode-v1.txt
+vrv_defaults_0076.bin|Announcer\mapping.txt
+vrv_defaults_0077.bin|Announcer\pools.txt
+vrv_defaults_0078.bin|Announcer\settings.txt
+vrv_defaults_0079.bin|Announcer\suggested-mapping.txt
+vrv_defaults_0080.bin|data\binData\BackStarField.dds
+vrv_defaults_0081.bin|data\binData\colorize.dds
+vrv_defaults_0082.bin|data\binData\colorize_x2_0.dds
+vrv_defaults_0083.bin|data\binData\cursorHD.dds
+vrv_defaults_0084.bin|data\binData\icon_base.dds
+vrv_defaults_0085.bin|data\binData\icon_ivmisl.dds
+vrv_defaults_0086.bin|data\binData\icon_ivrecy.dds
+vrv_defaults_0087.bin|data\binData\icon_ivscav.dds
+vrv_defaults_0088.bin|data\binData\icon_ivscout.dds
+vrv_defaults_0089.bin|data\binData\icon_ivserv.dds
+vrv_defaults_0090.bin|data\binData\icon_ivtank.dds
+vrv_defaults_0091.bin|data\binData\icon_ivturr.dds
+vrv_defaults_0092.bin|data\binData\login.dds
+vrv_defaults_0093.bin|data\binData\multip_1a.dds
+vrv_defaults_0094.bin|data\binData\option_graphic.dds
+vrv_defaults_0095.bin|data\binData\PlanetBZCC.dds
+vrv_defaults_0096.bin|data\binData\royalenv.dds
+vrv_defaults_0097.bin|data\binData\singlep_main.dds
+vrv_defaults_0098.bin|data\binData\stmurkybzcc.dds
+vrv_defaults_0099.bin|data\binData\stnaturalbzcc.dds
+vrv_defaults_0100.bin|data\binData\Stonevsr.dds
+vrv_defaults_0101.bin|data\binData\vrv_ui_main.dds
+vrv_defaults_0102.bin|data\binData\vrv_ui_plain.dds
+vrv_defaults_0103.bin|data\binData\WasteBZCC.dds
+vrv_defaults_0104.bin|Killfeed\custom.txt
+vrv_defaults_0105.bin|Killfeed\settings.txt
+vrv_defaults_0106.bin|Runtime\Colours\bzgame_init.cfg
+vrv_defaults_0107.bin|Runtime\Colours\bzgame_scrap.cfg
+vrv_defaults_0108.bin|Runtime\Colours\Fonts\vrv_fonts_applied.txt
+vrv_defaults_0109.bin|Runtime\Colours\Fonts\vrvfont_large_12.bm2
+vrv_defaults_0110.bin|Runtime\Colours\Fonts\vrvfont_large_12.bmf
+vrv_defaults_0111.bin|Runtime\Colours\Fonts\vrvfont_large_18.bm2
+vrv_defaults_0112.bin|Runtime\Colours\Fonts\vrvfont_large_18.bmf
+vrv_defaults_0113.bin|Runtime\Colours\Fonts\vrvfont_large_24.bm2
+vrv_defaults_0114.bin|Runtime\Colours\Fonts\vrvfont_large_24.bmf
+vrv_defaults_0115.bin|Runtime\Colours\Fonts\vrvfont_large_30.bm2
+vrv_defaults_0116.bin|Runtime\Colours\Fonts\vrvfont_large_30.bmf
+vrv_defaults_0117.bin|Runtime\Colours\Fonts\vrvfont_large_36.bm2
+vrv_defaults_0118.bin|Runtime\Colours\Fonts\vrvfont_large_36.bmf
+vrv_defaults_0119.bin|Runtime\Colours\Fonts\vrvfont_large_42.bm2
+vrv_defaults_0120.bin|Runtime\Colours\Fonts\vrvfont_large_42.bmf
+vrv_defaults_0121.bin|Runtime\Colours\Fonts\vrvfont_large_48.bm2
+vrv_defaults_0122.bin|Runtime\Colours\Fonts\vrvfont_large_48.bmf
+vrv_defaults_0123.bin|Runtime\Colours\Fonts\vrvfont_large_54.bm2
+vrv_defaults_0124.bin|Runtime\Colours\Fonts\vrvfont_large_54.bmf
+vrv_defaults_0125.bin|Runtime\Colours\Fonts\vrvfont_large_60.bm2
+vrv_defaults_0126.bin|Runtime\Colours\Fonts\vrvfont_large_60.bmf
+vrv_defaults_0127.bin|Runtime\Colours\Fonts\vrvfont_medium_10.bm2
+vrv_defaults_0128.bin|Runtime\Colours\Fonts\vrvfont_medium_10.bmf
+vrv_defaults_0129.bin|Runtime\Colours\Fonts\vrvfont_medium_15.bm2
+vrv_defaults_0130.bin|Runtime\Colours\Fonts\vrvfont_medium_15.bmf
+vrv_defaults_0131.bin|Runtime\Colours\Fonts\vrvfont_medium_20.bm2
+vrv_defaults_0132.bin|Runtime\Colours\Fonts\vrvfont_medium_20.bmf
+vrv_defaults_0133.bin|Runtime\Colours\Fonts\vrvfont_medium_25.bm2
+vrv_defaults_0134.bin|Runtime\Colours\Fonts\vrvfont_medium_25.bmf
+vrv_defaults_0135.bin|Runtime\Colours\Fonts\vrvfont_medium_30.bm2
+vrv_defaults_0136.bin|Runtime\Colours\Fonts\vrvfont_medium_30.bmf
+vrv_defaults_0137.bin|Runtime\Colours\Fonts\vrvfont_medium_35.bm2
+vrv_defaults_0138.bin|Runtime\Colours\Fonts\vrvfont_medium_35.bmf
+vrv_defaults_0139.bin|Runtime\Colours\Fonts\vrvfont_medium_40.bm2
+vrv_defaults_0140.bin|Runtime\Colours\Fonts\vrvfont_medium_40.bmf
+vrv_defaults_0141.bin|Runtime\Colours\Fonts\vrvfont_medium_45.bm2
+vrv_defaults_0142.bin|Runtime\Colours\Fonts\vrvfont_medium_45.bmf
+vrv_defaults_0143.bin|Runtime\Colours\Fonts\vrvfont_medium_50.bm2
+vrv_defaults_0144.bin|Runtime\Colours\Fonts\vrvfont_medium_50.bmf
+vrv_defaults_0145.bin|Runtime\Colours\Fonts\vrvfont_safe.bm2
+vrv_defaults_0146.bin|Runtime\Colours\Fonts\vrvfont_safe.bmf
+vrv_defaults_0147.bin|Runtime\Colours\Fonts\vrvfont_small_12.bm2
+vrv_defaults_0148.bin|Runtime\Colours\Fonts\vrvfont_small_12.bmf
+vrv_defaults_0149.bin|Runtime\Colours\Fonts\vrvfont_small_16.bm2
+vrv_defaults_0150.bin|Runtime\Colours\Fonts\vrvfont_small_16.bmf
+vrv_defaults_0151.bin|Runtime\Colours\Fonts\vrvfont_small_20.bm2
+vrv_defaults_0152.bin|Runtime\Colours\Fonts\vrvfont_small_20.bmf
+vrv_defaults_0153.bin|Runtime\Colours\Fonts\vrvfont_small_24.bm2
+vrv_defaults_0154.bin|Runtime\Colours\Fonts\vrvfont_small_24.bmf
+vrv_defaults_0155.bin|Runtime\Colours\Fonts\vrvfont_small_28.bm2
+vrv_defaults_0156.bin|Runtime\Colours\Fonts\vrvfont_small_28.bmf
+vrv_defaults_0157.bin|Runtime\Colours\Fonts\vrvfont_small_32.bm2
+vrv_defaults_0158.bin|Runtime\Colours\Fonts\vrvfont_small_32.bmf
+vrv_defaults_0159.bin|Runtime\Colours\Fonts\vrvfont_small_36.bm2
+vrv_defaults_0160.bin|Runtime\Colours\Fonts\vrvfont_small_36.bmf
+vrv_defaults_0161.bin|Runtime\Colours\Fonts\vrvfont_small_40.bm2
+vrv_defaults_0162.bin|Runtime\Colours\Fonts\vrvfont_small_40.bmf
+vrv_defaults_0163.bin|Runtime\Colours\Fonts\vrvfont_small_8.bm2
+vrv_defaults_0164.bin|Runtime\Colours\Fonts\vrvfont_small_8.bmf
+vrv_defaults_0165.bin|Runtime\Colours\Fonts\vrvfont_system_12.bm2
+vrv_defaults_0166.bin|Runtime\Colours\Fonts\vrvfont_system_12.bmf
+vrv_defaults_0167.bin|Runtime\Colours\Fonts\vrvfont_system_16.bm2
+vrv_defaults_0168.bin|Runtime\Colours\Fonts\vrvfont_system_16.bmf
+vrv_defaults_0169.bin|Runtime\Colours\Fonts\vrvfont_system_20.bm2
+vrv_defaults_0170.bin|Runtime\Colours\Fonts\vrvfont_system_20.bmf
+vrv_defaults_0171.bin|Runtime\Colours\Fonts\vrvfont_system_24.bm2
+vrv_defaults_0172.bin|Runtime\Colours\Fonts\vrvfont_system_24.bmf
+vrv_defaults_0173.bin|Runtime\Colours\Fonts\vrvfont_system_28.bm2
+vrv_defaults_0174.bin|Runtime\Colours\Fonts\vrvfont_system_28.bmf
+vrv_defaults_0175.bin|Runtime\Colours\Fonts\vrvfont_system_32.bm2
+vrv_defaults_0176.bin|Runtime\Colours\Fonts\vrvfont_system_32.bmf
+vrv_defaults_0177.bin|Runtime\Colours\Fonts\vrvfont_system_36.bm2
+vrv_defaults_0178.bin|Runtime\Colours\Fonts\vrvfont_system_36.bmf
+vrv_defaults_0179.bin|Runtime\Colours\Fonts\vrvfont_system_40.bm2
+vrv_defaults_0180.bin|Runtime\Colours\Fonts\vrvfont_system_40.bmf
+vrv_defaults_0181.bin|Runtime\Colours\Fonts\vrvfont_system_8.bm2
+vrv_defaults_0182.bin|Runtime\Colours\Fonts\vrvfont_system_8.bmf
+vrv_defaults_0183.bin|Runtime\Colours\Fonts\vrvfont_tiny_10.bm2
+vrv_defaults_0184.bin|Runtime\Colours\Fonts\vrvfont_tiny_10.bmf
+vrv_defaults_0185.bin|Runtime\Colours\Fonts\vrvfont_tiny_14.bm2
+vrv_defaults_0186.bin|Runtime\Colours\Fonts\vrvfont_tiny_14.bmf
+vrv_defaults_0187.bin|Runtime\Colours\Fonts\vrvfont_tiny_18.bm2
+vrv_defaults_0188.bin|Runtime\Colours\Fonts\vrvfont_tiny_18.bmf
+vrv_defaults_0189.bin|Runtime\Colours\Fonts\vrvfont_tiny_22.bm2
+vrv_defaults_0190.bin|Runtime\Colours\Fonts\vrvfont_tiny_22.bmf
+vrv_defaults_0191.bin|Runtime\Colours\Fonts\vrvfont_tiny_26.bm2
+vrv_defaults_0192.bin|Runtime\Colours\Fonts\vrvfont_tiny_26.bmf
+vrv_defaults_0193.bin|Runtime\Colours\Fonts\vrvfont_tiny_30.bm2
+vrv_defaults_0194.bin|Runtime\Colours\Fonts\vrvfont_tiny_30.bmf
+vrv_defaults_0195.bin|Runtime\Colours\Fonts\vrvfont_tiny_34.bm2
+vrv_defaults_0196.bin|Runtime\Colours\Fonts\vrvfont_tiny_34.bmf
+vrv_defaults_0197.bin|Runtime\Colours\Fonts\vrvfont_tiny_38.bm2
+vrv_defaults_0198.bin|Runtime\Colours\Fonts\vrvfont_tiny_38.bmf
+vrv_defaults_0199.bin|Runtime\Colours\Fonts\vrvfont_tiny_6.bm2
+vrv_defaults_0200.bin|Runtime\Colours\Fonts\vrvfont_tiny_6.bmf
+vrv_defaults_0201.bin|Runtime\Colours\vrv_shell_colors.cfg
+vrv_defaults_0202.bin|Runtime\vrv_colours.cfg
+vrv_defaults_0203.bin|UserPrefs
+vrv_defaults_0204.bin|VRV-betty.txt
+vrv_defaults_0205.bin|VRV-bz2.txt
+vrv_defaults_0206.bin|VRV-colour-slot1.txt
+vrv_defaults_0207.bin|VRV-crosshair.txt
+vrv_defaults_0208.bin|VRV-extras.txt
+vrv_defaults_0209.bin|VRV-fonts.txt
+vrv_defaults_0210.bin|VRV-hitmarkers.txt
+vrv_defaults_0211.bin|VRV-hud.txt
+vrv_defaults_0212.bin|VRV-hud-1.txt
+vrv_defaults_0213.bin|VRV-preferences.txt
+vrv_defaults_0214.bin|VRV-prefs.txt

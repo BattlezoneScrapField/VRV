@@ -259,7 +259,10 @@ foreach ($m in [regex]::Matches($head + $page.Substring($page.IndexOf('} // Page
 # The cards' pictures: vacuum34's own Workshop previews (New-ModPreviews.ps1),
 # a kept 256 x 256 PNG each, the item's DDS BC7 sRGB with every mip, and the
 # folder holds the cards' only.
-$pictures = @([regex]::Matches($page, 'Image\("vrv_preview_([a-z0-9_]+)\.dds", 0, 0, 256, 256\); ColorGroup\("GROUPICON"\);') | ForEach-Object { $_.Groups[1].Value })
+$pictures = @([regex]::Matches($page, 'Image\("vrv_preview_([a-z0-9_]+)\.dds", 0, 0, 256, 256\); ColorGroup\("VRVPICTURE"\);') | ForEach-Object { $_.Groups[1].Value })
+# T-802: white VRVPICTURE, defined before the cards; GROUPICON takes the HUD look.
+$defined = $page.IndexOf('DefineColorGroup("VRVPICTURE")')
+Assert ($defined -ge 0 -and $defined -lt $page.IndexOf('ColorGroup("VRVPICTURE")') -and -not $page.Contains('ColorGroup("GROUPICON")')) 'the page defines VRVPICTURE before its pictures and draws none in GROUPICON.'
 Assert ($pictures.Count -ge 14 -and @($pictures | Select-Object -Unique).Count -eq $pictures.Count) "every card has a picture of its own ($($pictures.Count))."
 $previews = Join-Path $repo 'mod\Data\Previews'
 Assert (@(Get-ChildItem -LiteralPath $previews -File).Count -eq $pictures.Count) 'mod\Data\Previews holds the cards'' pictures only.'

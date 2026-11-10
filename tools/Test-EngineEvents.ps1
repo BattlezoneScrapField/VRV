@@ -9,8 +9,8 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $apiPath=if($ApiSource) {(Resolve-Path -LiteralPath $ApiSource).Path} else {Join-Path $repo 'src/shared/EngineApi.cpp'}
     $source=[IO.File]::ReadAllText($apiPath)
-    $implementation=foreach($name in @('DamageEvent','UnpilotedDeathEvent','TurnBullet','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent','ReticleDrawEvent','Vrv185GetEntityOdf','Vrv185IFaceSetPosition','Vrv185GetReticleScreenPosition')) {
-        $match=[regex]::Match($source,'(?s)(?:void __cdecl|void|int|bool __fastcall|bool) '+$name+'\(.*?\n\}')
+    $implementation=foreach($name in @('DamageEvent','UnpilotedDeathEvent','TurnBullet','BulletEvent','PickupEvent','ChatTeamAt','ChatSenderTeam','ChatSendEvent','ChatReceiveEvent','BuildingCanSelect','PatchRecyclerCanSelect','RestoreRecyclerCanSelect','NavBeacon','ReticleEvent','ReticleDrawEvent','Vrv185GetEntityOdf','Vrv185IFaceSetPosition','Vrv185SetReticleDrawCallback','Vrv185GetReticleScreenPosition')) {
+        $match=[regex]::Match($source,'(?s)(?:void __cdecl|void|int|bool __fastcall|bool) '+$name+'\([^\r\n]*?\)\s*(?:\{[^\r\n]*\}|\{.*?\n\})')
         if(-not $match.Success) {throw "Production event observer missing: $name"}
         $match.Value
     }

@@ -85,3 +85,24 @@ Empty exploration points exclude a 300 m radius around the team's recycler
 and factory (reduced on small maps); actual enemies and resupply remain valid
 there. If a whole search circuit lies inside that area, other map lanes are
 tried. These changes retain the existing saved cohort and unit record layouts.
+
+Computer fights that stall (T-800, 10.11.2026). The SyncTrace of a Scion
+game showed Warriors and Sentries under the plan's Attack standing 15-18 s
+on flat ground with the target 380-1200 m away; one pair stood 62-80 m from
+the player's scavenger and never fired at it, and some turned in place. The
+same game logged no AI Jet launch at all, while ISDF games logged 28-128:
+Jet looked at the order's target only, and `Choose` refuses anything beyond
+220 m. Changes:
+
+- `AiDispatch::RestartStalledFight` (from `Unstick`): a craft under Attack or
+  Hunt that made no 15 m of progress for 8 s, is slower than 2 m/s and has
+  its target beyond 160 m takes a visible enemy within 200 m; after 15 s its
+  Attack is given again (priority 0). The plan's own start took 7.5-10.5 s in
+  that game, so a forming group is not split. Timing uses the saved anchors.
+  VRV.log `Stalled fight: ...` (first 96).
+- `aijet::Control`: when the order's target is beyond 220 m, the nearest
+  visible enemy within 150 m is the jump goal instead.
+- Audit: every 3000 checks of armed, eligible AI craft (world 0) VRV.log
+  writes `AI Jet audit: ... launched N; off, order without fight, no visible
+  enemy, target over 220 m, not a fight, airborne, terrain wall, no tactic,
+  flight refused`. In-game effect is UNVERIFIED until the next play log.

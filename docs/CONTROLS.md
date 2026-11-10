@@ -3,6 +3,16 @@
 These are VRV's additions to the stock game and VSR: tactical defense,
 field medics, pool jobs, reactive travel and automatic unit management.
 
+**Ctrl+. > Third person** configures **Shift+F2/F3** separately. The BZ1-style
+reticle follows the weapon ray to its surface hit, with a contrasting outline;
+hitmarkers follow the visible ring. **Unlock Y aim** lets the camera follow
+vertical aiming while keeping its horizontal bearing. **Rigid rear camera**
+keeps the view behind the craft and follows its pitch, yaw and roll, including
+hovering; nearby terrain and objects can shorten the camera distance. Both
+switches start off and save per view. Enabling both adds vertical look to the
+craft's camera basis. Aim distance controls the fallback when the ray hits
+nothing; it does not pull an actual surface hit closer.
+
 The editor's **Paths** tool adds a 3D overlay alongside the stock **Shift+F9**
 schematic view. **All paths / presets >>** lists every map path, including
 custom names, and all 27 standard presets on numbered pages. Select a path or

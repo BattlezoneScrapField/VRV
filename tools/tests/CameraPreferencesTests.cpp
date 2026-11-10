@@ -173,7 +173,30 @@ int main(int argc,char **argv){
         Check(box.x>=0&&box.y>=0&&box.x+box.w<=820&&box.y+box.h<vrv::hudtune::kHELP_Y,"live slider fits above reserved help area");
         sliderBoxes.push_back(box);
     }
-    Check(sliderBoxes.size()==18,"every numeric camera and radar row emits exactly one live slider");
+    Check(sliderBoxes.size()==22,"every numeric camera, radar and third-person row emits exactly one live slider");
+    Show(9);const int bobble=LineOf("third.f2.bobble"),range3=LineOf("third.f3.distance");
+    Press(s,bobble,1);
+    Check(vrv::thirdperson::views[0].bobble==1 && vrv::thirdperson::views[1].bobble==0,"actual UI edits camera bobble independently per third-person view");
+    const int yUnlock=LineOf("third.f2.yunlock"),rigid=LineOf("third.f3.rigid");
+    Press(s,yUnlock,1);Press(s,rigid,1);
+    Check(vrv::thirdperson::views[0].yUnlock==1 && !vrv::thirdperson::views[1].yUnlock &&
+        !vrv::thirdperson::views[0].rigid && vrv::thirdperson::views[1].rigid==1,
+        "actual UI applies vertical aim and rigid camera independently to each view");
+    const auto thirdSlider=SliderBox(kLINES[range3]);Click(thirdSlider.x+thirdSlider.w-3,thirdSlider.y+4,820,420);
+    Drag(false,0,0,820,420);
+    Check(vrv::thirdperson::views[1].distance==1000 && vrv::thirdperson::views[0].distance==150,"third-person range drag applies live without changing the other view");
+    Values thirdSaved;Check(Parse(Saved(),thirdSaved),"third-person settings serialize successfully");
+    vrv::thirdperson::SetValues({});vrv::thirdperson::SetValues(thirdSaved);
+    Check(vrv::thirdperson::views[0].bobble==1 && vrv::thirdperson::views[1].distance==1000,"saved third-person choices survive a fresh settings load");
+    Check(vrv::thirdperson::views[0].yUnlock==1 && !vrv::thirdperson::views[1].yUnlock &&
+        !vrv::thirdperson::views[0].rigid && vrv::thirdperson::views[1].rigid==1,
+        "both independent camera switches survive actual profile serialization and reload");
+    Reset(s,yUnlock);
+    Check(!vrv::thirdperson::views[0].yUnlock && vrv::thirdperson::views[1].rigid==1 && !s.mine.count("third.f2.yunlock"),
+        "row reset restores only its default-off vertical aim switch");
+    Reset(s,rigid);
+    Check(!vrv::thirdperson::views[1].rigid && !s.mine.count("third.f3.rigid"),"rigid camera row reset restores its own native default");
+    Show(6);
     auto apart=[](const vrv::hudtune::Box&a,const vrv::hudtune::Box&b){return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;};
     for(size_t i=0;i<sliderBoxes.size();++i){
         const auto buttons=Buttons(sliderBoxes[i].code);

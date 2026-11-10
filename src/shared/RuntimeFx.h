@@ -10,6 +10,42 @@
 #include <iterator>
 
 namespace vrv { namespace runtime {
+// Native Person physics owns movement, collision and prediction. Raise its
+// ground response rather than writing velocity from the DLL; keep every
+// race's speeds, airborne/Jet physics and jump heights intact.
+// Turning stays the race's own (T-804): the mouse sets a steer value that the
+// engine clamps to +-1 and multiplies by omegaSpinRun/omegaTurnRun, so the cap
+// is also the gain. Raising them to 12 made every mouse move 4-6x faster
+// (owner, 10.11.2026: "X sensitivity 10x, sniping impossible"), and a faster
+// alphaSteerRun took the last smoothing away. A higher turn cap needs the
+// mouse-to-steer gain lowered for pilots in the same step: EnginePilotSteer.h
+// now widens the native input transport without changing these ODF values.
+inline int ProjectPilotMotion(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<std::string(const std::string&)>& read) {
+    auto sources=originals;
+    for(const char* name:{"ispilo.odf","fspilo.odf","espilo.odf","cspilo.odf"})
+        if(!sources.count(name) && read) {auto text=read(name);if(!text.empty())sources.emplace(name,std::move(text));}
+    CompleteAiOriginals(sources,read?read:[](const std::string&){return std::string();});
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:sources)parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    struct Floor {const char* key;float value;};
+    const Floor floors[]={{"accelthrustrun",80},{"alphadamprun",30},{"alphatrackrun",80}};
+    int count=0;
+    for(const auto& file:sources) {
+        const auto name=Lower(file.first.substr(0,file.first.size()-4));
+        if(RootClass(parsed,name)!="person")continue;
+        const auto previous=projected.find(file.first);
+        auto lines=Lines(previous==projected.end()?file.second:previous->second);bool changed=false;
+        for(const auto& floor:floors) {
+            const auto text=InheritedIniValue(parsed,name,"personclass",floor.key);
+            const float current=static_cast<float>(atof(Unquote(text).c_str()));
+            if(std::isfinite(current) && current>=floor.value)continue;
+            Set(lines,"personclass",floor.key,std::to_string(static_cast<int>(floor.value)));changed=true;
+        }
+        if(changed){projected[file.first]=Join(lines);++count;}
+    }
+    return count;
+}
 inline int ProjectServicePods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected) {
     std::map<std::string,Ini> parsed;
     for(const auto& file:originals)parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
@@ -20,6 +56,9 @@ inline int ProjectServicePods(const std::map<std::string,std::string>& originals
         const auto current=projected.find(file.first);
         auto lines=Lines(current==projected.end()?file.second:current->second);
         Set(lines,"powerupclass","soundpickup","\"vrv_servicepod_pickup.wav\"");
+        // A stable alias for the bays' free pods, from this installed mod's
+        // actual service-pod definition rather than a race-specific guess.
+        if(!projected.count("vrv_free_servicepod.odf"))projected["vrv_free_servicepod.odf"]=Join(lines);
         projected[file.first]=Join(lines);++count;
     }
     return count;

@@ -1,1 +1,0 @@
-ConfigureFileSystem() { SetActiveStream("base"); DeleteStream("vrv_colours"); ConfigureStream("vrv_colours") { AddDirRecurse("@mydocsdir\Runtime\Colours"); AddStream("base"); } SetActiveStream("vrv_colours"); }

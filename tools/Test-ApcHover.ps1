@@ -28,7 +28,7 @@ try {
     if($start -lt 0 -or $end -lt 0) { throw 'Production APC orbit constants are missing.' }
     $impl=$ai.Substring($start,$end-$start+('kAPC_CIRCLE_GAP = 16.0f;').Length)+"`n"
     # Constants the controller reads that the orbit block does not carry.
-    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE')) {
+    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE','kREACT_RANGE','kSTALL_SPEED','kSTALL_REACH','kSTALL_RESTART_SECONDS')) {
         if($impl.Contains("float $name =")) { continue }
         $m=[regex]::Match($ai,'static const (float|int) '+$name+' = [^;]+;')
         if(-not $m.Success) { throw "Production APC constant is missing: $name" }
@@ -70,6 +70,7 @@ try {
     $impl+=Method $ai 'void AiDispatch::Escort('
     # A computer craft stuck on a slope (AiDispatch::Unstick).
     $impl+=Method $ai 'void AiDispatch::Unstick('
+    $impl+=Method $ai 'bool AiDispatch::RestartStalledFight('
     [IO.File]::WriteAllText((Join-Path $work 'apc_orbit.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once

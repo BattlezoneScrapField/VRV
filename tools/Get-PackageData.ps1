@@ -124,6 +124,7 @@ $relativePaths = @(
 	'Data/Sound/bzradar0.wav', 'Data/Sound/bzradar1.wav',
 	'Data/Sound/bzedit0.wav', 'Data/Sound/bzedit1.wav',
 	'Data/Sound/sjam01.wav', # Jammer/Excluder ambient loop: generated silence.
+	'Data/Sound/reject.wav', # the engine's "rejected" beep: generated silence (T-784/T-802).
 	# The jet's trail puffs, one a race, VRV's own (UnitOrders::JetTrail).
 	'Data/Effects/vrv_jet_isdf.odf',
 	'Data/Effects/vrv_jet_scion.odf',

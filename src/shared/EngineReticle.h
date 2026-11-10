@@ -24,4 +24,37 @@ struct ReticleAnchor {
     }
     bool Recent(ULONGLONG now) const {return valid && now>=at && now-at<=150;}
 };
+// Only presentation data crosses the native HUD and surface-reticle paths.
+// The renderer frame is diagnostic metadata; freshness is bounded by time and
+// the actual visual world's exact view mode, rather than a simulation turn.
+struct ReticlePresentation {
+    ReticleAnchor native,thirdPerson;
+    int nativeWorld=-1,nativeMode=-1,thirdWorld=-1,thirdMode=-1;
+    unsigned thirdFrame=0;
+    void (*callback)()=nullptr;
+};
+inline ReticlePresentation reticlePresentation;
+inline bool ReadReticleView(const unsigned char* image,int& world,int& mode) {
+    if(!image || !messages::Readable(image+0x45d730,sizeof(int))) return false;
+    world=*reinterpret_cast<const int*>(image+0x45d730);
+    if(world<0 || world>2 || !messages::Readable(image+0xa87b730+world*sizeof(int),sizeof(int))) return false;
+    mode=reinterpret_cast<const int*>(image+0xa87b730)[world];
+    return mode>=0;
+}
+inline void NotifyReticleFollower() {
+    if(reticlePresentation.callback) reticlePresentation.callback();
+}
+inline void PublishThirdPersonReticle(float x,float y,int world,int viewMode,unsigned frame,ULONGLONG now) {
+    auto& shown=reticlePresentation;
+    shown.native={};
+    shown.thirdWorld=world;shown.thirdMode=viewMode;shown.thirdFrame=frame;
+    shown.thirdPerson={x,y,now,world>=0 && world<=2 && (viewMode==1 || viewMode==2) &&
+        std::isfinite(x) && std::isfinite(y) && x>=0 && y>=0 && x<32768 && y<32768};
+    NotifyReticleFollower();
+}
+inline void InvalidateThirdPersonReticle() {
+    reticlePresentation.thirdPerson={};
+    NotifyReticleFollower();
+}
+inline void ResetReticlePresentation() {reticlePresentation={};}
 } }

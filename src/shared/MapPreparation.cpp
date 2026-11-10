@@ -4,6 +4,9 @@
 #include "EngineMessages.h"
 #include "EngineDyndataGuard.h"
 #include "MenuKeys.h"
+#include "LoadBar.h"
+#include "EngineParallelScrap.h"
+#include "EngineBuildFacing.h"
 #include "OldMenuKeys.h"
 #include "MapCompatibility.h"
 #include "Chillzone.h"
@@ -452,6 +455,23 @@ static void RemoveOldMenuKeys() {
         VrvLog("Menu keys: the old keys not taken out: %s",failure.what());
     }
 }
+// The load bar's colour (LoadBar.h): the game's blue through the player's HUD
+// colours, read at each load's start; 0 is the game's own. Called from the
+// engine's draw, so nothing leaves it but the colour.
+unsigned LoadBarColour() {
+    try {
+        const std::wstring folder=vrv::profile::Folder();
+        if(folder.empty()) return 0;
+        std::ifstream in(std::filesystem::path(folder)/L"VRV-prefs.txt",std::ios::binary);
+        if(!in) return 0;
+        vrv::gameprefs::Values prefs;
+        vrv::gameprefs::Parse(std::string(std::istreambuf_iterator<char>(in),{}),prefs);
+        const auto look=vrv::gameprefs::LookOf(prefs);
+        if(vrv::gameprefs::Plain(look)) return 0;
+        const auto colour=vrv::gameprefs::Apply(look,{0,63,127,255},true);
+        return 0xff000000u|(static_cast<unsigned>(colour.r)<<16)|(static_cast<unsigned>(colour.g)<<8)|static_cast<unsigned>(colour.b);
+    } catch(...) {return 0;}
+}
 void DLLAPI Setup() {
     using namespace vrv::runtime;
     // The startup mission runs before the first game: fill a profile that has
@@ -465,7 +485,11 @@ void DLLAPI Setup() {
      VrvLog("Control teardown guard: %s",vrv::dyndata::guard.Install(GetModuleHandleW(nullptr),log.c_str())?"active":"unavailable (engine signature or patch conflict)");
      // T-680: the keyboard in the menus, from before the first menu on.
      vrv::menukeys::Install(GetModuleHandleW(nullptr),log.c_str());
-     RemoveOldMenuKeys();}
+     RemoveOldMenuKeys();
+     // T-800: the load bar, from the first load after this one on.
+     VrvLog("Load bar: %s",vrv::loadbar::Install(GetModuleHandleW(nullptr),&LoadBarColour));
+     VrvLog("Parallel scrap green limit: %s",vrv::parallelscrap::InstallLimit(GetModuleHandleW(nullptr)));
+     VrvLog("Build preview facing: %s",vrv::buildfacing::Install(GetModuleHandleW(nullptr)));}
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}

@@ -20,7 +20,7 @@ try {
     $implementation+=$utils.Substring($start,$end-$start)+"`r`n"
     if(-not $text.Contains('void ObserveOrdnance(')) {$implementation+='void ObserveOrdnance(int,int,const char*) {}'+"`r`n"}
 
-    foreach($signature in @('bool PrepareStyle(', 'void Rebuild()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void StopSounds()', 'bool SoundPlayback(', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveShieldDamage(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
+    foreach($signature in @('bool SoundPlayback(', 'void WarmSounds()', 'bool PrepareStyle(', 'void Rebuild()', 'void WarmStyles()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void StopSounds()', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveShieldDamage(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
         $start=if($signature -eq 'void Rebuild()'){$text.LastIndexOf($signature)}else{$text.IndexOf($signature)}
         if($start -lt 0) {
             if($signature -eq 'void StopSounds()'){$implementation+='void StopSounds() {}'+"`r`n";continue}

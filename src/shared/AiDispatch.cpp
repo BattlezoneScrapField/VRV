@@ -137,6 +137,14 @@ static const int kLEADER_SECONDS = 2;
 // progress for this long on ground too steep to drive is stuck (Unstick).
 static const int kUNSTICK_SECONDS = 8;
 static const float kUNSTICK_DISTANCE = 15.0f;
+// A craft under Attack or Hunt that has stood that long on flat ground, slower
+// than kSTALL_SPEED, with its target beyond kSTALL_REACH, takes a visible enemy
+// within kREACT_RANGE; after kSTALL_RESTART_SECONDS its Attack is given again.
+// The plan's own start takes 7.5-10.5 s (Scion game 10.11.2026), so the
+// restart does not cut a group that is still forming up.
+static const float kSTALL_SPEED = 2.0f;
+static const float kSTALL_REACH = 160.0f;
+static const int kSTALL_RESTART_SECONDS = 15;
 // A lost commander is replaced (with its lieutenants) after this long.
 static const int kLEADER_RESPAWN_SECONDS = 120;
 // Units built in these first turns, before their team has a plan (the
@@ -2684,10 +2692,13 @@ void AiDispatch::Unstick(int u, int TPS)
 	const int command = GetCurrentCommand(h);
 	const bool moving = (command != CMD_NONE) && (command != CMD_STOP) && (command != CMD_DEPLOY) && (command != CMD_UNDEPLOY) &&
 		(command != CMD_BUILD);
-	// Waiting or fighting where it stands on driveable ground is no trouble.
+	// Waiting or fighting where it stands on driveable ground is no trouble,
+	// unless it is a fight that stalled far from its target.
 	if(!moving || IsFlatGround(pos.x, pos.z))
 	{
-		m_LeaderAnchorTurn[u] = m_TurnCounter;
+		const int seconds = (TPS > 0) ? (m_TurnCounter - m_LeaderAnchorTurn[u]) / TPS : 0;
+		if(!moving || !RestartStalledFight(u, pos, command, seconds))
+			m_LeaderAnchorTurn[u] = m_TurnCounter;
 		return;
 	}
 	m_LeaderAnchorTurn[u] = m_TurnCounter;
@@ -2698,6 +2709,61 @@ void AiDispatch::Unstick(int u, int TPS)
 	Goto(h,Vector(safe.x,safe.y,safe.z),0);
 	VrvLog("Unstick: team %d unit %d (command %d) leaves slope via checked ground (%.0f, %.0f); no free impulse",
 		m_UnitTeam[u],h,command,safe.x,safe.z);
+}
+
+// A fight that stalled (seen in play 10.11.2026, SyncTrace of a Scion game):
+// Warriors and Sentries under the plan's Attack stood 15-18 s on flat ground
+// with the target 380-1200 m away, one pair with the player's scavenger
+// 62-80 m off, and some turned in place. Called by Unstick() once a craft has
+// made no kUNSTICK_DISTANCE of progress for kUNSTICK_SECONDS. Returns true
+// while the stall is only being timed, so the anchor keeps its turn.
+bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int Seconds)
+{
+	if((Command != CMD_ATTACK) && (Command != CMD_HUNT))
+		return false;
+	const Handle h = m_Unit[u];
+	const Vector vel = GetVelocity(h);
+	if((vel.x * vel.x + vel.z * vel.z) > kSTALL_SPEED * kSTALL_SPEED)
+		return false;
+	const Handle who = GetCurrentWho(h);
+	const bool haveWho = (who != 0) && IsAround(who);
+	float whoDistance = -1.0f;
+	if(haveWho)
+	{
+		Vector at;
+		GetPosition(who, at);
+		const float dx = at.x - Pos.x, dz = at.z - Pos.z;
+		whoDistance = sqrtf(dx * dx + dz * dz);
+		if(whoDistance <= kSTALL_REACH)
+			return false; // fighting from where it stands
+	}
+	if(OwnedElsewhere(h))
+		return false;
+	const int team = m_UnitTeam[u];
+	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	const char *how = NULL;
+	Handle to = 0;
+	if((enemy != 0) && (enemy != who) && IsVisibleTo(enemy, team))
+	{
+		to = enemy;
+		how = "takes the enemy in reach";
+	}
+	else if((Command == CMD_ATTACK) && haveWho && (Seconds >= kSTALL_RESTART_SECONDS))
+	{
+		to = who;
+		how = "is given its Attack again";
+	}
+	if(to == 0)
+		return Seconds < kSTALL_RESTART_SECONDS;
+	Attack(h, to, 0);
+	static int logged = 0;
+	if(logged < 96)
+	{
+		++logged;
+		VrvLog("Stalled fight: team %d unit %d (command %d) stood %d s, target %d at %.0f m; %s (%d)",
+			team, h, Command, Seconds, who, whoDistance, how, to);
+	}
+	return false;
 }
 
 // Commander: attack an enemy within reach (switching to closer threats,

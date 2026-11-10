@@ -41,6 +41,7 @@ try {
         'static int CompareOrderPlace(', 'static int CompareScoutPlace(',
         'void UnitOrders::UpdateAutoTarget(', 'void UnitOrders::UpdateScoutPaint(')) {$targeting+=Method $orders $signature}
     [IO.File]::WriteAllText((Join-Path $work 'targeting_impl.inc'),$targeting,[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $work 'free_pods_impl.inc'),(Method $orders 'static bool IsClass(')+(Method $orders 'void UnitOrders::FreeServicePods('),[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once
 typedef int Handle;
@@ -48,7 +49,7 @@ enum { MAX_TEAMS=16 };
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
 struct Matrix {Vector right;float rightw;Vector up;float upw;Vector front;float frontw;Vector posit;float positw;};
 '@,[Text.Encoding]::ASCII)
-    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests')) {
+    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests','FreeServicePodsTests')) {
         $fixture=Join-Path $PSScriptRoot "tests/$name.cpp"
         $shared=Join-Path $repo 'src/shared'
         $exe=Join-Path $work "$name.exe"

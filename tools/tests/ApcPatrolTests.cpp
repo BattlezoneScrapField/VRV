@@ -1458,6 +1458,44 @@ int main()
 		steepX = 1.0e9f;recoverySlope=false;
 	}
 
+	// A fight that stalled on flat ground (Scion game 10.11.2026): Warriors under
+	// the plan's Attack stood 15-18 s with the target 380-1200 m away, one pair
+	// 62-80 m from the player's scavenger. AiDispatch::RestartStalledFight.
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, target = 9, scav = 11;
+		const int tps = 10;
+		objects[h].team = 6;objects[target].team = 1;objects[scav].team = 1;
+		objects[target].pos = Vector(400.0f, 0.0f, 0.0f);objects[scav].pos = Vector(70.0f, 0.0f, 0.0f);
+		classOf[h] = "CLASS_HOVER";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_ATTACK;whoOf[h] = target;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == target && deployCalls == 0 && d.m_LeaderAnchorTurn[0] == 0,
+			"a stalled fight without an enemy in reach is only timed at eight seconds (the plan's group may still form)");
+		d.m_TurnCounter = 15 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == target && cmdOf[h] == CMD_ATTACK && deployCalls == 1 && d.m_LeaderAnchorTurn[0] == 15 * tps,
+			"after fifteen seconds the plan's Attack is given again and the clock starts over");
+		nearestEnemy = scav;
+		d.m_TurnCounter = 23 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == target && deployCalls == 1, "an unseen enemy in reach is not taken");
+		visibleOf[scav] = true;
+		d.m_TurnCounter = 31 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == scav && deployCalls == 2, "a visible enemy in reach is taken after eight seconds");
+		whoOf[h] = target;objects[target].pos = Vector(120.0f, 0.0f, 0.0f);
+		d.m_TurnCounter = 50 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == target && deployCalls == 2 && d.m_LeaderAnchorTurn[0] == 50 * tps,
+			"a craft standing within reach of its target is fighting, not stalled");
+		objects[target].pos = Vector(400.0f, 0.0f, 0.0f);velocity[h] = Vector(4.0f, 0.0f, 0.0f);
+		d.m_TurnCounter = 70 * tps;d.Unstick(0, tps);
+		Check(whoOf[h] == target && deployCalls == 2, "a craft still moving is not stalled");
+		velocity[h] = Vector();cmdOf[h] = CMD_GO;
+		d.m_TurnCounter = 90 * tps;d.Unstick(0, tps);
+		Check(deployCalls == 2 && gotoHandles.empty(), "travel orders on flat ground are left alone");
+	}
+
 	{
 		Reset();AiDispatch direct;networkOn=true;perCraft=true;fixtureWorld=0;
 		AddRaider(direct,0,1,0,0);classOf[1]="CLASS_APC";cmdOf[1]=CMD_GO;

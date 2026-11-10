@@ -71,7 +71,7 @@ inline constexpr Feature Features[] = {
     {"laser", "Laser launcher asset integration", Scope::AssetBaseline, 0, "EngineLaserRocket.h/ibarmo.odf"},
     {"facing", "Automatic building facing", Scope::Deferred, 0, "T-569"},
     {"snipehop", "Complete native snipe-hop", Scope::Deferred, 0, "T-574"},
-    {"pilotfps", "Native pilot response adapter", Scope::Deferred, 0, "T-541"},
+    {"pilotfps", "Native pilot steering transport", Scope::Required, 0, "EnginePilotSteer.h"},
     {"radar", "Cockpit radar density and airborne line", Scope::Local, 0, "GamePrefs.h/EngineRadarGrid.h"},
     {"campod", "Camera pod view of allied players", Scope::Local, 0, "CamPodWatch.h"}
 };

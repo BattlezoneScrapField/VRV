@@ -44,7 +44,9 @@
 #include "SatelliteViewSettings.h"
 #include "CrosshairColour.h"
 #include "FontTool.h"
+#include "PictureGroup.h"
 #include "UiStyle.h"
+#include "ThirdPersonView.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -178,6 +180,18 @@ static const Line kLINES[] = {
 	{ "Max height m", "sat.maxheight", kNUMBER, kLIVE, 6, 1, 4, SET_RANGE, 50, 4096, 800 },
 	{ "Min zoom %", "sat.minzoom", kNUMBER, kLIVE, 6, 1, 5, SET_PERCENT, 25, 400, 50 },
 	{ "Max zoom %", "sat.maxzoom", kNUMBER, kLIVE, 6, 1, 6, SET_PERCENT, 25, 400, 400 },
+	{ "View bobble", "third.f2.bobble", kSWITCH, kLIVE, 9, 0, 0, SET_SWITCH, 0, 1, 0 },
+	{ "BZ1 aim", "third.f2.aim", kSWITCH, kLIVE, 9, 0, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Aim dist m", "third.f2.distance", kNUMBER, kLIVE, 9, 0, 2, SET_RANGE, 10, 1000, 150 },
+	{ "Laser hue", "third.f2.hue", kNUMBER, kLIVE, 9, 0, 3, SET_HUE, 0, 359, 120 },
+	{ "Y aim unlock", "third.f2.yunlock", kSWITCH, kLIVE, 9, 0, 4, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid camera", "third.f2.rigid", kSWITCH, kLIVE, 9, 0, 5, SET_SWITCH, 0, 1, 0 },
+	{ "View bobble", "third.f3.bobble", kSWITCH, kLIVE, 9, 1, 0, SET_SWITCH, 0, 1, 0 },
+	{ "BZ1 aim", "third.f3.aim", kSWITCH, kLIVE, 9, 1, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Aim dist m", "third.f3.distance", kNUMBER, kLIVE, 9, 1, 2, SET_RANGE, 10, 1000, 150 },
+	{ "Laser hue", "third.f3.hue", kNUMBER, kLIVE, 9, 1, 3, SET_HUE, 0, 359, 120 },
+	{ "Y aim unlock", "third.f3.yunlock", kSWITCH, kLIVE, 9, 1, 4, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid camera", "third.f3.rigid", kSWITCH, kLIVE, 9, 1, 5, SET_SWITCH, 0, 1, 0 },
 	// Page 5: the hitmarker (Hitmarker.h, T-551). Off by default; the marks
 	// are presentation only and stay off in a network game.
 	{ "Hitmarkers", vrv::hitmarker::kKEY_ENABLED, kSWITCH, kHIT, 5, 0, 0, SET_SWITCH, 0, 1, 0 },
@@ -255,8 +269,9 @@ static const int kTEAM_RGB[8][3] = {
 static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
 static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
+static inline bool IsThird(const Line &l) { return !strncmp(l.key,"third.",6); }
 static inline bool IsHit(const Line &l) { return l.target == kHIT; }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || !strncmp(l.key,"command.",8); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || !strncmp(l.key,"command.",8); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -319,7 +334,7 @@ static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 
 static inline int Pitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
-static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
+static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 || l.page == 8 || l.page == 9 ? 34 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -333,7 +348,7 @@ static inline int ValueWidth(const Line &l) { return LineX(l) + kLABEL_W + kVALU
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
 static const char *const kSLIDER_VAR = "vrv.prefs.slider";
-static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8) && l.kind == kNUMBER; }
+static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8 || l.page == 9) && l.kind == kNUMBER; }
 static inline Box SliderBox(const Line &l) {
 	return {LineX(l) + kBUTTON_X, LineY(l) + 18, Pitch(l) * kSETS[l.set].count - 2, 12, 0};
 }
@@ -1225,6 +1240,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Radar colours: lines apply live; full sprite and background apply after restarting the game.",
 		"Each layer keeps its own preset and Hue / Colorize, saturation and light. Drag sliders; release saves.",
 		"Previews show the selected colours; blips keep their team colours. HUD palette changes do not recolour the radar." },
+	{ "Shift+F2 and Shift+F3 have separate settings. View bobble Off removes camera turn smoothing; On keeps the native glide.",
+		"BZ1 aim marks the actual weapon hit surface. Aim distance sets the marker's range when the ray hits nothing.",
+		"Y aim unlock permits vertical native aim. Rigid camera follows craft pitch, yaw and roll from behind. Each view is saved separately." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1261,7 +1279,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"radar.lines.sat", "Radar line saturation. Zero is grey; 100% keeps the preset saturation in Hue mode."},
 	{"radar.lines.light", "Radar line brightness, from black at 0% to the preset at 100%. Team blips and other HUD parts stay unchanged."},
 	{"radar.sprite.style", "Choose the full radar sprite's original preset. Its separate tint applies on top, after a game restart."},
-	{"radar.sprite.mode", "Off preserves the preset. Hue rotates the full sprite's colours; Colorize selects one hue. Restart the game to apply."},
+	{"radar.sprite.mode", "Off keeps the preset. Hue rotates colours, so white/grey stays grey; Colorize paints one hue. Restart the game to apply."},
 	{"radar.sprite.hue", "Full sprite hue angle, 0 to 359 degrees. Its preview changes here; restart the game to apply to the radar."},
 	{"radar.sprite.sat", "Full sprite saturation. Zero is grey; 100% keeps the original saturation in Hue mode. Requires a game restart."},
 	{"radar.sprite.light", "Full sprite brightness, from black at 0% to the original at 100%. Requires a game restart."},
@@ -1337,6 +1355,18 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"sat.view", "Game keeps the native view. Top looks straight down; 45deg (default) is a diagonal side view; Own uses your view values."},
 	{"sat.pitch", "Camera angle below the horizon, in degrees. 90 looks straight down; 45 is an oblique side view. Editing selects Own."},
 	{"sat.yaw", "Camera heading in degrees. Zero keeps the normal north-facing view; 45 turns the map diagonally. Editing selects Own."},
+	{"third.f2.bobble", "Shift+F2 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F3."},
+	{"third.f3.bobble", "Shift+F3 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F2."},
+	{"third.f2.aim", "Shift+F2: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
+	{"third.f3.aim", "Shift+F3: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
+	{"third.f2.distance", "Shift+F2 marker range in metres when the aim ray hits nothing. Actual surface hits keep their true position."},
+	{"third.f3.distance", "Shift+F3 marker range in metres when the aim ray hits nothing. Actual surface hits keep their true position."},
+	{"third.f2.hue", "Shift+F2 ring and laser hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 purple."},
+	{"third.f3.hue", "Shift+F3 ring and laser hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 purple."},
+	{"third.f2.yunlock", "Shift+F2: allow vertical native aim while in third person. Horizontal aiming keeps the game's normal behavior. Default Off."},
+	{"third.f3.yunlock", "Shift+F3: allow vertical native aim while in third person. Horizontal aiming keeps the game's normal behavior. Default Off."},
+	{"third.f2.rigid", "Shift+F2: rigid camera follows the craft's pitch, yaw and roll from behind. Default Off keeps the normal camera."},
+	{"third.f3.rigid", "Shift+F3: rigid camera follows the craft's pitch, yaw and roll from behind. Default Off keeps the normal camera."},
 	{"sat.height", "Camera offset from the ground focus, in metres. Pitch affects vertical height. Editing selects Own."},
 	{"sat.fov", "Base field of view in degrees, before zoom. A lower value narrows the view; combine it with more height for a distant view."},
 	{"sat.zoom", "Initial zoom for Own and the view presets. 100% uses the base FOV; larger values narrow it. The wheel can change zoom."},
@@ -1520,6 +1550,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		}
 	}
 	out += "}\r\n" + PressCmd(0) + "\r\n";
+	// The previews' own white group (PictureGroup.h), before a control uses it.
+	out += ui::PictureGroupCfg();
 	char head[512];
 	snprintf(head, sizeof(head), "CreateControl(\"%s\", \"WINDOW\")\r\n{\r\n\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n\tPosition(0, 0);\r\n\tSize(%d, %d);\r\n\tBorderSize(10);\r\n\tBevelSize(5);\r\n"
 		"\tStyle(\"OUTLINE\");\r\n\tTitle(\"VRV settings\");\r\n\tTitleFont(\"MEDIUM\");\r\n", kWINDOW + 1, hudtune::kPANEL_W, hudtune::kPANEL_H);
@@ -1530,8 +1562,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -1593,8 +1625,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 			// Beside the Airborne line row, which ends at x 236.
 			out += StaticCfg("RadarLineTitle",124,248,128,12,"Line/grid preview",nullptr,"RIGHT");
 			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X+124,248,128,12,"Texture preview",nullptr,"RIGHT");
-			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
-			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",kCOLUMN_X+260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\"GROUPICON\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
+			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\""+std::string(ui::kPICTURE_GROUP)+"\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
+			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",kCOLUMN_X+260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\""+std::string(ui::kPICTURE_GROUP)+"\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
 		}
 		out += "\t}\r\n";
 	}
@@ -1631,7 +1663,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -1670,8 +1702,8 @@ static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // 73 wide on the menus' 80-unit grid).
 // Six pages: the five tabs after Back take 74 units each (73-wide frames), so
 // Reset starts after them.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar"};
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 55;
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd"};
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 56, kMENU_BOTTOM_W = 49;
 // The Damage page carries three sections (edge icons, reticle arrows, mask and
 // shared colour) down to row 14. Its notes and footer stand 32 units lower so
 // no row and no note share a pixel; every other page keeps the stock rows.
@@ -1679,7 +1711,7 @@ static inline int MenuNoteY(int page) { return page == 7 ? kMENU_NOTE_Y + 32 : k
 static inline int MenuBottomY(int page) { return page == 7 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1706,6 +1738,9 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Left: radar lines. Right: full sprite and background. Each has a separate preset, Hue / Colorize, saturation and light.",
 		"The next mission saves these settings: lines apply then; the full sprite and background need a game restart after that mission.",
 		"In play: Ctrl+. > HUD colours > Radar colours >>, with live sliders and previews. Team blips keep their own colours." },
+	{ "Left: Shift+F2. Right: Shift+F3. Each view saves bobble, surface aim, miss distance, hue, Y aim unlock and rigid camera.",
+		"Y aim unlock permits vertical native aim. Rigid camera follows craft pitch, yaw and roll from behind. Both default Off.",
+		"Actual surface hits keep their true position. Saved for the next mission. In play: Ctrl+. > 3rd person." },
 };
 
 // A variable's value for the file: six places whatever the value, so the
@@ -1849,7 +1884,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), MenuBottomY(page), kMENU_BOTTOM_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
 			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
 		}
-		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page), kMENU_BOTTOM_W, "Reset page", nullptr, 0, "Reset");
+		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page), kMENU_BOTTOM_W, "Reset", nullptr, 0, "Reset");
 		if(page==6) {
 			reset += " Cmd(\""+std::string(kMENU_VIEW_PICK)+" 0\");";
 			for(int i=0;i<kLINE_COUNT;++i) if(IsViewPose(kLINES[i].key))

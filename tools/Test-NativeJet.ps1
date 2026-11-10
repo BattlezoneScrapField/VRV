@@ -31,6 +31,21 @@ try {
     if($LASTEXITCODE) {throw 'Native MPI jet fixture did not compile.'}
     & $exe
     if($LASTEXITCODE) {throw 'Native MPI jet fixture failed.'}
+    $abilities=''
+    foreach($signature in @('static bool JetCraft(', 'static const Shield::Rules &ShieldRules(', 'Shield::State &UnitOrders::ShieldOf(', 'Shield::State &UnitOrders::VisualShieldOf(', 'float UnitOrders::ShieldDamage(')) {
+        $body=[regex]::Match($source,'(?s)'+[regex]::Escape($signature)+'.*?\n\}').Value
+        if(-not $body) {throw "Production pilot ability method missing: $signature"}
+        $abilities+=$body+"`n"
+    }
+    [IO.File]::WriteAllText((Join-Path $work 'pilot_abilities.inc'),$abilities,[Text.UTF8Encoding]::new($false))
+    $fixture=Join-Path $PSScriptRoot 'tests/PilotAbilitiesTests.cpp'
+    foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$shared`" /I`"$work`" /Fe:`"$exe`" /Fo:`"$work\pilot.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        & $env:ComSpec /d /c $runner
+        if($LASTEXITCODE) {throw 'Pilot ability fixture did not compile.'}
+        & $exe
+        if($LASTEXITCODE) {throw 'Pilot ability checks failed.'}
+    }
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-native-jet-*') {throw 'Unexpected native jet fixture cleanup path.'}
     Remove-Item -LiteralPath $work -Recurse -Force

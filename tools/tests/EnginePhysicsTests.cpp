@@ -13,6 +13,8 @@ static void Check(bool ok,const char* text) {++checks;if(!ok){std::fprintf(stder
 using Handle=int;
 enum ObjectInfoType {Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
 static bool fixturePlayer=true,alive=true,hoverCraft=true,realSpecial=false;
+static bool fixturePilot=false;
+static bool IsPerson(Handle) {return fixturePilot;}
 static bool deployed=false;
 struct VehicleControls {bool jump=false,special=false;};
 static VehicleControls fixtureControls;
@@ -390,7 +392,20 @@ int main()
     alive=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);alive=true;
     hoverCraft=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);hoverCraft=true;
     deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);deployed=false;
-    Check(impulses==before,"dead, pilot/non-hover and deployed actors cannot burn");
+    Check(impulses==before,"dead, unsupported non-hover and deployed actors cannot burn");
+    fixturePilot=true;fixtureJet=true;vrv::jet::physicsStates.Clear();
+    auto* front=reinterpret_cast<float*>(object+0x70);front[0]=3;front[1]=-9;front[2]=4;
+    velocity[0]=velocity[1]=velocity[2]=0;
+    for(int step=0;step<3;++step)reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(std::fabs(std::sqrt(velocity[0]*velocity[0]+velocity[2]*velocity[2])-velocity[1])<0.0001f && velocity[1]>0,
+        "native pilot Jet catapults at 45 degrees regardless of look pitch or hull up");
+    Check(std::fabs(velocity[0]/velocity[2]-0.75f)<0.0001f &&
+        std::fabs(std::sqrt(velocity[0]*velocity[0]+velocity[1]*velocity[1]+velocity[2]*velocity[2])-9.f)<0.0001f,
+        "pilot catapult preserves horizontal heading and the craft impulse magnitude");
+    JetBoost::State pilotState;
+    Check(vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,pilotState) &&
+        pilotState.burnLeft==450000 && pilotState.coolTotal==2500000,"pilot and craft share exact native burn/cooldown timing");
+    fixturePilot=false;
     Check(hook.Remove(),"restore all native physics and codec boundaries");
     Check(!std::memcmp(image+0x13d211,physicsEntry,sizeof(physicsEntry)) &&
         !std::memcmp(image+0x133833,listEntry,5) &&

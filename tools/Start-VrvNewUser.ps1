@@ -200,10 +200,13 @@ try {
 
     $arguments = @('/nointro')
     if ($Fast) { $arguments += '/fast' }
-    Start-Process -FilePath (Join-Path $GameDir 'battlezone2.exe') -ArgumentList $arguments -WorkingDirectory $GameDir
+    $game = Start-Process -FilePath (Join-Path $GameDir 'battlezone2.exe') -ArgumentList $arguments -WorkingDirectory $GameDir -PassThru
     $started = $true
     $deadline = (Get-Date).AddSeconds(120)
     while (-not (Get-Process -Name battlezone2 -ErrorAction SilentlyContinue)) {
+        if ($game.HasExited) {
+            throw "Battlezone exited before starting (exit code $($game.ExitCode)). Check $profilePath\VRV.log."
+        }
         if ((Get-Date) -gt $deadline) { throw 'Battlezone did not start within 120 seconds.' }
         Start-Sleep -Seconds 1
     }

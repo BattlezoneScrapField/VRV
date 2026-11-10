@@ -14,7 +14,8 @@
 #include <tuple>
 using namespace vrv::runtime;
 static int checks=0;
-static void Check(bool ok) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)); }
+static void CheckAt(bool ok,int line) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)+" at line "+std::to_string(line)); }
+#define Check(ok) CheckAt((ok),__LINE__)
 template<class F> void Reject(F action) { bool rejected=false; try { action(); } catch(const std::exception&) { rejected=true; } Check(rejected); }
 static std::string Read(const std::filesystem::path& p) {
     std::ifstream file(p,std::ios::binary); if(!file) throw std::runtime_error("missing fixture: "+p.string());
@@ -81,6 +82,7 @@ int main(int argc,char** argv) {
                 {"crate.odf","[GameObjectClass]\nclassLabel=\"repairkit\"\n[PowerUpClass]\nsoundPickup=\"crate.wav\"\n"}};
             std::map<std::string,std::string> pods={{"crate.odf",odfs.at("crate.odf")}};
             Check(ProjectServicePods(odfs,pods)==2);
+            Check(pods.count("vrv_free_servicepod.odf")==1 && Get(Lines(pods.at("vrv_free_servicepod.odf")),"gameobjectclass","classlabel")=="\"servicepod\"");
             Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
             Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundreject")=="\"reject.wav\"");
             Check(Get(Lines(pods.at("variant.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
@@ -582,6 +584,26 @@ int main(int argc,char** argv) {
             const auto fx=ProjectDeathFx([](const std::string& name){ return name=="xcarxpl.odf" ? std::string("[ExplosionClass]\nparticleTypes = 12\nkickVeloc = 3.0\n") : std::string(); });
             Check(fx.size()==1 && fx.count("xcarxpl.odf") && Get(Lines(fx.at("xcarxpl.odf")),"explosionclass","kickveloc")=="6.0");
         }
+        {
+            const std::map<std::string,std::string> pilots={
+                {"pilot.odf","[GameObjectClass]\nclassLabel=person\nmaxHealth=100\n[PersonClass]\nvelocStrafeRun=2\nvelocForwardRun=5\naccelThrustRun=20\nomegaTurnRun=2\nomegaSpinRun=3\nalphaSteerRun=15\nvelocJumpRun=5\naccelThrustFly=5\n"},
+                {"child.odf","[GameObjectClass]\nclassLabel=pilot\n[PersonClass]\naccelThrustRun=120\n"},
+                {"tank.odf","[GameObjectClass]\nclassLabel=wingman\n"}};
+            std::map<std::string,std::string> output;
+            Check(ProjectPilotMotion(pilots,output,{})==2 && output.count("tank.odf")==0);
+            const auto pilot=Lines(output.at("pilot.odf")),child=Lines(output.at("child.odf"));
+            Check(Get(pilot,"personclass","accelthrustrun")=="80");
+            // T-804: the turn cap is the mouse gain; the race's own turning stays.
+            Check(Get(pilot,"personclass","omegaturnrun")=="2" && Get(pilot,"personclass","omegaspinrun")=="3" &&
+                Get(pilot,"personclass","alphasteerrun")=="15" && Get(child,"personclass","omegaturnrun").empty() &&
+                Get(child,"personclass","alphasteerrun").empty());
+            Check(Get(child,"personclass","accelthrustrun")=="120");
+            Check(Get(pilot,"personclass","velocstraferun")=="2" && Get(pilot,"personclass","velocforwardrun")=="5" &&
+                Get(pilot,"personclass","velocjumprun")=="5" && Get(pilot,"personclass","accelthrustfly")=="5" && Get(pilot,"gameobjectclass","maxhealth")=="100");
+            std::map<std::string,std::string> native;
+            Check(ProjectPilotMotion({},native,[&](const std::string& name){return name=="ispilo.odf"?pilots.at("pilot.odf"):std::string();})==1);
+            Check(native.count("ispilo.odf")==1);
+        }
         // Weapon effects nearer BZ2 (WeaponFx.h, T-661): bigger flashes, trails
         // and hits, embers off craft and buildings, brighter lights.
         {
@@ -594,13 +616,13 @@ int main(int argc,char** argv) {
                 "[Render]\nrenderBase = \"draw_trail\"\nstartRadius = 0.02\nfinishRadius = 0.05\nsegmentTime = 0.05\n";
             const auto o=Lines(ProjectFile("mini_c.odf",ordnance,kTRAIL_ROLE));
             // Thin (0.065 m at its widest after the x1.3): grows to 0.4, no part under 0.1.
-            Check(Get(o,"render","startradius")=="0.16" && Get(o,"render","finishradius")=="0.4" && Get(o,"render","segmenttime")=="0.05");
+            Check(Get(o,"render","startradius")=="0.22" && Get(o,"render","finishradius")=="0.55" && Get(o,"render","segmenttime")=="0.05");
             // T-673: a fat part keeps the shot's shape; smoke and clear parts do not count.
             const auto fat=Lines(ProjectFile("fat.odf","[OrdnanceClass]\n[Core]\nrenderBase = \"draw_trail\"\nstartRadius = 0.05\n[Ball]\nrenderBase = \"draw_sprite\"\nstartRadius = 1.0\n",kTRAIL_ROLE));
             Check(Get(fat,"core","startradius")=="0.065" && Get(fat,"ball","startradius")=="1.3");
             const auto smoky=Lines(ProjectFile("smoky.odf","[OrdnanceClass]\n[Core]\nrenderBase = \"draw_tracer\"\nstartColor = \"120 127 230 250\"\nfinishColor = \"0 0 255 0\"\nstartRadius = 0.1\nfinishRadius = 0.1\n"
                 "[Smoke]\nrenderBase = \"draw_trail\"\ntextureBlend = \"srcalpha invsrcalpha modulatealpha\"\nstartColor = \"45 50 80 110\"\nstartRadius = 2.0\n[Clear]\nrenderBase = \"draw_trail\"\nstartColor = \"120 127 230 7\"\nstartRadius = 1.0\n",kTRAIL_ROLE));
-            Check(Get(smoky,"core","startradius")=="0.4" && Get(smoky,"core","finishradius")=="0.4");
+            Check(Get(smoky,"core","startradius")=="0.55" && Get(smoky,"core","finishradius")=="0.55");
             // Saturated: the pale minigun's colour, as BZ2's; dark smoke, clear parts, white and grey stay.
             Check(Get(smoky,"core","startcolor")=="\"70 82 255 250\"" && Get(smoky,"smoke","startcolor")=="\"45 50 80 110\"" && Get(smoky,"clear","startcolor")=="\"120 127 230 7\"");
             Check(Saturated("232 155 64 250")=="255 152 30 250" && Saturated("255 255 255 255")=="255 255 255 255" && Saturated("153 153 153 81")=="153 153 153 81" && Saturated("50 45 80 140")=="50 45 80 140" && Saturated("0 127 255")=="0 127 255");
@@ -662,9 +684,9 @@ int main(int argc,char** argv) {
             std::string full16=full+"particleClass16 = \"x.p\"\n";
             full16.replace(full16.find("particleTypes = 15"),18,"particleTypes = 16");
             Check(ProjectFile("xfull.odf",full16,kHIT_ROLE)==full16);
-            // Nothing drawn: the file as it is.
+            // An explicitly empty impact gains sparks; inherited lists stay untouched.
             const std::string bare="[ExplosionClass]\nparticleTypes = 0\n";
-            Check(ProjectFile("xbare.odf",bare,kIMPACT_ROLE)==bare);
+            Check(Get(Lines(ProjectFile("xbare.odf",bare,kIMPACT_ROLE)),"explosionclass","particletypes")=="2");
             // The whole set: the weapon's ordnance and explosions found through it,
             // a name already projected left alone, files that change nothing left out.
             std::map<std::string,std::string> fxOriginals{{"gmini_c.odf",weapon},{"ivtank.odf","[GameObjectClass]\nclassLabel = \"wingman\"\n"},
@@ -675,7 +697,7 @@ int main(int argc,char** argv) {
                 return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); });
             Check(fxCount==3 && projectedFx.size()==4 && projectedFx.at("xhitgnd.odf")=="kept" && !projectedFx.count("ivtank.odf"));
             Check(Get(Lines(projectedFx.at("xhitcar.odf")),"explosionclass","particleclass4")=="\"xhitcar.vrvspark\"" &&
-                Get(Lines(projectedFx.at("mini_c.odf")),"render","startradius")=="0.16" && Get(Lines(projectedFx.at("gmini_c.odf")),"flash","startradius")=="2.8");
+                Get(Lines(projectedFx.at("mini_c.odf")),"render","startradius")=="0.22" && Get(Lines(projectedFx.at("gmini_c.odf")),"flash","startradius")=="2.8");
             Check(std::count(asked.begin(),asked.end(),std::string("xhitcar.odf"))==1);
             // T-673: over a file BZ2 Effects drew: sparks on its hit, a thin shot of BZ2's grown, not
             // saturated; a file projected by anything else stays (the "kept" above).
@@ -684,7 +706,19 @@ int main(int argc,char** argv) {
             ProjectWeaponFx(fxOriginals,bz2Projected,[&](const std::string& name){ return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); });
             const auto overHit=Lines(bz2Projected.at("xhitcar.odf")),overShot=Lines(bz2Projected.at("mini_c.odf"));
             Check(Get(overHit,"explosionclass","particleclass4")=="\"xhitcar.vrvweld\"" && Get(overHit,"explosionclass","particletypes")=="5" && Get(overHit,"vrvspark","renderbase").empty() && Get(overHit,"core","finishradius")=="0.5");
-            Check(Get(overShot,"render","startradius")=="0.4" && Get(overShot,"render","startcolor")=="\"120 127 230 255\"" && bz2Projected.at("mini_c.odf").find(kBZ2_MARK)==0);
+            Check(Get(overShot,"render","startradius")=="0.55" && Get(overShot,"render","startcolor")=="\"120 127 230 255\"" && bz2Projected.at("mini_c.odf").find(kBZ2_MARK)==0);
+            const auto emptyHit=Lines(ProjectFile("emptyhit.odf","[ExplosionClass]\nclassLabel=explosion\nparticleTypes=0\ndamageRadius=0\n",kIMPACT_ROLE));
+            Check(Get(emptyHit,"explosionclass","particletypes")=="2" && Get(emptyHit,"vrvweld","simulatebase")=="\"sim_ember\"");
+            const std::string plasma="[OrdnanceClass]\nrenderName=\"plasma_a.flame\"\nshotSpeed=80\ndamageValue(N)=700\n[Flame]\nrenderBase=draw_twirl_trail\nstartRadius=0.5\n";
+            const auto plasmaOut=ProjectFile("plasma_a.odf",plasma,kTRAIL_ROLE);const auto plasmaLines=Lines(plasmaOut);
+            Check(Get(plasmaLines,"vrvplasma","rendername1")=="\"plasma_a.flame\"" && Get(plasmaLines,"vrvplasmacore","startradius")=="0.2" && Get(plasmaLines,"vrvplasmaglow","startradius")=="0.75");
+            Check(Get(plasmaLines,"ordnanceclass","shotspeed")=="80");
+            Check(plasmaOut.find("damageValue(N)=700")!=std::string::npos);
+            Check(ProjectFile("plasma_a.odf",plasmaOut,kTRAIL_ROLE)==plasmaOut);
+            std::map<std::string,std::string> inheritedFx;
+            const std::map<std::string,std::string> inheritedOriginals={{"shot.odf","[OrdnanceClass]\nxplVehicle=child\n"},{"child.odf","[ExplosionClass]\nclassLabel=parent\n"},{"parent.odf",hit}};
+            ProjectWeaponFx(inheritedOriginals,inheritedFx,[](const std::string&){return std::string();});
+            Check(inheritedFx.count("parent.odf")==1 && Get(Lines(inheritedFx.at("parent.odf")),"vrvweld","simulatebase")=="\"sim_ember\"");
             // All or nothing: a file it cannot read leaves Projected as it was.
             std::map<std::string,std::string> untouched{{"xhitgnd.odf","kept"}};
             bool threw=false;

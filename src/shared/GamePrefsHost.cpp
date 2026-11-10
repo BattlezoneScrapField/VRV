@@ -340,6 +340,7 @@ int AdoptMenu(State &s)
 		{
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
+			else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
 			else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		}
 		else if(l.target == kTEAMS) teams = true;
@@ -509,6 +510,7 @@ void Slide(State &s, float x, bool force)
 	const Values before = s.mine;
 	Put(s,s.slider,value);
 	if(l.target == kRADAR) ApplyRadarColours(s,false);
+	else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
 	else ViewEdited(s,l.key);
 	s.sliderDirty = s.sliderDirty || before != s.mine;
 }
@@ -756,6 +758,7 @@ void Press(State &s, int line, int button)
 		if(IsWave(l)) ApplyWave(s);
 		else if(IsViewRamp(l)) ApplyViewRamp(s);
 		else if(IsSat(l)) ViewEdited(s,l.key);
+		else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
 		else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
@@ -839,6 +842,7 @@ void Reset(State &s, int only)
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
 	if(radar) {ApplyRadarColours(s,true); Remake(s);}
+	vrv::thirdperson::SetValues(s.mine);
 	if(grid) {ApplyGridDensity(s);Remake(s);}
 	if(hit) ApplyHitmarkers(s);
     if(damage) ApplyDamage(s);
@@ -969,6 +973,7 @@ void Restore()
 	ApplyWave(s);
 	ApplyViewRamp(s);
 	ApplyHitmarkers(s);
+	vrv::thirdperson::SetValues(s.mine);
     ApplyDamage(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
 	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))

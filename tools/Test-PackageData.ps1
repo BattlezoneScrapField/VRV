@@ -41,6 +41,11 @@ try {
 	}
 	$owned = @(& (Join-Path $repo 'tools/Get-PackageData.ps1'))
 	Assert (@($owned.Relative) -contains 'Data/Config/vrv_killfeed_icons.txt') 'Killfeed native icon registry missing from reviewed package inventory.'
+	# VRV's own sound replacements (T-802: the silent reject.wav sat in
+	# mod/Data/Sound but not in the inventory, so the game kept the stock one).
+	foreach ($wav in Get-ChildItem -LiteralPath (Join-Path $repo 'mod/Data/Sound') -File -Filter '*.wav') {
+		Assert (@($owned.Relative) -contains "Data/Sound/$($wav.Name)") "mod/Data/Sound/$($wav.Name) is missing from the reviewed package inventory (tools/Get-PackageData.ps1)."
+	}
 	foreach ($entry in $owned) {
 		$destination = Join-Path $work ('mod/' + $entry.Relative)
 		New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null

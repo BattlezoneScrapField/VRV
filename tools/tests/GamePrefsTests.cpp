@@ -107,7 +107,16 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 136, "136 lines include the local command-menu switch and all original settings");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 148, "148 lines include both third-person aim-unlock and rigid-camera switches");
+	for(int view=0;view<2;++view) {
+		const std::string prefix=view?"third.f3.":"third.f2.";
+		for(const char* suffix:{"yunlock","rigid"}) {
+			const int setting=LineOf((prefix+suffix).c_str());
+			Check(setting>=0 && kLINES[setting].kind==kSWITCH && kLINES[setting].page==9 &&
+				kLINES[setting].column==view && kLINES[setting].row==(!strcmp(suffix,"yunlock")?4:5) &&
+				kLINES[setting].game==0 && IsVrvLive(kLINES[setting]),"each third-person view offers independent live default-off aim and camera switches");
+		}
+	}
 	{
 		Values radar;uint8_t red,green,blue;
 		const int grid=LineOf("radar.grid.density");
@@ -136,6 +145,14 @@ int main(int argc, char **argv)
 		const auto preview=PanelCfg("vrv_radar_lines_probe.dds","vrv_radar_sprite_probe.dds");
 		Check(preview.find("Image(\"vrv_radar_lines_probe.dds\",0,0,96,80);")!=std::string::npos&&
 			preview.find("Image(\"vrv_radar_sprite_probe.dds\",0,0,512,512);")!=std::string::npos,"native radar previews use their actual generated DDS dimensions");
+		// T-802: the previews must not take the player's HUD look (GROUPICON is
+		// tinted with it): their own white group, defined before its first use.
+		const size_t defined=preview.find("DefineColorGroup(\"VRVPICTURE\")"),spriteUse=preview.find("ColorGroup(\"VRVPICTURE\"); Image(\"vrv_radar_sprite_probe.dds\"");
+		Check(defined!=std::string::npos&&spriteUse!=std::string::npos&&defined<spriteUse&&
+			preview.find("ColorGroup(\"VRVPICTURE\"); Image(\"vrv_radar_lines_probe.dds\"")!=std::string::npos&&
+			preview.find("ColorGroup(\"GROUPICON\"); Image(\"vrv_radar")==std::string::npos,"radar previews draw in the white VRVPICTURE group, not the themed GROUPICON");
+		Check(vrv::ui::PictureGroupCfg().find("Background(3, 255, 255, 255, 255);")!=std::string::npos&&
+			vrv::ui::PictureGroupCfg().find("Gradient(0, 255, 255, 255, 255);")!=std::string::npos,"VRVPICTURE is white in every state");
 	}
 	// The Damage page holds three independent layers: edge icons (left),
 	// reticle arrows (right), mask (left) and the shared colour (right).
@@ -355,6 +372,32 @@ int main(int argc, char **argv)
 		Look extreme=PresetLook(5,LookOf(Values()));extreme.hue=sampleHue;extreme.saturation=110;extreme.brightness=brightness;
 		Groups samples;ParseGroups(SwatchGroups(groups,extreme,extreme),samples);
 		for(const auto& sample:samples)Check(Contrast(Find(samples,sample.first.c_str(),0,0),Find(samples,sample.first.c_str(),1,0))>=4.5,"preview labels survive extreme palette fills without recolouring gauge bars");
+	}
+	// T-795: the owner's own values (screenshot 03-04-37: One hue 40,
+	// Saturation 110, Brightness 200, RGB 100, every part on). Before 0.4.0
+	// the After preview lost "Hull 100" in its gauge box. Every preview label
+	// and every guarded HUD text group keeps 4.5:1 on both fill ends.
+	{
+		Look owner=PresetLook(0,parts);owner.mode=1;owner.hue=40;owner.saturation=110;owner.brightness=200;owner.red=owner.green=owner.blue=100;
+		for(bool& part:owner.parts)part=true;
+		Groups samples;ParseGroups(SwatchGroups(groups,owner,owner),samples);
+		int labels=0;
+		for(const auto& sample:samples)for(int kind:{1,2}){
+			const Rgba fill=Find(samples,sample.first.c_str(),kind,0);if(!fill.a)continue;++labels;
+			Check(Contrast(Find(samples,sample.first.c_str(),0,0),fill)>=4.5,"T-795: the owner's values keep every preview label readable");
+		}
+		const std::string ownBlock=ColourBlock(groups,owner);
+		Groups hud;ParseGroups(ownBlock.substr(ownBlock.find("ConfigureInterface")),hud);
+		int texts=0;
+		for(const char* name:{"COMMANDTEXT","GROUPBACK","LANCOLOR","BRIGHTMAGENTA","MAGENTA","DEFAULT"}){
+			const auto g=hud.find(name);if(g==hud.end())continue;
+			for(const Colour& ink:g->second)if(ink.kind==0){
+				const Rgba bg=Find(hud,name,1,ink.state),grad=Find(hud,name,2,ink.state);
+				if(!bg.a||!grad.a)continue;++texts;
+				Check(Contrast(ink.c,bg)>=4.5&&Contrast(ink.c,grad)>=4.5,"T-795: HUD text keeps contrast at the owner's values");
+			}
+		}
+		Check(labels>=kPARTS&&texts>0,"T-795: the owner's previews and HUD text groups were all checked");
 	}
 	Check(std::string(kCOLOUR_STREAM).find("AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\"); AddStream(\"base\"); } SetActiveStream(\"vrv_colours\");") != std::string::npos,
 		"the colour stream lies over the game's");

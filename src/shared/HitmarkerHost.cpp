@@ -66,6 +66,9 @@ struct State
 	float scale = 2.0f;
 	int reticleHalf = 16;
 	int renderedSide = 0; // logical control size; editor samples may shrink to fit
+	struct CachedStyle { Style style; int side; std::string root; };
+	std::vector<CachedStyle> styleCache;
+	size_t styleBytes=0;
 	bool soundMissing[kKIND_COUNT] = {};
     int soundNotes[kKIND_COUNT]={};
 	std::vector<audio::Clip> localSounds;audio::Pools soundPools;
@@ -165,7 +168,7 @@ void StopSounds()
 	for(const auto handle:S().soundHandles)if(handle)StopAudio(handle);
 	S().soundHandles.clear();
 }
-bool SoundPlayback(Kind which,const std::string&source,int rate,std::string&file,float&playRate)
+bool SoundPlayback(Kind which,const std::string&source,int rate,std::string&file,float&playRate,int variant=-1)
 {
 	State&s=S();file=source;playRate=static_cast<float>(rate);
 	const auto&variation=s.settings.soundSettings.voice[static_cast<int>(which)];
@@ -174,7 +177,7 @@ bool SoundPlayback(Kind which,const std::string&source,int rate,std::string&file
 	for(const auto&f:sound::Fields)key+=':'+std::to_string(sound::Value(variation,f.key));
 	// Eight independently sampled variants per clip/configuration, reused
 	// during the mission. This avoids generating a WAV on every rapid hit.
-	key+=':'+std::to_string(std::uniform_int_distribution<int>(0,7)(s.soundPools.random));
+	key+=':'+std::to_string(variant<0?std::uniform_int_distribution<int>(0,7)(s.soundPools.random):variant%8);
 	auto found=s.soundVariants.find(key);
 	if(found==s.soundVariants.end()) {
 		if(s.soundVariants.size()>=2048 || s.soundBytes>=64*1024*1024)return false;
@@ -192,6 +195,22 @@ bool SoundPlayback(Kind which,const std::string&source,int rate,std::string&file
 		VrvLog("Hitmarker sound variant: %s -> %s, pitch %d%% length %d%% cutoff %d ms",source.c_str(),mounted.c_str(),pick.pitch,pick.stretch,pick.cutoff);
 	}
 	file=found->second.name;playRate=found->second.rate;return true;
+}
+
+void WarmSounds()
+{
+	State& s=S();if(!s.settings.sounds || s.settings.volume<=0)return;
+	for(int k=0;k<kKIND_COUNT;++k) {
+		if(!sound::Active(s.settings.soundSettings.voice[k]))continue;
+		const Kind kind=static_cast<Kind>(k);
+		const auto group=s.soundPools.groups.find(SoundId(kind));
+		const auto sources=group==s.soundPools.groups.end()?std::vector<std::string>{SoundFile(kind)}:group->second;
+		for(const auto& source:sources)if(DoesFileExist(source.c_str()))
+			for(int variant=0;variant<8;++variant) {
+				std::string file;float rate=0;
+				if(!SoundPlayback(kind,source,44100,file,rate,variant))break;
+			}
+	}
 }
 
 void Play(Kind Which)
@@ -399,7 +418,16 @@ void Rebuild()
 	const std::string root = "VrvHitmark" + std::to_string(s.generation + 1), cfg = "vrv_hitmark" + std::to_string(s.generation + 1) + ".cfg";
 	const int natural=BoxSideUnits(WithStyle(s.settings,s.presented),s.reticleHalf,s.scale);
 	const int side=s.previewPinned?(std::min)(natural,180):natural;
+	for(const auto& cached:s.styleCache) if(cached.side==side && SameStyle(cached.style,s.presented)) {
+		Hide();IFace_Deactivate(s.root.c_str());
+		s.root=cached.root;s.rendered=cached.style;s.renderedSide=side;
+		s.ready=s.renderedValid=true;HideFrames();return;
+	}
 	const auto files = Files(WithStyle(s.settings,s.presented), s.scale, s.reticleHalf, root, cfg,side);
+	size_t bytes=0;for(const auto& file:files)bytes+=file.second.size();
+	if(s.styleCache.size()>=256 || bytes>256U*1024U*1024U-s.styleBytes) {
+		s.stale=true;VrvLog("Hitmarker: style cache limit reached; keeping existing controls");return;
+	}
 	if(!MountHitmarkerFiles(files, cfg, s.generation + 1))
 	{
 		VrvLog("Hitmarker: the files stay as they were (the runtime stream could not be mounted)");
@@ -413,10 +441,27 @@ void Rebuild()
 	s.ready = true;
 	s.rendered=s.presented;s.renderedValid=true;
 	s.renderedSide=side;
+	s.styleCache.push_back({s.presented,side,s.root});s.styleBytes+=bytes;
 	HideFrames();
 	Hide();
 	s.shown.clear();
 	VrvLog("Hitmarker: the files made again, %s (reticle %d units, HUD scale %.2f)", cfg.c_str(), s.reticleHalf * 2, s.scale);
+}
+
+// Prepare configured weapon graphics while loading or editing the UI. A gun
+// and delayed rocket alternating in combat only select their existing roots.
+void WarmStyles()
+{
+	State& s=S();if(!s.started || !s.settings.enabled)return;
+	WarmSounds();
+	const Style previous=s.presented;const bool pinned=s.previewPinned;
+	s.previewPinned=false;
+	PrepareStyle(s.settings);
+	for(const auto& category:s.settings.profiles.categories)
+		if(category.custom)PrepareStyle(category.style);
+	for(const auto& weapon:s.settings.profiles.weapons)
+		if(weapon.second.custom)PrepareStyle(weapon.second.style);
+	s.previewPinned=pinned;PrepareStyle(previous);Hide();
 }
 
 } // namespace
@@ -500,7 +545,7 @@ void SetSettings(const Settings &SettingsIn)
 	const bool files = !Same(next,s.settings);
 	s.settings = next;
 	s.offLogged = false;
-	if(files && s.started) {ResetEvidence();s.presented=next;s.stale=true;}
+	if(files && s.started) {ResetEvidence();s.presented=next;s.stale=true;WarmStyles();}
 	if(!next.enabled || filters) ResetEvidence();
 }
 
@@ -588,7 +633,7 @@ void Update()
 	if(!s.started || (GetCurWorld() != 0)) return;
 	EditorUpdate();
 	if(IFace_GetInteger("options.entered") != 0) { Hide(); return; }
-	if(s.stale) Rebuild();
+	if(s.stale) {if(s.settings.enabled && !s.previewing)WarmStyles();else Rebuild();}
 	if(s.started) Show();
 }
 

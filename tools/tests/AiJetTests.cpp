@@ -12,7 +12,8 @@ struct Vector {float x=0,y=0,z=0;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y)
 struct Matrix {Vector posit,up{0,1,0};};
 enum {CMD_NONE,CMD_GO,CMD_ATTACK,CMD_FOLLOW,CMD_HUNT,CMD_STOP,CMD_DEFEND,CMD_PATROL,CMD_FORMATION};
 static Matrix fixturePose;
-static Vector fixtureSpeed,fixtureOmega,targetPosition{60,35,0};
+static Vector fixtureSpeed,fixtureOmega,targetPosition{60,35,0},nearPosition{60,35,0};
+static int fixtureNearest=2; // handle 4: a separate enemy near the craft
 static int fixtureCommand=CMD_ATTACK,omegaWrites=0,fixtureTerrain=0;
 static bool fixtureVisible=true,fixtureFriendly=false;
 static const char* fixtureClass="CLASS_WINGMAN";
@@ -37,14 +38,14 @@ static bool IsBuilding(Handle) {return false;}
 static bool IsCraftOrPerson(Handle) {return true;}
 static int GetCurrentCommand(Handle) {return fixtureCommand;}
 static void GetPosition(Handle,Matrix& out) {out=fixturePose;}
-static Vector GetPosition(Handle) {return targetPosition;}
+static Vector GetPosition(Handle h) {return h==4?nearPosition:targetPosition;}
 static Vector GetVelocity(Handle h) {return h==1?fixtureSpeed:Vector();}
 static Vector GetOmega(Handle) {return fixtureOmega;}
 static void SetOmega(Handle,Vector v) {fixtureOmega=v;++omegaWrites;}
 static int GetTeamNum(Handle h) {return h==1?1:2;}
 static Handle GetTarget(Handle) {return 2;}
 static Handle GetCurrentWho(Handle) {return 0;}
-static Handle GetNearestEnemy(Handle,bool,bool,float) {return 2;}
+static Handle GetNearestEnemy(Handle,bool,bool,float) {return fixtureNearest;}
 static bool IsAround(Handle h) {return h!=0;}
 static bool IsAlive2(Handle h) {return h!=0;}
 static bool IsPlayer(Handle) {return false;}
@@ -137,6 +138,18 @@ int main() {
     fixtureCommand=CMD_STOP;Check(!aijet::Control(1,100,state,rules,true,50000),"Hold/Stop never becomes an automatic attack run");fixtureCommand=CMD_ATTACK;
     fixtureVisible=false;Check(!aijet::Control(1,100,state,rules,true,50000),"AI does not fly towards an unseen enemy");fixtureVisible=true;
     fixtureFriendly=true;Check(!aijet::Control(1,100,state,rules,true,50000),"an allied target cannot trigger a counterattack");fixtureFriendly=false;
+    // Scion game 10.11.2026: plan targets 380-1200 m away, not one launch.
+    targetPosition={600,35,0};
+    Check(!aijet::Control(1,100,state,rules,true,50000),"a plan target across the map alone is no reason to jump");
+    Check(aijet::auditCounts[aijet::Far]>0,"the audit names a target beyond 220 m");
+    fixtureNearest=4;
+    Check(aijet::Control(1,100,state,rules,true,50000),"a visible elevated enemy in reach replaces the plan target across the map");
+    fixtureVisible=false;
+    Check(!aijet::Control(1,100,state,rules,true,50000),"an unseen near enemy does not replace it");fixtureVisible=true;
+    Check(aijet::auditCounts[aijet::AuditBlind]>0,"the audit names a fight without a visible enemy");
+    fixtureNearest=2;targetPosition={60,35,0};
+    Check(aijet::auditCounts[aijet::Launched]>0 && aijet::auditCounts[aijet::AuditOff]>0 && aijet::auditCounts[aijet::AuditOrder]>0,
+        "the audit counts launches, AI Jet Off and orders without a fight");
     state.burnLeft=100000;state.burnTotal=600000;state.burnUsed=500000;
     Check(aijet::Control(1,100,state,rules,true,50000) && omegaWrites==1,"active burn uses physical angular velocity");
     jet::physicsStates.Restore(100,1,state);jet::physicsStates.Tilt(100,1,{0.2f,0,-0.1f});

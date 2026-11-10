@@ -13,6 +13,7 @@
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
 #include "Extras.h"
+#include "PictureGroup.h"
 #include "ProfilePath.h"
 #include "WorkshopBootstrap.h"
 #include "RuntimeSession.h"
@@ -496,16 +497,17 @@ bool ShowPreview(int pack, int size)
 	const Spot cursor = CursorSpot(w, h, s.previewCursorSide);
 	char text[1536], line[384] = "";
 	if(s.previewCursor)
-		snprintf(line, sizeof(line), "\tCreateControl(\"Cursor\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n",
+		snprintf(line, sizeof(line), "\tCreateControl(\"Cursor\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"VRVPICTURE\"); }\n",
 			cursor.x, cursor.y, cursor.units, cursor.units, PreviewCursorName().c_str(), cursor.texels, cursor.texels);
 	snprintf(text, sizeof(text),
 		"CreateControl(\"%s\", \"WINDOW\") { Geometry(\"HCENTRE\", \"VCENTRE\"); Position(%d, %d); Size(%d, %d); Style(\"TRANSPARENT\", \"INERT\");\n"
-		"\tCreateControl(\"Now\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n"
-		"\tCreateControl(\"After\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"GROUPICON\"); }\n%s}\n",
+		"\tCreateControl(\"Now\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"VRVPICTURE\"); }\n"
+		"\tCreateControl(\"After\", \"STATIC\") { Position(%d, %d); Size(%d, %d); Image(\"%s\", 0, 0, %d, %d); ColorGroup(\"VRVPICTURE\"); }\n%s}\n",
 		kPREVIEW_WINDOW, kBOXES_X + kBOXES_W / 2 - kPAGE_W / 2, (2 * kBOXES_Y + kBOXES_H - kPAGE_H + 1) / 2, kBOXES_W, kBOXES_H,
 		now.x, now.y, now.units, now.units, PreviewName(-1, 0).c_str(), now.texels, now.texels,
 		after.x, after.y, after.units, after.units, PreviewName(pack, size).c_str(), after.texels, after.texels, line);
-	if(!Rewrite(kPREVIEW_CFG, text) || !UsePreviewStream(kPREVIEW_CFG)) return false;
+	// The pictures in their own colours, not the theme's (PictureGroup.h).
+	if(!Rewrite(kPREVIEW_CFG, vrv::ui::PictureGroupCfg() + text) || !UsePreviewStream(kPREVIEW_CFG)) return false;
 	IFace_Deactivate(kPREVIEW_WINDOW);
 	IFace_ExecScaled(kPREVIEW_CFG, true);
 	IFace_Activate(kPREVIEW_WINDOW);

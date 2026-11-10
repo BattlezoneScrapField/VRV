@@ -20,7 +20,8 @@ static bool IsAlive2(Handle h) {return IsAround(h);}
 static bool IsPowered(Handle h) {return objects[h].powered;}
 static int GetTeamNum(Handle h) {return objects[h].team;}
 static int GetCurHealth(Handle h) {return IsAround(h)?100:0;}
-static Handle GetPlayerHandle(int) {return 1;}
+static Handle playerHandle=1;
+static Handle GetPlayerHandle(int) {return playerHandle;}
 static Handle GetUserTarget(int) {return userTarget;}
 static void SetUserTarget(int,Handle h) {userTarget=h;++locks;}
 static void GetPosition(Handle h,Vector &p) {p=objects[h].pos;}
@@ -71,7 +72,7 @@ UnitOrders::~UnitOrders() {}
 static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
 static void Reset(UnitOrders &u,bool jammer=true) {
     for(Object &object:objects) object=Object();u=UnitOrders();locks=painted=0;userTarget=0;gameTime=100;
-    memset(objectiveTeams,0,sizeof(objectiveTeams));
+    memset(objectiveTeams,0,sizeof(objectiveTeams));playerHandle=1;playerRadar=0;
     objects[1].team=1;objects[2].team=2;objects[2].pos=Vector(80,0,0);
     if(jammer) {objects[4].team=2;objects[4].cls="CLASS_JAMMER";objects[4].pos=Vector(200,0,0);}
 }
@@ -79,7 +80,7 @@ int main() {
     UnitOrders u;Reset(u,false);u.UpdateAutoTarget(1,10);Check(userTarget==2&&locks==1,"unprotected visible enemy is targeted normally");
     Reset(u);for(int i=0;i<10;++i) {u.m_TurnCounter+=40;u.UpdateAutoTarget(1,10);}
     Check(locks==0,"target in an allied powered Jammer field is never repeatedly acquired");
-    objects[5].team=2;objects[5].pos=Vector(-150,0,0);u.UpdateAutoTarget(1,10);
+    objects[5].team=2;objects[5].pos=Vector(-150,0,0);u.m_TurnCounter+=5;u.UpdateAutoTarget(1,10);
     Check(userTarget==5,"Auto Target chooses an unprotected alternative instead of flickering on the jammed enemy");
     Reset(u);objects[4].powered=false;u.UpdateAutoTarget(1,10);Check(userTarget==2,"unpowered Jammer does not suppress targeting");
     Reset(u);objects[4].alive=false;u.UpdateAutoTarget(1,10);Check(userTarget==2,"destroyed Jammer does not suppress targeting");
@@ -92,13 +93,13 @@ int main() {
     Check(userTarget==2,"same-team-only damping does not extend to an allied target");
     Reset(u);objects[4].pos=Vector(20,0,0);objects[4].range=40;u.UpdateAutoTarget(1,10);
     Check(locks==0,"enemy Jammer can suppress the observer scanner even when the target is outside the damping bubble");
-    objects[4].scanner=1;u.UpdateAutoTarget(1,10);Check(userTarget==2,"scanner filter permits unjammed opposing observers");
+    objects[4].scanner=1;u.m_TurnCounter+=5;u.UpdateAutoTarget(1,10);Check(userTarget==2,"scanner filter permits unjammed opposing observers");
     Reset(u);objects[4].range=0;u.UpdateAutoTarget(1,10);Check(userTarget==2,"zero Jammer range disables its effect");
     Reset(u,false);objects[2].visible=false;u.UpdateAutoTarget(1,10);Check(locks==0,"native radar visibility still gates automatic targeting");
     Reset(u,false);playerRadar=100;objects[2].pos=Vector(120,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"Auto Target never reaches past the pilot's own radar");
     Reset(u,false);playerRadar=100;objects[2].pos=Vector(80,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"an enemy inside the pilot's radar is still targeted");
-    Reset(u,false);playerRadar=400;objects[2].pos=Vector(175,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"a long radar keeps the 180 m reach");
-    Reset(u,false);playerRadar=400;objects[2].pos=Vector(185,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"Auto Target still never reaches past 180 m");
+    Reset(u,false);playerRadar=400;objects[2].pos=Vector(400,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"the full current craft radar range is reachable");
+    Reset(u,false);playerRadar=400;objects[2].pos=Vector(401,0,0);u.UpdateAutoTarget(1,10);Check(locks==0,"targets outside the current radar remain excluded");
     // A lock the engine drops at once teaches the reach and bans that target a while.
     Reset(u,false);objects[2].pos=Vector(150,0,0);u.UpdateAutoTarget(1,10);
     Check(userTarget==2&&u.m_AutoTargetDist>149,"a visible enemy at 150 m is picked");
@@ -106,6 +107,9 @@ int main() {
     Check(u.m_AutoTargetReach>0&&u.m_AutoTargetReach<150&&userTarget==0,"the engine's drop teaches a shorter reach and the dropped target is not taken again");
     objects[3].team=2;objects[3].pos=Vector(100,0,0);u.m_TurnCounter+=10;u.UpdateAutoTarget(1,10);
     Check(userTarget==3,"an enemy inside the learned reach is still picked");
+    objects[7].team=1;playerHandle=7;playerRadar=400;objects[2].pos=Vector(350,0,0);
+    objects[2].shotBy=7;objects[2].shotAt=99.5f;u.UpdateAutoTarget(1,10);
+    Check(userTarget==2&&u.m_AutoTargetReach==0,"boarding another craft discards the old learned range and rejected-target ban");
     playerRadar=0;
     Reset(u);objects[2].pos=Vector(-100,0,0);u.UpdateAutoTarget(1,10);Check(userTarget==2,"target can be acquired after leaving the Jammer field");
     Reset(u);objects[3].team=1;objects[3].scout=true;u.UpdateScoutPaint(1,10);
@@ -161,7 +165,17 @@ int main() {
     // Even a scavenger under our fire waits behind a combat unit.
     Reset(u,false);objects[2].cls="CLASS_SCAVENGER";objects[2].pos=Vector(30,0,0);objects[2].shotBy=1;objects[2].shotAt=99.5f;
     objects[3].team=2;objects[3].cls="CLASS_TURRETTANK";objects[3].pos=Vector(-170,0,0);u.UpdateAutoTarget(1,10);
-    Check(userTarget==3,"a turret tank comes before a scavenger under fire");
+    Check(userTarget==2,"the player's confirmed hit takes priority over an idle combat unit");
+    Reset(u,false);objects[3].team=2;objects[3].pos=Vector(150,0,0);userTarget=2;
+    u.UpdateAutoTarget(1,10);Check(userTarget==2&&locks==0,"a healthy existing lock is retained without a player hit");
+    objects[3].shotBy=1;objects[3].shotAt=99.5f;u.m_TurnCounter+=5;u.UpdateAutoTarget(1,10);
+    Check(userTarget==3&&locks==1,"a confirmed player hit switches an existing live lock");
+    u.m_TurnCounter+=5;u.UpdateAutoTarget(1,10);Check(locks==1,"continued fire never reissues an unchanged target");
+    objects[2].shotBy=1;objects[2].shotAt=99.8f;u.m_TurnCounter+=5;u.UpdateAutoTarget(1,10);
+    Check(userTarget==2,"the newest confirmed player hit wins between two recently hit enemies");
+    Reset(u,false);objects[3].team=2;objects[3].pos=Vector(150,0,0);userTarget=2;
+    objects[3].shotBy=1;objects[3].shotAt=90;u.UpdateAutoTarget(1,10);
+    Check(userTarget==2,"an expired player hit never steals a live lock");
     // A combat unit aiming at us or under fire is in the fight too.
     Reset(u,false);objects[2].pos=Vector(40,0,0);objects[3].team=2;objects[3].pos=Vector(-150,0,0);objects[3].target=1;
     u.UpdateAutoTarget(1,10);Check(userTarget==3,"a tank aiming at the player beats an idle one ahead");

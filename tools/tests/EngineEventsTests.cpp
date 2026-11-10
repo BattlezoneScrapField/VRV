@@ -61,8 +61,9 @@ static int chatCalls=0,probeEnabled=1;
 static long chatTurn=-1;
 static char chatText[251]={};
 static unsigned char* eventImage=nullptr;
-static vrv::engine185::ReticleAnchor reticleAnchor;
-static void (*reticleDrawCallback)()=nullptr;
+using VrvReticleDrawCallback=void(*)();
+static auto& reticleAnchor=vrv::engine185::reticlePresentation.native;
+static auto& reticleDrawCallback=vrv::engine185::reticlePresentation.callback;
 static unsigned char* Image() {return eventImage;}
 static bool IsNetworkOn() {return true;}
 static int GetLocalPlayerTeamNumber() {return 2;}
@@ -114,6 +115,13 @@ static void Chat(int team,long turn,const char* text) {
     ++chatCalls;seenTeam=team;chatTurn=turn;strcpy_s(chatText,text);
 }
 #include "events_impl.inc"
+static int reticleNotifications=0;
+static bool followerVisible=false;
+static float followerX=0,followerY=0;
+static void FollowReticle() {
+    ++reticleNotifications;
+    followerVisible=Vrv185GetReticleScreenPosition(followerX,followerY);
+}
 #define DLLAPI
 enum EjectKillRetCodes {DoEjectPilot,DoRespawnSafest,DLLHandled,DoGameOver};
 struct BailMission {EjectKillRetCodes result=DoEjectPilot;int calls=0;EjectKillRetCodes PlayerEjected(int){++calls;return result;}};
@@ -138,7 +146,7 @@ int main() {
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
     eventImage=image;
     Check(image!=nullptr,"reserve relocated image");
-    for(DWORD page:{0U,0x1f0000U,0x13c000U,0x152000U,0x156000U,0x174000U,0x1a4000U,0x1b1000U,0x23b000U,0x1bc000U,0x1c3000U,0x4b0000U,0x4ba000U,0x45d000U})
+    for(DWORD page:{0U,0x1f0000U,0x13c000U,0x152000U,0x156000U,0x174000U,0x1a4000U,0x1b1000U,0x23b000U,0x1bc000U,0x1c3000U,0x4b0000U,0x4ba000U,0x45d000U,0xa87b000U})
         Check(VirtualAlloc(image+page,4096,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit event fixture pages");
     auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(image);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
     auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
@@ -493,6 +501,16 @@ int main() {
     ReticleDrawEvent(&drawn);
     Check(reticleAnchor.valid && reticleAnchor.x==976 && reticleAnchor.y==716,
         "native reticle uses rendered coordinates, including the owner's off-centre example");
+    float anchorX=-321,anchorY=-654;
+    Check(Vrv185GetReticleScreenPosition(anchorX,anchorY) && anchorX==976 && anchorY==716,
+        "actual API getter returns the current native first-person draw");
+    auto* nativeView=reinterpret_cast<int*>(image+0xa87b730);
+    auto& visualWorld=*reinterpret_cast<int*>(image+0x45d730);
+    nativeView[0]=1;anchorX=-321;anchorY=-654;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY) && anchorX==-321 && anchorY==-654,
+        "entering third person rejects a recent first-person anchor without inventing screen centre");
+    nativeView[0]=0;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"returning to first person waits for its next native draw");
     *reinterpret_cast<float*>(reticleStack+0x78)=320.0f;
     *reinterpret_cast<float*>(reticleStack+0x14)=240.0f;
     ReticleDrawEvent(&drawn);
@@ -507,6 +525,74 @@ int main() {
         "stale or reversed-clock reticle sample is not reused");
     reticleAnchor.Read(nullptr,1,100);
     Check(!reticleAnchor.valid,"absent render registers are rejected");
+    // The actual getter/setter and the renderer's shared publication contract:
+    // callbacks query the position immediately, as HitmarkerHost does on draw.
+    Vrv185SetReticleDrawCallback(FollowReticle);
+    Check(reticleDrawCallback==FollowReticle,"actual API setter subscribes the shared render follower");
+    nativeView[0]=1;
+    vrv::engine185::PublishThirdPersonReticle(710,413,0,1,9,GetTickCount64());
+    Check(reticleNotifications==1 && followerVisible && followerX==710 && followerY==413 &&
+        vrv::engine185::reticlePresentation.thirdFrame==9,
+        "surface draw immediately moves its follower to the exact projected point with renderer frame metadata");
+    vrv::engine185::PublishThirdPersonReticle(725,401,0,1,10,GetTickCount64());
+    Check(reticleNotifications==2 && followerVisible && followerX==725 && followerY==401,
+        "each surface render refreshes a moving hitmark without waiting for a timer");
+    nativeView[0]=2;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"F3 cannot consume the recent F2 surface sample");
+    vrv::engine185::PublishThirdPersonReticle(480,290,0,2,11,GetTickCount64());
+    Check(followerVisible && followerX==480 && followerY==290,"F3 follows its own successfully drawn surface point");
+    nativeView[0]=1;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"switching back to F2 invalidates the F3 sample");
+    nativeView[0]=2;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"a discarded view sample cannot reappear on another quick switch");
+    visualWorld=1;nativeView[1]=1;nativeView[2]=1;
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,1,12,GetTickCount64());
+    Check(followerVisible && followerX==610 && followerY==325,"prediction world has its own rendered surface anchor");
+    visualWorld=2;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"a different visual world cannot consume a recent surface anchor");
+    visualWorld=1;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"returning to a world waits for a fresh draw after mismatch");
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,1,13,GetTickCount64()-151);
+    Check(!followerVisible,"actual API getter rejects an expired surface anchor");
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,1,14,GetTickCount64()+1000);
+    Check(!followerVisible,"actual API getter rejects a surface timestamp ahead of its clock");
+    vrv::engine185::PublishThirdPersonReticle(NAN,325,1,1,15,GetTickCount64());
+    Check(!followerVisible,"nonfinite projection hides the follower");
+    vrv::engine185::PublishThirdPersonReticle(-1,325,1,1,16,GetTickCount64());
+    Check(!followerVisible,"offscreen surface projection supplies no fallback anchor");
+    vrv::engine185::PublishThirdPersonReticle(610,325,3,1,17,GetTickCount64());
+    Check(!followerVisible,"publication outside the three visual worlds is rejected");
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,0,18,GetTickCount64());
+    Check(!followerVisible,"surface publication cannot impersonate a native first-person draw");
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,1,19,GetTickCount64());
+    const int beforeInvalidation=reticleNotifications;
+    vrv::engine185::InvalidateThirdPersonReticle();
+    Check(reticleNotifications==beforeInvalidation+1 && !followerVisible,
+        "failed surface submission immediately notifies and hides the existing hitmark");
+    nativeView[1]=0;*reinterpret_cast<unsigned*>(image+0x4b0e1c)=1;
+    ReticleDrawEvent(&drawn);
+    Check(followerVisible && followerX==320 && followerY==240,"first-person draw restores the native path in the current visual world");
+    vrv::engine185::InvalidateThirdPersonReticle();
+    Check(followerVisible,"third-person render early return preserves a same-frame native first-person draw");
+    eventImage=nullptr;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"an unavailable engine image exposes no retained anchor");
+    eventImage=image;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"recovering the image also waits for a fresh native draw");
+    ReticleDrawEvent(&drawn);visualWorld=-1;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"invalid current world is rejected before indexing its view");
+    visualWorld=1;nativeView[1]=-1;
+    Check(!Vrv185GetReticleScreenPosition(anchorX,anchorY),"invalid current view cannot expose either presentation source");
+    nativeView[1]=1;
+    Vrv185SetReticleDrawCallback(nullptr);
+    const int beforeUnsubscribe=reticleNotifications;
+    vrv::engine185::PublishThirdPersonReticle(610,325,1,1,20,GetTickCount64());
+    Check(reticleNotifications==beforeUnsubscribe && !reticleDrawCallback,"actual API unsubscribe prevents later renderer notifications");
+    Vrv185SetReticleDrawCallback(FollowReticle);
+    vrv::engine185::ResetReticlePresentation();
+    Check(!reticleDrawCallback && !vrv::engine185::reticlePresentation.native.valid &&
+        !vrv::engine185::reticlePresentation.thirdPerson.valid &&
+        !Vrv185GetReticleScreenPosition(anchorX,anchorY),"adapter reset removes the follower and both retained anchor sources");
+    visualWorld=0;nativeView[0]=0;
     vrv::engine185::EventHook anchorHook;
     std::memcpy(image+vrv::engine185::ReticleDrawRva,vrv::engine185::ReticleDrawBytes,sizeof(vrv::engine185::ReticleDrawBytes));
     Check(anchorHook.Install(module,vrv::engine185::ReticleDrawRva,vrv::engine185::ReticleDrawBytes,

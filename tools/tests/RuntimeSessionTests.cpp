@@ -1,6 +1,7 @@
 // Exercise real filesystem ownership, Windows leases and process interruption.
 #include "RuntimeFx.h"
 #include "RuntimeSession.h"
+#include "UiStyle.h"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -56,6 +57,19 @@ int wmain(int argc,wchar_t** argv) {
             Check(RuntimeSession::Collect(root)==0,"live preload generation was collected");
         }
         Check(!std::filesystem::exists(projectedSession),"preload inventory prevents owned session cleanup");
+        // Blackout Background projects its two TGA backgrounds (UiStyle.h). A
+        // session that refuses them loses the whole menu preparation: a profile
+        // with Blackout on never left the startup mission (T-800).
+        {
+            std::map<std::string,std::string> blackout;
+            vrv::uistyle::ProjectFiles(blackout,"",[](const std::string&){return std::string();},"VRV-extras 1\nblackout 1\n");
+            std::vector<std::string> blackoutNames;
+            for(const auto& file:blackout) blackoutNames.push_back(file.first);
+            Check(blackout.count("vrv_ui_main.tga") && blackout.count("vrv_ui_plain.tga"),"Blackout projects no backgrounds");
+            RuntimeSession session(root,blackoutNames);
+            Check(std::filesystem::exists(session.Path()/"vrv_session.manifest"),"Blackout backgrounds were rejected");
+        }
+        Reject([&]{RuntimeSession invalidSession(root,{"../vrv_ui_main.tga"});});
         Check(RuntimeSession::Collect(root/"linked-root")==0,"linked cache root was collected");
         Check(Read(root/"Session-999-2-1/unit.odf")=="outside sentinel","linked session target changed");
         const auto unknown=root/"Session-1-2-0";

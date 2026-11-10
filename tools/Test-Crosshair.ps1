@@ -195,13 +195,17 @@ for ($p = 0; $p -lt $all.Count; $p++) {
 	Assert ([regex]::IsMatch($page, '(?s)CreateControl\("Pack' + $p + '", "BUTTON"\)\s*\{[^{}]*"RADIO"[^{}]*UseVar\("vrv\.crosshair\.pack"\);\s*Value\(' + $p + '\);')) "the page's Pack$p picks pack $p."
 }
 for ($r = 0; $r -lt $reticles.Count; $r++) {
-	Assert ([regex]::IsMatch($page, "CreateControl\(`"Now$r`", `"STATIC`"\) \{ Position\($(33 * $r), \d+\); Size\(30, 30\); Image\(`"$($reticles[$r])\.dds`", 0, 0, 512, 512\); ColorGroup\(`"GROUPICON`"\);")) "the page shows the game's $($reticles[$r]) now."
+	Assert ([regex]::IsMatch($page, "CreateControl\(`"Now$r`", `"STATIC`"\) \{ Position\($(33 * $r), \d+\); Size\(30, 30\); Image\(`"$($reticles[$r])\.dds`", 0, 0, 512, 512\); ColorGroup\(`"VRVPICTURE`"\);")) "the page shows the game's $($reticles[$r]) now."
 }
+# T-802: the pictures take the white VRVPICTURE group, defined before its first use;
+# GROUPICON is tinted with the player's HUD look.
+$defined = $page.IndexOf('DefineColorGroup("VRVPICTURE")'); $used = $page.IndexOf('ColorGroup("VRVPICTURE")')
+Assert ($defined -ge 0 -and $used -gt $defined -and -not $page.Contains('ColorGroup("GROUPICON")')) 'the page defines VRVPICTURE before its pictures and draws none in GROUPICON.'
 $page = $page.Replace("`r`n", "`n")
 for ($p = 0; $p -lt $all.Count; $p++) {
 	$pick = [regex]::Match($page, '(?s)CreateControl\("Pick' + $p + '", "WINDOW"\)\s*\{(.*?)\n\t\t\} // Pick' + $p + '\n')
 	Assert $pick.Success "the page has the preview Pick$p."
-	if ($p -gt 0) { Assert ($pick.Groups[1].Value.Contains("Image(`"$($all[$p].Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"GROUPICON`");")) "Pick$p shows $($all[$p].Name)'s preview." }
+	if ($p -gt 0) { Assert ($pick.Groups[1].Value.Contains("Image(`"$($all[$p].Prefix)preview.dds`", 0, 0, 1280, 128); ColorGroup(`"VRVPICTURE`");")) "Pick$p shows $($all[$p].Name)'s preview." }
 	else { Assert (-not $pick.Groups[1].Value.Contains('Image(')) 'Pick0, the game''s own, names it, no copies to show.' }
 }
 # The colours (T-508, CrosshairColour.h): each of its variables made with

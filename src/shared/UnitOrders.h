@@ -284,6 +284,7 @@ private:
 	void ScavResume(int s);
 	void ToggleAutoPods(void);
 	void AutoPods(int TPS);
+	void FreeServicePods(int TPS);
 	void UpdateBaseNav(void);
 	void Options(int TPS);
 	void HealOptions(void);
@@ -536,6 +537,8 @@ private:
 	int m_AutoTargetSeen;
 	Handle m_AutoTargetLast;
 	int m_AutoTargetTurn;
+	Handle m_AutoTargetPlayer;
+	int m_AutoTargetScanTurn;
 	// Local only, never saved: how far the last pick was, and the reach the
 	// engine allows (0: not learned yet), from a pick it dropped at once.
 	float m_AutoTargetDist, m_AutoTargetReach;

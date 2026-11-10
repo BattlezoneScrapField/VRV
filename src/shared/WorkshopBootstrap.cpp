@@ -789,7 +789,7 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
         return false;
     }
 }
-bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(hitmarkers,"hitmarkers",files,cfg,generation);}
+bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(hitmarkers,"hitmarkers",files,cfg,generation,true);}
 bool MountHitmarkerSound(const std::string& bytes,std::string& name)
 {
     if(!activeRuntimeSession||bytes.empty()||hitmarkerSoundCount>=2048||bytes.size()>64*1024*1024-hitmarkerSoundBytes)return false;
@@ -893,6 +893,7 @@ bool PrepareWorkshopRuntimeData()
                 return bytes;
             };
             // Each wreck burns on a hard point its own mesh has.
+            VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readGame));
             lap("fire");
             // A player craft without a fifth weapon slot gets a real one from

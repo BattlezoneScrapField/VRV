@@ -56,9 +56,32 @@ inline void Restore(const Saved& saved) {
     jet::physicsStates.Restore(key,saved.ship,saved.state);
     jet::physicsStates.Tilt(key,saved.ship,saved.tilt);
 }
+// AI Jet audit (logging only, world 0): why armed, eligible computer craft
+// did not jump. Answers "do they use Jet at all?" from the next game's log.
+constexpr int AuditOff=Refusals,AuditOrder=Refusals+1,AuditBlind=Refusals+2,AuditSlots=Refusals+3;
+inline int auditCounts[AuditSlots]={};
+inline int auditChecks=0,auditLines=0;
+inline void Note(int slot) {
+    if(GetCurWorld()!=0 || slot<0 || slot>=AuditSlots) return;
+    ++auditCounts[slot];
+    if(++auditChecks<3000 || auditLines>=48) return;
+    ++auditLines;
+    VrvLog("AI Jet audit: %d checks: launched %d; off %d, order without fight %d, no visible enemy %d, "
+        "target over 220 m %d, not a fight %d, airborne %d, terrain wall %d, no tactic %d, flight refused %d",
+        auditChecks,auditCounts[Launched],auditCounts[AuditOff],auditCounts[AuditOrder],auditCounts[AuditBlind],
+        auditCounts[Far],auditCounts[NoFight],auditCounts[Airborne],auditCounts[Wall],auditCounts[NoUse],
+        auditCounts[Flight]+auditCounts[Unset]);
+    auditChecks=0;
+    for(int& count:auditCounts) count=0;
+}
+// A computer craft that fights its plan's target across the map (Scion game
+// 10.11.2026: Attack targets 380-1200 m away, not one launch all game) fights
+// the visible enemy within this reach instead when it considers a jump.
+constexpr float NearFightRange=150;
 inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
                     const JetBoost::Rules& rules,bool enabled,int elapsed) {
-    if(!enabled || !rules.on || !Eligible(ship) || hover::jetProtected.count(ship&0xfffff)) return false;
+    if(!Eligible(ship) || hover::jetProtected.count(ship&0xfffff)) return false;
+    if(!enabled || !rules.on) {Note(AuditOff);return false;}
     if(state.coolLeft>0 && !state.burnLeft) return false;
     Matrix pose;GetPosition(ship,pose);
     if(state.burnLeft>0) {
@@ -72,7 +95,7 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
     if(!state.armed) return false; // release once between burns
     const int command=GetCurrentCommand(ship);
     // Hold, Stop, deployed and idle units never abandon their order to fly.
-    if(command!=CMD_ATTACK && command!=CMD_HUNT && command!=CMD_DEFEND && command!=CMD_PATROL) return false;
+    if(command!=CMD_ATTACK && command!=CMD_HUNT && command!=CMD_DEFEND && command!=CMD_PATROL) {Note(AuditOrder);return false;}
     const auto velocity=GetVelocity(ship);
     Situation s;
     s.position={pose.posit.x,pose.posit.y,pose.posit.z};
@@ -84,7 +107,14 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
     const auto enemy=[team](Handle h) {return h && IsAround(h) && IsAlive2(h) &&
         GetTeamNum(h)>0 && GetTeamNum(h)!=team && !IsTeamAllied(team,GetTeamNum(h));};
     if(!enemy(target) && (command==CMD_HUNT || command==CMD_ATTACK || command==CMD_DEFEND || command==CMD_PATROL))
-        target=GetNearestEnemy(ship,true,false,150);
+        target=GetNearestEnemy(ship,true,false,NearFightRange);
+    else if(enemy(target)) {
+        const auto at=GetPosition(target);
+        if(std::hypot(at.x-pose.posit.x,at.z-pose.posit.z)>220) {
+            const Handle nearer=GetNearestEnemy(ship,true,false,NearFightRange);
+            if(enemy(nearer) && IsVisibleTo(nearer,team)) target=nearer;
+        }
+    }
     const bool hostile=enemy(target);
     if(hostile && IsVisibleTo(target,team)) {
         auto p=GetPosition(target);const auto v=GetVelocity(target);
@@ -99,7 +129,7 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
             s.goal.x=s.position.x+dx*120/distance;s.goal.z=s.position.z+dz*120/distance;
             s.goal.y=TerrainFindFloor(s.goal.x,s.goal.z)+3;
         }
-    } else return false;
+    } else {Note(AuditBlind);return false;}
     // Use current-world objects, including allied vehicles and structures.
     // A bridge/roof is also an obstacle: clearing terrain alone is not enough.
     size_t count=0;GetAllGameObjectHandles(count,nullptr);
@@ -137,6 +167,7 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
         s.obstacles.push_back({{p.x,p.y,p.z},radius});
     }
     const auto plan=Choose(s,rules,[](float x,float z) {return TerrainFindFloor(x,z);});
+    Note(plan.why);
     if(!plan.launch) return false;
     jet::physicsStates.Tilt(key,ship,plan.tilt);
     if(GetCurWorld()==0) {

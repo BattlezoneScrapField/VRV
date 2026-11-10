@@ -24,8 +24,8 @@ VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
 vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent,reticleEvent;
 vrv::engine185::EventHook unpilotedDeathEvent;
 vrv::engine185::EventHook reticleDrawEvent;
-vrv::engine185::ReticleAnchor reticleAnchor;
-VrvReticleDrawCallback reticleDrawCallback=nullptr;
+auto& reticleAnchor=vrv::engine185::reticlePresentation.native;
+auto& reticleDrawCallback=vrv::engine185::reticlePresentation.callback;
 struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
 VtablePatch recyclerCanSelectPatch[4]={};
 unsigned char* reviewedImage=nullptr;
@@ -253,8 +253,13 @@ bool NavBeacon(const unsigned char* object) {
 void __cdecl ReticleDrawEvent(const vrv::engine185::Registers* registers) {
     auto* image=Image();
     if(!image) return;
+    auto& shown=vrv::engine185::reticlePresentation;
+    shown.thirdPerson={};
+    if(!vrv::engine185::ReadReticleView(image,shown.nativeWorld,shown.nativeMode)) {
+        reticleAnchor={};vrv::engine185::NotifyReticleFollower();return;
+    }
     reticleAnchor.Read(registers,*reinterpret_cast<const unsigned*>(image+0x4b0e1c),GetTickCount64());
-    if(reticleDrawCallback) reticleDrawCallback();
+    vrv::engine185::NotifyReticleFollower();
 }
 void __cdecl ReticleEvent(const vrv::engine185::Registers*) {
     auto* image=Image();
@@ -324,7 +329,7 @@ bool Install() {
 bool Remove() {
     preDamage=nullptr;postBullet=nullptr;bulletAim=nullptr;postPickup=nullptr;chatSent=nullptr;
     unpilotedDeath=nullptr;
-    reticleDrawCallback=nullptr;reticleAnchor={};
+    ResetReticlePresentation();
     vrv::caption::RemoveAll();
     RestoreRecyclerCanSelect();
     bool ok=damageEvent.Remove();
@@ -357,10 +362,24 @@ void Vrv185SetPreDamageCallback(PreDamageCallback callback) {preDamage=callback;
 void Vrv185SetPostBulletInitCallback(PostBulletInitCallback callback) {postBullet=callback;}
 void Vrv185SetBulletAimCallback(BulletAimCallback callback) {bulletAim=callback;}
 void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback callback) {postPickup=callback;}
-void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback callback) {reticleDrawCallback=callback;}
+void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback callback) {
+    reticleDrawCallback=callback;
+}
 bool Vrv185GetReticleScreenPosition(float& x,float& y) {
-    if(!reticleAnchor.Recent(GetTickCount64())) return false;
-    x=reticleAnchor.x;y=reticleAnchor.y;return true;
+    auto& shown=vrv::engine185::reticlePresentation;
+    int reticleWorld=-1,mode=-1;
+    if(!vrv::engine185::ReadReticleView(Image(),reticleWorld,mode)) {
+        shown.native={};shown.thirdPerson={};return false;
+    }
+    const bool third=mode==1 || mode==2;
+    if(third) shown.native={};else shown.thirdPerson={};
+    auto& anchor=third?shown.thirdPerson:shown.native;
+    const int anchorWorld=third?shown.thirdWorld:shown.nativeWorld;
+    const int anchorMode=third?shown.thirdMode:shown.nativeMode;
+    if(reticleWorld!=anchorWorld || mode!=anchorMode || !anchor.Recent(GetTickCount64())) {
+        anchor.valid=false;return false;
+    }
+    x=anchor.x;y=anchor.y;return true;
 }
 bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     auto* image=Image();
