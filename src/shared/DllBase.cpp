@@ -29,6 +29,7 @@
 #include "EngineRadarGrid.h"
 #include "CamPodWatchHost.h"
 #include "MdmDetonator.h"
+#include "DoubleStats.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -645,6 +646,9 @@ bool DLLAPI Save(bool misnSave)
 
 bool DLLAPI Load(bool misnSave)
 {
+	// Loaded objects already contain their saved maxima. Keep AddObject
+	// inert until PostLoad restores the rules and marks the loaded handles.
+	vrv::doublestats::Reset();
 #if defined(VRV_PUBLIC_185)
 	if(!vrv::engine185::Install()) {
 		VrvLog("Public 2.0.185 event adapters: FAILED (native signature conflict)");
@@ -697,6 +701,7 @@ void DLLAPI AddObject(Handle h)
 {
 	const ULONGLONG entered=GetTickCount64();
 	vrv::objects::Lifecycle("add",h);
+	vrv::doublestats::Apply(h);
 	NoteClassicWreckAdded(h);
 	vrv::mdm::Add(h);
 	if (Mission)
@@ -707,6 +712,7 @@ void DLLAPI AddObject(Handle h)
 void DLLAPI DeleteObject(Handle h)
 {
 	vrv::objects::Lifecycle("delete",h);
+	vrv::doublestats::Remove(h);
 	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
 	NoteClassicWreckGone(h);
 	vrv::mdm::Remove(h);
@@ -801,6 +807,7 @@ void DLLAPI Update(void)
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::doublestats::Reset();
 	vrv::campod::Reset();
 	vrv::mdm::Reset();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");

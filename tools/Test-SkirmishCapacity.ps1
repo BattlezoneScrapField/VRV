@@ -170,7 +170,7 @@ foreach ($count in 1..14) {
 	}
 	$sliders = @([regex]::Matches($cfg, '(?s)CreateControl\("(?:Hover|Ally)\w+Slider", "SLIDER"\).*?UseVar\("([^"]+)"\)') | ForEach-Object { $_.Groups[1].Value })
 	Assert (($sliders -join ',') -eq ((@($hoverVars[1..7]) + @($hoverVars[9..15])) -join ',')) "${name}: hover sliders must bind the enemy then the ally settings in order."
-	$rows = @([regex]::Matches($cfg, '(?s)CreateControl\("(?:Hover|Ally)\w+", "(?:STATIC|BUTTON|SLIDER)"\)\s*\{\s*(?:ColorGroup\("\w+"\);\s*)?Geometry\("LEFT", "TOP"\);\s*Position\(\d+, (\d+)\)') |
+	$rows = @([regex]::Matches($cfg, '(?s)CreateControl\("(?:Hover|Ally)\w+", "(?:STATIC|SLIDER)"\)\s*\{\s*(?:ColorGroup\("\w+"\);\s*)?Geometry\("LEFT", "TOP"\);\s*Position\(\d+, (\d+)\)') |
 		ForEach-Object { [int]$_.Groups[1].Value } | Sort-Object -Unique)
 	Assert ($rows.Count -eq 4 -and ($rows[3] + 18 -lt 360)) "${name}: hover rows overlap the back button."
 	for ($r = 1; $r -lt $rows.Count; $r++) { Assert ($rows[$r] - $rows[$r - 1] -ge 18) "${name}: hover rows overlap each other." }
@@ -214,14 +214,66 @@ foreach ($count in 2..14) {
 	Assert (-not [regex]::IsMatch($cfg, 'options\.instant\.(?:int|float)(?:3[2-9]|[4-9]\d)\b')) "Page ${count}: out-of-range option binding."
 }
 # Main screen: AI Commander Off/On on options.instant.bool3, and the last row
-# (Aware12Items) still inside the 372-unit window.
+# (Aware12Items) still inside the window (389 units since T-791's concurrent
+# extractors row).
 $main = [IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant.cfg'))
+function Test-MainRadioFrames([string]$Text) {
+    $frames=@()
+    foreach($control in [regex]::Matches($Text,'(?s)CreateControl\("([^"]+)", "BUTTON"\)\s*\{([^{}]*)\}')) {
+        if($control.Groups[1].Value -notmatch '^(Easy|Medium|Hard|CPU(?:Small|Medium|Large|Scrap\w+)|Player(?:Small|Medium|Large)|Mode\w+|Aip[0-6]|Sniper\w+|Respawn\w+|Scrap[0-3]|ConcurrentExtractor\w+|AiCommander\w+)$'){continue}
+        $body=$control.Groups[2].Value
+        $rect=[regex]::Match($body,'Position\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);\s*BorderSize\((\d+)\)')
+        if(-not $rect.Success){return $false}
+        $border=[int]$rect.Groups[5].Value
+        $frame=@{X=[int]$rect.Groups[1].Value-$border;Y=[int]$rect.Groups[2].Value-$border;W=[int]$rect.Groups[3].Value+2*$border;H=[int]$rect.Groups[4].Value+2*$border}
+        if($frame.H -ne 12 -or $frame.W -le 6){return $false}
+        $frames+=$frame
+    }
+    if($frames.Count -ne 38){return $false}
+    for($i=0;$i -lt $frames.Count;$i++){for($j=$i+1;$j -lt $frames.Count;$j++){
+        $a=$frames[$i];$b=$frames[$j]
+        if(-not($a.X+$a.W+2 -le $b.X -or $b.X+$b.W+2 -le $a.X -or $a.Y+$a.H+2 -le $b.Y -or $b.Y+$b.H+2 -le $a.Y)){return $false}
+    }}
+    return $true
+}
+Assert (Test-MainRadioFrames $main) 'Every IA radio outer frame must be on the same height grid, with a visible gap and no overlap.'
+$brokenFrames=[regex]::Replace($main,'(?s)(CreateControl\("Easy", "BUTTON"\).*?Size\(\d+, )6(\);)','${1}12${2}')
+Assert ($brokenFrames -cne $main -and -not(Test-MainRadioFrames $brokenFrames)) 'The frame oracle must reject the old border-expanded row height.'
 foreach ($b in @(@{ Name = 'AiCommanderOff'; Value = 0 }, @{ Name = 'AiCommanderOn'; Value = 1 })) {
 	$m = [regex]::Match($main, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"([^`"]+)`"\);\s*Value\((\d+)\);")
 	Assert ($m.Success -and $m.Groups[1].Value -eq 'options.instant.bool3' -and [int]$m.Groups[2].Value -eq $b.Value) "Main screen: $($b.Name) must set options.instant.bool3 to $($b.Value)."
 }
+$panel = [regex]::Match($main, 'CreateControl\("ShellInstant", "WINDOW"\)\s*\{(?s).*?Size\(790, (\d+)\);')
 $aware = [regex]::Match($main, '(?s)CreateControl\("Aware12Items".*?Position\(\d+, (\d+)\)')
-Assert ($aware.Success -and ([int]$aware.Groups[1].Value + 12 -le 372)) 'Main screen: the last row overflows the window.'
+Assert ($panel.Success -and [int]$panel.Groups[1].Value -eq 389) 'Main screen: the window is not the T-791 height.'
+Assert ($aware.Success -and ([int]$aware.Groups[1].Value + 12 -le [int]$panel.Groups[1].Value)) 'Main screen: the last row overflows the window.'
+foreach ($b in @(@{ Name = 'ConcurrentExtractorOff'; Value = 0 }, @{ Name = 'ConcurrentExtractorOn'; Value = 1 })) {
+	$m = [regex]::Match($main, "(?s)CreateControl\(`"$($b.Name)`".*?UseVar\(`"([^`"]+)`"\);\s*Value\((\d+)\);")
+	Assert ($m.Success -and $m.Groups[1].Value -eq 'vrv.match.concurrentextractor' -and [int]$m.Groups[2].Value -eq $b.Value) "Main screen: $($b.Name) must set vrv.match.concurrentextractor to $($b.Value)."
+}
+Assert ($main.Contains('CreateInteger("vrv.match.concurrentextractor", 0);') -and $main.Contains('SetIntegerRange("vrv.match.concurrentextractor", 0, 1);')) 'Main screen: the concurrent extractors switch is not created Off by default.'
+# T-788 (the owner's "korayvo" screenshot): a new row sits on the page's own
+# grid, title at 286 x 118 and its buttons at 406 and 528 like the rows above.
+$extTitle = [regex]::Match($main, '(?s)CreateControl\("ConcurrentExtractorTitle".*?Position\((\d+), (\d+)\);\s*Size\((\d+), \d+\);')
+Assert ($extTitle.Success -and $extTitle.Groups[1].Value -eq '286' -and $extTitle.Groups[3].Value -eq '118') 'Main screen: the concurrent extractors title left the column.'
+foreach ($b in @(@{ Name = 'ConcurrentExtractorOff'; X = '406' }, @{ Name = 'ConcurrentExtractorOn'; X = '528' })) {
+	$m = [regex]::Match($main, "(?s)CreateControl\(`"$($b.Name)`".*?Position\((\d+), \d+\);\s*Size\((\d+), \d+\);\s*BorderSize\((\d+)\)")
+	Assert ($m.Success -and ([int]$m.Groups[1].Value - [int]$m.Groups[3].Value) -eq [int]$b.X -and ([int]$m.Groups[2].Value + 2*[int]$m.Groups[3].Value) -eq 108) "Main screen: $($b.Name) is off the rendered outer-frame grid."
+}
+# T-791: the health and ammo multipliers are 100..200% sliders that share the
+# same grid: the title prints the value (tens of percent) and the slider that
+# moves it starts at the buttons' column and ends level with them.
+foreach ($stat in @(@{ Key = 'doublehp'; Title = 'DoubleHPTitle'; Slider = 'DoubleHPSlider'; Text = 'Health: %d0%%' },
+		@{ Key = 'doubleammo'; Title = 'DoubleAmmoTitle'; Slider = 'DoubleAmmoSlider'; Text = 'Ammo: %d0%%' })) {
+	$t = [regex]::Match($main, "(?s)CreateControl\(`"$($stat.Title)`".*?Position\((\d+), (\d+)\);\s*Size\((\d+), \d+\);.*?Text\(`"$([regex]::Escape($stat.Text))`"\);\s*UseVar\(`"vrv\.match\.$($stat.Key)`"\)")
+	Assert ($t.Success -and $t.Groups[1].Value -eq '286' -and $t.Groups[3].Value -eq '118') "Main screen: the $($stat.Key) title left the column or lost its percentage text."
+	$s = [regex]::Match($main, "(?s)CreateControl\(`"$($stat.Slider)`", `"SLIDER`"\).*?Position\((\d+), \d+\);\s*Size\((\d+), \d+\);.*?UseVar\(`"vrv\.match\.$($stat.Key)`"\)")
+	Assert ($s.Success -and $s.Groups[1].Value -eq '406' -and [int]$s.Groups[2].Value -ge 200) "Main screen: the $($stat.Key) slider is off the page's grid."
+	Assert ($main.Contains("CreateInteger(`"vrv.match.$($stat.Key)`", 10);") -and $main.Contains("SetIntegerRange(`"vrv.match.$($stat.Key)`", 10, 20);")) "Main screen: the $($stat.Key) slider is not 100% by default over 100..200%."
+}
+$hpTitle = [regex]::Match($main, '(?s)CreateControl\("DoubleHPTitle".*?Position\(286, (\d+)\)')
+$ammoTitle = [regex]::Match($main, '(?s)CreateControl\("DoubleAmmoTitle".*?Position\(286, (\d+)\)')
+Assert ($hpTitle.Success -and $ammoTitle.Success -and [int]$ammoTitle.Groups[1].Value -eq [int]$hpTitle.Groups[1].Value + 17) 'Main screen: the two stat sliders are not one row apart.'
 
 # Every side's race and group, and every main-screen setting, has its own variable.
 $mainVars = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $pages 'bzshell_instant.cfg')), 'UseVar\("(options\.instant\.[^"]+)"\)') |

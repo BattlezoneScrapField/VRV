@@ -51,6 +51,12 @@ inline bool IsPowered(Handle h) { return IsAround(h); }
 inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;strcpy_s(out,64,"CLASS_COMMBUNKER");return true; }
 
 namespace vrv {
+namespace doublestats {
+// Percentages, 100 = unchanged (DoubleStats.h).
+inline int hp = 100, ammo = 100;
+inline int HpPercent() { return hp; }
+inline int AmmoPercent() { return ammo; }
+}
 namespace aijet {inline bool localEnabled=true;static std::vector<Saved> captured;inline std::vector<Saved> Capture(){return captured;} }
 namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
 namespace satfog {
@@ -696,6 +702,14 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x54544E48,"HNTT announces the appended independent DoubleStats flags");
+        if(originalTag==0x54544E48) {
+            historical.resize(historical.size()-2*sizeof(int));
+            originalTag=0x53544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            restored.m_HpPercent=restored.m_AmmoPercent=200;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_HpPercent==100&&restored.m_AmmoPercent==100,
+                "HNTS consumes its original bytes and clears flags left from a newer save");
+        }
         Check(originalTag==0x53544E48,"HNTS announces the appended AI Jet state");
         if(originalTag==0x53544E48) {
             bytes.clear();Check(restored.TransferAiJets(false),"measure the appended AI Jet state without widening older records");
@@ -1171,7 +1185,7 @@ int main(int argc,char **argv) {
         bytes.clear();Check(nav.TransferWaypoints(false),"measure the appended waypoints block before corrupting a Nav setting");
         const auto waypointBytes=bytes.size();
         bytes.clear();Check(nav.TransferAiJets(false),"measure the AI Jet block before legacy corruption checks");
-        const auto laserBytes=sizeof(int)+bytes.size();
+        const auto laserBytes=3*sizeof(int)+bytes.size(); // cap wait and DoubleStats flags
         bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
@@ -1187,6 +1201,23 @@ int main(int argc,char **argv) {
         bytes=scoutSave;int negative=-1;memcpy(bytes.data()+bytes.size()-laserBytes-waypointBytes-sizeof(int),&negative,sizeof(int));cursor=0;UnitOrders badScout;
         Check(!badScout.LoadTail(false),"invalid negative forced-movement windows refuse the save");
         teamRules={};
+    }
+    {
+        network=false;ClearFile();menu.clear();vrv::orders::teamRules={};
+        for(int hp : {100,130,200}) for(int ammo : {100,130,200}) {
+            UnitOrders source,restored;
+            vrv::doublestats::hp=hp;vrv::doublestats::ammo=ammo;
+            bytes.clear();Check(source.SaveTail(false),"each DoubleStats combination saves through the production tail");
+            const auto saved=bytes;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_HpPercent==hp&&restored.m_AmmoPercent==ammo,
+                "each independent DoubleStats flag survives the complete save layout");
+            bytes=saved;bytes.pop_back();cursor=0;
+            Check(!restored.LoadTail(false),"truncated DoubleStats flags reject a partial save");
+            bytes.clear();cursor=0;restored.m_HpPercent=restored.m_AmmoPercent=200;
+            Check(restored.LoadTail(false)&&restored.m_HpPercent==100&&restored.m_AmmoPercent==100,
+                "a pre-tail legacy save clears stale DoubleStats flags");
+        }
+        vrv::doublestats::hp=vrv::doublestats::ammo=100;
     }
     {
         network=false;ClearFile();menu.clear();vrv::orders::teamRules={};

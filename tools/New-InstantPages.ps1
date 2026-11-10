@@ -62,7 +62,9 @@ if (-not $EscapeOutDir) {
 # Both screens: the same large window (virtual units; the screen is about
 # 840 x 470). The game draws the window title tab and border around it.
 $WindowWidth = 790
-$WindowHeight = 372
+# T-791: one more settings row (concurrent extractors) on the main screen and
+# the same row of room on the computers page.
+$WindowHeight = 389
 $WindowY = 22
 $RowHeight = 12
 # Horizontal room between neighbouring buttons (their borders included).
@@ -130,10 +132,12 @@ function Write-Radio([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Text
 	W "`t`t{"
 	W "`t`t`tColorGroup(`"LISTBOX`");"
 	W "`t`t`tGeometry(`"LEFT`", `"TOP`");"
-	W "`t`t`tPosition($X, $Y);"
-	W "`t`t`tSize($Width, $RowHeight);"
+	# These arguments describe the whole outer frame. Native borders extend
+	# outside Size(), so inset the content to keep every row disjoint.
+	W "`t`t`tPosition($($X + 3), $($Y + 3));"
+	W "`t`t`tSize($($Width - 6), $($RowHeight - 6));"
 	W "`t`t`tBorderSize(3);"
-	W "`t`t`tBevelSize(3);"
+	W "`t`t`tBevelSize(0);"
 	W "`t`t`tStyle(`"ROLLOVER`", `"RADIO`", `"OUTLINE`");"
 	W "`t`t`tFont(`"TINY`");"
 	W "`t`t`tText(`"$Text`");"
@@ -282,6 +286,14 @@ function Write-MainPage([string]$FileName) {
 	W "ConfigureVarSys()"
 	W "{"
 	W "`tSetIntegerRange(`"options.instant.bool21`", 0, 4);"
+	# Health and ammo multipliers hold tens of percent (10..20 = 100%..200%),
+	# the slider's own unit; the extractor switch is an Off/On integer.
+	foreach ($key in @('doublehp', 'doubleammo')) {
+		W "`tCreateInteger(`"vrv.match.$key`", 10);"
+		W "`tSetIntegerRange(`"vrv.match.$key`", 10, 20);"
+	}
+	W "`tCreateInteger(`"vrv.match.concurrentextractor`", 0);"
+	W "`tSetIntegerRange(`"vrv.match.concurrentextractor`", 0, 1);"
 	W "}"
 	W ""
 	W "CreateControl(`"ShellInstant`", `"WINDOW`")"
@@ -354,7 +366,7 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t{"
 	W "`t`t`tGeometry(`"LEFT`", `"TOP`");"
 	W "`t`t`tPosition($x0, 0);"
-	W "`t`t`tSize($rightWidth, 88);"
+	W "`t`t`tSize($rightWidth, 98);"
 	W "`t`t`tStyle(`"TRANSPARENT`");"
 	Write-RaceList "MyRace" 0 $half "Your Race:" "options.instant.myraceidx"
 	Write-RaceList "CPURace" ($half + 12) $half "Computer #1 Race:" "options.instant.hisraceidx"
@@ -362,7 +374,7 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t`t{"
 	W "`t`t`t`tColorGroup(`"LISTBOX`");"
 	W "`t`t`t`tGeometry(`"LEFT`", `"TOP`");"
-	W "`t`t`t`tPosition(0, 74);"
+	W "`t`t`t`tPosition(0, 80);"
 	W "`t`t`t`tSize($rightWidth, $RowHeight);"
 	W "`t`t`t`tBorderSize(3);"
 	W "`t`t`t`tBevelSize(3);"
@@ -379,9 +391,14 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t}"
 	W ""
 
+	# One grid for every row of settings: 17-unit rows start at 102, below
+	# the race lists and their "Computers, Alliances & Hover Aces" button,
+	# which ends at 95. A row's frame is exactly its 12 units (Write-Radio
+	# insets the size by its 3-unit border on each side), so no two rows
+	# touch (the owner: buttons in a sprawl, some on top of others, T-798).
 	$label = 118
-	$step = 20
-	$y = 98
+	$step = 17
+	$y = 102
 	$three = [int](($rightWidth - $label) / 3)
 	$four = [int](($rightWidth - $label) / 4)
 	Write-RadioRow "Difficulty" $x0 $y $label "Difficulty:" "shell.instant.difficulty" @(
@@ -400,7 +417,7 @@ function Write-MainPage([string]$FileName) {
 	$y += $step
 	Write-RadioRow "Player" $x0 $y $label "Player Force:" "shell.instant.playerforce" @(
 		@{ Name = "PlayerSmall"; Text = "Small"; Value = 0 }, @{ Name = "PlayerMedium"; Text = "Large"; Value = 1 }, @{ Name = "PlayerLarge"; Text = "Huge"; Value = 2 }) $three
-	$y += $step + 4
+	$y += $step
 
 	$modeButtons = @($Modes | ForEach-Object {
 		@{ Name = "Mode$($_.Name)"; Text = $_.Name; Value = $_.Value; Commands = @("options.instant.string1 $($_.Recycler)", "options.instant.string3 $($_.List)") } })
@@ -416,9 +433,8 @@ function Write-MainPage([string]$FileName) {
 		$last = [Math]::Min($first + 2, $aipButtons.Count - 1)
 		$title = if ($first -eq 0) { "AI Plans:" } else { "" }
 		Write-RadioRow "AipRow$first" $x0 $y $label $title "options.instant.int30" $aipButtons[$first..$last] $three
-		$y += 20
+		$y += $step
 	}
-	$y += 6
 
 	Write-RadioRow "Sniper" $x0 $y $label "Sniper:" "options.instant.int28" @(
 		@{ Name = "SniperOff"; Text = "Off"; Value = 2 }, @{ Name = "SniperStart"; Text = "Start"; Value = 0 }, @{ Name = "SniperRespawn"; Text = "Respawn"; Value = 1 }) $three
@@ -429,10 +445,25 @@ function Write-MainPage([string]$FileName) {
 	Write-RadioRow "Scrap" $x0 $y $label "Scrap Bonus:" "options.instant.int5" @(
 		@{ Name = "Scrap0"; Text = "None"; Value = 0 }, @{ Name = "Scrap1"; Text = "+1"; Value = 1 }, @{ Name = "Scrap2"; Text = "+2"; Value = 2 }, @{ Name = "Scrap3"; Text = "+3"; Value = 3 }) $four
 	$y += $step
+	# Health and ammo multipliers (T-791): a slider over 100..200% in ten-percent
+	# steps, 100% by default. The variable is the slider's own unit, tens of
+	# percent, so the label prints it as <value>0%.
+	foreach ($stat in @(@('DoubleHP', 'Health:', 'doublehp'), @('DoubleAmmo', 'Ammo:', 'doubleammo'))) {
+		Write-Title "$($stat[0])Title" $x0 $y $label "$($stat[1]) %d0%%" "SMALL" "vrv.match.$($stat[2])"
+		Write-Slider "$($stat[0])Slider" ($x0 + $label + 2) $y ($three * 2 + $ButtonGap) "vrv.match.$($stat[2])"
+		$y += $step
+	}
+	# Concurrent scrap (ParallelScrap.h, T-791): every scavenger pool pays its
+	# own share into the team's scrap at the same time, instead of waiting for
+	# the scrap bar to reach its segment. Off by default. The label keeps the
+	# column and the button grid of the rows above it.
+	Write-RadioRow "ConcurrentExtractor" $x0 $y $label "Concurrent scrap:" "vrv.match.concurrentextractor" @(
+		@{ Name = "ConcurrentExtractorOff"; Text = "Off"; Value = 0 }, @{ Name = "ConcurrentExtractorOn"; Text = "On"; Value = 1 }) $three
+	$y += $step
 	# AI_Unit's AI Commander: each computer team gets a named commander.
 	Write-RadioRow "AiCommander" $x0 $y $label "AI Commander:" "options.instant.bool3" @(
 		@{ Name = "AiCommanderOff"; Text = "Off"; Value = 0 }, @{ Name = "AiCommanderOn"; Text = "On"; Value = 1 }) $three
-	$y += $step + 4
+	$y += $step
 
 	# Old (1.2) maps only: the game mode, always commander.
 	W "`t`tCreateControl(`"Aware12Items`", `"STATIC`")"

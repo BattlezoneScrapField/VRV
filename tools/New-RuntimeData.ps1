@@ -29,6 +29,11 @@ try {
     if(-not $fragment.Success) { throw 'VRV command additions missing.' }
     [IO.File]::WriteAllBytes((Join-Path $OutDir 'vrv_runtime_command.cfg'),$latin1.GetBytes($fragment.Value+"`r`n"))
     [IO.File]::WriteAllText((Join-Path $OutDir 'vrv_runtime.list'),"# VRV dynamic AI policy 1`r`n",[Text.Encoding]::ASCII)
+    # Names only: native cfg contents remain in installed dependencies.
+    $uiRoots=@($Source)+@((Join-Path (Split-Path $PSScriptRoot -Parent) 'mod/Data/Config'))
+    $uiNames=@($uiRoots | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File -Filter '*.cfg' } |
+        ForEach-Object { $_.Name.ToLowerInvariant() } | Where-Object { $_ -match '^[a-z0-9_.-]+\.cfg$' } | Sort-Object -Unique)
+    [IO.File]::WriteAllText((Join-Path $OutDir 'vrv_ui_files.list'),($uiNames -join "`r`n")+"`r`n",[Text.Encoding]::ASCII)
     $modIni=[IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'workshop/item/Mod.ini'))
     $assets=[regex]::Match($modIni,'(?m)^assetDependencies\s*=\s*"([0-9, ]+)"').Groups[1].Value
     if(-not $assets) {throw 'Workshop dependency roots were not found.'}

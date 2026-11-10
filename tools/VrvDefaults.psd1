@@ -14,6 +14,7 @@
         ivar109 = 11; ivar110 = 4; ivar111 = 220; ivar112 = 6
         ivar113 = 0; ivar114 = 30
         ivar115 = 0 # MPI damage difficulty: Easy (0), Medium (1), Hard (2).
+        ivar122 = 0; ivar123 = 0 # Double HP and Double Ammo: independently Off.
         svar3 = 'VSR_'; svar5 = 'ivrecy_vsr'
         svar6 = 'stratstartingvsr.odf'; svar12 = 'ivrecycpu'
     }

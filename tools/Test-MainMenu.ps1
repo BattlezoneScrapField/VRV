@@ -193,6 +193,20 @@ try {
 		if ($play -notmatch 'ExecOptional\("vrv_last_map\.cfg"\);') { $errors.Add('Play Presets does not load the last map''s row') }
 		if ($Files['bzshell.cfg'] -notmatch 'Deactivate\("\|VrvLastMap"\);') { $errors.Add('the last map''s row stays on the main screen') }
 		$last = $Files['vrv_last_map.cfg']
+		# Both windows are centred on the same native viewport. Compare their
+		# bounds relative to its centre, so this remains valid at every size.
+		$panel = [regex]::Match($play, '(?s)CreateControl\("Panel", "WINDOW"\).*?Position\(0, (\d+)\);\s*Size\(790, (\d+)\);')
+		$tails = [regex]::Matches($play, '(?s)CreateControl\("Tail(?:Up)?", "WINDOW"\)\s*\{\s*Geometry\("LEFT", "TOP"\);\s*Position\(0, (\d+)\);\s*Size\(625, (\d+)\);')
+		if (-not $panel.Success -or -not $tails.Count) { $errors.Add('Play Presets seed bounds are unavailable') }
+		else {
+			$panelTop = [int]$panel.Groups[1].Value - [int]$panel.Groups[2].Value / 2
+			$lastTop = $lastMap[1] - $lastMap[3] / 2
+			foreach ($tail in $tails) {
+				if ($panelTop + [int]$tail.Groups[1].Value + [int]$tail.Groups[2].Value -gt $lastTop) {
+					$errors.Add('Play Presets seed controls overlap the Last Map row'); break
+				}
+			}
+		}
 		if (-not $last -or $last -notmatch ('Position\(' + $lastMap[0] + ', ' + $lastMap[1] + '\);\s*Size\(' + $lastMap[2] + ', ' + $lastMap[3] + '\);') -or -not $last.Contains('none yet: PLAY NOW sets it')) { $errors.Add('the last map''s row is not where PlayRoll.h puts it') }
 		foreach ($t in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 			if ($play -notmatch ('OnEvent\("' + $t[0] + '"\)\s*\{\s*Cmd\("vrv\.play\.trip ' + $t[1] + '"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);')) { $errors.Add("map pool button $($t[0]) does not send trip $($t[1])") }
@@ -263,7 +277,8 @@ try {
 			'pool list off its panel' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(143,', 'Position(0,') }
 			'last map row left behind the page' = { param($f) $f['vrv_play_view_1_map4.cfg'] = $f['vrv_play_view_1_map4.cfg'].Replace("Deactivate(`"|VrvLastMap`");`r`n`t`tActivate(`"|VrvLastMap`");", 'Activate("|VrvLastMap");') }
 			'page PLAY NOW plays the default slot' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 4");', 'Cmd("vrv.play.trip 2");') }
-			'last map row off its place' ={ param($f) $f['vrv_last_map.cfg'] = $f['vrv_last_map.cfg'].Replace('Position(0, 190', 'Position(40, 190') }
+			'last map row off its place' ={ param($f) $f['vrv_last_map.cfg'] = $f['vrv_last_map.cfg'].Replace("Position($($lastMap[0]), $($lastMap[1]));", "Position($($lastMap[0] + 40), $($lastMap[1]));") }
+			'seed tail overlaps the last map' = { param($f) $f['vrv_shell_play.cfg'] = ([regex]'(?s)(CreateControl\("Tail", "WINDOW"\).*?Position\(0, )(\d+)(\);)').Replace($f['vrv_shell_play.cfg'], {param($m) $m.Groups[1].Value+([int]$m.Groups[2].Value+1000)+$m.Groups[3].Value}, 1) }
 			'pool editor never opens' ={ param($f) $f['vrv_shell_play.cfg'] = ([regex]'Cmd\("vrv\.play\.trip 5"\);').Replace($f['vrv_shell_play.cfg'], 'Cmd("vrv.play.trip 1");', 1) }
 			'non-ASCII' = { param($f) $f['vrv_shell_play.cfg'] += [string][char]0x2014 }
 		}

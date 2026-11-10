@@ -733,6 +733,29 @@ static void TestFrame()
 	SetRef(kRVA_KEY_FOCUS, nullptr);
 }
 
+static void PaintTestPreview(){PaintPreview(0,0xffe0d0c0,0xff43321f);}
+static void TestColourPreview()
+{
+    Reset();
+    auto* page=New(g_Root,kVT_WINDOW,"VrvShellPrefs1",0,0,760,345);
+    Put<int>(page,kOFF_X,20);Put<int>(page,kOFF_Y,30);
+    auto* swatch=New(page,kVT_STATIC,"VrvColourPreview0",0,0,150,16);
+    Put<int>(swatch,kOFF_X,520);Put<int>(swatch,kOFF_Y,48);
+    CHECK(PreviewVisible());
+    SetPreviewPaint(&PaintTestPreview);g_Drawn.clear();GuardedDraw();
+    CHECK(g_Drawn.size()==2&&!g_Shown);
+    if(g_Drawn.size()==2){
+        CHECK(g_Drawn[0].box.l==540&&g_Drawn[0].box.t==78&&g_Drawn[0].box.r==690&&g_Drawn[0].box.b==94);
+        CHECK(g_Drawn[0].colour==0xff43321f&&g_Drawn[1].colour==0xffe0d0c0);
+        CHECK(g_Drawn[1].box.t==90);
+    }
+    Put<int>(page,kOFF_FLAGS,0);g_Drawn.clear();GuardedDraw();
+    CHECK(!PreviewVisible()&&g_Drawn.empty());
+    Put<int>(page,kOFF_FLAGS,0x30);SetRef(kRVA_MODAL,New(g_Root,kVT_WINDOW,"Dialog",0,0,100,100));
+    CHECK(!PreviewVisible());
+    SetRef(kRVA_MODAL,nullptr);SetPreviewPaint(nullptr);
+}
+
 // The pump's call: the engine tests AL only. A pop that says false with the rest
 // of EAX dirty must read false, and one that says true with AL set must read true.
 static int g_PopStep = 0;
@@ -945,6 +968,7 @@ int main(int argc, char **argv)
 	TestFrame();
 	TestPump();
 	TestPaintThunk();
+	TestColourPreview();
 	TestFault();
 	if(argc > 1) TestRecordedImage(argv[1]);
 	else printf("NOT RUN: the recorded image (no path given)\n");

@@ -298,7 +298,7 @@ void WriteMenu(const State &s)
 		value[i] = Kept(s, i);
 		game[i] = GameOf(s, i);
 	}
-	const std::string text = MenuCfg(value, game, PresetOf(LookOf(s.mine)));
+	const std::string text = vrv::uistyle::Project(MenuCfg(value, game, PresetOf(LookOf(s.mine))));
 	const fs::path path = fs::path(folder) / kMENU_FILE;
 	if(ReadAll(path) != text && !WriteAll(path, text)) VrvLog("Settings: could not write %ls", path.c_str());
 	// The startup preparation mounted this name before addon could index the
@@ -562,7 +562,8 @@ void WriteColours(State &s)
 	// engine has indexed, in a menu session only those the session holds.
 	const fs::path fontFolder = folder / fonts::kFOLDER;
 	const fonts::Applied applied = fonts::ReadApplied(fontFolder);
-	const ColourFiles files = WithFonts(colours, fonts::Resolvable(applied, [](const std::string &name) { return DoesFileExist(name.c_str()) != 0; }));
+	ColourFiles files = WithFonts(colours, fonts::Resolvable(applied, [](const std::string &name) { return DoesFileExist(name.c_str()) != 0; }));
+	for(auto& file:files)file.second=vrv::uistyle::Project(std::move(file.second));
 	unsigned changed = 0;
 	for(const auto &file : files)
 	{
@@ -574,6 +575,7 @@ void WriteColours(State &s)
 	const auto fontFiles = fonts::AppliedFiles(fontFolder, applied.roles);
 	vrv::playnow::RefreshSessions([&](const fs::path &session) {
 		ColourFiles out = WithFonts(colours, fonts::Resolvable(applied, [&](const std::string &name) { std::error_code e; return fs::is_regular_file(session / name, e); }));
+		for(auto& file:out)file.second=vrv::uistyle::Project(std::move(file.second));
 		out.insert(fontFiles.begin(), fontFiles.end());
 		return out;
 	});
@@ -874,6 +876,21 @@ void ShowHelp(State &s)
 int Act(State &s, int code)
 {
 	EndSlider(s);
+	if((code>=kPALETTE_SAVE&&code<kPALETTE_SAVE+kPALETTE_SLOTS) || (code>=kPALETTE_LOAD&&code<kPALETTE_LOAD+kPALETTE_SLOTS)) {
+		if(s.page!=1 || s.hotkeys)return kSTAY;
+		const bool load=code>=kPALETTE_LOAD;const int slot=code-(load?kPALETTE_LOAD:kPALETTE_SAVE);
+		const auto path=ProfileFile(PaletteFile(slot).c_str());
+		if(path.empty()){SetStatus("Palette slot: profile unavailable.");return kSTAY;}
+		if(!load) {
+			SetStatus(WriteAll(path,PaletteText(LookOf(s.mine)))?Said("Saved palette slot %d (colours and HUD-part switches).",slot+1):"Palette slot could not be saved.");
+		} else {
+			Look look;
+			if(!ReadPalette(ReadAll(path),look)){SetStatus(Said("Palette slot %d is empty or invalid; current colours kept.",slot+1));return kSTAY;}
+			PutPalette(s.mine,look);const bool saved=Store(s.mine);WriteColours(s);Remake(s);
+			SetStatus(saved?Said("Loaded palette slot %d; preview now, HUD from the next mission.",slot+1):"Palette loaded; current settings could not be saved.");
+		}
+		return kSTAY;
+	}
     if(code==52003){s.hotkeys=!s.hotkeys;ShowChildren(s);ShowHelp(s);return kSTAY;}
     if(s.hotkeys && code>=52010 && code<52010+hotkeys::Count){s.hotkeyMode=code-52010;ShowChildren(s);return kSTAY;}
     if(s.hotkeys && code!=kCLOSE_CODE && hudtune::TabOf(code)<0)return kSTAY;

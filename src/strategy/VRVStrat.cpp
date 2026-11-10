@@ -1,6 +1,7 @@
 #include "../shared/DllBase.h"
 #include "VRVStrat.h"
 #include "shared/MpiDifficulty.h"
+#include "../shared/DoubleStats.h"
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
 #include "../shared/HitmarkerHost.h"
@@ -875,6 +876,10 @@ void Strategy02::Init(void)
 	// in FFA every human team plays for itself (FFA MPI), the computers on
 	// Enemy_11..15, and the FFA alliances (ivar60/67-80) stand.
 	m_Cpu.Init();
+	vrv::doublestats::Init(GetVarItemInt("network.session.ivar122"),
+		GetVarItemInt("network.session.ivar123"));
+	if(vrv::doublestats::HpActive() || vrv::doublestats::AmmoActive())
+		VrvLog("Stats: health %d%%, ammo %d%% (MPI)", vrv::doublestats::HpPercent(), vrv::doublestats::AmmoPercent());
 	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0) || !IsNetworkOn();
 	if(m_MpiMode) vrv::orders::mpiDifficulty=vrv::difficulty::Normalize(GetVarItemInt("network.session.ivar115"));
 	// ivar23 is the human scrap cheat in MPI, but an FFA alliance value

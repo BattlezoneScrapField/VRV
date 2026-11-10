@@ -82,6 +82,37 @@ int main()
 	Preset random; random.value[Bases] = 1;	// slot 1 "Random": standard bases
 	// The same seed and preset give the same game.
 	const Roll r1 = Draw(random, 42, maps, ""), r2 = Draw(random, 42, maps, "");
+	int doubleHpKey=-1, doubleAmmoKey=-1;
+	for(int k=0;k<KEY_COUNT;++k) {
+		if(std::string(KeyName(k))=="doublehp") doubleHpKey=k;
+		if(std::string(KeyName(k))=="doubleammo") doubleAmmoKey=k;
+	}
+	Check(doubleHpKey>=0 && doubleAmmoKey>=0,"independent Health and Ammo preset keys exist");
+	// T-791: sliders over 100..200% in ten-percent steps, so eleven positions
+	// stored as tens of percent (10..20), and 100% when the preset says nothing.
+	Check(Choices(doubleHpKey)==11 && Choices(doubleAmmoKey)==11,"stat multipliers are 100..200% sliders");
+	Check(IsStatKey(doubleHpKey) && IsStatKey(doubleAmmoKey),"the stat keys are the tens-of-percent ones");
+	Check(Value(r1,"vrv.match.doublehp")==10 && Value(r1,"vrv.match.doubleammo")==10,"default preset leaves the multipliers at 100%");
+	for(int hp=10;hp<=20;hp+=5) for(int ammo=10;ammo<=20;ammo+=5) {
+		Preset stats=random;stats.value[doubleHpKey]=hp;stats.value[doubleAmmoKey]=ammo;
+		const auto roll=Draw(stats,42,maps,"");
+		Check(Value(roll,"vrv.match.doublehp")==hp && Value(roll,"vrv.match.doubleammo")==ammo,"independent stat choices reach IA launch");
+		Check(Index(roll,"vrv.match.doubleammo")>Index(roll,"shell.instant.loadDataSelChanged"),"map defaults precede stat options");
+		Check(Index(roll,"vrv.match.doubleammo")<Index(roll,"shell.instant.launch"),"stat options precede launch");
+	}
+	// T-791: the extractor switch is an Off/On preset key too, off by default.
+	int extractorKey=-1;
+	for(int k=0;k<KEY_COUNT;++k) if(std::string(KeyName(k))=="concurrentextractor") extractorKey=k;
+	Check(extractorKey>=0 && Choices(extractorKey)==2,"the concurrent extractor preset key is an Off/On choice");
+	Check(Value(r1,"vrv.match.concurrentextractor")==0,"default preset keeps the scrap bar's sequence");
+	for(int on=0;on<2;++on) {
+		Preset with=random;with.value[extractorKey]=on;
+		const auto roll=Draw(with,42,maps,"");
+		Check(Value(roll,"vrv.match.concurrentextractor")==on,"the extractor choice reaches the Instant Action launch");
+		Check(Index(roll,"vrv.match.doublehp")<Index(roll,"vrv.match.concurrentextractor"),"the stat sliders stay above the extractor switch");
+		Check(Index(roll,"vrv.match.concurrentextractor")>Index(roll,"vrv.match.doubleammo") &&
+			Index(roll,"vrv.match.concurrentextractor")<Index(roll,"shell.instant.launch"),"the extractor choice sits with the stat options before launch");
+	}
 	Check(r1.commands == r2.commands && r1.summary == r2.summary, "a seed replays the same game");
 	std::set<std::string> games, mapsSeen; std::set<int> mine, theirs, levels, scraps, aips;
 	for(uint32_t s = 1; s <= 3000; ++s)

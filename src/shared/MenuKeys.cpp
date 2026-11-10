@@ -78,6 +78,7 @@ int g_MemoryNext = 0;
 Node g_Nodes[kMAX_NODES];
 int g_Count = 0;
 bool g_Skipped = false;
+void (*g_PreviewPaint)() = nullptr;
 
 void Log(const char *format, ...)
 {
@@ -583,12 +584,11 @@ bool Swallow(const Event &event)
 
 // --- the frame --------------------------------------------------------------
 
-void Fill(int l, int t, int r, int b)
+void Fill(int l, int t, int r, int b, unsigned colour=kGOLD)
 {
 	const int rect[4] = { l, t, r, b };
 	const int *where = rect;
 	void *draw = g_Image + kRVA_DRAW_RECT;
-	unsigned colour = kGOLD;
 	__asm {
 		push 0
 		push 0
@@ -655,6 +655,8 @@ bool __fastcall Pump(Event *event)
 void __cdecl GuardedDraw()
 {
 	if(g_Off) return;
+	__try { if(g_PreviewPaint) g_PreviewPaint(); }
+	__except(EXCEPTION_EXECUTE_HANDLER) { g_PreviewPaint=nullptr; Log("Menu colour preview: disabled after invalid control read"); }
 	__try { Draw(); }
 	__except(EXCEPTION_EXECUTE_HANDLER) { g_Off = g_Fault = true; }
 	NoteFault();
@@ -687,6 +689,40 @@ Rva GuardedCheck(const unsigned char *image)
 }
 
 } // namespace
+
+namespace {
+void* Named(void* node,const char* name,int depth,int& budget) {
+    if(!node || depth>kMAX_CHAIN || --budget<0 || !On(node))return nullptr;
+    if(!strcmp(NameOf(node),name))return node;
+    for(ChildNode* child=FirstChild(node);child&&child->control;child=child->next) {
+        if(budget<=0)return nullptr;
+        if(void* found=Named(child->control,name,depth+1,budget))return found;
+    }
+    return nullptr;
+}
+void* PreviewRoot() {
+    if(!g_Image || g_Off)return nullptr;
+    void* root=Field<void*>(g_Image,kRVA_ROOT);if(!root)return nullptr;
+    void* modal=ControlAt(kRVA_MODAL);if(modal&&On(modal))return nullptr;
+    int budget=kMAX_NODES;
+    for(ChildNode* child=FirstChild(root);child&&child->control;child=child->next)
+        if(void* found=Named(child->control,"VrvShellPrefs1",0,budget))return found;
+    return nullptr;
+}
+}
+void SetPreviewPaint(void (*paint)()){g_PreviewPaint=paint;}
+bool PreviewVisible(){return PreviewRoot()!=nullptr;}
+void PaintPreview(int row,unsigned foreground,unsigned background) {
+    if(row<0 || row>=5)return;
+    void* root=PreviewRoot();if(!root)return;
+    char name[32];sprintf_s(name,"VrvColourPreview%d",row);int budget=kMAX_NODES;
+    void* control=Named(root,name,0,budget);if(!control)return;
+    const Box box=Absolute(control,kOFF_RECT);
+    if(box.r<=box.l || box.b<=box.t || box.r-box.l>4096 || box.b-box.t>4096)return;
+    Fill(box.l,box.t,box.r,box.b,background);
+    const int stripe=(box.b-box.t)/4;
+    if(stripe>0)Fill(box.l,box.b-stripe,box.r,box.b,foreground);
+}
 
 bool Install(HMODULE exe, const wchar_t *logPath)
 {

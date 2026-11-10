@@ -46,6 +46,7 @@
 
 #include <AiCmds.h>
 #include "AiJetHost.h"
+#include "DoubleStats.h"
 
 #include <math.h>
 #include <cmath>
@@ -235,6 +236,7 @@ static const int kTAIL_TAG25 = 0x50544E48; // HNTP: scoped scout ownership and f
 static const int kTAIL_TAG26 = 0x51544E48; // HNTQ: Satellite RTS waypoint queues and non-destructive control groups.
 static const int kTAIL_TAG27 = 0x52544E48; // HNTR: the scrap-cap wait for AutoBuild at Cap.
 static const int kTAIL_TAG28 = 0x53544E48; // HNTS: AI Jet clocks/attitude and its shared switch.
+static const int kTAIL_TAG29 = 0x54544E48; // HNTT: Double HP & Double Ammo.
 static bool LocalCommandPanelOpen(void);
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
@@ -1135,6 +1137,7 @@ void UnitOrders::Init(void)
 
 void UnitOrders::ResetTail(void)
 {
+	m_HpPercent = m_AmmoPercent = 100;
 	memset(&m_Tail, 0, sizeof(m_Tail));
 	// Resolve the new game's team after its recycler exists. Saved 0 remains
 	// an explicit Off and overwrites this default when a save is loaded.
@@ -4775,7 +4778,15 @@ void UnitOrders::UpdateBaseNav(void)
 			Vector old;GetPosition(nav,old);
 			if(DistanceXZ(old,base)>0.01f || fabsf(old.y-base.y)>0.01f) {
 				Matrix pose;GetPosition(nav,pose);pose.posit=base;SetPosition(nav,pose);
-				VrvLog("AutoBaseNav: team %d Base moves to %s at (%.0f, %.0f)",team,service?"repair building":"initial base",base.x,base.z);
+				// The beacon can be nudged away from its spot every turn (a slope,
+				// the building), so the same place is put back again and again:
+				// only a new place is worth a line (T-786: 1 411 identical ones).
+				static float loggedBase[MAX_TEAMS][3] = {};
+				if(DistanceXZ(Vector(loggedBase[team][0],0.0f,loggedBase[team][2]),base)>0.5f ||
+					fabsf(loggedBase[team][1]-base.y)>0.5f) {
+					loggedBase[team][0]=base.x;loggedBase[team][1]=base.y;loggedBase[team][2]=base.z;
+					VrvLog("AutoBaseNav: team %d Base moves to %s at (%.0f, %.0f)",team,service?"repair building":"initial base",base.x,base.z);
+				}
 			}
 			continue;
 		}
@@ -7055,7 +7066,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG28;
+	int tag = kTAIL_TAG29;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -7093,6 +7104,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && TransferWaypoints(false);
 	ret = ret && Write(&m_CapFullTurn,1);
 	ret = ret && TransferAiJets(false);
+	ret = ret && TransferDoubleStats(false);
 	return ret;
 }
 
@@ -7267,11 +7279,13 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	const bool hasDoubleStats=tag==kTAIL_TAG29;
+	if(hasDoubleStats) tag=kTAIL_TAG28;
 	const bool hasAiJets=tag==kTAIL_TAG28;
 	if(hasAiJets) tag=kTAIL_TAG27;
 	const bool hasCapWait=tag==kTAIL_TAG27;
@@ -7410,6 +7424,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasWaypoints && !TransferWaypoints(true)) return false;
 	if(hasCapWait && (!Read(&m_CapFullTurn,1) || m_CapFullTurn < -1)) return false;
 	if(hasAiJets && !TransferAiJets(true)) return false;
+	if(hasDoubleStats) { if(!TransferDoubleStats(true)) return false; }
+	else { m_HpPercent = m_AmmoPercent = 100; }
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -7432,6 +7448,7 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	}
 	ConvertHandles(m_HuntTarget, MAX_FIGHTERS);
 	m_Hunt.PostLoad();
+	vrv::doublestats::NotePostLoad(m_HpPercent, m_AmmoPercent);
 	if(!m_TailLoaded)
 		return true;
 	ConvertHandles(m_Tail.scavRepairSpot, MAX_SCAVS);
@@ -7452,6 +7469,26 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	m_Waypoints.ConvertHandles(convertOne);
 	if(GetCurWorld() == 0) vrv::satrts::Groups().ConvertHandles(convertOne);
 	return ret;
+}
+
+bool UnitOrders::TransferDoubleStats(bool Loading)
+{
+	if(!Loading)
+	{
+		m_HpPercent = vrv::doublestats::HpPercent();
+		m_AmmoPercent = vrv::doublestats::AmmoPercent();
+	}
+	// Two ints, as before: an old save's 0/1 is still read (100%/200%) by
+	// doublestats::Percent.
+	int stats[2] = { m_HpPercent, m_AmmoPercent };
+	if(!TransferOrderState(Loading, stats, 2))
+		return false;
+	if(Loading)
+	{
+		m_HpPercent = stats[0];
+		m_AmmoPercent = stats[1];
+	}
+	return true;
 }
 
 // HNTS appends records; no earlier save field or network rule width grows.

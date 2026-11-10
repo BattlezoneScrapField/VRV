@@ -66,6 +66,8 @@ namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } i
 // T-645: the Satellite minimap hooks follow the Satellite RTS hooks.
 namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 namespace vrv { namespace defaults { inline bool Apply() { return false; } } }
+// DoubleStatsTests executes the multiplier and authoritative-world guard.
+namespace vrv { namespace doublestats { inline void Reset() {} } }
 static void VrvLog(const char*, ...) {}
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.

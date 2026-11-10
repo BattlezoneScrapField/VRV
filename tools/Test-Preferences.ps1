@@ -49,6 +49,7 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferScoutOrders('
     $impl+=Method $orders 'bool UnitOrders::TransferWaypoints('
     $impl+=Method $orders 'bool UnitOrders::TransferAiJets('
+    $impl+=Method $orders 'bool UnitOrders::TransferDoubleStats('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 

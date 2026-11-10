@@ -292,15 +292,44 @@ inline std::string ProjectMpiDifficultyPage(const std::string& original,bool cli
     // y 330 the row sat under the VSR Map Selector button and its caption was
     // unreadable (owner screenshot).
     std::string row="\n\tCreateControl(\"VrvDamageDifficulty\",\"WINDOW\") { Position(0,311); Size(380,14); Style(\"TRANSPARENT\");\n"
-        "\tCreateControl(\"Title\",\"STATIC\") { Position(0,2); Size(72,10); Font(\"TINY\"); Text(\"Difficulty:\"); Style(\"TRANSPARENT\"); }\n";
+        "\tCreateControl(\"Title\",\"STATIC\") { Position(0,2); Size(50,10); Font(\"TINY\"); Text(\"Difficulty:\"); Style(\"TRANSPARENT\"); }\n";
     const char* names[]={"Easy","Medium","Hard"};
     for(int i=0;i<3;++i) {
-        row+="\tCreateControl(\""+std::string(names[i])+"\",\"BUTTON\") { Position("+std::to_string(76+80*i)+",2); Size(76,10); "
+        row+="\tCreateControl(\""+std::string(names[i])+"\",\"BUTTON\") { Position("+std::to_string(52+39*i)+",2); Size(38,10); "
             "ColorGroup(\"BLACKBLUE\"); Font(\"TINY\"); BorderSize(3); BevelSize(2); Style(\"RADIO\",\"OUTLINE\",\""+
             std::string(client?"INERT":"ROLLOVER")+"\"); Text(\""+names[i]+"\"); UseVar(\"network.session.ivar115\"); Value("+std::to_string(i)+"); }\n";
     }
-    row+="\tSetIntegerRange(\"network.session.ivar115\",0,2); }\n";
+    row+="\tSetIntegerRange(\"network.session.ivar115\",0,2);\n";
+    for(int stat=0;stat<2;++stat) {
+        // Health and ammo multipliers, 100..200% (DoubleStats.h): VRV's own
+        // pages carry the sliders, this row keeps the two ends of the range
+        // (a value in between shows neither button pressed).
+        const std::string name=stat?"DoubleAmmo":"DoubleHp", var=stat?"network.session.ivar123":"network.session.ivar122";
+        const int label=stat?268:174, first=stat?313:208;
+        row+="\tCreateControl(\""+name+"Title\",\"STATIC\") { Position("+std::to_string(label)+",2); Size("+
+            std::to_string(stat?44:32)+",10); Font(\"TINY\"); Text(\""+(stat?"Ammo:":"HP:")+"\"); Style(\"TRANSPARENT\"); }\n";
+        static const char* const text[2]={"100%%","200%%"};	// the engine formats Text
+        static const int value[2]={10,20};
+        for(int choice=0;choice<2;++choice) row+="\tCreateControl(\""+name+(choice?"On":"Off")+"\",\"BUTTON\") { Position("+
+            std::to_string(first+choice*(stat?37:31))+",2); Size(30,10); ColorGroup(\"BLACKBLUE\"); Font(\"TINY\"); BorderSize(3); BevelSize(2); "
+            "Style(\"RADIO\",\"OUTLINE\",\""+std::string(client?"INERT":"ROLLOVER")+"\"); Text(\""+std::string(text[choice])+
+            "\"); UseVar(\""+var+"\"); Value("+std::to_string(value[choice])+"); }\n";
+        row+="\tSetIntegerRange(\""+var+"\",10,20);\n";
+    }
+    row+="}\n";
     auto result=original;result.insert(brace+1,row);return Bounded(std::move(result));
+}
+// hp/ammo: tens of percent (10..20), the unit DoubleStats.h reads.
+inline std::string ProjectMpiStatsRoll(const std::string& original,int hp,int ammo,
+    bool concurrentextractor=false) {
+    auto text=std::regex_replace(original,std::regex(R"vrv(Cmd\("network\.session\.ivar12[234] [0-9]+"\);\s*)vrv"),"");
+    const auto at=text.find("Cmd(\"shell.multi.launch\");");
+    if(at==text.npos) throw std::runtime_error("MPI NOW launch unavailable");
+    // ivar124: the concurrent extractors switch (ParallelScrap.h, T-791), a
+    // session integer beside the stat multipliers so every machine agrees.
+    text.insert(at,"Cmd(\"network.session.ivar122 "+std::to_string(hp)+"\");\nCmd(\"network.session.ivar123 "+std::to_string(ammo)+"\");\n"+
+        "Cmd(\"network.session.ivar124 "+std::to_string(concurrentextractor?1:0)+"\");\n");
+    return Bounded(std::move(text));
 }
 inline std::string ProjectEscape(const std::string& original, bool network) {
     auto text=Join(Lines(original));

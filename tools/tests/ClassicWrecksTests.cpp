@@ -46,6 +46,8 @@ namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } } }
 namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 namespace vrv { namespace defaults { inline bool Apply() { return false; } } }
+// DoubleStatsTests executes the multiplier and load lifecycle separately.
+namespace vrv { namespace doublestats { inline void Reset() {} } }
 const char* GetMapTRNFilename() {return "fixture.trn";}
 bool OpenODF(const char*) {return true;}
 void CloseODF(const char*) {}

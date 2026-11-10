@@ -36,6 +36,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <sstream>
 #include <vector>
 #include "Hitmarker.h"
 #include "HudTuner.h"
@@ -43,6 +44,7 @@
 #include "SatelliteViewSettings.h"
 #include "CrosshairColour.h"
 #include "FontTool.h"
+#include "UiStyle.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -353,6 +355,7 @@ static const int kPAGE_RESET_X = 0, kPAGE_RESET_W = 170, kALL_RESET_X = 178, kAL
 // A page's window: down to the bottom line (its notes stand under the
 // shared status line).
 static const int kPAGE_H = hudtune::kSLOT_Y - 2;
+static const int kPALETTE_SLOTS=5,kPALETTE_SAVE=53000,kPALETTE_LOAD=53010,kPALETTE_Y=260;
 
 static inline std::vector<Box> Buttons(int page)
 {
@@ -373,6 +376,10 @@ static inline std::vector<Box> Buttons(int page)
 	if(page == 5) out.push_back({ 0, 220, 240, kBUTTON_H, 52001 });
 	if(page == 1) out.push_back({ 0, 226, 240, kBUTTON_H, 52004 });
 	if(page == 1) out.push_back({ 280, 226, 240, kBUTTON_H, 52005 });
+	if(page==1)for(int i=0;i<kPALETTE_SLOTS;++i) {
+		out.push_back({150+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_SAVE+i});
+		out.push_back({212+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_LOAD+i});
+	}
 	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
     out.push_back({650,hudtune::kNOTE_Y,170,kBUTTON_H,52003});
@@ -662,6 +669,11 @@ static inline double TextContrast(Rgba a,Rgba b)
 	const double x=TextLuminance(a),y=TextLuminance(b);
 	return ((std::max)(x,y)+.05)/((std::min)(x,y)+.05);
 }
+static inline Rgba ReadableInk(Rgba ink,Rgba back) {
+	if(TextContrast(ink,back)>=4.5)return ink;
+	const Rgba black={0,0,0,ink.a},white={255,255,255,ink.a};
+	return TextContrast(black,back)>=TextContrast(white,back)?black:white;
+}
 // Foreground is font colour; Background/Gradient are the two fill ends.
 // Preserve existing readable text, alpha and hue. When neither black nor
 // white fits both ends, minimally move only the offending fill toward its
@@ -761,7 +773,8 @@ static inline std::vector<Colour> LookGroup(const Look &l, const char *name, con
 	const bool isCmdText = !strcmp(name, "COMMANDTEXT");
 	const bool isDefault = !strcmp(name, "DEFAULT");
 	if(strcmp(name, "MAGENTA") && !isCmdText && !isDefault){
-		if(!strcmp(name,"VRVBUTTON")||!strcmp(name,"VRVTEXT")||!strcmp(name,"VRVPANEL"))ReadableLabels(out);
+		if(!strcmp(name,"VRVBUTTON")||!strcmp(name,"VRVTEXT")||!strcmp(name,"VRVPANEL")||
+		   !strcmp(name,"GROUPBACK")||!strcmp(name,"BRIGHTMAGENTA")||!strcmp(name,"LANCOLOR"))ReadableLabels(out);
 		return out;
 	}
 	for(int low : { 0, 2 })
@@ -828,7 +841,7 @@ static inline std::vector<Colour> LookGroup(const Look &l, const char *name, con
 		if(!changed) for(Colour &c : out) if(c.state == low && c.kind == 0) c.c = dim(c.c);
 	}
 	if(isCmdText)WeaponHighlights(out);
-	if(isCmdText||isDefault)ReadableLabels(out);
+	if(isCmdText||isDefault||!strcmp(name,"MAGENTA"))ReadableLabels(out);
 	return out;
 }
 static inline std::string ColourBlock(const Groups &groups, const Look &l)
@@ -1007,6 +1020,9 @@ static inline std::string SwatchGroups(const Groups &groups, const Look &now, co
 			// The unit groups' parts share the background: the gauges' swatch
 			// takes the groups' look on it.
 			if(!plain && p == 2 && l.parts[1]) back = LookColour(groups, l, s.back, 1, s.backState);
+			// A gauge/icon colour is a fill on the HUD, not a font colour.
+			// Keep the sample fill exact while making its explanatory label readable.
+			fore=ReadableInk(fore,back);
 			snprintf(text, sizeof(text), "\tDefineColorGroup(\"%s%c%d\") { Foreground(0, %d, %d, %d, 255); Background(0, %d, %d, %d, 255); Gradient(0, %d, %d, %d, 255); }\r\n",
 				kSWATCH_GROUP, which ? 'A' : 'N', p, fore.r, fore.g, fore.b, back.r, back.g, back.b, back.r, back.g, back.b);
 			out += text;
@@ -1133,6 +1149,32 @@ static inline bool Parse(const std::string &text, Values &values)
 		values[name] = value;
 	}
 	return true;
+}
+static const char* const kPALETTE_KEYS[]={"colour.mode","colour.hue","colour.saturation","colour.brightness","colour.red","colour.green","colour.blue","colour.command","colour.groups","colour.gauges","colour.chat","colour.menus"};
+static inline std::wstring PaletteFile(int slot) {
+	return slot>=0&&slot<kPALETTE_SLOTS?L"VRV-colour-slot"+std::to_wstring(slot+1)+L".txt":std::wstring();
+}
+static const char kMENU_PALETTE[]="vrv.prefs.menu.palette";
+static const char kMENU_PALETTE_STATUS[]="vrv.prefs.menu.palette_status";
+static inline std::string PaletteText(const Look& look) {
+	Values values;PutLook(values,look);
+	for(int i=0;i<kPARTS;++i)values[kPART_KEYS[i]]=look.parts[i]?1.f:0.f;
+	for(const char* key:kPALETTE_KEYS)if(!values.count(key))values[key]=kLINES[LineOf(key)].game;
+	return Text(values);
+}
+static inline bool ReadPalette(const std::string& text,Look& look) {
+	Values values;
+	if(text.size()>4096 || !Parse(text,values) || values.size()!=12)return false;
+	std::istringstream input(text);std::string line;std::getline(input,line);int lines=0;
+	while(std::getline(input,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(!line.empty())++lines;}
+	if(lines!=12)return false;
+	for(const char* key:kPALETTE_KEYS)if(!values.count(key))return false;
+	for(const auto& value:values)if(value.second!=std::floor(value.second))return false;
+	look=LookOf(values);return true;
+}
+static inline void PutPalette(Values& values,const Look& look) {
+	PutLook(values,look);
+	for(int i=0;i<kPARTS;++i)values[kPART_KEYS[i]]=look.parts[i]?1.f:0.f;
 }
 
 // The start-up settings' lines of LocalPrefs.ini (after VrvPreferences.h
@@ -1538,6 +1580,14 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		if(page == 1) out += ButtonCfg("RadarColours", 0, 226, 240, "Radar colours >>", PressCmd(52004));
 		// The Font Tool (FontToolHost.h), in its own readable font when there is one.
 		if(page == 1) out += ButtonCfg("FontTool", 280, 226, 240, "Fonts >>", PressCmd(52005), 0, nullptr, fontButton);
+		if(page==1) {
+			out+=StaticCfg("PaletteSlots",0,kPALETTE_Y,140,12,"Palette slots:",nullptr,"LEFT");
+			for(int i=0;i<kPALETTE_SLOTS;++i) {
+				const auto n=std::to_string(i+1);
+				out+=ButtonCfg("PaletteSave"+n,150+i*132,kPALETTE_Y,60,("Save "+n).c_str(),PressCmd(kPALETTE_SAVE+i));
+				out+=ButtonCfg("PaletteLoad"+n,212+i*132,kPALETTE_Y,60,("Load "+n).c_str(),PressCmd(kPALETTE_LOAD+i));
+			}
+		}
 		if(page == 8) out += StaticCfg("RadarWhen",kCOLUMN_X,198,406,12,"Lines and grid: live. Sprite/background: restart game.",nullptr,"LEFT");
 		if(page == 8) {
 			// Beside the Airborne line row, which ends at x 236.
@@ -1559,7 +1609,7 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 	for(int p = 0; p < kPAGES; ++p)
 		out += ButtonCfg("T" + std::to_string(p), hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, hudtune::kPAGE_LABELS[p], PressCmd(kTAB_BASE + p), p, hudtune::kPAGE_VAR);
 	out += ButtonCfg("Close", hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, "Close", std::string("Deactivate(\"") + kWINDOW + "\");");
-	return out + "}\r\n";
+	return vrv::uistyle::Project(out + "}\r\n");
 }
 
 // ---- The main menu's copy (T-507) ---------------------------------------------
@@ -1596,7 +1646,7 @@ static inline int MenuMark()
 {
 	// Include the variable-name schema; an older file cannot authorize reads
 	// of variables it never created.
-	unsigned hash = (2166136261u ^ 2u) * 16777619u;
+	unsigned hash = (2166136261u ^ 3u) * 16777619u;
 	for(const Line &l : kLINES)
 		for(const char *c = l.key; ; ++c)
 		{
@@ -1699,6 +1749,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 	std::string out = "// VRV writes this file: the settings pages of Ctrl+. for the main menu's Options (src\\shared\\GamePrefs.h MenuCfg, T-507).\r\n"
 		"ConfigureVarSys()\r\n{\r\n";
 	out += std::string("\tCreateInteger(\"")+kMENU_VIEW_PICK+"\", -1);\r\n";
+	out+="CreateInteger(\""+std::string(kMENU_PALETTE)+"\",0);CreateString(\""+kMENU_PALETTE_STATUS+"\",\"Palette slots\");\n";
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -1771,7 +1822,25 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 			reset += " Cmd(\"" + var + " " + std::to_string(IsPreset(l) ? 0 : MenuInt(l, game[i])) + "\");";
 		}
 		for(int n = 0; n < 3; ++n)
+		{
+			if(n==0 && page==1) {
+				out+=MenuStatic("ColourPreviewTitle",410,28,220,"SMALL","Colour preview",nullptr,"LEFT");
+				for(int p=0;p<kPARTS;++p) {
+					out+=MenuStatic("ColourPreviewLabel"+std::to_string(p),410,50+p*24,105,"TINY",kPART_NAMES[p],nullptr,"LEFT");
+					out+="CreateControl(\"VrvColourPreview"+std::to_string(p)+"\", \"STATIC\") { Position(520, "+std::to_string(48+p*24)+"); Size(150, 16); Style(\"TRANSPARENT\", \"INERT\"); }\n";
+				}
+			}
 			out += MenuStatic("Note" + std::to_string(n), 0, MenuNoteY(page) + n * 12, kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
+		}
+		if(page==1) {
+			out+=MenuStatic("PaletteSlots",410,164,260,"TINY","%s",kMENU_PALETTE_STATUS,"LEFT");
+			for(int i=0;i<kPALETTE_SLOTS;++i)for(int load=0;load<2;++load) {
+				const auto n=std::to_string(i+1),name=std::string(load?"PaletteLoad":"PaletteSave")+n;
+				const int code=(load?kPALETTE_LOAD:kPALETTE_SAVE)+i;
+				out+=MenuButton(name,410+(i%3)*88+load*43,180+(i/3)*16,40,(std::string(load?"Load ":"Save ")+n).c_str(),nullptr,0,name.c_str());
+				out+="OnEvent(\""+name+"\") { Cmd(\""+kMENU_PALETTE+" "+std::to_string(code)+"\"); }\n";
+			}
+		}
 		out += MenuButton("Back", kMENU_BACK_X, MenuBottomY(page), kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
 		out += "\t\tOnEvent(\"Back\") { " + MenuGo(page, 0) + " }\r\n";
 		for(int p = 1; p < kPAGES; ++p)
@@ -1790,7 +1859,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 	}
 	// Root windows may come up shown; the options screen shows them.
 	for(int page = 1; page < kPAGES; ++page) out += std::string("Cmd(\"iface.deactivate ") + kMENU_WINDOWS[page] + "\");\r\n";
-	return out;
+	return vrv::uistyle::Project(std::move(out));
 }
 
 } }

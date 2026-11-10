@@ -166,7 +166,7 @@ struct Attribution {
     // killer and the most recent hit, with a bounded two-second delay.
     Snapshot Kill(int victim,int killer,double now){const auto it=impacts.find(victim);Snapshot result;if(it!=impacts.end()){if(it->second.owner==killer&&now>=it->second.at&&now-it->second.at<=2)result=it->second.attacker;impacts.erase(it);}return result;}
 };
-struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;};
+struct Entry {combat::Kill event;Snapshot killer,victim;Result result=OtherLost;bool preview=false;int combo=0;};
 // T-745: consecutive kills by one actor inside a short window, shown before
 // the local player's nickname as 2x, 3x, 4x... while the combo is hot. It is a
 // local HUD counter: it never touches damage, scores or the simulation.

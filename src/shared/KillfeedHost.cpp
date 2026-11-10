@@ -285,12 +285,14 @@ void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCu
     // T-745: the local player's hot combo, counted before the event filters:
     // a hidden row still says the next visible one is 3x. A death clears it.
     if(k.victim.local&&k.victim.id)s.combo.Died(k.victim.id);
-    if(k.killer.local&&k.killer.id&&k.confirmed)s.combo.Hit(k.killer.id,k.time,k.lifetime);
+    const auto credited=combat::WithCredit(k);
+    const int combo=credited.killer.local&&credited.killer.id&&k.confirmed&&!credited.suicide
+        ?s.combo.Hit(credited.killer.id,k.time,k.lifetime):0;
     const bool network=IsNetworkOn();const bool spectator=GetPlayerHandle(GetLocalPlayerTeamNumber())==0;
     if(!Eligible(s.settings,k,network,spectator)){
         if(s.settings.On(Trace)&&s.trace-->0){char odf[64]={};GetObjInfo(victim,Get_CFG,odf);VrvLog("Killfeed: not shown: %s result=%s actor=%llu local=%d",odf,ResultName(ResultOf(k)),k.killer.id,(int)k.killer.local);}
         return;}
-    Entry e;e.event=k;e.victim=Capture(victim);
+    Entry e;e.event=k;e.victim=Capture(victim);e.combo=combo;
     if(network){
         // The local death itself is known; attacker equipment and hidden AI
         // identity are deliberately omitted until a public-visibility contract exists.
@@ -516,7 +518,7 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
     SettleTeamColours(recoloured,now);
     int killerChars=1,victimChars=1;
     for(const auto* entry:visible){const auto credited=combat::WithCredit(entry->event);
-        const std::string combo=credited.killer.local?ComboText(S().combo.Active(credited.killer.id,now)):std::string();
+        const std::string combo=credited.killer.local?ComboText(entry->combo):std::string();
         killerChars=(std::max)(killerChars,static_cast<int>(combo.size()+entry->killer.name.size()));
         int suffix=0;if(s.settings.On(Indicator)){if(entry->result==PlayerHullLost||entry->event.sniped)suffix=7;else if(entry->event.suicide)suffix=7;else if(entry->event.allied)suffix=5;}
         victimChars=(std::max)(victimChars,static_cast<int>(entry->victim.name.size())+suffix);}
@@ -538,7 +540,7 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         const size_t killerLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.killerWidth/l.glyph));
         const size_t victimLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.victimWidth/l.glyph));
         std::string victim=e.victim.name;if(s.settings.On(Indicator)){if(e.result==PlayerHullLost)victim+=" [hull]";else if(e.event.sniped)victim+=" [snipe]";else if(credited.suicide)victim+=" [self]";else if(e.event.allied)victim+=" [TK]";}
-        const std::string combo=credited.killer.local?ComboText(S().combo.Active(credited.killer.id,now)):std::string();
+        const std::string combo=credited.killer.local?ComboText(e.combo):std::string();
         IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(combo+e.killer.name,killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(victim,victimLimit).c_str());
         const int reticle=s.settings.On(WeaponReticle)?FindReticle(s.reticles,e.killer.reticle):-1;
         // Reticle preference does not erase a known weapon when the selected

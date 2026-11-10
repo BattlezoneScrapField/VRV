@@ -62,6 +62,7 @@ $header = @"
 
 function Write-Cfg([string]$Dir, [string]$Name, [string]$Purpose, [System.Collections.Generic.List[string]]$Lines) {
 	$text = ($header -f $Purpose) + "`r`n" + ($Lines -join "`r`n") + "`r`n"
+	$text = [regex]::Replace($text, 'BevelSize\(\d+\)', 'BevelSize(0)')
 	foreach ($c in $text.ToCharArray()) { if ([int]$c -gt 126) { throw "$Name has a non-ASCII character: the shell reads ANSI." } }
 	$open = ([regex]::Matches($text, '\{')).Count; $close = ([regex]::Matches($text, '\}')).Count
 	if ($open -ne $close) { throw "$Name has unbalanced braces ($open/$close)." }
@@ -89,9 +90,14 @@ function MenuButton([string]$Name, [string]$Text, [string[]]$Geometry, [int]$X, 
 	else { $body += "NotifyParent(`"Button::Press`", $(Q $Event));" }
 	return Control $Name 'BUTTON' $body
 }
-# Small page controls in the Instant Action screen's layout, coloured by VRV's
+# Small controls in the Instant Action screen's layout, coloured by VRV's
 # groups (vrv_shell_colors.cfg): soft text on dark plum instead of the stock
 # LISTBOX white on black, which the owner found hard on the eyes.
+#
+# A control's border draws OUTSIDE Size() (BorderSize on every side), so a
+# 12-unit row of options is written as Position(+3, +3) Size(w-6, 6): the
+# drawn frame is exactly the 12 units of its row and rows on a 17-unit grid
+# never touch (the owner: buttons in a sprawl, some on top of others, T-798).
 function Label([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [int]$Tab = 2, [string]$Font = 'SMALL') {
 	return Control $Name 'STATIC' @('Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'Style("TRANSPARENT");', "Font($(Q $Font));", 'JustifyText("LEFT");', "Text($(Q $Text));") $Tab
 }
@@ -99,18 +105,27 @@ function VarLabel([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Var, [int]$
 	return Control $Name 'STATIC' @('Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'Style("TRANSPARENT");', 'Font("TINY");', 'JustifyText("LEFT");', "UseVar($(Q $Var));", 'Text("%s");') $Tab
 }
 function Radio([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string]$Var, [int]$Value, [int]$Tab = 2, [string]$Event) {
-	$body = @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'BorderSize(3);', 'BevelSize(3);',
+	$body = @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($($X + 3), $($Y + 3));", "Size($($W - 6), 6);", 'BorderSize(3);', 'BevelSize(3);',
 		'Style("ROLLOVER", "RADIO", "OUTLINE");', 'Font("TINY");', "Text($(Q $Text));", 'Cursor("Highlight");', "UseVar($(Q $Var));", "Value($Value);")
 	if ($Event) { $body += "NotifyParent(`"Button::Select`", $(Q $Event));" }
 	return Control $Name 'BUTTON' $body $Tab
 }
 function Press([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string]$Event, [int]$Tab = 2, [switch]$Blink) {
 	$style = '"ROLLOVER", "OUTLINE"'; if ($Blink) { $style += ', "BLINK"' }
-	return Control $Name 'BUTTON' @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'BorderSize(3);', 'BevelSize(3);',
+	return Control $Name 'BUTTON' @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($($X + 3), $($Y + 3));", "Size($($W - 6), 6);", 'BorderSize(3);', 'BevelSize(3);',
 		"Style($style);", 'Font("TINY");', "Text($(Q $Text));", 'Cursor("Highlight");', "NotifyParent(`"Button::Press`", $(Q $Event));") $Tab
 }
+# A label that prints the value of its variable through its own printf text
+# ("Health: %d0%%" over a tens-of-percent variable).
+function PctLabel([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string]$Var, [int]$Tab = 2) {
+	return Control $Name 'STATIC' @('Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'Style("TRANSPARENT");', 'Font("SMALL");', 'JustifyText("LEFT");', "UseVar($(Q $Var));", "Text($(Q $Text));") $Tab
+}
+function Slider([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Var, [int]$Tab = 2) {
+	return Control $Name 'SLIDER' @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($($X + 3), $($Y + 3));", "Size($($W - 6), 6);", 'BorderSize(3);', 'BevelSize(3);',
+		'Style("ROLLOVER");', 'Cursor("Highlight");', "UseVar($(Q $Var));") $Tab
+}
 function TextEdit([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Var, [int]$Max, [int]$Tab = 2) {
-	return Control $Name 'EDIT' @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($X, $Y);", "Size($W, 12);", 'BorderSize(3);', 'BevelSize(3);',
+	return Control $Name 'EDIT' @('ColorGroup("VRVBUTTON");', 'Geometry("LEFT", "TOP");', "Position($($X + 3), $($Y + 3));", "Size($($W - 6), 6);", 'BorderSize(3);', 'BevelSize(3);',
 		'Style("ROLLOVER", "OUTLINE");', 'Font("TINY");', 'Cursor("Highlight");', "UseVar($(Q $Var));", "MaxLength($Max);") $Tab
 }
 function TextList([string]$Name, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$File, [int]$Tab = 2) {
@@ -124,6 +139,9 @@ function TextList([string]$Name, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Fi
 # preset (slot 1 and the reset value of every slot) keeps standard bases.
 # The mission DLL's roll reads the same names (vrv.play.<slot>.<key>).
 # ---------------------------------------------------------------------------
+# The eleven slider positions of the stat multipliers: 100%..200%; the texts
+# document them, the layout draws a slider.
+$statChoices = @(100..200 | Where-Object { $_ % 10 -eq 0 } | ForEach-Object { "$_%" })
 $playSettings = @(
 	@{ Key = 'map'; Label = 'Map:'; Choices = @('Random', 'Random 1v1', 'Random FFA', 'VRV maps', 'Same as last') },
 	@{ Key = 'myrace'; Label = 'Your race:'; Choices = @('Random', 'ISDF', 'Scion', 'Hadean', 'Cerberi', 'Any of 4') },
@@ -135,12 +153,20 @@ $playSettings = @(
 	@{ Key = 'bases'; Label = 'Bases:'; Choices = @('Random', 'Standard', 'Plus', 'Experimental', 'Stock') },
 	@{ Key = 'aip'; Label = 'AI plans:'; Choices = @('Random', 'VSR', 'Boxhead', 'Aegeis', 'Stock') },
 	@{ Key = 'cpus'; Label = 'FFA computers:'; Choices = @('Random', 'Few', 'Half', 'All') },
-	@{ Key = 'allies'; Label = 'FFA alliances:'; Choices = @('Random', 'Everyone vs all', 'Allies for you', 'Teams') },
+	@{ Key = 'allies'; Label = 'FFA alliances:'; Choices = @('Random', 'All vs all', 'Allies', 'Teams') },
 	@{ Key = 'aces'; Label = 'Hover aces:'; Choices = @('Random', 'Off', 'Light', 'Medium', 'Flying', 'Vets') },
 	@{ Key = 'sniper'; Label = 'Sniper:'; Choices = @('Random', 'Off', 'Start', 'Respawn') },
 	@{ Key = 'respawn'; Label = 'Your respawn:'; Choices = @('Random', 'Off', 'On') },
 	@{ Key = 'bonus'; Label = 'Scrap bonus:'; Choices = @('Random', 'None', '+1', '+2', '+3') },
-	@{ Key = 'commander'; Label = 'AI commander:'; Choices = @('Random', 'Off', 'On') }
+	@{ Key = 'commander'; Label = 'AI commander:'; Choices = @('Random', 'Off', 'On') },
+	# Health and ammo multipliers (DoubleStats.h, T-791): sliders over 100..200%
+	# in ten-percent steps, 100% by default. The slot variable holds TENS OF
+	# PERCENT (10..20), the slider's own unit, so the label prints <v>0%.
+	@{ Key = 'doublehp'; Label = 'Health: %d0%%'; Slider = $true; Choices = $statChoices },
+	@{ Key = 'doubleammo'; Label = 'Ammo: %d0%%'; Slider = $true; Choices = $statChoices },
+	# T-791: the engine's parallel scrap generation (ParallelScrap.h). Off by
+	# default; the label keeps the column of the rows above it.
+	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') }
 )
 # No game mode row: every game is a commander game (the owner: pilot mode is
 # not supported).
@@ -157,7 +183,10 @@ $mpiSettings = @(
 	@{ Key = 'sniper'; Label = 'Sniper:'; Choices = @('Random', 'Off', 'Start', 'Respawn') },
 	@{ Key = 'friendly'; Label = 'Friendly fire:'; Choices = @('Random', 'Off', 'On') },
 	@{ Key = 'session'; Label = 'Session name:'; Choices = @('Random', 'My own') },
-	@{ Key = 'visible'; Label = 'Who can join:'; Choices = @('Anyone', 'Password') }
+	@{ Key = 'visible'; Label = 'Who can join:'; Choices = @('Anyone', 'Password') },
+	@{ Key = 'doublehp'; Label = 'Health: %d0%%'; Slider = $true; Choices = $statChoices },
+	@{ Key = 'doubleammo'; Label = 'Ammo: %d0%%'; Slider = $true; Choices = $statChoices },
+	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') }
 )
 # Starter presets. Values index the choices above (0 = Random).
 $playPresets = @(
@@ -221,9 +250,13 @@ function PresetVars([string]$Prefix, $Settings, $Presets) {
 		$lines.Add("`tCreateString($(Q "$Prefix.$s.name"), $(Q $preset.Name));")
 		$lines.Add("`tCreateString($(Q "$Prefix.$s.seed"), `"`");")
 		foreach ($set in $Settings) {
-			$v = if ($preset.Values.ContainsKey($set.Key)) { $preset.Values[$set.Key] } else { 0 }
+			# A slider setting stores tens of percent (10..20), not a choice
+			# index (PlayRoll.h IsStatKey).
+			$slider = $set.ContainsKey('Slider')
+			$v = if ($preset.Values.ContainsKey($set.Key)) { $preset.Values[$set.Key] } elseif ($slider) { 10 } else { 0 }
 			$lines.Add("`tCreateInteger($(Q "$Prefix.$s.$($set.Key)"), $v);")
-			$lines.Add("`tSetIntegerRange($(Q "$Prefix.$s.$($set.Key)"), 0, $($set.Choices.Count - 1));")
+			if ($slider) { $lines.Add("`tSetIntegerRange($(Q "$Prefix.$s.$($set.Key)"), 10, 20);") }
+			else { $lines.Add("`tSetIntegerRange($(Q "$Prefix.$s.$($set.Key)"), 0, $($set.Choices.Count - 1));") }
 		}
 	}
 	$lines.Add('}')
@@ -236,7 +269,7 @@ function ResetCommands([string]$Prefix, [int]$Slot, $Settings, $Presets) {
 	$preset = Starter $Presets $Slot
 	$out = @("Cmd(`"$Prefix.$Slot.name '$($preset.Name)'`");", "Cmd(`"$Prefix.$Slot.seed ''`");")
 	foreach ($set in $Settings) {
-		$v = if ($preset.Values.ContainsKey($set.Key)) { $preset.Values[$set.Key] } else { 0 }
+		$v = if ($preset.Values.ContainsKey($set.Key)) { $preset.Values[$set.Key] } elseif ($set.ContainsKey('Slider')) { 10 } else { 0 }
 		$out += "Cmd(`"$Prefix.$Slot.$($set.Key) $v`");"
 	}
 	return $out
@@ -311,7 +344,9 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 	$lines.Add("CreateControl($(Q $Window), `"WINDOW`")"); $lines.Add('{')
 	$lines.Add("`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"); $lines.Add("`tStyle(`"TRANSPARENT`", `"INERT`");")
 	$lines.Add("`tCreateControl(`"Panel`", `"WINDOW`")"); $lines.Add("`t{")
-	foreach ($l in @('Geometry("HCENTRE", "VCENTRE");', 'ColorGroup("MAGENTA");', 'Position(0, 22);', 'Size(790, 372);', 'BorderSize(10);', 'BevelSize(5);',
+	# T-791: 34 units taller, so the settings rows (one more of them) end exactly
+	# where the last map's row begins and that row sits inside the frame.
+	foreach ($l in @('Geometry("HCENTRE", "VCENTRE");', 'ColorGroup("MAGENTA");', 'Position(0, 22);', 'Size(790, 406);', 'BorderSize(10);', 'BevelSize(5);',
 			'TabSize(180, 10);', 'Style("RIGHTTAB", "OUTLINE");', "Title($(Q $Title));", 'TitleFont("MEDIUM");')) { $lines.Add("`t`t$l") }
 	$lines.AddRange([string[]](Label 'SlotsTitle' 0 0 150 'Presets:'))
 	for ($s = 1; $s -le $slotCount; $s++) {
@@ -325,11 +360,21 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 	# One row of a setting: its label and a radio per choice; a setting in
 	# $ViewKeys reports which choice the player took.
 	function SettingRow($set, [int]$s, [int]$y, [int]$Tab) {
-		$row = @(Label "$($set.Key)Title" 0 $y 110 $set.Label $Tab)
+		$row = @(Label "$($set.Key)Title" 0 $y 110 $set.Label)
 		for ($c = 0; $c -lt $set.Choices.Count; $c++) {
 			$event = if ($ViewKeys -contains $set.Key) { "$($set.Key)$c" } else { $null }
 			$row += Radio "$($set.Key)$c" (115 + $c * 80) $y 72 $set.Choices[$c] "$Prefix.$s.$($set.Key)" $c $Tab $event
 		}
+		return $row
+	}
+	# The stat multipliers side by side: label, slider, label, slider. Both
+	# sliders end on the right edge of the option grid (515 + 72).
+	function StatRow([int]$s, [int]$y, [int]$Tab) {
+		$row = @()
+		$row += PctLabel 'doublehpTitle' 0 $y 110 'Health: %d0%%' "$Prefix.$s.doublehp" $Tab
+		$row += Slider 'doublehpSlider' 115 $y 175 "$Prefix.$s.doublehp" $Tab
+		$row += PctLabel 'doubleammoTitle' 300 $y 105 'Ammo: %d0%%' "$Prefix.$s.doubleammo" $Tab
+		$row += Slider 'doubleammoSlider' 410 $y 175 "$Prefix.$s.doubleammo" $Tab
 		return $row
 	}
 	# The seed rows (and the slot's map pool), under the optional rows or in
@@ -338,7 +383,7 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		$tail = @("`t`t`tCreateControl($(Q $Name), `"WINDOW`")", "`t`t`t{", "`t`t`t`tGeometry(`"LEFT`", `"TOP`");", "`t`t`t`tPosition(0, $y);", "`t`t`t`tSize(625, 34);", "`t`t`t`tStyle(`"TRANSPARENT`", `"INERT`");")
 		$tail += Label 'SeedTitle' 0 0 110 'Seed:' 4
 		$tail += TextEdit 'Seed' 115 0 150 "$Prefix.$s.seed" 15 4
-		$tail += Label 'SeedHint' 275 0 260 'empty = a new surprise every game' 4 'TINY'
+		$tail += Label 'SeedHint' 275 0 140 'empty = new each game' 4 'TINY'
 		$tail += Label 'LastTitle' 0 17 110 'Last seed:' 4
 		$tail += VarLabel 'Last' 115 18 300 "$Prefix.lastseed" 4
 		if ($Pool) {
@@ -357,8 +402,16 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		$lines.AddRange([string[]](Radio 'UseNow' 320 0 150 "Use for $StartText" "$Prefix.default" $s 3))
 		$lines.AddRange([string[]](Press 'Reset' 480 0 110 'Reset to default' 'Reset' 3))
 		$y = 20
+		$statsDrawn = $false
 		foreach ($set in @($Settings | Where-Object { $Optional -notcontains $_.Key })) {
-			$lines.AddRange([string[]](SettingRow $set $s $y 3))
+			if ($set.ContainsKey('Slider')) {
+				# The two stat sliders share one row (Health | Ammo): the
+				# column has no room for two more rows.
+				if ($statsDrawn) { continue }
+				$lines.AddRange([string[]](StatRow $s $y 3)); $statsDrawn = $true
+			} else {
+				$lines.AddRange([string[]](SettingRow $set $s $y 3))
+			}
 			$y += 17
 		}
 		$optionalSets = @($Settings | Where-Object { $Optional -contains $_.Key })
@@ -449,6 +502,9 @@ $pages = @('|ShellLogin', '|ShellMulti', '|ShellInstant', '|ShellSingle', '|Esca
 function FadeAllBut([string[]]$Keep) { return @($pages | Where-Object { $Keep -notcontains $_ } | ForEach-Object { "FadeOut(`"$_`");" }) }
 
 $main = New-Object System.Collections.Generic.List[string]
+$main.AddRange([string[]]@('ConfigureVarSys()', '{', 'CreateInteger("vrv.match.doublehp", 10);', 'SetIntegerRange("vrv.match.doublehp", 10, 20);',
+	'CreateInteger("vrv.match.doubleammo", 10);', 'SetIntegerRange("vrv.match.doubleammo", 10, 20);',
+	'CreateInteger("vrv.match.concurrentextractor", 0);', 'SetIntegerRange("vrv.match.concurrentextractor", 0, 1);', '}'))
 $main.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"shell.page`", 0);", "`tSetIntegerRange(`"shell.page`", 0, 8);", '}', ''))
 # T-691: the cfg keyboard (T-658) is gone, but the pages it left in a profile's
 # addon\VRV Menu are read here, before any DLL can run (OldMenuKeys.h cleans them in
@@ -483,15 +539,14 @@ $main.AddRange([string[]](MenuButton 'Presets' 'Play Presets' @('HCENTRE', 'BOTT
 $main.AddRange([string[]](MenuButton 'PlayNow' 'PLAY NOW' @('HCENTRE', 'BOTTOM') 0 -20 228 'PlayNow' -Blink))
 $main.AddRange([string[]](MenuButton 'Instant' 'Instant Action' @('HCENTRE', 'BOTTOM') 207 -20 120 'Instant' -RadioVar 'shell.page' -RadioValue 1))
 # The game's version line and VRV's build, centred over Load.
-$main.AddRange([string[]](Control 'Version' 'STATIC' @('Geometry("HCENTRE", "BOTTOM");', 'Position(350, -44);', 'Size(150, 15);', 'Font("MEDIUM");',
-			'Text("VERSION: unknown");', 'JustifyText("center");', 'Style("OUTLINE");')))
-$main.AddRange([string[]](Control 'VrvVersion' 'STATIC' @('Geometry("HCENTRE", "BOTTOM");', 'Position(350, -62);', 'Size(150, 12);', 'Font("SMALL");',
-			'UseVar("vrv.build.caption");', 'Text("%s");', 'JustifyText("center");', 'Style("TRANSPARENT", "INERT");')))
+$main.AddRange([string[]](Control 'Version' 'STATIC' @('Geometry("HCENTRE", "BOTTOM");', 'Position(350, -42);', 'Size(112, 11);', 'BorderSize(1);', 'BevelSize(0);', 'Font("SMALL");',
+			'Text("VERSION: unknown");', 'JustifyText("center");', 'Style("OUTLINE", "INERT");')))
+$main.AddRange([string[]](Control 'VrvVersion' 'STATIC' @('Geometry("HCENTRE", "BOTTOM");', 'Position(350, -55);', 'Size(112, 11);', 'BorderSize(1);', 'BevelSize(0);', 'Font("SMALL");',
+			'UseVar("vrv.build.caption");', 'Text("%s");', 'JustifyText("center");', 'Style("OUTLINE", "INERT");')))
 $main.AddRange([string[]](MenuButton 'Load' 'Load' @('HCENTRE', 'BOTTOM') 350 -20 101 'Load' -RadioVar 'shell.page' -RadioValue 3))
-$main.AddRange([string[]](Control 'Movie' 'STATIC' @('ColorGroup("WHITE");', 'Geometry("HCENTRE", "VCENTRE");', 'Position(0, 0);', 'Size(320, 240);')))
 function MainEvent([string]$Name, [string[]]$Body) { $script:main.Add("`tOnEvent(`"$Name`")"); $script:main.Add("`t{"); foreach ($b in $Body) { $script:main.Add("`t`t$b") }; $script:main.Add("`t}") }
-MainEvent 'Control::ActivateSelf' @('cmd("shell.showversion");', 'cmd("shell.background main.tga BackStarField.tga");', 'Cmd("shell.page 5");',
-	'cmd("shell.movie");', 'Activate("|ShellMain");', 'cmd("shell.backgroundSound mire22_2.wav");',
+MainEvent 'Control::ActivateSelf' @('cmd("shell.showversion");', 'cmd("shell.background vrv_ui_main.tga vrv_ui_main.tga");', 'Cmd("shell.page 5");',
+	'Activate("|ShellMain");', 'cmd("shell.backgroundSound mire22_2.wav");',
 	'Deactivate("|VrvAutoStart");', 'Activate("|VrvAutoStart");',
 	'// the map pool editor closes with the Instant Action page it sits on', 'Deactivate("|VrvPoolList");', 'Deactivate("|VrvPoolPanel");', 'Deactivate("|VrvPoolMaps");',
 	'// and the last map''s row with Play Presets', 'Deactivate("|VrvLastMap");')
@@ -695,6 +750,7 @@ Roll 'VrvPlayNowRoll' 'PLAY NOW, first roll (seed VRVFIRST): ISDF against Scion 
 	'Cmd("options.instant.int29 0");', 'Cmd("options.instant.string1 ''ivrecy_vsr''");', 'Cmd("options.instant.string3 ''stratstartingvsr.odf''");',
 	'Cmd("options.instant.int30 0");', 'Cmd("options.instant.string0 ''vsr_''");',
 	'Cmd("options.instant.int28 2");', 'Cmd("options.instant.bool0 1");', 'Cmd("options.instant.int5 1");', 'Cmd("options.instant.bool3 1");',
+	'Cmd("vrv.match.doublehp 10");', 'Cmd("vrv.match.doubleammo 10");', 'Cmd("vrv.match.concurrentextractor 0");',
 	'Cmd("shell.instant.goaltype 1");',
 	'Cmd("shell.instant.launch");')
 Roll 'VrvMpiNowRoll' 'MPI NOW, first roll: host a VRV strategy game on Brave Lil Toaster' @(
@@ -753,7 +809,10 @@ CreateControl("VrvMpiNowLaunch", "WINDOW")
 	{
 		Deactivate("|VrvMpiNowLaunch");
 		Cmd("network.session.svar0 braveliltoaster.bzn");
+		Cmd("network.session.ivar122 10");
+		Cmd("network.session.ivar123 10");
 		Cmd("shell.multi.launch");
+		// The trip replaces these two defaults from the selected MPI NOW preset.
 		Cmd("network.launch");
 	}
 }

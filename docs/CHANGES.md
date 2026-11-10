@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- **Blackout Background has its own main screen and a theme shade** (T-792,
+  T-796). `media/SAIPELION_DUET2.png` becomes `Data/UI/vrv_ui_black.tga`
+  (`New-UiAssets.ps1`, packaged); with `blackout 1` in `VRV-extras.txt`
+  `UiStyle.h` mounts it as `vrv_ui_main.tga` and every other page gets
+  `vrv_ui_plain.tga` filled with 40 % of `#43321F` instead of black. The read
+  cap in `ReadOptional` is 16 MB: the wallpaper is a 1920x1080 32-bit TGA.
+  `New-UiAssets.ps1 -KeepMain` (the item builder) ships the reviewed copies
+  of both main screens from the inventory and refuses a missing Blackout one,
+  so a builder without a media folder still produces the same images.
+
+- **The HUD colour ramp is VRV's own by default** (T-800).
+  `tools/New-HudColorize.ps1` makes the stock names `colorize.dds`,
+  `colorize_x1_5` .. `colorize_x5_0` from `media/colorize.tga`, each at the
+  size the interface asks for at that scale (128 .. 640), BC3_UNORM_SRGB like
+  the baked stock files; they ship as `Data/HUD` and the package list carries
+  them. `Test-HudColorize.ps1` checks the headers and rebuilds the family.
+
+- **Instant Action and Play Presets share one option grid** (T-798). A control's
+  border draws outside `Size`, so `New-MainMenu.ps1` now insets its radios,
+  presses, sliders and edits by their 3-unit border (as `New-InstantPages.ps1`
+  already did): every row's frame is exactly 12 units on a 17-unit grid. The
+  AI plans rows use that pitch too (no 20 and no extra 6-unit gap), the race
+  lists end above the "Computers, Alliances & Hover Aces" button, the stat
+  sliders end on the option grid's right edge, the seed hint no longer reaches
+  the map pool button, and the FFA alliance choices fit their buttons.
+
+- **Concurrent extractors are a pre-game switch** (T-791). The engine can have
+  every scrap maker pay its own share into the team's bar at the same time
+  instead of taking turns in bar sequence: `RunParallel` in `[ExtractorClass]`,
+  `[RecyclerClass]`, `[RecyclerVehicleClass]` and `[RecyclerVehicleHClass]`,
+  false in every shipped ODF. VRV offers it as `Concurrent extractor` (Off by
+  default) on Instant Action, on Play Presets and on the MPI NOW slots; the
+  mission projects `RunParallel = true` into every ODF that has one of those
+  sections (`ParallelScrap.h`, VRV.log `Parallel extractors: N ...`). MPI
+  carries the switch as session integer `ivar124` beside the 2x HP/ammo pair,
+  so every machine projects the same files.
+
 - **AI Jet physics caches obstacle hull radii** (T-786). The native physics
   callback repeatedly reopened nearby units' inherited ODFs, causing slow
   frames outside the mission Execute timings. Each hull definition, including

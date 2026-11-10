@@ -83,6 +83,12 @@ if ($OwnedMaps) {
 }
 $relativePaths = @(
 	'VRV.cfg',
+	'Data/UI/vrv_ui_main.tga', 'Data/UI/vrv_ui_plain.tga', 'Data/UI/vrv_ui_black.tga',
+	# VRV's HUD colour ramp and its scaling family (New-HudColorize.ps1): the
+	# game's own names, so they replace the baked HUD colour at every scale.
+	'Data/HUD/colorize.dds', 'Data/HUD/colorize_x1_5.dds', 'Data/HUD/colorize_x2_0.dds',
+	'Data/HUD/colorize_x2_5.dds', 'Data/HUD/colorize_x3_0.dds', 'Data/HUD/colorize_x3_5.dds',
+	'Data/HUD/colorize_x4_0.dds', 'Data/HUD/colorize_x4_5.dds', 'Data/HUD/colorize_x5_0.dds',
 	'Data/Config/Shell/vrv_shell_prefs.cfg',
 	'Data/Config/Escape/vrv_campod.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',

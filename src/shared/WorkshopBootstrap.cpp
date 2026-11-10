@@ -14,6 +14,7 @@
 #include "EngineHud.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
+#include "ParallelScrap.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "WeaponFx.h"
@@ -202,6 +203,32 @@ bool WriteStoreFile(const std::filesystem::path& path,const std::string& data)
 // The LOD lines for this mission's ODFs, the meshes kept in <profile>\LodCache
 // (made the first time, at most a few seconds). True when that folder is to be
 // mounted. Only looks: anything wrong here leaves the game's own full models.
+// Concurrent extractors (ParallelScrap.h, T-791): the switch the player set
+// before the game, default off. Instant Action keeps it in vrv.match.*; MPI
+// carries it as a session integer so every machine agrees (ivar124, next to
+// the double HP/ammo pair in ProjectMpiStatsRoll).
+bool ParallelScrapWanted()
+{
+    if(IsNetworkOn()) return GetVarItemInt("network.session.ivar124") != 0;
+    return IFace_GetInteger("vrv.match.concurrentextractor") != 0;
+}
+// Every scrap-making ODF in the projection gets RunParallel = true, so each
+// deployed scavenger on a pool (and each recycler) pays its own share.
+int ProjectParallelScrap(const std::map<std::string,std::string>& sourceOdfs,std::map<std::string,std::string>& projected)
+{
+    using namespace vrv::parallelscrap;
+    int files=0, sections=0;
+    for(const auto& source:sourceOdfs) {
+        const auto it=projected.find(source.first);
+        std::string text=(it!=projected.end()) ? it->second : source.second;
+        const Edit edit=Project(text);
+        if(!edit.sections) continue;
+        projected[source.first]=std::move(text);
+        ++files; sections+=edit.sections;
+    }
+    VrvLog("Parallel extractors: %d scrap-making ODF(s), %d section(s) pay their scrap at the same time",files,sections);
+    return files;
+}
 bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<std::string,std::string>& projected)
 {
 #ifdef VRV_TEST_HOOKS
@@ -895,6 +922,15 @@ bool PrepareWorkshopRuntimeData()
             if(total>64*1024*1024) throw std::runtime_error("runtime bundle too large");
             if(!projected.emplace(source,std::move(output)).second) throw std::runtime_error("duplicate runtime source");
         }
+        if(ProjectServicePods(sourceOdfs,projected)) {
+            // The requested stock recording, independently of the player's
+            // optional sound pack. Only Service Pods refer to this alias.
+            std::ifstream podWave(ModulePath(nullptr).parent_path()/L"bz2r_res"/L"datapak"/L"audio"/L"weapon.wav",std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(podWave)),{});
+            if(bytes.size()<12 || bytes.size()>MaxFileBytes || bytes.substr(0,4)!="RIFF" || bytes.substr(8,4)!="WAVE")
+                throw std::runtime_error("stock Service Pod pickup recording unavailable");
+            projected["vrv_servicepod_pickup.wav"]=bytes;
+        }
         const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
         for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
         // The classic destruction passage's copy of the installed sound, with
@@ -932,6 +968,13 @@ bool PrepareWorkshopRuntimeData()
                 VrvLog("Native weapon effects: the game's own (%s)",error.what());
             }
             lap("weaponfx");
+        }
+        // Concurrent extractors (ParallelScrap.h, T-791): before the LOD pass,
+        // which reads the same projected files back.
+        if(!sourceOdfs.empty()) {
+            if(ParallelScrapWanted()) ProjectParallelScrap(sourceOdfs,projected);
+            else VrvLog("Parallel extractors: off in the player's settings; the scrap bar keeps its sequence");
+            lap("scrap");
         }
         // Coarser models for far objects (MeshLod.h, T-677, T-679, T-683).
         const bool lodStore=!sourceOdfs.empty() && PrepareLods(sourceOdfs,projected);
@@ -1000,6 +1043,10 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native HUD: jet and shield bands %s, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
                 ownBars?"by the HUD's own bars":"by the game's ring",view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
+        std::ifstream extrasSettings(std::filesystem::path(vrv::profile::Folder())/L"VRV-extras.txt",std::ios::binary);
+        vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?ReadResource("vrv_ui_files.list"):std::string(),
+            [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
+            std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         lap("ui");
         // Read every original before mounting output. Refreshing the same game

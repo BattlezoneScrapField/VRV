@@ -74,6 +74,10 @@ if (-not $SkipArt) {
     & (Join-Path $PSScriptRoot 'New-Extras.ps1')
     Write-Step 'Art: radar rims'
     & (Join-Path $PSScriptRoot 'New-RadarRims.ps1')
+    Write-Step 'Art: HUD colour ramp and its scaling family'
+    & (Join-Path $PSScriptRoot 'New-HudColorize.ps1') | Out-Null
+    Write-Step 'Art: main-menu screens and the solid background'
+    & (Join-Path $PSScriptRoot 'New-UiAssets.ps1') | Out-Null
 }
 
 # The native DLLs are the slowest part. Art-only changes leave them alone, so

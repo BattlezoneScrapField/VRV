@@ -17,6 +17,7 @@
 #include "VrvLog.h"
 #include "AutoStart.h"
 #include "GuideLinks.h"
+#include "PlayRoll.h"
 #include "PlayNowMenu.h"
 #include "GamePrefs.h"
 #include "ClassicAudioHost.h"
@@ -52,6 +53,46 @@ bool editorHost=false;
 bool editorHostShown=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> session;
 const char moduleAnchor=0;
+vrv::gameprefs::Groups menuPreviewGroups;
+void PaintColourPreview() {
+    if(!vrv::menukeys::PreviewVisible())return;
+    using namespace vrv::gameprefs;
+    if(IFace_GetInteger(kMENU_MADE)!=MenuMark())return;
+    Values values;
+    for(int i=0;i<kLINE_COUNT;++i)if(kLINES[i].target==kLOOK && !IsPreset(kLINES[i]))
+        values[kLINES[i].key]=MenuValue(kLINES[i],IFace_GetInteger(MenuVar(i).c_str()));
+    const int request=IFace_GetInteger(kMENU_PALETTE);
+    if(request) {
+        IFace_SetInteger(kMENU_PALETTE,0);
+        const bool load=request>=kPALETTE_LOAD;const int slot=request-(load?kPALETTE_LOAD:kPALETTE_SAVE);
+        const auto profile=vrv::profile::Folder();
+        if(slot>=0 && slot<kPALETTE_SLOTS && !profile.empty()) {
+            const auto path=std::filesystem::path(profile)/PaletteFile(slot);
+            std::string status;
+            if(load) {
+                std::ifstream file(path,std::ios::binary);char bytes[4097];file.read(bytes,sizeof(bytes));Look saved;
+                if(ReadPalette(std::string(bytes,static_cast<size_t>(file.gcount())),saved)) {
+                    PutPalette(values,saved);
+                    for(const char* key:kPALETTE_KEYS) {const int line=LineOf(key);IFace_SetInteger(MenuVar(line).c_str(),MenuInt(kLINES[line],ValueOf(values,line)));}
+                    IFace_SetInteger(MenuVar(LineOf("colour.preset")).c_str(),PresetOf(saved));
+                    status="Loaded palette slot "+std::to_string(slot+1);
+                } else status="Slot "+std::to_string(slot+1)+" empty or invalid";
+            } else {
+                try {vrv::playnow::ReplaceFile(path,PaletteText(LookOf(values)));status="Saved palette slot "+std::to_string(slot+1);}
+                catch(const std::exception&){status="Palette slot could not be saved";}
+            }
+            IFace_SetString(kMENU_PALETTE_STATUS,status.c_str());
+        }
+    }
+    const auto look=LookOf(values);
+    const auto argb=[](Rgba c){return 0xff000000U|(static_cast<unsigned>(c.r)<<16)|(static_cast<unsigned>(c.g)<<8)|static_cast<unsigned>(c.b);};
+    for(int p=0;p<kPARTS;++p) {
+        const auto& s=kSWATCHES[p];
+        const auto fore=look.parts[p]?LookColour(menuPreviewGroups,look,s.fore,0,s.foreState):Find(menuPreviewGroups,s.fore,0,s.foreState);
+        const auto back=look.parts[p] || (p==2 && look.parts[1])?LookColour(menuPreviewGroups,look,s.back,1,s.backState):Find(menuPreviewGroups,s.back,1,s.backState);
+        vrv::menukeys::PaintPreview(p,argb(fore),argb(back));
+    }
+}
 std::filesystem::path ModulePath(HMODULE module) {
     std::wstring value(32768,L'\0');
     const DWORD count=GetModuleFileNameW(module,value.data(),static_cast<DWORD>(value.size()));
@@ -152,6 +193,23 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
         const auto sources=vrv::gameprefs::ColourSources([](const char* name) {
             return DoesFileExist(name)?Resource(name):std::string();
         });
+        menuPreviewGroups.clear();
+        const auto previewInit=sources.find("bzgame_init.cfg");
+        if(previewInit!=sources.end()) {
+            vrv::gameprefs::ParseGroups(previewInit->second,menuPreviewGroups);
+            for(const auto& name:vrv::gameprefs::InitFiles(previewInit->second)) {
+                const auto file=sources.find(name);if(file!=sources.end())vrv::gameprefs::ParseGroups(file->second,menuPreviewGroups);
+            }
+        }
+        for(const char* name:{"bzgame_scrap.cfg","vrv_shell_colors.cfg"}) {
+            const auto file=sources.find(name);if(file!=sources.end())vrv::gameprefs::ParseGroups(file->second,menuPreviewGroups);
+        }
+        vrv::menukeys::SetPreviewPaint(&PaintColourPreview);
+        if(!trip) {
+            float game[vrv::gameprefs::kLINE_COUNT],value[vrv::gameprefs::kLINE_COUNT];
+            for(int i=0;i<vrv::gameprefs::kLINE_COUNT;++i){game[i]=vrv::gameprefs::kLINES[i].game;value[i]=vrv::gameprefs::ValueOf(prefs,i);}
+            projected[vrv::gameprefs::kMENU_FILE]=vrv::gameprefs::MenuCfg(value,game,vrv::gameprefs::PresetOf(vrv::gameprefs::LookOf(prefs)));
+        }
         const auto colours=std::filesystem::path(folder)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
         std::filesystem::create_directories(colours,error);
         if(error) throw std::runtime_error("cannot create colour runtime folder");
@@ -170,6 +228,10 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
             projected[file.first]=file.second;
         }
     }
+    std::ifstream extrasSettings(std::filesystem::path(vrv::profile::Folder())/L"VRV-extras.txt",std::ios::binary);
+    vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?Resource("vrv_ui_files.list"):std::string(),
+        [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
+        std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
     std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
     auto pending=std::make_unique<RuntimeSession>(cache,outputs);
     for(const auto& file:projected) Write(pending->Path()/file.first,file.second);
@@ -246,6 +308,13 @@ void Trip() {
         const auto saved=vrv::playnow::Persist();
         projected.emplace("vrv_play_values.cfg",saved.play);
         if(!saved.mpi.empty()) projected.emplace("vrv_mpi_values.cfg",saved.mpi);
+        if(mode==3 && DoesFileExist("vrv_mpinow_roll.cfg")) {
+            const int slot=std::clamp(IFace_GetInteger("vrv.mpi.default"),1,10);
+            const auto prefix="vrv.mpi."+std::to_string(slot)+".";
+            projected.emplace("vrv_mpinow_roll.cfg",vrv::runtime::ProjectMpiStatsRoll(Resource("vrv_mpinow_roll.cfg"),
+                IFace_GetInteger((prefix+"doublehp").c_str()),IFace_GetInteger((prefix+"doubleammo").c_str()),
+                IFace_GetInteger((prefix+"concurrentextractor").c_str())==1));
+        }
         // Every trip mounts it, so the game after it can rewrite this copy.
         if(DoesFileExist("vrv_playnow_maps.txt")) projected.emplace("vrv_last_map.cfg",vrv::playnow::LastMapText());
         const bool playNow=mode==2 || mode==4;

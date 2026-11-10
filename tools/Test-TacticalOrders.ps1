@@ -37,16 +37,16 @@ $kSUITE = @(
     'Test-Announcer.ps1', 'Test-Killfeed.ps1', 'Test-MeshIcon.ps1', 'Test-MeshLod.ps1', 'Test-FontTool.ps1', 'Test-DamageDirection.ps1', 'Test-WeaponChoice.ps1', 'Test-Bz2Classic.ps1',
     'Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-AiJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1',
     'Test-PackageData.ps1 -Builder release', 'Test-PackageData.ps1 -Builder native', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1',
-    'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-Preferences.ps1',
+    'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-MpiRules.ps1', 'Test-DoubleStats.ps1', 'Test-Preferences.ps1',
     'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1',
     'Test-ObjectScan.ps1', 'Test-KeyBindings.ps1', 'Test-EscapeMenu.ps1', 'Test-Publishable.ps1',
-    'Test-AiOverrides.ps1', 'Test-MpiPreset.ps1', 'Test-HostPolicy.ps1', 'Test-EngineHostCommands.ps1', 'Test-MpiProbe.ps1',
+    'Test-AiOverrides.ps1',    'Test-MpiPreset.ps1', 'Test-HostPolicy.ps1', 'Test-EngineHostCommands.ps1', 'Test-MpiProbe.ps1', 'Test-ParallelScrap.ps1',
     'Test-NativeCatalogue.ps1', 'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1',
     'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-EditorEnvironment.ps1', 'Test-EditorSave.ps1',
     'Test-EditorObjects.ps1', 'Test-EditorPath.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
     'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-LaserRocket.ps1',
-    'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest'
+    'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1'
 )
 # Scripts that write the same files under vrv/ (found by .saipen/evidence/T-651
 # Baseline.ps1): one group runs one script at a time.

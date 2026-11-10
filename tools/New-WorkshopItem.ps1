@@ -128,6 +128,12 @@ foreach ($f in @("steam\title.txt", "steam\description.en.bbcode")) {
 }
 if (-not $Preview) { $Preview = Join-Path $workshop "media\Mod.dds" }
 $hasPreview = Test-Path -LiteralPath $Preview -PathType Leaf
+# The HUD colour ramp's nine stock-named files, made from media\colorize.tga
+# (New-HudColorize.ps1) so a fresh tree ships them too. A builder fixture
+# carries no media folder: its files are already in the inventory it copies.
+if (Test-Path -LiteralPath (Join-Path $repo 'media/colorize.tga') -PathType Leaf) {
+	& (Join-Path $PSScriptRoot 'New-HudColorize.ps1') | Out-Null
+}
 $packageData = @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -DataOnly)
 # vacuum34's own sound pack replaces the game's sounds of the same names (VRV\Sound).
 $packageData += @(& (Join-Path $PSScriptRoot 'Get-PackageData.ps1') -SourceRoot $repo -OwnedSounds)
@@ -200,6 +206,7 @@ if($Native) {
 	Copy-Item -LiteralPath (Join-Path $repo 'mod/Data/Preparation/bzshell_init.native.cfg') -Destination (Join-Path $preparation 'bzshell_init.cfg')
 	Copy-Item -LiteralPath (Join-Path $repo 'mod/Data/Config/Runtime/vrv_map_loader.cfg') -Destination $preparation
 	& (Join-Path $PSScriptRoot 'New-RuntimeData.ps1') -Source $Source -OutDir (Join-Path $data 'RuntimeRecipes') | Out-Null
+	& (Join-Path $PSScriptRoot 'New-UiAssets.ps1') -Source $Source -OutDir (Join-Path $data 'UI') -KeepMain | Out-Null
 	# Maps is mounted after every dependency, so it is the last source root.
 	# The engine lists multiplayer maps from BZN files under
 	# missions\multiplayer, so each map folder sits there, as in Gravey's pack.

@@ -10,6 +10,20 @@
 #include <iterator>
 
 namespace vrv { namespace runtime {
+inline int ProjectServicePods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected) {
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:originals)parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    int count=0;
+    for(const auto& file:originals) {
+        const auto name=Lower(file.first.substr(0,file.first.size()-4));
+        if(RootClass(parsed,name)!="servicepod")continue;
+        const auto current=projected.find(file.first);
+        auto lines=Lines(current==projected.end()?file.second:current->second);
+        Set(lines,"powerupclass","soundpickup","\"vrv_servicepod_pickup.wav\"");
+        projected[file.first]=Join(lines);++count;
+    }
+    return count;
+}
 // Craft deaths as in the first Battlezone II: ship bits fly far, then bounce
 // and tumble across the ground like confetti, and the blast throws the wreck
 // further. The engine's own chunks and crash explode where they touch the

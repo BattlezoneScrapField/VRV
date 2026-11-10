@@ -53,6 +53,19 @@ namespace vrv { namespace satrts {
 static SelectionController s_stubGroups;
 SelectionController &Groups() { return s_stubGroups; }
 } }
+namespace vrv { namespace doublestats {
+// The stat multipliers travel the tail as percentages (DoubleStats.h).
+inline int s_stubHp = 100;
+inline int s_stubAmmo = 100;
+inline bool s_notePostLoadCalled = false;
+inline int HpPercent() { return s_stubHp; }
+inline int AmmoPercent() { return s_stubAmmo; }
+inline void NotePostLoad(int hp, int ammo) {
+	s_stubHp = hp;
+	s_stubAmmo = ammo;
+	s_notePostLoadCalled = true;
+}
+}}
 
 // Globals used only by the legacy DEF1 branch of PostLoadTail.
 struct SavedTurret { Handle h; int job; Handle pool; int slot; float x, z; };
@@ -120,6 +133,24 @@ int main()
 			"legacy turn-unit Jet state remains distinct on load");
 		bytes.clear();
 		Check(jetIn.TransferJets(false, 7) && bytes == jetBytes, "Jet state round trip is byte-identical");
+	}
+
+	{
+		vrv::doublestats::s_stubHp = 130;
+		vrv::doublestats::s_stubAmmo = 200;
+		vrv::doublestats::s_notePostLoadCalled = false;
+		UnitOrders doubleOut, doubleIn;
+		bytes.clear();
+		Check(doubleOut.TransferDoubleStats(false), "DoubleStats order tail saves");
+		cursor = 0;
+		Check(doubleIn.TransferDoubleStats(true) && cursor == bytes.size(), "DoubleStats order tail loads");
+		Check(doubleIn.m_HpPercent == 130 && doubleIn.m_AmmoPercent == 200, "DoubleStats percentages survive save/load");
+		vrv::doublestats::s_stubHp = 100;
+		vrv::doublestats::s_stubAmmo = 100;
+		doubleIn.m_TailLoaded = true;
+		Check(doubleIn.PostLoadTail(false), "DoubleStats post-load tail runs");
+		Check(vrv::doublestats::s_notePostLoadCalled && vrv::doublestats::s_stubHp == 130 && vrv::doublestats::s_stubAmmo == 200,
+			"DoubleStats NotePostLoad receives the restored percentages");
 	}
 
 	UnitDefense defense, resumed;

@@ -40,6 +40,27 @@ static bool Overlap(const Box &a, const Box &b, int gap)
 
 int main(int argc, char **argv)
 {
+    for(int slot=0;slot<kPALETTE_SLOTS;++slot) {
+        Look saved=PresetLook(5+slot,LookOf(Values()));saved.brightness=200;saved.saturation=110;
+        saved.parts[slot]=false;const auto text=PaletteText(saved);Look restored{};
+        const auto file=std::filesystem::path(argv[0]).parent_path()/PaletteFile(slot);
+        {std::ofstream disk(file,std::ios::binary);disk<<text;Check(bool(disk),"palette slot is written to its own file");}
+        Check(ReadPalette(text,restored)&&SameLook(saved,restored),"custom palette codec preserves extreme values");
+        for(int p=0;p<kPARTS;++p)Check(saved.parts[p]==restored.parts[p],"slot retains every HUD-part switch");
+        Check(PaletteFile(slot)==L"VRV-colour-slot"+std::to_wstring(slot+1)+L".txt","five separate stable palette files");
+        const Look before=restored;
+        Check(!ReadPalette("VRV-prefs 1\ncolour.mode 1\n",restored)&&SameLook(before,restored),"partial slot refuses without changing current palette");
+        Check(!ReadPalette(text+"colour.brightness 999\n",restored),"out-of-range slot refuses");
+        Values values;values["command.keepopen"]=1;PutPalette(values,saved);
+        Check(values["command.keepopen"]==1&&SameLook(LookOf(values),saved),"loading only changes palette settings");
+    }
+    Check(PaletteFile(-1).empty()&&PaletteFile(5).empty(),"palette slot indices are bounded");
+    for(int slot=0;slot<kPALETTE_SLOTS;++slot) {
+        std::ifstream disk(std::filesystem::path(argv[0]).parent_path()/PaletteFile(slot),std::ios::binary);
+        Look restored{};Look expected=PresetLook(5+slot,LookOf(Values()));expected.brightness=200;expected.saturation=110;expected.parts[slot]=false;
+        Check(ReadPalette(std::string(std::istreambuf_iterator<char>(disk),{}),restored)&&SameLook(expected,restored),"all five disk slots restore independently after recreating reader state");
+        for(int p=0;p<kPARTS;++p)Check(expected.parts[p]==restored.parts[p],"disk roundtrip retains all part selections");
+    }
     const int keepMenu=LineOf("command.keepopen");
     Check(keepMenu>=0 && IsVrvLive(kLINES[keepMenu]) && kLINES[keepMenu].game==0,"command menu defaults to stock closing and is a local live preference");
     Values menuPrefs;menuPrefs["command.keepopen"]=1;
@@ -328,8 +349,13 @@ int main(int argc, char **argv)
 	const std::regex swatch("DefineColorGroup\\(\"VRVPREFS[NA][0-4]\"\\)");
 	Check(std::distance(std::sregex_iterator(swatches.begin(), swatches.end(), swatch), std::sregex_iterator()) == 2 * kPARTS &&
 		swatches.size() + 4 <= 4096, "the preview's groups, now and after, fit their mount file");
-	Check(swatches.find("DefineColorGroup(\"VRVPREFSN0\") { Foreground(0, 255, 255, 255, 255); Background(0, 0, 127, 255, 255);") != std::string::npos,
-		"now: the game's command text, opaque");
+	Check(swatches.find("Background(0, 0, 127, 255, 255);") != std::string::npos,
+		"now: the game's command fill stays exact and opaque");
+	for(int brightness:{0,20,100,170,200})for(int sampleHue:{0,40,120,280}) {
+		Look extreme=PresetLook(5,LookOf(Values()));extreme.hue=sampleHue;extreme.saturation=110;extreme.brightness=brightness;
+		Groups samples;ParseGroups(SwatchGroups(groups,extreme,extreme),samples);
+		for(const auto& sample:samples)Check(Contrast(Find(samples,sample.first.c_str(),0,0),Find(samples,sample.first.c_str(),1,0))>=4.5,"preview labels survive extreme palette fills without recolouring gauge bars");
+	}
 	Check(std::string(kCOLOUR_STREAM).find("AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\"); AddStream(\"base\"); } SetActiveStream(\"vrv_colours\");") != std::string::npos,
 		"the colour stream lies over the game's");
 	// Native BLINK must retain distinct enabled states even when the selected
@@ -572,6 +598,8 @@ int main(int argc, char **argv)
 		}
 		low[LineOf("gameprefs.VisibilityMult")] = 0.55f;
 		const std::string menu = MenuCfg(game, game, 0), wide = MenuCfg(low, game, -1), tall = MenuCfg(high, game, 13);
+		for(int p=0;p<kPARTS;++p)Check(menu.find("CreateControl(\"VrvColourPreview"+std::to_string(p)+"\"")!=menu.npos,"main-menu HUD colours has every native swatch target");
+		Check(menu.find("BevelSize(2)")==menu.npos&&menu.find("BevelSize(5)")==menu.npos,"menu buttons and frames have square corners");
 		// Native VarSys: a value cannot also be the scope of another value.
 		// Accepting "colour.mode" and "colour.mode.was" crashes the engine
 		// before the shell can display the menu (owner startup log, T-512).
@@ -632,7 +660,7 @@ int main(int argc, char **argv)
 			}
 			int lines = 0;
 			for(const Line &l : kLINES) if(l.page == page) lines += 1 + (l.kind == kNUMBER ? 2 : kSETS[l.set].count);
-			Check(static_cast<int>(menuDrawn.size()) == lines + 3 + 1 + (kPAGES - 1) + 1, "every control of the page read");
+			Check(static_cast<int>(menuDrawn.size()) == lines + 3 + 1 + (kPAGES - 1) + 1 + (page==1?2+2*kPARTS+2*kPALETTE_SLOTS:0), "every control of the page, including preview and five save/load pairs, read");
 			for(size_t i = 0; i < menuDrawn.size(); ++i)
 				for(size_t k = i + 1; k < menuDrawn.size(); ++k)
 				{

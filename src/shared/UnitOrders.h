@@ -295,6 +295,7 @@ private:
 	void UpdateNativeJetSave(int Team);
 	void RestoreNativeJets();
 	bool TransferAiJets(bool Loading);
+	bool TransferDoubleStats(bool Loading);
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -585,6 +586,8 @@ private:
 	void ProcessSatelliteWaypoints(int TPS);
 	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
 	bool TransferWaypoints(bool Loading);
+	// Health and ammo multipliers in percent, 100 = unchanged (DoubleStats.h).
+	int m_HpPercent = 100, m_AmmoPercent = 100;
 };
 
 #endif // UNIT_ORDERS_H__

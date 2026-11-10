@@ -4,6 +4,7 @@
 
 #include "../shared/Taunts.h"
 #include "../shared/WorkshopBootstrap.h"
+#include "../shared/DoubleStats.h"
 #include "InstantMission.h"
 
 void instantMission::ProcessCommand(unsigned long CRC)
@@ -969,6 +970,12 @@ void instantMission::DoGenericStrategy()
 		// Difficulty and Computer Force stand in.
 		m_MpiRules = (m_Skirmish != 0);
 		m_VrvPages = m_MpiRules; // the VRV rows of the Instant Action screen
+		// Health and ammo multipliers, 100..200% (the sliders hold tens of
+		// percent; DoubleStats.h Percent maps an old Off/On 0/1 too).
+		const int hpPercent = IFace_GetInteger("vrv.match.doublehp");
+		const int ammoPercent = IFace_GetInteger("vrv.match.doubleammo");
+		vrv::doublestats::Init(hpPercent, ammoPercent);
+		VrvLog("Stats: health %d%%, ammo %d%%", vrv::doublestats::HpPercent(), vrv::doublestats::AmmoPercent());
 		m_HumanScrapCheat = IFace_GetInteger("options.instant.int5");
 		// The 1.3 IA respawns with the sniper rifle.
 		m_SniperMode = m_MpiRules ? IFace_GetInteger("options.instant.int28") : 1;

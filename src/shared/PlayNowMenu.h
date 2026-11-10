@@ -144,7 +144,8 @@ inline Page PlayPage()
 inline Page MpiPage()
 {
 	return Page{ "vrv.mpi", { { "map", 5 }, { "players", 6 }, { "myrace", 6 }, { "cpurace", 6 }, { "difficulty", 4 }, { "bases", 5 }, { "force", 4 },
-		{ "units", 5 }, { "aces", 6 }, { "sniper", 4 }, { "friendly", 3 }, { "session", 2 }, { "visible", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg",
+		{ "units", 5 }, { "aces", 6 }, { "sniper", 4 }, { "friendly", 3 }, { "session", 2 }, { "visible", 2 },
+		{ "doublehp", 11 }, { "doubleammo", 11 }, { "concurrentextractor", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg",
 		{ "session", "visible" } };
 }
 
@@ -180,7 +181,10 @@ inline std::string Values(const Page &page, const std::map<std::string, std::str
 		for(const auto &key : page.keys)
 		{
 			int v = IFace_GetInteger((base + key.first).c_str());
-			if(v < 0 || v >= key.second) v = 0;
+			// The stat multipliers hold tens of percent (PlayRoll.h), the
+			// others the index of their choice.
+			if(playroll::IsStatKey(playroll::KeyFromName(key.first))) v = playroll::StatClamp(v);
+			else if(v < 0 || v >= key.second) v = 0;
 			sprintf_s(line, "Cmd(\"%s%s %d\");\r\n", base.c_str(), key.first, v); out += line;
 			for(size_t k = 0; k < page.view.size(); ++k) if(page.view[k] == key.first) view[slot - 1][k] = v;
 		}

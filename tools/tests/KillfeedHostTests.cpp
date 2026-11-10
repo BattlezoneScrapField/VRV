@@ -392,6 +392,19 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         mockTime=appeared+1.2;Update();Check(mounts==quiet+1&&mountedFiles.count("vrv_kfm_cbrecy00.dds")&&mounted.find("vrv_kfm_cbrecy00.tga")!=std::string::npos&&mounted.find("icon_evturr.tga")!=std::string::npos,"the empty feed then takes them all in, once");
         const int taken=mounts;mockTime+=.1;combat::Publish(Event(4705),9,1);mockTime+=.1;Update();Check(mounts==taken&&S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==met&&active.count("VrvKillfeed.R0P3.V"+std::to_string(met))!=0,"so its first kill builds nothing");
     }
+    // Each row keeps the ordinal of its own kill, even after another kill,
+    // the combo timeout, or the killer's later death.
+    Reset();mockNetwork=false;S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(Rows,4);SyncHooks();
+    units[1]=Unit{};units[1].name="Owner";units[1].human=true;units[1].team=1;
+    units[2]=Unit{};units[2].team=6;
+    mockTime=100;combat::Publish(Event(9001),2,1);
+    mockTime=101;combat::Publish(Event(9002),2,1);
+    mockTime=102;combat::Publish(Event(9003),2,1);
+    mockTime=102.2;Update();
+    Check(strings["vrv.kf.killer0"]=="3x Owner"&&strings["vrv.kf.killer1"]=="2x Owner"&&strings["vrv.kf.killer2"]=="Owner",
+        ("kill rows retain their own ordinals: "+strings["vrv.kf.killer0"]+" / "+strings["vrv.kf.killer1"]+" / "+strings["vrv.kf.killer2"]).c_str());
+    S().combo.Died(1);mockTime=102.3;Update();
+    Check(strings["vrv.kf.killer0"]=="3x Owner"&&strings["vrv.kf.killer1"]=="2x Owner","later death does not rewrite old kill ordinals");
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
     Check(fs::equivalent(resolvedProfile.parent_path(),fs::temp_directory_path())&&!fs::is_symlink(resolvedProfile)&&resolvedProfile.filename().wstring().find(L"VRV-killfeed-host-")==0,"cleanup remains in allocated test root");fs::remove_all(resolvedProfile);
     std::printf("PASS: %d production Killfeed host checks\n",checks);

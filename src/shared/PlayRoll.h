@@ -8,8 +8,9 @@
 // the first one). Everything here is a pure function of the preset, the seed
 // and the map list: the same seed and preset give the same game again.
 //
-// Preset values index the choices on the Play Presets page; 0 is always
-// Random. Keep the keys and the order of choices equal to $playSettings in
+// Preset values index the choices on the Play Presets page; 0 is Random
+// except the explicit Off/On stat multipliers, whose 0 is Off. Keep the keys
+// and the order of choices equal to $playSettings in
 // tools/New-MainMenu.ps1.
 #include <algorithm>
 #include <cstdarg>
@@ -23,20 +24,36 @@
 namespace vrv { namespace playroll {
 
 enum Key { Map, MyRace, CpuRace, Difficulty, CpuForce, MyForce, CpuScrap, Bases, Aip, Cpus, Allies, Aces,
-	Sniper, Respawn, Bonus, Commander, KEY_COUNT };
+	Sniper, Respawn, Bonus, Commander, DoubleHp, DoubleAmmo, ConcurrentExtractor, KEY_COUNT };
 // Shell variable names: vrv.play.<slot>.<name>.
 inline const char *KeyName(int k)
 {
 	static const char *const names[KEY_COUNT] = { "map", "myrace", "cpurace", "difficulty", "cpuforce", "myforce", "cpuscrap",
-		"bases", "aip", "cpus", "allies", "aces", "sniper", "respawn", "bonus", "commander" };
+		"bases", "aip", "cpus", "allies", "aces", "sniper", "respawn", "bonus", "commander", "doublehp", "doubleammo",
+		"concurrentextractor" };
 	return (k >= 0 && k < KEY_COUNT) ? names[k] : "";
+}
+// The setting's key from its variable name ("doublehp"), -1 when unknown.
+inline int KeyFromName(const char *name)
+{
+	if(!name) return -1;
+	for(int k = 0; k < KEY_COUNT; ++k) if(std::string(KeyName(k)) == name) return k;
+	return -1;
 }
 // The number of choices of each setting (Random included).
 inline int Choices(int k)
 {
-	static const int counts[KEY_COUNT] = { 5, 6, 6, 4, 4, 4, 6, 5, 5, 4, 4, 6, 4, 3, 5, 3 };
+	static const int counts[KEY_COUNT] = { 5, 6, 6, 4, 4, 4, 6, 5, 5, 4, 4, 6, 4, 3, 5, 3, 11, 11, 2 };
 	return (k >= 0 && k < KEY_COUNT) ? counts[k] : 1;
 }
+
+// The two stat multipliers do not store a choice index: they store TENS OF
+// PERCENT (10..20, eleven slider positions = 100%..200%), the slider's own
+// unit, so a label can print the value as <v>0%. Everything else stores the
+// index of its choice list.
+inline const int kSTAT_MIN = 10, kSTAT_MAX = 20;
+inline bool IsStatKey(int k) { return k == DoubleHp || k == DoubleAmmo; }
+inline int StatClamp(int value) { return value < kSTAT_MIN ? kSTAT_MIN : (value > kSTAT_MAX ? kSTAT_MAX : value); }
 
 struct Preset { int value[KEY_COUNT] = {}; };
 
@@ -254,6 +271,11 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	Add(c, "Cmd(\"options.instant.bool0 %d\");", respawn);
 	Add(c, "Cmd(\"options.instant.int5 %d\");", bonus);
 	Add(c, "Cmd(\"options.instant.bool3 %d\");", commander);
+	// Stat multipliers are explicit percentages, 100..200 in steps of ten; they
+	// never randomize. The preset's choice 0..10 is the step count.
+	Add(c, "Cmd(\"vrv.match.doublehp %d\");", StatClamp(p.value[DoubleHp]));
+	Add(c, "Cmd(\"vrv.match.doubleammo %d\");", StatClamp(p.value[DoubleAmmo]));
+	Add(c, "Cmd(\"vrv.match.concurrentextractor %d\");", p.value[ConcurrentExtractor] == 1 ? 1 : 0);
 	// Always a commander game: the owner does not support pilot mode.
 	Add(c, "Cmd(\"shell.instant.goaltype 1\");");
 	for(int group = 0; group < 2; ++group)
@@ -320,6 +342,14 @@ inline std::string RollFile(const Roll &r)
 // console writes to CONST race variables and left map names unquoted.
 inline std::string UpgradeRoll(std::string text)
 {
+	for(const char* key : {"doublehp", "doubleammo", "concurrentextractor"}) {
+		const std::string name=std::string("vrv.match.")+key;
+		const auto launch=text.find("Cmd(\"shell.instant.launch\");");
+		// An older roll never named them: 10 is 100% (and 0 for the Off/On
+		// extractor switch).
+		const char *value = std::string(key) == "concurrentextractor" ? "0" : "10";
+		if(text.find(name)==text.npos && launch!=text.npos) text.insert(launch,"Cmd(\""+name+" "+value+"\");\r\n");
+	}
 	for(const auto &field : { std::pair<const char*, const char*>{ "options.instant.myrace", "vrv.play.startmyrace" },
 		{ "options.instant.hisrace", "vrv.play.starthisrace" } })
 	{
@@ -588,7 +618,7 @@ inline std::string PoolMapsFile(int slot, const std::vector<std::string> &pool, 
 // Where Play Presets shows the last PLAY NOW map, whatever the slot's Map setting
 // (T-659; "Same as last" plays it): the free rows under Last seed, lined up with the
 // slot's labels, in the shell's centred units. tools/New-MainMenu.ps1 reads these numbers.
-static const int kLAST_MAP_X = 0, kLAST_MAP_Y = 190, kLAST_MAP_W = 460, kLAST_MAP_H = 56;
+static const int kLAST_MAP_X = 0, kLAST_MAP_Y = 208, kLAST_MAP_W = 460, kLAST_MAP_H = 56;
 // That row (vrv_last_map.cfg), a root window the Play Presets page activates:
 // a small preview with the Instant Action name of the map under it, or that there is
 // none yet.

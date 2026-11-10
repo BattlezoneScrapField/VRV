@@ -1,4 +1,5 @@
 #include "RuntimeData.h"
+#include "UiStyle.h"
 #include "GamePrefs.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
@@ -21,6 +22,71 @@ static std::string Read(const std::filesystem::path& p) {
 }
 int main(int argc,char** argv) {
     try {
+        {
+            int probes=0,reads=0;
+            Check(vrv::uistyle::ReadOptional("empty.cfg",[&](const char*,char* bytes,size_t& count){++probes;Check(!bytes);count=0;return false;}).empty());
+            Check(probes==1);
+            const std::string resource="CreateControl(\"Live\", \"BUTTON\") {}";
+            const auto loaded=vrv::uistyle::ReadOptional("live.cfg",[&](const char*,char* bytes,size_t& count){
+                count=resource.size()+1;if(bytes){++reads;memcpy(bytes,resource.c_str(),count);}return true;});
+            Check(loaded==resource && reads==1);
+            Reject([&]{vrv::uistyle::ReadOptional("large.cfg",[](const char*,char*,size_t& count){count=16U*1024U*1024U+1;return true;});});
+            // A 1920x1080 32-bit image (8 MB) is read: the cap is above it.
+            Check(vrv::uistyle::ReadOptional("image.tga",[](const char*,char* bytes,size_t& count){count=8U*1024U*1024U;if(bytes)memset(bytes,1,count);return true;}).size()==8U*1024U*1024U);
+            Reject([&]{vrv::uistyle::ReadOptional("broken.cfg",[](const char*,char* bytes,size_t& count){count=1;return bytes==nullptr;});});
+            const std::string native="CreateControl(\"Flat\", \"BUTTON\") {BevelSize(5);Style(\"RADIO\");}\nCmd(\"shell.background instant.tga BackStarField.tga\");";
+            const auto flat=vrv::uistyle::Project(native);
+            Check(flat.find("BevelSize(5)")==flat.npos && flat.find("BevelSize(0)")!=flat.npos);
+            Check(flat.find("Style(\"RADIO\")")!=flat.npos && flat.find("Style(\"ROLLOVER\")")!=flat.npos);
+            Check(flat.find("vrv_ui_plain.tga vrv_ui_plain.tga")!=flat.npos);
+            Check(vrv::uistyle::Project(flat)==flat);
+            Check(vrv::uistyle::Project("Cmd(\"shell.background vrv_ui_main.tga old.tga\");").find("vrv_ui_main.tga vrv_ui_main.tga")!=std::string::npos);
+            for(const char* name:{"DEFAULT","BLACKBLUE","LISTBOX","VRVBUTTON"})for(int shade:{0,50,240,255}) {
+                const auto colour=[&](int state){return "Background("+std::to_string(state)+", "+std::to_string(shade)+", "+std::to_string(shade)+", "+std::to_string(shade)+", 255);";};
+                const auto text="DefineColorGroup(\""+std::string(name)+"\"){"+colour(0)+colour(1)+colour(4)+"}";
+                const auto hover=vrv::uistyle::Project(text);
+                if(shade)Check(hover.find(colour(0))!=hover.npos && hover.find(colour(1))!=hover.npos && hover.find(colour(4))!=hover.npos);
+                else Check(hover.find(colour(0))==hover.npos && hover.find("Background(0, 8, 8, 8, 255)")!=hover.npos);
+                Check(hover.find(colour(2))==hover.npos && hover.find("Background(2,")!=hover.npos && hover.find("Background(3,")!=hover.npos);
+                Check(vrv::uistyle::Project(hover)==hover);
+            }
+            std::map<std::string,std::string> files={{"owned.cfg",native}};
+            vrv::uistyle::ProjectFiles(files,"stock.cfg\r\nmissing.cfg\n",[&](const std::string& name){return name=="stock.cfg"?native:std::string();});
+            Check(files.at("stock.cfg")==flat && files.at("owned.cfg")==flat && !files.count("missing.cfg"));
+            Reject([&]{vrv::uistyle::ProjectFiles(files,"../outside.cfg",[](const std::string&){return std::string();});});
+            Check(vrv::uistyle::Project("Cmd(\"shell.background login.tga\");").find("vrv_ui_plain.tga vrv_ui_plain.tga")!=std::string::npos);
+            const auto themed=vrv::uistyle::Project("DefineColorGroup(\"LISTBOX\") {Background(0,0,0,0,255); Background(1,200,120,40,255); Gradient(0,0,0,0,255);}");
+            Check(themed.find("Background(0, 24, 14, 8, 255)")!=themed.npos);
+            const auto invisible=vrv::uistyle::Project("DefineColorGroup(\"DEFAULT\") {Background(0,0,0,0,0);}");
+            Check(invisible.find("Background(0, 0, 0, 0, 0)")!=invisible.npos);
+            Check(!vrv::uistyle::Blackout("bad")&&!vrv::uistyle::Blackout("VRV-extras 1\nblackout 0\n"));
+            std::map<std::string,std::string> black;
+            vrv::uistyle::ProjectFiles(black,"",[](const std::string&){return std::string();},"VRV-extras 1\nblackout 1\n");
+            // Without the packaged wallpaper both screens take the shade.
+            Check(black.at("vrv_ui_main.tga")==black.at("vrv_ui_plain.tga"));
+            const auto& pixels=black.at("vrv_ui_plain.tga");Check(pixels.size()==18+64*64*4);
+            // 40% of #43321F: BGRA (12, 20, 26, 255), not black.
+            for(size_t i=18;i<pixels.size();i+=4)Check(pixels[i]==12&&pixels[i+1]==20&&pixels[i+2]==26&&static_cast<unsigned char>(pixels[i+3])==255);
+            // Blackout's main screen is the black wallpaper, the pages the shade.
+            std::map<std::string,std::string> paper;
+            vrv::uistyle::ProjectFiles(paper,"",[](const std::string& name){return name=="vrv_ui_black.tga"?std::string("WALLPAPER"):std::string();},"VRV-extras 1\nblackout 1\n");
+            Check(paper.at("vrv_ui_main.tga")=="WALLPAPER" && paper.at("vrv_ui_plain.tga")==pixels);
+            // Without Blackout neither file is replaced: the supplied images stand.
+            std::map<std::string,std::string> lit;
+            vrv::uistyle::ProjectFiles(lit,"",[](const std::string&){return std::string();},"VRV-extras 1\nblackout 0\n");
+            Check(!lit.count("vrv_ui_main.tga")&&!lit.count("vrv_ui_plain.tga")&&!lit.count("vrv_ui_black.tga"));
+            const std::map<std::string,std::string> odfs={
+                {"pod.odf","[GameObjectClass]\nclassLabel=\"servicepod\"\n[PowerUpClass]\nsoundPickup=\"pickup01.wav\"\nsoundReject=\"reject.wav\"\n"},
+                {"variant.odf","[GameObjectClass]\nclassLabel=\"pod\"\n"},
+                {"crate.odf","[GameObjectClass]\nclassLabel=\"repairkit\"\n[PowerUpClass]\nsoundPickup=\"crate.wav\"\n"}};
+            std::map<std::string,std::string> pods={{"crate.odf",odfs.at("crate.odf")}};
+            Check(ProjectServicePods(odfs,pods)==2);
+            Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
+            Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundreject")=="\"reject.wav\"");
+            Check(Get(Lines(pods.at("variant.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
+            Check(pods.at("crate.odf")==odfs.at("crate.odf"));
+            const auto once=pods;Check(ProjectServicePods(odfs,pods)==2 && pods==once);
+        }
         Check(SafeName("ivtank_vsr.vrvpatch",".vrvpatch"));
         for(const auto& name:{"../ivtank.odf","C:ivtank.odf","a\\ivtank.odf","a/ivtank.odf","..odf","ivtank.exe"}) Check(!SafeName(name,".odf"));
         const std::string source="// preserved\n[GameObjectClass]\nclassLabel=\"wingman\"\naiName=\"TankFriend\"\n[CraftClass]\nGOmsg=\"a//b.wav\" // comment\ncanHunt=0\ncanHunt=0\nselectMsg=\"untouched.wav\"\n[Other]\ncanHunt=0\n";
@@ -686,6 +752,31 @@ int main(int argc,char** argv) {
             Check(ProjectMpiDifficultyPage(page,false)==page);
             Check(ProjectMpiDifficultyPage(mpi,true).find("INERT")!=page.npos);
             Check(ProjectMpiDifficultyPage(mpi,false).find("ROLLOVER")!=page.npos);
+            for(const char* var:{"network.session.ivar122","network.session.ivar123"}) {
+                Check(page.find(std::string("UseVar(\"")+var+"\")")!=page.npos);
+                Check(page.find(std::string("SetIntegerRange(\"")+var+"\",10,20);")!=page.npos);
+            }
+            Check(page.find("DoubleHpOff")!=page.npos && page.find("DoubleHpOn")!=page.npos);
+            Check(page.find("DoubleAmmoOff")!=page.npos && page.find("DoubleAmmoOn")!=page.npos);
+            // T-791: the two ends of the 100..200% range, in the sliders' unit.
+            Check(page.find("Text(\"100%%\")")!=page.npos && page.find("Text(\"200%%\")")!=page.npos);
+            Check(page.find("Value(10);")!=page.npos && page.find("Value(20);")!=page.npos);
+            const std::string roll="Cmd(\"network.session.ivar122 10\");\nCmd(\"network.session.ivar123 0\");\nCmd(\"shell.multi.launch\");";
+            for(int hp=10;hp<=20;hp+=5) for(int ammo=10;ammo<=20;ammo+=5) for(int extractor=0;extractor<2;++extractor) {
+                const auto configured=ProjectMpiStatsRoll(roll,hp,ammo,extractor!=0);
+                Check(configured.find("ivar122 "+std::to_string(hp)+"\");")!=configured.npos);
+                Check(configured.find("ivar123 "+std::to_string(ammo)+"\");")!=configured.npos);
+                // T-791: the extractor switch travels as ivar124 with them.
+                Check(configured.find("ivar124 "+std::to_string(extractor)+"\");")!=configured.npos);
+                Check(configured.find("ivar123 ")<configured.find("ivar124 "));
+                Check(configured.find("ivar124 ")<configured.find("shell.multi.launch"));
+                Check(ProjectMpiStatsRoll(configured,hp,ammo,extractor!=0)==configured);
+                Check(ProjectMpiStatsRoll(configured,10,10,false)==ProjectMpiStatsRoll(roll,10,10,false));
+            }
+            // An older roll without the extractor line gets it (off) from the
+            // default argument, so MPI NOW never runs a stale choice.
+            Check(ProjectMpiStatsRoll(roll,10,10).find("ivar124 0")!=std::string::npos);
+            Reject([&]{ProjectMpiStatsRoll("",10,20);});
             Reject([&]{ProjectMpiDifficultyPage("CreateControl(\"Other\", \"WINDOW\")",false);});
         }
         std::cout<<"PASS: "<<checks<<" native runtime checks\n";

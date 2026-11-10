@@ -5,6 +5,28 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.0 — square menus and distinct kill combos
+
+- Ordinary menu backgrounds are solid `#43321F`; the main menu uses the
+  supplied SAIPELION_DUET3 image and no longer plays the stock movie.
+- Blackout Background gets its own main screen (the supplied SAIPELION_DUET2
+  image) and its pages a dark shade of `#43321F` instead of black.
+- The HUD's colour ramp (`colorize.dds`) and its eight scaling copies are
+  VRV's own by default, made from `media/colorize.tga`.
+- Instant Action's settings and Play Presets' option rows sit on one grid:
+  borders no longer touch, the AI plans block has no hole under it, and the
+  stat sliders end on the same edge as the buttons.
+- Buttons have square corners and a subtle hover highlight across palettes.
+  VRV and engine version badges use matching compact rectangular frames.
+- Main-menu HUD colours now have live preview swatches.
+- Killfeed rows keep the combo count of their own kill: a later 3x does not
+  rewrite an earlier 2x. A later death does not erase the old row's ordinal.
+- Service Pods use the stock `weapon.wav` pickup recording through a private
+  runtime alias. Powerup crates retain their own pickup sounds.
+
+Native visual/audio acceptance and two-client acceptance remain separate
+from automated checks. Preparing a local package does not publish it.
+
 ## VRV 0.3.20 — every kill has a picture
 
 - Fixed sustained FPS drops with large Hunt/Defend groups: formation placement

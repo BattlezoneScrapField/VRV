@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.3.20
+VRV - Vacuum Recycler Variant 0.4.0
 ```
 
 ## Short description
@@ -56,17 +56,26 @@ VRV runs on your existing [url=https://steamcommunity.com/sharedfiles/filedetail
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]gitlab.com/vacuum34/vrv[/url]
 
-[h2]What is new in 0.3.20[/h2]
-[b]Use Steam's "Default Public Version" (2.0.185).[/b] Two-player MPI and late join are still under test.
-[img]https://i.ibb.co/W46m2nmC/4jyf4am7.gif[/img]
+[h2]What is new in 0.4.0[/h2]
 [list]
-[*][b]Killfeed & Announcer[/b]: every unit and building of every race has a picture, blast kills get their row. The announcer ships without voices and stays silent unless you have your own.
-[*][b]More FPS[/b]: far models use coarser copies made on your own PC; frames took about 30% less time in a test with about 1000 objects.
-[*][b]Satellite[/b]: sees the whole map, RTS controls, minimap turns with the camera.
-[*][b]Ctrl+. panel[/b]: HUD layout, colours, radar styles and a Font Tool. A font family goes on all text at once, no restart.
-[*][b]Keyboard[/b]: every menu, Esc pages and pop-ups included, works from the keyboard. New and still being tested in play.
-[*][b]Meaner computers[/b]: all guns fire, mortars hit, the recycler deploys on one order instead of wandering for minutes.
-[*][b]Fixes[/b]: Ctrl+. no longer kicks you out of fullscreen, far turrets no longer look folded, wrecks keep their motion and fly from the killing blow.
+[*]Solid #43321F ordinary backgrounds; supplied SAIPELION_DUET3 main image, without the stock movie.
+[*]Square buttons, subtle hover, compact matching version frames.
+[*]Live colour preview in the main-menu HUD settings.
+[*]Killfeed keeps each kill row at its own combo count: 3x no longer overwrites 2x.
+[*]Service Pods use stock weapon.wav; crates keep their own sound.
+[/list]
+Local candidate. In-game visual/audio and two-client acceptance pending.
+
+[h2]Features from 0.3.20[/h2]
+[b]Use Default Public Version (2.0.185).[/b] MPI/late join pending.
+[list]
+[*]Killfeed pictures for units/buildings of every race and blast rows. Announcer stays silent without your own voices.
+[*]Far-model copies cached locally; about 30% shorter frames in a 1000-object test. Unfolding models stay full.
+[*]Satellite: full map, RTS controls, rotating minimap.
+[*]Ctrl+.: HUD layout, colours, radar, Font Tool; whole-family font changes apply immediately.
+[*]Keyboard: menus, Esc and popups. Suite passed; physical-key acceptance pending.
+[*]AI fires all guns, aims mortars and deploys the recycler with one order.
+[*]Fullscreen panel fix, unfolded distant turrets and wrecks preserving motion and impact direction.
 [/list]
 [img]https://i.ibb.co/3YdhXyht/ff4f404q.gif[/img]
 
@@ -155,22 +164,15 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.3.20 - every kill has a picture[/h2]
+[h2]VRV 0.4.0 - square menus and distinct kill combos[/h2]
 [list]
-[*]Fixed sustained FPS drops with large Hunt/Defend groups: formation placement and AI Jet obstacle checks no longer reopen the same hull definitions repeatedly.
-[*]Fixed Force Morph/Unmorph captions overlapping Defend (7) and Secure Pools (8).
-[*]Killfeed: a picture for every destroyable kind of every race, drawn from your own files where the game has none. Rows for buildings, blasts and pilotless deaths.
-[*]Announcer: three event systems, Humiliation; bombers and blasts count. VRV ships no voices: it stays silent unless you have your own.
-[*]Far models get coarser copies, made once on your PC and kept in the profile. Frames took about 30% less time in a test with about 1000 objects. Models that unfold, such as turrets, keep the full model.
-[*]Satellite: the whole map stays visible, RTS selection and Shift+click queues, the minimap turns with the camera.
-[*]Ctrl+. panel: HUD layout, colours, radar styles. It no longer leaves fullscreen.
-[*]Font Tool: 93 families. A family goes on all text at once and is in use at once, no Restart.
-[*]Menus work from the keyboard: every page, the Esc menu and pop-ups included. New and still being tested in play.
-[*]Computer craft fire every gun and pick their weapons; tank mortars hit what they aim at; the computer's recycler deploys on one order.
-[*]Wrecks keep the craft's motion and fly from the killing blow. Explosion sound wave. Weapon effects nearer BZ2.
-[*]Editor: Ctrl+K, live brush, mirror, VSR's ships and buildings listed.
+[*]Solid #43321F ordinary backgrounds; supplied SAIPELION_DUET3 main image, without the stock movie.
+[*]Square buttons with subtle hover feedback; compact matching version frames.
+[*]Live colour preview in the main-menu HUD settings.
+[*]Killfeed keeps each kill row at its own combo count: 3x no longer overwrites 2x.
+[*]Service Pods use the stock weapon.wav; powerup crates retain their own sound.
 [/list]
-Checked: the full automated suite and single-player games on this build, except the keyboard, which only the suite has passed so far. Two-client games and late join are not accepted yet; no full IA/MPI parity claim.
+Local candidate; native visual/audio acceptance and paired multiplayer acceptance remain separate from automated checks.
 ```
 
 ## Guide, post 1: controls and settings
