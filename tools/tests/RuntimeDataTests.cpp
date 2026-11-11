@@ -83,6 +83,14 @@ int main(int argc,char** argv) {
             std::map<std::string,std::string> pods={{"crate.odf",odfs.at("crate.odf")}};
             Check(ProjectServicePods(odfs,pods)==2);
             Check(pods.count("vrv_free_servicepod.odf")==1 && Get(Lines(pods.at("vrv_free_servicepod.odf")),"gameobjectclass","classlabel")=="\"servicepod\"");
+            Check(Get(Lines(pods.at("vrv_free_servicepod.odf")),"gameobjectclass","infoname")=="\"pod.inf\"" &&
+                Get(Lines(pods.at("vrv_free_servicepod.odf")),"gameobjectclass","ignoremissinginf")=="true"); // T-813: no missing-card message
+            Check(Get(Lines(pods.at("pod.odf")),"gameobjectclass","infoname").empty() && Get(Lines(pods.at("pod.odf")),"gameobjectclass","ignoremissinginf").empty());
+            {
+                const std::map<std::string,std::string> carded={{"pod.odf","[GameObjectClass]\nclassLabel=\"servicepod\"\ninfoName=\"apserv.inf\"\n"}};
+                std::map<std::string,std::string> cardedPods;Check(ProjectServicePods(carded,cardedPods)==1);
+                Check(Get(Lines(cardedPods.at("vrv_free_servicepod.odf")),"gameobjectclass","infoname")=="\"apserv.inf\"");
+            }
             Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
             Check(Get(Lines(pods.at("pod.odf")),"powerupclass","soundreject")=="\"reject.wav\"");
             Check(Get(Lines(pods.at("variant.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
@@ -615,8 +623,8 @@ int main(int argc,char** argv) {
             const std::string ordnance="[OrdnanceClass]\nxplGround = \"xhitgnd\"\nxplVehicle = \"xhitcar\"\nxplBuilding = \"xhitcar\"\nrenderName = \"mini_c.render\"\n"
                 "[Render]\nrenderBase = \"draw_trail\"\nstartRadius = 0.02\nfinishRadius = 0.05\nsegmentTime = 0.05\n";
             const auto o=Lines(ProjectFile("mini_c.odf",ordnance,kTRAIL_ROLE));
-            // Thin (0.065 m at its widest after the x1.3): grows to 0.4, no part under 0.1.
-            Check(Get(o,"render","startradius")=="0.22" && Get(o,"render","finishradius")=="0.55" && Get(o,"render","segmenttime")=="0.05");
+            // Minigun keeps its taper, grows to .85 m, and keeps timing/damage.
+            Check(Get(o,"render","startradius")=="0.34" && Get(o,"render","finishradius")=="0.85" && Get(o,"render","segmenttime")=="0.05");
             // T-673: a fat part keeps the shot's shape; smoke and clear parts do not count.
             const auto fat=Lines(ProjectFile("fat.odf","[OrdnanceClass]\n[Core]\nrenderBase = \"draw_trail\"\nstartRadius = 0.05\n[Ball]\nrenderBase = \"draw_sprite\"\nstartRadius = 1.0\n",kTRAIL_ROLE));
             Check(Get(fat,"core","startradius")=="0.065" && Get(fat,"ball","startradius")=="1.3");
@@ -641,10 +649,19 @@ int main(int argc,char** argv) {
             // T-673: weld sparks after them, tiny, falling and bouncing, a bullet's small count.
             Check(Get(h,"explosionclass","particleclass6")=="\"xhitcar.vrvweld\"" && Get(h,"explosionclass","particleclass7")=="\"xhitcar.vrvweldstreak\"" &&
                 Get(h,"explosionclass","particlecount6")=="5" && Get(h,"explosionclass","particlecount7")=="3" && Get(h,"explosionclass","particleveloc6")=="\"6.0 5.0 6.0\"" &&
-                Get(h,"vrvweld","simulatebase")=="\"sim_ember\"" && Get(h,"vrvweld","startradius")=="0.06" && Get(h,"vrvweldstreak","renderbase")=="\"draw_trail\"" && Get(h,"vrvweldstreak","simulatebase")=="\"sim_ember\"");
+                Get(h,"vrvweld","simulatebase")=="\"sim_ember\"" && Get(h,"vrvweld","startradius")=="0.09" && Get(h,"vrvweld","lifetime")=="4.0" && Get(h,"vrvweld","maxcount")=="8192" && Get(h,"vrvweldstreak","renderbase")=="\"draw_trail\"" && Get(h,"vrvweldstreak","simulatebase")=="\"sim_ember\"");
             // The same file where a shot lands on the ground: no embers added, the sparks are.
             const auto g=Lines(ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE));
             Check(Get(g,"explosionclass","particletypes")=="5" && Get(g,"vrvspark","simulatebase").empty() && Get(g,"core","finishradius")=="0.7" && Get(g,"explosionclass","particleclass4")=="\"xhitcar.vrvweld\"");
+            const Chips customChips{true,6.2f,2.f,.5f,5000};
+            const auto custom=Lines(ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE,Simulation(),MissionChips(false,customChips)));
+            Check(Get(custom,"vrvweld","lifetime")=="6.2" && Get(custom,"vrvweld","maxcount")=="5000" &&
+                Get(custom,"vrvweld","startradius")=="0.12" && Get(custom,"explosionclass","particlecount4")=="3");
+            const Chips disabled{false,6.2f,2.f,.5f,5000};
+            const auto noChips=Lines(ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE,Simulation(),MissionChips(false,disabled)));
+            Check(Get(noChips,"vrvweld","simulatebase").empty() && Get(noChips,"explosionclass","particletypes")=="3");
+            Check(ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE,Simulation(),MissionChips(true,customChips))==
+                ProjectFile("xhitcar.odf",hit,kIMPACT_ROLE,Simulation(),MissionChips(true,disabled)));
             // Embers it throws already: half again (at most 4 more), none added; smoke a
             // little bigger and longer; lights to 60 m, one above stays.
             const std::string blast="[ExplosionClass]\nparticleTypes = 3\nparticleClass1 = \"xblast.spark\"\nparticleCount1 = 2\nparticleClass2 = \"xblast.smoke\"\nparticleCount2 = 12\n"
@@ -693,11 +710,13 @@ int main(int argc,char** argv) {
                 {"xhitgnd.odf","[ExplosionClass]\nparticleTypes = 1\nparticleClass1 = \"xhitgnd.smoke\"\n[Smoke]\nrenderBase = \"draw_twirl\"\nstartRadius = 1.0\n"}};
             std::map<std::string,std::string> projectedFx{{"xhitgnd.odf","kept"}};
             std::vector<std::string> asked;
+            std::vector<std::string> impactNames;
             const int fxCount=ProjectWeaponFx(fxOriginals,projectedFx,[&](const std::string& name){ asked.push_back(name);
-                return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); });
+                return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); },&impactNames);
+            Check(impactNames==std::vector<std::string>({"xhitcar","xhitgnd"}));
             Check(fxCount==3 && projectedFx.size()==4 && projectedFx.at("xhitgnd.odf")=="kept" && !projectedFx.count("ivtank.odf"));
             Check(Get(Lines(projectedFx.at("xhitcar.odf")),"explosionclass","particleclass4")=="\"xhitcar.vrvspark\"" &&
-                Get(Lines(projectedFx.at("mini_c.odf")),"render","startradius")=="0.22" && Get(Lines(projectedFx.at("gmini_c.odf")),"flash","startradius")=="2.8");
+                Get(Lines(projectedFx.at("mini_c.odf")),"render","startradius")=="0.34" && Get(Lines(projectedFx.at("gmini_c.odf")),"flash","startradius")=="2.8");
             Check(std::count(asked.begin(),asked.end(),std::string("xhitcar.odf"))==1);
             // T-673: over a file BZ2 Effects drew: sparks on its hit, a thin shot of BZ2's grown, not
             // saturated; a file projected by anything else stays (the "kept" above).
@@ -705,8 +724,10 @@ int main(int argc,char** argv) {
                 {"mini_c.odf",std::string(kBZ2_MARK)+" (T-663, Bz2Classic.h)\r\n[OrdnanceClass]\nxplGround = \"xhitgnd\"\nxplVehicle = \"xhitcar\"\nrenderName = \"mini_c.render\"\n[Render]\nrenderBase = \"draw_trail\"\nstartColor = \"120 127 230 255\"\nstartRadius = 0.05\n"}};
             ProjectWeaponFx(fxOriginals,bz2Projected,[&](const std::string& name){ return name=="mini_c.odf" ? ordnance : name=="xhitcar.odf" ? hit : std::string(); });
             const auto overHit=Lines(bz2Projected.at("xhitcar.odf")),overShot=Lines(bz2Projected.at("mini_c.odf"));
-            Check(Get(overHit,"explosionclass","particleclass4")=="\"xhitcar.vrvweld\"" && Get(overHit,"explosionclass","particletypes")=="5" && Get(overHit,"vrvspark","renderbase").empty() && Get(overHit,"core","finishradius")=="0.5");
-            Check(Get(overShot,"render","startradius")=="0.55" && Get(overShot,"render","startcolor")=="\"120 127 230 255\"" && bz2Projected.at("mini_c.odf").find(kBZ2_MARK)==0);
+            // T-819: a minigun's BZ2-drawn hit takes its burst too, then the weld sparks.
+            Check(Get(overHit,"explosionclass","particleclass4")=="\"xhitcar.vrvminispark\"" && Get(overHit,"explosionclass","particleclass6")=="\"xhitcar.vrvweld\"" &&
+                Get(overHit,"explosionclass","particletypes")=="7" && Get(overHit,"vrvspark","renderbase").empty() && Get(overHit,"core","finishradius")=="0.5");
+            Check(Get(overShot,"render","startradius")=="0.85" && Get(overShot,"render","startcolor")=="\"120 127 230 255\"" && bz2Projected.at("mini_c.odf").find(kBZ2_MARK)==0);
             const auto emptyHit=Lines(ProjectFile("emptyhit.odf","[ExplosionClass]\nclassLabel=explosion\nparticleTypes=0\ndamageRadius=0\n",kIMPACT_ROLE));
             Check(Get(emptyHit,"explosionclass","particletypes")=="2" && Get(emptyHit,"vrvweld","simulatebase")=="\"sim_ember\"");
             const std::string plasma="[OrdnanceClass]\nrenderName=\"plasma_a.flame\"\nshotSpeed=80\ndamageValue(N)=700\n[Flame]\nrenderBase=draw_twirl_trail\nstartRadius=0.5\n";
@@ -719,6 +740,43 @@ int main(int argc,char** argv) {
             const std::map<std::string,std::string> inheritedOriginals={{"shot.odf","[OrdnanceClass]\nxplVehicle=child\n"},{"child.odf","[ExplosionClass]\nclassLabel=parent\n"},{"parent.odf",hit}};
             ProjectWeaponFx(inheritedOriginals,inheritedFx,[](const std::string&){return std::string();});
             Check(inheritedFx.count("parent.odf")==1 && Get(Lines(inheritedFx.at("parent.odf")),"vrvweld","simulatebase")=="\"sim_ember\"");
+            Check(Get(Lines(inheritedFx.at("parent.odf")),"vrvminispark","simulatebase").empty());
+            // T-819: a minigun's hits throw the chain gun's fast sparks and trails,
+            // thicker than its; where it lands, dirt chunks; other weapons' hits not.
+            {
+                const std::string groundHit="[ExplosionClass]\nparticleTypes = 2\nparticleClass1 = \"xhitgnd.smoke\"\nparticleCount1 = 1\nparticleClass2 = \"xhitgnd.light\"\nparticleCount2 = 1\n"
+                    "[Smoke]\nrenderBase = \"draw_twirl\"\nstartRadius = 0.2\n[Light]\nrenderBase = \"draw_light\"\nstartRadius = 10.0\n";
+                const auto readMini=[&](const std::string& name){return name=="mini_c.odf"||name=="cannon_c.odf"?ordnance:name=="xhitcar.odf"?hit:std::string();};
+                std::map<std::string,std::string> miniOriginals{{"gmini_c.odf",weapon},{"xhitgnd.odf",groundHit}},miniFx;
+                ProjectWeaponFx(miniOriginals,miniFx,readMini);
+                const auto car=Lines(miniFx.at("xhitcar.odf")),gnd=Lines(miniFx.at("xhitgnd.odf"));
+                Check(Get(car,"explosionclass","particleclass4")=="\"xhitcar.vrvspark\"" && Get(car,"explosionclass","particleclass6")=="\"xhitcar.vrvminispark\"" &&
+                    Get(car,"explosionclass","particleclass7")=="\"xhitcar.vrvminitrail\"" && Get(car,"explosionclass","particleclass8")=="\"xhitcar.vrvweld\"" &&
+                    Get(car,"explosionclass","particletypes")=="9");
+                Check(Get(car,"explosionclass","particleveloc6")=="\"25.0 25.0 25.0\"" && Get(car,"explosionclass","particlebias6")=="\"0.0 10.0 0.0\"" &&
+                    Get(car,"explosionclass","particlecount6")=="3" && Get(car,"explosionclass","particleveloc7")=="\"24.0 28.0 24.0\"");
+                Check(Get(car,"vrvminispark","simulatebase")=="\"sim_ember\"" && Get(car,"vrvminispark","startradius")=="0.18" &&
+                    Get(car,"vrvminitrail","renderbase")=="\"draw_trail\"" && Get(car,"vrvminitrail","startradius")=="0.06" && Get(car,"vrvminichunk","simulatebase").empty());
+                Check(Get(gnd,"explosionclass","particleclass3")=="\"xhitgnd.vrvminispark\"" && Get(gnd,"explosionclass","particleclass5")=="\"xhitgnd.vrvminichunk\"" &&
+                    Get(gnd,"vrvminichunk","simulatebase")=="\"sim_chunk\"" && Get(gnd,"explosionclass","particleclass6")=="\"xhitgnd.vrvweld\"" &&
+                    Get(gnd,"explosionclass","particletypes")=="7" && Get(gnd,"vrvspark","simulatebase").empty());
+                // The thicker sparks are more than the chain gun's 8 cm and 2 cm.
+                Check(atof(Get(car,"vrvminispark","startradius").c_str())>.08*2 && atof(Get(car,"vrvminitrail","startradius").c_str())>.02*2);
+                std::map<std::string,std::string> cannonOriginals{{"gcannon_c.odf","[WeaponClass]\nordName = \"cannon_c\"\n"}},cannonFx;
+                ProjectWeaponFx(cannonOriginals,cannonFx,readMini);
+                const auto other=Lines(cannonFx.at("xhitcar.odf"));
+                Check(Get(other,"vrvminispark","simulatebase").empty() && Get(other,"explosionclass","particletypes")=="7");
+                std::map<std::string,std::string> miniInherited;
+                ProjectWeaponFx({{"mini_x.odf","[OrdnanceClass]\nxplVehicle=child\n"},{"child.odf","[ExplosionClass]\nclassLabel=parent\n"},{"parent.odf",hit}},miniInherited,
+                    [](const std::string&){return std::string();});
+                Check(Get(Lines(miniInherited.at("parent.odf")),"vrvminispark","simulatebase")=="\"sim_ember\"" && !miniInherited.count("child.odf"));
+                const auto miniFull=Lines(ProjectFile("xfull.odf",full,kHIT_ROLE,Simulation(),Chips(),true));
+                Check(Get(miniFull,"explosionclass","particletypes")=="16" && Get(miniFull,"explosionclass","particleclass16")=="\"xfull.vrvminispark\"" &&
+                    Get(miniFull,"vrvminitrail","renderbase").empty() && Get(miniFull,"vrvweld","renderbase").empty());
+                Check(ProjectFile("xfull.odf",full16,kHIT_ROLE,Simulation(),Chips(),true)==full16);
+                const auto once=ProjectFile("xhitcar.odf",hit,kHIT_ROLE,Simulation(),Chips(),true);
+                Check(ProjectFile("xhitcar.odf",once,kHIT_ROLE,Simulation(),Chips(),true)==once);
+            }
             // All or nothing: a file it cannot read leaves Projected as it was.
             std::map<std::string,std::string> untouched{{"xhitgnd.odf","kept"}};
             bool threw=false;

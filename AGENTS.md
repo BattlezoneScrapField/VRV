@@ -15,6 +15,11 @@ changing the trampoline, callback, compiler flags, or its tests.
   dispatch; preserve register/FP state, removal and repeated installation.
 - Fixture success is separate from an owner's physical-key gameplay verdict.
   Identify the installed DLLs/configuration before attributing a recurrence.
+- Never patch inside an `ApiSites` window (`src/shared/EngineApiProfile.h`).
+  `engine185::Install` and `EngineCommandCaption` re-verify those bytes during
+  a mission (Load follows InitialSetup for a `.bzn` with mission data); a patch
+  there removes every event adapter, PreDamage included (T-818). Hook a later
+  instruction boundary and extend the overlap check in `EngineEventsTests`.
 
 # Player hotkeys
 
@@ -33,3 +38,11 @@ on success and failure and remove orphan publisher stages under its exclusive
 lease. Cleanup is limited to recognized producer-owned names beneath the
 resolved `dist/staging` and `dist/archive` directories; reject links and leave
 unclassified user files alone. Exercise this with `tools/Test-WorkshopOutputs.ps1`.
+
+# Isolated game probes
+
+Before launching `battlezone2.exe` with a temporary `/config`, read the
+project's `bzcc-steam-relaunch-keeps-probe-config` knowledge card. Steam can
+replace the PID returned by `Start-Process`. Keep the config through that
+handoff and until the owned game actually exits. Use a unique profile and
+exact process ownership; leave unrelated games and live logs alone.

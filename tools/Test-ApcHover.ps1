@@ -28,7 +28,7 @@ try {
     if($start -lt 0 -or $end -lt 0) { throw 'Production APC orbit constants are missing.' }
     $impl=$ai.Substring($start,$end-$start+('kAPC_CIRCLE_GAP = 16.0f;').Length)+"`n"
     # Constants the controller reads that the orbit block does not carry.
-    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE','kREACT_RANGE','kSTALL_SPEED','kSTALL_REACH','kSTALL_RESTART_SECONDS')) {
+    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE','kREACT_RANGE','kSTALL_SPEED','kSTALL_REACH','kSTALL_RESTART_SECONDS','kSPIN_OMEGA')) {
         if($impl.Contains("float $name =")) { continue }
         $m=[regex]::Match($ai,'static const (float|int) '+$name+' = [^;]+;')
         if(-not $m.Success) { throw "Production APC constant is missing: $name" }
@@ -81,7 +81,7 @@ struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z
 enum AiCommand { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION,
     CMD_PICKUP, CMD_DROPOFF, CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_DEFEND, CMD_BUILD };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
-enum { Get_GOClass = 1 };
+enum { Get_GOClass = 1, Get_CFG = 2 };
 AiCommand GetCurrentCommand(Handle h);
 Vector GetCurrentCommandWhere(Handle h);
 Handle GetCurrentWho(Handle h);

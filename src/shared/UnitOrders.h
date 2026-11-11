@@ -158,6 +158,10 @@ public:
 	void Init(void);
 
 	void AddObject(Handle h, const char *ObjClass);
+	// A pilot of a human team is getting into an empty craft (mission
+	// PreGetIn, world 0). The game then moves the craft to its own first
+	// empty group (T-785); the next look puts it back (RegroupBoarded).
+	void NoteBoarding(Handle Pilot, Handle Craft);
 	void Execute(int TPS);
 
 	// Enables world-state automation; local input is separately guarded by
@@ -316,6 +320,7 @@ private:
 	void UpdatePickMeUp(int Team, int TPS);
 	void RestorePreviousOrder(Handle h);
 	void StackIntoSameGroup(Handle h);
+	void RegroupBoarded(Handle h, int GroupBefore);
 	void ConsolidateGroups(int Team);
 	void UpdateAutoTarget(int Team, int TPS);
 	void UpdatePodHint(int Team);
@@ -414,7 +419,7 @@ private:
 	enum { MAX_NEW_UNITS = 128 };
 	Handle m_NewUnit[MAX_NEW_UNITS]; // built lately, waiting for their job
 	int m_NewUnitTurn[MAX_NEW_UNITS];
-	int m_NewUnitCmd[MAX_NEW_UNITS]; // the command the game gave it first, -1 not seen yet
+	int m_NewUnitCmd[MAX_NEW_UNITS]; // the command the game gave it first, -1 not seen yet, -2 boarded (Turn = its group before)
 	bool m_NewUnitStarting[MAX_NEW_UNITS]; // queued as the game's starting force (SRC-613)
 	int m_NumNewUnits;
 	int m_PodDoneTurn;  // the pod's CMD_DONE is due at this turn, 0 none

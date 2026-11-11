@@ -51,6 +51,8 @@ static bool IsAlive2(Handle h) {return h!=0;}
 static bool IsPlayer(Handle) {return false;}
 static bool IsTeamAllied(int,int) {return fixtureFriendly;}
 static bool IsVisibleTo(Handle,int) {return fixtureVisible;}
+static bool fixtureDeployed=false;
+static bool IsDeployed(Handle) {return fixtureDeployed;}
 static Vector GetCurrentCommandWhere(Handle) {return targetPosition;}
 static float Vrv185GetGravity() {return 12.5f;}
 static int GetCurWorld() {return 0;}
@@ -150,6 +152,19 @@ int main() {
     fixtureNearest=2;targetPosition={60,35,0};
     Check(aijet::auditCounts[aijet::Launched]>0 && aijet::auditCounts[aijet::AuditOff]>0 && aijet::auditCounts[aijet::AuditOrder]>0,
         "the audit counts launches, AI Jet Off and orders without a fight");
+    // T-814: a computer Scion morphs to fight; its assault form is a hover.
+    fixtureClass="CLASS_MORPHTANK";fixtureCfg="fvsent_vsr:3";fixtureDeployed=true;
+    const int morphedBefore=aijet::auditMorphedChecks,morphedLaunches=aijet::auditMorphedLaunches;
+    const int teamBefore=aijet::auditTeamChecks[1],teamLaunches=aijet::auditTeamLaunches[1];
+    Check(aijet::Control(1,100,state,rules,true,50000),"a morphed Scion craft counters an elevated enemy with Jet");
+    Check(aijet::auditMorphedChecks==morphedBefore+1 && aijet::auditMorphedLaunches==morphedLaunches+1 &&
+        aijet::auditTeamChecks[1]==teamBefore+1 && aijet::auditTeamLaunches[1]==teamLaunches+1,"the audit counts the morphed launch under its team");
+    fixtureDeployed=false;
+    Check(aijet::Control(1,100,state,rules,true,50000) && aijet::auditMorphedChecks==morphedBefore+1,"the same Scion unmorphed is a plain hover check");
+    const int ineligibleBefore=aijet::auditIneligible,teamNow=aijet::auditTeamChecks[1];fixtureClass="CLASS_TRACKED";
+    Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditIneligible==ineligibleBefore+1 && aijet::auditTeamChecks[1]==teamNow,
+        "craft that never qualify are counted apart from the checks");
+    fixtureClass="CLASS_WINGMAN";fixtureCfg="scout";
     state.burnLeft=100000;state.burnTotal=600000;state.burnUsed=500000;
     Check(aijet::Control(1,100,state,rules,true,50000) && omegaWrites==1,"active burn uses physical angular velocity");
     jet::physicsStates.Restore(100,1,state);jet::physicsStates.Tilt(100,1,{0.2f,0,-0.1f});

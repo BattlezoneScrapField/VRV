@@ -242,6 +242,10 @@ try {
 	$files = @{}
 	foreach ($f in Get-ChildItem $work -Recurse -File) { $files[$f.Name] = [IO.File]::ReadAllText($f.FullName) }
 	$errors = Test-Files $files
+	# T-815: a trip whose mount fails still goes back to the menu; without the
+	# abort its empty map ran on to a lost campaign mission's debriefing.
+	$prepare = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\MapPreparation.cpp'))
+	if ($prepare -notmatch '(?s)try \{Mount\(std::move\(projected\),true\);\}\s*catch\(const std::exception& error\) \{[^}]*Menu trip mount FAILED[^}]*shellReady=true;\s*\}') { $errors.Add('a menu trip whose mount fails does not go back to the menu') }
 	if ($errors.Count) { $errors | ForEach-Object { Write-Host "FAIL: $_" }; exit 1 }
 	Write-Host "PASS: main menu files ($($files.Count)) check out."
 

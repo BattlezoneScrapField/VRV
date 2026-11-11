@@ -13,6 +13,23 @@ switches start off and save per view. Enabling both adds vertical look to the
 craft's camera basis. Aim distance controls the fallback when the ray hits
 nothing; it does not pull an actual surface hit closer.
 
+**Ctrl+. > Bulletholes** controls surface marks and bouncing impact chips.
+Marks fade over 600 seconds by default. Storage (262,144 by default, up to
+1,048,576) and the number drawn per frame are separate. Range, size and opacity
+apply live. Chip size, density, lifetime and the per-class particle limit apply
+when the next solo mission loads its effects. Network games use shared chip
+defaults. The main menu has the same settings
+under **Options > Play > Ctrl+. menu**.
+
+**Ctrl+. > Hit numbers** is off by default. Turn it on to see hull HP lost
+after armour and shields, or HP restored with a plus sign. **Mine** includes
+your attacks and allied medics healing allies. **Team** and **Visible** widen
+the source filter. Numbers move from where the hit happened, independent of
+the unit, with Rise, Arc, Scatter and Pop animations. Size, duration, fade,
+motion and damage/healing colours can be edited separately. A service truck's
+repair shows as one plus number a second while it works on a unit near it
+(**Mine** and **Team**: allied trucks on allied units; **Visible**: any truck).
+
 The editor's **Paths** tool adds a 3D overlay alongside the stock **Shift+F9**
 schematic view. **All paths / presets >>** lists every map path, including
 custom names, and all 27 standard presets on numbered pages. Select a path or
@@ -300,6 +317,13 @@ scavengers driving about, **pickets** patrol a line in front of your base,
 on the side facing the enemy. The pools next to your base are left to the
 base. Heavy and slow craft take the guard and picket jobs, fast hover craft
 the escorts.
+
+- The base line holds only what the base needs: seven pickets for a base
+  without gun towers, two fewer for each tower (none with four). While no
+  enemy is at the base, the pickets beyond that stand on a **forward line**
+  150 m further toward the enemy (never closer than 450 m to its base); the
+  scavengers keep their two escorts each. An enemy at the base calls the
+  forward line back; when it is gone the line goes out again.
 
 - An attacked scavenger or extractor gets its own guards and a third of the
   others; the rest keep their posts. An enemy shooting a post from its own

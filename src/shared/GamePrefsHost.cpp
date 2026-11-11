@@ -124,6 +124,10 @@ void Put(State &s, int line, float value)
 	if(kLINES[line].target==kRADAR){s.mine[kLINES[line].key]=value;return;}
 	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
 	else s.mine[kLINES[line].key] = value;
+	const auto* key=kLINES[line].key;
+	if(!strcmp(key,"numbers.palette"))combatvisuals::Palette(s.mine,static_cast<int>(value));
+	else if(!strcmp(key,"numbers.r") || !strcmp(key,"numbers.g") || !strcmp(key,"numbers.b") ||
+	    !strcmp(key,"numbers.hr") || !strcmp(key,"numbers.hg") || !strcmp(key,"numbers.hb"))s.mine["numbers.palette"]=4;
 }
 void ApplyTeams(const State &s)
 {
@@ -341,6 +345,7 @@ int AdoptMenu(State &s)
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
 			else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
+			else if(IsCombatVisual(l)) vrv::combatvisuals::SetValues(s.mine);
 			else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		}
 		else if(l.target == kTEAMS) teams = true;
@@ -759,9 +764,11 @@ void Press(State &s, int line, int button)
 		else if(IsViewRamp(l)) ApplyViewRamp(s);
 		else if(IsSat(l)) ViewEdited(s,l.key);
 		else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
+		else if(IsCombatVisual(l)) vrv::combatvisuals::SetValues(s.mine);
 		else if(!IsSat(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
+		if(!strncmp(l.key,"chips.",6))status="Impact chip setting saved; applies when the next mission loads effects.";
 		if(IsSat(l))
 		{
 			const int prof = static_cast<int>(ValueOf(s.mine, LineOf("sat.profile")));
@@ -830,7 +837,7 @@ void Reset(State &s, int only)
 		{
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
-			else if(!IsSat(l)) IFace_SetFloat(l.key, s.game[i]);
+			else if(!IsVrvLive(l)) IFace_SetFloat(l.key, s.game[i]);
 		}
 		else if(l.target == kHIT) hit = true;
         else if(l.target == kDAMAGE) damage = true;
@@ -839,10 +846,12 @@ void Reset(State &s, int only)
 	}
 	const bool cameraReset=only==-2 || (only==-1 && s.page==6) ||
 		(only>=0 && kLINES[only].page==6);
+	if(only>=0 && !strcmp(kLINES[only].key,"numbers.palette"))combatvisuals::Palette(s.mine,0);
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
 	if(radar) {ApplyRadarColours(s,true); Remake(s);}
 	vrv::thirdperson::SetValues(s.mine);
+	vrv::combatvisuals::SetValues(s.mine);
 	if(grid) {ApplyGridDensity(s);Remake(s);}
 	if(hit) ApplyHitmarkers(s);
     if(damage) ApplyDamage(s);
@@ -872,7 +881,7 @@ void ShowHelp(State &s)
 	const auto lines=HelpLines(std::string(l.label)+": "+HelpOf(l));
 	for(int n=0;n<2;++n) IFace_SetString(("vrv.prefs.help"+std::to_string(n)).c_str(),n<(int)lines.size()?vrv::iface::Fit(lines[n]).c_str():"");
 	const std::string value=Shown(l,l.target==kLIVE && !IsVrvLive(l)?s.game[s.line]:l.game);
-	const char *when=l.target==kLOOK?"next mission":l.target==kSTART || (l.target==kRADAR && l.column==1)?"next game start":"now";
+	const char *when=l.target==kLOOK || !strncmp(l.key,"chips.",6)?"next mission":l.target==kSTART || (l.target==kRADAR && l.column==1)?"next game start":"now";
 	const std::string defaults=HasLineReset(l)?Said("Default: %s. Row Reset: this setting. Page Reset: %s. Applies %s.",value.c_str(),hudtune::kPAGE_LABELS[s.page],when)
 		:"Default: Standard. Page Reset restores the palette and HUD-part switches. Applies next mission.";
 	IFace_SetString("vrv.prefs.defaults",vrv::iface::Fit(defaults).c_str());
@@ -974,6 +983,7 @@ void Restore()
 	ApplyViewRamp(s);
 	ApplyHitmarkers(s);
 	vrv::thirdperson::SetValues(s.mine);
+	vrv::combatvisuals::SetValues(s.mine);
     ApplyDamage(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
 	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))

@@ -3033,6 +3033,9 @@ PreGetInReturnCodes Strategy02::PreGetIn(const int curWorld, Handle pilotHandle,
 	{
 		SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));
 	}
+	// The game regroups the craft on entry; VRV puts it back next look (T-785).
+	if(curWorld == 0)
+		m_Cpu.NoteBoarding(pilotHandle, emptyCraftHandle);
 	if(curWorld==0 && IsNetworkOn() && DoesFileExist("vrv_boarding_trace.enable.txt")) {
 		VrvLog("BoardingProbe attempt: pilot=%d team=%d player=%d craft=%d team=%d relationship=%d",
 			pilotHandle,GetTeamNum(pilotHandle),IsPlayer(pilotHandle)?1:0,emptyCraftHandle,

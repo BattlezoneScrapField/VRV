@@ -242,7 +242,7 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     Write(cache/config,"ConfigureFileSystem() { ConfigureStream(\""+std::string(fallback?"vrv_map_overlay":"vrv_map_ready")+"\") { AddDirRecurse(\"@mydocsdir\\MapRuntime\\"+
         pending->Path().filename().string()+"\"); } SetActiveStream(\"base\"); }\n");
     IFace_Exec("vrv_map_loader.cfg");
-    if(!DoesFileExist(config.c_str())) throw std::runtime_error("map mount configuration is not indexed");
+    if(!DoesFileExist(config.c_str())) throw std::runtime_error("map mount configuration is not indexed (is "+cache.u8string()+" the game's @mydocsdir\\MapRuntime?)");
     IFace_Exec(config.c_str());pending->RetainFiles();session=std::move(pending);
     // A name this process mounted before opens that first copy, so the
     // earlier copies take the new text as well (PlayNowMenu.h).
@@ -359,7 +359,15 @@ void Trip() {
     } catch(const std::exception& error) {
         VrvLog("Menu trip FAILED: %s",error.what());
     }
-    try {Mount(std::move(projected),true);} catch(const std::exception& error) {VrvLog("Menu trip mount FAILED: %s",error.what());}
+    try {Mount(std::move(projected),true);}
+    catch(const std::exception& error) {
+        // The trip goes back to the menu all the same, with the files mounted
+        // before. Without the abort the empty map ran on to the game's FAILURE
+        // screen, a lost campaign mission (T-815, game log 2026-11-10 21:43).
+        VrvLog("Menu trip mount FAILED: %s; back to the menu with the files mounted before",error.what());
+        pendingMap=false;
+        shellReady=true;
+    }
 }
 // A page takes the focus from the game (Steam's browser), and a mission that
 // loses it opens the escape menu, which drops a pending abort: the empty trip

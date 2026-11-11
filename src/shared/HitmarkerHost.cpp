@@ -510,6 +510,7 @@ int ReticlePercent()
 void Begin()
 {
     if(GetCurWorld()!=0)return;
+    if(combat::healthObservers.begin)combat::healthObservers.begin();
 	ResetEditor();
 	State &s = S();
 	StopSounds();
@@ -553,6 +554,7 @@ const Settings &Current() { return S().settings; }
 
 void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source)
 {
+	if(GetCurWorld()==0)combat::Measure(Owner,Victim,HpBefore,MaxHp,Value);
 	if(GetCurWorld()==0) {combat::NoteHit(Owner,Victim,Value,GetTime());combat::Damage(Owner,Victim,Source,Value);}
 	State &s = S();
 	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
@@ -592,6 +594,7 @@ void ObserveShieldDamage(int Owner,int Victim,float Absorbed,int Source)
 
 void ObserveKill(int Victim, int Killer)
 {
+	if(GetCurWorld()==0)combat::MeasureKill(Victim);
 	State &s = S();
 	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
 	if(!Allowed() || !s.settings.enabled) return;
@@ -604,6 +607,7 @@ void ObserveKill(int Victim, int Killer)
 
 void ForgetObject(int Victim)
 {
+	if(GetCurWorld()==0)combat::MeasureForget(Victim);
 	if(GetCurWorld() == 0) {S().damage.Forget(Victim);S().impacts.erase(Victim);}
 }
 
@@ -621,6 +625,7 @@ void ResetEvidence()
 void Turn()
 {
 	if(!S().started || (GetCurWorld() != 0)) return;
+	if(combat::healthObservers.turn)combat::healthObservers.turn();
 	CatalogWeapons(GetPlayerHandle(GetLocalPlayerTeamNumber()));
 	Resolve();
 	S().impacts.clear();
@@ -654,6 +659,7 @@ void Preview(Kind Which)
 
 void Release()
 {
+	if(GetCurWorld()==0 && combat::healthObservers.end)combat::healthObservers.end();
 	State &s = S();
 	StopSounds();
 	EditorHide();

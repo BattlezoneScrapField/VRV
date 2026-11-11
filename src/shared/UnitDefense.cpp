@@ -112,6 +112,29 @@ static const float kPICKET_DISTANCE = 300.0f;
 static const float kPICKET_ANGLES[] = { 0.0f, 25.0f, -25.0f, 50.0f, -50.0f, 70.0f, -70.0f };
 static const int kNUM_PICKET_SLOTS = sizeof(kPICKET_ANGLES) / sizeof(kPICKET_ANGLES[0]);
 static const float kPICKET_PATROL = 40.0f;
+// T-743: the ground check of a picket's lane starts this far out from the base.
+// TerrainFindFloor over a building reads its collision mesh: from the base
+// centre the walk began on the recycler, and a step up its own structure
+// (ibrecy: 103.5 -> 110-113 m within 8 m on the bearings 30-150 degrees, the
+// probe of 11.11.2026) closed every lane on that side, so all pickets stood
+// on one side of the enemy axis. A real mesa under the base is wider than
+// this and still closes the lanes down its cliff.
+static const float kPICKET_LEG_START = 40.0f;
+// T-743: the base line needs this many pickets per quarter of uncovered base
+// demand (at most one per place). While no enemy is at the base, pickets
+// beyond that (escorts are full by then) stand on the forward line:
+// picket slots kNUM_PICKET_SLOTS and up, kFORWARD_STEP beyond the base line
+// and never closer than kFORWARD_ENEMY_GAP to the nearest enemy base.
+static const int kBASE_LINE_PER_DEMAND = 2;
+static const float kFORWARD_STEP = 150.0f;
+static const float kFORWARD_ENEMY_GAP = 450.0f;
+static int BaseLineNeed(int Guns, bool Threat)
+{
+	if(Threat)
+		return 1 << 20; // an attack keeps every picket on the base line
+	const int need = kBASE_LINE_PER_DEMAND*DefenseDemand(Guns);
+	return (need < kNUM_PICKET_SLOTS) ? need : kNUM_PICKET_SLOTS;
+}
 // An enemy this close to the base attacks it; defenders chase it this far
 // from the base.
 static const float kBASE_THREAT = 350.0f;
@@ -623,6 +646,7 @@ void UnitDefense::Init(void)
 	memset(m_Foe, 0, sizeof(m_Foe));
 	memset(m_Dirty, 0, sizeof(m_Dirty));
 	memset(m_NextAssign, 0, sizeof(m_NextAssign));
+	memset(m_LineLog, 0, sizeof(m_LineLog));
 	memset(m_ShotPost, 0, sizeof(m_ShotPost));
 	memset(m_ShotTime, 0, sizeof(m_ShotTime));
 	memset(m_ScrapZone, 0, sizeof(m_ScrapZone));
@@ -2077,6 +2101,8 @@ void UnitDefense::BuildView(int Team, TeamView &V)
 	V.hasBase = (base != 0) && IsAround(base) && IsAlive2(base);
 	V.basePos = V.hasBase ? PositionOf(base) : Vector(0.0f, 0.0f, 0.0f);
 	V.enemyDir = V.hasBase ? EnemySide(Team, V.basePos) : Vector(0.0f, 0.0f, 1.0f);
+	const Handle enemyBase = V.hasBase ? EnemyBase(Team, V.basePos) : 0;
+	V.enemyDistance = (enemyBase != 0) ? DistanceXZ(PositionOf(enemyBase), V.basePos) : 0.0f;
 	V.fixedDefenses = V.hasBase ? BaseFortifications(Team,V.basePos) : 0;
 	V.numPosts = CollectPosts(Team, V.posts, MAX_POSTS);
 	V.numFarPosts = 0;
@@ -2179,13 +2205,24 @@ void UnitDefense::BuildView(int Team, TeamView &V)
 }
 
 // A picket's place: kPICKET_DISTANCE out from the base, the slot's angle off
-// the direction of the enemy.
+// the direction of the enemy. Slots from kNUM_PICKET_SLOTS on are the forward
+// line (T-743): kFORWARD_STEP further out, but not past kFORWARD_ENEMY_GAP
+// short of the nearest enemy base and never nearer than the base line.
 Vector UnitDefense::PicketPlace(const TeamView &V, int Slot) const
 {
-	const int slot = (Slot >= 0) ? Slot : 0;
+	const bool forward = Slot >= kNUM_PICKET_SLOTS;
+	const int slot = (Slot >= 0) ? (Slot % kNUM_PICKET_SLOTS) : 0;
 	const DefenseArea area;
 	float distance = kPICKET_DISTANCE;
 	distance += 50.0f*(4-DefenseDemand(V.fixedDefenses));
+	if(forward)
+	{
+		float farthest = distance + kFORWARD_STEP;
+		if((V.enemyDistance > 0.0f) && (farthest > V.enemyDistance - kFORWARD_ENEMY_GAP))
+			farthest = V.enemyDistance - kFORWARD_ENEMY_GAP;
+		if(farthest > distance)
+			distance = farthest;
+	}
 	// Try the assigned lane, neighbouring lanes, then a closer defensive
 	// line. Never use an unchecked SafeGroundNear fallback on a cliff rim.
 	for(int ring = 0; ring < 8; ++ring)
@@ -2197,7 +2234,8 @@ Vector UnitDefense::PicketPlace(const TeamView &V, int Slot) const
 			const float radius = distance-ring*55.0f;
 			if(radius < 70.0f) continue;
 			const Vector place = OnGround(V.basePos.x+radius*rx,V.basePos.z+radius*rz);
-			if(!area.Inside(place) || !IsFlatGround(place.x,place.z) || !DefenseTravelGround(V.basePos,place)) continue;
+			const Vector start = OnGround(V.basePos.x+kPICKET_LEG_START*rx,V.basePos.z+kPICKET_LEG_START*rz);
+			if(!area.Inside(place) || !IsFlatGround(place.x,place.z) || !DefenseTravelGround(start,place)) continue;
 			const float front = (place.x-V.basePos.x)*V.enemyDir.x+(place.z-V.basePos.z)*V.enemyDir.z;
 			if(front > 20.0f) return place;
 		}
@@ -2329,6 +2367,10 @@ void UnitDefense::AssignRoles(int Team, TeamView &V)
 				guards -= more;
 			}
 		}
+		// T-743: whenever the pickets outnumber what the base line needs, the
+		// escorts already have kESCORTS_PER_SCAV per roaming scavenger (the
+		// share fills first; checked for up to 40 units and 4 scavengers):
+		// the spare pickets take the forward line in AssignPosts.
 		want[ROLE_ESCORT] = escorts;
 		want[ROLE_PICKET] = pickets;
 		want[ROLE_GUARD] = guards;
@@ -2394,6 +2436,28 @@ void UnitDefense::AssignRoles(int Team, TeamView &V)
 	}
 
 	AssignPosts(members.data(), n, V);
+
+	// T-743: say when the split between the base line, the forward line, the
+	// escorts and the guards changes (log only).
+	int onBase = 0, onForward = 0, escorting = 0, guarding = 0;
+	for(int i = 0; i < n; ++i)
+	{
+		const Unit &U = m_Unit[members[i]];
+		if(U.role == ROLE_PICKET)
+			++((U.slot >= kNUM_PICKET_SLOTS) ? onForward : onBase);
+		else if(U.role == ROLE_ESCORT)
+			++escorting;
+		else if(U.role == ROLE_GUARD)
+			++guarding;
+	}
+	const int split = 1 + onBase + 100*onForward + 10000*escorting + 1000000*guarding;
+	if((Team > 0) && (Team < MAX_TEAMS) && (m_LineLog[Team] != split))
+	{
+		m_LineLog[Team] = split;
+		const int need = V.hasBase ? BaseLineNeed(V.fixedDefenses, V.numBaseFoes > 0) : 0;
+		VrvLog("Defend: team %d base line %d (needs %d; %d fixed guns, %d enemies at the base), forward line %d, escorts %d for %d scavengers, guards %d",
+			Team, onBase, (need > n) ? n : need, V.fixedDefenses, V.numBaseFoes, onForward, escorting, V.numRoamers, guarding);
+	}
 }
 
 // Posts for guards and scavengers for escorts: the one with the fewest
@@ -2403,10 +2467,25 @@ void UnitDefense::AssignPosts(int *Members, int N, const TeamView &V)
 {
 	int guardCount[MAX_POSTS];
 	int escortCount[MAX_ROAMERS];
-	bool slotUsed[kNUM_PICKET_SLOTS];
+	bool slotUsed[2*kNUM_PICKET_SLOTS];
 	memset(guardCount, 0, sizeof(guardCount));
 	memset(escortCount, 0, sizeof(escortCount));
 	memset(slotUsed, 0, sizeof(slotUsed));
+	// T-743: the base line takes the pickets the base needs; with no enemy at
+	// the base the rest stand on the forward line (slots kNUM_PICKET_SLOTS..).
+	int pickets = 0;
+	for(int i = 0; i < N; ++i)
+		if(m_Unit[Members[i]].role == ROLE_PICKET)
+			++pickets;
+	int baseLine = pickets;
+	if(V.hasBase)
+	{
+		const int need = BaseLineNeed(V.fixedDefenses, V.numBaseFoes > 0);
+		if(need < baseLine)
+			baseLine = need;
+	}
+	const int forwardLine = pickets - baseLine;
+	int onBase = 0, onForward = 0;
 	for(int i = 0; i < N; ++i)
 	{
 		Unit &U = m_Unit[Members[i]];
@@ -2429,27 +2508,37 @@ void UnitDefense::AssignPosts(int *Members, int N, const TeamView &V)
 		else if(U.role == ROLE_PICKET)
 		{
 			U.post = 0;
-			if((U.slot >= 0) && (U.slot < kNUM_PICKET_SLOTS) && !slotUsed[U.slot])
+			// A picket keeps its place while its line still has room for it.
+			const bool forward = U.slot >= kNUM_PICKET_SLOTS;
+			if((U.slot >= 0) && (U.slot < 2*kNUM_PICKET_SLOTS) && !slotUsed[U.slot] &&
+				(forward ? (onForward < forwardLine) : (onBase < baseLine)))
+			{
 				slotUsed[U.slot] = true;
+				++(forward ? onForward : onBase);
+			}
 			else
 				U.slot = -1;
 		}
 	}
-	// Pickets left without a place take the first free one (the line widens
-	// from the middle out); with more pickets than places, they double up.
-	int extra = 0;
+	// Pickets left without a place take the first free one of the line that
+	// still needs them (the line widens from the middle out); with more
+	// pickets than places, they double up.
+	int extraBase = 0, extraForward = 0;
 	for(int i = 0; i < N; ++i)
 	{
 		Unit &U = m_Unit[Members[i]];
 		if((U.role != ROLE_PICKET) || (U.slot >= 0))
 			continue;
-		int s = 0;
-		while((s < kNUM_PICKET_SLOTS) && slotUsed[s])
+		const bool forward = onBase >= baseLine;
+		const int first = forward ? kNUM_PICKET_SLOTS : 0;
+		int s = first;
+		while((s < first + kNUM_PICKET_SLOTS) && slotUsed[s])
 			++s;
-		if(s < kNUM_PICKET_SLOTS)
+		if(s < first + kNUM_PICKET_SLOTS)
 			slotUsed[s] = true;
 		else
-			s = (extra++) % kNUM_PICKET_SLOTS;
+			s = first + ((forward ? extraForward++ : extraBase++) % kNUM_PICKET_SLOTS);
+		++(forward ? onForward : onBase);
 		U.slot = s;
 		U.nextPatrol = 0;
 	}
@@ -2835,7 +2924,7 @@ bool UnitDefense::CheckOrders(int u)
 		return true;
 	case CMD_GO:
 		if(U.orderCmd != CMD_GO)
-			return false;
+			return EngineAttackStep(U, command, GetCurrentWho(U.h));
 		{
 			const Vector where = GetCurrentCommandWhere(U.h);
 			return (fabsf(where.x - U.orderX) < 10.0f) && (fabsf(where.z - U.orderZ) < 10.0f);
@@ -2849,6 +2938,9 @@ bool UnitDefense::CheckOrders(int u)
 			if(IsEnemyOf(GetTeamNum(U.h), who) && (U.post != 0) && IsAround(U.post) &&
 				(DistanceXZ(PositionOf(who), PositionOf(U.post)) < kPOST_LEASH))
 			{
+#ifdef VRV_TEST_HOOKS
+				VrvLog("Defend test: unit %d takes its own target %d near its post", U.h, who);
+#endif
 				U.orderCmd = CMD_ATTACK;
 				U.orderWho = who;
 				U.target = who;
@@ -2859,6 +2951,9 @@ bool UnitDefense::CheckOrders(int u)
 			}
 			if(IsEnemyOf(GetTeamNum(U.h), who) && (DistanceXZ(PositionOf(who), PositionOf(U.h)) < kSELF_DEFENSE))
 			{
+#ifdef VRV_TEST_HOOKS
+				VrvLog("Defend test: unit %d takes its own target %d near itself", U.h, who);
+#endif
 				U.orderCmd = CMD_ATTACK;
 				U.orderWho = who;
 				U.target = who;
@@ -2900,6 +2995,52 @@ bool UnitDefense::CheckOrders(int u)
 	}
 }
 
+// T-742: the engine's own Attack moves a craft in steps. For a second or two
+// its command reads CMD_GO with no target, to a point near it, then
+// CMD_ATTACK again (probe gotowhere, 11.11.2026: a scout ordered to attack at
+// 103-120 m: Attack, then Go To 27-31 m off for 1.5-2 s, twice, Attack again).
+// Defend took that step for the player's Go To and dropped the job; the craft
+// drove on to the step's point and stood there. A Go To the player gives goes
+// to craft the player has selected; selection is not shared state in a
+// network game, so there every target-less Go To during Defend's Attack is
+// the engine's (the leash of the fight still bounds it).
+bool UnitDefense::EngineAttackStep(const Unit &U, int Cmd, Handle Who) const
+{
+#ifdef VRV_TEST_HOOKS
+	// A/B probe only: VRV_DEFEND_OLD_STEP=1 takes every step for the player's order again.
+	static const bool oldStep=[]{char v[8]="";size_t n=0;return getenv_s(&n,v,sizeof(v),"VRV_DEFEND_OLD_STEP")==0 && v[0]=='1';}();
+	if(oldStep) return false;
+#endif
+	return (U.orderCmd == CMD_ATTACK) && (Cmd == CMD_GO) && (Who == 0) && (IsNetworkOn() || !IsSelected(U.h));
+}
+
+// T-742: a step of the engine's own Attack is short (probe gotowhere: 23-31 m
+// off, 1.5-2 s), and Defend lets it run. A target-less Go To further off
+// during Defend's Attack was not the player's either (owner's log 08.11.2026:
+// a Defend scout's job ended on Go Tos 190-330 m behind the base, into the pit
+// south of it on Imposter, and it stood there): Defend keeps the job and
+// gives its Attack again at once instead of following that Go To away.
+bool UnitDefense::EngineStepNear(const Unit &U) const
+{
+	static const float kENGINE_STEP_RANGE = 60.0f;
+	if(!EngineAttackStep(U, GetCurrentCommand(U.h), GetCurrentWho(U.h)))
+		return false;
+	const Vector where = GetCurrentCommandWhere(U.h), at = PositionOf(U.h);
+	const float off = DistanceXZ(where, at);
+	if(off <= kENGINE_STEP_RANGE)
+		return true;
+	// Once per craft in 10 s: the log only, never the game.
+	static std::map<Handle, int> logged;
+	auto it = logged.find(U.h);
+	if((it == logged.end()) || (m_Turn - it->second >= 10 * (m_TPS > 0 ? m_TPS : 10)) || (m_Turn < it->second))
+	{
+		logged[U.h] = m_Turn;
+		VrvLog("Defend: unit %d was sent %.0f m off to (%.0f, %.0f) with no target during its Attack on %d; attacks again",
+			U.h, off, where.x, where.z, U.orderWho);
+	}
+	return false;
+}
+
 bool UnitDefense::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 {
 	for(int u = 0; u < m_NumUnits; ++u)
@@ -2924,7 +3065,7 @@ bool UnitDefense::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 			return true;
 		case CMD_GO:
 			if(U.orderCmd != CMD_GO)
-				return false;
+				return EngineAttackStep(U, Cmd, Who);
 			{
 				const Vector where = GetCurrentCommandWhere(U.h);
 				return (fabsf(where.x - U.orderX) < 10.0f) && (fabsf(where.z - U.orderZ) < 10.0f);
@@ -3368,7 +3509,7 @@ void UnitDefense::UpdateSecureUnit(int u, const TeamView &V, int TPS)
 					U.flankUntil = m_Turn + 2 * TPS;
 					return;
 				}
-				if(GetCurrentCommand(U.h) != CMD_ATTACK || GetCurrentWho(U.h) != U.target)
+				if((GetCurrentCommand(U.h) != CMD_ATTACK || GetCurrentWho(U.h) != U.target) && !(U.orderWho == U.target && EngineStepNear(U)))
 					GiveAttack(u, U.target);
 			}
 			return;
@@ -3413,7 +3554,7 @@ void UnitDefense::UpdateSecureUnit(int u, const TeamView &V, int TPS)
 				U.flankUntil = m_Turn + 2 * TPS;
 				return;
 			}
-			if((GetCurrentCommand(U.h) != CMD_ATTACK) || (GetCurrentWho(U.h) != U.post))
+			if(((GetCurrentCommand(U.h) != CMD_ATTACK) || (GetCurrentWho(U.h) != U.post)) && !(U.orderWho == U.post && EngineStepNear(U)))
 				GiveAttack(u, U.post);
 		}
 		return;
@@ -3475,7 +3616,8 @@ void UnitDefense::UpdateBaseUnit(int u,const TeamView &V,int TPS)
         if(m_Turn>=U.flankUntil && UnblockLineOfFire(U.h,enemy,flank)) {
             GiveGoto(u,flank);U.flankUntil=m_Turn+2*TPS;return;
         }
-        if(m_Turn>=U.flankUntil && (GetCurrentCommand(U.h)!=CMD_ATTACK || GetCurrentWho(U.h)!=enemy)) GiveAttack(u,enemy);
+        if(m_Turn>=U.flankUntil && (GetCurrentCommand(U.h)!=CMD_ATTACK || GetCurrentWho(U.h)!=enemy) &&
+            !(U.orderWho==enemy && EngineStepNear(U))) GiveAttack(u,enemy);
         return;
     }
     if(U.state==STATE_RESPOND) {U.state=STATE_PATROL;U.target=0;U.nextPatrol=0;}
@@ -3657,7 +3799,7 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 					U.flankUntil = m_Turn + 2 * TPS;
 					return;
 				}
-				if(GetCurrentCommand(U.h) != CMD_ATTACK)
+				if((GetCurrentCommand(U.h) != CMD_ATTACK) && !(U.orderWho == U.target && EngineStepNear(U)))
 					GiveAttack(u, U.target);
 			}
 			return;
@@ -3713,7 +3855,7 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 			const bool targetGuarded = EnemyNear(team, tpos, kSOFT_GUARD_RADIUS) || NearEnemyBase(team, tpos, 280.0f);
 			if(!targetGuarded && (DistanceXZ(tpos, at) < U.strikeLeash))
 			{
-				if(GetCurrentCommand(U.h) != CMD_ATTACK)
+				if((GetCurrentCommand(U.h) != CMD_ATTACK) && !(U.orderWho == U.target && EngineStepNear(U)))
 					GiveAttack(u, U.target);
 				return;
 			}
@@ -6471,7 +6613,13 @@ void UnitDefense::Execute(int Turn, int TPS)
 			continue;
 		if(!CheckOrders(u))
 		{
-			VrvLog("Defend: unit %d got command %d, job off", U.h, GetCurrentCommand(U.h));
+			// T-742: what the order is, against what Defend gave last, so a
+			// job lost to the engine (not the player) shows in the owner's log.
+			const Vector where = GetCurrentCommandWhere(U.h), at = PositionOf(U.h);
+			VrvLog("Defend: unit %d got command %d (to %.0f, %.0f, who %d), job off; Defend gave %d (to %.0f, %.0f, who %d), "
+				"job %.1f s old, role %d state %d slot %d, at (%.0f, %.0f)", U.h, GetCurrentCommand(U.h), where.x, where.z,
+				GetCurrentWho(U.h), U.orderCmd, U.orderX, U.orderZ, U.orderWho,
+				m_TPS > 0 ? static_cast<float>(m_Turn - U.startTurn) / m_TPS : 0.0f, U.role, U.state, U.slot, at.x, at.z);
 			U.job = false;
 			m_Dirty[GetTeamNum(U.h)] = true;
 			continue;

@@ -71,18 +71,32 @@ names. Each gets a role:
   Over VSR and the stock files: 45 hits get the embers back.
 - Weld sparks (T-673, owner: tiny particles "as after welding" on every hit, on
   the ground and on objects, everywhere, because the physics shows so well): every
-  impact and hit throws small hot points (`draw_twirl`, 6 cm radius, 1.2 s) and thin
-  streaks (`draw_trail`, 3 cm, 0.1 s long, 0.5 s). Both fall and bounce
+  impact and hit throws small hot points (`draw_twirl`, 9 cm radius by default)
+  and thin streaks (`draw_trail`, 4.5 cm, 0.1 s trail). The added classes live
+  four seconds by default and allow 8192 particles per class. Both fall and bounce
   (`sim_ember`). The hit's biggest sprite sets how many and how fast: 5 + 3 at
   6 m/s under 5 m, 8 + 5 at 9 m/s under 20 m, 14 + 9 at 14 m/s above. Deep orange,
   because additive pale yellow washes out to white on the sand. Over VSR and the
   stock files 172 of 174 explosions get the point and 169 the streak: a list of 15
   classes takes the point alone, the two with all 16 (`xlockgnd`, `xstinggnd_c`)
   and any inherited list nothing. The older embers now need room for these two.
+  Adjust the added fragments on **Ctrl+. > Bulletholes** for the next solo
+  mission; network peers use identical particle definitions.
+- Minigun hits as the chain gun's (T-819, owner: the same particles on a hit as
+  Chaingun and Iongun, the minigun's thicker and easier to see). The stock
+  minigun's hits (`xbulcar`, `xbulbld`, `xbulgnd`) throw no fast sparks; every
+  explosion a `mini*` ordnance names (and the parent its list comes from) gets
+  3 hot sparks flung at 25 m/s, 10 up, as `xchaincar_c` and `xioncar`
+  (`draw_twirl`, 18 cm against the chain gun's 8 cm, 0.9 s), 2 sparks with
+  `trail2.tga` trails (6 cm against 2 cm, 0.8 s) and, where it lands on the
+  ground, 2 bouncing dirt chunks as `xchaingnd_c` (`sim_chunk`). They come
+  before the weld sparks; a list of 15 takes the spark alone, 16 nothing. The
+  same definitions on every peer.
 - Saturated, meaty shots (T-673, owner: all weapons saturated and meaty in the
   end). A shot's drawn parts have their weakest channels pulled down and the
   strongest brought to full, as BZ2's are (`120 127 230` comes to `70 82 255`);
-  grey, white, dark colours and smoke stay. A shot narrower than 0.3 m at its
+  grey, white, dark colours and smoke stay. Minigun's visible trail reaches
+  0.85 m without changing its timing or damage. A shot narrower than 0.3 m at its
   widest grows to 0.4 m, no part under 0.1 m; a shot wide somewhere keeps its
   shape. Of 113 drawn shots none stays thin.
 - Over BZ2 Effects (`Bz2Classic.h`, the file's first line is its mark): the

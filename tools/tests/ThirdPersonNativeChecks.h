@@ -16,14 +16,21 @@ __declspec(naked) static void TraceFixture() {
         mov dword ptr [eax],0
         mov dword ptr [eax+4],0x3f800000
         mov dword ptr [eax+8],0
+        mov eax,[esp+12]
+        test eax,eax
+        jz noObject
+        mov dword ptr [eax],0x12340000
+    noObject:
         mov eax,0xaabbcc01
         ret
     }
 }
-static float projectionDepth=.5f;
-static void __stdcall ProjectionFixture(vrv::marker::Point* pixel,const vrv::marker::Point* point) {
-    *pixel={point->x+100,point->y+200,projectionDepth};
-}
+// The player's camera: 0x335d60 thiscall(camera+0x1a0; out, in) and
+// 0x2270b thiscall(camera; out, in), both ret 8 (fastcall with a dummy EDX).
+static const void *viewMatrix=nullptr,*screenCamera=nullptr;
+static void __fastcall ViewFixture(void* matrix,void*,vrv::marker::Point* out,const vrv::marker::Point* in){viewMatrix=matrix;*out=*in;}
+static void __fastcall ScreenFixture(void* camera,void*,vrv::marker::Point* out,const vrv::marker::Point* in){screenCamera=camera;*out={in->x+100,in->y+200,.5f};}
+alignas(16) static unsigned char viewCamera[0x400];
 __declspec(naked) static void TraceNearFixture() {
     __asm mov eax,[esp+4]
     __asm mov dword ptr [eax],0x3d4ccccd
@@ -95,17 +102,25 @@ static void RunThirdPersonNativeChecks(unsigned char* fake) {
     CHECK(hit && stackBefore==stackAfter);CHECK(traceFrom==&origin && traceDirection==&direction);
     CHECK(traceExcluded==reinterpret_cast<void*>(0x12345678) && traceMode==1);
     CHECK(distance==25 && normal.x==0 && normal.y==1 && normal.z==0);
+    void* surfaceObject=nullptr;
+    CHECK(Trace(origin,direction,distance,normal,nullptr,&surfaceObject) && surfaceObject==reinterpret_cast<void*>(0x12340000));
     sceneTrace=&TraceMissFixture;CHECK(!Trace(origin,direction,distance,normal,nullptr));sceneTrace=&TraceFixture;
-    projectPoint=&ProjectionFixture;Point pixel{};
-    CHECK(Project({30,40,50},pixel) && pixel.x==130 && pixel.y==240);
+    // Projection uses the player's view camera (*(image+0x5fc298)), never
+    // RadarCam (*(image+0x48ed58)), and refuses points at or behind the eye.
+    image=fake;viewTransform=&ViewFixture;screenProject=&ScreenFixture;Point pixel{};
+    *reinterpret_cast<float*>(viewCamera+0x18c)=1;*reinterpret_cast<float*>(viewCamera+0x19c)=0;
+    *reinterpret_cast<void**>(fake+0x48ed58)=nullptr;*reinterpret_cast<void**>(fake+0x5fc298)=viewCamera;
+    CHECK(Project({30,40,50},pixel) && pixel.x==130 && pixel.y==240 && viewMatrix==viewCamera+0x1a0 && screenCamera==viewCamera);
     CHECK(!Project({-200,40,50},pixel));
-    for(float depth:{0.f,1.f}){projectionDepth=depth;CHECK(Project({30,40,50},pixel));}
-    for(float depth:{-.01f,1.01f}){projectionDepth=depth;CHECK(!Project({30,40,50},pixel));}projectionDepth=.5f;
+    CHECK(!Project({30,40,-5},pixel) && !Project({30,40,.005f},pixel));
+    *reinterpret_cast<float*>(viewCamera+0x19c)=10;CHECK(Project({30,40,-5},pixel));*reinterpret_cast<float*>(viewCamera+0x19c)=0;
+    *reinterpret_cast<void**>(fake+0x5fc298)=nullptr;CHECK(!Project({30,40,50},pixel));
+    *reinterpret_cast<void**>(fake+0x5fc298)=viewCamera;
     // Exercise the real observer against a visual-world snapshot and stack
     // layout, ensuring it neither modifies body state nor a disabled view.
-    image=fake;*reinterpret_cast<int*>(fake+0x45d730)=1;
+    *reinterpret_cast<int*>(fake+0x45d730)=1;
     reinterpret_cast<int*>(fake+0xa87b730)[1]=2;
-    unsigned char player[0x90]={};memcpy(player+0x50,body,64);
+    unsigned char player[0x150]={};memcpy(player+0x50,body,64);
     *reinterpret_cast<void**>(fake+0x48d8c8)=player;
     memcpy(fake+0x476f00,aim,12);
     alignas(16) unsigned char stack[0x100]={};auto* camera=reinterpret_cast<float*>(stack+0x50);
@@ -116,6 +131,22 @@ static void RunThirdPersonNativeChecks(unsigned char* fake) {
     CHECK(!memcmp(player+0x50,body,64));
     views[1].rigid=1;views[1].yUnlock=0;sceneTrace=TraceNearFixture;memcpy(camera,before,64);CameraPose(&registers);
     CHECK(close(camera[12],body[12]) && close(camera[13],body[13]) && close(camera[14],body[14])); // no crossing a .05m hit
+    CHECK(simulationPoses>0); // the quaternion-less body keeps the simulation pose
+    {
+        // The rigid camera anchors on the craft as drawn this frame: halfway
+        // between the turns' positions, not on the 20 Hz simulation matrix.
+        unsigned char drawn[0x150]={};const float level[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,20,30,1};
+        memcpy(drawn+0x50,level,64);
+        const float still[4]={1,0,0,0},previousTurn[3]={8,20,30},currentTurn[3]={10,20,30};
+        memcpy(drawn+0xd0,still,16);memcpy(drawn+0xe0,still,16);memcpy(drawn+0x130,previousTurn,12);memcpy(drawn+0x13c,currentTurn,12);
+        *reinterpret_cast<unsigned*>(drawn+0xfc)=0x40;*reinterpret_cast<float*>(fake+0x48c8dc)=.5f;
+        *reinterpret_cast<void**>(fake+0x48d8c8)=drawn;sceneTrace=TraceMissFixture;smoothers[1]={};lastPose[1]=0;
+        const unsigned drawnBefore=drawnPoses;memcpy(camera,before,64);CameraPose(&registers);
+        CHECK(drawnPoses==drawnBefore+1 && close(camera[12],9) && close(camera[13],25) && std::fabs(camera[14]-(30-std::hypot(1.f,20.f)))<.001f);
+        views[1].lift=3;smoothers[1]={};lastPose[1]=0;memcpy(camera,before,64);CameraPose(&registers);
+        CHECK(close(camera[13],28));views[1].lift=0;
+        *reinterpret_cast<void**>(fake+0x48d8c8)=player;
+    }
     sceneTrace=TraceFixture;
     vrv::engine185::PublishThirdPersonReticle(20,30,1,2,7,GetTickCount64());
     CHECK(vrv::engine185::reticlePresentation.thirdPerson.valid);
@@ -138,11 +169,23 @@ static void RunThirdPersonNativeChecks(unsigned char* fake) {
     const auto& anchor=vrv::engine185::reticlePresentation.thirdPerson;
     CHECK(anchor.valid && anchor.x==103 && close(anchor.y,204.06f));
     CHECK(vrv::engine185::reticlePresentation.thirdWorld==1 && vrv::engine185::reticlePresentation.thirdMode==2);
-    for(int i=0;i<240;++i)CHECK(surfaceVertices[i].z>28 && surfaceVertices[i].z<32);
+    // The ring stands on the eye ray a little before the hit (Pull), so the
+    // target's mesh cannot hide it; its screen place stays the hit's.
+    for(int i=0;i<240;++i)CHECK(surfaceVertices[i].z>25 && surfaceVertices[i].z<28 && surfaceVertices[i].y>4.4f);
     surfaceRoom=false;Render();CHECK(!anchor.valid);surfaceRoom=true;
-    views[1].bz1=0;Render();CHECK(anchor.valid && anchor.y==204 && surfaceDraws==1); // native sight still supports hits
+    {
+        // Two weapons: one merged ring by default, one ring each when One
+        // reticle is off. The merged ring sits on the mean laser.
+        float left[16]={1,0,0,0,0,1,0,0,0,0,100,0,2,4,5,1},right[16]={1,0,0,0,0,1,0,0,0,0,100,0,4,4,5,1};
+        memcpy(fake+0x828160,left,64);memcpy(fake+0x828160+64,right,64);*reinterpret_cast<int*>(fake+0xa87cbd8)=2;
+        int draws=surfaceDraws;Render();CHECK(surfaceDraws==draws+1 && anchor.valid && anchor.x==103);
+        views[1].single=0;draws=surfaceDraws;Render();CHECK(surfaceDraws==draws+2 && anchor.valid && anchor.x==102);
+        views[1].single=1;*reinterpret_cast<int*>(fake+0xa87cbd8)=1;memcpy(fake+0x828160,laser,64);
+    }
+    const int ringDraws=surfaceDraws;
+    views[1].bz1=0;Render();CHECK(anchor.valid && anchor.y==204 && surfaceDraws==ringDraws); // native sight still supports hits
     reinterpret_cast<int*>(fake+0xa87b730)[1]=0;Render();CHECK(!anchor.valid);
     vrv::engine185::reticlePresentation.callback=nullptr;
     vrv::marker::markerImage=nullptr;vrv::marker::cameraPosition=nullptr;
-    image=nullptr;sceneTrace=projectPoint=nullptr;
+    image=nullptr;sceneTrace=viewTransform=screenProject=nullptr;
 }

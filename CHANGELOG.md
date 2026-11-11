@@ -5,7 +5,59 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## VRV 0.4.1 — fresh Workshop candidate
+## VRV 0.4.2 — fresh Workshop candidate
+
+- Bullet holes and impact chips: hits leave marks on the surfaces they strike
+  (they fade over 600 s by default) and throw small bouncing chips. Drawing is
+  nearest the camera first, marks too small to see are skipped and marks on a
+  destroyed craft go with it; VRV.log writes the drawing cost per frame at the
+  end of a mission and names any frame that took 20 ms or more. Settings:
+  **Ctrl+. > Bulletholes** and **Options > Play > Ctrl+. menu**.
+- Hit numbers (**Ctrl+. > Hit numbers**, off by default): hull HP lost after
+  armour and shields, or HP restored with a plus sign, moving from where the
+  hit happened. A service truck's repair shows as one plus number a second.
+  Size, duration, fade, motion, colours and the source filter (Mine, Team,
+  Visible) are separate settings.
+- Computer pilots who ejected keep fighting: on their way home they fire at
+  enemies in range. The choice is made a few times a second for all pilots at
+  once, so many pilots on foot do not slow the game.
+- Third person: the rigid rear camera follows the craft as it is drawn, so it
+  no longer stutters; hitmarkers appear in third person (they were placed with
+  the radar's camera); the aim ring stands a little toward the eye so a
+  target's model does not hide it, and the weapons share one ring by default.
+- Minigun hits throw the chain gun's fast sparks and trailed sparks, thicker
+  than the chain gun's, and dirt chunks where they land on the ground.
+- A profile other than the main one (VRVNewUser, a test profile) keeps VRV's
+  files where the game mounts them after the editor was opened: leaving Play
+  Presets no longer ends as a lost campaign mission, and the next game has
+  VRV's features again.
+- Stack Groups: an empty craft (Scion Empty Scout) keeps its group when a
+  pilot gets in. The game used to move every boarded craft to a new empty
+  F-group of its own; VRV now puts it back with the others, or in a group of
+  its own type when that group is gone or full.
+- Defend: a unit sent off with a Go To in the middle of its fight (a scout
+  ended up idle far behind the base) stays in Defend and goes back to the
+  fight at once; the short side-steps of the game's own attack are left
+  alone.
+- Defend adapts to how well the base is protected: the base line keeps the
+  units the base needs (fewer for every gun tower there), the scavengers keep
+  their escorts, and the rest take a forward line further toward the enemy
+  instead of crowding the base line. An enemy at the base brings them all
+  back; when it is gone they go out again.
+- Computer raids, patrols, ambushes and tower escorts leave a craft alone
+  once it has reached its spot. They used to send it to the same spot again
+  every second while the rest of the group was on the way, and the craft
+  turned and wobbled round the point (an enemy scout "just turning in
+  place"). VRV.log names any computer craft that still turns in place
+  (`Turns in place:`).
+- Computer Scions in their assault form (Sentry, Warrior) use AI Jet in a
+  fight like every other craft; only the player's morphed craft stays down.
+- The free service pod shows the service pod's info card, not a missing
+  `vrv_free_servicepod.inf` message.
+
+In-game acceptance of these items is still open.
+
+## VRV 0.4.1 — third-person aim, pilot flicks and loading bar
 
 - Loading bar: one solid band along the bottom edge of the screen, coloured
   from the player's HUD theme with the text kept readable; texts start at the

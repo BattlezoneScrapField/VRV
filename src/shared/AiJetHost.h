@@ -5,6 +5,7 @@
 #include <vector>
 #include <map>
 #include <string>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -61,18 +62,46 @@ inline void Restore(const Saved& saved) {
 constexpr int AuditOff=Refusals,AuditOrder=Refusals+1,AuditBlind=Refusals+2,AuditSlots=Refusals+3;
 inline int auditCounts[AuditSlots]={};
 inline int auditChecks=0,auditLines=0;
+// Per team and morphed form (T-814: one audit for all teams hid that the
+// Scion team never reached a check at all), plus craft that never qualify.
+constexpr int AuditTeams=16;
+inline int auditTeam=-1;
+inline bool auditMorphed=false;
+inline int auditTeamChecks[AuditTeams]={},auditTeamLaunches[AuditTeams]={};
+inline int auditMorphedChecks=0,auditMorphedLaunches=0,auditIneligible=0;
+// Checks per audit line: 3000; test-hook builds read VRV_AIJET_AUDIT_EVERY so
+// a 30 s probe gets lines (T-814).
+inline int AuditEvery() {
+#ifdef VRV_TEST_HOOKS
+    static const int every=[] {char v[16]="";size_t n=0;
+        return getenv_s(&n,v,sizeof(v),"VRV_AIJET_AUDIT_EVERY")==0 && v[0] && atoi(v)>0 ? atoi(v) : 3000;}();
+    return every;
+#else
+    return 3000;
+#endif
+}
 inline void Note(int slot) {
     if(GetCurWorld()!=0 || slot<0 || slot>=AuditSlots) return;
     ++auditCounts[slot];
-    if(++auditChecks<3000 || auditLines>=48) return;
+    if(auditTeam>=0 && auditTeam<AuditTeams) {++auditTeamChecks[auditTeam];if(slot==Launched) ++auditTeamLaunches[auditTeam];}
+    if(auditMorphed) {++auditMorphedChecks;if(slot==Launched) ++auditMorphedLaunches;}
+    if(++auditChecks<AuditEvery() || auditLines>=48) return;
     ++auditLines;
+    char teams[256]="";size_t used=0;
+    for(int t=0;t<AuditTeams && used+24<sizeof(teams);++t) if(auditTeamChecks[t]) {
+        const int wrote=sprintf_s(teams+used,sizeof(teams)-used,"%s%d %d/%d",used?", ":"",t,auditTeamChecks[t],auditTeamLaunches[t]);
+        if(wrote>0) used+=static_cast<size_t>(wrote);
+    }
     VrvLog("AI Jet audit: %d checks: launched %d; off %d, order without fight %d, no visible enemy %d, "
-        "target over 220 m %d, not a fight %d, airborne %d, terrain wall %d, no tactic %d, flight refused %d",
+        "target over 220 m %d, not a fight %d, airborne %d, terrain wall %d, no tactic %d, flight refused %d; "
+        "by team checks/launched: %s; morphed %d/%d; not eligible %d",
         auditChecks,auditCounts[Launched],auditCounts[AuditOff],auditCounts[AuditOrder],auditCounts[AuditBlind],
         auditCounts[Far],auditCounts[NoFight],auditCounts[Airborne],auditCounts[Wall],auditCounts[NoUse],
-        auditCounts[Flight]+auditCounts[Unset]);
-    auditChecks=0;
+        auditCounts[Flight]+auditCounts[Unset],used?teams:"none",auditMorphedChecks,auditMorphedLaunches,auditIneligible);
+    auditChecks=0;auditMorphedChecks=auditMorphedLaunches=auditIneligible=0;
     for(int& count:auditCounts) count=0;
+    for(int& count:auditTeamChecks) count=0;
+    for(int& count:auditTeamLaunches) count=0;
 }
 // A computer craft that fights its plan's target across the map (Scion game
 // 10.11.2026: Attack targets 380-1200 m away, not one launch all game) fights
@@ -80,7 +109,11 @@ inline void Note(int slot) {
 constexpr float NearFightRange=150;
 inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
                     const JetBoost::Rules& rules,bool enabled,int elapsed) {
-    if(!Eligible(ship) || hover::jetProtected.count(ship&0xfffff)) return false;
+    if(hover::jetProtected.count(ship&0xfffff)) return false;
+    if(!Eligible(ship)) {if(GetCurWorld()==0) ++auditIneligible;return false;}
+    // A Scion craft morphs to fight (the engine's MorphTankAttack); its
+    // assault form is still a hovercraft and may use Jet (T-814).
+    auditTeam=GetTeamNum(ship);auditMorphed=IsDeployed(ship);
     if(!enabled || !rules.on) {Note(AuditOff);return false;}
     if(state.coolLeft>0 && !state.burnLeft) return false;
     Matrix pose;GetPosition(ship,pose);
@@ -116,7 +149,15 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
         }
     }
     const bool hostile=enemy(target);
-    if(hostile && IsVisibleTo(target,team)) {
+#ifdef VRV_TEST_HOOKS
+    // T-814 lab only: objects a mission builds get no per-team visibility bit
+    // by the time this hook runs (the engine resets it after Execute), so a
+    // lab fight is blind on both teams. VRV_AIJET_SEE_ALL=1 lets it see.
+    static const bool seeAll=[] {char v[8]="";size_t n=0;return getenv_s(&n,v,sizeof(v),"VRV_AIJET_SEE_ALL")==0 && v[0]=='1';}();
+#else
+    constexpr bool seeAll=false;
+#endif
+    if(hostile && (seeAll || IsVisibleTo(target,team))) {
         auto p=GetPosition(target);const auto v=GetVelocity(target);
         // A short lead avoids chasing the position an airborne player left.
         p.x+=v.x*0.4f;p.z+=v.z*0.4f;
@@ -129,7 +170,19 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
             s.goal.x=s.position.x+dx*120/distance;s.goal.z=s.position.z+dz*120/distance;
             s.goal.y=TerrainFindFloor(s.goal.x,s.goal.z)+3;
         }
-    } else {Note(AuditBlind);return false;}
+    } else {
+#ifdef VRV_TEST_HOOKS
+        // T-814 lab: what the physics hook sees when it finds no visible enemy.
+        static int blindLogged=0;
+        if(GetCurWorld()==0 && blindLogged<24 && AuditEvery()<3000) {
+            ++blindLogged;const auto at=target?GetPosition(target):Vector(0,0,0);
+            VrvLog("AI Jet blind: unit %d team %d command %d target %d hostile %d visible %d at %.0fm; who %d",
+                ship,team,command,target,hostile?1:0,target?(IsVisibleTo(target,team)?1:0):-1,
+                target?std::hypot(at.x-pose.posit.x,at.z-pose.posit.z):-1.0f,GetCurrentWho(ship));
+        }
+#endif
+        Note(AuditBlind);return false;
+    }
     // Use current-world objects, including allied vehicles and structures.
     // A bridge/roof is also an obstacle: clearing terrain alone is not enough.
     size_t count=0;GetAllGameObjectHandles(count,nullptr);
@@ -172,8 +225,9 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
     jet::physicsStates.Tilt(key,ship,plan.tilt);
     if(GetCurWorld()==0) {
         static int logged=0;
-        if(logged++<128) VrvLog("AI Jet: unit %d team %d tactic %d, thrust %d burn %.1f s; (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f), checked landing %.1f s",
-            ship,team,static_cast<int>(plan.tactic),rules.thrust,rules.burn*0.1f,
+        char cfg[64]="";if(!GetObjInfo(ship,Get_CFG,cfg)) cfg[0]=0;
+        if(logged++<128) VrvLog("AI Jet: unit %d %s%s team %d tactic %d, thrust %d burn %.1f s; (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f), checked landing %.1f s",
+            ship,cfg[0]?cfg:"?",auditMorphed?" (morphed)":"",team,static_cast<int>(plan.tactic),rules.thrust,rules.burn*0.1f,
             s.position.x,s.position.y,s.position.z,s.goal.x,s.goal.y,s.goal.z,plan.landingTime);
     }
     return true;

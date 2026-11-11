@@ -4,6 +4,7 @@
 #include "MpiChatEnvelope.h"
 #include "EngineCommandCaption.h"
 #include "CombatEvents.h"
+#include "CombatVisuals.h"
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
@@ -23,6 +24,13 @@ using BulletAimCallback=bool (*)(Handle,const Vector&,const Vector&,const char*,
 using PostPickupPowerupCallback=void (*)(int,Handle,Handle);
 using ChatMessageSentCallback=void (*)(int,long,const char*);
 using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
+// The impact observer's view of ExplosionClass::Build after its prologue.
+static unsigned impactCalls=0,impactKind=0,impactPose=0,impactOwner=0;
+static void __cdecl ImpactSeen(const vrv::engine185::Registers* r) {
+    ++impactCalls;impactKind=r->ecx;
+    const auto* args=reinterpret_cast<const unsigned*>(r->ebp+4);impactPose=args[1];impactOwner=args[2];
+}
+static void __cdecl ImpactIgnored(const vrv::engine185::Registers*) {}
 static VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
 static int deathCalls=0,deathVictim=0,deathKiller=0;
 static const unsigned char* sourceEntity=nullptr;
@@ -196,6 +204,37 @@ int main() {
         image[site.rva]^=1;
         Check(!vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image)),"reject every mismatched extended API site before native calls");
         image[site.rva]^=1;
+    }
+    {
+        // T-818: Load after InitialSetup (a .bzn with mission data) runs
+        // engine185::Install again, which re-verifies every API site while the
+        // combat-visuals impact hook is live. Real 2.0.185 ExplosionClass::Build
+        // bytes: prologue, cookie load (operand pointed at a fixture cookie),
+        // the observed pair, then a fixture epilogue.
+        using namespace vrv::combatvisuals;
+        for(const auto& site:vrv::engine185::ApiSites)
+            Check(kImpactObserved>=site.rva+site.size || kImpactObserved+kImpactObservedSize<=site.rva,"impact observer stays outside every verified API site");
+        static unsigned cookie=0x5a5a1234;
+        unsigned char* build=image+kImpactEntry;
+        const unsigned char body[]={0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x58,0xa1,0,0,0,0,
+            0x33,0xc4,0x89,0x44,0x24,0x54,0x8b,0xe5,0x5d,0xc2,0x0c,0};
+        std::memcpy(build,body,sizeof(body));
+        const auto cookieAddress=reinterpret_cast<std::uintptr_t>(&cookie);std::memcpy(build+10,&cookieAddress,4);
+        Check(build+14==image+kImpactObserved,"observed pair follows the prologue and the cookie load");
+        const unsigned char observed[]={0x33,0xc4,0x89,0x44,0x24,0x54};
+        vrv::engine185::EventHook hook;
+        Check(hook.Install(reinterpret_cast<HMODULE>(image),kImpactObserved,observed,sizeof(observed),&ImpactSeen),"impact observer installs after the prologue");
+        Check(vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image))==image,"API sites still verify while the impact observer is live");
+        using Build=void* (__fastcall*)(void* kind,void*,void* pose,void* owner,void* zero);
+        reinterpret_cast<Build>(build)(reinterpret_cast<void*>(0x1111),nullptr,reinterpret_cast<void*>(0x2222),reinterpret_cast<void*>(0x3333),nullptr);
+        Check(impactCalls==1 && impactKind==0x1111 && impactPose==0x2222 && impactOwner==0x3333,"observer reads kind from ECX and pose/owner from the frame");
+        Check(hook.Remove(),"impact observer restores the engine bytes");
+        // Red control: the former entry placement breaks re-verification.
+        vrv::engine185::EventHook entryHook;
+        Check(entryHook.Install(reinterpret_cast<HMODULE>(image),kImpactEntry,body,6,&ImpactIgnored),"former entry placement installs");
+        Check(!vrv::engine185::VerifiedApiImage(reinterpret_cast<HMODULE>(image)),"former entry placement fails API re-verification (the T-818 defect)");
+        Check(entryHook.Remove(),"former entry placement removed");
+        for(const auto& site:vrv::engine185::ApiSites) std::memcpy(image+site.rva,site.bytes,site.size);
     }
     auto* actor=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     auto* kind=static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));

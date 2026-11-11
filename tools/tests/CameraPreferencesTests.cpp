@@ -173,9 +173,20 @@ int main(int argc,char **argv){
         Check(box.x>=0&&box.y>=0&&box.x+box.w<=820&&box.y+box.h<vrv::hudtune::kHELP_Y,"live slider fits above reserved help area");
         sliderBoxes.push_back(box);
     }
-    Check(sliderBoxes.size()==22,"every numeric camera, radar and third-person row emits exactly one live slider");
+    Check(sliderBoxes.size()==24,"every numeric camera and radar row, and third-person range, hue and ring size, emits exactly one live slider");
     Show(9);const int bobble=LineOf("third.f2.bobble"),range3=LineOf("third.f3.distance");
     Press(s,bobble,1);
+    const int laser=LineOf("third.f3.laser"),single=LineOf("third.f2.single"),pitch3=LineOf("third.f3.pitch");
+    Press(s,laser,1);Press(s,single,0);Press(s,pitch3,4);
+    Check(vrv::thirdperson::views[1].laser==1 && !vrv::thirdperson::views[0].laser && !vrv::thirdperson::views[0].single &&
+        vrv::thirdperson::views[1].single==1 && vrv::thirdperson::views[1].pitch==40 && vrv::thirdperson::views[0].pitch==30,
+        "actual UI applies laser beam, one reticle and rigid pitch share to its own view only");
+    Reset(s,laser);Reset(s,single);Reset(s,pitch3);
+    Check(!vrv::thirdperson::views[1].laser && vrv::thirdperson::views[0].single==1 && vrv::thirdperson::views[1].pitch==30,"T-811 rows reset to their defaults");
+    const int size2=LineOf("third.f2.size");const auto sizeSlider=SliderBox(kLINES[size2]);
+    Click(sizeSlider.x+sizeSlider.w-3,sizeSlider.y+4,820,420);Drag(false,0,0,820,420);
+    Check(vrv::thirdperson::views[0].size==400 && vrv::thirdperson::views[1].size==100,"ring size slider drags live for its own view");
+    Reset(s,size2);
     Check(vrv::thirdperson::views[0].bobble==1 && vrv::thirdperson::views[1].bobble==0,"actual UI edits camera bobble independently per third-person view");
     const int yUnlock=LineOf("third.f2.yunlock"),rigid=LineOf("third.f3.rigid");
     Press(s,yUnlock,1);Press(s,rigid,1);

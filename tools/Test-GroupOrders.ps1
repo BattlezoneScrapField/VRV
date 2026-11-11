@@ -33,6 +33,11 @@ try {
         $implementation+="#define VRV_STARTING_GROUPS 0`n"+(Method $orders 'static void UnitGroupRoleKey(')
     }
     $implementation+=(Method $orders 'void UnitOrders::StackIntoSameGroup(')+(Method $orders 'void UnitOrders::ConsolidateGroups(')
+    # T-785: a boarded craft goes back to its group (NoteBoarding, RegroupBoarded).
+    if($orders.Contains('void UnitOrders::RegroupBoarded(')) {
+        $implementation+="#define VRV_BOARDED_GROUPS 1`n"+[regex]::Match($orders,'(?m)^static const int kBOARDED_BASE[^\r\n]+;').Value+"`n"+
+            (Method $orders 'static bool IsHumanTeam(')+(Method $orders 'void UnitOrders::NoteBoarding(')+(Method $orders 'void UnitOrders::RegroupBoarded(')
+    } else { $implementation+="#define VRV_BOARDED_GROUPS 0`n" }
     [IO.File]::WriteAllText((Join-Path $work 'group_orders_impl.inc'),$implementation,[Text.UTF8Encoding]::new($false))
     $shim=@'
 #pragma once

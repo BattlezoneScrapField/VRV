@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,9 +23,8 @@ namespace vrv { namespace runtime { namespace weaponfx {
 // buildings again where it throws none, brighter lights, and (T-673) tiny
 // weld sparks off every hit and saturated, never thin, shots. Damage, kick,
 // sound and how long a flash or spark lasts stay as they are; smoke and dust
-// linger a little longer. Particles are seen only, never simulated, and the
-// text is the same on every machine (a network game has every player's
-// projection equal, as the death effects, RuntimeFx.h).
+// linger a little longer. Particles are presentation only. Network sessions
+// use the same chip definitions on every peer for the engine's ODF check.
 static const char *const kMARK = "// VRV weapon effects (T-661, WeaponFx.h)";
 static const float kMUZZLE = 1.4f, kTRAIL = 1.3f, kTRACE = 1.4f;
 static const float kLIGHT = 1.5f, kLIGHT_CAP = 60.0f, kSMOKE_TIME = 1.25f;
@@ -168,12 +168,63 @@ struct WeldSize { float below; int points, streaks; const char *veloc, *bias; };
 static const WeldSize kWeldSizes[] = { { 5.0f, 5, 3, "6.0 5.0 6.0", "0.0 2.5 0.0" }, { 20.0f, 8, 5, "9.0 7.0 9.0", "0.0 3.0 0.0" },
     { 1e30f, 14, 9, "14.0 11.0 14.0", "0.0 4.0 0.0" } };
 
+// A minigun's hit as the chain gun's and the ion gun's (T-819, owner: the same
+// particles on a hit as Chaingun and Iongun, the minigun's thicker and easier to
+// see). Stock xbulcar, xbulbld and xbulgnd throw none: hot sparks flung fast and
+// high (25 m/s, 10 up, as xchaincar_c and xioncar) with trails, thicker than
+// theirs (18 cm against 8), and dirt chunks where it lands on the ground (as
+// xchaingnd_c). The same definitions on every peer.
+static const char *const kMiniSpark[] = { "simulateBase = \"sim_ember\"", "lifeTime = 0.9", "renderBase = \"draw_twirl\"",
+    "textureName = \"spark.tga\"", "textureBlend = \"one one modulate\"", "startColor = \"255 225 120 255\"",
+    "finishColor = \"255 110 20 0\"", "startRadius = 0.18", "finishRadius = 0.07", "animateTime = 0.9", "rotationRate = 20.0",
+    "BottomInteractsWithTerrain = false", nullptr };
+static const char *const kMiniTrail[] = { "simulateBase = \"sim_ember\"", "lifeTime = 0.8", "renderBase = \"draw_trail\"",
+    "textureName = \"trail2.tga\"", "textureBlend = \"one one modulate\"", "textureRate = 2.5", "startColor = \"255 170 60 255\"",
+    "finishColor = \"230 120 30 0\"", "startRadius = 0.06", "finishRadius = 0.0", "trailTime = 0.8", "segmentTime = 0.1", nullptr };
+static const char *const kMiniChunk[] = { "simulateBase = \"sim_chunk\"", "lifeTime = 3.0", "renderBase = \"draw_twirl\"",
+    "textureName = \"dirt.tga\"", "textureBlend = \"srcalpha invsrcalpha modulatealpha\"", "startColor = \"20 20 20 255\"",
+    "finishColor = \"20 20 20 0\"", "startRadius = 0.1", "finishRadius = 0.1", "animateTime = 3.0", "BottomInteractsWithTerrain = false", nullptr };
+struct Burst { const char *section; int count; const char *veloc, *bias; const char *const *body; bool ground; };
+static const Burst kMiniBurst[] = { { "vrvminispark", 3, "25.0 25.0 25.0", "0.0 10.0 0.0", kMiniSpark, false },
+    { "vrvminitrail", 2, "24.0 28.0 24.0", "0.0 9.0 0.0", kMiniTrail, false },
+    { "vrvminichunk", 2, "12.5 16.0 12.5", "0.0 8.0 0.0", kMiniChunk, true } };
+// The burst as the explosion's next classes, room permitting (the engine reads
+// 16; the weld sparks come after it). Chunks only where the shot lands
+// (xplGround, xplExpire). An inherited list is the parent's. False: none added.
+inline bool MinigunBurst(Doc &doc, const std::string &stem, Role role) {
+    if(!doc.Has("explosionclass") || doc.Has("vrvminispark")) return false;
+    const auto text = doc.Get("explosionclass", "particletypes");
+    const int declared = atoi(Plain(text).c_str());
+    if(text.empty() || declared < 0 || declared >= kMAX_TYPES) return false;
+    int types = declared;
+    for(const Burst &b : kMiniBurst) {
+        if(b.ground && role != kIMPACT_ROLE) continue;
+        if(types >= kMAX_TYPES) break;
+        const std::string n = std::to_string(++types);
+        doc.Set("explosionclass", "particleclass" + n, "\"" + stem + "." + b.section + "\"");
+        doc.Set("explosionclass", "particlecount" + n, std::to_string(b.count));
+        doc.Set("explosionclass", "particleveloc" + n, std::string("\"") + b.veloc + "\"");
+        doc.Set("explosionclass", "particlebias" + n, std::string("\"") + b.bias + "\"");
+        doc.Set("explosionclass", "particleinherit" + n, "\"0.8 0.8 0.8\"");
+        doc.lines.push_back("[" + std::string(b.section) + "]");
+        for(const char *const *line = b.body; *line; ++line) doc.lines.push_back(*line);
+        doc.Index();
+    }
+    if(types == declared) return false;
+    doc.Set("explosionclass", "particletypes", std::to_string(types));
+    return true;
+}
+// Ordnance the Minigun emphasis covers: stock minigun_a/c and variant mini_*.
+inline bool MinigunStem(const std::string &stem) { return stem.compare(0, 4, "mini") == 0; }
+
 // The sparks as the explosion's next particle classes: both while the list has
 // room (the engine reads 16), the point alone at 15, none at 16. A class written
 // past the declared count (xgaussbld) is overwritten, so it stays unseen. An
 // inherited list is the parent's. False: nothing added.
-inline bool AddWeld(Doc &doc, const std::string &stem) {
-    if(!doc.Has("explosionclass") || doc.Has("vrvweld")) return false;
+struct Chips {bool on=true;float life=4,size=1.5f,density=1;int limit=8192;};
+inline Chips MissionChips(bool network,const Chips& saved){return network?Chips{}:saved;}
+inline bool AddWeld(Doc &doc, const std::string &stem,const Chips& chips=Chips()) {
+    if(!chips.on || chips.density<=0 || !doc.Has("explosionclass") || doc.Has("vrvweld")) return false;
     const int declared = atoi(Plain(doc.Get("explosionclass", "particletypes")).c_str());
     if(declared < 0 || declared >= kMAX_TYPES || doc.Get("explosionclass","particletypes").empty()) return false;
     float biggest = 0.0f;
@@ -191,12 +242,19 @@ inline bool AddWeld(Doc &doc, const std::string &stem) {
         if(types >= kMAX_TYPES) break;
         const std::string n = std::to_string(++types);
         doc.Set("explosionclass", "particleclass" + n, "\"" + stem + "." + part.section + "\"");
-        doc.Set("explosionclass", "particlecount" + n, std::to_string(part.count));
+        doc.Set("explosionclass", "particlecount" + n, std::to_string((std::max)(1,static_cast<int>(part.count*chips.density+.5f))));
         doc.Set("explosionclass", "particleveloc" + n, std::string("\"") + size->veloc + "\"");
         doc.Set("explosionclass", "particlebias" + n, std::string("\"") + size->bias + "\"");
         doc.lines.push_back("[" + std::string(part.section) + "]");
         for(const char *const *line = part.body; *line; ++line) doc.lines.push_back(*line);
         doc.Index();
+        doc.Set(part.section,"lifetime",Num(chips.life));
+        doc.Set(part.section,"maxcount",std::to_string(chips.limit));
+        doc.Set(part.section,"startradius",Num((!strcmp(part.section,"vrvweld")?.06f:.03f)*chips.size));
+        if(!strcmp(part.section,"vrvweld")) {
+            doc.Set(part.section,"finishradius",Num(.02f*chips.size));
+            doc.Set(part.section,"animatetime",Num(chips.life));
+        }
     }
     doc.Set("explosionclass", "particletypes", std::to_string(types));
     return true;
@@ -301,6 +359,17 @@ inline void SaturateShot(Doc &doc) {
             if(saturated != color) doc.Set(section, key, "\"" + saturated + "\"");
         }
 }
+// The requested Minigun emphasis is independent of the generic thin-shot pass.
+// Match ordnance basenames, including stock minigun_a/c and variant mini_*.
+inline void BoldMinigun(Doc& doc,const std::string& stem) {
+    if(!MinigunStem(stem))return;
+    const auto sections=SeenSections(doc);float widest=0;
+    for(const auto& section:sections)widest=(std::max)({widest,KeyValue(doc,section,"startradius"),KeyValue(doc,section,"finishradius")});
+    if(widest<=0 || widest>=.85f)return;
+    for(const auto& section:sections)for(const char* key:{"startradius","finishradius"}) {
+        const float radius=KeyValue(doc,section,key);if(radius>0)doc.Set(section,key,Num(radius*.85f/widest));
+    }
+}
 
 // Plasma keeps its original animated flame, with a bright compact head and
 // a wider coloured body over it. This changes render sections alone.
@@ -329,14 +398,18 @@ inline void Plasma(Doc& doc,const std::string& stem) {
 // One file projected for its role; the same text when it draws nothing VRV
 // changes or was projected already. Other tells the particle classes it
 // borrows from other files.
-inline std::string ProjectFile(const std::string &name, const std::string &original, Role role, const Simulation &other = Simulation()) {
+inline std::string ProjectFile(const std::string &name, const std::string &original, Role role, const Simulation &other = Simulation(),const Chips& chips=Chips(),bool minigun=false) {
     if(role == kNONE || original.find(kMARK) != std::string::npos) return original;
     Doc doc(Lines(original));
     const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
     const auto sections = doc.sections;
     for(const auto &section : sections) ScaleSection(doc, section, role);
-    if(role == kTRAIL_ROLE) { SaturateShot(doc); Meaty(doc); Plasma(doc,stem); }
-    if(role == kIMPACT_ROLE || role == kHIT_ROLE) { ProjectParticles(doc, stem, role, other); AddWeld(doc, stem); }
+    if(role == kTRAIL_ROLE) { SaturateShot(doc); Meaty(doc); BoldMinigun(doc,stem); Plasma(doc,stem); }
+    if(role == kIMPACT_ROLE || role == kHIT_ROLE) {
+        ProjectParticles(doc, stem, role, other);
+        if(minigun) MinigunBurst(doc, stem, role);
+        AddWeld(doc, stem,chips);
+    }
     const auto text = Join(doc.lines);
     if(text == Join(Lines(original))) return original;
     return std::string(kMARK) + "\r\n" + text;
@@ -344,12 +417,12 @@ inline std::string ProjectFile(const std::string &name, const std::string &origi
 
 // A file BZ2 Effects drew: BZ2's colours and sizes stay, the sparks go on its
 // hits and a thin shot of BZ2's grows. The same text when nothing changes.
-inline std::string OverBz2(const std::string &name, const std::string &projected, Role role) {
+inline std::string OverBz2(const std::string &name, const std::string &projected, Role role,const Chips& chips=Chips(),bool minigun=false) {
     if(role != kTRAIL_ROLE && role != kIMPACT_ROLE && role != kHIT_ROLE) return projected;
     Doc doc(Lines(projected));
     const auto stem = Lower(name.size() > 4 ? name.substr(0, name.size() - 4) : name);
-    if(role == kTRAIL_ROLE) {Meaty(doc);Plasma(doc,stem);}
-    else AddWeld(doc, stem);
+    if(role == kTRAIL_ROLE) {Meaty(doc);BoldMinigun(doc,stem);Plasma(doc,stem);}
+    else {if(minigun)MinigunBurst(doc,stem,role);AddWeld(doc, stem,chips);}
     const auto text = Join(doc.lines);
     return text == Join(Lines(projected)) ? projected : text;
 }
@@ -364,8 +437,11 @@ inline std::string OdfName(const std::string &value) {
 // Every weapon, ordnance and explosion of a shot among Originals (and the
 // ordnance and explosions they name that Read finds elsewhere), each with
 // its role; a hit on something wins over a landing.
+// Minigun, when given, gets the explosions a minigun's ordnance names (and the
+// parents their particle lists come from) for the T-819 burst.
 inline std::map<std::string, Role> Roles(const std::map<std::string, std::string> &originals,
-    const std::function<std::string(const std::string &)> &read, std::map<std::string, std::string> &extra) {
+    const std::function<std::string(const std::string &)> &read, std::map<std::string, std::string> &extra,
+    std::set<std::string> *minigun = nullptr) {
     std::map<std::string, Role> roles;
     const auto text = [&](const std::string &name) -> const std::string & {
         const auto found = originals.find(name);
@@ -400,6 +476,11 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
         mark(name, kTRAIL_ROLE);
         for(const char *key : { "xplground", "xplexpire" }) mark(OdfName(doc.Get("ordnanceclass", key)), kIMPACT_ROLE);
         for(const char *key : { "xplvehicle", "xplbuilding" }) mark(OdfName(doc.Get("ordnanceclass", key)), kHIT_ROLE);
+        if(minigun && MinigunStem(Lower(name)))
+            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplbuilding" }) {
+                const auto blast = OdfName(doc.Get("ordnanceclass", key));
+                if(!blast.empty()) minigun->insert(blast);
+            }
     }
     // Inherited impact lists were previously skipped here and in the child,
     // leaving some weapons without sparks. Project their parents too, without
@@ -414,6 +495,7 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
         const auto base=Plain(doc.Get("explosionclass","classlabel"));
         if(base.empty() || base=="explosion")continue;
         const auto parent=OdfName(base);if(parent.empty())continue;
+        if(minigun && minigun->count(item.first))minigun->insert(parent);
         mark(parent,item.second);pending.push_back({parent,roles[parent]});
     }
     return roles;
@@ -424,7 +506,7 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
 // craft). Returns the files projected. All or nothing: a file it cannot read
 // throws before Projected changes, so the caller can go on without them.
 inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
-    const std::function<std::string(const std::string &)> &read) {
+    const std::function<std::string(const std::string &)> &read,std::vector<std::string>* impactNames=nullptr,const Chips& chips=Chips()) {
     std::map<std::string, std::string> extra;
     const auto text = [&](const std::string &name) -> const std::string & {
         const auto found = originals.find(name);
@@ -443,23 +525,28 @@ inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, 
         return Plain(found->second.Get(section, "simulatebase"));
     };
     std::map<std::string, std::string> fx, over;
-    for(const auto &entry : Roles(originals, read, extra)) {
+    std::vector<std::string> impacts;
+    std::set<std::string> minigun;
+    for(const auto &entry : Roles(originals, read, extra, &minigun)) {
+        if(entry.second==kIMPACT_ROLE || entry.second==kHIT_ROLE)impacts.push_back(entry.first.substr(0,entry.first.size()-4));
+        const bool mini = minigun.count(entry.first) != 0;
         const auto made = projected.find(entry.first);
         if(made != projected.end()) {
             if(made->second.compare(0, strlen(kBZ2_MARK), kBZ2_MARK) == 0) {
-                auto out = OverBz2(entry.first, made->second, entry.second);
+                auto out = OverBz2(entry.first, made->second, entry.second,chips,mini);
                 if(out != made->second) over.emplace(entry.first, std::move(out));
             }
             continue;
         }
         const std::string &source = text(entry.first);
         if(source.empty()) continue;
-        auto out = ProjectFile(entry.first, source, entry.second, other);
+        auto out = ProjectFile(entry.first, source, entry.second, other,chips,mini);
         if(out != source) fx.emplace(entry.first, std::move(out));
     }
     const int count = static_cast<int>(fx.size() + over.size());
     for(auto &file : fx) projected.emplace(file.first, std::move(file.second));
     for(auto &file : over) projected[file.first] = std::move(file.second);
+    if(impactNames)*impactNames=std::move(impacts);
     return count;
 }
 }}} // namespace vrv::runtime::weaponfx

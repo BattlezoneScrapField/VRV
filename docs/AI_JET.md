@@ -12,6 +12,14 @@ not acquire Jet. Player controls remain unchanged. Hover Aces retain their
 existing controller, chance, rhythm and settings; ordinary Jet defers to
 selected Aces, including their rest phase.
 
+Computer-controlled Scion Sentries and Warriors remain eligible in their
+morphed combat form. The native physics boundary used to reject every
+deployed craft before consulting the AI planner, preventing those Scions
+from using Jet while morphed. That restriction now applies only to a player's
+deployed craft. Morphing keeps the same fuel, active burn and cooldown;
+it does not grant a second impulse or refill. Native physics tests exercise
+that path in worlds 0, 1 and 2; gameplay acceptance remains separate.
+
 AI considers a burn for an elevated enemy, lateral close combat, or a
 screened firing line. Go To, Follow and Formation keep their ground route
 and do not trigger automatic Jet. Combat hops also refuse a corridor whose

@@ -302,7 +302,7 @@ bool GetOutputPath(size_t&,wchar_t*);
 	$uiImplementation = ([regex]::Matches($orders, '(?m)^static const char \*kOPT_[^\r\n]+;') | ForEach-Object Value) -join "`n"
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^static const int kREPAIR_PERCENT_MIN[^\r\n]+;').Value
 	$uiImplementation += "`n" + [regex]::Match($orders, '(?m)^enum \{ kTURRET_SECURE_SHARE_DEFAULT[^\r\n]+;').Value
-	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS','kTURRET_DEFEND_SHARE_DEFAULT','kGOTO_FIGHTING','kNEW_GOTO_DISTANCE','kCTRL_NAV_SECONDS','kFORCE_WINDOW_SECONDS')) {
+	foreach($constant in @('kNEW_UNIT_SECONDS','kNEW_UNIT_EXIT_SECONDS','kBOARDED_BASE','kBOARDED_WAIT_SECONDS','kTURRET_DEFEND_SHARE_DEFAULT','kGOTO_FIGHTING','kNEW_GOTO_DISTANCE','kCTRL_NAV_SECONDS','kFORCE_WINDOW_SECONDS')) {
 		$uiImplementation += "`n" + [regex]::Match($orders,'(?m)^static const (?:float|int) '+$constant+'[^\r\n]+;').Value
 	}
 	$uiImplementation += "`n" + (Method $orders 'void UnitOrders::StartNewUnits(')

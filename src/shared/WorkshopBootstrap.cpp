@@ -18,6 +18,7 @@
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "WeaponFx.h"
+#include "CombatVisualsProfile.h"
 #include "Bz2ClassicHost.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
@@ -335,6 +336,9 @@ void RemoveStrayProfileFiles()
     // Folder ends in a separator: the path's parent is the folder itself.
     const auto folder=std::filesystem::path(vrv::profile::Folder()).parent_path();
     if(folder.empty() || _wcsicmp(folder.filename().c_str(),vrv::profile::kFOLDER)!=0) return;
+    // Only the game's own folder is the main profile: a VRV folder inside
+    // another profile once made that profile's menu files "stray" (T-815).
+    if(_wcsicmp(folder.parent_path().filename().c_str(),vrv::profile::kGAME_FOLDER)!=0) return;
     const auto addon=folder.parent_path()/L"addon";
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
@@ -827,6 +831,7 @@ bool MountFontToolFiles(const std::map<std::string,std::string>& files,const std
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
+    {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames.clear();}
     vrv::classic_audio::RestoreClassicDoppler();
     runtimeUiPending=false;
     RemoveStrayProfileFiles();
@@ -962,8 +967,14 @@ bool PrepareWorkshopRuntimeData()
 #endif
             // Only looks: an ODF it cannot read leaves the game's own effects, never the rest of the projection.
             try {
+                vrv::combatvisuals::ReadProfile();
+                const auto visual=vrv::combatvisuals::Current();
+                const auto chips=vrv::runtime::weaponfx::MissionChips(IsNetworkOn(),{visual.chips,visual.chipLife,visual.chipSize,visual.chipDensity,visual.chipLimit});
+                std::vector<std::string> impacts;
                 const int weapons=weaponFx ? vrv::runtime::weaponfx::ProjectWeaponFx(sourceOdfs,projected,
-                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); }) : 0;
+                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },&impacts,chips) : 0;
+                {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames=std::move(impacts);}
+                VrvLog("Native impact chips: %s, %.1fs, %.0f%% size, %.0f%% density, %d per class",chips.on?"on":"off",chips.life,chips.size*100,chips.density*100,chips.limit);
                 VrvLog("Native weapon effects: %d weapon, ordnance and explosion file(s)%s",weapons,weaponFx ? "" : " (off for a test)");
             } catch(const std::exception& error) {
                 VrvLog("Native weapon effects: the game's own (%s)",error.what());

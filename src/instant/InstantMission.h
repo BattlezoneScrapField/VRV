@@ -179,6 +179,8 @@ public:
 #endif
 	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
 	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
+	// A pilot getting into an empty craft: VRV keeps the craft's group (T-785).
+	PreGetInReturnCodes PreGetIn(const int curWorld, Handle pilotHandle, Handle emptyCraftHandle) override;
 
 private:
 	// Rest of calls are internal functions, thus made private.

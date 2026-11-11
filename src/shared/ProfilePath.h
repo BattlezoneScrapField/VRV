@@ -14,9 +14,16 @@
 // ...\VRV\addon. VRV then wrote its log, preferences, main menu Options and
 // splash screen into the player's main profile, and the runtime projection
 // (its loader mounts @mydocsdir\Runtime) failed: no jet, shield or target HUD.
+// Only the game's own folder gets "VRV" appended: a profile of another name
+// (VRVNewUser, a test profile) is the folder itself, even with a VRV folder
+// inside. The editor's load marker made <profile>\VRV, and from then on VRV
+// wrote its log, Runtime and MapRuntime there while the game mounted the
+// profile: menu trips ended as a lost campaign mission and the next game had
+// no VRV runtime (T-815/T-816, game log 2026-11-10 21:43).
 // GetOutputPath must be declared before this file (ScriptUtils.h).
 namespace vrv { namespace profile {
 static const wchar_t *const kFOLDER = L"VRV";
+static const wchar_t *const kGAME_FOLDER = L"Battlezone Combat Commander";
 
 // The profile folder, ending in a separator, from GetOutputPath's folder
 // (Output) and whether Output\VRV is a folder (HasVrv); empty for none.
@@ -26,7 +33,7 @@ inline std::wstring FromOutput(std::wstring Output, bool HasVrv)
 	if(Output.empty()) return std::wstring();
 	const size_t slash = Output.find_last_of(L"\\/");
 	const std::wstring leaf = (slash == std::wstring::npos) ? Output : Output.substr(slash + 1);
-	if(HasVrv && (_wcsicmp(leaf.c_str(), kFOLDER) != 0)) (Output += L'\\') += kFOLDER;
+	if(HasVrv && (_wcsicmp(leaf.c_str(), kGAME_FOLDER) == 0)) (Output += L'\\') += kFOLDER;
 	return Output + L'\\';
 }
 

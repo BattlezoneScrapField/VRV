@@ -8,10 +8,13 @@ static_assert(offsetof(Settings,bobble)==0,"native camera setting offset");
 enum { SettingsStride=sizeof(Settings) };
 inline unsigned char* image=nullptr;
 inline void *slerp=nullptr,*nativeLaser=nullptr;
-inline void *sceneTrace=nullptr,*projectPoint=nullptr;
+inline void *sceneTrace=nullptr,*viewTransform=nullptr,*screenProject=nullptr;
 inline engine185::EventHook poseHooks[2];
 inline unsigned frame=0;
 inline float one=1.f;
+inline Smoother smoothers[2];
+inline unsigned long long lastPose[2];
+inline unsigned drawnPoses=0,simulationPoses=0;
 inline unsigned char savedCalls[3][5];
 inline constexpr unsigned sites[]={0x116017,0x112a10,0x1b0da4};
 inline constexpr unsigned targets[]={0x336ea0,0x336ea0,0x227bd7};
@@ -40,19 +43,19 @@ __declspec(naked) inline void ChaseBlend() {
 }
 inline void __fastcall Laser(void* transform,void*) {
     const int view=Current();
-    if(view>=0 && views[view].bz1 && marker::markerImage && marker::cameraPosition)return;
+    if(view>=0 && views[view].bz1 && !views[view].laser && marker::markerImage && marker::cameraPosition)return;
     reinterpret_cast<void(__thiscall*)(void*)>(nativeLaser)(transform);
 }
 // Native scene trace has register arguments AND caller-clean stack arguments.
 // It is not an MSVC __fastcall function. Only AL is the boolean return value.
-inline bool Trace(const marker::Point& origin,const marker::Point& direction,float& distance,marker::Point& normal,void* exclude) {
+inline bool Trace(const marker::Point& origin,const marker::Point& direction,float& distance,marker::Point& normal,void* exclude,void** hitObject=nullptr) {
     if(!sceneTrace)return false;
     void* function=sceneTrace;const auto* from=&origin;const auto* ray=&direction;
     auto* range=&distance;auto* surface=&normal;unsigned char hit=0;
     __asm {
         push 1
         push exclude
-        push 0
+        push hitObject
         push surface
         push range
         mov ecx,from
@@ -68,10 +71,18 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     auto* pose=reinterpret_cast<float*>(registers->esp+4+0x50);
     if(!messages::Readable(pose,64))return;
     const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
-    if(!messages::Readable(player,0x90))return;
-    const auto* body=reinterpret_cast<const float*>(player+0x50);
+    if(!messages::Readable(player,0x148))return;
+    float body[16];
+    if(RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body))++drawnPoses;else ++simulationPoses;
+    LARGE_INTEGER now{},rate{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&rate);
+    const auto ticks=static_cast<unsigned long long>(now.QuadPart);
+    Follow follow;const auto& settings=views[view];
+    follow.pitch=settings.pitch/100.f;follow.roll=settings.roll/100.f;follow.lift=static_cast<float>(settings.lift);
+    follow.smooth=settings.smooth/100.f;follow.state=&smoothers[view];
+    follow.seconds=lastPose[view] && rate.QuadPart>0?static_cast<float>(static_cast<double>(ticks-lastPose[view])/static_cast<double>(rate.QuadPart)):0.f;
+    lastPose[view]=ticks;
     float next[16];memcpy(next,pose,64);
-    if(!AdjustCamera(next,body,reinterpret_cast<const float*>(image+0x476f00),views[view].yUnlock!=0,views[view].rigid!=0))return;
+    if(!AdjustCamera(next,body,reinterpret_cast<const float*>(image+0x476f00),settings.yUnlock!=0,settings.rigid!=0,follow))return;
     if(views[view].rigid) {
         // Keep the rigid offset behind the craft while respecting nearby
         // terrain/objects. This is the same visual query used by native views.
@@ -85,12 +96,28 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     }
     memcpy(pose,next,64);
 }
-inline bool Project(marker::Point point,marker::Point& pixel) {
-    if(!projectPoint)return false;
-    reinterpret_cast<void(__stdcall*)(marker::Point*,const marker::Point*)>(projectPoint)(&pixel,&point);
-    return std::isfinite(pixel.x) && std::isfinite(pixel.y) && std::isfinite(pixel.z) && pixel.z>=0 && pixel.z<=1 &&
-        pixel.x>=0 && pixel.y>=0 && pixel.x<32768 && pixel.y<32768;
+// The player's view camera, *(image+0x5fc298). 0x22783 (used until T-811)
+// projects with RadarCam (*(image+0x48ed58)), so third-person hitmarks were
+// never placed. Same formula: 0x335d60 world -> view by the camera's matrix
+// (+0x1a0), 0x2270b view -> pixels; its divide takes |w|, so a point behind
+// the eye is refused here.
+// The camera checked once, for callers that project many points in one frame:
+// Readable is a VirtualQuery system call, too dear per point (T-787).
+inline unsigned char* ViewCamera() {
+    if(!image || !viewTransform || !screenProject)return nullptr;
+    auto* camera=*reinterpret_cast<unsigned char* const*>(image+0x5fc298);
+    return messages::Readable(camera,0x400)?camera:nullptr;
 }
+inline bool ProjectWith(unsigned char* camera,marker::Point point,marker::Point& pixel) {
+    if(!camera)return false;
+    marker::Point view{};
+    reinterpret_cast<void(__thiscall*)(void*,marker::Point*,const marker::Point*)>(viewTransform)(camera+0x1a0,&view,&point);
+    const float w=view.z*(*reinterpret_cast<const float*>(camera+0x18c))+*reinterpret_cast<const float*>(camera+0x19c);
+    if(!std::isfinite(w) || w<.01f)return false;
+    reinterpret_cast<void(__thiscall*)(void*,marker::Point*,const marker::Point*)>(screenProject)(camera,&pixel,&view);
+    return std::isfinite(pixel.x) && std::isfinite(pixel.y) && pixel.x>=0 && pixel.y>=0 && pixel.x<32768 && pixel.y<32768;
+}
+inline bool Project(marker::Point point,marker::Point& pixel){return ProjectWith(ViewCamera(),point,pixel);}
 inline void __cdecl Render() {
     const auto hide=[](){engine185::InvalidateThirdPersonReticle();};
     const int view=Current();if(view<0 || !marker::markerImage || !marker::cameraPosition){hide();return;}
@@ -104,12 +131,31 @@ inline void __cdecl Render() {
     const float v=(*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*.5f;
     marker::Point camera{};marker::cameraPosition(camera);bool shown=false;++frame;
     void* player=*reinterpret_cast<void**>(image+0x48d8c8);
+    // One ring by default: the weapons' lasers merged at their mean origin and
+    // direction (two rings side by side confused the owner). Off: one each.
+    struct Ray {marker::Point origin,direction;float length;};
+    Ray rays[320];int total=0;
     for(int i=0;i<count;++i) {
         const auto* transform=reinterpret_cast<const float*>(image+0x828160+i*64);
         if(!FinitePose(transform))continue;
-        const marker::Point origin{transform[12],transform[13],transform[14]};
-        marker::Point direction{transform[8],transform[9],transform[10]},normal{};
-        float distance=std::sqrt(Dot(direction,direction));if(!Unit(direction))continue;
+        Ray ray{{transform[12],transform[13],transform[14]},{transform[8],transform[9],transform[10]},0};
+        ray.length=std::sqrt(Dot(ray.direction,ray.direction));if(!Unit(ray.direction))continue;
+        rays[total++]=ray;
+    }
+    if(views[view].single && total>1) {
+        Ray merged{};
+        for(int i=0;i<total;++i) {
+            merged.origin={merged.origin.x+rays[i].origin.x,merged.origin.y+rays[i].origin.y,merged.origin.z+rays[i].origin.z};
+            merged.direction={merged.direction.x+rays[i].direction.x,merged.direction.y+rays[i].direction.y,merged.direction.z+rays[i].direction.z};
+            merged.length+=rays[i].length;
+        }
+        const float share=1.f/static_cast<float>(total);
+        merged.origin={merged.origin.x*share,merged.origin.y*share,merged.origin.z*share};merged.length*=share;
+        if(Unit(merged.direction)){rays[0]=merged;total=1;}
+    }
+    for(int i=0;i<total;++i) {
+        const marker::Point origin=rays[i].origin,direction=rays[i].direction;
+        marker::Point normal{};float distance=rays[i].length;
         const bool hit=Trace(origin,direction,distance,normal,player);
         if(!std::isfinite(distance) || distance<=0)continue;
         if(!hit)distance=(std::min)(distance,static_cast<float>(views[view].distance));
@@ -137,7 +183,7 @@ inline bool Remove() {
     bool ok=true;for(auto& hook:poseHooks)ok=hook.Remove()&&ok;
     for(int i=0;i<3;++i)ok=Write(image+sites[i],savedCalls[i])&&ok;
     engine185::InvalidateThirdPersonReticle();
-    if(ok){image=nullptr;sceneTrace=projectPoint=nullptr;}return ok;
+    if(ok){image=nullptr;sceneTrace=viewTransform=screenProject=nullptr;}return ok;
 }
 inline bool Install(HMODULE module) {
     if(image)return true;
@@ -149,13 +195,15 @@ inline bool Install(HMODULE module) {
         memcmp(base+0x14f032,registry,4) || memcmp(base+0x14f047,registry,4))return false;
     const unsigned char tracePrefix[]={0x6a,8,0x68,0xa8,0,0,0,0xb8};
     const unsigned char traceBody[]={0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0};
-    const unsigned char projection[]={0x55,0x8b,0xec,0x51,0x56};
+    const unsigned char toView[]={0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x28};
+    const unsigned char toScreen[]={0x55,0x8b,0xec,0x56,0x8b,0x75,0x0c,0x57,0x8b,0xf9};
     if(!messages::Readable(base+0x271d6b,23) || memcmp(base+0x271d6b,tracePrefix,sizeof(tracePrefix)) ||
-        memcmp(base+0x271d6b+12,traceBody,sizeof(traceBody)) || !messages::Readable(base+0x22783,5) ||
-        memcmp(base+0x22783,projection,5))return false;
+        memcmp(base+0x271d6b+12,traceBody,sizeof(traceBody)) || !messages::Readable(base+0x335d60,sizeof(toView)) ||
+        memcmp(base+0x335d60,toView,sizeof(toView)) || !messages::Readable(base+0x2270b,sizeof(toScreen)) ||
+        memcmp(base+0x2270b,toScreen,sizeof(toScreen)))return false;
     const void* callbacks[]={&ForwardBlend,&ChaseBlend,&Laser};
     for(int i=0;i<3;++i)memcpy(savedCalls[i],base+sites[i],5);
-    image=base;slerp=base+targets[0];nativeLaser=base+targets[2];sceneTrace=base+0x271d6b;projectPoint=base+0x22783;
+    image=base;slerp=base+targets[0];nativeLaser=base+targets[2];sceneTrace=base+0x271d6b;viewTransform=base+0x335d60;screenProject=base+0x2270b;
     constexpr unsigned char forwardPose[]={0x8d,0x44,0x24,0x50,0x8b,0xce};
     constexpr unsigned char chasePose[]={0x8d,0x44,0x24,0x50,0x50};
     if(!poseHooks[0].Install(module,0x116228,forwardPose,sizeof(forwardPose),&CameraPose) ||

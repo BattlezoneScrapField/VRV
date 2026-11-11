@@ -2,6 +2,7 @@
 #include "MapUtils.h"
 #include "BaseLayout.h"
 #include "VrvLog.h"
+#include "TacticsGoto.h"
 
 #include <AiCmds.h>
 
@@ -1666,9 +1667,14 @@ void CpuTactics::GoAll(Op &O, const Vector &Where)
 		// A little apart, so the group does not pile up on one spot.
 		const float off = (float)((k % 3) - 1) * 12.0f;
 		const Vector spot = Ground(Where.x + off, Where.z + (float)((k / 3) % 2) * 12.0f);
-		if((GetCurrentCommand(h) == CMD_GO) && (DistanceXZ(GetCurrentCommandWhere(h), spot) < 15.0f))
-			continue;
-		Goto(h, spot, kTACTICS_PRIORITY);
+		// At its spot it is left alone, not sent there again (T-741,
+		// TacticsGoto.h): every new Go To made a craft turn round the point.
+		const int command = GetCurrentCommand(h);
+		const vrv::tactics::GoStep step = vrv::tactics::NextGo(command == CMD_GO,
+			(command == CMD_GO) ? DistanceXZ(GetCurrentCommandWhere(h), spot) : 0.0f, command == CMD_NONE, command == CMD_STOP,
+			DistanceXZ(Pos(h), spot));
+		if(step == vrv::tactics::GO_SEND)
+			Goto(h, spot, kTACTICS_PRIORITY);
 	}
 }
 

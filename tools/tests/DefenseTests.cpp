@@ -92,6 +92,10 @@ static float TerrainFindFloor(float x,float z) {
     if(terrain==10) return fabsf(z)>70.0f?120.0f:0.0f; // A narrow, walkable valley approaching the hostile base.
     if(terrain==11) return x*1.2f; // A 50 degree climb between home and the pool.
     if(terrain==13) return std::max(0.0f,std::min(100.0f,x*1.5f)); // A bridge-side slope with a driveable valley floor.
+    // T-743: TerrainFindFloor over a building reads its collision mesh, so
+    // at the base centre it is the recycler's roof, 14 m up, 18 m across.
+    if(terrain==14) return (x*x+z*z<18.0f*18.0f) ? 14.0f : 0.0f;
+    if(terrain==15) return (x*x+z*z<60.0f*60.0f) ? 80.0f : 0.0f; // A base on a real mesa.
     return 0;
 }
 // Only terrain 12 has water, east of the lake shore at x = 300.
@@ -185,6 +189,9 @@ static void SetControls(Handle h,const VehicleControls&controls,unsigned long ma
     if(mask==(1UL<<8) && !controls.fire)fireHeld.insert(h);
 }
 static void Defend2(Handle h,Handle who,int) { objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
+static bool selected[4096]; static bool network;
+static bool IsSelected(Handle h) { return h>0 && h<4096 && selected[h]; }
+static bool IsNetworkOn() { return network; }
 static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
 static void SetCommand(Handle h,int cmd,int,Handle) { objects[h].cmd=cmd; }
 static void Deploy(Handle h) { objects[h].deployed=true; }
@@ -221,6 +228,7 @@ static void Reset(UnitDefense &d) {
     std::fill(unitHealth,unitHealth+4096,1.0f);
     std::fill(unitAmmo,unitAmmo+4096,1.0f);memset(unitMaxAmmo,0,sizeof(unitMaxAmmo));
     memset(unpowered,0,sizeof(unpowered));
+    memset(selected,0,sizeof(selected)); network=false;
     memset(objects,0,sizeof(objects)); memset(bases,0,sizeof(bases)); terrain=impulses=0; memset(shotAt,0,sizeof(shotAt)); memset(shooterOf,0,sizeof(shooterOf)); nearestFoe=0; gameTime=100; lastMessage[0]='\0'; delayedStop=delayedGoto=false;
     for(auto& velocity:objectVelocity) velocity=Vector();
     edgePath.clear();sitePaths.clear();layoutFiles.clear();minX=minZ=-2500;maxX=maxZ=2500;
@@ -305,8 +313,83 @@ static void TestDryWithdraw() {
     bases[1][DLL_TEAM_SLOT_RECYCLER]=0;objects[1].cmd=CMD_ATTACK;unitAmmo[1]=0;
     Check(WithdrawDry(1) && objects[1].cmd==CMD_NONE,"a dry craft with no base stops instead of attacking");
 }
+// T-743: Defend adapts to a base that is already protected enough: the base
+// line takes what the base needs, the spare pickets stand on a forward line
+// further out, and an attack on the base brings them all back to it.
+struct PicketLines { int base=0,forward=0,escorts=0,guards=0;bool baseSlotsDistinct=true; };
+static PicketLines CountLines(const UnitDefense &d) {
+    PicketLines out;bool seen[64]={};
+    for(int u=0;u<d.m_NumUnits;++u) {
+        const auto &U=d.m_Unit[u];
+        if(!U.job) continue;
+        if(U.role==ROLE_ESCORT) ++out.escorts;
+        else if(U.role==ROLE_GUARD) ++out.guards;
+        else if(U.role==ROLE_PICKET) {
+            if(U.slot>=kNUM_PICKET_SLOTS) ++out.forward;
+            else {++out.base;if(U.slot>=0&&U.slot<64) {if(seen[U.slot]) out.baseSlotsDistinct=false;seen[U.slot]=true;}}
+        }
+    }
+    return out;
+}
+static void TestAdaptiveDefend() {
+    UnitDefense d;UnitDefense::TeamView view={};
+    Reset(d);view.hasBase=true;view.enemyDir=Vector(1,0,0);
+    for(int h=50;h<70;++h) {objects[h].team=1;objects[h].pos=Vector(10.0f*(h-50),0,0);d.StartDefend(h);}
+    d.AssignRoles(1,view);PicketLines l=CountLines(d);
+    Check(l.base==7&&l.forward==13&&l.baseSlotsDistinct,"an unfortified base keeps one picket per place on its line, the other 13 take the forward line");
+    std::vector<int> before;for(int u=0;u<d.m_NumUnits;++u) before.push_back(d.m_Unit[u].slot);
+    d.AssignRoles(1,view);bool same=true;for(int u=0;u<d.m_NumUnits;++u) same=same&&before[u]==d.m_Unit[u].slot;
+    Check(same,"a second assignment keeps every picket on its place");
+    view.numBaseFoes=1;view.baseFoes[0]=4;d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.base==20&&l.forward==0,"an enemy at the base brings the forward line back to the base line");
+    view.numBaseFoes=0;d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.base==7&&l.forward==13,"the base quiet again, the spare pickets go forward again");
+    view.fixedDefenses=2;d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.base==4&&l.forward==16,"two fixed guns halve what the base line needs and free more units forward");
+    view.fixedDefenses=4;d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.base==0&&l.forward==20,"a fully fortified base sends every Defend unit to the forward line");
+    // A small force is not split: all of it holds the base line.
+    Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);
+    for(int h=50;h<55;++h) {objects[h].team=1;d.StartDefend(h);}
+    d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.base==5&&l.forward==0,"five defenders of an unfortified base all stay on the base line");
+    // A roaming scavenger keeps its two escorts; the spare still goes forward.
+    Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);view.numRoamers=1;view.roamers[0]=30;
+    objects[30].team=1;objects[30].pos=Vector(-400,0,0);view.roamerPos[0]=objects[30].pos;
+    for(int h=50;h<70;++h) {objects[h].team=1;objects[h].pos=Vector(10.0f*(h-50),0,0);d.StartDefend(h);}
+    d.AssignRoles(1,view);l=CountLines(d);
+    Check(l.escorts==2&&l.base==7&&l.forward==11,"the scavenger keeps two escorts, seven hold the base line, eleven go forward");
+    // Forward places stand further toward the enemy, but short of its base.
+    Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);
+    const Vector baseSlot=d.PicketPlace(view,0),forwardSlot=d.PicketPlace(view,kNUM_PICKET_SLOTS);
+    Check(forwardSlot.x>=baseSlot.x+kFORWARD_STEP-1.0f,"the forward line stands kFORWARD_STEP beyond the base line");
+    for(int slot=kNUM_PICKET_SLOTS;slot<2*kNUM_PICKET_SLOTS;++slot) {
+        const Vector f=d.PicketPlace(view,slot),b=d.PicketPlace(view,slot-kNUM_PICKET_SLOTS);
+        Check(DistanceXZ(f,view.basePos)>DistanceXZ(b,view.basePos)+100.0f&&f.x>0&&DefenseArea().Inside(f),"every forward place is further out than its base line place, toward the enemy");
+    }
+    view.enemyDistance=800.0f;
+    Check(d.PicketPlace(view,kNUM_PICKET_SLOTS).x<=800.0f-kFORWARD_ENEMY_GAP+1.0f,"the forward line stops kFORWARD_ENEMY_GAP short of the enemy base");
+    view.enemyDistance=600.0f;
+    Check(fabsf(d.PicketPlace(view,kNUM_PICKET_SLOTS).x-baseSlot.x)<1.0f,"with the enemy base close, the forward line is the base line, never nearer the base");
+    // The recycler's own roof at the base centre does not close the lanes:
+    // every place is out on the line and both sides of the enemy axis are held.
+    Reset(d);view={};view.hasBase=true;view.enemyDir=Vector(1,0,0);terrain=14;
+    bool out=true,left=false,right=false;
+    for(int slot=0;slot<2*kNUM_PICKET_SLOTS;++slot) {
+        const Vector p=d.PicketPlace(view,slot);
+        out=out&&DistanceXZ(p,view.basePos)>=250.0f&&p.x>0;
+        left=left||p.z>100.0f;right=right||p.z<-100.0f;
+    }
+    Check(out&&left&&right,"the recycler's roof under the base centre does not keep pickets home or on one side");
+    terrain=15;
+    bool held=true;
+    for(int slot=0;slot<2*kNUM_PICKET_SLOTS;++slot) held=held&&DistanceXZ(d.PicketPlace(view,slot),view.basePos)<60.0f;
+    Check(held,"a base on a real mesa still sends no picket down its cliff");
+    terrain=0;
+}
 int main() {
     TestDryWithdraw();
+    TestAdaptiveDefend();
     UnitDefense d; UnitDefense::TeamView view={};
     {
         Reset(d);objects[1].cls="CLASS_WINGMAN";
@@ -731,6 +814,36 @@ int main() {
         objects[1].where=Vector(900,0,0);
         Check(!d.CheckOrders(0),"a subsequent manual Go To still cancels Defend immediately");
     }
+    // T-742: the engine's own Attack steps aside with a target-less Go To for
+    // a second or two (probe gotowhere, 11.11.2026); Defend keeps its job.
+    for(int net=0;net<2;++net) {
+        Reset(d); network=net!=0; objects[1].pos=Vector(0,0,0); objects[4].pos=Vector(110,0,0);
+        Check(d.StartDefend(1),"T-742: Defend starts"); d.m_Turn+=2*d.m_TPS;
+        d.m_Unit[0].state=STATE_RESPOND; d.m_Unit[0].target=4; d.GiveAttack(0,4);
+        Check(d.CheckOrders(0),"T-742: Defend's Attack is its own");
+        objects[1].cmd=CMD_GO; objects[1].who=0; objects[1].where=Vector(-20,0,-25);
+        Check(d.CheckOrders(0),"T-742: the engine's target-less step during Defend's Attack keeps the job");
+        Check(d.IsAutonomousOrder(1,CMD_GO,0),"T-742: other modules see the step as Defend's");
+        UnitDefense::TeamView home={}; home.hasBase=true; home.basePos=objects[3].pos;
+        d.m_Unit[0].respondBase=true; d.m_Unit[0].flankUntil=0; d.UpdateUnit(0,home,10);
+        Check(objects[1].cmd==CMD_GO && objects[1].who==0,"T-742: Defend lets the engine's step run instead of a new Attack");
+        objects[1].where=Vector(-150,0,-150); d.m_Unit[0].flankUntil=0; d.UpdateUnit(0,home,10);
+        Check(objects[1].cmd==CMD_ATTACK && objects[1].who==4 && d.m_Unit[0].job && d.CheckOrders(0),
+            "T-742: a target-less Go To 212 m off during Defend's Attack: Defend keeps the job and attacks again");
+        objects[1].cmd=CMD_GO; objects[1].who=0; objects[1].where=Vector(-20,0,-25);
+        objects[4].team=0; d.m_Turn+=d.m_TPS; d.UpdateUnit(0,home,10);
+        Check(d.m_Unit[0].state!=STATE_RESPOND && d.m_Unit[0].orderCmd!=CMD_ATTACK && d.CheckOrders(0),
+            "T-742: the target dead during a step, Defend takes the craft back with an order of its own");
+        objects[4].team=2; d.m_Unit[0].state=STATE_RESPOND; d.m_Unit[0].target=4; d.GiveAttack(0,4);
+        objects[1].cmd=CMD_GO; objects[1].who=0; objects[1].where=Vector(-20,0,-25);
+        objects[1].who=7;
+        Check(!d.CheckOrders(0),"T-742: a Go To with a target (Go To Nav) during Defend's Attack is the player's");
+        objects[1].who=0; selected[1]=true;
+        Check(d.CheckOrders(0)==(net!=0),"T-742: a selected craft's step is the player's in a local game, not in a network game");
+        selected[1]=false; d.GiveGoto(0,Vector(300,0,0)); objects[1].where=Vector(900,0,0);
+        Check(!d.CheckOrders(0),"T-742: a manual Go To away from Defend's own Go To still ends the job");
+    }
+    network=false;
     Reset(d);delayedGoto=true;objects[1].cmd=CMD_GO;objects[1].where=Vector(-900,0,0);
     Secure(d,false);d.m_Turn+=2;
     Check(d.CheckOrders(0),"Secure survives the old destination while its new Go To is queued by the engine");

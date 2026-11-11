@@ -245,6 +245,42 @@ CreateInteger("vrv.prefs.menu.palette",0);CreateString("vrv.prefs.menu.palette_s
 	CreateInteger("vrv.prefs.menu.sat.maxzoom", 25);
 	SetIntegerRange("vrv.prefs.menu.sat.maxzoom", 25, 400);
 	CreateInteger("vrv.prefs.menu.was.sat.maxzoom", 25);
+	CreateInteger("vrv.prefs.menu.third.f2.bobble", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f2.bobble", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f2.bobble", 0);
+	CreateInteger("vrv.prefs.menu.third.f2.aim", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f2.aim", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f2.aim", 0);
+	CreateInteger("vrv.prefs.menu.third.f2.distance", 10);
+	SetIntegerRange("vrv.prefs.menu.third.f2.distance", 10, 1000);
+	CreateInteger("vrv.prefs.menu.was.third.f2.distance", 10);
+	CreateInteger("vrv.prefs.menu.third.f2.hue", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f2.hue", 0, 359);
+	CreateInteger("vrv.prefs.menu.was.third.f2.hue", 0);
+	CreateInteger("vrv.prefs.menu.third.f2.yunlock", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f2.yunlock", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f2.yunlock", 0);
+	CreateInteger("vrv.prefs.menu.third.f2.rigid", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f2.rigid", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f2.rigid", 0);
+	CreateInteger("vrv.prefs.menu.third.f3.bobble", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f3.bobble", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f3.bobble", 0);
+	CreateInteger("vrv.prefs.menu.third.f3.aim", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f3.aim", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f3.aim", 0);
+	CreateInteger("vrv.prefs.menu.third.f3.distance", 10);
+	SetIntegerRange("vrv.prefs.menu.third.f3.distance", 10, 1000);
+	CreateInteger("vrv.prefs.menu.was.third.f3.distance", 10);
+	CreateInteger("vrv.prefs.menu.third.f3.hue", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f3.hue", 0, 359);
+	CreateInteger("vrv.prefs.menu.was.third.f3.hue", 0);
+	CreateInteger("vrv.prefs.menu.third.f3.yunlock", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f3.yunlock", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f3.yunlock", 0);
+	CreateInteger("vrv.prefs.menu.third.f3.rigid", 0);
+	SetIntegerRange("vrv.prefs.menu.third.f3.rigid", 0, 1);
+	CreateInteger("vrv.prefs.menu.was.third.f3.rigid", 0);
 	CreateInteger("vrv.prefs.menu.hit.enabled", 0);
 	SetIntegerRange("vrv.prefs.menu.hit.enabled", 0, 1);
 	CreateInteger("vrv.prefs.menu.was.hit.enabled", 0);
@@ -573,6 +609,30 @@ Cmd("vrv.prefs.menu.sat.minzoom     50");
 Cmd("vrv.prefs.menu.was.sat.minzoom     50");
 Cmd("vrv.prefs.menu.sat.maxzoom    400");
 Cmd("vrv.prefs.menu.was.sat.maxzoom    400");
+Cmd("vrv.prefs.menu.third.f2.bobble      0");
+Cmd("vrv.prefs.menu.was.third.f2.bobble      0");
+Cmd("vrv.prefs.menu.third.f2.aim      1");
+Cmd("vrv.prefs.menu.was.third.f2.aim      1");
+Cmd("vrv.prefs.menu.third.f2.distance    560");
+Cmd("vrv.prefs.menu.was.third.f2.distance    560");
+Cmd("vrv.prefs.menu.third.f2.hue    199");
+Cmd("vrv.prefs.menu.was.third.f2.hue    199");
+Cmd("vrv.prefs.menu.third.f2.yunlock      0");
+Cmd("vrv.prefs.menu.was.third.f2.yunlock      0");
+Cmd("vrv.prefs.menu.third.f2.rigid      0");
+Cmd("vrv.prefs.menu.was.third.f2.rigid      0");
+Cmd("vrv.prefs.menu.third.f3.bobble      0");
+Cmd("vrv.prefs.menu.was.third.f3.bobble      0");
+Cmd("vrv.prefs.menu.third.f3.aim      1");
+Cmd("vrv.prefs.menu.was.third.f3.aim      1");
+Cmd("vrv.prefs.menu.third.f3.distance    150");
+Cmd("vrv.prefs.menu.was.third.f3.distance    150");
+Cmd("vrv.prefs.menu.third.f3.hue    120");
+Cmd("vrv.prefs.menu.was.third.f3.hue    120");
+Cmd("vrv.prefs.menu.third.f3.yunlock      0");
+Cmd("vrv.prefs.menu.was.third.f3.yunlock      0");
+Cmd("vrv.prefs.menu.third.f3.rigid      0");
+Cmd("vrv.prefs.menu.was.third.f3.rigid      0");
 Cmd("vrv.prefs.menu.hit.enabled      1");
 Cmd("vrv.prefs.menu.was.hit.enabled      1");
 Cmd("vrv.prefs.menu.hit.size     50");
@@ -675,15 +735,15 @@ Cmd("vrv.prefs.menu.radar.air.line      1");
 Cmd("vrv.prefs.menu.was.radar.air.line      1");
 Cmd("vrv.prefs.menu.radar.sprite.style      2");
 Cmd("vrv.prefs.menu.was.radar.sprite.style      2");
-Cmd("vrv.prefs.menu.radar.sprite.mode      1");
-Cmd("vrv.prefs.menu.was.radar.sprite.mode      1");
-Cmd("vrv.prefs.menu.radar.sprite.hue    232");
-Cmd("vrv.prefs.menu.was.radar.sprite.hue    232");
-Cmd("vrv.prefs.menu.radar.sprite.sat     61");
-Cmd("vrv.prefs.menu.was.radar.sprite.sat     61");
+Cmd("vrv.prefs.menu.radar.sprite.mode      2");
+Cmd("vrv.prefs.menu.was.radar.sprite.mode      2");
+Cmd("vrv.prefs.menu.radar.sprite.hue     45");
+Cmd("vrv.prefs.menu.was.radar.sprite.hue     45");
+Cmd("vrv.prefs.menu.radar.sprite.sat     44");
+Cmd("vrv.prefs.menu.was.radar.sprite.sat     44");
 Cmd("vrv.prefs.menu.radar.sprite.light     90");
 Cmd("vrv.prefs.menu.was.radar.sprite.light     90");
-Cmd("vrv.prefs.menu.made 112182");
+Cmd("vrv.prefs.menu.made 599618");
 CreateControl("VrvShellPrefs1", "WINDOW")
 {
 	Geometry("HCENTRE", "VCENTRE");
@@ -799,25 +859,27 @@ OnEvent("PaletteLoad4") { Cmd("vrv.prefs.menu.palette 53013"); }
 OnEvent("PaletteSave5") { Cmd("vrv.prefs.menu.palette 53004"); }
 		CreateControl("PaletteLoad5", "BUTTON") { ColorGroup("LISTBOX"); Position(545, 200); Size(32, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Load 5"); Cursor("Highlight"); NotifyParent("Button::Press", "PaletteLoad5"); }
 OnEvent("PaletteLoad5") { Cmd("vrv.prefs.menu.palette 53014"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs1"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs1"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.colour.preset 0"); Cmd("vrv.prefs.menu.colour.mode 0"); Cmd("vrv.prefs.menu.colour.hue 0"); Cmd("vrv.prefs.menu.colour.saturation 100"); Cmd("vrv.prefs.menu.colour.brightness 100"); Cmd("vrv.prefs.menu.colour.red 100"); Cmd("vrv.prefs.menu.colour.green 100"); Cmd("vrv.prefs.menu.colour.blue 100"); Cmd("vrv.prefs.menu.colour.command 1"); Cmd("vrv.prefs.menu.colour.groups 1"); Cmd("vrv.prefs.menu.colour.gauges 1"); Cmd("vrv.prefs.menu.colour.chat 1"); Cmd("vrv.prefs.menu.colour.menus 1"); }
 	}
 }
@@ -907,25 +969,27 @@ CreateControl("VrvShellPrefs2", "WINDOW")
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The next mission takes these into your profile: team colours and the view at once; the view only pulls in, never past the map's own."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Team A, Team B and Mixed colours are read as the game starts: from the start after that mission (the profile's addon\LocalPrefs.ini)."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs2"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs2"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.teams.colours -1"); Cmd("vrv.prefs.menu.gameprefs.VisibilityMult 100"); Cmd("vrv.prefs.menu.gameprefs.MaxVisibility 99999"); Cmd("vrv.prefs.menu.gameprefs.MinFogRange 99999"); Cmd("vrv.prefs.menu.gameprefs.MaxFogRange 99999"); Cmd("vrv.prefs.menu.view.gamma 100"); Cmd("vrv.prefs.menu.view.contrast 100"); Cmd("vrv.prefs.menu.view.brightness 100"); Cmd("vrv.prefs.menu.TeamColorTeamA 1"); Cmd("vrv.prefs.menu.TeamColorTeamB 0"); Cmd("vrv.prefs.menu.ScrambleTeamplayColors 0"); Cmd("vrv.prefs.menu.wave.volume 75"); Cmd("vrv.prefs.menu.wave.pitch 65"); Cmd("vrv.prefs.menu.wave.shift 200"); Cmd("vrv.prefs.menu.wave.wah 50"); Cmd("vrv.prefs.menu.wave.echo 200"); Cmd("vrv.prefs.menu.wave.speed 25"); Cmd("vrv.prefs.menu.view.saturation 100"); }
 	}
 }
@@ -1004,25 +1068,27 @@ CreateControl("VrvShellPrefs3", "WINDOW")
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The next mission takes these into your profile; the game reads them as it starts: from the start after that mission."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Sound: a share of each kind's loudness, 0 to 200% (100% the game's); above 100% counts only with the volume slider under full."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Page Up/Down the pages."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs3"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs3"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.ShowFPS 0"); Cmd("vrv.prefs.menu.ShowVersion 1"); Cmd("vrv.prefs.menu.PauseSPOnAlttab 1"); Cmd("vrv.prefs.menu.AudioWhenAltTabbed 0"); Cmd("vrv.prefs.menu.Enable3DAudio 1"); Cmd("vrv.prefs.menu.TimestampOnscreenChat 0"); Cmd("vrv.prefs.menu.ShowAIonAIKillMessages 0"); Cmd("vrv.prefs.menu.ShowHistogram 0"); Cmd("vrv.prefs.menu.ScoresVisible 0"); Cmd("vrv.prefs.menu.ClearChatBetweenGames 1"); Cmd("vrv.prefs.menu.ShowWarningOnOptionsRequireRestart 1"); Cmd("vrv.prefs.menu.AudioMultiplier_UNIT_DLG 100"); Cmd("vrv.prefs.menu.AudioMultiplier_MISSION_DLG 100"); Cmd("vrv.prefs.menu.AudioMultiplier_INTERFACE 100"); Cmd("vrv.prefs.menu.AudioMultiplier_WEAPON 100"); Cmd("vrv.prefs.menu.AudioMultiplier_ORDNANCE 100"); Cmd("vrv.prefs.menu.AudioMultiplier_EXPLOSION 100"); Cmd("vrv.prefs.menu.AudioMultiplier_ENGINE 100"); Cmd("vrv.prefs.menu.AudioMultiplier_AMBIENT 110"); }
 	}
 }
@@ -1101,25 +1167,27 @@ CreateControl("VrvShellPrefs4", "WINDOW")
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The next mission takes these into your profile: WASD or Edge Satellite camera, RMB/MMB drag pan, zoom speed, smoothing and 3D waypoint paths."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Satellite fog Off and Range 700..2000 m apply only inside the view; leaving restores the game's fog and visibility. QEFXZG grid (WASD): Q Attack, E Follow, F Defend, X Stop, Z Patrol, G Move, T Same-type."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>); Classic preset keeps stock BZCC Satellite controls."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs4"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs4"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.sat.profile 1"); Cmd("vrv.prefs.menu.sat.grid 0"); Cmd("vrv.prefs.menu.sat.edge 0"); Cmd("vrv.prefs.menu.sat.drag 3"); Cmd("vrv.prefs.menu.sat.invdrag 0"); Cmd("vrv.prefs.menu.sat.recenter 0"); Cmd("vrv.prefs.menu.sat.qpath 1"); Cmd("vrv.prefs.menu.sat.mapframe 1"); Cmd("vrv.prefs.menu.command.keepopen 0"); Cmd("vrv.prefs.menu.sat.panspd 100"); Cmd("vrv.prefs.menu.sat.accel 100"); Cmd("vrv.prefs.menu.sat.edgepx 24"); Cmd("vrv.prefs.menu.sat.dragsens 100"); Cmd("vrv.prefs.menu.sat.dragpx 6"); Cmd("vrv.prefs.menu.sat.zoomspd 100"); Cmd("vrv.prefs.menu.sat.fog 0"); Cmd("vrv.prefs.menu.sat.dist 1000"); }
 	}
 }
@@ -1138,105 +1206,107 @@ CreateControl("VrvShellPrefs5", "WINDOW")
 		Position(10, 20);
 		Size(740, 300);
 		Style("TRANSPARENT", "INERT");
-		CreateControl("L81Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hitmarkers"); Style("TRANSPARENT"); }
-		CreateControl("L81B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.enabled"); Value(0); }
-		CreateControl("L81B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.enabled"); Value(1); }
-		CreateControl("L82Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Size %"); Style("TRANSPARENT"); }
-		CreateControl("L82Value", "STATIC") { Position(96, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.size"); Style("TRANSPARENT"); }
-		CreateControl("L82Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.size"); }
-		CreateControl("L83Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Gap px"); Style("TRANSPARENT"); }
-		CreateControl("L83Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.gap"); Style("TRANSPARENT"); }
-		CreateControl("L83Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.gap"); }
-		CreateControl("L84Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Thickness"); Style("TRANSPARENT"); }
-		CreateControl("L84B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(1); }
-		CreateControl("L84B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("2"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(2); }
-		CreateControl("L84B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(3); }
-		CreateControl("L84B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("4"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(4); }
-		CreateControl("L84B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("5"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(5); }
-		CreateControl("L84B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("6"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(6); }
-		CreateControl("L84B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("7"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(7); }
-		CreateControl("L84B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("8"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(8); }
-		CreateControl("L85Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Normal"); Style("TRANSPARENT"); }
-		CreateControl("L85B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(0); }
-		CreateControl("L85B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(1); }
-		CreateControl("L85B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(2); }
-		CreateControl("L85B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(3); }
-		CreateControl("L85B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(4); }
-		CreateControl("L85B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(5); }
-		CreateControl("L85B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(6); }
-		CreateControl("L85B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(7); }
-		CreateControl("L86Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Heavy"); Style("TRANSPARENT"); }
-		CreateControl("L86B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(0); }
-		CreateControl("L86B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(1); }
-		CreateControl("L86B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(2); }
-		CreateControl("L86B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(3); }
-		CreateControl("L86B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(4); }
-		CreateControl("L86B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(5); }
-		CreateControl("L86B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(6); }
-		CreateControl("L86B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(7); }
-		CreateControl("L87Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Kill"); Style("TRANSPARENT"); }
-		CreateControl("L87B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(0); }
-		CreateControl("L87B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(1); }
-		CreateControl("L87B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(2); }
-		CreateControl("L87B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(3); }
-		CreateControl("L87B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(4); }
-		CreateControl("L87B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(5); }
-		CreateControl("L87B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(6); }
-		CreateControl("L87B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(7); }
-		CreateControl("L88Label", "STATIC") { Position(0, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Animation"); Style("TRANSPARENT"); }
-		CreateControl("L88B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.animate"); Value(0); }
-		CreateControl("L88B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.animate"); Value(1); }
-		CreateControl("L89Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Sounds"); Style("TRANSPARENT"); }
-		CreateControl("L89B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.sounds"); Value(0); }
-		CreateControl("L89B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.sounds"); Value(1); }
-		CreateControl("L90Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Volume %"); Style("TRANSPARENT"); }
-		CreateControl("L90Value", "STATIC") { Position(466, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.volume"); Style("TRANSPARENT"); }
-		CreateControl("L90Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.volume"); }
-		CreateControl("L91Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preview"); Style("TRANSPARENT"); }
-		CreateControl("L91B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(0); }
-		CreateControl("L91B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Normal"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(1); }
-		CreateControl("L91B2", "BUTTON") { ColorGroup("LISTBOX"); Position(632, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Heavy"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(2); }
-		CreateControl("L91B3", "BUTTON") { ColorGroup("LISTBOX"); Position(688, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Kill"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(3); }
-		CreateControl("L92Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Combat units"); Style("TRANSPARENT"); }
-		CreateControl("L92B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 52); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.combat"); Value(0); }
-		CreateControl("L92B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 52); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.combat"); Value(1); }
-		CreateControl("L93Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Service units"); Style("TRANSPARENT"); }
-		CreateControl("L93B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.service"); Value(0); }
-		CreateControl("L93B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.service"); Value(1); }
-		CreateControl("L94Label", "STATIC") { Position(370, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Pilots"); Style("TRANSPARENT"); }
-		CreateControl("L94B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.pilots"); Value(0); }
-		CreateControl("L94B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.pilots"); Value(1); }
-		CreateControl("L95Label", "STATIC") { Position(370, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Buildings"); Style("TRANSPARENT"); }
-		CreateControl("L95B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.buildings"); Value(0); }
-		CreateControl("L95B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.buildings"); Value(1); }
-		CreateControl("L96Label", "STATIC") { Position(370, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Extractors"); Style("TRANSPARENT"); }
-		CreateControl("L96B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.extractor"); Value(0); }
-		CreateControl("L96B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.extractor"); Value(1); }
-		CreateControl("L97Label", "STATIC") { Position(370, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Other targets"); Style("TRANSPARENT"); }
-		CreateControl("L97B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 132); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.other"); Value(0); }
-		CreateControl("L97B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 132); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.other"); Value(1); }
+		CreateControl("L93Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hitmarkers"); Style("TRANSPARENT"); }
+		CreateControl("L93B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.enabled"); Value(0); }
+		CreateControl("L93B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.enabled"); Value(1); }
+		CreateControl("L94Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Size %"); Style("TRANSPARENT"); }
+		CreateControl("L94Value", "STATIC") { Position(96, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.size"); Style("TRANSPARENT"); }
+		CreateControl("L94Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.size"); }
+		CreateControl("L95Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Gap px"); Style("TRANSPARENT"); }
+		CreateControl("L95Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.gap"); Style("TRANSPARENT"); }
+		CreateControl("L95Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.gap"); }
+		CreateControl("L96Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Thickness"); Style("TRANSPARENT"); }
+		CreateControl("L96B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(1); }
+		CreateControl("L96B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("2"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(2); }
+		CreateControl("L96B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(3); }
+		CreateControl("L96B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("4"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(4); }
+		CreateControl("L96B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("5"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(5); }
+		CreateControl("L96B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("6"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(6); }
+		CreateControl("L96B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("7"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(7); }
+		CreateControl("L96B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 52); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("8"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.stroke"); Value(8); }
+		CreateControl("L97Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Normal"); Style("TRANSPARENT"); }
+		CreateControl("L97B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(0); }
+		CreateControl("L97B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(1); }
+		CreateControl("L97B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(2); }
+		CreateControl("L97B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(3); }
+		CreateControl("L97B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(4); }
+		CreateControl("L97B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(5); }
+		CreateControl("L97B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(6); }
+		CreateControl("L97B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 68); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.normal"); Value(7); }
+		CreateControl("L98Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Heavy"); Style("TRANSPARENT"); }
+		CreateControl("L98B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(0); }
+		CreateControl("L98B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(1); }
+		CreateControl("L98B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(2); }
+		CreateControl("L98B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(3); }
+		CreateControl("L98B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(4); }
+		CreateControl("L98B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(5); }
+		CreateControl("L98B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(6); }
+		CreateControl("L98B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 84); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.heavy"); Value(7); }
+		CreateControl("L99Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Kill"); Style("TRANSPARENT"); }
+		CreateControl("L99B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Wht"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(0); }
+		CreateControl("L99B1", "BUTTON") { ColorGroup("LISTBOX"); Position(176, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Amb"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(1); }
+		CreateControl("L99B2", "BUTTON") { ColorGroup("LISTBOX"); Position(202, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(2); }
+		CreateControl("L99B3", "BUTTON") { ColorGroup("LISTBOX"); Position(228, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(3); }
+		CreateControl("L99B4", "BUTTON") { ColorGroup("LISTBOX"); Position(254, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grn"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(4); }
+		CreateControl("L99B5", "BUTTON") { ColorGroup("LISTBOX"); Position(280, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Purp"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(5); }
+		CreateControl("L99B6", "BUTTON") { ColorGroup("LISTBOX"); Position(306, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Pink"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(6); }
+		CreateControl("L99B7", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 100); Size(16, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Yel"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.colour.kill"); Value(7); }
+		CreateControl("L100Label", "STATIC") { Position(0, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Animation"); Style("TRANSPARENT"); }
+		CreateControl("L100B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.animate"); Value(0); }
+		CreateControl("L100B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.animate"); Value(1); }
+		CreateControl("L101Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Sounds"); Style("TRANSPARENT"); }
+		CreateControl("L101B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.sounds"); Value(0); }
+		CreateControl("L101B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.sounds"); Value(1); }
+		CreateControl("L102Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Volume %"); Style("TRANSPARENT"); }
+		CreateControl("L102Value", "STATIC") { Position(466, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.hit.volume"); Style("TRANSPARENT"); }
+		CreateControl("L102Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.volume"); }
+		CreateControl("L103Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preview"); Style("TRANSPARENT"); }
+		CreateControl("L103B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(0); }
+		CreateControl("L103B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Normal"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(1); }
+		CreateControl("L103B2", "BUTTON") { ColorGroup("LISTBOX"); Position(632, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Heavy"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(2); }
+		CreateControl("L103B3", "BUTTON") { ColorGroup("LISTBOX"); Position(688, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Kill"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.preview"); Value(3); }
+		CreateControl("L104Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Combat units"); Style("TRANSPARENT"); }
+		CreateControl("L104B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 52); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.combat"); Value(0); }
+		CreateControl("L104B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 52); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.combat"); Value(1); }
+		CreateControl("L105Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Service units"); Style("TRANSPARENT"); }
+		CreateControl("L105B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.service"); Value(0); }
+		CreateControl("L105B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.service"); Value(1); }
+		CreateControl("L106Label", "STATIC") { Position(370, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Pilots"); Style("TRANSPARENT"); }
+		CreateControl("L106B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.pilots"); Value(0); }
+		CreateControl("L106B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.pilots"); Value(1); }
+		CreateControl("L107Label", "STATIC") { Position(370, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Buildings"); Style("TRANSPARENT"); }
+		CreateControl("L107B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.buildings"); Value(0); }
+		CreateControl("L107B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.buildings"); Value(1); }
+		CreateControl("L108Label", "STATIC") { Position(370, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Extractors"); Style("TRANSPARENT"); }
+		CreateControl("L108B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.extractor"); Value(0); }
+		CreateControl("L108B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 116); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.extractor"); Value(1); }
+		CreateControl("L109Label", "STATIC") { Position(370, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Other targets"); Style("TRANSPARENT"); }
+		CreateControl("L109B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 132); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.other"); Value(0); }
+		CreateControl("L109B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 132); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.hit.targets.other"); Value(1); }
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The next mission takes these into your profile: an X around the reticle for damage you deal (a hit, over 40 % of the hull, a kill), off until you turn it on."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Size, gap, thickness and colours apply at once. The class is measured on the victim's hull; marks stay off in a network game (damage out of sight stays hidden)."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The same pages in play: Ctrl+. (or Esc > Play > Screen >> > Ctrl+. menu >>), with Preview buttons for the three marks."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs5"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs5"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.hit.enabled 0"); Cmd("vrv.prefs.menu.hit.size 100"); Cmd("vrv.prefs.menu.hit.gap 4"); Cmd("vrv.prefs.menu.hit.stroke 1"); Cmd("vrv.prefs.menu.hit.colour.normal 0"); Cmd("vrv.prefs.menu.hit.colour.heavy 1"); Cmd("vrv.prefs.menu.hit.colour.kill 2"); Cmd("vrv.prefs.menu.hit.animate 1"); Cmd("vrv.prefs.menu.hit.sounds 0"); Cmd("vrv.prefs.menu.hit.volume 70"); Cmd("vrv.prefs.menu.hit.preview 0"); Cmd("vrv.prefs.menu.hit.targets.combat 1"); Cmd("vrv.prefs.menu.hit.targets.service 1"); Cmd("vrv.prefs.menu.hit.targets.pilots 1"); Cmd("vrv.prefs.menu.hit.targets.buildings 1"); Cmd("vrv.prefs.menu.hit.targets.extractor 1"); Cmd("vrv.prefs.menu.hit.targets.other 1"); }
 	}
 }
@@ -1306,25 +1376,27 @@ CreateControl("VrvShellPrefs6", "WINDOW")
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Top looks straight down; 45deg is a diagonal view. Height, base FOV, zoom and their bounds are adjustable; editing selects Own."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Smoothing Off removes glide without losing your amounts. In play, the same sliders update the camera immediately and save on release."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("In play: Ctrl+. The next mission keeps these settings; base FOV / zoom stays within 10 to 140 degrees."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs6"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs6"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.sat.smooth 80"); Cmd("vrv.prefs.menu.sat.view 2"); Cmd("vrv.prefs.menu.sat.pitch 45"); Cmd("vrv.prefs.menu.sat.yaw 45"); Cmd("vrv.prefs.menu.sat.height 400"); Cmd("vrv.prefs.menu.sat.fov 60"); Cmd("vrv.prefs.menu.sat.zoom 100"); Cmd("vrv.prefs.menu.sat.orbitspd 100"); Cmd("vrv.prefs.menu.sat.smoothon 0"); Cmd("vrv.prefs.menu.sat.anglesmooth 80"); Cmd("vrv.prefs.menu.sat.minheight 50"); Cmd("vrv.prefs.menu.sat.maxheight 800"); Cmd("vrv.prefs.menu.sat.minzoom 50"); Cmd("vrv.prefs.menu.sat.maxzoom 400"); Cmd("vrv.prefs.menu.viewpick 0"); Cmd("vrv.prefs.menu.was.sat.pitch 45"); Cmd("vrv.prefs.menu.was.sat.yaw 45"); Cmd("vrv.prefs.menu.was.sat.height 400"); Cmd("vrv.prefs.menu.was.sat.fov 60"); Cmd("vrv.prefs.menu.was.sat.zoom 100"); Cmd("vrv.prefs.menu.was.sat.minheight 50"); Cmd("vrv.prefs.menu.was.sat.maxheight 800"); Cmd("vrv.prefs.menu.was.sat.minzoom 50"); Cmd("vrv.prefs.menu.was.sat.maxzoom 400"); }
 	}
 }
@@ -1343,106 +1415,108 @@ CreateControl("VrvShellPrefs7", "WINDOW")
 		Position(10, 20);
 		Size(740, 300);
 		Style("TRANSPARENT", "INERT");
-		CreateControl("L98Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Indicators"); Style("TRANSPARENT"); }
-		CreateControl("L98B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.icons"); Value(0); }
-		CreateControl("L98B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.icons"); Value(1); }
-		CreateControl("L99Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Size %"); Style("TRANSPARENT"); }
-		CreateControl("L99Value", "STATIC") { Position(96, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.size"); Style("TRANSPARENT"); }
-		CreateControl("L99Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.size"); }
-		CreateControl("L100Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Length %"); Style("TRANSPARENT"); }
-		CreateControl("L100Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.width"); Style("TRANSPARENT"); }
-		CreateControl("L100Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.width"); }
-		CreateControl("L101Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Thickness %"); Style("TRANSPARENT"); }
-		CreateControl("L101Value", "STATIC") { Position(96, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.height"); Style("TRANSPARENT"); }
-		CreateControl("L101Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.height"); }
-		CreateControl("L102Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Edge gap px"); Style("TRANSPARENT"); }
-		CreateControl("L102Value", "STATIC") { Position(96, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.gap"); Style("TRANSPARENT"); }
-		CreateControl("L102Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.gap"); }
-		CreateControl("L103Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Shift X px"); Style("TRANSPARENT"); }
-		CreateControl("L103Value", "STATIC") { Position(96, 82); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.shiftx"); Style("TRANSPARENT"); }
-		CreateControl("L103Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 83); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.shiftx"); }
-		CreateControl("L104Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Shift Y px"); Style("TRANSPARENT"); }
-		CreateControl("L104Value", "STATIC") { Position(96, 98); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.shifty"); Style("TRANSPARENT"); }
-		CreateControl("L104Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 99); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.shifty"); }
-		CreateControl("L105Label", "STATIC") { Position(0, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Icon alpha %"); Style("TRANSPARENT"); }
-		CreateControl("L105Value", "STATIC") { Position(96, 114); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitflash"); Style("TRANSPARENT"); }
-		CreateControl("L105Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 115); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitflash"); }
-		CreateControl("L106Label", "STATIC") { Position(0, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Icon time .1s"); Style("TRANSPARENT"); }
-		CreateControl("L106Value", "STATIC") { Position(96, 130); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hittime"); Style("TRANSPARENT"); }
-		CreateControl("L106Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 131); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hittime"); }
-		CreateControl("L107Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim arrows"); Style("TRANSPARENT"); }
-		CreateControl("L107B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aim"); Value(0); }
-		CreateControl("L107B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aim"); Value(1); }
-		CreateControl("L108Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow size %"); Style("TRANSPARENT"); }
-		CreateControl("L108Value", "STATIC") { Position(466, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimsize"); Style("TRANSPARENT"); }
-		CreateControl("L108Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimsize"); }
-		CreateControl("L109Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow length %"); Style("TRANSPARENT"); }
-		CreateControl("L109Value", "STATIC") { Position(466, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimlength"); Style("TRANSPARENT"); }
-		CreateControl("L109Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimlength"); }
-		CreateControl("L110Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow width %"); Style("TRANSPARENT"); }
-		CreateControl("L110Value", "STATIC") { Position(466, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimthick"); Style("TRANSPARENT"); }
-		CreateControl("L110Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimthick"); }
-		CreateControl("L111Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow radius px"); Style("TRANSPARENT"); }
-		CreateControl("L111Value", "STATIC") { Position(466, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimradius"); Style("TRANSPARENT"); }
-		CreateControl("L111Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimradius"); }
-		CreateControl("L112Label", "STATIC") { Position(370, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow shift X"); Style("TRANSPARENT"); }
-		CreateControl("L112Value", "STATIC") { Position(466, 82); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimshiftx"); Style("TRANSPARENT"); }
-		CreateControl("L112Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 83); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimshiftx"); }
-		CreateControl("L113Label", "STATIC") { Position(370, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow shift Y"); Style("TRANSPARENT"); }
-		CreateControl("L113Value", "STATIC") { Position(466, 98); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimshifty"); Style("TRANSPARENT"); }
-		CreateControl("L113Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 99); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimshifty"); }
-		CreateControl("L114Label", "STATIC") { Position(370, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow alpha %"); Style("TRANSPARENT"); }
-		CreateControl("L114Value", "STATIC") { Position(466, 114); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimalpha"); Style("TRANSPARENT"); }
-		CreateControl("L114Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 115); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimalpha"); }
-		CreateControl("L115Label", "STATIC") { Position(370, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow time .1s"); Style("TRANSPARENT"); }
-		CreateControl("L115Value", "STATIC") { Position(466, 130); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimtime"); Style("TRANSPARENT"); }
-		CreateControl("L115Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 131); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimtime"); }
-		CreateControl("L116Label", "STATIC") { Position(0, 162); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Fade mask"); Style("TRANSPARENT"); }
-		CreateControl("L116B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 164); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.mask"); Value(0); }
-		CreateControl("L116B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 164); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.mask"); Value(1); }
-		CreateControl("L117Label", "STATIC") { Position(0, 178); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mask alpha %"); Style("TRANSPARENT"); }
-		CreateControl("L117Value", "STATIC") { Position(96, 178); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.strength"); Style("TRANSPARENT"); }
-		CreateControl("L117Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 179); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.strength"); }
-		CreateControl("L118Label", "STATIC") { Position(0, 194); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Coverage %"); Style("TRANSPARENT"); }
-		CreateControl("L118Value", "STATIC") { Position(96, 194); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.coverage"); Style("TRANSPARENT"); }
-		CreateControl("L118Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 195); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.coverage"); }
-		CreateControl("L119Label", "STATIC") { Position(0, 210); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mask time .1s"); Style("TRANSPARENT"); }
-		CreateControl("L119Value", "STATIC") { Position(96, 210); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.duration"); Style("TRANSPARENT"); }
-		CreateControl("L119Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 211); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.duration"); }
-		CreateControl("L120Label", "STATIC") { Position(0, 226); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Fade curve %"); Style("TRANSPARENT"); }
-		CreateControl("L120Value", "STATIC") { Position(96, 226); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.softness"); Style("TRANSPARENT"); }
-		CreateControl("L120Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 227); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.softness"); }
-		CreateControl("L121Label", "STATIC") { Position(370, 162); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage red"); Style("TRANSPARENT"); }
-		CreateControl("L121Value", "STATIC") { Position(466, 162); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitred"); Style("TRANSPARENT"); }
-		CreateControl("L121Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 163); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitred"); }
-		CreateControl("L122Label", "STATIC") { Position(370, 178); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage green"); Style("TRANSPARENT"); }
-		CreateControl("L122Value", "STATIC") { Position(466, 178); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitgreen"); Style("TRANSPARENT"); }
-		CreateControl("L122Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 179); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitgreen"); }
-		CreateControl("L123Label", "STATIC") { Position(370, 194); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage blue"); Style("TRANSPARENT"); }
-		CreateControl("L123Value", "STATIC") { Position(466, 194); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitblue"); Style("TRANSPARENT"); }
-		CreateControl("L123Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 195); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitblue"); }
+		CreateControl("L110Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Indicators"); Style("TRANSPARENT"); }
+		CreateControl("L110B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.icons"); Value(0); }
+		CreateControl("L110B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.icons"); Value(1); }
+		CreateControl("L111Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Size %"); Style("TRANSPARENT"); }
+		CreateControl("L111Value", "STATIC") { Position(96, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.size"); Style("TRANSPARENT"); }
+		CreateControl("L111Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.size"); }
+		CreateControl("L112Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Length %"); Style("TRANSPARENT"); }
+		CreateControl("L112Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.width"); Style("TRANSPARENT"); }
+		CreateControl("L112Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.width"); }
+		CreateControl("L113Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Thickness %"); Style("TRANSPARENT"); }
+		CreateControl("L113Value", "STATIC") { Position(96, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.height"); Style("TRANSPARENT"); }
+		CreateControl("L113Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.height"); }
+		CreateControl("L114Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Edge gap px"); Style("TRANSPARENT"); }
+		CreateControl("L114Value", "STATIC") { Position(96, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.gap"); Style("TRANSPARENT"); }
+		CreateControl("L114Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.gap"); }
+		CreateControl("L115Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Shift X px"); Style("TRANSPARENT"); }
+		CreateControl("L115Value", "STATIC") { Position(96, 82); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.shiftx"); Style("TRANSPARENT"); }
+		CreateControl("L115Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 83); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.shiftx"); }
+		CreateControl("L116Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Shift Y px"); Style("TRANSPARENT"); }
+		CreateControl("L116Value", "STATIC") { Position(96, 98); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.shifty"); Style("TRANSPARENT"); }
+		CreateControl("L116Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 99); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.shifty"); }
+		CreateControl("L117Label", "STATIC") { Position(0, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Icon alpha %"); Style("TRANSPARENT"); }
+		CreateControl("L117Value", "STATIC") { Position(96, 114); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitflash"); Style("TRANSPARENT"); }
+		CreateControl("L117Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 115); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitflash"); }
+		CreateControl("L118Label", "STATIC") { Position(0, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Icon time .1s"); Style("TRANSPARENT"); }
+		CreateControl("L118Value", "STATIC") { Position(96, 130); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hittime"); Style("TRANSPARENT"); }
+		CreateControl("L118Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 131); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hittime"); }
+		CreateControl("L119Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim arrows"); Style("TRANSPARENT"); }
+		CreateControl("L119B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aim"); Value(0); }
+		CreateControl("L119B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aim"); Value(1); }
+		CreateControl("L120Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow size %"); Style("TRANSPARENT"); }
+		CreateControl("L120Value", "STATIC") { Position(466, 18); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimsize"); Style("TRANSPARENT"); }
+		CreateControl("L120Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimsize"); }
+		CreateControl("L121Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow length %"); Style("TRANSPARENT"); }
+		CreateControl("L121Value", "STATIC") { Position(466, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimlength"); Style("TRANSPARENT"); }
+		CreateControl("L121Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimlength"); }
+		CreateControl("L122Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow width %"); Style("TRANSPARENT"); }
+		CreateControl("L122Value", "STATIC") { Position(466, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimthick"); Style("TRANSPARENT"); }
+		CreateControl("L122Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimthick"); }
+		CreateControl("L123Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow radius px"); Style("TRANSPARENT"); }
+		CreateControl("L123Value", "STATIC") { Position(466, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimradius"); Style("TRANSPARENT"); }
+		CreateControl("L123Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimradius"); }
+		CreateControl("L124Label", "STATIC") { Position(370, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow shift X"); Style("TRANSPARENT"); }
+		CreateControl("L124Value", "STATIC") { Position(466, 82); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimshiftx"); Style("TRANSPARENT"); }
+		CreateControl("L124Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 83); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimshiftx"); }
+		CreateControl("L125Label", "STATIC") { Position(370, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow shift Y"); Style("TRANSPARENT"); }
+		CreateControl("L125Value", "STATIC") { Position(466, 98); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimshifty"); Style("TRANSPARENT"); }
+		CreateControl("L125Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 99); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimshifty"); }
+		CreateControl("L126Label", "STATIC") { Position(370, 114); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow alpha %"); Style("TRANSPARENT"); }
+		CreateControl("L126Value", "STATIC") { Position(466, 114); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimalpha"); Style("TRANSPARENT"); }
+		CreateControl("L126Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 115); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimalpha"); }
+		CreateControl("L127Label", "STATIC") { Position(370, 130); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Arrow time .1s"); Style("TRANSPARENT"); }
+		CreateControl("L127Value", "STATIC") { Position(466, 130); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.aimtime"); Style("TRANSPARENT"); }
+		CreateControl("L127Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 131); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.aimtime"); }
+		CreateControl("L128Label", "STATIC") { Position(0, 162); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Fade mask"); Style("TRANSPARENT"); }
+		CreateControl("L128B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 164); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.mask"); Value(0); }
+		CreateControl("L128B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 164); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.mask"); Value(1); }
+		CreateControl("L129Label", "STATIC") { Position(0, 178); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mask alpha %"); Style("TRANSPARENT"); }
+		CreateControl("L129Value", "STATIC") { Position(96, 178); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.strength"); Style("TRANSPARENT"); }
+		CreateControl("L129Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 179); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.strength"); }
+		CreateControl("L130Label", "STATIC") { Position(0, 194); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Coverage %"); Style("TRANSPARENT"); }
+		CreateControl("L130Value", "STATIC") { Position(96, 194); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.coverage"); Style("TRANSPARENT"); }
+		CreateControl("L130Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 195); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.coverage"); }
+		CreateControl("L131Label", "STATIC") { Position(0, 210); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mask time .1s"); Style("TRANSPARENT"); }
+		CreateControl("L131Value", "STATIC") { Position(96, 210); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.duration"); Style("TRANSPARENT"); }
+		CreateControl("L131Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 211); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.duration"); }
+		CreateControl("L132Label", "STATIC") { Position(0, 226); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Fade curve %"); Style("TRANSPARENT"); }
+		CreateControl("L132Value", "STATIC") { Position(96, 226); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.damage.softness"); Style("TRANSPARENT"); }
+		CreateControl("L132Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 227); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.damage.softness"); }
+		CreateControl("L133Label", "STATIC") { Position(370, 162); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage red"); Style("TRANSPARENT"); }
+		CreateControl("L133Value", "STATIC") { Position(466, 162); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitred"); Style("TRANSPARENT"); }
+		CreateControl("L133Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 163); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitred"); }
+		CreateControl("L134Label", "STATIC") { Position(370, 178); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage green"); Style("TRANSPARENT"); }
+		CreateControl("L134Value", "STATIC") { Position(466, 178); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitgreen"); Style("TRANSPARENT"); }
+		CreateControl("L134Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 179); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitgreen"); }
+		CreateControl("L135Label", "STATIC") { Position(370, 194); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Damage blue"); Style("TRANSPARENT"); }
+		CreateControl("L135Value", "STATIC") { Position(466, 194); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.vrv.view.hitblue"); Style("TRANSPARENT"); }
+		CreateControl("L135Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 195); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.vrv.view.hitblue"); }
 		CreateControl("Note0", "STATIC") { Position(0, 246); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("These are incoming damage cues, separate from outgoing hitmarkers: edge icons, reticle arrows and a fade mask. Changes are saved for the next mission."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 258); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Mask alpha, coverage, fade curve and time control the red wash; edge icons and reticle arrows have separate size, shift, opacity and time."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 270); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("All three layers switch off independently. Colour is shared; the arrows follow the real reticle. In play: Ctrl+. > Damage."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs7"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 292); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs7"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 292); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.damage.icons 1"); Cmd("vrv.prefs.menu.damage.size 100"); Cmd("vrv.prefs.menu.damage.width 100"); Cmd("vrv.prefs.menu.damage.height 100"); Cmd("vrv.prefs.menu.damage.gap 8"); Cmd("vrv.prefs.menu.damage.shiftx 0"); Cmd("vrv.prefs.menu.damage.shifty 0"); Cmd("vrv.prefs.menu.vrv.view.hitflash 70"); Cmd("vrv.prefs.menu.vrv.view.hittime 6"); Cmd("vrv.prefs.menu.damage.aim 1"); Cmd("vrv.prefs.menu.damage.aimsize 100"); Cmd("vrv.prefs.menu.damage.aimlength 100"); Cmd("vrv.prefs.menu.damage.aimthick 100"); Cmd("vrv.prefs.menu.damage.aimradius 48"); Cmd("vrv.prefs.menu.damage.aimshiftx 0"); Cmd("vrv.prefs.menu.damage.aimshifty 0"); Cmd("vrv.prefs.menu.damage.aimalpha 80"); Cmd("vrv.prefs.menu.damage.aimtime 6"); Cmd("vrv.prefs.menu.damage.mask 1"); Cmd("vrv.prefs.menu.damage.strength 30"); Cmd("vrv.prefs.menu.damage.coverage 25"); Cmd("vrv.prefs.menu.damage.duration 6"); Cmd("vrv.prefs.menu.damage.softness 100"); Cmd("vrv.prefs.menu.vrv.view.hitred 255"); Cmd("vrv.prefs.menu.vrv.view.hitgreen 0"); Cmd("vrv.prefs.menu.vrv.view.hitblue 0"); }
 	}
 }
@@ -1461,78 +1535,158 @@ CreateControl("VrvShellPrefs8", "WINDOW")
 		Position(10, 20);
 		Size(740, 300);
 		Style("TRANSPARENT", "INERT");
-		CreateControl("L124Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preset"); Style("TRANSPARENT"); }
-		CreateControl("L124B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(0); }
-		CreateControl("L124B1", "BUTTON") { ColorGroup("LISTBOX"); Position(181, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grey"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(1); }
-		CreateControl("L124B2", "BUTTON") { ColorGroup("LISTBOX"); Position(212, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("BZ1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(2); }
-		CreateControl("L124B3", "BUTTON") { ColorGroup("LISTBOX"); Position(243, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Gold"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(3); }
-		CreateControl("L124B4", "BUTTON") { ColorGroup("LISTBOX"); Position(274, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(4); }
-		CreateControl("L124B5", "BUTTON") { ColorGroup("LISTBOX"); Position(305, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(5); }
-		CreateControl("L124B6", "BUTTON") { ColorGroup("LISTBOX"); Position(336, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ice"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(6); }
-		CreateControl("L125Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mode"); Style("TRANSPARENT"); }
-		CreateControl("L125B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(0); }
-		CreateControl("L125B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Hue"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(1); }
-		CreateControl("L125B2", "BUTTON") { ColorGroup("LISTBOX"); Position(262, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Colorize"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(2); }
-		CreateControl("L126Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hue"); Style("TRANSPARENT"); }
-		CreateControl("L126Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.hue"); Style("TRANSPARENT"); }
-		CreateControl("L126Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.hue"); }
-		CreateControl("L127Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Saturation %"); Style("TRANSPARENT"); }
-		CreateControl("L127Value", "STATIC") { Position(96, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.sat"); Style("TRANSPARENT"); }
-		CreateControl("L127Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.sat"); }
-		CreateControl("L128Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Light %"); Style("TRANSPARENT"); }
-		CreateControl("L128Value", "STATIC") { Position(96, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.light"); Style("TRANSPARENT"); }
-		CreateControl("L128Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.light"); }
-		CreateControl("L129Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Grid density"); Style("TRANSPARENT"); }
-		CreateControl("L129B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sparse"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(0); }
-		CreateControl("L129B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(1); }
-		CreateControl("L129B2", "BUTTON") { ColorGroup("LISTBOX"); Position(262, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Dense"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(2); }
-		CreateControl("L130Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Airborne line"); Style("TRANSPARENT"); }
-		CreateControl("L130B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.air.line"); Value(0); }
-		CreateControl("L130B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.air.line"); Value(1); }
-		CreateControl("L131Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preset"); Style("TRANSPARENT"); }
-		CreateControl("L131B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(0); }
-		CreateControl("L131B1", "BUTTON") { ColorGroup("LISTBOX"); Position(551, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grey"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(1); }
-		CreateControl("L131B2", "BUTTON") { ColorGroup("LISTBOX"); Position(582, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("BZ1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(2); }
-		CreateControl("L131B3", "BUTTON") { ColorGroup("LISTBOX"); Position(613, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Gold"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(3); }
-		CreateControl("L131B4", "BUTTON") { ColorGroup("LISTBOX"); Position(644, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(4); }
-		CreateControl("L131B5", "BUTTON") { ColorGroup("LISTBOX"); Position(675, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(5); }
-		CreateControl("L131B6", "BUTTON") { ColorGroup("LISTBOX"); Position(706, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ice"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(6); }
-		CreateControl("L132Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mode"); Style("TRANSPARENT"); }
-		CreateControl("L132B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(0); }
-		CreateControl("L132B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Hue"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(1); }
-		CreateControl("L132B2", "BUTTON") { ColorGroup("LISTBOX"); Position(632, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Colorize"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(2); }
-		CreateControl("L133Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hue"); Style("TRANSPARENT"); }
-		CreateControl("L133Value", "STATIC") { Position(466, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.hue"); Style("TRANSPARENT"); }
-		CreateControl("L133Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.hue"); }
-		CreateControl("L134Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Saturation %"); Style("TRANSPARENT"); }
-		CreateControl("L134Value", "STATIC") { Position(466, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.sat"); Style("TRANSPARENT"); }
-		CreateControl("L134Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.sat"); }
-		CreateControl("L135Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Light %"); Style("TRANSPARENT"); }
-		CreateControl("L135Value", "STATIC") { Position(466, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.light"); Style("TRANSPARENT"); }
-		CreateControl("L135Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.light"); }
+		CreateControl("L136Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preset"); Style("TRANSPARENT"); }
+		CreateControl("L136B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(0); }
+		CreateControl("L136B1", "BUTTON") { ColorGroup("LISTBOX"); Position(181, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grey"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(1); }
+		CreateControl("L136B2", "BUTTON") { ColorGroup("LISTBOX"); Position(212, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("BZ1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(2); }
+		CreateControl("L136B3", "BUTTON") { ColorGroup("LISTBOX"); Position(243, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Gold"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(3); }
+		CreateControl("L136B4", "BUTTON") { ColorGroup("LISTBOX"); Position(274, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(4); }
+		CreateControl("L136B5", "BUTTON") { ColorGroup("LISTBOX"); Position(305, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(5); }
+		CreateControl("L136B6", "BUTTON") { ColorGroup("LISTBOX"); Position(336, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ice"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.style"); Value(6); }
+		CreateControl("L137Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mode"); Style("TRANSPARENT"); }
+		CreateControl("L137B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(0); }
+		CreateControl("L137B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Hue"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(1); }
+		CreateControl("L137B2", "BUTTON") { ColorGroup("LISTBOX"); Position(262, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Colorize"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.mode"); Value(2); }
+		CreateControl("L138Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hue"); Style("TRANSPARENT"); }
+		CreateControl("L138Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.hue"); Style("TRANSPARENT"); }
+		CreateControl("L138Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.hue"); }
+		CreateControl("L139Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Saturation %"); Style("TRANSPARENT"); }
+		CreateControl("L139Value", "STATIC") { Position(96, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.sat"); Style("TRANSPARENT"); }
+		CreateControl("L139Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.sat"); }
+		CreateControl("L140Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Light %"); Style("TRANSPARENT"); }
+		CreateControl("L140Value", "STATIC") { Position(96, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.lines.light"); Style("TRANSPARENT"); }
+		CreateControl("L140Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.lines.light"); }
+		CreateControl("L141Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Grid density"); Style("TRANSPARENT"); }
+		CreateControl("L141B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sparse"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(0); }
+		CreateControl("L141B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(1); }
+		CreateControl("L141B2", "BUTTON") { ColorGroup("LISTBOX"); Position(262, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Dense"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.grid.density"); Value(2); }
+		CreateControl("L142Label", "STATIC") { Position(0, 98); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Airborne line"); Style("TRANSPARENT"); }
+		CreateControl("L142B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.air.line"); Value(0); }
+		CreateControl("L142B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 100); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.air.line"); Value(1); }
+		CreateControl("L143Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Preset"); Style("TRANSPARENT"); }
+		CreateControl("L143B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Std"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(0); }
+		CreateControl("L143B1", "BUTTON") { ColorGroup("LISTBOX"); Position(551, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Grey"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(1); }
+		CreateControl("L143B2", "BUTTON") { ColorGroup("LISTBOX"); Position(582, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("BZ1"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(2); }
+		CreateControl("L143B3", "BUTTON") { ColorGroup("LISTBOX"); Position(613, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Gold"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(3); }
+		CreateControl("L143B4", "BUTTON") { ColorGroup("LISTBOX"); Position(644, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Red"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(4); }
+		CreateControl("L143B5", "BUTTON") { ColorGroup("LISTBOX"); Position(675, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cyan"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(5); }
+		CreateControl("L143B6", "BUTTON") { ColorGroup("LISTBOX"); Position(706, 4); Size(21, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ice"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.style"); Value(6); }
+		CreateControl("L144Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Mode"); Style("TRANSPARENT"); }
+		CreateControl("L144B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(0); }
+		CreateControl("L144B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Hue"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(1); }
+		CreateControl("L144B2", "BUTTON") { ColorGroup("LISTBOX"); Position(632, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Colorize"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.mode"); Value(2); }
+		CreateControl("L145Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Hue"); Style("TRANSPARENT"); }
+		CreateControl("L145Value", "STATIC") { Position(466, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.hue"); Style("TRANSPARENT"); }
+		CreateControl("L145Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.hue"); }
+		CreateControl("L146Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Saturation %"); Style("TRANSPARENT"); }
+		CreateControl("L146Value", "STATIC") { Position(466, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.sat"); Style("TRANSPARENT"); }
+		CreateControl("L146Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.sat"); }
+		CreateControl("L147Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Light %"); Style("TRANSPARENT"); }
+		CreateControl("L147Value", "STATIC") { Position(466, 66); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.radar.sprite.light"); Style("TRANSPARENT"); }
+		CreateControl("L147Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 67); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.radar.sprite.light"); }
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Left: radar lines. Right: full sprite and background. Each has a separate preset, Hue / Colorize, saturation and light."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("The next mission saves these settings: lines apply then; the full sprite and background need a game restart after that mission."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("In play: Ctrl+. > HUD colours > Radar colours >>, with live sliders and previews. Team blips keep their own colours."); Style("TRANSPARENT"); }
-		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs8"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
-		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
 		OnEvent("T1") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
-		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(146, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
 		OnEvent("T2") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
-		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(208, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
 		OnEvent("T3") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
-		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(270, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
 		OnEvent("T4") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
-		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(332, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
 		OnEvent("T5") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
-		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(394, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
 		OnEvent("T6") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
-		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(456, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
 		OnEvent("T7") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
-		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(518, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
 		OnEvent("T8") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
-		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(47, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset page"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs8"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
 		OnEvent("Reset") { Cmd("vrv.prefs.menu.radar.lines.style 0"); Cmd("vrv.prefs.menu.radar.lines.mode 0"); Cmd("vrv.prefs.menu.radar.lines.hue 0"); Cmd("vrv.prefs.menu.radar.lines.sat 100"); Cmd("vrv.prefs.menu.radar.lines.light 100"); Cmd("vrv.prefs.menu.radar.grid.density 1"); Cmd("vrv.prefs.menu.radar.air.line 1"); Cmd("vrv.prefs.menu.radar.sprite.style 0"); Cmd("vrv.prefs.menu.radar.sprite.mode 0"); Cmd("vrv.prefs.menu.radar.sprite.hue 0"); Cmd("vrv.prefs.menu.radar.sprite.sat 100"); Cmd("vrv.prefs.menu.radar.sprite.light 100"); }
+	}
+}
+CreateControl("VrvShellPrefs9", "WINDOW")
+{
+	Geometry("HCENTRE", "VCENTRE");
+	Position(0, 0);
+	Size(760, 345);
+	BorderSize(10);
+	BevelSize(0);
+	Style("OUTLINE", "INERT");
+	Title("VRV settings: third-person views (in play: Ctrl+.)");
+	TitleFont("MEDIUM");
+	CreateControl("Page", "WINDOW")
+	{
+		Position(10, 20);
+		Size(740, 300);
+		Style("TRANSPARENT", "INERT");
+		CreateControl("L81Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("View bobble"); Style("TRANSPARENT"); }
+		CreateControl("L81B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.bobble"); Value(0); }
+		CreateControl("L81B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.bobble"); Value(1); }
+		CreateControl("L82Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("BZ1 aim"); Style("TRANSPARENT"); }
+		CreateControl("L82B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(0); }
+		CreateControl("L82B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(1); }
+		CreateControl("L83Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim dist m"); Style("TRANSPARENT"); }
+		CreateControl("L83Value", "STATIC") { Position(96, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.third.f2.distance"); Style("TRANSPARENT"); }
+		CreateControl("L83Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.distance"); }
+		CreateControl("L84Label", "STATIC") { Position(0, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Laser hue"); Style("TRANSPARENT"); }
+		CreateControl("L84Value", "STATIC") { Position(96, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.third.f2.hue"); Style("TRANSPARENT"); }
+		CreateControl("L84Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(149, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.hue"); }
+		CreateControl("L85Label", "STATIC") { Position(0, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Y aim unlock"); Style("TRANSPARENT"); }
+		CreateControl("L85B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.yunlock"); Value(0); }
+		CreateControl("L85B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.yunlock"); Value(1); }
+		CreateControl("L86Label", "STATIC") { Position(0, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Rigid camera"); Style("TRANSPARENT"); }
+		CreateControl("L86B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.rigid"); Value(0); }
+		CreateControl("L86B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.rigid"); Value(1); }
+		CreateControl("L87Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("View bobble"); Style("TRANSPARENT"); }
+		CreateControl("L87B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.bobble"); Value(0); }
+		CreateControl("L87B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.bobble"); Value(1); }
+		CreateControl("L88Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("BZ1 aim"); Style("TRANSPARENT"); }
+		CreateControl("L88B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(0); }
+		CreateControl("L88B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(1); }
+		CreateControl("L89Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim dist m"); Style("TRANSPARENT"); }
+		CreateControl("L89Value", "STATIC") { Position(466, 34); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.third.f3.distance"); Style("TRANSPARENT"); }
+		CreateControl("L89Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 35); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.distance"); }
+		CreateControl("L90Label", "STATIC") { Position(370, 50); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Laser hue"); Style("TRANSPARENT"); }
+		CreateControl("L90Value", "STATIC") { Position(466, 50); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.third.f3.hue"); Style("TRANSPARENT"); }
+		CreateControl("L90Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 51); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.hue"); }
+		CreateControl("L91Label", "STATIC") { Position(370, 66); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Y aim unlock"); Style("TRANSPARENT"); }
+		CreateControl("L91B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.yunlock"); Value(0); }
+		CreateControl("L91B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 68); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.yunlock"); Value(1); }
+		CreateControl("L92Label", "STATIC") { Position(370, 82); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Rigid camera"); Style("TRANSPARENT"); }
+		CreateControl("L92B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.rigid"); Value(0); }
+		CreateControl("L92B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 84); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.rigid"); Value(1); }
+		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Left: Shift+F2. Right: Shift+F3. Each view saves bobble, surface aim, miss distance, hue, Y aim unlock and rigid camera."); Style("TRANSPARENT"); }
+		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Y aim unlock permits vertical native aim. Rigid camera follows craft pitch, yaw and roll from behind. Both default Off."); Style("TRANSPARENT"); }
+		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Actual surface hits keep their true position. Saved for the next mission. In play: Ctrl+. > 3rd person."); Style("TRANSPARENT"); }
+		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
+		OnEvent("Back") { FadeOut("|VrvShellPrefs9"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
+		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(84, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }
+		OnEvent("T1") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 1"); FadeIn("|VrvShellPrefs1"); }
+		CreateControl("T2", "BUTTON") { ColorGroup("LISTBOX"); Position(140, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Teams"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(2); NotifyParent("Button::Select", "T2"); }
+		OnEvent("T2") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 2"); FadeIn("|VrvShellPrefs2"); }
+		CreateControl("T3", "BUTTON") { ColorGroup("LISTBOX"); Position(196, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Start"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(3); NotifyParent("Button::Select", "T3"); }
+		OnEvent("T3") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 3"); FadeIn("|VrvShellPrefs3"); }
+		CreateControl("T4", "BUTTON") { ColorGroup("LISTBOX"); Position(252, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Sat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(4); NotifyParent("Button::Select", "T4"); }
+		OnEvent("T4") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 4"); FadeIn("|VrvShellPrefs4"); }
+		CreateControl("T5", "BUTTON") { ColorGroup("LISTBOX"); Position(308, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Combat"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(5); NotifyParent("Button::Select", "T5"); }
+		OnEvent("T5") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 5"); FadeIn("|VrvShellPrefs5"); }
+		CreateControl("T6", "BUTTON") { ColorGroup("LISTBOX"); Position(364, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Camera"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(6); NotifyParent("Button::Select", "T6"); }
+		OnEvent("T6") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 6"); FadeIn("|VrvShellPrefs6"); }
+		CreateControl("T7", "BUTTON") { ColorGroup("LISTBOX"); Position(420, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Damage"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(7); NotifyParent("Button::Select", "T7"); }
+		OnEvent("T7") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 7"); FadeIn("|VrvShellPrefs7"); }
+		CreateControl("T8", "BUTTON") { ColorGroup("LISTBOX"); Position(476, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Radar"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(8); NotifyParent("Button::Select", "T8"); }
+		OnEvent("T8") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 8"); FadeIn("|VrvShellPrefs8"); }
+		CreateControl("T9", "BUTTON") { ColorGroup("LISTBOX"); Position(532, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("3rd"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(9); NotifyParent("Button::Select", "T9"); }
+		OnEvent("T9") { FadeOut("|VrvShellPrefs9"); Cmd("vrv.prefs.menu.page 9"); FadeIn("|VrvShellPrefs9"); }
+		CreateControl("Reset", "BUTTON") { ColorGroup("LISTBOX"); Position(594, 272); Size(41, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Reset"); Cursor("Highlight"); NotifyParent("Button::Press", "Reset"); }
+		OnEvent("Reset") { Cmd("vrv.prefs.menu.third.f2.bobble 0"); Cmd("vrv.prefs.menu.third.f2.aim 1"); Cmd("vrv.prefs.menu.third.f2.distance 150"); Cmd("vrv.prefs.menu.third.f2.hue 120"); Cmd("vrv.prefs.menu.third.f2.yunlock 0"); Cmd("vrv.prefs.menu.third.f2.rigid 0"); Cmd("vrv.prefs.menu.third.f3.bobble 0"); Cmd("vrv.prefs.menu.third.f3.aim 1"); Cmd("vrv.prefs.menu.third.f3.distance 150"); Cmd("vrv.prefs.menu.third.f3.hue 120"); Cmd("vrv.prefs.menu.third.f3.yunlock 0"); Cmd("vrv.prefs.menu.third.f3.rigid 0"); }
 	}
 }
 Cmd("iface.deactivate VrvShellPrefs1");
@@ -1543,3 +1697,4 @@ Cmd("iface.deactivate VrvShellPrefs5");
 Cmd("iface.deactivate VrvShellPrefs6");
 Cmd("iface.deactivate VrvShellPrefs7");
 Cmd("iface.deactivate VrvShellPrefs8");
+Cmd("iface.deactivate VrvShellPrefs9");

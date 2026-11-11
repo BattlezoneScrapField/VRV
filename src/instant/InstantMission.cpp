@@ -913,6 +913,16 @@ void instantMission::PostPickupPowerup(const int curWorld, Handle me, Handle pow
 		vrv::chillzone::RemapWeapons(me);
 }
 
+// The game moves a craft a pilot of a human team gets into to that team's
+// first empty group; UnitOrders puts it back at its next look (T-785).
+// World 0 only (lockstep), and the entry is always allowed.
+PreGetInReturnCodes instantMission::PreGetIn(const int curWorld, Handle pilotHandle, Handle emptyCraftHandle)
+{
+	if(curWorld == 0)
+		m_Cpu.NoteBoarding(pilotHandle, emptyCraftHandle);
+	return PREGETIN_ALLOW;
+}
+
 void instantMission::DoGenericStrategy()
 {
 	m_TimeCount++;

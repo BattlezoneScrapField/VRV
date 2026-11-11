@@ -107,15 +107,34 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 148, "148 lines include both third-person aim-unlock and rigid-camera switches");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 197, "197 settings include separate Bulletholes and hit-number pages");
+    Check(kPAGES==12 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
+    Check(kLINES[LineOf("holes.life")].game==600 && kLINES[LineOf("holes.fade")].game==600 &&
+        kLINES[LineOf("holes.limit")].game==262144 && kLINES[LineOf("holes.limit")].high==1048576,"ten-minute holes have large storage and a separate draw budget");
+    for(const auto& line:kLINES)if(IsCombatVisual(line))Check(IsVrvLive(line) && line.target==kLIVE &&
+        line.page==(!strncmp(line.key,"numbers.",8)?11:10),"combat visual rows route to their own live presentation pages");
 	for(int view=0;view<2;++view) {
 		const std::string prefix=view?"third.f3.":"third.f2.";
 		for(const char* suffix:{"yunlock","rigid"}) {
 			const int setting=LineOf((prefix+suffix).c_str());
 			Check(setting>=0 && kLINES[setting].kind==kSWITCH && kLINES[setting].page==9 &&
-				kLINES[setting].column==view && kLINES[setting].row==(!strcmp(suffix,"yunlock")?4:5) &&
+				kLINES[setting].column==view && kLINES[setting].row==(!strcmp(suffix,"yunlock")?7:8) &&
 				kLINES[setting].game==0 && IsVrvLive(kLINES[setting]),"each third-person view offers independent live default-off aim and camera switches");
 		}
+	}
+	for(int view=0;view<2;++view) {
+		const std::string prefix=view?"third.f3.":"third.f2.";
+		const struct {const char* suffix;Kind kind;int row;float low,high,game;bool slider;} rows[]={
+			{"laser",kSWITCH,2,0,1,0,false},{"single",kSWITCH,3,0,1,1,false},{"size",kNUMBER,6,25,400,100,true},
+			{"pitch",kNUMBER,9,0,100,30,false},{"roll",kNUMBER,10,0,100,0,false},{"smooth",kNUMBER,11,0,95,0,false},{"lift",kNUMBER,12,0,20,0,false}};
+		for(const auto& row:rows) {
+			const int setting=LineOf((prefix+row.suffix).c_str());
+			Check(setting>=0 && kLINES[setting].kind==row.kind && kLINES[setting].page==9 && kLINES[setting].column==view &&
+				kLINES[setting].row==row.row && kLINES[setting].low==row.low && kLINES[setting].high==row.high && kLINES[setting].game==row.game &&
+				HasLiveSlider(kLINES[setting])==row.slider && IsVrvLive(kLINES[setting]),"each third-person view has its own T-811 row with the agreed range and default");
+		}
+		for(int i=0;i<kLINE_COUNT;++i) if(kLINES[i].page==9 && kLINES[i].column==view)
+			Check(LineY(kLINES[i])+(HasLiveSlider(kLINES[i])?30:kBUTTON_H)<vrv::hudtune::kHELP_Y,"every third-person row and slider ends above the help lines");
 	}
 	{
 		Values radar;uint8_t red,green,blue;

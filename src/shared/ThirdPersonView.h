@@ -5,7 +5,8 @@
 #include <string>
 
 namespace vrv { namespace thirdperson {
-struct Settings {int bobble=0,bz1=1,distance=150,hue=120,yUnlock=0,rigid=0;};
+// bobble stays first: the native blend stubs read it at offset 0.
+struct Settings {int bobble=0,bz1=1,distance=150,hue=120,yUnlock=0,rigid=0,laser=0,single=1,size=100,pitch=30,roll=0,smooth=0,lift=0;};
 inline Settings views[2];
 inline void SetValues(const std::map<std::string,float>& values) {
     for(int view=0;view<2;++view) {
@@ -17,11 +18,21 @@ inline void SetValues(const std::map<std::string,float>& values) {
         };
         next.bobble=get("bobble",0,0,1);next.bz1=get("aim",1,0,1);
         next.distance=get("distance",150,10,1000);next.hue=get("hue",120,0,359);
-        next.yUnlock=get("yunlock",0,0,1);next.rigid=get("rigid",0,0,1);views[view]=next;
+        next.yUnlock=get("yunlock",0,0,1);next.rigid=get("rigid",0,0,1);
+        next.laser=get("laser",0,0,1);next.single=get("single",1,0,1);next.size=get("size",100,25,400);
+        next.pitch=get("pitch",30,0,100);next.roll=get("roll",0,0,100);next.smooth=get("smooth",0,0,95);
+        next.lift=get("lift",0,0,20);views[view]=next;
     }
 }
 inline int Index(int mode){return mode==1?0:mode==2?1:-1;}
 inline float Blend(int view,float native){return view>=0 && view<2 && !views[view].bobble?1.f:native;}
+// The ring stands a little toward the eye: a target's drawn mesh can bulge
+// past the collision surface the ray hits and swallowed the ring (T-811).
+// Moving along the eye ray keeps its screen place; the radius follows.
+inline float Pull(float distance){return (std::min)(1.5f+distance*.04f,distance*.5f);}
+inline float RingRadius(float eyeDistance,int size) {
+    return (std::clamp)(eyeDistance*.012f*static_cast<float>((std::clamp)(size,25,400))/100.f,.05f,40.f);
+}
 inline bool BuildSurface(marker::Point hit,marker::Point normal,marker::Point camera,const Settings& settings,float u,float v,marker::Mesh& mesh,marker::Point* visibleCenter=nullptr) {
     mesh.vertexCount=mesh.indexCount=0;
     const auto finite=[](marker::Point p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
@@ -38,7 +49,9 @@ inline bool BuildSurface(marker::Point hit,marker::Point normal,marker::Point ca
     const float rightLength=std::sqrt(right.x*right.x+right.y*right.y+right.z*right.z);
     right={right.x/rightLength,right.y/rightLength,right.z/rightLength};
     const marker::Point up{normal.y*right.z-normal.z*right.y,normal.z*right.x-normal.x*right.z,normal.x*right.y-normal.y*right.x};
-    const float radius=(std::clamp)(distance*.006f,.12f,20.f),thickness=radius*.12f;
+    const float pull=Pull(distance);
+    const marker::Point base{hit.x+toCamera.x/distance*pull,hit.y+toCamera.y/distance*pull,hit.z+toCamera.z/distance*pull};
+    const float radius=RingRadius(distance-pull,settings.size),thickness=radius*.12f;
     const float hue=static_cast<float>((std::clamp)(settings.hue,0,359))/60.f,f=hue-std::floor(hue);
     float color[3]={};
     switch(static_cast<int>(hue)%6) {
@@ -51,7 +64,7 @@ inline bool BuildSurface(marker::Point hit,marker::Point normal,marker::Point ca
     for(int layer=0;layer<3;++layer) {
         const float lift=.04f+layer*.01f,width=thickness*(3-layer);
         const float red=layer==2?color[0]:static_cast<float>(layer),green=layer==2?color[1]:static_cast<float>(layer),blue=layer==2?color[2]:static_cast<float>(layer);
-        const marker::Point center{hit.x+normal.x*lift,hit.y+normal.y*lift,hit.z+normal.z*lift};
+        const marker::Point center{base.x+normal.x*lift,base.y+normal.y*lift,base.z+normal.z*lift};
         const auto point=[&](float x,float y){return marker::Point{center.x+right.x*x+up.x*y,center.y+right.y*x+up.y*y,center.z+right.z*x+up.z*y};};
         const auto quad=[&](marker::Point a,marker::Point b,marker::Point c,marker::Point d) {
             const int base=mesh.vertexCount;

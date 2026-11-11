@@ -143,6 +143,9 @@ static const float kUNSTICK_DISTANCE = 15.0f;
 // The plan's own start takes 7.5-10.5 s (Scion game 10.11.2026), so the
 // restart does not cut a group that is still forming up.
 static const float kSTALL_SPEED = 2.0f;
+// A craft stood that long and turning faster than this (rad/s, ~57 deg/s) is
+// logged as turning in place (T-741).
+static const float kSPIN_OMEGA = 1.0f;
 static const float kSTALL_REACH = 160.0f;
 static const int kSTALL_RESTART_SECONDS = 15;
 // A lost commander is replaced (with its lieutenants) after this long.
@@ -2690,6 +2693,25 @@ void AiDispatch::Unstick(int u, int TPS)
 	if((m_TurnCounter - m_LeaderAnchorTurn[u]) < kUNSTICK_SECONDS * TPS)
 		return;
 	const int command = GetCurrentCommand(h);
+	// T-741: the owner saw an enemy scout turn in place, and which order drove
+	// it is not known. A craft that has stood here this long and turns is
+	// written down with its order and whether the tactics run it. Log only.
+	const Vector omega = GetOmega(h);
+	if(fabsf(omega.y) > kSPIN_OMEGA)
+	{
+		static int spins = 0;
+		if(spins < 64)
+		{
+			++spins;
+			const Vector where = GetCurrentCommandWhere(h);
+			const float wx = where.x - pos.x, wz = where.z - pos.z;
+			char odf[64] = "";
+			GetObjInfo(h, Get_CFG, odf);
+			VrvLog("Turns in place: team %d unit %d %s within %.0f m for %d s, turning %.0f deg/s; command %d, who %d, where %.0f m off%s",
+				m_UnitTeam[u], h, odf, kUNSTICK_DISTANCE, (TPS > 0) ? (m_TurnCounter - m_LeaderAnchorTurn[u]) / TPS : 0,
+				omega.y * 57.29578f, command, GetCurrentWho(h), sqrtf(wx * wx + wz * wz), OwnedElsewhere(h) ? ", run by the tactics" : "");
+		}
+	}
 	const bool moving = (command != CMD_NONE) && (command != CMD_STOP) && (command != CMD_DEPLOY) && (command != CMD_UNDEPLOY) &&
 		(command != CMD_BUILD);
 	// Waiting or fighting where it stands on driveable ground is no trouble,

@@ -27,14 +27,17 @@ static bool IsDeployed(Handle) {return deployed;}
 static bool IsNetworkOn() {return true;}
 namespace vrv {namespace aijet {
 inline JetBoost::Rules localRules=JetBoost::DefaultRules();inline bool localEnabled=true;
-inline bool Eligible(Handle) {return true;}
-inline bool Control(Handle,std::uintptr_t,JetBoost::State,const JetBoost::Rules&,bool,int) {return false;}
+inline int eligibleCalls=0;
+inline bool requestJet=false;
+inline bool Eligible(Handle) {++eligibleCalls;return true;}
+inline bool Control(Handle,std::uintptr_t,JetBoost::State,const JetBoost::Rules&,bool enabled,int) {return enabled && requestJet;}
 }}
 [[maybe_unused]] static VehicleControls GetControls(Handle) {return fixtureControls;}
 [[maybe_unused]] static bool HasSpecialWeapon(Handle) {return realSpecial;}
 static int fixtureWorld=0;
 static int GetCurWorld() {return fixtureWorld;}
 static void VrvLog(const char*,...) {}
+[[maybe_unused]] static void NativePilotRetreatForImage(Handle,unsigned char*,unsigned char*) {}
 #include "native_input.inc"
 static int nativeFires=0,dispatchCallbacks=0;
 static bool fixtureJet=false;
@@ -391,8 +394,36 @@ int main()
     Check(impulses==before,"AI receives no player-key thrust");fixturePlayer=true;
     alive=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);alive=true;
     hoverCraft=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);hoverCraft=true;
-    deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);deployed=false;
-    Check(impulses==before,"dead, unsupported non-hover and deployed actors cannot burn");
+    const int eligibleBefore=vrv::aijet::eligibleCalls;
+    deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(vrv::aijet::eligibleCalls==eligibleBefore,"the player's morphed craft never reaches the Jet rules");
+    fixturePlayer=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);fixturePlayer=true;deployed=false;
+    Check(vrv::aijet::eligibleCalls>eligibleBefore,"a computer Scion in its morphed form still reaches the AI Jet rules (T-814)");
+    Check(impulses==before,"dead, unsupported non-hover and deployed player actors cannot burn");
+    // Exercise the actual native impulse and fuel clock, beyond admission to
+    // the planner. Morph changes must not reset a computer Scion's Jet fuel.
+    unsigned char aiClock[0x64]={};
+    *reinterpret_cast<unsigned char**>(image+0x4c8e18)=aiClock;
+    fixturePlayer=false;vrv::aijet::requestJet=true;
+    for(int world:{0,1,2}) {
+        fixtureWorld=world;deployed=true;vrv::jet::physicsStates.Clear();
+        const int initial=impulses;
+        reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+1,"a morphed computer Scion applies native Jet thrust in every world");
+        deployed=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        JetBoost::State scion;
+        Check(impulses==initial+3 && vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,scion) &&
+            scion.burnLeft==450000 && scion.burnUsed==150000 && scion.coolLeft==2500000,
+            "morphing in either direction preserves the computer Scion's active burn and fuel debt");
+        for(int step=0;step<9;++step)reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+12 && vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,scion) &&
+            scion.burnLeft==0 && scion.coolLeft==10000000,"a morphed computer Scion exhausts the configured burn");
+        reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+12,"a repeated computer Jet request cannot bypass cooldown");
+    }
+    vrv::aijet::requestJet=false;fixturePlayer=true;deployed=false;fixtureWorld=savedWorld;
+    *reinterpret_cast<unsigned char**>(image+0x4c8e18)=object;
     fixturePilot=true;fixtureJet=true;vrv::jet::physicsStates.Clear();
     auto* front=reinterpret_cast<float*>(object+0x70);front[0]=3;front[1]=-9;front[2]=4;
     velocity[0]=velocity[1]=velocity[2]=0;

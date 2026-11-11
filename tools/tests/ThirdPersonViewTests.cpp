@@ -43,7 +43,8 @@ static void EmbeddedImage(unsigned char* fake) {
         {0x14f032,9,{0x8b,0xc1,0x8b,0x0d,0x98,0xd8,0x26,0x01,0x85}},
         {0x14f047,9,{0x8b,0xc1,0x8b,0x0d,0x98,0xd8,0x26,0x01,0x85}},
         {0x271d6b,23,{0x6a,0x08,0x68,0xa8,0,0,0,0xb8,0x0a,0xa0,0x12,0x01,0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0}},
-        {0x22783,46,{0x55,0x8b,0xec,0x51,0x56,0x8b,0x35,0x58,0xed,0x26,0x01,0xff,0x75,0x0c,0xff,0x75,0x08,0x8d,0x8e,0xa0,0x01,0,0,0xe8,0xc1,0x35,0x31,0,0xff,0x75,0x08,0x8b,0xce,0xff,0x75,0x08,0xe8,0x5f,0xff,0xff,0xff,0x5e,0xc9,0xc2,0x08,0}},
+        {0x335d60,9,{0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x28}},
+        {0x2270b,10,{0x55,0x8b,0xec,0x56,0x8b,0x75,0x0c,0x57,0x8b,0xf9}},
         {0x116228,6,{0x8d,0x44,0x24,0x50,0x8b,0xce}},
         {0x112b80,5,{0x8d,0x44,0x24,0x50,0x50}}
     };
@@ -52,6 +53,11 @@ static void EmbeddedImage(unsigned char* fake) {
 int main(int argc,char**argv) {
     SetValues({});CHECK(!views[0].bobble && !views[1].bobble && views[0].bz1);
     CHECK(!views[0].yUnlock && !views[1].yUnlock && !views[0].rigid && !views[1].rigid);
+    CHECK(!views[0].laser && views[1].single==1 && views[0].size==100 && views[1].pitch==30 && !views[0].roll && !views[1].smooth && !views[0].lift);
+    SetValues({{"third.f2.size",9999.f},{"third.f3.size",1.f},{"third.f2.smooth",100.f},{"third.f3.lift",-5.f},
+        {"third.f2.pitch",250.f},{"third.f3.single",0.f},{"third.f2.laser",1.f},{"third.f3.roll",55.f},{"third.f2.lift",7.f}});
+    CHECK(views[0].size==400 && views[1].size==25 && views[0].smooth==95 && !views[1].lift && views[0].lift==7);
+    CHECK(views[0].pitch==100 && !views[1].single && views[0].single==1 && views[0].laser==1 && !views[1].laser && views[1].roll==55);
     SetValues({{"third.f2.bobble",1.f},{"third.f3.distance",250.f},{"third.f3.hue",300.f}});
     CHECK(views[0].bobble==1 && views[1].bobble==0 && views[0].distance==150 && views[1].distance==250 && views[1].hue==300);
     CHECK(Index(0)==-1 && Index(1)==0 && Index(2)==1 && Index(4)==-1);
@@ -85,14 +91,15 @@ int main(int argc,char**argv) {
         for(int i=0;i<mesh.vertexCount;++i) {
             const auto& vertex=mesh.vertices[i];
             CHECK(std::isfinite(vertex.x) && std::isfinite(vertex.y) && std::isfinite(vertex.z));
-            CHECK(std::fabs((vertex.x-hit.x)*normal.x+(vertex.y-hit.y)*normal.y+(vertex.z-hit.z)*normal.z-(.04f+(i/80)*.01f))<.0002f);
+            CHECK(std::fabs((vertex.x-hit.x)*normal.x+(vertex.y-hit.y)*normal.y+(vertex.z-hit.z)*normal.z-(Pull(100)+.04f+(i/80)*.01f))<.0005f);
             CHECK(vertex.a==1 && vertex.u==.25f && vertex.v==.75f);
             CHECK(i<80?(vertex.r==0 && vertex.g==0 && vertex.b==0):i<160?(vertex.r==1 && vertex.g==1 && vertex.b==1):(vertex.r==1 && vertex.g==0 && vertex.b==0));
             centerX+=vertex.x;centerY+=vertex.y;centerZ+=vertex.z;
         }
-        CHECK(std::fabs(centerX/mesh.vertexCount-hit.x-normal.x*.05f)<.001f &&
-            std::fabs(centerY/mesh.vertexCount-hit.y-normal.y*.05f)<.001f &&
-            std::fabs(centerZ/mesh.vertexCount-hit.z-normal.z*.05f)<.002f);
+        const float lifted=Pull(100)+.05f;
+        CHECK(std::fabs(centerX/mesh.vertexCount-hit.x-normal.x*lifted)<.001f &&
+            std::fabs(centerY/mesh.vertexCount-hit.y-normal.y*lifted)<.001f &&
+            std::fabs(centerZ/mesh.vertexCount-hit.z-normal.z*lifted)<.002f);
         for(int i=0;i<mesh.indexCount;++i)CHECK(mesh.indices[i]<mesh.vertexCount);
         for(int i=0;i<mesh.indexCount;i+=3) {
             const auto& a=mesh.vertices[mesh.indices[i]];const auto& b=mesh.vertices[mesh.indices[i+1]];const auto& c=mesh.vertices[mesh.indices[i+2]];
@@ -103,6 +110,24 @@ int main(int argc,char**argv) {
         CHECK(BuildSurface(hit,normal,camera,settings,.25f,.75f,mesh));
         CHECK(!memcmp(mesh.vertices.data(),nearbyRange.vertices.data(),mesh.vertexCount*sizeof(vrv::marker::Vertex)));
         settings.distance=10;
+    }
+    {
+        // Ring size scales the ring; an oblique eye keeps the ring centre on
+        // the eye ray (the screen place of the hit) while it stands off.
+        const vrv::marker::Point eye{hit.x+60,hit.y+80,hit.z-20};
+        const auto spread=[&](int size) {
+            settings.size=size;CHECK(BuildSurface(hit,{0,1,0},eye,settings,.5f,.5f,mesh));
+            float x=0,y=0,z=0,widest=0;
+            for(int i=160;i<240;++i){x+=mesh.vertices[i].x;y+=mesh.vertices[i].y;z+=mesh.vertices[i].z;}
+            x/=80;y/=80;z/=80;
+            for(int i=160;i<240;++i)widest=(std::max)(widest,std::hypot(mesh.vertices[i].x-x,mesh.vertices[i].z-z));
+            const float ax=x-hit.x,ay=y-.06f-hit.y,az=z-hit.z,bx=eye.x-hit.x,by=eye.y-hit.y,bz=eye.z-hit.z;
+            const float offset=std::sqrt(ax*ax+ay*ay+az*az),ray=std::sqrt(bx*bx+by*by+bz*bz);
+            CHECK(offset>1.5f && (ax*bx+ay*by+az*bz)/(offset*ray)>.99999f); // on the eye ray
+            return widest;
+        };
+        const float normalSize=spread(100),doubled=spread(200);
+        CHECK(normalSize>.5f && std::fabs(doubled/normalSize-2)<.01f);settings.size=100;
     }
     CHECK(BuildSurface(hit,{0,8,0},{35,-88,900},settings,.5f,.5f,mesh));
     for(int i=0;i<mesh.vertexCount;++i)CHECK(mesh.vertices[i].y<hit.y);
@@ -130,6 +155,69 @@ int main(int argc,char**argv) {
         CHECK(Dot(Cross(cameraRight,cameraUp),cameraFront)>.99999f);
         CHECK(std::fabs(Dot(cameraFront,up)-.5f)<.00001f && std::fabs(Dot(cameraFront,front)-.8660254f)<.00001f);
         CHECK(std::fabs(pose[12]-(10-front.x*20+up.x*5))<.00001f && std::fabs(pose[13]-(20-front.y*20+up.y*5))<.00001f && std::fabs(pose[14]-(30-front.z*20+up.z*5))<.00001f);
+    }
+    {
+        // Hovering: shares of pitch and roll. 0/0 keeps the yaw only, the
+        // horizon level; a pitch share tilts only by that share.
+        using vrv::marker::Point;
+        const float yaw=.6f,pitch=-.5f,roll=.7f;
+        const Point flatRight{std::cos(yaw),0,-std::sin(yaw)},front{std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+        const Point flatUp=Cross(front,flatRight);
+        const Point right{flatRight.x*std::cos(roll)+flatUp.x*std::sin(roll),flatRight.y*std::cos(roll)+flatUp.y*std::sin(roll),flatRight.z*std::cos(roll)+flatUp.z*std::sin(roll)};
+        const Point up=Cross(front,right);
+        const float body[]={right.x,right.y,right.z,0,up.x,up.y,up.z,0,front.x,front.y,front.z,0,10,20,30,1};
+        float pose[]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};
+        Follow level;level.pitch=0;level.roll=0;
+        CHECK(AdjustCamera(pose,body,nullptr,false,true,level));
+        CHECK(std::fabs(pose[9])<.00001f && std::fabs(pose[5]-1)<.00001f && std::fabs(pose[1])<.00001f);
+        CHECK(std::fabs(std::atan2(pose[8],pose[10])-yaw)<.00001f);
+        CHECK(std::fabs(pose[13]-25)<.00001f && std::fabs(std::hypot(pose[12]-10,pose[14]-30)-20)<.0001f);
+        Follow half;half.pitch=.5f;half.roll=0;float tilted[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};
+        CHECK(AdjustCamera(tilted,body,nullptr,false,true,half));
+        CHECK(std::fabs(std::asin(tilted[9])-pitch*.5f)<.00001f && std::fabs(tilted[1])<.00001f);
+        Follow rolled;rolled.pitch=0;rolled.roll=1;float banked[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};
+        CHECK(AdjustCamera(banked,body,nullptr,false,true,rolled));
+        CHECK(std::fabs(std::atan2(banked[1],std::hypot(banked[0],banked[2]))-roll)<.0001f && std::fabs(banked[9])<.00001f);
+        // Smoothing glides the basis by frame time; the distance behind is
+        // steadied against per-turn wobble; Lift raises the eye.
+        Smoother state;Follow glide;glide.pitch=0;glide.roll=0;glide.smooth=.5f;glide.seconds=1/60.f;glide.state=&state;
+        float first[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};CHECK(AdjustCamera(first,body,nullptr,false,true,glide));
+        CHECK(std::fabs(std::atan2(first[8],first[10])-yaw)<.00001f);
+        const float turnedBody[16]={0,0,-1,0,0,1,0,0,1,0,0,0,10,20,30,1}; // yaw 90 degrees
+        float second[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};
+        CHECK(AdjustCamera(second,turnedBody,nullptr,false,true,glide));
+        const float glided=std::atan2(second[8],second[10]);
+        CHECK(glided>yaw+.05f && glided<1.5707963f-.05f);
+        CHECK(std::fabs(std::hypot(second[12]-10,second[14]-30)-20)<.0001f);
+        float distant[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,-30,1};
+        CHECK(AdjustCamera(distant,turnedBody,nullptr,false,true,glide));
+        const float steadied=std::hypot(distant[12]-10,distant[14]-30);
+        CHECK(steadied>20.5f && steadied<26); // 60 m pulled only partly in one frame
+        Follow raised;raised.lift=4;float lifted[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,25,10,1};
+        CHECK(AdjustCamera(lifted,body,nullptr,false,true,raised) && std::fabs(lifted[13]-(20+up.y*5+front.y*-20+4))<.0001f);
+    }
+    {
+        // The drawn craft: slerp between the turns' quaternions and lerp of
+        // positions by the frame share; a mismatch keeps the simulation pose.
+        unsigned char object[0x150]={};
+        const auto yawQuat=[](float angle){return Quat{std::cos(angle*.5f),0,std::sin(angle*.5f),0};};
+        float sim[16]={};CHECK(QuatRows(yawQuat(.4f),sim));sim[12]=10;sim[13]=20;sim[14]=30;sim[15]=1;
+        CHECK(std::fabs(sim[8]+std::sin(.4f))<.00001f && std::fabs(sim[10]-std::cos(.4f))<.00001f && std::fabs(sim[0]-std::cos(.4f))<.00001f);
+        memcpy(object+0x50,sim,64);
+        const Quat before=yawQuat(0),now=yawQuat(.4f);memcpy(object+0xd0,&before,16);memcpy(object+0xe0,&now,16);
+        const float from[3]={6,20,30},to[3]={10,20,30};memcpy(object+0x130,from,12);memcpy(object+0x13c,to,12);
+        *reinterpret_cast<unsigned*>(object+0xfc)=0x50;float drawn[16];
+        CHECK(RenderedBody(object,.25f,drawn));
+        CHECK(std::fabs(drawn[8]+std::sin(.1f))<.00001f && std::fabs(drawn[10]-std::cos(.1f))<.00001f && std::fabs(drawn[12]-7)<.00001f && drawn[15]==1);
+        *reinterpret_cast<unsigned*>(object+0xfc)=0;CHECK(RenderedBody(object,.25f,drawn) && std::fabs(drawn[8]-sim[8])<.00001f && drawn[12]==10);
+        *reinterpret_cast<unsigned*>(object+0xfc)=0x50;
+        const Quat negated{-now.w,-now.x,-now.y,-now.z};memcpy(object+0xe0,&negated,16);
+        CHECK(RenderedBody(object,.25f,drawn) && std::fabs(drawn[8]+std::sin(.1f))<.0001f); // shortest arc
+        const Quat wrong=yawQuat(2.5f);memcpy(object+0xe0,&wrong,16);
+        CHECK(!RenderedBody(object,.25f,drawn) && !memcmp(drawn,sim,64));
+        memcpy(object+0xe0,&now,16);const float away[3]={40,20,30};memcpy(object+0x13c,away,12);
+        CHECK(!RenderedBody(object,.25f,drawn) && !memcmp(drawn,sim,64));
+        memcpy(object+0x13c,to,12);CHECK(RenderedBody(object,std::numeric_limits<float>::quiet_NaN(),drawn) && std::fabs(drawn[12]-10)<.00001f);
     }
     slerp=&SlerpFixture;SetValues({});
     CHECK(CallBlend(&ForwardBlend,.15f) && gotWeight==1.f);CHECK(CallBlend(&ChaseBlend,.15f) && gotWeight==1.f);
@@ -162,11 +250,12 @@ int main(int argc,char**argv) {
         }
         *reinterpret_cast<int*>(fake+0x45d730)=2;reinterpret_cast<int*>(fake+0xa87b730)[2]=1;
         const int before=laserCalls;Laser(nullptr,nullptr);CHECK(laserCalls==before);
-        views[0].bz1=0;Laser(nullptr,nullptr);CHECK(laserCalls==before+1);
-        reinterpret_cast<int*>(fake+0xa87b730)[2]=4;Laser(nullptr,nullptr);CHECK(laserCalls==before+2);
+        views[0].laser=1;Laser(nullptr,nullptr);CHECK(laserCalls==before+1);views[0].laser=0; // Laser beam brings it back
+        views[0].bz1=0;Laser(nullptr,nullptr);CHECK(laserCalls==before+2);
+        reinterpret_cast<int*>(fake+0xa87b730)[2]=4;Laser(nullptr,nullptr);CHECK(laserCalls==before+3);
         reinterpret_cast<int*>(fake+0xa87b730)[2]=1;views[0].bz1=1;
-        vrv::marker::markerImage=nullptr;Laser(nullptr,nullptr);CHECK(laserCalls==before+3);
-        vrv::marker::markerImage=fake;vrv::marker::cameraPosition=nullptr;Laser(nullptr,nullptr);CHECK(laserCalls==before+4);
+        vrv::marker::markerImage=nullptr;Laser(nullptr,nullptr);CHECK(laserCalls==before+4);
+        vrv::marker::markerImage=fake;vrv::marker::cameraPosition=nullptr;Laser(nullptr,nullptr);CHECK(laserCalls==before+5);
         vrv::marker::cameraPosition=SurfaceCamera;
         CHECK(Remove());for(int i=0;i<3;++i)CHECK(fake[sites[i]]==0xe8 && fake+sites[i]+5+*reinterpret_cast<int*>(fake+sites[i]+1)==fake+targets[i]);
     }

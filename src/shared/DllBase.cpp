@@ -28,6 +28,7 @@
 #include "EnginePilotSteer.h"
 #include "EngineLaserRocket.h"
 #include "EngineThirdPerson.h"
+#include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
 #include "CamPodWatchHost.h"
 #include "MdmDetonator.h"
@@ -228,6 +229,7 @@ void PrepareNativeCommandMarker()
 	VrvLog("Native command marker: %s",vrv::marker::nativeMarker.Install(GetModuleHandleW(nullptr),CommandMarkerHeight,CommandMarkerCamera)?
 		"active (pixel F-slot number)":"unavailable (original terrain marker preserved)");
 	VrvLog("Third person views: %s",vrv::thirdperson::Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
+	VrvLog("Combat visuals: %s",vrv::combatvisuals::Install(GetModuleHandleW(nullptr))?"native drawing and impact observer active":"unavailable (engine signature or patch conflict)");
 }
 }
 
@@ -543,6 +545,8 @@ void SubscribeMissionCallbacks()
 
 	// BZCC-only callbacks, opt-in per mission.
 	SetPreDamageCallback(Mission->WantPreDamage?DLLBasePreDamageCallback:nullptr);
+	VrvLog("Mission callbacks: pre-damage %s, post-bullet %s, pickup %s, chat %s",Mission->WantPreDamage?"on":"off",
+		Mission->WantPostBulletInit?"on":"off",Mission->WantPostPickupPowerup?"on":"off",Mission->WantChatMessageSent?"on":"off");
 	// Cosmetic shot snapshots also serve IA; mission callbacks retain their opt-in.
 	SetPostBulletInitCallback(DLLBasePostBulletInitCallback);
 	SetPostPickupPowerupCallback(Mission->WantPostPickupPowerup?DLLBasePostPickupPowerupCallback:nullptr);
@@ -837,6 +841,7 @@ void DLLAPI PostRun(void)
 		VrvLog("Native production queue guard: %u unresolved queue(s) cancelled this session",vrv::production::rejectedQueues);
 	if(!vrv::production::buildQueues.Remove()) VrvLog("Native production queue guard: restore unavailable");
 	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
+	if(!vrv::combatvisuals::Remove()) VrvLog("Combat visuals: restore unavailable");
 	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
 	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");

@@ -18,6 +18,7 @@ try {
     $impl=[regex]::Replace($impl,'(?m)^#include [<"][^>"\r\n]+[>"]\r?\n','')
     [IO.File]::WriteAllText((Join-Path $work 'tactics_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::Copy((Join-Path $repo 'src/shared/CpuTactics.h'),(Join-Path $work 'CpuTactics.h'))
+    [IO.File]::Copy((Join-Path $repo 'src/shared/TacticsGoto.h'),(Join-Path $work 'TacticsGoto.h'))
     $shim=@'
 #pragma once
 #include <stddef.h>

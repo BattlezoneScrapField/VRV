@@ -55,7 +55,7 @@ try {
     foreach($name in @('Init','BeginDefend','GiveGoto','GiveAttack','GiveDefend','Patrol','UpdateSecureUnit','UpdateBaseUnit','UpdateUnit',
         'UpdateTurret','StartTurrets','AssignRoles','AssignPosts')) { $impl+=Method $source "void UnitDefense::$name(" }
     foreach($name in @('StartSecureUnits','StartSecureTurrets','StartRingTurrets','PostIndex','RoamerIndex','CollectPosts','BaseFortifications')) { $impl+=Method $source "int UnitDefense::$name(" }
-    if($source.Contains('int UnitDefense::PoolFortifications(')) { $impl+=Method $source 'int UnitDefense::PoolFortifications(' }	foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','IsAutonomousOrder','TurretGotoIsJobs','TurretDigInWhenShot','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
+    if($source.Contains('int UnitDefense::PoolFortifications(')) { $impl+=Method $source 'int UnitDefense::PoolFortifications(' }	foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','EngineAttackStep','EngineStepNear','IsAutonomousOrder','TurretGotoIsJobs','TurretDigInWhenShot','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
     if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
     foreach($signature in @('bool UnitDefense::ScrapNear(', 'bool UnitDefense::UnblockLineOfFire(', 'bool UnitDefense::LocalAdvantage(', 'Handle UnitDefense::NearbyDefendTarget(',
         'bool UnitDefense::ClearFireLane(', 'void UnitDefense::GateTurretFire(', 'void UnitDefense::StationFire(')) {

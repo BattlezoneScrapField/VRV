@@ -46,6 +46,8 @@
 
 #include <AiCmds.h>
 #include "AiJetHost.h"
+#include "PilotRetreat.h"
+#include "EngineThirdPerson.h"
 #include "DoubleStats.h"
 
 #include <math.h>
@@ -362,6 +364,11 @@ static const char *const kNEW_TURRETS_NAME[] = { "Defend", "Defend Pools", "Secu
 static const int kNEW_UNIT_START_SECONDS = 10;
 static const char *const kNEW_UNITS_NAME[] = { "Defend", "Hunt", "off", "Secure Pools" };
 static const float kNEW_UNIT_SECONDS = 1.5f;
+// A craft a pilot of a human team got into (NoteBoarding, T-785): its
+// m_NewUnitCmd is kBOARDED_BASE - (its group before + 1), at most -100, and
+// it waits for its pilot this long.
+static const int kBOARDED_BASE = -100;
+static const float kBOARDED_WAIT_SECONDS = 5.0f;
 static const int kNEW_UNIT_EXIT_SECONDS = 20;
 
 static bool IsClass(const char *ObjClass, const char *Name)
@@ -4049,6 +4056,73 @@ void UnitOrders::StackIntoSameGroup(Handle h)
 		VrvLog("StackGroups: new unit %d joined group %d", h, chosen);
 }
 
+// The engine's own boarding (2.0.185, 0x16cd13 -> 0x16cfed) gives a craft a
+// pilot of a human team gets into the first EMPTY group of that team, so
+// every Empty Scout VRV had stacked left its group alone once boarded
+// (T-785). PreGetIn notes the craft and its group in world 0; the next look
+// sees the pilot aboard and puts it back (RegroupBoarded).
+void UnitOrders::NoteBoarding(Handle Pilot, Handle Craft)
+{
+	if(!m_ReactiveGoto || (Pilot == 0) || (Craft == 0) || !IsAround(Craft) || IsPlayer(Pilot))
+		return;
+	const int team = GetTeamNum(Pilot);
+	if(!IsHumanTeam(team))
+		return;
+	for(int i = 0; i < m_NumNewUnits; ++i)
+		if((m_NewUnit[i] == Craft) && (m_NewUnitCmd[i] <= kBOARDED_BASE))
+			return; // already waiting for its pilot
+	if(m_NumNewUnits >= MAX_NEW_UNITS)
+		return;
+	// Another team's group number means nothing to this team.
+	const int group = (GetTeamNum(Craft) == team) ? GetGroup(Craft) : -1;
+	const int before = ((group >= 0) && (group <= 10)) ? group : -1;
+	m_NewUnit[m_NumNewUnits] = Craft;
+	m_NewUnitTurn[m_NumNewUnits] = m_TurnCounter;
+	m_NewUnitCmd[m_NumNewUnits] = kBOARDED_BASE - (before + 1);
+	m_NewUnitStarting[m_NumNewUnits] = false;
+	++m_NumNewUnits;
+}
+
+// A boarded craft goes back to the visible group it had while empty, if
+// other craft of its team are still there and there is room; otherwise it
+// joins a group of its own type like a new unit. Group 0 (base) and an
+// ungrouped craft are the player's choice: the craft then joins by type.
+void UnitOrders::RegroupBoarded(Handle h, int GroupBefore)
+{
+	if((h == 0) || !IsAround(h) || IsPlayer(h) || !IsSquadCraft(h))
+		return;
+	const int now = GetGroup(h);
+	if((GroupBefore >= 1) && (GroupBefore <= MaxVisibleSquadGroup()))
+	{
+		if(GroupBefore == now)
+			return;
+		const int team = GetTeamNum(h);
+		int members = 0;
+		std::vector<Handle> handles;
+		size_t count = 0;
+		GetAllGameObjectHandles(count, NULL);
+		handles.resize(count + 1);
+		if(count && !GetAllGameObjectHandles(count, &handles[0]))
+			return;
+		for(size_t i = 0; i < count; ++i)
+		{
+			const Handle other = handles[i];
+			if((other != h) && (GetTeamNum(other) == team) && IsAround(other) && IsCraftButNotPerson(other) &&
+				!IsBuilding(other) && (GetGroup(other) == GroupBefore))
+				++members;
+		}
+		if((members > 0) && (members < 10))
+		{
+			SetGroup(h, GroupBefore);
+			VrvLog("StackGroups: boarded unit %d back to group %d (the game chose %d)", h, GroupBefore, now);
+			return;
+		}
+	}
+	const int chosen = SetAutomaticSquadGroup(h);
+	if((chosen > 0) && (chosen != now))
+		VrvLog("StackGroups: boarded unit %d joined group %d (the game chose %d)", h, chosen, now);
+}
+
 void UnitOrders::ConsolidateGroups(int Team)
 {
 	const int maxGroup = MaxVisibleSquadGroup();
@@ -4130,6 +4204,26 @@ void UnitOrders::StartNewUnits(int TPS)
 		const Handle h = m_NewUnit[i];
 		if((h == 0) || !IsAround(h) || IsPlayer(h))
 			continue;
+		// A craft a pilot got into (NoteBoarding): regroup it once the pilot
+		// is aboard. It gets no new job: boarding is not a new unit.
+		if(m_NewUnitCmd[i] <= kBOARDED_BASE)
+		{
+			if(!HasPilot(h))
+			{
+				if((m_TurnCounter - m_NewUnitTurn[i]) < (int)(kBOARDED_WAIT_SECONDS * TPS))
+				{
+					m_NewUnit[kept] = h;
+					m_NewUnitTurn[kept] = m_NewUnitTurn[i];
+					m_NewUnitCmd[kept] = m_NewUnitCmd[i];
+					m_NewUnitStarting[kept] = m_NewUnitStarting[i];
+					++kept;
+				}
+				continue;
+			}
+			if(!vrv::orders::TeamValue(GetTeamNum(h),4,m_Tail.settings.StackGroups?0:1))
+				RegroupBoarded(h, kBOARDED_BASE - m_NewUnitCmd[i] - 1);
+			continue;
+		}
 		// Explicit tactical jobs take ownership immediately, even while the
 		// engine still reports the factory's initial CMD_GO or idle command.
 		if(m_Defense.HasJob(h) || m_Hunt.HasJob(h) || m_Waypoints.HasActiveQueue(h)) continue;
@@ -6023,6 +6117,28 @@ static void NativeJetInputForImage(unsigned char* object,unsigned char* image)
 // This is the craft's native per-world physics boundary, not mission Execute.
 // Use the same own-up velocity impulse as native JetPack (RVA1df2f), with a
 // component clock copied together with the craft at the native snapshot copy.
+static void NativePilotRetreatForImage(Handle pilot,unsigned char* object,unsigned char* image)
+{
+    if(IsPlayer(pilot) || !IsPerson(pilot))return;
+    // World and turn bound the decision to one per pilot every few turns (T-820).
+    int turn=vrv::physics::NativeJetTurn(image);
+#ifdef VRV_TEST_HOOKS
+    // A/B probe only: the old cost, one decision and scan on every call.
+    static const bool everyCall=[]{char v[8]="";size_t n=0;return getenv_s(&n,v,sizeof(v),"VRV_PILOT_EVERY_CALL")==0 && v[0]=='1';}();
+    if(everyCall)turn=-1;
+#endif
+    vrv::pilotretreat::Control(pilot,[object](const Vector& from,const Vector& to) {
+        if(!vrv::thirdperson::sceneTrace)return false;
+        vrv::marker::Point origin{from.x,from.y,from.z},direction{to.x-from.x,to.y-from.y,to.z-from.z},normal{};
+        const float length=std::sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z);
+        if(!std::isfinite(length))return false;
+        if(length<.001f)return true;
+        direction.x/=length;direction.y/=length;direction.z/=length;
+        float distance=length;
+        const bool hit=vrv::thirdperson::Trace(origin,direction,distance,normal,object);
+        return !hit || (std::isfinite(distance) && distance>=length-.02f);
+    },GetCurWorld(),turn);
+}
 static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* time,unsigned char* image)
 {
     using vrv::messages::Readable;
@@ -6035,12 +6151,17 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
         return;
     }
     const bool player=IsPlayer(ship);
+    NativePilotRetreatForImage(ship,object,image);
     // IA player thrust is still owned by PlayerJets. AI uses the same native
     // per-world impulse path in both IA and MPI.
     if(player && !IsNetworkOn()) return;
     JetBoost::State old;
     if(!vrv::jet::physicsStates.Read(key,ship,old)) JetBoost::Reset(old);
-    if(!IsAlive2(ship) || !JetCraft(ship) || IsDeployed(ship)) return;
+    // Only the player's morphed craft stays grounded. A computer Scion morphs
+    // to fight (the engine's MorphTankAttack, assault targets first); its
+    // assault form is still a hovercraft. Excluding it kept Scion AI off the
+    // Jet check entirely (T-814).
+    if(!IsAlive2(ship) || !JetCraft(ship) || (player && IsDeployed(ship))) return;
     const int elapsed=vrv::jet::Microseconds(*reinterpret_cast<const float*>(time));
     bool held=player && (vrv::physics::NativeJetHeld(object,image) || JetControl(ship));
     auto rules=IsNetworkOn()?JetBoost::DefaultRules():vrv::aijet::localRules;

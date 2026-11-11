@@ -32,6 +32,32 @@
 //         kill (with the wall clock, for a recording of the speakers) and the
 //         "Wave:" line when its front arrives; done.txt in VRV_SIGNAL_DIR
 //         when all are heard.
+//   adaptivedefend  16 Defend craft at a new base with an enemy base 1300 m
+//         away (VRV_ADEF_ENEMY, T-743): every 5 s how far each stands toward the enemy; an
+//         enemy at the base at 60 s, gone by 100 s; done.txt at 150 s.
+//         VRV_ADEF_CRAFT="odf,odf" names our craft (default ivtank,ivscout),
+//         VRV_ADEF_HOLD=1 holds the raiders where they appear, VRV_ADEF_RAIDER
+//         names them (default fvtank), VRV_ADEF_RUSH=1 sends them at the base,
+//         VRV_ADEF_RAID_AT="ahead,side" places them (default 0,200);
+//         VRV_ADEF_YANK=1 sends the craft attacking at 63 s 200 m behind the base;
+//         every order change of our craft is logged (T-742).
+//   gotowhere  What GetCurrentCommandWhere says of a Go To to a point (T-742):
+//         a tank and a scout of the player's team sent behind a wall of
+//         neutral recyclers, then onto a recycler's roof; every 0.5 s each
+//         one's command, where and position; at 50-58 s the scout's Go To
+//         is cut by an Attack whose target dies; done.txt at 70 s.
+//   patrolspin  Four groups of three team 2 scouts (T-741): three sent to
+//         CpuTactics::GoAll's spots 120 m ahead on lanes 400-800 m from the
+//         player (GoAll's old rule every second, the rule of TacticsGoto.h,
+//         one Go To), one left idle 54-78 m from the player; per second and
+//         craft the degrees turned, metres moved, Go Tos; done.txt at 75 s.
+//   pilotswarm  24 AI ships 170 m out eject at once among 8 held enemies
+//         (T-820); per simulated second the wall time, the pilot controller's
+//         calls and scans, landed.txt at 25 s and done.txt at 75 s.
+//   scionjet  the weaponfx fight with each side's craft visible to the other
+//         team every turn (T-814); per second the enemy craft's morph state
+//         and orders; the launches are VRV.log "AI Jet:" lines.
+//         VRV_PILOT_EVERY_CALL=1 restores the old per-call scan for an A/B.
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
@@ -58,11 +84,18 @@
 #include <time.h>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <map>
+#include <chrono>
 #include <AiCmds.h>
 #include "VrvLog.h"
 #include "ClassicWrecks.h"
 #include "ExplosionWave.h"
 #include "RecyclerDeploy.h"
+#include "CombatVisuals.h"
+#include "PilotRetreat.h"
+#include "CombatEvents.h"
+#include "TacticsGoto.h"
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -2257,11 +2290,752 @@ static inline void VrvTestWeaponLab(int Turn, int TPS)
 	}
 }
 
+// Real native ejection and shots, in the isolated local weapon-effects scene.
+// Keep the ejected pilot's native orders untouched and record its movement.
+static inline void VrvTestCombatVisuals(int Turn,int TPS)
+{
+    static int first=-1;static Handle home=0,ship=0,pilot=0,patient=0,medic=0,hostile=0,pilotFoe=0;
+    static Vector spawn;static std::vector<Handle> earlier;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    VrvTestWeaponFx(Turn,TPS);
+    if(at==4*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        const auto place=[&](const char* odf,float front,float right) {
+            const float x=pose.posit.x+pose.front.x*front+pose.right.x*right;
+            const float z=pose.posit.z+pose.front.z*front+pose.right.z*right;
+            return BuildObject(odf,team,Vector(x,TerrainFindFloor(x,z)+2,z));
+        };
+        // Ejection launches the pilot 100 m up and it glides home, so a ship
+        // beside the recycler lands there. Put the ship far enough away that
+        // the pilot lands with a real walk home ahead of it.
+        home=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+        if(!home)home=place("ibrecy",-120,0);
+        const auto basePos=home?GetPosition(home):Vector(pose.posit.x-200,pose.posit.y,pose.posit.z);
+        float ax=pose.posit.x-basePos.x,az=pose.posit.z-basePos.z;
+        const float alen=std::hypot(ax,az);ax=alen>.01f?ax/alen:0;az=alen>.01f?az/alen:1;
+        const auto far=[&](const char* odf,float front,float right) {
+            const float x=pose.posit.x+ax*front+pose.right.x*right;
+            const float z=pose.posit.z+az*front+pose.right.z*right;
+            return BuildObject(odf,team,Vector(x,TerrainFindFloor(x,z)+2,z));
+        };
+        ship=far("ivscout",180,0);patient=place("ivscav",25,8);medic=place("ivserv",30,10);
+        if(patient){SetMaxHealth(patient,60000);SetCurHealth(patient,60000);}
+        // A real hostile course: its own damage is what a floating number can
+        // honestly measure, and a service pod is what restores hull.
+        const float hx=pose.posit.x+pose.front.x*35+pose.right.x*(-25);
+        const float hz=pose.posit.z+pose.front.z*35+pose.right.z*(-25);
+        hostile=BuildObject("fvscout",enemyTeam,Vector(hx,TerrainFindFloor(hx,hz)+2,hz));
+        if(hostile){SetMaxHealth(hostile,60000);SetCurHealth(hostile,60000);SetIndependence(hostile,0);}
+        // An enemy where the ejected pilot comes down, so its own retreat can
+        // show whether it defends itself on the way home.
+        pilotFoe=far("fvscout",195,25);
+        if(pilotFoe){SetMaxHealth(pilotFoe,60000);SetCurHealth(pilotFoe,60000);SetIndependence(pilotFoe,0);}
+        // Objects a mission builds itself start without the engine's per-team
+        // visibility bits; a native enemy in play has them.
+        for(Handle h:{patient,medic,hostile,pilotFoe,pilot})if(h)Vrv185SetVisibleTo(h,team,true);
+        if(ship) {
+            spawn=GetPosition(ship);size_t count=0;GetAllGameObjectHandles(count,nullptr);
+            earlier.resize(count);if(count)GetAllGameObjectHandles(count,earlier.data());
+            EjectPilot(ship);
+        }
+        VrvLog("TEST combat visuals: eject ship %d, recycler %d slot %d, patient %d medic %d",ship,home,GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER),patient,medic);
+    }
+    if(at>4*TPS && at<70*TPS && at%TPS==0) {
+        if(!pilot) {
+            size_t count=0;GetAllGameObjectHandles(count,nullptr);std::vector<Handle> handles(count);
+            if(count && GetAllGameObjectHandles(count,handles.data()))for(Handle h:handles) {
+                if(!h || IsPlayer(h) || !IsPerson(h) || GetTeamNum(h)!=team || std::find(earlier.begin(),earlier.end(),h)!=earlier.end())continue;
+                const auto p=GetPosition(h);if(std::hypot(p.x-spawn.x,p.z-spawn.z)>35)continue;
+                pilot=h;break;
+            }
+        }
+        if(pilot && IsAround(pilot) && home && IsAround(home)) {
+            const auto p=GetPosition(pilot),base=GetPosition(home);const auto stick=GetControls(pilot);
+            char cfg[64]="",weapon[64]="";GetObjInfo(pilot,Get_CFG,cfg);GetObjInfo(pilot,Get_Weapon0Config,weapon);
+            const Handle near=GetNearestEnemy(pilot,false,false,300.0f);
+            const float reach=std::hypot(p.x-base.x,p.z-base.z)+0.0f;
+            const auto velocity=GetVelocity(pilot);
+            char type[64]="",aiRange[64]="",ordName[64]="",altName[64]="";
+            GetObjInfo(pilot,Get_Weapon0GOClass,type);
+            GetODFStringInherited(weapon,"WeaponClass","aiRange",aiRange,sizeof(aiRange));
+            GetODFStringInherited(weapon,"WeaponClass","ordName",ordName,sizeof(ordName));
+            GetODFStringInherited(weapon,"WeaponClass","altName",altName,sizeof(altName));
+            VrvLog("TEST ejected pilot %d %s: command %d who %d target %d, base %.1fm (start %.1f), y %.1f floor %.1f home y %.1f vy %.1f, near %d at %.0fm, ammo %ld mask %ld %s, walk %+.2f/%+.2f fire %d, reason %d",
+                pilot,cfg,static_cast<int>(GetCurrentCommand(pilot)),GetCurrentWho(pilot),GetTarget(pilot),reach,
+                std::hypot(p.x-spawn.x,p.z-spawn.z),p.y,TerrainFindFloor(p.x,p.z),base.y,velocity.y,near,
+                near?std::hypot(GetPosition(near).x-p.x,GetPosition(near).z-p.z):-1.0f,
+                GetCurAmmo(pilot),GetWeaponMask(pilot),weapon,stick.braccel,stick.strafe,stick.fire?1:0,static_cast<int>(vrv::pilotretreat::reason));
+            VrvLog("TEST pilot weapon: %s type %s aiRange '%s' ordName '%s' altName '%s'",
+                weapon,type,aiRange,ordName,altName);
+            {
+                size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n);
+                int foes=0,seen=0;float closest=0;Handle whom=0;
+                if(n && GetAllGameObjectHandles(n,all.data()))for(Handle h:all) {
+                    if(!h || h==pilot || !IsAround(h) || !IsAlive2(h))continue;
+                    const int otherTeam=GetTeamNum(h);
+                    if(otherTeam<=0 || otherTeam==GetTeamNum(pilot) || IsTeamAllied(GetTeamNum(pilot),otherTeam))continue;
+                    ++foes;const auto at=GetPosition(h);const float gap=std::hypot(at.x-p.x,at.z-p.z);
+                    if(IsVisibleTo(h,GetTeamNum(pilot)))++seen;
+                    if(!whom || gap<closest){whom=h;closest=gap;}
+                }
+                VrvLog("TEST pilot field: pilot team %d, %zu objects, %d foes nearest %d at %.0fm, %d visible to pilot; near %d team %d visible %d",
+                    GetTeamNum(pilot),n,foes,whom,closest,seen,near,near?GetTeamNum(near):0,
+                    near?GetTeamNum(near)==GetTeamNum(pilot)?-1:(IsVisibleTo(near,GetTeamNum(pilot))?1:0):-1);
+            }
+        }
+        // The engine refreshes per-team visibility every turn; a mission-built
+        // object needs the bit again, while a native enemy already has it.
+        for(Handle h:{patient,hostile,pilot,pilotFoe})if(h && IsAround(h))Vrv185SetVisibleTo(h,team,true);
+        if(patient && IsAround(patient)) {
+            const auto settings=vrv::combatvisuals::Current();
+            size_t healing=0;for(const auto& n:vrv::combatvisuals::state.numbers.Visible())if(n.healing)++healing;
+            VrvLog("TEST combat visuals: patient hull %ld/%ld visible %d, numbers on %d scope %d pending %zu visible %zu healing %zu",
+                GetCurHealth(patient),GetMaxHealth(patient),IsVisibleTo(patient,team)?1:0,settings.numbers?1:0,settings.scope,
+                vrv::combatvisuals::state.numbers.PendingCount(),vrv::combatvisuals::state.numbers.Visible().size(),healing);
+            VrvLog("TEST combat visuals: measured %u damage events, %u pre-damage calls, %d pre-damage hits of %.0f, observer %d, hostile visible %d",vrv::combatvisuals::measured,
+                vrv::combat::measureCalls,g_VrvTestDamageHits,g_VrvTestDamage,vrv::combat::healthObservers.damage?1:0,hostile && IsVisibleTo(hostile,team)?1:0);
+            if(medic && IsAround(medic) && at>=26*TPS) {
+                const auto m=GetPosition(medic),p=GetPosition(patient);char odf[64]="";GetObjInfo(medic,Get_CFG,odf);
+                VrvLog("TEST combat visuals: medic %s command %d who %d, %.1fm from patient, ammo %ld/%ld, patient command %d",
+                    odf,static_cast<int>(GetCurrentCommand(medic)),GetCurrentWho(medic),std::hypot(m.x-p.x,m.z-p.z),
+                    GetCurAmmo(medic),GetMaxAmmo(medic),static_cast<int>(GetCurrentCommand(patient)));
+            }
+        }
+        if(at% (5*TPS)==0)VrvLog("TEST combat visuals: impacts %u, mark submissions %u, number submissions %u, visible numbers %zu, rejected %u",
+            vrv::combatvisuals::captured,vrv::combatvisuals::drawn,vrv::combatvisuals::drawnNumbers,
+            vrv::combatvisuals::state.numbers.Visible().size(),vrv::combatvisuals::failedBatches);
+    }
+    // Real weapon damage: the hostile shoots the patient, so the engine's own
+    // ordnance boundary runs the mission PreDamage the numbers listen to.
+    if(at==8*TPS && patient && hostile && IsAround(patient) && IsAround(hostile)) {
+        Attack(hostile,patient,1);
+        g_VrvTestDamageVictim=patient;g_VrvTestDamageOwner=hostile;g_VrvTestDamageHits=0;g_VrvTestDamage=0.0f;g_VrvTestDamageOther=0;
+        VrvLog("TEST combat visuals: hostile attacks patient at %.0fm",std::hypot(GetPosition(hostile).x-GetPosition(patient).x,GetPosition(hostile).z-GetPosition(patient).z));
+    }
+    // A real repair: the service truck's own Service order restores the hull.
+    // Shields absorb the hostile's shots, so open a hull deficit first and
+    // record whether the medic's repair reaches PreDamage (negative value).
+    if(at==25*TPS && patient && IsAround(patient)){
+        SetIndependence(patient,0);Stop(patient,1);SetCurHealth(patient,40000);
+        // The truck wanders off with the fight; start it beside the patient.
+        if(medic && IsAround(medic)){const auto p=GetPosition(patient);const float x=p.x+8,z=p.z+8;Matrix there;GetPosition(medic,there);there.posit=Vector(x,TerrainFindFloor(x,z)+2,z);SetPosition(medic,there);}
+    }
+    if(at==26*TPS && patient && medic && IsAround(patient) && IsAround(medic)) {
+        Service(medic,patient,1);
+        g_VrvTestDamageVictim=patient;g_VrvTestDamageOwner=medic;g_VrvTestDamageHits=0;g_VrvTestDamage=0.0f;g_VrvTestDamageOther=0;
+        VrvLog("TEST combat visuals: service order given, hull %ld",GetCurHealth(patient));
+    }
+    if(at==7*TPS || at==8*TPS || at==11*TPS || at==14*TPS || at==22*TPS || at==29*TPS || at==31*TPS)IFace_ConsoleCmd("iface.screenshot");
+}
+
+// T-820: a swarm of real ejected AI pilots walks home past live enemies. Per
+// simulated second it logs the wall time that second took, the pilot
+// controller's calls and scans and how many pilots hold a target; landed.txt
+// in VRV_SIGNAL_DIR tells the runner to sample stacks while they walk.
+static inline void VrvTestPilotSwarm(int Turn,int TPS)
+{
+    static int first=-1,lastTurn=0;static Handle home=0;static std::vector<Handle> earlier,pilots;
+    static std::chrono::steady_clock::time_point last;static unsigned lastCalls=0,lastScans=0;
+    static double slowest=0,total=0;static int seconds=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto signal=[](const char* name) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\")==0 && strcat_s(dir,name)==0 &&
+            fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    };
+    if(at==4*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        home=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
+        if(!home){const float x=pose.posit.x-pose.front.x*120,z=pose.posit.z-pose.front.z*120;home=BuildObject("ibrecy",team,Vector(x,TerrainFindFloor(x,z)+2,z));}
+        const auto base=home?GetPosition(home):Vector(pose.posit.x-200,pose.posit.y,pose.posit.z);
+        float ax=pose.posit.x-base.x,az=pose.posit.z-base.z;
+        const float alen=std::hypot(ax,az);ax=alen>.01f?ax/alen:0;az=alen>.01f?az/alen:1;
+        const auto spot=[&](float ahead,float side) {
+            const float x=pose.posit.x+ax*ahead-az*side,z=pose.posit.z+az*ahead+ax*side;
+            return Vector(x,TerrainFindFloor(x,z)+2,z);
+        };
+        std::vector<Handle> ships;
+        for(int i=0;i<24;++i)if(const Handle h=BuildObject("ivscout",team,spot(170.f+(i/6)*12.f,((i%6)-2.5f)*12.f)))ships.push_back(h);
+        int foes=0;
+        for(int i=0;i<8;++i) {
+            const Handle h=BuildObject("fvscout",enemyTeam,spot(205.f+(i%2)*25.f,((i/2)-1.5f)*40.f));
+            if(!h)continue;++foes;
+            SetMaxHealth(h,60000);SetCurHealth(h,60000);SetIndependence(h,0);Vrv185SetVisibleTo(h,team,true);
+        }
+        size_t count=0;GetAllGameObjectHandles(count,nullptr);earlier.resize(count);if(count)GetAllGameObjectHandles(count,earlier.data());
+        for(const Handle h:ships)EjectPilot(h);
+        last=std::chrono::steady_clock::now();lastTurn=Turn;lastCalls=vrv::pilotretreat::calls;lastScans=vrv::pilotretreat::scans;
+        char every[8]="";size_t length=0;
+        if(getenv_s(&length,every,sizeof(every),"VRV_PILOT_EVERY_CALL")!=0 || !length)strcpy_s(every,"0");
+        VrvLog("TEST pilot swarm: %zu ships ejected %.0f m from recycler %d, %d enemies, every call %s",ships.size(),alen,home,foes,every);
+    }
+    if(at>4*TPS && at<=75*TPS && at%TPS==0) {
+        {
+            size_t count=0;GetAllGameObjectHandles(count,nullptr);std::vector<Handle> all(count);
+            if(count && GetAllGameObjectHandles(count,all.data()))for(const Handle h:all) {
+                if(!h || IsPlayer(h) || !IsPerson(h) || GetTeamNum(h)!=team)continue;
+                if(std::find(earlier.begin(),earlier.end(),h)!=earlier.end() || std::find(pilots.begin(),pilots.end(),h)!=pilots.end())continue;
+                pilots.push_back(h);
+            }
+        }
+        int alive=0,armed=0,targeted=0,grounded=0;float range=0;
+        const auto base=home && IsAround(home)?GetPosition(home):Vector();
+        for(const Handle p:pilots) {
+            if(!IsAround(p) || !IsAlive2(p))continue;
+            ++alive;if(GetTarget(p))++targeted;if(GetWeaponMask(p))++armed;
+            const auto at2=GetPosition(p);if(std::fabs(GetVelocity(p).y)<=3)++grounded;
+            range+=std::hypot(at2.x-base.x,at2.z-base.z);
+        }
+        const auto now=std::chrono::steady_clock::now();
+        const double wall=std::chrono::duration<double,std::milli>(now-last).count();
+        const int turns=Turn-lastTurn;
+        const unsigned calls=vrv::pilotretreat::calls-lastCalls,scans=vrv::pilotretreat::scans-lastScans;
+        if(at>=25*TPS){slowest=(std::max)(slowest,wall);total+=wall;++seconds;}
+        VrvLog("TEST pilot swarm: t %d s, %d turns took %.0f ms wall, pilots %zu alive %d grounded %d armed %d targeted %d, mean %.0f m home, controller calls %u scans %u, last reason %d",
+            at/TPS,turns,wall,pilots.size(),alive,grounded,armed,targeted,alive?range/alive:0.f,calls,scans,static_cast<int>(vrv::pilotretreat::reason));
+        last=now;lastTurn=Turn;lastCalls=vrv::pilotretreat::calls;lastScans=vrv::pilotretreat::scans;
+        if(at==25*TPS)signal("landed.txt");
+        if(at==75*TPS) {
+            VrvLog("TEST pilot swarm: done, walking phase %d s, mean %.0f ms per simulated second, slowest %.0f ms",seconds,seconds?total/seconds:0.0,slowest);
+            signal("done.txt");
+        }
+    }
+}
+
+// T-814: the weaponfx fight (VRV_WEAPONFX_THEIRS a Scion morph tank) where the
+// computer side can see. Objects a mission builds lack the engine's per-team
+// visibility bits, and a team that sees no enemy never considers Jet (the
+// AI Jet audit's "no visible enemy"): every turn each side's craft are made
+// visible to the other team. Per second: the enemy craft, how many are
+// morphed (IsDeployed) and how many attack.
+static inline void VrvTestScionJet(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first;
+    VrvTestWeaponFx(Turn,TPS);
+    if(at<=3*TPS || at>=34*TPS)return;
+    size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n);
+    if(!n || !GetAllGameObjectHandles(n,all.data()))return;
+    const int team=GetLocalPlayerTeamNumber(),enemy=(team==2)?1:2;
+    // VRV_SCIONJET_MORPH=1: the enemy morph tanks take their assault form at
+    // 5 s and attack again at 9 s, as MorphTankAttack fights (T-814).
+    static int morph=-1;
+    if(morph<0) {char v[8]="";size_t size=0;morph=getenv_s(&size,v,sizeof(v),"VRV_SCIONJET_MORPH")==0 && v[0]=='1' ? 1 : 0;}
+    // Does each craft's team see its target in Execute, before the bits below?
+    if(at%(5*TPS)==0)for(Handle h:all) {
+        if(!h || !IsAround(h) || !IsCraftButNotPerson(h) || IsPlayer(h))continue;
+        const int side=GetTeamNum(h);if(side!=team && side!=enemy)continue;
+        Handle target=GetTarget(h);if(!target)target=GetCurrentWho(h);
+        VrvLog("TEST scion jet sight: unit %d team %d command %d target %d visible %d",h,side,static_cast<int>(GetCurrentCommand(h)),
+            target,target?(Vrv185IsVisibleTo(target,side)?1:0):-1);
+    }
+    int theirs=0,morphed=0,attacking=0;
+    for(Handle h:all) {
+        if(!h || !IsAround(h) || !IsCraftButNotPerson(h))continue;
+        const int side=GetTeamNum(h);
+        if(side==team)Vrv185SetVisibleTo(h,enemy,true);
+        else if(side==enemy) {
+            Vrv185SetVisibleTo(h,team,true);++theirs;
+            if(morph && at==5*TPS)SetCommand(h,CMD_MORPH_SETDEPLOYED,1);
+            if(morph && at==9*TPS) {const Handle foe=GetNearestEnemy(h,true,false,300.0f);if(foe)Attack(h,foe,1);}
+            if(IsDeployed(h))++morphed;
+            if(GetCurrentCommand(h)==CMD_ATTACK)++attacking;
+        }
+    }
+    if(at%TPS==0)VrvLog("TEST scion jet: %d s, enemy craft %d, morphed %d, attacking %d",at/TPS,theirs,morphed,attacking);
+}
+
+// T-787: a Hunt - Destroy of 36 craft (native CMD_HUNT, adopted with the
+// profile's Hunt mode) against a defended Scion base, fought to its end. Per
+// simulated second: the wall time that second took, the slowest second so far,
+// both sides' living craft and buildings and the world's object count.
+// slow.txt in VRV_SIGNAL_DIR (first second over 1.5 s of wall time, or the
+// enemy's last craft gone) tells the runner to sample stacks; done.txt ends it.
+static inline void VrvTestHuntEnd(int Turn,int TPS)
+{
+    static int first=-1,lastTurn=0,endAt=-1;static bool slowSent=false;static double slowest=0;
+    static std::vector<Handle> ours,theirs;static std::chrono::steady_clock::time_point last;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemy=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto signal=[](const char* name) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\")==0 && strcat_s(dir,name)==0 &&
+            fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    };
+    if(at==3*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        float fx=pose.front.x,fz=pose.front.z;const float flen=std::hypot(fx,fz);fx=flen>.01f?fx/flen:0;fz=flen>.01f?fz/flen:1;
+        const auto spot=[&](float ahead,float side) {
+            const float x=pose.posit.x+fx*ahead-fz*side,z=pose.posit.z+fz*ahead+fx*side;
+            return Vector(x,TerrainFindFloor(x,z)+2,z);
+        };
+        // VRV_HUNTEND_OURS / VRV_HUNTEND_THEIRS: craft per side (36 / 16).
+        const auto count=[](const char* name,int fallback){
+            char v[8]="";size_t size=0;const int n=getenv_s(&size,v,sizeof(v),name)==0 && v[0]?atoi(v):fallback;return (std::clamp)(n,1,120);
+        };
+        const int ourCount=count("VRV_HUNTEND_OURS",36),theirCount=count("VRV_HUNTEND_THEIRS",16);
+        static const char* const kOurs[]={"ivtank","ivtank","ivscout","ivmisl"};
+        for(int i=0;i<ourCount;++i)if(const Handle h=BuildObject(kOurs[i%4],team,spot(40.f+(i/9)*14.f,((i%9)-4.f)*14.f)))ours.push_back(h);
+        static const char* const kBase[]={"fbrecy","fbforg","fbkiln","fbstro","fbantm","fbspir","fbspir","fbspir","fbspir","fbspir","fbspir"};
+        for(int i=0;i<static_cast<int>(_countof(kBase));++i) {
+            const float side=((i%4)-1.5f)*45.f,ahead=420.f+(i/4)*45.f;
+            if(const Handle h=BuildObject(kBase[i],enemy,spot(ahead,side)))theirs.push_back(h);
+        }
+        static const char* const kTheirs[]={"fvtank","fvsent","fvscout","fvtank"};
+        for(int i=0;i<theirCount;++i)if(const Handle h=BuildObject(kTheirs[i%4],enemy,spot(360.f+(i/4)*20.f,((i%4)-1.5f)*30.f)))theirs.push_back(h);
+        last=std::chrono::steady_clock::now();lastTurn=Turn;
+        VrvLog("TEST huntend: %zu craft of team %d, %zu enemy objects of team %d",ours.size(),team,theirs.size(),enemy);
+    }
+    if(at==6*TPS)for(const Handle h:ours)if(IsAround(h))SetCommand(h,CMD_HUNT,0);
+    if(at>3*TPS && at%TPS==0) {
+        const auto now=std::chrono::steady_clock::now();
+        const double wall=std::chrono::duration<double,std::milli>(now-last).count();
+        const int turns=Turn-lastTurn;last=now;lastTurn=Turn;
+        if(at>6*TPS)slowest=(std::max)(slowest,wall);
+        int mine=0,hunting=0,craft=0,buildings=0;
+        for(const Handle h:ours)if(IsAround(h) && IsAlive2(h)){++mine;if(GetCurrentCommand(h)==CMD_HUNT)++hunting;}
+        for(const Handle h:theirs)if(IsAround(h) && IsAlive2(h)){if(IsBuilding(h))++buildings;else ++craft;}
+        size_t objects=0;GetAllGameObjectHandles(objects,nullptr);
+        // Combat visuals' drawing in that second: frames, ms, holes stored.
+        static unsigned framesBefore=0;static double drawBefore=0;
+        const unsigned frames=vrv::combatvisuals::drawFrames-framesBefore;const double drawing=vrv::combatvisuals::drawMs-drawBefore;
+        framesBefore=vrv::combatvisuals::drawFrames;drawBefore=vrv::combatvisuals::drawMs;
+        int holes=0;{std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);holes=vrv::combatvisuals::state.marks.Count();}
+        VrvLog("TEST huntend: t %d s, %d turns took %.0f ms wall (slowest %.0f), ours %d hunting %d, enemy craft %d buildings %d, objects %zu, "
+            "frames %u, hole drawing %.1f ms, holes %d",at/TPS,turns,wall,slowest,mine,hunting,craft,buildings,objects,frames,drawing,holes);
+        if(!slowSent && at>8*TPS && (wall>1500 || (craft==0 && buildings==0))){slowSent=true;signal("slow.txt");VrvLog("TEST huntend: slow.txt at %d s",at/TPS);}
+        if(endAt<0 && craft==0 && buildings==0)endAt=at;
+        if((endAt>=0 && at>=endAt+60*TPS) || at>=300*TPS) {
+            VrvLog("TEST huntend: done at %d s, enemy gone at %d s, slowest second %.0f ms",at/TPS,endAt>=0?endAt/TPS:-1,slowest);
+            signal("done.txt");
+        }
+    }
+}
+
+// T-785: how a Scion Empty Scout (fvscoutm_vsr, VSR's recycler buildEmptyItem)
+// becomes a piloted scout and which F-group it lands in. At 14 s (after
+// UnitOrders' start-up sweep): 3 piloted fvscout_vsr (the control: VRV stacks
+// them), 2 empty fvscoutm_vsr from BuildEmptyCraftNear and a Scion recycler
+// asked to Build one more fvscoutm_vsr. At 30 s one pilot of the team stands
+// beside each craft still empty (pilots board nearby empty craft by
+// themselves); at 34 s any pilot still on foot is ordered GetIn. Every turn,
+// each fvscout*/fvscoutm* of any team is logged when its team, pilot, group
+// or command changes. done.txt in VRV_SIGNAL_DIR at 70 s.
+static inline void VrvTestEmptyScout(int Turn,int TPS)
+{
+    static int first=-1;static Handle recycler=0;static std::vector<std::pair<Handle,Handle>> boarding;
+    static std::map<Handle,std::string> seen;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    Matrix pose;GetPosition(me,pose);
+    float fx=pose.front.x,fz=pose.front.z;const float flen=std::hypot(fx,fz);fx=flen>.01f?fx/flen:0;fz=flen>.01f?fz/flen:1;
+    const auto spot=[&](float ahead,float side) {
+        const float x=pose.posit.x+fx*ahead-fz*side,z=pose.posit.z+fz*ahead+fx*side;
+        return Vector(x,TerrainFindFloor(x,z)+1,z);
+    };
+    if(at==14*TPS) {
+        for(int i=0;i<3;++i)BuildObject("fvscout_vsr",team,spot(40.f,(i-1)*14.f));
+        int empties=0;for(int i=0;i<2;++i)if(BuildEmptyCraftNear(me,"fvscoutm_vsr",team,30.f,45.f))++empties;
+        recycler=BuildObject("fbrecy_vsr",team,spot(-90.f,0.f));
+        SetScrap(team,100);
+        if(recycler)Build(recycler,"fvscoutm_vsr",1);
+        VrvLog("TEST emptyscout: team %d, %d empty craft, recycler %d",team,empties,recycler);
+    }
+    if(at==15*TPS && recycler && IsAround(recycler))SetCommand(recycler,CMD_DONE,1);
+    if(at<14*TPS || at>70*TPS)return;
+    size_t count=0;GetAllGameObjectHandles(count,nullptr);std::vector<Handle> all(count+1);
+    if(!count || !GetAllGameObjectHandles(count,all.data()))return;
+    for(size_t i=0;i<count;++i) {
+        const Handle h=all[i];char cfg[64]="";GetObjInfo(h,Get_CFG,cfg);
+        if(_strnicmp(cfg,"fvscout",7))continue;
+        char state[160];sprintf_s(state,"%s team %d pilot %d group %d command %d",cfg,GetTeamNum(h),HasPilot(h)?1:0,GetGroup(h),GetCurrentCommand(h));
+        auto& last=seen[h];
+        if(last!=state){VrvLog("TEST emptyscout: turn %d (%.2f s), %d %s",at,static_cast<float>(at)/TPS,h,state);last=state;}
+        if(at==30*TPS && !HasPilot(h)) {
+            Vector p;GetPosition(h,p);p.x+=6;p.y=TerrainFindFloor(p.x,p.z)+1;
+            const Handle pilot=BuildObject("fspilo",team,p);if(pilot)boarding.push_back({pilot,h});
+            VrvLog("TEST emptyscout: pilot %d beside empty %d",pilot,h);
+        }
+    }
+    if(at==34*TPS)for(const auto& b:boarding)if(IsAround(b.first) && IsAround(b.second) && !HasPilot(b.second)) {
+        GetIn(b.first,b.second,1);VrvLog("TEST emptyscout: pilot %d ordered GetIn %d",b.first,b.second);
+    }
+    if(at==70*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST emptyscout: done");
+    }
+}
+
+// T-784: which file the running game's file system gives for each name in
+// VRV_PROBE_WAVS (comma separated, e.g. reject.wav). At 3 s each one is read
+// with LoadFile, as the mission's stream sees it, and written to
+// VRV_SIGNAL_DIR as vfs-<name>; the probe compares the bytes with the item's
+// and the stock files. done.txt follows at once.
+static inline void VrvTestWavFiles(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    if(Turn-first!=3*TPS)return;
+    char names[512]="",dir[260]="";size_t size=0;
+    if(getenv_s(&size,names,sizeof(names),"VRV_PROBE_WAVS")!=0 || getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")!=0 || !dir[0])return;
+    char* next=nullptr;
+    for(char* name=strtok_s(names,",",&next);name;name=strtok_s(nullptr,",",&next)) {
+        size_t length=0;LoadFile(name,nullptr,length); // the size query answers false (CLAUDE.md)
+        if(!length || length>16*1024*1024){VrvLog("TEST wavfiles: %s not found",name);continue;}
+        std::vector<char> bytes(length);
+        if(!LoadFile(name,bytes.data(),length)){VrvLog("TEST wavfiles: %s unreadable",name);continue;}
+        char path[512]="";FILE* file=nullptr;
+        if(sprintf_s(path,"%s\\vfs-%s",dir,name)>0 && fopen_s(&file,path,"wb")==0 && file){fwrite(bytes.data(),1,length,file);fclose(file);}
+        VrvLog("TEST wavfiles: %s %u bytes",name,static_cast<unsigned>(length));
+    }
+    char done[300]="";FILE* file=nullptr;
+    if(sprintf_s(done,"%s\\done.txt",dir)>0 && fopen_s(&file,done,"w")==0 && file)fclose(file);
+    VrvLog("TEST wavfiles: done");
+}
+
+// T-743: Defend adapting to a base that is protected enough. At 3 s a
+// recycler of the player's team 450 m west of the map middle and an enemy
+// recycler VRV_ADEF_ENEMY m (1300) east of it, both put in their team slots;
+// at 5 s 16 combat craft of the player's team by the base (new units take
+// Defend). Every 5 s: each one's distance from the base, bearing off the
+// enemy axis and order (VRV.log "TEST adaptivedefend"), next to Defend's own
+// "Defend: team N base line ..." lines. At 60 s three enemy tanks 200 m to
+// the side of the base (the forward line must come back), killed at 100 s if
+// still alive (it must go out again). done.txt in VRV_SIGNAL_DIR at 150 s.
+static inline void VrvTestAdaptiveDefend(int Turn,int TPS)
+{
+    static int first=-1;static Handle base=0,enemyBase=0;static std::vector<Handle> ours,raiders;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemy=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    // Both bases on one line through the map middle, 1300 m apart, ours
+    // 450 m west of the middle: every picket lane stays inside the map.
+    const float ox=0.5f*(GetTerrainMinX()+GetTerrainMaxX())-450.f,oz=0.5f*(GetTerrainMinZ()+GetTerrainMaxZ());
+    const auto spot=[&](float ahead,float side) {return Vector(ox+ahead,TerrainFindFloor(ox+ahead,oz+side),oz+side);};
+    if(at==3*TPS) {
+        base=BuildObject("ibrecy",team,spot(0.f,0.f));
+        char v[8]="";size_t n=0;const float gap=getenv_s(&n,v,sizeof(v),"VRV_ADEF_ENEMY")==0 && v[0]?(std::clamp)(static_cast<float>(atof(v)),400.f,2400.f):1300.f;
+        enemyBase=BuildObject("ibrecy",enemy,spot(gap,0.f));
+        // A recycler built by a script holds no team slot until it is given one.
+        if(base)ResetTeamSlot(base);
+        if(enemyBase)ResetTeamSlot(enemyBase);
+        VrvLog("TEST adaptivedefend: team %d base %d (slot %d), enemy %d base %d (slot %d)",team,base,
+            GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER),enemy,enemyBase,GetObjectByTeamSlot(enemy,DLL_TEAM_SLOT_RECYCLER));
+    }
+    // How far each race's recycler reaches out of its centre in the floor
+    // (TerrainFindFloor reads collision meshes): neutral copies 700 m north,
+    // measured at 4 s and removed. Picket lanes start kPICKET_LEG_START out.
+    static const char* const kRecyclers[]={"ibrecy","fbrecy","ebrecy","cbrecy","ibrecycpu_vsr","fbrecycpu_vsr","ebrecycpu_vsr","cbrecycpu_vsr","cbrecy_vsr"};
+    static Handle sample[9]={};
+    if(at==3*TPS)for(int i=0;i<9;++i)sample[i]=BuildObject(kRecyclers[i],0,spot(-400.f+i*200.f,700.f));
+    if(at==4*TPS)for(int i=0;i<9;++i) {
+        if(!sample[i] || !IsAround(sample[i])){VrvLog("TEST adaptivedefend: footprint %s not built",kRecyclers[i]);continue;}
+        Vector c(0,0,0);GetPosition(sample[i],c);float widest=0;char line[512]="";
+        for(int deg=0;deg<360;deg+=15) {
+            const float dx=std::cos(deg*0.017453293f),dz=std::sin(deg*0.017453293f);
+            const float ground=TerrainFindFloor(c.x+dx*120.f,c.z+dz*120.f);float reach=0;
+            for(float d=0;d<=90.f;d+=2.f)if(std::fabs(TerrainFindFloor(c.x+dx*d,c.z+dz*d)-ground)>0.5f)reach=d;
+            if(reach>widest)widest=reach;
+            char one[16];sprintf_s(one," %.0f",reach);strcat_s(line,one);
+        }
+        VrvLog("TEST adaptivedefend: footprint %s reaches %.0f m (centre %.1f over the ground); every 15 deg from +x:%s",
+            kRecyclers[i],widest,TerrainFindFloor(c.x,c.z)-TerrainFindFloor(c.x+120.f,c.z),line);
+        RemoveObject(sample[i]);sample[i]=0;
+    }
+    if(at==4*TPS && base) {
+        // The floor along each bearing from the recycler's centre, walked in
+        // DefenseTravelGround's 8 m steps: where the first step over its
+        // 5.7 m limit is, and its heights (the recycler's own collision mesh).
+        Vector b(0,0,0);GetPosition(base,b);char line[1024]="";
+        for(int deg=0;deg<360;deg+=15) {
+            const float c=std::cos(deg*0.017453293f),s=std::sin(deg*0.017453293f);
+            float last=TerrainFindFloor(b.x,b.z);int jump=-1;float from=0,to=0;
+            for(int d=8;d<=160;d+=8) {
+                const float y=TerrainFindFloor(b.x+c*d,b.z+s*d);
+                if(jump<0 && std::fabs(y-last)>8*0.65f+0.5f){jump=d;from=last;to=y;}
+                last=y;
+            }
+            char one[48];sprintf_s(one," %d:%d(%.0f>%.0f)",deg,jump,from,to);strcat_s(line,one);
+        }
+        VrvLog("TEST adaptivedefend: floor from the recycler centre %.1f, ground %.1f; bearing:first jump m(from>to)%s",
+            TerrainFindFloor(b.x,b.z),TerrainFindFloor(b.x+200,b.z),line);
+    }
+    // T-742: VRV_ADEF_CRAFT="odf,odf" picks our craft (default ivtank,ivscout);
+    // VRV_ADEF_HOLD=1 keeps the raiders where they appear (Stop, independence 0);
+    // VRV_ADEF_RAIDER="odf" picks them (default fvtank), VRV_ADEF_RUSH=1 sends
+    // them at the base recycler, as Hunt units on their way do.
+    // VRV_ADEF_RAID_AT="ahead,side" moves where they appear (default 0,200 m
+    // from our base along the enemy axis).
+    static char craftList[96]="",raider[40]="";static bool hold=false,rush=false;static float raidAhead=0,raidSide=200;
+    if(at==5*TPS) {
+        size_t n=0;if(getenv_s(&n,craftList,sizeof(craftList),"VRV_ADEF_CRAFT")!=0 || !craftList[0])strcpy_s(craftList,"ivtank,ivscout");
+        char v[8]="";hold=getenv_s(&n,v,sizeof(v),"VRV_ADEF_HOLD")==0 && v[0]=='1';
+        rush=getenv_s(&n,v,sizeof(v),"VRV_ADEF_RUSH")==0 && v[0]=='1';
+        char at2[32]="";if(getenv_s(&n,at2,sizeof(at2),"VRV_ADEF_RAID_AT")==0 && at2[0]) {
+            raidAhead=static_cast<float>(atof(at2));if(const char* c=strchr(at2,','))raidSide=static_cast<float>(atof(c+1));
+        }
+        if(getenv_s(&n,raider,sizeof(raider),"VRV_ADEF_RAIDER")!=0 || !raider[0] || !DoesODFExist(raider))strcpy_s(raider,"fvtank");
+        std::vector<std::string> kinds;
+        for(const char* c=craftList;*c;) {const char* e=strchr(c,',');kinds.emplace_back(c,e?e-c:strlen(c));c=e?e+1:c+strlen(c);}
+        for(int i=0;i<16;++i) {
+            Vector p=spot(50.f+(i/8)*16.f,((i%8)-3.5f)*16.f);p.y+=2;
+            const std::string& odf=kinds[i%kinds.size()];
+            if(const Handle h=BuildObject(DoesODFExist(odf.c_str())?odf.c_str():"ivscout",team,p))ours.push_back(h);
+        }
+        VrvLog("TEST adaptivedefend: %zu craft of team %d (%s), raiders %s %s at %.0f ahead, %.0f to the side",ours.size(),team,craftList,raider,
+            hold?"held":rush?"rushing":"free",raidAhead,raidSide);
+    }
+    if(at==60*TPS)for(int i=0;i<3;++i) {
+        Vector p=spot(raidAhead+i*20.f,raidSide);p.y+=2;
+        if(const Handle h=BuildObject(raider,enemy,p)){raiders.push_back(h);if(hold){SetIndependence(h,0);Stop(h,1);}else if(rush && base)Attack(h,base,1);}
+        VrvLog("TEST adaptivedefend: enemy tank at the base, %zu",raiders.size());
+    }
+    // T-742: every change of a craft's order, with its target and point: an
+    // engine attack step is CMD_GO with no target a few tens of metres off.
+    static std::map<Handle,std::pair<int,Handle>> lastOrder;
+    if(at>5*TPS)for(const Handle h:ours) {
+        if(!IsAround(h) || !IsAlive2(h))continue;
+        const int cmd=GetCurrentCommand(h);const Handle who=GetCurrentWho(h);
+        auto it=lastOrder.find(h);
+        if(it!=lastOrder.end() && it->second.first==cmd && it->second.second==who)continue;
+        const int was=it==lastOrder.end()?-1:it->second.first;lastOrder[h]={cmd,who};
+        Vector p(0,0,0);GetPosition(h,p);const Vector w=GetCurrentCommandWhere(h);
+        VrvLog("TEST adaptivedefend: order t %.1f unit %d cmd %d -> %d who %d to (%.0f, %.0f) %.0f m off, at (%.0f, %.0f)",
+            static_cast<float>(at)/TPS,h,was,cmd,who,w.x,w.z,std::hypot(w.x-p.x,w.z-p.z),p.x,p.z);
+    }
+    // T-742: VRV_ADEF_YANK=1 sends every craft attacking at 63 s 200 m behind
+    // the base with a target-less Go To (as the owner's Defend scout was sent
+    // into the pit behind the base), and follows them: does Defend take them back?
+    static std::vector<Handle> yanked;
+    if(at==63*TPS) {
+        char v[8]="";size_t n=0;
+        if(getenv_s(&n,v,sizeof(v),"VRV_ADEF_YANK")==0 && v[0]=='1')for(const Handle h:ours) {
+            if(!IsAround(h) || !IsAlive2(h) || GetCurrentCommand(h)!=CMD_ATTACK)continue;
+            Vector p=spot(-200.f,static_cast<float>(yanked.size())*25.f);
+            Goto(h,p,1);yanked.push_back(h);
+            VrvLog("TEST adaptivedefend: yank unit %d (attacking %d) to (%.0f, %.0f)",h,GetCurrentWho(h),p.x,p.z);
+        }
+    }
+    if(!yanked.empty() && at>63*TPS && at%(2*TPS)==0 && at<=101*TPS) {
+        char line[1024]="";
+        for(const Handle h:yanked) {
+            if(!IsAround(h) || !IsAlive2(h)){strcat_s(line," dead");continue;}
+            Vector p(0,0,0);GetPosition(h,p);Vector b(0,0,0);if(base)GetPosition(base,b);
+            char one[64];sprintf_s(one," %d:cmd %d who %d %.0f m from base",h,GetCurrentCommand(h),GetCurrentWho(h),std::hypot(p.x-b.x,p.z-b.z));
+            strcat_s(line,one);
+        }
+        VrvLog("TEST adaptivedefend: yanked t %d s%s",at/TPS,line);
+    }
+    if(at==100*TPS)for(const Handle h:raiders)if(IsAround(h) && IsAlive2(h)){Damage(h,100000);VrvLog("TEST adaptivedefend: raider %d removed",h);}
+    if(at>5*TPS && at%(5*TPS)==0 && base && IsAround(base)) {
+        Vector b(0,0,0),e(0,0,0);GetPosition(base,b);
+        if(enemyBase && IsAround(enemyBase))GetPosition(enemyBase,e);else e=spot(1000.f,0.f);
+        float ax=e.x-b.x,az=e.z-b.z;const float al=std::hypot(ax,az);ax=al>1?ax/al:1;az=al>1?az/al:0;
+        int bands[5]={};int alive=0;char line[1024]="";
+        for(const Handle h:ours) {
+            if(!IsAround(h) || !IsAlive2(h))continue;
+            ++alive;Vector p(0,0,0);GetPosition(h,p);
+            const float ahead=(p.x-b.x)*ax+(p.z-b.z)*az,side=(p.z-b.z)*ax-(p.x-b.x)*az;
+            const float r=std::hypot(p.x-b.x,p.z-b.z);
+            ++bands[r<150?0:r<240?1:r<380?2:r<520?3:4];
+            // Distance from the base, bearing off the enemy axis, and where the
+            // current order points (its distance from the base).
+            const Vector w=GetCurrentCommandWhere(h);
+            char one[40];sprintf_s(one," %.0f@%.0f>%d:%.0f",r,std::atan2(side,ahead)*57.29578f,GetCurrentCommand(h),std::hypot(w.x-b.x,w.z-b.z));
+            strcat_s(line,one);
+        }
+        int raidersAlive=0;for(const Handle h:raiders)if(IsAround(h) && IsAlive2(h))++raidersAlive;
+        VrvLog("TEST adaptivedefend: t %d s, %d alive, raiders %d, from the base <150 %d, 150-240 %d, 240-380 %d, 380-520 %d, >520 %d; m@deg>cmd:goal%s",
+            at/TPS,alive,raidersAlive,bands[0],bands[1],bands[2],bands[3],bands[4],line);
+    }
+    if(at==150*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST adaptivedefend: done");
+    }
+}
+
+// T-742: Defend turned jobs off when the craft's Go To no longer pointed
+// within 10 m of the place Defend sent it to. Does the engine keep a Go To
+// to a point as given? At 3 s a wall of five neutral recyclers 80 m east of
+// the map middle, at 4 s a tank and a scout of the player's team at the
+// middle; at 5 s both go to a point 200 m east (behind the wall), at 40 s
+// the tank to the middle recycler's centre (its roof) and the scout 1500 m
+// west on open ground. Every 0.5 s: command, where (and its distance from
+// the point given) and position.
+static inline void VrvTestGotoWhere(int Turn,int TPS)
+{
+    static int first=-1;static Handle craft[2]={};static Vector given[2];static Handle wall[5]={};
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const float ox=0.5f*(GetTerrainMinX()+GetTerrainMaxX()),oz=0.5f*(GetTerrainMinZ()+GetTerrainMaxZ());
+    const auto spot=[&](float ahead,float side) {return Vector(ox+ahead,TerrainFindFloor(ox+ahead,oz+side),oz+side);};
+    if(at==3*TPS)for(int i=0;i<5;++i)wall[i]=BuildObject("ibrecy",0,spot(80.f,(i-2)*45.f));
+    if(at==4*TPS) {
+        static const char* const kOdf[2]={"ivtank","ivscout"};
+        for(int i=0;i<2;++i){Vector p=spot(0.f,i*20.f-10.f);p.y+=2;craft[i]=BuildObject(kOdf[i],team,p);}
+        VrvLog("TEST gotowhere: wall %d %d %d %d %d, tank %d, scout %d",wall[0],wall[1],wall[2],wall[3],wall[4],craft[0],craft[1]);
+    }
+    if(at==5*TPS)for(int i=0;i<2;++i)if(craft[i]){given[i]=spot(200.f,i*20.f-10.f);Goto(craft[i],given[i],1);}
+    if(at==40*TPS) {
+        if(craft[0] && wall[2]){GetPosition(wall[2],given[0]);Goto(craft[0],given[0],1);}
+        if(craft[1]){given[1]=spot(-1500.f,0.f);Goto(craft[1],given[1],1);}
+        VrvLog("TEST gotowhere: new orders, tank to the roof (%.0f, %.1f, %.0f), scout to (%.0f, %.0f)",given[0].x,given[0].y,given[0].z,given[1].x,given[1].z);
+    }
+    // 50 s: does an Attack that ends bring an earlier Go To back? The scout
+    // goes 1500 m west, at 52 s attacks an enemy tank 80 m off, at 58 s the
+    // tank is killed; its command is logged to the end.
+    static Handle foe=0;
+    if(at==50*TPS && craft[1]) {
+        Vector p(0,0,0);GetPosition(craft[1],p);Vector q=Vector(p.x,TerrainFindFloor(p.x,p.z+80.f)+2.f,p.z+80.f);
+        foe=BuildObject("ivtank",team==2?3:2,q);SetIndependence(foe,0);Stop(foe,1);
+        given[1]=spot(-1500.f,0.f);Goto(craft[1],given[1],1);
+        VrvLog("TEST gotowhere: scout Go To (%.0f, %.0f), enemy tank %d at (%.0f, %.0f)",given[1].x,given[1].z,foe,q.x,q.z);
+    }
+    if(at==52*TPS && craft[1] && foe){Attack(craft[1],foe,1);VrvLog("TEST gotowhere: scout attacks %d",foe);}
+    if(at==58*TPS && foe && IsAround(foe)){Damage(foe,1000000);VrvLog("TEST gotowhere: enemy tank killed");}
+    if(at>=5*TPS && at%(TPS/2>0?TPS/2:1)==0)for(int i=0;i<2;++i) {
+        if(!craft[i] || !IsAround(craft[i]))continue;
+        Vector p(0,0,0);GetPosition(craft[i],p);const Vector w=GetCurrentCommandWhere(craft[i]);
+        VrvLog("TEST gotowhere: t %.1f %s cmd %d where (%.0f, %.0f) %.1f m off the point given, at (%.0f, %.0f), %.0f m to go",
+            static_cast<float>(at)/TPS,i?"scout":"tank",GetCurrentCommand(craft[i]),w.x,w.z,std::hypot(w.x-given[i].x,w.z-given[i].z),
+            p.x,p.z,std::hypot(p.x-given[i].x,p.z-given[i].z));
+    }
+    if(at==70*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST gotowhere: done");
+    }
+}
+
+// T-741: an enemy scout "just turns in place". CpuTactics::GoAll ran once a
+// second and gave each craft of a raid, patrol, ambush or escort a new Go To
+// unless its command was a Go To within 15 m of its spot - also once it had
+// arrived (the engine ends a reached Go To with command 0) while its group had
+// not moved on. Four groups of three team 2 scouts. Groups 0-2 run 120 m
+// along lanes 400, 600 and 800 m from the player (vrv_new_blank: the player,
+// team 1, stands at the centre) to GoAll's spots (12 m apart): group 0 keeps
+// the old rule every second, group 1 the rule of TacticsGoto.h (left alone at
+// its spot), group 2 gets one Go To (control). Group 3 gets one Go To to spots
+// 54-78 m from the player and is left idle there (runs 2 and 3: craft idle
+// near the player turned in place with command 0). Every second per craft:
+// commands seen, Go Tos given, degrees turned (summed per turn), metres moved,
+// distance to its spot; for group 3 also its target, the order's who, its
+// ammunition and the player's distance. Every change of command is logged;
+// per group the totals of degrees turned and orders given from 25 s on.
+static inline void VrvTestPatrolSpin(int Turn,int TPS)
+{
+    static const int kCRAFT=12;
+    static const char* const kRule[4]={"old rule","new rule","one Go To","idle by the player"};
+    static int first=-1;static Handle craft[kCRAFT]={};static Vector spotAt[kCRAFT];
+    static float lastHeading[kCRAFT]={},swept[kCRAFT]={},late[4]={};static int gotos[kCRAFT]={},cmdMask[kCRAFT]={},lastCmd[kCRAFT]={},lateOrders[4]={};
+    static Vector secondStart[kCRAFT];
+    if(first<0){first=Turn;for(int i=0;i<kCRAFT;++i)lastCmd[i]=-1;}
+    const int at=Turn-first;
+    const float ox=0.5f*(GetTerrainMinX()+GetTerrainMaxX()),oz=0.5f*(GetTerrainMinZ()+GetTerrainMaxZ());
+    const auto ground=[](float x,float z){return Vector(x,TerrainFindFloor(x,z),z);};
+    const Handle player=GetPlayerHandle();
+    Vector playerAt(0,0,0);if(player)GetPosition(player,playerAt);
+    if(at==4*TPS) {
+        char odf[64]="ivscout_vsr";if(!DoesODFExist(odf))strcpy_s(odf,"ivscout");
+        for(int i=0;i<kCRAFT;++i) {
+            const int g=i/3,k=i%3;
+            Vector p,s;
+            if(g<3){const float z=oz+400.f+static_cast<float>(g)*200.f;p=ground(ox-60.f,z+static_cast<float>(k-1)*10.f);s=ground(ox+60.f+static_cast<float>(k-1)*12.f,z);}
+            else{p=ground(playerAt.x+180.f,playerAt.z+static_cast<float>(k-1)*10.f);s=ground(playerAt.x+66.f+static_cast<float>(k-1)*12.f,playerAt.z);}
+            p.y+=2.f;craft[i]=BuildObject(odf,2,p);spotAt[i]=s;
+            if(craft[i]){const Vector f=GetFront(craft[i]);lastHeading[i]=std::atan2(f.x,f.z)*57.29578f;GetPosition(craft[i],secondStart[i]);}
+        }
+        VrvLog("TEST patrolspin: %s, player %d team %d at (%.0f, %.0f), lanes z %.0f %.0f %.0f, spots x %.0f..%.0f; group 3 spots x %.0f..%.0f z %.0f, ally %d",odf,player,
+            player?GetTeamNum(player):-1,playerAt.x,playerAt.z,spotAt[0].z,spotAt[3].z,spotAt[6].z,spotAt[0].x,spotAt[2].x,spotAt[9].x,spotAt[11].x,spotAt[9].z,
+            (player && craft[9])?static_cast<int>(IsAlly(craft[9],player)):-1);
+    }
+    if(at<=4*TPS)return;
+    for(int i=0;i<kCRAFT;++i) {
+        const Handle h=craft[i];
+        if(!h || !IsAround(h))continue;
+        const Vector f=GetFront(h);const float heading=std::atan2(f.x,f.z)*57.29578f;
+        float turn=heading-lastHeading[i];while(turn>180.f)turn-=360.f;while(turn<-180.f)turn+=360.f;
+        swept[i]+=std::fabs(turn);lastHeading[i]=heading;
+        if(at>25*TPS)late[i/3]+=std::fabs(turn);
+        const int cmd=GetCurrentCommand(h);cmdMask[i]|=1<<(cmd&31);
+        if(cmd!=lastCmd[i]) {
+            Vector p(0,0,0);GetPosition(h,p);
+            VrvLog("TEST patrolspin: t %.2f craft %d (%s) cmd %d -> %d at (%.1f, %.1f), %.1f m from its spot",static_cast<float>(at)/TPS,i,kRule[i/3],lastCmd[i],cmd,p.x,p.z,
+                std::hypot(p.x-spotAt[i].x,p.z-spotAt[i].z));
+            lastCmd[i]=cmd;
+        }
+    }
+    if(at==5*TPS)for(int i=0;i<kCRAFT;++i)if(craft[i]){Goto(craft[i],spotAt[i],1);++gotos[i];}
+    if(at>5*TPS && at%TPS==0)for(int i=0;i<kCRAFT;++i) {
+        const Handle h=craft[i];
+        if(!h || !IsAround(h))continue;
+        Vector p(0,0,0);GetPosition(h,p);
+        const float atOff=std::hypot(p.x-spotAt[i].x,p.z-spotAt[i].z);
+        char extra[160]="";
+        if(i/3==3)sprintf_s(extra,", target %d, who %d, ammo %ld, player %.0f m, omega %.0f deg/s",GetTarget(h),GetCurrentWho(h),GetCurAmmo(h),
+            std::hypot(p.x-playerAt.x,p.z-playerAt.z),GetOmega(h).y*57.29578f);
+        VrvLog("TEST patrolspin: t %d s craft %d (%s) cmds 0x%x, %d Go To, turned %.0f deg, moved %.1f m, %.1f m from its spot, speed %.1f%s",at/TPS,i,
+            kRule[i/3],cmdMask[i],gotos[i],swept[i],std::hypot(p.x-secondStart[i].x,p.z-secondStart[i].z),atOff,
+            std::hypot(GetVelocity(h).x,GetVelocity(h).z),extra);
+        swept[i]=0.f;gotos[i]=0;cmdMask[i]=0;secondStart[i]=p;
+        if(i/3>=2)continue;
+        // GoAll, as CpuTactics.cpp has it, with the old rule or the new one.
+        const int cmd=GetCurrentCommand(h);const Vector w=GetCurrentCommandWhere(h);
+        const vrv::tactics::GoStep step=vrv::tactics::NextGo(cmd==CMD_GO,(cmd==CMD_GO)?std::hypot(w.x-spotAt[i].x,w.z-spotAt[i].z):0.f,cmd==CMD_NONE,
+            cmd==CMD_STOP,atOff,i/3==0);
+        if(step==vrv::tactics::GO_SEND){Goto(h,spotAt[i],1);++gotos[i];if(at>25*TPS)++lateOrders[i/3];}
+    }
+    if(at==75*TPS) {
+        for(int g=0;g<4;++g)VrvLog("TEST patrolspin: group %d (%s) from 25 s to 75 s: turned %.0f deg in all, %d orders given",g,kRule[g],late[g],lateOrders[g]);
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST patrolspin: done");
+    }
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "patrolspin") && !IsNetworkOn() && TPS>0) {
+			VrvTestPatrolSpin(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "gotowhere") && !IsNetworkOn() && TPS>0) {
+			VrvTestGotoWhere(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "adaptivedefend") && !IsNetworkOn() && TPS>0) {
+			VrvTestAdaptiveDefend(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "emptyscout") && !IsNetworkOn() && TPS>0) {
+			VrvTestEmptyScout(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wavfiles") && TPS>0) {
+			VrvTestWavFiles(Turn,TPS);return;
+		}
+	}
+	{
+		char which[32] = "";
+		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "scionjet") && !IsNetworkOn() && TPS>0) {
+			VrvTestScionJet(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "huntend") && !IsNetworkOn() && TPS>0) {
+			VrvTestHuntEnd(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "pilotswarm") && !IsNetworkOn() && TPS>0) {
+			VrvTestPilotSwarm(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "combatvisuals") && !IsNetworkOn() && TPS>0) {
+			VrvTestCombatVisuals(Turn,TPS);return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "killfeedicons") && !IsNetworkOn() && TPS > 0) {
 			VrvTestKillfeedIcons(Turn, TPS);
 			return;

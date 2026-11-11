@@ -50,6 +50,10 @@ static bool GetAllGameObjectHandles(size_t &Count, Handle *Out)
 	return true;
 }
 static void CleanODFName(char *) {} // Fixture ODF names already have no path or extension.
+// Team 1 has a human player; team 2 is a computer (IsHumanTeam).
+static Handle GetPlayerHandle(int Team) { return Team == 1 ? 99999 : 0; }
+static int GetFirstAlliedTeam(int Team) { return Team; }
+static int GetLastAlliedTeam(int Team) { return Team; }
 static void VrvLog(const char *, ...) {}
 HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
@@ -209,5 +213,60 @@ int main()
 		Check(GetGroup(invalidTen)>=1 && GetGroup(invalidTen)<=9,"FFA still recovers a genuinely inaccessible group into its own visible range");
 	}
 	remappedHandles=reverseEnumeration=false;
+#if VRV_BOARDED_GROUPS
+	// T-785: the engine gives a craft a pilot of a human team gets into that
+	// team's first empty group. VRV notes the group it had while empty and
+	// puts it back there.
+	{
+		objects.clear(); teamplay=true; network=false;
+		UnitOrders boarding; boarding.m_ReactiveGoto=1; boarding.m_TurnCounter=1234; boarding.m_NumNewUnits=0;
+		const Handle a=Add("CLASS_MORPHTANK","fvscoutm_vsr",2), b=Add("CLASS_MORPHTANK","fvscoutm_vsr",2);
+		const Handle pilot=Add("CLASS_PERSON","fspilo",0);
+		boarding.NoteBoarding(pilot,a); boarding.NoteBoarding(pilot,a);
+		Check(boarding.m_NumNewUnits==1 && boarding.m_NewUnit[0]==a && boarding.m_NewUnitTurn[0]==1234 &&
+			boarding.m_NewUnitCmd[0]==kBOARDED_BASE-3,"a boarded craft is queued once with the group it had while empty");
+		SetGroup(a,3); // the engine's choice: the first empty group
+		boarding.RegroupBoarded(a,2);
+		Check(GetGroup(a)==2 && GetGroup(b)==2,"a boarded craft goes back to the group of its fellows");
+		boarding.RegroupBoarded(a,2);
+		Check(GetGroup(a)==2,"regrouping a craft already in its group changes nothing");
+
+		objects[IndexOf(pilot)].player=true; boarding.m_NumNewUnits=0;
+		boarding.NoteBoarding(pilot,b);
+		Check(boarding.m_NumNewUnits==0,"the player's own entry is not regrouped");
+		objects[IndexOf(pilot)].player=false; objects[IndexOf(pilot)].team=2;
+		boarding.NoteBoarding(pilot,b);
+		Check(boarding.m_NumNewUnits==0,"a computer team's boarding is left to its AI");
+		objects[IndexOf(pilot)].team=1; boarding.m_ReactiveGoto=0;
+		boarding.NoteBoarding(pilot,b);
+		Check(boarding.m_NumNewUnits==0,"without VRV automation a boarding is not noted");
+		boarding.m_ReactiveGoto=1;
+		const Handle foreign=Add("CLASS_MORPHTANK","fvscoutm_vsr",4,2);
+		boarding.NoteBoarding(pilot,foreign);
+		Check(boarding.m_NumNewUnits==1 && boarding.m_NewUnitCmd[0]==kBOARDED_BASE,"another team's group number is not kept");
+
+		// Its fellows gone: it joins a group of its own type instead.
+		objects.clear();
+		const Handle alone=Add("CLASS_MORPHTANK","fvscoutm_vsr",3);
+		Add("CLASS_WINGMAN","ivtank_vsr",1); Add("CLASS_MORPHTANK","fvscoutm_vsr",4);
+		boarding.RegroupBoarded(alone,2);
+		Check(GetGroup(alone)==4,"a boarded craft with an empty old group joins its own type");
+		// The old group filled up meanwhile.
+		objects.clear();
+		const Handle late=Add("CLASS_MORPHTANK","fvscoutm_vsr",3);
+		for(int i=0;i<10;++i) Add("CLASS_MORPHTANK","fvscoutm_vsr",2);
+		boarding.RegroupBoarded(late,2);
+		Check(GetGroup(late)!=2 && GetGroup(late)>=1 && GetGroup(late)<=5,"a boarded craft never overfills its old group");
+		// Base group or ungrouped: the player's choice, never restored.
+		objects.clear();
+		const Handle based=Add("CLASS_MORPHTANK","fvscoutm_vsr",3);
+		Add("CLASS_WINGMAN","ivtank_vsr",0); Add("CLASS_MORPHTANK","fvscoutm_vsr",5);
+		boarding.RegroupBoarded(based,0);
+		Check(GetGroup(based)==5,"group 0 is not restored; the craft joins its own type");
+		network=true;
+	}
+#else
+	Check(false, "boarded craft regrouping is missing");
+#endif
 	printf("PASS: %d executed manual-group, starting-medic and combat-overflow checks.\n", checks);
 }

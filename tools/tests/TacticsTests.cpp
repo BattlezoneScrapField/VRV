@@ -126,9 +126,12 @@ static void Attack(Handle h, Handle who, int priority)
 	world[h].cmd = CMD_ATTACK; world[h].who = who; world[h].priority = priority; world[h].idle = false;
 	Log("attack", h, who, (float)priority, 0.0f);
 }
+// As the engine does: Stop(h, 1) leaves GetCurrentCommand at 0, not CMD_STOP
+// (T-741 probe patrolspin run 2, a scout stopped every second read 0 on every
+// turn).
 static void Stop(Handle h, int priority)
 {
-	world[h].cmd = priority ? CMD_STOP : CMD_NONE; world[h].priority = priority; world[h].idle = (priority == 0); world[h].who = 0;
+	world[h].cmd = CMD_NONE; world[h].priority = priority; world[h].idle = (priority == 0); world[h].who = 0;
 	Log("stop", h, priority, 0.0f, 0.0f);
 }
 static void SetCommand(Handle h, int cmd, int priority)
@@ -256,6 +259,7 @@ template<class T> static bool Read(T *data, int count)
 }
 static void ConvertHandles(Handle *h, int count) { for(int i = 0; i < count; ++i) if(h[i]) h[i] += 1000; }
 
+#include "TacticsGoto.h"
 #include "tactics_impl.inc"
 
 // --- tests ----------------------------------------------------------------
@@ -523,6 +527,57 @@ int main()
 		Check(!t.StartPatrol(CPU, t.m_View[CPU]), "but only one pair");
 	}
 
+	// T-741: the engine ends a reached Go To with command 0 (probe gotowhere,
+	// T-742). A patrol craft at its spot while its partner was still on the
+	// way got the same Go To again every second and turned round the point
+	// (probe patrolspin): it is left alone there now, and sent again only when
+	// it is pushed off its spot. Not held with a Stop either: Stop(h, 1) leaves
+	// the command at 0, and a Stop every second turned it as much (run 2).
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 6000;
+		Prepare(t, CpuTactics::EASY, turn);
+		Check(t.StartPatrol(CPU, t.m_View[CPU]), "a patrol pair sets out");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_PATROL);
+		Tick(t, turn);
+		const Handle there = o ? o->units[0] : 0, behind = o ? o->units[1] : 0;
+		Check(there && behind && (world[there].cmd == CMD_GO) && (world[behind].cmd == CMD_GO), "both craft go to their spots");
+		const Vector spot = world[there].where;
+		world[there].pos = Vector(spot.x + 2.0f, 0.0f, spot.z + 1.0f);
+		world[there].cmd = CMD_NONE; world[there].idle = true; world[there].priority = 0;
+		const auto ordersTo = [](Handle h, const char *what) {
+			char head[48]; sprintf_s(head, "%s %d ", what, h);
+			int n = 0;
+			for(const auto &line : orders) n += (line.compare(0, strlen(head), head) == 0) ? 1 : 0;
+			return n;
+		};
+		orders.clear();
+		Tick(t, turn);
+		Check(o && (o->stage == CpuTactics::ST_MOVE) && (ordersTo(there, "goto") + ordersTo(there, "stop") == 0) &&
+			(world[there].cmd == CMD_NONE) && t.Owns(there), "at its spot with no order, the craft is given none, not sent again");
+		orders.clear();
+		for(int s = 0; s < 5; ++s)
+		{
+			// As the engine does: a Go To to where the craft stands ends at once.
+			if((world[there].cmd == CMD_GO) && (DistanceXZ(world[there].pos, world[there].where) < 3.0f))
+			{
+				world[there].cmd = CMD_NONE; world[there].idle = true; world[there].priority = 0;
+			}
+			Tick(t, turn);
+		}
+		Check((ordersTo(there, "goto") + ordersTo(there, "stop") == 0) && (FirstOp(t, CpuTactics::OP_PATROL) == o) && t.Owns(there),
+			"it is left alone and stays in the patrol while its partner is on the way");
+		Check(world[behind].cmd == CMD_GO, "its partner keeps going");
+		world[there].pos = Vector(spot.x + 40.0f, 0.0f, spot.z);
+		Tick(t, turn);
+		Check((world[there].cmd == CMD_GO) && (DistanceXZ(world[there].where, spot) < 1.0f), "pushed 40 m off its spot, it is sent back");
+		world[there].pos = spot;
+		world[behind].pos = world[behind].where;
+		Tick(t, turn);
+		Check(o && (o->step == 1), "both there: the patrol moves on to its next point");
+	}
+
 	// Raids take what is free: two craft are enough, never more than raidSize,
 	// and the AIP keeps its share of the army.
 	Reset(5);
@@ -587,7 +642,7 @@ int main()
 		Check(site.x > 300.0f && site.x < 900.0f && fabsf(site.z) > 40.0f, "beside the way in, on our half of the map");
 		Tick(t, turn); Teleport(); Tick(t, turn);
 		bool hold = o && o->stage == CpuTactics::ST_HOLD;
-		for(int k = 0; o && k < o->numUnits; ++k) hold = hold && world[o->units[k]].cmd == CMD_STOP;
+		for(int k = 0; o && k < o->numUnits; ++k) hold = hold && (world[o->units[k]].cmd == CMD_NONE) && (world[o->units[k]].priority == 1);
 		Check(hold, "there, the group holds still");
 		const Handle prey = Add(HUMAN, "CLASS_HOVER", "ivscout", site.x + 120.0f, site.z);
 		Tick(t, turn);

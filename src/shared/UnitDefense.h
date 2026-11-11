@@ -17,7 +17,9 @@
 //   scavengers and extractors away from the base; escorts stay with the
 //   scavengers driving about (not the ones at the base); pickets patrol a
 //   line kPICKET_DISTANCE out from the recycler on the side facing the
-//   enemy. The pools at the base are left to the base itself. Each job gets
+//   enemy; the pickets beyond what the base needs (BaseLineNeed: fewer for
+//   each gun at the base) stand on a forward line further out while no
+//   enemy is at the base (T-743). The pools at the base are left to the base itself. Each job gets
 //   a share of the units in proportion to what it has to look after; heavy
 //   and slow craft (assault tanks, walkers, artillery, anything under
 //   kHEAVY_SPEED) guard and picket first, fast hover craft escort first.
@@ -299,6 +301,7 @@ private:
 		bool hasBase;       // a recycler or factory
 		Vector basePos;
 		Vector enemyDir;    // unit vector from the base toward the enemy
+		float enemyDistance; // from the base to the nearest enemy base; 0 if none
 		int fixedDefenses;  // live friendly stationary guns within supporting distance of the base
 		Handle baseFoes[MAX_BASE_FOES]; // enemies at the base, nearest first
 		int numBaseFoes;
@@ -326,6 +329,8 @@ private:
 	void DefendBase(int Team, const TeamView &V, int Members);
 	void AssignStrikes(int Team, const TeamView &V, int Members);
 	bool CheckOrders(int u);
+	bool EngineAttackStep(const Unit &U, int Cmd, Handle Who) const;
+	bool EngineStepNear(const Unit &U) const;
 	void GiveGoto(int u, const Vector &Where);
 	void GiveAttack(int u, Handle Enemy);
 	bool HoldDefendDistance(int u, Handle Enemy);
@@ -417,6 +422,7 @@ private:
 	bool FormationPlace(int u,const Vector &Wanted,Vector &Out) const;
 	bool m_Dirty[MAX_TEAMS];
 	int m_NextAssign[MAX_TEAMS];
+	int m_LineLog[MAX_TEAMS]; // T-743: last logged base/forward/escort split (log only, not saved)
 	// Last shot time seen per post, so a post hit since the last tick counts
 	// as attacked (matched by handle).
 	Handle m_ShotPost[MAX_POSTS];

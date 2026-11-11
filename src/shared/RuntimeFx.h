@@ -58,7 +58,16 @@ inline int ProjectServicePods(const std::map<std::string,std::string>& originals
         Set(lines,"powerupclass","soundpickup","\"vrv_servicepod_pickup.wav\"");
         // A stable alias for the bays' free pods, from this installed mod's
         // actual service-pod definition rather than a race-specific guess.
-        if(!projected.count("vrv_free_servicepod.odf"))projected["vrv_free_servicepod.odf"]=Join(lines);
+        if(!projected.count("vrv_free_servicepod.odf")) {
+            // Without a card of its own the engine wants one named after the
+            // alias: "Interactable ODF 'vrv_free_servicepod.odf' attempted to
+            // use info 'vrv_free_servicepod.inf' which does not exist" (T-813).
+            // The alias shows its source's card; a source without one stays quiet.
+            auto alias=lines;
+            if(Get(alias,"gameobjectclass","infoname").empty())Set(alias,"gameobjectclass","infoname","\""+name+".inf\"");
+            Set(alias,"gameobjectclass","ignoremissinginf","true");
+            projected["vrv_free_servicepod.odf"]=Join(alias);
+        }
         projected[file.first]=Join(lines);++count;
     }
     return count;

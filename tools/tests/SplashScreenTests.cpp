@@ -64,6 +64,7 @@ static void VrvLog(const char *Format, ...)
 }
 
 #include "SplashScreen.cpp"
+#include "EditorLoad.h"
 
 // One rotation as SplashRotation makes it, on this thread: the pick, or 0
 // when nothing was put in place.
@@ -269,7 +270,30 @@ int main(int argc, char **argv)
 	Check(FromOutput(games + L"\\vrv", true) == games + L"\\vrv\\", "the folder's name in any case");
 	Check(FromOutput(games + L"\\Other\\", false) == games + L"\\Other\\", "another profile without a VRV folder stays as it is");
 	Check(FromOutput(L"", true).empty() && FromOutput(L"\\", true).empty(), "no folder, none");
+	// T-815/T-816: a profile of another name with a VRV folder inside is still
+	// the folder the game mounts.
+	Check(FromOutput(games + L"\\VRVNewUser\\", true) == games + L"\\VRVNewUser\\" && FromOutput(games + L"\\VRVT686", true) == games + L"\\VRVT686\\",
+		"a profile of another name keeps its folder even with a VRV folder inside");
+	Check(FromOutput(L"D:\\Battlezone Combat Commander", true) == L"D:\\Battlezone Combat Commander\\VRV\\", "the game's folder by its name alone");
 	Check(vrv::profile::Folder().empty(), "no folder when the game gives none");
+	// The editor's load marker lies in the profile itself and makes no VRV
+	// folder there, so the profile VRV writes to stays the one the game mounts.
+	{
+		const std::filesystem::path profile = std::filesystem::path(temp) / (L"VRV-profile-test-" + std::to_wstring(GetCurrentProcessId())) / L"VRVNewUser";
+		std::filesystem::remove_all(profile.parent_path(), error);
+		std::filesystem::create_directories(profile, error);
+		outputPath = profile.wstring() + L"\\";
+		const std::wstring before = vrv::profile::Folder();
+		vrv::editorload::Note(true);
+		Check(std::filesystem::is_regular_file(profile / L"editor-load.marker", error) && !std::filesystem::exists(profile / L"VRV", error),
+			"the editor's load marker is a file in the profile, no VRV folder");
+		Check(vrv::profile::Folder() == before && before == profile.wstring() + L"\\", "the profile folder stays after the editor opened");
+		Check(vrv::editorload::Seen() && !vrv::editorload::Seen(), "the marker is read once");
+		std::filesystem::create_directories(profile / L"VRV", error);
+		Check(vrv::profile::Folder() == before, "a VRV folder made by an older VRV inside the profile is not taken for it");
+		outputPath.clear();
+		std::filesystem::remove_all(profile.parent_path(), error);
+	}
 	printf("PASS: %d splash screen checks.\n", checks);
 	return 0;
 }

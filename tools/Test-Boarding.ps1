@@ -7,7 +7,11 @@ $strategy=[IO.File]::ReadAllText((Join-Path $repo 'src/strategy/VRVStrat.cpp'))
 $instant=[IO.File]::ReadAllText((Join-Path $repo 'src/mpinstant/StratInstant.cpp'))
 $methodA=[regex]::Match($strategy,'(?s)PreGetInReturnCodes Strategy02::PreGetIn\(.*?\n\}').Value
 $methodB=[regex]::Match($instant,'(?s)PreGetInReturnCodes StratInstant::PreGetIn\(.*?\n\}').Value
-if(-not $methodA -or -not $methodB){throw 'Production boarding callback missing.'}
+# T-785: Instant Action notes boardings for regrouping too.
+$ia=[IO.File]::ReadAllText((Join-Path $repo 'src/instant/InstantMission.cpp'))
+$methodC=[regex]::Match($ia,'(?s)PreGetInReturnCodes instantMission::PreGetIn\(.*?\n\}').Value
+if(-not $methodA -or -not $methodB -or -not $methodC){throw 'Production boarding callback missing.'}
+$methodB+="`n"+$methodC
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-boarding-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null

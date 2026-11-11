@@ -23,7 +23,7 @@
 #include "EngineOrderStream.h"
 bool GetOutputPath(size_t& size,wchar_t*) {size=0;return false;}
 
-struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; };
+struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; };
 static std::vector<Object> objects;
 static std::map<std::string, int> values;
 static std::map<std::string, bool> active;
@@ -148,6 +148,7 @@ static int RequestApcRaid(void*,int,const std::vector<Handle>& units) {
 static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
 static bool IsSquadCraft(Handle) {return false;}
 static bool IsDeployed(Handle) {return false;}
+static bool HasPilot(Handle h) {return !ObjectFor(h).empty;}
 static bool GetObjInfo(Handle h, int, char *Out) { strcpy_s(Out, 64, ObjectFor(h).cls); return true; }
 #include "RecyclerDeploy.h"
 static void CleanODFName(char*) {}
@@ -200,6 +201,8 @@ void UnitOrders::FlushOptions() {}
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::UpdateBuildProgress() {}
 void UnitOrders::StackIntoSameGroup(Handle) {}
+static std::vector<std::pair<Handle,int>> regrouped;
+void UnitOrders::RegroupBoarded(Handle h,int before) { regrouped.push_back({h,before}); }
 bool UnitOrders::NeedScrapKeeper(int,Handle,int) const { return false; }
 bool HuntTactics::HasJob(Handle) const {return false;}
 void HuntTactics::Cancel(Handle) { ++cancelledHunts; }
@@ -772,6 +775,30 @@ int main()
 	ui.StartRoleOrder(1,{2},8);
 	Check(existingDefense==0&&roleOrders.back()==2,"explicit Defend Pools still cancels a fresh perimeter job immediately");
 	existingDefense=0;
+	// T-785: a craft a pilot got into (PreGetIn) waits for its pilot, is
+	// regrouped once to its group before, and never takes a new job.
+	{
+		const auto savedRules=vrv::orders::teamRules[1];
+		vrv::orders::teamRules[1].ready=0;
+		const int savedStack=ui.m_Tail.settings.StackGroups;ui.m_Tail.settings.StackGroups=1;
+		objects={{1,"CLASS_WINGMAN",false,true,true},{1,"CLASS_MORPHTANK",false}};objects[1].empty=true;
+		ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=kBOARDED_BASE-(2+1);ui.m_NewUnitStarting[0]=false;
+		ui.m_NewUnitTurn[0]=1000;ui.m_TurnCounter=1010;regrouped.clear();
+		const int before=defended,beforeSecure=securedUnits;const size_t beforeHunt=roleOrders.size();
+		ui.StartNewUnits(10);
+		Check(regrouped.empty()&&ui.m_NumNewUnits==1&&ui.m_NewUnitCmd[0]==kBOARDED_BASE-3,"a boarded craft waits while its pilot is still getting in");
+		objects[1].empty=false;ui.m_TurnCounter=1012;ui.StartNewUnits(10);
+		Check(regrouped.size()==1&&regrouped[0].first==2&&regrouped[0].second==2&&ui.m_NumNewUnits==0,
+			"a boarded craft is regrouped once, to the group it had while empty");
+		Check(defended==before&&securedUnits==beforeSecure&&roleOrders.size()==beforeHunt,"boarding is not a new unit: no Defend, Secure or Hunt");
+		objects[1].empty=true;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=kBOARDED_BASE;ui.m_NewUnitTurn[0]=1000;
+		ui.m_TurnCounter=1000+(int)(kBOARDED_WAIT_SECONDS*10);regrouped.clear();ui.StartNewUnits(10);
+		Check(regrouped.empty()&&ui.m_NumNewUnits==0,"a craft whose pilot never got in leaves the queue after the wait");
+		objects[1].empty=false;ui.m_NumNewUnits=1;ui.m_NewUnit[0]=2;ui.m_NewUnitCmd[0]=kBOARDED_BASE-1;ui.m_NewUnitTurn[0]=1000;
+		ui.m_TurnCounter=1002;ui.m_Tail.settings.StackGroups=0;ui.StartNewUnits(10);
+		Check(regrouped.empty()&&ui.m_NumNewUnits==0,"StackGroups off leaves the game's group for a boarded craft");
+		ui.m_Tail.settings.StackGroups=savedStack;vrv::orders::teamRules[1]=savedRules;
+	}
 	// T-778: the opening collector does not depend on scrap discovery, local
 	// array order, or the world-specific bits of a native handle.
 	{

@@ -47,6 +47,7 @@
 #include "PictureGroup.h"
 #include "UiStyle.h"
 #include "ThirdPersonView.h"
+#include "CombatVisuals.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -65,7 +66,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -89,6 +90,9 @@ static const Set kSETS[SET_COUNT] = {
 	{ 7, { "Std", "Grey", "BZ1", "Gold", "Red", "Cyan", "Ice" }, { 0, 1, 2, 3, 4, 5, 6 } },
 	{ 3, { "Off", "Hue", "Colorize" }, { 0, 1, 2 } },
 	{ 3, { "Sparse", "Std", "Dense" }, { 0, 1, 2 } },
+	{ 3, { "Mine", "Team", "Visible" }, { 0, 1, 2 } },
+	{ 4, { "Rise", "Arc", "Scatter", "Pop" }, { 0, 1, 2, 3 } },
+	{ 5, { "Classic", "Warm", "Ice", "Gold", "Own" }, { 0, 1, 2, 3, 4 } },
 };
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
@@ -182,16 +186,30 @@ static const Line kLINES[] = {
 	{ "Max zoom %", "sat.maxzoom", kNUMBER, kLIVE, 6, 1, 6, SET_PERCENT, 25, 400, 400 },
 	{ "View bobble", "third.f2.bobble", kSWITCH, kLIVE, 9, 0, 0, SET_SWITCH, 0, 1, 0 },
 	{ "BZ1 aim", "third.f2.aim", kSWITCH, kLIVE, 9, 0, 1, SET_SWITCH, 0, 1, 1 },
-	{ "Aim dist m", "third.f2.distance", kNUMBER, kLIVE, 9, 0, 2, SET_RANGE, 10, 1000, 150 },
-	{ "Laser hue", "third.f2.hue", kNUMBER, kLIVE, 9, 0, 3, SET_HUE, 0, 359, 120 },
-	{ "Y aim unlock", "third.f2.yunlock", kSWITCH, kLIVE, 9, 0, 4, SET_SWITCH, 0, 1, 0 },
-	{ "Rigid camera", "third.f2.rigid", kSWITCH, kLIVE, 9, 0, 5, SET_SWITCH, 0, 1, 0 },
+	{ "Laser beam", "third.f2.laser", kSWITCH, kLIVE, 9, 0, 2, SET_SWITCH, 0, 1, 0 },
+	{ "One reticle", "third.f2.single", kSWITCH, kLIVE, 9, 0, 3, SET_SWITCH, 0, 1, 1 },
+	{ "Aim dist m", "third.f2.distance", kNUMBER, kLIVE, 9, 0, 4, SET_RANGE, 10, 1000, 150 },
+	{ "Laser hue", "third.f2.hue", kNUMBER, kLIVE, 9, 0, 5, SET_HUE, 0, 359, 120 },
+	{ "Ring size %", "third.f2.size", kNUMBER, kLIVE, 9, 0, 6, SET_PERCENT, 25, 400, 100 },
+	{ "Y aim unlock", "third.f2.yunlock", kSWITCH, kLIVE, 9, 0, 7, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid camera", "third.f2.rigid", kSWITCH, kLIVE, 9, 0, 8, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid pitch %", "third.f2.pitch", kNUMBER, kLIVE, 9, 0, 9, SET_PERCENT, 0, 100, 30 },
+	{ "Rigid roll %", "third.f2.roll", kNUMBER, kLIVE, 9, 0, 10, SET_PERCENT, 0, 100, 0 },
+	{ "Smoothing %", "third.f2.smooth", kNUMBER, kLIVE, 9, 0, 11, SET_PERCENT, 0, 95, 0 },
+	{ "Lift m", "third.f2.lift", kNUMBER, kLIVE, 9, 0, 12, SET_PERCENT, 0, 20, 0 },
 	{ "View bobble", "third.f3.bobble", kSWITCH, kLIVE, 9, 1, 0, SET_SWITCH, 0, 1, 0 },
 	{ "BZ1 aim", "third.f3.aim", kSWITCH, kLIVE, 9, 1, 1, SET_SWITCH, 0, 1, 1 },
-	{ "Aim dist m", "third.f3.distance", kNUMBER, kLIVE, 9, 1, 2, SET_RANGE, 10, 1000, 150 },
-	{ "Laser hue", "third.f3.hue", kNUMBER, kLIVE, 9, 1, 3, SET_HUE, 0, 359, 120 },
-	{ "Y aim unlock", "third.f3.yunlock", kSWITCH, kLIVE, 9, 1, 4, SET_SWITCH, 0, 1, 0 },
-	{ "Rigid camera", "third.f3.rigid", kSWITCH, kLIVE, 9, 1, 5, SET_SWITCH, 0, 1, 0 },
+	{ "Laser beam", "third.f3.laser", kSWITCH, kLIVE, 9, 1, 2, SET_SWITCH, 0, 1, 0 },
+	{ "One reticle", "third.f3.single", kSWITCH, kLIVE, 9, 1, 3, SET_SWITCH, 0, 1, 1 },
+	{ "Aim dist m", "third.f3.distance", kNUMBER, kLIVE, 9, 1, 4, SET_RANGE, 10, 1000, 150 },
+	{ "Laser hue", "third.f3.hue", kNUMBER, kLIVE, 9, 1, 5, SET_HUE, 0, 359, 120 },
+	{ "Ring size %", "third.f3.size", kNUMBER, kLIVE, 9, 1, 6, SET_PERCENT, 25, 400, 100 },
+	{ "Y aim unlock", "third.f3.yunlock", kSWITCH, kLIVE, 9, 1, 7, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid camera", "third.f3.rigid", kSWITCH, kLIVE, 9, 1, 8, SET_SWITCH, 0, 1, 0 },
+	{ "Rigid pitch %", "third.f3.pitch", kNUMBER, kLIVE, 9, 1, 9, SET_PERCENT, 0, 100, 30 },
+	{ "Rigid roll %", "third.f3.roll", kNUMBER, kLIVE, 9, 1, 10, SET_PERCENT, 0, 100, 0 },
+	{ "Smoothing %", "third.f3.smooth", kNUMBER, kLIVE, 9, 1, 11, SET_PERCENT, 0, 95, 0 },
+	{ "Lift m", "third.f3.lift", kNUMBER, kLIVE, 9, 1, 12, SET_PERCENT, 0, 20, 0 },
 	// Page 5: the hitmarker (Hitmarker.h, T-551). Off by default; the marks
 	// are presentation only and stay off in a network game.
 	{ "Hitmarkers", vrv::hitmarker::kKEY_ENABLED, kSWITCH, kHIT, 5, 0, 0, SET_SWITCH, 0, 1, 0 },
@@ -251,6 +269,41 @@ static const Line kLINES[] = {
 	{ "Hue", "radar.sprite.hue", kNUMBER, kRADAR, 8, 1, 2, SET_HUE, 0, 359, 0 },
 	{ "Saturation %", "radar.sprite.sat", kNUMBER, kRADAR, 8, 1, 3, SET_PERCENT, 0, 100, 100 },
 	{ "Light %", "radar.sprite.light", kNUMBER, kRADAR, 8, 1, 4, SET_PERCENT, 0, 100, 100 },
+	{ "Bulletholes", "holes.on", kSWITCH, kLIVE, 10, 0, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Lifetime s", "holes.life", kNUMBER, kLIVE, 10, 0, 1, SET_RANGE, 1, 3600, 600 },
+	{ "Fade seconds", "holes.fade", kNUMBER, kLIVE, 10, 0, 2, SET_RANGE, 0, 3600, 600 },
+	{ "Range m", "holes.range", kNUMBER, kLIVE, 10, 0, 3, SET_RANGE, 50, 2000, 600 },
+	{ "Size %", "holes.size", kNUMBER, kLIVE, 10, 0, 4, SET_PERCENT, 25, 800, 100 },
+	{ "Opacity %", "holes.alpha", kNUMBER, kLIVE, 10, 0, 5, SET_PERCENT, 0, 100, 80 },
+	{ "Stored limit", "holes.limit", kNUMBER, kLIVE, 10, 0, 6, SET_RANGE, 1024, 1048576, 262144 },
+	{ "Draw limit", "holes.draw", kNUMBER, kLIVE, 10, 0, 7, SET_RANGE, 64, 65536, 4096 },
+	{ "Impact chips", "chips.on", kSWITCH, kLIVE, 10, 1, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Life 0.1s", "chips.life", kNUMBER, kLIVE, 10, 1, 1, SET_PERCENT, 5, 200, 40 },
+	{ "Size %", "chips.size", kNUMBER, kLIVE, 10, 1, 2, SET_PERCENT, 25, 500, 150 },
+	{ "Density %", "chips.density", kNUMBER, kLIVE, 10, 1, 3, SET_PERCENT, 0, 400, 100 },
+	{ "Particle limit", "chips.limit", kNUMBER, kLIVE, 10, 1, 4, SET_RANGE, 128, 65536, 8192 },
+	{ "Hit numbers", "numbers.on", kSWITCH, kLIVE, 11, 0, 0, SET_SWITCH, 0, 1, 0 },
+	{ "Damage", "numbers.damage", kSWITCH, kLIVE, 11, 0, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Healing", "numbers.heal", kSWITCH, kLIVE, 11, 0, 2, SET_SWITCH, 0, 1, 1 },
+	{ "Show from", "numbers.scope", kCHOICE, kLIVE, 11, 0, 3, SET_NUMBER_SCOPE, 0, 2, 0 },
+	{ "Animation", "numbers.motion", kCHOICE, kLIVE, 11, 0, 4, SET_NUMBER_MOTION, 0, 3, 0 },
+	{ "Colour preset", "numbers.palette", kCHOICE, kLIVE, 11, 0, 5, SET_NUMBER_PALETTE, 0, 4, 0 },
+	{ "Life 0.1s", "numbers.life", kNUMBER, kLIVE, 11, 0, 6, SET_PERCENT, 3, 100, 15 },
+	{ "Size %", "numbers.size", kNUMBER, kLIVE, 11, 0, 7, SET_PERCENT, 25, 400, 100 },
+	{ "Range m", "numbers.range", kNUMBER, kLIVE, 11, 0, 8, SET_RANGE, 25, 2000, 600 },
+	{ "Visible limit", "numbers.limit", kNUMBER, kLIVE, 11, 0, 9, SET_PERCENT, 8, 256, 64 },
+	{ "Opacity %", "numbers.alpha", kNUMBER, kLIVE, 11, 0, 10, SET_PERCENT, 0, 100, 100 },
+	{ "Fade % life", "numbers.fade", kNUMBER, kLIVE, 11, 0, 11, SET_PERCENT, 5, 100, 45 },
+	{ "Dark outline", "numbers.outline", kSWITCH, kLIVE, 11, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Rise cm", "numbers.rise", kNUMBER, kLIVE, 11, 1, 0, SET_RANGE, 0, 1500, 200 },
+	{ "Spread cm", "numbers.spread", kNUMBER, kLIVE, 11, 1, 1, SET_RANGE, 0, 1000, 60 },
+	{ "Spawn height", "numbers.height", kNUMBER, kLIVE, 11, 1, 2, SET_RANGE, 0, 1000, 150 },
+	{ "Damage red", "numbers.r", kNUMBER, kLIVE, 11, 1, 3, SET_HUE, 0, 255, 255 },
+	{ "Damage green", "numbers.g", kNUMBER, kLIVE, 11, 1, 4, SET_HUE, 0, 255, 255 },
+	{ "Damage blue", "numbers.b", kNUMBER, kLIVE, 11, 1, 5, SET_HUE, 0, 255, 255 },
+	{ "Healing red", "numbers.hr", kNUMBER, kLIVE, 11, 1, 6, SET_HUE, 0, 255, 51 },
+	{ "Healing green", "numbers.hg", kNUMBER, kLIVE, 11, 1, 7, SET_HUE, 0, 255, 255 },
+	{ "Healing blue", "numbers.hb", kNUMBER, kLIVE, 11, 1, 8, SET_HUE, 0, 255, 89 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -270,8 +323,9 @@ static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
 static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
 static inline bool IsThird(const Line &l) { return !strncmp(l.key,"third.",6); }
+static inline bool IsCombatVisual(const Line &l) {return !strncmp(l.key,"holes.",6) || !strncmp(l.key,"chips.",6) || !strncmp(l.key,"numbers.",8);}
 static inline bool IsHit(const Line &l) { return l.target == kHIT; }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || !strncmp(l.key,"command.",8); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || !strncmp(l.key,"command.",8); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -331,10 +385,13 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return l.set==SET_NUMBER_PALETTE?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
-static inline int LineY(const Line &l) { return kTOP + l.row * (l.page == 6 || l.page == 8 || l.page == 9 ? 34 : kLINE); }
+// Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
+// and ring size; thirteen rows end above the help lines.
+static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -348,7 +405,7 @@ static inline int ValueWidth(const Line &l) { return LineX(l) + kLABEL_W + kVALU
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
 static const char *const kSLIDER_VAR = "vrv.prefs.slider";
-static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8 || l.page == 9) && l.kind == kNUMBER; }
+static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8 || (l.page == 9 && l.row >= 4 && l.row <= 6)) && l.kind == kNUMBER; }
 static inline Box SliderBox(const Line &l) {
 	return {LineX(l) + kBUTTON_X, LineY(l) + 18, Pitch(l) * kSETS[l.set].count - 2, 12, 0};
 }
@@ -1240,9 +1297,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Radar colours: lines apply live; full sprite and background apply after restarting the game.",
 		"Each layer keeps its own preset and Hue / Colorize, saturation and light. Drag sliders; release saves.",
 		"Previews show the selected colours; blips keep their team colours. HUD palette changes do not recolour the radar." },
-	{ "Shift+F2 and Shift+F3 have separate settings. View bobble Off removes camera turn smoothing; On keeps the native glide.",
-		"BZ1 aim marks the actual weapon hit surface. Aim distance sets the marker's range when the ray hits nothing.",
-		"Y aim unlock permits vertical native aim. Rigid camera follows craft pitch, yaw and roll from behind. Each view is saved separately." },
+	{ "Shift+F2 and Shift+F3 have separate settings. BZ1 aim marks the weapon's hit surface; One reticle merges the weapons into one ring.",
+		"Laser beam brings the game's laser back. Ring size scales the ring; Aim distance is its range when the ray hits nothing.",
+		"Rigid camera follows the drawn craft from behind; pitch and roll shares 0 keep the horizon level for hovering, Lift raises it." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1359,14 +1416,28 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"third.f3.bobble", "Shift+F3 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F2."},
 	{"third.f2.aim", "Shift+F2: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
 	{"third.f3.aim", "Shift+F3: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
+	{"third.f2.laser", "Shift+F2: Laser beam On brings the game's own laser sight back next to the BZ1 ring. Default Off hides it."},
+	{"third.f3.laser", "Shift+F3: Laser beam On brings the game's own laser sight back next to the BZ1 ring. Default Off hides it."},
+	{"third.f2.single", "Shift+F2: One reticle merges the weapons into one ring at their mean aim. Off draws a ring for each weapon."},
+	{"third.f3.single", "Shift+F3: One reticle merges the weapons into one ring at their mean aim. Off draws a ring for each weapon."},
 	{"third.f2.distance", "Shift+F2 marker range in metres when the aim ray hits nothing. Actual surface hits keep their true position."},
 	{"third.f3.distance", "Shift+F3 marker range in metres when the aim ray hits nothing. Actual surface hits keep their true position."},
 	{"third.f2.hue", "Shift+F2 ring and laser hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 purple."},
 	{"third.f3.hue", "Shift+F3 ring and laser hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 purple."},
+	{"third.f2.size", "Shift+F2 ring size, percent of the default (25 to 400). The ring keeps that size on screen at any range."},
+	{"third.f3.size", "Shift+F3 ring size, percent of the default (25 to 400). The ring keeps that size on screen at any range."},
 	{"third.f2.yunlock", "Shift+F2: allow vertical native aim while in third person. Horizontal aiming keeps the game's normal behavior. Default Off."},
 	{"third.f3.yunlock", "Shift+F3: allow vertical native aim while in third person. Horizontal aiming keeps the game's normal behavior. Default Off."},
-	{"third.f2.rigid", "Shift+F2: rigid camera follows the craft's pitch, yaw and roll from behind. Default Off keeps the normal camera."},
-	{"third.f3.rigid", "Shift+F3: rigid camera follows the craft's pitch, yaw and roll from behind. Default Off keeps the normal camera."},
+	{"third.f2.rigid", "Shift+F2: rigid camera stays behind the drawn craft and turns with it; pitch and roll follow their shares. Default Off."},
+	{"third.f3.rigid", "Shift+F3: rigid camera stays behind the drawn craft and turns with it; pitch and roll follow their shares. Default Off."},
+	{"third.f2.pitch", "Shift+F2 rigid camera: share of the craft's pitch it follows. 0 keeps the horizon level for hovering; 100 follows fully."},
+	{"third.f3.pitch", "Shift+F3 rigid camera: share of the craft's pitch it follows. 0 keeps the horizon level for hovering; 100 follows fully."},
+	{"third.f2.roll", "Shift+F2 rigid camera: share of the craft's roll it follows. 0 keeps the horizon level; 100 rolls with the craft."},
+	{"third.f3.roll", "Shift+F3 rigid camera: share of the craft's roll it follows. 0 keeps the horizon level; 100 rolls with the craft."},
+	{"third.f2.smooth", "Shift+F2 rigid camera: turn smoothing in percent. 0 follows the drawn craft at once; higher values glide (max 95)."},
+	{"third.f3.smooth", "Shift+F3 rigid camera: turn smoothing in percent. 0 follows the drawn craft at once; higher values glide (max 95)."},
+	{"third.f2.lift", "Shift+F2 rigid camera: extra height in metres above the craft (0 to 20), so the craft hides less of the target."},
+	{"third.f3.lift", "Shift+F3 rigid camera: extra height in metres above the craft (0 to 20), so the craft hides less of the target."},
 	{"sat.height", "Camera offset from the ground focus, in metres. Pitch affects vertical height. Editing selects Own."},
 	{"sat.fov", "Base field of view in degrees, before zoom. A lower value narrows the view; combine it with more height for a distant view."},
 	{"sat.zoom", "Initial zoom for Own and the view presets. 100% uses the base FOV; larger values narrow it. The wheel can change zoom."},
@@ -1420,6 +1491,41 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"vrv.view.hitred", "Red component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
 	{"vrv.view.hitgreen", "Green component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
 	{"vrv.view.hitblue", "Blue component shared by all three incoming-damage layers. Uses the same value as Esc > Play > Screen."},
+	{"holes.on", "Keep weapon impacts on measured terrain, walls and visible hull surfaces. Local presentation only."},
+	{"holes.life", "Lifetime in seconds. Default 600 seconds is ten minutes; marks are cleared when a mission ends or loads."},
+	{"holes.fade", "Fade duration in seconds, bounded by lifetime. Default 600 fades slowly over the full ten minutes."},
+	{"holes.range", "Maximum drawing distance in metres. Stored marks remain available when you return."},
+	{"holes.size", "Scale the dark impact mark on its collision surface."},
+	{"holes.alpha", "Maximum opacity; lifetime fade multiplies this value."},
+	{"holes.limit", "Maximum stored marks. Default 262144, up to 1048576. The oldest expires first when full."},
+	{"holes.draw", "Maximum visible marks drawn per frame. Increase for crowded battlefields at a GPU cost."},
+	{"chips.on", "Add bouncing hot fragments at weapon impacts. Particle definitions update at the next mission."},
+	{"chips.life", "Fragment lifetime in tenths of a second. Default 40 is four seconds. Next mission."},
+	{"chips.size", "Scale the small point and streak particles at impacts. Default 150 percent. Next mission."},
+	{"chips.density", "Fragment count as a percentage of normal. Zero removes added fragments. Next mission."},
+	{"chips.limit", "Maximum live particles per added impact class before the oldest are culled. Next mission."},
+	{"numbers.on", "Show actual hull damage and healing as independent world sprites. Off by default."},
+	{"numbers.damage", "Show actual hull health lost, after armour and shields. Fully absorbed shots show no damage number."},
+	{"numbers.heal", "Show actual health restored with a plus sign. Overhealing is capped at maximum health."},
+	{"numbers.scope", "Mine shows your attacks and allied medics; Team includes allies; Visible includes observed combat. Hidden victims never show."},
+	{"numbers.motion", "Rise, Arc, Scatter or Pop. Each number moves from its birth position independently of the victim."},
+	{"numbers.palette", "Choose damage/healing colours together. Own preserves the six editable RGB values."},
+	{"numbers.life", "Lifetime in tenths of a second. Default 15 is one and a half seconds."},
+	{"numbers.size", "Readable sprite size as a percentage of normal. Does not scale with victim size."},
+	{"numbers.range", "Maximum visible distance of floating numbers in metres."},
+	{"numbers.limit", "Maximum simultaneous numbers. The oldest disappears first when full."},
+	{"numbers.alpha", "Opacity of the independent number sprites."},
+	{"numbers.fade", "The final percentage of lifetime used for fading out."},
+	{"numbers.outline", "Dark outline improves readability over bright explosions and terrain."},
+	{"numbers.rise", "Total vertical travel in centimetres over the number lifetime."},
+	{"numbers.spread", "Sideways motion in centimetres for Arc, Scatter and Pop."},
+	{"numbers.height", "Birth offset above the hit unit in centimetres. Later movement never follows the unit."},
+	{"numbers.r", "Damage number red component, 0 to 255."},
+	{"numbers.g", "Damage number green component, 0 to 255."},
+	{"numbers.b", "Damage number blue component, 0 to 255."},
+	{"numbers.hr", "Healing number red component, 0 to 255."},
+	{"numbers.hg", "Healing number green component, 0 to 255."},
+	{"numbers.hb", "Healing number blue component, 0 to 255."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -1562,8 +1668,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live","Floating hull numbers - live, default Off"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Bouncing impact chips - next mission","Motion and independent colours"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -1663,7 +1769,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -1695,15 +1801,15 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return l.set==SET_NUMBER_PALETTE?37:l.set==SET_NUMBER_MOTION?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
 // Six pages: the five tabs after Back take 74 units each (73-wide frames), so
 // Reset starts after them.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd"};
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 56, kMENU_BOTTOM_W = 49;
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits"};
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 44, kMENU_BOTTOM_W = 42;
 // The Damage page carries three sections (edge icons, reticle arrows, mask and
 // shared colour) down to row 14. Its notes and footer stand 32 units lower so
 // no row and no note share a pixel; every other page keeps the stock rows.
@@ -1711,7 +1817,7 @@ static inline int MenuNoteY(int page) { return page == 7 ? kMENU_NOTE_Y + 32 : k
 static inline int MenuBottomY(int page) { return page == 7 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)", "VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1738,17 +1844,23 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Left: radar lines. Right: full sprite and background. Each has a separate preset, Hue / Colorize, saturation and light.",
 		"The next mission saves these settings: lines apply then; the full sprite and background need a game restart after that mission.",
 		"In play: Ctrl+. > HUD colours > Radar colours >>, with live sliders and previews. Team blips keep their own colours." },
-	{ "Left: Shift+F2. Right: Shift+F3. Each view saves bobble, surface aim, miss distance, hue, Y aim unlock and rigid camera.",
-		"Y aim unlock permits vertical native aim. Rigid camera follows craft pitch, yaw and roll from behind. Both default Off.",
-		"Actual surface hits keep their true position. Saved for the next mission. In play: Ctrl+. > 3rd person." },
+	{ "Left: Shift+F2. Right: Shift+F3. Each view saves bobble, BZ1 aim, laser, one reticle, range, hue, ring size and the camera rows.",
+		"Rigid camera follows the drawn craft; pitch and roll shares 0 keep the horizon level for hovering, Lift raises the camera.",
+		"Y aim unlock permits vertical native aim. Saved for the next mission. In play: Ctrl+. > 3rd person." },
+	{ "Weapon impact marks fade over ten minutes by default. Store up to 1048576; the separate draw limit controls visible cost.",
+		"Left: Bulletholes, live in play. Right: bouncing impact chips, applied at the next mission. No simulated objects are spent on marks.",
+		"Marks follow a hit hull; terrain and wall marks stay on their surface. In play: Ctrl+. > Bulletholes." },
+	{ "Off by default. Actual hull damage is shown with a minus; restored health with a plus. Shields and overheal do not invent HP.",
+		"Mine includes allied medics healing another ally. Numbers move from their birth position; they never stick to a moving unit.",
+		"Pick Rise, Arc, Scatter or Pop and a colour preset, or edit size, motion, opacity and separate RGB colours. In play: Ctrl+. > Hit numbers." },
 };
 
-// A variable's value for the file: six places whatever the value, so the
+// A variable's value for the file: nine places (including million-mark limits), so the
 // file keeps its size (the game indexes the addon folder as it starts).
 static inline std::string MenuSet(const std::string &var, int value)
 {
 	char line[160];
-	snprintf(line, sizeof(line), "Cmd(\"%s %6d\");\r\n", var.c_str(), value);
+	snprintf(line, sizeof(line), "Cmd(\"%s %9d\");\r\n", var.c_str(), value);
 	return line;
 }
 static inline std::string MenuButton(const std::string &name, int x, int y, int w, const char *text, const char *var, int value, const char *notify)

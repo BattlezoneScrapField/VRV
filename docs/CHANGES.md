@@ -44,6 +44,58 @@
   frames outside the mission Execute timings. Each hull definition, including
   a missing collision radius, now resolves once; obstacle positions stay live.
 
+- **Defend keeps a craft sent off during its Attack** (T-742). A Defend job
+  ended on any Go To that was not Defend's own (`CheckOrders`), so a scout
+  sent with a target-less Go To mid-fight (owner's log on Imposter: 190-330 m
+  behind the base, into the pit there) stood where it stopped for the rest
+  of the game. `EngineAttackStep` keeps the job when the Go To has no target
+  and the craft is not selected by the player (in a network game always);
+  `EngineStepNear` lets a step of the engine's own Attack (23-31 m, probe
+  `gotowhere`) run and answers a farther one with Defend's Attack at once,
+  logging `Defend: unit N was sent M m off ...`. The `job off` line now
+  names the order and what Defend gave. Fixture `Test-Defense` (1222, red
+  controls in `.saipen/evidence/T-742/redcheck`); live A/B with
+  `VRV_ADEF_YANK=1` (`adaptivedefend`): old rule 7 jobs off and 6 craft
+  still idle behind the base 87 s later, new rule 0 off and all back in the
+  fight within a second.
+
+- **Computer tactics leave an arrived craft alone** (T-741).
+  `CpuTactics::GoAll` (raid gather/flank/home, patrol, ambush move, tower
+  escort; once a second) gave each craft a new Go To unless its command was
+  a Go To within 15 m of its spot. The engine ends a reached Go To with
+  command 0, so an arrived craft got the same Go To every second until its
+  group moved on, and danced round the point (probe `patrolspin`, lanes
+  400-800 m from the player: 1475 degrees and 162 m in 10 s, 150 orders in
+  50 s; new rule as the one-Go-To control, 4 degrees and 0 orders).
+  `TacticsGoto.h NextGo` keeps a craft within `kAT_SPOT` (20 m) with no order
+  or a Stop. Holding it with `Stop(h, 1)` was tried and dropped: the engine
+  leaves the command at 0 after it, so the Stop came every second. The
+  fixture's `Stop` stub gives command 0 as the engine does (`Test-Tactics`
+  139, red control in `.saipen/evidence/T-741/redcheck`).
+  `AiDispatch::Unstick` logs `Turns in place:` (stood 8 s within 15 m,
+  turning faster than `kSPIN_OMEGA` 1 rad/s; order, who, the order's point,
+  whether the tactics run it), log only (`Test-ApcHover` 810).
+
+- **Defend adapts to a protected base** (T-743). The picket share had no
+  upper bound: with no far posts every spare unit became a picket, so 18 of
+  20 craft doubled up on the base line's 7 places. `AssignPosts` now gives
+  the base line `BaseLineNeed` = 2 per quarter of uncovered base demand
+  (7 places at most, 0 with four guns); while `numBaseFoes` is 0 the other
+  pickets take forward slots `kNUM_PICKET_SLOTS`.. (`PicketPlace`: the base
+  line + `kFORWARD_STEP` 150 m, capped `kFORWARD_ENEMY_GAP` 450 m short of
+  the nearest enemy base from `TeamView::enemyDistance`, never nearer than
+  the base line). Escorts are already at `kESCORTS_PER_SCAV` whenever the
+  base line is oversupplied. An enemy at the base returns every picket to
+  the base line. VRV.log: `Defend: team N base line ..., forward line ...`
+  when the split changes. Fixture `Test-Defense` (20 checks), live probe
+  `.saipen/evidence/T-743/Run-AdaptiveDefend.ps1`.
+  The ground check of a picket lane now starts `kPICKET_LEG_START` (40 m)
+  out along the lane instead of the base centre: `TerrainFindFloor` there
+  reads the recycler's collision mesh, and ibrecy's own structure (103.5 ->
+  110-113 m within 8 m on bearings 30-150 degrees) closed every lane on that
+  side, so all pickets stood on one side of the enemy axis. A base on a mesa
+  of 60 m radius still sends no picket down its cliff (fixture terrain 15).
+
 - **Morph captions no longer overlap tactical orders** (T-786). Native rows
   7 and 8 suppress their labels while Defend and Secure Pools own those rows.
   Native submenus and production restore their labels and progress fills.

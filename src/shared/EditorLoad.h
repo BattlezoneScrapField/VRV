@@ -17,11 +17,13 @@
 
 namespace vrv { namespace editorload {
 
+// In the profile folder itself: a VRV folder inside a profile of another name
+// moved all of VRV's files away from what the game mounts (T-815).
 inline std::wstring MarkerPath()
 {
 	const std::wstring profile = vrv::profile::Folder();
 	if(profile.empty()) return std::wstring();
-	return profile + L"VRV\\editor-load.marker";
+	return profile + L"editor-load.marker";
 }
 
 // Called every UI tick with the editor's top bar state. Writes the marker on
@@ -37,8 +39,6 @@ inline void Note(bool editorOpen)
 	if(path.empty()) return;
 	if(editorOpen)
 	{
-		const std::wstring folder = path.substr(0, path.find_last_of(L'\\'));
-		if(!folder.empty()) CreateDirectoryW(folder.c_str(), nullptr);
 		const DWORD pid = GetCurrentProcessId();
 		const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if(file == INVALID_HANDLE_VALUE) return;
