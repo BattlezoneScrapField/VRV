@@ -37,7 +37,8 @@ static float terrainMax=1000;
 static int nativeUndos = 0;
 static int failResize = 0;
 static bool mockMouseDown = false;
-static SHORT FixtureKeyState(int key) { return key == VK_LBUTTON && mockMouseDown ? static_cast<SHORT>(0x8000) : 0; }
+static bool mockUndoDown = false;
+static SHORT FixtureKeyState(int key) { return (key == VK_LBUTTON && mockMouseDown) || ((key == VK_CONTROL || key == 'Z') && mockUndoDown) ? static_cast<SHORT>(0x8000) : 0; }
 static void IFace_ConsoleCmd(const char* command) { Check(std::strcmp(command,"editor.undo")==0,"only native undo delegated");++nativeUndos; }
 static const char* ControlName(const char* name) { return *name=='|'?name+1:name; }
 static bool IFace_IsActive(const char* name) { return controls[ControlName(name)]; }
@@ -156,7 +157,17 @@ int main() {
     Check(fixturePaths.at("edge_path").count==points,"sky aim cannot add a point beneath camera");direction=Vector(0,-1,1);
     controls["EditPath"]=false;integers["vrv.editor.path.action"]=11;Update(true);
     Check(fixturePaths.size()==count&&integers["vrv.editor.path.action"]==0,"hidden page discards stale actions");
-    integers["vrv.editor.path.action"]=16;Update(true);Check(nativeUndos==1,"Ctrl+Z outside Paths delegates to stock editor undo");
+    integers["vrv.editor.path.action"]=16;Update(true);Check(nativeUndos==1,"the Undo button outside Paths delegates to stock editor undo");
+    mockUndoDown = true;
+    for(int repeat=0;repeat<8;++repeat) { integers["vrv.editor.path.action"]=16;Update(true); }
+    Check(nativeUndos==1,"a held Ctrl+Z chord leaves its one undo to the game's own binding, never stacking a second");
+    mockUndoDown = false;Update(true);
+    mockUndoDown = true;integers["vrv.editor.path.action"]=16;Update(true);
+    Check(nativeUndos==1,"pressing the Ctrl+Z chord again still delegates no undo");
+    mockUndoDown = false;Update(true);
+    integers["vrv.editor.path.action"]=16;Update(true);
+    Check(nativeUndos==2,"the Undo button works independently after the shortcut is released");
+    nativeUndos = 1; // The remaining delegation checks use their original baseline.
     // Schematic view (Shift+F9, viewMode == 8u) handles Ctrl+Z for paths even when EditPath is inactive:
     *reinterpret_cast<std::uint32_t*>(fixtureImage + 0xa87b730) = 8u; // SCHEMATIC view mode
     Vrv185CreatePath("schematic_path", 10, 20);
@@ -166,6 +177,16 @@ int main() {
     Check(!fixturePaths.count("schematic_path") && nativeUndos == 1, "Ctrl+Z in Shift+F9 schematic view undos path edit directly");
     *reinterpret_cast<std::uint32_t*>(fixtureImage + 0xa87b730) = 0u; // restore
     controls["EditPath"]=true;
+    const auto beforeHeldPathUndo=CapturePaths();
+    ExecuteAction(9);const auto afterFirstPathEdit=CapturePaths();
+    ExecuteAction(9);
+    mockUndoDown=true;
+    for(int repeat=0;repeat<8;++repeat) { integers["vrv.editor.path.action"]=16;Update(true); }
+    Check(CapturePaths()==afterFirstPathEdit,"held Ctrl+Z undoes one path transaction, not the full path history");
+    mockUndoDown=false;Update(true);
+    mockUndoDown=true;integers["vrv.editor.path.action"]=16;Update(true);
+    Check(CapturePaths()==beforeHeldPathUndo,"second physical Ctrl+Z press undoes the preceding path transaction");
+    mockUndoDown=false;Update(true);
     for(int i=0;i<45;++i)Vrv185CreatePath(("custom_"+std::to_string(i)).c_str(),1,2);
     ExecuteAction(20);std::vector<std::string> listed;
     for(int page=0;page<4;++page){for(const auto& name:s_Host.listNames)if(!name.empty())listed.push_back(name);ExecuteAction(19);}

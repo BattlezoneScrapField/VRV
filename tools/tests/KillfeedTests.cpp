@@ -155,9 +155,19 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");
     const auto longNames=Place(geometry,{0,0,1920,1080},1,{},32,32);
     Check(content.width<longNames.width&&content.killerWidth<content.victimWidth,"auto-fit follows each name column instead of reserving two maximum names");
     Check(content.x+content.width==longNames.x+longNames.width,"different content lengths keep the same right edge");
-    Check(content.width<=wide.width&&content.killerWidth+content.victimWidth+content.icon*3+24==content.width,"fitted columns stay inside the configured width");
+    Check(content.width<=wide.width&&content.killerWidth+content.victimWidth+content.icon*3+24<=content.width&&content.width-(content.killerWidth+content.victimWidth+content.icon*3+24)<2*content.glyph,"fitted columns stay inside the configured width with at most one grid step of slack");
     const auto extreme=Place(geometry,{0,0,1920,1080},1,{},2147483647,2147483647);
     Check(extreme.valid&&extreme.width<=600,"untrusted character counts clamp before bucket arithmetic");
+    {   // Owner settings from the empty-black report: PILOT/SENTRY and
+        // SENTRY/MISSILE SCOUT at HUD 2.0. Four-character buckets gave 400 and
+        // 528 px; exact names leave at most two glyphs of dead black.
+        Settings owner;owner.Set(AutoFit,1);owner.Set(Background,1);owner.Set(Font,1);owner.Set(Width,420);owner.Set(Scale,100);owner.Set(IconSize,16);
+        const auto pilot=Place(owner,{0,0,1920,1080},2,{},5,6);
+        const auto scout=Place(owner,{0,0,1920,1080},2,{},6,13);
+        Check(pilot.width==320&&scout.width==448,"T-919: the reported rows take 320/448 px instead of the bucketed 400/528 px");
+        Check(pilot.width-((5+6)*pilot.glyph+pilot.icon*3+48)<2*pilot.glyph&&scout.width-((6+13)*scout.glyph+scout.icon*3+48)<2*scout.glyph,"T-919: a proportional row's background is its text plus one grid step");
+        Check(Place(owner,{0,0,1920,1080},2,{},4,4).width!=Place(owner,{0,0,1920,1080},2,{},5,5).width,"T-919: names in one four-character bucket keep their own widths");
+    }
     {Settings framed;framed.Set(AutoFit,1);framed.Set(Background,1);const Viewport vp{0,0,1920,1080};const auto frame=Place(framed,vp,2);const auto widths=FitWidths(framed,vp,2);
         const auto g=FrameGeometry(framed,frame,widths);bool exact=true,inside=true;
         for(int kc=1;kc<=40;kc+=3)for(int vc=1;vc<=40;vc+=5){const auto l=Place(framed,vp,2,{},kc,vc);const auto f=FitIn(g,l);
@@ -170,6 +180,7 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");
     const auto weaponStart=cfg.find("CreateControl(\"Death\"");
     const auto weaponBody=cfg.substr(weaponStart,cfg.find('}',weaponStart)-weaponStart);
     Check(weaponBody.find("Image(\"vrv_kf_death_")!=std::string::npos&&cfg.find("CreateControl(\"W0\"")==std::string::npos,"unknown killing weapon uses the supplied death skull and emits no dash control");
+    Check(cfg.find("Text(\"?\")")==std::string::npos,"T-578: no native row control falls back to a question mark");
     Settings own;auto ownEntry=Event(5001,1);
     Check(OwnKillHighlight(own,ownEntry),"confirmed own kill is highlighted by default");
     ownEntry.event.killer.local=false;Check(!OwnKillHighlight(own,ownEntry),"other actors do not inherit own-kill highlight");ownEntry.event.killer.local=true;

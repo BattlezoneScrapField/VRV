@@ -67,7 +67,7 @@ inline int auditChecks=0,auditLines=0;
 constexpr int AuditTeams=16;
 inline int auditTeam=-1;
 inline bool auditMorphed=false;
-inline int auditTeamChecks[AuditTeams]={},auditTeamLaunches[AuditTeams]={};
+inline int auditTeamChecks[AuditTeams]={},auditTeamLaunches[AuditTeams]={},auditTeamBlind[AuditTeams]={};
 inline int auditMorphedChecks=0,auditMorphedLaunches=0,auditIneligible=0;
 // Checks per audit line: 3000; test-hook builds read VRV_AIJET_AUDIT_EVERY so
 // a 30 s probe gets lines (T-814).
@@ -83,18 +83,22 @@ inline int AuditEvery() {
 inline void Note(int slot) {
     if(GetCurWorld()!=0 || slot<0 || slot>=AuditSlots) return;
     ++auditCounts[slot];
-    if(auditTeam>=0 && auditTeam<AuditTeams) {++auditTeamChecks[auditTeam];if(slot==Launched) ++auditTeamLaunches[auditTeam];}
+    if(auditTeam>=0 && auditTeam<AuditTeams) {
+        ++auditTeamChecks[auditTeam];
+        if(slot==Launched) ++auditTeamLaunches[auditTeam];
+        if(slot==AuditBlind) ++auditTeamBlind[auditTeam];
+    }
     if(auditMorphed) {++auditMorphedChecks;if(slot==Launched) ++auditMorphedLaunches;}
     if(++auditChecks<AuditEvery() || auditLines>=48) return;
     ++auditLines;
-    char teams[256]="";size_t used=0;
-    for(int t=0;t<AuditTeams && used+24<sizeof(teams);++t) if(auditTeamChecks[t]) {
-        const int wrote=sprintf_s(teams+used,sizeof(teams)-used,"%s%d %d/%d",used?", ":"",t,auditTeamChecks[t],auditTeamLaunches[t]);
+    char teams[384]="";size_t used=0;
+    for(int t=0;t<AuditTeams && used+32<sizeof(teams);++t) if(auditTeamChecks[t]) {
+        const int wrote=sprintf_s(teams+used,sizeof(teams)-used,"%s%d %d/%d/%d",used?", ":"",t,auditTeamChecks[t],auditTeamLaunches[t],auditTeamBlind[t]);
         if(wrote>0) used+=static_cast<size_t>(wrote);
     }
     VrvLog("AI Jet audit: %d checks: launched %d; off %d, order without fight %d, no visible enemy %d, "
         "target over 220 m %d, not a fight %d, airborne %d, terrain wall %d, no tactic %d, flight refused %d; "
-        "by team checks/launched: %s; morphed %d/%d; not eligible %d",
+        "by team checks/launched/blind: %s; morphed %d/%d; not eligible %d",
         auditChecks,auditCounts[Launched],auditCounts[AuditOff],auditCounts[AuditOrder],auditCounts[AuditBlind],
         auditCounts[Far],auditCounts[NoFight],auditCounts[Airborne],auditCounts[Wall],auditCounts[NoUse],
         auditCounts[Flight]+auditCounts[Unset],used?teams:"none",auditMorphedChecks,auditMorphedLaunches,auditIneligible);
@@ -102,6 +106,7 @@ inline void Note(int slot) {
     for(int& count:auditCounts) count=0;
     for(int& count:auditTeamChecks) count=0;
     for(int& count:auditTeamLaunches) count=0;
+    for(int& count:auditTeamBlind) count=0;
 }
 // A computer craft that fights its plan's target across the map (Scion game
 // 10.11.2026: Attack targets 380-1200 m away, not one launch all game) fights
@@ -149,6 +154,12 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
         }
     }
     const bool hostile=enemy(target);
+    // T-824: the per-team sight bit this physics hook reads can be 0 for a
+    // computer team that fights (owner game 12.11.2026: Scion team 6 held
+    // Attack on enemies within 150 m, 0 launches all game; T-814 lab: both
+    // teams read 0 here while Execute read 1). A craft whose own engine target
+    // is that enemy is shooting at it: it sees it. Game state only (MPI safe).
+    const bool engaged=hostile && GetTarget(ship)==target;
 #ifdef VRV_TEST_HOOKS
     // T-814 lab only: objects a mission builds get no per-team visibility bit
     // by the time this hook runs (the engine resets it after Execute), so a
@@ -157,7 +168,7 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
 #else
     constexpr bool seeAll=false;
 #endif
-    if(hostile && (seeAll || IsVisibleTo(target,team))) {
+    if(hostile && (seeAll || engaged || IsVisibleTo(target,team))) {
         auto p=GetPosition(target);const auto v=GetVelocity(target);
         // A short lead avoids chasing the position an airborne player left.
         p.x+=v.x*0.4f;p.z+=v.z*0.4f;
@@ -176,9 +187,9 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
         static int blindLogged=0;
         if(GetCurWorld()==0 && blindLogged<24 && AuditEvery()<3000) {
             ++blindLogged;const auto at=target?GetPosition(target):Vector(0,0,0);
-            VrvLog("AI Jet blind: unit %d team %d command %d target %d hostile %d visible %d at %.0fm; who %d",
+            VrvLog("AI Jet blind: unit %d team %d command %d target %d hostile %d visible %d at %.0fm; who %d, engine target %d",
                 ship,team,command,target,hostile?1:0,target?(IsVisibleTo(target,team)?1:0):-1,
-                target?std::hypot(at.x-pose.posit.x,at.z-pose.posit.z):-1.0f,GetCurrentWho(ship));
+                target?std::hypot(at.x-pose.posit.x,at.z-pose.posit.z):-1.0f,GetCurrentWho(ship),GetTarget(ship));
         }
 #endif
         Note(AuditBlind);return false;
@@ -217,7 +228,11 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
                 if(found->second>0) radius=found->second;
             }
         }
-        s.obstacles.push_back({{p.x,p.y,p.z},radius});
+        // Only a structure screens a firing line. Another craft is a hull to
+        // miss in flight, never a reason to hop: the native attack run brings
+        // a craft straight back to its firing spot, so scouts stacked on one
+        // target hopped out and back over and over (T-863, owner 13.11.2026).
+        s.obstacles.push_back({{p.x,p.y,p.z},radius,IsBuilding(h)});
     }
     const auto plan=Choose(s,rules,[](float x,float z) {return TerrainFindFloor(x,z);});
     Note(plan.why);

@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace vrv { namespace orders {
-constexpr int OptionCount=81;
+constexpr int OptionCount=82;
 struct RuleState {int ready=0;std::array<int,OptionCount> values{};};
 inline RuleState rules;
 // IFace variables and keyboard input belong to the process, while the engine

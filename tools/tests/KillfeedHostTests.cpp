@@ -21,8 +21,11 @@ enum ObjectInfoType {Get_CFG,Get_GOClass,Get_ODF,Get_Weapon0ODF=10};
 struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool human=false,person=false,building=false;std::array<std::string,5> weapons{};int team=2;bool noCraft=false;};
 static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFails=false;static int world=0,checks=0,mounts=0,sets=0;
 static std::map<std::string,std::map<std::string,std::string>> nativeOdfs;
+static int definitionReads=0;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
 static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles,everMounted;
+static std::map<std::string,std::pair<int,int>> positions;
+static float mockHudScale=1;
 namespace vrv {namespace crosshair {
 std::string ReticleStyle(){return std::to_string(selectedPack)+":"+std::to_string(selectedTint);}
 bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)return false;out.w=out.h=selectedPack==1?512:256;out.rgba.assign(static_cast<size_t>(out.w)*out.h*4,static_cast<uint8_t>(selectedPack+selectedTint));return true;}
@@ -36,6 +39,7 @@ bool GetObjInfo(int h,ObjectInfoType type,char*out){if(h<=0||h>=16){out[0]=0;ret
 static std::string nativeSourceName;
 bool Vrv185GetEntityOdf(int h,char*out,size_t capacity){if(h==3&&!nativeSourceName.empty()){strcpy_s(out,capacity,nativeSourceName.c_str());return true;}return GetObjInfo(h,Get_ODF,out);}
 bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,size_t size,const char* = "GameObjectClass"){
+    ++definitionReads;
     std::string value;if(nativeOdfs.count(odf)&&nativeOdfs[odf].count(key))value=nativeOdfs[odf][key];
     else if(!strcmp(odf,"gmini")){if(!strcmp(key,"ordName"))value="bolt";else if(!strcmp(key,"wpnCategory"))value="GUN";else if(!strcmp(key,"wpnName"))value="Minigun";else if(!strcmp(key,"wpnReticle"))value="gminigun";}
     else if(!strcmp(odf,"gatstab_c")||!strcmp(odf,"gplstab_c")){if(!strcmp(key,"ordName"))value="stab";else if(!strcmp(key,"wpnCategory"))value="CANN";else if(!strcmp(key,"wpnName"))value=odf;else if(!strcmp(key,"wpnReticle"))value=!strcmp(odf,"gatstab_c")?"gatstab":"gplstab";}
@@ -57,8 +61,8 @@ bool IFace_IsActive(const char*n){return active.count(Clean(n))!=0;}
 void IFace_Exec(const char*){}bool UseKillfeedFiles(const std::string&){++cachedExecutions;active.clear();return true;}int IFace_GetInteger(const char*n){return integers[n];}void IFace_SetInteger(const char*n,int v){integers[n]=v;}
 void IFace_SetString(const char*n,const char*v){++sets;strings[n]=v;}
 bool Vrv185GetHudViewport(int&l,int&t,int&r,int&b){l=100;t=40;r=1380;b=760;return validViewport;}
-bool Vrv185IFaceSetPosition(const char*,int x,int y){return x>=0&&y>=0;}
-float RuntimeHudScale(){return 1;}
+bool Vrv185IFaceSetPosition(const char*name,int x,int y){if(x<-32768||y<-32768||x>32768||y>32768)return false;positions[Clean(name)]={x,y};return true;}
+float RuntimeHudScale(){return mockHudScale;}
 bool RuntimeTargetViewRect(int&l,int&t,int&r,int&b){l=1040;t=50;r=1380;b=180;return true;}
 bool MountKillfeedFiles(const std::map<std::string,std::string>&files,const std::string&cfg,int){++mounts;mounted=files.at(cfg);mountedFiles=files;for(const auto&file:files)everMounted[file.first]=file.second;active.clear();return !mountFails;}
 namespace vrv {namespace profile {std::wstring Folder(){return testProfile.wstring();}} namespace gameprefs {bool Show(int){return true;}}}
@@ -133,6 +137,17 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Check(Capture(5).known&&Capture(5).craft=="fvtank_vsr"&&Capture(5).craftIcon==S().icons.Find("craft.fvtank")&&Capture(5).craftIcon!=0,"native factory/restored team suffix retains actual craft and inherited icon");
     units[1].odf="ivscout.odf:1";units[1].weapons[0]="gmini.odf:1";
     Check(AtShot(1,"bolt").craftIcon==S().icons.Find("craft.ivscout")&&AtShot(1,"bolt").reticle=="gminigun","native decorated craft and weapon names retain the matching shot reticle");
+    {
+        AtShot(1,"bolt");AtShot(5,"bolt");const int warmed=definitionReads;
+        for(int shot=0;shot<1000;++shot){Check(AtShot(5,"bolt").craft=="fvtank_vsr","AI shot metadata remains correct without reopening its definition");const auto live=AtShot(1,"bolt");Check(live.craft=="ivscout" && live.reticle=="gminigun","a warmed burst retains its owner and weapon attribution");}
+        Check(definitionReads==warmed,"a thousand warmed shots perform no inherited ODF reads");
+        char missing[64]={};Check(!DefinitionText("missing_field_unit","GameObjectClass","noSuchField",missing,sizeof(missing)),"missing metadata lookup is recorded");
+        const int misses=definitionReads;DefinitionText("missing_field_unit","GameObjectClass","noSuchField",missing,sizeof(missing));
+        Check(definitionReads==misses && !missing[0],"negative metadata lookups are cached too");
+        const bool wasHuman=units[1].human;const std::string oldName=units[1].name;units[1].human=true;units[1].name="Renamed live commander";
+        Check(AtShot(1,"bolt").name=="Renamed live commander","cached definitions never freeze a live player name");
+        units[1].human=wasHuman;units[1].name=oldName;
+    }
     units[2].odf="ivtank.odf:6";
     units[5].odf="fvtank_vsr";
     Check(Capture(5).craftIcon==S().icons.Find("craft.fvtank")&&Capture(5).craftIcon!=0,"VSR variant uses inherited native unitIcon without guessing its ODF suffix");
@@ -229,6 +244,41 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     S().settings.Set(OwnHighlight,1);S().settings.Set(OwnOpacity,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline opacity zero is respected by the actual renderer");
     S().settings.Set(OwnOpacity,100);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline can be restored without another kill");
     ownEvent.suicide=true;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer excludes self kills from own-frag highlight");
+    // T-579: the CS2-style red border marks my kills only, survives every fade
+    // phase, scales with supported HUD scales and never takes the mouse.
+    {   const auto border=[&](){for(int p=0;p<4;++p)if(active.count("VrvKillfeed.R0P"+std::to_string(p)+".OwnLeft"))return true;return false;};
+        Reset();mockTime=100;S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,.2);S().settings.Set(FadeOut,.4);S().settings.Set(Lifetime,2);S().dirty=true;Update();
+        auto mine=Event(4800);mine.killer.local=true;mine.killer.id=1;mine.killer.human=true;mine.confirmed=true;mine.suicide=false;
+        combat::Publish(mine,2,1);
+        bool everyPhase=true;for(double age:{.02,.15,.3,.5,1.2,1.9}){mockTime=100+age;Update();everyPhase=everyPhase&&border();}
+        Check(everyPhase,"T-579: the red own-kill border is present in every fade phase");
+        mockTime=102.2;Update();Check(!border(),"T-579: the border leaves with the row");
+        const auto ownSize=[&](int&w,int&h){w=h=0;const auto at=mounted.find("CreateControl(\"OwnLeft\",\"STATIC\")");if(at==std::string::npos)return false;const auto size=mounted.find("Size(",at);if(size==std::string::npos)return false;const char*text=mounted.c_str()+size+5;char*end=nullptr;w=static_cast<int>(std::strtol(text,&end,10));if(*end!=',')return false;h=static_cast<int>(std::strtol(end+1,&end,10));return true;};
+        mockHudScale=.5f;S().dirty=true;Update();int w1=0,h1=0;const float cs1=S().layout.cfgScale;Check(ownSize(w1,h1)&&w1>=1&&cs1==.5f,"T-579: own border geometry exists in native units at 50% HUD scale");
+        mockHudScale=2;S().dirty=true;Update();int w2=0,h2=0;Check(ownSize(w2,h2)&&S().layout.cfgScale==2&&S().layout.rowHeight>S().layout.icon&&w2==w1&&h2==h1,"T-579: the native border units stay constant while the 200% runtime scale grows the row");
+        const auto ownBody=mounted.substr(mounted.find("CreateControl(\"OwnLeft\",\"STATIC\")"),160);Check(ownBody.find("Style(\"INERT\")")!=std::string::npos,"T-579: the border control is inert to the mouse");
+        Check(mounted.find("DefineColorGroup(\"KfOwn3\"){Foreground(0,255,85,75,255)")!=std::string::npos,"T-579: the default border fill is the CS2 red");
+        bool everyPhaseAlpha=true;const int phaseAlpha[4]={63,127,191,255};
+        for(int p=0;p<4;++p)everyPhaseAlpha=everyPhaseAlpha&&mounted.find("DefineColorGroup(\"KfOwn"+std::to_string(p)+"\"){Foreground(0,255,85,75,"+std::to_string(phaseAlpha[p])+")")!=std::string::npos;
+        Check(everyPhaseAlpha,"T-579: the four fade phases carry a rising red border alpha");
+        const auto edgeSize=[&](const std::string&control,int&w,int&h){w=h=0;const auto at=mounted.find("CreateControl(\""+control+"\",\"STATIC\")");if(at==std::string::npos)return false;const auto size=mounted.find("Size(",at);if(size==std::string::npos)return false;const char*text=mounted.c_str()+size+5;char*end=nullptr;w=static_cast<int>(std::strtol(text,&end,10));if(*end!=',')return false;h=static_cast<int>(std::strtol(end+1,&end,10));return true;};
+        // A feed mixing an own kill and another actor's kill outlines only the
+        // personal row, and the border spans that row's own fitted width.
+        mockHudScale=1;Reset();mockTime=300;S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().dirty=true;Update();
+        Entry otherRow;otherRow.event=Event(4900);otherRow.event.killer={3,false,false,false,1};otherRow.killer.name="Very Long Commander Name";otherRow.victim.name="Very Long Victim Name";
+        Entry ownRow;ownRow.event=Event(4901);ownRow.event.killer={1,true,true,true,1};ownRow.killer.name="Owner";ownRow.victim.name="Tank";
+        S().queue.Push(otherRow,S().settings);S().queue.Push(ownRow,S().settings);Update();
+        Check(active.count("VrvKillfeed.R0P3.OwnLeft")&&!active.count("VrvKillfeed.R1P3.OwnLeft")&&ActivePrefix("VrvKillfeed.R1P3.KName"),"T-579: a mixed feed outlines the personal-kill row only");
+        std::string topName;for(const auto&name:active)if(name.rfind("VrvKillfeed.R0P3.OwnTop",0)==0){topName=name;break;}
+        int topW=0,topH=0,leftW=0,leftH=0,rightW=0,rightH=0;
+        Check(!topName.empty()&&edgeSize(topName.substr(std::string("VrvKillfeed.R0P3.").size()),topW,topH)&&topW>0&&topH>=1,"T-579: the fitted top border has a generated native size");
+        Check(edgeSize("OwnLeft",leftW,leftH)&&edgeSize("OwnRight",rightW,rightH),"T-579: the side borders are generated native controls");
+        Check(positions.count(topName)&&positions.count("VrvKillfeed.R0P3.OwnLeft")&&positions[topName].first==positions["VrvKillfeed.R0P3.OwnLeft"].first,"T-579: the top border starts at the fitted row's left edge");
+        Check(positions.count("VrvKillfeed.R0P3.OwnRight")&&positions["VrvKillfeed.R0P3.OwnRight"].first-positions[topName].first==topW-leftW,"T-579: the border closes on the fitted row's own width, not the widest row's");
+        S().settings.Set(OwnThickness,3);S().dirty=true;Update();
+        Check(edgeSize("OwnLeft",leftW,leftH)&&leftW==3,"T-579: the thickness setting changes the generated border units");
+        S().settings.Set(OwnThickness,1);
+        mockHudScale=1;Reset();mockTime=200;auto alone=Event(4801);alone.killer={};combat::Publish(alone,2,0);Update();Check(!border(),"T-579: an environment death has no personal-kill border");}
     Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(FadeIn,0);S().dirty=true;mockTime=200;
     nativeOdfs["gmitsmin"]={{"objectClass","mitsmin1"},{"wpnCategory","SPEC"},{"wpnName","MITS Mine"},{"wpnReticle","gmitsmin"}};
     nativeOdfs["mitsmin1"]={{"payloadName","mitsmin2"}};
@@ -375,11 +425,28 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
             auto dead=Event(4706);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.size()==1&&S().queue.rows[0].result==BuildingLost,"a building dying with its flags gone is a row of its own");
             Reset();mockTime+=.2;units[12].cls="CLASS_WINGMAN";dead=Event(4707);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.size()==1&&S().queue.rows[0].result==CombatLost,"and so is a combat craft");
             Reset();mockTime+=.2;units[12].cls="CLASS_SIGN";dead=Event(4708);dead.target=vrv::hitmarker::kOTHER;combat::Publish(dead,12,1);Check(S().queue.rows.empty(),"what is neither follows its own switch, off by default");}
+        // T-578: the owner's "? ?" row had a player craft and a Harvester with no
+        // icon file; both keep a picture, and no row ever renders a question mark.
+        {   Reset();mockTime+=.2;units[1]=Unit{};units[1].odf="vacuum_craft";units[1].human=true;units[1].name="vacuum34_1";units[1].weapons[0]="gmini";
+            nativeOdfs.erase("hharv");nativeOdfs["hharv"]={{"unitName","Harvester"},{"baseName","hharv"}};
+            units[6]=Unit{};units[6].odf="hharv";units[6].person=false;units[6].building=false;units[6].human=false;units[6].name="Harvester";
+            combat::Publish(Event(4712),6,1);const int generic=S().icons.Find("craft.generic");
+            Check(generic&&S().queue.rows.size()==1&&S().queue.rows[0].killer.craftIcon==generic&&S().queue.rows[0].victim.craftIcon==generic,"T-578: an unregistered player craft and a Harvester keep the generic craft picture");
+            mockTime+=.1;Update();
+            Check(active.count("VrvKillfeed.R0P3.K"+std::to_string(generic))&&active.count("VrvKillfeed.R0P3.V"+std::to_string(generic))&&!active.count("VrvKillfeed.R0P3.K0")&&!active.count("VrvKillfeed.R0P3.V0"),"T-578: the row shows craft pictures, never the question-mark placeholder");
+            Check(everMounted.count("vrv_kf_craft.dds")!=0,"T-578: the generic craft picture is an owned DDS, not a font character");}
         // With the list full a building still is no question mark.
         {   Reset();mockTime+=.2;for(int i=0;i<300;++i)S().icons.Add("craft.fill"+std::to_string(i),"icon_ivtank");Check(S().icons.entries.size()==kMAX_ICONS,"the list is full");
             nativeOdfs["ebfull"]["geometryName"]="other00.xsi";units[14]=Unit{};units[14].odf="ebfull";units[14].cls="CLASS_PLANT";units[14].building=false;units[14].noCraft=true;combat::Publish(Event(4711),14,1);
             Check(S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==S().icons.Find("craft.building"),"the generic building, flags gone or not");}
+        nativeOdfs["mission_craft"]={{"unitName","Before the mission change"}};char missionName[64]={};
+        DefinitionText("mission_craft","GameObjectClass","unitName",missionName,sizeof(missionName));
+        nativeOdfs["mission_craft"]["unitName"]="After the mission change";
+        DefinitionText("mission_craft","GameObjectClass","unitName",missionName,sizeof(missionName));
+        Check(!strcmp(missionName,"Before the mission change"),"a definition read during the mission is served from the cache");
         const size_t found=S().icons.entries.size();ReadIcons();Check(S().icons.entries.size()<found&&!S().icons.Find("craft.cbrecy")&&S().kinds.empty(),"reloading the icons forgets what the mission found");
+        DefinitionText("mission_craft","GameObjectClass","unitName",missionName,sizeof(missionName));
+        Check(!strcmp(missionName,"After the mission change"),"reloading the icons drops the previous mission's cached ODF text");
         // As a kind appears: ready before its first kill, and made part of the configuration while the feed is empty.
         Reset();mockTime+=2;Update();const int quiet=mounts;meshReads=0;
         units[9]=Unit{};units[9].odf="cbrecy";units[9].building=true;
@@ -405,6 +472,41 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         ("kill rows retain their own ordinals: "+strings["vrv.kf.killer0"]+" / "+strings["vrv.kf.killer1"]+" / "+strings["vrv.kf.killer2"]).c_str());
     S().combo.Died(1);mockTime=102.3;Update();
     Check(strings["vrv.kf.killer0"]=="3x Owner"&&strings["vrv.kf.killer1"]=="2x Owner","later death does not rewrite old kill ordinals");
+    {   // Mirrored long/short names used to combine two different rows' maxima
+        // into a wide empty background on every entry (owner screenshot).
+        const Viewport vp{100,40,1380,760},reserved{1040,50,1380,180};
+        for(float scale:{1.f,2.f})for(int side:{0,1}){
+            Reset();S().settings=Settings();S().settings.Set(Enabled,1);S().settings.Set(Rows,3);
+            S().settings.Set(AutoFit,1);S().settings.Set(Background,1);S().settings.Set(Indicator,0);
+            S().settings.Set(Width,1000);S().settings.Set(Scale,150);S().settings.Set(IconSize,16);
+            S().settings.Set(RowGap,0);S().settings.Set(RowHeight,28);S().settings.Set(Position,side);
+            S().settings.Set(ReducedMotion,1);S().settings.Set(FadeIn,0);S().settings.Set(FadeOut,0);
+            mockHudScale=scale;S().dirty=true;mockTime=200;Update();
+            const int readyMounts=mounts,readyExecutions=cachedExecutions;
+            Entry left;left.event=Event(10001);left.killer.name="Guardian";left.victim.name="Armory Scion Empty Scout";
+            Entry right=left;right.event=Event(10002);std::swap(right.killer.name,right.victim.name);
+            Entry shortRow=left;shortRow.event=Event(10003);shortRow.killer.name="Tank";shortRow.victim.name="Pilot";
+            S().queue.Push(left,S().settings);S().queue.Push(right,S().settings);S().queue.Push(shortRow,S().settings);
+            positions.clear();mockTime=200.2;Update();
+            Check(mounts==readyMounts&&cachedExecutions==readyExecutions,"per-row auto-fit moves existing controls without rebuilding native configuration");
+            const auto combined=Place(S().settings,vp,scale,reserved,24,24);
+            int previousWidth=0;
+            for(size_t r=0;r<3;++r){
+                const auto& entry=S().queue.rows[r];const auto row=EntryLayout(S().settings,entry,vp,scale,reserved);
+                const auto fit=FitIn(S().geometry,row);const auto leaf="VrvKillfeed."+Leaf(static_cast<int>(r),3);
+                const auto bg=leaf+".Bg"+std::to_string(fit.bucket);
+                Check(active.count(bg)!=0,"each entry selects its own content-sized background instead of combining names from other rows");
+                Check(positions.count(leaf)!=0,"reduced-motion rows still receive their independent fitted position");
+                const int x=positions.at("VrvKillfeed").first+positions.at(leaf).first+positions.at(bg).first;
+                Check(x==row.x,"fitted background retains the chosen left or right screen anchor at either HUD scale");
+                const int width=CfgPixels(S().geometry.widths[static_cast<size_t>(fit.bucket)],scale);
+                Check(width<combined.width,"another entry's long name creates no phantom background width");
+                if(r==1)Check(width>previousWidth,"the short Tank/Pilot row stays narrower than the mirrored long-name rows");
+                previousWidth=width;
+            }
+        }
+        mockHudScale=1;
+    }
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
     Check(fs::equivalent(resolvedProfile.parent_path(),fs::temp_directory_path())&&!fs::is_symlink(resolvedProfile)&&resolvedProfile.filename().wstring().find(L"VRV-killfeed-host-")==0,"cleanup remains in allocated test root");fs::remove_all(resolvedProfile);
     std::printf("PASS: %d production Killfeed host checks\n",checks);

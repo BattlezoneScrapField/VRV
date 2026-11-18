@@ -38,6 +38,18 @@ inline float* HoverAltitude(HMODULE module,int handle)
     return std::isfinite(*altitude) && *altitude>=0 && *altitude<=1000?altitude:nullptr;
 }
 inline float* HoverAltitude(int handle) {return HoverAltitude(GetModuleHandleW(nullptr),handle);}
+// The reviewed native HoverCraft Save/Load serializes these instance floats
+// in order at RVA160384..1604d4 /160566..1606ec. Runtime state starts at898.
+inline float* HoverParameters(HMODULE module,int handle) {
+    auto* fields=HoverAltitude(module,handle);constexpr size_t bytes=18*sizeof(float);
+    if(!fields||!vrv::messages::Readable(fields,bytes))return nullptr;
+    MEMORY_BASIC_INFORMATION region={};
+    if(!VirtualQuery(fields,&region,sizeof(region))||!(region.Protect&(PAGE_READWRITE|PAGE_WRITECOPY)))return nullptr;
+    const auto offset=reinterpret_cast<std::uintptr_t>(fields)-reinterpret_cast<std::uintptr_t>(region.BaseAddress);
+    if(offset>region.RegionSize||bytes>region.RegionSize-offset)return nullptr;
+    for(int i=0;i<18;++i)if(!std::isfinite(fields[i])||std::fabs(fields[i])>10000)return nullptr;
+    return fields;
+}
 
 // Public BZCC 2.0.185 x86. Every craft instance keeps a five-entry slot record at
 // [object+0x4b8]; entry 0x18+4*slot holds the per-slot attachment record the

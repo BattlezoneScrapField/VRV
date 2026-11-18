@@ -4,9 +4,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include "EditorPools.h"
-#include "EditorSoundLoop.h"
 #include "EditorPreview.h"
 #include "EditorProjects.h"
 #include "EditorSave.h"
@@ -132,21 +133,68 @@ int main()
 		Check(vrv::editorpools::TileTexture("[Size]\r\nTile = 1\r\n", 0).empty(), "a world without [Texture] has no tiles");
 		Check(vrv::editorpools::Name("igbgrass.tga") == "Pool_igbgrass", "the pool is Pool_<texture>");
 		Check(vrv::editorpools::Name("Folder\\Igb Rock.DDS") == "Pool_igb_rock", "a path and spaces are made safe");
+		// T-837: the stock Biometal Pool on its own model; the swirl stays stock.
 		const std::string odf = vrv::editorpools::Odf("igbgrass.tga", "my_map");
-		Check(odf.find("classLabel = \"deposit\"") != std::string::npos && odf.find("textureName = \"igbgrass.tga\"") != std::string::npos, "the pool ODF carries the texture");
-		Check(odf.find("effectName1 = \"Pool_igbgrass.render\"") != std::string::npos, "the pool's effect has its own name");
+		Check(odf.find("geometryName = \"Pool_igbgrass.fbx\"") != std::string::npos && odf.find("classLabel = \"tepool01\"") != std::string::npos,
+			"the pool ODF is the stock pool on its own model");
+		Check(odf.find("textureName") == std::string::npos && odf.find("[DepositClass]") != std::string::npos, "the swirl is the stock one");
+		const std::string material = vrv::editorpools::MaterialName("mire2.tga");
+		Check(material.size() == std::strlen(vrv::editorpools::kBASE_MATERIAL) && material.compare(0, 8, "vrvpool_") == 0 &&
+			material.compare(material.size() - 9, 9, ".material") == 0, "the plate's material name is as long as the stock one");
+		Check(material == vrv::editorpools::MaterialName("Folder\\MIRE2.TGA") && material != vrv::editorpools::MaterialName("mire3.tga"), "one material per texture");
+		Check(vrv::editorpools::DdsName("mire2.tga") == "mire2.dds" && vrv::editorpools::DdsName("Folder\\bbextf01.pic") == "bbextf01.dds", "the tile's texture file is its DDS");
+		Check(vrv::editorpools::MapName("mire2.dds", 'n') == "mire2_n.dds" && vrv::editorpools::MapName("mire2.dds", 'e') == "mire2_e.dds", "the maps beside a texture");
+		const std::string plate = vrv::editorpools::Material("mire2.dds", true, false, true);
+		Check(plate.find("[texture]\r\ndiffuse = mire2.dds\r\nnormal = mire2_n.dds\r\nemissive = mire2_e.dds\r\n") != std::string::npos &&
+			plate.find("specular = mire2_s") == std::string::npos && plate.find("[solid]") == 0, "the plate's material names the maps the game has");
+		// A model shaped like mepool01.msh: DOCB, the size after the 52-byte
+		// header at 48, the plate's material twice with its length in front.
+		std::string stockName(2, '\0');
+		stockName[0] = static_cast<char>(std::strlen(vrv::editorpools::kBASE_MATERIAL) + 1);
+		stockName += vrv::editorpools::kBASE_MATERIAL;
+		stockName += '\0';
+		std::string body = std::string("\x08\x00", 2) + "terrain" + std::string(1, '\0') + stockName + "xyz" + stockName +
+			std::string("\x1a\x00", 2) + "mepool01_chrome1.material" + std::string(1, '\0');
+		std::string model = "DOCB" + std::string(48, '\0');
+		const std::uint32_t rest = static_cast<std::uint32_t>(body.size());
+		std::memcpy(&model[48], &rest, 4);
+		model += body;
+		const std::string mesh = vrv::editorpools::Mesh(model, material);
+		Check(mesh.size() == model.size() && mesh.find(vrv::editorpools::kBASE_MATERIAL) == std::string::npos, "the plate's material is replaced everywhere, the size kept");
+		Check(mesh.find(material) != std::string::npos && mesh.find(material, mesh.find(material) + 1) != std::string::npos && mesh.find("mepool01_chrome1.material") != std::string::npos,
+			"both plate names are the new one, the liquid keeps its own");
+		Check(vrv::editorpools::Mesh(model + "x", material).empty(), "a model whose size does not add up is not used");
+		Check(vrv::editorpools::Mesh(model, "short.material").empty(), "a material name of another length is refused");
+		Check(vrv::editorpools::Mesh("DOCB" + std::string(48, '\0') + std::string("\x04\x00\x00\x00", 4) + "abcd", material).empty(), "a model without the stock plate is not used");
 	}
 
-	// T-716: the sound loop names the map and the sound, and keeps the numbers.
+	// T-837: the satellite picture's view and cuts.
 	{
-		Check(vrv::editorsoundloop::Name("My Map", "wind.WAV") == "SoundLoop_my_map_wind", "the loop names map and sound");
-		Check(vrv::editorsoundloop::Odf("m1", "wind.wav", 0, 200, 9000).find("spawnDelay = 1.0f") != std::string::npos, "interval is clamped");
-		const std::string odf = vrv::editorsoundloop::Odf("m1", "wind.wav", 30, 70, 300);
-		Check(odf.find("map_name = \"m1\"") != std::string::npos && odf.find("sound = \"wind.wav\"") != std::string::npos, "the ODF reads map_name and sound");
-		Check(odf.find("interval = 30") != std::string::npos && odf.find("volume = 70") != std::string::npos && odf.find("range = 300") != std::string::npos, "interval, volume and range are kept");
-		Check(odf.find("classLabel = \"objectspawn\"") != std::string::npos && odf.find("spawnSound = \"wind.wav\"") != std::string::npos, "it is an invisible object spawner");
-		Check(odf.find("soundAmbientDist = 1.00") != std::string::npos, "range above the engine's reach is the whole reach");
-		Check(vrv::editorsoundloop::PulseOdf().find("lifeSpan = 1.0") != std::string::npos, "the spawned pulse dies away");
+		using namespace vrv::editorsave;
+		const PictureView wide = PictureFor(2048.0f, 1914, 1055);
+		Check(wide.fovByte == 52, "a 16:9 screen gets 52 horizontal degrees for a 30 degree vertical view");
+		const double vertical = 2.0 * std::atan(wide.tanHalf) * 180.0 / kPICTURE_PI;
+		Check(vertical > 29.0 && vertical < 31.0, "the vertical view is about 30 degrees");
+		Check(std::fabs(wide.height * wide.tanHalf - 1024.0f) < 0.5f, "the map's half side just fills half the frame's height");
+		Check(wide.height > 3500.0f && wide.height < 4100.0f, "a 2048 m map is seen from about 3.8 km");
+		Check(wide.nearPlane > 0.0f && wide.nearPlane < wide.height - 600.0f, "the near plane stays above any ground");
+		Check(wide.farPlane > wide.height * 1.2f, "the far plane reaches the frame's corners");
+		const PictureView small = PictureFor(1024.0f, 1920, 1080);
+		Check(small.height > 1700.0f && small.height < 2050.0f, "a 1024 m map is seen from about 1.9 km");
+		const PictureView square = PictureFor(1024.0f, 1000, 1000);
+		Check(square.fovByte == 30, "a square screen gets the vertical angle as it is");
+		const PictureView bad = PictureFor(-5.0f, 0, 0);
+		Check(bad.fovByte == 51, "an unknown screen is taken as 1920x1080");
+		Check(bad.height > 3500.0f, "an unknown side is taken as 2048 m");
+		const Crop c = SquareOf(1914, 1055);
+		Check(c.width == 1055 && c.height == 1055 && c.x == 429 && c.y == 0, "the picture is the frame's centred square");
+		const Crop tall = SquareOf(1000, 1200);
+		Check(tall.width == 1000 && tall.x == 0 && tall.y == 100, "a tall frame keeps its middle");
+		const Crop w = WideOf(c);
+		Check(w.width == 1055 && w.height == 593 && w.x == 429 && w.y == 231, "the loading screen is the square's middle 16:9 band");
+		Check(SquareOf(0, 10).width == 0, "an empty frame has no picture");
+		Check(PictureName("mire_like1") == "mire_like1.dds" && LoadName("mire_like1") == "mire_like1_load.dds", "the stock names: <stem>.dds and <stem>_load.dds");
+		Check(OldLoadName("mire_like1") == "mire_like1._load.dds", "the old misnamed file is known, to be removed");
 	}
 
 	std::printf("PASS: %d editor save checks\n", checks);

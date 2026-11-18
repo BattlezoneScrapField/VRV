@@ -85,7 +85,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `GetAudioFileDuration` | 398 | 0xd3b94 | 22 | yes | — |
 | `GetBZCCLocalizedString` | 399 | 0xd2347 | 15 | yes | — |
 | `GetBaseScrapCost` | 400 | 0xd2b66 | 31 | yes | — |
-| `GetBuildClass` | 401 | 0xd221d | 128 | yes | — |
+| `GetBuildClass` | 401 | 0xd221d | 128 | yes | PRODUCTION-PROGRESS.md |
 | `GetCVarItemInt` | 402 | 0xd5d04 | 128 | yes | — |
 | `GetCVarItemStr` | 403 | 0xd5d84 | 130 | declaration only | — |
 | `GetCameraPosition` | 404 | 0xda719 | 60 | yes | CORE-CAMERA.md |
@@ -353,7 +353,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `SetPathType` | 739 | 0xd6c46 | 23 | yes | — |
 | `SetPerceivedTeam` | 740 | 0xd85b3 | 41 | yes | OBJECT-STATE.md |
 | `SetPilotClass` | 741 | 0xd33ad | 54 | yes | OBJECT-STATE.md |
-| `SetPlan` | 742 | 0x2907cf | 667 | declaration only | FUN3D-PLANNERS.md |
+| `SetPlan` | 742 | 0x2907cf | 667 | declaration only | FUN3D-PLANNERS.md, T-142-0x2907cf-SetPlan.md |
 | `SetPosition` | 743 | 0xd657e | 182 | yes | OBJECT-MOTION.md |
 | `SetPostTargetChangedCallback` | 745 | 0xd2ab9 | 20 | yes | MISSION-ABI.md |
 | `SetPower` | 746 | 0xd30d3 | 52 | declaration only | — |
@@ -422,7 +422,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 
 
 412 names occupy 446 export rows because some names have more
-than one row. 303 rows carry a header comment; 101 rows are
+than one row. 319 rows carry a header comment; 87 rows are
 anchored by a declaration with no prose anywhere and are excluded from the described set.
 
 ## Not exported

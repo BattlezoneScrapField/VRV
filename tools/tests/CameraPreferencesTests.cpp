@@ -21,11 +21,20 @@ static vrv::damagedirection::Settings damageApplied;
 namespace vrv {namespace radargrid {
 static bool available=true;
 struct FixtureRenderer {
-    int density=1,calls=0;bool airLine=false;
+    int density=100,calls=0;bool airLine=false;
     bool Apply(int value,bool line){++calls;if(!available)return false;density=value;airLine=line;return true;}
     int Effective()const{return density;}
 };
 static FixtureRenderer renderer;
+}}
+namespace vrv {namespace mapheading {
+static bool available=true;
+struct FixtureStick {
+    int percent=-1,calls=0;bool reach=false;
+    void Reach(bool on){reach=on;}
+    bool Set(int value){++calls;if(!available)return false;percent=value;return true;}
+};
+static FixtureStick stick;
 }}
 static std::map<std::string,int> integers;
 static std::map<std::string,float> floats;
@@ -56,6 +65,7 @@ static void IFace_Deactivate(const char *k){active.erase(Strip(k));}
 static bool IFace_IsActive(const char *k){return active.count(Strip(k))!=0;}
 static float RuntimeHudScale(){return 1;}
 static void VrvLog(const char*,...){}
+namespace vrv {namespace video {[[maybe_unused]] static void Open(float){} }}
 namespace vrv {namespace hitmarker {static void Preview(Kind){}static void EditorOpen(){}} namespace announcer {static void Open(){}} namespace killfeed {static void Open(){}} namespace fonttool {[[maybe_unused]] static void Open(){}[[maybe_unused]] static const char* OwnFont(){return "TINY";}}}
 namespace vrv {namespace gameprefs {
 struct State;
@@ -173,7 +183,7 @@ int main(int argc,char **argv){
         Check(box.x>=0&&box.y>=0&&box.x+box.w<=820&&box.y+box.h<vrv::hudtune::kHELP_Y,"live slider fits above reserved help area");
         sliderBoxes.push_back(box);
     }
-    Check(sliderBoxes.size()==24,"every numeric camera and radar row, and third-person range, hue and ring size, emits exactly one live slider");
+    Check(sliderBoxes.size()==26,"every numeric camera and radar row (with the T-837 map stick and the grid density slider), and third-person range, hue and ring size, emits exactly one live slider");
     Show(9);const int bobble=LineOf("third.f2.bobble"),range3=LineOf("third.f3.distance");
     Press(s,bobble,1);
     const int laser=LineOf("third.f3.laser"),single=LineOf("third.f2.single"),pitch3=LineOf("third.f3.pitch");
@@ -300,22 +310,51 @@ int main(int argc,char **argv){
     const auto first=ReadAll(radarFile);ApplyRadarColours(s,true);
     Check(ReadAll(radarFile)==first,"repeated application never compounds the sprite tint");
     const int densityLine=LineOf("radar.grid.density");
-    Press(s,densityLine,2);
-    Check(vrv::radargrid::renderer.density==2&&s.mine.at("radar.grid.density")==2,"grid choice reaches the production native adapter and saved settings");
+    Press(s,densityLine,1);
+    Check(vrv::radargrid::renderer.density==200&&s.mine.at("radar.grid.density")==200,"the density row's + steps one stop and reaches the production native adapter and saved settings");
+    Press(s,densityLine,1);
+    Check(vrv::radargrid::renderer.density==400&&s.mine.at("radar.grid.density")==400,"+ walks the stops to the densest grid");
+    Press(s,densityLine,0);
+    Check(s.mine.at("radar.grid.density")==200&&vrv::RadarDensityStop(137)==100,"a stop button walks back one step, and a percent between stops settles on the nearer one");
     Check(ReadAll(radarFile)==first&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255,"grid changes leave sprite override and live line colour untouched");
     Reset(s,densityLine);
-    Check(vrv::radargrid::renderer.density==1&&!s.mine.count("radar.grid.density"),"grid row reset restores Standard and removes only its own override");
+    Check(vrv::radargrid::renderer.density==100&&!s.mine.count("radar.grid.density"),"grid row reset restores Standard and removes only its own override");
     Check(ValueOf(s.mine,lineMode)==2&&ReadAll(radarFile)==first,"resetting grid density preserves both independent colour layers");
     vrv::radargrid::available=false;Press(s,densityLine,0);
-    Check(strings[kSTATUS_VAR].find("unavailable")!=std::string::npos&&vrv::radargrid::renderer.density==1,"unsupported native renderer cannot report a successful density change");
+    Check(strings[kSTATUS_VAR].find("unavailable")!=std::string::npos&&vrv::radargrid::renderer.density==100,"unsupported native renderer cannot report a successful density change");
     vrv::radargrid::available=true;Reset(s,densityLine);
     const int airLine=LineOf("radar.air.line");
     Check(vrv::radargrid::renderer.airLine,"the airborne line is on by default and reaches the native adapter");
     Press(s,airLine,0);
-    Check(!vrv::radargrid::renderer.airLine&&s.mine.at("radar.air.line")==0&&vrv::radargrid::renderer.density==1,"its switch turns only the line off and is saved");
+    Check(!vrv::radargrid::renderer.airLine&&s.mine.at("radar.air.line")==0&&vrv::radargrid::renderer.density==100,"its switch turns only the line off and is saved");
     Check(ReadAll(radarFile)==first&&integers[vrv::hudtune::kSTYLE_COLOURS[1]]==255,"the line's switch leaves the sprite override and line colour untouched");
     Reset(s,airLine);
     Check(vrv::radargrid::renderer.airLine&&!s.mine.count("radar.air.line"),"its reset restores the line and removes only its own override");
+    // T-837: the map radar's heading stick, a share of the radar's width.
+    const int stickLine=LineOf("radar.map.stick");
+    Check(stickLine>=0&&vrv::mapheading::stick.percent==15&&!vrv::mapheading::stick.reach,"the map stick reaches the native patch at its default 15%, radar reach off (T-845)");
+    Press(s,stickLine,3);
+    Check(vrv::mapheading::stick.percent==static_cast<int>(ValueOf(s.mine,stickLine))&&s.mine.count("radar.map.stick")&&vrv::mapheading::stick.percent!=15,
+        "a pressed map stick is saved and reaches the patch");
+    Check(strings[kSTATUS_VAR].find("Map stick saved")!=std::string::npos,"its status names the map stick, not the grid");
+    Check(vrv::radargrid::renderer.airLine&&vrv::radargrid::renderer.density==100,"the stick leaves the grid and the airborne line alone");
+    vrv::mapheading::available=false;Press(s,stickLine,3);
+    Check(strings[kSTATUS_VAR].find("unavailable")!=std::string::npos,"a game build without the stick's code says so");
+    vrv::mapheading::available=true;Reset(s,stickLine);
+    Check(vrv::mapheading::stick.percent==15&&!s.mine.count("radar.map.stick"),"its reset gives the default stick back");
+    // T-847: Stick = radar, the tip at the player's radar range.
+    const int reachLine=LineOf("radar.map.reach");
+    Check(reachLine>=0&&kLINES[reachLine].page==kLINES[stickLine].page&&kLINES[reachLine].column==kLINES[stickLine].column&&kLINES[reachLine].row==kLINES[stickLine].row+1,
+        "Stick = radar sits right under Map stick %");
+    Press(s,reachLine,1);
+    Check(vrv::mapheading::stick.reach&&s.mine.at("radar.map.reach")==1&&vrv::mapheading::stick.percent==15,"a pressed Stick = radar is saved and reaches the patch, the share stays");
+    Check(strings[kSTATUS_VAR].find("Stick = radar saved")!=std::string::npos,"its status names the switch");
+    Press(s,stickLine,3);
+    Check(strings[kSTATUS_VAR].find("range is unknown")!=std::string::npos&&vrv::mapheading::stick.reach,"Map stick % under the switch says when the share still shows");
+    Reset(s,stickLine);
+    Check(vrv::radargrid::renderer.airLine&&vrv::radargrid::renderer.density==100,"the switch leaves the grid and the airborne line alone");
+    Reset(s,reachLine);
+    Check(!vrv::mapheading::stick.reach&&!s.mine.count("radar.map.reach")&&vrv::mapheading::stick.percent==15,"its reset turns the radar reach off and keeps the share");
     Values radarSaved;Check(Parse(Saved(),radarSaved)&&radarSaved.count("radar.lines.mode")&&radarSaved.count("radar.sprite.mode"),"both layer settings persist through the production serializer");
     Check(Pressed(kLINES[LineOf("radar.lines.hue")],359,3)==0&&Pressed(kLINES[LineOf("radar.lines.hue")],0,2)==359,"radar hue wraps in both directions");
     Reset(s,spriteMode);Check(ReadAll(radarFile).empty(),"sprite reset removes its owned default override");

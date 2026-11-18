@@ -23,7 +23,9 @@ constexpr DWORD kLiftRva = 0x41d15c;
 constexpr float kStockLift = 0.1f;
 
 bool changed = false;
+bool buried = false;
 float written = kStockLift;
+constexpr float kBuriedLift = -1000.0f;
 
 // The editor's own draw reads this datum every frame. It lives in read-only
 // data; VirtualProtect is enough, and no instruction cache is involved.
@@ -40,8 +42,24 @@ bool Put(unsigned char *image, float value)
 
 } // namespace
 
+void Bury(bool on)
+{
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(on)
+	{
+		if(!Put(image, kBuriedLift)) return;
+		buried = changed = true;
+		written = kBuriedLift;
+		return;
+	}
+	if(!buried) return;
+	buried = false;
+	if(Put(image, kStockLift)) { changed = false; written = kStockLift; }
+}
+
 void Update(bool editorOpen)
 {
+	if(buried) return;
 	if(!editorOpen)
 	{
 		if(!changed) return;

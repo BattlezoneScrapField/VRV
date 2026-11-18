@@ -12,7 +12,7 @@ counted arrays reallocated at `0x10` and `0x20` byte strides, a magic dword that
 an assert pair that reports `Corrupt GOD file`. The second reader delegates the nested record to the
 first, so the walk is one pipeline.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -66,12 +66,12 @@ Direct call edges:
 | `0x2fa80c` | `0x58350` | FUN_00e38350 | — |
 | `0x2fa819` | `0x58500` | FUN_00e38500 | — |
 | `0x2fa820` | `0x2f0bd0` | FUN_010d0bd0 | — |
-| `0x2fa840` | `0x32c613` | FUN_0110c613 | — |
+| `0x2fa840` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x2fa856` | `0x7458d` | memset | — |
 | `0x2fa860` | `0x20306` | FUN_00e00306 | — |
 | `0x2fa893` | `0x2b6bc0` | FUN_01096bc0 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |
 | `0x2fa89f` | `0x2fa5d0` | FUN_010da5d0 | — |
-| `0x2fa8df` | `0x32c613` | FUN_0110c613 | — |
+| `0x2fa8df` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x2fa8f9` | `0x7458d` | memset | — |
 | `0x2fa903` | `0x2b6e10` | FUN_01096e10 | — |
 | `0x2fa92e` | `0x7458d` | memset | — |
@@ -79,7 +79,7 @@ Direct call edges:
 | `0x2faabb` | `0x2b6bc0` | FUN_01096bc0 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |
 | `0x2faac6` | `0x2fa5d0` | FUN_010da5d0 | — |
 | `0x2faaf3` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2fab00` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2fab00` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x2fad50` — read_god_record_variant (1,795 bytes)
 
@@ -132,18 +132,18 @@ Direct call edges:
 | `0x2fb155` | `0x33212a` | FUN_0111212a | [CORE-DLMALLOC.md](CORE-DLMALLOC.md) |
 | `0x2fb1a2` | `0x54260` | FUN_00e34260 | — |
 | `0x2fb1eb` | `0x57c30` | FUN_00e37c30 | — |
-| `0x2fb209` | `0x72e5d` | FUN_00e52e5d | — |
+| `0x2fb209` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2fb21e` | `0x7458d` | memset | — |
 | `0x2fb2bd` | `0x74575` | memcpy | — |
 | `0x2fb2f8` | `0x57c30` | FUN_00e37c30 | — |
-| `0x2fb313` | `0x72e5d` | FUN_00e52e5d | — |
-| `0x2fb364` | `0x72e5d` | FUN_00e52e5d | — |
+| `0x2fb313` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
+| `0x2fb364` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2fb3bc` | `0x57c30` | FUN_00e37c30 | — |
 | `0x2fb3d5` | `0x2f0af0` | FUN_010d0af0 | — |
 | `0x2fb3f5` | `0x2fbe10` | FUN_010dbe10 | — |
 | `0x2fb408` | `0x2fa5d0` | FUN_010da5d0 | — |
 | `0x2fb441` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2fb44e` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2fb44e` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## Limits
 

@@ -202,6 +202,9 @@ public:
 	virtual void PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg);
 	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
 	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
+	// Service pods: one picked-up pod stocks one pocket charge, and the unit
+	// owes its refresh (ServiceRefresh.h, T-928).
+	PrePickupPowerupReturnCodes PrePickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
 	// A respawned pilot who fires loses the ivar120 invulnerability.
 	virtual void PostBulletInit(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF);
 

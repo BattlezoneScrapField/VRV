@@ -19,6 +19,7 @@
 // reads it. A save puts both beside the map, so the next save and a later
 // load find them again (EditorSaveHost.cpp).
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -283,6 +284,75 @@ inline void StatsLine(const Info &info, char *out, size_t size)
 
 // "My Map" -> "my_map", under the same rules Map Creator uses.
 inline std::string Stem(const std::string &name) { return mapcreator::SafeName(name); }
+
+// ---------------------------------------------------------------------------
+// T-837: the satellite picture. The editor's own camera looks straight down
+// over the map's middle with a narrow field of view, high enough that the
+// map's square just fills the frame's height; the picture is that centred
+// square, the way the stock previews (braveliltoaster.dds) were made.
+//
+// The engine keeps the field of view as whole horizontal degrees (the
+// player's options byte) and turns it into a vertical one by the screen's
+// shape: tan(v/2) = tan(h/2) * height / width.
+const double kPICTURE_PI = 3.14159265358979323846;
+const float kPICTURE_VERTICAL_DEGREES = 30.0f;
+
+struct PictureView
+{
+	int fovByte = 0;       // whole horizontal degrees for the options byte
+	float tanHalf = 0.0f;  // tan of half the vertical angle that byte gives
+	float height = 0.0f;   // metres above the ground's middle height
+	float nearPlane = 0.0f, farPlane = 0.0f; // not near/far: Windows macros
+};
+
+inline PictureView PictureFor(float side, int screenWidth, int screenHeight)
+{
+	if(screenWidth < 16 || screenHeight < 16 || screenWidth > 16384 || screenHeight > 16384) { screenWidth = 1920; screenHeight = 1080; }
+	if(!(side > 1.0f) || side > 100000.0f) side = 2048.0f;
+	const double aspect = static_cast<double>(screenWidth) / screenHeight;
+	const double wanted = std::tan(kPICTURE_VERTICAL_DEGREES * 0.5 * kPICTURE_PI / 180.0);
+	int degrees = static_cast<int>(std::floor(2.0 * std::atan(wanted * aspect) * 180.0 / kPICTURE_PI + 0.5));
+	if(degrees < 10) degrees = 10;
+	if(degrees > 150) degrees = 150;
+	PictureView view;
+	view.fovByte = degrees;
+	view.tanHalf = static_cast<float>(std::tan(degrees * 0.5 * kPICTURE_PI / 180.0) / aspect);
+	view.height = side * 0.5f / view.tanHalf;
+	view.nearPlane = view.height * 0.4f;
+	if(view.nearPlane < 1.0f) view.nearPlane = 1.0f;
+	view.farPlane = view.height * 1.6f + 1000.0f;
+	return view;
+}
+
+// The centred square of a frame: its full height on a wide screen.
+struct Crop { int x = 0, y = 0, width = 0, height = 0; };
+inline Crop SquareOf(int width, int height)
+{
+	Crop c;
+	const int side = width < height ? width : height;
+	if(side <= 0) return c;
+	c.x = (width - side) / 2;
+	c.y = (height - side) / 2;
+	c.width = c.height = side;
+	return c;
+}
+// The loading screen: the middle 16:9 band of that square (the map's own
+// picture, the stock _load files are the same view, cut wide).
+inline Crop WideOf(const Crop &square)
+{
+	Crop c = square;
+	if(square.width <= 0) return c;
+	c.height = square.width * 9 / 16;
+	if(c.height < 1) c.height = 1;
+	c.y = square.y + (square.height - c.height) / 2;
+	return c;
+}
+// <stem>.dds and <stem>_load.dds beside the .bzn; earlier builds wrote
+// "<stem>._load.dds" (replace_extension on ".bzn"), which the game never
+// reads, so a save removes that one.
+inline std::string PictureName(const std::string &stem) { return stem + ".dds"; }
+inline std::string LoadName(const std::string &stem) { return stem + "_load.dds"; }
+inline std::string OldLoadName(const std::string &stem) { return stem + "._load.dds"; }
 
 } }
 

@@ -67,6 +67,15 @@ foreach ($id in $sourceIds) {
 }
 $sources += $resources
 
+# VRV must not leave its own garbage behind (T-940): every build starts by
+# sweeping the VRV-* fixture directories a killed test run left in TEMP, the
+# per-ticket logs a previous build left under build\, and the throwaway game
+# profiles an interrupted probe left in Documents\My Games (Remove-TestProfiles
+# lists what would go and removes only its probe patterns).
+Write-Step 'Sweeping VRV work directories'
+& (Join-Path $PSScriptRoot 'Sweep-WorkDirectories.ps1')
+& (Join-Path $PSScriptRoot 'Remove-TestProfiles.ps1') -Apply | Out-Null
+
 if (-not $SkipArt) {
     Write-Step 'Art: crosshair packs'
     & (Join-Path $PSScriptRoot 'New-CrosshairPack.ps1')

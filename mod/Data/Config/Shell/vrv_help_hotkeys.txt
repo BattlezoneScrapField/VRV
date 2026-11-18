@@ -38,7 +38,7 @@ Alt+T     Texture tool
 Alt+O     Object tool
 Alt+P     object: place      Alt+M  object: move
 Alt+X     object: erase      Alt+Y  object: eyedrop (copy a placed object)
-Alt+F     fill the whole map with the height foreground
+Ctrl+Alt+F fill the whole map with the height foreground
 Alt+G     fill the whole map with the texture foreground
 
 VIEW

@@ -12,7 +12,7 @@ constexpr int MaxUnits=16, History=64, QueueSize=128, LogBudget=4096, MaxBatches
 enum class Phase {Mission, Orders, Hunt, World, Log, HuntStart, InputApply,
     OrdersInput, Heal, Targeting, NewUnits, GroupRefresh, Fighters, Scavengers, Defense, Automation,
     Director, BaseLayout, AiDispatch, CpuTactics, Portals, Attachments, WorldRules, Carriers, Radio, Aces,
-    RecyInvulnerability, Gameover, PlayerRestore, ScavengerManagement, Count};
+    RecyInvulnerability, Gameover, PlayerRestore, ScavengerManagement, FreePods, HunterUpdate, Count};
 enum class Kind {Track, Order, WorldDelta, DisplayDelta, Slow, UiGap, Request};
 enum class Order {Move, Attack, Restore, Repair};
 enum class RequestStage {UiKey, Captured, ApplyBegin, Applied, NativeAdopt, HuntStart};

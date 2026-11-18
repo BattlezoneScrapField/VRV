@@ -27,9 +27,15 @@
 #include "EngineJet.h"
 #include "MapUtils.h"
 #include "VrvPreferences.h"
+#include "ShellPages.h"
 #include "PlayNowMenu.h"
+#include "InstantLaunch.h"
+#include "InstantMemory.h"
+#include "EditorLoad.h"
+#include "MyMapsHost.h"
 #include "AutoStart.h"
 #include "MeshLod.h"
+#include "WreckModel.h"
 #include "EngineLodGate.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
@@ -206,11 +212,11 @@ bool WriteStoreFile(const std::filesystem::path& path,const std::string& data)
 // mounted. Only looks: anything wrong here leaves the game's own full models.
 // Concurrent extractors (ParallelScrap.h, T-791): the switch the player set
 // before the game, default off. Instant Action keeps it in vrv.match.*; MPI
-// carries it as a session integer so every machine agrees (ivar124, next to
-// the double HP/ammo pair in ProjectMpiStatsRoll).
+// carries it as a session integer so every machine agrees (ivar56, written
+// with the double HP/ammo pair in ProjectMpiStatsRoll; ivar124 is AI Commander).
 bool ParallelScrapWanted()
 {
-    if(IsNetworkOn()) return GetVarItemInt("network.session.ivar124") != 0;
+    if(IsNetworkOn()) return GetVarItemInt(vrv::runtime::kMpiConcurrentScrapVar) != 0;
     return IFace_GetInteger("vrv.match.concurrentextractor") != 0;
 }
 // Every scrap-making ODF in the projection gets RunParallel = true, so each
@@ -346,7 +352,8 @@ void RemoveStrayProfileFiles()
     const struct { const wchar_t* folder; const wchar_t* files[26]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
-            L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp",L"vrv_shell_prefs.cfg",L"vrv_shell_prefs.cfg.tmp"}},
+            L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp",L"vrv_shell_prefs.cfg",L"vrv_shell_prefs.cfg.tmp",
+            L"vrv_instant_values.cfg",L"vrv_instant_values.cfg.tmp"}},
         {L"VRV Splash",{L"intro.dds",L"intro.txt"}},
         {L"VRV Boxes",{L"bzgame_info.cfg",L"bzgame_stats.cfg",L"bzgame_info.cfg.tmp",L"bzgame_stats.cfg.tmp"}},
         {L"VRV Radar",{L"ihrad00.dds",L"ihrad00.dds.tmp"}},
@@ -379,14 +386,22 @@ void RemoveStrayProfileFiles()
 // ProjectPreloadCarriers), are preloaded with them, as the stock mission
 // preloads its recyclers. The jets' sounds are preloaded in every game: the
 // first burn read them from disk.
-void PreloadAssets()
+void PreloadLocalObjects()
 {
 	// Load the native weapon through a craft only after the projection mount,
 	// so its inherited scout class cannot cache the original before VRV edits.
 	if(DoesFileExist("vrv_nativejet_carrier.odf")) PreloadODF("vrv_nativejet_carrier");
-	if(DoesFileExist("vrv_lmsl.odf")) PreloadODF("vrv_lmsl");
-	if(DoesFileExist("vrv_glmsl.odf")) PreloadODF("vrv_glmsl");
+	// PreloadODF accepts game objects. The powerup loads its weapon and that
+	// weapon's ordnance; loading either leaf as an object produces class errors.
 	if(DoesFileExist("vrv_aplmsl.odf")) PreloadODF("vrv_aplmsl");
+	// The first free pod is built during a simulation turn, not mission setup.
+	// Warm its projected object class before that first minute-boundary build.
+	if(DoesFileExist("vrv_free_servicepod.odf")) PreloadODF("vrv_free_servicepod");
+}
+
+void PreloadAssets()
+{
+    PreloadLocalObjects();
     for(const char* sound:{"jet_isdf.wav","jet_scion.wav","jet_hadean.wav","jet_cerberi.wav"})
         if(DoesFileExist(sound)) PreloadAudioMessage(sound);
     if(!IsNetworkOn()) return;
@@ -451,13 +466,33 @@ void PreloadAssets()
     VrvLog("Network preload: %d kinds from the check list '%s' and the recyclers; %d wrecks, %d effect carriers",
         static_cast<int>(seen.size()),checks.c_str(),wrecks,carriers);
 }
+// The page's copy from before T-848 (ShellPages.h): in addon, the stock game
+// runs it after Deactivate and aborts. It goes once this start's index holds
+// the page from VRV Shell; until then the shell may open it.
+static void DropOldShellOptions(const std::filesystem::path& profile,const std::filesystem::path& shell)
+{
+    namespace pages=vrv::shellpages;
+    std::error_code error;
+    const auto old=profile/pages::kOLD_FOLDER/pages::kPAGE;
+    const bool oldThere=std::filesystem::exists(old,error);
+    if(!pages::MayDropOld(oldThere,DoesFileExist(pages::kREADY)!=0,std::filesystem::exists(shell/pages::kPAGE,error))) {
+        if(oldThere) VrvLog("Main menu Options: the old copy in addon\\VRV Menu stays until the next start (this start's file list holds it)");
+        return;
+    }
+    const bool gone=std::filesystem::remove(old,error);
+    std::filesystem::remove(std::filesystem::path(old.wstring()+L".tmp"),error);
+    VrvLog(gone?"Main menu Options: the old copy in addon\\VRV Menu removed; the page is in VRV Shell, which only VRV mounts"
+        :"Main menu Options: the old copy in addon\\VRV Menu could not be removed");
+}
 // The main menu's Options with VRV's settings (RuntimeData.h
-// ProjectShellOptions), in the profile's addon folder: the game mounts it
-// first as it starts, so the menu has them from the next start on. The
-// values file comes first, as the projected screen runs it.
+// ProjectShellOptions), in the profile's VRV Shell folder (ShellPages.h,
+// T-848): VRV's config mounts it first as the game starts, so the menu has
+// them from the next start on. The values file comes first, as the projected
+// screen runs it.
 void WriteShellOptions()
 {
     using namespace vrv::runtime;
+    namespace pages=vrv::shellpages;
     try {
         if(!DoesFileExist("vrv_shell_options.cfg") || !DoesFileExist("bzshell_option.cfg")) return;
         wchar_t folder[1100];
@@ -474,25 +509,39 @@ void WriteShellOptions()
         // VRV's stream over the game's files, its folder there first.
         std::string text=ProjectShellOptions(ReadResource("bzshell_option.cfg"));
         const auto profile=vrv::profile::Folder();
+        if(profile.empty()) throw std::runtime_error("profile path unavailable");
         std::error_code made;
         const auto colours=std::filesystem::path(profile)/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
-        if(!profile.empty() && (std::filesystem::create_directories(colours,made),std::filesystem::is_directory(colours,made)))
+        if(std::filesystem::create_directories(colours,made),std::filesystem::is_directory(colours,made))
             text=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+text;
-        const auto path=menu/L"bzshell_option.cfg", temporary=menu/L"bzshell_option.cfg.tmp";
+        const auto shell=std::filesystem::path(profile)/pages::kFOLDER;
+        std::filesystem::create_directories(shell,made);
+        if(!std::filesystem::is_directory(shell,made)) throw std::runtime_error("cannot make the VRV Shell folder");
+        const auto path=shell/pages::kPAGE, temporary=std::filesystem::path(path.wstring()+L".tmp");
+        bool same=false;
         {
             std::ifstream old(path,std::ios::binary);
-            if(old && std::string((std::istreambuf_iterator<char>(old)),std::istreambuf_iterator<char>())==text) return;
+            same=old && std::string((std::istreambuf_iterator<char>(old)),std::istreambuf_iterator<char>())==text;
         }
-        {
-            std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
-            out<<text;
-            if(!out) throw std::runtime_error("cannot write the options screen");
+        if(!same) {
+            {
+                std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
+                out<<text;
+                if(!out) throw std::runtime_error("cannot write the options screen");
+            }
+            if(!MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+                std::error_code ignored; std::filesystem::remove(temporary,ignored);
+                throw std::runtime_error("cannot replace the options screen");
+            }
+            VrvLog("Main menu Options: VRV's settings written for the next game start");
         }
-        if(!MoveFileExW(temporary.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
-            std::error_code ignored; std::filesystem::remove(temporary,ignored);
-            throw std::runtime_error("cannot replace the options screen");
+        // After the page: an indexed marker proves the page was indexed too.
+        const auto ready=shell/pages::kREADY_FILE;
+        if(!std::filesystem::exists(ready,made)) {
+            std::ofstream out(ready,std::ios::binary|std::ios::trunc);
+            out<<"VRV: the main menu's Options page in this folder; only VRV's Workshop config mounts it (T-848).\r\n";
         }
-        VrvLog("Main menu Options: VRV's settings written for the next game start");
+        DropOldShellOptions(std::filesystem::path(profile),shell);
     } catch(const std::exception& error) {
         VrvLog("Main menu Options unavailable: %s",error.what());
     }
@@ -540,6 +589,36 @@ void RefreshSessions(const std::map<std::string,std::string>& files)
 // is drawn, for the menu's roll file, which the main screen's PLAY NOW starts
 // at once. The presets change only on Play Presets, which every way out of
 // passes through the menu trip (MapPreparation.cpp), and that draws again.
+// T-836: an Instant Action launch (the screen's Launch sets vrv.ia.pending)
+// writes its settings into the profile's menu folder, for the screen to put
+// back next time and for the new-player defaults. A PLAY NOW roll and a
+// network game are not the player's Instant Action screen. Runs after
+// MenuReady, whose guard file makes the variable.
+std::string RememberInstantAction()
+{
+    using namespace vrv::instantmemory;
+    if(IFace_GetInteger(kPENDING)!=1) return {};
+    IFace_SetInteger(kPENDING,0);
+    if(IFace_GetInteger("vrv.play.pending")==1 || IsNetworkOn()) return {};
+    try {
+        // T-857: the screen's own variables read "" and 0 by now; the engine
+        // keeps the launched map, difficulty and forces (InstantLaunch.h).
+        Launched launched;
+        launched.map=vrv::instantlaunch::LaunchedName();
+        const char* from="launch";
+        if(!SafeMap(launched.map)) {const char* mission=GetMissionFilename();launched.map=mission?mission:"";from="map file";}
+        launched.difficulty=GetInstantDifficulty();
+        launched.computerForce=GetInstantCompForce();
+        launched.playerForce=GetInstantMyForce();
+        const auto values=Capture([](const char* name){return IFace_GetInteger(name);},
+            [](const char* name){char value[256]="";IFace_GetString(name,value,sizeof(value));return std::string(value);},launched);
+        const auto text=Text(values);
+        vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/kFILE,text);
+        VrvLog("Instant Action: these settings are remembered for the screen (%s): map %s (%s), difficulty %d, forces %d/%d",
+            kFILE,values.map.empty()?"none":values.map.c_str(),from,launched.difficulty,launched.playerForce,launched.computerForce);
+        return text;
+    } catch(const std::exception& error) {VrvLog("Instant Action settings not remembered: %s",error.what());return {};}
+}
 void WritePlayNow()
 {
     DisarmAutoStart();
@@ -549,6 +628,7 @@ void WritePlayNow()
     try {
         if(!DoesFileExist("vrv_playnow_maps.txt")) return;
         if(!vrv::playnow::MenuReady()) {VrvLog("PLAY NOW: the menu's preset variables are absent (another main menu?)");return;}
+        const std::string instant=RememberInstantAction();
         vrv::playnow::NoteStartedGame();
         const auto saved=vrv::playnow::Persist();
         const auto roll=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
@@ -560,6 +640,7 @@ void WritePlayNow()
         // keep them current, or the menu would show the presets of the trip.
         std::map<std::string,std::string> current={{"vrv_play_values.cfg",saved.play},{"vrv_playnow_roll.cfg",roll},{"vrv_last_map.cfg",lastMap}};
         if(!saved.mpi.empty()) current.emplace("vrv_mpi_values.cfg",saved.mpi);
+        if(!instant.empty()) current.emplace(vrv::instantmemory::kFILE,instant);
         RefreshSessions(current);
     } catch(const std::exception& error) {
         VrvLog("PLAY NOW roll unavailable: %s",error.what());
@@ -583,14 +664,33 @@ void RuntimeClientSize(int& Width,int& Height) { GameClientSize(Width,Height); }
 // so the player only presses Ctrl+E; the menu cannot send a cheat into the
 // mission. A sandbox map played from the menu gets none of them: no cheats and
 // no editor for a player who never switched them on (T-787).
+//
+// T-837: such a map, and any map loaded while the editor was open (the
+// editor's project list, game.load, a restart from Mirror/Shape; EditorLoad.h's
+// marker, read here before the mission makes its objects), is an editing
+// session: Instant plays it as a sandbox (MapEditing), so its strategy does
+// not build a recycler and computers into the map at every load and the next
+// save does not keep them (owner, 12.11.2026).
 static bool mapCreatorCheats=false;
+static bool mapEditing=false;
 static void NoteMapCreatorStart()
 {
     mapCreatorCheats=false;
-    if(IsNetworkOn() || !vrv::playnow::MenuReady() || IFace_GetInteger("vrv.maps.edit")!=1) return;
-    IFace_SetInteger("vrv.maps.edit",0);
-    mapCreatorCheats=true;
-    VrvLog("Map Creator: map opened for editing; test cheats go on in the first turn");
+    mapEditing=false;
+    if(IsNetworkOn()) return;
+    const bool menuEdit=vrv::playnow::MenuReady() && IFace_GetInteger("vrv.maps.edit")==1;
+    const bool launchEdit=vrv::editorload::TakeLaunchRequest();
+    if(menuEdit || launchEdit) {
+        if(menuEdit) IFace_SetInteger("vrv.maps.edit",0);
+        mapCreatorCheats=true;
+        mapEditing=true;
+        VrvLog("Map editing: explicit %s request; test cheats go on in the first turn, no strategy",launchEdit?"command-line":"Map Creator");
+        return;
+    }
+    if(vrv::editorload::Pending()) {
+        mapEditing=true;
+        VrvLog("Map editing: the editor was open at this load; the map plays without its strategy");
+    }
 }
 bool TakeMapCreatorCheats()
 {
@@ -598,6 +698,7 @@ bool TakeMapCreatorCheats()
     mapCreatorCheats=false;
     return take;
 }
+bool MapEditing() { return mapEditing; }
 
 // The target's bars after the HUD layout panel moved the target camera view
 // (T-474). The game reads its gameprefs every frame, but the bars are files
@@ -637,6 +738,7 @@ size_t hitmarkerSoundCount=0;
 size_t hitmarkerSoundBytes=0;
 HitmarkerStream killfeedFiles;
 HitmarkerStream damageDirectionFiles;
+HitmarkerStream avionicsFiles;
 HitmarkerStream fontToolFiles;
 void ExecMount(const std::string& text);
 void DropPresentation(HitmarkerStream& files)
@@ -659,6 +761,7 @@ void DropPresentation(HitmarkerStream& files)
 void DropHitmarker(){DropPresentation(hitmarkers);DropPresentation(hitmarkerSounds);if(hitmarkerSounds.stream.empty()){hitmarkerSoundNames.clear();hitmarkerSoundCount=hitmarkerSoundBytes=0;}}
 void DropKillfeed(){DropPresentation(killfeedFiles);}
 void DropDamageDirection(){DropPresentation(damageDirectionFiles);}
+void DropAvionics(){DropPresentation(avionicsFiles);}
 void DropFontTool(){DropPresentation(fontToolFiles);}
 bool SameView(const vrv::hud::TargetView& a,const vrv::hud::TargetView& b)
 {
@@ -826,12 +929,24 @@ bool UseKillfeedFiles(const std::string& cfg)
 }
 bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true);}
 bool MountDamageDirectionFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(damageDirectionFiles,"damage_direction",files,cfg,generation);}
+bool MountAvionicsFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(avionicsFiles,"avionics",files,cfg,generation);}
+// The track tone sits in the avionics stream. Make it the active stream again
+// before the engine opens the WAV, as the killfeed does for its cached layout
+// (probe 13.11.2026: in play DoesFileExist gave 0 and StartAudio2D2 failed).
+bool UseAvionicsFiles(const std::string& file)
+{
+    if(!activeRuntimeSession||avionicsFiles.stream.empty())return false;
+    try {
+        ExecMount("ConfigureFileSystem() { SetActiveStream(\""+avionicsFiles.stream+"\"); }");
+        return DoesFileExist(file.c_str());
+    }catch(const std::exception& error){VrvLog("Avionics tone unavailable (%s)",error.what());return false;}
+}
 bool MountFontToolFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(fontToolFiles,"fonttool",files,cfg,generation);}
 
 bool PrepareWorkshopRuntimeData()
 {
     using namespace vrv::runtime;
-    {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames.clear();}
+    {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames.clear();vrv::combatvisuals::state.blasts.clear();}
     vrv::classic_audio::RestoreClassicDoppler();
     runtimeUiPending=false;
     RemoveStrayProfileFiles();
@@ -841,10 +956,7 @@ bool PrepareWorkshopRuntimeData()
     std::unique_ptr<RuntimeSession> pendingSession;
     // Legacy installs do not carry this manifest and retain their normal path.
     if(!DoesFileExist("vrv_runtime.list")) {
-		if(DoesFileExist("vrv_nativejet_carrier.odf")) PreloadODF("vrv_nativejet_carrier");
-	if(DoesFileExist("vrv_lmsl.odf")) PreloadODF("vrv_lmsl");
-	if(DoesFileExist("vrv_glmsl.odf")) PreloadODF("vrv_glmsl");
-	if(DoesFileExist("vrv_aplmsl.odf")) PreloadODF("vrv_aplmsl");
+		PreloadLocalObjects();
 		return false;
 	}
     // What the game made before this mount keeps its classes (ClassicWrecks.h);
@@ -876,18 +988,6 @@ bool PrepareWorkshopRuntimeData()
             sourceOdfs=CurrentAiOriginals();
             const auto& originals=sourceOdfs;
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
-            // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
-            VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
-                [](const std::string& name) {
-                    if(!DoesFileExist(name.c_str())) return false;
-                    const auto lower=Lower(name);
-                    if(lower.size()>=4 && lower.compare(lower.size()-4,4,".msh")==0) {
-                        size_t length=0;LoadFile(name.c_str(),nullptr,length);
-                        return length>52 && length<=MaxFileBytes;
-                    }
-                    return true;
-                }));
-            lap("ai");
             const auto readGame=[](const std::string& name) {
                 if(!DoesFileExist(name.c_str())) return std::string();
                 size_t length=0; LoadFile(name.c_str(),nullptr,length);
@@ -897,9 +997,39 @@ bool PrepareWorkshopRuntimeData()
                 bytes.resize(length);
                 return bytes;
             };
+            // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
+            VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
+                [&](const std::string& name) {
+                    if(projected.count(name)) return true;
+                    if(!DoesFileExist(name.c_str())) return false;
+                    const auto lower=Lower(name);
+                    if(lower.size()>=4 && lower.compare(lower.size()-4,4,".msh")==0) {
+                        size_t length=0;LoadFile(name.c_str(),nullptr,length);
+                        return length>52 && length<=MaxFileBytes;
+                    }
+                    return true;
+                },[&](const std::string& base,float scale) {
+                    char size[32];snprintf(size,sizeof(size),"%.9g",scale);
+                    const auto name="vrv_wm_"+base.substr(0,base.size()-4)+"_"+size+".msh";
+                    if(name.size()>63 || !SafeName(name,".msh")) return std::string();
+                    if(projected.count(name)) return name;
+                    std::string why;
+                    auto bytes=vrv::wreckmodel::Bake(readGame(base),scale,why);
+                    if(bytes.empty()) {VrvLog("Wreck mesh %s: %s",base.c_str(),why.c_str());return std::string();}
+                    projected.emplace(name,std::move(bytes));
+                    return name;
+                }));
+            lap("ai");
+            const auto readWreck=[&](const std::string& name) {
+                const auto found=projected.find(name);
+                return found==projected.end()?readGame(name):found->second;
+            };
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
-            VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readGame));
+            VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
+            VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
+            VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
+            VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readWreck));
             lap("fire");
             // A player craft without a fifth weapon slot gets a real one from
             // a weapon node its own mesh already carries, so the native Jet
@@ -907,7 +1037,7 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native jet hardpoints: %d craft",ProjectJetHardpoints(projected,readGame));
             lap("jet");
             // Burnt-out wrecks: dark copies of the craft's meshes and materials.
-            VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,readGame));
+            VrvLog("Native dark wrecks: %d",ProjectDarkWrecks(projected,readWreck));
             lap("dark");
             // A wreck's end by its weight (hover craft, tracked craft), and a
             // walker's death the heaviest.
@@ -970,10 +1100,19 @@ bool PrepareWorkshopRuntimeData()
                 vrv::combatvisuals::ReadProfile();
                 const auto visual=vrv::combatvisuals::Current();
                 const auto chips=vrv::runtime::weaponfx::MissionChips(IsNetworkOn(),{visual.chips,visual.chipLife,visual.chipSize,visual.chipDensity,visual.chipLimit});
-                std::vector<std::string> impacts;
+                std::vector<std::string> impacts;std::map<std::string,vrv::runtime::weaponfx::BlastInfo> blastInfo;
                 const int weapons=weaponFx ? vrv::runtime::weaponfx::ProjectWeaponFx(sourceOdfs,projected,
-                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },&impacts,chips) : 0;
-                {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames=std::move(impacts);}
+                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },&impacts,chips,&blastInfo) : 0;
+                // T-842: each blast's weapon category for its decals; installed ODFs only, so on every peer the same.
+                const int sources=vrv::runtime::weaponfx::ProjectDecalSources(sourceOdfs,projected,
+                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },impacts,blastInfo);
+                VrvLog("Native decal sources: %d explosion copie(s) and ordnance file(s) so a blast's decals follow its weapon category",sources);
+                {
+                    std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames=std::move(impacts);
+                    // T-832: each blast's strength, for its scorch mark.
+                    auto& blasts=vrv::combatvisuals::state.blasts;blasts.clear();
+                    for(const auto& blast:blastInfo)blasts[blast.first]={blast.second.damage,blast.second.radius,blast.second.mortar,blast.second.source};
+                }
                 VrvLog("Native impact chips: %s, %.1fs, %.0f%% size, %.0f%% density, %d per class",chips.on?"on":"off",chips.life,chips.size*100,chips.density*100,chips.limit);
                 VrvLog("Native weapon effects: %d weapon, ordnance and explosion file(s)%s",weapons,weaponFx ? "" : " (off for a test)");
             } catch(const std::exception& error) {
@@ -1176,9 +1315,17 @@ void ReleaseWorkshopRuntimeData()
     DropHitmarker();
     DropKillfeed();
     DropDamageDirection();
+    DropAvionics();
     DropFontTool();
     DropTargetBars();
     IFace_Deactivate("VrvEscapeRouter");
+    // Map Creator's My maps with what this mission saved (MyMaps.h): the menu
+    // after it lists a map the editor saved just now.
+    try {
+        int rows=0;
+        RefreshSessions({{vrv::mymaps::kLIST,vrv::mymaps::Publish(&rows)}});
+        VrvLog("Map Creator: My maps lists %d saved maps",rows);
+    } catch(const std::exception& error) {VrvLog("Map Creator: My maps not listed: %s",error.what());}
     if(DoesFileExist("vrv_runtime_source.cfg")) {
         IFace_Exec("vrv_runtime_source.cfg");
         activeRuntimeSession->RemoveFilesOnRelease();
@@ -1236,6 +1383,8 @@ bool BindNativeJetKeys(int first,int second)
 
 void EnsureWorkshopRuntimeUi()
 {
+    // T-854: a pilot reload can mute every world sound again (ClassicAudioHost.h).
+    vrv::classic_audio::KeepSpatialGain();
     if(!runtimeUiPending) return;
     const ULONGLONG uiStarted=GetTickCount64();
     runtimeUiPending=false;
@@ -1280,6 +1429,12 @@ void EnsureWorkshopRuntimeUi()
             IFace_Deactivate("VrvTargetHud");
         }
         IFace_SetInteger("vrv.shield.hud",1);
+    }
+    // The pocket service charges (PocketService.h, UnitOrders::PocketHud):
+    // two discs by the gauge, at HUD scale.
+    if(DoesFileExist("vrv_pocket_hud.cfg")) {
+        IFace_ExecScaled("vrv_pocket_hud.cfg",false);
+        IFace_Deactivate("VrvPocketHud");
     }
     IFace_ConsoleCmd("iface.activate VrvEscapeRouter");
     VrvLog("Native runtime UI: controls and bindings loaded (%llu ms)",GetTickCount64()-uiStarted);

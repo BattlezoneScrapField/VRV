@@ -17,9 +17,11 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/VrvTestHooks.h"
 #include "../shared/MapCreatorHost.h"
 #include "../shared/ChillzoneHost.h"
+#include "../shared/ServiceRefresh.h"
 #include "../shared/PreparationShell.h"
 #include "../shared/EditorWheel.h"
 #include "../shared/HitmarkerHost.h"
+#include "../shared/ScrapRestoreHost.h"
 #include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
 #include "../shared/FontToolHost.h"
@@ -473,6 +475,8 @@ void instantMission::Execute(void)
 	m_TurnCounter++;
 	// The hitmarker: the hits noted since the last turn measured now.
 	vrv::hitmarker::Turn();
+	// Service pods taken since the last turn owe their refresh (T-928).
+	vrv::servicefx::Flush();
 	DoGenericStrategy();
 	VrvTestScenario(m_TurnCounter, m_GameTPS);
 }
@@ -697,6 +701,9 @@ void instantMission::FillCpuSettings(CpuDirector::Settings &s, const Vector &Hum
 	if(s.HumanGroup <= 0)
 		s.HumanGroup = 1;
 	s.AiCommander = (IFace_GetInteger("options.instant.bool3") != 0);
+	// T-739: Enhance AI weapons, the switch on the Instant Action page (and
+	// PLAY NOW's roll), Off by default: the computers start with stock weapons.
+	s.EnhanceAIWeapons = (IFace_GetInteger("vrv.match.enhanceaiweapons") != 0);
 	// Hover aces: VRV's page 2 (its maps set options.instant.bool1), else
 	// the defaults.
 	if(m_Skirmish && (IFace_GetInteger("options.instant.bool1") != 0))
@@ -876,8 +883,8 @@ void instantMission::SandboxStart(void)
 	vrv::mapcreator::RideChosenCraft(vrv::mapcreator::MissionInf());
 	SetScrap(1, 40);
 	AddToMessagesBox("Map Creator: Shift+F9 shows the paths; drag each to its place. Save in the editor's top bar.");
-	VrvLog("Map Creator: %s plays as a sandbox (jet, shields, HUD; no computers, no base, no end)",
-		GetMissionFilename() ? GetMissionFilename() : "?");
+	VrvLog("Map Creator: %s plays as a sandbox%s (jet, shields, HUD; no computers, no base, no end)",
+		GetMissionFilename() ? GetMissionFilename() : "?", m_Editing ? " for editing" : "");
 }
 
 // Chillzone's first turn (T-493): the craft of the race on the main screen
@@ -904,13 +911,24 @@ void instantMission::KnowSandbox(void)
 	m_SandboxKnown = true;
 	const std::string inf = vrv::mapcreator::MissionInf();
 	m_Chill = vrv::chillzone::Chill(inf);
-	m_Sandbox = m_Chill || vrv::mapcreator::SandboxMap(inf);
+	// T-837: a map opened for editing (Map Creator's Open, or loaded while the
+	// editor was open) never runs its strategy: no recycler or computers built
+	// into it at each load, so a save keeps only what the player placed.
+	m_Editing = !m_Chill && MapEditing();
+	m_Sandbox = m_Chill || m_Editing || vrv::mapcreator::SandboxMap(inf);
 }
 
 void instantMission::PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
 {
 	if(m_Chill && curWorld == 0)
 		vrv::chillzone::RemapWeapons(me);
+}
+
+PrePickupPowerupReturnCodes instantMission::PrePickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
+{
+	// T-928: the pod is still alive here; one pod stocks one pocket charge.
+	vrv::servicefx::PrePickedUp(curWorld, me, powerupHandle);
+	return PREPICKUPPOWERUP_ALLOW;
 }
 
 // The game moves a craft a pilot of a human team gets into to that team's
@@ -1374,6 +1392,9 @@ EjectKillRetCodes instantMission::ObjectKilled(int DeadObjectHandle, int Killers
 	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
 	// player's only.
 	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798): the engine calls
+	// this for a picked-up scrap too, the taker named as its killer.
+	vrv::scrap::ObservePickup(GetCurWorld(), DeadObjectHandle, KillersHandle);
 	if(!IsPlayer(DeadObjectHandle)) { // J.Random AI-controlled Object is toast
 		// Should we eject a pilot instead?
 		bool bWasDeadPilot = IsPerson(DeadObjectHandle);

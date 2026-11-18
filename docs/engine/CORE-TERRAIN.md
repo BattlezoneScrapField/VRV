@@ -89,10 +89,10 @@ Direct call edges:
 | `0x261814` | `0x2cd170` | FUN_010ad170 | — |
 | `0x26181e` | `0x2cd170` | FUN_010ad170 | — |
 | `0x261828` | `0x2cd170` | FUN_010ad170 | — |
-| `0x261834` | `0x32c613` | FUN_0110c613 | — |
+| `0x261834` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x26185b` | `0x2cd1e0` | FUN_010ad1e0 | — |
-| `0x2618ab` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2618b9` | `0x32d53a` | FUN_0110d53a | — |
+| `0x2618ab` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2618b9` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x2618d0` | `0x261d80` | FUN_01041d80 | — |
 | `0x2618e3` | `0x261d80` | FUN_01041d80 | — |
 | `0x2618f6` | `0x261d80` | FUN_01041d80 | — |
@@ -108,24 +108,24 @@ Direct call edges:
 | `0x261aea` | `0x261d80` | FUN_01041d80 | — |
 | `0x261afb` | `0x261d80` | FUN_01041d80 | — |
 | `0x261b0c` | `0x261d80` | FUN_01041d80 | — |
-| `0x261b2d` | `0x32d53a` | FUN_0110d53a | — |
+| `0x261b2d` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x261b3a` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x261b7d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x261b8b` | `0x32d53a` | FUN_0110d53a | — |
-| `0x261b97` | `0x32c613` | FUN_0110c613 | — |
+| `0x261b7d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x261b8b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x261b97` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x261bc2` | `0x2cd1e0` | FUN_010ad1e0 | — |
-| `0x261c0d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x261c1b` | `0x32d53a` | FUN_0110d53a | — |
+| `0x261c0d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x261c1b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x261c31` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x261c6f` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x261c7d` | `0x32d53a` | FUN_0110d53a | — |
-| `0x261c89` | `0x32c613` | FUN_0110c613 | — |
+| `0x261c6f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x261c7d` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x261c89` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x261cb3` | `0x2cd1e0` | FUN_010ad1e0 | — |
-| `0x261cfd` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x261d0b` | `0x32d53a` | FUN_0110d53a | — |
+| `0x261cfd` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x261d0b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x261d1f` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x261d5d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x261d6b` | `0x32d53a` | FUN_0110d53a | — |
+| `0x261d5d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x261d6b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x261d70` | `0x739be` | __EH_epilog3 | — |
 
 Referenced strings (exact):
@@ -155,8 +155,8 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x263917` | `0x739f5` | __EH_prolog3 | — |
-| `0x26397d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x26398b` | `0x32d53a` | FUN_0110d53a | — |
+| `0x26397d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x26398b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x2639db` | `0x1d372` | FUN_00dfd372 | — |
 | `0x2639f0` | `0x1d372` | FUN_00dfd372 | — |
 | `0x263b41` | `0x3f598` | FUN_00e1f598 | — |
@@ -189,13 +189,13 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x264ea7` | `0x739f5` | __EH_prolog3 | — |
-| `0x264ec6` | `0x32c613` | FUN_0110c613 | — |
+| `0x264ec6` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x264eed` | `0x2cd1e0` | FUN_010ad1e0 | — |
-| `0x264f3c` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x264f3c` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x264f43` | `0x2664c0` | FUN_010464c0 | [ENVCMD-PARAM-OBJECT-DESTROY-0x2664c0.md](ENVCMD-PARAM-OBJECT-DESTROY-0x2664c0.md) |
 | `0x264f52` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x264f73` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x264fb5` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x264fb5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x264fba` | `0x2664c0` | FUN_010464c0 | [ENVCMD-PARAM-OBJECT-DESTROY-0x2664c0.md](ENVCMD-PARAM-OBJECT-DESTROY-0x2664c0.md) |
 | `0x264fc0` | `0x72ea4` | free | — |
 | `0x264fcb` | `0x72ea4` | free | — |
@@ -237,8 +237,8 @@ Direct call edges:
 | `0x265f0a` | `0x277847` | FUN_01057847 | — |
 | `0x265f0f` | `0x228994` | FUN_01008994 | — |
 | `0x265f1c` | `0x65126` | FUN_00e45126 | — |
-| `0x265f6d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2660b3` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x265f6d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2660b3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2660c2` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2660e8` | `0x264a10` | FUN_01044a10 | [ENVCMD-REBUILD-GRID-0x264a10.md](ENVCMD-REBUILD-GRID-0x264a10.md) |
 | `0x2660f3` | `0x269067` | FUN_01049067 | — |
@@ -246,8 +246,8 @@ Direct call edges:
 | `0x266102` | `0x26662d` | FUN_0104662d | — |
 | `0x266107` | `0x267595` | FUN_01047595 | — |
 | `0x26610c` | `0x2288e7` | FUN_010088e7 | — |
-| `0x2661b7` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2661cd` | `0x72e4c` | __security_check_cookie | — |
+| `0x2661b7` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2661cd` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -296,15 +296,15 @@ Direct call edges:
 | `0x2668c9` | `0x33727f` | FUN_0111727f | — |
 | `0x2668d8` | `0x3372a0` | FUN_011172a0 | — |
 | `0x2668e7` | `0x33727f` | FUN_0111727f | — |
-| `0x2669c7` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2669d5` | `0x32d53a` | FUN_0110d53a | — |
-| `0x266a44` | `0x32c613` | FUN_0110c613 | — |
+| `0x2669c7` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2669d5` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x266a44` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x266a6e` | `0x2c70c0` | FUN_010a70c0 | — |
 | `0x266a8d` | `0x2c7150` | FUN_010a7150 | — |
 | `0x266a98` | `0x2672fc` | FUN_010472fc | — |
 | `0x266a9e` | `0x72ea4` | free | — |
 | `0x266aaa` | `0x72ea4` | free | — |
-| `0x266b6a` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x266b6a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x266b87` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x266bb0` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x266c30` | `0x2220bb` | FUN_010020bb | — |
@@ -334,9 +334,9 @@ Direct call edges:
 | `0x267128` | `0x15687` | FUN_00df5687 | — |
 | `0x267159` | `0x15687` | FUN_00df5687 | — |
 | `0x267186` | `0x15687` | FUN_00df5687 | — |
-| `0x2671d5` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2671e6` | `0x32d53a` | FUN_0110d53a | — |
-| `0x267247` | `0x32c613` | FUN_0110c613 | — |
+| `0x2671d5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2671e6` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x267247` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x267271` | `0x2c70c0` | FUN_010a70c0 | — |
 | `0x267288` | `0x2672fc` | FUN_010472fc | — |
 | `0x2672a3` | `0x2c7150` | FUN_010a7150 | — |
@@ -379,17 +379,17 @@ Direct call edges:
 | `0x267a17` | `0x2cd170` | FUN_010ad170 | — |
 | `0x267a32` | `0x72ea4` | free | — |
 | `0x267a65` | `0x2cd5a0` | FUN_010ad5a0 | — |
-| `0x267ac8` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x267ac8` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x267ae6` | `0x72e9b` | FUN_00e52e9b | — |
-| `0x267b2e` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x267b2e` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x267b4b` | `0x72e9b` | FUN_00e52e9b | — |
-| `0x267b91` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x267ba0` | `0x72e8d` | FUN_00e52e8d | — |
-| `0x267bbb` | `0x32c613` | FUN_0110c613 | — |
+| `0x267b91` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x267ba0` | `0x72e8d` | FUN_00e52e8d | [OPERATOR-DELETE-0x72e8d.md](OPERATOR-DELETE-0x72e8d.md) |
+| `0x267bbb` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x267be3` | `0x2cd1e0` | FUN_010ad1e0 | — |
 | `0x267c4b` | `0x74575` | memcpy | — |
 | `0x267c83` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x267cc5` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x267cc5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x267cd1` | `0x2cd170` | FUN_010ad170 | — |
 | `0x267cde` | `0x72ea4` | free | — |
 | `0x267d1f` | `0x2c7410` | FUN_010a7410 | — |
@@ -400,13 +400,13 @@ Direct call edges:
 | `0x2680dc` | `0x335b00` | FUN_01115b00 | — |
 | `0x268103` | `0x74575` | memcpy | — |
 | `0x26810e` | `0x2c76c0` | FUN_010a76c0 | — |
-| `0x268154` | `0x32df68` | FUN_0110df68 | — |
+| `0x268154` | `0x32df68` | FUN_0110df68 | [T141-0x32df68-FUN_0110df68.md](T141-0x32df68-FUN_0110df68.md) |
 | `0x268162` | `0x2c89c0` | FUN_010a89c0 | — |
 | `0x268183` | `0x203d2` | FUN_00e003d2 | — |
 | `0x2681a1` | `0x2c9440` | FUN_010a9440 | — |
 | `0x268250` | `0x2c93e0` | FUN_010a93e0 | — |
 | `0x268255` | `0x2c9500` | FUN_010a9500 | — |
-| `0x2682c6` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2682c6` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2682e4` | `0x338d21` | __EH_epilog3_align | — |
 
 Referenced strings (exact):
@@ -441,14 +441,14 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x26b361` | `0x16aad6` | FUN_00f4aad6 | — |
-| `0x26b376` | `0x16aad6` | FUN_00f4aad6 | — |
-| `0x26b395` | `0x16aad6` | FUN_00f4aad6 | — |
-| `0x26b3b4` | `0x16aad6` | FUN_00f4aad6 | — |
-| `0x26b47d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x26b541` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x26b64b` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x26b6cc` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x26b361` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |
+| `0x26b376` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |
+| `0x26b395` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |
+| `0x26b3b4` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |
+| `0x26b47d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x26b541` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x26b64b` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x26b6cc` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -481,7 +481,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x26bef4` | `0x16a9f8` | FUN_00f4a9f8 | — |
 | `0x26bf2f` | `0x16a8b3` | FUN_00f4a8b3 | [FUN3D-PARAMETERDB.md](FUN3D-PARAMETERDB.md) |
-| `0x26bf6e` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x26bf6e` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -520,14 +520,14 @@ Direct call edges:
 | `0x26c060` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c12c` | `0x2caa60` | FUN_010aaa60 | — |
 | `0x26c14a` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c1cb` | `0x16af97` | FUN_00f4af97 | — |
+| `0x26c1cb` | `0x16af97` | FUN_00f4af97 | [ODF-BYTE4-0x16af97.md](ODF-BYTE4-0x16af97.md) |
 | `0x26c1f5` | `0x1e2dd` | FUN_00dfe2dd | — |
 | `0x26c210` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c21d` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c2b8` | `0x1694b7` | FUN_00f494b7 | — |
-| `0x26c2e4` | `0x1694b7` | FUN_00f494b7 | — |
+| `0x26c2b8` | `0x1694b7` | FUN_00f494b7 | [ODF-COLOR4-0x1694b7.md](ODF-COLOR4-0x1694b7.md) |
+| `0x26c2e4` | `0x1694b7` | FUN_00f494b7 | [ODF-COLOR4-0x1694b7.md](ODF-COLOR4-0x1694b7.md) |
 | `0x26c2f6` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c34a` | `0x1694b7` | FUN_00f494b7 | — |
+| `0x26c34a` | `0x1694b7` | FUN_00f494b7 | [ODF-COLOR4-0x1694b7.md](ODF-COLOR4-0x1694b7.md) |
 | `0x26c366` | `0x3fe44` | FUN_00e1fe44 | — |
 | `0x26c3b2` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c3d0` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -542,13 +542,13 @@ Direct call edges:
 | `0x26c5cf` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c614` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c65e` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c68d` | `0x33344a` | FUN_0111344a | — |
+| `0x26c68d` | `0x33344a` | FUN_0111344a | [T-148-0x33344a-FUN_0111344a.md](T-148-0x33344a-FUN_0111344a.md) |
 | `0x26c695` | `0x334225` | FUN_01114225 | [CORE-VARITEM.md](CORE-VARITEM.md) |
 | `0x26c6ac` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c6db` | `0x33344a` | FUN_0111344a | — |
+| `0x26c6db` | `0x33344a` | FUN_0111344a | [T-148-0x33344a-FUN_0111344a.md](T-148-0x33344a-FUN_0111344a.md) |
 | `0x26c6e3` | `0x334225` | FUN_01114225 | [CORE-VARITEM.md](CORE-VARITEM.md) |
 | `0x26c6fa` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26c729` | `0x33344a` | FUN_0111344a | — |
+| `0x26c729` | `0x33344a` | FUN_0111344a | [T-148-0x33344a-FUN_0111344a.md](T-148-0x33344a-FUN_0111344a.md) |
 | `0x26c731` | `0x334225` | FUN_01114225 | [CORE-VARITEM.md](CORE-VARITEM.md) |
 | `0x26c751` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c772` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -561,19 +561,19 @@ Direct call edges:
 | `0x26c956` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26c987` | `0x1a633c` | FUN_00f8633c | — |
 | `0x26c98c` | `0x26b6fd` | FUN_0104b6fd | — |
-| `0x26c9ca` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x26c9ca` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x26c9de` | `0x2c1be0` | FUN_010a1be0 | — |
 | `0x26c9ea` | `0x2c1ba0` | FUN_010a1ba0 | — |
 | `0x26ca05` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26ca16` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x26ca5a` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x26ca5a` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x26ca6f` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26caa4` | `0x15f25` | FUN_00df5f25 | — |
 | `0x26cac8` | `0x1701d` | FUN_00df701d | — |
 | `0x26cae0` | `0x15f25` | FUN_00df5f25 | — |
 | `0x26cb08` | `0x1701d` | FUN_00df701d | — |
-| `0x26cb20` | `0x3339d5` | FUN_011139d5 | — |
-| `0x26cb35` | `0x3339d5` | FUN_011139d5 | — |
+| `0x26cb20` | `0x3339d5` | FUN_011139d5 | [VARITEM-FLOAT-SET-TAIL-0x3339d5.md](VARITEM-FLOAT-SET-TAIL-0x3339d5.md) |
+| `0x26cb35` | `0x3339d5` | FUN_011139d5 | [VARITEM-FLOAT-SET-TAIL-0x3339d5.md](VARITEM-FLOAT-SET-TAIL-0x3339d5.md) |
 | `0x26cb71` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26cba8` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26cc0c` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -591,8 +591,8 @@ Direct call edges:
 | `0x26cef1` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26cefe` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x26cf39` | `0xedac5` | FUN_00ecdac5 | — |
-| `0x26cf53` | `0x16ac31` | FUN_00f4ac31 | — |
-| `0x26cf6d` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x26cf53` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
+| `0x26cf6d` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x26cf75` | `0x26af3d` | FUN_0104af3d | — |
 | `0x26cf84` | `0x72ea4` | free | — |
 | `0x26cfe8` | `0x65126` | FUN_00e45126 | — |
@@ -602,7 +602,7 @@ Direct call edges:
 | `0x26d159` | `0x277ca9` | FUN_01057ca9 | — |
 | `0x26d165` | `0x1a633c` | FUN_00f8633c | — |
 | `0x26d247` | `0x1a5cc6` | FUN_00f85cc6 | — |
-| `0x26d341` | `0x32c613` | FUN_0110c613 | — |
+| `0x26d341` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x26d372` | `0x263b70` | FUN_01043b70 | [OBJECT-CTOR-0x11c4884-0x263b70.md](OBJECT-CTOR-0x11c4884-0x263b70.md) |
 | `0x26d387` | `0x263160` | FUN_01043160 | — |
 | `0x26d3c3` | `0x2757fc` | FUN_010557fc | — |
@@ -612,7 +612,7 @@ Direct call edges:
 | `0x26d46e` | `0x276223` | FUN_01056223 | — |
 | `0x26d497` | `0x276223` | FUN_01056223 | — |
 | `0x26d4a2` | `0x3fabe` | FUN_00e1fabe | — |
-| `0x26d50e` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x26d50e` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x26d523` | `0x651f3` | FUN_00e451f3 | — |
 | `0x26d571` | `0x262fd0` | FUN_01042fd0 | — |
 | `0x26d5a8` | `0x1a5cc6` | FUN_00f85cc6 | — |
@@ -647,7 +647,7 @@ Direct call edges:
 | `0x26e1e0` | `0x26b340` | FUN_0104b340 | — |
 | `0x26e250` | `0x1a633c` | FUN_00f8633c | — |
 | `0x26e31c` | `0x1a5cc6` | FUN_00f85cc6 | — |
-| `0x26e409` | `0x32c613` | FUN_0110c613 | — |
+| `0x26e409` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x26e436` | `0x263b70` | FUN_01043b70 | [OBJECT-CTOR-0x11c4884-0x263b70.md](OBJECT-CTOR-0x11c4884-0x263b70.md) |
 | `0x26e44b` | `0x263160` | FUN_01043160 | — |
 | `0x26e482` | `0x2757fc` | FUN_010557fc | — |
@@ -667,10 +667,10 @@ Direct call edges:
 | `0x26e74f` | `0x277ca9` | FUN_01057ca9 | — |
 | `0x26e78b` | `0x26abbf` | FUN_0104abbf | — |
 | `0x26e7e5` | `0x26ae8f` | FUN_0104ae8f | — |
-| `0x26e890` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x26e890` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x26e89c` | `0xfaa99` | FUN_00edaa99 | — |
 | `0x26e912` | `0x2700dc` | FUN_010500dc | — |
-| `0x26e92f` | `0x72e4c` | __security_check_cookie | — |
+| `0x26e92f` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -749,9 +749,9 @@ Direct call edges:
 | `0x2782ad` | `0x108a4` | FUN_00df08a4 | — |
 | `0x27837a` | `0x651f3` | FUN_00e451f3 | — |
 | `0x278396` | `0x109ab` | FUN_00df09ab | — |
-| `0x278471` | `0x72e4c` | __security_check_cookie | — |
+| `0x278471` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x278497` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2784a4` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2784a4` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 Referenced strings (exact):
 

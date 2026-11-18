@@ -35,6 +35,8 @@ void Status(const char *text);
 // The game's colour files changed on disk (VRV Extras for the next start):
 // the HUD's colours' file made again from them.
 void Refresh();
+// Every UI tick: the map radar's heading stick follows the radar's width (T-837).
+void FollowMapStick();
 // Current live value of a VRV setting key (falls back to kLINES default).
 float LiveValue(const char *key);
 bool RadarColoursOwned();

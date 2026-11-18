@@ -141,10 +141,32 @@ static void RunThirdPersonNativeChecks(unsigned char* fake) {
         memcpy(drawn+0xd0,still,16);memcpy(drawn+0xe0,still,16);memcpy(drawn+0x130,previousTurn,12);memcpy(drawn+0x13c,currentTurn,12);
         *reinterpret_cast<unsigned*>(drawn+0xfc)=0x40;*reinterpret_cast<float*>(fake+0x48c8dc)=.5f;
         *reinterpret_cast<void**>(fake+0x48d8c8)=drawn;sceneTrace=TraceMissFixture;smoothers[1]={};lastPose[1]=0;
+        // The native anchor is the simulation place (image+0x476f10); Shift+F3
+        // orbits it 5 m up and 20 m back at the zoom image+0xa86311c (T-844).
+        const float anchor[3]={10,20,30};memcpy(fake+0x476f10,anchor,12);
+        *reinterpret_cast<float*>(fake+0xa86311c)=std::hypot(5.f,20.f);
         const unsigned drawnBefore=drawnPoses;memcpy(camera,before,64);CameraPose(&registers);
-        CHECK(drawnPoses==drawnBefore+1 && close(camera[12],9) && close(camera[13],25) && std::fabs(camera[14]-(30-std::hypot(1.f,20.f)))<.001f);
+        CHECK(drawnPoses==drawnBefore+1 && close(camera[12],9) && close(camera[13],25) && close(camera[14],10));
+        CHECK(smoothers[1].proven);
         views[1].lift=3;smoothers[1]={};lastPose[1]=0;memcpy(camera,before,64);CameraPose(&registers);
         CHECK(close(camera[13],28));views[1].lift=0;
+        // The orbit turned aside, and cut short by the ground: still locked
+        // behind the drawn craft at the full zoom.
+        const float aside[16]={1,0,0,0,0,1,0,0,0,0,1,0,10-20*.4f,20+5*.4f,30,1}; // orbit 90 degrees aside, 40 % left
+        memcpy(camera,aside,64);CameraPose(&registers);
+        CHECK(close(camera[12],9) && close(camera[13],25) && close(camera[14],10));
+        // Shift+F2: the configured offset (0, 3, -10) at image+0x6d8494 in a
+        // pose that carries the look pitch; the camera stays 3 up, 10 back.
+        reinterpret_cast<int*>(fake+0xa87b730)[1]=1;views[0].rigid=1;smoothers[0]={};lastPose[0]=0;
+        const float offset[3]={0,3,-10};memcpy(fake+0x6d8494,offset,12);
+        for(float look:{-.4f,.5f}) {
+            const float c=std::cos(look),s=std::sin(look);
+            const float chase[16]={1,0,0,0,0,c,-s,0,0,s,c,0,10,20+3*c-10*s,30-3*s-10*c,1};
+            memcpy(camera,chase,64);CameraPose(&registers);
+            CHECK(close(camera[12],9) && close(camera[13],23) && close(camera[14],20));
+        }
+        CHECK(smoothers[0].proven);
+        reinterpret_cast<int*>(fake+0xa87b730)[1]=2;views[0].rigid=0;
         *reinterpret_cast<void**>(fake+0x48d8c8)=player;
     }
     sceneTrace=TraceFixture;

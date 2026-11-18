@@ -1,0 +1,76 @@
+// VRV: the refresh a service pod gives (T-912, owner SRC-795). Built on the
+// craft that picks a service pod up (ServiceRefresh.h, DllBase's pickup
+// callback) and on the craft that spends a pocket service charge
+// (UnitOrders::PocketServicePods): a cool green-blue wash over the hull that
+// expands once and fades, with motes rising off it. Service pods in stock
+// Battlezone II light the pod itself blue (apserv.blue); this is the moment
+// the hull takes it, so it starts mint green and cools to blue as it goes.
+// No damage, no sound: the engine's own soundPickup stays the pod's.
+
+[ExplosionClass]
+classLabel = "explosion"
+
+particleTypes = 3
+particleClass1 = "vrv_service_refresh.wash"
+particleCount1 = 1
+particleVeloc1 = "0.0 0.0 0.0"
+particleClass2 = "vrv_service_refresh.glow"
+particleCount2 = 2
+particleVeloc2 = "0.5 1.2 0.5"
+particlePosVar2 = "0.8 0.6 0.8"
+particleClass3 = "vrv_service_refresh.mote"
+particleCount3 = 14
+particleVeloc3 = "1.1 2.4 1.1"
+particleBias3 = "0.0 0.4 0.0"
+particlePosVar3 = "1.2 0.9 1.2"
+
+explSound = NULL
+damageRadius = 0.0
+damageValue(N) = 0
+damageValue(L) = 0
+damageValue(H) = 0
+damageValue(S) = 0
+damageValue(D) = 0
+damageValue(A) = 0
+
+// The wash: a billboard that always faces the viewer, so the refresh reads
+// the same from any camera; it grows past the hull and thins to nothing.
+[Wash]
+simulateBase = "sim_null"
+lifeTime = 0.55
+renderBase = "draw_sprite"
+textureName = "ring.tga"
+textureBlend = "one one modulate"
+startColor = "70 255 190 180"
+finishColor = "20 80 255 0"
+startRadius = 1.4
+finishRadius = 7.5
+animateTime = 0.55
+
+// The glow: a soft core of the same green-blue, drifting up a little.
+[Glow]
+simulateBase = "sim_smoke"
+lifeTime = 0.8
+renderBase = "draw_twirl"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "150 255 215 220"
+finishColor = "30 110 255 0"
+startRadius = 1.0
+finishRadius = 3.4
+animateTime = 0.8
+rotationRate = 2.0
+
+// The motes: small sparks of it rising off the hull, mint at birth and blue
+// as they fade, so the whole effect ends in the pod's own blue.
+[Mote]
+simulateBase = "sim_ember"
+lifeTime = 1.1
+renderBase = "draw_sprite"
+textureName = "plasma.tga"
+textureBlend = "one one modulate"
+startColor = "170 255 210 255"
+finishColor = "40 120 255 0"
+startRadius = 0.24
+finishRadius = 0.08
+animateTime = 1.1

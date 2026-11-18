@@ -242,11 +242,12 @@ static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH +
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 12;
-static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD colours", "Teams/view", "Start-up", "Satellite", "Combat HUD", "Camera view", "Damage", "Radar", "3rd person", "Bulletholes", "Hit numbers" };
+static const int kPAGES = 13;
+static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd", "Holes", "Numbers", "Races" };
 static const int kTAB_BASE = 40000;
-// Seven page tabs followed by Close on the same reserved navigation row.
-static const int kTAB_X = 0, kTAB_PITCH = 61, kTAB_W = 59;
+// Page tabs followed by Close on the same reserved navigation row: 13 of them
+// stay left of Close (kCLOSE_X) at this pitch.
+static const int kTAB_X = 0, kTAB_PITCH = 56, kTAB_W = 53;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
 static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
 static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }

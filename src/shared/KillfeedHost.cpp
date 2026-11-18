@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <tuple>
 #include "KillfeedHost.h"
 #include "KillfeedUi.h"
 #include "CrosshairHost.h"
@@ -24,7 +25,10 @@ struct Weapon {std::string id,ord,category,name,reticle,object;};
 // A decoded, tinted Crosshairs sheet and its texture size: the bytes BuildHud
 // exports unchanged, the size rescales the sprite table's subrectangles.
 struct Raster {std::string bytes;int w=0,h=0;};
+struct DefinitionField {bool found=false;std::string text;};
+using DefinitionKey=std::tuple<std::string,std::string,std::string,std::string,size_t>;
 struct State {
+    std::map<DefinitionKey,DefinitionField> definitions;
     Settings settings;Queue queue,preview;Attribution attribution;Icons icons;Combo combo;
     std::map<std::string,Weapon> weapons;
     std::map<std::string,std::vector<std::string>> explosions;
@@ -56,23 +60,40 @@ bool Write(const fs::path&p,const std::string&text){if(p.empty())return false;st
 std::string Resource(const char*name){size_t n=0;if(!DoesFileExist(name))return {};LoadFile(name,nullptr,n);if(!n||n>65536)return {};std::string out(n,'\0');if(!LoadFile(name,&out[0],n))return {};out.resize(n);return out;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().settings)))S().status="Settings save failed; current changes are temporary.";}
 void Reset(){S().queue.Reset();S().preview.Reset();S().attribution.Reset();S().combo.Reset();S().signature.clear();}
-void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();
+void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.definitions.clear();
     s.icons.Add("craft.extractor","vrv_kf_extractor");
     s.icons.Add("craft.extractor_upgraded","vrv_kf_extractor_u");
     s.icons.Add("craft.environment","vrv_kf_environment");
+    s.icons.Add("craft.generic","vrv_kf_craft");
     s.extractorUpgrades.clear();
     for(const auto&text:{Resource("vrv_killfeed_icons.txt"),Read(s.folder/L"icons.txt")}){std::istringstream in(text);std::string line,key,texture;
         while(std::getline(in,line)){if(line.empty()||line[0]=='#')continue;std::istringstream row(line);if(!(row>>key>>texture))continue;
             key=Id(key);texture=Id(texture);if(key.empty()||texture.empty())continue;
             if(DoesFileExist((texture+".dds").c_str())||DoesFileExist((texture+".tga").c_str()))s.icons.Add(key,texture);}}    s.sprites=ReadReticles(Resource("sprite.stb"));s.sheetRasters.clear();s.warmStyle.clear();s.dirty=true;}
+// ODF definitions are immutable during a mission; names and loadouts of
+// individual craft are still captured live. The cache is dropped wherever the
+// mission's other ODF-derived findings are (ReadIcons). Cache failed lookups
+// too, with the exact requested buffer size and inheritance section in the key.
+bool DefinitionText(const char* odf,const char* section,const char* key,char* out,size_t bytes,const char* base="GameObjectClass") {
+    auto& cache=S().definitions;
+    const DefinitionKey id{odf,section,key,base,bytes};
+    const auto at=cache.find(id);
+    if(at!=cache.end()){
+        if(bytes){const size_t n=(std::min)(at->second.text.size(),bytes-1);std::memcpy(out,at->second.text.data(),n);out[n]=0;}
+        return at->second.found;
+    }
+    const bool found=GetODFStringInherited(odf,section,key,out,bytes,base);
+    if(cache.size()<2048 && bytes<=256)cache.emplace(id,DefinitionField{found,std::string(out,strnlen(out,bytes))});
+    return found;
+}
 bool UpgradedExtractor(const std::string&odf){
     if(odf.empty())return false;auto&cache=S().extractorUpgrades;
     if(const auto found=cache.find(odf);found!=cache.end())return found->second;
-    char count[64]={};GetODFStringInherited(odf.c_str(),"GameObjectClass","provideCount",count,sizeof(count));
+    char count[64]={};DefinitionText(odf.c_str(),"GameObjectClass","provideCount",count,sizeof(count));
     int providers=0;try{size_t end=0;providers=std::stoi(count,&end);if(end!=std::strlen(count))providers=0;}catch(...){providers=0;}
     bool upgraded=false;
     for(int i=1;i<=std::clamp(providers,0,32);++i){char tag[64]={};
-        GetODFStringInherited(odf.c_str(),"GameObjectClass",("provideName"+std::to_string(i)).c_str(),tag,sizeof(tag));
+        DefinitionText(odf.c_str(),"GameObjectClass",("provideName"+std::to_string(i)).c_str(),tag,sizeof(tag));
         if(Id(tag)=="virtual_class_extractor_upgraded"){upgraded=true;break;}}
     if(cache.size()<256)cache.emplace(odf,upgraded);return upgraded;
 }
@@ -95,15 +116,15 @@ constexpr double kMET_SETTLE=1;
 int KindIcon(const std::string&craft,bool draw){State&s=S();if(craft.empty())return 0;
     const auto seen=s.kinds.find(craft);
     if(seen!=s.kinds.end()&&(seen->second!=0||!draw))return (std::max)(seen->second,0);
-    char base[64]={},unit[64]={};GetODFStringInherited(craft.c_str(),"GameObjectClass","baseName",base,sizeof(base));
+    char base[64]={},unit[64]={};DefinitionText(craft.c_str(),"GameObjectClass","baseName",base,sizeof(base));
     const auto id=Id(base).empty()?craft:Id(base);int icon=s.icons.Find("craft."+id);
     // One picture, one set of a row's controls: kinds that look the same share them.
     const auto share=[&](const std::string&texture){int found=s.icons.FindTexture(texture);if(!found&&s.icons.Add("craft."+id,texture))found=s.icons.Find("craft."+id);return found;};
-    if(!icon&&seen==s.kinds.end()){GetODFStringInherited(craft.c_str(),"GameObjectClass","unitIcon",unit,sizeof(unit));
+    if(!icon&&seen==s.kinds.end()){DefinitionText(craft.c_str(),"GameObjectClass","unitIcon",unit,sizeof(unit));
         for(const auto&name:{meshicon::Stem(Id(unit)),"icon_"+id,"icon_"+craft}){
             if(name.empty()||(!DoesFileExist((name+".dds").c_str())&&!DoesFileExist((name+".tga").c_str())))continue;
             icon=share(name);break;}}
-    if(!icon&&draw){char geometry[64]={};GetODFStringInherited(craft.c_str(),"GameObjectClass","geometryName",geometry,sizeof(geometry));
+    if(!icon&&draw){char geometry[64]={};DefinitionText(craft.c_str(),"GameObjectClass","geometryName",geometry,sizeof(geometry));
         const auto stem=meshicon::Stem(Id(geometry));const auto texture="vrv_kfm_"+stem;
         if(!stem.empty()&&s.icons.FindTexture(texture))icon=s.icons.FindTexture(texture);
         else if(!stem.empty()&&s.icons.entries.size()<kMAX_ICONS){const auto started=GetTickCount64();std::string dds;
@@ -112,7 +133,7 @@ int KindIcon(const std::string&craft,bool draw){State&s=S();if(craft.empty())ret
         if(!icon){VrvLog("Killfeed: no picture for %s (mesh '%s')",craft.c_str(),stem.c_str());icon=kNO_PICTURE;}}
     s.kinds[craft]=icon;return (std::max)(icon,0);}
 // At a kill: what has only a generic building or nothing gets its own picture.
-void DrawKind(Snapshot&snap){if(snap.craft.empty()||(snap.craftIcon&&snap.craftIcon!=S().icons.Find("craft.building")))return;
+void DrawKind(Snapshot&snap){if(snap.craft.empty()||(snap.craftIcon&&snap.craftIcon!=S().icons.Find("craft.building")&&snap.craftIcon!=S().icons.Find("craft.generic")))return;
     if(const int icon=KindIcon(snap.craft,true))snap.craftIcon=icon;}
 // What no one killed, the Environment: a mountain, pixel by pixel, with no smoothing
 // (T-662). Sixteen squares across, each of two texels; sRGB, so its colours stay as they are.
@@ -141,21 +162,49 @@ crosshair::Picture EnvironmentPicture(){
         std::memcpy(&picture.rgba[(y*32+x)*4],colour,3);picture.rgba[(y*32+x)*4+3]=255;}
     return picture;
 }
+// A neutral craft glyph for a row whose kind has no icon file and no readable
+// mesh. The user reported "?"; a craft is never drawn as a font character.
+crosshair::Picture CraftPicture(){
+    static const char*const art[16]={
+        "................",
+        "................",
+        "................",
+        "......KKKK......",
+        ".....KSSSSK.....",
+        "....KSSSSSSK....",
+        "...KSSSSSSSSK...",
+        "..KLLLLLLLLLLK..",
+        "..KLLDDDDDDLLK..",
+        "..KLLDDDDDDLLK..",
+        "..KLLLLLLLLLLK..",
+        "...KKLLLLLLKK...",
+        "....KLLLLLLK....",
+        "................",
+        "................",
+        "................"};
+    crosshair::Picture picture;picture.w=picture.h=32;picture.srgb=true;picture.rgba.assign(32*32*4,0);
+    for(int y=0;y<32;++y)for(int x=0;x<32;++x){const char c=art[y/2][x/2];if(c=='.')continue;
+        const uint8_t snow[3]={240,245,250},light[3]={170,152,128},dark[3]={108,92,78},line[3]={52,44,38};
+        const uint8_t*colour=c=='S'?snow:c=='L'?light:c=='D'?dark:line;
+        std::memcpy(&picture.rgba[(y*32+x)*4],colour,3);picture.rgba[(y*32+x)*4+3]=255;}
+    return picture;
+}
 Snapshot Capture(int h){Snapshot out;if(!h)return out;char odf[64]={},cls[64]={},base[64]={},name[64]={};
     GetObjInfo(h,Get_CFG,odf);CleanODFName(odf);GetObjInfo(h,Get_GOClass,cls);out.craft=Id(odf);
     const bool human=IsPlayer(h)!=0;
     if(human){const char*raw=GetPlayerName(h);if(raw)out.name=std::string(raw,strnlen(raw,128));}
-    if(out.name.empty()&&!out.craft.empty()){GetODFStringInherited(odf,"GameObjectClass","unitName",name,sizeof(name));out.name=name;}
+    if(out.name.empty()&&!out.craft.empty()){DefinitionText(odf,"GameObjectClass","unitName",name,sizeof(name));out.name=name;}
     const bool person=IsPerson(h)!=0,building=IsBuilding(h)!=0;
     const auto target=hitmarker::KillTarget(hitmarker::TargetOf(person,building,IsCraftButNotPerson(h)!=0,cls),cls);
     if(out.name.empty()){static const char*const names[]={"AI Combat Unit","Service Unit","AI Pilot","Building","Extractor","Unknown Unit"};out.name=human?"Unknown Player":names[target];}
     out.name=SafeName(out.name);
     if(target==hitmarker::kEXTRACTOR)out.craftIcon=S().icons.Find(UpgradedExtractor(out.craft)?"craft.extractor_upgraded":"craft.extractor");
     else out.craftIcon=S().icons.Find("craft."+out.craft);
-    if(!out.craftIcon&&!out.craft.empty()){GetODFStringInherited(odf,"GameObjectClass","baseName",base,sizeof(base));out.craftIcon=S().icons.Find("craft."+Id(base));}
-    if(!out.craftIcon&&!out.craft.empty()){char texture[64]={};GetODFStringInherited(odf,"GameObjectClass","unitIcon",texture,sizeof(texture));out.craftIcon=S().icons.FindTexture(texture);}
+    if(!out.craftIcon&&!out.craft.empty()){DefinitionText(odf,"GameObjectClass","baseName",base,sizeof(base));out.craftIcon=S().icons.Find("craft."+Id(base));}
+    if(!out.craftIcon&&!out.craft.empty()){char texture[64]={};DefinitionText(odf,"GameObjectClass","unitIcon",texture,sizeof(texture));out.craftIcon=S().icons.FindTexture(texture);}
     if(!out.craftIcon)out.craftIcon=KindIcon(out.craft,false);
     if(!out.craftIcon){if(person||target==hitmarker::kPILOT)out.craftIcon=S().icons.Find("craft.pilot");else if(building||target==hitmarker::kBUILDING)out.craftIcon=S().icons.Find("craft.building");}
+    if(!out.craftIcon&&!person&&!building&&target!=hitmarker::kPILOT&&target!=hitmarker::kBUILDING)out.craftIcon=S().icons.Find("craft.generic");
     out.known=!out.craft.empty();return out;
 }
 std::string NativeOdfId(const char* raw){
@@ -178,7 +227,7 @@ bool OrdnanceExplosion(const std::string&ord,const std::string&source){
     if(it==cache.end()){
         std::vector<std::string> names;
         for(const char*key:{"xplGround","xplVehicle","xplBuilding","xplPerson"}){char name[64]={};
-            GetODFStringInherited(ord.c_str(),"OrdnanceClass",key,name,sizeof(name),"OrdnanceClass");
+            DefinitionText(ord.c_str(),"OrdnanceClass",key,name,sizeof(name),"OrdnanceClass");
             const auto id=NativeOdfId(name);if(!id.empty())names.push_back(id);}
         if(cache.size()>=256)return std::find(names.begin(),names.end(),source)!=names.end();
         it=cache.emplace(ord,std::move(names)).first;
@@ -188,11 +237,11 @@ bool OrdnanceExplosion(const std::string&ord,const std::string&source){
 const Weapon* ReadWeapon(const std::string&id){
     if(id.empty())return nullptr;auto it=S().weapons.find(id);
     if(it==S().weapons.end()&&S().weapons.size()<256){char source[64]={},category[64]={},name[64]={},reticle[64]={},object[64]={};
-        GetODFStringInherited(id.c_str(),"WeaponClass","ordName",source,sizeof(source),"WeaponClass");
-        GetODFStringInherited(id.c_str(),"WeaponClass","wpnCategory",category,sizeof(category),"WeaponClass");
-        GetODFStringInherited(id.c_str(),"WeaponClass","wpnName",name,sizeof(name),"WeaponClass");
-        GetODFStringInherited(id.c_str(),"WeaponClass","wpnReticle",reticle,sizeof(reticle),"WeaponClass");
-        GetODFStringInherited(id.c_str(),"DispenserClass","objectClass",object,sizeof(object),"WeaponClass");
+        DefinitionText(id.c_str(),"WeaponClass","ordName",source,sizeof(source),"WeaponClass");
+        DefinitionText(id.c_str(),"WeaponClass","wpnCategory",category,sizeof(category),"WeaponClass");
+        DefinitionText(id.c_str(),"WeaponClass","wpnName",name,sizeof(name),"WeaponClass");
+        DefinitionText(id.c_str(),"WeaponClass","wpnReticle",reticle,sizeof(reticle),"WeaponClass");
+        DefinitionText(id.c_str(),"DispenserClass","objectClass",object,sizeof(object),"WeaponClass");
         it=S().weapons.emplace(id,Weapon{id,NativeOdfId(source),CategoryKey(category),name,Id(reticle),NativeOdfId(object)}).first;
     }
     return it==S().weapons.end()?nullptr:&it->second;
@@ -203,7 +252,7 @@ bool DispensedSource(std::string object,const std::string&source){
     std::set<std::string> seen;
     for(int depth=0;depth<4&&!object.empty()&&seen.insert(object).second;++depth){
         if(object==source)return true;char payload[64]={};
-        GetODFStringInherited(object.c_str(),"TripMineClass","payloadName",payload,sizeof(payload));
+        DefinitionText(object.c_str(),"TripMineClass","payloadName",payload,sizeof(payload));
         object=NativeOdfId(payload);
     }return false;
 }
@@ -243,7 +292,7 @@ Snapshot AtSource(int owner,int source){
     if(source)GetObjInfo(source,Get_GOClass,cls);
     if(combat::SourceOf(cls)==combat::MineSource){
         std::string weapon=combat::MineWeapon(id.c_str());
-        if(weapon.empty()){char base[64]={};GetODFStringInherited(id.c_str(),"GameObjectClass","baseName",base,sizeof(base));weapon=combat::MineWeapon(NativeOdfId(base).c_str());}
+        if(weapon.empty()){char base[64]={};DefinitionText(id.c_str(),"GameObjectClass","baseName",base,sizeof(base));weapon=combat::MineWeapon(NativeOdfId(base).c_str());}
         if(!HasWeaponEvidence(snap)&&!weapon.empty())if(const auto*w=ReadWeapon(weapon))DescribeWeapon(snap,*w);
     }
     char ownerClass[64]={};if(owner)GetObjInfo(owner,Get_GOClass,ownerClass);
@@ -441,6 +490,7 @@ bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
         files.emplace("vrv_kf_extractor.dds",crosshair::PictureDds(ExtractorPicture(false)));
         files.emplace("vrv_kf_extractor_u.dds",crosshair::PictureDds(ExtractorPicture(true)));
         files.emplace("vrv_kf_environment.dds",crosshair::PictureDds(EnvironmentPicture()));
+        files.emplace("vrv_kf_craft.dds",crosshair::PictureDds(CraftPicture()));
     }
     const auto deathTexture=DeathTexture(layout);
     if(s.deathTextures.insert(deathTexture).second)files.emplace(deathTexture,crosshair::PictureDds(DeathRaster(layout)));
@@ -524,7 +574,7 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         victimChars=(std::max)(victimChars,static_cast<int>(entry->victim.name.size())+suffix);}
     const auto l=Place(s.settings,vp,RuntimeHudScale(),reserved,killerChars,victimChars);if(!l.valid){HideRows();return;}
     if(s.dirty||!s.ready||!SameFrame(frame,s.layout))if(!Build(frame,vp,reserved))return;
-    const Geometry&g=s.geometry;const Fit fit=FitIn(g,l);const float cs=g.cfgScale;const int widest=g.Widest(),shift=fit.start+fit.width-widest;
+    const Geometry&g=s.geometry;const Fit fit=FitIn(g,l);const float cs=g.cfgScale;const int widest=g.Widest();
     std::string signature=std::to_string(l.x)+','+std::to_string(l.y)+','+std::to_string(fit.start)+','+std::to_string(fit.width);
     for(const auto*e:visible)signature+=':'+std::to_string(e->event.lifetime)+'/'+std::to_string(Phase(s.settings,now-e->event.time));
     if(signature==s.signature)return;
@@ -535,13 +585,13 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         if(r>=visible.size()||static_cast<int>(r)>=s.builtRows){ShowRow(r,std::move(want));continue;}
         const Entry&e=*visible[r];const int p=Phase(s.settings,now-e.event.time);const std::string branch=std::string(Root)+'.'+Leaf(static_cast<int>(r),p)+'.';
         const auto credited=combat::WithCredit(e.event);
+        const Layout rowLayout=s.settings.On(AutoFit)?EntryLayout(s.settings,e,vp,RuntimeHudScale(),reserved):l;
+        const Fit rowFit=FitIn(g,rowLayout);const int rowShift=rowFit.start+rowFit.width-widest;
         const char* outcome=OutcomeLabel(e.event);const bool unary=outcome[0]!=0;
         const int kc=NameColour(s.settings,credited.killer,credited.allied||credited.suicide,&s.palette),vc=NameColour(s.settings,e.event.victim,credited.allied||credited.suicide,&s.palette);
-        const size_t killerLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.killerWidth/l.glyph));
-        const size_t victimLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),l.victimWidth/l.glyph));
-        std::string victim=e.victim.name;if(s.settings.On(Indicator)){if(e.result==PlayerHullLost)victim+=" [hull]";else if(e.event.sniped)victim+=" [snipe]";else if(credited.suicide)victim+=" [self]";else if(e.event.allied)victim+=" [TK]";}
-        const std::string combo=credited.killer.local?ComboText(e.combo):std::string();
-        IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(combo+e.killer.name,killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(victim,victimLimit).c_str());
+        const size_t killerLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),rowLayout.killerWidth/rowLayout.glyph));
+        const size_t victimLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),rowLayout.victimWidth/rowLayout.glyph));
+        IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(RowKillerText(e),killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(RowVictimText(s.settings,e),victimLimit).c_str());
         const int reticle=s.settings.On(WeaponReticle)?FindReticle(s.reticles,e.killer.reticle):-1;
         // Reticle preference does not erase a known weapon when the selected
         // pack lacks its sprite/sheet. Keep identified art, then its name.
@@ -549,24 +599,24 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
             e.killer.weaponIcon?e.killer.weaponIcon:e.killer.methodIcon;
         const auto cause=reticle<0&&s.settings.On(WeaponName)&&!weaponIcon&&!e.killer.weapon.empty()?SafeName(e.killer.weapon,static_cast<size_t>((std::max)(3,l.icon/7))):std::string();
         IFace_SetString(("vrv.kf.cause"+std::to_string(r)).c_str(),cause.c_str());
-        if(OwnKillHighlight(s.settings,e)&&fit.bucket>=0){const auto j=std::to_string(fit.bucket);const int w=g.widths[static_cast<size_t>(fit.bucket)];
+        if(OwnKillHighlight(s.settings,e)&&rowFit.bucket>=0){const auto j=std::to_string(rowFit.bucket);const int w=g.widths[static_cast<size_t>(rowFit.bucket)];
             for(const auto&edge:{branch+"OwnTop"+j,branch+"OwnBottom"+j,branch+"OwnLeft",branch+"OwnRight"})want.push_back(edge);
-            place(branch+"OwnTop"+j,fit.start,0);place(branch+"OwnBottom"+j,fit.start,g.rowHeight-g.stroke);
-            place(branch+"OwnLeft",fit.start,0);place(branch+"OwnRight",fit.start+w-g.stroke,0);}
+            place(branch+"OwnTop"+j,rowFit.start,0);place(branch+"OwnBottom"+j,rowFit.start,g.rowHeight-g.stroke);
+            place(branch+"OwnLeft",rowFit.start,0);place(branch+"OwnRight",rowFit.start+w-g.stroke,0);}
         if(unary) {
             const int labelChars=static_cast<int>(std::strlen(outcome))+1;
-            const int inset=static_cast<int>(std::ceil(12*l.cfgScale))+l.icon;
-            const auto actorLimit=static_cast<size_t>((std::max)(3,(l.width-inset)/l.glyph-labelChars));
+            const int inset=static_cast<int>(std::ceil(12*rowLayout.cfgScale))+rowLayout.icon;
+            const auto actorLimit=static_cast<size_t>((std::max)(3,(rowLayout.width-inset)/rowLayout.glyph-labelChars));
             const auto text=SafeName(e.victim.name,actorLimit)+" "+outcome;
             IFace_SetString(("vrv.kf.cause"+std::to_string(r)).c_str(),text.c_str());
             // Unary parts follow the fitted row's right end.
-            want.push_back(branch+"Outcome"+std::to_string(vc));place(branch+"Outcome"+std::to_string(vc),4+shift,g.nameY);
-            want.push_back(branch+"OutcomeDeath");place(branch+"OutcomeDeath",widest-g.icon-4+(g.icon-g.deathW)/2+shift,(g.rowHeight-g.deathH)/2);
-            if(s.settings.On(Background)){int bucket=OutcomeBackgroundBucket(s.settings,l,text);
-                while(bucket>1&&g.outcome[static_cast<size_t>(bucket-1)]>fit.width)--bucket;
-                const auto name=branch+"OutcomeBg"+std::to_string(bucket);want.push_back(name);place(name,widest-g.outcome[static_cast<size_t>(bucket-1)]+shift,0);}
+            want.push_back(branch+"Outcome"+std::to_string(vc));place(branch+"Outcome"+std::to_string(vc),4+rowShift,g.nameY);
+            want.push_back(branch+"OutcomeDeath");place(branch+"OutcomeDeath",widest-g.icon-4+(g.icon-g.deathW)/2+rowShift,(g.rowHeight-g.deathH)/2);
+            if(s.settings.On(Background)){int bucket=OutcomeBackgroundBucket(s.settings,rowLayout,text);
+                while(bucket>1&&g.outcome[static_cast<size_t>(bucket-1)]>rowFit.width)--bucket;
+                const auto name=branch+"OutcomeBg"+std::to_string(bucket);want.push_back(name);place(name,widest-g.outcome[static_cast<size_t>(bucket-1)]+rowShift,0);}
         } else {
-        if(s.settings.On(Background)&&fit.bucket>=0){const auto name=branch+"Bg"+std::to_string(fit.bucket);want.push_back(name);place(name,fit.start,0);}
+        if(s.settings.On(Background)&&rowFit.bucket>=0){const auto name=branch+"Bg"+std::to_string(rowFit.bucket);want.push_back(name);place(name,rowFit.start,0);}
         want.push_back(branch+"KName"+std::to_string(kc));want.push_back(branch+"VName"+std::to_string(vc));
         const int chosen[]={e.killer.craftIcon,weaponIcon,e.victim.craftIcon};const bool show[]={s.settings.On(KillerIcon),s.settings.On(WeaponIcon),s.settings.On(VictimIcon)};
         for(int slot=0;slot<3;++slot)if(show[slot]&&(slot!=1||reticle<0)&&(slot!=1||chosen[slot]))want.push_back(branch+IconControl(slot,chosen[slot]));
@@ -575,7 +625,9 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         if(!cause.empty()&&s.settings.On(WeaponIcon)&&(!e.killer.weapon.empty()||s.settings.On(UnknownWeapon)))want.push_back(branch+"Cause");
         }
         ShowRow(r,std::move(want));
-        if(!s.settings.On(ReducedMotion)&&s.settings[Slide]>0)Vrv185IFaceSetPosition(branch.substr(0,branch.size()-1).c_str(),static_cast<int>((1-Alpha(s.settings,now-e.event.time))*s.settings[Slide]*l.scale),static_cast<int>(r)*l.rowHeight);
+        const int slide=!s.settings.On(ReducedMotion)&&s.settings[Slide]>0?static_cast<int>((1-Alpha(s.settings,now-e.event.time))*s.settings[Slide]*l.scale):0;
+        const int rowX=rowLayout.x-l.x+CfgPixels(fit.start,cs)-CfgPixels(rowFit.start,cs)+slide;
+        Vrv185IFaceSetPosition(branch.substr(0,branch.size()-1).c_str(),rowX,static_cast<int>(r)*l.rowHeight);
     }s.signature=signature;
 }
 } // namespace

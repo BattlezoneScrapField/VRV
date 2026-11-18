@@ -44,6 +44,9 @@ static int resultCalls=0;static bool won=false;
 static void ObserveKill(int victim,int killer,bool sniped=false){victimObserved=victim;killerObserved=killer;snipeObserved=sniped;}
 static void ObserveResult(bool win){++resultCalls;won=win;}
 } }
+namespace vrv { namespace scrap {
+static bool ObservePickup(int,int,int) {return false;}
+} }
 static const char *GetPlayerName(Handle) {return "player";}
 static void AddToMessagesBox(const char *) {}
 static void NoteGameoverByKillLimit(Handle) {}

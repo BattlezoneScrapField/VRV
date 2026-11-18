@@ -86,6 +86,19 @@ static inline float PeriodHours(int speed)
 	return speed > 0 ? 360.0f / (float)speed : kSTILL_PERIOD;
 }
 
+// T-837: the commands whose change the ground's light has to take (the
+// sun's place, its period, which moves the place, its colour and the shadow
+// colour). The engine builds the ground's light only when the ground
+// changes; terrain.recomputevalues builds it again for the whole map. The
+// UI timer sends it kRELIGHT_TICKS ticks after the last such change.
+static const int kRELIGHT_TICKS = 8;
+static inline bool LightsGround(const char *line)
+{
+	for(const char *c : { "sun.angle ", "sun.period ", "sun.color ", "sky.ambientColor " })
+		if(!strncmp(line, c, strlen(c))) return true;
+	return false;
+}
+
 // VRV's tabs beside the editor's top bar give editor.page these values (the
 // stock tabs use 0..10); a window shows only while the page is its own. A
 // stock tab hides only the stock windows, so the timer hides VRV's. The

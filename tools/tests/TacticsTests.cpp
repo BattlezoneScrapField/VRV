@@ -13,7 +13,8 @@
 #undef private
 
 enum { CMD_NONE, CMD_SELECT, CMD_STOP, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION, CMD_PICKUP, CMD_DROPOFF,
-	CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_BUILD, CMD_DEFEND, CMD_DONE };
+	CMD_UNDEPLOY, CMD_DEPLOY, CMD_NO_DEPLOY, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_HUNT, CMD_BUILD, CMD_DEFEND, CMD_DONE,
+	CMD_LOOK_AT };
 enum { Get_GOClass = 1, Get_CFG = 2 };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE };
 
@@ -63,6 +64,10 @@ static void GetPosition(Handle h, Vector &v) { v = world[h].pos; }
 static float GetHealth(Handle h) { return world[h].health; }
 static float GetAmmo(Handle h) { return world[h].ammo; }
 static float GetMaxAmmo(Handle h) { return world[h].maxAmmo; }
+// T-911: a pocket charge restores hull and ammo as a service pod does.
+static float GetMaxHealth(Handle) { return 1.0f; }
+static void SetCurHealth(Handle h, float value) { world[h].health = value; }
+static void SetCurAmmo(Handle h, long value) { world[h].ammo = (float)value; }
 static bool IsBusy(Handle h) { return IsAround(h) && !world[h].idle; }
 static bool IsTeamAllied(int a, int b) { return (a == b) || allied[a][b]; }
 static float TerrainFindFloor(float, float) { return 0.0f; }
@@ -260,6 +265,9 @@ template<class T> static bool Read(T *data, int count)
 static void ConvertHandles(Handle *h, int count) { for(int i = 0; i < count; ++i) if(h[i]) h[i] += 1000; }
 
 #include "TacticsGoto.h"
+#include "ServiceTrip.h"
+#include "PocketService.h"
+#include "CombatEvents.h"
 #include "tactics_impl.inc"
 
 // --- tests ----------------------------------------------------------------
@@ -282,6 +290,9 @@ static std::vector<Handle> craft;
 static void Reset(int units = 8)
 {
 	reversedScan=false;
+	// T-911: a handle's pocket charges and hit witness belong to one world.
+	vrv::pocket::Reset();
+	vrv::combat::Reset();
 	rejectAllGround=rejectFarGround=false;groundCalls=0;
 	world.assign(1, Obj());
 	paths.clear();
@@ -435,7 +446,7 @@ int main()
 		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts with enough idle craft");
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		Check(o && o->target == extractorA, "the raid goes for the undefended extractor, not the guarded one");
-		Check(o && o->numUnits == 4 && o->stage == CpuTactics::ST_GATHER, "four craft gather first");
+		Check(o && o->numUnits == 5 && o->stage == CpuTactics::ST_GATHER, "five craft gather first");
 		const Vector rally(o ? o->rally[0] : 0.0f, 0.0f, o ? o->rally[1] : 0.0f);
 		const Vector flank(o ? o->flank[0] : 0.0f, 0.0f, o ? o->flank[1] : 0.0f);
 		Check(DistanceXZ(rally, world[recycler[CPU]].pos) < 250.0f, "the rally is beside the home base");
@@ -461,7 +472,7 @@ int main()
 		Tick(t, turn); Teleport(); Tick(t, turn);
 		Check(FirstOp(t, CpuTactics::OP_RAID) == NULL, "home again, the raid ends");
 		bool released = true;
-		for(int k = 0; k < 4; ++k) released = released && IsIdle(craft[k]);
+		for(int k = 0; k < 5; ++k) released = released && IsIdle(craft[k]);
 		Check(released && !t.Owns(craft[0]), "its craft are given back idle");
 	}
 
@@ -475,9 +486,37 @@ int main()
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		Tick(t, turn); Teleport(); Tick(t, turn); Tick(t, turn); Teleport(); Tick(t, turn);
 		Check(o && o->stage == CpuTactics::ST_STRIKE, "the raid reaches its strike");
-		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].health = 0.2f;
+		std::vector<Handle> wounded;
+		for(int k = 0; o && k < o->numUnits; ++k) { wounded.push_back(o->units[k]); world[o->units[k]].health = 0.2f; }
+		// T-911: hit in the last 15 s, so no pocket charge is spent in place.
+		for(Handle h : wounded) vrv::combat::NoteHit(HUMAN, h, 10.0f, now);
 		Tick(t, turn);
-		Check(o && o->stage == CpuTactics::ST_RETREAT, "a badly hurt raid pulls back");
+		bool home = !wounded.empty() && FirstOp(t, CpuTactics::OP_RAID) == nullptr;
+		for(Handle h : wounded) home = home && !t.Owns(h) && world[h].cmd == CMD_GO && DistanceXZ(world[h].where, t.m_View[CPU].home) < 150.0f;
+		Check(home, "a badly hurt raid under fire disbands and every craft drives home for service");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		t.StartRaid(CPU, t.m_View[CPU]);
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		Tick(t, turn); Teleport(); Tick(t, turn); Tick(t, turn); Teleport(); Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_STRIKE, "the raid reaches its strike");
+		std::vector<Handle> wounded;
+		for(int k = 0; o && k < o->numUnits; ++k) { wounded.push_back(o->units[k]); world[o->units[k]].health = 0.2f; }
+		Tick(t, turn);
+		bool staying = !wounded.empty() && FirstOp(t, CpuTactics::OP_RAID) != nullptr;
+		for(Handle h : wounded) staying = staying && (world[h].health >= 1.0f) && (vrv::pocket::Of(h).charges == 1);
+		Check(staying, "a badly hurt raid not under fire spends a charge and stays in the strike");
+		// The same craft, hit again once the block passed, still drives home
+		// when its charges are gone.
+		for(Handle h : wounded) { world[h].health = 0.2f; vrv::pocket::Of(h).charges = 0; vrv::combat::NoteHit(HUMAN, h, 10.0f, now); }
+		Tick(t, turn);
+		bool after = !wounded.empty() && FirstOp(t, CpuTactics::OP_RAID) == nullptr;
+		for(Handle h : wounded) after = after && !t.Owns(h) && world[h].cmd == CMD_GO;
+		Check(after, "with no charges left a hurt raid under fire still drives home");
 	}
 	Reset();
 	{
@@ -487,9 +526,9 @@ int main()
 		t.StartRaid(CPU, t.m_View[CPU]);
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		Tick(t, turn);
-		for(int k = 0; o && k < o->numUnits; ++k) world[o->units[k]].health = 0.2f;
+		for(int k = 0; o && k < o->numUnits; ++k) { world[o->units[k]].health = 0.2f; vrv::combat::NoteHit(HUMAN, o->units[k], 10.0f, now); }
 		Tick(t, turn);
-		Check(o && o->stage == CpuTactics::ST_RETREAT, "a raid badly hurt on the way in turns back");
+		Check(FirstOp(t, CpuTactics::OP_RAID) == nullptr, "a raid badly hurt on the way in releases its craft for service");
 	}
 	Reset();
 	{
@@ -601,20 +640,47 @@ int main()
 		w.StartRaid(CPU, w.m_View[CPU]);
 		w.StartPatrol(CPU, w.m_View[CPU]);
 		w.StartAmbush(CPU, w.m_View[CPU]);
-		Check(w.Held(CPU) <= 7 && w.Held(CPU) >= 6, "operations hold at most 60 % of a Hard team's craft");
+		Check(w.Held(CPU) == 8, "operations hold at most 70 % of a Hard team's craft");
+	}
+	// The engine plan parks a mortar bike on a look-at for good (T-943).
+	// IsIdle() is false under any command, so such a craft looked busy to the
+	// tactics and belonged to neither layer; VRV.log showed ivmbike_vsr
+	// standing on command 28 under fire. A look is no duty to respect.
+	Reset(5);
+	{
+		CpuTactics t;
+		Prepare(t, CpuTactics::MEDIUM, 2000);
+		const Handle looker = craft[0], traveller = craft[1], fighter = craft[2];
+		world[looker].cmd = CMD_LOOK_AT;
+		world[traveller].cmd = CMD_GO;
+		world[fighter].cmd = CMD_ATTACK;
+		t.Scan();
+		const CpuTactics::Thing *look = NULL, *roll = NULL, *fight = NULL;
+		for(int i = 0; i < t.m_NumThings; ++i)
+		{
+			if(t.m_Things[i].h == looker) look = &t.m_Things[i];
+			else if(t.m_Things[i].h == traveller) roll = &t.m_Things[i];
+			else if(t.m_Things[i].h == fighter) fight = &t.m_Things[i];
+		}
+		Check((look != NULL) && t.FreeUnit(*look, CPU), "a craft parked on a look-at is free for the tactics");
+		Check((roll != NULL) && !t.FreeUnit(*roll, CPU), "a craft driving somewhere is not free");
+		Check((fight != NULL) && !t.FreeUnit(*fight, CPU), "a craft under an attack is not free");
+		t.BuildView(CPU, t.m_View[CPU]);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "a parked looker does not keep the raid from starting");
 	}
 	// Raids leave a target alone that is guarded too well, or where a raid died.
 	Reset();
 	{
-		for(int i = 0; i < 2; ++i) Add(HUMAN, "CLASS_TURRETTANK", "ivturr", 1000.0f + 20.0f * i, 520.0f);
+		for(int i = 0; i < 3; ++i) Add(HUMAN, "CLASS_TURRETTANK", "ivturr", 1000.0f + 20.0f * i, 520.0f);
 		CpuTactics t;
 		Prepare(t, CpuTactics::HARD, 2000);
 		Check(t.PickRaidTarget(CPU, t.m_View[CPU], world[recycler[CPU]].pos, 3000.0f, false) == extractorB,
 			"two dug-in turrets at one extractor: the raid takes the other, guarded by three scouts only");
 		Add(HUMAN, "CLASS_HOVER", "ivscout", 1000.0f, -470.0f);
+		Add(HUMAN, "CLASS_HOVER", "ivscout", 1020.0f, -470.0f);
 		t.Scan(); t.BuildView(CPU, t.m_View[CPU]);
 		Check(t.PickRaidTarget(CPU, t.m_View[CPU], world[recycler[CPU]].pos, 3000.0f, false) == 0,
-			"a fourth scout there too: nothing a raid can take on");
+			"five guards at both: nothing a raid of five can take on");
 		Reset();
 		CpuTactics u;
 		Prepare(u, CpuTactics::HARD, 2000);
@@ -913,7 +979,7 @@ int main()
 	// into the next fight.
 	Reset(4);
 	{
-		Add(CPU, "CLASS_SERVICEPOD", "ibpod", 70.0f, 30.0f);
+		const Handle pod = Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 70.0f, 30.0f);
 		CpuTactics t;
 		int turn = 2000;
 		scrap[CPU] = 100;
@@ -921,14 +987,16 @@ int main()
 		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts while the craft are whole");
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		const Handle low = o ? o->units[0] : 0;
-		if(low) { world[low].maxAmmo = 1.0f; world[low].ammo = 0.0f; }
+		// No pocket charge left: the service-trip pipeline is what this checks.
+		if(low) { world[low].maxAmmo = 1.0f; world[low].ammo = 0.0f; vrv::pocket::Of(low).charges = 0; }
 		Tick(t, turn);
-		Check((low != 0) && (world[low].cmd == CMD_GET_RELOAD), "an empty craft leaves the raid for ammo");
+		Check((low != 0) && (world[low].cmd == CMD_GO) && DistanceXZ(world[low].where, world[pod].pos) < 1.0f,
+			"an empty craft drives to the service pod instead of waiting for who-0 reload");
 		Check((low != 0) && !t.Owns(low), "and the raid no longer counts it");
 	}
 	Reset(4);
 	{
-		Add(CPU, "CLASS_SERVICEPOD", "ibpod", 70.0f, 30.0f);
+		const Handle pod = Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 70.0f, 30.0f);
 		CpuTactics t;
 		int turn = 2000;
 		scrap[CPU] = 100;
@@ -936,10 +1004,65 @@ int main()
 		Check(t.StartRaid(CPU, t.m_View[CPU]), "a raid starts while the craft are whole");
 		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
 		const Handle hurt = o ? o->units[0] : 0;
-		if(hurt) world[hurt].health = 0.20f;
+		if(hurt) { world[hurt].health = 0.20f; vrv::pocket::Of(hurt).charges = 0; }
 		Tick(t, turn);
-		Check((hurt != 0) && (world[hurt].cmd == CMD_GET_REPAIR), "a badly hurt craft leaves the raid for repair");
+		Check((hurt != 0) && (world[hurt].cmd == CMD_GO) && DistanceXZ(world[hurt].where, world[pod].pos) < 1.0f,
+			"a badly hurt craft drives to the service pod instead of waiting for who-0 repair");
 		Check((hurt != 0) && !t.Owns(hurt), "and is not ordered back in");
+	}
+
+	// Service destinations must satisfy the need and belong to a friendly or
+	// neutral side, independent of the engine's object enumeration order.
+	for(bool reverse : {false, true})
+	{
+		Reset(4);
+		const Handle reload = Add(CPU, "CLASS_POWERUP_RELOAD", "ibpod", 20.0f, 0.0f);
+		const Handle repair = Add(CPU, "CLASS_POWERUP_REPAIR", "ibpod", 30.0f, 0.0f);
+		const Handle neutral = Add(0, "CLASS_POWERUP_SERVICE", "ibpod", 50.0f, 0.0f);
+		Add(HUMAN, "CLASS_POWERUP_SERVICE", "ibpod", 1.0f, 0.0f);
+		Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 2100.0f, 0.0f);
+		const Handle ally = Add(7, "CLASS_POWERUP_SERVICE", "ibpod", 60.0f, 0.0f);
+		allied[CPU][7] = 1;
+		reversedScan = reverse;
+		CpuTactics t;
+		Prepare(t, CpuTactics::HARD, 2000);
+		Check(t.ServicePod(CPU, Vector(), false, nullptr, 0) == reload, "ammo selects a friendly reload pod, never the closer hostile service pod");
+		Check(t.ServicePod(CPU, Vector(), true, nullptr, 0) == repair, "repair skips the closer ammo-only pod");
+		Handle taken[] = {reload, repair, neutral};
+		Check(t.ServicePod(CPU, Vector(), false, taken, 2) == neutral, "neutral pods are available when nearer pods are already assigned");
+		Check(t.ServicePod(CPU, Vector(), true, taken, 3) == ally, "allied pods are available without assigning the same pod twice");
+		world[reload].alive = world[repair].alive = world[neutral].alive = world[ally].alive = false;
+		Check(t.ServicePod(CPU, Vector(), false, nullptr, 0) == 0, "dead, hostile and out-of-range pods cannot be destinations");
+	}
+	Reset(4);
+	{
+		CpuTactics t;
+		Prepare(t, CpuTactics::HARD, 2000);
+		const Handle h = craft[0];
+		world[h].pos = Vector(700.0f, 0.0f, 0.0f);
+		world[h].ammo = 0.0f; world[h].maxAmmo = 1.0f;
+		// No pocket charge left, so the trip logic itself is exercised.
+		vrv::pocket::Of(h).charges = 0;
+		Handle taken[CpuTactics::MAX_OP_UNITS]; int count = 0;
+		Check(t.SendForService(CPU, h, taken, count) && world[h].cmd == CMD_GO &&
+			DistanceXZ(world[h].where, t.m_View[CPU].home) < 150.0f,
+			"without a suitable pod an empty craft drives home instead of waiting in the field");
+		world[h].pos = t.m_View[CPU].home; world[h].cmd = CMD_NONE;
+		Check(!t.SendForService(CPU, h, taken, count) && world[h].cmd == CMD_NONE,
+			"without a pod a craft already home gets no impossible service command");
+		CpuTactics::Op op{}; op.team = CPU; op.numUnits = 1; op.units[0] = h;
+		Check(t.ServiceUnits(op) == 0 && world[h].cmd == CMD_NONE,
+			"a dry craft already home is released instead of sent back into its operation");
+	}
+	Reset(4);
+	{
+		const Handle pod = Add(CPU, "CLASS_POWERUP_REPAIR", "ibpod", 70.0f, 30.0f);
+		CpuTactics t; Prepare(t, CpuTactics::HARD, 2000);
+		CpuTactics::Op op{}; op.team = CPU; op.numUnits = 1; op.units[0] = craft[0];
+		world[craft[0]].health = 0.4f;
+		t.Release(op, "test completed operation");
+		Check(world[craft[0]].cmd == CMD_GO && DistanceXZ(world[craft[0]].where, world[pod].pos) < 1.0f,
+			"ending an operation preserves repair trips for craft below half hull");
 	}
 
 	// The base builds its own service pod when none stands by it, as a
@@ -958,6 +1081,20 @@ int main()
 		t.m_Turn = turn + 1;
 		t.HomePods(CPU);
 		Check(world[recycler[CPU]].cmd == CMD_DONE, "and the recycler gets its CMD_DONE");
+	}
+	// Two pods by the base, as the engine names their class: no third (T-839:
+	// a count by CLASS_SERVICEPOD saw none and built one a minute forever).
+	Reset();
+	{
+		Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 70.0f, 30.0f);
+		Add(CPU, "CLASS_POWERUP_REPAIR", "ibpod", 60.0f, 40.0f);
+		CpuTactics t;
+		int turn = 2000;
+		scrap[CPU] = 100;
+		Prepare(t, CpuTactics::MEDIUM, turn);
+		lastBuild.clear();
+		t.HomePods(CPU);
+		Check(lastBuild.empty(), "two pods by the base: the recycler builds no third");
 	}
 
 	// Save / load: the operations come back whole.

@@ -1,6 +1,7 @@
 #ifndef VRV_WEAPON_FX_H
 #define VRV_WEAPON_FX_H
 #include "RuntimeAi.h"
+#include "DecalProfiles.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -439,9 +440,13 @@ inline std::string OdfName(const std::string &value) {
 // its role; a hit on something wins over a landing.
 // Minigun, when given, gets the explosions a minigun's ordnance names (and the
 // parents their particle lists come from) for the T-819 burst.
+// T-832: what a blast is (CombatVisuals.h Blast): the most damage of the
+// rounds that make it and of itself, its damage radius, whether a mortar
+// (grenade, bouncebomb) lands with it. Keyed by the blast's name.
+struct BlastInfo { float damage = 0, radius = 0; bool mortar = false; int source = vrv::hitmarker::UnknownWeapon; };
 inline std::map<std::string, Role> Roles(const std::map<std::string, std::string> &originals,
     const std::function<std::string(const std::string &)> &read, std::map<std::string, std::string> &extra,
-    std::set<std::string> *minigun = nullptr) {
+    std::set<std::string> *minigun = nullptr, std::map<std::string, BlastInfo> *blasts = nullptr) {
     std::map<std::string, Role> roles;
     const auto text = [&](const std::string &name) -> const std::string & {
         const auto found = originals.find(name);
@@ -470,12 +475,83 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
     }
     std::sort(ordnance.begin(), ordnance.end());
     ordnance.erase(std::unique(ordnance.begin(), ordnance.end()), ordnance.end());
+    // T-832: values through the classLabel chain (a child's own first), each file read once.
+    std::map<std::string, Doc> docs;
+    const auto docOf = [&](const std::string &name) -> const Doc & {
+        auto at = docs.find(name);
+        if(at == docs.end()) at = docs.emplace(name, Doc(Lines(text(name)))).first;
+        return at->second;
+    };
+    const auto parentOf = [](const Doc &doc) {
+        for(const char *section : { "ordnanceclass", "explosionclass", "gameobjectclass" }) {
+            const auto base = Plain(doc.Get(section, "classlabel"));
+            if(!base.empty()) return base;
+        }
+        return std::string();
+    };
+    // Doc indexes plain keys only: damageValue(N) has parentheses, so the
+    // section's lines are read as they are (the last one wins, as in Get).
+    const auto raw = [](const Doc &doc, const std::string &section, const std::string &key) {
+        std::string current, found;
+        for(const auto &line : doc.lines) {
+            const auto s = Section(line);
+            if(!s.empty()) { current = s; continue; }
+            if(current != section) continue;
+            const auto at = line.find('=');
+            if(at != line.npos && Lower(Trim(line.substr(0, at))) == key) found = Value(line);
+        }
+        return Plain(found);
+    };
+    const auto inherited = [&](std::string name, const char *section, const char *key) {
+        for(int depth = 0; depth < 8 && !name.empty(); ++depth) {
+            const Doc &doc = docOf(name);
+            const auto value = raw(doc, section, key);
+            if(!value.empty()) return value;
+            const auto next = OdfName(parentOf(doc));
+            if(next.empty() || next == name || text(next).empty()) break;
+            name = next;
+        }
+        return std::string();
+    };
+    // The engine's class at the end of the chain (grenade, bullet, ...).
+    const auto engineClass = [&](std::string name) {
+        for(int depth = 0; depth < 8; ++depth) {
+            const auto base = parentOf(docOf(name));
+            const auto next = OdfName(base);
+            if(next.empty() || next == name || text(next).empty()) return base;
+            name = next;
+        }
+        return std::string();
+    };
+    const auto damage = [&](const std::string &name, const char *section) {
+        float most = 0;
+        for(const char *key : { "damagevalue(n)", "damagevalue(l)", "damagevalue(h)", "damagevalue(s)", "damagevalue(d)", "damagevalue(a)" }) {
+            const float value = static_cast<float>(std::atof(inherited(name, section, key).c_str()));
+            if(value == value && value > most && value < 1e9f) most = value;
+        }
+        return most;
+    };
     for(const auto &name : ordnance) {
         const Doc doc(Lines(text(name)));
         if(!doc.Has("ordnanceclass")) continue;
         mark(name, kTRAIL_ROLE);
         for(const char *key : { "xplground", "xplexpire" }) mark(OdfName(doc.Get("ordnanceclass", key)), kIMPACT_ROLE);
         for(const char *key : { "xplvehicle", "xplbuilding" }) mark(OdfName(doc.Get("ordnanceclass", key)), kHIT_ROLE);
+        if(blasts) {
+            const auto kind = engineClass(name);
+            const bool mortar = kind == "grenade" || kind == "bouncebomb";
+            const float hit = damage(name, "ordnanceclass");
+            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplbuilding" }) {
+                const auto blast = OdfName(doc.Get("ordnanceclass", key));
+                if(blast.empty()) continue;
+                auto &info = (*blasts)[blast.substr(0, blast.size() - 4)];
+                info.damage = (std::max)({ info.damage, hit, damage(blast, "explosionclass") });
+                const float reach = static_cast<float>(std::atof(inherited(blast, "explosionclass", "damageradius").c_str()));
+                if(reach == reach && reach > info.radius && reach < 1e6f) info.radius = reach;
+                // Only where a mortar lands: a hit on a craft is not its crater.
+                if(mortar && (!std::strcmp(key, "xplground") || !std::strcmp(key, "xplexpire"))) info.mortar = true;
+            }
+        }
         if(minigun && MinigunStem(Lower(name)))
             for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplbuilding" }) {
                 const auto blast = OdfName(doc.Get("ordnanceclass", key));
@@ -506,7 +582,8 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
 // craft). Returns the files projected. All or nothing: a file it cannot read
 // throws before Projected changes, so the caller can go on without them.
 inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
-    const std::function<std::string(const std::string &)> &read,std::vector<std::string>* impactNames=nullptr,const Chips& chips=Chips()) {
+    const std::function<std::string(const std::string &)> &read,std::vector<std::string>* impactNames=nullptr,const Chips& chips=Chips(),
+    std::map<std::string, BlastInfo>* blasts=nullptr) {
     std::map<std::string, std::string> extra;
     const auto text = [&](const std::string &name) -> const std::string & {
         const auto found = originals.find(name);
@@ -527,7 +604,8 @@ inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, 
     std::map<std::string, std::string> fx, over;
     std::vector<std::string> impacts;
     std::set<std::string> minigun;
-    for(const auto &entry : Roles(originals, read, extra, &minigun)) {
+    if(blasts) blasts->clear();
+    for(const auto &entry : Roles(originals, read, extra, &minigun, blasts)) {
         if(entry.second==kIMPACT_ROLE || entry.second==kHIT_ROLE)impacts.push_back(entry.first.substr(0,entry.first.size()-4));
         const bool mini = minigun.count(entry.first) != 0;
         const auto made = projected.find(entry.first);
@@ -548,6 +626,119 @@ inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, 
     for(auto &file : over) projected[file.first] = std::move(file.second);
     if(impactNames)*impactNames=std::move(impacts);
     return count;
+}
+
+// T-842: the weapon category (WeaponClass wpnCategory) each blast's decals
+// follow. The engine only says which explosion class went off, and weapons of
+// different categories share some (installed ODFs: 23 of 174, xbulgnd by guns,
+// hand guns and rockets). Such an explosion keeps its name for the category
+// most of its ordnance belong to; every other category gets a copy of its own,
+// "vrvd_<category>_<name>", and that category's ordnance names the copy. An
+// ordnance two categories fire (fafmsl_c) goes with a real category before
+// Other, then with the first; ordnance no weapon fires is Other. Only installed
+// ODFs decide, never a player's settings, so every peer of a network game
+// projects the same files. A copy whose name is taken stays with the owner.
+// Returns the files written (copies and the ordnance that names them).
+inline std::string AliasName(int category, const std::string &explosion) {
+    return std::string("vrvd_") + vrv::decals::SourceKeys[(std::clamp)(category, 0, vrv::decals::Sources - 1)] + "_" + explosion;
+}
+inline int ProjectDecalSources(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
+    const std::function<std::string(const std::string &)> &read, std::vector<std::string> &impacts, std::map<std::string, BlastInfo> &blasts) {
+    std::map<std::string, std::string> cache;
+    const auto text = [&](const std::string &name) -> const std::string & {
+        const auto made = projected.find(name);
+        if(made != projected.end()) return made->second;
+        const auto own = originals.find(name);
+        if(own != originals.end()) return own->second;
+        auto at = cache.find(name);
+        if(at == cache.end()) at = cache.emplace(name, read ? read(name) : std::string()).first;
+        return at->second;
+    };
+    std::map<std::string, Doc> docs;
+    const auto docOf = [&](const std::string &name) -> const Doc & {
+        auto at = docs.find(name);
+        if(at == docs.end()) at = docs.emplace(name, Doc(Lines(text(name)))).first;
+        return at->second;
+    };
+    // A key through the section's classLabel chain, a child's own first.
+    const auto inherited = [&](std::string name, const char *section, const char *key) {
+        for(int depth = 0; depth < 8 && !name.empty(); ++depth) {
+            const Doc &doc = docOf(name);
+            const auto value = Plain(doc.Get(section, key));
+            if(!value.empty()) return value;
+            const auto next = OdfName(doc.Get(section, "classlabel"));
+            if(next.empty() || next == name || text(next).empty()) break;
+            name = next;
+        }
+        return std::string();
+    };
+    const int other = vrv::hitmarker::UnknownWeapon;
+    std::map<std::string, std::set<int>> fired;
+    std::set<std::string> ordnance;
+    for(const auto &file : originals) {
+        const bool weapon = MayName(file.second, "weaponclass"), round = MayName(file.second, "ordnanceclass");
+        if(!weapon && !round) continue;
+        const Doc &doc = docOf(file.first);
+        if(doc.Has("ordnanceclass")) ordnance.insert(file.first);
+        if(!doc.Has("weaponclass")) continue;
+        const auto name = OdfName(inherited(file.first, "weaponclass", "ordname"));
+        if(name.empty() || text(name).empty() || !docOf(name).Has("ordnanceclass")) continue;
+        fired[name].insert(vrv::decals::Category(inherited(file.first, "weaponclass", "wpncategory")));
+        ordnance.insert(name);
+    }
+    static const char *const kKeys[] = { "xplground", "xplexpire", "xplvehicle", "xplbuilding" };
+    // Each explosion: its ordnance by category, and where each names it.
+    std::map<std::string, std::map<int, std::vector<std::pair<std::string, const char *>>>> users;
+    for(const auto &name : ordnance) {
+        int category = other;
+        const auto at = fired.find(name);
+        if(at != fired.end())
+            for(int c : at->second) if(c != other) { category = c; break; }
+        for(const char *key : kKeys) {
+            const auto blast = OdfName(inherited(name, "ordnanceclass", key));
+            if(blast.empty() || text(blast).empty()) continue;
+            users[blast][category].emplace_back(name, key);
+        }
+    }
+    std::map<std::string, std::string> files;
+    std::map<std::string, std::map<std::string, std::string>> rename;
+    std::vector<std::string> added;
+    std::map<std::string, BlastInfo> copies;
+    for(const auto &blast : users) {
+        const auto stem = blast.first.substr(0, blast.first.size() - 4);
+        int owner = other;
+        size_t most = 0;
+        for(const auto &by : blast.second) {
+            std::set<std::string> rounds;
+            for(const auto &use : by.second) rounds.insert(use.first);
+            if(rounds.size() > most) { most = rounds.size(); owner = by.first; }
+        }
+        BlastInfo &info = blasts[stem];
+        info.source = owner;
+        for(const auto &by : blast.second) {
+            if(by.first == owner) continue;
+            const auto alias = AliasName(by.first, stem);
+            const auto file = alias + ".odf";
+            if(file.size() > 63 || !SafeOdfName(file) || originals.count(file) || projected.count(file)) continue;
+            files[file] = text(blast.first);
+            BlastInfo copy = info;
+            copy.source = by.first;
+            copies[alias] = copy;
+            added.push_back(alias);
+            for(const auto &use : by.second) rename[use.first][use.second] = alias;
+        }
+    }
+    for(const auto &round : rename) {
+        Doc doc(Lines(text(round.first)));
+        for(const auto &key : round.second) doc.Set("ordnanceclass", key.first, "\"" + key.second + "\"");
+        files[round.first] = Join(doc.lines);
+    }
+    for(auto &copy : copies) blasts[copy.first] = copy.second;
+    impacts.insert(impacts.end(), added.begin(), added.end());
+    std::sort(impacts.begin(), impacts.end());
+    impacts.erase(std::unique(impacts.begin(), impacts.end()), impacts.end());
+    for(auto &file : files) projected[file.first] = std::move(file.second);
+    return static_cast<int>(files.size());
 }
 }}} // namespace vrv::runtime::weaponfx
 #endif

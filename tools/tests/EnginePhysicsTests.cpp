@@ -2,6 +2,8 @@
 #include "EngineJet.h"
 #include "EngineWorldMotion.h"
 #include "NativeJet.h"
+#include "AiScriptPause.h"
+#include "CameraPodPhysics.h"
 #include "NativeOrderStream.h"
 #include <cstdio>
 #include <cstdlib>
@@ -11,20 +13,24 @@ using namespace vrv::messages;
 static int checks=0;
 static void Check(bool ok,const char* text) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",text);std::exit(1);}}
 using Handle=int;
-enum ObjectInfoType {Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
+enum ObjectInfoType {Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF,Get_GOClass};
 static bool fixturePlayer=true,alive=true,hoverCraft=true,realSpecial=false;
 static bool fixturePilot=false;
+static bool fixtureNetwork=true;
+static const char* cameraPodClass=nullptr;
 static bool IsPerson(Handle) {return fixturePilot;}
 static bool deployed=false;
 struct VehicleControls {bool jump=false,special=false;};
 static VehicleControls fixtureControls;
 static const char* weaponNames[5]={"gun","","","","vrv_nativejet.odf"};
-static void GetObjInfo(Handle,ObjectInfoType slot,char* name) {strcpy_s(name,64,weaponNames[slot]);}
+static bool GetObjInfo(Handle,ObjectInfoType slot,char* name) {
+    const char* value=slot==Get_GOClass?(cameraPodClass?cameraPodClass:hoverCraft?"CLASS_HOVER":"CLASS_BUILDING"):weaponNames[slot];
+    strcpy_s(name,64,value);return true;
+}
 static bool IsPlayer(Handle) {return fixturePlayer;}
 static bool IsAlive2(Handle) {return alive;}
-static bool JetCraft(Handle) {return hoverCraft;}
 static bool IsDeployed(Handle) {return deployed;}
-static bool IsNetworkOn() {return true;}
+static bool IsNetworkOn() {return fixtureNetwork;}
 namespace vrv {namespace aijet {
 inline JetBoost::Rules localRules=JetBoost::DefaultRules();inline bool localEnabled=true;
 inline int eligibleCalls=0;
@@ -213,6 +219,18 @@ int main()
     DWORD old=0;VirtualProtect(object,4096,PAGE_READONLY,&old);
     Check(!vrv::physics::HoverAltitude(module,7),"read-only object cannot expose a writable field");VirtualProtect(object,4096,old,&old);
     Check(*field==2.5f,"validation never changes native state");
+    Check(vrv::physics::HoverParameters(module,7)==field,"guarded complete per-instance hover block resolves");
+    field[17]=std::numeric_limits<float>::quiet_NaN();Check(!vrv::physics::HoverParameters(module,7),"invalid last physics field rejects the block");field[17]=18;
+    {
+        vrv::podphysics::Overrides overrides;std::array<float,vrv::podphysics::FieldCount> desired;desired.fill(-1);
+        const float initialHeight=field[0],initialDrag=field[1];desired[0]=9;desired[17]=40;
+        overrides.Apply(field,desired);
+        Check(field[0]==9&&field[17]==40&&field[1]==initialDrag,"live tuning changes edited native instance fields immediately, retaining unedited values");
+        desired[0]=11;overrides.Apply(field,desired);overrides.Restore(field);
+        Check(field[0]==initialHeight&&field[17]==18,"reset restores pre-edit instance values after repeated edits");
+        desired[0]=9;overrides.Apply(field,desired);field[0]=12;overrides.Restore(field);
+        Check(field[0]==12,"reset preserves a field changed by another owner after the override");field[0]=initialHeight;
+    }
     // The engine's forced weapon creation takes the per-slot node from
     // [craft+0x4b8]+0x18+4*slot and hands it to RVA2e2690 as ECX. A null there
     // is the reproduced crash, so the slot reader must report the live nodes.
@@ -437,6 +455,53 @@ int main()
     Check(vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,pilotState) &&
         pilotState.burnLeft==450000 && pilotState.coolTotal==2500000,"pilot and craft share exact native burn/cooldown timing");
     fixturePilot=false;
+    // Exercise Camera Pods through the actual production classifier and
+    // native physics boundary, with Blink/Special still occupying its input.
+    for(const char* kind:{"CLASS_COMMVEHICLE","CLASS_COMMVEHICLEH"}) for(int world:{0,1,2}) {
+        cameraPodClass=kind;fixtureWorld=world;fixtureJet=true;
+        realSpecial=true;fixtureControls.special=true;vrv::jet::physicsStates.Clear();
+        velocity[0]=velocity[1]=velocity[2]=0;const int initial=impulses;
+        for(int step=0;step<3;++step)reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+3 && std::fabs(velocity[0]-5.4f)<0.0001f && std::fabs(velocity[1]-7.2f)<0.0001f,
+            "both Camera Pod classes get own-up Jet thrust in authoritative and prediction worlds");
+        JetBoost::State pod;
+        Check(vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,pod) &&
+            pod.burnLeft==450000 && pod.coolTotal==2500000,
+            "Camera Pods use the same native burn and proportional cooldown clock");
+        Check(fixtureControls.special && !std::strcmp(weaponNames[4],"mine"),
+            "Camera Pod Jet preserves the existing Special input and weapon slot");
+        deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+3,"a deployed Camera Pod cannot apply Jet thrust");
+        deployed=false;fixtureJet=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+3 && vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,pod) &&
+            pod.burnLeft==0 && pod.coolLeft>0,"releasing a Camera Pod Jet stops thrust and retains cooldown");
+    }
+    cameraPodClass=nullptr;fixtureWorld=savedWorld;
+    Check(VirtualAlloc(image+0x465000,4096,MEM_COMMIT,PAGE_READWRITE)!=nullptr,"commit native world gravity page");
+    *reinterpret_cast<float*>(image+0x465ce8)=12.5f;
+    fixtureNetwork=false;vrv::podphysics::gravity=0;cameraPodClass="CLASS_COMMVEHICLE";
+    velocity[0]=velocity[1]=velocity[2]=0;int beforeGravity=impulses;
+    reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(impulses==beforeGravity+1&&std::fabs(velocity[1]-.625f)<.0001f&&velocity[0]==0&&velocity[2]==0,
+        "zero Pod gravity cancels only its native downward acceleration through a world-up substep impulse");
+    Check(*reinterpret_cast<float*>(image+0x465ce8)==12.5f,"Pod gravity leaves the world's gravity untouched");
+    fixtureNetwork=true;fixtureJet=false;beforeGravity=impulses;
+    reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(impulses==beforeGravity,"local gravity tuning cannot alter multiplayer physics");
+    fixtureNetwork=false;cameraPodClass=nullptr;
+    reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(impulses==beforeGravity,"local Pod gravity never affects ordinary player craft");
+    vrv::podphysics::gravity=-1;
+    fixtureNetwork=false;fixturePlayer=false;vrv::aijet::requestJet=true;fixtureJet=true;
+    *reinterpret_cast<unsigned char**>(image+0x4c8e18)=aiClock;
+    vrv::aiscript::Toggle(false);vrv::jet::physicsStates.Clear();const int beforePause=impulses;
+    reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(impulses==beforePause,"solo AI script pause also suspends native AI Jet decisions");
+    vrv::aiscript::Toggle(false);
+    reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+    Check(impulses==beforePause+1,"resuming AI scripting restores native AI Jet decisions");
+    vrv::aiscript::Reset();fixtureNetwork=true;fixturePlayer=true;vrv::aijet::requestJet=false;
+    *reinterpret_cast<unsigned char**>(image+0x4c8e18)=object;
     Check(hook.Remove(),"restore all native physics and codec boundaries");
     Check(!std::memcmp(image+0x13d211,physicsEntry,sizeof(physicsEntry)) &&
         !std::memcmp(image+0x133833,listEntry,5) &&

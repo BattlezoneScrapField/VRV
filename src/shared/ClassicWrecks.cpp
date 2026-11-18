@@ -54,6 +54,10 @@ Track g_Track[kTRACKED];
 int g_Tracked = 0;
 int g_ThrowLogs = 0;
 const int kTHROW_LOGS = 12;
+// T-835: a few knocks per mission in VRV.log, at most one a second.
+int g_BumpLogs = 0;
+float g_BumpLogAt = -1.0f;
+const int kBUMP_LOGS = 24;
 
 // One point of the box touching the ground, for the impulse solver.
 struct Contact { Vector lever, normal, friction; float target, response, push; };
@@ -475,6 +479,55 @@ float Response(const vrv::wreck::Box &Box, const Matrix &Pose, const Vector &Lev
 	return 1.0f + Dot(Dir, Cross(InverseInertia(Box, Pose, Cross(Lever, Dir)), Lever));
 }
 
+// T-835: where the live units are this turn (CollectUnits), and the ones by
+// a wreck as WreckBox.h Bump takes them (NearUnits).
+struct UnitSpot { Handle h; Vector p; };
+static std::vector<UnitSpot> g_UnitSpots;
+const int kNEAR_UNITS = 8;
+const float kNEAR_REACH = 30.0f; // m from a wreck's centre to a unit's origin worth a closer look
+const vrv::wreck::Box &UnitBox(Handle h, const char *cfg)
+{
+	// A pilot: a box of a standing person on its feet.
+	static const vrv::wreck::Box person = [] { vrv::wreck::Box b; b.half = Vector(0.4f, 0.9f, 0.4f); b.frame.posit = Vector(0.0f, 0.9f, 0.0f); return b; }();
+	return IsPerson(h) ? person : WreckBox(cfg);
+}
+// The units that may touch a wreck centred at Centre, nearest first; equal
+// distances by position, never by handle (handle values differ after a join).
+int NearUnits(const Vector &Centre, vrv::wreck::Hull *Out)
+{
+	using namespace vrv::wreck;
+	struct Near { float distance; Vector p; Handle h; };
+	static std::vector<Near> found;
+	found.clear();
+	for(const UnitSpot &spot : g_UnitSpots)
+	{
+		const float distance = Length(Sub(spot.p, Centre));
+		if(distance <= kNEAR_REACH) found.push_back({ distance, spot.p, spot.h });
+	}
+	const int count = (int)found.size();
+	std::sort(found.begin(), found.end(), [](const Near &a, const Near &b) {
+		if(a.distance != b.distance) return a.distance < b.distance;
+		if(a.p.x != b.p.x) return a.p.x < b.p.x;
+		if(a.p.z != b.p.z) return a.p.z < b.p.z;
+		return a.p.y < b.p.y;
+	});
+	int used = 0;
+	for(int i = 0; i < count && used < kNEAR_UNITS; ++i)
+	{
+		char cfg[64] = "";
+		if(!GetObjInfo(found[i].h, Get_CFG, cfg)) continue;
+		vrv::wreck::Hull &b = Out[used];
+		b.box = UnitBox(found[i].h, cfg);
+		GetPosition(found[i].h, b.pose);
+		const Vector reach = Add(b.box.half, Vector(fabsf(b.box.frame.posit.x), fabsf(b.box.frame.posit.y), fabsf(b.box.frame.posit.z)));
+		if(found[i].distance > Length(reach) + kNEAR_REACH * 0.5f) continue;
+		b.vel = GetVelocity(found[i].h);
+		b.omega = OmegaToWorld(b.pose, GetOmega(found[i].h));
+		++used;
+	}
+	return used;
+}
+
 // No private trajectory state: the engine saves/converts each object's pose,
 // velocity and spin. Rediscovering wrecks also covers a save or network join.
 // The wreck is a solid box of the model's size: every point that would
@@ -493,6 +546,22 @@ float MoveWreck(Handle h,const vrv::wreck::Box& box)
 	Vector vel=Add(GetVelocity(h),Cross(omega,offset));
 	vel.y -= g_Gravity * dt;
 	const Vector centre=Add(pose.posit,offset);
+	// T-835: units knock it about like a ball and never feel it; the ground
+	// below then keeps it out of the terrain as before.
+	if(!g_UnitSpots.empty()) {
+		vrv::wreck::Hull near[kNEAR_UNITS];
+		const int nearCount=NearUnits(centre,near);
+		if(nearCount) {
+			const float before=Length(vel);
+			const int touches=Bump(box,pose,near,nearCount,dt,vel,omega);
+			const float now=(float)GetTime();
+			if(touches && GetCurWorld()==0 && g_BumpLogs<kBUMP_LOGS && now-g_BumpLogAt>=1.0f) {
+				++g_BumpLogs;g_BumpLogAt=now;
+				char cfg[64]="";GetObjInfo(h,Get_CFG,cfg);
+				VrvLog("Wreck bump: %s knocked %.1f -> %.1f m/s by %d unit(s), %d touches",cfg,before,Length(vel),nearCount,touches);
+			}
+		}
+	}
 	Contact contacts[26];
 	int count=0;
 	float lowest=1.0e6f,sink=0.0f;
@@ -572,11 +641,31 @@ const vrv::wreck::Box &ClassicWreckBox(const char *cfg)
 // below), so that one death makes one wreck.
 static std::set<Handle> g_Handled;
 static std::set<Handle> g_Wrecks;
+// T-835: the craft and people that knock wrecks about, kept like the wrecks
+// (AddObject and the once-a-second scan) so no turn scans the whole world.
+static std::set<Handle> g_Units;
 static int g_WreckScanTurn = 0;
 static bool g_WreckScanDue = true;
 static bool Handled(Handle h)
 {
 	return !h || !g_Handled.insert(h).second;
+}
+// Live units of this world: the registry's handles, remapped in a predicted
+// world. Dead ones (health 0, or a craft whose wreck was made) never push.
+static void CollectUnits(bool Predicted)
+{
+	g_UnitSpots.clear();
+	for(auto it = g_Units.begin(); it != g_Units.end(); )
+	{
+		const Handle source = *it;
+		if(!Predicted && !IsAround(source)) { it = g_Units.erase(it); continue; }
+		++it;
+		const Handle h = Predicted ? GetHandle(source & 0xfffff) : source;
+		if(!h || (h & 0xfffff) != (source & 0xfffff) || !IsAround(h) || g_Handled.count(source) || GetCurHealth(h) <= 0) continue;
+		UnitSpot spot = { h, Vector() };
+		GetPosition(h, spot.p);
+		g_UnitSpots.push_back(spot);
+	}
 }
 // Why a dead craft got no wreck, or a dying object no wave: once per kind
 // and reason in VRV.log.
@@ -624,7 +713,10 @@ void InitClassicWrecks(void)
 	g_EchoVoicesEnabled = false;
 	g_Handled.clear(); // membership only: local handle values never order work
 	g_ThrowLogs = 0;
+	g_BumpLogs = 0;
+	g_BumpLogAt = -1.0f;
 	g_Wrecks.clear();
+	g_Units.clear();
 	g_WreckScanTurn = 0;
 	g_WreckScanDue = true; // loaded objects need discovery on the first update
 }
@@ -635,6 +727,8 @@ void NoteClassicWreckAdded(Handle h)
 	char cfg[64] = "";
 	if(GetObjInfo(h, Get_CFG, cfg) && !_strnicmp(cfg, "vrv_wreck_", 10))
 		g_Wrecks.insert(h);
+	else if(IsCraftOrPerson(h))
+		g_Units.insert(h);
 }
 
 void NoteClassicWreckGone(Handle h)
@@ -939,10 +1033,12 @@ void UpdateClassicWrecks(void)
 		GetAllGameObjectHandles(count, NULL);
 		static std::vector<Handle> handles;
 		handles.resize(count);
+		g_Units.clear(); // rebuilt from the world: drops the gone
 		if(count && GetAllGameObjectHandles(count, handles.data()))
 			for(size_t i = 0; i < count; ++i)
 				NoteClassicWreckAdded(handles[i]);
 	}
+	if(g_Wrecks.empty()) g_UnitSpots.clear(); else CollectUnits(false);
 	for(auto it = g_Wrecks.begin(); it != g_Wrecks.end(); )
 	{
 		const Handle h = *it;
@@ -982,6 +1078,8 @@ void UpdateClassicWrecks(void)
 void UpdatePredictedClassicWrecks(void)
 {
 	if(GetCurWorld()<1 || GetCurWorld()>2) return;
+	if(g_Wrecks.empty()) return;
+	CollectUnits(true);
 	for(const Handle source:g_Wrecks) {
 		const Handle h=GetHandle(source&0xfffff);
 		if(!h || (h&0xfffff)!=(source&0xfffff) || !IsAround(h)) continue;

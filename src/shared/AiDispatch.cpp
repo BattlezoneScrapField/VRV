@@ -148,6 +148,9 @@ static const float kSTALL_SPEED = 2.0f;
 static const float kSPIN_OMEGA = 1.0f;
 static const float kSTALL_REACH = 160.0f;
 static const int kSTALL_RESTART_SECONDS = 15;
+// A craft waiting on a who-0 service order within this of its team's service
+// bay is being served there; elsewhere it is let go (T-846).
+static const float kSERVICE_BAY_REACH = 60.0f;
 // A lost commander is replaced (with its lieutenants) after this long.
 static const int kLEADER_RESPAWN_SECONDS = 120;
 // Units built in these first turns, before their team has a plan (the
@@ -488,6 +491,7 @@ void AiDispatch::Init(void)
 	m_OrbitLastTurn[0]=m_OrbitLastTurn[1]=-1;
 	memset(&b_first, 0, (&b_last - &b_first) * sizeof(bool));
 	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
+	m_EnhanceWeaponsOption = false;
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
@@ -519,6 +523,16 @@ void AiDispatch::Init(void)
 	memset(m_TurretFightTurn, 0, sizeof(m_TurretFightTurn));
 }
 
+// T-739: random starting weapon upgrades when the plan asks for them or the
+// player switched them on before the game; otherwise the computer starts with
+// the same stock weapons as the player.
+void AiDispatch::ApplyWeaponPolicy(int Team, bool PlanKey)
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	m_TeamEnhanceWeapons[Team] = PlanKey || m_EnhanceWeaponsOption;
+}
+
 void AiDispatch::SetApcWaitSeconds(int Seconds)
 {
 	if((Seconds < APC_WAIT_MIN) || (Seconds > APC_WAIT_MAX) || (Seconds == m_ApcWaitSeconds))
@@ -543,7 +557,8 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	GetODFBool(AIPFile, "Start", "UnitsService", &unitsService, true);
 	// T-739: the old random starting weapon upgrades are opt-in. AIPs that
 	// do not ask for them (all VRV AIPs) give the computer the stock unit
-	// and let it earn its upgrades in play.
+	// and let it earn its upgrades in play, unless the player turned on
+	// "Enhance AI weapons" before the game (ApplyWeaponPolicy).
 	GetODFBool(AIPFile, "Start", "EnhanceAIWeapons", &enhanceWeapons, false);
 	GetODFInt(AIPFile, "IdleDispatcher", "MaxPatrolUnits", &maxPatrol, 0);
 	int maxEscort = 0;
@@ -561,11 +576,12 @@ void AiDispatch::SetTeamPlan(int Team, const char *AIPFile)
 	}
 	m_TeamDifficulty[Team] = (difficulty < 0) ? 0 : ((difficulty > kMAX_LEVEL) ? kMAX_LEVEL : difficulty);
 	m_TeamUnitsService[Team] = unitsService;
-	m_TeamEnhanceWeapons[Team] = enhanceWeapons;
+	ApplyWeaponPolicy(Team, enhanceWeapons);
 	m_TeamMaxPatrol[Team] = maxPatrol;
 	m_TeamMaxHunt[Team] = maxHunt;
 	VrvLog("Team %d plan %s: difficulty %d, units service %s, enhance AI weapons %s, max patrol %d, max hunt %d", Team, AIPFile,
-		m_TeamDifficulty[Team], unitsService ? "on" : "off", enhanceWeapons ? "on" : "off", maxPatrol, maxHunt);
+		m_TeamDifficulty[Team], unitsService ? "on" : "off",
+		m_TeamEnhanceWeapons[Team] ? (enhanceWeapons ? "on (plan)" : "on (player's switch)") : "off", maxPatrol, maxHunt);
 
 	if(firstPlan)
 	{
@@ -742,6 +758,9 @@ void AiDispatch::RandomizeWeapons(Handle h, const char *Config, int Difficulty) 
 	int numMasks = 0;
 	int minMask = 0;
 	bool haveMinMask = false;
+	// T-912: what this unit actually got, for the log (the owner's check that
+	// a craft keeps its configured weapons).
+	char applied[512] = "";
 
 	for(int slot = 1; slot <= kMAX_HARDPOINTS; ++slot)
 	{
@@ -773,7 +792,12 @@ void AiDispatch::RandomizeWeapons(Handle h, const char *Config, int Difficulty) 
 				CloseODF(powerupFile);
 			}
 			if(weapon[0])
+			{
 				GiveWeapon(h, slot - 1, weapon);
+				char entry[96];
+				sprintf_s(entry, "%sslot %d %s", applied[0] ? ", " : "", slot, weapon);
+				strcat_s(applied, entry);
+			}
 		}
 
 		// WeaponMask<n> and MinWeaponMask: the first hardpoint that has them.
@@ -796,6 +820,17 @@ void AiDispatch::RandomizeWeapons(Handle h, const char *Config, int Difficulty) 
 	const int mask = ((numMasks > 0) ? masks[RandomIndex(numMasks)] : 0) | (haveMinMask ? minMask : 0);
 	if(mask != 0)
 		SetWeaponMask(h, mask);
+	// T-912: the craft keeps its configured weapons whichever path built it
+	// (the engine's production, AutoBuild's Build order or a spawn); this is
+	// the line that shows it in VRV.log.
+	if(applied[0] || (mask != 0))
+	{
+		char maskText[32] = "";
+		if(mask != 0)
+			sprintf_s(maskText, "; mask %d", mask);
+		VrvLog("Weapons: team %d unit %d from %s gets %s%s", GetTeamNum(h), h, Config,
+			applied[0] ? applied : "its mask only", maskText);
+	}
 }
 
 
@@ -1027,6 +1062,12 @@ bool AiDispatch::IsUnassigned(Handle h) const
 {
 	const int u = FindUnit(h);
 	return (u < 0) || (m_UnitRole[u] == ROLE_NONE);
+}
+
+bool AiDispatch::IsMinelayer(Handle h) const
+{
+	const int u = FindUnit(h);
+	return (u >= 0) && (m_UnitRole[u] == ROLE_MINELAYER);
 }
 
 int AiDispatch::CountRole(int Team, int Role) const
@@ -2566,7 +2607,7 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 	{
 		m_TeamCommander[Team] = h;
 		m_UnitRole[u] = ROLE_COMMANDER;
-		sprintf_s(label, "Cmd. %s", TeamName(Team));
+		LeaderLabel(u, label, sizeof(label));
 		SetObjectiveName(h, label);
 		VrvLog("Team %d: %s takes the field (%s)", Team, label, LeaderODF(Team));
 		return;
@@ -2587,21 +2628,58 @@ void AiDispatch::MakeLeader(int u, int Team, bool IsCommander)
 			unused[numUnused++] = n;
 	m_UnitName[u] = (numUnused > 0) ? (1 + unused[RandomIndex(numUnused)]) : 0;
 	m_UnitRole[u] = ROLE_LIEUTENANT;
-	sprintf_s(label, "Lt. %s", (m_UnitName[u] > 0) ? kLeaderNames[m_UnitName[u] - 1] : TeamName(Team));
+	LeaderLabel(u, label, sizeof(label));
 	SetObjectiveName(h, label);
 	VrvLog("Team %d: %s joins", Team, label);
 }
 
-// Unstuck and combat maneuvers of AI Commanders and Lieutenants. The anchor
-// state is mission state (SaveApcs). Jet owns upward acceleration; the
-// leader's existing horizontal evasion preserves its vertical velocity.
+// The name over a commander ("Cmd. <team>") or a lieutenant ("Lt. <name>").
+void AiDispatch::LeaderLabel(int u, char *Label, size_t Size) const
+{
+	const int team = m_UnitTeam[u];
+	if(m_UnitRole[u] == ROLE_COMMANDER)
+		sprintf_s(Label, Size, "Cmd. %s", TeamName(team));
+	else
+		sprintf_s(Label, Size, "Lt. %s", ((m_UnitName[u] > 0) && (m_UnitName[u] <= kNUM_LEADER_NAMES)) ?
+			kLeaderNames[m_UnitName[u] - 1] : TeamName(team));
+}
+
+// A Scion leader lost its label in play: the commander showed the ODF's
+// "Commander" (T-866, owner's game 13.11.2026). The engine's MorphTank state
+// switches write the class unitName over the object's name (2.0.185:
+// image+0x1664ec to the assault form, image+0x16614c back; SetObjectiveName
+// writes the same field, GameObject+4), and the computer morphs its Scion
+// craft in combat. The label is put back the turn it is lost; a morph comes
+// on the same turn in every world, so the label does too.
+void AiDispatch::KeepLeaderLabels(void)
+{
+	static int s_Logged = 0;
+	for(int u = 0; u < m_NumUnits; ++u)
+	{
+		if((m_UnitRole[u] != ROLE_COMMANDER) && (m_UnitRole[u] != ROLE_LIEUTENANT))
+			continue;
+		const Handle h = m_Unit[u];
+		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != m_UnitTeam[u]))
+			continue;
+		char label[64];
+		LeaderLabel(u, label, sizeof(label));
+		const char *name = GetObjectiveName(h);
+		if((name != NULL) && (strcmp(name, label) == 0))
+			continue;
+		if(s_Logged++ < 8)
+			VrvLog("Team %d: %s lost its name ('%s'), put back", m_UnitTeam[u], label, (name != NULL) ? name : "");
+		SetObjectiveName(h, label);
+	}
+}
+
+// Ground-stall recovery of AI leaders. Native attack steering and legal Jet
+// own movement; periodic sideways velocity writes fought the attack run.
 bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 {
 	const Handle h = m_Unit[u];
 	const int TurnCounter = m_TurnCounter;
 	Vector pos;
 	GetPosition(h, pos);
-	const float floorY = TerrainFindFloor(pos.x, pos.z);
 	if(m_LeaderHandle[u] != h)
 	{
 		m_LeaderHandle[u] = h;
@@ -2628,36 +2706,6 @@ bool AiDispatch::LeaderManeuver(int u, Handle FightTarget)
 		}
 	}
 
-	if((FightTarget != 0) && IsAround(FightTarget) && ((pos.y - floorY) < 4.5f))
-	{
-		Vector tpos;
-		GetPosition(FightTarget, tpos);
-		const float dx = tpos.x - pos.x;
-		const float dz = tpos.z - pos.z;
-		const float dist = sqrtf(dx * dx + dz * dz);
-		if((dist > 8.0f) && (dist < 190.0f))
-		{
-			const float ux = dx / dist;
-			const float uz = dz / dist;
-			const float rx = uz;
-			const float rz = -ux;
-			const float sign = (((TurnCounter / 20) + u) & 1) ? 1.0f : -1.0f;
-			const float health = GetHealth(h);
-			float radial = 0.0f;
-			if((dist < 75.0f) || (health < 0.55f))
-				radial = -14.0f;
-			else if(dist > 145.0f)
-				radial = 12.0f;
-			const float strafe = 15.0f * sign;
-			const float nextX = pos.x + (ux * radial + rx * strafe) * 1.2f;
-			const float nextZ = pos.z + (uz * radial + rz * strafe) * 1.2f;
-			if(IsFlatGround(nextX, nextZ, floorY, 0.60f, 10.0f))
-			{
-				Vector vel = GetVelocity(h);
-				SetVelocity(h, Vector(ux * radial + rx * strafe, vel.y, uz * radial + rz * strafe));
-			}
-		}
-	}
 	return false;
 }
 
@@ -2712,13 +2760,50 @@ void AiDispatch::Unstick(int u, int TPS)
 				omega.y * 57.29578f, command, GetCurrentWho(h), sqrtf(wx * wx + wz * wz), OwnedElsewhere(h) ? ", run by the tactics" : "");
 		}
 	}
+	// T-846: a craft sent for service with who 0 (CheckService, Escort,
+	// other native jobs) that stood here this long waits for service that
+	// never arrives: the owner's Scions turned on the spot for several minutes.
+	// It is let go. One by its team's service bay is left to the engine.
+	if(((command == CMD_GET_RELOAD) || (command == CMD_GET_REPAIR)) && (GetCurrentWho(h) == 0) && !OwnedElsewhere(h))
+	{
+		const Handle bay = GetObjectByTeamSlot(m_UnitTeam[u], DLL_TEAM_SLOT_SERVICE);
+		Vector at = pos;
+		if(bay != 0)
+			GetPosition(bay, at);
+		const float bx = at.x - pos.x, bz = at.z - pos.z;
+		if((bay == 0) || ((bx * bx + bz * bz) > kSERVICE_BAY_REACH * kSERVICE_BAY_REACH))
+		{
+			Stop(h, 0);
+			m_LeaderAnchorTurn[u] = m_TurnCounter;
+			static int waits = 0;
+			if(waits < 64)
+			{
+				++waits;
+				VrvLog("Service wait: team %d unit %d (command %d, who 0) stood %d s for a service that did not come; let go",
+					m_UnitTeam[u], h, command, kUNSTICK_SECONDS);
+			}
+			return;
+		}
+	}
+	// A look-at never moves the craft (T-943): counting it as a travel order
+	// hid a mortar bike parked on one from the stall check on slopes.
+	const bool looking = (command == CMD_LOOK_AT);
 	const bool moving = (command != CMD_NONE) && (command != CMD_STOP) && (command != CMD_DEPLOY) && (command != CMD_UNDEPLOY) &&
 		(command != CMD_BUILD);
+	// A parked look is timed here and never takes the slope detour below: the
+	// engine plan parks mortar bikes on one for good, so a looker that stood
+	// this long has to be given something to do or left alone.
+	const int seconds = (TPS > 0) ? (m_TurnCounter - m_LeaderAnchorTurn[u]) / TPS : 0;
+	if(looking)
+	{
+		if(!RestartStalledFight(u, pos, command, seconds))
+			m_LeaderAnchorTurn[u] = m_TurnCounter;
+		return;
+	}
 	// Waiting or fighting where it stands on driveable ground is no trouble,
 	// unless it is a fight that stalled far from its target.
 	if(!moving || IsFlatGround(pos.x, pos.z))
 	{
-		const int seconds = (TPS > 0) ? (m_TurnCounter - m_LeaderAnchorTurn[u]) / TPS : 0;
 		if(!moving || !RestartStalledFight(u, pos, command, seconds))
 			m_LeaderAnchorTurn[u] = m_TurnCounter;
 		return;
@@ -2739,14 +2824,18 @@ void AiDispatch::Unstick(int u, int TPS)
 // 62-80 m off, and some turned in place. Called by Unstick() once a craft has
 // made no kUNSTICK_DISTANCE of progress for kUNSTICK_SECONDS. Returns true
 // while the stall is only being timed, so the anchor keeps its turn.
+// A look-at is the plan's own mortar-bike order (2.0.185 keeps the craft on
+// it for good, T-943): it never moves and never ends, so a looker that has
+// stood this long answers a hostile in reach and lets a dead look go.
 bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int Seconds)
 {
-	if((Command != CMD_ATTACK) && (Command != CMD_HUNT))
+	if((Command != CMD_ATTACK) && (Command != CMD_HUNT) && (Command != CMD_LOOK_AT))
 		return false;
 	const Handle h = m_Unit[u];
 	const Vector vel = GetVelocity(h);
 	if((vel.x * vel.x + vel.z * vel.z) > kSTALL_SPEED * kSTALL_SPEED)
 		return false;
+	const bool looking = (Command == CMD_LOOK_AT);
 	const Handle who = GetCurrentWho(h);
 	const bool haveWho = (who != 0) && IsAround(who);
 	float whoDistance = -1.0f;
@@ -2756,7 +2845,8 @@ bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int 
 		GetPosition(who, at);
 		const float dx = at.x - Pos.x, dz = at.z - Pos.z;
 		whoDistance = sqrtf(dx * dx + dz * dz);
-		if(whoDistance <= kSTALL_REACH)
+		// A looked-at point is not a fight, so it never excuses the stall.
+		if((whoDistance <= kSTALL_REACH) && !looking)
 			return false; // fighting from where it stands
 	}
 	if(OwnedElsewhere(h))
@@ -2765,7 +2855,9 @@ bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int 
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	const char *how = NULL;
 	Handle to = 0;
-	if((enemy != 0) && (enemy != who) && IsVisibleTo(enemy, team))
+	// A parked looker takes any hostile in reach, seen or not, even the thing
+	// it was told to look at: nothing else would ever give it a fight.
+	if((enemy != 0) && (looking || ((enemy != who) && IsVisibleTo(enemy, team))))
 	{
 		to = enemy;
 		how = "takes the enemy in reach";
@@ -2774,6 +2866,18 @@ bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int 
 	{
 		to = who;
 		how = "is given its Attack again";
+	}
+	else if(looking && !haveWho)
+	{
+		// The looked-at thing is gone: the order would hold the craft for good.
+		Stop(h, 0);
+		static int lets = 0;
+		if(lets < 96)
+		{
+			++lets;
+			VrvLog("Look at: team %d unit %d stood %d s for a target that is gone; let go", team, h, Seconds);
+		}
+		return false;
 	}
 	if(to == 0)
 		return Seconds < kSTALL_RESTART_SECONDS;
@@ -2789,7 +2893,7 @@ bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int 
 }
 
 // Commander: attack an enemy within reach (switching to closer threats,
-// dodging/strafing in combat, repairing/falling back when hurt), else roam
+// repairing/falling back when hurt), else roam
 // safe flat ground near the pools.
 void AiDispatch::Commander(int u)
 {
@@ -2875,8 +2979,8 @@ void AiDispatch::Commander(int u)
 		Goto(h, where, 0);
 }
 
-// Lieutenant: attack an enemy within reach (fall back when hurt, strafe in
-// combat), defend the commander now and then, else roam the pools.
+// Lieutenant: attack an enemy within reach (fall back when hurt), defend the
+// commander now and then, else roam the pools.
 void AiDispatch::Lieutenant(int u)
 {
 	const Handle h = m_Unit[u];
@@ -3506,6 +3610,9 @@ void AiDispatch::Execute(int TPS)
 		OrderUnit(u);
 	}
 
+	// A leader's morph renames it; the label comes back the same turn (T-866).
+	KeepLeaderLabels();
+
 	if((TPS > 0) && ((m_TurnCounter % (kLEADER_SECONDS * TPS)) == 0))
 	{
 		if(m_CommanderOn)
@@ -3644,6 +3751,7 @@ bool AiDispatch::Save(bool missionSave)
 bool AiDispatch::Load(bool missionSave)
 {
 	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
+	m_EnhanceWeaponsOption = false;
 	if(missionSave)
 		return true;
 	// A save without SaveApcs() data: the first idle turn recaptures the
@@ -3654,6 +3762,7 @@ bool AiDispatch::Load(bool missionSave)
 	memset(m_TurretFight, 0, sizeof(m_TurretFight));
 	memset(m_MorphTarget, 0, sizeof(m_MorphTarget));
 	m_TacticsFollow = false;
+	m_MinesFollow = false;
 	memset(m_ApcSeen, 0, sizeof(m_ApcSeen));
 	memset(m_ApcMode, 0, sizeof(m_ApcMode));
 	memset(m_ApcTarget, 0, sizeof(m_ApcTarget));
@@ -3710,14 +3819,17 @@ static const int kAPC_BLOCK_LEAD = 0x444C0000; // "LD": leader anchors and turre
 static const int kAPC_BLOCK_TACT = 0x43540000; // "TC": LD, the turret fights, then CpuTactics' block
 static const int kAPC_BLOCK_MORPH = 0x44540000; // "TD": TC with the sonic morph targets before CpuTactics' block
 static const int kAPC_BLOCK_WEAPONS = 0x45540000; // "TE": TD plus opt-in AI starting weapon policy
+static const int kAPC_BLOCK_OPTION = 0x46540000; // "TF": TE plus the player's Enhance AI weapons switch (T-739)
+static const int kAPC_BLOCK_MINES = 0x47540000; // "TG": TF, then the idle mine planner's block before the tactics (T-335)
 
 bool AiDispatch::SaveApcs(void)
 {
-	int count = MAX_UNITS + kAPC_BLOCK_WEAPONS;
+	int count = MAX_UNITS + kAPC_BLOCK_MINES;
 	return Write(&count, 1) && TransferApcs(false) &&
 		TransferApcField(false, m_ApcRaid, MAX_UNITS) && TransferApcField(false, m_ApcSquad, MAX_UNITS) &&
 		Write(&m_ApcWaitSeconds, 1) && TransferLeads(false) && TransferTurretFights(false) &&
-		TransferApcField(false, m_MorphTarget, MAX_UNITS) && Write(m_TeamEnhanceWeapons,MAX_TEAMS);
+		TransferApcField(false, m_MorphTarget, MAX_UNITS) && Write(m_TeamEnhanceWeapons,MAX_TEAMS) &&
+		Write(&m_EnhanceWeaponsOption,1);
 }
 
 bool AiDispatch::TransferTurretFights(bool Loading)
@@ -3744,9 +3856,12 @@ bool AiDispatch::LoadApcs(void)
 	if(!Read(&count, 1) || ((count != MAX_UNITS) && (count != MAX_UNITS + kAPC_BLOCK_RAID) &&
 		(count != MAX_UNITS + kAPC_BLOCK_WAIT) && (count != MAX_UNITS + kAPC_BLOCK_LEAD) &&
 		(count != MAX_UNITS + kAPC_BLOCK_TACT) && (count != MAX_UNITS + kAPC_BLOCK_MORPH) &&
-		(count != MAX_UNITS + kAPC_BLOCK_WEAPONS)) || !TransferApcs(true))
+		(count != MAX_UNITS + kAPC_BLOCK_WEAPONS) && (count != MAX_UNITS + kAPC_BLOCK_OPTION) &&
+		(count != MAX_UNITS + kAPC_BLOCK_MINES)) || !TransferApcs(true))
 		return false;
-	const bool weapons = count == MAX_UNITS + kAPC_BLOCK_WEAPONS;
+	m_MinesFollow = count == MAX_UNITS + kAPC_BLOCK_MINES;
+	const bool option = count == MAX_UNITS + kAPC_BLOCK_OPTION || m_MinesFollow;
+	const bool weapons = count == MAX_UNITS + kAPC_BLOCK_WEAPONS || option;
 	const bool morphs = count == MAX_UNITS + kAPC_BLOCK_MORPH || weapons;
 	m_TacticsFollow = (count == MAX_UNITS + kAPC_BLOCK_TACT) || morphs;
 	const bool leads = (count == MAX_UNITS + kAPC_BLOCK_LEAD) || m_TacticsFollow;
@@ -3782,6 +3897,9 @@ bool AiDispatch::LoadApcs(void)
 		return false;
 	memset(m_TeamEnhanceWeapons,0,sizeof(m_TeamEnhanceWeapons));
 	if(weapons && !Read(m_TeamEnhanceWeapons,MAX_TEAMS)) return false;
+	// A block from before the switch (TE and older): off, as it was in that game.
+	m_EnhanceWeaponsOption = false;
+	if(option && !Read(&m_EnhanceWeaponsOption,1)) return false;
 	// Values out of range are cleared, never a reason to refuse the save: a
 	// slot holding stale memory (unused, or written by a build that did not
 	// clear it) only loses its circle, which the next idle turn takes again.

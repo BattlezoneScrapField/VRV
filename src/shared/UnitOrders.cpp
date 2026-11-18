@@ -1,6 +1,7 @@
 #include "UnitOrders.h"
 #include "AutoBuildOpening.h"
 #include "NativeJet.h"
+#include "AiScriptPause.h"
 #include "EngineJet.h"
 #include "EnginePhysics.h"
 #include "WorkshopBootstrap.h"
@@ -13,6 +14,7 @@
 #include "UnitRadio.h"
 #include "ClassicWrecks.h"
 #include "TargetHud.h"
+#include "GaugeHud.h"
 #include "MotionTrace.h"
 #include "EngineCommandInput.h"
 #include "EngineCommandCaption.h"
@@ -26,19 +28,30 @@
 #include "EditorTerrainHost.h"
 #include "EditorSaveHost.h"
 #include "EditorPathHost.h"
+#include "SoundPointsHost.h"
 #include "EditorPreviewHost.h"
 #include "EditorBrushHost.h"
 #include "EditorLoad.h"
+#include "EngineCheats.h"
 #include "HudTunerHost.h"
 #include "HudBoxesHost.h"
 #include "HitmarkerHost.h"
 #include "DamageDirectionHost.h"
+#include "CombatEvents.h"
+#include "PocketService.h"
+#include "ScrapRestore.h"
+#include "ScrapRestoreHost.h"
+#include "ServiceTrip.h"
+#include "ServiceRefresh.h"
+#include "AvionicsHost.h"
 #include "AnnouncerHost.h"
 #include "FontToolHost.h"
 #include "KillfeedHost.h"
 #include "CrosshairHost.h"
 #include "ExtrasHost.h"
 #include "GamePrefsHost.h"
+#include "VideoEditingHost.h"
+#include "CameraPodPhysics.h"
 #include "SatelliteRtsHost.h"
 #include "SatelliteFogHost.h"
 #include "ComBunkerToggle.h"
@@ -47,6 +60,7 @@
 #include <AiCmds.h>
 #include "AiJetHost.h"
 #include "PilotRetreat.h"
+#include "EnginePilotRetreat.h"
 #include "EngineThirdPerson.h"
 #include "DoubleStats.h"
 
@@ -175,6 +189,8 @@ static void TracePhysicalMenuKeys()
 }
 // The jet page's Bind buttons: the next key pressed becomes jet key 1 or 2.
 static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "script.vrv.jet.bind2" };
+// T-917: the Hotkeys page's Bind button for the pocket service charge.
+static const char *const kPOCKET_BIND_COMMAND = "script.vrv.pocket.bind";
 // Ctrl+, in a local game (TestCheats): the game's own test cheats at once,
 // each a switch of its own, as the owner types them in the console.
 static const char *const kTEST_CHEATS[5] = { "game.cheat bzbody", "game.cheat bztnt", "game.cheat bzfree", "game.cheat bzradar", "game.cheat bzeditor" };
@@ -239,6 +255,9 @@ static const int kTAIL_TAG26 = 0x51544E48; // HNTQ: Satellite RTS waypoint queue
 static const int kTAIL_TAG27 = 0x52544E48; // HNTR: the scrap-cap wait for AutoBuild at Cap.
 static const int kTAIL_TAG28 = 0x53544E48; // HNTS: AI Jet clocks/attitude and its shared switch.
 static const int kTAIL_TAG29 = 0x54544E48; // HNTT: Double HP & Double Ammo.
+static const int kTAIL_TAG30 = 0x55544E48; // HNTU: per-Armory free-scout timers.
+static const int kTAIL_TAG31 = 0x56544E48; // HNTV: per-bay free-pod clocks and construction bonus.
+static const int kTAIL_TAG32 = 0x57544E48; // HNTW: per-craft pocket service charges (T-914).
 static bool LocalCommandPanelOpen(void);
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
@@ -567,6 +586,12 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_GlintsLeft = Shield::kGLINTS_PER_TURN;
 	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
 	m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
+	m_PocketHud = m_PocketLit = m_PocketReady = m_PocketRing = -1;
+	m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+	m_PocketKeyDown = false;
+	m_PocketTailLoaded = false;
+	m_PocketBind.slot = 0;
+	m_PocketNamed = -1;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
@@ -616,6 +641,11 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 			for(const auto *command : kJET_BIND_COMMANDS) IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.jet.ready", 1);
 		}
+		if(IFace_GetInteger("script.vrv.pocket.ready") != 1)
+		{
+			IFace_CreateCommand(kPOCKET_BIND_COMMAND);
+			IFace_SetInteger("script.vrv.pocket.ready", 1);
+		}
 		if(IFace_GetInteger("script.vrv.tactical.ready") != 1)
 		{
 			IFace_CreateCommand("script.vrv.tactical.refresh");
@@ -649,6 +679,16 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			JetBoost::BindStart(m_JetBind, k + 1);
 			IFace_SetString(VrvPreferences::kJET_KEY_NAMES[k], "PRESS A KEY");
 			m_JetNamed[k] = -1;
+		}
+		return true;
+	}
+	if(CRC==CalcCRC(kPOCKET_BIND_COMMAND))
+	{
+		if(m_HealVars)
+		{
+			JetBoost::BindStart(m_PocketBind, 1);
+			IFace_SetString(VrvPreferences::kPOCKET_KEY_NAME, "PRESS A KEY");
+			m_PocketNamed = -1;
 		}
 		return true;
 	}
@@ -826,11 +866,14 @@ static int s_EditorEnvSent;
 static void EditorEnvironment(bool editorOpen)
 {
 	using namespace vrv::editorenv;
+	// T-837: UI ticks since a sun change that the ground has not taken yet (0 none).
+	static int s_RelightWait = 0, s_Relights = 0;
 	if(!editorOpen || !IFace_IsActive(kTABS + 1))
 	{
 		// A dragged slider sends a command a tick: one line for the whole visit.
 		if(s_EditorEnvSent) VrvLog("Editor: %d editor commands sent", s_EditorEnvSent);
 		s_EditorEnvSent = 0;
+		s_RelightWait = 0;
 		Reset(s_EditorEnv);
 		return;
 	}
@@ -839,7 +882,24 @@ static void EditorEnvironment(bool editorOpen)
 	if(page != kAIR_PAGE && IFace_IsActive(kAIR_WINDOW + 1)) IFace_Deactivate(kAIR_WINDOW);
 	if(page != kWEATHER_PAGE && IFace_IsActive(kWEATHER_WINDOW + 1)) IFace_Deactivate(kWEATHER_WINDOW);
 	Step(s_EditorEnv, [](const char *name) { return IFace_GetInteger(name); },
-		[](const char *line) { IFace_ConsoleCmd(line); if(!s_EditorEnvSent++) VrvLog("Editor: first change: %s", line); });
+		[](const char *line) {
+			IFace_ConsoleCmd(line);
+			if(!s_EditorEnvSent++) VrvLog("Editor: first change: %s", line);
+			if(LightsGround(line)) s_RelightWait = 1; // the ground follows once the slider rests
+		});
+	// T-837: the ground keeps the light it was built with; the sun's place
+	// and colour and the shadow colour reached it only with the next brush
+	// stroke. The engine's own terrain.recomputevalues builds the whole
+	// ground's light again: once, kRELIGHT_TICKS UI ticks after the last
+	// change (a drag sends a change a tick).
+	if(s_RelightWait && ++s_RelightWait > kRELIGHT_TICKS)
+	{
+		s_RelightWait = 0;
+		const std::uint64_t start = vrv::motion::Trace::Now();
+		IFace_ConsoleCmd("terrain.recomputevalues");
+		const unsigned long long ms = static_cast<unsigned long long>((vrv::motion::Trace::Now() - start) / 1000);
+		if(s_Relights++ < 3 || ms >= 100) VrvLog("Editor: the ground lit again for the sun (%llu ms)", ms);
+	}
 	// T-717: the owner found the Sun sliders without a live sky. The three
 	// sun settings go out again every other tick while the Sun page is up, so
 	// a drag always reaches the engine (a value the engine clamped, or one
@@ -932,7 +992,20 @@ void UnitOrders::RefreshEscape(void)
 		IFace_Deactivate((std::string("|") + TargetHudRoot()).c_str());
 		m_TargetHud = -1;
 	}
+	// The pocket discs share the bottom corner. PocketHud runs on the
+	// simulation turn, which stops while the local game is paused, so a paused
+	// menu would keep the discs drawn over it (T-918). The next turn's
+	// PocketHud shows them again.
+	if((m_PocketHud == 1) && (open || IFace_IsActive("EscapePlay") || IFace_IsActive("NoPauseGame") ||
+		!IFace_IsActive("StatusPanel")))
+	{
+		IFace_Deactivate("|VrvPocketHud");
+		m_PocketHud = -1;
+		m_PocketLit = m_PocketReady = m_PocketRing = -1;
+		m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+	}
 	JetKeys(open);
+	PocketKey(open);
 	if(!IsNetworkOn()) { TestCheats(); EditorKey(); }
 	// Ctrl+. and the panel's keys: the HUD layout panel, network games too
 	// (it changes this machine's display only).
@@ -958,9 +1031,11 @@ void UnitOrders::RefreshEscape(void)
 	// menu's hiding (Hitmarker.h).
 	vrv::hitmarker::Update();
 	vrv::damagedirection::Update();
+	vrv::avionics::Update(); // VRV Tactical Avionics, off by default (AvionicsHost.h).
 	vrv::satfog::Update(); // Satellite-only fog and range (T-615).
 	vrv::announcer::Update();
 	vrv::killfeed::Update();
+	vrv::video::Update();
 	vrv::fonttool::Update(); // The Font Tool's page (FontToolHost.h).
 	// The crosshair pack for the next start (Crosshair.h).
 	vrv::crosshair::Update();
@@ -972,11 +1047,13 @@ void UnitOrders::RefreshEscape(void)
 	EditorEnvironment(editing);
 	vrv::editorpreview::Update(editing); // The brush overlay at a high camera (EditorPreviewHost.h).
 	vrv::editorbrush::RememberLastFolder(editing); // Load starts at the last saved map (T-723).
-	vrv::editorbrush::BoostPressure(editing); // Blend pressure 10x (T-722).
+	vrv::editorbrush::BoostPressure(editing); // Blend 10x at every pressure (T-837).
 	// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
 	vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
 	vrv::editorsave::Update(editing);
 	vrv::editorpath::Update(editing);
+	// Sound points: the editor's Sounds tab and the points' sounds (T-838).
+	vrv::soundpoints::Update(editing, open);
 	watch.updates = vrv::motion::Trace::Now() - updatesStarted;
 	watch.editor = editing ? 1 : 0;
 	if(!open) return;
@@ -1005,12 +1082,15 @@ UnitOrders::~UnitOrders(void)
 	vrv::buildprogress::ui.Remove();
 	vrv::satfog::Release();
 	vrv::damagedirection::Release();
+	vrv::avionics::Release();
 	vrv::killfeed::Release();
 	vrv::announcer::Release();
 	vrv::fonttool::Release();
 	PersistMenuPreferences(); // Also retain edits made immediately before Quit.
+	vrv::editorsave::Release(); // A map picture still running gives the camera back (T-837).
 	vrv::editorbrush::Release(); // The editor's brush call as it was (EditorBrushHost.h).
 	vrv::editorpath::Shutdown();
+	vrv::soundpoints::Release(); // Every sound point's sound stops (T-838).
 }
 
 void UnitOrders::Init(void)
@@ -1026,11 +1106,13 @@ void UnitOrders::Init(void)
 	vrv::crosshair::Begin(); // And the crosshair pack (Crosshair.h).
 	vrv::hitmarker::Begin(); // The hitmarker and its window (Hitmarker.h).
 	vrv::damagedirection::Begin();
+	vrv::avionics::Begin();
 	vrv::satfog::Begin();
 	vrv::announcer::Begin();
 	vrv::killfeed::Begin();
 	vrv::fonttool::Begin();
 	vrv::extras::Begin(); // And the extras (Extras.h).
+	vrv::soundpoints::Begin(); // This map's sound points, found again (T-838).
 	vrv::satrts::SetPreferenceReader(&vrv::gameprefs::LiveValue);
 	m_Waypoints.Reset();
 	m_LastFpsSelectionCount = 0;
@@ -1146,6 +1228,8 @@ void UnitOrders::Init(void)
 
 void UnitOrders::ResetTail(void)
 {
+	m_ArmoryScouts.timers.clear();
+	m_ServicePods.timers.clear();
 	m_HpPercent = m_AmmoPercent = 100;
 	memset(&m_Tail, 0, sizeof(m_Tail));
 	// Resolve the new game's team after its recycler exists. Saved 0 remains
@@ -1820,6 +1904,7 @@ int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int M
 
 int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness)
 {
+    m_DefendSelectionAccepted=false;
     if(Deepness<10 || Deepness>100 || Team<=0 || Team>=MAX_TEAMS || !IsHumanTeam(Team)) return 0;
     // A beacon/building can share a native squad selection; a casualty can
     // disappear between capture and application. Neither cancels the survivors.
@@ -1836,11 +1921,16 @@ int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int
         VrvLog("Defend: team %d refuses selection (%d captured, %d live combat units, depth %d)",Team,(int)Units.size(),(int)combat.size(),Deepness);
         return 0;
     }
+    m_DefendSelectionAccepted=true;
     if(vrv::orders::teamRules[Team].ready) vrv::orders::teamRules[Team].values[17]=Deepness;
     int started=0;
     for(Handle h:combat) {
-        m_Waypoints.RemoveUnit(h);m_Hunt.Cancel(h);
-        if(IsTurretCraft(h)?m_Defense.StartBaseTurret(h,Deepness):m_Defense.StartDefend(h)) ++started;
+        if(IsTurretCraft(h)?m_Defense.StartBaseTurret(h,Deepness):m_Defense.StartDefend(h)) {
+            m_Waypoints.RemoveUnit(h);m_Hunt.Cancel(h);++started;
+        } else {
+            Vector pos;GetPosition(h,pos);char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
+            VrvLog("Defend: suitable unit %d %s at (%.0f,%.0f,%.0f), depth %d: no base post accepted; previous orders retained",h,cls,pos.x,pos.y,pos.z,Deepness);
+        }
     }
     return started;
 }
@@ -2433,11 +2523,13 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		vrv::motion::RequestContext diagnosticContext(command.diagnosticRequest);
 		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::ApplyBegin,GetCurWorld(),m_TurnCounter,
 			command.team,command.key,static_cast<int>(command.sequences.size()),command.mode,command.sequences.empty()?0:command.sequences[0]);
+		if(command.key==7)m_DefendSelectionAccepted=false;
 		const int accepted = ApplyTacticalOrder(acceptedCommand,TPS);
 		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::Applied,GetCurWorld(),m_TurnCounter,
 			command.team,command.key,accepted,command.mode,command.sequences.empty()?0:command.sequences[0]);
 		if(command.key==7 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
-			ShowVrvMessage("Defend: select combat units or mobile turrets; existing orders kept.");
+			ShowVrvMessage(m_DefendSelectionAccepted ? "Defend: no reachable base post found; existing orders kept." :
+				"Defend: select combat units or mobile turrets; existing orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
 	}
 	IssueAutoDeploys();
@@ -2906,6 +2998,23 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			m_PanelMode, offered, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
 			CanUseTacticalInput()?1:0,panelVisible,row2Visible,row3Visible);
 		VrvLog("Panel roles: bits=%u orderable mode=%d selected=%d", roleBits, mode, selectedCount);
+		// T-866: every group key opened this panel with nothing selected for
+		// minutes in the owner's game, between failed Auto pod starts and the
+		// next good one. Name the native side, the group vars and the pod state.
+		if(panelVisible && (selectedCount == 0))
+		{
+			char native[200] = "";
+			vrv::satrts::DescribeNativeSelection(native, sizeof(native));
+			char vars[11] = "";
+			for(int g = 0; g < 10; ++g)
+			{
+				char name[40];
+				sprintf_s(name, "control.group.select%d", g + 1);
+				vars[g] = (IFace_GetInteger(name) == 1) ? '1' : '0';
+			}
+			VrvLog("Panel empty: %s, group vars %s, pod team %d done turn %d check %d",
+				native, vars, m_Tail.podTeam, m_PodDoneTurn, m_PodCheck ? 1 : 0);
+		}
 	}
 	// What the keyboard may take this turn. A key only swallows the native
 	// command for a row this game actually offers, so Bailout (9) and Recycle
@@ -3075,6 +3184,7 @@ void UnitOrders::Execute(int TPS)
 	if(m_HealVars && (localInputs || GetCurWorld()==0)) ScreenEffects();
 	PlayerJets(TPS);
 	Shields(TPS);
+	PocketServicePods(TPS);
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -3135,7 +3245,11 @@ void UnitOrders::Execute(int TPS)
 	}
 	if(m_ReactiveGoto)
 	{
-		FreeServicePods(TPS);
+		{
+			vrv::motion::Scope phase(vrv::motion::Phase::FreePods,timingWorld,m_TurnCounter);
+			FreeServicePods(TPS);
+			FreeArmoryScouts(TPS);
+		}
 		const auto targetingTiming=vrv::motion::trace.Begin();
 		if(localAutomation && m_MenuOptions)
 		{
@@ -3268,6 +3382,7 @@ void UnitOrders::Execute(int TPS)
 	}
 	// Hunters look around once a second each, spread over the turns.
 	{
+		vrv::motion::Scope phase(vrv::motion::Phase::HunterUpdate,timingWorld,m_TurnCounter);
 		const int checksPerSecond = (TPS > kCHECK_TURNS) ? (TPS / kCHECK_TURNS) : 1;
 		const int check = m_TurnCounter / kCHECK_TURNS;
 		for(int f = 0; f < m_NumFighters; ++f)
@@ -3329,7 +3444,7 @@ void UnitOrders::Execute(int TPS)
 		ScavAutonomy(TPS);
 }
 
-bool UnitOrders::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
+bool UnitOrders::IsAutonomousOrder(Handle h, int Cmd, Handle Who, bool IncludeOwner) const
 {
 	if((h == 0) || !IsAround(h))
 		return false;
@@ -3338,7 +3453,7 @@ bool UnitOrders::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 	if(m_Hunt.Owns(h, Cmd, Who)) return true;
 	if(m_Heal.IsAutonomousOrder(h, Cmd))
 		return true;
-	if(m_OwnerCheck && m_OwnerCheck(m_Owner, h, Cmd, Who))
+	if(IncludeOwner && m_OwnerCheck && m_OwnerCheck(m_Owner, h, Cmd, Who))
 		return true;
 	for(int f = 0; f < m_NumFighters; ++f)
 	{
@@ -4911,12 +5026,13 @@ void UnitOrders::UpdateBaseNav(void)
 	}
 }
 
-// Supply depots of every race make one free pod per mission minute. The
-// saved mission turn owns this schedule, so load/join needs no new timer.
-// Two nearby pods (including paid/manual pods) cap the shared local stock.
+// Supply depots of every race make one free pod per mission minute while
+// the team has its power. A new bay supplies its bonus immediately, then
+// follows its saved sixty-second clock. Only the private free-pod alias
+// consumes the two-pod local/team limit; recycler/manual purchases are separate.
 void UnitOrders::FreeServicePods(int TPS)
 {
-	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<=0 || m_TurnCounter%(60*TPS)!=0 ||
+	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<0 || m_TurnCounter%TPS ||
 		!DoesODFExist("vrv_free_servicepod"))return;
 	size_t count=0;GetAllGameObjectHandles(count,nullptr);
 	if(!count)return;
@@ -4924,49 +5040,125 @@ void UnitOrders::FreeServicePods(int TPS)
 	if(!GetAllGameObjectHandles(count,all.data()))return;
 	all.resize(count);
 	for(const Handle h:all) {
-		char kind[64]={};if(!h || !IsAround(h))continue;
-		GetObjInfo(h,Get_GOClass,kind);
-		if(IsClass(kind,"CLASS_SERVICEPOD"))pods.push_back(h);
+		char config[64]={};if(!h || !IsAround(h))continue;
+		GetObjInfo(h,Get_CFG,config);CleanODFName(config);
+		if(!strcmp(config,"vrv_free_servicepod"))pods.push_back(h);
 	}
-	struct Bay { Matrix place; int team; };
-	std::vector<Bay> bays;
+	std::vector<vrv::armoryscouts::Site> bays;
 	for(const Handle bay:all) {
 		char kind[64]={};
-		if(!bay || !IsAround(bay) || !IsAlive2(bay) || !IsPowered(bay))continue;
+		if(!bay || !IsAround(bay) || !IsAlive2(bay))continue;
 		GetObjInfo(bay,Get_GOClass,kind);
 		if(!IsClass(kind,"CLASS_SUPPLYDEPOT"))continue;
+		// Keep an unpowered live bay's clock: toggling power must not award
+		// another construction bonus. The stock gate below suppresses output.
 		const int team=GetTeamNum(bay);if(team<=0 || team>=MAX_TEAMS)continue;
 		Matrix place;GetPosition(bay,place);
-		bays.push_back({place,team});
+		bays.push_back({bay,team,place.posit.x,place.posit.y,place.posit.z});
 	}
 	// Object enumeration/handles can differ after join. Adjacent depots share
 	// stock, so use world position/team to choose their production order.
-	std::sort(bays.begin(),bays.end(),[](const Bay& a,const Bay& b) {
-		if(a.place.posit.x!=b.place.posit.x)return a.place.posit.x<b.place.posit.x;
-		if(a.place.posit.z!=b.place.posit.z)return a.place.posit.z<b.place.posit.z;
-		if(a.place.posit.y!=b.place.posit.y)return a.place.posit.y<b.place.posit.y;
-		return a.team<b.team;
-	});
-	for(const Bay& bay:bays) {
-		Matrix place=bay.place;
-		int stock=0;
+	m_ServicePods.Step(m_TurnCounter,TPS,std::move(bays),[&](const vrv::armoryscouts::Site& bay) {
+		if(!IsPowered(bay.handle) || GetPower(bay.team)<0)return 2;
+		int stock=0,owned=0;
 		for(const Handle pod:pods)if(IsAround(pod)) {
+			if(GetTeamNum(pod)==bay.team)++owned;
 			Vector p;GetPosition(pod,p);
-			const float dx=p.x-place.posit.x,dz=p.z-place.posit.z;
+			const float dx=p.x-bay.x,dz=p.z-bay.z;
 			if(dx*dx+dz*dz<=30.f*30.f)++stock;
 		}
-		if(stock>=2)continue;
+		return (std::max)(stock,owned);
+	},[&](const vrv::armoryscouts::Site& bay) {
+		Matrix place;GetPosition(bay.handle,place);
+		int stock=0;
+		for(Handle pod:pods)if(IsAround(pod)) {
+			Vector p;GetPosition(pod,p);const float dx=p.x-bay.x,dz=p.z-bay.z;
+			if(dx*dx+dz*dz<=30.f*30.f)++stock;
+		}
 		place.posit.x+=20.f*place.front.x+(stock?3.f:-3.f)*place.right.x;
 		place.posit.z+=20.f*place.front.z+(stock?3.f:-3.f)*place.right.z;
 		place.posit.y=TerrainFindFloor(place.posit.x,place.posit.z)+0.5f;
 		const Handle pod=BuildObject("vrv_free_servicepod",bay.team,place);
 		if(pod)pods.push_back(pod);
+	},60,2);
+}
+
+void UnitOrders::FreeArmoryScouts(int TPS)
+{
+	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<0 || m_TurnCounter%TPS)return;
+	size_t count=0;GetAllGameObjectHandles(count,nullptr);if(count>65536)return;
+	std::vector<Handle> all(count);if(count && !GetAllGameObjectHandles(count,all.data()))return;
+	std::vector<vrv::armoryscouts::Site> sites;
+	std::vector<Handle> stock;
+	for(size_t i=0;i<count && i<all.size();++i) {
+		const Handle h=all[i];if(!h || !IsAround(h))continue;
+		char config[64]="",kind[64]="";GetObjInfo(h,Get_CFG,config);CleanODFName(config);
+		if(vrv::armoryscouts::IsStock(config) && !HasPilot(h))stock.push_back(h);
+		const int team=GetTeamNum(h);if(team<=0 || team>=MAX_TEAMS || !IsAlive2(h))continue;
+		GetObjInfo(h,Get_GOClass,kind);
+		if(!IsClass(kind,"CLASS_ARMORY") && h!=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_ARMORY))continue;
+		Vector pos;GetPosition(h,pos);sites.push_back({h,team,pos.x,pos.y,pos.z});
 	}
+	m_ArmoryScouts.Step(m_TurnCounter,TPS,std::move(sites),[&](const vrv::armoryscouts::Site& site){
+		int nearby=0;
+		for(Handle h:stock)if(IsAround(h) && !HasPilot(h) && GetTeamNum(h)==site.team) {
+			Vector pos;GetPosition(h,pos);const float dx=pos.x-site.x,dz=pos.z-site.z;
+			if(dx*dx+dz*dz<=vrv::armoryscouts::kRange*vrv::armoryscouts::kRange)++nearby;
+		}
+		return nearby;
+	},[&](const vrv::armoryscouts::Site& site){
+		const auto alias=vrv::armoryscouts::Alias(GetRace(site.handle));
+		if(!DoesODFExist(alias.c_str()))return;
+		// The Armory hands its free empty scout out of the front bay, the way
+		// its crates leave the building (T-910). A native Build order is not an
+		// Armory production path: the engine drops it even for the Armory's own
+		// stock items, so the craft is created empty at the bay instead.
+		Matrix bay;GetPosition(site.handle,bay);
+		bay.posit.x+=16.f*bay.front.x;
+		bay.posit.z+=16.f*bay.front.z;
+		bay.posit.y=TerrainFindFloor(bay.posit.x,bay.posit.z)+0.5f;
+		Handle scout=BuildEmptyCraftNear(site.handle,alias.c_str(),site.team,14.f,18.f);
+		if(scout) {
+			SetPosition(scout,bay);
+			stock.push_back(scout);
+			VrvLog("Armory empty scout: team %d armory %d launches scout %d %s out of the bay (free, every 300s, cap5 in80m)",site.team,site.handle,scout,alias.c_str());
+			return;
+		}
+		// A crowded bay must not swallow the five-minute bonus.
+		scout=BuildEmptyCraftNear(site.handle,alias.c_str(),site.team,25.f,50.f);
+		if(scout) {stock.push_back(scout);VrvLog("Armory empty scout: team %d armory %d bay blocked, spawned scout %d %s nearby (free, every 300s, cap5 in80m)",site.team,site.handle,scout,alias.c_str());}
+	});
+}
+
+// Automatic production uses Build(), which is a native build order and closes
+// the player's command panel. In a local game it must wait while the player is
+// composing an order in that panel instead of interrupting it. In a network
+// game the decision must stay identical on every peer, so the panel (a local
+// UI fact) never gates it.
+static bool LocalCommandPanelOpen(void)
+{
+	// Only a command menu being composed pauses production (T-929, SRC-810).
+	// A producer's or constructor's page can stay visible with the native menu
+	// mode zero, and pausing on that visibility alone kept AutoBuild and Auto
+	// Pods idle for as long as the player left the page up.
+	return !IsNetworkOn() && vrv::satrts::CommandMenuComposing();
+}
+
+// A menu that is being composed must not own automatic production for good:
+// after this many seconds the step runs anyway, so a stuck native menu mode
+// cannot leave the recycler idle for the rest of the game (T-929, SRC-810).
+// Stateless on purpose: every peer reads the same turn.
+static bool ProductionMenuWait(int Turn, int TPS)
+{
+	if(!LocalCommandPanelOpen())
+		return false;
+	const int window = 15 * ((TPS > 0) ? TPS : 1);
+	return ((Turn % window) != 0);
 }
 
 void UnitOrders::AutoPods(int TPS)
 {
-	if(LocalCommandPanelOpen()) return;
+	if(ProductionMenuWait(m_TurnCounter, TPS)) return;
 	if(m_Tail.podTeam < 0)
 	{
 		const int owner = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
@@ -5025,7 +5217,7 @@ void UnitOrders::AutoPods(int TPS)
 // The CMD_DONE that starts the pod's build, at the look after the Build.
 void UnitOrders::AutoPodDone(void)
 {
-	if(LocalCommandPanelOpen()) return;
+	if(ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
 	if((m_PodDoneTurn == 0) || (m_TurnCounter < m_PodDoneTurn))
 		return;
 	const Handle recy = (m_Tail.podTeam != 0) ? GetObjectByTeamSlot(m_Tail.podTeam, DLL_TEAM_SLOT_RECYCLER) : 0;
@@ -5145,16 +5337,6 @@ int UnitOrders::SelectedOnDone(int Team, Handle Producer, int &Selected) const
 // --------------------------------------------------------------------------
 // AutoBuild at Cap (see UnitOrders.h)
 
-// Automatic production uses Build(), which is a native build order and closes
-// the player's command panel. In a local game it must wait while the player
-// has that panel open instead of interrupting the order being composed. In a
-// network game the decision must stay identical on every peer, so the panel
-// (a local UI fact) never gates it.
-static bool LocalCommandPanelOpen(void)
-{
-	return !IsNetworkOn() && vrv::satrts::CommandPanelOpen();
-}
-
 void UnitOrders::AutoBuildOptions(bool Initial)
 {
 	if(!m_HealVars) return;
@@ -5250,7 +5432,7 @@ void UnitOrders::ShowBuildNames(void)
 // kBUILD_START_SECONDS is given up.
 void UnitOrders::AutoBuildStep(int TPS)
 {
-	if(LocalCommandPanelOpen()) return;
+	if(ProductionMenuWait(m_TurnCounter, TPS)) return;
 	const int team = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
 	const bool full = GetMaxScrap(team) > 0 && GetScrap(team) >= GetMaxScrap(team);
 	const int delay = (m_BuildDelay < 0) ? 0 : (m_BuildDelay > kBUILD_DELAY_MAX ? kBUILD_DELAY_MAX : m_BuildDelay);
@@ -5453,7 +5635,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 // The CMD_DONE that starts a queued build, at the look after the Build.
 void UnitOrders::AutoBuildDone(void)
 {
-	if(LocalCommandPanelOpen()) return;
+	if(ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
 	if((m_Build.state != BUILD_QUEUED) || (m_TurnCounter <= m_Build.stateTurn))
 		return;
 	const int team = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
@@ -5972,14 +6154,15 @@ static bool JetControl(Handle Ship)
 {
 	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
 }
-// Hover craft, morph tanks, and a player's pilot share the same Jet clock.
+// Hover craft, morph tanks, Camera Pods and a player's pilot share the Jet clock.
 static bool JetCraft(Handle Ship)
 {
 	char kind[64] = {};
 	if(!Ship)return false;
 	if(IsPerson(Ship))return IsPlayer(Ship)!=0;
 	return GetObjInfo(Ship, Get_GOClass, kind) &&
-		(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK"));
+		(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK") ||
+		 !_stricmp(kind, "CLASS_COMMVEHICLE") || !_stricmp(kind, "CLASS_COMMVEHICLEH"));
 }
 // The player's own rules, from the page's variables.
 static JetBoost::Rules LocalJetRules(void)
@@ -6117,8 +6300,10 @@ static void NativeJetInputForImage(unsigned char* object,unsigned char* image)
 // This is the craft's native per-world physics boundary, not mission Execute.
 // Use the same own-up velocity impulse as native JetPack (RVA1df2f), with a
 // component clock copied together with the craft at the native snapshot copy.
-static void NativePilotRetreatForImage(Handle pilot,unsigned char* object,unsigned char* image)
+static void NativePilotRetreatInput(unsigned char* object)
 {
+    auto* image=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    const Handle pilot=*reinterpret_cast<const Handle*>(object+0x2e0);
     if(IsPlayer(pilot) || !IsPerson(pilot))return;
     // World and turn bound the decision to one per pilot every few turns (T-820).
     int turn=vrv::physics::NativeJetTurn(image);
@@ -6127,6 +6312,7 @@ static void NativePilotRetreatForImage(Handle pilot,unsigned char* object,unsign
     static const bool everyCall=[]{char v[8]="";size_t n=0;return getenv_s(&n,v,sizeof(v),"VRV_PILOT_EVERY_CALL")==0 && v[0]=='1';}();
     if(everyCall)turn=-1;
 #endif
+    vrv::pilotretreat::Motion motion;
     vrv::pilotretreat::Control(pilot,[object](const Vector& from,const Vector& to) {
         if(!vrv::thirdperson::sceneTrace)return false;
         vrv::marker::Point origin{from.x,from.y,from.z},direction{to.x-from.x,to.y-from.y,to.z-from.z},normal{};
@@ -6137,7 +6323,55 @@ static void NativePilotRetreatForImage(Handle pilot,unsigned char* object,unsign
         float distance=length;
         const bool hit=vrv::thirdperson::Trace(origin,direction,distance,normal,object);
         return !hit || (std::isfinite(distance) && distance>=length-.02f);
-    },GetCurWorld(),turn);
+    },GetCurWorld(),turn,&motion);
+    // Turn toward the plan's enemy, then project home onto the turned axes.
+    // Never SetPosition here: it is a teleport (EnginePilotRetreat.h Face).
+    if(motion.active) {
+        const Vector enemy=GetPosition(motion.target);
+        const auto* posit=reinterpret_cast<const float*>(object+0x80);
+        if(vrv::pilotinput::Face(object,enemy.x-posit[0],enemy.z-posit[2]))
+            motion=vrv::pilotretreat::Drive(pilot,{motion.home,motion.target,motion.walk});
+    }
+    vrv::pilotinput::Apply(object,motion);
+#ifdef VRV_TEST_HOOKS
+    static Handle watched=0;static int logged=-1;
+    if(!watched)watched=pilot;
+    if(pilot==watched && turn>=0 && turn%20==0 && logged!=turn) {
+        logged=turn;const auto& scene=vrv::pilotretreat::scenes[GetCurWorld()&3];
+        const auto known=scene.plans.find(pilot);const bool has=known!=scene.plans.end();
+        VrvLog("TEST retreat input: turn %d pilot %d command %d who %d target %d scene %d plan %d/%d currentHome %d active %d steer %+.3f throttle %+.3f strafe %+.3f fire %d reason %d nativeSteer %+.3f yaw %+.3f pitch %+.3f inputPitch %+.3f nativeLook %+.3f nativeFire %d walking %d vy %+.2f",
+            turn,pilot,static_cast<int>(GetCurrentCommand(pilot)),GetCurrentWho(pilot),GetTarget(pilot),scene.turn,
+            has?known->second.home:0,has?known->second.target:0,
+            vrv::pilotretreat::Home(pilot,GetTeamNum(pilot),GetCurrentCommand(pilot)),motion.active?1:0,
+            motion.steer,motion.throttle,motion.strafe,motion.fire?1:0,static_cast<int>(vrv::pilotretreat::reason),
+            *reinterpret_cast<float*>(object+0x710),*reinterpret_cast<float*>(object+0x330),motion.pitch,
+            *reinterpret_cast<float*>(object+0x714),*reinterpret_cast<float*>(object+0x7a0),object[0x726]?1:0,motion.walk?1:0,GetVelocity(pilot).y);
+    }
+#endif
+}
+static void NativePilotRetreatFacing(unsigned char* object)
+{
+    const Handle pilot=*reinterpret_cast<const Handle*>(object+0x2e0);
+    const int turn=vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+    const auto& scene=vrv::pilotretreat::scenes[GetCurWorld()&3];
+    if(turn<scene.turn || turn-scene.turn>=vrv::pilotretreat::kEVERY_TURNS)return;
+    const auto known=scene.plans.find(pilot);
+    if(known==scene.plans.end() || !vrv::pilotretreat::Drive(pilot,known->second).active)return;
+    // Person physics may have turned the body toward its walk during Sim; the
+    // turn is put back before the draw snapshot, still without a teleport.
+    const Vector enemy=GetPosition(known->second.target);
+    const auto* posit=reinterpret_cast<const float*>(object+0x80);
+    vrv::pilotinput::Face(object,enemy.x-posit[0],enemy.z-posit[2]);
+#ifdef VRV_TEST_HOOKS
+    static int logged=-1;
+    if(turn%20==0 && logged!=turn) {
+        logged=turn;Matrix read;GetPosition(pilot,read);
+        VrvLog("TEST retreat facing: turn %d pilot %d world %d API %.3f/%.3f raw %.3f/%.3f quat %.3f/%.3f flags %#x",
+            turn,pilot,GetCurWorld(),read.front.x,read.front.z,
+            *reinterpret_cast<float*>(object+0x70),*reinterpret_cast<float*>(object+0x78),
+            *reinterpret_cast<float*>(object+0x310),*reinterpret_cast<float*>(object+0x318),*reinterpret_cast<unsigned*>(object+0xfc));
+    }
+#endif
 }
 static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* time,unsigned char* image)
 {
@@ -6151,7 +6385,14 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
         return;
     }
     const bool player=IsPlayer(ship);
-    NativePilotRetreatForImage(ship,object,image);
+    if(player&&!IsNetworkOn()&&vrv::podphysics::gravity>=0&&!IsDeployed(ship)) {
+        char cls[64]={};
+        if(GetObjInfo(ship,Get_GOClass,cls)&&vrv::podphysics::PodClass(cls)&&Readable(image+0x465ce8,sizeof(float))) {
+            const float push=vrv::podphysics::GravityImpulse(*reinterpret_cast<const float*>(image+0x465ce8),vrv::podphysics::gravity,*reinterpret_cast<const float*>(time));
+            if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
+        }
+    }
+    if(!player && vrv::aiscript::Paused(IsNetworkOn()))return;
     // IA player thrust is still owned by PlayerJets. AI uses the same native
     // per-world impulse path in both IA and MPI.
     if(player && !IsNetworkOn()) return;
@@ -6232,6 +6473,11 @@ static bool NativeJetKeyHeld()
 }
 static bool NativeJetInputReady()
 {
+    const bool retreat=vrv::pilotinput::adapter.Install(GetModuleHandleW(nullptr),NativePilotRetreatInput,NativePilotRetreatFacing);
+    static int retreatLogged=-1;
+    if(retreatLogged!=(retreat?1:0)) {
+        retreatLogged=retreat?1:0;VrvLog("Pilot retreat input: %s",retreat?"active":"unavailable (engine signature or patch conflict)");
+    }
 	const bool ok=vrv::physics::nativeJetInput.Install(GetModuleHandleW(nullptr),NativeJetInput,NativeJetKeyHeld,NativeJetPhysics,NativeJetCopy);
 	static int logged=-1;
 	if(logged!=(ok?1:0)) {
@@ -6438,15 +6684,57 @@ void UnitOrders::JetKeys(bool Open)
 	}
 }
 
+// T-917: the pocket service charge's key on VRV's Hotkeys page (UI timer,
+// also while the game is paused): its name (VrvPreferences::KeyName), and
+// after the page's Bind the next key pressed taken into it
+// (JetBoost::BindPick). Esc, or the menu closing, gives up and the old key
+// stays; Clear (`vrv.pocket.key 0`) means no key.
+void UnitOrders::PocketKey(bool Open)
+{
+	if(m_PocketBind.slot > 0)
+	{
+		// Only the page the Bind was pressed on takes the key: the Filming
+		// page's own keys are one tab away.
+		const int key = (Open && IFace_IsActive("VrvEscapeKeys") && IFace_IsActive("VrvEscapeKeys.Keys.Page0")) ?
+			JetBoost::BindPick(m_PocketBind, [](int Key) { return (JetKeyState(Key) & 0x8001) != 0; }) : -1;
+		if(key != 0)
+		{
+			m_PocketBind.slot = 0;
+			m_PocketNamed = -1;
+			if(key > 0)
+			{
+				IFace_SetInteger(VrvPreferences::options[VrvPreferences::POCKET_KEY].name, key);
+				char name[48];
+				VrvPreferences::KeyName(key, name, sizeof(name));
+				VrvLog("Pocket service: key bound to %s (%d)", name, key);
+			}
+		}
+	}
+	// A Bind in progress shows "PRESS A KEY" until it ends.
+	if(m_PocketBind.slot > 0) return;
+	const int key = IFace_GetInteger(VrvPreferences::options[VrvPreferences::POCKET_KEY].name);
+	if(key == m_PocketNamed) return;
+	char name[48];
+	VrvPreferences::KeyName(key, name, sizeof(name));
+	IFace_SetString(VrvPreferences::kPOCKET_KEY_NAME, name);
+	m_PocketNamed = key;
+}
+
 // Ctrl+, in a local game (UI timer, RefreshEscape): the test cheats
-// (kTEST_CHEATS) at once, once per press; pressed again, each switches back.
-// The engine starts every mission with the cheats off. A map loaded from
-// inside the editor leaves EditorLoad.h's marker, and the first turn of the
-// next mission in the same process puts the cheats back: the editing session
-// survives the load, not the whole game. A player who never switched the
-// cheats on has no marker, so the editor stays shut.
+// (kTEST_CHEATS) at once, once per press: all on, or all off when the editor
+// cheat is already on. A map loaded from inside the editor leaves
+// EditorLoad.h's marker, and the first turn of the next mission in the same
+// process makes sure the cheats are on: the editing session survives the
+// load, not the whole game. A player who never switched the cheats on has no
+// marker, so the editor stays shut.
+//
+// T-837: a local load keeps the cheats (only a network session clears them,
+// EngineCheats.h), so sending each command again switched a player's cheats
+// OFF at every reload. The commands now go only to cheats in the other state.
 void UnitOrders::TestCheats(void)
 {
+	const auto read = [](const char *cheat) { return vrv::cheats::State(cheat); };
+	const auto send = [](const char *cheat) { IFace_ConsoleCmd(cheat); };
 	// One-shot from the menu, but ask every tick: a mission may mark itself
 	// after the first UI tick (the preferences fixture does).
 	// Consume the editor-load marker once, before either branch: a map opened
@@ -6459,10 +6747,10 @@ void UnitOrders::TestCheats(void)
 		// A map opened from Map Creator: the cheats on in the first turn, so
 		// Ctrl+E opens the editor without Ctrl+, first. That is an editing
 		// session; the marker then carries it over its own map loads.
-		for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
+		const int sent = vrv::cheats::Set(kTEST_CHEATS, 5, true, read, send);
 		m_EditorAutoOpen = 1;
 		ShowVrvMessage("Map Creator: the editor opens by itself (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor). Save under a new name.");
-		VrvLog("Test cheats: on for a map opened from Map Creator; the editor opens by itself");
+		VrvLog("Test cheats: on for a map opened from Map Creator (%d switched, editor cheat %d); the editor opens by itself", sent, vrv::cheats::State("game.cheat bzeditor"));
 	}
 	else if(!m_CheatsRestored)
 	{
@@ -6471,18 +6759,20 @@ void UnitOrders::TestCheats(void)
 		{
 			// The editor was open when this map loaded. Its session keeps the
 			// cheats it already had, so the player does not switch them again.
-			for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
+			const int sent = vrv::cheats::Set(kTEST_CHEATS, 5, true, read, send);
 			m_EditorAutoOpen = 1;
-			ShowVrvMessage("VRV: the editor was open at the map load; test cheats restored and the editor reopens.");
-			VrvLog("Test cheats: restored after a map load from the editor; the editor reopens");
+			ShowVrvMessage("VRV: the editor was open at the map load; test cheats on and the editor reopens.");
+			VrvLog("Test cheats: on after a map load from the editor (%d switched, editor cheat %d); the editor reopens", sent, vrv::cheats::State("game.cheat bzeditor"));
 		}
 	}
 	const bool down = ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_COMMA) & 0x8000) != 0);
-	if(down && !m_CheatKeyDown)
+	if(down && !m_CheatKeyDown && !vrv::video::FreeCameraActive())
 	{
-		for(const auto *cheat : kTEST_CHEATS) IFace_ConsoleCmd(cheat);
-		ShowVrvMessage("VRV: test cheats switched (bzbody, bztnt, bzfree, bzradar, bzeditor)");
-		VrvLog("Test cheats: Ctrl+, switched bzbody, bztnt, bzfree, bzradar, bzeditor");
+		const int was = vrv::cheats::State("game.cheat bzeditor");
+		const int sent = vrv::cheats::Switch(kTEST_CHEATS, 5, "game.cheat bzeditor", read, send);
+		ShowVrvMessage(was < 0 ? "VRV: test cheats switched (bzbody, bztnt, bzfree, bzradar, bzeditor)" :
+			was ? "VRV: test cheats off (bzbody, bztnt, bzfree, bzradar, bzeditor)" : "VRV: test cheats on (bzbody, bztnt, bzfree, bzradar, bzeditor)");
+		VrvLog("Test cheats: Ctrl+, %s bzbody, bztnt, bzfree, bzradar, bzeditor (%d commands)", was < 0 ? "switched" : was ? "turned off" : "turned on", sent);
 	}
 	m_CheatKeyDown = down;
 }
@@ -6526,7 +6816,8 @@ void UnitOrders::EditorKey(void)
 	}
 	const bool front = GameWindowForeground();
 	const bool pressed = front && ((JetKeyState(kVK_CONTROL) & 0x8000) != 0) && ((JetKeyState(kVK_K) & 0x8000) != 0);
-	if(Step(m_EditorKey, pressed, [](const char *line) { IFace_ConsoleCmd(line); }) == kSENT)
+	const bool allowed = !vrv::video::FreeCameraActive();
+	if(Step(m_EditorKey, pressed, [allowed](const char *line) { if(allowed) IFace_ConsoleCmd(line); }) == kSENT && allowed)
 		VrvLog("Editor key: Ctrl+K sent mission.edit (the game opens the editor only with the bzeditor cheat on)");
 	// Ctrl+E stays the game's own key: it opens the editor only with the
 	// bzeditor cheat on, which the player sets. VRV sends nothing on it and
@@ -6696,6 +6987,327 @@ void UnitOrders::ShieldHud(void)
 		}
 		m_ShieldLit = lit;
 	}
+}
+
+// A friendly service pod (or bay) within the pocket charge bay range of a
+// craft: the engine classes CpuTactics sends craft to (ServiceTrip::Serves).
+// The whole scene is scanned, so a bay the engine added at load counts too;
+// ObjectScan's warning applies, so callers ask this now and then, not every
+// unit every turn.
+static bool AtServiceBay(Handle Craft, int Team)
+{
+	size_t count = 0;
+	GetAllGameObjectHandles(count, nullptr);
+	if((count == 0) || (count > (1u << 20)))
+		return false;
+	std::vector<Handle> handles(count);
+	size_t fetched = handles.size();
+	if(!GetAllGameObjectHandles(fetched, handles.data()) || (fetched > handles.size()))
+		return false;
+	Vector at(0, 0, 0), pod(0, 0, 0);
+	GetPosition(Craft, at);
+	for(size_t i = 0; i < fetched; ++i)
+	{
+		const Handle h = handles[i];
+		if(!h || (h == Craft) || !IsAround(h))
+			continue;
+		const int team = GetTeamNum(h);
+		if((team > 0) && (team != Team) && !IsTeamAllied(Team, team))
+			continue;
+		char cls[64] = "";
+		if(!GetObjInfo(h, Get_GOClass, cls))
+			continue;
+		bool ammo = false, repair = false;
+		if(!vrv::servicetrip::Serves(cls, ammo, repair))
+			continue;
+		GetPosition(h, pod);
+		if(DistanceXZ(at, pod) <= vrv::pocket::kBAY_RANGE)
+			return true;
+	}
+	return false;
+}
+
+// The last hit on a craft, as the damage hook recorded it (0: never hit).
+static double LastHitOf(Handle h)
+{
+	const auto &hits = vrv::combat::LastHits();
+	const auto it = hits.find(h);
+	return (it != hits.end()) ? it->second.at : 0.0;
+}
+
+// The pocket service charges (PocketService.h, T-911, owner SRC-794): every
+// craft's cooldown runs once a turn; the player stocks up only at a friendly
+// service bay with hull and ammo already whole, and Q spends a charge, which
+// repairs and reloads the craft as a service pod does. Hidden while a hit is
+// 15 s old at most, and 30 s between two uses. The ground scrap bonus's own
+// 60 s timer runs with them (ScrapRestore.h, T-916).
+void UnitOrders::PocketServicePods(int TPS)
+{
+	if(GetCurWorld() != 0)
+		return;
+	const int tps = (TPS > 0) ? TPS : 10;
+	const double dt = 1.0 / tps;
+	for(auto &entry : vrv::pocket::Charges())
+		vrv::pocket::Tick(entry.second, dt);
+	vrv::scrap::Turn(dt);
+	const Handle me = GetPlayerHandle();
+	const bool craft = (me != 0) && IsAround(me) && IsAlive2(me) && (IsCraftButNotPerson(me) || IsPerson(me));
+	if(craft)
+	{
+		auto &state = vrv::pocket::Of(me);
+		const bool hullFull = GetCurHealth(me) >= GetMaxHealth(me);
+		const bool ammoFull = (GetMaxAmmo(me) <= 0.0f) || (GetAmmo(me) >= GetMaxAmmo(me));
+		// The bay scan is heavy; a stock check once a second is enough.
+		if((state.charges < vrv::pocket::kMAX_CHARGES) && hullFull && ammoFull && ((m_TurnCounter % tps) == 0) &&
+			AtServiceBay(me, GetTeamNum(me)) && vrv::pocket::Refill(state, true, hullFull, ammoFull))
+			VrvLog("Pocket service: craft %d stocks two charges at a service bay", me);
+		// The player's own key (T-917, Q by default; 0 none): a fresh press,
+		// in the game's own window, while no text box has it.
+		const int key = MenuValue(VrvPreferences::options[VrvPreferences::POCKET_KEY].name, 0, 255);
+		const bool down = (JetKeyState(key) & 0x8000) != 0;
+		const bool fresh = down && !m_PocketKeyDown;
+		m_PocketKeyDown = down;
+		if(fresh && GameWindowForeground() && CanUseTacticalInput() && !IFace_IsActive("EditMenu") &&
+			!IFace_IsActive("StatsPanel.GameChatEdit") && !IFace_IsActive("GameChatEdit") && !IFace_IsActive("ChatEdit"))
+		{
+			const double now = GetTime();
+			if(vrv::pocket::Use(state, now, LastHitOf(me)))
+			{
+				SetCurHealth(me, GetMaxHealth(me));
+				if(GetMaxAmmo(me) > 0.0f)
+					SetCurAmmo(me, (long)GetMaxAmmo(me));
+				// T-912: the pod's own green-blue refresh, now from the pocket.
+				vrv::servicefx::Emit(me);
+				// T-914 (SRC-796): the service pod's own recording, as its
+				// pickup plays it. 11025 Hz is the shipped wave's rate.
+				StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
+				VrvLog("Pocket service: craft %d spends a charge, %d left", me, state.charges);
+			}
+			else if(state.charges <= 0)
+			{
+				// T-923 (SRC-805): an empty pocket's SCRAP indicator is the
+				// ground scrap bonus, and the owner wants Q to absorb it on the
+				// spot instead of waiting for the next ground scrap. The same
+				// tenth of what is missing comes back, on the same 60 s timer.
+				auto &scrap = vrv::scrap::Of(me);
+				const long health = vrv::scrap::HealthOf(me), maxHealth = vrv::scrap::MaxHealthOf(me);
+				const long ammo = vrv::scrap::AmmoOf(me), maxAmmo = vrv::scrap::MaxAmmoOf(me);
+				const bool missing = vrv::scrap::NeedsRestore(health, maxHealth, ammo, maxAmmo);
+				// T-933 (SRC-814): the owner's rule is to eat a scrap lying on
+				// the ground, so the craft must have one within kABSORB_RANGE.
+				// With none in reach Q does nothing at all: no bonus and no
+				// cooldown is spent. The piece is found before Take, because a
+				// refused take must not eat it either.
+				const Handle loose = vrv::scrap::NearestLoose(me);
+				if(!loose)
+					VrvLog("Scrap bonus: craft %d has no loose scrap within %.0f m", me, (double)vrv::scrap::kABSORB_RANGE);
+				else if(vrv::scrap::Take(scrap, now, LastHitOf(me), state.charges, missing))
+				{
+					// T-927 (SRC-808): the absorb spends the loose piece, so it
+					// is taken off the map instead of lying there.
+					vrv::scrap::ConsumeLoose(loose);
+					const long newHealth = vrv::scrap::Restored(health, maxHealth);
+					const long newAmmo = vrv::scrap::Restored(ammo, maxAmmo);
+					if(newHealth > health)
+						SetCurHealth(me, newHealth);
+					if(newAmmo > ammo)
+						SetCurAmmo(me, newAmmo);
+					vrv::servicefx::Emit(me);
+					StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
+					VrvLog("Scrap bonus: craft %d absorbs the scrap %d, hull %ld->%ld ammo %ld->%ld", me, loose, health, newHealth, ammo, newAmmo);
+				}
+			}
+		}
+	}
+	PocketHud();
+}
+
+// The shell's own pages (the pause menu's Options screen and the game's main
+// menu) leave StatusPanel active, so the pocket discs were drawn over the
+// page (owner screenshot, 17.11.26). The Jet, Shield and Target HUDs hide on
+// the Esc menu already; the shell needs its page roots tested too.
+static bool ShellPageOpen(void)
+{
+	static const char *const roots[] = { "VrvShellPlay", "VrvShellOrders", "VrvShellHeal", "VrvShellScreen", "VrvShellJet", "VrvShellKeys" };
+	for(const char *root : roots)
+		if(IFace_IsActive(root))
+			return true;
+	for(int page = 1; page < vrv::hudtune::kPAGES; ++page)
+	{
+		char name[32];
+		sprintf_s(name, "VrvShellPrefs%d", page);
+		if(IFace_IsActive(name))
+			return true;
+	}
+	return false;
+}
+
+// The two charges as HUD discs (vrv_pocket_hud.cfg, GaugeHudFiles): a dark
+// back always, a lit disc while that charge can be spent and a grey one while
+// it cannot (the use cooldown or a hit in the last 15 s); outside the disc
+// the next use spends, a ring fills clockwise as the blocking timer runs out
+// and is gone when it has (T-914, SRC-796; the hit block shows too, T-918;
+// only the next disc carries it, T-920; with the pocket empty no disc does,
+// T-935, so one cooldown is on screen at a time). The ground scrap bonus
+// (ScrapRestore.h, T-916, SRC-798) shares the file: only while the pocket is
+// empty, the green shard stands in the right disc and the same ring wraps
+// that disc as its own 60 s runs out, and the word SCRAP is centred under the
+// two discs (T-925, SRC-806: no third circle, no duplication). The shard and
+// the word go once it is taken, while the bonus cools down or a hit blocks
+// it. Only while the game shows its own gauge and no menu covers it.
+void UnitOrders::PocketHud(void)
+{
+	const Handle me = GetPlayerHandle();
+	const bool menu = (IFace_GetInteger("options.entered") != 0) || IFace_IsActive("EscapePlay") ||
+		IFace_IsActive("NoPauseGame") || ShellPageOpen();
+	const bool show = m_HealVars && !menu && IFace_IsActive("StatusPanel") && (me != 0) && (IsCraftButNotPerson(me) || IsPerson(me));
+	if((show ? 1 : 0) != m_PocketHud)
+	{
+		m_PocketHud = show ? 1 : 0;
+		m_PocketLit = m_PocketReady = m_PocketRing = -1;
+		m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+		if(show) IFace_Activate("|VrvPocketHud");
+		else IFace_Deactivate("|VrvPocketHud");
+	}
+	if(!show)
+		return;
+	const auto &state = vrv::pocket::Of(me);
+	const double now = GetTime();
+	const bool ready = vrv::pocket::Ready(state, now, LastHitOf(me));
+	const int ring = vrv::pocket::RingArcs(state, now, LastHitOf(me), vrv::hud::kPOCKET_RING_SEGMENTS);
+	// T-920 (SRC-802): the next use spends the highest carried charge, so
+	// the ring sits on that disc alone; both discs still grey while blocked.
+	// T-935 (SRC-816): with both charges spent the pocket carries no ring at
+	// all — the scrap indicator's own ring is the one cooldown left, and the
+	// first-disc ring T-931 added showed it twice at once, as the owner saw.
+	const int nextDisc = vrv::pocket::RingDisc(state.charges);
+	if((state.charges != m_PocketLit) || ((ready ? 1 : 0) != m_PocketReady) || (ring != m_PocketRing))
+	{
+		m_PocketLit = state.charges;
+		m_PocketReady = ready ? 1 : 0;
+		m_PocketRing = ring;
+		for(int i = 1; i <= vrv::pocket::kMAX_CHARGES; ++i)
+		{
+			char name[48];
+			const bool carried = i <= state.charges;
+			sprintf_s(name, "|VrvPocketHud.Full%d", i);
+			if(carried && ready) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvPocketHud.Dim%d", i);
+			if(carried && !ready) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			for(int k = 0; k < vrv::hud::kPOCKET_RING_SEGMENTS; ++k)
+			{
+				sprintf_s(name, "|VrvPocketHud.Ring%d_%d", i, k + 1);
+				if((i == nextDisc) && (k < ring)) IFace_Activate(name);
+				else IFace_Deactivate(name);
+			}
+		}
+	}
+	auto &scrap = vrv::scrap::Of(me);
+	const double lastHit = LastHitOf(me);
+	const bool scrapMissing = vrv::scrap::MissingOf(me);
+	const bool scrapReady = vrv::scrap::Ready(scrap, now, lastHit, state.charges, scrapMissing);
+	// T-926 (SRC-807): a hit blocks the bonus for 15 s, and the owner could not
+	// see that cooldown. The scrap ring shows the block as the pocket ring
+	// does, and the block keeps the indicator up while something is missing.
+	const bool scrapHit = vrv::scrap::HitBlocked(now, lastHit);
+	const int scrapRing = vrv::scrap::RingArcs(scrap, now, lastHit, vrv::hud::kPOCKET_RING_SEGMENTS);
+	// T-931 (SRC-812/813): the owner wants the waiting time on screen, but
+	// no digits, so the ring alone carries it and the word stays SCRAP. The
+	// indicator stays up for the whole block, and the ring is always drawn.
+	const bool scrapShown = (state.charges <= 0) && (scrapReady || (scrap.cooldown > 0.0) || (scrapHit && scrapMissing));
+	if(((scrapShown ? 1 : 0) != m_ScrapShown) || ((scrapReady ? 1 : 0) != m_ScrapReady) ||
+		(scrapRing != m_ScrapRing))
+	{
+		m_ScrapShown = scrapShown ? 1 : 0;
+		m_ScrapReady = scrapReady ? 1 : 0;
+		m_ScrapRing = scrapRing;
+		for(int k = 0; k < vrv::hud::kPOCKET_RING_SEGMENTS; ++k)
+		{
+			char name[48];
+			sprintf_s(name, "|VrvPocketHud.ScrapRing%d", k + 1);
+			if(scrapShown && (k < scrapRing)) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		if(scrapShown && scrapReady) IFace_Activate("|VrvPocketHud.ScrapShard");
+		else IFace_Deactivate("|VrvPocketHud.ScrapShard");
+		if(scrapShown) IFace_Activate("|VrvPocketHud.ScrapLabel");
+		else IFace_Deactivate("|VrvPocketHud.ScrapLabel");
+	}
+}
+
+// The player's pocket charges in a save (T-914, SRC-796; HNTW, kTAIL_TAG32):
+// the count, then each craft's handle, carried charges and the cooldown left
+// in milliseconds. The handles are the save's; LoadTail keeps the pool as it
+// read it in vrv::pocket::Pending() and PostLoadTail converts it once the
+// engine knows the new handles.
+bool UnitOrders::TransferPocket(bool Loading)
+{
+	if(Loading)
+	{
+		m_PocketTailLoaded = false;
+		vrv::pocket::Pending().clear();
+		int count = 0;
+		if(!Read(&count, 1) || (count < 0) || (count > vrv::pocket::kMAX_SAVED))
+			return false;
+		for(int i = 0; i < count; ++i)
+		{
+			vrv::pocket::SavedCharge record;
+			if(!Read(&record.handle, 1) || !Read(&record.charges, 1) || !Read(&record.cooldown, 1))
+				return false;
+			// Nothing outside the rules reaches the pool, so a corrupt block
+			// cannot hand a craft more charges or a longer cooldown.
+			if(!record.handle || (record.charges < 0) || (record.charges > vrv::pocket::kMAX_CHARGES) ||
+				(record.cooldown < 0) || (record.cooldown > 3600000))
+				return false;
+			vrv::pocket::Pending().push_back(record);
+		}
+		m_PocketTailLoaded = true;
+		return true;
+	}
+	int count = 0;
+	for(const auto &entry : vrv::pocket::Charges())
+		if(entry.first)
+			++count;
+	if(count > vrv::pocket::kMAX_SAVED)
+		return false;
+	if(!Write(&count, 1))
+		return false;
+	for(const auto &entry : vrv::pocket::Charges())
+	{
+		if(!entry.first)
+			continue;
+		int handle = entry.first, charges = entry.second.charges;
+		int cooldown = (int)(entry.second.cooldown * 1000.0 + 0.5);
+		if((charges < 0) || (charges > vrv::pocket::kMAX_CHARGES) || (cooldown < 0) || (cooldown > 3600000))
+			return false;
+		if(!Write(&handle, 1) || !Write(&charges, 1) || !Write(&cooldown, 1))
+			return false;
+	}
+	return true;
+}
+
+// The saved pool takes the engine's current handles. A craft the save named
+// and this session does not rebuild starts whole on first use; nothing else
+// keeps a stale handle.
+void UnitOrders::ConvertPocket(void)
+{
+	if(!m_PocketTailLoaded)
+		return;
+	m_PocketTailLoaded = false;
+	vrv::pocket::Charges().clear();
+	for(const auto &record : vrv::pocket::Pending())
+	{
+		int handle = record.handle;
+		ConvertHandles(&handle, 1);
+		if(!handle)
+			continue;
+		vrv::pocket::State &state = vrv::pocket::Of(handle);
+		state.charges = record.charges;
+		state.cooldown = record.cooldown / 1000.0;
+	}
+	vrv::pocket::Pending().clear();
 }
 
 // The target's bars along its camera view (TargetHud.h, the file the
@@ -7004,6 +7616,16 @@ void UnitOrders::UpdateHunter(int f, int TPS)
 		// Lateral line-of-fire unblocking while attacking.
 		if(m_HuntFlankUntil[f] != 0)
 		{
+			if(command != CMD_NONE && command != CMD_GO &&
+				(command != CMD_ATTACK || GetCurrentWho(h) != m_HuntTarget[f]))
+			{
+				// A new explicit order supersedes the pending autonomous flank.
+				m_HuntFlankUntil[f] = 0;
+				m_HuntTarget[f] = 0;
+				m_HuntDriven[f] = 0;
+				m_Tail.huntOn[f] = 0;
+				return;
+			}
 			if(m_TurnCounter < m_HuntFlankUntil[f])
 				return;
 			m_HuntFlankUntil[f] = 0;
@@ -7013,8 +7635,12 @@ void UnitOrders::UpdateHunter(int f, int TPS)
 				return;
 			}
 		}
-		else if(command == CMD_ATTACK)
+		else if(command == CMD_ATTACK && m_HuntDriven[f] && m_HuntTarget[f] == GetCurrentWho(h))
 		{
+			// Only a Hunt leg owned by VRV may replace Attack with a flank.
+			// The shared terrain/spacing proxy can keep rejecting a gun tower's
+			// lane; running it on a direct player Attack caused endless 2 s Go To
+			// interruptions instead of letting the native attack process fight.
 			const Handle who = GetCurrentWho(h);
 			Vector flankPos;
 			if((who != 0) && m_Defense.UnblockLineOfFire(h, who, flankPos))
@@ -7262,7 +7888,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG29;
+	int tag = kTAIL_TAG32;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -7301,6 +7927,9 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && Write(&m_CapFullTurn,1);
 	ret = ret && TransferAiJets(false);
 	ret = ret && TransferDoubleStats(false);
+	ret = ret && TransferArmoryScouts(false);
+	ret = ret && m_ServicePods.TransferState(false,[](int* data,int count){return Write(data,count);});
+	ret = ret && TransferPocket(false);
 	return ret;
 }
 
@@ -7473,16 +8102,24 @@ bool UnitOrders::LoadTail(bool missionSave)
 	memset(&m_Build, 0, sizeof(m_Build));
 	m_Heal.Init();
 	m_TailLoaded = false;
+	m_PocketTailLoaded = false;
 	m_ApcTailFollows = false;
 	m_OptionsPrimed = false;
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	// HNTW is HNTV with each craft's pocket service charges last.
+	const bool hasPocket=tag==kTAIL_TAG32;
+	if(hasPocket)tag=kTAIL_TAG31;
+	const bool hasServicePods=tag==kTAIL_TAG31;
+	if(hasServicePods)tag=kTAIL_TAG30;
+	const bool hasArmoryScouts=tag==kTAIL_TAG30;
+	if(hasArmoryScouts)tag=kTAIL_TAG29;
 	const bool hasDoubleStats=tag==kTAIL_TAG29;
 	if(hasDoubleStats) tag=kTAIL_TAG28;
 	const bool hasAiJets=tag==kTAIL_TAG28;
@@ -7625,6 +8262,9 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasAiJets && !TransferAiJets(true)) return false;
 	if(hasDoubleStats) { if(!TransferDoubleStats(true)) return false; }
 	else { m_HpPercent = m_AmmoPercent = 100; }
+	if(hasArmoryScouts && !TransferArmoryScouts(true))return false;
+	if(hasServicePods && !m_ServicePods.TransferState(true,[](int* data,int count){return Read(data,count);}))return false;
+	if(hasPocket && !TransferPocket(true))return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -7660,12 +8300,15 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	bool ret = m_Defense.PostLoadTail(missionSave);
 	ret = m_Heal.PostLoadTail(missionSave) && ret;
 	static auto convertOne = [](int h) -> int {
-		if(h <= 0) return 0;
+		if(!h) return 0;
 		Handle tmp = static_cast<Handle>(h);
 		ConvertHandles(&tmp, 1);
 		return static_cast<int>(tmp);
 	};
 	m_Waypoints.ConvertHandles(convertOne);
+	m_ArmoryScouts.ConvertHandles(convertOne);
+	m_ServicePods.ConvertHandles(convertOne);
+	ConvertPocket();
 	if(GetCurWorld() == 0) vrv::satrts::Groups().ConvertHandles(convertOne);
 	return ret;
 }
@@ -7952,6 +8595,29 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 		while(PopOrderRequest(req))
 		{
 			if(req.unitCount <= 0) continue;
+			{
+				// Each order the player gives in Satellite, with the craft it
+				// went to and what they were doing (T-837). 64 lines a mission.
+				static int logged = 0;
+				if(m_TurnCounter < 2 * TPS) logged = 0;
+				if(GetCurWorld() == 0 && logged < 64)
+				{
+					++logged;
+					std::string craft;
+					for(int i = 0; i < req.unitCount && i < 10; ++i)
+					{
+						char odf[64] = "?", item[96];
+						if(!IsAround(req.units[i]) || !GetObjInfo(req.units[i], Get_CFG, odf)) strcpy_s(odf, "?");
+						sprintf_s(item, " %s %d cmd %d;", odf, req.units[i], IsAround(req.units[i]) ? GetCurrentCommand(req.units[i]) : -1);
+						craft += item;
+					}
+					char aim[64] = "-";
+					if(req.targetHandle > 0 && IsAround(req.targetHandle) && !GetObjInfo(req.targetHandle, Get_CFG, aim)) strcpy_s(aim, "?");
+					VrvLog("Satellite order: request %d kind %d at turn %d, %d craft:%s target %s team %d, at %.0f %.0f",
+						static_cast<int>(req.kind), static_cast<int>(req.wpKind), m_TurnCounter, req.unitCount, craft.c_str(), aim,
+						req.targetHandle > 0 && IsAround(req.targetHandle) ? GetTeamNum(req.targetHandle) : -1, req.pos.x, req.pos.z);
+				}
+			}
 			WaypointPlanner::NetPacket pkt{};
 			pkt.team = localTeam;
 			pkt.kind = req.wpKind;
@@ -8034,12 +8700,34 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 				{
 					q.scannedForEnemy = true;
 					const Handle enemy = GetNearestEnemy(unitH, true, false, 180.0f);
-					if(enemy && IsAlive2(enemy) && GetTeamNum(enemy) != q.team &&
+					// Only craft and buildings: a team's spawn point, pod or nav is
+					// "alive" with a team too, and a fight with it never ends (T-839).
+					if(enemy && IsAlive2(enemy) && (IsCraftOrPerson(enemy) || IsBuilding(enemy)) && GetTeamNum(enemy) != q.team &&
 						!IsTeamAllied(q.team, GetTeamNum(enemy)) && IsVisibleTo(enemy, q.team)) q.nearbyEnemy = enemy;
 				}
 				q.arrivalRadius = WaypointPlanner::kDefaultArrivalRadius;
 				return q;
 			}, dispatches, 64);
+
+		// Why an order ended before its goal, in VRV.log (T-837: Q worked on
+		// one craft and did nothing on another). At most 64 lines a mission.
+		{
+			static int logged = 0;
+			if(m_TurnCounter < 2 * TPS) logged = 0;
+			WaypointPlanner::Drop drops[WaypointPlanner::kMaxDrops];
+			const int nDrops = m_Waypoints.TakeDrops(drops, WaypointPlanner::kMaxDrops);
+			for(int i = 0; i < nDrops && GetCurWorld() == 0 && logged < 64; ++i, ++logged)
+			{
+				const WaypointPlanner::Drop &d = drops[i];
+				char odf[64] = "?";
+				if(!IsAround(d.unit) || !GetObjInfo(d.unit, Get_CFG, odf)) strcpy_s(odf, "?");
+				const char *why = d.reason == WaypointPlanner::DROP_NATIVE ? "another order took it" :
+					d.reason == WaypointPlanner::DROP_IDLE ? "it stayed idle after the order was sent 3 times" :
+					d.reason == WaypointPlanner::DROP_STALL ? "no progress for 6 s" : "it left the order (hopped in, changed team or is static)";
+				VrvLog("Satellite order: %s %d dropped at turn %d, %s (command %d, sent %d, role %d)",
+					odf, d.unit, m_TurnCounter, why, d.command, d.expected, static_cast<int>(d.role));
+			}
+		}
 
 		for(int i = 0; i < nDisp; ++i)
 		{
@@ -8157,4 +8845,9 @@ bool UnitOrders::TransferWaypoints(bool Loading)
 			return false;
 	}
 	return true;
+}
+
+bool UnitOrders::TransferArmoryScouts(bool Loading)
+{
+	return m_ArmoryScouts.TransferState(Loading,[Loading](int* data,int count){return Loading?Read(data,count):Write(data,count);});
 }

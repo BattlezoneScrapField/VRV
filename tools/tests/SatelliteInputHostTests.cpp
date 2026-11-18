@@ -153,7 +153,7 @@ static void Reset(unsigned char *image,int profile=PROFILE_WASD){
     At<int>(kRvaPointedHandle)=0;At<unsigned char>(kRvaTerrainHitValid)=1;At<Vec3>(kRvaTerrainHitPos)={70,0,90};
     At<unsigned char>(kRvaCmdLClick)=At<unsigned char>(kRvaCmdRClick)=0;
     At<void*>(0xa8ee2dc)=uiRoot;
-    for(DWORD rva:{0xa8987cU,0xa89214U,0xa88b4cU})UiRef(rva,nullptr);
+    for(DWORD rva:{0xa8987cU,0xa89214U,0xa88b4cU,0xa891bcU})UiRef(rva,nullptr);
     std::memset(user,0,sizeof(user));*reinterpret_cast<int*>(user+0x70)=0; // in game: 0 over open terrain (T-616)
     *reinterpret_cast<float**>(user+0x7c)=ground;At<unsigned char*>(kRvaCurUser)=user;
     clockData[0xa8/4]=1.0f/60;At<float*>(kRvaSimClockPtr)=clockData;
@@ -180,6 +180,27 @@ int main(){
     Check(native_ui_fixture::ReadMouseOver(image)==uiRoot,"actual native getter can report the desktop root");
     UiRef(0xa8987c,nullptr);
     Check(native_ui_fixture::ReadMouseOver(image)==nullptr,"actual native getter reports no hovered UI control");
+    // T-937: the stock Satellite Nav Name box is a real ICEdit with the key
+    // focus while menuMode stays 0. Its typing must stay a text key: D goes
+    // into the field, not into the craft command bytes or the Satellite camera,
+    // and the tactical hotkeys do not fire from inside the field.
+    Reset(image);
+    *reinterpret_cast<unsigned*>(uiControl)=reinterpret_cast<unsigned>(image)+0x41b788;
+    UiRef(0xa891bc,uiControl);
+    Check(CaptureContext(image).textInputActive,"a focused native ICEdit is text input with the command menu closed");
+    Check(ResolveInputOwner(CaptureContext(image))==OWNER_TEXT_INPUT,"Nav Name typing outranks the Satellite camera owner");
+    keys={'D'};SetVehicleBytes(1);Frame();
+    Check(VehicleBytesEqual(0),"D typed in Nav Name cannot reach the craft command bytes");
+    Check(Near(At<Vec3>(kRvaFocusTarget).x,0),"D typed in Nav Name does not pan the Satellite camera");
+    keys={'G'};Frame();keys.clear();Frame();
+    Check(Host().reqCount==0,"G typed in Nav Name makes no tactical order");
+    *reinterpret_cast<unsigned*>(uiControl)=reinterpret_cast<unsigned>(image)+0x41b000;
+    Check(!CaptureContext(image).textInputActive,"a focused control that is not the native edit leaves the keys to VRV");
+    *reinterpret_cast<unsigned*>(uiControl)=reinterpret_cast<unsigned>(image)+0x41b788;
+    UiRef(0xa891bc,uiControl,false);
+    Check(!CaptureContext(image).textInputActive,"an expired key focus generation is not text input");
+    UiRef(0xa891bc,nullptr);
+    Check(!CaptureContext(image).textInputActive,"no focused control is not text input");
     for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
         Reset(image,profile);keys={'W'};SetVehicleBytes(1);Frame();
         Check(profile==PROFILE_CLASSIC?VehicleBytesEqual(1):VehicleBytesEqual(0),"actual WASD gate follows profile and protects the craft in both modern profiles");

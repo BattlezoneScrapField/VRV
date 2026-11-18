@@ -3,6 +3,9 @@
 #include "BaseLayout.h"
 #include "VrvLog.h"
 #include "TacticsGoto.h"
+#include "ServiceTrip.h"
+#include "PocketService.h"
+#include "CombatEvents.h"
 
 #include <AiCmds.h>
 
@@ -41,10 +44,12 @@ static const int kRIG_ESCORTS = 2;
 // A unit is "ours" while its Go To is within this of the group's goal.
 static const float kGOAL_SLACK = 40.0f;
 // A craft under this hull or this much ammo leaves its operation for a
-// service/ammo pod or the team's bay, then comes back to the AIP idle.
+// service/ammo pod (else home), then comes back to the AIP idle.
 static const float kSERVICE_HEALTH = 0.30f;
 static const float kSERVICE_AMMO = 0.10f;
 static const float kSERVICE_RANGE = 2000.0f;
+// With no pod to go to, a craft further than this from its base goes home.
+static const float kSERVICE_HOME = 150.0f;
 // Service and ammo pods this close to the base count as its own; the
 // recycler keeps at most this many standing by it.
 static const float kPOD_NEAR_BASE = 400.0f;
@@ -57,12 +62,12 @@ static const CpuTactics::Profile kProfiles[CpuTactics::NUM_BRAINS] = {
 	// Medium: flank raids, a patrol, an ambush, towers at its pools.
 	{ 12, 180, 1, 2, 3, 150, 1, 2, 1, 2, 3, 300, 3, 180, 1, 0.30f, true, true, true, true, false, false, false },
 	// Hard: earlier and more of everything, lures, forward towers, posture.
-	{ 8, 90, 2, 2, 4, 75, 2, 2, 2, 2, 3, 150, 6, 150, 1, 0.40f, true, true, true, true, true, true, true },
+	{ 6, 75, 3, 2, 5, 60, 2, 2, 2, 2, 3, 120, 8, 150, 1, 0.40f, true, true, true, true, true, true, true },
 };
 
 // The share of a team's combat craft its operations may hold at once, by
 // brain: the rest stay with the AIP for its own assaults.
-static const float kHELD_SHARE[CpuTactics::NUM_BRAINS] = { 0.5f, 0.5f, 0.6f };
+static const float kHELD_SHARE[CpuTactics::NUM_BRAINS] = { 0.5f, 0.5f, 0.7f };
 
 // Why a team builds no tower now (logged once each time it changes).
 enum { WAIT_NONE = 0, WAIT_RIG, WAIT_ITEM, WAIT_SITE, NUM_WAITS };
@@ -275,9 +280,11 @@ void CpuTactics::Scan(void)
 		char cfg[64] = "";
 		const CachedODFInfo *info = (GetObjInfo(h, Get_CFG, cfg) && cfg[0]) ? GetCachedODFInfo(cfg) : NULL;
 		T.odf = (info && info->exists) ? info->name : NULL;
+		bool podAmmo = false, podRepair = false;
 		if(IsClass(cls, "CLASS_DEPOSIT"))
 			T.kind = K_POOL;
-		else if(T.team <= 0)
+		// A neutral pod on the map serves anyone (T-846).
+		else if((T.team <= 0) && !vrv::servicetrip::Serves(cls, podAmmo, podRepair))
 			continue;
 		else if(IsClass(cls, "CLASS_EXTRACTOR"))
 		{
@@ -305,7 +312,10 @@ void CpuTactics::Scan(void)
 			T.value = 6;
 			T.mobile = true;
 		}
-		else if(IsClass(cls, "CLASS_SERVICEPOD") || IsClass(cls, "CLASS_AMMOPOD"))
+		// The engine's pod classes (ScriptUtils.h). The old names matched
+		// nothing: HomePods saw 0 pods by the base and the recycler built one
+		// a minute without end (T-839, gram 12.11.2026: 8 builds, all at 0).
+		else if(IsClass(cls, "CLASS_POWERUP_SERVICE") || IsClass(cls, "CLASS_POWERUP_REPAIR") || IsClass(cls, "CLASS_POWERUP_RELOAD"))
 			T.kind = K_POD;
 		else if(IsClass(cls, "CLASS_TURRET"))
 			T.kind = K_TOWER;
@@ -529,7 +539,10 @@ bool CpuTactics::FreeUnit(const Thing &T, int Team) const
 	if((m_FreeCheck != NULL) && !m_FreeCheck(m_FreeOwner, T.h))
 		return false;
 	const int command = GetCurrentCommand(T.h);
-	return IsIdle(T.h) || (command == CMD_NONE);
+	// The engine plan can park a craft on a look-at for good (T-943):
+	// IsIdle() is false under any command, so such a craft would belong to
+	// neither layer. A look is no duty the tactics must not break.
+	return IsIdle(T.h) || (command == CMD_NONE) || (command == CMD_LOOK_AT);
 }
 
 // Free craft of Team for an operation of Type, best first: fast light craft
@@ -628,8 +641,10 @@ Handle CpuTactics::PickRaidTarget(int Team, const TeamView &V, const Vector &Fro
 		else
 		{
 			const int defence = DefenceAt(Team, T.pos, 220.0f);
-			if((V.posture < 0) && (defence > 0))
-				continue; // on the back foot: only what nobody guards
+			// Hard may still take a single guard on the back foot; lower brains
+			// only go where nobody stands.
+			if((V.posture < 0) && (defence > (P.lure ? 1 : 0)))
+				continue;
 			if(defence >= P.raidSize)
 				continue; // more guards than a raid can take on: the AIP's assault
 			int claims = 0;
@@ -637,7 +652,10 @@ Handle CpuTactics::PickRaidTarget(int Team, const TeamView &V, const Vector &Fro
 				if((m_Ops[o].type == OP_RAID) && (m_Ops[o].team == Team) && (m_Ops[o].target == T.h))
 					++claims;
 			const float travel = Near ? distance : (V.hasHome ? DistanceXZ(V.home, T.pos) : distance);
-			score = (float)T.value * 100.0f - travel * 0.08f - (float)defence * 120.0f - (float)claims * 300.0f;
+			// Hard presses the advantage: a guarded target is worth the trip
+			// when the team is ahead, and claims still steer the second raid.
+			const float defenceWeight = P.lure ? ((V.posture > 0) ? 80.0f : 120.0f) : 120.0f;
+			score = (float)T.value * 100.0f - travel * 0.08f - (float)defence * defenceWeight - (float)claims * 300.0f;
 		}
 		if(score > bestScore)
 		{
@@ -705,6 +723,10 @@ void CpuTactics::Think(int Team, const TeamView &V)
 		return;
 	if((V.posture < 0) && StartAmbush(Team, V))
 		return;
+	// Ahead on Hard: keep the pressure on. A raid that can start comes first,
+	// else the usual turn between raids, patrols and ambushes.
+	if(P.lure && (V.posture > 0) && StartRaid(Team, V))
+		return;
 	// Raid, patrol and ambush take turns at being considered first, so the
 	// few free craft early on do not always end up in the same job.
 	const int first = m_Round[Team];
@@ -752,13 +774,15 @@ bool CpuTactics::StartRaid(int Team, const TeamView &V)
 	dx = (d > 1.0f) ? dx / d : V.dir.x;
 	dz = (d > 1.0f) ? dz / d : V.dir.z;
 	const Vector side(-dz, 0.0f, dx);
+	// The two flank approaches. Hard sends the raid in as two prongs, one on
+	// each side, so the target is hit from two directions instead of one line.
+	const Vector left(at.x - dx * 200.0f + side.x * 240.0f, 0.0f, at.z - dz * 200.0f + side.z * 240.0f);
+	const Vector right(at.x - dx * 200.0f - side.x * 240.0f, 0.0f, at.z - dz * 200.0f - side.z * 240.0f);
 	// The flank with fewer enemies; a tie by the synced random draw.
 	int s = 1;
 	if(P.flank)
 	{
-		const Vector a(at.x - dx * 200.0f + side.x * 240.0f, 0.0f, at.z - dz * 200.0f + side.z * 240.0f);
-		const Vector b(at.x - dx * 200.0f - side.x * 240.0f, 0.0f, at.z - dz * 200.0f - side.z * 240.0f);
-		const int na = HostileCombatNear(Team, a, 260.0f), nb = HostileCombatNear(Team, b, 260.0f);
+		const int na = HostileCombatNear(Team, left, 260.0f), nb = HostileCombatNear(Team, right, 260.0f);
 		s = (na < nb) ? 1 : ((nb < na) ? -1 : ((GetRandomFloat(1.0f) < 0.5f) ? 1 : -1));
 	}
 	Vector flank(at.x - dx * 140.0f, at.y, at.z - dz * 140.0f);
@@ -782,6 +806,20 @@ bool CpuTactics::StartRaid(int Team, const TeamView &V)
 	O->flank[1] = flank.z;
 	O->rally[0] = rally.x;
 	O->rally[1] = rally.z;
+	// Hard: two prongs on opposite flanks, three craft or more. The patrol
+	// waypoint array carries them (numPoints is otherwise unused by raids).
+	if(P.lure && (size >= 3))
+	{
+		Vector a, b;
+		if(GroundFor(left, a, 30.0f) && GroundFor(right, b, 30.0f) && (DistanceXZ(a, b) > 120.0f))
+		{
+			O->numPoints = 2;
+			O->points[0] = a.x;
+			O->points[1] = a.z;
+			O->points[2] = b.x;
+			O->points[3] = b.z;
+		}
+	}
 	for(int k = 0; k < size; ++k)
 		O->units[O->numUnits++] = units[k];
 	SetStage(*O, P.flank ? ST_GATHER : ST_MOVE);
@@ -793,8 +831,9 @@ bool CpuTactics::StartRaid(int Team, const TeamView &V)
 	m_NextRaid[Team] = m_Turn + cooldown * m_TPS;
 	char odf[64] = "";
 	GetObjInfo(target, Get_CFG, odf);
-	VrvLog("Tactics: team %d raid, %d craft on %s %d at (%.0f, %.0f) %s", Team, size, odf, target, at.x, at.z,
-		P.flank ? ((s > 0) ? "round the left flank" : "round the right flank") : "straight in");
+	VrvLog("Tactics: team %d raid, %d craft on %s %d at (%.0f, %.0f) %s%s", Team, size, odf, target, at.x, at.z,
+		P.flank ? ((s > 0) ? "round the left flank" : "round the right flank") : "straight in",
+		(O->numPoints == 2) ? " in two prongs" : "");
 	return true;
 }
 
@@ -807,7 +846,11 @@ bool CpuTactics::StartPatrol(int Team, const TeamView &V)
 	const int size = (P.patrolSize < MAX_OP_UNITS) ? P.patrolSize : MAX_OP_UNITS;
 	if(Candidates(Team, V, OP_PATROL, units, size + P.homeKeep) < size + P.homeKeep)
 		return false;
-	if(Held(Team) + size > (int)(kHELD_SHARE[m_Brain] * (float)V.ownCombat))
+	// Leave the trap its craft: once an ambush is due, a patrol stops short of
+	// the share so the ambush can still start when its time comes.
+	const int trap = ((P.ambushMax > 0) && (m_Turn >= P.ambushStart * m_TPS) && V.hasEnemy &&
+		(CountOps(Team, OP_AMBUSH) < P.ambushMax)) ? P.ambushMin : 0;
+	if(Held(Team) + size + trap > (int)(kHELD_SHARE[m_Brain] * (float)V.ownCombat))
 		return false;
 	// Waypoints: an attacked pool first, then the pools nearest the enemy,
 	// then a point in front of the base.
@@ -899,7 +942,8 @@ bool CpuTactics::StartAmbush(int Team, const TeamView &V)
 		return false;
 	Vector site(0.0f, 0.0f, 0.0f);
 	bool haveSite = false;
-	const float lateral = (existing % 2) ? -75.0f : 75.0f;
+	// Hard sets wider traps, so the group catches the column, not one scout.
+	const float lateral = ((existing % 2) ? -1.0f : 1.0f) * (P.lure ? 130.0f : 75.0f);
 	// On the enemy's way in, still on our half of the map.
 	{
 		const float fraction = (existing == 0) ? 0.42f : 0.30f;
@@ -1401,7 +1445,7 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 	// own, shot at lately or with enemy craft close by waits until it is safer
 	// there (seen in play: a constructor sent alone to a pool in the middle of
 	// the map, killed at once).
-	Vector anchors[8];
+	Vector anchors[10];
 	int numAnchors = 0;
 	{
 		Handle used[8] = {};
@@ -1440,18 +1484,54 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			anchors[numAnchors++] = Pos(best);
 		}
 	}
-	if(P.forwardTowers && V.hasEnemy && (numAnchors < 8))
+	if(P.forwardTowers && V.hasEnemy)
 	{
-		const float reach = (0.45f * V.enemyDistance < 520.0f) ? 0.45f * V.enemyDistance : 520.0f;
+		// Pools first, then the front: on Hard further out and to one flank,
+		// so the towers press the attack instead of ringing the base.
+		Vector forward[3];
+		int numForward = 0;
+		const float reach45 = (0.45f * V.enemyDistance < 520.0f) ? 0.45f * V.enemyDistance : 520.0f;
+		const float reach65 = (0.65f * V.enemyDistance < 700.0f) ? 0.65f * V.enemyDistance : 700.0f;
+		const float reach40 = (0.40f * V.enemyDistance < 460.0f) ? 0.40f * V.enemyDistance : 460.0f;
 		Vector f;
-		if(GroundFor(Vector(V.home.x + V.dir.x * reach, 0.0f, V.home.z + V.dir.z * reach), f, 60.0f) &&
-			(DistanceXZ(f, V.enemyHome) > 400.0f) && (DefenceAt(Team, f, 260.0f) == 0))
+		if(GroundFor(Vector(V.home.x + V.dir.x * reach45, 0.0f, V.home.z + V.dir.z * reach45), f, 60.0f))
+			forward[numForward++] = f;
+		if(P.lure && GroundFor(Vector(V.home.x + V.dir.x * reach65, 0.0f, V.home.z + V.dir.z * reach65), f, 60.0f))
+			forward[numForward++] = f;
+		if(P.lure)
 		{
-			bool guarded = false;
-			for(int k = 0; (k < m_NumThings) && !guarded; ++k)
-				guarded = (m_Things[k].team == Team) && (m_Things[k].kind == K_TOWER) && (DistanceXZ(m_Things[k].pos, f) < 160.0f);
-			if(!guarded)
-				anchors[numAnchors++] = f;
+			const Vector a(V.home.x + V.dir.x * reach40 + V.side.x * 260.0f, 0.0f,
+				V.home.z + V.dir.z * reach40 + V.side.z * 260.0f);
+			const Vector b(V.home.x + V.dir.x * reach40 - V.side.x * 260.0f, 0.0f,
+				V.home.z + V.dir.z * reach40 - V.side.z * 260.0f);
+			const int na = HostileCombatNear(Team, a, 240.0f), nb = HostileCombatNear(Team, b, 240.0f);
+			const int s = (na < nb) ? 1 : ((nb < na) ? -1 : ((GetRandomFloat(1.0f) < 0.5f) ? 1 : -1));
+			if(GroundFor((s > 0) ? a : b, f, 60.0f))
+				forward[numForward++] = f;
+		}
+		// Insert after the first pool: the front grows before the rear pools,
+		// while the pool nearest home keeps its first place.
+		int insert = (numAnchors > 0) ? 1 : 0;
+		for(int k = 0; (k < numForward) && (numAnchors < 10); ++k)
+		{
+			const Vector spot = forward[k];
+			if((DistanceXZ(spot, V.enemyHome) <= 400.0f) || (DefenceAt(Team, spot, 260.0f) != 0))
+				continue;
+			bool near = false;
+			for(int a = 0; (a < numAnchors) && !near; ++a)
+				near = DistanceXZ(spot, anchors[a]) < 180.0f;
+			if(near)
+				continue;
+			for(int t = 0; (t < m_NumThings) && !near; ++t)
+				near = (m_Things[t].team == Team) && (m_Things[t].kind == K_TOWER) &&
+					(DistanceXZ(m_Things[t].pos, spot) < 160.0f);
+			if(near)
+				continue;
+			for(int m = numAnchors; m > insert; --m)
+				anchors[m] = anchors[m - 1];
+			anchors[insert] = spot;
+			++numAnchors;
+			++insert;
 		}
 	}
 	// The towers the constructor can build, the dearest first on Hard, else
@@ -1608,7 +1688,17 @@ bool CpuTactics::Ours(const Op &O, Handle h) const
 	case CMD_STOP:
 		return true;
 	case CMD_GO:
-		return DistanceXZ(GetCurrentCommandWhere(h), Vector(O.goal[0], 0.0f, O.goal[1])) < kGOAL_SLACK;
+	{
+		const Vector where = GetCurrentCommandWhere(h);
+		if(DistanceXZ(where, Vector(O.goal[0], 0.0f, O.goal[1])) < kGOAL_SLACK)
+			return true;
+		// A Hard raid's second prong drives to its own point, not O.goal.
+		if((O.type == OP_RAID) && (O.numPoints == 2))
+			for(int k = 0; k < 2; ++k)
+				if(DistanceXZ(where, Vector(O.points[2 * k], 0.0f, O.points[2 * k + 1])) < kGOAL_SLACK)
+					return true;
+		return false;
+	}
 	case CMD_ATTACK:
 	{
 		const Handle who = GetCurrentWho(h);
@@ -1678,6 +1768,28 @@ void CpuTactics::GoAll(Op &O, const Vector &Where)
 	}
 }
 
+void CpuTactics::GoHalves(Op &O, const Vector &A, const Vector &B)
+{
+	// O.goal keeps the first prong for anything that still looks at it; the
+	// two real goals are O.points[0..1] and O.points[2..3].
+	O.goal[0] = A.x;
+	O.goal[1] = A.z;
+	for(int k = 0; k < O.numUnits; ++k)
+	{
+		const Vector &Where = ((k % 2) == 0) ? A : B;
+		const int j = k / 2;
+		const float off = (float)((j % 3) - 1) * 12.0f;
+		const Vector spot = Ground(Where.x + off, Where.z + (float)((j / 3) % 2) * 12.0f);
+		const Handle h = O.units[k];
+		const int command = GetCurrentCommand(h);
+		const vrv::tactics::GoStep step = vrv::tactics::NextGo(command == CMD_GO,
+			(command == CMD_GO) ? DistanceXZ(GetCurrentCommandWhere(h), spot) : 0.0f, command == CMD_NONE, command == CMD_STOP,
+			DistanceXZ(Pos(h), spot));
+		if(step == vrv::tactics::GO_SEND)
+			Goto(h, spot, kTACTICS_PRIORITY);
+	}
+}
+
 void CpuTactics::AttackAll(Op &O, Handle Target)
 {
 	O.target = Target;
@@ -1706,17 +1818,14 @@ void CpuTactics::Release(Op &O, const char *Why)
 		Refund(O, O.bank);
 		VrvLog("Tactics: team %d gets back %d scrap it had put aside", O.team, saved - O.bank);
 	}
+	Handle taken[MAX_OP_UNITS];
+	int numTaken = 0;
 	for(int k = 0; k < O.numUnits; ++k)
 	{
 		const Handle h = O.units[k];
 		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != O.team) || IsPlayer(h))
 			continue;
-		const bool service = ServiceNear(O.team, Pos(h), kSERVICE_RANGE);
-		if(service && (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO))
-			SetCommand(h, CMD_GET_RELOAD, 0);
-		else if(service && (GetHealth(h) < 0.5f))
-			SetCommand(h, CMD_GET_REPAIR, 0);
-		else
+		if((!NeedsService(h) && (GetHealth(h) >= 0.5f)) || !SendForService(O.team, h, taken, numTaken))
 			Stop(h, 0);
 	}
 	if((O.rig != 0) && IsAround(O.rig) && (GetTeamNum(O.rig) == O.team) && !IsPlayer(O.rig))
@@ -1730,8 +1839,7 @@ void CpuTactics::Release(Op &O, const char *Why)
 }
 
 // A craft that is hurt or dry of ammo must not be ordered into the next
-// fight: it leaves the operation for a pod or the service bay. The engine's
-// CMD_GET_REPAIR/RELOAD (who 0) finds the nearest service to it.
+// fight: it leaves the operation for a pod, else for home.
 bool CpuTactics::NeedsService(Handle h) const
 {
 	if((h == 0) || !IsAround(h))
@@ -1741,40 +1849,136 @@ bool CpuTactics::NeedsService(Handle h) const
 	return (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO);
 }
 
-bool CpuTactics::ServiceNear(int Team, const Vector &Where, float Range) const
+// The team's (an ally's, a neutral) pod that serves the craft's need, nearest
+// first and a pod Taken by another craft of this round last; 0: none.
+Handle CpuTactics::ServicePod(int Team, const Vector &Where, bool Hurt, const Handle *Taken, int NumTaken) const
+{
+	std::vector<vrv::servicetrip::Pod> pods;
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.kind != K_POD) || !IsAround(T.h))
+			continue;
+		if((T.team > 0) && (T.team != Team) && !IsTeamAllied(Team, T.team))
+			continue;
+		char cls[64] = "";
+		GetObjInfo(T.h, Get_GOClass, cls);
+		vrv::servicetrip::Pod p;
+		p.h = T.h;
+		p.x = T.pos.x;
+		p.z = T.pos.z;
+		if(vrv::servicetrip::Serves(cls, p.ammo, p.repair))
+			pods.push_back(p);
+	}
+	const int k = vrv::servicetrip::Choose(pods.data(), (int)pods.size(), Where.x, Where.z, Hurt, kSERVICE_RANGE, Taken, NumTaken);
+	return (k >= 0) ? (Handle)pods[k].h : 0;
+}
+
+// T-846: the craft drives to a pod that serves it (a Go To the pod, as the
+// player's Defend trips that came back whole), else home. Never CMD_GET_RELOAD
+// or CMD_GET_REPAIR with who 0: the engine left those craft standing and
+// turning on the spot for minutes. False: no pod, and it is home already.
+bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken)
+{
+	const bool hurt = GetHealth(h) < 0.5f;
+	const float ammo = (GetMaxAmmo(h) > 0.0f) ? GetAmmo(h) : 1.0f;
+	const Vector at = Pos(h);
+	const Handle pod = ServicePod(Team, at, hurt, Taken, NumTaken);
+	if(pod != 0)
+	{
+		const Vector to = Pos(pod);
+		Goto(h, to, kTACTICS_PRIORITY);
+		if(NumTaken < MAX_OP_UNITS)
+			Taken[NumTaken++] = pod;
+		VrvLog("Tactics: team %d unit %d leaves for %s at pod %d, %.0f m off (hp %.0f%%, ammo %.0f%%)", Team, h,
+			hurt ? "repair" : "ammo", pod, DistanceXZ(at, to), 100.0f * GetHealth(h), 100.0f * ammo);
+		return true;
+	}
+	const TeamView &V = m_View[Team];
+	if(!V.hasHome || (DistanceXZ(at, V.home) <= kSERVICE_HOME))
+		return false;
+	const Vector home = SafeGroundNear(V.home.x, V.home.z, 45.0f);
+	Goto(h, home, kTACTICS_PRIORITY);
+	VrvLog("Tactics: team %d unit %d goes home for %s, no pod serves it (hp %.0f%%, ammo %.0f%%)", Team, h,
+		hurt ? "repair" : "ammo", 100.0f * GetHealth(h), 100.0f * ammo);
+	return true;
+}
+
+// T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
+// spends a pocket service charge instead of driving off, as long as it has
+// one and was not hit in the last 15 s. The charge repairs and reloads it in
+// place. True: serviced, the operation keeps it.
+bool CpuTactics::AiPocketService(int Team, Handle h)
+{
+	if((h == 0) || !IsAround(h) || !NeedsService(h))
+		return false;
+	const auto &hits = vrv::combat::LastHits();
+	const auto hit = hits.find(h);
+	const double lastHit = (hit != hits.end()) ? hit->second.at : 0.0;
+	auto &state = vrv::pocket::Of(h);
+	if(!vrv::pocket::Use(state, GetTime(), lastHit))
+		return false;
+	SetCurHealth(h, GetMaxHealth(h));
+	if(GetMaxAmmo(h) > 0.0f)
+		SetCurAmmo(h, (long)GetMaxAmmo(h));
+	VrvLog("Tactics: team %d unit %d spends a pocket service charge in the field (%d left)", Team, h, state.charges);
+	return true;
+}
+
+// T-911: an AI craft serviced at a bay with hull and ammo whole stocks both
+// charges back; the once-a-second Execute pass runs this with the snapshot.
+void CpuTactics::PocketStock(void)
 {
 	for(int i = 0; i < m_NumThings; ++i)
 	{
 		const Thing &T = m_Things[i];
-		if((T.kind != K_POD) || (T.team <= 0) || !IsAround(T.h))
+		if((T.kind != K_COMBAT) || !T.mobile || (T.team <= 0) || !IsAround(T.h) || IsPlayer(T.h))
 			continue;
-		if((T.team != Team) && !IsTeamAllied(Team, T.team))
+		auto &state = vrv::pocket::Of(T.h);
+		if(state.charges >= vrv::pocket::kMAX_CHARGES)
 			continue;
-		if(DistanceXZ(T.pos, Where) < Range)
-			return true;
+		const bool hullFull = GetHealth(T.h) >= 1.0f;
+		const float maxAmmo = GetMaxAmmo(T.h);
+		const bool ammoFull = (maxAmmo <= 0.0f) || (GetAmmo(T.h) >= maxAmmo);
+		if(!hullFull || !ammoFull)
+			continue;
+		bool atBay = false;
+		for(int k = 0; (k < m_NumThings) && !atBay; ++k)
+		{
+			const Thing &P = m_Things[k];
+			if((P.kind != K_POD) || !IsAround(P.h))
+				continue;
+			const int team = GetTeamNum(P.h);
+			if((team > 0) && (team != T.team) && !IsTeamAllied(T.team, team))
+				continue;
+			char cls[64] = "";
+			GetObjInfo(P.h, Get_GOClass, cls);
+			bool ammo = false, repair = false;
+			if(!vrv::servicetrip::Serves(cls, ammo, repair))
+				continue;
+			atBay = DistanceXZ(P.pos, T.pos) <= vrv::pocket::kBAY_RANGE;
+		}
+		if(atBay && vrv::pocket::Refill(state, true, hullFull, ammoFull))
+			VrvLog("Tactics: team %d unit %d stocks two pocket charges at a bay", T.team, T.h);
 	}
-	for(int t = 1; t < MAX_TEAMS; ++t)
-	{
-		if((t != Team) && !IsTeamAllied(Team, t))
-			continue;
-		if(GetObjectByTeamSlot(t, DLL_TEAM_SLOT_SERVICE) != 0)
-			return true;
-	}
-	return false;
 }
 
 int CpuTactics::ServiceUnits(Op &O)
 {
 	int kept = 0;
+	Handle taken[MAX_OP_UNITS];
+	int numTaken = 0;
 	for(int k = 0; k < O.numUnits; ++k)
 	{
 		const Handle h = O.units[k];
-		if(NeedsService(h) && ServiceNear(O.team, Pos(h), kSERVICE_RANGE))
+		if(NeedsService(h))
 		{
-			const bool ammo = (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kSERVICE_AMMO);
-			SetCommand(h, ammo ? CMD_GET_RELOAD : CMD_GET_REPAIR, kTACTICS_PRIORITY);
-			VrvLog("Tactics: team %d unit %d leaves for %s (hp %.0f%%, ammo %.0f%%)", O.team, h,
-				ammo ? "ammo" : "repair", 100.0f * GetHealth(h), 100.0f * ((GetMaxAmmo(h) > 0.0f) ? GetAmmo(h) : 1.0f));
+			// T-911: a pocket charge brings it back in place, so it stays in
+			// the operation; a craft hit in the last 15 s still drives off.
+			if(AiPocketService(O.team, h))
+				O.units[kept++] = h;
+			else if(!SendForService(O.team, h, taken, numTaken))
+				Stop(h, 0);
 			continue;
 		}
 		O.units[kept++] = h;
@@ -1902,6 +2106,10 @@ void CpuTactics::UpdateRaid(Op &O, const TeamView &V)
 				SetStage(O, ST_RETREAT);
 				return;
 			}
+			// The old prongs belonged to the old target: go straight at the new one.
+			O.numPoints = 0;
+			O.flank[0] = 0.0f;
+			O.flank[1] = 0.0f;
 		}
 		// Met on the way: answer the attackers (Medium and Hard).
 		const Handle intercept = P.outnumbered ? NearestHostile(O.team, center, 120.0f, true) : 0;
@@ -1911,9 +2119,30 @@ void CpuTactics::UpdateRaid(Op &O, const TeamView &V)
 			SetStage(O, ST_STRIKE);
 			return;
 		}
-		const Vector goal = P.flank ? Vector(O.flank[0], 0.0f, O.flank[1]) : Pos(O.target);
-		GoAll(O, P.flank ? Ground(goal.x, goal.z) : goal);
-		const bool arrived = P.flank ? (DistanceXZ(center, goal) < 90.0f) : (DistanceXZ(center, goal) < 200.0f);
+		const bool twoProngs = P.lure && (O.numPoints == 2);
+		const bool haveFlank = P.flank && ((O.flank[0] != 0.0f) || (O.flank[1] != 0.0f));
+		const Vector goal = haveFlank ? Vector(O.flank[0], 0.0f, O.flank[1]) : Pos(O.target);
+		bool arrived = false;
+		if(twoProngs)
+		{
+			// Two prongs on opposite flanks, each half of the raid to its own.
+			const Vector a(O.points[0], 0.0f, O.points[1]);
+			const Vector b(O.points[2], 0.0f, O.points[3]);
+			GoHalves(O, Ground(a.x, a.z), Ground(b.x, b.z));
+			int there = 0;
+			for(int k = 0; k < O.numUnits; ++k)
+			{
+				const Vector &prong = ((k % 2) == 0) ? a : b;
+				if(DistanceXZ(Pos(O.units[k]), prong) < 90.0f)
+					++there;
+			}
+			arrived = (there * 4 >= O.numUnits * 3);
+		}
+		else
+		{
+			GoAll(O, haveFlank ? Ground(goal.x, goal.z) : goal);
+			arrived = haveFlank ? (DistanceXZ(center, goal) < 90.0f) : (DistanceXZ(center, goal) < 200.0f);
+		}
 		if(arrived || (inStage > 120 * m_TPS))
 		{
 			AttackAll(O, O.target);
@@ -2054,7 +2283,9 @@ void CpuTactics::UpdateAmbush(Op &O, const TeamView &V)
 		return;
 	case ST_HOLD:
 	{
-		const Handle prey = NearestHostile(O.team, site, 190.0f, false);
+		// Hard springs the trap wider: a column is caught at 240 m, not one scout.
+		const float spring = ProfileOf(m_Brain).lure ? 240.0f : 190.0f;
+		const Handle prey = NearestHostile(O.team, site, spring, false);
 		if(prey != 0)
 		{
 			VrvLog("Tactics: team %d ambush at (%.0f, %.0f) springs on %d", O.team, site.x, site.z, prey);
@@ -2317,6 +2548,7 @@ void CpuTactics::Execute(int Turn, int TPS)
 	if(!any)
 		return;
 	Scan();
+	PocketStock();
 	for(int t = 1; t < MAX_TEAMS; ++t)
 		if(m_TeamOn[t])
 		{

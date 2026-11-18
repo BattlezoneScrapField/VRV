@@ -242,6 +242,11 @@ struct Viewport {int left=0,top=0,right=0,bottom=0;};
 // All geometry is in physical pixels. cfgScale is the native loader's scale,
 // removed only when emitting CFG coordinates; SetPosition already uses pixels.
 struct Layout {int x=0,y=0,width=0,rowHeight=0,icon=0,nameWidth=0,killerWidth=0,victimWidth=0,limitWidth=0,glyph=7;float scale=1,cfgScale=1;bool valid=false;};
+// One native configuration carries every fitted width (T-639): two glyphs of
+// slack, widened only when the configured width would exceed 32 grid entries.
+inline int FitWidthStep(const Layout&l){
+    return (std::max)(2*l.glyph,(l.limitWidth+30)/31);
+}
 inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserved={},int killerChars=0,int victimChars=0){Layout out;if(vp.right<=vp.left||vp.bottom<=vp.top||!std::isfinite(hudScale)||hudScale<=0)return out;
     const int perRow=(vp.bottom-vp.top)/static_cast<int>(s[Rows]);
     out.cfgScale=hudScale;out.glyph=static_cast<int>(std::ceil((s[Font]<1?7:s[Font]<2?8:10)*hudScale));
@@ -259,12 +264,19 @@ inline Layout Place(const Settings&s,Viewport vp,float hudScale,Viewport reserve
     const int maximumCharacters=static_cast<int>(s[NameLength]);
     int k=maximumCharacters,v=maximumCharacters;
     if(s.On(AutoFit)&&killerChars>0&&victimChars>0){
-        // Four-character buckets bound the runtime CFG cache to8x8 sizes.
-        k=(std::min)(maximumCharacters,((std::clamp(killerChars,1,maximumCharacters)+3)/4)*4);
-        v=(std::min)(maximumCharacters,((std::clamp(victimChars,1,maximumCharacters)+3)/4)*4);
+        // Exact names: the SMALL and MEDIUM faces are proportional, so every
+        // character reserved above the drawn text is dead black in the row
+        // (T-919). The native CFG stays bounded by the fitted width grid.
+        k=(std::clamp)(killerChars,1,maximumCharacters);
+        v=(std::clamp)(victimChars,1,maximumCharacters);
     }
     const int wanted=(k+v)*out.glyph+out.icon*3+padding;
-    out.width=s.On(AutoFit)?(std::min)(wanted,out.limitWidth):out.limitWidth;
+    if(s.On(AutoFit)){
+        // A name shorter than the readable floor keeps the floor, so its
+        // columns still exist.
+        const int fitted=(std::max)(minimum,(std::min)(wanted,out.limitWidth)),step=FitWidthStep(out);
+        out.width=(std::min)(out.limitWidth,((fitted+step-1)/step)*step);
+    } else out.width=out.limitWidth;
     // The icon follows the widest row, not the fitted one: every auto-fit
     // width shares one native configuration (T-639).
     out.icon=(std::min)(out.icon,(std::max)(8,out.limitWidth/8));

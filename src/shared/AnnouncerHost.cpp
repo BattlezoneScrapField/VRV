@@ -6,6 +6,8 @@
 #include <set>
 #include "AnnouncerHost.h"
 #include "HitmarkerHost.h"
+#include "PocketService.h"
+#include "ScrapRestore.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
@@ -351,6 +353,8 @@ void Begin() {
     });
 #endif
     combat::Reset();
+    vrv::pocket::Reset();
+    vrv::scrap::Reset();
     State &s=S();EvidenceReset();s.life.clear();s.started=true;s.traceBudget=200;s.made=s.open=false;
     const auto profile=vrv::profile::Folder();if(profile.empty()){s.started=false;return;}s.folder=fs::path(profile)/L"Announcer";
     s.status="Announcer OFF. General > Master enables counting and sound.";
@@ -363,10 +367,10 @@ void Begin() {
 }
 void Release(){if(GetCurWorld()!=0)return;if(combat::BailHook()==&ObserveBail)combat::BailHook()=nullptr;
     if(!S().started)return;Stop();Hide();S()=State();}
-void ResetSession(){if(GetCurWorld()==0){combat::Reset();EvidenceReset();S().life.clear();S().reported.clear();}}
-void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);S().reported.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);RememberSource(h);}}}
+void ResetSession(){if(GetCurWorld()==0){combat::Reset();vrv::pocket::Reset();vrv::scrap::Reset();EvidenceReset();S().life.clear();S().reported.clear();}}
+void ObjectAdded(int h){if(GetCurWorld()==0){combat::Forget(h,true);vrv::pocket::Forget(h);vrv::scrap::Forget(h);S().reported.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);if(S().config.enabled || combat::Listening()){S().life.erase(h);Lifetime(h);RememberSource(h);}}}
 void PublishUnreported(int);
-void ObjectRemoved(int h){if(GetCurWorld()==0){PublishUnreported(h);combat::Forget(h);S().life.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);}}
+void ObjectRemoved(int h){if(GetCurWorld()==0){PublishUnreported(h);combat::Forget(h);vrv::pocket::Forget(h);vrv::scrap::Forget(h);S().life.erase(h);S().sourceCredits.erase(h);S().pendingSources.erase(h);}}
 void PlayerAdded(unsigned long id,int team){
     if(GetCurWorld()!=0 || team<1 || team>=16 || id==0xffffffffUL)return;
     uint64_t epoch=0;

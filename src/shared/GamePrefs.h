@@ -40,6 +40,7 @@
 #include <vector>
 #include "Hitmarker.h"
 #include "HudTuner.h"
+#include "RadarDensity.h"
 #include "NativeUiText.h"
 #include "SatelliteViewSettings.h"
 #include "CrosshairColour.h"
@@ -48,6 +49,7 @@
 #include "UiStyle.h"
 #include "ThirdPersonView.h"
 #include "CombatVisuals.h"
+#include "VideoEditingUi.h"
 
 namespace vrv { namespace gameprefs {
 
@@ -66,7 +68,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -89,11 +91,36 @@ static const Set kSETS[SET_COUNT] = {
 	{ 4, { "Game", "Top", "45deg", "Own" }, { 0, 1, 2, 3 } },
 	{ 7, { "Std", "Grey", "BZ1", "Gold", "Red", "Cyan", "Ice" }, { 0, 1, 2, 3, 4, 5, 6 } },
 	{ 3, { "Off", "Hue", "Colorize" }, { 0, 1, 2 } },
-	{ 3, { "Sparse", "Std", "Dense" }, { 0, 1, 2 } },
+	{ 2, { "-", "+" }, { -1, 1 } },
 	{ 3, { "Mine", "Team", "Visible" }, { 0, 1, 2 } },
 	{ 4, { "Rise", "Arc", "Scatter", "Pop" }, { 0, 1, 2, 3 } },
 	{ 5, { "Classic", "Warm", "Ice", "Gold", "Own" }, { 0, 1, 2, 3, 4 } },
+	{ 5, { "Mult", "Alpha", "Add", "Screen", "Overlay" }, { 0, 1, 2, 3, 4 } },
+	// T-842: a picker that goes round (Weapon, Decal, Its blend).
+	{ 2, { "<", ">" }, { -1, 1 } },
+	// T-864: the avionics warning line: bearing as clock text or as an arrow.
+	{ 3, { "Off", "Clock", "Arrow" }, { 0, 1, 2 } },
+	// The four races, in the game's order (PlayRoll.h's letters i f e c).
+	{ 4, { "ISDF", "Scion", "Hadean", "Cerberi" }, { 0, 1, 2, 3 } },
 };
+
+// ---- Per-race HUD colours (the Races page) ---------------------------------
+//
+// The game makes its HUD once, as a mission starts, before the DLL runs, so a
+// race's palette has to be in the profile's Runtime\Colours before that
+// mission loads: VRV writes the palette of the player's race (race.last, set at
+// each mission's start) and the panel's edits go to the race picked there.
+static const int kRACE_COUNT = 4;
+static const char *const kRACE_NAMES[kRACE_COUNT] = { "ISDF", "Scion", "Hadean", "Cerberi" };
+static const char kRACE_LETTERS[kRACE_COUNT] = { 'i', 'f', 'e', 'c' };
+static inline int RaceOfLetter(int letter) {
+	const char lower = static_cast<char>(letter >= 'A' && letter <= 'Z' ? letter - 'A' + 'a' : letter);
+	for(int r = 0; r < kRACE_COUNT; ++r) if(kRACE_LETTERS[r] == lower) return r;
+	return -1;
+}
+// The palette of one race a field at a time (LookOf reads them through them).
+static const char *const kRACE_FIELDS[7] = { "mode", "hue", "saturation", "brightness", "red", "green", "blue" };
+static const char *const kCOLOUR_FIELD_KEYS[7] = { "colour.mode", "colour.hue", "colour.saturation", "colour.brightness", "colour.red", "colour.green", "colour.blue" };
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
 // and kSTART), page, column (0 left, 1 right) and row there, its buttons,
@@ -229,6 +256,23 @@ static const Line kLINES[] = {
 	{ "Buildings", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kBUILDING], kSWITCH, kHIT, 5, 1, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Extractors", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kEXTRACTOR], kSWITCH, kHIT, 5, 1, 7, SET_SWITCH, 0, 1, 1 },
 	{ "Other targets", vrv::hitmarker::kTARGET_KEYS[vrv::hitmarker::kOTHER], kSWITCH, kHIT, 5, 1, 8, SET_SWITCH, 0, 1, 1 },
+	// T-812: VRV Tactical Avionics (Avionics.h, AvionicsHost.cpp), local presentation, off by default.
+	{ "Avionics (exp)", "avionics.on", kSWITCH, kLIVE, 5, 0, 8, SET_SWITCH, 0, 1, 0 },
+	{ "APD panel", "avionics.apd", kSWITCH, kLIVE, 5, 0, 9, SET_SWITCH, 0, 1, 1 },
+	{ "RWR tracking", "avionics.rwr", kSWITCH, kLIVE, 5, 0, 10, SET_SWITCH, 0, 1, 1 },
+	{ "Warn banner", "avionics.banner", kCHOICE, kLIVE, 5, 0, 11, SET_AVX_BANNER, 0, 2, 2 },
+	{ "Warn tone", "avionics.audio", kSWITCH, kLIVE, 5, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Tone volume %", "avionics.volume", kNUMBER, kLIVE, 5, 1, 9, SET_PERCENT, 0, 100, 70 },
+	{ "APD shift X", "avionics.apdx", kNUMBER, kLIVE, 5, 1, 10, SET_PERCENT, -800, 800, 0 },
+	{ "APD shift Y", "avionics.apdy", kNUMBER, kLIVE, 5, 1, 11, SET_PERCENT, -800, 800, 0 },
+	{ "Banner shift Y", "avionics.warny", kNUMBER, kLIVE, 5, 1, 12, SET_PERCENT, -800, 800, 0 },
+	// T-834: the missile warning, the experimental CMS and the local failure
+	// test; rows 13-14 take the band the three editor buttons leave (moved to
+	// y 280), and the menu's notes/footer shift down like the Damage page's.
+	{ "Missile warning", "avionics.mws", kSWITCH, kLIVE, 5, 0, 13, SET_SWITCH, 0, 1, 1 },
+	{ "Countermeasures", "avionics.cms", kSWITCH, kLIVE, 5, 0, 14, SET_SWITCH, 0, 1, 0 },
+	{ "CMS charges", "avionics.cmscharges", kNUMBER, kLIVE, 5, 1, 13, SET_PERCENT, 0, 6, 3 },
+	{ "Failure test", "avionics.testfail", kNUMBER, kLIVE, 5, 1, 14, SET_PERCENT, 0, 5, 0 },
     // Incoming damage: the victim's view, independent of outgoing hitmarks.
     { "Indicators", "damage.icons", kSWITCH, kDAMAGE, 7, 0, 0, SET_SWITCH, 0, 1, 1 },
     { "Size %", "damage.size", kNUMBER, kDAMAGE, 7, 0, 1, SET_PERCENT, 25, 300, 100 },
@@ -262,13 +306,15 @@ static const Line kLINES[] = {
 	{ "Hue", "radar.lines.hue", kNUMBER, kRADAR, 8, 0, 2, SET_HUE, 0, 359, 0 },
 	{ "Saturation %", "radar.lines.sat", kNUMBER, kRADAR, 8, 0, 3, SET_PERCENT, 0, 100, 100 },
 	{ "Light %", "radar.lines.light", kNUMBER, kRADAR, 8, 0, 4, SET_PERCENT, 0, 100, 100 },
-	{ "Grid density", "radar.grid.density", kCHOICE, kRADAR_GRID, 8, 0, 5, SET_RADAR_DENSITY, 0, 2, 1 },
+	{ "Grid density %", "radar.grid.density", kNUMBER, kRADAR_GRID, 8, 0, 5, SET_RADAR_DENSITY, 25, 400, 100 },
 	{ "Airborne line", "radar.air.line", kSWITCH, kRADAR_GRID, 8, 0, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Preset", "radar.sprite.style", kCHOICE, kRADAR, 8, 1, 0, SET_RADAR_STYLE, 0, 6, 0 },
 	{ "Mode", "radar.sprite.mode", kCHOICE, kRADAR, 8, 1, 1, SET_RADAR_MODE, 0, 2, 0 },
 	{ "Hue", "radar.sprite.hue", kNUMBER, kRADAR, 8, 1, 2, SET_HUE, 0, 359, 0 },
 	{ "Saturation %", "radar.sprite.sat", kNUMBER, kRADAR, 8, 1, 3, SET_PERCENT, 0, 100, 100 },
 	{ "Light %", "radar.sprite.light", kNUMBER, kRADAR, 8, 1, 4, SET_PERCENT, 0, 100, 100 },
+	{ "Map stick %", "radar.map.stick", kNUMBER, kRADAR_GRID, 8, 1, 5, SET_PERCENT, 0, 100, 15 },
+	{ "Stick = radar", "radar.map.reach", kSWITCH, kRADAR_GRID, 8, 1, 6, SET_SWITCH, 0, 1, 0 },
 	{ "Bulletholes", "holes.on", kSWITCH, kLIVE, 10, 0, 0, SET_SWITCH, 0, 1, 1 },
 	{ "Lifetime s", "holes.life", kNUMBER, kLIVE, 10, 0, 1, SET_RANGE, 1, 3600, 600 },
 	{ "Fade seconds", "holes.fade", kNUMBER, kLIVE, 10, 0, 2, SET_RANGE, 0, 3600, 600 },
@@ -277,11 +323,34 @@ static const Line kLINES[] = {
 	{ "Opacity %", "holes.alpha", kNUMBER, kLIVE, 10, 0, 5, SET_PERCENT, 0, 100, 80 },
 	{ "Stored limit", "holes.limit", kNUMBER, kLIVE, 10, 0, 6, SET_RANGE, 1024, 1048576, 262144 },
 	{ "Draw limit", "holes.draw", kNUMBER, kLIVE, 10, 0, 7, SET_RANGE, 64, 65536, 4096 },
+	{ "Surface tint %", "holes.adapt", kNUMBER, kLIVE, 10, 0, 8, SET_PERCENT, 0, 100, 100 },
 	{ "Impact chips", "chips.on", kSWITCH, kLIVE, 10, 1, 0, SET_SWITCH, 0, 1, 1 },
-	{ "Life 0.1s", "chips.life", kNUMBER, kLIVE, 10, 1, 1, SET_PERCENT, 5, 200, 40 },
+	{ "Life 0.1s", "chips.life", kNUMBER, kLIVE, 10, 1, 1, SET_PERCENT, 5, 60, 40 },
 	{ "Size %", "chips.size", kNUMBER, kLIVE, 10, 1, 2, SET_PERCENT, 25, 500, 150 },
 	{ "Density %", "chips.density", kNUMBER, kLIVE, 10, 1, 3, SET_PERCENT, 0, 400, 100 },
 	{ "Particle limit", "chips.limit", kNUMBER, kLIVE, 10, 1, 4, SET_RANGE, 128, 65536, 8192 },
+	{ "Metal holes", "holes.metal", kSWITCH, kLIVE, 10, 1, 5, SET_SWITCH, 0, 1, 1 },
+	{ "Metal blend", "holes.metalblend", kCHOICE, kLIVE, 10, 1, 6, SET_METAL_BLEND, 0, 4, 0 },
+	{ "Scorch marks", "holes.scorch", kSWITCH, kLIVE, 10, 1, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Scorch size %", "holes.scorchsize", kNUMBER, kLIVE, 10, 1, 8, SET_PERCENT, 25, 400, 100 },
+	{ "Pilot blood", "holes.blood", kSWITCH, kLIVE, 10, 0, 9, SET_SWITCH, 0, 1, 1 },
+	// T-842: one weapon category's one decal kind (DecalProfiles.h). Weapon and
+	// Decal pick it; the lines under them show and change it. Not in the main
+	// menu's Prefs pages (their variables are made from this table): in play only.
+	{ "Weapon", "decal.edit.weapon", kNUMBER, kLIVE, 10, 0, 10, SET_DECAL_STEP, 0, 8, 0 },
+	{ "Decal", "decal.edit.kind", kNUMBER, kLIVE, 10, 0, 11, SET_DECAL_STEP, 0, 4, 0 },
+	{ "Its decal", "decal.edit.on", kSWITCH, kLIVE, 10, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Its size %", "decal.edit.size", kNUMBER, kLIVE, 10, 0, 13, SET_PERCENT, 10, 800, 100 },
+	{ "Its opacity %", "decal.edit.alpha", kNUMBER, kLIVE, 10, 0, 14, SET_PERCENT, 0, 100, 80 },
+	{ "Its life s", "decal.edit.life", kNUMBER, kLIVE, 10, 1, 14, SET_RANGE, 1, 3600, 600 },
+	{ "Its fade s", "decal.edit.fade", kNUMBER, kLIVE, 10, 1, 15, SET_RANGE, 0, 3600, 600 },
+	{ "Its range m", "decal.edit.range", kNUMBER, kLIVE, 10, 1, 16, SET_RANGE, 25, 2000, 600 },
+	{ "Its tint %", "decal.edit.tint", kNUMBER, kLIVE, 10, 1, 17, SET_PERCENT, 0, 100, 100 },
+	{ "Its blend", "decal.edit.blend", kNUMBER, kLIVE, 10, 1, 18, SET_DECAL_STEP, -1, 4, -1 },
+	// T-859: the shipbits (EngineChunkBounce.h) read at the mission's start
+	// (ChunkBounceProfile.h); a networked game keeps the fixed bounce.
+	{ "Debris bounce %", "chunk.bounce", kNUMBER, kLIVE, 10, 1, 9, SET_PERCENT, 5, 100, 55 },
+	{ "Debris bounces", "chunk.bounces", kNUMBER, kLIVE, 10, 1, 10, SET_PERCENT, 0, 8, 0 },
 	{ "Hit numbers", "numbers.on", kSWITCH, kLIVE, 11, 0, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Damage", "numbers.damage", kSWITCH, kLIVE, 11, 0, 1, SET_SWITCH, 0, 1, 1 },
 	{ "Healing", "numbers.heal", kSWITCH, kLIVE, 11, 0, 2, SET_SWITCH, 0, 1, 1 },
@@ -295,6 +364,7 @@ static const Line kLINES[] = {
 	{ "Opacity %", "numbers.alpha", kNUMBER, kLIVE, 11, 0, 10, SET_PERCENT, 0, 100, 100 },
 	{ "Fade % life", "numbers.fade", kNUMBER, kLIVE, 11, 0, 11, SET_PERCENT, 5, 100, 45 },
 	{ "Dark outline", "numbers.outline", kSWITCH, kLIVE, 11, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Stack hits", "numbers.stack", kSWITCH, kLIVE, 11, 1, 9, SET_SWITCH, 0, 1, 0 },
 	{ "Rise cm", "numbers.rise", kNUMBER, kLIVE, 11, 1, 0, SET_RANGE, 0, 1500, 200 },
 	{ "Spread cm", "numbers.spread", kNUMBER, kLIVE, 11, 1, 1, SET_RANGE, 0, 1000, 60 },
 	{ "Spawn height", "numbers.height", kNUMBER, kLIVE, 11, 1, 2, SET_RANGE, 0, 1000, 150 },
@@ -304,6 +374,19 @@ static const Line kLINES[] = {
 	{ "Healing red", "numbers.hr", kNUMBER, kLIVE, 11, 1, 6, SET_HUE, 0, 255, 51 },
 	{ "Healing green", "numbers.hg", kNUMBER, kLIVE, 11, 1, 7, SET_HUE, 0, 255, 255 },
 	{ "Healing blue", "numbers.hb", kNUMBER, kLIVE, 11, 1, 8, SET_HUE, 0, 255, 89 },
+	// The Races page: a palette for each race, and the reticle's colour for it.
+	// The colour rows of the HUD page edit the race picked here (ValueOf and
+	// Put map the colour keys to it), so this page holds the switches only.
+	{ "Race HUD", "race.hud", kSWITCH, kLOOK, 12, 0, 0, SET_SWITCH, 0, 1, 0 },
+	{ "Race", "race.edit", kCHOICE, kLOOK, 12, 0, 1, SET_RACE, 0, 3, 0 },
+	{ "Reticle", "race.ret.on", kSWITCH, kLOOK, 12, 0, 2, SET_SWITCH, 0, 1, 0 },
+	{ "Reticle hue", "race.ret.hue", kNUMBER, kLOOK, 12, 0, 3, SET_HUE, 0, 359, 0 },
+	{ "Reticle sat %", "race.ret.sat", kNUMBER, kLOOK, 12, 0, 4, SET_PERCENT, 0, 100, 100 },
+	{ "Reticle light %", "race.ret.light", kNUMBER, kLOOK, 12, 0, 5, SET_PERCENT, 0, 100, 100 },
+	{ "ISDF", "race.0.on", kSWITCH, kLOOK, 12, 1, 0, SET_SWITCH, 0, 1, 0 },
+	{ "Scion", "race.1.on", kSWITCH, kLOOK, 12, 1, 1, SET_SWITCH, 0, 1, 0 },
+	{ "Hadean", "race.2.on", kSWITCH, kLOOK, 12, 1, 2, SET_SWITCH, 0, 1, 0 },
+	{ "Cerberi", "race.3.on", kSWITCH, kLOOK, 12, 1, 3, SET_SWITCH, 0, 1, 0 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -323,9 +406,18 @@ static inline bool IsWave(const Line &l) { return !strncmp(l.key, "wave.", 5); }
 static inline bool IsViewRamp(const Line &l) { return !strncmp(l.key, "view.", 5); }
 static inline bool IsSat(const Line &l) { return !strncmp(l.key, "sat.", 4); }
 static inline bool IsThird(const Line &l) { return !strncmp(l.key,"third.",6); }
-static inline bool IsCombatVisual(const Line &l) {return !strncmp(l.key,"holes.",6) || !strncmp(l.key,"chips.",6) || !strncmp(l.key,"numbers.",8);}
+// T-842: the per-weapon decal editor's lines. The main menu's Prefs pages leave
+// them out (a menu line needs its own interface variables): in play only.
+static inline bool IsDecalEdit(const Line &l) { return decals::IsEditKey(l.key); }
+static inline bool InMenu(const Line &l) { return !IsDecalEdit(l); }
+static inline bool IsCombatVisual(const Line &l) {return !strncmp(l.key,"holes.",6) || !strncmp(l.key,"chips.",6) || !strncmp(l.key,"numbers.",8) || IsDecalEdit(l);}
 static inline bool IsHit(const Line &l) { return l.target == kHIT; }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || !strncmp(l.key,"command.",8); }
+// T-859: the debris bounce (EngineChunkBounce.h), read by the mission's start
+// (ChunkBounceProfile.h); the panel's value lives in VRV-prefs.txt.
+static inline bool IsChunk(const Line &l) { return !strncmp(l.key,"chunk.",6); }
+// T-812: the avionics' lines, read by AvionicsHost through LiveValue; no game variable.
+static inline bool IsAvionics(const Line &l) { return !strncmp(l.key,"avionics.",9); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -385,7 +477,7 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return l.set==SET_NUMBER_PALETTE?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 // Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
@@ -443,10 +535,12 @@ static inline std::vector<Box> Buttons(int page)
 	}
 	out.push_back({ kPAGE_RESET_X, hudtune::kSLOT_Y, kPAGE_RESET_W, kBUTTON_H, kRESET_BASE });
 	out.push_back({ kALL_RESET_X, hudtune::kSLOT_Y, kALL_RESET_W, kBUTTON_H, kALL_RESET_CODE });
-	if(page == 5) out.push_back({ 280, 220, 240, kBUTTON_H, 52000 });
-	if(page == 5) out.push_back({ 560, 220, 240, kBUTTON_H, 52002 });
-	if(page == 5) out.push_back({ 0, 220, 240, kBUTTON_H, 52001 });
+	if(page == 5) out.push_back({ 280, 280, 240, kBUTTON_H, 52000 });
+	if(page == 5) out.push_back({ 560, 280, 240, kBUTTON_H, 52002 });
+	if(page == 5) out.push_back({ 0, 280, 240, kBUTTON_H, 52001 });
+	if(page == 6) out.push_back({ 0, 264, 300, kBUTTON_H, 52006 });
 	if(page == 1) out.push_back({ 0, 226, 240, kBUTTON_H, 52004 });
+	if(page == 12) out.push_back({ 0, 200, 300, kBUTTON_H, 52007 });
 	if(page == 1) out.push_back({ 280, 226, 240, kBUTTON_H, 52005 });
 	if(page==1)for(int i=0;i<kPALETTE_SLOTS;++i) {
 		out.push_back({150+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_SAVE+i});
@@ -487,6 +581,7 @@ static inline float Pressed(const Line &l, float value, int button)
 		while(out > l.high) out -= 360.0;
 		while(out < l.low) out += 360.0;
 	}
+	if(l.set == SET_DECAL_STEP) return static_cast<float>(out > l.high ? l.low : out < l.low ? l.high : out);
 	if(out < l.low) out = l.low;
 	if(out > l.high) out = l.high;
 	return static_cast<float>(out);
@@ -501,6 +596,13 @@ static inline std::string Shown(const Line &l, float value)
 		for(int b = 0; b < s.count; ++b)
 			if(s.values[b] == value) return l.kind == kSWITCH ? (value ? "on" : "off") : s.labels[b];
 		return "?";
+	}
+	if(l.set == SET_DECAL_STEP)
+	{
+		const int v = static_cast<int>(std::floor(value + 0.5f));
+		if(!strcmp(l.key, decals::kEDIT_SOURCE) && v >= 0 && v < decals::Sources) return decals::SourceLabels[v];
+		if(!strcmp(l.key, decals::kEDIT_KIND) && v >= 0 && v < decals::Kinds) return decals::KindLabels[v];
+		if(!strcmp(l.key, decals::EditKeys[decals::Blend]) && v >= -1 && v <= 4) return decals::BlendLabels[v + 1];
 	}
 	if(l.set == SET_MULT) snprintf(text, sizeof(text), "%.2f", value);
 	else snprintf(text, sizeof(text), "%d", static_cast<int>(std::floor(value + 0.5f)));
@@ -1107,9 +1209,89 @@ static inline std::string SwatchGroups(const Groups &groups, const Look &now, co
 
 typedef std::map<std::string, float> Values;
 static const char *const kFILE_HEAD = "VRV-prefs 1";
+
+// ---- The Races page: a palette for each race ---------------------------------
+// A race's palette lives in its own keys (race.<n>.mode ...), so the HUD
+// colours page edits the picked race's palette while it is on and the player's
+// own (colour.*) while it is off. race.last and the reticle's keys have no page
+// row of their own (race.last none at all, the reticle's four the page's rows of
+// the picked race).
+static inline float Stored(const Values &v, const std::string &key, float fallback)
+{
+	const auto found = v.find(key);
+	return found != v.end() ? found->second : fallback;
+}
+static inline bool RaceColoursOn(const Values &v) { return Stored(v, "race.hud", 0.0f) != 0.0f; }
+static inline int RacePicked(const Values &v)
+{
+	const int race = static_cast<int>(std::floor(Stored(v, "race.edit", 0.0f) + 0.5f));
+	return race >= 0 && race < kRACE_COUNT ? race : 0;
+}
+// The race the panel edits, -1 for the player's own palette.
+static inline int RaceEdited(const Values &v) { return RaceColoursOn(v) ? RacePicked(v) : -1; }
+// The race the player played in the last mission (RaceAtStart writes it): the
+// palette the next mission's HUD is made with. -1 when the Races page is off or
+// that race's own switch is Off.
+static inline int PlayRace(const Values &v)
+{
+	if(!RaceColoursOn(v)) return -1;
+	const int race = static_cast<int>(std::floor(Stored(v, "race.last", -1.0f) + 0.5f));
+	if(race < 0 || race >= kRACE_COUNT) return -1;
+	return Stored(v, "race." + std::to_string(race) + ".on", 0.0f) != 0.0f ? race : -1;
+}
+// "colour.hue" of race 2 -> "race.2.hue"; anything else unchanged.
+static inline std::string RacePaletteKey(int race, const char *key)
+{
+	for(int f = 0; f < 7; ++f)
+		if(!strcmp(key, kCOLOUR_FIELD_KEYS[f])) return std::string("race.") + std::to_string(race) + "." + kRACE_FIELDS[f];
+	return key;
+}
+// A line's key as the panel reads and writes it: the picked race's palette
+// while the Races page is on; the reticle's rows follow the picked race always.
+static inline std::string ValueKey(const Values &v, const char *key)
+{
+	if(!strncmp(key, "race.ret.", 9)) return std::string("race.") + std::to_string(RacePicked(v)) + (key + 4);
+	const int race = RaceEdited(v);
+	return race < 0 ? std::string(key) : RacePaletteKey(race, key);
+}
+// The reticle's colour for the race the player played last, when that race's
+// Reticle switch is on (the Races page; CrosshairHost takes it as the reticle's
+// tint, so the sheets of the next start are that race's).
+static inline int RaceOfReticle(const Values &v)
+{
+	const int race = static_cast<int>(std::floor(Stored(v, "race.last", -1.0f) + 0.5f));
+	if(race < 0 || race >= kRACE_COUNT) return -1;
+	return Stored(v, "race." + std::to_string(race) + ".ret.on", 0.0f) != 0.0f ? race : -1;
+}
+static inline crosshair::Tint RaceReticle(const Values &v, int race)
+{
+	const std::string prefix = "race." + std::to_string(race) + ".ret.";
+	return crosshair::MakeTint(crosshair::kTINT_COLORIZE,
+		static_cast<int>(std::floor(Stored(v, prefix + "hue", 0.0f) + 0.5f)),
+		static_cast<int>(std::floor(Stored(v, prefix + "sat", 100.0f) + 0.5f)),
+		static_cast<int>(std::floor(Stored(v, prefix + "light", 100.0f) + 0.5f)));
+}
+static inline bool IsRaceStoredKey(const std::string &key)
+{
+	if(key == "race.hud" || key == "race.edit" || key == "race.last") return true;
+	if(key.compare(0, 5, "race.") != 0 || key.size() < 8) return false;
+	if(key[5] < '0' || key[5] > '0' + kRACE_COUNT - 1 || key[6] != '.') return false;
+	const std::string rest = key.substr(7);
+	if(rest == "on") return true;
+	for(int f = 0; f < 7; ++f) if(rest == kRACE_FIELDS[f]) return true;
+	return rest == "ret.on" || rest == "ret.hue" || rest == "ret.sat" || rest == "ret.light";
+}
+static inline bool IsRaceStoredInRange(const std::string &key, float value)
+{
+	const std::string rest = key.size() > 7 ? key.substr(7) : std::string();
+	if(rest == "on" || rest == "ret.on" || rest == "mode") return value >= 0.0f && value <= 1.0f;
+	if(rest == "hue") return value >= -180.0f && value <= 179.0f;
+	if(rest == "ret.hue") return value >= 0.0f && value <= 359.0f;
+	return value >= 0.0f && value <= 200.0f;
+}
 static inline float ValueOf(const Values &v, int line)
 {
-	const auto found = v.find(kLINES[line].key);
+	const auto found = v.find(ValueKey(v, kLINES[line].key));
 	return found != v.end() ? found->second : kLINES[line].game;
 }
 // Radar layers share the original style catalogue, but keep independent HSV
@@ -1162,38 +1344,59 @@ static inline void NormalizeCameraValues(Values &v, const char *editedKey=nullpt
 	if(editedKey && IsViewPose(editedKey))view.viewPreset=satrts::VIEW_CUSTOM;
 	PutView(v,satrts::WithViewPreset(view,view.viewPreset));
 }
-static inline Look LookOf(const Values &v)
+// A colour field of a race's palette (-1 for the player's own), the game's
+// value when neither has it.
+static inline float ColourValue(const Values &v, int race, const char *key)
+{
+	if(race >= 0)
+	{
+		const auto found = v.find(RacePaletteKey(race, key));
+		if(found != v.end()) return found->second;
+	}
+	const auto found = v.find(key);
+	return found != v.end() ? found->second : kLINES[LineOf(key)].game;
+}
+static inline Look LookOf(const Values &v, int race)
 {
 	Look l = {};
-	l.mode = static_cast<int>(ValueOf(v, LineOf("colour.mode")));
-	l.hue = static_cast<int>(std::floor(ValueOf(v, LineOf("colour.hue")) + 0.5f));
-	l.saturation = static_cast<int>(ValueOf(v, LineOf("colour.saturation")));
-	l.brightness = static_cast<int>(ValueOf(v, LineOf("colour.brightness")));
-	l.red = static_cast<int>(ValueOf(v, LineOf("colour.red")));
-	l.green = static_cast<int>(ValueOf(v, LineOf("colour.green")));
-	l.blue = static_cast<int>(ValueOf(v, LineOf("colour.blue")));
+	l.mode = static_cast<int>(std::floor(ColourValue(v, race, "colour.mode") + 0.5f));
+	l.hue = static_cast<int>(std::floor(ColourValue(v, race, "colour.hue") + 0.5f));
+	l.saturation = static_cast<int>(std::floor(ColourValue(v, race, "colour.saturation") + 0.5f));
+	l.brightness = static_cast<int>(std::floor(ColourValue(v, race, "colour.brightness") + 0.5f));
+	l.red = static_cast<int>(std::floor(ColourValue(v, race, "colour.red") + 0.5f));
+	l.green = static_cast<int>(std::floor(ColourValue(v, race, "colour.green") + 0.5f));
+	l.blue = static_cast<int>(std::floor(ColourValue(v, race, "colour.blue") + 0.5f));
+	// The HUD parts are the player's, not a race's: the same on every race.
 	for(int p = 0; p < kPARTS; ++p) l.parts[p] = ValueOf(v, LineOf(kPART_KEYS[p])) != 0.0f;
 	return l;
 }
-// A preset's values (its parts aside) into the player's: those that are the
-// game's own are not kept.
-static inline void PutLook(Values &v, const Look &l)
+// The look the panel shows and edits: the picked race's while the Races page is on.
+static inline Look LookOf(const Values &v) { return LookOf(v, RaceEdited(v)); }
+// The look the next mission's HUD is made with: the player's own or the race
+// they played in the last mission.
+static inline Look PlayLook(const Values &v) { return LookOf(v, PlayRace(v)); }
+static inline void PutLookAt(Values &v, const Look &l, int race)
 {
 	const struct { const char *key; int value; } put[] = { { "colour.mode", l.mode }, { "colour.hue", Wrapped(l.hue) }, { "colour.saturation", l.saturation },
 		{ "colour.brightness", l.brightness }, { "colour.red", l.red }, { "colour.green", l.green }, { "colour.blue", l.blue } };
 	for(const auto &p : put)
 	{
-		if(static_cast<float>(p.value) == kLINES[LineOf(p.key)].game) v.erase(p.key);
-		else v[p.key] = static_cast<float>(p.value);
+		const std::string key = race < 0 ? std::string(p.key) : RacePaletteKey(race, p.key);
+		if(static_cast<float>(p.value) == kLINES[LineOf(p.key)].game) v.erase(key);
+		else v[key] = static_cast<float>(p.value);
 	}
 }
+// A preset's values (its parts aside) into the palette the panel edits: those
+// that are the game's own are not kept.
+static inline void PutLook(Values &v, const Look &l) { PutLookAt(v, l, RaceEdited(v)); }
 static inline std::string Text(const Values &values)
 {
 	std::string out = std::string(kFILE_HEAD) + "\n";
 	char line[160];
 	for(const auto &v : values)
 	{
-		if(LineOf(v.first.c_str()) < 0) continue;
+		int source = 0, kind = 0, field = 0;
+		if(LineOf(v.first.c_str()) < 0 && !decals::Decode(v.first, source, kind, field) && !IsRaceStoredKey(v.first)) continue;
 		snprintf(line, sizeof(line), "%s %.2f\n", v.first.c_str(), v.second);
 		out += line;
 	}
@@ -1217,6 +1420,10 @@ static inline bool Parse(const std::string &text, Values &values)
 		float value = 0.0f;
 		if(sscanf_s(line.c_str(), "%95s %f", name, static_cast<unsigned>(sizeof(name)), &value) != 2) continue;
 		const int l = LineOf(name);
+		// T-842: a weapon category's decal setting has no line of its own.
+		int source = 0, kind = 0, field = 0;
+		if(l < 0 && decals::Decode(name, source, kind, field)) { if(decals::InRange(field, value)) values[name] = value; continue; }
+		if(l < 0 && IsRaceStoredKey(name)) { if(IsRaceStoredInRange(name, value)) values[name] = value; continue; }
 		if(l < 0 || l == LineOf("colour.preset") || !(value >= kLINES[l].low && value <= kLINES[l].high)) continue;
 		values[name] = value;
 	}
@@ -1229,7 +1436,7 @@ static inline std::wstring PaletteFile(int slot) {
 static const char kMENU_PALETTE[]="vrv.prefs.menu.palette";
 static const char kMENU_PALETTE_STATUS[]="vrv.prefs.menu.palette_status";
 static inline std::string PaletteText(const Look& look) {
-	Values values;PutLook(values,look);
+	Values values;PutLookAt(values,look,-1);
 	for(int i=0;i<kPARTS;++i)values[kPART_KEYS[i]]=look.parts[i]?1.f:0.f;
 	for(const char* key:kPALETTE_KEYS)if(!values.count(key))values[key]=kLINES[LineOf(key)].game;
 	return Text(values);
@@ -1300,6 +1507,11 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Shift+F2 and Shift+F3 have separate settings. BZ1 aim marks the weapon's hit surface; One reticle merges the weapons into one ring.",
 		"Laser beam brings the game's laser back. Ring size scales the ring; Aim distance is its range when the ray hits nothing.",
 		"Rigid camera follows the drawn craft from behind; pitch and roll shares 0 keep the horizon level for hovering, Lift raises it." },
+	{ "", "", "" },
+	{ "", "", "" },
+	{ "A palette for each race: turn Race HUD on, pick a race and set it on the HUD page (Preset, Hue, parts) as usual;",
+		"that race's palette is then what a mission's HUD is made with while you play it. A race switched Off keeps your own palette.",
+		"Reticle colours the reticle for the picked race (Colorize): area of the next start, like the reticle colours' page." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1340,8 +1552,23 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"radar.sprite.hue", "Full sprite hue angle, 0 to 359 degrees. Its preview changes here; restart the game to apply to the radar."},
 	{"radar.sprite.sat", "Full sprite saturation. Zero is grey; 100% keeps the original saturation in Hue mode. Requires a game restart."},
 	{"radar.sprite.light", "Full sprite brightness, from black at 0% to the original at 100%. Requires a game restart."},
-	{"radar.grid.density", "Terrain grid line density: Sparse 50%, Standard 100%, Dense 200%. Applies live; radar range and blips stay unchanged. Very large ranges use the standard grid."},
+	{"radar.grid.density", "Grid density, 25-400% of stock, at stops 25, 50, 100, 200 and 400%; other percents round to the nearer one. Drag the slider or use the buttons. Applies live."},
 	{"radar.air.line", "While you are in the air, a line on the radar from you straight down to the ground, in the radar's line colour. Applies live. Off draws nothing."},
+	{"radar.map.stick", "Length of the white heading stick on the map radar, as a share of the map's width. 0 is the stock 10 pixels. Applies live."},
+	{"radar.map.reach", "On: the map stick's tip ends where your craft's radar ends (its scan range at the map's scale). Off: Map stick %. Applies live."},
+	{"avionics.on", "EXPERIMENTAL Tactical Avionics: APD status row and RWR track alert on your HUD. Off keeps the stock HUD. Local only."},
+	{"avionics.apd", "Annunciator row TVL IFF TAD RWR CMS: green works, grey off, amber degraded, dark not available yet."},
+	{"avionics.rwr", "TRACKING alert when an enemy your team sees has picked you as its engine target. Never from distance alone."},
+	{"avionics.banner", "The centred warning line: TRACKING with range, then THREAT CLEARED. Clock puts the bearing in the text (3 O'CLOCK); Arrow shows it as an arrow left of the line."},
+	{"avionics.audio", "A short double tone when a new track starts, at most once in 2 seconds."},
+	{"avionics.volume", "Volume of the track tone."},
+	{"avionics.apdx", "Moves the APD row right (+) or left (-), in HUD units."},
+	{"avionics.apdy", "Moves the APD row down (+) or up (-), in HUD units."},
+	{"avionics.warny", "Moves the warning line down (+) or up (-), in HUD units."},
+	{"avionics.mws", "MISSILE INBOUND / TARGETED when a hostile guided missile's engine target is your craft; the range line falls as it closes. A linear closing test, not an intercept prediction."},
+	{"avionics.cms", "Experimental ECM pulse (Ctrl+Alt+C): clears one confirmed guided missile's engine target. Not flares or chaff, no immunity, and refused in network games. Each press spends a charge."},
+	{"avionics.cmscharges", "Charges per craft; a respawn or a new craft refills them."},
+	{"avionics.testfail", "Local diagnostic only: 0 off; 1 TVL, 2 IFF, 3 TAD, 4 RWR, 5 CMS show FAILED for 6 seconds, then one bounded restart. No world damage."},
 	{"colour.preset", "Apply a complete HUD palette. Individual HUD-part switches stay as you chose them."},
 	{"colour.mode", "Shift rotates existing hues; One hue recolours every enabled HUD part with the selected Hue."},
 	{"colour.hue", "Colour-wheel angle in degrees. Shift adds this angle; One hue uses it as the final colour."},
@@ -1499,12 +1726,31 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"holes.alpha", "Maximum opacity; lifetime fade multiplies this value."},
 	{"holes.limit", "Maximum stored marks. Default 262144, up to 1048576. The oldest expires first when full."},
 	{"holes.draw", "Maximum visible marks drawn per frame. Increase for crowded battlefields at a GPU cost."},
+	{"holes.adapt", "How much a mark takes the colour of what it lies on (terrain, wall, hull): 100 darkens that surface, 0 is the old flat grey."},
+	{"holes.metal", "Craft and race buildings (ISDF, Scion, Hadean, Cerberi) get dented metal holes; rocks, props and ground keep plain ones."},
+	{"holes.metalblend", "Metal holes meet the hull by: Mult (its colour, default), Alpha (grey decal), Add or Screen (light only), Overlay (2x)."},
+	{"holes.scorch", "Blasts scorch the ground as wide as the round is strong; a mortar leaves its crack."},
+	{"holes.scorchsize", "Scales every scorch mark and mortar crack (100 = by the round's damage)."},
+	{"holes.blood", "Where a pilot dies, blood on the ground. Same life and fade as the holes."},
+	{"decal.edit.weapon", "Pick a weapon category (its wpnCategory: Guns, Cannons, Rockets...). The lines below set its own decals; Other is the rest."},
+	{"decal.edit.kind", "Pick the decal: plain holes, metal holes (craft, buildings), scorch, a mortar's crack, or pilot blood (one for all)."},
+	{"decal.edit.on", "Whether this weapon category leaves this decal. Guns leave no scorch or crack by default. Master switches still apply."},
+	{"decal.edit.size", "This decal's size for this weapon category. Unset follows Size % (holes) or Scorch size %. Ground decals: new marks."},
+	{"decal.edit.alpha", "This decal's opacity for this weapon category, times its fade. Unset follows Opacity %."},
+	{"decal.edit.life", "Seconds this decal stays for this weapon category. Unset follows Lifetime s."},
+	{"decal.edit.fade", "Seconds this decal fades out at the end of its life. Unset follows Fade seconds."},
+	{"decal.edit.range", "How far this decal is drawn, in metres. Unset follows Range m."},
+	{"decal.edit.tint", "How much these holes take the colour of what they lie on. Holes only. Unset follows Surface tint %."},
+	{"decal.edit.blend", "How these metal holes meet the hull. Base follows Metal blend. Metal holes only."},
 	{"chips.on", "Add bouncing hot fragments at weapon impacts. Particle definitions update at the next mission."},
-	{"chips.life", "Fragment lifetime in tenths of a second. Default 40 is four seconds. Next mission."},
+	{"chips.life", "Fragment lifetime in tenths of a second, 5 to 60. Default 40 is four seconds; longer costs frames in big fights. Next mission."},
 	{"chips.size", "Scale the small point and streak particles at impacts. Default 150 percent. Next mission."},
 	{"chips.density", "Fragment count as a percentage of normal. Zero removes added fragments. Next mission."},
 	{"chips.limit", "Maximum live particles per added impact class before the oldest are culled. Next mission."},
+	{"chunk.bounce", "A shipbit (the piece a wreck throws) leaves a bounce with this share of the speed it hit the ground with, 5 to 100 percent. Default 55. Next mission; a multiplayer game keeps the fixed bounce."},
+	{"chunk.bounces", "Most bounces a shipbit makes before the stock explosion, 0 to 8. Zero ends them by speed alone, about three from 10 m. Next mission; a multiplayer game keeps the fixed bounce."},
 	{"numbers.on", "Show actual hull damage and healing as independent world sprites. Off by default."},
+	{"numbers.stack", "Add repeated hits on the same unit into one total. Damage and healing stay separate; each hit refreshes the lifetime. Off keeps individual numbers."},
 	{"numbers.damage", "Show actual hull health lost, after armour and shields. Fully absorbed shots show no damage number."},
 	{"numbers.heal", "Show actual health restored with a plus sign. Overhealing is capped at maximum health."},
 	{"numbers.scope", "Mine shows your attacks and allied medics; Team includes allies; Visible includes observed combat. Hidden victims never show."},
@@ -1519,13 +1765,23 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"numbers.outline", "Dark outline improves readability over bright explosions and terrain."},
 	{"numbers.rise", "Total vertical travel in centimetres over the number lifetime."},
 	{"numbers.spread", "Sideways motion in centimetres for Arc, Scatter and Pop."},
-	{"numbers.height", "Birth offset above the hit unit in centimetres. Later movement never follows the unit."},
+	{"numbers.height", "Extra clearance above the model roof in centimetres. Numbers begin above the scaled, rotated model and then move independently."},
 	{"numbers.r", "Damage number red component, 0 to 255."},
 	{"numbers.g", "Damage number green component, 0 to 255."},
 	{"numbers.b", "Damage number blue component, 0 to 255."},
 	{"numbers.hr", "Healing number red component, 0 to 255."},
 	{"numbers.hg", "Healing number green component, 0 to 255."},
 	{"numbers.hb", "Healing number blue component, 0 to 255."},
+	{"race.hud", "A palette for each race: the HUD page then edits the picked race's palette, and a mission's HUD is made with the palette of the race you play."},
+	{"race.edit", "The race whose palette the HUD page edits, and whose reticle colour the rows below set."},
+	{"race.ret.on", "Colour this race's reticle with its Hue (Colorize); applies from the next game start, as the reticle colours' page does."},
+	{"race.ret.hue", "This race's reticle colour, 0 to 359 degrees."},
+	{"race.ret.sat", "This race's reticle saturation; 100 % keeps the reticle's own."},
+	{"race.ret.light", "This race's reticle brightness; 100 % leaves it as it is."},
+	{"race.0.on", "Play ISDF with ISDF's palette; Off keeps your own palette for that race."},
+	{"race.1.on", "Play Scion with Scion's palette; Off keeps your own palette for that race."},
+	{"race.2.on", "Play Hadean with Hadean's palette; Off keeps your own palette for that race."},
+	{"race.3.on", "Play Cerberi with Cerberi's palette; Off keeps your own palette for that race."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -1668,8 +1924,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live","Floating hull numbers - live, default Off"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Bouncing impact chips - next mission","Motion and independent colours"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -1712,10 +1968,12 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		}
 		if(page == 7) out += StaticCfg("MaskGroup",0,LineY(kLINES[0])+9*kLINE,390,12,"Directional fade mask",nullptr,"LEFT");
 		if(page == 7) out += StaticCfg("ColourGroup",kCOLUMN_X,LineY(kLINES[0])+9*kLINE,390,12,"Shared colour / switches",nullptr,"LEFT");
-		if(page == 5) out += ButtonCfg("Announcer", 280, 220, 240, "Announcer >>", PressCmd(52000));
-		if(page == 5) out += ButtonCfg("Killfeed", 560, 220, 240, "Killfeed >>", PressCmd(52002));
-		if(page == 5) out += ButtonCfg("HitEditor", 0, 220, 240, "Hitmarker studio >>", PressCmd(52001));
+		if(page == 6) out += ButtonCfg("VideoEditor", 0, 264, 300, "Video editing update >>", PressCmd(52006));
+		if(page == 5) out += ButtonCfg("Announcer", 280, 280, 240, "Announcer >>", PressCmd(52000));
+		if(page == 5) out += ButtonCfg("Killfeed", 560, 280, 240, "Killfeed >>", PressCmd(52002));
+		if(page == 5) out += ButtonCfg("HitEditor", 0, 280, 240, "Hitmarker studio >>", PressCmd(52001));
 		if(page == 1) out += ButtonCfg("RadarColours", 0, 226, 240, "Radar colours >>", PressCmd(52004));
+		if(page == 12) out += ButtonCfg("RaceCopy", 0, 200, 300, "Copy my palette into this race", PressCmd(52007));
 		// The Font Tool (FontToolHost.h), in its own readable font when there is one.
 		if(page == 1) out += ButtonCfg("FontTool", 280, 226, 240, "Fonts >>", PressCmd(52005), 0, nullptr, fontButton);
 		if(page==1) {
@@ -1726,13 +1984,18 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 				out+=ButtonCfg("PaletteLoad"+n,212+i*132,kPALETTE_Y,60,("Load "+n).c_str(),PressCmd(kPALETTE_LOAD+i));
 			}
 		}
-		if(page == 8) out += StaticCfg("RadarWhen",kCOLUMN_X,198,406,12,"Lines and grid: live. Sprite/background: restart game.",nullptr,"LEFT");
+		// Rows 5 and 6 of the right column are the Map stick and Stick = radar (live,
+		// T-837, T-847); this note sits under them, left of the texture
+		// preview's title.
+		if(page == 8) out += StaticCfg("RadarWhen",kCOLUMN_X,264,250,12,"Map stick live; sprite: restart.",nullptr,"LEFT");
 		if(page == 8) {
 			// Beside the Airborne line row, which ends at x 236.
 			out += StaticCfg("RadarLineTitle",124,248,128,12,"Line/grid preview",nullptr,"RIGHT");
-			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X+124,248,128,12,"Texture preview",nullptr,"RIGHT");
+			// Right of the Map stick's slider (to kCOLUMN_X+304) and under its
+			// Reset (row 5, to y 211): the preview once covered the slider (T-857).
+			out += StaticCfg("RadarSpriteTitle",kCOLUMN_X+174,248,128,12,"Texture preview",nullptr,"RIGHT");
 			if(!radarLines.empty()) out += StaticCfg("RadarLinePreview",260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\""+std::string(ui::kPICTURE_GROUP)+"\"); Image(\""+radarLines+"\",0,0,96,80);").c_str());
-			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",kCOLUMN_X+260,216,80,80,"",nullptr,"CENTER",("ColorGroup(\""+std::string(ui::kPICTURE_GROUP)+"\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
+			if(!radarSprite.empty()) out += StaticCfg("RadarSpritePreview",kCOLUMN_X+310,216,80,80,"",nullptr,"CENTER",("ColorGroup(\""+std::string(ui::kPICTURE_GROUP)+"\"); Image(\""+radarSprite+"\",0,0,512,512);").c_str());
 		}
 		out += "\t}\r\n";
 	}
@@ -1747,7 +2010,7 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 	for(int p = 0; p < kPAGES; ++p)
 		out += ButtonCfg("T" + std::to_string(p), hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, hudtune::kPAGE_LABELS[p], PressCmd(kTAB_BASE + p), p, hudtune::kPAGE_VAR);
 	out += ButtonCfg("Close", hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, "Close", std::string("Deactivate(\"") + kWINDOW + "\");");
-	return vrv::uistyle::Project(out + "}\r\n");
+	return vrv::uistyle::Project(out + "}\r\n" + video::UiCfg());
 }
 
 // ---- The main menu's copy (T-507) ---------------------------------------------
@@ -1769,7 +2032,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -1801,23 +2064,26 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return l.set==SET_NUMBER_PALETTE?37:l.set==SET_NUMBER_MOTION?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:l.set==SET_NUMBER_MOTION?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
 // Six pages: the five tabs after Back take 74 units each (73-wide frames), so
 // Reset starts after them.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits"};
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 44, kMENU_BOTTOM_W = 42;
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races"};
+// Twelve tabs after Back stay left of Reset at this pitch.
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 42, kMENU_BOTTOM_W = 42, kMENU_TAB_W = 40;
 // The Damage page carries three sections (edge icons, reticle arrows, mask and
-// shared colour) down to row 14. Its notes and footer stand 32 units lower so
-// no row and no note share a pixel; every other page keeps the stock rows.
-static inline int MenuNoteY(int page) { return page == 7 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuBottomY(int page) { return page == 7 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
+// shared colour) down to row 14, and the Combat page's missile/CMS controls
+// end on row 14 too. Their notes and footer stand 32 units lower so no row and
+// no note share a pixel; every other page keeps the stock rows.
+static inline int MenuNoteY(int page) { return page == 7 || page == 5 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
-	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)", "VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)" };
+	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",
+	"VRV settings: a HUD palette for each race (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -1848,11 +2114,14 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 		"Rigid camera follows the drawn craft; pitch and roll shares 0 keep the horizon level for hovering, Lift raises the camera.",
 		"Y aim unlock permits vertical native aim. Saved for the next mission. In play: Ctrl+. > 3rd person." },
 	{ "Weapon impact marks fade over ten minutes by default. Store up to 1048576; the separate draw limit controls visible cost.",
-		"Left: Bulletholes, live in play. Right: bouncing impact chips, applied at the next mission. No simulated objects are spent on marks.",
-		"Marks follow a hit hull; terrain and wall marks stay on their surface. In play: Ctrl+. > Bulletholes." },
+		"Left: Bulletholes, live. Right: impact chips and shipbit bounces (next mission) and metal holes on craft and buildings, live, with a blend to compare.",
+		"Marks follow a hit hull; terrain and wall marks stay on their surface. Each weapon's own decals (Weapon + Decal): in play, Ctrl+. > Bulletholes." },
 	{ "Off by default. Actual hull damage is shown with a minus; restored health with a plus. Shields and overheal do not invent HP.",
 		"Mine includes allied medics healing another ally. Numbers move from their birth position; they never stick to a moving unit.",
-		"Pick Rise, Arc, Scatter or Pop and a colour preset, or edit size, motion, opacity and separate RGB colours. In play: Ctrl+. > Hit numbers." },
+		"Stack hits adds a unit's repeated damage into one total. Pick Rise, Arc, Scatter or Pop and separate damage/healing colours. In play: Ctrl+. > Hit numbers." },
+	{ "A palette for each race: turn Race HUD on, pick a race, and set its colours on the HUD colours page as usual; that race's palette is what a mission's HUD",
+		"is made with while you play it. A race switched Off keeps your own palette. Copy my palette into this race starts it from the one you use now.",
+		"The reticle's colour is per race too (Colorize), from the next game start as the reticle colours' page. In play: Ctrl+. > Races." },
 };
 
 // A variable's value for the file: nine places (including million-mark limits), so the
@@ -1900,6 +2169,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
+		if(!InMenu(l)) continue;
 		const int low = IsPreset(l) ? -1 : MenuInt(l, l.low), high = MenuInt(l, l.high);
 		out += "\tCreateInteger(\"" + MenuVar(i) + "\", " + std::to_string(low) + ");\r\n\tSetIntegerRange(\"" + MenuVar(i) + "\", " + std::to_string(low) + ", " + std::to_string(high) + ");\r\n";
 		if(!IsPreset(l)) out += "\tCreateInteger(\"" + MenuWas(i) + "\", " + std::to_string(low) + ");\r\n";
@@ -1909,6 +2179,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
+		if(!InMenu(l)) continue;
 		const int v = IsPreset(l) ? preset : MenuInt(l, value[i]);
 		out += MenuSet(MenuVar(i), v);
 		if(!IsPreset(l)) out += MenuSet(MenuWas(i), v);
@@ -1925,7 +2196,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 		for(int i = 0; i < kLINE_COUNT; ++i)
 		{
 			const Line &l = kLINES[i];
-			if(l.page != page) continue;
+			if(l.page != page || !InMenu(l)) continue;
 			const std::string tag = "L" + std::to_string(i), var = MenuVar(i);
 			const int x = MenuX(l), y = MenuY(l);
 			out += MenuStatic(tag + "Label", x, y + 2, kMENU_LABEL_W, "Small", l.label, nullptr, "LEFT");
@@ -1993,7 +2264,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 		for(int p = 1; p < kPAGES; ++p)
 		{
 			const std::string name = "T" + std::to_string(p);
-			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), MenuBottomY(page), kMENU_BOTTOM_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
+			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), MenuBottomY(page), kMENU_TAB_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
 			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
 		}
 		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page), kMENU_BOTTOM_W, "Reset", nullptr, 0, "Reset");

@@ -50,6 +50,16 @@ int main() {
     Reset();PreloadAssets();
     Check(Loaded("vrv_wreck_ivscout") && Loaded("vrv_preload_jet_isdf"),"old bundles retain check-list and effect-carrier fallback");
     network=false;loaded.clear();PreloadAssets();Check(loaded.empty(),"offline game avoids the network preload inventory");
+    for(bool online:{false,true}) {
+        Reset();network=online;
+        for(const char* name:{"vrv_nativejet_carrier.odf","vrv_aplmsl.odf","vrv_free_servicepod.odf",
+                             "vrv_glmsl.odf","vrv_lmsl.odf"})resources[name]="";
+        PreloadAssets();
+        Check(!Loaded("vrv_glmsl") && !Loaded("vrv_lmsl"),"weapon and ordnance leaves are never preloaded as game objects");
+        Check(Loaded("vrv_nativejet_carrier") && Loaded("vrv_aplmsl"),"valid game-object carriers still warm the jet and laser weapon chain");
+        Check(Loaded("vrv_free_servicepod"),"the generated service pod is warm before its first simulation-time build");
+    }
+    Reset();
     const auto manifest=vrv::runtime::ProjectPreloadList(resources);
     Check(manifest=="VRV_PRELOAD1\nvrv_preload_jet_isdf.odf\nvrv_wreck_fvscout_vsr.odf\nvrv_wreck_ivfactory_only_variant.odf\nvrv_wreck_ivscout.odf\n",
         "runtime projection emits every owned wreck and carrier, sorted, without ordinary assets");

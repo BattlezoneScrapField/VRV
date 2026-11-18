@@ -1,1 +1,24 @@
-16
+# VRV announcer mapping v1: event=cache filename (local only)
+ace=@ace
+combo10=@combo_10+
+combo3=@combo_3+
+combo4=@combo_4+
+combo5=@combo_5+
+combo6=@combo_6+
+combo7=@combo_7+
+combo8=@combo_8+
+combo9=@combo_9+
+double=@2_doublekill
+firstblood=@1_firstblood
+hit_crit=@hit_crit
+hit_kill=@hit_kill
+hit_mark=@hit_mark
+humiliation=@lose
+last_alive=@leaved_solo
+lose=@lose
+multi=@4_quadrakill
+sniped=@sniped
+teamkill=@teamkiller
+triple=@3_triplekill
+ultra=@5_pentakill
+win=@win

@@ -9,6 +9,7 @@
 #define private public
 #include "UnitOrders.h"
 #include "EditorLoad.h"
+#include "EngineCheats.h" // T-837: the cheats' state; this program is not the game, so it reads -1
 #include "HoverAces.h"
 #include "NativeHover.h"
 #undef private
@@ -52,6 +53,7 @@ inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;
 
 namespace vrv {
 namespace doublestats {
+    inline void NotePostLoad(int,int) {}
 // Percentages, 100 = unchanged (DoubleStats.h).
 inline int hp = 100, ammo = 100;
 inline int HpPercent() { return hp; }
@@ -73,6 +75,7 @@ static bool satelliteActive=false;static int satelliteExits=0,satelliteEnters=0;
 inline bool IsSatelliteActive() { return satelliteActive; }
 inline bool ExitSatellite(){++satelliteExits;satelliteActive=false;return true;}
 inline bool EnterSatellite(){++satelliteEnters;satelliteActive=true;return true;}
+inline void DescribeNativeSelection(char *out,size_t size){if(out&&size) out[0]=0;}
 }
 }
 static std::set<std::string> activeControls;
@@ -102,18 +105,22 @@ static bool IFace_IsActive(const char *name) {return activeControls.count(name[0
 static unsigned long CalcCRC(const char *name) { unsigned long hash=2166136261u; while(*name) { hash^=(unsigned char)*name++; hash*=16777619u; } return hash; }
 static int hoverSettingsLogs;
 static void VrvLog(const char* format,...) {if(strncmp(format,"Hover aces (%s):",16)==0) ++hoverSettingsLogs;}
-void ConvertHandles(Handle*,int) {}
+static std::vector<Handle> convertedHandles;
+void ConvertHandles(Handle* handles,int count) {for(int i=0;i<count;++i)convertedHandles.push_back(handles[i]);}
 bool Write(const void *p,int n) { const auto *b=(const unsigned char*)p; bytes.insert(bytes.end(),b,b+n); return true; }
 bool Read(void *p,int n) { if(n<0 || cursor+n>bytes.size()) return false; memcpy(p,bytes.data()+cursor,n); cursor+=n; return true; }
 UnitDefense::UnitDefense() { Init(); }
 void UnitDefense::Init() { InitDefenseFixture(*this); for(int team=1;team<MAX_TEAMS;++team) SetSecureMode(team,SECURE_AGGRESSIVE); }
 bool UnitDefense::SaveTail(bool) { int marker=1234; return Write(&marker,1); }
 bool UnitDefense::LoadTail(bool mission, bool) { int marker; return mission || (Read(&marker,1) && marker==1234); }
+bool UnitDefense::PostLoadTail(bool) { return true; }
+void UnitOrders::RestoreNativeJets() {}
 HealAll::HealAll() { Init(); }
 void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings); }
 const char *HealAll::ModeName(int) { return "fixture"; }
 bool HealAll::SaveTail(bool) { return Write(&m_Settings,(int)sizeof(m_Settings)); }
 bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
+bool HealAll::PostLoadTail(bool) { return true; }
 bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTurn,MAX_TRUCKS) : Write(m_OrderTurn,MAX_TRUCKS); }
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
@@ -137,12 +144,14 @@ namespace vrv { namespace editorwheel { static void Update(bool editorOpen) { wh
 static int terrainOpen=-1,terrainTabs=-1; // EditorTerrainHost.h: what the UI tick gave the Mirror and Shape tabs
 namespace vrv { namespace editorterrain { static void Update(bool editorOpen,bool tabsMade) { terrainOpen=editorOpen?1:0; terrainTabs=tabsMade?1:0; } } }
 // EditorSaveHost.h: the Save dialog and picture live in the game; this fixture has no objects or filesystem.
-namespace vrv { namespace editorsave { static void Update(bool) {} } }
+namespace vrv { namespace editorsave { static void Update(bool) {} static void Release() {} } }
 // EditorPreviewHost.h: the green brush lift is written to the running engine.
 namespace vrv { namespace editorpreview { static void Update(bool) {} } }
 // The path host has its own executable fixture; keep the production caller
 // linked here as for the other editor services.
 namespace vrv { namespace editorpath { static void Update(bool) {} static void Shutdown() {} } }
+// SoundPointsHost.h: the sound points play and list files in the game only (T-838).
+namespace vrv { namespace soundpoints { static void Begin() {} static void Update(bool,bool) {} static void Release() {} } }
 static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the live brush's hook out
 namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } static void RememberLastFolder(bool) {} static void BoostPressure(bool) {} } }
 #include "HudTuner.h"
@@ -157,6 +166,7 @@ namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; }
 static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its window (Hitmarker.h)
 namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
 namespace vrv { namespace damagedirection { static void Begin(){} static void Update(){} static void Release(){} } }
+namespace vrv { namespace avionics { static void Begin(){} static void Update(){} static void Release(){} } }
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
 namespace vrv { namespace announcer {
 static void Begin(){++announcerBegins;}static void Update(){++announcerUpdates;}static void Release(){++announcerReleases;}
@@ -167,6 +177,8 @@ namespace vrv { namespace killfeed {
 static void Begin(){++killfeedBegins;}static void Update(){++killfeedUpdates;}static void Release(){++killfeedReleases;}
 } }
 static int fontToolUpdates=0; // FontToolHost.h: the Font Tool's page (T-629)
+static bool freeCamera=false;
+namespace vrv { namespace video { static void Update(){} static bool FreeCameraActive(){return freeCamera;} } }
 namespace vrv { namespace fonttool {
 static void Begin(){}static void Update(){++fontToolUpdates;}static void Release(){}
 } }
@@ -442,6 +454,17 @@ int main(int argc,char **argv) {
         menu["vrv.editor.sun.speed"]=900; menu["vrv.editor.sun.angle"]=400; ui.RefreshEscape();
         Check(consoleCommands.size()==12 && consoleCommands[10]=="sun.period 1.0000" && consoleCommands[11]=="sun.angle 0.9972",
             "speed and place stop at their edges: 360 degrees an hour, 359 degrees");
+        // T-837: the ground keeps the light it was built with; once the sun's sliders rest, one
+        // terrain.recomputevalues builds it again (kRELIGHT_TICKS UI ticks after the last change).
+        for(int i=0;i<6;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==12,"the ground waits while the sun may still move (T-837)");
+        ui.RefreshEscape();
+        Check(consoleCommands.size()==13 && consoleCommands[12]=="terrain.recomputevalues","the ground takes the sun's light once the sliders rest (T-837)");
+        for(int i=0;i<12;++i) ui.RefreshEscape();
+        Check(consoleCommands.size()==13,"the ground is lit once for one change");
+        Check(LightsGround("sun.color 1 2 3") && LightsGround("sky.ambientColor 0 0 0") && LightsGround("sun.period 1.0") && !LightsGround("sky.fogColor 1 2 3") && !LightsGround("sun.size 4"),
+            "the sun's place, period and colour and the shadow colour light the ground; fog and the sun's size do not");
+        consoleCommands.pop_back();
         // The Weather window (T-453): the rain, splat, dome, reflection, sprite and star names 2.0.206.10's
         // editor binds and 185 keeps behind the console, each with the arity docs/iface/FUNCTIONS.md measured.
         menu["vrv.editor.rain.cut"]=900; ui.RefreshEscape();
@@ -472,6 +495,26 @@ int main(int argc,char **argv) {
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     {
+        using namespace vrv::autostart;
+        Check(EditingRequested(L"\"C:\\Game Files\\battlezone2.exe\" map.bzn /EDIT"), "explicit edit option survives a quoted executable path");
+        Check(EditingRequested(L"battlezone2.exe\t-startedit map.bzn"), "startedit accepts a dash and tab separator");
+        Check(!EditingRequested(L"battlezone2.exe edit startedit /editor /edit=false /fast"), "ordinary words and longer options do not request editing");
+        Check(!EditingRequested(L"\"C:\\edit\\battlezone2.exe\" \"my /edit map.bzn\""), "edit inside a path is not an option");
+        Check(Parse(L"battlezone2.exe /fast -mpi-fast")==Mode::MpiNow && Parse(L"battlezone2.exe playnow")==Mode::PlayNow,
+            "shared command lexer preserves automatic start options and MPI priority");
+        wchar_t previous[32768] = {};
+        const DWORD previousCount=GetEnvironmentVariableW(L"VRV_EDITOR_LAUNCH_PID",previous,32768);
+        Check(previousCount<32768,"launch stamp fits the environment buffer");
+        SetEnvironmentVariableW(L"VRV_EDITOR_LAUNCH_PID",nullptr);
+        Check(!vrv::editorload::TakeLaunchRequest(L"battlezone2.exe /fast"),"ordinary startup never arms editing");
+        Check(vrv::editorload::TakeLaunchRequest(L"battlezone2.exe /edit"),"explicit launch authorizes the first editing mission");
+        Check(!vrv::editorload::TakeLaunchRequest(L"battlezone2.exe /edit"),"a later mission cannot reuse startup editing intent");
+        SetEnvironmentVariableW(L"VRV_EDITOR_LAUNCH_PID",L"not-this-process");
+        Check(!vrv::editorload::TakeLaunchRequest(L"battlezone2.exe"),"an inherited stamp cannot authorize ordinary startup");
+        Check(vrv::editorload::TakeLaunchRequest(L"battlezone2.exe -startedit"),"a different process stamp permits this process's explicit request");
+        SetEnvironmentVariableW(L"VRV_EDITOR_LAUNCH_PID",previousCount?previous:nullptr);
+    }
+    {
         // Ctrl+K (T-464, EditorKey.h): one press sends the game's editor command. The
         // editor stays gated by the bzeditor cheat and VRV never switches a cheat on
         // (T-721 correction): without cheats the command does nothing.
@@ -499,6 +542,20 @@ int main(int argc,char **argv) {
         Check(consoleCommands.empty(),"a network game has no editor key");
         jetKeys[kVK_K]=0x8000; ui.RefreshEscape(); jetKeys[kVK_K]=0; ui.RefreshEscape();
         Check(consoleCommands.empty(),"plain K stays the game's weapon link");
+        gameForeground=true;freeCamera=true;jetKeys[0x11]=jetKeys['K']=0x8000;
+        UnitOrders cameraKeys;cameraKeys.EditorKey();
+        Check(consoleCommands.empty(),"Ctrl+K cannot open the editor while flying Shift+F12 camera");
+        freeCamera=false;cameraKeys.EditorKey();
+        Check(consoleCommands.empty(),"held Ctrl+K cannot fire when leaving free camera");
+        jetKeys['K']=0;cameraKeys.EditorKey();jetKeys['K']=0x8000;cameraKeys.EditorKey();
+        Check(consoleCommands.size()==1&&consoleCommands[0]=="mission.edit","a fresh editor shortcut works after leaving camera");
+        consoleCommands.clear();jetKeys['K']=0;jetKeys[0xBC]=0x8000;freeCamera=true;
+        cameraKeys.m_CheatsRestored=true;cameraKeys.TestCheats();
+        Check(consoleCommands.empty(),"Ctrl+, cannot change cheats while flying free camera");
+        freeCamera=false;cameraKeys.TestCheats();Check(consoleCommands.empty(),"held cheat shortcut stays suppressed after camera exit");
+        jetKeys[0xBC]=0;cameraKeys.TestCheats();jetKeys[0xBC]=0x8000;cameraKeys.TestCheats();
+        Check(consoleCommands.size()==5,"fresh cheat shortcut works after camera exit");
+        jetKeys[0x11]=jetKeys[0xBC]=0;consoleCommands.clear();
         menu.clear(); activeControls.clear(); consoleCommands.clear();
     }
     const std::string root=argv[1]; output.assign(root.begin(),root.end()); output+=L"\\";
@@ -658,10 +715,29 @@ int main(int argc,char **argv) {
         source.m_Heal.m_OrderTurn[2]=777;
         source.m_ImmediateBuild[0]=1;source.m_ImmediateBuild[1]=0;
         source.m_CapFullTurn=321; // the AutoBuild cap wait's turn, HNTR
+        source.m_ArmoryScouts.timers={{111,1,45000}};
+        source.m_ServicePods.timers={{-222,1,9000}};
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
+        bytes.clear(); Check(source.TransferPocket(false),"measure appended pocket charges before corrupting a free-bay clock");
+        const auto pocketBytes=bytes.size();
+        {
+            bytes=save;int invalid=-1;memcpy(bytes.data()+bytes.size()-pocketBytes-sizeof(invalid),&invalid,sizeof(invalid));
+            cursor=0;UnitOrders badClock;
+            Check(!badClock.LoadTail(false),"negative free-bay cooldown in HNTV is rejected");
+        }
+        bytes=save;
         int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
         menu.clear(); UnitOrders restored; cursor=0; Check(restored.LoadTail(false),"versioned settings reload"); Prime(restored);
+        Check(restored.m_ServicePods.timers.size()==1 && restored.m_ServicePods.timers[0].handle==-222 &&
+            restored.m_ServicePods.timers[0].next==9000,"HNTV preserves the exact free-bay cooldown and bonus history");
+        int bonus=0;
+        convertedHandles.clear();Check(restored.PostLoadTail(false),"producer cooldown handles join with the mission tail");
+        Check(std::find(convertedHandles.begin(),convertedHandles.end(),-222)!=convertedHandles.end() &&
+            restored.m_ServicePods.timers[0].handle==-222,"negative native handles are converted rather than erased and re-awarded a bonus");
+        restored.m_ServicePods.Step(8999,30,{{-222,1,0,0,0}},[](const vrv::armoryscouts::Site&){return 0;},
+            [&](const vrv::armoryscouts::Site&){++bonus;},60,2);
+        Check(bonus==0,"save/load does not award the construction bonus again");
         Check(restored.m_Tail.podTeam==0,"loading a save preserves explicit Auto Pod Off despite the new default");
         Check(restored.m_Build.item==8 && restored.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY,"save owns AutoBuild rather than global preferences");
         Check(restored.m_AutoRecyclerItem==6&&restored.m_AutoFactoryItem==8&&restored.m_AutoBuildNext==UnitOrders::AUTOBUILD_RECYCLER,
@@ -702,7 +778,29 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
-        Check(originalTag==0x54544E48,"HNTT announces the appended independent DoubleStats flags");
+        Check(originalTag==0x57544E48,"HNTW announces the appended pocket service charges");
+        if(originalTag==0x57544E48) {
+            bytes.clear();Check(restored.TransferPocket(false),"measure appended pocket service charges");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x56544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&vrv::pocket::Pending().empty(),
+                "HNTV consumes exactly its old bytes and starts pocket charges without reading the next record");
+        }
+        Check(originalTag==0x56544E48,"HNTV announces the appended free-bay timers");
+        if(originalTag==0x56544E48) {
+            bytes.clear();Check(restored.m_ServicePods.TransferState(false,[](int* data,int count){return Write(data,count);}),"measure appended free-bay timers");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x55544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_ServicePods.timers.empty(),
+                "HNTU consumes exactly its old bytes and starts free-bay clocks without reading the next record");
+        }
+        Check(originalTag==0x55544E48,"HNTU announces the appended independent Armory timers");
+        if(originalTag==0x55544E48) {
+            bytes.clear();Check(restored.TransferArmoryScouts(false),"measure appended Armory timers");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x54544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_ArmoryScouts.timers.empty(),"HNTT consumes no Armory bytes and starts its timers fresh");
+        }
         if(originalTag==0x54544E48) {
             historical.resize(historical.size()-2*sizeof(int));
             originalTag=0x53544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
@@ -1185,7 +1283,13 @@ int main(int argc,char **argv) {
         bytes.clear();Check(nav.TransferWaypoints(false),"measure the appended waypoints block before corrupting a Nav setting");
         const auto waypointBytes=bytes.size();
         bytes.clear();Check(nav.TransferAiJets(false),"measure the AI Jet block before legacy corruption checks");
-        const auto laserBytes=3*sizeof(int)+bytes.size(); // cap wait and DoubleStats flags
+        const auto jetBytes=bytes.size();bytes.clear();Check(nav.TransferArmoryScouts(false),"measure the Armory timer extension before legacy corruption checks");
+        const auto armoryBytes=bytes.size();bytes.clear();
+        Check(nav.m_ServicePods.TransferState(false,[](int* data,int count){return Write(data,count);}),"measure the free-bay extension before legacy corruption checks");
+        const auto freeBayBytes=bytes.size();
+        bytes.clear();Check(nav.TransferPocket(false),"measure the pocket extension before legacy corruption checks");
+        const auto pocketTailBytes=bytes.size();
+        const auto laserBytes=3*sizeof(int)+jetBytes+armoryBytes+freeBayBytes+pocketTailBytes; // cap wait, DoubleStats, Armory, free-bay clocks and pocket charges
         bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");

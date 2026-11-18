@@ -37,9 +37,19 @@
 //
 // boxes: the objective box's and the scoreboard's switches (HudBoxesHost.cpp),
 // in network games too.
+//
+// editorpic: the save's satellite picture and the editor's exit after it
+// (PictureTick, T-837).
+//
+// editorsun: the ground's light after Sun commands and VRV's relight
+// (SunTick, T-837).
+//
+// editorpool: the Object tool's textured pool, made, in the game's files
+// at once and built beside the stock one (PoolTick, T-837).
 #ifdef VRV_TEST_HOOKS
 #include <ScriptUtils.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -51,6 +61,7 @@
 #include "EditorBrush.h"
 #include "EditorBrushHost.h"
 #include "EditorEnvironment.h"
+#include "EditorSaveHost.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
 #include "EditorWheel.h"
@@ -510,6 +521,197 @@ void ChecksTick(const char *which)
 	}
 }
 
+// editorpool (T-837): the Object tool's "Generate textured pool" for the
+// Texture page's tile 6 (dune6.tga on vrv_new_blank). Opens the editor, sets
+// the tile and presses the button the way the Object tool's Cmd does, then
+// checks the pool's three files are in the game's files at once, builds it
+// and the stock Biometal Pool (mire plate) side by side in front of the
+// editor's camera and takes a screenshot of both.
+void PoolTick()
+{
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0;
+	++s_Ticks;
+	if(s_Step >= 4) return;
+	if(s_Ticks < 100 || !OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorpool: editor open at tick %d, tabs %s", s_Ticks, IFace_IsActive("VrvEditorTabs") ? "up" : "down"); }
+	const int since = s_Ticks - s_Open;
+	if(s_Step == 0 && since > 40)
+	{
+		IFace_SetInteger("editor.texture.index", 6);
+		IFace_ConsoleCmd("vrv.editor.pool.press 1"); // the Object tool's button
+		VrvLog("TEST editorpool: tile 6 chosen, Generate textured pool pressed (save page %s)", IFace_IsActive("VrvEditorSave") ? "up" : "down");
+		s_Step = 1;
+	}
+	else if(s_Step == 1 && since > 50)
+	{
+		char config[64] = "";
+		IFace_GetString("editor.object.config", config, sizeof(config));
+		VrvLog("TEST editorpool: press %d left; Pool_dune6.odf %s, .msh %s; Place's config '%s'", IFace_GetInteger("vrv.editor.pool.press"),
+			DoesFileExist("Pool_dune6.odf") ? "found" : "MISSING", DoesFileExist("Pool_dune6.msh") ? "found" : "MISSING", config);
+		Vector at, look;
+		GetCameraPosition(at, look);
+		const float flat = std::sqrt(look.x * look.x + look.z * look.z);
+		Vector ahead(at.x + (flat > 0.01f ? look.x / flat : 0.0f) * 70.0f, 0.0f, at.z + (flat > 0.01f ? look.z / flat : 1.0f) * 70.0f);
+		const float rx = flat > 0.01f ? -look.z / flat : 1.0f, rz = flat > 0.01f ? look.x / flat : 0.0f;
+		Vector left(ahead.x - rx * 14.0f, 0.0f, ahead.z - rz * 14.0f), right(ahead.x + rx * 14.0f, 0.0f, ahead.z + rz * 14.0f);
+		left.y = TerrainFindFloor(left.x, left.z);
+		right.y = TerrainFindFloor(right.x, right.z);
+		const Handle made = BuildObject("Pool_dune6", 0, left), stock = BuildObject("mepool01", 0, right);
+		char odf[64] = "";
+		if(made) GetObjInfo(made, Get_ODF, odf);
+		VrvLog("TEST editorpool: camera (%.0f, %.0f, %.0f) looking (%.2f, %.2f, %.2f); Pool_dune6 %s at (%.0f, %.0f) odf '%s', mepool01 %s at (%.0f, %.0f)",
+			at.x, at.y, at.z, look.x, look.y, look.z, made ? "built" : "NOT built", left.x, left.z, odf, stock ? "built" : "NOT built", right.x, right.z);
+		s_Step = 2;
+	}
+	else if(s_Step == 2 && since > 110)
+	{
+		IFace_ConsoleCmd("iface.screenshot");
+		VrvLog("TEST editorpool: shot (left the generated pool, right the stock one)");
+		s_Step = 3;
+	}
+	else if(s_Step == 3 && since > 150)
+	{
+		s_Step = 4;
+		Signal("done");
+	}
+}
+
+// editorsun (T-837): the owner's Sun settings showed on the ground only
+// after a brush stroke. Opens the editor; shot a; the sun red and the shadow
+// blue as bare commands; shot b (the ground as it was if the engine keeps its
+// lighting); terrain.recomputevalues, timed; shot c; then VRV's own Sun
+// sliders (green sun) as a player moves them; shot d, after VRV's relight.
+void SunTick()
+{
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0;
+	++s_Ticks;
+	if(s_Step >= 6) return;
+	if(s_Ticks < 100 || !OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorsun: editor open at tick %d, tabs %s", s_Ticks, IFace_IsActive("VrvEditorTabs") ? "up" : "down"); }
+	const int since = s_Ticks - s_Open;
+	if(s_Step == 0 && since > 40)
+	{
+		IFace_ConsoleCmd("iface.screenshot");
+		VrvLog("TEST editorsun: shot a (stock light)");
+		s_Step = 1;
+	}
+	else if(s_Step == 1 && since > 60)
+	{
+		IFace_ConsoleCmd("sun.color 255 0 0");
+		IFace_ConsoleCmd("sky.ambientColor 0 0 255");
+		VrvLog("TEST editorsun: sun.color 255 0 0, sky.ambientColor 0 0 255 sent");
+		s_Step = 2;
+	}
+	else if(s_Step == 2 && since > 110)
+	{
+		IFace_ConsoleCmd("iface.screenshot");
+		VrvLog("TEST editorsun: shot b (commands only)");
+		s_Step = 3;
+	}
+	else if(s_Step == 3 && since > 130)
+	{
+		const auto start = std::chrono::steady_clock::now();
+		IFace_ConsoleCmd("terrain.recomputevalues");
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		VrvLog("TEST editorsun: terrain.recomputevalues took %.1f ms (map %.0f..%.0f x %.0f..%.0f)", ms, GetTerrainMinX(), GetTerrainMaxX(), GetTerrainMinZ(), GetTerrainMaxZ());
+		s_Step = 4;
+	}
+	else if(s_Step == 4 && since > 180)
+	{
+		IFace_ConsoleCmd("iface.screenshot");
+		VrvLog("TEST editorsun: shot c (after recompute)");
+		// The player's way: VRV's Sun sliders, a green sun.
+		IFace_SetInteger("vrv.editor.sun.red", 30);
+		IFace_SetInteger("vrv.editor.sun.green", 255);
+		IFace_SetInteger("vrv.editor.sun.blue", 30);
+		VrvLog("TEST editorsun: VRV sun sliders set green");
+		s_Step = 5;
+	}
+	else if(s_Step == 5 && since > 260)
+	{
+		IFace_ConsoleCmd("iface.screenshot");
+		VrvLog("TEST editorsun: shot d (VRV's sliders)");
+		s_Step = 6;
+		Signal("done");
+	}
+}
+
+// editorpic (T-837): opens the editor, builds a recycler in the map's
+// north-east quarter and a factory in its south-west one (the picture must
+// show north up and the map edge to edge), takes the save's satellite picture
+// into VRV_SIGNAL_DIR, logs the camera while it runs, closes the editor and
+// logs the game's time 150 UI ticks later (the old picture left the engine's
+// CINERACTIVE view behind: about a turn a second, no HUD).
+void PictureTick()
+{
+	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0, s_Closed = 0, s_Started = 0, s_Wait = 0;
+	static float s_Time = 0.0f;
+	++s_Ticks;
+	if(s_Step >= 4)
+	{
+		const int after = s_Ticks - s_Closed;
+		if(s_Step == 4 && after == 10) { s_Time = static_cast<float>(GetTime()); VrvLog("TEST editorpic: editor closed, menu %s, game time %.2f", IFace_IsActive("EditMenu") ? "up" : "down", s_Time); }
+		if(s_Step == 4 && after == 160)
+		{
+			const float now = static_cast<float>(GetTime());
+			VrvLog("TEST editorpic: 150 UI ticks later game time %.2f (+%.2f s)", now, now - s_Time);
+			Signal("shot-after");
+			IFace_ConsoleCmd("iface.screenshot"); // the game after the editor: cockpit and HUD
+			s_Step = 5;
+		}
+		if(s_Step == 5 && after == 200) { Signal("done"); s_Step = 6; }
+		return;
+	}
+	if(s_Ticks < 100 || !OpenEditor(s_Ticks, s_Asked)) return;
+	if(!s_Open) { s_Open = s_Ticks; VrvLog("TEST editorpic: editor open at tick %d", s_Ticks); }
+	const int since = s_Ticks - s_Open;
+	if(s_Step == 0 && since > 40)
+	{
+		const float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
+		const float cx = (minX + maxX) * 0.5f, cz = (minZ + maxZ) * 0.5f, qx = (maxX - minX) * 0.25f, qz = (maxZ - minZ) * 0.25f;
+		const Vector ne(cx + qx, TerrainFindFloor(cx + qx, cz + qz), cz + qz), sw(cx - qx, TerrainFindFloor(cx - qx, cz - qz), cz - qz);
+		const Handle a = BuildObject("ibrecy", 1, ne), b = BuildObject("ibfact", 1, sw);
+		VrvLog("TEST editorpic: map %.0f..%.0f x %.0f..%.0f; ibrecy %s at NE (%.0f, %.0f), ibfact %s at SW (%.0f, %.0f)", minX, maxX, minZ, maxZ,
+			a ? "built" : "FAILED", ne.x, ne.z, b ? "built" : "FAILED", sw.x, sw.z);
+		Signal("shot-before");
+		IFace_ConsoleCmd("iface.screenshot"); // the editor as the player sees it
+		s_Step = 1;
+	}
+	else if(s_Step == 1 && since > 100)
+	{
+		char dir[512] = "";
+		size_t size = 0;
+		if(getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") != 0 || !dir[0]) { VrvLog("TEST editorpic: no VRV_SIGNAL_DIR"); Signal("done"); s_Step = 6; return; }
+		const std::wstring folder(dir, dir + strlen(dir));
+		vrv::editorsave::TestPicture(folder.c_str(), "t837pic");
+		s_Started = s_Ticks;
+		VrvLog("TEST editorpic: picture %s", vrv::editorsave::PictureRunning() ? "started" : "did NOT start");
+		s_Step = 2;
+	}
+	else if(s_Step == 2)
+	{
+		Vector at, look;
+		GetCameraPosition(at, look);
+		if((s_Ticks - s_Started) % 8 == 4) VrvLog("TEST editorpic: tick %d camera (%.0f, %.0f, %.0f) looking (%.2f, %.2f, %.2f), menu %s", s_Ticks - s_Started, at.x, at.y, at.z, look.x, look.y, look.z, IFace_IsActive("EditMenu") ? "up" : "down");
+		if(!vrv::editorsave::PictureRunning())
+		{
+			VrvLog("TEST editorpic: picture over after %d ticks; menu %s; camera (%.0f, %.0f, %.0f)", s_Ticks - s_Started, IFace_IsActive("EditMenu") ? "up" : "down", at.x, at.y, at.z);
+			Signal("shot-back");
+			s_Step = 3;
+		}
+		else if(s_Ticks - s_Started > 400) { VrvLog("TEST editorpic: picture still running after 400 ticks"); s_Step = 3; }
+	}
+	else if(s_Step == 3)
+	{
+		if(++s_Wait < 40) return;
+		if(s_Wait == 40) { Vector at, look; GetCameraPosition(at, look); VrvLog("TEST editorpic: 40 ticks after: menu %s, camera (%.0f, %.0f, %.0f)", IFace_IsActive("EditMenu") ? "up" : "down", at.x, at.y, at.z); }
+		IFace_ConsoleCmd("mission.edit"); // the editor's own key: closes it
+		s_Closed = s_Ticks;
+		s_Step = 4;
+		VrvLog("TEST editorpic: closing the editor");
+	}
+}
+
 void VrvTestUiTick()
 {
 	static std::string s_Phase;
@@ -526,6 +728,9 @@ void VrvTestUiTick()
 	if(!strncmp(which, "hud", 3)) { HudTunerTestTick(which); return; }
 	if(!strcmp(which, "editorpages")) { PagesTick(); return; }
 	if(!strcmp(which, "editorlive")) { LiveTick(); return; }
+	if(!strcmp(which, "editorpic")) { PictureTick(); return; }
+	if(!strcmp(which, "editorsun")) { SunTick(); return; }
+	if(!strcmp(which, "editorpool")) { PoolTick(); return; }
 	if(!strncmp(which, "editorchecks", 12)) { ChecksTick(which); return; }
 	if(strncmp(which, "editormirror", 12)) return;
 	if(s_Phase != which) { s_Phase = which; s_Ticks = s_Asked = s_Open = s_Step = s_Wait = 0; s_Ready = s_Phase == "editormirror"; }

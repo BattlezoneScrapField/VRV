@@ -166,7 +166,11 @@ $playSettings = @(
 	@{ Key = 'doubleammo'; Label = 'Ammo: %d0%%'; Slider = $true; Choices = $statChoices },
 	# T-791: the engine's parallel scrap generation (ParallelScrap.h). Off by
 	# default; the label keeps the column of the rows above it.
-	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') }
+	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') },
+	# T-739: the computers' old random starting weapon upgrades (AiDispatch.h),
+	# Off by default. Beside: drawn on the row above, right of its switch (the
+	# page has no room for another row).
+	@{ Key = 'enhanceaiweapons'; Label = 'Enhance AI weapons:'; Choices = @('Off', 'On'); Beside = $true }
 )
 # No game mode row: every game is a commander game (the owner: pilot mode is
 # not supported).
@@ -186,7 +190,9 @@ $mpiSettings = @(
 	@{ Key = 'visible'; Label = 'Who can join:'; Choices = @('Anyone', 'Password') },
 	@{ Key = 'doublehp'; Label = 'Health: %d0%%'; Slider = $true; Choices = $statChoices },
 	@{ Key = 'doubleammo'; Label = 'Ammo: %d0%%'; Slider = $true; Choices = $statChoices },
-	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') }
+	@{ Key = 'concurrentextractor'; Label = 'Concurrent scrap:'; Choices = @('Off', 'On') },
+	# T-739: the session integer RuntimeData.h kMpiEnhanceWeaponsVar (ivar57).
+	@{ Key = 'enhanceaiweapons'; Label = 'Enhance AI weapons:'; Choices = @('Off', 'On'); Beside = $true }
 )
 # Starter presets. Values index the choices above (0 = Random).
 $playPresets = @(
@@ -367,6 +373,17 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		}
 		return $row
 	}
+	# A Beside setting (Off/On) on the right half of the row above: its label
+	# at 290, wider than the column (125: "Enhance AI weapons:" is ~1.1 times
+	# "Concurrent scrap:" in the shell font), its radios at 420 and 500, so
+	# the last one ends inside the option grid (515 + 72).
+	function BesideRow($set, [int]$s, [int]$y, [int]$Tab) {
+		$row = @(Label "$($set.Key)Title" 290 $y 125 $set.Label)
+		for ($c = 0; $c -lt $set.Choices.Count; $c++) {
+			$row += Radio "$($set.Key)$c" (420 + $c * 80) $y 72 $set.Choices[$c] "$Prefix.$s.$($set.Key)" $c $Tab
+		}
+		return $row
+	}
 	# The stat multipliers side by side: label, slider, label, slider. Both
 	# sliders end on the right edge of the option grid (515 + 72).
 	function StatRow([int]$s, [int]$y, [int]$Tab) {
@@ -404,6 +421,10 @@ function PresetPage([string]$Window, [string]$Title, [string]$Prefix, $Settings,
 		$y = 20
 		$statsDrawn = $false
 		foreach ($set in @($Settings | Where-Object { $Optional -notcontains $_.Key })) {
+			if ($set.ContainsKey('Beside')) {
+				# On the row above (its own row is not counted).
+				$lines.AddRange([string[]](BesideRow $set $s ($y - 17) 3)); continue
+			}
 			if ($set.ContainsKey('Slider')) {
 				# The two stat sliders share one row (Health | Ammo): the
 				# column has no room for two more rows.
@@ -504,7 +525,8 @@ function FadeAllBut([string[]]$Keep) { return @($pages | Where-Object { $Keep -n
 $main = New-Object System.Collections.Generic.List[string]
 $main.AddRange([string[]]@('ConfigureVarSys()', '{', 'CreateInteger("vrv.match.doublehp", 10);', 'SetIntegerRange("vrv.match.doublehp", 10, 20);',
 	'CreateInteger("vrv.match.doubleammo", 10);', 'SetIntegerRange("vrv.match.doubleammo", 10, 20);',
-	'CreateInteger("vrv.match.concurrentextractor", 0);', 'SetIntegerRange("vrv.match.concurrentextractor", 0, 1);', '}'))
+	'CreateInteger("vrv.match.concurrentextractor", 0);', 'SetIntegerRange("vrv.match.concurrentextractor", 0, 1);',
+	'CreateInteger("vrv.match.enhanceaiweapons", 0);', 'SetIntegerRange("vrv.match.enhanceaiweapons", 0, 1);', '}'))
 $main.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"shell.page`", 0);", "`tSetIntegerRange(`"shell.page`", 0, 8);", '}', ''))
 # T-691: the cfg keyboard (T-658) is gone, but the pages it left in a profile's
 # addon\VRV Menu are read here, before any DLL can run (OldMenuKeys.h cleans them in
@@ -634,7 +656,9 @@ $guard = New-Object System.Collections.Generic.List[string]
 $guard.AddRange([string[]]@('ConfigureVarSys()', '{', "`tCreateInteger(`"vrv.play.shell`", 0);", "`tCreateInteger(`"vrv.mpi.shell`", 0);",
 		"`tCreateInteger(`"vrv.play.startmyrace`", 0);", "`tCreateInteger(`"vrv.play.starthisrace`", 0);",
 		"`tCreateInteger(`"vrv.play.restored`", 0);", "`tCreateInteger(`"vrv.mpi.restored`", 0);", "`tCreateInteger(`"vrv.play.trip`", 0);",
-		"`tCreateInteger(`"vrv.maps.edit`", 0);"))
+		"`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 0);",
+		# T-836: Instant Action's Launch sets it (New-InstantPages.ps1); the game reads it.
+		"`tCreateInteger(`"vrv.ia.pending`", 0);"))
 for ($s = 1; $s -le $slotCount; $s++) { $guard.Add("`tCreateInteger(`"vrv.play.$s.poolreset`", 0);") }
 $guard.Add('}')
 Write-Cfg $shellDir 'vrv_menu_guard.cfg' 'run by the mission DLL: 1 when the menu made the preset variables' $guard
@@ -750,7 +774,7 @@ Roll 'VrvPlayNowRoll' 'PLAY NOW, first roll (seed VRVFIRST): ISDF against Scion 
 	'Cmd("options.instant.int29 0");', 'Cmd("options.instant.string1 ''ivrecy_vsr''");', 'Cmd("options.instant.string3 ''stratstartingvsr.odf''");',
 	'Cmd("options.instant.int30 0");', 'Cmd("options.instant.string0 ''vsr_''");',
 	'Cmd("options.instant.int28 2");', 'Cmd("options.instant.bool0 1");', 'Cmd("options.instant.int5 1");', 'Cmd("options.instant.bool3 1");',
-	'Cmd("vrv.match.doublehp 10");', 'Cmd("vrv.match.doubleammo 10");', 'Cmd("vrv.match.concurrentextractor 0");',
+	'Cmd("vrv.match.doublehp 10");', 'Cmd("vrv.match.doubleammo 10");', 'Cmd("vrv.match.concurrentextractor 0");', 'Cmd("vrv.match.enhanceaiweapons 0");',
 	'Cmd("shell.instant.goaltype 1");',
 	'Cmd("shell.instant.launch");')
 Roll 'VrvMpiNowRoll' 'MPI NOW, first roll: host a VRV strategy game on Brave Lil Toaster' @(
@@ -874,7 +898,11 @@ $guideTrip = [int]([regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoo
 if (-not $guides.Count -or -not $guideTrip) { throw 'GuideLinks.h: guide table or kTRIP_BASE not found.' }
 
 $maps = New-Object System.Collections.Generic.List[string]
-$maps.Add('Exec("vrv_maps_vars.cfg");'); $maps.Add('')
+$maps.Add('Exec("vrv_maps_vars.cfg");')
+# My maps' list (MyMaps.h): a root window the mission DLL writes again at
+# the end of every mission and on every menu trip; shown over the My maps
+# section only.
+$maps.Add('ExecOptional("vrv_mymaps_list.cfg");'); $maps.Add('')
 $maps.Add('CreateControl("ShellVrvMaps", "WINDOW")'); $maps.Add('{')
 $maps.Add("`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"); $maps.Add("`tStyle(`"TRANSPARENT`", `"INERT`");")
 $maps.Add("`tCreateControl(`"Panel`", `"WINDOW`")"); $maps.Add("`t{")
@@ -926,7 +954,7 @@ $start += Label 'BlankText' 315 19 305 'Flat 4096 m, your scout; drag the paths 
 $start += Press 'Open' 0 36 300 'Open an installed map (Instant Action)' 'Open' 3
 $start += Label 'Keys' 315 36 305 'In the map: Ctrl+K opens the editor' 3 'MEDIUM'
 $helpY = 58
-$startEvents = [ordered]@{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
+$startEvents = [ordered]@{ Open = $toInstant; Blank = @('Cmd("shell.stopSound mire22_2.wav");', 'Cmd("vrv.maps.edit 1");', 'Cmd("shell.single.launch vrv_new_blank.bzn");') }
 if ($templatesReady) {
 	$start += Label 'NewTitle' 0 58 620 'A new map of your own: a quick start sets every row, change any, name it, Create:' 3
 	for ($i = 0; $i -lt $templates.Count; $i++) {
@@ -950,9 +978,18 @@ if ($templatesReady) {
 }
 $start += TextList 'StartHelp' 0 $helpY 625 (372 - $helpY) 'vrv_help_newmap.txt' 3
 MapsSection 'Start' $start $startEvents
-MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps are in the Instant Action list once they have a .inf:' 3) +
-	(Press 'Open' 0 18 300 'Choose your map in Instant Action' 'Open' 3) +
-	(TextList 'MineHelp' 0 40 625 332 'vrv_help_mymaps.txt' 3)) @{ Open = $toInstant }
+# My maps (T-837, MyMaps.h): every map saved under the profile's addon
+# folder in the list the mission DLL writes; Open (or a double click in the
+# list) is a menu trip that opens the picked row as an editing session.
+$myHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\MyMaps.h'))
+$myList = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($myHeader, "kLIST_$_ = (-?\d+)").Groups[1].Value) }
+$myTrip = [int]([regex]::Match($myHeader, 'kTRIP = (\d+);').Groups[1].Value)
+if (-not $myTrip -or -not $myList[2]) { throw 'MyMaps.h: kTRIP or kLIST_* not found.' }
+$openMine = @('Deactivate("|VrvMyMaps");', 'Cmd("shell.stopSound mire22_2.wav");', "Cmd(`"vrv.play.trip $myTrip`");", 'Cmd("shell.single.launch vrv_trip.bzn");')
+MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps, newest first: pick one, then Open it (or double-click it) to go on editing.' 3) +
+	(Press 'Open' 0 268 300 'Open the picked map in the editor' 'Open' 3 -Blink) +
+	(Press 'Instant' 315 268 305 'Or pick a map in Instant Action' 'Instant' 3) +
+	(TextList 'MineHelp' 0 290 625 82 'vrv_help_mymaps.txt' 3)) ([ordered]@{ Open = $openMine; Instant = @('Deactivate("|VrvMyMaps");') + $toInstant })
 MapsSection 'Fix' (@(Label 'Title' 0 0 620 'Map will not load, crashes or looks wrong? Check here first:' 3) +
 	(TextList 'FixHelp' 0 18 625 354 'vrv_help_repair.txt' 3))
 MapsSection 'Help' @(TextList 'Text' 0 0 625 372 'vrv_help_editor.txt' 3)
@@ -962,17 +999,22 @@ $sections = $tabs | ForEach-Object { $_.Key }
 foreach ($k in $sections) {
 	$maps.Add("`t`tOnEvent(`"Show$k`")"); $maps.Add("`t`t{")
 	foreach ($o in $sections) { if ($o -ne $k) { $maps.Add("`t`t`tDeactivate(`"|ShellVrvMaps.Panel.$o`");") } }
-	$maps.Add("`t`t`tActivate(`"|ShellVrvMaps.Panel.$k`");"); $maps.Add("`t`t}")
+	$maps.Add("`t`t`tActivate(`"|ShellVrvMaps.Panel.$k`");")
+	# The list over My maps only; the newest map picked, so Open goes on at once.
+	if ($k -eq 'Mine') { $maps.AddRange([string[]]@("`t`t`tCmd(`"vrv.maps.open 1`");", "`t`t`tDeactivate(`"|VrvMyMaps`");", "`t`t`tActivate(`"|VrvMyMaps`");")) }
+	else { $maps.Add("`t`t`tDeactivate(`"|VrvMyMaps`");") }
+	$maps.Add("`t`t}")
 }
 $maps.Add("`t} // end of Panel")
 $maps.AddRange([string[]](MenuButton 'Back' 'Main' @('LEFT', 'TOP') 20 20 139 'Back'))
-$maps.AddRange([string[]]@("`tOnEvent(`"Back`")", "`t{", "`t`tFadeOut(`"|ShellVrvMaps`");", "`t`tFadeIn(`"|ShellMain`");", "`t}",
-		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tcmd(`"shell.background instant.tga BackStarField.tga`");", "`t`tCmd(`"vrv.maps.tab 0`");"))
+$maps.AddRange([string[]]@("`tOnEvent(`"Back`")", "`t{", "`t`tDeactivate(`"|VrvMyMaps`");", "`t`tFadeOut(`"|ShellVrvMaps`");", "`t`tFadeIn(`"|ShellMain`");", "`t}",
+		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tcmd(`"shell.background instant.tga BackStarField.tga`");", "`t`tCmd(`"vrv.maps.tab 0`");", "`t`tDeactivate(`"|VrvMyMaps`");"))
 foreach ($o in ($sections | Select-Object -Skip 1)) { $maps.Add("`t`tDeactivate(`"|ShellVrvMaps.Panel.$o`");") }
 $maps.Add("`t`tActivate(`"|ShellVrvMaps.Panel.Start`");"); $maps.Add("`t}")
 # FadeIn activates every child again after Control::ActivateSelf (all
 # sections showed at once): switch once more when the fade-in finishes.
 $maps.Add("`tOnEvent(`"Control::FinishFadeInSelf`")"); $maps.Add("`t{")
+$maps.Add("`t`tDeactivate(`"|VrvMyMaps`");")
 foreach ($o in ($sections | Select-Object -Skip 1)) { $maps.Add("`t`tDeactivate(`"|ShellVrvMaps.Panel.$o`");") }
 $maps.Add("`t`tActivate(`"|ShellVrvMaps.Panel.Start`");"); $maps.Add("`t}"); $maps.Add('}')
 Write-Cfg $shellDir 'vrv_shell_maps.cfg' 'Map Creator: starting a map, the player''s maps, repair, the editor''s guides and GBD''s guides' $maps
@@ -984,8 +1026,17 @@ foreach ($set in $newSettings) {
 	$default = $templates[0].Set[$set.Key]
 	$mapVars.Add("`tCreateInteger(`"vrv.maps.$($set.Key)`", $default);"); $mapVars.Add("`tSetIntegerRange(`"vrv.maps.$($set.Key)`", 0, $($set.Choices.Count - 1));")
 }
-$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", '}'))
+$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 1);", '}'))
 Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
+# My maps' list before any mission wrote it: equal to MyMaps.h ListFile for
+# no map (MyMapsTests.cpp compares them).
+$mine = New-Object System.Collections.Generic.List[string]
+$mine.AddRange([string[]]@('CreateControl("VrvMyMaps", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($myList[0]), $($myList[1]));", "`tSize($($myList[2]), $($myList[3]));",
+		"`tStyle(`"TRANSPARENT`");", "`tCreateControl(`"List`", `"LISTBOX`")", "`t{", "`t`tColorGroup(`"VRVBUTTON`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 0);",
+		"`t`tSize($($myList[2]), $($myList[3]));", "`t`tCellSize($($myList[2] - 15), 11);", "`t`tBorderSize(5);", "`t`tBevelSize(0);", "`t`tSliderPadding(5);", "`t`tFont(`"TINY`");",
+		"`t`tStyle(`"NOSELECTION`", `"VSLIDER`");", "`t`tUseVar(`"vrv.maps.open`");",
+		"`t`tAddTextItem(`"0`", `"No saved maps yet: start one on Start a map, then save it in the editor under a name of your own.`");", "`t}", '}'))
+Write-Cfg $shellDir 'vrv_mymaps_list.cfg' 'Map Creator''s My maps (the mission DLL writes the player''s own, MyMaps.h)' $mine
 
 # ---------------------------------------------------------------------------
 # The map editor: VRV's entry file installs its hotkeys each time it opens.
@@ -1030,8 +1081,9 @@ $keys.Add('// View: Alt+W wireframe, Alt+1..4 visibility 250/400/600/1000 m.')
 $keys.Add('Bind("+alt W", "editor.camera.wireframe");')
 $keys.Add('Bind("+ctrl Z", "vrv.editor.path.action 16");')
 foreach ($v in @(@(1, 250), @(2, 400), @(3, 600), @(4, 1000))) { $keys.Add("Bind(`"+alt $($v[0])`", `"sky.visibilityrange $($v[1])`");") }
-$keys.Add('// Fill the whole map: Alt+F height foreground, Alt+G texture foreground.')
-$keys.Add('Bind("+alt F", "editor.height.fill");')
+$keys.Add('// Fill the whole map: Ctrl+Alt+F height foreground, Alt+G texture foreground.')
+$keys.Add("// Alt+F alone is the game's framerate toggle (vid.framerate).")
+$keys.Add('Bind("+alt +ctrl F", "editor.height.fill");')
 $keys.Add('Bind("+alt G", "editor.texture.fill");')
 $keys.Add('// Alt+K: these shortcuts on screen (the Shortcuts button opens the same list).')
 $keys.Add('Bind("+alt K", "iface.activate VrvEditorKeysList");')
@@ -1093,9 +1145,12 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|Vr
 Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
 $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
-		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
-		'Cmd("iface.deactivate VrvEditorLive");', 'Cmd("iface.deactivate VrvPathChecklist");', 'Cmd("iface.deactivate VrvPathDelete");', 'Cmd("iface.deactivate VrvPathList");',
-		'Bind("+ctrl Z", "editor.undo");'))
+		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorSounds");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
+		'Cmd("iface.deactivate VrvEditorLive");', 'Cmd("iface.deactivate VrvPathChecklist");', 'Cmd("iface.deactivate VrvPathDelete");', 'Cmd("iface.deactivate VrvPathList");'))
+# Bind() adds a handler to a chord instead of replacing one, so the old
+# `Bind("+ctrl Z", "editor.undo")` here never restored anything: it stacked one
+# more native undo on every editor exit, and Ctrl+Z undid that many actions at
+# once. The game's own Ctrl+Z binding is never taken away, so nothing to restore.
 Write-Cfg $editorDir 'bzeditor_exit.cfg' 'closing the map editor: its interface' $exit
 
 Write-Host "Main menu, Play Presets, MPI NOW, Map Creator and editor hotkeys written to $OutDir"

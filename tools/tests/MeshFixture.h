@@ -20,9 +20,11 @@ struct Writer {
         for (float v : m) F(v);
     }
     // A square in the node's XY plane (flat: its XZ plane) of two triangles, on one material.
-    void Node(const std::string &name, float x, float y, float z, float side, bool mesh, const std::string &texture = "", bool flat = false) {
+    // flags: the node's render flags; 0x400 = not drawn (T-831).
+    void Node(const std::string &name, float x, float y, float z, float side, bool mesh, const std::string &texture = "", bool flat = false,
+              uint32_t flags = 0x650000) {
         Name(name);
-        U32(0); U32(1); U32(0x650000);
+        U32(0); U32(1); U32(flags);
         Matrix(x, y, z);
         U32(0);
         U32(1);
@@ -60,7 +62,7 @@ inline std::string Sample() {
     for (int i = 0; i < 64; ++i) w.U32(0x11111111u);
     w.Node("root", 0, 0, 0, 0, false);
     w.U32(kPUSH);
-    w.Node("terrain", 0, 0, 0, 50, true);      // the pad: not drawn
+    w.Node("terrain", 0, 0, 0, 50, true, "", false, 0x650400); // the terrain stamp: not drawn
     w.U32(kEND);
     w.U32(kSIBLING);
     w.Node("body", 0, 2, 0, 1, true);

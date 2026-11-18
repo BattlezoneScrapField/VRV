@@ -216,8 +216,9 @@ mouse input intended for the native Satellite Logout or other game controls.
 UI scale, icon size, row spacing and horizontal/vertical margins. Width and
 height use logical HUD pixels and remain bounded by the actual viewport.
 Font and icon minima prevent unreadable rows. Automatic fitting sizes killer
-and victim columns separately from visible names, with small bounded steps;
-turn it Off for a fixed configured width. All values persist in the existing
+and victim columns separately from the exact visible name lengths and rounds
+each row up to a bounded two-glyph pixel grid, so one native configuration still
+covers every row; turn it Off for a fixed configured width. All values persist in the existing
 version-one settings file and participate in page/all resets and Custom presets.
 
 Content fitting reuses already indexed selected-reticle sheets and at most64

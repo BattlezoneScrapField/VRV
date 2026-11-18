@@ -115,6 +115,17 @@ $relativePaths = @(
 	'Data/Radar/vrv_radar_cyan.dds',
 	'Data/Radar/vrv_radar_ice.dds',
 	'Data/Effects/vrv_shieldglint.odf', # a shield's glint, VRV's own
+	# T-838: the editor's sound point (an ObjectSpawn spawning nothing), VRV's own.
+	'Data/Editor/vrv_sndpoint.odf',
+    # Saved Camera Pods must exist before the mission DLL starts its runtime.
+    'Data/Editor/ivrv_cam_pod.odf', 'Data/Editor/fvrv_cam_pod.odf', 'Data/Editor/evrv_cam_pod.odf',
+	# T-826: the bullet-hole atlas, procedural (tools/New-HoleAtlas.py).
+	'Data/vrv_holes.dds',
+	# T-833: metal bullet holes from the owner's pictures (media/decals/metal,
+	# tools/New-MetalHoleAtlas.py): multiply encoding and plate picture.
+	'Data/vrv_mhole1.dds', 'Data/vrv_mhole2.dds',
+	# T-832: ground decals from the owner's pictures (media/decals, tools/New-DecalAtlas.py).
+	'Data/vrv_decals.dds',
 	# Procedural VRV hit sounds (tools/New-HitmarkerSounds.py), not local voices.
 	'Data/hit_mark.wav', 'Data/hit_crit.wav', 'Data/hit_kill.wav',
 	# Original generated silence for both native confirmations of Ctrl+,.
@@ -131,6 +142,8 @@ $relativePaths = @(
 	'Data/Effects/vrv_jet_hadean.odf',
 	'Data/Effects/vrv_jet_cerberi.odf',
 	'Data/Effects/sparker.odf', # the build effect's sparks, VRV's own
+	# T-912: the service pod's green-blue refresh, VRV's own (ServiceRefresh.h).
+	'Data/Effects/vrv_service_refresh.odf',
 	'Data/Weapons/vrv_nativejet.odf',
 	'Data/Weapons/vrv_nativejet_carrier.odf',
 	'Data/Weapons/vrv_lmsl.odf',
@@ -154,6 +167,9 @@ $relativePaths = @(
 	'Data/Config/Shell/vrv_shell_build.cfg',
 	'Data/Config/Shell/vrv_shell_colors.cfg',
 	'Data/Config/Shell/vrv_pool_list.cfg',
+	'Data/Config/Shell/vrv_mymaps_list.cfg',
+	# T-836: Instant Action runs it whenever it opens; the profile's copy wins.
+	'Data/Config/Shell/vrv_instant_values.cfg',
 	'Data/Config/Shell/vrv_last_map.cfg',
 	'Data/Config/Shell/vrv_shell_play.cfg',
 	'Data/Config/Shell/vrv_shell_mpi.cfg',

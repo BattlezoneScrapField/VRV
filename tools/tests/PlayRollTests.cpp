@@ -113,6 +113,31 @@ int main()
 		Check(Index(roll,"vrv.match.concurrentextractor")>Index(roll,"vrv.match.doubleammo") &&
 			Index(roll,"vrv.match.concurrentextractor")<Index(roll,"shell.instant.launch"),"the extractor choice sits with the stat options before launch");
 	}
+	// T-739: Enhance AI weapons is an Off/On preset key, off by default, never
+	// random: a preset left alone starts the computers on stock weapons.
+	int weaponsKey=-1;
+	for(int k=0;k<KEY_COUNT;++k) if(std::string(KeyName(k))=="enhanceaiweapons") weaponsKey=k;
+	Check(weaponsKey>=0 && weaponsKey!=extractorKey && Choices(weaponsKey)==2,"the Enhance AI weapons preset key is an Off/On choice");
+	Check(KeyFromName("enhanceaiweapons")==weaponsKey,"the Enhance AI weapons variable name reads back to its key");
+	Check(Value(r1,"vrv.match.enhanceaiweapons")==0,"default preset keeps the computers on stock weapons");
+	for(uint32_t s=1;s<=200;++s) Check(Value(Draw(random,s*2654435761u,maps,""),"vrv.match.enhanceaiweapons")==0,"Enhance AI weapons never rolls on");
+	for(int on=0;on<2 && weaponsKey>=0;++on) for(int extractor=0;extractor<2;++extractor) {
+		Preset with=random;with.value[weaponsKey]=on;with.value[extractorKey]=extractor;
+		const auto roll=Draw(with,42,maps,"");
+		Check(Value(roll,"vrv.match.enhanceaiweapons")==on,"the Enhance AI weapons choice reaches the Instant Action launch");
+		Check(Value(roll,"vrv.match.concurrentextractor")==extractor,"the weapon switch leaves the extractor switch alone");
+		Check(Index(roll,"vrv.match.enhanceaiweapons")>Index(roll,"shell.instant.loadDataSelChanged") &&
+			Index(roll,"vrv.match.enhanceaiweapons")<Index(roll,"shell.instant.launch"),"the weapon choice is set after the map defaults and before launch");
+	}
+	// A roll written before T-739 (the profile's addon\VRV Menu copy) gets the
+	// switch Off before its launch, so PLAY NOW never keeps a stale On.
+	{
+		const std::string old = "Cmd(\"vrv.match.doublehp 10\");\r\nCmd(\"vrv.match.doubleammo 10\");\r\nCmd(\"vrv.match.concurrentextractor 0\");\r\nCmd(\"shell.instant.launch\");\r\n";
+		const std::string up = UpgradeRoll(old);
+		Check(up.find("Cmd(\"vrv.match.enhanceaiweapons 0\");")!=std::string::npos &&
+			up.find("vrv.match.enhanceaiweapons")<up.find("shell.instant.launch"),"an older roll gets Enhance AI weapons Off before launch");
+		Check(UpgradeRoll(up)==up,"the upgrade adds the switch once");
+	}
 	Check(r1.commands == r2.commands && r1.summary == r2.summary, "a seed replays the same game");
 	std::set<std::string> games, mapsSeen; std::set<int> mine, theirs, levels, scraps, aips;
 	for(uint32_t s = 1; s <= 3000; ++s)

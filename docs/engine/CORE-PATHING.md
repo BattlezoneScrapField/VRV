@@ -42,8 +42,8 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x24e727` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x24e738` | `0x32d53a` | FUN_0110d53a | — |
+| `0x24e727` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x24e738` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x24e74b` | `0x24b081` | FUN_0102b081 | — |
 | `0x24e756` | `0x24b664` | FUN_0102b664 | — |
 
@@ -78,8 +78,8 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x258a34` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x258a48` | `0x32d53a` | FUN_0110d53a | — |
+| `0x258a34` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x258a48` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 

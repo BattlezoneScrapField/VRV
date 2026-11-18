@@ -13,7 +13,7 @@ Both bodies are decoded in full and hashed. The header body is read down to its 
 cache body is read down to its rebuild gates. The readers they call stay uncontracted, and the page
 says so rather than describing code it did not measure.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -60,12 +60,12 @@ Direct call edges:
 | `0x2ea95c` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x2ea971` | `0x7458d` | memset | — |
 | `0x2ea983` | `0x651f3` | FUN_00e451f3 | — |
-| `0x2ea98f` | `0x72e5d` | FUN_00e52e5d | — |
+| `0x2ea98f` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2ea9a5` | `0x7458d` | memset | — |
 | `0x2ea9b3` | `0x51a81` | FUN_00e31a81 | — |
 | `0x2ea9d9` | `0x16406` | FUN_00df6406 | — |
 | `0x2ea9f2` | `0x512d0` | FUN_00e312d0 | — |
-| `0x2ea9fd` | `0x120ed` | FUN_00df20ed | — |
+| `0x2ea9fd` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x2eaa2a` | `0x31e50` | FUN_00e11e50 | — |
 | `0x2eaa39` | `0x31e50` | FUN_00e11e50 | — |
 | `0x2eaad8` | `0x72ea4` | free | — |
@@ -81,7 +81,7 @@ Direct call edges:
 | `0x2eabe3` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2eac15` | `0x525d9` | FUN_00e325d9 | — |
 | `0x2eac49` | `0x72ea4` | free | — |
-| `0x2eac90` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2eac90` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2eac9a` | `0x739d3` | FUN_00e539d3 | — |
 
 ## `0x2eaca0` — msh_cache_select (1,197 bytes)
@@ -132,8 +132,8 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x2eacaa` | `0x73a29` | __EH_prolog3_GS | — |
-| `0x2ead07` | `0x333945` | FUN_01113945 | — |
-| `0x2ead53` | `0x333945` | FUN_01113945 | — |
+| `0x2ead07` | `0x333945` | FUN_01113945 | [VARITEM-FLOAT-VALUE-GET-TWIN-0x333945.md](VARITEM-FLOAT-VALUE-GET-TWIN-0x333945.md) |
+| `0x2ead53` | `0x333945` | FUN_01113945 | [VARITEM-FLOAT-VALUE-GET-TWIN-0x333945.md](VARITEM-FLOAT-VALUE-GET-TWIN-0x333945.md) |
 | `0x2ead8a` | `0xac68` | FUN_00deac68 | — |
 | `0x2eada1` | `0xac68` | FUN_00deac68 | — |
 | `0x2eadaf` | `0x2d7540` | FUN_010b7540 | — |
@@ -141,17 +141,17 @@ Direct call edges:
 | `0x2eadf7` | `0x65073` | FUN_00e45073 | — |
 | `0x2eae39` | `0x65126` | FUN_00e45126 | — |
 | `0x2eae46` | `0x65126` | FUN_00e45126 | — |
-| `0x2eaee8` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2eaee8` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2eaf04` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2eaf15` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2eaf30` | `0x2fc510` | FUN_010dc510 | [CORE-MESH-LOAD.md](CORE-MESH-LOAD.md) |
-| `0x2eaf7d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2eb005` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2eaf7d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2eb005` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2eb019` | `0x338053` | FUN_01118053 | — |
 | `0x2eb076` | `0x2e31e2` | FUN_010c31e2 | [CORE-MESH-READ-REST.md](CORE-MESH-READ-REST.md) |
 | `0x2eb085` | `0x2e2f5d` | FUN_010c2f5d | [CORE-MESH-READ-REST.md](CORE-MESH-READ-REST.md) |
 | `0x2eb09f` | `0x2fc710` | FUN_010dc710 | [CORE-MESH-LOAD.md](CORE-MESH-LOAD.md) |
-| `0x2eb118` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2eb118` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2eb147` | `0x739d3` | FUN_00e539d3 | — |
 
 ## Limits

@@ -176,6 +176,12 @@ static bool GetODFStringInherited(const char *odf,const char *section,const char
 static void AddToMessagesBox(const char *message) { strcpy_s(lastMessage,message); }
 static void ShowVrvMessage(const char *message) { AddToMessagesBox(message); }
 static void VrvLog(const char*,...) {}
+// T-866: the engine's name over an object (GameObject+4, 65 bytes), which a
+// MorphTank's morph rewrites with its class unitName.
+static char objectNames[4096][65];
+static int nameWrites;
+static const char *GetObjectiveName(Handle h) { return objectNames[h]; }
+static void SetObjectiveName(Handle h,const char *n) { ++nameWrites;strncpy_s(objectNames[h],n,_TRUNCATE); }
 static void Goto(Handle h,const Vector &v,int) { if(!delayedGoto) { objects[h].cmd=CMD_GO; objects[h].where=v; objects[h].who=0; } }
 static void Stop(Handle h,int) { if(!delayedStop) { objects[h].cmd=CMD_NONE; objects[h].who=0; } }
 static void Attack(Handle h,Handle who,int) { objects[h].cmd=CMD_ATTACK; objects[h].who=who; }
@@ -388,6 +394,13 @@ static void TestAdaptiveDefend() {
     terrain=0;
 }
 int main() {
+    {
+        auto *openingStorage=new UnitDefense;auto &opening=*openingStorage;
+        Reset(opening);opening.m_NumScavEntries=0;objects[2].cmd=CMD_HUNT;
+        opening.StartTurrets(1);
+        Check(lastMessage[0]=='\0',"normal opening with no outlying extractor does not emit automatic Defend Pools complaints");
+        delete openingStorage;
+    }
     TestDryWithdraw();
     TestAdaptiveDefend();
     UnitDefense d; UnitDefense::TeamView view={};
@@ -705,6 +718,17 @@ int main() {
     d.m_NumGuns=8;
     Check(d.StartBaseTurret(2,100),"well protected base accepts an outer station");
     Check(DistanceXZ(objects[2].where,objects[3].pos)>unfortified+200,"balanced existing defenses allow useful outward expansion");
+    // T-941: a line of guns alone, with no lane fully covered, still counts
+    // as ground held and pushes the next station forward.
+    Reset(d);
+    for(int g=0;g<3;++g) {
+        objects[100+g].team=1; objects[100+g].cls="CLASS_TURRET";
+        objects[100+g].pos=Vector(-100,0,(g-1)*65.0f);
+        d.m_Gun[g]={100+g,1,objects[100+g].pos};
+    }
+    d.m_NumGuns=3;
+    Check(d.StartBaseTurret(2,100),"a gun line behind the base still accepts an outer station");
+    Check(DistanceXZ(objects[2].where,objects[3].pos)>unfortified+120,"standing guns push the next station forward, not to the perimeter");
     Check(!d.NearEnemyBase(1,objects[2].where,320),"maximum depth never enters enemy base territory");
     Check(!d.StartBaseTurret(2,9)&&!d.StartBaseTurret(2,101),"out of range Deepness refuses without clamping to an unsafe order");
     Reset(d); bases[1][0]=0;
@@ -1647,6 +1671,72 @@ int main() {
         Reset(d);d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;objects[2].deployed=true;
         Check(d.StartBaseTurret(2,60) && d.m_Turret[0].repairSpot==0,"without a repair destination Defend retains a valid station");
     }
+    // Damage after arrival must trigger the same repair/return trip as
+    // damage at the instant Defend was issued, at every supported TPS.
+    for(int tps:{10,20,30,60}) for(int job:{TURRET_ON_STATION,TURRET_SECURE_ON_STATION,TURRET_BASE_ON_STATION,TURRET_RING_ON_STATION}) {
+        Reset(d);d.m_TPS=tps;d.SetRepairRatio(0.25f);
+        Check(d.StartBaseTurret(2,60),"a healthy turret reserves a post before later damage");
+        const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
+        const int moving=job==TURRET_BASE_ON_STATION?TURRET_BASE_MOVING:job==TURRET_RING_ON_STATION?TURRET_RING_MOVING:
+            job==TURRET_SECURE_ON_STATION?TURRET_SECURE_MOVING:TURRET_MOVING;
+        objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turret[0].job=job;
+        if(job==TURRET_RING_ON_STATION)d.m_Turret[0].pool=4; // Ring jobs reserve a hostile base, not our recycler.
+        d.m_Turn+=tps;unitHealth[2]=0.14f;
+        // No aid yet: keep the station and retry when a bay appears.
+        d.UpdateTurret(0,tps);
+        Check(!d.m_Turret[0].repairSpot && d.m_Turret[0].job==job,"without aid a hurt stationed turret keeps defending");
+        bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
+        d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(d.m_Turret[0].repairSpot==7 && d.m_Turret[0].job==moving && objects[2].cmd==CMD_GO,
+            "a turret hurt after stationing packs up for repair in every defense mode");
+        Check(DistanceXZ(post,Vector(d.m_Turret[0].x,0,d.m_Turret[0].z))<0.01f,"the repair trip preserves the reserved post");
+        objects[2].deployed=false;objects[2].pos=Vector(0,0,-100);
+        objects[9].team=2;objects[9].pos=Vector(60,0,-100);shotAt[2]=1;shooterOf[2]=9;
+        const Vector repairWhere=objects[2].where;
+        d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(objects[2].cmd==CMD_GO && DistanceXZ(repairWhere,objects[2].where)<0.01f && d.m_Turret[0].repairSpot==7,
+            "incoming fire does not turn a repair trip into a new dig-in post");
+        Check(DistanceXZ(post,Vector(d.m_Turret[0].x,0,d.m_Turret[0].z))<0.01f,"incoming fire on repair preserves the return station");
+        objects[2].pos=objects[7].pos;objects[2].cmd=CMD_NONE;d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(objects[2].cmd==CMD_GET_REPAIR && d.m_Turret[0].repairSpot==7,"arrival asks the bay to repair the stationed turret");
+        unitHealth[2]=0.95f;d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(!d.m_Turret[0].repairSpot && d.m_Turret[0].job==moving && objects[2].cmd==CMD_GO && DistanceXZ(objects[2].where,post)<0.01f,
+            "recovery resumes the original defense mode and post");
+        objects[2].pos=Vector(0.5f*post.x,0,0.5f*post.z);d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(DistanceXZ(post,Vector(d.m_Turret[0].x,0,d.m_Turret[0].z))<0.01f,
+            "shots already received during repair do not dig in on the return trip");
+        objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turn+=tps;d.UpdateTurret(0,tps);
+        Check(d.m_Turret[0].job==job,"the repaired turret returns to station duty");
+    }
+    for(int cmd:{CMD_GO,CMD_DEFEND,CMD_FOLLOW}) {
+        Reset(d);d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
+        const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
+        objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turret[0].job=TURRET_BASE_ON_STATION;
+        bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
+        unitHealth[2]=0.14f;objects[2].cmd=cmd;objects[2].where=Vector(-500,0,500);d.m_Turn+=10;d.UpdateTurret(0,10);
+        Check(d.m_Turret[0].job==TURRET_NONE && objects[2].cmd==cmd && !d.m_Turret[0].repairSpot,
+            "a new manual order wins over station repair");
+    }
+    Reset(d);d.SetRepairRatio(0);d.StartBaseTurret(2,60);unitHealth[2]=0.14f;
+    objects[2].pos=Vector(d.m_Turret[0].x,0,d.m_Turret[0].z);objects[2].deployed=true;objects[2].cmd=CMD_NONE;
+    d.m_Turret[0].job=TURRET_BASE_ON_STATION;
+    bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
+    d.m_Turn+=10;d.UpdateTurret(0,10);
+    Check(d.m_Turret[0].job==TURRET_BASE_ON_STATION && !d.m_Turret[0].repairSpot,"repair Off also keeps a damaged stationed turret on duty");
+    Reset(d);d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
+    {
+        const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
+        objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turret[0].job=TURRET_BASE_ON_STATION;
+        unitHealth[2]=0.14f;objects[20].team=1;objects[20].pos=Vector(65,0,20);
+        d.m_NumPods=1;d.m_Pod[0]={20,objects[20].pos,true,true};
+        d.m_NextTick=1;d.m_TPS=30;
+        for(int turn=0;turn<30 && !d.m_Turret[0].repairSpot;++turn) {++d.m_Turn;d.UpdateTurret(0,30);}
+        Check(d.m_Turret[0].repairSpot==20 && !d.m_Turret[0].repairDepot && objects[2].cmd==CMD_GO && DistanceXZ(objects[2].where,objects[20].pos)<0.01f,
+            "staggered repair polling finds a friendly pod for a hurt stationed turret within one second");
+        objects[2].pos=objects[20].pos;objects[20].team=0;unitHealth[2]=0.95f;objects[2].cmd=CMD_NONE;d.m_Turn+=30;d.UpdateTurret(0,30);
+        Check(!d.m_Turret[0].repairSpot && objects[2].cmd==CMD_GO && DistanceXZ(objects[2].where,post)<0.01f,
+            "a consumed repair pod sends the recovered turret back to its post");
+    }
     // Dead or foreign team-slot objects never anchor Secure or repair.
     Reset(d);
     bases[2][0]=5; objects[5].team=2; objects[5].cls="CLASS_RECYCLER"; objects[5].pos=Vector(100,0,0);
@@ -2385,6 +2475,44 @@ int main() {
         const size_t legacyEnd=saveBytes.size();const int following=0x12345678;Write(&following,1);
         UnitDefense legacy;Check(legacy.LoadTail(false)&&saveCursor==legacyEnd,"DEF3 reads stop before the next mission tail");
         int next=0;Check(Read(&next,1)&&next==following,"loading DEF3 never consumes a DEF4 sidecar from the next record");
+    }
+#ifdef VRV_LEADER_LABELS
+    {
+        // T-866: a Scion commander's morph gave it the ODF's "Commander";
+        // the dispatcher puts "Cmd. <team>" back, lieutenants likewise.
+        AiDispatch leaders;leaders.m_CommanderOn=true;leaders.m_TeamName[6]=2;leaders.m_NumUnits=3;
+        for(int u=0;u<3;++u) {leaders.m_Unit[u]=40+u;leaders.m_UnitTeam[u]=6;objects[40+u].team=6;}
+        leaders.m_UnitRole[0]=AiDispatch::ROLE_COMMANDER;
+        leaders.m_UnitRole[1]=AiDispatch::ROLE_LIEUTENANT;leaders.m_UnitName[1]=3;
+        leaders.m_UnitRole[2]=AiDispatch::ROLE_NONE;
+        char commander[64],lieutenant[64];
+        leaders.LeaderLabel(0,commander,sizeof(commander));leaders.LeaderLabel(1,lieutenant,sizeof(lieutenant));
+        Check(!strncmp(commander,"Cmd. ",5) && strcmp(commander+5,"Computer") && !strncmp(lieutenant,"Lt. ",4),
+            "leader labels name the team's commander and a lieutenant");
+        SetObjectiveName(40,commander);SetObjectiveName(41,lieutenant);SetObjectiveName(42,"Scout");
+        nameWrites=0;leaders.KeepLeaderLabels();
+        Check(nameWrites==0,"labels that are still there are not written again every turn");
+        SetObjectiveName(40,"Commander");SetObjectiveName(41,"Scout");nameWrites=0;
+        leaders.KeepLeaderLabels();
+        Check(!strcmp(GetObjectiveName(40),commander),"a morph's 'Commander' becomes the commander's label again");
+        Check(!strcmp(GetObjectiveName(41),lieutenant),"a lieutenant's morph name becomes its label again");
+        Check(!strcmp(GetObjectiveName(42),"Scout") && nameWrites==2,"a craft that leads nothing keeps its own name");
+        objects[40].team=1;SetObjectiveName(40,"Commander");nameWrites=0;leaders.KeepLeaderLabels();
+        Check(nameWrites==0,"a captured commander is not given its old team's label");
+        for(int u=0;u<3;++u) objects[40+u].team=0;
+    }
+#endif
+	{
+        Reset(d);auto *leaderStorage=new AiDispatch;auto &leader=*leaderStorage;
+        leader.m_NumUnits=1;leader.m_Unit[0]=40;leader.m_UnitTeam[0]=6;
+        objects[40].team=6;objects[40].cmd=CMD_ATTACK;objects[40].who=50;objects[50].team=1;
+        for(float distance:{30.f,100.f,180.f})for(float health:{1.f,.5f})for(int turn:{20,40,60}) {
+            objects[50].pos=Vector(distance,0,0);unitHealth[40]=health;
+            objectVelocity[40]=Vector(4,2,7);leader.m_TurnCounter=turn;
+            Check(!leader.LeaderManeuver(0,50),"leader keeps an active native fight");
+            Check(impulses==0 && objects[40].cmd==CMD_ATTACK && objects[40].who==50,"commander attack steering is never overwritten by periodic sideways impulses");
+        }
+        delete leaderStorage;
     }
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

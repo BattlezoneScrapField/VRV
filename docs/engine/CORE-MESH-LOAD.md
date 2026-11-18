@@ -12,7 +12,7 @@ companion is probed beside a name, the `MeshRoot 1.0` entry resolves its chunk a
 and the named loader formats `%s_%.2f.msh` or `%s.msh` from a LOD float before the same key lookup.
 Each body's own failure line is quoted; the chunk payload stays open.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -55,10 +55,10 @@ Direct call edges:
 | `0x2fc43a` | `0x7458d` | memset | — |
 | `0x2fc448` | `0x9c536` | FUN_00e7c536 | — |
 | `0x2fc465` | `0x9c5e1` | FUN_00e7c5e1 | — |
-| `0x2fc4a9` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fc4a9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fc4c2` | `0x9c599` | FUN_00e7c599 | — |
 | `0x2fc4df` | `0x9c599` | FUN_00e7c599 | — |
-| `0x2fc4fd` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fc4fd` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 ## `0x2fc510` — load_meshroot (497 bytes)
 
@@ -100,10 +100,10 @@ Direct call edges:
 | `0x2fc58a` | `0x7458d` | memset | — |
 | `0x2fc598` | `0x9c536` | FUN_00e7c536 | — |
 | `0x2fc5aa` | `0x9c5e1` | FUN_00e7c5e1 | — |
-| `0x2fc5ee` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fc5ee` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fc643` | `0x9c886` | FUN_00e7c886 | — |
 | `0x2fc659` | `0x9cbf7` | FUN_00e7cbf7 | — |
-| `0x2fc678` | `0x32c613` | FUN_0110c613 | — |
+| `0x2fc678` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x2fc695` | `0x7458d` | memset | — |
 | `0x2fc69f` | `0x2ef0f0` | FUN_010cf0f0 | — |
 | `0x2fc6b4` | `0x2fad50` | FUN_010dad50 | [CORE-MESH-GOD.md](CORE-MESH-GOD.md) |
@@ -111,7 +111,7 @@ Direct call edges:
 | `0x2fc6c8` | `0x9c9b7` | FUN_00e7c9b7 | — |
 | `0x2fc6d3` | `0x9c7cd` | FUN_00e7c7cd | — |
 | `0x2fc6de` | `0x9c599` | FUN_00e7c599 | — |
-| `0x2fc6f8` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fc6f8` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 ## `0x2fc710` — load_named_msh (692 bytes)
 
@@ -157,7 +157,7 @@ Direct call edges:
 | `0x2fc835` | `0x7458d` | memset | — |
 | `0x2fc843` | `0x9c536` | FUN_00e7c536 | — |
 | `0x2fc860` | `0x9c5e1` | FUN_00e7c5e1 | — |
-| `0x2fc8a4` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fc8a4` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fc8bd` | `0x9c599` | FUN_00e7c599 | — |
 | `0x2fc911` | `0x9c886` | FUN_00e7c886 | — |
 | `0x2fc944` | `0x2fb460` | FUN_010db460 | [MESHROOT-WRITE-0x2fb460.md](MESHROOT-WRITE-0x2fb460.md) |
@@ -166,7 +166,7 @@ Direct call edges:
 | `0x2fc973` | `0x9c599` | FUN_00e7c599 | — |
 | `0x2fc982` | `0x9c7cd` | FUN_00e7c7cd | — |
 | `0x2fc99b` | `0x9c599` | FUN_00e7c599 | — |
-| `0x2fc9b9` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fc9b9` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 ## Limits
 

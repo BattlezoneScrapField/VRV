@@ -145,7 +145,7 @@ inline Page MpiPage()
 {
 	return Page{ "vrv.mpi", { { "map", 5 }, { "players", 6 }, { "myrace", 6 }, { "cpurace", 6 }, { "difficulty", 4 }, { "bases", 5 }, { "force", 4 },
 		{ "units", 5 }, { "aces", 6 }, { "sniper", 4 }, { "friendly", 3 }, { "session", 2 }, { "visible", 2 },
-		{ "doublehp", 11 }, { "doubleammo", 11 }, { "concurrentextractor", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg",
+		{ "doublehp", 11 }, { "doubleammo", 11 }, { "concurrentextractor", 2 }, { "enhanceaiweapons", 2 } }, { "ownname", "password" }, L"vrv_mpi_values.cfg",
 		{ "session", "visible" } };
 }
 

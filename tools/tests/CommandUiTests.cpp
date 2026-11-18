@@ -177,7 +177,8 @@ static int AudioMessage(const char *msg, bool = false) { audioMessages.push_back
 HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
 bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
-bool UnitDefense::StartBaseTurret(Handle,int depth,bool computer) { Check(depth>=10&&depth<=100,"turret Defend carries valid Deepness"); Check(!computer,"player orders never start a computer turret's Defend"); ++defended; return true; }
+static bool turretPlacementAvailable=true;
+bool UnitDefense::StartBaseTurret(Handle,int depth,bool computer) { Check(depth>=10&&depth<=100,"turret Defend carries valid Deepness"); Check(!computer,"player orders never start a computer turret's Defend"); if(!turretPlacementAvailable)return false; ++defended; return true; }
 void UnitDefense::Cancel(Handle h) {if(h==existingDefense) existingDefense=0;}
 bool UnitDefense::HasJob(Handle h) const {return h==existingDefense;}
 int UnitDefense::StartSecureUnits(int team, const Handle *, int Count, const Handle *, int) { secureTeam=team; secureMode=GetSecureMode(team); secureShare=GetTurretSecureShare(); securedUnits += Count; return Count; }
@@ -213,7 +214,8 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 namespace vrv {namespace gameprefs {static float keepCommandMenu=0;static float LiveValue(const char *key){return !strcmp(key,"command.keepopen")?keepCommandMenu:0.f;}}}
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
-namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; } } }
+namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; }
+	inline void DescribeNativeSelection(char *out, size_t size) { if(out && size) out[0] = 0; } } }
 // The panel role helpers live outside the sliced functions, so the fixture
 // repeats them exactly as UnitOrders.cpp defines them (T-711).
 static int PanelRole(Handle h)
@@ -704,6 +706,10 @@ int main()
 	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_AGGRESSIVE,40)==200 && securedTurrets==oldTurrets+200,
 		"shared Secure accepts all200 turrets beyond old32 capture and96 registry limits");
 	Check(ui.StartDefendOrder(2,remote,80)==200,"turrets also accept the base-perimeter Defend role");
+	const int cancelledBeforeRefusal=cancelledHunts;
+	turretPlacementAvailable=false;
+	Check(ui.StartDefendOrder(2,remote,80)==0 && cancelledHunts==cancelledBeforeRefusal,"a valid turret selection with no reachable Defend post preserves its previous Hunt orders");
+	turretPlacementAvailable=true;
 	Check(localTeamReads==localReads&&selectionReads==selectedReads&&commands.size()==commandCount,
 		"all shared tactical entry points remain independent of local team, selection and UI commands");
 	objects.clear();

@@ -25,6 +25,8 @@ namespace vrv { namespace hudcursor {
 // Every UI tick: whether the panel shows in play. The thread starts when it
 // does and stops when it does not.
 void Show(bool on);
+// A native dialog owns mouse and keyboard, including while the mission is paused.
+bool Suspended();
 // A left click since the last call: its point in the game window's client
 // area and that area's size, in pixels.
 bool TakeClick(int &x, int &y, int &width, int &height);

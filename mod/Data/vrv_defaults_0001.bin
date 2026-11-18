@@ -4,3 +4,5 @@
 // player's own, and VRV leaves it as it is.
 [UserPrefs]
 MaxColorFade = 0.05
+// VRV: Ctrl+. > Start-up, read as the game starts
+AudioMultiplier_AMBIENT = 1.00

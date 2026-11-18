@@ -5,10 +5,12 @@
 #include "HuntTactics.h"
 #include "TacticalOrder.h"
 #include "MotionTrace.h"
+#include "ArmoryScouts.h"
 
 #include "HealAll.h"
 #include "JetBoost.h"
 #include "AiJet.h"
+#include "PocketService.h"
 #include "ShieldCore.h"
 #include <map>
 #include "UnitDefense.h"
@@ -172,7 +174,8 @@ public:
 	// Talkative: units report VRV's orders on the radio too (UnitRadio).
 	bool Talkative(void) const;
 	bool Shift4JustPressed(void) const { return (m_TurnCounter > 0) && (m_Shift4Turn == m_TurnCounter); }
-	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
+	// IncludeOwner=false asks only this controller, excluding external owners.
+	bool IsAutonomousOrder(Handle h, int Cmd, Handle Who, bool IncludeOwner = true) const;
 	bool SilentHuntOrder(Handle h,int Cmd,Handle Who) const { return m_Hunt.Destroying(h) && m_Hunt.Owns(h,Cmd,Who); }
 	// A computer turret on the base's Defend posts (AiDispatch hands them
 	// over), Deepness 10..100 % as the player's Defend; and whether h holds
@@ -289,6 +292,7 @@ private:
 	void ToggleAutoPods(void);
 	void AutoPods(int TPS);
 	void FreeServicePods(int TPS);
+	void FreeArmoryScouts(int TPS);
 	void UpdateBaseNav(void);
 	void Options(int TPS);
 	void HealOptions(void);
@@ -301,6 +305,9 @@ private:
 	void RestoreNativeJets();
 	bool TransferAiJets(bool Loading);
 	bool TransferDoubleStats(bool Loading);
+	bool TransferArmoryScouts(bool Loading);
+	vrv::armoryscouts::State m_ArmoryScouts;
+	vrv::armoryscouts::State m_ServicePods;
 	void ResetTail(void);
 	bool TransferRuntime(bool Loading);
 	void StartNewUnits(int TPS);
@@ -425,6 +432,7 @@ private:
 	int m_PodDoneTurn;  // the pod's CMD_DONE is due at this turn, 0 none
 	bool m_PodCheck;    // log what the CMD_DONE did, at the next look
 	int m_LastTPS;
+	bool m_DefendSelectionAccepted = false; // feedback only; never serialized
 	bool m_MenuOptions;   // settings from the Esc menu
 	bool m_TailLoaded;    // m_Tail came from a save
 	bool m_ApcTailFollows; // the save being loaded has the APC block (not saved)
@@ -433,7 +441,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[81]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[82]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -506,6 +514,11 @@ private:
 	JetBoost::Bind m_JetBind;
 	int m_JetNamed[2];
 	void JetKeys(bool Open);
+	// T-917: the pocket service charge's key on VRV's Hotkeys page: a Bind in
+	// progress and the key the name shows (-1: none shown yet).
+	JetBoost::Bind m_PocketBind;
+	int m_PocketNamed;
+	void PocketKey(bool Open);
 	// Shields (ShieldCore.h) of every craft, by its lockstep handle: whole
 	// until its first hit; saved (TransferShields, HNTH on). The
 	// player's came back whole this turn (ScreenEffects flashes for it); what
@@ -524,6 +537,32 @@ private:
 	void ShieldHud(void);
 	void TargetHud(bool Hud);
 	bool TransferShields(bool Loading);
+	// Pocket service charges (PocketService.h, T-911, SRC-794; T-914,
+	// SRC-796): the player's pool, refilled at a friendly service pod with
+	// hull and ammo whole or one at a time by a picked-up pod, spent with Q;
+	// what the HUD discs (vrv_pocket_hud.cfg) show: shown at all, how many are
+	// carried, whether they can be spent and how many cooldown arcs are lit
+	// (-1: not set yet); Q seen down last turn. A save's pool waits in
+	// vrv::pocket::Pending() between LoadTail and PostLoadTail, where the
+	// handles convert: outside this object, because the session clears the
+	// live pool in between.
+	int m_PocketHud, m_PocketLit, m_PocketReady, m_PocketRing;
+	bool m_PocketKeyDown;
+	bool m_PocketTailLoaded;
+	void PocketServicePods(int TPS);
+	void PocketHud(void);
+	bool TransferPocket(bool Loading);
+	void ConvertPocket(void);
+	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798): while the
+	// pocket is empty, a ground scrap the player takes restores a tenth of
+	// what its hull and ammo are missing, once a minute and never within
+	// 15 s of a hit; Q absorbs it on the spot (T-923, SRC-805). The HUD (the
+	// same vrv_pocket_hud.cfg) shows the 60 s as the pocket's cooldown ring
+	// below the discs, the shard and the word SCRAP while the bonus is
+	// available (T-922, SRC-804); while it is blocked the word and its ring
+	// stay, the ring filling as the wait runs out (T-931, SRC-812/813).
+	// What is on screen now (-1: not set yet).
+	int m_ScrapShown, m_ScrapReady, m_ScrapRing;
 	// Ctrl+, down at the last look, and the once-per-mission restore of the
 	// test cheats a map load switched off (TestCheats, local games).
 	bool m_CheatKeyDown;

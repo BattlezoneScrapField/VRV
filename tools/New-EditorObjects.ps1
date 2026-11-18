@@ -85,9 +85,12 @@ $vsrRoots = @((Join-Path $Workshop '3532748119\Recycler_Variants'), (Join-Path $
 $vsrRace = @{ i = 'ISDF'; f = 'Scion'; e = 'Hadean'; h = 'Hadean'; c = 'Cerberi' }
 
 $vsrOdfs = @(foreach ($root in $vsrRoots) { Read-Odfs $root })
+$cameraRoot = Join-Path $Workshop '1325933293/VSR/Extras/Camera Pods'
+$cameraOdfs = @(if (Test-Path -LiteralPath $cameraRoot) { Read-Odfs $cameraRoot })
 $ferOdfs = @{}
 foreach ($race in $fer) { $ferOdfs[$race.Pack] = @(Read-Odfs (Join-Path $Workshop $race.Pack)) }
 Add-Known $vsrOdfs
+Add-Known $cameraOdfs
 foreach ($race in $fer) { Add-Known $ferOdfs[$race.Pack] }
 Add-Known @(Read-Odfs $GameRes)
 
@@ -113,6 +116,13 @@ $vsr = @(foreach ($o in $vsrOdfs) {
 	$seen[$o.Name] = $true
 	$unit = Get-Unit $o.Name
 	[pscustomobject]@{ List = $list; Odf = $o.Name; Prefix = "VSR_$race"; Unit = $unit; Label = "VSR_${race}_$unit"; Tag = ($o.Name -replace '_?vsr$', '') }
+})
+# Visible editor aliases keep VSR's Blink and SITE Camera equipment. RuntimeFx
+# creates the definitions; EditorCameraPodsHost empties newly placed local pods.
+$vsr += @(foreach ($race in 'i','f','e') {
+    $parent = "${race}vcamr_vsr"
+    if (-not ($cameraOdfs | Where-Object Name -eq $parent)) { continue }
+    [pscustomobject]@{ List=1; Odf="${race}vrv_cam_pod"; Prefix="VSR_$($vsrRace[$race])"; Unit='Camera Pod (empty)'; Label="VSR_$($vsrRace[$race])_Camera Pod (empty)"; Tag="${race}vrv_cam_pod" }
 })
 # Two ODFs that differ only in "_vsr" against "vsr" keep their whole names.
 foreach ($same in @($vsr | Group-Object Tag | Where-Object Count -gt 1)) { foreach ($o in $same.Group) { $o.Tag = $o.Odf } }

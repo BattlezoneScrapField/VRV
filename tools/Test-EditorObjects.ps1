@@ -52,6 +52,8 @@ try {
 	Odf "$exp\Hadean\Buildings\Portal\hbport_vsr.odf" "[GameObjectClass]`r`nunitName = `"Portal`"`r`n"
 	Odf "$exp\ISDF\Buildings\Portal\PortalFx_I0.odf" "[GameObjectClass]`r`n"
 	Odf "$ws\1325933293\VSR\Config\MPI\ivscout_vsr.odf" "[GameObjectClass]`r`nunitName = `"Scout`"`r`n"
+    foreach ($race in 'i','f','e') { Odf "$ws\1325933293\VSR\Extras\Camera Pods\${race}vcamr_vsr.odf" "[GameObjectClass]`r`nclassLabel = `"camerapod_vsr`"`r`n" }
+    Odf "$ws\1325933293\VSR\Extras\Camera Pods\camerapod_vsr.odf" "[GameObjectClass]`r`nunitName = `"Camera Pod`"`r`n"
 	$out = Join-Path $work 'out'
 	$run = @{ Workshop = (Join-Path $work $ws); OutDir = $out }
 	# A generator from before VSR's rows has no -GameRes: it still runs, so the check below decides.
@@ -66,7 +68,8 @@ try {
 	$want = @('1|evtanks_vsr|VSR_Hadean_Xares', '1|evtankf_vsr|VSR_Hadean_Xares FS',
 		'1|evrecy_vsr|VSR_Hadean_Procreator (evrecy)', '1|evrecy_12xvsr|VSR_Hadean_Procreator (evrecy_12x)',
 		'1|ivloop_vsr|VSR_ISDF_ivloop_vsr', '1|ivtank_12xvsr|VSR_ISDF_Tank (ivtank_12x)', '1|ivtank_vsr|VSR_ISDF_Tank (ivtank)',
-		'2|cbrecy_vsr|VSR_Cerberi_Foundry', '2|hbport_vsr|VSR_Hadean_Portal', '2|fbkiln_vsr|VSR_Scion_Kiln')
+		'2|cbrecy_vsr|VSR_Cerberi_Foundry', '2|hbport_vsr|VSR_Hadean_Portal', '2|fbkiln_vsr|VSR_Scion_Kiln',
+        '1|ivrv_cam_pod|VSR_ISDF_Camera Pod (empty)', '1|fvrv_cam_pod|VSR_Scion_Camera Pod (empty)', '1|evrv_cam_pod|VSR_Hadean_Camera Pod (empty)')
 	foreach ($w in $want) { Assert ($vsr -ccontains $w) "missing VSR row '$w' in: $($vsr -join ';')" }
 	Assert ($vsr.Count -eq $want.Count) "unexpected VSR rows: $($vsr -join ';')"
 	foreach ($gone in 'ivtankcpu_vsr', 'cvrecy', 'PortalFx_I0', 'portalfx_i0', 'ivscout_vsr') {
@@ -86,10 +89,23 @@ try {
 		Assert ($p[2] -notlike 'VSR_*' -or $p[2].Length -le 36) "shipped VSR row wider than the list: '$row'"
 		$odfs[$p[1]] = $p[2]
 	}
-	foreach ($odf in 'ivtank_vsr', 'ivrecy_vsr', 'fvtank_vsr', 'evtank_vsr', 'cvtank_vsr', 'ibfact_vsr', 'fbkiln_vsr', 'evtank', 'cvtank') {
+	foreach ($odf in 'ivtank_vsr', 'ivrecy_vsr', 'fvtank_vsr', 'evtank_vsr', 'cvtank_vsr', 'ibfact_vsr', 'fbkiln_vsr', 'evtank', 'cvtank', 'ivrv_cam_pod', 'fvrv_cam_pod', 'evrv_cam_pod') {
 		Assert $odfs.ContainsKey($odf) "shipped list lacks $odf"
 	}
 	Assert ($odfs['ivtank_vsr'] -ceq 'VSR_ISDF_Tank (ivtank)' -and $odfs['fvtank_vsr'] -ceq 'VSR_Scion_Warrior') "shipped VSR labels: $($odfs['ivtank_vsr']) / $($odfs['fvtank_vsr'])"
+    # Compile the real host helper with the SDK calls supplied by a fixture.
+    [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),"#pragma once`n")
+    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
+    foreach ($flags in '/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG') {
+        $exe=Join-Path $work 'pods.exe';$runner=Join-Path $work 'build.cmd'
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$repo/src/shared`" /Fe:`"$exe`" /Fo:`"$work/pods.obj`" `"$PSScriptRoot/tests/EditorCameraPodsTests.cpp`" || exit /b 1`r`n")
+        & $env:ComSpec /d /c $runner
+        if ($LASTEXITCODE) { throw 'Editor Camera Pod fixture did not compile.' }
+        & $exe
+        if ($LASTEXITCODE) { throw 'Editor Camera Pod fixture failed.' }
+    }
 	Write-Host "PASS: $checks editor object list checks"
 } finally {
 	$resolved = [IO.Path]::GetFullPath($work)

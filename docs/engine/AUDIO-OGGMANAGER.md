@@ -37,13 +37,13 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xf4f8b` | `0x73a29` | __EH_prolog3_GS | — |
-| `0xf50f6` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0xf5154` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf50f6` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0xf5154` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5161` | `0x72e9b` | FUN_00e52e9b | — |
 | `0xf51b3` | `0x72ea4` | free | — |
-| `0xf51f3` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf51f3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5211` | `0x72ea4` | free | — |
-| `0xf5219` | `0x72e5d` | FUN_00e52e5d | — |
+| `0xf5219` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0xf522d` | `0x7458d` | memset | — |
 | `0xf5241` | `0xf60de` | FUN_00ed60de | — |
 | `0xf5264` | `0x739d3` | FUN_00e539d3 | — |
@@ -73,12 +73,12 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf5af2` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5af2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5b12` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf5b1d` | `0xf4cf6` | FUN_00ed4cf6 | — |
 | `0xf5b28` | `0xf6148` | FUN_00ed6148 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf5b6b` | `0x7458d` | memset | — |
-| `0xf5bb3` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5bb3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5bc7` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf5bf0` | `0x7458d` | memset | — |
 | `0xf5bfa` | `0x126df` | FUN_00df26df | — |
@@ -112,7 +112,7 @@ Direct call edges:
 | `0xf52d1` | `0x6515d` | FUN_00e4515d | — |
 | `0xf52ef` | `0x72e9b` | FUN_00e52e9b | — |
 | `0xf5304` | `0x651f3` | FUN_00e451f3 | — |
-| `0xf535f` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf535f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf539c` | `0xf4f84` | FUN_00ed4f84 | — |
 | `0xf53bb` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf53d6` | `0xf5ee3` | FUN_00ed5ee3 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
@@ -141,8 +141,8 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf5737` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0xf57e5` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5737` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0xf57e5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5832` | `0xf4f84` | FUN_00ed4f84 | — |
 
 Referenced strings (exact):
@@ -168,9 +168,9 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf5c83` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5c83` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5ca8` | `0x126f9` | FUN_00df26f9 | — |
-| `0xf5d14` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5d14` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5d1e` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf5d41` | `0x7458d` | memset | — |
 | `0xf5d4f` | `0x126df` | FUN_00df26df | — |
@@ -208,7 +208,7 @@ Direct call edges:
 | `0xf59ee` | `0xf3fe0` | FUN_00ed3fe0 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf59f7` | `0x126df` | FUN_00df26df | — |
 | `0xf5a14` | `0x126df` | FUN_00df26df | — |
-| `0xf5a53` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf5a53` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -236,7 +236,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf58b1` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf58b1` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf590b` | `0x121d8` | FUN_00df21d8 | — |
 
 Referenced strings (exact):
@@ -262,7 +262,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf54a2` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf54a2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -286,7 +286,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf56be` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0xf56be` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 

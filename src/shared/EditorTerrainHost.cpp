@@ -88,10 +88,7 @@ struct Game
 			if(ReadAll(beside, trn)) return trn;
 		}
 		const std::string name = Trn();
-		size_t count = 0;
-		if(name.empty() || !LoadFile(name.c_str(), nullptr, count) || !count || count > 1024U * 1024U) return trn;
-		trn.assign(count, '\0');
-		if(!LoadFile(name.c_str(), &trn[0], count)) trn.clear();
+		trn = ReadResource(name, 1024U * 1024U, LoadFile);
 		return trn;
 	}
 	float Floor(float x, float z) { return vrv::editorbrush::DirectHeight(x, z); }
@@ -389,12 +386,7 @@ void ReadBounds(Visit &visit)
 	else if(!base.empty())
 	{
 		const std::string ter = base + ".ter";
-		size_t count = 0;
-		if(LoadFile(ter.c_str(), nullptr, count) && count >= 16 && count <= 64U * 1024U * 1024U)
-		{
-			std::string bytes(count, '\0');
-			if(LoadFile(ter.c_str(), &bytes[0], count)) h = bytes.substr(0, 16);
-		}
+		h = ReadResource(ter, 64U * 1024U * 1024U, LoadFile).substr(0, 16);
 	}
 	if(h.size() < 16 || h.compare(0, 8, std::string("TERR\x05\x00\x00\x00", 8)) != 0) { visit.saved = false; return; }
 	visit.bounds.minX = terrain::Int16(h, 8);

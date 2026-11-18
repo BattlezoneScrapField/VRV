@@ -49,6 +49,7 @@ static void InitClassicWrecks() {}
 static void FilterAmmoText() {}
 static void PrepareNativeJetAttachment() {}
 static void PrepareClassicWreckCrash() {}
+static void PrepareChunkBounce() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {++preparedMarkers;}
 static void PrepareNativeOrderStream() {++preparedOrderStreams;}

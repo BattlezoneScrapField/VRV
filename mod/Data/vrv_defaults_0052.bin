@@ -1,248 +1,104 @@
-
-CreateControl("ShellAddons", "WINDOW")
+// VRV writes this file: Instant Action as the player last launched it (T-836).
+Cmd("shell.instant.name 'Wireless.bzn'");
+cmd("shell.instant.loadDataSelChanged");
+Cmd("shell.instant.difficulty 2");
+Cmd("shell.instant.computerforce 2");
+Cmd("shell.instant.playerforce 2");
+Cmd("options.instant.bool0 0");
+Cmd("options.instant.bool1 1");
+Cmd("options.instant.bool2 0");
+Cmd("options.instant.bool3 1");
+Cmd("options.instant.bool4 1");
+Cmd("options.instant.bool5 0");
+Cmd("options.instant.bool6 1");
+Cmd("options.instant.bool7 0");
+Cmd("options.instant.bool8 1");
+Cmd("options.instant.bool9 0");
+Cmd("options.instant.bool10 0");
+Cmd("options.instant.bool11 0");
+Cmd("options.instant.bool12 1");
+Cmd("options.instant.bool13 0");
+Cmd("options.instant.bool14 1");
+Cmd("options.instant.bool15 0");
+Cmd("options.instant.bool16 1");
+Cmd("options.instant.bool17 0");
+Cmd("options.instant.bool18 0");
+Cmd("options.instant.bool19 0");
+Cmd("options.instant.bool21 0");
+Cmd("options.instant.int0 2");
+Cmd("options.instant.int1 2");
+Cmd("options.instant.int2 2");
+Cmd("options.instant.int3 2");
+Cmd("options.instant.int4 0");
+Cmd("options.instant.int5 0");
+Cmd("options.instant.int6 0");
+Cmd("options.instant.int7 0");
+Cmd("options.instant.int8 0");
+Cmd("options.instant.int9 0");
+Cmd("options.instant.int10 0");
+Cmd("options.instant.int11 0");
+Cmd("options.instant.int12 0");
+Cmd("options.instant.int13 0");
+Cmd("options.instant.int14 0");
+Cmd("options.instant.int15 0");
+Cmd("options.instant.int16 1");
+Cmd("options.instant.int17 2");
+Cmd("options.instant.int18 2");
+Cmd("options.instant.int19 2");
+Cmd("options.instant.int20 2");
+Cmd("options.instant.int21 2");
+Cmd("options.instant.int22 2");
+Cmd("options.instant.int23 2");
+Cmd("options.instant.int24 2");
+Cmd("options.instant.int25 2");
+Cmd("options.instant.int26 2");
+Cmd("options.instant.int27 0");
+Cmd("options.instant.int28 0");
+Cmd("options.instant.int29 0");
+Cmd("options.instant.int30 0");
+Cmd("options.instant.int31 0");
+Cmd("vrv.match.doublehp 10");
+Cmd("vrv.match.doubleammo 10");
+Cmd("vrv.match.concurrentextractor 1");
+Cmd("vrv.match.enhanceaiweapons 0");
+Cmd("options.instant.string0 'VSR_'");
+Cmd("options.instant.string1 'ivrecy_vsr'");
+Cmd("options.instant.string2 'fvrecy_vsr'");
+Cmd("options.instant.string3 'stratstartingvsr.odf'");
+CreateControl("VrvIaRaceSet", "WINDOW")
 {
-	Geometry("PARENTWIDTH", "PARENTHEIGHT");
-	Style("TRANSPARENT");
-
-	CreateControl("Main", "BUTTON")
+	Geometry("LEFT", "TOP");
+	Position(3000, 3000);
+	Size(44, 44);
+	Style("TRANSPARENT", "INERT");
+	CreateControl("Mine", "LISTBOX")
 	{
-		ColorGroup("MAGENTA");
+		ColorGroup("LISTBOX");
 		Geometry("LEFT", "TOP");
-		Position(20, 20);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(5);
-		Style("ROLLOVER", "OUTLINE");
-		Text("Main");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Press", "Main");
+		Size(20, 44);
+		CellSize(20, 11);
+		Font("TINY");
+		UseVar("options.instant.myraceidx");
+		AddTextItem("0", "0");
+		AddTextItem("1", "1");
+		AddTextItem("2", "2");
+		AddTextItem("3", "3");
+		SetSelected(3);
 	}
-
-	CreateControl("GetAddons", "BUTTON")
+	CreateControl("Theirs", "LISTBOX")
 	{
-		ColorGroup("MAGENTA");
-		Geometry("RIGHT", "TOP");
-		Position(-20, 20);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(5);
-		Style("ROLLOVER", "OUTLINE");
-		Text("Get Addons");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Press", "GetAddons");
+		ColorGroup("LISTBOX");
+		Geometry("LEFT", "TOP");
+		Size(20, 44);
+		CellSize(20, 11);
+		Font("TINY");
+		UseVar("options.instant.hisraceidx");
+		AddTextItem("0", "0");
+		AddTextItem("1", "1");
+		AddTextItem("2", "2");
+		AddTextItem("3", "3");
+		SetSelected(2);
 	}
-
-	CreateControl("InactiveAddons", "WINDOW")
-	{
-		Geometry("LEFT", "VCENTRE");
-		Position(20, 5);
-		Size(240, 360);
-		BorderSize(10);
-		BevelSize(5);
-		TabSize(150, 10);
-		Style("OUTLINE", "INERT");
-		Title("Inactive Addons");
-		TitleFont("MEDIUM");
-
-		CreateControl("InactiveList", "LISTBOX")
-		{
-			ColorGroup("LISTBOX");
-			Position(0, 0);
-			Size(240, 308);
-			CellSize(230, 11);
-			BorderSize(5);
-			BevelSize(3);
-			Style("VSLIDER");
-			Font("SMALL");
-			UseVar("shell.addonmod.inactiveslot");
-			NotifyParent("Listbox::DblClick", "ActivateAddon");
-			Cursor("Highlight");
-		}
-
-		CreateControl("ActivateAddon", "BUTTON")
-		{
-			Geometry("LEFT", "BOTTOM");
-			Position(10, -5);
-			Size(111, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Text("Activate");
-			Font("MEDIUM");
-			Style("ROLLOVER", "OUTLINE");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "ActivateAddon");
-		}
-		OnEvent("ActivateAddon")
-		{
-			Cmd("shell.addonmod.activate");
-		}
-
-		// Open the selected mod in the workshop via Steam Overlay.
-		CreateControl("OpenInWorkshop", "BUTTON")
-		{
-			Geometry("LEFT", "BOTTOM");
-			Position(10, -30);
-			Size(111, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Text("View Mod Page");
-			Font("MEDIUM");
-			Style("ROLLOVER", "OUTLINE");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "OpenAddon");
-		}
-		OnEvent("OpenAddon")
-		{
-			Cmd("shell.addonmod.showmod");
-		}
-	}
-
-	CreateControl("ActiveAddons", "WINDOW")
-	{
-		Geometry("RIGHT", "VCENTRE");
-		Position(-20, 5);
-		Size(240, 360);
-		BorderSize(10);
-		BevelSize(5);
-		TabSize(150, 10);
-		Style("OUTLINE", "INERT", "RIGHTTAB");
-		Title("Active Addons");
-		TitleFont("MEDIUM");
-
-		CreateControl("ActiveList", "LISTBOX")
-		{
-			Geom("RIGHT");
-			ColorGroup("LISTBOX");
-			Position(0, 0);
-			Size(240, 308);
-			CellSize(230, 11);
-			BorderSize(5);
-			BevelSize(3);
-			Style("VSLIDER");
-			Font("SMALL");
-			UseVar("shell.addonmod.activeslot");
-			NotifyParent("Listbox::DblClick", "DeactivateAddon");
-			Cursor("Highlight");
-		}
-		
-		CreateControl("DeactivateAddon", "BUTTON")
-		{
-			Geometry("RIGHT", "BOTTOM");
-			Position(-10, -5);
-			Size(111, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Text("Deactivate");
-			Font("MEDIUM");
-			Style("ROLLOVER", "OUTLINE");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "DeactivateAddon");
-		}
-		OnEvent("DeactivateAddon")
-		{
-			Cmd("shell.addonmod.deactivate");
-		}
-
-		CreateControl("SortAddonUp", "BUTTON")
-		{
-			Geometry("LEFT", "BOTTOM");
-			Position(5, -30);
-			Size(90, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Text("Move Up");
-			Font("MEDIUM");
-			Style("ROLLOVER", "OUTLINE");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "SortAddonUp");
-		}
-		OnEvent("SortAddonUp")
-		{
-			Cmd("shell.addonmod.up");
-		}
-		CreateControl("SortAddonDown", "BUTTON")
-		{
-			Geometry("LEFT", "BOTTOM");
-			Position(5, -5);
-			Size(90, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Text("Move Down");
-			Font("MEDIUM");
-			Style("ROLLOVER", "OUTLINE");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "SortAddonDown");
-		}
-		OnEvent("SortAddonDown")
-		{
-			Cmd("shell.addonmod.down");
-		}
-	}
-
-	CreateControl("AddonSelection", "WINDOW")
-	{
-		Geometry("HCENTRE", "VCENTRE");
-		Position(0, 5);
-		Size(240, 360);
-		BorderSize(10);
-		BevelSize(5);
-		TabSize(235, 10);
-		Style("OUTLINE", "INERT");
-		Title("Addon Info");
-		TitleFont("MEDIUM");
-
-		CreateControl("AddonImage", "STATIC")
-		{
-			Geometry("HCENTRE", "TOP");
-			ColorGroup("WHITE");
-			Position(0, 5);
-			Size(240, 240);
-			Style("INERT");
-			//UseVar(""); // Fill me in! Or auto associate from engine like map previews?
-			Cursor("Highlight");
-		}
-
-		CreateControl("AddonDesc", "LISTBOX")
-		{
-			Geometry("HCENTRE", "BOTTOM");
-			ColorGroup("LISTBOX");
-			Position(0, 0);
-			Size(240, 100);
-			CellSize(230, 11);
-			BorderSize(5);
-			BevelSize(3);
-			Style("VSLIDER");
-			Font("SMALL");
-			Cursor("Highlight");
-		}
-	}
-
-	OnEvent("Main")
-	{
-		cmd("shell.stopSound mire22_5.wav");
-		FadeOut();
-		FadeIn("|ShellMain");
-		Cmd("shell.addonmod.restartForAddons");
-	}
-	
-	OnEvent("GetAddons")
-	{
-		Cmd("shell.addonmod.getaddons");
-	}
-	
-	OnEvent("Control::ActivateSelf")
-	{
-		cmd("shell.backgroundSound mire22_5.wav");
-		cmd("shell.background multip_end.tga BackStarField.tga");
-	}
-	
-	OnEvent("Control::Activate")
-	{
-		cmd("shell.configmod.testWorkshopButtons");
-	}
-
 }
-
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       
+Cmd("iface.activate VrvIaRaceSet");
+Cmd("iface.deactivate VrvIaRaceSet");

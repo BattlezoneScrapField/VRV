@@ -14,25 +14,25 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1c0426` | `FUN_00fa0426` | 117 | unresolved | — |
 | `0x1c049b` | `FUN_00fa049b` | 109 | unresolved | — |
 | `0x1c0508` | `FUN_00fa0508` | 43 | unresolved | — |
-| `0x1c0533` | `FUN_00fa0533` | 345 | unresolved | — |
-| `0x1c068c` | `FUN_00fa068c` | 768 | unresolved | — |
+| `0x1c0533` | `FUN_00fa0533` | 345 | explicit topic scope | [MENU-CONFIG-INIT-PARSER-0x1c0533; explicit](../../engine/MENU-CONFIG-INIT-PARSER-0x1c0533.md) |
+| `0x1c068c` | `FUN_00fa068c` | 768 | explicit topic scope | [MENU-CONFIG-KEY-PARSER-0x1c068c; explicit](../../engine/MENU-CONFIG-KEY-PARSER-0x1c068c.md) |
 | `0x1c098d` | `FUN_00fa098d` | 196 | unresolved | — |
 | `0x1c0a51` | `FUN_00fa0a51` | 71 | unresolved | — |
 | `0x1c0a98` | `FUN_00fa0a98` | 112 | unresolved | — |
 | `0x1c0b08` | `FUN_00fa0b08` | 40 | unresolved | — |
-| `0x1c0b30` | `FUN_00fa0b30` | 312 | unresolved | — |
+| `0x1c0b30` | `FUN_00fa0b30` | 312 | explicit topic scope | [MENU-SHARED-CONFIG-FORMATTER-0x1c0b30; explicit](../../engine/MENU-SHARED-CONFIG-FORMATTER-0x1c0b30.md) |
 | `0x1c0c68` | `FUN_00fa0c68` | 25 | unresolved | — |
-| `0x1c0c81` | `FUN_00fa0c81` | 489 | unresolved | — |
+| `0x1c0c81` | `FUN_00fa0c81` | 489 | explicit topic scope | [MENU-CONFIG-INIT-DISPATCHER-0x1c0c81; explicit](../../engine/MENU-CONFIG-INIT-DISPATCHER-0x1c0c81.md) |
 | `0x1c0e6a` | `FUN_00fa0e6a` | 41 | unresolved | — |
-| `0x1c0f18` | `FUN_00fa0f18` | 71 | unresolved | — |
-| `0x1c104e` | `FUN_00fa104e` | 171 | unresolved | — |
-| `0x1c11b0` | `FUN_00fa11b0` | 136 | unresolved | — |
+| `0x1c0f18` | `FUN_00fa0f18` | 71 | explicit topic scope | [MENU-CONFIG-STRING-WRAPPER-0x1c0f18; explicit](../../engine/MENU-CONFIG-STRING-WRAPPER-0x1c0f18.md) |
+| `0x1c104e` | `FUN_00fa104e` | 171 | explicit topic scope | [MENU-CONFIG-FORMAT-DISPATCHER-0x1c104e; explicit](../../engine/MENU-CONFIG-FORMAT-DISPATCHER-0x1c104e.md) |
+| `0x1c11b0` | `FUN_00fa11b0` | 136 | explicit topic scope | [MENU-CONFIG-FORMAT-DISPATCHER-V2-0x1c11b0; explicit](../../engine/MENU-CONFIG-FORMAT-DISPATCHER-V2-0x1c11b0.md) |
 | `0x1c135c` | `FUN_00fa135c` | 34 | unresolved | — |
 | `0x1c137e` | `FUN_00fa137e` | 52 | unresolved | — |
 | `0x1c13b2` | `FUN_00fa13b2` | 330 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
-| `0x1c14fc` | `FUN_00fa14fc` | 77 | unresolved | — |
-| `0x1c1549` | `FUN_00fa1549` | 452 | unresolved | — |
-| `0x1c170d` | `FUN_00fa170d` | 79 | unresolved | — |
+| `0x1c14fc` | `FUN_00fa14fc` | 77 | explicit topic scope | [MENU-CONFIG-SIMPLE-WRAPPER-0x1c14fc; explicit](../../engine/MENU-CONFIG-SIMPLE-WRAPPER-0x1c14fc.md) |
+| `0x1c1549` | `FUN_00fa1549` | 452 | explicit topic scope | [MENU-CONFIG-STRING-PARSER-0x1c1549; explicit](../../engine/MENU-CONFIG-STRING-PARSER-0x1c1549.md) |
+| `0x1c170d` | `FUN_00fa170d` | 79 | explicit topic scope | [MENU-CONFIG-CLEANUP-0x1c170d; explicit](../../engine/MENU-CONFIG-CLEANUP-0x1c170d.md) |
 | `0x1c175c` | `FUN_00fa175c` | 61 | unresolved | — |
 | `0x1c1799` | `FUN_00fa1799` | 32 | unresolved | — |
 | `0x1c17b9` | `FUN_00fa17b9` | 71 | unresolved | — |

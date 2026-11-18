@@ -633,9 +633,12 @@ void Update()
 	const int now = Clamp(IFace_GetInteger(kPACK_VAR));
 	const int size = ClampSize(IFace_GetInteger(kSIZE_VAR));
 	const int cursorSource = CursorSource();
-	// The colours count once they hold still; until then, the made ones.
+	// The colours count once they hold still; until then, the made ones. The
+	// Races page's reticle colour of the race the player played last takes the
+	// reticles' tint while that race's switch is on (GamePrefs.h RaceReticle).
 	Tint page[kTINT_TARGETS];
 	ReadTints(page);
+	RaceOverride(page[kTINT_RETICLES]);
 	bool moved = false;
 	for(int t = 0; t < kTINT_TARGETS; ++t) moved = moved || page[t] != s.seen[t];
 	if(moved) { for(int t = 0; t < kTINT_TARGETS; ++t) s.seen[t] = page[t]; s.settle = 0; s.previewBroken = -1; }

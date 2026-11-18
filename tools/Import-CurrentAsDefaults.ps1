@@ -13,7 +13,10 @@ This is the whole settings set, not only VRV's own rows:
     Betty, BZ2 path, preferences);
   - UserPrefs and addon\LocalPrefs.ini (the game's own settings);
   - the whole addon\VRV Menu folder (values, Play/MPI presets, map pools,
-    the generated pages and the last map);
+    the generated pages, the last map and the Instant Action screen as
+    last launched, vrv_instant_values.cfg, T-836), except the game's own
+    pages (bzshell_*.cfg): in addon every config runs them, the stock one
+    after Deactivate too (T-848), and VRV writes its Options page itself;
   - addon\VRV Crosshair, VRV Radar, VRV Extras and VRV Boxes (the selected
     files, not only the switches);
   - the current splash (addon\Splash and addon\VRV Splash);
@@ -61,6 +64,10 @@ function Add-Tree([string]$Relative, [string]$Filter = '*') {
         # T-699: the introductory game's marker belongs to one profile, not to
         # the defaults: a new profile must still get its own Imposter game.
         if ($relative -ieq 'addon\VRV Menu\vrv_play_intro.txt') { continue }
+        # T-848: the game runs a bzshell_*.cfg in addon as its own page in every
+        # config, the stock one after Deactivate too. VRV writes its Options page
+        # into VRV Shell itself; the others are the game's pages (T-658 leftovers).
+        if ($relative -match '(?i)^addon\\VRV Menu\\bzshell_[^\\]*\.cfg$') { continue }
         $targets.Add($relative.Replace('/', '\'))
     }
 }

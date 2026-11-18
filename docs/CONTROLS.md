@@ -3,6 +3,28 @@
 These are VRV's additions to the stock game and VSR: tactical defense,
 field medics, pool jobs, reactive travel and automatic unit management.
 
+**Ctrl+/** opens Video settings directly when cheats are enabled in a solo
+game. **Enter Camera Pod** places an empty pod nearby and boards it immediately;
+the previous craft remains. World freeze and speed controls require that pod.
+**Ctrl+F6** separately pauses/resumes VRV's AI script decisions. Native orders
+already in progress and the rest of the world continue.
+
+**Z / X / C** select three normal camera speeds, initially 10 / 60 / 200 m/s.
+Edit the values under **Speeds** and rebind the keys under **Hotkeys**. Free and
+Pod camera profiles retain their own selected speed. Shift and Ctrl still
+multiply that normal speed. **Free > Clean screen automatically in freeview**
+hides gameplay HUD, including Killfeed, on entering freeview and restores it
+on leaving. Turn it off to retain HUD; Shift+F5 controls the separate filming
+profile.
+
+**Physics / Forces** change the current solo Camera Pod immediately: hover
+height, drag, terrain tracking, damping, pitch/roll response, movement speeds,
+acceleration, steering, jumping and Pod gravity. **Native** retains the pod's
+own value; Reset restores it. Unedited fields retain their native values.
+Gravity affects the Pod alone. These local physics settings do not run in
+network games. The editor's three pod definitions are also included as stable
+package assets, so a saved scene can resolve them before its mission starts.
+
 **Ctrl+. > Third person** configures **Shift+F2/F3** separately. The BZ1-style
 reticle follows the weapon ray to its surface hit, with a contrasting outline;
 hitmarkers follow the visible ring. **Unlock Y aim** lets the camera follow
@@ -14,6 +36,22 @@ craft's camera basis. Aim distance controls the fallback when the ray hits
 nothing; it does not pull an actual surface hit closer.
 
 **Ctrl+. > Bulletholes** controls surface marks and bouncing impact chips.
+
+**Debris bounce %** sets how much of a shipbit's impact speed it keeps after
+bouncing (5–100%, default 55%). **Debris bounces** caps its bounces at 1–8;
+0 keeps the speed rule alone. Slow impacts still end the piece before the cap.
+Both settings take effect at the next mission start or load in single-player;
+network games keep the fixed defaults. They are stored in the VRV profile's
+`VRV-prefs.txt`, which can also be edited while the game is closed:
+
+```text
+VRV-prefs 1
+chunk.bounce 75
+chunk.bounces 3
+```
+
+Keep the existing header and other settings when editing this file. Missing
+or invalid entries use the defaults. Loading a save starts fresh bounce counts.
 Marks fade over 600 seconds by default. Storage (262,144 by default, up to
 1,048,576) and the number drawn per frame are separate. Range, size and opacity
 apply live. Chip size, density, lifetime and the per-class particle limit apply
@@ -29,6 +67,36 @@ the unit, with Rise, Arc, Scatter and Pop animations. Size, duration, fade,
 motion and damage/healing colours can be edited separately. A service truck's
 repair shows as one plus number a second while it works on a unit near it
 (**Mine** and **Team**: allied trucks on allied units; **Visible**: any truck).
+
+**Stack hits** adds repeated hits on one unit into a single total and refreshes
+its lifetime. Damage and healing stay separate. Off keeps individual numbers.
+Numbers start above the scaled model's roof; **Spawn height** adds clearance.
+Native confirmation dialogs, including Alt+X, temporarily take input from the
+Ctrl+. panel; Cancel returns input to the panel.
+
+**Ctrl+. > Races** gives each race its own HUD palette. With **Race HUD** on,
+pick a race and set it on the **HUD** page as usual (Preset, Hue, Saturation,
+Brightness, RGB and the HUD-part switches); the HUD page then edits that race's
+palette, and a mission's HUD is made with the palette of the race you played
+last (a mission shows a race you have just switched to from the next mission
+on). Each race has its own switch: a race **Off** keeps your own palette.
+**Copy my palette into this race** starts a race from the palette you use now.
+**Preset / palette slots** still save and load the palette the panel shows.
+
+The same page colours the **reticle** for each race: **Reticle** on gives that
+race's reticle its **Hue** (Colorize), with Saturation and Light. Like the
+reticle colours in **Esc > VRV Crosshair**, the pictures are made for the next
+game start. The colours of the HUD itself apply from the next mission.
+
+Every Armory supplies one free empty scout of its race every five minutes.
+The label is **Armory (ISDF/Scion/Hadean/Cerberi) Empty scout**. It is handed
+out at the Armory's front bay, 16 metres ahead of the building, the way its
+crates leave; a crowded bay falls back to a nearby 25–50 metre spawn. At most
+five Armory-origin empty scouts
+of its team may be within 80 metres; recycler-built empties do not count.
+Boarding, destruction or taking a scout outside that radius frees a slot for
+the next five-minute delivery. Save/load and multiplayer join retain the timer.
+Deployed mines expire after ten minutes unless triggered or destroyed earlier.
 
 The editor's **Paths** tool adds a 3D overlay alongside the stock **Shift+F9**
 schematic view. **All paths / presets >>** lists every map path, including
@@ -53,14 +121,18 @@ colour and texture previews. Existing Crosshair-page radar tints are preserved;
 that page now directs radar editing to HUD colours. Reticle, cursor and team
 blip colours remain independent.
 
-**Grid density** on the same Radar page changes the terrain wireframe live:
-Sparse (50%), Standard (100%, the original renderer) or Dense (200%). It is
-saved with the other personal settings; resetting that row restores Standard
-without changing either colour layer. Range, terrain heights, contacts and
-team blips keep their existing behavior. Very large ranges use the standard
-grid to stay within the renderer's geometry limit. The line preview follows
-the effective grid density. An unsupported renderer reports that the saved
-choice could not be applied.
+**Grid density %** on the same Radar page is a slider, not a three-way
+choice: drag under the row, or use its − / + buttons to step one stop at a
+time, from 25% to 400% of the stock terrain wireframe — four times sparser to
+four times denser. The renderer draws at five stops (25, 50, 100, 200 and
+400 %) and any other percent settles on the nearer stop, which the row then
+shows. 100% is the original renderer. The choice is saved with the other
+personal settings; resetting that row restores 100% without changing either
+colour layer. Range, terrain heights, contacts and team blips keep their
+existing behavior. Very large ranges use the standard grid to stay within the
+renderer's geometry limit, and the status line says so. The line preview
+follows the effective grid density. An unsupported renderer reports that the
+saved choice could not be applied.
 
 **Airborne line** on the same page (on by default) draws a line on the radar from
 you straight down to the ground while you have four metres or more of air under
@@ -97,6 +169,19 @@ never reaches a save or other players.
 
 | Key | What it does | Where |
 |---|---|---|
+| **Shift+F5** | Selective filming HUD; choose retained elements under Ctrl+. > Camera view > Video. | All Games |
+| **Ctrl+/** | Open / close Video settings directly, with cheats enabled. | Solo |
+| **Ctrl+F6** | Pause / resume VRV AI script decisions; existing native orders continue. | Solo |
+| **Z / X / C** | Select configured normal camera speed 1 / 2 / 3. | Free camera |
+| **Shift+F12** | Free camera; own movement, smoothing, lens, pitch / yaw / roll in Video settings. | All Games |
+| **WASD, R/F** | Free camera move / rise / descend; mouse or arrows aim; Shift fast, Ctrl precise. | Free camera |
+| **Ctrl+F8** | Freeze / resume world (Camera Pod only); shortcuts can be rebound under Video > Hotkeys. | Solo Pod |
+| **Ctrl+F7 / F9** | Slower / faster world time (Camera Pod only); shortcuts can be rebound. | Solo Pod |
+| **Ctrl+F10** | Normal world time; also restored on leaving Camera Pod. | Solo Pod |
+| **Alt+Home / L** | Return camera to start / level horizon; shortcuts can be rebound. | Free camera |
+| **Alt+Q / E** | Hold to roll camera left / right; shortcuts can be rebound. | Free camera |
+| **Alt+Num+ / -** | Hold to zoom camera in / out; shortcuts can be rebound. | Free camera |
+| **Ctrl+F11** | Native frame recording; folder, layers and FPS on Video > Capture (Ctrl+Shift+F11 stops, Alt+F11 toggles). | Camera |
 | **Ctrl+.** | HUD layout panel with **Hotkeys by mode >>**: size, place and colour of the radars, the target view, the score and timer; its tabs: HUD colours, team colours and the view, start-up settings, and **Satellite** RTS controls. Also **Esc > Play > Screen > Ctrl+. menu**; the settings are in the main menu's **Options > Play > Ctrl+. menu** too. | All games |
 | **Arrows, Enter** | Every menu, the Esc menu and pop-ups included: a gold frame marks where the keys are, the arrows move it and Enter presses as a click would (see Menu keys below). In the HUD layout panel in flight: pick a button and press it; Backspace resets the group. **Page Up/Down**: its pages. | All games, main menu |
 | **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
@@ -110,6 +195,7 @@ never reaches a save or other players.
 | **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
 | **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
 | **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
+| **Q** | Pocket service charge: repair and reload with one of two charges (rebind below). | Local games |
 | **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
 | **P**, **Shift+P** | Flying a camera pod: your view moves to the next or the previous craft to watch; past the end of the list is your own view again. See below. | IA and MPI |
 | **Ctrl+Space** | Go To that does not stop to answer fire. | Local games |
@@ -121,6 +207,33 @@ never reaches a save or other players.
 | **Wheel** | In the editor: zoom in and out. | Editor |
 
 "Local games" are Instant Action and MPI with networking off.
+
+For **Shift+F12**, open **Ctrl+/ > Free** (cheats enabled), or
+**Ctrl+. > Camera view > Video > Free**. Free and Lens apply even when the
+player occupies a Camera Pod; the Pod's live Physics and Forces remain separate.
+Acceleration controls the velocity ramp while moving; Braking controls velocity
+decay after release. Position smoothing adds a separate visible follow-through.
+Set all three to **0** for immediate movement and a hard stop. Try acceleration
+**0.5**, braking **1**, position smoothing **0.2** for a gradual start and stop.
+The times are exponential response constants: about 63% response after one
+configured interval and 95% after three. Rotation smoothing affects aim only.
+Select a row, then use **+50, +10, +5, +1, -1, -5, -10, -50** to change it by
+that exact amount; the row's ordinary **-/+** keeps its smaller fractional step.
+**Frame recording.** Set the take folder on **Ctrl+/ > Capture > Folder...**:
+type or paste an absolute path, **Enter** accepts it, **Esc** cancels without
+touching the saved folder. **Ctrl+F11** starts a take, **Ctrl+Shift+F11** stops
+it, **Alt+F11** toggles, and **Record** on the Capture tab does the same. An
+existing take is never overwritten; the folder gets `_001`, `_002` and so on.
+A take holds the composite PNG sequence, the separated ordered layers, the
+depth EXRs, `camera.csv`, `audio.wav`, the `capture.json` manifest and
+`import_after_effects.jsx`. `capture.json` with `complete: false` is an
+unfinished take. Recording only reads the rendered frame; it never changes the
+simulation, so it is safe in a local game.
+
+While flying the free camera, stock gameplay bindings such as **Ctrl+S** and
+**Ctrl+F12** are suppressed. Escape, console, stock Shift view keys and the
+explicit **Ctrl+/** / **Ctrl+.** settings entrances remain available; chat and
+menus retain their own keyboard input.
 
 The item currently being built fills its command row from left to right.
 Select a Recycler, Factory, Armory or Constructor and open its build menu to
@@ -198,6 +311,7 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | **F**, while aiming at a selectable owned craft | **Follow Me** for that craft, with the captured craft identity sent through native history in MPI. | IA and MPI; two-client engine test pending |
 | **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
+| **Q** | **Pocket service charge**: spend one of the two charges your craft carries to repair and reload it at once. 30 s between uses and blocked for 15 s after being hit. One friendly service pod picked up on the ground stocks one charge (a full pocket takes nothing), and so does a friendly service pod within 150 m with hull and ammo already full. Two discs by the hull gauge show a spent charge hollow and a carried one lit; the ring sits only on the disc the next use spends and fills as the blocking cooldown runs out (the 30 s use cooldown or the 15 s after a hit, whichever is longer); when both charges are spent the ring keeps filling on the first disc a pod refills, so the wait is visible then too, and both discs stay grey while it blocks; the discs hide while a menu covers the screen. With the pocket empty, the SCRAP indicator below the discs shows the ground-scrap bonus, and **Q** absorbs it (a tenth of the missing hull and ammo, once a minute) by eating a loose scrap piece lying within 15 m, which it takes off the ground — with no piece that close **Q** does nothing; its ring fills through the 60 s cooldown, or through the 15 s after a hit when that blocks it. **Rebindable** on Esc > Play > Hotkeys >> (Bind, then any key or mouse button; Clear makes it none); the key is your own and is kept with VRV's settings. | Local games |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
 | **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game), and **Satellite** (**Keep cmd menu**: retain the command menu after orders, Off closes it as in stock; WASD / Edge / Classic camera profiles, QEFXZG tactical grid, RMB/MMB drag pan with movement threshold, multi-pixel edge scroll, wheel zoom speed, camera smoothing, double-tap recenter and 3D waypoint queue paths). **Reset page** sets a page back. | Any game, on your own screen |
 | **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
@@ -218,6 +332,12 @@ Defend craft with empty ammunition seek resupply before attacking. If no local
 supply exists, they search safe ammo pods across the map; without supplies they
 retain Defend, return toward friendly ground and wait/retry. Ammo-only depot
 trips use the native reload command and resume Defend after the refill.
+
+Turrets in Defend, Defend Pools and Secure Pools also obey the repair health
+threshold while deployed on a post. With a suitable repair pod or service bay,
+they pack up, seek repair and return to their reserved post after recovery.
+Incoming fire during that repair trip does not change the return post. New
+manual orders cancel the trip; repair Off keeps the turret on duty.
 
 "Local games" are Instant Action and MPI with networking off. Commands 7
 and 8 apply on the main combat-unit menu; nav and production menus keep
@@ -369,7 +489,7 @@ changes apply at once, and "<< Play Options" goes back.
 | **New turrets** | The job a turret you build starts: **Secure Pools** by default (the Secure Pools tactics chosen below), **Defend** (a perimeter station at the next Turret Defend Deepness), or **Defend Pools**. A turret that cannot take Defend (no recycler or factory) or Secure Pools starts Defend Pools. Off under New units leaves new turrets as the game made them. |
 | **New units join the group of their own type** | A unit gets its initial group once. MPI starting mobile combat craft share a battle group, up to ten members; extra craft open another. Starting turrets, Service trucks and scavengers each have separate groups. IA starts and later production use the type preference. Your later group changes are kept. When visible slots run out, combat units share only combat groups, and support units share only support groups, with up to ten members each. A free seat in the other category never causes mixing. Inaccessible teammate slots are recovered. Teamplay squads use F2-F6; FFA uses F2-F10. Scrap and technology requirements still apply. |
 | **Auto Target: lock the enemy fighting most** | On (default) / Off: while you have no live hostile target locked, your craft locks onto the visible enemy within 180 m that fights most right now: whoever hit you in the last 4 s first, then whoever hit your side or allies (more hits first), aims at you or is under fire. Combat units (fighters, artillery, turret tanks, turrets) come before support craft (scavengers, service trucks, constructors, a moving recycler); among equals the nearest one in front of your aim. |
-| **AutoBuild when your scrap is full** | Pick one button: a recycler item or a factory item (the names are your race's, e.g. Factory 3 Tank). Whenever your scrap reaches its limit (Cap), the producer is idle and your team has the unit's prerequisite buildings, it builds that unit itself (falling back down `buildItemN..1` to the strongest available combat unit if the selected item's tech is not ready yet), and if your team has zero live mobile scavengers the recycler immediately builds one as soon as you have the scrap for it. **Off**: nothing. The slider under the block sets how long the scrap must stay full before AutoBuild spends it, 0-60 s (0, the default, builds at once): keep 60 scrap for an Armory with one extractor, for example. Spending below the cap starts the wait again; Immediate AutoBuild is not delayed. |
+| **AutoBuild when your scrap is full** | Pick one button: a recycler item or a factory item (the names are your race's, e.g. Factory 3 Tank). Whenever your scrap reaches its limit (Cap), the producer is idle and your team has the unit's prerequisite buildings, it builds that unit itself (falling back down `buildItemN..1` to the strongest available combat unit if the selected item's tech is not ready yet), and if your team has zero live mobile scavengers the recycler immediately builds one as soon as you have the scrap for it. **Off**: nothing. The slider under the block sets how long the scrap must stay full before AutoBuild spends it, 0-60 s (0, the default, builds at once): keep 60 scrap for an Armory with one extractor, for example. Spending below the cap starts the wait again; Immediate AutoBuild is not delayed. A producer's or constructor's page left visible does not stop automatic production; only a command menu being composed pauses it, and never longer than 15 s (T-929). |
 | **Units on these jobs report on the radio** | Off (default): the units VRV gives orders to (combat craft, turrets, artillery, service trucks, scavengers; every race) do their jobs without a word, and VRV gives fewer orders (Defend guards and pickets take their place once instead of patrolling, idle scavengers at home try to scavenge every 120 s instead of 30 s). Your own orders are always answered over the 2D radio, as in the game, and so is the kill of a target you sent them after. On: they also report VRV's orders, and the patrols are back. |
 
 **Heal All >>** on that page opens the service trucks' own page:
@@ -429,6 +549,13 @@ VRV adds per-computer races and alliances, expanded CPU counts, **AI Commander**
 and separate **Hover Aces** settings for each side. The inherited game and VSR
 options retain their existing meanings; this guide covers VRV's additions.
 
+**Enhance AI weapons** (row under AI Commander; also on every Play Presets
+and MPI NOW slot, beside Concurrent scrap): **Off** by default, so computer
+craft and turrets start with the same stock weapons as yours and upgrade only
+in play. **On** gives them random weapon upgrades from the start, as VSR did.
+An AIP with `[Start] EnhanceAIWeapons = true` still asks for them itself.
+Saves and late joiners keep the choice.
+
 Page 2, **Computers, Alliances & Hover Aces** (the button that opens the
 map's extra options): the race and alliance group of every computer, sized
 to the map's bases, and the hover aces of each side. Computers in the same
@@ -468,6 +595,11 @@ the game's **Input > Movement** settings; VRV remembers subsequent choices.
 
 ## Jets and shields
 
+Camera Pods also have Jet while flying, using the same configured Jet keys,
+rules and cooldown as hover craft. Thrust follows the pod's own up direction;
+it stops while deployed. Blink/Special retains its native input and slot.
+In multiplayer, the pod uses the existing synchronized Jet input and shared rules.
+
 In a hover craft, the jet adds thrust along the craft's own up direction:
 up off the ground, away from a wall, or forward when tilted. Local games
 use the two keys on **Esc > Play > Jet >>** (Alt by default). The defaults
@@ -501,6 +633,8 @@ VRV-specific settings for map makers and hosts, read from the session's ivars.
 
 | ivar | Meaning |
 |---|---|
+| 56 | Concurrent scrap: 1 = every extractor and recycler pays at once (MPI NOW writes it) |
+| 57 | Enhance AI weapons: 1 = computer craft and turrets start with random weapon upgrades (MPI NOW writes it) |
 | 105-112 | Hover aces of the enemy computers |
 | 113, 114 | Hover aces of your side: on/off and chance |
 | 124 | AI Commander |

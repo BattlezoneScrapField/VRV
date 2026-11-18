@@ -168,7 +168,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xb8635` | `FUN_00e98635` | 431 | unresolved | — |
 | `0xb87e4` | `FUN_00e987e4` | 282 | unresolved | — |
 | `0xb88fe` | `FUN_00e988fe` | 571 | unresolved | — |
-| `0xb8b39` | `FUN_00e98b39` | 173 | unresolved | — |
+| `0xb8b39` | `FUN_00e98b39` | 173 | legacy topic citation | [PRODUCTION-PROGRESS; legacy](../../engine/PRODUCTION-PROGRESS.md) |
 | `0xb8be6` | `FUN_00e98be6` | 253 | unresolved | — |
 | `0xb8ce3` | `FUN_00e98ce3` | 34 | unresolved | — |
 | `0xb8d05` | `FUN_00e98d05` | 602 | unresolved | — |

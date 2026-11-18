@@ -125,6 +125,8 @@ int main(int argc,char** argv) {
     auto* yawCode=static_cast<unsigned char*>(VirtualAlloc(nullptr,64,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
     Check(yawCode!=nullptr,"native yaw lane allocated");memcpy(yawCode,yaw,sizeof(yaw));yawCode[sizeof(yaw)]=0xc3;
     auto module=reinterpret_cast<HMODULE>(image);
+    const bool measure=!red && argc>2 && !strcmp(argv[2],"measure");
+    constexpr double kPi=3.14159265358979323846;
     if(!red) {
         image[SimRva]^=1;Check(!adapter.Install(module),"mismatched simulation half refuses paired install");image[SimRva]^=1;
         Check(image[BeforeRva]==0xa1,"failed validation leaves input original");
@@ -179,6 +181,73 @@ int main(int argc,char** argv) {
     Check(image[BeforeRva]==0xa1 && !memcmp(image+AfterRva,AfterBytes,5) && !memcmp(image+SimRva,SimBytes,8),"original engine instructions restored");
     Check(Input(image+AxisRva,32767*8,ebp,image+BeforeRva)==32767,"removed adapter restores native cap");
     Check(adapter.Install(module) && adapter.Remove(),"reinstall after mission transition");
+    if(measure) {
+        // Wave F (T-541): measured response table from the executed production
+        // bridge and the captured native lane. Native rate is the pre-fix cap.
+        const double nativeRate=step(32767*8,0,person);
+        std::vector<unsigned char> baseline(image,image+0x2000000);
+        Check(adapter.Install(module),"measurement install against relocated capture");
+        int touched=0,changed=0,unexpected=0;
+        for(size_t i=0;i<baseline.size();++i) if(baseline[i]!=image[i]) {
+            ++changed;
+            const bool site=(i>=BeforeRva&&i<BeforeRva+5)||(i>=AfterRva&&i<AfterRva+5)||
+                (i>=SimRva&&i<SimRva+8)||(i>=PitchRva&&i<PitchRva+8);
+            if(!site)++unexpected;
+        }
+        if(image[BeforeRva]!=baseline[BeforeRva])++touched;
+        if(image[AfterRva]!=baseline[AfterRva])++touched;
+        if(image[SimRva]!=baseline[SimRva])++touched;
+        if(image[PitchRva]!=baseline[PitchRva])++touched;
+        parameters[6]=parameters[7]=3;
+        const double unit=step(64,0,person);
+        double lattice=0;
+        for(int raw=64;raw<=32767;raw+=64) {
+            const double applied=step(raw,0,person),expected=unit*(raw/64);
+            const double miss=std::fabs(applied-expected)/expected;if(miss>lattice)lattice=miss;
+        }
+        const double expanded=step(32767*8,0,person);
+        const double repeat=step(32767*8,0,person);
+        const double steady=step(32767*8,0,person);
+        double wire=0;
+        for(int raw=1;raw<=32767;raw+=977) {
+            const double applied=step(raw,0,person)/unit;
+            const double miss=std::fabs(applied-raw/64.0);if(miss>wire)wire=miss;
+        }
+        double carry=0,commanded=0;
+        for(int i=0;i<128;++i) {
+            carry+=step(129,0,person);
+            commanded+=unit*(129/64.0);
+        }
+        const int counts[3]={60,100,144};
+        double totals[3]={};
+        for(int k=0;k<3;++k) {
+            const int total=32767*3;
+            for(int i=0;i<counts[k];++i) {
+                const int share=total/counts[k]+(i<total%counts[k]?1:0);
+                totals[k]+=step(share,0,person);
+            }
+        }
+        const double mean=(totals[0]+totals[1]+totals[2])/3;
+        double spread=0;
+        for(int k=0;k<3;++k){const double miss=std::fabs(totals[k]-mean)/mean;if(miss>spread)spread=miss;}
+        printf("MEASURE: native_rate=%.9f\n",nativeRate);
+        printf("MEASURE: expanded_rate=%.9f\n",expanded);
+        printf("MEASURE: angular_response_before_deg_s=%.6f\n",nativeRate*180/kPi);
+        printf("MEASURE: angular_response_after_deg_s=%.6f\n",expanded*180/kPi);
+        printf("MEASURE: angular_response_gain=%.6f\n",expanded/nativeRate);
+        printf("MEASURE: first_frame_gain=%.9f\n",repeat/expanded);
+        printf("MEASURE: jitter=%.9f\n",std::fabs(steady-repeat));
+        printf("MEASURE: latency_frames=%d\n",std::fabs(repeat-expanded)<=1e-9?0:1);
+        printf("MEASURE: patched_sites=%d patched_bytes=%d unexpected_bytes=%d\n",touched,changed,unexpected);
+        printf("MEASURE: aim_lattice_error=%.12f\n",lattice);
+        printf("MEASURE: aim_wire_error_units=%.6f\n",wire);
+        printf("MEASURE: aim_carry_residual=%.12f\n",std::fabs(carry-commanded)/unit);
+        printf("MEASURE: cadence_60=%.9f\n",totals[0]);
+        printf("MEASURE: cadence_100=%.9f\n",totals[1]);
+        printf("MEASURE: cadence_144=%.9f\n",totals[2]);
+        printf("MEASURE: cadence_spread=%.9f\n",spread);
+        Check(adapter.Remove(),"measurement removal");
+    }
     VirtualFree(yawCode,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
     printf("PASS: %d native pilot flick checks (static capture + executed x86, gameplay unverified).\n",checks);
     return 0;

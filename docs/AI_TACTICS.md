@@ -24,13 +24,13 @@ income. MPI uses the brain of its skill setting and its own income.
 | | Easy | Medium | Hard |
 |---|---|---|---|
 | For | a new player | an experienced player, the balanced game | a veteran |
-| First operation | 6 min | 3 min | 1.5 min (after the factory, see below) |
-| Raids | 1 of 2 craft, straight in, every 5 min | 1 of 2-3, round a flank, every 2.5 min | 2 of 2-4, round a flank, every 75 s; more when ahead, fewer when behind |
+| First operation | 6 min | 3 min | 75 s (after the factory, see below) |
+| Raids | 1 of 2 craft, straight in, every 5 min | 1 of 2-3, round a flank, every 2.5 min | 3 of 2-5 (4 while ahead), two prongs on opposite flanks, every 60 s; a raid starts at once while ahead |
 | Patrols | 1 pair | 1 pair | 2 pairs |
-| Ambushes | none | 1 of 2-3 | 2 of 2-3; the second beside the pool nearest the enemy |
-| Towers standing | 1 | 3 | 6, the strongest the race has, one well forward |
+| Ambushes | none | 1 of 2-3 | 2 of 2-3; the second beside the pool nearest the enemy; 130 m off the way in, springs at 240 m |
+| Towers standing | 1 | 3 | 8, the strongest the race has, forward points at 45 % and 65 % of the way to the enemy plus a flank |
 | Retreat | never | hurt or outnumbered | hurt or outnumbered, through its own ambush |
-| Turrets | Defend posts close in | Defend posts mid-field, a quarter on Secure Pools | Defend posts forward, a third on Secure Pools |
+| Turrets | Defend posts close in | Defend posts mid-field, a quarter on Secure Pools | Defend posts 90 % deep, a third on Secure Pools |
 
 None of it is a cheat: the craft are the AIP's own, the towers are paid
 from the team's own scrap.
@@ -40,16 +40,23 @@ from the team's own scrap.
 - **Raid.** The fastest free craft gather on one side of their base, swing
   round the flank with fewer enemies and fall together on an economy target:
   extractors and deployed scavengers, constructors, service trucks, power.
-  Targets inside the enemy base belong to the AIP's assault, unless (Hard)
-  the enemy army is out of its base. A target guarded by as many guns as the
-  raid has craft is left alone (a dug-in turret counts as two, a gun tower
-  as three), and so is one where a raid was wiped out, for four minutes.
-  A raid pulls back hurt, outnumbered, after too long or when nothing is
-  left; on Hard it pulls back through its own ambush.
+  On Hard a raid of three or more drives in as two prongs on opposite flanks
+  and still strikes one target together. Targets inside the enemy base
+  belong to the AIP's assault, unless (Hard) the enemy army is out of its
+  base. A target guarded by as many guns as the raid has craft is left alone
+  (a dug-in turret counts as two, a gun tower as three), and so is one where
+  a raid was wiped out, for four minutes. A raid pulls back hurt,
+  outnumbered, after too long or when nothing is left; on Hard it pulls back
+  through its own ambush.
 - **Patrol.** A pair loops round the team's pools (an attacked pool first)
-  and a point in front of its base, and fights whatever comes close.
+  and a point in front of its base, and fights whatever comes close. A
+  patrol leaves room for the ambush: once the ambush is due it stops short
+  of the craft share, so both can run together.
 - **Ambush.** A group waits still beside the enemy's way in, on its own half
-  of the map, and springs on the first enemies that pass.
+  of the map, and springs on the first enemies that pass. On Hard the group
+  waits 130 m off the way in and springs at 240 m instead of 190 m, so a
+  column is caught, not one scout; a second ambush waits beside the pool
+  nearest the enemy.
 - **Service.** A craft under 30 % hull or 10 % ammo leaves its operation
   for the nearest service or ammo pod (its own or an ally's) or the team's
   service bay, then goes back to the AIP; the engine's repair/reload order
@@ -58,7 +65,8 @@ from the team's own scrap.
   comes back whole instead of fighting empty.
 - **Towers.** An idle constructor fortifies the team's pools, the one
   nearest its base first, so the towers spread out from home, and on Hard
-  then a point further forward on its own half. A pool nearer the enemy's
+  then points at 45 % and 65 % of the way to the enemy plus one 260 m off
+  the line toward the weaker flank. A pool nearer the enemy's
   base than its own, shot at lately or with enemy craft within 250 m waits.
   Free craft ride along as escorts (Easy one, else two) and take on enemies
   that come at the constructor; with more enemy craft about it than escorts,
@@ -92,8 +100,9 @@ from the team's own scrap.
   brain's start): the AIP's first assault gathers the idle craft, and its
   base build waits for that assault. Taking those craft early held the
   factory back to minute nine.
-- Operations hold at most half of a team's combat craft (60 % on Hard);
-  one or two idle craft always stay home.
+- Operations hold at most half of a team's combat craft (70 % on Hard);
+  one or two idle craft always stay home. Patrols leave the ambush its two
+  craft once that trap is due.
 - Craft are taken only while idle and given back with a Stop (or a repair
   trip when hurt and a service bay or truck exists). Orders go out at
   priority 1, so the AIP does not take a craft mid-operation; AiDispatch
@@ -105,9 +114,11 @@ AiDispatch hands every idle computer turret to UnitDefense, the jobs the
 player's turrets get from Defend (key 7) and Secure Pools (key 8):
 
 - Defend posts on the approaches to its base. The depth follows the game:
-  Easy 40 %, Medium 60 %, Hard 75 % of the way to the front, 15 more when
+  Easy 40 %, Medium 70 %, Hard 90 % of the way to the front, 15 more when
   the team is ahead, 20 less when it is behind, 25 % while its base is
-  attacked.
+  attacked. Standing guns count as ground held: up to five friendly guns
+  near the base let the next station stand further out, so a tower line
+  keeps extending instead of ringing the recycler.
 - Secure Pools for a share of them (Medium a quarter, Hard a third).
 
 A turret keeps its post until another order comes. On its way, the first

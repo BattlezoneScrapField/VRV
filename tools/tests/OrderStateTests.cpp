@@ -153,6 +153,84 @@ int main()
 			"DoubleStats NotePostLoad receives the restored percentages");
 	}
 
+	{
+		// A loaded save builds its pods afresh and the session clears the
+		// process registry (AnnouncerHost); this block is what puts each
+		// craft's own charges back (T-914, SRC-796).
+		using namespace vrv::pocket;
+		Reset();
+		Of(21).charges = 1;
+		Of(21).cooldown = 12.5;
+		Of(22).charges = 2;
+		Of(22).cooldown = 0.0;
+		Charges()[0].charges = kMAX_CHARGES; // not a craft: never written
+		bytes.clear();
+		Check(source.TransferPocket(false), "pocket service charges save");
+		Check(bytes.size() == sizeof(int) + 2 * 3 * sizeof(int), "one record per craft's charges, no zero handle");
+		const std::vector<unsigned char> pocketBytes = bytes;
+		cursor = 0;
+		Check(joined.TransferPocket(true) && cursor == bytes.size(), "pocket service charges load");
+		Check(joined.m_PocketTailLoaded && Pending().size() == 2, "a loaded block waits for its handles to convert");
+		Of(999).charges = kMAX_CHARGES;
+		joined.ConvertPocket();
+		Check(Charges().count(999) == 0, "conversion drops the registry the new session built");
+		Check(Charges().count(21) == 0 && Charges().count(22) == 0, "no craft answers to its raw saved handle");
+		Check(Of(100021).charges == 1 && Of(100021).cooldown > 12.499 && Of(100021).cooldown < 12.501,
+			"a craft keeps its charges and cooldown across a load");
+		Check(Of(100022).charges == 2 && Of(100022).cooldown == 0.0, "a full pocket stays full and ready");
+		Check(!joined.m_PocketTailLoaded, "conversion happens once");
+		bytes.clear();
+		Check(joined.TransferPocket(false), "a loaded pool saves again");
+		int savedHandle = 0;
+		memcpy(&savedHandle, &bytes[sizeof(int)], sizeof(savedHandle));
+		Check(savedHandle == 100021, "the resave names the converted craft");
+		// What a corrupt or out-of-range record cannot do: hand out more
+		// charges or a longer cooldown, or name no craft at all.
+		bytes.clear();
+		int bad = -1;
+		Write(&bad, 1);
+		cursor = 0;
+		Check(!joined.TransferPocket(true), "a negative count refuses");
+		bytes.clear();
+		bad = vrv::pocket::kMAX_SAVED + 1;
+		Write(&bad, 1);
+		cursor = 0;
+		Check(!joined.TransferPocket(true), "a count past the block refuses");
+		bytes.clear();
+		bad = 1;
+		Write(&bad, 1);
+		cursor = 0;
+		Check(!joined.TransferPocket(true), "a truncated record refuses");
+		const int cases[][3] = {
+			{ 0, 1, 0 },       // no handle
+			{ 5, 3, 0 },       // more charges than the rules allow
+			{ 5, -1, 0 },      // fewer charges than none
+			{ 5, 1, -1 },      // a negative cooldown
+			{ 5, 1, 3600001 }, // a cooldown past every rule
+		};
+		for(const auto &record : cases)
+		{
+			bytes.clear();
+			bad = 1;
+			Write(&bad, 1);
+			for(int value : record)
+				Write(&value, 1);
+			cursor = 0;
+			Check(!joined.TransferPocket(true), "an out-of-range saved charge refuses");
+		}
+		Reset();
+		Of(7).charges = 2;
+		source.ConvertPocket();
+		Check(Of(7).charges == 2, "conversion without a loaded block leaves the pool alone");
+		Of(8).charges = 3;
+		Check(!source.TransferPocket(false), "the pool never writes charges the rules forbid");
+		Of(8).charges = 0;
+		Of(8).cooldown = 3600.001;
+		Check(!source.TransferPocket(false), "the pool never writes a cooldown past every rule");
+		Of(8).cooldown = -1.0;
+		Check(!source.TransferPocket(false), "the pool never writes a negative cooldown");
+	}
+
 	UnitDefense defense, resumed;
 	defense.m_NumUnits = defense.m_NumTurrets = defense.m_NumFoes = 1;
 	defense.m_NumScavEntries = defense.m_NumGuns = defense.m_NumSoft = 1;

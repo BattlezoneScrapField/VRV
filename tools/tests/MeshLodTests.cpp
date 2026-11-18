@@ -5,6 +5,7 @@
 // meshes that read back and stay inside it.
 // Args: [roots separated by ;]. VRV_LOD_OUT=<folder> VRV_LOD_MODELS=a,b writes those models' levels there.
 #include "MeshLod.h"
+#include "WreckModel.h"
 #include "EngineLodGate.h"
 #include "RuntimeAi.h"
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -169,6 +171,35 @@ static Mesh Sheet(int n) {
         }
     }
     return mesh;
+}
+
+static void WreckModel() {
+    const Mesh source=Sheet(8);
+    const auto bytes=Write(source,"source");
+    for(float scale:{0.7f,1.1f,3.0f}) {
+        std::string why;
+        const auto baked=vrv::wreckmodel::Bake(bytes,scale,why);
+        Mesh back;
+        CHECK(!baked.empty() && Read(baked,back,why));
+        CHECK(Triangles(back)==Triangles(source) && back.parts.size()==source.parts.size());
+        CHECK(baked.find("hp_dust_1")!=std::string::npos);
+        bool same=back.parts.size()==source.parts.size();
+        for(size_t p=0;same && p<source.parts.size();++p) {
+            const auto& a=source.parts[p];const auto& b=back.parts[p];
+            same=a.material==b.material && a.record==b.record && a.indices.size()==b.indices.size();
+            for(size_t i=0;same && i<a.indices.size();++i) {
+                const auto& x=a.vertices[a.indices[i]];const auto& y=b.vertices[b.indices[i]];
+                for(int k=0;k<3;++k) same=same && fabsf(y.p[k]-x.p[k]*scale)<0.00001f && y.n[k]==x.n[k];
+                same=same && y.uv[0]==x.uv[0] && y.uv[1]==x.uv[1];
+            }
+        }
+        CHECK(same);
+    }
+    std::string why;
+    CHECK(vrv::wreckmodel::Bake("not a mesh",1.1f,why).empty());
+    for(float scale:{0.0f,-1.0f,1001.0f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()})
+        CHECK(vrv::wreckmodel::Bake(bytes,scale,why).empty());
+    CHECK(vrv::wreckmodel::Bake(Write(Sheet(40),"large"),1000.0f,why).empty()); // coordinate cap
 }
 
 static void RoundTrip() {
@@ -511,6 +542,22 @@ static void Sweep(const std::string &roots) {
         else if(Turns(baked)) ++turning;
         if(!Read(baked, mesh, why)) { ++refused[why]; continue; }
         ++read;
+        if(file.first=="ivmbik00.msh" || file.first=="smileplt.msh") {
+            const float scale=file.first=="ivmbik00.msh"?1.1f:3.0f;
+            const auto wreck=vrv::wreckmodel::Bake(baked,scale,why);
+            Mesh back;
+            CHECK(!wreck.empty() && Read(wreck,back,why));
+            CHECK(Triangles(back)==Triangles(mesh));
+            const auto a=Bounds(mesh),b=Bounds(back);
+            for(int k=0;k<3;++k) {
+                CHECK(fabsf(b.lo[k]-a.lo[k]*scale)<0.001f);
+                CHECK(fabsf(b.hi[k]-a.hi[k]*scale)<0.001f);
+            }
+            CHECK(back.parts.size()==mesh.parts.size());
+            for(size_t p=0;p<std::min(back.parts.size(),mesh.parts.size());++p)
+                CHECK(back.parts[p].record==mesh.parts[p].record);
+            std::printf("wreck fallback %s: %zu triangles retained, scale %.2f, %zu bytes\n",file.first.c_str(),Triangles(back),scale,wreck.size());
+        }
         const double agreement = Agreement(mesh);
         if(agreement < 0.8) { ++disagree; if(disagree <= 12) std::printf("  normals off the faces: %s %.2f\n", file.first.c_str(), agreement); }
         if(Triangles(mesh) < 400) continue;
@@ -568,6 +615,7 @@ int main(int argc, char **argv) {
     EngineLayout();
     Layouts();
     RoundTrip();
+    WreckModel();
     Project();
     Folding();
     Turning();

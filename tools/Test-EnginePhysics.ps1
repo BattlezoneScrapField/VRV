@@ -8,7 +8,9 @@ $work=Join-Path $tempRoot ('VRV-engine-physics-'+[guid]::NewGuid().ToString('N')
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $source=[IO.File]::ReadAllText($(if($OrdersSource) {(Resolve-Path -LiteralPath $OrdersSource).Path} else {Join-Path $repo 'src/shared/UnitOrders.cpp'}))
-    $nativeInput=([regex]::Match($source,'(?s)static bool NativeJetName\(.*?\n\}').Value)+"`n"+
+    $jetCraft=[regex]::Match($source,'(?s)static bool JetCraft\(.*?\n\}').Value
+    if(-not $jetCraft) {throw 'Production Jet eligibility method missing.'}
+    $nativeInput=$jetCraft+"`n"+([regex]::Match($source,'(?s)static bool NativeJetName\(.*?\n\}').Value)+"`n"+
         ([regex]::Match($source,'(?s)static bool JetControl\(.*?\n\}').Value.Replace('static bool JetControl','[[maybe_unused]] static bool JetControl'))+"`n"+
         ([regex]::Match($source,'(?s)static void NativeJetInputForImage\(.*?\n\}').Value)+"`n"+([regex]::Match($source,'(?s)static void NativeJetPhysicsForImage\(.*?\n\}').Value)+"`n"+([regex]::Match($source,'(?s)static void NativeJetCopy\(.*?\n\}').Value)
     [IO.File]::WriteAllText((Join-Path $work 'native_input.inc'),$nativeInput,[Text.UTF8Encoding]::new($false))

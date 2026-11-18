@@ -1,4 +1,5 @@
 #include "EngineCommandMarker.h"
+#include "CombatBatch.h"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -14,8 +15,11 @@ static float seenX87=0,seenXmm=0;
 static void* finishedItem=nullptr;
 static void* nativeSite=nullptr;
 static unsigned allocationEsp=0,constructionEsp=0;
-static Vertex outputVertices[280];
-static std::uint16_t outputIndices[420];
+static Vertex outputVertices[2048];
+static std::uint16_t outputIndices[3072];
+static int nativeRoomLimit=2048;
+static bool recordGeometry=false;
+static std::vector<Vertex> submittedGeometry;
 static unsigned char renderItem[0x140];
 static void Check(bool ok,const char* why) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",why);std::exit(1);}}
 static bool Near(float a,float b) {return std::fabs(a-b)<0.0005f;}
@@ -24,7 +28,7 @@ static float BadHeight(float,float) {return std::numeric_limits<float>::quiet_Na
 static float TerrainFindFloor(float x,float z) {return Height(x,z);}
 #include "TerrainQuadImpl.inc"
 static void Camera(Point& p) {p={0,10,-20};__asm {fninit} __asm {xorps xmm0,xmm0}}
-static bool __fastcall Room(int,int) {return room;}
+static bool __fastcall Room(int vertices,int) {return room && vertices<=nativeRoomLimit;}
 __declspec(naked) static Vertex* FakeVertices() {
     __asm {
         mov vertexCount,ecx
@@ -77,6 +81,7 @@ static void __fastcall Material(void* item,void*,int texture,int material,unsign
 static void __fastcall DrawItem(void* item,void*,int vertices,int indices,int firstVertex,int count,int total,int firstIndex,int triangles) {
     Check(item==renderItem && vertices==0x1234 && indices==0x5678 && firstVertex==7 && firstIndex==11 &&
         count==vertexCount && total==count && triangles==indexCount/3,"native indexed draw ABI and ranges");++submissions;
+    if(recordGeometry)for(int i=0;i<indexCount;++i){Check(outputIndices[i]<vertexCount,"combat triangle index stays inside its submitted batch");submittedGeometry.push_back(outputVertices[outputIndices[i]]);}
 }
 static void __fastcall Finish(void* item,void*) {finishedItem=item;}
 static int __fastcall FindSprite(const char* name) {Check(!std::strcmp(name,"square.1"),"white square sprite lookup");return 0;}
@@ -244,5 +249,34 @@ int main() {
     }
     Check(submissions-beforeBatches==14,"1001 terrain quads retain fourteen complete native batches and their tail");
     Check(Submit(guarded.mesh,0x1357,0) && submissions-beforeBatches==15,"the remaining terrain batch still renders through the native allocator");
+    {
+        std::vector<Vertex> expected;
+        recordGeometry=true;const int begin=submissions;
+        const auto fill=[&](vrv::combatvisuals::Batch& batch,bool oracle){
+            for(int n=0;n<4096;++n){
+                const Point p[4]={{float(n),0,0},{float(n)+1,0,0},{float(n)+1,1,0},{float(n),1,0}};
+                const float uv[4][2]={{.1f,.2f},{.3f,.2f},{.3f,.4f},{.1f,.4f}};
+                batch.QuadUV(p[0],p[1],p[2],p[3],color,uv);
+                if(oracle)for(int i:{0,1,2,0,2,3})expected.push_back({p[i].x,p[i].y,p[i].z,color[0],color[1],color[2],color[3],uv[i][0],uv[i][1]});
+            }
+            Check(batch.Flush() && vrv::combatvisuals::FlushCombined(),"combat batch flush completes");
+        };
+        vrv::combatvisuals::Batch batch{0x1357,0,0,0};fill(batch,true);
+        Check(submissions-begin==8,"4096 unchanged combat quads use eight native submissions instead of59");
+        Check(submittedGeometry.size()==expected.size() && !std::memcmp(submittedGeometry.data(),expected.data(),expected.size()*sizeof(Vertex)),"large batches preserve every triangle in order, with identical position, RGBA and UV bytes");
+        const int fast=submissions-begin;
+        submittedGeometry.clear();nativeRoomLimit=280;fill(batch,false);
+        Check(submittedGeometry.size()==expected.size() && !std::memcmp(submittedGeometry.data(),expected.data(),expected.size()*sizeof(Vertex)),"a native allocator accepting only old-size batches retains the identical complete geometry");
+        std::printf("Combat batching: 4096 quads, %d submissions (legacy59), identical geometry; small-buffer fallback PASS\n",fast);
+        submittedGeometry.clear();const int beforeOrder=submissions;
+        vrv::combatvisuals::Batch multiply{0x1357,1,0,0},plain{0x1357,2,0,0};
+        const float uv[4][2]={{0,0},{1,0},{1,1},{0,1}};
+        for(auto *pass:{&multiply,&plain,&multiply}) {
+            pass->QuadUV({0,0,0},{1,0,0},{1,1,0},{0,1,0},color,uv);pass->Flush();
+        }
+        vrv::combatvisuals::FlushCombined();
+        Check(submissions-beforeOrder==3,"alternating multiply/plain/multiply materials keep all three native submissions in order");
+        recordGeometry=false;nativeRoomLimit=2048;
+    }
     std::printf("PASS: %d command marker checks.\n",checks);
 }

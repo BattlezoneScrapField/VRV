@@ -22,12 +22,17 @@ try {
     $functions=$source.IndexOf('bool GameInFront(')
     if($constants -lt 0 -or $functions -le $constants){throw 'Missing production cursor constants'}
     $body=$source.Substring($constants,$functions-$constants)
+    $body+="struct State; void MouseOff(State &s); void MouseBack(State &s);`n"
     foreach($signature in @('struct Click','struct State','State &Shared(',
-        'bool GameInFront(','bool ClientRect(','void DrawArrow(','void __cdecl GuardedArrow(','__declspec(naked) void ArrowPaintThunk(',
+        'bool GameInFront(','bool ClientRect(','bool NativeUI(','void SyncInput(','void DrawArrow(','void __cdecl GuardedArrow(','__declspec(naked) void ArrowPaintThunk(',
         'unsigned ButtonOf(','LRESULT CALLBACK MouseHook(','void MouseOff(','void MouseBack(',
         'bool TakeClick(','bool HeldPointer(','void Stop(')){
-        $start=$source.IndexOf($signature)
-        if($start -lt 0){throw "Missing production cursor function: $signature"}
+        $definition=[regex]::Match($source,[regex]::Escape($signature)+'[^;{]*\{')
+        $start=if($definition.Success){$definition.Index}else{-1}
+        if($start -lt 0){
+            if($signature -in @('bool NativeUI(','void SyncInput(')){continue}
+            throw "Missing production cursor function: $signature"
+        }
         $open=$lexical.IndexOf('{',$start);$depth=1;$end=$open+1
         while($end -lt $source.Length -and $depth){
             if($lexical[$end] -eq '{'){$depth++};if($lexical[$end] -eq '}'){$depth--};$end++

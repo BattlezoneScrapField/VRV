@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineMessages.h"
+#include "RadarDensity.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,7 +12,11 @@ constexpr DWORD GridRva=0x199102,CallRva=0x199964;
 constexpr size_t GridBytes=1575,PageBytes=4096,ConstantsOffset=2048;
 constexpr DWORD ScaleRva=0x51acb0,InverseRva=0x51ace4,RadiusRva=0x48ed54;
 constexpr unsigned OriginalDigest=0x381bbec5;
-enum Density { Sparse=0,Standard=1,Dense=2 };
+// The grid is drawn in blocks of 1<<shift cells: Sparse steps 32 cells, Dense 8.
+// A percent names the density against the stock grid; the slider's whole range
+// is four times sparser to four times denser, and a percent between two of
+// these stops is rounded to the nearer one.
+enum Density { Sparsest=kRadarDensityStops[0],Sparse=kRadarDensityStops[1],Standard=kRadarDensityStops[2],Dense=kRadarDensityStops[3],Densest=kRadarDensityStops[4] };
 // The airborne line is drawn the way the grid draws its lines. VerifiedGrid's
 // digest covers every call and global below, since the grid body names them all.
 constexpr DWORD CentreRva=0x825dd4,ViewScaleRva=0x48ed50;
@@ -36,8 +41,13 @@ inline bool Airborne(float height,float ground) {
 inline float LineFoot(float height,float ground,float radius) {
     return std::isfinite(radius)&&radius>0&&height-ground>radius*kLineReach?height-radius*kLineReach:ground;
 }
-inline int Normalize(int value) {return value>=Sparse&&value<=Dense?value:Standard;}
-inline float Ratio(int value) {return value==Sparse?0.5f:value==Dense?2.0f:1.0f;}
+// The five stops and the nearest-stop rule live in RadarDensity.h, shared with
+// the settings pages (a settings rule, not a native detail).
+inline constexpr auto &kStops=kRadarDensityStops;
+inline int Normalize(int value) {return RadarDensityStop(value);}
+inline float Ratio(int value) {return static_cast<float>(Normalize(value))*0.01f;}
+// The grid's line stepping, one level a stop: 64, 32, 16, 8 and 4 cells.
+inline int Shift(int value) {const int percent=Normalize(value);return percent==Sparsest?6:percent==Sparse?5:percent==Dense?3:percent==Densest?2:4;}
 inline bool Scales(float step,float inverse) {
     return std::isfinite(step)&&std::isfinite(inverse)&&step>0&&inverse>0&&
         step<65536&&inverse<65536&&std::fabs(step*inverse-1.0f)<0.001f;
@@ -205,7 +215,7 @@ inline bool BuildCopy(unsigned char* output,size_t bytes,const unsigned char* bo
     const unsigned char xAdd[]={0x83,0x45,0xdc,16},zAdd[]={0x83,0xc0,16};
     if(std::memcmp(body+0x3d1,xShift,3)||std::memcmp(body+0x313,zShift,3)||
        std::memcmp(body+0x4d2,xAdd,4)||std::memcmp(body+0x4fe,zAdd,3)) return false;
-    const unsigned char shift=density==Sparse?5:3;
+    const unsigned char shift=static_cast<unsigned char>(Shift(density));
     output[0x3d3]=output[0x315]=shift;
     output[0x4d5]=output[0x500]=static_cast<unsigned char>(1U<<shift);
     return true;
@@ -217,6 +227,10 @@ class Adapter {
     unsigned char* image_=nullptr;
     unsigned char* copies_=nullptr;
     unsigned char original_[5]={},patch_[5]={};
+    // The copies, one page each: sparsest, sparse, dense, densest.
+    static constexpr int kCopies=4;
+    static int CopyIndex(int percent) {return percent==Sparsest?0:percent==Sparse?1:percent==Dense?2:3;}
+    static constexpr int kCopyStops[kCopies]={Sparsest,Sparse,Dense,Densest};
     volatile LONG density_=Standard,limited_=0,airLine_=0;
     float inverse_=0;
     static void __cdecl Draw() {
@@ -228,7 +242,7 @@ class Adapter {
         if(limited) density=Standard;
         InterlockedExchange(&self->limited_,limited?1:0);
         const auto* selected=density==Standard?self->image_+GridRva:
-            self->copies_+(density==Dense?PageBytes:0);
+            self->copies_+static_cast<size_t>(CopyIndex(density))*PageBytes;
         reinterpret_cast<Render>(const_cast<unsigned char*>(selected))();
         if(self->airLine_) SubmitAirLine(self->image_,self->inverse_*16.0f);
     }
@@ -251,7 +265,9 @@ public:
     bool Set(int density,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(density,AirLine(),module);}
     bool SetAirLine(bool on,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(Selected(),on,module);}
     bool Apply(int density,bool airLine,HMODULE module=GetModuleHandleW(nullptr)) {
-        if(density!=Normalize(density)) return false;
+        // The slider hands over any percent: it is rounded to the stop the grid
+        // can draw (25, 50, 100, 200 or 400 %).
+        density=Normalize(density);
         if(image_) {
             if(reinterpret_cast<HMODULE>(image_)!=module||!messages::Readable(image_+CallRva,5)||
                std::memcmp(image_+CallRva,patch_,5)) return false;
@@ -263,15 +279,14 @@ public:
         if(!image||!messages::Readable(image+ScaleRva,4)||!messages::Readable(image+InverseRva,4)) return false;
         const float step=*reinterpret_cast<const float*>(image+ScaleRva),inverse=*reinterpret_cast<const float*>(image+InverseRva);
         if(!Scales(step,inverse)) return false;
-        auto* copies=static_cast<unsigned char*>(VirtualAlloc(nullptr,2*PageBytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        auto* copies=static_cast<unsigned char*>(VirtualAlloc(nullptr,kCopies*PageBytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
         if(!copies) return false;
-        if(!BuildCopy(copies,PageBytes,image+GridRva,Address(image),Sparse,step,inverse)||
-           !BuildCopy(copies+PageBytes,PageBytes,image+GridRva,Address(image),Dense,step,inverse)) {
+        for(int stop=0;stop<kCopies;++stop) if(!BuildCopy(copies+static_cast<size_t>(stop)*PageBytes,PageBytes,image+GridRva,Address(image),kCopyStops[stop],step,inverse)) {
             VirtualFree(copies,0,MEM_RELEASE);return false;
         }
         DWORD previous=0;
-        if(!VirtualProtect(copies,2*PageBytes,PAGE_EXECUTE_READ,&previous)||
-           !FlushInstructionCache(GetCurrentProcess(),copies,2*PageBytes)) {
+        if(!VirtualProtect(copies,kCopies*PageBytes,PAGE_EXECUTE_READ,&previous)||
+           !FlushInstructionCache(GetCurrentProcess(),copies,kCopies*PageBytes)) {
             VirtualFree(copies,0,MEM_RELEASE);return false;
         }
         HMODULE owner=nullptr;

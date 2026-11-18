@@ -12,8 +12,10 @@
 //   cap of a new unit from [<Level>WeaponSlot<n>] WeaponMask1..16, at least
 //   MinWeaponMask. The old random per-hardpoint weapon upgrades
 //   (weaponName1..16, weapon powerup ODFs) are now opt-in: an AIP must set
-//   [Start] EnhanceAIWeapons = true. Default off: computer units start with
-//   the same stock weapons as the player and earn upgrades in play (T-739).
+//   [Start] EnhanceAIWeapons = true, or the player turns on "Enhance AI
+//   weapons" before the game (Instant Action, Play Presets, MPI NOW). Default
+//   off: computer units start with the same stock weapons as the player and
+//   earn upgrades in play (T-739).
 // - [Start] UnitsService = true: every 10 seconds, with the unit's
 //   AIServiceChance, a damaged (AIRepairHealthRatio, default 0.15) or empty
 //   unit goes to get repaired or reloaded; ODF CanAIRepair / CanAIReload =
@@ -98,6 +100,13 @@ public:
 	// AI Commander option and the number of human players (lieutenants).
 	void SetCommanderOption(bool On) { m_CommanderOn = On; }
 	bool CommanderOption(void) const { return m_CommanderOn; }
+	// T-739: the player's pre-game "Enhance AI weapons" switch (default off).
+	// It gives every computer team the old random starting weapon upgrades,
+	// as an AIP's own [Start] EnhanceAIWeapons = true does for its team.
+	void SetEnhanceWeaponsOption(bool On) { m_EnhanceWeaponsOption = On; }
+	bool EnhanceWeaponsOption(void) const { return m_EnhanceWeaponsOption; }
+	// The team's starting weapon policy for its plan's own key.
+	void ApplyWeaponPolicy(int Team, bool PlanKey);
 	// The ODF a team's commander and lieutenants are built from.
 	void SetCommanderODF(int Team, const char *ODF);
 	// Where the team's leaders are built while it has no recycler building
@@ -153,6 +162,12 @@ public:
 	// The block after the APC fields ends with CpuTactics' state when this
 	// is true (LoadApcs read the "TC" tag).
 	bool TacticsFollow(void) const { return m_TacticsFollow; }
+	// The idle mine planner's block (IdleMinesHost) comes between the APC
+	// block and the tactics when this is true (LoadApcs read the "TG" tag).
+	bool MinesFollow(void) const { return m_MinesFollow; }
+	// A DLLMinelayer craft: its belt route comes first, the idle mine planner
+	// may take it while it has none (T-335).
+	bool IsMinelayer(Handle h) const;
 	// Computer turrets take the human side's Defend (UnitDefense's base
 	// posts): with Start the defender takes turret h on, else it says whether
 	// h holds a job there. Not saved: set it again after loading.
@@ -224,6 +239,8 @@ private:
 	bool IsLeaderAlive(Handle h, int Team) const;
 	void SpawnLeaders(int TPS);
 	void MakeLeader(int u, int Team, bool IsCommander);
+	void LeaderLabel(int u, char *Label, size_t Size) const;
+	void KeepLeaderLabels(void);
 	char *LeaderODF(int Team) { return (char *)&m_TeamLeaderODFInts[8 * Team]; }
 	const char *LeaderODF(int Team) const { return (const char *)&m_TeamLeaderODFInts[8 * Team]; }
 	void Commander(int u);
@@ -257,8 +274,10 @@ private:
 		m_CommanderOn,
 		m_TeamHasBase[MAX_TEAMS], // SetCommanderBase() was called
 		b_last;
-	// Outside the historical raw bool record; the TE extension saves it.
+	// Outside the historical raw bool record; the TE extension saves the
+	// teams' policy, the TF extension the player's switch after it.
 	bool m_TeamEnhanceWeapons[MAX_TEAMS]{};
+	bool m_EnhanceWeaponsOption{};
 
 	float
 		f_first,
@@ -355,6 +374,7 @@ private:
 	bool Defended(Handle h) const { return (m_TurretDefender != NULL) && m_TurretDefender(m_DefenderOwner, h, false); }
 	bool Defend(Handle h) const { return (m_TurretDefender != NULL) && m_TurretDefender(m_DefenderOwner, h, true); }
 	bool m_TacticsFollow = false;  // LoadApcs() read the "TC" tag (not saved)
+	bool m_MinesFollow = false;    // LoadApcs() read the "TG" tag (not saved)
 
 	TauntHandler m_Taunt;
 

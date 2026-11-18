@@ -99,13 +99,32 @@ Order of operations, all from the decode:
 
 ### 0x32dd81 (VA `0x0110dd81`, 59 bytes, `FUN_0110dd81`) — CRC-32
 
-Two stack arguments: a NUL-terminated string pointer and an initial value.
-`crc = ~initial`, standard reflected CRC-32 over the bytes (shift 8, byte table
-at VA `0x011825c0`, dword table at VA `0x011821c0`), final `~crc` returned in
-`eax`. FUN3D-PARAMETERDB.md already cites this routine as the ODF-name
-normalizer; this page resolves its algorithm class. It never dereferences past
-the terminator (`test al,al` loop), so a `this` object's name string must be
-valid at construction time — a consequence, not an execution observation.
+Two stack arguments: a NUL-terminated byte-string pointer and an initial seed.
+This is MSB-first, non-reflected CRC-32, polynomial `0x04c11db7`.
+Start with `state = (~seed) & 0xffffffff`; for each
+nonzero input byte, fold it and compute
+`state = ((state << 8) & 0xffffffff) ^ table[(state >> 24) ^ folded_byte]`.
+The 256-dword table is at VA `0x011821c0`; final `~state` returns in `eax`.
+`shr eax, 0x18` selects the high byte and `shl edx, 8` advances the state.
+
+Folding uses signed-char indexing: `movsx eax, al` before the byte lookup at
+VA `0x011825c0`. The complete signed lookup window is 256 bytes starting at
+VA `0x01182540`, indices `-128..127` relative to `0x011825c0`. ASCII `A`-`Z`
+maps to `a`-`z`, other ASCII bytes are unchanged. Inputs `0x80..0xff` select
+preceding CRC-table bytes, not the forward table's identity folding; no
+locale or Unicode normalization is established. At seed zero, `123456789`
+gives `0xfc891918`, `DEFAULT` and `default` give `0x8f651465`, and single
+bytes `0x80` and `0xff` give `0x738aada3` and `0x0808d082` respectively.
+
+Null input returns seed unchanged without a string read (`test esi, esi`
+branches directly to the final complement). An empty string also returns
+seed unchanged. Non-null input reads until the first NUL; the routine has no
+length bound, so a readable terminator remains required. The full 59-byte
+body SHA-256 is `095ebb9de955ca7eeee827bcdeb849400d97b8440aa83f029765ff5d546df019`.
+Reproduce: `python -B tests/test_crc_reading.py` in `_BZ_REA`; it checks the
+original capture, full body, signed table window and this helper reading.
+FUN3D-PARAMETERDB.md cites this routine as the ODF-name normalizer. Static
+capture facts only; no runtime equivalence is claimed.
 
 ### 0xd980 (VA `0x00e6d980`, 43 bytes, `FUN_00ded980`) — sscanf wrapper
 

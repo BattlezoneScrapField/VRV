@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Writes VRV's game key bindings: the player's own bzgame_keys.cfg with VRV's
 bindings added, into VRV's data folder (searched before the game's).
@@ -55,6 +55,8 @@ $lines = [System.Collections.Generic.List[string]]::new()
 foreach ($l in ($text -split "`r?`n")) {
 	# A key file written earlier: keep the game's part only.
 	if ($l -like "// VRV key bindings*") { break }
+	# Video HUD owns Shift+F5; retain all other native bindings.
+	if($l -match '(?i)^\s*Bind\("\+shift F5",\s*"view\.interface"\)') { continue }
 	$lines.Add($l)
 }
 while (($lines.Count -gt 0) -and ($lines[$lines.Count - 1].Trim() -eq "")) { $lines.RemoveAt($lines.Count - 1) }
@@ -69,6 +71,7 @@ $lines.Add('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");')
 # T-698: the generated file replaces the game's own key file, so it must keep
 # Jump bound. Without this line Controls showed Jump as empty in a new profile.
 $lines.Add('BindDiscrete("jump", "E");')
+
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $out = Join-Path $OutDir "bzgame_keys.cfg"

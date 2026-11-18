@@ -1,0 +1,27 @@
+// VRV sound point (T-838): the editor's Sounds tab places it; its label
+// carries the sound and its settings, VRV plays it (SoundPointsHost.cpp).
+// An ObjectSpawn is hidden outside the editor's view and spawns nothing
+// here (no spawnName, as the stock spawn.odf).
+[GameObjectClass]
+geometryName = "spawn01.xsi"
+animCount = 1
+animName1 = "loop"
+animFile1 = "spawn01.xsi"
+classLabel = "objectspawn"
+scrapCost = 0
+scrapValue = 0
+maxHealth = 0
+maxAmmo = 0
+unitName = "VRV Sound Point"
+
+heatSignature = 0.0
+imageSignature = 0.0
+radarSignature = 0.0
+collisionRadius = 0.0
+canCollide = false
+canInteract = false
+canDetect = false
+canSnipe = false
+
+[ObjectSpawnClass]
+spawnDelay = 1000000.0

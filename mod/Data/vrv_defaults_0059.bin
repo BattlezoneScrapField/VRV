@@ -1,112 +1,54 @@
-// ================
-// BATTLEZONE SHELL
-// ================
-
-//
-// CREATE THE NAME DIALOG
-//
-CreateControl("SingleArchive", "WINDOW")
+// VRV writes this file: the next PLAY NOW game (seed 025M-GECG: hilo.bzn, ISDF vs Scion, hard, standard bases, plans vsr_, aces medium).
+CreateControl("VrvPlayNowRoll", "WINDOW")
 {
-
-	// inherit root window's dimensions
-	Geometry("PARENTWIDTH", "PARENTHEIGHT");
-
-	// set window style
-	Style("TRANSPARENT");
-
-	CreateControl("ArchiveWindow", "WINDOW")
-	{
-		Geometry("HCENTRE", "VCENTRE");
-		ColorGroup("MAGENTA");
-		Position(0, 16);
-		Size(360, 302);
-		BorderSize(10);
-		BevelSize(5);
-		TabSize(152, 10);
-		Style("OUTLINE");
-		Title("Mission Archive");
-		TitleFont("MEDIUM");
-
-		CreateControl("List", "LISTBOX")
-		{
-			ColorGroup("LISTBOX");
-			Style("VSLIDER");
-			Geometry("LEFT", "TOP");
-			Position(0, 0);
-			Size(360, 297);
-			CellSize(350, 11);
-			BorderSize(5);
-			BevelSize(3);
-			Font("SMALL");
-			Cursor("Highlight");
-			UseVar("shell.single.archnum");
-		}
-
-	}
-
-	//
-	// create the load button
-	//
-	CreateControl("Load", "BUTTON")
-	{
-		Geometry("RIGHT");
-		ColorGroup("MAGENTA");
-		Position(-20, 20);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(5);
-		Font("MEDIUM");
-		JustifyText("CENTER");
-		Text("Load");
-		Style("ROLLOVER", "OUTLINE");
-		Cursor("Highlight");
-		NotifyParent("Button::Press", "Load");
-	}	
-
-	//
-	// create the cancel button
-	//
-	CreateControl("Cancel", "BUTTON")
-	{
-		ColorGroup("MAGENTA");
-		Position(20, 20);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(5);
-		Font("MEDIUM");
-		JustifyText("CENTER");
-		Text("Back");
-		Style("ROLLOVER", "OUTLINE");
-		Cursor("Highlight");
-		NotifyParent("Button::Press", "Cancel");
-
-	}	
-
-	//
-	// handle the Launch event
-	//
-	OnEvent("Load")
-	{
-		FadeOut("|SingleArchive");
-		FadeIn("|ShellSingle");
-		Cmd("shell.single.archreturn");
-	}	
-
-	//
-	// handle the Cancel event
-	//
-	OnEvent("Cancel")
-	{
-		FadeOut("|SingleArchive");
-		FadeIn("|ShellSingle");
-		cmd("shell.single.same");
-	}
-
+	Geometry("LEFT", "TOP");
+	Size(1, 1);
+	Style("TRANSPARENT", "INERT");
 	OnEvent("Control::ActivateSelf")
 	{
-		cmd("shell.background singlep_archive.tga");
+		Cmd("vrv.play.lastseed '025M-GECG'");
+		Cmd("vrv.play.lastmap 'hilo.bzn'");
+		Cmd("vrv.play.pending 1");
+		cmd("shell.stopSound mire22_2.wav");
+		Cmd("shell.instant.load");
+		Cmd("shell.instant.name 'hilo.bzn'");
+		cmd("shell.instant.loadDataSelChanged");
+		Cmd("vrv.play.startmyrace 105");
+		Cmd("vrv.play.starthisrace 102");
+		Cmd("shell.instant.difficulty 2");
+		Cmd("shell.instant.computerforce 0");
+		Cmd("shell.instant.playerforce 1");
+		Cmd("options.instant.bool21 0");
+		Cmd("options.instant.int29 0");
+		Cmd("options.instant.string1 'ivrecy_vsr'");
+		Cmd("options.instant.string3 'stratstartingvsr.odf'");
+		Cmd("options.instant.int30 0");
+		Cmd("options.instant.string0 'vsr_'");
+		Cmd("options.instant.int28 2");
+		Cmd("options.instant.bool0 0");
+		Cmd("options.instant.int5 3");
+		Cmd("options.instant.bool3 1");
+		Cmd("vrv.match.doublehp 10");
+		Cmd("vrv.match.doubleammo 10");
+		Cmd("vrv.match.concurrentextractor 1");
+		Cmd("vrv.match.enhanceaiweapons 0");
+		Cmd("shell.instant.goaltype 1");
+		Cmd("options.instant.bool4 1");
+		Cmd("options.instant.bool5 12");
+		Cmd("options.instant.bool6 10");
+		Cmd("options.instant.bool7 2");
+		Cmd("options.instant.bool8 9");
+		Cmd("options.instant.bool9 5");
+		Cmd("options.instant.bool10 200");
+		Cmd("options.instant.bool11 5");
+		Cmd("options.instant.bool12 1");
+		Cmd("options.instant.bool13 12");
+		Cmd("options.instant.bool14 10");
+		Cmd("options.instant.bool15 2");
+		Cmd("options.instant.bool16 9");
+		Cmd("options.instant.bool17 5");
+		Cmd("options.instant.bool18 200");
+		Cmd("options.instant.bool19 5");
+		Cmd("shell.instant.launch");
 	}
 }
-
-
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  

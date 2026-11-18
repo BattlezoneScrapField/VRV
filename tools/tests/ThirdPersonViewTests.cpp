@@ -197,6 +197,119 @@ int main(int argc,char**argv) {
         CHECK(AdjustCamera(lifted,body,nullptr,false,true,raised) && std::fabs(lifted[13]-(20+up.y*5+front.y*-20+4))<.0001f);
     }
     {
+        // T-844: a hovering craft tumbles nose down. The nose's level line
+        // alone turns the camera's heading wildly near vertical; Heading keeps
+        // the compass heading through a vertical nose, rolled or not.
+        using vrv::marker::Point;
+        const auto craft=[](float yaw,float pitch,float roll,Point& right,Point& up,Point& front){
+            const Point flatRight{std::cos(yaw),0,-std::sin(yaw)};
+            front={std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+            const Point flatUp=Cross(front,flatRight);
+            right={flatRight.x*std::cos(roll)+flatUp.x*std::sin(roll),flatRight.y*std::cos(roll)+flatUp.y*std::sin(roll),flatRight.z*std::cos(roll)+flatUp.z*std::sin(roll)};
+            up=Cross(front,right);
+        };
+        const float yaw=.6f;
+        float previous=yaw;bool continuous=true;
+        for(float roll:{0.f,.4f,-.7f})for(int i=0;i<=400;++i) {
+            const float pitch=-1.2f-.3707963f*i/400.f; // -69 degrees .. straight down
+            Point right{},up{},front{};craft(yaw,pitch,roll,right,up,front);
+            Point flat{};CHECK(Heading(front,up,flat));
+            const float heading=std::atan2(flat.x,flat.z);
+            if(i>0 && std::fabs(heading-previous)>.02f)continuous=false;
+            previous=heading;
+            if(roll==0)CHECK(std::fabs(heading-yaw)<.0001f);
+        }
+        CHECK(continuous);
+        // Near vertical a one-degree wobble about the craft's own up axis
+        // (steering, hover sway) swung the nose's level line by tens of
+        // degrees; the heading now moves by about as much as the craft.
+        float worstNew=0,worstOld=0;
+        for(float pitch:{-1.45f,-1.53f,-1.565f})for(float wobble:{-.02f,.02f}) {
+            Point right{},up{},front{};craft(yaw,pitch,0,right,up,front);
+            const Point turned{front.x*std::cos(wobble)+right.x*std::sin(wobble),front.y*std::cos(wobble)+right.y*std::sin(wobble),front.z*std::cos(wobble)+right.z*std::sin(wobble)};
+            Point flat{};CHECK(Heading(turned,up,flat));
+            worstNew=(std::max)(worstNew,std::fabs(std::atan2(flat.x,flat.z)-yaw));
+            Point old{turned.x,0,turned.z};CHECK(Unit(old));
+            worstOld=(std::max)(worstOld,std::fabs(std::atan2(old.x,old.z)-yaw));
+        }
+        CHECK(worstNew<.05f);
+        CHECK(worstOld>.4f); // known bad: the nose alone
+        // Away from vertical the heading is the nose's, exactly as before.
+        for(float pitch:{-.9f,0.f,.8f})for(float roll:{-.9f,0.f,.6f}) {
+            Point right{},up{},front{};craft(yaw,pitch,roll,right,up,front);
+            Point flat{};CHECK(Heading(front,up,flat) && std::fabs(std::atan2(flat.x,flat.z)-yaw)<.00001f);
+        }
+        // Upside down keeps the heading too.
+        {Point right{},up{},front{};craft(yaw,.1f,3.1f,right,up,front);Point flat{};
+         CHECK(Heading(front,up,flat) && std::fabs(std::atan2(flat.x,flat.z)-yaw)<.00001f);}
+    }
+    {
+        // T-844: the rigid camera keeps the native offset in its own frame,
+        // so it stays locked behind whatever the native camera does.
+        using vrv::marker::Point;
+        const float level[16]={1,0,0,0,0,1,0,0,0,0,1,0,10,20,30,1};
+        const float origin[3]={10,20,30};
+        // Shift+F2: offset (0, 3, -10) in the aim basis, which carries the look pitch.
+        const auto f2Pose=[&](float look,float share,float* pose){
+            const Point front{0,std::sin(look),std::cos(look)},up{0,std::cos(look),-std::sin(look)};
+            const float set[16]={1,0,0,0,up.x,up.y,up.z,0,front.x,front.y,front.z,0,
+                origin[0]+(up.x*3-front.x*10)*share,origin[1]+(up.y*3-front.y*10)*share,origin[2]+(up.z*3-front.z*10)*share,1};
+            memcpy(pose,set,64);
+        };
+        float heights[3]={},legacy[3]={};int n=0;
+        for(float look:{-.4f,0.f,.5f}) {
+            Smoother state;Follow f;f.pitch=.3f;f.roll=0;f.state=&state;f.origin=origin;f.expect={0,3,-10};
+            float pose[16];f2Pose(look,1,pose);
+            CHECK(AdjustCamera(pose,level,nullptr,false,true,f));
+            CHECK(std::fabs(pose[12]-10)<.0001f && std::fabs(pose[14]-20)<.0001f);
+            heights[n]=pose[13];
+            Follow old;old.pitch=.3f;old.roll=0;float was[16];f2Pose(look,1,was);
+            CHECK(AdjustCamera(was,level,nullptr,false,true,old));legacy[n]=was[13];++n;
+        }
+        CHECK(std::fabs(heights[0]-23)<.0001f && std::fabs(heights[1]-23)<.0001f && std::fabs(heights[2]-23)<.0001f);
+        CHECK(std::fabs(legacy[0]-legacy[2])>3); // known bad: the pose's place rose and fell with the look
+        // The ground cuts the native offset short; once a frame matched the
+        // configured offset, the rigid camera keeps the full one.
+        {
+            Smoother state;Follow f;f.pitch=.3f;f.roll=0;f.state=&state;f.origin=origin;f.expect={0,3,-10};f.seconds=1/60.f;
+            float pose[16];f2Pose(.2f,1,pose);CHECK(AdjustCamera(pose,level,nullptr,false,true,f) && state.proven);
+            for(int i=0;i<30;++i){f2Pose(.2f,.3f,pose);CHECK(AdjustCamera(pose,level,nullptr,false,true,f));}
+            CHECK(std::fabs(pose[13]-23)<.0001f && std::fabs(pose[14]-20)<.0001f);
+            // A read that does not match is never believed: (5, 0, 0) is not along.
+            Smoother other;Follow g=f;g.state=&other;g.expect={5,0,0};
+            f2Pose(.2f,1,pose);CHECK(AdjustCamera(pose,level,nullptr,false,true,g) && !other.proven);
+            // Unproven, a shorter parallel offset fades in slowly (1.5 s).
+            f2Pose(.2f,.5f,pose);CHECK(AdjustCamera(pose,level,nullptr,false,true,g));
+            const float behind=30-pose[14];
+            CHECK(behind>9.5f && behind<10.f);
+            for(int i=0;i<600;++i){f2Pose(.2f,.5f,pose);AdjustCamera(pose,level,nullptr,false,true,g);}
+            CHECK(std::fabs(30-pose[14]-5)<.05f);
+        }
+        // Shift+F3 orbits: wherever the orbit stands, the rigid camera is
+        // behind at the orbit's height, at the full zoom.
+        for(float orbit:{0.f,1.5707963f,3.f}) {
+            Smoother state;Follow f;f.pitch=.3f;f.roll=0;f.state=&state;f.origin=origin;f.orbit=true;f.expectLength=std::hypot(5.f,20.f);
+            float pose[16]={1,0,0,0,0,1,0,0,0,0,1,0,origin[0]-std::sin(orbit)*20,origin[1]+5,origin[2]-std::cos(orbit)*20,1};
+            CHECK(AdjustCamera(pose,level,nullptr,false,true,f) && state.proven);
+            CHECK(std::fabs(pose[12]-10)<.0001f && std::fabs(pose[13]-25)<.0001f && std::fabs(pose[14]-10)<.0001f);
+        }
+        // A hovering craft that pitches and rolls carries the camera with
+        // its heading only (shares 0): same place behind, level horizon.
+        {
+            Point right{},up{},front{};
+            const Point flatRight{1,0,0};front={0,std::sin(-1.4f),std::cos(-1.4f)};
+            const Point flatUp=Cross(front,flatRight);
+            right={flatRight.x*std::cos(.5f)+flatUp.x*std::sin(.5f),flatRight.y*std::cos(.5f)+flatUp.y*std::sin(.5f),flatRight.z*std::cos(.5f)+flatUp.z*std::sin(.5f)};
+            up=Cross(front,right);
+            const float tumbling[16]={right.x,right.y,right.z,0,up.x,up.y,up.z,0,front.x,front.y,front.z,0,10,20,30,1};
+            Smoother state;Follow f;f.pitch=0;f.roll=0;f.state=&state;f.origin=origin;f.expect={0,3,-10};
+            float pose[16];f2Pose(0,1,pose);
+            CHECK(AdjustCamera(pose,tumbling,nullptr,false,true,f));
+            CHECK(std::fabs(pose[5]-1)<.0001f && std::fabs(pose[9])<.0001f && std::fabs(pose[13]-23)<.0001f);
+            CHECK(std::fabs(pose[12]-(10-pose[8]*10))<.0001f && std::fabs(pose[14]-(30-pose[10]*10))<.0001f);
+        }
+    }
+    {
         // The drawn craft: slerp between the turns' quaternions and lerp of
         // positions by the frame share; a mismatch keeps the simulation pose.
         unsigned char object[0x150]={};

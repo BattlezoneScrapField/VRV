@@ -5,11 +5,13 @@
 #include "../shared/WorkshopBootstrap.h"
 #include "../shared/EditorWheel.h"
 #include "../shared/HitmarkerHost.h"
+#include "../shared/ScrapRestoreHost.h"
 #include "../shared/DamageDirectionHost.h"
 #include "../shared/AnnouncerHost.h"
 #include "../shared/FontToolHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
+#include "../shared/ServiceRefresh.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
 {
@@ -2007,7 +2009,11 @@ void Strategy02::SetupCpuTeams(void)
 	if(s.FirstAIPSwitch <= 0) s.FirstAIPSwitch = 180;
 	s.HumanGroup = 1;
 	// AI Commander (ivar124, as in AI_Unit's MPI shell; VSR does not use it).
+	// Concurrent scrap is ivar56 (RuntimeData.h kMpiConcurrentScrapVar, T-821).
 	s.AiCommander = (GetVarItemInt("network.session.ivar124") != 0);
+	// T-739: Enhance AI weapons, the MPI NOW switch (RuntimeData.h
+	// kMpiEnhanceWeaponsVar): a session integer, so every machine agrees.
+	s.EnhanceAIWeapons = (GetVarItemInt("network.session.ivar57") != 0);
 	// Hover aces: ivar105 = 1 switches the hostile computers' off,
 	// ivar106..112 set them; ivar113 = 1 switches the human side's off,
 	// ivar114 is its chance (0 = default); see HoverAces.h.
@@ -2326,6 +2332,8 @@ void Strategy02::Execute(void)
 	// The hitmarker (Hitmarker.h): the hits noted since the last turn are
 	// measured on their victims' hulls now, and the marks' frames advance.
 	vrv::hitmarker::Turn();
+	// Service pods taken since the last turn owe their refresh (T-928).
+	vrv::servicefx::Flush();
 	for(int i=0;i<m_BoardingObserved;) {
 		const BoardingObservation observation=m_BoardingObservation[i];
 		if(m_ElapsedGameTime<observation.checkTurn) {++i;continue;}
@@ -2697,6 +2705,10 @@ EjectKillRetCodes Strategy02::ObjectKilled(int DeadObjectHandle, int KillersHand
 	// The hitmarker's kill (Hitmarker.h): the engine's own killer, the local
 	// player's craft only; a kill outranks the loss measured for it.
 	vrv::hitmarker::ObserveKill(DeadObjectHandle, KillersHandle);
+
+	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798): the engine calls
+	// this for a picked-up scrap too, the taker named as its killer.
+	vrv::scrap::ObservePickup(GetCurWorld(), DeadObjectHandle, KillersHandle);
 
 	const bool isDeadAI = !IsPlayer(DeadObjectHandle);
 	const bool isDeadPerson = IsPerson(DeadObjectHandle);
@@ -3089,6 +3101,13 @@ void Strategy02::PostPickupPowerup(const int curWorld, Handle me, Handle powerup
 {
 	if(m_Chill && (curWorld == 0))
 		vrv::chillzone::RemapWeapons(me);
+}
+
+PrePickupPowerupReturnCodes Strategy02::PrePickupPowerup(const int curWorld, Handle me, Handle powerupHandle)
+{
+	// T-928: the pod is still alive here; one pod stocks one pocket charge.
+	vrv::servicefx::PrePickedUp(curWorld, me, powerupHandle);
+	return PREPICKUPPOWERUP_ALLOW;
 }
 
 DLLBase *BuildMission(void)

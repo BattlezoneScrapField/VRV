@@ -532,11 +532,15 @@ Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
   machine ("UHOH: MP late-loading"). Preload what the DLL builds itself
   (`PreloadODF`; an effect through a GameObject naming it,
   `WorkshopBootstrap.cpp` `PreloadAssets`).
-- Netvars: `ivar105..114` hold the hover aces settings. Before taking
-  another one, search the stock, VSR and installed workshop `.inf`/`.cfg`/
-  `.lua` files for it: ivar5/6 are the stock map filter and vehicle list,
-  ivar51-66 are used by many workshop maps, ivar116/125/126 by FE
-  Remastered's Lua.
+- Netvars: `ivar105..114` hold the hover aces settings, `ivar56` Concurrent
+  scrap, `ivar57` Enhance AI weapons, `ivar124` AI Commander (free host
+  integers left: 58, 59, 61, 62). Only 0..127 are host settings (128+ are
+  per-player blocks). Before taking another one, search the stock, VSR and
+  installed workshop `.inf`/`.cfg`/`.lua` files and the VSR DLL strings for
+  it: ivar5/6 are the stock map filter and vehicle list, ivar51-66 belong to
+  Battlezone Classic's shell (a separate config mod), ivar116/125/126 to FE
+  Remastered's Lua, ivar123-127 to Stock Expansion. Two settings on one
+  integer switch each other (T-821); `Test-MpiPreset.ps1` checks the pair.
 
 The DLLs keep the stock file names because maps select them by `dllName`
 inside the `.bzn`. VRV is a config mod, and every player must load that config

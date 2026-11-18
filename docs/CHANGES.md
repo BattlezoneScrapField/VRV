@@ -2,6 +2,756 @@
 
 ## Unreleased
 
+- **A mortar bike parked by the computer plan acts instead of standing**
+  (2026-11-18, T-943, SRC-824). The owner watched a Scion Mortar Bike stand
+  idle in a fight. The 2.0.185 log showed an `ivmbike_vsr` held on command 28
+  (`CMD_LOOK_AT`) at an object 386 m off, under fire at 113 m, with no hits
+  and no aims. The engine plan's look-at never moves the craft and never
+  completes, and `IsIdle()` is false under any command, so `AiDispatch`'s
+  role-`None` react path skipped the bike and `CpuTactics::FreeUnit` refused
+  it as busy: no layer owned it, and its short native `MortarBikeAttack` had
+  nobody to shoot. `AiDispatch::Unstick` now times a standing look-at as a
+  stalled fight and never sends it on the slope detour: after 15 s it takes
+  any hostile within 200 m (the call `ReactIdle` uses, seen or not), and a
+  look whose object is gone is let go after 8 s (`Look at: ... let go`,
+  first 96). `CpuTactics` treats `CMD_LOOK_AT` as free, so raids, patrols and
+  ambushes can claim the bike. `tools/tests/ApcPatrolTests.cpp` pins the
+  timing, the unseen enemy, the dead look and the slope case (835 checks);
+  `tools/tests/TacticsTests.cpp` pins the free-unit rule and a raid that
+  starts with a looker in the pool.
+
+- **A new-user test no longer rebuilds the whole package for changed
+  first-start defaults** (2026-11-18, T-942, SRC-823). After an import of the
+  active profile's settings, `Test-DefaultsPackaged.ps1` reported exit 3 and
+  `vrv_latest_new_user.bat` ran `Build-Latest.ps1`: art generators, the DLL
+  check, a 512 MB staging copy and a 250 MB ZIP, minutes on every launch until
+  a build completed. The full build is not what a test needs. The new
+  `tools/Sync-NewUserDefaults.ps1` copies only the `mod\Data\vrv_defaults*`
+  files over the mirrored installed item (hash compared, stale packaged
+  defaults removed, links refused), so the reusable `VRVNewUser` profile is
+  still seeded from the imported settings. The upload folder, its ZIP, the
+  publisher handoff and the manifests stay untouched; the launcher says so and
+  `vrv_latest_new_user.bat build` forces the full package build that an upload
+  needs. The same script removes a `dist\staging\Publisher-*` folder an
+  interrupted build left behind (the 18.11 attempt left 512 MB) while the
+  release lock is free, and leaves it alone during a running build.
+  `Test-NewUserLauncher.ps1` now checks the copy, stale-file removal, the
+  unlisted file, the staging cleanup and the busy lock (103 checks).
+
+- **A Hard computer attacks in two prongs, keeps its trap and pushes its
+  turrets out** (2026-11-18, T-941, SRC-822). The owner watched an enemy
+  computer ring its base with turrets and not push. Hard now thinks twice as
+  often (6 s), starts at 75 s, raids 2-5 craft every 60 s (three raids, a
+  fourth while ahead), and splits a raid of three or more into two prongs on
+  opposite flanks; both prongs are the same raid and strike the same target. While
+  ahead it starts its next raid before the usual rotation, its ambush waits
+  130 m off the way in and springs at 240 m so a column is caught, and its
+  constructor takes forward points at 45 % and 65 % of the way to the enemy,
+  plus a flank 260 m off the line, inserted after the pool nearest home.
+  Operations hold up to 70 % of the craft, but patrols leave the ambush its
+  two craft once the ambush is due, so a Hard team runs a raid, a patrol and
+  a trap together instead of filling the share with raids.
+  `UnitDefense::PlaceBaseTurret` counted only fully covered gun lanes for its
+  depth; with a line of towers but no filled lane, every turret stayed at the
+  perimeter. Standing guns (up to five) now count as ground held, so each
+  new station may stand further out, and the computer's Defend depth is
+  40/70/90 % (was 40/60/75). `tools/tests/TacticsTests.cpp` pins the two-prong
+  raid, the 70 % share and the trap room; `DefenseTests.cpp` pins the
+  gun-line expansion. Also fixed `Test-WorkshopOutputs.ps1`, whose
+  `[CmdletBinding()]` param default read an empty `$PSScriptRoot` under
+  Windows PowerShell 5.1, and its junction cleanup, which throws
+  `NullReferenceException` there.
+
+- **An empty pocket shows one cooldown, the scrap one** (2026-11-18, T-935,
+  SRC-816). With both service charges spent the owner still saw two rings side
+  by side: the pocket's first disc carried the 30 s use cooldown (T-931) right
+  next to the scrap indicator's own 60 s ring. `vrv::pocket::RingDisc` now
+  returns `NextDisc(Charges)`, so an empty pocket names no disc at all (0) and
+  `UnitOrders::PocketHud` lights no pocket arcs; the scrap ring is the single
+  counter until a pod refills a charge, when the ring returns to the disc the
+  next use spends. This supersedes T-931's first-disc ring. The generated HUD
+  geometry is unchanged. `tools/tests/PocketServiceTests.cpp` pins
+  `RingDisc(0) == 0`; `TargetHudTests.cpp` still checks the shared ring,
+  shard and word places.
+
+- **A Q absorb needs a loose scrap within 15 m** (2026-11-18, T-933, SRC-814).
+  The owner's rule: the ground-scrap absorb is eating a scrap that lies on the
+  ground, so the craft must be close to one — 15 m — or Q does nothing at all.
+  `vrv::scrap::kABSORB_RANGE` holds the range; `vrv::scrap::NearestLoose`
+  (`ScrapRestoreHost.h`) now offers the nearest live `CLASS_ID_SCRAP` /
+  `CLASS_SCRAP` within it and removes nothing, and `ConsumeLoose` takes only
+  the piece that was found. `UnitOrders::PocketServicePods` looks for the
+  piece before `vrv::scrap::Take`, so a craft with nothing in reach gets no
+  bonus and spends no cooldown, a refused take eats nothing, and the absorb
+  logs "absorbs the scrap N". This supersedes SRC-805's "the bonus works with
+  no piece near": at range the bonus heals, out of range it does not. The
+  fixture `tools/tests/ScrapAbsorbTests.cpp` covers the nearest piece in
+  reach, consumption, 15.1 m refused, 14.9 m accepted, no loose scrap, the
+  presentation world and out-of-world handles (13 checks); ScrapRestoreTests
+  pins the range at 15 m (55 checks).
+
+- **The pocket cooldown has a ring in every moment, and the scrap timer keeps
+  no digits** (2026-11-18, T-931, SRC-812/813). The owner spent both pocket
+  charges and saw no cooldown anywhere: `vrv::pocket::NextDisc(0)` returned 0,
+  so `UnitOrders::PocketHud` had no disc on which to draw the 30 s use
+  cooldown, and the earlier numeric SCRAP countdown was not what he wanted —
+  "визуально там не должно быть цифр". `vrv::pocket::RingDisc` keeps the ring
+  on the disc the next use spends while a charge is carried, and with the
+  pocket empty on the first disc a picked-up pod refills, so the wait after the
+  last charge stays visible; the hit block shows there too. The scrap word is
+  plain `SCRAP` again (no `UseVar`, no `IFace_SetString`, no `m_ScrapTimer`),
+  the word and the shard/indicator stay up for the whole blocked time, and
+  `vrv::scrap::RingArcs` fed by `BlockLeft` is the only timer on screen.
+  `tools/tests/PocketServiceTests.cpp` covers `RingDisc` (62 checks) and
+  `TargetHudTests.cpp` checks the pocket HUD follows no variable; the scrap
+  ring and `BlockLeft` checks stay at 54.
+
+- **The scrap indicator counts down the 15 s hit block** (2026-11-18, T-926,
+  SRC-807). After an attack the ground-scrap bonus is blocked for 15 s, but
+  `UnitOrders::PocketHud` drew the scrap ring only from the 60 s bonus
+  cooldown and hid the whole indicator while a hit blocked it, so the owner saw
+  no cooldown at all. `vrv::scrap::RingArcs` mirrors `vrv::pocket::RingArcs`:
+  the 60 s cooldown or the 15 s hit block, whichever lasts longer, each against
+  its own length, so the hit lights the scrap ring arc by arc. The indicator
+  now stays up during the block while the craft has something missing
+  (`vrv::scrap::HitBlocked` + `MissingOf`), grey until the block ends.
+  `tools/tests/ScrapRestoreTests.cpp` covers the hit arcs, the cooldown arcs
+  and the longer-timer rule (47 checks).
+
+- **A Q absorb consumes the loose scrap it spends** (2026-11-18, T-927,
+  SRC-808). The owner asked that the ground-scrap bonus take the scrap piece
+  instead of leaving it lying there. `vrv::scrap::AbsorbNearest`
+  (`ScrapRestoreHost.h`) finds the nearest live `CLASS_ID_SCRAP` / `CLASS_SCRAP`
+  object to the player's craft through `GetAllGameObjectHandles`, removes it
+  with `RemoveObject` (the call `AiDispatch::RemoveLooseScrap` already uses),
+  and returns its handle for the log. (T-933, SRC-814 later made the piece
+  mandatory and limited it to 15 m; the SRC-805 rule that the bonus works with
+  no piece near is superseded.) The Q absorb in `UnitOrders::PocketServicePods`
+  calls it after `vrv::scrap::Take` succeeds and logs "absorbs the scrap N".
+  `tools/Test-ScrapAbsorb.ps1` compiles a new fixture,
+  `tools/tests/ScrapAbsorbTests.cpp`, against the production header with a
+  small object table: nearest-first removal, a second absorb, no loose scrap,
+  the presentation world and out-of-world handles.
+
+- **One picked-up service pod stocks one pocket charge** (2026-11-18, T-928,
+  SRC-809). The owner drove over an ordinary Service pod and saw no refill at
+  all. The pocket heard about a pod only from the native post-pickup hook
+  (`EngineApi.cpp` `PickupEvent`, beside the powerup's virtual pickup call);
+  that hook runs after the engine has applied the pickup, when the pod handle
+  may already be out of the world, so `ServiceRefresh::ServicePod` rejected it
+  and the handler returned before even logging. The engine's own
+  `PrePickupPowerup` callback (subscribed by `DllBase` since the 1.3 SDK) runs
+  before the craft takes the pod, with the pod alive, so `Strategy02` and
+  `instantMission` now override it: `vrv::servicefx::PrePickedUp` checks the
+  class there, stocks one charge (`vrv::pocket::StockOne`, replacing
+  `StockAll`: one pod, one charge, capped at two), and logs
+  "Pocket service: craft ..., charges N of 2" for the owner's next log. The
+  green-blue refresh is now queued and built on the next `Execute`
+  (`vrv::servicefx::Flush`) instead of inside the engine's collision test.
+  `tools/tests/PocketServiceTests.cpp` checks one-pod-one-charge and the cap.
+
+- **One pod owes one refresh, not one per engine callback** (2026-11-18,
+  T-936, SRC-817). The owner's craft stood on a Service pod with both pocket
+  charges already carried; VRV.log filled with 25 000 repeats of the same
+  "Pocket service: craft ..." line while the pod stayed under the craft. The
+  engine calls `PrePickupPowerup` every frame the craft overlaps a pod the
+  callback keeps allowing (a full pocket never takes it, so the pod never
+  leaves), and the handler re-credited the pair every call: another log line
+  and another queued `vrv_service_refresh` each frame. `PrePickedUp` now
+  keeps a credit table (`vrv::servicefx::Credited`) of (craft, pod) pairs and
+  returns before the stock, log and queue on every repeat; the pair is
+  credited once, the wash is built once on the next `Execute`, and the log
+  states the pickup once. `tools/Test-ServiceRefresh.ps1` compiles
+  `tools/tests/ServiceRefreshTests.cpp` against the production header with
+  stubbed engine headers: a first callback stocks, logs and queues once; a
+  thousand repeats do nothing; another craft or another pod gets its own
+  credit; world 1 credits nothing; the flush emits one wash per credit.
+
+- **AutoBuild no longer stops while a producer or constructor page is visible**
+  (2026-11-18, T-929, SRC-810). The owner reported that AutoBuild, with both
+  producers set and Immediate on, stopped making units. Automatic production
+  paused on `CommandPanelOpen()`, which counts `IFace_IsVisible("|CommandPanel")`
+  as well as the native command menu mode; a producer's or constructor's page
+  stays visible with mode zero (the game's own note in `SatelliteRtsHost.cpp`),
+  so selecting a constructor and leaving its page up silenced `AutoBuildStep`,
+  `AutoBuildDone`, `AutoPods` and `AutoPodDone` for as long as the page stayed
+  up. The owner's 0.4.3 log shows a constructor page (`Panel ivcons_vsr:1: ...`)
+  right after the last full-scrap line, then no automatic production at all
+  while Heal All kept running. `vrv::satrts::CommandMenuComposing()` returns the
+  native menu mode alone, and the four steps now use it through
+  `ProductionMenuWait`, which still waits up to 15 s for a menu the player is
+  composing and then runs anyway, so a stuck menu cannot leave the recycler
+  idle for the rest of the game. `tools/tests/AutomationTests.cpp` covers the
+  hold and the 15 s resume.
+
+- **The scrap bonus shares the right charge disc** (2026-11-18, T-925, SRC-806).
+  The owner asked for no third circle: `GaugeHud.h` no longer makes `ScrapBack`,
+  the green shard now stands in the right-hand charge disc (free whenever the
+  bonus can show, since it needs both charges spent), the same disc carries the
+  bonus's twelve-arc ring, and the word SCRAP is centred under the two discs
+  with clamps to the box and the hull bar. `UnitOrders::PocketHud` no longer
+  toggles `ScrapBack`; `tools/tests/TargetHudTests.cpp` checks both HUD
+  layouts for the shard and ring place and the centred word.
+
+- **The pocket HUD shows one cooldown ring, and the scrap block sits below the
+  two discs** (2026-11-18, T-920/T-921/T-922/T-923). The owner's shot showed
+  a ring outside both charge discs, a service pod that returned only one of the
+  two charges, and the word SCRAP drawn over the main gauge. A use spends the
+  highest carried charge, so `vrv::pocket::NextDisc` names that disc and
+  `UnitOrders::PocketHud` activates the ring only there; both discs still go
+  grey while the 30 s use cooldown or the 15 s after a hit blocks them.
+  The bay refill is unchanged.
+  `GaugeHud.h` places the scrap bonus's ring, shard and the word SCRAP below
+  the two discs instead of above them, where the word crossed the gauge; the
+  ring's twelve arcs and the shard/word states are unchanged. With the pocket
+  empty and the SCRAP indicator up, Q now absorbs the ground scrap bonus on
+  the spot through `vrv::scrap::Take` (same tenth of the missing hull and
+  ammo, same 60 s cooldown and 15 s hit block) instead of doing nothing.
+  `tools/tests/PocketServiceTests.cpp` checks the next-disc rule and the whole
+  restock; `tools/tests/TargetHudTests.cpp` checks the scrap block below the
+  discs by both HUD layouts.
+
+- **Killfeed rows end at their text, not in dead black** (2026-11-18, T-919).
+  The owner's screenshot again showed empty black blocks: auto-fit rounded the
+  killer and victim character counts up to four-character buckets and reserved
+  the SMALL face's 16 px per character, while the proportional bgmm_16 face
+  draws PILOT 71 px and MISSILE SCOUT 193 px. Rows for 5/6 and 6/13
+  characters therefore took 400 and 528 px with 89 and 95 px of dead black
+  past the text. `Layout::Place` in `Killfeed.h` now uses the exact name
+  lengths and rounds each fitted width up to `FitWidthStep` — two glyphs,
+  widened only so one native configuration still carries at most 32 widths —
+  so the same rows take 320 and 448 px; `FitWidths` in `KillfeedUi.h`
+  enumerates every exact name pair. `docs/KILLFEED.md` describes the fitted
+  width, and `tools/tests/KillfeedTests.cpp` checks the reported rows and the
+  grid contract.
+
+- **The pocket charge ring counts the hit block, and the discs stay off menus**
+  (2026-11-17, T-918). The ring outside each charge disc now measures whichever
+  timer blocks a use — the 30 s use cooldown or the 15 s after a hit — so a hit
+  shows a visible countdown instead of only greying the disc. `vrv::pocket::
+  RingArcs` in `PocketService.h` returns the lit arc count for the blocking
+  timer; `UnitOrders::PocketHud` draws it and now leaves `|VrvPocketHud`
+  deactivated while the game's options screen, the Esc pause menu or any VRV
+  shell page (`VrvShellPlay`, the Orders/Heal/Screen/Jet/Keys pages and
+  `VrvShellPrefs1..12`) is up, instead of drawing the two discs over the pause
+  page. A local pause stops the simulation turn `PocketHud` runs on, so
+  `UnitOrders::RefreshEscape` on the 30 ms UI timer also takes the discs down,
+  beside the Jet, Shield and Target HUDs; the next simulation turn after
+  unpause shows them again. Tested by the new `RingArcs` checks in
+  `tools/tests/PocketServiceTests.cpp` (56 checks).
+
+- **The pocket service charge's key is the player's own** (2026-11-17,
+  T-917). Q stays the default, and Esc > Play > Hotkeys >> now carries a
+  Pocket service charge row: **Bind** asks the mission DLL for the next key or
+  mouse button (Esc keeps the old key), **Clear** makes it none, and the row
+  shows the saved key's name. The key is the Personal `vrv.pocket.key`
+  preference (a Windows key code, 0 none), saved with VRV's settings like the
+  jet keys and never sent to other players. The main menu's Options page shows
+  the name only, since no mission DLL runs there. `Test-EscapeMenu` checks the
+  page, the DLL's command and the variables; `VrvPreferences.h` and
+  `NativeOrderStream.h` carry the grown option table, `UnitOrders.cpp` the
+  binder and the new `UnitOrders::PocketKey`.
+
+- **Service pods keep the VRV pickup sound after a load** (2026-11-17,
+  T-915). A save constructs its pods from the original ODF before the mission
+  DLL's projections run, so a loaded pod fell back to the stock
+  `pickup01.wav`. The startup scene-save overlay now carries the Service Pod
+  definitions with the VRV recording (`vrv_servicepod_pickup.wav`);
+  `ProjectServicePods` reports the original ODFs it changed and
+  `ProjectSceneSaveAssets` keeps exactly those, leaving every other
+  original-name ODF out of the overlay. `tools/tests/RuntimeDataTests.cpp`.
+
+- **Killfeed: a picture for a craft the pack does not name** (2026-11-17,
+  T-578). The owner's screenshot showed `vacuum34_1 ? ? ?  Harvester`: both
+  craft had no catalog icon and no readable mesh, so the native `?`
+  placeholder was drawn. `Capture` now falls back to `craft.generic`, backed
+  by a neutral 32x32 craft glyph generated at runtime (`CraftPicture`,
+  `vrv_kf_craft.dds`), and `DrawKind` still replaces it with the kind's own
+  mesh picture when one exists. The empty-slot placeholder is a dash, and no
+  row control emits `?`. ODF text lookups are cached per exact
+  odf/section/key/inheritance/base and buffer size, failed lookups included,
+  so a warmed burst performs no inherited reads while live player names are
+  still captured per kill. Host checks recreate the owner's row and prove the
+  generic DDS is shown in both craft slots and no `?` control is emitted;
+  `tools/tests/KillfeedHostTests.cpp` and `tools/tests/KillfeedTests.cpp`.
+
+- **Weapon modifications survive AutoBuild, cheaper bullet holes, a service
+  pod's refresh** (2026-11-16, T-912). AutoBuild queues the configured ODF name
+  itself — a variant is never normalized or replaced by its base — and the
+  weapon slots of that name's `_config.odf` are applied when the craft joins
+  the world, so a built unit keeps its weapons (`tools/tests/AutomationTests.cpp`
+  checks the exact name reaches `Build`). `AiDispatch::RandomizeWeapons` now
+  logs each modified unit's slots and mask in VRV.log, the owner's check that
+  the configured weapons were applied. Bullet holes: the static geometry cache
+  now covers every parent-less mark (flat decals, atlas, plain and metal holes,
+  not just terrain grids), and the per-frame parent pose/bounds/bones cache is
+  a reused table instead of a `std::map` allocation for every visible hull; the
+  drawn vertices stay byte-identical to the pre-optimization oracle in
+  `tools/tests/CombatDrawTests.cpp`. Service pods: picking one up, or spending
+  a pocket service charge, plays `Data/Effects/vrv_service_refresh.odf` on the
+  craft — a mint-green wash that cools to blue, a glow and rising motes, no
+  damage and no sound (`ServiceRefresh.h`, `Strategy02`/`instantMission`
+  `PostPickupPowerup`, `UnitOrders::PocketServicePods`); its preload carrier
+  keeps a network game from late-loading it, and the package list ships it.
+
+- **Capture format trade-offs measured** (2026-11-16, T-905). Capture keeps
+  PNG BGRA8 for the displayed composite and RGBA32F ZIP16 EXR for ordered
+  color/emission/transmission passes and depth. A scratch harness on the
+  product WIC and EXR writers measured 1920x1080 frames: PNG encodes in 75 ms
+  at 2.09 MB, uncompressed TIFF in 11 ms at 7.92 MB, TIFF-LZW in 64 ms at
+  5.43 MB, and EXR ZIP16 in 382 ms on busy pixels but 123 ms at 0.23 MB on a
+  mask. The installed After Effects 2024 imports PNG, TIFF, OpenEXR and DPX;
+  PIX24 is an engine-only container. TIFF's only win is uncompressed output at
+  3.8x the bytes, and the ordered EXRs, not PNG, are the writer cost center.
+  The matrix, method and decision are in `docs/CAPTURE-FORMATS.md`; no image
+  path changed.
+
+- **Pocket service charges** (2026-11-16). Each craft carries two charges. **Q**
+  spends one to set its hull and ammo to full at once, with a 30 s cooldown and
+  a 15 s block after the craft was last hit; the player's stock refills only at
+  a friendly service pod within 150 m while hull and ammo are already full.
+  `PocketService.h` holds the rules (2 charges, 30 s, 15 s, 150 m bay range);
+  `UnitOrders::PocketServicePods` applies them to the player, `CpuTactics::
+  AiPocketService` and `PocketStock` to AI craft. A dark ring and a lit disc by
+  the hull gauge (`vrv_pocket_hud.cfg`, `GaugeHud.h`) show each charge spent or
+  carried. Tested by `tools/tests/PocketServiceTests.cpp` (37 checks) and the
+  HUD geometry checks in `tools/tests/TargetHudTests.cpp`.
+
+- **An Armory's empty scout leaves from its front bay** (2026-11-16, T-910).
+  The free empty scout an Armory supplies every five minutes is set down at the
+  building's front bay, 16 m ahead of its facing axis, the way its crates leave
+  the building, instead of appearing in the open 25–50 m beside it. The engine
+  has no Armory production path: it silently drops `Build()` orders on an
+  Armory even for the Armory's own stock items (a deployed recycler building in
+  the same probe does start production from the same order), so the craft is
+  created empty at the bay and repositioned there. A crowded bay whose 14–18 m
+  spawn fails still falls back to the nearby 25–50 m spawn, so the five-minute
+  bonus is never swallowed. `UnitOrders::FreeArmoryScouts` in `UnitOrders.cpp`,
+  alias in `RuntimeFx.h`; tested by the bay checks in
+  `tools/tests/ArmoryScoutsTests.cpp`, the alias checks in
+  `tools/tests/RuntimeDataTests.cpp`, and the in-game front-of-building oracle
+  in `ArmoryMineProbe.h`.
+
+- **A HUD palette for each race** (2026-11-16). A new **Races** page of Ctrl+.
+  (and of the main menu's Options copy) keeps a palette for ISDF, Scion, Hadean
+  and Cerberi: the HUD page edits the picked race's palette while the page's
+  switch is on, each race has its own On/Off, and a mission's HUD is made with
+  the palette of the race the player played last (`race.last`, learned at each
+  mission's start). Copying the player's own palette into a race starts it in
+  one click. The same page colours the reticle per race (Colorize, hue /
+  saturation / light), taken by the reticle sheets at the next game start.
+  Stored in VRV-prefs.txt (`race.*`), so a palette survives missions, restarts
+  and the profile. Editor: Ctrl+Z no longer stacks one native undo per editor
+  visit (Bind adds handlers instead of replacing them), so it undoes one action
+  per press; the editor's fill-the-map shortcut moved from Alt+F (the game's
+  framerate toggle) to Ctrl+Alt+F.
+
+- **Independent free camera controls** (2026-11-14). Shift+F12 always uses
+  Free/Lens settings, including when entered from a Camera Pod. Stock save,
+  quicksave and gameplay shortcuts, plus VRV editor/cheat shortcuts, no longer
+  fire during free-camera input. Menus, chat, console, view switches and the
+  explicit Video/HUD settings entrances retain their keyboard ownership.
+  Video settings add eight signed absolute increments for the selected row;
+  the existing row controls retain fine fractional adjustment.
+  Solo time controls now keep the native frame duration and inverse duration
+  consistent with scaled simulation time; normal speed clears the director's
+  pending clock correction without catching the world up to wall time.
+
+- **Filming controls and scene reload** (2026-11-14). Ctrl+/ opens Video
+  settings with solo cheats enabled; Enter Camera Pod boards a newly placed
+  empty pod. Ctrl+F6 toggles VRV AI script decisions separately from world
+  freeze. Z/X/C select three configurable normal camera speeds. Physics and
+  Forces edit the existing Pod's native movement parameters and its gravity;
+  defaults preserve native values and Reset restores owned fields. Freeview
+  can automatically hide gameplay HUD, including Killfeed. Video buttons now
+  share geometry with pointer routing, and navigation cancels shortcut capture.
+  Persistent Camera Pod aliases are packaged before mission initialization;
+  their absence previously caused the native save loader to reject scenes
+  containing editor pods. Original save files are preserved.
+
+- **Camera Pods can use Jet** (2026-11-14). Both native Camera Pod classes,
+  including the editor's ISDF, Scion and Hadean variants, now use the existing
+  Jet keys, settings and cooldown. Thrust follows the pod's own up direction;
+  deployment blocks it and Blink/Special keeps its own input and weapon slot.
+  Multiplayer uses the existing synchronized native Jet physics and clocks.
+
+- **Bounded battle scars and faster impact surfaces** (2026-11-14). Battle
+  captures identified repeated full skin builds during hits and Killfeed ODF
+  reads during shots. Exact-pose surface reuse, shared vertices and cached ODF
+  fields remove repeated work. Dense hits retain stable scars, capture bursts
+  are sampled before tracing, and tiny/distant details fade smoothly. See
+  `docs/BULLETHOLES_DEEP_PROFILE.md`; fixture timings are not live FPS claims.
+
+- **Only trigger-operated mines live ten minutes** (2026-11-14). Shooting
+  weapon mines and continuous flares keep their source lifetimes. This restores
+  Solar Flare's 10 seconds, Arc Mine's 30 seconds and Hadean Flame Mine's
+  180 seconds where those original definitions apply.
+
+- **Visible empty Camera Pods in the editor** (2026-11-14). Vehicle lists add
+  ISDF, Scion and Hadean variants inheriting VSR's SITE Camera and Blink. Own
+  editor aliases are visible, interactive and initially undeployed. Newly
+  placed local editor pods lose their native AI after construction so they can
+  be boarded; an already boarded human is protected. Original spectator pods
+  retain their existing behavior.
+
+- **Stationed turrets repair and return** (2026-11-14). Defense repair used
+  to cover transit only, leaving a deployed turret at 14% hull on its post
+  despite a 25% repair threshold. All turret defense modes now seek repair
+  after stationing too, retain their reserved post and return after recovery.
+  Incoming fire during repair does not replace that post with a dig-in point.
+  New player orders and repair Off still win. Destination searches reuse the
+  staggered validation cadence. See `docs/TURRET_DEFEND_REPAIR.md`.
+
+- **Killfeed auto-fit backgrounds follow each entry** (2026-11-14). Mirrored
+  long/short killer and victim names were combined into a width no individual
+  entry needed. Each row now fits its own content and retains the chosen screen
+  anchor, using existing controls. No per-kill configuration rebuilds. Host
+  regressions cover both anchors, HUD scales and reduced motion; the old host
+  fails the same check. See `docs/KILLFEED_ROW_FIT.md`.
+
+- **Cache static terrain decal grids** (2026-11-14). Warm terrain grids reuse
+  their exact XYZ/UV while keeping live fade colours and materials. The cache
+  holds at most 4096 entries, about 6 MiB, and is released at mission end.
+  A 1024-grid CPU fixture measured 0.771 -> 0.568 ms, with no further grid
+  builds after warming and byte-identical native triangle payloads. This is
+  a fixture measurement; live game FPS remains to be checked after restart.
+
+- **Scouts retain a direct Attack on gun towers** (2026-11-13). The legacy
+  Hunt helper was replacing manual Attack with repeated two-second Go To
+  flanks. Passive reads of the owner's Scout/Gun Spire confirmed that loop.
+  Flanking now requires an owned Hunt target; new explicit Attack/Hold orders
+  cancel a pending flank. Production regression tests pass at 10/20/30/60 TPS;
+  new-DLL gameplay awaits restart. See `docs/SCOUT_ATTACK_PRIORITY.md`.
+
+- **Cheaper bullethole rendering** (2026-11-13). Empty/disabled visuals skip
+  native setup. Hull marks keep their captured handles, removing the per-frame
+  world-object scan; hidden/dead holders are checked once, and inactive or
+  expired profiles skip bone work. Bone snapshots reuse readable regions
+  within that snapshot: 50 bones measured 103 -> 2 OS queries and 49.3 -> 4.6 us
+  in a release microbenchmark. Mixed-pass native geometry remains byte-identical
+  in Debug/Release. This is not a live-game FPS measurement. Details and checks:
+  `docs/BULLETHOLES_PERFORMANCE.md`.
+
+- **AI leaders keep their labels through a morph** (T-866). The engine's
+  MorphTank (image+0x1664ec morph, +0x16614c unmorph) copies the class
+  unitName (class+0x45d0 / +0x1c8c) over GameObject+4, the same field
+  `SetObjectiveName` writes, so a Scion AI commander read `Commander` (the
+  `fvcmdr` unitName) instead of `Cmd. <Team>`. `AiDispatch::LeaderLabel`
+  builds the label once; `KeepLeaderLabels` runs in `Execute` on every world
+  (a morph happens on the same turn everywhere), skips a captured leader
+  (team changed) and logs the first 8 restores (`lost its name ... put
+  back`). `tools/Test-Defense.ps1` slices both into `DefenseTests.cpp`
+  (`VRV_LEADER_LABELS`): label text, no rewrite when unchanged, commander and
+  lieutenant restored, non-leader untouched, captured leader untouched. The
+  restore cases fail with an empty `KeepLeaderLabels`.
+- **Empty command panel diagnostics** (T-866). The owner's game opened an
+  empty command panel for every group key for minutes (VRV.log lines between
+  two `did not start the pod (command 0)` Auto pod failures and the next good
+  pod build). Cause UNVERIFIED. `UpdateCommandPanel` now logs, when the panel
+  is visible with nothing selected and the panel signature changes, `Panel
+  empty:` with `satrts::DescribeNativeSelection` (native menu mode, selected
+  count, selected-group mask image+0x4a59f8, production keeper, local team's
+  group sizes image+0x4a9b20), the `control.group.select1..10` vars and the
+  Auto pod state. Read only; no behavior change.
+- **New-user test profile follows imported defaults** (T-862). Imported
+  bullethole settings never reached VRVNewUser: the package had not been
+  rebuilt after `vrv_import_current_as_defaults.bat`, and the launcher seeded
+  only a fresh profile. `vrv_latest_new_user.bat` now runs
+  `tools/Test-DefaultsPackaged.ps1` (exit 3 when `mod/Data/vrv_defaults*`
+  differ from the upload folder) and builds the package first.
+  `Start-VrvNewUser.ps1` writes `vrv-newuser-seed.txt` (hash of the package
+  list and files) and seeds every listed file again when it changes;
+  `keep` / `-KeepSettings` keeps the profile's own settings. Fixture
+  `tools/Test-NewUserLauncher.ps1` (92 checks: fresh, unchanged, changed,
+  kept, no record, stale and leftover package defaults).
+- **AI Jet clear-shot hops stop looping** (T-863). `aijet::Obstacle` gains
+  `screen`; `FireClear` checks only screening objects, and the host sets it
+  from `IsBuilding`: another craft is still a flight-collision hull but never
+  a reason to hop, since the native attack run returns a craft to its firing
+  spot (owner log: two scouts 2-4 m apart relaunched tactic 4 from one spot).
+  `Choose` also requires the line from the predicted landing to be clear (the
+  side hop lands ~30 m off the line; pre-fix it launched with a structure
+  still screening the landing). Fixture `tools/Test-AiJet.ps1` 67 checks; the
+  landing case fails against the pre-fix code.
+- **Tactical Avionics M1, experimental, off by default** (T-812/T-860).
+  `Avionics.h` is a pure core: the APD status row (TVL, IFF, TAD, RWR, CMS)
+  with a reason for every state (TAD and CMS stay UNAVAILABLE: no designation
+  yet and no proven missile interaction), a track table with hold, expiry and
+  a priority order, the clock bearing from the camera basis, the warning text
+  (`TRACKING HOSTILE 3 O'CLOCK 350 M`, then `THREAT CLEARED`), a tone gate
+  and the generated IFace files (two windows, INERT, owned prefixes
+  `VrvAvionicsApd`/`VrvAvionicsWarn` for `Vrv185IFaceSetPosition`).
+  `AvionicsHost.cpp` samples twice a second: an enemy craft counts as a track
+  only when its engine target is the player and the player's team sees it
+  (`IsVisibleTo`); no position of an unseen enemy and no lock made up from
+  distance. Each window shows only the cells it needs (activating the root
+  activates all children, so the host deactivates them and keeps a cell
+  cache). The APD sits right-aligned 168 units up, above the target panel.
+  The track tone switches to the avionics file stream before it opens the
+  WAV, as the killfeed does for its layout. `avionics.banner` is a choice
+  (T-864): Off, Clock (the bearing as `3 O'CLOCK` in the text) or Arrow
+  (default): a 16-unit box left of the centred text box shows one of twelve
+  arrow textures (`ArrowPixels`: original head-and-shaft shape, amber with a
+  dark rim, rasterized per HUD scale with `hitmarker::Dds`, controls
+  `A1..A12` and `ABg` under the banner root). Old profiles' `1` stays Clock.
+  Local presentation only: nothing is written to the world, so
+  lockstep games are not affected. Settings: Combat HUD page rows 8-12
+  (`avionics.*`, live through `LiveValue`). Fixture `tools/Test-Avionics.ps1`
+  (558 checks per build type), probe scenario `VRV_SCENARIO=avionics`.
+- **Tactical Avionics M3-M5: missile warning, CMS, local failure test**
+  (T-834). `Avionics.h` adds the missile table: only a hostile guided
+  projectile whose own engine target is the player is a targeter; "closing"
+  is the line-of-sight range rate and the code says so instead of predicting
+  an intercept. The warning banner (`MISSILE INBOUND` / `TARGETED`, cleared
+  after 1.5 s) and the 1180 Hz missile tone follow that table; the range line
+  falls as the missile closes. `TryCountermeasure` is the pure policy: refused
+  in a network game, 3 charges, 8 s cooldown. The host clears the engine
+  target with `SetTarget(..., 0)` and re-reads `GetTarget` instead of assuming
+  success, logging `CMS_EFFECT_CONFIRMED` or `CMS_EFFECT_FAILED`. The local
+  failure test (`avionics.testfail`) shows one subsystem FAILED for 6 s and
+  makes one bounded restart (`SUBSYSTEM_FAILED`, `SUBSYSTEM_RESTARTED`);
+  presentation diagnostics only, no world mutation. Settings: Combat HUD page
+  rows 13-14 (`avionics.mws`, `avionics.cms`, `avionics.cmscharges`,
+  `avionics.testfail`); the page's editor buttons move to y 280 and its notes
+  and footer shift down like the Damage page's. Fixture
+  `tools/Test-Avionics.ps1` (799 checks per build type); probe scenario
+  `VRV_SCENARIO=avionicsmws`.
+
+- **Bullet holes on animated skins: Scion craft and the ISDF Constructor**
+  (T-852, T-851). A model with bones (`*_skel`) had no still surface, so
+  every hit on it was refused. `MeshSkin.h` reads the skin weights from the
+  `.msh` and binds each drawn triangle to its vertices; `EngineMeshPose.h`
+  reads the object's live bone matrices from 2.0.185 (`MeshEnt+0x260/+0x268`,
+  instance world `+0x90`, checked against three code signatures, else skins
+  keep the old refusal). The hit is cast against the posed surface, brought
+  into model space through bone 0 so the drawn and simulated bodies do not
+  disagree; the mark keeps the triangle and barycentric coordinates and is
+  drawn on the live bones, so it stays put through walking, morphing and
+  deploying. Visual only: nothing is written to the world. Fixture
+  `tools/Test-MeshSkin.ps1` (41 checks, every installed skinned mesh).
+- **World sounds silent: the 3D mixer's gain** (T-854). The 3D mixer reads
+  its own byte of the options record (`options+0x8c9`), not the
+  `options.audio.mix3d` variable. After a pilot reload the byte was 0 while
+  the variable read 100, so the old check, which read only the variable,
+  saw nothing to repair: every world sound was silent and only 2D sounds
+  played (engine, own shots, radio). `ClassicAudio.h MixerGain` finds the
+  byte through the reviewed mixer and notification code. `RepairMixer` sets
+  it back to 100 through the engine's own notification at mission start and
+  once a second in play (`EnsureWorkshopRuntimeUi`), but only with VRV's 3D
+  sound on and voices allocated, and leaves a player's own positive gain
+  alone.
+- **Instant Action remembers the map, difficulty and forces** (T-857). By the
+  time the launched mission starts, the screen's own variables read "" and
+  0, so T-836's memory saved every game as Easy, Small, Small, without a
+  map. The engine keeps the launch: `InstantLaunch.h` reads the name that
+  `shell.instant.launch` copied (2.0.185, buffer `image+0xa8b0d98`, used
+  only when both reviewed routines name it). The difficulty and forces come
+  from `GetInstantDifficulty`, `GetInstantCompForce` and
+  `GetInstantMyForce`. The log line names what was remembered.
+- **Radar page: texture preview beside the Map stick slider** (T-857). The
+  preview covered the Map stick's slider. It now sits right of the slider,
+  and the settings-page layout test counts sliders as controls.
+- **Per-weapon decal profiles** (T-842). `DecalProfiles.h` defines 9 weapon
+  categories by 5 decal kinds (hole, metal, scorch, crack, blood). Each
+  profile has on, size, alpha, life, fade, range, tint and blend, stored as
+  `decal.<cat>.<kind>.<field>` in VRV-prefs.txt. Unset values follow the
+  shared `holes.*` lines within those lines' ranges. Gun scorch and crack
+  are off by default. Blood has one profile, kept under Other. A mark stores
+  its profile index, so edits reach existing marks. Hole size applies at
+  draw, decal size at creation, and expiry and the draw walk use the largest
+  life and range. A metal mark drawn plain uses its category's plain
+  profile, and blend -1 follows `holes.metalblend`. The engine reports only
+  the explosion class, and 23 of 174 installed explosions serve several
+  categories (`xbulgnd`: guns, hand guns, rockets).
+  `weaponfx::ProjectDecalSources` keeps such an explosion for the category
+  with the most ordnance and projects `vrvd_<cat>_<name>.odf` copies for the
+  others. It renames those categories' ordnance `xpl*` keys and registers
+  the copies as impacts. Only installed ODFs decide, so lockstep peers
+  project the same files. Ordnance fired by several categories goes to the
+  first non-Other one; ordnance with no weapon is Other; a taken name is
+  skipped. The GamePrefs page-10 editor works through two pickers
+  (`SET_DECAL_STEP` `<`/`>` with wrap) and eight field lines
+  (`decal.edit.*`). Those lines are live-only and excluded from the shell
+  Prefs menu, because reading an IFace var that does not exist crashes the
+  game. The menu was regenerated.
+  Tests: GamePrefs (editor table, Text/Parse, Edited/Reset), CombatVisuals
+  (profile defaults, shared follow, own values, blend, life/range) and
+  RuntimeData (attribution, inherited xpl keys, ties, taken names,
+  determinism, layering on projected ordnance).
+- **Scaled mortar-bike wrecks** (T-307). The model-presence guard required
+  `ivmbik00_1.10.msh` or its source FBX, while the installed game supplies
+  only `ivmbik00.msh`. Three VSR bike variants therefore received no wreck
+  link, confirmed in an isolated final-package runtime projection. When a
+  scaled cache/source is missing but a valid unscaled bake exists, reuse
+  MeshLod's full-resolution reader/writer to make a private static hull at
+  the requested scale. Preserve every triangle/material, give the hull a
+  fire attachment, and feed it through the existing dark-wreck path. Keep
+  the living craft's mesh and scale; the wreck's scale is one because its
+  size is baked. Missing/bad meshes keep the normal death behavior. The
+  installed inventory also identified Toon World's scaled `ivsmileplt`;
+  walkers still use their death animation and explicit crash opt-outs stay.
+- **Scion service stalls and log-audit follow-up** (T-846/T-849). CPU tactics
+  select friendly, allied or neutral repair/ammo pods by capability, then
+  issue Go To; without a suitable pod they return home. Craft needing service
+  leave their operation even when already home. Operation release retains
+  the half-hull repair threshold. A stationary targetless native service
+  order away from the team's bay is released after eight seconds. Production
+  fixtures cover actual destinations, ownership, unsuitable/missing pods and
+  scan-order independence; restored defects fail the same oracles.
+  Bootstrap preloads the laser through `vrv_aplmsl`, never its weapon or
+  ordnance leaves, which the engine rejected as invalid object classes. It
+  also preloads the generated free service pod after projection mounting.
+  MotionTrace separately measures `free_pods` and `hunter_update`, previously
+  uncovered paths within Orders. Archived logs show 80–212 ms mission spikes
+  and a 62.2 ms combat-visual draw maximum; stable FPS remains unverified.
+- **Rigid camera locked behind** (T-844). The rigid view took the native
+  camera pose's level distance and height to the craft, but the native camera
+  is not fixed: Shift+F2 (0x115f00..0x116228) adds its configured offset
+  (image+0x6d8494/98/9c: right, up, front) in the aim basis, which carries the
+  look pitch (camera rows x offset at 0x11603a), and Shift+F3
+  (0x1126dd..0x112b80) orbits the aim position (image+0x476f10) at the zoom
+  image+0xa86311c; both shorten it to the ground. So the rigid camera rose and
+  fell with the look and swung with the orbit. `ThirdPersonCamera.h
+  NativeOffset` now reads the native offset in the native frame (F2: the
+  pose's rows; F3: height and distance behind), `RestOffset` keeps the full
+  length once a frame proved the native value (else a shorter parallel offset
+  fades in over 1.5 s), and the camera stands at that offset in the rigid
+  basis. `Heading` keeps the compass heading through a near-vertical nose
+  (the level line of the craft's front-up plane fades in within ~20 degrees):
+  a one-degree wobble nose down swung the old heading by over 0.4 rad.
+  Tests: `Test-ThirdPersonView.ps1` 7050 checks; the old hook fails 6.
+- **Deactivate no longer aborts the game** (T-848). The Mods screen's
+  Deactivate restarts the game in its process (`[Main] Entering run code
+  [RESTART]`, then `No global config mod active, using stock bzone.cfg`) with
+  `@mydocsdir` still the VRV profile; the stock config mounts the profile's
+  `addon`, whose `VRV Menu\bzshell_option.cfg` (VRV's Options page) Execs
+  `vrv_shell_options.cfg` from the item: `Unable to execute a required file`,
+  `abort()`. The page now lives in `<profile>\VRV Shell` (`ShellPages.h`),
+  mounted only by `workshop/item/Mod.native.cfg`, after the map overlays and
+  before `addon`. `WorkshopBootstrap WriteShellOptions` writes it there plus
+  the marker `vrv_shell_ready.txt` after it; `DropOldShellOptions` removes the
+  old addon copy only when `DoesFileExist("vrv_shell_ready.txt")` (this
+  start's index holds the new page: a file opens by the path indexed at the
+  start, so deleting the indexed copy would abort the next Options visit).
+  `NewUserDefaults::Apply` and `Import-CurrentAsDefaults.ps1` skip game pages
+  (`addon\VRV Menu\bzshell_*.cfg`). Tests: `Test-ShellPages.ps1`,
+  `Test-WorkshopSetup.ps1` mount order.
+- **Map stick: Stick = radar, shorter default** (T-847, T-845).
+  `EngineMapHeading.h` reads WorldToMap's scale (floats sx, sy at image+0x828100,
+  map pixels per metre; `x px = sx*x + ox`, `y px = oy - sy*z`, 0x1a91c1) and,
+  with the switch `radar.map.reach` (Ctrl+. page 8, row 6), sets the stick's
+  length to the player's `[CraftClass] rangeScan` (default 200, ODF.md) at that
+  scale, clamped to the radar's width; unknown range or scale falls back to
+  `radar.map.stick` %, whose default is now 15. `GamePrefsHost FollowMapStick`
+  reads the player's rangeScan through ODF inheritance (cached per class).
+  Tests: `Test-MapHeading.ps1` (new), `CameraPreferencesTests`, `GamePrefsTests`.
+
+- **Holes on unfolded models: extractors** (T-843). A built building with a
+  `deploy` animation is drawn at that animation's last frame (`fbext00`
+  main_body z -15.5..-7.7 in the rest pose, 0.5..8.3 at the last frame), so
+  extractors met no drawn surface. `MeshSurface.h Read` keeps deploy's
+  last-frame key per node (every stock/pack deploy track has one) and builds
+  `Shape::deployed`: the tree read again with those nodes posed (`Override`),
+  moving where a deploy node has no last-frame key, another animation varies a
+  node or holds it more than 5 cm (`kHOLD_PLACE`) from where it stands
+  (`ibscav01`'s `loop` holds its body 3.2 cm above deploy's key; only its rods
+  spin); a deploy-moved or moving bone gives no deployed shape.
+  `CombatVisualsHost.h Showing` picks the shape: buildings unfolded, craft by
+  `IsDeployed`; `HoleHolder.open`/`Refolded` drop one pose's holes when the
+  object changes pose. VRV.log `Combat visuals: <odf> unfolds; its holes
+  follow the deployed pose (...)`. Tests: `Test-MeshSurface.ps1` (deploy
+  fixture; sweep checks `fbext00`, `ibscav01`), `CombatVisualsTests`.
+- **Bullet holes on drawn surfaces; repairs clear them** (T-830, T-829).
+  Craft never carried holes: ordnance meets a craft's collision *sphere*
+  (blasts 5.2 m from an ivtank's centre, before its nose) and the scene trace
+  0x271d6b only knows static objects. Buildings and props got holes on their
+  collision mesh, in the air before the drawn walls. `MeshSurface.h` reads the
+  baked `.msh` node tree (including the vertex-colour nodes `MeshIcon.h`
+  refuses) into model-space triangles, leaves out hidden nodes, pads and holo
+  materials, marks `turret`/`barrel` subtrees as turning and flags meshes with
+  a `deploy` animation; `Meet` casts the round's flight from 2 m (craft) or
+  4 m (walls) before the blast. `CombatVisualsHost` reads shapes in `Turn`
+  (two a turn, by `geometryName`/`geometryScale` through ODF inheritance),
+  lists craft twice a second and, for a blast in the air, puts the hole on the
+  drawn hull of the craft around it; a building/prop hole moves onto the drawn
+  wall or is dropped. A holder whose hull was below its maximum and is whole
+  again (`Healed`), or that deployed, loses its holes. VRV.log: `Combat
+  visuals: drawn surfaces of N models read ...`. Tests: `Test-MeshSurface.ps1`
+  (synthetic and all 847 installed meshes), `CombatVisualsTests` heal rules;
+  live probes `holeheal` and `holetargets`.
+- **Pilot trigger release and vertical/airborne aim** (T-825, T-823).
+  An inactive `EnginePilotRetreat::Apply` used to preserve its last native
+  fire byte. Retreat refusals now own and clear that byte; human pilots and
+  unrelated native orders retain their controls. Combat aim is separate
+  from the checked ground-walking leg: airborne pilots can turn and aim
+  while retaining native strafe/throttle. `Apply` inverts Person Sim's
+  actual +714 pitch mapping through the class limits (+26e0/+26e4), and
+  withholds a shot beyond those limits. The fixture executes the captured
+  native pitch instructions as well as the yaw/throttle reads, including
+  upward/downward targets, airborne movement, lost targets and obstructions.
+- **Small idle combat-mine batches** (T-335, SRC-299). `IdleMines.h` scores
+  bounded, decaying traffic cells from visible moving enemies (scavengers
+  included), prefers crossings and the home perimeter, and places 2–5 mines
+  across the route with a 30% ammo reserve. `IdleMinesHost` waits for 15 s idle,
+  respects weapon caps and other controllers, cancels on takeover or danger,
+  skips existing allied mines and returns the craft home. `CpuDirector` calls
+  it in the synchronized world for IA and MPI. Its saved traffic/jobs block
+  follows the APC block under the new TG tag; TF and earlier saves start with
+  an empty planner and retain their previous tail order. Tests execute the
+  pure rules and real host against a fake engine in debug and release, with
+  reversed enumeration, changed handles, mid-batch save/load, ammo limits,
+  takeover and live cap changes. The native dispenser probe independently
+  demonstrates proximity/MITS hardpoint firing and ammo cost; physical
+  gameplay acceptance remains separate from these automated checks.
+- **Enhance AI weapons is a pre-game switch, off by default** (T-739). The
+  random starting weapons of computer craft, turrets and leaders
+  (`AiDispatch::RandomizeWeapons`) used to follow only the AIP's
+  `[Start] EnhanceAIWeapons`; now `ApplyWeaponPolicy` gives a team the
+  upgrades when the plan asks for them *or* the player switched them on.
+  The switch is `vrv.match.enhanceaiweapons` (IA row under AI Commander,
+  `New-InstantPages.ps1`; Play Presets/MPI NOW pair row beside Concurrent
+  scrap, `New-MainMenu.ps1`, key `enhanceaiweapons` in `PlayRoll.h`, so the
+  panel heights stay) and `network.session.ivar57` in MPI
+  (`RuntimeData.h kMpiEnhanceWeaponsVar`, written by the MPI NOW roll, read
+  by `VRVStrat.cpp`; 57 is free in stock, VSR, FE: Remastered and Stock
+  Expansion per the T-821 scan). `CpuDirector::Settings::EnhanceAIWeapons`
+  carries it to `AiDispatch::SetEnhanceWeaponsOption`. The APC block is now
+  tagged TF (TE + the switch byte), so a save or a joiner keeps it; a TE block
+  from 0.4.2 loads with the switch off. `UpgradeRoll` adds the key as Off to
+  an older PLAY NOW roll. Tests: `ApcPatrolTests` (policy and TF/TE
+  save), `PlayRollTests` (Off/On key, never rolled, reaches launch),
+  `RuntimeDataTests` (the MPI roll writes ivar57 once, apart from the scrap
+  switch and AI Commander), `Test-SkirmishCapacity.ps1` (IA row layout),
+  `Test-MpiPreset.ps1` (reader = writer, free integer).
+
+- **Concurrent scrap no longer switches AI Commander in MPI** (T-821). The
+  MPI NOW roll wrote the switch to `network.session.ivar124`, which
+  Strategy02 MPI reads as AI Commander (`VRVStrat.cpp`), so one choice
+  turned both on or off. The switch is now `ivar56`
+  (`RuntimeData.h kMpiConcurrentScrapVar`, read by `ParallelScrapWanted`):
+  stock leaves 50-62 undefined, VSR reads 50, 53-55 and 60, and no installed
+  VSR pack, FE: Remastered or Stock Expansion file names it (only Battlezone
+  Classic's own shell does). The roll never writes AI Commander and drops a
+  stale `ivar124` line from a roll projected earlier. `RuntimeDataTests`
+  replays the roll over a session for both AI Commander values;
+  `Test-MpiPreset.ps1` checks that the two readers use different integers.
+
+- **Retreating AI pilots face their enemy while walking home** (T-822).
+  `PilotRetreat.h` projects the clear home leg onto the current forward/right
+  axes; `EnginePilotRetreat.h` applies it before Person::Sim reads controls,
+  outside the API signature windows and the human pilot steer adapter.
+  Fire waits for horizontal alignment. Obstructed legs, falling pilots,
+  manual orders and the last 30 m to the recycler retain native movement.
+  Geometry shares the existing four-turn decision interval; aiming follows
+  the current pose on each substep without an extra object scan.
+  The pilot turns in place (`pilotinput::Face`): the simulation rows
+  (+0x50/+0x60/+0x70) and the physics quaternion (+0x310) take a pure yaw,
+  at most 0.25 rad per write (literal cos/sin for lockstep), flags `|= 5`;
+  position and the draw snapshot stay. `SetPosition` is not used: in 2.0.185
+  it is a teleport (0x154fd3 commits the draw snapshot twice, so that turn is
+  drawn without interpolation) and, within 125 m of the player, rewinds the
+  prediction worlds (0x11de4d) - the owner saw that as frame stutter.
+
 - **Blackout Background has its own main screen and a theme shade** (T-792,
   T-796). `media/SAIPELION_DUET2.png` becomes `Data/UI/vrv_ui_black.tga`
   (`New-UiAssets.ps1`, packaged); with `blackout 1` in `VRV-extras.txt`
@@ -36,8 +786,8 @@
   default) on Instant Action, on Play Presets and on the MPI NOW slots; the
   mission projects `RunParallel = true` into every ODF that has one of those
   sections (`ParallelScrap.h`, VRV.log `Parallel extractors: N ...`). MPI
-  carries the switch as session integer `ivar124` beside the 2x HP/ammo pair,
-  so every machine projects the same files.
+  carries the switch as session integer `ivar56` (written with the 2x HP/ammo
+  pair), so every machine projects the same files.
 
 - **AI Jet physics caches obstacle hull radii** (T-786). The native physics
   callback repeatedly reopened nearby units' inherited ODFs, causing slow

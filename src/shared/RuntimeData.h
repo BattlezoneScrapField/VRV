@@ -137,6 +137,9 @@ inline std::string ProjectKeys(const std::string& original, const std::string& a
     auto lines=Lines(original);
     const auto at=std::find_if(lines.begin(),lines.end(),[](const std::string& line){return line.find("// VRV key bindings")==0;});
     lines.erase(at,lines.end());
+    lines.erase(std::remove_if(lines.begin(),lines.end(),[](const std::string& line){
+        return line.find("+shift F5")!=std::string::npos && line.find("view.interface")!=std::string::npos;
+    }),lines.end());
     return Bounded(Join(lines)+additions);
 }
 // Match a block without counting quoted/commented braces.
@@ -319,16 +322,27 @@ inline std::string ProjectMpiDifficultyPage(const std::string& original,bool cli
     row+="}\n";
     auto result=original;result.insert(brace+1,row);return Bounded(std::move(result));
 }
+// The concurrent extractors switch in multiplayer (ParallelScrap.h, T-791), a
+// session integer so every machine projects the same files. Not ivar124: that
+// is AI Commander (T-821). 0..127 are the host's settings (128+ are per-player
+// blocks); stock leaves 50-62 undefined, VSR reads 50, 53-55 and 60, and no
+// installed VSR pack, FE: Remastered or Stock Expansion file names ivar56.
+inline constexpr char kMpiConcurrentScrapVar[]="network.session.ivar56";
+// "Enhance AI weapons" in multiplayer (AiDispatch.h, T-739): the computers' old
+// random starting weapon upgrades, Off by default. The next free host setting
+// by the same scan; Strategy02 reads it (VRVStrat.cpp, CPU settings).
+inline constexpr char kMpiEnhanceWeaponsVar[]="network.session.ivar57";
 // hp/ammo: tens of percent (10..20), the unit DoubleStats.h reads.
 inline std::string ProjectMpiStatsRoll(const std::string& original,int hp,int ammo,
-    bool concurrentextractor=false) {
-    auto text=std::regex_replace(original,std::regex(R"vrv(Cmd\("network\.session\.ivar12[234] [0-9]+"\);\s*)vrv"),"");
+    bool concurrentextractor=false,bool enhanceaiweapons=false) {
+    // ivar124 lines are the switch as 0.4.2 wrote it before T-821; AI
+    // Commander itself stays whatever the map or lobby set.
+    auto text=std::regex_replace(original,std::regex(R"vrv(Cmd\("network\.session\.ivar(12[234]|5[67]) [0-9]+"\);\s*)vrv"),"");
     const auto at=text.find("Cmd(\"shell.multi.launch\");");
     if(at==text.npos) throw std::runtime_error("MPI NOW launch unavailable");
-    // ivar124: the concurrent extractors switch (ParallelScrap.h, T-791), a
-    // session integer beside the stat multipliers so every machine agrees.
     text.insert(at,"Cmd(\"network.session.ivar122 "+std::to_string(hp)+"\");\nCmd(\"network.session.ivar123 "+std::to_string(ammo)+"\");\n"+
-        "Cmd(\"network.session.ivar124 "+std::to_string(concurrentextractor?1:0)+"\");\n");
+        "Cmd(\""+kMpiConcurrentScrapVar+" "+std::to_string(concurrentextractor?1:0)+"\");\n"+
+        "Cmd(\""+kMpiEnhanceWeaponsVar+" "+std::to_string(enhanceaiweapons?1:0)+"\");\n");
     return Bounded(std::move(text));
 }
 inline std::string ProjectEscape(const std::string& original, bool network) {
@@ -414,7 +428,8 @@ inline std::string ProjectShellOptions(const std::string& original,bool menuValu
 // The map editor's Object tool (bzeditor_object1.cfg, the game's) with the
 // Hadean, Cerberi and VSR objects in its own lists: units after the stock
 // Vehicle list (ObjectList1), buildings after Building (ObjectList2),
-// powerups after PowerUp (ObjectList4). The items are vrv_editor_objects.txt
+// powerups after PowerUp (ObjectList4), the player's generated pools after
+// Resources (ObjectList5, T-837). The items are vrv_editor_objects.txt
 // (tools/New-EditorObjects.ps1), one "<list>|<odf>|<label>" per line. Every
 // VRV line ends in "// VRV", so text VRV wrote before is dropped first.
 inline std::string ProjectEditorObjects(const std::string& original, const std::string& items) {
@@ -431,7 +446,7 @@ inline std::string ProjectEditorObjects(const std::string& original, const std::
         const auto first=trimmed.find('|'), second=first==trimmed.npos?trimmed.npos:trimmed.find('|',first+1);
         if(second==trimmed.npos) throw std::runtime_error("invalid editor object line");
         const auto list=trimmed.substr(0,first), odf=trimmed.substr(first+1,second-first-1), label=trimmed.substr(second+1);
-        if(list!="1" && list!="2" && list!="4") throw std::runtime_error("invalid editor object list");
+        if(list!="1" && list!="2" && list!="4" && list!="5") throw std::runtime_error("invalid editor object list");
         if(!SafeName(odf+".odf",".odf") || odf.size()>31 || label.empty() || label.size()>48 ||
            std::any_of(label.begin(),label.end(),[](char c){return c<0x20 || c>0x7E || c=='"' || c=='\\';}))
             throw std::runtime_error("invalid editor object");

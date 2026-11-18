@@ -4,6 +4,8 @@
 #include "EngineMessages.h"
 #include "EngineJet.h"
 #include "EngineWreck.h"
+#include "EngineChunkBounce.h"
+#include "ChunkBounceProfile.h"
 #include "EngineWorldMotion.h"
 #include "EngineGroupCapacity.h"
 #include "EngineCommandInput.h"
@@ -26,11 +28,15 @@
 #include "CombatEvents.h"
 #include "PilotFallingPhysics.h"
 #include "EnginePilotSteer.h"
+#include "EnginePilotRetreat.h"
 #include "EngineLaserRocket.h"
 #include "EngineThirdPerson.h"
 #include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
+#include "EngineMapHeading.h"
 #include "CamPodWatchHost.h"
+#include "EditorCameraPodsHost.h"
+#include "VideoEditingHost.h"
 #include "MdmDetonator.h"
 #include "DoubleStats.h"
 #include <cmath>
@@ -149,6 +155,21 @@ void PrepareClassicWreckCrash()
 	VrvLog("Native wreck crash ownership: %s",active?
 		"active":"unavailable (engine version/signature or patch conflict)");
 }
+// Shipbits bounce on the ground before their end (T-858). Local tuning
+// (T-859, Ctrl+. > Bulletholes) and counts refresh at each start/load.
+// Network games keep the stateless fixed defaults in every world: per-player
+// restitution or counts would make the lockstep machines drift apart.
+void PrepareChunkBounce()
+{
+	const vrv::physics::Settings settings=IsNetworkOn()?vrv::physics::Settings{}:vrv::physics::ReadProfile();
+	const bool active=vrv::physics::nativeChunkBounce.StartMission(GetModuleHandleW(nullptr),vrv::physics::BounceChunk,settings);
+	if(active && settings.bounces>0)
+		VrvLog("Native chunk bounce: active, %d%% of the hit speed, at most %d bounces",static_cast<int>(settings.restitution*100.0f+0.5f),settings.bounces);
+	else if(active)
+		VrvLog("Native chunk bounce: active, %d%% of the hit speed, until it falls under the minimum%s",
+			static_cast<int>(settings.restitution*100.0f+0.5f),IsNetworkOn()?" (networked: the fixed bounce)":"");
+	else VrvLog("Native chunk bounce: unavailable (engine version/signature or patch conflict)");
+}
 void NativeWorldMotion()
 {
 	if(!IsNetworkOn()) {
@@ -228,6 +249,7 @@ void PrepareNativeCommandMarker()
 {
 	VrvLog("Native command marker: %s",vrv::marker::nativeMarker.Install(GetModuleHandleW(nullptr),CommandMarkerHeight,CommandMarkerCamera)?
 		"active (pixel F-slot number)":"unavailable (original terrain marker preserved)");
+	vrv::video::Install();
 	VrvLog("Third person views: %s",vrv::thirdperson::Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
 	VrvLog("Combat visuals: %s",vrv::combatvisuals::Install(GetModuleHandleW(nullptr))?"native drawing and impact observer active":"unavailable (engine signature or patch conflict)");
 }
@@ -632,6 +654,7 @@ void DLLAPI InitialSetup(void)
 	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
+	PrepareChunkBounce();
 	PrepareNativeWorldMotion();
 	PrepareNativeGroupCapacity();
 	PrepareNativeBuildQueue();
@@ -656,6 +679,25 @@ bool DLLAPI Save(bool misnSave)
 {
 	if (Mission == NULL)
 		return true;
+	// A Camera Pod is created by this DLL at runtime and is not part of the
+	// mission, so a save that stored it as the player's craft came back as
+	// "SObject Object lost" and the loaded mission died a second later.
+	// Save from the craft the pod was entered from, then give the pod back.
+	const Handle pod = GetPlayerHandle();
+	const Handle craft = vrv::video::CameraPodReturnCraft();
+	if (craft && craft != pod && vrv::editorpods::Valid(pod)) {
+		if (!IsAround(craft)) {
+			AddToMessagesBox("Camera Pod: the craft this pod was entered from is gone; the save was cancelled.");
+			VrvLog("Save refused: the Camera Pod has no live craft to save from");
+			return false;
+		}
+		const int team = GetTeamNum(craft);
+		SetAsUser(craft, team);
+		const bool saved = Mission->Save(misnSave);
+		if (IsAround(pod)) SetAsUser(pod, team);
+		VrvLog("Save: stored the craft the Camera Pod was entered from, not the runtime pod");
+		return saved;
+	}
 	return Mission->Save(misnSave);
 }
 
@@ -676,6 +718,7 @@ bool DLLAPI Load(bool misnSave)
 	const ULONGLONG entered=missionStart.Enter("engine");
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
+	PrepareChunkBounce();
 	PrepareNativeWorldMotion();
 	PrepareNativeGroupCapacity();
 	PrepareNativeBuildQueue();
@@ -717,6 +760,7 @@ void DLLAPI AddObject(Handle h)
 {
 	const ULONGLONG entered=GetTickCount64();
 	vrv::objects::Lifecycle("add",h);
+	vrv::editorpods::Add(h);
 	vrv::doublestats::Apply(h);
 	NoteClassicWreckAdded(h);
 	vrv::mdm::Add(h);
@@ -817,6 +861,7 @@ void DLLAPI Update(void)
 	vrv::objects::Flush();
 	UpdateHopAim();
 	vrv::campod::Tick();
+	vrv::editorpods::Tick();
 	vrv::mdm::Update();
 }
 
@@ -825,8 +870,11 @@ void DLLAPI PostRun(void)
 	missionStart.End();
 	vrv::doublestats::Reset();
 	vrv::campod::Reset();
+	vrv::video::End();
+	vrv::editorpods::pending.Clear();
 	vrv::mdm::Reset();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
+	if(!vrv::mapheading::stick.Remove()) VrvLog("Map radar stick: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
@@ -852,8 +900,10 @@ void DLLAPI PostRun(void)
 	if(!vrv::physics::nativeWorldMotion.Remove()) VrvLog("Native world motion: restore unavailable");
 	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
 	if(!vrv::pilotsteer::adapter.Remove()) VrvLog("Pilot flick input: restore unavailable");
+	if(!vrv::pilotinput::adapter.Remove()) VrvLog("Pilot retreat input: restore unavailable");
 	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
+	if(!vrv::physics::nativeChunkBounce.Remove()) VrvLog("Native chunk bounce: restore unavailable");
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
 	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable");
 	if(!bettyTriggerFilter.Remove()) VrvLog("Betty trigger filter: restore unavailable");

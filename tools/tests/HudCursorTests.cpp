@@ -22,7 +22,8 @@ static bool rawRegistered=true;
 static RAWINPUTDEVICE rawMouse={1,2,RIDEV_INPUTSINK,reinterpret_cast<HWND>(1)};
 struct Fill { int l,t,r,b; unsigned colour,flags; };
 static std::vector<Fill> fills;
-static unsigned fakeFlags=0x801;
+static std::vector<unsigned char> fakeImage(menukeys::kRVA_ROOT+4096);
+static unsigned &fakeFlags=*reinterpret_cast<unsigned *>(fakeImage.data()+menukeys::kRVA_UI_FLAGS);
 static HWND Foreground(){return focused?fixtureGame:reinterpret_cast<HWND>(99);}
 static BOOL Client(HWND,RECT*r){*r={0,0,800,600};return rectOk;}
 static BOOL Screen(HWND,POINT*p){p->x+=10;p->y+=20;return TRUE;}
@@ -99,7 +100,7 @@ static void Arrow(){
     Check(std::fabs(pixels-area)<area*0.1,"the pixels cover the outline's area");
 
     // At the cursor, in client pixels, with the UI's scale off.
-    fakeFlags=0x801;g_Image=reinterpret_cast<unsigned char*>(&fakeFlags)-menukeys::kRVA_UI_FLAGS;
+    fakeFlags=0x801;g_Image=fakeImage.data();
     auto &s=Shared();s.game=fixtureGame;pointer={110,120};fills.clear();
     GuardedArrow();
     Check(fills.size()==static_cast<size_t>(g_RunCount),"every run is drawn, each frame");
@@ -128,6 +129,26 @@ static void Arrow(){
 int main(){
     Arrow();
     auto&s=Shared();s.game=fixtureGame;s.thread=123;pointer={110,120};
+    g_Image=fakeImage.data();s.leftHeld=true;s.clicks.push_back({1,2,800,600});
+    MouseOff(s);
+    int &nativeCursor=*reinterpret_cast<int *>(g_Image+menukeys::kRVA_CURSOR_COUNT);
+    nativeCursor=1;fills.clear();GuardedArrow();
+    Check(rawRegistered && !s.leftHeld && s.clicks.empty() && fills.empty(),"native Exit dialog releases raw input, held drag, queued clicks and extra arrow while paused");
+    Check(Event(WM_MOUSEMOVE)==77 && Event(WM_LBUTTONDOWN)==77 && Event(WM_LBUTTONUP)==77,"native dialog receives motion, Cancel press and release");
+    int nx=0,ny=0,nw=0,nh=0;
+    Check(!TakeClick(nx,ny,nw,nh) && !HeldPointer(nx,ny,nw,nh),"native clicks cannot edit the settings below the modal");
+    nativeCursor=0;GuardedArrow();
+    Check(!rawRegistered && !s.leftHeld,"Cancel resumes panel input without reviving a held drag");
+    unsigned generation=7;unsigned char modal[menukeys::kOFF_FLAGS+4]={};
+    auto *ref=g_Image+menukeys::kRVA_MODAL;
+    *reinterpret_cast<unsigned *>(ref)=generation;
+    *reinterpret_cast<const unsigned **>(ref+4)=&generation;
+    *reinterpret_cast<void **>(ref+8)=modal;
+    *reinterpret_cast<int *>(modal+menukeys::kOFF_FLAGS)=menukeys::kFLAG_ON;
+    GuardedArrow();Check(rawRegistered,"an active native modal releases the pointer even before its cursor count rises");
+    ++generation;GuardedArrow();Check(!rawRegistered,"a stale modal weak reference cannot retain input ownership");
+    *reinterpret_cast<const unsigned **>(ref+4)=nullptr;
+    MouseBack(s);s.thread=123;g_Image=nullptr;registrations=0;fills.clear();
     for(int i=0;i<1000;++i)Check(Event(WM_MOUSEMOVE)==1,"foreground stationary move is consumed");
     Check(warps==0,"stationary mouse events do not warp the cursor");
     for(int i=0;i<1000;++i){

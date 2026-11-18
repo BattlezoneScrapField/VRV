@@ -14,6 +14,9 @@ try {
         [Text.RegularExpressions.MatchEvaluator]{param($m) ' ' * $m.Length})
     $body=([regex]::Matches($source,'(?m)^constexpr DWORD kRva\w+\s*=\s*0x[0-9a-f]+;[^\r\n]*') | ForEach-Object Value) -join [Environment]::NewLine
     $signatures=@('float QueryPref(', 'Settings ReadLiveSettings(', 'ContextSnapshot CaptureContext(')
+    # T-937: the stock Satellite Nav Name box is a focused native ICEdit.
+    # Older subjects have no such probe and their CaptureContext never calls it.
+    if($source.Contains('bool FocusedEdit(')){$signatures=@('bool FocusedEdit(')+$signatures}
     if($InputHost){$signatures=@('struct OverlayUnitPath {','struct RuntimeHostState {','RuntimeHostState &Host(')+$signatures+@(
         'std::uint32_t SamplePhysicalKeys(', 'void PushOrderRequest(', 'std::vector<Handle> AllObjects(',
         'int ReadSelectedUnits(', 'bool CursorOver3DWorld(', 'struct CursorHitCache {', 'CursorHitCache &LastCursorHit(',

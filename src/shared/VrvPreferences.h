@@ -28,7 +28,7 @@ namespace VrvPreferences
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
 	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73,
-	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, COUNT = 81 };
+	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, POCKET_KEY = 81, COUNT = 82 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -135,7 +135,11 @@ static const Option options[COUNT] = {
 	// T-704: seconds the AutoBuild cap waits with the scrap full before it
 	// spends it; 0 builds at once, as before.
 	{ "vrv.orders.builddelay", 0, 60, 0 },
-	{ "vrv.jet.ai", 0, 1, 1 }
+	{ "vrv.jet.ai", 0, 1, 1 },
+	// T-917: the pocket service charge's key (PocketService.h), a Windows key
+	// code the player binds on VRV's Hotkeys page (UnitOrders::PocketKey), Q
+	// by default and 0 none. Personal: every player's own key.
+	{ "vrv.pocket.key", 0, 255, 81 } // VK_Q, 0 none
 };
 // Presentation only: retain the two legacy flags in profiles, saves and MPI.
 // The UI exposes one choice: Off=0, Far first=1, Near first=2. Its last
@@ -257,6 +261,8 @@ static const char kMENU_SHOWN[] = "vrv.menu.shown";
 // The jet keys' names on VRV's pages: string variables of VRV's own
 // (vrv_heal_vars.cfg makes them).
 static const char *const kJET_KEY_NAMES[2] = { "vrv.jet.name1", "vrv.jet.name2" };
+// T-917: the pocket service charge's key name on VRV's Hotkeys page.
+static const char kPOCKET_KEY_NAME[] = "vrv.pocket.name";
 // A key's name in ASCII, without spaces or quotes (the main menu's values
 // file sets it with Cmd, in single quotes): VRV's own for letters, digits, the mouse and the keys Windows
 // names by the keyboard layout's language, else Windows' name when it is
@@ -328,6 +334,11 @@ inline bool StoreMenu(const int *values)
 		// Quoted as the game's own cfgs quote text in Cmd: bare, "-" (no key)
 		// read as a number ("Error : (col 15) Numeric value required").
 		ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kJET_KEY_NAMES[k], name) >= 0) && ok;
+	}
+	{
+		char name[48];
+		KeyName(Valid(POCKET_KEY, values[POCKET_KEY]) ? values[POCKET_KEY] : options[POCKET_KEY].initial, name, sizeof(name));
+		ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kPOCKET_KEY_NAME, name) >= 0) && ok;
 	}
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;

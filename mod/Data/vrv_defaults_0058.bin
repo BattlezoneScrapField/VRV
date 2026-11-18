@@ -1,507 +1,237 @@
-
-
-Exec("bzshell_single_archive.cfg");
-Exec("bzshell_single_briefing.cfg");
-
-CreateControl("ShellSingle", "STATIC")
-{
-	Geometry("PARENTWIDTH", "PARENTHEIGHT");
-
-	Style("TRANSPARENT");
-
-	CreateControl("SinglePanel", "WINDOW")
-	{
-		Geom("PARENTWIDTH", "PARENTHEIGHT");
-		Style("TRANSPARENT", "INERT");
-		
-
-		CreateControl("Main", "BUTTON")
-		{
-			ColorGroup("MAGENTA");
-			Position(20, 20);
-			Size(130, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Style("ROLLOVER", "RADIO", "OUTLINE");
-			Text("Main");
-			Font("MEDIUM");
-			Cursor("Highlight");
-			NotifyParent("Button::Select", "Back");
-			UseVar("shell.page");
-			Value(-1);
-		}
-
-
-		CreateControl("Archive", "BUTTON")
-		{
-			Geom("RIGHT");
-			Align("<Main");
-			ColorGroup("MAGENTA");
-			Position(30, 0);
-			Size(130, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Style("ROLLOVER", "RADIO", "OUTLINE");
-			Text("Archive");
-			Font("MEDIUM");
-			Cursor("Highlight");
-			NotifyParent("Button::Select", "Archive");
-			UseVar("shell.page");
-			Value(2);
-		}
-
-		CreateControl("Briefing", "BUTTON")
-		{
-			Geom("RIGHT");
-			Align("<Archive");
-			ColorGroup("MAGENTA");
-			Position(30, 0);
-			Size(130, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Style("ROLLOVER", "RADIO", "OUTLINE");
-			Text("Full Brief");
-			Font("MEDIUM");
-			Cursor("Highlight");
-			NotifyParent("Button::Select", "Briefing");
-			UseVar("shell.page");
-			Value(3);
-		}
-		
-
-		CreateControl("Launch", "BUTTON")
-		{
-			Geom("RIGHT");
-			ColorGroup("MAGENTA");
-			Position(-20, 20);
-			Size(130, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Style("ROLLOVER", "RADIO", "OUTLINE");
-			Text("Launch");
-			Font("MEDIUM");
-			Cursor("Highlight");
-			NotifyParent("Button::Select", "Launch");
-			UseVar("shell.page");
-			Value(4);
-		}
-
-		OnEvent("Back")
-		{
-			cmd("shell.stopSound mire22_3.wav");
-			FadeOut("|ShellSingle");
-			FadeOut("|Data");
-			FadeOut("|Technology");
-			FadeIn("|ShellMain");
-		}
-
-
-		OnEvent("Launch")
-		{
-			cmd("shell.stopSound mire22_3.wav");
-			Cmd("shell.single.launch");
-		}
-
-		OnEvent("Archive")
-		{
-			Cmd("shell.single.archenter");
-			FadeOut("|ShellSingle");
-			FadeOut("|Data");
-			FadeOut("|Technology");
-			FadeIn("|SingleArchive");
-		}
-
-		OnEvent("Briefing")
-		{
-			FadeOut("|ShellSingle");
-			FadeOut("|Data");
-			FadeOut("|Technology");
-			FadeIn("|SingleBriefing");
-		}
-
-		OnEvent("Options")
-		{
-			FadeOut("|ShellSingle");
-			FadeOut("|Technology");
-			FadeOut("|Data");
-			FadeIn("|EscapePanel");
-		}
-
-		OnEvent("Control::ActivateSelf")
-		{
-			cmd("shell.background singlep_main.tga BackStarField.tga");
-			Cmd("shell.page 5");
-			Activate("|Data");
-			cmd("shell.backgroundSound mire22_3.wav");
-		}
-		
-		OnEvent("Control::DeactivateSelf")
-		{
-			cmd("shell.single.stopMail");
-		}
-
-	
-	}
-
-
-
-
-	CreateControl("Mission", "STATIC")
-	{
-		ColorGroup("BRIGHTMAGENTA");
-		Position(50, 68);
-		Size(356, 206);
-		BorderSize(10);
-		BevelSize(5);
-		Style("OUTLINE");
-		Title("Mission");
-
-		CreateControl("Title", "STATIC")
-		{
-			Position(0, 0);
-			Size(340, 10);
-			Style("TRANSPARENT");
-			UseVar("shell.single.title");
-			Font("MEDIUM");
-			JustifyText("LEFT");
-		}
-
- 		CreateControl("List", "LISTBOX")
- 		{
- 			Position(0, 15);
- 			Size(340, 110);
-			CellSize(340, 11);
-			Style("NOSELECTION", "TRANSPARENT");
- 			Font("SMALL");
-			ItemConfig()
-			{
-				Style("TRANSPARENT");
-			}
- 		}			
-	}
-
-	CreateControl("Messages", "STATIC")
-	{
-		Geometry("LEFT", "BOTTOM");
-		Style("TRANSPARENT", "INERT");
-		Position(50, -40);
-		Size(350, 130);
-		BorderSize(10);
-		BevelSize(5);
-		//TabSize(180, 10);
-		//Style("OUTLINE");
-		Title("Messages");
-		//TitleFont("SMALL");
-
-
-		CreateControl("Title", "STATIC")
-		{
-			Position(5, 0);
-			Size(320, 0);
-			Style("TRANSPARENT");
-			UseVar("shell.single.mailname");
-			Font("MEDIUM");
-			JustifyText("LEFT");
-		}
-
- 		CreateControl("List", "LISTBOX")
- 		{
- 			Position(5, 15);
- 			Size(320, 99);
-			CellSize(320, 11);
-			Style("NOSELECTION", "TRANSPARENT");
- 			Font("SMALL");
-			ItemConfig()
-			{
-				Style("TRANSPARENT");
-			}
- 		}			
-
-		// Appears to be un-used in original game, perhaps it was originally intended to be a portrait of the speaker? Positioned in a sensible place just in case. -GBD
-		CreateControl("View", "VIEWER")
-		{
-			Position(200, 0);
-			Size(130, 110);
-			Style("TRANSPARENT");
-
-			SetAmbientColor(1.0, 1.0, 1.0);
-			SetDiffuseColor(1.0, 1.0, 1.0);
-			SetDiffuseDir(2.0, -5.0, 1.0);
-			SetModelDistance(50.0);
-			SetModelInclination(-30.0);
-			SetModelRotation(60.0);
-		}
-	}
-
-	CreateControl("Previous", "BUTTON")
-	{
-		Geometry("LEFT", "BOTTOM");
-		Style("ROLLOVER", "OUTLINE");
-		ColorGroup("MAGENTA");
-		Position(60, -40);
-		Size(100, 10);
-		BorderSize(3);
-		BevelSize(2);
-		Text("Prev");
- 		Font("SMALL");
-		NotifyParent("Button::Press", "Previous");
-	}
-
-	CreateControl("Replay", "BUTTON")
-	{
-		Geometry("RIGHT", "VINTERNAL");
-		Align("<Previous");
-		Style("ROLLOVER", "OUTLINE");
-		ColorGroup("MAGENTA");
-		Position(15, 0);
-		Size(100, 10);
-		BorderSize(3);
-		BevelSize(2);
-		Text("Replay");
- 		Font("SMALL");
-		NotifyParent("Button::Press", "Replay");
-	}
-
-	CreateControl("Next", "BUTTON")
-	{
-		Geometry("RIGHT", "VINTERNAL");
-		Align("<Replay");
-		Style("ROLLOVER", "OUTLINE");
-		ColorGroup("MAGENTA");
-		Position(15, 0);
-		Size(100, 10);
-		BorderSize(3);
-		BevelSize(2);
-		Text("Next");
- 		Font("SMALL");
-		NotifyParent("Button::Press", "Next");
-	}
-
-
-	OnEvent("Next")
-	{
-		cmd("shell.single.next");
-	}
-
-	OnEvent("Replay")
-	{
-		cmd("shell.single.same");
-	}
-
-	OnEvent("Previous")
-	{
-		cmd("shell.single.previous");
-	}
-}
-
-	CreateControl("Data", "WINDOW")
-	{
-		Geom("PARENTWIDTH", "PARENTHEIGHT");
-		Style("TRANSPARENT", "INERT");
-
-		//
-		// create the planet display
-		//
-		CreateControl("Planet", "WINDOW")
-		{
-			ColorGroup("BRIGHTMAGENTA");
-			Geometry("RIGHT", "TOP");
-	 		Position(-50, 311);
-			Size(363, 129);
-			BorderSize(10);
-			BevelSize(5);
-			//TabSize(180, 10);
-			Style("OUTLINE", "INERT");
-			Title("Planet Data");
-			//TitleFont("SMALL");
-
-			CreateControl("Title", "STATIC")
-			{
-				Position(0, 0);
-				Size(300, 10);
-				Style("TRANSPARENT");
-				UseVar("shell.single.planetname");
-				Font("MEDIUM");
-				JustifyText("LEFT");
-			}
-
-			CreateControl("List", "LISTBOX")
-			{
-				Position(0, 15);
-				Size(340, 176);
-				CellSize(340, 11);
-				Style("NOSELECTION", "TRANSPARENT");
-				Font("SMALL");
-				ItemConfig()
-				{
-					Style("TRANSPARENT");
-				}
-			}
-
-			//
-			// create the tech update button
-			//
-			CreateControl("Technology", "BUTTON")
-			{
-				Geometry("RIGHT", "TOP");
-				ColorGroup("MAGENTA");
-				Position(0, 0);
-				Size(120, 10);
-				BorderSize(3);
-				BevelSize(2);
-				Style("ROLLOVER", "OUTLINE");
-				Text("Tech. Info.");
-				Font("SMALL");
-				Cursor("Highlight");
-				NotifyParent("Button::Press", "Tech");
-			}
-
-			OnEvent("Tech")
-			{
-				FadeOut("|Data");
-				FadeIn("|Technology");
-				cmd("shell.single.activateTech");
-			}
-		}
-		
-		CreateControl("View", "VIEWER")
-		{
-			Geometry("RIGHT", "TOP");
-	 		Position(-50, 60);
-			Size(350, 220);
-			Style("TRANSPARENT");
-
-			SetAmbientColor(0.30, 0.30, 0.30);
-			SetDiffuseColor(0.65, 0.65, 0.65);
-			SetDiffuseDir(2.0, -5.0, 1.0);
-			SetModelDistance(150.0);
-			SetModelInclination(-30.0);
-			SetModelRotation(-40.0);
-		}
-	}
-
-CreateControl("Technology", "WINDOW")
-	{
-		Geom("PARENTWIDTH", "PARENTHEIGHT");
-		Style("TRANSPARENT", "INERT");
-
-		CreateControl("Research", "WINDOW")
-		{
-			ColorGroup("BRIGHTMAGENTA");
-			Geometry("RIGHT", "TOP");
-	 		Position(-50, 311);
-			Size(363, 129);
-			BorderSize(10);
-			BevelSize(5);
-			//TabSize(110, 10);
-			Style("OUTLINE", "INERT");
-			Title("Technology");
-			//TitleFont("SMALL");
-
-			CreateControl("Title", "STATIC")
-			{
-				Geometry("RIGHT", "TOP");
-				Position(0, 0);
-				Size(280, 10);
-				Style("TRANSPARENT");
-				UseVar("shell.single.techname");
-				Font("MEDIUM");
-				JustifyText("RIGHT");
-			}
-
-			CreateControl("List", "LISTBOX")
-			{
-				Position(20, 15);
-				Size(340, 180);
-				CellSize(340, 10);
-				Style("NOSELECTION", "TRANSPARENT");
-				Font("SMALL");
-				ItemConfig()
-				{
-					Style("TRANSPARENT");
-				}
-			}
-
-			//
-			// create the Data update button
-			//
-			CreateControl("Data", "BUTTON")
-			{
-				Geometry("LEFT", "TOP");
-				ColorGroup("MAGENTA");
-				Position(0, 0);
-				Size(120, 10);
-				BorderSize(3);
-				BevelSize(2);
-				Style("ROLLOVER", "OUTLINE");
-				Text("Planet Data");
-				Font("SMALL");
-				Cursor("Highlight");
-				NotifyParent("Button::Press", "Data");
-			}
-			
-			
-			OnEvent("Data")
-			{
-				FadeOut("|Technology");
-				FadeIn("|Data");
-			}
-		}
-
-		CreateControl("View", "VIEWER")
-		{
-			Geometry("RIGHT", "TOP");
-	 		Position(-50, 60);
-			Size(350, 220);
-			Style("TRANSPARENT");
-
-			SetAmbientColor(1.0, 1.0, 1.0);
-			SetDiffuseColor(1.0, 1.0, 1.0);
-			SetDiffuseDir(2.0, -5.0, 1.0);
-			SetModelDistance(50.0);
-			SetModelInclination(-30.0);
-			SetModelRotation(60.0);
-		}
-
-		CreateControl("Previous", "BUTTON")
-		{
-			Geometry("RIGHT", "BOTTOM");
-			Style("ROLLOVER", "OUTLINE");
-			ColorGroup("MAGENTA");
-			Position(-293, -40);
-			Size(120, 10);
-			BorderSize(3);
-			BevelSize(2);
-			Text("Prev");
-	 		Font("SMALL");
-			NotifyParent("Button::Press", "Previous");
-		}
-
-		CreateControl("Next", "BUTTON")
-		{
-			Geometry("RIGHT", "BOTTOM");
-			Style("ROLLOVER", "OUTLINE");
-			ColorGroup("MAGENTA");
-			Position(-50, -40);
-			Size(120, 10);
-			BorderSize(3);
-			BevelSize(2);
-			Text("Next");
-	 		Font("SMALL");
-			NotifyParent("Button::Press", "Next");
-		}
-
-		OnEvent("Next")
-		{
-			cmd("shell.single.nextTech");
-		}
-
-		OnEvent("Previous")
-		{
-			cmd("shell.single.previousTech");
-		}
-
-	}
-
-
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           
+// VRV writes this file: the presets of this profile (tools/New-MainMenu.ps1 pages).
+Cmd("vrv.play.default 1");
+Cmd("vrv.play.lastmap 'vsrbighilo.bzn'");
+Cmd("vrv.play.lastseed '00J1-9CRW'");
+Cmd("vrv.play.1.name 'Random'");
+Cmd("vrv.play.1.seed ''");
+Cmd("vrv.play.1.map 0");
+Cmd("vrv.play.1.myrace 1");
+Cmd("vrv.play.1.cpurace 2");
+Cmd("vrv.play.1.difficulty 3");
+Cmd("vrv.play.1.cpuforce 0");
+Cmd("vrv.play.1.myforce 0");
+Cmd("vrv.play.1.cpuscrap 0");
+Cmd("vrv.play.1.bases 1");
+Cmd("vrv.play.1.aip 1");
+Cmd("vrv.play.1.cpus 0");
+Cmd("vrv.play.1.allies 0");
+Cmd("vrv.play.1.aces 0");
+Cmd("vrv.play.1.sniper 0");
+Cmd("vrv.play.1.respawn 0");
+Cmd("vrv.play.1.bonus 0");
+Cmd("vrv.play.1.commander 0");
+Cmd("vrv.play.1.doublehp 10");
+Cmd("vrv.play.1.doubleammo 10");
+Cmd("vrv.play.1.concurrentextractor 1");
+Cmd("vrv.play.1.enhanceaiweapons 0");
+Cmd("vrv.play.2.name 'Vacuum Map Pack'");
+Cmd("vrv.play.2.seed ''");
+Cmd("vrv.play.2.map 3");
+Cmd("vrv.play.2.myrace 1");
+Cmd("vrv.play.2.cpurace 1");
+Cmd("vrv.play.2.difficulty 2");
+Cmd("vrv.play.2.cpuforce 1");
+Cmd("vrv.play.2.myforce 1");
+Cmd("vrv.play.2.cpuscrap 2");
+Cmd("vrv.play.2.bases 1");
+Cmd("vrv.play.2.aip 1");
+Cmd("vrv.play.2.cpus 0");
+Cmd("vrv.play.2.allies 0");
+Cmd("vrv.play.2.aces 3");
+Cmd("vrv.play.2.sniper 2");
+Cmd("vrv.play.2.respawn 1");
+Cmd("vrv.play.2.bonus 1");
+Cmd("vrv.play.2.commander 0");
+Cmd("vrv.play.2.doublehp 10");
+Cmd("vrv.play.2.doubleammo 10");
+Cmd("vrv.play.2.concurrentextractor 0");
+Cmd("vrv.play.2.enhanceaiweapons 0");
+Cmd("vrv.play.3.name 'Classic Duel'");
+Cmd("vrv.play.3.seed ''");
+Cmd("vrv.play.3.map 1");
+Cmd("vrv.play.3.myrace 1");
+Cmd("vrv.play.3.cpurace 2");
+Cmd("vrv.play.3.difficulty 2");
+Cmd("vrv.play.3.cpuforce 2");
+Cmd("vrv.play.3.myforce 2");
+Cmd("vrv.play.3.cpuscrap 4");
+Cmd("vrv.play.3.bases 1");
+Cmd("vrv.play.3.aip 1");
+Cmd("vrv.play.3.cpus 0");
+Cmd("vrv.play.3.allies 0");
+Cmd("vrv.play.3.aces 1");
+Cmd("vrv.play.3.sniper 1");
+Cmd("vrv.play.3.respawn 2");
+Cmd("vrv.play.3.bonus 1");
+Cmd("vrv.play.3.commander 1");
+Cmd("vrv.play.3.doublehp 10");
+Cmd("vrv.play.3.doubleammo 10");
+Cmd("vrv.play.3.concurrentextractor 0");
+Cmd("vrv.play.3.enhanceaiweapons 0");
+Cmd("vrv.play.4.name 'FFA Brawl'");
+Cmd("vrv.play.4.seed ''");
+Cmd("vrv.play.4.map 2");
+Cmd("vrv.play.4.myrace 0");
+Cmd("vrv.play.4.cpurace 0");
+Cmd("vrv.play.4.difficulty 0");
+Cmd("vrv.play.4.cpuforce 0");
+Cmd("vrv.play.4.myforce 0");
+Cmd("vrv.play.4.cpuscrap 0");
+Cmd("vrv.play.4.bases 1");
+Cmd("vrv.play.4.aip 0");
+Cmd("vrv.play.4.cpus 3");
+Cmd("vrv.play.4.allies 1");
+Cmd("vrv.play.4.aces 0");
+Cmd("vrv.play.4.sniper 0");
+Cmd("vrv.play.4.respawn 0");
+Cmd("vrv.play.4.bonus 0");
+Cmd("vrv.play.4.commander 0");
+Cmd("vrv.play.4.doublehp 10");
+Cmd("vrv.play.4.doubleammo 10");
+Cmd("vrv.play.4.concurrentextractor 0");
+Cmd("vrv.play.4.enhanceaiweapons 0");
+Cmd("vrv.play.5.name 'Hard Siege'");
+Cmd("vrv.play.5.seed ''");
+Cmd("vrv.play.5.map 1");
+Cmd("vrv.play.5.myrace 0");
+Cmd("vrv.play.5.cpurace 0");
+Cmd("vrv.play.5.difficulty 3");
+Cmd("vrv.play.5.cpuforce 3");
+Cmd("vrv.play.5.myforce 1");
+Cmd("vrv.play.5.cpuscrap 5");
+Cmd("vrv.play.5.bases 1");
+Cmd("vrv.play.5.aip 2");
+Cmd("vrv.play.5.cpus 0");
+Cmd("vrv.play.5.allies 0");
+Cmd("vrv.play.5.aces 4");
+Cmd("vrv.play.5.sniper 0");
+Cmd("vrv.play.5.respawn 0");
+Cmd("vrv.play.5.bonus 0");
+Cmd("vrv.play.5.commander 2");
+Cmd("vrv.play.5.doublehp 10");
+Cmd("vrv.play.5.doubleammo 10");
+Cmd("vrv.play.5.concurrentextractor 0");
+Cmd("vrv.play.5.enhanceaiweapons 0");
+Cmd("vrv.play.6.name 'Learn the Ropes'");
+Cmd("vrv.play.6.seed ''");
+Cmd("vrv.play.6.map 1");
+Cmd("vrv.play.6.myrace 1");
+Cmd("vrv.play.6.cpurace 0");
+Cmd("vrv.play.6.difficulty 1");
+Cmd("vrv.play.6.cpuforce 1");
+Cmd("vrv.play.6.myforce 3");
+Cmd("vrv.play.6.cpuscrap 2");
+Cmd("vrv.play.6.bases 1");
+Cmd("vrv.play.6.aip 1");
+Cmd("vrv.play.6.cpus 0");
+Cmd("vrv.play.6.allies 0");
+Cmd("vrv.play.6.aces 2");
+Cmd("vrv.play.6.sniper 1");
+Cmd("vrv.play.6.respawn 2");
+Cmd("vrv.play.6.bonus 3");
+Cmd("vrv.play.6.commander 1");
+Cmd("vrv.play.6.doublehp 10");
+Cmd("vrv.play.6.doubleammo 10");
+Cmd("vrv.play.6.concurrentextractor 0");
+Cmd("vrv.play.6.enhanceaiweapons 0");
+Cmd("vrv.play.7.name 'Total Chaos'");
+Cmd("vrv.play.7.seed ''");
+Cmd("vrv.play.7.map 0");
+Cmd("vrv.play.7.myrace 5");
+Cmd("vrv.play.7.cpurace 0");
+Cmd("vrv.play.7.difficulty 0");
+Cmd("vrv.play.7.cpuforce 0");
+Cmd("vrv.play.7.myforce 0");
+Cmd("vrv.play.7.cpuscrap 0");
+Cmd("vrv.play.7.bases 0");
+Cmd("vrv.play.7.aip 0");
+Cmd("vrv.play.7.cpus 0");
+Cmd("vrv.play.7.allies 0");
+Cmd("vrv.play.7.aces 0");
+Cmd("vrv.play.7.sniper 0");
+Cmd("vrv.play.7.respawn 0");
+Cmd("vrv.play.7.bonus 0");
+Cmd("vrv.play.7.commander 0");
+Cmd("vrv.play.7.doublehp 10");
+Cmd("vrv.play.7.doubleammo 10");
+Cmd("vrv.play.7.concurrentextractor 0");
+Cmd("vrv.play.7.enhanceaiweapons 0");
+Cmd("vrv.play.8.name 'Slot 8 (Random)'");
+Cmd("vrv.play.8.seed ''");
+Cmd("vrv.play.8.map 0");
+Cmd("vrv.play.8.myrace 0");
+Cmd("vrv.play.8.cpurace 0");
+Cmd("vrv.play.8.difficulty 0");
+Cmd("vrv.play.8.cpuforce 0");
+Cmd("vrv.play.8.myforce 0");
+Cmd("vrv.play.8.cpuscrap 0");
+Cmd("vrv.play.8.bases 1");
+Cmd("vrv.play.8.aip 0");
+Cmd("vrv.play.8.cpus 0");
+Cmd("vrv.play.8.allies 0");
+Cmd("vrv.play.8.aces 0");
+Cmd("vrv.play.8.sniper 0");
+Cmd("vrv.play.8.respawn 0");
+Cmd("vrv.play.8.bonus 0");
+Cmd("vrv.play.8.commander 0");
+Cmd("vrv.play.8.doublehp 10");
+Cmd("vrv.play.8.doubleammo 10");
+Cmd("vrv.play.8.concurrentextractor 0");
+Cmd("vrv.play.8.enhanceaiweapons 0");
+Cmd("vrv.play.9.name 'Slot 9 (Random)'");
+Cmd("vrv.play.9.seed ''");
+Cmd("vrv.play.9.map 0");
+Cmd("vrv.play.9.myrace 0");
+Cmd("vrv.play.9.cpurace 0");
+Cmd("vrv.play.9.difficulty 0");
+Cmd("vrv.play.9.cpuforce 0");
+Cmd("vrv.play.9.myforce 0");
+Cmd("vrv.play.9.cpuscrap 0");
+Cmd("vrv.play.9.bases 1");
+Cmd("vrv.play.9.aip 0");
+Cmd("vrv.play.9.cpus 0");
+Cmd("vrv.play.9.allies 0");
+Cmd("vrv.play.9.aces 0");
+Cmd("vrv.play.9.sniper 0");
+Cmd("vrv.play.9.respawn 0");
+Cmd("vrv.play.9.bonus 0");
+Cmd("vrv.play.9.commander 0");
+Cmd("vrv.play.9.doublehp 10");
+Cmd("vrv.play.9.doubleammo 10");
+Cmd("vrv.play.9.concurrentextractor 0");
+Cmd("vrv.play.9.enhanceaiweapons 0");
+Cmd("vrv.play.10.name 'Slot 10 (Random)'");
+Cmd("vrv.play.10.seed ''");
+Cmd("vrv.play.10.map 0");
+Cmd("vrv.play.10.myrace 0");
+Cmd("vrv.play.10.cpurace 0");
+Cmd("vrv.play.10.difficulty 0");
+Cmd("vrv.play.10.cpuforce 0");
+Cmd("vrv.play.10.myforce 0");
+Cmd("vrv.play.10.cpuscrap 0");
+Cmd("vrv.play.10.bases 1");
+Cmd("vrv.play.10.aip 0");
+Cmd("vrv.play.10.cpus 0");
+Cmd("vrv.play.10.allies 0");
+Cmd("vrv.play.10.aces 0");
+Cmd("vrv.play.10.sniper 0");
+Cmd("vrv.play.10.respawn 0");
+Cmd("vrv.play.10.bonus 0");
+Cmd("vrv.play.10.commander 0");
+Cmd("vrv.play.10.doublehp 10");
+Cmd("vrv.play.10.doubleammo 10");
+Cmd("vrv.play.10.concurrentextractor 0");
+Cmd("vrv.play.10.enhanceaiweapons 0");
+Cmd("vrv.play.layout 2");
+Exec("vrv_play_view_1_map0.cfg");
+Exec("vrv_play_view_2_map3.cfg");
+Exec("vrv_play_view_3_map1.cfg");
+Exec("vrv_play_view_4_map2.cfg");
+Exec("vrv_play_view_5_map1.cfg");
+Exec("vrv_play_view_6_map1.cfg");
+Exec("vrv_play_view_7_map0.cfg");
+Exec("vrv_play_view_8_map0.cfg");
+Exec("vrv_play_view_9_map0.cfg");
+Exec("vrv_play_view_10_map0.cfg");
+Exec("vrv_play_open_1.cfg");
+Cmd("vrv.play.restored 1");

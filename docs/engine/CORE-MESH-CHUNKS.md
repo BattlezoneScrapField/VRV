@@ -11,7 +11,7 @@ Every reader is decoded in full and hashed. The page records the limits their ow
 the strides and slot bases the instructions use, the two global axis bytes they test, and the argument
 each passes to the triangle reader. The stream objects and helper bodies stay uncontracted.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -57,9 +57,9 @@ Direct call edges:
 | `0x2e9c4a` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2e9c54` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2e9c60` | `0x525d9` | FUN_00e325d9 | — |
-| `0x2e9c6d` | `0x72e4c` | __security_check_cookie | — |
+| `0x2e9c6d` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2e9c85` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e9c9f` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2e9c9f` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x2e9ca5` — read_colors (341 bytes)
 
@@ -100,9 +100,9 @@ Direct call edges:
 | `0x2e9d65` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2e9d8d` | `0x33823b` | FUN_0111823b | — |
 | `0x2e9db3` | `0x2ea0df` | FUN_010ca0df | — |
-| `0x2e9dc1` | `0x72e4c` | __security_check_cookie | — |
+| `0x2e9dc1` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2e9dd9` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e9df5` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2e9df5` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x2e9dfb` — read_sinormals (371 bytes)
 
@@ -142,9 +142,9 @@ Direct call edges:
 | `0x2e9eb9` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2e9ec3` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2e9f23` | `0x2ea0df` | FUN_010ca0df | — |
-| `0x2e9f30` | `0x72e4c` | __security_check_cookie | — |
+| `0x2e9f30` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2e9f4d` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e9f69` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2e9f69` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x2e9f6f` — read_vertices (367 bytes)
 
@@ -185,9 +185,9 @@ Direct call edges:
 | `0x2ea029` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2ea033` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2ea093` | `0x2ea0df` | FUN_010ca0df | — |
-| `0x2ea0a0` | `0x72e4c` | __security_check_cookie | — |
+| `0x2ea0a0` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2ea0bd` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2ea0d9` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2ea0d9` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x2ea0df` — read_triangles (916 bytes)
 
@@ -233,12 +233,12 @@ Direct call edges:
 | `0x2ea1f2` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2ea238` | `0x527a6` | FUN_00e327a6 | — |
 | `0x2ea398` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2ea3d9` | `0x72e4c` | __security_check_cookie | — |
+| `0x2ea3d9` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2ea3f1` | `0x32f78a` | FUN_0110f78a | — |
 | `0x2ea423` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2ea43f` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2ea43f` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 | `0x2ea455` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2ea46e` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2ea46e` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## Limits
 

@@ -1,15 +1,25 @@
 #pragma once
 // T-715: a pool object made from the tile the editor's Texture page has
-// selected. The game's own pools are deposit objects (bz2r_res\worlds\
-// eepool01.odf, baked\Worlds\Misc\Pools\*pool01.odf): classLabel "deposit",
-// a pool mesh, and a [Render] block whose texture is the swirl drawn over
-// the pool. This makes such an ODF for a terrain texture of the running map:
-// the Texture page's tile slot (the stock editor.texture.index, 0..63) names
-// a slot of the world's [Texture] section (TileTextureN = "x.tga"), and the
-// file is Pool_<texture>.odf in the player's own VRV resources. Text only,
-// no engine or file API, so the names and the ODF are testable.
+// selected. The Texture page's tile slot (the stock editor.texture.index,
+// 0..63) names a slot of the world's [Texture] section (TileTextureN =
+// "x.tga"), and the pool is Pool_<texture> in the player's own VRV resources.
+//
+// T-837: what makes a stock pool look like its planet is the ground plate
+// under it, not the swirl. The game's pools (baked\Worlds\Misc\Pools) are
+// one model per planet: mepool01.msh draws its plate with
+// mepool01_pluto.material, which is plain terrain texture (diffuse mire.dds,
+// normal mire_n.dds, specular mire_s.dds), and mepool01.odf is only that
+// model over tepool01.odf (classLabel "tepool01"). T-715 kept tepool01's
+// model and put the terrain texture on the swirl, so the plate never changed.
+// Now the pool is the stock one again with its own copy of the model, whose
+// plate names a material of the same name length (the .msh holds the
+// material name as u16 length + text, and the size of everything after its
+// 52-byte header at byte 48: a same-length name leaves both as they are).
+// Text and bytes only, no engine or file API, so all of it is testable.
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -76,58 +86,102 @@ inline std::string TileTexture(const std::string &world, int slot)
 	return std::string();
 }
 
-// A pool as the game's own: a deposit with the pool mesh, its swirl drawn
-// with the chosen terrain texture. The costs and health are the stock pool's
-// (a pool is scenery a scavenger deploys on, not a target worth shooting).
+// The stock pool the generated ones copy: its model, the material its plate
+// uses (terrain texture only) and the ODF it is made of.
+static const char *const kBASE_MESH = "mepool01.msh";
+static const char *const kBASE_MATERIAL = "mepool01_pluto.material";
+static const char *const kBASE_ODF = "tepool01";
+
+// The plate's material for a texture: "vrvpool_" + 6 hex digits of the
+// texture's stem + ".material", as long as the stock name.
+inline std::string MaterialName(const std::string &texture)
+{
+	std::uint32_t hash = 2166136261u;
+	for(char c : Stem(texture)) { hash ^= static_cast<unsigned char>(c); hash *= 16777619u; }
+	char name[32];
+	std::snprintf(name, sizeof(name), "vrvpool_%06x.material", static_cast<unsigned>(hash & 0xffffffu));
+	return name;
+}
+
+// The game's texture file for a world's tile name: the file name without its
+// folder, with .dds for the .tga/.pic the world names ("mire2.tga" ->
+// "mire2.dds"); maps kept as baked DDS.
+inline std::string DdsName(const std::string &texture)
+{
+	size_t at = texture.find_last_of("/\\");
+	std::string name = at == std::string::npos ? texture : texture.substr(at + 1);
+	at = name.find_last_of('.');
+	if(at != std::string::npos) name.erase(at);
+	return name.empty() ? name : name + ".dds";
+}
+// "mire2.dds" -> "mire2_n.dds" (n normal, s specular, e glow).
+inline std::string MapName(const std::string &dds, char kind)
+{
+	const size_t dot = dds.find_last_of('.');
+	return dot == std::string::npos ? std::string() : dds.substr(0, dot) + "_" + kind + dds.substr(dot);
+}
+
+// The stock pool's model with its plate on the new material, or nothing when
+// the model is not the one this was made for (the magic, the size after the
+// header, the plate material at least once with its length in front).
+inline std::string Mesh(const std::string &base, const std::string &material)
+{
+	const size_t chars = std::strlen(kBASE_MATERIAL);
+	if(material.size() != chars || base.size() < 64 || base.compare(0, 4, "DOCB") != 0) return std::string();
+	std::uint32_t rest = 0;
+	std::memcpy(&rest, base.data() + 48, 4);
+	if(rest != base.size() - 52) return std::string();
+	std::string old(2, '\0');
+	old[0] = static_cast<char>(chars + 1);
+	old += kBASE_MATERIAL;
+	old += '\0';
+	std::string replaced(2, '\0');
+	replaced[0] = static_cast<char>(chars + 1);
+	replaced += material;
+	replaced += '\0';
+	std::string mesh = base;
+	int count = 0;
+	for(size_t at = mesh.find(old); at != std::string::npos; at = mesh.find(old, at + old.size()))
+	{
+		mesh.replace(at, old.size(), replaced);
+		++count;
+	}
+	return count ? mesh : std::string();
+}
+
+// The plate's material: the stock plate's colours with the tile's texture
+// and whichever of its normal, specular and glow maps the game has.
+inline std::string Material(const std::string &dds, bool normal, bool specular, bool glow)
+{
+	std::string text = "[solid]\r\n"
+		"diffuse = 0.700000  0.700000  0.700000  1.000000\r\n"
+		"specular = 0.040000  0.038401  0.038400  1.000000\r\n"
+		"specularPower = 1024.000000\r\n"
+		"emissive = 0.000000  0.000000  0.000000  1.000000\r\n"
+		"ambient = 0.000000  0.000000  0.000000  1.000000\r\n"
+		"\r\n"
+		"[texture]\r\n"
+		"diffuse = " + dds + "\r\n";
+	if(normal) text += "normal = " + MapName(dds, 'n') + "\r\n";
+	if(specular) text += "specular = " + MapName(dds, 's') + "\r\n";
+	if(glow) text += "emissive = " + MapName(dds, 'e') + "\r\n";
+	return text;
+}
+
+// The pool's ODF: the stock Biometal Pool (mepool01.odf, over tepool01) on
+// its own model. Everything else - deposit, swirl, tunnels - is tepool01's.
 inline std::string Odf(const std::string &texture, const std::string &map)
 {
 	const std::string name = Name(texture);
-	return "// VRV Map Creator pool " + name + " from " + map + "\r\n"
+	return "// VRV Map Creator pool " + name + " from " + map + ": the stock Biometal Pool with the ground of " + texture + "\r\n"
 		"[GameObjectClass]\r\n"
-		"geometryName = \"tepool01.fbx\"\r\n"
-		"classLabel = \"deposit\"\r\n"
-		"scrapCost = 0\r\n"
-		"scrapValue = 0\r\n"
-		"maxHealth = 20\r\n"
-		"maxAmmo = 0\r\n"
+		"geometryName = \"" + name + ".fbx\"\r\n"
+		"classLabel = \"" + kBASE_ODF + "\"\r\n"
 		"unitName = \"Biometal Pool\"\r\n"
-		"heatSignature = 0.0\r\n"
-		"imageSignature = 0.0\r\n"
-		"radarSignature = 0.0\r\n"
-		"collisionRadius = 1.0\r\n"
-		"AllowUndergroundSpawn = true\r\n"
-		"hitType = \"G\"\r\n"
-		"\r\n"
-		"provideCount = 1\r\n"
-		"provideName1 = \"biometal\"\r\n"
-		"\r\n"
-		"effectHard1 = \"hp_emit_1\"\r\n"
-		"effectName1 = \"" + name + ".render\"\r\n"
 		"\r\n"
 		"[BuildingClass]\r\n"
-		"tunnelCount = 1\r\n"
 		"\r\n"
-		"tunnel01X0 = 1\r\n"
-		"tunnel01Z0 = 1\r\n"
-		"tunnel01DX = 2\r\n"
-		"tunnel01DZ = 2\r\n"
-		"tunnel01Edge = \"tttt\"\r\n"
-		"\r\n"
-		"[DepositClass]\r\n"
-		"\r\n"
-		"[Render]\r\n"
-		"renderBase = \"draw_twirl_trail\"\r\n"
-		"textureName = \"" + texture + "\"\r\n"
-		"textureBlend = \"one one modulate\"\r\n"
-		"startColor = \"153 153 153 150\"\r\n"
-		"finishColor = \"76 76 76 0\"\r\n"
-		"startRadius = 5.5\r\n"
-		"finishRadius = 8.0\r\n"
-		"animateTime = 1.0\r\n"
-		"emitDelay = 0.1\r\n"
-		"emitVelocity = \"0.5 10.0 0.5\"\r\n"
-		"emitVariance = \"10.0 1.0 10.0\"\r\n"
-		"emitLife = 1.0\r\n";
+		"[DepositClass]\r\n";
 }
 
 } }

@@ -17,15 +17,19 @@
 #include "NewUserDefaults.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
+#include "SceneSaveAssets.h"
 #include "VrvLog.h"
 #include "AutoStart.h"
 #include "GuideLinks.h"
 #include "PlayRoll.h"
 #include "PlayNowMenu.h"
+#include "InstantMemory.h"
 #include "GamePrefs.h"
 #include "ClassicAudioHost.h"
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
+#include "EngineCheats.h"
+#include "MyMapsHost.h"
 #include <objbase.h>
 #include <algorithm>
 #include <fstream>
@@ -112,10 +116,22 @@ std::string Resource(const std::string& name,size_t limit=64U*1024U*1024U) {
 // The game's Object tool with VRV's objects in its lists (RuntimeData.h
 // ProjectEditorObjects). Empty when a file is missing or the game's lists are
 // not the expected ones: the editor then keeps the game's lists.
-// T-712/SRC-613: the pool and sound-loop ODFs the editor made into the
-// player's own resources are placed with the game's Object tool, so its
-// Building list carries them from the next start. Only the editor's own
-// names (Pool_, SoundLoop_) and names the list accepts (31 chars, ASCII).
+// T-712/SRC-613: the pool ODFs the editor made into the player's own
+// resources are placed with the game's Object tool, so its Resources list
+// (ObjectList5, beside the stock pools; T-837 - Building before) carries
+// them from the next start. Only the editor's own names (Pool_) and
+// names the list accepts (31 chars, ASCII). T-838: T-716's SoundLoop_ ODFs
+// are no longer offered (sound points replace them); maps that hold one
+// still load it from the same folder.
+// T-836: the remembered Instant Action screen (InstantMemory.h) as this game
+// can run it: a map it cannot find is dropped with the races. The profile's
+// copy when it has one, else the item's placeholder.
+std::string InstantValues() {
+    std::string text;
+    try {if(DoesFileExist(vrv::instantmemory::kFILE)) text=Resource(vrv::instantmemory::kFILE,64U*1024U);}
+    catch(const std::exception& error) {VrvLog("Instant Action: remembered settings unreadable: %s",error.what());}
+    return vrv::instantmemory::Sanitized(text,[](const std::string& map){return DoesFileExist(map.c_str());});
+}
 std::string GeneratedEditorObjects() {
     std::string lines;std::vector<std::string> names;
     const auto profile=vrv::profile::Folder();
@@ -128,7 +144,7 @@ std::string GeneratedEditorObjects() {
         std::string name=it->path().filename().string();
         if(name.size()<5 || _stricmp(name.c_str()+name.size()-4,".odf")) continue;
         name.resize(name.size()-4);
-        if(name.compare(0,5,"Pool_") && name.compare(0,10,"SoundLoop_")) continue;
+        if(name.compare(0,5,"Pool_")) continue;
         if(name.size()>31) continue;
         bool safe=!name.empty();
         for(char c:name) if(!(c>='a' && c<='z') && !(c>='A' && c<='Z') && !(c>='0' && c<='9') && c!='_') safe=false;
@@ -139,7 +155,7 @@ std::string GeneratedEditorObjects() {
         std::string label="VRV "+name;
         for(char& c:label) if(c=='_') c=' ';
         if(label.size()>48) label.resize(48);
-        lines+="2|"+name+"|"+label+"\n";
+        lines+="5|"+name+"|"+label+"\n";
     }
     return lines;
 }
@@ -260,7 +276,8 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
 // menu), 3 MPI NOW, 4 Play Presets' PLAY NOW (the slot on screen, not the one
 // "Use for PLAY NOW" chose), 5..10 the map pool editor (PlayNowMenu.h
 // PoolTrip), which comes back to it, 11 Map Creator's Create (CreateMap),
-// which opens the new map, 100 and up a Map Creator guide button
+// which opens the new map, 12 Map Creator's My maps (OpenMyMap), which
+// opens a saved map, 100 and up a Map Creator guide button
 // (GuideLinks.h), which comes back to Map Creator.
 const int kTRIP_CREATE_MAP=11;
 // Map Creator's new map (MapCreator.h) from the Start a map page's choices:
@@ -301,6 +318,38 @@ std::string CreateMap(std::map<std::string,std::string>& projected) {
         kCRAFTS[Clamp(choice.craft,Count(kCRAFTS))].label,folder.u8string().c_str());
     return choice.name+".bzn";
 }
+// Map Creator's My maps (MyMaps.h, T-837): the row the player opened, from
+// the table written with the list the menu showed. A map the game's file list
+// holds by this name with the same .bzn launches as it is; one saved in this
+// process (not in the list until the next start) or another file of the same
+// name goes with its files into the trip's overlay first. The map then plays
+// as an editing session (vrv.maps.edit, WorkshopBootstrap.cpp
+// NoteMapCreatorStart). Returns the map's launch name.
+std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::string& table) {
+    const int row=IFace_GetInteger("vrv.maps.open");
+    const auto folder=vrv::profile::Folder();
+    if(folder.empty()) throw std::runtime_error("profile path unavailable");
+    const auto bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,row);
+    if(bzn.empty()) throw std::runtime_error("row "+std::to_string(row)+" of My maps is no saved map now");
+    const auto launch=vrv::mymaps::Launch(bzn);
+    if(launch.empty()) throw std::runtime_error(std::filesystem::path(bzn).filename().u8string()+": the menu launches only names of letters, digits and _");
+    std::error_code error;
+    const auto size=std::filesystem::file_size(bzn,error);
+    size_t indexed=0;
+    if(DoesFileExist(launch.c_str())) LoadFile(launch.c_str(),nullptr,indexed);
+    const bool known=!error && indexed!=0 && indexed==size;
+    int carried=0;
+    if(!known) for(const auto& file:vrv::mymaps::Siblings(bzn)) {
+        std::ifstream in(std::filesystem::path(file.second),std::ios::binary);
+        if(!in) throw std::runtime_error("cannot read "+std::filesystem::path(file.second).filename().u8string());
+        projected[file.first]=std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+        ++carried;
+    }
+    IFace_SetInteger("vrv.maps.edit",1);
+    VrvLog("Map Creator: My maps row %d, %s (%s)",row,std::filesystem::path(bzn).u8string().c_str(),
+        known?"in the game's file list":(std::to_string(carried)+" files carried into the trip's overlay").c_str());
+    return launch;
+}
 void Trip() {
     std::map<std::string,std::string> projected;
     int mode=0;
@@ -308,6 +357,8 @@ void Trip() {
         if(!vrv::playnow::MenuReady()) throw std::runtime_error("the menu's preset variables are absent");
         mode=IFace_GetInteger("vrv.play.trip");
         IFace_SetInteger("vrv.play.trip",0);
+        // The rows as the menu showed them, before this trip lists the maps again.
+        const std::string myMaps=mode==vrv::mymaps::kTRIP?vrv::mymaps::ReadTable():std::string();
         const auto saved=vrv::playnow::Persist();
         projected.emplace("vrv_play_values.cfg",saved.play);
         if(!saved.mpi.empty()) projected.emplace("vrv_mpi_values.cfg",saved.mpi);
@@ -316,8 +367,14 @@ void Trip() {
             const auto prefix="vrv.mpi."+std::to_string(slot)+".";
             projected.emplace("vrv_mpinow_roll.cfg",vrv::runtime::ProjectMpiStatsRoll(Resource("vrv_mpinow_roll.cfg"),
                 IFace_GetInteger((prefix+"doublehp").c_str()),IFace_GetInteger((prefix+"doubleammo").c_str()),
-                IFace_GetInteger((prefix+"concurrentextractor").c_str())==1));
+                IFace_GetInteger((prefix+"concurrentextractor").c_str())==1,
+                IFace_GetInteger((prefix+"enhanceaiweapons").c_str())==1));
         }
+        // Map Creator's My maps as the addon folder is now (MyMaps.h).
+        try {projected.emplace(vrv::mymaps::kLIST,vrv::mymaps::Publish());}
+        catch(const std::exception& error) {VrvLog("Map Creator: My maps not listed: %s",error.what());}
+        // The Instant Action screen as last launched (InstantMemory.h, T-836).
+        projected.emplace(vrv::instantmemory::kFILE,InstantValues());
         // Every trip mounts it, so the game after it can rewrite this copy.
         if(DoesFileExist("vrv_playnow_maps.txt")) projected.emplace("vrv_last_map.cfg",vrv::playnow::LastMapText());
         const bool playNow=mode==2 || mode==4;
@@ -351,10 +408,18 @@ void Trip() {
                 vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map));
             pendingMap=!map.empty();
         }
+        else if(mode==vrv::mymaps::kTRIP) {
+            // A row that cannot open comes back to Map Creator.
+            std::string map;
+            try {map=OpenMyMap(projected,myMaps);} catch(const std::exception& error) {VrvLog("Map Creator: My maps FAILED: %s",error.what());}
+            projected.emplace(vrv::autostart::kENTRY,map.empty()?vrv::autostart::Entry(vrv::autostart::Page::MapCreator):
+                vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map));
+            pendingMap=!map.empty();
+        }
         else if(mode>=5 && mode<=10) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool,vrv::autostart::Mode::None,selected));
         else if(playNow || mode==3) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Start,
             playNow?vrv::autostart::Mode::PlayNow:vrv::autostart::Mode::MpiNow));
-        if(!(mode>=5 && mode<=10) && mode!=kTRIP_CREATE_MAP && !vrv::guides::ForTrip(mode))
+        if(!(mode>=5 && mode<=10) && mode!=kTRIP_CREATE_MAP && mode!=vrv::mymaps::kTRIP && !vrv::guides::ForTrip(mode))
             VrvLog("Menu trip: %s",mode==2?"PLAY NOW drawn from the presets as set":mode==4?"Play Presets' PLAY NOW drawn from the slot on screen":mode==3?"MPI NOW":"presets saved");
     } catch(const std::exception& error) {
         VrvLog("Menu trip FAILED: %s",error.what());
@@ -418,7 +483,8 @@ void MapOpenedAfterTrip() {
     VrvLog("Map Creator: no thread, the menu may open the new map again after it");
 }
 // The game's test cheats (UnitOrders.cpp kTEST_CHEATS): each command
-// switches its cheat, and a fresh mission has every one off.
+// switches its cheat, and a local load keeps them as they were (T-837,
+// EngineCheats.h): only a cheat that is off gets its command.
 const char* const kEDITOR_CHEATS[]={"game.cheat bzbody","game.cheat bztnt","game.cheat bzfree","game.cheat bzradar","game.cheat bzeditor"};
 // The editor host's first turn: every test cheat on (the editor among them),
 // so Ctrl+E opens the editor at once, and what to do on screen. No Ctrl+,
@@ -431,7 +497,8 @@ void EditorHost() {
     // here; the menu's return (AutoStart.h) closes that page as well.
     vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr));
     vrv::mapcreator::RideChosenCraft(vrv::mapcreator::MissionInf());
-    for(const auto* cheat:kEDITOR_CHEATS) IFace_ConsoleCmd(cheat);
+    const int sent=vrv::cheats::Set(kEDITOR_CHEATS,5,true,[](const char* cheat){return vrv::cheats::State(cheat);},[](const char* cheat){IFace_ConsoleCmd(cheat);});
+    VrvLog("Editor host: test cheats on (%d switched, editor cheat %d)",sent,vrv::cheats::State("game.cheat bzeditor"));
     AddToMessagesBox("Map Creator: Ctrl+E opens the editor (cheats are on: bzbody, bztnt, bzfree, bzradar, bzeditor).");
     AddToMessagesBox("Shift+F9 shows the paths: every path a strategy map needs is here, drag each to its place. Save under your own name (editor top bar).");
     VrvLog("Editor host: %s, test cheats on",GetMissionFilename()?GetMissionFilename():"?");
@@ -531,6 +598,31 @@ void DLLAPI Setup() {
             if(names.size()>4096) throw std::runtime_error("too many source maps");
         }
         std::map<std::string,std::string> projected;
+        // Scene saves need generated object classes before their mission DLL.
+        // The startup overlay has this lifetime already; never mount ordinary
+        // balance/UI projections here or rewrite a player's saved file.
+        {
+            std::map<std::string,std::string> originals;size_t sourceBytes=0;
+            const auto textResource=[](const std::string& name) {
+                auto text=Resource(name,MaxFileBytes);if(!text.empty()&&text.back()=='\0')text.pop_back();return text;
+            };
+            for(const auto& name:DiscoverOdfs(roots)) {
+                auto text=textResource(name);sourceBytes+=text.size();
+                if(sourceBytes>64U*1024U*1024U)throw std::runtime_error("scene source definitions exceed64MiB");
+                originals.emplace(name,std::move(text));
+            }
+            CompleteAiOriginals(originals,[&](const std::string& name){return DoesFileExist(name.c_str())?textResource(name):std::string();});
+            const auto assets=ProjectSceneSaveAssets(originals,DoesFileExist("vrv_ai_policy.ini")?textResource("vrv_ai_policy.ini"):std::string(),
+                [&](const std::string& name) {
+                    if(name=="vrv_servicepod_pickup.wav") {
+                        std::ifstream wave(executable.parent_path()/L"bz2r_res"/L"datapak"/L"audio"/L"weapon.wav",std::ios::binary);
+                        return std::string(std::istreambuf_iterator<char>(wave),{});
+                    }
+                    return DoesFileExist(name.c_str())?Resource(name,MaxFileBytes):std::string();
+                },[](const std::string& name){return DoesFileExist(name.c_str());});
+            projected.insert(assets.begin(),assets.end());
+            VrvLog("Scene save assets: %d generated definitions/models prepared before object loading",static_cast<int>(assets.size()));
+        }
         size_t converted=0,aliases=0,total=0;
         for(const auto& name:names) {
             // The VFS owns priority, including addons and map listing markers.
@@ -595,6 +687,13 @@ void DLLAPI Setup() {
                 if(std::string(menu)=="vrv_playnow_roll.cfg") text=vrv::playroll::UpgradeRoll(std::move(text));
                 projected.emplace(menu,std::move(text));
             }
+        // Map Creator's My maps (MyMaps.h) from the first menu on: every
+        // later trip and game rewrites this mounted copy.
+        try {projected.emplace(vrv::mymaps::kLIST,vrv::mymaps::Publish());}
+        catch(const std::exception& error) {VrvLog("Map Creator: My maps not listed: %s",error.what());}
+        // The Instant Action screen as last launched (InstantMemory.h, T-836),
+        // from the first menu on: an Instant Action game rewrites this copy.
+        projected.emplace(vrv::instantmemory::kFILE,InstantValues());
         // Options and the Ctrl+. settings from the very first menu. A file
         // first written into addon during a mission is not indexed until the
         // next process; this existing startup mount makes it available now.

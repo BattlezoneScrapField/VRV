@@ -19,6 +19,7 @@
 #include "DamageDirectionHost.h"
 #include "AnnouncerHost.h"
 #include "KillfeedHost.h"
+#include "VideoEditingHost.h"
 #include "FontToolHost.h"
 #include "IFaceText.h"
 #include "ProfilePath.h"
@@ -29,6 +30,8 @@
 #include "CrosshairSize.h"
 #include "RuntimeSession.h"
 #include "EngineRadarGrid.h"
+#include "EngineMapHeading.h"
+#include "MapUtils.h"
 #include <memory>
 
 #pragma comment(lib, "user32.lib")
@@ -62,6 +65,7 @@ struct State
 	int viewStamp = 0, viewCommand = satrts::VIEW_EDIT_NONE;
 	std::string radarError;
 	std::string gridError;
+	std::string stickError; // the map radar's heading stick (T-837)
 };
 State &Current() { static State state; return state; }
 // The view's values as the first mission of this game found them, before
@@ -115,19 +119,20 @@ float GameOf(const State &s, int line) { return kLINES[line].target == kLIVE ? s
 float Kept(const State &s, int line)
 {
     if(kLINES[line].target==kSCREEN)return static_cast<float>(IFace_GetInteger(kLINES[line].key));
-	const auto found = s.mine.find(kLINES[line].key);
+	const auto found = s.mine.find(ValueKey(s.mine, kLINES[line].key));
 	return found != s.mine.end() ? found->second : GameOf(s, line);
 }
 void Put(State &s, int line, float value)
 {
     if(kLINES[line].target==kSCREEN){IFace_SetInteger(kLINES[line].key,static_cast<int>(std::lround(value)));return;}
 	if(kLINES[line].target==kRADAR){s.mine[kLINES[line].key]=value;return;}
-	if(value == GameOf(s, line)) s.mine.erase(kLINES[line].key);
-	else s.mine[kLINES[line].key] = value;
-	const auto* key=kLINES[line].key;
-	if(!strcmp(key,"numbers.palette"))combatvisuals::Palette(s.mine,static_cast<int>(value));
-	else if(!strcmp(key,"numbers.r") || !strcmp(key,"numbers.g") || !strcmp(key,"numbers.b") ||
-	    !strcmp(key,"numbers.hr") || !strcmp(key,"numbers.hg") || !strcmp(key,"numbers.hb"))s.mine["numbers.palette"]=4;
+	// The colour keys follow the race the Races page edits (GamePrefs.h ValueKey).
+	const std::string key = ValueKey(s.mine, kLINES[line].key);
+	if(value == GameOf(s, line)) s.mine.erase(key);
+	else s.mine[key] = value;
+	if(!strcmp(kLINES[line].key,"numbers.palette"))combatvisuals::Palette(s.mine,static_cast<int>(value));
+	else if(!strcmp(kLINES[line].key,"numbers.r") || !strcmp(kLINES[line].key,"numbers.g") || !strcmp(kLINES[line].key,"numbers.b") ||
+	    !strcmp(kLINES[line].key,"numbers.hr") || !strcmp(kLINES[line].key,"numbers.hg") || !strcmp(kLINES[line].key,"numbers.hb"))s.mine["numbers.palette"]=4;
 }
 void ApplyTeams(const State &s)
 {
@@ -333,7 +338,8 @@ int AdoptMenu(State &s)
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
-		if(IsPreset(l) || !strcmp(l.key, vrv::hitmarker::kKEY_PREVIEW)) continue;
+		// T-842: a line the menu leaves out has no variable there to read.
+		if(IsPreset(l) || !InMenu(l) || !strcmp(l.key, vrv::hitmarker::kKEY_PREVIEW)) continue;
 		const int now = IFace_GetInteger(MenuVar(i).c_str()), was = IFace_GetInteger(MenuWas(i).c_str());
 		const float v = MenuValue(l, now);
 		if(now == was || !(v >= l.low && v <= l.high)) continue;
@@ -345,8 +351,8 @@ int AdoptMenu(State &s)
 			if(IsWave(l)) wave = true;
 			else if(IsViewRamp(l)) ramp = true;
 			else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
-			else if(IsCombatVisual(l)) vrv::combatvisuals::SetValues(s.mine);
-			else if(!IsSat(l)) IFace_SetFloat(l.key, v);
+			else if(IsCombatVisual(l)) { vrv::decals::Edited(s.mine, nullptr); vrv::combatvisuals::SetValues(s.mine); }
+			else if(!IsSat(l) && !IsAvionics(l)) IFace_SetFloat(l.key, v);
 		}
 		else if(l.target == kTEAMS) teams = true;
 		else if(l.target == kHIT) hit = true;
@@ -399,6 +405,13 @@ bool ApplyGridDensity(State &s)
 	const bool ok=vrv::radargrid::renderer.Apply(density,airLine);
 	s.gridError=ok?"":"Radar grid unavailable; saved selection was not applied.";
 	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d, airborne line %d",density,airLine?1:0);
+	// T-837: the map radar's heading stick (EngineMapHeading.h); T-847: its
+	// tip at the player's radar range instead.
+	const int stick=static_cast<int>(ValueOf(s.mine,LineOf("radar.map.stick")));
+	const bool reach=ValueOf(s.mine,LineOf("radar.map.reach"))!=0;
+	vrv::mapheading::stick.Reach(reach);
+	s.stickError=vrv::mapheading::stick.Set(stick)?"":"Map stick unavailable on this game build; the stock stick stays.";
+	if(!s.stickError.empty()) VrvLog("Map radar: heading stick patch unavailable; requested %d %%, radar reach %d",stick,reach?1:0);
 	return ok;
 }
 // Read the original sprite from the selected preset, never from our own
@@ -432,8 +445,11 @@ void MakeRadarPreview(const State &s)
 		crosshair::Picture lines;
 		lines.w=96; lines.h=80; lines.srgb=true; lines.rgba.resize(96*80*4,0);
 		uint8_t r,g,b; RadarLineColour(s.mine,r,g,b);
-		const int xStep=density==vrv::radargrid::Sparse?24:density==vrv::radargrid::Dense?6:12;
-		const int yStep=density==vrv::radargrid::Sparse?20:density==vrv::radargrid::Dense?5:10;
+		// The preview's lines follow the density as the slider sets it: 100 % is the
+		// stock 12/10-pixel pitch, 400 % four times as many lines.
+		const int percent=density>0?density:vrv::radargrid::Standard;
+		int xStep=(12*100+percent/2)/percent;if(xStep<2) xStep=2;
+		int yStep=(10*100+percent/2)/percent;if(yStep<2) yStep=2;
 		for(int y=0;y<80;++y) for(int x=0;x<96;++x) if(y%yStep==0 || x%xStep==0) {
 			const size_t at=static_cast<size_t>(y*96+x)*4;
 			lines.rgba[at]=r;lines.rgba[at+1]=g;lines.rgba[at+2]=b;lines.rgba[at+3]=255;
@@ -513,8 +529,15 @@ void Slide(State &s, float x, bool force)
 	const float value = SliderValue(l,x);
 	if(!force && value == ValueOf(s.mine,s.slider)) return;
 	const Values before = s.mine;
-	Put(s,s.slider,value);
+	if(l.set == SET_RADAR_DENSITY) {
+		// The slider is continuous; the grid is not. It lands on the nearer stop
+		// and that stop is applied while dragging.
+		Put(s,s.slider,static_cast<float>(vrv::RadarDensityStop(static_cast<int>(value))));
+		ApplyGridDensity(s);
+	}
+	else Put(s,s.slider,value);
 	if(l.target == kRADAR) ApplyRadarColours(s,false);
+	else if(l.set == SET_RADAR_DENSITY) {}
 	else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
 	else ViewEdited(s,l.key);
 	s.sliderDirty = s.sliderDirty || before != s.mine;
@@ -563,7 +586,10 @@ void WriteColours(State &s)
 	std::error_code error;
 	const fs::path folder = runtime / kCOLOUR_FOLDER;
 	fs::create_directories(folder, error);
-	const Look l = LookOf(s.mine);
+	// The palette of the race the player played last (PlayLook): the game makes
+	// its HUD as a mission starts, so it has to be here before that mission.
+	const Look l = PlayLook(s.mine);
+	const int race = PlayRace(s.mine);
 	const ColourFiles colours = ProjectColourParts(s.sources, l);
 	// The Font Tool's roles (FontTool.h): here only those whose files the
 	// engine has indexed, in a menu session only those the session holds.
@@ -586,8 +612,8 @@ void WriteColours(State &s)
 		out.insert(fontFiles.begin(), fontFiles.end());
 		return out;
 	});
-	if(changed) VrvLog("Settings: HUD colours %s for the next mission and menu (%u resource files)",
-		LookName(l), changed);
+	if(changed) VrvLog("Settings: HUD colours %s for the next mission and menu (%u resource files; %s)",
+		LookName(l), changed, race < 0 ? "the player's own palette" : kRACE_NAMES[race]);
 }
 
 // ---- The panel ----
@@ -723,6 +749,12 @@ void Press(State &s, int line, int button)
 		else Put(s, line, Pressed(l, ValueOf(s.mine, line), button));
 		Store(s.mine);
 		WriteColours(s);
+		// A reticle row of the Races page: the reticles' tint follows at once.
+		if(!strncmp(l.key, "race.ret.", 9))
+		{
+			const int reticleRace = RaceOfReticle(s.mine);
+			crosshair::SetRaceTint(reticleRace >= 0, reticleRace >= 0 ? RaceReticle(s.mine, reticleRace) : crosshair::Tint());
+		}
 		status = LookSaid(LookName(LookOf(s.mine)), l, was, ValueText(s, line));
 		Remake(s);
 	}
@@ -736,12 +768,29 @@ void Press(State &s, int line, int button)
 	}
 	else if(l.target == kRADAR_GRID)
 	{
-		Put(s,line,Pressed(l,ValueOf(s.mine,line),button));
+		const bool densityRow=!strcmp(l.key,"radar.grid.density");
+		if(densityRow) {
+			// The grid draws at five stops, so the row's two buttons walk them: -
+			// one stop, + one stop (the slider under the row jumps straight there).
+			int stop=vrv::RadarDensityStop(static_cast<int>(ValueOf(s.mine,line))),at=0;
+			for(int i=0;i<vrv::kDensityStopCount;++i) if(vrv::kRadarDensityStops[i]==stop) at=i;
+			const int delta=(button==1?1:button==0?-1:0);
+			at+=delta;at=at<0?0:at>=vrv::kDensityStopCount?vrv::kDensityStopCount-1:at;
+			Put(s,line,static_cast<float>(vrv::kRadarDensityStops[at]));
+		}
+		else Put(s,line,Pressed(l,ValueOf(s.mine,line),button));
 		const bool saved=Store(s.mine);
 		const bool applied=ApplyGridDensity(s);
 		Remake(s);
-		const bool densityRow=!strcmp(l.key,"radar.grid.density");
-		status=!applied?s.gridError:!saved?(densityRow?"Grid density changed; VRV-prefs.txt could not be saved.":"Airborne line changed; VRV-prefs.txt could not be saved."):
+		if(!strcmp(l.key,"radar.map.stick"))
+			status=!s.stickError.empty()?s.stickError:!saved?"Map stick changed; VRV-prefs.txt could not be saved.":
+				ValueOf(s.mine,LineOf("radar.map.reach"))!=0?"Map stick saved: "+ValueText(s,line)+"; it shows while your radar's range is unknown.":
+				"Map stick saved: "+ValueText(s,line)+" of the map radar's width.";
+		else if(!strcmp(l.key,"radar.map.reach"))
+			status=!s.stickError.empty()?s.stickError:!saved?"Stick = radar changed; VRV-prefs.txt could not be saved.":
+				ValueOf(s.mine,line)!=0?"Stick = radar saved: the stick's tip ends where your craft's radar ends.":
+				"Stick = radar off: the stick is Map stick % of the map radar's width.";
+		else status=!applied?s.gridError:!saved?(densityRow?"Grid density changed; VRV-prefs.txt could not be saved.":"Airborne line changed; VRV-prefs.txt could not be saved."):
 			!densityRow?"Airborne line saved; it shows while you are in the air.":
 			vrv::radargrid::renderer.Effective()!=static_cast<int>(ValueOf(s.mine,line))?
 			"Grid density saved; this radar range uses the standard grid.":"Grid density applied and saved; radar range and blips unchanged.";
@@ -759,16 +808,30 @@ void Press(State &s, int line, int button)
 	{
 		const float cur = IsVrvLive(l) ? ValueOf(s.mine, line) : IFace_GetFloat(l.key);
 		const float v = Pressed(l, cur, button);
-		Put(s, line, v);
+		// T-842: a decal editor line keeps its value (Put drops one equal to the
+		// line's default), so the picked profile takes it, whatever it is.
+		if(IsDecalEdit(l)) s.mine[l.key] = v;
+		else Put(s, line, v);
 		if(IsWave(l)) ApplyWave(s);
 		else if(IsViewRamp(l)) ApplyViewRamp(s);
 		else if(IsSat(l)) ViewEdited(s,l.key);
 		else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
-		else if(IsCombatVisual(l)) vrv::combatvisuals::SetValues(s.mine);
-		else if(!IsSat(l)) IFace_SetFloat(l.key, v);
+		else if(IsCombatVisual(l)) { vrv::decals::Edited(s.mine, IsDecalEdit(l) ? l.key : nullptr); vrv::combatvisuals::SetValues(s.mine); }
+		else if(!IsSat(l) && !IsChunk(l) && !IsAvionics(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
+		if(IsDecalEdit(l))
+		{
+			const int source = vrv::decals::Picked(s.mine, vrv::decals::kEDIT_SOURCE, vrv::decals::Sources);
+			const int kind = vrv::decals::Picked(s.mine, vrv::decals::kEDIT_KIND, vrv::decals::Kinds);
+			status = vrv::decals::EditField(l.key) < 0 ? Said("Decal settings of %s: %s. Lines below show and change them, live.",
+				kind == vrv::decals::Blood ? "all pilots" : vrv::decals::SourceLabels[source], vrv::decals::KindLabels[kind])
+				: Said("%s, %s: %s %s -> %s; live, saved%s.", kind == vrv::decals::Blood ? "Pilots" : vrv::decals::SourceLabels[source],
+				vrv::decals::KindLabels[kind], l.label, was.c_str(), ValueText(s, line).c_str(),
+				!strcmp(l.key, "decal.edit.size") && kind != vrv::decals::Hole && kind != vrv::decals::Metal ? " (new marks)" : "");
+		}
 		if(!strncmp(l.key,"chips.",6))status="Impact chip setting saved; applies when the next mission loads effects.";
+		if(!strncmp(l.key,"chunk.",6))status="Shipbit bounce saved; the next mission bounces a wreck's pieces that way, a networked game keeps the fixed bounce.";
 		if(IsSat(l))
 		{
 			const int prof = static_cast<int>(ValueOf(s.mine, LineOf("sat.profile")));
@@ -824,7 +887,7 @@ void Reset(State &s, int only)
 	{
 		const Line &l = kLINES[i];
 		if(only >= 0 ? i != only : (only == -1 && l.page != s.page)) continue;
-		s.mine.erase(l.key);
+		s.mine.erase(ValueKey(s.mine, l.key));
 		if(l.target == kRADAR) { s.mine[l.key]=l.game; radar=true; continue; }
 		if(l.target == kRADAR_GRID) {grid=true;continue;}
 		if(l.target == kLOOK)
@@ -844,8 +907,30 @@ void Reset(State &s, int only)
         else if(l.target == kSCREEN) {IFace_SetInteger(l.key,static_cast<int>(l.game));screen=true;}
 		else start = true;
 	}
+	// A page reset of the colours or of the Races page takes every race's
+	// palette with it (a single row's reset leaves the other races alone).
+	if(only == -2 || (only == -1 && (s.page == 1 || s.page == 12)))
+	{
+		for(int r = 0; r < kRACE_COUNT; ++r)
+		{
+			for(int f = 0; f < 7; ++f) s.mine.erase(RacePaletteKey(r, kCOLOUR_FIELD_KEYS[f]));
+			for(const char *field : { "ret.on", "ret.hue", "ret.sat", "ret.light" })
+				s.mine.erase(std::string("race.") + std::to_string(r) + "." + field);
+		}
+	}
 	const bool cameraReset=only==-2 || (only==-1 && s.page==6) ||
 		(only>=0 && kLINES[only].page==6);
+	// T-842: a decal field's Reset: the picked profile follows its base line
+	// again; a picker's: back to Guns, plain holes; the Bulletholes page's or
+	// all pages': every weapon's own decal settings go.
+	if(only >= 0 && IsDecalEdit(kLINES[only]))
+	{
+		const int field = vrv::decals::EditField(kLINES[only].key);
+		if(field >= 0) vrv::decals::Reset(s.mine, field);
+		else vrv::decals::Edited(s.mine, nullptr);
+	}
+	else if(only == -2 || (only == -1 && s.page == 10)) vrv::decals::Reset(s.mine, -1);
+	else vrv::decals::Edited(s.mine, nullptr);
 	if(only>=0 && !strcmp(kLINES[only].key,"numbers.palette"))combatvisuals::Palette(s.mine,0);
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
@@ -909,9 +994,23 @@ int Act(State &s, int code)
     if(s.hotkeys && code!=kCLOSE_CODE && hudtune::TabOf(code)<0)return kSTAY;
 	if(code == 52000) { vrv::announcer::Open(); return kSTAY; }
 	if(code == 52005) { vrv::fonttool::Open(); return kSTAY; }
+	if(code == 52006) { vrv::video::Open(RuntimeHudScale()); return kSTAY; }
 	if(code == 52002) { vrv::killfeed::Open(); return kSTAY; }
 	if(code == 52001) { vrv::hitmarker::EditorOpen(); return kSTAY; }
 	if(code == 52004) return 8;
+	if(code == 52007)
+	{
+		// The Races page's button: the palette the player already uses, taken as
+		// this race's starting point.
+		const int race = RaceEdited(s.mine);
+		if(race < 0) { SetStatus("Race HUD is off; turn it on and pick a race."); return kSTAY; }
+		PutLookAt(s.mine, LookOf(s.mine, -1), race);
+		const bool saved = Store(s.mine);
+		WriteColours(s); Remake(s);
+		SetStatus(saved ? Said("%s now takes your own palette; the HUD page edits it.", kRACE_NAMES[race])
+			: "Palette copied; VRV-prefs.txt could not be saved.");
+		return kSTAY;
+	}
 	if(const int tab = hudtune::TabOf(code); tab >= 0) return tab;
 	if(code == kCLOSE_CODE) return kHIDE;
 	if(code == kRESET_BASE) { Reset(s, -1); return kSTAY; }
@@ -950,6 +1049,10 @@ void Restore()
 	if(s.restored) return;
 	s.restored = true;
 	Load(s.mine);
+	// The Races page's reticle colour of the race the player played last: the
+	// reticles' tint, so the pictures of the next start are that race's.
+	if(const int reticleRace = RaceOfReticle(s.mine); reticleRace >= 0) crosshair::SetRaceTint(true, RaceReticle(s.mine, reticleRace));
+	else crosshair::SetRaceTint(false, crosshair::Tint());
 	AdoptLegacyRadar(s);
 	NormalizeCameraValues(s.mine);
 	Values game;
@@ -967,7 +1070,20 @@ void Restore()
 	if(!known) _putenv_s(kGAME_ENV, Text(game).c_str());
 	// The look the shell's stream gave this mission's HUD (the file the last
 	// mission left), before the main menu's changes.
-	s.now = LookOf(s.mine);
+	s.now = PlayLook(s.mine);
+	// The player's race of this mission: the palette of the race they play is
+	// what the next mission's HUD is made with (GamePrefs.h PlayRace). Its team
+	// exists by this first tick.
+	if(const int race = RaceOfLetter(GetRaceOfTeam(GetLocalPlayerTeamNumber())); race >= 0)
+	{
+		const auto known = s.mine.find("race.last");
+		if(known == s.mine.end() || static_cast<int>(std::floor(known->second + 0.5f)) != race)
+		{
+			s.mine["race.last"] = static_cast<float>(race);
+			Store(s.mine);
+			VrvLog("Settings: the player's race is %s; the next mission's HUD takes its palette", kRACE_NAMES[race]);
+		}
+	}
 	if(const int adopted = AdoptMenu(s))
 	{
 		Store(s.mine);
@@ -983,6 +1099,7 @@ void Restore()
 	ApplyViewRamp(s);
 	ApplyHitmarkers(s);
 	vrv::thirdperson::SetValues(s.mine);
+	vrv::decals::Edited(s.mine, nullptr);
 	vrv::combatvisuals::SetValues(s.mine);
     ApplyDamage(s);
 	const int teams = static_cast<int>(ValueOf(s.mine, LineOf("teams.colours")));
@@ -1072,6 +1189,14 @@ int Keyboard(const hudtune::Keys &k)
     }
 	Pick(s);
 	if(s.line < 0) return kSTAY;
+	if(s.page == 6 && s.hitLinkPicked==4) {
+		if(act[4]) {s.hitLinkPicked=0;video::Open(RuntimeHudScale());return kSTAY;}
+		if(act[0]||act[1])s.hitLinkPicked=0;else return kSTAY;
+	}
+	else if(s.page==6 && act[1]) {
+		int last=-1;for(int i=0;i<kLINE_COUNT;++i)if(kLINES[i].page==6)last=i;
+		if(s.line==last){s.hitLinkPicked=4;SetStatus("Video editing update >>: Enter opens free camera, Camera Pod, world time, HUD mask and hotkeys.");return kSTAY;}
+	}
 	if(s.page == 5 && s.hitLinkPicked)
 	{
 		if(act[4]) {const int picked=s.hitLinkPicked;s.hitLinkPicked=0;if(picked==1)vrv::hitmarker::EditorOpen();else if(picked==2)vrv::announcer::Open();else vrv::killfeed::Open();return kSTAY;}
@@ -1140,6 +1265,37 @@ void Refresh()
 	if(!s.restored) return;
 	ReadGame(s);
 	WriteColours(s);
+}
+
+// Every UI tick (HudTunerHost): the stick follows the radar's width and, with
+// Stick = radar (T-847), the player's craft's radar range. The range is read
+// from the ODF only when the player's craft changes.
+void FollowMapStick()
+{
+	auto &stick=vrv::mapheading::stick;
+	if(stick.Reaching())
+	{
+		static std::string craft;
+		static float range=0.0f;
+		char cfg[64]="";
+		const Handle player=GetPlayerHandle();
+		if(player!=0 && GetObjInfo(player,Get_CFG,cfg) && cfg[0]!='\0')
+		{
+			if(craft!=cfg)
+			{
+				craft=cfg;
+				std::string name=cfg;
+				if(name.size()>4 && _stricmp(name.c_str()+name.size()-4,".odf")==0) name.resize(name.size()-4);
+				char scan[32]="";
+				const bool found=GetODFStringInherited(name.c_str(),"CraftClass","rangeScan",scan,sizeof(scan));
+				range=vrv::mapheading::ScanRange(found?scan:nullptr);
+				VrvLog("Map radar: the stick reaches %s's radar, %.0f m%s",name.c_str(),range,found?"":" (no rangeScan: the class default)");
+			}
+		}
+		else {craft.clear();range=0.0f;}
+		stick.Range(range);
+	}
+	stick.Follow();
 }
 
 float LiveValue(const char *key)

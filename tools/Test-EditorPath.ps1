@@ -58,8 +58,8 @@ try {
         $enter = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Editor/bzeditor_enter.cfg'))
         $keys = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Editor/vrv_editor_keys.cfg'))
         $exit = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Editor/bzeditor_exit.cfg'))
-        if ($enter -notmatch 'ConfigureControl\("EditMenu.Path"\) \{ Value\(17\); \}' -or $keys -notmatch '\+ctrl Z", "vrv.editor.path.action 16' -or $exit -notmatch '\+ctrl Z", "editor.undo') {
-            throw 'FAIL: isolated path page and scoped Ctrl+Z binding must be installed and restored.'
+        if ($enter -notmatch 'ConfigureControl\("EditMenu.Path"\) \{ Value\(17\); \}' -or $keys -notmatch '\+ctrl Z", "vrv.editor.path.action 16' -or $exit -match '\+ctrl Z') {
+            throw 'FAIL: isolated path page and scoped Ctrl+Z binding must be installed, and the exit must not rebind the game undo.'
         }
         Write-Output 'PASS: generated path UI, 14 preset buttons, 7 read-only guides and delete confirmation.'
     }

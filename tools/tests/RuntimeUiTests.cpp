@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdarg>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -49,6 +50,8 @@ static bool killfeedMounted=false;
 static void DropKillfeed() {if(killfeedMounted) executed.emplace_back("drop-killfeed");killfeedMounted=false;}
 static bool damageDirectionMounted=false;
 static void DropDamageDirection() {if(damageDirectionMounted) executed.emplace_back("drop-damage-direction");damageDirectionMounted=false;}
+static bool avionicsMounted=false;
+static void DropAvionics() {if(avionicsMounted) executed.emplace_back("drop-avionics");avionicsMounted=false;}
 // WorkshopBootstrap: the Font Tool preview's stream (T-629).
 static bool fontToolMounted=false;
 static void DropFontTool() {if(fontToolMounted) executed.emplace_back("drop-font-tool");fontToolMounted=false;}
@@ -65,6 +68,19 @@ static bool soundPlaying=false;
 static void Release() {++releases; soundPlaying=false;}
 } }
 static void CheckAudioStopped() {audioStoppedBeforeUnmount=!vrv::hitmarker::soundPlaying;}
+// MyMaps.h (T-837): the release lists the maps this mission saved for the menu after it.
+// ClassicAudioHost.h (T-854): every update keeps the 3D mixer's gain; it changes no UI.
+namespace vrv { namespace classic_audio {
+static int gainChecks=0;
+static void KeepSpatialGain() {++gainChecks;}
+} }
+namespace vrv { namespace mymaps {
+static const char kLIST[] = "vrv_mymaps_list.cfg";
+static std::string Publish(int* rows) {if(rows)*rows=0;return "list";}
+} }
+static int myMapsRefreshes=0;static size_t myMapsAt=0;static bool myMapsWithSession=false;
+static void RefreshSessions(const std::map<std::string,std::string>& files)
+{if(files.count(vrv::mymaps::kLIST)){++myMapsRefreshes;myMapsAt=executed.size();myMapsWithSession=activeRuntimeSession!=nullptr;}}
 #include "runtime_ui_impl.inc"
 static int checks=0;
 static void Check(bool ok,const char* message) { ++checks; if(!ok) throw std::runtime_error(message); }
@@ -78,6 +94,7 @@ int main() {
         Reset(false); runtimeUiPending=false;
         EnsureWorkshopRuntimeUi();
         Check(executed.empty()&&deactivated.empty()&&bindingStages.empty(),"legacy/no-preparation must not modify UI");
+        Check(vrv::classic_audio::gainChecks==1,"every gameplay update keeps the 3D mixer's gain, prepared or not (T-854)");
         for(bool net:{false,true}) {
             Reset(net);
             EnsureWorkshopRuntimeUi();
@@ -108,10 +125,12 @@ int main() {
         ReleaseWorkshopRuntimeData();
         Check(!vrv::hitmarker::soundPlaying&&vrv::hitmarker::releases==priorReleases+1,"legacy teardown releases native sound handles even without a runtime session");
         Check(executed.empty()&&!runtimeUiPending,"legacy release changed the VFS or left UI pending");
+        const int priorLists=myMapsRefreshes;
         activeRuntimeSession=std::make_unique<SessionBoundary>();
         resources.insert("vrv_runtime_source.cfg");
         ReleaseWorkshopRuntimeData();
         Check(executed==std::vector<std::string>{"raw:vrv_runtime_source.cfg","remove-session"},"cleanup deleted files before unmounting the VFS");
+        Check(myMapsRefreshes==priorLists+1&&myMapsAt==0&&myMapsWithSession,"My maps is listed once, while the mission's session is still mounted (T-837)");
         Check(!activeRuntimeSession,"release retained a live lease");
         ReleaseWorkshopRuntimeData();
         Check(executed.size()==2,"second release changed resources again");
@@ -143,9 +162,9 @@ int main() {
         Check(audioStoppedBeforeUnmount,"playing sounds stop before their presentation files unmount");
         Check(executed==std::vector<std::string>{"drop-hitmarker","drop-bars","raw:vrv_runtime_source.cfg","remove-session"},
             "hitmarker stream goes before target bars and mission files");
-        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();fontToolMounted=damageDirectionMounted=killfeedMounted=hitmarkerMounted=true;
+        Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();fontToolMounted=avionicsMounted=damageDirectionMounted=killfeedMounted=hitmarkerMounted=true;
         resources.insert("vrv_runtime_source.cfg");ReleaseWorkshopRuntimeData();
-        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","drop-damage-direction","drop-font-tool","raw:vrv_runtime_source.cfg","remove-session"},
+        Check(executed==std::vector<std::string>{"drop-hitmarker","drop-killfeed","drop-damage-direction","drop-avionics","drop-font-tool","raw:vrv_runtime_source.cfg","remove-session"},
             "independent cosmetic streams unmount before releasing mission resources");
         Reset(false);activeRuntimeSession=std::make_unique<SessionBoundary>();HitmarkerStream overlay;overlay.stream="fixture";overlay.sessions.push_back(std::make_unique<SessionBoundary>());
         mountFailure=true;DropPresentation(overlay);Check(overlay.stream=="fixture"&&!overlay.sessions.front()->remove&&executed.empty(),"failed cosmetic unmount retains indexed resources and its retry state");

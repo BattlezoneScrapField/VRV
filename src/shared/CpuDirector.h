@@ -12,6 +12,7 @@
 #include "UnitRadio.h"
 #include "HoverAces.h"
 #include "CpuTactics.h"
+#include "IdleMinesHost.h"
 
 // Runs the computer teams of a skirmish: where their bases go, their
 // starting forces, alliances, AIP plans, scrap, siege and assault
@@ -71,6 +72,7 @@ public:
 		int FirstAIPSwitch;         // seconds until AIP 0 moves on without a human recycler building; 0 = 180, < 0 = never
 		int HumanGroup;             // alliance group of the human side
 		bool AiCommander;           // AI Commander option (AiDispatch): named commander and lieutenants
+		bool EnhanceAIWeapons;      // T-739 "Enhance AI weapons" (AiDispatch): random starting weapon upgrades, default off
 		HoverAces::Settings Hover;     // hover aces of the hostile computers (HoverAces)
 		HoverAces::Settings HoverAlly; // ... of the human side and its allied computers
 		bool SetAlliances;          // Ally()/UnAlly() by group
@@ -170,6 +172,10 @@ public:
 	int Brain(void) const { return m_Tactics.GetBrain(); }
 	// AiDispatch's turret defender (see CpuDirector.cpp).
 	bool DefendTurret(Handle h, bool Start);
+	// T-335: h is run by another controller, so the idle mine planner leaves it
+	// alone; and the order on h is one of the director's own (the radio keeps it off the air).
+	bool MineCraftBusy(Handle h) const;
+	bool OwnsAutonomousOrder(Handle h, int Cmd, Handle Who) const;
 	bool EscapeCommand(unsigned long CRC) { return m_Orders.EscapeCommand(CRC); }
 	bool NativeCommandKey(int key) { return m_Orders.NativeCommandKey(key); }
 	// Shields (UnitOrders::ShieldDamage): every hit, before the hull.
@@ -272,9 +278,11 @@ private:
 	UnitRadio m_Radio; // not saved
 	HoverAces m_Aces; // saved by SaveTail(), last in the mission data
 	CpuTactics m_Tactics; // saved after the APC block (AiDispatch "TC")
+	IdleMinesHost m_Mines; // T-335: saved between the APC block and the tactics (AiDispatch "TG")
 	bool m_LoadTail;  // the save being loaded has SaveTail() data (not saved)
 	bool m_ApcLoaded; // LoadTail() read the APC block (not saved)
 	bool m_TacticsLoaded; // LoadTail() read CpuTactics' block (not saved)
+	bool m_MinesLoaded; // LoadTail() read the idle mine block (not saved)
 
 	char *Variant(void) { return reinterpret_cast<char *>(m_VariantInts); }
 	const char *Variant(void) const { return reinterpret_cast<const char *>(m_VariantInts); }

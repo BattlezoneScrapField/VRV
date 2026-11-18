@@ -424,6 +424,15 @@ try {
 	Assert ($code.Contains('"script.vrv.escape.openkeys"')) 'UnitOrders.cpp must make script.vrv.escape.openkeys.'
 	Assert ($keysPage.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'Hotkeys Back returns to Play.'
 	Assert ($shell.Contains('CreateControl("OpenKeys", "BUTTON")') -and $shell.Contains('FadeIn("|VrvShellKeys");')) 'Main menu Options opens the hotkeys page.'
+	# T-917: the pocket service charge's key (Q by default): the page's Bind
+	# asks the mission DLL, Clear makes it none, and the page shows the saved
+	# key's name. The main menu has no mission DLL: the name only.
+	Assert ($keysPage.Contains('OnEvent("PocketBind") { Cmd("script.vrv.pocket.bind"); }')) 'Hotkeys: Bind for the pocket key must ask the DLL for a key.'
+	Assert ($code.Contains('"script.vrv.pocket.bind"')) 'UnitOrders.cpp must make script.vrv.pocket.bind.'
+	Assert ($keysPage.Contains('OnEvent("PocketClear") { Cmd("vrv.pocket.key 0"); }')) 'Hotkeys: Clear must make the pocket key none.'
+	Assert ([regex]::IsMatch($keysPage, '(?s)CreateControl\("PocketName", "STATIC"\).*?UseVar\("vrv\.pocket\.name"\)')) 'Hotkeys: the pocket key must show its name.'
+	Assert ($vars.Contains('CreateInteger("vrv.pocket.key", 81);') -and $vars.Contains('SetIntegerRange("vrv.pocket.key", 0, 255);') -and $vars.Contains('CreateString("vrv.pocket.name", "Q");') -and $vars.Contains('CreateInteger("script.vrv.pocket.ready", 0);')) 'Heal vars must make the pocket key, its name and the Bind readiness.'
+	Assert ($shell.Contains('CreateControl("PocketTitle"') -and $shell.Contains('UseVar("vrv.pocket.name")') -and -not $shell.Contains('CreateControl("PocketBind"')) 'Main menu Options must show the pocket key by name and offer no Bind (no mission DLL there).'
 	$controls = [IO.File]::ReadAllText((Join-Path $repo 'docs\CONTROLS.md'))
 	$section = [regex]::Match($controls, '(?s)\n## Hotkeys\r?\n(.*?)(?:\n## |$)').Groups[1].Value
 	Assert ($section.Length -gt 0) 'docs/CONTROLS.md must have a Hotkeys section.'

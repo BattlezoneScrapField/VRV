@@ -218,6 +218,7 @@ try {
 			}
 		}
 		if ($mapsPage -notmatch 'shell\.single\.launch vrv_new_blank\.bzn') { $errors.Add('Map Creator has no New blank map start') }
+		if ($mapsPage -notmatch 'OnEvent\("Blank"\)\s*\{[^}]*Cmd\("vrv\.maps\.edit 1"\);\s*Cmd\("shell\.single\.launch vrv_new_blank\.bzn"\);') { $errors.Add('Map Creator Blank must arm editing before launching the map') }
 		$list = $Files['vrv_pool_list.cfg']
 		if (-not $list -or $list -notmatch ('Position\(' + $poolList[0] + ', ' + $poolList[1] + '\);\s*Size\(' + $poolList[2] + ', ' + $poolList[3] + '\);')) { $errors.Add('the map pool list is not where PlayRoll.h puts it') }
 		if (-not $list -or $list -notmatch ('CreateControl\("VrvPoolMaps", "WINDOW"\)\s*\{\s*Geometry\("HCENTRE", "VCENTRE"\);\s*Position\(' + $poolMaps[0] + ', ' + $poolMaps[1] + '\);\s*Size\(' + $poolMaps[2] + ', ' + $poolMaps[3] + '\);')) { $errors.Add('the map pool''s map list is not where PlayRoll.h puts it') }
@@ -276,6 +277,7 @@ try {
 			'undefined colour group' = { param($f) $f['vrv_shell_colors.cfg'] = $f['vrv_shell_colors.cfg'].Replace('DefineColorGroup("VRVTEXT")', 'DefineColorGroup("VRVTEXT2")') }
 			'colour group outside ConfigureInterface' = { param($f) $f['vrv_shell_colors.cfg'] = $f['vrv_shell_colors.cfg'].Replace('ConfigureInterface()', 'ConfigureVarSys()') }
 			'blank map not started' = { param($f) $f['vrv_shell_maps.cfg'] = $f['vrv_shell_maps.cfg'].Replace('shell.single.launch vrv_new_blank.bzn', 'shell.single.launch vrv_new_gone.bzn') }
+			'blank map editing intent missing' = { param($f) $f['vrv_shell_maps.cfg'] = ([regex]'(OnEvent\("Blank"\)\s*\{[^}]*?)Cmd\("vrv\.maps\.edit 1"\);').Replace($f['vrv_shell_maps.cfg'], '$1', 1) }
 			'colour file not run' = { param($f) $f['bzshell.cfg'] = $f['bzshell.cfg'].Replace('Exec("vrv_shell_colors.cfg");', '') }
 			'pool button sends another trip' = { param($f) $f['vrv_shell_play.cfg'] = $f['vrv_shell_play.cfg'].Replace('Cmd("vrv.play.trip 7");', 'Cmd("vrv.play.trip 6");') }
 			'pool list off its panel' = { param($f) $f['vrv_pool_list.cfg'] = $f['vrv_pool_list.cfg'].Replace('Position(143,', 'Position(0,') }

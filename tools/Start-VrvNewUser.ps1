@@ -19,6 +19,12 @@ next load.
 -Fast starts the prepared game at once (/fast), so one launch reaches the
 first mission. Without it the game opens its menu; the startup mission has
 already filled the profile by then.
+
+The test profile stands for a new player, so it follows the package's
+first-start defaults: vrv-newuser-seed.txt in the profile records the defaults
+it was seeded from, and when the package carries different ones (after
+vrv_import_current_as_defaults.bat and a package build) every listed settings
+file is seeded again. -KeepSettings keeps the profile's own settings instead.
 #>
 [CmdletBinding()]
 param(
@@ -27,7 +33,11 @@ param(
     [string]$ProfileName = 'VRVNewUser',
     [string]$SplashProfile = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Battlezone Combat Commander\VRV'),
     [switch]$Fast,
-    [switch]$NoSeed
+    [switch]$NoSeed,
+    [switch]$KeepSettings,
+    # Test harness only: the folder that holds the profile. The game itself
+    # always uses My Games\Battlezone Combat Commander.
+    [string]$ProfileRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +46,8 @@ $cfg = Join-Path $target "$ItemId.cfg"
 $backup = "$cfg.vrv-newuser-backup"
 $documents = [Environment]::GetFolderPath('MyDocuments')
 if ([string]::IsNullOrWhiteSpace($documents)) { throw 'The My Documents folder is not available.' }
-$profilePath = Join-Path $documents "My Games\Battlezone Combat Commander\$ProfileName"
+if (-not $ProfileRoot) { $ProfileRoot = Join-Path $documents 'My Games\Battlezone Combat Commander' }
+$profilePath = Join-Path $ProfileRoot $ProfileName
 $appId = Join-Path $GameDir 'steam_appid.txt'
 $appIdBackup = "$appId.vrv-newuser-backup"
 
@@ -152,16 +163,20 @@ try {
     # mission DLL runs, and writes its in-memory copy back on exit. A profile
     # that has no VRV settings yet is therefore seeded from the package's
     # first-start files before the game starts, so the first launch already
-    # looks and sounds like the imported profile. -NoSeed leaves that to the
-    # startup mission (VrvPrepare) for testing the DLL path alone.
+    # looks and sounds like the imported profile. A kept profile is seeded
+    # again when the package's defaults changed (T-862: imported bullethole
+    # settings never reached a VRVNewUser made from an older package).
+    # -NoSeed leaves that to the startup mission (VrvPrepare) for testing the
+    # DLL path alone.
     if (-not $NoSeed) {
         $defaultsRoot = Join-Path $target 'VRV'
         $defaultsList = Join-Path $defaultsRoot 'vrv_defaults.list'
         $freshProfile = -not (Test-Path -LiteralPath (Join-Path $profilePath 'VRV-prefs.txt')) -and
             -not (Test-Path -LiteralPath (Join-Path $profilePath 'VRV-hud.txt'))
-        if ((Test-Path -LiteralPath $defaultsList -PathType Leaf) -and $freshProfile) {
+        if (Test-Path -LiteralPath $defaultsList -PathType Leaf) {
             $profileFull = [IO.Path]::GetFullPath($profilePath).TrimEnd('\') + '\'
-            $copied = 0
+            $pairs = @()
+            $fingerprint = @('vrv_defaults.list|' + (Get-FileHash -LiteralPath $defaultsList -Algorithm SHA256).Hash)
             foreach ($line in [IO.File]::ReadAllLines($defaultsList)) {
                 if ([string]::IsNullOrWhiteSpace($line) -or $line.StartsWith('#')) { continue }
                 $bar = $line.IndexOf('|')
@@ -175,11 +190,25 @@ try {
                 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
                     throw "First-start file missing from the package: $source"
                 }
-                New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null
-                Copy-Item -LiteralPath $source -Destination $destination -Force
-                $copied++
+                $pairs += ,@($source, $destination)
+                $fingerprint += $sourceName + '|' + (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
             }
-            Write-Host "Seeded $copied first-start files before launch."
+            $seed = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(
+                [Text.Encoding]::UTF8.GetBytes($fingerprint -join "`n"))).Replace('-', '')
+            $seedRecord = Join-Path $profilePath 'vrv-newuser-seed.txt'
+            $recorded = if (Test-Path -LiteralPath $seedRecord -PathType Leaf) { [IO.File]::ReadAllText($seedRecord).Trim() } else { '' }
+            if ($freshProfile -or (($recorded -ne $seed) -and -not $KeepSettings)) {
+                foreach ($pair in $pairs) {
+                    New-Item -ItemType Directory -Force -Path (Split-Path $pair[1] -Parent) | Out-Null
+                    Copy-Item -LiteralPath $pair[0] -Destination $pair[1] -Force
+                }
+                New-Item -ItemType Directory -Force -Path $profilePath | Out-Null
+                [IO.File]::WriteAllText($seedRecord, $seed + "`r`n", [Text.ASCIIEncoding]::new())
+                if ($freshProfile) { Write-Host "Seeded $($pairs.Count) first-start files before launch." }
+                else { Write-Host "The package's first-start defaults changed: seeded $($pairs.Count) settings files again (-KeepSettings keeps the profile's own)." }
+            } elseif ($recorded -ne $seed) {
+                Write-Host "The package's first-start defaults changed; -KeepSettings keeps this profile's settings."
+            }
         }
     }
 

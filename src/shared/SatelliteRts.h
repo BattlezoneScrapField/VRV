@@ -1076,9 +1076,37 @@ public:
     static constexpr int   kMaxOrderRetries      = 2;
     static constexpr float kMaxFormationOffset   = 36.0f;
 
+    // Why a craft's order ended before its goal (T-837: Q worked on one craft
+    // and did nothing on another). Read by the host for VRV.log only; not
+    // saved, not sent, never part of the simulation.
+    enum DropReason : std::uint8_t { DROP_LEFT = 1, DROP_NATIVE, DROP_IDLE, DROP_STALL };
+    struct Drop {
+        int        unit     = 0;
+        DropReason reason   = DROP_LEFT;
+        int        command  = 0; // the craft's native command then
+        int        expected = 0; // the command the leg sent (0: none yet)
+        UnitRole   role     = UNIT_COMBAT;
+    };
+    static constexpr int kMaxDrops = 16;
+    int TakeDrops(Drop *out, int max) {
+        const int n = (out && max > 0) ? (dropCount_ < max ? dropCount_ : max) : 0;
+        for (int i = 0; i < n; ++i) out[i] = drops_[i];
+        dropCount_ = 0;
+        return n;
+    }
+
 private:
     UnitQueue queues_[kMaxTrackedUnits] = {};
     int       activeCount_              = 0;
+    Drop      drops_[kMaxDrops]         = {};
+    int       dropCount_                = 0;
+
+    void NoteDrop(const UnitQueue &q, DropReason reason, int command) {
+        if (dropCount_ >= kMaxDrops) return;
+        Drop &d = drops_[dropCount_++];
+        d.unit = q.unit; d.reason = reason; d.command = command;
+        d.expected = q.hasExpectedCommand ? q.expectedCommand : 0; d.role = q.role;
+    }
 
     UnitQueue *FindMutable(int unit) {
         if (unit <= 0) return nullptr;
@@ -1149,6 +1177,7 @@ public:
     void Reset() {
         std::memset(queues_, 0, sizeof(queues_));
         activeCount_ = 0;
+        dropCount_ = 0;
     }
 
     int TrackedUnitCount() const { return activeCount_; }
@@ -1352,6 +1381,7 @@ public:
                 q.role = st.role;
                 if (st.scannedForEnemy) q.lastScanTick = currentTick;
                 if (!st.alive || (q.team > 0 && st.team != q.team) || st.isPlayerHoppedIn || st.role == UNIT_STATIC) {
+                    if (st.alive) NoteDrop(q, DROP_LEFT, st.currentCmd);
                     RemoveUnit(q.unit); removed = true; break;
                 }
                 // Q is contextual. A utility craft never attacks the pointed enemy.
@@ -1398,6 +1428,7 @@ public:
                     const bool newGoal = q.expectedCommand == 3 && st.commandPositionKnown && gx * gx + gz * gz > 16.0f;
                     if (!resourceTrip && (st.currentCmd != q.expectedCommand ||
                         (q.expectedTarget > 0 && st.targetAlive && st.currentTarget != q.expectedTarget) || newGoal)) {
+                        NoteDrop(q, DROP_NATIVE, st.currentCmd);
                         RemoveUnit(q.unit); removed = true; break;
                     }
                 }
@@ -1454,11 +1485,12 @@ public:
                             q.hasExpectedCommand = false;
                             break;
                         }
+                        NoteDrop(q, DROP_IDLE, st.currentCmd);
                         advance = true;
                     }
                     if (!advance) {
                         if (distSq + 4.0f < q.lastDistSq) { q.lastDistSq = distSq; q.lastProgressTick = currentTick; }
-                        else if (currentTick - q.lastProgressTick >= stallTicks) advance = true;
+                        else if (currentTick - q.lastProgressTick >= stallTicks) { NoteDrop(q, DROP_STALL, st.currentCmd); advance = true; }
                     }
                     // A single patrol point holds there instead of vanishing;
                     // the next click then makes it the first cyclic leg.

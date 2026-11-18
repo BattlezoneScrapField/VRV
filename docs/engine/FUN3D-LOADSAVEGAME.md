@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **6 / 5,712 bytes** of
 them bound to `loadsavegame.cpp`, so that file is fully covered while the module does not close here:
-`182` procedures remain uncited elsewhere in `fun3d`.
+`181` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -49,7 +49,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x381ab` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x381ab` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -78,9 +78,9 @@ Direct call edges:
 | `0x21b4ad` | `0x1aabca` | FUN_00f8abca | — |
 | `0x21b4b8` | `0x1aa902` | FUN_00f8a902 | [OBJPROC-OBJECT-OPEN-0x1aa902.md](OBJPROC-OBJECT-OPEN-0x1aa902.md) |
 | `0x21b4c8` | `0x1189a9` | FUN_00ef89a9 | — |
-| `0x21b508` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21b508` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21b519` | `0x725d6` | FUN_00e525d6 | — |
-| `0x21b52a` | `0x72e4c` | __security_check_cookie | — |
+| `0x21b52a` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -115,14 +115,14 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x21b9b9` | `0x338d38` | __EH_prolog3_GS_align | — |
-| `0x21ba34` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21ba34` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21ba5a` | `0x7458d` | memset | — |
 | `0x21ba6e` | `0x7458d` | memset | — |
 | `0x21ba7e` | `0x214062` | FUN_00ff4062 | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x21ba8f` | `0x21ab1b` | FUN_00ffab1b | — |
 | `0x21ba9b` | `0x2b3c10` | FUN_01093c10 | — |
 | `0x21bab8` | `0x3752a` | FUN_00e1752a | — |
-| `0x21bb02` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21bb02` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21bb26` | `0x3752a` | FUN_00e1752a | — |
 | `0x21bb48` | `0x222c41` | FUN_01002c41 | — |
 | `0x21bb61` | `0x213104` | FUN_00ff3104 | — |
@@ -132,8 +132,8 @@ Direct call edges:
 | `0x21bc2e` | `0x21a313` | FUN_00ffa313 | — |
 | `0x21bc8d` | `0xa8372` | FUN_00e88372 | — |
 | `0x21bde2` | `0x6502c` | FUN_00e4502c | — |
-| `0x21be2a` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x21beaa` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21be2a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x21beaa` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21bebc` | `0x2907b7` | FUN_010707b7 | — |
 | `0x21bec1` | `0xa4367` | FUN_00e84367 | — |
 | `0x21becd` | `0x192dbd` | FUN_00f72dbd | — |
@@ -150,7 +150,7 @@ Direct call edges:
 | `0x21c05a` | `0x25af61` | FUN_0103af61 | — |
 | `0x21c086` | `0x26bedf` | FUN_0104bedf | [CORE-TERRAIN.md](CORE-TERRAIN.md) |
 | `0x21c08b` | `0x26bf7a` | FUN_0104bf7a | [CORE-TERRAIN.md](CORE-TERRAIN.md) |
-| `0x21c0e3` | `0x72e5d` | FUN_00e52e5d | — |
+| `0x21c0e3` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x21c10d` | `0x218f7d` | FUN_00ff8f7d | — |
 | `0x21c11b` | `0x25af09` | FUN_0103af09 | — |
 | `0x21c139` | `0x1bf74c` | FUN_00f9f74c | — |
@@ -162,7 +162,7 @@ Direct call edges:
 | `0x21c1f6` | `0x222a6b` | FUN_01002a6b | — |
 | `0x21c203` | `0x22273e` | FUN_0100273e | — |
 | `0x21c20a` | `0x22298e` | FUN_0100298e | — |
-| `0x21c24c` | `0x26e94d` | FUN_0104e94d | — |
+| `0x21c24c` | `0x26e94d` | FUN_0104e94d | [T-146-0x26e94d-FUN_0104e94d.md](T-146-0x26e94d-FUN_0104e94d.md) |
 | `0x21c25c` | `0x18205e` | FUN_00f6205e | — |
 | `0x21c267` | `0x2198bf` | FUN_00ff98bf | — |
 | `0x21c273` | `0x150a23` | FUN_00f30a23 | [FUN3D-GAMEOBJECT.md](FUN3D-GAMEOBJECT.md) |
@@ -211,7 +211,7 @@ Direct call edges:
 | `0x21c660` | `0x216747` | FUN_00ff6747 | — |
 | `0x21c66b` | `0x215503` | FUN_00ff5503 | — |
 | `0x21c676` | `0x214043` | FUN_00ff4043 | — |
-| `0x21c6c7` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21c6c7` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21c6d8` | `0x338d13` | FUN_01118d13 | — |
 
 Referenced strings (exact):
@@ -255,7 +255,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x21c6e8` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x21c708` | `0x7458d` | memset | — |
-| `0x21c736` | `0x32f078` | FUN_0110f078 | — |
+| `0x21c736` | `0x32f078` | FUN_0110f078 | [FILESYS-CREATE-WIDE-0x32f078.md](FILESYS-CREATE-WIDE-0x32f078.md) |
 | `0x21c75c` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x21c76b` | `0x32f240` | FUN_0110f240 | — |
 | `0x21c776` | `0x32f29f` | FUN_0110f29f | — |
@@ -263,7 +263,7 @@ Direct call edges:
 | `0x21c794` | `0x214062` | FUN_00ff4062 | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x21c7a5` | `0x21ab1b` | FUN_00ffab1b | — |
 | `0x21c7be` | `0x3752a` | FUN_00e1752a | — |
-| `0x21c814` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21c814` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21c81d` | `0x72ea4` | free | — |
 | `0x21c83d` | `0x3752a` | FUN_00e1752a | — |
 | `0x21c865` | `0x213104` | FUN_00ff3104 | — |
@@ -271,7 +271,7 @@ Direct call edges:
 | `0x21c88f` | `0x21a313` | FUN_00ffa313 | — |
 | `0x21c8ec` | `0x7458d` | memset | — |
 | `0x21c8fb` | `0x21a313` | FUN_00ffa313 | — |
-| `0x21c9eb` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21c9eb` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21c9f4` | `0x72ea4` | free | — |
 | `0x21ca7a` | `0x72ea4` | free | — |
 | `0x21ca91` | `0x216747` | FUN_00ff6747 | — |
@@ -308,7 +308,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x21cb3a` | `0x1189a9` | FUN_00ef89a9 | — |
-| `0x21cb78` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21cb78` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21cb8a` | `0x725d6` | FUN_00e525d6 | — |
 
 Referenced strings (exact):
@@ -344,12 +344,12 @@ Direct call edges:
 | `0x21ccab` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x21ccc1` | `0x651f3` | FUN_00e451f3 | — |
 | `0x21ccd2` | `0x21b9ad` | FUN_00ffb9ad | — |
-| `0x21cd1f` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x21cd1f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x21cd28` | `0x72ea4` | free | — |
 | `0x21cd7e` | `0x6502c` | FUN_00e4502c | — |
 | `0x21cd9e` | `0xaf2c` | FUN_00deaf2c | — |
 | `0x21ce77` | `0x21b133` | FUN_00ffb133 | — |
-| `0x21ceae` | `0x32f078` | FUN_0110f078 | — |
+| `0x21ceae` | `0x32f078` | FUN_0110f078 | [FILESYS-CREATE-WIDE-0x32f078.md](FILESYS-CREATE-WIDE-0x32f078.md) |
 | `0x21ced1` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x21cee3` | `0x32f240` | FUN_0110f240 | — |
 | `0x21cef1` | `0x32f29f` | FUN_0110f29f | — |

@@ -58,6 +58,28 @@
 //         team every turn (T-814); per second the enemy craft's morph state
 //         and orders; the launches are VRV.log "AI Jet:" lines.
 //         VRV_PILOT_EVERY_CALL=1 restores the old per-call scan for an A/B.
+//   holeshade  54 bullet holes on the ground 10-35 m ahead of the player
+//         (T-827), screenshots at 6 and 8 s, done.txt at 10 s: how a mark
+//         takes the terrain's colour at the profile's holes.adapt.
+//   sndpoints  (T-838) at 2 s builds five vrv_sndpoint objects around the
+//         player (a loop in range, an interval sound, one past its range, an
+//         unknown file, a label that is not a point's), logs each label read
+//         back; runs the Sounds list's search; at 6 s logs what sounds; with
+//         VRV_SNDPOINTS_SAVE=1 quicksaves at 7 s; done when the search ends
+//         (at most 40 s). VRV_SNDPOINTS_LOAD=1 (a saved game) builds nothing
+//         and logs the points and labels it finds at 4 s, done at 8 s.
+//   holetargets  scouts beside the player fire at ibpgen, morock01, ibcrat01
+//         and mobush01 40 m ahead (T-828); at 15 s logs the marks on each
+//         and Draw's parent filter; screenshots at 12 and 15 s, done at 17 s.
+//   holeedges  (T-831) 3..11 s: scouts pitched down shoot a neutral ibrecy's
+//         ground pad; 11..21 s: others shoot an enemy ivscout and ivtank held
+//         40 m ahead, an enemy scout behind shoots the player (cockpit view);
+//         at 11 and 22 s logs holes per target (pad holes by height) and the
+//         T-831 counters; screenshots at 10, 18 and 21 s, done at 24 s.
+//   holeheal  scouts shoot four enemy tanks 40 m ahead for 8 s (T-830); then
+//         a service truck, a service pod and AddHealth repair three of them,
+//         the fourth stays hurt; logs hull and holes per tank every second,
+//         screenshots at 12 s and 2 s after the truck's tank is whole.
 //   kill  each craft of VRV_KILL_ODF (default fvscav ivscav fvtank ivtank)
 //         35 m ahead, the player's target, its hull to 60 % at 2 s and dead
 //         at 4 s, one every 9 s: the target's bars and each wreck's fire.
@@ -96,6 +118,10 @@
 #include "PilotRetreat.h"
 #include "CombatEvents.h"
 #include "TacticsGoto.h"
+#include "SoundPoints.h"
+#include "SoundPointsHost.h"
+#include "ArmoryMineProbe.h"
+#include "AvionicsHost.h" // The MWS/CMS scenario drives the host's own test controls.
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -2430,13 +2456,632 @@ static inline void VrvTestCombatVisuals(int Turn,int TPS)
     if(at==7*TPS || at==8*TPS || at==11*TPS || at==14*TPS || at==22*TPS || at==29*TPS || at==31*TPS)IFace_ConsoleCmd("iface.screenshot");
 }
 
+// T-827: a fixed grid of bullet holes on the ground ahead of the player, for
+// screenshots of the colour a mark takes from the surface (the probe profile
+// sets holes.adapt). The marks go straight into the store Draw renders: the
+// drawing is under test here, not the impact capture.
+static inline void VrvTestHoleShade(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first;
+    const Handle me=GetPlayerHandle(GetLocalPlayerTeamNumber());if(!me)return;
+    if(at==3*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        namespace cv=vrv::combatvisuals;
+        int placed=0;const double now=GetTime();
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        for(int row=0;row<6;++row)for(int column=-4;column<=4;++column) {
+            const float ahead=10+row*5.f,side=column*2.5f;
+            const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+            float height=0;Vector normal(0,1,0);
+            if(!TerrainGetHeightAndNormal(Vector(x,0,z),height,normal,false))continue;
+            cv::Mark mark;mark.normal={normal.x,normal.y,normal.z};
+            mark.point={x+normal.x*.025f,height+normal.y*.025f,z+normal.z*.025f};
+            mark.born=now;mark.seed=static_cast<unsigned>(row*9+column+5);mark.radius=.18f+static_cast<float>(mark.seed%11)*.007f;
+            placed+=cv::state.marks.Push(mark,cv::state.settings.holeLimit)?1:0;
+        }
+        const auto& s=cv::state.settings;
+        VrvLog("TEST hole shade: %d marks 10-35 m ahead; holes %d, adapt %.2f, alpha %.2f, size %.2f",placed,s.holes?1:0,s.holeAdapt,s.holeAlpha,s.holeSize);
+    }
+    if(at==6*TPS || at==8*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==10*TPS) {
+        VrvLog("TEST hole shade: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+
+// T-838: sound points without a player at the keys (see the list above).
+static inline void VrvTestSndPoints(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first;
+    char flag[8]="";size_t size=0;
+    const bool load=getenv_s(&size,flag,sizeof(flag),"VRV_SNDPOINTS_LOAD")==0 && flag[0]=='1';
+    flag[0]=0;
+    const bool save=getenv_s(&size,flag,sizeof(flag),"VRV_SNDPOINTS_SAVE")==0 && flag[0]=='1';
+    const Handle me=GetPlayerHandle(GetLocalPlayerTeamNumber());if(!me)return;
+    static bool finished=false;if(finished)return;
+    auto listPoints=[](const char* when) {
+        size_t count=0;GetAllGameObjectHandles(count,nullptr);
+        std::vector<Handle> all(count);if(count && !GetAllGameObjectHandles(count,all.data()))count=0;all.resize(count);
+        int found=0;
+        for(Handle h:all) {
+            char odf[64]="";if(!GetObjInfo(h,Get_ODF,odf))continue;
+            if(_strnicmp(odf,"vrv_sndpoint",12))continue;
+            ++found;const char* label=GetLabel(h);Vector where(0,0,0);GetPosition(h,where);
+            VrvLog("TEST sndpoints %s: point %d odf %s label '%s' at (%.0f, %.0f, %.0f)",when,static_cast<int>(h),odf,label?label:"(null)",where.x,where.y,where.z);
+        }
+        VrvLog("TEST sndpoints %s: %d points",when,found);
+    };
+    auto report=[](const char* when,bool step) {
+        const auto c=vrv::soundpoints::Report(step);
+        VrvLog("TEST sndpoints %s: player %d points, %d sounding, %d unreadable, paused %d; list %d names, search %s",when,c.points,c.sounding,c.unreadable,c.paused?1:0,c.names,c.searched?"done":"running");
+        return c;
+    };
+    auto done=[&]() {
+        finished=true;VrvLog("TEST sndpoints: done");
+        char dir[512]="";size_t n=0;FILE* file=nullptr;
+        if(getenv_s(&n,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    };
+    if(load) {
+        if(at==4*TPS) {listPoints("loaded");report("loaded",false);}
+        if(at==8*TPS) {report("loaded+4s",false);done();}
+        return;
+    }
+    if(at==2*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        struct Put {float ahead,side;const char* label;};
+        const Put puts[]={
+            {15,0,"vrvsnd:amb_wind.wav:80:300:0:0:100:20"},
+            {0,30,"vrvsnd:rain.wav:60:150:3:50:150:10"},
+            {600,0,"vrvsnd:water01.wav:80:200:0:0:100:20"},
+            {0,-20,"vrvsnd:vrv_no_such_sound.wav:80:300:0:0:100:20"},
+            {-25,0,"recycler"},
+        };
+        for(const Put& put:puts) {
+            const float x=pose.posit.x+fx*put.ahead+fz*put.side,z=pose.posit.z+fz*put.ahead-fx*put.side;
+            const Vector where(x,TerrainFindFloor(x,z)+2.f,z);
+            const Handle h=BuildObject(vrv::soundpoints::kODF,0,where);
+            if(!h) {VrvLog("TEST sndpoints: BuildObject(%s) failed",vrv::soundpoints::kODF);continue;}
+            SetLabel(h,put.label);
+            const char* back=GetLabel(h);
+            VrvLog("TEST sndpoints built: point %d label '%s' read back '%s' (%s), around %d",static_cast<int>(h),put.label,back?back:"(null)",(back && !strcmp(back,put.label))?"same":"DIFFERENT",IsAround(h)?1:0);
+        }
+    }
+    if(at>=TPS && at<40*TPS) {
+        const auto c=vrv::soundpoints::Report(true);
+        if(at==6*TPS) {listPoints("6s");report("6s",false);}
+        if(save && at==7*TPS) {IFace_ConsoleCmd("game.quicksave");VrvLog("TEST sndpoints: game.quicksave sent");}
+        if(at>=10*TPS && c.searched) {report("search ended",false);done();}
+    }
+    if(at==40*TPS) {report("40s",false);done();}
+}
+
+// T-828: real fire at a building, two props and a plant 40 m ahead of the
+// player; scouts beside the player shoot them, so the holes land on the faces
+// the camera sees. Logs, per target, the marks captured on it (parented to
+// the object, or loose in the world on its surface) and what Draw's parent
+// filter (Visible, IsAlive) says about it.
+static inline void VrvTestHoleTargets(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    struct Target {const char* odf;int team;float side;Handle h,shooter;};
+    static Target targets[]={{"ibpgen",0,-22,0,0},{"morock01",0,-6,0,0},{"ibcrat01",0,12,0,0},{"mobush01",0,24,0,0}};
+    // T-839: VRV_HOLE_TARGET swaps the building (owner: "Power" got none),
+    // VRV_HOLE_TARGET_OWN=1 gives it to the player's team and leaves its sight
+    // bit to the engine, as in a real match.
+    static char building[64]="ibpgen";static bool own=false;
+    if(at==0) {
+        size_t size=0;char value[64]="";
+        if(getenv_s(&size,value,sizeof(value),"VRV_HOLE_TARGET")==0 && value[0])strcpy_s(building,value);
+        own=getenv_s(&size,value,sizeof(value),"VRV_HOLE_TARGET_OWN")==0 && value[0]=='1';
+    }
+    targets[0].odf=building;
+    targets[0].team=own?team:enemyTeam;
+    static Matrix pose;
+    // The player's ship is the camera: hold it where it started.
+    if(at>3*TPS && at<17*TPS)SetPosition(me,pose);
+    if(at==3*TPS) {
+        GetPosition(me,pose);
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const auto ground=[&](float ahead,float side) {
+            const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+            return Vector(x,TerrainFindFloor(x,z),z);
+        };
+        for(auto& t:targets) {
+            t.h=BuildObject(t.odf,t.team,ground(40,t.side));
+            if(t.h){SetMaxHealth(t.h,1000000);SetCurHealth(t.h,1000000);if(t.team!=team)Vrv185SetVisibleTo(t.h,team,true);}
+            // Facing the target, so a straight shot (no aim) hits it: the AI
+            // does not aim at a neutral object.
+            Vector s=ground(4,t.side*.6f+(t.side<0?-4.f:4.f));s.y+=2;
+            const Vector aim=ground(40,t.side);float dx=aim.x-s.x,dz=aim.z-s.z;const float d=sqrtf(dx*dx+dz*dz);
+            dx=d>.01f?dx/d:fx;dz=d>.01f?dz/d:fz;
+            Matrix facing=pose;facing.front=Vector(dx,0,dz);facing.up=Vector(0,1,0);facing.right=Vector(dz,0,-dx);facing.posit=s;
+            t.shooter=BuildObject("ivscout",team,facing);
+            if(t.shooter){SetIndependence(t.shooter,0);SetMaxHealth(t.shooter,1000000);SetCurHealth(t.shooter,1000000);}
+            VrvLog("TEST hole targets: built %s %d (team %d) for shooter %d",t.odf,t.h,t.team,t.shooter);
+        }
+    }
+    if(at>4*TPS && at<14*TPS)for(auto& t:targets)if(t.h && t.shooter && IsAround(t.h) && IsAround(t.shooter))FireAt(t.shooter,0,false);
+    if(at==15*TPS) {
+        namespace cv=vrv::combatvisuals;
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        for(auto& t:targets) {
+            if(!t.h || !IsAround(t.h)){VrvLog("TEST hole targets: %s gone",t.odf);continue;}
+            const unsigned id=static_cast<unsigned>(t.h)&0xfffff;const Vector c=GetPosition(t.h);
+            int parented=0,raised=0,flat=0;
+            const Vector mine=GetPosition(me);const cv::Point me3{mine.x,mine.y,mine.z};
+            cv::state.marks.Nearby(me3,400,[&](int,const cv::Mark& m) {
+                if(m.parent){if(m.parent==id)++parented;return true;}
+                if(std::hypot(m.point.x-c.x,m.point.z-c.z)>12)return true;
+                ++(m.point.y-TerrainFindFloor(m.point.x,m.point.z)>.4f?raised:flat);return true;
+            });
+            char kind[64]="";GetObjInfo(t.h,Get_GOClass,kind);Handle copy=t.h;
+            VrvLog("TEST hole targets: %s %s team %d: %d marks on the object, %d loose above ground, %d on the ground near it; Visible %d IsAlive %d IsAlive2 %d",
+                t.odf,kind,GetTeamNum(t.h),parented,raised,flat,(IsAround(t.h) && IsVisibleTo(t.h,team))?1:0,IsAlive(copy)?1:0,IsAlive2(t.h)?1:0);
+        }
+        VrvLog("TEST hole targets: %d marks stored, %d on objects",cv::state.marks.Count(),cv::state.marks.Attached());
+    }
+    if(at==12*TPS || at==15*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==17*TPS) {
+        VrvLog("TEST hole targets: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+
+// T-852: holes on animated skins. The player's own Scion tank, ISDF
+// Constructor and Scion scout 30 m ahead (no orders: idle), shot by scouts
+// beside the player; then the tank morphs and the Constructor walks, and the
+// holes must stay on them. Logs, per target, its marks, how many follow
+// bones, and how far their live points stand from the object's centre.
+static inline void VrvTestSkinHoles(int Turn,int TPS,bool signal=true)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    namespace cv=vrv::combatvisuals;
+    struct Target {const char* odf;float side;Handle h,shooter;};
+    static Target targets[]={{"fvtank",-14,0,0},{"ivcons",0,0,0},{"fvscout",14,0,0},{"ivscout",28,0,0}};
+    static Matrix pose;
+    if(at>3*TPS && at<19*TPS)SetPosition(me,pose);
+    if(at==3*TPS) {
+        GetPosition(me,pose);
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const auto ground=[&](float ahead,float side) {
+            const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+            return Vector(x,TerrainFindFloor(x,z),z);
+        };
+        for(auto& t:targets) {
+            t.h=BuildObject(t.odf,team,ground(30,t.side));
+            if(t.h){SetMaxHealth(t.h,1000000);SetCurHealth(t.h,1000000);}
+            Vector s=ground(4,t.side*.6f+(t.side<0?-3.f:t.side>0?3.f:0.f));s.y+=2;
+            const Vector aim=ground(30,t.side);float dx=aim.x-s.x,dz=aim.z-s.z;const float d=sqrtf(dx*dx+dz*dz);
+            dx=d>.01f?dx/d:fx;dz=d>.01f?dz/d:fz;
+            Matrix facing=pose;facing.front=Vector(dx,0,dz);facing.up=Vector(0,1,0);facing.right=Vector(dz,0,-dx);facing.posit=s;
+            t.shooter=BuildObject("ivscout",team,facing);
+            if(t.shooter){SetIndependence(t.shooter,0);SetMaxHealth(t.shooter,1000000);SetCurHealth(t.shooter,1000000);}
+            VrvLog("TEST skin holes: built %s %d for shooter %d",t.odf,t.h,t.shooter);
+            if(!signal)VrvMovingHoleTargets().push_back(t.h);
+        }
+    }
+    if(at>4*TPS && at<11*TPS)for(auto& t:targets)if(t.h && t.shooter && IsAround(t.h) && IsAround(t.shooter))FireAt(t.shooter,0,false);
+    const auto report=[&](const char* when) {
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        for(auto& t:targets) {
+            if(!t.h || !IsAround(t.h)){VrvLog("TEST skin holes: %s: %s gone",when,t.odf);continue;}
+            const unsigned id=static_cast<unsigned>(t.h)&0xfffff;const Vector c=GetPosition(t.h);
+            int marks=0,skin=0,live=0;float farthest=0,nearest=1e9f;
+            const Vector mine=GetPosition(me);const cv::Point me3{mine.x,mine.y,mine.z};
+            cv::state.marks.Nearby(me3,400,[&](int,const cv::Mark& m) {
+                if(m.parent!=id)return true;
+                ++marks;if(m.skinTriangle<0)return true;
+                ++skin;cv::Point p{};
+                if(cv::skinMarkPoint && cv::skinMarkPoint(m,t.h,p)){++live;const float d=std::sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));
+                    farthest=(std::max)(farthest,d);nearest=(std::min)(nearest,d);}
+                return true;
+            });
+            VrvLog("TEST skin holes: %s: %s: %d marks, %d on its skin, %d with a live point %.2f..%.2f m from its centre; deployed %d",
+                when,t.odf,marks,skin,live,live?nearest:0.f,farthest,IsDeployed(t.h)?1:0);
+        }
+        VrvLog("TEST skin holes: %s: %u skin holes, %u draws without a pose, %u craft holes, %u refused over an edge or moving, %d marks stored",
+            when,cv::skinHoles,cv::skinUnposed,cv::craftHoles,cv::edgeMisses,cv::state.marks.Count());
+    };
+    // Pictures: the player steps up to 12 m from the Constructor (the shot
+    // side faces the player), then back to 20 m to see all three moved.
+    const auto step=[&](float ahead) {
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        if(length<.01f)return;
+        pose.posit.x+=pose.front.x/length*ahead;pose.posit.z+=pose.front.z/length*ahead;
+        pose.posit.y=TerrainFindFloor(pose.posit.x,pose.posit.z)+2;
+    };
+    if(at==11*TPS){report("shot");step(18);}
+    if(at==12*TPS && signal)IFace_ConsoleCmd("iface.screenshot");
+    if(at==14*TPS)step(-8);
+    if(at==13*TPS) {
+        if(targets[0].h && IsAround(targets[0].h))SetCommand(targets[0].h,CMD_MORPH_SETDEPLOYED,1);
+        if(targets[1].h && IsAround(targets[1].h)){Vector p=GetPosition(targets[1].h);p.x+=pose.right.x*10;p.z+=pose.right.z*10;Goto(targets[1].h,p,1);}
+    }
+    if(at==17*TPS){report("moved");if(signal)IFace_ConsoleCmd("iface.screenshot");}
+    if(at==19*TPS && signal) {
+        VrvLog("TEST skin holes: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+
+// T-860/T-812 M1: the avionics track alert. Enemy A attacks the player (the
+// only valid track); enemy B drives elsewhere and enemy C attacks a friendly
+// scout (neither may track). Visibility is the engine's own: no
+// SetVisibleTo. The player turns 90 degrees at 11 s (the clock bearing must
+// follow the view), A is removed at 14 s (THREAT CLEARED at once).
+static inline void VrvTestAvionics(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    static Handle a=0,b=0,c=0,friendly=0;
+    static Matrix pose;
+    const auto ground=[&](float ahead,float side) {
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+        return Vector(x,TerrainFindFloor(x,z),z);
+    };
+    if(at>3*TPS && at<18*TPS){SetPosition(me,pose);SetCurHealth(me,GetMaxHealth(me));}
+    if(at==3*TPS) {
+        GetPosition(me,pose);
+        a=BuildObject("fvscout",enemyTeam,ground(110,60));
+        b=BuildObject("fvscout",enemyTeam,ground(90,-70));
+        friendly=BuildObject("ivscout",team,ground(60,-140));
+        c=BuildObject("fvscout",enemyTeam,ground(80,-170));
+        for(Handle h:{a,b,c,friendly})if(h){SetMaxHealth(h,1000000);SetCurHealth(h,1000000);}
+        if(friendly)SetIndependence(friendly,0);
+        if(a)Attack(a,me,1);
+        if(b)Goto(b,ground(400,-300),1);
+        if(c&&friendly)Attack(c,friendly,1);
+        VrvLog("TEST avionics: built attacker %d, wanderer %d, ally-attacker %d at friendly %d (team %d vs %d)",a,b,c,friendly,team,enemyTeam);
+    }
+    if(at>3*TPS && at%TPS==0 && at<=18*TPS) {
+        const auto line=[&](const char* name,Handle h) {
+            if(!h||!IsAround(h)){VrvLog("TEST avionics: %ds %s gone",at/TPS,name);return;}
+            const Vector p=GetPosition(h),m=GetPosition(me);
+            VrvLog("TEST avionics: %ds %s target=%s visible=%d %.0f m",at/TPS,name,GetTarget(h)==me?"player":GetTarget(h)?"other":"none",
+                IsVisibleTo(h,team)?1:0,sqrtf((p.x-m.x)*(p.x-m.x)+(p.y-m.y)*(p.y-m.y)+(p.z-m.z)*(p.z-m.z)));
+        };
+        line("A",a);line("B",b);line("C",c);
+    }
+    if(at==9*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==11*TPS){const Vector f=pose.front;pose.front=Vector(-f.z,f.y,f.x);
+        pose.right=Vector(pose.front.z,0,-pose.front.x);VrvLog("TEST avionics: player turned 90 degrees left");}
+    if(at==13*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==14*TPS && a && IsAround(a)){RemoveObject(a);VrvLog("TEST avionics: attacker removed");}
+    if(at==14*TPS+TPS/2)IFace_ConsoleCmd("iface.screenshot");
+    if(at==18*TPS) {
+        VrvLog("TEST avionics: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+
+// T-834: the missile warning and the CMS. Two hostile guided projectiles on
+// the flat test map: one homing on the player, one on a friendly recycler (the
+// decoy: its engine target is another unit, so it may never warn). The CMS
+// press at 10 s clears the confirmed target; a second projectile built at 14 s
+// is removed at 18 s (SIGNAL_LOST, then the clear). A TVL failure is injected
+// at 15 s: FAILED for 6 s, then the one bounded restart.
+static inline void VrvTestMissiles(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    static Handle homing=0,decoy=0,second=0,friendly=0;
+    static Matrix pose;
+    const auto ground=[&](float ahead,float side) {
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+        return Vector(x,TerrainFindFloor(x,z),z);
+    };
+    if(at>3*TPS && at<24*TPS){SetPosition(me,pose);SetCurHealth(me,GetMaxHealth(me));}
+    if(at==3*TPS) {
+        GetPosition(me,pose);
+        friendly=BuildObject("ivrecy",team,ground(70,-120));
+        if(friendly){SetIndependence(friendly,0);SetMaxHealth(friendly,1000000);SetCurHealth(friendly,1000000);}
+        homing=BuildObject("cpcruise",enemyTeam,ground(420,40));
+        decoy=BuildObject("cpcruise",enemyTeam,ground(260,-160));
+        if(homing)SetTarget(homing,me);
+        if(decoy&&friendly)SetTarget(decoy,friendly);
+        // Built projectiles start at rest on the flat map: give the homing one
+        // the speed its ODF would launch with, aimed at the player, so the
+        // closing test has real motion to measure.
+        if(homing) {
+            const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+            const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+            SetVelocity(homing,Vector(-fx*30,0,-fz*30));
+        }
+        VrvLog("TEST missiles: built homing %d (target %s), decoy %d (target %s), friendly %d",
+            homing,GetTarget(homing)==me?"player":GetTarget(homing)?"other":"none",
+            decoy,GetTarget(decoy)==friendly?"friendly":GetTarget(decoy)?"other":"none",friendly);
+    }
+    // BuildObject may leave a projectile untargeted for a tick: retry a few
+    // times, and log the engine's answer instead of assuming it.
+    if(at>=4*TPS&&at<=6*TPS) {
+        if(homing&&IsAround(homing)&&GetTarget(homing)!=me)SetTarget(homing,me);
+        if(decoy&&friendly&&IsAround(decoy)&&GetTarget(decoy)!=friendly)SetTarget(decoy,friendly);
+    }
+    if(at>3*TPS && at%TPS==0 && at<=22*TPS) {
+        const auto line=[&](const char* name,Handle h) {
+            if(!h||!IsAround(h)){VrvLog("TEST missiles: %ds %s gone",at/TPS,name);return;}
+            const Vector p=GetPosition(h),m=GetPosition(me);
+            VrvLog("TEST missiles: %ds %s target=%s %.0f m",at/TPS,name,
+                GetTarget(h)==me?"player":GetTarget(h)?"other":"none",
+                sqrtf((p.x-m.x)*(p.x-m.x)+(p.y-m.y)*(p.y-m.y)+(p.z-m.z)*(p.z-m.z)));
+        };
+        line("homing",homing);line("decoy",decoy);line("second",second);
+    }
+    if(at==8*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==10*TPS) {
+        vrv::avionics::TestCountermeasure();
+        VrvLog("TEST missiles: CMS pressed; homing target now %s",
+            GetTarget(homing)==me?"player":GetTarget(homing)?"other":"none");
+    }
+    if(at==12*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==14*TPS) {
+        second=BuildObject("cpcruise",enemyTeam,ground(300,-60));
+        if(second)SetTarget(second,me);
+        VrvLog("TEST missiles: second missile %d (target %s)",second,
+            GetTarget(second)==me?"player":GetTarget(second)?"other":"none");
+    }
+    if(at==15*TPS)vrv::avionics::TestInjectFailure(0); // TVL: local diagnostics only
+    if(at==17*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==18*TPS) {
+        if(second&&IsAround(second)){RemoveObject(second);VrvLog("TEST missiles: second missile removed");}
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(at==19*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==24*TPS) {
+        VrvLog("TEST missiles: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+// a scout's moving struts and the hull's edges do not; the player's own hull
+// in the cockpit is not drawn. Shooters beside the player, pitched down onto
+// the pad (round angle = nose + pitch x 28.3 deg, T-648) or straight at the
+// craft; an enemy scout behind the player shoots it.
+static inline void VrvTestHoleEdges(int Turn,int TPS)
+{
+    static int first=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    namespace cv=vrv::combatvisuals;
+    // Phase 1 (3..11 s): a neutral ibrecy alone, scouts on its near side
+    // pitched down onto its pad, no enemy to turn them (run 2: scouts chasing
+    // enemies shot each other). Phase 2 (11..21 s): enemy craft.
+    struct Target {const char* odf;int phase;float ahead,side;Handle h;};
+    static Target targets[]={{"ibrecy",1,52,-38,0},{"ivscout",2,40,4,0},{"ivtank",2,40,22,0}};
+    struct Shooter {int target;float side,pitch;Handle h;};
+    // Pitch -0.22 put rounds 13 m out (run 1): the pad starts 20 m out.
+    static Shooter shooters[]={{0,-30,-.08f,0},{0,-38,-.11f,0},{0,-46,-.14f,0},{1,4,0,0},{2,22,0,0}};
+    static Handle behind=0;
+    static Matrix pose;
+    const auto ground=[&](float ahead,float side) {
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+        return Vector(x,TerrainFindFloor(x,z),z);
+    };
+    const auto facing=[&](Vector from,Vector to) {
+        float dx=to.x-from.x,dz=to.z-from.z;const float d=sqrtf(dx*dx+dz*dz);dx=d>.01f?dx/d:0.f;dz=d>.01f?dz/d:1.f;
+        Matrix m=pose;m.front=Vector(dx,0,dz);m.up=Vector(0,1,0);m.right=Vector(dz,0,-dx);m.posit=from;return m;
+    };
+    const auto build=[&](int phase) {
+        for(auto& t:targets) {
+            if(t.phase!=phase)continue;
+            // ibrecy00's drawn pad lies behind it (model z -32..0, run 4):
+            // its back faces the shooters.
+            t.h=BuildObject(t.odf,phase==1?0:enemyTeam,facing(ground(t.ahead,t.side),ground(phase==1?t.ahead+50:0,t.side)));
+            if(t.h){SetIndependence(t.h,0);SetMaxHealth(t.h,1000000);SetCurHealth(t.h,1000000);Vrv185SetVisibleTo(t.h,team,true);}
+            VrvLog("TEST hole edges: built %s %d",t.odf,t.h);
+        }
+        for(auto& s:shooters) {
+            const Target& t=targets[s.target];if(t.phase!=phase)continue;
+            Vector from=ground(4,s.side);from.y+=2;
+            s.h=BuildObject("ivscout",team,facing(from,ground(t.ahead,s.target==0?s.side:t.side)));
+            if(s.h){SetIndependence(s.h,0);SetMaxHealth(s.h,1000000);SetCurHealth(s.h,1000000);}
+        }
+    };
+    const auto marks=[&](Handle h,int& on,int& low,int& loose) {
+        on=low=loose=0;if(!h || !IsAround(h))return;
+        const unsigned id=static_cast<unsigned>(h)&0xfffff;const Vector c=GetPosition(h),mine=GetPosition(me);
+        cv::state.marks.Nearby(cv::Point{mine.x,mine.y,mine.z},400,[&](int,const cv::Mark& m) {
+            if(m.parent){if(m.parent==id){++on;if(m.localPoint.y<.6f)++low;}return true;}
+            if(std::hypot(m.point.x-c.x,m.point.z-c.z)<=34 && m.point.y-TerrainFindFloor(m.point.x,m.point.z)>.4f)++loose;
+            return true;
+        });
+    };
+    const auto report=[&](const char* when) {
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        for(auto& t:targets) {
+            if(!t.h)continue;int on=0,low=0,loose=0;marks(t.h,on,low,loose);
+            VrvLog("TEST hole edges: %s %s: %d holes on it (%d less than 0.6 m above its base: its pad), %d loose holes above the ground near it",when,t.odf,on,low,loose);
+        }
+        int on=0,low=0,loose=0;marks(me,on,low,loose);
+        VrvLog("TEST hole edges: %s player's ship %d: %d holes on it",when,me,on);
+        VrvLog("TEST hole edges: %s counters: %u craft, %u wall, %u pad holes; refused %u at edges or moving parts, %u without a still surface, %u wall misses, %u unread; "
+            "%u eye cuts; %d marks stored",when,cv::craftHoles,cv::wallHoles,cv::padHoles,cv::edgeMisses,cv::surfaceMisses,cv::wallMisses,cv::unreadHoles,cv::eyeCuts,cv::state.marks.Count());
+    };
+    const auto drop=[&](int phase) {
+        for(auto& s:shooters)if(s.h && targets[s.target].phase==phase && IsAround(s.h)) {
+            const Vector p=GetPosition(s.h),start=ground(4,s.side);
+            VrvLog("TEST hole edges: shooter %d moved %.1f m from its start",s.h,std::hypot(p.x-start.x,p.z-start.z));
+            RemoveObject(s.h);s.h=0;
+        }
+    };
+    if(at>3*TPS && at<24*TPS){SetPosition(me,pose);SetCurHealth(me,GetMaxHealth(me));}
+    if(at==3*TPS){GetPosition(me,pose);SetMaxHealth(me,1000000);SetCurHealth(me,1000000);build(1);}
+    for(auto& t:targets)if(at>3*TPS && at%TPS==0 && t.h && IsAround(t.h)){Vrv185SetVisibleTo(t.h,team,true);if(t.phase==2)Stop(t.h,1);}
+    for(auto& s:shooters)if(at%TPS==0 && s.h && IsAround(s.h))Stop(s.h,1);
+    const auto fire=[&](int phase){for(auto& s:shooters)if(s.h && targets[s.target].phase==phase && IsAround(s.h)){if(s.pitch!=0)Vrv185SetPitch(s.h,s.pitch);FireAt(s.h,0,false);}};
+    if(at>4*TPS && at<10*TPS)fire(1);
+    if(at==10*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==11*TPS) {
+        drop(1);report("pad");
+        build(2);
+        Vector from=ground(-30,0);from.y+=2;
+        behind=BuildObject("ivscout",enemyTeam,facing(from,ground(0,0)));
+        if(behind){SetIndependence(behind,0);SetMaxHealth(behind,1000000);SetCurHealth(behind,1000000);}
+        VrvLog("TEST hole edges: craft shooters %d %d, enemy behind %d",shooters[3].h,shooters[4].h,behind);
+    }
+    if(at>12*TPS && at<20*TPS) {
+        fire(2);
+        if(behind && IsAround(behind))FireAt(behind,me,false);
+    }
+    if(at==18*TPS || at==21*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==20*TPS){drop(2);if(behind && IsAround(behind)){RemoveObject(behind);behind=0;}}
+    if(at==22*TPS)report("end");
+    if(at==24*TPS) {
+        VrvLog("TEST hole edges: done");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+}
+
+// T-830: holes on a craft go once its hull is whole again. Scouts beside the
+// player shoot four enemy tanks 40 m ahead for 8 s; then one is repaired by a
+// service truck's own Service order, one by a service pod built on it, one by
+// AddHealth (any other repair), and the last stays hurt as the control. Once
+// a second: hull, the marks parented to each tank and the repaired-object
+// counters of Combat visuals.
+static inline void VrvTestHoleHeal(int Turn,int TPS)
+{
+    static int first=-1,healedAt=-1;if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemyTeam=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    struct Target {const char* role;float side;Handle h,shooter,medic;};
+    static Target targets[]={{"truck",-21,0,0,0},{"pod",-7,0,0,0},{"instant",7,0,0,0},{"control",21,0,0,0}};
+    static Matrix pose;
+    namespace cv=vrv::combatvisuals;
+    const auto marksOn=[&](Handle h) {
+        int parented=0;const unsigned id=static_cast<unsigned>(h)&0xfffff;
+        const Vector mine=GetPosition(me);
+        cv::state.marks.Nearby(cv::Point{mine.x,mine.y,mine.z},400,[&](int,const cv::Mark& m){if(m.parent==id)++parented;return true;});
+        return parented;
+    };
+    const auto ground=[&](float ahead,float side) {
+        const float length=sqrtf(pose.front.x*pose.front.x+pose.front.z*pose.front.z);
+        const float fx=length>.01f?pose.front.x/length:0.f,fz=length>.01f?pose.front.z/length:1.f;
+        const float x=pose.posit.x+fx*ahead+fz*side,z=pose.posit.z+fz*ahead-fx*side;
+        return Vector(x,TerrainFindFloor(x,z),z);
+    };
+    if(at>3*TPS && at<70*TPS)SetPosition(me,pose);
+    if(at==3*TPS) {
+        GetPosition(me,pose);
+        for(auto& t:targets) {
+            const Vector spot=ground(40,t.side);Vector s=ground(4,t.side*.6f+(t.side<0?-4.f:4.f));s.y+=2;
+            float dx=spot.x-s.x,dz=spot.z-s.z;const float d=sqrtf(dx*dx+dz*dz);dx/=d;dz/=d;
+            Matrix facing=pose;facing.up=Vector(0,1,0);
+            facing.front=Vector(-dx,0,-dz);facing.right=Vector(-dz,0,dx);facing.posit=spot;
+            t.h=BuildObject("ivtank",enemyTeam,facing);
+            if(t.h){SetIndependence(t.h,0);SetMaxHealth(t.h,6000);SetCurHealth(t.h,6000);Vrv185SetVisibleTo(t.h,team,true);}
+            facing.front=Vector(dx,0,dz);facing.right=Vector(dz,0,-dx);facing.posit=s;
+            t.shooter=BuildObject("ivscout",team,facing);
+            if(t.shooter){SetIndependence(t.shooter,0);SetMaxHealth(t.shooter,1000000);SetCurHealth(t.shooter,1000000);}
+            VrvLog("TEST hole heal: built %s tank %d, shooter %d",t.role,t.h,t.shooter);
+        }
+    }
+    for(auto& t:targets)if(at>3*TPS && at%TPS==0 && t.h && IsAround(t.h)){Vrv185SetVisibleTo(t.h,team,true);Stop(t.h,1);}
+    if(at>4*TPS && at<12*TPS)for(auto& t:targets)if(t.h && t.shooter && IsAround(t.h) && IsAround(t.shooter))FireAt(t.shooter,0,false);
+    // The scouts' own AI keeps shooting an enemy in sight: take them away.
+    if(at==12*TPS+TPS/2)for(auto& t:targets)if(t.shooter && IsAround(t.shooter)){RemoveObject(t.shooter);t.shooter=0;}
+    if(at==12*TPS)IFace_ConsoleCmd("iface.screenshot");
+    if(at==13*TPS) {
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        for(auto& t:targets) {
+            if(!t.h || !IsAround(t.h)){VrvLog("TEST hole heal: %s gone",t.role);continue;}
+            const long hull=GetCurHealth(t.h),maximum=GetMaxHealth(t.h);
+            VrvLog("TEST hole heal: %s after fire: hull %ld/%ld, %d marks on it",t.role,hull,maximum,marksOn(t.h));
+            // Shields can soak the scouts' rounds: open a hull deficit then.
+            if(hull>=maximum){SetCurHealth(t.h,maximum*6/10);VrvLog("TEST hole heal: %s hull unhurt by fire, set to %ld",t.role,maximum*6/10);}
+        }
+    }
+    if(at==14*TPS) {
+        for(auto& t:targets) {
+            if(!t.h || !IsAround(t.h))continue;
+            const Vector p=GetPosition(t.h);
+            if(!strcmp(t.role,"truck")) {
+                // The truck wanders off with a fight when built far away (T-818).
+                Matrix there=pose;there.posit=ground(40,t.side+8);there.posit.y+=2;
+                t.medic=BuildObject("ivserv",enemyTeam,there);
+                if(t.medic)Service(t.medic,t.h,1);
+                VrvLog("TEST hole heal: truck %d services the tank, hull %ld",t.medic,GetCurHealth(t.h));
+            } else if(!strcmp(t.role,"pod")) {
+                const Handle pod=BuildObject("apserv",0,Vector(p.x,p.y+1,p.z));
+                VrvLog("TEST hole heal: pod %d on the tank, hull %ld",pod,GetCurHealth(t.h));
+            } else if(!strcmp(t.role,"instant")) {
+                AddHealth(t.h,GetMaxHealth(t.h));
+                VrvLog("TEST hole heal: instant repair, hull %ld",GetCurHealth(t.h));
+            }
+        }
+    }
+    if(at>14*TPS && at%(2*TPS)==0)for(auto& t:targets)
+        if(t.medic && IsAround(t.medic) && t.h && IsAround(t.h) && GetCurrentCommand(t.medic)!=CMD_SERVICE && GetCurHealth(t.h)<GetMaxHealth(t.h))Service(t.medic,t.h,1);
+    if(at>=13*TPS && at%TPS==0) {
+        std::lock_guard<std::mutex> lock(cv::stateMutex);
+        char line[512]="";int used=0;
+        for(auto& t:targets) {
+            if(!t.h || !IsAround(t.h))continue;
+            used+=sprintf_s(line+used,sizeof(line)-used,"%s %ld/%ld %d marks seen %d; ",t.role,GetCurHealth(t.h),GetMaxHealth(t.h),marksOn(t.h),IsVisibleTo(t.h,team)?1:0);
+        }
+        VrvLog("TEST hole heal: %ds %scleared %u holes on %u objects",at/TPS,line,cv::healedMarks,cv::healedObjects);
+        const Target& truck=targets[0];
+        if(healedAt<0 && at>14*TPS && truck.h && IsAround(truck.h) && GetCurHealth(truck.h)>=GetMaxHealth(truck.h))healedAt=at;
+    }
+    // Close-ups from 9 m before a tank's nose, where the scouts' rounds meet
+    // it: the control at 12 s, then the truck's tank once whole and the
+    // control again.
+    {
+        static bool filming=false;Handle subject=0;
+        if(at>=11*TPS+TPS/2 && at<12*TPS+TPS/2)subject=targets[3].h;
+        if(healedAt>0 && at>=healedAt+TPS+TPS/2 && at<healedAt+2*TPS+TPS/2)subject=targets[0].h;
+        if(healedAt>0 && at>=healedAt+2*TPS+TPS/2 && at<healedAt+3*TPS+TPS/2)subject=targets[3].h;
+        if(subject && IsAround(subject)) {
+            if(!filming){CameraReady();filming=true;}
+            Matrix m;GetPosition(subject,m);
+            const Vector eye(m.posit.x+m.front.x*9+m.right.x*3,m.posit.y+2.5f,m.posit.z+m.front.z*9+m.right.z*3);
+            Vector dir(m.posit.x-eye.x,m.posit.y-eye.y,m.posit.z-eye.z);const float n=sqrtf(dir.x*dir.x+dir.y*dir.y+dir.z*dir.z);
+            if(n>.01f){dir.x/=n;dir.y/=n;dir.z/=n;}
+            SetCameraPosition(eye,dir);
+        } else if(filming){CameraFinish();filming=false;}
+    }
+    if(healedAt>0 && (at==healedAt+2*TPS || at==healedAt+3*TPS))IFace_ConsoleCmd("iface.screenshot");
+    if((healedAt>0 && at==healedAt+4*TPS) || at==70*TPS) {
+        VrvLog("TEST hole heal: done (truck repaired %s)",healedAt>0?"yes":"no");
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        healedAt=-2;
+    }
+}
+
 // T-820: a swarm of real ejected AI pilots walks home past live enemies. Per
 // simulated second it logs the wall time that second took, the pilot
 // controller's calls and scans and how many pilots hold a target; landed.txt
 // in VRV_SIGNAL_DIR tells the runner to sample stacks while they walk.
-static inline void VrvTestPilotSwarm(int Turn,int TPS)
+static inline void VrvTestPilotSwarm(int Turn,int TPS,bool nearFoes=false)
 {
     static int first=-1,lastTurn=0;static Handle home=0;static std::vector<Handle> earlier,pilots;
+    static std::vector<Handle> triggerFoes;
+    static const bool triggerProbe=[] {char v[8]="";size_t n=0;return getenv_s(&n,v,sizeof(v),"VRV_PILOT_TRIGGER_PROBE")==0 && v[0]=='1';}();
     static std::chrono::steady_clock::time_point last;static unsigned lastCalls=0,lastScans=0;
     static double slowest=0,total=0;static int seconds=0;
     if(first<0)first=Turn;
@@ -2462,8 +3107,8 @@ static inline void VrvTestPilotSwarm(int Turn,int TPS)
         for(int i=0;i<24;++i)if(const Handle h=BuildObject("ivscout",team,spot(170.f+(i/6)*12.f,((i%6)-2.5f)*12.f)))ships.push_back(h);
         int foes=0;
         for(int i=0;i<8;++i) {
-            const Handle h=BuildObject("fvscout",enemyTeam,spot(205.f+(i%2)*25.f,((i/2)-1.5f)*40.f));
-            if(!h)continue;++foes;
+            const Handle h=BuildObject("fvscout",enemyTeam,spot((nearFoes?85.f:205.f)+(i%2)*25.f,((i/2)-1.5f)*40.f));
+            if(!h)continue;++foes;triggerFoes.push_back(h);
             SetMaxHealth(h,60000);SetCurHealth(h,60000);SetIndependence(h,0);Vrv185SetVisibleTo(h,team,true);
         }
         size_t count=0;GetAllGameObjectHandles(count,nullptr);earlier.resize(count);if(count)GetAllGameObjectHandles(count,earlier.data());
@@ -2472,6 +3117,10 @@ static inline void VrvTestPilotSwarm(int Turn,int TPS)
         char every[8]="";size_t length=0;
         if(getenv_s(&length,every,sizeof(every),"VRV_PILOT_EVERY_CALL")!=0 || !length)strcpy_s(every,"0");
         VrvLog("TEST pilot swarm: %zu ships ejected %.0f m from recycler %d, %d enemies, every call %s",ships.size(),alen,home,foes,every);
+    }
+    if(triggerProbe && at==42*TPS) {
+        for(Handle foe:triggerFoes)if(IsAround(foe))RemoveObject(foe);
+        VrvLog("TEST pilot aim: removed all probe enemies at 42 s; native trigger must release");
     }
     if(at>4*TPS && at<=75*TPS && at%TPS==0) {
         {
@@ -2482,21 +3131,32 @@ static inline void VrvTestPilotSwarm(int Turn,int TPS)
                 pilots.push_back(h);
             }
         }
-        int alive=0,armed=0,targeted=0,grounded=0;float range=0;
+        int alive=0,armed=0,targeted=0,grounded=0,firing=0;float range=0;bool loggedPilot=false;
+        long foeHull=0;for(Handle foe:triggerFoes)if(IsAround(foe))foeHull+=GetCurHealth(foe);
         const auto base=home && IsAround(home)?GetPosition(home):Vector();
         for(const Handle p:pilots) {
             if(!IsAround(p) || !IsAlive2(p))continue;
-            ++alive;if(GetTarget(p))++targeted;if(GetWeaponMask(p))++armed;
+            ++alive;if(GetTarget(p))++targeted;if(GetWeaponMask(p))++armed;if(GetControls(p).fire)++firing;
             const auto at2=GetPosition(p);if(std::fabs(GetVelocity(p).y)<=3)++grounded;
             range+=std::hypot(at2.x-base.x,at2.z-base.z);
+            if(at>=10*TPS && at<=55*TPS && !loggedPilot) {
+                loggedPilot=true;
+                Matrix pose;GetPosition(p,pose);const auto stick=GetControls(p);
+                const Handle foe=GetTarget(p);const auto enemy=foe?GetPosition(foe):at2;
+                const float dx=enemy.x-at2.x,dz=enemy.z-at2.z,n=std::hypot(dx,dz);
+                const float facing=n>.001f?(dx*pose.front.x+dz*pose.front.z)/n:0;
+                const auto velocity=GetVelocity(p);const float hx=base.x-at2.x,hz=base.z-at2.z,h=std::hypot(hx,hz);
+                VrvLog("TEST pilot aim: t %d pilot %d target %d home %.1f m facing %.3f throttle %+.2f strafe %+.2f fire %d home speed %+.2f",
+                    at/TPS,p,foe,h,facing,stick.braccel,stick.strafe,stick.fire?1:0,h>.001f?(hx*velocity.x+hz*velocity.z)/h:0);
+            }
         }
         const auto now=std::chrono::steady_clock::now();
         const double wall=std::chrono::duration<double,std::milli>(now-last).count();
         const int turns=Turn-lastTurn;
         const unsigned calls=vrv::pilotretreat::calls-lastCalls,scans=vrv::pilotretreat::scans-lastScans;
         if(at>=25*TPS){slowest=(std::max)(slowest,wall);total+=wall;++seconds;}
-        VrvLog("TEST pilot swarm: t %d s, %d turns took %.0f ms wall, pilots %zu alive %d grounded %d armed %d targeted %d, mean %.0f m home, controller calls %u scans %u, last reason %d",
-            at/TPS,turns,wall,pilots.size(),alive,grounded,armed,targeted,alive?range/alive:0.f,calls,scans,static_cast<int>(vrv::pilotretreat::reason));
+        VrvLog("TEST pilot swarm: t %d s, %d turns took %.0f ms wall, pilots %zu alive %d grounded %d armed %d targeted %d firing %d foeHull %ld, mean %.0f m home, controller calls %u scans %u, last reason %d",
+            at/TPS,turns,wall,pilots.size(),alive,grounded,armed,targeted,firing,foeHull,alive?range/alive:0.f,calls,scans,static_cast<int>(vrv::pilotretreat::reason));
         last=now;lastTurn=Turn;lastCalls=vrv::pilotretreat::calls;lastScans=vrv::pilotretreat::scans;
         if(at==25*TPS)signal("landed.txt");
         if(at==75*TPS) {
@@ -3005,6 +3665,9 @@ static inline void VrvTestScenario(int Turn, int TPS)
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "armorymines") && !IsNetworkOn() && TPS>0) {
+			VrvTestArmoryMines(Turn,TPS);return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "patrolspin") && !IsNetworkOn() && TPS>0) {
 			VrvTestPatrolSpin(Turn,TPS);return;
 		}
@@ -3030,8 +3693,32 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "huntend") && !IsNetworkOn() && TPS>0) {
 			VrvTestHuntEnd(Turn,TPS);return;
 		}
-		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "pilotswarm") && !IsNetworkOn() && TPS>0) {
-			VrvTestPilotSwarm(Turn,TPS);return;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && (!strcmp(which, "pilotswarm") || !strcmp(which,"pilotaim")) && !IsNetworkOn() && TPS>0) {
+			VrvTestPilotSwarm(Turn,TPS,!strcmp(which,"pilotaim"));return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "holeshade") && !IsNetworkOn() && TPS>0) {
+			VrvTestHoleShade(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "sndpoints") && !IsNetworkOn() && TPS>0) {
+			VrvTestSndPoints(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "holetargets") && !IsNetworkOn() && TPS>0) {
+			VrvTestHoleTargets(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "skinholes") && !IsNetworkOn() && TPS>0) {
+			VrvTestSkinHoles(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "avionics") && !IsNetworkOn() && TPS>0) {
+			VrvTestAvionics(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "avionicsmws") && !IsNetworkOn() && TPS>0) {
+			VrvTestMissiles(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "holeedges") && !IsNetworkOn() && TPS>0) {
+			VrvTestHoleEdges(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "holeheal") && !IsNetworkOn() && TPS>0) {
+			VrvTestHoleHeal(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "combatvisuals") && !IsNetworkOn() && TPS>0) {
 			VrvTestCombatVisuals(Turn,TPS);return;

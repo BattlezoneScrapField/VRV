@@ -22,4 +22,10 @@ void Lob(int Turn, int TPS, CapFn Cap, void *Context);
 // is the mortar round of a computer-driven craft that has an enemy to land on.
 bool AimRound(Handle Shooter, const Vector &From, const Vector &Velocity, const char *Odf, Vector &Aimed);
 
+// T-335: the first hardpoint of h in `allowed` that lays combat mines, with
+// the mines' spacing and ammo cost; false when it has none.
+bool MineSlot(Handle h, int allowed, int &slot, float &spacing, float &cost);
+// The spacing of the combat mine h is, 0 for anything else.
+float MineSpacingOf(Handle h);
+
 } } // namespace vrv::weaponchoice

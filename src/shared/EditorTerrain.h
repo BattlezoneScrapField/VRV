@@ -131,6 +131,19 @@ static inline std::string Base(const char *file)
 	if(dot != std::string::npos) s.erase(dot);
 	return s;
 }
+
+// Bounded reads of the indexed map resources, including binary .ter bytes.
+template<class Load> static std::string ReadResource(const std::string &name, size_t limit, Load load)
+{
+	if(name.empty()) return std::string();
+	size_t count = 0;
+	load(name.c_str(), nullptr, count); // SDK size queries return false; count is the result.
+	if(!count || count > limit) return std::string();
+	std::string bytes(count, '\0');
+	if(!load(name.c_str(), &bytes[0], count) || count > bytes.size()) return std::string();
+	bytes.resize(count);
+	return bytes;
+}
 // A .trn's HeightGranularity (0.1 when it has none).
 static inline float Granularity(const std::string &trn)
 {

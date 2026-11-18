@@ -198,6 +198,7 @@ int main(int argc, char **argv)
 		const auto open = Entry(Page::OpenMap, Mode::None, "my_map.bzn");
 		Check(open.find("Cmd(\"shell.single.launch my_map.bzn\");") != std::string::npos && open.find("VrvStarting") != std::string::npos, "opens the map");
 		Check(open.find("VrvPlayNowRoll") == std::string::npos, "no PLAY NOW roll");
+		Check(open.find("Cmd(\"vrv.maps.edit 1\");") < open.find("Cmd(\"shell.single.launch my_map.bzn\");"), "editing intent is armed immediately before the Map Creator launch");
 		for(const char *bad : { "my map.bzn", "my\"map.bzn", "MyMap.bzn", "my_map.trn", ".bzn", "" })
 			Check(Entry(Page::OpenMap, Mode::None, bad).find("shell.single.launch") == std::string::npos, "unsafe name opens nothing");
 	}

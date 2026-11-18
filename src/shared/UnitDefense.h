@@ -218,7 +218,7 @@ private:
 		float shotSeen;     // GetLastEnemyShot() at the last look
 		Handle fight;       // transit enemy; on station, the tracked firing target
 		int fightStarted;
-		// Defend base: a pod or bay it drives to first, hurt and undeployed
+		// Defense repair trip: a pod or bay, from transit or a deployed post
 		// (not saved: a loaded turret goes straight to its post).
 		Handle repairSpot;
 		int repairStarted;

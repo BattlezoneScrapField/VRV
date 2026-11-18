@@ -59,6 +59,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Comman
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-NativeOrderStream.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineEvents.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EnginePilotSteer.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotFpsResponse.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ObjectTrace.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ChecksumTrace.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineBuildQueue.ps1" || exit /b 1
@@ -80,10 +81,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Damage
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Announcer.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Killfeed.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MeshIcon.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MeshSurface.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-FontTool.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-WeaponChoice.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Bz2Classic.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EditorPath.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoEditing.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoFrameExport.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 
@@ -111,16 +115,16 @@ if /i "%CONFIG%"=="debug" (
 )
 
 set "SRC_Strategy02=strategy\VRVStrat.cpp shared\CpuDirector.cpp shared\CpuTactics.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\PlayerRestore.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp"
-set "SRC_Strategy02=%SRC_Strategy02% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorPreviewHost.cpp shared\EditorSaveHost.cpp shared\EditorTerrainTest.cpp shared\EditorPathHost.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\KillfeedHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
+set "SRC_Strategy02=%SRC_Strategy02% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorPreviewHost.cpp shared\EditorSaveHost.cpp shared\SoundPointsHost.cpp shared\EditorTerrainTest.cpp shared\EditorPathHost.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\KillfeedHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
 if "%VRV_DIRECT_SOURCE_MAPS%"=="1" set "SRC_Strategy02=%SRC_Strategy02% instant\InstantMission.cpp shared\Taunts.cpp"
 set "SRC_Instant=instant\InstantMain.cpp instant\InstantMission.cpp shared\CpuDirector.cpp shared\CpuTactics.cpp shared\AiDispatch.cpp shared\Portals.cpp shared\Attachments.cpp shared\WorldRules.cpp shared\Carriers.cpp shared\UnitOrders.cpp shared\HuntTactics.cpp shared\HealAll.cpp shared\UnitRadio.cpp shared\UnitDefense.cpp shared\HoverAces.cpp shared\MathUtils.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\Taunts.cpp shared\TRNAllies.cpp"
-set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorPreviewHost.cpp shared\EditorSaveHost.cpp shared\EditorTerrainTest.cpp shared\EditorPathHost.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\KillfeedHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
-set "SRC_Strategy02=%SRC_Strategy02% shared\DamageDirectionHost.cpp shared\FontToolHost.cpp shared\WeaponChoiceHost.cpp shared\Bz2ClassicHost.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
-set "SRC_Instant=%SRC_Instant% shared\DamageDirectionHost.cpp shared\FontToolHost.cpp shared\WeaponChoiceHost.cpp shared\Bz2ClassicHost.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
+set "SRC_Instant=%SRC_Instant% shared\WorkshopBootstrap.cpp shared\EditorWheel.cpp shared\EditorTerrainHost.cpp shared\EditorBrushHost.cpp shared\EditorPreviewHost.cpp shared\EditorSaveHost.cpp shared\SoundPointsHost.cpp shared\EditorTerrainTest.cpp shared\EditorPathHost.cpp shared\HudTunerHost.cpp shared\GamePrefsHost.cpp shared\HitmarkerHost.cpp shared\AnnouncerHost.cpp shared\KillfeedHost.cpp shared\HudBoxesHost.cpp shared\CrosshairHost.cpp shared\ExtrasHost.cpp shared\HudCursor.cpp shared\HudTunerTest.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
+set "SRC_Strategy02=%SRC_Strategy02% shared\DamageDirectionHost.cpp shared\AvionicsHost.cpp shared\FontToolHost.cpp shared\WeaponChoiceHost.cpp shared\IdleMinesHost.cpp shared\Bz2ClassicHost.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
+set "SRC_Instant=%SRC_Instant% shared\DamageDirectionHost.cpp shared\AvionicsHost.cpp shared\FontToolHost.cpp shared\WeaponChoiceHost.cpp shared\IdleMinesHost.cpp shared\Bz2ClassicHost.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
 set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
 set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
-set "SRC_VrvPrepare=shared\MapPreparation.cpp shared\MenuKeys.cpp shared\LoadBar.cpp shared\EngineParallelScrap.cpp shared\EngineBuildFacing.cpp shared\SplashScreen.cpp shared\VrvLog.cpp"
+set "SRC_VrvPrepare=shared\MapPreparation.cpp shared\MenuKeys.cpp shared\LoadBar.cpp shared\EngineParallelScrap.cpp shared\EngineBuildFacing.cpp shared\SplashScreen.cpp shared\VrvLog.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
 
 set "FAILED="
 for %%T in (%TARGETS%) do (
@@ -141,7 +145,7 @@ exit /b 0
 
 :build_dll
 set "NAME=%~1"
-set "SRCS=%~2 shared\EngineApi.cpp"
+set "SRCS=%~2 shared\EngineApi.cpp shared\VideoEditingHost.cpp"
 set "OBJ=%OUT%\obj\%NAME%"
 if not exist "%OBJ%" mkdir "%OBJ%"
 set "OBJS="

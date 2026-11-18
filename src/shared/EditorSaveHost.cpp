@@ -9,11 +9,12 @@
 // map. The .inf and .des go beside them, so the next save and a later load
 // find the same details.
 //
-// The picture: the game's own screenshot command, with the editor's windows
-// switched off, the camera over the middle of the map looking down, fog out
-// and visibility wide. The frame is cut to a square, the way the stock maps'
-// previews were made, and written as an uncompressed DX10 sRGB DDS (T-508:
-// the game shows sRGB data as it is).
+// The picture (T-837): the editor's own camera straight down over the map's
+// middle with a narrow view, every window and the cursor off, fog out and
+// visibility wide, then the game's own screenshot command. The frame's
+// centred square is the map, the way the stock maps' previews were made,
+// written as an uncompressed DX10 sRGB DDS (T-508: the game shows sRGB data
+// as it is).
 #include <ScriptUtils.h>
 #include <Windows.h>
 #include <wincodec.h>
@@ -30,16 +31,17 @@
 #include <system_error>
 #include <vector>
 #include "EditorPools.h"
-#include "EditorSoundLoop.h"
 #include "EditorProjects.h"
 #include "EditorSave.h"
 #include "EditorSaveHost.h"
 #include "EditorBrushHost.h"
+#include "EditorPreviewHost.h"
 #include "EngineMessages.h"
 #include "IFaceText.h"
 #include "MapCreatorHost.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
+#include "WorkshopBootstrap.h"
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -69,11 +71,6 @@ const char *const kFINAL = "vrv.editor.save.final";
 const char *const kPOOL_PRESS = "vrv.editor.pool.press";
 const wchar_t *const kPOOL_FOLDER = L"VRV Generated";
 // T-716: the invisible sound-loop spawner made for this map.
-const char *const kSND_PRESS = "vrv.editor.snd.press";
-const char *const kSND_FILE = "vrv.editor.snd.file";
-const char *const kSND_INTERVAL = "vrv.editor.snd.interval";
-const char *const kSND_VOLUME = "vrv.editor.snd.volume";
-const char *const kSND_RANGE = "vrv.editor.snd.range";
 
 std::string ReadFile(const fs::path &path, size_t limit = 256U * 1024U)
 {
@@ -153,48 +150,65 @@ std::string ReadMapFile(const char *file)
 	return bytes;
 }
 
-// T-715: write Pool_<texture>.odf for the Texture page's selected tile into
-// the player's own VRV resources, where the game reads its extra ODFs from.
+// A file from the game's own indexed files (the stock pool's model), or
+// nothing.
+std::string GameFile(const char *name, size_t limit = 1024U * 1024U)
+{
+	size_t count = 0;
+	LoadFile(name, nullptr, count); // false for a size query, the size is set
+	if(!count || count > limit) return std::string();
+	std::string bytes(count, '\0');
+	if(!LoadFile(name, &bytes[0], count)) return std::string();
+	bytes.resize(count);
+	return bytes;
+}
+
+// T-715/T-837: the Texture page's selected tile as a pool, kept in the
+// player's own VRV resources (addon\VRV Generated): Pool_<texture>.odf, its
+// copy of the stock pool's model and the plate's material (EditorPools.h).
+// The folder joins the game's files at once, so the pool is Place's object
+// now; the Object tool's Resources list carries it from the next start
+// (MapPreparation.cpp GeneratedEditorObjects).
 void MakePool()
 {
+	using namespace vrv::editorpools;
 	const int slot = IFace_GetInteger("editor.texture.index");
 	const char *trn = GetMapTRNFilename();
 	const std::string world = ReadMapFile(trn);
 	if(world.empty()) { Say("The map's .trn could not be read."); VrvLog("Editor pool: %s unreadable", trn ? trn : "(no trn)"); return; }
-	const std::string texture = vrv::editorpools::TileTexture(world, slot);
+	const std::string texture = TileTexture(world, slot);
 	if(texture.empty()) { Say("The Texture page's tile has no texture in this map."); VrvLog("Editor pool: tile %d has no TileTexture", slot); return; }
+	const std::string dds = DdsName(texture);
+	if(dds.empty() || !DoesFileExist(dds.c_str())) { Say("The game has no " + dds + " for tile " + std::to_string(slot) + "."); VrvLog("Editor pool: tile %d = %s, no %s", slot, texture.c_str(), dds.c_str()); return; }
+	const std::string material = MaterialName(texture);
+	const std::string mesh = Mesh(GameFile(kBASE_MESH), material);
+	if(mesh.empty()) { Say("The game's pool model is not the one VRV knows."); VrvLog("Editor pool: %s missing or changed", kBASE_MESH); return; }
 	const std::wstring profile = vrv::profile::Folder();
 	if(profile.empty()) { Say("No player profile."); return; }
 	const fs::path folder = fs::path(profile) / L"addon" / kPOOL_FOLDER;
 	std::error_code error;
 	fs::create_directories(folder, error);
-	const std::string name = vrv::editorpools::Name(texture);
-	const fs::path out = folder / (std::wstring(name.begin(), name.end()) + L".odf");
-	if(!WriteFile(out, vrv::editorpools::Odf(texture, Base(GetMissionFilename())))) { Say("The pool could not be written."); VrvLog("Editor pool: %ls failed", out.c_str()); return; }
-	Say("Pool made: " + name);
-	VrvLog("Editor pool: tile %d = %s -> %ls", slot, texture.c_str(), out.c_str());
-}
-
-// T-716: SoundLoop_<map>_<sound>.odf and the pulse it spawns, in the same
-// player folder: the editor's own object list shows them from the next start.
-void MakeSoundLoop()
-{
-	const std::wstring profile = vrv::profile::Folder();
-	if(profile.empty()) { Say("No player profile."); return; }
-	std::string sound = GetText(kSND_FILE);
-	if(sound.empty()) { Say("Name a sound file first."); return; }
-	if(sound.size() < 4 || _stricmp(sound.c_str() + sound.size() - 4, ".wav")) sound += ".wav";
-	const std::string map = Base(GetMissionFilename());
-	const int interval = GetInt(kSND_INTERVAL), volume = GetInt(kSND_VOLUME), range = GetInt(kSND_RANGE);
-	const std::string name = vrv::editorsoundloop::Name(map, sound);
-	const fs::path folder = fs::path(profile) / L"addon" / kPOOL_FOLDER;
-	std::error_code error;
-	fs::create_directories(folder, error);
-	const fs::path out = folder / (std::wstring(name.begin(), name.end()) + L".odf");
-	if(!WriteFile(out, vrv::editorsoundloop::Odf(map, sound, interval, volume, range))) { Say("The sound loop could not be written."); VrvLog("Editor sound loop: %ls failed", out.c_str()); return; }
-	WriteFile(folder / L"vrv_sndpulse.odf", vrv::editorsoundloop::PulseOdf());
-	Say("Sound loop made: " + name);
-	VrvLog("Editor sound loop: %s, interval %d s, volume %d, range %d -> %ls", sound.c_str(), interval, volume, range, out.c_str());
+	const std::string name = Name(texture);
+	const std::wstring wide(name.begin(), name.end()), wideMaterial(material.begin(), material.end());
+	const bool normal = DoesFileExist(MapName(dds, 'n').c_str()), specular = DoesFileExist(MapName(dds, 's').c_str()), glow = DoesFileExist(MapName(dds, 'e').c_str());
+	const fs::path odf = folder / (wide + L".odf");
+	if(!WriteFile(folder / wideMaterial, Material(dds, normal, specular, glow)) || !WriteFile(folder / (wide + L".msh"), mesh) ||
+		!WriteFile(odf, Odf(texture, Base(GetMissionFilename()))))
+	{
+		Say("The pool could not be written.");
+		VrvLog("Editor pool: %ls failed", odf.c_str());
+		return;
+	}
+	// The folder again in the game's base stream (as AnnouncerHost does): a
+	// file written now is not in the index the game made at its start.
+	const bool mounted = ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\addon\\VRV Generated\");}}");
+	const std::string odfName = name + ".odf";
+	const bool seen = mounted && DoesFileExist(odfName.c_str()) && DoesFileExist((name + ".msh").c_str());
+	if(seen) IFace_SetString("editor.object.config", name.c_str()); // Place puts it down now
+	Say(seen ? name + " made and picked: Place puts it down. Resources lists it from the next start."
+		: name + " made. It can be placed from the next start (Resources list).");
+	VrvLog("Editor pool: tile %d = %s -> %ls (%s, plate %s%s%s%s), %s", slot, texture.c_str(), odf.c_str(), material.c_str(), dds.c_str(),
+		normal ? " +n" : "", specular ? " +s" : "", glow ? " +e" : "", seen ? "in the game's files now" : "from the next start");
 }
 
 // T-719: every .bzn under the profile's addon folder, newest first; T-763:
@@ -415,22 +429,104 @@ void LoadOnce()
 }
 
 // ---------------------------------------------------------------------------
-// The satellite picture: one screenshot with the editor's windows off, the
-// camera over the map's middle looking down, fog out. The engine's own
-// screenshot command writes a PNG into <profile>\screenshots.
+// The satellite picture (T-837): the map seen from straight above, the way
+// the stock previews were made (braveliltoaster.dds), not the editor's view
+// as it stands.
+//
+// The editor's own camera (2.0.185 "EDITOR", per frame 0x11540e) is driven:
+// the point it turns about over the map's middle at the ground's middle
+// height, pitch straight down, yaw 0, the distance and field of view from
+// EditorSave.h PictureFor, near and far around the map. The targets and the
+// smoothed values are both written every tick, so there is no glide. Nothing
+// goes through CameraReady/CameraFinish: in the editor CameraReady only
+// queues the engine's CINERACTIVE view, the editor keeps drawing, and the
+// queued view takes over when the editor closes (owner's log 12.11.2026:
+// "[View] Entering run code [CINERACTIVE]" on leaving the editor, no HUD,
+// the game at about a turn a second, only quitting got out).
+//
+// The editor's windows go off by name; anything else the interface would
+// draw is hidden by its drawn bit for the picture's ticks, the mouse cursor
+// with it, and the green brush is put under the ground
+// (EditorPreviewHost.h Bury). The game's screenshot command writes a PNG
+// into <profile>\screenshots.
+namespace cam {
+const DWORD kTARGET = 0x6d847c;    // x, y, z the camera turns about
+const DWORD kSMOOTH = 0x6d8488;    // the same, as drawn
+const DWORD kPITCH = 0xa87b414;    // radians down from level; drawn value at +4
+const DWORD kYAW = 0xa87b41c;      // radians; drawn value at +4
+const DWORD kDISTANCE = 0xa87b424; // metres; drawn value at +4
+const DWORD kFOV_USED = 0xa87b430; // radians the projection was last built with
+const DWORD kOPTIONS = 0x4c2ec0;   // the options record*
+const int kOPTIONS_FOV = 0xd16;    // byte: whole horizontal degrees
+const DWORD kVIEW = 0x5fc298;      // the drawn camera*
+const int kNEAR = 0x3c0, kFAR = 0x3c4;
+const DWORD kSCREEN_WIDTH = 0x580e494, kSCREEN_HEIGHT = 0x580e498;
+const DWORD kCURSOR = 0xa8edf68;   // above 0: the cursor is drawn and hit-tested
+const DWORD kROOT = 0xa8ee2dc;     // the interface's desktop control*
+const int kCHILDREN = 0x17c;       // byte set; +4 first node {control, previous, next}
+const int kFLAGS = 0x118;          // 0x10 active, 0x20 drawn
+const int kNAME = 0xfc;            // std::string
+const float kDOWN = 1.5707964f;    // the engine's own key limit for pitch
+const int kSETTLE_TICKS = 20;      // the ground's detail catches up at the new height
+}
+
+template<typename T> T &At(unsigned char *base, DWORD offset) { return *reinterpret_cast<T *>(base + offset); }
+
+// The instructions that read or write each value above, as 2.0.185 has them.
+// Another build of the game only loses the picture; the save itself stands.
+bool CameraCodeKnown(unsigned char *image)
+{
+	struct Site { DWORD at; unsigned char op[4]; int size; DWORD data; };
+	const Site sites[] = {
+		{ 0x11542b, { 0x8b, 0x35 }, 2, cam::kVIEW },                   // mov esi, [camera]
+		{ 0x11543b, { 0xa1 }, 1, cam::kOPTIONS },                       // mov eax, [options]
+		{ 0x1154d7, { 0xf3, 0x0f, 0x11, 0x0d }, 4, cam::kPITCH },       // movss [pitch], xmm1
+		{ 0x115589, { 0xf3, 0x0f, 0x11, 0x1d }, 4, cam::kYAW },         // movss [yaw], xmm3
+		{ 0x115603, { 0xf3, 0x0f, 0x11, 0x15 }, 4, cam::kDISTANCE },    // movss [distance], xmm2
+		{ 0x11578b, { 0xf3, 0x0f, 0x11, 0x35 }, 4, cam::kTARGET },      // movss [target x], xmm6
+		{ 0x1159c6, { 0xf3, 0x0f, 0x11, 0x35 }, 4, cam::kSMOOTH },      // movss [drawn x], xmm6
+		{ 0x115c35, { 0xf3, 0x0f, 0x11, 0x05 }, 4, cam::kFOV_USED },    // movss [fov used], xmm0
+	};
+	for(const Site &s : sites)
+	{
+		if(!vrv::messages::Readable(image + s.at, s.size + 4) || std::memcmp(image + s.at, s.op, s.size)) return false;
+		std::uint32_t data = 0;
+		std::memcpy(&data, image + s.at + s.size, 4);
+		if(data != static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + s.data))) return false;
+	}
+	static const unsigned char fov[] = { 0x0f, 0xb6, 0x80, 0x16, 0x0d, 0x00, 0x00 };          // movzx eax, byte [eax+0xd16]
+	static const unsigned char planes[] = { 0xf3, 0x0f, 0x10, 0x96, 0xc4, 0x03, 0x00, 0x00 }; // movss xmm2, [esi+0x3c4]
+	return vrv::messages::Readable(image + 0x11544a, sizeof(fov)) && !std::memcmp(image + 0x11544a, fov, sizeof(fov)) &&
+		vrv::messages::Readable(image + 0x115499, sizeof(planes)) && !std::memcmp(image + 0x115499, planes, sizeof(planes));
+}
+
+unsigned char *Pointed(unsigned char *image, DWORD rva, int need)
+{
+	if(!image || !vrv::messages::Readable(image + rva, 4)) return nullptr;
+	unsigned char *p = At<unsigned char *>(image, rva);
+	return p && vrv::messages::Readable(p, static_cast<size_t>(need)) ? p : nullptr;
+}
+unsigned char *ViewCamera(unsigned char *image) { return Pointed(image, cam::kVIEW, cam::kFAR + 4); }
+unsigned char *Options(unsigned char *image) { return Pointed(image, cam::kOPTIONS, cam::kOPTIONS_FOV + 1); }
+
 struct Preview
 {
-	int stage = 0; // 0 idle, 1 warmed up, 2 waiting for the file
+	int stage = 0; // 0 idle, 1 settling, 2 waiting for the file
 	int ticks = 0;
 	fs::path bzn;
 	std::string stem;
-	Vector camera, direction;
-	bool cameraOn = false;
-	unsigned char *image = nullptr;
-	float farPlane = 0.0f; // not "far": a Windows macro (CLAUDE.md)
-	float zoom = 0.0f;
-	bool farSet = false, zoomSet = false;
-	std::string statusAtEnd;
+	unsigned char *image = nullptr; // set while the camera is the picture's
+	// The player's own editor camera, put back afterwards.
+	float target[3] = {}, smooth[3] = {}, pitch[2] = {}, yaw[2] = {}, distance[2] = {};
+	unsigned char fovByte = 0;
+	float nearPlane = 0.0f, farPlane = 0.0f; // not near/far: Windows macros
+	int cursor = 0;
+	bool sky = false;
+	// The picture's own view.
+	PictureView view;
+	float middleX = 0.0f, middleZ = 0.0f, ground = 0.0f;
+	int screenWidth = 0, screenHeight = 0;
+	std::vector<unsigned char *> hidden; // interface controls whose drawn bit is off
 	std::set<std::string> before;
 	std::vector<std::string> windows;
 	std::vector<bool> active;
@@ -445,7 +541,8 @@ const char *const kWINDOWS[] = {
 	"EditMenu", "EditSaveGame", "EditHeight", "EditColor", "EditTexture", "EditWater", "EditEnviron", "EditObject",
 	"EditPath", "EditFog", "EditSky", "EditStars", "EditRain", "EditCamera", "EditVisRange",
 	"VrvEditorTabs", "VrvEditorSun", "VrvEditorAir", "VrvEditorWeather", "VrvEditorMirror", "VrvEditorShape",
-	"VrvEditorSave", "VrvEditorMapSave", "VrvEditorKeys", "VrvEditorKeysList", "VrvEditorClear", "VrvEditorLive", "VrvEditorProjects"
+	"VrvEditorSave", "VrvEditorMapSave", "VrvEditorKeys", "VrvEditorKeysList", "VrvEditorClear", "VrvEditorLive", "VrvEditorProjects",
+	"VrvEditorSounds"
 };
 
 void HideWindows(Preview &p)
@@ -624,24 +721,106 @@ std::string Dds(int w, int h, const std::vector<unsigned char> &rgba)
 	return bytes;
 }
 
-void Restore(Preview &p)
+// The interface's top-level controls (MenuKeysSites.h): a node is
+// {control, previous, next}. Every drawn one goes off for the picture; the
+// engine draws a root child only with 0x20 in its flags.
+struct ChildNode { unsigned char *control; ChildNode *previous, *next; };
+ChildNode *FirstRootChild(unsigned char *image)
 {
-	if(p.image)
+	unsigned char *root = Pointed(image, cam::kROOT, cam::kCHILDREN + 8);
+	if(!root || !root[cam::kCHILDREN]) return nullptr;
+	return At<ChildNode *>(root, cam::kCHILDREN + 4);
+}
+std::string ControlName(unsigned char *control)
+{
+	if(!vrv::messages::Readable(control + cam::kNAME, 0x18)) return std::string("?");
+	unsigned char *text = control + cam::kNAME;
+	const char *chars = At<int>(text, 0x14) >= 0x10 ? At<const char *>(text, 0) : reinterpret_cast<const char *>(text);
+	if(!chars || !vrv::messages::Readable(chars, 1)) return std::string("?");
+	std::string name;
+	for(int i = 0; i < 48 && vrv::messages::Readable(chars + i, 1) && chars[i]; ++i) name += chars[i];
+	return name;
+}
+void HideDrawn(Preview &p)
+{
+	int guard = 0;
+	for(ChildNode *n = FirstRootChild(p.image); n && guard < 1024; n = n->next, ++guard)
 	{
-		if(p.farSet && vrv::messages::Readable(p.image + 0x5fc298, 4))
-		{
-			unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
-			if(camera && vrv::messages::Readable(camera + 0x3c4, 4)) *reinterpret_cast<float *>(camera + 0x3c4) = p.farPlane;
-		}
-		if(p.zoomSet && vrv::messages::Readable(p.image + 0xa87b970, 4)) *reinterpret_cast<float *>(p.image + 0xa87b970) = p.zoom;
+		if(!vrv::messages::Readable(n, sizeof(ChildNode)) || !n->control || !vrv::messages::Readable(n->control + cam::kFLAGS, 4)) break;
+		int &flags = At<int>(n->control, cam::kFLAGS);
+		if(!(flags & 0x20)) continue;
+		flags &= ~0x20;
+		if(std::find(p.hidden.begin(), p.hidden.end(), n->control) != p.hidden.end()) continue;
+		p.hidden.push_back(n->control);
+		VrvLog("Editor save: picture hides %s", ControlName(n->control).c_str());
 	}
-	p.farSet = p.zoomSet = false;
-	if(p.cameraOn)
+}
+// Only controls still in the tree and still active are drawn again.
+void ShowDrawn(Preview &p)
+{
+	int shown = 0, guard = 0;
+	for(ChildNode *n = FirstRootChild(p.image); n && guard < 1024; n = n->next, ++guard)
+	{
+		if(!vrv::messages::Readable(n, sizeof(ChildNode)) || !n->control || !vrv::messages::Readable(n->control + cam::kFLAGS, 4)) break;
+		if(std::find(p.hidden.begin(), p.hidden.end(), n->control) == p.hidden.end()) continue;
+		int &flags = At<int>(n->control, cam::kFLAGS);
+		if(flags & 0x10) { flags |= 0x20; ++shown; }
+	}
+	if(!p.hidden.empty()) VrvLog("Editor save: picture shows %d of %u hidden controls again", shown, static_cast<unsigned>(p.hidden.size()));
+	p.hidden.clear();
+}
+
+// The camera, every tick of the picture.
+void Aim(Preview &p)
+{
+	unsigned char *image = p.image;
+	if(!image) return;
+	const float target[3] = { p.middleX, p.ground, p.middleZ };
+	std::memcpy(image + cam::kTARGET, target, sizeof(target));
+	std::memcpy(image + cam::kSMOOTH, target, sizeof(target));
+	At<float>(image, cam::kPITCH) = At<float>(image, cam::kPITCH + 4) = cam::kDOWN;
+	At<float>(image, cam::kYAW) = At<float>(image, cam::kYAW + 4) = 0.0f;
+	At<float>(image, cam::kDISTANCE) = At<float>(image, cam::kDISTANCE + 4) = p.view.height;
+	if(unsigned char *options = Options(image)) options[cam::kOPTIONS_FOV] = static_cast<unsigned char>(p.view.fovByte);
+	if(unsigned char *view = ViewCamera(image))
+	{
+		float &nearPlane = At<float>(view, cam::kNEAR), &farPlane = At<float>(view, cam::kFAR);
+		if(nearPlane != p.view.nearPlane || farPlane != p.view.farPlane)
+		{
+			nearPlane = p.view.nearPlane;
+			farPlane = p.view.farPlane;
+			At<float>(image, cam::kFOV_USED) = -1.0f; // the editor builds the projection again
+		}
+	}
+	At<int>(image, cam::kCURSOR) = 0;
+	HideDrawn(p);
+}
+
+// live: the mission still runs, so the sky and the windows come back too.
+void Restore(Preview &p, bool live = true)
+{
+	if(unsigned char *image = p.image)
+	{
+		std::memcpy(image + cam::kTARGET, p.target, sizeof(p.target));
+		std::memcpy(image + cam::kSMOOTH, p.smooth, sizeof(p.smooth));
+		std::memcpy(image + cam::kPITCH, p.pitch, sizeof(p.pitch));
+		std::memcpy(image + cam::kYAW, p.yaw, sizeof(p.yaw));
+		std::memcpy(image + cam::kDISTANCE, p.distance, sizeof(p.distance));
+		if(unsigned char *options = Options(image)) options[cam::kOPTIONS_FOV] = p.fovByte;
+		if(unsigned char *view = ViewCamera(image))
+		{
+			At<float>(view, cam::kNEAR) = p.nearPlane;
+			At<float>(view, cam::kFAR) = p.farPlane;
+		}
+		At<float>(image, cam::kFOV_USED) = -1.0f; // the player's own projection again
+		At<int>(image, cam::kCURSOR) = p.cursor;
+		ShowDrawn(p);
+		vrv::editorpreview::Bury(false);
+		p.image = nullptr;
+	}
+	if(p.sky && live)
 	{
 		IFace_ConsoleCmd("sky.load vrv_editor_preview");
-		CameraFinish();
-		p.cameraOn = false;
-		p.image = nullptr;
 		const std::wstring profile = vrv::profile::Folder();
 		if(!profile.empty())
 		{
@@ -650,7 +829,10 @@ void Restore(Preview &p)
 			fs::remove(fs::path(profile) / L"addon" / L"vrv_editor_preview.sky", error);
 		}
 	}
-	ShowWindows(p);
+	p.sky = false;
+	if(live) ShowWindows(p);
+	p.windows.clear();
+	p.active.clear();
 	p.stage = 0;
 	p.ticks = 0;
 	p.before.clear();
@@ -660,104 +842,90 @@ void Begin(const fs::path &bzn, const std::string &stem)
 {
 	Preview &p = Shot();
 	if(p.stage) Restore(p);
+	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
+	if(!image || !CameraCodeKnown(image) || !ViewCamera(image) || !Options(image))
+	{
+		Say("Saved. This game build cannot take the map picture.");
+		VrvLog("Editor save: picture skipped, the EDITOR camera code is not 2.0.185's");
+		return;
+	}
 	p.bzn = bzn;
 	p.stem = stem;
 	p.ticks = 0;
-	p.stage = 1;
-	GetCameraPosition(p.camera, p.direction);
+	p.hidden.clear();
+	std::memcpy(p.target, image + cam::kTARGET, sizeof(p.target));
+	std::memcpy(p.smooth, image + cam::kSMOOTH, sizeof(p.smooth));
+	std::memcpy(p.pitch, image + cam::kPITCH, sizeof(p.pitch));
+	std::memcpy(p.yaw, image + cam::kYAW, sizeof(p.yaw));
+	std::memcpy(p.distance, image + cam::kDISTANCE, sizeof(p.distance));
+	p.fovByte = Options(image)[cam::kOPTIONS_FOV];
+	unsigned char *view = ViewCamera(image);
+	p.nearPlane = At<float>(view, cam::kNEAR);
+	p.farPlane = At<float>(view, cam::kFAR);
+	p.cursor = At<int>(image, cam::kCURSOR);
+	p.screenWidth = vrv::messages::Readable(image + cam::kSCREEN_WIDTH, 8) ? At<int>(image, cam::kSCREEN_WIDTH) : 0;
+	p.screenHeight = vrv::messages::Readable(image + cam::kSCREEN_WIDTH, 8) ? At<int>(image, cam::kSCREEN_HEIGHT) : 0;
+
+	// The map's square: the engine's ground bounds, its middle, and the
+	// ground's middle height from a 9 x 9 sample.
+	const float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
+	const float side = (std::max)(std::fabs(maxX - minX), std::fabs(maxZ - minZ));
+	p.middleX = (minX + maxX) * 0.5f;
+	p.middleZ = (minZ + maxZ) * 0.5f;
+	float sum = 0.0f;
+	int samples = 0;
+	for(int i = 0; i < 9; ++i)
+		for(int j = 0; j < 9; ++j)
+		{
+			const float y = TerrainFindFloor(minX + (maxX - minX) * (i + 0.5f) / 9.0f, minZ + (maxZ - minZ) * (j + 0.5f) / 9.0f);
+			if(std::isfinite(y) && std::fabs(y) < 100000.0f) { sum += y; ++samples; }
+		}
+	p.ground = samples ? sum / samples : 0.0f;
+	p.view = PictureFor(side, p.screenWidth, p.screenHeight);
+
 	IFace_ConsoleCmd("sky.save vrv_editor_preview");
 	IFace_ConsoleCmd("sky.visibilityRange 30000");
 	IFace_ConsoleCmd("sky.fogRange 30000 30000");
+	p.sky = true;
 	HideWindows(p);
-	CameraReady();
-	p.cameraOn = true;
-	p.image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
-	if(p.image && vrv::messages::Readable(p.image + 0x5fc298, 4))
-	{
-		unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
-		if(camera && vrv::messages::Readable(camera + 0x3c4, 4))
-		{
-			p.farPlane = *reinterpret_cast<float *>(camera + 0x3c4);
-			*reinterpret_cast<float *>(camera + 0x3c4) = 20000.0f;
-			p.farSet = true;
-		}
-	}
-	if(p.image && vrv::messages::Readable(p.image + 0xa87b970, 4))
-	{
-		p.zoom = *reinterpret_cast<float *>(p.image + 0xa87b970);
-		*reinterpret_cast<float *>(p.image + 0xa87b970) = -1.0f;
-		p.zoomSet = true;
-	}
+	p.image = image;
+	vrv::editorpreview::Bury(true);
+	Aim(p);
+	p.stage = 1;
 	MarkScreenshots(p);
-	Shot().statusAtEnd = "Taking the map picture...";
-	Say(Shot().statusAtEnd);
-	VrvLog("Editor save: picture for %s begins", stem.c_str());
+	Say("Taking the map picture...");
+	VrvLog("Editor save: picture for %s begins: map %.0f m at (%.0f, %.1f, %.0f), camera %.0f m above, fov %d (player %d), screen %dx%d, planes %.0f..%.0f",
+		stem.c_str(), side, p.middleX, p.ground, p.middleZ, p.view.height, p.view.fovByte, p.fovByte, p.screenWidth, p.screenHeight, p.view.nearPlane, p.view.farPlane);
 }
 
 void WritePicture(Preview &p, const std::vector<unsigned char> &rgba, int w, int h)
 {
 	if(w < 4 || h < 4) return;
-	const int side = w < h ? w : h;
-	const std::vector<unsigned char> square = Resize(rgba, w, h, (w - side) / 2, (h - side) / 2, side, side, 1024, 1024);
-	fs::path dds = p.bzn;
-	dds.replace_extension(L".dds");
-	const std::string squareBytes = Dds(1024, 1024, square);
-	if(WriteFile(dds, squareBytes)) VrvLog("Editor save: %ls (1024x1024) written", dds.c_str());
-	// The loading screen keeps the frame's shape, cut to 16:9.
-	int cw = w, ch = w * 9 / 16;
-	if(ch > h) { ch = h; cw = h * 16 / 9; }
-	const std::vector<unsigned char> wide = Resize(rgba, w, h, (w - cw) / 2, (h - ch) / 2, cw, ch, 1920, 1080);
-	fs::path load = p.bzn;
-	load.replace_extension(L"_load.dds");
-	const std::string wideBytes = Dds(1920, 1080, wide);
-	if(WriteFile(load, wideBytes)) VrvLog("Editor save: %ls (1920x1080) written", load.c_str());
+	const Crop square = SquareOf(w, h);
+	const std::vector<unsigned char> picture = Resize(rgba, w, h, square.x, square.y, square.width, square.height, 1024, 1024);
+	const fs::path folder = p.bzn.parent_path();
+	const fs::path dds = folder / PictureName(p.stem);
+	if(WriteFile(dds, Dds(1024, 1024, picture))) VrvLog("Editor save: %ls (1024x1024 from %dx%d) written", dds.c_str(), square.width, square.height);
+	const Crop band = WideOf(square);
+	const std::vector<unsigned char> wide = Resize(rgba, w, h, band.x, band.y, band.width, band.height, 1920, 1080);
+	const fs::path load = folder / LoadName(p.stem);
+	if(WriteFile(load, Dds(1920, 1080, wide))) VrvLog("Editor save: %ls (1920x1080) written", load.c_str());
+	std::error_code error;
+	if(fs::remove(folder / OldLoadName(p.stem), error)) VrvLog("Editor save: the old misnamed %s removed", OldLoadName(p.stem).c_str());
 }
 
-// One UI tick of the picture. Space is the game's "skip this cutscene": with
-// a camera up it makes the game run without drawing (T-571), so the picture
-// gives way instead. Only a held Space counts: the low bit of
-// GetAsyncKeyState would still be set by the Space pressed in the Save
-// dialog, and that must not cancel the picture.
+// One UI tick of the picture: the camera again (the editor's own code runs
+// every frame between ticks), the shot after the ground has settled, then
+// the file.
 void Tick()
 {
 	Preview &p = Shot();
 	if(!p.stage) return;
-	if(GetAsyncKeyState(VK_SPACE) & 0x8000) { Restore(p); Say("Picture skipped (Space)."); return; }
-	const float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
-	const float side = (std::max)(std::fabs(maxX - minX), std::fabs(maxZ - minZ));
-	const float middleX = (minX + maxX) * 0.5f, middleZ = (minZ + maxZ) * 0.5f;
-	const float ground = TerrainFindFloor(middleX, middleZ);
-	// The frame is a centred square of the 16:9 view. Its vertical field of
-	// view is the camera's own (0x3dc is tan(fov/2), 0.5625 here); at that
-	// angle the height that makes the map fill the square is half the map
-	// divided by it. 3 % keeps the edge off the cut. A 1024 m map lands near
-	// the owner's own 1000 m; a 2048 m map needs about 1.9 km.
-	float tanHalf = 0.5625f;
-	if(p.image && vrv::messages::Readable(p.image + 0x5fc298, 4))
-	{
-		unsigned char *camera = *reinterpret_cast<unsigned char *const *>(p.image + 0x5fc298);
-		if(camera && vrv::messages::Readable(camera + 0x3dc, 4))
-		{
-			const float own = *reinterpret_cast<float *>(camera + 0x3dc);
-			if(own > 0.15f && own < 2.0f) tanHalf = own;
-		}
-	}
-	const float height = (side > 1.0f ? side : 2048.0f) * 0.5f / tanHalf * 1.03f + 8.0f;
-	if(!p.cameraOn)
-	{
-		CameraReady();
-		p.cameraOn = true;
-	}
-	// No x and z together: that would turn the map 45 degrees on the screen.
-	// A hair of z keeps the view vector off the world up without yawing it.
-	SetCameraPosition(Vector(middleX, ground + height, middleZ), Vector(0.0f, -1.0f, 0.0001f));
-	// CameraReady/SetCameraPosition poll Space and can latch the engine's
-	// "no render, no logic" cutscene skip; the preview must always draw.
-	if(p.image && vrv::messages::Readable(p.image + 0x483dd6, 1)) *reinterpret_cast<unsigned char *>(p.image + 0x483dd6) = 0;
+	Aim(p);
 	++p.ticks;
 	if(p.stage == 1)
 	{
-		if(p.ticks >= 10)
+		if(p.ticks >= cam::kSETTLE_TICKS)
 		{
 			MarkScreenshots(p);
 			IFace_ConsoleCmd("iface.screenshot");
@@ -769,7 +937,7 @@ void Tick()
 	const fs::path newest = NewScreenshot(p);
 	if(newest.empty())
 	{
-		if(p.ticks > 120) { Restore(p); Say("No screenshot came; save kept."); VrvLog("Editor save: no screenshot appeared in 6 s"); }
+		if(p.ticks > 120) { Restore(p); Say("No screenshot came; the map is saved."); VrvLog("Editor save: no screenshot appeared"); }
 		return;
 	}
 	std::vector<unsigned char> rgba;
@@ -778,9 +946,10 @@ void Tick()
 	WritePicture(p, rgba, w, h);
 	std::error_code error;
 	fs::remove(newest, error); // the game's own folder stays as it was
+	const std::string stem = p.stem;
 	Restore(p);
-	Say("Picture saved: " + p.stem + ".dds");
-	VrvLog("Editor save: picture %s from %dx%d", p.stem.c_str(), w, h);
+	Say("Picture saved: " + stem + ".dds");
+	VrvLog("Editor save: picture %s from %dx%d", stem.c_str(), w, h);
 }
 
 void ClearObjects()
@@ -870,10 +1039,10 @@ void Save(const std::string &name, const std::string &description, const std::st
 void Update(bool editorOpen)
 {
 	Preview &p = Shot();
-	// The picture hides the editor's windows and calls CameraReady: from the
-	// next tick the editor is not "open", but the picture must keep running.
-	// Without this the first UI tick after Save restored everything and no
-	// screenshot was ever taken (seen in VRV.log: "picture ... begins" only).
+	// The picture hides the editor's windows: from the next tick the editor
+	// is not "open", but the picture must keep running. Without this the
+	// first UI tick after Save restored everything and no screenshot was ever
+	// taken (seen in VRV.log: "picture ... begins" only).
 	if(p.stage) { Tick(); return; }
 	if(!editorOpen)
 	{
@@ -888,6 +1057,15 @@ void Update(bool editorOpen)
 	// reading one would end the game. The marker window is not in
 	// vrv_editor_env.cfg any more, so the Save page or its dialog being up is
 	// what says the variables exist (T-718: Save did nothing at all).
+	// T-837: the pool's button is under the Object tool's list as well as on
+	// the Save page, and the Save page's gate below kept every press from the
+	// Object tool waiting until the Save page was opened (the owner's "it does
+	// not work"). VRV's tab bar comes from the same file as the variables.
+	if((IFace_IsActive("VrvEditorTabs") || IFace_IsActive("VrvEditorSave")) && GetInt(kPOOL_PRESS) != 0)
+	{
+		SetInt(kPOOL_PRESS, 0);
+		MakePool();
+	}
 	if(!IFace_IsActive("VrvEditorSave") && !IFace_IsActive(kSAVE_WINDOW) && !IFace_IsActive(kCLEAR_WINDOW)) return;
 	const char *mission = GetMissionFilename();
 	const char *trn = GetMapTRNFilename();
@@ -918,16 +1096,6 @@ void Update(bool editorOpen)
 	{
 		SetInt(kCLEAR_PRESS, 0);
 		ClearObjects();
-	}
-	if(GetInt(kPOOL_PRESS) != 0)
-	{
-		SetInt(kPOOL_PRESS, 0);
-		MakePool();
-	}
-	if(GetInt(kSND_PRESS) != 0)
-	{
-		SetInt(kSND_PRESS, 0);
-		MakeSoundLoop();
 	}
 	// T-719: the Project list shows the newest maps under addon; a row's Load
 	// runs the editor's own game.load with that file, so no dialog is needed.
@@ -960,6 +1128,20 @@ void Update(bool editorOpen)
 		if(GetInt(kPROJECTS_PRESS) != 0) SetInt(kPROJECTS_PRESS, 0);
 	}
 	Tick();
+}
+
+#ifdef VRV_TEST_HOOKS
+void TestPicture(const wchar_t *folder, const char *stem)
+{
+	Begin(fs::path(folder) / (std::string(stem) + ".bzn"), stem);
+}
+bool PictureRunning() { return Shot().stage != 0; }
+#endif
+
+void Release()
+{
+	Preview &p = Shot();
+	if(p.stage) { Restore(p, false); VrvLog("Editor save: the mission ended during the picture; the camera, field of view and cursor put back"); }
 }
 
 } }

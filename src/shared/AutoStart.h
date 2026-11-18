@@ -17,29 +17,43 @@ namespace vrv { namespace autostart {
 enum class Mode { None, PlayNow, MpiNow };
 static const char kFILE[] = "vrv_autostart.cfg";
 
-// Words of the command line, as Windows splits them for a program: blanks
-// separate, double quotes group.
-inline Mode Parse(const std::wstring &line)
+// Words of the command line: blanks separate, double quotes group.
+template<class Take> inline void CommandWords(const std::wstring &line, Take take)
 {
-	Mode mode = Mode::None;
 	std::wstring word;
 	bool quoted = false;
-	auto take = [&]() {
+	auto emit = [&]() {
 		std::wstring w;
 		for(wchar_t c : word) w += (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c + 32) : c;
-		if(!w.empty() && (w[0] == L'/' || w[0] == L'-')) w.erase(0, 1);
-		if(w == L"fast" || w == L"playnow") { if(mode == Mode::None) mode = Mode::PlayNow; }
-		else if(w == L"mpi-fast" || w == L"mpifast" || w == L"mpinow") mode = Mode::MpiNow;
+		const bool option = !w.empty() && (w[0] == L'/' || w[0] == L'-');
+		if(option) w.erase(0, 1);
+		take(w, option);
 		word.clear();
 	};
 	for(wchar_t c : line)
 	{
 		if(c == L'"') { quoted = !quoted; continue; }
-		if(!quoted && (c == L' ' || c == L'\t')) { take(); continue; }
+		if(!quoted && (c == L' ' || c == L'\t')) { emit(); continue; }
 		word += c;
 	}
-	take();
+	emit();
+}
+inline Mode Parse(const std::wstring &line)
+{
+	Mode mode = Mode::None;
+	CommandWords(line, [&](const std::wstring &w, bool) {
+		if(w == L"fast" || w == L"playnow") { if(mode == Mode::None) mode = Mode::PlayNow; }
+		else if(w == L"mpi-fast" || w == L"mpifast" || w == L"mpinow") mode = Mode::MpiNow;
+	});
 	return mode;
+}
+inline bool EditingRequested(const std::wstring &line)
+{
+	bool edit = false;
+	CommandWords(line, [&](const std::wstring &w, bool option) {
+		if(option && (w == L"edit" || w == L"startedit")) edit = true;
+	});
+	return edit;
 }
 
 // Equal to the packaged file tools/New-MainMenu.ps1 writes for Mode::None.
@@ -97,7 +111,7 @@ inline std::string Entry(Page page, Mode start = Mode::None, const std::string &
 			start == Mode::MpiNow ? "MPI NOW: hosting the game..." : "PLAY NOW: starting the game...") + "\");\n\t}\n";
 		text += "\tCreateControl(\"Go\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_DELAY_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n";
 		text += "\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_FALLBACK_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Menu\");\n\t}\n";
-		if(page == Page::OpenMap) text += "\tOnEvent(\"Go\")\n\t{\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\n\t\tCmd(\"shell.single.launch " + selected + "\");\n\t}\n";
+		if(page == Page::OpenMap) text += "\tOnEvent(\"Go\")\n\t{\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\n\t\tCmd(\"vrv.maps.edit 1\");\n\t\tCmd(\"shell.single.launch " + selected + "\");\n\t}\n";
 		else text += std::string("\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|") + roll + "\");\n\t\tActivate(\"|" + roll + "\");\n\t}\n";
 		text += "\tOnEvent(\"Menu\")\n\t{\n\t\tDeactivate(\"|VrvStarting\");\n\t\tCmd(\"iface.fadein ShellMain\");\n\t}\n}\nCmd(\"iface.activate VrvStarting\");\n";
 		return text;

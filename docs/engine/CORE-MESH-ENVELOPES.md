@@ -12,7 +12,7 @@ a link-mesh resolver, a weight diagnostic gated by a global count, and the build
 calling the link resolver and the weight check.
 Each body's own failure literal is quoted; the record layout behind the fields stays open.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -54,9 +54,9 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e67d9` | `0x7458d` | memset | — |
 | `0x2e6870` | `0x2e6938` | FUN_010c6938 | — |
-| `0x2e68d1` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2e68d1` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2e6910` | `0x2e6773` | FUN_010c6773 | — |
-| `0x2e6931` | `0x72e4c` | __security_check_cookie | — |
+| `0x2e6931` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 ## `0x2e6938` — check_skinning_type (214 bytes)
 
@@ -87,7 +87,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x2e69e2` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2e69e2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2e69f2` | `0x2e6a0e` | FUN_010c6a0e | — |
 
 ## `0x2e6a0e` — read_link_mesh (369 bytes)
@@ -122,8 +122,8 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e6a7b` | `0x7458d` | memset | — |
 | `0x2e6afb` | `0x2e6b7f` | FUN_010c6b7f | — |
-| `0x2e6b51` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2e6b78` | `0x72e4c` | __security_check_cookie | — |
+| `0x2e6b51` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2e6b78` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 ## `0x2e6c05` — check_bone_weights (643 bytes)
 
@@ -156,7 +156,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e6cff` | `0x7457b` | memmove | — |
 | `0x2e6d13` | `0x7457b` | memmove | — |
-| `0x2e6e13` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2e6e13` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 ## `0x2e6e88` — build_envelopes (934 bytes)
 
@@ -214,9 +214,9 @@ Direct call edges:
 | `0x2e71a4` | `0x739d3` | FUN_00e539d3 | — |
 | `0x2e71bb` | `0x32f78a` | FUN_0110f78a | — |
 | `0x2e71e7` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e71fa` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2e71fa` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 | `0x2e7210` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e7229` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2e7229` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## Limits
 

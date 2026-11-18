@@ -4,7 +4,7 @@ with the pump's AL and the frame's call as the engine makes them. Its code sites
 against the recorded 2.0.185 image when that is here. Then the coverage: every
 page file of VRV, the game and VSR, by class (tests/MenuKeysCoverage.py). #>
 [CmdletBinding()]
-param([string]$Game = $(if ($env:BZCC_DIR) { $env:BZCC_DIR } else { 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R' }))
+param([string]$Game = $(if ($env:BZCC_DIR) { $env:BZCC_DIR } else { 'V:\__STORE_V\_SOFT\Steam\steamapps\common\BZ2R' }),[string]$Implementation)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -12,6 +12,12 @@ $work = Join-Path $tempRoot ('VRV-menukeys-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $source = Join-Path $PSScriptRoot 'tests/MenuKeysTests.cpp'
+    if($Implementation) {
+        $sourceText=[IO.File]::ReadAllText($source)
+        $sourceText=$sourceText.Replace('../../src/shared/MenuKeys.cpp',([IO.Path]::GetFullPath($Implementation).Replace('\','/'))).Replace('../../src/shared/OldMenuKeys.h',((Join-Path $repo 'src/shared/OldMenuKeys.h').Replace('\','/')))
+        $source=Join-Path $work 'MenuKeysTests.cpp'
+        [IO.File]::WriteAllText($source,$sourceText)
+    }
     $capture = Join-Path (Split-Path $repo -Parent) '.freebuff/public-port-185/public-2.0.185-live.exe'
     $haveCapture = Test-Path -LiteralPath $capture
     if (-not $haveCapture) { Write-Output 'NOT RUN: the code sites against the recorded image (capture absent)' }

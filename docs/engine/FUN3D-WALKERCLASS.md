@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **1 / 4,574 bytes** of
 them bound to `walkerclass.cpp`, so that file is fully covered while the module does not close here:
-`182` procedures remain uncited elsewhere in `fun3d`.
+`181` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -55,7 +55,7 @@ Direct call edges:
 | `0x18fdea` | `0xe8fb` | FUN_00dee8fb | — |
 | `0x18fdfd` | `0x7458d` | memset | — |
 | `0x18fe1b` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x18fe3d` | `0x16aad6` | FUN_00f4aad6 | — |
+| `0x18fe3d` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |
 | `0x18fe77` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x18fea3` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x18feca` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -79,23 +79,23 @@ Direct call edges:
 | `0x19026c` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x1902c9` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x19030c` | `0x7458d` | memset | — |
-| `0x19032b` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x19032b` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x190333` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x190349` | `0x7458d` | memset | — |
-| `0x190368` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x190368` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x190373` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x190389` | `0x7458d` | memset | — |
-| `0x1903a8` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x1903a8` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x1903b0` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x1903c6` | `0x7458d` | memset | — |
-| `0x1903e5` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x1903e5` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x1903f0` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x190406` | `0x7458d` | memset | — |
-| `0x190425` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x190425` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x19042d` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x19045a` | `0x16ac31` | FUN_00f4ac31 | — |
-| `0x19047c` | `0x16ac31` | FUN_00f4ac31 | — |
-| `0x1904a1` | `0x16ac31` | FUN_00f4ac31 | — |
+| `0x19045a` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
+| `0x19047c` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
+| `0x1904a1` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x1904cd` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x19050e` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x19054f` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -110,8 +110,8 @@ Direct call edges:
 | `0x190738` | `0x7458d` | memset | — |
 | `0x190787` | `0x141e04` | FUN_00f21e04 | [FUN3D-CRAFTCLASS.md](FUN3D-CRAFTCLASS.md) |
 | `0x190799` | `0x1422c3` | FUN_00f222c3 | [FUN3D-CRAFTCLASS.md](FUN3D-CRAFTCLASS.md) |
-| `0x1907e7` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x190837` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x1907e7` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x190837` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x190866` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x19088e` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x1909ac` | `0x1a550` | FUN_00dfa550 | — |

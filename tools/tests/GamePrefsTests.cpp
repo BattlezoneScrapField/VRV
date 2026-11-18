@@ -79,7 +79,12 @@ int main(int argc, char **argv)
 		Check(!help.empty() && help.size()<=2,"complete contextual help fits its reserved lines");
 		std::string joined;for(const auto &part:help){if(!joined.empty())joined+=' ';joined+=part;CheckTinyText(part,820,12,Check);}
 		Check(joined==std::string(l.label)+": "+HelpOf(l),"wrapping preserves every word of the explanation");
-		Check(HelpLineAt(l.page,LineX(l)+4.f,LineY(l)+4.f)==i,"clicking a label selects exactly its row for help");
+		{
+			const int clicked=HelpLineAt(l.page,LineX(l)+4.f,LineY(l)+4.f);
+			if(clicked!=i)std::fprintf(stderr,"click test: %s page %d column %d row %d -> line %d (%s)\n",
+				l.key,l.page,l.column,l.row,clicked,clicked>=0?kLINES[clicked].key:"none");
+			Check(clicked==i,"clicking a label selects exactly its row for help");
+		}
 		CheckTinyText(l.label,ValueX(l)-LineX(l),kLINE-2,Check);
 		Check(ValueX(l)+ValueWidth(l)==LineX(l)+kLABEL_W+kVALUE_W,"a value's right edge stands where it always did, whatever its label");
 		Check(ValueWidth(l)>=kVALUE_W,"a value's field is never smaller than the column");
@@ -96,7 +101,7 @@ int main(int argc, char **argv)
 		const Set &s = kSETS[l.set];
 		Check(LineOf(l.key) == i && l.low < l.high && l.game >= l.low && l.game <= l.high, "a line's key is its own, its game's value inside its range");
 		Check(l.page >= 1 && l.page < kPAGES && s.count >= 2 && s.count <= kBUTTONS_MAX, "a line is on a settings page with its buttons");
-		Check((l.kind == kSWITCH) == (l.set == SET_SWITCH) && (l.kind == kNUMBER) == (l.set <= SET_MULT), "a line's kind fits its buttons");
+		Check((l.kind == kSWITCH) == (l.set == SET_SWITCH) && (l.kind == kNUMBER) == (l.set <= SET_MULT || l.set == SET_DECAL_STEP || l.set == SET_RADAR_DENSITY), "a line's kind fits its buttons");
 		if(l.kind != kNUMBER)
 		{
 			bool found = false;
@@ -107,10 +112,94 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 197, "197 settings include separate Bulletholes and hit-number pages");
-    Check(kPAGES==12 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 241 && LineOf("numbers.stack") >= 0, "241 settings include the Races page's palettes and the existing Bulletholes, hit-number and Tactical Avionics settings, and the missile-warning/CMS controls");
+	{
+		// The Races page: a palette for each race, the HUD page editing the
+		// picked one, and the race played last giving a mission its palette.
+		Check(kPAGES == 13 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
+		Values v;
+		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");
+		v["race.hud"] = 1; v["race.edit"] = 1; v["race.1.on"] = 1;
+		Check(RaceEdited(v) == 1, "the Races page edits the picked race's palette");
+		const Look scion = PresetLook(5, LookOf(v, -1));
+		PutLook(v, scion);
+		Check(SameLook(LookOf(v), scion), "a preset goes into the picked race's palette");
+		Check(SameLook(LookOf(v, -1), LookOf(Values(), -1)), "the player's own palette stays as it was");
+		Check(PlayRace(v) == -1, "no mission played yet: no race palette reaches the HUD");
+		v["race.last"] = 1;
+		Check(PlayRace(v) == 1 && SameLook(PlayLook(v), scion), "the race played last gives the next mission's HUD its palette");
+		v["race.1.on"] = 0;
+		Check(PlayRace(v) == -1 && SameLook(PlayLook(v), LookOf(v, -1)), "a race switched off keeps the player's own palette");
+		v["race.1.on"] = 1;
+		Values roundtrip;
+		Check(Parse(Text(v), roundtrip) && SameLook(PlayLook(roundtrip), scion) && roundtrip["race.last"] == 1, "race palettes and the last race survive VRV-prefs.txt");
+		Check(ValueKey(v, "race.ret.hue") == "race.1.ret.hue" && ValueKey(v, "race.1.on") == "race.1.on", "the reticle rows follow the picked race; the race switches do not");
+		PutLookAt(roundtrip, PresetLook(0, LookOf(roundtrip, -1)), 2);
+		Check(SameLook(LookOf(roundtrip, 2), PresetLook(0, LookOf(roundtrip, -1))) && SameLook(PlayLook(roundtrip), scion), "one race's palette changes alone");
+	}
+	{
+		// T-842: the Bulletholes page picks a weapon category and a decal kind;
+		// ten lines edit that profile; the main menu leaves them out.
+		namespace d = vrv::decals;
+		int editors = 0;
+		for(const auto &line : kLINES) if(IsDecalEdit(line)) {
+			++editors;
+			Check(line.page == 10 && line.target == kLIVE && IsCombatVisual(line) && IsVrvLive(line) && !InMenu(line),
+				"a decal editor line is live on the Bulletholes page and only there, not in the main menu");
+			Check(LineY(line) + kBUTTON_H < vrv::hudtune::kHELP_Y, "a decal editor line ends above the help lines");
+			const int field = d::EditField(line.key);
+			if(field >= 0) Check(line.low == d::Low[field] && line.high == d::High[field], "an editor field's range is its profile field's");
+		}
+		Check(editors == 10 && d::EditField(d::kEDIT_SOURCE) < 0 && d::EditField(d::kEDIT_KIND) < 0, "two pickers and eight profile fields");
+		const Line &weapon = kLINES[LineOf(d::kEDIT_SOURCE)], &kind = kLINES[LineOf(d::kEDIT_KIND)], &blend = kLINES[LineOf("decal.edit.blend")];
+		Check(Shown(weapon, 0) == "Guns" && Shown(weapon, 8) == "Other" && Shown(kind, 2) == "Scorch" && Shown(kind, 4) == "Pilot blood" &&
+			Shown(blend, -1) == "Base" && Shown(blend, 4) == "Overlay", "pickers and the blend show names");
+		Check(Pressed(weapon, 8, 1) == 0 && Pressed(weapon, 0, 0) == 8 && Pressed(kind, 4, 1) == 0 && Pressed(blend, -1, 0) == 4,
+			"pickers go round");
+		for(int i = 0; i < kLINE_COUNT; ++i) for(int k = 0; k < i; ++k) if(kLINES[k].page == 10 && kLINES[i].page == 10 && kLINES[k].column == kLINES[i].column)
+			Check(kLINES[k].row != kLINES[i].row, "the Bulletholes page keeps one line a row");
+		// A weapon's own value is kept in VRV-prefs.txt; nonsense is not.
+		Values v;
+		v[d::Key(vrv::hitmarker::Gun, d::Scorch, d::On)] = 1;
+		v[d::Key(vrv::hitmarker::Cannon, d::Hole, d::Size)] = 250;
+		Values back;
+		Check(Parse(Text(v), back) && back.size() == 2 && back[d::Key(vrv::hitmarker::Gun, d::Scorch, d::On)] == 1 &&
+			back[d::Key(vrv::hitmarker::Cannon, d::Hole, d::Size)] == 250, "per-weapon decal settings survive the file");
+		Check(Parse(std::string(kFILE_HEAD) + "\ndecal.gun.hole.size 9000\ndecal.gun.blood.on 0\ndecal.tank.hole.on 1\n", back) && back.empty(),
+			"out-of-range, blood outside Other and unknown categories are dropped");
+		// Picking and editing: the picked profile takes the value, a default is not kept.
+		Values e;
+		e[d::kEDIT_SOURCE] = vrv::hitmarker::Gun; e[d::kEDIT_KIND] = d::Scorch;
+		d::Edited(e, nullptr);
+		Check(e["decal.edit.on"] == 0 && e["decal.edit.size"] == 100, "Guns' scorch shows off by default (owner, 12.11.2026)");
+		e["decal.edit.on"] = 1; d::Edited(e, "decal.edit.on");
+		Check(e.count(d::Key(vrv::hitmarker::Gun, d::Scorch, d::On)) && e["decal.edit.on"] == 1, "turning Guns' scorch on is kept");
+		e["decal.edit.on"] = 0; d::Edited(e, "decal.edit.on");
+		Check(!e.count(d::Key(vrv::hitmarker::Gun, d::Scorch, d::On)), "back to the default is not kept");
+		e[d::kEDIT_KIND] = d::Hole; e["holes.size"] = 300; d::Edited(e, nullptr);
+		Check(e["decal.edit.size"] == 300 && e["decal.edit.on"] == 1, "a profile never set follows the shared lines");
+		e["decal.edit.size"] = 120; d::Edited(e, "decal.edit.size");
+		e[d::kEDIT_SOURCE] = vrv::hitmarker::Rocket; d::Edited(e, nullptr);
+		Check(e["decal.edit.size"] == 300, "another category keeps its own");
+		e[d::kEDIT_SOURCE] = vrv::hitmarker::Gun; d::Reset(e, d::Size);
+		Check(e["decal.edit.size"] == 300 && !e.count(d::Key(vrv::hitmarker::Gun, d::Hole, d::Size)), "a field's Reset follows the shared line again");
+		e[d::Key(vrv::hitmarker::Mortar, d::Crack, d::Alpha)] = 10; d::Reset(e, -1);
+		for(const auto &key : e) { int s = 0, k = 0, f = 0; Check(!d::Decode(key.first, s, k, f), "the page's Reset clears every weapon's own decals"); }
+	}
+    Check(kPAGES==13 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
     Check(kLINES[LineOf("holes.life")].game==600 && kLINES[LineOf("holes.fade")].game==600 &&
         kLINES[LineOf("holes.limit")].game==262144 && kLINES[LineOf("holes.limit")].high==1048576,"ten-minute holes have large storage and a separate draw budget");
+    Check(LineOf("holes.adapt")>=0 && kLINES[LineOf("holes.adapt")].game==100 && kLINES[LineOf("holes.adapt")].low==0 &&
+        kLINES[LineOf("holes.adapt")].high==100 && kLINES[LineOf("holes.adapt")].page==10,"holes take the surface colour by default, 0..100 % on the Bulletholes page (T-827)");
+    Check(LineOf("holes.metal")>=0 && kLINES[LineOf("holes.metal")].kind==kSWITCH && kLINES[LineOf("holes.metal")].game==1 &&
+        kLINES[LineOf("holes.metalblend")].kind==kCHOICE && kLINES[LineOf("holes.metalblend")].game==0 && kLINES[LineOf("holes.metalblend")].high==4 &&
+        kLINES[LineOf("holes.metalblend")].page==10,"metal holes default on, five blends to compare on the Bulletholes page (T-833)");
+    Check(LineOf("holes.scorch")>=0 && kLINES[LineOf("holes.scorch")].kind==kSWITCH && kLINES[LineOf("holes.scorch")].game==1 &&
+        kLINES[LineOf("holes.blood")].kind==kSWITCH && kLINES[LineOf("holes.blood")].game==1 &&
+        kLINES[LineOf("holes.scorchsize")].game==100 && kLINES[LineOf("holes.scorchsize")].low==25 && kLINES[LineOf("holes.scorchsize")].high==400 &&
+        kLINES[LineOf("holes.scorch")].page==10 && kLINES[LineOf("holes.scorchsize")].page==10 && kLINES[LineOf("holes.blood")].page==10,
+        "scorch marks and pilots' blood default on, scorch size 25..400 % on the Bulletholes page (T-832)");
     for(const auto& line:kLINES)if(IsCombatVisual(line))Check(IsVrvLive(line) && line.target==kLIVE &&
         line.page==(!strncmp(line.key,"numbers.",8)?11:10),"combat visual rows route to their own live presentation pages");
 	for(int view=0;view<2;++view) {
@@ -139,15 +228,18 @@ int main(int argc, char **argv)
 	{
 		Values radar;uint8_t red,green,blue;
 		const int grid=LineOf("radar.grid.density");
-		Check(grid>=0&&kLINES[grid].kind==kCHOICE&&kLINES[grid].target==kRADAR_GRID&&kLINES[grid].page==8&&kLINES[grid].game==1,
-			"radar geometry has its own saved choice with unchanged Standard default");
+		Check(grid>=0&&kLINES[grid].kind==kNUMBER&&kLINES[grid].target==kRADAR_GRID&&kLINES[grid].page==8&&kLINES[grid].game==100&&
+			kLINES[grid].low==25&&kLINES[grid].high==400&&HasLiveSlider(kLINES[grid]),
+			"radar geometry has its own saved slider, 25 to 400 %, with the stock 100 % default");
 		const int airLine=LineOf("radar.air.line");
 		Check(airLine>=0&&kLINES[airLine].kind==kSWITCH&&kLINES[airLine].target==kRADAR_GRID&&kLINES[airLine].page==8&&kLINES[airLine].game==1,
 			"the airborne line has its own saved switch, on by default");
-		for(int density=0;density<3;++density){
+		for(int density : vrv::kRadarDensityStops){
 			radar["radar.grid.density"]=static_cast<float>(density);Values back;
-			Check(Parse(Text(radar),back)&&back==radar,"all three radar densities round-trip independently from tint settings");
+			Check(Parse(Text(radar),back)&&back==radar&&vrv::RadarDensityStop(density)==density,"every grid density stop round-trips independently from tint settings");
 		}
+		Check(vrv::RadarDensityStop(137)==100&&vrv::RadarDensityStop(24)==25&&vrv::RadarDensityStop(401)==400,
+			"a percent between two stops, and one past the ends, round to the nearest stop");
 		for(int style=0;style<vrv::hudtune::kSTYLE_COUNT;++style) {
 			radar["radar.lines.style"]=static_cast<float>(style);
 			RadarLineColour(radar,red,green,blue);
@@ -582,6 +674,31 @@ int main(int argc, char **argv)
 		Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= vrv::hudtune::kPANEL_W && b.y + b.h <= vrv::hudtune::kPANEL_H, "a control lies inside the window");
 		drawn[page].push_back({ name, b });
 	}
+	// A line's live slider (HasLiveSlider) takes room on its page like any
+	// control: the Radar page's texture preview once covered the Map stick's
+	// (T-857). Its box with the border is the DLL's SliderBox.
+	{
+		const std::regex slider("CreateControl\\(\"([A-Za-z0-9]+Slider)\",\"SLIDER\"\\)\\{ColorGroup\\(\"LISTBOX\"\\);Position\\((-?\\d+),(-?\\d+)\\);Size\\((\\d+),(\\d+)\\);BorderSize\\((\\d+)\\);");
+		int sliders = 0;
+		for(auto it = std::sregex_iterator(cfg.begin(), cfg.end(), slider); it != std::sregex_iterator(); ++it)
+		{
+			const auto &m = *it;
+			const size_t at = static_cast<size_t>(m.position());
+			int page = 0;
+			for(int p = 1; p < kPAGES; ++p)
+				if(cfg.find("CreateControl(\"Page" + std::to_string(p) + "\"") < at) page = p;
+			const int border = std::stoi(m[6]);
+			const Box b = { std::stoi(m[2]) - border, std::stoi(m[3]) - border, std::stoi(m[4]) + 2 * border, std::stoi(m[5]) + 2 * border, 0 };
+			Check(names.insert(std::to_string(page) + m[1].str()).second, "a slider's name once a page");
+			Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= vrv::hudtune::kPANEL_W && b.y + b.h <= vrv::hudtune::kPANEL_H, "a slider lies inside the window");
+			Check(page > 0 && SliderLineAt(page, b.x + b.w * 0.5f, b.y + b.h * 0.5f) >= 0, "a drawn slider is where the DLL takes its clicks");
+			drawn[page].push_back({ m[1].str(), b });
+			++sliders;
+		}
+		int live = 0;
+		for(int i = 0; i < kLINE_COUNT; ++i) live += HasLiveSlider(kLINES[i]) ? 1 : 0;
+		Check(sliders == live && live > 0, "every live slider of the DLL is drawn and found");
+	}
 	std::set<int> guideCodes;
 	for(const auto &c:guideDrawn[-1])if(c.second.code){
 		std::smatch press;Check(std::regex_search(commands[c.first],press,std::regex("Cmd\\(\"vrv\\.prefs\\.press (\\d+)\"\\);")),"mode tab has a native event");
@@ -687,6 +804,8 @@ int main(int argc, char **argv)
 		{
 			const Line &l = kLINES[i];
 			const std::string var = MenuVar(i);
+			// T-842: the per-weapon decal editor is in play only; no variable of its in the menu.
+			if(!InMenu(l)) { Check(menu.find(var) == std::string::npos && menu.find(MenuWas(i)) == std::string::npos, "a line the menu leaves out has no variable there"); continue; }
 			const int bottom = IsPreset(l) ? -1 : MenuInt(l, l.low);
 			Check(menu.find("CreateInteger(\"" + var + "\", " + std::to_string(bottom) + ");\r\n\tSetIntegerRange(\"" + var + "\", " + std::to_string(bottom) + ", " +
 				std::to_string(MenuInt(l, l.high)) + ");") != std::string::npos, "a line's variable made with its range");
@@ -721,7 +840,7 @@ int main(int argc, char **argv)
 				menuDrawn.push_back({ m[1], b });
 			}
 			int lines = 0;
-			for(const Line &l : kLINES) if(l.page == page) lines += 1 + (l.kind == kNUMBER ? 2 : kSETS[l.set].count);
+			for(const Line &l : kLINES) if(l.page == page && InMenu(l)) lines += 1 + (l.kind == kNUMBER ? 2 : kSETS[l.set].count);
 			Check(static_cast<int>(menuDrawn.size()) == lines + 3 + 1 + (kPAGES - 1) + 1 + (page==1?2+2*kPARTS+2*kPALETTE_SLOTS:0), "every control of the page, including preview and five save/load pairs, read");
 			for(size_t i = 0; i < menuDrawn.size(); ++i)
 				for(size_t k = i + 1; k < menuDrawn.size(); ++k)
@@ -730,7 +849,7 @@ int main(int argc, char **argv)
 					if(Overlap(menuDrawn[i].second, menuDrawn[k].second, buttons ? 1 : 0)) { std::fprintf(stderr, "%s and %s\n", menuDrawn[i].first.c_str(), menuDrawn[k].first.c_str()); Check(false, "two controls of the main menu's page overlap"); }
 				}
 			for(int i = 0; i < kLINE_COUNT; ++i)
-				if(kLINES[i].page == page)
+				if(kLINES[i].page == page && InMenu(kLINES[i]))
 					Check(menuCommands["Reset"].find("Cmd(\"" + MenuVar(i) + " " + std::to_string(IsPreset(kLINES[i]) ? 0 : MenuInt(kLINES[i], game[i])) + "\");") != std::string::npos,
 						"the page's Reset gives its lines the game's values");
 				else Check(menuCommands["Reset"].find(MenuVar(i) + " ") == std::string::npos, "the page's Reset leaves the other pages");

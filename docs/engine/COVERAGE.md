@@ -13,10 +13,10 @@ Four signals are collected independently for each procedure in the recorded inve
 2. **Module binding** — an instruction in the procedure decodes to an operand holding the VA of one of the
    engine's 318 embedded `__FILE__` strings. This locates 825 procedures on a module, which the module inventory alone could not do.
 3. **Interface entry with prose** — the procedure is an exported function documented in
-   [the API reference](API-REFERENCE.md) and its header declaration carries a comment.
-   An exported declaration with no comment is counted separately as **interface-only**: it gives
-   a signature, not a description. A topic citation still moves it into described, because then a
-   document does describe it.
+   [the API reference](API-REFERENCE.md) and at least one of its header declarations carries
+   a comment. An exported entry whose declarations carry no comment is counted separately as
+   **interface-only**: it gives a signature, not a description. A topic citation still moves
+   it into described, because then a document does describe it.
 4. **Topic citation** — an RVA inside the procedure appears in an authored page under `docs/engine` or
    `docs/iface`. Generated pages are excluded from this signal. Pages declaring a `procedure-contracts`
    list contribute only those exact inventory entries: member offsets, CRC keys and unreviewed callees
@@ -47,11 +47,11 @@ or a verified leaf table does not turn all inventory entries into authored topic
 | unique inventory bytes | 3,066,875 | the union of all row spans |
 | module-bound | 825 (514,406 B) | 16.8% of inventory |
 | exported interfaces | 446 (31,603 B) | declarations; prose is checked separately |
-| interface-only (no prose anywhere) | 101 (7,730 B) | signature only; never described |
-| topic-cited | 1,055 (973,992 B) | 31.7% of inventory |
-| **described (interface or topic)** | **1,303 (990,935 B)** | **32.3% of inventory** |
-| **anchored (+ module binding)** | **1,787 (1,155,162 B)** | **37.6% of inventory** |
-| **gap (no signal)** | **12,335 (1,914,489 B)** | **62.4% of inventory** |
+| interface-only (no prose anywhere) | 87 (6,736 B) | signature only; never described |
+| topic-cited | 1,279 (1,023,550 B) | 33.3% of inventory |
+| **described (interface or topic)** | **1,541 (1,041,487 B)** | **33.9% of inventory** |
+| **anchored (+ module binding)** | **1,961 (1,192,098 B)** | **38.8% of inventory** |
+| **gap (no signal)** | **12,161 (1,877,553 B)** | **61.2% of inventory** |
 
 The individual signals overlap, so their byte counts do not add up to either union. What does add up is
 anchored plus gap: every inventory row is in exactly one of the two. Classification is per row, not per
@@ -66,8 +66,8 @@ lower bound and the unbound remainder is named below it.
 
 | module | source paths | bound procedures | bound bytes | topic-cited (bound) | exported (bound) | debug-named (bound) |
 |---|---|---|---|---|---|---|
-| `core` | 71 | 321 | 184,906 | 117 | 0 | 0 |
-| `fun3d` | 178 | 244 | 157,450 | 62 | 6 | 6 |
+| `core` | 71 | 321 | 184,906 | 166 | 0 | 0 |
+| `fun3d` | 178 | 244 | 157,450 | 63 | 6 | 6 |
 | `network` | 21 | 110 | 72,518 | 110 | 0 | 0 |
 | `audio` | 4 | 29 | 26,341 | 29 | 0 | 0 |
 | `terrain` | 6 | 10 | 23,819 | 10 | 0 | 0 |
@@ -119,14 +119,14 @@ critical path can be worth more than a large table-driven one. The twenty larges
 | `0x2de3f0` | FUN_010be3f0 | 1,479 | — |
 
 These 25 rows are 38,887 bytes. The full list of all
-12,335 gap rows is in the machine record.
+12,161 gap rows is in the machine record.
 
 ## What 100% would require
 
 - **412,863 `.text` bytes are outside every inventory row.** They cannot be documented
   per function until function recognition reaches them; [byte map](BYTE-MAP.md) shows most are truncated
   row tails, so the fix is row length, not new discovery.
-- **1,914,489 inventory bytes have no coverage signal at all.** Each needs a page that cites it
+- **1,877,553 inventory bytes have no coverage signal at all.** Each needs a page that cites it
   and states a contract; a citation alone would move it into the described set without adding knowledge.
 - **Runtime behaviour is not measured by any of this.** A procedure with a citation and a module still has
   no proof that the description matches what the shipped code does.
@@ -135,11 +135,11 @@ These 25 rows are 38,887 bytes. The full list of all
 
 ## Invariants
 
-- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,155,162 + gap 1,914,489 = 3,069,651
+- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,192,098 + gap 1,877,553 = 3,069,651
 - 8 adjacent span pairs share 732 bytes; the full duplication is 2,776
 - 825 module-bound procedures from 12 modules with 318 source paths
-- 101 interface-only procedures are anchored by a signature and excluded from described
-- described 1,303 = topic-cited 1,055 ∪ commented exports 303; 55 rows carry both
+- 87 interface-only procedures are anchored by a signature and excluded from described
+- described 1,541 = topic-cited 1,279 ∪ commented exports 319; 57 rows carry both
 - module binding and citation are both lower bounds; generated pages never count as topic evidence
 
 Regenerate with `python tools/coverage_ledger.py`; `python tools/verify_coverage.py` re-checks every figure.

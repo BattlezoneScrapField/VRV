@@ -12,11 +12,12 @@ inline int Slot(unsigned mask) {
 struct Point {float x,y,z;};
 struct Vertex {float x,y,z,r,g,b,a,u,v;};
 static_assert(sizeof(Vertex)==36,"native XYZ/RGBA/UV vertex layout");
-struct Mesh {
-    std::array<Vertex,280> vertices{};
-    std::array<std::uint16_t,420> indices{};
+template<size_t VertexCapacity=280,size_t IndexCapacity=420> struct MeshStorage {
+    std::array<Vertex,VertexCapacity> vertices{};
+    std::array<std::uint16_t,IndexCapacity> indices{};
     int vertexCount=0,indexCount=0;
 };
+using Mesh=MeshStorage<>;
 // Fixed 5x7 cells. Each lit cell is geometry with one constant opaque texel,
 // so the texture sampler cannot interpolate or blur the shape of the digit.
 inline constexpr unsigned char digits[10][7]={

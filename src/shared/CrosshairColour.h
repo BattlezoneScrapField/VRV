@@ -122,6 +122,15 @@ static inline void TintedColour(const Tint &t, uint8_t &r, uint8_t &g, uint8_t &
 	r = Channel(red); g = Channel(green); b = Channel(blue);
 }
 
+// The Races page's reticle colour for the race the player played last
+// (GamePrefs.h RaceReticle): while it is on, it takes the reticles' tint, so the
+// pictures of the next start are that race's, and the page's own tint is kept
+// for when the switch goes off again.
+inline bool gRaceTintOn = false;
+inline Tint gRaceTint;
+inline void SetRaceTint(bool on, const Tint &t) { gRaceTintOn = on; gRaceTint = t; }
+inline void RaceOverride(Tint &t) { if(gRaceTintOn) t = gRaceTint; }
+
 // A tint as VRV-crosshair.txt keeps it: "<colour|cursor> mode hue sat light".
 static inline std::string TintLine(int target, const Tint &t)
 {

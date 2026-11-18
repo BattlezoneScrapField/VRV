@@ -58,9 +58,9 @@ Direct call edges:
 | `0x27c303` | `0x27c540` | FUN_0105c540 | — |
 | `0x27c355` | `0x27c540` | FUN_0105c540 | — |
 | `0x27c382` | `0x27c540` | FUN_0105c540 | — |
-| `0x27c47f` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x27c491` | `0x32d53a` | FUN_0110d53a | — |
-| `0x27c4b1` | `0x72e4c` | __security_check_cookie | — |
+| `0x27c47f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x27c491` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x27c4b1` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -96,9 +96,9 @@ Direct call edges:
 | `0x27ec17` | `0x27ee50` | FUN_0105ee50 | — |
 | `0x27ec69` | `0x27ee50` | FUN_0105ee50 | — |
 | `0x27ec96` | `0x27ee50` | FUN_0105ee50 | — |
-| `0x27ed8f` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x27eda1` | `0x32d53a` | FUN_0110d53a | — |
-| `0x27edc1` | `0x72e4c` | __security_check_cookie | — |
+| `0x27ed8f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x27eda1` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x27edc1` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -138,7 +138,7 @@ Direct call edges:
 | `0x2820ff` | `0x72e9b` | FUN_00e52e9b | — |
 | `0x28216a` | `0xc1e0` | FUN_00dec1e0 | — |
 | `0x282186` | `0x2c2310` | FUN_010a2310 | — |
-| `0x28230b` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x28230b` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x28233d` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x282353` | `0x40941` | FUN_00e20941 | — |
 | `0x28237b` | `0x19aea` | FUN_00df9aea | — |
@@ -148,9 +148,9 @@ Direct call edges:
 | `0x2823f4` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2823fd` | `0x338d13` | FUN_01118d13 | — |
 | `0x282414` | `0x32f78a` | FUN_0110f78a | — |
-| `0x282421` | `0x32f7af` | FUN_0110f7af | — |
+| `0x282421` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 | `0x282437` | `0x32f78a` | FUN_0110f78a | — |
-| `0x282445` | `0x32f7af` | FUN_0110f7af | — |
+| `0x282445` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 Referenced strings (exact):
 

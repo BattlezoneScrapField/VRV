@@ -1,6 +1,8 @@
 #ifndef VRV_RUNTIME_FX_H
 #define VRV_RUNTIME_FX_H
 #include "RuntimeAi.h"
+#include "ArmoryScouts.h"
+#include "EditorCameraPods.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -8,8 +10,66 @@
 #include <cmath>
 #include <functional>
 #include <iterator>
+#include <vector>
 
 namespace vrv { namespace runtime {
+// Editor-only variants keep the native spectator's invisibility and movement.
+// Board through the camera settings action; other teams cannot select them.
+inline int ProjectEditorCameraPods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected){
+    int count=0;
+    for(char race:{'i','f','e'}){
+        const std::string parent=std::string(1,race)+"vcamr_vsr";if(!originals.count(parent+".odf"))continue;
+        projected[editorpods::Alias(race)+".odf"]=Join({"[GameObjectClass]","classLabel = \""+parent+"\"","unitName = \"Camera Pod (empty)\"",
+            "ignoreMissingInf = true","isHidden = true","isStealth = true","canDetect = false","canSelect = false","canInteract = false","canCollide = false",
+            "playerOnly = true","scanTeamLimit = 0","DeployOnBuild = false","[DeployableClass]","isStealthDeployed = true","ScanTeamLimitDeployed = 0"});
+        ++count;
+    }
+    return count;
+}
+// Private ODF aliases distinguish Armory stock from recycler-built empties,
+// including after save/join, boarding, capture and the player's renaming.
+inline int ProjectArmoryScouts(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected) {
+    int count=0;
+    for(char race='a';race<='z';++race) {
+        std::string scout=std::string(1,race)+"vscout_vsr";
+        if(!originals.count(scout+".odf"))scout=std::string(1,race)+"vscout";
+        if(!originals.count(scout+".odf"))continue;
+        const std::string label=race=='i'?"ISDF":race=='f'?"Scion":race=='e'?"Hadean":race=='c'?"Cerberi":std::string(1,static_cast<char>(race-'a'+'A'));
+        const std::string producer=race=='f'?"Stronghold":"Armory";
+        // The Armory delivers its empty scout through its own production, so the
+        // alias has to stay free and quick; otherwise the bonus would charge
+        // the scout's stock scrap and time.
+        const auto definition=Join({"[GameObjectClass]","classLabel = \""+scout+"\"","unitName = \""+producer+" ("+label+") Empty scout\"","infoName = \""+scout+".inf\"","ignoreMissingInf = true","scrapCost = 0","buildTime = 1.0f"});
+        projected[armoryscouts::Alias(race)+".odf"]=definition;
+        // Keep already-created legacy stock loadable; new deliveries always
+        // use the alias whose first byte preserves the actual race.
+        projected[std::string("vrv_armory_")+race+".odf"]=definition;
+        ++count;
+    }
+    return count;
+}
+// Only dormant, trigger-operated mines get ten minutes. A WeaponMine shoots
+// repeatedly and a Flare applies its effect continuously: retain their native
+// balance timers (including inherited variants). A grenade's fuse is separate.
+inline int ProjectMineLifetime(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<std::string(const std::string&)>& read) {
+    auto sources=originals;
+    CompleteAiOriginals(sources,read?read:[](const std::string&){return std::string();});
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:sources)parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    int count=0;
+    for(const auto& file:sources) {
+        const auto name=Lower(file.first.substr(0,file.first.size()-4)),root=RootClass(parsed,name);
+        if(root!="mine" && root!="proximity" && root!="tripmine" && root!="magnet" && root!="satchel")continue;
+        const auto previous=projected.find(file.first);
+        auto lines=Lines(previous==projected.end()?file.second:previous->second);
+        Set(lines,"mineclass","lifespan","600");
+        const float objectLife=static_cast<float>(atof(Unquote(InheritedIniValue(parsed,name,"gameobjectclass","lifespan")).c_str()));
+        if(std::isfinite(objectLife) && objectLife>0 && objectLife<600)Set(lines,"gameobjectclass","lifespan","600");
+        projected[file.first]=Join(lines);++count;
+    }
+    return count;
+}
 // Native Person physics owns movement, collision and prediction. Raise its
 // ground response rather than writing velocity from the DLL; keep every
 // race's speeds, airborne/Jet physics and jump heights intact.
@@ -46,7 +106,8 @@ inline int ProjectPilotMotion(const std::map<std::string,std::string>& originals
     }
     return count;
 }
-inline int ProjectServicePods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected) {
+inline int ProjectServicePods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected,
+    std::vector<std::string>* changedOriginals=nullptr) {
     std::map<std::string,Ini> parsed;
     for(const auto& file:originals)parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
     int count=0;
@@ -68,7 +129,9 @@ inline int ProjectServicePods(const std::map<std::string,std::string>& originals
             Set(alias,"gameobjectclass","ignoremissinginf","true");
             projected["vrv_free_servicepod.odf"]=Join(alias);
         }
-        projected[file.first]=Join(lines);++count;
+        projected[file.first]=Join(lines);
+        if(changedOriginals)changedOriginals->push_back(file.first);
+        ++count;
     }
     return count;
 }
@@ -307,7 +370,8 @@ inline void SetWreckLine(std::vector<std::string> &craft, const std::string &wre
     Set(craft, "vrvwreck", "odf", "\"" + wreck + "\"");
 }
 inline int ProjectWrecks(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
-    const std::function<bool(const std::string&)> &exists = {}) {
+    const std::function<bool(const std::string&)> &exists = {},
+    const std::function<std::string(const std::string&,float)> &bake = {}) {
     // The installed ODFs, with what is already projected over them: the AI
     // projection's own craft (commanders) get their wrecks too.
     std::map<std::string, std::string> texts;
@@ -331,10 +395,10 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
             continue;
         }
         if(NoFlag(InheritedIniValue(source, name, "gameobjectclass", "usevehiclecrashondeath"))) continue;
-        const auto geometry = InheritedIniValue(source, name, "gameobjectclass", "geometryname");
+        auto geometry = InheritedIniValue(source, name, "gameobjectclass", "geometryname");
         const std::string wreck = "vrv_wreck_" + name + ".odf";
         if(Unquote(geometry).empty() || (wreck.size() > 63) || !SafeOdfName(wreck) || projected.count(wreck)) continue;
-        const auto scale = InheritedIniValue(source, name, "gameobjectclass", "geometryscale");
+        auto scale = InheritedIniValue(source, name, "gameobjectclass", "geometryscale");
         if(exists) {
             // An installed pack may contain an ODF without its model. The
             // engine would preload every generated wreck, including unused
@@ -343,8 +407,9 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
             const auto dot=model.find_last_of('.');
             if(dot==std::string::npos) continue;
             std::string suffix;
+            float value=1.0f;
             if(!scale.empty()) {
-                const float value=static_cast<float>(atof(Unquote(scale).c_str()));
+                value=static_cast<float>(atof(Unquote(scale).c_str()));
                 if(!std::isfinite(value) || value<=0 || value>1000) continue;
                 if(fabsf(value-1.0f)>0.000001f) {
                     char rounded[32];snprintf(rounded,sizeof(rounded),"_%.2f",value);suffix=rounded;
@@ -352,7 +417,18 @@ inline int ProjectWrecks(const std::map<std::string, std::string> &originals, st
             }
             // A source XSI/FBX lets the engine bake the scaled cache. A baked
             // MSH works without that source. Neither is supplied by VRV.
-            if(!exists(model.substr(0,dot)+suffix+".msh") && !exists(model)) continue;
+            if(!exists(model.substr(0,dot)+suffix+".msh") && !exists(model)) {
+                const auto base=model.substr(0,dot)+".msh";
+                if(!bake || !exists(base)) continue;
+                const auto made=bake(base,value);
+                if(!SafeName(made,".msh") || !exists(made)) continue;
+                // As with generated LODs, name a source model whose cached
+                // .msh is mounted; do not depend on a direct .msh ODF path.
+                geometry="\""+made.substr(0,made.size()-4)+".xsi\"";
+                // Size is already baked; applying the inherited scale again
+                // would enlarge both the visible hull and its physics box.
+                scale="1.0";
+            }
         }
         std::vector<std::string> lines = { "// VRV: the classic wreck of " + name + " (RuntimeFx.h, ClassicWrecks.h).",
             "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry };
@@ -729,7 +805,7 @@ inline std::map<std::string, std::string> ProjectDeathFx(const std::function<std
 // non-Gameobject ... add a referencing GameObject"). Each effect gets a
 // carrier, vrv_preload_<effect without vrv_>: a copy of a wreck naming it as
 // its explosion, never built; WorkshopBootstrap preloads the carriers.
-static const char *const kPreloadEffects[] = { "vrv_jet_isdf", "vrv_jet_scion", "vrv_jet_hadean", "vrv_jet_cerberi", "vrv_shieldglint", kWalkerExplosion };
+static const char *const kPreloadEffects[] = { "vrv_jet_isdf", "vrv_jet_scion", "vrv_jet_hadean", "vrv_jet_cerberi", "vrv_shieldglint", "vrv_service_refresh", kWalkerExplosion };
 inline std::string PreloadCarrierName(const std::string &effect) { return "vrv_preload_" + effect.substr(4); }
 inline int ProjectPreloadCarriers(std::map<std::string, std::string> &projected) {
     const auto wreck = std::find_if(projected.begin(), projected.end(),

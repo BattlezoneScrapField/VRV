@@ -19,6 +19,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $work 'tactics_impl.inc'),$impl,[Text.UTF8Encoding]::new($false))
     [IO.File]::Copy((Join-Path $repo 'src/shared/CpuTactics.h'),(Join-Path $work 'CpuTactics.h'))
     [IO.File]::Copy((Join-Path $repo 'src/shared/TacticsGoto.h'),(Join-Path $work 'TacticsGoto.h'))
+    [IO.File]::Copy((Join-Path $repo 'src/shared/ServiceTrip.h'),(Join-Path $work 'ServiceTrip.h'))
+    # The pocket service charges (T-911) and the damage witness they read.
+    foreach($header in @('PocketService.h','CombatEvents.h','CombatSource.h','Hitmarker.h','HitmarkerStyle.h','HitmarkerSound.h')) {
+        [IO.File]::Copy((Join-Path $repo "src/shared/$header"),(Join-Path $work $header))
+    }
     $shim=@'
 #pragma once
 #include <stddef.h>

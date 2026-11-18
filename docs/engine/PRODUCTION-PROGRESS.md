@@ -54,8 +54,24 @@ zero, so the selected producer must be supplied independently.
 
 The initializer at `0x19e38f..0x19e51c` formats row names with bytes at image
 `+0x39a250`: `~1234567890`. Numeric key K uses record K; key zero uses
-record ten. Matching the actual recipe pointer avoids localized-name
-collisions and gives Service Pod construction the same path as other items.
+record ten. Matching the actual recipe pointer, or the same native class tag
+and source ODF, avoids localized-name collisions and gives Service Pod
+construction the same path as other items.
+
+Read-only observation of the owner's running public185 match on 2026-11-08
+found an automatic Service Pod build using `apserv_vsr`, while the native
+menu held `apserv_vsr:1`. These were different class pointers with the same
+tag and the same source filename, `apserv_vsr.odf`, in the 64-byte buffer at
+class `+0x60`; `ivscav_vsr:1` was also present in the menu. Pointer-only
+matching therefore hid automatic production. The reader accepts a bounded,
+nonempty, terminated `.odf` filename match with the same class tag, and keeps
+the actual queued recipe's elapsed time and duration. It never estimates
+production from the menu copy's duration.
+
+The sixth label also has the tactical-caption render guard. The progress
+renderer attaches to its inner render table, and the caption guard admits
+only the explicitly registered progress renderer as a delegate. Both retain
+native rendering when refreshed or removed in either installation order.
 
 The native class-build updater hides the original per-row hull and ammo
 controls at `0x19bdfe..0x19be0c`. Those variables are not build progress.
@@ -69,6 +85,10 @@ Tests cover all five tags, deque wrap, all ten numeric rows, exact recipe
 matching, inactive/cancelled production, stable paused progress, invalid times,
 unreadable pointers and changed native signatures. Object bytes must remain
 unchanged after observation.
+
+Regression cases cover native class copies for all five producer tags and
+all ten numeric rows, case-insensitive ODF identity, invalid/different source
+names and class tags, and the caption/progress guard installation orders.
 
 Rendering fixtures, compiled mission DLLs and an actual in-game visual verdict
 are separate checks. A stable value in an isolated fixture does not prove how

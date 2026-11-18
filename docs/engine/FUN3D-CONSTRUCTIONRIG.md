@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **4 / 5,233 bytes** of
 them bound to `constructionrig.cpp`, so that file is fully covered while the module does not close here:
-`182` procedures remain uncited elsewhere in `fun3d`.
+`181` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -58,23 +58,23 @@ Direct call edges:
 | `0x1392dc` | `0x2714ca` | FUN_010514ca | — |
 | `0x13930f` | `0x3365b0` | FUN_011165b0 | — |
 | `0x139346` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x1393c9` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x139451` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x1394d9` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x139561` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x1393c9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x139451` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x1394d9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x139561` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x139586` | `0x225407` | FUN_01005407 | — |
 | `0x1395ca` | `0x225c62` | FUN_01005c62 | — |
 | `0x139620` | `0x3365b0` | FUN_011165b0 | — |
 | `0x139657` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x1396d9` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13975a` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x1397db` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13985c` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x1396d9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13975a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x1397db` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13985c` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1398a4` | `0x271ac0` | FUN_01051ac0 | — |
-| `0x1398d9` | `0x27191c` | FUN_0105191c | — |
+| `0x1398d9` | `0x27191c` | FUN_0105191c | [T-146-0x27191c-FUN_0105191c.md](T-146-0x27191c-FUN_0105191c.md) |
 | `0x139909` | `0x22605e` | FUN_0100605e | — |
 | `0x139934` | `0x22605e` | FUN_0100605e | — |
-| `0x13994e` | `0x72e4c` | __security_check_cookie | — |
+| `0x13994e` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -113,16 +113,16 @@ Direct call edges:
 | `0x139ee7` | `0x739f5` | __EH_prolog3 | — |
 | `0x139ef5` | `0x146ab1` | FUN_00f26ab1 | — |
 | `0x139f3f` | `0x211acd` | FUN_00ff1acd | — |
-| `0x139f9d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x139faa` | `0x32d53a` | FUN_0110d53a | — |
+| `0x139f9d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x139faa` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x139fc8` | `0x1f3296` | FUN_00fd3296 | — |
 | `0x139fe1` | `0x1f3296` | FUN_00fd3296 | — |
 | `0x13a0b5` | `0x2b9ba0` | FUN_01099ba0 | — |
-| `0x13a0c7` | `0x32c613` | FUN_0110c613 | — |
+| `0x13a0c7` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x13a0e1` | `0x7458d` | memset | — |
 | `0x13a0f3` | `0x211b18` | FUN_00ff1b18 | — |
 | `0x13a15e` | `0x2b9ba0` | FUN_01099ba0 | — |
-| `0x13a170` | `0x32c613` | FUN_0110c613 | — |
+| `0x13a170` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x13a188` | `0x7458d` | memset | — |
 | `0x13a19b` | `0x211b18` | FUN_00ff1b18 | — |
 | `0x13a212` | `0x1a306` | FUN_00dfa306 | — |
@@ -162,10 +162,10 @@ Direct call edges:
 | `0x13a456` | `0x2714ca` | FUN_010514ca | — |
 | `0x13a483` | `0x3365b0` | FUN_011165b0 | — |
 | `0x13a4ba` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x13a53d` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13a5ba` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13a637` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13a6b4` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x13a53d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13a5ba` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13a637` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13a6b4` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
 
@@ -203,20 +203,20 @@ Direct call edges:
 | `0x13abe5` | `0x21e843` | FUN_00ffe843 | — |
 | `0x13ac34` | `0x3365b0` | FUN_011165b0 | — |
 | `0x13ac6b` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x13acee` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13ad73` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13adf8` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13ae7d` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x13acee` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13ad73` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13adf8` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13ae7d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x13aeaa` | `0x270a63` | FUN_01050a63 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x13aee1` | `0x2714ca` | FUN_010514ca | — |
 | `0x13af1f` | `0x271661` | FUN_01051661 | — |
 | `0x13af7a` | `0x3365b0` | FUN_011165b0 | — |
 | `0x13afb1` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x13b036` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13b0b3` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13b130` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13b1ad` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x13b1c0` | `0x72e4c` | __security_check_cookie | — |
+| `0x13b036` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13b0b3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13b130` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13b1ad` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x13b1c0` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 

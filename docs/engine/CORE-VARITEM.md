@@ -13,7 +13,7 @@ The bodies are decoded in full and hashed. What follows is the measured cell lay
 slot at `+0xc`, the pair slots at `+0x10` and `+0x14`, and the inline string at `+0x44`. The registry
 policy itself is not claimed; the page records what each accessor does and which assert it raises.
 
-Core module after this page: `117/321` bound procedures cited, 204 still uncited.
+Core module after this page: `166/321` bound procedures cited, 155 still uncited.
 
 ## Contracts
 
@@ -85,33 +85,33 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x2d83c7` | `0x3334d4` | FUN_011134d4 | — |
-| `0x2d83d4` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d83f0` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d840c` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8428` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8444` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8460` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d847c` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8498` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d84b4` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d84d0` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d84ec` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8508` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d852d` | `0x3337b0` | FUN_011137b0 | — |
-| `0x2d861d` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8648` | `0x3337b0` | FUN_011137b0 | — |
-| `0x2d872b` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8750` | `0x3337b0` | FUN_011137b0 | — |
-| `0x2d882b` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8850` | `0x3337b0` | FUN_011137b0 | — |
+| `0x2d83c7` | `0x3334d4` | FUN_011134d4 | [T-156-0x3334d4-FUN_011134d4.md](T-156-0x3334d4-FUN_011134d4.md) |
+| `0x2d83d4` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d83f0` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d840c` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8428` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8444` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8460` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d847c` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8498` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d84b4` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d84d0` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d84ec` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8508` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d852d` | `0x3337b0` | FUN_011137b0 | [T-156-0x3337b0-FUN_011137b0.md](T-156-0x3337b0-FUN_011137b0.md) |
+| `0x2d861d` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8648` | `0x3337b0` | FUN_011137b0 | [T-156-0x3337b0-FUN_011137b0.md](T-156-0x3337b0-FUN_011137b0.md) |
+| `0x2d872b` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8750` | `0x3337b0` | FUN_011137b0 | [T-156-0x3337b0-FUN_011137b0.md](T-156-0x3337b0-FUN_011137b0.md) |
+| `0x2d882b` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8850` | `0x3337b0` | FUN_011137b0 | [T-156-0x3337b0-FUN_011137b0.md](T-156-0x3337b0-FUN_011137b0.md) |
 | `0x2d8915` | `0x3340ce` | FUN_011140ce | — |
-| `0x2d891f` | `0x3331c6` | FUN_011131c6 | — |
-| `0x2d8944` | `0x3337b0` | FUN_011137b0 | — |
+| `0x2d891f` | `0x3331c6` | FUN_011131c6 | [T-156-0x3331c6-FUN_011131c6.md](T-156-0x3331c6-FUN_011131c6.md) |
+| `0x2d8944` | `0x3337b0` | FUN_011137b0 | [T-156-0x3337b0-FUN_011137b0.md](T-156-0x3337b0-FUN_011137b0.md) |
 | `0x2d8a05` | `0x3340ce` | FUN_011140ce | — |
 | `0x2d8a24` | `0x32f78a` | FUN_0110f78a | — |
 | `0x2d8a2f` | `0xb23e` | FUN_00deb23e | — |
-| `0x2d8a3a` | `0x32f7af` | FUN_0110f7af | — |
+| `0x2d8a3a` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x333c69` — crc_collision_record (331 bytes)
 
@@ -146,8 +146,8 @@ Direct call edges:
 | `0x333c70` | `0x739f5` | __EH_prolog3 | — |
 | `0x333c8d` | `0x58bec` | FUN_00e38bec | — |
 | `0x333caf` | `0x58cad` | FUN_00e38cad | — |
-| `0x333d22` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x333d31` | `0x32d53a` | FUN_0110d53a | — |
+| `0x333d22` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x333d31` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x333d48` | `0xb0d9` | _Allocate<8,std::_Default_allocate_traits,0> | — |
 | `0x333d9e` | `0x5af9b` | FUN_00e3af9b | — |
 | `0x333da5` | `0x338393` | FUN_01118393 | — |
@@ -197,14 +197,14 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x333dfd` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x333e0c` | `0x32d53a` | FUN_0110d53a | — |
+| `0x333dfd` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x333e0c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x333e3b` | `0x3389d1` | FUN_011189d1 | — |
 | `0x333e46` | `0x32c88b` | FUN_0110c88b | — |
-| `0x333e51` | `0x72e8d` | FUN_00e52e8d | — |
+| `0x333e51` | `0x72e8d` | FUN_00e52e8d | [OPERATOR-DELETE-0x72e8d.md](OPERATOR-DELETE-0x72e8d.md) |
 | `0x333e6c` | `0x121d8` | FUN_00df21d8 | — |
 | `0x333e86` | `0x32f78a` | FUN_0110f78a | — |
-| `0x333e96` | `0x32f7af` | FUN_0110f7af | — |
+| `0x333e96` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x333f0a` — scope_value (58 bytes)
 
@@ -246,7 +246,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x333f29` | `0x32f78a` | FUN_0110f78a | — |
 | `0x333f34` | `0xb23e` | FUN_00deb23e | — |
-| `0x333f3f` | `0x32f7af` | FUN_0110f7af | — |
+| `0x333f3f` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x333f45` — binary_value_low (58 bytes)
 
@@ -288,7 +288,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x333f64` | `0x32f78a` | FUN_0110f78a | — |
 | `0x333f6f` | `0xb23e` | FUN_00deb23e | — |
-| `0x333f7a` | `0x32f7af` | FUN_0110f7af | — |
+| `0x333f7a` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x333f80` — binary_value_high (58 bytes)
 
@@ -330,7 +330,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x333f9f` | `0x32f78a` | FUN_0110f78a | — |
 | `0x333faa` | `0xb23e` | FUN_00deb23e | — |
-| `0x333fb5` | `0x32f7af` | FUN_0110f7af | — |
+| `0x333fb5` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x334076` — forget_me_unlink (87 bytes)
 
@@ -362,7 +362,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x3340bb` | `0x32f78a` | FUN_0110f78a | — |
-| `0x3340c8` | `0x32f7af` | FUN_0110f7af | — |
+| `0x3340c8` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x3340ce` — float_set_pair (69 bytes)
 
@@ -407,7 +407,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x3340f8` | `0x32f78a` | FUN_0110f78a | — |
 | `0x334103` | `0xb23e` | FUN_00deb23e | — |
-| `0x33410e` | `0x32f7af` | FUN_0110f7af | — |
+| `0x33410e` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x334114` — command_value_tail (59 bytes)
 
@@ -448,7 +448,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x334134` | `0x32f78a` | FUN_0110f78a | — |
 | `0x33413f` | `0xb23e` | FUN_00deb23e | — |
-| `0x33414a` | `0x32f7af` | FUN_0110f7af | — |
+| `0x33414a` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x334150` — string_assign_tail (59 bytes)
 
@@ -489,7 +489,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x334170` | `0x32f78a` | FUN_0110f78a | — |
 | `0x33417b` | `0xb23e` | FUN_00deb23e | — |
-| `0x334186` | `0x32f7af` | FUN_0110f7af | — |
+| `0x334186` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x3341a8` — string_assign_nullable_tail (65 bytes)
 
@@ -531,7 +531,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x3341ce` | `0x32f78a` | FUN_0110f78a | — |
 | `0x3341d9` | `0xb23e` | FUN_00deb23e | — |
-| `0x3341e4` | `0x32f7af` | FUN_0110f7af | — |
+| `0x3341e4` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x3341ea` — string_buffer (58 bytes)
 
@@ -573,7 +573,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x334209` | `0x32f78a` | FUN_0110f78a | — |
 | `0x334214` | `0xb23e` | FUN_00deb23e | — |
-| `0x33421f` | `0x32f7af` | FUN_0110f7af | — |
+| `0x33421f` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x334225` — integer_with_argument (69 bytes)
 
@@ -617,7 +617,7 @@ Direct call edges:
 | `0x334234` | `0x333a8d` | FUN_01113a8d | — |
 | `0x33424f` | `0x32f78a` | FUN_0110f78a | — |
 | `0x33425a` | `0xb23e` | FUN_00deb23e | — |
-| `0x334265` | `0x32f7af` | FUN_0110f7af | — |
+| `0x334265` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x33426b` — integer_value (58 bytes)
 
@@ -659,7 +659,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x33428a` | `0x32f78a` | FUN_0110f78a | — |
 | `0x334295` | `0xb23e` | FUN_00deb23e | — |
-| `0x3342a0` | `0x32f7af` | FUN_0110f7af | — |
+| `0x3342a0` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x3342a6` — integer_set_pair (77 bytes)
 
@@ -705,7 +705,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x3342d8` | `0x32f78a` | FUN_0110f78a | — |
 | `0x3342e3` | `0xb23e` | FUN_00deb23e | — |
-| `0x3342ee` | `0x32f7af` | FUN_0110f7af | — |
+| `0x3342ee` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x3342f4` — float_value_tail (59 bytes)
 
@@ -746,7 +746,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x334314` | `0x32f78a` | FUN_0110f78a | — |
 | `0x33431f` | `0xb23e` | FUN_00deb23e | — |
-| `0x33432a` | `0x32f7af` | FUN_0110f7af | — |
+| `0x33432a` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## `0x334330` — float_value (60 bytes)
 
@@ -789,7 +789,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x334351` | `0x32f78a` | FUN_0110f78a | — |
 | `0x33435c` | `0xb23e` | FUN_00deb23e | — |
-| `0x334367` | `0x32f7af` | FUN_0110f7af | — |
+| `0x334367` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## Limits
 

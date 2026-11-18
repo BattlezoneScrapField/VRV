@@ -5,11 +5,16 @@
 // In-process projection is opt-in through the native bundle's manifest.
 // False means the clean base stream remains active. Never launches a process.
 bool PrepareWorkshopRuntimeData();
-// Runs once on the next gameplay update after successful preparation.
+// Every gameplay update: keeps the 3D mixer's gain (T-854, once a second);
+// the rest runs once on the next update after successful preparation.
 void EnsureWorkshopRuntimeUi();
 // True once after a map opened from Map Creator for editing started: its test
 // cheats go on. A sandbox map played from the menu does not take them (T-787).
 bool TakeMapCreatorCheats();
+// True for the whole mission when it is an editing session's: opened from Map
+// Creator for editing, or loaded while the editor was open (T-837). Instant
+// plays it as a sandbox: no strategy, no recycler built into the map.
+bool MapEditing();
 
 // Presentation/input binding only: native packets carry the resulting Jump.
 bool BindNativeJetKeys(int first,int second);
@@ -40,6 +45,9 @@ bool MountHitmarkerSound(const std::string& Bytes,std::string& Name);
 bool UseKillfeedFiles(const std::string& cfg);
 bool MountKillfeedFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
 bool MountDamageDirectionFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
+// VRV Tactical Avionics (AvionicsHost.cpp): its cfg and tone, a stream of their own.
+bool MountAvionicsFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
+bool UseAvionicsFiles(const std::string& File);
 // The Font Tool's preview (FontToolHost.cpp): a stream of its own over the mission's.
 bool MountFontToolFiles(const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation);
 #endif

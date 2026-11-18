@@ -1,135 +1,216 @@
-
-
-//Primary file for multiplayer system
-//contains only the back button, several event handlers, and several includes
-
-//_join contains the rest of the top buttons
-Exec("bzshell_multi_join.cfg");
-
-Exec("bzshell_multi_option.cfg");
-Exec("bzshell_multi_clientoption.cfg");
-Exec("bzshell_multi_vehicle.cfg");
-Exec("bzshell_multi_chat.cfg");
-Exec("bzshell_multi_name.cfg");
-Exec("bzshell_multi_team.cfg");
-Exec("bzshell_multi_teamnames.cfg");
-Exec("bzshell_multi_scanning.cfg");
-Exec("bzshell_multi_password.cfg");
-Exec("bzshell_multi_server_info.cfg");
-Exec("bzshell_multi_irc.cfg");
-Exec("bzshell_multi_warn_player.cfg");
-Exec("bzshell_multi_warn_unit.cfg");
-Exec("bzshell_multi_warn_badping.cfg");
-Exec("bzshell_multi_warn_wrongversion.cfg");
-Exec("bzshell_multi_warn_webshield.cfg");
-Exec("bzshell_multi_warn_downloadmap.cfg");
-Exec("bzshell_multi_warn_lockdown.cfg");
-Exec("bzshell_multi_warn_mods.cfg");
-Exec("bzshell_multi_end.cfg");
-Exec("bzshell_multi_joinip.cfg");
-Exec("bzshell_multi_invite_friend.cfg");
-Exec("bzshell_multi_downloaddiag.cfg");
-
-CreateControl("ShellMulti", "WINDOW")
-{
-	
-	Geometry("PARENTWIDTH", "PARENTHEIGHT");
-	Style("TRANSPARENT", "INERT");
-
-	CreateControl("BUTTONS", "WINDOW")
-	{
-	
-		Geom("PARENTWIDTH", "PARENTHEIGHT");
-		Style("TRANSPARENT", "INERT");
-
-		CreateControl("Back", "BUTTON")
-		{
-			ColorGroup("MAGENTA");
-			Position(20, 20);
-			Size(139, 0);
-			BorderSize(10);
-			BevelSize(5);
-			Style("ROLLOVER", "OUTLINE");
-			Text("Main");
-			Font("MEDIUM");
-			Cursor("Highlight");
-			NotifyParent("Button::Press", "Back");
-		//	UseVar("shell.page");
-		//	Value(0);
-		}
-
-		OnEvent("Back")
-		{
-			FadeOut("|Communications");
-			FadeOut("|ShellMultiVehicle");
-			FadeOut("|ShellMultiJoin");
-			FadeOut("|ShellMulti");
-			cmd("shell.stopSound mire22_4.wav");
-			Cmd("network.quittomainmenu");
-			FadeIn("|ShellMain");
-		}
-
-	}
-
-	OnEvent("Control::ActivateSelf")
-	{
-		FadeIn("|ShellMultiJoin");
-		FadeIn("|ShellMulti");
-		FadeIn("|ShellMultiServerInfo");
-		FadeOut("|NetworkScanning");
-		cmd("shell.multi.activate");
-		cmd("shell.backgroundSound mire22_4.wav");
-		cmd("shell.background multip_1a.tga BackStarField.tga");
-		Cmd("network.seton");
-		cmd("network.session.mymodchanged");
-	}
-
-	OnEvent("Control::StartFadeIn")
-	{
-		FadeIn("|ShellMultiJoin");
-	}
-
-	OnEvent("Control::StartFadeOut")
-	{
-		FadeOut("|ShellMultiOption");
-		FadeOut("|ShellMultiClientOption");
-		FadeOut("|ShellMultiVehicle");
-		FadeOut("|ShellMultiJoin");
-		FadeOut("|ShellMultiTeam");
-		FadeOut("|ShellMultiServerInfo");
-	}
-
-	OnEvent("ChatEnter")
-	{
-		Cmd("network.chatline.entered");
-	}
-
-	OnEvent("Connect")
-	{
-		FadeOut("|ShellMultiOption");
-		FadeOut("|ShellMultiClientOption");
-		FadeOut("|ShellMultiVehicle");
-		FadeOut("|ShellMultiServerInfo");
-		FadeOut("|ShellMultiJoin");
-	}
-
-	OnEvent("Join")
-	{
-		FadeOut("|ShellMultiOption");
-		FadeOut("|ShellMultiClientOption");
-		FadeOut("|ShellMultiServerInfo");
-		FadeIn("|ShellMultiJoin");
-		FadeIn("|ShellMultiVehicle");
-	}
-
-	OnEvent("Vehicle")
-	{
-		FadeOut("|ShellMultiOption");
-		FadeOut("|ShellMultiClientOption");
-		FadeOut("|ShellMultiJoin");
-		FadeOut("|ShellMultiServerInfo");
-		FadeIn("|ShellMultiVehicle");
-	}
-}
-
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
+// VRV writes this file: the presets of this profile (tools/New-MainMenu.ps1 pages).
+Cmd("vrv.mpi.default 1");
+Cmd("vrv.mpi.ownname ''");
+Cmd("vrv.mpi.password ''");
+Cmd("vrv.mpi.1.name 'Random'");
+Cmd("vrv.mpi.1.seed ''");
+Cmd("vrv.mpi.1.map 0");
+Cmd("vrv.mpi.1.players 0");
+Cmd("vrv.mpi.1.myrace 0");
+Cmd("vrv.mpi.1.cpurace 0");
+Cmd("vrv.mpi.1.difficulty 0");
+Cmd("vrv.mpi.1.bases 1");
+Cmd("vrv.mpi.1.force 0");
+Cmd("vrv.mpi.1.units 0");
+Cmd("vrv.mpi.1.aces 0");
+Cmd("vrv.mpi.1.sniper 0");
+Cmd("vrv.mpi.1.friendly 0");
+Cmd("vrv.mpi.1.session 0");
+Cmd("vrv.mpi.1.visible 1");
+Cmd("vrv.mpi.1.doublehp 10");
+Cmd("vrv.mpi.1.doubleammo 10");
+Cmd("vrv.mpi.1.concurrentextractor 0");
+Cmd("vrv.mpi.1.enhanceaiweapons 0");
+Cmd("vrv.mpi.2.name 'Friends Night'");
+Cmd("vrv.mpi.2.seed ''");
+Cmd("vrv.mpi.2.map 1");
+Cmd("vrv.mpi.2.players 4");
+Cmd("vrv.mpi.2.myrace 0");
+Cmd("vrv.mpi.2.cpurace 0");
+Cmd("vrv.mpi.2.difficulty 2");
+Cmd("vrv.mpi.2.bases 1");
+Cmd("vrv.mpi.2.force 2");
+Cmd("vrv.mpi.2.units 2");
+Cmd("vrv.mpi.2.aces 0");
+Cmd("vrv.mpi.2.sniper 0");
+Cmd("vrv.mpi.2.friendly 1");
+Cmd("vrv.mpi.2.session 0");
+Cmd("vrv.mpi.2.visible 1");
+Cmd("vrv.mpi.2.doublehp 10");
+Cmd("vrv.mpi.2.doubleammo 10");
+Cmd("vrv.mpi.2.concurrentextractor 0");
+Cmd("vrv.mpi.2.enhanceaiweapons 0");
+Cmd("vrv.mpi.3.name 'Big FFA'");
+Cmd("vrv.mpi.3.seed ''");
+Cmd("vrv.mpi.3.map 2");
+Cmd("vrv.mpi.3.players 5");
+Cmd("vrv.mpi.3.myrace 0");
+Cmd("vrv.mpi.3.cpurace 5");
+Cmd("vrv.mpi.3.difficulty 0");
+Cmd("vrv.mpi.3.bases 1");
+Cmd("vrv.mpi.3.force 0");
+Cmd("vrv.mpi.3.units 0");
+Cmd("vrv.mpi.3.aces 0");
+Cmd("vrv.mpi.3.sniper 0");
+Cmd("vrv.mpi.3.friendly 0");
+Cmd("vrv.mpi.3.session 0");
+Cmd("vrv.mpi.3.visible 1");
+Cmd("vrv.mpi.3.doublehp 10");
+Cmd("vrv.mpi.3.doubleammo 10");
+Cmd("vrv.mpi.3.concurrentextractor 0");
+Cmd("vrv.mpi.3.enhanceaiweapons 0");
+Cmd("vrv.mpi.4.name 'Veterans Only'");
+Cmd("vrv.mpi.4.seed ''");
+Cmd("vrv.mpi.4.map 1");
+Cmd("vrv.mpi.4.players 0");
+Cmd("vrv.mpi.4.myrace 0");
+Cmd("vrv.mpi.4.cpurace 0");
+Cmd("vrv.mpi.4.difficulty 3");
+Cmd("vrv.mpi.4.bases 1");
+Cmd("vrv.mpi.4.force 0");
+Cmd("vrv.mpi.4.units 4");
+Cmd("vrv.mpi.4.aces 5");
+Cmd("vrv.mpi.4.sniper 0");
+Cmd("vrv.mpi.4.friendly 2");
+Cmd("vrv.mpi.4.session 0");
+Cmd("vrv.mpi.4.visible 1");
+Cmd("vrv.mpi.4.doublehp 10");
+Cmd("vrv.mpi.4.doubleammo 10");
+Cmd("vrv.mpi.4.concurrentextractor 0");
+Cmd("vrv.mpi.4.enhanceaiweapons 0");
+Cmd("vrv.mpi.5.name 'Slot 5 (Random)'");
+Cmd("vrv.mpi.5.seed ''");
+Cmd("vrv.mpi.5.map 0");
+Cmd("vrv.mpi.5.players 0");
+Cmd("vrv.mpi.5.myrace 0");
+Cmd("vrv.mpi.5.cpurace 0");
+Cmd("vrv.mpi.5.difficulty 0");
+Cmd("vrv.mpi.5.bases 1");
+Cmd("vrv.mpi.5.force 0");
+Cmd("vrv.mpi.5.units 0");
+Cmd("vrv.mpi.5.aces 0");
+Cmd("vrv.mpi.5.sniper 0");
+Cmd("vrv.mpi.5.friendly 0");
+Cmd("vrv.mpi.5.session 0");
+Cmd("vrv.mpi.5.visible 1");
+Cmd("vrv.mpi.5.doublehp 10");
+Cmd("vrv.mpi.5.doubleammo 10");
+Cmd("vrv.mpi.5.concurrentextractor 0");
+Cmd("vrv.mpi.5.enhanceaiweapons 0");
+Cmd("vrv.mpi.6.name 'Slot 6 (Random)'");
+Cmd("vrv.mpi.6.seed ''");
+Cmd("vrv.mpi.6.map 0");
+Cmd("vrv.mpi.6.players 0");
+Cmd("vrv.mpi.6.myrace 0");
+Cmd("vrv.mpi.6.cpurace 0");
+Cmd("vrv.mpi.6.difficulty 0");
+Cmd("vrv.mpi.6.bases 1");
+Cmd("vrv.mpi.6.force 0");
+Cmd("vrv.mpi.6.units 0");
+Cmd("vrv.mpi.6.aces 0");
+Cmd("vrv.mpi.6.sniper 0");
+Cmd("vrv.mpi.6.friendly 0");
+Cmd("vrv.mpi.6.session 0");
+Cmd("vrv.mpi.6.visible 1");
+Cmd("vrv.mpi.6.doublehp 10");
+Cmd("vrv.mpi.6.doubleammo 10");
+Cmd("vrv.mpi.6.concurrentextractor 0");
+Cmd("vrv.mpi.6.enhanceaiweapons 0");
+Cmd("vrv.mpi.7.name 'Slot 7 (Random)'");
+Cmd("vrv.mpi.7.seed ''");
+Cmd("vrv.mpi.7.map 0");
+Cmd("vrv.mpi.7.players 0");
+Cmd("vrv.mpi.7.myrace 0");
+Cmd("vrv.mpi.7.cpurace 0");
+Cmd("vrv.mpi.7.difficulty 0");
+Cmd("vrv.mpi.7.bases 1");
+Cmd("vrv.mpi.7.force 0");
+Cmd("vrv.mpi.7.units 0");
+Cmd("vrv.mpi.7.aces 0");
+Cmd("vrv.mpi.7.sniper 0");
+Cmd("vrv.mpi.7.friendly 0");
+Cmd("vrv.mpi.7.session 0");
+Cmd("vrv.mpi.7.visible 1");
+Cmd("vrv.mpi.7.doublehp 10");
+Cmd("vrv.mpi.7.doubleammo 10");
+Cmd("vrv.mpi.7.concurrentextractor 0");
+Cmd("vrv.mpi.7.enhanceaiweapons 0");
+Cmd("vrv.mpi.8.name 'Slot 8 (Random)'");
+Cmd("vrv.mpi.8.seed ''");
+Cmd("vrv.mpi.8.map 0");
+Cmd("vrv.mpi.8.players 0");
+Cmd("vrv.mpi.8.myrace 0");
+Cmd("vrv.mpi.8.cpurace 0");
+Cmd("vrv.mpi.8.difficulty 0");
+Cmd("vrv.mpi.8.bases 1");
+Cmd("vrv.mpi.8.force 0");
+Cmd("vrv.mpi.8.units 0");
+Cmd("vrv.mpi.8.aces 0");
+Cmd("vrv.mpi.8.sniper 0");
+Cmd("vrv.mpi.8.friendly 0");
+Cmd("vrv.mpi.8.session 0");
+Cmd("vrv.mpi.8.visible 1");
+Cmd("vrv.mpi.8.doublehp 10");
+Cmd("vrv.mpi.8.doubleammo 10");
+Cmd("vrv.mpi.8.concurrentextractor 0");
+Cmd("vrv.mpi.8.enhanceaiweapons 0");
+Cmd("vrv.mpi.9.name 'Slot 9 (Random)'");
+Cmd("vrv.mpi.9.seed ''");
+Cmd("vrv.mpi.9.map 0");
+Cmd("vrv.mpi.9.players 0");
+Cmd("vrv.mpi.9.myrace 0");
+Cmd("vrv.mpi.9.cpurace 0");
+Cmd("vrv.mpi.9.difficulty 0");
+Cmd("vrv.mpi.9.bases 1");
+Cmd("vrv.mpi.9.force 0");
+Cmd("vrv.mpi.9.units 0");
+Cmd("vrv.mpi.9.aces 0");
+Cmd("vrv.mpi.9.sniper 0");
+Cmd("vrv.mpi.9.friendly 0");
+Cmd("vrv.mpi.9.session 0");
+Cmd("vrv.mpi.9.visible 1");
+Cmd("vrv.mpi.9.doublehp 10");
+Cmd("vrv.mpi.9.doubleammo 10");
+Cmd("vrv.mpi.9.concurrentextractor 0");
+Cmd("vrv.mpi.9.enhanceaiweapons 0");
+Cmd("vrv.mpi.10.name 'Slot 10 (Random)'");
+Cmd("vrv.mpi.10.seed ''");
+Cmd("vrv.mpi.10.map 0");
+Cmd("vrv.mpi.10.players 0");
+Cmd("vrv.mpi.10.myrace 0");
+Cmd("vrv.mpi.10.cpurace 0");
+Cmd("vrv.mpi.10.difficulty 0");
+Cmd("vrv.mpi.10.bases 1");
+Cmd("vrv.mpi.10.force 0");
+Cmd("vrv.mpi.10.units 0");
+Cmd("vrv.mpi.10.aces 0");
+Cmd("vrv.mpi.10.sniper 0");
+Cmd("vrv.mpi.10.friendly 0");
+Cmd("vrv.mpi.10.session 0");
+Cmd("vrv.mpi.10.visible 1");
+Cmd("vrv.mpi.10.doublehp 10");
+Cmd("vrv.mpi.10.doubleammo 10");
+Cmd("vrv.mpi.10.concurrentextractor 0");
+Cmd("vrv.mpi.10.enhanceaiweapons 0");
+Exec("vrv_mpi_view_1_session0.cfg");
+Exec("vrv_mpi_view_1_visible1.cfg");
+Exec("vrv_mpi_view_2_session0.cfg");
+Exec("vrv_mpi_view_2_visible1.cfg");
+Exec("vrv_mpi_view_3_session0.cfg");
+Exec("vrv_mpi_view_3_visible1.cfg");
+Exec("vrv_mpi_view_4_session0.cfg");
+Exec("vrv_mpi_view_4_visible1.cfg");
+Exec("vrv_mpi_view_5_session0.cfg");
+Exec("vrv_mpi_view_5_visible1.cfg");
+Exec("vrv_mpi_view_6_session0.cfg");
+Exec("vrv_mpi_view_6_visible1.cfg");
+Exec("vrv_mpi_view_7_session0.cfg");
+Exec("vrv_mpi_view_7_visible1.cfg");
+Exec("vrv_mpi_view_8_session0.cfg");
+Exec("vrv_mpi_view_8_visible1.cfg");
+Exec("vrv_mpi_view_9_session0.cfg");
+Exec("vrv_mpi_view_9_visible1.cfg");
+Exec("vrv_mpi_view_10_session0.cfg");
+Exec("vrv_mpi_view_10_visible1.cfg");
+Exec("vrv_mpi_open_1.cfg");
+Cmd("vrv.mpi.restored 1");

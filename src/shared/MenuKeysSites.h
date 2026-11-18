@@ -17,6 +17,8 @@ const Rva kRVA_CURSOR_COUNT = 0xa8edf68; // above 0: there is a mouse cursor
 const Rva kRVA_INPUT_TYPE = 0x6ac208;    // word, the type of an input event
 const Rva kRVA_LEFT_BUTTON = 0x6ac1fc;   // int, the code of the left button
 const Rva kRVA_UI_FLAGS = 0xa8194c;      // bit 0x800: the UI is scaled
+const Rva kRVA_CURRENT_WORLD = 0x45d730;
+const Rva kRVA_VIEW_MODES = 0xa87b730;   // int[3], 10 = Shift+F12 freeeye
 
 // Code.
 const Rva kRVA_POP_CALL = 0x314a3a;      // the event pump's loop: call pop

@@ -29,6 +29,7 @@ void EnableHighTPS(int& rate) {rate=tps;}
 void WantBotKillMessages() {}
 static void PrepareNativeJetAttachment() {}
 static void PrepareClassicWreckCrash() {}
+static void PrepareChunkBounce() {}
 static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
@@ -96,6 +97,8 @@ static bool Named(Handle h,const char* prefix) {const auto it=bodies.find(h);ret
 bool IsBuilding(Handle h) {return Named(h,"ib")||Named(h,"np");}
 bool IsPerson(Handle h) {return Named(h,"pilot");}
 bool IsCraftButNotPerson(Handle h) {return !IsBuilding(h)&&!IsPerson(h);}
+// A wreck is a powerup to the game, not a craft (T-835).
+bool IsCraftOrPerson(Handle h) {return bodies.count(h)&&!IsBuilding(h)&&_strnicmp(bodies.at(h).cfg.c_str(),"vrv_wreck_",10)!=0;}
 static bool network=false;
 static bool deadHealth=false;
 bool IsNetworkOn() {return network;}
@@ -784,7 +787,7 @@ int main() {
     // An empty MPI world must not enumerate every object every turn. New
     // wrecks get physics on the next update through AddObject notification.
     Reset();
-    bodies[1]={Vector(0,8,0),Vector(),Vector(),"ivtank"};
+    bodies[1]={Vector(60,8,0),Vector(),Vector(),"ivtank"}; // aside: not touching the wreck below (T-835)
     for(int i=0;i<tps*3;++i) Advance();
     Check(fullScans==3,"empty-world wreck reconciliation scans once per second, including first load");
     bodies[2]={Vector(0,8,0),Vector(),Vector(),"vrv_wreck_ivtank"};
@@ -808,6 +811,101 @@ int main() {
         for(int i=0;i<45;++i) Advance();
         int h0=cues[0].sound,h1=cues[1].sound;
         Check(!IsAudioPlaying(h0)&&!IsAudioPlaying(h1),"both primary and terrain reflection voices fade and release cleanly");
+    }
+    {
+        // T-835: units knock wrecks about like balls and never feel them.
+        // A wreck at rest on flat ground; a tank drives into it at 15 m/s.
+        auto Knock=[](const char* unit,Vector at,Vector speed,int turns,Handle wreck,Handle mover) {
+            Reset();
+            bodies[wreck]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};
+            bodies[mover]={at,speed,Vector(),unit};
+            NoteClassicWreckAdded(wreck);
+            for(int i=0;i<turns;++i) Advance();
+        };
+        Knock("ivtank",Vector(-6,1,0),Vector(15,0,0),20,1,2);
+        Check(bodies[1].v.x>10.0f,"a tank driving into a wreck knocks it away faster than a push");
+        Check(bodies[1].p.x>bodies[2].p.x+2.0f,"the wreck is ahead of the tank, not under or through it");
+        Check(bodies[2].v.x==15.0f&&bodies[2].v.y==0.0f&&bodies[2].v.z==0.0f&&bodies[2].w.x==0.0f&&bodies[2].w.y==0.0f&&bodies[2].w.z==0.0f,
+            "the tank keeps its own speed and spin: a wreck weighs nothing to it");
+        Check(bodies[1].p.y>=0.99f,"the knocked wreck stays out of the ground");
+        const float tankHit=bodies[1].v.x;
+        Knock("pilot",Vector(-2.6f,0,0),Vector(2,0,0),20,1,2);
+        Check(bodies[1].v.x>0.5f&&bodies[1].v.x<tankHit,"a walking pilot nudges it, more gently than a tank");
+        Check(bodies[2].v.x==2.0f,"the pilot walks on at his own pace");
+        Knock("ivtank",Vector(-30,1,0),Vector(0,0,0),10,1,2);
+        Check(fabsf(bodies[1].v.x)<0.001f&&fabsf(bodies[1].p.x)<0.001f,"a unit that does not touch it leaves it where it lies");
+        Reset();deadHealth=true;
+        bodies[1]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};bodies[2]={Vector(-6,1,0),Vector(15,0,0),Vector(),"ivtank"};
+        NoteClassicWreckAdded(1);
+        for(int i=0;i<20;++i) Advance();
+        Check(fabsf(bodies[1].v.x)<0.001f,"a dead craft pushes nothing");
+        // Two tanks hit it in the same turn: the same result whatever the
+        // handles (they differ after a network join), nearest first.
+        auto Pair=[](Handle a,Handle b) {
+            Reset();
+            bodies[1]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};
+            bodies[a]={Vector(-5,1,0.5f),Vector(15,0,0),Vector(),"ivtank"};
+            bodies[b]={Vector(5.5f,1,-0.5f),Vector(-12,0,0),Vector(),"ivtank"};
+            NoteClassicWreckAdded(1);
+            for(int i=0;i<12;++i) Advance();
+            return bodies[1];
+        };
+        const Body one=Pair(7,9),two=Pair(9,7);
+        Check(one.v.x==two.v.x&&one.v.y==two.v.y&&one.v.z==two.v.z&&one.w.x==two.w.x&&one.w.y==two.w.y&&one.w.z==two.w.z&&one.p.x==two.p.x,
+            "two units knock it the same way whatever their handle values");
+        Check(fullScans==1,"knocking needs no world scan of its own");
+    }
+    {
+        // T-841: a knock never catapults a wreck into the air. The owner saw
+        // wrecks thrown up "like Skyrim trolls": fast rams, a pitched or
+        // turning hull and a unit sat in a wreck. Worst flight over 2 s.
+        using vrv::wreck::kBUMP_SPEED_MAX;using vrv::wreck::kBUMP_SPIN_MAX;
+        using vrv::wreck::kBUMP_RISE_MAX;using vrv::wreck::kBUMP_CLIMB_MAX;
+        struct Flight { float up, speed, height, spin; };
+        auto Ram=[](const char* unit,Vector at,Vector speed,Vector spin,Matrix pose,int turns) {
+            Reset();
+            bodies[1]={Vector(0,1,0),Vector(),Vector(),"vrv_wreck_ivtank"};
+            bodies[2]={at,speed,spin,unit};bodies[2].pose=pose;
+            NoteClassicWreckAdded(1);
+            Flight worst={0,0,0,0};
+            for(int i=0;i<turns;++i) {
+                Advance();
+                const Body& w=bodies[1];
+                worst.up=fmaxf(worst.up,w.v.y);
+                worst.speed=fmaxf(worst.speed,sqrtf(w.v.x*w.v.x+w.v.y*w.v.y+w.v.z*w.v.z));
+                worst.height=fmaxf(worst.height,w.p.y);
+                worst.spin=fmaxf(worst.spin,sqrtf(w.w.x*w.w.x+w.w.y*w.w.y+w.w.z*w.w.z));
+            }
+            return worst;
+        };
+        const Matrix level;
+        // A boosted craft at 40 m/s straight into it.
+        // Before T-841 (same cases): 29 m high, 69 m/s; 53 m; 15 m; 69 m high, 47 m/s up.
+        // The wreck rests with its centre 1 m up; a 1.5 m hop is a knock, not a launch.
+        Flight f=Ram("ivtank",Vector(-8,1,0),Vector(40,0,0),Vector(),level,40);
+        Check(f.speed>10.0f,"a 40 m/s ram still knocks the wreck away");
+        Check(f.up<6.0f&&f.height<2.5f,"a 40 m/s ram knocks the wreck along the ground, not into the air");
+        Check(f.speed<=kBUMP_SPEED_MAX+0.5f,"a 40 m/s ram throws the wreck no faster than a knock may");
+        // A hull pitched up 25 degrees (a hover climbing a rise), climbing 8 m/s and level.
+        const float c=cosf(0.436f),s=sinf(0.436f);
+        const Matrix pitched(Vector(c,s,0),Vector(-s,c,0),Vector(0,0,1),Vector());
+        f=Ram("ivtank",Vector(-8,-0.5f,0),Vector(36,8,0),Vector(),pitched,40);
+        Check(f.speed>1.0f,"the climbing hull does hit the wreck");
+        Check(f.up<kBUMP_CLIMB_MAX+kBUMP_RISE_MAX+0.5f,"a climbing hull lifts the wreck at most as a knock may");
+        f=Ram("ivtank",Vector(-8,1.5f,0),Vector(36,0,0),Vector(),pitched,40);
+        Check(f.up<9.0f&&f.height<3.5f,"a pitched hull driving level does not scoop the wreck into the air");
+        // A jetting unit under it, climbing at 25 m/s: it pops off, it does not ride up.
+        f=Ram("ivtank",Vector(0,1,0),Vector(0,25,0),Vector(),level,40);
+        Check(f.speed>1.0f,"the jetting unit does hit the wreck");
+        Check(f.height<4.0f,"a jetting unit does not carry the wreck into the air");
+        // A hull turning on the spot at 3 rad/s beside it: the far end sweeps fast.
+        f=Ram("ivtank",Vector(-3,1,0),Vector(),Vector(0,3,0),level,40);
+        Check(f.speed<=kBUMP_SPEED_MAX+0.5f&&f.up<4.0f,"a hull turning on the spot swats it, not launches it");
+        Check(f.spin<=kBUMP_SPIN_MAX+0.5f,"a knock spins the wreck no faster than a knock may");
+        // A unit sat in the wreck (made inside it): pushed out, at most onto the
+        // unit's roof (unit top 2.35 m, wreck half height 1 m), not fired out.
+        f=Ram("ivtank",Vector(0.5f,1.2f,0.3f),Vector(),Vector(),level,40);
+        Check(f.up<4.0f&&f.height<4.2f,"a unit inside a wreck pushes it out, not up into the air");
     }
     printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
 }

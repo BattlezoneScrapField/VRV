@@ -3,7 +3,8 @@
 // The module's real code runs, including the frame's call and the pump's AL.
 // A given path also has the bytes checked against the recorded 2.0.185 image.
 #include <windows.h>
-#define GetAsyncKeyState(key) ((SHORT)0)
+static SHORT physicalKeys[256] = {};
+#define GetAsyncKeyState(key) physicalKeys[key]
 #include "../../src/shared/MenuKeys.cpp"
 #undef GetAsyncKeyState
 #include "../../src/shared/OldMenuKeys.h"
@@ -15,6 +16,7 @@
 #include <string>
 
 using namespace vrv::menukeys;
+static constexpr Rva cameraWorld=0x45d730,cameraModes=0xa87b730;
 
 static int g_Failed = 0, g_Passed = 0;
 static bool Near(float a, float b) { return fabsf(a - b) < 0.0001f; }
@@ -149,6 +151,9 @@ static void Reset()
 	g_Focus = nullptr;
 	g_Row = 0;
 	memset(g_Held, 0, sizeof(g_Held));
+	memset(physicalKeys, 0, sizeof(physicalKeys));
+	Put<int>(Image(), cameraWorld, 0);
+	Put<int>(Image(), cameraModes, 0);
 	g_EnterChar = false;
 	memset(g_Memory, 0, sizeof(g_Memory));
 	g_MemoryNext = 0;
@@ -218,6 +223,42 @@ static void TestOldKeys()
 	CHECK(clean.find("Cmd(\"iface.activate X\");") != clean.npos && clean.find("CreateControl(\"Go\", \"BUTTON\")") != clean.npos);
 	const std::string plain = "CreateControl(\"Main\", \"WINDOW\")\r\n{\r\n}\r\n// last line, no end";
 	CHECK(!Holds(plain) && Clean(plain) == plain);
+}
+
+static void TestFreeCamera()
+{
+	Reset();
+	Put<int>(Image(), cameraModes, 10);
+	Put<int>(Image(), kRVA_CURSOR_COUNT, 0);
+	physicalKeys[VK_CONTROL] = static_cast<SHORT>(0x8000);
+	for(int scan : {0x1f, 0x26, 0x58, 0x12, 0x2c, 0x15}) CHECK(Press(scan)); // save/load/quicksave/editor/undo/redo
+	CHECK(!Press(0x34) && !Press(0x35)); // Ctrl+. / Ctrl+/
+	physicalKeys[VK_CONTROL] = 0;
+	physicalKeys[VK_SHIFT] = static_cast<SHORT>(0x8000);
+	for(int scan : {0x3b,0x3c,0x3d,0x43,0x44,0x58}) CHECK(!Press(scan)); // stock view selection
+	physicalKeys[VK_SHIFT] = 0;
+	CHECK(!Press(0x01) && !Press(0x29)); // Escape / console
+	for(int scan : {0x11,0x1e,0x1f,0x20,0x13,0x21,0xc8,0xd0,0xcb,0xcd,0x2c,0x2d,0x2e}) CHECK(Press(scan));
+	Event down = Key(kKEY_DOWN,0x1f);
+	CHECK(GuardedSwallow(&down));
+	Put<int>(Image(), cameraModes, 0);
+	Event up = Key(kKEY_UP,0x1f);
+	CHECK(GuardedSwallow(&up) && !GuardedSwallow(&up));
+	CHECK(!Press(0x1f)); // ordinary game immediately restored
+	down=Key(kKEY_DOWN,0x11);CHECK(!GuardedSwallow(&down)); // native W held before camera entry
+	Put<int>(Image(), cameraModes, 10);
+	CHECK(GuardedSwallow(&down)); // camera consumes repeat only
+	up=Key(kKEY_UP,0x11);CHECK(!GuardedSwallow(&up)); // native press still receives its release
+	Put<int>(Image(), cameraModes, 10);
+	Put<int>(Image(), kRVA_CURSOR_COUNT, 1);
+	CHECK(!Press(0x1f)); // settings / Escape menu
+	Put<int>(Image(), kRVA_CURSOR_COUNT, 0);
+	auto *control = New(g_Root,kVT_EDIT,"ChatEdit",0,0,100,20);
+	for(Rva ref : {kRVA_KEY_FOCUS,kRVA_MODAL,kRVA_CAPTURE}) {
+		SetRef(ref,control);CHECK(!Press(0x1f));SetRef(ref,nullptr);
+	}
+	Put<int>(Image(),cameraWorld,-1);CHECK(!Press(0x1f));
+	Put<int>(Image(),cameraWorld,3);CHECK(!Press(0x1f));
 }
 
 static void TestRules()
@@ -939,6 +980,8 @@ int main(int argc, char **argv)
 	Commit(kRVA_INPUT_TYPE & ~0xfffUL, 0x2000);
 	Commit(kRVA_LEFT_BUTTON & ~0xfffUL, 0x2000);
 	Commit(kRVA_UI_FLAGS & ~0xfffUL, 0x2000);
+	Commit(cameraWorld & ~0xfffUL, 0x1000);
+	Commit(cameraModes & ~0xfffUL, 0x1000);
 	Put<unsigned short>(Image(), kRVA_INPUT_TYPE, 0x1234);
 	Put<int>(Image(), kRVA_LEFT_BUTTON, 0x100);
 	for(Rva vtable : { kVT_BUTTON, kVT_LIST, kVT_SLIDER, kVT_EDIT, kVT_CHECK, kVT_WINDOW, kVT_STATIC, kVT_CONSOLE, kVT_LISTSLIDER, (Rva)0x41b348 })
@@ -956,6 +999,7 @@ int main(int argc, char **argv)
 	g_ClearKeyFocus = &FakeClear;
 
 	TestOldKeys();
+	TestFreeCamera();
 	TestRules();
 	TestButtons();
 	TestCover();

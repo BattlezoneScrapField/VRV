@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <Windows.h>
+#include "EngineMessages.h"
 #include "SatelliteRts.h"
 #include "GamePrefs.h"
 #include <cstdio>

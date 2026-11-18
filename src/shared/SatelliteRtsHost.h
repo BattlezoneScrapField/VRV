@@ -53,6 +53,10 @@ void ApplySatelliteExitFallback();
 bool TakeFpsKey4Press();
 // The engine's command menu (any page) open in this world.
 bool CommandPanelOpen();
+// The native command menu in a mode of its own, i.e. the player is composing
+// an order in it. A producer's or constructor's page that merely stays
+// visible after the selection does not count (T-929, SRC-810).
+bool CommandMenuComposing();
 
 // Drained on world-0 simulation ticks by UnitOrders::Execute.
 bool PopOrderRequest(HostOrderRequest &outReq);
@@ -69,6 +73,9 @@ void SelectLocalUnits(const int *handles, int count);
 void KeepProductionSelection();
 // Put the kept selection back at once (after a native Build closed the panel).
 void RestoreProductionSelection();
+// T-866, VRV.log only: the native menu mode, selection, selected-group mask,
+// the local team's group sizes and the production keeper, as one line.
+void DescribeNativeSelection(char *out, size_t size);
 
 // Wave B (T-537) cooperation hook for bare Key-4 Com Bunker enter/exit toggle.
 void SetComBunkerKey4Enabled(bool enabled);

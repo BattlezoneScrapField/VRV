@@ -76,7 +76,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1a4dc2` | `FUN_00f84dc2` | 20 | unresolved | — |
 | `0x1a4dd6` | `FUN_00f84dd6` | 45 | unresolved | — |
 | `0x1a4e03` | `FUN_00f84e03` | 76 | unresolved | — |
-| `0x1a4e4f` | `FUN_00f84e4f` | 88 | unresolved | — |
+| `0x1a4e4f` | `FUN_00f84e4f` | 88 | legacy topic citation | [PRODUCTION-PROGRESS; legacy](../../engine/PRODUCTION-PROGRESS.md) |
 | `0x1a4ea7` | `FUN_00f84ea7` | 41 | unresolved | — |
 | `0x1a4f09` | `FUN_00f84f09` | 82 | explicit topic scope | [OBJPROC-GROUP-SLOT-REFRESH-0x1a4f09; explicit](../../engine/OBJPROC-GROUP-SLOT-REFRESH-0x1a4f09.md) |
 | `0x1a4f5b` | `FUN_00f84f5b` | 47 | unresolved | — |

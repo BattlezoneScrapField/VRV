@@ -1,6 +1,6 @@
 <# Executes production defense movement and Secure Pools decisions against terrain/combat fixtures. #>
 [CmdletBinding()]
-param([string]$SourceRoot, [switch]$LegacyCapacityOnly, [string]$DefenseSource, [string]$DirectorSource, [string]$DefenseHeader)
+param([string]$SourceRoot, [switch]$LegacyCapacityOnly, [string]$DefenseSource, [string]$DirectorSource, [string]$DefenseHeader, [string]$AiSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vcvars=$env:VCVARS
@@ -100,7 +100,8 @@ try {
     foreach($signature in @('Handle UnitDefense::BaseAnchor(', 'Handle UnitDefense::PostAlarm(', 'bool UnitDefense::IsBaseClass(')) {
         if($source.Contains($signature)) { $impl+=Method $source $signature }
     }
-    $ai=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/AiDispatch.cpp'))
+    $ai=[IO.File]::ReadAllText($(if($AiSource){(Resolve-Path -LiteralPath $AiSource).Path}else{Join-Path $repo 'src/shared/AiDispatch.cpp'}))
+    $impl+=Method $ai 'bool AiDispatch::LeaderManeuver('
     $impl+="`n"+[regex]::Match($ai,'(?m)^static const float kENEMY_POOL_DISTANCE[^\r\n]+;').Value+"`n"
     # The constants of a turret's fight on its way (AiDispatch::TurretUnderFire).
     $impl+="`n"+(([regex]::Matches($ai,'(?m)^static const (?:float|int) kTURRET_(?:STOP_RANGE|GUN_REACH|LEAVE_RANGE|QUIET_SECONDS|FIGHT_MAX_SECONDS) = [^;]+;') | ForEach-Object Value) -join "`n")+"`n"
@@ -109,6 +110,13 @@ try {
     if($ai.Contains('static bool WithdrawDry(')) { $impl+=Method $ai 'static bool WithdrawDry(' }
     foreach($signature in @('bool AiDispatch::PoolForTurret(', 'bool AiDispatch::GotoTurret(', 'void AiDispatch::MoveTurret(',
         'void AiDispatch::CheckTurretTerrain(', 'int AiDispatch::SafePools(', 'bool AiDispatch::TurretUnderFire(')) { $impl+=Method $ai $signature }
+    # T-866: a leader's label comes back after a morph renamed the craft.
+    if($ai.Contains('void AiDispatch::KeepLeaderLabels(')) {
+        $names=[regex]::Match($ai,'(?s)static const char \*kLeaderNames\[\].*?static const int kNUM_LEADER_NAMES[^;]+;').Value
+        if(-not $names) { throw 'Production leader names missing.' }
+        $impl+="`n#define VRV_LEADER_LABELS 1`n"+$names+"`n"
+        foreach($signature in @('const char *AiDispatch::TeamName(', 'void AiDispatch::LeaderLabel(', 'void AiDispatch::KeepLeaderLabels(')) { $impl+=Method $ai $signature }
+    }
     $cpu=[IO.File]::ReadAllText($(if($DirectorSource) {(Resolve-Path -LiteralPath $DirectorSource).Path} else {Join-Path $repo 'src/shared/CpuDirector.cpp'}))
     foreach($signature in @('Vector CpuDirector::BaseFront(', 'bool CpuDirector::PrepareBaseLayout(')) {
         $impl+=(Method $cpu $signature).Replace('CpuDirector::','CpuLayoutFixture::')

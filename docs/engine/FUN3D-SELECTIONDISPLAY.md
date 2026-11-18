@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **2 / 5,630 bytes** of
 them bound to `selectiondisplay.cpp`, so that file is fully covered while the module does not close here:
-`182` procedures remain uncited elsewhere in `fun3d`.
+`181` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -51,8 +51,8 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x1b58fc` | `0x32e538` | FUN_0110e538 | [NETWORK-STATE.md](NETWORK-STATE.md) |
-| `0x1b590c` | `0x32e538` | FUN_0110e538 | [NETWORK-STATE.md](NETWORK-STATE.md) |
+| `0x1b58fc` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
+| `0x1b590c` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
 | `0x1b5917` | `0x2bcc50` | FUN_0109cc50 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x1b5938` | `0x1f0eb1` | FUN_00fd0eb1 | — |
 | `0x1b5948` | `0x1b6fdf` | FUN_00f96fdf | — |
@@ -89,8 +89,8 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x1b5acf` | `0x74530` | __alloca_probe | — |
-| `0x1b5af5` | `0x32e538` | FUN_0110e538 | [NETWORK-STATE.md](NETWORK-STATE.md) |
-| `0x1b5b05` | `0x32e538` | FUN_0110e538 | [NETWORK-STATE.md](NETWORK-STATE.md) |
+| `0x1b5af5` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
+| `0x1b5b05` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
 | `0x1b5b1a` | `0xabb1` | FUN_00deabb1 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |
 | `0x1b5b2c` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b5b35` | `0x11749` | FUN_00df1749 | — |
@@ -139,7 +139,7 @@ Direct call edges:
 | `0x1b6e2e` | `0x227b1` | FUN_00e027b1 | — |
 | `0x1b6ebb` | `0xa611e` | FUN_00e8611e | — |
 | `0x1b6ec8` | `0x1b5881` | FUN_00f95881 | — |
-| `0x1b6ed9` | `0x72e4c` | __security_check_cookie | — |
+| `0x1b6ed9` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 

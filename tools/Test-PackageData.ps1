@@ -41,6 +41,16 @@ try {
 	}
 	$owned = @(& (Join-Path $repo 'tools/Get-PackageData.ps1'))
 	Assert (@($owned.Relative) -contains 'Data/Config/vrv_killfeed_icons.txt') 'Killfeed native icon registry missing from reviewed package inventory.'
+    # Saved objects are constructed before the mission DLL can mount Runtime.
+    foreach($race in 'i','f','e') {
+        $alias="${race}vrv_cam_pod"; $relative="Data/Editor/$alias.odf"
+        Assert (@($owned.Relative) -contains $relative) "Saved Camera Pod $alias must be packaged before mission initialization."
+        $body=[IO.File]::ReadAllText((Join-Path $repo "mod/$relative"))
+        Assert ($body -match ('classLabel\s*=\s*"'+$race+'vcamr_vsr"')) "$alias must inherit the original race's native Camera Pod."
+        foreach($property in @('isHidden = true','isStealth = true','canDetect = false','canInteract = false','canSelect = false','canCollide = false','isStealthDeployed = true','ScanTeamLimitDeployed = 0','playerOnly = true','DeployOnBuild = false')) {
+            Assert ($body.Contains($property)) "Saved Camera Pod $alias lacks $property."
+        }
+    }
 	# VRV's own sound replacements (T-802: the silent reject.wav sat in
 	# mod/Data/Sound but not in the inventory, so the game kept the stock one).
 	foreach ($wav in Get-ChildItem -LiteralPath (Join-Path $repo 'mod/Data/Sound') -File -Filter '*.wav') {

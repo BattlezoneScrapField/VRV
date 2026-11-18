@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **1 / 2,175 bytes** of
 them bound to `sphererenderclass.cpp`, so that file is fully covered while the module does not close here:
-`182` procedures remain uncited elsewhere in `fun3d`.
+`181` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -58,23 +58,23 @@ Direct call edges:
 | `0x23087d` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x2308b3` | `0x16b0a5` | FUN_00f4b0a5 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x23096f` | `0x2cd170` | FUN_010ad170 | — |
-| `0x23097b` | `0x32c613` | FUN_0110c613 | — |
+| `0x23097b` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x2309a8` | `0x2cd1e0` | FUN_010ad1e0 | — |
-| `0x2309f2` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2309fe` | `0x32d53a` | FUN_0110d53a | — |
+| `0x2309f2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2309fe` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x230aee` | `0x3372a0` | FUN_011172a0 | — |
 | `0x230b03` | `0x33727f` | FUN_0111727f | — |
 | `0x230b94` | `0x3372a0` | FUN_011172a0 | — |
 | `0x230ba9` | `0x33727f` | FUN_0111727f | — |
-| `0x230e79` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x230e88` | `0x32d53a` | FUN_0110d53a | — |
-| `0x230ed7` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x230ee9` | `0x32d53a` | FUN_0110d53a | — |
+| `0x230e79` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x230e88` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x230ed7` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x230ee9` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x230f20` | `0x2cd270` | FUN_010ad270 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
-| `0x230f65` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x230f73` | `0x32d53a` | FUN_0110d53a | — |
+| `0x230f65` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x230f73` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x230f7c` | `0x2301f2` | FUN_010101f2 | — |
-| `0x230f96` | `0x72e4c` | __security_check_cookie | — |
+| `0x230f96` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 

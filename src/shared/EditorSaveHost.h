@@ -9,4 +9,14 @@ namespace vrv { namespace editorsave {
 // dialog's numbers current and runs a pressed Save or Clear button.
 void Update(bool editorOpen);
 
+// At the mission's end: a picture still running gives the editor camera, the
+// player's field of view and the cursor back (T-837).
+void Release();
+
+#ifdef VRV_TEST_HOOKS
+// Test builds: the picture alone, into <folder>\<stem>.dds and _load.dds.
+void TestPicture(const wchar_t *folder, const char *stem);
+bool PictureRunning();
+#endif
+
 } }

@@ -1300,6 +1300,62 @@ int main()
 		AiDispatch b;
 		Check(b.LoadApcs() && b.m_ApcRaid[2] == AiDispatch::APC_RAID_RELOAD && b.m_ApcSquad[2] == 641 &&
 			apcRead == apcStream.size() && b.m_TeamEnhanceWeapons[2], "a loaded game or a joiner keeps the raid, its squads and explicit weapon-upgrade policy");
+		// T-739: the player's Enhance AI weapons switch. Off: a plan without
+		// the key starts the team on stock weapons; on, or the plan's own key,
+		// gives the old random upgrades. The switch survives a save or a join
+		// (block TF) and keeps a later plan of the loaded game on it.
+		{
+			AiDispatch w;
+			w.ApplyWeaponPolicy(3, false);
+			Check(!w.EnhanceWeaponsOption() && !w.m_TeamEnhanceWeapons[3], "Enhance AI weapons off: a plan without the key keeps stock weapons");
+			w.ApplyWeaponPolicy(3, true);
+			Check(w.m_TeamEnhanceWeapons[3], "an AIP's own EnhanceAIWeapons key still turns the upgrades on");
+			w.ApplyWeaponPolicy(3, false);
+			Check(!w.m_TeamEnhanceWeapons[3], "the next plan without the key turns them off again");
+			w.SetEnhanceWeaponsOption(true);
+			w.ApplyWeaponPolicy(3, false);
+			w.ApplyWeaponPolicy(0, false);
+			w.ApplyWeaponPolicy(MAX_TEAMS, false);
+			Check(w.EnhanceWeaponsOption() && w.m_TeamEnhanceWeapons[3] && !w.m_TeamEnhanceWeapons[0], "the player's switch gives every computer plan the upgrades");
+			apcStream.clear();
+			apcRead = 0;
+			Check(w.SaveApcs(), "the APC block with the switch is written");
+			AiDispatch v;
+			Check(v.LoadApcs() && apcRead == apcStream.size() && v.EnhanceWeaponsOption() && v.m_TeamEnhanceWeapons[3],
+				"a loaded game or a joiner keeps the player's Enhance AI weapons switch");
+			v.ApplyWeaponPolicy(4, false);
+			Check(v.m_TeamEnhanceWeapons[4], "a plan that starts after the load still follows the switch");
+			// A TE block (0.4.2, before the switch): the teams' policy loads, the switch is off.
+			apcStream.clear();
+			apcRead = 0;
+			Check(w.SaveApcs(), "the APC block is written again");
+			int head = 0;
+			memcpy(&head, apcStream.data(), sizeof(head));
+			Check(head == AiDispatch::MAX_UNITS + kAPC_BLOCK_MINES, "the block is tagged TG: the idle mine planner's block follows it (T-335)");
+			{
+				const size_t end = apcStream.size();
+				apcRead = 0;
+				AiDispatch g;
+				Check(g.LoadApcs() && apcRead == end && g.MinesFollow() && g.TacticsFollow() && g.EnhanceWeaponsOption(),
+					"a TG block: the planner and then the tactics follow it, the switch is kept");
+				// A TF block (0.4.2 with the switch, before T-335): the same content, no planner block after it.
+				head = AiDispatch::MAX_UNITS + kAPC_BLOCK_OPTION;
+				memcpy(apcStream.data(), &head, sizeof(head));
+				apcRead = 0;
+				AiDispatch f;
+				Check(f.LoadApcs() && apcRead == end && !f.MinesFollow() && f.TacticsFollow() && f.EnhanceWeaponsOption(),
+					"a TF save loads with its switch, the tactics follow and no planner block is read");
+				apcRead = 0;
+			}
+			head = AiDispatch::MAX_UNITS + kAPC_BLOCK_WEAPONS;
+			memcpy(apcStream.data(), &head, sizeof(head));
+			apcStream.resize(apcStream.size() - sizeof(bool));
+			AiDispatch u;
+			u.m_EnhanceWeaponsOption = true;
+			Check(u.LoadApcs() && apcRead == apcStream.size() && !u.EnhanceWeaponsOption() && u.m_TeamEnhanceWeapons[3],
+				"a 0.4.2 save loads its teams' policy with the switch off");
+			Check(!u.MinesFollow(), "and reads no planner block");
+		}
 		apcStream.clear();
 		apcRead = 0;
 		int count = AiDispatch::MAX_UNITS;
@@ -1494,6 +1550,106 @@ int main()
 		velocity[h] = Vector();cmdOf[h] = CMD_GO;
 		d.m_TurnCounter = 90 * tps;d.Unstick(0, tps);
 		Check(deployCalls == 2 && gotoHandles.empty(), "travel orders on flat ground are left alone");
+	}
+
+	// The engine plan parks an idle mortar bike on a look-at (T-943). The
+	// command never moves the craft and never ends, and the engine's IsIdle
+	// is false under any command, so the bike belonged to no AI layer and
+	// stood for good: VRV.log showed an ivmbike_vsr on command 28 killed
+	// under fire at 113 m, hits 0, aims 0. AiDispatch::Unstick.
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, base = 9, raider = 11;
+		const int tps = 10;
+		objects[h].team = 6;objects[base].team = 1;objects[raider].team = 1;
+		objects[base].pos = Vector(600.0f, 0.0f, 0.0f);
+		objects[raider].pos = Vector(70.0f, 0.0f, 0.0f);
+		classOf[h] = "CLASS_WINGMAN";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_LOOK_AT;whoOf[h] = base;
+		steepX = 1.0e9f;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		Check(cmdOf[h] == CMD_LOOK_AT && deployCalls == 0 && stopCalls == 0,
+			"a look at a far target with no enemy in reach is left alone");
+		nearestEnemy = raider;
+		d.m_TurnCounter = 16 * tps;d.Unstick(0, tps);
+		Check(cmdOf[h] == CMD_ATTACK && whoOf[h] == raider && deployCalls == 1,
+			"a parked mortar bike answers an unseen enemy in reach after eight seconds");
+	}
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, gone = 9;
+		const int tps = 10;
+		objects[h].team = 6;objects[gone].team = 1;objects[gone].alive = false;
+		classOf[h] = "CLASS_WINGMAN";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_LOOK_AT;whoOf[h] = gone;
+		steepX = 1.0e9f;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 1 && cmdOf[h] == CMD_NONE,
+			"a look at a target that is gone is let go after eight seconds standing");
+		d.m_TurnCounter = 16 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 1, "the let go is given once, not every second");
+	}
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, base = 9;
+		const int tps = 10;
+		objects[h].team = 6;objects[h].pos = Vector(100.0f, 33.0f, 50.0f);
+		objects[base].team = 1;objects[base].pos = Vector(600.0f, 0.0f, 0.0f);
+		classOf[h] = "CLASS_WINGMAN";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_LOOK_AT;whoOf[h] = base;
+		steepX = 0.0f;recoverySlope = true;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		Check(gotoHandles.empty() && velocityWrites == 0,
+			"a craft looking from a slope is not sent on a terrain detour it does not need");
+		steepX = 1.0e9f;recoverySlope = false;
+	}
+
+	// T-846 (owner's Scion game 12.11.2026): craft under a who-0 service order
+	// stood and turned for minutes. After eight seconds standing it is let go,
+	// unless it waits by its team's service bay.
+	for(int at = 0; at < 3; ++at)
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, bay = 9;
+		const int tps = 10;
+		objects[h].team = 6;objects[h].pos = Vector(0.0f, 0.0f, 0.0f);
+		objects[bay].team = 6;objects[bay].pos = (at == 2) ? Vector(40.0f, 0.0f, 0.0f) : Vector(500.0f, 0.0f, 0.0f);
+		serviceBay = (at == 0) ? 0 : bay;
+		classOf[h] = "CLASS_HOVER";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_GET_RELOAD;whoOf[h] = 0;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 7 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 0 && cmdOf[h] == CMD_GET_RELOAD, "a service order seven seconds old is not touched");
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		if(at < 2)
+			Check(stopCalls == 1 && cmdOf[h] == CMD_NONE, at == 0 ? "a who-0 reload with no bay is let go after eight seconds standing" :
+				"a who-0 reload 500 m from the bay is let go after eight seconds standing");
+		else
+			Check(stopCalls == 0 && cmdOf[h] == CMD_GET_RELOAD, "a craft waiting 40 m from its bay is being served");
+		serviceBay = 0;
+	}
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7, pod = 9;
+		const int tps = 10;
+		objects[h].team = 6;classOf[h] = "CLASS_HOVER";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_GET_REPAIR;whoOf[h] = pod;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 0 && cmdOf[h] == CMD_GET_REPAIR, "a service order with its own target is left to the engine");
 	}
 
 	{

@@ -1,15 +1,17 @@
 <# Executes production PreloadAssets against complete projected asset inventories. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot, [string]$BootstrapSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) {(Resolve-Path -LiteralPath $SourceRoot).Path} else {Split-Path $PSScriptRoot -Parent}
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-preload-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $source=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/WorkshopBootstrap.cpp'))
+    $source=[IO.File]::ReadAllText($(if($BootstrapSource) {(Resolve-Path -LiteralPath $BootstrapSource).Path} else {Join-Path $repo 'src/shared/WorkshopBootstrap.cpp'}))
     $implementation=[regex]::Match($source,'(?s)void PreloadAssets\(\).*?\n\}').Value
     if(-not $implementation) {throw 'Production PreloadAssets missing.'}
+    $localObjects=[regex]::Match($source,'(?s)void PreloadLocalObjects\(\).*?\n\}').Value
+    if($localObjects) {$implementation=$localObjects+"`n"+$implementation}
     [IO.File]::WriteAllText((Join-Path $work 'preload.inc'),$implementation,[Text.UTF8Encoding]::new($false))
     $vcvars=$env:VCVARS
     if(-not $vcvars) {

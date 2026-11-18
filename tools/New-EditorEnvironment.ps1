@@ -15,6 +15,9 @@ stock panels' place:
   Mirror       symmetry of the saved map round its centre (mirror lines or
                turned copies, 1..32), presets, what it copies, Undo
   Shape        Smooth, Rough + and -, Relief + and - for the whole saved map
+  Sounds       sound points: any sound the game finds, placed at the view's
+               centre with volume, range, interval, random, pitch and full-
+               volume part (src\shared\SoundPoints.h, T-838)
 
 The 185 engine takes these settings only as commands (sun.angle 40, ...), so
 the sliders move VRV's own integer variables and the mission DLL's UI timer
@@ -53,6 +56,16 @@ foreach ($m in [regex]::Matches($terrainHeader, '\{ "(vrv\.editor\.[a-z.]+)", (\
 	$terrain[$m.Groups[1].Value] = [pscustomobject]@{ Low = [int]$m.Groups[2].Value; High = [int]$m.Groups[3].Value; Initial = [int]$m.Groups[4].Value }
 }
 if ($terrain.Count -ne 16) { throw "EditorTerrain.h: expected 16 variables in kVARS, found $($terrain.Count)." }
+# T-838: the Sounds tab's sliders (SoundPoints.h: low, high, first value).
+$soundHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\SoundPoints.h'))
+$sound = @{}
+foreach ($m in [regex]::Matches($soundHeader, 'static const Range k([A-Z]+) = \{ (\d+), (\d+), (\d+) \};')) {
+	$sound[$m.Groups[1].Value] = [pscustomobject]@{ Low = [int]$m.Groups[2].Value; High = [int]$m.Groups[3].Value; Initial = [int]$m.Groups[4].Value }
+}
+if ($sound.Count -ne 6) { throw "SoundPoints.h: expected 6 ranges, found $($sound.Count)." }
+$soundVars = [ordered]@{ 'vrv.editor.snd.volume' = 'VOLUME'; 'vrv.editor.snd.range' = 'RANGE'; 'vrv.editor.snd.interval' = 'INTERVAL'; 'vrv.editor.snd.jitter' = 'JITTER'; 'vrv.editor.snd.pitch' = 'PITCH'; 'vrv.editor.snd.near' = 'NEAR' }
+$soundRows = [regex]::Match($soundHeader, 'static const int kROWS = (\d+);').Groups[1].Value
+if ($soundRows -ne '8') { throw 'SoundPoints.h: the Sounds list has 8 rows.' }
 $actions = @{}
 $actionList = [regex]::Match($terrainHeader, 'enum Action \{ ([^}]*) \}').Groups[1].Value -split ',\s*'
 for ($i = 0; $i -lt $actionList.Count; $i++) { $actions[$actionList[$i].Trim()] = $i }
@@ -146,7 +159,7 @@ function Preset([string]$Name, [string]$Text, [hashtable]$Values) {
 	return Item $Name $Text $commands
 }
 function Window([string]$Name) {
-	$h = if ($Name -eq 'VrvEditorWeather') { 525 } elseif ($Name -eq 'VrvEditorSave') { 475 } else { 425 }
+	$h = if ($Name -eq 'VrvEditorWeather') { 525 } elseif ($Name -eq 'VrvEditorSave' -or $Name -eq 'VrvEditorSounds') { 475 } else { 425 }
 	Add "CreateControl($(Q $Name), `"WINDOW`")", '{', "`tPos(0, 65);", "`tSize(160, $h);", "`tColorGroup(`"BACKGROUND`");"
 	$script:y = 4
 }
@@ -194,12 +207,17 @@ Add "`tCreateInteger($(Q 'vrv.editor.pool.press'), 0);", "`tSetIntegerRange($(Q 
 # when its own cfg runs, and its cfg runs when the page is opened; VRV's
 # cfg runs at every editor visit, so the pool button can always read it.
 Add "`tCreateInteger(`"editor.texture.index`", 0);", "`tSetIntegerRange(`"editor.texture.index`", 0, 63);"
-# T-716: the sound loop: file, interval, volume, range.
-Add "`tCreateString($(Q 'vrv.editor.snd.file'), `"wind.wav`");"
-Add "`tCreateInteger($(Q 'vrv.editor.snd.interval'), 30);", "`tSetIntegerRange($(Q 'vrv.editor.snd.interval'), 1, 600);"
-Add "`tCreateInteger($(Q 'vrv.editor.snd.volume'), 70);", "`tSetIntegerRange($(Q 'vrv.editor.snd.volume'), 0, 100);"
-Add "`tCreateInteger($(Q 'vrv.editor.snd.range'), 200);", "`tSetIntegerRange($(Q 'vrv.editor.snd.range'), 1, 2000);"
-Add "`tCreateInteger($(Q 'vrv.editor.snd.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.snd.press'), 0, 1);"
+# T-838: the Sounds tab: the name, the point's settings, Hear in the editor,
+# the presses (SoundPointsHost.cpp Press, 11..18 the list's rows), the list.
+Add "`tCreateString($(Q 'vrv.editor.snd.file'), `"`");"
+foreach ($v in $soundVars.Keys) {
+	$r = $sound[$soundVars[$v]]
+	Add "`tCreateInteger($(Q $v), $($r.Initial));", "`tSetIntegerRange($(Q $v), $($r.Low), $($r.High));"
+}
+Add "`tCreateInteger($(Q 'vrv.editor.snd.hear'), 1);", "`tSetIntegerRange($(Q 'vrv.editor.snd.hear'), 0, 1);"
+Add "`tCreateInteger($(Q 'vrv.editor.snd.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.snd.press'), 0, 18);"
+Add "`tCreateString($(Q 'vrv.editor.snd.status'), `"`");", "`tCreateString($(Q 'vrv.editor.snd.pageinfo'), `"`");"
+for ($i = 1; $i -le 8; $i++) { Add "`tCreateString($(Q ('vrv.editor.snd.row' + $i)), `"`");" }
 # T-719: the Project list's ten rows and their Load buttons.
 for ($i = 1; $i -le 10; $i++) { Add "`tCreateString($(Q ('vrv.editor.projects.row' + $i)), `"`");" }
 Add "`tCreateInteger($(Q 'vrv.editor.projects.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.press'), 0, 10);"
@@ -209,24 +227,26 @@ Add "`tCreateInteger($(Q 'vrv.editor.projects.prev'), 0);", "`tSetIntegerRange($
 Add "`tCreateInteger($(Q 'vrv.editor.projects.next'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.next'), 0, 1);"
 Add "`tCreateString($(Q 'vrv.editor.projects.pageinfo'), `"`");"
 Add '}'
-Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");'
+Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");', 'Cmd("vrv.editor.snd.press 0");'
 
 # The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
 # its frame to 764), under the right end of the top bar (EditMenu,
-# 160..874), three rows of frames 52 x 11.
+# 160..874), four rows of frames 52 x 11 (T-838: Sounds starts the fourth).
 $tabs = @(
 	[pscustomobject]@{ Name = 'Sun'; Text = 'Sun'; Page = 11; Window = 'VrvEditorSun'; X = 2; Y = 1 },
 	[pscustomobject]@{ Name = 'Air'; Text = 'Light/Fog'; Page = 12; Window = 'VrvEditorAir'; X = 56; Y = 1 },
 	[pscustomobject]@{ Name = 'Mirror'; Text = 'Mirror'; Page = 13; Window = 'VrvEditorMirror'; X = 2; Y = 14 },
 	[pscustomobject]@{ Name = 'Shape'; Text = 'Shape'; Page = 14; Window = 'VrvEditorShape'; X = 56; Y = 14 },
 	[pscustomobject]@{ Name = 'Weather'; Text = 'Weather'; Page = 15; Window = 'VrvEditorWeather'; X = 2; Y = 27 },
-	[pscustomobject]@{ Name = 'Save'; Text = 'AutoSave'; Page = 16; Window = 'VrvEditorSave'; X = 56; Y = 27 }
+	[pscustomobject]@{ Name = 'Save'; Text = 'AutoSave'; Page = 16; Window = 'VrvEditorSave'; X = 56; Y = 27 },
+	# T-838: page 18 (17 is the Path page's, EditorPathHost.cpp).
+	[pscustomobject]@{ Name = 'Sounds'; Text = 'Sounds'; Page = 18; Window = 'VrvEditorSounds'; X = 2; Y = 40 }
 )
 if (($tabs | Where-Object Name -eq 'Mirror').Page -ne [int][regex]::Match($terrainHeader, 'kMIRROR_PAGE = (\d+)').Groups[1].Value -or
 	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value -or
 	($tabs | Where-Object Name -eq 'Save').Page -ne [int][regex]::Match($terrainHeader, 'kSAVE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror, Shape and Save pages differ from the tabs.' }
 if (($tabs | Where-Object Name -eq 'Weather').Page -ne [int][regex]::Match($header, 'kWEATHER_PAGE = (\d+)').Groups[1].Value) { throw 'EditorEnvironment.h: the Weather page differs from its tab.' }
-Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 40);", "`tColorGroup(`"BACKGROUND`");"
+Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 53);", "`tColorGroup(`"BACKGROUND`");"
 foreach ($tab in $tabs) {
 	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { $(Frame $tab.X $tab.Y 52 11) Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
 }
@@ -357,18 +377,7 @@ Title 'StarsTitle' 'Stars and sky'
 Slider 'StarsDist' 'Stars %d m' (Var 'stars.distance')
 Slider 'SkyTiles' 'Sky tiles %d' (Var 'sky.tileSize')
 $script:y += 4
-# T-716: the invisible sound loop, written for this map and sound.
-Title 'SoundTitle' 'Sound loop (VRV)'
-Add "`tCreateControl(`"SndFile`", `"EDIT`") { ColorGroup(`"LISTBOX`"); $(Frame 4 $script:y 152 10) Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.snd.file`"); MaxLength(40); }"
-$script:y += 12
-Slider 'SndInterval' 'Every %d s' 'vrv.editor.snd.interval'
-Slider 'SndVolume' 'Volume %d' 'vrv.editor.snd.volume'
-Slider 'SndRange' 'Range %d m' 'vrv.editor.snd.range'
-Add "`tCreateControl(`"SndMake`", `"BUTTON`") { $(Frame 4 $script:y 152 10) Font(`"TINY`"); Text(`"Make sound loop`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", `"SndMake`"); }"
-$script:y += 12
-Add "`tOnEvent(`"SndMake`")", "`t{", "`t`tCmd(`"vrv.editor.snd.press 1`");", "`t}"
-Note 'SndNote1' 'Saved for this map in the player addon;'
-Note 'SndNote2' 'the Object tool shows it next start.'
+Note 'SndMoved' 'Sound points: the Sounds tab.'
 $script:y += 4
 Note 'WeatherNote1' 'Changes the map at once.'
 Note 'WeatherNote2' 'Sliders start at VRV''s values,'
@@ -564,6 +573,57 @@ Note 'SaveFix1' '1. Keep companions together'
 Note 'SaveFix2' '   .bzn .ter .trn .sky .wat'
 Note 'SaveFix3' '2. Resave Terrain: Yes'
 Note 'SaveFix4' '3. Menus need <map>.inf'
+Add '}'
+
+# T-838: the Sounds tab: sound points, any sound the game finds by name
+# (SoundPointsHost.cpp fills the list and the status lines, and reads presses).
+function SndButton([string]$Name, [string]$Text, [int]$X, [int]$W, [int]$Press) {
+	Add "`tCreateControl($(Q $Name), `"BUTTON`") { $(Frame $X $script:y $W 10) Font(`"TINY`"); Text($(Q $Text)); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
+	Add "`tOnEvent($(Q $Name))", "`t{", "`t`tCmd(`"vrv.editor.snd.press $Press`");", "`t}"
+}
+function SndLive([string]$Name, [string]$Var) {
+	Add "`tCreateControl($(Q $Name), `"STATIC`") { Pos(5, $script:y); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $Var)); Style(`"TRANSPARENT`"); }"
+	$script:y += 10
+}
+Window 'VrvEditorSounds'
+Title 'SndTitle' 'SOUND POINTS (VRV)'
+Note 'SndNote1' 'Type a name or pick one: stock,'
+Note 'SndNote2' 'mods, addon, this map''s folder.'
+Add "`tCreateControl(`"SndFile`", `"EDIT`") { ColorGroup(`"LISTBOX`"); $(Frame 4 $script:y 152 10) Font(`"TINY`"); Style(`"ROLLOVER`", `"OUTLINE`"); Cursor(`"Highlight`"); UseVar(`"vrv.editor.snd.file`"); MaxLength(48); }"
+$script:y += 12
+SndLive 'SndStatus' 'vrv.editor.snd.status'
+for ($i = 1; $i -le 8; $i++) {
+	Add "`tCreateControl(`"SndRow$i`", `"STATIC`") { Pos(5, $($script:y + 1)); Size(118, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.snd.row$i`"); Style(`"TRANSPARENT`"); }"
+	SndButton "SndUse$i" 'Use' 124 32 (10 + $i)
+	$script:y += 12
+}
+SndButton 'SndPrev' '< Prev' 4 36 7
+Add "`tCreateControl(`"SndPage`", `"STATIC`") { Pos(42, $($script:y + 1)); Size(76, 9); Font(`"TINY`"); Text(`"%s`"); UseVar(`"vrv.editor.snd.pageinfo`"); JustifyText(`"CENTRE`"); Style(`"TRANSPARENT`"); }"
+SndButton 'SndNext' 'Next >' 120 36 8
+$script:y += 12
+SndButton 'SndPlay' 'Play' 4 75 4
+SndButton 'SndStop' 'Stop' 81 75 5
+$script:y += 12
+Slider 'SndVolume' 'Volume %d' 'vrv.editor.snd.volume'
+Slider 'SndRange' 'Range %d m' 'vrv.editor.snd.range'
+Slider 'SndInterval' 'Every %d s' 'vrv.editor.snd.interval'
+Slider 'SndJitter' 'Random %d' 'vrv.editor.snd.jitter'
+Slider 'SndPitch' 'Pitch %d' 'vrv.editor.snd.pitch'
+Slider 'SndNear' 'Full vol %d' 'vrv.editor.snd.near'
+Add "`tCreateControl(`"SndHearOn`", `"BUTTON`") { $(Frame 4 $script:y 75 10) Font(`"TINY`"); Text(`"Hear points On`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value(1); UseVar(`"vrv.editor.snd.hear`"); NotifyParent(`"Button::Select`", `"SndHearOn`"); }"
+Add "`tCreateControl(`"SndHearOff`", `"BUTTON`") { $(Frame 81 $script:y 75 10) Font(`"TINY`"); Text(`"Hear points Off`"); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value(0); UseVar(`"vrv.editor.snd.hear`"); NotifyParent(`"Button::Select`", `"SndHearOff`"); }"
+$script:y += 16
+SndButton 'SndPlace' 'Place at view centre' 4 152 1
+$script:y += 12
+SndButton 'SndTake' 'Take nearest' 4 75 9
+SndButton 'SndSet' 'Set nearest' 81 75 2
+$script:y += 12
+SndButton 'SndDelete' 'Delete nearest' 4 75 3
+SndButton 'SndRescan' 'Rescan list' 81 75 6
+$script:y += 16
+Note 'SndHow1' 'Every 0 s: a seamless loop.'
+Note 'SndHow2' 'Invisible in play, saved with map.'
+Note 'SndHow3' 'New files: seen after a restart.'
 Add '}'
 
 # The Save dialog: the player's name, description and author, the numbers the

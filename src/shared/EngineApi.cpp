@@ -394,7 +394,8 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
         return (*edge=='T'||*edge=='R'||*edge=='B'||*edge=='L')&&edge[1]=='\0';
     }();
     const bool owned=name && (!std::strncmp(name,"|VrvHitmark",11) ||
-        (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')) || damageEdge);
+        (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')) ||
+        !std::strncmp(name,"|VrvAvionicsApd",15) || !std::strncmp(name,"|VrvAvionicsWarn",16) || damageEdge);
     if(!image || !owned || x<-32768 || y<-32768 || x>32768 || y>32768) return false;
     using Find=void* (__stdcall*)(const char*,void*);
     void* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);

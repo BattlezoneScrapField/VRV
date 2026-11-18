@@ -79,6 +79,11 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     Follow follow;const auto& settings=views[view];
     follow.pitch=settings.pitch/100.f;follow.roll=settings.roll/100.f;follow.lift=static_cast<float>(settings.lift);
     follow.smooth=settings.smooth/100.f;follow.state=&smoothers[view];
+    // The native camera's anchor and offset (T-844): Shift+F2 adds its
+    // configured offset in the aim basis, Shift+F3 orbits at its zoom.
+    follow.origin=reinterpret_cast<const float*>(image+0x476f10);follow.orbit=view==1;
+    if(view==1)follow.expectLength=*reinterpret_cast<const float*>(image+0xa86311c);
+    else {const auto* offset=reinterpret_cast<const float*>(image+0x6d8494);follow.expect={offset[0],offset[1],offset[2]};}
     follow.seconds=lastPose[view] && rate.QuadPart>0?static_cast<float>(static_cast<double>(ticks-lastPose[view])/static_cast<double>(rate.QuadPart)):0.f;
     lastPose[view]=ticks;
     float next[16];memcpy(next,pose,64);

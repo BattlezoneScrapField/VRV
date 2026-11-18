@@ -21,6 +21,7 @@ struct State
 	std::mutex lock;
 	std::vector<Click> clicks;
 	std::atomic<bool> leftHeld{false};
+	std::atomic<bool> nativeUI{false}; // published by the game's paint, even while simulation is paused
 	unsigned held = 0; // the hook thread's: buttons down at its start, whose release stays the game's
 	// The game's thread's: the game's raw mouse registration while it is off.
 	RAWINPUTDEVICE mouse = {};
@@ -89,9 +90,39 @@ void DrawArrow()
 	}
 }
 
+void MouseOff(State &s);
+void MouseBack(State &s);
+
+bool NativeUI()
+{
+	if(!g_Image) return false;
+	__try {
+		if(*reinterpret_cast<const int *>(g_Image + menukeys::kRVA_CURSOR_COUNT) > 0) return true;
+		const unsigned char *ref = g_Image + menukeys::kRVA_MODAL;
+		const unsigned *generation = *reinterpret_cast<const unsigned *const *>(ref + 4);
+		if(!generation || *generation != *reinterpret_cast<const unsigned *>(ref)) return false;
+		const unsigned char *control = *reinterpret_cast<const unsigned char *const *>(ref + 8);
+		return control && (*reinterpret_cast<const int *>(control + menukeys::kOFF_FLAGS) & menukeys::kFLAG_ON) == menukeys::kFLAG_ON;
+	} __except(EXCEPTION_EXECUTE_HANDLER) { return true; }
+}
+
+void SyncInput()
+{
+	State &s = Shared();
+	const bool native = NativeUI();
+	s.nativeUI = native;
+	if(native) {
+		s.leftHeld = false;
+		{ std::lock_guard<std::mutex> guard(s.lock); s.clicks.clear(); }
+		MouseBack(s);
+	} else if(s.thread.load()) MouseOff(s);
+}
+
 void __cdecl GuardedArrow()
 {
-	if(!g_Image || g_ArrowOff) return;
+	if(!g_Image) return;
+	SyncInput();
+	if(Shared().nativeUI.load() || g_ArrowOff) return;
 	unsigned *flags = reinterpret_cast<unsigned *>(g_Image + menukeys::kRVA_UI_FLAGS);
 	const unsigned kept = *flags;
 	__try { *flags = kept & ~kUI_SCALED; DrawArrow(); }
@@ -115,6 +146,16 @@ LRESULT CALLBACK MouseHook(int code, WPARAM message, LPARAM data)
 {
 	State &s = Shared();
 	const HWND game = s.game.load();
+	if(s.nativeUI.load()) {
+		s.leftHeld = false;
+		const auto *event = reinterpret_cast<const MSLLHOOKSTRUCT *>(data);
+		if(code == HC_ACTION) {
+			const unsigned button = ButtonOf(message, event);
+			const bool up = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP || message == WM_XBUTTONUP;
+			if(up) s.held &= ~button; else s.held |= button;
+		}
+		return CallNextHookEx(nullptr, code, message, data);
+	}
 	if(!GameInFront(game)) s.leftHeld = false;
 	if(code != HC_ACTION || !GameInFront(game) || message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL)
 		return CallNextHookEx(nullptr, code, message, data);
@@ -286,7 +327,7 @@ void Show(bool on)
 {
 	State &s = Shared();
 	if(!on) { Stop(); return; }
-	if(s.thread.load()) { MouseOff(s); return; }
+	if(s.thread.load()) { if(!s.nativeUI.load()) MouseOff(s); return; }
 	// The game's window is the one in front; until it is, no cursor.
 	const HWND front = GetForegroundWindow();
 	DWORD owner = 0;
@@ -312,7 +353,7 @@ bool TakeClick(int &x, int &y, int &width, int &height)
 {
 	State &s = Shared();
 	std::lock_guard<std::mutex> guard(s.lock);
-	if(!GameInFront(s.game.load())) { s.clicks.clear(); s.leftHeld = false; return false; }
+	if(s.nativeUI.load() || !GameInFront(s.game.load())) { s.clicks.clear(); s.leftHeld = false; return false; }
 	if(s.clicks.empty()) return false;
 	const Click c = s.clicks.front();
 	s.clicks.erase(s.clicks.begin());
@@ -325,7 +366,7 @@ bool HeldPointer(int &x, int &y, int &width, int &height)
 	State &s = Shared();
 	POINT p;
 	RECT r;
-	if(!s.thread.load() || !GameInFront(s.game.load()) || !GetCursorPos(&p) || !ClientRect(s.game.load(), r))
+	if(s.nativeUI.load() || !s.thread.load() || !GameInFront(s.game.load()) || !GetCursorPos(&p) || !ClientRect(s.game.load(), r))
 	{
 		s.leftHeld = false;
 		return false;
@@ -341,9 +382,12 @@ void Stop()
 {
 	State &s = Shared();
 	s.leftHeld = false;
+	s.nativeUI = false;
 	PaintOff();
 	MouseBack(s);
 	if(const DWORD id = s.thread.exchange(0)) PostThreadMessageW(id, WM_QUIT, 0, 0);
 }
+
+bool Suspended() { return Shared().nativeUI.load(); }
 
 } }

@@ -10,4 +10,9 @@ namespace vrv { namespace editorpreview {
 // only, the same condition the editor tools use.
 void Update(bool editorOpen);
 
+// T-837: the satellite picture puts the brush far under the ground while it
+// runs (the engine draws it even with the editor's windows hidden), and
+// Update leaves the lift alone until Bury(false).
+void Bury(bool on);
+
 } }

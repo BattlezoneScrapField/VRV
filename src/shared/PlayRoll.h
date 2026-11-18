@@ -24,13 +24,13 @@
 namespace vrv { namespace playroll {
 
 enum Key { Map, MyRace, CpuRace, Difficulty, CpuForce, MyForce, CpuScrap, Bases, Aip, Cpus, Allies, Aces,
-	Sniper, Respawn, Bonus, Commander, DoubleHp, DoubleAmmo, ConcurrentExtractor, KEY_COUNT };
+	Sniper, Respawn, Bonus, Commander, DoubleHp, DoubleAmmo, ConcurrentExtractor, EnhanceAiWeapons, KEY_COUNT };
 // Shell variable names: vrv.play.<slot>.<name>.
 inline const char *KeyName(int k)
 {
 	static const char *const names[KEY_COUNT] = { "map", "myrace", "cpurace", "difficulty", "cpuforce", "myforce", "cpuscrap",
 		"bases", "aip", "cpus", "allies", "aces", "sniper", "respawn", "bonus", "commander", "doublehp", "doubleammo",
-		"concurrentextractor" };
+		"concurrentextractor", "enhanceaiweapons" };
 	return (k >= 0 && k < KEY_COUNT) ? names[k] : "";
 }
 // The setting's key from its variable name ("doublehp"), -1 when unknown.
@@ -43,7 +43,7 @@ inline int KeyFromName(const char *name)
 // The number of choices of each setting (Random included).
 inline int Choices(int k)
 {
-	static const int counts[KEY_COUNT] = { 5, 6, 6, 4, 4, 4, 6, 5, 5, 4, 4, 6, 4, 3, 5, 3, 11, 11, 2 };
+	static const int counts[KEY_COUNT] = { 5, 6, 6, 4, 4, 4, 6, 5, 5, 4, 4, 6, 4, 3, 5, 3, 11, 11, 2, 2 };
 	return (k >= 0 && k < KEY_COUNT) ? counts[k] : 1;
 }
 
@@ -276,6 +276,8 @@ inline Roll Draw(const Preset &p, uint32_t seed, const std::vector<MapEntry> &ma
 	Add(c, "Cmd(\"vrv.match.doublehp %d\");", StatClamp(p.value[DoubleHp]));
 	Add(c, "Cmd(\"vrv.match.doubleammo %d\");", StatClamp(p.value[DoubleAmmo]));
 	Add(c, "Cmd(\"vrv.match.concurrentextractor %d\");", p.value[ConcurrentExtractor] == 1 ? 1 : 0);
+	// T-739: Off/On, never random: Off keeps the computers on stock weapons.
+	Add(c, "Cmd(\"vrv.match.enhanceaiweapons %d\");", p.value[EnhanceAiWeapons] == 1 ? 1 : 0);
 	// Always a commander game: the owner does not support pilot mode.
 	Add(c, "Cmd(\"shell.instant.goaltype 1\");");
 	for(int group = 0; group < 2; ++group)
@@ -342,12 +344,13 @@ inline std::string RollFile(const Roll &r)
 // console writes to CONST race variables and left map names unquoted.
 inline std::string UpgradeRoll(std::string text)
 {
-	for(const char* key : {"doublehp", "doubleammo", "concurrentextractor"}) {
+	for(const char* key : {"doublehp", "doubleammo", "concurrentextractor", "enhanceaiweapons"}) {
 		const std::string name=std::string("vrv.match.")+key;
 		const auto launch=text.find("Cmd(\"shell.instant.launch\");");
 		// An older roll never named them: 10 is 100% (and 0 for the Off/On
-		// extractor switch).
-		const char *value = std::string(key) == "concurrentextractor" ? "0" : "10";
+		// extractor and AI weapon switches).
+		const bool onOff = std::string(key) == "concurrentextractor" || std::string(key) == "enhanceaiweapons";
+		const char *value = onOff ? "0" : "10";
 		if(text.find(name)==text.npos && launch!=text.npos) text.insert(launch,"Cmd(\""+name+" "+value+"\");\r\n");
 	}
 	for(const auto &field : { std::pair<const char*, const char*>{ "options.instant.myrace", "vrv.play.startmyrace" },

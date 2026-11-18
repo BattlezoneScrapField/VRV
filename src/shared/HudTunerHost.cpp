@@ -15,6 +15,7 @@
 #include "AnnouncerHost.h"
 #include "FontToolHost.h"
 #include "KillfeedHost.h"
+#include "VideoEditingHost.h"
 #include "HitmarkerHost.h"
 #include "HudCursor.h"
 #include "HudTuner.h"
@@ -432,6 +433,24 @@ void Begin()
 
 void Update(const Keys &keys)
 {
+	if(vrv::hudcursor::Suspended()) {
+		auto &s = Current();s.keyDown = keys.toggle;
+		for(int &held : s.held) held = 0;
+		s.pageKeys[0] = keys.pageUp;s.pageKeys[1] = keys.pageDown;
+		vrv::gameprefs::Drag(false,0,0,0,0);
+		return;
+	}
+	if(vrv::video::Shown())
+	{
+		vrv::gameprefs::Drag(false,0,0,0,0);
+		if(IFace_GetInteger("options.entered") != 0) vrv::video::Hide();
+		else {
+			vrv::hudcursor::Show(true);
+			int x=0,y=0,w=0,h=0;
+			while(vrv::hudcursor::TakeClick(x,y,w,h)) vrv::video::Click(x,y,w,h);
+			vrv::video::Keyboard(keys);Current().keyDown=keys.toggle;return;
+		}
+	}
 	if(vrv::killfeed::Shown())
 	{
 		vrv::gameprefs::Drag(false,0,0,0,0);
@@ -489,6 +508,7 @@ void Update(const Keys &keys)
 		Restore(s);
 		vrv::gameprefs::Restore(); // and the settings pages' (GamePrefsHost.h)
 	}
+	vrv::gameprefs::FollowMapStick(); // the map radar's stick at its share of the radar (T-837)
 	PickFromPage(s);
 	// The Esc menu draws over the HUD but under the panel: the panel steps
 	// aside while it is open and comes back after.

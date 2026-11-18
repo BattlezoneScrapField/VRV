@@ -44,7 +44,7 @@ try {
     if($Control) {
         $source=[IO.File]::ReadAllText((Join-Path $shared 'PlayRoll.h'))
         $broken=[ordered]@{
-            'Random race includes Cerberi'='rng.Below(4) : rng.Below(3);=>rng.Below(4) : rng.Below(4);'
+            'Random race includes Cerberi'='if(my < 0) my = rng.Below(3);=>if(my < 0) my = rng.Below(4);'
             'seed ignored'='Rng rng(seed);=>Rng rng(7);'
             'FFA filter dropped'='if(mapChoice == 2) return m.bases >= 2;=>if(mapChoice == 2) return true;'
             'Random FFA falls back to the pool'='if(out.empty()) for(const auto &m : maps) if(Fits(m, mapChoice)) out.push_back(m);=>if(out.empty()) return PoolMaps(maps, pool);'
@@ -59,6 +59,8 @@ try {
             'PLAY NOW slot not moved'='std::to_string(d <= 2 ? (d < 1 ? 1 : d) : (d >= 10 ? 10 : d + 1))=>std::to_string(d)'
             'map pool ignored'='return out.empty() ? maps : out;=>return maps;'
             'pool takes any name'='if(!entry) return false;=>if(!entry) { pool.push_back(file); return true; }'
+            'Enhance AI weapons dropped'='Add(c, "Cmd(\"vrv.match.enhanceaiweapons %d\");", p.value[EnhanceAiWeapons] == 1 ? 1 : 0);=>'
+            'Enhance AI weapons rolls on'='p.value[EnhanceAiWeapons] == 1 ? 1 : 0);=>1);'
             'moved file moved again'='if(values.empty() || values.find(kLAYOUT_LINE) != std::string::npos) return values;=>if(values.empty()) return values;'
         }
         $bad=Join-Path $work 'broken';New-Item -ItemType Directory -Path $bad | Out-Null

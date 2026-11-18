@@ -1,5 +1,8 @@
 #include "CombatVisuals.h"
 #include "CombatVisualGeometry.h"
+#include "CombatDecalCache.h"
+#include "CombatCaptureBudget.h"
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -10,11 +13,99 @@ static void Check(bool ok,const char* label){++checks;if(!ok){std::fprintf(stder
 static bool Near(float a,float b){return std::fabs(a-b)<.0001f;}
 struct Geometry {
     std::vector<Point> points;std::vector<float> alphas;
+    std::vector<std::array<float,2>> uvs;std::vector<std::array<float,4>> colors;
     void Quad(Point a,Point b,Point c,Point d,const float* color){for(Point p:{a,b,c,d}){points.push_back(p);alphas.push_back(color[3]);}}
+    void QuadUV(Point a,Point b,Point c,Point d,const float* color,const float (*uv)[2]){
+        const Point corners[]={a,b,c,d};
+        for(int n=0;n<4;++n){points.push_back(corners[n]);alphas.push_back(color[3]);uvs.push_back({uv[n][0],uv[n][1]});colors.push_back({color[0],color[1],color[2],color[3]});}
+    }
 };
 int main(){
+    {
+        StaticDecalCache cache(2);cache.BeginFrame();
+        Mark mark;mark.point={4,2,10};mark.radius=1;mark.seed=17;mark.decal=kSCORCH_MARK;mark.grid=true;
+        for(int i=0;i<25;++i)mark.lift[i]=static_cast<signed char>(i%2?127:-127);
+        const auto compare=[&](int id,const Mark& m,const float* color){
+            Geometry expected,actual;
+            Decal(expected,m.point,m.normal,m.radius,color,m.seed,m.decal,m.grid?m.lift:nullptr);
+            cache.Emit(id,m,color,actual);
+            Check(expected.points.size()==actual.points.size() && expected.uvs.size()==actual.uvs.size() && expected.colors.size()==actual.colors.size(),"cached terrain geometry retains every quad");
+            Check(!std::memcmp(expected.points.data(),actual.points.data(),expected.points.size()*sizeof(Point)) &&
+                !std::memcmp(expected.uvs.data(),actual.uvs.data(),expected.uvs.size()*sizeof(expected.uvs[0])) &&
+                !std::memcmp(expected.colors.data(),actual.colors.data(),expected.colors.size()*sizeof(expected.colors[0])),
+                "cached terrain XYZ/UV and live fade colours match direct geometry byte for byte");
+        };
+        const float first[4]={.2f,.3f,.4f,.8f},faded[4]={.1f,.15f,.2f,.4f};
+        compare(1,mark,first);cache.BeginFrame();compare(1,mark,faded);
+        Check(cache.builds==1 && cache.hits==1,"a warm terrain mark reuses geometry while its live colour and opacity change");
+        mark.point.x+=10;compare(1,mark,first);
+        mark.normal={.6f,.8f,0};compare(1,mark,first);
+        mark.radius=2;compare(1,mark,first);
+        ++mark.seed;compare(1,mark,first);
+        mark.decal=kBLOOD_MARK;compare(1,mark,first);
+        mark.lift[0]=0;compare(1,mark,first);
+        mark.grid=false;compare(1,mark,first);
+        Check(cache.builds==8,"slot reuse or any geometry input change rebuilds the cached quad positions and UVs");
+        const auto built=cache.builds;mark.parent=7;compare(1,mark,faded);
+        Check(cache.builds==built,"attached moving marks bypass static terrain caching");mark.parent=0;
+        cache.Clear();Check(cache.Size()==0 && cache.Bytes()==0,"mission reset releases cached terrain storage");
+        cache.BeginFrame();compare(1,mark,first);compare(2,mark,first);compare(3,mark,first);
+        Check(cache.Size()==2 && cache.builds==2 && cache.bypassed==1,"oversized draw budgets stay within the cache limit");
+        cache.BeginFrame();compare(1,mark,faded);compare(2,mark,faded);compare(3,mark,faded);
+        Check(cache.builds==2 && cache.hits==2 && cache.bypassed==2,"a budget exceeding cache capacity retains warm entries instead of thrashing every frame");
+        cache.BeginFrame();compare(4,mark,first);compare(4,mark,faded);
+        Check(cache.Size()==2 && cache.builds==3 && cache.hits==3,"a changed view can evict an older entry and immediately reuse the new one");
+        StaticDecalCache bounded;bounded.BeginFrame();Geometry sink;bounded.Emit(0,mark,first,sink);
+        Check(bounded.Bytes()<6*1024*1024,"production terrain geometry storage is bounded below six MiB");
+    }
+    {
+        State idle;
+        Check(!HasDrawWork(idle),"empty combat visuals skip camera, texture and mesh setup");
+        Mark mark;mark.parent=123;mark.parentHandle=0x20007b;
+        Check(mark.ParentHandle()==0x20007b,"a hull mark keeps the full captured handle rather than resolving its masked id");
+        Mark scorch=mark;scorch.decal=kSCORCH_MARK;
+        Check(scorch.ParentHandle()==mark.ParentHandle(),"a pad scorch inherits its captured holder even when plain holes are disabled");
+        mark.parentHandle=124;Check(!mark.ParentHandle(),"mismatched masked parent and full handle are refused");
+        mark.parent=0;Check(!mark.ParentHandle(),"terrain never resolves an object handle");
+        Check(idle.marks.Push(mark,16) && HasDrawWork(idle),"stored holes activate drawing");
+        idle.settings.holes=false;Check(!HasDrawWork(idle),"disabled holes skip drawing even with marks retained");
+        idle.settings.numbers=true;
+        idle.numbers.Observe(7,100,100,10,{},true,1,idle.settings);idle.numbers.Resolve(7,90,1,idle.settings);
+        Check(HasDrawWork(idle),"HP numbers still draw with holes disabled");
+        idle.settings.numbers=false;Check(!HasDrawWork(idle),"disabled retained numbers do not activate drawing");
+    }
+    {
+        const float identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        const float perspective[16]={1,0,0,0,0,2,0,0,0,0,0,1,0,0,.01f,0};
+        const DecalClip clip(identity,perspective);
+        Check(clip.valid && !clip.Outside({0,0,10},1),"visible decals stay inside the native camera frustum");
+        Check(clip.Outside({0,0,-20},1) && clip.Outside({30,0,10},1) && clip.Outside({0,20,10},1),
+            "decals fully behind or beyond the camera sides are rejected before their sixteen quads");
+        Check(!clip.Outside({11,0,10},2) && !clip.Outside({0,0,-1},3),
+            "a decal crossing a side or the eye survives even when its centre is outside");
+        float invalid[16];std::copy(identity,identity+16,invalid);invalid[0]=std::numeric_limits<float>::quiet_NaN();
+        Check(!DecalClip(invalid,perspective).Outside({1000,0,-10},1) && !DecalClip{}.Outside({1000,0,-10},1),
+            "unavailable camera matrices retain the original drawing path");
+        Check(!clip.Outside({100,0,-10},std::numeric_limits<float>::infinity()),"invalid bounds fail open");
+        for(bool grid:{false,true})for(Point normal:{Point{0,1,0},Point{0,0,1},Point{.6f,.8f,0}})for(float half:{.1f,1.f,32.f}) {
+            signed char lift[25];for(int i=0;i<25;++i)lift[i]=static_cast<signed char>(i%2?127:-127);
+            Geometry geometry;const Point centre{0,0,0};const float colour[4]={1,1,1,1};
+            Decal(geometry,centre,normal,half,colour,17,kSCORCH_MARK,grid?lift:nullptr);
+            const float bound=DecalBound(half,grid);
+            for(Point p:geometry.points)Check(Dot(p,p)<=bound*bound+.001f,
+                "flat and warped rotated decal vertices fit the conservative culling bound at maximum lift");
+        }
+    }
+    {
+        const float lo[3]={-3,-1,-4},hi[3]={3,9,4};
+        const Point p=AboveBounds({10,20,30},{1,0,0},{0,1,0},{0,0,1},lo,hi);
+        Check(Near(p.x,10) && Near(p.y,29.25f) && Near(p.z,30),"tall scavenger number starts above scaled model roof, not inside its origin");
+        const Point rolled=AboveBounds({10,20,30},{0,1,0},{-1,0,0},{0,0,1},lo,hi);
+        Check(Near(rolled.y,23.25f),"model roof follows actual pitch and roll rather than local Y");
+    }
     for(Point normal:{Point{0,1,0},Point{0,-1,0},Point{1,0,0},Point{0,0,1},Point{.6f,.8f,0}}) {
-        Geometry surface;Hole(surface,{10,20,30},normal,.25f,.4f,123);
+        const float shade[]={.025f,.02f,.018f,.4f};
+        Geometry surface;Hole(surface,{10,20,30},normal,.25f,shade,123);
         Check(surface.points.size()==16,"impact mark emits a closed collision-plane fan");
         for(size_t i=0;i<surface.points.size();++i)Check(Finite(surface.points[i]) &&
             std::fabs(Dot(Add(surface.points[i],{-10,-20,-30}),normal))<.0001f && Near(surface.alphas[i],.4f),"terrain, walls and rotated hulls keep the mark on their plane with fade alpha");
@@ -25,15 +116,292 @@ int main(){
         Check(!text.points.empty(),"every HP digit and plus/minus has visible geometry");
         for(Point p:text.points)Check(Finite(p) && Near(p.z,10) && p.x>=0 && p.x<=.5001f && p.y<=0 && p.y>=-.7001f,"HP glyphs stay in a fixed readable sprite plane");
     }
+    {
+        // T-827: a hole takes the colour of the surface it lies on. The blend
+        // the engine applies to each pass, as the 185 material flags say.
+        Check(MultiplyFlags(0x40650000u|0xc29cu)==(0x40690000u|0xc29cu) && ((MultiplyFlags(0x40650000u)>>16)&15)==9 &&
+            ((MultiplyFlags(0x40650000u)>>20)&15)==6,"surface pass blends src dstcolor, dst invsrcalpha and keeps the sprite's other flags");
+        const auto blend=[](const float* surface,const HoleShade& s,float* out){
+            for(int c=0;c<3;++c){
+                float d=surface[c]*(s.multiply[c]+1-s.multiply[3]);
+                d=s.plain[c]*s.plain[3]+d*(1-s.plain[3]);out[c]=d;
+            }
+        };
+        const float sand[]={.6f,.45f,.3f},snow[]={.9f,.92f,.95f},hull[]={.4f,.42f,.45f};
+        float a[3],b[3],c[3];
+        const HoleShade full=Shade(.8f,1);
+        Check(Near(full.multiply[3],.8f) && full.plain[3]==0,"full adaptation draws only the surface pass");
+        blend(sand,full,a);blend(snow,full,b);blend(hull,full,c);
+        Check(Near(a[0]/a[2],sand[0]/sand[2]) && Near(b[0]/b[2],snow[0]/snow[2]) && Near(c[1]/c[2],hull[1]/hull[2]),"the mark keeps the hue of sand, snow and hull under it");
+        Check(a[0]<sand[0]*.4f && b[1]<snow[1]*.4f && a[0]>.05f && b[1]>a[1],"it darkens each surface by the same factor, so snow stays lighter than sand");
+        const HoleShade old=Shade(.8f,0);
+        Check(old.multiply[3]==0 && Near(old.plain[3],.8f),"adapt 0 is the old flat grey mark");
+        blend(sand,old,a);blend(snow,old,b);
+        Check(Near(a[0],.025f*.8f+sand[0]*.2f) && Near(b[2],.018f*.8f+snow[2]*.2f),"the flat mark is the old grey alpha blend over any surface");
+        const HoleShade half=Shade(.8f,.5f);
+        Check(Near(half.multiply[3]+half.plain[3],.8f) && Near(half.multiply[3],.4f),"partial adaptation splits the same opacity between the passes");
+        const float nan=std::numeric_limits<float>::quiet_NaN();
+        const HoleShade bad=Shade(nan,nan),over=Shade(2,7);
+        Check(bad.multiply[3]==0 && bad.plain[3]==0 && Near(over.multiply[3],1) && over.plain[3]==0,"invalid opacity draws nothing; values clamp to 0..1");
+        Check(FromValues({}).holeAdapt==1 && Near(FromValues({{"holes.adapt",50.f}}).holeAdapt,.5f) && FromValues({{"holes.adapt",nan}}).holeAdapt==1 &&
+            FromValues({{"holes.adapt",-5.f}}).holeAdapt==0 && FromValues({{"holes.adapt",900.f}}).holeAdapt==1,"holes.adapt is a 0..100 % setting, default 100");
+    }
+    // T-826: a textured hole is one quad of one atlas cell, on the surface.
+    {
+        std::set<int> cells;std::set<int> turns;int mirrored=0;
+        for(unsigned seed=1;seed<=4096;++seed){const AtlasPick pick=Pick(seed);cells.insert(pick.cell);turns.insert(static_cast<int>(pick.angle*4/6.2831853f));mirrored+=pick.mirror;
+            Check(pick.cell>=0 && pick.cell<kATLAS_CELLS*kATLAS_CELLS && pick.angle>=0 && pick.angle<6.2832f,"the seed picks a cell of the atlas and a turn");}
+        Check(cells.size()==64 && turns.size()==4 && mirrored>1500 && mirrored<2600,"marks use every hole of the atlas, turned all ways and mirrored");
+        Check(Pick(77).cell==Pick(77).cell && Pick(77).angle==Pick(77).angle,"a mark keeps its look from frame to frame");
+        for(Point normal:{Point{0,1,0},Point{0,-1,0},Point{1,0,0},Point{0,0,1},Point{.6f,.8f,0}})for(unsigned seed:{1u,2u,99u,4000u}) {
+            const float pass[]={.7f,.7f,.7f,.7f};
+            Geometry quad;AtlasHole(quad,{10,20,30},normal,.25f,pass,seed);
+            Check(quad.points.size()==4 && quad.uvs.size()==4,"a textured hole is one quad");
+            const AtlasPick pick=Pick(seed);const float side=1.f/kATLAS_CELLS,u0=(pick.cell%kATLAS_CELLS)*side,v0=(pick.cell/kATLAS_CELLS)*side;
+            std::set<std::pair<int,int>> corners;
+            for(size_t i=0;i<4;++i) {
+                const Point d=Add(quad.points[i],{-10,-20,-30});
+                Check(Finite(quad.points[i]) && std::fabs(Dot(d,normal))<.0001f,"the quad lies on the surface plane");
+                Check(Near(std::sqrt(Dot(d,d)),.25f*kATLAS_QUAD*1.41421356f),"its corners are the atlas half side from the hit");
+                Check((Near(quad.uvs[i][0],u0) || Near(quad.uvs[i][0],u0+side)) && (Near(quad.uvs[i][1],v0) || Near(quad.uvs[i][1],v0+side)),"its UVs are the corners of one cell");
+                corners.insert({static_cast<int>(quad.uvs[i][0]*64+.5f),static_cast<int>(quad.uvs[i][1]*64+.5f)});
+                Check(Near(quad.colors[i][3],.7f),"the quad carries the pass colour");
+            }
+            Check(corners.size()==4,"the four corners map the whole cell");
+            const Point e1=Add(quad.points[1],Scale(quad.points[0],-1)),e2=Add(quad.points[2],Scale(quad.points[1],-1));
+            Check(Dot(Cross(e1,e2),normal)>0,"its corners run counter-clockwise around the normal, as the flat hole's");
+        }
+        // T-831: the width a surface must hold is the atlas rim, inside the
+        // quad; and a hole right at the eye is not drawn.
+        Check(Near(HoldReach(.25f,1),.25f*kATLAS_QUAD*.6f) && Near(HoldReach(.25f,2),2*HoldReach(.25f,1)) && HoldReach(.25f,1)<.25f*kATLAS_QUAD,
+            "a hole's rim reach grows with its size and stays inside its quad");
+        Check(AtEye(0,.25f) && AtEye(.8f*.8f,.25f) && !AtEye(1.f,.25f) && !AtEye(100,.25f) && AtEye(1.f,.5f),
+            "a hole within its quad and half a metre of the eye is cut, farther ones are not");
+        // The multiply pass: surface x (1 + a x (rgb - alpha)) with the
+        // vertex colour times the texel, as the 185 blend does.
+        const HoleShade shade=AtlasShade(.8f,1);
+        Check(Near(shade.multiply[0],.8f) && Near(shade.multiply[2],.8f) && Near(shade.multiply[3],.8f) && shade.plain[3]==0,"the atlas multiply pass is white at the hole's opacity");
+        const auto factor=[&](float rgb,float alpha){return 1+shade.multiply[0]*rgb-shade.multiply[3]*alpha;};
+        Check(Near(factor(0,0),1),"a cell's edge leaves the surface as it is: no square around the hole");
+        Check(Near(factor(0,1),.2f),"the core darkens the surface to black by the hole's opacity");
+        Check(Near(factor(.5f,0),1.4f),"a lit lip brightens the surface under it");
+        const HoleShade split=AtlasShade(.8f,.25f);
+        Check(Near(split.multiply[3],.2f) && Near(split.multiply[0],.2f) && Near(split.plain[3],.6f) && Near(split.plain[0],.025f),"partial adaptation keeps the grey plain pass for the rest");
+    }
+    // T-833: metal holes on craft and the races' buildings, five blends to
+    // compare. Which objects wear them:
+    Check(MetalObject(true,false,1,"CLASS_WINGMAN","ivtank") && MetalObject(true,false,0,"","fvscout"),"every craft wears metal holes, a neutral one too");
+    Check(MetalObject(false,true,2,"CLASS_RECYCLER","ibrecy") && MetalObject(false,true,0,"CLASS_POWERPLANT","ibpgen"),"a team's building and a neutral race building do");
+    Check(!MetalObject(false,true,0,"CLASS_I76BUILDING","morock01") && !MetalObject(false,true,0,"class_i76building","mbcrate01"),"a neutral prop (rock, crate) keeps the plain holes");
+    Check(MetalObject(false,true,0,"CLASS_I76BUILDING","ibwall") && MetalObject(false,true,0,"CLASS_I76BUILDING","FBSPIR") &&
+        MetalObject(false,true,0,"CLASS_I76BUILDING","eblamp") && MetalObject(false,true,0,"CLASS_I76BUILDING","cbtower"),"a race's prop-class building (ISDF, Scion, Hadean, Cerberi) is metal");
+    Check(!MetalObject(false,true,0,"CLASS_I76BUILDING","abwall") && !MetalObject(false,true,0,nullptr,nullptr) && !MetalObject(false,true,0,"CLASS_I76BUILDING","i"),
+        "no race prefix, no class, a one-letter name: plain");
+    Check(!MetalObject(false,false,3,"CLASS_PERSON","ispilo") && !MetalObject(false,false,0,"CLASS_PLANT","mbtree01"),"pilots, plants and the terrain are never metal");
+    {
+        // The blend factors each mode puts in the material flags.
+        const int src[]={9,5,2,10,9},dst[]={6,6,2,2,3},atlasOf[]={1,2,1,1,2};
+        for(int mode=0;mode<kMETAL_BLENDS;++mode) {
+            const unsigned flags=MetalFlags(0x40650000u|0xc29cu,mode);
+            Check(((flags>>16)&15)==static_cast<unsigned>(src[mode]) && ((flags>>20)&15)==static_cast<unsigned>(dst[mode]) && (flags&~kBLEND_FACTORS)==(0x40000000u|0xc29cu),
+                "each metal blend sets its source and destination factor and keeps the sprite's other flags");
+            Check(MetalAtlas(mode)==atlasOf[mode],"multiply, add and screen draw the multiply encoding; alpha and overlay the plate picture");
+        }
+        Check(MetalFlags(0,-1)==MetalFlags(0,kMETAL_MULTIPLY) && MetalFlags(0,99)==MetalFlags(0,kMETAL_OVERLAY) && MetalAtlas(-5)==1,"an out-of-range blend clamps");
+        Check(MetalFlags(0x40650000u,kMETAL_MULTIPLY)==MultiplyFlags(0x40650000u),"metal multiply is the plain holes' surface blend");
+        // On screen, as the 185 blends do it (texel x pass colour = s, surface d).
+        const float d=.3f;float c[4];
+        MetalColour(kMETAL_ADD,0,c);Check(d+0*c[0]==d && c[3]==1,"add: a hole at the end of its fade adds nothing");
+        MetalColour(kMETAL_ADD,1,c);Check(Near(c[0],.5f) && Near(d+1*c[0],.8f),"add: the lit lip at full strength adds half of it");
+        MetalColour(kMETAL_SCREEN,.5f,c);Check(Near(c[0],.25f) && Near(1*c[0]*(1-d)+d,.475f),"screen: lightens toward white by the hole's opacity");
+        MetalColour(kMETAL_ALPHA,.4f,c);Check(Near(c[3],.4f) && Near(c[0],.6f),"alpha: the grey plate fades with the hole");
+        MetalColour(kMETAL_OVERLAY,.3f,c);Check(c[0]==1 && c[3]==1 && Near(2*.5f*c[0]*d,d),"overlay: a 0.5 texel leaves the surface as it is");
+        MetalColour(kMETAL_OVERLAY,0,c);Check(c[0]==0 && c[3]==0,"overlay: a faded hole is not drawn");
+        MetalColour(kMETAL_MULTIPLY,.7f,c);Check(Near(c[0],.7f) && Near(c[3],.7f),"multiply: white at the hole's opacity, as the plain atlas pass");
+        MetalColour(kMETAL_ADD,std::numeric_limits<float>::quiet_NaN(),c);Check(c[0]==0,"an invalid opacity adds nothing");
+        // Two by two cells: every picture is used, turned and mirrored.
+        std::set<int> cells;int mirrored=0;
+        for(unsigned seed=1;seed<=4096;++seed){const AtlasPick pick=Pick(seed,kMETAL_CELLS);cells.insert(pick.cell);mirrored+=pick.mirror;
+            Check(pick.cell>=0 && pick.cell<kMETAL_CELLS*kMETAL_CELLS,"the seed picks one of the four metal holes");}
+        Check(cells.size()==4 && mirrored>1500 && mirrored<2600,"all four metal holes show, mirrored about half the time");
+        Check(Pick(77).cell==Pick(77,kATLAS_CELLS).cell,"the plain holes pick as before");
+        const float pass[]={.7f,.7f,.7f,.7f};
+        Geometry quad;AtlasHole(quad,{10,20,30},{0,0,1},.25f,pass,99,kMETAL_CELLS);
+        const AtlasPick pick=Pick(99,kMETAL_CELLS);const float u0=(pick.cell%2)*.5f,v0=(pick.cell/2)*.5f;
+        Check(quad.uvs.size()==4,"a metal hole is one quad");
+        for(size_t i=0;i<quad.uvs.size();++i){
+            Check((Near(quad.uvs[i][0],u0) || Near(quad.uvs[i][0],u0+.5f)) && (Near(quad.uvs[i][1],v0) || Near(quad.uvs[i][1],v0+.5f)),"its UVs are the corners of one metal cell");
+            const Point gap=Add(quad.points[i],{-10,-20,-30});Check(Near(std::sqrt(Dot(gap,gap)),.25f*kATLAS_QUAD*1.41421356f),"the same quad size as a plain hole");
+        }
+        // Settings: on, multiply by default; live on page 10.
+        const float nan=std::numeric_limits<float>::quiet_NaN();
+        Check(FromValues({}).metal && FromValues({}).metalBlend==0 && !FromValues({{"holes.metal",0.f}}).metal,"metal holes default on, multiply");
+        Check(FromValues({{"holes.metalblend",3.f}}).metalBlend==3 && FromValues({{"holes.metalblend",9.f}}).metalBlend==4 &&
+            FromValues({{"holes.metalblend",nan}}).metalBlend==0 && FromValues({{"holes.metalblend",-2.f}}).metalBlend==0,"holes.metalblend is 0..4");
+        Mark mark;Check(!mark.metal,"a new mark is plain until its holder says metal");
+    }
+    // T-832: ground decals from the owner's pictures: scorch as wide as the
+    // round is strong, a mortar's crack, a pilot's blood.
+    {
+        const Blast minigun{11,0,false},cannon{250,0,false},plasma{150,20,false},mortar{400,50,true},charge{6375,50,false};
+        Check(ScorchRadius(minigun)>=.25f && ScorchRadius(minigun)<.3f && ScorchRadius(cannon)>1.2f && ScorchRadius(cannon)<1.4f,"a minigun's scorch is the smallest, a cannon's about 1.3 m");
+        Check(ScorchRadius(mortar)>3 && ScorchRadius(mortar)<3.3f && Near(ScorchRadius(charge),4),"a mortar's crack about 3.1 m, nothing wider than 4 m");
+        Check(ScorchRadius(minigun)<ScorchRadius(cannon) && ScorchRadius(cannon)<ScorchRadius(plasma) && ScorchRadius(plasma)<ScorchRadius(mortar),"the stronger the round and the wider its blast, the wider its mark");
+        const float nan=std::numeric_limits<float>::quiet_NaN();
+        Check(Near(ScorchRadius(Blast{}),.25f) && Near(ScorchRadius(Blast{nan,nan,false}),.25f) && Near(ScorchRadius(Blast{-5,-1,false}),.25f),"an unknown blast leaves the smallest mark");
+        Check(BlastDecal(mortar)==kSTOMP_MARK && BlastDecal(cannon)==kSCORCH_MARK && BlastDecal(Blast{})==kSCORCH_MARK,"a mortar leaves its crack, any other round a scorch");
+        Check(IsPersonClass("CLASS_PERSON") && !IsPersonClass("CLASS_WINGMAN") && !IsPersonClass(nullptr),"blood only where a person died");
+        std::set<int> scorch,blood;
+        for(unsigned seed=1;seed<=600;++seed){
+            scorch.insert(DecalCell(kSCORCH_MARK,seed));blood.insert(DecalCell(kBLOOD_MARK,seed));
+            Check(DecalCell(kSTOMP_MARK,seed)==3,"a mortar's crack is GARGSTOMP's cell");
+            Check(BloodRadius(seed)>=.8f && BloodRadius(seed)<=1.2f,"blood is 0.8..1.2 m");
+        }
+        Check(scorch==std::set<int>{0,1,2} && blood==std::set<int>{4,5},"scorch varies among SCORCH1..3, blood between BIGBLOOD1 and 2");
+        // A small decal is one flat quad on the plane, inside its own cell.
+        const float tone[]={0,0,0,.8f};
+        for(unsigned char kind:{kSCORCH_MARK,kSTOMP_MARK,kBLOOD_MARK}) for(unsigned seed:{3u,77u,1234u}) {
+            Geometry flat;Decal(flat,{10,20,30},{0,1,0},.6f,tone,seed,kind,nullptr);
+            Check(flat.points.size()==4,"a small decal is one quad");
+            const int cell=DecalCell(kind,seed);const float u0=(cell%kDECAL_COLUMNS)*.25f,v0=(cell/kDECAL_COLUMNS)*.5f;
+            for(size_t i=0;i<4;++i){
+                Check(Near(flat.points[i].y,20+kDECAL_OFFSET),"it lies just above the surface");
+                Check(flat.uvs[i][0]>=u0-1e-5f && flat.uvs[i][0]<=u0+.25f+1e-5f && flat.uvs[i][1]>=v0-1e-5f && flat.uvs[i][1]<=v0+.5f+1e-5f,"its UVs stay in its own cell");
+                const Point gap=Add(flat.points[i],{-10,-20-kDECAL_OFFSET,-30});Check(Near(std::sqrt(Dot(gap,gap)),.6f*1.41421356f),"its half side is the mark's radius");
+            }
+            Check(std::fabs(flat.uvs[0][0]-flat.uvs[1][0])>.2f && std::fabs(flat.uvs[1][1]-flat.uvs[2][1])>.4f,"it shows the whole cell");
+        }
+        // A wide one follows the ground: 4 x 4 quads, each corner at its lift.
+        signed char lift[kDECAL_GRID*kDECAL_GRID]={};
+        const auto slope=[](float x,float,float& y){y=20+.1f*(x-10);return true;};
+        Check(DecalLifts({10,20,30},{0,1,0},2,5,slope,lift),"the ground under a wide decal is measured");
+        Geometry grid;Decal(grid,{10,20,30},{0,1,0},2,tone,5,kSCORCH_MARK,lift);
+        Check(grid.points.size()==64,"a wide decal is 4 x 4 quads");
+        for(const Point& p:grid.points)Check(std::fabs(p.y-(20+.1f*(p.x-10))-(kDECAL_OFFSET+.006f*2))<kLIFT_STEP,"each corner sits on the sloped ground");
+        const auto cliff=[](float x,float,float& y){y=x>10?60.f:20.f;return true;};
+        Check(DecalLifts({10,20,30},{0,1,0},2,5,cliff,lift),"a wall under a decal is measured");
+        for(signed char l:lift)Check(static_cast<float>(l)*kLIFT_STEP<=.5f*2+.5f+kLIFT_STEP,"a decal does not climb a wall: lift at most half its radius plus 0.5 m");
+        const auto none=[](float,float,float&){return false;};
+        Check(DecalLifts({10,20,30},{0,1,0},2,5,none,lift),"no ground found keeps the plane");
+        for(signed char l:lift)Check(l==0,"its lifts are 0");
+        Check(Lift(nan)==0 && Lift(100)==127 && Lift(-100)==-127 && Lift(.05f)==3,"lifts are 2 cm steps, clamped");
+        // Colours: multiply with premultiplied white; blood keeps a red tone.
+        float c[4];DecalColour(kSCORCH_MARK,1,c);Check(c[0]==0 && c[1]==0 && c[2]==0 && Near(c[3],.9f),"a scorch darkens to black, 90 %");
+        DecalColour(kSTOMP_MARK,.5f,c);Check(Near(c[3],.5f),"a mortar's crack at full strength");
+        DecalColour(kBLOOD_MARK,1,c);Check(c[0]>c[1]*10 && c[0]>c[2]*10 && Near(c[3],.9f) && Near(c[0],.45f*.9f),"blood is dark red");
+        DecalColour(kBLOOD_MARK,nan,c);Check(c[3]==0,"a broken fade draws nothing");
+        Check(FromValues({}).scorch && FromValues({}).blood && Near(FromValues({}).scorchSize,1),"scorch and blood on by default, 100 %");
+        Check(!FromValues({{"holes.scorch",0.f}}).scorch && !FromValues({{"holes.blood",0.f}}).blood && Near(FromValues({{"holes.scorchsize",250.f}}).scorchSize,2.5f) &&
+            Near(FromValues({{"holes.scorchsize",9000.f}}).scorchSize,4) && Near(FromValues({{"holes.scorchsize",1.f}}).scorchSize,.25f) && Near(FromValues({{"holes.scorchsize",nan}}).scorchSize,1),
+            "holes.scorch, holes.blood switch; holes.scorchsize 25..400 %");
+        Mark mark;Check(!mark.decal && !mark.grid,"a new mark is a hole");
+    }
+    // T-842: every decal has its own settings for each weapon category; what
+    // the player never set follows the shared Bulletholes lines.
+    {
+        namespace d=vrv::decals;namespace h=vrv::hitmarker;
+        const auto base=FromValues({});
+        const Blast gun{0,0,false,h::Gun},gunMortar{0,0,true,h::Gun},rocket{0,0,false,h::Rocket},mortar{0,0,true,h::Mortar},none{};
+        Check(!ProfileOf(base,GroundProfile(gun)).on && !ProfileOf(base,GroundProfile(gunMortar)).on,"a gun's scorch and crack are off by default");
+        Check(ProfileOf(base,GroundProfile(rocket)).on && ProfileOf(base,GroundProfile(mortar)).on && ProfileOf(base,HoleProfile(gun,false)).on &&
+            ProfileOf(base,HoleProfile(gun,true)).on && ProfileOf(base,BloodProfile()).on,"every other decal is on by default");
+        Check(GroundProfile(mortar)==d::Index(h::Mortar,d::Crack) && GroundProfile(rocket)==d::Index(h::Rocket,d::Scorch) &&
+            HoleProfile(rocket,true)==d::Index(h::Rocket,d::Metal) && HoleProfile(none,false)==d::Index(h::UnknownWeapon,d::Hole),
+            "a blast picks its category's profile; a blast with no weapon is Other");
+        Check(d::Index(h::Gun,d::Blood)==BloodProfile() && d::Index(h::Rocket,d::Blood)==BloodProfile(),"blood has one profile");
+        Check(PlainOf(HoleProfile(rocket,true))==HoleProfile(rocket,false) && PlainOf(GroundProfile(rocket))==GroundProfile(rocket),
+            "a metal mark drawn plain takes its category's plain profile");
+        Check(Near(ProfileOf(base,HoleProfile(gun,false)).size,1) && Near(ProfileOf(base,HoleProfile(gun,false)).alpha,.8f) &&
+            ProfileOf(base,HoleProfile(gun,false)).life==600 && ProfileOf(base,HoleProfile(gun,false)).blend==-1,"defaults are the shared lines' defaults");
+        const auto shared=FromValues({{"holes.size",200.f},{"holes.scorchsize",50.f},{"holes.alpha",40.f},{"holes.life",30.f},{"holes.range",900.f}});
+        Check(Near(ProfileOf(shared,HoleProfile(rocket,true)).size,2) && Near(ProfileOf(shared,GroundProfile(rocket)).size,.5f) &&
+            Near(ProfileOf(shared,GroundProfile(rocket)).alpha,.4f) && ProfileOf(shared,BloodProfile()).life==30 && Near(ProfileOf(shared,BloodProfile()).size,1),
+            "unset profiles follow the shared lines; blood keeps its own 100 %");
+        const auto own=FromValues({{"decal.gun.scorch.on",1.f},{"decal.rock.hole.size",300.f},{"decal.rock.metal.blend",3.f},{"decal.mort.crack.alpha",10.f},
+            {"decal.cann.hole.life",3600.f},{"decal.shie.hole.range",2000.f},{"decal.other.blood.tint",0.f},{"decal.gun.hole.size",9000.f},{"decal.gun.hole.alpha",std::numeric_limits<float>::quiet_NaN()}});
+        Check(ProfileOf(own,GroundProfile(gun)).on && Near(ProfileOf(own,HoleProfile(rocket,false)).size,3) && Near(ProfileOf(own,HoleProfile(gun,false)).size,1) &&
+            Near(ProfileOf(own,HoleProfile(rocket,true)).size,1),"a category's own value is its own; a value out of range falls back");
+        Check(ProfileOf(own,HoleProfile(rocket,true)).blend==3 && ProfileBlend(ProfileOf(own,HoleProfile(rocket,true)),1)==3 &&
+            ProfileBlend(ProfileOf(own,HoleProfile(gun,true)),1)==1,"a profile's blend, or the shared blend at Base");
+        Check(Near(ProfileOf(own,GroundProfile(mortar)).alpha,.1f) && Near(ProfileOf(own,HoleProfile(gun,false)).alpha,.8f) && ProfileOf(own,BloodProfile()).tint==0,
+            "opacity and tint per profile");
+        Check(own.decalLife==3600 && own.decalRange==2000 && base.decalLife==600 && base.decalRange==600,"marks are kept and walked as far as the longest profile");
+        Check(ProfileOf(own,255).on==ProfileOf(own,d::Profiles-1).on,"a stored index past the table is clamped");
+    }
+    // T-828: a neutral prop never has the player's sight bit, yet it is drawn
+    // and must carry holes; a team's craft only when the player sees it.
+    Check(CarriesHoles(0,false) && CarriesHoles(0,true),"a neutral rock, crate or plant carries holes without the sight bit");
+    Check(CarriesHoles(2,true) && !CarriesHoles(2,false) && !CarriesHoles(1,false),"a team's object carries holes only while the player sees it");
+    // T-830: holes go once a hurt hull is whole again, whatever repaired it.
+    {
+        HoleHolder full;Hold(full,7,1000,1000);
+        Check(!Healed(full,1000,1000),"a full hull hit before its damage lands keeps the hole");
+        Check(!Healed(full,640,1000) && full.hurt && Healed(full,1000,1000),"the hull drops, then a repair to the maximum clears the holes");
+        HoleHolder hurt;Hold(hurt,7,500,1000);
+        Check(hurt.hurt && Healed(hurt,1000,1000),"a hull already hurt when hit is cleared at its first whole check");
+        Check(!Healed(hurt,999,1000),"one point short of the maximum keeps the holes");
+        HoleHolder rock;Hold(rock,9,0,0);
+        Check(!Healed(rock,0,0) && !rock.hurt,"an object without a hull keeps its holes until they expire");
+        Hold(hurt,8,1000,1000);
+        Check(!hurt.hurt && !Healed(hurt,1000,1000),"a new object behind a reused id starts unhurt");
+        Hold(full,7,900,1000);Hold(full,7,1000,1000);
+        Check(full.hurt,"a later full-hull hole keeps the hurt state of the same object");
+        // T-843: holes of the folded shape go when it unfolds, and back.
+        HoleHolder turret;Hold(turret,11,1000,1000,false);
+        Check(!Refolded(turret,false) && Refolded(turret,true),"a folded turret's holes go once it deploys");
+        Hold(turret,9,800,1000,false);Hold(turret,11,1000,1000,true);
+        Check(turret.open && !turret.hurt && !Refolded(turret,true) && Refolded(turret,false),
+            "a hit on the deployed turret starts a new holder; folding again drops its holes");
+        Hold(turret,11,800,1000,true);Hold(turret,11,1000,1000,true);
+        Check(turret.hurt,"the deployed turret keeps its hurt state between its holes");
+        // T-852: a skin's holes follow its bones: morph or deploy keeps them.
+        HoleHolder scion;Hold(scion,12,700,1000,false,true);
+        Check(scion.skin && !Refolded(scion,true) && !Refolded(scion,false),"a skin's holes stay through a morph either way");
+        Hold(scion,12,1000,1000,true,true);
+        Check(scion.open && scion.hurt && Healed(scion,1000,1000),"a hole on the morphed skin keeps the hurt state, a repair still clears");
+        Hold(scion,12,1000,1000,false,false);
+        Check(!scion.skin && !scion.hurt && Refolded(scion,true),"the same id without a skin (no bone pose) is a pose holder again");
+    }
     const auto defaults=FromValues({});
     Check(!defaults.numbers && defaults.holes && defaults.chips,"numbers default off; requested marks and chips on");
     Check(defaults.holeLife==600 && defaults.holeFade==600 && defaults.holeLimit==262144 && defaults.holeDraw==4096,"ten-minute fade, huge storage, bounded drawing");
     Check(defaults.chipLife==4 && defaults.chipLimit==8192 && defaults.chipSize==1.5f,"bouncing chips remain visible longer with a larger per-class budget");
+    Check(FromValues({{"chips.life",140.f}}).chipLife==6,"fragments live 6 s at most: 14 s halved the fight's lowest FPS (T-839)");
     const float nan=std::numeric_limits<float>::quiet_NaN();
     const auto bad=FromValues({{"holes.life",nan},{"holes.limit",1e20f},{"holes.draw",-1.f},{"numbers.limit",1e20f},{"numbers.r",nan}});
     Check(bad.holeLife==600 && bad.holeLimit==1048576 && bad.holeDraw==64 && bad.numberLimit==256 && bad.damageColor[0]==1,"malformed settings have finite bounds");
     Check(Near(Fade(0,600,600),1) && Near(Fade(300,600,600),.5f) && Fade(600,600,600)==0,"real elapsed time drives the full ten-minute fade");
     Check(Fade(-1,600,600)==0 && Fade(nan,600,600)==0 && Fade(599,600,0)==1 && Near(Fade(590,600,20),.5f),"fade handles reset, invalid clocks, hold and tail fade");
+    {
+        Marks sparse;Mark hit;hit.point={.1f,0,.1f};hit.born=0;hit.seed=17;
+        for(int n=0;n<5000;++n){hit.born=.1*n;hit.seed=17+n;Check(sparse.PushSparse(hit,262144),"dense repeated hit keeps a visible scar");}
+        Check(sparse.Count()==1 && sparse.Allocated()==1,"five thousand repeats occupy one stable visible scar");
+        sparse.Nearby({},20,[&](int,const Mark& m){Check(m.seed==17 && m.point.x==.1f && std::fabs(m.born-499.9)<1e-8,"repeat refreshes lifetime while keeping the original geometry/seed");return true;});
+        hit.normal={0,-1,0};hit.born=500;sparse.PushSparse(hit,262144);
+        Check(sparse.Count()==2,"opposite surfaces never collapse together");
+        sparse.Expire(1050,600);Check(sparse.Count()==2,"refreshed scars survive the old marks' expiry");
+        sparse.Expire(1101,600);Check(!sparse.Count(),"all refreshed sparse scars eventually expire and clear their density keys");
+        hit.normal={0,1,0};hit.parent=123;hit.parentHandle=0x20007b;hit.born=1200;
+        sparse.PushSparse(hit,16);Check(sparse.DropParent(123)==1,"deleting a hull clears its sparse index too");
+        Check(sparse.PushSparse(hit,16) && sparse.Count()==1,"a new lifetime on the same handle has no stale density slot");
+        sparse.Clear();hit.parent=hit.parentHandle=0;
+        for(int n=0;n<20000;++n){hit.point.x=2.f*n;hit.born=1201+n;sparse.PushSparse(hit,262144);}
+        Check(sparse.Count()==16384,"battle-scar storage remains bounded independently of a million-mark setting");
+        Check(!sparse.PushSparse(hit,0),"invalid sparse capacity is refused even for an existing cell");
+        CaptureBudget gate;int accepted=0;
+        for(int n=0;n<10000;++n)accepted+=gate.Accept({.1f,0,.1f},0,.1);
+        Check(accepted==2 && gate.repeated==9998,"dense bursts stop before repeated tracing and skinning");
+        Check(gate.Accept({.1f,0,.1f},0,.25) && gate.Accept({.1f,0,.1f},1,.25),"the next window and another weapon profile retain new battle samples");
+        gate.Clear();accepted=0;
+        for(int n=0;n<1000;++n)accepted+=gate.Accept({3.f*n,0,0},0,1);
+        Check(accepted==128 && gate.limited==872,"large distinct bursts have a fixed cosmetic capture budget");
+        Check(gate.Accept({5000,0,0},0,1.25),"burst work resumes in the next quarter-second");
+        Check(!gate.Accept({nan,0,0},0,1.25) && !gate.Accept({},0,nan),"malformed positions and times cannot enter the rate-limit index");
+        Check(VisibilityFade(10000,100,1,600)==0 && VisibilityFade(10000,300,1,600)==1,"one-pixel marks are absent and three-pixel marks have full opacity");
+        float previous=0;
+        for(int n=0;n<=100;++n){const float a=VisibilityFade(10000,100+2.f*n,1,600);Check(a>=previous && a<=1,"screen-size fade is continuous and monotone");previous=a;}
+        Check(VisibilityFade(600.f*600,10000,1,600)==0 && VisibilityFade(450.f*450,10000,1,600)==1,"the configured range fades across its final quarter");
+    }
     Marks marks;
     for(int n=0;n<300000;++n){Mark m;m.point={static_cast<float>(n%1000),0,static_cast<float>(n/1000)};m.born=n*.001;m.seed=static_cast<unsigned>(n);Check(marks.Push(m,262144),"dense battle impact accepted");}
     Check(marks.Count()==262144 && marks.Allocated()==262144,"hundreds of thousands of holes reuse slots, not simulation entities");
@@ -102,6 +470,24 @@ int main(){
     numbers.Turn(0,settings,[](int,long&){return false;});Check(numbers.Visible().empty(),"rewound save/load clock removes future sprites");
     std::map<std::string,float> values;Palette(values,2);Check(values["numbers.r"]==110 && values["numbers.hr"]==90,"colour presets edit damage and healing separately");
     const auto own=values;Palette(values,4);Check(values==own,"custom palette preserves manually edited RGB");
+    {
+        Settings stack;stack.numbers=true;stack.stack=true;Numbers total;
+        total.Observe(7,100,100,10,{1,2,3},true,1,stack);total.Resolve(7,90,1,stack);
+        total.Observe(7,90,100,20,{4,5,6},true,2,stack);total.Resolve(7,70,2,stack);
+        Check(total.Visible().size()==1 && total.Visible()[0].amount==30 && total.Visible()[0].born==2 && total.Visible()[0].point.x==4,"stack same victim actual damage, refresh lifetime and latest birth position");
+        total.Observe(8,100,100,5,{},true,2,stack);total.Resolve(8,95,2,stack);
+        total.Observe(7,70,100,-10,{},true,2,stack);total.Resolve(7,80,2,stack);
+        Check(total.Visible().size()==3 && total.Visible()[1].amount==5 && total.Visible()[2].healing,"different victims and healing never share a damage total");
+        total.Turn(3.4,stack,[](int,long&){return false;});Check(total.Visible().size()==3,"refreshed total stays visible until its last hit ages out");
+        total.Observe(7,80,100,5,{},true,4,stack);total.Resolve(7,75,4,stack);
+        Check(total.Visible().back().amount==5,"expired totals never absorb a later burst before Turn prunes them");
+        total.Forget(7);total.Observe(7,100,100,5,{},true,4.1,stack);total.Resolve(7,95,4.1,stack);
+        Check(total.Visible().back().amount==5,"reused victim handle never inherits a removed unit's total");
+        stack.stack=false;const auto count=total.Visible().size();
+        total.Observe(7,95,100,5,{},true,4.2,stack);total.Resolve(7,90,4.2,stack);
+        Check(total.Visible().size()==count+1,"stack off keeps individual hit numbers");
+        Check(FromValues({{"numbers.stack",1.f}}).stack && !FromValues({}).stack,"stack switch maps from saved settings and defaults off");
+    }
     {
         // A medic's repair is a steady +2 hull per turn with no PreDamage event.
         Settings on;on.numbers=true;Numbers mend;const auto none=[](int,long&){return false;};

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <string>
 #include "ProfilePath.h"
+#include "ShellPages.h"
 
 // A new player's profile starts with the settings the package was built with.
 // tools/Import-CurrentAsDefaults.ps1 writes vrv_defaults.list and the files it
@@ -79,6 +80,9 @@ inline bool Apply()
         if(bar == std::string::npos) { all = false; continue; }
         const std::string source = line.substr(0, bar), target = line.substr(bar + 1);
         if(source.empty() || !SafeTarget(target)) { all = false; continue; }
+        // The game would run these as its own shell pages, from addon, in
+        // every config: VRV writes its Options page itself (T-848).
+        if(vrv::shellpages::GamePageInAddon(target)) continue;
         const std::filesystem::path destination = profile / std::filesystem::path(target);
         if(!fresh && std::filesystem::exists(destination, error)) continue;
         std::string bytes;

@@ -151,9 +151,12 @@ static void Synthetic(Image& image){
 static void Copies(Image& image){
     const std::string original(reinterpret_cast<const char*>(image.Body()),GridBytes);
     std::vector<unsigned char> output(PageBytes);
-    for(int density:{Sparse,Dense}){
+    const int stops[]={Sparsest,Sparse,Dense,Densest};
+    for(int density : stops){
         Check(BuildCopy(output.data(),output.size(),image.Body(),Address(image.bytes),density,32,1.0f/32),"build native grid operand copy");
-        const unsigned char stride=density==Sparse?32:8,shift=density==Sparse?5:3;
+        // The stops and their cells: 25 % steps 64 cells, 50 % 32, 200 % 8, 400 % 4.
+        const unsigned char shift=density==Sparsest?6:density==Sparse?5:density==Dense?3:2;
+        const unsigned char stride=static_cast<unsigned char>(1U<<shift);
         Check(output[0x315]==shift&&output[0x3d3]==shift&&output[0x4d5]==stride&&output[0x500]==stride,"both terrain sample axes use the same chosen cell stride");
         float values[3]={};std::memcpy(values,output.data()+ConstantsOffset,sizeof(values));
         Check(values[0]*values[1]==1&&values[1]==stride*2.0f&&values[2]==stride,"allocation, world clipping and vertex spacing preserve two-metre terrain cells");
@@ -214,7 +217,7 @@ static void Native(const char* path){
     std::puts("PASS: captured native public185 grid identity, ASLR, copies and lifecycle (no gameplay claim)");
 }
 int main(int argc,char** argv){
-    Check(Normalize(-1)==Standard&&Normalize(3)==Standard,"invalid settings fall back to Standard");
+    Check(Normalize(0)==Standard&&Normalize(-1)==Standard&&Normalize(3)==25&&Normalize(401)==400,"a missing density falls back to Standard, a percent past the ends to its stop");
     Check(Airborne(64,60)&&!Airborne(63.9f,60)&&!Airborne(60,60)&&!Airborne(50,60)&&!Airborne(std::numeric_limits<float>::quiet_NaN(),60)&&!Airborne(60,std::numeric_limits<float>::infinity()),"airborne needs four metres of clear air and finite heights");
     Check(LineFoot(100,70,128)==70&&LineFoot(100,20,128)==100-128*kLineReach&&LineFoot(100,20,0)==20&&LineFoot(100,20,std::numeric_limits<float>::quiet_NaN())==20,"the foot is the ground or the disc's rim");
     AirLine();

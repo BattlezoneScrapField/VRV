@@ -182,6 +182,7 @@
 1|cvwraith_vsr|VSR_Cerberi_Wraith
 1|evartl_vsr|VSR_Hadean_Atlas
 1|evartl2_vsr|VSR_Hadean_Atlas MS
+1|evrv_cam_pod|VSR_Hadean_Camera Pod (empty)
 1|evscav_vsr|VSR_Hadean_Collector
 1|evcons_12xvsr|VSR_Hadean_Creator (evcons_12x)
 1|evcons_vsr|VSR_Hadean_Creator (evcons)
@@ -215,6 +216,7 @@
 1|ivatank_vsr|VSR_ISDF_Assault Tank
 1|ivbomb_vsr|VSR_ISDF_Bomber (ivbomb)
 1|ivbomb_xvsr|VSR_ISDF_Bomber (ivbomb_x)
+1|ivrv_cam_pod|VSR_ISDF_Camera Pod (empty)
 1|ivcons_12svsr|VSR_ISDF_Constructor (ivcons_12s)
 1|ivcons_12xvsr|VSR_ISDF_Constructor (ivcons_12x)
 1|ivcons_vsr|VSR_ISDF_Constructor (ivcons)
@@ -250,6 +252,7 @@
 1|fvcons_12svsr|VSR_Scion_Builder (fvcons_12s)
 1|fvcons_12xvsr|VSR_Scion_Builder (fvcons_12x)
 1|fvcons_vsr|VSR_Scion_Builder (fvcons)
+1|fvrv_cam_pod|VSR_Scion_Camera Pod (empty)
 1|fvmine_vsr|VSR_Scion_Distributor
 1|fvscoutm_vsr|VSR_Scion_Empty Scout
 1|fvturr_12xvsr|VSR_Scion_Guardian (fvturr_12x)

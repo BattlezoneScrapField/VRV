@@ -67,6 +67,8 @@ DWORD g_LastKey = 0;
 const void *g_Focus = nullptr; // compared with fresh nodes only, never read through
 int g_Row = 0;                 // a check list's row
 bool g_Held[256] = {};         // keys used here: their release is ours too
+bool g_CameraHeld[256] = {};  // camera presses keep their release across view changes
+bool g_NativeHeld[256] = {};  // a pre-camera press must still release native input
 bool g_EnterChar = false;      // the character Enter makes after its press
 int g_MouseX = -1, g_MouseY = -1;
 const void *g_LoggedWindow = nullptr;
@@ -494,6 +496,29 @@ void PageKey(int at, int key)
 
 bool Modifier() { return (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000); }
 
+bool FreeCameraKeys()
+{
+	const int world = Field<int>(g_Image, kRVA_CURRENT_WORLD);
+	return world >= 0 && world < 3 && Field<int>(g_Image, kRVA_VIEW_MODES + world * 4) == 10 &&
+		Field<int>(g_Image, kRVA_CURSOR_COUNT) <= 0 && !ControlAt(kRVA_MODAL) &&
+		!ControlAt(kRVA_CAPTURE) && !ControlAt(kRVA_KEY_FOCUS);
+}
+
+bool CameraKeyDown(int key)
+{
+	if(!FreeCameraKeys()) { g_CameraHeld[key] = false; g_NativeHeld[key] = true; return false; }
+	// Keep Escape, console, view selection, and the two explicit settings entrances.
+	// Camera movement/director controls read physical keys, before native Bind().
+	const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+	const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+	const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+	if(key == 0x01 || key == 0x29 ||
+		(shift && !ctrl && !alt && (key == 0x3b || key == 0x3c || key == 0x3d || key == 0x43 || key == 0x44 || key == 0x58)) ||
+		(ctrl && !shift && !alt && (key == 0x34 || key == 0x35))) { g_NativeHeld[key] = true; return false; }
+	if(!g_NativeHeld[key]) g_CameraHeld[key] = true;
+	return true;
+}
+
 bool KeyDown(const Event &event)
 {
 	const int key = event.code & 0xff;
@@ -554,11 +579,13 @@ bool Swallow(const Event &event)
 	{
 		// T-758: the hardcoded Alt+X exit is removed (SRC-643); the game's own
 		// mission.exit bind applies. No local quit shortcut remains.
-		return KeyDown(event);
+		return CameraKeyDown(event.code & 0xff) || KeyDown(event);
 	}
 	case kKEY_UP:
 	{
 		const int key = event.code & 0xff;
+		g_NativeHeld[key] = false;
+		if(g_CameraHeld[key]) { g_CameraHeld[key] = false; return true; }
 		if(!g_Held[key]) return false;
 		g_Held[key] = false;
 		return true;

@@ -1,4 +1,5 @@
 #include "CpuDirector.h"
+#include "AiScriptPause.h"
 #include "MapUtils.h"
 #include "SkirmishLayout.h"
 #include "VrvLog.h"
@@ -62,7 +63,26 @@ static bool IsCommBunkerClass(const char *ObjClass)
 // APC controller's own (the radio keeps those off the air).
 static bool ApcOwnsOrder(const void *Owner, Handle h, int Cmd, Handle Who)
 {
-	return static_cast<const AiDispatch *>(Owner)->OwnsApcOrder(h, Cmd, Who);
+	return static_cast<const CpuDirector *>(Owner)->OwnsAutonomousOrder(h, Cmd, Who);
+}
+
+bool CpuDirector::OwnsAutonomousOrder(Handle h, int Cmd, Handle Who) const
+{
+	return m_Ai.OwnsApcOrder(h, Cmd, Who) || m_Mines.OwnsOrder(h, Cmd);
+}
+
+// T-335: the idle mine planner takes only craft no one else runs.
+static bool MinesBusy(const void *Owner, Handle h)
+{
+	return static_cast<const CpuDirector *>(Owner)->MineCraftBusy(h);
+}
+
+bool CpuDirector::MineCraftBusy(Handle h) const
+{
+	if(m_Tactics.Owns(h) || (!m_Ai.IsUnassigned(h) && !m_Ai.IsMinelayer(h)))
+		return true;
+	// Exclude the external owner callback: it includes this mine planner.
+	return m_Orders.HasDefendJob(h) || m_Orders.IsAutonomousOrder(h, CMD_NONE, 0, false);
 }
 
 // AiDispatch leaves the units of CpuTactics' operations alone, and
@@ -108,7 +128,7 @@ bool CpuDirector::DefendTurret(Handle h, bool Start)
 	// The rest stand on Defend posts. The depth follows the game: further
 	// out the stronger the brain and the better the team does, close in
 	// when it is behind or its base is attacked.
-	static const int kDeepness[CpuTactics::NUM_BRAINS] = { 40, 60, 75 };
+	static const int kDeepness[CpuTactics::NUM_BRAINS] = { 40, 70, 90 };
 	int posture = 0;
 	bool threatened = false;
 	m_Tactics.Look(GetTeamNum(h), posture, threatened);
@@ -130,7 +150,8 @@ bool CpuDirector::DefendTurret(Handle h, bool Start)
 CpuDirector::CpuDirector(void)
 {
 	Init();
-	m_Orders.SetOrderOwner(ApcOwnsOrder, &m_Ai);
+	m_Orders.SetOrderOwner(ApcOwnsOrder, this);
+	m_Mines.SetBusy(MinesBusy, this);
 	m_Orders.SetAirRaidHandler([](void* owner,int team,const std::vector<Handle>& units) {
 		return static_cast<AiDispatch*>(owner)->RequestAirRaid(team,units);
 	},&m_Ai);
@@ -158,6 +179,8 @@ void CpuDirector::Init(void)
 	m_LoadTail = false;
 	m_ApcLoaded = false;
 	m_TacticsLoaded = false;
+	m_MinesLoaded = false;
+	m_Mines.Init();
 	m_Aces.Init();
 	m_Tactics.Init();
 }
@@ -241,6 +264,8 @@ void CpuDirector::CopyCommonSettings(const Settings &s)
 	m_NumHumans = (s.NumHumans > 0) ? s.NumHumans : 1;
 	m_Ai.SetNumHumans(m_NumHumans);
 	m_Ai.SetCommanderOption(s.AiCommander);
+	m_Ai.SetEnhanceWeaponsOption(s.EnhanceAIWeapons);
+	VrvLog("Enhance AI weapons: %s (the player's switch before the game; an AIP can still ask for it)", s.EnhanceAIWeapons ? "on" : "off");
 	m_Aces.SetSettings(HoverAces::ENEMY, s.Hover);
 	m_Aces.SetSettings(HoverAces::ALLY, s.HoverAlly);
 	m_FirstAIPSwitch = (s.FirstAIPSwitch == 0) ? DEFAULT_FIRST_AIP_SWITCH : s.FirstAIPSwitch;
@@ -1074,6 +1099,9 @@ static int WeaponCapOf(void *Ai, Handle h) { return static_cast<const AiDispatch
 
 bool CpuDirector::Execute(int TPS)
 {
+	// Hold the AI's logical tick; the player's Jet, controls and automation
+	// still run while the simulation and existing native orders continue.
+	if(vrv::aiscript::Hold(IsNetworkOn(),[&]{m_Orders.Execute(TPS);}))return false;
 	const int timingWorld=vrv::motion::trace.Enabled()?GetCurWorld():-1;
 	vrv::motion::Scope timing(vrv::motion::Phase::Director,timingWorld,m_TurnCounter);
 	++m_TurnCounter;
@@ -1117,6 +1145,9 @@ bool CpuDirector::Execute(int TPS)
 	if(TPS>0 && m_TurnCounter%TPS==(2%TPS) && (!IsNetworkOn() || GetCurWorld()==0))
 		vrv::weaponchoice::Update(&WeaponCapOf, &m_Ai);
 	if(!IsNetworkOn() || GetCurWorld()==0) vrv::weaponchoice::GateMines(&WeaponCapOf,&m_Ai);
+	// Idle craft with combat mines lay a few where the enemy drives (T-335).
+	if(!IsNetworkOn() || GetCurWorld()==0)
+		m_Mines.Execute(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);
 	// And the mortars of craft whose target stands, lobbed by the DLL.
 	if(!IsNetworkOn() || GetCurWorld()==0)
 		vrv::weaponchoice::Lob(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);
@@ -1321,6 +1352,8 @@ bool CpuDirector::SaveTail(bool missionSave)
 	if(!missionSave)
 	{
 		ret = ret && m_Ai.SaveApcs();
+		// The block's "TG" tag says the idle mine planner follows it.
+		ret = ret && m_Mines.Save();
 		ret = ret && m_Tactics.Save();
 	}
 	return ret;
@@ -1330,6 +1363,8 @@ bool CpuDirector::LoadTail(bool missionSave)
 {
 	m_ApcLoaded = false;
 	m_TacticsLoaded = false;
+	m_MinesLoaded = false;
+	m_Mines.Init();
 	if(!missionSave && !m_LoadTail)
 	{
 		// A VRV 0.0.1 save ends here: clear the tail state, read nothing.
@@ -1343,6 +1378,10 @@ bool CpuDirector::LoadTail(bool missionSave)
 	m_ApcLoaded = ret && !missionSave && m_Orders.ApcTailFollows();
 	if(m_ApcLoaded)
 		ret = m_ApcLoaded = m_Ai.LoadApcs();
+	// "TG": the idle mines (T-335) come before the tactics. Older blocks:
+	// the planner starts with no traffic seen.
+	if(ret && m_ApcLoaded && m_Ai.MinesFollow())
+		ret = m_MinesLoaded = m_Mines.Load();
 	m_TacticsLoaded = ret && m_ApcLoaded && m_Ai.TacticsFollow();
 	// The tactics block is the last thing in the save. The first layout
 	// (CTC1, development builds before 0.3.11) is read and dropped and costs
@@ -1379,6 +1418,8 @@ bool CpuDirector::PostLoadTail(bool missionSave)
 	ret = m_Orders.PostLoadTail(missionSave) && ret;
 	if(m_ApcLoaded)
 		m_Ai.PostLoadApcs();
+	if(m_MinesLoaded)
+		m_Mines.PostLoad();
 	if(m_TacticsLoaded)
 		m_Tactics.PostLoad();
 	return ret;

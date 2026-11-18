@@ -34,7 +34,8 @@ static bool GetODFStringInherited(const char*,const char*,const char* key,char* 
     if(!strcmp(key,"collisionRadius")) {++collisionReads;return false;}
     return false;
 }
-static bool IsBuilding(Handle) {return false;}
+static bool fixtureBuilding=false; // every neighbouring hull (handles 3 and up)
+static bool IsBuilding(Handle h) {return h>=3 && fixtureBuilding;}
 static bool IsCraftOrPerson(Handle) {return true;}
 static int GetCurrentCommand(Handle) {return fixtureCommand;}
 static void GetPosition(Handle,Matrix& out) {out=fixturePose;}
@@ -43,8 +44,10 @@ static Vector GetVelocity(Handle h) {return h==1?fixtureSpeed:Vector();}
 static Vector GetOmega(Handle) {return fixtureOmega;}
 static void SetOmega(Handle,Vector v) {fixtureOmega=v;++omegaWrites;}
 static int GetTeamNum(Handle h) {return h==1?1:2;}
-static Handle GetTarget(Handle) {return 2;}
-static Handle GetCurrentWho(Handle) {return 0;}
+// The craft's own engine target and its order's target (T-824).
+static Handle fixtureEngineTarget=2,fixtureWho=0;
+static Handle GetTarget(Handle) {return fixtureEngineTarget;}
+static Handle GetCurrentWho(Handle) {return fixtureWho;}
 static Handle GetNearestEnemy(Handle,bool,bool,float) {return fixtureNearest;}
 static bool IsAround(Handle h) {return h!=0;}
 static bool IsAlive2(Handle h) {return h!=0;}
@@ -89,6 +92,22 @@ int main() {
     Check(aijet::Choose(s,rules,flat).launch,"Jet exposes a checked firing line above a friendly blocker");
     s.obstacles={{{12,15,0},18}};
     Check(!aijet::Choose(s,rules,flat).launch,"an overhead roof rejects a firing-line jump");
+    // T-863: scouts sharing one target screen each other. A hop that sees the
+    // target only from mid-air lands back behind the same hull: no launch.
+    s.obstacles={{{5,3,0},7.5f}};
+    Check(!aijet::FireClear(s.position,s.goal,s.obstacles,flat),"a wingman right ahead screens the firing line");
+    Check(!aijet::Choose(s,rules,flat).launch,"a hop that lands still screened never launches (the attack-hop-attack loop)");
+    // The side hop lands ~30 m off the line; a screen there ends it behind
+    // cover again (pre-T-863 code launched this one).
+    s.goal={30,3,0};s.obstacles={{{20,3,-3},4}};
+    Check(!aijet::FireClear(s.position,s.goal,s.obstacles,flat),"a structure beside the line screens the firing line");
+    Check(!aijet::Choose(s,rules,flat).launch,"a clear-shot hop must land with the firing line clear, not only see it in mid-air");
+    s.goal={70,3,0};
+#ifndef AIJET_PRE_T863
+    s.obstacles={{{5,3,0},7.5f,false}};
+    Check(aijet::FireClear(s.position,s.goal,s.obstacles,flat),"another craft in the line does not screen it");
+    Check(aijet::Choose(s,rules,flat).why==aijet::NoUse,"another craft in the firing line is no reason to hop");
+#endif
     s.obstacles.clear();s.velocity={10,0,0};
     auto strong=rules;strong.thrust=80;strong.burn=30;
     s.goal={0,100,0};s.velocity={0,0,0};
@@ -138,7 +157,15 @@ int main() {
     hover::jetProtected.insert(1);
     Check(!aijet::Control(1,100,state,rules,true,50000),"Hover Aces retain exclusive flight ownership");hover::jetProtected.clear();
     fixtureCommand=CMD_STOP;Check(!aijet::Control(1,100,state,rules,true,50000),"Hold/Stop never becomes an automatic attack run");fixtureCommand=CMD_ATTACK;
-    fixtureVisible=false;Check(!aijet::Control(1,100,state,rules,true,50000),"AI does not fly towards an unseen enemy");fixtureVisible=true;
+    // T-824: an Attack order's target the craft is not shooting at and its
+    // team does not see; then the same enemy as the craft's own engine target.
+    fixtureVisible=false;fixtureEngineTarget=0;fixtureWho=2;
+    const int blindBefore=aijet::auditTeamBlind[1];
+    Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditTeamBlind[1]==blindBefore+1,
+        "AI does not fly towards an unseen enemy it is not fighting, and the audit counts it blind under its team");
+    fixtureEngineTarget=2;fixtureWho=0;
+    Check(aijet::Control(1,100,state,rules,true,50000),"a craft whose own engine target is the enemy sees it even when its team's sight bit reads 0");
+    fixtureVisible=true;
     fixtureFriendly=true;Check(!aijet::Control(1,100,state,rules,true,50000),"an allied target cannot trigger a counterattack");fixtureFriendly=false;
     // Scion game 10.11.2026: plan targets 380-1200 m away, not one launch.
     targetPosition={600,35,0};
@@ -187,5 +214,16 @@ int main() {
     Check(coldReads==2 && collisionReads==coldReads,"native AI physics resolves missing obstacle radii once per hull type");
     changedObstacle=true;aijet::Control(1,100,state,rules,true,50000);
     Check(collisionReads==coldReads+1,"a changed obstacle hull resolves its own definition instead of reusing handle data");
+    // T-863 host: a structure at a ground target screens every line to it,
+    // and no hop can clear it (refused in flight planning); a craft there,
+    // still or moving, screens nothing, so no hop is even considered.
+    fixtureObjectCount=3;targetPosition={60,3,0};JetBoost::Reset(state);fixtureBuilding=true;
+    const int refusedBefore=aijet::auditCounts[aijet::Flight],unusedBefore=aijet::auditCounts[aijet::NoUse];
+    Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditCounts[aijet::Flight]==refusedBefore+1,
+        "a structure at the target asks for a clear-shot hop that cannot clear it: refused");
+    fixtureBuilding=false;
+    Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditCounts[aijet::NoUse]==unusedBefore+1 &&
+        aijet::auditCounts[aijet::Flight]==refusedBefore+1,"a craft at the target does not screen: no tactic, no hop");
+    fixtureObjectCount=1;targetPosition={60,35,0};
     std::printf("PASS: %d AI Jet trajectory, native host, snapshot and bridge recovery checks.\n",checks);
 }

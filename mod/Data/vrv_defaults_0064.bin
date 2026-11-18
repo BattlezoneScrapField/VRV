@@ -1,206 +1,41 @@
-// VRV writes this file: the presets of this profile (tools/New-MainMenu.ps1 pages).
-Cmd("vrv.mpi.default 1");
-Cmd("vrv.mpi.ownname ''");
-Cmd("vrv.mpi.password ''");
-Cmd("vrv.mpi.1.name 'Random'");
-Cmd("vrv.mpi.1.seed ''");
-Cmd("vrv.mpi.1.map 0");
-Cmd("vrv.mpi.1.players 0");
-Cmd("vrv.mpi.1.myrace 0");
-Cmd("vrv.mpi.1.cpurace 0");
-Cmd("vrv.mpi.1.difficulty 0");
-Cmd("vrv.mpi.1.bases 1");
-Cmd("vrv.mpi.1.force 0");
-Cmd("vrv.mpi.1.units 0");
-Cmd("vrv.mpi.1.aces 0");
-Cmd("vrv.mpi.1.sniper 0");
-Cmd("vrv.mpi.1.friendly 0");
-Cmd("vrv.mpi.1.session 0");
-Cmd("vrv.mpi.1.visible 1");
-Cmd("vrv.mpi.1.doublehp 10");
-Cmd("vrv.mpi.1.doubleammo 10");
-Cmd("vrv.mpi.1.concurrentextractor 0");
-Cmd("vrv.mpi.2.name 'Friends Night'");
-Cmd("vrv.mpi.2.seed ''");
-Cmd("vrv.mpi.2.map 1");
-Cmd("vrv.mpi.2.players 4");
-Cmd("vrv.mpi.2.myrace 0");
-Cmd("vrv.mpi.2.cpurace 0");
-Cmd("vrv.mpi.2.difficulty 2");
-Cmd("vrv.mpi.2.bases 1");
-Cmd("vrv.mpi.2.force 2");
-Cmd("vrv.mpi.2.units 2");
-Cmd("vrv.mpi.2.aces 0");
-Cmd("vrv.mpi.2.sniper 0");
-Cmd("vrv.mpi.2.friendly 1");
-Cmd("vrv.mpi.2.session 0");
-Cmd("vrv.mpi.2.visible 1");
-Cmd("vrv.mpi.2.doublehp 10");
-Cmd("vrv.mpi.2.doubleammo 10");
-Cmd("vrv.mpi.2.concurrentextractor 0");
-Cmd("vrv.mpi.3.name 'Big FFA'");
-Cmd("vrv.mpi.3.seed ''");
-Cmd("vrv.mpi.3.map 2");
-Cmd("vrv.mpi.3.players 5");
-Cmd("vrv.mpi.3.myrace 0");
-Cmd("vrv.mpi.3.cpurace 5");
-Cmd("vrv.mpi.3.difficulty 0");
-Cmd("vrv.mpi.3.bases 1");
-Cmd("vrv.mpi.3.force 0");
-Cmd("vrv.mpi.3.units 0");
-Cmd("vrv.mpi.3.aces 0");
-Cmd("vrv.mpi.3.sniper 0");
-Cmd("vrv.mpi.3.friendly 0");
-Cmd("vrv.mpi.3.session 0");
-Cmd("vrv.mpi.3.visible 1");
-Cmd("vrv.mpi.3.doublehp 10");
-Cmd("vrv.mpi.3.doubleammo 10");
-Cmd("vrv.mpi.3.concurrentextractor 0");
-Cmd("vrv.mpi.4.name 'Veterans Only'");
-Cmd("vrv.mpi.4.seed ''");
-Cmd("vrv.mpi.4.map 1");
-Cmd("vrv.mpi.4.players 0");
-Cmd("vrv.mpi.4.myrace 0");
-Cmd("vrv.mpi.4.cpurace 0");
-Cmd("vrv.mpi.4.difficulty 3");
-Cmd("vrv.mpi.4.bases 1");
-Cmd("vrv.mpi.4.force 0");
-Cmd("vrv.mpi.4.units 4");
-Cmd("vrv.mpi.4.aces 5");
-Cmd("vrv.mpi.4.sniper 0");
-Cmd("vrv.mpi.4.friendly 2");
-Cmd("vrv.mpi.4.session 0");
-Cmd("vrv.mpi.4.visible 1");
-Cmd("vrv.mpi.4.doublehp 10");
-Cmd("vrv.mpi.4.doubleammo 10");
-Cmd("vrv.mpi.4.concurrentextractor 0");
-Cmd("vrv.mpi.5.name 'Slot 5 (Random)'");
-Cmd("vrv.mpi.5.seed ''");
-Cmd("vrv.mpi.5.map 0");
-Cmd("vrv.mpi.5.players 0");
-Cmd("vrv.mpi.5.myrace 0");
-Cmd("vrv.mpi.5.cpurace 0");
-Cmd("vrv.mpi.5.difficulty 0");
-Cmd("vrv.mpi.5.bases 1");
-Cmd("vrv.mpi.5.force 0");
-Cmd("vrv.mpi.5.units 0");
-Cmd("vrv.mpi.5.aces 0");
-Cmd("vrv.mpi.5.sniper 0");
-Cmd("vrv.mpi.5.friendly 0");
-Cmd("vrv.mpi.5.session 0");
-Cmd("vrv.mpi.5.visible 1");
-Cmd("vrv.mpi.5.doublehp 10");
-Cmd("vrv.mpi.5.doubleammo 10");
-Cmd("vrv.mpi.5.concurrentextractor 0");
-Cmd("vrv.mpi.6.name 'Slot 6 (Random)'");
-Cmd("vrv.mpi.6.seed ''");
-Cmd("vrv.mpi.6.map 0");
-Cmd("vrv.mpi.6.players 0");
-Cmd("vrv.mpi.6.myrace 0");
-Cmd("vrv.mpi.6.cpurace 0");
-Cmd("vrv.mpi.6.difficulty 0");
-Cmd("vrv.mpi.6.bases 1");
-Cmd("vrv.mpi.6.force 0");
-Cmd("vrv.mpi.6.units 0");
-Cmd("vrv.mpi.6.aces 0");
-Cmd("vrv.mpi.6.sniper 0");
-Cmd("vrv.mpi.6.friendly 0");
-Cmd("vrv.mpi.6.session 0");
-Cmd("vrv.mpi.6.visible 1");
-Cmd("vrv.mpi.6.doublehp 10");
-Cmd("vrv.mpi.6.doubleammo 10");
-Cmd("vrv.mpi.6.concurrentextractor 0");
-Cmd("vrv.mpi.7.name 'Slot 7 (Random)'");
-Cmd("vrv.mpi.7.seed ''");
-Cmd("vrv.mpi.7.map 0");
-Cmd("vrv.mpi.7.players 0");
-Cmd("vrv.mpi.7.myrace 0");
-Cmd("vrv.mpi.7.cpurace 0");
-Cmd("vrv.mpi.7.difficulty 0");
-Cmd("vrv.mpi.7.bases 1");
-Cmd("vrv.mpi.7.force 0");
-Cmd("vrv.mpi.7.units 0");
-Cmd("vrv.mpi.7.aces 0");
-Cmd("vrv.mpi.7.sniper 0");
-Cmd("vrv.mpi.7.friendly 0");
-Cmd("vrv.mpi.7.session 0");
-Cmd("vrv.mpi.7.visible 1");
-Cmd("vrv.mpi.7.doublehp 10");
-Cmd("vrv.mpi.7.doubleammo 10");
-Cmd("vrv.mpi.7.concurrentextractor 0");
-Cmd("vrv.mpi.8.name 'Slot 8 (Random)'");
-Cmd("vrv.mpi.8.seed ''");
-Cmd("vrv.mpi.8.map 0");
-Cmd("vrv.mpi.8.players 0");
-Cmd("vrv.mpi.8.myrace 0");
-Cmd("vrv.mpi.8.cpurace 0");
-Cmd("vrv.mpi.8.difficulty 0");
-Cmd("vrv.mpi.8.bases 1");
-Cmd("vrv.mpi.8.force 0");
-Cmd("vrv.mpi.8.units 0");
-Cmd("vrv.mpi.8.aces 0");
-Cmd("vrv.mpi.8.sniper 0");
-Cmd("vrv.mpi.8.friendly 0");
-Cmd("vrv.mpi.8.session 0");
-Cmd("vrv.mpi.8.visible 1");
-Cmd("vrv.mpi.8.doublehp 10");
-Cmd("vrv.mpi.8.doubleammo 10");
-Cmd("vrv.mpi.8.concurrentextractor 0");
-Cmd("vrv.mpi.9.name 'Slot 9 (Random)'");
-Cmd("vrv.mpi.9.seed ''");
-Cmd("vrv.mpi.9.map 0");
-Cmd("vrv.mpi.9.players 0");
-Cmd("vrv.mpi.9.myrace 0");
-Cmd("vrv.mpi.9.cpurace 0");
-Cmd("vrv.mpi.9.difficulty 0");
-Cmd("vrv.mpi.9.bases 1");
-Cmd("vrv.mpi.9.force 0");
-Cmd("vrv.mpi.9.units 0");
-Cmd("vrv.mpi.9.aces 0");
-Cmd("vrv.mpi.9.sniper 0");
-Cmd("vrv.mpi.9.friendly 0");
-Cmd("vrv.mpi.9.session 0");
-Cmd("vrv.mpi.9.visible 1");
-Cmd("vrv.mpi.9.doublehp 10");
-Cmd("vrv.mpi.9.doubleammo 10");
-Cmd("vrv.mpi.9.concurrentextractor 0");
-Cmd("vrv.mpi.10.name 'Slot 10 (Random)'");
-Cmd("vrv.mpi.10.seed ''");
-Cmd("vrv.mpi.10.map 0");
-Cmd("vrv.mpi.10.players 0");
-Cmd("vrv.mpi.10.myrace 0");
-Cmd("vrv.mpi.10.cpurace 0");
-Cmd("vrv.mpi.10.difficulty 0");
-Cmd("vrv.mpi.10.bases 1");
-Cmd("vrv.mpi.10.force 0");
-Cmd("vrv.mpi.10.units 0");
-Cmd("vrv.mpi.10.aces 0");
-Cmd("vrv.mpi.10.sniper 0");
-Cmd("vrv.mpi.10.friendly 0");
-Cmd("vrv.mpi.10.session 0");
-Cmd("vrv.mpi.10.visible 1");
-Cmd("vrv.mpi.10.doublehp 10");
-Cmd("vrv.mpi.10.doubleammo 10");
-Cmd("vrv.mpi.10.concurrentextractor 0");
-Exec("vrv_mpi_view_1_session0.cfg");
-Exec("vrv_mpi_view_1_visible1.cfg");
-Exec("vrv_mpi_view_2_session0.cfg");
-Exec("vrv_mpi_view_2_visible1.cfg");
-Exec("vrv_mpi_view_3_session0.cfg");
-Exec("vrv_mpi_view_3_visible1.cfg");
-Exec("vrv_mpi_view_4_session0.cfg");
-Exec("vrv_mpi_view_4_visible1.cfg");
-Exec("vrv_mpi_view_5_session0.cfg");
-Exec("vrv_mpi_view_5_visible1.cfg");
-Exec("vrv_mpi_view_6_session0.cfg");
-Exec("vrv_mpi_view_6_visible1.cfg");
-Exec("vrv_mpi_view_7_session0.cfg");
-Exec("vrv_mpi_view_7_visible1.cfg");
-Exec("vrv_mpi_view_8_session0.cfg");
-Exec("vrv_mpi_view_8_visible1.cfg");
-Exec("vrv_mpi_view_9_session0.cfg");
-Exec("vrv_mpi_view_9_visible1.cfg");
-Exec("vrv_mpi_view_10_session0.cfg");
-Exec("vrv_mpi_view_10_visible1.cfg");
-Exec("vrv_mpi_open_1.cfg");
-Cmd("vrv.mpi.restored 1");
+vrv_ann_4d175d758f98ef9b1f76cdef_pcm16m_v1.wav=1_firstblood/firstblood.wav
+vrv_ann_2fda97122bdd8cc304733361_pcm16m_v1.wav=1_firstblood/firstblood2.wav
+vrv_ann_219901ff5baf0c6da8864d8f_pcm16m_v1.wav=1_firstblood/firstblood3.wav
+vrv_ann_628304b5c260b533fdd8c307_pcm16m_v1.wav=2_doublekill/doublekill.wav
+vrv_ann_8191eba086a2bec0888aa1f2_pcm16m_v1.wav=2_doublekill/doublekill2.wav
+vrv_ann_259f830023983ee7e8087aa1_pcm16m_v1.wav=2_doublekill/multikill.wav
+vrv_ann_e19a203f6ba80b1d1b49172f_pcm16m_v1.wav=3_triplekill/triplekill2.wav
+vrv_ann_95a060f0985227b30a07974a_pcm16m_v1.wav=4_quadrakill/ultrakill.wav
+vrv_ann_0dfa2af62fd40717f6f6d24e_pcm16m_v1.wav=4_quadrakill/ultrakill1.wav
+vrv_ann_42daa6aa2af134977c1ba9d2_pcm16m_v1.wav=5_pentakill/rampage.wav
+vrv_ann_58fbd424c10983f0d6118de7_pcm16m_v1.wav=5_pentakill/rampage_01.wav
+vrv_ann_928f18c071986ef739a6a56e_pcm16m_v1.wav=ACE/excellent.wav
+vrv_ann_bb863d0bf33900f003cddd32_pcm16m_v1.wav=ACE/ownage.wav
+vrv_ann_6c2d7cd7d281f1bf6b4ac727_pcm16m_v1.wav=ACE/perfect.wav
+vrv_ann_629ad2e1911dcdadbc9f44b3_pcm16m_v1.wav=combo_10+/holyshit.wav
+vrv_ann_b9b1f24a79be83fc192b2ecb_pcm16m_v1.wav=combo_10+/holyshit_01.wav
+vrv_ann_f1e47dccc4c69d1d807c1fb7_pcm16m_v1.wav=combo_3+/killingspree.wav
+vrv_ann_65105864f5508c25b925d81e_pcm16m_v1.wav=combo_4+/dominating.wav
+vrv_ann_221a726b7e323cbdc48628a9_pcm16m_v1.wav=combo_5+/ludicrouskill.wav
+vrv_ann_74904d2205f29f02280e3b26_pcm16m_v1.wav=combo_5+/megakill.wav
+vrv_ann_4ac2425e63d4c964ae6d2e35_pcm16m_v1.wav=combo_5+/megakill_01.wav
+vrv_ann_002a061eb1a99cb6780827d3_pcm16m_v1.wav=combo_6+/monsterkill.wav
+vrv_ann_e6ee8b5685976d16aebea398_pcm16m_v1.wav=combo_6+/monsterkill_01.wav
+vrv_ann_1d0829188b247ef2f4501c28_pcm16m_v1.wav=combo_7+/godlike.wav
+vrv_ann_0ad797a97647d102ffa4a5ee_pcm16m_v1.wav=combo_8+/unstoppable.wav
+vrv_ann_8e4177529a220b0390af098c_pcm16m_v1.wav=combo_9+/whickedsick.wav
+vrv_hit_crit_eec22759085b67db355ecb0c_pcm16m_v1.wav=hitmark/hit_crit/hit_crit.wav
+vrv_hit_kill_f977dac97f17d30abfbd1e71_pcm16m_v1.wav=hitmark/hit_kill/hit_kill.wav
+vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav=hitmark/hit_mark/hit_mark.wav
+vrv_ann_168418c146cfdc5463aa8f2b_pcm16m_v1.wav=leaved_solo/iamtheoneandonly.wav
+vrv_ann_407accfde8652e748bab8bed_pcm16m_v1.wav=leaved_solo/laughs.wav
+vrv_ann_3d2044cad69093cc44cae564_pcm16m_v1.wav=LOSE/humiliation.wav
+vrv_ann_0dfe8b6c0cc0db8736e740b8_pcm16m_v1.wav=sniped/eagleeye.wav
+vrv_ann_dd495c27a67a50a3e05adcba_pcm16m_v1.wav=sniped/eagleeye2.wav
+vrv_ann_44408d3b7fe8f682ba40d9ca_pcm16m_v1.wav=sniped/hattrick.wav
+vrv_ann_3db3a5db8b131ef6e31a4631_pcm16m_v1.wav=sniped/headhunter.wav
+vrv_ann_c348956db5bf6a0629d95672_pcm16m_v1.wav=sniped/headshot.wav
+vrv_ann_8422e03a1f608925cdba9f88_pcm16m_v1.wav=sniped/headshot2.wav
+vrv_ann_50c243ad2d6912b689c5123a_pcm16m_v1.wav=sniped/headshot3.wav
+vrv_ann_6820a1ccd649f8e9d254b825_pcm16m_v1.wav=teamkiller/teamkiller.wav
+vrv_ann_9a1fd911a1d9f212df63d27d_pcm16m_v1.wav=WIN/flawlessvictory.wav

@@ -5,13 +5,209 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## Unreleased
+
+- A Hard computer attacks in two prongs on opposite flanks, pushes its
+  standing turrets out past the perimeter (they count as ground held), keeps
+  its ambush nearer the way in, and splits a raid of three or more so both
+  prongs strike the same target. The owner's "turrets do not push out, the
+  computer is not smart enough" report.
+
+- Mortar bikes no longer stand idle: the engine plan can park one on a look-at
+  order that never moves or ends, which left it owned by no AI layer. A
+  standing bike now takes any enemy within 200 m, a look whose object is gone
+  is let go, and raids, patrols and ambushes can claim the bike. The owner's
+  "mortar bikes can just stand and do nothing" report.
+
+- A craft standing on a service pod no longer spawns the green refresh wash
+  every frame: the engine calls the pickup callback repeatedly while the pod
+  stays under the craft (a full pocket never takes it), and one pod now owes
+  one credit and one wash, not one per callback. The pickup log line also
+  stops repeating.
+
+- The pocket cooldown no longer doubles the scrap one: with both service
+  charges spent only the SCRAP indicator's ring counts down, instead of a
+  second ring on the empty first disc. Fixed the owner's "cooldown counter is
+  duplicated again".
+
+- The Q scrap absorb now needs a loose scrap within 15 m: the piece is eaten
+  and heals a tenth of the missing hull and ammo; with no piece in reach Q
+  does nothing and spends no cooldown. Fixed the owner's "must drive close to
+  the scrap for the consume to work".
+- The cooldown after the last pocket service charge is now visible: the ring
+  keeps filling on the disc the next pod refills, where before both empty discs
+  showed no timer for 30 s after the second charge was spent. The scrap timer
+  is the ring alone — no numbers on screen. Fixed the owner's "no cooldown
+  after using 2 pocket pods, then it worked after damage".
+- The SCRAP indicator's ring now shows the 15 s block after a hit, arc by arc,
+  as the pocket's own ring does; the indicator stays visible (grey) while the
+  block runs. Fixed the owner's "no cooldown visible when Scrap is usable after
+  an attack".
+- The ground-scrap bonus now consumes the loose scrap piece that Q absorbs, so
+  the piece does not stay lying on the ground; the craft must have a loose
+  scrap within 15 m, and with none in reach Q does nothing (no bonus and no
+  cooldown spent).
+- One picked-up Service pod stocks one pocket service charge (a full pocket
+  takes nothing), and the pickup is heard from the engine's pre-pickup
+  callback, so driving over a pod now actually refills where the post-pickup
+  hook could lose the pod. Fixed the owner's "picked up a pod, no charges came
+  back" report.
+- AutoBuild keeps producing while a recycler, factory or constructor page is
+  left visible; only a command menu being composed pauses it, and never longer
+  than 15 s. Fixed the owner's "AutoBuild stopped" report.
+- The ground-scrap bonus no longer draws a third circle: its shard stands in
+  the right-hand charge disc, the cooldown ring wraps that disc, and the word
+  SCRAP is centred under the two discs.
+
+## VRV 0.4.3 — editor and new-user fixes
+
+- A Service pod picked up after loading a save plays the VRV pickup sound
+  again, instead of the old stock recording.
+- Pocket service charges: a craft carries two. **Q** spends one to repair and
+  reload it at once, 30 s apart and never within 15 s of a hit; one friendly
+  service pod picked up on the ground stocks both charges, and a friendly
+  service bay with hull and ammo already full stocks them too. Two discs by
+  the hull gauge read hollow when spent and lit when carried; the ring sits
+  only on the disc the next use spends and fills as the blocking cooldown runs
+  out, the 15 s after a hit included. Both discs stay grey while blocked, and
+  they hide while a menu covers the screen. With the pocket empty, the SCRAP
+  indicator below the discs shows the ground-scrap bonus, and **Q** absorbs it
+  for a tenth of the missing hull and ammo. AI craft spend a charge in place
+  on a repair order when they were not attacked in the last 15 s, instead of
+  driving to a pod.
+- An Armory's free empty scout now leaves from the Armory's front bay, the way
+  its crates leave the building, instead of appearing in the open beside it.
+  The empty craft is set down ahead of the building facing outward; a crowded
+  bay still falls back to the nearby spawn so the five-minute bonus is not lost.
+- Shift+F12 uses Free/Lens settings even from a Camera Pod; camera movement
+  no longer triggers save/editor/cheat shortcuts. Video settings include
+  +50/+10/+5/+1 and -1/-5/-10/-50 buttons for the selected value.
+- Solo filming time controls keep frame timing consistent through slowdown,
+  acceleration and return to 1x, clearing leftover clock correction on return.
+
+- Map Creator's new-map and Blank launches explicitly enter an editing
+  session. Direct `/edit` and `-startedit` launches authorize that session
+  once per process, including the editor cheat required by Ctrl+E.
+- Holding Ctrl+Z applies one undo until the keys are released, for native
+  editor actions and VRV path edits.
+- Camera Pod aliases use hidden, stealth, non-targetable spectator settings.
+- New User starts its packaged-defaults check correctly in Windows PowerShell.
+- Mirror and terrain tools accept the engine's size-query convention when
+  reading indexed terrain resources.
+- Killfeed rows no longer show a question mark instead of a picture. A craft
+  with no icon in the pack (a player's custom craft, a Harvester) gets a
+  neutral craft glyph drawn by VRV, and an empty icon slot is a dash. Each row
+  also sizes its own background to its own killer and victim names instead of
+  borrowing the longest row's width, and the fitted width follows the exact
+  name lengths rather than rounding them up to four-character buckets, so a
+  short row ends just past its text instead of in a dead black block.
+
 ## VRV 0.4.2 — fresh Workshop candidate
 
+- Hit numbers: optional **Stack hits**, separate damage/healing totals, and
+  birth positions above the model roof. Alt+X confirmation receives native
+  mouse input while Ctrl+. settings are open.
+- Armories supply a free empty scout of their race every five minutes,
+  separately labelled and capped at five nearby Armory-origin empty scouts.
+  Recycler-built empty scouts do not consume that stock limit. Their private
+  craft definitions retain the race prefix required by the native engine.
+  A new Armory gives its first scout immediately; Scion stock is labelled
+  **Stronghold (Scion) Empty scout**. Service Bays also give their first pod
+  immediately, then one per minute. Their two-pod stock limit counts only
+  free Service Bay pods, independently of recycler purchases.
+- Deployed mines last ten minutes. AI leaders retain native attack steering
+  instead of receiving periodic sideways velocity overrides.
+- Bullet-hole rendering combines consecutive identical materials into larger
+  native submissions while preserving triangle and blend order and visual settings.
+  Ground decals fully outside the current camera are skipped before geometry
+  submission; marks crossing the view edge keep their full terrain grid.
+  Holes on animated hulls reuse each face's skinned corners within the current
+  bone snapshot, refreshing them for every camera draw.
+
+- Tactical Avionics (experimental, off by default): Ctrl+. > Combat HUD >
+  **Avionics (exp)**. A small status row on the right, above the target
+  panel, shows TVL, IFF, TAD, RWR and CMS: green works, grey switched off, dark
+  not available yet. When an enemy your team can see picks you as its
+  target, a centred line reads `TRACKING HOSTILE 350 M` with an amber
+  arrow box on its left pointing at the attacker (12 up, 3 right), and a
+  short double tone; when no track is left it reads `THREAT CLEARED`.
+  **Warn banner** chooses Off, Clock (`TRACKING HOSTILE 3 O'CLOCK 350 M`,
+  no arrow) or Arrow. It never guesses about enemies nobody sees. Switches
+  for the row, the tracking alert and the tone; tone volume and shifts for
+  the row and the line. Only your own screen changes, so it is safe in
+  multiplayer.
+
+- Missile warning and countermeasures (experimental, off by default), below
+  the avionics switches on Ctrl+. > Combat HUD: a hostile guided missile whose
+  own engine target is you raises a `MISSILE INBOUND` / `TARGETED` banner with
+  its range closing, and a short triple tone. **Ctrl+Alt+C** spends one of
+  three charges to clear one confirmed missile's engine target (8 s cooldown;
+  it costs a charge even when nothing is left to clear, and it is refused in
+  network games). A local **Failure test** shows one chosen subsystem FAILED
+  for 6 s and restarts it once; it never touches the world. The same page's
+  Announcer, Killfeed and Hitmarker studio buttons sit below the new rows.
+
+- Bullet holes on Scion craft and the ISDF Constructor. Their models bend on
+  bones, so hits used to leave no marks. Now holes sit on the hull and move
+  with the legs, arms and morphing parts.
+- Bullet holes and decals per weapon. Guns no longer leave scorch or mortar
+  cracks by default, so a long burst stops blackening the ground. In play,
+  Ctrl+. > Bulletholes has **Weapon** (Guns, Cannons, Rockets, Mortars,
+  Specials, Shields, Hand guns, Packs, Other) and **Decal** (Plain holes,
+  Metal holes, Scorch, Mortar crack, Pilot blood) pickers. Below them, the
+  chosen decal of the chosen weapon has its own on/off, size, opacity, life,
+  fade, draw range, tint and blend. Values never changed follow the shared
+  Bulletholes lines, and a line's Reset returns it to them. Settings apply to
+  existing marks at once; scorch, crack and blood size apply to new marks.
+  A blast that several weapon kinds share gets a private copy for each kind,
+  so a rocket's hit does not use the guns' settings. Every player in a
+  network game makes the same copies.
+- Scaled VSR mortar bikes get their own wrecks even when the installed game
+  supplies only the original unscaled baked model. The same fallback covers
+  other scaled craft with an available hull, retaining its full detail.
+- CPU craft leaving a fight for ammo or repairs drive to a suitable supply
+  pod, or return home when none is available. They no longer wait in the
+  field under the targetless service command seen on stalled Scion craft.
+- Startup preloads the laser weapon through its powerup and warms free
+  supply pods before their first in-game build. Weapon and ordnance files
+  are no longer passed to the engine as game-object definitions.
+- Map editor: a **Sounds** tab places sound points. Type a name or pick one
+  from the list of every sound the game finds (stock, mods, your addon, the
+  map's own folder), then set Volume, Range (up to 2000 m), Every (seconds
+  between plays; 0 is a seamless loop), Random (spread of the interval), Pitch
+  and Full volume (the part of the range at full loudness). Place puts an
+  invisible point at the view's centre; Take, Set and Delete work on the
+  point nearest it; Play previews the file; Hear points switches them on or
+  off while editing. Points are saved with the map and sound in play for the
+  local player only, paused in the Escape menu. It replaces the Weather
+  tab's "Make sound loop", whose objects never sounded.
+- Ejected AI pilots release the trigger when their target disappears or a
+  shot is blocked. They aim vertically as well as horizontally, including
+  while airborne, and retain native flight controls until they land.
+- Idle AI craft with proximity, tripwire or magnet mines can lay small batches
+  of 2–5 on enemy traffic routes their team has observed, preferring crossings
+  and the base perimeter. They keep 30% ammo, avoid nearby fights and mined
+  sites, then return to their starting position. Player craft and units busy
+  with other orders are left alone. The planner runs in IA and MPI; its traffic
+  history and current batches survive saves and joins.
 - Bullet holes and impact chips: hits leave marks on the surfaces they strike
   (they fade over 600 s by default) and throw small bouncing chips. Drawing is
   nearest the camera first, marks too small to see are skipped and marks on a
   destroyed craft go with it; VRV.log writes the drawing cost per frame at the
-  end of a mission and names any frame that took 20 ms or more. Settings:
+  end of a mission and names any frame that took 20 ms or more. Holes are
+  textured: a black core with a torn edge, a lip that catches the light and a
+  soft shadow, 64 different holes (VRV's own procedural atlas
+  `vrv_holes.dds`), turned and mirrored per hit. A hole takes
+  the colour of what it lies on (dark sand on sand, dark snow on snow, darker
+  paint on a hull); **Surface tint %** sets how much (100 by default, 0 is the
+  old flat grey). Holes sit on the surface the model shows: on a craft's hull
+  where the round's flight meets it, and on the walls of buildings, rocks and
+  crates rather than in the air before them. Extractors (and every model that
+  unfolds when built or deployed) carry holes on the shape you see unfolded;
+  their spinning rods take none. Turning turrets and barrels take none, and a
+  turret that folds or unfolds loses the holes of its other pose. A craft or
+  building repaired back to full hull (service pod, service truck or any
+  other repair) loses its holes. Settings:
   **Ctrl+. > Bulletholes** and **Options > Play > Ctrl+. menu**.
 - Hit numbers (**Ctrl+. > Hit numbers**, off by default): hull HP lost after
   armour and shields, or HP restored with a plus sign, moving from where the
@@ -19,8 +215,17 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   Size, duration, fade, motion, colours and the source filter (Mine, Team,
   Visible) are separate settings.
 - Computer pilots who ejected keep fighting: on their way home they fire at
-  enemies in range. The choice is made a few times a second for all pilots at
+  enemies in range, facing the enemy and walking sideways or backwards toward
+  their base. The choice is made a few times a second for all pilots at
   once, so many pilots on foot do not slow the game.
+- Computers start with the same weapons as the player: no random chain gun or
+  minigun upgrades at spawn, for craft and turrets; upgrades come in play.
+  The old behaviour is **Enhance AI weapons** (off by default) on the Instant
+  Action page under AI Commander and on every Play Presets and MPI NOW slot
+  (MPI session integer `ivar57`). Saves and joiners keep the choice.
+- MPI NOW: Concurrent scrap no longer turns AI Commander on or off with it;
+  the switch has its own session integer (`ivar56`), AI Commander stays
+  `ivar124`.
 - Third person: the rigid rear camera follows the craft as it is drawn, so it
   no longer stutters; hitmarkers appear in third person (they were placed with
   the radar's camera); the aim ring stands a little toward the eye so a
@@ -52,8 +257,31 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
   (`Turns in place:`).
 - Computer Scions in their assault form (Sentry, Warrior) use AI Jet in a
   fight like every other craft; only the player's morphed craft stays down.
+- Computer scouts on one target no longer hop in place over and over. AI
+  Jet used to jump aside whenever another craft stood in the firing line,
+  then the craft drove straight back behind it. Now only a building blocks
+  a shot, and a jump past it has to land where the shot is clear.
 - The free service pod shows the service pod's info card, not a missing
   `vrv_free_servicepod.inf` message.
+- Map radar heading stick: **Ctrl+. > Radar > Map stick %** now starts at 15 %
+  of the map radar's width (it was too long), and the new **Stick = radar**
+  switch makes the stick's tip end where your craft's radar ends (its scan
+  range at the map's scale). Both apply live.
+- Deactivating VRV in the Mods screen no longer ends the game with an
+  Internal Exception. The game restarts itself without VRV but kept running
+  VRV's main-menu Options page, which needs VRV's files. That page now lives
+  in the profile's `VRV Shell` folder, which only VRV mounts; the old copy is
+  removed by the second start with this version.
+- Rigid 3rd-person camera (Shift+F2 / Shift+F3 > Rigid camera) is now locked
+  behind the craft: it keeps the view's own distance and height in the
+  craft's frame instead of swinging with the look pitch, the orbit or the
+  ground, and a hovering craft tumbling nose down no longer spins it round.
+- A computer commander or lieutenant keeps its `Cmd. <Name>` / `Lt. <Name>`
+  label after a Scion morph. The morph renamed the craft back to its type
+  name (`Commander`); VRV now puts the label back the same turn.
+- An empty command panel (a group key flashes "select" and no orders open)
+  is now logged in VRV.log as `Panel empty:` with the game's own selection
+  state, to find why it once lasted for minutes.
 
 In-game acceptance of these items is still open.
 

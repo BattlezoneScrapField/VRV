@@ -77,7 +77,7 @@ private:
 	// core without computers, a base or an end (T-452). Read from the map's
 	// own file in the first turn, also of a loaded game, so the saved layout
 	// stays as it was.
-	bool m_SandboxKnown = false, m_Sandbox = false;
+	bool m_SandboxKnown = false, m_Sandbox = false, m_Editing = false;
 	Vector m_SandboxSpot = Vector(0.0f, 0.0f, 0.0f);
 	void SandboxStart(void);
 	// Chillzone ([VRV] chill, ChillzoneHost.h, T-493): a sandbox without
@@ -179,6 +179,9 @@ public:
 #endif
 	// Chillzone: a picked-up weapon becomes the owner's (ChillzoneHost.h).
 	void PostPickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
+	// Service pods: one picked-up pod stocks one pocket charge, and the unit
+	// owes its refresh (ServiceRefresh.h, T-928).
+	PrePickupPowerupReturnCodes PrePickupPowerup(const int curWorld, Handle me, Handle powerupHandle) override;
 	// A pilot getting into an empty craft: VRV keeps the craft's group (T-785).
 	PreGetInReturnCodes PreGetIn(const int curWorld, Handle pilotHandle, Handle emptyCraftHandle) override;
 

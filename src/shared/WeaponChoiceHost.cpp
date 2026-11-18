@@ -575,4 +575,31 @@ bool AimRound(Handle Shooter, const Vector &From, const Vector &Velocity, const 
     return true;
 }
 
+// T-335 (IdleMinesHost): the first hardpoint in `allowed` that lays combat
+// mines. The ODF weaponMask is not asked: stock craft keep their mines out
+// of it (fvtank, fvsent and ivmisl all say 00001 or 00011), the idle
+// planner fires the slot itself.
+bool MineSlot(Handle h, int allowed, int &slot, float &spacing, float &cost) {
+    for (int s = 0; s < kSLOTS; ++s) {
+        if (!(allowed & (1 << s))) continue;
+        char config[64];
+        WeaponConfig(h, s, config);
+        if (!config[0]) continue;
+        const Weapon &w = WeaponOf(config);
+        if (w.mineSpacing <= 0.f) continue;
+        slot = s;
+        spacing = w.mineSpacing;
+        cost = w.ammoCost;
+        return true;
+    }
+    return false;
+}
+
+// The mine an object is (proximity, tripwire, magnet): its spacing, else 0.
+float MineSpacingOf(Handle h) {
+    char config[64] = "";
+    GetObjInfo(h, Get_CFG, config);
+    return config[0] ? MineSpacing(config) : 0.f;
+}
+
 } } // namespace vrv::weaponchoice

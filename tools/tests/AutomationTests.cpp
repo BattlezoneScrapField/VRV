@@ -60,7 +60,8 @@ static bool CanTeamBuildODF(int,const char*) {return buildable;}
 static bool IsCombatClassLabelName(const char *s) {return !strcmp(s,"wingman");}
 static const CachedODFInfo *GetCachedODFInfo(const char *s) {
     if(!strcmp(s,"recycler")) return &recycler;if(!strcmp(s,"factory")) return &factory;
-    if(!strcmp(s,"scout")) return &scout;if(!strcmp(s,"tank")) return &tank;if(!strcmp(s,"scav")) return &scav;return NULL;
+    if(!strcmp(s,"scout")) return &scout;if(!strcmp(s,"tank")) return &tank;if(!strcmp(s,"scav")) return &scav;
+    if(!strcmp(s,"fvscout_vsr")) return &tank;return NULL;
 }
 static bool GetODFStringInherited(const char*,const char*,const char*,char *out,size_t size) {strcpy_s(out,size,"5");return true;}
 static bool PodODF(Handle h,char *out,size_t size) {if(!IsAround(h)) return false;strcpy_s(out,size,"pod");return true;}
@@ -139,6 +140,13 @@ int main() {
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"Factory immediate AutoBuild starts its chosen Tank at its cost below Cap");
     Reset(immediate);bases[1]=2;scrap=19;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
     Check(buildCalls==0,"Factory immediate AutoBuild waits when one scrap short instead of substituting a cheaper unit");
+    // T-912: a craft keeps its weapon modifications because AutoBuild queues
+    // the configured ODF name itself (the weapon slots come from that name's
+    // _config.odf when the unit joins the world); a variant must not be
+    // normalized, stripped or replaced by its base.
+    Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;
+    strcpy_s(factory.buildItems[3],"fvscout_vsr");immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"fvscout_vsr"),"AutoBuild queues the configured ODF name itself, so the built craft keeps its weapon modifications");
     Reset(immediate);scrap=10;scout.scrapCost=10;immediate.m_Build.producer=UnitOrders::AUTOBUILD_OFF;
     immediate.m_ImmediateBuild[0]=1;immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"Recycler immediate AutoBuild is independent of Cap mode and missing Factory");
@@ -152,6 +160,12 @@ int main() {
     immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
     immediate.AutoBuildStep(10);++immediate.m_TurnCounter;immediate.AutoBuildDone();immediate.AutoBuildStep(10);immediate.AutoBuildStep(10);
     Check(buildCalls==2&&builtProducer==1&&objects[2].busy,"both immediate producers can build below Cap without cancelling the first job");
+    // T-929: a command menu that stays open cannot own production for good.
+    Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;commandPanel=true;immediate.m_ImmediateBuild[1]=1;
+    immediate.m_TurnCounter=149;immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"a composing command menu holds automatic production");
+    immediate.m_TurnCounter=150;immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2,"production resumes after a command menu stays open (T-929)");
     UnitOrders u;Reset(u);u.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"missing factory at Cap queues recycler Scout2");
     Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY&&u.m_Build.item==3&&u.m_Build.kind==UnitOrders::AUTOBUILD_RECYCLER,"fallback retains selected Factory Tank while saving actual recycler producer");

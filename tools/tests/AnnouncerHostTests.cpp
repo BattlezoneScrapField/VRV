@@ -2,6 +2,8 @@
 #include "GamePrefs.h"
 #include "IFaceText.h"
 #include "SettingsLayoutChecks.h"
+#include "PocketService.h"
+#include "ScrapRestore.h"
 #include <filesystem>
 #include <fstream>
 #include <cstdio>

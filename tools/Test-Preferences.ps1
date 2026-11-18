@@ -28,7 +28,7 @@ try {
     $impl+="`n"+[regex]::Match($orders,'enum \{ kTURRET_SECURE_SHARE_DEFAULT[^;]+;').Value+"`n"
     foreach($sig in @('static void NormalizeMenuSliders(', 'UnitOrders::UnitOrders(', 'void UnitOrders::Init(',
         'void UnitOrders::ResetTail(', 'static void ReadHealMenu(', 'static void WriteHealMenu(', 'static void LogHeal(',
-        'void UnitOrders::HealOptions(', 'void UnitOrders::AutoBuildOptions(', 'void UnitOrders::Options(', 'bool UnitOrders::SaveTail(', 'bool UnitOrders::LoadTail(')) { $impl+=Method $orders $sig }
+        'void UnitOrders::HealOptions(', 'void UnitOrders::AutoBuildOptions(', 'void UnitOrders::Options(', 'bool UnitOrders::SaveTail(', 'bool UnitOrders::LoadTail(', 'bool UnitOrders::PostLoadTail(')) { $impl+=Method $orders $sig }
     if($orders.Contains('static bool &PodToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static bool &PodToggleRequest\(void\)\s*\{.*?\r?\n\}').Value }
     if($orders.Contains('static int &AutoBuildToggleRequest(')) { $impl+=[regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
     if($orders.Contains('bool UnitOrders::ToggleImmediateBuild(')) { $impl+=Method $orders 'bool UnitOrders::ToggleImmediateBuild(' }
@@ -36,6 +36,7 @@ try {
     $impl+="static vrv::editorenv::State s_EditorEnv;`nstatic int s_EditorEnvSent;`n"+(Method $orders 'static void EditorEnvironment(')
     $impl+=Method $orders 'void UnitOrders::RefreshEscape('
     $impl+=Method $orders 'void UnitOrders::JetKeys('
+    $impl+=Method $orders 'void UnitOrders::PocketKey('
     $impl+=Method $orders 'void UnitOrders::TestCheats('
     $impl+=Method $orders 'void UnitOrders::EditorKey('
     foreach($sig in @('UnitOrders::~UnitOrders(', 'void UnitOrders::PersistMenuPreferences(', 'void UnitOrders::FlushOptions(')) {
@@ -50,6 +51,9 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferWaypoints('
     $impl+=Method $orders 'bool UnitOrders::TransferAiJets('
     $impl+=Method $orders 'bool UnitOrders::TransferDoubleStats('
+    $impl+=Method $orders 'bool UnitOrders::TransferArmoryScouts('
+    $impl+=Method $orders 'bool UnitOrders::TransferPocket('
+    $impl+=Method $orders 'void UnitOrders::ConvertPocket('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 

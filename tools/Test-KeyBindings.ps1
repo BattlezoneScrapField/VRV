@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Checks New-KeyBindings.ps1: the game's key file is kept and VRV's
 Ctrl+Space is added exactly once and native numeric selection is preserved, also
@@ -25,7 +25,7 @@ $bindDefend = 'Bind("-shift -ctrl 7", "options.instant.bool30 1");'
 $bindSecure = 'Bind("-shift -ctrl 8", "options.instant.bool29 1");'
 $bindPods = 'Bind("-shift -ctrl 9", "options.instant.bool23 1");'
 try {
-	$stock = "// Game keys`r`nBind(`"+ctrl E`", `"mission.edit`");`r`nBind(`"-ctrl ;`", `"network.chateditline '/chatall';network.chatline.entered`");`r`n"
+	$stock = "// Game keys`r`nBind(`"+shift F5`", `"view.interface`");`r`nBind(`"+ctrl E`", `"mission.edit`");`r`nBind(`"-ctrl ;`", `"network.chateditline '/chatall';network.chatline.entered`");`r`n"
 	[IO.File]::WriteAllText((Join-Path $game 'bzgame_keys.cfg'), $stock, [Text.Encoding]::ASCII)
 	$nativePanel = @'
 // Fixture native panel, including a production command that must survive.
@@ -46,6 +46,7 @@ CreateControl("CommandPanel", "WINDOW")
 
 	& $generator -Source @($game) -OutDir $out | Out-Null
 	$text = [IO.File]::ReadAllText((Join-Path $out 'bzgame_keys.cfg'))
+	Assert (-not $text.Contains('view.interface')) 'Shift+F5 must reach the selective Video HUD profile without native blanket hiding.'
 	Assert ($text.Contains('Bind("+ctrl E", "mission.edit");')) 'The game key bindings must stay.'
 	Assert (([regex]::Matches($text,[regex]::Escape('Bind("-shift -ctrl -alt F", "script.vrv.tactical.followaimed");'))).Count -eq 1) 'F binds the aimed Follow adapter exactly once without replacing modifier bindings.'
 	Assert ($text.Contains("network.chateditline '/chatall'")) 'The game key bindings must stay unchanged.'
@@ -146,7 +147,7 @@ CreateControl("CommandPanel", "WINDOW")
 	foreach ($file in $sources) {
 		$code = [regex]::Replace([IO.File]::ReadAllText($file.FullName), '(?s)/\*.*?\*/|//[^\r\n]*', '')
 		if($file.Name -eq 'UnitOrders.cpp') {
-			foreach($guardName in @('script.vrv.escape.ready','script.vrv.escape.refreshready','script.vrv.escape.pages.ready','script.vrv.tactical.ready','script.vrv.tactical.keys.ready','script.vrv.jet.ready')) {
+			foreach($guardName in @('script.vrv.escape.ready','script.vrv.escape.refreshready','script.vrv.escape.pages.ready','script.vrv.tactical.ready','script.vrv.tactical.keys.ready','script.vrv.jet.ready','script.vrv.pocket.ready')) {
 			$guard=[regex]::Match($code,'if\(IFace_GetInteger\("'+[regex]::Escape($guardName)+'"\)\s*!=\s*1\)\s*\{')
 			Assert $guard.Success 'Paused Escape command registration needs a persistent engine guard.'
 			$begin=$guard.Index; $end=$begin+$guard.Length; $depth=1

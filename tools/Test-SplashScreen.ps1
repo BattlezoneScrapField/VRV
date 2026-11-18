@@ -35,7 +35,7 @@ function Read-Pixels([string]$Path) {
     } finally { $bitmap.Dispose() }
 }
 try {
-    foreach($name in 'SplashScreen.cpp','SplashScreen.h','ProfilePath.h','EditorLoad.h') { Copy-Item -LiteralPath (Join-Path $repo "src/shared/$name") -Destination $work }
+    foreach($name in 'SplashScreen.cpp','SplashScreen.h','ProfilePath.h','EditorLoad.h','AutoStart.h') { Copy-Item -LiteralPath (Join-Path $repo "src/shared/$name") -Destination $work }
     # The engine and the log are the fixture's own.
     foreach($name in 'ScriptUtils.h','VrvLog.h') { [IO.File]::WriteAllText((Join-Path $work $name),"#pragma once`r`n",[Text.Encoding]::ASCII) }
     # The fixture's pictures: 16x8 JPEGs, red, green and blue.

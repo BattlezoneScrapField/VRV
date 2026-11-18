@@ -31,9 +31,12 @@ the game exits, so the next launch shows the imported defaults; run
 once. The normal `VRV` profile is never touched. `vrv_import_current_as_defaults.bat`
 imports the active profile's settings into the package before a build (230 files,
 the current splash included); the startup mission copies them into a profile that
-has no file of its own yet. `vrv_build_latest.bat` then rebuilds the art, the DLLs
-only when a source changed, and `dist\workshop\VRV` + `dist\VRV.zip` (add `full`
-to force the DLLs).
+has no file of its own yet. When only those imported defaults are newer than the
+package, the new-user launcher copies them into the installed test item in
+seconds and leaves the upload folder and its ZIP alone; add `build` to force the
+whole package build first, which is what an upload needs.
+`vrv_build_latest.bat` then rebuilds the art, the DLLs only when a source changed,
+and `dist\workshop\VRV` + `dist\VRV.zip` (add `full` to force the DLLs).
 
 ## You need
 

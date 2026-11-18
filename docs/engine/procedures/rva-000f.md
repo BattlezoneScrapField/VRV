@@ -15,17 +15,17 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xf107f` | `FUN_00ed107f` | 137 | unresolved | — |
 | `0xf1108` | `FUN_00ed1108` | 228 | unresolved | — |
 | `0xf11ec` | `FUN_00ed11ec` | 254 | unresolved | — |
-| `0xf1305` | `FUN_00ed1305` | 368 | unresolved | — |
-| `0xf1475` | `FUN_00ed1475` | 278 | unresolved | — |
+| `0xf1305` | `FUN_00ed1305` | 368 | explicit topic scope | [T-158-0xf1305-FUN_00ed1305; explicit](../../engine/T-158-0xf1305-FUN_00ed1305.md) |
+| `0xf1475` | `FUN_00ed1475` | 278 | explicit topic scope | [T-158-0xf1475-FUN_00ed1475; explicit](../../engine/T-158-0xf1475-FUN_00ed1475.md) |
 | `0xf158b` | `FUN_00ed158b` | 48 | unresolved | — |
 | `0xf15bb` | `FUN_00ed15bb` | 259 | unresolved | — |
 | `0xf16be` | `FUN_00ed16be` | 48 | unresolved | — |
 | `0xf16f8` | `FUN_00ed16f8` | 264 | unresolved | — |
 | `0xf1800` | `FUN_00ed1800` | 549 | unresolved | — |
-| `0xf1a4d` | `FUN_00ed1a4d` | 972 | unresolved | — |
+| `0xf1a4d` | `FUN_00ed1a4d` | 972 | explicit topic scope | [T-158-0xf1a4d-FUN_00ed1a4d; explicit](../../engine/T-158-0xf1a4d-FUN_00ed1a4d.md) |
 | `0xf1e19` | `FUN_00ed1e19` | 464 | unresolved | — |
 | `0xf1fe9` | `FUN_00ed1fe9` | 530 | unresolved | — |
-| `0xf21fb` | `FUN_00ed21fb` | 84 | unresolved | — |
+| `0xf21fb` | `FUN_00ed21fb` | 84 | explicit topic scope | [T-158-0xf21fb-FUN_00ed21fb; explicit](../../engine/T-158-0xf21fb-FUN_00ed21fb.md) |
 | `0xf224f` | `FUN_00ed224f` | 47 | unresolved | — |
 | `0xf227e` | `FUN_00ed227e` | 134 | unresolved | — |
 | `0xf230a` | `FUN_00ed230a` | 144 | unresolved | — |
@@ -33,7 +33,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xf2404` | `FUN_00ed2404` | 1475 | explicit topic scope | [FUN3D-AUDIOSYS; explicit](../../engine/FUN3D-AUDIOSYS.md) |
 | `0xf29c7` | `FUN_00ed29c7` | 115 | unresolved | — |
 | `0xf2a3a` | `FUN_00ed2a3a` | 74 | unresolved | — |
-| `0xf2a84` | `FUN_00ed2a84` | 92 | unresolved | — |
+| `0xf2a84` | `FUN_00ed2a84` | 92 | explicit topic scope | [T-158-0xf2a84-FUN_00ed2a84; explicit](../../engine/T-158-0xf2a84-FUN_00ed2a84.md) |
 | `0xf2ae0` | `FUN_00ed2ae0` | 69 | unresolved | — |
 | `0xf2b25` | `FUN_00ed2b25` | 590 | unresolved | — |
 | `0xf2d95` | `FUN_00ed2d95` | 28 | unresolved | — |
@@ -42,14 +42,14 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xf2e21` | `FUN_00ed2e21` | 420 | explicit topic scope | [FUN3D-AUDIOSYS; explicit](../../engine/FUN3D-AUDIOSYS.md) |
 | `0xf2fc5` | `FUN_00ed2fc5` | 41 | unresolved | — |
 | `0xf2fee` | `FUN_00ed2fee` | 37 | unresolved | — |
-| `0xf3013` | `FUN_00ed3013` | 76 | unresolved | — |
+| `0xf3013` | `FUN_00ed3013` | 76 | explicit topic scope | [T-158-0xf3013-FUN_00ed3013; explicit](../../engine/T-158-0xf3013-FUN_00ed3013.md) |
 | `0xf305f` | `FUN_00ed305f` | 27 | unresolved | — |
-| `0xf307a` | `FUN_00ed307a` | 42 | unresolved | — |
-| `0xf30a4` | `FUN_00ed30a4` | 91 | unresolved | — |
+| `0xf307a` | `FUN_00ed307a` | 42 | explicit topic scope | [T-158-0xf307a-FUN_00ed307a; explicit](../../engine/T-158-0xf307a-FUN_00ed307a.md) |
+| `0xf30a4` | `FUN_00ed30a4` | 91 | explicit topic scope | [T-158-0xf30a4-FUN_00ed30a4; explicit](../../engine/T-158-0xf30a4-FUN_00ed30a4.md) |
 | `0xf30ff` | `FUN_00ed30ff` | 75 | unresolved | — |
-| `0xf314a` | `FUN_00ed314a` | 361 | unresolved | — |
-| `0xf32b3` | `FUN_00ed32b3` | 371 | unresolved | — |
-| `0xf3426` | `FUN_00ed3426` | 670 | unresolved | — |
+| `0xf314a` | `FUN_00ed314a` | 361 | explicit topic scope | [T-158-0xf314a-FUN_00ed314a; explicit](../../engine/T-158-0xf314a-FUN_00ed314a.md) |
+| `0xf32b3` | `FUN_00ed32b3` | 371 | explicit topic scope | [T-158-0xf32b3-FUN_00ed32b3; explicit](../../engine/T-158-0xf32b3-FUN_00ed32b3.md) |
+| `0xf3426` | `FUN_00ed3426` | 670 | explicit topic scope | [T-158-0xf3426-FUN_00ed3426; explicit](../../engine/T-158-0xf3426-FUN_00ed3426.md) |
 | `0xf36c4` | `FUN_00ed36c4` | 54 | unresolved | — |
 | `0xf36fa` | `FUN_00ed36fa` | 41 | unresolved | — |
 | `0xf3723` | `FUN_00ed3723` | 70 | unresolved | — |
@@ -60,7 +60,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xf3984` | `FUN_00ed3984` | 66 | unresolved | — |
 | `0xf39c6` | `FUN_00ed39c6` | 41 | unresolved | — |
 | `0xf39ef` | `FUN_00ed39ef` | 84 | unresolved | — |
-| `0xf3a43` | `FUN_00ed3a43` | 29 | unresolved | — |
+| `0xf3a43` | `FUN_00ed3a43` | 29 | explicit topic scope | [T-158-0xf3a43-FUN_00ed3a43; explicit](../../engine/T-158-0xf3a43-FUN_00ed3a43.md) |
 | `0xf3a60` | `FUN_00ed3a60` | 418 | explicit topic scope | [AUDIO-CONTRACTS; explicit](../../engine/AUDIO-CONTRACTS.md) |
 | `0xf3c02` | `FUN_00ed3c02` | 476 | explicit topic scope | [AUDIO-CONTRACTS; explicit](../../engine/AUDIO-CONTRACTS.md) |
 | `0xf3dde` | `FUN_00ed3dde` | 303 | explicit topic scope | [AUDIO-CONTRACTS; explicit](../../engine/AUDIO-CONTRACTS.md) |

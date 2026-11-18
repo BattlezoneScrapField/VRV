@@ -24,10 +24,13 @@ AI considers a burn for an elevated enemy, lateral close combat, or a
 screened firing line. Go To, Follow and Formation keep their ground route
 and do not trigger automatic Jet. Combat hops also refuse a corridor whose
 terrain rises more than five metres above the launch ground: a predicted
-landing on top of a wall is not proof of a route beyond it. A shot blocked by an allied
-hull or structure can cause a lateral rising manoeuvre only if the predicted
-flight exposes a clear shot and a landing. An airborne opponent is considered
-through the unit's known/visible target.
+landing on top of a wall is not proof of a route beyond it. A shot blocked by
+a structure can cause a lateral rising manoeuvre only if the predicted flight
+lands where the firing line is clear. Other craft never screen a firing line;
+they stay hulls the flight must miss. The native attack run brings a craft
+straight back to its firing spot, so a hop past a wingman only repeats
+(T-863: scouts stacked on one target hopped out and back in place). An
+airborne opponent is considered through the unit's known/visible target.
 
 Every burn uses the configured player thrust, duration and cooldown, along
 the craft's own up axis. A bounded angular-velocity controller banks towards
@@ -108,6 +111,14 @@ Jet looked at the order's target only, and `Choose` refuses anything beyond
   Attack is given again (priority 0). The plan's own start took 7.5-10.5 s in
   that game, so a forming group is not split. Timing uses the saved anchors.
   VRV.log `Stalled fight: ...` (first 96).
+- A parked look-at (T-943, 18.11.2026). The engine plan holds some craft on
+  `CMD_LOOK_AT` (28) for good; the owner's mortar bike stood under fire that
+  way. `IsIdle()` is false under any command, so neither layer claimed it.
+  `Unstick` now times a standing look-at by the same anchors and never takes
+  the slope detour; after 15 s the craft takes any hostile within 200 m (the
+  `ReactIdle` call, seen or not), and a look whose object is gone is let go
+  after 8 s. `CpuTactics::FreeUnit` accepts a look-at, so raids, patrols and
+  ambushes can use such a craft.
 - `aijet::Control`: when the order's target is beyond 220 m, the nearest
   visible enemy within 150 m is the jump goal instead.
 - Audit: every 3000 checks of armed, eligible AI craft (world 0) VRV.log

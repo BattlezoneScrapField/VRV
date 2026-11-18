@@ -45,7 +45,7 @@ inline std::uint16_t* Indices(int count,int* base,int* handle) {
     }
     return result;
 }
-inline bool Submit(const Mesh& mesh,int texture,unsigned flags) {
+template<size_t V,size_t I> inline bool Submit(const MeshStorage<V,I>& mesh,int texture,unsigned flags) {
     if(!reinterpret_cast<bool(__fastcall*)(int,int)>(backend.room)(mesh.vertexCount,mesh.indexCount)) return false;
     int firstVertex=0,vertexBuffer=0,firstIndex=0,indexBuffer=0;
     auto* vertices=Vertices(mesh.vertexCount,&firstVertex,&vertexBuffer);

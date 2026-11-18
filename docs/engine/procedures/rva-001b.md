@@ -129,7 +129,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1bc6bb` | `FUN_00f9c6bb` | 154 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
 | `0x1bc755` | `FUN_00f9c755` | 1 | machine contract | [leaf: empty](../LEAF-CONTRACTS.md) |
 | `0x1bc756` | `FUN_00f9c756` | 32 | unresolved | — |
-| `0x1bc78b` | `FUN_00f9c78b` | 671 | unresolved | — |
+| `0x1bc78b` | `FUN_00f9c78b` | 671 | explicit topic scope | [MENU-CONFIG-STRING-RESOLVE-0x1bc78b; explicit](../../engine/MENU-CONFIG-STRING-RESOLVE-0x1bc78b.md) |
 | `0x1bca2a` | `FUN_00f9ca2a` | 157 | unresolved | — |
 | `0x1bcac7` | `FUN_00f9cac7` | 166 | unresolved | — |
 | `0x1bcb6d` | `FUN_00f9cb6d` | 241 | unresolved | — |
@@ -171,7 +171,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1befec` | `FUN_00f9efec` | 221 | unresolved | — |
 | `0x1bf0c9` | `FUN_00f9f0c9` | 179 | unresolved | — |
 | `0x1bf184` | `FUN_00f9f184` | 94 | unresolved | — |
-| `0x1bf1e2` | `FUN_00f9f1e2` | 342 | unresolved | — |
+| `0x1bf1e2` | `FUN_00f9f1e2` | 342 | explicit topic scope | [MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2; explicit](../../engine/MENU-LOCALIZATION-FORMAT-DISPATCH-0x1bf1e2.md) |
 | `0x1bf340` | `FUN_00f9f340` | 183 | explicit topic scope | [NETWORK-RESIDUAL; explicit](../../engine/NETWORK-RESIDUAL.md) |
 | `0x1bf3f7` | `FUN_00f9f3f7` | 42 | unresolved | — |
 | `0x1bf424` | `FUN_00f9f424` | 66 | unresolved | — |

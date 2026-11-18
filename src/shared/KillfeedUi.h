@@ -73,6 +73,20 @@ inline const char* FieldHelp(int field) {
 inline std::string Leaf(int row,int phase){return "R"+std::to_string(row)+"P"+std::to_string(phase);}
 inline bool IconSlot(const Icon&i,int slot){return i.key=="unknown" || (slot==1?i.key.rfind("weapon.",0)==0||i.key.rfind("category.",0)==0:i.key.rfind("craft.",0)==0);}
 inline std::string IconControl(int slot,int index){return std::string(slot==0?"K":slot==1?"W":"V")+std::to_string(index);}
+inline std::string RowKillerText(const Entry& e){return (combat::WithCredit(e.event).killer.local?ComboText(e.combo):std::string())+e.killer.name;}
+inline std::string RowVictimText(const Settings& s,const Entry& e){
+    std::string name=e.victim.name;
+    if(s.On(Indicator)){
+        const auto credited=combat::WithCredit(e.event);
+        if(e.result==PlayerHullLost)name+=" [hull]";else if(e.event.sniped)name+=" [snipe]";
+        else if(credited.suicide)name+=" [self]";else if(credited.allied)name+=" [TK]";
+    }
+    return name;
+}
+inline Layout EntryLayout(const Settings& s,const Entry& e,Viewport vp,float hudScale,Viewport reserved={}){
+    return Place(s,vp,hudScale,reserved,(std::max)(1,static_cast<int>(RowKillerText(e).size())),
+        (std::max)(1,static_cast<int>(RowVictimText(s,e).size())));
+}
 inline std::pair<int,int> DeathDimensions(const Layout&l){
     const int width=(std::max)(1,static_cast<int>(std::floor(l.icon/l.cfgScale)));
     return {width,(std::max)(1,static_cast<int>(std::lround(width*18./34)))};
@@ -93,9 +107,9 @@ inline int OutcomeBackgroundWidth(const Layout&l,int bucket){
 // One native configuration per frame (settings, viewport, UI scale), never per
 // row: re-executing it cost 45-68 ms whenever a row appeared or expired with a
 // new name width or team (T-639, measured in game). The name boxes are as wide
-// as the widest row and meet at a fixed split, so icons never move; a fitted
-// row only moves the root, picks its exact background/outline width, and its
-// unary parts follow its right end (native SetPosition, pixels).
+// as the widest row and meet at a fixed split inside each row leaf. Each
+// fitted row moves that leaf and picks its own background/outline width;
+// its unary parts follow its right end (native SetPosition, pixels).
 struct Geometry {
     int width=0,rowHeight=0,icon=0,text=0,nameY=0,stroke=1,deathW=1,deathH=1;
     std::vector<int> widths,outcome; // CFG units: fitted row widths (ascending); OutcomeBg1..16 widths
@@ -104,13 +118,12 @@ struct Geometry {
 };
 inline int CfgUnits(int pixels,float cfgScale){return static_cast<int>(std::floor(pixels/cfgScale));}
 inline int CfgPixels(int units,float cfgScale){return static_cast<int>(std::lround(units*cfgScale));}
-// Every width auto-fit can give (four-character buckets), so each has an
-// exact background and outline in the one configuration.
+// Every width auto-fit can give (exact names rounded up the pixel grid), so
+// each has an exact background and outline in the one configuration.
 inline std::vector<int> FitWidths(const Settings&s,Viewport vp,float hudScale,Viewport reserved={}){
     std::vector<int> out;if(!s.On(AutoFit))return out;
-    const int most=(std::max)(1,static_cast<int>(s[NameLength]));std::vector<int> sizes;
-    for(int n=4;n<most;n+=4)sizes.push_back(n);sizes.push_back(most);
-    for(int k:sizes)for(int v:sizes){const auto l=Place(s,vp,hudScale,reserved,k,v);if(l.valid)out.push_back(l.width);}
+    const int most=(std::max)(1,static_cast<int>(s[NameLength]));
+    for(int k=1;k<=most;++k)for(int v=1;v<=most;++v){const auto l=Place(s,vp,hudScale,reserved,k,v);if(l.valid)out.push_back(l.width);}
     return out;
 }
 // frame is the widest row: Place without name lengths.
@@ -181,7 +194,7 @@ inline std::string HudConfig(const Settings&s,const Layout&frame,const Icons&ico
             out<<"CreateControl(\""<<(n?"VName":"KName")<<c<<"\",\"STATIC\"){Position("<<x<<','<<g.nameY<<");Size("<<g.text<<",18);Font(\""<<font<<"\");Text(\"%s\");UseVar(\"vrv.kf."<<(n?"victim":"killer")<<r<<"\");JustifyText(\""<<(n?"LEFT":"RIGHT")<<"\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"KfN"<<c<<"P"<<p<<"\");}\n";}
         for(int slot=0;slot<3;++slot)for(size_t i=0;i<icons.entries.size();++i){if(!IconSlot(icons.entries[i],slot)||(slot==1&&!i))continue;
             out<<"CreateControl(\""<<IconControl(slot,static_cast<int>(i))<<"\",\"STATIC\"){Position("<<split+4+slot*g.icon<<','<<(g.rowHeight-g.icon)/2<<");Size("<<g.icon<<','<<g.icon<<");Style(\"INERT\");ColorGroup(\"KfC"<<((i||slot==1)?8:2)<<"P"<<p<<"\");";
-            if(i)out<<"Image(\""<<icons.entries[i].texture<<".tga\");";else out<<"Style(\"TRANSPARENT\");Font(\"TINY\");Text(\""<<(slot==1?"-":"?")<<"\");JustifyText(\"CENTER\");";out<<"}\n";
+            if(i)out<<"Image(\""<<icons.entries[i].texture<<".tga\");";else out<<"Style(\"TRANSPARENT\");Font(\"TINY\");Text(\"-\");JustifyText(\"CENTER\");";out<<"}\n";
         }
         for(size_t i=0;i<reticles.size();++i){const auto&sprite=reticles[i];if(sprite.texture.empty())continue;
             const int w=sprite.w>=sprite.h?g.icon:(std::max)(1,g.icon*sprite.w/sprite.h);

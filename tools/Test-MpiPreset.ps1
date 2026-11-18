@@ -102,6 +102,53 @@ svar3 = "Preserved_"
         Assert ($net.ivar104 -eq '0') 'Clear CPUs beyond the actual map capacity.'
     }
     foreach ($file in $before.Keys) { Assert ((Get-FileHash -LiteralPath $file).Hash -eq $before[$file]) 'Never modify a source map.' }
+    # T-821: AI Commander and Concurrent scrap are separate session integers.
+    $src = Join-Path (Split-Path $PSScriptRoot -Parent) 'src'
+    $strat = [IO.File]::ReadAllText((Join-Path $src 'strategy\VRVStrat.cpp'))
+    $boot = [IO.File]::ReadAllText((Join-Path $src 'shared\WorkshopBootstrap.cpp'))
+    $runtime = [IO.File]::ReadAllText((Join-Path $src 'shared\RuntimeData.h'))
+    $m = [regex]::Match($strat, 's\.AiCommander\s*=\s*\(GetVarItemInt\("network\.session\.(ivar\d+)"\)')
+    Assert $m.Success 'VRVStrat.cpp: AI Commander must read one session integer.'
+    $aiVar = $m.Groups[1].Value
+    Assert ($aiVar -eq 'ivar124') 'AI Commander keeps ivar124 (docs/CONTROLS.md, AI_Unit''s shell).'
+    $m = [regex]::Match($boot, '(?s)bool ParallelScrapWanted\(\)\s*\{.*?IsNetworkOn\(\)\)\s*return\s+GetVarItemInt\(([^)]+)\)')
+    Assert $m.Success 'WorkshopBootstrap.cpp: Concurrent scrap must read a session integer in a network game.'
+    $reader = $m.Groups[1].Value.Trim()
+    $scrapName = $null
+    if ($reader -match '^"network\.session\.(ivar\d+)"$') { $scrapVar = $Matches[1] }
+    else {
+        $scrapName = ($reader -split '::')[-1]
+        $c = [regex]::Match($runtime, [regex]::Escape($scrapName) + '\[\]\s*=\s*"network\.session\.(ivar\d+)"')
+        Assert $c.Success "RuntimeData.h must define $scrapName."
+        $scrapVar = $c.Groups[1].Value
+    }
+    Assert ($scrapVar -ne $aiVar) "Concurrent scrap and AI Commander both read network.session.$aiVar."
+    $index = [int]($scrapVar -replace 'ivar', '')
+    # 0..127 are the host's settings (128+ are per-player blocks, engine 0x1d7e83).
+    # Taken: stock 0-49 and 63, VSR 50, 53-55, 60, 67-104, 115, 117-121, 127,
+    # VRV 105-114, 122-124, FE: Remastered 116, 125, 126, Stock Expansion 123-127.
+    $taken = @(0..50) + @(53, 54, 55, 60, 63) + @(67..127)
+    Assert ($index -ge 0 -and $index -le 127 -and $taken -notcontains $index) "Concurrent scrap's $scrapVar is not a free host session integer."
+    $roll = [regex]::Match($runtime, '(?s)inline std::string ProjectMpiStatsRoll\(.*?\n\}')
+    Assert $roll.Success 'RuntimeData.h: ProjectMpiStatsRoll is missing.'
+    $writesScrap = $roll.Value.Contains("network.session.$scrapVar ") -or ($scrapName -and $roll.Value.Contains($scrapName))
+    Assert $writesScrap "The MPI NOW roll must write $scrapVar, the integer the mission reads."
+    Assert (-not $roll.Value.Contains("network.session.$aiVar ")) 'The MPI NOW roll must leave AI Commander to the session.'
+    foreach ($key in $preset.NetVars.Keys) { Assert ($key -ne $scrapVar) "Map NetVars must not preset Concurrent scrap ($scrapVar)." }
+    # T-739: Enhance AI weapons is its own free host integer: Strategy02 reads
+    # the one the MPI NOW roll writes, apart from AI Commander and the scrap switch.
+    $m = [regex]::Match($strat, 's\.EnhanceAIWeapons\s*=\s*\(GetVarItemInt\("network\.session\.(ivar\d+)"\)')
+    Assert $m.Success 'VRVStrat.cpp: Enhance AI weapons must read one session integer.'
+    $weaponsVar = $m.Groups[1].Value
+    $c = [regex]::Match($runtime, 'kMpiEnhanceWeaponsVar\[\]\s*=\s*"network\.session\.(ivar\d+)"')
+    Assert ($c.Success -and $c.Groups[1].Value -eq $weaponsVar) "RuntimeData.h kMpiEnhanceWeaponsVar must name $weaponsVar, the integer Strategy02 reads."
+    Assert ($weaponsVar -ne $aiVar -and $weaponsVar -ne $scrapVar -and $weaponsVar -ne 'ivar122' -and $weaponsVar -ne 'ivar123') "Enhance AI weapons shares $weaponsVar with another setting."
+    $index = [int]($weaponsVar -replace 'ivar', '')
+    Assert ($index -ge 0 -and $index -le 127 -and $taken -notcontains $index) "Enhance AI weapons' $weaponsVar is not a free host session integer."
+    Assert ($roll.Value.Contains('kMpiEnhanceWeaponsVar') -and $roll.Value.Contains('enhanceaiweapons?1:0')) 'The MPI NOW roll must write the Enhance AI weapons choice.'
+    foreach ($key in $preset.NetVars.Keys) { Assert ($key -ne $weaponsVar) "Map NetVars must not preset Enhance AI weapons ($weaponsVar)." }
+    $prep = [IO.File]::ReadAllText((Join-Path $src 'shared\MapPreparation.cpp'))
+    Assert ([regex]::IsMatch($prep, '(?s)ProjectMpiStatsRoll\(.*?"concurrentextractor".*?"enhanceaiweapons"\)\.c_str\(\)\)==1\)\);')) 'MapPreparation.cpp: the MPI NOW trip must pass the slot''s Enhance AI weapons to the roll.'
     $preloadSource = Join-Path $work 'preload-source'
     New-Item -ItemType Directory -Path $preloadSource | Out-Null
     $preloadCases = @(

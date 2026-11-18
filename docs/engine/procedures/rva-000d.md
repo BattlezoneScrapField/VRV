@@ -73,7 +73,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd2143` | `GetEjectRatio` | 55 | SDK comment | [GetEjectRatio](../API-REFERENCE.md) |
 | `0xd217a` | `GetMissionFilename` | 37 | SDK comment | [GetMissionFilename](../API-REFERENCE.md) |
 | `0xd219f` | `GetQueuedItem` | 126 | declaration only | [GetQueuedItem](../API-REFERENCE.md) |
-| `0xd221d` | `GetBuildClass` | 128 | SDK comment | [GetBuildClass](../API-REFERENCE.md) |
+| `0xd221d` | `GetBuildClass` | 128 | legacy topic citation | [GetBuildClass](../API-REFERENCE.md); [PRODUCTION-PROGRESS; legacy](../../engine/PRODUCTION-PROGRESS.md) |
 | `0xd229d` | `IsBusy` | 89 | SDK comment | [IsBusy](../API-REFERENCE.md) |
 | `0xd22f6` | `CanBuild` | 81 | SDK comment | [CanBuild](../API-REFERENCE.md) |
 | `0xd2347` | `GetBZCCLocalizedString` | 15 | SDK comment | [GetBZCCLocalizedString](../API-REFERENCE.md) |
@@ -97,7 +97,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd26e8` | `SecondsToTurns` | 35 | SDK comment | [SecondsToTurns](../API-REFERENCE.md) |
 | `0xd270b` | `SetInterpolablePosition` | 53 | explicit topic scope | [SetInterpolablePosition](../API-REFERENCE.md); [OBJECT-MOTION; explicit](../../engine/OBJECT-MOTION.md) |
 | `0xd2740` | `SetInterpolablePosition` | 123 | explicit topic scope | [SetInterpolablePosition](../API-REFERENCE.md); [OBJECT-MOTION; explicit](../../engine/OBJECT-MOTION.md) |
-| `0xd27bb` | `Dropoff` | 94 | declaration only | [Dropoff](../API-REFERENCE.md) |
+| `0xd27bb` | `Dropoff` | 94 | SDK comment | [Dropoff](../API-REFERENCE.md) |
 | `0xd2819` | `Mine` | 94 | SDK comment | [Mine](../API-REFERENCE.md) |
 | `0xd2877` | `GetWeaponMask` | 28 | SDK comment | [GetWeaponMask](../API-REFERENCE.md) |
 | `0xd2893` | `GetGroup` | 28 | SDK comment | [GetGroup](../API-REFERENCE.md) |
@@ -158,13 +158,13 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd3457` | `GetPathPoints` | 85 | SDK comment | [GetPathPoints](../API-REFERENCE.md) |
 | `0xd34ac` | `GetOutputPath` | 58 | SDK comment | [GetOutputPath](../API-REFERENCE.md) |
 | `0xd34e6` | `TerrainGetHeightAndNormal` | 37 | SDK comment | [TerrainGetHeightAndNormal](../API-REFERENCE.md) |
-| `0xd350b` | `TerrainIsWater` | 113 | declaration only | [TerrainIsWater](../API-REFERENCE.md) |
-| `0xd357c` | `TerrainIsWater` | 115 | declaration only | [TerrainIsWater](../API-REFERENCE.md) |
+| `0xd350b` | `TerrainIsWater` | 113 | SDK comment | [TerrainIsWater](../API-REFERENCE.md) |
+| `0xd357c` | `TerrainIsWater` | 115 | SDK comment | [TerrainIsWater](../API-REFERENCE.md) |
 | `0xd35ef` | `KickPlayer` | 88 | SDK comment | [KickPlayer](../API-REFERENCE.md) |
 | `0xd3647` | `SetAutoGroupUnits` | 13 | SDK comment | [SetAutoGroupUnits](../API-REFERENCE.md) |
 | `0xd3654` | `SetGravity` | 33 | SDK comment | [SetGravity](../API-REFERENCE.md) |
-| `0xd3675` | `SetCommand` | 94 | declaration only | [SetCommand](../API-REFERENCE.md) |
-| `0xd36d3` | `SetCommand` | 136 | declaration only | [SetCommand](../API-REFERENCE.md) |
+| `0xd3675` | `SetCommand` | 94 | SDK comment | [SetCommand](../API-REFERENCE.md) |
+| `0xd36d3` | `SetCommand` | 136 | SDK comment | [SetCommand](../API-REFERENCE.md) |
 | `0xd375b` | `GetNearestPerson` | 350 | SDK comment | [GetNearestPerson](../API-REFERENCE.md) |
 | `0xd38b9` | `GetNearestPowerup` | 287 | SDK comment | [GetNearestPowerup](../API-REFERENCE.md) |
 | `0xd39d8` | `GetNearestEnemy` | 432 | SDK comment | [GetNearestEnemy](../API-REFERENCE.md) |
@@ -333,14 +333,14 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd5fd6` | `GetSpawnpointHandle` | 12 | explicit topic scope | [GetSpawnpointHandle](../API-REFERENCE.md); [MISSION-STATE; explicit](../../engine/MISSION-STATE.md) |
 | `0xd5fe2` | `GetSpawnpoint` | 19 | SDK comment | [GetSpawnpoint](../API-REFERENCE.md) |
 | `0xd5ff5` | `GetSafestSpawnpoint` | 19 | SDK comment | [GetSafestSpawnpoint](../API-REFERENCE.md) |
-| `0xd6008` | `Write` | 37 | declaration only | [Write](../API-REFERENCE.md) |
-| `0xd602d` | `Write` | 37 | declaration only | [Write](../API-REFERENCE.md) |
-| `0xd6052` | `Write` | 33 | declaration only | [Write](../API-REFERENCE.md) |
-| `0xd6073` | `Write` | 33 | declaration only | [Write](../API-REFERENCE.md) |
-| `0xd6094` | `Read` | 40 | declaration only | [Read](../API-REFERENCE.md) |
-| `0xd60bc` | `Read` | 40 | declaration only | [Read](../API-REFERENCE.md) |
-| `0xd60e4` | `Read` | 33 | declaration only | [Read](../API-REFERENCE.md) |
-| `0xd6105` | `Read` | 36 | declaration only | [Read](../API-REFERENCE.md) |
+| `0xd6008` | `Write` | 37 | SDK comment | [Write](../API-REFERENCE.md) |
+| `0xd602d` | `Write` | 37 | SDK comment | [Write](../API-REFERENCE.md) |
+| `0xd6052` | `Write` | 33 | SDK comment | [Write](../API-REFERENCE.md) |
+| `0xd6073` | `Write` | 33 | SDK comment | [Write](../API-REFERENCE.md) |
+| `0xd6094` | `Read` | 40 | SDK comment | [Read](../API-REFERENCE.md) |
+| `0xd60bc` | `Read` | 40 | SDK comment | [Read](../API-REFERENCE.md) |
+| `0xd60e4` | `Read` | 33 | SDK comment | [Read](../API-REFERENCE.md) |
+| `0xd6105` | `Read` | 36 | SDK comment | [Read](../API-REFERENCE.md) |
 | `0xd6129` | `ConvertHandles` | 36 | declaration only | [ConvertHandles](../API-REFERENCE.md) |
 | `0xd614d` | `StopEarthQuake` | 5 | SDK comment | [StopEarthQuake](../API-REFERENCE.md) |
 | `0xd6152` | `UpdateEarthQuake` | 14 | SDK comment | [UpdateEarthQuake](../API-REFERENCE.md) |
@@ -391,7 +391,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd6c5d` | `AllLookAt` | 70 | SDK comment | [AllLookAt](../API-REFERENCE.md) |
 | `0xd6ca3` | `LookAt` | 79 | SDK comment | [LookAt](../API-REFERENCE.md) |
 | `0xd6cf2` | `Build` | 90 | SDK comment | [Build](../API-REFERENCE.md) |
-| `0xd6d4c` | `Dropoff` | 153 | declaration only | [Dropoff](../API-REFERENCE.md) |
+| `0xd6d4c` | `Dropoff` | 153 | SDK comment | [Dropoff](../API-REFERENCE.md) |
 | `0xd6de5` | `Pickup` | 62 | SDK comment | [Pickup](../API-REFERENCE.md) |
 | `0xd6e23` | `GetIn` | 152 | SDK comment | [GetIn](../API-REFERENCE.md) |
 | `0xd6ebb` | `Retreat` | 21 | SDK comment | [Retreat](../API-REFERENCE.md) |

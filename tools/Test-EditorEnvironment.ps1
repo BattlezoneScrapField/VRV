@@ -50,17 +50,27 @@ $extraRanges = @{
 	'vrv.editor.save.final' = @(0, 1)
 	'vrv.editor.pool.press' = @(0, 1)
 	'editor.texture.index' = @(0, 63)
-	'vrv.editor.snd.interval' = @(1, 600)
-	'vrv.editor.snd.volume' = @(0, 100)
-	'vrv.editor.snd.range' = @(1, 2000)
-	'vrv.editor.snd.press' = @(0, 1)
+	'vrv.editor.snd.hear' = @(0, 1)
+	'vrv.editor.snd.press' = @(0, 18)
 	'vrv.editor.projects.press' = @(0, 10)
 	'vrv.editor.projects.refresh' = @(0, 1)
 	'vrv.editor.projects.prev' = @(0, 1)
 	'vrv.editor.projects.next' = @(0, 1)
 }
+# T-838: the Sounds tab's sliders, each with SoundPoints.h's range and first value.
+$soundHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\SoundPoints.h'))
+$soundNames = @{ VOLUME = 'volume'; RANGE = 'range'; INTERVAL = 'interval'; JITTER = 'jitter'; PITCH = 'pitch'; NEAR = 'near' }
+$soundSeen = 0
+foreach ($m in [regex]::Matches($soundHeader, 'static const Range k([A-Z]+) = \{ (\d+), (\d+), (\d+) \};')) {
+	$v = 'vrv.editor.snd.' + $soundNames[$m.Groups[1].Value]
+	$extraRanges[$v] = @([int]$m.Groups[2].Value, [int]$m.Groups[3].Value)
+	$initial[$v] = [int]$m.Groups[4].Value
+	$soundSeen++
+}
+Assert ($soundSeen -eq 6) "SoundPoints.h gives the Sounds tab's 6 sliders ($soundSeen)."
+$initial['vrv.editor.snd.hear'] = 1
 foreach ($k in $extraRanges.Keys) { Assert (-not $ranges.ContainsKey($k)) "$k is an extra editor variable."; $ranges[$k] = $extraRanges[$k] }
-$extraStrings = @('vrv.editor.snd.file', 'vrv.editor.projects.pageinfo') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" })
+$extraStrings = @('vrv.editor.snd.file', 'vrv.editor.snd.status', 'vrv.editor.snd.pageinfo', 'vrv.editor.projects.pageinfo') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" }) + @(1..8 | ForEach-Object { "vrv.editor.snd.row$_" })
 $saveStrings += $extraStrings
 
 # Made in the cfg, in range, and nothing else made.
@@ -121,7 +131,12 @@ Assert ($header.Contains('kSUN_PAGE = 11, kAIR_PAGE = 12')) 'the DLL keeps Sun o
 Assert ($header.Contains('kWEATHER_PAGE = 15') -and $header.Contains('kWEATHER_WINDOW = "|VrvEditorWeather"')) 'the DLL keeps Weather on page 15 and names its window.'
 Assert ($terrain.Contains('kMIRROR_PAGE = 13, kSHAPE_PAGE = 14, kSAVE_PAGE = 16')) 'the DLL keeps Mirror on page 13, Shape on 14 and Save on 16.'
 Assert ($terrain.Contains('kMIRROR_WINDOW = "|VrvEditorMirror"') -and $terrain.Contains('kSHAPE_WINDOW = "|VrvEditorShape"') -and $terrain.Contains('kSAVE_WINDOW = "|VrvEditorSave"')) 'the DLL names the Mirror, Shape and Save windows.'
-$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'), @('Weather', 15, 'VrvEditorWeather'), @('Save', 16, 'VrvEditorSave'))
+$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'), @('Weather', 15, 'VrvEditorWeather'), @('Save', 16, 'VrvEditorSave'), @('Sounds', 18, 'VrvEditorSounds'))
+# T-838: the DLL's Sounds page and window (SoundPointsHost.cpp), every press a button.
+$soundHost = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\SoundPointsHost.cpp'))
+Assert ($soundHost.Contains('kPAGE = 18') -and $soundHost.Contains('kWINDOW = "VrvEditorSounds"')) 'the DLL keeps Sounds on page 18 and names its window.'
+foreach ($n in @(1..9) + @(11..18)) { Assert ($cfg.Contains("Cmd(`"vrv.editor.snd.press $n`");")) "a Sounds button presses $n." }
+Assert (-not $cfg.Contains('SndMake')) 'the old sound loop button (T-716) is gone.'
 $windows = $tabs | ForEach-Object { $_[2] }
 foreach ($tab in $tabs) {
 	Assert ($cfg -match ('Value\(' + $tab[1] + '\); UseVar\("editor\.page"\); NotifyParent\("Button::Select", "' + $tab[0] + '"\)')) "the $($tab[0]) tab sets page $($tab[1])."
@@ -159,7 +174,7 @@ foreach ($part in $parts) {
 		}
 	}
 }
-Assert ($windowsSeen -eq 8) "the tabs, six windows and the live brush line are read ($windowsSeen)."
+Assert ($windowsSeen -eq 9) "the tabs, seven windows and the live brush line are read ($windowsSeen)."
 # The live brush's line lies under the Height page's window (0, 65, 160 x 425), the
 # DLL shows it (EditorTerrain.h kLIVE_WINDOW).
 $liveWindow = [regex]::Match($cfg, 'CreateControl\("VrvEditorLive", "WINDOW"\)\s*\{\s*Pos\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')

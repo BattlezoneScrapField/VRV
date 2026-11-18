@@ -1,6 +1,9 @@
 <# Actual publisher retention and failure cleanup, confined to generated fixtures. #>
 [CmdletBinding()]
-param([string]$PublisherScript=(Join-Path $PSScriptRoot 'New-WorkshopRelease.ps1'))
+param([string]$PublisherScript)
+# Under [CmdletBinding()] the param default is evaluated before Windows
+# PowerShell 5.1 sets $PSScriptRoot, so it is resolved here instead.
+if(-not $PublisherScript) { $PublisherScript = Join-Path $PSScriptRoot 'New-WorkshopRelease.ps1' }
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'WorkshopOutputRetention.ps1')
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -8,6 +11,12 @@ $work=Join-Path $tempRoot ('VRV-publisher-test-'+[guid]::NewGuid().ToString('N')
 $dist=Join-Path $work 'dist'
 $checks=0
 function Check([bool]$Ok,[string]$Why) {if(-not $Ok) {throw "FAIL: $Why"};$script:checks++}
+# Windows PowerShell 5.1 throws NullReferenceException removing a junction
+# with Remove-Item on some hosts; the .NET call removes the link itself.
+function Remove-VrvJunction([string]$Path) {
+    if(-not $Path -or -not (Test-Path -LiteralPath $Path)) {return}
+    try {Remove-Item -LiteralPath $Path -Force -ErrorAction Stop} catch {[IO.Directory]::Delete($Path,$false)}
+}
 function Write-VrvFixture([string]$Path,[string]$Body) {New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null;[IO.File]::WriteAllText($Path,$Body)}
 try {
     Write-VrvFixture (Join-Path $dist 'workshop/VRV/payload.txt') 'current'
@@ -39,7 +48,7 @@ try {
     New-Item -ItemType Junction -Path $link -Target $outside | Out-Null
     $refused=$false;try {Remove-VrvPublisherStage $dist $linked} catch {$refused=$true}
     Check ($refused -and (Test-Path (Join-Path $outside 'keep.txt'))) 'reject junction descendants before removing any bytes'
-    Remove-Item -LiteralPath $link -Force
+    Remove-VrvJunction $link
     Remove-VrvPublisherStage $dist $linked
     # Execute the real producer with a builder that writes a partial attempt
     # and then fails. Current outputs must survive; finally owns its stage.
@@ -66,7 +75,7 @@ throw 'simulated builder failure'
 } finally {
     # This fixture owns this exact temp subtree. Remove the junction itself
     # before recursive cleanup, including when an assertion interrupted it.
-    if($link -and (Test-Path -LiteralPath $link)) {Remove-Item -LiteralPath $link -Force}
+    Remove-VrvJunction $link
     $full=[IO.Path]::GetFullPath($work)
     if((Split-Path $full -Parent) -ine $tempRoot -or (Split-Path $full -Leaf) -notlike 'VRV-publisher-test-*') {throw 'Unexpected publisher fixture cleanup path.'}
     if(Test-Path -LiteralPath $full) {Remove-Item -LiteralPath $full -Recurse -Force}

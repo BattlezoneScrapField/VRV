@@ -325,6 +325,187 @@ static void LyingBands(float scale)
 		!StatusBars(std::regex_replace(std::string(kLYING_PANEL), std::regex("Size\\(90, 90\\)"), "Size(91, 90)"), none), "lying bars placed another way: the ring");
 }
 
+// The pocket service charges (GaugeHud.h, UnitOrders::PocketHud) at Scale:
+// two discs by the hull bar, a dark ring and a grey and a lit face each, and
+// the use cooldown's arcs outside them, one twelfth of the circle each,
+// standing in order and clear of the bar (T-914, SRC-796). The ground scrap
+// bonus shares the right disc: its green shard inside it and its own twelve
+// arcs around it, no third circle, the word SCRAP centred under the two discs
+// (T-925, SRC-806; below the discs since T-922, where it stays off the main
+// gauge).
+static void PocketDiscs(float scale)
+{
+	using namespace vrv::hud;
+	GaugeBars bars = {};
+	Check(StatusBars(kBARS_PANEL, bars), "a status panel with its own bars");
+	const auto files = GaugeHudFiles(scale, &bars);
+	Check(files.count(kPOCKET_HUD_CFG) == 1, "the pocket charges' file");
+	const std::string &cfg = files.at(kPOCKET_HUD_CFG);
+	const Rect box = Box(cfg);
+	Check(box.x == 0 && box.y == 0 && box.w == kGAUGE_BOX_W && box.h == kGAUGE_BOX_H, "the pocket charges' box is the gauge's");
+	const auto controls = Controls(cfg);
+	Check(controls.size() == 2u * (3u + kPOCKET_RING_SEGMENTS) + (1u + kPOCKET_RING_SEGMENTS),
+		"two charges, a dark ring, a grey and a lit face and the cooldown arcs each, and the scrap shard with its arcs");
+	const Control *back[2] = { NULL, NULL }, *full[2] = { NULL, NULL }, *dim[2] = { NULL, NULL };
+	std::vector<const Control *> ring[2];
+	for(const auto &c : controls)
+	{
+		if(c.name == "Back1") back[0] = &c; else if(c.name == "Back2") back[1] = &c;
+		else if(c.name == "Full1") full[0] = &c; else if(c.name == "Full2") full[1] = &c;
+		else if(c.name == "Dim1") dim[0] = &c; else if(c.name == "Dim2") dim[1] = &c;
+		else if(c.name.size() > 6 && c.name.compare(0, 4, "Ring") == 0)
+		{
+			const int charge = c.name[4] - '1', segment = atoi(c.name.c_str() + 6) - 1;
+			Check(charge >= 0 && charge < 2 && segment >= 0 && segment < kPOCKET_RING_SEGMENTS, "a cooldown arc's name");
+			if(charge >= 0 && charge < 2)
+				ring[charge].push_back(&c);
+		}
+	}
+	for(int i = 0; i < 2; ++i)
+	{
+		Check(back[i] && full[i] && dim[i] && ring[i].size() == (size_t)kPOCKET_RING_SEGMENTS, "a charge's layers are all there");
+		Check(back[i]->x == full[i]->x && back[i]->y == full[i]->y && back[i]->x == dim[i]->x && back[i]->y == dim[i]->y &&
+			back[i]->w == full[i]->w && back[i]->h == full[i]->h && back[i]->w == dim[i]->w,
+			"a charge's ring, grey face and lit face share one place");
+		Check(2 * back[i]->x + back[i]->w == 2 * ring[i][0]->x + ring[i][0]->w &&
+			2 * back[i]->y + back[i]->h == 2 * ring[i][0]->y + ring[i][0]->h,
+			"a charge's disc and its cooldown ring share one centre");
+		Check(back[i]->x > 0 && back[i]->y > 0 && back[i]->x + back[i]->w <= kGAUGE_BOX_W && back[i]->y + back[i]->h <= kGAUGE_BOX_H,
+			"a charge's disc lies inside the gauge's box");
+		Check(back[i]->x + back[i]->w <= bars.hull.x, "a charge's disc stays clear of the hull bar");
+		Check(back[i]->image == "vrv_pocket_back.tga" && full[i]->image == "vrv_pocket_full.tga" && dim[i]->image == "vrv_pocket_dim.tga",
+			"a charge's own textures");
+		const unsigned char *raised = Pixels(files, *back[i], scale), *lit = Pixels(files, *full[i], scale), *grey = Pixels(files, *dim[i], scale);
+		const int w = Round((float)back[i]->w * scale), h = Round((float)back[i]->h * scale);
+		const int cx = w / 2, cy = h / 2;
+		Check(raised[(cy * w + cx) * 4 + 3] == 0, "a spent charge is hollow at its middle");
+		Check(raised[(cy * w + cx - Round(6.0f * scale)) * 4 + 3] > 0, "a spent charge shows its rim");
+		Check(lit[(cy * w + cx) * 4 + 3] > 0, "a carried charge is a full disc");
+		Check(grey[(cy * w + cx) * 4 + 3] > 0 && grey[(cy * w + cx) * 4 + 2] < 200 &&
+			grey[(cy * w + cx) * 4 + 2] == grey[(cy * w + cx) * 4 + 1] && grey[(cy * w + cx) * 4 + 1] == grey[(cy * w + cx) * 4],
+			"an unavailable charge is grey");
+		const double pi = 3.14159265358979323846, radius = 8.1 * scale;
+		for(int k = 0; k < kPOCKET_RING_SEGMENTS; ++k)
+		{
+			const Control *seg = ring[i][(size_t)k];
+			char wanted[48];
+			snprintf(wanted, sizeof(wanted), "vrv_pocket_ring%d.tga", k + 1);
+			Check(seg->image == wanted, "a cooldown arc's own texture");
+			Check(seg->x == ring[i][0]->x && seg->y == ring[i][0]->y && seg->w == ring[i][0]->w && seg->h == ring[i][0]->h,
+				"a charge's cooldown arcs share one place");
+			Check(seg->x + seg->w <= kGAUGE_BOX_W && seg->y > 0 && seg->y + seg->h <= kGAUGE_BOX_H, "a cooldown arc lies inside the gauge's box");
+			Check(seg->x + seg->w <= bars.hull.x, "a cooldown arc stays clear of the hull bar");
+			const unsigned char *arc = Pixels(files, *seg, scale);
+			const int aw = Round((float)seg->w * scale), ah = Round((float)seg->h * scale);
+			const double angle = (180.0 + 360.0 * k / kPOCKET_RING_SEGMENTS + 180.0 / kPOCKET_RING_SEGMENTS) * pi / 180.0;
+			const int px = aw / 2 + (int)floor(radius * cos(angle)), py = ah / 2 + (int)floor(radius * sin(angle));
+			Check(arc[(py * aw + px) * 4 + 3] > 0, "a cooldown arc lights its own part of the ring");
+			const int qx = aw / 2 + (int)floor(radius * cos(angle + pi)), qy = ah / 2 + (int)floor(radius * sin(angle + pi));
+			Check(arc[(qy * aw + qx) * 4 + 3] == 0, "a cooldown arc leaves the rest of the ring dark");
+		}
+	}
+	Check(back[0]->x + back[0]->w <= back[1]->x && back[1]->x + back[1]->w <= bars.hull.x, "the two charges stand in order by the hull bar");
+	// The scrap bonus's own indicator, sharing the file: its twelve arcs wrap
+	// the right-hand disc, the green shard stands inside that disc, and the
+	// word SCRAP is centred under the two discs, so no third circle is drawn
+	// (T-925, SRC-806). The word is a text control (no Image), so its place
+	// is read on its own.
+	const Control *scrapShard = NULL, *scrapBack = NULL;
+	std::vector<const Control *> scrapRing;
+	for(const auto &c : controls)
+	{
+		if(c.name == "ScrapBack") scrapBack = &c;
+		else if(c.name == "ScrapShard") scrapShard = &c;
+		else if(c.name.size() > 9 && c.name.compare(0, 9, "ScrapRing") == 0)
+		{
+			const int segment = atoi(c.name.c_str() + 9) - 1;
+			Check(segment >= 0 && segment < kPOCKET_RING_SEGMENTS, "a scrap cooldown arc's name");
+			scrapRing.push_back(&c);
+		}
+	}
+	Check(!scrapBack, "the scrap bonus draws no third disc (T-925)");
+	Check(scrapShard && scrapRing.size() == (size_t)kPOCKET_RING_SEGMENTS, "the scrap bonus's arcs and shard are all there");
+	Check(scrapShard->image == "vrv_scrap_ready.tga", "the scrap indicator's texture");
+	for(int k = 0; k < kPOCKET_RING_SEGMENTS; ++k)
+	{
+		const Control *seg = scrapRing[(size_t)k];
+		char wanted[48];
+		snprintf(wanted, sizeof(wanted), "vrv_scrap_ring%d.tga", k + 1);
+		Check(seg->image == wanted, "a scrap cooldown arc's own texture");
+		Check(seg->x == ring[1][(size_t)0]->x && seg->y == ring[1][(size_t)0]->y &&
+			seg->w == ring[1][(size_t)0]->w && seg->h == ring[1][(size_t)0]->h,
+			"the scrap cooldown arcs wrap the right-hand disc");
+	}
+	Check(abs((2 * scrapShard->x + scrapShard->w) - (2 * back[1]->x + back[1]->w)) <= 1 &&
+		abs((2 * scrapShard->y + scrapShard->h) - (2 * back[1]->y + back[1]->h)) <= 1,
+		"the shard sits in the right-hand disc");
+	{
+		int labelX = 0, labelY = 0, labelW = 0, labelH = 0;
+		const size_t at = cfg.find("\tCreateControl(\"ScrapLabel\"");
+		Check(at != std::string::npos && sscanf_s(cfg.c_str() + at,
+			"\tCreateControl(\"ScrapLabel\", \"STATIC\") { ColorGroup(\"%*[^\"]\"); Pos(%d, %d); Size(%d, %d);",
+			&labelX, &labelY, &labelW, &labelH) == 4, "the word SCRAP has a place");
+		Check(abs(2 * labelX + labelW - (back[0]->x + back[1]->x + back[1]->w)) <= 2,
+			"the word SCRAP is centred under the two discs (T-925)");
+		Check(labelY >= back[0]->y + back[0]->h, "the word SCRAP stands below the discs");
+		Check(labelX >= 0 && labelX + labelW <= bars.hull.x && labelY + labelH <= kGAUGE_BOX_H,
+			"the word SCRAP stays clear of the hull bar and inside the box");
+	}
+	{
+		const unsigned char *shard = Pixels(files, *scrapShard, scale);
+		const int w = Round((float)scrapShard->w * scale), h = Round((float)scrapShard->h * scale);
+		const unsigned char *middle = shard + ((h / 2) * w + w / 2) * 4;
+		Check(middle[3] > 0 && middle[1] > middle[0] && middle[1] > middle[2], "the available shard is green");
+	}
+	const double pi = 3.14159265358979323846, radius = 8.1 * scale;
+	for(int k = 0; k < kPOCKET_RING_SEGMENTS; ++k)
+	{
+		const Control *seg = scrapRing[(size_t)k];
+		const unsigned char *arc = Pixels(files, *seg, scale);
+		const int aw = Round((float)seg->w * scale), ah = Round((float)seg->h * scale);
+		const double angle = (180.0 + 360.0 * k / kPOCKET_RING_SEGMENTS + 180.0 / kPOCKET_RING_SEGMENTS) * pi / 180.0;
+		const int px = aw / 2 + (int)floor(radius * cos(angle)), py = ah / 2 + (int)floor(radius * sin(angle));
+		Check(arc[(py * aw + px) * 4 + 3] > 0, "a scrap arc lights its own part of the ring");
+		const int qx = aw / 2 + (int)floor(radius * cos(angle + pi)), qy = ah / 2 + (int)floor(radius * sin(angle + pi));
+		Check(arc[(qy * aw + qx) * 4 + 3] == 0, "a scrap arc leaves the rest of the ring dark");
+	}
+	Check(cfg.find("CreateControl(\"ScrapLabel\"") != std::string::npos && cfg.find("Text(\"SCRAP\")") != std::string::npos &&
+		cfg.find("ColorGroup(\"HULLGAUGE\")") != std::string::npos, "the word SCRAP sits under the discs");
+	Check(cfg.find("UseVar(") == std::string::npos, "no part of the pocket HUD follows a variable (T-931: no digits)");
+	// By the game's own ring gauge the same file is made without the panel's
+	// bars: the shard still sits in the right disc, its arcs wrap that disc
+	// and the word stands below the discs inside the box (T-925).
+	{
+		const auto ringFiles = GaugeHudFiles(scale);
+		const std::string &ringCfg = ringFiles.at(kPOCKET_HUD_CFG);
+		const auto ringControls = Controls(ringCfg);
+		const Control *rBack[2] = { NULL, NULL }, *rShard = NULL, *rArc = NULL, *rRing2 = NULL;
+		for(const auto &c : ringControls)
+		{
+			if(c.name == "Back1") rBack[0] = &c;
+			else if(c.name == "Back2") rBack[1] = &c;
+			else if(c.name == "ScrapShard") rShard = &c;
+			else if(c.name == "ScrapRing1") rArc = &c;
+			else if(c.name == "Ring2_1") rRing2 = &c;
+		}
+		Check(rBack[0] && rBack[1] && rShard && rArc && rRing2, "the ring HUD's discs, scrap shard and arcs are all there");
+		Check(rArc->x == rRing2->x && rArc->y == rRing2->y && rArc->w == rRing2->w && rArc->h == rRing2->h,
+			"by the game's ring the scrap arcs wrap the right disc");
+		Check(abs((2 * rShard->x + rShard->w) - (2 * rBack[1]->x + rBack[1]->w)) <= 1 &&
+			abs((2 * rShard->y + rShard->h) - (2 * rBack[1]->y + rBack[1]->h)) <= 1,
+			"by the game's ring the shard sits in the right disc");
+		int rLabelX = 0, rLabelY = 0, rLabelW = 0, rLabelH = 0;
+		const size_t rAt = ringCfg.find("\tCreateControl(\"ScrapLabel\"");
+		Check(rAt != std::string::npos && sscanf_s(ringCfg.c_str() + rAt,
+			"\tCreateControl(\"ScrapLabel\", \"STATIC\") { ColorGroup(\"%*[^\"]\"); Pos(%d, %d); Size(%d, %d);",
+			&rLabelX, &rLabelY, &rLabelW, &rLabelH) == 4, "the ring HUD's word SCRAP has a place");
+		Check(abs(2 * rLabelX + rLabelW - (rBack[0]->x + rBack[1]->x + rBack[1]->w)) <= 2,
+			"by the game's ring the word SCRAP is centred under the two discs (T-925)");
+		Check(rLabelX >= 0 && rLabelX + rLabelW <= kGAUGE_BOX_W && rLabelY >= rBack[0]->y + rBack[0]->h &&
+			rLabelY + rLabelH <= kGAUGE_BOX_H, "by the game's ring the word SCRAP stands below the discs inside the box");
+	}
+}
+
 int main(void)
 {
 	using namespace vrv::hud;
@@ -370,6 +551,7 @@ int main(void)
 		Bands(scale);
 		BarBands(scale);
 		LyingBands(scale);
+		PocketDiscs(scale);
 	}
 	// A scale off the Options' steps (launch.ini edited by hand) still makes them.
 	Check(TargetHudFiles(stock, 1080, 1.3f).count(kTARGET_HUD_CFG) == 1 && GaugeHudFiles(1.3f).count(kJET_HUD_CFG) == 1, "any scale makes the files");

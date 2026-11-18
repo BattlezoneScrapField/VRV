@@ -78,7 +78,7 @@ foreach ($block in $pasteBlocks) {
 }
 # The engine mounts what this order names, so the listing markers follow every
 # dependency and stock resource instead of recursing over the whole item.
-$order = @('AppendToMyDocs("VRV")', 'AddDirRecurse("@mydocsdir\addon")', 'AddLocalWorkshopDirRecurse("VRV")', 'AddDirRecurse("@workshop\1325933293\VSR")', 'AddDirRecurse("@rootdir\bz2r_res")', 'AddLocalWorkshopDirRecurse("Maps")', 'AddLocalWorkshopDirRecurse("Catalogue")')
+$order = @('AppendToMyDocs("VRV")', 'AddDirRecurse("@mydocsdir\VRV Shell")', 'AddDirRecurse("@mydocsdir\addon")', 'AddLocalWorkshopDirRecurse("VRV")', 'AddDirRecurse("@workshop\1325933293\VSR")', 'AddDirRecurse("@rootdir\bz2r_res")', 'AddLocalWorkshopDirRecurse("Maps")', 'AddLocalWorkshopDirRecurse("Catalogue")')
 $last = -1
 foreach ($call in $order) {
 	$at = $cfg.IndexOf($call)

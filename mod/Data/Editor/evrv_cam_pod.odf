@@ -1,0 +1,17 @@
+// Persistent alias: save loading constructs objects before VRV's runtime mount.
+[GameObjectClass]
+classLabel = "evcamr_vsr"
+unitName = "Camera Pod (empty)"
+ignoreMissingInf = true
+isHidden = true
+isStealth = true
+canDetect = false
+canSelect = false
+canInteract = false
+canCollide = false
+playerOnly = true
+scanTeamLimit = 0
+DeployOnBuild = false
+[DeployableClass]
+isStealthDeployed = true
+ScanTeamLimitDeployed = 0

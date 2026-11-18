@@ -1,7 +1,7 @@
 <# Executes native runtime transformations and compares semantic output with
    the existing installer generators, including refreshed dependency values. #>
 [CmdletBinding()]
-param([string]$SourceRoot,[string]$CoreSource)
+param([string]$SourceRoot,[string]$CoreSource,[string]$FxSource)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
@@ -61,13 +61,25 @@ try {
     if(-not $vcvars) { $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'; $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat' }
     $exe=Join-Path $work 'runtime.exe'; $runner=Join-Path $work 'build.cmd'; $fixture=Join-Path $PSScriptRoot 'tests/RuntimeDataTests.cpp'; $shared=Join-Path $repo 'src/shared'
     $subjectIncludes="/I`"$shared`""
-    if($CoreSource) {
+    if($CoreSource -or $FxSource) {
         $subjectRoot=Join-Path $work 'subject'
         New-Item -ItemType Directory -Path $subjectRoot | Out-Null
-        Copy-Item -LiteralPath $CoreSource -Destination (Join-Path $subjectRoot 'RuntimeData.h')
+        if($CoreSource){Copy-Item -LiteralPath $CoreSource -Destination (Join-Path $subjectRoot 'RuntimeData.h')}
+        if($FxSource){Copy-Item -LiteralPath $FxSource -Destination (Join-Path $subjectRoot 'RuntimeFx.h')}
         $subjectIncludes="/I`"$subjectRoot`" $subjectIncludes"
     }
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 /MT $subjectIncludes /Fe:`"$exe`" /Fo:`"$work\runtime.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+    # SceneSaveAssets.h builds wreck meshes through MeshLod.cpp, whose writer
+    # links meshoptimizer (the same pair the DLLs carry): one object each,
+    # then the three are linked into the fixture.
+    $compile="cl /nologo /EHsc /W4 /std:c++17 /MT /c $subjectIncludes /I`"$shared`""
+    $objects=@(
+        "$compile /Fo:`"$work\fixture.obj`" `"$fixture`"",
+        "$compile /Fo:`"$work\meshlod.obj`" `"$shared\MeshLod.cpp`"",
+        "$compile /Fo:`"$work\meshopt.obj`" `"$shared\MeshOptimizerUnit.cpp`"")
+    $build="call `"$vcvars`" >nul || exit /b 1"
+    foreach($line in $objects) { $build+="`r`n$line || exit /b 1" }
+    $build+="`r`ncl /nologo /EHsc /MT /Fe:`"$exe`" `"$work\fixture.obj`" `"$work\meshlod.obj`" `"$work\meshopt.obj`"`r`n"
+    [IO.File]::WriteAllText($runner,"@echo off`r`n$build",[Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE) { throw 'Native runtime fixture did not compile.' }
     foreach($generation in 1..4) {

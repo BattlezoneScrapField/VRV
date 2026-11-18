@@ -3,6 +3,7 @@
 #include "GamePrefs.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
+#include "SceneSaveAssets.h"
 #include "WeaponFx.h"
 #include <algorithm>
 #include <cstring>
@@ -11,17 +12,146 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
+#include <regex>
 #include <tuple>
+#include <type_traits>
+#include <vector>
 using namespace vrv::runtime;
 static int checks=0;
 static void CheckAt(bool ok,int line) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)+" at line "+std::to_string(line)); }
 #define Check(ok) CheckAt((ok),__LINE__)
 template<class F> void Reject(F action) { bool rejected=false; try { action(); } catch(const std::exception&) { rejected=true; } Check(rejected); }
+// Run this same oracle against the exact old three-argument implementation.
+// It has no fallback, so the observable bike-wreck expectation must fail.
+template<class F> int WreckFallback(F project,const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<bool(const std::string&)>& exists,
+    const std::function<std::string(const std::string&,float)>& bake) {
+    if constexpr(std::is_invocable_r_v<int,F,decltype(originals),decltype(projected),decltype(exists),decltype(bake)>)
+        return project(originals,projected,exists,bake);
+    else return project(originals,projected,exists);
+}
 static std::string Read(const std::filesystem::path& p) {
     std::ifstream file(p,std::ios::binary); if(!file) throw std::runtime_error("missing fixture: "+p.string());
     return std::string(std::istreambuf_iterator<char>(file),{});
 }
 int main(int argc,char** argv) {
+    {
+        std::map<std::string,std::string> source;
+        for(char race:{'i','f','e'}) {
+            source[std::string(1,race)+"vcamr_vsr.odf"]="[GameObjectClass]\nclassLabel=\"commvehicle\"\n";
+            source[std::string(1,race)+"vscout_vsr.odf"]="[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"original.xsi\"\n";
+        }
+        source["nativepod.odf"]="[GameObjectClass]\nclassLabel=\"servicepod\"\n[PowerupClass]\nsoundPickup=\"keep.wav\"\n";
+        source["fvsent_vsr.odf"]="[GameObjectClass]\nclassLabel=\"hover\"\ngeometryName=\"original.xsi\"\n";
+        const auto assets=ProjectSceneSaveAssets(source,"",[](const std::string& name){return name=="vrv_servicepod_pickup.wav"?std::string("RIFFfixture"):std::string();},
+            [](const std::string& name){return name=="original.xsi"||name=="original.msh";});
+        for(const char* saved:{"ivrv_cam_pod.odf","fvrv_cam_pod.odf","evrv_cam_pod.odf","ivrv_armory_i.odf","vrv_armory_i.odf","vrv_free_servicepod.odf","vrv_wreck_fvsent_vsr.odf"})
+            Check(assets.count(saved)==1); // Actual names present in the owner's saved scene.
+        Check(IniValue(ParseIni(assets.at("ivrv_cam_pod.odf")),"gameobjectclass","classlabel")=="\"ivcamr_vsr\"");
+        for(char race:{'i','f','e'}) {
+            const auto pod=ParseIni(assets.at(std::string(1,race)+"vrv_cam_pod.odf"));
+            for(const char* key:{"ishidden","isstealth"})Check(IniValue(pod,"gameobjectclass",key)=="true");
+            for(const char* key:{"candetect","canselect","caninteract","cancollide"})Check(IniValue(pod,"gameobjectclass",key)=="false");
+            Check(IniValue(pod,"deployableclass","isstealthdeployed")=="true");
+            Check(IniValue(pod,"deployableclass","scanteamlimitdeployed")=="0");
+        }
+        Check(IniValue(ParseIni(assets.at("ivrv_armory_i.odf")),"gameobjectclass","classlabel")=="\"ivscout_vsr\"");
+        Check(IniValue(ParseIni(assets.at("vrv_wreck_fvsent_vsr.odf")),"gameobjectclass","classlabel")=="\"powerup\"");
+        Check(assets.at("vrv_servicepod_pickup.wav")=="RIFFfixture");
+        for(const auto& original:source)if(original.first!="nativepod.odf")Check(!assets.count(original.first));
+        // T-915: a saved pod is constructed from its original ODF before the
+        // mission DLL runs, so the startup overlay carries that definition with
+        // the VRV recording; every other original-name ODF stays out.
+        Check(assets.count("nativepod.odf")==1&&assets.at("nativepod.odf")!=source.at("nativepod.odf")&&
+            Get(Lines(assets.at("nativepod.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\""&&
+            Get(Lines(assets.at("nativepod.odf")),"gameobjectclass","classlabel")=="\"servicepod\"");
+        Check(!assets.count("bzgame_keys.cfg")&&!assets.count("bzescape.cfg"));
+    }
+    {
+        // T-915: the overlay's pod definition must be the stock one with only
+        // the recording changed. The AI policy projection also rewrites pod
+        // ODFs, and a save must not receive those balance fields through the
+        // startup overlay.
+        const std::map<std::string,std::string> source={
+            {"pod.odf","[GameObjectClass]\nclassLabel=\"servicepod\"\n[PowerUpClass]\nsoundPickup=\"pickup01.wav\"\n"}};
+        const std::string policy=
+            "[VRVAIPolicy]\nversion=1\n"
+            "[class.combat]\nivtank=1\n[class.scavenger]\nivscav=1\n[class.service]\nservicepod=1\n"
+            "[class.turret]\nivturr=1\n[class.quiet]\nivdrop=1\n[plainprocesses]\nwingman=1\n"
+            "[craft.combat]\nainame=\"CombatAI\"\n[craft.scavenger]\nainame=\"ScavAI\"\n"
+            "[craft.service]\nainame=\"ServiceAI\"\n[craft.turret]\nainame=\"TurretAI\"\n"
+            "[quiet]\ngomsg=\"vrv_quiet.wav\"\n[commander]\nainame=\"CommanderAI\"\n";
+        const auto assets=ProjectSceneSaveAssets(source,policy,[](const std::string& name){return name=="vrv_servicepod_pickup.wav"?std::string("RIFFfixture"):std::string();},
+            [](const std::string&){return false;});
+        Check(assets.count("pod.odf")==1);
+        const auto lines=Lines(assets.at("pod.odf"));
+        Check(Get(lines,"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\""&&
+            ParseIni(assets.at("pod.odf")).count("craftclass")==0&&Get(lines,"gameobjectclass","classlabel")=="\"servicepod\"");
+    }
+    {
+        // T-915: without the VRV recording the overlay must not point a pod at
+        // a missing wave; the stock definition and its stock sound stay in
+        // force.
+        const std::map<std::string,std::string> source={
+            {"pod.odf","[GameObjectClass]\nclassLabel=\"servicepod\"\n[PowerUpClass]\nsoundPickup=\"pickup01.wav\"\n"}};
+        const auto assets=ProjectSceneSaveAssets(source,"",[](const std::string&){return std::string();},
+            [](const std::string&){return false;});
+        Check(!assets.count("pod.odf")&&!assets.count("vrv_servicepod_pickup.wav"));
+    }
+    {
+        const std::map<std::string,std::string> scouts={{"ivscout.odf","base"},{"ivscout_vsr.odf","variant"},{"fvscout.odf","scion"},{"evscout.odf","hadean"},{"cvscout.odf","cerberi"}};
+        std::map<std::string,std::string> aliases;Check(ProjectArmoryScouts(scouts,aliases)==4);
+        Check(aliases.count("ivrv_armory_i.odf")==1);
+        Check(IniValue(ParseIni(aliases.at("ivrv_armory_i.odf")),"gameobjectclass","classlabel")=="\"ivscout_vsr\"");
+        Check(IniValue(ParseIni(aliases.at("vrv_armory_i.odf")),"gameobjectclass","classlabel")=="\"ivscout_vsr\"");
+        // T-910 hands the alias out at the Armory's front bay; the stock
+        // definition stays free and quick so an engine-side use never charges
+        // the bonus.
+        Check(IniValue(ParseIni(aliases.at("vrv_armory_i.odf")),"gameobjectclass","scrapcost")=="0"&&
+            IniValue(ParseIni(aliases.at("vrv_armory_i.odf")),"gameobjectclass","buildtime")=="1.0f");
+        for(char race:{'i','f','e','c'}) {
+            const auto name=vrv::armoryscouts::Alias(race)+".odf";
+            Check(name[0]==race && aliases.count(name)==1);
+        }
+        for(const auto& alias:aliases) {
+            const auto label=IniValue(ParseIni(alias.second),"gameobjectclass","unitname");
+            Check(label.find(alias.first.find("armory_f")!=std::string::npos?"Stronghold (Scion)":"Armory (")!=std::string::npos);
+        }
+    }
+    {
+        std::map<std::string,std::string> cameras,output;
+        for(char race:{'i','f','e'})cameras[std::string(1,race)+"vcamr_vsr.odf"]="[GameObjectClass]\nclassLabel=\"camerapod_vsr\"\n";
+        Check(ProjectEditorCameraPods(cameras,output)==3 && output.size()==3);
+        for(char race:{'i','f','e'}){
+            const auto alias=vrv::editorpods::Alias(race);const auto ini=ParseIni(output.at(alias+".odf"));
+            Check(alias[0]==race && IniValue(ini,"gameobjectclass","classlabel")=="\""+std::string(1,race)+"vcamr_vsr\"");
+            for(const char* key:{"caninteract","canselect","cancollide","candetect"})Check(IniValue(ini,"gameobjectclass",key)=="false");
+            Check(IniValue(ini,"gameobjectclass","ishidden")=="true" && IniValue(ini,"gameobjectclass","isstealth")=="true");
+            Check(IniValue(ini,"gameobjectclass","playeronly")=="true" && IniValue(ini,"gameobjectclass","deployonbuild")=="false");
+            Check(IniValue(ini,"gameobjectclass","weaponname1").empty() && IniValue(ini,"gameobjectclass","weaponname2").empty()); // inherit SITE/Blink, no replacement
+        }
+        Check(!output.count("ivcamr_vsr.odf") && !output.count("camerapod_vsr.odf"));
+    }
+    {
+        std::map<std::string,std::string> mines,output;
+        for(const char* root:{"mine","proximity","tripmine","magnet","weaponmine","satchel","flare"})
+            mines[std::string(root)+"_test.odf"]=std::string("[GameObjectClass]\nclassLabel=\"")+root+"\"\nlifeSpan=40\n[MineClass]\nlifeSpan=60\nxplBlast=\"keep\"\n";
+        mines["variant.odf"]="[GameObjectClass]\nclassLabel=\"proximity_test\"\n[MineClass]\nlifeSpan=12\n";
+        mines["grenade.odf"]="[GameObjectClass]\nclassLabel=\"grenade\"\n[OrdnanceClass]\nlifeSpan=3\n";
+        mines["solar_variant.odf"]="[GameObjectClass]\nclassLabel=\"weaponmine_test\"\n";
+        mines["flame_variant.odf"]="[GameObjectClass]\nclassLabel=\"flare_test\"\n[MineClass]\nlifeSpan=180\n";
+        Check(ProjectMineLifetime(mines,output,{})==6);
+        for(const char* fire:{"weaponmine_test.odf","flare_test.odf","solar_variant.odf","flame_variant.odf"})Check(!output.count(fire));
+        Check(!output.count("grenade.odf"));
+        for(const auto& file:output) {
+            const auto ini=ParseIni(file.second);
+            Check(IniValue(ini,"mineclass","lifespan")=="600");
+            Check(IniValue(ini,"gameobjectclass","lifespan")=="600");
+        }
+        Check(IniValue(ParseIni(output.at("proximity_test.odf")),"mineclass","xplblast")=="\"keep\"");
+        const auto once=output;Check(ProjectMineLifetime(mines,output,{})==6 && output==once);
+    }
     try {
         {
             int probes=0,reads=0;
@@ -96,6 +226,10 @@ int main(int argc,char** argv) {
             Check(Get(Lines(pods.at("variant.odf")),"powerupclass","soundpickup")=="\"vrv_servicepod_pickup.wav\"");
             Check(pods.at("crate.odf")==odfs.at("crate.odf"));
             const auto once=pods;Check(ProjectServicePods(odfs,pods)==2 && pods==once);
+            std::vector<std::string> changed;std::map<std::string,std::string> reported;
+            Check(ProjectServicePods(odfs,reported,&changed)==2&&changed.size()==2&&
+                std::count(changed.begin(),changed.end(),"pod.odf")==1&&std::count(changed.begin(),changed.end(),"variant.odf")==1&&
+                !std::count(changed.begin(),changed.end(),"crate.odf"));
         }
         Check(SafeName("ivtank_vsr.vrvpatch",".vrvpatch"));
         for(const auto& name:{"../ivtank.odf","C:ivtank.odf","a\\ivtank.odf","a/ivtank.odf","..odf","ivtank.exe"}) Check(!SafeName(name,".odf"));
@@ -121,6 +255,8 @@ int main(int argc,char** argv) {
         const auto keys=ProjectKeys("Bind(\"F1\",\"help\");\n// VRV key bindings\nobsolete\n","// VRV key bindings\nnew\n");
         Check(keys.find("help")!=keys.npos && keys.find("obsolete")==keys.npos);
         Check(ProjectKeys(keys,"// VRV key bindings\nnew\n")==keys);
+        const auto videoKeys=ProjectKeys("Bind(\"+shift F5\", \"view.interface\");\nBind(\"+shift F12\",\"view.set.freeeye\");\n", "// VRV key bindings\n");
+        Check(videoKeys.find("view.interface")==videoKeys.npos && videoKeys.find("view.set.freeeye")!=videoKeys.npos);
         const std::string panel="CreateControl(\"CommandPanel\",\"WINDOW\")\n{\nOnEvent(\"PressCommand0\") { Cmd(\"control.command.item0.trigger\"); }\n}\n";
         Check(ProjectCommand(panel,"OWN_ROWS").find("OWN_ROWS")!=std::string::npos);
         const auto routed=ProjectCommand(panel+"OnEvent(\"PressCommand7\") {Cmd(\"control.command.item7.trigger\");}\n","OWN_ROWS");
@@ -234,14 +370,16 @@ int main(int argc,char** argv) {
             std::string object1="CreateControl(\"ObjectListBox\", \"WINDOW\")\n{\n";
             for(int list=1;list<=5;++list) object1+="\tCreateControl(\"ObjectList"+std::to_string(list)+"\", \"LISTBOX\")\n\t{\n\t\tAddTextItem(\"stock"+std::to_string(list)+"\", \"Stock}\"); // { ignored\n\t\t//SetSelected(0);\n\t}\n";
             object1+="}\n";
-            const std::string items="// list|odf|label\n1|evtank|Hadean_Tank\n2|ebrecy|Hadean_Recycler\n4|apammo|Hadean_Ammo\n1|cvtank|Cerberi_Tank\n";
+            const std::string items="// list|odf|label\n1|evtank|Hadean_Tank\n2|ebrecy|Hadean_Recycler\n4|apammo|Hadean_Ammo\n1|cvtank|Cerberi_Tank\n5|Pool_mire2|VRV Pool mire2\n";
             const auto out=ProjectEditorObjects(object1,items);
             const auto list=[&](int n) { const auto start=out.find("\"ObjectList"+std::to_string(n)+"\""); return out.substr(start,ClosingBrace(out,out.find('{',start))-start); };
             Check(list(1).find("AddTextItem(\"evtank\", \"Hadean_Tank\"); // VRV")!=out.npos && list(1).find("cvtank")!=out.npos);
             Check(list(1).find("evtank")>list(1).find("stock1") && list(1).find("cvtank")>list(1).find("evtank"));
             Check(list(2).find("ebrecy")!=out.npos && list(2).find("evtank")==out.npos);
             Check(list(4).find("apammo")!=out.npos);
-            Check(list(3).find("// VRV")==out.npos && list(5).find("// VRV")==out.npos);
+            // T-837: the generated pools go beside the stock ones in Resources.
+            Check(list(5).find("AddTextItem(\"Pool_mire2\", \"VRV Pool mire2\"); // VRV")!=out.npos && list(5).find("Pool_mire2")>list(5).find("stock5"));
+            Check(list(3).find("// VRV")==out.npos && list(2).find("Pool_mire2")==out.npos);
             Check(out.find("VrvPoolButton")!=out.npos && out.find("Cmd(\"vrv.editor.pool.press 1\")")!=out.npos);
             Check(out.find("VrvPoolButton")>out.find("\"ObjectList5\""));
             Check(ProjectEditorObjects(out,items)==out);
@@ -328,6 +466,33 @@ int main(int argc,char** argv) {
                 Check(ProjectWrecks({*candidates.find("ivmbike.odf")},bakeable,
                     [](const std::string& name){return name=="ivmbik00.fbx";})==1 &&
                     Get(Lines(bakeable.at("vrv_wreck_ivmbike.odf")),"gameobjectclass","geometryscale")=="1.10");
+                std::map<std::string,std::string> fallback;
+                int made=0;
+                const auto exists=[&](const std::string& file){return file=="ivmbik00.msh" || fallback.count(file)!=0;};
+                const auto bake=[&](const std::string& file,float scale) {
+                    Check(file=="ivmbik00.msh" && fabsf(scale-1.1f)<0.000001f);
+                    ++made;fallback["vrv_wm_bike.msh"]="baked fixture";
+                    return std::string("vrv_wm_bike.msh");
+                };
+                const std::map<std::string,std::string> bikes={
+                    {"ivmbike.odf","[GameObjectClass]\nclassLabel=wingman\ngeometryName=ivmbik00.fbx\n"},
+                    {"ivmbike_vsr.odf","[GameObjectClass]\nclassLabel=ivmbike\ngeometryScale=1.10\n"},
+                    {"ivmbikecpuinsane_vsr.odf","[GameObjectClass]\nclassLabel=ivmbike_vsr\n"}};
+                Check(WreckFallback(&ProjectWrecks,bikes,fallback,exists,bake)==3 && made==2);
+                for(const char* variant:{"ivmbike_vsr","ivmbikecpuinsane_vsr"}) {
+                    const auto wreck=Lines(fallback.at(std::string("vrv_wreck_")+variant+".odf"));
+                    Check(Get(wreck,"gameobjectclass","geometryname")=="\"vrv_wm_bike.xsi\"" &&
+                        Get(wreck,"gameobjectclass","geometryscale")=="1.0" &&
+                        Get(Lines(fallback.at(std::string(variant)+".odf")),"vrvwreck","odf")==
+                            std::string("\"vrv_wreck_")+variant+"\"");
+                }
+                std::map<std::string,std::string> failed;
+                Check(WreckFallback(&ProjectWrecks,{*candidates.find("ivmbike.odf")},failed,
+                    [](const std::string& file){return file=="ivmbik00.msh";},
+                    [](const std::string&,float){return std::string();})==0 && failed.empty());
+                Check(WreckFallback(&ProjectWrecks,{*candidates.find("ivmbike.odf")},failed,
+                    [](const std::string&){return false;},
+                    [](const std::string&,float)->std::string {throw std::runtime_error("baked without a base model");})==0);
             }
             Check(Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effecthard1")=="\"HP_DUST_1\"" &&
                 Get(Lines(projected.at("vrv_wreck_ivscout_vsr.odf")),"gameobjectclass","effectname1")=="\"dmgvhcl4\"" &&
@@ -336,7 +501,7 @@ int main(int argc,char** argv) {
                 // A network game preloads VRV's own effects through GameObjects
                 // naming them (game log "UHOH: MP late-loading non-Gameobject").
                 std::map<std::string,std::string> carried=projected;
-                Check(ProjectPreloadCarriers(carried)==6 && carried.count("vrv_preload_jet_isdf.odf") && carried.count("vrv_preload_shieldglint.odf") && carried.count("vrv_preload_walkerxpl.odf"));
+                Check(ProjectPreloadCarriers(carried)==7 && carried.count("vrv_preload_jet_isdf.odf") && carried.count("vrv_preload_shieldglint.odf") && carried.count("vrv_preload_service_refresh.odf") && carried.count("vrv_preload_walkerxpl.odf"));
                 const auto carrier=Lines(carried.at("vrv_preload_jet_scion.odf"));
                 Check(Get(carrier,"gameobjectclass","explosionname")=="\"vrv_jet_scion\"" && Get(carrier,"gameobjectclass","classlabel")=="\"powerup\"" &&
                     !Get(carrier,"gameobjectclass","geometryname").empty());
@@ -777,6 +942,88 @@ int main(int argc,char** argv) {
                 const auto once=ProjectFile("xhitcar.odf",hit,kHIT_ROLE,Simulation(),Chips(),true);
                 Check(ProjectFile("xhitcar.odf",once,kHIT_ROLE,Simulation(),Chips(),true)==once);
             }
+            // T-832: each blast's strength for its scorch mark: the most damage of
+            // its rounds and of itself, its damage radius, a mortar where it lands.
+            {
+                const std::map<std::string,std::string> blastOriginals{
+                    {"gmortar.odf","[WeaponClass]\nordName = \"mortar_x\"\n"},
+                    {"mortar_x.odf","[OrdnanceClass]\nclassLabel = \"mortar_base\"\nxplGround = \"xmortgnd\"\nxplVehicle = \"xmortcar\"\n"},
+                    {"mortar_base.odf","[OrdnanceClass]\nclassLabel = \"grenade\"\ndamageValue(N) = 400\ndamageValue(H) = 300\n"},
+                    {"xmortgnd.odf","[ExplosionClass]\ndamageRadius = 50\ndamageValue(N) = 120\n"},
+                    {"xmortcar.odf","[ExplosionClass]\ndamageRadius = 10\n"},
+                    {"gcannon.odf","[WeaponClass]\nordName = \"cannon_x\"\n"},
+                    {"cannon_x.odf","[OrdnanceClass]\nclassLabel = \"bullet\"\nxplGround = \"xcangnd\"\ndamageValue(N) = 250\ndamageValue(A) = 900000000000\n"},
+                    {"xcangnd.odf","[ExplosionClass]\nclassLabel = \"xbase\"\n"},
+                    {"xbase.odf","[ExplosionClass]\ndamageRadius = 4\ndamageValue(H) = 600\n"}};
+                std::map<std::string,std::string> blastFx;std::map<std::string,BlastInfo> blasts{{"stale",BlastInfo{1,1,true}}};
+                ProjectWeaponFx(blastOriginals,blastFx,[](const std::string&){return std::string();},nullptr,Chips(),&blasts);
+                Check(!blasts.count("stale") && blasts.count("xmortgnd") && blasts.count("xmortcar") && blasts.count("xcangnd"));
+                const auto& gnd=blasts.at("xmortgnd");const auto& car=blasts.at("xmortcar");const auto& can=blasts.at("xcangnd");
+                // The mortar's damage comes from its parent ODF, its engine class (grenade) through the chain.
+                Check(gnd.damage==400 && gnd.radius==50 && gnd.mortar);
+                Check(car.damage==400 && car.radius==10 && !car.mortar);
+                // An inherited explosion's damage and radius; a damage past 1e9 is not a number to trust.
+                Check(can.damage==600 && can.radius==4 && !can.mortar);
+                // Without the map the projection is the same.
+                std::map<std::string,std::string> plainFx;
+                ProjectWeaponFx(blastOriginals,plainFx,[](const std::string&){return std::string();});
+                Check(plainFx==blastFx);
+            }
+            // T-842: a blast shared by weapon categories keeps its name for the
+            // category most of its rounds belong to; every other category gets a
+            // copy its rounds name, so each blast's decals know their weapon.
+            {
+                using vrv::hitmarker::Gun;using vrv::hitmarker::Hand;using vrv::hitmarker::Rocket;using vrv::hitmarker::UnknownWeapon;
+                const std::map<std::string,std::string> sourceOriginals{
+                    {"gminigun.odf","[WeaponClass]\nordName = \"bul_x\"\nwpnCategory = \"GUN\"\n"},
+                    {"gchain.odf","[WeaponClass]\nclassLabel = \"gminigun\"\nordName = \"bul_y\"\n"},
+                    {"gblast.odf","[WeaponClass]\nordName = \"bul_h\"\nwpnCategory = \"HAND\"\n"},
+                    {"grocket.odf","[WeaponClass]\nordName = \"rock_x\"\nwpnCategory = \"ROCK\"\n"},
+                    {"gweird.odf","[WeaponClass]\nordName = \"rock_x\"\nwpnCategory = \"ZZZ\"\n"},
+                    {"bul_x.odf","[OrdnanceClass]\nxplGround = \"xbulgnd\"\nxplVehicle = \"xbulcar\"\n"},
+                    {"bul_y.odf","[OrdnanceClass]\nxplGround = \"xbulgnd\"\n"},
+                    {"bul_h.odf","[OrdnanceClass]\nclassLabel = \"bul_x\"\n"},
+                    {"loose.odf","[OrdnanceClass]\nxplGround = \"xbulgnd\"\n"},
+                    {"rock_x.odf","[OrdnanceClass]\nxplGround = \"xrockgnd\"\n"},
+                    {"xbulgnd.odf","[ExplosionClass]\ndamageRadius = 2\n"},
+                    {"xbulcar.odf","[ExplosionClass]\ndamageRadius = 1\n"},
+                    {"xrockgnd.odf","[ExplosionClass]\ndamageRadius = 8\n"}};
+                const auto none=[](const std::string&){return std::string();};
+                std::map<std::string,std::string> sourceFx;std::vector<std::string> sourceImpacts{"xrockgnd","xbulgnd"};
+                std::map<std::string,BlastInfo> sourceBlasts{{"xbulgnd",BlastInfo{5,2,false}}};
+                const int written=ProjectDecalSources(sourceOriginals,sourceFx,none,sourceImpacts,sourceBlasts);
+                // Guns fire two of xbulgnd's rounds (one through its parent's
+                // category), hand guns one, a round no weapon fires is Other.
+                Check(written==5 && sourceFx.count("vrvd_hand_xbulgnd.odf") && sourceFx.count("vrvd_other_xbulgnd.odf") &&
+                    sourceFx.count("vrvd_hand_xbulcar.odf") && sourceFx.count("bul_h.odf") && sourceFx.count("loose.odf"));
+                Check(sourceFx.at("vrvd_hand_xbulgnd.odf")==sourceOriginals.at("xbulgnd.odf")); // a copy is the blast itself
+                Check(!sourceFx.count("bul_x.odf") && !sourceFx.count("bul_y.odf") && !sourceFx.count("rock_x.odf")); // the owner's rounds stay as they are
+                const Doc hand(Lines(sourceFx.at("bul_h.odf"))),loose(Lines(sourceFx.at("loose.odf")));
+                Check(Plain(hand.Get("ordnanceclass","xplground"))=="vrvd_hand_xbulgnd" && Plain(hand.Get("ordnanceclass","xplvehicle"))=="vrvd_hand_xbulcar" &&
+                    Plain(hand.Get("ordnanceclass","classlabel"))=="bul_x"); // an inherited blast is named in the round's own ODF
+                Check(Plain(loose.Get("ordnanceclass","xplground"))=="vrvd_other_xbulgnd"); // a round no weapon fires is Other
+                Check(sourceBlasts.at("xbulgnd").source==Gun && sourceBlasts.at("xbulgnd").radius==2 && sourceBlasts.at("vrvd_hand_xbulgnd").source==Hand &&
+                    sourceBlasts.at("vrvd_hand_xbulgnd").radius==2 && sourceBlasts.at("vrvd_other_xbulgnd").source==UnknownWeapon); // each copy carries its blast's strength and its own category
+                // A tie goes to the lower category; a weapon of an unknown category
+                // does not take a round a rocket fires.
+                Check(sourceBlasts.at("xbulcar").source==Gun && sourceBlasts.at("xrockgnd").source==Rocket && sourceBlasts.at("vrvd_hand_xbulcar").source==Hand);
+                const std::vector<std::string> expectedImpacts{"vrvd_hand_xbulcar","vrvd_hand_xbulgnd","vrvd_other_xbulgnd","xbulgnd","xrockgnd"};
+                Check(sourceImpacts==expectedImpacts); // the copies are impacts too, sorted once
+                // The same installed files give the same projection on every peer.
+                std::map<std::string,std::string> again;std::vector<std::string> againImpacts{"xrockgnd","xbulgnd"};std::map<std::string,BlastInfo> againBlasts;
+                ProjectDecalSources(sourceOriginals,again,none,againImpacts,againBlasts);
+                Check(again==sourceFx && againImpacts==sourceImpacts); // the projection is deterministic
+                // A copy whose name is taken stays with the owner.
+                auto taken=sourceOriginals;taken["vrvd_hand_xbulcar.odf"]="[ExplosionClass]\n";
+                std::map<std::string,std::string> takenFx;std::vector<std::string> takenImpacts;std::map<std::string,BlastInfo> takenBlasts;
+                Check(ProjectDecalSources(taken,takenFx,none,takenImpacts,takenBlasts)==4 && !takenFx.count("vrvd_hand_xbulcar.odf") &&
+                    Doc(Lines(takenFx.at("bul_h.odf"))).Get("ordnanceclass","xplvehicle").empty()); // a taken name is not overwritten
+                // A round already projected (T-832 fragments) is renamed on top of that text.
+                std::map<std::string,std::string> layered{{"loose.odf","[OrdnanceClass]\nxplGround = \"xbulgnd\"\nlifeSpan = 3\n"}};
+                std::vector<std::string> layeredImpacts;std::map<std::string,BlastInfo> layeredBlasts;
+                ProjectDecalSources(sourceOriginals,layered,none,layeredImpacts,layeredBlasts);
+                Check(layered.at("loose.odf").find("lifeSpan = 3")!=std::string::npos && layered.at("loose.odf").find("vrvd_other_xbulgnd")!=std::string::npos); // renaming keeps the projected round's text
+            }
             // All or nothing: a file it cannot read leaves Projected as it was.
             std::map<std::string,std::string> untouched{{"xhitgnd.odf","kept"}};
             bool threw=false;
@@ -854,20 +1101,63 @@ int main(int argc,char** argv) {
             Check(page.find("Text(\"100%%\")")!=page.npos && page.find("Text(\"200%%\")")!=page.npos);
             Check(page.find("Value(10);")!=page.npos && page.find("Value(20);")!=page.npos);
             const std::string roll="Cmd(\"network.session.ivar122 10\");\nCmd(\"network.session.ivar123 0\");\nCmd(\"shell.multi.launch\");";
-            for(int hp=10;hp<=20;hp+=5) for(int ammo=10;ammo<=20;ammo+=5) for(int extractor=0;extractor<2;++extractor) {
-                const auto configured=ProjectMpiStatsRoll(roll,hp,ammo,extractor!=0);
+            // T-821: AI Commander is network.session.ivar124 (Strategy02 MPI,
+            // AI_Unit's shell, docs/CONTROLS.md). The roll's session writes,
+            // in order, as the shell runs them.
+            const std::string aiCommander="ivar124";
+            const auto writes=[](const std::string& text) {
+                std::vector<std::pair<std::string,int>> found;
+                const std::regex line(R"vrv(Cmd\("network\.session\.(ivar[0-9]+) (-?[0-9]+)"\);)vrv");
+                for(auto it=std::sregex_iterator(text.begin(),text.end(),line);it!=std::sregex_iterator();++it)
+                    found.push_back({(*it)[1].str(),std::stoi((*it)[2].str())});
+                return found;
+            };
+            // T-739: the session integer of each switch, as the shell names it.
+            const auto ivar=[](const char* var) { return std::string(var).substr(std::string("network.session.").size()); };
+            const std::string scrap=ivar(kMpiConcurrentScrapVar), weapons=ivar(kMpiEnhanceWeaponsVar);
+            Check(scrap!=weapons && scrap!=aiCommander && weapons!=aiCommander);
+            Check(weapons!="ivar122" && weapons!="ivar123");
+            for(int hp=10;hp<=20;hp+=5) for(int ammo=10;ammo<=20;ammo+=5) for(int extractor=0;extractor<2;++extractor) for(int enhance=0;enhance<2;++enhance) {
+                const auto configured=ProjectMpiStatsRoll(roll,hp,ammo,extractor!=0,enhance!=0);
                 Check(configured.find("ivar122 "+std::to_string(hp)+"\");")!=configured.npos);
                 Check(configured.find("ivar123 "+std::to_string(ammo)+"\");")!=configured.npos);
-                // T-791: the extractor switch travels as ivar124 with them.
-                Check(configured.find("ivar124 "+std::to_string(extractor)+"\");")!=configured.npos);
-                Check(configured.find("ivar123 ")<configured.find("ivar124 "));
-                Check(configured.find("ivar124 ")<configured.find("shell.multi.launch"));
-                Check(ProjectMpiStatsRoll(configured,hp,ammo,extractor!=0)==configured);
-                Check(ProjectMpiStatsRoll(configured,10,10,false)==ProjectMpiStatsRoll(roll,10,10,false));
+                // T-791/T-739: the extractor and weapon switches travel with the
+                // stat pair, the only session integers the roll writes.
+                const auto written=writes(configured);
+                Check(written.size()==4);
+                std::map<std::string,int> once;
+                for(const auto& w:written) ++once[w.first];
+                Check(once.size()==4 && once[scrap]==1 && once[weapons]==1);
+                // T-821: never AI Commander's integer.
+                for(const auto& w:written) Check(w.first!=aiCommander);
+                // The roll over a live session: AI Commander keeps whatever the
+                // map or lobby gave it, each switch takes its own choice.
+                for(int commander=0;commander<2;++commander) {
+                    std::map<std::string,int> session{{aiCommander,commander},{"ivar122",0},{"ivar123",0},{scrap,1-extractor},{weapons,1-enhance}};
+                    for(const auto& w:written) session[w.first]=w.second;
+                    Check(session[aiCommander]==commander);
+                    Check(session[scrap]==extractor);
+                    Check(session[weapons]==enhance);
+                }
+                Check(configured.find("ivar123 ")<configured.find(scrap+" "));
+                Check(configured.find(scrap+" ")<configured.find(weapons+" "));
+                Check(configured.find(weapons+" ")<configured.find("shell.multi.launch"));
+                Check(ProjectMpiStatsRoll(configured,hp,ammo,extractor!=0,enhance!=0)==configured);
+                Check(ProjectMpiStatsRoll(configured,10,10,false,false)==ProjectMpiStatsRoll(roll,10,10,false,false));
+                // A roll projected by 0.4.2 before T-821 carries the switch as
+                // ivar124; projecting it again drops that line.
+                const auto stale="Cmd(\"network.session.ivar124 1\");\n"+roll;
+                for(const auto& w:writes(ProjectMpiStatsRoll(stale,hp,ammo,extractor!=0,enhance!=0))) Check(w.first!=aiCommander);
+                Check(ProjectMpiStatsRoll(stale,hp,ammo,extractor!=0,enhance!=0)==configured);
             }
-            // An older roll without the extractor line gets it (off) from the
-            // default argument, so MPI NOW never runs a stale choice.
-            Check(ProjectMpiStatsRoll(roll,10,10).find("ivar124 0")!=std::string::npos);
+            // An older roll without the switch lines gets them (off) from the
+            // default arguments, so MPI NOW never runs a stale choice.
+            {
+                const auto defaulted=writes(ProjectMpiStatsRoll(roll,10,10));
+                Check(defaulted.size()==4);
+                for(const auto& w:defaulted) if(w.first==scrap || w.first==weapons) Check(w.second==0);
+                Check(ProjectMpiStatsRoll(roll,10,10)==ProjectMpiStatsRoll(roll,10,10,false,false));
+            }
             Reject([&]{ProjectMpiStatsRoll("",10,20);});
             Reject([&]{ProjectMpiDifficultyPage("CreateControl(\"Other\", \"WINDOW\")",false);});
         }

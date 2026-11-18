@@ -235,6 +235,9 @@ function Write-TopButtons([string[]]$BackCommands) {
 	W "`tOnEvent(`"Launch`")"
 	W "`t{"
 	W "`t`tcmd(`"shell.stopSound mire22_4.wav`");"
+	# T-836: the game this starts writes the screen's settings into the
+	# profile (InstantMemory.h); a PLAY NOW roll does not set it.
+	W "`t`tCmd(`"vrv.ia.pending 1`");"
 	W "`t`tCmd(`"shell.instant.goaltype 1`");"
 	W "`t`tCmd(`"shell.instant.launch`");"
 	W "`t}"
@@ -311,6 +314,11 @@ function Write-MainPage([string]$FileName) {
 	}
 	W "`tCreateInteger(`"vrv.match.concurrentextractor`", 0);"
 	W "`tSetIntegerRange(`"vrv.match.concurrentextractor`", 0, 1);"
+	# T-739: Enhance AI weapons, Off by default (computers start on stock weapons).
+	W "`tCreateInteger(`"vrv.match.enhanceaiweapons`", 0);"
+	W "`tSetIntegerRange(`"vrv.match.enhanceaiweapons`", 0, 1);"
+	# T-836: 1 from Launch until the game it starts has remembered the screen.
+	W "`tCreateInteger(`"vrv.ia.pending`", 0);"
 	W "}"
 	W ""
 	W "CreateControl(`"ShellInstant`", `"WINDOW`")"
@@ -341,6 +349,7 @@ function Write-MainPage([string]$FileName) {
 	W "`t`tOnEvent(`"Launch`")"
 	W "`t`t{"
 	W "`t`t`tcmd(`"shell.stopSound mire22_4.wav`");"
+	W "`t`t`tCmd(`"vrv.ia.pending 1`");"
 	W "`t`t`tCmd(`"shell.instant.goaltype 1`");"
 	W "`t`t`tCmd(`"shell.instant.launch`");"
 	W "`t`t}"
@@ -481,6 +490,13 @@ function Write-MainPage([string]$FileName) {
 	Write-RadioRow "AiCommander" $x0 $y $label "AI Commander:" "options.instant.bool3" @(
 		@{ Name = "AiCommanderOff"; Text = "Off"; Value = 0 }, @{ Name = "AiCommanderOn"; Text = "On"; Value = 1 }) $three
 	$y += $step
+	# Enhance AI weapons (AiDispatch.h, T-739): the old random starting weapon
+	# upgrades of the computers' craft and turrets. Off by default: they start
+	# with the player's stock weapons and earn upgrades in play. A starting
+	# value of the game, not an Esc page switch (the owner, 08.11.2026).
+	Write-RadioRow "EnhanceAiWeapons" $x0 $y $label "Enhance AI weapons:" "vrv.match.enhanceaiweapons" @(
+		@{ Name = "EnhanceAiWeaponsOff"; Text = "Off"; Value = 0 }, @{ Name = "EnhanceAiWeaponsOn"; Text = "On"; Value = 1 }) $three
+	$y += $step
 
 	# Old (1.2) maps only: the game mode, always commander.
 	W "`t`tCreateControl(`"Aware12Items`", `"STATIC`")"
@@ -504,6 +520,10 @@ function Write-MainPage([string]$FileName) {
 	foreach ($setting in @($preset.InstantShell.Keys | Sort-Object)) {
 		W "`t`tCmd(`"shell.instant.$setting $($preset.InstantShell[$setting])`");"
 	}
+	# T-836: the settings of the last Instant Action launch over the defaults
+	# above (InstantMemory.h). The item carries a placeholder, so Exec always
+	# finds the file; a profile's own copy and the menu's mount come first.
+	W "`t`tExec(`"vrv_instant_values.cfg`");"
 	W "`t}"
 	W "`tOnEvent(`"Control::ActivateSelf`")"
 	W "`t{"
@@ -1503,6 +1523,10 @@ function Write-HealVars([string]$Path) {
 		W "`tCreateInteger(`"$($o.Var)`", $($o.Default));"
 		W "`tSetIntegerRange(`"$($o.Var)`", $($o.Min), $($o.Max));"
 	}
+	# T-917: the pocket service charge's key, a Windows key code the Hotkeys
+	# page binds (VrvPreferences POCKET_KEY, default Q = 81; 0 none).
+	W '`tCreateInteger("vrv.pocket.key", 81);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.pocket.key", 0, 255);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.pages.ready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.refreshready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.escape.observedopen", 0);'.Replace('`t',"`t")
@@ -1529,6 +1553,11 @@ function Write-HealVars([string]$Path) {
 	# the DLL made the page's Bind commands (UnitOrders.cpp kJET_BIND_COMMANDS).
 	W '`tCreateString("vrv.jet.name1", "ALT");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.jet.name2", "-");'.Replace('`t',"`t")
+	# T-917: the pocket key's name on the Hotkeys page
+	# (VrvPreferences::kPOCKET_KEY_NAME), and the DLL made its Bind command
+	# (UnitOrders.cpp kPOCKET_BIND_COMMAND).
+	W '`tCreateString("vrv.pocket.name", "Q");'.Replace('`t',"`t")
+	W '`tCreateInteger("script.vrv.pocket.ready", 0);'.Replace('`t',"`t")
 	W '`tCreateString("vrv.crosshair.nowlabel", "Minigun - Now");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.crosshair.afterlabel", "After (next start)");'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.jet.ready", 0);'.Replace('`t',"`t")
@@ -2050,6 +2079,7 @@ $Hotkeys = @(
 		@{ Key = '8'; Text = 'Secure Pools: craft and turrets take the forward pools (mode: Esc > VRV Orders)'; Where = 'IA and MPI' },
 		@{ Key = '9'; Text = 'With your recycler selected: Auto Service Pod on / off'; Where = 'IA and MPI' },
 		@{ Key = '0'; Text = 'With a recycler or factory selected: AutoBuild on / off'; Where = 'IA and MPI' },
+		@{ Key = 'Q'; Text = 'Pocket service charge: repair and reload with one of two charges (rebind below)'; Where = 'Local Games' },
 		@{ Key = 'F'; Text = 'Aiming at a craft of yours: it follows you (Follow Me)'; Where = 'IA and MPI' },
 		@{ Key = 'Ctrl+Space'; Text = 'Go To that does not stop to answer fire'; Where = 'Local Games' },
 		@{ Key = 'Ctrl+2, nav'; Text = 'Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav''s number)'; Where = 'Local Games' },
@@ -2059,6 +2089,20 @@ $Hotkeys = @(
 		@{ Key = 'Alt+K'; Text = 'In the editor: the list of its own hotkeys (brush size, shape, mode, tools, view)'; Where = 'Editor' },
 		@{ Key = 'Ctrl+Z'; Text = 'Undo path edit in Paths; other editor tools keep native undo'; Where = 'Editor' },
 		@{ Key = 'Wheel'; Text = 'In the editor: zoom in and out'; Where = 'Editor' }) }
+	@{ Section = 'Video filming'; Keys = @(
+		@{ Key = 'Shift+F5'; Text = 'Selective filming HUD; choose retained elements under Ctrl+. > Camera view > Video'; Where = 'All Games' },
+		@{ Key = 'Ctrl+/'; Text = 'Open / close Video settings directly, with cheats enabled'; Where = 'Solo' },
+		@{ Key = 'Ctrl+F6'; Text = 'Pause / resume VRV AI script decisions; existing native orders continue'; Where = 'Solo' },
+		@{ Key = 'Z / X / C'; Text = 'Select configured normal camera speed 1 / 2 / 3'; Where = 'Free camera' },
+		@{ Key = 'Shift+F12'; Text = 'Free camera; own movement, smoothing, lens, pitch / yaw / roll in Video settings'; Where = 'All Games' },
+		@{ Key = 'WASD, R/F'; Text = 'Free camera move / rise / descend; mouse or arrows aim; Shift fast, Ctrl precise'; Where = 'Free camera' },
+		@{ Key = 'Ctrl+F8'; Text = 'Freeze / resume world (Camera Pod only); shortcuts can be rebound under Video > Hotkeys'; Where = 'Solo Pod' },
+		@{ Key = 'Ctrl+F7 / F9'; Text = 'Slower / faster world time (Camera Pod only); shortcuts can be rebound'; Where = 'Solo Pod' },
+		@{ Key = 'Ctrl+F10'; Text = 'Normal world time; also restored on leaving Camera Pod'; Where = 'Solo Pod' },
+		@{ Key = 'Alt+Home / L'; Text = 'Return camera to start / level horizon; shortcuts can be rebound'; Where = 'Free camera' },
+		@{ Key = 'Alt+Q / E'; Text = 'Hold to roll camera left / right; shortcuts can be rebound'; Where = 'Free camera' },
+		@{ Key = 'Alt+Num+ / -'; Text = 'Hold to zoom camera in / out; shortcuts can be rebound'; Where = 'Free camera' },
+		@{ Key = 'Ctrl+F11'; Text = 'Native frame recording; folder, layers and FPS on Video > Capture (Ctrl+Shift+F11 stops)'; Where = 'Camera' }) }
 )
 # The page, as tall as VRV Orders: a row a key (Small) with what it does
 # and where (TINY), the sections between, all above the Back button.
@@ -2095,7 +2139,28 @@ function Write-EscapeKeys([string]$Path) {
 	& $title "Title" 0 "VRV's keys and where they work. Local games: Instant Action, or multiplayer with networking off." $null
 	$y = 20
 	$row = 0
+	W '		CreateControl("Page0", "STATIC") { Position(0,0); Size(660,350); Style("TRANSPARENT");'
 	foreach ($section in $Hotkeys) {
+		if($section.Section -eq "Video filming") {
+			if($y -gt 328){throw "Hotkeys game page overlaps navigation."}
+			# T-917: the one key the page itself changes, under the game keys and
+			# above the navigation: Bind asks the mission DLL for the next key,
+			# Clear makes it none (Clear runs the variable's own command).
+			if($y -gt 304){throw "Hotkeys: the pocket key row needs the space above y 304."}
+			W 'CreateControl("PocketTitle", "STATIC") { Position(0, 304); Size(660, 8); Font("Small"); JustifyText("LEFT"); Text("Pocket service charge: Bind, then press any key or mouse button; Esc keeps the old key."); Style("TRANSPARENT"); }'
+			W 'CreateControl("PocketName", "STATIC") { Position(5, 316); Size(150, 8); Font("Small"); JustifyText("LEFT"); Text("Key: %s"); UseVar("vrv.pocket.name"); Style("TRANSPARENT"); }'
+			W 'CreateControl("PocketBind", "BUTTON") { ColorGroup("LISTBOX"); Position(160, 316); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Bind"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketBind"); }'
+			W 'OnEvent("PocketBind") { Cmd("script.vrv.pocket.bind"); }'
+			W 'CreateControl("PocketClear", "BUTTON") { ColorGroup("LISTBOX"); Position(240, 316); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Clear"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketClear"); }'
+			W 'OnEvent("PocketClear") { Cmd("vrv.pocket.key 0"); }'
+			W 'CreateControl("Filming", "BUTTON") { Position(480,336); Size(170,12); Font("TINY"); Text("Filming keys >>"); NotifyParent("Button::Press","Filming"); }'
+			W 'OnEvent("Filming") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page1"); }'
+			W "}"
+			W 'CreateControl("Page1", "STATIC") { Position(0,0); Size(660,350); Style("TRANSPARENT");'
+			W 'CreateControl("GameKeys", "BUTTON") { Position(480,336); Size(170,12); Font("TINY"); Text("<< Game keys"); NotifyParent("Button::Press","GameKeys"); }'
+			W 'OnEvent("GameKeys") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page1"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); }'
+			$y=20
+		}
 		& $cell "Section$row" 0 $y 660 "Small" "$($section.Section):"
 		$y += 14
 		foreach ($k in $section.Keys) {
@@ -2107,11 +2172,13 @@ function Write-EscapeKeys([string]$Path) {
 			& $cell "Key$row" 5 $y 100 "Small" $k.Key
 			& $cell "What$row" 110 $y 465 "TINY" $k.Text
 			& $cell "Where$row" 580 $y 80 "TINY" $k.Where
-			$y += 12
+			$y += 11
 		}
 		$y += 4
 	}
 	if ($y -gt 328) { throw "Hotkeys: $row rows end at y $y, under the Back button (328): split the page" }
+	W "}"
+	W 'OnEvent("Control::ActivateSelf") { Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page1"); }'
 	& $button "BackToGame" 5 336 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"
@@ -2261,6 +2328,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 		$from = "CreateControl(`"VrvEscape$page`", `"WINDOW`")"
 		if (-not $text.Contains($from)) { throw "vrv_escape_$($page.ToLowerInvariant()).cfg: $from missing" }
 		$text = $text.Replace($from, "CreateControl(`"VrvShell$page`", `"WINDOW`")")
+		if($page -eq "Keys"){$text=$text.Replace("|VrvEscapeKeys.Keys.","|VrvShellKeys.Keys.")}
 		$text = [regex]::Replace($text, 'Cmd\("script\.vrv\.escape\.open(orders|heal|screen|jet|keys|game|prefs)"\);', {
 			param($m)
 			Get-ShellOpen (@{ orders = 'Orders'; heal = 'Heal'; screen = 'Screen'; jet = 'Jet'; keys = 'Keys'; game = 'Play'; prefs = 'Prefs1' }[$m.Groups[1].Value])
@@ -2274,6 +2342,14 @@ CreateControl("VrvShellPlay", "WINDOW")
 				"`t`tCreateControl(`"KeyName1`", `"STATIC`") { Position(5, 214); Size(150, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"1: %s`"); UseVar(`"vrv.jet.name1`"); Style(`"TRANSPARENT`"); }"
 				"`t`tCreateControl(`"KeyName2`", `"STATIC`") { Position(330, 214); Size(150, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"2: %s`"); UseVar(`"vrv.jet.name2`"); Style(`"TRANSPARENT`"); }")
 			$text = $text.Remove($keys.Index, $keys.Length).Insert($keys.Index, "`r`n" + ($shellKeys -join "`r`n"))
+		}
+		if ($page -eq 'Keys') {
+			# T-917: the pocket key's Bind and Clear need the mission DLL; the
+			# main menu shows the saved key's name only.
+			$pocket = [regex]::Match($text, '(?s)\r\n[\t ]*CreateControl\("PocketTitle".*?OnEvent\("PocketClear"\)[^\r\n]*')
+			if (-not $pocket.Success) { throw 'vrv_escape_keys.cfg: the pocket key block changed' }
+			$text = $text.Remove($pocket.Index, $pocket.Length).Insert($pocket.Index,
+				"`r`n`t`tCreateControl(`"PocketTitle`", `"STATIC`") { Position(0, 304); Size(660, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Pocket service charge: %s (bound in a mission: Esc > Play > Hotkeys >>)`"); UseVar(`"vrv.pocket.name`"); Style(`"TRANSPARENT`"); }")
 		}
 		if ($page -eq 'Screen') {
 			$note = "Front/back: top/bottom; sides: left/right; diagonal hits light two edges. Live settings; 0% hides indicators."

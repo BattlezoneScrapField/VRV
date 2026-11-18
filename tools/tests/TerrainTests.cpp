@@ -24,6 +24,32 @@ namespace et = vrv::editorterrain;
 static int checks;
 static void Check(bool ok, const char *label) { ++checks; if(!ok) { std::fprintf(stderr, "FAIL: %s\n", label); std::exit(1); } }
 
+static void ResourceChecks()
+{
+	// ScriptUtils.h: a size query returns false even when the resource exists.
+	const std::string terrain = std::string("TERR\x05\x00\x00\x00", 8) + std::string(8, '\0');
+	const std::string trn = "[Size]\nHeightGranularity = 0.25\n";
+	int reads = 0;
+	const auto load = [&](const char *name, void *data, size_t &count) {
+		const std::string *source = !std::strcmp(name, "map.ter") ? &terrain : !std::strcmp(name, "map.trn") ? &trn : nullptr;
+		if(!source) { count = 0; return false; }
+		if(!data || count < source->size()) { count = source->size(); return false; }
+		++reads;
+		std::memcpy(data, source->data(), source->size()); count = source->size(); return true;
+	};
+	Check(et::ReadResource("map.ter", 64U * 1024U * 1024U, load) == terrain, "indexed terrain size query false still reads binary header");
+	Check(et::Granularity(et::ReadResource("map.trn", 1024U * 1024U, load)) == 0.25f, "indexed terrain settings preserve height granularity");
+	Check(reads == 2, "both indexed map resources read after size queries");
+	Check(et::ReadResource("map.ter", terrain.size() - 1, load).empty() && reads == 2, "oversized map resource is refused before read");
+	Check(et::ReadResource("missing.ter", 1024, load).empty(), "missing map resource is empty");
+	Check(et::ReadResource("", 1024, load).empty(), "empty resource name is refused");
+	Check(et::ReadResource("map.ter", terrain.size(), load) == terrain, "resource at exact limit is accepted");
+	const auto failed = [](const char *, void *data, size_t &count) { count = 16; return data == nullptr; };
+	Check(et::ReadResource("failed.ter", 1024, failed).empty(), "failed resource read does not supply a bogus header");
+	const auto shrunk = [](const char *, void *data, size_t &count) { if(!data) { count = 16; return false; } count = 4; std::memcpy(data, "TERR", 4); return true; };
+	Check(et::ReadResource("shrunk.ter", 1024, shrunk) == "TERR", "resource read uses actual returned length");
+}
+
 // A grid of the test's own: every point and block different, heights
 // smooth or rough.
 static Grid Make(int width, int depth, int minX, int minZ, bool smooth)
@@ -131,6 +157,7 @@ struct Vars
 
 int main(int argc, char **argv)
 {
+	ResourceChecks();
 	// The file: written the game's way and read back.
 	{
 		const Grid g = Make(64, 48, -32, -16, false);

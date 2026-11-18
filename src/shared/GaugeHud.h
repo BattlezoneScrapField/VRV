@@ -59,13 +59,21 @@ static const double kRING_X = 121.5, kRING_Y = 75.25, kRING_RX = 68.5, kRING_RY 
 static const double kAMMO_EDGE[4] = { -3.3324901e-07, 3.33624274e-05, -0.000257886512, 1.00836606 };
 static const double kHULL_EDGE[4] = { 2.39922151e-07, -8.36257366e-05, 0.00684147558, 0.905314921 };
 static const double kBAND_FROM = 0.75, kBAND_TO = 3.75;
+// The pocket charge's disc is 7 units out; its spent state is a ring from
+// this radius, so the middle shows what is behind it.
+static const double kRING_INNER = 4.6;
+// The use cooldown's ring sits outside that disc, split into arcs that light
+// clockwise from the left as the cooldown runs out (T-914, SRC-796).
+static const int kPOCKET_RING_SEGMENTS = 12;
+static const double kPOCKET_RING_INNER = 7.2, kPOCKET_RING_OUTER = 9.0;
 static const int kGAUGE_SEGMENTS = 10;
 static const double kGAUGE_SPLITS[kGAUGE_SEGMENTS + 1] = { 0.0, 9.8, 20.1, 30.0, 39.5, 48.8, 57.8, 66.2, 74.7, 82.6, 90.0 };
 static const double kGAUGE_GAP = 0.6;
 static const int kGAUGE_SAMPLES = 4;
 static const double kBAR_GAP = 0.5;
-static const char *const kJET_HUD_CFG = "vrv_jet_hud.cfg";
-static const char *const kSHIELD_HUD_CFG = "vrv_shield_hud.cfg";
+	static const char *const kJET_HUD_CFG = "vrv_jet_hud.cfg";
+	static const char *const kSHIELD_HUD_CFG = "vrv_shield_hud.cfg";
+	static const char *const kPOCKET_HUD_CFG = "vrv_pocket_hud.cfg";
 
 struct Point { double x, y; };
 
@@ -175,6 +183,19 @@ inline std::vector<Point> GaugeSegment(double A0, double A1, const double *Edge)
 	return outline;
 }
 
+// A disc of Radius units at (X, Y) in the box: a 48-sided outline, a
+// circle at every HUD scale the Options give.
+inline std::vector<Point> Disc(double X, double Y, double Radius)
+{
+	std::vector<Point> outline;
+	for(int i = 0; i < 48; ++i)
+	{
+		const double a = i * 2.0 * 3.14159265358979323846 / 48.0;
+		outline.push_back({ X + Radius * cos(a), Y + Radius * sin(a) });
+	}
+	return outline;
+}
+
 inline bool InsideOutline(const std::vector<Point> &Outline, double X, double Y)
 {
 	bool inside = false;
@@ -231,6 +252,55 @@ inline std::string CoverDds(const GaugeCover &Cover, uint8_t R, uint8_t G, uint8
 	}
 	return BgraDds(Cover.w, Cover.h, pixels);
 }
+
+// The same, as a ring: only the share kRING_INNER to kRING_OUTER units from
+// the cover's centre takes the colour, so the middle stays clear.
+inline std::string CoverRingDds(const GaugeCover &Cover, uint8_t R, uint8_t G, uint8_t B, uint8_t A)
+{
+	std::string pixels;
+	pixels.reserve(Cover.share.size() * 4);
+	const double centreX = Cover.box.x + Cover.box.w / 2.0, centreY = Cover.box.y + Cover.box.h / 2.0;
+	const double unitsX = (double)Cover.box.w / Cover.w, unitsY = (double)Cover.box.h / Cover.h;
+	for(int py = 0; py < Cover.h; ++py)
+		for(int px = 0; px < Cover.w; ++px)
+		{
+			const double x = Cover.box.x + (px + 0.5) * unitsX - centreX, y = Cover.box.y + (py + 0.5) * unitsY - centreY;
+			const float share = Cover.share[(size_t)py * Cover.w + px] * ((x * x + y * y >= kRING_INNER * kRING_INNER) ? 1.0f : 0.0f);
+			const char pixel[4] = { (char)B, (char)G, (char)R, (char)Round((float)A * share) };
+			pixels.append(pixel, 4);
+		}
+	return BgraDds(Cover.w, Cover.h, pixels);
+}
+
+// The same, as one arc of a ring: only pixels Inner to Outer units from the
+// cover's centre and inside A0 to A1 degrees (0 at the right edge, growing
+// clockwise on screen) take the colour. The pocket charge's cooldown fills
+// its rim this way (T-914).
+inline std::string CoverArcDds(const GaugeCover &Cover, uint8_t R, uint8_t G, uint8_t B, uint8_t A,
+	double Inner, double Outer, double A0, double A1)
+{
+	std::string pixels;
+	pixels.reserve(Cover.share.size() * 4);
+	const double centreX = Cover.box.x + Cover.box.w / 2.0, centreY = Cover.box.y + Cover.box.h / 2.0;
+	const double unitsX = (double)Cover.box.w / Cover.w, unitsY = (double)Cover.box.h / Cover.h;
+	const double span = A1 - A0;
+	double start = std::fmod(A0, 360.0);
+	if(start < 0.0) start += 360.0;
+	for(int py = 0; py < Cover.h; ++py)
+		for(int px = 0; px < Cover.w; ++px)
+		{
+			const double x = Cover.box.x + (px + 0.5) * unitsX - centreX, y = Cover.box.y + (py + 0.5) * unitsY - centreY;
+			const double r2 = x * x + y * y;
+			double delta = std::atan2(y, x) * 180.0 / 3.14159265358979323846 - start;
+			if(delta < 0.0) delta += 360.0;
+			const float share = Cover.share[(size_t)py * Cover.w + px] *
+				(((r2 >= Inner * Inner) && (r2 <= Outer * Outer) && (delta < span)) ? 1.0f : 0.0f);
+			const char pixel[4] = { (char)B, (char)G, (char)R, (char)Round((float)A * share) };
+			pixels.append(pixel, 4);
+		}
+	return BgraDds(Cover.w, Cover.h, pixels);
+}
+
 
 // Both bands' interface files and textures at Scale pixels a unit: VrvJetHud
 // with Back1..10, Dim1..10 and Seg1..10 (the jet's: a dark segment shows
@@ -296,6 +366,111 @@ inline std::map<std::string, std::string> GaugeHudFiles(float Scale, const Gauge
 		cfg += "}\r\n";
 		files[band.cfg] = cfg;
 	}
+	// The pocket service charges (PocketService.h, UnitOrders::PocketHud):
+	// two discs by the hull gauge, clear of its bar, a dark ring always, a
+	// grey disc while that charge cannot be spent and a lit one when it can.
+	// While the use cooldown runs, a ring outside the disc fills clockwise
+	// from the left, so what is left of the 30 s reads at a glance; it is
+	// hidden once the charge is ready again (T-914, SRC-796). Both discs
+	// share one set of textures; only their Pos differs.
+	const GaugeCover disc = CoverSegment(Disc(0.0, 0.0, 7.0), Scale);
+	const GaugeCover ring = CoverSegment(Disc(0.0, 0.0, kPOCKET_RING_OUTER), Scale);
+	int cx = -ring.box.x, cy = 86;
+	if(Bars)
+	{
+		cx = 2 * (int)floor((Bars->hull.x - kBAND_TO - 30.0) / 2.0);
+		cy = Bars->across ? (int)floor(Bars->hull.y - kBAND_TO) - 18 : Bars->hull.y + (Bars->hull.h - 16) / 2;
+	}
+	if(cx + ring.box.x < 0) cx = -ring.box.x;
+	if(cy + ring.box.y < 0) cy = -ring.box.y;
+	if(cy + ring.box.y + ring.box.h > kGAUGE_BOX_H) cy = kGAUGE_BOX_H - ring.box.h - ring.box.y;
+	files["vrv_pocket_back.dds"] = CoverRingDds(disc, 0, 0, 0, 150);
+	files["vrv_pocket_full.dds"] = CoverDds(disc, 90, 200, 255, 235);
+	files["vrv_pocket_dim.dds"] = CoverDds(disc, 128, 128, 128, 235);
+	for(int k = 0; k < kPOCKET_RING_SEGMENTS; ++k)
+	{
+		char name[40];
+		snprintf(name, sizeof(name), "vrv_pocket_ring%d.dds", k + 1);
+		files[name] = CoverArcDds(ring, 90, 200, 255, 235, kPOCKET_RING_INNER, kPOCKET_RING_OUTER,
+			180.0 + 360.0 * k / kPOCKET_RING_SEGMENTS, 180.0 + 360.0 * (k + 1) / kPOCKET_RING_SEGMENTS);
+	}
+	// The ground scrap bonus (ScrapRestore.h, UnitOrders::PocketHud): the
+	// shard stands in the right-hand charge disc, and the 60 s cooldown's
+	// twelve arcs wrap that same disc, so no third circle is drawn (T-925,
+	// SRC-806). The right disc is free whenever the bonus can show, since it
+	// needs both charges spent. The word SCRAP is centred under the two
+	// discs, clear of the HUD's own ammo gauge (T-922, SRC-804; the owner
+	// still saw it touch the ammo reading while it stood beside the ring).
+	// While the cooldown runs its arcs light clockwise from the left, as the
+	// pocket's do; the shard shows while the bonus is available and the word
+	// carries the seconds left while it is blocked (T-931, SRC-812). Nothing
+	// shows with the pocket carrying a charge, and a hit's 15 s block takes
+	// the shard away and counts down in the word.
+	const std::vector<Point> shard = { { -4.0, -5.0 }, { 4.0, -6.0 }, { 6.0, 2.0 }, { -2.0, 6.0 } };
+	const GaugeCover scrap = CoverSegment(shard, Scale);
+	files["vrv_scrap_ready.dds"] = CoverDds(scrap, 120, 255, 140, 235);
+	for(int k = 0; k < kPOCKET_RING_SEGMENTS; ++k)
+	{
+		char name[40];
+		snprintf(name, sizeof(name), "vrv_scrap_ring%d.dds", k + 1);
+		files[name] = CoverArcDds(ring, 120, 255, 140, 235, kPOCKET_RING_INNER, kPOCKET_RING_OUTER,
+			180.0 + 360.0 * k / kPOCKET_RING_SEGMENTS, 180.0 + 360.0 * (k + 1) / kPOCKET_RING_SEGMENTS);
+	}
+	const int scrapX = cx + 18 + ring.box.x, scrapY = cy + ring.box.y;
+	const int scrapShardX = cx + 18 + disc.box.x + disc.box.w / 2 - scrap.box.w / 2;
+	const int scrapShardY = cy + disc.box.y + disc.box.h / 2 - scrap.box.h / 2;
+	const int scrapLabelW = 40, scrapLabelH = 12;
+	int scrapLabelX = cx + disc.box.x + (18 + disc.box.w) / 2 - scrapLabelW / 2;
+	int scrapLabelY = cy + disc.box.y + disc.box.h + 1;
+	if(scrapLabelX < 0) scrapLabelX = 0;
+	if(scrapLabelX + scrapLabelW > kGAUGE_BOX_W) scrapLabelX = kGAUGE_BOX_W - scrapLabelW;
+	if(Bars && (scrapLabelX + scrapLabelW > Bars->hull.x))
+	{
+		// The HUD's own hull bar stands where the word would run: end the
+		// word at the bar instead of across it (T-924). A quarter more than
+		// the face's measured 35 units keeps every word left of the bar.
+		scrapLabelX = Bars->hull.x - scrapLabelW;
+		if(scrapLabelX < 0) scrapLabelX = 0;
+	}
+	if(scrapLabelY + scrapLabelH > kGAUGE_BOX_H) scrapLabelY = kGAUGE_BOX_H - scrapLabelH;
+	if(scrapLabelY < 0) scrapLabelY = 0;
+	snprintf(line, sizeof(line), "// VRV: the pocket service charges by the hull and ammo gauge,\r\n// written by the mission DLL for the HUD scale %.2f (GaugeHud.h).\r\n"
+		"CreateControl(\"VrvPocketHud\", \"STATIC\")\r\n{\r\n\tGeom(\"%s\", \"BOTTOM\");\r\n\tPos(0, 0);\r\n\tSize(%d, %d);\r\n\tStyle(\"TRANSPARENT\");\r\n",
+		Scale, (Bars && Bars->across) ? "HCENTRE" : "RIGHT", kGAUGE_BOX_W, kGAUGE_BOX_H);
+	std::string pocket = line;
+	struct PocketLayer { const char *kind, *texture; };
+	const PocketLayer layers[3] = { { "Back", "vrv_pocket_back" }, { "Dim", "vrv_pocket_dim" }, { "Full", "vrv_pocket_full" } };
+	for(int i = 1; i <= 2; ++i)
+		for(const PocketLayer &layer : layers)
+		{
+			const int x = cx + (i - 1) * 18;
+			snprintf(line, sizeof(line), "\tCreateControl(\"%s%d\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"%s.tga\"); }\r\n",
+				layer.kind, i, x + disc.box.x, cy + disc.box.y, disc.box.w, disc.box.h, layer.texture);
+			pocket += line;
+		}
+	for(int i = 1; i <= 2; ++i)
+		for(int k = 1; k <= kPOCKET_RING_SEGMENTS; ++k)
+		{
+			snprintf(line, sizeof(line), "\tCreateControl(\"Ring%d_%d\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"vrv_pocket_ring%d.tga\"); }\r\n",
+				i, k, cx + (i - 1) * 18 + ring.box.x, cy + ring.box.y, ring.box.w, ring.box.h, k);
+			pocket += line;
+		}
+	// The scrap bonus's ring, shard and word (ScrapRestore.h): the arcs wrap
+	// the right disc, the shard stands inside it and SCRAP under the two.
+	for(int k = 1; k <= kPOCKET_RING_SEGMENTS; ++k)
+	{
+		snprintf(line, sizeof(line), "\tCreateControl(\"ScrapRing%d\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"vrv_scrap_ring%d.tga\"); }\r\n",
+			k, scrapX, scrapY, ring.box.w, ring.box.h, k);
+		pocket += line;
+	}
+	snprintf(line, sizeof(line), "\tCreateControl(\"ScrapShard\", \"STATIC\") { ColorGroup(\"WHITE\"); Pos(%d, %d); Size(%d, %d); Image(\"vrv_scrap_ready.tga\"); }\r\n",
+		scrapShardX, scrapShardY, scrap.box.w, scrap.box.h);
+	pocket += line;
+	snprintf(line, sizeof(line), "\tCreateControl(\"ScrapLabel\", \"STATIC\") { ColorGroup(\"HULLGAUGE\"); Pos(%d, %d); Size(%d, %d); Style(\"TRANSPARENT\"); JustifyText(\"LEFT\"); Font(\"MEDIUM\"); Text(\"SCRAP\"); }\r\n",
+		scrapLabelX, scrapLabelY, scrapLabelW, scrapLabelH);
+	pocket += line;
+	pocket += "}\r\n";
+	files[kPOCKET_HUD_CFG] = pocket;
 	return files;
 }
 } }

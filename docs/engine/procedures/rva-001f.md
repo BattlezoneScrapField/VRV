@@ -6,11 +6,11 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | RVA | Inventory name | Span bytes | Evidence status | References |
 |---|---|---:|---|---|
 | `0x1f0038` | `FUN_00fd0038` | 36 | unresolved | — |
-| `0x1f005c` | `FUN_00fd005c` | 227 | unresolved | — |
+| `0x1f005c` | `FUN_00fd005c` | 227 | explicit topic scope | [T-149-0x1f005c-FUN_00fd005c; explicit](../../engine/T-149-0x1f005c-FUN_00fd005c.md) |
 | `0x1f013f` | `FUN_00fd013f` | 480 | explicit topic scope | [CORE-OBJ76; explicit](../../engine/CORE-OBJ76.md) |
 | `0x1f032c` | `FUN_00fd032c` | 26 | unresolved | — |
-| `0x1f0346` | `FUN_00fd0346` | 213 | unresolved | — |
-| `0x1f041b` | `FUN_00fd041b` | 201 | unresolved | — |
+| `0x1f0346` | `FUN_00fd0346` | 213 | explicit topic scope | [T-149-0x1f0346-FUN_00fd0346; explicit](../../engine/T-149-0x1f0346-FUN_00fd0346.md) |
+| `0x1f041b` | `FUN_00fd041b` | 201 | explicit topic scope | [T-149-0x1f041b-FUN_00fd041b; explicit](../../engine/T-149-0x1f041b-FUN_00fd041b.md) |
 | `0x1f04eb` | `FUN_00fd04eb` | 279 | unresolved | — |
 | `0x1f0602` | `FUN_00fd0602` | 244 | unresolved | — |
 | `0x1f06f6` | `FUN_00fd06f6` | 93 | unresolved | — |
@@ -18,7 +18,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1f07bc` | `FUN_00fd07bc` | 554 | unresolved | — |
 | `0x1f09e6` | `FUN_00fd09e6` | 187 | unresolved | — |
 | `0x1f0ab1` | `FUN_00fd0ab1` | 51 | unresolved | — |
-| `0x1f0ae5` | `FUN_00fd0ae5` | 614 | unresolved | — |
+| `0x1f0ae5` | `FUN_00fd0ae5` | 614 | explicit topic scope | [T-149-0x1f0ae5-FUN_00fd0ae5; explicit](../../engine/T-149-0x1f0ae5-FUN_00fd0ae5.md) |
 | `0x1f0d4b` | `FUN_00fd0d4b` | 76 | unresolved | — |
 | `0x1f0d9d` | `FUN_00fd0d9d` | 39 | unresolved | — |
 | `0x1f0dc4` | `FUN_00fd0dc4` | 237 | unresolved | — |

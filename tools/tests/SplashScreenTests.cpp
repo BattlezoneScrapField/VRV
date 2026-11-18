@@ -288,7 +288,8 @@ int main(int argc, char **argv)
 		Check(std::filesystem::is_regular_file(profile / L"editor-load.marker", error) && !std::filesystem::exists(profile / L"VRV", error),
 			"the editor's load marker is a file in the profile, no VRV folder");
 		Check(vrv::profile::Folder() == before && before == profile.wstring() + L"\\", "the profile folder stays after the editor opened");
-		Check(vrv::editorload::Seen() && !vrv::editorload::Seen(), "the marker is read once");
+		Check(vrv::editorload::Pending() && vrv::editorload::Pending(), "the mission's build peeks at the marker without taking it (T-837)");
+		Check(vrv::editorload::Seen() && !vrv::editorload::Seen() && !vrv::editorload::Pending(), "the marker is read once");
 		std::filesystem::create_directories(profile / L"VRV", error);
 		Check(vrv::profile::Folder() == before, "a VRV folder made by an older VRV inside the profile is not taken for it");
 		outputPath.clear();

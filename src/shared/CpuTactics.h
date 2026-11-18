@@ -202,15 +202,23 @@ private:
 	bool Ours(const Op &O, Handle h) const;
 	Vector Centroid(const Op &O, float *Health) const;
 	void GoAll(Op &O, const Vector &Where);
+	void GoHalves(Op &O, const Vector &A, const Vector &B);
 	void AttackAll(Op &O, Handle Target);
 	void HoldAll(Op &O);
 	void Release(Op &O, const char *Why);
 	void SetStage(Op &O, int Stage);
 	bool Retreating(const Op &O, const TeamView &V, const Vector &Center, float Health) const;
-	// A craft under kSERVICE_HEALTH/AMMO leaves its operation for a pod or
-	// the team's service bay, and comes back to the AIP when it is whole.
+	// A craft under kSERVICE_HEALTH/AMMO leaves its operation for a pod
+	// (ServiceTrip.h, T-846), else home, and comes back to the AIP when it is
+	// whole.
 	bool NeedsService(Handle h) const;
-	bool ServiceNear(int Team, const Vector &Where, float Range) const;
+	Handle ServicePod(int Team, const Vector &Where, bool Hurt, const Handle *Taken, int NumTaken) const;
+	bool SendForService(int Team, Handle h, Handle *Taken, int &NumTaken);
+	// T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
+	// spends a pocket charge instead when it was not hit in 15 s, and an AI
+	// craft serviced at a bay with hull and ammo whole stocks both back.
+	bool AiPocketService(int Team, Handle h);
+	void PocketStock(void);
 	int ServiceUnits(Op &O);
 	// The recycler builds its own service pod when none stands by the base.
 	void HomePods(int Team);

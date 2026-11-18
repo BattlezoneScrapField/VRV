@@ -7,8 +7,8 @@ Which subsystem owns a behaviour, which canonical page covers it, and how much o
 
 | module | paths | bound procedures | bound bytes | topic-cited | exported | debug-named |
 |---|---|---|---|---|---|---|
-| `core` | 71 | 321 | 184,906 | 117 | 0 | 0 |
-| `fun3d` | 178 | 244 | 157,450 | 62 | 6 | 6 |
+| `core` | 71 | 321 | 184,906 | 166 | 0 | 0 |
+| `fun3d` | 178 | 244 | 157,450 | 63 | 6 | 6 |
 | `network` | 21 | 110 | 72,518 | 110 | 0 | 0 |
 | `audio` | 4 | 29 | 26,341 | 29 | 0 | 0 |
 | `terrain` | 6 | 10 | 23,819 | 10 | 0 | 0 |

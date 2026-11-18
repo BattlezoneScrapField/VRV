@@ -23,7 +23,7 @@ try {
     $orders=[IO.File]::ReadAllText($ordersPath)
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
-        'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
+        'static bool ProductionMenuWait(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
         'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(',
         'void UnitOrders::ExchangeAutomation(', 'void UnitOrders::NetworkAutomationStep(')) {
         $impl+="`n"+(Method $orders $signature)
@@ -42,6 +42,7 @@ try {
         'void UnitOrders::UpdateAutoTarget(', 'void UnitOrders::UpdateScoutPaint(')) {$targeting+=Method $orders $signature}
     [IO.File]::WriteAllText((Join-Path $work 'targeting_impl.inc'),$targeting,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'free_pods_impl.inc'),(Method $orders 'static bool IsClass(')+(Method $orders 'void UnitOrders::FreeServicePods('),[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $work 'armory_scouts_impl.inc'),(Method $orders 'static bool IsClass(')+(Method $orders 'void UnitOrders::FreeArmoryScouts('),[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),@'
 #pragma once
 typedef int Handle;
@@ -49,7 +50,7 @@ enum { MAX_TEAMS=16 };
 struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){}};
 struct Matrix {Vector right;float rightw;Vector up;float upw;Vector front;float frontw;Vector posit;float positw;};
 '@,[Text.Encoding]::ASCII)
-    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests','FreeServicePodsTests')) {
+    foreach($name in @('AutomationTests','TeamColorTests','TargetingTests','BaseLayoutTests','PlayerRestoreTests','FreeServicePodsTests','ArmoryScoutsTests','PocketServiceTests','ScrapRestoreTests')) {
         $fixture=Join-Path $PSScriptRoot "tests/$name.cpp"
         $shared=Join-Path $repo 'src/shared'
         $exe=Join-Path $work "$name.exe"

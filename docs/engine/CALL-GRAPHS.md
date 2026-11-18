@@ -36,11 +36,11 @@ Measured call degree for the whole inventory, with the largest hubs. These are d
 | FUN_00deac35 | 0xac35 | 51 | 6 | unresolved |
 | FUN_00deac68 | 0xac68 | 28 | 6 | unresolved |
 | FUN_00deadf8 | 0xadf8 | 37 | 6 | unresolved |
-| FUN_00deae1d | 0xae1d | 38 | 6 | unresolved |
+| FUN_00deae1d | 0xae1d | 38 | 6 | explicit topic scope |
 | FUN_00deae50 | 0xae50 | 64 | 6 | unresolved |
 | FUN_00deae90 | 0xae90 | 11 | 6 | unresolved |
 | FUN_00deae9c | 0xae9c | 87 | 6 | unresolved |
-| FUN_00deaef3 | 0xaef3 | 57 | 6 | unresolved |
+| FUN_00deaef3 | 0xaef3 | 57 | 6 | explicit topic scope |
 | FUN_00deaf2c | 0xaf2c | 31 | 6 | unresolved |
 | FUN_00deaf4b | 0xaf4b | 195 | 6 | unresolved |
 | FUN_00deb038 | 0xb038 | 47 | 6 | unresolved |
@@ -96,7 +96,7 @@ from the inventory into a sample of P0 exports:
 | `SetPosition` | 0xd657e | 182 | 0 | 3 | explicit topic scope | — |
 | `SetInterpolablePosition` | 0xd2740 | 123 | 0 | 6 | explicit topic scope | — |
 | `TerrainFindFloor` | 0xd5c20 | 30 | 0 | 1 | SDK comment | — |
-| `SetCommand` | 0xd36d3 | 136 | 0 | 7 | declaration only | — |
+| `SetCommand` | 0xd36d3 | 136 | 0 | 7 | SDK comment | — |
 
 
 11 of 13 sampled exports have no recorded internal caller: they are boundary leaves that the

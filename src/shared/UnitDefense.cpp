@@ -825,9 +825,19 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 		}
 	}
 	int sectors = 0; for(bool c : covered) if(c) ++sectors;
+	// The depth must count the guns themselves, not only complete lane
+	// coverage. A base with a line of towers but no filled lane kept every
+	// turret at the perimeter, however deep the brain asked (T-941): each
+	// turret already standing is ground held, and the next one may stand
+	// further out.
+	int support = sectors;
+	int gunSupport = 0;
+	for(const Vector &g : guns)
+		if((gunSupport < 5) && (DistanceXZ(home, g) <= maximum)) ++gunSupport;
+	if(gunSupport > support) support = gunSupport;
 	float preferred = extent + 65.0f;
 	if(preferred > maximum) preferred = maximum;
-	preferred += depth * (sectors / 5.0f) * (maximum - preferred);
+	preferred += depth * (support / 5.0f) * (maximum - preferred);
 	const int fortifications = BaseFortifications(team,home);
 	preferred += 0.1f*(4-DefenseDemand(fortifications))*(maximum-preferred);
 	float best = -1.0e30f;
@@ -1275,7 +1285,7 @@ void UnitDefense::Scan(void)
 			GetObjInfo(h, Get_GOClass, objClass);
 			const bool svc = IsClass(objClass, "CLASS_POWERUP_SERVICE");
 			const bool rep = svc || IsClass(objClass, "CLASS_POWERUP_REPAIR");
-			const bool amm = svc || IsClass(objClass, "CLASS_POWERUP_AMMO");
+			const bool amm = svc || IsClass(objClass, "CLASS_POWERUP_RELOAD"); // not _AMMO (ScriptUtils.h)
 			if((rep || amm) && (m_NumPods < MAX_PODS))
 			{
 				Pod &p = m_Pod[m_NumPods++];
@@ -4326,7 +4336,8 @@ void UnitDefense::StartTurrets(int Team)
 	{
 		for(int i = 0; i < numFresh; ++i)
 			Stop(m_Turret[fresh[i]].h, kPLAYER_PRIORITY);
-		TellOwner(m_Turret[fresh[0]].h, "Defend Pools: no deployed pool away from the base.");
+		// Native Hunt may arrive automatically on starting/built turrets.
+		// No outlying extractor is normal here; keep it in the log above.
 		return;
 	}
 
@@ -5911,26 +5922,28 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	const bool perimeter = (T.job == TURRET_BASE_MOVING) || (T.job == TURRET_BASE_ON_STATION);
 	const bool ring = (T.job == TURRET_RING_MOVING) || (T.job == TURRET_RING_ON_STATION);
 	const char *jobTag = ring ? "Secure Pools perimeter" : perimeter ? "Defend base" : secure ? "Secure Pools" : "Defend Pools";
-	// T-161: a new enemy shot ends the drive at once, before any branch can
-	// issue another Go To from the old station.
-	if(TurretDigInWhenShot(t, jobTag))
-		return;
-	// A turret on its way to any post (Defend, Defend Pools, Secure
-	// Pools) that is critically hurt goes for repair first: reaching
-	// the post and dying there is no defence. A deployed turret stays
-	// (T-161 packs one up when it is shot instead). (T-738)
-	if((T.repairSpot == 0) && !IsDeployed(T.h) &&
-		((T.job == TURRET_MOVING) || (T.job == TURRET_SECURE_MOVING) ||
-		 (T.job == TURRET_BASE_MOVING) || (T.job == TURRET_RING_MOVING)))
+	// Repair belongs to the whole defense job, including a deployed post.
+	// A new player order still wins. Decide before digging in: a repair trip
+	// must keep its reserved post even when the turret is shot on the way.
+	// Reuse the staggered half-second validation cadence for destination
+	// searches; a hurt post with no available aid must not scan every poll.
+	if((T.repairSpot == 0) && validate)
 	{
 		const int team = GetTeamNum(T.h);
 		const float repairRatio = vrv::orders::TeamPercent(team, 1, m_RepairRatio);
-		if((repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio))
+		if((repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio) &&
+			IsAutonomousOrder(T.h, command, GetCurrentWho(T.h)))
 		{
 			bool depot = false;
 			const Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, true, false);
 			if(spot != 0)
 			{
+				T.job = perimeter ? TURRET_BASE_MOVING : ring ? TURRET_RING_MOVING : secure ? TURRET_SECURE_MOVING : TURRET_MOVING;
+				T.started = m_Turn;
+				T.deployOrdered = 0;
+				T.fight = 0;
+				T.fightStarted = 0;
+				T.shotSeen = GetLastEnemyShot(T.h);
 				T.repairSpot = spot;
 				T.repairDepot = depot ? 1 : 0;
 				T.repairStarted = m_Turn;
@@ -5971,10 +5984,15 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		}
 		VrvLog("%s: turret %d back from repair at %.0f %%, on to its post", jobTag, T.h, 100.0f*health);
 		T.repairSpot=0; T.started=m_Turn; T.orderCmd=CMD_GO;
+		T.shotSeen=GetLastEnemyShot(T.h); // Shots during repair do not move the reserved return post.
 		const bool hasVia = T.viaX != 0 || T.viaZ != 0;
 		Goto(T.h, hasVia ? OnGround(T.viaX,T.viaZ) : station, kPLAYER_PRIORITY);
 		return;
 	}
+	// T-161: other transit turrets stop and deploy when shot. Repairing
+	// turrets have already returned above and keep heading for their aid.
+	if(TurretDigInWhenShot(t, jobTag))
+		return;
 	if(perimeter)
 	{
 		// The engine can still expose the previous order for a few turns.

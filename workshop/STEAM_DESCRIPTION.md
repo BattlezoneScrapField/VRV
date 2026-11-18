@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.2
+VRV - Vacuum Recycler Variant 0.4.3
 ```
 
 ## Short description
@@ -51,13 +51,12 @@ Why publish? To bring my childhood game ideas to life. I give the orders; the to
 Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]VSR[/url] for physics, balance, races, units and maps. VRV replaces mission DLLs using BZ2 1.3 source and AI code. It does not patch or repackage VSR or stock files.
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
-
-[h2]What is new in 0.4.2[/h2]
+[img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
+[h2]What is new in 0.4.3[/h2]
 [list]
 [*]Bullet holes and bouncing impact chips (Ctrl+. > Bulletholes); hit numbers for damage and repairs (Ctrl+. > Hit numbers, off by default).
 [*]Ejected AI pilots fire at enemies on their way home.
 [*]Third person: smooth rigid camera, hitmarkers shown, aim ring kept visible in front of targets.
-[*]Minigun hits throw chain-gun sparks and dirt chunks.
 [*]AI: arrived patrol and raid craft stop circling their spot; Defend adapts to base protection and keeps units sent off mid-fight; Scion Sentries and Warriors use AI Jet.
 [*]Empty Scouts keep their F-group when a pilot boards; a non-main profile no longer turns leaving Play Presets into a lost mission.
 [/list]
@@ -162,8 +161,9 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.4.2 - fresh Workshop candidate[/h2]
+[h2]VRV 0.4.3 - fresh Workshop candidate[/h2]
 [list]
+[*]Editor fixes: Map Creator new/Blank launches enable editing; direct /edit starts an editing session once. Held Ctrl+Z undoes once per press. Camera Pod aliases use hidden spectator settings.
 [*]Bullet holes on surfaces and bouncing impact chips; settings on Ctrl+. > Bulletholes.
 [*]Hit numbers (Ctrl+. > Hit numbers, off by default): HP lost after armour and shields, HP restored as +N, service-truck repairs included.
 [*]Ejected AI pilots fire at enemies on their way home.

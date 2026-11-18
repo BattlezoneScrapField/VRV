@@ -88,6 +88,8 @@ constexpr DWORD kRvaCursorY             = 0xa860398;
 constexpr DWORD kRvaUiMouseOver         = 0xa8987c; // native generation-checked IControl reference
 constexpr DWORD kRvaUiMouseCapture      = 0xa89214;
 constexpr DWORD kRvaUiModal             = 0xa88b4c;
+constexpr DWORD kRvaUiKeyFocus          = 0xa891bc; // generation-checked IControl with the keyboard
+constexpr DWORD kRvaEditVtable          = 0x41b788; // ICEdit, MenuKeysSites.h kCLASSES
 constexpr DWORD kRvaUiRoot              = 0xa8ee2dc; // desktop/root IControl*
 constexpr DWORD kRvaViewModeTable       = 0xa87b730; // uint32[world], 4 == SATELLITE
 constexpr DWORD kRvaViewCommandRing     = 0xa87b740; // int[128]: the view requests the game consumes
@@ -447,6 +449,22 @@ Settings ReadLiveSettings() {
     return WithViewPreset(s, s.viewPreset);
 }
 
+// The engine's own key focus, checked the way it checks it (0x1df6fb9):
+// generation word, its generation slot, then the focused IControl. A focused
+// ICEdit owns the typed characters; the ordinary Satellite Nav Name box is
+// one even while the native command menu is closed.
+bool FocusedEdit(const unsigned char *image) {
+    using vrv::messages::Readable;
+    if (!image || !Readable(image + kRvaUiKeyFocus, 12)) return false;
+    const unsigned char *ref = image + kRvaUiKeyFocus;
+    const unsigned *slot = *reinterpret_cast<const unsigned *const *>(ref + 4);
+    if (!slot || !Readable(slot, sizeof(unsigned)) ||
+        *slot != *reinterpret_cast<const unsigned *>(ref)) return false;
+    const unsigned char *control = *reinterpret_cast<unsigned char *const *>(ref + 8);
+    if (!control || !Readable(control, sizeof(unsigned))) return false;
+    return *reinterpret_cast<const unsigned *>(control) - reinterpret_cast<unsigned>(image) == kRvaEditVtable;
+}
+
 ContextSnapshot CaptureContext(unsigned char *image) {
     ContextSnapshot ctx;
     ctx.windowFocused = GameWindowForeground();
@@ -491,11 +509,13 @@ ContextSnapshot CaptureContext(unsigned char *image) {
 
     // 0x4b0e34 is navigation-panel visibility, also true in ordinary Satellite.
     // The native edit page is mode 0x19; visibility alone does not own typing.
+    // The stock Satellite Nav Name box is neither: clicking it focuses a real
+    // ICEdit while menuMode stays 0, so the engine's key focus decides.
     const bool navEdit = (menuMode == 0x19);
     const bool chatEdit = IFace_IsActive("StatsPanel.GameChatEdit") != 0 ||
                           IFace_IsActive("GameChatEdit") != 0 ||
                           IFace_IsActive("ChatEdit") != 0;
-    ctx.textInputActive = navEdit || chatEdit;
+    ctx.textInputActive = navEdit || chatEdit || FocusedEdit(image);
 
     const Handle player = GetPlayerHandle();
     if (player != 0) {
@@ -735,10 +755,15 @@ void __cdecl OnBeforePlayerWasd() {
         h.fpsKey4Press.store(false, std::memory_order_relaxed);
     if (h.key4Edge.Sample(key4Down, owner, modifiers) && !ctx.commandPanelOpen && !nativeKey4)
         h.fpsKey4Press.store(true, std::memory_order_relaxed);
-    const std::uint32_t blocked = h.latch.BlockedVehicleWasdMask(owner, cfg, raw);
-    if (blocked == KM_NONE && !h.latch.ShouldBlockAllVehicleWasd(owner, cfg)) return;
+    // A focused text box in Satellite (the Nav Name field) still owns the
+    // craft: its letters must not leave the camera pan and the vehicle both
+    // live while the field takes the characters.
+    const bool blockAllWasd = h.latch.ShouldBlockAllVehicleWasd(owner, cfg) ||
+                              (owner == OWNER_TEXT_INPUT && ctx.satelliteView && cfg.EffectiveWasd());
+    const std::uint32_t blocked = blockAllWasd ? KM_WASD : h.latch.BlockedVehicleWasdMask(owner, cfg, raw);
+    if (blocked == KM_NONE) return;
 
-    if (h.latch.ShouldBlockAllVehicleWasd(owner, cfg)) {
+    if (blockAllWasd) {
         image[kRvaInputThrottleUp]   = 0;
         image[kRvaInputThrottleDown] = 0;
         image[kRvaInputStrafeRight]  = 0;
@@ -1982,6 +2007,31 @@ void RestoreProductionSelection() {
     RestoreKeptSelection(h,h.image,*reinterpret_cast<const int*>(h.image+kRvaLocalTeam),&h.productionKeeper);
 }
 
+// T-866: in the owner's game every group key opened an empty command panel
+// for minutes. The group select (image+0x1a304e) keeps a bit per selected
+// group (image+0x4a59f8) and selects the members of the local team's group;
+// this names that state for VRV.log. Reads only.
+void DescribeNativeSelection(char *out, size_t size) {
+    if (!out || size == 0) return;
+    out[0] = 0;
+    RuntimeHostState &h = Host();
+    if (!h.image) return;
+    constexpr DWORD kRvaSelectedGroupMask = 0x4a59f8;
+    const int team = *reinterpret_cast<const int *>(h.image + kRvaLocalTeam);
+    int written = sprintf_s(out, size, "native menu %d, selected %d, group mask %03x, keeper %d, team %d, group sizes",
+        *reinterpret_cast<const int *>(h.image + kRvaCommandMenuMode),
+        *reinterpret_cast<const int *>(h.image + kRvaSelectedCount),
+        *reinterpret_cast<const unsigned *>(h.image + kRvaSelectedGroupMask) & 0x3ffu,
+        h.productionKeeper.count, team);
+    if (team <= 0 || team >= 16) return;
+    const int *counts = reinterpret_cast<const int *>(h.image + kRvaGroupCounts) + team * 10;
+    for (int g = 0; g < 10 && written > 0 && static_cast<size_t>(written) < size; ++g) {
+        const int n = sprintf_s(out + written, size - written, "%s%d", g ? "/" : " ", counts[g]);
+        if (n < 0) break;
+        written += n;
+    }
+}
+
 void SelectLocalUnits(const int *handles, int count) {
     RuntimeHostState &h = Host();
     if (h.image && handles && count > 0) {
@@ -2071,6 +2121,11 @@ bool CommandPanelOpen() {
     RuntimeHostState &h = Host();
     return h.image && (*reinterpret_cast<const int *>(h.image + kRvaCommandMenuMode) != 0 ||
                        IFace_IsVisible("|CommandPanel"));
+}
+
+bool CommandMenuComposing() {
+    RuntimeHostState &h = Host();
+    return h.image && *reinterpret_cast<const int *>(h.image + kRvaCommandMenuMode) != 0;
 }
 
 } } // namespace vrv::satrts

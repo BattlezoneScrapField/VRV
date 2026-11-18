@@ -5,7 +5,7 @@ references a `core` `__FILE__` string. The module has
 **321 procedures / 184,906 bytes**.
 This page contracts the **2 / 5,693 bytes** of
 them bound to `graphics/bitmapsavedds.cpp`, so that file is fully covered while the module does not close here:
-`204` procedures remain uncited elsewhere in `core`.
+`155` procedures remain uncited elsewhere in `core`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -51,21 +51,21 @@ Direct call edges:
 |---|---|---|---|
 | `0x2fe60c` | `0x7458d` | memset | — |
 | `0x2fe634` | `0x65126` | FUN_00e45126 | — |
-| `0x2fe67f` | `0x32d6a8` | FUN_0110d6a8 | — |
-| `0x2fe691` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fe67f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
+| `0x2fe691` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2fe6a7` | `0x72e9b` | FUN_00e52e9b | — |
-| `0x2fe6f2` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fe6f2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fe6fb` | `0x651f3` | FUN_00e451f3 | — |
-| `0x2fe70d` | `0x72e4c` | __security_check_cookie | — |
-| `0x2fe762` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fe70d` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
+| `0x2fe762` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fe76b` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2fe774` | `0x72ea4` | free | — |
-| `0x2fe786` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fe786` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2fe83f` | `0x3005d0` | FUN_010e05d0 | — |
 | `0x2fe851` | `0x651f3` | FUN_00e451f3 | — |
 | `0x2fe85a` | `0x72ea4` | free | — |
 | `0x2fe88c` | `0x2fe210` | FUN_010de210 | — |
-| `0x2fe89b` | `0x72e4c` | __security_check_cookie | — |
+| `0x2fe89b` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -96,7 +96,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x2fe90d` | `0x73e8c` | operator_new | — |
 | `0x2fe987` | `0x761b0` | FUN_00e561b0 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
-| `0x2fe9fd` | `0x32d6a8` | FUN_0110d6a8 | — |
+| `0x2fe9fd` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2fea13` | `0x773d0` | FUN_00e573d0 | — |
 | `0x2fea22` | `0x77530` | FUN_00e57530 | — |
 | `0x2fea31` | `0x74d90` | FUN_00e54d90 | — |
@@ -258,7 +258,7 @@ Direct call edges:
 | `0x2ffbd2` | `0x58980` | FUN_00e38980 | — |
 | `0x2ffbe7` | `0x588f0` | FUN_00e388f0 | — |
 | `0x2ffbef` | `0x588f0` | FUN_00e388f0 | — |
-| `0x2ffc09` | `0x72e4c` | __security_check_cookie | — |
+| `0x2ffc09` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 

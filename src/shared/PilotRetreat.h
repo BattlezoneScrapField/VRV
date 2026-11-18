@@ -11,8 +11,8 @@ namespace vrv { namespace pilotretreat {
 // A live probe of a real ejection (T-818) showed what the native game does with
 // the pilot: command CMD_NONE, no destination handle, and it walks to its own
 // recycler by itself (73 m -> 27 m in 20 s). So combat must never replace that
-// locomotion. This controller only names a visible enemy for an equipped pilot;
-// FireAt aims and fires, the native walk and the engine's own weapon logic go on.
+// pathfinding. On a clear local home leg, face the enemy and project that leg
+// onto the pilot's current forward/right axes, allowing backward/sideways fire.
 // Every refusal records why, so a live run shows the actual decision.
 enum Reason {
     kFIRED=0,kNO_PILOT=1,kPLAYER=2,kNOT_PERSON=3,kNOT_ALIVE=4,kTEAM=5,kCOMMAND=6,
@@ -29,10 +29,12 @@ const float kSIGHT=200.0f;
 // turn, a pilot is decided once per kEVERY_TURNS turns and all pilots of one
 // world and turn share one object scan. Turn and world are the simulation's
 // own, so every lockstep machine decides on the same turn with the same list.
-// FireAt keeps its target between decisions; the native walk is untouched.
+// Geometry is reused between decisions; axes follow the current pose each step.
 inline constexpr int kEVERY_TURNS=4;
 struct Foe {Handle handle=0;int team=0;Vector at;};
-struct Scene {int turn=-1;std::vector<Foe> foes;std::vector<Handle> decided;bool scanned=false;};
+struct Motion {float steer=0,throttle=0,strafe=0,pitch=0;bool active=false,fire=false,walk=false,controlFire=false;Handle home=0,target=0;};
+struct Plan {Handle home=0,target=0;bool walk=true;};
+struct Scene {int turn=-1;std::vector<Foe> foes;std::vector<Handle> decided;std::map<Handle,Plan> plans;bool scanned=false;};
 inline Scene scenes[4];
 inline unsigned scans=0,calls=0;
 inline void Collect(std::vector<Foe>& foes) {
@@ -43,6 +45,11 @@ inline void Collect(std::vector<Foe>& foes) {
     if(count<objects.size())objects.resize(count);
     for(const Handle other:objects) {
         if(!other || !IsAround(other) || !IsAlive2(other))continue;
+        // Only what a soldier fights: craft, people and buildings. A team's
+        // spawn point (pspwn_*, the orange marker where its recycler lands),
+        // nav beacons, pods and sound points carry a team too, and the
+        // closest-first pick shot them (owner, gram 12.11.2026, T-839).
+        if(!IsCraftOrPerson(other) && !IsBuilding(other))continue;
         const int team=GetTeamNum(other);if(team<=0)continue;
         Foe foe;foe.handle=other;foe.team=team;foe.at=GetPosition(other);foes.push_back(foe);
     }
@@ -90,47 +97,91 @@ inline Handle Home(Handle pilot,int team,int command) {
     }
     return 0;
 }
+inline Motion Drive(Handle pilot,const Plan& plan) {
+    Motion out;
+    if(IsPlayer(pilot) || !IsPerson(pilot) || !IsAlive2(pilot))return out;
+    const Handle homeNow=Home(pilot,GetTeamNum(pilot),GetCurrentCommand(pilot));
+    out.controlFire=homeNow!=0;
+    if(!IsAround(plan.target) || !IsAlive2(plan.target))return out;
+    const int team=GetTeamNum(pilot),other=GetTeamNum(plan.target);
+    if(team<=0 || other<=0 || team==other || IsTeamAllied(team,other) ||
+       homeNow!=plan.home || !GetWeaponMask(pilot))return out;
+    const auto velocity=GetVelocity(pilot);if(!std::isfinite(velocity.y))return out;
+    Matrix pose;GetPosition(pilot,pose);const auto base=GetPosition(plan.home),enemy=GetPosition(plan.target);
+    const float hx=base.x-pose.posit.x,hz=base.z-pose.posit.z,home=std::hypot(hx,hz);
+    const float ex=enemy.x-pose.posit.x,ez=enemy.z-pose.posit.z,range=std::hypot(ex,ez);
+    const float fn=std::hypot(pose.front.x,pose.front.z),rn=std::hypot(pose.right.x,pose.right.z);
+    if(!std::isfinite(home) || home<30 || !std::isfinite(range) || range<.001f || range>kSIGHT ||
+       !std::isfinite(fn) || fn<.001f || !std::isfinite(rn) || rn<.001f)return out;
+    const float ahead=(ex*pose.front.x+ez*pose.front.z)/(range*fn);
+    const float side=(ex*pose.right.x+ez*pose.right.z)/(range*rn);
+    const float angle=std::atan2(side,ahead);
+    if(!std::isfinite(angle))return out;
+    // Positive native Person steer turns toward the right axis. A negative
+    // sign converges to facing away (T-822 live heading witness).
+    out.steer=(std::clamp)(angle*2.f,-1.f,1.f);
+    out.throttle=(hx*pose.front.x+hz*pose.front.z)/(home*fn);
+    out.strafe=(hx*pose.right.x+hz*pose.right.z)/(home*rn);
+    out.active=std::isfinite(out.throttle) && std::isfinite(out.strafe);
+    out.walk=plan.walk && std::fabs(velocity.y)<=3;
+    // Person's native pitch is an absolute look angle, separate from yaw and
+    // locomotion. Aim from the same muzzle height as the line-of-fire test.
+    out.pitch=std::atan2(enemy.y-pose.posit.y-.5f,range);
+    if(!std::isfinite(out.pitch)){out.active=false;return out;}
+    out.fire=std::fabs(angle)<.12f;
+    out.home=plan.home;out.target=plan.target;
+    return out;
+}
 // Query callbacks are supplied by the existing native scene trace boundary.
 // A missing/unsupported trace keeps native retreat and never guesses a shot.
 template<class Clear>
-bool Control(Handle pilot,Clear clear,int world=0,int turn=-1) {
+bool Control(Handle pilot,Clear clear,int world=0,int turn=-1,Motion* motion=nullptr) {
+    if(motion)*motion={};
     reason=kFIRED;++calls;
     if(!pilot){reason=kNO_PILOT;return false;}
     if(IsPlayer(pilot)){reason=kPLAYER;return false;}
     if(!IsPerson(pilot)){reason=kNOT_PERSON;return false;}
-    // An unknown turn (a fixture, or no native clock) keeps one scan per call.
-    Scene own;Scene* scene=&own;
-    if(turn>=0) {
-        if(turn%kEVERY_TURNS){reason=kWAIT;return false;}
-        scene=&scenes[world&3];
-        if(scene->turn!=turn){scene->turn=turn;scene->foes.clear();scene->decided.clear();scene->scanned=false;}
-        if(std::find(scene->decided.begin(),scene->decided.end(),pilot)!=scene->decided.end()){reason=kWAIT;return false;}
-        scene->decided.push_back(pilot);
-    }
     if(!IsAlive2(pilot)){reason=kNOT_ALIVE;return false;}
     const int team=GetTeamNum(pilot);if(team<=0 || team>=16){reason=kTEAM;return false;}
     const int command=GetCurrentCommand(pilot);
     const Handle home=Home(pilot,team,command);
     if(!home){reason=command==CMD_RECYCLE || command==CMD_GO || command==CMD_NONE?kNO_RECYCLER:kCOMMAND;return false;}
+    // Even a refusal/no cached plan must release a retreat pilot's trigger.
+    // Other native orders and human pilots retain their own fire input.
+    if(motion)motion->controlFire=true;
+    // An unknown turn (a fixture, or no native clock) keeps one scan per call.
+    Scene own;Scene* scene=&own;
+    if(turn>=0) {
+        scene=&scenes[world&3];
+        if(turn%kEVERY_TURNS || (scene->turn==turn && std::find(scene->decided.begin(),scene->decided.end(),pilot)!=scene->decided.end())) {
+            const auto known=scene->plans.find(pilot);
+            if(motion && scene->turn<=turn && turn-scene->turn<kEVERY_TURNS && known!=scene->plans.end())*motion=Drive(pilot,known->second);
+            reason=kWAIT;return false;
+        }
+        if(scene->turn!=turn){scene->turn=turn;scene->foes.clear();scene->decided.clear();scene->plans.clear();scene->scanned=false;}
+        scene->decided.push_back(pilot);
+    }
     Matrix pose;GetPosition(pilot,pose);const auto base=GetPosition(home);
     const float dx=base.x-pose.posit.x,dz=base.z-pose.posit.z,distance=std::hypot(dx,dz);
     if(!std::isfinite(distance)){reason=kLEG;return false;}
     if(distance<30){reason=kARRIVED;return false;} // finish native recycling
-    // A falling pilot, or one the game is still launching, keeps native movement.
+    // Airborne pilots keep their native flight/glide; aiming is independent
+    // of the checked ground leg used for backward/sideways walking.
     const auto velocity=GetVelocity(pilot);
-    if(!std::isfinite(velocity.y) || std::fabs(velocity.y)>3){reason=kFALLING;return false;}
+    if(!std::isfinite(velocity.y)){reason=kFALLING;return false;}
     const float floor=TerrainFindFloor(pose.posit.x,pose.posit.z);
     if(!std::isfinite(floor)){reason=kLEG;return false;}
+    const bool walking=std::fabs(velocity.y)<=3 && pose.posit.y-floor<=4;
     const float ahead=(std::min)(distance,8.f),ux=dx/distance,uz=dz/distance;
     float previous=floor;
-    for(int i=1;i<=4;++i) {
+    for(int i=1;walking && i<=4;++i) {
         const float at=ahead*i/4;
         const float next=TerrainFindFloor(pose.posit.x+ux*at,pose.posit.z+uz*at);
         if(!std::isfinite(next) || std::fabs(next-previous)>1.25f){reason=kLEG;return false;}
         previous=next;
     }
     const Vector start(pose.posit.x,pose.posit.y+.5f,pose.posit.z);
-    if(!clear(start,Vector(start.x+ux*ahead,previous+.5f,start.z+uz*ahead))){reason=kBLOCKED;return false;}
+    if(walking && !clear(start,Vector(start.x+ux*ahead,previous+.5f,start.z+uz*ahead))){reason=kBLOCKED;return false;}
     // The engine's own weapon logic decides when the shot goes off; this only
     // names a target. The weapons of a mod may not be resolvable as ODF text
     // here (DoesODFExist returns 0 for a VSR hand weapon), so no reach is
@@ -165,8 +216,10 @@ bool Control(Handle pilot,Clear clear,int world=0,int turn=-1) {
     if(GetObjInfo(target,Get_CFG,cfg))radius=Radius(cfg,radius);
     const float tested=(std::max)(0.f,shot-radius-1);
     if(shot>.001f && !clear(start,Vector(start.x+ex*tested/shot,start.y+ey*tested/shot,start.z+ez*tested/shot))){reason=kNO_LINE;return false;}
-    // FireAt sets this pilot's target and ties its aim; the native walk home and
-    // its own pathfinding are left alone. No velocity, teleport or new order.
+    // FireAt alone does not turn a retreating Person. The native input hook
+    // consumes this plan before Sim reads the axes and gates fire until aimed.
+    const Plan plan{home,target,walking};scene->plans[pilot]=plan;
+    if(motion)*motion=Drive(pilot,plan);
     FireAt(pilot,target,true);
     return true;
 }

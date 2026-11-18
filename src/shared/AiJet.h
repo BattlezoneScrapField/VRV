@@ -8,7 +8,10 @@ namespace vrv { namespace aijet {
 constexpr int OptionIndex=80;
 struct Vec {float x=0,y=0,z=0;};
 inline bool Finite(Vec v) {return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
-struct Obstacle {Vec position;float radius=7.5f;};
+// screen: the object blocks a firing line for long enough to hop for (a
+// structure). Other craft move or return to their firing spot; they are
+// still hulls the flight must miss.
+struct Obstacle {Vec position;float radius=7.5f;bool screen=true;};
 inline bool Hits(Vec a,Vec b,const Obstacle& o,float margin=0) {
     const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
     const float length=dx*dx+dy*dy+dz*dz;
@@ -18,7 +21,7 @@ inline bool Hits(Vec a,Vec b,const Obstacle& o,float margin=0) {
 }
 template<class Floor> bool FireClear(Vec from,Vec to,const std::vector<Obstacle>& objects,Floor floor) {
     from.y+=2; // conservative muzzle clearance, separate from hull/landing
-    for(const auto& o:objects) if(Hits(from,to,o,1)) return false;
+    for(const auto& o:objects) if(o.screen && Hits(from,to,o,1)) return false;
     const float distance=std::hypot(to.x-from.x,to.z-from.z);
     const int steps=(std::max)(1,static_cast<int>(std::ceil(distance/4)));
     for(int k=1;k<steps;++k) {
@@ -91,7 +94,7 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
     if(tiltLength>0.34f) {out.tilt.x*=0.34f/tiltLength;out.tilt.z*=0.34f/tiltLength;}
     Vec p=s.position,v=s.velocity,up=s.up;
     const float burn=rules.burn*0.1f,step=0.05f;
-    bool rose=false,reached=!elevated,clearShot=!screened;
+    bool rose=false,reached=!elevated;
     const float initialDistance=distance;
     const float horizon=burn+2*(std::max)(0.0f,s.velocity.y+rules.thrust*burn)/s.gravity+4;
     if(!std::isfinite(horizon) || horizon>90) return out;
@@ -112,7 +115,6 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
         if(!std::isfinite(y)) return Plan{};
         if(p.y>ground+8) rose=true;
         if(s.combat && p.y>=s.goal.y-6 && std::hypot(p.x-s.goal.x,p.z-s.goal.z)<150) reached=true;
-        if(screened && !clearShot && p.y>ground+8 && FireClear(p,s.goal,s.obstacles,floor)) clearShot=true;
         if(p.y<y+s.clearance) {
             if(!rose || t<burn || v.y>0) {
                 // Suspension supports the initial launch; it cannot pass a
@@ -125,8 +127,12 @@ template<class Floor> Plan Choose(const Situation& s,const JetBoost::Rules& rule
                 const float nearY=floor(p.x+offset.x,p.z+offset.z);
                 if(!std::isfinite(nearY) || std::fabs(nearY-y)>edge*0.7f) return Plan{};
             }
-            if(!reached || !clearShot || y<ground-18 || (!s.combat &&
+            if(!reached || y<ground-18 || (!s.combat &&
                std::hypot(p.x-s.goal.x,p.z-s.goal.z)>initialDistance-5)) return Plan{};
+            // A clear-shot hop has to end where the craft can shoot (T-863:
+            // a line clear only in mid-air let three scouts on one target hop
+            // in place over and over, landing back behind each other).
+            if(screened && !FireClear(p,s.goal,s.obstacles,floor)) return Plan{};
             out.launch=true;out.landingTime=t;out.why=Launched;return out;
         }
         // Check the uphill edge throughout flight, not just the centre ray.

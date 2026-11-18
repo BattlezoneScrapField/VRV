@@ -1,349 +1,85 @@
-ConfigureFileSystem() { SetActiveStream("base"); DeleteStream("vrv_colours"); ConfigureStream("vrv_colours") { AddDirRecurse("@mydocsdir\Runtime\Colours"); AddStream("base"); } SetActiveStream("vrv_colours"); } // VRV
-// ========================
-// BATTLEZONE OPTION SCREEN
-// ========================
-
-// create page variable
-ConfigureVarSys()
+// VRV: Map Creator's My maps (MyMaps.h; the mission DLL writes the player's own)
+CreateControl("VrvMyMaps", "WINDOW")
 {
-	CreateInteger("options.page", 0);
-	SetIntegerRange("options.page", 0, 4);
-}
-
-// load escape screen pages
-Exec("bzescape_play.cfg");
-Exec("bzescape_graphic.cfg");
-Exec("bzescape_graphic2.cfg");
-Exec("bzescape_sound.cfg");
-Exec("bzescape_sound2.cfg");
-Exec("bzescape_load.cfg");
-Exec("bzescape_input.cfg");
-Exec("bzescape_noreschange.cfg");
-Exec("vrv_shell_options.cfg"); // VRV
-Exec("vrv_menu_values.cfg"); // VRV
-Exec("vrv_shell_prefs.cfg"); // VRV
-
-//
-// CREATE THE ESCAPE SCREEN PANEL
-//
-CreateControl("OptionPanel", "WINDOW")
-{
-	Geom("PARENTWIDTH", "PARENTHEIGHT");
-	Style("TRANSPARENT", "INERT");
-
-	//
-	// create the Main button
-	//
-	CreateControl("Main", "BUTTON")
+	Geometry("HCENTRE", "VCENTRE");
+	Position(82, -24);
+	Size(624, 244);
+	Style("TRANSPARENT");
+	CreateControl("List", "LISTBOX")
 	{
-		ColorGroup("MAGENTA");
-		Position(20, 20);
-		Size(139, 0);
-		BorderSize(10);
+		ColorGroup("VRVBUTTON");
+		Geometry("LEFT", "TOP");
+		Position(0, 0);
+		Size(624, 244);
+		CellSize(609, 11);
+		BorderSize(5);
 		BevelSize(0);
-		Style("ROLLOVER", "RADIO", "OUTLINE");
-		Text("Main");
-		Font("MEDIUM");
+		SliderPadding(5);
+		Font("TINY");
+		Style("VSLIDER");
 		Cursor("Highlight");
-		NotifyParent("Button::Select", "Back");
-		UseVar("options.page");
-		Value(-1);
+		UseVar("vrv.maps.open");
+		NotifyParent("ListBox::DblClick", "Open");
+		AddTextItem("1", "duel_map_27                    2026-11-14 05:10  addon/VRV Maps/duel_map_27");
+		AddTextItem("2", "duel_map_26                    2026-11-10 03:30  addon/VRV Maps/duel_map_26");
+		AddTextItem("3", "mire_like1                     2026-11-07 06:49  addon/VRV Maps/mire_like1");
+		AddTextItem("4", "blank_duel                     2026-11-06 14:05  addon/Missions/Instant/VRV Skirmish/blank_duel");
+		AddTextItem("5", "test2_map                      2026-11-06 14:02  addon/Missions/Instant/VRV Skirmish/test2_map");
+		AddTextItem("6", "my_map_test1                   2026-11-06 14:01  addon/...ons/Instant/VRV Skirmish/my_map_test1");
+		AddTextItem("7", "duel_map_25                    2026-11-06 13:57  addon/VRV Maps/duel_map_25");
+		AddTextItem("8", "duel_map_24                    2026-11-01 04:38  addon/VRV Maps/duel_map_24");
+		AddTextItem("9", "duel_map_23                    2026-11-01 04:08  addon/VRV Maps/duel_map_23");
+		AddTextItem("10", "test1                          2026-10-31 08:58  addon/Maps");
+		AddTextItem("11", "duel_map_22                    2026-10-31 02:48  addon/VRV Maps/duel_map_22");
+		AddTextItem("12", "duel_map_21                    2026-10-31 02:46  addon/VRV Maps/duel_map_21");
+		AddTextItem("13", "duel_map_20                    2026-10-31 01:02  addon/VRV Maps/duel_map_20");
+		AddTextItem("14", "duel_map_19                    2026-10-31 01:00  addon/VRV Maps/duel_map_19");
+		AddTextItem("15", "duel_map_18                    2026-10-31 00:54  addon/VRV Maps/duel_map_18");
+		AddTextItem("16", "duel_map_17                    2026-10-31 00:51  addon/VRV Maps/duel_map_17");
+		AddTextItem("17", "duel_map_16                    2026-10-31 00:38  addon/VRV Maps/duel_map_16");
+		AddTextItem("18", "duel_map_15                    2026-10-31 00:28  addon/VRV Maps/duel_map_15");
+		AddTextItem("19", "vac1_1                         2026-10-28 22:57  addon/Maps/vac1");
+		AddTextItem("20", "duel_map_14                    2026-10-28 22:32  addon/VRV Maps/duel_map_14");
+		AddTextItem("21", "duel_map_13                    2026-10-28 18:10  addon/VRV Maps/duel_map_13");
+		AddTextItem("22", "duel_map_12                    2026-10-28 17:39  addon/VRV Maps/duel_map_12");
+		AddTextItem("23", "duel_map_11                    2026-10-28 13:43  addon/VRV Maps/duel_map_11");
+		AddTextItem("24", "duel_map_10                    2026-10-28 13:31  addon/VRV Maps/duel_map_10");
+		AddTextItem("25", "duel_map_9                     2026-10-28 04:22  addon/VRV Maps/duel_map_9");
+		AddTextItem("26", "duel_map_8                     2026-10-28 03:55  addon/VRV Maps/duel_map_8");
+		AddTextItem("27", "duel_map_7                     2026-10-28 03:44  addon/VRV Maps/duel_map_7");
+		AddTextItem("28", "ice_field_4                    2026-10-28 02:43  addon/VRV Maps/ice_field_4");
+		AddTextItem("29", "duel_map_6                     2026-10-28 02:15  addon/VRV Maps/duel_map_6");
+		AddTextItem("30", "duel_map_5                     2026-10-28 01:57  addon/VRV Maps/duel_map_5");
+		AddTextItem("31", "duel_map_4                     2026-10-28 01:16  addon/VRV Maps/duel_map_4");
+		AddTextItem("32", "duel_map_3                     2026-10-28 01:13  addon/VRV Maps/duel_map_3");
+		AddTextItem("33", "big_map_4                      2026-10-28 00:55  addon/VRV Maps/big_map_4");
+		AddTextItem("34", "big_map_3                      2026-10-28 00:51  addon/VRV Maps/big_map_3");
+		AddTextItem("35", "lava_arena                     2026-10-28 00:50  addon/VRV Maps/lava_arena");
+		AddTextItem("36", "moon_base_3                    2026-10-28 00:47  addon/VRV Maps/moon_base_3");
+		AddTextItem("37", "big_map_2                      2026-10-28 00:25  addon/VRV Maps/big_map_2");
+		AddTextItem("38", "moon_base_2                    2026-10-28 00:19  addon/VRV Maps/moon_base_2");
+		AddTextItem("39", "ice_field_3                    2026-10-28 00:17  addon/VRV Maps/ice_field_3");
+		AddTextItem("40", "big_map                        2026-10-28 00:14  addon/VRV Maps/big_map");
+		AddTextItem("41", "ice_field_2                    2026-10-27 23:29  addon/VRV Maps/ice_field_2");
+		AddTextItem("42", "ice_field                      2026-10-27 23:29  addon/VRV Maps/ice_field");
+		AddTextItem("43", "duel_map_2                     2026-10-27 23:26  addon/VRV Maps/duel_map_2");
+		AddTextItem("44", "duel_map                       2026-10-27 22:15  addon/VRV Maps/duel_map");
+		AddTextItem("45", "moon_base                      2026-10-27 21:48  addon/VRV Maps/moon_base");
+		AddTextItem("46", "chill_autosave_01              2026-11-15 01:58  addon/");
+		AddTextItem("47", "vsrspecial_autosave_01         2026-11-15 01:21  addon/");
+		AddTextItem("48", "duel_map_27_autosave_02        2026-11-14 05:22  addon/");
+		AddTextItem("49", "duel_map_27_autosave_01        2026-11-14 05:16  addon/");
+		AddTextItem("50", "vrv_new_blank_autosave_01      2026-11-14 05:09  addon/");
+		AddTextItem("51", "mire_like1_autosave_04         2026-11-12 02:49  addon/");
+		AddTextItem("52", "mire_like1_autosave_03         2026-11-08 20:50  addon/");
+		AddTextItem("53", "mire_like1_autosave_02         2026-11-08 20:45  addon/");
+		AddTextItem("54", "mire_like1_autosave_01         2026-11-07 12:38  addon/");
+		AddTextItem("55", "mire_like1_autosave_05         2026-11-07 12:26  addon/");
 	}
-
-	//
-	// create the play options button
-	//
-	CreateControl("Play", "BUTTON")
+	OnEvent("Open")
 	{
-		ColorGroup("MAGENTA");
-		Geometry("RIGHT");
-		Align("<Main");
-		Position(30, 0);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(0);
-		Style("ROLLOVER", "RADIO", "OUTLINE");
-		Text("Play");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Select", "Play");
-		UseVar("options.page");
-		Value(0);
-	}
-
-	//
-	// create the graphic options button
-	//
-	CreateControl("Graphic", "BUTTON")
-	{
-		ColorGroup("MAGENTA");
-		Geometry("RIGHT");
-		Align("<Play");
-		Position(30, 0);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(0);
-		Style("ROLLOVER", "RADIO", "OUTLINE");
-		Text("Graphic");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Select", "Graphic");
-		UseVar("options.page");
-		Value(1);
-	}
-
-	//
-	// create the sound options button
-	//
-	CreateControl("Sound", "BUTTON")
-	{
-		ColorGroup("MAGENTA");
-		Geometry("RIGHT");
-		Align("<Graphic");
-		Position(30, 0);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(0);
-		Style("ROLLOVER", "RADIO", "OUTLINE");
-		Text("Sound");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Select", "Sound");
-		UseVar("options.page");
-		Value(2);
-	}
-	
-	//
-	// create the input options button
-	//
-	CreateControl("Input", "BUTTON")
-	{
-		ColorGroup("MAGENTA");
-		Geometry("RIGHT");
-		Align("<Sound");
-		Position(30, 0);
-		Size(139, 0);
-		BorderSize(10);
-		BevelSize(0);
-		Style("ROLLOVER", "RADIO", "OUTLINE");
-		Text("Input");
-		Font("MEDIUM");
-		Cursor("Highlight");
-		NotifyParent("Button::Select", "Input");
-		UseVar("options.page");
-		Value(3);
-	}
-
-	OnEvent("Control::ActivateSelf")
-	{
-		Cmd("options.page 0");
-		Cmd("options.entered 1");
-		Cmd("shell.backgroundSound mire22_5.wav");
-		//		Activate("|EscapeBottom");
-		Activate("|EscapePlay");
-		Cmd("options.warnrestartchanges 1");
-		Activate("|EscapePlay.AchMovCreGroup");
-		Activate("|VrvShellPlay"); // VRV
-		Deactivate("|VrvShellOrders"); // VRV
-		Deactivate("|VrvShellHeal"); // VRV
-		Deactivate("|VrvShellScreen"); // VRV
-		Deactivate("|VrvShellJet"); // VRV
-		Deactivate("|VrvShellKeys"); // VRV
-		Deactivate("|VrvShellPrefs1"); // VRV
-		Deactivate("|VrvShellPrefs2"); // VRV
-		Deactivate("|VrvShellPrefs3"); // VRV
-		Deactivate("|VrvShellPrefs4"); // VRV
-		Deactivate("|VrvShellPrefs5"); // VRV
-		Deactivate("|VrvShellPrefs6"); // VRV
-		Deactivate("|VrvShellPrefs7"); // VRV
-		Deactivate("|VrvShellPrefs8"); // VRV
-		Deactivate("|VrvShellPrefs9"); // VRV
-		Cmd("vrv.menu.shown 1"); // VRV
-		Cmd("vrv.prefs.menu.shown 1"); // VRV
-	}
-
-	OnEvent("Control::DeactivateSelf")
-	{
-		Cmd("options.save");
-		Cmd("options.entered 0");
-		Cmd("shell.stopSound mire22_5.wav");
-		Deactivate("|VrvShellPlay"); // VRV
-		Deactivate("|VrvShellOrders"); // VRV
-		Deactivate("|VrvShellHeal"); // VRV
-		Deactivate("|VrvShellScreen"); // VRV
-		Deactivate("|VrvShellJet"); // VRV
-		Deactivate("|VrvShellKeys"); // VRV
-		Deactivate("|VrvShellPrefs1"); // VRV
-		Deactivate("|VrvShellPrefs2"); // VRV
-		Deactivate("|VrvShellPrefs3"); // VRV
-		Deactivate("|VrvShellPrefs4"); // VRV
-		Deactivate("|VrvShellPrefs5"); // VRV
-		Deactivate("|VrvShellPrefs6"); // VRV
-		Deactivate("|VrvShellPrefs7"); // VRV
-		Deactivate("|VrvShellPrefs8"); // VRV
-		Deactivate("|VrvShellPrefs9"); // VRV
-	}
-
-	OnEvent("Play")
-	{
-		FadeOut("|EscapeGraphic");
-		FadeOut("|EscapeGraphic2");
-		FadeOut("|EscapeSound");
-		FadeOut("|EscapeSound2");
-		FadeOut("|EscapeLoad");
-		FadeOut("|EscapeInput");
-		FadeIn("|EscapePlay");
-		Cmd("options.warnrestartchanges 1");
-		FadeIn("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
-	}
-
-	OnEvent("Graphic")
-	{
-		FadeOut("|EscapePlay");
-		FadeOut("|EscapeSound");
-		FadeOut("|EscapeSound2");
-		FadeOut("|EscapeLoad");
-		FadeOut("|EscapeInput");
-		FadeOut("|EscapeGraphic2");
-		Cmd("options.graphics.pageactivate 0");
-		Cmd("options.warnrestartchanges 1");
-		FadeOut("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
-	}
-	
-	OnEvent("Sound")
-	{
-		FadeOut("|EscapePlay");
-		FadeOut("|EscapeGraphic");
-		FadeOut("|EscapeGraphic2");
-		FadeOut("|EscapeLoad");
-		FadeOut("|EscapeInput");
-		FadeOut("|EscapeSound2");
-		FadeIn("|EscapeSound");
-		Cmd("options.warnrestartchanges 1");
-		FadeOut("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
-	}
-
-	OnEvent("Load")
-	{
-		FadeOut("|EscapePlay");
-		FadeOut("|EscapeGraphic");
-		FadeOut("|EscapeGraphic2");
-		FadeOut("|EscapeSound");
-		FadeOut("|EscapeSound2");
-		FadeOut("|EscapeInput");
-		FadeIn("|EscapeLoad");
-		Cmd("options.warnrestartchanges 0");
-		FadeOut("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
-	}
-
-	OnEvent("Input")
-	{
-		FadeOut("|EscapePlay");
-		FadeOut("|EscapeGraphic");
-		FadeOut("|EscapeGraphic2");
-		FadeOut("|EscapeSound");
-		FadeOut("|EscapeSound2");
-		FadeOut("|EscapeLoad");
-		FadeIn("|EscapeInput");
-		Cmd("options.warnrestartchanges 0");
-		FadeOut("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
-	}
-
-	OnEvent("Back")
-	{
-		FadeOut("|EscapePlay");
-		FadeOut("|EscapeGraphic");
-		FadeOut("|EscapeGraphic2");
-		FadeOut("|EscapeSound");
-		FadeOut("|EscapeSound2");
-		FadeOut("|EscapeInput");
-		FadeOut("|OptionPanel");
-		FadeIn("|ShellMain");
-		Cmd("options.warnrestartchanges 0");
-		FadeOut("|VrvShellPlay"); // VRV
-		FadeOut("|VrvShellOrders"); // VRV
-		FadeOut("|VrvShellHeal"); // VRV
-		FadeOut("|VrvShellScreen"); // VRV
-		FadeOut("|VrvShellJet"); // VRV
-		FadeOut("|VrvShellKeys"); // VRV
-		FadeOut("|VrvShellPrefs1"); // VRV
-		FadeOut("|VrvShellPrefs2"); // VRV
-		FadeOut("|VrvShellPrefs3"); // VRV
-		FadeOut("|VrvShellPrefs4"); // VRV
-		FadeOut("|VrvShellPrefs5"); // VRV
-		FadeOut("|VrvShellPrefs6"); // VRV
-		FadeOut("|VrvShellPrefs7"); // VRV
-		FadeOut("|VrvShellPrefs8"); // VRV
-		FadeOut("|VrvShellPrefs9"); // VRV
+		Cmd("shell.stopSound mire22_2.wav");
+		Cmd("vrv.play.trip 12");
+		Cmd("shell.single.launch vrv_trip.bzn");
 	}
 }

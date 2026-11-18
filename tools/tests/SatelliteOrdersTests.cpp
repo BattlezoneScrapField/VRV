@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "SatelliteRts.h"
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -21,7 +22,12 @@ int checks=0,world=0,enemyReads=0;bool network=false;
 bool IsNetworkOn(){return network;}int GetCurWorld(){return world;}int GetLocalPlayerTeamNumber(){return 1;}
 bool IsAround(int h){return units.count(h)!=0;}bool IsAlive2(int h){return IsAround(h)&&units.at(h).alive;}
 bool IsPlayer(int h){return IsAround(h)&&units.at(h).player;}
-bool IsCraftButNotPerson(int h){return IsAround(h)&&units.at(h).cls!="CLASS_BUILDING";}
+bool IsCraftButNotPerson(int h){return IsAround(h)&&units.at(h).cls!="CLASS_BUILDING"&&units.at(h).cls!="CLASS_SPAWNBUOY";}
+bool IsCraftOrPerson(int h){return IsCraftButNotPerson(h);}
+bool IsBuilding(int h){return IsAround(h)&&units.at(h).cls=="CLASS_BUILDING";}
+std::vector<std::string> logLines;
+void VrvLog(const char*format,...){char line[512];va_list a;va_start(a,format);vsnprintf(line,sizeof line,format,a);va_end(a);logLines.push_back(line);}
+bool Logged(const char*text){for(const auto&l:logLines)if(l.find(text)!=std::string::npos)return true;return false;}
 int GetTeamNum(int h){return IsAround(h)?units.at(h).team:0;}
 bool IsTeamAllied(int a,int b){return a==b;}
 bool IsVisibleTo(int h,int){return IsAround(h)&&units.at(h).visible;}
@@ -108,5 +114,18 @@ int main(){
  Scene();UnitOrders captured;Order(captured,WP_MOVE,{1000,0,0});Tick(captured,1);units[1].team=2;Tick(captured,2);Check(!captured.m_Waypoints.HasActiveQueue(1),"ownership changes remove stale player orders");
  Scene();UnitOrders hopped;Order(hopped,WP_MOVE,{1000,0,0});Tick(hopped,1);units[1].player=true;Tick(hopped,2);Check(!hopped.m_Waypoints.HasActiveQueue(1),"hopping into a queued craft releases it immediately");
  Scene();UnitOrders replay;Order(replay,WP_ATTACK,{1000,0,0});world=1;network=true;Tick(replay,1);Check(calls.empty(),"prediction worlds do not issue duplicate native orders");
+ // T-839: a team's spawn point (alive, with a team, no craft) nearer than
+ // the enemy is no fight: Q on the ground goes on to its point.
+ Scene();units[4]=Unit{};units[4].team=2;units[4].cls="CLASS_SPAWNBUOY";units[4].pos={10,0,0};
+ UnitOrders buoy;Order(buoy,WP_ATTACK,{1000,0,0});Tick(buoy,1);
+ Check(Last(1,CMD_GO)&&!Last(1,CMD_ATTACK),"an enemy spawn point beside the craft is not engaged by Q on the ground");
+ // T-837: VRV.log says why an order ended before its goal.
+ logLines.clear();Scene();UnitOrders left;Order(left,WP_MOVE,{1000,0,0});Tick(left,1);units[1].player=true;Tick(left,2);
+ Check(Logged("Satellite order: CLASS_WINGMAN 1 dropped")&&Logged("it left the order"),"a craft hopped into while on an order is logged");
+ logLines.clear();Scene();UnitOrders idle;Order(idle,WP_MOVE,{1000,0,0});
+ for(int t=1;t<=60;++t){Tick(idle,t);units[1].cmd=CMD_NONE;}
+ Check(Logged("stayed idle")&&!idle.m_Waypoints.HasActiveQueue(1),"a craft that never takes the order is dropped and logged");
+ logLines.clear();Scene();UnitOrders native;Order(native,WP_MOVE,{1000,0,0});Tick(native,1);units[1].cmd=CMD_FOLLOW;Tick(native,20);
+ Check(Logged("another order took it")&&Logged("command 5, sent 3"),"a native order taking the craft is logged with both commands");
  std::printf("PASS: %d production Satellite order checks.\n",checks);
 }

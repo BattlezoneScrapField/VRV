@@ -39,6 +39,7 @@ struct HostState {
     UndoHistory history;
     PathState lastSeen, strokeBefore;
     bool haveSnapshot = false, nativeStroke = false;
+    bool undoHeld = false;
     std::chrono::steady_clock::time_point lastUpdate{};
 };
 
@@ -651,6 +652,8 @@ void Update(bool editing) {
         return;
     }
     s_Host.editing = true;
+    const bool undoDown = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 && (GetAsyncKeyState('Z') & 0x8000) != 0;
+    if (!undoDown) s_Host.undoHeld = false;
     if (!s_Host.image) s_Host.image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
     if (IFace_IsActive("EditPath") && IFace_GetInteger("editor.page") == 6)
         IFace_SetInteger("editor.page", 17);
@@ -686,12 +689,22 @@ void Update(bool editing) {
     SyncSelection();
     // Only this editor page owns its action variable. Discard stale presses
     // after switching tools so they cannot mutate a hidden path.
-    const int act = IFace_GetInteger("vrv.editor.path.action");
+    int act = IFace_GetInteger("vrv.editor.path.action");
     if (act != 0) {
         IFace_SetInteger("vrv.editor.path.action", 0);
+        // VarSys Bind repeats while Ctrl+Z is held. Mouse Undo presses stay
+        // independent; only repeated actions from the physical chord are gated.
+        if (act == 16 && undoDown) {
+            if (s_Host.undoHeld) act = 0;
+            s_Host.undoHeld = true;
+        }
         const bool ownsPaths = InSchematicView() || IFace_IsActive("EditPath") || IFace_IsActive("VrvPathChecklist") || IFace_IsActive("VrvPathDelete") || IFace_IsActive("VrvPathList");
-        if (act == 16 && !ownsPaths) IFace_ConsoleCmd("editor.undo");
-        else if (ownsPaths) ExecuteAction(act);
+        // Bind() adds a handler to a chord, it does not replace one: the game's own
+        // Ctrl+Z (editor.undo, bzgame_keys.cfg) still fires beside this action. Only
+        // the Undo button, which no engine binding reaches, delegates here; a chord
+        // press leaves its one undo to the game and cannot stack a second one.
+        if (act == 16 && !ownsPaths && !undoDown) IFace_ConsoleCmd("editor.undo");
+        else if (ownsPaths && act != 0) ExecuteAction(act);
         s_Host.lastUpdate = {};
     }
     if (!IFace_IsActive("EditPath")) {
@@ -761,6 +774,7 @@ void Shutdown() {
     s_Host.pendingDelete.clear();
     s_Host.history.Clear(); s_Host.lastSeen.clear(); s_Host.strokeBefore.clear();
     s_Host.haveSnapshot = s_Host.nativeStroke = false;
+    s_Host.undoHeld = false;
     s_Host.listNames.clear(); s_Host.listPage = 0;
     s_Host.activePoint = 0;
     s_Host.lastUpdate = {};

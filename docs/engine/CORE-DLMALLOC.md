@@ -5,7 +5,7 @@ references a `core` `__FILE__` string. The module has
 **321 procedures / 184,906 bytes**.
 This page contracts the **10 / 9,311 bytes** of
 them bound to `system/dlmalloc.cpp`, so that file is fully covered while the module does not close here:
-`204` procedures remain uncited elsewhere in `core`.
+`155` procedures remain uncited elsewhere in `core`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -58,13 +58,13 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x33008c` | `0x331cd3` | FUN_01111cd3 | — |
-| `0x33022a` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3302be` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330322` | `0x32d53a` | FUN_0110d53a | — |
-| `0x33035f` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330389` | `0x32d53a` | FUN_0110d53a | — |
+| `0x33022a` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3302be` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330322` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x33035f` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330389` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x3303d1` | `0x330a50` | FUN_01110a50 | — |
-| `0x3303e5` | `0x32d53a` | FUN_0110d53a | — |
+| `0x3303e5` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -87,12 +87,12 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x3304dd` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330530` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330562` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330585` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330600` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330634` | `0x32d53a` | FUN_0110d53a | — |
+| `0x3304dd` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330530` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330562` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330585` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330600` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330634` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -114,13 +114,13 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x330811` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330867` | `0x32d53a` | FUN_0110d53a | — |
-| `0x33089c` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3308c2` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330934` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330a30` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330a44` | `0x32d53a` | FUN_0110d53a | — |
+| `0x330811` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330867` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x33089c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3308c2` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330934` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330a30` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330a44` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -142,19 +142,19 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x330b65` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330bdf` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330c7b` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330cad` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330cd7` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330d98` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330e1f` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330e75` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330eaa` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330ed0` | `0x32d53a` | FUN_0110d53a | — |
-| `0x330f36` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331039` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331046` | `0x72e4c` | __security_check_cookie | — |
+| `0x330b65` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330bdf` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330c7b` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330cad` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330cd7` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330d98` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330e1f` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330e75` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330eaa` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330ed0` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x330f36` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331039` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331046` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -177,12 +177,12 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x331289` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3312dc` | `0x32d53a` | FUN_0110d53a | — |
-| `0x33130e` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331331` | `0x32d53a` | FUN_0110d53a | — |
-| `0x33143b` | `0x72e4c` | __security_check_cookie | — |
-| `0x3314bc` | `0x32d53a` | FUN_0110d53a | — |
+| `0x331289` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3312dc` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x33130e` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331331` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x33143b` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
+| `0x3314bc` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -206,8 +206,8 @@ Direct call edges:
 |---|---|---|---|
 | `0x3316da` | `0x331fff` | FUN_01111fff | — |
 | `0x33171a` | `0x331c91` | FUN_01111c91 | — |
-| `0x3317c3` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3318c4` | `0x32d53a` | FUN_0110d53a | — |
+| `0x3317c3` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3318c4` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -229,12 +229,12 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x331a56` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331ab2` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331ae7` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331b0d` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331b65` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331c6c` | `0x32d53a` | FUN_0110d53a | — |
+| `0x331a56` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331ab2` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331ae7` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331b0d` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331b65` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331c6c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 
 Referenced strings (exact):
 
@@ -257,8 +257,8 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x331f3e` | `0x33201f` | FUN_0111201f | — |
-| `0x331f76` | `0x32d53a` | FUN_0110d53a | — |
-| `0x331fd7` | `0x72e4c` | __security_check_cookie | — |
+| `0x331f76` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x331fd7` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
@@ -283,9 +283,9 @@ Direct call edges:
 |---|---|---|---|
 | `0x332140` | `0x331f1d` | FUN_01111f1d | — |
 | `0x33215e` | `0x33201f` | FUN_0111201f | — |
-| `0x3321ef` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332290` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332311` | `0x32d53a` | FUN_0110d53a | — |
+| `0x3321ef` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332290` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332311` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x33234d` | `0x3303f4` | FUN_011103f4 | — |
 | `0x332374` | `0x330640` | FUN_01110640 | — |
 | `0x332416` | `0x3314ce` | FUN_011114ce | — |
@@ -320,22 +320,22 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x332549` | `0x33201f` | FUN_0111201f | — |
-| `0x332701` | `0x33104d` | FUN_0111104d | — |
-| `0x332728` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3327a9` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332809` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332842` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332868` | `0x32d53a` | FUN_0110d53a | — |
-| `0x33294c` | `0x32d53a` | FUN_0110d53a | — |
-| `0x3329df` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332a43` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332a80` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332aaa` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332b23` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332c2a` | `0x32d53a` | FUN_0110d53a | — |
+| `0x332701` | `0x33104d` | FUN_0111104d | [T-148-0x33104d-FUN_0111104d.md](T-148-0x33104d-FUN_0111104d.md) |
+| `0x332728` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3327a9` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332809` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332842` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332868` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x33294c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x3329df` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332a43` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332a80` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332aaa` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332b23` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332c2a` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x332c3d` | `0x331181` | FUN_01111181 | — |
-| `0x332c4e` | `0x32d53a` | FUN_0110d53a | — |
-| `0x332c6d` | `0x72e4c` | __security_check_cookie | — |
+| `0x332c4e` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
+| `0x332c6d` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
 
