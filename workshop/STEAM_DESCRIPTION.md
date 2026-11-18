@@ -58,6 +58,8 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [*]Ejected AI pilots fire at enemies on their way home.
 [*]Third person: smooth rigid camera, hitmarkers shown, aim ring kept visible in front of targets.
 [*]AI: arrived patrol and raid craft stop circling their spot; Defend adapts to base protection and keeps units sent off mid-fight; Scion Sentries and Warriors use AI Jet.
+[*]Hard computer: raids of three or more split into two prongs on opposite flanks, standing turrets are pushed further out, and the ambush waits closer to the way in.
+[*]Mortar bikes parked on the computer's own look-at order join the fight: a standing bike takes any enemy within 200 m, and raids and patrols can claim it.
 [*]Empty Scouts keep their F-group when a pilot boards; a non-main profile no longer turns leaving Play Presets into a lost mission.
 [/list]
 [b]Local candidate:[/b] in-game visual/audio and two-client acceptance still pending.
@@ -170,6 +172,8 @@ release is published.
 [*]Third person: the rigid camera no longer stutters, hitmarkers appear, the aim ring stays visible in front of targets.
 [*]Minigun hits throw the chain gun's sparks and dirt chunks.
 [*]Computer patrols and raids stop re-sending arrived craft (scouts circling in place); Defend adapts to how well the base is protected and keeps units sent off mid-fight; Scion Sentries and Warriors use AI Jet.
+[*]Hard computer: a raid of three or more splits into two prongs on opposite flanks, standing turrets count as ground held and are pushed further out, and the ambush waits closer to the way in.
+[*]Mortar bikes the computer's own plan parked on a look-at join the fight: a standing bike takes any enemy within 200 m, and raids and patrols can claim it.
 [*]Empty Scouts keep their F-group when a pilot gets in; a non-main profile no longer turns leaving Play Presets into a lost campaign mission.
 [/list]
 Local candidate; native visual/audio acceptance and paired multiplayer acceptance remain separate from automated checks.
